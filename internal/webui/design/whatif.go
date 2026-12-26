@@ -59,6 +59,15 @@ var (
 // the Control of a Showpiece, whose drawing follows the slider. Nothing is saved.
 func WhatIf(ctx context.Context, o WhatIfOpts) h.Node {
 	heard := rx.New("")
+	first := true
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		text := spoken(ctx, o.Says(t))
+		if first {
+			first = false
+			return
+		}
+		heard.Set(text)
+	})
 	return h.Div(whatIfStyle.Sheet(),
 		h.Div(whatIfSays.Sheet(), h.Key(func(t *rx.Track) string { return spoken(ctx, o.Says(t)) }, func(ctx context.Context, _ string) h.Node {
 			var parts []h.Item

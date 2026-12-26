@@ -41,11 +41,9 @@ func (r *report) chart(ctx context.Context, page rx.Getter[reports.Page]) h.Node
 		Subtitle: kit.Fn(func(t *rx.Track) string { return overall(ctx, page(t)) }),
 		Body: func(ctx context.Context) h.Node {
 			return h.Fragment(
-				switcher(ctx, viewKey, kit.Msg("web.reports.view"), shown, r.set, func(t *rx.Track) []kit.Option {
-					return []kit.Option{
-						{Value: asSteps, Label: kit.Msg("web.reports.view." + string(page(t).StepKind))},
-						{Value: asTable, Label: kit.Msg("web.reports.view.table")},
-					}
+				switcher(ctx, viewKey, kit.Msg("web.reports.view"), shown, r.set, []kit.Option{
+					{Value: asSteps, Label: kit.Fn(func(t *rx.Track) string { return i18n.T(ctx, "web.reports.view."+string(page(t).StepKind)) })},
+					{Value: asTable, Label: kit.Msg("web.reports.view.table")},
 				}),
 				h.Key(shown, func(ctx context.Context, shown string) h.Node {
 					if shown == asTable {
@@ -109,13 +107,19 @@ func takeaway(ctx context.Context, p reports.Page) string {
 func (r *report) open(id string) { r.rc.SetQuery(design.OpenKey, id, router.WithScroll(false)) }
 
 // switcher is a row of choices of which one holds. The first one leaves its word out of the address.
-func switcher(ctx context.Context, key string, label kit.Text, shown rx.Getter[string], set func(key, value string), options rx.Getter[[]kit.Option]) h.Node {
+// Passing fixed Options (with reactive labels when needed) prevents Segmented from rebuilding its
+// buttons and dropping keyboard focus.
+func switcher(ctx context.Context, key string, label kit.Text, shown rx.Getter[string], set func(key, value string), options []kit.Option) h.Node {
 	chosen := rx.New("")
 	rx.WatchSync(ctx, func(t *rx.Track) { chosen.Set(shown(t)) })
+	first := ""
+	if len(options) > 0 {
+		first = options[0].Value
+	}
 	return design.Segmented(ctx, kit.SegmentedOpts{
-		Common: kit.Common{ID: key, Size: kit.SizeSm}, Label: label, Value: chosen, OptionsFn: options,
+		Common: kit.Common{ID: key, Size: kit.SizeSm}, Label: label, Value: chosen, Options: options,
 		OnChange: func(value string) {
-			if value == options(rx.Untracked())[0].Value {
+			if value == first {
 				value = ""
 			}
 			set(key, value)

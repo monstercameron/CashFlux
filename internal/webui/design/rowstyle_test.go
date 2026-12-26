@@ -98,7 +98,7 @@ func TestARowIsHighEnoughForAFinger(t *testing.T) {
 
 // A long word in any text of a row is divided with a hyphen, and a short one is not divided.
 func TestLongWordsAreDividedInASlimList(t *testing.T) {
-	got := rowRules(t)(`<li[^>]*data-row="food"[^>]*>`, "@container (max-width: 17rem)")
+	got := rowRules(t)(`<li[^>]*data-row="food"[^>]*>`, "@container (max-width: 14rem)")
 	for _, want := range []string{"hyphens:auto", "hyphenate-limit-chars:1254"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("a row has %q in a slim list, want %q", got, want)
@@ -108,7 +108,7 @@ func TestLongWordsAreDividedInASlimList(t *testing.T) {
 
 // With large text on a phone the title has the first line for itself, so that it breaks between words.
 func TestATitleHasItsOwnLineInASlimList(t *testing.T) {
-	rules, slim := rowRules(t), "@container (max-width: 17rem)"
+	rules, slim := rowRules(t), "@container (max-width: 14rem)"
 	for name, want := range map[string][2]string{
 		"the title":  {`<div[^>]*>(?:<[^/][^>]*>)*<a[^>]*href="[^"]*open=food"`, "grid-column:2/-1"},
 		"the figure": {`<div[^>]*>(?:<[^/][^>]*>)*\$38 over`, "grid-row:2"},
@@ -145,7 +145,7 @@ func TestARowWithItsFactsAbreast(t *testing.T) {
 // With large text on a phone a long word or an amount is still shorter than a line, because the text
 // gives way with the list.
 func TestTheTextOfASlimListGivesWay(t *testing.T) {
-	rules, slim := rowRules(t), "@container (max-width: 17rem)"
+	rules, slim := rowRules(t), "@container (max-width: 14rem)"
 	for name, want := range map[string][2]string{
 		"the title of the list":           {`<h2[^>]*>`, "font-size:min(var(--fw-text-lg),8cqi)"},
 		"a row, its title and its figure": {`<li[^>]*data-row="food"[^>]*>`, "font-size:min(var(--fw-text-base),8cqi)"},

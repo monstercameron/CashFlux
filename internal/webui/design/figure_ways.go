@@ -212,8 +212,8 @@ var (
 	}}
 	wayRow = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr) fit-content(9rem); column-gap: var(--fw-space-md); align-items: baseline; box-sizing: border-box; width: 100%; margin: 0; padding: var(--fw-space-xs) var(--fw-space-xs) 0; border: none; border-radius: var(--fw-radius-sm); background: none; font: inherit; line-height: var(--fw-leading-tight); text-align: start; color: inherit"),
-			css.AttrSel(`[type="button"]`, css.Decls("cursor: pointer"), css.Media("(hover: hover)", css.Hover(css.Decls("background: var(--fw-surface-hover)")))),
-			css.AttrSel(`[aria-current="true"]`, css.Decls("background: var(--fw-surface-hover); padding-inline: var(--fw-space-sm); border-end-start-radius: 0; border-end-end-radius: 0; box-shadow: inset 0.1875rem 0 0 var(--fw-chart-1)")),
+			css.AttrSel(`[type="button"]`, css.Decls("cursor: pointer"), css.Media("(hover: hover)", css.Hover(css.Decls("background: var(--fw-surface-hover); --way-track: var(--fw-border-strong)")))),
+			css.AttrSel(`[aria-current="true"]`, css.Decls("background: var(--fw-surface-hover); --way-track: var(--fw-border-strong); border-end-start-radius: 0; border-end-end-radius: 0; box-shadow: inset 0.1875rem 0 0 var(--fw-chart-1)")),
 			css.Container(wideWays, css.Decls(wayColumns+"; align-items: center; padding-block: 0")),
 			css.Container(slimList, css.Decls("grid-template-columns: minmax(0, 1fr)")), ds.FocusRing)
 	}}
@@ -241,7 +241,7 @@ var (
 	}}
 	// A stretch is a whole lane that is cut to its part, so that its pattern is never bent.
 	wayStretch = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("position: absolute; inset-inline: 0; inset-block-start: 1.375rem; height: 0.75rem; clip-path: inset(0 calc(100% - var(--stop)) 0 var(--start)); background: var(--fw-border)"),
+		return css.Style(css.Decls("position: absolute; inset-inline: 0; inset-block-start: 1.375rem; height: 0.75rem; clip-path: inset(0 calc(100% - var(--stop)) 0 var(--start)); background: var(--way-track, var(--fw-border))"),
 			css.AttrSel(`[data-part="ink"]`, css.Decls("background: var(--fw-chart-1)"),
 				css.AttrSel(`[data-tone="watch"]`, css.Decls("background: var(--fw-chart-3)")), css.AttrSel(`[data-tone="bad"]`, css.Decls("background: var(--fw-chart-3)")),
 				css.AttrSel(`[data-tone="good"]`, css.Decls("background: var(--fw-emerald)"))),

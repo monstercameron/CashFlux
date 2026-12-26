@@ -173,6 +173,9 @@ func (r *recordTable) cell(ctx context.Context, id string, column RecordColumn) 
 	shape := func(t *rx.Track) string {
 		return shapeOf(item.Get(t)) + " " + boolText(r.buttonsHere(item.Get(t), column))
 	}
+	if column.Part == NamePart {
+		r.focus.watchRowShape(ctx, id, shape)
+	}
 	return h.Div(r.place(item), h.Data("short", boolText(column.Part != NamePart)), h.Key(shape, func(ctx context.Context, _ string) h.Node {
 		switch column.Part {
 		case NamePart:

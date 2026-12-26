@@ -120,7 +120,10 @@ func dockRules() []css.GlobalRule {
 		css.GlobalMedia(css.LayerBase, ds.BelowMD, ":root", css.Decls("scroll-padding-bottom: calc(var(--w-bottom-bar-space, 0rem) + var(--fw-space-sm))")),
 		css.Global(css.LayerWhen, `[data-page]:has(`+pinned+`) :is(a, button, input, select, textarea, summary, [tabindex])`, css.Decls("scroll-margin-bottom: calc(var(--dock, 0px) + 2 * var(--fw-space-sm) + var(--fw-space-xs))")),
 		css.Global(css.LayerWhen, `[data-page] > `+pinned+` :is(a, button)`, css.Decls("scroll-margin-bottom: 0")),
-		css.Global(css.LayerWhen, `[data-dock] :is(button, a)`, css.Decls("max-inline-size: 100%; white-space: normal; overflow-wrap: anywhere; text-align: center")),
+		css.Global(css.LayerWhen, `[data-dock] :is(button, a)`, css.Decls("max-inline-size: 100%; white-space: normal; overflow-wrap: break-word; word-break: normal; text-align: center")),
+		css.Global(css.LayerWhen, pinned+`[data-crowded="true"]`, css.Decls("position: static; inset-block-end: auto")),
+		css.GlobalMedia(css.LayerWhen, "(max-height: 34rem)", pinned, css.Decls("position: static; inset-block-end: auto")),
+		css.GlobalMedia(css.LayerWhen, "(max-width: 20rem)", pinned, css.Decls("position: static; inset-block-end: auto")),
 		// Nothing tells a page of ours where the keyboard of a phone begins; Widgets measures that for a
 		// conversation only (monstercameron/GoWebFrameWerks#242). So the dock rests at the end of the page while
 		// somebody types.
@@ -166,7 +169,7 @@ func (o DockOpts) draw(ctx context.Context, pinned rx.Getter[bool], height *rx.S
 				room.Set(now)
 			}
 		})
-		return h.Div(dockStyle.Sheet(), onScreen(), h.Data("dock", ""), h.BindAttr("data-pinned", said(pinned)), heightOf(height),
+		return h.Div(dockStyle.Sheet(), onScreen(), h.Data("dock", ""), h.BindAttr("data-pinned", said(pinned)), h.BindAttr("data-crowded", said(crowded)), heightOf(height),
 			h.Div(dockWords.Sheet(), h.BindAttr("data-crowded", said(crowded)), heightOf(words), o.words()),
 			h.Div(dockButton.Sheet(), h.BindAttr("data-crowded", said(crowded)), heightOf(button), mainButton(ctx, o.Main)))
 	}

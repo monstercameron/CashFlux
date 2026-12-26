@@ -102,8 +102,8 @@ var (
 func chartTileRules() []css.GlobalRule {
 	return []css.GlobalRule{
 		css.Global(css.LayerWhen, `[data-tile] figure`, css.Decls("container-type: inline-size")),
-		css.Global(css.LayerWhen, `[data-tile] figure > [role="group"]`, css.Decls("min-block-size: min(var(--fw-chart-height-md), max(75cqi, calc(var(--fw-chart-height-md) * 0.6)))")),
-		css.Global(css.LayerWhen, `[data-tile] figure[data-size="sm"] > [role="group"]`, css.Decls("min-block-size: min(var(--fw-chart-height-sm), max(75cqi, calc(var(--fw-chart-height-sm) * 0.6)))")),
-		css.Global(css.LayerWhen, `[data-tile] figure[data-size="lg"] > [role="group"]`, css.Decls("min-block-size: min(var(--fw-chart-height-lg), max(75cqi, calc(var(--fw-chart-height-lg) * 0.6)))")),
+		css.Global(css.LayerWhen, `[data-tile] figure > [id$="-plot"][role="group"]`, css.Decls("min-block-size: min(var(--fw-chart-height-md), max(75cqi, calc(var(--fw-chart-height-md) * 0.6)))")),
+		css.Global(css.LayerWhen, `[data-tile] figure[data-size="sm"] > [id$="-plot"][role="group"]`, css.Decls("min-block-size: min(var(--fw-chart-height-sm), max(75cqi, calc(var(--fw-chart-height-sm) * 0.6)))")),
+		css.Global(css.LayerWhen, `[data-tile] figure[data-size="lg"] > [id$="-plot"][role="group"]`, css.Decls("min-block-size: min(var(--fw-chart-height-lg), max(75cqi, calc(var(--fw-chart-height-lg) * 0.6)))")),
 	}
 }

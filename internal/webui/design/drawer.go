@@ -236,6 +236,19 @@ func startInForm(ctx context.Context) h.Item {
 		rx.After(ctx, 0, func() {
 			if body.Find("[data-record]") == nil {
 				firstField(body).Focus()
+				return
+			}
+			// A swapped read-only record view (e.g. closing an in-drawer edit/remove/rename view)
+			// must not leave focus stranded on body while the drawer stays open.
+			if root := body.Closest("body"); root != nil && root.IsConnected() && focusLost(root) {
+				if drawer := body.Closest(`[role="dialog"]`); drawer != nil && drawer.IsConnected() {
+					for _, sel := range []string{"[data-record] h2", "h2", "button", "a[href]"} {
+						if target := drawer.Find(sel); target != nil && target.IsConnected() {
+							target.Focus()
+							return
+						}
+					}
+				}
 			}
 		})
 	})

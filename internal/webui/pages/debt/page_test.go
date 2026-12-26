@@ -216,7 +216,10 @@ func TestAnotherAmount(t *testing.T) {
 	field := s.Field("Another amount ($)")
 	field.Input("-20")
 	field.Change("-20")
-	s.WaitFor("the amount before it", func() bool { return strings.Contains(s.Field("Another amount ($)").Value(), "51.67") })
+	s.WaitFor("invalid error stays visible on blur", func() bool {
+		invalid, _ := s.Field("Another amount ($)").Attr("aria-invalid")
+		return invalid == "true" && strings.Contains(s.Text(), "Enter an amount of zero or more")
+	})
 	s.Press("button", "Back to your plan")
 	says(t, s, savedResult, "Pay in this order")
 	fill(s, "Another amount ($)", "75")

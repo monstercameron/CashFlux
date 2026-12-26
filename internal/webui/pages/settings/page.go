@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -61,6 +62,7 @@ type page struct {
 	rc     *router.Context
 	run    *design.Command
 	app    *design.Runtime
+	phone  rx.Getter[bool]
 }
 
 // Page returns the page on the settings area.
@@ -69,7 +71,7 @@ func Page(area settings.API) router.PageFunc { return PageWith(area, Device{}) }
 // PageWith returns the page on the settings area with live browser status.
 func PageWith(area settings.API, dev Device) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
-		p := &page{area: area, device: dev, rc: rc, run: design.NewCommand(ctx), app: design.Use(ctx)}
+		p := &page{area: area, device: dev, rc: rc, run: design.NewCommand(ctx), app: design.Use(ctx), phone: observers.MatchMedia(ctx, ds.BelowMD)}
 		// The sections do not wait for this: people come here when something is broken.
 		data := design.Read(ctx, area.Page)
 		missing := design.Read(ctx, p.missing)

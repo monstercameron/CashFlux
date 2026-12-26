@@ -174,7 +174,7 @@ var (
 		return css.Style(css.Decls("display: flex; flex-wrap: wrap; justify-content: flex-end"))
 	}}
 	entryFormStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: grid; grid-template-columns: repeat(auto-fit, minmax(min(8rem, 100%), 1fr)); gap: var(--fw-space-sm); min-width: 0"))
+		return css.Style(css.Decls("display: grid; grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr)); gap: var(--fw-space-sm); min-width: 0"))
 	}}
 )
 

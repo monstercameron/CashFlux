@@ -9,6 +9,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
+
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/settings"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
@@ -59,5 +64,26 @@ func TestSyncServerHelpMentionsLocalhost(t *testing.T) {
 	got := page.Copy.Messages["web.settings.sync.server.help"]
 	if !strings.Contains(got, "localhost") {
 		t.Fatalf("sync server help should mention http://localhost: %q", got)
+	}
+}
+
+func TestPhoneSettingsAIAndCloudHeadingOrder(t *testing.T) {
+	for _, route := range []string{"/settings?view=ai", "/settings?view=cloud"} {
+		t.Run(route, func(t *testing.T) {
+			mocks := observers.NewMocks()
+			mocks.SetMediaQuery(ds.BelowMD, true)
+			base := page.Page(page.WholeExample())
+			wrapped := func(ctx context.Context, rc *router.Context) h.Node {
+				return base(observers.WithMocks(ctx, mocks), rc)
+			}
+			s := webuitest.New(t).Open(t, "/settings", route, wrapped, page.Copy)
+			s.WaitFor("section headings", func() bool { return len(s.QueryAll("h2, h3")) > 0 })
+			h1s := len(s.QueryAll("h1"))
+			h2s := len(s.QueryAll("h2"))
+			h3s := len(s.QueryAll("h3"))
+			if h1s == 0 || h2s == 0 || h3s != 0 {
+				t.Fatalf("%s on phone: expected h1 and h2 with no skipped h3 headings, got h1=%d h2=%d h3=%d", route, h1s, h2s, h3s)
+			}
+		})
 	}
 }

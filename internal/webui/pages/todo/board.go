@@ -4,7 +4,6 @@ package todo
 
 import (
 	"context"
-	"slices"
 	"strconv"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -55,18 +54,18 @@ func (p *todo) oneLane(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	lane := func(t *rx.Track) tasks.Section { return s(t).section(chosen.Get(t)) }
 	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {
+			opts := make([]kit.Option, len(priorities))
+			for i, priority := range priorities {
+				key := string(priority)
+				opts[i] = kit.Option{Value: key, Label: kit.Fn(func(t *rx.Track) string {
+					return i18n.T(ctx, "web.todo.board.count",
+						i18n.Str("priority", i18n.T(ctx, "web.todo.priority."+key)),
+						i18n.Str("count", strconv.Itoa(s(t).section(key).Count)))
+				})}
+			}
 			return design.Segmented(ctx, kit.SegmentedOpts{
 				Common: kit.Common{ID: "lane"}, Label: kit.Msg("web.todo.board.lane"), Value: chosen, EqualWidth: true,
-				OptionsFn: func(t *rx.Track) []kit.Option {
-					var out []kit.Option
-					for _, section := range s(t).Sections {
-						if slices.Contains(priorities, tasks.Priority(section.Key)) {
-							out = append(out, kit.Option{Value: section.Key, Label: kit.Msg("web.todo.board.count",
-								i18n.Str("priority", i18n.T(ctx, "web.todo.priority."+section.Key)), i18n.Str("count", strconv.Itoa(section.Count)))})
-						}
-					}
-					return out
-				},
+				Options: opts,
 			})
 		},
 		func(context.Context) h.Node {

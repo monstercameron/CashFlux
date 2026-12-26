@@ -115,14 +115,19 @@ type editor struct {
 func (e editor) draw(ctx context.Context) h.Node {
 	saved := rx.New(false)
 	submitting := rx.New(false)
+	formErr := rx.New("")
 	holdDrawerClose(ctx, submitting.Get)
 	GuardDirty(ctx, func(t *rx.Track) bool { return e.dirty(t) && !saved.Get(t) })
 	forgetRefusals(ctx, e.draft)
-	if !e.closes { // a form that stays has something to lose again
-		rx.WatchSync(ctx, func(t *rx.Track) { e.changed(t); saved.Set(false) })
-	}
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		e.changed(t)
+		formErr.Set("")
+		if !e.closes { // a form that stays has something to lose again
+			saved.Set(false)
+		}
+	})
 	command := NewCommand(ctx)
-	done := func(kernel.Receipt) { saved.Set(true); e.close() }
+	done := func(kernel.Receipt) { saved.Set(true); formErr.Set(""); e.close() }
 	leaving := func(t *rx.Track) bool { return e.closes && saved.Get(t) }
 	giveUp := e.giveUp
 	if giveUp != nil {
@@ -139,29 +144,7 @@ func (e editor) draw(ctx context.Context) h.Node {
 		Fields: fields, ErrorSummary: true, HeadingLevel: e.headingLevel, SubmitLabel: e.saveLabel, CancelLabel: e.giveUpLabel, OnCancel: giveUp,
 		StickyActions: e.closes,
 		Busy:          leaving, // until it is gone, or a second press would save twice
-		OnSubmit: func(saving context.Context, _ turn) error {
-			submitting.Set(true)
-			defer submitting.Set(false)
-			receipt, refused := e.save(saving)
-			switch {
-			case errors.Is(refused, errTheirs):
-				done(receipt)
-				return nil
-			case errors.Is(refused, errUndecided):
-				leadToProblem(ctx, area, fields, refused)
-				return errors.New(undecidedText(rx.Untracked()))
-			}
-			err := command.Submit(saving, RunOpts{
-				Do:   func(context.Context) (kernel.Receipt, error) { return receipt, refused },
-				Done: e.saved, Then: done, Final: e.final,
-			})
-			if err == nil {
-				return nil
-			}
-			e.refuse(err) // opens a Fold with a refused field, or the form overlooks it
-			leadToProblem(ctx, area, fields, err)
-			return err
-		},
+		OnSubmit:      e.submitHandler(ctx, command, area, fields, submitting, formErr, undecidedText, done),
 	}
 	if e.says != nil {
 		invalid := func(t *rx.Track) bool { return unreadDraft(fields, t) }
@@ -184,8 +167,64 @@ func (e editor) draw(ctx context.Context) h.Node {
 	items := append([]h.Item{openingStyle.Sheet(), h.Ref(area)}, e.above(ctx)...)
 	// The question is put up only when it is asked, or it would open under the drawer.
 	opts.Actions = e.beside(ctx, command, done)
-	items = append(items, h.Div(buttonRoomStyle.Sheet(), h.Data("form-room", ""), plainForm(ctx, e.changed, opts)), h.If(e.question.open.Get, e.question.dialog))
+	items = append(items,
+		h.If(func(t *rx.Track) bool { return formErr.Get(t) != "" }, func(context.Context) h.Node {
+			return h.P(formErrStyle.Sheet(), h.Role("alert"), h.Text(formErr.Get))
+		}),
+		h.Div(buttonRoomStyle.Sheet(), h.Data("form-room", ""), plainForm(ctx, e.changed, opts)),
+		h.If(e.question.open.Get, e.question.dialog))
 	return h.Div(items...)
+}
+
+var formErrStyle = ds.Lazy{Build: func() css.Sheet {
+	return css.Style(css.Decls("margin: 0 0 var(--fw-space-sm); padding: var(--fw-space-sm) var(--fw-space-md); border-inline-start: var(--fw-border-width-strong) solid var(--fw-signal); border-radius: var(--fw-radius-sm); background: var(--fw-surface-alt); color: var(--fw-fg); font-size: var(--fw-text-sm)"))
+}}
+
+func (e editor) submitHandler(ctx context.Context, command *Command, area *h.ElRef, fields []plainField, submitting *rx.Signal[bool], formErr *rx.Signal[string], undecidedText rx.Getter[string], done func(kernel.Receipt)) func(context.Context, turn) error {
+	return func(saving context.Context, _ turn) error {
+		submitting.Set(true)
+		formErr.Set("")
+		defer submitting.Set(false)
+		receipt, refused := e.save(saving)
+		switch {
+		case errors.Is(refused, errTheirs):
+			done(receipt)
+			return nil
+		case errors.Is(refused, errUndecided):
+			formErr.Set(undecidedText(rx.Untracked()))
+			leadToProblem(ctx, area, fields, refused)
+			return nil
+		}
+		err := command.Submit(saving, RunOpts{
+			Do:   func(context.Context) (kernel.Receipt, error) { return receipt, refused },
+			Done: e.saved, Then: done, Final: e.final,
+		})
+		if err == nil {
+			return nil
+		}
+		e.refuse(err) // opens a Fold with a refused field, or the form overlooks it
+		leadToProblem(ctx, area, fields, err)
+		if !hasActiveFieldErrors(err, fields) {
+			// Render form-level errors reactively to bypass GoWebFrameWidgets#form.go:444 stale alert text.
+			formErr.Set(err.Error())
+			return nil
+		}
+		return err
+	}
+}
+
+func hasActiveFieldErrors(err error, fields []plainField) bool {
+	var provider interface{ FieldErrors() map[string]string }
+	if !errors.As(err, &provider) {
+		return false
+	}
+	byField := provider.FieldErrors()
+	for _, f := range fields {
+		if byField[f.Name] != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // complete fills in what a page left out.

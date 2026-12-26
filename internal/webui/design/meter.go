@@ -92,12 +92,21 @@ func meter(m rx.Getter[Meter], id, labelledBy string) h.Node {
 			css.BindPercent("--c-value", percent(func(m Meter) int { return m.Percent })))),
 		h.If(limit, func(context.Context) h.Node {
 			return h.Fragment(h.Div(meterOver.Sheet(), h.Data("over", ""), css.BindPercent("--c-over", func(t *rx.Track) float64 {
-				return min(float64(max(m(t).Percent-100, 0))*limitAt, 100-100*limitAt)
+				return meterOverWidth(m(t).Percent)
 			})), h.Div(meterLimit.Sheet()))
 		}),
 		h.If(marked, func(context.Context) h.Node {
 			return h.Div(meterMarker.Sheet(), h.Data("marker", ""), css.BindPercent("--c-marker", percent(func(m Meter) int { return m.Marker })))
 		}))
+}
+
+// meterOverWidth scales 100%..200% across the 20% overflow room so different overspends stay distinct.
+func meterOverWidth(percent int) float64 {
+	over := float64(max(percent-100, 0))
+	if over <= 0 {
+		return 0
+	}
+	return min(max(over*0.2, 1), 100-100*limitAt)
 }
 
 // fills lets a bar fill once, when its page was opened by a link and it is there for the first time.

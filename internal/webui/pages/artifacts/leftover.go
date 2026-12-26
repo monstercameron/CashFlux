@@ -32,7 +32,7 @@ func (f *files) leftovers(ctx context.Context) h.Node {
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		now := asking.Get(t)
 		if wasOpen && !now {
-			rx.AfterCommit(ctx, func() { focusDrawerBody(box) })
+			rx.After(ctx, 0, func() { focusDrawerBody(box) })
 		}
 		wasOpen = now
 	})

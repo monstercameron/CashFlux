@@ -142,7 +142,8 @@ func TestRestingPointerIgnoresAccidentalAction(t *testing.T) {
 	}
 	m.focusLeft(h.Event{})
 	m.pointerDown = false
-	// Keyboard focus (pointerDown=false -> focusin) allows immediate activation.
+	// Keyboard focus (keydown Tab -> focusin) allows immediate activation.
+	m.keyNav = true
 	m.focusEntered(h.Event{})
 	if m.ignoreAccidentalAction(true) {
 		t.Fatal("expected keyboard-focused toast action to be accepted immediately")
@@ -205,20 +206,36 @@ func TestUndoDurationAndClickGuardLifecycle(t *testing.T) {
 func TestRound3DesignCSSRules(t *testing.T) {
 	chartCSS := strings.ReplaceAll(css.RenderGlobalCSS(chartRoomRules()), " ", "")
 	for _, want := range []string{
-		`[data-bar-room="md"][data-chart="bar"]svg:not([aria-hidden="true"])`,
-		`[data-bar-room="sm"][data-chart="bar"]svg:not([aria-hidden="true"])`,
+		`[data-bar-room="md"][data-chart="bar"][id$="-plot"]>svg`,
+		`[data-bar-room="sm"][data-chart="bar"][id$="-plot"]>svg`,
 	} {
 		if !strings.Contains(chartCSS, want) {
 			t.Errorf("chartRoomRules missing %s in:\n%s", want, chartCSS)
 		}
 	}
-	if strings.Contains(chartCSS, `[data-chart="bar"]svg{`) {
-		t.Errorf("chartRoomRules must not match aria-hidden legend SVGs:\n%s", chartCSS)
+	if strings.Contains(chartCSS, `:not([aria-hidden="true"])`) {
+		t.Errorf("chartRoomRules must target the plot SVG even when aria-hidden=true:\n%s", chartCSS)
+	}
+	tileCSS := strings.ReplaceAll(css.RenderGlobalCSS(chartTileRules()), " ", "")
+	for _, want := range []string{
+		`[data-tile]figure>[id$="-plot"][role="group"]`,
+		`[data-tile]figure[data-size="sm"]>[id$="-plot"][role="group"]`,
+		`[data-tile]figure[data-size="lg"]>[id$="-plot"][role="group"]`,
+	} {
+		if !strings.Contains(tileCSS, want) {
+			t.Errorf("chartTileRules missing %s in:\n%s", want, tileCSS)
+		}
+	}
+	if strings.Contains(tileCSS, `figure>[role="group"]`) {
+		t.Errorf("chartTileRules must not match legend role=group:\n%s", tileCSS)
 	}
 
 	dockCSS := strings.ReplaceAll(css.RenderGlobalCSS(dockRules()), " ", "")
-	if !strings.Contains(dockCSS, `[data-dock]:is(button,a){max-inline-size:100%;white-space:normal;overflow-wrap:anywhere;text-align:center`) {
-		t.Errorf("dockRules missing wrapping rule in:\n%s", dockCSS)
+	if !strings.Contains(dockCSS, `[data-dock]:is(button,a){max-inline-size:100%;white-space:normal;overflow-wrap:break-word;word-break:normal;text-align:center`) {
+		t.Errorf("dockRules missing safe wrapping rule in:\n%s", dockCSS)
+	}
+	if !strings.Contains(dockCSS, `position:static;inset-block-end:auto`) {
+		t.Errorf("dockRules missing unpin rule for tight/crowded viewports in:\n%s", dockCSS)
 	}
 
 	tableCSS := strings.ReplaceAll(css.RenderGlobalCSS(recordTableRules()), " ", "")
@@ -233,5 +250,89 @@ func TestRound3DesignCSSRules(t *testing.T) {
 
 	if emptyTrack != "var(--fw-border)" {
 		t.Errorf("emptyTrack = %q, want var(--fw-border)", emptyTrack)
+	}
+}
+
+func TestTouchDoubleTapIgnoresUndo(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m := &Toaster{app: ctx, clocks: map[string]*messageClock{}, up: map[string]string{}, waitingMove: true}
+
+	// Touch double-tap: pointerdown/touchstart -> pointerup -> focusin -> click within guard window.
+	m.noteTouchStart(h.Event{})
+	m.notePointerUp(h.Event{})
+	m.focusEntered(h.Event{})
+	if !m.ignoreAccidentalAction(true) {
+		t.Fatal("touch double-tap (pointerup before focusin) must ignore Undo within guard window")
+	}
+	// Deliberate delayed touch tap (after guard window expires) works.
+	if m.ignoreAccidentalAction(false) {
+		t.Fatal("delayed touch tap after guard window must trigger Undo")
+	}
+	m.focusLeft(h.Event{})
+
+	// Mouse double-click: pointerdown -> pointerup -> focusin -> click within guard window.
+	m.notePointerDown(h.Event{})
+	m.notePointerUp(h.Event{})
+	m.focusEntered(h.Event{})
+	if !m.ignoreAccidentalAction(true) {
+		t.Fatal("mouse double-click (pointerup before focusin) must ignore Undo within guard window")
+	}
+	m.focusLeft(h.Event{})
+
+	// Deliberate keyboard navigation after touch allows immediate Undo.
+	for _, tc := range []struct {
+		key, code string
+		alt       bool
+	}{
+		{"Tab", "Tab", false},
+		{"F6", "F6", false},
+		{"z", "KeyZ", true},
+		{"\u03a9", "KeyZ", true}, // Mac Option+Z produces Ω with Code "KeyZ"
+	} {
+		if !isToastNavKeyData(tc.key, tc.code, tc.alt, false, false, false) {
+			t.Fatalf("expected %+v to count as keyboard navigation", tc)
+		}
+		m.noteTouchStart(h.Event{})
+		m.notePointerUp(h.Event{})
+		m.mu.Lock()
+		m.pointerDown = false
+		m.keyNav = true
+		m.mu.Unlock()
+		m.focusEntered(h.Event{})
+		if m.ignoreAccidentalAction(true) {
+			t.Fatalf("keyboard focus via %+v must allow immediate Undo", tc)
+		}
+		m.focusLeft(h.Event{})
+	}
+}
+
+func TestScreenReaderFocusWithoutPointerAllowsUndo(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m := &Toaster{app: ctx, clocks: map[string]*messageClock{}, up: map[string]string{}, waitingMove: true}
+	m.focusEntered(h.Event{})
+	if m.ignoreAccidentalAction(true) {
+		t.Fatal("assistive-tech focus with no recent pointer event must allow Undo immediately")
+	}
+}
+
+func TestMeterOverPercentDifferentiatesSeverity(t *testing.T) {
+	for _, tc := range []struct {
+		percent int
+		want    float64
+	}{
+		{90, 0},
+		{100, 0},
+		{102, 1},
+		{110, 2},
+		{125, 5},
+		{150, 10},
+		{200, 20},
+		{350, 20},
+	} {
+		if got := meterOverWidth(tc.percent); got != tc.want {
+			t.Errorf("meterOverWidth(%d) = %v, want %v", tc.percent, got, tc.want)
+		}
 	}
 }

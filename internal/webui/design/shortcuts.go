@@ -17,10 +17,11 @@ const (
 	KeyFind   = "Ctrl+K" // opens the search over everything; the shell does that
 	KeySearch = "/"      // goes to the search of the page
 	KeyAdd    = "n"
-	KeyPages  = "g"       // goes to the search of the menu
-	KeyJump   = "Alt+1–9" // jumps to pinned pages, or the first 9 visible pages; the shell does that
-	KeyHelp   = "?"       // shows the keys on the Help page; the shell does that
-	KeyClose  = "Esc"     // closes a drawer, a dialog or a menu; the widgets do that
+	KeyPages  = "g"          // goes to the search of the menu
+	KeyJump   = "Alt+1–9"    // jumps to pinned pages, or the first 9 visible pages; the shell does that
+	KeyToast  = "Alt+Z / F6" // jumps to the latest message or Undo button; Toaster handles that
+	KeyHelp   = "?"          // shows the keys on the Help page; the shell does that
+	KeyClose  = "Esc"        // closes a drawer, a dialog or a menu; the widgets do that
 )
 
 // Shortcut is a key and what it does.
@@ -76,6 +77,7 @@ func Shortcuts() []Shortcut {
 		{KeyAdd, kit.Msg("web.key.add")},
 		{KeyPages, kit.Msg("web.key.pages")},
 		{KeyJump, kit.Msg("web.key.jump")},
+		{KeyToast, kit.Msg("web.key.message")},
 		{KeyHelp, kit.Msg("web.key.help")},
 		{KeyClose, kit.Msg("web.key.close")},
 	}

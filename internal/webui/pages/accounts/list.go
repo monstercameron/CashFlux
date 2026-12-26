@@ -4,6 +4,7 @@ package accounts
 
 import (
 	"context"
+	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -85,11 +86,14 @@ func (p *page) tools(ctx context.Context, s rx.Getter[sheet]) h.Node {
 func (p *page) groupings(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	chosen := rx.New("")
 	rx.WatchSync(ctx, func(t *rx.Track) { chosen.Set(string(s(t).By)) })
-	return design.Segmented(ctx, kit.SegmentedOpts{
-		Common: kit.Common{ID: "view"}, Label: kit.Msg("web.accounts.view"), Value: chosen,
-		OptionsFn: func(t *rx.Track) []kit.Option { return options("web.accounts.view.", s(t).groupings()...) },
-		OnChange:  p.groupBy,
-	})
+	shape := func(t *rx.Track) string { return strings.Join(s(t).groupings(), ",") }
+	return h.WithContext(ctx, h.Key(shape, func(ctx context.Context, keys string) h.Node {
+		return design.Segmented(ctx, kit.SegmentedOpts{
+			Common: kit.Common{ID: "view"}, Label: kit.Msg("web.accounts.view"), Value: chosen,
+			Options:  options("web.accounts.view.", strings.Split(keys, ",")...),
+			OnChange: p.groupBy,
+		})
+	}))
 }
 
 // groupings are the ways this household can put its accounts together.

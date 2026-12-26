@@ -31,6 +31,8 @@ type focusKeeper struct {
 	ctx  context.Context
 	list *h.ElRef
 	held guarded[*holding] // nil while the focus is elsewhere
+	// lastRows is the latest ordered list of row/heading places for restoring focus after key actions.
+	lastRows guarded[[]place]
 	// selection is nil for a list without one.
 	selection *Selection
 	keys      map[string]func(id string)
@@ -69,10 +71,9 @@ func (k *focusKeeper) opens(ctx context.Context, open *rx.Signal[bool]) func(boo
 // keep returns what a list's element needs. rows are the places of its rows and headings from top to
 // bottom; a folded group has only its heading.
 func (k *focusKeeper) keep(ctx context.Context, rows rx.Getter[[]place]) h.Item {
-	var shown guarded[[]place]
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		now := rows(t)
-		before := shown.swap(now)
+		before := k.lastRows.swap(now)
 		if held := k.held.get(); held != nil {
 			moved := indexOf(before, held.place) != indexOf(now, held.place)
 			candidates := successors(before, now, held.place)
@@ -167,10 +168,45 @@ func focusable(el *h.ElRef) *h.ElRef {
 	return el
 }
 
+// watchRowShape restores focus if a row's internal cell DOM is rebuilt while it holds focus.
+func (k *focusKeeper) watchRowShape(ctx context.Context, id string, shape rx.Getter[string]) {
+	first, prev := true, ""
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		now := shape(t)
+		if first {
+			first, prev = false, now
+			return
+		}
+		if now == prev {
+			return
+		}
+		prev = now
+		held := k.held.get()
+		if held == nil || held.row != id {
+			return
+		}
+		at, from, before := held.place, held.el, k.lastRows.get()
+		rx.AfterCommit(ctx, func() { k.restoreAfterKey(from, at, before) })
+	})
+}
+
+func (k *focusKeeper) restoreAfterKey(from *h.ElRef, at place, before []place) {
+	body := k.list.Closest("body")
+	if from.IsConnected() && (body == nil || !body.IsConnected() || !focusLost(body)) {
+		return
+	}
+	candidates := successors(before, k.lastRows.get(), at)
+	k.restore(from, candidates, false)
+}
+
 // walk moves the focus with the arrow keys, Home and End.
 func (k *focusKeeper) walk(e h.Event) {
-	if row := placeOf(e.MatchedEl()).row; row != "" && SingleKeysEnabled(k.ctx)(rx.Untracked()) && pressKey(e, row, k.keys) {
-		return
+	if row := placeOf(e.MatchedEl()).row; row != "" && SingleKeysEnabled(k.ctx)(rx.Untracked()) {
+		at, from, before := placeOf(e.MatchedEl()), e.MatchedEl(), k.lastRows.get()
+		if pressKey(e, row, k.keys) {
+			rx.AfterCommit(k.ctx, func() { k.restoreAfterKey(from, at, before) })
+			return
+		}
 	}
 	if e.CtrlKey() || e.MetaKey() || e.AltKey() || k.selectKey(e) || e.ShiftKey() {
 		return

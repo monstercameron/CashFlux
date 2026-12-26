@@ -4698,6 +4698,7 @@
 		"web.key.find": "Buscar en todo",
 		"web.key.help": "Mostrar las teclas",
 		"web.key.jump": "Ir a una página fijada o a las primeras 9 páginas (puede cambiar de pestaña en Firefox o en Linux)",
+		"web.key.message": "Ir al último mensaje o al botón Deshacer",
 		"web.key.pages": "Ir a una página",
 		"web.key.search": "Buscar en esta página",
 		"web.kind.cash": "Efectivo",

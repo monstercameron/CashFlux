@@ -93,9 +93,9 @@ func (r *report) chooseOrder(ctx context.Context, page rx.Getter[reports.Page], 
 			}
 			return bySize
 		}
-		return switcher(ctx, sortKey, kit.Msg("web.reports.sort"), shown, r.set, rx.Const([]kit.Option{
+		return switcher(ctx, sortKey, kit.Msg("web.reports.sort"), shown, r.set, []kit.Option{
 			{Value: bySize, Label: kit.Msg("web.reports.sort.size")}, {Value: mostChanged, Label: kit.Msg("web.reports.sort.change")},
-		}))
+		})
 	})
 }
 

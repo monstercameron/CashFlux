@@ -233,9 +233,8 @@ func (p *plan) otherField(ctx context.Context, now rx.Getter[debt.Plan], code st
 		},
 		OnChange: func(typed int64) {
 			if typed < 0 {
-				p.invalid.Set(false)
+				p.invalid.Set(true)
 				p.clearExtra(0)
-				show(now(rx.Untracked()).Chosen.Extra)
 				return
 			}
 			if p.invalid.Peek() {

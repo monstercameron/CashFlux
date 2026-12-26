@@ -170,9 +170,9 @@ func TestRound3DesignSheetCSS(t *testing.T) {
 	})
 	rendered := strings.ReplaceAll(testkit.RenderSSR(t, app.New(mux), "/t").CSS, " ", "")
 	for _, want := range []string{
-		"background:var(--fw-border)",
+		"background:var(--flow-track,var(--fw-border))",
 		"var(--fw-surface-hover)",
-		"padding-inline:var(--fw-space-sm)",
+		"--way-track:var(--fw-border-strong)",
 		"line-height:var(--fw-leading-normal)",
 		"grid-template-columns:autominmax",
 		"grid-column:2;justify-self:start",

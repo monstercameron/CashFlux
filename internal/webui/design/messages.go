@@ -45,10 +45,16 @@ type Toaster struct {
 	shown int
 	// focused and pointed say why the time stands still.
 	focused, pointed bool
-	// pointerDown tracks whether a pointer press is active so that focusin caused by a mouse click
-	// does not bypass the resting-pointer accidental-action guard.
-	pointerDown  bool
-	focusedByKey bool
+	// pointerDown tracks whether a pointer press is active. keyNav is true after a real keyboard
+	// navigation event (cleared on pointerdown/touchstart/focusout). recentPointer stays true for
+	// restingClickGuard after pointer/touch events via rx.After so a touch double-tap sequence
+	// (pointerdown -> pointerup -> focusin -> click) cannot bypass the accidental-action guard,
+	// while screen-reader virtual focus (with no recent pointer/touch) still activates immediately.
+	pointerDown   bool
+	keyNav        bool
+	recentPointer bool
+	pointerGen    uint64
+	focusedByKey  bool
 	// pointerKnown, pointerX and pointerY track the last non-touch pointer position. waitingMove stays
 	// true after Show until the pointer moves to a new place, so a message appearing under a resting
 	// pointer does not pause until the pointer moves away.
@@ -78,6 +84,7 @@ func newToaster(ctx context.Context) *Toaster {
 		h.OnDocument("focusin", m.noteFocus, h.Capture()),
 		h.OnDocument("pointermove", m.notePointer, h.Capture()),
 		h.OnDocument("pointerdown", m.notePointerDown, h.Capture()),
+		h.OnDocument("touchstart", m.noteTouchStart, h.Capture()),
 		h.OnDocument("pointerup", m.notePointerUp, h.Capture()),
 		h.OnDocument("pointercancel", m.notePointerUp, h.Capture()),
 		h.OnFocusIn(m.focusEntered), h.OnFocusOut(m.focusLeft),
@@ -142,7 +149,10 @@ func (m *Toaster) Show(toast widgets.Toast) string {
 	}
 	m.guards[id] = endGuard
 	m.focused = focused
-	m.focusedByKey = focused && !m.pointerDown
+	m.focusedByKey = focused && m.allowFocusActivation()
+	if !focused {
+		m.keyNav = false
+	}
 	if old := m.clocks[id]; old != nil {
 		old.halt()
 	}
@@ -190,22 +200,54 @@ func (m *Toaster) ignoreAccidentalAction(guarding bool) bool {
 	return guarding && m.waitingMove && !m.focusedByKey
 }
 
-func (m *Toaster) notePointerDown(e h.Event) {
+// allowFocusActivation reports whether focus entering a toast represents deliberate keyboard or
+// assistive-tech focus rather than a mouse/touch press or double-tap. Caller holds m.mu.
+func (m *Toaster) allowFocusActivation() bool {
+	if m.pointerDown {
+		return false
+	}
+	if m.keyNav {
+		return true
+	}
+	return !m.recentPointer
+}
+
+// markRecentPointer records a pointer/touch event and clears it after restingClickGuard.
+func (m *Toaster) markRecentPointer(down bool) {
 	m.mu.Lock()
-	m.pointerDown = true
+	m.pointerDown = down
+	if down {
+		m.keyNav = false
+	}
+	m.recentPointer = true
+	m.pointerGen++
+	gen := m.pointerGen
 	m.mu.Unlock()
+	if m.app != nil {
+		if _, ok := rx.OwnerFromContext(m.app); ok {
+			rx.After(m.app, restingClickGuard, func() {
+				m.mu.Lock()
+				if m.pointerGen == gen {
+					m.recentPointer = false
+				}
+				m.mu.Unlock()
+			})
+		}
+	}
+}
+
+func (m *Toaster) notePointerDown(e h.Event) {
+	m.markRecentPointer(true)
 	m.notePoint(e.PointerType(), e.ClientX(), e.ClientY())
 }
 
-func (m *Toaster) notePointerUp(h.Event) {
-	m.mu.Lock()
-	m.pointerDown = false
-	m.mu.Unlock()
-}
+func (m *Toaster) noteTouchStart(h.Event) { m.markRecentPointer(true) }
+
+func (m *Toaster) notePointerUp(h.Event) { m.markRecentPointer(false) }
 
 func (m *Toaster) focusEntered(h.Event) {
 	m.mu.Lock()
-	m.focusedByKey = !m.pointerDown
+	m.focusedByKey = m.allowFocusActivation()
 	m.mu.Unlock()
 	m.hold(&m.focused, true)
 }
@@ -213,6 +255,7 @@ func (m *Toaster) focusEntered(h.Event) {
 func (m *Toaster) focusLeft(h.Event) {
 	m.mu.Lock()
 	m.focusedByKey = false
+	m.keyNav = false
 	m.mu.Unlock()
 	m.hold(&m.focused, false)
 }
@@ -435,18 +478,49 @@ func flowsBelow(was bool, message, window, bar, bottom float64) bool {
 // openSurface is a drawer, a question, the picture viewer or a command list that is open.
 const openSurface = `[aria-modal="true"]:is([role="dialog"], [role="alertdialog"])`
 
+func isAltZ(e h.Event) bool {
+	return isAltZData(e.Key(), e.Code(), e.AltKey(), e.CtrlKey(), e.MetaKey(), e.ShiftKey())
+}
+
+func isAltZData(key, code string, alt, ctrl, meta, shift bool) bool {
+	return (strings.EqualFold(key, "z") || code == "KeyZ") && alt && !ctrl && !meta && !shift
+}
+
+func isToastNavKey(e h.Event) bool {
+	return isToastNavKeyData(e.Key(), e.Code(), e.AltKey(), e.CtrlKey(), e.MetaKey(), e.ShiftKey())
+}
+
+func isToastNavKeyData(key, code string, alt, ctrl, meta, shift bool) bool {
+	if isAltZData(key, code, alt, ctrl, meta, shift) {
+		return true
+	}
+	switch key {
+	case "Tab", "F6", "Enter", " ", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight":
+		return true
+	}
+	return false
+}
+
 // tab takes the buttons of the messages in as the last stops of what is open. The focus trap of a dialog
 // knows only what is inside it, and nothing can be added to it: monstercameron/GoWebFrameWerks#245.
 // It hears the key before the trap does.
 func (m *Toaster) tab(e h.Event) {
+	altZ := isAltZ(e)
+	f6 := e.Key() == "F6" && !e.CtrlKey() && !e.MetaKey() && !e.AltKey() && !e.ShiftKey()
+	nav := isToastNavKey(e)
 	m.mu.Lock()
 	m.pointerDown = false
+	if nav {
+		m.keyNav = true
+	}
 	m.mu.Unlock()
-	altZ := strings.EqualFold(e.Key(), "z") && e.AltKey() && !e.CtrlKey() && !e.MetaKey() && !e.ShiftKey()
-	f6 := e.Key() == "F6" && !e.CtrlKey() && !e.MetaKey() && !e.AltKey() && !e.ShiftKey()
 	if altZ || f6 {
-		said, open := stops(m.region), topSurface(m.region)
-		if len(said) == 0 || open != nil {
+		open := topSurface(m.region)
+		if open != nil {
+			return
+		}
+		said := stops(m.region)
+		if len(said) == 0 {
 			return
 		}
 		if body := m.region.Closest("body"); body.IsConnected() {
@@ -465,8 +539,12 @@ func (m *Toaster) tab(e h.Event) {
 	if e.Key() != "Tab" || e.CtrlKey() || e.MetaKey() || e.AltKey() {
 		return
 	}
-	said, open := stops(m.region), topSurface(m.region)
-	if len(said) == 0 || open == nil {
+	open := topSurface(m.region)
+	if open == nil {
+		return
+	}
+	said := stops(m.region)
+	if len(said) == 0 {
 		return
 	}
 	theirs, step := stops(open), 1

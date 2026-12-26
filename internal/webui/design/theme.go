@@ -28,7 +28,7 @@ func Theme() ds.Config {
 			{Name: "--fw-surface-hover", Light: "#CDDACB", Dark: "#34463D"},
 			{Name: "--fw-fg", Light: "#16261F", Dark: "#E6EEE6"},
 			{Name: "--fw-fg-soft", Light: "#33463D", Dark: "#C5D2C9"},
-			{Name: "--fw-muted", Light: "#4F6258", Dark: "#A5B7AD"},
+			{Name: "--fw-muted", Light: "#45584E", Dark: "#A5B7AD"},
 			{Name: "--fw-border", Light: "#BFCDBD", Dark: "#3B4D43"},
 			{Name: "--fw-steel", Light: "#BFCDBD", Dark: "#3B4D43"},
 			{Name: "--fw-border-strong", Light: "#5C7166", Dark: "#8DA195"},

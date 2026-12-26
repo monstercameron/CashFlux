@@ -27,7 +27,7 @@ const (
 	// In a slim list, such as on a phone with large text, the title has the first line for itself. The
 	// figure and the menu go below it and move the lines after them down, so that names break between
 	// words and a figure stays whole.
-	slimList = "(max-width: 17rem)"
+	slimList = "(max-width: 14rem)"
 	// With large text a slim list has no room for a long word or an amount. Both should stay whole, and
 	// a browser does not divide a word with a capital. So the text gives way a little: at 200 % it is
 	// still half as large again as usual. At its usual size it stays as it is.

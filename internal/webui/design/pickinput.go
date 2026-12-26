@@ -15,6 +15,8 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/stopgap"
 )
 
 // restBeforeOptions is how long a record stays as it is before its options are asked for again.
@@ -65,7 +67,12 @@ func PickInput[T any](model *validate.TypedForm[T], field widgets.Field, get fun
 		})
 		p := newPicker(ctx, b, found, free, &selfDepth)
 		common := controlOf(b)
-		common.Attrs = append(common.Attrs, h.OnBlur(func(h.Event) { p.leave() }), h.OnKeyDown(func(e h.Event) {
+		ref := b.Ref
+		if ref == nil {
+			ref = &h.ElRef{}
+			common.Attrs = append(common.Attrs, h.Ref(ref))
+		}
+		common.Attrs = append(common.Attrs, h.Click(func() { stopgap.OpenCombobox(ref) }), h.OnBlur(func(h.Event) { p.leave() }), h.OnKeyDown(func(e h.Event) {
 			if e.Key() == "Escape" {
 				p.forget()
 			}

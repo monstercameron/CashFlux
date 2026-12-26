@@ -73,7 +73,7 @@ func TestPaceTitleScalesAndHyphenatesInSlimList(t *testing.T) {
 	rules := rulesOf(t, func(ctx context.Context) h.Node {
 		return design.Showpiece(ctx, design.ShowpieceOpts{ID: "budgets", Picture: design.PacePicture(rx.Const(bars))})
 	})
-	got := rules(`<span[^>]*data-pace-title[^>]*>`, "@container (max-width: 17rem)")
+	got := rules(`<span[^>]*data-pace-title[^>]*>`, "@container (max-width: 14rem)")
 	for _, want := range []string{"hyphens:auto", "hyphenate-limit-chars:1254", "font-size:min(var(--pace-text,var(--fw-text-base)),8cqi)"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("pace title in slim list has %q, want %q", got, want)
