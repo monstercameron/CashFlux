@@ -24,7 +24,7 @@ import (
 const outcome = "outcome"
 
 // undoFor is how long Undo stays on offer.
-const undoFor = 8 * time.Second
+const undoFor = 12 * time.Second
 
 // Command runs one command of the kernel at a time and tells the person how it went.
 type Command struct {

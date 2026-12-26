@@ -5,6 +5,7 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/airelay"
@@ -43,5 +44,26 @@ func TestThePageLearnsWhichServicesThereAre(t *testing.T) {
 	}
 	if got := connected(known()); got != "openai typesafe" || known()[airelay.Jev] != "key" {
 		t.Errorf("with keys: %q", got)
+	}
+}
+
+func TestThemeInitScriptServedWithStrictCSP(t *testing.T) {
+	rec := httptest.NewRecorder()
+	themeInit(rec, httptest.NewRequest("GET", "/theme-init.js", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, "javascript") {
+		t.Errorf("Content-Type = %q", ct)
+	}
+	if csp := rec.Header().Get("Content-Security-Policy"); strings.Contains(csp, "unsafe-inline") && strings.Contains(csp, "script-src 'self' 'unsafe-inline'") {
+		t.Errorf("CSP must not allow unsafe-inline scripts: %q", csp)
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, `cashflux.mode`) || !strings.Contains(body, `dataset.theme`) {
+		t.Errorf("unexpected theme-init script: %q", body)
+	}
+	if !strings.Contains(shell, `<script src="/theme-init.js"></script>`) {
+		t.Errorf("dev shell missing /theme-init.js script tag")
 	}
 }

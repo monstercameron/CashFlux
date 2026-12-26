@@ -24,8 +24,8 @@ func TestTitleInBarStaysInFlowAtLargeTextAndClips(t *testing.T) {
 	rendered := strings.ReplaceAll(css.RenderGlobalCSS(titleInBar()), " ", "")
 	for _, want := range []string{
 		`:not(:has([data-large-text="true"]))`,
-		`max-inline-size:max(0px,calc(100vw-var(--fw-size-nav-rail)-var(--bar-end,var(--fw-size-table))-var(--fw-space-lg)-var(--fw-gutter-site)-var(--fw-space-md)))`,
-		`max-inline-size:max(0px,calc(100vw-var(--fw-size-nav-rail-slim)-var(--bar-end,var(--fw-size-table))-var(--fw-space-lg)-var(--fw-gutter-site)-var(--fw-space-md)))`,
+		`max-inline-size:max(0px,calc(100vw-var(--fw-size-nav-rail)-var(--bar-end,var(--fw-size-table))-var(--fw-space-lg)-var(--fw-gutter-site)-var(--fw-space-md)-var(--fw-space-sm)))`,
+		`max-inline-size:max(0px,calc(100vw-var(--fw-size-nav-rail-slim)-var(--bar-end,var(--fw-size-table))-var(--fw-space-lg)-var(--fw-gutter-site)-var(--fw-space-md)-var(--fw-space-sm)))`,
 		`[data-title-text]{min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap`,
 		`overflow:hidden`,
 	} {

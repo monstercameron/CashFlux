@@ -107,7 +107,7 @@ var (
 			css.AttrSel(`[data-first="true"]`, css.Decls("border-block-start: none")),
 			// A card has its own space around it.
 			css.AttrSel(`[data-card="true"]`, css.Decls("padding: 0; border: none")),
-			css.AttrSel(`[data-pointed="true"]`, css.Decls("background: var(--fw-surface-alt)")),
+			css.AttrSel(`[data-pointed="true"]`, css.Decls("background: var(--fw-surface-hover)")),
 			css.AttrSel(`[data-chosen="true"]`, css.Decls("background: var(--fw-accent-tint)")),
 			css.Container(wideList, css.Decls("grid-column: 1 / -1; grid-template-columns: subgrid"),
 				// No list is around a card whose columns it could share.

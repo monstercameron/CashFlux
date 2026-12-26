@@ -45,8 +45,14 @@ func follow(ctx context.Context, now rx.Getter[bool], ask func(want bool)) (show
 
 // RowKeys are letters that do something to the record whose title has the focus, for the title
 // links of a DataTable. Rows has RowsOpts.Keys. Say in the help of the page which ones there are.
-func RowKeys(_ context.Context, id string, keys map[string]func(id string)) h.Item {
-	return h.OnKeyDown(func(e h.Event) { pressKey(e, id, keys) })
+func RowKeys(ctx context.Context, id string, keys map[string]func(id string)) h.Item {
+	enabled := SingleKeysEnabled(ctx)
+	return h.OnKeyDown(func(e h.Event) {
+		if !enabled(rx.Untracked()) {
+			return
+		}
+		pressKey(e, id, keys)
+	})
 }
 
 // pressKey reports whether e was one of the letters. With a modifier it belongs to the browser.

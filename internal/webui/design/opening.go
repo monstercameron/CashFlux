@@ -72,7 +72,7 @@ var (
 		return css.Style(css.Decls("margin: 0; max-width: 40ch; font-family: var(--fw-font-display); font-size: " + leadFontSize + "; font-weight: var(--fw-weight-regular); line-height: " + leadLineHeight + "; text-wrap: balance; color: var(--fw-fg)"))
 	}}
 	leadNoteStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("margin: 0; max-width: 70ch; font-size: var(--fw-text-lg); line-height: var(--fw-leading-snug, 1.4); text-wrap: pretty; color: var(--fw-fg-soft)"))
+		return css.Style(css.Decls("margin: 0; max-width: 70ch; font-size: var(--fw-text-lg); line-height: var(--fw-leading-normal); text-wrap: pretty; color: var(--fw-fg-soft)"))
 	}}
 	linksStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: flex; flex-wrap: wrap; gap: var(--fw-space-2xs) var(--fw-space-md)"))
@@ -84,20 +84,24 @@ var (
 	attentionStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("container-type: inline-size; overflow: hidden; margin: 0; padding: 0; list-style: none; background: var(--fw-surface); border: var(--fw-line-subtle); border-radius: var(--fw-radius-md)"))
 	}}
-	// The button goes below the text only where the two do not fit on a line. The list cuts off the
-	// line above the first one.
+	// On narrow containers the button moves under the text while the mark stays beside the first line.
 	attentionLineStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--fw-space-2xs) var(--fw-space-sm); margin-block-start: calc(-1 * var(--fw-border-width)); padding: var(--fw-space-xs) var(--fw-space-md); border-block-start: var(--fw-line-subtle); border-inline-start: var(--fw-border-width-accent) solid var(--fw-amber)"),
-			css.AttrSel(`[data-tone="bad"]`, css.Decls("border-inline-start-color: var(--fw-signal)")))
+		return css.Style(css.Decls("display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--fw-space-2xs) var(--fw-space-sm); margin-block-start: calc(-1 * var(--fw-border-width)); padding: var(--fw-space-xs) var(--fw-space-md); border-block-start: var(--fw-line-subtle); border-inline-start: var(--fw-border-width-accent) solid var(--fw-amber)"),
+			css.AttrSel(`[data-tone="bad"]`, css.Decls("border-inline-start-color: var(--fw-signal)")),
+			css.Container("(max-width: 24rem)", css.Decls("grid-template-columns: auto minmax(0, 1fr)")))
 	}}
 	attentionMarkStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(append(toneRules(), css.Decls("display: inline-flex; flex: none"))...)
+		return css.Style(append(toneRules(), css.Decls("display: inline-flex; flex: none; align-self: start; margin-block-start: 0.125rem"))...)
 	}}
 	attentionMoreStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("padding: var(--fw-space-xs) var(--fw-space-md); border-block-start: var(--fw-line-subtle); border-inline-start: var(--fw-border-width-accent) solid transparent"))
 	}}
 	attentionTextStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere"))
+		return css.Style(css.Decls("min-width: 0; overflow-wrap: anywhere"))
+	}}
+	attentionActionStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("justify-self: end"),
+			css.Container("(max-width: 24rem)", css.Decls("grid-column: 2; justify-self: start")))
 	}}
 )
 
@@ -283,7 +287,7 @@ func attention(ctx context.Context, item rx.Read[Attention]) h.Node {
 		}
 	}
 	if first.ActionLabel.Zero() {
-		return h.Div(append(line, smallButton(ctx, action))...)
+		return h.Div(append(line, h.Div(attentionActionStyle.Sheet(), smallButton(ctx, action)))...)
 	}
 	btn := kit.ButtonOpts{
 		Common: kit.Common{ID: action.ID, Size: kit.SizeSm, Disabled: action.Disabled, Attrs: action.Attrs},
@@ -295,5 +299,5 @@ func attention(ctx context.Context, item rx.Read[Attention]) h.Node {
 		}
 		return item.Get(t).Action.Label.Getter(ctx)(t)
 	})
-	return h.Div(append(line, Button(ctx, btn))...)
+	return h.Div(append(line, h.Div(attentionActionStyle.Sheet(), Button(ctx, btn)))...)
 }

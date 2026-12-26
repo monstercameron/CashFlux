@@ -6,6 +6,7 @@ package design
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/monstercameron/GoWebFrameWerks/app"
@@ -113,5 +114,73 @@ func TestToastFocusTargetFallback(t *testing.T) {
 	}
 	if kind := got.Data("kind"); kind != "page-title" {
 		t.Errorf("fallback focus target kind = %q, want page-title", kind)
+	}
+}
+
+func TestRowKeysHonorSingleKeyPreference(t *testing.T) {
+	var appCtx context.Context
+	fired := 0
+	mux := router.New()
+	mux.Handle("/", func(ctx context.Context, _ *router.Context) h.Node {
+		appCtx = Provide(ctx, &Runtime{Commits: rx.New(uint64(0))})
+		return h.WithContext(appCtx, h.Button(
+			h.Type("button"),
+			h.Data("kind", "row"),
+			RowKeys(appCtx, "tx-1", map[string]func(string){"e": func(string) { fired++ }}),
+			h.T("Coffee"),
+		))
+	})
+	dom := testkit.New(t, testkit.WithApp(app.New(mux))).MountApp()
+	btn := dom.QueryAll(`[data-kind="row"]`)[0]
+
+	btn.DispatchEventData("keydown", testkit.EventData{Key: "e"})
+	if fired != 1 {
+		t.Fatalf("enabled: fired = %d, want 1", fired)
+	}
+	SetSingleKeysEnabled(appCtx, false)
+	dom.Flush()
+	if btn.DispatchEventData("keydown", testkit.EventData{Key: "e"}) {
+		t.Fatal("disabled RowKeys unexpectedly called PreventDefault")
+	}
+	if fired != 1 {
+		t.Fatalf("disabled: fired = %d, want 1", fired)
+	}
+	SetSingleKeysEnabled(appCtx, true)
+	dom.Flush()
+	btn.DispatchEventData("keydown", testkit.EventData{Key: "e"})
+	if fired != 2 {
+		t.Fatalf("re-enabled: fired = %d, want 2", fired)
+	}
+}
+
+func TestRound3DesignSheetCSS(t *testing.T) {
+	mux := router.New()
+	mux.Handle("/t", func(context.Context, *router.Context) h.Node {
+		return h.Div(
+			h.Div(flowTrack.Sheet()),
+			h.Div(wayRow.Sheet()),
+			h.Div(wayUnder.Sheet()),
+			h.Div(leadNoteStyle.Sheet()),
+			h.Div(numTableStyle.Sheet()),
+			h.Div(attentionLineStyle.Sheet()),
+			h.Div(attentionActionStyle.Sheet()),
+			h.Div(dialSays.Sheet()),
+			h.Div(dockButton.Sheet()),
+		)
+	})
+	rendered := strings.ReplaceAll(testkit.RenderSSR(t, app.New(mux), "/t").CSS, " ", "")
+	for _, want := range []string{
+		"background:var(--fw-border)",
+		"var(--fw-surface-hover)",
+		"padding-inline:var(--fw-space-sm)",
+		"line-height:var(--fw-leading-normal)",
+		"grid-template-columns:autominmax",
+		"grid-column:2;justify-self:start",
+		"min-width:0;max-width:100%",
+		`[data-now="false"]{display:none`,
+	} {
+		if !strings.Contains(rendered, want) {
+			t.Errorf("rendered sheet CSS missing %s in:\n%s", want, rendered)
+		}
 	}
 }

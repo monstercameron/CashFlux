@@ -238,6 +238,7 @@ var (
 		return css.Style(css.Decls("position: absolute; inset-inline-start: var(--x); inset-block-start: var(--y); translate: var(--back-x) var(--back-y); font-size: var(--fw-text-sm); font-variant-numeric: tabular-nums lining-nums; line-height: 1.1; text-align: center; white-space: nowrap; color: var(--fw-muted); pointer-events: none"),
 			css.AttrSel(`[data-now="true"]`, css.Decls("color: var(--fw-fg)")),
 			css.AttrSel(`[data-tried="true"]`, css.Decls("font-weight: var(--fw-weight-semibold); color: var(--fw-blue)")),
+			css.Container("(max-width: 30rem)", css.AttrSel(`[data-now="false"]`, css.Decls("display: none"))),
 			css.Container(largeLetters, css.Decls("display: none")))
 	}}
 	// On a phone there is room for one name, that of the part that is read out. A name of two words then

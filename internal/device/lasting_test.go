@@ -71,3 +71,25 @@ func TestLastingLater(t *testing.T) {
 	f.drawer.fails = device.ErrNoRoom
 	refused(t, d.LastingLater(t.Context()), ": settings.problem.noRoom")
 }
+
+func TestLastingNotOfferedOnSampleHousehold(t *testing.T) {
+	ctx, f := t.Context(), home(t)
+	d := device.New(f.app, device.Options{Drawer: f.drawer, Lasting: func(context.Context, bool) (settings.Permission, error) {
+		return settings.PermissionOff, nil
+	}})
+	if !d.LastingDue(ctx) {
+		t.Fatal("expected LastingDue on non-sample household")
+	}
+	if err := f.app.SetKV("cashflux:sampleActive", "1"); err != nil {
+		t.Fatalf("SetKV sampleActive: %v", err)
+	}
+	if d.LastingDue(ctx) {
+		t.Fatal("LastingDue must be false while sample household is active")
+	}
+	if err := f.app.SetKV("cashflux:sampleActive", "0"); err != nil {
+		t.Fatalf("clear sampleActive: %v", err)
+	}
+	if !d.LastingDue(ctx) {
+		t.Fatal("expected LastingDue once sample household is no longer active")
+	}
+}

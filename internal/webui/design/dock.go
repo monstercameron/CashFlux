@@ -45,7 +45,7 @@ var (
 			css.AttrSel(`[data-crowded="true"]`, css.Decls("position: absolute; inset-inline: var(--fw-space-md); visibility: hidden")))
 	}}
 	dockButton = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: grid; flex: 0 1 auto; max-width: 100%"), css.AttrSel(`[data-crowded="true"]`, css.Decls("flex: 1 1 auto")))
+		return css.Style(css.Decls("display: grid; flex: 0 1 auto; min-width: 0; max-width: 100%"), css.AttrSel(`[data-crowded="true"]`, css.Decls("flex: 1 1 auto")))
 	}}
 )
 
@@ -61,7 +61,11 @@ func BarEndWidth(ctx context.Context) h.Item {
 	return h.OnMount(func(ctx context.Context, el *h.ElRef) {
 		size := observers.ElementSize(ctx, el)
 		rx.WatchSync(ctx, func(t *rx.Track) {
-			if now := size(t).Width; now > 0 {
+			now := size(t).Width
+			if rect := el.BoundingRect().Width; rect > 0 {
+				now = rect
+			}
+			if now > 0 {
 				width.Set(now)
 			}
 		})
@@ -116,6 +120,7 @@ func dockRules() []css.GlobalRule {
 		css.GlobalMedia(css.LayerBase, ds.BelowMD, ":root", css.Decls("scroll-padding-bottom: calc(var(--w-bottom-bar-space, 0rem) + var(--fw-space-sm))")),
 		css.Global(css.LayerWhen, `[data-page]:has(`+pinned+`) :is(a, button, input, select, textarea, summary, [tabindex])`, css.Decls("scroll-margin-bottom: calc(var(--dock, 0px) + 2 * var(--fw-space-sm) + var(--fw-space-xs))")),
 		css.Global(css.LayerWhen, `[data-page] > `+pinned+` :is(a, button)`, css.Decls("scroll-margin-bottom: 0")),
+		css.Global(css.LayerWhen, `[data-dock] :is(button, a)`, css.Decls("max-inline-size: 100%; white-space: normal; overflow-wrap: anywhere; text-align: center")),
 		// Nothing tells a page of ours where the keyboard of a phone begins; Widgets measures that for a
 		// conversation only (monstercameron/GoWebFrameWerks#242). So the dock rests at the end of the page while
 		// somebody types.

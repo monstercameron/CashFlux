@@ -25,8 +25,12 @@ func (d *Device) LastingLater(ctx context.Context) error {
 	return d.do(ctx, "lastingLater", func() error { return d.setState(func(s *state) { s.Asked = true }) })
 }
 
-// LastingDue reports whether to offer it: the browser has not agreed, and nobody was asked before.
+// LastingDue reports whether to offer it: not on the sample household, the browser has not agreed,
+// and nobody was asked before.
 func (d *Device) LastingDue(ctx context.Context) bool {
+	if raw, ok := d.app.GetKV(sampleKey); ok && raw == "1" {
+		return false
+	}
 	now, err := ask(d, d.state)
 	if err != nil || now.Asked {
 		return false

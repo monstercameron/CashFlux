@@ -7,6 +7,7 @@ package design_test
 import (
 	"context"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -83,5 +84,61 @@ func TestLeavingAPickerTakesTheOnlyFit(t *testing.T) {
 				t.Errorf("saved %q, not %q", got, c.saved)
 			}
 		})
+	}
+}
+
+func TestPickInputRefetchesWhenExternalChangeAlsoClearsValue(t *testing.T) {
+	var fetches atomic.Int32
+	var form *validate.TypedForm[record]
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Editor(ctx, design.EditorOpts[record]{
+			Initial: record{Name: "expense", Bank: "gas"}, Save: (&saver{}).save, SaveLabel: kit.Lit("Save"), Saved: kit.Lit("Saved"), Close: func() {},
+			Fields: func(m *validate.TypedForm[record]) []widgets.FormField[record] {
+				form = m
+				return []widgets.FormField[record]{design.PickInput(m, field("bank", "Category"), func(r record) string { return r.Bank }, func(r *record, v string) { r.Bank = v },
+					func(_ context.Context, r record) ([]kit.Option, error) {
+						fetches.Add(1)
+						if r.Name == "income" {
+							return []kit.Option{{Value: "salary", Label: kit.Lit("Salary")}}, nil
+						}
+						return []kit.Option{{Value: "gas", Label: kit.Lit("Gas")}}, nil
+					})}
+			},
+		})
+	})
+	s.WaitFor("initial options", func() bool { return fetches.Load() >= 1 })
+	before := fetches.Load()
+	// Simulate switching Spent -> Came in AND clearing CategoryID in one batch update.
+	form.Store().Set(record{Name: "income", Bank: ""})
+	s.WaitFor("refetched options for income", func() bool { return fetches.Load() > before })
+	s.User.Press(s.Field("Category"), "ArrowDown")
+	s.WaitFor("Salary option", func() bool { return strings.Contains(s.Text(), "Salary") })
+}
+
+func TestFreePickInputClearsRequiredErrorOnInputBeforeBlur(t *testing.T) {
+	store := &saver{}
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Editor(ctx, design.EditorOpts[record]{
+			Initial: record{}, Save: store.save, SaveLabel: kit.Lit("Merge"), Saved: kit.Lit("Merged"), Close: store.close,
+			Fields: func(m *validate.TypedForm[record]) []widgets.FormField[record] {
+				f := field("bank", "Target")
+				f.Required = true
+				return []widgets.FormField[record]{design.PickInput(m, f, func(r record) string { return r.Bank }, func(r *record, v string) { r.Bank = v },
+					func(context.Context, record) ([]kit.Option, error) {
+						return []kit.Option{{Value: "dining", Label: kit.Lit("Dining")}}, nil
+					}, design.Free)}
+			},
+		})
+	})
+	s.Press("button", "Merge")
+	s.WaitFor("required error", func() bool {
+		invalid, _ := s.Field("Target").Attr("aria-invalid")
+		return invalid == "true"
+	})
+	// Typing must clear the required error immediately without needing blur.
+	s.Fill("Target", "N")
+	s.Flush()
+	if invalid, _ := s.Field("Target").Attr("aria-invalid"); invalid == "true" {
+		t.Fatal("required error stayed visible after typing into Free PickInput before blur")
 	}
 }

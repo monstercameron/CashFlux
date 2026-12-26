@@ -5,6 +5,7 @@ package design
 import (
 	"context"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -170,5 +171,67 @@ func TestReplacementToastResetsFlow(t *testing.T) {
 	toaster.Show(widgets.Toast{ID: "outcome", Text: kit.Lit("Undone"), Duration: -1})
 	if toaster.flow.Peek() {
 		t.Fatal("expected replacement toast to reset flow to false")
+	}
+}
+
+func TestUndoDurationAndClickGuardLifecycle(t *testing.T) {
+	if undoFor != 12*time.Second {
+		t.Fatalf("undoFor = %v, want 12s", undoFor)
+	}
+	ctx, owner := rx.NewRootContext(context.Background())
+	defer owner.Dispose()
+	m := &Toaster{
+		app: ctx, region: &h.ElRef{}, height: rx.New(0.0), flow: rx.New(false),
+		clocks: map[string]*messageClock{}, guards: map[string]func(){}, up: map[string]string{},
+	}
+	var guarding atomic.Bool
+	guarding.Store(true)
+	end := m.startClickGuard(&guarding)
+	if !guarding.Load() {
+		t.Fatal("guard should start active before paint/delay")
+	}
+	// Calling end (e.g. on dismiss) disposes cleanly and keeps guard safe.
+	end()
+	end()
+	// Verify gone() invokes and removes the guard cleanup for a toast id.
+	called := 0
+	m.guards["t1"] = func() { called++ }
+	m.gone("t1")
+	if called != 1 || m.guards["t1"] != nil {
+		t.Fatalf("gone() guard cleanup called=%d remaining=%t", called, m.guards["t1"] != nil)
+	}
+}
+
+func TestRound3DesignCSSRules(t *testing.T) {
+	chartCSS := strings.ReplaceAll(css.RenderGlobalCSS(chartRoomRules()), " ", "")
+	for _, want := range []string{
+		`[data-bar-room="md"][data-chart="bar"]svg:not([aria-hidden="true"])`,
+		`[data-bar-room="sm"][data-chart="bar"]svg:not([aria-hidden="true"])`,
+	} {
+		if !strings.Contains(chartCSS, want) {
+			t.Errorf("chartRoomRules missing %s in:\n%s", want, chartCSS)
+		}
+	}
+	if strings.Contains(chartCSS, `[data-chart="bar"]svg{`) {
+		t.Errorf("chartRoomRules must not match aria-hidden legend SVGs:\n%s", chartCSS)
+	}
+
+	dockCSS := strings.ReplaceAll(css.RenderGlobalCSS(dockRules()), " ", "")
+	if !strings.Contains(dockCSS, `[data-dock]:is(button,a){max-inline-size:100%;white-space:normal;overflow-wrap:anywhere;text-align:center`) {
+		t.Errorf("dockRules missing wrapping rule in:\n%s", dockCSS)
+	}
+
+	tableCSS := strings.ReplaceAll(css.RenderGlobalCSS(recordTableRules()), " ", "")
+	if strings.Contains(tableCSS, "overflow-wrap:anywhere") {
+		t.Errorf("recordTableRules must not wrap headings mid-word:\n%s", tableCSS)
+	}
+
+	titleCSS := strings.ReplaceAll(css.RenderGlobalCSS(titleInBar()), " ", "")
+	if !strings.Contains(titleCSS, "-var(--fw-space-sm)") {
+		t.Errorf("titleInBar missing extra --fw-space-sm clearance:\n%s", titleCSS)
+	}
+
+	if emptyTrack != "var(--fw-border)" {
+		t.Errorf("emptyTrack = %q, want var(--fw-border)", emptyTrack)
 	}
 }

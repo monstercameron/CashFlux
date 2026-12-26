@@ -50,15 +50,20 @@ func PickInput[T any](model *validate.TypedForm[T], field widgets.Field, get fun
 			return options(ctx, model.Peek())
 		}, rx.WithKeepPrevious[[]kit.Option]())
 		again := rx.Debounce(ctx, restBeforeOptions, found.Refetch)
-		chosen := get(model.Peek())
+		var selfDepth int
+		first := true
 		rx.WatchSync(ctx, func(t *rx.Track) {
-			if now := get(model.Value(t)); now != chosen {
-				chosen = now // the choice itself changes nothing about what there is to choose
+			model.Value(t)
+			if first {
+				first = false
+				return
+			}
+			if selfDepth > 0 {
 				return
 			}
 			again()
 		})
-		p := newPicker(ctx, b, found, free)
+		p := newPicker(ctx, b, found, free, &selfDepth)
 		common := controlOf(b)
 		common.Attrs = append(common.Attrs, h.OnBlur(func(h.Event) { p.leave() }), h.OnKeyDown(func(e h.Event) {
 			if e.Key() == "Escape" {
@@ -108,10 +113,11 @@ func unfitting(value string) (string, kit.Text) {
 
 // picker is what stands between a field of a form and the control that finds an option.
 type picker struct {
-	ctx   context.Context
-	b     widgets.FieldBinding
-	found *rx.Resource[[]kit.Option]
-	free  bool
+	ctx       context.Context
+	b         widgets.FieldBinding
+	found     *rx.Resource[[]kit.Option]
+	free      bool
+	selfDepth *int
 	// typed are the words since the last choice. The widget would search for the name of the present
 	// choice as soon as its list opens, and offer nothing else. So the search is done here.
 	typed *rx.Signal[string]
@@ -121,8 +127,8 @@ type picker struct {
 	wrong *rx.Signal[kit.Text]
 }
 
-func newPicker(ctx context.Context, b widgets.FieldBinding, found *rx.Resource[[]kit.Option], free bool) *picker {
-	p := &picker{ctx: ctx, b: b, found: found, free: free, typed: rx.New(""), shown: rx.New(""), wrong: rx.NewEqual(kit.Text{}, nil)}
+func newPicker(ctx context.Context, b widgets.FieldBinding, found *rx.Resource[[]kit.Option], free bool, selfDepth *int) *picker {
+	p := &picker{ctx: ctx, b: b, found: found, free: free, selfDepth: selfDepth, typed: rx.New(""), shown: rx.New(""), wrong: rx.NewEqual(kit.Text{}, nil)}
 	p.fits = matching(ctx, found, p.typed)
 	known := ""
 	rx.WatchSync(ctx, func(t *rx.Track) {
@@ -160,13 +166,25 @@ func (p *picker) leave() {
 
 func (p *picker) problem(t *rx.Track) kit.Text { return firstOf(p.wrong.Get(t), p.b.Error(t)) }
 
+func (p *picker) setValue(value string) {
+	if p.selfDepth != nil {
+		*p.selfDepth++
+		defer func() { *p.selfDepth-- }()
+	}
+	p.b.Set(value)
+}
+
 // input hears of every letter.
 func (p *picker) input(text string) {
 	p.typed.Set(text)
 	p.wrong.Set(kit.Text{})
+	if p.free {
+		p.setValue(text)
+		return
+	}
 	// The control knows nothing of a choice that is gone, so it does not say when it is taken away.
 	if text == "" && p.shown.Peek() == "" && p.b.Value.Peek() != "" {
-		p.b.Set("")
+		p.setValue("")
 	}
 }
 
@@ -174,18 +192,18 @@ func (p *picker) input(text string) {
 func (p *picker) take(value string) {
 	all, _ := p.found.Data(rx.Untracked())
 	if value == "" || p.free || slices.ContainsFunc(all, func(o kit.Option) bool { return o.Value == value }) {
-		p.b.Set(value)
+		p.setValue(value)
 		return
 	}
 	fits := slices.DeleteFunc(fitting(p.ctx, all, value), func(o kit.Option) bool { return o.Disabled })
 	switch len(fits) {
 	case 0:
-		p.b.Set(fitsNone + value)
+		p.setValue(fitsNone + value)
 	case 1:
 		p.shown.Set(fits[0].Value)
-		p.b.Set(fits[0].Value)
+		p.setValue(fits[0].Value)
 	default:
-		p.b.Set(fitsSeveral + value)
+		p.setValue(fitsSeveral + value)
 	}
 }
 

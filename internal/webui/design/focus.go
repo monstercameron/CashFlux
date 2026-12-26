@@ -169,7 +169,7 @@ func focusable(el *h.ElRef) *h.ElRef {
 
 // walk moves the focus with the arrow keys, Home and End.
 func (k *focusKeeper) walk(e h.Event) {
-	if row := placeOf(e.MatchedEl()).row; row != "" && pressKey(e, row, k.keys) {
+	if row := placeOf(e.MatchedEl()).row; row != "" && SingleKeysEnabled(k.ctx)(rx.Untracked()) && pressKey(e, row, k.keys) {
 		return
 	}
 	if e.CtrlKey() || e.MetaKey() || e.AltKey() || k.selectKey(e) || e.ShiftKey() {

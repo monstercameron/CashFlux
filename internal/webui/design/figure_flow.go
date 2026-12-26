@@ -182,7 +182,7 @@ var (
 	}}
 	flowEnd = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--fw-space-2xs) var(--fw-space-md); box-sizing: border-box; width: 100%; margin: 0; padding: var(--fw-space-xs) 0; border: none; border-radius: var(--fw-radius-sm); background: none; font: inherit; line-height: var(--fw-leading-tight); text-align: start; color: inherit"),
-			css.AttrSel(`[type="button"]`, css.Decls("cursor: pointer"), css.Media("(hover: hover)", css.Hover(css.Decls("background: var(--fw-surface-alt)")))),
+			css.AttrSel(`[type="button"]`, css.Decls("cursor: pointer"), css.Media("(hover: hover)", css.Hover(css.Decls("background: var(--fw-surface-hover)")))),
 			css.Container(wideFlow, css.Decls("position: absolute; inset-block-start: 0; height: 1.75rem; margin-block-start: -0.875rem; flex-wrap: nowrap; align-items: center; padding: 0 var(--fw-space-sm); pointer-events: auto"),
 				css.AttrSel(`[data-on="dim"]`, css.Decls("opacity: 0.55"))), ds.FocusRing)
 	}}
@@ -200,7 +200,7 @@ var (
 			css.Container(wideFlow, css.Decls("position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap")))
 	}}
 	flowTrack = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("flex: 1 0 100%; position: relative; height: 0.625rem; overflow: clip; background: var(--fw-surface-alt)"), css.Media(forced, ownInk), css.Container(wideFlow, css.Decls("display: none")))
+		return css.Style(css.Decls("flex: 1 0 100%; position: relative; height: 0.625rem; overflow: clip; background: var(--fw-border)"), css.Media(forced, ownInk), css.Container(wideFlow, css.Decls("display: none")))
 	}}
 	flowInk = `--flow: var(--fw-chart-8)`
 	inks    = func() []css.Rule {

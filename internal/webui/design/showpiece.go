@@ -106,7 +106,7 @@ var (
 		return css.Style(css.Decls("overflow: auto; max-block-size: 24rem; min-width: 0"))
 	}}
 	numTableStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("width: 100%; border-collapse: collapse; font-size: var(--fw-text-sm); line-height: var(--fw-leading-snug); color: var(--fw-fg)"))
+		return css.Style(css.Decls("width: 100%; border-collapse: collapse; font-size: var(--fw-text-sm); line-height: var(--fw-leading-normal); color: var(--fw-fg)"))
 	}}
 	numTableHead = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("position: sticky; top: 0; z-index: 1; background: var(--fw-surface-elev); border-block-end: 1px solid var(--fw-border); padding: var(--fw-space-2xs) var(--fw-space-xs); text-align: start; font-weight: var(--fw-weight-semibold); color: var(--fw-muted); white-space: nowrap"))

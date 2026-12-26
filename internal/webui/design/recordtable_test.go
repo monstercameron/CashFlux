@@ -18,7 +18,8 @@ func TestRecordTableRulesWrapBelowAbreastWidth(t *testing.T) {
 		"position:sticky",
 		"position:static",
 		"white-space:normal",
-		"overflow-wrap:anywhere",
+		"overflow-wrap:normal",
+		"word-break:normal",
 	} {
 		if !strings.Contains(strings.ReplaceAll(rendered, " ", ""), strings.ReplaceAll(want, " ", "")) {
 			t.Errorf("recordTableRules missing %q in:\n%s", want, rendered)

@@ -41,6 +41,7 @@ const shell = `<!doctype html>
     <meta name="fw-build" content="%s" />
     <meta name="fw-wasm" content="/_fw/assets/%s" />
     <meta name="cashflux-dev-ai" content="%s" data-key="%s" />
+    <script src="/theme-init.js"></script>
     <script src="/_fw/assets/%s" defer></script>
     <script src="/_fw/assets/%s" defer></script>
     %s
@@ -66,13 +67,25 @@ type manifest struct {
 	} `json:"assets"`
 }
 
+// themeInitScript applies the saved light/dark mode before first paint without inline script tags
+// so the dev server keeps strict CSP (script-src 'self').
+const themeInitScript = `try{var m=localStorage.getItem("cashflux.mode");if(m==="dark"||m==="light")document.documentElement.dataset.theme=m;}catch(e){}`
+
 func main() {
+	http.HandleFunc("/theme-init.js", themeInit)
 	http.HandleFunc("/", page)
 	http.Handle(airelay.Path, withKeys(known(), airelay.New(nil)))
 	if err := http.ListenAndServe(os.Getenv("ADDR"), nil); err != nil {
 		slog.Error("the development page cannot be served", "err", err)
 		os.Exit(1)
 	}
+}
+
+func themeInit(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Security-Policy", rules)
+	_, _ = w.Write([]byte(themeInitScript))
 }
 
 func page(w http.ResponseWriter, r *http.Request) {

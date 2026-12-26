@@ -29,7 +29,7 @@ type Meter struct {
 }
 
 // emptyTrack is what is not filled of a bar. It is seen on every surface, in light and dark.
-const emptyTrack = "color-mix(in srgb, var(--fw-border-strong) 28%, transparent)"
+const emptyTrack = "var(--fw-border)"
 
 var (
 	meterStyle = ds.Lazy{Build: func() css.Sheet {

@@ -143,7 +143,7 @@ func (s *saving) lasting() h.Node {
 		return above(design.Notice(ctx, widgets.AlertOpts{
 			Common: kit.Common{ID: "lasting"}, Tone: widgets.ToneInfo, Title: kit.Msg("web.saving.lasting"), Text: kit.Msg("web.saving.lasting.text"),
 			Actions: []widgets.Action{
-				s.action("ask", "web.saving.lasting.ask", kit.Primary, s.askLasting),
+				s.action("ask", "web.saving.lasting.ask", kit.Outline, s.askLasting),
 				s.action("later", "web.saving.lasting.later", kit.Ghost, func(ctx context.Context) {
 					if err := s.Lasting.Later(ctx); err != nil {
 						say(ctx, widgets.ToneDanger, kit.Msg("web.saving.lasting.failed"))
