@@ -56,6 +56,11 @@ func (b *books) details(id string, canEdit bool) (Details, error) {
 	if out.Row, err = b.rowOf(t); err != nil {
 		return Details{}, err
 	}
+	for _, id := range t.Owners() {
+		if _, ok := b.member[id]; ok {
+			out.MemberIDs = append(out.MemberIDs, id)
+		}
+	}
 	if other, ok := b.transferSides().Of(id); ok {
 		row, err := b.rowOf(other)
 		if err != nil {

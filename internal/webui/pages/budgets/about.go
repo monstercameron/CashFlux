@@ -40,6 +40,9 @@ func (p *plan) particulars(ctx context.Context, why budgets.Why) []design.FactIt
 			if i < len(why.CountIcons) {
 				value.Sign = why.CountIcons[i]
 			}
+			if i < len(why.CountIDs) && why.CountIDs[i] != "" {
+				value.Href = pageOf("/categories", design.OpenKey, why.CountIDs[i])
+			}
 			values[i] = value
 		}
 		out = append(out, design.FactItem{Term: kit.Msg("web.budgets.open.counts"), Values: values})

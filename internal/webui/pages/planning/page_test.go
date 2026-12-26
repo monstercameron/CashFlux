@@ -296,7 +296,7 @@ func TestPurchase(t *testing.T) {
 	says(t, s, "You can spend $1,284 until Dec 31. You usually keep about $640 a month.")
 	s.Fill("Price", "2400")
 	says(t, s, "Not now. You are $1,116 short. At your usual pace it fits in April 2027.", "Missing")
-	goesTo(t, s, map[string]string{"Save up for it": "/goals?amount=2400.00&open=new"})
+	goesTo(t, s, map[string]string{"Save up for it": "/goals?amount=2400.00&by=2027-04&open=new"})
 	s.Fill("Price", "250")
 	says(t, s, "Yes. You would still have $1,034 to spend until Dec 31.")
 	s.Press("link", "How this is estimated")

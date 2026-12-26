@@ -20,6 +20,7 @@ const (
 	archivedKey = "archived"
 	titleKey    = "title"
 	amountKey   = "amount"
+	byKey       = "by"
 	placeKey    = "in"
 	tryKey      = "try"
 	withKey     = "with"
@@ -66,8 +67,8 @@ type panel struct {
 	verb, id string
 	// place is the account money is taken from or set aside in.
 	place string
-	// title, amount and member fill in the form for a new goal.
-	title, amount, member string
+	// title, amount, by and member fill in the form for a new goal.
+	title, amount, by, member string
 }
 
 // goal reports that the drawer is about one goal.
@@ -77,7 +78,7 @@ func (p panel) goal() bool {
 
 func (p panel) words() url.Values {
 	out := url.Values{}
-	for key, value := range map[string]string{p.verb: p.id, placeKey: p.place, titleKey: p.title, amountKey: p.amount} {
+	for key, value := range map[string]string{p.verb: p.id, placeKey: p.place, titleKey: p.title, amountKey: p.amount, byKey: p.by} {
 		if key != "" && value != "" {
 			out.Set(key, value)
 		}
@@ -111,7 +112,7 @@ func panelIn(word func(string) string) panel {
 		case verb == asideVerb, verb == takeVerb:
 			out.place = word(placeKey)
 		case verb == design.OpenKey && id == design.OpenNew:
-			out.title, out.amount, out.member = word(titleKey), word(amountKey), word(design.MemberKey)
+			out.title, out.amount, out.by, out.member = word(titleKey), word(amountKey), word(byKey), word(design.MemberKey)
 		}
 		return out
 	}
@@ -141,7 +142,7 @@ func (p *page) close() { p.leave(nil) }
 func (p *page) leave(words url.Values) {
 	at := p.rc.Location(rx.Untracked())
 	query, _ := url.ParseQuery(at.RawQuery)
-	for _, key := range append([]string{titleKey, amountKey, placeKey}, verbs...) {
+	for _, key := range append([]string{titleKey, amountKey, byKey, placeKey}, verbs...) {
 		query.Del(key)
 	}
 	for key, values := range words {

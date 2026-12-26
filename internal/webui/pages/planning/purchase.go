@@ -101,8 +101,16 @@ func purchaseOpening(ctx context.Context, b planning.Purchase) *design.Opening {
 	var save []widgets.Action
 	short := b.State == planning.PurchaseLater || b.State == planning.PurchaseNever || b.State == planning.PurchaseNotNow
 	if short && b.CanEdit {
+		values := url.Values{design.OpenKey: {design.OpenNew}, amountKey: {decimal(b.Price)}}
+		target := b.By
+		if target.IsZero() {
+			target = b.Month
+		}
+		if !target.IsZero() {
+			values.Set("by", writeMonth(target))
+		}
 		save = append(save, widgets.Action{ID: "goal", Label: kit.Msg("web.planning.buy.goal"),
-			Href: "/goals?" + url.Values{design.OpenKey: {design.OpenNew}, amountKey: {decimal(b.Price)}}.Encode()})
+			Href: "/goals?" + values.Encode()})
 	}
 	return &design.Opening{Answer: partial(ctx, append(purchaseAnswer(ctx, b), touched(ctx, b)...), b.Missing), Links: links(ctx, b.CanEdit, b.Missing, save...)}
 }

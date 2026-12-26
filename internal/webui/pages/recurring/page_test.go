@@ -437,7 +437,7 @@ func TestPauseFromTheDrawer(t *testing.T) {
 func TestMinimumPayment(t *testing.T) {
 	s := open(t, household(t, 2_380_00, bills()...), "/recurring?open=card")
 	s.WaitFor("the answer", has(s, "At least $35 is due on Sapphire Card by Apr 5."))
-	if href, _ := s.Find("link", "Pay").Attr("href"); href != "/accounts?open=transfer&to=card" {
+	if href, _ := s.Find("link", "Pay").Attr("href"); href != "/accounts?amount=35.00&open=transfer&to=card" {
 		t.Errorf("Pay leads to %q", href)
 	}
 }
@@ -722,5 +722,22 @@ func TestCadenceSelectHasNoChoosePlaceholder(t *testing.T) {
 	s.WaitFor("how often field", has(s, "How often"))
 	if strings.Contains(s.Text(), "Choose one") {
 		t.Errorf("cadence select showed redundant placeholder:\n%s", s.Text())
+	}
+}
+
+func TestBillCategoryLinkAndNewBillPrefill(t *testing.T) {
+	app := household(t, 2_380_00, bills()...)
+	s := open(t, app, "/recurring?open=netflix")
+	s.WaitFor("category", has(s, "Subscriptions"))
+	if links := s.QueryAll(`[role="dialog"] a[href="/categories?open=subscriptions"]`); len(links) != 1 {
+		t.Errorf("expected 1 category link in bill drawer, got %d", len(links))
+	}
+	s = open(t, app, "/recurring?open=new&title=Gym&amount=45.00&day=2026-04-05&account=checking&category=subscriptions&way=out")
+	s.WaitFor("prefilled bill", has(s, "Name"))
+	if got := s.Field("Name").Value(); got != "Gym" {
+		t.Errorf("name = %q, want Gym", got)
+	}
+	if got := s.Field("Amount").Value(); got != "45.00" {
+		t.Errorf("amount = %q, want 45.00", got)
 	}
 }

@@ -296,6 +296,18 @@ func TestAttentionButtonsHaveUniqueIDs(t *testing.T) {
 	}
 }
 
+func TestShortfallLinksPrefillAmount(t *testing.T) {
+	a := asset("a", "Checking A", domain.TypeChecking, -8550)
+	app, api := household(t, a, savings())
+	s := open(t, app, api, "/accounts")
+	s.WaitFor("overdrawn alert", has(s, "Checking A is overdrawn by $85.50."))
+	s.Press("button", "Move money")
+	s.WaitFor("transfer drawer", func() bool { return len(s.QueryAll(`[role="dialog"] input`)) > 0 })
+	if got := s.Field("Amount").Value(); got != "85.50" {
+		t.Errorf("Amount = %q, want 85.50", got)
+	}
+}
+
 func TestAccountFormSelectsHaveNoChooseOnePlaceholder(t *testing.T) {
 	app, api := household(t, checking())
 	s := open(t, app, api, "/accounts?open=new")

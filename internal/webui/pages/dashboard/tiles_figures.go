@@ -67,7 +67,11 @@ func sayMover(ctx context.Context, m dashboard.Month) *design.Sentence {
 	if m.MoverUp {
 		key = "web.dashboard.month.moverUp"
 	}
-	says := design.Say(key, design.Word("category", named(ctx, m.Mover)),
+	category := design.Word("category", named(ctx, m.Mover))
+	if m.MoverID != "" {
+		category = design.Link("category", named(ctx, m.Mover), "/reports?open="+url.QueryEscape(m.MoverID))
+	}
+	says := design.Say(key, category,
 		design.Word("amount", design.AmountText(m.MoverChange)), design.Word("month", monthName(m.Before)))
 	return &says
 }

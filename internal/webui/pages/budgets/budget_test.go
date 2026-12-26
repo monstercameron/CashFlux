@@ -271,3 +271,32 @@ func TestBudgetsOfOneMember(t *testing.T) {
 		t.Error("Ana sees the budget of Ben")
 	}
 }
+
+func TestBudgetDrawerCrossLinksAndSetToUsual(t *testing.T) {
+	app, api := household(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "jan-big", AccountID: "checking", CategoryID: "food", Payee: "Market", Date: date(1, 10), Amount: usd(-80000)},
+		domain.Transaction{ID: "feb-shop", AccountID: "checking", CategoryID: "food", Payee: "FreshMart", Date: date(2, 10), Amount: usd(-1000)},
+	)
+	s := open(t, app, api, "/budgets?month=2026-02&open=food")
+	s.WaitFor("drawer loaded", has(s, "Where it went", "Earlier periods", "Counts"))
+	if links := s.QueryAll(`[role="dialog"] a[href="/categories?open=food"]`); len(links) != 1 {
+		t.Errorf("expected 1 counted category link, got %d", len(links))
+	}
+	if links := s.QueryAll(`[role="dialog"] a[href="/transactions?budget=food&from=2026-01-01&to=2026-01-31"]`); len(links) != 1 {
+		t.Errorf("expected 1 earlier period link, got %d", len(links))
+	}
+	if links := s.QueryAll(`[role="dialog"] a[href="/transactions?budget=food&from=2026-02-01&shop=Freshmart&to=2026-02-28"]`); len(links) != 1 {
+		var got []string
+		for _, a := range s.QueryAll(`[role="dialog"] a`) {
+			if h, ok := a.Attr("href"); ok {
+				got = append(got, h)
+			}
+		}
+		t.Errorf("expected 1 shop link, got %d; links=%v", len(links), got)
+	}
+	inDrawer(s, "Set to your usual ($1,110)")
+	s.WaitFor("toast", has(s, "Budget set to $1,110"))
+	s.Press("button", "Undo")
+	s.WaitFor("restored", has(s, "Set amount", "$600.00"))
+}

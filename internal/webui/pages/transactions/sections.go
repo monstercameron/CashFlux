@@ -47,6 +47,9 @@ func parts(ctx context.Context, d transactions.Details) h.Node {
 	rows := make([]design.Row, len(d.Lines))
 	for i, line := range d.Lines {
 		rows[i] = design.Row{ID: line.ID, Title: line.Category, Total: &kernel.Total{Amount: line.Amount}, Signed: true}
+		if line.CategoryID != "" {
+			rows[i].Href = "/categories?open=" + url.QueryEscape(line.CategoryID)
+		}
 		if line.Category == "" {
 			rows[i].Title = i18n.T(ctx, "web.transactions.category.none")
 		}

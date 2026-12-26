@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -135,6 +136,16 @@ func (p *page) start(known recurring.Choices) draft {
 	}
 	if id := p.rc.PeekQuery(categoryKey); slices.ContainsFunc(known.Categories, func(c recurring.Choice) bool { return c.ID == id }) {
 		out.CategoryID = id
+	}
+	if title := p.rc.PeekQuery(titleKey); title != "" {
+		out.Name = title
+	}
+	if minor, err := money.ParseMinor(p.rc.PeekQuery(amountKey), currency.Decimals(out.Code)); err == nil && minor > 0 {
+		amount := money.New(minor, out.Code)
+		out.Size = &amount
+	}
+	if day, err := time.Parse(time.DateOnly, p.rc.PeekQuery(dayKey)); err == nil {
+		out.NextDue = day
 	}
 	return out
 }

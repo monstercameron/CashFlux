@@ -39,6 +39,7 @@ const (
 	currencyKey = "currency"
 	titleKey    = "title"
 	dayKey      = "day"
+	payerKey    = "payer"
 )
 
 // panel says which drawer is open and for which record. split tells a new cost from a new person.
@@ -134,7 +135,7 @@ func (r *record) loadPerson(ctx context.Context, area household.API, id string) 
 func (p *page) open(to panel) {
 	at := p.rc.Location(rx.Untracked())
 	query, _ := url.ParseQuery(at.RawQuery)
-	for _, key := range append(slices.Clone(verbs), amountKey, currencyKey, titleKey, dayKey) {
+	for _, key := range append(slices.Clone(verbs), amountKey, currencyKey, titleKey, dayKey, payerKey) {
 		query.Del(key)
 	}
 	switch {

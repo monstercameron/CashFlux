@@ -58,7 +58,7 @@ func (f *facts) mover(out *Month, sameDay time.Time) error {
 			return err
 		}
 		if by.Amount > out.MoverChange.Amount {
-			out.Mover, out.MoverUp, out.MoverChange = f.categoryName(change.Key), way == More, by
+			out.Mover, out.MoverID, out.MoverUp, out.MoverChange = f.categoryName(change.Key), change.Key, way == More, by
 		}
 	}
 	return nil

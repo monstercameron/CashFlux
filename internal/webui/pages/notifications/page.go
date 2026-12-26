@@ -18,8 +18,14 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
+	"github.com/monstercameron/CashFlux/internal/kernel/tasks"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
+
+// Tasks completes to-dos directly from Notifications.
+type Tasks interface {
+	Complete(ctx context.Context, ids ...string) (tasks.Outcome, error)
+}
 
 // The address says which of the two lists is shown. The current alerts have no word.
 const (
@@ -34,6 +40,7 @@ type winsState struct {
 
 type page struct {
 	area   notifications.API
+	tasks  Tasks
 	kernel *kernel.Kernel
 	rc     *router.Context
 	do     *design.Command
@@ -43,11 +50,14 @@ type page struct {
 	wins *design.Data[winsState]
 }
 
-// Page returns the page on the notifications area.
-func Page(area notifications.API) router.PageFunc {
+// Page returns the page on the notifications area without direct to-do completion.
+func Page(area notifications.API) router.PageFunc { return New(area, nil) }
+
+// New returns the page on the notifications area with optional direct to-do completion.
+func New(area notifications.API, tasks Tasks) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
 		p := &page{
-			area: area, kernel: design.Use(ctx).Kernel, rc: rc, do: design.NewCommand(ctx), seen: design.NewCommand(ctx),
+			area: area, tasks: tasks, kernel: design.Use(ctx).Kernel, rc: rc, do: design.NewCommand(ctx), seen: design.NewCommand(ctx),
 			data: design.ReadBy(ctx, func(t *rx.Track) string { return rc.Query(t, design.MemberKey) }, reader(area)),
 		}
 		// Load wins on a macrotask after the alerts paint so scanning the ledger never blocks the first picture.

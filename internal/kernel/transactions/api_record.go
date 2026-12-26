@@ -24,6 +24,8 @@ type Details struct {
 	BankText string
 	Note     string
 	Tags     []string
+	// MemberIDs holds the ids of Row.Members in the same order.
+	MemberIDs []string
 	// Source is empty when nobody noted it, which is not the same as SourceManual. AgreedBy is the
 	// member who agreed to what the assistant added, or empty when the history does not say.
 	Source   Source

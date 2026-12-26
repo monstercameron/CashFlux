@@ -16,8 +16,10 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
@@ -187,7 +189,11 @@ func details(ctx context.Context, s sheet, item recurring.Detail) []widgets.Desc
 		link("account", item.Account, "/accounts", item.AccountID)
 		add("how", i18n.T(ctx, "web.recurring.how."+howOf(item.PostsItself, item.PaidByBiller)))
 	}
-	add("category", item.Category)
+	if item.CategoryID != "" {
+		link("category", item.Category, "/categories", item.CategoryID)
+	} else {
+		add("category", item.Category)
+	}
 	link("budget", item.Budget, "/budgets", item.BudgetID)
 	link("debt", item.Debt, "/debt", item.DebtID)
 	add("company", item.Provider)
@@ -272,7 +278,13 @@ func (p *page) minimum(ctx context.Context, d recurring.Detail) h.Node {
 	return design.Record(ctx, o)
 }
 
-// transferTo is the form that moves money to a debt.
-func transferTo(debtID string) string {
-	return "/accounts?" + url.Values{design.OpenKey: {"transfer"}, "to": {debtID}}.Encode()
+// transferTo is the form that moves money to a debt, with an optional prefilled amount.
+func transferTo(debtID string, amount ...money.Money) string {
+	values := url.Values{design.OpenKey: {"transfer"}, "to": {debtID}}
+	if len(amount) > 0 {
+		if abs := amount[0].Abs(); abs.IsPositive() {
+			values.Set("amount", money.FormatMinor(abs.Amount, currency.Decimals(abs.Currency)))
+		}
+	}
+	return "/accounts?" + values.Encode()
 }

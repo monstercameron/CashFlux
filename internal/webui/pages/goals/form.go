@@ -44,6 +44,11 @@ func (p *page) adding(ctx context.Context, open record) h.Node {
 		amount := money.New(minor, f.Currency)
 		start.Target = &amount
 	}
+	if day, err := time.Parse("2006-01", open.panel.by); err == nil {
+		start.Day = time.Date(day.Year(), day.Month(), 1, 0, 0, 0, 0, time.UTC)
+	} else if day, err := time.Parse(time.DateOnly, open.panel.by); err == nil {
+		start.Day = day
+	}
 	return design.Editor(ctx, design.EditorOpts[goals.Draft]{
 		Initial: start, Fields: f.fields(ctx), Says: p.costs(f),
 		Save:      func(ctx context.Context, d goals.Draft) (kernel.Receipt, error) { return p.area.Add(ctx, filledIn(d)) },

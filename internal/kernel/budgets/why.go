@@ -136,11 +136,13 @@ func (p picture) around(r kernel.Reader, b domain.Budget, out *Why) error {
 	for _, id := range b.TrackedCategoryIDs() {
 		if c, ok := byID[id]; ok {
 			out.Counts = append(out.Counts, c.Name)
+			out.CountIDs = append(out.CountIDs, c.ID)
 			out.CountIcons = append(out.CountIcons, categoryIconOf(c, byID))
 		}
 	}
 	for _, tag := range b.TrackedTags {
 		out.Counts = append(out.Counts, tag)
+		out.CountIDs = append(out.CountIDs, "")
 		out.CountIcons = append(out.CountIcons, "")
 	}
 	goals, err := kernel.List(r, kernel.Goals)

@@ -53,7 +53,7 @@ func TestWhatIsSetAsideInTheSum(t *testing.T) {
 		"The amount at the top also takes off $640 for goals and planned transfers."} {
 		s.WaitFor(line, has(s, line))
 	}
-	leads(t, s, "Choose its account on Goals", "/goals")
+	leads(t, s, "Choose its account on Goals", "/goals?group=account")
 	kerneltest.Seed(t, h.Fixture, kernel.Recurring, bill(210000))
 	s = h.open(t, "/")
 	s.WaitFor("the bills need it", has(s, "Your bills until Mar 31 need $38 of the money you set aside for goals."))
@@ -241,4 +241,26 @@ func TestLatePayments(t *testing.T) {
 	s.WaitFor("what they come to", has(s, "$1,270.50"))
 	s.Press("button", "2 more late payments")
 	s.WaitFor("all of them", has(s, "school"))
+}
+
+func TestSumDeepLinks(t *testing.T) {
+	h := household(t)
+	rent := bill(120050)
+	rent.ID, rent.Label, rent.NextDue = "rent", "Rent", on(3, 10)
+	kerneltest.Seed(t, h.Fixture, kernel.Recurring, rent)
+	kerneltest.Seed(t, h.Fixture, kernel.Accounts, domain.Account{
+		ID: "card", Name: "Visa", Type: domain.TypeCreditCard, Class: domain.ClassLiability,
+		LiabilitySign: domain.LiabilityNegativeOwed, Currency: "USD", OpeningBalance: usd(-50000),
+	})
+	kerneltest.Seed(t, h.Fixture, kernel.Goals, domain.Goal{
+		ID: "trip", Name: "Trip", TargetAmount: usd(120000),
+		TargetDate: on(6, 1), AccountID: "checking",
+	})
+	s := h.open(t, "/")
+	s.WaitFor("sum", has(s, "How this adds up"))
+	leads(t, s, "1 late bill", "/recurring?pay=recurring%3Arent")
+	leads(t, s, "Still to set aside this month", "/goals?open=aside")
+	if links := s.QueryAll(`a[href="/debt?view=credit"]`); len(links) != 1 {
+		t.Errorf("expected 1 credit card debt link, got %d", len(links))
+	}
 }

@@ -84,7 +84,7 @@ func (p *page) payAction(ctx context.Context, due recurring.Due) widgets.Action 
 	out := widgets.Action{ID: "pay-" + keyOf(due)}
 	switch {
 	case due.Way == recurring.PayTransfer:
-		out.Label, out.Href = kit.Msg("web.recurring.do.pay"), transferTo(due.DebtID)
+		out.Label, out.Href = kit.Msg("web.recurring.do.pay"), transferTo(due.DebtID, due.Amount)
 	case due.Way == recurring.PayAsk:
 		out.Label, out.OnClick = kit.Msg("web.recurring.do.record"), func() { p.askPayment(due) }
 	case isIncome(due):

@@ -117,9 +117,18 @@ func dayOf(ctx context.Context, at time.Time) string {
 func (p *page) buttons(ctx context.Context, a notifications.Alert, close func()) h.Node {
 	ids := []string{a.ID}
 	var items []func(context.Context) h.Node
-	if settle, ok := p.button(a); ok {
+	if done, ok := p.doneButton(a, close); ok {
 		items = append(items, func(ctx context.Context) h.Node {
-			return design.Button(ctx, kit.ButtonOpts{Label: settle.Label, Href: settle.Href})
+			return design.Button(ctx, kit.ButtonOpts{Label: done.Label, OnClick: done.OnClick})
+		})
+	}
+	if settle, ok := p.button(a); ok {
+		variant := kit.Primary
+		if len(items) > 0 {
+			variant = kit.Secondary
+		}
+		items = append(items, func(ctx context.Context) h.Node {
+			return design.Button(ctx, kit.ButtonOpts{Label: settle.Label, Variant: variant, Href: settle.Href})
 		})
 	}
 	return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapSM, Items: append(items,

@@ -56,7 +56,7 @@ func attention(ctx context.Context, s sheet, need recurring.Need) design.Attenti
 	}
 	out := design.Attention{ID: id, Tone: design.Bad, Text: after("web.recurring.need.short", need.Cause, name, amount, design.Word("day", onDay(ctx, need.Day, s.Today)))}
 	if s.CanEdit {
-		out.Action = widgets.Action{ID: "do-" + id, Label: kit.Msg("web.recurring.act.move"), Href: transferTo(need.ID)}
+		out.Action = widgets.Action{ID: "do-" + id, Label: kit.Msg("web.recurring.act.move"), Href: transferTo(need.ID, need.Amount.Amount)}
 	}
 	return out
 }

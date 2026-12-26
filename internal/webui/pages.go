@@ -85,7 +85,7 @@ func pages(host *apphost.Host, device accounts.Device, settingsDevice settings.D
 		{id: "settings", path: "/settings", page: on(host.Settings, settingsExample, func(area settingsapi.API) router.PageFunc { return settings.PageWith(area, settingsDevice) }, examples), copy: settings.Copy},
 		{id: "help", path: "/help", page: help.Page(host.Help), copy: help.Copy},
 		{id: "about", path: "/about", page: about.Page(), copy: about.Copy},
-		{id: "notifications", path: "/notifications", page: notifications.Page(host.Notifications), copy: notifications.Copy},
+		{id: "notifications", path: "/notifications", page: notifications.New(host.Notifications, host.Tasks), copy: notifications.Copy},
 		{id: "duplicates", path: "/duplicates", page: duplicates.Page(host.Duplicates), copy: duplicates.Copy},
 		{id: "setup", path: "/setup", page: setup.Page(newSetupArea(host, kept)), copy: setup.Copy},
 		{id: "plans", path: "/plans", page: plans.Page(host.Settings), copy: plans.Copy},

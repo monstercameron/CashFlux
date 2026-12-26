@@ -4,6 +4,7 @@ package notifications
 
 import (
 	"context"
+	"net/url"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -40,12 +41,18 @@ func winRow(ctx context.Context, win notifications.Win) design.Row {
 	switch win.Kind {
 	case notifications.GoalReached:
 		out.Title, out.Href = i18n.T(ctx, "web.notifications.wins.goal", i18n.Str("goal", win.Name)), "/goals"
+		if win.GoalID != "" {
+			out.Href = "/goals?open=" + url.QueryEscape(win.GoalID)
+		}
 	case notifications.NetWorthReached:
 		out.Title, out.Href = i18n.T(ctx, "web.notifications.wins.worth", i18n.Str("amount", design.AmountText(win.Amount))), "/networth"
 	case notifications.DaysWithoutSpend:
 		out.Title = count("web.notifications.wins.days")
 	case notifications.BudgetsKept:
 		out.Title, out.Href = count("web.notifications.wins.kept"), "/budgets"
+		if !win.Month.IsZero() {
+			out.Href = "/budgets?month=" + win.Month.Format("2006-01")
+		}
 	}
 	return out
 }

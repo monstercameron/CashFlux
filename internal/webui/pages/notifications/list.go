@@ -164,9 +164,16 @@ func (p *page) row(ctx context.Context, b board, e entry) design.Row {
 	if name := b.memberName(first.MemberID); name != "" && len(b.urgent.Members) > 1 {
 		out.Facts = []design.Fact{{Text: i18n.T(ctx, "web.notifications.fact.for", i18n.Str("name", name))}}
 	}
+	if done, ok := p.doneButton(first, nothing); ok {
+		out.Actions = append(out.Actions, done)
+		out.ActionLabels = append(out.ActionLabels, kit.Msg("web.notifications.do.of", i18n.Str("action", done.Label.Resolve(ctx)), i18n.Str("title", out.Title)))
+	}
 	if settle, ok := p.button(first); ok {
-		out.Actions = []widgets.Action{settle}
-		out.ActionLabels = []kit.Text{kit.Msg("web.notifications.do.of", i18n.Str("action", settle.Label.Resolve(ctx)), i18n.Str("title", out.Title))}
+		if len(out.Actions) > 0 {
+			settle.Variant = kit.Ghost
+		}
+		out.Actions = append(out.Actions, settle)
+		out.ActionLabels = append(out.ActionLabels, kit.Msg("web.notifications.do.of", i18n.Str("action", settle.Label.Resolve(ctx)), i18n.Str("title", out.Title)))
 	}
 	return out
 }

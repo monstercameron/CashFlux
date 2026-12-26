@@ -318,6 +318,21 @@ func (c *conflicting) EditCost(context.Context, household.CostEdit) (kernel.Rece
 	return kernel.Receipt{}, kernel.ErrConflict
 }
 
+func TestNewCostPrefillsPayer(t *testing.T) {
+	s := open(t, page.Example(), "/household?view=split&open=new&title=Groceries&amount=42.10&currency=USD&day=2026-03-18&payer=theo")
+	s.WaitFor("cost form", has(s, "Paid by"))
+	var found bool
+	for _, r := range s.QueryAll(`[role="dialog"] input[type="radio"]`) {
+		if v, _ := r.Attr("value"); v == "theo" {
+			_, checked := r.Attr("checked")
+			found = checked
+		}
+	}
+	if !found {
+		t.Error("expected payer radio for theo to be checked")
+	}
+}
+
 func TestViewerBlockedFromFormDrawers(t *testing.T) {
 	area := fixed{page.Example(), func(now *household.Page) { now.CanEdit, now.CanManage, now.CanSplit = false, false, false }}
 	for _, addr := range []string{"/household?view=split&open=new", "/household?edit=phone", "/household?open=new", "/household?remove=theo"} {

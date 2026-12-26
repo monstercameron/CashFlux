@@ -38,7 +38,7 @@ func TestDebtMinimumLinksToTransferForm(t *testing.T) {
 	})
 	s := app.open(t, "/?open=look")
 	s.WaitFor("debt minimum need", has(s, "Family Loan of $100 is due tomorrow."))
-	links := s.QueryAll(`[role="dialog"] a[href="/accounts?open=transfer&to=family-loan"]`)
+	links := s.QueryAll(`[role="dialog"] a[href="/accounts?open=transfer&to=family-loan&amount=100.00"]`)
 	if len(links) != 1 {
 		t.Fatalf("expected 1 transfer link for debt minimum in Look drawer, got %d", len(links))
 	}

@@ -34,7 +34,7 @@ type (
 func (p *page) costForm(ctx context.Context, at panel, form household.CostForm) h.Node {
 	o := design.EditorOpts[costDraft]{Initial: form.Edit.CostDraft, Fields: p.costFields(ctx, form), Close: p.close}
 	if at.split {
-		o.Initial = p.filledIn(o.Initial)
+		o.Initial = p.filledIn(o.Initial, form.People)
 		o.Save, o.SaveLabel, o.Saved = p.area.Split, kit.Msg("web.household.form.split"), kit.Msg("web.household.form.done")
 		return design.Editor(ctx, o)
 	}
@@ -54,7 +54,7 @@ func (p *page) saveCost(stamp kernel.Stamp) func(context.Context, costDraft) (ke
 
 // filledIn is a new cost with what the address already knows about it. Words nobody can read count
 // as left out.
-func (p *page) filledIn(draft costDraft) costDraft {
+func (p *page) filledIn(draft costDraft, people []household.Who) costDraft {
 	draft.ID, draft.What = kernel.NewID(), p.rc.PeekQuery(titleKey)
 	if code := p.rc.PeekQuery(currencyKey); code != "" {
 		draft.Currency = code
@@ -64,6 +64,9 @@ func (p *page) filledIn(draft costDraft) costDraft {
 	}
 	if day, err := time.Parse(time.DateOnly, p.rc.PeekQuery(dayKey)); err == nil {
 		draft.Day = day
+	}
+	if payer := p.rc.PeekQuery(payerKey); payer != "" && slices.ContainsFunc(people, func(w household.Who) bool { return w.ID == payer }) {
+		draft.PayerID = payer
 	}
 	return draft
 }

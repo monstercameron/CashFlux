@@ -831,6 +831,8 @@ TransactionIDs[]string
 FormForm
 // Counts names the categories and then the tags the budget counts.
 Counts[]string
+// CountIDs holds the category id for each entry of Counts in the same order, empty for tags.
+CountIDs[]string
 // CountIcons holds the glyph name for each entry of Counts in the same order, empty for tags.
 CountIcons[]string
 // Earlier are the periods before this one, the newest first, back to the first spending or to

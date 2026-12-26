@@ -30,6 +30,7 @@ func DefaultRoutes() []Route {
 		{"default-paycheck", "/transactions"},
 		{"default-digest", "/reports"},
 		{"default-task-reminder", "/todo"},
+		{RuleBackup, "/settings?view=data&open=backup"},
 		{RuleMissingRate, "/settings/household"},
 	}
 }

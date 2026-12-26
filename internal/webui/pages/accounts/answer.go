@@ -14,8 +14,10 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
@@ -160,6 +162,9 @@ func need(ctx context.Context, c accounts.Concern, today time.Time, lead leads) 
 	account := design.Word("account", c.Account)
 	amount := design.Figure("amount", design.AmountText(c.Amount), design.Plain)
 	cover := panel{verb: openVerb, id: transferID, to: c.AccountID}
+	if abs := c.Amount.Abs(); abs.IsPositive() {
+		cover.amount = money.FormatMinor(abs.Amount, currency.Decimals(abs.Currency))
+	}
 	out := design.Attention{ID: "need-" + string(c.Kind) + "-" + c.AccountID, Tone: design.Watch}
 	act := func(key string) widgets.Action {
 		id := "act-" + string(c.Kind)

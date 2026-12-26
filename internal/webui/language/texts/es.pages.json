@@ -1726,6 +1726,8 @@
 		"web.budgets.open.resume": "Reanudar el objetivo",
 		"web.budgets.open.resumed": "Objetivo reanudado",
 		"web.budgets.open.setAside": "Apartado para más adelante",
+		"web.budgets.open.setUsual": "Ajustar a tu gasto habitual ({amount})",
+		"web.budgets.open.setUsualDone": "Presupuesto ajustado a {amount}",
 		"web.budgets.open.shops": "Adónde fue",
 		"web.budgets.open.since": "Desde {day}",
 		"web.budgets.open.span": "{from} a {to}",
@@ -5130,8 +5132,10 @@
 		"web.notifications.cleared": "Historial borrado",
 		"web.notifications.dismissed": "Aviso descartado",
 		"web.notifications.dismissed.several": "Avisos descartados",
+		"web.notifications.do.backup": "Hacer copia ahora",
 		"web.notifications.do.balance": "Actualizar saldo",
 		"web.notifications.do.budget": "Abrir presupuesto",
+		"web.notifications.do.done": "Hecho",
 		"web.notifications.do.move": "Mover dinero",
 		"web.notifications.do.of": "{action}: {title}",
 		"web.notifications.do.open": "Abrir",
@@ -5141,6 +5145,7 @@
 		"web.notifications.do.show": "Mostrarlos",
 		"web.notifications.do.todo": "Abrir pendiente",
 		"web.notifications.do.transaction": "Ver movimiento",
+		"web.notifications.done.task": "Pendiente hecho",
 		"web.notifications.empty.everyone": "Mostrar a todos",
 		"web.notifications.empty.member": "Sin avisos para {name}",
 		"web.notifications.empty.text": "Recibes uno cuando vence una factura, se agota un presupuesto o un cargo parece raro.",
@@ -8117,6 +8122,7 @@
 		"web.transactions.do.history": "Historial",
 		"web.transactions.do.leave": "Dejar fuera de los informes",
 		"web.transactions.do.link": "Vincular con algo",
+		"web.transactions.do.makeBill": "Convertir en factura",
 		"web.transactions.do.other": "Otra categoría",
 		"web.transactions.do.parts": "Corregir las partes",
 		"web.transactions.do.payment": "No era una transferencia",
@@ -8125,6 +8131,7 @@
 		"web.transactions.do.right": "Parece correcto",
 		"web.transactions.do.rule": "Clasificarlo siempre así",
 		"web.transactions.do.split": "Dividir",
+		"web.transactions.do.splitHousehold": "Dividir con el hogar",
 		"web.transactions.do.template": "Guardar como plantilla",
 		"web.transactions.do.todo": "Añadir un pendiente",
 		"web.transactions.do.transfer": "Convertirlo en transferencia",
@@ -9957,6 +9964,10 @@
 		"web.notifications.do.dismiss": {
 			"one": "Descartar",
 			"other": "Descartar los {count}"
+		},
+		"web.notifications.many.backup": {
+			"one": "Toca hacer {count} copia de seguridad",
+			"other": "Toca hacer {count} copias de seguridad"
 		},
 		"web.notifications.many.bill": {
 			"one": "Se acerca {count} factura",

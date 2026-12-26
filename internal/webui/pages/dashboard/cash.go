@@ -5,6 +5,7 @@ package dashboard
 import (
 	"context"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -193,13 +194,37 @@ func looseNote(ctx context.Context, s sheet) []design.Sentence {
 			out = append(out, design.Say("web.dashboard.sum.loose", amount))
 		} else {
 			out = append(out, design.Say("web.dashboard.sum.link", amount,
-				design.Link("choose", i18n.T(ctx, "web.dashboard.sum.choose"), s.address("/goals", ""))))
+				design.Link("choose", i18n.T(ctx, "web.dashboard.sum.choose"), s.address("/goals?group=account", ""))))
 		}
 	}
 	if cards := s.Spendable.CardsOwed; cards.Amount.IsPositive() {
-		out = append(out, design.Say("web.dashboard.sum.cards", design.Word("amount", design.AmountText(cards.Amount))))
+		out = append(out, design.Say("web.dashboard.sum.cards",
+			design.Link("amount", design.AmountText(cards.Amount), s.address("/debt?view=credit", ""))))
 	}
 	return out
+}
+
+func lateBillHref(s sheet) string {
+	if s.Cash == nil {
+		return s.address("/recurring", "")
+	}
+	var found *dashboard.CashMove
+	for i := range s.Cash.Moves {
+		if !s.Cash.Moves[i].Late {
+			continue
+		}
+		if found != nil {
+			return s.address("/recurring", "")
+		}
+		found = &s.Cash.Moves[i]
+	}
+	if found == nil || found.RecordID == "" {
+		return s.address("/recurring", "")
+	}
+	if strings.HasPrefix(found.RecordID, "recurring:") {
+		return s.address("/recurring?pay=", found.RecordID)
+	}
+	return transferHref(s, found.RecordID, found.Amount)
 }
 
 func sumRows(ctx context.Context, s sheet) []design.Row {
@@ -213,13 +238,17 @@ func sumRows(ctx context.Context, s sheet) []design.Row {
 	}
 	rows := []design.Row{{ID: "cash", Title: i18n.T(ctx, "web.dashboard.sum.cash"), Total: &m.Cash, Href: s.address("/accounts", "")}}
 	if m.LateCount > 0 {
-		rows = append(rows, design.Row{ID: "late", Title: plural(ctx, "web.dashboard.sum.late", m.LateCount), Total: less(m.Late), Href: s.address("/recurring", "")})
+		href := s.address("/recurring", "")
+		if m.LateCount == 1 {
+			href = lateBillHref(s)
+		}
+		rows = append(rows, design.Row{ID: "late", Title: plural(ctx, "web.dashboard.sum.late", m.LateCount), Total: less(m.Late), Href: href})
 	}
 	rows = append(rows, design.Row{ID: "bills", Title: plural(ctx, "web.dashboard.sum.bills", m.BillCount), Total: less(m.Bills), Href: s.address("/recurring", "")})
 	for _, part := range []struct {
 		id, href string
 		kernel.Total
-	}{{"aside", "/goals", m.Aside}, {"goals", "/goals", m.Goals}, {"moves", "/allocate", m.Planned}, {"keep", "/recurring?open=keep", kernel.Total{Amount: m.Keep}}} {
+	}{{"aside", "/goals", m.Aside}, {"goals", "/goals?open=aside", m.Goals}, {"moves", "/allocate", m.Planned}, {"keep", "/recurring?open=keep", kernel.Total{Amount: m.Keep}}} {
 		if !part.Amount.IsZero() || len(part.Missing) > 0 {
 			row := design.Row{ID: part.id, Title: i18n.T(ctx, "web.dashboard.sum."+part.id), Total: less(part.Total), Href: s.address(part.href, "")}
 			if part.id == "goals" && m.GoalsFlat != nil {

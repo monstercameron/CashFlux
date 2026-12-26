@@ -1,3 +1,9 @@
+## 2026-12-26 — Round 4 Pass R4-D: Specialist 9 cross-links, prefilled deep links & 4 quick-win product features
+
+Wired all 15 high-leverage cross-links and 4 quick-win product features from the Round 4 Specialist 9 audit with full EN+ES parity and unit tests:
+- **Prefilled deep links & clickable record facts:** Passed `&amount=<shortfall>` into Move/Pay transfers from Accounts, Home, Bills, and Notifications; added `"Back up now"` (`/settings?view=data&open=backup`) to Notifications and `notify.DefaultRoutes()`; exposed `transactions.Details.MemberIDs`, `budgets.Why.CountIDs`, and `dashboard.Month.MoverID` (updating `docs/adr/kernel-api/{transactions,budgets,dashboard}.txt`) so Transaction categories/splits/people/tags, Budget shops/earlier periods/counted categories, Bill categories, Notifications wins & weekly review range, Home breakdown links (single late bill, goals aside, unlinked goals, card debt, biggest mover), and Planning Purchase `&by=<month>` goal prefills all link directly in one click.
+- **4 quick-win features:** Added `"Split with the household"` (with `payer` prefill in `household/cost.go`) and `"Make this a bill"` (with `title`/`amount`/`day` prefill in `recurring/form.go`) to Transaction menus; added one-tap `"Set to your usual ({amount})"` with Undo to Budget drawers when historical overspend/average warrants raising the limit; wired `host.Tasks` into Notifications (`notifications.New`) so editors can complete to-dos directly from Notifications with Undo.
+
 ## 2026-12-26 — Round 4 Pass R4-C: workflow preset localization, Spanish Studio figure search, article grammar & update/currency/percent polish
 
 Fixed all remaining Round 4 i18n and Spanish localization findings from Specialist 5 and Squads 1 & 4:

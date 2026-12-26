@@ -9,8 +9,10 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
@@ -24,12 +26,16 @@ const (
 	transaction = "transaction"
 	report      = "report"
 	rate        = "rate"
+	backup      = "backup"
 	other       = "other"
 )
 
 // kindOf reads the kind of an alert from what settles it, what it is about and where it leads,
 // because the kernel does not name it yet.
 func kindOf(a notifications.Alert) string {
+	if a.Kind == notifications.BackupDue {
+		return backup
+	}
 	switch a.Action.Kind {
 	case notifications.PayBill:
 		return bill
@@ -74,6 +80,10 @@ func (p *page) button(a notifications.Alert) (widgets.Action, bool) {
 		href = "/accounts?open=" + settles
 	case kind == low && may:
 		word, href = "move", "/accounts?open=transfer&to="+about
+		if a.Amount != nil && a.Amount.IsNegative() {
+			abs := a.Amount.Abs()
+			href += "&amount=" + url.QueryEscape(money.FormatMinor(abs.Amount, currency.Decimals(abs.Currency)))
+		}
 	case kind == low:
 		href = "/accounts?open=" + about
 	case kind == budget && may && a.Severity == notifications.Critical:
@@ -86,6 +96,13 @@ func (p *page) button(a notifications.Alert) (widgets.Action, bool) {
 		word, href = "transaction", "/transactions?open="+about
 	case kind == report:
 		word = "report"
+		if !a.About.From.IsZero() && !a.About.To.IsZero() {
+			href = "/reports?from=" + a.About.From.Format(time.DateOnly) + "&to=" + a.About.To.Format(time.DateOnly)
+		}
+	case kind == backup && may:
+		word, href = "backup", "/settings?view=data&open=backup"
+	case kind == backup:
+		href = "/settings?view=data"
 	case kind == rate:
 		href = "/settings?view=currencies"
 		if may {
@@ -93,6 +110,19 @@ func (p *page) button(a notifications.Alert) (widgets.Action, bool) {
 		}
 	}
 	return widgets.Action{ID: "settle", Label: kit.Msg("web.notifications.do." + word), Variant: kit.Secondary, Href: href}, href != ""
+}
+
+func (p *page) doneButton(a notifications.Alert, then func()) (widgets.Action, bool) {
+	if kindOf(a) != task || p.tasks == nil || !p.kernel.Allows(kernel.EditRecords) || a.Action.ID == "" {
+		return widgets.Action{}, false
+	}
+	taskID := a.Action.ID
+	return widgets.Action{
+		ID:      "done-" + a.ID,
+		Label:   kit.Msg("web.notifications.do.done"),
+		Variant: kit.Secondary,
+		OnClick: func() { p.completeTask(taskID, then) },
+	}, true
 }
 
 func openAddress(id string) string { return "?" + design.OpenKey + "=" + url.QueryEscape(id) }

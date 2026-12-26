@@ -17,8 +17,10 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
@@ -191,6 +193,9 @@ func (p *ledger) rarely(ctx context.Context, d transactions.Details, includeSpli
 		out = append(out, leave("rename", "/rules?view=names&open=new&text="+url.QueryEscape(d.BankText)))
 	}
 	out = append(out, leave("todo", "/todo?open=new&transaction="+at))
+	if payment(d.Row) {
+		out = append(out, leave("splitHousehold", splitHouseholdHref(ctx, d)), leave("makeBill", makeBillHref(ctx, d)))
+	}
 	if d.CanMakeTemplate {
 		out = append(out, entry("template", func() {
 			id := kernel.NewID()
@@ -199,6 +204,44 @@ func (p *ledger) rarely(ctx context.Context, d transactions.Details, includeSpli
 	}
 	return append(out, leave("history", "/activity?transaction="+at),
 		widgets.MenuEntry{Separator: true}, entry("delete", func() { p.removeOpen(ctx, d.Ref) }))
+}
+
+func splitHouseholdHref(ctx context.Context, d transactions.Details) string {
+	abs := d.Amount.Abs()
+	values := url.Values{
+		"view":     {"split"},
+		"open":     {design.OpenNew},
+		"title":    {titleOf(ctx, d.Row)},
+		"amount":   {money.FormatMinor(abs.Amount, currency.Decimals(abs.Currency))},
+		"currency": {abs.Currency},
+		"day":      {d.Day.Format(time.DateOnly)},
+	}
+	if len(d.MemberIDs) == 1 && d.MemberIDs[0] != "" {
+		values.Set("payer", d.MemberIDs[0])
+	}
+	return "/household?" + values.Encode()
+}
+
+func makeBillHref(ctx context.Context, d transactions.Details) string {
+	abs := d.Amount.Abs()
+	way := "out"
+	if d.Flow == transactions.In {
+		way = "in"
+	}
+	values := url.Values{
+		"open":   {design.OpenNew},
+		"title":  {titleOf(ctx, d.Row)},
+		"amount": {money.FormatMinor(abs.Amount, currency.Decimals(abs.Currency))},
+		"day":    {d.Day.Format(time.DateOnly)},
+		"way":    {way},
+	}
+	if d.AccountID != "" {
+		values.Set("account", d.AccountID)
+	}
+	if d.CategoryID != "" {
+		values.Set("category", d.CategoryID)
+	}
+	return "/recurring?" + values.Encode()
 }
 
 // details are the facts that are set.
@@ -214,7 +257,11 @@ func details(ctx context.Context, d transactions.Details) []design.FactItem {
 	}
 	if d.Flow != transactions.Moved {
 		if cat := categoryOf(ctx, d.Row); cat != "" {
-			out = append(out, design.FactItem{Term: kit.Msg("web.transactions.category"), Value: cat, Sign: iconOf(d.Row)})
+			item := design.FactItem{Term: kit.Msg("web.transactions.category"), Value: cat, Sign: iconOf(d.Row)}
+			if d.CategoryID != "" {
+				item.Href = "/categories?open=" + url.QueryEscape(d.CategoryID)
+			}
+			out = append(out, item)
 		}
 	}
 	if d.RuleID != "" {
@@ -224,8 +271,24 @@ func details(ctx context.Context, d transactions.Details) []design.FactItem {
 		add("d.itself", i18n.T(ctx, "web.transactions.d.itself.show"))
 	}
 	link("account", d.Account, "/accounts?open="+url.QueryEscape(d.AccountID))
-	add("member", listOf(ctx, d.Members))
-	add("form.tags", listOf(ctx, d.Tags))
+	if len(d.Members) > 0 {
+		values := make([]design.FactValue, len(d.Members))
+		for i, name := range d.Members {
+			val := design.FactValue{Text: name}
+			if i < len(d.MemberIDs) && d.MemberIDs[i] != "" {
+				val.Href = "/transactions?member=" + url.QueryEscape(d.MemberIDs[i])
+			}
+			values[i] = val
+		}
+		out = append(out, design.FactItem{Term: kit.Msg("web.transactions.member"), Values: values})
+	}
+	if len(d.Tags) > 0 {
+		values := make([]design.FactValue, len(d.Tags))
+		for i, tag := range d.Tags {
+			values[i] = design.FactValue{Text: tag, Href: "/transactions?tag=" + url.QueryEscape(tag)}
+		}
+		out = append(out, design.FactItem{Term: kit.Msg("web.transactions.form.tags"), Values: values})
+	}
 	add("form.note", d.Note)
 	if d.ImportID != "" || d.Source == transactions.SourceImported {
 		add("d.bank", d.BankText)

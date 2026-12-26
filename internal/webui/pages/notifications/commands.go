@@ -62,6 +62,17 @@ func (p *page) dismiss(ids []string, then func()) {
 	})
 }
 
+func (p *page) completeTask(id string, then func()) {
+	p.do.Queue(design.RunOpts{
+		Do: func(ctx context.Context) (kernel.Receipt, error) {
+			out, err := p.tasks.Complete(ctx, id)
+			return out.Receipt, err
+		},
+		Done: kit.Msg("web.notifications.done.task"),
+		Then: func(kernel.Receipt) { then() },
+	})
+}
+
 func (p *page) clearHistory() {
 	p.do.Run(design.RunOpts{Do: p.area.ClearHistory, Done: kit.Msg("web.notifications.cleared")})
 }

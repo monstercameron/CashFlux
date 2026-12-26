@@ -267,3 +267,11 @@ func TestGoalMonthsSingularAndRhythmHasNoPlaceholder(t *testing.T) {
 		}
 	}
 }
+
+func TestNewGoalPrefillsByMonth(t *testing.T) {
+	s := open(t, "/goals?open=new&amount=2400.00&by=2027-04")
+	s.drawerSays("What is it for?")
+	if got := s.Field("By when?").Value(); got != "2027-04-01" {
+		t.Errorf("By when? = %q, want 2027-04-01", got)
+	}
+}

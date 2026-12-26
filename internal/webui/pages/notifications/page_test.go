@@ -10,11 +10,13 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
+	"github.com/monstercameron/CashFlux/internal/kernel/tasks"
 	"github.com/monstercameron/CashFlux/internal/money"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/notifications"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
@@ -261,3 +263,75 @@ func TestViewersSortThroughThemToo(t *testing.T) {
 	s.Press("menuitem", "Dismiss")
 	s.WaitFor("the message", has(s, "Alert dismissed"))
 }
+
+func TestCompleteTaskAndCrossLinks(t *testing.T) {
+	app, api := household(t)
+	taskAPI := tasks.New(app.Kernel)
+	if _, err := api.Check(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	s := app.Open(t, "/notifications", "/notifications", page.New(api, taskAPI), page.Copy)
+	s.WaitFor("done button", has(s, "Call the bank"))
+	s.Press("button", "Done: To-do: Call the bank")
+	s.WaitFor("toast", has(s, "To-do done"))
+	if all := kerneltest.All(t, app.Fixture, kernel.Tasks); len(all) != 1 || all[0].Status != domain.StatusDone {
+		t.Fatalf("tasks = %+v, want done", all)
+	}
+	s.Press("button", "Undo")
+	s.WaitFor("reopened", func() bool {
+		all := kerneltest.All(t, app.Fixture, kernel.Tasks)
+		return len(all) == 1 && all[0].Status == domain.StatusOpen
+	})
+
+	// Viewer must not see the Done button.
+	app.Identity.Become(domain.RoleViewer)
+	vs := app.Open(t, "/notifications", "/notifications", page.New(api, taskAPI), page.Copy)
+	vs.WaitFor("alert", has(vs, "Call the bank"))
+	if strings.Contains(vs.Text(), "Done: To-do:") {
+		t.Error("viewer offered Done button on notification")
+	}
+
+	// Verify backup, report range, and win specific links.
+	from := time.Date(2026, 3, 9, 0, 0, 0, 0, time.UTC)
+	to := time.Date(2026, 3, 15, 0, 0, 0, 0, time.UTC)
+	app.Identity.Become(domain.RoleOwner)
+	ws := app.Open(t, "/notifications", "/notifications", page.New(customAPI{
+		API: api,
+		alerts: []notifications.Alert{
+			{ID: "bk", Kind: notifications.BackupDue, Severity: notifications.Warning, Title: notifications.Text{Key: "bk"}, Link: "/settings"},
+			{ID: "rp", Kind: notifications.Summary, Severity: notifications.Info, Title: notifications.Text{Key: "rp"}, Link: "/reports", About: notifications.About{From: from, To: to}},
+		},
+		wins: []notifications.Win{
+			{Key: "g", Kind: notifications.GoalReached, GoalID: "japan", Name: "Japan"},
+			{Key: "b", Kind: notifications.BudgetsKept, Month: time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC), Count: 2},
+		},
+	}, taskAPI), page.Copy)
+	ws.WaitFor("links", func() bool {
+		return len(ws.QueryAll(`a[href="/settings?view=data&open=backup"]`)) == 1 &&
+			len(ws.QueryAll(`a[href="/reports?from=2026-03-09&to=2026-03-15"]`)) == 1 &&
+			len(ws.QueryAll(`a[href="/goals?open=japan"]`)) == 1 &&
+			len(ws.QueryAll(`a[href="/budgets?month=2026-02"]`)) == 1
+	})
+}
+
+type customAPI struct {
+	notifications.API
+	alerts []notifications.Alert
+	wins   []notifications.Win
+}
+
+func (c customAPI) Page(_ context.Context, lens notifications.Lens) (notifications.Page, error) {
+	var out notifications.Page
+	for _, a := range c.alerts {
+		if lens.Tab == notifications.Watching && a.Severity == notifications.Info {
+			out.Entries = append(out.Entries, notifications.Entry{Alerts: []notifications.Alert{a}})
+			out.Shown++
+		} else if lens.Tab == notifications.NeedsYou && a.Severity == lens.Severity {
+			out.Entries = append(out.Entries, notifications.Entry{Alerts: []notifications.Alert{a}})
+			out.Shown++
+		}
+	}
+	return out, nil
+}
+
+func (c customAPI) Wins(context.Context) ([]notifications.Win, error) { return c.wins, nil }

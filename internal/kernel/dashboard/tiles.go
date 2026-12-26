@@ -67,8 +67,10 @@ type Month struct {
 	Compared   Comparison
 	Difference money.Money
 	// Mover is the main category whose spending changed most, empty for spending without a
-	// category. MoverChange is how much, zero when nothing changed, and MoverUp means more.
+	// category. MoverID is its category id. MoverChange is how much, zero when nothing changed, and
+	// MoverUp means more.
 	Mover       string
+	MoverID     string
 	MoverUp     bool
 	MoverChange money.Money
 }

@@ -4,6 +4,7 @@ package dashboard
 
 import (
 	"context"
+	"net/url"
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -11,7 +12,9 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
@@ -48,9 +51,20 @@ func (p *home) settle(s sheet, need dashboard.Need) widgets.Action {
 		return widgets.Action{ID: "done", Label: kit.Msg("web.dashboard.act.done"), OnClick: func() { p.completeTask(need.RecordID) }}
 	}
 	if (need.Kind == dashboard.NeedBill || need.Kind == dashboard.NeedBillLate) && !strings.HasPrefix(need.RecordID, "recurring:") {
-		return widgets.Action{ID: "settle", Label: kit.Msg("web.dashboard.act.payDebt"), Href: s.address("/accounts?open=transfer&to=", need.RecordID)}
+		return widgets.Action{ID: "settle", Label: kit.Msg("web.dashboard.act.payDebt"), Href: transferHref(s, need.RecordID, need.Amount)}
+	}
+	if need.Kind == dashboard.NeedOverdrawn {
+		return widgets.Action{ID: "settle", Label: kit.Msg(way.label), Href: transferHref(s, need.RecordID, need.Amount)}
 	}
 	return widgets.Action{ID: "settle", Label: kit.Msg(way.label), Href: s.address(way.settle, need.RecordID)}
+}
+
+func transferHref(s sheet, to string, amount money.Money) string {
+	href := s.address("/accounts?open=transfer&to=", to)
+	if abs := amount.Abs(); abs.IsPositive() {
+		href += "&amount=" + url.QueryEscape(money.FormatMinor(abs.Amount, currency.Decimals(abs.Currency)))
+	}
+	return href
 }
 
 func (p *home) attention(ctx context.Context, s sheet, need dashboard.Need) design.Attention {

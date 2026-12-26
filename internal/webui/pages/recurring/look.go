@@ -23,8 +23,10 @@ const (
 	dayKey     = "day"
 	accountKey = "account"
 	budgetKey  = "budget"
-	// categoryKey fills in the form.
+	// categoryKey, titleKey and amountKey fill in the form.
 	categoryKey = "category"
+	titleKey    = "title"
+	amountKey   = "amount"
 )
 
 // The three views. The first one is not in the address.
@@ -135,7 +137,7 @@ const (
 	wayKey = "way"
 )
 
-var drawerKeys = append(slices.Clone(verbs), dueKey, wayKey)
+var drawerKeys = append(slices.Clone(verbs), dueKey, wayKey, titleKey, amountKey)
 
 // The payment that is tried on another day: its bill, the day it is due and the day it is tried on.
 const (

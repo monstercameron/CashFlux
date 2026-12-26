@@ -31,16 +31,53 @@ type buttons struct {
 	edit, move, release                bool
 	target, paused, repeats, saves, on bool
 	carried                            bool
+	usual                              string
+	usualAmount                        money.Money
+}
+
+func usualWorthOffering(why budgets.Why) bool {
+	avg := why.EarlierAverage
+	if avg == nil || !avg.IsPositive() || avg.Currency != why.Line.Base.Currency || avg.Amount == why.Line.Base.Amount {
+		return false
+	}
+	over := 0
+	for _, past := range why.Earlier {
+		if past.Left.IsNegative() {
+			over++
+		}
+	}
+	if len(why.Earlier) > 0 && over*2 > len(why.Earlier) {
+		return true
+	}
+	return (why.Line.Standing == budgets.OverLimit || why.Line.Standing == budgets.ShortForBills || why.Line.Standing == budgets.HeadingOver || why.Line.Standing == budgets.NearlyUsed) && avg.Amount > why.Line.Base.Amount
 }
 
 func (p *plan) buttons(why budgets.Why) buttons {
 	line, edit := why.Line, p.canEdit()
-	return buttons{
+	on := line.Standing != budgets.Unknown
+	out := buttons{
 		id: line.ID, stamp: line.Stamp, from: line.From, to: line.To, onePayment: why.Payments == 1, edit: edit, saves: line.Saving, release: why.CanRelease,
 		move:   edit && (line.Standing == budgets.OverLimit || line.Standing == budgets.ShortForBills),
 		target: why.Form.Target.Kind != budgets.NoTarget, paused: !why.Form.PausedUntil.IsZero(), repeats: why.Form.StandingCover,
-		on: line.Standing != budgets.Unknown, carried: why.Form.CarryOver && !line.CarriedIn.IsZero(),
+		on: on, carried: why.Form.CarryOver && !line.CarriedIn.IsZero(),
 	}
+	if edit && on && !line.Saving && usualWorthOffering(why) {
+		out.usualAmount = *why.EarlierAverage
+		out.usual = design.AmountText(*why.EarlierAverage)
+	}
+	return out
+}
+
+func (p *plan) setToUsual(ctx context.Context, why budgets.Why, amount money.Money) {
+	draft := why.Form.Draft
+	draft.Amount = amount
+	draft.Day = p.asked(rx.Untracked()).day
+	p.do.Run(design.RunOpts{
+		Do: func(ctx context.Context) (kernel.Receipt, error) {
+			return p.area.Edit(ctx, budgets.Edit{Draft: draft, Stamp: why.Form.Stamp})
+		},
+		Done: kit.Lit(i18n.T(ctx, "web.budgets.open.setUsualDone", i18n.Str("amount", design.AmountText(amount)))),
+	})
 }
 
 // budget is one budget to read: how it stands and why, where the money went, and what it is for.
@@ -92,6 +129,15 @@ func (p *plan) budget(ctx context.Context) h.Node {
 			if opts.Main = &edit; can.on {
 				opts.Actions = []widgets.Action{move}
 			}
+		}
+		if can.usual != "" {
+			opts.Actions = append(opts.Actions, widgets.Action{
+				ID:    "set-usual",
+				Label: kit.Lit(i18n.T(ctx, "web.budgets.open.setUsual", i18n.Str("amount", can.usual))),
+				OnClick: func() {
+					p.setToUsual(ctx, now(rx.Untracked()), can.usualAmount)
+				},
+			})
 		}
 		return design.Record(ctx, opts)
 	})
@@ -220,8 +266,9 @@ func (p *plan) shopsAction(ctx context.Context, can buttons, now rx.Getter[budge
 func (p *plan) shops(ctx context.Context, now rx.Getter[budgets.Why], phone rx.Getter[bool]) h.Node {
 	rows := func(asTable bool) rx.Getter[[]design.Row] {
 		return func(t *rx.Track) []design.Row {
+			why := now(t)
 			var out []design.Row
-			for i, shop := range now(t).Shops {
+			for i, shop := range why.Shops {
 				name := shop.Name
 				if name == "" {
 					name = i18n.T(ctx, "web.budgets.open.nameless")
@@ -230,8 +277,13 @@ func (p *plan) shops(ctx context.Context, now rx.Getter[budgets.Why], phone rx.G
 				if asTable {
 					factText = design.DayAlone(ctx, shop.Last, p.kernel.Today())
 				}
-				out = append(out, design.Row{ID: strconv.Itoa(i), Title: name, Total: &kernel.Total{Amount: shop.Amount},
-					Facts: []design.Fact{{Text: factText}}})
+				row := design.Row{ID: strconv.Itoa(i), Title: name, Total: &kernel.Total{Amount: shop.Amount},
+					Facts: []design.Fact{{Text: factText}}}
+				if shop.Name != "" {
+					row.Href = pageOf("/transactions", "budget", why.Line.ID, "shop", shop.Name,
+						"from", why.Line.From.Format(time.DateOnly), "to", why.Line.To.Format(time.DateOnly))
+				}
+				out = append(out, row)
 			}
 			return out
 		}
@@ -301,7 +353,11 @@ func (p *plan) earlier(ctx context.Context, now rx.Getter[budgets.Why], phone rx
 			var out []design.Row
 			for i, past := range why.Earlier {
 				spent, limit := design.AmountText(past.Spent), design.AmountText(past.Limit)
-				row := design.Row{ID: strconv.Itoa(i), Title: p.span(ctx, why.Line.Period, past)}
+				row := design.Row{
+					ID:    strconv.Itoa(i),
+					Title: p.span(ctx, why.Line.Period, past),
+					Href:  pageOf("/transactions", "budget", why.Line.ID, "from", past.From.Format(time.DateOnly), "to", past.To.Format(time.DateOnly)),
+				}
 				if asTable {
 					row.Facts = []design.Fact{{Text: spent}, {Text: limit}}
 				} else {

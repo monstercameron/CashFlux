@@ -47,6 +47,8 @@ var budgetCopy = i18n.Catalog{
 		"web.budgets.open.paused":           "Paused until {day}",
 		"web.budgets.open.toDos":            "To-dos",
 		"web.budgets.open.edit":             "Edit",
+		"web.budgets.open.setUsual":         "Set to your usual ({amount})",
+		"web.budgets.open.setUsualDone":     "Budget set to {amount}",
 		"web.budgets.open.ask":              "Ask the assistant",
 
 		"web.budgets.open.release":   "Lower to what was spent",

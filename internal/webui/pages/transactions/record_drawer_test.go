@@ -153,3 +153,31 @@ func TestSourceTexts(t *testing.T) {
 		})
 	}
 }
+
+func TestRecordDrawerCrossLinksAndQuickActions(t *testing.T) {
+	f := examples()
+	f.record = func(d *transactions.Details) {
+		d.CategoryID, d.Category = "groceries", "Groceries"
+		d.Members, d.MemberIDs = []string{"Ana"}, []string{"ana"}
+		d.Tags = []string{"weekly", "organic food"}
+		d.Lines = []transactions.Line{{ID: "1", CategoryID: "produce", Category: "Produce", Amount: money.New(-4210, "USD")}}
+	}
+	s := open(t, f, "/transactions?open=foods")
+	s.WaitFor("details", has(s, "Groceries", "Ana", "organic food", "Produce"))
+	for _, want := range []string{
+		`/categories?open=groceries`,
+		`/categories?open=produce`,
+		`/transactions?member=ana`,
+		`/transactions?tag=organic+food`,
+	} {
+		if links := s.QueryAll(`[role="dialog"] a[href="` + want + `"]`); len(links) != 1 {
+			t.Errorf("expected 1 link to %q, got %d", want, len(links))
+		}
+	}
+	menus := s.QueryAll(`[role="dialog"] button[aria-haspopup="menu"]`)
+	if len(menus) == 0 {
+		t.Fatal("no drawer menu button")
+	}
+	s.User.Click(menus[0])
+	s.WaitFor("menu items", has(s, "Split with the household", "Make this a bill"))
+}
