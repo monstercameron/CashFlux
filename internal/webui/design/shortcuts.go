@@ -2,7 +2,14 @@
 
 package design
 
-import "github.com/monstercameron/GoWebFrameWidgets/kit"
+import (
+	"context"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+)
 
 // The keys that mean the same on every page. A page that has the thing binds them with
 // PageOpts.Keys; Filters and QuickAdd do it themselves.
@@ -20,6 +27,45 @@ const (
 type Shortcut struct {
 	Keys string // as kit.Kbd takes them
 	Does kit.Text
+}
+
+// SingleKeysEnabled reports whether single-key shortcuts are active for this browser (default true).
+func SingleKeysEnabled(ctx context.Context) rx.Getter[bool] {
+	if r, ok := rx.Use(ctx, runtimeKey); ok && r.singleKey != nil {
+		return r.singleKey.Get
+	}
+	return rx.Const(true)
+}
+
+// SetSingleKeysEnabled enables or disables single-key shortcuts for this browser (WCAG 2.1.4).
+func SetSingleKeysEnabled(ctx context.Context, on bool) {
+	if r, ok := rx.Use(ctx, runtimeKey); ok && r.singleKey != nil {
+		r.singleKey.Set(on)
+	}
+}
+
+func isSingleKey(combo string) bool {
+	return len([]rune(combo)) == 1
+}
+
+// SingleKeyShortcut binds a shortcut that respects the browser's single-key shortcuts preference
+// (WCAG 2.1.4). Chords with modifiers (such as Ctrl+K) remain active regardless.
+func SingleKeyShortcut(ctx context.Context, combo string, fn func(h.Event), opts ...h.EventOption) h.Item {
+	if fn == nil {
+		return nil
+	}
+	if !isSingleKey(combo) {
+		return h.Shortcut(combo, fn, opts...)
+	}
+	enabled := SingleKeysEnabled(ctx)
+	allOpts := append([]h.EventOption{h.AllowDefault()}, opts...)
+	return h.Shortcut(combo, func(e h.Event) {
+		if !enabled(rx.Untracked()) {
+			return
+		}
+		e.PreventDefault()
+		fn(e)
+	}, allOpts...)
 }
 
 // Shortcuts are the keys that mean the same on every page, for Help.

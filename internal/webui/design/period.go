@@ -112,7 +112,7 @@ func Period(ctx context.Context, rc *router.Context, o PeriodOpts) h.Node {
 	}
 	label := "web.period." + o.key()
 	key := func(combo string, by int) h.Item {
-		return h.Shortcut(combo, func(h.Event) {
+		return SingleKeyShortcut(ctx, combo, func(h.Event) {
 			if rc.PeekQuery(OpenKey) == "" { // a drawer covers the page
 				step(by)
 			}

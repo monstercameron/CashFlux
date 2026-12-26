@@ -67,6 +67,16 @@ func (p *page) language(ctx context.Context, data *design.Data[settings.Calendar
 	})
 }
 
+// singleKeys switches single-key shortcuts on or off for this browser only (WCAG 2.1.4).
+func (p *page) singleKeys(ctx context.Context) h.Node {
+	return controls(ctx, kit.Text{}, p.flag("look.singleKeys",
+		design.SingleKeysEnabled(ctx),
+		func(ctx context.Context, want bool) (kernel.Receipt, error) {
+			design.SetSingleKeysEnabled(ctx, want)
+			return kernel.Receipt{}, nil
+		}).helped())
+}
+
 // mode is light or dark, which each browser has for itself.
 func (p *page) mode(ctx context.Context) h.Node {
 	now := widgets.NewModeToggle(ctx, widgets.ModeToggleOpts{StorageKey: "cashflux.mode"})

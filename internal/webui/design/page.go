@@ -133,7 +133,7 @@ func Page(ctx context.Context, o PageOpts) h.Node {
 	title := o.Title.Getter(ctx)
 	items := []h.Item{pageStyle.Sheet(), h.Data("page", "")}
 	for _, key := range slices.Sorted(maps.Keys(o.Keys)) {
-		items = append(items, h.Shortcut(key, func(h.Event) { o.Keys[key]() }, h.SkipEditable()))
+		items = append(items, SingleKeyShortcut(ctx, key, func(h.Event) { o.Keys[key]() }, h.SkipEditable()))
 	}
 	if o.Topics != nil {
 		topics := newTopics(ctx, *o.Topics, title)

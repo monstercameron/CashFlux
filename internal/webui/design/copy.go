@@ -19,6 +19,7 @@ var Copy = i18n.Catalog{Messages: map[string]string{
 	"web.undo":          "Undo",
 	"web.cancel":        "Cancel",
 	"web.undone":        "Undone",
+	"web.unsaved.leave": "You have unsaved changes. Leave anyway?",
 	"web.gone.title":    "This no longer exists",
 	"web.gone.text":     "It may have been removed on another device.",
 	"web.gone.close":    "Close",

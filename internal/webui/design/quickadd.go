@@ -66,7 +66,7 @@ func QuickAdd(ctx context.Context, o QuickAddOpts) h.Node {
 	}
 	return h.Form(quickAddStyle.Sheet(), h.Attr("novalidate", ""),
 		h.OnSubmit(func(h.Event) { q.add(false) }, h.Prevent()),
-		h.Shortcut("n", func(h.Event) { q.field.Focus() }, h.SkipEditable()),
+		SingleKeyShortcut(ctx, "n", func(h.Event) { q.field.Focus() }, h.SkipEditable()),
 		h.Div(quickAddLineStyle.Sheet(),
 			kit.TextField(ctx, kit.TextFieldOpts{
 				Common: kit.Common{AriaLabel: o.Label, Attrs: []h.Item{h.Ref(q.field)}}, Placeholder: o.Placeholder,

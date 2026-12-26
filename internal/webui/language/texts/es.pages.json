@@ -6645,6 +6645,8 @@
 		"web.settings.look.more": "Más sobre el aspecto",
 		"web.settings.look.percent": "{value} %",
 		"web.settings.look.scale": "Tamaño del texto",
+		"web.settings.look.singleKeys": "Atajos de una tecla",
+		"web.settings.look.singleKeys.help": "Desactiva los atajos de una sola tecla como n, /, g, ?, [ y ]. Ctrl+K, Alt+1–9 y Esc siguen activos. Solo cuenta para este navegador.",
 		"web.settings.look.still": "Sin movimiento",
 		"web.settings.look.still.help": "Los paneles se abren de golpe. Si tu dispositivo pide menos movimiento, CashFlux siempre lo respeta.",
 		"web.settings.look.theme": "Tema",
@@ -8150,6 +8152,7 @@
 		"web.trend.tooFew": "Todavía no hay nada que comparar. La línea empieza el segundo día.",
 		"web.undo": "Deshacer",
 		"web.undone": "Deshecho",
+		"web.unsaved.leave": "Tienes cambios sin guardar. ¿Salir de todos modos?",
 		"web.value.none": "vacío",
 		"web.viewOnly": "Puedes mirar esta página, pero no cambiarla."
 	},

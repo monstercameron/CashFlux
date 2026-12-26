@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/web/storage"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 )
@@ -36,6 +37,8 @@ type Runtime struct {
 	drafts sync.Map
 	// motions is what the app remembers about its movements.
 	motions *motions
+	// singleKey controls whether single-key shortcuts (n, /, g, ?, [, ]) are active for this browser.
+	singleKey *storage.StoredSignal[bool]
 	// Visit runs a command that records a visit, one window at a time. When nil, pages do not record
 	// visits on mount.
 	Visit func(ctx context.Context, do func(context.Context) (kernel.Receipt, error)) (kernel.Receipt, error)
@@ -48,9 +51,11 @@ var runtimeKey = rx.NewKey[*Runtime]()
 
 // Provide makes a Runtime available to every part below ctx.
 func Provide(ctx context.Context, r *Runtime) context.Context {
-	r.app, r.refresh = ctx, newRefresh(ctx, r.Commits)
+	r.refresh = newRefresh(ctx, r.Commits)
 	r.Toasts, r.dock, r.bar, r.bottom = newToaster(ctx), rx.New(0.0), rx.New(0.0), rx.New(0.0)
+	r.singleKey = storage.LocalSignal(ctx, "cashflux.singleKeys", true)
 	ctx, r.motions = withMotions(rx.Provide(ctx, runtimeKey, r))
+	r.app = ctx
 	return ctx
 }
 

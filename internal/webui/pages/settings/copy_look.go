@@ -42,6 +42,8 @@ var lookCopy = i18n.Catalog{
 		"web.settings.look.compact.help":      "More fits on the screen.",
 		"web.settings.look.still":             "No movement",
 		"web.settings.look.still.help":        "Panels open at once. If your device asks for less movement, CashFlux always follows it.",
+		"web.settings.look.singleKeys":        "Single-key shortcuts",
+		"web.settings.look.singleKeys.help":   "Turn off to disable single-key shortcuts such as n, /, g, ?, [ and ]. Ctrl+K, Alt+1–9 and Esc stay on. It counts for this browser only.",
 
 		"web.settings.look.more":          "More about the look",
 		"web.settings.look.mode":          "Light or dark",

@@ -111,7 +111,7 @@ func Filters(ctx context.Context, rc *router.Context, o FiltersOpts) h.Node {
 	f.folded = func(t *rx.Track) bool { return !o.Search.Zero() && !o.KeepSearch && narrow(t) }
 	field := &h.ElRef{}
 	return h.Div(filtersStyle.Sheet(),
-		h.Shortcut("/", func(h.Event) {
+		SingleKeyShortcut(ctx, "/", func(h.Event) {
 			switch {
 			case o.Search.Zero() || rc.PeekQuery(OpenKey) != "":
 			case f.folded(rx.Untracked()):

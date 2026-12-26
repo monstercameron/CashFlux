@@ -1,3 +1,14 @@
+## 2026-12-25 — Fix shared design/shell WCAG 2.2 AA, i18n, and drawer scroll/footer defects
+
+Addressed all Batch 3 shared design/shell/Settings issues from the UI/UX, i18n, and WCAG audits:
+- **Unsaved confirm i18n:** Passed `router.DirtyLeaveOptions{Message: i18n.T(ctx, "web.unsaved.leave"), IncludeBeforeUnload: true}` in `internal/webui/design/unsaved.go` with English + Spanish copy.
+- **Placeholder contrast (WCAG 1.4.3):** Added `:is(input, textarea)::placeholder { color: var(--fw-muted); opacity: 1 }` in `internal/webui/design/onelook.go` (5.39–6.23:1 light, 5.80–7.45:1 dark).
+- **Single-key shortcuts toggle (WCAG 2.1.4 A):** Added persisted `cashflux.singleKeys` signal in `runtime.go` (also fixing `r.app = ctx` initialization order after `rx.Provide`), gated single-key shortcuts (`n`, `/`, `g`, `?`, `[`, `]`, and page `Keys`) via `SingleKeyShortcut` across `design` and `shell`, and exposed the switch in Settings -> Appearance (`internal/webui/pages/settings/look.go`).
+- **Drawer scroll lock vs. sticky chrome:** Traced sticky header/rail displacement (`top: -scrollY`) to `GoWebFrameWerks` `acquireScrollLock` setting `overflow: hidden` on both `html` and `body`; added `body[style*="overflow: hidden"] { overflow: clip !important }` in `onelook.go`.
+- **Undo focus restoration (WCAG 2.4.3):** Tracked last focused non-toast control in `messages.go` and restored focus after `toast.OnAction` (falling back to top surface → `[data-page] h1` → `main`).
+- **Phone drawer sticky footer:** Extended `stickyBarStyle` bottom inset/margin/padding in `buttonrow.go` with `max(var(--fw-space-xs), var(--w-ring, var(--fw-space-2xs)))` to cover the drawer scrollport ring padding.
+- Verified with `gofmt`, native + `js/wasm` `go vet`, and `go test -p 2 -count=1` on `design`, `shell`, `settings`, and `language`.
+
 ## 2026-12-25 — Move remaining Transactions business logic from UI into kernel
 
 Addressed all Batch 2 UI-vs-kernel separation findings (`U4`–`U9`) and low logic defects:

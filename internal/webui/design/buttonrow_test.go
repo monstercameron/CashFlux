@@ -117,3 +117,21 @@ func TestButtonRowRules(t *testing.T) {
 		t.Error("Notice did not render [data-notice]")
 	}
 }
+
+func TestStickyBarCoversDrawerBottomRing(t *testing.T) {
+	mux := router.New()
+	mux.Handle("/t", func(ctx context.Context, _ *router.Context) h.Node {
+		return design.StickyFooter(ctx, nil, kit.Button(ctx, kit.ButtonOpts{Label: kit.Lit("Save")}))
+	})
+	page := testkit.RenderSSR(t, app.New(mux, app.WithGlobalCSS(design.GlobalCSS(design.Theme())...)), "/t")
+	got := strings.ReplaceAll(page.CSS, " ", "")
+	for _, want := range []string{
+		"position:sticky",
+		"inset-block-end:calc(-1*max(var(--fw-space-xs),var(--w-ring,var(--fw-space-2xs))))",
+		"margin:var(--fw-space-sm)calc(-1*var(--fw-space-xs))calc(-1*max(var(--fw-space-xs),var(--w-ring,var(--fw-space-2xs))))",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("stickyBarStyle missing %q in:\n%s", want, got)
+		}
+	}
+}

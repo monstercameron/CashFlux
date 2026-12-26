@@ -22,11 +22,12 @@ var flushStartStyle = ds.Lazy{Build: func() css.Sheet {
 	return css.Style(css.Decls("margin-inline-start: calc(-1 * var(--fw-space-sm))"))
 }}
 
-// stickyBarStyle pins a panel's footer action row to the lower edge of the scrolling drawer. It covers the room
-// the drawer keeps for focus rings around its content, so that nothing shows beside or below it.
+// stickyBarStyle pins a panel's footer action row flush to the lower edge of the scrolling drawer.
+// It extends past the drawer body's bottom focus-ring padding so scrolling content never peeks below it.
 var stickyBarStyle = ds.Lazy{Build: func() css.Sheet {
-	return css.Style(css.Decls("position: sticky; inset-block-end: calc(-1 * var(--fw-space-xs)); z-index: var(--fw-z-sticky); display: grid; gap: var(--fw-space-xs); background: var(--fw-bg); border-block-start: var(--fw-line-subtle); padding: var(--fw-space-sm) var(--fw-space-xs); margin: var(--fw-space-sm) calc(-1 * var(--fw-space-xs)) 0"),
-		css.Media(ds.Short, css.Decls("position: static; border-block-start: none; padding: 0; margin-inline: 0")))
+	const ringPad = "max(var(--fw-space-xs), var(--w-ring, var(--fw-space-2xs)))"
+	return css.Style(css.Decls("position: sticky; inset-block-end: calc(-1 * "+ringPad+"); z-index: var(--fw-z-sticky); display: grid; gap: var(--fw-space-xs); background: var(--fw-bg); border-block-start: var(--fw-line-subtle); padding: var(--fw-space-sm) var(--fw-space-xs) calc(var(--fw-space-sm) + "+ringPad+"); margin: var(--fw-space-sm) calc(-1 * var(--fw-space-xs)) calc(-1 * "+ringPad+")"),
+		css.Media(ds.Short, css.Decls("position: static; border-block-start: none; padding: 0; margin: var(--fw-space-sm) 0 0")))
 }}
 
 // stickyActionsRowStyle keeps Save and Cancel right-aligned at the end of a drawer.

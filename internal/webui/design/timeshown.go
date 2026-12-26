@@ -47,7 +47,7 @@ func TimeShown(ctx context.Context, rc *router.Context, o RangeOpts) h.Node {
 		}
 	}
 	key := func(combo string, by int) h.Item {
-		return h.Shortcut(combo, func(h.Event) {
+		return SingleKeyShortcut(ctx, combo, func(h.Event) {
 			next, ok := o.Shown(rx.Untracked()).step(by, o.Today(rx.Untracked()))
 			if ok && rc.PeekQuery(OpenKey) == "" { // a drawer covers the page
 				show(next)

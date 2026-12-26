@@ -93,8 +93,8 @@ func Frame(areas Areas) router.LayoutFunc {
 		return h.Fragment(lookNode(look), h.Div(rootStyle.Sheet(), h.BindHTMLAttr("data-theme", mode.Mode()), design.OnTheWay(ctx),
 			h.BindAttr("data-area", func(t *rx.Track) string { return string(design.AreaOf(rc.Location(t).Path)) }),
 			// Without room for the menu beside the page, the key opens the drawer it is in.
-			h.Shortcut(design.KeyPages, func(h.Event) { side.Set(!wide(rx.Untracked())) }, h.SkipEditable()),
-			h.Shortcut(design.KeyHelp, func(h.Event) { rc.Navigate("/help?view=keys") }, h.SkipEditable()),
+			design.SingleKeyShortcut(ctx, design.KeyPages, func(h.Event) { side.Set(!wide(rx.Untracked())) }, h.SkipEditable()),
+			design.SingleKeyShortcut(ctx, design.KeyHelp, func(h.Event) { rc.Navigate("/help?view=keys") }, h.SkipEditable()),
 			// These two work while somebody types, too. A Mac has Command where the others have Ctrl.
 			h.Shortcut(design.KeyFind, func(h.Event) { find.toggle() }), h.Shortcut("Meta+K", func(h.Event) { find.toggle() }),
 			// Alt+1..9 jumps to a pinned favourite or the first nine visible pages (skips fields and open overlays).

@@ -3,6 +3,8 @@
 package design
 
 import (
+	"math"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -23,5 +25,52 @@ func TestOpeningHeadExcludedFromTabbedOverlapRule(t *testing.T) {
 	wrap := `[data-opening-head="true"] > [data-actions]`
 	if !strings.Contains(rendered, wrap) || !strings.Contains(rendered, "flex-wrap:wrap") {
 		t.Errorf("missing wrapping rule for opening header actions in:\n%s", rendered)
+	}
+}
+
+func relativeLuminance(hex string) float64 {
+	hex = strings.TrimPrefix(hex, "#")
+	channel := func(i int) float64 {
+		v, _ := strconv.ParseUint(hex[i:i+2], 16, 8)
+		s := float64(v) / 255
+		if s <= 0.03928 {
+			return s / 12.92
+		}
+		return math.Pow((s+0.055)/1.055, 2.4)
+	}
+	return 0.2126*channel(0) + 0.7152*channel(2) + 0.0722*channel(4)
+}
+
+func contrastRatio(a, b string) float64 {
+	l1, l2 := relativeLuminance(a), relativeLuminance(b)
+	if l1 < l2 {
+		l1, l2 = l2, l1
+	}
+	return (l1 + 0.05) / (l2 + 0.05)
+}
+
+func TestPlaceholderContrastRuleAndTokens(t *testing.T) {
+	rendered := strings.ReplaceAll(css.RenderGlobalCSS(layout()), " ", "")
+	want := `:is(input,textarea)::placeholder{color:var(--fw-muted);opacity:1`
+	if !strings.Contains(rendered, want) {
+		t.Fatalf("missing placeholder rule %s in:\n%s", want, rendered)
+	}
+	theme := Theme()
+	for _, mode := range []string{"light", "dark"} {
+		muted := theme.ValueIn("--fw-muted", mode)
+		for _, bg := range []string{"--fw-bg", "--fw-surface", "--fw-surface-elev"} {
+			ground := theme.ValueIn(bg, mode)
+			if r := contrastRatio(muted, ground); r < 4.5 {
+				t.Errorf("%s placeholder contrast %s on %s = %.2f:1, want >= 4.5:1", mode, muted, ground, r)
+			}
+		}
+	}
+}
+
+func TestScrollLockPreservesStickyChrome(t *testing.T) {
+	rendered := strings.ReplaceAll(css.RenderGlobalCSS(layout()), " ", "")
+	want := `body[style*="overflow:hidden"]{overflow:clip!important`
+	if !strings.Contains(rendered, want) {
+		t.Fatalf("missing scroll-lock sticky fix %s in:\n%s", want, rendered)
 	}
 }

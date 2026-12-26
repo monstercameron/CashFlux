@@ -123,7 +123,7 @@ func (p *page) topics(ctx context.Context, data *design.Data[settings.Page], mis
 		}},
 		{Title: kit.Msg("web.settings.group.you"), Topics: []design.Topic{
 			topic(appearance, "all", func(ctx context.Context) h.Node {
-				return h.Fragment(p.mode(ctx), orNotYet(appearance, missing, p.appearance)(ctx))
+				return h.Fragment(p.mode(ctx), p.singleKeys(ctx), orNotYet(appearance, missing, p.appearance)(ctx))
 			}), topic(alerts, "all", p.alerts), perhaps(service, "device", p.service),
 		}},
 		{Title: kit.Msg("web.settings.group.data"), Topics: []design.Topic{

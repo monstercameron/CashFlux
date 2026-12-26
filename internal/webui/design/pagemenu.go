@@ -93,7 +93,7 @@ func PageMenu(ctx context.Context, o PageMenuOpts) h.Node {
 		h.BindAttr("data-slim", func(t *rx.Track) string { return strconv.FormatBool(m.slim(t)) }),
 		h.BindAttr("data-instant", func(t *rx.Track) string { return strconv.FormatBool(still(t) || m.sought(t) != "") }),
 		SlidingMark(ctx, m.here),
-		h.Shortcut(KeyPages, func(e h.Event) { e.PreventDefault(); m.search(ctx) }, h.SkipEditable()),
+		SingleKeyShortcut(ctx, KeyPages, func(e h.Event) { e.PreventDefault(); m.search(ctx) }, h.SkipEditable()),
 		m.keepInSight(ctx),
 		m.top(ctx),
 		list,

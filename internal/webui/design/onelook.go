@@ -100,6 +100,13 @@ func layout() []css.GlobalRule {
 		css.Global(css.LayerWhen, rail+" button [data-area]", css.Decls("color: var(--menu-quiet, "+areaInk+")")),
 		css.Global(css.LayerWhen, rail+" li > div > span", css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); inline-size: 100%")),
 
+		// Keep placeholder text at WCAG AA contrast (var(--fw-muted) is >= 5.3:1 on all CashFlux surfaces)
+		// and disable Firefox's translucent placeholder opacity.
+		css.Global(css.LayerWhen, ":is(input, textarea)::placeholder", css.Decls("color: var(--fw-muted); opacity: 1")),
+		// Keep sticky chrome anchored while a11y scroll-lock sets overflow: hidden on both html and body.
+		// With html locked, overflow: hidden on body makes body a separate scroll container at scrollTop 0,
+		// shifting position: sticky chrome to -scrollY (upstream GoWebFrameWerks a11y_wasm.go).
+		css.Global(css.LayerWhen, `body[style*="overflow: hidden"]`, css.Decls("overflow: clip !important")),
 		// What scrolls in a drawer cuts off the ring around a button at its edge
 		// until Widgets v0.21 (monstercameron/GoWebFrameWidgets#272). It gets room for it, and what is in it stays where it is.
 		css.Global(css.LayerWhen, `[role="dialog"] > div:last-child`, css.Decls("margin-inline: calc(-1 * var(--fw-space-xs)); padding-inline: var(--fw-space-xs); padding-block-end: var(--fw-space-xs)")),

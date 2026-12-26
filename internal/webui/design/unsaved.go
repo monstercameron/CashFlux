@@ -5,6 +5,7 @@ package design
 import (
 	"context"
 
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 )
@@ -12,8 +13,15 @@ import (
 // GuardDirty asks before a person leaves the page while dirty is true, and lets Unsaved know. An
 // Editor does it by itself. A part that keeps a draft of its own has to call it.
 func GuardDirty(ctx context.Context, dirty rx.Getter[bool]) {
-	router.GuardDirty(ctx, dirty)
+	router.GuardDirty(ctx, dirty, dirtyLeaveOptions(ctx))
 	countDraft(ctx, dirty)
+}
+
+func dirtyLeaveOptions(ctx context.Context) router.DirtyLeaveOptions {
+	return router.DirtyLeaveOptions{
+		Message:             i18n.T(ctx, "web.unsaved.leave"),
+		IncludeBeforeUnload: true,
+	}
 }
 
 // countDraft lets Unsaved know of a draft without asking anybody who leaves the page.

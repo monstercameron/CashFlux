@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package design
+
+import (
+	"context"
+	"testing"
+
+	"github.com/monstercameron/GoWebFrameWerks/app"
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/testkit"
+)
+
+func TestSingleKeyShortcutsToggle(t *testing.T) {
+	var appCtx context.Context
+	singleFired, chordFired := 0, 0
+	mux := router.New()
+	mux.Handle("/", func(ctx context.Context, _ *router.Context) h.Node {
+		appCtx = Provide(ctx, &Runtime{Commits: rx.New(uint64(0))})
+		return h.WithContext(appCtx, h.Div(
+			SingleKeyShortcut(appCtx, KeyAdd, func(h.Event) { singleFired++ }, h.SkipEditable()),
+			SingleKeyShortcut(appCtx, KeySearch, func(h.Event) { singleFired++ }, h.SkipEditable()),
+			SingleKeyShortcut(appCtx, KeyPages, func(h.Event) { singleFired++ }, h.SkipEditable()),
+			SingleKeyShortcut(appCtx, KeyHelp, func(h.Event) { singleFired++ }, h.SkipEditable()),
+			SingleKeyShortcut(appCtx, KeyFind, func(h.Event) { chordFired++ }),
+			h.T("ok"),
+		))
+	})
+	dom := testkit.New(t, testkit.WithApp(app.New(mux))).MountApp()
+
+	if !SingleKeysEnabled(appCtx)(rx.Untracked()) {
+		t.Fatal("single-key shortcuts should default to enabled")
+	}
+	for _, key := range []string{"n", "/", "g", "?"} {
+		dom.DispatchDocumentEventData("keydown", testkit.EventData{Key: key})
+	}
+	if singleFired != 4 {
+		t.Fatalf("enabled: singleFired = %d, want 4", singleFired)
+	}
+
+	SetSingleKeysEnabled(appCtx, false)
+	dom.Flush()
+	if SingleKeysEnabled(appCtx)(rx.Untracked()) {
+		t.Fatal("expected single-key shortcuts to be disabled")
+	}
+	for _, key := range []string{"n", "/", "g", "?"} {
+		if dom.DispatchDocumentEventData("keydown", testkit.EventData{Key: key}) {
+			t.Errorf("disabled single-key %q unexpectedly called PreventDefault", key)
+		}
+	}
+	if singleFired != 4 {
+		t.Fatalf("disabled: singleFired = %d, want 4 (unchanged)", singleFired)
+	}
+
+	// Modifier chord (Ctrl+K) remains active when single-key shortcuts are off.
+	dom.DispatchDocumentEventData("keydown", testkit.EventData{Key: "k", CtrlKey: true})
+	if chordFired != 1 {
+		t.Fatalf("chordFired = %d, want 1", chordFired)
+	}
+
+	SetSingleKeysEnabled(appCtx, true)
+	dom.Flush()
+	dom.DispatchDocumentEventData("keydown", testkit.EventData{Key: "n"})
+	if singleFired != 5 {
+		t.Fatalf("re-enabled: singleFired = %d, want 5", singleFired)
+	}
+}
+
+func TestDirtyLeaveOptionsLocalized(t *testing.T) {
+	bundle := Bundle()
+	bundle.AddCatalog("es", i18n.Catalog{Messages: map[string]string{
+		"web.unsaved.leave": "Tienes cambios sin guardar. ¿Salir de todos modos?",
+	}})
+	enCtx := i18n.WithLocale(i18n.WithBundle(context.Background(), bundle), "en")
+	esCtx := i18n.WithLocale(i18n.WithBundle(context.Background(), bundle), "es")
+	if got := dirtyLeaveOptions(enCtx); got.Message != "You have unsaved changes. Leave anyway?" || !got.IncludeBeforeUnload {
+		t.Errorf("en dirtyLeaveOptions = %+v", got)
+	}
+	if got := dirtyLeaveOptions(esCtx); got.Message != "Tienes cambios sin guardar. ¿Salir de todos modos?" || !got.IncludeBeforeUnload {
+		t.Errorf("es dirtyLeaveOptions = %+v", got)
+	}
+}
+
+func TestToastFocusTargetFallback(t *testing.T) {
+	bodyRef, regionRef, leftRef, detachedRef := &h.ElRef{}, &h.ElRef{}, &h.ElRef{}, &h.ElRef{}
+	mux := router.New()
+	mux.Handle("/", func(context.Context, *router.Context) h.Node {
+		return h.Div(h.Ref(bodyRef),
+			h.Main(
+				h.Div(h.Data("page", ""),
+					h.H1(h.Data("kind", "page-title"), h.TabIndex(-1), h.T("Title")),
+					h.Button(h.Data("kind", "origin"), h.Ref(leftRef), h.T("Delete")),
+				),
+			),
+			h.Div(h.Data("toast-width", ""), h.Ref(regionRef)),
+		)
+	})
+	testkit.New(t, testkit.WithApp(app.New(mux))).MountApp()
+	m := &Toaster{region: regionRef, left: leftRef}
+	if got := m.focusTarget(bodyRef); got != leftRef {
+		t.Fatalf("expected connected m.left, got %v", got)
+	}
+	// When the originating element is gone (e.g. closed drawer), fall back to the page h1 instead of body.
+	m.left = detachedRef
+	got := m.focusTarget(bodyRef)
+	if got == nil || !got.IsConnected() {
+		t.Fatal("expected connected fallback focus target")
+	}
+	if kind := got.Data("kind"); kind != "page-title" {
+		t.Errorf("fallback focus target kind = %q, want page-title", kind)
+	}
+}
