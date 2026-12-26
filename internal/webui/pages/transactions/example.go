@@ -182,6 +182,8 @@ func (e *example) Page(_ context.Context, view transactions.View) (transactions.
 		to.Rows, to.Count = append(to.Rows, r), to.Count+1
 		if amount, ok := e.counted(r); ok {
 			to.Total.Amount.Amount += amount.Amount
+		} else if r.Amount.Currency == "CHF" && !slices.Contains(to.Total.Missing, "CHF") {
+			to.Total.Missing = append(to.Total.Missing, "CHF")
 		}
 	}
 	return out, nil

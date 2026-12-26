@@ -7,6 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Fixed
+- Fixed receiving-side transfer direction (`Row.Arrives` in `internal/kernel/transactions`), refused cross-currency `Edit` and `Split` writes that broke account/link/split currency consistency, propagated account balance errors instead of dropping them silently, and surfaced missing exchange-rate currencies (`Total.Missing`) on calendar day/week totals, day-strip income notes, and saved-view limit alerts (`internal/kernel/transactions/`, `internal/webui/pages/transactions/`, `internal/webui/language/texts/es.pages.json`, `docs/adr/kernel-api/transactions.txt`).
 - Excluded unified desktop opening headers (`[data-opening-head="true"]`) from the tabbed-page negative bottom margin rule so opening links (such as `"Settle up"` on Household) no longer overlap the tab bar below, and hardened action wrapping at narrow desktop widths (`internal/webui/design/onelook.go`, `page.go`, `onelook_test.go`).
 - Guarded `cmd/cashflux-web/updates.go` `ask()` against missing host-page JS globals (`hasStarted`/`canAsk`) so `fw dev` no longer crashes the WASM runtime on startup (`cmd/cashflux-web/updates.go`).
 

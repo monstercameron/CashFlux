@@ -111,7 +111,7 @@ func (p *ledger) filingSays(ctx context.Context, open transactions.Filing) []des
 }
 
 func categorizeFields(ctx context.Context, open transactions.Filing) func(*validate.TypedForm[filing]) []widgets.FormField[filing] {
-	payee := i18n.Str("payee", titleOf(ctx, open.Row, false))
+	payee := i18n.Str("payee", titleOf(ctx, open.Row))
 	return func(m *validate.TypedForm[filing]) []widgets.FormField[filing] {
 		category := widgets.Field{Name: "category", Label: kit.Msg("web.transactions.form.category"), Required: true}
 		if use := open.Suggested; use != nil {

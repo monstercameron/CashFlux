@@ -97,7 +97,7 @@ func onDay(ctx context.Context, day, today time.Time) string {
 func (p *ledger) standing(ctx context.Context, d transactions.Details) []design.Sentence {
 	amount := design.Figure("amount", design.AmountText(d.Amount.Abs()), design.Plain)
 	day := design.Word("day", onDay(ctx, d.Day, d.Today))
-	payee, account := design.Word("payee", titleOf(ctx, d.Row, false)), design.Word("account", d.Account)
+	payee, account := design.Word("payee", titleOf(ctx, d.Row)), design.Word("account", d.Account)
 	var out []design.Sentence
 	switch {
 	case d.Flow == transactions.Moved && arrived(d):

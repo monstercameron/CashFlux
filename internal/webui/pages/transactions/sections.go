@@ -27,7 +27,7 @@ func payment(row transactions.Row) bool {
 
 // arrived reports that a transfer was opened from the account the money came to.
 func arrived(d transactions.Details) bool {
-	return d.OtherSide != nil && d.OtherSide.Flow == transactions.Moved && d.OtherSide.Amount.IsNegative()
+	return d.Flow == transactions.Moved && d.Other != "" && d.Arrives
 }
 
 func listOf(values []string) string { return strings.Join(values, ", ") }
@@ -64,9 +64,13 @@ func parts(ctx context.Context, d transactions.Details) h.Node {
 
 func (p *ledger) otherSide(ctx context.Context, d transactions.Details) h.Node {
 	other := *d.OtherSide
+	amount := other.Amount.Abs()
+	if !other.Arrives {
+		amount = amount.Neg()
+	}
 	return plainRows(ctx, "sec.other", []design.Row{{
 		ID: other.ID, Title: other.Account, Href: p.addressWith(panel{openVerb, other.ID}), Signed: true,
-		Total: &kernel.Total{Amount: other.Amount}, Facts: []design.Fact{{Text: capital(design.DayAlone(ctx, other.Day, d.Today))}},
+		Total: &kernel.Total{Amount: amount}, Facts: []design.Fact{{Text: capital(design.DayAlone(ctx, other.Day, d.Today))}},
 	}})
 }
 

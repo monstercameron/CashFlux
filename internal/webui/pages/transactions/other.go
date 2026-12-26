@@ -62,7 +62,7 @@ func (p *ledger) likely(ctx context.Context, ref transactions.Ref, likely transa
 	}
 	return design.Row{
 		ID: likely.ID, Title: likely.Account, Total: &kernel.Total{Amount: likely.Amount}, Signed: true, Note: why,
-		Facts: []design.Fact{{Text: capital(design.DayAlone(ctx, likely.Day, p.today(rx.Untracked())))}, {Text: titleOf(ctx, likely.Row, false)}},
+		Facts: []design.Fact{{Text: capital(design.DayAlone(ctx, likely.Day, p.today(rx.Untracked())))}, {Text: titleOf(ctx, likely.Row)}},
 		Actions: []widgets.Action{{ID: "use", Label: kit.Msg("web.transactions.other.use"), Variant: kit.Outline, OnClick: func() {
 			p.do.Run(design.RunOpts{
 				Do: func(ctx context.Context) (kernel.Receipt, error) {

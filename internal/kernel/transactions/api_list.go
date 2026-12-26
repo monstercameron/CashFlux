@@ -249,6 +249,9 @@ type Row struct {
 	Loose, Excess      *money.Money
 	AccountID, Account string
 	Other              string
+	// Arrives says that money came into Account from Other on this side of a transfer, regardless
+	// of how Amount is signed. It is false for payments and corrections.
+	Arrives bool
 	// Members are the names of the people it is for; empty is everyone. ForOthers says that they are
 	// named and are not simply the ones the account belongs to, so that a list has to say it.
 	// Money that only moves is for nobody.

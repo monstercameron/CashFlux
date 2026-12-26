@@ -154,7 +154,12 @@ func (p *ledger) attention(ctx context.Context, concern transactions.Concern, ca
 		if limit := concern.View.Limit; limit != nil {
 			parts = append(parts, design.Word("limit", design.AmountText(*limit)))
 		}
-		out.Text = design.Say(key, parts...)
+		textKey := key
+		if len(concern.Spent.Missing) > 0 {
+			textKey = key + ".missing"
+			parts = append(parts, design.Word("currencies", strings.Join(concern.Spent.Missing, ", ")))
+		}
+		out.Text = design.Say(textKey, parts...)
 		if !canEdit {
 			out.Action.OnClick = func() { p.show(words(concern.View.View)) }
 			break

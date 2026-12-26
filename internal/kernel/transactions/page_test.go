@@ -9,11 +9,13 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/dedupe"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/lookback"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 var allDays = transactions.Time{Kind: transactions.AllDays}
@@ -443,5 +445,74 @@ func TestKeptApart(t *testing.T) {
 	}
 	if _, err := api.Transaction(t.Context(), "twice-1"); err == nil {
 		t.Error("the details passed over what they cannot read")
+	}
+}
+
+// TestTransferDirection verifies Arrives is derived from account sign conventions across list
+// filters and Details, including a liability account where arriving payments are stored negative.
+func TestTransferDirection(t *testing.T) {
+	f, api := household(t)
+	loan := account("loan", "Loan", domain.TypeLoan, "USD")
+	loan.Class, loan.LiabilitySign = domain.ClassLiability, domain.LiabilityPositiveOwed
+	kerneltest.Seed(t, f, kernel.Accounts, loan)
+	loanOut := domain.Transaction{ID: "loan-out", AccountID: "checking", TransferAccountID: "loan", TransferGroupID: "g-loan", Date: day(15), Amount: usd(-50_00), Source: domain.TxnSourceManual, Reviewed: true}
+	loanIn := domain.Transaction{ID: "loan-in", AccountID: "loan", TransferAccountID: "checking", TransferGroupID: "g-loan", Date: day(15), Amount: usd(-50_00), Source: domain.TxnSourceManual, Reviewed: true}
+	kerneltest.Seed(t, f, kernel.Transactions, loanOut, loanIn)
+
+	findRow := func(p transactions.Page, id string) transactions.Row {
+		t.Helper()
+		for _, g := range p.Groups {
+			for _, r := range g.Rows {
+				if r.ID == id {
+					return r
+				}
+			}
+		}
+		t.Fatalf("row %q not found in %v", id, rowIDs(p))
+		return transactions.Row{}
+	}
+
+	// Unfiltered page lists the sending leg with unsigned Amount and Arrives=false.
+	outRow := findRow(page(t, api, transactions.View{}), "out")
+	same(t, "unfiltered out", []any{outRow.Account, outRow.Other, outRow.Arrives, outRow.Amount}, []any{"Checking", "Savings", false, usd(100_00)})
+
+	// Kind filter matching only the receiving leg reports Arrives=true with unsigned Amount.
+	inRow := findRow(page(t, api, transactions.View{Kind: domain.TypeSavings}), "in")
+	same(t, "savings filtered in", []any{inRow.Account, inRow.Other, inRow.Arrives, inRow.Amount}, []any{"Savings", "Checking", true, usd(100_00)})
+
+	// Single-account views keep signed amounts and exact Arrives, including LiabilityPositiveOwed.
+	chkOut := findRow(page(t, api, transactions.View{AccountIDs: []string{"checking"}}), "out")
+	same(t, "checking out", []any{chkOut.Arrives, chkOut.Amount}, []any{false, usd(-100_00)})
+	savIn := findRow(page(t, api, transactions.View{AccountIDs: []string{"savings"}}), "in")
+	same(t, "savings in", []any{savIn.Arrives, savIn.Amount}, []any{true, usd(100_00)})
+	loanRow := findRow(page(t, api, transactions.View{AccountIDs: []string{"loan"}}), "loan-in")
+	same(t, "loan positive-owed in", []any{loanRow.Arrives, loanRow.Amount}, []any{true, usd(-50_00)})
+
+	// Details expose exact direction on both Row and OtherSide.
+	dOut, err := api.Transaction(t.Context(), "out")
+	if err != nil {
+		t.Fatal(err)
+	}
+	same(t, "details out", []any{dOut.Arrives, dOut.OtherSide.Arrives}, []any{false, true})
+	dIn, err := api.Transaction(t.Context(), "in")
+	if err != nil {
+		t.Fatal(err)
+	}
+	same(t, "details in", []any{dIn.Arrives, dIn.OtherSide.Arrives}, []any{true, false})
+}
+
+// TestAccountBalanceErrorPropagated ensures a currency mismatch on an account's opening balance
+// returns an error instead of silently omitting the balance (ADR 0002 rule 6).
+func TestAccountBalanceErrorPropagated(t *testing.T) {
+	f, api := household(t)
+	bad := account("bad-bal", "Bad Balance", domain.TypeChecking, "USD")
+	bad.OpeningBalance = money.New(100_00, "EUR")
+	kerneltest.Seed(t, f, kernel.Accounts, bad)
+	f.Broken("intentionally corrupted opening balance currency", integrity.CheckBalance)
+	tx := spent("bad-tx", "Shop", "fun", day(10), 10_00)
+	tx.AccountID = "bad-bal"
+	kerneltest.Seed(t, f, kernel.Transactions, tx)
+	if _, err := api.Page(t.Context(), transactions.View{AccountIDs: []string{"bad-bal"}}); err == nil {
+		t.Fatal("expected error when account opening balance currency mismatches account currency")
 	}
 }

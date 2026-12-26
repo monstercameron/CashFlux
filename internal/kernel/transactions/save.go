@@ -133,6 +133,12 @@ func (b *books) check(d Draft, before *domain.Transaction) error {
 		problems.Add("account", ProblemAccount)
 	case d.Amount != nil && d.Amount.Currency != account.Currency:
 		problems.Add("account", ProblemCurrency, account.Currency)
+	case prior.ID != "" && d.AccountID != prior.AccountID && account.Currency != prior.Amount.Currency:
+		if b.hasRefundLink(prior.ID) {
+			problems.Add("account", ProblemLinkCurrency)
+		} else {
+			problems.Add("account", ProblemCurrency, prior.Amount.Currency)
+		}
 	}
 	for _, id := range d.MemberIDs {
 		if _, ok := b.member[id]; !ok && !prior.HasOwner(id) {
@@ -197,6 +203,13 @@ func (b *books) wrongCategory(id string, comesIn bool, prior domain.Transaction)
 func (b *books) isRefund(id string) bool {
 	return id != "" && slices.ContainsFunc(b.links, func(l domain.TxnLink) bool {
 		return l.Kind == domain.TxnLinkRefundPair && len(l.TxnIDs) == 2 && l.TxnIDs[1] == id
+	})
+}
+
+// hasRefundLink reports whether a transaction is either end of a refund pair link.
+func (b *books) hasRefundLink(id string) bool {
+	return id != "" && slices.ContainsFunc(b.links, func(l domain.TxnLink) bool {
+		return l.Kind == domain.TxnLinkRefundPair && len(l.TxnIDs) == 2 && (l.TxnIDs[0] == id || l.TxnIDs[1] == id)
 	})
 }
 
@@ -294,6 +307,24 @@ func withCustom(before, values map[string]any) map[string]any {
 func (b *books) editTransfer(tx *kernel.Tx, prior, next domain.Transaction, d Draft) error {
 	next.Amount = b.alike(prior, *d.Amount)
 	other, paired := b.transferSides().Of(prior.ID)
+	if d.AccountID != prior.AccountID {
+		otherID := prior.TransferAccountID
+		if paired {
+			otherID = other.AccountID
+		}
+		if d.AccountID == otherID {
+			return problem("account", ProblemPairSame)
+		}
+		if b.arrives(prior) {
+			next.Amount.Amount = transfer.Arriving(b.account[d.AccountID], d.Amount.Amount)
+		} else {
+			next.Amount.Amount = transfer.Leaving(b.account[d.AccountID], d.Amount.Amount)
+		}
+		next.AccountID = d.AccountID
+		if paired {
+			other.TransferAccountID = d.AccountID
+		}
+	}
 	if !paired {
 		return kernel.Put(tx, kernel.Transactions, next)
 	}
@@ -308,18 +339,6 @@ func (b *books) editTransfer(tx *kernel.Tx, prior, next domain.Transaction, d Dr
 	other.Date, other.Note, other.ExcludeFromReports = next.Date, next.Note, next.ExcludeFromReports
 	other.SetOwners(next.Owners())
 	other = cleared(other, d.Cleared, tx.Now())
-	if d.AccountID != prior.AccountID {
-		if d.AccountID == other.AccountID {
-			return problem("account", ProblemPairSame)
-		}
-		size := *d.Amount
-		if b.arrives(prior) {
-			next.Amount.Amount = transfer.Arriving(b.account[d.AccountID], size.Amount)
-		} else {
-			next.Amount.Amount = transfer.Leaving(b.account[d.AccountID], size.Amount)
-		}
-		next.AccountID, other.TransferAccountID = d.AccountID, d.AccountID
-	}
 	if err := kernel.Put(tx, kernel.Transactions, next); err != nil {
 		return err
 	}

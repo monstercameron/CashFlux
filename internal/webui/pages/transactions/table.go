@@ -102,7 +102,7 @@ func (p *ledger) tableFacts(ctx context.Context, s sheet, row transactions.Row) 
 	out[categoryFact].Sign = iconOf(row)
 	if s.CanEdit {
 		out[categoryFact].Href = p.refile(row)
-		out[categoryFact].Label = i18n.T(ctx, "web.transactions.refile", i18n.Str("category", out[categoryFact].Text), i18n.Str("payee", titleOf(ctx, row, s.aboutAccount())))
+		out[categoryFact].Label = i18n.T(ctx, "web.transactions.refile", i18n.Str("category", out[categoryFact].Text), i18n.Str("payee", titleOf(ctx, row)))
 	}
 	if row.ForOthers {
 		out[memberFact].Text = listOf(row.Members)

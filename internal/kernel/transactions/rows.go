@@ -35,6 +35,7 @@ func (b *books) row(h hit, f *filter) (Row, error) {
 	}
 	if h.IsTransfer() {
 		out.Other = b.account[h.TransferAccountID].Name
+		out.Arrives = b.arrives(h.Transaction)
 		if f == nil || len(f.view.AccountIDs) != 1 {
 			if out.Amount, err = amount.AbsChecked(); err != nil {
 				return Row{}, err

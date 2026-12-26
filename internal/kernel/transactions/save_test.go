@@ -226,3 +226,63 @@ func TestReadAndAddLine(t *testing.T) {
 	same(t, "as typed", []any{typed.Amount, typed.Payee, typed.Date}, []any{usd(-7_00), "Uncle Sam yesterday", day(18)})
 	refused(t, transactions.ProblemNoAmount)(api.AddLine(t.Context(), "none", "whole foods", false))
 }
+
+// TestEditCurrencyConsistencyRefused verifies Edit and Split refuse cross-currency changes rather
+// than creating unbalanced books or silently ignoring account changes.
+func TestEditCurrencyConsistencyRefused(t *testing.T) {
+	f, api := household(t)
+
+	// 1. Paired USD transfer moved to a EUR account must be refused without touching either leg.
+	paired := form(t, api, "out").Edit
+	paired.AccountID, paired.Amount = "euro", eur(100_00)
+	refused(t, transactions.ProblemCurrency)(api.Edit(t.Context(), paired))
+	same(t, "paired out unchanged", record(t, f, kernel.Transactions, "out").Amount, usd(-100_00))
+	same(t, "paired in unchanged", record(t, f, kernel.Transactions, "in").Amount, usd(100_00))
+
+	// 2. Unpaired USD transfer moved to a EUR account must be refused without relabeling currency.
+	lone := form(t, api, "lone").Edit
+	lone.AccountID, lone.Amount = "euro", eur(25_00)
+	refused(t, transactions.ProblemCurrency)(api.Edit(t.Context(), lone))
+	gotLone := record(t, f, kernel.Transactions, "lone")
+	same(t, "lone unchanged", []any{gotLone.AccountID, gotLone.Amount}, []any{"checking", usd(-25_00)})
+
+	// Unpaired transfer moved to its own other account is refused; same-currency move updates account.
+	lone = form(t, api, "lone").Edit
+	lone.AccountID = "savings"
+	refused(t, transactions.ProblemPairSame)(api.Edit(t.Context(), lone))
+	lone.AccountID = "card"
+	done(t)(api.Edit(t.Context(), lone))
+	same(t, "lone moved same currency", record(t, f, kernel.Transactions, "lone").AccountID, "card")
+
+	// 3. Split USD transaction moved to a EUR account must be refused with parts intact in USD.
+	split := form(t, api, "split").Edit
+	split.AccountID, split.Amount = "euro", eur(100_00)
+	refused(t, transactions.ProblemCurrency)(api.Edit(t.Context(), split))
+	gotSplit := record(t, f, kernel.Transactions, "split")
+	same(t, "split unchanged", []any{gotSplit.AccountID, gotSplit.Amount, gotSplit.Splits[0].Amount}, []any{"checking", usd(-100_00), usd(-60_00)})
+
+	// 4. Refunded USD purchase and USD refund moved to a EUR account must be refused.
+	purchase := form(t, api, "shoes").Edit
+	purchase.AccountID, purchase.Amount = "euro", eur(80_00)
+	refused(t, transactions.ProblemLinkCurrency)(api.Edit(t.Context(), purchase))
+	same(t, "purchase unchanged", record(t, f, kernel.Transactions, "shoes").AccountID, "checking")
+
+	refund := form(t, api, "shoes-back").Edit
+	refund.AccountID, refund.Amount, refund.CategoryID = "euro", eur(30_00), "fun"
+	refused(t, transactions.ProblemLinkCurrency)(api.Edit(t.Context(), refund))
+	same(t, "refund unchanged", record(t, f, kernel.Transactions, "shoes-back").AccountID, "checking")
+
+	// 5. Split line in a foreign currency must be refused by both CheckSplit and Split.
+	badSplit := transactions.Split{
+		Ref: refs(t, api, "mystery")[0],
+		Lines: []transactions.SplitLine{
+			{ID: "a", CategoryID: "food", Amount: size(6_00)},
+			{ID: "b", CategoryID: "fun", Amount: eur(6_00)},
+		},
+	}
+	if _, err := api.CheckSplit(t.Context(), badSplit); err == nil {
+		t.Error("CheckSplit accepted a line in EUR for a USD transaction")
+	}
+	refused(t, transactions.ProblemCurrency)(api.Split(t.Context(), badSplit))
+	same(t, "mystery not split", len(record(t, f, kernel.Transactions, "mystery").Splits), 0)
+}

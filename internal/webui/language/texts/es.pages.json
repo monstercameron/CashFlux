@@ -7747,6 +7747,7 @@
 		"web.transactions.ahead.title": "Todavía no hay nada anotado en {month}",
 		"web.transactions.alert.limit": "«{view}» va por {spent}, por encima de los {limit} que le pusiste.",
 		"web.transactions.alert.limit.do": "Mostrarlos",
+		"web.transactions.alert.limit.missing": "«{view}» va por {spent}, por encima de los {limit} que le pusiste. No incluye los importes en {currencies}, que no tienen tipo de cambio.",
 		"web.transactions.alert.limit.remove": "Quitar el límite",
 		"web.transactions.alert.rate.do": "Añadir tipo de cambio",
 		"web.transactions.alert.twice.do": "Comparar",

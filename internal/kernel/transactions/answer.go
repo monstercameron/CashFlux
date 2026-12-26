@@ -227,7 +227,8 @@ func (f *filter) oneAccount(out *Answer, hits []hit, failed *error) bool {
 	out.In, out.Out = kernel.Total{Amount: in}, kernel.Total{Amount: gone}
 	stored, err := ledger.BalanceThrough(account, f.b.all, f.b.today)
 	if err != nil {
-		return true // the page says the rest without it
+		*failed = err
+		return true
 	}
 	balance := money.New(reconcile.Stated(stored.Amount, reconcile.ConventionFor(account)), account.Currency)
 	if account.IsLiability() && balance.IsNegative() {
@@ -320,14 +321,14 @@ func (f *filter) also(out *Answer, hits []hit) {
 func (b *books) balances(account domain.Account) (map[string]money.Money, error) {
 	held, err := ledger.Balance(account, nil)
 	if err != nil {
-		return nil, nil // the page leaves them out
+		return nil, err
 	}
 	rows := slices.DeleteFunc(slices.Clone(b.all), func(t domain.Transaction) bool { return t.AccountID != account.ID })
 	slices.SortStableFunc(rows, func(x, y domain.Transaction) int { return newestFirst(y, x) })
 	out := make(map[string]money.Money, len(rows))
 	for _, t := range rows {
 		if held, err = held.Add(t.Amount); err != nil {
-			return nil, nil
+			return nil, err
 		}
 		out[t.ID] = money.New(reconcile.Stated(held.Amount, reconcile.ConventionFor(account)), account.Currency)
 	}

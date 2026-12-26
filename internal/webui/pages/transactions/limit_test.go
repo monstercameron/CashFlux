@@ -8,6 +8,9 @@ import (
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
 
@@ -39,4 +42,14 @@ func TestAViewerKeepsTheLimit(t *testing.T) {
 	if !without(s, "Remove the limit")() {
 		t.Error("a viewer can remove the limit")
 	}
+}
+
+func TestLimitAlertShowsMissingRates(t *testing.T) {
+	app := overLimit(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts,
+		domain.Account{ID: "swiss", Name: "Swiss", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "CHF", OpeningBalance: money.Zero("CHF")})
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "corner-chf", AccountID: "swiss", Date: march(11), Payee: "Corner Zurich", Desc: "Corner Zurich", Amount: money.New(-20_00, "CHF"), CategoryID: "food"})
+	s := real(t, app, "/transactions")
+	s.WaitFor("the warning with missing rate", has(s, overTheLimit+" That leaves out amounts in CHF, which have no exchange rate."))
 }

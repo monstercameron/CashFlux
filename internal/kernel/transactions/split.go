@@ -125,7 +125,10 @@ func checkSplit(booked money.Money, split Split) (SplitCheck, error) {
 		for i, line := range split.Lines {
 			amount := zero
 			if line.Amount != nil {
-				amount = money.New(line.Amount.Amount, whole.Currency)
+				if line.Amount.Currency != whole.Currency {
+					return SplitCheck{}, problem(fmt.Sprintf("lines.%d.amount", i), ProblemCurrency, whole.Currency)
+				}
+				amount = *line.Amount
 			} else {
 				empty = i
 			}

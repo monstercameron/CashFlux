@@ -88,6 +88,11 @@ func (e *example) Calendar(ctx context.Context, view transactions.View) (transac
 			}
 			sum := &out.Weeks[len(out.Weeks)-1]
 			sum.Count, sum.Total.Amount.Amount = sum.Count+group.Count, sum.Total.Amount.Amount+group.Total.Amount.Amount
+			for _, code := range group.Total.Missing {
+				if !slices.Contains(sum.Total.Missing, code) {
+					sum.Total.Missing = append(sum.Total.Missing, code)
+				}
+			}
 		}
 	}
 	if len(chosen) > 0 {
@@ -186,7 +191,7 @@ func (e *example) Transaction(_ context.Context, id string) (transactions.Detail
 		back := money.New(3000, "USD")
 		out.Belongs = []transactions.Belongs{{Kind: transactions.LinkRefund, RecordID: "pay2", Name: "Summit Outfitters", Amount: &back, CanUnlink: true}}
 	case "rainy":
-		out.OtherSide = &transactions.Row{Ref: transactions.Ref{ID: "rainy"}, Day: r.Day, Flow: r.Flow, Account: r.Other, Other: r.Account, Amount: r.Amount}
+		out.OtherSide = &transactions.Row{Ref: transactions.Ref{ID: "rainy"}, Day: r.Day, Flow: r.Flow, Account: r.Other, Other: r.Account, Amount: r.Amount, Arrives: !r.Arrives}
 	}
 	if split, amount := e.splitOf(id), r.Amount.Abs(); r.Parts > 0 {
 		for i, part := range sharesOf(amount, split).Amounts {

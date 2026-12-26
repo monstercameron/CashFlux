@@ -16,7 +16,9 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/testkit"
 
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
@@ -322,5 +324,44 @@ func TestCalendarCSSWired(t *testing.T) {
 	page := testkit.RenderSSR(t, app.New(mux, app.WithGlobalCSS(design.GlobalCSS(design.Theme())...)), "/transactions?view=calendar")
 	if !strings.Contains(strings.ReplaceAll(page.CSS, " ", ""), "td:has([data-chosen-day])") {
 		t.Error("calendar chosen-day CSS rule not present")
+	}
+}
+
+func TestCalendarMissingRatesShown(t *testing.T) {
+	// Dec 19 in Example() has a CHF transaction with no exchange rate.
+	s := openCal(t, "/transactions?view=calendar")
+	cell := cellOf(t, s, "2026-12-19")
+	label, _ := cell.Attr("aria-label")
+	if !strings.Contains(label, "without CHF, which has no exchange rate") {
+		t.Errorf("day aria-label hid missing currency: %q", label)
+	}
+	if !strings.Contains(s.Text(), "without CHF") {
+		t.Errorf("week total hid missing currency: %s", s.Text())
+	}
+}
+
+func TestStripInkedShowsMissingIncomeRates(t *testing.T) {
+	bundle := i18n.NewBundle("en")
+	bundle.AddCatalog("en", Copy)
+	ctx := i18n.WithBundle(context.Background(), bundle)
+	zero := money.Zero("USD")
+	days := []transactions.DaySum{
+		{Day: dec(1), Count: 1, Spent: kernel.Total{Amount: zero}, In: kernel.Total{Amount: zero, Missing: []string{"CHF"}}},
+		{Day: dec(2), Count: 2, Spent: kernel.Total{Amount: zero}, In: kernel.Total{Amount: money.New(50_00, "USD"), Missing: []string{"CHF"}}},
+		{Day: dec(3), Count: 2, Spent: kernel.Total{Amount: zero, Missing: []string{"CHF"}}, In: kernel.Total{Amount: zero, Missing: []string{"CHF"}}},
+		{Day: dec(4), Count: 2, Spent: kernel.Total{Amount: zero, Missing: []string{"CHF"}}, In: kernel.Total{Amount: zero, Missing: []string{"JPY"}}},
+	}
+	got := inked(ctx, days)
+	if !strings.Contains(got[0].Note, "without CHF") {
+		t.Errorf("unrated income only: note=%q", got[0].Note)
+	}
+	if !strings.Contains(got[1].Note, "$50 came in") || !strings.Contains(got[1].Note, "without CHF") {
+		t.Errorf("rated+unrated income: note=%q", got[1].Note)
+	}
+	if got[2].Open != "No exchange rate for CHF" || strings.Contains(got[2].Note, "without CHF") {
+		t.Errorf("same missing currency on spent and in: open=%q note=%q", got[2].Open, got[2].Note)
+	}
+	if got[3].Open != "No exchange rate for CHF" || !strings.Contains(got[3].Note, "without JPY") {
+		t.Errorf("different missing currencies on spent and in: open=%q note=%q", got[3].Open, got[3].Note)
 	}
 }

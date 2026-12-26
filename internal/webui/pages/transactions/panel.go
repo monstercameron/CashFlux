@@ -251,7 +251,7 @@ func (p *ledger) drawerTitle(ctx context.Context) kit.Text {
 		case at.id == changeID:
 			return plural(ctx, "web.transactions.change.title", len(loaded.refs))
 		case at.verb == fileVerb && loaded.filing.ID != "":
-			return titleOf(ctx, loaded.filing.Row, false)
+			return titleOf(ctx, loaded.filing.Row)
 		case at.verb == splitVerb && loaded.split.ID != "":
 			return i18n.T(ctx, "web.transactions.split.title", i18n.Str("amount", design.AmountText(loaded.split.Amount)))
 		case at.verb == linkVerb:
@@ -261,7 +261,7 @@ func (p *ledger) drawerTitle(ctx context.Context) kit.Text {
 		case at.verb == transferVerb:
 			return i18n.T(ctx, "web.transactions.other.out")
 		case loaded.ID != "":
-			return titleOf(ctx, loaded.Row, false)
+			return titleOf(ctx, loaded.Row)
 		}
 		return i18n.T(ctx, "web.transactions.one")
 	})

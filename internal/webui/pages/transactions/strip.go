@@ -149,13 +149,25 @@ func inked(ctx context.Context, days []transactions.DaySum) []design.StripDay {
 			note = append(note, i18n.T(ctx, "web.transactions.strip.in", i18n.Str("amount", design.AmountText(day.In.Amount))))
 		}
 		out[i] = design.StripDay{Day: day.Day, Amount: day.Spent.Amount}
-		if !day.Spent.Complete() {
-			missing := i18n.Str("currencies", strings.Join(day.Spent.Missing, ", "))
-			if day.Spent.Amount.IsZero() {
-				out[i].Open = i18n.T(ctx, "web.transactions.strip.noRate", missing)
-			} else {
-				note = append(note, i18n.T(ctx, "web.transactions.strip.without", missing))
+		var missing []string
+		if !day.Spent.Complete() && day.Spent.Amount.IsZero() {
+			out[i].Open = i18n.T(ctx, "web.transactions.strip.noRate", i18n.Str("currencies", strings.Join(day.Spent.Missing, ", ")))
+		} else {
+			missing = append(missing, day.Spent.Missing...)
+		}
+		if !day.In.Complete() {
+			for _, code := range day.In.Missing {
+				if out[i].Open != "" && slices.Contains(day.Spent.Missing, code) {
+					continue
+				}
+				if !slices.Contains(missing, code) {
+					missing = append(missing, code)
+				}
 			}
+		}
+		if len(missing) > 0 {
+			slices.Sort(missing)
+			note = append(note, i18n.T(ctx, "web.transactions.strip.without", i18n.Str("currencies", strings.Join(missing, ", "))))
 		}
 		out[i].Note = strings.Join(note, ", ")
 	}

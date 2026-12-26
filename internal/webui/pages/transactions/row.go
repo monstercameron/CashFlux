@@ -27,7 +27,7 @@ func (p *ledger) rows(ctx context.Context, s sheet, rows []transactions.Row) []d
 
 func (p *ledger) row(ctx context.Context, s sheet, row transactions.Row) design.Row {
 	out := design.Row{
-		ID: row.ID, Part: design.PartOfDay(row.Day), Title: titleOf(ctx, row, s.aboutAccount()), Href: p.addressWith(panel{openVerb, row.ID}),
+		ID: row.ID, Part: design.PartOfDay(row.Day), Title: titleOf(ctx, row), Href: p.addressWith(panel{openVerb, row.ID}),
 		Facts: p.facts(ctx, s, row), Note: note(ctx, s, row), Total: &kernel.Total{Amount: row.Amount},
 	}
 	out.Signed = row.Flow != transactions.Moved || s.aboutAccount()
@@ -37,7 +37,11 @@ func (p *ledger) row(ctx context.Context, s sheet, row transactions.Row) design.
 	if between(s, row) && !s.look.table() {
 		// Money that only changed its place is not spent: it says from where to where, and no sign.
 		// A table has a column for each of the two.
-		out.Title = i18n.T(ctx, "web.transactions.between", i18n.Str("from", row.Account), i18n.Str("to", row.Other))
+		from, to := row.Account, row.Other
+		if row.Arrives {
+			from, to = row.Other, row.Account
+		}
+		out.Title = i18n.T(ctx, "web.transactions.between", i18n.Str("from", from), i18n.Str("to", to))
 		out.Total, out.Reading = nil, i18n.T(ctx, "web.transactions.moved", i18n.Str("amount", design.FullAmount(row.Amount.Abs())))
 	}
 	switch row.Mark {
@@ -63,13 +67,12 @@ func (s sheet) aboutAccount() bool {
 	return s.About != nil && s.About.Kind == transactions.AboutAccount
 }
 
-// titleOf says who was paid, or where money moved. sided says that the amount is that of the account
-// the reader is looking at, so that its sign says which way the money went.
-func titleOf(ctx context.Context, row transactions.Row, sided bool) string {
+// titleOf says who was paid, or where money moved.
+func titleOf(ctx context.Context, row transactions.Row) string {
 	switch {
 	case row.Flow == transactions.Moved && row.Other != "":
 		key := "web.transactions.to"
-		if sided && row.Amount.IsPositive() {
+		if row.Arrives {
 			key = "web.transactions.from"
 		}
 		return i18n.T(ctx, key, i18n.Str("account", row.Other))

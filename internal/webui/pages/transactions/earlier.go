@@ -99,7 +99,7 @@ func (p *ledger) earlierRows(ctx context.Context, d transactions.Details) []desi
 		row := design.Row{ID: past.ID, Title: day, Href: p.addressWith(panel{openVerb, past.ID}), Signed: true, Total: &kernel.Total{Amount: past.Amount}}
 		switch {
 		case !d.Similar.ByShop:
-			row.Title, row.Facts = titleOf(ctx, past, false), []design.Fact{{Text: day}}
+			row.Title, row.Facts = titleOf(ctx, past), []design.Fact{{Text: day}}
 		case past.Category != "":
 			row.Facts = []design.Fact{{Text: past.Category, Sign: iconOf(past)}}
 		case past.NoCategory:

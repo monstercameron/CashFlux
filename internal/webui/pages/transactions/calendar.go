@@ -5,6 +5,7 @@ package transactions
 import (
 	"context"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/a11y"
@@ -99,6 +100,9 @@ func (p *ledger) month(ctx context.Context, s rx.Getter[sheet], sel *daySelectio
 			label := i18n.T(ctx, "web.transactions.cal.quiet")
 			if day.Count > 0 {
 				label = plural(ctx, "web.transactions.cal.sum", day.Count, i18n.Str("amount", design.FullAmount(day.Total.Amount)))
+				if len(day.Total.Missing) > 0 {
+					label += ", " + i18n.T(ctx, "web.total.missing", i18n.Str("currencies", strings.Join(day.Total.Missing, ", ")))
+				}
 			}
 			if isChosen(t, date) {
 				label = i18n.T(ctx, "web.transactions.cal.chosen", i18n.Str("label", label))
@@ -118,13 +122,18 @@ func (p *ledger) month(ctx context.Context, s rx.Getter[sheet], sel *daySelectio
 		},
 		WeekContent: func(ctx context.Context, first a11y.CalendarDate) h.Node {
 			return h.Text(func(t *rx.Track) string {
-				week, key := sumOn(s(t).calendar.Weeks, first.ISO()), "web.transactions.cal.week"
+				week := sumOn(s(t).calendar.Weeks, first.ISO())
 				if week.Count == 0 {
-					key = "web.transactions.cal.quiet"
-				} else if !p.phone(t) {
-					return design.Whole(week.Total.Amount) // the column is called Week
+					return i18n.T(ctx, "web.transactions.cal.quiet")
 				}
-				return i18n.T(ctx, key, i18n.Str("amount", design.Whole(week.Total.Amount)))
+				amount := design.Whole(week.Total.Amount)
+				if len(week.Total.Missing) > 0 {
+					amount += " " + i18n.T(ctx, "web.transactions.strip.without", i18n.Str("currencies", strings.Join(week.Total.Missing, ", ")))
+				}
+				if !p.phone(t) {
+					return amount // the column is called Week
+				}
+				return i18n.T(ctx, "web.transactions.cal.week", i18n.Str("amount", amount))
 			})
 		},
 	})
