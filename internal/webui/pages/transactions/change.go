@@ -79,13 +79,19 @@ func (p *ledger) changing(ctx context.Context, refs []transactions.Ref) h.Node {
 			},
 			SaysFirst: true,
 			Save: func(ctx context.Context, c change) (kernel.Receipt, error) {
-				now, err := preview(ctx, c)
-				if err != nil {
-					return kernel.Receipt{}, err
+				selected := make(map[string]bool, len(refs))
+				for _, ref := range refs {
+					selected[ref.ID] = true
 				}
 				receipt, err := p.area.Change(ctx, c.of(refs))
 				if err == nil {
-					changed.Set(now.Changed)
+					n := 0
+					for _, ch := range receipt.Changes {
+						if ch.Table == kernel.Transactions.Table() && selected[ch.ID] {
+							n++
+						}
+					}
+					changed.Set(n)
 				}
 				return receipt, err
 			},

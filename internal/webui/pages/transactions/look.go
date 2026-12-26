@@ -296,6 +296,7 @@ func words(view transactions.View) map[string]string {
 	for key, value := range map[string]string{
 		design.SearchKey: view.Search, shopKey: view.Shop, bankKey: view.BankID, kindKey: string(view.Kind), sourceKey: string(view.Source),
 		budgetKey: view.BudgetID, eventKey: view.EventID, documentKey: view.ImportID, flowKey: string(view.Flow), stateKey: string(view.State), byKey: string(view.By), sortKey: sortWord(view.Sort, view.Down),
+		reviewKey:  string(view.Review),
 		accountKey: strings.Join(view.AccountIDs, ","), categoryKey: strings.Join(view.CategoryIDs, ","),
 		design.MemberKey: strings.Join(view.MemberIDs, ","), tagKey: strings.Join(view.Tags, ","),
 	} {

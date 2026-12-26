@@ -264,9 +264,9 @@ func (p *ledger) reviewKeys(ctx context.Context) map[string]func(id string) {
 			}
 			first := row.Transactions[0].ID
 			switch {
-			case row.Unfiled:
+			case row.Unfiled || row.Unbalanced:
 				p.open(panel{splitVerb, first})
-			case row.Unpaired:
+			case row.Unpaired || row.Tier == transactions.TierTransfer:
 				p.open(panel{transferVerb, first})
 			default:
 				p.open(panel{fileVerb, first})

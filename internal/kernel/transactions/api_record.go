@@ -46,9 +46,9 @@ type Details struct {
 	Custom    map[string]any
 	Usual     *Usual
 	Similar   *Similar
-	// CanCategorize and CanSplit are not set for transfers and corrections. CanTransfer is set for
-	// what Counterparts can be asked about.
-	CanCategorize, CanSplit, CanTransfer bool
+	// CanSplit is not set for transfers and corrections. CanTransfer is set for what Counterparts
+	// can be asked about. CanCategorize is on the embedded Row.
+	CanSplit, CanTransfer bool
 }
 
 // FileForm is a kind of file that transactions come from.
@@ -143,9 +143,12 @@ type Seed struct {
 	MemberIDs []string
 	Payee     string
 	// Line is read as in Read, and fills in what the others leave empty.
-	Line   string
-	Amount *money.Money
-	Day    time.Time
+	Line string
+	// AmountText is a raw amount from a link, parsed in the currency of the chosen account when
+	// Amount is nil.
+	AmountText string
+	Amount     *money.Money
+	Day        time.Time
 }
 
 // Draft is a transaction as filled in on a form.
@@ -195,6 +198,9 @@ type Form struct {
 	TwoCurrency  bool
 	// Split says that the category is chosen by its parts and cannot be set here.
 	Split bool
+	// IsRefund says that this transaction is money back linked to its purchase, so spending
+	// categories stay valid when ComesIn is true.
+	IsRefund bool
 	// MatchedOn is the day of the statement it was matched with, or zero.
 	MatchedOn time.Time
 	// Payees are the last 50, the latest first.

@@ -271,6 +271,17 @@ type Row struct {
 	// Waiting says that Review has it. Suggested is the category it would get, or nil.
 	Waiting   bool
 	Suggested *Suggestion
+	// CanCategorize reports that Categorize accepts this row (neither a transfer nor a correction).
+	CanCategorize bool
+	// CanAccept reports that Accept accepts this row: an app-filed payment, or a waiting row whose
+	// category is set or that may be a transfer.
+	CanAccept bool
+	// CanUnfile reports that Unfile accepts this row (same as ByItself).
+	CanUnfile bool
+	// CanEndTransfer reports that EndTransfer turns this row back into a payment.
+	CanEndTransfer bool
+	// CanMakeTemplate reports that SaveTemplate accepts this row.
+	CanMakeTemplate bool
 	// Balance is what the account held after it, with Page.Balances; nil when it is not known.
 	Balance *money.Money
 }
@@ -364,6 +375,10 @@ type Review struct {
 	Rows []ReviewRow
 	// ShopCount is how many shops match across all pages; Skipped is how many come before Rows.
 	ShopCount, Skipped int
+	// Sure holds the filing choices for every TierSure merchant so the page can file them all at
+	// once, and SureCount is the total number of transactions across Sure.
+	Sure      []Categorized
+	SureCount int
 	// SeveralPayments says that at least one waiting shop has more than one transaction.
 	SeveralPayments bool
 	// Members says that at least one waiting shop names people other than its account's owners.

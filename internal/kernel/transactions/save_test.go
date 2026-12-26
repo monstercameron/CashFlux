@@ -286,3 +286,65 @@ func TestEditCurrencyConsistencyRefused(t *testing.T) {
 	refused(t, transactions.ProblemCurrency)(api.Split(t.Context(), badSplit))
 	same(t, "mystery not split", len(record(t, f, kernel.Transactions, "mystery").Splits), 0)
 }
+
+func TestSeedAmountText(t *testing.T) {
+	_, api := household(t)
+	usdForm, err := api.Form(t.Context(), "", transactions.Seed{AccountID: "checking", AmountText: "12.50"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	same(t, "usd amount text", *usdForm.Amount, usd(12_50))
+
+	eurForm, err := api.Form(t.Context(), "", transactions.Seed{AccountID: "euro", AmountText: "12.50"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	same(t, "eur amount text", *eurForm.Amount, *eur(12_50))
+
+	for _, raw := range []string{"", "not-a-number", "0", "-5"} {
+		got, err := api.Form(t.Context(), "", transactions.Seed{AccountID: "checking", AmountText: raw})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Amount != nil {
+			t.Errorf("AmountText=%q produced %v, want nil", raw, *got.Amount)
+		}
+	}
+
+	explicit, err := api.Form(t.Context(), "", transactions.Seed{AccountID: "checking", Amount: size(99_00), AmountText: "12.50"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	same(t, "explicit amount wins", *explicit.Amount, usd(99_00))
+}
+
+func TestFormDirectionAndPayeeHelpers(t *testing.T) {
+	_, api := household(t)
+	// Normal payment clears incompatible category on direction change.
+	normal := form(t, api, "whole-1")
+	same(t, "normal IsRefund", normal.IsRefund, false)
+	normal.SetDirection(&normal.Draft, true)
+	same(t, "cleared expense on income", normal.CategoryID, "")
+
+	// Linked refund keeps expense categories when ComesIn is true.
+	refund := form(t, api, "shoes-back")
+	same(t, "refund IsRefund", refund.IsRefund, true)
+	refund.CategoryID = "fun"
+	refund.SetDirection(&refund.Draft, true)
+	same(t, "kept expense on refund", refund.CategoryID, "fun")
+	hasFun := false
+	for _, c := range refund.Categories(true) {
+		if c.ID == "fun" {
+			hasFun = true
+		}
+	}
+	same(t, "refund income choices include expense", hasFun, true)
+
+	// ApplyPayee fills unchanged fields and preserves fields the person already changed.
+	blank := form(t, api, "")
+	blank.Payees = []transactions.Payee{{Name: "Market", CategoryID: "groceries", AccountID: "card", ComesIn: false}}
+	filled := transactions.Payee{CategoryID: blank.CategoryID, AccountID: blank.AccountID, ComesIn: blank.ComesIn}
+	blank.AccountID = "savings" // user picked savings
+	blank.ApplyPayee(&blank.Draft, filled, "Market")
+	same(t, "payee applied", []any{blank.Payee, blank.CategoryID, blank.AccountID, blank.ComesIn}, []any{"Market", "groceries", "savings", false})
+}

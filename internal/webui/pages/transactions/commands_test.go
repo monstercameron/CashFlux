@@ -211,6 +211,11 @@ func TestUseAll(t *testing.T) {
 		twice.ID, twice.Payee = "other", "Hillside Market"
 		twice.Transactions = []transactions.Ref{{ID: "foods", Stamp: "1"}, {ID: "power", Stamp: "1"}}
 		r.Tiers[0].Merchants = append(r.Tiers[0].Merchants, twice)
+		r.Sure = []transactions.Categorized{
+			{Transactions: r.Tiers[0].Merchants[0].Transactions, CategoryID: "groceries"},
+			{Transactions: twice.Transactions, CategoryID: "groceries"},
+		}
+		r.SureCount = 3
 	}
 	s := open(t, f, "/transactions?review=waiting")
 	s.WaitFor("the suggestions", has(s, "Suggestions we are sure of", "Hillside Market"))

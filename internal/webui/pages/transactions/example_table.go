@@ -10,9 +10,15 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 )
 
-// needing marks a payment that has no category.
+// needing marks a payment that has no category and fills row action capabilities.
 func needing(r transactions.Row) transactions.Row {
-	r.NoCategory = r.CategoryID == "" && r.Parts == 0 && payment(r)
+	isPay := payment(r)
+	r.NoCategory = r.CategoryID == "" && r.Parts == 0 && isPay
+	r.CanCategorize = isPay
+	r.CanMakeTemplate = isPay
+	r.CanEndTransfer = r.Flow == transactions.Moved
+	r.CanUnfile = r.ByItself
+	r.CanAccept = r.ByItself || r.Waiting && !r.NoCategory
 	return r
 }
 

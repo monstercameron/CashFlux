@@ -361,7 +361,10 @@ func (f *steady) Transaction(ctx context.Context, id string) (transactions.Detai
 // What the app filed by itself says so, and its category comes off in one step.
 func TestFiledByItself(t *testing.T) {
 	f := examples()
-	f.record = func(d *transactions.Details) { d.ByItself = d.Category != "" }
+	f.record = func(d *transactions.Details) {
+		d.ByItself = d.Category != ""
+		d.CanAccept, d.CanUnfile = d.ByItself, d.ByItself
+	}
 	s := open(t, f, "/transactions?open=foods")
 	s.WaitFor("the record", has(s, "Chosen by", "CashFlux, and nobody has checked it yet"))
 	// The menu of the record is the last to say More; those of the rows have names of their own.

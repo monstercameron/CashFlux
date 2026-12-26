@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
@@ -201,4 +202,59 @@ func TestReviewPhoneLayoutKeepsGroupsAndOneButton(t *testing.T) {
 	s.Press("button", "More for Corner Market")
 	s.Press("menuitem", "Other category")
 	s.WaitFor("categorize drawer", has(s, "Save category"))
+}
+
+// One shop with multiple sure payments still offers "Use all N sure suggestions".
+func TestReviewWideUseAllSingleShop(t *testing.T) {
+	app := webuitest.New(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts,
+		domain.Account{ID: "checking", Name: "Everyday Checking", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(1_000_00)})
+	kerneltest.Seed(t, app.Fixture, kernel.Categories,
+		domain.Category{ID: "food", Name: "Groceries", Kind: domain.KindExpense})
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "a1", AccountID: "checking", Date: march(10), Payee: "Market A", Desc: "Market A", Amount: usd(-10_00)},
+		domain.Transaction{ID: "a2", AccountID: "checking", Date: march(11), Payee: "Market A", Desc: "Market A", Amount: usd(-15_00)})
+	kerneltest.Seed(t, app.Fixture, kernel.Rules,
+		rules.Rule{ID: "r1", Match: "Market A", SetCategoryID: "food"})
+
+	s := wideReal(t, app, "/transactions?review=waiting")
+	s.WaitFor("use all for single shop", has(s, "Use all 2 sure suggestions"))
+}
+
+// Pressing c on an unbalanced split opens the split drawer, and on a likely transfer opens the transfer drawer.
+func TestReviewKeyboardCGuardsNonCategorizable(t *testing.T) {
+	app := webuitest.New(t)
+	app.Fixture.Broken("intentional unbalanced split", integrity.CheckSplitSum)
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts,
+		domain.Account{ID: "checking", Name: "Everyday Checking", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(1_000_00)},
+		domain.Account{ID: "savings", Name: "Rainy Day", Type: domain.TypeSavings, Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(500_00)})
+	kerneltest.Seed(t, app.Fixture, kernel.Categories,
+		domain.Category{ID: "food", Name: "Groceries", Kind: domain.KindExpense})
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "uneven", AccountID: "checking", Date: march(10), Payee: "Half Split", Desc: "Half Split", Amount: usd(-100_00),
+			Splits: []domain.CategorySplit{{CategoryID: "food", Amount: usd(-60_00)}}},
+		domain.Transaction{ID: "t-out", AccountID: "checking", Date: march(11), Payee: "To Savings", Desc: "To Savings", Amount: usd(-50_00)},
+		domain.Transaction{ID: "t-in", AccountID: "savings", Date: march(11), Payee: "From Checking", Desc: "From Checking", Amount: usd(50_00)})
+
+	s := wideReal(t, app, "/transactions?review=waiting")
+	s.WaitFor("rows", has(s, "Half Split", "To Savings"))
+	links := s.QueryAll("tbody th a")
+	var unevenLink, transferLink *testkit.TestEl
+	for _, link := range links {
+		if strings.Contains(link.Text(), "Half Split") {
+			unevenLink = link
+		}
+		if strings.Contains(link.Text(), "To Savings") {
+			transferLink = link
+		}
+	}
+	if unevenLink == nil || transferLink == nil {
+		t.Fatalf("missing expected links in review table: %s", s.Text())
+	}
+	s.User.Press(unevenLink, "c")
+	s.WaitFor("split drawer", has(s, "Split $100"))
+	s.Press("button", "Close")
+
+	s.User.Press(transferLink, "c")
+	s.WaitFor("transfer drawer", has(s, "Where did it go?"))
 }

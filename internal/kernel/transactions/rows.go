@@ -53,9 +53,16 @@ func (b *books) row(h hit, f *filter) (Row, error) {
 	if back, ok := b.counter.Back(h.ID); ok {
 		out.Back = &back
 	}
-	if out.Waiting, err = b.waiting(h.Transaction); err != nil {
+	tier, err := b.tier(h.Transaction)
+	if err != nil {
 		return Row{}, err
 	}
+	out.Waiting = tier != ""
+	out.CanCategorize = !h.IsTransfer() && !h.IsBalanceCheckpoint()
+	out.CanUnfile = out.ByItself
+	out.CanEndTransfer = h.IsTransfer()
+	out.CanMakeTemplate = out.CanCategorize
+	out.CanAccept = out.ByItself || out.Waiting && (!b.lacksCategory(h.Transaction) || tier == TierTransfer)
 	if out.Waiting {
 		if out.Suggested, err = b.suggest(h.Transaction); err != nil {
 			return Row{}, err

@@ -1,3 +1,13 @@
+## 2026-12-25 — Move remaining Transactions business logic from UI into kernel
+
+Addressed all Batch 2 UI-vs-kernel separation findings (`U4`–`U9`) and low logic defects:
+- **Row action eligibility (`U4`):** Added `CanCategorize`, `CanAccept`, `CanUnfile`, `CanEndTransfer`, and `CanMakeTemplate` to `transactions.Row` (removing the shadowed copy on `Details`), exposing `CanAccept` on `TierTransfer` rows as well.
+- **Review sure-batch selection (`U5`):** Added `Sure` and `SureCount` to `transactions.Review`, counting sure transactions rather than shops so a single shop with multiple sure payments shows `"Use all N sure suggestions"`.
+- **Form rules & URL seed parsing (`U6`/`U7`):** Added `Form.IsRefund` and `Form.{Categories,SetDirection,MatchPayee,ApplyPayee}` (preserving linked-refund expense categories) plus `Seed.AmountText`, dropping `internal/currency` from `internal/webui/pages/transactions/form.go`.
+- **Sum dispatch & saved views (`U8`/`U9`):** Switched `sumText` onto `Answer.Case` and delegated `savedView` to `SavedAnswers` instead of duplicating member scoping.
+- **Low logic fixes:** Guarded review `c` shortcut on unbalanced/transfer rows (`review_table.go`), preserved `Review` in `words()`/`lookOf()` for saved review views (`look.go`/`saved.go`), showed unknown `?tag=` names in active tag chips (`filters.go`), and counted actual changed transaction rows from `receipt.Changes` in `change.go`.
+- Refreshed `docs/adr/kernel-api/transactions.txt` via `tools/kernelgate -listing -area transactions`. Verified with `gofmt`, native + `js/wasm` `go vet`, and `go test -p 2 -count=1` on `internal/kernel/transactions`, `internal/webui/pages/transactions`, `internal/webui/language`, and `internal/webui/pages/dashboard`.
+
 ## 2026-12-25 — Fix Transactions transfer direction, cross-currency Edit/Split guards, and missing-FX display
 
 Addressed all Batch 1 money and kernel integrity defects from the Transactions audits:

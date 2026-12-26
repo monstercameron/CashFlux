@@ -86,22 +86,10 @@ func (p *ledger) waiting(ctx context.Context, now shape, s rx.Getter[sheet]) h.N
 
 // useAll files everything the app is sure of. One undo takes all of it back.
 func (p *ledger) useAll(ctx context.Context, review transactions.Review, id, labelKey string) *widgets.Action {
-	var choices []transactions.Categorized
-	count := 0
-	for _, tier := range review.Tiers {
-		if tier.Kind != transactions.TierSure {
-			continue
-		}
-		for _, m := range tier.Merchants {
-			if m.Suggested != nil {
-				choices = append(choices, transactions.Categorized{Transactions: m.Transactions, CategoryID: m.Suggested.CategoryID})
-				count += len(m.Transactions)
-			}
-		}
-	}
-	if len(choices) < 2 {
+	if review.SureCount < 2 || len(review.Sure) == 0 {
 		return nil
 	}
+	choices, count := review.Sure, review.SureCount
 	return &widgets.Action{ID: id, Label: kit.Lit(plural(ctx, labelKey, count)), Variant: kit.Outline, OnClick: func() {
 		p.queue(plural(ctx, "web.transactions.did.filedAll", count), func(ctx context.Context) (kernel.Receipt, error) { return p.area.CategorizeAll(ctx, choices) })
 	}}

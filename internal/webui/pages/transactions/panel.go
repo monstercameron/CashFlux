@@ -152,7 +152,6 @@ func (p *ledger) record(ctx context.Context, at panel) (record, error) {
 		out.refs, out.err = p.selectedRefs(ctx)
 	case at == panel{openVerb, design.OpenNew}:
 		out.form, out.err = p.area.Form(ctx, "", p.seed())
-		p.seedAmount(&out.form)
 	case at == panel{openVerb, templatesID}:
 		out.templates, out.err = p.area.Templates(ctx)
 	case at.verb == editVerb:

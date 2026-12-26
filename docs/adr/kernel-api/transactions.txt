@@ -139,6 +139,10 @@ const WhyRule
 const WhySmart
 const WithReceipt
 const Year
+func (f Form) ApplyPayee(d *Draft, filled Payee, name string) Payee
+func (f Form) Categories(comesIn bool) []Choice
+func (f Form) MatchPayee(name string) (Payee, bool)
+func (f Form) SetDirection(d *Draft, comesIn bool)
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
 func NewWithDesk(k *kernel.Kernel, desk *aidesk.Desk) API
@@ -451,9 +455,9 @@ Fields[]customfields.Def
 Custommap[string]any
 Usual*Usual
 Similar*Similar
-// CanCategorize and CanSplit are not set for transfers and corrections. CanTransfer is set for
-// what Counterparts can be asked about.
-CanCategorize, CanSplit, CanTransferbool
+// CanSplit is not set for transfers and corrections. CanTransfer is set for what Counterparts
+// can be asked about. CanCategorize is on the embedded Row.
+CanSplit, CanTransferbool
 }
 type Draft struct {
 // ID comes from kernel.NewID when the form opens.
@@ -522,6 +526,9 @@ OtherAccountstring
 TwoCurrencybool
 // Split says that the category is chosen by its parts and cannot be set here.
 Splitbool
+// IsRefund says that this transaction is money back linked to its purchase, so spending
+// categories stay valid when ComesIn is true.
+IsRefundbool
 // MatchedOn is the day of the statement it was matched with, or zero.
 MatchedOntime.Time
 // Payees are the last 50, the latest first.
@@ -682,6 +689,10 @@ Tiers[]Tier
 Rows[]ReviewRow
 // ShopCount is how many shops match across all pages; Skipped is how many come before Rows.
 ShopCount, Skippedint
+// Sure holds the filing choices for every TierSure merchant so the page can file them all at
+// once, and SureCount is the total number of transactions across Sure.
+Sure[]Categorized
+SureCountint
 // SeveralPayments says that at least one waiting shop has more than one transaction.
 SeveralPaymentsbool
 // Members says that at least one waiting shop names people other than its account's owners.
@@ -741,6 +752,17 @@ ByItselfbool
 // Waiting says that Review has it. Suggested is the category it would get, or nil.
 Waitingbool
 Suggested*Suggestion
+// CanCategorize reports that Categorize accepts this row (neither a transfer nor a correction).
+CanCategorizebool
+// CanAccept reports that Accept accepts this row: an app-filed payment, or a waiting row whose
+// category is set or that may be a transfer.
+CanAcceptbool
+// CanUnfile reports that Unfile accepts this row (same as ByItself).
+CanUnfilebool
+// CanEndTransfer reports that EndTransfer turns this row back into a payment.
+CanEndTransferbool
+// CanMakeTemplate reports that SaveTemplate accepts this row.
+CanMakeTemplatebool
 // Balance is what the account held after it, with Page.Balances; nil when it is not known.
 Balance*money.Money
 }
@@ -762,6 +784,9 @@ MemberIDs[]string
 Payeestring
 // Line is read as in Read, and fills in what the others leave empty.
 Linestring
+// AmountText is a raw amount from a link, parsed in the currency of the chosen account when
+// Amount is nil.
+AmountTextstring
 Amount*money.Money
 Daytime.Time
 }

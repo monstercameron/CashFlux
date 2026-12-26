@@ -252,7 +252,7 @@ func (p *ledger) menu(ctx context.Context, row transactions.Row) []widgets.MenuE
 		return widgets.MenuEntry{ID: id, Label: kit.Msg("web.transactions.do." + id), OnSelect: do}
 	}
 	var out []widgets.MenuEntry
-	if payment(row) {
+	if row.CanCategorize {
 		word := "category"
 		if needsCategory(row) {
 			word = "choose"
@@ -263,7 +263,7 @@ func (p *ledger) menu(ctx context.Context, row transactions.Row) []widgets.MenuE
 		out = append(out, entry(word, func() { p.open(panel{fileVerb, row.ID}) }))
 	}
 	out = append(out, entry("edit", func() { p.open(panel{editVerb, row.ID}) }))
-	if row.Waiting && !needsCategory(row) && !partNeedsCategory(row) {
+	if row.CanAccept {
 		out = append(out, entry("right", func() { p.accept(ctx, row.Ref) }))
 	}
 	return append(out, widgets.MenuEntry{Separator: true}, entry("delete", func() { p.remove(ctx, row.Ref) }))

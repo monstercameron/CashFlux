@@ -164,10 +164,10 @@ func (p *ledger) rarely(ctx context.Context, d transactions.Details, includeSpli
 	if includeSplit {
 		out = append(out, entry("split", func() { p.open(panel{splitVerb, d.ID}) }))
 	}
-	if d.ByItself || d.Waiting && !needsCategory(d.Row) && !partNeedsCategory(d.Row) {
+	if d.CanAccept {
 		out = append(out, entry("right", func() { p.accept(ctx, d.Ref) }))
 	}
-	if d.ByItself {
+	if d.CanUnfile {
 		out = append(out, entry("unfile", func() {
 			p.queue(i18n.T(ctx, "web.transactions.did.unfile"), func(ctx context.Context) (kernel.Receipt, error) {
 				return p.area.Unfile(ctx, []transactions.Ref{d.Ref})
@@ -177,7 +177,7 @@ func (p *ledger) rarely(ctx context.Context, d transactions.Details, includeSpli
 	switch {
 	case d.CanTransfer:
 		out = append(out, entry("transfer", func() { p.open(panel{transferVerb, d.ID}) }))
-	case d.Flow == transactions.Moved:
+	case d.CanEndTransfer:
 		out = append(out, entry("payment", func() {
 			p.run(ctx, "web.transactions.did.payment", func(ctx context.Context) (kernel.Receipt, error) { return p.area.EndTransfer(ctx, d.Ref) })
 		}))
@@ -191,7 +191,7 @@ func (p *ledger) rarely(ctx context.Context, d transactions.Details, includeSpli
 		out = append(out, leave("rename", "/rules?view=names&open=new&text="+url.QueryEscape(d.BankText)))
 	}
 	out = append(out, leave("todo", "/todo?open=new&transaction="+at))
-	if payment(d.Row) {
+	if d.CanMakeTemplate {
 		out = append(out, entry("template", func() {
 			id := kernel.NewID()
 			p.run(ctx, "web.transactions.did.template", func(ctx context.Context) (kernel.Receipt, error) { return p.area.SaveTemplate(ctx, id, d.ID) })

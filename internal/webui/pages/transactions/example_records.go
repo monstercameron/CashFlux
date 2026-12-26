@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -53,6 +54,10 @@ func (e *example) Review(_ context.Context, view transactions.View) (transaction
 		if tier := tiers[kind]; tier != nil {
 			out.Tiers = append(out.Tiers, *tier)
 			for _, m := range tier.Merchants {
+				if kind == transactions.TierSure && m.Suggested != nil {
+					out.Sure = append(out.Sure, transactions.Categorized{Transactions: m.Transactions, CategoryID: m.Suggested.CategoryID})
+					out.SureCount += len(m.Transactions)
+				}
 				flat = append(flat, transactions.ReviewRow{Merchant: m, Tier: kind})
 				out.SeveralPayments = out.SeveralPayments || len(m.Transactions) > 1
 				out.Members = out.Members || m.ForOthers
@@ -174,8 +179,9 @@ func (e *example) Refs(_ context.Context, ids []string) ([]transactions.Ref, err
 
 func (e *example) Transaction(_ context.Context, id string) (transactions.Details, error) {
 	r, err := e.find(id)
+	r = needing(r)
 	out := transactions.Details{Row: r, Today: e.today, CanEdit: true, Source: transactions.SourceImported, ImportID: "june", ImportName: "December.csv", ImportForm: transactions.FormTable, BankText: strings.ToUpper(r.Payee) + " 0412"}
-	out.CanCategorize, out.CanSplit, out.CanTransfer = payment(r), payment(r), payment(r)
+	out.CanSplit, out.CanTransfer = payment(r), payment(r)
 	out.Twice, out.Unpaired = r.Mark == transactions.MarkTwice, r.Mark == transactions.MarkUnpaired
 	switch id {
 	case "foods":
@@ -223,6 +229,13 @@ func (e *example) Form(_ context.Context, id string, seed transactions.Seed) (tr
 		}
 		if read, _ := e.Read(context.Background(), seed.Line); read.Amount != nil {
 			out.Amount, out.Payee, out.Day = read.Amount, read.Payee, read.Day
+		}
+		if out.Amount == nil && seed.AmountText != "" {
+			code := currencyOf(out.Accounts, out.AccountID)
+			if minor, err := money.ParseMinor(seed.AmountText, currency.Decimals(code)); err == nil && minor > 0 {
+				amount := money.New(minor, code)
+				out.Amount = &amount
+			}
 		}
 		return out, nil
 	}

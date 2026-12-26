@@ -91,6 +91,12 @@ func (b *books) newForm(seed Seed, memberID string) (Form, error) {
 	if draft.Day.IsZero() {
 		draft.Day = b.today
 	}
+	if draft.Amount == nil && seed.AmountText != "" {
+		code := b.account[draft.AccountID].Currency
+		if minor, err := money.ParseMinor(seed.AmountText, b.rates.TwoDecimals.Decimals(code)); err == nil && minor > 0 {
+			draft.Amount = sized(minor, code)
+		}
+	}
 	if account := b.account[draft.AccountID]; draft.Amount != nil && draft.Amount.Currency != account.Currency {
 		draft.Amount = nil
 	}
@@ -120,7 +126,7 @@ func (b *books) formOf(id string) (Form, error) {
 	if err != nil {
 		return Form{}, err
 	}
-	out.Stamp, out.Split, out.MatchedOn = ref.Stamp, t.HasSplits(), b.matchedOn(t)
+	out.Stamp, out.Split, out.IsRefund, out.MatchedOn = ref.Stamp, t.HasSplits(), b.isRefund(t.ID), b.matchedOn(t)
 	if t.IsTransfer() {
 		out.Transfer, out.OtherAccount = true, b.account[t.TransferAccountID].Name
 	}
@@ -244,4 +250,55 @@ func sized(minor int64, code string) *money.Money {
 	}
 	out := money.New(minor, code)
 	return &out
+}
+
+// Categories returns the categories offered for a direction, including spending categories for an
+// incoming refund linked to a purchase.
+func (f Form) Categories(comesIn bool) []Choice {
+	if comesIn && f.IsRefund {
+		return append(slices.Clone(f.Income), f.Spending...)
+	}
+	if comesIn {
+		return f.Income
+	}
+	return f.Spending
+}
+
+// SetDirection changes the direction of a draft and clears its category when it no longer fits
+// that direction, keeping an expense category on an incoming refund linked to a purchase.
+func (f Form) SetDirection(d *Draft, comesIn bool) {
+	d.ComesIn = comesIn
+	if d.CategoryID != "" && !slices.ContainsFunc(f.Categories(comesIn), func(c Choice) bool { return c.ID == d.CategoryID }) {
+		d.CategoryID = ""
+	}
+}
+
+// MatchPayee returns the remembered payee matching name, if any.
+func (f Form) MatchPayee(name string) (Payee, bool) {
+	for _, payee := range f.Payees {
+		if payee.Name == name {
+			return payee, true
+		}
+	}
+	return Payee{}, false
+}
+
+// ApplyPayee fills direction, category and account from a known payee for fields the person has
+// not changed from filled, and returns the updated baseline.
+func (f Form) ApplyPayee(d *Draft, filled Payee, name string) Payee {
+	d.Payee = name
+	known, ok := f.MatchPayee(name)
+	if !ok {
+		return filled
+	}
+	if d.ComesIn == filled.ComesIn {
+		f.SetDirection(d, known.ComesIn)
+	}
+	if d.CategoryID == filled.CategoryID || d.CategoryID == "" {
+		d.CategoryID = known.CategoryID
+	}
+	if d.AccountID == filled.AccountID && known.AccountID != "" {
+		d.AccountID = known.AccountID
+	}
+	return Payee{CategoryID: d.CategoryID, AccountID: d.AccountID, ComesIn: d.ComesIn}
 }

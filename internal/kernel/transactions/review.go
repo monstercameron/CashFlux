@@ -116,6 +116,10 @@ func (b *books) review(view View, canEdit bool) (Review, error) {
 			}
 			tier.Count += len(p.hits)
 			tier.Merchants = append(tier.Merchants, m)
+			if kind == TierSure && m.Suggested != nil {
+				out.Sure = append(out.Sure, Categorized{Transactions: m.Transactions, CategoryID: m.Suggested.CategoryID})
+				out.SureCount += len(m.Transactions)
+			}
 			flat = append(flat, ReviewRow{Merchant: m, Tier: kind})
 			out.SeveralPayments = out.SeveralPayments || len(m.Transactions) > 1
 			out.Members = out.Members || m.ForOthers

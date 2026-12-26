@@ -50,3 +50,8 @@ func TestASavedViewWithMembersOfItsOwn(t *testing.T) {
 	s := real(t, app, "/transactions?saved=bens&member=ann")
 	s.WaitFor("only what is for Ben", func() bool { return has(s, "Corner Books")() && without(s, "Corner Bakery")() })
 }
+
+func TestUnknownTagFilterShowsName(t *testing.T) {
+	s := real(t, household(t), "/transactions?tag=nothing")
+	s.WaitFor("unknown tag chip", has(s, "nothing"))
+}

@@ -16,22 +16,25 @@ import (
 const savedKey = "saved"
 
 // savedView returns the saved view as the address would ask for it, and its words. One that no longer
-// exists has none, and is the page as it opens. members are those the other page is about: a view for
-// everyone is then about them, as the total that led here was.
+// exists has none, and is the page as it opens. members are those the other page is about; the kernel's
+// SavedAnswers applies them when the view names no members of its own.
 func (p *ledger) savedView(ctx context.Context, id string, members []string) (transactions.View, map[string]string, error) {
-	page, err := p.area.Page(ctx, transactions.View{})
-	for _, kept := range page.Views {
-		if kept.ID == id {
-			if len(kept.View.MemberIDs) == 0 {
-				kept.View.MemberIDs = members
-			}
-			said := words(kept.View)
-			view := lookOf(said, false).view()
-			view.Min, view.Max = kept.View.Min, kept.View.Max
-			return view, said, err
-		}
+	memberID := ""
+	if len(members) == 1 && members[0] != transactions.None {
+		memberID = members[0]
 	}
-	return transactions.View{}, without(lookKeys...), err
+	answers, err := p.area.SavedAnswers(ctx, []string{id}, memberID)
+	if err != nil {
+		return transactions.View{}, without(lookKeys...), err
+	}
+	kept, ok := answers[id]
+	if !ok {
+		return transactions.View{}, without(lookKeys...), nil
+	}
+	said := words(kept.View)
+	view := lookOf(said, false).view()
+	view.Min, view.Max = kept.View.Min, kept.View.Max
+	return view, said, nil
 }
 
 // lookOf is what the address asks for once it has these words.
@@ -42,7 +45,14 @@ func lookOf(words map[string]string, wide bool) look {
 			asked.Set(key, value)
 		}
 	}
-	return look{words: asked.Encode(), wide: wide}
+	out := look{words: asked.Encode(), wide: wide}
+	switch {
+	case asked.Get(reviewKey) != "":
+		out.layout = reviewing
+	case asked.Get(viewKey) == calendarView:
+		out.layout = calendar
+	}
+	return out
 }
 
 // spellOut puts the words of a saved view into the address in place of its id. It waits until the view

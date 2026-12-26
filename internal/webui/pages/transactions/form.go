@@ -4,7 +4,6 @@ package transactions
 
 import (
 	"context"
-	"slices"
 	"strings"
 	"time"
 
@@ -16,7 +15,6 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -70,22 +68,13 @@ func (p *ledger) seed() transactions.Seed {
 	}
 	out := transactions.Seed{
 		AccountID: one(accountKey), CategoryID: one(categoryKey), EventID: word(eventKey),
-		TemplateID: word(templateKey), Payee: word(shopKey), Line: word(lineKey),
+		TemplateID: word(templateKey), Payee: word(shopKey), Line: word(lineKey), AmountText: word(amountKey),
 	}
 	if member := one(design.MemberKey); member != "" {
 		out.MemberIDs = []string{member}
 	}
 	out.Day, _ = time.Parse(time.DateOnly, word(dayKey))
 	return out
-}
-
-// seedAmount reads the amount of the address in the currency of the account the form begins with.
-func (p *ledger) seedAmount(form *transactions.Form) {
-	code := currencyOf(form.Accounts, form.AccountID)
-	if amount, err := money.ParseMinor(p.rc.PeekQuery(amountKey), currency.Decimals(code)); err == nil && amount > 0 {
-		value := money.New(amount, code)
-		form.Amount = &value
-	}
 }
 
 func currencyOf(accounts []transactions.AccountChoice, id string) string {
@@ -177,44 +166,14 @@ func (p *ledger) fields(ctx context.Context, open transactions.Form, existing bo
 // filingFields say who was paid, what for, and with which account.
 func (p *ledger) filingFields(ctx context.Context, m *validate.TypedForm[entry], open transactions.Form, existing bool) []widgets.FormField[entry] {
 	const in, out = "in", "out"
-	categories := func(e entry) []transactions.Choice {
-		if e.ComesIn {
-			return open.Income
-		}
-		return open.Spending
-	}
-	direct := func(e *entry, comesIn bool) {
-		e.ComesIn = comesIn
-		if !slices.ContainsFunc(categories(*e), func(c transactions.Choice) bool { return c.ID == e.CategoryID }) {
-			e.CategoryID = ""
-		}
-	}
-	last := func(name string) transactions.Payee {
-		for _, payee := range open.Payees {
-			if payee.Name == name {
-				return payee
-			}
-		}
-		return transactions.Payee{}
-	}
 	// What a payee filled in follows the payee. What a person chose stays.
 	filled := transactions.Payee{CategoryID: open.CategoryID, AccountID: open.AccountID, ComesIn: open.ComesIn}
 	choose := func(e *entry, name string) {
-		e.Payee = name
-		known := last(name)
-		if existing || known.Name == "" {
+		if existing {
+			e.Payee = name
 			return
 		}
-		if e.ComesIn == filled.ComesIn {
-			direct(e, known.ComesIn)
-		}
-		if e.CategoryID == filled.CategoryID || e.CategoryID == "" {
-			e.CategoryID = known.CategoryID
-		}
-		if e.AccountID == filled.AccountID && known.AccountID != "" {
-			e.AccountID = known.AccountID
-		}
-		filled = transactions.Payee{CategoryID: e.CategoryID, AccountID: e.AccountID, ComesIn: e.ComesIn}
+		filled = open.ApplyPayee(&e.Draft, filled, name)
 	}
 	accounts := widgets.Field{Name: "account", Label: kit.Msg("web.transactions.form.account")}
 	if existing {
@@ -226,7 +185,7 @@ func (p *ledger) filingFields(ctx context.Context, m *validate.TypedForm[entry],
 				return in
 			}
 			return out
-		}, func(e *entry, v string) { direct(e, v == in) },
+		}, func(e *entry, v string) { open.SetDirection(&e.Draft, v == in) },
 			[]kit.Option{{Value: out, Label: kit.Msg("web.transactions.form.out")}, {Value: in, Label: kit.Msg("web.transactions.form.in")}}),
 		design.PickInput(m, widgets.Field{Name: "payee", Label: whoLabel(ctx, m)}, func(e entry) string { return e.Payee }, choose,
 			func(context.Context, entry) ([]kit.Option, error) {
@@ -238,19 +197,21 @@ func (p *ledger) filingFields(ctx context.Context, m *validate.TypedForm[entry],
 			}, design.Free),
 	}
 	if !open.Split {
-		fields = append(fields, design.PickInput(m, widgets.Field{Name: "category", Label: kit.Msg("web.transactions.form.category"), Help: asLastTime(ctx, m, last, existing)},
+		fields = append(fields, design.PickInput(m, widgets.Field{Name: "category", Label: kit.Msg("web.transactions.form.category"), Help: asLastTime(ctx, m, open, existing)},
 			func(e entry) string { return e.CategoryID }, func(e *entry, v string) { e.CategoryID = v },
-			func(_ context.Context, e entry) ([]kit.Option, error) { return optionsOf(categories(e)), nil }))
+			func(_ context.Context, e entry) ([]kit.Option, error) {
+				return optionsOf(open.Categories(e.ComesIn)), nil
+			}))
 	}
 	return append(fields, design.ChoiceInput(m, accounts,
 		func(e entry) string { return e.AccountID }, func(e *entry, v string) { e.AccountID = v }, accountOptions(open.Accounts)))
 }
 
 // asLastTime says that the category was filled in from the last time this payee was paid.
-func asLastTime(ctx context.Context, m *validate.TypedForm[entry], last func(string) transactions.Payee, existing bool) kit.Text {
+func asLastTime(ctx context.Context, m *validate.TypedForm[entry], open transactions.Form, existing bool) kit.Text {
 	return kit.Fn(func(t *rx.Track) string {
 		now := m.Value(t)
-		if known := last(now.Payee); !existing && known.CategoryID != "" && known.CategoryID == now.CategoryID {
+		if known, ok := open.MatchPayee(now.Payee); !existing && ok && known.CategoryID != "" && known.CategoryID == now.CategoryID {
 			return i18n.T(ctx, "web.transactions.form.filled", i18n.Str("payee", now.Payee))
 		}
 		return ""

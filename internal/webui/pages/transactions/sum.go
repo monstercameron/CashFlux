@@ -48,15 +48,27 @@ func (p *ledger) sumOf(ctx context.Context, chosen *design.Selection) rx.Getter[
 func sumText(ctx context.Context, sum transactions.Answer) string {
 	var out []string
 	add := func(key string, total kernel.Total) {
-		if !total.Amount.IsZero() {
-			out = append(out, i18n.T(ctx, "web.transactions.sum."+key, i18n.Str("amount", design.FullAmount(total.Amount))))
-		}
+		out = append(out, i18n.T(ctx, "web.transactions.sum."+key, i18n.Str("amount", design.FullAmount(total.Amount))))
 	}
-	add("spent", sum.Spent)
-	add("back", sum.Back)
-	add("in", sum.In)
-	if len(out) == 0 {
+	switch sum.Case {
+	case transactions.SpentAndIn, transactions.FoundBoth:
+		add("spent", sum.Spent)
+		add("in", sum.In)
+	case transactions.OnlySpent, transactions.FoundSpent, transactions.OneBudget, transactions.OneEvent:
+		add("spent", sum.Spent)
+	case transactions.OnlyIn, transactions.FoundIn:
+		add("in", sum.In)
+	case transactions.CameBack, transactions.FoundBack:
+		add("back", sum.Back)
+	case transactions.OnlyMoved:
 		add("moved", sum.Moved)
+	case transactions.OneAccount:
+		if !sum.Out.Amount.IsZero() {
+			add("spent", sum.Out)
+		}
+		if !sum.In.Amount.IsZero() {
+			add("in", sum.In)
+		}
 	}
 	if len(sum.Missing) > 0 {
 		out = append(out, i18n.T(ctx, "web.transactions.strip.without", i18n.Str("currencies", strings.Join(sum.Missing, ", "))))

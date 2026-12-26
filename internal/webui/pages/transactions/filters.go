@@ -61,9 +61,17 @@ func (p *ledger) filters() []design.Filter {
 			return offered
 		}),
 		choices(true, tagKey, "", func(c transactions.Choices) []transactions.Choice {
-			tags := make([]transactions.Choice, len(c.Tags))
-			for i, tag := range c.Tags {
-				tags[i] = transactions.Choice{ID: tag, Name: tag}
+			seen := make(map[string]bool, len(c.Tags))
+			tags := make([]transactions.Choice, 0, len(c.Tags))
+			for _, tag := range c.Tags {
+				seen[tag] = true
+				tags = append(tags, transactions.Choice{ID: tag, Name: tag})
+			}
+			for _, tag := range several(p.rc.QueryAll(rx.Untracked(), tagKey)) {
+				if !seen[tag] {
+					seen[tag] = true
+					tags = append(tags, transactions.Choice{ID: tag, Name: tag})
+				}
 			}
 			return tags
 		}),

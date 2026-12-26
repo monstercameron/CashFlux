@@ -51,8 +51,7 @@ func (b *books) details(id string, canEdit bool) (Details, error) {
 	}
 	out := Details{Today: b.today, CanEdit: canEdit, Twice: b.double[id], Unpaired: b.unpaired(t), BankText: b.bankText(t),
 		Note: t.Note, Tags: slices.Clone(t.Tags), Source: t.Source, Custom: t.Custom, MatchedOn: b.matchedOn(t)}
-	out.CanCategorize = !t.IsTransfer() && !t.IsBalanceCheckpoint()
-	out.CanSplit = out.CanCategorize
+	out.CanSplit = !t.IsTransfer() && !t.IsBalanceCheckpoint()
 	out.CanTransfer = b.canPair(t)
 	if out.Row, err = b.rowOf(t); err != nil {
 		return Details{}, err

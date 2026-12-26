@@ -96,6 +96,20 @@ func (e *example) Sum(ctx context.Context, view transactions.View, ids []string)
 			}
 		}
 	}
+	switch {
+	case !out.Spent.Amount.IsZero() && !out.In.Amount.IsZero():
+		out.Case = transactions.SpentAndIn
+	case !out.Spent.Amount.IsZero():
+		out.Case = transactions.OnlySpent
+	case !out.In.Amount.IsZero():
+		out.Case = transactions.OnlyIn
+	case !out.Moved.Amount.IsZero():
+		out.Case = transactions.OnlyMoved
+	case out.Count > 0:
+		out.Case = transactions.Uncounted
+	default:
+		out.Case = transactions.NothingListed
+	}
 	return out, err
 }
 
