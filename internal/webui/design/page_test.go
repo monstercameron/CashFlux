@@ -242,7 +242,7 @@ func TestHeadWithoutButtonsHasNoPlaceForThem(t *testing.T) {
 	}
 }
 
-func TestSecondActionSitsBeforeMainAndMovesToMenuOnPhones(t *testing.T) {
+func TestActionOrderMainSecondMoreAndPhoneMenu(t *testing.T) {
 	pressed := ""
 	build := func(phone bool, allowed bool, more []widgets.MenuEntry) *webuitest.Screen {
 		window := observers.NewMocks()
@@ -260,28 +260,47 @@ func TestSecondActionSitsBeforeMainAndMovesToMenuOnPhones(t *testing.T) {
 			})
 		})
 	}
+	// Wide with Main + Second + More: [Main, Second, More].
+	wideWithMore := build(false, true, []widgets.MenuEntry{{ID: "other", Label: kit.Lit("Other")}})
+	moreButtons := wideWithMore.QueryAll("header [data-actions] button")
+	if len(moreButtons) != 3 || strings.TrimSpace(moreButtons[0].Text()) != "Add" || strings.TrimSpace(moreButtons[1].Text()) != "Import statement" {
+		t.Fatalf("wide head with more has %d buttons", len(moreButtons))
+	}
+	if popup, _ := moreButtons[2].Attr("aria-haspopup"); popup != "menu" {
+		t.Errorf("last wide button aria-haspopup = %q, want menu", popup)
+	}
+
+	// Wide with Main + Second (no More): [Main, Second].
 	wide := build(false, true, nil)
 	buttons := wide.QueryAll("header [data-actions] button")
-	if len(buttons) != 2 || strings.TrimSpace(buttons[0].Text()) != "Import statement" || strings.TrimSpace(buttons[1].Text()) != "Add" {
+	if len(buttons) != 2 || strings.TrimSpace(buttons[0].Text()) != "Add" || strings.TrimSpace(buttons[1].Text()) != "Import statement" {
 		t.Fatalf("wide head has %d buttons", len(buttons))
 	}
-	if title, _ := buttons[0].Attr("title"); title != "Reads your bank statement with Smart+" {
+	if title, _ := buttons[1].Attr("title"); title != "Reads your bank statement with Smart+" {
 		t.Errorf("second button title = %q", title)
 	}
-	if smart, _ := buttons[0].Attr("data-smart"); smart != "true" {
+	if smart, _ := buttons[1].Attr("data-smart"); smart != "true" {
 		t.Errorf("second button missing data-smart")
 	}
-	wide.User.Click(buttons[0])
+	wide.User.Click(buttons[1])
 	if pressed != "second" {
 		t.Errorf("pressed = %q, want second", pressed)
 	}
 
+	// Phone with Main + Second + More: [Main, More], with Second folded into More.
 	pressed = ""
 	phone := build(true, true, []widgets.MenuEntry{{ID: "other", Label: kit.Lit("Other")}})
+	phoneButtons := phone.QueryAll("header [data-actions] button")
+	if len(phoneButtons) != 2 || strings.TrimSpace(phoneButtons[0].Text()) != "Add" {
+		t.Fatalf("phone head has %d buttons, want [Main, More]", len(phoneButtons))
+	}
+	if popup, _ := phoneButtons[1].Attr("aria-haspopup"); popup != "menu" {
+		t.Errorf("last phone button aria-haspopup = %q, want menu", popup)
+	}
 	if got := phone.QueryAll("header [data-actions] button#second"); len(got) != 0 {
 		t.Errorf("phone still draws second as a button")
 	}
-	phone.User.Click(phone.QueryAll("header button[aria-haspopup=menu]")[0])
+	phone.User.Click(phoneButtons[1])
 	items := phone.QueryAll("[role=menuitem]")
 	if len(items) != 2 || strings.TrimSpace(items[0].Text()) != "Import statement" || strings.TrimSpace(items[1].Text()) != "Other" {
 		t.Fatalf("phone menu has %d items", len(items))

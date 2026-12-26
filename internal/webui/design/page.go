@@ -35,7 +35,7 @@ type PageOpts struct {
 	Scope func(context.Context) h.Node
 	// Main is the page's one primary action. Leave it out when the member may not use it.
 	Main *widgets.Action
-	// Second is an optional secondary action drawn directly before Main, at most one, for something people
+	// Second is an optional secondary action drawn directly after Main, at most one, for something people
 	// look for next to the main action. It follows MainWhen like Main, and on phones stands first in the
 	// page's menu instead of beside Main.
 	Second *widgets.Action
@@ -286,7 +286,7 @@ func classicHeadParts(ctx context.Context, o PageOpts, beside rx.Getter[bool]) h
 	return h.Fragment(items...)
 }
 
-// pageActions are the menu of the page, an optional second action, and its main action, which comes last.
+// pageActions are the main action, an optional second action, and the menu of the page, which comes last.
 func pageActions(ctx context.Context, o PageOpts) []h.Item {
 	var items []h.Item
 	entries := o.MoreFn
@@ -312,15 +312,6 @@ func pageActions(ctx context.Context, o PageOpts) []h.Item {
 			return append([]widgets.MenuEntry{entry}, list...)
 		}
 	}
-	if entries != nil {
-		items = append(items, moreMenu(entries, o.OnMore))
-	}
-	if o.Second != nil {
-		second := *o.Second
-		items = append(items, h.If(func(t *rx.Track) bool {
-			return !phone(t) && (o.MainWhen == nil || o.MainWhen(t))
-		}, func(ctx context.Context) h.Node { return secondButton(ctx, second) }))
-	}
 	if o.Main != nil {
 		button := func(ctx context.Context) h.Node { return mainButton(ctx, *o.Main) }
 		if o.MainWhen != nil {
@@ -328,6 +319,15 @@ func pageActions(ctx context.Context, o PageOpts) []h.Item {
 		} else {
 			items = append(items, button(ctx))
 		}
+	}
+	if o.Second != nil {
+		second := *o.Second
+		items = append(items, h.If(func(t *rx.Track) bool {
+			return !phone(t) && (o.MainWhen == nil || o.MainWhen(t))
+		}, func(ctx context.Context) h.Node { return secondButton(ctx, second) }))
+	}
+	if entries != nil {
+		items = append(items, moreMenu(entries, o.OnMore))
 	}
 	return items
 }

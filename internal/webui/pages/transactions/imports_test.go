@@ -76,13 +76,16 @@ func TestSmartImportButtonInHeadAndPhoneMenu(t *testing.T) {
 	s := open(t, page.Example(), "/transactions")
 	s.WaitFor("the list", has(s, "Greenleaf Foods"))
 	buttons := s.QueryAll("header [data-actions] button")
-	// Expected order in head actions: [... menu], [Import statement], [Add transaction]
+	// Expected order in head actions: [Add transaction], [Import statement], [... menu]
 	var labels []string
 	for _, b := range buttons {
 		labels = append(labels, strings.TrimSpace(b.Text()))
 	}
-	if len(buttons) != 3 || labels[1] != "Import statement" || labels[2] != "Add transaction" {
-		t.Fatalf("head buttons = %q, want menu, Import statement, Add transaction", labels)
+	if len(buttons) != 3 || labels[0] != "Add transaction" || labels[1] != "Import statement" {
+		t.Fatalf("head buttons = %q, want Add transaction, Import statement, menu", labels)
+	}
+	if popup, _ := buttons[2].Attr("aria-haspopup"); popup != "menu" {
+		t.Errorf("last head button aria-haspopup = %q, want menu", popup)
 	}
 	smartBtn := buttons[1]
 	if smart, _ := smartBtn.Attr("data-smart"); smart != "true" {
