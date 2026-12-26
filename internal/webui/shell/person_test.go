@@ -324,3 +324,36 @@ func TestLockNowInThePersonMenu(t *testing.T) {
 		s.WaitFor("locked", func() bool { return dev.locked.Load() == 1 })
 	})
 }
+
+func TestPersonRowsKeepStatusAndActionInline(t *testing.T) {
+	app := webuitest.New(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Members, ana, ben)
+	dev := &lockDevice{on: true}
+	area := household.New(app.Kernel, new(household.Memory), app.Tell)
+	if err := area.Use(t.Context(), "ana", ""); err != nil {
+		t.Fatal(err)
+	}
+	layout := shell.Frame(shell.Areas{
+		Household: area,
+		Pages:     pages.New(app.Kernel),
+		Settings:  settings.NewWithHost(app.Kernel, dev),
+		Gate:      dev,
+	})
+	s := app.Open(t, "/", "/", func(ctx context.Context, rc *router.Context) h.Node {
+		return layout(ctx, rc, h.Main(h.H1(h.T("A page"))))
+	}, shell.Copy)
+	s.Press("button", "Ana is using CashFlux")
+	s.WaitFor("people list", func() bool { return len(s.QueryAll(`li[data-person]`)) == 2 })
+	if got := len(s.QueryAll(`[data-under-title]`)); got != 0 {
+		t.Errorf("person rows placed action under title (%d elements)", got)
+	}
+	if got := len(s.QueryAll(`li[data-person="ana"] [data-tone="success"]`)); got != 1 {
+		t.Errorf("active person row success chip count = %d, want 1", got)
+	}
+	if got := len(s.QueryAll(`li[data-person="ben"] button`)); got != 1 {
+		t.Errorf("inactive person row button count = %d, want 1", got)
+	}
+	if got := len(s.QueryAll(`[data-divided="true"] #lock-now`)); got != 1 {
+		t.Errorf("divided lock row count = %d, want 1", got)
+	}
+}

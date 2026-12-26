@@ -6,6 +6,7 @@ import (
 	"context"
 	"sync"
 
+	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
@@ -219,6 +220,36 @@ func (p *person) drawer(ctx context.Context) h.Node {
 	})
 }
 
+var (
+	peopleListStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("margin: 0; padding: 0; list-style: none"))
+	}}
+	// Each person row keeps the name on the left and the status chip or action button vertically centred
+	// on the right on one line, wrapping cleanly only on extreme narrow viewports or enlarged text.
+	personRowStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(
+			css.Decls("display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--fw-space-xs) var(--fw-space-md); padding-block: var(--fw-space-sm); border-block-start: var(--fw-line-subtle)"),
+			css.Media(ds.Coarse, css.Decls("min-height: calc(var(--fw-touch-target) + var(--fw-border-width))")),
+			css.AttrSel(`[data-first="true"]`, css.Decls("border-block-start: none")),
+		)
+	}}
+	personNameStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("flex: 1 1 0%; min-width: min(100%, 10ch); font-size: var(--fw-text-base); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-normal); color: var(--fw-fg); overflow-wrap: anywhere"))
+	}}
+	personEndStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("flex: 0 0 auto; display: flex; align-items: center; max-width: 100%; margin-inline-start: auto"))
+	}}
+	personLockStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.AttrSel(`[data-divided="true"]`, css.Decls("border-block-start: var(--fw-line-default); padding-block-start: var(--fw-space-xs)")))
+	}}
+)
+
+type personRowData struct {
+	user   household.User
+	active bool
+	first  bool
+}
+
 func (p *person) people(ctx context.Context) h.Node {
 	locked := func(t *rx.Track) bool { using, _ := p.data.Get(t); return using.Locked }
 	several := func(t *rx.Track) bool { using, _ := p.data.Get(t); return len(using.People) > 1 }
@@ -226,29 +257,75 @@ func (p *person) people(ctx context.Context) h.Node {
 		h.If(locked, func(ctx context.Context) h.Node {
 			return h.P(peopleNoteStyle.Sheet(), kit.Msg("web.person.locked").Node(ctx))
 		}),
-		h.If(several, func(ctx context.Context) h.Node {
-			return design.Rows(ctx, design.RowsOpts{Plain: true, Label: kit.Msg("web.person.title"), Rows: func(t *rx.Track) []design.Row {
-				using, _ := p.data.Get(t)
-				rows := make([]design.Row, len(using.People))
-				for i, user := range using.People {
-					rows[i] = design.Row{ID: user.ID, Title: user.Name}
-					if user.ID == using.PersonID {
-						rows[i].Reading = i18n.T(ctx, "web.person.current")
-						continue
-					}
-					rows[i].Actions = []widgets.Action{{ID: "use", Label: kit.Msg("web.person.use"), Busy: p.command.IsBusy, OnClick: func() { p.choose(user) }}}
-				}
-				return rows
-			}})
-		}),
+		h.If(several, p.personList),
 		h.If(p.hasLock, func(ctx context.Context) h.Node {
-			return design.Rows(ctx, design.RowsOpts{Plain: true, Label: kit.Msg("web.person.lock.title"), Rows: func(*rx.Track) []design.Row {
-				return []design.Row{{
-					ID: "lock-now", Title: i18n.T(ctx, "web.person.lock.title"),
-					Actions: []widgets.Action{{ID: "lock-now", Label: kit.Msg("web.person.lock"), Busy: p.command.IsBusy, OnClick: p.lockNow}},
-				}}
-			}})
+			return p.lockRow(ctx, several)
 		}),
+	)
+}
+
+func (p *person) personList(ctx context.Context) h.Node {
+	entries := func(t *rx.Track) []personRowData {
+		using, _ := p.data.Get(t)
+		out := make([]personRowData, len(using.People))
+		for i, user := range using.People {
+			out[i] = personRowData{user: user, active: user.ID == using.PersonID, first: i == 0}
+		}
+		return out
+	}
+	return h.Ul(peopleListStyle.Sheet(), h.Role("list"), kit.Msg("web.person.title").Attr(ctx, "aria-label"),
+		h.ForSlice(entries, func(e personRowData) string { return e.user.ID }, func(a, b personRowData) bool { return a == b },
+			func(ctx context.Context, entry rx.Read[personRowData], _ rx.Read[int]) h.Node {
+				return p.personRow(ctx, entry)
+			}))
+}
+
+func (p *person) personRow(ctx context.Context, entry rx.Read[personRowData]) h.Node {
+	first := func(t *rx.Track) string {
+		if entry.Get(t).first {
+			return "true"
+		}
+		return "false"
+	}
+	active := func(t *rx.Track) bool { return entry.Get(t).active }
+	name := func(t *rx.Track) string { return entry.Get(t).user.Name }
+	return h.Li(personRowStyle.Sheet(), h.Data("person", entry.Peek().user.ID), h.BindAttr("data-first", first),
+		h.Span(personNameStyle.Sheet(), h.Text(name)),
+		h.Div(personEndStyle.Sheet(), h.IfElse(active,
+			func(ctx context.Context) h.Node {
+				return kit.Chip(ctx, kit.ChipOpts{Label: kit.Msg("web.person.current"), Tone: kit.ChipSuccess})
+			},
+			func(ctx context.Context) h.Node {
+				return design.Button(ctx, kit.ButtonOpts{
+					Common:  kit.Common{Size: kit.SizeSm},
+					Label:   kit.Msg("web.person.use"),
+					Variant: kit.Outline,
+					Busy:    p.command.IsBusy,
+					OnClick: func() { p.choose(entry.Peek().user) },
+				})
+			},
+		)),
+	)
+}
+
+func (p *person) lockRow(ctx context.Context, several rx.Getter[bool]) h.Node {
+	divided := func(t *rx.Track) string {
+		if several(t) {
+			return "true"
+		}
+		return "false"
+	}
+	return h.Div(personLockStyle.Sheet(), h.BindAttr("data-divided", divided), h.Role("group"), kit.Msg("web.person.lock.title").Attr(ctx, "aria-label"),
+		h.Div(personRowStyle.Sheet(), h.Data("first", "true"),
+			h.Span(personNameStyle.Sheet(), kit.Msg("web.person.lock.title").Node(ctx)),
+			h.Div(personEndStyle.Sheet(), design.Button(ctx, kit.ButtonOpts{
+				Common:  kit.Common{ID: "lock-now", Size: kit.SizeSm},
+				Label:   kit.Msg("web.person.lock"),
+				Variant: kit.Outline,
+				Busy:    p.command.IsBusy,
+				OnClick: p.lockNow,
+			})),
+		),
 	)
 }
 

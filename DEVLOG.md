@@ -1,3 +1,7 @@
+## 2026-12-25 — Refine "Who is using CashFlux?" person-switcher drawer layout
+
+`internal/webui/shell/person.go` previously used `design.Rows` inside `widgets.Drawer` (`min(21.25rem, 88vw)`), which fell below `design.Rows`'s `37rem` wide-list breakpoint and pushed action buttons ("This is me", "Lock now") onto a second line beneath the person's name while keeping "Using it now" inline on row 1. Replaced with token-only flex rows (`personList`, `personRow`, `lockRow`) using `kit.Chip` (`ChipSuccess` + check icon) for the active person and `design.Button` (`SizeSm`, `Outline`) inline on the right for actions, plus a conditional top divider above App lock when multiple people are listed. Added `TestPersonRowsKeepStatusAndActionInline` in `internal/webui/shell/person_test.go`; verified with `gofmt`, native + `js/wasm` `go vet`, and `go test -p 2 -count=1 ./internal/webui/shell`.
+
 ## 2026-12-25 — Fix WASM startup crash in fw dev (`hasStarted` undefined)
 
 Running CashFlux under `fw dev` crashed immediately on `/` with `panic: syscall/js: Value.Call: property hasStarted is not a function, got undefined` in `cmd/cashflux-web/updates.go`'s `ask()`, because `hasStarted` and `canAsk` are only defined in the release `cmd/cashflux-web/index.html` script and absent in `tools/webdev`'s dev shell. Guarded `ask()` to check `fn.Type() == js.TypeFunction` and non-thenable returns. Verified with a 33-route Playwright sweep against `http://127.0.0.1:8091` (0 crashes, 0 console errors).
