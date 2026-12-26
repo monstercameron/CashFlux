@@ -11,9 +11,14 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
+
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
 
 	"github.com/monstercameron/CashFlux/internal/kernel/debt"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/debt"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
@@ -46,13 +51,40 @@ func TestADebtThatIsNotThere(t *testing.T) {
 
 func TestViewsOfOtherPages(t *testing.T) {
 	b := household(t)
-	view := func(says string) func(context.Context, *router.Context) h.Node {
-		return func(context.Context, *router.Context) h.Node { return h.P(h.T(says)) }
+	window := observers.NewMocks()
+	window.SetMediaQuery("(min-width: "+ds.Value("--fw-bp-split")+")", true)
+	view := func(says, answer string) func(context.Context, *router.Context, func(*design.Opening)) h.Node {
+		return func(ctx context.Context, _ *router.Context, onOpening func(*design.Opening)) h.Node {
+			onOpening(&design.Opening{Answer: []design.Sentence{design.Written(design.Word("text", answer))}})
+			rx.OnCleanup(ctx, func() { onOpening(nil) })
+			return h.P(h.T(says))
+		}
 	}
-	s := b.app.Open(t, "/debt", "/debt?view=loans&open=nobody", page.With(b, page.Views{Loans: view("the loans"), Cards: view("the cards")}), page.Copy)
-	says(t, s, "the loans", "Plan", "Loans", "Cards")
+	base := page.With(b, page.Views{
+		Loans: view("the loans", "Loans answer."),
+		Cards: view("the cards", "Cards answer."),
+	})
+	wrapped := func(ctx context.Context, rc *router.Context) h.Node {
+		return base(observers.WithMocks(ctx, window), rc)
+	}
+	s := b.app.Open(t, "/debt", "/debt?view=loans&open=nobody", wrapped, page.Copy)
+	says(t, s, "the loans", "Plan", "Loans", "Cards", "Loans answer.")
+	if got := s.QueryAll(`header[data-opening-head="true"]`); len(got) != 1 {
+		t.Fatalf("expected desktop unified header, got %d", len(got))
+	}
+	if inHead, all := len(s.QueryAll("header [data-lead] [data-answer]")), len(s.QueryAll("[data-answer]")); inHead != 1 || all != 1 {
+		t.Fatalf("loans: header answers=%d total answers=%d, want 1/1", inHead, all)
+	}
 	s.Press("tab", "Cards")
-	says(t, s, "the cards")
+	says(t, s, "the cards", "Cards answer.")
+	if inHead, all := len(s.QueryAll("header [data-lead] [data-answer]")), len(s.QueryAll("[data-answer]")); inHead != 1 || all != 1 {
+		t.Fatalf("cards: header answers=%d total answers=%d, want 1/1", inHead, all)
+	}
+	s.Press("tab", "Plan")
+	says(t, s, savedAnswer)
+	if inHead, all := len(s.QueryAll("header [data-lead] [data-answer]")), len(s.QueryAll("[data-answer]")); inHead != 1 || all != 1 {
+		t.Fatalf("plan: header answers=%d total answers=%d, want 1/1", inHead, all)
+	}
 }
 
 func usd(minor int64) money.Money { return money.New(minor, "USD") }

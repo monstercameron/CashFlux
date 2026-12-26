@@ -30,12 +30,32 @@ const memberKey = "member"
 // View draws the view on the credit area. The page Debt draws the title, the views to choose from and
 // the drawer of a card around it.
 func View(ctx context.Context, rc *router.Context, area credit.API) h.Node {
+	return ViewWith(ctx, rc, area, nil)
+}
+
+// ViewWith draws the view and lifts its opening into onOpening when non-nil instead of drawing it
+// inside the body.
+func ViewWith(ctx context.Context, rc *router.Context, area credit.API, onOpening func(*design.Opening)) h.Node {
 	data := design.ReadBy(ctx, func(t *rx.Track) string { return rc.Query(t, memberKey) },
 		func(ctx context.Context, memberID string) (credit.Page, error) {
 			return area.Page(ctx, credit.View{MemberID: memberID})
 		})
+	lift := onOpening != nil
+	if lift {
+		language := i18n.Locale(ctx)
+		rx.WatchSync(ctx, func(t *rx.Track) {
+			_ = language(t)
+			p, ok := data.Get(t)
+			if !ok || len(p.Cards) == 0 {
+				onOpening(nil)
+				return
+			}
+			onOpening(opening(ctx, p))
+		})
+		rx.OnCleanup(ctx, func() { onOpening(nil) })
+	}
 	return design.Load(ctx, design.LoadOpts[credit.Page]{Data: data, Lines: 6,
-		View: func(ctx context.Context, page rx.Getter[credit.Page]) h.Node { return body(ctx, rc, page) },
+		View: func(ctx context.Context, page rx.Getter[credit.Page]) h.Node { return body(ctx, rc, page, lift) },
 	})
 }
 
@@ -45,7 +65,7 @@ type contents struct {
 	member         string
 }
 
-func body(ctx context.Context, rc *router.Context, page rx.Getter[credit.Page]) h.Node {
+func body(ctx context.Context, rc *router.Context, page rx.Getter[credit.Page], lift bool) h.Node {
 	return h.Key(func(t *rx.Track) contents {
 		p := page(t)
 		return contents{empty: len(p.Cards) == 0, canEdit: p.CanEdit, member: p.Member}
@@ -53,10 +73,13 @@ func body(ctx context.Context, rc *router.Context, page rx.Getter[credit.Page]) 
 		if c.empty {
 			return nothingYet(ctx, rc, c)
 		}
-		return stack(ctx,
-			func(ctx context.Context) h.Node {
+		var items []func(context.Context) h.Node
+		if !lift {
+			items = append(items, func(ctx context.Context) h.Node {
 				return design.OpeningPart(ctx, func(t *rx.Track) *design.Opening { return opening(ctx, page(t)) })
-			},
+			})
+		}
+		items = append(items,
 			func(ctx context.Context) h.Node { return course(ctx, page) },
 			func(ctx context.Context) h.Node {
 				return beside(ctx,
@@ -66,6 +89,7 @@ func body(ctx context.Context, rc *router.Context, page rx.Getter[credit.Page]) 
 			},
 			about,
 		)
+		return stack(ctx, items...)
 	})
 }
 

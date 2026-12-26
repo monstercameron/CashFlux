@@ -7,12 +7,14 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Fixed
+- Excluded unified desktop opening headers (`[data-opening-head="true"]`) from the tabbed-page negative bottom margin rule so opening links (such as `"Settle up"` on Household) no longer overlap the tab bar below, and hardened action wrapping at narrow desktop widths (`internal/webui/design/onelook.go`, `page.go`, `onelook_test.go`).
 - Guarded `cmd/cashflux-web/updates.go` `ask()` against missing host-page JS globals (`hasStarted`/`canAsk`) so `fw dev` no longer crashes the WASM runtime on startup (`cmd/cashflux-web/updates.go`).
 
 ### Removed
 - Removed legacy `GoWebComponents/v8` and `GoGRPCBridge` dependencies (along with `gorilla/websocket`, `fxamacker/cbor/v2`, and `x448/float16`) and everything depending on them: the legacy v1 UI (`main.go`, `cmd/cashflux-admin`, `cmd/cashflux-portal`, `internal/{app,screens,ui,uistate,accountpicker,widgetrender}`, `.deferred/L29`) and the legacy `/grpc` WebSocket tunnel (`cmd/cashflux-services`, `cmd/cashflux-loadgen`, `internal/{syncbridge,loadgen}`, `pkg/embed`, `internal/server/grpcbridge.go`). Real-server tests in `internal/server`, `internal/serverlink`, `internal/adminclient`, and `internal/websync` now run purely over `GoWebFrameWire`.
 
 ### Changed
+- Adopted the unified desktop opening header on Planning and on Debt (Plan, Loans, and Cards views), lifting each view's opening answer to the top-left with actions top-right and scope in the sub-row (`internal/webui/pages/planning/`, `internal/webui/pages/{debt,loans,credit}/`, `internal/webui/debt.go`).
 - Redesigned the desktop page header (`design.Page`) so pages with an opening answer lead with the answer sentence top-left, keep actions alone on the top-right, and tuck compact scope filters (`field-sizing: content`) beside quiet opening links in a sub-row beneath the answer (`internal/webui/design/opening.go`, `page.go`, `onelook.go`, `page_test.go`).
 - Refined the "Who is using CashFlux?" drawer layout so each person row aligns name and active status badge (`kit.Chip`) or action button (`This is me` / `Lock now`) inline on one balanced row instead of dropping action buttons underneath (`internal/webui/shell/person.go`, `internal/webui/shell/person_test.go`).
 - Upgraded `GoWebFrameWerks` (`v1.23.1` → `v1.27.1`) and `GoWebFrameWidgets` (`v0.21.0` → `v0.22.0`); confirmed `GoWebFrameWire` is already on latest (`v0.5.0`) (`go.mod`, `go.sum`).

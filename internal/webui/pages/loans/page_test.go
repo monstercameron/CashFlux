@@ -15,10 +15,15 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
+
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/loans"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/loans"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
@@ -300,5 +305,53 @@ func TestOneDrawerAtATime(t *testing.T) {
 	says(t, s, "Car loan is paid off")
 	if len(s.QueryAll(`[role="dialog"]`)) != 0 {
 		t.Error("the form is open over the drawer of the Debt page")
+	}
+}
+
+func TestLiftedOpening(t *testing.T) {
+	openLifted := func(area loans.API, query string) *webuitest.Screen {
+		window := observers.NewMocks()
+		window.SetMediaQuery("(min-width: "+ds.Value("--fw-bp-split")+")", true)
+		view := func(ctx context.Context, rc *router.Context) h.Node {
+			lifted := rx.New[*design.Opening](nil)
+			return design.Page(observers.WithMocks(ctx, window), design.PageOpts{
+				Title:   kit.Lit("Debt"),
+				Scope:   func(context.Context) h.Node { return h.Span(h.T("Everyone")) },
+				Opening: lifted.Get,
+				Body:    func(ctx context.Context) h.Node { return page.ViewWith(ctx, rc, area, lifted.Set) },
+			})
+		}
+		return webuitest.New(t).Open(t, "/debt", "/debt?view=loans"+query, view, page.Copy)
+	}
+	s := openLifted(page.Example(), "&account=student")
+	says(t, s, "Student loan ends in January 2033, with about")
+	if len(s.QueryAll(`header[data-opening-head="true"]`)) != 1 {
+		t.Fatal("expected desktop unified header")
+	}
+	if len(s.QueryAll("header [data-lead] [data-answer]")) != 1 || len(s.QueryAll("[data-answer]")) != 1 {
+		t.Fatalf("header answers=%d total=%d, want 1/1", len(s.QueryAll("header [data-lead] [data-answer]")), len(s.QueryAll("[data-answer]")))
+	}
+	if len(s.QueryAll("header [data-subrow] [data-links] button")) < 2 {
+		t.Error("expected single-loan opening links in desktop sub-row")
+	}
+	if len(s.QueryAll("header ul")) != 0 || len(s.QueryAll("[data-page] ul li [data-tone]")) == 0 {
+		t.Error("attention must render below the header, not inside it")
+	}
+	s.Press("button", "All loans")
+	says(t, s, "of your 11 loans are paid off by")
+	if len(s.QueryAll("header [data-lead] [data-answer]")) != 1 || len(s.QueryAll("[data-answer]")) != 1 {
+		t.Fatalf("after leaving loan: header answers=%d total=%d, want 1/1", len(s.QueryAll("header [data-lead] [data-answer]")), len(s.QueryAll("[data-answer]")))
+	}
+
+	empty := openLifted(changing(func(p *loans.Page) error { *p = loans.Page{CanEdit: true}; return nil }), "")
+	says(t, empty, "No loans yet")
+	if len(empty.QueryAll("[data-answer], header [data-lead]")) != 0 {
+		t.Error("empty loans view must clear the lifted opening")
+	}
+
+	gone := openLifted(page.Example(), "&account=nothing")
+	says(t, gone, "This no longer exists")
+	if len(gone.QueryAll("[data-answer], header [data-lead]")) != 0 {
+		t.Error("gone loan view must clear the lifted opening")
 	}
 }

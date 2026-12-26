@@ -12,10 +12,16 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
+
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/credit"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/credit"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
@@ -235,4 +241,41 @@ func TestViewersOnlyLook(t *testing.T) {
 func TestLoadingFails(t *testing.T) {
 	s := open(t, fake{err: errors.New("broken")}, "")
 	s.Find("button", "Try again")
+}
+
+func TestLiftedOpening(t *testing.T) {
+	openLifted := func(area credit.API) *webuitest.Screen {
+		window := observers.NewMocks()
+		window.SetMediaQuery("(min-width: "+ds.Value("--fw-bp-split")+")", true)
+		view := func(ctx context.Context, rc *router.Context) h.Node {
+			lifted := rx.New[*design.Opening](nil)
+			return design.Page(observers.WithMocks(ctx, window), design.PageOpts{
+				Title:   kit.Lit("Debt"),
+				Scope:   func(context.Context) h.Node { return h.Span(h.T("Everyone")) },
+				Opening: lifted.Get,
+				Body:    func(ctx context.Context) h.Node { return page.ViewWith(ctx, rc, area, lifted.Set) },
+			})
+		}
+		return webuitest.New(t).Open(t, "/debt", "/debt?view=credit", view, page.Copy)
+	}
+	s := openLifted(page.Example())
+	s.WaitFor("the lifted answer", has(s, "Your cards use 10% of their limits."))
+	if len(s.QueryAll(`header[data-opening-head="true"]`)) != 1 {
+		t.Fatal("expected desktop unified header")
+	}
+	if len(s.QueryAll("header [data-lead] [data-answer]")) != 1 || len(s.QueryAll("[data-answer]")) != 1 {
+		t.Fatalf("header answers=%d total=%d, want 1/1", len(s.QueryAll("header [data-lead] [data-answer]")), len(s.QueryAll("[data-answer]")))
+	}
+	if !strings.Contains(s.QueryAll("header [data-lead] [data-answer]")[0].Text(), note) {
+		t.Error("lifted opening must include the non-score note")
+	}
+	if len(s.QueryAll("header ul")) != 0 || len(s.QueryAll("[data-page] ul li [data-tone]")) == 0 {
+		t.Error("attention must render below the header, not inside it")
+	}
+
+	empty := openLifted(fake{page: credit.Page{CanEdit: true}})
+	empty.WaitFor("the empty view", has(empty, "No credit cards yet"))
+	if len(empty.QueryAll("[data-answer], header [data-lead]")) != 0 {
+		t.Error("empty cards view must clear the lifted opening")
+	}
 }

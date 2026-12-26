@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
@@ -76,16 +77,26 @@ func (p *plan) goBack() {
 
 func (d *debts) plan(ctx context.Context) h.Node {
 	p := &plan{debts: d, data: design.ReadBy(ctx, asked(d.rc), d.area.Page), do: design.NewCommand(ctx)}
+	language := i18n.Locale(ctx)
 	rx.WatchSync(ctx, func(t *rx.Track) {
+		_ = language(t)
 		// While another plan is tried, keeping it is the one thing to press.
 		now, ok := p.data.Get(t)
 		if ok && now.CanEdit && !now.Trying && now.Answer.Next.AccountID != "" {
 			d.next.Set(payHref(now.Answer.Next))
-			return
+		} else {
+			d.next.Set("")
 		}
-		d.next.Set("")
+		if ok {
+			d.planOpening.Set(opening(ctx, now))
+		} else {
+			d.planOpening.Set(nil)
+		}
 	})
-	rx.OnCleanup(ctx, func() { d.next.Set("") })
+	rx.OnCleanup(ctx, func() {
+		d.next.Set("")
+		d.planOpening.Set(nil)
+	})
 	return design.Load(ctx, design.LoadOpts[debt.Page]{Data: p.data, Lines: 8, View: p.body})
 }
 
@@ -97,9 +108,7 @@ func (p *plan) body(_ context.Context, page rx.Getter[debt.Page]) h.Node {
 		now := page(t)
 		return parts{road: now.Plan != nil, orders: now.Plan != nil && len(now.Plan.Orders) > 0, list: len(now.Planned.Rows)+len(now.Outside.Rows) > 0}
 	}, func(ctx context.Context, has parts) h.Node {
-		items := []func(context.Context) h.Node{func(ctx context.Context) h.Node {
-			return design.OpeningPart(ctx, func(t *rx.Track) *design.Opening { return opening(ctx, page(t)) })
-		}}
+		var items []func(context.Context) h.Node
 		if has.road {
 			items = append(items, func(ctx context.Context) h.Node { return p.road(ctx, page) })
 		}

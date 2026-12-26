@@ -30,10 +30,10 @@ const (
 	cardsView = "credit"
 )
 
-// Views are the parts of the page that other pages draw. Each has its own answer and data. A nil
-// one is not offered.
+// Views are the parts of the page that other pages draw. Each has its own answer and data, and hands
+// its opening up through onOpening so Debt shows it in the page head. A nil one is not offered.
 type Views struct {
-	Loans, Cards func(ctx context.Context, rc *router.Context) h.Node
+	Loans, Cards func(ctx context.Context, rc *router.Context, onOpening func(*design.Opening)) h.Node
 }
 
 // debts is the page while it is open.
@@ -44,6 +44,10 @@ type debts struct {
 	frame *design.Data[debt.Frame]
 	// next is the payment behind the main button. The plan sets it while it is shown.
 	next *rx.Signal[string]
+	// Each view owns its own opening signal so an unmounting tab never clears the next view's answer.
+	planOpening  *rx.Signal[*design.Opening]
+	loansOpening *rx.Signal[*design.Opening]
+	cardsOpening *rx.Signal[*design.Opening]
 }
 
 // Page returns the page on the debt area, with the plan alone.
@@ -52,10 +56,14 @@ func Page(area debt.API) router.PageFunc { return With(area, Views{}) }
 // With returns the page with the views of other pages.
 func With(area debt.API, views Views) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
-		d := &debts{area: area, views: views, rc: rc, frame: design.Read(ctx, area.Frame), next: rx.New("")}
+		d := &debts{
+			area: area, views: views, rc: rc, frame: design.Read(ctx, area.Frame), next: rx.New(""),
+			planOpening: rx.New[*design.Opening](nil), loansOpening: rx.New[*design.Opening](nil), cardsOpening: rx.New[*design.Opening](nil),
+		}
 		return h.Fragment(design.Page(ctx, design.PageOpts{
 			Title:    kit.Msg("web.debt.title"),
 			Scope:    d.member,
+			Opening:  d.opening,
 			Main:     &widgets.Action{ID: "pay", Label: kit.Msg("web.debt.pay"), OnClick: func() { rc.Navigate(d.next.Peek()) }},
 			MainWhen: func(t *rx.Track) bool { return d.next.Get(t) != "" },
 			MoreFn:   design.Field(d.frame, more),
@@ -64,6 +72,21 @@ func With(area debt.API, views Views) router.PageFunc {
 			Body:     d.body,
 		}), d.drawer(ctx))
 	}
+}
+
+// opening returns the active view's opening once the household is known to have debts.
+func (d *debts) opening(t *rx.Track) *design.Opening {
+	f, ok := d.frame.Get(t)
+	if !ok || !f.HasDebts {
+		return nil
+	}
+	switch d.view(t) {
+	case loansView:
+		return d.loansOpening.Get(t)
+	case cardsView:
+		return d.cardsOpening.Get(t)
+	}
+	return d.planOpening.Get(t)
 }
 
 // more are the rarer actions. A household without debts has a button in the middle of the page.
@@ -133,9 +156,9 @@ func (d *debts) body(ctx context.Context) h.Node {
 func (d *debts) shown(ctx context.Context, view string) h.Node {
 	switch view {
 	case loansView:
-		return d.views.Loans(ctx, d.rc)
+		return d.views.Loans(ctx, d.rc, d.loansOpening.Set)
 	case cardsView:
-		return d.views.Cards(ctx, d.rc)
+		return d.views.Cards(ctx, d.rc, d.cardsOpening.Set)
 	}
 	return d.plan(ctx)
 }

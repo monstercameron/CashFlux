@@ -5,14 +5,24 @@
 package debt_test
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
+
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/debt"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+	page "github.com/monstercameron/CashFlux/internal/webui/pages/debt"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
 
@@ -252,5 +262,69 @@ func TestViewersOnlyLook(t *testing.T) {
 				t.Errorf("a viewer is offered %q", name)
 			}
 		}
+	}
+}
+
+func TestUnifiedDesktopOpeningHeader(t *testing.T) {
+	b := household(t)
+	b.change = func(p *debt.Page) {
+		p.Concerns = []debt.Concern{{Kind: debt.Grows, AccountID: "car", Debt: "Car loan", Minimum: usd(90_00), Interest: usd(99_90)}}
+	}
+	window := observers.NewMocks()
+	window.SetMediaQuery("(min-width: "+ds.Value("--fw-bp-split")+")", true)
+	stub := func(label, text string) func(context.Context, *router.Context, func(*design.Opening)) h.Node {
+		return func(ctx context.Context, _ *router.Context, onOpening func(*design.Opening)) h.Node {
+			onOpening(&design.Opening{Answer: []design.Sentence{design.Written(design.Word("text", text))}})
+			rx.OnCleanup(ctx, func() { onOpening(nil) })
+			return h.P(h.T(label))
+		}
+	}
+	base := page.With(b, page.Views{Loans: stub("loans body", "Loans headline."), Cards: stub("cards body", "Cards headline.")})
+	wrapped := func(ctx context.Context, rc *router.Context) h.Node {
+		return base(observers.WithMocks(ctx, window), rc)
+	}
+	s := b.app.Open(t, "/debt", "/debt", wrapped, page.Copy)
+	says(t, s, savedAnswer)
+	if len(s.QueryAll(`header[data-opening-head="true"]`)) != 1 {
+		t.Fatal("expected desktop unified header")
+	}
+	if len(s.QueryAll("header [data-lead] [data-answer]")) != 1 || len(s.QueryAll("[data-answer]")) != 1 {
+		t.Fatal("expected exactly one answer inside the desktop header")
+	}
+	if len(s.QueryAll("header [data-actions] button")) == 0 {
+		t.Error("expected actions inside top-right header area")
+	}
+	if len(s.QueryAll("header #grows-car")) != 0 || len(s.QueryAll("[data-page] ul #grows-car")) != 1 {
+		t.Error("attention must render below the header, not inside it")
+	}
+	if len(s.QueryAll("header [data-subrow] [data-scope] *")) != 0 {
+		t.Error("member scope should be hidden on Plan")
+	}
+	s.Press("tab", "Loans")
+	says(t, s, "Loans headline.")
+	if len(s.QueryAll("header [data-lead] [data-answer]")) != 1 || len(s.QueryAll("[data-answer]")) != 1 {
+		t.Fatal("expected lifted Loans answer without duplicate")
+	}
+	if len(s.QueryAll("header [data-subrow] [data-scope] *")) == 0 {
+		t.Error("expected member scope in sub-row on Loans")
+	}
+	s.Press("tab", "Cards")
+	says(t, s, "Cards headline.")
+	if len(s.QueryAll("header [data-lead] [data-answer]")) != 1 || len(s.QueryAll("[data-answer]")) != 1 {
+		t.Fatal("expected lifted Cards answer without duplicate")
+	}
+	if len(s.QueryAll("header [data-subrow] [data-scope] *")) == 0 {
+		t.Error("expected member scope in sub-row on Cards")
+	}
+
+	empty := household(t)
+	empty.frame = func(f *debt.Frame) { *f = debt.Frame{CanEdit: f.CanEdit} }
+	emptyBase := page.With(empty, page.Views{Loans: stub("loans body", "Loans headline.")})
+	emptyScreen := empty.app.Open(t, "/debt", "/debt", func(ctx context.Context, rc *router.Context) h.Node {
+		return emptyBase(observers.WithMocks(ctx, window), rc)
+	}, page.Copy)
+	says(t, emptyScreen, "No debts")
+	if len(emptyScreen.QueryAll("[data-answer], header [data-lead]")) != 0 {
+		t.Error("empty Debt page must not render a stale or empty opening")
 	}
 }

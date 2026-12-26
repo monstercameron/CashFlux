@@ -38,15 +38,35 @@ type view struct {
 	area loans.API
 	rc   *router.Context
 	data *design.Data[loans.Page]
+	lift bool
 }
 
 // View returns the loans, for the Debt page to put below its head. It has its own answer, and draws
 // its own drawer for ?edit=<id>.
 func View(ctx context.Context, rc *router.Context, area loans.API) h.Node {
+	return ViewWith(ctx, rc, area, nil)
+}
+
+// ViewWith returns the loans and lifts its opening into onOpening when non-nil instead of drawing
+// it inside the body.
+func ViewWith(ctx context.Context, rc *router.Context, area loans.API, onOpening func(*design.Opening)) h.Node {
 	asked := func(t *rx.Track) loans.View {
 		return loans.View{MemberID: rc.Query(t, design.MemberKey), AccountID: rc.Query(t, accountKey), Extra: rc.Query(t, extraKey)}
 	}
-	v := &view{area: area, rc: rc, data: design.ReadBy(ctx, asked, area.Page)}
+	v := &view{area: area, rc: rc, data: design.ReadBy(ctx, asked, area.Page), lift: onOpening != nil}
+	if onOpening != nil {
+		language := i18n.Locale(ctx)
+		rx.WatchSync(ctx, func(t *rx.Track) {
+			_ = language(t)
+			p, ok := v.data.Get(t)
+			if !ok || p.Gone || len(p.Loans)+len(p.PaidOff) == 0 {
+				onOpening(nil)
+				return
+			}
+			onOpening(v.opening(ctx, p))
+		})
+		rx.OnCleanup(ctx, func() { onOpening(nil) })
+	}
 	return h.Fragment(
 		design.Load(ctx, design.LoadOpts[loans.Page]{Data: v.data, Lines: 6, View: v.body}),
 		v.editor(ctx),
@@ -70,6 +90,9 @@ func (v *view) body(ctx context.Context, page rx.Getter[loans.Page]) h.Node {
 			evidence = v.loan
 		case s.empty:
 			return v.nothing(ctx, page)
+		}
+		if v.lift {
+			return evidence(ctx, page)
 		}
 		return stack(ctx,
 			func(ctx context.Context) h.Node {

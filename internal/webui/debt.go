@@ -12,6 +12,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
 	debtarea "github.com/monstercameron/CashFlux/internal/kernel/debt"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 	"github.com/monstercameron/CashFlux/internal/webui/pages/credit"
 	"github.com/monstercameron/CashFlux/internal/webui/pages/debt"
 	"github.com/monstercameron/CashFlux/internal/webui/pages/loans"
@@ -31,10 +32,14 @@ func debtPage(host *apphost.Host) func(debtarea.API) router.PageFunc {
 	}
 	var views debt.Views
 	if owing != nil {
-		views.Loans = func(ctx context.Context, rc *router.Context) h.Node { return loans.View(ctx, rc, owing) }
+		views.Loans = func(ctx context.Context, rc *router.Context, onOpening func(*design.Opening)) h.Node {
+			return loans.ViewWith(ctx, rc, owing, onOpening)
+		}
 	}
 	if cards != nil {
-		views.Cards = func(ctx context.Context, rc *router.Context) h.Node { return credit.View(ctx, rc, cards) }
+		views.Cards = func(ctx context.Context, rc *router.Context, onOpening func(*design.Opening)) h.Node {
+			return credit.ViewWith(ctx, rc, cards, onOpening)
+		}
 	}
 	return func(plan debtarea.API) router.PageFunc { return debt.With(plan, views) }
 }
