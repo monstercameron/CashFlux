@@ -79,7 +79,9 @@ func (s service) Closing(ctx context.Context, day time.Time, memberID string) (C
 		if out.Left, err = p.sum(r, left); err != nil {
 			return Closing{}, err
 		}
-		out.Left.Missing = p.missing(unknown)
+		missing := p.missing(unknown)
+		out.OverTotal.Missing = p.missing(append(out.OverTotal.Missing, missing...))
+		out.Left.Missing = p.missing(append(out.Left.Missing, missing...))
 		if err := p.worstFirst(out.Over); err != nil {
 			return Closing{}, err
 		}

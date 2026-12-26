@@ -5,6 +5,7 @@ package budgets
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"slices"
 	"time"
 
@@ -54,7 +55,10 @@ func (p picture) spending(page *Page) error {
 			planCodes = append(planCodes, v.Budget.Limit.Currency)
 		}
 	}
-	planned, _, _ := budgetview.WindowPlan(plans, p.from, p.to, p.rates)
+	planned, _, planIssues := budgetview.WindowPlan(plans, p.from, p.to, p.rates)
+	if err := nonRateIssueErr(planIssues); err != nil {
+		return err
+	}
 	page.Planned = kernel.Total{Amount: money.New(planned, p.base), Missing: p.missing(planCodes)}
 
 	until := budgeting.UnbudgetedCutoffEnd(p.from, p.to, p.now)
@@ -88,6 +92,12 @@ func (p picture) spending(page *Page) error {
 		Ledger: p.ratedMonth, Categories: p.figures.Categories, Statuses: plans,
 		Start: p.from, End: p.to, Now: dateutil.WallClockUTC(p.now), Rates: p.rates, Base: p.base,
 	})
+	if !spent.Known {
+		return issueErr(spent.Issues, "sum selected-period budget spending")
+	}
+	if err := nonRateIssueErr(spent.Issues); err != nil {
+		return err
+	}
 	page.Spent = kernel.Total{Amount: spent.Amount, Missing: p.missing(spentCodes)}
 	rest, err := budgeting.ComputeUnbudgeted(p.inPlan, p.figures.Categories, p.ratedMonth, p.from, until, p.rates)
 	if err != nil {
@@ -216,7 +226,8 @@ func (p picture) savings(r kernel.Reader, page *Page) error {
 	if err != nil {
 		return err
 	}
-	var saved, funds, carried []money.Money
+	var saved, carried []money.Money
+	var savedMissing []string
 	for _, a := range budgetview.SavingsAccounts(accounts, allGoals, p.member, p.day, p.base, p.rates) {
 		row := SavingsAccount{
 			ID: a.AccountID, Name: a.Name, Type: a.Type, Monthly: money.New(a.Monthly, a.Currency),
@@ -231,7 +242,14 @@ func (p picture) savings(r kernel.Reader, page *Page) error {
 	}
 	for _, v := range p.views {
 		carried = append(carried, money.New(v.PooledRollover, p.base))
-		if v.Budget.IsSaving() && v.Status.Base.Currency != "" {
+		if !v.Budget.IsSaving() {
+			continue
+		}
+		if !v.Valid {
+			savedMissing = append(savedMissing, p.unratedIn(v)...)
+			continue
+		}
+		if v.Status.Base.Currency != "" {
 			monthly, err := budgeting.PeriodEquivalent(v.Status.Base, v.Budget.Period, domain.PeriodMonthly)
 			if err != nil {
 				return err
@@ -239,20 +257,18 @@ func (p picture) savings(r kernel.Reader, page *Page) error {
 			saved = append(saved, monthly)
 		}
 	}
-	for _, goal := range allGoals {
-		if !goal.IsSinkingFund || goal.Archived {
-			continue
-		}
-		if need := goals.EvaluateGoal(goal, goals.TaskSummary{}, p.rates, p.now); need.Err == nil && need.HasMonthlyNeeded {
-			funds = append(funds, need.MonthlyNeeded)
-		}
+	funds, fundsMissing, err := p.sinkingFundNeeds(allGoals)
+	if err != nil {
+		return err
 	}
 	if page.Saved, err = p.sum(r, saved); err != nil {
 		return err
 	}
+	page.Saved.Missing = p.missing(append(page.Saved.Missing, savedMissing...))
 	if page.Funds, err = p.sum(r, funds); err != nil {
 		return err
 	}
+	page.Funds.Missing = p.missing(append(page.Funds.Missing, fundsMissing...))
 	if page.CarriedIn, err = p.sum(r, carried); err != nil {
 		return err
 	}
@@ -261,6 +277,30 @@ func (p picture) savings(r kernel.Reader, page *Page) error {
 	}
 	page.Funds.Amount, err = p.scaled(page.Funds.Amount)
 	return err
+}
+
+func (p picture) sinkingFundNeeds(allGoals []domain.Goal) (funds []money.Money, missing []string, err error) {
+	for _, goal := range allGoals {
+		if !goal.IsSinkingFund || goal.Archived {
+			continue
+		}
+		need := goals.EvaluateGoal(goal, goals.TaskSummary{}, p.rates, p.now)
+		if need.Err != nil {
+			if !isRateErr(need.Err) {
+				return nil, nil, need.Err
+			}
+			if len(need.Coverage.UnavailableCurrencies) > 0 {
+				missing = append(missing, need.Coverage.UnavailableCurrencies...)
+			} else if goal.TargetAmount.Currency != "" {
+				missing = append(missing, goal.TargetAmount.Currency)
+			}
+			continue
+		}
+		if need.HasMonthlyNeeded {
+			funds = append(funds, need.MonthlyNeeded)
+		}
+	}
+	return funds, missing, nil
 }
 
 // sum adds amounts up, naming the currencies it could not convert.
@@ -351,4 +391,26 @@ func unassigned(page *Page) error {
 	}
 	page.Unassigned = &free
 	return nil
+}
+
+func isRateErr(err error) bool {
+	return errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate)
+}
+
+func nonRateIssueErr(issues []budgeting.ViewIssue) error {
+	for _, issue := range issues {
+		if issue.Err != nil && !isRateErr(issue.Err) {
+			return issue.Err
+		}
+	}
+	return nil
+}
+
+func issueErr(issues []budgeting.ViewIssue, fallback string) error {
+	for _, issue := range issues {
+		if issue.Err != nil {
+			return issue.Err
+		}
+	}
+	return fmt.Errorf("%s", fallback)
 }

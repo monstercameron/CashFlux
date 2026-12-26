@@ -6,7 +6,9 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"maps"
+	"math"
 	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
@@ -186,6 +188,12 @@ func share(out *CoverOffer, needs []need, code string, few bool) error {
 		}
 	}
 	missing := total
+	var maxFree int64
+	for i := range out.Sources {
+		if s := &out.Sources[i]; s.Free.Currency == code && s.Chosen && s.Free.Amount > maxFree {
+			maxFree = s.Free.Amount
+		}
+	}
 	var inputs []budgeting.CoverSplitInput
 	for i := range out.Sources {
 		s := &out.Sources[i]
@@ -193,11 +201,14 @@ func share(out *CoverOffer, needs []need, code string, few bool) error {
 			continue
 		}
 		if s.Chosen = s.Chosen && s.Free.IsPositive() && (!few || missing > 0); s.Chosen {
-			inputs = append(inputs, budgeting.CoverSplitInput{ID: s.ID, Cap: s.Free.Amount, Weight: int(s.Free.Amount)})
+			inputs = append(inputs, budgeting.CoverSplitInput{ID: s.ID, Cap: s.Free.Amount, Weight: coverWeight(s.Free.Amount, maxFree)})
 			missing -= min(missing, s.Free.Amount)
 		}
 	}
 	split, _ := budgeting.CoverSplit(total, inputs)
+	if len(inputs) > 0 && total > 0 && split == nil {
+		return fmt.Errorf("cover split failed for %s", code)
+	}
 	gives := make([]int64, len(inputs))
 	for i, input := range inputs {
 		gives[i] = split[input.ID]
@@ -229,7 +240,11 @@ func (p picture) addUp(r kernel.Reader, needs []need, out *CoverOffer) error {
 	for _, move := range out.Moves {
 		sum := move.FromNext
 		for _, amount := range move.From {
-			sum = money.New(sum.Amount+amount.Amount, amount.Currency) // Never more than the budget needs.
+			var err error
+			if sum.Amount, err = money.Add(sum.Amount, amount.Amount); err != nil {
+				return err
+			}
+			sum.Currency = amount.Currency
 		}
 		brings[move.ToID] = sum
 	}
@@ -251,6 +266,21 @@ func (p picture) addUp(r kernel.Reader, needs []need, out *CoverOffer) error {
 	}
 	out.Short, err = p.sumOwn(r, short)
 	return err
+}
+
+// coverWeight scales a minor-unit balance into a positive int weight without 32-bit overflow.
+func coverWeight(amount, maxFree int64) int {
+	if amount <= 0 {
+		return 1
+	}
+	for maxFree > math.MaxInt {
+		maxFree >>= 1
+		amount >>= 1
+	}
+	if amount <= 0 {
+		return 1
+	}
+	return int(amount)
 }
 
 // sumOwn adds amounts up in their own currency when they share one, otherwise in the base currency.

@@ -238,6 +238,9 @@ func leftoverRoom(r kernel.Reader, in calendar, goalID string, all []domain.Goal
 	if errors.Is(err, goals.ErrNoAccount) {
 		return earmarking{}, none, nil
 	}
+	if err != nil {
+		return earmarking{}, none, err
+	}
 	transactions, err := kernel.List(r, kernel.Transactions)
 	if err != nil {
 		return earmarking{}, none, err
@@ -382,6 +385,11 @@ func leftoverContributionID(month time.Time, memberID string) string {
 
 func (s service) SkipLeftover(ctx context.Context, memberID string, month time.Time) (kernel.Receipt, error) {
 	return s.do(ctx, "budgets.skipLeftover", func(tx *kernel.Tx) error {
+		if month.IsZero() {
+			var problems kernel.Problems
+			problems.Add("month", ProblemMonths)
+			return problems.Err()
+		}
 		return setHandledMonth(tx, memberID, month)
 	})
 }

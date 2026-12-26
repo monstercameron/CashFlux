@@ -3,6 +3,7 @@
 package budgets
 
 import (
+	"slices"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
@@ -58,6 +59,7 @@ func (p picture) whole(r kernel.Reader, page Page) (*Whole, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Floor division so the daily guidance never exceeds what is actually left.
 	out.PerDay = money.New(max(free.Amount, 0)/int64(out.DaysLeft+1), p.base)
 	if !out.Lasts {
 		out.RunsOut, err = p.runsOut(*out, pace, open)
@@ -75,7 +77,10 @@ func (p picture) missingBills(v budgeting.ViewBudget) []string {
 // wholeLimit is what the budgets allow in the days in view: their plan, what was raised, and what was
 // carried into the first period of each. What a later period carries in is part of an earlier limit.
 func (p picture) wholeLimit(r kernel.Reader, plans []budgeting.Status) (kernel.Total, error) {
-	planned, _, _ := budgetview.WindowPlan(plans, p.from, p.to, p.rates)
+	planned, _, planIssues := budgetview.WindowPlan(plans, p.from, p.to, p.rates)
+	if err := nonRateIssueErr(planIssues); err != nil {
+		return kernel.Total{}, err
+	}
 	amounts := []money.Money{money.New(planned, p.base)}
 	in := p.figures
 	in.ShowPrior, in.Period.Anchor = false, p.from
@@ -162,10 +167,17 @@ func (p picture) asOne(plans []budgeting.Status, limit money.Money) (domain.Budg
 // still open.
 func (p picture) spendWhole(out *Whole, plans []budgeting.Status, all domain.Budget, posted []domain.Transaction) (budgeting.Pace, []budgeting.CommittedItem, error) {
 	none := budgeting.Pace{}
-	spent := budgetview.PrepareSummarySpending(budgetview.SummarySpendingInput{
+	spentRes := budgetview.PrepareSummarySpending(budgetview.SummarySpendingInput{
 		Ledger: posted, Categories: p.figures.Categories, Statuses: plans,
 		Start: p.from, End: p.to, Now: dateutil.WallClockUTC(p.now), Rates: p.rates, Base: p.base,
-	}).Amount
+	})
+	if !spentRes.Known {
+		return none, nil, issueErr(spentRes.Issues, "sum selected-period budget spending")
+	}
+	if err := nonRateIssueErr(spentRes.Issues); err != nil {
+		return none, nil, err
+	}
+	spent := spentRes.Amount
 	landed, _, err := budgeting.SmoothingLandingItemsWithRates(all, p.figures.Recurring, posted, p.from, p.to, p.rates)
 	if err != nil {
 		return none, nil, err
@@ -218,11 +230,18 @@ func (p picture) runsOut(whole Whole, pace budgeting.Pace, open []budgeting.Comm
 				continue
 			}
 			left := smoothing.OccurrencesIn(items[bill.RecurringID], bill.Due, p.to)
-			for _, due := range left {
+			if len(left) == 0 {
+				continue
+			}
+			parts, err := money.Allocate(bill.Amount.Amount, slices.Repeat([]int64{1}, len(left)))
+			if err != nil {
+				return time.Time{}, err
+			}
+			for i, due := range left {
 				if !dateutil.InRange(due, since, next) {
 					continue
 				}
-				if bills, err = bills.Add(money.New(bill.Amount.Amount/int64(len(left)), p.base)); err != nil {
+				if bills, err = bills.Add(money.New(parts[i], p.base)); err != nil {
 					return time.Time{}, err
 				}
 			}

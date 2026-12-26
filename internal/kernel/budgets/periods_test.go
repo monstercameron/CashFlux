@@ -66,44 +66,50 @@ func TestChangesInTheMonthABudgetBegan(t *testing.T) {
 	}
 	for name, tt := range map[string]struct {
 		do         func(*testing.T, budgets.API, kernel.Stamp) error
+		today      time.Time
 		march, may int64
 	}{
 		"raise": {func(t *testing.T, api budgets.API, stamp kernel.Stamp) error {
 			_, err := api.Raise(t.Context(), budgets.Raise{ID: "food", Stamp: stamp, Day: march, Amount: usd(3000)})
 			return err
-		}, 13000, 10000},
+		}, time.Time{}, 13000, 10000},
 		"raise for good": {func(t *testing.T, api budgets.API, stamp kernel.Stamp) error {
 			_, err := api.Raise(t.Context(), budgets.Raise{ID: "food", Stamp: stamp, Day: march, Amount: usd(3000), ForGood: true})
 			return err
-		}, 13000, 13000},
+		}, time.Time{}, 13000, 13000},
 		"release": {func(t *testing.T, api budgets.API, stamp kernel.Stamp) error {
 			_, err := api.Release(t.Context(), "food", stamp, march)
 			return err
-		}, 4000, 10000},
+		}, date(time.March, 28), 4000, 10000},
 		"adjust all": {func(t *testing.T, api budgets.API, stamp kernel.Stamp) error {
 			_, err := api.AdjustAll(t.Context(), budgets.Adjustment{Day: march, Hundredths: 1000, Stamps: map[string]kernel.Stamp{"food": stamp}})
 			return err
-		}, 11000, 10000},
+		}, time.Time{}, 11000, 10000},
 		"plan": {func(t *testing.T, api budgets.API, stamp kernel.Stamp) error {
 			_, err := api.SavePlan(t.Context(), budgets.Plan{Day: march, Changes: []budgets.Change{{ID: "food", Stamp: stamp, Amount: usd(12000)}}})
 			return err
-		}, 12000, 12000},
-		"edit":   {edit(func(f *budgets.Form) { f.Amount = usd(12000) }), 12000, 12000},
-		"rename": {edit(func(f *budgets.Form) { f.Name = "Groceries" }), 10000, 10000},
-		"period": {edit(func(f *budgets.Form) { f.Period = budgets.Monthly }), 10000, 10000},
+		}, time.Time{}, 12000, 12000},
+		"edit":   {edit(func(f *budgets.Form) { f.Amount = usd(12000) }), time.Time{}, 12000, 12000},
+		"rename": {edit(func(f *budgets.Form) { f.Name = "Groceries" }), time.Time{}, 10000, 10000},
+		"period": {edit(func(f *budgets.Form) { f.Period = budgets.Monthly }), time.Time{}, 10000, 10000},
 	} {
 		t.Run(name, func(t *testing.T) {
 			food := limit("food", 10000)
 			food.Period, food.EffectiveFrom = domain.PeriodSemimonthly, date(time.March, 16)
 			f, api := small(t, food)
 			kerneltest.Seed(t, f, kernel.Transactions, spend("1", "food", date(3, 25), 4000))
-			f.Clock.Set(date(time.May, 10))
+			if !tt.today.IsZero() {
+				f.Clock.Set(tt.today)
+			} else {
+				f.Clock.Set(date(time.May, 10))
+			}
 			if err := tt.do(t, api, form(t, api, "food", march).Stamp); err != nil {
 				t.Fatal(err)
 			}
 			if l := line(t, page(t, api, budgets.View{From: march, To: date(time.March, 31)}), "food"); l.Limit.Amount != tt.march {
 				t.Errorf("March has %v, want %d", l.Limit, tt.march)
 			}
+			f.Clock.Set(date(time.May, 10))
 			if l := line(t, page(t, api, budgets.View{}), "food"); l.Limit.Amount != tt.may {
 				t.Errorf("May has %v, want %d", l.Limit, tt.may)
 			}

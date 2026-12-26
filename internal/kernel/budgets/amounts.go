@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -208,7 +209,7 @@ func (s service) Release(ctx context.Context, id string, stamp kernel.Stamp, day
 		switch {
 		case !view.Valid:
 			problems.Add("", ProblemUnavailable, b.Name)
-		case b.IsSaving() || !view.Status.Remaining.IsPositive():
+		case b.IsSaving() || !view.Status.Remaining.IsPositive() || !dateutil.DayStart(in.now).Before(view.End):
 			problems.Add("", ProblemNothingLeft)
 		}
 		if err := problems.Err(); err != nil {

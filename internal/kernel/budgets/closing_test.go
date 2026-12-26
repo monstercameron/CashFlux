@@ -41,7 +41,7 @@ func TestClosing(t *testing.T) {
 	want := budgets.Closing{
 		Month: date(2, 1), Next: date(3, 1), Ended: true,
 		Over:      []budgets.BudgetAmount{{ID: "fun", Name: "fun", Amount: usd(700)}, {ID: "paris", Name: "paris", Amount: money.New(200, "EUR")}, {ID: "food", Name: "food", Amount: usd(200)}},
-		OverTotal: total(1300), // $7 + $2 + EUR 2 (at 2:1 rate = $4)
+		OverTotal: kernel.Total{Amount: usd(1300), Missing: []string{"PLN"}}, // $7 + $2 + EUR 2 (at 2:1 rate = $4)
 		Left:      kernel.Total{Amount: usd(5000), Missing: []string{"PLN"}}, Raises: []budgets.BudgetAmount{{ID: "food", Name: "food", Amount: usd(100)}},
 		Received: total(300000), Income: total(300000),
 	}

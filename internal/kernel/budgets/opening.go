@@ -105,7 +105,7 @@ func (p picture) opening(r kernel.Reader, page *Page) error {
 		out.Case, out.Left.Missing = NoRates, p.missing(unknown)
 		return nil
 	case spending == 0:
-		return p.openSaving(r, page)
+		return p.openSaving(r, page, unknown)
 	case page.Phase == Future:
 		return p.openNext(r, page)
 	case page.Phase == Past:
@@ -141,20 +141,27 @@ func (p picture) openFlex(page *Page) {
 	}
 }
 
-func (p picture) openSaving(r kernel.Reader, page *Page) error {
+func (p picture) openSaving(r kernel.Reader, page *Page, unknown []string) error {
 	var saved, of []money.Money
 	for _, line := range page.Budgets {
-		if line.Standing != Unknown {
-			saved, of = append(saved, line.Spent), append(of, line.Limit)
+		if line.Standing == Unknown {
+			unknown = append(unknown, line.Missing...)
+			continue
 		}
+		saved, of = append(saved, line.Spent), append(of, line.Limit)
 	}
 	page.Opening.Case = OnlySaving
 	var err error
 	if page.Opening.Amount, err = p.sum(r, saved); err != nil {
 		return err
 	}
-	page.Opening.Of, err = p.sum(r, of)
-	return err
+	if page.Opening.Of, err = p.sum(r, of); err != nil {
+		return err
+	}
+	missing := p.missing(unknown)
+	page.Opening.Amount.Missing = p.missing(append(page.Opening.Amount.Missing, missing...))
+	page.Opening.Of.Missing = p.missing(append(page.Opening.Of.Missing, missing...))
+	return nil
 }
 
 // openNext compares the plan of a period ahead with the income that is expected.
@@ -168,6 +175,9 @@ func (p picture) openNext(r kernel.Reader, page *Page) error {
 		return err
 	}
 	switch {
+	case !out.Amount.Complete() || !out.Of.Complete():
+		missing := p.missing(slices.Concat(out.Amount.Missing, out.Of.Missing))
+		out.Case, out.Amount, out.Of = NextPlain, page.Planned, kernel.Total{Amount: money.Zero(p.base), Missing: missing}
 	case !out.Of.Amount.IsPositive():
 		out.Case, out.Amount, out.Of = NextPlain, page.Planned, kernel.Total{Amount: money.Zero(p.base)}
 	case out.Amount.Amount.Amount > out.Of.Amount.Amount:
@@ -211,6 +221,7 @@ func (p picture) openPast(r kernel.Reader, page *Page, unknown []string) error {
 		if total.Amount, err = page.Planned.Amount.Sub(page.Spent.Amount); err != nil {
 			return err
 		}
+		unknown = append(unknown, slices.Concat(page.Planned.Missing, page.Spent.Missing)...)
 	}
 	total.Missing = p.missing(append(unknown, total.Missing...))
 	page.Opening.Case = PastFine

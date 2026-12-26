@@ -1,3 +1,11 @@
+## 2026-12-26 — Harden Budgets kernel money integrity, missing-FX propagation, and command guards
+
+Addressed all Batch A ADR 0002 & kernel correctness findings in `internal/kernel/budgets/`:
+- Checked `WindowPlan` and `PrepareSummarySpending` issues/completeness in `totals.go` and `whole.go` so overflows and non-FX errors propagate instead of returning silent zeroes.
+- Propagated unrated currencies (`Total.Missing`) into `Saved.Missing`, `Funds.Missing`, `Opening` (`openSaving`, `openNext` staying `NextPlain`, `openPast`), and `Closing.OverTotal.Missing`, and prevented `StartSplit` from splitting partial income when missing FX exists.
+- Replaced truncating integer division in `runsOut` (`whole.go`) with `money.Allocate`, replaced unchecked addition in `offer.go` with `money.Add`, scaled `CoverSplit` weights safely against 32-bit truncation, guarded `Release` against past periods (`ProblemNothingLeft`), preserved non-`ErrNoAccount` errors in `leftoverRoom`, and rejected zero months in `SkipLeftover`.
+- Added regression tests in `integrity_fixes_test.go` and `integrity_whitebox_test.go`; verified with `gofmt`, `go vet`, and `go test -p 2 -count=1 ./internal/kernel/budgets/... ./internal/webui/pages/budgets/...`.
+
 ## 2026-12-26 — Fix day-strip initial label, receipt thumbnail accessible name, and Bulk Change select placeholder
 
 Fixed three defects caught during full manual browser testing of `/transactions`:

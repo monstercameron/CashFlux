@@ -286,8 +286,11 @@ func (p *planner) add(row planRow, bills, covers map[string]bool, problems *kern
 		return err
 	}
 	from := p.spentIn()
-	if spent, err := budgeting.SpentRollup(row.budget, *p.figures.Ledger, from, dateutil.AddMonths(from, 1), p.rates, covers); err == nil {
+	spent, err := budgeting.SpentRollup(row.budget, *p.figures.Ledger, from, dateutil.AddMonths(from, 1), p.rates, covers)
+	if err == nil {
 		row.Spent = &spent
+	} else if !isRateErr(err) {
+		return err
 	}
 	row.Amount = row.Current
 	if kept, ok := p.ask.Kept[row.ID]; ok {
@@ -396,7 +399,7 @@ func (p *planner) start() error {
 	if err != nil {
 		return err
 	}
-	if p.ask.Start == StartSplit && income.IsPositive() {
+	if p.ask.Start == StartSplit && p.page.Income.Complete() && p.page.CarriedIn.Complete() && income.IsPositive() {
 		return p.split(income.Amount)
 	}
 	return nil
