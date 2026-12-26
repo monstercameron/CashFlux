@@ -2548,7 +2548,7 @@
 		"web.debt.one.rate": "Tipo de interés al año",
 		"web.debt.one.why": "Fuera del plan",
 		"web.debt.one.years": "Año a año",
-		"web.debt.order": "Adónde va lo extra",
+		"web.debt.order": "Adónde va primero el dinero extra",
 		"web.debt.order.balance": "Primero la deuda más pequeña",
 		"web.debt.order.legend": "Qué deuda va primero",
 		"web.debt.order.never": "No se paga nunca",
@@ -4674,6 +4674,7 @@
 		"web.investments.sum.yours.yearly": "Contando los días en que entró y salió dinero, las tuyas rindieron un {percent} % al año desde {day}.",
 		"web.investments.targets": "Objetivos",
 		"web.investments.targets.remove": "Quitar objetivos",
+		"web.investments.targets.percentRange": "Introduce un porcentaje entre 0 y 100.",
 		"web.investments.targets.removed": "Objetivos quitados",
 		"web.investments.targets.save": "Guardar objetivos",
 		"web.investments.targets.saved": "Objetivos guardados",
@@ -5651,8 +5652,10 @@
 		"web.recurring.fact.noRate": "Sin tipo de cambio",
 		"web.recurring.fact.often": "{amount} {often}",
 		"web.recurring.fact.other": "Se cobra en {account}",
+		"web.recurring.fact.into": "Ingresa en {account}",
 		"web.recurring.fact.over": "{amount} más de lo esperado",
 		"web.recurring.fact.paid": "Pagado",
+		"web.recurring.fact.paidDue": "Pagado (vencía {day})",
 		"web.recurring.fact.paidOn": "Pagado {day}",
 		"web.recurring.fact.rise": "{percent} % más que antes",
 		"web.recurring.fact.skipped": "Omitido {day}",
@@ -6408,6 +6411,8 @@
 		"web.settings.ai.facts.help": "Uno en cada línea, por ejemplo «Ahorramos para una casa».",
 		"web.settings.ai.instructions": "Instrucciones",
 		"web.settings.ai.instructions.help": "Cada respuesta las sigue, por ejemplo «Sé breve».",
+		"web.settings.ai.instructions.set": "Instrucciones configuradas",
+		"web.settings.ai.text.both": "Instrucciones configuradas, {facts}",
 		"web.settings.ai.jev": "Sugerir categorías",
 		"web.settings.ai.jev.help": "Envía lo que el banco escribió sobre un pago y los nombres de tus categorías por el servidor de CashFlux, pero ni importes ni fechas. Cuando Jev no está seguro, te deja elegir a ti.",
 		"web.settings.ai.jev.sends": "Al activarlo, tu clave se envía a TypeSafe para probarla.",
@@ -6556,6 +6561,7 @@
 		"web.settings.backup.open": "Cualquiera que tenga el archivo puede leerlo",
 		"web.settings.backup.passphrase": "Frase de contraseña",
 		"web.settings.backup.passphrase.empty": "Escribe una frase de paso o desactiva la protección.",
+		"web.settings.backup.passphrase.short": "Usa 12 caracteres o más.",
 		"web.settings.backup.passphrase.help": "12 caracteres o más. Nadie puede recuperarla por ti.",
 		"web.settings.backup.protect": "Protegerla con una frase de contraseña",
 		"web.settings.backup.protect.help": "Sin ella, cualquiera que tenga el archivo puede leerlo.",
@@ -9563,8 +9569,8 @@
 			"other": "{count} metas"
 		},
 		"web.goals.need.shared": {
-			"one": "Tus metas piden {amount} al mes, y un mes normal deja {free}. A {count} de ellas no le alcanza.",
-			"other": "Tus metas piden {amount} al mes, y un mes normal deja {free}. A {count} de ellas no les alcanza."
+			"one": "A {count} meta no le alcanza: un mes normal deja {free}.",
+			"other": "A {count} metas no les alcanza: un mes normal deja {free}."
 		},
 		"web.goals.need.unrated": {
 			"one": "No hay tipo de cambio para {currencies}, así que {count} meta no cuenta.",

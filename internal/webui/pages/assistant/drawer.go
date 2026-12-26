@@ -77,8 +77,11 @@ func (p *page) rename(ctx context.Context) h.Node {
 	return design.Load(ctx, design.LoadOpts[talk]{Data: p.talk, Lines: 3, View: func(ctx context.Context, get rx.Getter[talk]) h.Node {
 		return h.Key(func(t *rx.Track) string { return get(t).ID }, func(ctx context.Context, _ string) h.Node {
 			now := get(rx.Untracked())
-			if now.gone || now.ID == "" || !now.CanEdit || now.Kept || now.id != p.rc.PeekQuery(design.OpenKey) {
+			if now.gone || now.ID == "" || now.Kept || now.id != p.rc.PeekQuery(design.OpenKey) {
 				return design.Gone(ctx, p.closePanel)
+			}
+			if !now.CanEdit {
+				return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx)})
 			}
 			return design.Editor(ctx, design.EditorOpts[assistant.Title]{
 				Initial: assistant.Title{ConversationID: now.ID, Title: now.Title, Stamp: now.Stamp}, Fields: titleField, Close: p.closePanel,

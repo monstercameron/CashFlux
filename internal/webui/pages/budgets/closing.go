@@ -132,26 +132,12 @@ func (p *plan) closeOver(ctx context.Context, open rx.Getter[record]) h.Node {
 }
 
 func (p *plan) closeLeft(ctx context.Context, open rx.Getter[record]) h.Node {
-	text := func(t *rx.Track) string {
-		now := open(t)
-		out := i18n.T(ctx, "web.budgets.close.leftText", i18n.Str("amount", design.AmountText(now.closing.Left.Amount)))
-		if !now.closing.Left.Complete() {
-			out += " " + i18n.T(ctx, "web.budgets.answer.partial", i18n.Str("currencies", joinWords(ctx, now.closing.Left.Missing)))
-		}
-		switch {
-		case now.leftover.CarriedAsPool:
-			return out + " " + i18n.T(ctx, "web.budgets.close.pool")
-		case !now.closing.Ended:
-			return out + " " + i18n.T(ctx, "web.budgets.close.wait", i18n.Str("month", design.Month(now.closing.Month)))
-		}
-		return out
-	}
 	// Only the month that ended last can still give what it left to a goal.
 	decides := func(t *rx.Track) bool {
 		now := open(t)
 		return now.closing.Ended && !now.leftover.CarriedAsPool && now.leftover.Month.Equal(now.closing.Month)
 	}
-	text = func(t *rx.Track) string {
+	text := func(t *rx.Track) string {
 		now := open(t)
 		out := i18n.T(ctx, "web.budgets.close.leftText", i18n.Str("amount", design.AmountText(now.closing.Left.Amount)))
 		if !now.closing.Left.Complete() {

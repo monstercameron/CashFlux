@@ -72,9 +72,10 @@ var recordWords = map[string]string{
 	"web.investments.income.save":  "Record dividend",
 	"web.investments.income.saved": "Dividend recorded",
 
-	"web.investments.targets.says":    "Say how you want your money divided, in percent. CashFlux buys and sells nothing. It only shows the difference.",
-	"web.investments.targets.save":    "Save targets",
-	"web.investments.targets.saved":   "Targets saved",
-	"web.investments.targets.remove":  "Remove targets",
-	"web.investments.targets.removed": "Targets removed",
+	"web.investments.targets.says":         "Say how you want your money divided, in percent. CashFlux buys and sells nothing. It only shows the difference.",
+	"web.investments.targets.save":         "Save targets",
+	"web.investments.targets.saved":        "Targets saved",
+	"web.investments.targets.remove":       "Remove targets",
+	"web.investments.targets.removed":      "Targets removed",
+	"web.investments.targets.percentRange": "Enter a percentage between 0 and 100.",
 }

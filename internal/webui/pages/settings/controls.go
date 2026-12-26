@@ -101,9 +101,23 @@ func ofDevice[T any](command func(context.Context, T) error) func(context.Contex
 	return func(ctx context.Context, want T) (kernel.Receipt, error) { return kernel.Receipt{}, command(ctx, want) }
 }
 
+type headingLevelKey struct{}
+
+// withHeadingLevel sets the heading level used by panel and controls inside a Settings topic body.
+func withHeadingLevel(ctx context.Context, level int) context.Context {
+	return context.WithValue(ctx, headingLevelKey{}, level)
+}
+
+func topicHeadingLevel(ctx context.Context) int {
+	if level, ok := ctx.Value(headingLevelKey{}).(int); ok && level > 0 {
+		return level
+	}
+	return 3
+}
+
 // panel is a part of a section with controls.
 func panel(ctx context.Context, title kit.Text, parts ...func(context.Context) h.Node) h.Node {
-	return design.Panel(ctx, widgets.PanelOpts{Title: title, HeadingLevel: 3, Body: func(ctx context.Context) h.Node {
+	return design.Panel(ctx, widgets.PanelOpts{Title: title, HeadingLevel: topicHeadingLevel(ctx), Body: func(ctx context.Context) h.Node {
 		return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapLG, Items: parts})
 	}})
 }
@@ -171,7 +185,7 @@ func controls(ctx context.Context, title kit.Text, all ...control) h.Node {
 			}},
 			design.Setting{ID: id, Label: label, When: shown(false), Reading: func(t *rx.Track) string { return c.reading(ctx, t) }})
 	}
-	return design.SettingList(ctx, title, lines...)
+	return design.SettingListAt(ctx, topicHeadingLevel(ctx), title, lines...)
 }
 
 // pick is a choice of a few values.

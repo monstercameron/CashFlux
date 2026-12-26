@@ -37,10 +37,10 @@ func (p *page) lists(ctx context.Context, now rx.Getter[categories.Page]) h.Node
 }
 
 func (p *page) noMatch(ctx context.Context) h.Node {
-	return design.EmptyState(ctx, widgets.EmptyOpts{
+	return h.Div(h.Role("status"), h.Aria("live", "polite"), design.EmptyState(ctx, widgets.EmptyOpts{
 		Compact: true, HeadingLevel: 2, Title: kit.Msg("web.categories.none.title"),
 		Actions: []widgets.Action{{ID: "clear", Label: kit.Msg("web.categories.none.clear"), Variant: kit.Secondary, OnClick: func() { design.ClearFilters(p.rc, nil) }}},
-	})
+	}))
 }
 
 var orderNames = map[categories.By]string{categories.ByAmount: "web.categories.by.amount", categories.ByName: "web.categories.by.name"}

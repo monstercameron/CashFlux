@@ -56,6 +56,8 @@ type report struct {
 	shown *rx.Signal[int]
 	// moved says that the person went to another picture of the flow.
 	moved bool
+	// lastReasons keeps the last loaded reasons section so Show by / order controls stay mounted on reload.
+	lastReasons reports.Page
 	// change saves and forgets views. remember keeps the time shown for the next visit.
 	change, remember *design.Command
 }
@@ -64,6 +66,7 @@ type report struct {
 func Page(area reports.API) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
 		phone := observers.MatchMedia(ctx, ds.BelowMD)
+		root := &h.ElRef{}
 		// Alternate an h.IfElse branch instead of h.Key so GoWebFrameWerks v1.23.1 does not
 		// fall back and double-render reportPage's h.Fragment root (see internal/webui/mount.go).
 		var (
@@ -78,8 +81,16 @@ func Page(area reports.API) router.PageFunc {
 				return parity
 			}
 			if next != curView {
+				prev := curView
 				curView = next
 				parity = !parity
+				if prev == paperView && next == "" {
+					rx.AfterCommit(ctx, func() {
+						if h1 := root.Find("h1"); h1 != nil && h1.IsConnected() {
+							h1.Focus()
+						}
+					})
+				}
 			}
 			return parity
 		}
@@ -92,7 +103,7 @@ func Page(area reports.API) router.PageFunc {
 			}
 			return reportPage(ctx, rc, area, phone)
 		}
-		return h.IfElse(when, branch, branch)
+		return h.Div(h.Ref(root), h.IfElse(when, branch, branch))
 	}
 }
 
@@ -179,6 +190,27 @@ func (r *report) reasonsReady(t *rx.Track) bool {
 	return ok
 }
 
+func (r *report) reasonsLoaded(t *rx.Track) bool {
+	if r.reasonsReady(t) {
+		return true
+	}
+	return r.lastReasons.Version != 0
+}
+
+func (r *report) reasonsPage(t *rx.Track) reports.Page {
+	if part, ok := r.sectionReady(r.reasonsData, t); ok {
+		r.lastReasons = part
+		return r.merged(t)
+	}
+	if r.lastReasons.Version != 0 {
+		out := r.merged(t)
+		out.Ways = r.lastReasons.Ways
+		out.Before = r.lastReasons.Before
+		return out
+	}
+	return r.merged(t)
+}
+
 func (r *report) chartReady(t *rx.Track) bool {
 	_, ok := r.sectionReady(r.chartData, t)
 	return ok
@@ -239,8 +271,8 @@ func (r *report) body(ctx context.Context, page rx.Getter[reports.Page]) h.Node 
 		parts := []func(context.Context) h.Node{
 			func(ctx context.Context) h.Node { return r.flow(ctx, page) },
 			func(ctx context.Context) h.Node {
-				return nearSlot(r.reasonsReady, func() { r.reasonsNear.Set(true) }, 6, func(ctx context.Context) h.Node {
-					return r.reasons(ctx, r.merged)
+				return nearSlot(r.reasonsLoaded, func() { r.reasonsNear.Set(true) }, 6, func(ctx context.Context) h.Node {
+					return r.reasons(ctx, r.reasonsPage)
 				})
 			},
 			func(ctx context.Context) h.Node {

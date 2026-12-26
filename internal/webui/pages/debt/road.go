@@ -103,11 +103,11 @@ func longestTitle(ctx context.Context, plan debt.Plan) string {
 	return longest
 }
 
-// stopsKey identifies the slider stop and chosen amounts so WhatIf refreshes when stops change
-// without remounting the typed amount input beside it.
+// stopsKey identifies the slider stop currency and stop amounts so WhatIf refreshes when stops
+// change without remounting the range input on every arrow press or typed amount.
 func stopsKey(plan debt.Plan) string {
 	var b strings.Builder
-	b.WriteString(decimal(plan.Chosen.Extra))
+	b.WriteString(plan.Minimums.Currency)
 	for _, s := range plan.Stops {
 		b.WriteByte(',')
 		b.WriteString(decimal(s.Extra))
@@ -128,7 +128,12 @@ func (p *plan) trying(ctx context.Context, page rx.Getter[debt.Page], now rx.Get
 							return i18n.T(ctx, "web.debt.more.slider", i18n.Str("minimums", design.AmountText(now(t).Minimums)))
 						}),
 						Format: func(at int) string { return design.FullAmount(stopAt(now(rx.Untracked()), at).Extra) },
-						Says:   func(t *rx.Track) []design.Sentence { return []design.Sentence{outcome(ctx, shown(t))} },
+						Says: func(t *rx.Track) []design.Sentence {
+							if p.invalid.Get(t) {
+								return nil
+							}
+							return []design.Sentence{outcome(ctx, shown(t))}
+						},
 						Settled: func(at int) {
 							if offered := now(rx.Untracked()).Stops; at >= 0 && at < len(offered) {
 								p.invalid.Set(false)

@@ -25,7 +25,9 @@ import (
 
 // EditorOpts parameterises Editor.
 type EditorOpts[T any] struct {
-	Title kit.Text
+	// Title is the heading of the form. HeadingLevel sets the level of FieldHeading rows (4 when unset).
+	Title        kit.Text
+	HeadingLevel int
 	// Initial is the record as the form opens. New records already have their id.
 	Initial T
 	// Fields returns the fields for a form. Editor also calls it for drafts nobody sees.
@@ -82,7 +84,7 @@ func Editor[T any](ctx context.Context, o EditorOpts[T]) h.Node {
 	e := editor{
 		draft: draftFor(model, o.Equal), fields: func() []plainField { return plainFields(o.Fields(model)) },
 		save:     func(ctx context.Context) (kernel.Receipt, error) { return versions.save(ctx, model.Peek()) },
-		question: versions.question, saveLabel: o.SaveLabel, saved: o.Saved,
+		question: versions.question, saveLabel: o.SaveLabel, saved: o.Saved, headingLevel: o.HeadingLevel,
 		remove: o.Remove, removeLabel: o.RemoveLabel, removed: o.Removed, final: o.Final,
 		links: o.Links, answer: o.Answer, saysFirst: o.SaysFirst, history: o.History, actions: o.Actions,
 		closes: o.Close != nil, close: o.Close, giveUp: o.GiveUp, giveUpLabel: o.GiveUpLabel,
@@ -106,6 +108,7 @@ type editor struct {
 	saved, removed                      kit.Text
 	links, actions                      []widgets.Action
 	saysFirst, history, final, closes   bool
+	headingLevel                        int
 	close, giveUp                       func()
 }
 
@@ -133,7 +136,7 @@ func (e editor) draw(ctx context.Context) h.Node {
 	undecidedText := kit.Msg("web.conflict.undecided").Getter(ctx)
 	area, fields := &h.ElRef{}, e.fields()
 	opts := widgets.FormOpts[turn]{
-		Fields: fields, ErrorSummary: true, SubmitLabel: e.saveLabel, CancelLabel: e.giveUpLabel, OnCancel: giveUp,
+		Fields: fields, ErrorSummary: true, HeadingLevel: e.headingLevel, SubmitLabel: e.saveLabel, CancelLabel: e.giveUpLabel, OnCancel: giveUp,
 		StickyActions: e.closes,
 		Busy:          leaving, // until it is gone, or a second press would save twice
 		OnSubmit: func(saving context.Context, _ turn) error {

@@ -158,6 +158,8 @@ var aiCopy = i18n.Catalog{
 		"web.settings.ai.text.saved":        "Saved for the assistant",
 		"web.settings.ai.instructions":      "Instructions",
 		"web.settings.ai.instructions.help": "Every answer follows them, such as “Keep it short”.",
+		"web.settings.ai.instructions.set":  "Instructions set",
+		"web.settings.ai.text.both":         "Instructions set, {facts}",
 		"web.settings.ai.facts":             "Facts to remember",
 		"web.settings.ai.facts.help":        "One on each line, such as “We are saving for a house”.",
 

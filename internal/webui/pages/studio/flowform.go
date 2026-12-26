@@ -5,6 +5,7 @@ package studio
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -220,21 +221,56 @@ func flowFields(model flowModel, form workflows.Form) []flowField {
 	fields := []flowField{
 		design.TextInput(model, widgets.Field{Name: "name", Label: kit.Msg("web.studio.flow.name"), Required: true, MaxLength: 60},
 			func(d draft) string { return d.Name }, func(d *draft, v string) { d.Name = v }),
-		alwaysChoiceInput(model, widgets.Field{Name: "start.kind", Label: kit.Msg("web.studio.flow.when")},
-			func(d draft) string { return string(d.Start.Kind) },
-			func(d *draft, v string) {
-				d.Start.Kind = workflows.StartKind(v)
-				if d.Start.Kind == workflows.StartScheduled && d.Start.Every == "" {
-					d.Start.Every = workflows.Monthly
-				}
-				if d.Start.Kind != workflows.StartTxnAdded && d.Only != nil {
-					if at := slices.IndexFunc(form.Figures, func(f workflows.Compared) bool { return f.Name == d.Only.Name }); at >= 0 && form.Figures[at].OfTransaction {
-						d.Only = nil
-					}
-				}
-			}, options("web.studio.flow.start.", startKinds...)),
+		startKindField(model, form),
 		every, first,
 	}
 	fields = append(fields, onlyFields(model, form)...)
 	return append(fields, actionFields(model, form, actionKinds, mostActions), on)
+}
+
+func startKindField(model flowModel, form workflows.Form) flowField {
+	type draft = workflows.Draft
+	startOpts := options("web.studio.flow.start.", startKinds...)
+	field := widgets.Field{Name: "start.kind", Label: kit.Msg("web.studio.flow.when"), Options: startOpts}
+	field.Render = func(ctx context.Context, b widgets.FieldBinding) h.Node {
+		first := true
+		var prev []workflows.Action
+		rx.WatchSync(ctx, func(t *rx.Track) {
+			actions := model.Value(t).Actions
+			if first {
+				first, prev = false, slices.Clone(actions)
+				return
+			}
+			if !reflect.DeepEqual(actions, prev) {
+				prev = slices.Clone(actions)
+				if !b.Error(rx.Untracked()).Zero() {
+					b.Set(b.Value.Peek())
+				}
+			}
+		})
+		value := rx.New(b.Value.Peek())
+		rx.WatchSync(ctx, func(t *rx.Track) { value.Set(b.Value.Get(t)) })
+		return kit.Select(ctx, kit.SelectOpts{
+			Common:   kit.Common{ID: b.ID, Disabled: b.Disabled, Description: b.Help, Attrs: []h.Item{h.Ref(b.Ref)}},
+			Label:    b.Label,
+			Value:    value,
+			Options:  startOpts,
+			Invalid:  func(t *rx.Track) bool { return !b.Error(t).Zero() },
+			Error:    kit.Fn(func(t *rx.Track) string { return b.Error(t).Getter(ctx)(t) }),
+			OnChange: b.Set,
+		})
+	}
+	return alwaysChoiceInput(model, field,
+		func(d draft) string { return string(d.Start.Kind) },
+		func(d *draft, v string) {
+			d.Start.Kind = workflows.StartKind(v)
+			if d.Start.Kind == workflows.StartScheduled && d.Start.Every == "" {
+				d.Start.Every = workflows.Monthly
+			}
+			if d.Start.Kind != workflows.StartTxnAdded && d.Only != nil {
+				if at := slices.IndexFunc(form.Figures, func(f workflows.Compared) bool { return f.Name == d.Only.Name }); at >= 0 && form.Figures[at].OfTransaction {
+					d.Only = nil
+				}
+			}
+		}, startOpts)
 }

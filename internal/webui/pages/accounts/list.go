@@ -178,6 +178,7 @@ func (p *page) nothing(ctx context.Context, now shape) h.Node {
 	case noMatch:
 		o.Title = kit.Msg("web.accounts.find.none", i18n.Str("text", now.search))
 		o.Actions = []widgets.Action{{ID: "clear", Label: kit.Msg("web.accounts.find.clear"), Variant: kit.Secondary, OnClick: func() { p.put(design.SearchKey, "") }}}
+		return h.Div(h.Role("status"), h.Aria("live", "polite"), design.EmptyState(ctx, o))
 	case nothingOfMember:
 		o.Title = kit.Msg("web.accounts.member.none", i18n.Str("member", now.member))
 		o.Actions = []widgets.Action{{ID: "everyone", Label: kit.Msg("web.accounts.member.all"), Variant: kit.Secondary, OnClick: func() { p.put(design.MemberKey, "") }}}

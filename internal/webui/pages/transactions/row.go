@@ -263,6 +263,9 @@ func (p *ledger) menu(ctx context.Context, row transactions.Row) []widgets.MenuE
 		out = append(out, entry(word, func() { p.open(panel{fileVerb, row.ID}) }))
 	}
 	out = append(out, entry("edit", func() { p.open(panel{editVerb, row.ID}) }))
+	if row.Flow != transactions.Moved && row.CanCategorize {
+		out = append(out, entry("split", func() { p.open(panel{splitVerb, row.ID}) }))
+	}
 	if row.CanAccept {
 		out = append(out, entry("right", func() { p.accept(ctx, row.Ref) }))
 	}

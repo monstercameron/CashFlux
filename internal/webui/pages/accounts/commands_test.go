@@ -132,6 +132,20 @@ func TestMoveFromAnotherPage(t *testing.T) {
 	}
 }
 
+func TestMoveToDebtDeepLinkPreservesAmountAndDefaultsCashSource(t *testing.T) {
+	app, api := household(t, checking(), savings(), sapphire())
+	s := open(t, app, api, "/accounts?open=transfer&to=sapphire&amount=9101.35")
+	if got := s.Field("From").Value(); got != "savings" {
+		t.Errorf("From = %q, want savings", got)
+	}
+	if got := s.Field("To").Value(); got != "sapphire" {
+		t.Errorf("To = %q, want sapphire", got)
+	}
+	if got := s.Field("Amount").Value(); got != "9,101.35" {
+		t.Errorf("Amount = %q, want 9,101.35", got)
+	}
+}
+
 func TestPayACard(t *testing.T) {
 	app, api := household(t, checking(), sapphire())
 	s := open(t, app, api, "/accounts?open=sapphire")

@@ -98,8 +98,8 @@ var answerCopy = i18n.Catalog{
 	Plurals: map[string]i18n.PluralForms{
 		"web.goals.answer.others": {One: "{done} of {count} goal is done.", Other: "{done} of {count} goals are done."},
 		"web.goals.need.shared": {
-			One:   "Your goals ask for {amount} a month, and a usual month leaves {free}. {count} of them comes up short.",
-			Other: "Your goals ask for {amount} a month, and a usual month leaves {free}. {count} of them come up short.",
+			One:   "{count} goal comes up short: a usual month leaves {free}.",
+			Other: "{count} goals come up short: a usual month leaves {free}.",
 		},
 		"web.goals.need.unrated": {
 			One:   "There is no exchange rate for {currencies}, so {count} goal is not counted.",

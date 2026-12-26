@@ -53,7 +53,7 @@ func (p *page) colours(ctx context.Context, now settings.Appearance, close func(
 		return look
 	}
 	return design.Editor(ctx, design.EditorOpts[settings.OwnColours]{
-		Initial: now.Colours, Close: close, SaveLabel: kit.Msg("web.settings.colours.save"), Saved: kit.Msg("web.settings.colours.saved"),
+		Initial: now.Colours, Close: close, HeadingLevel: 3, SaveLabel: kit.Msg("web.settings.colours.save"), Saved: kit.Msg("web.settings.colours.saved"),
 		Fields: func(model *validate.TypedForm[settings.OwnColours]) []widgets.FormField[settings.OwnColours] {
 			out := paletteFields(model, seen, "light", func(own *settings.OwnColours) *settings.Palette { return &own.Light })
 			return append(out, paletteFields(model, seen, "dark", func(own *settings.OwnColours) *settings.Palette { return &own.Dark })...)

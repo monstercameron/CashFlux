@@ -33,6 +33,9 @@ func (x *taxes) drawer(ctx context.Context) h.Node {
 		},
 		Body: func(ctx context.Context, word string, close func()) h.Node {
 			tax := x.data.Peek()
+			if word == openTaxes && !tax.CanEdit && !tax.NoRules {
+				return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx)})
+			}
 			if word != openTaxes || !tax.CanEdit || tax.NoRules {
 				return design.Gone(ctx, close)
 			}

@@ -95,7 +95,7 @@ var pageCopy = i18n.Catalog{
 		"web.debt.more.wrong":    "Enter an amount of zero or more, such as 75 or 51.67.",
 		"web.debt.more.such":     "Such as 75",
 		"web.debt.interest":      "{interest} of the next {monthly} is interest.",
-		"web.debt.order":         "Where the extra goes",
+		"web.debt.order":         "Where extra money goes first",
 		"web.debt.order.legend":  "Which debt comes first",
 		"web.debt.order.rate":    "Highest rate first",
 		"web.debt.order.balance": "Smallest debt first",

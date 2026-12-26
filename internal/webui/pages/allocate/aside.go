@@ -36,7 +36,7 @@ func (p *page) waiting(_ context.Context, now rx.Getter[sheet]) h.Node {
 func (p *page) waitingRow(ctx context.Context, s sheet, w allocation.Waiting) design.Row {
 	since := day(ctx, "day", s, w.Since)
 	row := design.Row{ID: w.ID, Title: w.Name, Total: &kernel.Total{Amount: w.Amount}, Detail: i18n.T(ctx, "web.allocate.wait.since", since)}
-	form := url.Values{design.OpenKey: {"transfer"}, "to": {w.AccountID}, amountKey: {written(w.Amount)}}
+	form := url.Values{design.OpenKey: {"transfer"}, "to": {w.AccountID}, amountKey: {written(w.Amount)}, "extra": {"1"}}
 	if w.FromAccountID != "" {
 		row.Detail = i18n.T(ctx, "web.allocate.wait.from", i18n.Str("account", w.From), since)
 		form.Set(accountKey, w.FromAccountID)

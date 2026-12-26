@@ -29,6 +29,7 @@ type filing struct {
 // with the next one.
 func (p *ledger) categorizing(ctx context.Context, open transactions.Filing) h.Node {
 	saved, moved, ruleID := false, false, kernel.NewID()
+	var formModel *validate.TypedForm[filing]
 	openNow := func(t *rx.Track) transactions.Filing {
 		if loaded, ok := p.opened.Get(t); ok && loaded.panel.verb == fileVerb && loaded.panel.id == open.ID && loaded.err == nil {
 			return loaded.filing
@@ -43,19 +44,7 @@ func (p *ledger) categorizing(ctx context.Context, open transactions.Filing) h.N
 		p.close()
 	}
 	if open.Place > 0 {
-		rx.WatchSync(ctx, func(t *rx.Track) {
-			if saved || moved {
-				return
-			}
-			if loaded, ok := p.opened.Get(t); ok && loaded.panel.verb == fileVerb && loaded.panel.id == open.ID && loaded.err == nil && loaded.filing.Place == 0 {
-				moved = true
-				if loaded.filing.NextID != "" {
-					p.open(panel{fileVerb, loaded.filing.NextID})
-				} else {
-					p.close()
-				}
-			}
-		})
+		p.watchAutoAdvance(ctx, open.ID, &saved, &moved, func() bool { return formModel != nil && formModel.IsDirty(rx.Untracked()) })
 	}
 	start := filing{categoryID: open.CategoryID, same: open.Place > 0 && len(open.Same) > 0}
 	if start.categoryID == "" && open.Suggested != nil {
@@ -82,9 +71,13 @@ func (p *ledger) categorizing(ctx context.Context, open transactions.Filing) h.N
 	if open.NoCategories {
 		links = append(links, startSet())
 	}
+	fields := categorizeFields(ctx, open)
 	editor := design.Editor(ctx, design.EditorOpts[filing]{
 		Actions: others, Links: links,
-		Fields: categorizeFields(ctx, open), Initial: start, Close: next, Equal: func(a, b filing) bool { return a == b },
+		Fields: func(m *validate.TypedForm[filing]) []widgets.FormField[filing] {
+			formModel = m
+			return fields(m)
+		}, Initial: start, Close: next, Equal: func(a, b filing) bool { return a == b },
 		SaveLabel: kit.Msg("web.transactions.file.save"), Saved: kit.Msg("web.transactions.did.filed"),
 		Save: func(ctx context.Context, f filing) (kernel.Receipt, error) {
 			cur := openNow(rx.Untracked())
@@ -159,6 +152,22 @@ func categorizeFields(ctx context.Context, open transactions.Filing) func(*valid
 		}
 		return out
 	}
+}
+
+func (p *ledger) watchAutoAdvance(ctx context.Context, id string, saved, moved *bool, dirty func() bool) {
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		if *saved || *moved || dirty() {
+			return
+		}
+		if loaded, ok := p.opened.Get(t); ok && loaded.panel.verb == fileVerb && loaded.panel.id == id && loaded.err == nil && loaded.filing.Place == 0 {
+			*moved = true
+			if loaded.filing.NextID != "" {
+				p.open(panel{fileVerb, loaded.filing.NextID})
+			} else {
+				p.close()
+			}
+		}
+	})
 }
 
 // because says where a suggestion comes from.

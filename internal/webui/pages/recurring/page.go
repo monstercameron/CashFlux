@@ -145,13 +145,12 @@ func (p *page) more(ctx context.Context, s sheet) []widgets.MenuEntry {
 // contents says which parts there are to draw.
 type contents struct {
 	empty, canEdit bool
-	view           string
 }
 
 func (p *page) body(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	return h.Key(func(t *rx.Track) contents {
 		now := s(t)
-		return contents{empty: now.Empty, canEdit: now.CanEdit, view: now.look.layout}
+		return contents{empty: now.Empty, canEdit: now.CanEdit}
 	}, func(ctx context.Context, c contents) h.Node {
 		if c.empty {
 			return p.nothingYet(ctx, s, c.canEdit)
@@ -160,7 +159,14 @@ func (p *page) body(ctx context.Context, s rx.Getter[sheet]) h.Node {
 		return design.Stacked(ctx,
 			func(ctx context.Context) h.Node { return p.cash(ctx, s) },
 			func(ctx context.Context) h.Node {
-				return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{p.tools, func(ctx context.Context) h.Node { return views[c.view](ctx, s) }}})
+				return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
+					p.tools,
+					func(ctx context.Context) h.Node {
+						return h.Key(func(t *rx.Track) string { return s(t).look.layout }, func(ctx context.Context, view string) h.Node {
+							return views[view](ctx, s)
+						})
+					},
+				}})
 			})
 	})
 }
@@ -241,12 +247,12 @@ func (s sheet) shown() int {
 
 // nothingMatches is the view when the filters leave nothing.
 func (p *page) nothingMatches(ctx context.Context) h.Node {
-	return design.EmptyState(ctx, widgets.EmptyOpts{
+	return h.Div(h.Role("status"), h.Aria("live", "polite"), design.EmptyState(ctx, widgets.EmptyOpts{
 		Title: kit.Msg("web.recurring.none.title"), HeadingLevel: 2, Compact: true,
 		Actions: []widgets.Action{{ID: "clear", Label: kit.Msg("web.recurring.none.clear"), Variant: kit.Outline, OnClick: func() {
 			p.show(map[string]string{kindKey: "", accountKey: "", budgetKey: "", design.SearchKey: ""})
 		}}},
-	})
+	}))
 }
 
 // views switches between the three ways to look at the same bills.

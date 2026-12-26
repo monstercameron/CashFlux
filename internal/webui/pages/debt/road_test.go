@@ -5,6 +5,7 @@
 package debt_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -87,7 +88,9 @@ func TestAnotherAmountRejectsDecimalCommaAndAcceptsGrouped(t *testing.T) {
 	if got := b.queries.Load() - asked; got != 0 {
 		t.Fatalf("decimal comma input triggered %d queries, want 0", got)
 	}
-	says(t, s, triedResult)
+	s.WaitFor("stale savings result cleared on invalid amount", func() bool {
+		return !strings.Contains(s.Text(), triedResult)
+	})
 
 	field = s.Field("Another amount ($)")
 	field.Input("1,234.50")

@@ -57,7 +57,12 @@ var (
 
 // SettingList is a panel of settings. Without a title it has none.
 func SettingList(ctx context.Context, title kit.Text, settings ...Setting) h.Node {
-	return Panel(ctx, widgets.PanelOpts{Title: title, HeadingLevel: 3, Body: func(ctx context.Context) h.Node {
+	return SettingListAt(ctx, 3, title, settings...)
+}
+
+// SettingListAt is SettingList with an explicit heading level for its panel title.
+func SettingListAt(ctx context.Context, level int, title kit.Text, settings ...Setting) h.Node {
+	return Panel(ctx, widgets.PanelOpts{Title: title, HeadingLevel: level, Body: func(ctx context.Context) h.Node {
 		list := []h.Item{settingsStyle.Sheet()}
 		for _, s := range settings {
 			when := s.When

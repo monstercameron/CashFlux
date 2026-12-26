@@ -27,7 +27,15 @@ const openLeftovers = "leftovers"
 // drawer, because that reads everything on the device.
 func (f *files) leftovers(ctx context.Context) h.Node {
 	found := design.Read(ctx, f.area.Stray)
-	doomed, asking := rx.NewEqual([]artifacts.Stray(nil), slices.Equal), rx.New(false)
+	doomed, asking, box := rx.NewEqual([]artifacts.Stray(nil), slices.Equal), rx.New(false), &h.ElRef{}
+	wasOpen := false
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		now := asking.Get(t)
+		if wasOpen && !now {
+			rx.AfterCommit(ctx, func() { focusDrawerBody(box) })
+		}
+		wasOpen = now
+	})
 	remove := func(files ...artifacts.Stray) func() {
 		return func() {
 			doomed.Set(files)
@@ -35,6 +43,7 @@ func (f *files) leftovers(ctx context.Context) h.Node {
 		}
 	}
 	return h.Fragment(
+		h.Span(h.Attr("hidden", ""), h.Ref(box)),
 		design.Load(ctx, design.LoadOpts[[]artifacts.Stray]{
 			Data: found, Lines: 4,
 			Empty: func(all []artifacts.Stray) bool { return len(all) == 0 },
@@ -79,6 +88,29 @@ func (f *files) leftovers(ctx context.Context) h.Node {
 			},
 		}),
 	)
+}
+
+// focusDrawerBody returns focus to the open drawer when a confirmation dialog closes while the
+// drawer stays open.
+func focusDrawerBody(anchor *h.ElRef) {
+	if anchor == nil || !anchor.IsConnected() {
+		return
+	}
+	drawer := anchor.Closest(`[role="dialog"]`)
+	if drawer == nil || !drawer.IsConnected() {
+		return
+	}
+	if root := anchor.Closest("body"); root != nil && root.IsConnected() {
+		if active := root.Find(":focus"); active != nil && active.IsConnected() && active.Closest(`[role="dialog"]`) == drawer {
+			return
+		}
+	}
+	for _, sel := range []string{`button`, `a[href]`, `h2`, `h1`} {
+		if target := drawer.Find(sel); target != nil && target.IsConnected() {
+			target.Focus()
+			return
+		}
+	}
 }
 
 // leftover words how many files there are and how much room they take up.

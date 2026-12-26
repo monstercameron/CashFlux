@@ -26,11 +26,15 @@ func (p *ledger) scope(ctx context.Context) h.Node {
 		if s, _ := p.data.Get(t); s.Empty {
 			return transactions.AllDays // a household without a transaction has no month to go to
 		}
-		return p.look(t).view().Time.Kind
+		got := p.look(t).view().Time.Kind
+		if got == transactions.ThisMonth {
+			return transactions.Month
+		}
+		return got
 	}
 	return h.Key(kind, func(ctx context.Context, kind transactions.TimeKind) h.Node {
 		switch kind {
-		case transactions.ThisMonth, transactions.Month, transactions.Year:
+		case transactions.Month, transactions.Year:
 			return design.Period(ctx, p.rc, design.PeriodOpts{Today: p.today, Years: kind == transactions.Year})
 		case transactions.Days:
 			return h.Key(func(t *rx.Track) string { return p.days(ctx, t) }, func(ctx context.Context, days string) h.Node {

@@ -379,7 +379,10 @@ func TestDeletingAHolding(t *testing.T) {
 	sees(t, s, "It is worth $416, $225 less than you paid.")
 	press(s, inDrawer, "More")
 	s.Press("menuitem", "Delete holding")
-	s.WaitFor("GameStop to go", func() bool { return !strings.Contains(s.Text(), "GameStop") })
+	s.WaitFor("GameStop to go", func() bool {
+		pages := s.QueryAll("[data-page]")
+		return closed(s)() && len(pages) > 0 && !strings.Contains(pages[0].Text(), "GameStop")
+	})
 }
 
 func TestRecordingADividend(t *testing.T) {

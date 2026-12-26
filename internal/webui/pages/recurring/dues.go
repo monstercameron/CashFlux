@@ -97,6 +97,9 @@ func dayFact(ctx context.Context, today time.Time, due recurring.Due) design.Fac
 		return design.Fact{Text: i18n.T(ctx, "web.recurring.fact.skipped", day)}
 	case recurring.Settled:
 		if due.PaidOn.IsZero() {
+			if !due.Day.IsZero() {
+				return design.Fact{Text: i18n.T(ctx, "web.recurring.fact.paidDue", day), Tone: design.Good}
+			}
 			return design.Fact{Text: i18n.T(ctx, "web.recurring.fact.paid"), Tone: design.Good}
 		}
 		return design.Fact{Text: i18n.T(ctx, "web.recurring.fact.paidOn", i18n.Str("day", design.Day(ctx, due.PaidOn, today))), Tone: design.Good}
@@ -131,7 +134,11 @@ func dueFacts(ctx context.Context, today time.Time, due recurring.Due) []design.
 		add(i18n.T(ctx, "web.recurring.how.them"), design.Plain)
 	}
 	if due.OutsideCash && due.Account != "" && due.ItemID != "" {
-		add(i18n.T(ctx, "web.recurring.fact.other", i18n.Str("account", due.Account)), design.Plain)
+		key := "web.recurring.fact.other"
+		if isIncome(due) {
+			key = "web.recurring.fact.into"
+		}
+		add(i18n.T(ctx, key, i18n.Str("account", due.Account)), design.Plain)
 	}
 	if due.Dearer {
 		add(i18n.T(ctx, "web.recurring.fact.dearer"), design.Watch)

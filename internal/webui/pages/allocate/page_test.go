@@ -494,7 +494,7 @@ func TestTransfersStillToMake(t *testing.T) {
 			links = append(links, href)
 		}
 	}
-	if want := "/accounts?account=everyday&amount=200.00&open=transfer&to=car"; !slices.Contains(links, want) {
+	if want := "/accounts?account=everyday&amount=200.00&extra=1&open=transfer&to=car"; !slices.Contains(links, want) {
 		t.Errorf("the transfers lead to %q, not to %q", links, want)
 	}
 }

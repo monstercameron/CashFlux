@@ -536,6 +536,8 @@ func TestIndex(t *testing.T) {
 	}
 	_, err = api.SetIndex(t.Context(), investments.Index{Table: "2025-03-14;100"})
 	refuses(t, err, "name missing", "table index")
+	_, err = api.SetIndex(t.Context(), investments.Index{Name: "Future", Table: "2025-03-14;100\n2099-01-01;150"})
+	refuses(t, err, "table future")
 	if preview, err = api.ReadIndex(t.Context(), investments.Index{}); err != nil || preview != (investments.IndexPreview{}) {
 		t.Errorf("nothing typed yet: %+v, %v", preview, err)
 	}

@@ -81,3 +81,18 @@ func TestCoverFieldLabelAndAppearanceActionLabels(t *testing.T) {
 		t.Fatalf("Change button aria-labels must be distinct and non-empty, got %v", labels)
 	}
 }
+
+func TestProtectedBackupShortPassphraseShowsTooShortBeforeMismatch(t *testing.T) {
+	spy := &spyBackup{API: page.WholeExample()}
+	s := webuitest.New(t).Open(t, "/settings", "/settings?view=data&open=backup", page.Page(spy), page.Copy)
+	s.WaitFor("backup form", has(s, "Save backup"))
+	s.Fill("Passphrase", "short")
+	s.Press("button", "Save backup")
+	s.WaitFor("too short error", has(s, "Use 12 characters or more."))
+	if strings.Contains(s.Text(), "The two are not the same.") {
+		t.Fatalf("unexpected mismatch error when repeat is empty and passphrase is too short:\n%s", s.Text())
+	}
+	if got := spy.backups.Load(); got != 0 {
+		t.Fatalf("Backup called %d times, want 0", got)
+	}
+}

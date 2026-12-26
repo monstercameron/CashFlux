@@ -214,9 +214,9 @@ func (c *choosing) groups(ctx context.Context, t *rx.Track) []design.Group {
 			continue
 		}
 		if all.CanEdit && len(ids) > 1 {
-			group.Action = &widgets.Action{ID: "all-" + part.id, Label: kit.Msg("web.events.choose.all"), OnClick: func() { c.tick(true, ids...) }}
+			group.Action = &widgets.Action{ID: "all-" + part.id, Label: kit.Msg("web.events.choose.all"), Variant: kit.Ghost, OnClick: func() { c.tick(true, ids...) }}
 			if len(off) == 0 {
-				group.Action = &widgets.Action{ID: "all-" + part.id, Label: kit.Msg("web.events.choose.noneOf"), OnClick: func() { c.tick(false, ids...) }}
+				group.Action = &widgets.Action{ID: "all-" + part.id, Label: kit.Msg("web.events.choose.noneOf"), Variant: kit.Ghost, OnClick: func() { c.tick(false, ids...) }}
 			}
 		}
 		out = append(out, group)

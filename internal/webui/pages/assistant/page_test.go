@@ -693,7 +693,7 @@ func TestWhatAHelperSent(t *testing.T) {
 
 func TestViewerRenameDrawerShowsGone(t *testing.T) {
 	s := open(t, &watched{API: page.Example(), talk: func(c *assistant.Conversation) { c.CanEdit = false }}, "/assistant?open=food&edit=food")
-	s.WaitFor("gone notice", has(s, "This no longer exists"))
+	s.WaitFor("view-only notice", has(s, "You can look at this page, but not change it."))
 }
 
 // An answer from an AI service never loads external pictures or runs scripts, while links inside the app keep working (#829).

@@ -97,6 +97,10 @@ func setIndex(tx *kernel.Tx, x Index) error {
 	if len(reading.Index.Points) < 2 {
 		problems.Add("table", ProblemIndex)
 	}
+	today := dayOf(tx.Now())
+	if slices.ContainsFunc(reading.Index.Points, func(p holdings.IndexPoint) bool { return dayOf(p.Day).After(today) }) {
+		problems.Add("table", ProblemFuture)
+	}
 	if err := problems.Err(); err != nil {
 		return err
 	}

@@ -114,9 +114,9 @@ func (l *list) evidence(ctx context.Context, page rx.Getter[documents.Page]) h.N
 			return h.IfElse(some, func(ctx context.Context) h.Node {
 				return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.documents.title"), Groups: func(t *rx.Track) []design.Group { return l.groups(ctx, page(t)) }})
 			}, func(ctx context.Context) h.Node {
-				return design.EmptyState(ctx, widgets.EmptyOpts{Title: kit.Msg("web.documents.none.found"), HeadingLevel: 2, Actions: []widgets.Action{{
+				return h.Div(h.Role("status"), h.Aria("live", "polite"), design.EmptyState(ctx, widgets.EmptyOpts{Title: kit.Msg("web.documents.none.found"), HeadingLevel: 2, Actions: []widgets.Action{{
 					ID: "clear", Label: kit.Msg("web.documents.none.clear"), Variant: kit.Secondary, OnClick: func() { l.replace(design.SearchKey, "", accountKey, "", kindKey, "") },
-				}}})
+				}}}))
 			})
 		},
 	)

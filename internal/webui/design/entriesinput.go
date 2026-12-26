@@ -228,7 +228,12 @@ func (l *entryList[E]) line(ctx context.Context, b widgets.FieldBinding, row *en
 	first := true
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		if row.form.Value(t); !first {
-			l.set(l.typed())
+			typed := l.typed()
+			if !b.Error(rx.Untracked()).Zero() {
+				b.Set(writeEntries(typed))
+			} else {
+				l.set(typed)
+			}
 		}
 		first = false
 	})

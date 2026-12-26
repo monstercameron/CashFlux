@@ -132,7 +132,12 @@ func (p *page) pinForm(ctx context.Context, person household.PersonDetails) h.No
 					Do: func(ctx context.Context) (kernel.Receipt, error) {
 						return done(p.area.ClearPIN(ctx, person.ID, present), "web.household.pin.cleared")
 					},
-					Then: func(kernel.Receipt) { p.close() },
+					Then: func(kernel.Receipt) {
+						if model != nil {
+							model.Reset()
+						}
+						p.close()
+					},
 				})
 			},
 		}}

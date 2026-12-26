@@ -266,8 +266,14 @@ func (p *page) backup(ctx context.Context, now settings.Safety, close func()) h.
 		text:    []kit.Text{kit.Lit(message(ctx, "backup.what", now.Here.Workspaces, i18n.Str("inside", amounts(ctx, now.Here))))},
 		initial: backupDraft{Protect: true}, save: kit.Msg("web.settings.backup.save"), close: close, fields: backupFields,
 		do: func(saving context.Context, draft backupDraft) error {
-			if draft.Protect && strings.TrimSpace(draft.Passphrase) == "" {
-				return errors.New(i18n.T(saving, "web.settings.backup.passphrase.empty"))
+			if draft.Protect {
+				trimmed := strings.TrimSpace(draft.Passphrase)
+				if trimmed == "" {
+					return errors.New(i18n.T(saving, "web.settings.backup.passphrase.empty"))
+				}
+				if len([]rune(trimmed)) < minBackupPassphrase {
+					return errors.New(i18n.T(saving, "web.settings.backup.passphrase.short"))
+				}
 			}
 			if !draft.Protect {
 				draft.Passphrase = ""
@@ -293,21 +299,35 @@ func (p *page) backup(ctx context.Context, now settings.Safety, close func()) h.
 	})
 }
 
+const minBackupPassphrase = 12
+
 func backupFields(model *validate.TypedForm[backupDraft]) []widgets.FormField[backupDraft] {
 	open := func(_ *rx.Track, values func(string) string) bool { return values("protect") != "true" }
 	first := widgets.Field{
 		Name: "passphrase", Kind: widgets.FieldPassword, Label: kit.Msg("web.settings.backup.passphrase"), Help: kit.Msg("web.settings.backup.passphrase.help"),
 		Autocomplete: "off", Hidden: open,
 		Validate: func(value string, values func(string) string) kit.Text {
-			if values("protect") == "true" && strings.TrimSpace(value) == "" {
+			if values("protect") != "true" {
+				return kit.Text{}
+			}
+			trimmed := strings.TrimSpace(value)
+			if trimmed == "" {
 				return kit.Msg("web.settings.backup.passphrase.empty")
+			}
+			if len([]rune(trimmed)) < minBackupPassphrase {
+				return kit.Msg("web.settings.backup.passphrase.short")
 			}
 			return kit.Text{}
 		},
 	}
 	again := widgets.Field{
 		Name: "again", Kind: widgets.FieldPassword, Label: kit.Msg("web.settings.again"), Autocomplete: "off", Hidden: open,
-		Validate: sameAs("passphrase"),
+		Validate: func(value string, values func(string) string) kit.Text {
+			if values("protect") == "true" && value == "" && len([]rune(strings.TrimSpace(values("passphrase")))) > 0 && len([]rune(strings.TrimSpace(values("passphrase")))) < minBackupPassphrase {
+				return kit.Text{}
+			}
+			return sameAs("passphrase")(value, values)
+		},
 	}
 	return []widgets.FormField[backupDraft]{
 		design.SwitchInput(model, widgets.Field{Name: "protect", Label: kit.Msg("web.settings.backup.protect"), Help: kit.Msg("web.settings.backup.protect.help")},

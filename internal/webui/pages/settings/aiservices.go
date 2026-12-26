@@ -242,7 +242,15 @@ func sharedRows(ctx context.Context, now settings.Service) []design.Row {
 	if now.Limit != nil {
 		limit.Reading = design.AmountText(*now.Limit)
 	}
-	text := design.Row{ID: textDrawer, Title: i18n.T(ctx, "web.settings.ai.text"), Detail: counted(ctx, "ai.facts.count", len(now.Text.Facts))}
+	textDetail := counted(ctx, "ai.facts.count", len(now.Text.Facts))
+	if strings.TrimSpace(now.Text.Instructions) != "" {
+		if len(now.Text.Facts) == 0 {
+			textDetail = i18n.T(ctx, "web.settings.ai.instructions.set")
+		} else {
+			textDetail = i18n.T(ctx, "web.settings.ai.text.both", i18n.Str("facts", textDetail))
+		}
+	}
+	text := design.Row{ID: textDrawer, Title: i18n.T(ctx, "web.settings.ai.text"), Detail: textDetail}
 	if now.CanEdit {
 		limit.Href, text.Href = "?"+design.OpenKey+"="+limitDrawer, "?"+design.OpenKey+"="+textDrawer
 	}

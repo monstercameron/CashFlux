@@ -23,6 +23,7 @@ var fileCopy = i18n.Catalog{
 		"web.settings.backup.protect.help":     "Without one, anybody who has the file can read it.",
 		"web.settings.backup.passphrase":       "Passphrase",
 		"web.settings.backup.passphrase.empty": "Enter a passphrase, or turn off protection.",
+		"web.settings.backup.passphrase.short": "Use 12 characters or more.",
 		"web.settings.backup.passphrase.help":  "12 characters or more. Nobody can recover it for you.",
 		"web.settings.backup.save":             "Save backup",
 		"web.settings.backup.saved":            "Backup saved",

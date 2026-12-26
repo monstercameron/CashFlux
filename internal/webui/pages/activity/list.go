@@ -28,9 +28,9 @@ func (p *history) list(ctx context.Context, page rx.Getter[activity.Page]) h.Nod
 		return h.IfElse(func(t *rx.Track) bool { return page(t).Partial }, func(ctx context.Context) h.Node {
 			return design.EmptyState(ctx, widgets.EmptyOpts{Title: kit.Msg("web.activity.preparing"), HeadingLevel: 2})
 		}, func(ctx context.Context) h.Node {
-			return design.EmptyState(ctx, widgets.EmptyOpts{Title: kit.Msg("web.activity.none"), HeadingLevel: 2, Actions: []widgets.Action{
+			return h.Div(h.Role("status"), h.Aria("live", "polite"), design.EmptyState(ctx, widgets.EmptyOpts{Title: kit.Msg("web.activity.none"), HeadingLevel: 2, Actions: []widgets.Action{
 				{ID: "clear", Label: kit.Msg("web.activity.none.clear"), Variant: kit.Secondary, OnClick: p.clear},
-			}})
+			}}))
 		})
 	})
 }

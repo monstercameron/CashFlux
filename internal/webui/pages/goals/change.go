@@ -67,6 +67,9 @@ func (p *page) trying(ctx context.Context, now rx.Getter[goals.Goal]) h.Node {
 			if d.Monthly == nil {
 				return nil, nil
 			}
+			if !d.Monthly.IsPositive() {
+				return nil, &kernel.InvalidError{Problems: []kernel.Problem{{Field: "amount", Code: goals.ProblemMonthly}}}
+			}
 			out, err := p.area.Outcome(ctx, goals.OutcomeAsk{GoalID: first.ID, Monthly: d.Monthly})
 			return outcome(out), err
 		},

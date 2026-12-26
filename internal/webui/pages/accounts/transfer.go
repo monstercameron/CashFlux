@@ -3,6 +3,7 @@
 package accounts
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"time"
@@ -80,15 +81,30 @@ type transfer struct {
 // day; what cannot be read is left for the person to say.
 func startOf(open record, today time.Time) move {
 	at := open.panel
-	out := move{From: at.from, To: at.to, Day: today, PaysBill: true}
+	out := move{From: at.from, To: at.to, Day: today, PaysBill: !at.extra}
 	if day, err := time.Parse(time.DateOnly, at.day); err == nil {
 		out.Day = day
 	}
-	code := currencyIn(open.transfer.Accounts, at.from)
+	code := cmp.Or(currencyIn(open.transfer.Accounts, at.from), currencyIn(open.transfer.Accounts, at.to))
+	if out.From == "" && out.To != "" && code != "" {
+		out.From = defaultSourceAccount(open.transfer.Accounts, out.To, code)
+	}
 	if minor, err := money.ParseMinor(at.amount, currency.Decimals(code)); err == nil && code != "" && minor > 0 {
 		out.Amount = &money.Money{Amount: minor, Currency: code}
 	}
 	return out
+}
+
+func defaultSourceAccount(choices []accounts.TransferChoice, toID, code string) string {
+	for _, c := range choices {
+		if c.AccountID == toID || string(c.Kind) != "cash" {
+			continue
+		}
+		if c.Balance != nil && c.Balance.Currency == code {
+			return c.AccountID
+		}
+	}
+	return ""
 }
 
 func (p *page) transferring(ctx context.Context, open record) h.Node {
@@ -180,7 +196,8 @@ func (f *transfer) fields(ctx context.Context) []widgets.FormField[move] {
 		design.ChoiceInput(f.model, widgets.Field{Name: "to", Label: kit.Msg("web.accounts.move.to"), Required: true},
 			func(m move) string { return m.To }, func(m *move, v string) { m.To = v }, names),
 		design.AmountInput(f.model, widgets.Field{Name: "amount", Label: kit.Msg("web.accounts.move.amount"), Required: true},
-			func(m move) *money.Money { return m.Amount }, func(m *move, v *money.Money) { m.Amount = v }, from),
+			func(m move) *money.Money { return m.Amount }, func(m *move, v *money.Money) { m.Amount = v },
+			func(m move) string { return cmp.Or(f.currency(m.From), f.currency(m.To)) }),
 		design.AmountInput(f.model, widgets.Field{Name: "received", Label: kit.Msg("web.accounts.move.received"), Help: f.rate(ctx), Hidden: same},
 			func(m move) *money.Money { return m.Received }, func(m *move, v *money.Money) { m.Received = v }, func(m move) string { return f.currency(m.To) }),
 		design.DayInput(f.model, widgets.Field{Name: "day", Label: kit.Msg("web.accounts.move.day"), Required: true},

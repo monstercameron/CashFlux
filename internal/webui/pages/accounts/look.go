@@ -76,6 +76,7 @@ const (
 	toKey      = "to"
 	amountKey  = "amount"
 	dayKey     = "day"
+	extraKey   = "extra"
 )
 
 // panel says which drawer is open and for what.
@@ -85,6 +86,8 @@ type panel struct {
 	sub string
 	// The accounts a transfer starts with, the amount in the currency of the first, and the day.
 	from, to, amount, day string
+	// extra marks a transfer link as an extra payment rather than paying a scheduled bill.
+	extra bool
 }
 
 func (p panel) open() bool { return p != panel{} }
@@ -120,6 +123,9 @@ func (p panel) words() url.Values {
 		if key != "" && value != "" {
 			out.Set(key, value)
 		}
+	}
+	if p.extra {
+		out.Set(extraKey, "1")
 	}
 	return out
 }
@@ -161,6 +167,7 @@ func panelIn(word func(string) string) panel {
 		}
 		if id == transferID {
 			out.from, out.to, out.amount, out.day = word(accountKey), word(toKey), word(amountKey), word(dayKey)
+			out.extra = word(extraKey) == "1"
 		}
 		return out
 	}

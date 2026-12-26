@@ -10,6 +10,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/validate"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -43,7 +44,13 @@ var aiDrawers = map[string]string{
 func (p *page) service(ctx context.Context) h.Node {
 	data := design.Read(ctx, p.area.Service)
 	return h.Fragment(
-		design.Load(ctx, design.LoadOpts[settings.Service]{Data: data, Lines: 6, View: p.serviceParts}),
+		h.Key(observers.MatchMedia(ctx, ds.BelowMD), func(ctx context.Context, phone bool) h.Node {
+			level := 3
+			if phone {
+				level = 2
+			}
+			return design.Load(withHeadingLevel(ctx, level), design.LoadOpts[settings.Service]{Data: data, Lines: 6, View: p.serviceParts})
+		}),
 		p.drawer(ctx, data.Ready, func(id string) kit.Text {
 			if name := aiDrawers[id]; name != "" {
 				return kit.Msg(aiDrawerName + name)

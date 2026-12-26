@@ -5,6 +5,7 @@ package investments
 import (
 	"context"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -100,7 +101,7 @@ func (p *page) targets(ctx context.Context) h.Node {
 		Fields: func(m *validate.TypedForm[[]investments.Target]) []widgets.FormField[[]investments.Target] {
 			fields := make([]widgets.FormField[[]investments.Target], len(mix.Targets))
 			for i, target := range mix.Targets {
-				fields[i] = design.PercentInput(m, widgets.Field{Name: "targets-" + string(target.Class), Label: kit.Msg(classKey(target.Class))},
+				fields[i] = design.PercentInput(m, widgets.Field{Name: "targets-" + string(target.Class), Label: kit.Msg(classKey(target.Class)), Validate: validateTargetPercent},
 					func(all []investments.Target) *int { return all[i].Percent },
 					func(all *[]investments.Target, v *int) {
 						*all = slices.Clone(*all) // the form compares it with the one it opened with
@@ -115,4 +116,15 @@ func (p *page) targets(ctx context.Context) h.Node {
 		o.RemoveLabel, o.Removed = kit.Msg("web.investments.targets.remove"), kit.Msg("web.investments.targets.removed")
 	}
 	return explained(ctx, design.Say("web.investments.targets.says"), func(ctx context.Context) h.Node { return design.Editor(ctx, o) })
+}
+
+func validateTargetPercent(text string, _ func(string) string) kit.Text {
+	if strings.TrimSpace(text) == "" {
+		return kit.Text{}
+	}
+	cleaned := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(text), "%"))
+	if minor, err := money.ParseMinor(cleaned, 2); err == nil && (minor < 0 || minor > 10000) {
+		return kit.Msg("web.investments.targets.percentRange")
+	}
+	return kit.Text{}
 }

@@ -9,6 +9,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/validate"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -44,7 +45,14 @@ func (p *page) cloud(ctx context.Context) h.Node {
 		return p.syncOpening(ctx, now)
 	}}
 	return h.Fragment(
-		top.draw(ctx, design.Load(ctx, design.LoadOpts[settings.SyncStatus]{Data: data, Lines: 4, View: p.syncParts})),
+		h.Key(observers.MatchMedia(ctx, ds.BelowMD), func(ctx context.Context, phone bool) h.Node {
+			level := 3
+			if phone {
+				level = 2
+			}
+			bodyCtx := withHeadingLevel(ctx, level)
+			return top.draw(bodyCtx, design.Load(bodyCtx, design.LoadOpts[settings.SyncStatus]{Data: data, Lines: 4, View: p.syncParts}))
+		}),
 		p.drawer(ctx, data.Ready, func(id string) kit.Text {
 			switch id {
 			case connectDrawer, conflictDrawer, codeDrawer, passwordDrawer:

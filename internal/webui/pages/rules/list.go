@@ -99,9 +99,9 @@ func (p *page) list(s rx.Getter[sheet]) h.Node {
 }
 
 func (p *page) noMatch(ctx context.Context, filters []design.Filter) h.Node {
-	return design.EmptyState(ctx, widgets.EmptyOpts{HeadingLevel: 2, Title: kit.Msg("web.rules.none.title"), Actions: []widgets.Action{{
+	return h.Div(h.Role("status"), h.Aria("live", "polite"), design.EmptyState(ctx, widgets.EmptyOpts{HeadingLevel: 2, Title: kit.Msg("web.rules.none.title"), Actions: []widgets.Action{{
 		ID: "clear", Label: kit.Msg("web.filter.clear"), Variant: kit.Secondary, OnClick: func() { design.ClearFilters(p.rc, filters) },
-	}}})
+	}}}))
 }
 
 // own are the rules in the order in which they run. A row and its part of the picture light each
