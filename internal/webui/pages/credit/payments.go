@@ -82,7 +82,7 @@ func paidRow(ctx context.Context, p credit.Page, card credit.CardPayments) desig
 			key += "More"
 		}
 		row.Facts = []design.Fact{{Text: i18n.Plural(ctx, key, float64(last.Days), i18n.Int("count", last.Days),
-			i18n.Int("payments", count), i18n.Str("day", design.Day(ctx, last.Due, p.Today)))}}
+			i18n.Int("payments", count), i18n.Str("day", design.DayAlone(ctx, last.Due, p.Today)))}}
 	}
 	if len(card.Missed) > 0 {
 		notFound(ctx, p, card, &row)

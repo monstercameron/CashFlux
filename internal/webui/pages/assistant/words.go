@@ -51,8 +51,7 @@ var bands = []string{"excellent", "good", "fair", "weak", "critical"}
 
 // say returns the sentence for a fact, with its amount in bold.
 func say(ctx context.Context, f assistant.Fact, today time.Time) design.Sentence {
-	isRange := !f.Day.IsZero() && !f.Until.IsZero() && !f.Day.Equal(f.Until) && slices.Contains(rangeFacts, f.Kind)
-	alone := isRange || slices.Contains(delFacts, f.Kind)
+	alone := slices.Contains(delFacts, f.Kind)
 	day := func(d time.Time) string {
 		if d.IsZero() {
 			return ""

@@ -25,6 +25,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/pages/settings"
 	"github.com/monstercameron/CashFlux/internal/webui/saving"
 	"github.com/monstercameron/CashFlux/internal/webui/shell"
+	"github.com/monstercameron/CashFlux/internal/webui/update"
 )
 
 // empty is an app without records.
@@ -45,7 +46,7 @@ func empty(t *testing.T) *apphost.Host {
 func written(t *testing.T) i18n.Catalog {
 	t.Helper()
 	host := empty(t)
-	all := append(design.Texts(), shell.Copy, saving.Copy, gate.Copy)
+	all := append(design.Texts(), shell.Copy, saving.Copy, gate.Copy, update.Copy)
 	for _, p := range pages(host, accounts.Device{}, settings.Device{}, false, false) {
 		all = append(all, p.copy)
 	}
@@ -200,19 +201,17 @@ func TestLanguagesCanBeChosen(t *testing.T) {
 	}
 }
 
-var doubledSpanish = regexp.MustCompile(`(?i)(?:^|[\s«"(])(a el |de el |del el |(el|al) \{(day|from|to|until|paid)\}|del \{(from|to|until|paid)\})`)
+var doubledSpanish = regexp.MustCompile(`(?i)(?:^|[\s«"(])(a el |de el |del el |(el|al) \{(day|from|to|until|paid)\}|del \{(from|to|until|paid)\}|al \{until\})`)
 
-// Spanish page and kernel texts must not double articles ("a el", "de el", "el {day}", etc.).
-// Ranges using "Del {from} al {to}" and facts using "Al final del {day}" / "a partir del {day}"
-// receive design.DayAlone from their Go callers.
+// Spanish page and kernel texts must not double articles ("a el", "de el", "el {day}", etc.) or
+// put "al" before {until} (which can be "hoy"). Date keys using "a {to}" or "de {day}" are also
+// checked directly against their Go callers so design.Day cannot creep back in.
 func TestSpanishNoDoubledArticles(t *testing.T) {
 	texts, err := language.Read("es")
 	if err != nil {
 		t.Fatal(err)
 	}
 	allow := map[string]bool{
-		"web.dashboard.view.days.range":         true,
-		"web.assistant.fact.say.outOf":          true,
 		"web.assistant.fact.say.budgetWas":      true,
 		"web.assistant.fact.say.budgetWasMet":   true,
 		"web.assistant.fact.say.budgetWasOver":  true,
@@ -237,6 +236,25 @@ func TestSpanishNoDoubledArticles(t *testing.T) {
 	}
 	for key, text := range texts.Kernel {
 		check(key, text)
+	}
+	// Guard the exact callers that format "{from} a {to}" or "de {day}" in Spanish.
+	for _, tc := range []struct {
+		file string
+		want string
+	}{
+		{"pages/budgets/budget.go", `design.DayAlone(ctx, past.From, today)`},
+		{"pages/assistant/why.go", `design.DayAlone(ctx, figure.From, v.Today)`},
+		{"pages/recurring/sums.go", `design.DayAlone(ctx, l.Day, s.Today)`},
+		{"pages/credit/payments.go", `design.DayAlone(ctx, last.Due, p.Today)`},
+		{"pages/reports/words.go", `design.Day(ctx, span.From, p.Today)`},
+	} {
+		raw, err := os.ReadFile(tc.file)
+		if err != nil {
+			t.Fatalf("read %s: %v", tc.file, err)
+		}
+		if !strings.Contains(string(raw), tc.want) {
+			t.Errorf("%s missing %q", tc.file, tc.want)
+		}
 	}
 	if got := texts.Messages["web.studio.width.small"]; got != "Un cuarto" {
 		t.Errorf("web.studio.width.small = %q, want %q", got, "Un cuarto")

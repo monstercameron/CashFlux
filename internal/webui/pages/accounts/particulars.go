@@ -146,7 +146,9 @@ func (p *page) ownValue(ctx context.Context, value any, kind string) string {
 }
 
 // percent writes a yearly rate. float: rates are stored as percentages, and this only shows one.
-func percent(rate float64) string { return strconv.FormatFloat(rate, 'f', -1, 64) + "%" }
+func percent(rate float64) string {
+	return strconv.FormatFloat(rate, 'f', -1, 64) + design.PercentMark()
+}
 
 // owners says whose an account is: one person's, everyone's, or how it is split.
 func owners(ctx context.Context, form accounts.Form) string {
@@ -166,7 +168,7 @@ func owners(ctx context.Context, form accounts.Form) string {
 	var parts []string
 	for _, owner := range form.Owners {
 		if share := form.Shares[owner.ID]; share > 0 {
-			parts = append(parts, name(owner.ID)+" "+strconv.Itoa(share)+"%")
+			parts = append(parts, name(owner.ID)+" "+strconv.Itoa(share)+design.PercentMark())
 		}
 	}
 	return strings.Join(parts, i18n.T(ctx, "web.accounts.sep"))

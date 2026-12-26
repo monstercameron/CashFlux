@@ -349,5 +349,5 @@ func (p *plan) span(ctx context.Context, period budgets.Period, past budgets.Pas
 		return design.Month(past.From)
 	}
 	today := p.kernel.Today()
-	return i18n.T(ctx, "web.budgets.open.span", i18n.Str("from", design.Day(ctx, past.From, today)), i18n.Str("to", design.Day(ctx, past.To, today)))
+	return i18n.T(ctx, "web.budgets.open.span", i18n.Str("from", design.DayAlone(ctx, past.From, today)), i18n.Str("to", design.DayAlone(ctx, past.To, today)))
 }

@@ -102,7 +102,7 @@ func (p *page) help(ctx context.Context, later []recurring.LaterDay) h.Node {
 	for _, l := range later {
 		row := design.Row{
 			ID: l.ItemID, Href: panel{openVerb, l.ItemID}.href(),
-			Title: i18n.T(ctx, "web.recurring.help.ask", i18n.Str("name", l.Name), i18n.Str("new", design.Day(ctx, l.New, s.Today)), i18n.Str("day", design.Day(ctx, l.Day, s.Today))),
+			Title: i18n.T(ctx, "web.recurring.help.ask", i18n.Str("name", l.Name), i18n.Str("new", design.Day(ctx, l.New, s.Today)), i18n.Str("day", design.DayAlone(ctx, l.Day, s.Today))),
 			Note:  i18n.T(ctx, "web.recurring.help.gain", i18n.Str("amount", design.AmountText(l.Gain))),
 		}
 		if s.CanEdit {

@@ -67,8 +67,8 @@ func baseFields(model *validate.TypedForm[settings.BaseDraft], now settings.Curr
 	return []widgets.FormField[settings.BaseDraft]{
 		design.PickInput(model, widgets.Field{Name: "code", Label: kit.Msg("web.settings.base.new"), Required: true},
 			func(d settings.BaseDraft) string { return d.Code }, func(d *settings.BaseDraft, v string) { d.Code = v },
-			func(context.Context, settings.BaseDraft) ([]kit.Option, error) {
-				return currencyOptions(now.Choices), nil
+			func(ctx context.Context, _ settings.BaseDraft) ([]kit.Option, error) {
+				return currencyOptions(ctx, now.Choices), nil
 			}),
 		design.TextInput(model, widgets.Field{
 			Name: "worth", Label: kit.Msg("web.settings.rate.worth.new"), Help: kit.Msg("web.settings.base.worth", i18n.Str("base", now.Base)),
@@ -80,7 +80,7 @@ func baseFields(model *validate.TypedForm[settings.BaseDraft], now settings.Curr
 }
 
 func (p *page) confirmBase(ctx context.Context, now settings.Currencies, plan plannedBase, back, close func()) h.Node {
-	to := i18n.Str("currency", named(plan.draft.Code))
+	to := i18n.Str("currency", named(ctx, plan.draft.Code))
 	sections := []design.Section{{Title: kit.Msg("web.settings.rates"), Body: func(ctx context.Context) h.Node {
 		return widgets.Descriptions(ctx, widgets.DescriptionsOpts{Items: rateMoves(ctx, plan, now.Base), Inline: true})
 	}}}
@@ -90,7 +90,7 @@ func (p *page) confirmBase(ctx context.Context, now settings.Currencies, plan pl
 		}})
 	}
 	return design.Record(ctx, design.RecordOpts{
-		Answer:   rx.Const([]design.Sentence{design.Say("web.settings.base.note", design.Figure("currency", named(plan.draft.Code), design.Plain))}),
+		Answer:   rx.Const([]design.Sentence{design.Say("web.settings.base.note", design.Figure("currency", named(ctx, plan.draft.Code), design.Plain))}),
 		Sections: sections,
 		Main: &widgets.Action{ID: "base-save", Label: kit.Msg("web.settings.base.save", to), Busy: p.run.IsBusy, OnClick: func() {
 			p.do(kit.Msg("web.settings.base.saved", to), func(ctx context.Context) (kernel.Receipt, error) {

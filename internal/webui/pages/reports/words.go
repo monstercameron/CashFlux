@@ -34,7 +34,7 @@ func percent(ctx context.Context, line reports.Line) string {
 	if *line.Percent == 0 && !line.Amount.IsZero() {
 		return i18n.T(ctx, "web.reports.underOne")
 	}
-	return strconv.Itoa(*line.Percent) + "%"
+	return strconv.Itoa(*line.Percent) + design.PercentMark()
 }
 
 // pair puts two facts on one line.
@@ -115,7 +115,7 @@ func when(ctx context.Context, p reports.Page) string {
 	case span.Days == 1:
 		return i18n.T(ctx, "web.reports.when.day", from)
 	}
-	return i18n.T(ctx, "web.reports.when.days", i18n.Str("from", design.DayAlone(ctx, span.From, p.Today)), i18n.Str("to", design.DayAlone(ctx, span.To, p.Today)))
+	return i18n.T(ctx, "web.reports.when.days", i18n.Str("from", design.Day(ctx, span.From, p.Today)), i18n.Str("to", design.Day(ctx, span.To, p.Today)))
 }
 
 // than says what a figure is compared with, to go behind "more than".

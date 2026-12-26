@@ -122,4 +122,4 @@ func edit(label, accountID string) widgets.Action {
 	return widgets.Action{ID: "edit", Label: kit.Msg("web.credit." + label), Variant: kit.Outline, Href: "/accounts?edit=" + url.QueryEscape(accountID)}
 }
 
-func percent(n int) string { return strconv.Itoa(n) + "%" }
+func percent(n int) string { return strconv.Itoa(n) + design.PercentMark() }

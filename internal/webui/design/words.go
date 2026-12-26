@@ -28,15 +28,23 @@ func Decimal(value int64, places int) string {
 	return text
 }
 
+// PercentMark is the percent suffix for the active language: "%" in English, " %" in Spanish.
+func PercentMark() string {
+	if Language() == "es" {
+		return " %"
+	}
+	return "%"
+}
+
 // Percent writes hundredths of a percent: 1200 is "12%", 310 is "3.1%".
-func Percent(hundredths int) string { return Decimal(int64(hundredths), 2) + "%" }
+func Percent(hundredths int) string { return Decimal(int64(hundredths), 2) + PercentMark() }
 
 // ratePlaces are the decimals of a rate in percent. Mortgages are offered at 6.875%.
 const ratePlaces = 4
 
 // RateText writes a share of one in percent, such as an interest rate: "7.4%", "6.875%". What goes
 // beyond four decimals is rounded.
-func RateText(r money.Rate) string { return rounded(r, ratePlaces, 2) + "%" }
+func RateText(r money.Rate) string { return rounded(r, ratePlaces, 2) + PercentMark() }
 
 // maxExchangePlaces ends the search for digits in a rate that is almost zero.
 const maxExchangePlaces = 12

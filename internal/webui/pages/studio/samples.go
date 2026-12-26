@@ -5,6 +5,7 @@ package studio
 import (
 	"context"
 	"slices"
+	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -110,6 +111,13 @@ func (p *page) sampler(ctx context.Context, all rx.Getter[[]studio.Ready]) h.Nod
 func (p *page) finished(ctx context.Context, tile studio.Ready) h.Node {
 	shown := brief(tile.Shown)
 	shown.Title = readyTitle(ctx, tile.ID)
+	if shown.Kind == studio.Figure && len(shown.Lines) == 1 {
+		if below := readyBelow(ctx, tile.ID); below != "" {
+			lines := slices.Clone(shown.Lines)
+			lines[0].Below = localizeBelowWords(below, lines[0].Below)
+			shown.Lines = lines
+		}
+	}
 	return stacked(ctx,
 		func(ctx context.Context) h.Node { return p.source().still(ctx, shown).panel(ctx, 3) },
 		func(ctx context.Context) h.Node {
@@ -125,6 +133,53 @@ func (p *page) finished(ctx context.Context, tile studio.Ready) h.Node {
 				},
 			}})
 		})
+}
+
+// readyBelow returns the localized caption template for a ready figure tile, or "" if none.
+func readyBelow(ctx context.Context, id string) string {
+	key := "studio.below." + id
+	if text := design.Wording(ctx, key); text != key {
+		return text
+	}
+	return ""
+}
+
+// localizeBelowWords swaps the text segments of an evaluated caption with the localized template,
+// keeping the already-evaluated formula values in place.
+func localizeBelowWords(template string, current []studio.Words) []studio.Words {
+	var values []studio.Words
+	for _, w := range current {
+		if w.Value != nil || w.Problem != nil {
+			values = append(values, w)
+		}
+	}
+	var out []studio.Words
+	rest, vi := template, 0
+	for {
+		open := strings.Index(rest, "{{")
+		if open < 0 {
+			if rest != "" {
+				out = append(out, studio.Words{Text: rest})
+			}
+			break
+		}
+		end := strings.Index(rest[open:], "}}")
+		if end < 0 {
+			if rest != "" {
+				out = append(out, studio.Words{Text: rest})
+			}
+			break
+		}
+		if open > 0 {
+			out = append(out, studio.Words{Text: rest[:open]})
+		}
+		if vi < len(values) {
+			out = append(out, values[vi])
+			vi++
+		}
+		rest = rest[open+end+2:]
+	}
+	return out
 }
 
 // stacked puts parts below one another, close together.

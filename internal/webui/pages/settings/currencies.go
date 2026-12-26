@@ -51,7 +51,7 @@ func (p *page) currencies(ctx context.Context) h.Node {
 			case lookupDrawer:
 				return kit.Msg("web.settings.lookup")
 			}
-			return kit.Lit(named(id))
+			return kit.Lit(named(ctx, id))
 		}, func(ctx context.Context, id string, close func()) h.Node {
 			switch now := data.Peek(); {
 			case !now.CanEdit:
@@ -68,7 +68,11 @@ func (p *page) currencies(ctx context.Context) h.Node {
 }
 
 // named is a currency as people know it: "Euro (EUR)".
-func named(code string) string {
+func named(ctx context.Context, code string) string {
+	key := "web.settings.currency." + code
+	if text := i18n.T(ctx, key); text != key {
+		return text + " (" + code + ")"
+	}
 	if known, ok := currency.Lookup(code); ok {
 		return known.Name + " (" + code + ")"
 	}
@@ -78,7 +82,7 @@ func named(code string) string {
 func (p *page) rates(ctx context.Context, now rx.Getter[settings.Currencies]) h.Node {
 	return h.Fragment(
 		design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.settings.base"), Rows: func(t *rx.Track) []design.Row {
-			row := design.Row{ID: baseDrawer, Title: i18n.T(ctx, "web.settings.base"), Detail: named(now(t).Base)}
+			row := design.Row{ID: baseDrawer, Title: i18n.T(ctx, "web.settings.base"), Detail: named(ctx, now(t).Base)}
 			if now(t).CanEdit {
 				row.Actions = []widgets.Action{button("base-change", "web.settings.change", p.open(baseDrawer))}
 			}
@@ -99,7 +103,7 @@ func (p *page) rates(ctx context.Context, now rx.Getter[settings.Currencies]) h.
 }
 
 func (p *page) rateRow(ctx context.Context, rate settings.Rate, all settings.Currencies) design.Row {
-	row := design.Row{ID: rate.Code, Title: named(rate.Code)}
+	row := design.Row{ID: rate.Code, Title: named(ctx, rate.Code)}
 	if all.CanEdit {
 		row.Href = "?" + design.OpenKey + "=" + rate.Code
 	}
@@ -190,8 +194,8 @@ func rateFields(model *validate.TypedForm[settings.RateDraft], now settings.Curr
 	if code == "" {
 		out = append(out, design.PickInput(model, widgets.Field{Name: "code", Label: kit.Msg("web.settings.rate.code"), Required: true},
 			func(d settings.RateDraft) string { return d.Code }, func(d *settings.RateDraft, v string) { d.Code = v },
-			func(context.Context, settings.RateDraft) ([]kit.Option, error) {
-				return currencyOptions(now.Choices), nil
+			func(ctx context.Context, _ settings.RateDraft) ([]kit.Option, error) {
+				return currencyOptions(ctx, now.Choices), nil
 			}))
 	}
 	one := kit.Msg("web.settings.rate.worth", i18n.Str("code", code))
@@ -206,10 +210,10 @@ func rateFields(model *validate.TypedForm[settings.RateDraft], now settings.Curr
 	)
 }
 
-func currencyOptions(codes []string) []kit.Option {
+func currencyOptions(ctx context.Context, codes []string) []kit.Option {
 	out := make([]kit.Option, len(codes))
 	for i, code := range codes {
-		out[i] = kit.Option{Value: code, Label: kit.Lit(named(code))}
+		out[i] = kit.Option{Value: code, Label: kit.Lit(named(ctx, code))}
 	}
 	return out
 }
@@ -268,8 +272,8 @@ func (p *page) lookup(ctx context.Context, close func()) h.Node {
 
 func proposalRow(ctx context.Context, proposal settings.Proposal, chosen bool, choose func(bool)) design.Row {
 	row := design.Row{
-		ID: proposal.Code, Title: named(proposal.Code), Reading: design.ExchangeText(proposal.Worth) + " " + proposal.Base,
-		Tick: &design.Tick{Done: chosen, Label: i18n.T(ctx, "web.settings.lookup.take", i18n.Str("currency", named(proposal.Code))), Set: choose},
+		ID: proposal.Code, Title: named(ctx, proposal.Code), Reading: design.ExchangeText(proposal.Worth) + " " + proposal.Base,
+		Tick: &design.Tick{Done: chosen, Label: i18n.T(ctx, "web.settings.lookup.take", i18n.Str("currency", named(ctx, proposal.Code))), Set: choose},
 	}
 	if proposal.Now != nil {
 		row.Detail = i18n.T(ctx, "web.settings.lookup.now", i18n.Str("rate", design.ExchangeText(*proposal.Now)))

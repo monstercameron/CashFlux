@@ -3,9 +3,11 @@
 package studio
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
+	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -24,7 +26,8 @@ import (
 // first subject are folded until somebody searches or looks.
 func (p *page) figureList(ctx context.Context) h.Node {
 	// Read here and not with the page: every figure of the household is worked out for it.
-	all := design.ReadBy(ctx, rx.At(p.rc.Query, design.SearchKey), p.Made.Figures)
+	// Load all figures once and filter/sort by the active locale's translated title and description.
+	all := design.Read(ctx, func(ctx context.Context) (studio.Figures, error) { return p.Made.Figures(ctx, "") })
 	open := rx.NewEqual(map[string]bool{}, func(a, b map[string]bool) bool { return false })
 	folded := func(t *rx.Track, subject studio.Subject, searching bool) bool {
 		if choice, chosen := open.Get(t)[string(subject)]; chosen {
@@ -47,35 +50,87 @@ func (p *page) figureList(ctx context.Context) h.Node {
 				Empty:     func(found studio.Figures) bool { return len(found.Groups) == 0 },
 				EmptyView: &widgets.EmptyOpts{Title: kit.Msg("web.studio.figures.none"), HeadingLevel: 2, Compact: true},
 				View: func(ctx context.Context, found rx.Getter[studio.Figures]) h.Node {
-					return design.Rows(ctx, design.RowsOpts{
-						Label: kit.Msg("web.studio.view.figures"),
-						Groups: func(t *rx.Track) []design.Group {
-							searching := p.rc.Query(t, design.SearchKey) != ""
-							var groups []design.Group
-							for _, group := range found(t).Groups {
-								groups = append(groups, design.Group{
-									ID: string(group.Subject), Title: i18n.T(ctx, "web.studio.subject."+string(group.Subject)),
-									Count: len(group.Figures), Rows: figureRows(ctx, group.Figures, p.at(t).search), Folded: folded(t, group.Subject, searching),
-								})
-							}
-							return groups
-						},
-						OnFold: func(subject string, fold bool) {
-							open.Update(func(now map[string]bool) map[string]bool {
-								next := map[string]bool{subject: !fold}
-								for other, is := range now {
-									if other != subject {
-										next[other] = is
-									}
-								}
-								return next
+					groups := func(t *rx.Track) []design.Group {
+						search := p.rc.Query(t, design.SearchKey)
+						searching := search != ""
+						var out []design.Group
+						for _, group := range filterFigureGroups(ctx, found(t).Groups, search) {
+							out = append(out, design.Group{
+								ID: string(group.Subject), Title: i18n.T(ctx, "web.studio.subject."+string(group.Subject)),
+								Count: len(group.Figures), Rows: figureRows(ctx, group.Figures, search), Folded: folded(t, group.Subject, searching),
 							})
+						}
+						return out
+					}
+					return h.IfElse(func(t *rx.Track) bool { return len(groups(t)) == 0 },
+						func(ctx context.Context) h.Node {
+							return design.EmptyState(ctx, widgets.EmptyOpts{Title: kit.Msg("web.studio.figures.none"), HeadingLevel: 2, Compact: true})
 						},
-					})
+						func(ctx context.Context) h.Node {
+							return design.Rows(ctx, design.RowsOpts{
+								Label:  kit.Msg("web.studio.view.figures"),
+								Groups: groups,
+								OnFold: func(subject string, fold bool) {
+									open.Update(func(now map[string]bool) map[string]bool {
+										next := map[string]bool{subject: !fold}
+										for other, is := range now {
+											if other != subject {
+												next[other] = is
+											}
+										}
+										return next
+									})
+								},
+							})
+						})
 				},
 			})
 		},
 	}})
+}
+
+// searchFold strips common Spanish/Latin diacritics and lowercases text for locale-aware search & sorting.
+var searchFold = strings.NewReplacer(
+	"á", "a", "à", "a", "ä", "a", "â", "a",
+	"é", "e", "è", "e", "ë", "e", "ê", "e",
+	"í", "i", "ì", "i", "ï", "i", "î", "i",
+	"ó", "o", "ò", "o", "ö", "o", "ô", "o",
+	"ú", "u", "ù", "u", "ü", "u", "û", "u",
+	"ñ", "n", "ç", "c",
+)
+
+func foldSearch(s string) string {
+	return searchFold.Replace(strings.ToLower(s))
+}
+
+// filterFigureGroups filters and sorts figures using the active locale's translated title and description.
+func filterFigureGroups(ctx context.Context, groups []studio.FigureGroup, search string) []studio.FigureGroup {
+	words := strings.Fields(foldSearch(search))
+	out := make([]studio.FigureGroup, 0, len(groups))
+	for _, group := range groups {
+		var matched []studio.FigureRow
+		titles := make(map[string]string, len(group.Figures))
+		for _, figure := range group.Figures {
+			title := labelText(ctx, figure.Title)
+			foldedTitle := foldSearch(title)
+			if len(words) > 0 {
+				hay := foldedTitle + "\n" + foldSearch(labelText(ctx, figure.About)) + "\n" + strings.ToLower(figure.Name)
+				if slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(hay, w) }) {
+					continue
+				}
+			}
+			titles[figure.Name] = foldedTitle
+			matched = append(matched, figure)
+		}
+		if len(matched) == 0 {
+			continue
+		}
+		slices.SortFunc(matched, func(a, b studio.FigureRow) int {
+			return cmp.Or(strings.Compare(titles[a.Name], titles[b.Name]), strings.Compare(a.Name, b.Name))
+		})
+		out = append(out, studio.FigureGroup{Subject: group.Subject, Figures: matched})
+	}
+	return out
 }
 
 func figureRows(ctx context.Context, figures []studio.FigureRow, search string) []design.Row {

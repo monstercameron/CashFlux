@@ -17,8 +17,17 @@ package wfpreset
 
 import (
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/i18n"
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
+
+// ActionTextKeys holds the catalog keys for a preset action's default wording.
+// Empty fields indicate the action has no free-text template for that slot.
+type ActionTextKeys struct {
+	TitleKey   string
+	NotesKey   string
+	MessageKey string
+}
 
 // Preset is one ready-made automation. NameKey/DescKey are catalog keys rather
 // than English: a preset gallery is exactly the kind of copy that has to
@@ -31,9 +40,10 @@ type Preset struct {
 	// DescKey is one sentence on what it does and when it fires.
 	DescKey string
 	// Trigger, Condition and Actions are the workflow body, complete.
-	Trigger   workflow.Trigger
-	Condition string
-	Actions   []workflow.Action
+	Trigger    workflow.Trigger
+	Condition  string
+	Actions    []workflow.Action
+	ActionKeys []ActionTextKeys
 }
 
 // PriceHikeRatio is the multiple of a merchant's typical charge that counts as a
@@ -60,9 +70,12 @@ func All() []Preset {
 			Condition: "txn_vs_typical > " + PriceHikeRatio,
 			Actions: []workflow.Action{{
 				Kind:  workflow.ActionCreateTask,
-				Title: "Check the price change at {{txn_payee}}",
-				Notes: "This charge was {{txn_abs}}; this merchant normally bills {{txn_payee_typical}}. " +
-					"Worth confirming whether the plan changed, and whether it is still worth it.",
+				Title: i18n.Source("wfpreset.priceChange.task.title"),
+				Notes: i18n.Source("wfpreset.priceChange.task.notes"),
+			}},
+			ActionKeys: []ActionTextKeys{{
+				TitleKey: "wfpreset.priceChange.task.title",
+				NotesKey: "wfpreset.priceChange.task.notes",
 			}},
 		},
 		{
@@ -72,8 +85,12 @@ func All() []Preset {
 			Trigger: workflow.Trigger{Kind: workflow.TriggerBillDue},
 			Actions: []workflow.Action{{
 				Kind:  workflow.ActionCreateTask,
-				Title: "Pay the bill that is due",
-				Notes: "A bill reached its due date. Pay it, then mark this done.",
+				Title: i18n.Source("wfpreset.overdueBill.task.title"),
+				Notes: i18n.Source("wfpreset.overdueBill.task.notes"),
+			}},
+			ActionKeys: []ActionTextKeys{{
+				TitleKey: "wfpreset.overdueBill.task.title",
+				NotesKey: "wfpreset.overdueBill.task.notes",
 			}},
 		},
 		{
@@ -84,7 +101,11 @@ func All() []Preset {
 			Condition: "txn_abs > 500",
 			Actions: []workflow.Action{
 				{Kind: workflow.ActionFlagReview},
-				{Kind: workflow.ActionNotify, Message: "Flagged a {{txn_abs}} charge from {{txn_payee}} for review."},
+				{Kind: workflow.ActionNotify, Message: i18n.Source("wfpreset.bigCharge.notify.msg")},
+			},
+			ActionKeys: []ActionTextKeys{
+				{},
+				{MessageKey: "wfpreset.bigCharge.notify.msg"},
 			},
 		},
 		{
@@ -96,9 +117,15 @@ func All() []Preset {
 				{Kind: workflow.ActionApplyRules},
 				{
 					Kind:  workflow.ActionCreateTask,
-					Title: "Reconcile last month",
-					Notes: "Match every account's balance to its statement, clear what has settled, " +
-						"and check that nothing is left uncategorized.",
+					Title: i18n.Source("wfpreset.monthlyRecon.task.title"),
+					Notes: i18n.Source("wfpreset.monthlyRecon.task.notes"),
+				},
+			},
+			ActionKeys: []ActionTextKeys{
+				{},
+				{
+					TitleKey: "wfpreset.monthlyRecon.task.title",
+					NotesKey: "wfpreset.monthlyRecon.task.notes",
 				},
 			},
 		},
@@ -109,9 +136,12 @@ func All() []Preset {
 			Trigger: workflow.Trigger{Kind: workflow.TriggerScheduled, Cadence: domain.CadenceQuarterly},
 			Actions: []workflow.Action{{
 				Kind:  workflow.ActionCreateTask,
-				Title: "Update the accounts that do not sync",
-				Notes: "Refresh balances for anything the app cannot see automatically — retirement, " +
-					"property, loans — so net worth is telling the truth.",
+				Title: i18n.Source("wfpreset.quarterlyAccounts.task.title"),
+				Notes: i18n.Source("wfpreset.quarterlyAccounts.task.notes"),
+			}},
+			ActionKeys: []ActionTextKeys{{
+				TitleKey: "wfpreset.quarterlyAccounts.task.title",
+				NotesKey: "wfpreset.quarterlyAccounts.task.notes",
 			}},
 		},
 		{

@@ -125,6 +125,22 @@ func (p *page) sheet(ctx context.Context, asked address) (sheet, error) {
 		form.Draft.Title = i18n.T(ctx, "web.studio.copyOf", i18n.Str("name", title))
 	case asked.from != "" && !slices.Contains(kinds, studio.Kind(asked.from)):
 		form.Draft.Title = readyTitle(ctx, asked.from)
+		if below := readyBelow(ctx, asked.from); below != "" {
+			if len(form.Draft.Lines) == 1 {
+				lines := slices.Clone(form.Draft.Lines)
+				lines[0].Below = below
+				form.Draft.Lines = lines
+			}
+			if len(form.Draft.Steps) > 0 {
+				steps := slices.Clone(form.Draft.Steps)
+				for i := range steps {
+					if steps[i].Kind == studio.Show && steps[i].Line.Below != "" {
+						steps[i].Line.Below = below
+					}
+				}
+				form.Draft.Steps = steps
+			}
+		}
 	}
 	return sheet{Form: form}, nil
 }

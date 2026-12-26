@@ -55,7 +55,7 @@ func figures(ctx context.Context, now rx.Getter[assistant.Explanation]) h.Node {
 				if figure.From.Equal(figure.To) {
 					out[i].Detail = design.Day(ctx, figure.From, v.Today)
 				} else {
-					out[i].Detail = i18n.T(ctx, "web.assistant.days", i18n.Str("from", design.Day(ctx, figure.From, v.Today)), i18n.Str("to", design.Day(ctx, figure.To, v.Today)))
+					out[i].Detail = i18n.T(ctx, "web.assistant.days", i18n.Str("from", design.DayAlone(ctx, figure.From, v.Today)), i18n.Str("to", design.DayAlone(ctx, figure.To, v.Today)))
 				}
 			}
 		}

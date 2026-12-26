@@ -92,8 +92,11 @@ func (p *page) flowForm(ctx context.Context, asked address) h.Node {
 		}
 		draft := form.Draft
 		switch {
-		case seed.ReadyID != "" && draft.Name == "" && draft.ID != workflows.RoundUpID:
-			draft.Name = i18n.T(ctx, "web.studio.flow.ready."+seed.ReadyID)
+		case seed.ReadyID != "" && draft.ID != workflows.RoundUpID:
+			if draft.Name == "" {
+				draft.Name = i18n.T(ctx, "web.studio.flow.ready."+seed.ReadyID)
+			}
+			draft.Actions = localizePresetActions(ctx, seed.ReadyID, draft.Actions)
 		case seed == workflows.Seed{} && len(draft.Actions) == 0:
 			draft.Actions = []workflows.Action{{Kind: actionKinds[0]}}
 		case seed.CopyID != "":
@@ -115,6 +118,40 @@ func (p *page) flowForm(ctx context.Context, asked address) h.Node {
 		}
 		return design.Editor(ctx, editor)
 	}})
+}
+
+type presetActionKey struct {
+	title, notes, message string
+}
+
+// presetActionKeys mirrors the wfpreset catalog's action wording keys so pages only import internal/kernel.
+var presetActionKeys = map[string][]presetActionKey{
+	"subscription-price-change": {{title: "wfpreset.priceChange.task.title", notes: "wfpreset.priceChange.task.notes"}},
+	"overdue-bill-task":         {{title: "wfpreset.overdueBill.task.title", notes: "wfpreset.overdueBill.task.notes"}},
+	"big-charge-review":         {{}, {message: "wfpreset.bigCharge.notify.msg"}},
+	"monthly-reconciliation":    {{}, {title: "wfpreset.monthlyRecon.task.title", notes: "wfpreset.monthlyRecon.task.notes"}},
+	"quarterly-account-update":  {{title: "wfpreset.quarterlyAccounts.task.title", notes: "wfpreset.quarterlyAccounts.task.notes"}},
+}
+
+// localizePresetActions replaces preset action templates with the active locale's wording.
+func localizePresetActions(ctx context.Context, readyID string, actions []workflows.Action) []workflows.Action {
+	keys := presetActionKeys[readyID]
+	if len(keys) == 0 {
+		return actions
+	}
+	out := slices.Clone(actions)
+	for i := 0; i < len(out) && i < len(keys); i++ {
+		if keys[i].title != "" {
+			out[i].Title = design.Wording(ctx, keys[i].title)
+		}
+		if keys[i].notes != "" {
+			out[i].Notes = design.Wording(ctx, keys[i].notes)
+		}
+		if keys[i].message != "" {
+			out[i].Text = design.Wording(ctx, keys[i].message)
+		}
+	}
+	return out
 }
 
 // onlyLooking stands in the place of a form for somebody who may not change anything.

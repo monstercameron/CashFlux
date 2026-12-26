@@ -31,7 +31,10 @@ func (p *home) monthTile(ctx context.Context) design.Tile {
 		Empty: p.empty(emptyTile{
 			when: func(s sheet) bool { return s.Tiles.Month != nil && quiet(s.Tiles.Month.Flow) }, text: always("web.dashboard.month.none"),
 		}),
-		Says: func(t *rx.Track) *design.Sentence { return sayMonth(month(t)) },
+		Says: func(t *rx.Track) *design.Sentence {
+			s, _ := p.data.Get(t)
+			return sayMonth(month(t), s.name())
+		},
 		Body: func(ctx context.Context) h.Node {
 			return h.Fragment(p.rows(ctx, "web.dashboard.month.name", flowRows),
 				line(ctx, func(t *rx.Track) *design.Sentence { return sayMover(ctx, month(t)) }),
@@ -43,12 +46,15 @@ func (p *home) monthTile(ctx context.Context) design.Tile {
 // quiet reports that nothing came in or went out.
 func quiet(flow dashboard.Flow) bool { return flow.IncomeCount+flow.SpendingCount == 0 }
 
-func sayMonth(m dashboard.Month) *design.Sentence {
+func sayMonth(m dashboard.Month, member string) *design.Sentence {
 	key := map[dashboard.Comparison]string{
 		dashboard.Less: "web.dashboard.month.less", dashboard.More: "web.dashboard.month.more",
 		dashboard.Same: "web.dashboard.month.same", dashboard.NotCompared: "web.dashboard.month.only",
 	}[m.Compared]
-	says := design.Say(key, design.Figure("amount", design.AmountText(m.Spending.Amount), design.Plain),
+	if member != "" {
+		key += ".member"
+	}
+	says := design.Say(key, design.Word("member", member), design.Figure("amount", design.AmountText(m.Spending.Amount), design.Plain),
 		design.Word("difference", design.AmountText(m.Difference)), design.Word("month", monthName(m.Before)))
 	return &says
 }
@@ -81,7 +87,7 @@ func flowRows(ctx context.Context, s sheet) []design.Row {
 	}
 	kept := design.Row{ID: "kept", Title: i18n.T(ctx, "web.dashboard.month.kept"), Total: total(m.Net.Amount)}
 	if m.SavedKnown {
-		kept.Facts = []design.Fact{{Text: i18n.T(ctx, "web.dashboard.month.keptOf", i18n.Int("percent", int(m.SavedPercent)))}}
+		kept.Facts = []design.Fact{{Text: i18n.T(ctx, "web.dashboard.month.keptOf", i18n.Str("percent", design.Decimal(int64(m.SavedPercent), 0)))}}
 	}
 	return []design.Row{
 		{ID: "in", Title: i18n.T(ctx, "web.dashboard.month.in"), Total: total(m.Income.Amount), Href: s.transactionsOf(url.Values{"flow": {"in"}})},

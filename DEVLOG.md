@@ -1,3 +1,10 @@
+## 2026-12-26 — Round 4 Pass R4-C: workflow preset localization, Spanish Studio figure search, article grammar & update/currency/percent polish
+
+Fixed all remaining Round 4 i18n and Spanish localization findings from Specialist 5 and Squads 1 & 4:
+- **Workflow presets & Studio search/captions (`I18N-H1`, `S4-L4`, `I18N-H4`, `I18N-M4`):** Added EN/ES keys for all ready-made workflow preset actions (`wfpreset.*` in `en_vsweep.go` / `es.kernel.json`) and localized prefilled action drafts in `pages/studio/flowform.go`; switched `pages/studio/figures.go` to filter and sort figures in the active locale with Spanish diacritic folding (`searchFold`); localized ready-made tile captions (`daily`, `kept`, `share`, `debt`) on both preview tiles and editor prefill (`pages/studio/{samples,maker}.go`).
+- **Spanish article grammar & `web.update.*` (`I18N-H5`, `I18N-M1`, `I18N-M3`):** Switched `"a {to}"` / `"de {day}"` date callers in `budgets/budget.go`, `assistant/why.go`, `recurring/sums.go`, and `credit/payments.go` to `design.DayAlone`, replaced `"al {until}"` templates with `"desde ... hasta ..."` to eliminate `"al hoy"`, restored `"el"` on Spanish date ranges in `assistant/words.go`, `reports/words.go`, and `dashboard/own_words.go`, tightened `TestSpanishNoDoubledArticles`, and added all 8 `web.update.*` Spanish keys + `update.Copy` enforcement in `languages_test.go`.
+- **Locale & Home polish (`I18N-L1`/`L2`/`L5`/`L6`, `S1-L3`/`L4`):** Localized 26 common currency names in Settings, unified Spanish `%` spacing via `design.PercentMark()`, updated `"Importe fijado"` and gender consistency in `es.pages.json`, and updated Home month tiles to name the selected member and format negative percentages with `−` (`\u2212`).
+
 ## 2026-12-26 — Round 4 Pass R4-B: Budgets headline/pace parity, Investments whole-word returns, Assistant debt & Spanish NLP, shop refunds, dues history & green `main` suites
 
 Fixed all Round 4 money/domain, UX clarity, dues/loan history, and red `main` test/CI findings from Squads 1–4 and Specialists 5, 8, 10, and 11:

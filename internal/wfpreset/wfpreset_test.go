@@ -96,3 +96,27 @@ func TestPriceChangePresetUsesTheBaselineVariable(t *testing.T) {
 		t.Errorf("notes = %q, want the typical amount quoted", p.Actions[0].Notes)
 	}
 }
+
+func TestActionKeysMatchActionsAndNonEmptyText(t *testing.T) {
+	for _, p := range All() {
+		if len(p.ActionKeys) == 0 {
+			continue
+		}
+		if len(p.ActionKeys) != len(p.Actions) {
+			t.Errorf("%s: len(ActionKeys)=%d, len(Actions)=%d", p.ID, len(p.ActionKeys), len(p.Actions))
+			continue
+		}
+		for i, k := range p.ActionKeys {
+			a := p.Actions[i]
+			if k.TitleKey != "" && a.Title == "" {
+				t.Errorf("%s[%d]: TitleKey=%q but Title is empty", p.ID, i, k.TitleKey)
+			}
+			if k.NotesKey != "" && a.Notes == "" {
+				t.Errorf("%s[%d]: NotesKey=%q but Notes is empty", p.ID, i, k.NotesKey)
+			}
+			if k.MessageKey != "" && a.Message == "" {
+				t.Errorf("%s[%d]: MessageKey=%q but Message is empty", p.ID, i, k.MessageKey)
+			}
+		}
+	}
+}

@@ -79,7 +79,7 @@ func meter(m rx.Getter[Meter], id, labelledBy string) h.Node {
 	return h.Div(meterStyle.Sheet(), meterOpen.Sheet(), h.BindAttr("data-limit", func(t *rx.Track) string { return boolText(limit(t)) }), h.ID(id), h.Role("meter"), h.Aria("labelledby", labelledBy),
 		h.Aria("valuemin", "0"), h.Aria("valuemax", "100"),
 		h.BindAttr("aria-valuenow", func(t *rx.Track) string { return strconv.Itoa(barPercent(m(t).Percent)) }),
-		h.BindAttr("aria-valuetext", func(t *rx.Track) string { return strconv.Itoa(m(t).Percent) + "%" }),
+		h.BindAttr("aria-valuetext", func(t *rx.Track) string { return strconv.Itoa(m(t).Percent) + PercentMark() }),
 		h.BindAttr("aria-description", func(t *rx.Track) string { return m(t).MarkerText }),
 		h.BindAttr("title", func(t *rx.Track) string { return m(t).MarkerText }),
 		h.Div(meterWindow.Sheet(), fills(id), h.Div(meterFill.Sheet(), h.BindAttr("data-tone", func(t *rx.Track) string {
