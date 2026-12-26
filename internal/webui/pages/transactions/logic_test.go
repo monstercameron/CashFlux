@@ -8,6 +8,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 
@@ -58,5 +59,54 @@ func TestSumTextUsesAnswerCase(t *testing.T) {
 				t.Errorf("uncounted should not print amount based on non-zero Spent")
 			}
 		})
+	}
+}
+
+func TestCapitalMultibyte(t *testing.T) {
+	for in, want := range map[string]string{
+		"":          "",
+		"today":     "Today",
+		"é":         "É",
+		"ñ":         "Ñ",
+		"miércoles": "Miércoles",
+	} {
+		if got := capital(in); got != want {
+			t.Errorf("capital(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestChangeSaysPlural(t *testing.T) {
+	bundle := i18n.NewBundle("en")
+	bundle.AddCatalog("en", Copy)
+	ctx := i18n.WithBundle(context.Background(), bundle)
+	say := func(changed, total int) string {
+		s := changeSays(transactions.ChangePreview{Changed: changed, Of: total})[0]
+		var args []i18n.Arg
+		for _, part := range s.Parts {
+			args = append(args, i18n.Str(part.Name, part.Text))
+		}
+		return i18n.Plural(ctx, s.Key, float64(changed), args...)
+	}
+	if got := say(1, 1); got != "1 of 1 changes." {
+		t.Errorf("plural 1: got %q", got)
+	}
+	if got := say(2, 3); got != "2 of 3 change." {
+		t.Errorf("plural 2: got %q", got)
+	}
+}
+
+func TestOwnValueFormatting(t *testing.T) {
+	bundle := i18n.NewBundle("en")
+	bundle.AddCatalog("en", Copy)
+	ctx := i18n.WithBundle(context.Background(), bundle)
+	if got := ownValue(ctx, money.New(12_50, "USD")); got != "$12.50" {
+		t.Errorf("money: got %q", got)
+	}
+	if got := ownValue(ctx, time.Date(2026, time.December, 22, 0, 0, 0, 0, time.UTC)); got != "Dec 22, 2026" {
+		t.Errorf("date: got %q", got)
+	}
+	if got := ownValue(ctx, []string{"a", "b"}); got != "a, b" {
+		t.Errorf("slice: got %q", got)
 	}
 }

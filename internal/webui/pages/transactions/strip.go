@@ -129,6 +129,9 @@ func (p *ledger) stripOf(ctx context.Context, s rx.Getter[sheet]) h.Node {
 				if again(t) {
 					return i18n.T(ctx, "web.transactions.strip.all")
 				}
+				if day := design.DayOfPart(p.pointed.Get(t)); !day.IsZero() {
+					return i18n.T(ctx, "web.transactions.strip.day.one", i18n.Str("day", design.DayAlone(ctx, day, p.today(t))))
+				}
 				return i18n.T(ctx, "web.transactions.strip.day")
 			}),
 		})
@@ -169,7 +172,7 @@ func inked(ctx context.Context, days []transactions.DaySum) []design.StripDay {
 			slices.Sort(missing)
 			note = append(note, i18n.T(ctx, "web.transactions.strip.without", i18n.Str("currencies", strings.Join(missing, ", "))))
 		}
-		out[i].Note = strings.Join(note, ", ")
+		out[i].Note = strings.Join(note, i18n.T(ctx, "web.transactions.sep"))
 	}
 	return out
 }

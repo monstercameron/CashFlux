@@ -4,7 +4,6 @@ package transactions
 
 import (
 	"context"
-	"fmt"
 	"net/url"
 	"strings"
 
@@ -30,17 +29,13 @@ func arrived(d transactions.Details) bool {
 	return d.Flow == transactions.Moved && d.Other != "" && d.Arrives
 }
 
-func listOf(values []string) string { return strings.Join(values, ", ") }
+func listOf(ctx context.Context, values []string) string {
+	return strings.Join(values, i18n.T(ctx, "web.transactions.sep"))
+}
 
-// ownValue is the value of one of the household's own fields.
+// ownValue formats a value of one of the household's own fields.
 func ownValue(ctx context.Context, value any) string {
-	switch value {
-	case true:
-		return i18n.T(ctx, "web.transactions.yes")
-	case false:
-		return i18n.T(ctx, "web.transactions.no")
-	}
-	return fmt.Sprint(value)
+	return design.ValueText(ctx, value)
 }
 
 func plainRows(ctx context.Context, title string, rows []design.Row) h.Node {

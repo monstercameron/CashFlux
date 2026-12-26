@@ -12,9 +12,13 @@ import (
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/app"
+	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/testkit"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
+
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
@@ -337,6 +341,19 @@ func TestCalendarMissingRatesShown(t *testing.T) {
 	}
 	if !strings.Contains(s.Text(), "without CHF") {
 		t.Errorf("week total hid missing currency: %s", s.Text())
+	}
+}
+
+func TestCalendarPhoneWeekLabel(t *testing.T) {
+	window := observers.NewMocks()
+	window.SetMediaQuery(ds.BelowMD, true)
+	build := Page(Example())
+	s := webuitest.New(t).Open(t, "/transactions", "/transactions?view=calendar", func(ctx context.Context, rc *router.Context) h.Node {
+		return build(observers.WithMocks(ctx, window), rc)
+	}, Copy)
+	s.WaitFor("phone week total", func() bool { return strings.Contains(s.Text(), "Week total") })
+	if strings.Contains(s.Text(), "This week") {
+		t.Errorf("phone calendar still says 'This week': %s", s.Text())
 	}
 }
 

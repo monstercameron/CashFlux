@@ -281,7 +281,7 @@ func TestStrip(t *testing.T) {
 		s.Flush()
 		s.Find("slider", "What you spent on each day").KeyDown("ArrowLeft")
 	}
-	s.Press("button", "Show only this day")
+	s.Press("button", "Show only today")
 	s.WaitFor("that day alone", has(s, "Today, you spent"))
 	if n := len(s.QueryAll("[data-day]")); n != 31 {
 		t.Errorf("the strip has %d days left", n)

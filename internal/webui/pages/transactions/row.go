@@ -116,7 +116,7 @@ func (p *ledger) facts(ctx context.Context, s sheet, row transactions.Row) []des
 		add(!transfer, func() string { return row.Account })
 	}
 	if s.forSome {
-		add(row.ForOthers && !transfer, func() string { return i18n.T(ctx, "web.transactions.for", i18n.Str("name", listOf(row.Members))) })
+		add(row.ForOthers && !transfer, func() string { return i18n.T(ctx, "web.transactions.for", i18n.Str("name", listOf(ctx, row.Members))) })
 	}
 	if s.Balances {
 		add(row.Balance != nil, func() string {

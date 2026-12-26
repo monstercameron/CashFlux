@@ -131,10 +131,68 @@ func (f *filters) several(ctx context.Context, filter Filter) h.Node {
 	}
 	return h.Key(few, func(ctx context.Context, few string) h.Node {
 		if few == "" {
-			return kit.MultiSelect(ctx, kit.MultiSelectOpts{Common: common, Label: filter.Label, Values: chosen, OptionsFn: filter.Options, OnChange: choose, Placeholder: kit.Msg("web.filter.any"), NoBatch: true})
+			return f.multiPick(ctx, filter, chosen, choose)
 		}
 		return kit.CheckboxGroup(ctx, kit.CheckboxGroupOpts{Common: common, Legend: filter.Label, Values: chosen, Options: filter.Options(rx.Untracked()), OnChange: choose})
 	})
+}
+
+// multiPick renders a searchable Combobox with a chevron trigger (opening on tap/click on desktop
+// and phone) paired with removable chips for the chosen values. Works around kit.MultiSelect
+// lacking a click-to-open trigger in GoWebFrameWidgets.
+func (f *filters) multiPick(ctx context.Context, filter Filter, chosen *rx.Signal[[]string], choose func([]string)) h.Node {
+	picked := rx.New("")
+	available := func(t *rx.Track) []kit.Option {
+		selected := chosen.Get(t)
+		var out []kit.Option
+		for _, op := range filter.Options(t) {
+			if !slices.Contains(selected, op.Value) {
+				out = append(out, op)
+			}
+		}
+		return out
+	}
+	labelFor := func(t *rx.Track, value string) string {
+		for _, op := range filter.Options(t) {
+			if op.Value == value {
+				return op.Label.Getter(ctx)(t)
+			}
+		}
+		return value
+	}
+	toggle := func(value string, add bool) {
+		cur := slices.Clone(chosen.Peek())
+		has := slices.Contains(cur, value)
+		switch {
+		case add && !has:
+			cur = append(cur, value)
+		case !add && has:
+			cur = slices.DeleteFunc(cur, func(v string) bool { return v == value })
+		default:
+			return
+		}
+		chosen.Set(cur)
+		choose(cur)
+	}
+	chips := h.If(func(t *rx.Track) bool { return len(chosen.Get(t)) > 0 }, func(ctx context.Context) h.Node {
+		return h.Div(filterRowStyle.Sheet(), h.ForSlice(chosen.Get, func(v string) string { return v }, func(a, b string) bool { return a == b },
+			func(ctx context.Context, item rx.Read[string], _ rx.Read[int]) h.Node {
+				v := item.Peek()
+				return kit.Chip(ctx, kit.ChipOpts{Common: kit.Common{Size: kit.SizeSm},
+					Label: kit.Fn(func(t *rx.Track) string { return labelFor(t, v) }), Removable: true,
+					OnRemove: func() { toggle(v, false) }})
+			}))
+	})
+	box := kit.Combobox(ctx, kit.ComboboxOpts{
+		Common: kit.Common{ID: "filter-" + filter.ID}, Label: filter.Label, Value: picked, OptionsFn: available, Placeholder: kit.Msg("web.filter.any"),
+		OnChange: func(value string) {
+			if value != "" {
+				toggle(value, true)
+				picked.Set("")
+			}
+		},
+	})
+	return h.Div(amountsStyle.Sheet(), box, chips)
 }
 
 var (

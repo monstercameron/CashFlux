@@ -125,3 +125,36 @@ func TestDrawerIgnoresTheFilters(t *testing.T) {
 		t.Error("the drawer of the page opened for the filters")
 	}
 }
+
+func TestMultiFilterOpensOnClick(t *testing.T) {
+	opts := []kit.Option{
+		{Value: "a", Label: kit.Lit("Alpha")},
+		{Value: "b", Label: kit.Lit("Beta")},
+		{Value: "c", Label: kit.Lit("Gamma")},
+		{Value: "d", Label: kit.Lit("Delta")},
+		{Value: "e", Label: kit.Lit("Epsilon")},
+		{Value: "f", Label: kit.Lit("Zeta")},
+		{Value: "g", Label: kit.Lit("Eta")},
+	}
+	s := open(t, "?open=filters", func(ctx context.Context, rc *router.Context) h.Node {
+		return design.Filters(ctx, rc, design.FiltersOpts{
+			Filters: []design.Filter{{ID: "cat", Label: kit.Lit("Category"), Several: true, Options: rx.Const(opts)}},
+			Matches: rx.Const("Done"),
+		})
+	})
+	input := s.QueryAll(`#filter-cat`)[0]
+	controls, _ := input.Attr("aria-controls")
+	toggle := s.QueryAll(`button[aria-controls="` + controls + `"]`)
+	if len(toggle) != 1 {
+		t.Fatalf("expected chevron toggle button for multi-select filter, got %d", len(toggle))
+	}
+	s.User.Click(toggle[0])
+	s.WaitFor("options shown", func() bool {
+		exp, _ := input.Attr("aria-expanded")
+		return exp == "true" && len(s.QueryAll(`[role="option"]`)) == len(opts)
+	})
+	s.Press("option", "Beta")
+	s.WaitFor("address updated", func() bool { return address(s) == "open=filters&cat=b" })
+	s.Press("button", "Remove Beta")
+	s.WaitFor("removed", func() bool { return address(s) == "open=filters" })
+}

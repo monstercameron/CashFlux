@@ -7821,11 +7821,10 @@
 		"web.transactions.cal.noneMany": "Nada en estos días",
 		"web.transactions.cal.pick": "Elige un día para ver lo que tiene",
 		"web.transactions.cal.quiet": "Nada",
-		"web.transactions.cal.week": "Esta semana {amount}",
+		"web.transactions.cal.week": "Total de la semana {amount}",
 		"web.transactions.category": "Categoría",
 		"web.transactions.category.none": "Sin categoría",
 		"web.transactions.change.keep": "Dejar como está",
-		"web.transactions.change.preview": "Cambian {changed} de {count}.",
 		"web.transactions.change.reports": "En los informes",
 		"web.transactions.change.tags": "Añadir etiquetas",
 		"web.transactions.correction": "Corrección de saldo",
@@ -8076,6 +8075,7 @@
 		"web.transactions.sec.receipts": "Recibos",
 		"web.transactions.sec.shop": "Este comercio",
 		"web.transactions.sec.similar": "Pagos parecidos",
+		"web.transactions.sep": ", ",
 		"web.transactions.shop": "Pagado a o recibido de",
 		"web.transactions.shop.about": "Aquí sueles pagar {amount}.",
 		"web.transactions.shop.all": "Ver todos",
@@ -8108,6 +8108,7 @@
 		"web.transactions.split.over": "Las partes suman {amount} más que el pago.",
 		"web.transactions.split.percent": "Porcentaje",
 		"web.transactions.split.receipt": "De un recibo",
+		"web.transactions.split.remove": "Quitar parte {place}",
 		"web.transactions.split.rest": "El resto: {amount}",
 		"web.transactions.split.save": "Guardar división",
 		"web.transactions.split.title": "Dividir {amount}",
@@ -8122,6 +8123,7 @@
 		"web.transactions.strip": "Lo que gastaste cada día",
 		"web.transactions.strip.all": "Mostrar el mes entero",
 		"web.transactions.strip.day": "Mostrar solo este día",
+		"web.transactions.strip.day.one": "Mostrar solo {day}",
 		"web.transactions.strip.in": "Entraron {amount}",
 		"web.transactions.strip.noRate": "Sin tipo de cambio para {currencies}",
 		"web.transactions.strip.without": "sin {currencies}",
@@ -8129,6 +8131,7 @@
 		"web.transactions.sum.in": "{amount} de ingresos",
 		"web.transactions.sum.moved": "{amount} de traspasos",
 		"web.transactions.sum.spent": "{amount} de gastos",
+		"web.transactions.table.usual": "Los movimientos que necesitan categoría aparecen primero.",
 		"web.transactions.tag": "Etiqueta",
 		"web.transactions.takeBack": "Deshacer esta importación",
 		"web.transactions.templates": "Plantillas",
@@ -10501,6 +10504,10 @@
 		"web.transactions.change.parts": {
 			"one": "Se sustituyen las partes de {count} pago.",
 			"other": "Se sustituyen las partes de {count} pagos."
+		},
+		"web.transactions.change.preview": {
+			"one": "{changed} de {total} cambia.",
+			"other": "{changed} de {total} cambian."
 		},
 		"web.transactions.change.title": {
 			"one": "Cambiar {count} movimiento",

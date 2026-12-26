@@ -67,3 +67,37 @@ func TestReviewSureSingleShopMultiplePayments(t *testing.T) {
 		t.Fatalf("expected Alpha Shop's 2 sure payments in Review.Sure (SureCount=%d): %+v", r.SureCount, r.Sure)
 	}
 }
+
+func TestTypedMixedCasePayeePreserved(t *testing.T) {
+	f, api := household(t)
+	done(t)(api.Add(t.Context(), transactions.Draft{
+		ID: "mixed", Amount: size(12_00), Payee: "ZZProbe Expense", CategoryID: "fun", AccountID: "checking", Day: day(17),
+	}))
+	d, err := api.Transaction(t.Context(), "mixed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	same(t, "mixed case kept", d.Payee, "ZZProbe Expense")
+
+	// Bank feed (all-caps) still normalizes cleanly.
+	imported := spent("imp", "WHOLEFDS MARKET", "groceries", day(16), 20_00)
+	imported.Source = domain.TxnSourceImported
+	kerneltest.Seed(t, f, kernel.Transactions, imported)
+	dImp, err := api.Transaction(t.Context(), "imp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	same(t, "bank feed normalized", dImp.Payee, "Wholefds Market")
+}
+
+func TestAddLineUnambiguousKnownShop(t *testing.T) {
+	f, api := household(t)
+	kerneltest.Seed(t, f, kernel.Transactions,
+		spent("chev-1", "Chevron", "fun", day(5), 40_00),
+		spent("targ-1", "Target", "food", day(5), 30_00),
+		spent("targ-2", "Target", "fun", day(6), 20_00))
+
+	done(t)(api.AddLine(t.Context(), "chev-2", "12.34 Chevron yesterday", false))
+	same(t, "unambiguous shop filed", record(t, f, kernel.Transactions, "chev-2").CategoryID, "fun")
+	refused(t, transactions.ProblemCategory)(api.AddLine(t.Context(), "targ-3", "15 Target yesterday", false))
+}

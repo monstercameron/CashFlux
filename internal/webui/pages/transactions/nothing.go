@@ -115,6 +115,6 @@ func (p *ledger) noMatch(ctx context.Context, s rx.Getter[sheet], all widgets.Ac
 			o.Actions = append(o.Actions, all)
 		}
 		o.Actions = append(o.Actions, widgets.Action{ID: "clear", Label: label, Variant: kit.Secondary, OnClick: func() { p.show(without(filterKeys...)) }})
-		return design.EmptyState(ctx, o)
+		return h.Div(h.Role("status"), h.Aria("live", "polite"), design.EmptyState(ctx, o))
 	})
 }

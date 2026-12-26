@@ -24,6 +24,9 @@ import (
 type EntriesOpts[E any] struct {
 	// Add names the button for another line: "Add a part".
 	Add kit.Text
+	// RemoveLabel names each line's remove button, receiving its 1-based place. Unset uses
+	// "Remove line".
+	RemoveLabel func(context.Context, int) string
 	// Status is a line under the entries that follows them: "The rest: $40.00". It is read out.
 	Status func(context.Context, []E) string
 	// Min and Max bound the number of lines. Max 0 is no bound.
@@ -227,9 +230,13 @@ func (l *entryList[E]) line(ctx context.Context, b widgets.FieldBinding, row *en
 	line := []h.Item{entryLineStyle.Sheet(), h.Role("group"), h.BindAttr("aria-label", func(t *rx.Track) string {
 		return b.Label.Getter(ctx)(t) + " " + strconv.Itoa(at.Get(t)+1)
 	}), h.Div(controls...)}
+	removeLabel := kit.Msg("web.entries.remove")
+	if l.RemoveLabel != nil {
+		removeLabel = kit.Fn(func(t *rx.Track) string { return l.RemoveLabel(ctx, at.Get(t)+1) })
+	}
 	remove := Button(ctx, kit.ButtonOpts{
 		Common: kit.Common{Disabled: eitherOf(b.Disabled, func(t *rx.Track) bool { return l.rows.Len(t) <= l.Min })},
-		Label:  kit.Msg("web.entries.remove"), IconOnly: true, Leading: iconRemove.Draw, Variant: kit.Ghost,
+		Label:  removeLabel, IconOnly: true, Leading: iconRemove.Draw, Variant: kit.Ghost,
 		OnClick: func() { l.remove(ctx, row.key) },
 	})
 	if !l.Move {

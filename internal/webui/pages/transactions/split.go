@@ -6,6 +6,7 @@ import (
 	"context"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/validate"
 
@@ -101,7 +102,12 @@ func splitFields(open transactions.SplitForm) func(*validate.TypedForm[transacti
 			design.EntriesInput(m, widgets.Field{Name: "lines", Label: kit.Msg("web.transactions.split.line"), Help: kit.Msg("web.transactions.split.help")},
 				func(s transactions.Split) []transactions.SplitLine { return s.Lines }, func(s *transactions.Split, v []transactions.SplitLine) { s.Lines = v },
 				func() transactions.SplitLine { return transactions.SplitLine{ID: kernel.NewID()} }, line,
-				design.EntriesOpts[transactions.SplitLine]{Add: kit.Msg("web.transactions.split.add"), Min: 2}),
+				design.EntriesOpts[transactions.SplitLine]{
+					Add: kit.Msg("web.transactions.split.add"), Min: 2,
+					RemoveLabel: func(ctx context.Context, n int) string {
+						return i18n.T(ctx, "web.transactions.split.remove", i18n.Int("place", n))
+					},
+				}),
 		}
 	}
 }

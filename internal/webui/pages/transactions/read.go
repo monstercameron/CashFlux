@@ -224,8 +224,8 @@ func details(ctx context.Context, d transactions.Details) []design.FactItem {
 		add("d.itself", i18n.T(ctx, "web.transactions.d.itself.show"))
 	}
 	link("account", d.Account, "/accounts?open="+url.QueryEscape(d.AccountID))
-	add("member", listOf(d.Members))
-	add("form.tags", listOf(d.Tags))
+	add("member", listOf(ctx, d.Members))
+	add("form.tags", listOf(ctx, d.Tags))
 	add("form.note", d.Note)
 	if d.ImportID != "" || d.Source == transactions.SourceImported {
 		add("d.bank", d.BankText)

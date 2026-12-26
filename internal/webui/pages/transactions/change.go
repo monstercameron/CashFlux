@@ -100,8 +100,8 @@ func (p *ledger) changing(ctx context.Context, refs []transactions.Ref) h.Node {
 }
 
 func changeSays(preview transactions.ChangePreview) []design.Sentence {
-	out := []design.Sentence{design.Say("web.transactions.change.preview",
-		design.Figure("changed", strconv.Itoa(preview.Changed), design.Plain), design.Word("count", strconv.Itoa(preview.Of)))}
+	out := []design.Sentence{design.SayCount("web.transactions.change.preview", preview.Changed,
+		design.Figure("changed", strconv.Itoa(preview.Changed), design.Plain), design.Word("total", strconv.Itoa(preview.Of)))}
 	for _, part := range []struct {
 		key   string
 		count int

@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/rapidcapture"
+	"github.com/monstercameron/CashFlux/internal/rules"
 	"github.com/monstercameron/CashFlux/internal/smartcatview"
 )
 
@@ -76,7 +77,36 @@ func (b *books) understand(line string, asTyped bool, memberID string) (Draft, e
 	if minor, err := money.ParseMinor(strings.TrimPrefix(number, "-"), b.rates.TwoDecimals.Decimals(code)); err == nil {
 		draft.Amount = sized(minor, code)
 	}
+	if !asTyped && draft.Payee != "" && draft.CategoryID == "" && draft.Amount != nil {
+		if filer, err := b.rulesOf(); err == nil {
+			probe := domain.Transaction{Payee: draft.Payee, Desc: draft.Payee, Amount: draft.signed()}
+			if filer.Decide(probe).By(rules.SetsCategory) == nil {
+				draft.CategoryID = b.unambiguousCategory(draft.Payee, draft.ComesIn)
+			}
+		}
+	}
 	return draft, nil
+}
+
+// unambiguousCategory returns the sole category previously used for a payee in the given
+// direction, or empty when there is no history or conflicting categories.
+func (b *books) unambiguousCategory(name string, comesIn bool) string {
+	want, found := strings.ToLower(b.names.Resolve(name)), ""
+	for _, t := range b.all {
+		if b.shop(t) != want || t.IsTransfer() || t.IsBalanceCheckpoint() || t.HasSplits() || t.Amount.IsPositive() != comesIn {
+			continue
+		}
+		cat := b.categoryInUse(t.CategoryID)
+		if cat == "" {
+			continue
+		}
+		if found == "" {
+			found = cat
+		} else if found != cat {
+			return ""
+		}
+	}
+	return found
 }
 
 // known returns the payee of this name as the household dealt with it last.

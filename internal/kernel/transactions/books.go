@@ -191,6 +191,10 @@ func byName[T any](values []T, key func(T) (name, id string)) []T {
 // own, only a text.
 func (b *books) payee(t domain.Transaction) string {
 	raw := cmp.Or(strings.TrimSpace(t.Payee), strings.TrimSpace(t.Desc))
+	if t.Source == domain.TxnSourceManual && strings.TrimSpace(t.Payee) != "" && !b.names.HasLearned(raw) &&
+		raw != strings.ToUpper(raw) && raw != strings.ToLower(raw) {
+		return raw
+	}
 	name, ok := b.shown[raw]
 	if !ok {
 		name = b.names.Resolve(raw)

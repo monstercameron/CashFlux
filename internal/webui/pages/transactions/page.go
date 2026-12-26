@@ -122,7 +122,7 @@ func New(area transactions.API, files Receipts, home Home) router.PageFunc {
 				},
 				MoreFn: func(t *rx.Track) []widgets.MenuEntry {
 					s, _ := p.data.Get(t)
-					out := p.more(ctx, s)
+					out := p.more(ctx, s, p.phone(t))
 					if p.phone(t) && s.look.layout != reviewing && s.found() != nothingYet {
 						if s.look.layout == listing && s.CanEdit && s.Count > 0 {
 							out = append(out, widgets.MenuEntry{ID: "select", Label: kit.Msg("web.select"), OnSelect: func() { p.chosen.Start() }})
@@ -218,19 +218,23 @@ func importHref(s sheet, smart bool) string {
 }
 
 // imports lead to the files transactions come from. Imports books nothing twice, shows every line before it
-// is added, and can take a whole file back.
-func (p *ledger) imports(s sheet) []widgets.MenuEntry {
+// is added, and can take a whole file back. includeSmart puts the Smart+ entry first on phones, where the
+// header button is hidden.
+func (p *ledger) imports(s sheet, includeSmart bool) []widgets.MenuEntry {
 	smart, file := importHref(s, true), importHref(s, false)
-	return []widgets.MenuEntry{
-		design.SmartEntry(widgets.MenuEntry{ID: "import-smart", Label: kit.Msg("web.transactions.importSmart.menu"), OnSelect: func() { p.rc.Navigate(smart) }}),
-		{ID: "import", Label: kit.Msg("web.transactions.import"), OnSelect: func() { p.rc.Navigate(file) }},
-		{ID: "imports", Label: kit.Msg("web.transactions.imports"), OnSelect: func() { p.rc.Navigate("/documents") }},
-		{Separator: true},
+	var out []widgets.MenuEntry
+	if includeSmart {
+		out = append(out, design.SmartEntry(widgets.MenuEntry{ID: "import-smart", Label: kit.Msg("web.transactions.importSmart.menu"), OnSelect: func() { p.rc.Navigate(smart) }}))
 	}
+	return append(out,
+		widgets.MenuEntry{ID: "import", Label: kit.Msg("web.transactions.import"), OnSelect: func() { p.rc.Navigate(file) }},
+		widgets.MenuEntry{ID: "imports", Label: kit.Msg("web.transactions.imports"), OnSelect: func() { p.rc.Navigate("/documents") }},
+		widgets.MenuEntry{Separator: true},
+	)
 }
 
 // more are the rarer things to do, and the pages about transactions as a whole.
-func (p *ledger) more(ctx context.Context, s sheet) []widgets.MenuEntry {
+func (p *ledger) more(ctx context.Context, s sheet, includeSmart bool) []widgets.MenuEntry {
 	open := func(id string) widgets.MenuEntry {
 		return widgets.MenuEntry{ID: id, Label: kit.Msg("web.transactions." + id), OnSelect: func() { p.open(panel{openVerb, id}) }}
 	}
@@ -239,7 +243,7 @@ func (p *ledger) more(ctx context.Context, s sheet) []widgets.MenuEntry {
 	}
 	var out []widgets.MenuEntry
 	if s.CanEdit && !s.noAccount {
-		out = append(p.imports(s), open(lineID), leave("lately", "/activity"), leave("move", "/accounts?open=transfer"), open(templatesID), leave("duplicates", "/duplicates"))
+		out = append(p.imports(s, includeSmart), open(lineID), leave("lately", "/activity"), leave("move", "/accounts?open=transfer"), open(templatesID), leave("duplicates", "/duplicates"))
 	}
 	return append(out, leave("rules", "/rules"), leave("bills", "/recurring"),
 		widgets.MenuEntry{ID: "download", Label: kit.Msg("web.transactions.download"), OnSelect: p.download(ctx)})

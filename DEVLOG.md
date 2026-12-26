@@ -1,3 +1,13 @@
+## 2026-12-25 — Polish Transactions UX, i18n, WCAG, and filter dropdowns
+
+Addressed all Batch 4 Transactions UX, i18n, and WCAG polish items from the three audits:
+- **Phone calendar & default sort clarity:** Changed `web.transactions.cal.week` to `"Week total {amount}"` / `"Total de la semana {amount}"` and added a subtle note above the table when `SortUsual` lists uncategorized payments ahead of newer rows.
+- **Tap/click filter dropdowns:** Replaced `kit.MultiSelect` in `internal/webui/design/filterkinds.go` with `kit.Combobox` + removable `kit.Chip`s so Category, Account, and Tag filters open on click/tap on both desktop and phone (working around `GoWebFrameWidgets@v0.22.0` `kit.MultiSelect` lacking a toggle button or click-to-open behavior).
+- **WCAG 4.1.3 & 2.4.6:** Wrapped empty search/filter results (`nothing.go`) in a polite `role="status"` live region, included the formatted day in the day-strip button label (`"Show only {day}"`), and added `EntriesOpts.RemoveLabel` so split drawer remove buttons are numbered `"Remove part {place}"`.
+- **i18n polish:** Pluralized `web.transactions.change.preview` (`SayCount`), decoded UTF-8 runes in `capital()`, localized `", "` joins (`web.transactions.sep`), and formatted custom field values via `design.ValueText`.
+- **Desktop Smart+ dedupe & quick-add/payee polish:** Omitted the duplicate desktop Smart+ `⋯` entry (kept on phone), preserved manually typed mixed-case payees in `books.go`, and matched unambiguous household payee categories in `AddLine` (`read.go`).
+- Verified with `gofmt`, native + `js/wasm` `go vet`, and `go test -p 2 -count=1` on `internal/kernel/transactions`, `internal/webui/pages/transactions`, `internal/webui/design`, and `internal/webui/language`.
+
 ## 2026-12-25 — Fix shared design/shell WCAG 2.2 AA, i18n, and drawer scroll/footer defects
 
 Addressed all Batch 3 shared design/shell/Settings issues from the UI/UX, i18n, and WCAG audits:

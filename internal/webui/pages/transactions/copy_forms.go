@@ -82,6 +82,7 @@ var formCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.split.save":    "Save split",
 	"web.transactions.split.none":    "Do not split",
 	"web.transactions.split.receipt": "From a receipt",
+	"web.transactions.split.remove":  "Remove part {place}",
 
 	"web.transactions.line.label":    "What did you pay?",
 	"web.transactions.line.example":  "42 Whole Foods yesterday",
@@ -99,8 +100,8 @@ var formCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.change.keep":    "Leave as it is",
 	"web.transactions.change.tags":    "Add tags",
 	"web.transactions.change.reports": "In reports",
-	"web.transactions.change.preview": "{changed} of {count} change.",
 }, Plurals: map[string]i18n.PluralForms{
+	"web.transactions.change.preview":   {One: "{changed} of {total} changes.", Other: "{changed} of {total} change."},
 	"web.transactions.change.title":     {One: "Change {count} transaction", Other: "Change {count} transactions"},
 	"web.transactions.change.transfers": {One: "{count} transfer has no category.", Other: "{count} transfers have no category."},
 	"web.transactions.change.direction": {

@@ -62,13 +62,16 @@ func TestImportsComeFirstInTheMenu(t *testing.T) {
 		t.Fatalf("the page has %d menus beside its button", len(menus))
 	}
 	s.User.Click(menus[0])
-	want := []string{"Import a statement with Smart+", "Import a CSV, PDF or photo", "Take an import back"}
+	// On desktop the header button already offers Smart+ import, so the menu omits the duplicate.
+	want := []string{"Import a CSV, PDF or photo", "Take an import back"}
 	got := entries(s)
-	if len(got) < 3 || !slices.Equal(got[:3], want) {
+	if len(got) < 2 || !slices.Equal(got[:2], want) {
 		t.Fatalf("the menu starts with %q, want %q", got, want)
 	}
-	if smart, _ := s.QueryAll("[role=menuitem]")[0].Attr("data-smart"); smart != "true" {
-		t.Error("the Smart+ menu entry lacks data-smart")
+	for _, item := range got {
+		if strings.Contains(item, "Smart+") {
+			t.Errorf("desktop menu duplicates Smart+ entry: %q", item)
+		}
 	}
 }
 
@@ -150,8 +153,8 @@ func TestSmartImportCarriesAccountFilterAndHidesForViewer(t *testing.T) {
 		t.Errorf("button navigated to %q, want /documents?open=new&smart=yes&account=checking", last)
 	}
 
-	// Same via the menu entry.
-	m, getMenuURL := openTracking(t, page.Example(), "/transactions?account=checking", false)
+	// Same via the phone menu entry (where the header button is hidden).
+	m, getMenuURL := openTracking(t, page.Example(), "/transactions?account=checking", true)
 	m.WaitFor("the list", has(m, "Lakeside Design Studio"))
 	m.User.Click(m.QueryAll("header button[aria-haspopup=menu]")[0])
 	m.Press("menuitem", "Import a statement with Smart+")
