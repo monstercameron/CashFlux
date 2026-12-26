@@ -51,14 +51,14 @@ func Page(area planning.API) router.PageFunc {
 			MainWhen: func(t *rx.Track) bool { return p.access.Get(t) == edits && view(t) == viewYear },
 			ViewOnly: func(t *rx.Track) bool { return p.access.Get(t) == looks },
 			Opening:  p.opening.Get,
-			Tabs:     p.tabs(ctx, view),
+			Body:     func(ctx context.Context) h.Node { return p.tabs(ctx, view) },
 		})
 	}
 }
 
 // tabs are the four questions. What was tried in one means nothing in another, and neither does its
 // answer.
-func (p *planner) tabs(ctx context.Context, view rx.Getter[string]) *widgets.TabsOpts {
+func (p *planner) tabs(ctx context.Context, view rx.Getter[string]) h.Node {
 	chosen := rx.New(viewCash)
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		name := view(t)
@@ -70,7 +70,7 @@ func (p *planner) tabs(ctx context.Context, view rx.Getter[string]) *widgets.Tab
 	tab := func(name string, body func(context.Context) h.Node) widgets.Tab {
 		return widgets.Tab{ID: name, Label: kit.Msg("web.planning.view." + name), Body: body}
 	}
-	return &widgets.TabsOpts{
+	return design.Tabs(ctx, widgets.TabsOpts{
 		Common: kit.Common{ID: viewKey}, Label: kit.Msg("web.planning.view"), Value: chosen, PanelInset: widgets.TabPanelInsetNone,
 		OnChange: func(name string) {
 			if name == viewCash {
@@ -79,7 +79,7 @@ func (p *planner) tabs(ctx context.Context, view rx.Getter[string]) *widgets.Tab
 			p.show(map[string]string{viewKey: name, daysKey: "", amountKey: "", monthKey: ""})
 		},
 		Tabs: []widgets.Tab{tab(viewCash, p.cash), tab(viewPurchase, p.purchase), tab(viewYear, p.year), tab(viewRetirement, p.retirement)},
-	}
+	})
 }
 
 // scene is one view: what it reads, what it says first and what it shows.
