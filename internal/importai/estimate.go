@@ -65,6 +65,9 @@ func SizeOf(model, mime string, file []byte, textBytes int) Size {
 	// A token is at least one byte, and about three.
 	out := Size{In: text/3 + 1, Out: answerTokens, MostIn: text + framing, MostOut: mostAnswer}
 	switch {
+	case isTextMIME(mime):
+		total := text + int64(len(file))
+		out.In, out.MostIn = total/3+1, total+framing
 	case strings.HasPrefix(mime, "image/"):
 		squares := squaresOf(file)
 		out.MostIn += squares * mostPerSquare / 100
@@ -81,6 +84,10 @@ func SizeOf(model, mime string, file []byte, textBytes int) Size {
 	}
 	out.MostIn = min(out.MostIn, roomTokens)
 	return out
+}
+
+func isTextMIME(mime string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(mime)), "text/")
 }
 
 // squaresOf returns how many squares cover a picture. One of a kind that cannot be read here has as many as

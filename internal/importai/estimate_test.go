@@ -35,6 +35,10 @@ func TestSizeOf(t *testing.T) {
 		want        Size
 	}{
 		"texts":                        {"gpt-6.2-sol", "", nil, 3000, Size{1001, 4000, 4000, 16_000}},
+		"pasted plain text":            {"gpt-6.2-sol", "text/plain", bytes.Repeat([]byte("a"), 174), 25, Size{199/3 + 1, 4000, 1199, 16_000}},
+		"csv file":                     {"gpt-6.2-sol", "text/csv", bytes.Repeat([]byte("x"), 124), 25, Size{149/3 + 1, 4000, 1149, 16_000}},
+		"csv with charset":             {"gpt-6.2-sol", "TEXT/CSV; charset=utf-8", bytes.Repeat([]byte("x"), 124), 25, Size{149/3 + 1, 4000, 1149, 16_000}},
+		"empty plain text":             {"gpt-6.2-sol", "text/plain", nil, 0, Size{1, 4000, 1000, 16_000}},
 		"a picture":                    {"gpt-6.2-sol", "image/png", pictureOf(t, 1024, 1024, false), 3000, Size{1001 + 1228, 4000, 4000 + 1761, 16_000}},
 		"a little more than a square":  {"gpt-6.2-sol", "image/jpeg", pictureOf(t, 33, 1, true), 0, Size{1 + 2, 4000, 1000 + 3, 16_000}},
 		"a photo":                      {"gpt-6.2-sol", "image/png", pictureOf(t, 4000, 3000, false), 0, Size{1 + 14_100, 4000, 1000 + 20_210, 16_000}},

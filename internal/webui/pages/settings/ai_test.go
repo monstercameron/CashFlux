@@ -131,10 +131,25 @@ func TestRememberKeyChoice(t *testing.T) {
 		t.Fatalf("after switching off: %+v, %v", now, err)
 	}
 
-	// Opting in directly inside the Add key form passes Remember=true.
+	// Opting in directly inside the Add key form updates its explanatory copy and passes Remember=true.
 	s, api = open(t, "/settings?view=ai&open=key", off)
 	s.WaitFor("remember choice in form", has(s, label))
+	if !has(s, "CashFlux forgets the key when you close it.")() || !has(s, "Off by default. Leave this off to keep the key for this session only; nothing is saved on this device.")() {
+		t.Fatalf("expected session-only copy when switch is off:\n%s", s.Text())
+	}
 	s.Fill("Key for the AI service", "sk-remembered-8765")
+	s.Press("switch", label)
+	s.WaitFor("dialog copy updates when remember is on", func() bool {
+		return has(s, "CashFlux keeps the key on this device until you turn this off or remove it.")() &&
+			has(s, "Kept on this device until you turn this off or remove the key.")() &&
+			gone(s, "CashFlux forgets the key when you close it.")() &&
+			gone(s, "Off by default. Leave this off")()
+	})
+	s.Press("switch", label)
+	s.WaitFor("dialog copy reverts when remember is off", func() bool {
+		return has(s, "CashFlux forgets the key when you close it.")() &&
+			has(s, "Off by default. Leave this off to keep the key for this session only; nothing is saved on this device.")()
+	})
 	s.Press("switch", label)
 	s.Press("button", "Save key")
 	s.WaitFor("kept after form opt-in", has(s, "Kept on this device until you turn this off or remove the key."))

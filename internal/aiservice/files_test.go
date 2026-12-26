@@ -127,6 +127,33 @@ func TestWhatAFileCosts(t *testing.T) {
 	}
 }
 
+// Text and CSV files are sized from their text bytes rather than treated as 100-page PDFs, so priced
+// models return a real cent-rounded estimate while unpriced endpoints stay unknown.
+func TestWhatTextAndCSVCost(t *testing.T) {
+	for _, tc := range []struct {
+		name, mime string
+		data       []byte
+	}{
+		{"pasted text", "text/plain", bytes.Repeat([]byte("a"), 174)},
+		{"csv", "text/csv", bytes.Repeat([]byte("b"), 124)},
+		{"csv with charset", "text/csv; charset=utf-8", bytes.Repeat([]byte("b"), 124)},
+	} {
+		job := readRequest(t, tc.mime, tc.data)
+		got, err := CostOf(job, "gpt-6.2-sol")
+		ok(t, err)
+		total := int64(len(job.Instruction) + len(job.Texts) + len(job.Schema) + len(tc.data))
+		wantAtMost := (total+1000)*2000 + 16_000*10_000
+		if !got.Priced || got.About == nil || got.About.Currency != "USD" || got.About.Amount <= 0 || got.AtMost != wantAtMost {
+			t.Errorf("%s (priced): got %+v, want priced USD estimate > 0 and AtMost=%d", tc.name, got, wantAtMost)
+		}
+		unknown, err := CostOf(job, "a-model-at-home")
+		ok(t, err)
+		if unknown.Priced || unknown.About != nil || unknown.AtMost != 0 {
+			t.Errorf("%s (unpriced): got %+v, want unpriced nil estimate", tc.name, unknown)
+		}
+	}
+}
+
 func TestWhatIsSentForAFile(t *testing.T) {
 	w := newWorld(t)
 	w.on(t)

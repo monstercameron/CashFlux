@@ -76,7 +76,7 @@ func ImportDrawer(ctx context.Context, area documents.API, o ImportDrawerOpts) h
 			return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx)})
 		case len(page.Accounts) == 0:
 			return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: kit.Msg("web.documents.none.account"), Actions: []widgets.Action{
-				{ID: "account", Label: kit.Msg("web.documents.none.account.do"), Href: "/accounts?open=new"},
+				{ID: "import-account", Label: kit.Msg("web.documents.none.account.do"), Href: "/accounts?open=new"},
 			}})
 		}
 		return h.Key(d.state.Get, func(ctx context.Context, now importState) h.Node {
@@ -174,17 +174,17 @@ func (d *importDrawer) reviewSummary(ctx context.Context, r *review, now documen
 	o := design.RecordOpts{Answer: rx.Const(opening.Answer)}
 	if now.CanEdit && !asks(now) {
 		o.Main = &widgets.Action{
-			ID: "add", Label: kit.Lit(r.mainLabel(ctx, now)), Busy: d.do.IsBusy,
+			ID: "import-add", Label: kit.Lit(r.mainLabel(ctx, now)), Busy: d.do.IsBusy,
 			OnClick: func() { d.commitImport(ctx, now) },
 		}
 		o.Actions = []widgets.Action{{
-			ID: "review-lines", Label: kit.Msg("web.documents.import.reviewLines"), Variant: kit.Outline, Href: reviewHref,
+			ID: "import-review", Label: kit.Msg("web.documents.import.reviewLines"), Variant: kit.Outline, Href: reviewHref,
 		}}
 	} else {
-		o.Main = &widgets.Action{ID: "review-lines", Label: kit.Msg("web.documents.import.reviewLines"), Href: reviewHref}
+		o.Main = &widgets.Action{ID: "import-review", Label: kit.Msg("web.documents.import.reviewLines"), Href: reviewHref}
 		if now.CanEdit {
 			o.Actions = []widgets.Action{{
-				ID: "discard", Label: kit.Msg("web.documents.do.discard"), Variant: kit.Outline,
+				ID: "import-discard", Label: kit.Msg("web.documents.do.discard"), Variant: kit.Outline,
 				OnClick: func() {
 					d.do.Run(design.RunOpts{
 						Do:   func(ctx context.Context) (kernel.Receipt, error) { return d.area.Discard(ctx, now.ID) },
@@ -221,9 +221,9 @@ func (d *importDrawer) doneView(ctx context.Context, id string) h.Node {
 	return l.finished(ctx, id, d.opts.Close, func(ctx context.Context, details documents.Details) h.Node {
 		return design.Record(ctx, design.RecordOpts{
 			Answer: rx.Const(l.became(ctx, details)),
-			Main:   &widgets.Action{ID: "done", Label: kit.Msg("web.documents.import.done"), OnClick: d.opts.Close},
+			Main:   &widgets.Action{ID: "import-done", Label: kit.Msg("web.documents.import.done"), OnClick: d.opts.Close},
 			Actions: []widgets.Action{{
-				ID: "see-imports", Label: kit.Msg("web.documents.import.see"), Variant: kit.Outline,
+				ID: "import-see", Label: kit.Msg("web.documents.import.see"), Variant: kit.Outline,
 				Href: "/documents?" + design.OpenKey + "=" + url.QueryEscape(details.ID),
 			}},
 		})

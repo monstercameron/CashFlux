@@ -460,3 +460,43 @@ func TestSmartFlagKeepsCSVForOfferWithoutChangingNormalImports(t *testing.T) {
 		t.Errorf("smart CSV offer = %+v, sent %d", o, len(s.got))
 	}
 }
+
+type mimeRecordingWorker struct {
+	helper
+	mimes []string
+}
+
+func (w *mimeRecordingWorker) Terms(_ context.Context, j aidesk.Job) (aidesk.Terms, error) {
+	w.mimes = append(w.mimes, j.MIME)
+	return w.terms, nil
+}
+
+func TestOfferForwardsTextAndCSVMIMEAndCost(t *testing.T) {
+	h := newHome(t)
+	cost := money.New(5, "USD")
+	w := &mimeRecordingWorker{helper: helper{terms: aidesk.Terms{To: "one", Service: "OpenAI", Through: OwnKey, Cost: &cost, Priced: true}}}
+	h.s = newService(h.Kernel, aidesk.New(h.Kernel, w))
+	for _, tc := range []struct {
+		id, name, mime string
+		data           []byte
+	}{
+		{"paste", "", "text/plain", []byte("06/15/2026 COFFEE -5.00\n")},
+		{"csv", "june.csv", "text/csv", []byte("Date,Description,Amount\n06/15/2026,CAFE,-4.50\n")},
+	} {
+		if _, err := h.s.Read(t.Context(), tc.id, File{Name: tc.name, MIME: tc.mime, AccountID: "checking", Data: tc.data, Smart: true}); err != nil {
+			t.Fatalf("%s read: %v", tc.id, err)
+		}
+		w.mimes = nil
+		o := h.offer(tc.id, AskRead)
+		if !slices.Equal(w.mimes, []string{tc.mime}) {
+			t.Errorf("%s Offer MIMEs = %v, want [%s]", tc.id, w.mimes, tc.mime)
+		}
+		if o.Cost == nil || o.Cost.Amount != 5 || o.Cost.Currency != "USD" {
+			t.Errorf("%s cost = %+v, want $0.05 USD", tc.id, o.Cost)
+		}
+	}
+	w.terms = aidesk.Terms{To: "local", Service: "Local", Through: OwnKey}
+	if o := h.offer("paste", AskRead); o.Cost != nil {
+		t.Errorf("unpriced cost = %+v, want nil", o.Cost)
+	}
+}

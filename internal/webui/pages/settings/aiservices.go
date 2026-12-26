@@ -260,8 +260,18 @@ func (p *page) keyForm(ctx context.Context, now settings.Service, starts bool, c
 			return p.area.SetAIMode(ctx, settings.AIKey)
 		}
 	}
+	remember := rx.New(false)
+	texts := keyTexts(text, now)
+	if !now.Forgets {
+		texts[1] = kit.Fn(func(t *rx.Track) string {
+			if remember.Get(t) {
+				return i18n.T(ctx, "web.settings.ai.key.kept")
+			}
+			return i18n.T(ctx, "web.settings.ai.key.gone")
+		})
+	}
 	return ask(ctx, p, question[settings.KeyDraft]{
-		text: keyTexts(text, now), initial: settings.KeyDraft{Address: now.Address},
+		text: texts, initial: settings.KeyDraft{Address: now.Address},
 		save: kit.Msg(save), done: kit.Msg(done), do: do, says: says, close: close,
 		fields: func(model *validate.TypedForm[settings.KeyDraft]) []widgets.FormField[settings.KeyDraft] {
 			fields := []widgets.FormField[settings.KeyDraft]{
@@ -272,8 +282,17 @@ func (p *page) keyForm(ctx context.Context, now settings.Service, starts bool, c
 			}
 			if !now.Forgets {
 				fields = append(fields, design.SwitchInput(model, widgets.Field{
-					Name: "remember", Label: kit.Msg("web.settings.ai.key.remember"), Help: kit.Msg("web.settings.ai.key.remember.help"),
-				}, func(d settings.KeyDraft) bool { return d.Remember }, func(d *settings.KeyDraft, v bool) { d.Remember = v }))
+					Name: "remember", Label: kit.Msg("web.settings.ai.key.remember"),
+					Help: kit.Fn(func(t *rx.Track) string {
+						if remember.Get(t) {
+							return i18n.T(ctx, "web.settings.ai.key.remember.on")
+						}
+						return i18n.T(ctx, "web.settings.ai.key.remember.help")
+					}),
+				}, func(d settings.KeyDraft) bool { return d.Remember }, func(d *settings.KeyDraft, v bool) {
+					d.Remember = v
+					remember.Set(v)
+				}))
 			}
 			return fields
 		},

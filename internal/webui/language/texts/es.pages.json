@@ -6257,6 +6257,7 @@
 		"web.settings.ai.key.done": "Clave guardada, aún sin probar",
 		"web.settings.ai.key.forgets": "CashFlux olvida la clave, el modelo y el límite cuando lo cierras. La próxima vez los escribes de nuevo.",
 		"web.settings.ai.key.gone": "CashFlux olvida la clave cuando lo cierras. La próxima vez la escribes de nuevo.",
+		"web.settings.ai.key.kept": "CashFlux guarda la clave en este dispositivo hasta que lo desactives o la quites.",
 		"web.settings.ai.key.none": "Ninguna guardada",
 		"web.settings.ai.key.off": "La clave se queda en este dispositivo. La IA está desactivada, así que no se envía nada y la clave aún no se prueba.",
 		"web.settings.ai.key.remember": "Recordar mi clave en este dispositivo",

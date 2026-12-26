@@ -91,6 +91,15 @@ func TestImportDrawerInPlaceCSVFlow(t *testing.T) {
 	}
 	s.QueryAll(`input[type="file"]`)[0].SelectFiles(device.NewMemoryFile("bank.csv", "text/csv", []byte("date,desc,amount\n2026-12-01,Coffee,-5.00\n")))
 	s.WaitFor("review summary", hasTexts(s, "Add 2 transactions", "Review individual lines"))
+	if got := len(s.QueryAll("#add")); got != 0 {
+		t.Errorf("import drawer must not reuse id=\"add\", found %d", got)
+	}
+	if got := len(s.QueryAll("#import-add")); got != 1 {
+		t.Errorf("expected drawer-scoped #import-add button, found %d", got)
+	}
+	if got := len(s.QueryAll("#import-review")); got != 1 {
+		t.Errorf("expected drawer-scoped #import-review button, found %d", got)
+	}
 	s.Press("button", "Add 2 transactions")
 	s.WaitFor("imported and closed", func() bool {
 		return api.added.Load() == 1 && imported.Load() == 1 && closed.Load() == 1

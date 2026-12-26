@@ -1,3 +1,11 @@
+## 2026-12-26 — Fix duplicate Smart+ drawer button ID, reactive remember-key copy, and text/CSV cost estimates
+
+Fixed the three rough spots found during live Smart+ import testing:
+- Scoped `documents.ImportDrawer` button IDs (`import-add`, `import-review`, `import-discard`, `import-done`, `import-see`) so opening the Smart+ review drawer over `/transactions` no longer triggers duplicate `id="add"` warnings.
+- Made the Settings → AI key dialog lead and remember-key helper copy reactive to the *"Remember my key on this device"* switch in English and Spanish.
+- Updated `internal/importai/estimate.go` so text and CSV statements produce a real token/cost estimate on priced models instead of falling back to `"Costs: Not known"`.
+- Verified with `go vet` and `go test -p 2 -count=1` on `importai`, `aiservice`, `kernel/documents`, `pages/documents`, `pages/settings`, and `language`.
+
 ## 2026-12-26 — Add OpenAI `type: "file"` attachment support to `tools/codexapi`
 
 Live Smart+ import testing succeeded end-to-end for vision PNG statements (`HTTP 200`, 3 transactions extracted and booked in place on `/transactions`) while pasted text and CSV failed with HTTP 400 because CashFlux sends them as OpenAI `type: "file"` content parts (`{type:"file", file:{filename, file_data}}`). Added `tools/codexapi/files.go` to decode data URIs, base64, and plain-text file attachments: inlining text/CSV/OFX/QFX directly into the prompt, routing `image/*` files to `-i`, and saving PDFs/binaries with sanitized filenames in the per-request temp dir with `--add-dir`. Verified with `gofmt`, `go vet ./tools/codexapi`, and `go test -p 2 -count=1 ./tools/codexapi`.
