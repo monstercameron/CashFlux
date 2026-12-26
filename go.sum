@@ -23,10 +23,10 @@ github.com/monstercameron/GoGRPCBridge v1.1.2 h1:euOTN5lE5pUbF5tKst9xnDMk5RqGnNE
 github.com/monstercameron/GoGRPCBridge v1.1.2/go.mod h1:VgDdvzAhdt6eLAn4WSnQQzyLW4KvLp9ICJTEEtOAbrc=
 github.com/monstercameron/GoWebComponents/v8 v8.1.0 h1:xK6r3NAgsbSPs+AS12VoKj8X+k7TptlDIYhwV9OUdTc=
 github.com/monstercameron/GoWebComponents/v8 v8.1.0/go.mod h1:HB8ZdnEPtHWaXsFizVywqs4HEwx+rqh+LTT4K5sCtHo=
-github.com/monstercameron/GoWebFrameWerks v1.23.1 h1:FLVsyCB1pOJJ4jVg6Jol+tFkD6iXYXw5LOb1XXCg1eY=
-github.com/monstercameron/GoWebFrameWerks v1.23.1/go.mod h1:ncHcpfFbXy5aygAEO4xdnjtfwxqCnm3Rlelyx2uGDYc=
-github.com/monstercameron/GoWebFrameWidgets v0.21.0 h1:m5uFOyZ2ZhO/l0vB+OunbjYbN1hzg9tXRdkUrV/eLJM=
-github.com/monstercameron/GoWebFrameWidgets v0.21.0/go.mod h1:dKC6Cxi8nOl9LqRi+cpplQ1WoKKKylC59c7zDsBbC9s=
+github.com/monstercameron/GoWebFrameWerks v1.27.1 h1:OXfVIjPPn9gOWlW+UWidauC75CJXHzZp+UEGyrtvxL0=
+github.com/monstercameron/GoWebFrameWerks v1.27.1/go.mod h1:ncHcpfFbXy5aygAEO4xdnjtfwxqCnm3Rlelyx2uGDYc=
+github.com/monstercameron/GoWebFrameWidgets v0.22.0 h1:tH00LW7cadYuBQjmhVUIZZXe3LKuHKrN8o9I8QD0isc=
+github.com/monstercameron/GoWebFrameWidgets v0.22.0/go.mod h1:csZ1rNZOlo3Vq4n5MhE5NTp8YugKC3nyqFw2Fm+W6Dg=
 github.com/monstercameron/GoWebFrameWire v0.5.0 h1:7Dull4AOz91Is9Bpj9xDdJQKy4SEXol+9FVCYx07+II=
 github.com/monstercameron/GoWebFrameWire v0.5.0/go.mod h1:nfajLNmnZ9ZbIbCSa9B1kB+XMCH22qyDX8ryzBYiaJY=
 github.com/ncruces/go-sqlite3 v0.39.0 h1:5cwfq3dsCPAo0DZBKALA3r4KEaxjxTHwddi/Lqq3Bro=

@@ -7,6 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Changed
+- Upgraded `GoWebFrameWerks` (`v1.23.1` → `v1.27.1`) and `GoWebFrameWidgets` (`v0.21.0` → `v0.22.0`); confirmed `GoWebFrameWire` is already on latest (`v0.5.0`) (`go.mod`, `go.sum`).
 - Rules trial previews now separate category changes ("Category changes") from detail-only updates ("Only details change"), note whether the list covers the last 12 months or all history, and wrap the Rules/Merchant names tabs cleanly (`internal/webui/pages/rules/`, `internal/webui/language/texts/es.pages.json`, `docs/port/design/rules.md`, `tools/webpreview/pages/rules.mjs`).
 - Added missing browser verification scripts (`custom.mjs`, `health.mjs`, `imports-files.mjs`, `imports-phone.mjs`, `investments.mjs`) and aligned large-text/per-line overlap checks in `about.mjs` and `todo.mjs` (`tools/webpreview/pages/`).
 
