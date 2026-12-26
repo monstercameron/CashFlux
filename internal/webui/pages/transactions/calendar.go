@@ -38,8 +38,9 @@ func (p *ledger) follow(ctx context.Context, s rx.Getter[sheet], sel *daySelecti
 		shown.Set(month)
 		if key := month[:len(monthLayout)]; key != lastMonth {
 			lastMonth = key
-			sel.clear()
-			if len(p.look(rx.Untracked()).days()) > 0 {
+			days := p.look(rx.Untracked()).days()
+			if len(days) > 0 && !anyDayInMonth(days, key) {
+				sel.clear()
 				rx.AfterCommit(ctx, func() { p.put(dayKey, "") })
 			}
 		}
@@ -155,12 +156,22 @@ func sumOn(days []transactions.DaySum, date string) transactions.DaySum {
 	return days[i]
 }
 
+// anyDayInMonth reports whether at least one day falls in the given YYYY-MM month.
+func anyDayInMonth(days []time.Time, month string) bool {
+	return slices.ContainsFunc(days, func(d time.Time) bool { return d.Format(monthLayout) == month })
+}
+
 // turnTo shows another month, written as the address writes it.
 func (p *ledger) turnTo(month string) {
+	keepDay := anyDayInMonth(p.look(rx.Untracked()).days(), month)
 	if month == p.today(rx.Untracked()).Format(monthLayout) {
 		month = ""
 	}
-	words := without(append(slices.Clone(timeKeys), dayKey)...)
+	drop := slices.Clone(timeKeys)
+	if !keepDay {
+		drop = append(drop, dayKey)
+	}
+	words := without(drop...)
 	words[monthKey] = month
 	p.show(words)
 }

@@ -4,6 +4,7 @@ package recurring
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"time"
 
@@ -32,9 +33,29 @@ func riseIn(rev recurring.Review, itemID string) *recurring.PriceRise {
 	return nil
 }
 
-func foundIn(rev recurring.Review, signature string) *recurring.Found {
+// findingKey returns a deterministic key distinguishing findings that share a Signature.
+func findingKey(f recurring.Found, occ int) string {
+	base := fmt.Sprintf("%s:%s:%d:%s:%s", f.Signature, f.AccountID, f.Amount.Amount, f.Amount.Currency, f.Rhythm)
+	if occ > 0 {
+		return fmt.Sprintf("%s:%d", base, occ)
+	}
+	return base
+}
+
+func foundIn(rev recurring.Review, key string) *recurring.Found {
+	seen := map[string]int{}
 	for _, all := range [][]recurring.Found{rev.Found, rev.Weak} {
-		if i := slices.IndexFunc(all, func(f recurring.Found) bool { return f.Signature == signature }); i >= 0 {
+		for i := range all {
+			base := findingKey(all[i], 0)
+			occ := seen[base]
+			seen[base] = occ + 1
+			if findingKey(all[i], occ) == key {
+				return &all[i]
+			}
+		}
+	}
+	for _, all := range [][]recurring.Found{rev.Found, rev.Weak} {
+		if i := slices.IndexFunc(all, func(f recurring.Found) bool { return f.Signature == key }); i >= 0 {
 			return &all[i]
 		}
 	}
@@ -99,11 +120,18 @@ func (p *page) noticed(ctx context.Context, s sheet, rev recurring.Review, close
 		}
 		stopped = append(stopped, row)
 	}
+	seen := map[string]int{}
 	for _, f := range rev.Found {
-		found = append(found, p.finding(ctx, s, f))
+		base := findingKey(f, 0)
+		occ := seen[base]
+		seen[base] = occ + 1
+		found = append(found, p.finding(ctx, s, f, findingKey(f, occ)))
 	}
 	for _, f := range rev.Weak {
-		weak = append(weak, p.finding(ctx, s, f))
+		base := findingKey(f, 0)
+		occ := seen[base]
+		seen[base] = occ + 1
+		weak = append(weak, p.finding(ctx, s, f, findingKey(f, occ)))
 	}
 	for _, d := range rev.Dismissed {
 		row := design.Row{ID: "hidden-" + d.Signature, Title: d.Name}
@@ -152,12 +180,12 @@ func (p *page) still(ctx context.Context, s sheet, c recurring.StillCharging) de
 	return out
 }
 
-func (p *page) finding(ctx context.Context, s sheet, f recurring.Found) design.Row {
-	out := design.Row{ID: "found-" + f.Signature, Title: f.Name, Href: panel{foundVerb, f.Signature}.href(), Detail: evidence(ctx, s, f)}
+func (p *page) finding(ctx context.Context, s sheet, f recurring.Found, key string) design.Row {
+	out := design.Row{ID: "found-" + key, Title: f.Name, Href: panel{foundVerb, key}.href(), Detail: evidence(ctx, s, f)}
 	if s.CanEdit {
 		out.Actions = []widgets.Action{
-			{ID: "add-" + f.Signature, Label: kit.Msg("web.recurring.check.add"), Variant: kit.Outline, OnClick: func() { p.track(ctx, f, nil) }},
-			{ID: "no-" + f.Signature, Label: kit.Msg("web.recurring.check.no"), Variant: kit.Ghost, OnClick: func() { p.dismiss(ctx, f.Signature, f.Name, nil) }},
+			{ID: "add-" + key, Label: kit.Msg("web.recurring.check.add"), Variant: kit.Outline, OnClick: func() { p.track(ctx, f, nil) }},
+			{ID: "no-" + key, Label: kit.Msg("web.recurring.check.no"), Variant: kit.Ghost, OnClick: func() { p.dismiss(ctx, f.Signature, f.Name, nil) }},
 		}
 		out.ActionLabels = []kit.Text{
 			kit.Msg("web.recurring.check.add.for", i18n.Str("name", f.Name)),

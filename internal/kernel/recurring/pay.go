@@ -46,7 +46,7 @@ func (s service) Pay(ctx context.Context, payment Payment) (Paid, error) {
 		if on.Equal(item.DayOf(due)) {
 			note = ""
 		}
-		if payment.Amount.IsZero() && item.Amount.IsNegative() {
+		if payment.Amount.Currency == "" && payment.Amount.Amount == 0 && item.Amount.IsNegative() {
 			whole, err := item.Amount.NegChecked()
 			if err != nil {
 				return problem("amount", ProblemAmount)
@@ -92,7 +92,7 @@ func (p Payment) of(item domain.Recurring) (domain.Recurring, error) {
 	if p.AccountID != "" {
 		item.AccountID = p.AccountID
 	}
-	if p.Amount.IsZero() {
+	if p.Amount.Currency == "" && p.Amount.Amount == 0 {
 		return item, nil
 	}
 	amount := p.Amount

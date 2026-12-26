@@ -61,13 +61,18 @@ func TestSplitProblems(t *testing.T) {
 		lines []transactions.SplitLine
 		want  []string
 	}{
-		"one line":        {[]transactions.SplitLine{line("food", size(12_00))}, []string{transactions.ProblemSplitLines}},
-		"two empty":       {[]transactions.SplitLine{line("food", nil), line("fun", nil)}, []string{transactions.ProblemSplitRest}},
-		"short":           {[]transactions.SplitLine{line("food", size(1_00)), line("fun", size(2_00))}, []string{transactions.ProblemSplitShort}},
-		"over":            {[]transactions.SplitLine{line("food", size(10_00)), line("fun", size(2_01))}, []string{transactions.ProblemSplitOver}},
-		"nothing left":    {[]transactions.SplitLine{line("food", size(12_00)), line("fun", nil)}, []string{transactions.ProblemSplitZero}},
-		"no category":     {[]transactions.SplitLine{line("", size(10_00)), line("pay", size(2_00))}, []string{transactions.ProblemCategory, transactions.ProblemDirection}},
-		"negative amount": {[]transactions.SplitLine{line("food", size(13_00)), line("fun", size(-1_00))}, []string{transactions.ProblemSplitZero}},
+		"one line":               {[]transactions.SplitLine{line("food", size(12_00))}, []string{transactions.ProblemSplitLines}},
+		"two empty":              {[]transactions.SplitLine{line("food", nil), line("fun", nil)}, []string{transactions.ProblemSplitRest}},
+		"short":                  {[]transactions.SplitLine{line("food", size(1_00)), line("fun", size(2_00))}, []string{transactions.ProblemSplitShort}},
+		"over":                   {[]transactions.SplitLine{line("food", size(10_00)), line("fun", size(2_01))}, []string{transactions.ProblemSplitOver}},
+		"nothing left":           {[]transactions.SplitLine{line("food", size(12_00)), line("fun", nil)}, []string{transactions.ProblemSplitZero}},
+		"no category":            {[]transactions.SplitLine{line("", size(10_00)), line("pay", size(2_00))}, []string{transactions.ProblemCategory, transactions.ProblemDirection}},
+		"negative amount":        {[]transactions.SplitLine{line("food", size(13_00)), line("fun", size(-1_00))}, []string{transactions.ProblemSplitZero}},
+		"negative sums to whole": {[]transactions.SplitLine{line("food", size(-10_00)), line("fun", size(22_00))}, []string{transactions.ProblemSplitZero}},
+		"negative and over":      {[]transactions.SplitLine{line("food", size(-10_00)), line("fun", size(30_00))}, []string{transactions.ProblemSplitZero}},
+		"negative and short":     {[]transactions.SplitLine{line("food", size(-10_00)), line("fun", size(15_00))}, []string{transactions.ProblemSplitZero}},
+		"zero amount":            {[]transactions.SplitLine{line("food", size(0)), line("fun", size(12_00))}, []string{transactions.ProblemSplitZero}},
+		"over with empty line":   {[]transactions.SplitLine{line("food", size(15_00)), line("fun", nil)}, []string{transactions.ProblemSplitOver}},
 	}
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {

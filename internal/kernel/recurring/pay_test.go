@@ -181,6 +181,12 @@ func TestPayRefuses(t *testing.T) {
 		_, err := api.Pay(t.Context(), Payment{ID: tt.id, Due: tt.due})
 		refused(t, err, tt.code)
 	}
+	if _, err := api.Pay(t.Context(), Payment{ID: "gym", Due: day(3, 15), Amount: usd(0)}); true {
+		refused(t, err, ProblemAmount)
+	}
+	if _, err := api.Pay(t.Context(), Payment{ID: "gym", Due: day(3, 15), Amount: usd(-100)}); true {
+		refused(t, err, ProblemAmount)
+	}
 	if _, err := api.Pay(t.Context(), Payment{ID: "nobody", Due: day(3, 15)}); !errors.Is(err, kernel.ErrNotFound) {
 		t.Errorf("unknown item: %v", err)
 	}

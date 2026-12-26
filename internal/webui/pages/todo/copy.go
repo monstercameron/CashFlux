@@ -11,6 +11,7 @@ var Copy = i18n.Catalog{
 		"web.todo.more.details": "Add with details",
 
 		"web.todo.add":                     "Add a to-do",
+		"web.todo.add.empty":               "Type what needs doing first.",
 		"web.todo.add.example":             "Call the insurer Friday",
 		"web.todo.add.day":                 "Add for {day}",
 		"web.todo.add.step":                "Add a step",

@@ -58,9 +58,20 @@ func create(tx *kernel.Tx, task domain.Task) error {
 	if err != nil {
 		return err
 	}
-	for _, other := range all {
-		if other.ParentID == task.ParentID && other.Order != 0 {
-			task.Order = max(task.Order, other.Order+1)
+	if task.ParentID != "" {
+		maxOrder, count := 0, 0
+		for _, other := range all {
+			if other.ParentID == task.ParentID {
+				count++
+				maxOrder = max(maxOrder, other.Order)
+			}
+		}
+		task.Order = max(maxOrder, count) + 1
+	} else {
+		for _, other := range all {
+			if other.ParentID == task.ParentID && other.Order != 0 {
+				task.Order = max(task.Order, other.Order+1)
+			}
 		}
 	}
 	return kernel.Create(tx, kernel.Tasks, task, func(t *domain.Task) { t.Order, t.Status, t.DoneAt = 0, "", time.Time{} })

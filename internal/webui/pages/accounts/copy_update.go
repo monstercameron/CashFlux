@@ -26,6 +26,7 @@ var updateCopy = i18n.Catalog{
 		"web.accounts.check.allRight":  "All are still right",
 		"web.accounts.check.done":      "Done",
 		"web.accounts.check.now":       "{account}: now {amount}",
+		"web.accounts.check.now.owing": "{account}: now you owe {amount}",
 		"web.accounts.check.change":    "Change",
 		"web.accounts.check.changeOf":  "Change {account}",
 		"web.accounts.check.more":      "That is {amount} more than CashFlux had. It adds a correction.",

@@ -302,6 +302,17 @@ func TestCalendarChangeMonthClearsDays(t *testing.T) {
 	s.WaitFor("cleared on calendar month change", func() bool { return len(chosenCells(s)) == 0 && strings.Contains(s.Text(), "Choose a day") })
 }
 
+func TestCalendarOutOfMonthClickKeepsSelection(t *testing.T) {
+	s := openCal(t, "/transactions?view=calendar")
+	s.WaitFor("december mounted", func() bool { return len(s.QueryAll(`td[data-date="2027-01-01"]`)) == 1 })
+	clickDay(t, s, "2027-01-01", testkit.EventData{})
+	s.WaitFor("jan 1 stays selected in january", func() bool {
+		return slices.Equal(chosenCells(s), []string{"2027-01-01"}) &&
+			s.Router().PeekQuery("month") == "2027-01" &&
+			s.Router().PeekQuery("day") == "2027-01-01"
+	})
+}
+
 func hasClearButton(s *webuitest.Screen) bool {
 	return slices.ContainsFunc(s.QueryAll("button"), func(el *testkit.TestEl) bool {
 		return strings.TrimSpace(el.Text()) == "Clear"

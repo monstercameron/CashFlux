@@ -419,3 +419,29 @@ func TestRescheduleUsesHouseholdsToday(t *testing.T) {
 		t.Fatalf("Reschedule(Today) set due=%s, want 2026-03-18", got)
 	}
 }
+
+func TestStepsPreserveTypedOrder(t *testing.T) {
+	f, api := household(t, task("parent"))
+	titles := []string{"Step one", "1 Zeta", "2 Alpha", "3 Mid"}
+	for i, title := range titles {
+		if _, err := api.Add(t.Context(), tasks.Draft{ID: "s" + string(rune('a'+i)), ParentID: "parent", Fields: tasks.Fields{Title: title}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := api.Open(t.Context(), "parent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, step := range got.StepRows {
+		names = append(names, step.Title)
+	}
+	if !slices.Equal(names, titles) {
+		t.Fatalf("step order = %v, want %v", names, titles)
+	}
+	for i, step := range got.StepRows {
+		if order := stored(t, f, step.ID).Order; order != i+1 {
+			t.Errorf("step %q order = %d, want %d", step.Title, order, i+1)
+		}
+	}
+}

@@ -67,8 +67,14 @@ func (b *books) place(out *Filing, id string, view View) error {
 	}
 	out.Of = len(order)
 	at := slices.Index(order, id)
-	if out.Place = at + 1; at >= 0 && at+1 < len(order) {
-		out.NextID = order[at+1]
+	if at >= 0 {
+		out.Place = at + 1
+		switch {
+		case at+1 < len(order):
+			out.NextID = order[at+1]
+		case len(order) > 1:
+			out.NextID = order[0]
+		}
 	}
 	return nil
 }

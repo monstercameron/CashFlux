@@ -117,6 +117,7 @@ var pageMessages = map[string]string{
 
 	"web.dashboard.act.move":             "Move money",
 	"web.dashboard.act.pay":              "Record payment",
+	"web.dashboard.act.payDebt":          "Pay",
 	"web.dashboard.act.done":             "Mark as done",
 	"web.dashboard.act.back":             "Bring one back",
 	"web.dashboard.act.balances":         "Update balances",

@@ -240,11 +240,26 @@ func (b records) charging(cancelled []domain.SubscriptionCancellation) ([]StillC
 }
 
 // stopped lists items in use whose payments no longer come. Where somebody cancelled the item that
-// is what they wanted.
+// is what they wanted. Each commitment uses only its most recent cycle so an older historical cluster
+// cannot mark an active item as stopped.
 func (b records) stopped(cycles []recurdiscover.CommitmentCycle) []Stopped {
-	var out []Stopped
+	latest := make(map[string]recurdiscover.CommitmentCycle, len(cycles))
+	var order []string
 	for _, cycle := range cycles {
-		item, ok := b.Item(cycle.CommitmentID)
+		prev, seen := latest[cycle.CommitmentID]
+		if !seen {
+			order = append(order, cycle.CommitmentID)
+			latest[cycle.CommitmentID] = cycle
+			continue
+		}
+		if cycle.Evidence.LastSeen.After(prev.Evidence.LastSeen) {
+			latest[cycle.CommitmentID] = cycle
+		}
+	}
+	var out []Stopped
+	for _, id := range order {
+		cycle := latest[id]
+		item, ok := b.Item(id)
 		if !ok || !item.Active() {
 			continue
 		}

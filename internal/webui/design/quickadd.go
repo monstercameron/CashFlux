@@ -35,6 +35,8 @@ type QuickAddOpts struct {
 	Added kit.Text
 	// Details opens the full form with what was typed. Nil leaves it out.
 	Details func(line string)
+	// Empty, when set, is shown when submitting an empty line.
+	Empty kit.Text
 }
 
 var quickAddStyle = ds.Lazy{Build: func() css.Sheet {
@@ -48,6 +50,7 @@ var quickAddLineStyle = ds.Lazy{Build: func() css.Sheet {
 
 type quickAdd struct {
 	QuickAddOpts
+	ctx     context.Context
 	runtime *Runtime
 	command *Command
 	id      string
@@ -61,7 +64,7 @@ type quickAdd struct {
 // adds and leaves the caret there, so that several can follow. The key n leads to the field.
 func QuickAdd(ctx context.Context, o QuickAddOpts) h.Node {
 	q := &quickAdd{
-		QuickAddOpts: o, runtime: Use(ctx), command: NewCommand(ctx), id: kernel.NewID(),
+		QuickAddOpts: o, ctx: ctx, runtime: Use(ctx), command: NewCommand(ctx), id: kernel.NewID(),
 		line: rx.New(""), busy: rx.New(false), wrong: rx.New(""), field: &h.ElRef{},
 	}
 	return h.Form(quickAddStyle.Sheet(), h.Attr("novalidate", ""),
@@ -113,7 +116,14 @@ func quiet(ctx context.Context, label string, press func()) h.Node {
 // add saves the line. What is typed while it saves stays in the field as the start of the next.
 func (q *quickAdd) add(asTyped bool) {
 	typed, text := q.line.Peek(), q.text(rx.Untracked())
-	if text == "" || q.busy.Peek() {
+	if text == "" {
+		if !q.Empty.Zero() {
+			q.wrong.Set(q.Empty.Resolve(q.ctx))
+		}
+		q.field.Focus()
+		return
+	}
+	if q.busy.Peek() {
 		q.field.Focus()
 		return
 	}

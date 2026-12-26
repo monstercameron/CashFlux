@@ -64,10 +64,15 @@ func (p *page) payment(ctx context.Context, loaded record) h.Node {
 	if isIncome(*due) {
 		saved = kit.Lit(i18n.T(ctx, "web.recurring.did.received", i18n.Str("name", due.Name)))
 	}
-	when := design.Day(ctx, due.Day, p.data.Peek().Today)
+	today := p.data.Peek().Today
+	when := design.Day(ctx, due.Day, today)
+	saysKey := "web.recurring.pay.says"
+	if !due.Day.Before(today) {
+		saysKey = "web.recurring.pay.says.ahead"
+	}
 	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {
-			return says(ctx, rx.Const([]design.Sentence{design.Say("web.recurring.pay.says", design.Word("amount", size(due.Amount)), design.Word("day", when))}))
+			return says(ctx, rx.Const([]design.Sentence{design.Say(saysKey, design.Word("amount", size(due.Amount)), design.Word("day", when))}))
 		},
 		func(ctx context.Context) h.Node {
 			return design.Editor(ctx, design.EditorOpts[payment]{
@@ -76,6 +81,9 @@ func (p *page) payment(ctx context.Context, loaded record) h.Node {
 				Save: func(ctx context.Context, pay payment) (kernel.Receipt, error) {
 					if !pay.books {
 						return p.area.MarkPaid(ctx, due.BillID, due.Day)
+					}
+					if pay.amount != nil && !pay.amount.IsPositive() {
+						return kernel.Receipt{}, &kernel.InvalidError{Problems: []kernel.Problem{{Field: "amount", Code: recurring.ProblemAmount}}}
 					}
 					out := recurring.Payment{ID: due.ItemID, Due: due.Day, On: pay.on, AccountID: pay.account}
 					if pay.amount != nil {

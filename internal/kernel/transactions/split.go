@@ -197,15 +197,20 @@ func splitProblem(split Split, check SplitCheck) error {
 	if len(split.Lines) < 2 {
 		return problem("lines", ProblemSplitLines)
 	}
-	open := 0
-	for _, line := range split.Lines {
-		if split.ByShare && line.Share == nil || !split.ByShare && line.Amount == nil {
+	open, explicitBad := 0, false
+	for i, line := range split.Lines {
+		hasValue := split.ByShare && line.Share != nil || !split.ByShare && line.Amount != nil
+		if !hasValue {
 			open++
+		} else if i < len(check.Amounts) && !check.Amounts[i].IsPositive() {
+			explicitBad = true
 		}
 	}
 	switch {
 	case open > 1:
 		return problem("lines", ProblemSplitRest)
+	case explicitBad:
+		return problem("lines", ProblemSplitZero)
 	case check.Over.IsPositive():
 		return problem("lines", ProblemSplitOver, check.Over)
 	case open == 0 && check.Rest.IsPositive():

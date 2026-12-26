@@ -90,9 +90,21 @@ func (p *page) month(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	today, _ := a11y.ParseISO(now.Today.Format(time.DateOnly))
 	return widgets.Calendar(ctx, widgets.CalendarOpts{
 		Common: kit.Common{ID: "month", AriaLabel: kit.Msg("web.recurring.view.calendar")}, Value: chosen, Month: shown, Today: &today, Monday: now.WeekStart == time.Monday,
-		OnChange: func(day string) { p.show(map[string]string{dayKey: day}) },
+		OnChange: func(day string) {
+			month := ""
+			if len(day) >= len(monthLayout) {
+				month = day[:len(monthLayout)]
+				if month == now.Today.Format(monthLayout) {
+					month = ""
+				}
+			}
+			p.show(map[string]string{dayKey: day, monthKey: month})
+		},
 		FormatDate: func(ctx context.Context, date a11y.CalendarDate) kit.Text {
 			day, _ := time.Parse(time.DateOnly, date.ISO())
+			if day.Equal(now.Today) {
+				return kit.Lit(design.DaySaid(day, design.DayFull))
+			}
 			return kit.Lit(design.DayAlone(ctx, day, now.Today))
 		},
 		// DayMeta would put the number into the name of the day as well, but it is read only once:

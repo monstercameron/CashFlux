@@ -56,7 +56,7 @@ func (p *page) updateOne(ctx context.Context, check accounts.Check) h.Node {
 		return accounts.BalanceUpdate{Target: q.amount, Owed: debt && q.way == owedWay, Day: q.day, Description: i18n.T(ctx, "web.accounts.check.entry")}
 	}
 	entry, seen := kernel.NewID(), rx.New(check.Shown)
-	current := rx.New(question{})
+	current, rawBad := rx.New(question{}), rx.New(false)
 	answered := design.ReadBy(ctx, current.Get, func(ctx context.Context, asked question) (reply, error) {
 		if asked == (question{}) {
 			return reply{}, nil
@@ -71,6 +71,9 @@ func (p *page) updateOne(ctx context.Context, check accounts.Check) h.Node {
 	// answer is nil while the kernel has not answered what the form says now, so that no figure on
 	// the screen belongs to something else.
 	answer := func(t *rx.Track) *accounts.Balance {
+		if rawBad.Get(t) {
+			return nil
+		}
 		if now, ok := answered.Get(t); ok && now.asked == current.Get(t) {
 			return now.change
 		}
@@ -110,7 +113,13 @@ func (p *page) updateOne(ctx context.Context, check accounts.Check) h.Node {
 		},
 		Fields: func(m *validate.TypedForm[reading]) []widgets.FormField[reading] {
 			rx.WatchSync(ctx, func(t *rx.Track) { current.Set(m.Value(t).question()) })
-			return p.readingFields(ctx, m, check, answer)
+			fields := p.readingFields(ctx, m, check, answer)
+			balance := fields[0]
+			rx.WatchSync(ctx, func(t *rx.Track) {
+				text := balance.Binding.Value.Get(t)
+				rawBad.Set(text != "" && !balance.Validate(text, nil).Zero())
+			})
+			return fields
 		},
 	})
 }

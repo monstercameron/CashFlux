@@ -26,36 +26,41 @@ func (tr *trial) control(ctx context.Context) h.Node {
 		if stops == 0 {
 			return tr.choose(ctx)
 		}
-		return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
-			func(ctx context.Context) h.Node {
-				return design.WhatIf(ctx, design.WhatIfOpts{
-					ID: "day", Value: tr.stop, Stops: stops,
-					Label: kit.Fn(func(t *rx.Track) string {
-						due, _, _ := tr.loaded(t)
-						return i18n.T(ctx, "web.recurring.try.when", i18n.Str("name", due.Name))
-					}),
-					Format: func(i int) string {
-						_, now, _ := tr.loaded(rx.Untracked())
-						if i >= len(now.moves) {
-							return ""
-						}
-						return design.DayAlone(ctx, now.moves[i].Day, tr.page.data.Peek().Today)
-					},
-					Says: func(t *rx.Track) []design.Sentence { return tr.says(ctx, t) },
-					Settled: func(int) {
-						day := ""
-						if _, moved, ok := tr.moved(rx.Untracked()); ok {
-							day = moved.Day.Format(time.DateOnly)
-						}
-						tr.page.show(map[string]string{onKey: day})
-					},
-				})
-			},
-			func(ctx context.Context) h.Node {
-				return h.Div(h.Aria("live", "polite"), says(ctx, func(t *rx.Track) []design.Sentence { return tr.notes(ctx, t) }))
-			},
-			tr.actions,
-		}})
+		return h.Div(h.Attr("tabindex", "-1"),
+			h.OnMount(func(_ context.Context, el *h.ElRef) {
+				el.ScrollIntoView(h.ScrollOpts{Block: "start"})
+				rx.After(ctx, 0, el.Focus)
+			}),
+			widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
+				func(ctx context.Context) h.Node {
+					return design.WhatIf(ctx, design.WhatIfOpts{
+						ID: "day", Value: tr.stop, Stops: stops,
+						Label: kit.Fn(func(t *rx.Track) string {
+							due, _, _ := tr.loaded(t)
+							return i18n.T(ctx, "web.recurring.try.when", i18n.Str("name", due.Name))
+						}),
+						Format: func(i int) string {
+							_, now, _ := tr.loaded(rx.Untracked())
+							if i >= len(now.moves) {
+								return ""
+							}
+							return design.DayAlone(ctx, now.moves[i].Day, tr.page.data.Peek().Today)
+						},
+						Says: func(t *rx.Track) []design.Sentence { return tr.says(ctx, t) },
+						Settled: func(int) {
+							day := ""
+							if _, moved, ok := tr.moved(rx.Untracked()); ok {
+								day = moved.Day.Format(time.DateOnly)
+							}
+							tr.page.show(map[string]string{onKey: day})
+						},
+					})
+				},
+				func(ctx context.Context) h.Node {
+					return h.Div(h.Aria("live", "polite"), says(ctx, func(t *rx.Track) []design.Sentence { return tr.notes(ctx, t) }))
+				},
+				tr.actions,
+			}}))
 	})
 }
 

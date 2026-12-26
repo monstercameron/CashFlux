@@ -80,7 +80,7 @@ func (p *page) suggestion(ctx context.Context, s accounts.SweepSuggestion, canEd
 				return done.Receipt, err
 			}})
 		}},
-		{ID: "skip", Label: kit.Msg("web.accounts.spare.skip"), OnClick: func() {
+		{ID: "skip", Label: kit.Msg("web.accounts.spare.skip"), Variant: kit.Ghost, OnClick: func() {
 			p.do.Run(design.RunOpts{Done: kit.Msg("web.accounts.spare.skipped"), Do: func(ctx context.Context) (kernel.Receipt, error) { return p.area.DismissSweep(ctx, s) }})
 		}},
 	}
@@ -111,7 +111,7 @@ func (p *page) rule(ctx context.Context, r accounts.SweepRule, canEdit bool) des
 		row.Note, row.NoteTone = design.Use(ctx).Problem(&kernel.InvalidError{Problems: []kernel.Problem{*r.Problem}}), design.Watch
 	}
 	if canEdit {
-		row.Actions = []widgets.Action{{ID: "remove", Label: kit.Msg("web.accounts.rule.remove"), OnClick: func() {
+		row.Actions = []widgets.Action{{ID: "remove", Label: kit.Msg("web.accounts.rule.remove"), Variant: kit.Ghost, OnClick: func() {
 			p.do.Run(design.RunOpts{Done: kit.Msg("web.accounts.rule.removed"), Do: func(ctx context.Context) (kernel.Receipt, error) { return p.area.RemoveSweepRule(ctx, r.ID) }})
 		}}}
 		row.ActionLabels = []kit.Text{kit.Msg("web.accounts.rule.removeOf", i18n.Str("from", named(r.From)), i18n.Str("to", named(r.To)))}

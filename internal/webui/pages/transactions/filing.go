@@ -29,9 +29,15 @@ type filing struct {
 // with the next one.
 func (p *ledger) categorizing(ctx context.Context, open transactions.Filing) h.Node {
 	saved, ruleID := false, kernel.NewID()
+	openNow := func(t *rx.Track) transactions.Filing {
+		if loaded, ok := p.opened.Get(t); ok && loaded.panel.verb == fileVerb && loaded.panel.id == open.ID && loaded.err == nil {
+			return loaded.filing
+		}
+		return open
+	}
 	next := func() {
-		if saved && open.NextID != "" {
-			p.open(panel{fileVerb, open.NextID})
+		if saved && openNow(rx.Untracked()).NextID != "" {
+			p.open(panel{fileVerb, openNow(rx.Untracked()).NextID})
 			return
 		}
 		p.close()
@@ -78,7 +84,7 @@ func (p *ledger) categorizing(ctx context.Context, open transactions.Filing) h.N
 	})
 	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {
-			return design.Record(ctx, design.RecordOpts{Answer: rx.Const(p.filingSays(ctx, open))})
+			return design.Record(ctx, design.RecordOpts{Answer: func(t *rx.Track) []design.Sentence { return p.filingSays(ctx, openNow(t)) }})
 		},
 		func(context.Context) h.Node { return editor },
 	}})

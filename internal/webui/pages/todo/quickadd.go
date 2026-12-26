@@ -30,7 +30,7 @@ func (p *todo) quickAdd(context.Context) h.Node {
 // adder is a field that adds what is typed, as a step when there is a parent.
 func (p *todo) adder(ctx context.Context, label, placeholder kit.Text, parentID string) h.Node {
 	o := design.QuickAddOpts{
-		Label: label, Placeholder: placeholder, Reads: p.reads, Added: kit.Msg("web.todo.did.added"),
+		Label: label, Placeholder: placeholder, Reads: p.reads, Added: kit.Msg("web.todo.did.added"), Empty: kit.Msg("web.todo.add.empty"),
 		Details: func(line string) { p.open(panel{openVerb, design.OpenNew}, lineKey, line) },
 		Add: func(ctx context.Context, id, line string, asTyped bool) (kernel.Receipt, error) {
 			draft := tasks.Draft{ID: id, ParentID: parentID, Fields: p.start(parentID)}

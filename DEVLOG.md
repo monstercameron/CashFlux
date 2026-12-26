@@ -1,3 +1,10 @@
+## 2026-12-26 — Stress-test Pass B: Squad 1 critical WASM panic, money validation, review wrap, calendars, and polish
+
+Fixed all confirmed Squad 1 defects across Bills & recurring, Transactions, Accounts, To-do, and Home:
+- **Critical panic & money safety (`S1-01`, `S1-02`, `S1-03`):** Keyed recurring discovery rows and `?found=` links uniquely across `Found` + `Weak` (`findingKey`), eliminating `[FW-RX-DUP-KEY]` crashes on duplicate signatures; narrowed default-to-expected payment behavior in `kernel/recurring/pay.go` to omitted amounts only so explicit `0` is rejected; rejected negative/zero bill amounts in `pages/recurring/form.go` before expense negation.
+- **Workflows & calendars (`S1-04`, `S1-05`, `S1-06`, `S1-07`, `S1-08`, `S1-10`):** Wrapped `NextID` in `kernel/transactions/filing.go` and made `filingSays` reactive in `pages/transactions/filing.go`; grouped `stopped()` cycles by `CommitmentID` using latest `LastSeen`; scrolled/focused the Bills slider panel on mount; synchronized month+day navigation on out-of-month calendar clicks across To-do, Bills, and Transactions; documented 1st/15th cadence on `"Twice a month"` bills; assigned strictly increasing `Order` to new To-do steps.
+- **Polish (`S1-11`, `S1-13`..`S1-17`, `S1-21`..`S1-24`):** Checked non-positive split lines before sum checks and cleared stale split banners; cleared stale Update balance previews on invalid text; quieted Spare money secondary buttons; marked completed Match statement steps; fixed `"now you owe"` casing; relabelled Transaction rule fact to `"Rule"`; prevented `"today, today"` calendar announcements; added empty-submit message on To-do quick-add; linked Home debt-minimum bills to `/accounts?open=transfer`; fixed `"is expected"` vs `"was expected"` tense on Bills Record payment.
+
 ## 2026-12-26 — Stress-test Pass A: shared `design/` fixes, WCAG 2.1.4 shortcuts, and Accounts viewer drawer guards
 
 Fixed 10 defects discovered in Round 1 stress testing and hands-on browser verification:

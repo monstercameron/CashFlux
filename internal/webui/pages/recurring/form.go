@@ -67,6 +67,9 @@ func drafted(in recurring.Draft) draft {
 }
 
 func (d draft) filledIn() (recurring.Draft, error) {
+	if d.Size != nil && !d.Size.IsPositive() {
+		return recurring.Draft{}, &kernel.InvalidError{Problems: []kernel.Problem{{Field: "amount", Code: recurring.ProblemAmount}}}
+	}
 	out := d.Draft
 	out.Amount = money.Zero(d.Code)
 	if d.Size != nil {
@@ -184,7 +187,15 @@ func inputs(ctx context.Context, known recurring.Choices) func(*validate.TypedFo
 				func(d draft) *money.Money { return d.Size }, func(d *draft, v *money.Money) { d.Size = v }, func(d draft) string { return d.Code }),
 			selectInput(m, widgets.Field{Name: "cadence", Label: kit.Msg("web.recurring.form.often")},
 				func(d draft) string { return string(d.Cadence) }, func(d *draft, v string) { setText(&d.Cadence, v) }, options("web.recurring.every.", rhythms...)),
-			design.DayInput(m, widgets.Field{Name: "nextDue", Label: kit.Msg("web.recurring.form.next"), Required: true},
+			design.DayInput(m, widgets.Field{
+				Name: "nextDue", Label: kit.Msg("web.recurring.form.next"), Required: true,
+				Help: kit.Fn(func(t *rx.Track) string {
+					if m.Value(t).Cadence == "semimonthly" {
+						return i18n.T(ctx, "web.recurring.form.semimonthlyHelp")
+					}
+					return ""
+				}),
+			},
 				func(d draft) time.Time { return d.NextDue }, func(d *draft, v time.Time) { d.NextDue = v }),
 			design.PickInput(m, widgets.Field{Name: "account", Label: account}, func(d draft) string { return d.AccountID }, func(d *draft, v string) { d.paidFrom(known.Accounts, v) },
 				func(context.Context, draft) ([]kit.Option, error) { return optionsOf(known.Accounts), nil }),

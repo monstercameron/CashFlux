@@ -272,6 +272,26 @@ func TestCalendarHasNoDuplicateMonthID(t *testing.T) {
 	}
 }
 
+func TestCalendarOutOfMonthClickAndTodayLabel(t *testing.T) {
+	app, api := household(t, task("Book the dentist", due(14)))
+	s := open(t, app, api, "/todo?view=calendar")
+	s.WaitFor("today cell", func() bool { return len(s.QueryAll(`td[data-date="2026-03-18"]`)) == 1 })
+	todayLabel, _ := s.QueryAll(`td[data-date="2026-03-18"]`)[0].Attr("aria-label")
+	if strings.Contains(strings.ToLower(todayLabel), "today, today") {
+		t.Errorf("today aria-label duplicated 'today': %q", todayLabel)
+	}
+	if !strings.Contains(todayLabel, "Mar 18, 2026") {
+		t.Errorf("today aria-label = %q, want full date", todayLabel)
+	}
+	s.WaitFor("april 1 cell", func() bool { return len(s.QueryAll(`td[data-date="2026-04-01"]`)) == 1 })
+	s.QueryAll(`td[data-date="2026-04-01"]`)[0].Click()
+	s.Flush()
+	s.WaitFor("switches to april with Apr 1 selected", has(s, "Book the dentist"))
+	if month, day := s.Router().PeekQuery("month"), s.Router().PeekQuery("day"); month != "2026-04" || day != "2026-04-01" {
+		t.Errorf("query = month=%q day=%q, want month=2026-04 and day=2026-04-01", month, day)
+	}
+}
+
 func TestViewerCannotOpenFormDrawers(t *testing.T) {
 	app, api := household(t, task("Pay the bill", due(0)))
 	app.Identity.Become(domain.RoleViewer)

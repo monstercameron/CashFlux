@@ -44,6 +44,13 @@ func TestQuickAdd(t *testing.T) {
 	}
 }
 
+func TestQuickAddEmptyShowsMessage(t *testing.T) {
+	app, api := household(t, task("Buy filters"))
+	s := open(t, app, api, "/todo")
+	s.Press("button", "Add")
+	s.WaitFor("empty validation message", has(s, "Type what needs doing first."))
+}
+
 func TestAddForTheChosenDay(t *testing.T) {
 	app, api := household(t, task("Buy filters"))
 	s := open(t, app, api, "/todo?view=calendar&day=2026-03-27")

@@ -33,7 +33,7 @@ var recordCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.sec.earlier":  "Earlier payments",
 	"web.transactions.sec.similar":  "Similar payments",
 
-	"web.transactions.d.rule":          "Category",
+	"web.transactions.d.rule":          "Rule",
 	"web.transactions.d.rule.show":     "A rule chose it",
 	"web.transactions.d.itself":        "Chosen by",
 	"web.transactions.d.itself.show":   "CashFlux, and nobody has checked it yet",

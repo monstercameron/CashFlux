@@ -202,7 +202,23 @@ func (l *entryList[E]) draw(ctx context.Context, b widgets.FieldBinding) h.Node 
 	if l.Status != nil {
 		live = append(live, h.P(noteStyle.Sheet(), h.Text(func(t *rx.Track) string { return l.Status(ctx, l.value(t)) })))
 	}
-	live = append(live, h.If(func(t *rx.Track) bool { return !b.Error(t).Zero() }, func(ctx context.Context) h.Node {
+	showError := func(t *rx.Track) bool {
+		if b.Error(t).Zero() {
+			return false
+		}
+		if !l.checked.Get(t) {
+			return true
+		}
+		for _, row := range l.rows.All(t) {
+			for _, field := range row.fields {
+				if !problemOf(t, field, row.fields).Zero() {
+					return true
+				}
+			}
+		}
+		return errorOf(ctx, b).Getter(ctx)(t) != i18n.T(ctx, "web.entries.wrong")
+	}
+	live = append(live, h.If(showError, func(ctx context.Context) h.Node {
 		return h.P(wrongStyle.Sheet(), h.Text(errorOf(ctx, b).Getter(ctx)))
 	}))
 	return h.Div(append(items, h.Div(append([]h.Item{h.Aria("live", "polite")}, live...)...))...)

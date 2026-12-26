@@ -219,6 +219,9 @@ func (l *line) draw(context.Context) h.Node {
 			func(ctx context.Context) h.Node {
 				return quiet(func(t *rx.Track) string {
 					check := l.check(t)
+					if check.Debt && !check.Amount.IsZero() && check.Owed {
+						return i18n.T(ctx, "web.accounts.check.now.owing", i18n.Str("account", check.Name), i18n.Str("amount", design.AmountText(check.Amount)))
+					}
 					return i18n.T(ctx, "web.accounts.check.now", i18n.Str("account", check.Name), i18n.Str("amount", stands(ctx, check)))
 				})
 			},

@@ -4,6 +4,7 @@ package dashboard
 
 import (
 	"context"
+	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 
@@ -45,6 +46,9 @@ func (p *home) settle(s sheet, need dashboard.Need) widgets.Action {
 	}
 	if way.settle == "" {
 		return widgets.Action{ID: "done", Label: kit.Msg("web.dashboard.act.done"), OnClick: func() { p.completeTask(need.RecordID) }}
+	}
+	if (need.Kind == dashboard.NeedBill || need.Kind == dashboard.NeedBillLate) && !strings.HasPrefix(need.RecordID, "recurring:") {
+		return widgets.Action{ID: "settle", Label: kit.Msg("web.dashboard.act.payDebt"), Href: s.address("/accounts?open=transfer&to=", need.RecordID)}
 	}
 	return widgets.Action{ID: "settle", Label: kit.Msg(way.label), Href: s.address(way.settle, need.RecordID)}
 }
