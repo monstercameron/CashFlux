@@ -52,7 +52,7 @@ func takeFields(model stepModel, form studio.Form, when whenStep) []stepField {
 		}
 	}
 	fields := []stepField{
-		design.ChoiceInput(model, widgets.Field{Name: "of", Label: kit.Msg("web.studio.step.of"), Hidden: when(isKind(studio.Take))}, startsWith, take,
+		alwaysChoiceInput(model, widgets.Field{Name: "of", Label: kit.Msg("web.studio.step.of"), Hidden: when(isKind(studio.Take))}, startsWith, take,
 			append(options("web.studio.records.", everyRecord...),
 				kit.Option{Value: fromFigure, Label: kit.Msg("web.studio.step.of.figure")}, kit.Option{Value: fromChart, Label: kit.Msg("web.studio.step.of.chart")})),
 		figureInput(model, widgets.Field{Name: "formula", Label: kit.Msg("web.studio.step.formula"), Help: kit.Msg("web.studio.step.formula.help"), Required: true,
@@ -138,7 +138,7 @@ func (p *page) columnFields(model stepModel, tile tileModel, when whenStep) []st
 	}
 	summed := func(s studio.Step) bool { return s.Kind == studio.AddUp && s.Sum != studio.Rows }
 	return []stepField{
-		design.ChoiceInput(model, widgets.Field{Name: "sum", Label: kit.Msg("web.studio.step.how"), Hidden: when(isKind(studio.AddUp))},
+		alwaysChoiceInput(model, widgets.Field{Name: "sum", Label: kit.Msg("web.studio.step.how"), Hidden: when(isKind(studio.AddUp))},
 			func(s studio.Step) string { return string(s.Sum) }, func(s *studio.Step, v string) { s.Sum = studio.Sum(v) },
 			options("web.studio.step.sum.", studio.Added, studio.Rows, studio.Average, studio.Smallest, studio.Greatest)),
 		p.redrawn(tile, id, design.PickInput(model, widgets.Field{Name: "column", Label: kit.Msg("web.studio.step.column"), Required: true,
@@ -146,7 +146,7 @@ func (p *page) columnFields(model stepModel, tile tileModel, when whenStep) []st
 			func(s studio.Step) string { return s.Column }, func(s *studio.Step, v string) { s.Column = v }, columns)),
 		p.redrawn(tile, id, design.PickInput(model, widgets.Field{Name: "by", Label: kit.Msg("web.studio.step.by"), Placeholder: kit.Msg("web.studio.step.by.none"), Hidden: when(isKind(studio.AddUp))},
 			func(s studio.Step) string { return s.By }, func(s *studio.Step, v string) { s.By = v }, columns)),
-		design.ChoiceInput(model, widgets.Field{Name: "test", Label: kit.Msg("web.studio.step.test"), Hidden: when(isKind(studio.Keep))},
+		alwaysChoiceInput(model, widgets.Field{Name: "test", Label: kit.Msg("web.studio.step.test"), Hidden: when(isKind(studio.Keep))},
 			func(s studio.Step) string { return string(s.Test) }, func(s *studio.Step, v string) { s.Test = studio.Test(v) },
 			options("web.studio.step.test.", studio.Is, studio.IsNot, studio.Contains, studio.More, studio.Less)),
 		design.TextInput(model, widgets.Field{Name: "value", Label: kit.Msg("web.studio.step.with"), Hidden: when(isKind(studio.Keep))},

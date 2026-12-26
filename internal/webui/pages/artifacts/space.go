@@ -4,7 +4,6 @@ package artifacts
 
 import (
 	"context"
-	"strconv"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -50,6 +49,6 @@ func room(ctx context.Context, page rx.Getter[artifacts.Page]) h.Node {
 	}
 	return kit.Meter(ctx, kit.MeterOpts{
 		Label: kit.Fn(used), Value: func(t *rx.Track) float64 { return float64(page(t).Space.Percent) },
-		Format: func(percent float64) string { return strconv.Itoa(int(percent)) + "%" }, MidLabel: kit.Fn(state),
+		Format: func(percent float64) string { return design.Percent(int(percent) * 100) }, MidLabel: kit.Fn(state),
 	})
 }

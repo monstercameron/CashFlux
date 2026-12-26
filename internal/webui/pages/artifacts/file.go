@@ -184,6 +184,7 @@ func (f *files) use(ctx context.Context, fileID string, use artifacts.Use, page 
 				return f.area.Detach(ctx, fileID, use.Target)
 			}})
 		}}}
+		out.ActionLabels = []kit.Text{kit.Msg("web.artifacts.off.of", i18n.Str("name", out.Title))}
 	}
 	return out
 }

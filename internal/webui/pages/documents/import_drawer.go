@@ -164,18 +164,18 @@ func (d *importDrawer) reviewView(ctx context.Context, id string) h.Node {
 			return design.Gone(ctx, d.opts.Close)
 		}
 		r := &review{imports: d.baseList().imports, id: id, data: data}
-		return d.reviewSummary(ctx, r, got.value)
+		return d.reviewSummary(ctx, r, got.value, data.Reload)
 	}})
 }
 
-func (d *importDrawer) reviewSummary(ctx context.Context, r *review, now documents.Review) h.Node {
+func (d *importDrawer) reviewSummary(ctx context.Context, r *review, now documents.Review, reload func()) h.Node {
 	reviewHref := "/documents?" + reviewKey + "=" + url.QueryEscape(now.ID)
 	opening := r.opening(ctx, now)
 	o := design.RecordOpts{Answer: rx.Const(opening.Answer)}
 	if now.CanEdit && !asks(now) {
 		o.Main = &widgets.Action{
 			ID: "import-add", Label: kit.Lit(r.mainLabel(ctx, now)), Busy: d.do.IsBusy,
-			OnClick: func() { d.commitImport(ctx, now) },
+			OnClick: func() { d.commitImport(ctx, now, reload) },
 		}
 		o.Actions = []widgets.Action{{
 			ID: "import-review", Label: kit.Msg("web.documents.import.reviewLines"), Variant: kit.Outline, Href: reviewHref,
@@ -198,7 +198,7 @@ func (d *importDrawer) reviewSummary(ctx context.Context, r *review, now documen
 	return design.Record(ctx, o)
 }
 
-func (d *importDrawer) commitImport(ctx context.Context, now documents.Review) {
+func (d *importDrawer) commitImport(ctx context.Context, now documents.Review, reload func()) {
 	done := kit.Lit(i18n.Plural(ctx, "web.documents.did.add", float64(now.Counts.New), i18n.Int("count", now.Counts.New)))
 	if now.Kind == documents.Receipt {
 		done = kit.Msg("web.documents.did.receipt")
@@ -209,6 +209,12 @@ func (d *importDrawer) commitImport(ctx context.Context, now documents.Review) {
 		Then: func(kernel.Receipt) {
 			d.imported()
 			d.opts.Close()
+		},
+		Conflict: func() {
+			if reload != nil {
+				reload()
+			}
+			d.baseList().say(ctx, kit.Msg("web.documents.changed"))
 		},
 		Invalid: func(problems []kernel.Problem) {
 			d.baseList().say(ctx, kit.Lit(why(ctx, problems[0])))

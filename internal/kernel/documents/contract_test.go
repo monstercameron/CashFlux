@@ -97,6 +97,9 @@ func TestDocumentsViewerCannotMutate(t *testing.T) {
 	if d := h.details("done"); d.CanEdit || d.CanTakeBack {
 		t.Errorf("Details for viewer: CanEdit=%v CanTakeBack=%v", d.CanEdit, d.CanTakeBack)
 	}
+	if o := h.offer("photo", AskRead); o.Agreed != "" {
+		t.Errorf("Offer.Agreed for viewer = %q, want empty", o.Agreed)
+	}
 
 	amt := usd(-5_00)
 	lineID := openRev.Lines.New[0].ID

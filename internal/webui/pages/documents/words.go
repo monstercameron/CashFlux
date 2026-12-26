@@ -74,5 +74,8 @@ func source(ctx context.Context, other documents.Other) string {
 	if other.File != "" {
 		return i18n.T(ctx, "web.documents.from.file", i18n.Str("file", other.File))
 	}
+	if other.Source == "" {
+		return ""
+	}
 	return i18n.T(ctx, "web.documents.from."+string(other.Source))
 }

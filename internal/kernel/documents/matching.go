@@ -127,8 +127,12 @@ func (c *court) payments() {
 			continue
 		}
 		spent, _ := c.spent(t)
-		charges = append(charges, orderimport.Charge{TxnID: t.ID, Date: t.Date, AmountMinor: -spent, Currency: t.Amount.Currency})
-		t.Amount = money.New(-spent, t.Amount.Currency)
+		neg, err := money.Neg(spent)
+		if err != nil {
+			continue
+		}
+		charges = append(charges, orderimport.Charge{TxnID: t.ID, Date: t.Date, AmountMinor: neg, Currency: t.Amount.Currency})
+		t.Amount = money.New(neg, t.Amount.Currency)
 		there = append(there, t)
 	}
 	var orders []orderimport.Order
@@ -221,7 +225,8 @@ func (c *court) receipts(v *verdict) []waiting {
 }
 
 func (c *court) isPayment(v *verdict, w waiting) bool {
-	return w.bought.Total == -v.said.Amount && w.bought.Currency == c.account.Currency && daysApart(v.said.Day, w.bought.Day) <= nearDays
+	neg, err := money.Neg(v.said.Amount)
+	return err == nil && w.bought.Total == neg && w.bought.Currency == c.account.Currency && daysApart(v.said.Day, w.bought.Day) <= nearDays
 }
 
 // waitingFor returns the receipt that a person said a line is the payment of, if it still waits.

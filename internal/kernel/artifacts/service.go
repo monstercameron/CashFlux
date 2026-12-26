@@ -35,14 +35,20 @@ type book struct {
 }
 
 func (s *service) book(r kernel.Reader) (*book, error) {
-	now := s.k.Now()
+	now, today := s.k.Now(), s.k.Today()
+	if tx, ok := r.(*kernel.Tx); ok {
+		now, today = tx.Now(), tx.Today()
+	}
 	uses, err := fileuse.Of(r, now)
-	return &book{now: now, today: s.k.Today(), memberID: s.k.Actor().MemberID, canEdit: s.k.Allows(kernel.EditRecords), uses: uses}, err
+	return &book{now: now, today: today, memberID: s.k.Actor().MemberID, canEdit: s.k.Allows(kernel.EditRecords), uses: uses}, err
 }
 
 func (s *service) bookFile(r kernel.Reader, fileID string) (*book, error) {
-	now := s.k.Now()
-	b := &book{now: now, today: s.k.Today(), memberID: s.k.Actor().MemberID, canEdit: s.k.Allows(kernel.EditRecords)}
+	now, today := s.k.Now(), s.k.Today()
+	if tx, ok := r.(*kernel.Tx); ok {
+		now, today = tx.Now(), tx.Today()
+	}
+	b := &book{now: now, today: today, memberID: s.k.Actor().MemberID, canEdit: s.k.Allows(kernel.EditRecords)}
 	uses, err := fileuse.OfFile(r, now, fileID)
 	if err != nil {
 		return b, err

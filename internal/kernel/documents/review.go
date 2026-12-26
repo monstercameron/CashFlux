@@ -247,8 +247,12 @@ func (c compared) line(v verdict) Line {
 		out.Others = append(out.Others, c.world.other(t))
 	}
 	for _, r := range v.receipts {
+		total, err := money.Neg(r.bought.Total)
+		if err != nil {
+			continue
+		}
 		out.Others = append(out.Others, Other{
-			Name: r.bought.name(), Day: r.bought.Day, Amount: money.New(-r.bought.Total, r.bought.Currency), Source: domain.TxnSourceScanned,
+			Name: r.bought.name(), Day: r.bought.Day, Amount: money.New(total, r.bought.Currency), Source: domain.TxnSourceScanned,
 			ImportID: r.importID, File: r.file, Shop: r.bought.name(), WaitingFrom: r.importID,
 		})
 	}
@@ -263,7 +267,9 @@ func (w *world) other(t domain.Transaction) Other {
 	account := w.account[t.AccountID]
 	amount := t.Amount
 	if account.InflowSign() < 0 {
-		amount = amount.Neg()
+		if neg, err := amount.NegChecked(); err == nil {
+			amount = neg
+		}
 	}
 	return Other{
 		TransactionID: t.ID, Name: name, Account: account.Name, AccountID: t.AccountID, Category: w.category[t.CategoryID].Name,

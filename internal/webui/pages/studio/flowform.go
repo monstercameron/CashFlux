@@ -170,7 +170,7 @@ func flowFields(model flowModel, form workflows.Form) []flowField {
 	scheduled := func(t *rx.Track, _ func(string) string) bool {
 		return model.Value(t).Start.Kind != workflows.StartScheduled
 	}
-	every := design.ChoiceInput(model, widgets.Field{Name: "start.every", Label: kit.Msg("web.studio.flow.often"), Hidden: scheduled},
+	every := alwaysChoiceInput(model, widgets.Field{Name: "start.every", Label: kit.Msg("web.studio.flow.often"), Hidden: scheduled},
 		func(d draft) string { return string(d.Start.Every) }, func(d *draft, v string) { d.Start.Every = workflows.Cadence(v) }, options("web.studio.flow.every.", cadences...))
 	first := design.DayInput(model, widgets.Field{Name: "start.firstDay", Label: kit.Msg("web.studio.flow.first"), Hidden: scheduled},
 		func(d draft) time.Time { return d.Start.FirstDay }, func(d *draft, v time.Time) { d.Start.FirstDay = v })
@@ -182,7 +182,7 @@ func flowFields(model flowModel, form workflows.Form) []flowField {
 	fields := []flowField{
 		design.TextInput(model, widgets.Field{Name: "name", Label: kit.Msg("web.studio.flow.name"), Required: true, MaxLength: 60},
 			func(d draft) string { return d.Name }, func(d *draft, v string) { d.Name = v }),
-		design.ChoiceInput(model, widgets.Field{Name: "start.kind", Label: kit.Msg("web.studio.flow.when")},
+		alwaysChoiceInput(model, widgets.Field{Name: "start.kind", Label: kit.Msg("web.studio.flow.when")},
 			func(d draft) string { return string(d.Start.Kind) },
 			func(d *draft, v string) {
 				d.Start.Kind = workflows.StartKind(v)

@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/documents"
@@ -47,17 +48,32 @@ func (r *review) drawer(ctx context.Context) h.Node {
 			now := r.now(rx.Untracked())
 			switch key {
 			case keySend + sendsFile, keySend + sendsNames:
+				if !now.CanEdit {
+					return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx)})
+				}
 				return (&sending{imports: r.imports, id: r.id, names: key == keySend+sendsNames, close: close}).draw(ctx)
 			case balancesID:
+				if !now.CanEdit {
+					return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx)})
+				}
 				return r.statement(ctx, now, close)
 			case design.OpenNew:
+				if !now.CanEdit {
+					return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx)})
+				}
 				return r.form(ctx, now, documents.Line{ID: kernel.NewID()}, close)
 			case restID:
+				if !now.CanEdit {
+					return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx)})
+				}
 				return r.filing(ctx, restID, "", close)
 			}
 			if now.Receipt != nil {
 				for _, line := range now.Receipt.Lines {
 					if line.ID == key {
+						if !now.CanEdit {
+							return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx)})
+						}
 						return r.filing(ctx, line.ID, line.CategoryID, close)
 					}
 				}

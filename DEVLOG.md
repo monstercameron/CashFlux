@@ -1,3 +1,11 @@
+## 2026-12-26 — Fix Documents, Artifacts, and Studio money safety, viewer guards, and UI/WCAG/i18n
+
+Completed the Wave 4B audit and fix pass across `internal/kernel/{documents,artifacts,studio}` and `internal/webui/pages/{documents,artifacts,studio}`:
+- **Documents:** Replaced panicking `Neg()`/`Abs()` and unchecked `-x` integer negations with checked `money` helpers; skipped minting `Offer.Agreed` for viewers; guarded direct mutation drawer URLs when `!CanEdit`; added `Conflict:` reload handling in `ImportDrawer`; added WCAG 2.5.3 `ActionLabels`; removed dead `"web.documents.from."` key and duplicate segmented label announcement in `read.go`.
+- **Artifacts:** Switched `service.go` to `tx.Now()`/`tx.Today()`, guarded percentage multiplication against `int64` overflow, formatted space percent via `design.Percent`, guarded `/artifacts?open=new|leftovers` for viewers, and added WCAG 2.5.3 `ActionLabels`.
+- **Studio:** Replaced unchecked subtraction (`show.go`) and panicking `Abs()` (`lists.go`) with checked `money` helpers; applied `alwaysChoiceInput` to all 10 always-selected `<select>`s; guarded damaged-tile Delete and direct form drawer URLs for viewers; localized list joins (`web.studio.sep`).
+- Verified with native + `js/wasm` `go vet`, `go test -p 2 -count=1` on `kernel/{documents,artifacts}`, `pages/{documents,artifacts,studio}`, `language`, `TestLanguagesSay`, and 6/6 static gates of `kernelgate -quick -area documents,artifacts,studio` (noted pre-existing `TestPageWithShownCacheDepsAllTileKinds` in `kernel/studio`).
+
 ## 2026-12-26 — Fix Custom pages, Categories, Rules, and Duplicates broken links, missing copy, money safety, and UI/WCAG/i18n
 
 Completed the Wave 4A audit and fix pass across `internal/kernel/{pages,categories,rules,duplicates}` and `internal/webui/pages/{custom,categories,rules,duplicates}`:

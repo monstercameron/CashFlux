@@ -95,8 +95,14 @@ func (f *files) drawer(ctx context.Context) h.Node {
 		Body: func(ctx context.Context, key string, close func()) h.Node {
 			switch key {
 			case design.OpenNew:
+				if !f.page.Peek().CanEdit {
+					return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx)})
+				}
 				return f.addForm(ctx, close)
 			case openLeftovers:
+				if !f.page.Peek().CanEdit {
+					return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx)})
+				}
 				return f.leftovers(ctx)
 			}
 			word, _, isForm := strings.Cut(key, " ")

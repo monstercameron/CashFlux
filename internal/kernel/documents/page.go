@@ -259,7 +259,11 @@ func (w *world) concerns() []Concern {
 			Amount: money.New(*h.Check.Off, account.Currency), From: h.From, To: h.To,
 		}
 		if c.Amount.IsNegative() {
-			c.Kind, c.Amount = ConcernShort, c.Amount.Neg()
+			neg, err := c.Amount.NegChecked()
+			if err != nil {
+				continue
+			}
+			c.Kind, c.Amount = ConcernShort, neg
 		}
 		out = append(out, c)
 	}

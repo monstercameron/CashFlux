@@ -114,8 +114,13 @@ func (in *imported) sayPurchases() said {
 	out := said{code: in.Currency}
 	for _, l := range in.lines {
 		p := in.bought(l)
+		amount, err := money.Neg(p.Total)
+		flaw := l.Bad
+		if err != nil && flaw == "" {
+			flaw = statement.BadAmount
+		}
 		read := statement.Line{
-			Raw: l.Raw, Day: p.Day, Text: p.name(), Amount: -p.Total, HasAmount: p.Total != 0, Currency: p.Currency, Flaw: l.Bad,
+			Raw: l.Raw, Day: p.Day, Text: p.name(), Amount: amount, HasAmount: err == nil && p.Total != 0, Currency: p.Currency, Flaw: flaw,
 		}
 		switch {
 		case l.Edit != nil:
@@ -153,7 +158,15 @@ func (w *world) partCategory(x part, code string) string {
 	if x.CategoryID != nil {
 		return *x.CategoryID
 	}
-	filed, _ := w.filer.File(domain.Transaction{Desc: x.Text, Amount: money.New(-max(x.Amount, -x.Amount), code)})
+	abs, err := money.Abs(x.Amount)
+	if err != nil {
+		return w.categoryNamed(x.Text, -1)
+	}
+	neg, err := money.Neg(abs)
+	if err != nil {
+		return w.categoryNamed(x.Text, -1)
+	}
+	filed, _ := w.filer.File(domain.Transaction{Desc: x.Text, Amount: money.New(neg, code)})
 	return cmp.Or(filed.CategoryID, w.categoryNamed(x.Text, -1))
 }
 

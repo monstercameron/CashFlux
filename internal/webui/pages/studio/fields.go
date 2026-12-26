@@ -47,7 +47,7 @@ func (p *page) tileFields(ctx context.Context, model tileModel, form studio.Form
 		fields = append(fields, p.stepsInput(ctx, model, form))
 	}
 	if draft.Kind != studio.Note && draft.Kind != studio.Picture && draft.Kind != studio.Table {
-		rare = append(rare, design.ChoiceInput(model, widgets.Field{Name: "time", Label: kit.Msg("web.studio.field.time"), Hidden: unless(model, hasTime)},
+		rare = append(rare, alwaysChoiceInput(model, widgets.Field{Name: "time", Label: kit.Msg("web.studio.field.time"), Hidden: unless(model, hasTime)},
 			func(d studio.Draft) string { return string(d.Time) }, func(d *studio.Draft, v string) { d.Time = studio.Time(v) },
 			options("web.studio.time.", studio.OnPage, studio.ThisMonth, studio.LastMonth, studio.ThisYear, studio.AnyTime)))
 	}
@@ -87,6 +87,16 @@ func widths(draft studio.Draft) []kit.Option {
 }
 
 // options are choices whose labels are in the copy under a common beginning.
+// alwaysChoiceInput renders radios for up to four options and a dropdown with no empty placeholder
+// for five or more.
+func alwaysChoiceInput[T any](model *validate.TypedForm[T], field widgets.Field, get func(T) string, set func(*T, string), opts []kit.Option) widgets.FormField[T] {
+	if len(opts) <= 4 {
+		return design.ChoiceInput(model, field, get, set, opts)
+	}
+	field.Kind, field.Options = widgets.FieldSelect, opts
+	return design.TextInput(model, field, get, set)
+}
+
 func options[V ~string](prefix string, values ...V) []kit.Option {
 	out := make([]kit.Option, len(values))
 	for i, value := range values {
@@ -187,7 +197,7 @@ func unless(model tileModel, useful func(studio.Draft) bool) func(*rx.Track, fun
 
 func listFields(model tileModel, form studio.Form) []tileField {
 	list := func(d *studio.Draft) *studio.List { return &d.List }
-	fields := []tileField{design.ChoiceInput(model, widgets.Field{Name: "list.of", Label: kit.Msg("web.studio.field.records")},
+	fields := []tileField{alwaysChoiceInput(model, widgets.Field{Name: "list.of", Label: kit.Msg("web.studio.field.records")},
 		func(d studio.Draft) string { return string(d.List.Of) }, func(d *studio.Draft, v string) { d.List.Of = studio.Listed(v) },
 		options("web.studio.records.", everyRecord...))}
 	fields = append(fields, narrowing(model, "list.", form, func(d studio.Draft) studio.Listed { return d.List.Of }, list)...)

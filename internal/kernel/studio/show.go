@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/figures"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/lookback"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/tiles"
 )
 
@@ -162,9 +163,17 @@ func (m *moment) compare(out *LineShown, is, was figures.Value, shown ValueKind)
 	}
 	// The difference of what is shown, so that the three of them add up.
 	if out.Change.Kind == Amount {
-		out.Change.Money.Amount = out.Value.Money.Amount - out.Before.Money.Amount
+		diff, err := money.Sub(out.Value.Money.Amount, out.Before.Money.Amount)
+		if err != nil {
+			return nil
+		}
+		out.Change.Money.Amount = diff
 	} else {
-		out.Change.Hundredths = out.Value.Hundredths - out.Before.Hundredths
+		diff, err := money.Sub(out.Value.Hundredths, out.Before.Hundredths)
+		if err != nil {
+			return nil
+		}
+		out.Change.Hundredths = diff
 	}
 	return nil
 }

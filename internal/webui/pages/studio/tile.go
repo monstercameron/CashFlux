@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
@@ -200,7 +201,7 @@ func says(ctx context.Context, shown studio.Shown) *design.Sentence {
 	case shown.Kind == studio.Figure && len(shown.Lines) == 1:
 		line := shown.Lines[0]
 		value, below := design.Figure("value", valueText(ctx, line.Value), design.Plain), design.Word("below", wordsText(ctx, line.Below))
-		without := design.Word("currencies", strings.Join(line.Missing, ", "))
+		without := design.Word("currencies", strings.Join(line.Missing, i18n.T(ctx, "web.studio.sep")))
 		out := design.Say("web.studio.says.figure", value, below)
 		switch {
 		case len(line.Missing) == 0:

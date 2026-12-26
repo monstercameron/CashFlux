@@ -93,7 +93,9 @@ func (in *imported) receiptOf(w *world, document importai.Document) *purchase {
 	}
 	if p.Total = read(document.Total); p.Total == 0 {
 		if rest, err := p.rest(); err == nil {
-			p.Total = -rest // There is no total, so it is the sum of the lines.
+			if neg, err := money.Neg(rest); err == nil {
+				p.Total = neg // There is no total, so it is the sum of the lines.
+			}
 		}
 	}
 	return &p

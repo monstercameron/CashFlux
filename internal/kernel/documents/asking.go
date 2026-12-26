@@ -139,7 +139,7 @@ func (s service) Offer(ctx context.Context, importID string, ask Ask) (Offer, er
 		return Offer{}, err
 	}
 	out.Service, out.Through, out.Cost, out.Blocked = terms.Service, terms.Through, terms.Cost, terms.Blocked
-	if out.Blocked == "" {
+	if out.Blocked == "" && s.k.Allows(kernel.EditRecords) {
 		out.Agreed = Agreed(s.agreed.Offer(a.what(terms), s.k.Now()))
 	}
 	return out, nil

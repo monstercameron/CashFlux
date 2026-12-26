@@ -96,6 +96,9 @@ func charting[T any](model *validate.TypedForm[T], at string, form studio.Form, 
 	now := *chart(&draft)
 	field := func(name, label string, hidden func(*rx.Track, func(string) string) bool, options []kit.Option, read func(studio.ChartOf) string, write func(*studio.ChartOf, string)) widgets.FormField[T] {
 		get, set := partOf(chart, read, write)
+		if name == "over" {
+			return alwaysChoiceInput(model, widgets.Field{Name: at + name, Label: kit.Msg("web.studio.field." + label), Hidden: hidden}, get, set, options)
+		}
 		return design.ChoiceInput(model, widgets.Field{Name: at + name, Label: kit.Msg("web.studio.field." + label), Hidden: hidden}, get, set, options)
 	}
 	formula, setFormula := partOf(chart, func(c studio.ChartOf) string { return c.Formula }, func(c *studio.ChartOf, v string) { c.Formula = v })

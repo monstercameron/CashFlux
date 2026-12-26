@@ -183,7 +183,9 @@ func (l *list) doneRow(ctx context.Context, page documents.Page, row documents.R
 	out.Facts = plainFacts(kindName(ctx, row.Kind), row.Shop, row.Account, days(ctx, row, page), counted("added", row.Counts.New), counted("here", row.Counts.Here), counted("left", row.Counts.Left),
 		i18n.T(ctx, "web.documents.fact.at", i18n.Str("day", design.Day(ctx, row.At, page.Today))))
 	if row.Off != nil {
-		out.Facts = append(out.Facts, design.Fact{Text: i18n.T(ctx, "web.documents.fact.off", i18n.Str("amount", design.AmountText(row.Off.Abs()))), Tone: design.Watch})
+		if abs, err := row.Off.AbsChecked(); err == nil {
+			out.Facts = append(out.Facts, design.Fact{Text: i18n.T(ctx, "web.documents.fact.off", i18n.Str("amount", design.AmountText(abs))), Tone: design.Watch})
+		}
 	}
 	if row.Waits {
 		out.Facts = append(out.Facts, design.Fact{Text: i18n.T(ctx, "web.documents.fact.waits"), Tone: design.Watch})
@@ -205,7 +207,9 @@ func brought(out *design.Row, row documents.Row) {
 	if row.Total == nil {
 		return
 	}
-	out.Total, out.Signed = &kernel.Total{Amount: row.Total.Neg()}, true
+	if neg, err := row.Total.NegChecked(); err == nil {
+		out.Total, out.Signed = &kernel.Total{Amount: neg}, true
+	}
 	if row.Total.IsNegative() {
 		out.Tone = design.Good
 	}

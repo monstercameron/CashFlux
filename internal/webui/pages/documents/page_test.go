@@ -349,7 +349,7 @@ func TestProposedCategoryShowsSuggestionAndAccept(t *testing.T) {
 	}
 	s := open(t, api, "/documents?review=june")
 	shows(s, "Suggested: "+wantName(), "Accept")
-	s.Press("button", "Accept")
+	s.Press("button", "Accept: ACME INTERNATIONAL HOLDINGS PAYROLL")
 	hides(s, "Suggested: "+wantName())
 	hides(s, "Accept")
 	shows(s, wantName())
@@ -468,5 +468,39 @@ func TestReadingShowsProgressAndCanBeCancelled(t *testing.T) {
 	}
 	if calls.Load() != 1 {
 		t.Fatalf("read calls = %d, want 1", calls.Load())
+	}
+}
+
+func TestViewerBlockedFromDirectDrawerURLs(t *testing.T) {
+	viewer := &fake{
+		API: page.Example(),
+		page: func(p documents.Page) documents.Page {
+			p.CanEdit = false
+			return p
+		},
+		review: func(r documents.Review) documents.Review {
+			r.CanEdit = false
+			return r
+		},
+	}
+	for _, addr := range []string{
+		"/documents?send=photo",
+		"/documents?review=june&send=file",
+		"/documents?review=june&line=new",
+		"/documents?review=june&line=balances",
+	} {
+		t.Run(addr, func(t *testing.T) {
+			s := webuitest.New(t).Open(t, "/documents", addr, page.Page(viewer), page.Copy)
+			s.WaitFor("view-only message", func() bool {
+				return strings.Contains(s.Text(), "You can look at this page, but not change it.")
+			})
+			for _, label := range []string{"Save line", "Save balances", "Send"} {
+				for _, btn := range s.QueryAll("button") {
+					if strings.TrimSpace(btn.Text()) == label {
+						t.Errorf("viewer on %s sees button %q", addr, label)
+					}
+				}
+			}
+		})
 	}
 }

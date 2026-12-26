@@ -214,6 +214,9 @@ func (p *page) drawer(ctx context.Context) h.Node {
 		Body: func(ctx context.Context, key string, _ func()) h.Node {
 			switch asked := addressOf(key); {
 			case asked.view == pagesView && p.own != nil && asked.open == design.OpenNew:
+				if !p.canEdit(rx.Untracked()) {
+					return p.onlyLooking(ctx)
+				}
 				return p.pageForm(ctx)
 			case asked.view == workflowsView && p.flows != nil && asked.open == design.OpenNew && asked.from == "":
 				return p.flowStarts(ctx)
@@ -224,8 +227,14 @@ func (p *page) drawer(ctx context.Context) h.Node {
 			case asked.view == pagesView, asked.view == workflowsView:
 				return design.Gone(ctx, p.close)
 			case asked.view != figuresView:
+				if !p.canEdit(rx.Untracked()) {
+					return p.onlyLooking(ctx)
+				}
 				return p.starts(ctx, asked)
 			case asked.open == design.OpenNew || asked.edit != "":
+				if !p.canEdit(rx.Untracked()) {
+					return p.onlyLooking(ctx)
+				}
 				return p.figureForm(ctx, asked)
 			default:
 				return p.figure(ctx, asked.open)

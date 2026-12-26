@@ -63,7 +63,12 @@ func running(verdicts []verdict, debt bool) (steps []step, line int) {
 	slices.Reverse(reversed)
 	ways := [][]step{plain, reversed}
 	if debt {
-		ways = append(ways, owed(plain), owed(reversed))
+		if neg, ok := owed(plain); ok {
+			ways = append(ways, neg)
+		}
+		if neg, ok := owed(reversed); ok {
+			ways = append(ways, neg)
+		}
 	}
 	fewest := -1
 	for _, way := range ways {
@@ -74,12 +79,16 @@ func running(verdicts []verdict, debt bool) (steps []step, line int) {
 	return steps, line
 }
 
-func owed(steps []step) []step {
+func owed(steps []step) ([]step, bool) {
 	out := slices.Clone(steps)
 	for i := range out {
-		out[i].Balance = -out[i].Balance
+		neg, err := money.Neg(out[i].Balance)
+		if err != nil {
+			return nil, false
+		}
+		out[i].Balance = neg
 	}
-	return out
+	return out, true
 }
 
 // balances compares the lines that belong to the account with what the statement says. It is nil when
@@ -148,7 +157,10 @@ func (in *imported) stated(minor *int64, account domain.Account) *int64 {
 	if minor == nil || !in.Printed || !account.IsLiability() {
 		return minor
 	}
-	owed := -*minor
+	owed, err := money.Neg(*minor)
+	if err != nil {
+		return nil
+	}
 	return &owed
 }
 
@@ -164,7 +176,10 @@ func (b *balances) check(account domain.Account) *Check {
 		}
 		m := money.New(*minor, account.Currency)
 		if turn {
-			m = m.Neg()
+			var err error
+			if m, err = m.NegChecked(); err != nil {
+				return nil
+			}
 		}
 		return &m
 	}
@@ -225,7 +240,13 @@ func (c compared) sums() Sums {
 		if out.Owed = errBefore == nil && errAfter == nil && !owedBefore.IsNegative() && !owedAfter.IsNegative(); out.Owed {
 			before, after = owedBefore, owedAfter
 		} else if sign < 0 {
-			before, after = before.Neg(), after.Neg()
+			var err error
+			if before, err = before.NegChecked(); err != nil {
+				return out
+			}
+			if after, err = after.NegChecked(); err != nil {
+				return out
+			}
 		}
 	}
 	out.Before, out.After = &before, &after

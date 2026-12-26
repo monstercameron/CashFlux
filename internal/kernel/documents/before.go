@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
 	"github.com/monstercameron/CashFlux/internal/staging"
 	"github.com/monstercameron/CashFlux/internal/statement"
@@ -117,14 +118,20 @@ func (b before) only() *purchase {
 	one := b.counts().New == 1
 	if one && len(b.booked) == 1 {
 		t := b.booked[0]
-		return &purchase{Shop: cmp.Or(t.Payee, t.Desc), Day: t.Date, Total: -t.Amount.Amount, Currency: t.Amount.Currency}
+		total, err := money.Neg(t.Amount.Amount)
+		if err != nil {
+			return nil
+		}
+		return &purchase{Shop: cmp.Or(t.Payee, t.Desc), Day: t.Date, Total: total, Currency: t.Amount.Currency}
 	}
 	if len(b.Extracted) != 1 || !one && b.kind() != Receipt {
 		return nil
 	}
 	out := purchase{Shop: b.Extracted[0].Description, Currency: cmp.Or(b.account.Currency, b.base)}
 	if amount, err := statement.ParseAmount(b.Extracted[0].Amount, b.units.Decimals(out.Currency)); err == nil {
-		out.Total = -amount
+		if neg, err := money.Neg(amount); err == nil {
+			out.Total = neg
+		}
 	}
 	return &out
 }

@@ -333,3 +333,49 @@ func TestTilesShowWhatIsWrong(t *testing.T) {
 		s.WaitFor(want+" on "+id, has(s, want))
 	}
 }
+
+type readOnlyStudio struct{ studio.API }
+
+func (r readOnlyStudio) Page(ctx context.Context) (studio.Page, error) {
+	out, err := r.API.Page(ctx)
+	out.CanEdit = false
+	return out, err
+}
+
+func (r readOnlyStudio) Tiles(ctx context.Context, q studio.TilesQuery) (studio.TileList, error) {
+	out, err := r.API.Tiles(ctx, q)
+	out.CanEdit = false
+	return out, err
+}
+
+func (r readOnlyStudio) Figure(ctx context.Context, name string) (studio.FigureDetails, error) {
+	out, err := r.API.Figure(ctx, name)
+	out.CanEdit = false
+	return out, err
+}
+
+func TestViewerBlockedFromDirectDrawerURLs(t *testing.T) {
+	viewer := readOnlyStudio{API: page.Example()}
+	for _, addr := range []string{"/studio?open=new", "/studio?view=pages&open=new", "/studio?view=figures&open=new"} {
+		t.Run(addr, func(t *testing.T) {
+			s := open(t, viewer, addr)
+			s.WaitFor("view-only message", has(s, "You can look at this page, but not change it."))
+			for _, label := range []string{"Save page", "Save figure", "Save tile"} {
+				if hasButton(s, label) {
+					t.Errorf("viewer on %s sees button %q", addr, label)
+				}
+			}
+		})
+	}
+}
+
+func TestAlwaysSelectedDropdownsOmitChooseOne(t *testing.T) {
+	s := open(t, page.Example(), "/studio?edit=large")
+	s.WaitFor("form loaded", has(s, "Save tile"))
+	for _, sel := range s.QueryAll("select") {
+		if strings.Contains(sel.Text(), "Choose one") {
+			id, _ := sel.Attr("id")
+			t.Errorf("select %q renders redundant Choose one placeholder", id)
+		}
+	}
+}

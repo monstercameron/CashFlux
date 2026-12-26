@@ -5,6 +5,7 @@ package artifacts
 import (
 	"cmp"
 	"context"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -195,7 +196,15 @@ func (s *service) space(ctx context.Context) Space {
 		return Space{}
 	}
 	out := Space{Used: room.Used, Allowed: room.Allowed, MayVanish: room.MayVanish}
-	out.Percent = int(min(room.Used, room.Allowed) * 100 / room.Allowed)
+	used := min(room.Used, room.Allowed)
+	switch {
+	case used == room.Allowed:
+		out.Percent = 100
+	case used <= math.MaxInt64/100:
+		out.Percent = int(used * 100 / room.Allowed)
+	default:
+		out.Percent = int(min(used/(room.Allowed/100), 100))
+	}
 	out.Nearly = out.Percent >= 90
 	if room.Used > 0 {
 		out.Percent = max(out.Percent, 1)

@@ -98,7 +98,7 @@ func (r *review) question(ctx context.Context, now documents.Review, question do
 	for i, option := range question.Options {
 		options[i] = kit.Option{Value: option.ID, Label: optionText(ctx, question.Kind, option, now.Today)}
 	}
-	return stack(ctx, widgets.GapXS, func(ctx context.Context) h.Node { return h.P(label.Node(ctx)) }, func(ctx context.Context) h.Node {
+	return stack(ctx, widgets.GapXS, func(ctx context.Context) h.Node { return h.P(h.Aria("hidden", "true"), label.Node(ctx)) }, func(ctx context.Context) h.Node {
 		return design.Segmented(ctx, kit.SegmentedOpts{Common: common, Label: label, Value: chosen, Options: options, Wrap: true, OnChange: answer})
 	})
 }
@@ -146,7 +146,11 @@ func (r *review) missing(ctx context.Context) h.Node {
 		if amount.IsNegative() {
 			key = "web.documents.read.sums.short"
 		}
-		return i18n.T(ctx, key, i18n.Str("amount", design.AmountText(amount.Abs())))
+		abs, err := amount.AbsChecked()
+		if err != nil {
+			return ""
+		}
+		return i18n.T(ctx, key, i18n.Str("amount", design.AmountText(abs)))
 	})
 	button := func(id, label string, variant kit.Variant, press func()) func(context.Context) h.Node {
 		return func(ctx context.Context) h.Node {
@@ -304,7 +308,11 @@ func checkText(ctx context.Context, check *documents.Check) string {
 	if check.Off.IsNegative() {
 		key = "web.documents.check.short"
 	}
-	text := i18n.T(ctx, key, i18n.Str("amount", design.AmountText(check.Off.Abs())))
+	abs, err := check.Off.AbsChecked()
+	if err != nil {
+		return i18n.T(ctx, "web.documents.check.none")
+	}
+	text := i18n.T(ctx, key, i18n.Str("amount", design.AmountText(abs)))
 	if check.Line > 0 {
 		text += " " + i18n.T(ctx, "web.documents.check.from", i18n.Int("line", check.Line))
 	}

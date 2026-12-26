@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -101,7 +102,9 @@ func (p *page) need(ctx context.Context, trouble studio.Trouble, canEdit bool) d
 	out := design.Attention{ID: needID(trouble.ID), Tone: design.Watch, Text: troubleText(ctx, trouble)}
 	switch {
 	case isDamaged(&trouble):
-		out.Action = widgets.Action{ID: "delete", Label: kit.Msg("web.studio.delete"), OnClick: func() { p.removeTile(trouble.ID) }}
+		if canEdit {
+			out.Action = widgets.Action{ID: "delete", Label: kit.Msg("web.studio.delete"), OnClick: func() { p.removeTile(trouble.ID) }}
+		}
 	case trouble.Kind == studio.NoRate:
 		out.Action = widgets.Action{ID: "rate", Label: kit.Msg("web.studio.act.rate"), Href: "/settings?view=currency"}
 	case !canEdit:
@@ -134,7 +137,7 @@ func troubleText(ctx context.Context, trouble studio.Trouble) design.Sentence {
 	case studio.Damaged:
 		return design.Say("web.studio.need.damaged", name, design.Word("why", problemText(ctx, trouble.Problem)))
 	case studio.NoRate:
-		return design.Say("web.studio.need.rate", name, design.Word("currencies", strings.Join(trouble.Currencies, ", ")))
+		return design.Say("web.studio.need.rate", name, design.Word("currencies", strings.Join(trouble.Currencies, i18n.T(ctx, "web.studio.sep"))))
 	}
 	return design.Say("web.studio.need.formula", name, design.Word("why", problemText(ctx, trouble.Problem)))
 }

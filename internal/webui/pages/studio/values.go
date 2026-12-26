@@ -57,7 +57,7 @@ func sumText(ctx context.Context, value studio.Value, missing []string) string {
 	if len(missing) == 0 {
 		return valueText(ctx, value)
 	}
-	return i18n.T(ctx, "web.studio.part", i18n.Str("value", valueText(ctx, value)), i18n.Str("currencies", strings.Join(missing, ", ")))
+	return i18n.T(ctx, "web.studio.part", i18n.Str("value", valueText(ctx, value)), i18n.Str("currencies", strings.Join(missing, i18n.T(ctx, "web.studio.sep"))))
 }
 
 // numberText writes a number that is kept in hundredths, without zeros at its end.

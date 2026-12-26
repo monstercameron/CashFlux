@@ -53,17 +53,19 @@ func (r *review) receiptRows(ctx context.Context, now documents.Review) []design
 	for _, line := range sheet.Lines {
 		category := line.Category
 		var actions []widgets.Action
+		var actionLabels []kit.Text
 		if category == "" {
 			if line.ProposedCategory != "" {
 				category = i18n.T(ctx, "web.documents.line.proposed", i18n.Str("category", line.ProposedCategory))
 				if now.CanEdit && line.ProposedCategoryID != "" {
 					actions = []widgets.Action{r.accepting(ctx, line.ID, line.ProposedCategoryID)}
+					actionLabels = []kit.Text{kit.Msg("web.documents.do.accept.of", i18n.Str("name", line.Text))}
 				}
 			} else {
 				category = i18n.T(ctx, "web.documents.line.noCategory")
 			}
 		}
-		out = append(out, design.Row{ID: line.ID, Title: line.Text, Href: href(line.ID), Facts: plainFacts(category), Total: &kernel.Total{Amount: line.Amount}, Actions: actions})
+		out = append(out, design.Row{ID: line.ID, Title: line.Text, Href: href(line.ID), Facts: plainFacts(category), Total: &kernel.Total{Amount: line.Amount}, Actions: actions, ActionLabels: actionLabels})
 	}
 	if !sheet.Rest.IsZero() {
 		out = append(out, design.Row{

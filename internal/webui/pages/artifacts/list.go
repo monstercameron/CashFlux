@@ -127,8 +127,10 @@ func (f *files) row(ctx context.Context, file artifacts.Row, page artifacts.Page
 	case narrow:
 	case broken && !page.Opening.Closed:
 		out.Actions = []widgets.Action{{ID: "again", Label: kit.Msg("web.artifacts.again"), Variant: kit.Ghost, OnClick: f.goTo(restoreKey, file.ID)}}
+		out.ActionLabels = []kit.Text{kit.Msg("web.artifacts.again.of", i18n.Str("name", out.Title))}
 	case file.CanRemove:
 		out.Actions = []widgets.Action{{ID: "attach", Label: kit.Msg("web.artifacts.attach"), Variant: kit.Ghost, OnClick: f.goTo(attachKey, file.ID)}}
+		out.ActionLabels = []kit.Text{kit.Msg("web.artifacts.attach.of", i18n.Str("name", out.Title))}
 	}
 	entry("rename", f.goTo(editKey, file.ID))
 	entry("attach", f.goTo(attachKey, file.ID))

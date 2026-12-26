@@ -68,7 +68,7 @@ func oneAction(model *validate.TypedForm[workflows.Action], form workflows.Form,
 	moves := only(workflows.ActionTransfer, workflows.ActionRoundUp)
 	var fields []widgets.FormField[action]
 	if len(kinds) > 1 {
-		fields = append(fields, design.ChoiceInput(model, widgets.Field{Name: "kind", Label: kit.Msg("web.studio.flow.field.kind")},
+		fields = append(fields, alwaysChoiceInput(model, widgets.Field{Name: "kind", Label: kit.Msg("web.studio.flow.field.kind")},
 			func(a action) string { return string(a.Kind) }, func(a *action, v string) { a.Kind = workflows.ActionKind(v) }, options("web.studio.flow.kind.", kinds...)))
 	}
 	return append(fields,

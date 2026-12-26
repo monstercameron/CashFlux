@@ -179,7 +179,7 @@ func TestTable(t *testing.T) {
 
 func TestTakeOffThenDelete(t *testing.T) {
 	s := open(t, examples(), "/artifacts?open=market")
-	s.Press("button", "Take off")
+	s.Press("button", "Take off: Greenfield Market")
 	s.WaitFor("no use left", has(s, "This is not used for anything yet."))
 	s.Press("button", "More")
 	s.Press("menuitem", "Delete")
@@ -316,5 +316,18 @@ func TestViewersOnlyLook(t *testing.T) {
 				t.Errorf("a viewer is offered %q", name)
 			}
 		}
+	}
+}
+
+func TestViewerBlockedFromDirectDrawerURLs(t *testing.T) {
+	viewer := fake{API: examples(), page: func(_ artifacts.View, p *artifacts.Page) { p.CanEdit = false }}
+	for _, addr := range []string{"/artifacts?open=new", "/artifacts?open=leftovers"} {
+		t.Run(addr, func(t *testing.T) {
+			s := open(t, viewer, addr)
+			s.WaitFor("view-only message", has(s, "You can look at this page, but not change it."))
+			if len(s.QueryAll(`input[type="file"]`)) != 0 {
+				t.Errorf("viewer on %s sees file upload input", addr)
+			}
+		})
 	}
 }

@@ -34,6 +34,9 @@ func (p *page) figureForm(ctx context.Context, asked address) h.Node {
 		if from.missing {
 			return design.Gone(ctx, p.close)
 		}
+		if name != "" && !from.CanEdit {
+			return p.onlyLooking(ctx)
+		}
 		draft := figureDraft(ctx, from.FigureDetails)
 		if asked.edit == "" {
 			draft.Name = ""

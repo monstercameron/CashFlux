@@ -46,6 +46,7 @@ var plurals = map[string]i18n.PluralForms{
 
 var pageCopy = map[string]string{
 	"web.studio.title":        "Studio",
+	"web.studio.sep":          ", ",
 	"web.studio.view":         "What you made",
 	"web.studio.view.tiles":   "Tiles",
 	"web.studio.view.figures": "Figures",

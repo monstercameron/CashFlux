@@ -101,7 +101,7 @@ func (p *page) stepFields(ctx context.Context, model stepModel, tile tileModel, 
 		return func(t *rx.Track, _ func(string) string) bool { return !fits(model.Value(t)) }
 	}
 	fields := []stepField{
-		design.ChoiceInput(model, widgets.Field{Name: "kind", Span: -1,
+		alwaysChoiceInput(model, widgets.Field{Name: "kind", Span: -1,
 			Label: kit.Fn(func(t *rx.Track) string {
 				return i18n.T(ctx, "web.studio.step", i18n.Int("number", place(tile.Value(t).Steps, id)+1))
 			}),

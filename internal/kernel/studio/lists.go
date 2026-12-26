@@ -259,7 +259,11 @@ func (m *moment) counts(row *record, entry counted.Entry, fits func(counted.Line
 func largestLine(lines []counted.Line) string {
 	id, most := "", int64(-1)
 	for _, line := range lines {
-		if size := line.Own.Abs().Amount; size > most {
+		abs, err := line.Own.AbsChecked()
+		if err != nil {
+			continue
+		}
+		if size := abs.Amount; size > most {
 			id, most = line.CategoryID, size
 		}
 	}
