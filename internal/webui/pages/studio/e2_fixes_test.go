@@ -14,7 +14,7 @@ import (
 func TestStudioEditActionIDsAreDistinct(t *testing.T) {
 	p := &page{}
 	fix := p.need(context.Background(), studio.Trouble{ID: "f1", Figure: true, Kind: studio.BadFormula}, true)
-	if fix.Action.ID != "fix-edit" {
-		t.Fatalf("need action ID = %q, want fix-edit", fix.Action.ID)
+	if fix.Action.ID != "fix-edit-f1" {
+		t.Fatalf("need action ID = %q, want fix-edit-f1", fix.Action.ID)
 	}
 }

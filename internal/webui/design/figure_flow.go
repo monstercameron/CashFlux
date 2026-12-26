@@ -181,8 +181,8 @@ var (
 		return css.Style(css.Container(wideFlow, css.Decls("position: absolute; inset: 0; pointer-events: none; translate: 0 var(--side)")))
 	}}
 	flowEnd = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--fw-space-2xs) var(--fw-space-md); box-sizing: border-box; width: 100%; margin: 0; padding: var(--fw-space-xs) 0; border: none; border-radius: var(--fw-radius-sm); background: none; font: inherit; line-height: var(--fw-leading-tight); text-align: start; color: inherit"),
-			css.AttrSel(`[type="button"]`, css.Decls("cursor: pointer"), css.Media("(hover: hover)", css.Hover(css.Decls("background: var(--fw-surface-hover); --flow-track: var(--fw-border-strong)")))),
+		return css.Style(css.Decls("display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--fw-space-2xs) var(--fw-space-md); box-sizing: border-box; width: 100%; margin: 0; padding: var(--fw-space-xs) var(--fw-space-xs); border: none; border-radius: var(--fw-radius-sm); background: none; font: inherit; line-height: var(--fw-leading-tight); text-align: start; color: inherit"),
+			css.AttrSel(`[type="button"]`, css.Decls("cursor: pointer"), css.Media("(hover: hover)", css.Hover(css.Decls("background: var(--fw-surface-hover); --flow-track-ring: inset 0 0 0 1px var(--fw-border-strong)")))),
 			css.Container(wideFlow, css.Decls("position: absolute; inset-block-start: 0; height: 1.75rem; margin-block-start: -0.875rem; flex-wrap: nowrap; align-items: center; padding: 0 var(--fw-space-sm); pointer-events: auto")), ds.FocusRing)
 	}}
 	flowName = ds.Lazy{Build: func() css.Sheet {
@@ -199,7 +199,7 @@ var (
 			css.Container(wideFlow, css.Decls("position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap")))
 	}}
 	flowTrack = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("flex: 1 0 100%; position: relative; height: 0.625rem; overflow: clip; background: var(--flow-track, var(--fw-border))"), css.Media(forced, ownInk), css.Container(wideFlow, css.Decls("display: none")))
+		return css.Style(css.Decls("flex: 1 0 100%; position: relative; height: 0.625rem; overflow: clip; background: var(--flow-track, var(--fw-border)); box-shadow: var(--flow-track-ring, none)"), css.Media(forced, ownInk), css.Container(wideFlow, css.Decls("display: none")))
 	}}
 	flowInk = `--flow: var(--fw-chart-8)`
 	inks    = func() []css.Rule {

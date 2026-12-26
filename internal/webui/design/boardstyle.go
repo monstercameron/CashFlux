@@ -47,8 +47,8 @@ var (
 	tileStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls(`display: grid; `+tileLines+`; align-items: baseline; gap: var(--fw-space-xs) var(--fw-space-md); font-size: var(--fw-text-base); line-height: var(--fw-leading-normal)`),
 			css.Media("not all and "+atSplit, css.AttrSel(`[data-size="small"]`, css.Decls(`--head: contents; grid-template: "title says" auto "body link" auto / minmax(0, 1fr) fit-content(60%)`),
-				// With large text there is no room for two parts beside each other.
-				css.Container(slimList, css.Decls("--head: flex; "+tileLines)))),
+				// Stack small board tiles below 18rem so long labels never split mid-word.
+				css.Container("(max-width: 18rem)", css.Decls("--head: flex; "+tileLines)))),
 			// The dots have the end of the first line, so that everything else goes below it.
 			css.AttrSel(`[data-menu="true"]`, css.Decls("--head: flex; --head-end: calc(var(--fw-control-icon-sm) + var(--fw-space-xs)); "+tileLines),
 				// Only the dots themselves are kept free there, so that the title has room for a word.

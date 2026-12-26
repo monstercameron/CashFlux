@@ -244,8 +244,8 @@ func TestSpanishNoDoubledArticles(t *testing.T) {
 	}{
 		{"pages/budgets/budget.go", `design.DayAlone(ctx, past.From, today)`},
 		{"pages/assistant/why.go", `design.DayAlone(ctx, figure.From, v.Today)`},
-		{"pages/recurring/sums.go", `design.DayAlone(ctx, l.Day, s.Today)`},
-		{"pages/credit/payments.go", `design.DayAlone(ctx, last.Due, p.Today)`},
+		{"pages/recurring/sums.go", `design.Day(ctx, l.Day, s.Today)`},
+		{"pages/credit/payments.go", `design.Day(ctx, last.Due, p.Today)`},
 		{"pages/reports/words.go", `design.Day(ctx, span.From, p.Today)`},
 	} {
 		raw, err := os.ReadFile(tc.file)

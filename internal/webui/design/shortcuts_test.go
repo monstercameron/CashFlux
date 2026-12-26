@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/monstercameron/GoWebFrameWerks/app"
+	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/router"
@@ -172,7 +173,7 @@ func TestRound3DesignSheetCSS(t *testing.T) {
 	for _, want := range []string{
 		"background:var(--flow-track,var(--fw-border))",
 		"var(--fw-surface-hover)",
-		"--way-track:var(--fw-border-strong)",
+		"--way-track-ring:inset0001pxvar(--fw-border-strong)",
 		"line-height:var(--fw-leading-normal)",
 		"grid-template-columns:autominmax",
 		"grid-column:2;justify-self:start",
@@ -182,5 +183,89 @@ func TestRound3DesignSheetCSS(t *testing.T) {
 		if !strings.Contains(rendered, want) {
 			t.Errorf("rendered sheet CSS missing %s in:\n%s", want, rendered)
 		}
+	}
+}
+
+func TestKeyToastHasNoSpaces(t *testing.T) {
+	if strings.Contains(KeyToast, " ") {
+		t.Errorf("KeyToast = %q must not contain spaces", KeyToast)
+	}
+	if KeyToastAlt == "" || strings.Contains(KeyToastAlt, " ") {
+		t.Errorf("KeyToastAlt = %q must be a single shortcut token", KeyToastAlt)
+	}
+}
+
+func TestForcedColorsAndRound5Styles(t *testing.T) {
+	forcedCSS := strings.ReplaceAll(css.RenderGlobalCSS(contrast()), " ", "")
+	for _, want := range []string{
+		`:is(select,input,textarea):focus-visible{outline:2pxsolidHighlight;outline-offset:2px`,
+		`select:focus{outline:2pxsolidHighlight;outline-offset:2px`,
+	} {
+		if !strings.Contains(forcedCSS, want) {
+			t.Errorf("contrast() missing %s in:\n%s", want, forcedCSS)
+		}
+	}
+	mux := router.New()
+	mux.Handle("/t", func(context.Context, *router.Context) h.Node {
+		return h.Div(
+			h.Div(leadStyle.Sheet()),
+			h.Div(linkStyle.Sheet()),
+			h.Div(numTableVal.Sheet()),
+			h.Div(tileStyle.Sheet()),
+			h.Div(dockButton.Sheet()),
+		)
+	})
+	rendered := strings.ReplaceAll(testkit.RenderSSR(t, app.New(mux), "/t").CSS, " ", "")
+	for _, want := range []string{
+		"overflow-wrap:break-word",
+		"opacity:0.5;text-decoration:none;cursor:default",
+		"white-space:normal;overflow-wrap:break-word",
+		"(max-width:18rem)",
+		"grid-template-columns:minmax(0,1fr)",
+	} {
+		if !strings.Contains(rendered, want) {
+			t.Errorf("Round 5 sheet CSS missing %s in:\n%s", want, rendered)
+		}
+	}
+}
+
+func TestStartInFormSkipsBareHeading(t *testing.T) {
+	dialogRef := &h.ElRef{}
+	mux := router.New()
+	mux.Handle("/", func(context.Context, *router.Context) h.Node {
+		return h.Div(h.Ref(dialogRef), h.Role("dialog"),
+			h.H2(h.T("Drawer title")),
+			h.Div(
+				h.Div(h.Data("record", ""),
+					h.H2(h.Data("focus-check", "heading"), h.T("Record heading")),
+					h.Button(h.Type("button"), h.Data("focus-check", "close-sub"), h.T("Close")),
+				),
+			),
+		)
+	})
+	testkit.New(t, testkit.WithApp(app.New(mux))).MountApp()
+	got := focusDrawerFallback(dialogRef, nil)
+	if got == nil || got.Data("focus-check") != "close-sub" {
+		t.Fatalf("expected focusDrawerFallback to pick close-sub button, got %v", got)
+	}
+}
+
+func TestPickToastStopTargetsNewestAction(t *testing.T) {
+	errDismiss, undoBtn, undoDismiss, infoDismiss := &h.ElRef{}, &h.ElRef{}, &h.ElRef{}, &h.ElRef{}
+	mux := router.New()
+	mux.Handle("/", func(context.Context, *router.Context) h.Node {
+		return h.Div(
+			h.Button(h.Ref(errDismiss), h.Attr("data-icon", "true"), h.Aria("label", "Dismiss"), h.T("\u00d7")),
+			h.Button(h.Ref(undoBtn), h.T("Undo")),
+			h.Button(h.Ref(undoDismiss), h.Attr("data-icon", "true"), h.Aria("label", "Dismiss"), h.T("\u00d7")),
+			h.Button(h.Ref(infoDismiss), h.Attr("data-icon", "true"), h.Aria("label", "Dismiss"), h.T("\u00d7")),
+		)
+	})
+	testkit.New(t, testkit.WithApp(app.New(mux))).MountApp()
+	if got := pickToastStop([]*h.ElRef{errDismiss, undoBtn, undoDismiss, infoDismiss}); got != undoBtn {
+		t.Fatalf("expected newest action button (Undo), got icon=%q", got.Data("icon"))
+	}
+	if got := pickToastStop([]*h.ElRef{errDismiss, infoDismiss}); got != infoDismiss {
+		t.Fatalf("expected fallback to newest dismiss button when no action toast exists")
 	}
 }

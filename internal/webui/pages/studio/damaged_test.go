@@ -69,7 +69,7 @@ func TestDamagedTile(t *testing.T) {
 	if strings.Contains(s.Text(), "web.studio.kind") {
 		t.Error("the list shows the key of a kind")
 	}
-	s.Press("button", "Delete")
+	s.Press("button", "Delete Old savings")
 	if got := <-made.removed; got != "harmed" {
 		t.Errorf("deleted %q", got)
 	}

@@ -101,7 +101,7 @@ var (
 	rowStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("position: relative; display: grid; break-inside: avoid; "+rowColumns+"; align-items: baseline; row-gap: var(--fw-space-2xs); padding: var(--row-pad, var(--fw-space-sm)) var(--row-inset); border-block-start: var(--fw-line-subtle); font-size: var(--fw-text-base); line-height: var(--fw-leading-normal); color: var(--fw-fg)"),
 			// Long words are divided where people divide them. Shorter ones go to the next line as a whole.
-			css.Container(slimList, css.Decls("--moved: 1; hyphens: auto; "+fmt.Sprintf(slimTitle, "var(--fw-text-base)")), css.RawDecl("hyphenate-limit-chars", "12 5 4")),
+			css.Container(slimList, css.Decls("--moved: 1; word-break: normal; overflow-wrap: break-word; hyphens: auto; "+fmt.Sprintf(slimTitle, "var(--fw-text-base)")), css.RawDecl("hyphenate-limit-chars", "12 5 4")),
 			// The line above a row does not open it, so it does not count.
 			css.Media(ds.Coarse, css.Decls("min-height: calc(var(--fw-touch-target) + var(--fw-border-width)); align-content: center")),
 			css.AttrSel(`[data-first="true"]`, css.Decls("border-block-start: none")),
@@ -128,13 +128,13 @@ var (
 	}}
 
 	rowTitleStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("grid-column: 2; grid-row: 1; min-width: 0; overflow-wrap: anywhere"),
+		return css.Style(css.Decls("grid-column: 2; grid-row: 1; min-width: 0; word-break: normal; overflow-wrap: break-word; hyphens: auto"),
 			// Only a word that is longer than the line is divided.
 			css.Container(slimList, css.Decls("grid-column: 2 / -1")),
 			css.Container(abreastList, css.Decls("grid-column: 2 / var(--title-end, 3)")))
 	}}
 	rowDetailsStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("grid-column: 2 / -1; grid-row: calc(2 + var(--moved, 0)); flex: 1 1 auto; display: grid; justify-items: start; gap: var(--fw-space-2xs); min-width: 0; overflow-wrap: anywhere"),
+		return css.Style(css.Decls("grid-column: 2 / -1; grid-row: calc(2 + var(--moved, 0)); flex: 1 1 auto; display: grid; justify-items: start; gap: var(--fw-space-2xs); min-width: 0; word-break: normal; overflow-wrap: break-word; hyphens: auto"),
 			// The course of the row stands beside them, below the amount.
 			css.AttrSel(`[data-beside="true"]`, css.Decls("grid-column: 2 / 4"), css.Container(slimList, css.Decls("grid-column: 2 / -1"))),
 			// The bar is only on the first line, so they run on below it.
@@ -166,7 +166,7 @@ var (
 		return css.Style(append(toneRules(), css.Decls("font-size: var(--fw-text-md); color: var(--fw-muted)"), css.AttrSel(`[data-none="true"]`, css.Decls("display: none")), css.Container(slimList, css.Decls(slimFact)))...)
 	}}
 	briefFactsStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("grid-column: 2 / 5; grid-row: calc(2 + var(--moved, 0)); min-width: 0; overflow-wrap: anywhere"),
+		return css.Style(css.Decls("grid-column: 2 / 5; grid-row: calc(2 + var(--moved, 0)); min-width: 0; word-break: normal; overflow-wrap: break-word; hyphens: auto"),
 			css.Container(wideList, css.Decls("grid-column: 4; grid-row: 1; margin-inline-start: var(--fw-space-lg); text-align: end; font-variant-numeric: tabular-nums")))
 	}}
 	// abreastLines keeps the facts above the other details, until the list has room for them beside the

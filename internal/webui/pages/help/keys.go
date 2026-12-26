@@ -42,7 +42,11 @@ var spoken = map[string]string{
 func keys(level int) []func(context.Context) h.Node {
 	var everywhere []widgets.Description
 	for _, shortcut := range design.Shortcuts() {
-		everywhere = append(everywhere, widgets.Description{Term: shortcut.Does, Content: drawn(shortcut.Keys)})
+		keys := []string{shortcut.Keys}
+		if shortcut.Keys == design.KeyToast {
+			keys = []string{design.KeyToast, design.KeyToastAlt}
+		}
+		everywhere = append(everywhere, widgets.Description{Term: shortcut.Does, Content: drawn(keys...)})
 	}
 	groups := []func(context.Context) h.Node{keyGroup("page", level, everywhere)}
 	for _, group := range shortcuts {

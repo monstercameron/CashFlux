@@ -69,16 +69,18 @@ var (
 	}}
 	// Two lines at 1280 px and three at 360 px, for a sentence of up to about 75 letters.
 	leadStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("margin: 0; max-width: 40ch; font-family: var(--fw-font-display); font-size: " + leadFontSize + "; font-weight: var(--fw-weight-regular); line-height: " + leadLineHeight + "; text-wrap: balance; color: var(--fw-fg)"))
+		return css.Style(css.Decls("margin: 0; max-width: 40ch; min-width: 0; overflow-wrap: break-word; font-family: var(--fw-font-display); font-size: " + leadFontSize + "; font-weight: var(--fw-weight-regular); line-height: " + leadLineHeight + "; text-wrap: balance; color: var(--fw-fg)"))
 	}}
 	leadNoteStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("margin: 0; max-width: 70ch; font-size: var(--fw-text-lg); line-height: var(--fw-leading-normal); text-wrap: pretty; color: var(--fw-fg-soft)"))
+		return css.Style(css.Decls("margin: 0; max-width: 70ch; min-width: 0; overflow-wrap: break-word; font-size: var(--fw-text-lg); line-height: var(--fw-leading-normal); text-wrap: pretty; color: var(--fw-fg-soft)"))
 	}}
 	linksStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: flex; flex-wrap: wrap; gap: var(--fw-space-2xs) var(--fw-space-md)"))
 	}}
 	linkStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: inline-flex; align-items: center; min-block-size: var(--fw-space-lg); margin: 0; padding: 0; border: none; border-radius: var(--fw-radius-sm); background: none; font: inherit; font-size: var(--fw-text-base); text-align: start; color: var(--fw-fg-soft); text-decoration: underline; text-decoration-color: var(--fw-border-strong); text-underline-offset: var(--fw-size-underline-offset); cursor: pointer"),
+			css.Disabled(css.Decls("opacity: 0.5; text-decoration: none; cursor: default")),
+			css.AttrSel(`[aria-disabled="true"]`, css.Decls("opacity: 0.5; text-decoration: none; cursor: default")),
 			css.Media("(hover: hover)", css.Hover(css.Decls("color: var(--fw-blue); text-decoration-color: currentColor"))), ds.FocusRing, ds.Touch())
 	}}
 	attentionStyle = ds.Lazy{Build: func() css.Sheet {

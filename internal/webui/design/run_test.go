@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
@@ -99,4 +100,26 @@ func TestMultipleStudioTileNoticesCollapse(t *testing.T) {
 	if strings.Contains(s.Text(), "Tile A") || strings.Contains(s.Text(), "Tile B") {
 		t.Fatalf("expected individual tile notices to be collapsed, got %q", s.Text())
 	}
+}
+
+func TestSuccessDismissesLingeringFailedToast(t *testing.T) {
+	var toasts *design.Toaster
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		toasts = design.Use(ctx).Toasts
+		command := design.NewCommand(ctx)
+		return kit.Button(ctx, kit.ButtonOpts{Label: kit.Lit("Restore"), OnClick: func() {
+			command.Run(design.RunOpts{
+				Do: func(context.Context) (kernel.Receipt, error) {
+					return kernel.Receipt{Changes: []kernel.Change{{Table: "backup", ID: "b1"}}}, nil
+				},
+				Done:  kit.Lit("Your data comes from the backup now"),
+				Final: true,
+			})
+		}})
+	})
+	toasts.Show(widgets.Toast{ID: "failed", Tone: widgets.ToneDanger, Text: kit.Lit("The file is damaged"), Duration: -1})
+	s.WaitFor("error toast", func() bool { return strings.Contains(s.Text(), "The file is damaged") })
+	s.Press("button", "Restore")
+	s.WaitFor("success toast", func() bool { return strings.Contains(s.Text(), "Your data comes from the backup now") })
+	s.WaitFor("error toast dismissed", func() bool { return !strings.Contains(s.Text(), "The file is damaged") })
 }

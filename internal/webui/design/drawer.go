@@ -242,16 +242,34 @@ func startInForm(ctx context.Context) h.Item {
 			// must not leave focus stranded on body while the drawer stays open.
 			if root := body.Closest("body"); root != nil && root.IsConnected() && focusLost(root) {
 				if drawer := body.Closest(`[role="dialog"]`); drawer != nil && drawer.IsConnected() {
-					for _, sel := range []string{"[data-record] h2", "h2", "button", "a[href]"} {
-						if target := drawer.Find(sel); target != nil && target.IsConnected() {
-							target.Focus()
-							return
-						}
-					}
+					focusDrawerFallback(drawer, func() bool { return focusLost(root) })
 				}
 			}
 		})
 	})
+}
+
+// focusDrawerFallback focuses the first genuinely focusable element inside a drawer when a swapped
+// read-only record view would leave focus stranded on body. Bare headings without tabindex are skipped.
+func focusDrawerFallback(drawer *h.ElRef, stillLost func() bool) *h.ElRef {
+	for _, sel := range []string{
+		"[data-record] button",
+		"[data-record] a[href]",
+		"[data-record] input, [data-record] select, [data-record] textarea",
+		"[data-record] [tabindex]",
+		"button",
+		"a[href]",
+		"input, select, textarea",
+		"[tabindex]",
+	} {
+		if target := drawer.Find(sel); target != nil && target.IsConnected() {
+			target.Focus()
+			if stillLost == nil || !stillLost() {
+				return target
+			}
+		}
+	}
+	return nil
 }
 
 // firstField is where filling in begins. Of radio buttons that is the chosen one, as with Tab, or the

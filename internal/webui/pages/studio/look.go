@@ -51,7 +51,9 @@ func at(rc *router.Context) rx.Getter[address] {
 
 func read(word func(string) string) address {
 	out := address{view: word(viewKey), open: word(design.OpenKey), edit: word(editKey), from: word(fromKey), figure: word(figureKey), place: word(placeKey), search: word(design.SearchKey), kind: word(kindKey), as: word(asKey)}
-	if out.view == "" {
+	switch out.view {
+	case tilesView, figuresView, workflowsView, pagesView:
+	default:
 		out.view = tilesView
 	}
 	return out

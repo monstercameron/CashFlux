@@ -62,6 +62,16 @@ type report struct {
 	change, remember *design.Command
 }
 
+// outerView keeps By month and Table inside the same mounted report branch so switching between
+// them preserves keyboard focus, scroll position, and expanded sections.
+func outerView(v string) string {
+	switch v {
+	case taxView, paperView:
+		return v
+	}
+	return ""
+}
+
 // Page returns the page on the reports area.
 func Page(area reports.API) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
@@ -75,7 +85,7 @@ func Page(area reports.API) router.PageFunc {
 			parity  bool
 		)
 		when := func(t *rx.Track) bool {
-			next := rc.Query(t, viewKey)
+			next := outerView(rc.Query(t, viewKey))
 			if !hasInit {
 				hasInit, curView = true, next
 				return parity

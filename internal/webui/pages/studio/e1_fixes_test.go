@@ -68,8 +68,8 @@ func TestUntitledTilePreviewHasFallbackHeadingAndChartLabel(t *testing.T) {
 	if len(h2) == 0 || strings.TrimSpace(h2[0].Text()) == "" {
 		t.Fatalf("untitled preview h2 is empty: %v", h2)
 	}
-	if got := strings.TrimSpace(h2[0].Text()); got != "Preview" {
-		t.Errorf("untitled preview h2 = %q, want Preview", got)
+	if got := strings.TrimSpace(h2[0].Text()); got != "Untitled tile" {
+		t.Errorf("untitled preview h2 = %q, want Untitled tile", got)
 	}
 	if len(dom.QueryAll(`[aria-label=""]`)) > 0 {
 		t.Errorf("found empty aria-label in untitled chart markup")

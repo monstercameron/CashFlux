@@ -533,7 +533,7 @@ func (m *Toaster) tab(e h.Event) {
 		m.mu.Unlock()
 		e.PreventDefault()
 		e.StopPropagation()
-		said[0].Focus()
+		pickToastStop(said).Focus()
 		return
 	}
 	if e.Key() != "Tab" || e.CtrlKey() || e.MetaKey() || e.AltKey() {

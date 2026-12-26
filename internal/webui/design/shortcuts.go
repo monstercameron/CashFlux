@@ -14,15 +14,27 @@ import (
 // The keys that mean the same on every page. A page that has the thing binds them with
 // PageOpts.Keys; Filters and QuickAdd do it themselves.
 const (
-	KeyFind   = "Ctrl+K" // opens the search over everything; the shell does that
-	KeySearch = "/"      // goes to the search of the page
-	KeyAdd    = "n"
-	KeyPages  = "g"          // goes to the search of the menu
-	KeyJump   = "Alt+1–9"    // jumps to pinned pages, or the first 9 visible pages; the shell does that
-	KeyToast  = "Alt+Z / F6" // jumps to the latest message or Undo button; Toaster handles that
-	KeyHelp   = "?"          // shows the keys on the Help page; the shell does that
-	KeyClose  = "Esc"        // closes a drawer, a dialog or a menu; the widgets do that
+	KeyFind     = "Ctrl+K" // opens the search over everything; the shell does that
+	KeySearch   = "/"      // goes to the search of the page
+	KeyAdd      = "n"
+	KeyPages    = "g"       // goes to the search of the menu
+	KeyJump     = "Alt+1–9" // jumps to pinned pages, or the first 9 visible pages; the shell does that
+	KeyToast    = "Alt+Z"   // jumps to the newest message or Undo button; Toaster handles that
+	KeyToastAlt = "F6"      // alternate shortcut for KeyToast
+	KeyHelp     = "?"       // shows the keys on the Help page; the shell does that
+	KeyClose    = "Esc"     // closes a drawer, a dialog or a menu; the widgets do that
 )
+
+// pickToastStop chooses the newest toast action/Undo button (kit.Button sets data-icon="true" on
+// the icon-only dismiss button), falling back to the newest toast control.
+func pickToastStop(said []*h.ElRef) *h.ElRef {
+	for i := len(said) - 1; i >= 0; i-- {
+		if said[i].Data("icon") != "true" {
+			return said[i]
+		}
+	}
+	return said[len(said)-1]
+}
 
 // Shortcut is a key and what it does.
 type Shortcut struct {

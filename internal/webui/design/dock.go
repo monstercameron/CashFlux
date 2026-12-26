@@ -36,7 +36,7 @@ const dockShare = 3
 
 var (
 	dockStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--fw-space-xs) var(--fw-space-md)"),
+		return css.Style(css.Decls("position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--fw-space-xs) var(--fw-space-md); box-sizing: border-box; max-inline-size: 100%; min-inline-size: 0"),
 			css.AttrSel(`[data-pinned="true"]`, css.Decls("position: sticky; inset-block-end: calc(var(--w-bottom-bar-space, env(safe-area-inset-bottom)) + var(--fw-space-xs)); z-index: var(--fw-z-sticky); box-sizing: border-box; padding: var(--fw-space-sm) var(--fw-space-md); border: var(--fw-line-subtle); border-radius: var(--fw-radius-md); background: var(--fw-surface-elev); box-shadow: var(--fw-shadow-md)")))
 	}}
 	// Words without room are measured on, so that they come back when there is some.
@@ -45,7 +45,7 @@ var (
 			css.AttrSel(`[data-crowded="true"]`, css.Decls("position: absolute; inset-inline: var(--fw-space-md); visibility: hidden")))
 	}}
 	dockButton = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: grid; flex: 0 1 auto; min-width: 0; max-width: 100%"), css.AttrSel(`[data-crowded="true"]`, css.Decls("flex: 1 1 auto")))
+		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); flex: 0 1 auto; min-width: 0; max-width: 100%; box-sizing: border-box"), css.AttrSel(`[data-crowded="true"]`, css.Decls("flex: 1 1 auto")))
 	}}
 )
 
@@ -120,7 +120,7 @@ func dockRules() []css.GlobalRule {
 		css.GlobalMedia(css.LayerBase, ds.BelowMD, ":root", css.Decls("scroll-padding-bottom: calc(var(--w-bottom-bar-space, 0rem) + var(--fw-space-sm))")),
 		css.Global(css.LayerWhen, `[data-page]:has(`+pinned+`) :is(a, button, input, select, textarea, summary, [tabindex])`, css.Decls("scroll-margin-bottom: calc(var(--dock, 0px) + 2 * var(--fw-space-sm) + var(--fw-space-xs))")),
 		css.Global(css.LayerWhen, `[data-page] > `+pinned+` :is(a, button)`, css.Decls("scroll-margin-bottom: 0")),
-		css.Global(css.LayerWhen, `[data-dock] :is(button, a)`, css.Decls("max-inline-size: 100%; white-space: normal; overflow-wrap: break-word; word-break: normal; text-align: center")),
+		css.Global(css.LayerWhen, `[data-dock] :is(button, a)`, css.Decls("min-inline-size: 0; max-inline-size: 100%; box-sizing: border-box; white-space: normal; overflow-wrap: break-word; word-break: normal; text-align: center")),
 		css.Global(css.LayerWhen, pinned+`[data-crowded="true"]`, css.Decls("position: static; inset-block-end: auto")),
 		css.GlobalMedia(css.LayerWhen, "(max-height: 34rem)", pinned, css.Decls("position: static; inset-block-end: auto")),
 		css.GlobalMedia(css.LayerWhen, "(max-width: 20rem)", pinned, css.Decls("position: static; inset-block-end: auto")),

@@ -222,6 +222,7 @@ func (c *Command) confirm(o RunOpts, receipt kernel.Receipt) {
 		toast.ActionLabel = kit.Msg("web.undo")
 		toast.OnAction = func() { c.undo(receipt) }
 	}
+	c.runtime.Toasts.Dismiss("failed")
 	c.runtime.Toasts.Show(toast)
 }
 
@@ -253,6 +254,7 @@ func (c *Command) undo(receipt kernel.Receipt) {
 			c.explain(RunOpts{}, err)
 			return
 		}
+		c.runtime.Toasts.Dismiss("failed")
 		c.runtime.Toasts.Show(widgets.Toast{ID: outcome, Text: kit.Msg("web.undone"), Duration: undoFor})
 	})
 }

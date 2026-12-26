@@ -1,3 +1,10 @@
+## 2026-12-26 — Round 5 Pass R5-B: switcher focus, Studio presets & noValue, drawer focus, toast targeting, visual craft & Spanish i18n
+
+Fixed all Round 5 focus, accessibility, visual design, Studio, and Spanish localization findings from Squads 3–4 and Specialists 5–7:
+- **Switcher & drawer focus (`A11Y-H1`/`S3-H1`, `A11Y-H2`, `S4-M1`, `A11Y-M1`, `S4-L3`/`L8`):** Preserved mount, focus, and scroll across `/reports` `By month` ↔ `Table` (`outerView`) and `/studio` `Wall` ↔ `List` (`tileTools` outside `useOpened`); skipped bare non-focusable `<h2>` in `design/drawer.go` `startInForm`; updated `pickToastStop` in `design/messages.go` to prefer the newest Undo/action toast, cleared lingering `"failed"` toasts on command success (`design/run.go`), and split `KeyToast` (`"Alt+Z"`) / `KeyToastAlt` (`"F6"`).
+- **Studio i18n & polish (`I18N-H1`/`S4-M2`, `I18N-H2`, `S4-L4`/`L6`/`L7`):** Applied `localizePresetActions` inside `studio/flows.go` `tryReady`, removed the stray extra format arg on `studio.problem.noValue` (`kernel/studio/value.go`), gave broken figure links unique IDs, clamped unknown `?view=` values, and renamed `web.studio.preview.untitled` (`"Untitled tile"` / `"Cuadro sin título"`) to avoid duplicate nested `"Preview"` landmarks.
+- **Visual craft, 320px/forced-colors & Spanish polish (`A11Y-M2`/`M4`, `UI-R5-M1..M4`, `I18N-M1`/`M2`/`L1..L3`):** Bounded `[data-dock]` width for 320px/200%, added `forced-colors` focus outline on selects/inputs, kept bar tracks at `--fw-border` with `1px inset --fw-border-strong` outlines on hover/selected rows, switched `meterOverWidth` to an asymptotic curve, wrapped phone `"Show the numbers"` notes, reworded Spanish `recurring`/`credit` date keys for natural `"el"`, and expanded localized Spanish currency names to 98.
+
 ## 2026-12-26 — Round 5 Pass R5-A: money overflow cap, Make-this-a-bill & Split fixes, refund guidance, interest-aware Goals & Home overdraft cashline
 
 Fixed all Round 5 High/Medium money safety, cross-link, and domain defects surfaced by Squads 1–3 and Specialists 8 & 9:

@@ -135,3 +135,59 @@ func TestSpanishPresetActionsLocalized(t *testing.T) {
 		}
 	})
 }
+
+type captureTryFlows struct {
+	workflows.API
+	tried []workflows.Draft
+}
+
+func (c *captureTryFlows) Form(_ context.Context, seed workflows.Seed) (workflows.Form, error) {
+	return workflows.Form{
+		Ready: []string{"overdue-bill-task"},
+		Draft: workflows.Draft{
+			Actions: []workflows.Action{{Kind: workflows.ActionCreateTask, Title: "English title", Notes: "English notes"}},
+		},
+	}, nil
+}
+
+func (c *captureTryFlows) Try(_ context.Context, draft workflows.Draft) (workflows.Run, error) {
+	c.tried = append(c.tried, draft)
+	return workflows.Run{Matched: true}, nil
+}
+
+func TestSpanishTryReadyLocalizesPresetActions(t *testing.T) {
+	fake := &captureTryFlows{}
+	p := &page{Areas: Areas{Workflows: fake}}
+	withSpanishStudioCtx(t, func(ctx context.Context) {
+		if _, err := p.tryReady(ctx, "overdue-bill-task", "Recordarme una factura"); err != nil {
+			t.Fatalf("tryReady: %v", err)
+		}
+	})
+	if len(fake.tried) == 0 || len(fake.tried[len(fake.tried)-1].Actions) != 1 {
+		t.Fatalf("expected tried draft with 1 action, got %+v", fake.tried)
+	}
+	got := fake.tried[len(fake.tried)-1].Actions[0]
+	if got.Title == "" || got.Title == "English title" || strings.Contains(got.Title, "wfpreset.") {
+		t.Errorf("tryReady action Title not localized to Spanish: %q", got.Title)
+	}
+	if got.Notes == "" || got.Notes == "English notes" || strings.Contains(got.Notes, "wfpreset.") {
+		t.Errorf("tryReady action Notes not localized to Spanish: %q", got.Notes)
+	}
+}
+
+func TestNoValueProblemRendersCleanInEnglishAndSpanish(t *testing.T) {
+	texts, err := language.Read("es")
+	if err != nil {
+		t.Fatal(err)
+	}
+	prob := &kernel.Problem{Field: "formula", Code: studio.ProblemNoValue}
+	withSpanishStudioCtx(t, func(ctx context.Context) {
+		got := problemText(ctx, prob)
+		if got != texts.Kernel[studio.ProblemNoValue] || strings.Contains(got, "%!(EXTRA") {
+			t.Errorf("ES problemText(noValue) = %q", got)
+		}
+	})
+	if strings.Contains(texts.Kernel[studio.ProblemNoValue], "%") {
+		t.Errorf("ES studio.problem.noValue has unexpected format verb: %q", texts.Kernel[studio.ProblemNoValue])
+	}
+}

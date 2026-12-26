@@ -100,13 +100,14 @@ func meter(m rx.Getter[Meter], id, labelledBy string) h.Node {
 		}))
 }
 
-// meterOverWidth scales 100%..200% across the 20% overflow room so different overspends stay distinct.
+// meterOverWidth maps overspends asymptotically onto the 20% overflow room so 224% vs 256% stay distinct.
 func meterOverWidth(percent int) float64 {
 	over := float64(max(percent-100, 0))
 	if over <= 0 {
 		return 0
 	}
-	return min(max(over*0.2, 1), 100-100*limitAt)
+	room := 100 - 100*limitAt
+	return max(room*over/(over+100), 1)
 }
 
 // fills lets a bar fill once, when its page was opened by a link and it is there for the first time.

@@ -189,7 +189,7 @@ var tileCopy = map[string]string{
 var makerCopy = map[string]string{
 	"web.studio.back":             "All tiles",
 	"web.studio.preview":          "Preview",
-	"web.studio.preview.untitled": "Preview",
+	"web.studio.preview.untitled": "Untitled tile",
 	"web.studio.settings":         "Settings",
 	"web.studio.isOpen":           "Open now",
 	"web.studio.canLook":          "You can look at this tile. Somebody who may edit can change it.",

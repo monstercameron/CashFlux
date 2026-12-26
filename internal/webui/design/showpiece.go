@@ -118,10 +118,10 @@ var (
 		return css.Style(css.Decls("border-block-end: var(--fw-line-subtle)"))
 	}}
 	numTableKey = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("padding: var(--fw-space-2xs) var(--fw-space-xs); text-align: start; font-weight: var(--fw-weight-normal)"))
+		return css.Style(css.Decls("padding: var(--fw-space-2xs) var(--fw-space-xs); text-align: start; font-weight: var(--fw-weight-normal); overflow-wrap: break-word"))
 	}}
 	numTableVal = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("min-inline-size: 9rem; padding: var(--fw-space-2xs) var(--fw-space-xs); text-align: start"))
+		return css.Style(css.Decls("min-inline-size: 0; padding: var(--fw-space-2xs) var(--fw-space-xs); text-align: start; white-space: normal; overflow-wrap: break-word"))
 	}}
 	numTableValNum = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("padding: var(--fw-space-2xs) var(--fw-space-xs); text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums lining-nums"))

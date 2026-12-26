@@ -76,7 +76,7 @@ func problemOf(err error) (*kernel.Problem, int, int) {
 		return nil, 0, 0
 	}
 	out := &kernel.Problem{Field: "formula", Code: codes[p.Reason]}
-	if p.Reason == figures.Unknown || p.Reason == figures.NoValue {
+	if p.Reason == figures.Unknown {
 		out.Args = []any{p.Name}
 	}
 	return out, p.Start, p.End

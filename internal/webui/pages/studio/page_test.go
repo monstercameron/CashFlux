@@ -379,3 +379,37 @@ func TestAlwaysSelectedDropdownsOmitChooseOne(t *testing.T) {
 		}
 	}
 }
+
+func TestWallListSwitchKeepsControlMountedAndUnknownViewClamps(t *testing.T) {
+	s := open(t, page.Example(), "/studio")
+	s.WaitFor("the answer", has(s, "You have made 13 tiles."))
+	listBtn := s.Find("button", "List")
+	s.User.Click(listBtn)
+	s.WaitFor("list values", has(s, "$1,840.50 without CHF"))
+	if !listBtn.Exists() {
+		t.Fatal("switching Wall -> List detached the switcher button")
+	}
+	wallBtn := s.Find("button", "Wall")
+	s.User.Click(wallBtn)
+	if !wallBtn.Exists() {
+		t.Fatal("switching List -> Wall detached the switcher button")
+	}
+	// Unknown view clamps to tiles instead of showing raw web.studio.answer.can.nope.
+	s = open(t, page.Example(), "/studio?view=nope")
+	s.WaitFor("tiles answer", has(s, "You have made 13 tiles."))
+	if strings.Contains(s.Text(), "web.studio.answer.can.nope") {
+		t.Fatal("unknown view rendered raw copy key web.studio.answer.can.nope")
+	}
+	// Multiple broken attention items get distinct DOM IDs.
+	seen := map[string]bool{}
+	for _, btn := range s.QueryAll(`[id^="fix-edit-"]`) {
+		id, _ := btn.Attr("id")
+		if seen[id] {
+			t.Errorf("duplicate fix-edit DOM id %q", id)
+		}
+		seen[id] = true
+	}
+	if len(seen) < 2 {
+		t.Errorf("expected multiple distinct fix-edit-* attention buttons, got %v", seen)
+	}
+}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/reports"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 type staleOnceAPI struct {
@@ -62,4 +63,41 @@ func TestStaleSectionReloadsSummarySoVersionsNeverMix(t *testing.T) {
 	s := open(t, api, "/reports?month=2026-12")
 	sees(t, s, "$3,500", "NewCategory")
 	lacks(t, s, "OldCategory")
+}
+
+func TestByMonthTableSwitchPreservesMountAndFocus(t *testing.T) {
+	p := december()
+	p.StepKind = reports.Monthly
+	p.Finished = 2
+	p.KeptIn = 1
+	p.Steps = []reports.Step{
+		{ID: "2026-11", In: usd(300000), Out: usd(200000)},
+		{ID: "2026-12", In: usd(420000), Out: usd(214000)},
+	}
+	s := open(t, tableOnceAPI{fixed: fixed{page: p}}, "/reports?month=2026-12")
+	sees(t, s, "Table")
+	tableBtn := s.Find("button", "Table")
+	s.User.Click(tableBtn)
+	sees(t, s, "Groceries")
+	// Switcher button stays connected (reportPage was not remounted) after toggling to Table.
+	if !tableBtn.Exists() {
+		t.Fatal("toggling By month -> Table remounted the report page and detached the switcher button")
+	}
+	monthBtn := s.Find("button", "By month")
+	s.User.Click(monthBtn)
+	if !monthBtn.Exists() {
+		t.Fatal("toggling Table -> By month remounted the report page and detached the switcher button")
+	}
+}
+
+type tableOnceAPI struct{ fixed }
+
+func (tableOnceAPI) Table(context.Context, reports.View) (reports.Table, error) {
+	return reports.Table{
+		Columns: []reports.Step{{ID: "2026-11"}, {ID: "2026-12"}},
+		In:      reports.TableRow{Cells: []money.Money{usd(300000), usd(420000)}},
+		Out:     reports.TableRow{Cells: []money.Money{usd(200000), usd(214000)}},
+		Kept:    reports.TableRow{Cells: []money.Money{usd(100000), usd(206000)}},
+		Rows:    []reports.TableRow{{Line: reports.Line{ID: "food", Name: "Groceries"}, Cells: []money.Money{usd(100000), usd(180000)}}},
+	}, nil
 }

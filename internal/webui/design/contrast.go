@@ -25,5 +25,8 @@ func contrast() []css.GlobalRule {
 		// The arrow that opens a row stands close to its name, as that of a group does, and has no frame either.
 		css.GlobalMedia(css.LayerWhen, forced, `button[data-control="fold"]`, css.Decls("border-color: Canvas")),
 		css.GlobalMedia(css.LayerWhen, forced, `[role="tab"]:not([aria-selected="true"])`, css.Decls("border-color: Canvas")),
+		// Focused selects and form inputs keep a visible forced-colors outline.
+		css.GlobalMedia(css.LayerWhen, forced, `:is(select, input, textarea):focus-visible`, css.Decls("outline: 2px solid Highlight; outline-offset: 2px")),
+		css.GlobalMedia(css.LayerWhen, forced, `select:focus`, css.Decls("outline: 2px solid Highlight; outline-offset: 2px")),
 	}
 }

@@ -43,6 +43,7 @@ func (p *page) tryReady(ctx context.Context, id, name string) (tried, error) {
 		return tried{Form: form}, err
 	}
 	form.Draft.Name = name
+	form.Draft.Actions = localizePresetActions(ctx, id, form.Draft.Actions)
 	run, err := p.Workflows.Try(ctx, form.Draft)
 	return tried{form, run}, err
 }
