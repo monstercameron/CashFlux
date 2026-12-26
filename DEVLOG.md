@@ -1,3 +1,7 @@
+## 2026-12-26 — Full-repo kernelgate formatting cleanup
+
+Ran full-repository `go run ./tools/kernelgate -quick` across all 2,185 files and 41 kernel API areas; formatted `internal/webui/pages/allocate/copy.go` and `internal/webui/pages/todo/copy.go` with `gofmt` so all 6 static gates (`format`, `imports`, `test circles`, `source rules`, `API listing`, `screens budget`) pass 100%.
+
 ## 2026-12-26 — Fix Activity, Notifications, Settings, Setup, and Shell broken links, money safety, dropdown UX, and WCAG/i18n
 
 Completed the Wave 5 + Shell audit and fix pass across `internal/kernel/{activity,notifications}`, `internal/webui/pages/{activity,notifications,settings,setup}`, and `internal/webui/shell`:

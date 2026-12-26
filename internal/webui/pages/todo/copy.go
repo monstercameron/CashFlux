@@ -70,9 +70,9 @@ var Copy = i18n.Catalog{
 		"web.todo.calendar.emptyMonth": "Nothing is due in this month",
 		"web.todo.calendar.month":      "Show the whole month",
 
-		"web.todo.suggest":        "Suggested for you",
-		"web.todo.suggest.stale":  "Update the balance of {name}",
-		"web.todo.suggest.over":   "Bring {name} back under its limit",
+		"web.todo.suggest":           "Suggested for you",
+		"web.todo.suggest.stale":     "Update the balance of {name}",
+		"web.todo.suggest.over":      "Bring {name} back under its limit",
 		"web.todo.suggest.add":       "Add",
 		"web.todo.suggest.add.for":   "Add: {title}",
 		"web.todo.suggest.later":     "Not now",
