@@ -3,6 +3,7 @@
 package validate
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -252,9 +253,25 @@ func TestValidateTask(t *testing.T) {
 	}
 	bad := domain.Task{Status: "bogus", Priority: "bogus", RelatedType: domain.RelatedGoal}
 	is := ValidateTask(bad)
-	for _, f := range []string{"title", "status", "priority", "relatedId"} {
-		if !hasField(is, f) {
-			t.Errorf("expected issue for %q, got %v", f, is)
+	if !hasField(is, "title") || !hasField(is, "status") || !hasField(is, "priority") || !hasField(is, "relatedId") {
+		t.Errorf("expected issues for title, status, priority, relatedId, got %v", is)
+	}
+}
+
+func TestValidateAccountRejectsNonFiniteRates(t *testing.T) {
+	base := domain.Account{
+		Name: "Savings", OwnerID: "m1", Scope: domain.ScopeIndividual,
+		Class: domain.ClassAsset, Type: domain.TypeSavings, Currency: "USD",
+	}
+	for _, bad := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
+		a := base.WithRateAPR(bad)
+		a.APY = bad
+		a.ExpectedReturnAPR = bad
+		is := ValidateAccount(a)
+		for _, field := range []string{"interestRateApr", "apy", "expectedReturnApr"} {
+			if !hasField(is, field) {
+				t.Errorf("value %v: expected issue for %q, got %v", bad, field, is)
+			}
 		}
 	}
 }

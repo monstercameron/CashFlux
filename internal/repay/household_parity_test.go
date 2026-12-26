@@ -67,6 +67,14 @@ func TestHouseholdRememberingParityAndConcurrency(t *testing.T) {
 		if !reflect.DeepEqual(gotP.moves, wantP.moves) || !gotP.first.Equal(wantP.first) || gotP.owed != wantP.owed {
 			t.Fatalf("%s mismatch:\ngot:  %+v\nwant: %+v", acct.ID, gotP, wantP)
 		}
+		// Second call hits the cached moves slice and must still match identically.
+		gotP2, err := remembering.Payments(acct)
+		if err != nil {
+			t.Fatalf("remembering second %s: %v", acct.ID, err)
+		}
+		if !reflect.DeepEqual(gotP2.moves, wantP.moves) || !gotP2.first.Equal(wantP.first) || gotP2.owed != wantP.owed {
+			t.Fatalf("%s second call mismatch:\ngot:  %+v\nwant: %+v", acct.ID, gotP2, wantP)
+		}
 		wantPast, err := wantP.Past(4)
 		if err != nil {
 			t.Fatalf("plain past %s: %v", acct.ID, err)
@@ -77,6 +85,23 @@ func TestHouseholdRememberingParityAndConcurrency(t *testing.T) {
 		}
 		if !reflect.DeepEqual(gotPast, wantPast) {
 			t.Fatalf("%s past mismatch:\ngot:  %+v\nwant: %+v", acct.ID, gotPast, wantPast)
+		}
+	}
+
+	// Verify changing an account's stated balance still produces the right owed amount even when moves are cached.
+	rebalanced := remembering
+	rebalanced.Stated = func(a domain.Account) (int64, bool) {
+		v, ok := stated[a.ID]
+		return v - 5000, ok
+	}
+	for _, acct := range accounts {
+		gotP, err := rebalanced.Payments(acct)
+		if err != nil {
+			t.Fatalf("rebalanced %s: %v", acct.ID, err)
+		}
+		wantOwed := -(stated[acct.ID] - 5000)
+		if gotP.owed != wantOwed {
+			t.Fatalf("%s owed after balance change = %d, want %d", acct.ID, gotP.owed, wantOwed)
 		}
 	}
 

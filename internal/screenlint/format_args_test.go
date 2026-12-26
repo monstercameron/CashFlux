@@ -4,6 +4,7 @@ package screenlint
 
 import (
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 
@@ -11,7 +12,11 @@ import (
 )
 
 func TestUistateTranslationArgumentCounts(t *testing.T) {
-	offenders, err := FindTranslationArgCountOffenders(screensRoot())
+	root := screensRoot()
+	if _, err := os.Stat(root); os.IsNotExist(err) {
+		t.Skip("legacy v1 internal/screens removed")
+	}
+	offenders, err := FindTranslationArgCountOffenders(root)
 	if err != nil {
 		t.Fatalf("scan screens: %v", err)
 	}

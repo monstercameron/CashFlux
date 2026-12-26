@@ -117,3 +117,29 @@ func TestWorkspaceDeletedStopsRetryAndReturnsSentinel(t *testing.T) {
 		})
 	}
 }
+
+type failingExportLocal struct {
+	LocalDataset
+	err error
+}
+
+func (f failingExportLocal) ExportRedactedJSON() ([]byte, error) {
+	return nil, f.err
+}
+
+func TestInitialSyncReportsExportFailure(t *testing.T) {
+	wantErr := errors.New("disk read failed")
+	scope := conflictcheckpoint.Scope{ServerID: "srv", AccountID: "acc", WorkspaceID: "ws-exp"}
+	local := failingExportLocal{LocalDataset: newSQLiteLocalAdapter(t), err: wantErr}
+	eng, err := New(Config{Scope: scope, DeviceID: "dev-1"}, newMemBlobSyncServer(), &fakeCipher{}, local, newMemStateStore())
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = eng.SyncOnce(context.Background())
+	if !errors.Is(err, wantErr) {
+		t.Fatalf("SyncOnce err = %v, want wrapping %v", err, wantErr)
+	}
+	if st := eng.Status(); st.Phase == syncstate.PhaseSynced {
+		t.Fatalf("status unexpectedly reported PhaseSynced after initial export failure: %+v", st)
+	}
+}

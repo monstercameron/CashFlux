@@ -57,6 +57,9 @@ var periodAtomNames = map[string]bool{"periodAtom": true, "atom": true}
 // until the next reload.
 func TestPeriodChangesGoThroughSetPeriod(t *testing.T) {
 	for _, rel := range periodSetterFiles {
+		if _, err := os.Stat(filepath.Join(internalRoot(t), filepath.FromSlash(rel))); os.IsNotExist(err) {
+			continue
+		}
 		fset, f := parseInternalFile(t, rel)
 		// Only guard files that actually hold the shared window atom; otherwise a
 		// generic local named "atom" in an unrelated file would trip this.
@@ -88,6 +91,9 @@ func TestPeriodChangesGoThroughSetPeriod(t *testing.T) {
 // call inside SetPeriod would satisfy every guard above while restoring the
 // original bug in one line.
 func TestSetPeriodPersists(t *testing.T) {
+	if _, err := os.Stat(filepath.Join(internalRoot(t), "uistate", "periodpersist.go")); os.IsNotExist(err) {
+		t.Skip("legacy v1 uistate/periodpersist.go removed")
+	}
 	src := sourceOf(t, "uistate/periodpersist.go")
 	i := strings.Index(src, "func SetPeriod(")
 	if i < 0 {

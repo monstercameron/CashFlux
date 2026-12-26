@@ -686,6 +686,11 @@ func (s *Store) rollbackWorkspaceSnapshot(userID, workspaceID string, version in
 			return MigrationResult{}, err
 		}
 	}
+	if sealed, err := hasSealedWorkspaceTx(tx, dbOwnerID, workspaceID); err != nil {
+		return MigrationResult{}, err
+	} else if sealed {
+		return MigrationResult{}, ErrMigrationSealedUnsupported
+	}
 
 	var restore []byte
 	err = tx.QueryRow(`SELECT dataset_json FROM snapshot_history WHERE user_id = ? AND workspace_id = ? AND version = ?

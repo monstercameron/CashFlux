@@ -416,6 +416,9 @@ func TestNoNewHardcodedEnglish(t *testing.T) {
 	}
 	sort.Strings(dirs)
 	for _, dir := range dirs {
+		if _, err := os.Stat(dir); os.IsNotExist(err) {
+			continue
+		}
 		finds := i18nScanDir(t, dir)
 		base := i18nBaselines[dir]
 		if len(finds) > base {
@@ -430,23 +433,30 @@ func TestNoNewHardcodedEnglish(t *testing.T) {
 			}
 		}
 	}
-	if issues := budgetCountKeyIssues(t, "../screens"); len(issues) > 0 {
-		t.Errorf("budgetCountKey prefix has no catalog entry:\n  %s", strings.Join(issues, "\n  "))
+	if _, err := os.Stat("../screens"); err == nil {
+		if issues := budgetCountKeyIssues(t, "../screens"); len(issues) > 0 {
+			t.Errorf("budgetCountKey prefix has no catalog entry:\n  %s", strings.Join(issues, "\n  "))
+		}
 	}
 	for dir, baseline := range map[string]int{"../screens": 33, "../widgetsource": 41} {
+		if _, err := os.Stat(dir); os.IsNotExist(err) {
+			continue
+		}
 		if findings := i18nScanLowerDir(t, dir); len(findings) > baseline {
 			t.Errorf("%s: %d lowercase user-facing words (baseline %d) — route new copy through the catalog:\n  %s",
 				dir, len(findings), baseline, strings.Join(findings, "\n  "))
 		}
 	}
-	budgetFindings := make([]string, 0)
-	for _, finding := range i18nScanLowerDir(t, "../screens") {
-		if strings.HasPrefix(finding, "budgets") {
-			budgetFindings = append(budgetFindings, finding)
+	if _, err := os.Stat("../screens"); err == nil {
+		budgetFindings := make([]string, 0)
+		for _, finding := range i18nScanLowerDir(t, "../screens") {
+			if strings.HasPrefix(finding, "budgets") {
+				budgetFindings = append(budgetFindings, finding)
+			}
 		}
-	}
-	if len(budgetFindings) != 0 {
-		t.Errorf("budget screens contain lowercase user-facing literals:\n  %s", strings.Join(budgetFindings, "\n  "))
+		if len(budgetFindings) != 0 {
+			t.Errorf("budget screens contain lowercase user-facing literals:\n  %s", strings.Join(budgetFindings, "\n  "))
+		}
 	}
 }
 

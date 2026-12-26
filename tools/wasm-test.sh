@@ -44,7 +44,7 @@ run_wasm_env() {
 if [[ -z "$shard" ]]; then
   packages=("$@")
   if [[ ${#packages[@]} -eq 0 ]]; then
-    packages=(./internal/screens/ ./internal/ui/ ./internal/browserstore/)
+    packages=(./internal/webui/)
   fi
   exec env -i \
     PATH="$node_dir:$goroot/bin:/usr/bin:/bin" \

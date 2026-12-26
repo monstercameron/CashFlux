@@ -67,17 +67,6 @@ jobs:
           GOARCH: wasm
         run: go build -o /dev/null ./cmd/cashflux-web
 
-      - name: Build console SPAs (operator console + customer portal)
-        # These are served by cashflux-server from web/admin and web/portal. Their
-        # .wasm is git-ignored and built at release time (deploy/release-server.sh),
-        # so verify both compile here or a broken console ships silently.
-        env:
-          GOOS: js
-          GOARCH: wasm
-        run: |
-          go build -o /dev/null ./cmd/cashflux-admin
-          go build -o /dev/null ./cmd/cashflux-portal
-
   # The deploy gate runs as three independent lanes so the slowest one, not their
   # sum, sets how long a release waits.
   wasm-tests:

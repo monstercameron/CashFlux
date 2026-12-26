@@ -90,9 +90,19 @@ func (p *page) syncOpening(ctx context.Context, now settings.SyncStatus) *design
 		action.OnClick = p.open(conflictDrawer)
 	case settings.SyncLocked, settings.SyncOtherCode:
 		action.OnClick = p.open(codeDrawer)
-	case settings.SyncDone, settings.SyncFailed:
+	case settings.SyncDone:
 		action.Busy = p.run.IsBusy
 		action.OnClick = func() { p.act(kit.Text{}, p.area.SyncNow, nil) }
+	case settings.SyncFailed:
+		if now.Reason == settings.ProblemWorkspaceDeleted {
+			action = widgets.Action{
+				ID: "sync-stop", Label: kit.Msg("web.settings.sync.stop"), Busy: p.run.IsBusy,
+				OnClick: func() { p.act(kit.Msg("web.settings.sync.stopped"), p.area.StopSync, nil) },
+			}
+		} else {
+			action.Busy = p.run.IsBusy
+			action.OnClick = func() { p.act(kit.Text{}, p.area.SyncNow, nil) }
+		}
 	}
 	if now.State.Waits() {
 		text := design.Say(key)

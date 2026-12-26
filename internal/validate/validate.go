@@ -119,6 +119,12 @@ func ValidateAccount(a domain.Account) Issues {
 			is.add("interestRateApr", "cannot be negative")
 		}
 	}
+	if math.IsNaN(a.APY) || math.IsInf(a.APY, 0) {
+		is.add("apy", "must be a finite number")
+	}
+	if math.IsNaN(a.ExpectedReturnAPR) || math.IsInf(a.ExpectedReturnAPR, 0) {
+		is.add("expectedReturnApr", "must be a finite number")
+	}
 	return is
 }
 

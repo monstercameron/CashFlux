@@ -90,6 +90,10 @@ func NewPayments(account domain.Account, rows []domain.Transaction, refunds map[
 }
 
 func newPayments(account domain.Account, rows []domain.Transaction, refunds map[string]bool, stated int64, known bool, today time.Time, settled func(due time.Time) (bool, error), loadBuys func(reconcile.Convention) purchases) (*Payments, error) {
+	return newPaymentsCached(account, rows, refunds, stated, known, today, settled, loadBuys, nil)
+}
+
+func newPaymentsCached(account domain.Account, rows []domain.Transaction, refunds map[string]bool, stated int64, known bool, today time.Time, settled func(due time.Time) (bool, error), loadBuys func(reconcile.Convention) purchases, loadMoves func(reconcile.Convention) ([]move, time.Time)) (*Payments, error) {
 	p := &Payments{account: account, today: dateutil.CalendarDayUTC(today), known: known, settled: settled}
 	if known {
 		var err error
@@ -98,11 +102,24 @@ func newPayments(account domain.Account, rows []domain.Transaction, refunds map[
 		}
 	}
 	convention := reconcile.ConventionFor(account)
-	var buys purchases
+	if loadMoves != nil {
+		p.moves, p.first = loadMoves(convention)
+		return p, nil
+	}
+	p.moves, p.first = buildMoves(account, rows, refunds, p.today, convention, loadBuys)
+	return p, nil
+}
+
+func buildMoves(account domain.Account, rows []domain.Transaction, refunds map[string]bool, today time.Time, convention reconcile.Convention, loadBuys func(reconcile.Convention) purchases) ([]move, time.Time) {
+	var (
+		moves []move
+		first time.Time
+		buys  purchases
+	)
 	for i := range rows {
 		row := &rows[i]
 		m := move{day: dateutil.CalendarDayUTC(row.Date)}
-		if m.day.After(p.today) {
+		if m.day.After(today) {
 			continue
 		}
 		switch {
@@ -129,12 +146,12 @@ func newPayments(account domain.Account, rows []domain.Transaction, refunds map[
 		default:
 			continue
 		}
-		p.moves = append(p.moves, m)
-		if p.first.IsZero() || m.day.Before(p.first) {
-			p.first = m.day
+		moves = append(moves, m)
+		if first.IsZero() || m.day.Before(first) {
+			first = m.day
 		}
 	}
-	return p, nil
+	return moves, first
 }
 
 // On returns what the records say about a due date of the debt.

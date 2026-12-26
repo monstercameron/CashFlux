@@ -1,3 +1,10 @@
+## 2026-12-26 — Round 5 Pass R5-C: green `main` CI & release builds, sync/server edge cases, 90% budgets coverage & `repay` move cache
+
+Completed the final Round 5 pass addressing all Specialist 10 CI/release/sync/coverage gaps and Specialist 11's `repay` follow-up:
+- **Green `main` CI & release builds (`S10-B1`, `S10-B2`):** Synced `kernel/settings/appearance.go` light `Quiet` to `#45584e` (fixing `internal/webui/shell`), cleaned stale v1 references from `internal/ai`, `internal/mainmoney`, and `internal/screenlint`, gated `internal/webui/languages_test.go` with `//go:build !js || !wasm`, and updated `ci.yml`, `kernel-gates.yml`, `page-races.yml`, `Dockerfile.server`, `deploy/` scripts, `e2e/global-setup.mjs`, `desktop/package.json`, `scripts/dev.ps1`, and `tools/wasm-test.sh` to build `./cmd/cashflux-web` and `./internal/webui`.
+- **Sync/server edge cases & coverage (`S10-B3`..`B6`):** Blocked sealed-workspace rollback in `server/workspacemigrate.go`, replaced `"Try again"` with `"Turn off sync"` on deleted households in `pages/settings/sync.go`, propagated initial export failures in `syncengine/engine.go`, extended `internal/validate` non-finite rate checks to `APY` and `ExpectedReturnAPR`, de-flaked `TestAuditIndexResumeAndChunkBudget100k`, and added direct tests for `kernelgate` source rules, `recurring.Stretch.ByHand`, and `budgets.Whole.Standing`/`By` (lifting `internal/kernel/budgets` to **90.0%**).
+- **Optimization (`Specialist 11`):** Cached computed payment moves in `repay.Household.Remembering()` while preserving fresh balance/owed calculations (`household_parity_test.go`).
+
 ## 2026-12-26 — Round 5 Pass R5-B: switcher focus, Studio presets & noValue, drawer focus, toast targeting, visual craft & Spanish i18n
 
 Fixed all Round 5 focus, accessibility, visual design, Studio, and Spanish localization findings from Squads 3–4 and Specialists 5–7:

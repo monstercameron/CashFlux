@@ -41,10 +41,6 @@ const (
 // left are the numbers that stay as they are, by package, type and name.
 var left = map[string]string{
 	"aispend.Bucket.unpricedCalls":                                  counter,
-	"app.exchangeOAuthCode.expiresIn":                               moment,
-	"app.installSessionCookie.expiresIn":                            moment,
-	"app.queuedSyncMutation.baseVersion":                            counter,
-	"app.syncMeta.version":                                          counter,
 	"appstate.init.amount":                                          assisted,
 	"assistantdata.Amount.minor":                                    assisted,
 	"changes.HLC.wallMillis":                                        moment,
@@ -112,6 +108,10 @@ var left = map[string]string{
 	"kernel/documents.part.amount":                                  printed,
 	"kernel/documents.purchase.total":                               printed,
 	"kernel/reports.keptAmount.minor":                               named,
+	"kernel/reports.oldPlan.paidToDateMinor":                        "converted via cashflux:tax-plan migration",
+	"kernel/reports.oldPlan.priorYearIncomeMinor":                   "converted via cashflux:tax-plan migration",
+	"kernel/reports.oldPlan.priorYearTaxMinor":                      "converted via cashflux:tax-plan migration",
+	"kernelread.ReadDebtPlan.defaultExtraMinor":                     "converted via cashflux:debt:config migration",
 	"kernelread/aibudget.open.atMost":                               dollars,
 	"notifyfeed.Item.at":                                            moment,
 	"notifyfeed.Item.dueAt":                                         moment,
@@ -123,22 +123,6 @@ var left = map[string]string{
 	"reportsnap.LabelAmount.amount":                                 named,
 	"reportsnap.Snapshot.expense":                                   named,
 	"reportsnap.Snapshot.income":                                    named,
-	"screens.accountBalanceWriteArgs.balance":                       assisted,
-	"screens.accountTransferWriteArgs.amount":                       assisted,
-	"screens.accountTransferWriteArgs.received_amount":              assisted,
-	"screens.agToolsBenchmark.amount":                               assisted,
-	"screens.agTxnFilter.max_amount":                                assisted,
-	"screens.agTxnFilter.min_amount":                                assisted,
-	"screens.assistantFinancialPreferences.budgetPaycheckMinMinor":  assisted,
-	"screens.assistantFinancialPreferences.monthlyIncomeMinor":      assisted,
-	"screens.assistantFinancialPreferences.roundUpGranularityMinor": assisted,
-	"screens.assistantFinancialPreferences.sweepBufferMinor":        assisted,
-	"screens.assistantFinancialSettings.flexBudget":                 assisted,
-	"screens.assistantPaidOccurrence.paidAt":                        moment,
-	"screens.assistantPlanDebt.yearlyRateBips":                      "it is a rate",
-	"screens.assistantRetirementAssumptions.contribution":           assisted,
-	"screens.assistantRetirementAssumptions.spend":                  assisted,
-	"screens.transactionWriteArgs.amount":                           assisted,
 	"serverlink.session.expiresIn":                                  moment,
 	"serverlink.visit.expiresIn":                                    moment,
 	"settings.PayoffBaseline.totalOwed":                             named,
@@ -165,14 +149,7 @@ var left = map[string]string{
 }
 
 // same are the second types for a value: the one that a former page or the assistant reads it with.
-var same = map[string]string{
-	"kernel/reports.oldPlan.paidToDateMinor":      "uistate.TaxPlan.paidToDateMinor",
-	"kernel/reports.oldPlan.priorYearIncomeMinor": "uistate.TaxPlan.priorYearIncomeMinor",
-	"kernel/reports.oldPlan.priorYearTaxMinor":    "uistate.TaxPlan.priorYearTaxMinor",
-	"kernelread.ReadDebtPlan.defaultExtraMinor":   "uistate.DebtConfig.defaultExtraMinor",
-	"uistate.PlanningConfig.affordReserveMinor":   "bills.Keep.affordReserveMinor",
-	"uistate.PlanningConfig.runwayBufferMinor":    "bills.Keep.runwayBufferMinor",
-}
+var same = map[string]string{}
 
 // amountName finds the names under which an amount may be saved as text or as another kind of number.
 var amountName = regexp.MustCompile(`(?i)amount|minor|balance|price|costb`)

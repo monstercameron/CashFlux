@@ -37,7 +37,7 @@ var accents = []string{earlierAccent, "#1f8a94", "#3f7fc4", "#8b6cc9", "#c45a86"
 
 // cashflux are the colours the app brings. They are those of internal/webui/design/theme.go.
 var cashflux = OwnColours{
-	Light: Palette{Page: "#e6ede4", Panel: "#f6f9f3", Text: "#16261f", Quiet: "#4f6258", MoneyIn: "#1c6640", Wrong: "#b3261e"},
+	Light: Palette{Page: "#e6ede4", Panel: "#f6f9f3", Text: "#16261f", Quiet: "#45584e", MoneyIn: "#1c6640", Wrong: "#b3261e"},
 	Dark:  Palette{Page: "#18231e", Panel: "#202d27", Text: "#e6eee6", Quiet: "#a5b7ad", MoneyIn: "#7fcf9f", Wrong: "#ff8f82"},
 }
 

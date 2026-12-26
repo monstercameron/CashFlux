@@ -78,30 +78,20 @@ fi
 
 build_dir="$repo/bin.new"
 rm -rf "$build_dir"
-mkdir -p "$build_dir/web/bin" "$build_dir/web/admin" "$build_dir/web/portal"
+mkdir -p "$build_dir/web/bin"
 cp -a "$repo/web/." "$build_dir/web/"
-rm -f \
-	"$build_dir/web/bin/main.wasm" \
-	"$build_dir/web/bin/services.wasm" \
-	"$build_dir/web/admin/admin.wasm" \
-	"$build_dir/web/portal/portal.wasm"
+rm -f "$build_dir/web/bin/main.wasm"
 
 export HOME="${HOME:-/root}"
 export GOPATH="${GOPATH:-/var/cache/cashflux-go-path}"
 export GOMODCACHE="${GOMODCACHE:-$GOPATH/pkg/mod}"
 export GOCACHE="${GOCACHE:-/var/cache/cashflux-go-build}"
 mkdir -p "$GOMODCACHE" "$GOCACHE"
-say "building browser applications"
+say "building browser application"
 (
 	cd "$repo"
 	GOOS=js GOARCH=wasm CGO_ENABLED=0 "$go_bin" build -trimpath -ldflags="-s -w" \
-		-o "$build_dir/web/bin/main.wasm" .
-	GOOS=js GOARCH=wasm CGO_ENABLED=0 "$go_bin" build -trimpath -ldflags="-s -w" \
-		-o "$build_dir/web/bin/services.wasm" ./cmd/cashflux-services
-	GOOS=js GOARCH=wasm CGO_ENABLED=0 "$go_bin" build -trimpath -ldflags="-s -w" \
-		-o "$build_dir/web/admin/admin.wasm" ./cmd/cashflux-admin
-	GOOS=js GOARCH=wasm CGO_ENABLED=0 "$go_bin" build -trimpath -ldflags="-s -w" \
-		-o "$build_dir/web/portal/portal.wasm" ./cmd/cashflux-portal
+		-o "$build_dir/web/bin/main.wasm" ./cmd/cashflux-web
 )
 
 say "compressing browser wasm"
@@ -118,8 +108,6 @@ wasm_exec="$goroot/lib/wasm/wasm_exec.js"
 [ -f "$wasm_exec" ] || wasm_exec="$goroot/misc/wasm/wasm_exec.js"
 [ -f "$wasm_exec" ] || { echo "wasm_exec.js is missing under $goroot" >&2; exit 1; }
 cp "$wasm_exec" "$build_dir/web/wasm_exec.js"
-cp "$wasm_exec" "$build_dir/web/admin/wasm_exec.js"
-cp "$wasm_exec" "$build_dir/web/portal/wasm_exec.js"
 
 say "building server"
 (
@@ -133,12 +121,7 @@ for asset in \
 	web/index.html \
 	web/wasm_exec.js \
 	web/bin/main.wasm \
-	web/bin/main.wasm.gz \
-	web/bin/services.wasm \
-	web/admin/index.html \
-	web/admin/admin.wasm \
-	web/portal/index.html \
-	web/portal/portal.wasm
+	web/bin/main.wasm.gz
 do
 	[ -s "$build_dir/$asset" ] || { echo "release is missing $asset" >&2; exit 1; }
 done

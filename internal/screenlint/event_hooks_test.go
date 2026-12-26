@@ -52,6 +52,9 @@ func TestHooksKeepStableOrder(t *testing.T) {
 			}
 		}
 	}
+	if len(parsed) == 0 {
+		t.Skip("legacy v1 screen/app hook-lint sources are no longer present")
+	}
 
 	hasHooks := hookFunctionClosure(funcs)
 	var findings []hookFinding

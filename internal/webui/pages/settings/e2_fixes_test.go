@@ -67,6 +67,43 @@ func TestSyncServerHelpMentionsLocalhost(t *testing.T) {
 	}
 }
 
+type deletedWorkspaceStatus struct {
+	settings.API
+	stopped int
+	retried int
+}
+
+func (d *deletedWorkspaceStatus) SyncStatus(ctx context.Context) (settings.SyncStatus, error) {
+	out, err := d.API.SyncStatus(ctx)
+	out.State = settings.SyncFailed
+	out.Reason = settings.ProblemWorkspaceDeleted
+	return out, err
+}
+
+func (d *deletedWorkspaceStatus) StopSync(context.Context) error {
+	d.stopped++
+	return nil
+}
+
+func (d *deletedWorkspaceStatus) SyncNow(context.Context) error {
+	d.retried++
+	return nil
+}
+
+func TestDeletedWorkspaceOffersTurnOffSyncNotRetry(t *testing.T) {
+	api := &deletedWorkspaceStatus{API: page.WholeExample()}
+	s := webuitest.New(t).Open(t, "/settings", "/settings?view=cloud", page.Page(api), page.Copy)
+	s.WaitFor("turn off sync button", has(s, "Turn off sync"))
+	if strings.Contains(s.Text(), "Try again") {
+		t.Fatalf("deleted workspace should not offer Try again: %s", s.Text())
+	}
+	s.Press("button", "Turn off sync")
+	s.WaitFor("sync stopped", func() bool { return api.stopped == 1 })
+	if api.retried != 0 {
+		t.Fatalf("expected SyncNow not to be called for deleted workspace, got retried=%d", api.retried)
+	}
+}
+
 func TestPhoneSettingsAIAndCloudHeadingOrder(t *testing.T) {
 	for _, route := range []string{"/settings?view=ai", "/settings?view=cloud"} {
 		t.Run(route, func(t *testing.T) {

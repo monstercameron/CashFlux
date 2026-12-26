@@ -69,6 +69,9 @@ func TestTransferWorkspaceMovesSealedSyncRows(t *testing.T) {
 	if _, _, err := store.MergeWorkspaceSnapshot("user-old", "ws-sealed", "user-new", "ws-target", datasetmerge.PreferTarget, now, false); !errors.Is(err, ErrMigrationSealedUnsupported) {
 		t.Fatalf("MergeWorkspaceSnapshot err = %v, want ErrMigrationSealedUnsupported", err)
 	}
+	if _, err := store.RollbackWorkspaceSnapshot("user-old", "ws-sealed", 1, now); !errors.Is(err, ErrMigrationSealedUnsupported) {
+		t.Fatalf("RollbackWorkspaceSnapshot err = %v, want ErrMigrationSealedUnsupported", err)
+	}
 
 	suspendAll(t, store, "user-old", "user-new")
 	if _, err := store.TransferWorkspace("user-old", "user-new", "ws-sealed", now, true); err != nil {

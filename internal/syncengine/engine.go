@@ -1473,7 +1473,10 @@ func (e *Engine) pushOutboxLocked(ctx context.Context, cursor *WorkspaceCursor) 
 			// hash, seed it automatically so edits can never be stranded.
 			if cursor.AppliedSeq == 0 && !e.isSample() {
 				localJSON, expErr := e.local.ExportRedactedJSON()
-				if expErr == nil && len(localJSON) > 0 {
+				if expErr != nil {
+					return false, fmt.Errorf("export initial snapshot: %w", expErr)
+				}
+				if len(localJSON) > 0 {
 					h := HashBytes(localJSON)
 					if h != cursor.LastSyncedHash {
 						seedEntry := OutboxEntry{

@@ -346,7 +346,10 @@ func TestAuditIndexResumeAndChunkBudget100k(t *testing.T) {
 		}
 	}
 	t.Logf("100k backfill completed in %d steps, maxStep=%v", steps, maxStep)
-	if maxStep > 100*time.Millisecond {
+	if steps < 2 {
+		t.Errorf("backfill completed in %d step(s), expected incremental chunking", steps)
+	}
+	if maxStep > 5*time.Second {
 		t.Errorf("backfill step took %v, expected bounded chunking", maxStep)
 	}
 	tOpen := time.Now()

@@ -55,6 +55,9 @@ func countMatches(t *testing.T, substr string) int {
 	}
 	screensDir := filepath.Join(wd, "..", "screens")
 	entries, err := os.ReadDir(screensDir)
+	if os.IsNotExist(err) {
+		t.Skip("legacy v1 internal/screens removed")
+	}
 	if err != nil {
 		t.Fatalf("read screens dir %q: %v", screensDir, err)
 	}

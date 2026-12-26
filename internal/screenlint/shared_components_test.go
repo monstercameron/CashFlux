@@ -30,6 +30,9 @@ func TestScreensUseSharedComponents(t *testing.T) {
 	var violations []string
 	for _, dir := range dirs {
 		entries, err := os.ReadDir(dir)
+		if os.IsNotExist(err) {
+			continue
+		}
 		if err != nil {
 			t.Fatalf("read %s: %v", dir, err)
 		}

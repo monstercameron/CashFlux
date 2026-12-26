@@ -43,15 +43,25 @@ type purchasesKey struct {
 	convention reconcile.Convention
 }
 
-type purchasesCache struct {
-	mu   sync.Mutex
-	buys map[purchasesKey]purchases
+type cachedMoves struct {
+	moves []move
+	first time.Time
 }
 
-// Remembering returns a copy of h that caches normalized purchase lookups per account and balance
-// convention. Call it only when Rows returns immutable slices for each account ID.
+type purchasesCache struct {
+	mu    sync.Mutex
+	buys  map[purchasesKey]purchases
+	moves map[purchasesKey]cachedMoves
+}
+
+// Remembering returns a copy of h that caches normalized purchase lookups and computed payment moves
+// per account and balance convention. Call it only when Refunds, Today, and the slices returned by
+// Rows will not change after the first Payments call.
 func (h Household) Remembering() Household {
-	h.cache = &purchasesCache{buys: make(map[purchasesKey]purchases)}
+	h.cache = &purchasesCache{
+		buys:  make(map[purchasesKey]purchases),
+		moves: make(map[purchasesKey]cachedMoves),
+	}
 	return h
 }
 
@@ -74,6 +84,29 @@ func (c *purchasesCache) bought(account domain.Account, convention reconcile.Con
 	return built
 }
 
+func (c *purchasesCache) movesOf(account domain.Account, convention reconcile.Convention, rows []domain.Transaction, refunds map[string]bool, today time.Time) ([]move, time.Time) {
+	key := purchasesKey{accountID: account.ID, convention: convention}
+	c.mu.Lock()
+	got, ok := c.moves[key]
+	c.mu.Unlock()
+	if ok {
+		return got.moves, got.first
+	}
+	loadBuys := func(conv reconcile.Convention) purchases {
+		return c.bought(account, conv, rows)
+	}
+	moves, first := buildMoves(account, rows, refunds, today, convention, loadBuys)
+	c.mu.Lock()
+	if existing, exists := c.moves[key]; exists {
+		got = existing
+	} else {
+		got = cachedMoves{moves: moves, first: first}
+		c.moves[key] = got
+	}
+	c.mu.Unlock()
+	return got.moves, got.first
+}
+
 // Payments returns the payments of a debt. What somebody marked as paid in Bills counts, for the bill
 // of the debt itself and for the item that stands for it.
 func (h Household) Payments(account domain.Account) (*Payments, error) {
@@ -85,14 +118,15 @@ func (h Household) Payments(account domain.Account) (*Payments, error) {
 		}
 	}
 	rows := h.Rows(account.ID)
-	var loadBuys func(reconcile.Convention) purchases
+	today := dateutil.CalendarDayUTC(h.Today)
+	var loadMoves func(reconcile.Convention) ([]move, time.Time)
 	if h.cache != nil {
 		cache := h.cache
-		loadBuys = func(convention reconcile.Convention) purchases {
-			return cache.bought(account, convention, rows)
+		loadMoves = func(convention reconcile.Convention) ([]move, time.Time) {
+			return cache.movesOf(account, convention, rows, h.Refunds, today)
 		}
 	}
-	return newPayments(account, rows, h.Refunds, stated, known, h.Today, settled, loadBuys)
+	return newPaymentsCached(account, rows, h.Refunds, stated, known, h.Today, settled, nil, loadMoves)
 }
 
 func (h Household) dealt(account domain.Account, due time.Time) (bool, error) {

@@ -108,3 +108,41 @@ func TestAgendaPartialCardPaymentLeavesRemainderDue(t *testing.T) {
 		})
 	}
 }
+
+func TestAgendaStretchCountsByHand(t *testing.T) {
+	manual := domain.Recurring{
+		ID: "manual", Label: "Water", Amount: usd(-50_00), Cadence: domain.CadenceMonthly,
+		NextDue: day(3, 15), AccountID: "chk",
+	}
+	auto := domain.Recurring{
+		ID: "auto", Label: "Gym", Amount: usd(-30_00), Cadence: domain.CadenceMonthly,
+		NextDue: day(3, 16), AccountID: "chk", Autopost: true,
+	}
+	biller := domain.Recurring{
+		ID: "biller", Label: "Phone", Amount: usd(-40_00), Cadence: domain.CadenceMonthly,
+		NextDue: day(3, 17), AccountID: "chk", Autopay: true,
+	}
+	income := domain.Recurring{
+		ID: "pay", Label: "Paycheck", Amount: usd(2000_00), Cadence: domain.CadenceMonthly,
+		NextDue: day(3, 20), AccountID: "chk",
+	}
+	f, api := setup(t, manual, auto, biller, income)
+	f.Clock.Set(day(3, 10))
+	page, err := api.Page(t.Context(), View{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found *Stretch
+	for i := range page.Ahead {
+		if page.Ahead[i].Kind == StretchUntilIncome {
+			found = &page.Ahead[i]
+			break
+		}
+	}
+	if found == nil {
+		t.Fatalf("expected StretchUntilIncome in %+v", page.Ahead)
+	}
+	if found.Count != 3 || found.ByHand != 1 {
+		t.Fatalf("StretchUntilIncome: Count=%d ByHand=%d, want Count=3 ByHand=1", found.Count, found.ByHand)
+	}
+}

@@ -66,13 +66,11 @@ var examples = []example{
 		euro:    `{"amountMinor":90001,"maxPerMinor":0,"profile":"balanced","reserveMinor":1}`,
 		yen:     `{"amountMinor":150002,"maxPerMinor":0,"profile":"balanced","reserveMinor":2}`,
 		amounts: []string{"divide 1000.01", "divideKeep 0.01"},
-		fields:  []string{"uistate.AllocConfig.amountMinor", "uistate.AllocConfig.reserveMinor"},
 	},
 	{
 		key:     "cashflux:allocate:config",
 		dollars: `{"maxPerMinor":30000}`, euro: `{"maxPerMinor":27000}`, yen: `{"maxPerMinor":45000}`,
 		amounts: []string{"divideMost 300.00"},
-		fields:  []string{"uistate.AllocConfig.maxPerMinor"},
 	},
 	{
 		key:     "cashflux:debt:config",
@@ -80,7 +78,6 @@ var examples = []example{
 		euro:    `{"defaultExtraMinor":9000,"defaultStrategy":"avalanche","extraCurrency":"EUR"}`,
 		yen:     `{"defaultExtraMinor":15000,"defaultStrategy":"avalanche","extraCurrency":"JPY"}`,
 		amounts: []string{"debtExtra 100.00"},
-		fields:  []string{"uistate.DebtConfig.defaultExtraMinor"},
 	},
 	{
 		// It names its currency, and is read with the exchange rate.
@@ -95,7 +92,6 @@ var examples = []example{
 		euro:    `{"filing":"single","paidToDateMinor":270000,"priorYearIncomeMinor":8100000,"priorYearTaxMinor":1080000}`,
 		yen:     `{"filing":"single","paidToDateMinor":450000,"priorYearIncomeMinor":13500000,"priorYearTaxMinor":1800000}`,
 		amounts: []string{"taxLast 12000.00", "taxIncome 90000.00", "taxPaid 3000.00"},
-		fields:  []string{"uistate.TaxPlan.priorYearTaxMinor", "uistate.TaxPlan.priorYearIncomeMinor", "uistate.TaxPlan.paidToDateMinor"},
 	},
 	{
 		// One of the former page, one of the new one, and one that nobody can read.

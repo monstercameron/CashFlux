@@ -65,3 +65,36 @@ func refuses(t *testing.T, word string, lines map[string]bool) {
 		}
 	}
 }
+
+func TestPageImportOfApphostIsRefused(t *testing.T) {
+	pageSrc := source{path: "internal/webui/pages/budgets/page.go"}
+	if why := importProblem(pageSrc, module+kernelDir+"/apphost"); why == "" {
+		t.Fatal("expected import of internal/kernel/apphost from a page to be refused")
+	}
+	testSrc := source{path: "internal/webui/pages/budgets/page_test.go"}
+	if why := importProblem(testSrc, module+kernelDir+"/apphost"); why != "" {
+		t.Fatalf("expected test file import of internal/kernel/apphost to be allowed, got: %s", why)
+	}
+}
+
+func TestPageParseFloatRequiresFloatMarker(t *testing.T) {
+	for _, tc := range []struct {
+		line    string
+		refused bool
+	}{
+		{`_, _ = strconv.ParseFloat("1.5", 64)`, true},
+		{`_, _ = strconv.ParseFloat("1.5", 64) // float: chart ratio`, false},
+	} {
+		text := "package budgets\n\nfunc f() {\n\t" + tc.line + "\n}\n"
+		set := token.NewFileSet()
+		file, err := parser.ParseFile(set, "x.go", text, parser.ParseComments)
+		if err != nil {
+			t.Fatal(err)
+		}
+		problems := sourceProblems(source{path: "internal/webui/pages/budgets/x.go", text: []byte(text), file: file, set: set})
+		found := strings.Contains(strings.Join(problems, " "), "strconv.ParseFloat")
+		if found != tc.refused {
+			t.Errorf("%s: refused=%v, want %v (problems=%v)", tc.line, found, tc.refused, problems)
+		}
+	}
+}
