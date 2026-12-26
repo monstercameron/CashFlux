@@ -13,7 +13,10 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 )
 
-const plainData = "application/octet-stream"
+const (
+	plainData      = "application/octet-stream"
+	problemPicture = "artifacts.problem.picture"
+)
 
 // endings are the endings of the types that files are kept with.
 var endings = map[string]string{
@@ -80,9 +83,34 @@ func judged(upload Upload, again bool) (domain.Artifact, error) {
 	case errors.Is(err, docfile.ErrUnnamed):
 		return record, refuse("file", ProblemUnnamed)
 	case err != nil:
+		if isUnreadablePicture(upload, err) {
+			return record, refuse("file", problemPicture)
+		}
 		return record, refuse("file", ProblemType)
 	}
 	return record, nil
+}
+
+// isUnreadablePicture reports whether upload failed because a raster picture file is damaged or
+// cannot be read rather than because it is a script-capable or markup file such as HTML or SVG.
+func isUnreadablePicture(upload Upload, err error) bool {
+	if !errors.Is(err, docfile.ErrUnsupported) || !strings.Contains(err.Error(), "not a ") {
+		return false
+	}
+	switch docfile.Ending(upload.Name) {
+	case ".png", ".jpg", ".jpeg", ".webp", ".gif":
+	default:
+		if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(upload.MIME)), "image/") {
+			return false
+		}
+	}
+	head := strings.ToLower(string(upload.Data[:min(len(upload.Data), 512)]))
+	for _, mark := range []string{"<svg", "<script", "<html", "<!doctype", "<?xml"} {
+		if strings.Contains(head, mark) {
+			return false
+		}
+	}
+	return true
 }
 
 // SafeMIME returns the non-executable media type a file may be opened or downloaded with, and whether

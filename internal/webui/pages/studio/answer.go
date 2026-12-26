@@ -110,7 +110,7 @@ func (p *page) need(ctx context.Context, trouble studio.Trouble, canEdit bool) d
 	case !canEdit:
 		out.Action = widgets.Action{ID: "look", Label: kit.Msg("web.studio.act.look"), Href: mend(trouble)}
 	default:
-		out.Action = widgets.Action{ID: "edit", Label: kit.Msg("web.studio.act.edit"), Href: mend(trouble)}
+		out.Action = widgets.Action{ID: "fix-edit", Label: kit.Msg("web.studio.act.edit"), Href: mend(trouble)}
 	}
 	return out
 }

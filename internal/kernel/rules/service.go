@@ -41,6 +41,8 @@ func (s service) Edit(ctx context.Context, draft Draft) (kernel.Receipt, error) 
 	})
 }
 
+const problemDuplicate = "rules.problem.duplicate"
+
 // save stages a rule, the category it needs and what it changes on saved transactions.
 func save(tx *kernel.Tx, draft Draft, before rules.Rule, put func(*household, rules.Rule) error) error {
 	h, err := load(tx, tx.Now(), tx.Today())
@@ -54,6 +56,11 @@ func save(tx *kernel.Tx, draft Draft, before rules.Rule, put func(*household, ru
 	if r.Idle() {
 		var problems kernel.Problems
 		problems.Add("category", ProblemDoes)
+		return problems.Err()
+	}
+	if slices.ContainsFunc(h.Rules, func(other rules.Rule) bool { return other.ID != r.ID && rules.Same(other, r) }) {
+		var problems kernel.Problems
+		problems.Add("text", problemDuplicate)
 		return problems.Err()
 	}
 	if category != nil {

@@ -123,9 +123,20 @@ func (s service) History(ctx context.Context, search Search) (History, error) {
 		if err != nil {
 			return History{}, err
 		}
+		liveItems, err := loadItems(r)
+		if err != nil {
+			return History{}, err
+		}
+		liveSeverity := make(map[string]Severity, len(liveItems))
+		for _, item := range liveItems {
+			liveSeverity[item.ID] = severityOf(item.Severity)
+		}
 		found := History{Total: len(past.Items)}
 		for _, record := range past.Filter(search.Text, "") {
 			severity := severityOf(record.Severity)
+			if live, ok := liveSeverity[record.ID]; ok && notifyfeed.Rank(string(live)) > notifyfeed.Rank(string(severity)) {
+				severity = live
+			}
 			if search.Severity != "" && severity != search.Severity {
 				continue
 			}

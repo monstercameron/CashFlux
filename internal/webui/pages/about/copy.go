@@ -14,13 +14,13 @@ var Copy = i18n.Catalog{Messages: map[string]string{
 
 	"web.about.privacy":          "Privacy and your data",
 	"web.about.privacy.local":    "Your financial data is stored on this device. You need no account, and nothing is uploaded by default. Some servers that offer CashFlux ask you to sign in first.",
-	"web.about.privacy.export":   "You can export a full backup of your data at any time from Settings, under Data. The app works offline. It asks its own site for new versions. Nothing about you or your money is sent unless you turn on a feature that does.",
+	"web.about.privacy.export":   "You can export a full backup of your data at any time from Settings, under Backup and files. The app works offline. It asks its own site for new versions. Nothing about you or your money is sent unless you turn on a feature that does.",
 	"web.about.privacy.tracking": "CashFlux collects no analytics and no crash reports, and has no ads.",
 	"web.about.privacy.link":     "Back up your data",
 
 	"web.about.sync":         "Cloud sync",
 	"web.about.sync.off":     "While cloud sync is off, only AI features can send financial data.",
-	"web.about.sync.on":      "When cloud sync is on (Settings, under Cloud), CashFlux sends an encrypted copy of your budget over HTTPS to the server you chose. The server cannot read your records. It does see the names of your households, your devices and when you sync.",
+	"web.about.sync.on":      "When cloud sync is on (Settings, under Sync), CashFlux sends an encrypted copy of your budget over HTTPS to the server you chose. The server cannot read your records. It does see the names of your households, your devices and when you sync.",
 	"web.about.sync.control": "You can turn sync off at any time and delete the copy on your server without the app.",
 	"web.about.sync.link":    "Set up or turn off sync",
 

@@ -41,7 +41,7 @@ func (p *custom) broken(page pages.Page, why string) *design.Opening {
 		return &design.Opening{Answer: []design.Sentence{design.Say(why)}}
 	}
 	return &design.Opening{Attention: []design.Attention{{
-		ID: "opening", Tone: design.Watch, Text: design.Say(why),
+		ID: "page-opening", Tone: design.Watch, Text: design.Say(why),
 		Action: widgets.Action{ID: "change", Label: kit.Msg("web.custom.answer.change"), OnClick: p.change},
 	}}}
 }

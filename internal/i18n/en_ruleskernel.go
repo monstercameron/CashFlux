@@ -4,10 +4,11 @@ package i18n
 
 // rulesKernelKeys holds the wording for the codes internal/kernel/rules reports.
 var rulesKernelKeys = Catalog{
-	"rules.problem.limits":   "Say what a transaction has to say, or add a limit.",
-	"rules.problem.does":     "Choose at least one thing the rule should do.",
-	"rules.problem.amount":   "Type an amount without a minus sign.",
-	"rules.problem.currency": "Use one currency for both amounts.",
+	"rules.problem.limits":    "Say what a transaction has to say, or add a limit.",
+	"rules.problem.duplicate": "You already have this exact rule.",
+	"rules.problem.does":      "Choose at least one thing the rule should do.",
+	"rules.problem.amount":    "Type an amount without a minus sign.",
+	"rules.problem.currency":  "Use one currency for both amounts.",
 	// %s = amount.
 	"rules.problem.order": "This can't be less than %s.",
 	// %s = day.

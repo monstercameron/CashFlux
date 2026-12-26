@@ -10,6 +10,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/validate"
 
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
@@ -150,8 +151,11 @@ func (p *page) syncParts(_ context.Context, now rx.Getter[settings.SyncStatus]) 
 			h.If(func(t *rx.Track) bool { return now(t).Step == "" }, func(ctx context.Context) h.Node { return p.syncEnd(ctx, now) }),
 		)
 	}, func(ctx context.Context) h.Node {
-		return panel(ctx, kit.Msg("web.settings.sync.how"), func(ctx context.Context) h.Node { return kit.Msg("web.settings.sync.how.text").Node(ctx) },
-			func(ctx context.Context) h.Node { return kit.Msg("web.settings.sync.cloud").Node(ctx) })
+		return panel(ctx, kit.Msg("web.settings.sync.how"),
+			func(ctx context.Context) h.Node {
+				return h.P(ds.Prose, kit.Msg("web.settings.sync.how.text").Node(ctx))
+			},
+			func(ctx context.Context) h.Node { return h.P(ds.Prose, kit.Msg("web.settings.sync.cloud").Node(ctx)) })
 	})
 }
 

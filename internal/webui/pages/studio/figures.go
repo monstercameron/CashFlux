@@ -151,7 +151,7 @@ func (p *page) figureRecord(ctx context.Context, now rx.Getter[opened]) h.Node {
 	if first.CanEdit {
 		shown.Main = &widgets.Action{ID: "tile", Label: kit.Msg("web.studio.figure.tile"), Href: address{edit: design.OpenNew, figure: first.Name}.href()}
 		if first.Own {
-			shown.Actions = []widgets.Action{{ID: "edit", Label: kit.Msg("web.studio.figure.change"), Href: address{view: figuresView, edit: first.Name}.href()}}
+			shown.Actions = []widgets.Action{{ID: "figure-edit", Label: kit.Msg("web.studio.figure.change"), Href: address{view: figuresView, edit: first.Name}.href()}}
 		} else {
 			shown.Actions = []widgets.Action{{ID: "own", Label: kit.Msg("web.studio.figure.own"), Href: address{view: figuresView, open: design.OpenNew, figure: first.Name}.href()}}
 		}

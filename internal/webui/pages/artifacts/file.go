@@ -204,7 +204,10 @@ func recordHref(use artifacts.Use) string {
 }
 
 func (f *files) details(ctx context.Context, file artifacts.File) h.Node {
-	items := []widgets.Description{{Term: kit.Msg("web.artifacts.details.kind"), Value: kit.Msg("web.artifacts.kind." + string(file.Kind))}}
+	var items []widgets.Description
+	if file.Kind != "" {
+		items = append(items, widgets.Description{Term: kit.Msg("web.artifacts.details.kind"), Value: kit.Msg("web.artifacts.kind." + string(file.Kind))})
+	}
 	add := func(key, value string) {
 		items = append(items, widgets.Description{Term: kit.Msg("web.artifacts.details." + key), Value: kit.Lit(value)})
 	}

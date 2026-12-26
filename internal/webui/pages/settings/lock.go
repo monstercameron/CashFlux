@@ -92,6 +92,11 @@ func (p *page) lockDrawers(ctx context.Context, now settings.LockStatus, id stri
 		return p.signIn(ctx, now, account, close)
 	case id == lockDrawer && !now.On, id == passcodeDrawer && now.On:
 		return p.passcodeForm(ctx, now, close, false)
+	case id == lockDrawer && now.On:
+		return design.EmptyState(ctx, widgets.EmptyOpts{
+			Compact: true, HeadingLevel: 3, Title: kit.Msg("web.settings.lock.alreadySet"),
+			Actions: []widgets.Action{{ID: "close", Label: kit.Msg("web.gone.close"), Variant: kit.Secondary, OnClick: close}},
+		})
 	case later && now.On:
 		return p.lockLater(ctx, minutes, close)
 	case id == unlockDrawer && (now.On || now.Paused):
@@ -263,7 +268,16 @@ func forgotConfirmKey(now settings.LockStatus) string {
 type codeDraft struct{ Passcode string }
 
 func codeField(model *validate.TypedForm[codeDraft]) []widgets.FormField[codeDraft] {
-	return []widgets.FormField[codeDraft]{secretInput(model, "passcode", "web.settings.lock.old", "", "current-password",
+	field := widgets.Field{
+		Name: "passcode", Kind: widgets.FieldPassword, Label: kit.Msg("web.settings.lock.old"), Autocomplete: "current-password",
+		Validate: func(value string, _ func(string) string) kit.Text {
+			if value == "" {
+				return kit.Msg("web.settings.lock.passcode.empty")
+			}
+			return kit.Text{}
+		},
+	}
+	return []widgets.FormField[codeDraft]{design.TextInput(model, field,
 		func(d codeDraft) string { return d.Passcode }, func(d *codeDraft, v string) { d.Passcode = v })}
 }
 

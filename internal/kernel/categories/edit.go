@@ -6,6 +6,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/monstercameron/CashFlux/internal/catname"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -126,6 +127,11 @@ func (b *books) along(old domain.Category, kind Kind) []domain.Category {
 	return out
 }
 
+const (
+	maxNameLen         = 120
+	problemNameTooLong = "categories.problem.nameTooLong"
+)
+
 // check returns what keeps a draft from being saved. old is nil for a new category.
 func (b *books) check(draft Draft, old *domain.Category) error {
 	var problems kernel.Problems
@@ -152,6 +158,8 @@ func (b *books) check(draft Draft, old *domain.Category) error {
 	switch {
 	case name == "":
 		problems.Add("name", ProblemName)
+	case utf8.RuneCountInString(name) > maxNameLen:
+		problems.Add("name", problemNameTooLong, maxNameLen)
 	case moved && b.taken(name, draft.PartOfID, draft.ID):
 		problems.Add("name", ProblemNameTaken, name)
 	}

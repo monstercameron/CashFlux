@@ -90,6 +90,10 @@ func screen(ctx context.Context, o Options) h.Node {
 		Fields: []widgets.FormField[entry]{design.TextInput(model, widgets.Field{Name: "passcode", Kind: widgets.FieldPassword, Label: kit.Msg("web.gate.passcode"), Autocomplete: "current-password"},
 			func(e entry) string { return e.Passcode }, func(e *entry, v string) { e.Passcode = v })},
 		OnSubmit: func(saving context.Context, e entry) error {
+			if e.Passcode == "" {
+				lead()
+				return errors.New(i18n.T(ctx, "web.gate.passcode.empty"))
+			}
 			err := command.Submit(saving, design.RunOpts{Do: func(ctx context.Context) (kernel.Receipt, error) {
 				// The household opens to the end, also when this screen goes away before.
 				return kernel.Receipt{}, o.Gate.Unlock(context.WithoutCancel(ctx), e.Passcode)
@@ -133,6 +137,7 @@ const untilUnlocked = 50 * time.Millisecond
 var Copy = i18n.Catalog{Messages: map[string]string{
 	"web.gate.title":          "CashFlux is locked",
 	"web.gate.passcode":       "Passcode",
+	"web.gate.passcode.empty": "Enter your passcode.",
 	"web.gate.open":           "Unlock",
 	"web.gate.device":         "Unlock with this device",
 	"web.gate.unsaved":        "Some changes are not saved yet",

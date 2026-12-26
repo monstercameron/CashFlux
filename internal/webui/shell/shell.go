@@ -35,10 +35,16 @@ var (
 	}}
 	// On the smallest phones the mark, the name and three buttons stand on one line.
 	barStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Media(ds.BelowMD, css.Decls("--fw-space-nav: var(--fw-space-xs)")))
+		return css.Style(
+			css.Media(ds.BelowMD, css.Decls("--fw-space-nav: var(--fw-space-xs)")),
+			css.Media("(max-width: 24rem)", css.Decls("--fw-space-nav: 0; --fw-space-actions: 0; --fw-gutter-site: var(--fw-space-xs); --fw-space-brand: var(--fw-space-2xs)")),
+		)
 	}}
 	barEndStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: flex; align-items: center; gap: var(--fw-space-xs)"))
+		return css.Style(
+			css.Decls("display: flex; align-items: center; gap: var(--fw-space-xs)"),
+			css.Media("(max-width: 24rem)", css.Decls("gap: 0; flex-shrink: 0")),
+		)
 	}}
 	lostStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: grid; grid-template-columns: repeat(auto-fill, minmax(min(9rem, 100%), 1fr)); gap: var(--fw-space-lg)"))

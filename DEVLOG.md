@@ -1,3 +1,9 @@
+## 2026-12-26 — Stress-test Pass E2: Squad 4 Low polish & 320px single-row top bar
+
+Fixed all 17 remaining Squad 4 Low polish and `S1-25` defects across Setup, Settings, Custom, Studio, Design, Gate, About, Artifacts, Documents, Categories, Rules, Notifications, and Shell:
+- **Copy, forms & validation (`S4-14`..`S4-16`, `S4-20`..`S4-26`, `S4-29`):** Removed duplicate Setup undo text; rejected past Setup bill dates; split Sync `"How it works"` into separate paragraphs; showed `"A passcode is already set."` on `/settings?view=vault&open=lock`; required non-empty passcodes on Lock screen & Turn off lock; clarified Sync server help for `http://localhost`; aligned About page names (`"Backup and files"`, `"Sync"`); distinguished damaged raster images from active HTML/SVG uploads (`artifacts.problem.picture`); guarded empty `file.Kind` on unknown artifact IDs; distinguished zero-amount import lines (`"The amount is zero."`); capped category names at 120 runes and rejected exact duplicate rules.
+- **Layout, links & history (`S4-17`..`S4-19`, `S4-30`..`S4-32`, `S1-25`):** Renamed colliding `#opening`/`#edit` IDs; extended sticky drawer footer bottom mask in `design/buttonrow.go`; linked Category `"Used by"` workflows to `/studio?view=workflows&open=<id>`; promoted stale Notifications History severity to match live feed urgency; tightened top-bar spacing below `24rem` so `320px` stays single-row.
+
 ## 2026-12-26 — Stress-test Pass E1: Squad 4 Critical/High/Medium fixes & HAND-01..03
 
 Fixed all 15 Squad 4 Critical/High/Medium and `HAND-01`..`HAND-03` defects across Settings, Design, Shell, Rules, Studio, Activity, Notifications, and Imports:

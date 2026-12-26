@@ -100,6 +100,7 @@ func TestButtonRowRules(t *testing.T) {
 	css := strings.ReplaceAll(page.CSS, " ", "")
 	for _, want := range []string{
 		"[data-button-row]>*",
+		`[role="dialog"][data-form-room]form[data-form-sticky]>[data-form-actions="true"]`,
 		"[data-aside]:has(+:not([data-aside]))",
 		`[data-notice]>[aria-hidden]~[data-placement]:not([data-placement="trailing"])`,
 		"padding-inline-start:0",

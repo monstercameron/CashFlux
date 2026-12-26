@@ -66,6 +66,9 @@ func doubtText(ctx context.Context, line documents.Line) string {
 }
 
 func problemText(ctx context.Context, line documents.Line) string {
+	if line.Problem == documents.UnreadableAmount && line.Amount != nil && line.Amount.IsZero() {
+		return i18n.T(ctx, "web.documents.line.bad.amountZero")
+	}
 	return i18n.T(ctx, "web.documents.line.bad."+string(line.Problem), i18n.Str("currency", line.Currency))
 }
 

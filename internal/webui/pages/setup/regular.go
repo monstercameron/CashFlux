@@ -81,12 +81,22 @@ type regularQuestions struct {
 }
 
 func (q regularQuestions) fields(m *validate.TypedForm[regularDraft]) []widgets.FormField[regularDraft] {
+	dayField := widgets.Field{Name: "nextDue", Label: kit.Msg(q.copy + ".day"), Required: true}
+	if q.copy == "web.setup.bills" && !q.page.Today.IsZero() {
+		today := q.page.Today.Format(time.DateOnly)
+		dayField.Validate = func(value string, _ func(string) string) kit.Text {
+			if value != "" && value < today {
+				return kit.Msg("web.setup.bills.pastDue")
+			}
+			return kit.Text{}
+		}
+	}
 	out := []widgets.FormField[regularDraft]{
 		design.TextInput(m, widgets.Field{Name: "name", Label: kit.Msg("web.setup.what"), Placeholder: kit.Msg(q.copy + ".namePh"), Required: true},
 			func(d regularDraft) string { return d.Name }, func(d *regularDraft, v string) { d.Name = v }),
 		design.AmountInput(m, widgets.Field{Name: "amount", Label: kit.Msg(q.copy + ".amount"), Help: kit.Msg(q.copy + ".amountHelp"), Required: true},
 			func(d regularDraft) *money.Money { return d.Amount }, func(d *regularDraft, v *money.Money) { d.Amount = v }, q.currency),
-		design.DayInput(m, widgets.Field{Name: "nextDue", Label: kit.Msg(q.copy + ".day"), Required: true},
+		design.DayInput(m, dayField,
 			func(d regularDraft) time.Time { return d.Next }, func(d *regularDraft, v time.Time) { d.Next = v }),
 		alwaysChoiceInput(m, widgets.Field{Name: "cadence", Label: kit.Msg("web.setup.often"), Required: true},
 			func(d regularDraft) string { return d.Every }, func(d *regularDraft, v string) { d.Every = v }, q.rhythms),

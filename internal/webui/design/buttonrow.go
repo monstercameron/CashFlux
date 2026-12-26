@@ -57,8 +57,15 @@ func buttonRow(buttons ...h.Item) h.Node {
 
 // buttonRowRules are for the rows that a widget draws: the buttons of a form and of a notice.
 func buttonRowRules() []css.GlobalRule {
-	const formRow = "[data-form-room] form > div:has(> button[type=\"submit\"])"
+	const (
+		formRow    = "[data-form-room] form > div:has(> button[type=\"submit\"])"
+		drawerDock = `[role="dialog"] [data-form-room] form[data-form-sticky] > [data-form-actions="true"]`
+		ringPad    = "max(var(--fw-space-xs), var(--w-ring, var(--fw-space-2xs)))"
+	)
 	return []css.GlobalRule{
+		css.Global(css.LayerWhen, drawerDock,
+			css.Decls("inset-block-end: calc(-1 * "+ringPad+"); background: var(--fw-bg); padding-inline: var(--fw-space-xs); padding-block-end: calc(var(--fw-space-sm) + "+ringPad+"); margin-inline: calc(-1 * var(--fw-space-xs)); margin-block-end: calc(-1 * "+ringPad+")"),
+			css.Media(ds.Short, css.Decls("padding-inline: 0; padding-block-end: 0; margin-inline: 0; margin-block-end: 0"))),
 		css.Global(css.LayerWhen, "[data-button-row] > *", css.Container(slimRow, css.Decls("flex: 1 1 auto"))),
 		css.Global(css.LayerWhen, "[data-button-row] > * > button", css.Container(slimRow, css.Decls("inline-size: 100%"))),
 		// Keep a More menu compact and aligned left when it wraps below the primary buttons on phones.

@@ -93,6 +93,7 @@ var Copy = i18n.Catalog{
 		"web.setup.bills.save":       "Add bill",
 		"web.setup.bills.saved":      "Bill added",
 		"web.setup.bills.more":       "Add another bill",
+		"web.setup.bills.pastDue":    "Choose today or a coming date.",
 
 		"web.setup.every.daily":         "Every day",
 		"web.setup.every.weekly":        "Every week",
@@ -137,7 +138,7 @@ var Copy = i18n.Catalog{
 		"web.setup.sample.own":          "Start with your own",
 		"web.setup.sample.stay":         "Keep looking around",
 		"web.setup.sample.gone":         "Sample household removed",
-		"web.setup.sample.gone.onlyNow": "Sample household removed. You can only undo it from this message.",
+		"web.setup.sample.gone.onlyNow": "Sample household removed",
 		"web.setup.viewer.title":        "Somebody else sets this up",
 		"web.setup.viewer.text":         "Your access is view-only. Ask the owner of this household to add what is missing.",
 	},

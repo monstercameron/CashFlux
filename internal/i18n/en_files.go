@@ -13,6 +13,7 @@ var filesKeys = Catalog{
 	"artifacts.problem.tooLarge":     "This file is larger than %d MB.",
 	"artifacts.problem.unnamed":      "This file has no name.",
 	"artifacts.problem.type":         "Files that can run as a page, such as HTML and SVG, cannot be added.",
+	"artifacts.problem.picture":      "This picture is damaged or cannot be read.",
 	"artifacts.problem.noRoom":       "There is no room left on this device. Free some space and try again.",
 	"artifacts.problem.noRoomFor":    "There is no room for this file on this device. It needs %d MB more. Free some space and try again.",
 	"artifacts.problem.name":         "Give the file a name.",
