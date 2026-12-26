@@ -77,12 +77,15 @@ func (p *page) month(ctx context.Context, first goals.Proposal) h.Node {
 		}
 		return design.AmountText(first.Total.Amount)
 	}
+	savedAmount := rx.New("")
 	words := []i18n.Arg{with("amount", design.AmountText(first.Free.Amount)), with("lacking", design.AmountText(first.Lacking.Amount))}
 	return stacked(ctx, said(ctx, kit.Msg(monthKey(first), words...)), func(ctx context.Context) h.Node {
 		return design.Editor(ctx, design.EditorOpts[monthDraft]{
 			Initial: start, Close: p.close,
 			SaveLabel: kit.Fn(func(t *rx.Track) string { return i18n.T(ctx, "web.goals.month.save", with("amount", total(t))) }),
-			Saved:     kit.Fn(func(t *rx.Track) string { return i18n.T(ctx, "web.goals.month.done", with("amount", total(t))) }),
+			Saved: kit.Fn(func(t *rx.Track) string {
+				return i18n.T(ctx, "web.goals.month.done", with("amount", savedAmount.Get(t)))
+			}),
 			Save: func(ctx context.Context, d monthDraft) (kernel.Receipt, error) {
 				ready := now.Peek()
 				if ready.of != d.key() { // saved before the kernel had answered
@@ -94,7 +97,11 @@ func (p *page) month(ctx context.Context, first goals.Proposal) h.Node {
 				if len(ready.Problems) > 0 {
 					return kernel.Receipt{}, &kernel.InvalidError{Problems: ready.Problems}
 				}
-				return p.area.SetAsideAll(ctx, ready.Plan)
+				receipt, err := p.area.SetAsideAll(ctx, ready.Plan)
+				if err == nil {
+					savedAmount.Set(design.AmountText(ready.Total.Amount))
+				}
+				return receipt, err
 			},
 			Fields: func(m *validate.TypedForm[monthDraft]) []widgets.FormField[monthDraft] {
 				rx.WatchSync(ctx, func(t *rx.Track) { draft.Set(m.Value(t)) })

@@ -87,7 +87,12 @@ func planFields(model *validate.TypedForm[planning.PlanDraft], form planning.Pla
 			func(line *validate.TypedForm[planning.Once]) []widgets.FormField[planning.Once] {
 				return onceFields(line, form.Currency)
 			},
-			design.EntriesOpts[planning.Once]{Add: kit.Msg("web.planning.form.once.add")}),
+			design.EntriesOpts[planning.Once]{
+				Add: kit.Msg("web.planning.form.once.add"),
+				RemoveLabel: func(ctx context.Context, number int) string {
+					return i18n.T(ctx, "web.planning.form.once.remove", i18n.Int("number", number))
+				},
+			}),
 	}
 	return append(fields, design.Fold(kit.Msg("web.planning.form.rates"),
 		design.PercentInput(model, field("growth", "growth"), func(d draft) *int { return d.Growth }, func(d *draft, v *int) { d.Growth = v }),

@@ -71,6 +71,7 @@ type Row struct {
 	Actions      []widgets.Action
 	ActionLabels []kit.Text
 	Menu         []widgets.MenuEntry
+	MenuLabel    kit.Text
 	Switch       *Switch
 	OnMenu       func(id string)
 	// compact keeps the buttons beside the title on a phone too. Those with an icon show only that.

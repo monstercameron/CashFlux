@@ -197,7 +197,11 @@ func (v *mover) fields(ctx context.Context, m *validate.TypedForm[move], sources
 		out = append(out, v.sourceField(ctx, m, sources))
 	}
 	how := options("move.", once, always)
-	how[0].Label = kit.Msg("web.budgets.move.once", i18n.Str("from", design.Day(ctx, v.asked.day, v.plan.kernel.Today())))
+	fromDay := v.asked.day
+	if !v.every() && !v.line.From.IsZero() {
+		fromDay = v.line.From
+	}
+	how[0].Label = kit.Msg("web.budgets.move.once", i18n.Str("from", design.Day(ctx, fromDay, v.plan.kernel.Today())))
 	return append(out, design.ChoiceInput(m, label("for"), func(d move) string { return d.For }, func(d *move, s string) { d.For = s }, how))
 }
 
@@ -252,16 +256,20 @@ func (v *mover) sourceRow(ctx context.Context, m *validate.TypedForm[move], firs
 				return s
 			}
 		}
-		return first
+		out := first
+		out.Gives, out.After = money.Zero(first.Free.Currency), first.Free
+		return out
 	}
 	text := func(t *rx.Track) string {
 		s := info(t)
+		d := v.liveDraft.Get(t)
+		entering := v.every() || d.Amount != nil && d.Amount.IsPositive()
 		switch {
 		case !canGive && s.Kept.IsPositive():
 			return i18n.T(ctx, "web.budgets.move.keptBills", i18n.Str("amount", design.AmountText(s.Kept)))
 		case !canGive:
 			return i18n.T(ctx, "web.budgets.move.nothingFree")
-		case checked.Get(t) && s.Gives.IsPositive():
+		case entering && checked.Get(t) && s.Gives.IsPositive():
 			return i18n.T(ctx, "web.budgets.move.rowGives",
 				i18n.Str("gives", design.AmountText(s.Gives)),
 				i18n.Str("left", design.AmountText(s.After)))
@@ -269,7 +277,8 @@ func (v *mover) sourceRow(ctx context.Context, m *validate.TypedForm[move], firs
 		return i18n.T(ctx, "web.budgets.move.rowFree", i18n.Str("amount", design.AmountText(s.Free)))
 	}
 	active := func(t *rx.Track) bool {
-		return checked.Get(t) && info(t).Gives.IsPositive()
+		d := v.liveDraft.Get(t)
+		return (v.every() || d.Amount != nil && d.Amount.IsPositive()) && checked.Get(t) && info(t).Gives.IsPositive()
 	}
 	box := kit.Checkbox(ctx, kit.CheckboxOpts{
 		Common:  kit.Common{ID: "from-" + first.ID, Size: kit.SizeSm, Disabled: func(*rx.Track) bool { return !canGive }},
@@ -317,6 +326,10 @@ func (v *mover) says(ctx context.Context, d move) ([]design.Sentence, error) {
 	}
 	offer, err := v.offer(ctx, d)
 	if err != nil {
+		v.mu.Lock()
+		v.shown, v.of = budgets.CoverOffer{}, move{}
+		v.mu.Unlock()
+		v.live.Set(budgets.CoverOffer{})
 		return nil, err
 	}
 	v.mu.Lock()

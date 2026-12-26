@@ -122,10 +122,14 @@ type asked struct {
 
 func (p *plan) asked(t *rx.Track) asked {
 	view := p.view(t)
-	out := asked{panel: panelIn(func(word string) string { return p.rc.Query(t, word) }), day: view.From, member: view.MemberID}
+	day, today := view.From, p.kernel.Today()
+	if !today.Before(view.From) && !today.After(view.To) {
+		day = today
+	}
+	out := asked{panel: panelIn(func(word string) string { return p.rc.Query(t, word) }), day: day, member: view.MemberID}
 	page, _ := p.data.Get(t)
 	for _, line := range page.Budgets {
-		if line.ID == out.panel.id {
+		if line.ID == out.panel.id && (out.day.Before(line.From) || out.day.After(line.To)) {
 			out.day = line.From
 		}
 	}

@@ -117,7 +117,6 @@ func (r *retiring) saving(a assumed) func(context.Context) (kernel.Receipt, erro
 // sheet tries assumptions and offers to save them.
 func (r *retiring) sheet(ctx context.Context, value rx.Getter[planning.Retirement]) h.Node {
 	currency := value(rx.Untracked()).Now.Amount.Currency
-	problem := design.Use(ctx).Problem
 	return design.Worksheet(ctx, design.WorksheetOpts[assumed]{
 		Fields: func(model *validate.TypedForm[assumed]) []widgets.FormField[assumed] {
 			r.draft = model
@@ -131,7 +130,8 @@ func (r *retiring) sheet(ctx context.Context, value rx.Getter[planning.Retiremen
 			}
 			asked := draft.stamped(saved.Stamp)
 			if _, err := r.area.Retirement(ctx, &asked); errors.Is(err, kernel.ErrInvalid) {
-				return []design.Sentence{say("old.wrong", design.Word("problem", problem(err)))}, nil
+				r.tried.Set(nil)
+				return nil, err
 			}
 			r.tried.Set(&asked)
 			return nil, nil

@@ -22,8 +22,9 @@ import (
 // plan is the view of the plan while it is shown.
 type plan struct {
 	*debts
-	data *design.Data[debt.Page]
-	do   *design.Command
+	data    *design.Data[debt.Page]
+	do      *design.Command
+	invalid *rx.Signal[bool]
 
 	extraMu      sync.Mutex
 	pendingExtra *money.Money
@@ -76,7 +77,7 @@ func (p *plan) goBack() {
 }
 
 func (d *debts) plan(ctx context.Context) h.Node {
-	p := &plan{debts: d, data: design.ReadBy(ctx, asked(d.rc), d.area.Page), do: design.NewCommand(ctx)}
+	p := &plan{debts: d, data: design.ReadBy(ctx, asked(d.rc), d.area.Page), do: design.NewCommand(ctx), invalid: rx.New(false)}
 	language := i18n.Locale(ctx)
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		_ = language(t)

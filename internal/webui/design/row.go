@@ -251,8 +251,14 @@ func actionOpts(ctx context.Context, first widgets.Action, now rx.Getter[widgets
 }
 
 func rowMenu(ctx context.Context, item rx.Read[Row], onOpen func(open bool)) h.Node {
+	label := kit.Fn(func(t *rx.Track) string {
+		if own := item.Get(t).MenuLabel; !own.Zero() {
+			return own.Getter(ctx)(t)
+		}
+		return i18n.T(ctx, "web.row.more", i18n.Str("name", item.Get(t).Title))
+	})
 	return dotsLazy(ctx, widgets.MenuOpts{
-		Common: kit.Common{AriaLabel: nameText(ctx, item, "web.row.more")},
+		Common: kit.Common{AriaLabel: label},
 		OnSelect: func(id string) {
 			if choose := item.Peek().OnMenu; choose != nil {
 				choose(id)

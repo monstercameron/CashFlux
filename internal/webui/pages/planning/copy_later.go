@@ -77,6 +77,7 @@ var laterCopy = map[string]string{
 	"web.planning.form.by":             "By how much",
 	"web.planning.form.once":           "Once",
 	"web.planning.form.once.add":       "Add an amount",
+	"web.planning.form.once.remove":    "Remove line {number}",
 	"web.planning.form.once.name":      "What for",
 	"web.planning.form.once.way":       "Direction",
 	"web.planning.form.once.in":        "Comes in",

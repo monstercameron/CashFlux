@@ -1,3 +1,9 @@
+## 2026-12-26 — Stress-test Pass C: Squad 2 money, validation, drawer UX, and WCAG fixes
+
+Fixed all confirmed Squad 2 and `HAND-04` defects across Budgets, Goals, Allocate, Debt, Planning, and Events:
+- **Money & state integrity (`S2-01`, `S2-03`, `S2-04`, `S2-06`, `S2-12`):** Anchored live-month Budgets `Move money` and `Cover all` on `page.Today` so weekly donor budgets use the current week; snapshotted saved Goals `Set aside` totals for the confirmation toast; tracked invalid amounts (`51,67`) on Debt and Allocate to block acting on stale values; stopped `setCurrency` from mutating raw minor units on Add budget USD→JPY switches; cleared stale `Cover all` offers on error.
+- **Drawers, worksheets & accessibility (`S2-05`, `S2-07`..`S2-09`, `S2-13`..`S2-20`, `HAND-04`):** Handled `NoRate`/`NoMinimum`/`NoExchange` Debt drawer alerts with `"drawer-"` prefixed IDs and skipped empty `Descriptions`; keyed Debt `WhatIf` on stop amounts so slider captions refresh live; kept Allocate `"Save as my own"` inside the dirty drawer; added `design.GuardDirty` on Events `Choose payments` and Budgets `Plan next month`; surfaced `aria-invalid="true"` errors on Planning Retirement & Purchase; scoped Budgets attention IDs with `ActionLabel` (`design.Attention.ActionLabel`); disambiguated Allocate transfer row menus (`design.Row.MenuLabel`); numbered Year plan `"Remove line"` buttons; added fallback title on `/events?choose=bogus`; avoided flagging optional `name` when category is missing on Add budget; fixed `<= 0` Move money row text and identical Retirement range endpoints.
+
 ## 2026-12-26 — Stress-test Pass B: Squad 1 critical WASM panic, money validation, review wrap, calendars, and polish
 
 Fixed all confirmed Squad 1 defects across Bills & recurring, Transactions, Accounts, To-do, and Home:

@@ -21,10 +21,11 @@ import (
 
 // Attention is one thing that needs a decision, with the action that settles it.
 type Attention struct {
-	ID     string
-	Tone   Tone // Watch or Bad
-	Text   Sentence
-	Action widgets.Action // without a Label there is no button
+	ID          string
+	Tone        Tone // Watch or Bad
+	Text        Sentence
+	Action      widgets.Action // without a Label there is no button
+	ActionLabel kit.Text       // optional record-specific aria-label for Action
 }
 
 // Opening is what a page says first.
@@ -222,7 +223,7 @@ func attentions(entries rx.Getter[[]Attention]) h.Node {
 		func(_ context.Context, item rx.Read[Attention], _ rx.Read[int]) h.Node {
 			return h.Li(h.Key(func(t *rx.Track) string {
 				a := item.Get(t)
-				return fmt.Sprint(a.Tone, a.Action.Label.Zero(), actionShape(a.Action))
+				return fmt.Sprint(a.Tone, a.Action.Label.Zero(), a.ActionLabel.Zero(), actionShape(a.Action))
 			}, func(ctx context.Context, _ string) h.Node {
 				return attention(ctx, item)
 			}))
@@ -262,5 +263,18 @@ func attention(ctx context.Context, item rx.Read[Attention]) h.Node {
 			click()
 		}
 	}
-	return h.Div(append(line, smallButton(ctx, action))...)
+	if first.ActionLabel.Zero() {
+		return h.Div(append(line, smallButton(ctx, action))...)
+	}
+	btn := kit.ButtonOpts{
+		Common: kit.Common{ID: action.ID, Size: kit.SizeSm, Disabled: action.Disabled, Attrs: action.Attrs},
+		Label:  action.Label, Icon: action.Icon, Leading: action.Leading, Variant: action.Variant, Href: action.Href, Busy: action.Busy, OnClick: action.OnClick,
+	}
+	btn.AriaLabel = kit.Fn(func(t *rx.Track) string {
+		if label := item.Get(t).ActionLabel; !label.Zero() {
+			return label.Getter(ctx)(t)
+		}
+		return item.Get(t).Action.Label.Getter(ctx)(t)
+	})
+	return h.Div(append(line, Button(ctx, btn))...)
 }

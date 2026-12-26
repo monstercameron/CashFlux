@@ -67,12 +67,13 @@ type page struct {
 	// than the one somebody wanted to share out.
 	trial   *trial
 	changed *rx.Signal[bool]
+	wrong   *rx.Signal[bool]
 }
 
 // Page returns the page on the allocation area.
 func Page(area allocation.API, debts Debts) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
-		p := &page{area: area, debts: debts, rc: rc, do: design.NewCommand(ctx), changed: rx.New(false)}
+		p := &page{area: area, debts: debts, rc: rc, do: design.NewCommand(ctx), changed: rx.New(false), wrong: rx.New(false)}
 		p.data = design.ReadBy(ctx, p.look, p.read)
 		p.trial = p.tries(ctx)
 		// Whoever changes the question has seen that the split is another one.

@@ -53,11 +53,11 @@ func (p *page) amountField(ctx context.Context, now rx.Getter[sheet], code strin
 		}
 		return text
 	}
-	draft, wrong := rx.New(asked(rx.Untracked())), rx.New(false)
+	draft := rx.New(asked(rx.Untracked()))
 	typed := rx.Debounce(ctx, afterTyping, func() {
 		text := draft.Peek()
 		amount, ok := parse(text, code)
-		wrong.Set(!ok && strings.TrimSpace(text) != "")
+		p.wrong.Set(!ok && strings.TrimSpace(text) != "")
 		if ok {
 			p.put(map[string]string{amountKey: written(amount)})
 		}
@@ -70,7 +70,7 @@ func (p *page) amountField(ctx context.Context, now rx.Getter[sheet], code strin
 		if !ok || !typedOK || there != here {
 			draft.Set(text)
 		}
-		wrong.Set(!ok && text != "")
+		p.wrong.Set(!ok && text != "")
 	})
 	// An empty field is one that somebody is about to fill. Left empty, it shows the amount again.
 	left := h.OnBlur(func(h.Event) {
@@ -91,7 +91,11 @@ func (p *page) amountField(ctx context.Context, now rx.Getter[sheet], code strin
 			return kit.CurrencyField(ctx, kit.CurrencyFieldOpts{
 				Common: kit.Common{ID: "amount", Description: kit.Fn(free), Attrs: []h.Item{left}}, Label: kit.Msg("web.allocate.amount"),
 				Draft: draft, Currency: code, Scale: uint8(min(max(currency.Decimals(code), 0), 255)),
-				Invalid: wrong.Get, Error: kit.Msg("web.allocate.amount.wrong"), OnInput: func(string) { typed() },
+				Invalid: p.wrong.Get, Error: kit.Msg("web.allocate.amount.wrong"), OnInput: func(text string) {
+					_, ok := parse(text, code)
+					p.wrong.Set(!ok && strings.TrimSpace(text) != "")
+					typed()
+				},
 			})
 		},
 		func(context.Context) h.Node {
@@ -106,7 +110,7 @@ func (p *page) amountField(ctx context.Context, now rx.Getter[sheet], code strin
 				}
 				return h.Div(design.Button(ctx, kit.ButtonOpts{
 					Common: kit.Common{ID: "use-free", Size: kit.SizeSm}, Label: kit.Fn(label), Variant: kit.Outline,
-					OnClick: func() { p.put(map[string]string{amountKey: ""}) },
+					OnClick: func() { p.wrong.Set(false); p.put(map[string]string{amountKey: ""}) },
 				}))
 			})
 		},

@@ -128,15 +128,20 @@ func (p *page) ownMix(_ context.Context, now rx.Getter[allocation.RulesForm], cu
 }
 
 func (p *page) nameMix(ctx context.Context, currentWeights func() allocation.Weights) h.Node {
-	id, name, missing := kernel.NewID(), rx.New(""), rx.New(false)
+	id, name, missing := rx.New(kernel.NewID()), rx.New(""), rx.New(false)
 	save := func() {
 		typed := strings.TrimSpace(name.Peek())
 		missing.Set(typed == "")
 		if typed == "" {
 			return
 		}
-		mix := allocation.Mix{ID: id, Name: typed, Weights: currentWeights()}
-		p.run(kit.Msg("web.allocate.own.saved", i18n.Str("mix", typed)), p.close, func(ctx context.Context) (kernel.Receipt, error) { return p.area.AddMix(ctx, mix) })
+		mix := allocation.Mix{ID: id.Peek(), Name: typed, Weights: currentWeights()}
+		reset := func() {
+			name.Set("")
+			missing.Set(false)
+			id.Set(kernel.NewID())
+		}
+		p.run(kit.Msg("web.allocate.own.saved", i18n.Str("mix", typed)), reset, func(ctx context.Context) (kernel.Receipt, error) { return p.area.AddMix(ctx, mix) })
 	}
 	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {

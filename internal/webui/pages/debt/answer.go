@@ -22,7 +22,7 @@ func opening(ctx context.Context, page debt.Page) *design.Opening {
 	if page.CanEdit {
 		for _, concern := range page.Concerns {
 			if concern.Kind == debt.Grows {
-				out.Attention = append(out.Attention, attention(ctx, concern, nil))
+				out.Attention = append(out.Attention, attention(ctx, concern, nil, ""))
 			}
 		}
 	}
@@ -115,11 +115,12 @@ func moreText(ctx context.Context, more *debt.Handover) string {
 
 // attention is one concern with the way to settle it. more is given in the drawer of the debt only: at
 // the top of the page it would come and go while another amount is tried, and move what is below it.
-func attention(ctx context.Context, c debt.Concern, more *debt.Handover) design.Attention {
+// prefix separates drawer alert IDs from page alert IDs so both can be open at once.
+func attention(ctx context.Context, c debt.Concern, more *debt.Handover, prefix string) design.Attention {
 	name := design.Word("debt", c.Debt)
-	out := design.Attention{ID: string(c.Kind) + "-" + c.AccountID, Tone: design.Watch}
+	out := design.Attention{ID: prefix + string(c.Kind) + "-" + c.AccountID, Tone: design.Watch}
 	act := func(what, href string) widgets.Action {
-		return widgets.Action{ID: what, Label: kit.Msg("web.debt.act." + what), Href: href}
+		return widgets.Action{ID: prefix + what + "-" + c.AccountID, Label: kit.Msg("web.debt.act." + what), Href: href}
 	}
 	switch c.Kind {
 	case debt.Grows:
@@ -132,6 +133,15 @@ func attention(ctx context.Context, c debt.Concern, more *debt.Handover) design.
 	case debt.WrongBalance:
 		out.Text = design.Say("web.debt.need.wrong", name, design.Word("amount", design.Whole(c.Amount)))
 		out.Action = act("balance", confirmHref(c.AccountID))
+	case debt.NoRate:
+		out.Text = design.Say("web.debt.need.noRate", name)
+		out.Action = act("rate", editHref(c.AccountID))
+	case debt.NoMinimum:
+		out.Text = design.Say("web.debt.need.noMinimum", name)
+		out.Action = act("minimum", editHref(c.AccountID))
+	case debt.NoExchange:
+		out.Text = design.Say("web.debt.need.noExchange", name, design.Word("currency", c.Currency))
+		out.Action = act("exchange", ratesHref)
 	}
 	return out
 }

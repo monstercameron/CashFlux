@@ -63,6 +63,9 @@ func drawer(ctx context.Context, rc *router.Context, area events.API, data *desi
 			case strings.HasPrefix(key, choose):
 				return kit.Fn(func(t *rx.Track) string {
 					now, _ := loaded.Get(t)
+					if now.all.Event.Name == "" {
+						return i18n.T(ctx, "web.events.proposed")
+					}
 					return i18n.T(ctx, "web.events.choose.title", i18n.Str("event", now.all.Event.Name))
 				})
 			case key == design.OpenNew:

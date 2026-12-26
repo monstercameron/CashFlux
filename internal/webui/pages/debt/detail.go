@@ -109,7 +109,7 @@ func (d *debts) record(ctx context.Context, do *design.Command, now rx.Getter[de
 			var out []design.Attention
 			if is.CanEdit {
 				for _, concern := range now(t).Concerns {
-					out = append(out, attention(ctx, concern, now(t).More))
+					out = append(out, attention(ctx, concern, now(t).More, "drawer-"))
 				}
 			}
 			return out
@@ -187,6 +187,9 @@ func figures(ctx context.Context, now rx.Getter[debt.Detail]) h.Node {
 		var items []widgets.Description
 		for _, f := range facts(rx.Untracked()) {
 			items = append(items, widgets.Description{Term: kit.Msg("web.debt.one." + f.key), Value: kit.Lit(f.value)})
+		}
+		if len(items) == 0 {
+			return h.Fragment()
 		}
 		return widgets.Descriptions(ctx, widgets.DescriptionsOpts{Items: items, Inline: true})
 	})

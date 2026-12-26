@@ -48,8 +48,11 @@ type planner struct {
 	// rest are the rows that can get what the others leave; none without a known income.
 	rest []kit.Option
 	// without are the categories no budget counts.
-	without []kit.Option
-	draft   planDraft
+	without    []kit.Option
+	draft      planDraft
+	startDraft planDraft
+	draftSig   *rx.Signal[planDraft]
+	saved      *rx.Signal[bool]
 	// typed are the amounts somebody typed, by row. An emptied field is nil: it stays empty, and
 	// the plan goes on without it.
 	typed *rx.Signal[map[string]*money.Money]
@@ -88,6 +91,13 @@ func (p *plan) planning(ctx context.Context, open record) h.Node {
 			v.draft.Give = append(v.draft.Give, row.ID)
 		}
 	}
+	v.startDraft = v.draft
+	v.startDraft.Give = slices.Clone(v.draft.Give)
+	v.draftSig = rx.NewEqual(v.draft, func(a, b planDraft) bool { return reflect.DeepEqual(a, b) })
+	v.saved = rx.New(false)
+	design.GuardDirty(ctx, func(t *rx.Track) bool {
+		return !v.saved.Get(t) && (len(v.typed.Get(t)) > 0 || !reflect.DeepEqual(v.draftSig.Get(t), v.startDraft))
+	})
 	v.ask = rx.New(v.wanted(nil))
 	v.shown = design.ReadBy(ctx, v.ask.Get, func(ctx context.Context, ask *budgets.PlanAsk) (proposed, error) {
 		found, err := p.area.Proposal(ctx, *ask)
@@ -144,6 +154,8 @@ func (v *planner) wanted(typed map[string]*money.Money) *budgets.PlanAsk {
 func (v *planner) tried(draft planDraft) {
 	if !reflect.DeepEqual(draft, v.draft) {
 		v.draft = draft
+		v.draftSig.Set(draft)
+		v.saved.Set(false)
 		v.ask.Set(v.wanted(v.typed.Peek()))
 	}
 }
@@ -151,6 +163,7 @@ func (v *planner) tried(draft planDraft) {
 func (v *planner) typedIn(id string, amount *money.Money) {
 	typed := maps.Clone(v.typed.Peek())
 	typed[id] = amount
+	v.saved.Set(false)
 	v.typed.Set(typed)
 	v.ask.Set(v.wanted(typed))
 }
@@ -277,7 +290,7 @@ func (v *planner) saveFooter(ctx context.Context, now rx.Getter[proposed], summa
 			v.do.Run(design.RunOpts{
 				Do:   func(ctx context.Context) (kernel.Receipt, error) { return v.plan.area.SavePlan(ctx, plan.Plan) },
 				Done: kit.Lit(i18n.Plural(ctx, "web.budgets.next.saved", float64(count), i18n.Int("count", count), i18n.Str("month", design.Month(plan.Month)))),
-				Then: func(kernel.Receipt) { v.plan.close() },
+				Then: func(kernel.Receipt) { v.saved.Set(true); v.plan.close() },
 			})
 		},
 	})

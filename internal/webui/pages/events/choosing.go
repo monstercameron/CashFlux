@@ -40,6 +40,7 @@ type choosing struct {
 	pressed *rx.Signal[map[string]bool]
 	// changed are the payments nothing was saved for, because somebody changed them meanwhile.
 	changed *rx.Signal[[]string]
+	saved   *rx.Signal[bool]
 	cost    *design.Data[cost]
 }
 
@@ -54,7 +55,15 @@ func choose(ctx context.Context, area events.API, id string, today time.Time, no
 		ctx: ctx, area: area, id: id, now: now, today: today, close: close, do: design.NewCommand(ctx),
 		pressed: rx.NewEqual(map[string]bool{}, maps.Equal[map[string]bool, map[string]bool]),
 		changed: rx.NewEqual([]string(nil), slices.Equal[[]string]),
+		saved:   rx.New(false),
 	}
+	design.GuardDirty(ctx, func(t *rx.Track) bool {
+		if c.saved.Get(t) {
+			return false
+		}
+		take, leave := c.choice(t)
+		return len(take)+len(leave) > 0
+	})
 	const between = "\n"
 	c.cost = design.ReadBy(ctx, func(t *rx.Track) string { return strings.Join(c.ticked(t), between) }, func(ctx context.Context, joined string) (cost, error) {
 		var ids []string
@@ -94,6 +103,7 @@ func (c *choosing) ticked(t *rx.Track) []string {
 }
 
 func (c *choosing) tick(on bool, ids ...string) {
+	c.saved.Set(false)
 	next := maps.Clone(c.pressed.Peek())
 	for _, id := range ids {
 		next[id] = on
@@ -301,6 +311,7 @@ func (c *choosing) run() {
 		Then: func(kernel.Receipt) {
 			c.changed.Set(changed)
 			if len(changed) == 0 {
+				c.saved.Set(true)
 				c.close()
 			}
 		},

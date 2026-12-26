@@ -64,7 +64,7 @@ func (p *page) dock(ctx context.Context) design.DockOpts {
 		},
 		Main: widgets.Action{
 			ID:       "share",
-			Disabled: func(t *rx.Track) bool { return !now(t).CanShare || now(t).look != p.look(t) },
+			Disabled: func(t *rx.Track) bool { return !now(t).CanShare || now(t).look != p.look(t) || p.wrong.Get(t) },
 			Busy:     p.do.IsBusy,
 			Label: kit.Fn(func(t *rx.Track) string {
 				if now(t).Amount == nil {
@@ -74,7 +74,7 @@ func (p *page) dock(ctx context.Context) design.DockOpts {
 			}),
 			OnClick: func() {
 				s := now(rx.Untracked())
-				if s.Amount == nil {
+				if s.Amount == nil || p.wrong.Peek() {
 					return
 				}
 				p.changed.Set(false)

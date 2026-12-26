@@ -5,6 +5,7 @@ package allocate
 import (
 	"context"
 	"net/url"
+	"slices"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -49,6 +50,9 @@ func (p *page) waitingRow(ctx context.Context, s sheet, w allocation.Waiting) de
 	place := i18n.Str("place", w.Name)
 	row.Actions = []widgets.Action{{ID: "enter", Label: kit.Msg("web.allocate.wait.enter"), Variant: kit.Ghost, Href: "/accounts?" + form.Encode()}}
 	row.ActionLabels = []kit.Text{kit.Msg("web.allocate.wait.enter.label", place)}
+	if slices.ContainsFunc(s.listed(), func(p allocation.Place) bool { return p.Name == w.Name }) {
+		row.MenuLabel = kit.Msg("web.allocate.wait.more", place)
+	}
 	row.Menu = []widgets.MenuEntry{
 		{ID: "done", Label: kit.Msg("web.allocate.wait.done"), OnSelect: func() {
 			p.run(kit.Msg("web.allocate.wait.doneSaid", place), nil, func(ctx context.Context) (kernel.Receipt, error) { return p.area.Transferred(ctx, w.ID, w.Stamp) })

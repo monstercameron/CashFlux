@@ -123,10 +123,12 @@ func (in saved) record(tx *kernel.Tx, d Draft, before domain.Budget) (domain.Bud
 	if b.Name == "" {
 		b.Name = in.categoryName(b.CategoryID, category)
 	}
-	if b.Name == "" {
+	if b.Name == "" && (b.CategoryID != "" || len(b.TrackedTags) > 0) {
 		problems.Add("name", ProblemName)
-	} else if other, taken := in.formulaNameTaken(b); taken && !in.lenient {
-		problems.Add("formulaName", ProblemFormulaName, other)
+	} else if b.Name != "" {
+		if other, taken := in.formulaNameTaken(b); taken && !in.lenient {
+			problems.Add("formulaName", ProblemFormulaName, other)
+		}
 	}
 	if err := setOwner(tx, &problems, &b, d.OwnerID); err != nil {
 		return b, nil, err

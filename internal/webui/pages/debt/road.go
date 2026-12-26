@@ -103,15 +103,27 @@ func longestTitle(ctx context.Context, plan debt.Plan) string {
 	return longest
 }
 
+// stopsKey identifies the slider stop and chosen amounts so WhatIf refreshes when stops change
+// without remounting the typed amount input beside it.
+func stopsKey(plan debt.Plan) string {
+	var b strings.Builder
+	b.WriteString(decimal(plan.Chosen.Extra))
+	for _, s := range plan.Stops {
+		b.WriteByte(',')
+		b.WriteString(decimal(s.Extra))
+	}
+	return b.String()
+}
+
 // trying is the slider with what it does, a field for any other amount, and what to do with the
 // plan that is tried.
 func (p *plan) trying(ctx context.Context, page rx.Getter[debt.Page], now rx.Getter[debt.Plan], place *rx.Signal[float64], shown rx.Getter[debt.Stop]) h.Node {
-	return h.Key(func(t *rx.Track) int { return len(now(t).Stops) }, func(ctx context.Context, stops int) h.Node {
-		return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
-			func(ctx context.Context) h.Node {
-				return design.Tries(ctx, func(context.Context) h.Node { return p.other(now) }, func(ctx context.Context) h.Node {
+	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
+		func(ctx context.Context) h.Node {
+			return design.Tries(ctx, func(context.Context) h.Node { return p.other(now) }, func(ctx context.Context) h.Node {
+				return h.Key(func(t *rx.Track) string { return stopsKey(now(t)) }, func(ctx context.Context, _ string) h.Node {
 					return design.WhatIf(ctx, design.WhatIfOpts{
-						ID: "extra", Value: place, Stops: stops,
+						ID: "extra", Value: place, Stops: len(now(rx.Untracked()).Stops),
 						Label: kit.Fn(func(t *rx.Track) string {
 							return i18n.T(ctx, "web.debt.more.slider", i18n.Str("minimums", design.AmountText(now(t).Minimums)))
 						}),
@@ -119,16 +131,17 @@ func (p *plan) trying(ctx context.Context, page rx.Getter[debt.Page], now rx.Get
 						Says:   func(t *rx.Track) []design.Sentence { return []design.Sentence{outcome(ctx, shown(t))} },
 						Settled: func(at int) {
 							if offered := now(rx.Untracked()).Stops; at >= 0 && at < len(offered) {
+								p.invalid.Set(false)
 								p.clearExtra(0)
 								p.try(extraKey, decimal(offered[at].Extra))
 							}
 						},
 					})
 				})
-			},
-			func(context.Context) h.Node { return p.keep(page) },
-		}})
-	})
+			})
+		},
+		func(context.Context) h.Node { return p.keep(page) },
+	}})
 }
 
 // other takes any amount, and is empty while there is nothing extra. One below zero is put back to the
@@ -151,6 +164,7 @@ func (p *plan) other(now rx.Getter[debt.Plan]) h.Node {
 			askedMu.Unlock()
 		}
 		show := func(extra money.Money) {
+			p.invalid.Set(false)
 			minor.Set(extra.Amount)
 			setAsked(extra)
 			if extra.IsZero() {
@@ -188,28 +202,42 @@ func (p *plan) other(now rx.Getter[debt.Plan]) h.Node {
 			}
 		})
 		decimals := currency.Decimals(code)
-		return kit.CurrencyField(ctx, kit.CurrencyFieldOpts{
-			Common: kit.Common{ID: "amount", Attrs: []h.Item{kit.Msg("web.debt.more.such").Attr(ctx, "placeholder")}},
-			Label:  kit.Msg("web.debt.more.other", i18n.Str("currency", currency.Symbol(code))), Value: minor, Draft: draft, Currency: code, Scale: uint8(min(max(decimals, 0), 255)),
-			OnInput: func(text string) {
-				trimmed := strings.TrimSpace(text)
-				if trimmed == "" {
-					ask(money.Zero(code))
-					return
-				}
-				if parsed, ok := parseTypedExtra(trimmed, decimals); ok {
-					ask(money.New(parsed, code))
-				}
-			},
-			OnChange: func(typed int64) {
-				if typed < 0 {
-					p.clearExtra(0)
-					show(now(rx.Untracked()).Chosen.Extra)
-					return
-				}
-				ask(money.New(typed, code))
-			},
-		})
+		return p.otherField(ctx, now, code, decimals, minor, draft, show, ask)
+	})
+}
+
+func (p *plan) otherField(ctx context.Context, now rx.Getter[debt.Plan], code string, decimals int, minor *rx.Signal[int64], draft *rx.Signal[string], show, ask func(money.Money)) h.Node {
+	return kit.CurrencyField(ctx, kit.CurrencyFieldOpts{
+		Common: kit.Common{ID: "amount", Attrs: []h.Item{kit.Msg("web.debt.more.such").Attr(ctx, "placeholder")}},
+		Label:  kit.Msg("web.debt.more.other", i18n.Str("currency", currency.Symbol(code))), Value: minor, Draft: draft, Currency: code, Scale: uint8(min(max(decimals, 0), 255)),
+		Invalid: p.invalid.Get, Error: kit.Msg("web.debt.more.wrong"),
+		OnInput: func(text string) {
+			trimmed := strings.TrimSpace(text)
+			if trimmed == "" {
+				p.invalid.Set(false)
+				ask(money.Zero(code))
+				return
+			}
+			if parsed, ok := parseTypedExtra(trimmed, decimals); ok {
+				p.invalid.Set(false)
+				ask(money.New(parsed, code))
+				return
+			}
+			p.invalid.Set(true)
+			p.clearExtra(0)
+		},
+		OnChange: func(typed int64) {
+			if typed < 0 {
+				p.invalid.Set(false)
+				p.clearExtra(0)
+				show(now(rx.Untracked()).Chosen.Extra)
+				return
+			}
+			if p.invalid.Peek() {
+				return
+			}
+			ask(money.New(typed, code))
+		},
 	})
 }
 
@@ -245,7 +273,7 @@ func (p *plan) keep(page rx.Getter[debt.Page]) h.Node {
 		}}
 		if page(rx.Untracked()).CanEdit {
 			items = append([]func(context.Context) h.Node{func(ctx context.Context) h.Node {
-				return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "keep"}, Label: kit.Msg("web.debt.keep"), Busy: p.do.IsBusy, OnClick: p.save})
+				return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "keep", Disabled: p.invalid.Get}, Label: kit.Msg("web.debt.keep"), Busy: p.do.IsBusy, OnClick: p.save})
 			}}, items...)
 		}
 		return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Items: items})
@@ -253,6 +281,9 @@ func (p *plan) keep(page rx.Getter[debt.Page]) h.Node {
 }
 
 func (p *plan) save() {
+	if p.invalid.Peek() {
+		return
+	}
 	plan := p.data.Peek().Plan
 	if plan == nil {
 		return

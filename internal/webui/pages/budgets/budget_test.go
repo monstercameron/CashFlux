@@ -178,7 +178,7 @@ func TestMoveMoney(t *testing.T) {
 	app, api := household(t)
 	spare(t, app)
 	s := open(t, app, api, "/budgets?month=2026-02")
-	s.Press("button", "Move money")
+	s.Press("button", "Move money to Food")
 	s.WaitFor("what the other budget gives", has(s, "gives $38, $12 left", "All covered. $38 moves now."))
 	s.Press("checkbox", "Car")
 	s.WaitFor("the free amount", has(s, "$50 free"))

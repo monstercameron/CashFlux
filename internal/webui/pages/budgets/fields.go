@@ -206,12 +206,7 @@ func (f budgetForm) whose(m *validate.TypedForm[draft], adds bool) []widgets.For
 	}
 	if adds && len(f.Currencies) > 1 {
 		setCurrency := func(d *draft, v string) {
-			if d.Amount.Currency = v; d.Limit != nil {
-				d.Limit = &money.Money{Amount: d.Limit.Amount, Currency: v}
-			}
-			if d.Target.Amount.Currency != "" {
-				d.Target.Amount.Currency = v
-			}
+			d.Amount.Currency = v
 		}
 		if len(f.Currencies) > 4 {
 			out = append(out, selectInput(m, field("currency", "currency"), currencyOf, setCurrency, words(f.Currencies)))

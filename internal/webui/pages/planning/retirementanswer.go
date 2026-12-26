@@ -34,13 +34,13 @@ func (r *retiring) suggested(ctx context.Context, v planning.Retirement) []widge
 func lasting(v planning.Retirement) []design.Sentence {
 	year := design.Word("year", strconv.Itoa(*v.Used.Year))
 	if v.State == planning.RetirementNoSpending {
-		if v.Lower == nil {
+		if v.Lower == nil || whole(v.Lower.End) == whole(v.End) {
 			return []design.Sentence{say("old", year, figure("amount", v.End, design.Plain)), say("old.noSpending")}
 		}
 		return []design.Sentence{say("old.range", year, figure("low", v.Lower.End, design.Plain), figure("amount", v.End, design.Plain)), say("old.noSpending")}
 	}
 	spending := amount("spending", *v.Used.Spent)
-	if v.Lower == nil {
+	if v.Lower == nil || whole(v.Lower.End) == whole(v.End) {
 		return []design.Sentence{lastingYears(v, year), say("old.then", amount("amount", v.End), spending)}
 	}
 	return []design.Sentence{lastingYears(v, year), say("old.then.range", amount("low", v.Lower.End), amount("amount", v.End), spending)}

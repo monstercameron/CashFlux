@@ -208,12 +208,20 @@ func (p *plan) need(ctx context.Context, c budgets.Concern, page budgets.Page) (
 		design.Word("budget", c.Budget), design.Figure("amount", design.AmountText(c.Amount), design.Plain),
 		design.Word("day", design.Day(ctx, c.Day, page.Today)), design.Word("month", design.Month(c.Day)), design.Word("currencies", joinWords(ctx, c.Missing)),
 	}
-	act := func(key string, href string) {
-		out.Action = widgets.Action{ID: "act-" + string(c.Kind), Label: kit.Msg("web.budgets." + key), Href: href}
+	act := func(key string, href string, aria kit.Text) {
+		id := "act-" + string(c.Kind)
+		if c.BudgetID != "" {
+			id += "-" + c.BudgetID
+		}
+		out.Action = widgets.Action{ID: id, Label: kit.Msg("web.budgets." + key), Href: href}
+		out.ActionLabel = aria
 	}
-	see := func() { act("alert.see", panel{verb: openVerb, id: c.BudgetID}.href()) }
-	move := func(id string) {
-		if act("row.move", panel{verb: coverVerb, id: id}.href()); !page.CanEdit {
+	budgetArg := i18n.Str("budget", c.Budget)
+	see := func() {
+		act("alert.see", panel{verb: openVerb, id: c.BudgetID}.href(), kit.Msg("web.budgets.alert.seeFor", budgetArg))
+	}
+	move := func(id string, aria kit.Text) {
+		if act("row.move", panel{verb: coverVerb, id: id}.href(), aria); !page.CanEdit {
 			see()
 		}
 	}
@@ -225,46 +233,46 @@ func (p *plan) need(ctx context.Context, c budgets.Concern, page budgets.Page) (
 	switch c.Kind {
 	case budgets.IsOver:
 		out.Tone = design.Bad
-		move(c.BudgetID)
+		move(c.BudgetID, kit.Msg("web.budgets.alert.moveFor", budgetArg))
 		text("over", c.DaysLeft)
 	case budgets.EndsOver:
 		out.Tone = design.Bad
-		move(c.BudgetID)
+		move(c.BudgetID, kit.Msg("web.budgets.alert.moveFor", budgetArg))
 		text("over.last", 0)
 	case budgets.EndedOver:
 		out.Tone = design.Bad
-		move(c.BudgetID)
+		move(c.BudgetID, kit.Msg("web.budgets.alert.moveFor", budgetArg))
 		text("over.past", 0)
 	case budgets.SeveralOver:
 		out.Tone = design.Bad
-		if move(everyID); !page.CanEdit {
-			act("alert.see", panel{verb: openVerb, id: page.Budgets[0].ID}.href()) // the worst comes first
+		if move(everyID, kit.Msg("web.budgets.alert.moveAll")); !page.CanEdit {
+			act("alert.see", panel{verb: openVerb, id: page.Budgets[0].ID}.href(), kit.Msg("web.budgets.alert.seeFor", i18n.Str("budget", page.Budgets[0].Name))) // the worst comes first
 		}
 		text("many", c.Count)
 	case budgets.BillsShort:
-		move(c.BudgetID)
+		move(c.BudgetID, kit.Msg("web.budgets.alert.moveFor", budgetArg))
 		text("bills", 0)
 	case budgets.TooFastNow:
 		see()
 		text("pace", 0)
 	case budgets.RateMissing:
-		act("alert.rate.add", "/settings?view=currencies")
+		act("alert.rate.add", "/settings?view=currencies", kit.Text{})
 		text("rate", c.Count)
 		return out, page.CanEdit
 	case budgets.PlanTooBig:
-		act("alert.replan", panel{verb: openVerb, id: planID}.href())
+		act("alert.replan", panel{verb: openVerb, id: planID}.href(), kit.Text{})
 		text("plan", 0)
 		return out, page.CanEdit
 	case budgets.IncomeLate:
-		act("alert.lower", p.elsewhere("month", page.From.Format("2006-01"), openVerb, adjustID, byKey, strconv.Itoa(c.Hundredths)))
+		act("alert.lower", p.elsewhere("month", page.From.Format("2006-01"), openVerb, adjustID, byKey, strconv.Itoa(c.Hundredths)), kit.Text{})
 		text("income", 0)
 		return out, page.CanEdit && c.Hundredths != 0
 	case budgets.LeftoverWaits:
-		act("alert.decide", p.elsewhere("month", c.Day.Format("2006-01"), openVerb, closeID))
+		act("alert.decide", p.elsewhere("month", c.Day.Format("2006-01"), openVerb, closeID), kit.Text{})
 		text("leftover", 0)
 		return out, page.CanEdit
 	case budgets.FundsShort:
-		act("alert.goals", "/goals")
+		act("alert.goals", "/goals", kit.Text{})
 		text("funds", 0)
 	default:
 		return out, false

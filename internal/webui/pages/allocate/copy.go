@@ -141,6 +141,7 @@ var Copy = i18n.Catalog{
 		"web.allocate.wait.since":            "since {day}",
 		"web.allocate.wait.enter":            "Enter transfer",
 		"web.allocate.wait.enter.label":      "Enter transfer for {place}",
+		"web.allocate.wait.more":             "More for transfer to {place}",
 		"web.allocate.wait.done":             "It is done",
 		"web.allocate.wait.doneSaid":         "Transfer to {place} done",
 		"web.allocate.wait.drop":             "Take it off the list",

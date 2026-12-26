@@ -66,7 +66,18 @@ func (p *planner) wish(ctx context.Context, buy planning.Purchase) h.Node {
 					func(w wish) string { return w.Month }, func(w *wish, v string) { w.Month = v }, monthOptions(buy.Months)),
 			}
 		},
-		Tried: func(w wish) { p.try(viewPurchase, map[string]string{amountKey: decimal(w.Price), monthKey: w.Month}) },
+		Result: func(_ context.Context, w wish) ([]design.Sentence, error) {
+			if w.Price != nil && !w.Price.IsPositive() {
+				return nil, &kernel.InvalidError{Problems: []kernel.Problem{{Field: "price", Code: planning.ProblemAmount}}}
+			}
+			return nil, nil
+		},
+		Tried: func(w wish) {
+			if w.Price != nil && !w.Price.IsPositive() {
+				return
+			}
+			p.try(viewPurchase, map[string]string{amountKey: decimal(w.Price), monthKey: w.Month})
+		},
 	})
 }
 
