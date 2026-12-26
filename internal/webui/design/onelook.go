@@ -108,6 +108,9 @@ func layout() []css.GlobalRule {
 		css.Global(css.LayerWhen, "label:empty", css.Decls("display: none")),
 		css.Global(css.LayerWhen, scope+` [role="group"][data-orientation="horizontal"]`, css.Decls("min-block-size: var(--fw-control-icon)")),
 		css.Global(css.LayerWhen, `:is([data-scope], [data-actions]):empty`, css.Decls("display: none")),
+		css.Global(css.LayerWhen, `[data-subrow]:not(:has([data-scope]:not(:empty), [data-links]))`, css.Decls("display: none")),
+		// Keep scope selects compact in the desktop sub-row instead of stretching to 100% or hidden option widths.
+		css.Global(css.LayerWhen, `[data-opening-head="true"] [data-scope] select`, css.Decls("inline-size: auto; max-inline-size: 100%; field-sizing: content; padding-inline: var(--fw-space-sm)")),
 		// On the narrowest phones the main action is words alone, so that it stays beside the title.
 		css.GlobalMedia(css.LayerWhen, "(max-width: 22.75rem)", `[data-actions] > :is(a, button) > span[aria-hidden="true"]`, css.Decls("display: none")),
 		// On a phone the choices fill their lines, so that both edges of the page stay straight.
@@ -131,8 +134,10 @@ func titleInBar() []css.GlobalRule {
 	)
 	return []css.GlobalRule{
 		css.Global(css.LayerWhen, head, css.Decls("align-items: flex-start; border-block-end: none; padding-block-end: 0")),
-		// Without filters and buttons nothing is left of the head.
-		css.Global(css.LayerWhen, head+`:not(:has([data-scope], [data-actions] > *))`, css.Decls("min-block-size: 0; margin-block-end: calc(-1 * var(--fw-space-lg))")),
+		// Align the actions with the first line of the opening answer.
+		css.Global(css.LayerWhen, head+`[data-opening-head="true"]:has([data-lead]) > [data-actions]`, css.Decls("padding-block-start: "+leadControlOffset)),
+		// Without an answer, links, filters or buttons nothing is left of the head.
+		css.Global(css.LayerWhen, head+`:not(:has([data-lead], [data-links], [data-scope], [data-actions] > *))`, css.Decls("min-block-size: 0; margin-block-end: calc(-1 * var(--fw-space-lg))")),
 		// Tabs share their line with the filters and buttons, which stand at its end. So the tabs stay where they
 		// are when one of them has a button that another has not.
 		// The head keeps its place, because the title takes its own from it, and lets a press through to the tabs.

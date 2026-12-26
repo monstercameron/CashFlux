@@ -315,3 +315,161 @@ func TestSecondActionSitsBeforeMainAndMovesToMenuOnPhones(t *testing.T) {
 		t.Errorf("viewer sees menu created only for second on phone")
 	}
 }
+
+// Desktop unified header places the opening answer top-left, only actions top-right, and scope +
+// quiet opening links in a sub-row below, while attention stays below the header.
+func TestUnifiedDesktopOpeningHeader(t *testing.T) {
+	window := observers.NewMocks()
+	window.SetMediaQuery("(min-width: "+ds.Value("--fw-bp-split")+")", true)
+	now := rx.New[*design.Opening](nil)
+	clicked, scopeMounts, mainMounts := 0, 0, 0
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Page(observers.WithMocks(ctx, window), design.PageOpts{
+			Title: kit.Msg("t.title"),
+			Scope: func(context.Context) h.Node {
+				return h.Button(h.Type("button"), h.OnMount(func(context.Context, *h.ElRef) { scopeMounts++ }), h.T("Everyone"))
+			},
+			Main: &widgets.Action{
+				ID: "add", Label: kit.Lit("Add"), OnClick: func() { clicked++ },
+				Attrs: []h.Item{h.OnMount(func(context.Context, *h.ElRef) { mainMounts++ })},
+			},
+			Opening: now.Get,
+		})
+	})
+
+	if got := s.QueryAll(`header[data-opening-head="true"]`); len(got) != 1 {
+		t.Fatalf("expected header[data-opening-head=true], got %d", len(got))
+	}
+	scopeBefore := s.QueryAll("header [data-subrow] [data-scope] button")
+	actionsBefore := s.QueryAll("header [data-actions] button")
+	if len(scopeBefore) != 1 || len(actionsBefore) != 1 {
+		t.Fatalf("controls missing while opening is nil: scope=%d actions=%d", len(scopeBefore), len(actionsBefore))
+	}
+	if len(s.QueryAll("header [data-actions] [data-scope]")) != 0 {
+		t.Error("scope must not sit inside actions")
+	}
+	if len(s.QueryAll("header [data-lead], [data-answer], header [data-links]")) != 0 {
+		t.Error("answer or links rendered while opening is nil")
+	}
+	s.User.Click(actionsBefore[0])
+	if clicked != 1 {
+		t.Errorf("main action not interactive while opening is nil: clicked=%d", clicked)
+	}
+
+	now.Set(&design.Opening{
+		Answer: []design.Sentence{overspent("Food")},
+		Links:  []widgets.Action{{ID: "look", Label: kit.Lit("2 things to look at"), Href: "?open=look"}},
+		Attention: []design.Attention{{
+			ID: "fix-food", Tone: design.Bad, Text: overspent("Food"),
+			Action: widgets.Action{Label: kit.Msg("t.move")},
+		}},
+	})
+	s.Flush()
+
+	if len(s.QueryAll("header [data-lead] [data-answer]")) != 1 {
+		t.Error("opening answer not inside desktop header lead")
+	}
+	if len(s.QueryAll("header [data-lead] a")) != 0 {
+		t.Error("opening links must sit in the sub-row, not inside lead")
+	}
+	if len(s.QueryAll("header [data-subrow] [data-links] a")) != 1 {
+		t.Error("opening links not inside desktop header sub-row")
+	}
+	if len(s.QueryAll("header #fix-food")) != 0 || len(s.QueryAll("[data-page] ul #fix-food")) != 1 {
+		t.Error("attention must render below the desktop header, not inside it")
+	}
+	var order []string
+	for _, part := range s.QueryAll("header h1, header [data-lead], header [data-actions], header [data-subrow]") {
+		name := "h1"
+		for _, kind := range []string{"lead", "actions", "subrow"} {
+			if _, ok := part.Attr("data-" + kind); ok {
+				name = kind
+			}
+		}
+		order = append(order, name)
+	}
+	if !slices.Equal(order, []string{"h1", "lead", "actions", "subrow"}) {
+		t.Errorf("desktop header order = %v, want [h1 lead actions subrow]", order)
+	}
+	if scopeMounts != 1 || mainMounts != 1 {
+		t.Errorf("scope/main remounted when opening arrived: scope=%d main=%d", scopeMounts, mainMounts)
+	}
+
+	now.Set(nil)
+	s.Flush()
+	if len(s.QueryAll("header [data-lead], header [data-links]")) != 0 {
+		t.Error("lead or links still rendered after opening returned to nil")
+	}
+	if len(s.QueryAll("header [data-subrow] [data-scope] button")) != 1 || len(s.QueryAll("header [data-actions] button")) != 1 {
+		t.Error("scope or actions vanished when opening returned to nil")
+	}
+	if scopeMounts != 1 || mainMounts != 1 {
+		t.Errorf("scope/main remounted when opening returned to nil: scope=%d main=%d", scopeMounts, mainMounts)
+	}
+}
+
+// Narrow windows keep the stacked mobile order and place the opening below the header.
+func TestNarrowOpeningHeaderAndTabbedExclusion(t *testing.T) {
+	window := observers.NewMocks()
+	split := "(min-width: " + ds.Value("--fw-bp-split") + ")"
+	window.SetMediaQuery(split, false)
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Page(observers.WithMocks(ctx, window), design.PageOpts{
+			Title:   kit.Msg("t.title"),
+			Scope:   func(context.Context) h.Node { return h.Span(h.T("filters")) },
+			Main:    &widgets.Action{Label: kit.Lit("Add"), Href: "?open=new"},
+			Opening: rx.Const(&design.Opening{Answer: []design.Sentence{overspent("Rent")}}),
+		})
+	})
+	if len(s.QueryAll(`header[data-opening-head="false"]`)) != 1 {
+		t.Fatal("expected header[data-opening-head=false] on narrow window")
+	}
+	if len(s.QueryAll("header [data-subrow], header [data-lead], header [data-answer]")) != 0 {
+		t.Error("narrow header must not include desktop unified parts")
+	}
+	if len(s.QueryAll("[data-page] [data-answer]")) != 1 {
+		t.Error("narrow page missing opening answer below header")
+	}
+
+	// Resizing to desktop moves the opening into the header without duplicating controls.
+	window.SetMediaQuery(split, true)
+	s.Flush()
+	if len(s.QueryAll("header [data-lead] [data-answer]")) != 1 || len(s.QueryAll("[data-answer]")) != 1 {
+		t.Errorf("after resize to desktop: header=%d total=%d", len(s.QueryAll("header [data-lead] [data-answer]")), len(s.QueryAll("[data-answer]")))
+	}
+	if len(s.QueryAll("[data-scope]")) != 1 || len(s.QueryAll("[data-actions]")) != 1 {
+		t.Errorf("after resize to desktop: scope=%d actions=%d", len(s.QueryAll("[data-scope]")), len(s.QueryAll("[data-actions]")))
+	}
+
+	// A unified opening header with no scope, actions or links omits subrow and actions.
+	bare := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Page(observers.WithMocks(ctx, window), design.PageOpts{
+			Title:   kit.Msg("t.title"),
+			Opening: rx.Const(&design.Opening{Answer: []design.Sentence{overspent("Travel")}}),
+		})
+	})
+	if len(bare.QueryAll("header [data-lead] [data-answer]")) != 1 {
+		t.Error("bare unified header missing opening answer")
+	}
+	if len(bare.QueryAll("[data-subrow], [data-scope], [data-actions]")) != 0 {
+		t.Error("bare unified header rendered empty subrow or actions")
+	}
+
+	// Tabbed pages keep their existing header and answer inside the open tabpanel.
+	tabAt := rx.New("a")
+	tabbed := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Page(observers.WithMocks(ctx, window), design.PageOpts{
+			Title:   kit.Msg("t.title"),
+			Opening: rx.Const(&design.Opening{Answer: []design.Sentence{overspent("Food")}}),
+			Tabs: &widgets.TabsOpts{Value: tabAt, Tabs: []widgets.Tab{
+				{ID: "a", Label: kit.Lit("A"), Body: func(context.Context) h.Node { return h.P(h.T("body")) }},
+			}},
+		})
+	})
+	if len(tabbed.QueryAll("header[data-opening-head]")) != 0 {
+		t.Error("tabbed page must not use unified opening header")
+	}
+	if len(tabbed.QueryAll(`[role="tabpanel"][data-active="true"] [data-answer]`)) != 1 {
+		t.Error("tabbed page opening must remain in active tabpanel")
+	}
+}

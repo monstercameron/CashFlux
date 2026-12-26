@@ -84,11 +84,27 @@ var (
 	// at the end of the line. All of it is one control high. Two lines in the ink of the area close it, as
 	// at the head of a ledger page.
 	headStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: flex; flex-wrap: wrap; align-items: center; gap: var(--fw-space-sm) var(--fw-space-md); box-sizing: content-box; min-block-size: var(--fw-control-icon); padding-block-end: var(--fw-space-sm); border-block-end: "+titleLine), css.Media(ds.BelowMD, css.Decls("column-gap: var(--fw-space-sm)")))
+		return css.Style(
+			css.Decls("display: flex; flex-wrap: wrap; align-items: center; gap: var(--fw-space-sm) var(--fw-space-md); box-sizing: content-box; min-block-size: var(--fw-control-icon); padding-block-end: var(--fw-space-sm); border-block-end: "+titleLine),
+			css.Media(ds.BelowMD, css.Decls("column-gap: var(--fw-space-sm)")),
+			css.AttrSel(`[data-opening-head="true"]`, css.Decls("column-gap: var(--fw-space-lg)")),
+		)
+	}}
+	// headLeadStyle gives the opening answer enough width beside the actions before wrapping them below.
+	headLeadStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("flex: 1 1 min(100%, var(--fw-size-panel)); min-width: 0"))
+	}}
+	// headSubRowStyle places scope filters and quiet opening links in one calm row below the answer.
+	headSubRowStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("flex: 1 0 100%; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--fw-space-xs) var(--fw-space-md)"))
 	}}
 	// Below the title the scope has a line of its own. Beside it, it breaks before the buttons do.
 	scopeStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--fw-space-xs) var(--fw-space-sm); min-width: 0"), css.Media(roomyHead, css.Decls("flex-basis: var(--fw-size-col-form)")))
+	}}
+	// Inside headSubRowStyle the scope sits compactly beside the opening links.
+	openingScopeStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("flex: 0 1 auto; display: flex; flex-wrap: wrap; align-items: center; gap: var(--fw-space-xs) var(--fw-space-sm); min-width: 0"))
 	}}
 	actionsStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("flex: none; max-width: 100%; display: flex; align-items: center; gap: var(--fw-space-xs); margin-inline-start: auto"))
@@ -132,7 +148,12 @@ func Page(ctx context.Context, o PageOpts) h.Node {
 			}
 		}
 	}
-	items = append(items, head.BindTitle(title), pageHead(ctx, o, title))
+	unified := o.Opening != nil && o.Tabs == nil
+	roomy := rx.Getter[bool](rx.Const(false))
+	if o.Scope != nil || unified {
+		roomy = observers.MatchMedia(ctx, roomyHead)
+	}
+	items = append(items, head.BindTitle(title), pageHead(ctx, o, title, unified, roomy))
 	if o.Step != nil {
 		items = append(items, leadToStep(ctx, o.Step))
 	}
@@ -144,7 +165,13 @@ func Page(ctx context.Context, o PageOpts) h.Node {
 	if o.Tabs != nil {
 		o.Body, o.Opening = tabbed(*o.Tabs, o.Opening), nil
 	}
-	if o.Opening != nil {
+	if unified {
+		now := func(t *rx.Track) Opening { return newest(o.Opening(t)) }
+		items = append(items,
+			h.If(roomy, func(ctx context.Context) h.Node { return openingAttention(ctx, now) }),
+			h.If(func(t *rx.Track) bool { return !roomy(t) }, func(ctx context.Context) h.Node { return opening(ctx, o.Opening) }),
+		)
+	} else if o.Opening != nil {
 		items = append(items, opening(ctx, o.Opening))
 	}
 	if o.Drop != nil {
@@ -210,15 +237,44 @@ func pageSign(ctx context.Context) h.Node {
 	return h.Span(titleSign.Sheet(), h.Aria("hidden", "true"), drawSign(ctx, path, glyph.OnLoad))
 }
 
-func pageHead(ctx context.Context, o PageOpts, title rx.Getter[string]) h.Node {
+func pageHead(ctx context.Context, o PageOpts, title rx.Getter[string], unified bool, roomy rx.Getter[bool]) h.Node {
 	items := []h.Item{headStyle.Sheet(), h.H1(titleStyle.Sheet(), h.ID(kit.Common{}.ElementID(ctx, "title")), h.TabIndex(-1),
 		css.BindProp("--letters", func(t *rx.Track) string { return strconv.Itoa(titleRoom(title(t))) }),
 		css.BindProp("--breaks", func(t *rx.Track) string { return titleBreaks(title(t)) }), pageSign(ctx), h.Text(title))}
+	if unified {
+		items = append(items,
+			h.BindAttr("data-opening-head", func(t *rx.Track) string { return strconv.FormatBool(roomy(t)) }),
+			h.If(roomy, func(ctx context.Context) h.Node { return unifiedHeadParts(ctx, o) }),
+			h.If(func(t *rx.Track) bool { return !roomy(t) }, func(ctx context.Context) h.Node { return classicHeadParts(ctx, o, rx.Const(false)) }),
+		)
+		return h.Header(items...)
+	}
 	// With little room the title shares its line with the buttons, and the scope comes below them.
-	scope := func(ctx context.Context) h.Node { return h.Div(scopeStyle.Sheet(), h.Data("scope", ""), o.Scope(ctx)) }
-	beside := rx.Getter[bool](rx.Const(false))
+	return h.Header(append(items, classicHeadParts(ctx, o, roomy))...)
+}
+
+func unifiedHeadParts(ctx context.Context, o PageOpts) h.Node {
+	now := func(t *rx.Track) Opening { return newest(o.Opening(t)) }
+	items := []h.Item{openingHeadLead(ctx, now, headLeadStyle.Sheet())}
+	if actions := pageActions(ctx, o); len(actions) > 0 {
+		items = append(items, h.Div(append(actions, actionsStyle.Sheet(), h.Data("actions", ""))...))
+	}
 	if o.Scope != nil {
-		beside = observers.MatchMedia(ctx, roomyHead)
+		items = append(items, h.Div(headSubRowStyle.Sheet(), h.Data("subrow", ""),
+			h.Div(openingScopeStyle.Sheet(), h.Data("scope", ""), o.Scope(ctx)),
+			openingLinks(ctx, now)))
+	} else {
+		items = append(items, h.If(func(t *rx.Track) bool { return len(now(t).Links) > 0 }, func(ctx context.Context) h.Node {
+			return h.Div(headSubRowStyle.Sheet(), h.Data("subrow", ""), openingLinks(ctx, now))
+		}))
+	}
+	return h.Fragment(items...)
+}
+
+func classicHeadParts(ctx context.Context, o PageOpts, beside rx.Getter[bool]) h.Node {
+	scope := func(ctx context.Context) h.Node { return h.Div(scopeStyle.Sheet(), h.Data("scope", ""), o.Scope(ctx)) }
+	var items []h.Item
+	if o.Scope != nil {
 		items = append(items, h.If(beside, scope))
 	}
 	if actions := pageActions(ctx, o); len(actions) > 0 {
@@ -227,7 +283,7 @@ func pageHead(ctx context.Context, o PageOpts, title rx.Getter[string]) h.Node {
 	if o.Scope != nil {
 		items = append(items, h.If(func(t *rx.Track) bool { return !beside(t) }, scope))
 	}
-	return h.Header(items...)
+	return h.Fragment(items...)
 }
 
 // pageActions are the menu of the page, an optional second action, and its main action, which comes last.

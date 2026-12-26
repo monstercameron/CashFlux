@@ -44,19 +44,31 @@ type Opening struct {
 	Pending bool
 }
 
-const maxAttention = 3
+const (
+	maxAttention      = 3
+	leadFontSize      = "clamp(1.5rem, 1.1rem + 1.8vw, 2.25rem)"
+	leadLineHeight    = "1.25"
+	leadPendingHeight = "calc(2 * " + leadLineHeight + " * " + leadFontSize + " + var(--fw-space-md) + var(--fw-space-lg))"
+	// leadControlOffset centres one control-high tool against the first line of the opening answer.
+	leadControlOffset = "max(0px, (" + leadLineHeight + " * " + leadFontSize + " - var(--fw-control-icon)) / 2)"
+)
 
 var (
 	openingStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--fw-space-md)"),
-			css.AttrSel(`[data-pending="true"]`, css.Decls("min-block-size: calc(2 * 1.25 * clamp(1.5rem, 1.1rem + 1.8vw, 2.25rem) + var(--fw-space-md) + var(--fw-space-lg)); align-content: start")))
+			css.AttrSel(`[data-pending="true"]`, css.Decls("min-block-size: "+leadPendingHeight+"; align-content: start")))
+	}}
+	// leadGroupStyle holds the opening answer and its quiet links as one top-left block on desktop.
+	leadGroupStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--fw-space-sm); align-content: start"),
+			css.AttrSel(`[data-pending="true"]`, css.Decls("min-block-size: "+leadPendingHeight)))
 	}}
 	answerStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: grid; gap: var(--fw-space-sm); border-radius: var(--fw-radius-sm)"), ds.FocusRing)
 	}}
 	// Two lines at 1280 px and three at 360 px, for a sentence of up to about 75 letters.
 	leadStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("margin: 0; max-width: 40ch; font-family: var(--fw-font-display); font-size: clamp(1.5rem, 1.1rem + 1.8vw, 2.25rem); font-weight: var(--fw-weight-regular); line-height: 1.25; text-wrap: balance; color: var(--fw-fg)"))
+		return css.Style(css.Decls("margin: 0; max-width: 40ch; font-family: var(--fw-font-display); font-size: " + leadFontSize + "; font-weight: var(--fw-weight-regular); line-height: " + leadLineHeight + "; text-wrap: balance; color: var(--fw-fg)"))
 	}}
 	leadNoteStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("margin: 0; max-width: 70ch; font-size: var(--fw-text-lg); line-height: var(--fw-leading-snug, 1.4); text-wrap: pretty; color: var(--fw-fg-soft)"))
@@ -88,34 +100,64 @@ var (
 	}}
 )
 
+func hasLead(o Opening) bool {
+	return len(o.Answer)+len(o.Links) > 0 || o.Pending
+}
+
+func pendingAttr(now rx.Getter[Opening]) h.Item {
+	return h.BindAttr("data-pending", func(t *rx.Track) string { return strconv.FormatBool(now(t).Pending) })
+}
+
+func openingAnswer(ctx context.Context, now rx.Getter[Opening]) h.Node {
+	return h.If(func(t *rx.Track) bool { return len(now(t).Answer) > 0 }, func(ctx context.Context) h.Node {
+		return answer(ctx, func(t *rx.Track) []Sentence { return now(t).Answer })
+	})
+}
+
+func openingLinks(ctx context.Context, now rx.Getter[Opening]) h.Node {
+	return h.If(func(t *rx.Track) bool { return len(now(t).Links) > 0 }, func(context.Context) h.Node {
+		return h.Div(linksStyle.Sheet(), h.Data("links", ""), onScreen(), textLinks(func(t *rx.Track) []widgets.Action { return now(t).Links }))
+	})
+}
+
+// openingHeadLead draws only the opening answer (or loading reservation) for the top row of a
+// unified desktop header; links sit in the sub-row beside the scope filter.
+func openingHeadLead(ctx context.Context, now rx.Getter[Opening], extra ...h.Item) h.Node {
+	return h.If(func(t *rx.Track) bool { return len(now(t).Answer) > 0 || now(t).Pending }, func(ctx context.Context) h.Node {
+		items := append([]h.Item{leadGroupStyle.Sheet(), h.Data("lead", ""), pendingAttr(now)}, extra...)
+		return h.Div(append(items, openingAnswer(ctx, now))...)
+	})
+}
+
+// openingAttention draws only the attention list below a unified desktop page header.
+func openingAttention(ctx context.Context, now rx.Getter[Opening]) h.Node {
+	return h.If(func(t *rx.Track) bool { return len(now(t).Attention) > 0 }, func(ctx context.Context) h.Node {
+		return h.Ul(attentionStyle.Sheet(), kit.Msg("web.attention").Attr(ctx, "aria-label"), attentions(func(t *rx.Track) []Attention {
+			all := now(t).Attention
+			return all[:min(maxAttention, len(all))]
+		}), h.If(func(t *rx.Track) bool { return now(t).More != nil }, func(context.Context) h.Node {
+			return h.Li(attentionMoreStyle.Sheet(), onScreen(), textLinks(func(t *rx.Track) []widgets.Action {
+				if more := now(t).More; more != nil {
+					return []widgets.Action{*more}
+				}
+				return nil
+			}))
+		}))
+	})
+}
+
 // opening draws the parts there are. Each is drawn again only when it changes, so that a change
 // elsewhere does not take the focus from its buttons.
 func opening(ctx context.Context, get rx.Getter[*Opening]) h.Node {
 	now := func(t *rx.Track) Opening { return newest(get(t)) }
 	return h.If(func(t *rx.Track) bool {
 		o := now(t)
-		return len(o.Answer)+len(o.Links)+len(o.Attention) > 0 || o.Pending
+		return hasLead(o) || len(o.Attention) > 0
 	}, func(ctx context.Context) h.Node {
-		return h.Div(openingStyle.Sheet(), h.BindAttr("data-pending", func(t *rx.Track) string { return strconv.FormatBool(now(t).Pending) }),
-			h.If(func(t *rx.Track) bool { return len(now(t).Answer) > 0 }, func(ctx context.Context) h.Node {
-				return answer(ctx, func(t *rx.Track) []Sentence { return now(t).Answer })
-			}),
-			h.If(func(t *rx.Track) bool { return len(now(t).Links) > 0 }, func(context.Context) h.Node {
-				return h.Div(linksStyle.Sheet(), onScreen(), textLinks(func(t *rx.Track) []widgets.Action { return now(t).Links }))
-			}),
-			h.If(func(t *rx.Track) bool { return len(now(t).Attention) > 0 }, func(ctx context.Context) h.Node {
-				return h.Ul(attentionStyle.Sheet(), kit.Msg("web.attention").Attr(ctx, "aria-label"), attentions(func(t *rx.Track) []Attention {
-					all := now(t).Attention
-					return all[:min(maxAttention, len(all))]
-				}), h.If(func(t *rx.Track) bool { return now(t).More != nil }, func(context.Context) h.Node {
-					return h.Li(attentionMoreStyle.Sheet(), onScreen(), textLinks(func(t *rx.Track) []widgets.Action {
-						if more := now(t).More; more != nil {
-							return []widgets.Action{*more}
-						}
-						return nil
-					}))
-				}))
-			}))
+		return h.Div(openingStyle.Sheet(), pendingAttr(now),
+			openingAnswer(ctx, now),
+			openingLinks(ctx, now),
+			openingAttention(ctx, now))
 	})
 }
 
