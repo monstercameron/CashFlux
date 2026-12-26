@@ -115,7 +115,7 @@ func (p *page) readPerson(ctx context.Context, now rx.Getter[household.PersonDet
 	money := func(t *rx.Track) []widgets.Description { return moneyRows(ctx, now(t), page.Today) }
 	fields := func(t *rx.Track) []widgets.Description { return ownFields(ctx, now(t)) }
 	o := design.RecordOpts{
-		Answer:  func(t *rx.Track) []design.Sentence { return personSays(now(t)) },
+		Answer:  func(t *rx.Track) []design.Sentence { return personSays(ctx, now(t)) },
 		Actions: []widgets.Action{{ID: "record-transactions", Label: kit.Msg("web.household.transactions"), Href: "/transactions?member=" + url.QueryEscape(first.ID)}},
 		More:    p.personMenu(first, page),
 		Sections: []design.Section{
@@ -145,7 +145,7 @@ func (p *page) readPerson(ctx context.Context, now rx.Getter[household.PersonDet
 }
 
 // personSays is what a person has and what is still to settle with them.
-func personSays(d household.PersonDetails) []design.Sentence {
+func personSays(ctx context.Context, d household.PersonDetails) []design.Sentence {
 	key := map[household.Standing]string{
 		household.IsEven: "web.household.person.has", household.Owes: "web.household.person.owes",
 		household.Owed: "web.household.person.owed", household.Mixed: "web.household.person.several",
@@ -156,7 +156,7 @@ func personSays(d household.PersonDetails) []design.Sentence {
 	}
 	out := []design.Sentence{design.Say(key, words...)}
 	if len(d.Worth.Missing) > 0 {
-		out = append(out, design.Say("web.household.person.partial", design.Word("currencies", strings.Join(d.Worth.Missing, ", "))))
+		out = append(out, design.Say("web.household.person.partial", design.Word("currencies", strings.Join(d.Worth.Missing, i18n.T(ctx, "web.household.sep")))))
 	}
 	return out
 }

@@ -114,7 +114,7 @@ func TestSuggestions(t *testing.T) {
 	s.WaitFor("the message", has(s, "To-do added"))
 	s.WaitFor("the rest", has(s, "Suggested for you 1"))
 	s.WaitFor("the added one to go", func() bool { return len(s.QueryAll(`[data-group="suggested"] [role="group"] button`)) == 2 })
-	s.Press("button", "Not now")
+	s.Press("button", "Not now: Update the balance of Rainy day")
 	s.WaitFor("the message", has(s, "Hidden for 30 days"))
 	s.WaitFor("the list to stand alone", lacks(s, "Suggested for you"))
 }
@@ -261,4 +261,25 @@ func TestSuggestionsFailureRetryAndUnmount(t *testing.T) {
 		close(api.gate)
 		s.Flush()
 	})
+}
+
+func TestCalendarHasNoDuplicateMonthID(t *testing.T) {
+	app, api := household(t, task("Renew the pass", due(9)))
+	s := open(t, app, api, "/todo?view=calendar&day=2026-03-27")
+	s.WaitFor("back to month button", has(s, "Show the whole month"))
+	if n := len(s.QueryAll(`#month`)); n > 1 {
+		t.Fatalf("found %d elements with id=\"month\", want at most 1", n)
+	}
+}
+
+func TestViewerCannotOpenFormDrawers(t *testing.T) {
+	app, api := household(t, task("Pay the bill", due(0)))
+	app.Identity.Become(domain.RoleViewer)
+	for _, addr := range []string{"/todo?open=new", "/todo?edit=pay", "/todo?open=checklist"} {
+		s := open(t, app, api, addr)
+		s.WaitFor("viewer notice", has(s, "You can look at to-dos here, but not change them."))
+		if len(s.QueryAll(`[role="dialog"] button[type="submit"]`)) > 0 {
+			t.Errorf("%s: viewer saw a submit button", addr)
+		}
+	}
 }

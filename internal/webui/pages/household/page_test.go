@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/GoWebFrameWerks/testkit"
+
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/household"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -182,7 +184,17 @@ func TestSettleUp(t *testing.T) {
 	}
 	s.WaitFor("the payments", func() bool { return open() > 1 })
 	for left := open(); left > 0; left = open() {
-		s.Press("button", "Mark as paid")
+		var pay *testkit.TestEl
+		for _, b := range s.QueryAll("button") {
+			if strings.TrimSpace(b.Text()) == "Mark as paid" {
+				pay = b
+				break
+			}
+		}
+		if pay == nil {
+			t.Fatal("no Mark as paid button")
+		}
+		s.User.Click(pay)
 		s.WaitFor("one payment fewer", func() bool { return open() < left })
 	}
 	s.WaitFor("the answer", has(s, "Nobody owes anybody."))
@@ -190,7 +202,17 @@ func TestSettleUp(t *testing.T) {
 
 func TestPayAPart(t *testing.T) {
 	s := open(t, page.Example(), "/household?view=split")
-	s.Press("button", "Other amount")
+	var other *testkit.TestEl
+	s.WaitFor("other amount button", func() bool {
+		for _, b := range s.QueryAll("button") {
+			if strings.TrimSpace(b.Text()) == "Other amount" {
+				other = b
+				return true
+			}
+		}
+		return false
+	})
+	s.User.Click(other)
 	s.Fill("Amount", "99999999")
 	s.Press("button", "Save payment")
 	s.WaitFor("too much to be refused", func() bool { return len(s.QueryAll(`[aria-invalid="true"]`)) == 1 })
@@ -294,4 +316,15 @@ func (c *conflicting) CostForm(ctx context.Context, id string) (household.CostFo
 func (c *conflicting) EditCost(context.Context, household.CostEdit) (kernel.Receipt, error) {
 	c.saved.Store(true)
 	return kernel.Receipt{}, kernel.ErrConflict
+}
+
+func TestViewerBlockedFromFormDrawers(t *testing.T) {
+	area := fixed{page.Example(), func(now *household.Page) { now.CanEdit, now.CanManage, now.CanSplit = false, false, false }}
+	for _, addr := range []string{"/household?view=split&open=new", "/household?edit=phone", "/household?open=new", "/household?remove=theo"} {
+		s := open(t, area, addr)
+		s.WaitFor("viewer notice", has(s, "You can look here, but not make this change."))
+		if len(s.QueryAll(`[role="dialog"] button[type="submit"]`)) > 0 {
+			t.Errorf("%s: viewer saw a submit button", addr)
+		}
+	}
 }

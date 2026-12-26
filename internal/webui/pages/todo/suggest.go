@@ -70,6 +70,9 @@ func (p *todo) suggestion(ctx context.Context, s tasks.Suggestion) design.Row {
 				return p.area.DismissSuggestion(ctx, s.Key)
 			}})
 		}},
+	}, ActionLabels: []kit.Text{
+		kit.Msg("web.todo.suggest.add.for", i18n.Str("title", title)),
+		kit.Msg("web.todo.suggest.later.for", i18n.Str("title", title)),
 	}}
 }
 

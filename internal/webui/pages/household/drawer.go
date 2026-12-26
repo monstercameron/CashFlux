@@ -173,6 +173,7 @@ func (p *page) drawer(ctx context.Context) h.Node {
 }
 
 func (p *page) drawn(ctx context.Context, loaded record) h.Node {
+	now := p.data.Peek()
 	switch at := loaded.panel; {
 	case errors.Is(loaded.err, kernel.ErrNotFound):
 		return design.Gone(ctx, p.close)
@@ -181,6 +182,10 @@ func (p *page) drawn(ctx context.Context, loaded record) h.Node {
 			Tone: widgets.ToneDanger, Live: true, Title: kit.Msg("web.load.failed"), Text: kit.Lit(design.Use(ctx).Problem(loaded.err)),
 			Actions: []widgets.Action{{ID: "retry", Label: kit.Msg("web.load.retry"), Variant: kit.Secondary, OnClick: p.opened.Reload}},
 		})
+	case (loaded.cost != nil || loaded.debt != nil) && !now.CanEdit:
+		return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneInfo, Text: kit.Msg("web.household.viewer")})
+	case (loaded.person != nil || loaded.leaving != nil) && !now.CanManage:
+		return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneInfo, Text: kit.Msg("web.household.viewer")})
 	case loaded.cost != nil:
 		return p.costForm(ctx, at, *loaded.cost)
 	case loaded.person != nil:

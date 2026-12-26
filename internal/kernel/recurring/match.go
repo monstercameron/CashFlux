@@ -105,7 +105,7 @@ func openDates(tx *kernel.Tx, known dates, names *payeealias.Resolver, items []d
 	if err != nil {
 		return nil, err
 	}
-	today := dateutil.CalendarDayUTC(tx.Now())
+	today := tx.Today()
 	var out []billmatch.Occurrence
 	for _, item := range items {
 		size, err := item.Amount.AbsChecked()
@@ -225,7 +225,7 @@ func goBack(tx *kernel.Tx, known dates, link domain.TxnLink) error {
 	}
 	item = kernelread.ByDay(item)
 	due := dateutil.CalendarDayUTC(link.OccurrenceDate)
-	earliest := dateutil.CalendarDayUTC(tx.Now()).AddDate(0, 0, -matchBefore)
+	earliest := tx.Today().AddDate(0, 0, -matchBefore)
 	if !due.Before(item.NextDue) || due.Before(earliest) || len(item.DueDates(due, due)) == 0 {
 		return nil
 	}

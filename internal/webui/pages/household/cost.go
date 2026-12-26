@@ -68,6 +68,16 @@ func (p *page) filledIn(draft costDraft) costDraft {
 	return draft
 }
 
+// alwaysChoiceInput renders radios for up to four options and a dropdown with no empty placeholder
+// for five or more.
+func alwaysChoiceInput(m costModel, field widgets.Field, get func(costDraft) string, set func(*costDraft, string), opts []kit.Option) costField {
+	if len(opts) <= 4 {
+		return design.ChoiceInput(m, field, get, set, opts)
+	}
+	field.Kind, field.Options = widgets.FieldSelect, opts
+	return design.TextInput(m, field, get, set)
+}
+
 func (p *page) costFields(ctx context.Context, form household.CostForm) func(costModel) []costField {
 	people := make([]kit.Option, len(form.People))
 	for i, person := range form.People {
@@ -81,7 +91,7 @@ func (p *page) costFields(ctx context.Context, form household.CostForm) func(cos
 		out := []costField{
 			design.AmountInput(m, widgets.Field{Name: "amount", Label: kit.Msg("web.household.form.amount"), Help: kit.Msg("web.household.form.amount.help"), Required: true},
 				func(d costDraft) *money.Money { return d.Amount }, func(d *costDraft, v *money.Money) { d.Amount = v }, func(d costDraft) string { return d.Currency }),
-			design.ChoiceInput(m, widgets.Field{Name: "payerId", Label: kit.Msg("web.household.form.payer"), Required: true},
+			alwaysChoiceInput(m, widgets.Field{Name: "payerId", Label: kit.Msg("web.household.form.payer"), Required: true},
 				func(d costDraft) string { return d.PayerID }, func(d *costDraft, v string) { d.PayerID = v }, people),
 			design.ListInput(m, widgets.Field{Name: "sharedBy", Label: kit.Msg("web.household.form.shared"), Required: true},
 				func(d costDraft) []string { return d.SharedBy }, func(d *costDraft, v []string) { d.SharedBy = v }, people),
@@ -135,7 +145,7 @@ func detailFields(m costModel, currencies []string) []costField {
 	for i, code := range currencies {
 		options[i] = kit.Option{Value: code, Label: kit.Lit(code)}
 	}
-	return append(out, design.ChoiceInput(m, widgets.Field{Name: "currency", Label: kit.Msg("web.household.form.currency")},
+	return append(out, alwaysChoiceInput(m, widgets.Field{Name: "currency", Label: kit.Msg("web.household.form.currency")},
 		func(d costDraft) string { return d.Currency }, func(d *costDraft, v string) { d.Currency = v }, options))
 }
 

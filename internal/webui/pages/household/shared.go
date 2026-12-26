@@ -68,9 +68,14 @@ func (p *page) debts(ctx context.Context, debts []household.Debt, canEdit bool) 
 	for i, debt := range debts {
 		rows[i] = design.Row{ID: debt.ID, Title: pays(ctx, debt), Total: &kernel.Total{Amount: debt.Amount}}
 		if canEdit {
+			who := pays(ctx, debt)
 			rows[i].Actions = []widgets.Action{
 				{ID: "paid", Label: kit.Msg("web.household.paid"), Variant: kit.Outline, OnClick: func() { p.markPaid(debt.ID) }},
 				{ID: "other", Label: kit.Msg("web.household.other"), Variant: kit.Ghost, OnClick: func() { p.open(panel{verb: payVerb, id: debt.ID}) }},
+			}
+			rows[i].ActionLabels = []kit.Text{
+				kit.Msg("web.household.paid.for", i18n.Str("who", who)),
+				kit.Msg("web.household.other.for", i18n.Str("who", who)),
 			}
 		}
 	}
@@ -99,6 +104,7 @@ func (p *page) unclear(ctx context.Context, cost household.Entry, now household.
 	}
 	if now.CanEdit {
 		row.Actions = []widgets.Action{{ID: "remove", Label: kit.Msg("web.household.remove"), Variant: kit.Outline, OnClick: func() { p.removeEntry(cost, nil) }}}
+		row.ActionLabels = []kit.Text{kit.Msg("web.household.remove.for", i18n.Str("name", row.Title))}
 	}
 	return row
 }

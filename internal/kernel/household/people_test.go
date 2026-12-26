@@ -449,3 +449,21 @@ func TestTheNextPersonForNewEntries(t *testing.T) {
 		t.Errorf("cleo %+v", p)
 	}
 }
+
+func TestRemovePersonReplacesAllDuplicateOwners(t *testing.T) {
+	h := open(t)
+	kerneltest.Seed(t, h.Fixture, kernel.Accounts, asset("wallet", "ana", usd(0)))
+	kerneltest.Seed(t, h.Fixture, kernel.Transactions, spend("dup", day(time.March, 4), 100, "ben", "ben", "ana"))
+	if _, err := h.RemovePerson(t.Context(), "ben", ""); err != nil {
+		t.Fatal(err)
+	}
+	txns := kerneltest.All(t, h.Fixture, kernel.Transactions)
+	if len(txns) != 1 {
+		t.Fatalf("got %d transactions", len(txns))
+	}
+	for _, owner := range txns[0].Owners() {
+		if owner == "" || owner == "ben" {
+			t.Errorf("unexpected owner %q in %v", owner, txns[0].Owners())
+		}
+	}
+}

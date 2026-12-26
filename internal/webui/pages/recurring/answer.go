@@ -5,6 +5,7 @@ package recurring
 import (
 	"context"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -93,7 +94,7 @@ func answer(ctx context.Context, s sheet) []design.Sentence {
 		out = append(out, design.Say("web.recurring.answer.enough", until, amount(design.AmountText(o.Low.Amount), design.Plain)))
 	}
 	if len(o.Missing) > 0 {
-		out = append(out, design.Say("web.recurring.answer.missing", design.Word("currencies", strings.Join(o.Missing, ", "))))
+		out = append(out, design.Say("web.recurring.answer.missing", design.Word("currencies", strings.Join(o.Missing, i18n.T(ctx, "web.recurring.sep")))))
 	}
 	return out
 }
@@ -115,6 +116,16 @@ func after(key, bill string, parts ...design.Part) design.Sentence {
 		return design.Say(key, parts...)
 	}
 	return design.Say(key+".after", append(parts, design.Word("bill", bill))...)
+}
+
+// missingList returns sorted unique currency codes joined with the localized separator.
+func missingList(ctx context.Context, lists ...[]string) string {
+	all := slices.Concat(lists...)
+	if len(all) == 0 {
+		return ""
+	}
+	slices.Sort(all)
+	return strings.Join(slices.Compact(all), i18n.T(ctx, "web.recurring.sep"))
 }
 
 // onDay writes a day for the middle of a sentence: "tomorrow", "on Monday", "on Dec 28".

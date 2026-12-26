@@ -224,11 +224,14 @@ func (b records) addUp(page *Page) error {
 		if !item.InUse() || item.Year == nil {
 			continue
 		}
-		whole := page.Out.Year.Amount.Amount
+		whole := page.Out.Year
 		if item.Kind == Income {
-			whole = page.In.Year.Amount.Amount
+			whole = page.In.Year
 		}
-		if page.Items[i].Percent, err = recurringview.Percent(item.Year.Amount, whole); err != nil {
+		if len(whole.Missing) > 0 {
+			continue
+		}
+		if page.Items[i].Percent, err = recurringview.Percent(item.Year.Amount, whole.Amount.Amount); err != nil {
 			return err
 		}
 	}

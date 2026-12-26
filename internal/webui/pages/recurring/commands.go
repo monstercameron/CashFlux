@@ -25,8 +25,9 @@ func (p *page) run(ctx context.Context, done, name string, do func(context.Conte
 
 // dueActions are the button of a due date and what else can be done with it. It has a button when
 // somebody should act now; for the others it is in the menu.
-func (p *page) dueActions(ctx context.Context, due recurring.Due) ([]widgets.Action, []widgets.MenuEntry) {
+func (p *page) dueActions(ctx context.Context, due recurring.Due) ([]widgets.Action, []kit.Text, []widgets.MenuEntry) {
 	var actions []widgets.Action
+	var labels []kit.Text
 	var menu []widgets.MenuEntry
 	entry := func(id string, do func()) {
 		menu = append(menu, widgets.MenuEntry{ID: id, Label: kit.Msg("web.recurring.do." + id), OnSelect: do})
@@ -36,6 +37,7 @@ func (p *page) dueActions(ctx context.Context, due recurring.Due) ([]widgets.Act
 		if due.Ask {
 			main.Variant = kit.Outline
 			actions = append(actions, main)
+			labels = append(labels, p.payActionLabel(due))
 		} else {
 			menu = append(menu, widgets.MenuEntry{ID: "pay", Label: main.Label, OnSelect: func() { p.follow(main) }})
 		}
@@ -50,7 +52,21 @@ func (p *page) dueActions(ctx context.Context, due recurring.Due) ([]widgets.Act
 	if due.ItemID != "" {
 		entry("edit", func() { p.open(panel{editVerb, due.ItemID}) })
 	}
-	return actions, menu
+	return actions, labels, menu
+}
+
+// payActionLabel returns the record-specific accessible name matching payAction's visible label.
+func (p *page) payActionLabel(due recurring.Due) kit.Text {
+	key := "web.recurring.do.paid.for"
+	switch {
+	case due.Way == recurring.PayTransfer:
+		key = "web.recurring.do.pay.for"
+	case due.Way == recurring.PayAsk:
+		key = "web.recurring.do.record.for"
+	case isIncome(due):
+		key = "web.recurring.do.arrived.for"
+	}
+	return kit.Msg(key, i18n.Str("name", due.Name))
 }
 
 // follow does what a button would do.

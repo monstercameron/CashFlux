@@ -112,9 +112,15 @@ func (p *todo) fields(ctx context.Context, before tasks.Fields) func(*validate.T
 				func(f tasks.Fields) time.Time { return f.Due }, func(f *tasks.Fields, v time.Time) { f.Due = v }),
 			design.ChoiceInput(m, widgets.Field{Name: "repeat", Label: kit.Msg("web.todo.form.repeat"), Hidden: noDay},
 				func(f tasks.Fields) string { return string(f.Repeat) }, func(f *tasks.Fields, v string) { f.Repeat = tasks.Repeat(v) }, repeats(before.Repeat)),
-			design.ChoiceInput(m, widgets.Field{Name: "remindDays", Label: kit.Msg("web.todo.form.remind"), Hidden: noDay},
+			alwaysChoiceInput(m, widgets.Field{Name: "remindDays", Label: kit.Msg("web.todo.form.remind"), Hidden: noDay},
 				func(f tasks.Fields) string { return strconv.Itoa(f.RemindDays) },
-				func(f *tasks.Fields, v string) { f.RemindDays, _ = strconv.Atoi(v) }, reminders(ctx, before.RemindDays)),
+				func(f *tasks.Fields, v string) {
+					if v == "" {
+						f.RemindDays = 0
+					} else if n, err := strconv.Atoi(v); err == nil {
+						f.RemindDays = n
+					}
+				}, reminders(ctx, before.RemindDays)),
 		}
 		if people := p.people(before.MemberID); len(people) > 2 {
 			out = append(out, design.ChoiceInput(m, widgets.Field{Name: "memberId", Label: kit.Msg("web.todo.form.for")},
@@ -147,11 +153,21 @@ func (p *todo) about(m *validate.TypedForm[tasks.Fields], before tasks.Fields) [
 		return slices.Contains([]string{"", string(tasks.Unlinked), string(tasks.ToReview)}, value("linkKind"))
 	}
 	return []widgets.FormField[tasks.Fields]{
-		design.ChoiceInput(m, widgets.Field{Name: "linkKind", Label: kit.Msg("web.todo.about")},
+		alwaysChoiceInput(m, widgets.Field{Name: "linkKind", Label: kit.Msg("web.todo.about")},
 			func(f tasks.Fields) string { return string(f.LinkKind) }, choose, options),
 		design.PickInput(m, widgets.Field{Name: "linkId", Label: kit.Msg("web.todo.form.which"), Hidden: noRecord},
 			func(f tasks.Fields) string { return f.LinkID }, func(f *tasks.Fields, v string) { f.LinkID = v }, p.targets),
 	}
+}
+
+// alwaysChoiceInput renders radios for up to four options and a dropdown with no empty placeholder
+// for five or more.
+func alwaysChoiceInput(m *validate.TypedForm[tasks.Fields], field widgets.Field, get func(tasks.Fields) string, set func(*tasks.Fields, string), opts []kit.Option) widgets.FormField[tasks.Fields] {
+	if len(opts) <= 4 {
+		return design.ChoiceInput(m, field, get, set, opts)
+	}
+	field.Kind, field.Options = widgets.FieldSelect, opts
+	return design.TextInput(m, field, get, set)
 }
 
 func (p *todo) targets(ctx context.Context, f tasks.Fields) ([]kit.Option, error) {

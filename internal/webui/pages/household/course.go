@@ -58,7 +58,7 @@ func course(ctx context.Context, page rx.Getter[household.Page]) h.Node {
 			if len(missing) == 0 {
 				return nil
 			}
-			return []design.Sentence{design.Say("web.household.course.missing", design.Word("currencies", strings.Join(missing, ", ")))}
+			return []design.Sentence{design.Say("web.household.course.missing", design.Word("currencies", strings.Join(missing, i18n.T(ctx, "web.household.sep"))))}
 		},
 		Picture: design.BandsPicture(design.BandsOpts{
 			Line: func(t *rx.Track) []design.DayAmount {
@@ -89,5 +89,9 @@ func left(ctx context.Context, kept []money.Money) string {
 	case last.IsNegative():
 		key = "web.household.course.over"
 	}
-	return i18n.T(ctx, key, i18n.Str("amount", design.AmountText(last.Abs())))
+	abs, err := last.AbsChecked()
+	if err != nil {
+		return ""
+	}
+	return i18n.T(ctx, key, i18n.Str("amount", design.AmountText(abs)))
 }

@@ -161,7 +161,11 @@ func (b records) found(c recurdiscover.Candidate) (Found, error) {
 		Day: e.AnchorDay, By: e.PostsBy, Count: e.Count, First: e.FirstSeen, Last: e.LastSeen, AccountID: c.AccountID}
 	out.Rhythm = cmp.Or(rhythms[e.Cadence], Rhythm(out.Cadence))
 	if c.Direction == recurdiscover.Out {
-		out.Amount.Amount = -out.Amount.Amount
+		neg, err := out.Amount.NegChecked()
+		if err != nil {
+			return Found{}, err
+		}
+		out.Amount = neg
 	}
 	for _, a := range b.Accounts {
 		if a.ID == c.AccountID {

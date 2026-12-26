@@ -6,6 +6,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/monstercameron/GoWebFrameWerks/a11y"
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/router"
@@ -90,7 +91,7 @@ func (tr *trial) choose(ctx context.Context) h.Node {
 				items = append(items, widgets.MenuEntry{ID: keyOf(due), OnSelect: func() { tr.page.try(due, router.WithScroll(false)) },
 					Label: kit.Msg("web.recurring.try.bill", i18n.Str("name", due.Name), i18n.Str("day", design.Day(ctx, due.Day, s.Today)))})
 			}
-			return design.Menu(ctx, widgets.MenuOpts{Common: kit.Common{ID: "try", Size: kit.SizeSm}, Label: kit.Msg("web.recurring.try"), Variant: kit.Outline, Items: items})
+			return design.Menu(ctx, widgets.MenuOpts{Common: kit.Common{ID: "try", Size: kit.SizeSm}, Label: kit.Msg("web.recurring.try"), Variant: kit.Outline, Placement: a11y.BottomEnd, Items: items})
 		}))
 }
 

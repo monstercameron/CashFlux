@@ -25,7 +25,7 @@ const monthLayout = "2006-01"
 func (p *page) calendar(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {
-			return says(ctx, func(t *rx.Track) []design.Sentence { return stillAhead(s(t)) })
+			return says(ctx, func(t *rx.Track) []design.Sentence { return stillAhead(ctx, s(t)) })
 		},
 		func(ctx context.Context) h.Node {
 			return design.Beside(ctx, func(ctx context.Context) h.Node { return p.month(ctx, s) }, func(ctx context.Context) h.Node { return p.agenda(ctx, s) })
@@ -34,9 +34,13 @@ func (p *page) calendar(ctx context.Context, s rx.Getter[sheet]) h.Node {
 }
 
 // stillAhead is what is left to pay and to come in the month. A month that is over has neither.
-func stillAhead(s sheet) []design.Sentence {
+func stillAhead(ctx context.Context, s sheet) []design.Sentence {
 	a := s.Agenda
+	missing := missingList(ctx, a.ToPay.Missing, a.ToCome.Missing)
 	if a.ToPay.Amount.IsZero() && a.ToCome.Amount.IsZero() {
+		if missing != "" {
+			return []design.Sentence{design.Say("web.recurring.calendar.missing", design.Word("currencies", missing))}
+		}
 		if a.To.Before(s.Today) || len(a.Dues) == 0 {
 			return nil
 		}
@@ -49,9 +53,13 @@ func stillAhead(s sheet) []design.Sentence {
 	case a.ToPay.Amount.IsZero():
 		key = "web.recurring.calendar.comes"
 	}
-	return []design.Sentence{design.Say(key,
+	out := []design.Sentence{design.Say(key,
 		design.Figure("pay", design.AmountText(a.ToPay.Amount), design.Plain), design.Figure("come", design.AmountText(a.ToCome.Amount), design.Plain),
 		design.Word("month", design.Month(a.From)))}
+	if missing != "" {
+		out = append(out, design.Say("web.recurring.calendar.missing", design.Word("currencies", missing)))
+	}
+	return out
 }
 
 // chosenDay is the day in the address, or today.

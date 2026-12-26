@@ -210,7 +210,11 @@ func (b register) groups(items []Item) ([]ItemGroup, error) {
 		if item.Year == nil {
 			return -1
 		}
-		return max(item.Year.Amount, -item.Year.Amount)
+		abs, err := item.Year.AbsChecked()
+		if err != nil {
+			return 1<<63 - 1
+		}
+		return abs.Amount
 	}
 	var out []ItemGroup
 	for _, kind := range kinds {

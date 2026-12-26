@@ -1,15 +1,15 @@
 Magazine        subscription -700 USD monthly next 2026-03-02; month -700 USD, year -8400 USD, 0%; debt ""
-Gym membership  subscription -3000 USD monthly next 2026-03-10; month -3000 USD, year -36000 USD, 1%; debt ""
-Phone           commitment   -4550 USD monthly next 2026-03-18; month -4550 USD, year -54600 USD, 2%; debt ""
-Le Journal      commitment   -999 EUR weekly next 2026-03-20; month -5411 USD, year -64935 USD, 2%; debt ""
+Gym membership  subscription -3000 USD monthly next 2026-03-10; month -3000 USD, year -36000 USD, 0%; debt ""
+Phone           commitment   -4550 USD monthly next 2026-03-18; month -4550 USD, year -54600 USD, 0%; debt ""
+Le Journal      commitment   -999 EUR weekly next 2026-03-20; month -5411 USD, year -64935 USD, 0%; debt ""
 Tokyo Cloud     subscription -1200 JPY monthly next 2026-03-22; month -, year -, 0%; debt ""
-Car payment     debt         -48000 USD monthly next 2026-03-25; month -48000 USD, year -576000 USD, 21%; debt "Car Loan"
+Car payment     debt         -48000 USD monthly next 2026-03-25; month -48000 USD, year -576000 USD, 0%; debt "Car Loan"
 Paycheck        income       240000 USD biweekly next 2026-03-27; month 520000 USD, year 6240000 USD, 100%; debt ""
 Month-end club  subscription -1099 USD monthly next 2026-03-31; month -1099 USD, year -13188 USD, 0%; debt ""
-Rent            commitment   -150000 USD monthly next 2026-04-01; month -150000 USD, year -1800000 USD, 66%; debt ""
-Visa            debt         -3500 USD monthly next 2026-04-05; month -3500 USD, year -42000 USD, 2%; debt "Visa"
-Water           commitment   -8000 USD quarterly next 2026-06-12; month -2667 USD, year -32000 USD, 1%; debt ""
-Property tax    commitment   -120001 USD yearly next 2026-12-31; month -10000 USD, year -120001 USD, 4%; debt ""
+Rent            commitment   -150000 USD monthly next 2026-04-01; month -150000 USD, year -1800000 USD, 0%; debt ""
+Visa            debt         -3500 USD monthly next 2026-04-05; month -3500 USD, year -42000 USD, 0%; debt "Visa"
+Water           commitment   -8000 USD quarterly next 2026-06-12; month -2667 USD, year -32000 USD, 0%; debt ""
+Property tax    commitment   -120001 USD yearly next 2026-12-31; month -10000 USD, year -120001 USD, 0%; debt ""
 in, month  520000 USD []
 in, year   6240000 USD []
 out, month 228227 USD [JPY]

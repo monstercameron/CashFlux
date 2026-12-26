@@ -132,6 +132,8 @@ func (p *todo) drawer(ctx context.Context) h.Node {
 				return design.Gone(ctx, p.close)
 			case loaded.err != nil:
 				return p.failed(ctx, loaded.err)
+			case !p.data.Peek().CanEdit && (loaded.panel.adds() || loaded.panel.verb == editVerb || loaded.panel == panel{openVerb, openChecklists}):
+				return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneInfo, Text: kit.Msg("web.todo.viewer")})
 			case loaded.panel == panel{openVerb, openChecklists}:
 				return p.checklists(ctx, loaded.lists)
 			case loaded.panel.verb == openVerb && !loaded.panel.adds():

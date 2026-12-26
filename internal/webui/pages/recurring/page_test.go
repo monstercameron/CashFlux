@@ -172,7 +172,7 @@ func TestTheLineOfCash(t *testing.T) {
 	if paid, came := len(s.QueryAll(`[data-comes="false"]`)), len(s.QueryAll(`[data-comes="true"]`)); paid != 4 || came != 2 {
 		t.Errorf("%d days with bills, not those of Phone, Netflix, Rent and Sapphire Card, and %d paydays, not Mar 27 and Apr 10", paid, came)
 	}
-	s.Press("button", "Open this day")
+	s.Press("button", "Open Monday")
 	s.WaitFor("the day", has(s, "$2,317.01 is left at the end of the day."))
 	s.WaitFor("its title", has(s, "Monday, March 23"))
 }
@@ -272,7 +272,7 @@ func TestLateBillsAreThreeAtFirst(t *testing.T) {
 func TestMarkAsPaidAndUndo(t *testing.T) {
 	app := household(t, 2_380_00, bills()...)
 	s := open(t, app, "/recurring")
-	s.Press("button", "Mark as paid")
+	s.Press("button", "Mark as paid: City Power")
 	s.WaitFor("the message", has(s, "City Power marked as paid, $96 booked from Everyday Checking"))
 	s.WaitFor("the late group to go", lacks(s, "Was due"))
 	booked := kerneltest.All(t, app.Fixture, kernel.Transactions)
@@ -468,12 +468,12 @@ func TestThingsToCheck(t *testing.T) {
 	}
 	s := open(t, app, "/recurring?open=check")
 	s.WaitFor("the finding", has(s, "3 payments, every month around day 7, about $15.99. Last on Mar 7."))
-	s.Press("button", "Does not repeat")
+	s.Press("button", "Does not repeat: Hulu")
 	s.WaitFor("the message", has(s, "will not be suggested again"))
 	s.WaitFor("the finding to go", lacks(s, "about $15.99"))
 	s.Press("button", "Undo")
 	s.WaitFor("the finding again", has(s, "about $15.99"))
-	s.Press("button", "Add")
+	s.Press("button", "Add: Hulu")
 	s.WaitFor("the message", has(s, " added"))
 	if all := kerneltest.All(t, app.Fixture, kernel.Recurring); len(all) != len(bills())+1 {
 		t.Errorf("%d items", len(all))
@@ -702,5 +702,25 @@ func TestLeaveOutFromListAndUndo(t *testing.T) {
 	})
 	if booked := kerneltest.All(t, app.Fixture, kernel.Transactions); len(booked) != 0 {
 		t.Errorf("booked %+v", booked)
+	}
+}
+
+func TestCalendarMissingFXDoesNotClaimPaid(t *testing.T) {
+	app := household(t, 2_380_00, domain.Recurring{
+		ID: "jpy-bill", Label: "Tokyo Hosting", Amount: money.New(-5000, "JPY"),
+		Cadence: domain.CadenceMonthly, NextDue: day(3, 25), AccountID: "checking",
+	})
+	s := open(t, app, "/recurring?view=calendar")
+	s.WaitFor("missing FX notice", has(s, "Amounts in JPY have no exchange rate."))
+	if strings.Contains(s.Text(), "Nothing is left to pay in") {
+		t.Errorf("calendar falsely claimed nothing is left to pay when JPY has no FX rate:\n%s", s.Text())
+	}
+}
+
+func TestCadenceSelectHasNoChoosePlaceholder(t *testing.T) {
+	s := open(t, household(t, 2_380_00, bills()...), "/recurring?open=new")
+	s.WaitFor("how often field", has(s, "How often"))
+	if strings.Contains(s.Text(), "Choose one") {
+		t.Errorf("cadence select showed redundant placeholder:\n%s", s.Text())
 	}
 }

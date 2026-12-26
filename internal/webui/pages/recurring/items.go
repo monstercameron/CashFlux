@@ -22,7 +22,7 @@ func (p *page) items(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	return h.IfElse(func(t *rx.Track) bool { return len(s(t).Groups) == 0 }, p.nothingMatches, func(ctx context.Context) h.Node {
 		return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
 			func(ctx context.Context) h.Node {
-				return says(ctx, func(t *rx.Track) []design.Sentence { return inAMonth(s(t)) })
+				return says(ctx, func(t *rx.Track) []design.Sentence { return inAMonth(ctx, s(t)) })
 			},
 			func(ctx context.Context) h.Node {
 				return design.Rows(ctx, design.RowsOpts{
@@ -36,19 +36,25 @@ func (p *page) items(ctx context.Context, s rx.Getter[sheet]) h.Node {
 }
 
 // inAMonth is the sum of what the list shows: of everything, or of the one kind in the address.
-func inAMonth(s sheet) []design.Sentence {
+func inAMonth(ctx context.Context, s sheet) []design.Sentence {
 	amount := func(name string, total kernel.Total) design.Part {
 		return design.Figure(name, design.AmountText(total.Amount), design.Plain)
+	}
+	withMissing := func(out []design.Sentence, lists ...[]string) []design.Sentence {
+		if missing := missingList(ctx, lists...); missing != "" {
+			out = append(out, design.Say("web.recurring.month.missing", design.Word("currencies", missing)))
+		}
+		return out
 	}
 	if s.look.kind == "" {
 		if s.look.filtered() {
 			return nil // it would be about more than the list shows
 		}
-		return []design.Sentence{design.Say("web.recurring.month.says", amount("out", s.Out.Month), amount("in", s.In.Month))}
+		return withMissing([]design.Sentence{design.Say("web.recurring.month.says", amount("out", s.Out.Month), amount("in", s.In.Month))}, s.Out.Month.Missing, s.In.Month.Missing)
 	}
 	for _, k := range s.Kinds {
 		if k.Kind == s.look.kind && s.look.account+s.look.budget+s.look.search == "" {
-			return []design.Sentence{design.SayCount("web.recurring.month."+string(k.Kind), k.Count, amount("month", k.Month), amount("year", k.Year))}
+			return withMissing([]design.Sentence{design.SayCount("web.recurring.month."+string(k.Kind), k.Count, amount("month", k.Month), amount("year", k.Year))}, k.Month.Missing, k.Year.Missing)
 		}
 	}
 	return nil
@@ -63,7 +69,12 @@ func groupsOf(ctx context.Context, s sheet, folded map[string]bool) []design.Gro
 		if group.Kind == recurring.Paused || group.Kind == recurring.Cancelled {
 			out[i].Folded, out[i].Count = true, len(group.Items)
 		} else {
-			out[i].Total, out[i].Note = &group.Month, i18n.T(ctx, "web.recurring.group.year", i18n.Str("amount", design.AmountText(group.Year.Amount)))
+			out[i].Total = &group.Month
+			if missing := missingList(ctx, group.Year.Missing); missing != "" {
+				out[i].Note = i18n.T(ctx, "web.recurring.group.year.missing", i18n.Str("amount", design.AmountText(group.Year.Amount)), i18n.Str("currencies", missing))
+			} else {
+				out[i].Note = i18n.T(ctx, "web.recurring.group.year", i18n.Str("amount", design.AmountText(group.Year.Amount)))
+			}
 		}
 		if fold, chosen := folded[id]; chosen {
 			out[i].Folded = fold

@@ -309,7 +309,11 @@ func (t theirs) handOver(transaction domain.Transaction, heirID string) domain.T
 	}
 	others := slices.ContainsFunc(owners, func(id string) bool { return id != "" && id != heirID })
 	if named && heirID == "" && others {
-		owners[slices.Index(owners, "")] = domain.GroupOwnerID
+		for i, id := range owners {
+			if id == "" {
+				owners[i] = domain.GroupOwnerID
+			}
+		}
 	}
 	if named {
 		transaction.SetOwners(owners)

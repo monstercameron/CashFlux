@@ -4,6 +4,7 @@ package recurring
 
 import (
 	"context"
+	"slices"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -25,11 +26,16 @@ func (p *page) sum(ctx context.Context) h.Node {
 		func(ctx context.Context) h.Node {
 			return figures(ctx, func(t *rx.Track) []figure {
 				f := p.now(t).Forecast
+				endMissing := append([]string(nil), f.Start.Missing...)
+				endMissing = append(endMissing, f.Overdrawn.Missing...)
+				endMissing = append(endMissing, f.In.Missing...)
+				endMissing = append(endMissing, f.Out.Missing...)
+				endMissing = uniqueSorted(endMissing)
 				out := []figure{{"web.recurring.sum.start", f.Start}}
 				if !f.Overdrawn.Amount.IsZero() || len(f.Overdrawn.Missing) > 0 {
 					out = append(out, figure{"web.recurring.sum.overdrawn", f.Overdrawn})
 				}
-				return append(out, figure{"web.recurring.sum.in", f.In}, figure{"web.recurring.sum.out", f.Out}, figure{"web.recurring.sum.end", kernel.Total{Amount: f.End}})
+				return append(out, figure{"web.recurring.sum.in", f.In}, figure{"web.recurring.sum.out", f.Out}, figure{"web.recurring.sum.end", kernel.Total{Amount: f.End, Missing: endMissing}})
 			})
 		},
 		func(ctx context.Context) h.Node {
@@ -81,6 +87,14 @@ func (p *page) keep(ctx context.Context) h.Node {
 	})
 }
 
+func uniqueSorted(codes []string) []string {
+	if len(codes) == 0 {
+		return nil
+	}
+	slices.Sort(codes)
+	return slices.Compact(codes)
+}
+
 // help lists what could make the lowest point higher.
 func (p *page) help(ctx context.Context, later []recurring.LaterDay) h.Node {
 	s := p.data.Peek()
@@ -94,6 +108,7 @@ func (p *page) help(ctx context.Context, later []recurring.LaterDay) h.Node {
 		if s.CanEdit {
 			row.Actions = []widgets.Action{{ID: "todo-" + l.ItemID, Label: kit.Msg("web.recurring.check.todo"), Variant: kit.Outline,
 				Href: todoFor(i18n.T(ctx, "web.recurring.todo.day", i18n.Str("name", l.Name), i18n.Str("day", design.Day(ctx, l.New, s.Today))))}}
+			row.ActionLabels = []kit.Text{kit.Msg("web.recurring.check.todo.for", i18n.Str("name", l.Name))}
 		}
 		rows = append(rows, row)
 	}
@@ -108,7 +123,11 @@ func (p *page) help(ctx context.Context, later []recurring.LaterDay) h.Node {
 	}
 	for _, k := range s.Kinds {
 		if k.Kind == recurring.Subscription && k.Count > 0 {
-			link(kit.Msg("web.recurring.help.subscriptions", i18n.Str("amount", design.AmountText(k.Month.Amount))), "/recurring?view=all&kind=subscription")
+			label := kit.Msg("web.recurring.help.subscriptions", i18n.Str("amount", design.AmountText(k.Month.Amount)))
+			if missing := missingList(ctx, k.Month.Missing); missing != "" {
+				label = kit.Msg("web.recurring.help.subscriptions.missing", i18n.Str("amount", design.AmountText(k.Month.Amount)), i18n.Str("currencies", missing))
+			}
+			link(label, "/recurring?view=all&kind=subscription")
 		}
 	}
 	if s.CanEdit {

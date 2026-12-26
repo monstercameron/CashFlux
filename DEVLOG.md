@@ -1,3 +1,11 @@
+## 2026-12-26 — Fix Recurring, To-do, and Household money/timezone, UI/UX, i18n, and WCAG defects
+
+Completed the Wave 1B audit and fix pass across `internal/kernel/{recurring,tasks,household}` and `internal/webui/pages/{recurring,todo,household}`:
+- **Recurring (`recurring`):** Switched `Pay`/`PostDue`/`catchUp`/`openDates`/`goBack`/`Track`/`record` to `tx.Today()`; replaced panicking `Neg()` and raw integer negations with checked helpers; propagated missing FX into `stillAhead`, `sums` (`f.End`), and item lists while omitting incomplete percentages; localized weekdays via `design.DateText`; removed redundant `"Choose one"` on `cadence`; named the cash-strip open button after the highlighted day (`web.recurring.cash.open.day`); added `Placement: a11y.BottomEnd` on `slider.go` menu; added entity-named `ActionLabels` and `web.recurring.sep` (EN + ES).
+- **To-do (`tasks`/`todo`):** Fixed duplicate DOM `id="month"` in Calendar (`back-month`), passed `tx.Today()` into `taskbulk.DueAfter`, removed redundant `"Choose one"` on `linkKind`/`remindDays` with checked `strconv.Atoi`, added viewer read-only drawer guards, and added entity-named `ActionLabels` on suggestion buttons (eliminating ambiguity with quick-add `"Add"`).
+- **Household (`household`):** Replaced panicking `Abs()` and raw integer negations with checked helpers, localized list joins (`web.household.sep` / `web.household.month.withMissing`), removed redundant `"Choose one"` on `payerId`/`currency`, added viewer read-only drawer guards, added entity-named `ActionLabels` on settle-up/shared rows, and fixed `leaving.go` to replace all duplicate empty `owners` entries.
+- Verified with native + `js/wasm` `go vet`, `go test -p 2 -count=1` on all 6 packages + `language`, and 6/6 static gates of `kernelgate -quick -area recurring,tasks,household`.
+
 ## 2026-12-26 — Fix Home (dashboard) and Accounts kernel money integrity, UI/UX, i18n, and WCAG defects
 
 Completed the Wave 1A audit and fix pass across `internal/kernel/{dashboard,accounts}`, `internal/webui/design`, and `internal/webui/pages/{dashboard,accounts}`:

@@ -267,7 +267,7 @@ func (s service) Reschedule(ctx context.Context, to When, ids ...string) (Outcom
 			return false, problems.Err()
 		}
 		before := task.Due
-		due, _ := taskbulk.DueAfter(*task, to, tx.Now())
+		due, _ := taskbulk.DueAfter(*task, to, tx.Today())
 		setDue(task, due)
 		return !task.Due.Equal(before), nil
 	})

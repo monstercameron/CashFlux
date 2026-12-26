@@ -403,3 +403,19 @@ func TestCommandsAreGuardedAndAllOrNothing(t *testing.T) {
 		}
 	}
 }
+
+func TestRescheduleUsesHouseholdsToday(t *testing.T) {
+	f, api := household(t)
+	ny, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 2026-03-18 22:00 EDT is 2026-03-19 02:00 UTC.
+	f.Clock.Set(time.Date(2026, time.March, 19, 2, 0, 0, 0, time.UTC).In(ny))
+	if _, err := api.Reschedule(t.Context(), tasks.Today, "move"); err != nil {
+		t.Fatal(err)
+	}
+	if got := stored(t, f, "move").Due.Format(time.DateOnly); got != "2026-03-18" {
+		t.Fatalf("Reschedule(Today) set due=%s, want 2026-03-18", got)
+	}
+}

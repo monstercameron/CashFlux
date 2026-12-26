@@ -58,7 +58,7 @@ func (p *page) due(ctx context.Context, s sheet, due recurring.Due) design.Row {
 		out.Note, out.NoteTone = i18n.T(ctx, "web.recurring.fact.failed"), design.Watch
 	}
 	if s.CanEdit {
-		out.Actions, out.Menu = p.dueActions(ctx, due)
+		out.Actions, out.ActionLabels, out.Menu = p.dueActions(ctx, due)
 	}
 	return out
 }

@@ -85,7 +85,7 @@ func record(tx *kernel.Tx, d Draft, before domain.Recurring) (domain.Recurring, 
 	item.SmoothIntoBudgets = d.SetAside
 	item.SmoothIntoBudgets = item.Smooths()
 	if d.NextDue.IsZero() {
-		d.NextDue = tx.Now()
+		d.NextDue = tx.Today()
 	}
 	// The day of the month is only kept while the date is.
 	if next := dateutil.CalendarDayUTC(d.NextDue); !next.Equal(dateutil.CalendarDayUTC(before.NextDue)) {

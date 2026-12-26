@@ -89,7 +89,11 @@ func month(ctx context.Context, flow household.Flow) string {
 	if len(missing) == 0 {
 		return text
 	}
-	return text + ", " + i18n.T(ctx, "web.household.month.missing", i18n.Str("currencies", strings.Join(slices.Compact(slices.Sorted(slices.Values(missing))), ", ")))
+	currencies := i18n.Str("currencies", strings.Join(slices.Compact(slices.Sorted(slices.Values(missing))), i18n.T(ctx, "web.household.sep")))
+	if text == "" {
+		return i18n.T(ctx, "web.household.month.missing", currencies)
+	}
+	return i18n.T(ctx, "web.household.month.withMissing", i18n.Str("month", text), currencies)
 }
 
 func unassigned(ctx context.Context, u household.Unassigned) design.Group {

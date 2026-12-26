@@ -50,14 +50,22 @@ func (f *facts) settle() (settled, error) {
 		}
 		slices.SortStableFunc(balances, func(a, b settle.Balance) int { return f.byPlace(a.Person, b.Person) })
 		for _, b := range balances {
-			out.balances = append(out.balances, f.balance(b, currency))
+			bal, err := f.balance(b, currency)
+			if err != nil {
+				return settled{}, err
+			}
+			out.balances = append(out.balances, bal)
 		}
 	}
 	return out, nil
 }
 
-func (f *facts) balance(b settle.Balance, currency string) Balance {
-	out := Balance{Who: f.who(b.Person), Standing: IsEven, Open: money.New(max(b.Net, -b.Net), currency)}
+func (f *facts) balance(b settle.Balance, currency string) (Balance, error) {
+	open, err := money.Abs(b.Net)
+	if err != nil {
+		return Balance{}, fmt.Errorf("household: balance magnitude: %w", err)
+	}
+	out := Balance{Who: f.who(b.Person), Standing: IsEven, Open: money.New(open, currency)}
 	switch {
 	case b.Net > 0:
 		out.Standing = Owed
@@ -72,7 +80,7 @@ func (f *facts) balance(b settle.Balance, currency string) Balance {
 			out.Lines = append(out.Lines, Line{Kind: line.kind, Amount: money.New(line.amount, currency)})
 		}
 	}
-	return out
+	return out, nil
 }
 
 // debtID names a payment that is to be made. It follows from the two people, the amount and every
@@ -187,7 +195,12 @@ func (f *facts) owedFor() (int, time.Time, error) {
 			}
 			err := add(d.From.ID, d.Amount)
 			for _, part := range d.parts {
-				err = errors.Join(err, add(part.Person, money.New(-part.Amount, currency)))
+				neg, negErr := money.Neg(part.Amount)
+				if negErr != nil {
+					err = errors.Join(err, negErr)
+					continue
+				}
+				err = errors.Join(err, add(part.Person, money.New(neg, currency)))
 			}
 			if err != nil {
 				return 0, time.Time{}, fmt.Errorf("household: what is owed for: %w", err)

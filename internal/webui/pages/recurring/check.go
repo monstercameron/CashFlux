@@ -5,7 +5,6 @@ package recurring
 import (
 	"context"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -68,7 +67,7 @@ func (p *page) check(ctx context.Context) h.Node {
 		func(ctx context.Context) h.Node {
 			return says(ctx, func(t *rx.Track) []design.Sentence {
 				if rev, _ := p.review.Get(t); len(rev.Missing) > 0 {
-					return []design.Sentence{design.Say("web.recurring.check.missing", design.Word("currencies", strings.Join(rev.Missing, ", ")))}
+					return []design.Sentence{design.Say("web.recurring.check.missing", design.Word("currencies", missingList(ctx, rev.Missing)))}
 				}
 				return nil
 			})
@@ -93,6 +92,10 @@ func (p *page) noticed(ctx context.Context, s sheet, rev recurring.Review, close
 				{ID: "pause-" + gone.ItemID, Label: kit.Msg("web.recurring.do.pause"), Variant: kit.Outline, OnClick: func() { p.pause(ctx, gone.ItemID, gone.Name, true) }},
 				{ID: "cancel-" + gone.ItemID, Label: kit.Msg("web.recurring.do.cancel"), Variant: kit.Ghost, OnClick: func() { p.cancel(ctx, gone.Name) }},
 			}
+			row.ActionLabels = []kit.Text{
+				kit.Msg("web.recurring.do.pause.for", i18n.Str("name", gone.Name)),
+				kit.Msg("web.recurring.do.cancel.for", i18n.Str("name", gone.Name)),
+			}
 		}
 		stopped = append(stopped, row)
 	}
@@ -108,6 +111,7 @@ func (p *page) noticed(ctx context.Context, s sheet, rev recurring.Review, close
 			row.Actions = []widgets.Action{{ID: "again-" + d.Signature, Label: kit.Msg("web.recurring.check.again"), Variant: kit.Ghost, OnClick: func() {
 				p.run(ctx, "web.recurring.check.restored", d.Name, func(ctx context.Context) (kernel.Receipt, error) { return p.area.Restore(ctx, d.Signature) })
 			}}}
+			row.ActionLabels = []kit.Text{kit.Msg("web.recurring.check.again.for", i18n.Str("name", d.Name))}
 		}
 		hidden = append(hidden, row)
 	}
@@ -140,6 +144,10 @@ func (p *page) still(ctx context.Context, s sheet, c recurring.StillCharging) de
 			{ID: "todo-" + c.Name, Label: kit.Msg("web.recurring.check.todo"), Variant: kit.Outline, Href: todo(ctx, "web.recurring.todo.charging", c.Name)},
 			{ID: "keep-" + c.Name, Label: kit.Msg("web.recurring.do.uncancel"), Variant: kit.Ghost, OnClick: func() { p.uncancel(ctx, c.Name) }},
 		}
+		out.ActionLabels = []kit.Text{
+			kit.Msg("web.recurring.check.todo.for", i18n.Str("name", c.Name)),
+			kit.Msg("web.recurring.do.uncancel.for", i18n.Str("name", c.Name)),
+		}
 	}
 	return out
 }
@@ -150,6 +158,10 @@ func (p *page) finding(ctx context.Context, s sheet, f recurring.Found) design.R
 		out.Actions = []widgets.Action{
 			{ID: "add-" + f.Signature, Label: kit.Msg("web.recurring.check.add"), Variant: kit.Outline, OnClick: func() { p.track(ctx, f, nil) }},
 			{ID: "no-" + f.Signature, Label: kit.Msg("web.recurring.check.no"), Variant: kit.Ghost, OnClick: func() { p.dismiss(ctx, f.Signature, f.Name, nil) }},
+		}
+		out.ActionLabels = []kit.Text{
+			kit.Msg("web.recurring.check.add.for", i18n.Str("name", f.Name)),
+			kit.Msg("web.recurring.check.no.for", i18n.Str("name", f.Name)),
 		}
 	}
 	return out
@@ -169,7 +181,10 @@ func evidence(ctx context.Context, s sheet, f recurring.Found) string {
 	case f.Changed:
 		key = "web.recurring.seen.changed"
 	case slices.Contains(weekly, f.Rhythm):
-		key, args = "web.recurring.seen.weekDay", append(args, i18n.Str("weekday", time.Weekday(f.Day%7).String()))
+		wd := ((f.Day % 7) + 7) % 7
+		// 2024-01-07 is a Sunday (time.Sunday == 0).
+		dayName := design.DateText(time.Date(2024, time.January, 7+wd, 0, 0, 0, 0, time.UTC), design.DayInWeek)
+		key, args = "web.recurring.seen.weekDay", append(args, i18n.Str("weekday", dayName))
 	case f.Rhythm == monthly:
 		key, args = "web.recurring.seen.monthDay", append(args, i18n.Int("day", f.Day))
 	}

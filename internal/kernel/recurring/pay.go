@@ -38,7 +38,7 @@ func (s service) Pay(ctx context.Context, payment Payment) (Paid, error) {
 		if err := onSchedule(item, due); err != nil {
 			return err
 		}
-		on := dateutil.CalendarDayUTC(tx.Now())
+		on := tx.Today()
 		if !payment.On.IsZero() {
 			on = dateutil.CalendarDayUTC(payment.On)
 		}
@@ -59,7 +59,11 @@ func (s service) Pay(ctx context.Context, payment Payment) (Paid, error) {
 			if err != nil {
 				return err
 			}
-			item.Amount.Amount = -rest.Amount
+			neg, err := rest.NegChecked()
+			if err != nil {
+				return problem("amount", ProblemAmount)
+			}
+			item.Amount = neg
 		}
 		paid, err := payment.of(item)
 		if err != nil {
@@ -216,7 +220,7 @@ func (s service) PostDue(ctx context.Context) (Posted, error) {
 		if err != nil {
 			return err
 		}
-		open, err := readUnbooked(tx, items, known.Settled, dateutil.CalendarDayUTC(tx.Now()))
+		open, err := readUnbooked(tx, items, known.Settled, tx.Today())
 		if err != nil {
 			return err
 		}
@@ -245,7 +249,7 @@ func (s service) PostDue(ctx context.Context) (Posted, error) {
 // command whose records are as it left them can be undone. A match goes back by itself: see reopen. The next
 // due date stays for good at one whose booking somebody took back, which is for them to pay or to skip.
 func catchUp(tx *kernel.Tx, known dates, open unbooked, item domain.Recurring) (int, error) {
-	today, first, count, stays := dateutil.CalendarDayUTC(tx.Now()), item.NextDue, 0, false
+	today, first, count, stays := tx.Today(), item.NextDue, 0, false
 	held, passed := false, item
 	for i := 0; i < maxDates && !item.DayOf(item.NextDue).After(today) && !item.Ended(item.NextDue); i++ {
 		done, err := known.dealtWith(item.ID, item.NextDue)

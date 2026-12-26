@@ -90,7 +90,7 @@ func belongings(ctx context.Context, l household.Leaving) []widgets.Description 
 	var out []widgets.Description
 	add := func(key string, values []string) {
 		if len(values) > 0 {
-			out = append(out, widgets.Description{Term: kit.Msg("web.household.leave." + key), Value: kit.Lit(strings.Join(values, ", "))})
+			out = append(out, widgets.Description{Term: kit.Msg("web.household.leave." + key), Value: kit.Lit(strings.Join(values, i18n.T(ctx, "web.household.sep")))})
 		}
 	}
 	accounts := make([]string, len(l.Accounts))

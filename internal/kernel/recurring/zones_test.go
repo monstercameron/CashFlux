@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // What is due is decided by the calendar on the wall of the household, not by the day in London: at any
@@ -50,5 +51,40 @@ func TestTheHouseholdsDayDecidesWhatIsDue(t *testing.T) {
 	}
 	if other < 30 {
 		t.Errorf("only %d of the moments were on another day than in London", other)
+	}
+}
+
+func TestPayDefaultsToHouseholdsDay(t *testing.T) {
+	ny, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, api := setup(t, bill("gym", day(3, 18)))
+	// 2026-03-18 22:00 EDT is already 2026-03-19 02:00 UTC.
+	f.Clock.Set(time.Date(2026, time.March, 19, 2, 0, 0, 0, time.UTC).In(ny))
+	if _, err := api.Pay(t.Context(), Payment{ID: "gym", Due: day(3, 18)}); err != nil {
+		t.Fatal(err)
+	}
+	rows := booked(t, f)
+	if len(rows) != 1 || rows[0].Date.Format(time.DateOnly) != "2026-03-18" {
+		t.Fatalf("booked %+v, want date 2026-03-18", rows)
+	}
+}
+
+func TestPercentOmittedWhenCurrencyMissing(t *testing.T) {
+	unrated := bill("tokyo", day(3, 25))
+	unrated.Amount = money.New(-5000, "JPY")
+	_, api := setup(t, bill("gym", day(3, 18)), unrated)
+	page, err := api.Page(t.Context(), View{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Out.Year.Missing) == 0 {
+		t.Fatal("expected missing JPY currency in Out.Year.Missing")
+	}
+	for _, item := range page.Items {
+		if item.Kind != Income && item.Percent != 0 {
+			t.Errorf("item %q has Percent=%d with incomplete total (missing %v)", item.ID, item.Percent, page.Out.Year.Missing)
+		}
 	}
 }

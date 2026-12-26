@@ -260,7 +260,8 @@ func (s service) Open(ctx context.Context, id string) (Details, error) {
 		if err != nil {
 			return Details{}, err
 		}
-		rows, _, err := newRows(r, all, s.k.Today())
+		today := s.k.Today()
+		rows, _, err := newRows(r, all, today)
 		if err != nil {
 			return Details{}, err
 		}
@@ -273,7 +274,7 @@ func (s service) Open(ctx context.Context, id string) (Details, error) {
 				Repeat: task.Recurrence, RemindDays: task.ReminderLeadDays,
 			}},
 			TitleKey: words.TitleKey, TitleArgs: words.TitleArgs,
-			Done: task.Status == domain.StatusDone, DueStatus: dueStatus(task, s.k.Today()),
+			Done: task.Status == domain.StatusDone, DueStatus: dueStatus(task, today),
 			Steps: len(tasktree.Descendants(all, id)),
 			Row:   rows.row(task), StepRows: rows.all(tasksort.OrderBy(steps, tasksort.ModeManual)),
 		}, nil

@@ -25,7 +25,8 @@ const quiet = 30 * 24 * time.Hour
 
 func (s service) Suggestions(ctx context.Context) ([]Suggestion, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) ([]Suggestion, error) {
-		found, err := scan(r, s.k.Now())
+		now, today := s.k.Now(), s.k.Today()
+		found, err := scan(r, now)
 		if err != nil {
 			return nil, err
 		}
@@ -49,14 +50,14 @@ func (s service) Suggestions(ctx context.Context) ([]Suggestion, error) {
 		}
 		var out []Suggestion
 		for _, f := range found {
-			if at, ok := dismissed[f.Key]; ok && s.k.Now().Sub(time.Unix(at, 0)) < quiet {
+			if at, ok := dismissed[f.Key]; ok && now.Sub(time.Unix(at, 0)) < quiet {
 				continue
 			}
 			if listed[link{f.RelatedType, f.RelatedID}] {
 				continue
 			}
 			out = append(out, Suggestion{Key: f.Key, Kind: f.Kind, Name: f.Name, Count: f.Count,
-				Due: s.k.Today().AddDate(0, 0, f.DueDays), Link: Link{Kind: f.RelatedType, ID: f.RelatedID, Name: f.Name}})
+				Due: today.AddDate(0, 0, f.DueDays), Link: Link{Kind: f.RelatedType, ID: f.RelatedID, Name: f.Name}})
 		}
 		return out, nil
 	})

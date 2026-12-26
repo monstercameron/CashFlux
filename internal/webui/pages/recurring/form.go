@@ -66,17 +66,21 @@ func drafted(in recurring.Draft) draft {
 	return out
 }
 
-func (d draft) filledIn() recurring.Draft {
+func (d draft) filledIn() (recurring.Draft, error) {
 	out := d.Draft
 	out.Amount = money.Zero(d.Code)
 	if d.Size != nil {
 		out.Amount = *d.Size
 	}
 	if d.Way == goesOut {
-		out.Amount = out.Amount.Neg()
+		neg, err := out.Amount.NegChecked()
+		if err != nil {
+			return recurring.Draft{}, err
+		}
+		out.Amount = neg
 	}
 	out.PostsItself, out.PaidByBiller = d.How == byApp, d.How == byThem && d.Way == goesOut
-	return out
+	return out, nil
 }
 
 // form adds or changes an item.
@@ -85,13 +89,23 @@ func (p *page) form(ctx context.Context, open record) h.Node {
 	if open.panel.adds() {
 		o.Initial = p.start(open.choices)
 		o.Saved = kit.Msg("web.recurring.form.added")
-		o.Save = func(ctx context.Context, d draft) (kernel.Receipt, error) { return p.area.Add(ctx, d.filledIn()) }
+		o.Save = func(ctx context.Context, d draft) (kernel.Receipt, error) {
+			filled, err := d.filledIn()
+			if err != nil {
+				return kernel.Receipt{}, err
+			}
+			return p.area.Add(ctx, filled)
+		}
 		return design.Editor(ctx, o)
 	}
 	id := open.panel.id
 	save := func(form recurring.Form) func(context.Context, draft) (kernel.Receipt, error) {
 		return func(ctx context.Context, d draft) (kernel.Receipt, error) {
-			form.Draft = d.filledIn()
+			filled, err := d.filledIn()
+			if err != nil {
+				return kernel.Receipt{}, err
+			}
+			form.Draft = filled
 			return p.area.Edit(ctx, form)
 		}
 	}
@@ -143,6 +157,12 @@ var cadences = []string{"weekly", "biweekly", "semimonthly", monthly, quarterly,
 // setText writes a word into a field with a type of its own.
 func setText[T ~string](to *T, word string) { *to = T(word) }
 
+// selectInput renders an always-selected dropdown without an empty placeholder option.
+func selectInput(m *validate.TypedForm[draft], field widgets.Field, get func(draft) string, set func(*draft, string), opts []kit.Option) widgets.FormField[draft] {
+	field.Kind, field.Options = widgets.FieldSelect, opts
+	return design.TextInput(m, field, get, set)
+}
+
 func inputs(ctx context.Context, known recurring.Choices) func(*validate.TypedForm[draft]) []widgets.FormField[draft] {
 	return func(m *validate.TypedForm[draft]) []widgets.FormField[draft] {
 		rhythms := cadences
@@ -162,7 +182,7 @@ func inputs(ctx context.Context, known recurring.Choices) func(*validate.TypedFo
 				func(d draft) string { return d.Name }, func(d *draft, v string) { d.Name = v }),
 			design.AmountInput(m, widgets.Field{Name: "amount", Label: kit.Msg("web.recurring.form.amount"), Required: true},
 				func(d draft) *money.Money { return d.Size }, func(d *draft, v *money.Money) { d.Size = v }, func(d draft) string { return d.Code }),
-			design.ChoiceInput(m, widgets.Field{Name: "cadence", Label: kit.Msg("web.recurring.form.often")},
+			selectInput(m, widgets.Field{Name: "cadence", Label: kit.Msg("web.recurring.form.often")},
 				func(d draft) string { return string(d.Cadence) }, func(d *draft, v string) { setText(&d.Cadence, v) }, options("web.recurring.every.", rhythms...)),
 			design.DayInput(m, widgets.Field{Name: "nextDue", Label: kit.Msg("web.recurring.form.next"), Required: true},
 				func(d draft) time.Time { return d.NextDue }, func(d *draft, v time.Time) { d.NextDue = v }),

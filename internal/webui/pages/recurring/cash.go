@@ -24,15 +24,27 @@ import (
 func (p *page) cash(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	return h.If(func(t *rx.Track) bool { return s(t).Opening.Case != recurring.CaseNoCash }, func(ctx context.Context) h.Node {
 		return design.Showpiece(ctx, design.ShowpieceOpts{
-			ID:          "cash",
-			Title:       kit.Fn(func(t *rx.Track) string { return p.cashTitle(ctx, t, s(t)) }),
-			Control:     p.trial.control,
-			Pointed:     p.pointed,
-			Note:        func(t *rx.Track) []design.Sentence { return cashNotes(ctx, s(t)) },
-			ChooseLabel: kit.Msg("web.recurring.cash.open"),
-			Choose:      p.openDay,
-			CanChoose:   func(id string) bool { return len(p.data.Peek().fallsOn(id)) > 0 },
-			IsEmpty:     func(t *rx.Track) bool { return len(s(t).known()) == 0 },
+			ID:      "cash",
+			Title:   kit.Fn(func(t *rx.Track) string { return p.cashTitle(ctx, t, s(t)) }),
+			Control: p.trial.control,
+			Pointed: p.pointed,
+			Note:    func(t *rx.Track) []design.Sentence { return cashNotes(ctx, s(t)) },
+			ChooseLabel: kit.Fn(func(t *rx.Track) string {
+				now := s(t)
+				day, err := time.Parse(partDay, p.pointed.Get(t))
+				if err != nil {
+					if mark := p.lowest(ctx, t, now); mark != nil {
+						day = mark.Day
+					}
+				}
+				if !day.IsZero() && len(now.fallsOn(day.Format(partDay))) > 0 {
+					return i18n.T(ctx, "web.recurring.cash.open.day", i18n.Str("day", design.DayAlone(ctx, day, now.Today)))
+				}
+				return i18n.T(ctx, "web.recurring.cash.open")
+			}),
+			Choose:    p.openDay,
+			CanChoose: func(id string) bool { return len(p.data.Peek().fallsOn(id)) > 0 },
+			IsEmpty:   func(t *rx.Track) bool { return len(s(t).known()) == 0 },
 			Empty: &widgets.EmptyOpts{
 				Title: kit.Msg("web.recurring.cash.unknown"), Text: kit.Msg("web.recurring.cash.unknownText"), HeadingLevel: 3, Compact: true,
 				Actions: []widgets.Action{{ID: "rates", Label: kit.Msg("web.recurring.cash.rates"), Variant: kit.Outline, Href: "/settings?view=currencies"}},

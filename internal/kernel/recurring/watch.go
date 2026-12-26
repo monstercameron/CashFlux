@@ -37,7 +37,7 @@ func (s service) Track(ctx context.Context, charge Charge) (kernel.Receipt, erro
 		if err != nil {
 			return err
 		}
-		today := dateutil.CalendarDayUTC(tx.Now())
+		today := tx.Today()
 		for i := 0; i < maxDates && !item.NextDue.After(today); i++ {
 			item = item.Advance()
 		}
