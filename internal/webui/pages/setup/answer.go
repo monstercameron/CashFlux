@@ -118,7 +118,7 @@ func (g *guide) spending(ctx context.Context, t *rx.Track, page setup.Page) []de
 		tone = design.Bad
 	}
 	out := say(key, design.Figure("amount", design.AmountText(amount), tone), design.Word("day", lastDay(ctx, s.Until, page.Today)))
-	return append(out, leavesOut(s.Left.Missing)...)
+	return append(out, leavesOut(ctx, s.Left.Missing)...)
 }
 
 // lastDay writes the last day that counts, to follow the word "until".
@@ -131,7 +131,7 @@ func lastDay(ctx context.Context, day, today time.Time) string {
 
 // accountsKnown says what can be spent, and what there is where that is something else.
 func (g *guide) accountsKnown(ctx context.Context, t *rx.Track, page setup.Page, o accounts.Opening) []design.Sentence {
-	spending, there := g.spending(ctx, t, page), accountsAnswer(o)
+	spending, there := g.spending(ctx, t, page), accountsAnswer(ctx, o)
 	switch {
 	case len(spending) == 0:
 		return there
@@ -146,7 +146,7 @@ func say(key string, parts ...design.Part) []design.Sentence {
 }
 
 // accountsAnswer names what there is and what is owed in words, never with a minus.
-func accountsAnswer(o accounts.Opening) []design.Sentence {
+func accountsAnswer(ctx context.Context, o accounts.Opening) []design.Sentence {
 	figure := func(name string, total kernel.Total) design.Part {
 		return design.Figure(name, design.AmountText(total.Amount), design.Plain)
 	}
@@ -167,14 +167,14 @@ func accountsAnswer(o accounts.Opening) []design.Sentence {
 	default:
 		return say("web.setup.accounts.is.noRates")
 	}
-	return append(out, leavesOut(missing)...)
+	return append(out, leavesOut(ctx, missing)...)
 }
 
 // leavesOut names the currencies that a figure lacks.
-func leavesOut(missing []string) []design.Sentence {
+func leavesOut(ctx context.Context, missing []string) []design.Sentence {
 	if len(missing) == 0 {
 		return nil
 	}
 	codes := slices.Compact(slices.Sorted(slices.Values(missing)))
-	return say("web.setup.accounts.partial", design.Word("currencies", strings.Join(codes, ", ")))
+	return say("web.setup.accounts.partial", design.Word("currencies", strings.Join(codes, i18n.T(ctx, "web.setup.sep"))))
 }

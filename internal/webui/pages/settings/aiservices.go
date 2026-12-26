@@ -197,6 +197,10 @@ func (p *page) keyRow(ctx context.Context, now settings.Service) design.Row {
 		button("key-change", "web.settings.change", p.open(keyDrawer)),
 		button("key-remove", "web.settings.ai.key.remove", func() { p.act(kit.Msg("web.settings.ai.key.removed"), p.area.RemoveKey, nil) }),
 	}
+	row.ActionLabels = []kit.Text{
+		actionOf(ctx, row.Actions[0].Label, row.Title),
+		actionOf(ctx, row.Actions[1].Label, row.Title),
+	}
 	return row
 }
 
@@ -211,6 +215,10 @@ func (p *page) jevRow(ctx context.Context, now settings.Service) design.Row {
 		button("jev-change", "web.settings.change", p.open(jevDrawer)),
 		button("jev-remove", "web.settings.ai.key.remove", func() { p.act(kit.Msg("web.settings.ai.key.removed"), p.area.RemoveJevKey, nil) }),
 	}
+	row.ActionLabels = []kit.Text{
+		actionOf(ctx, row.Actions[0].Label, row.Title),
+		actionOf(ctx, row.Actions[1].Label, row.Title),
+	}
 	return row
 }
 
@@ -220,6 +228,7 @@ func (p *page) modelRow(ctx context.Context, now settings.Service) design.Row {
 		row.Detail = i18n.T(ctx, "web.settings.ai.model.none")
 	}
 	row.Actions = []widgets.Action{button("model-change", "web.settings.change", p.open(modelDrawer))}
+	row.ActionLabels = []kit.Text{actionOf(ctx, row.Actions[0].Label, row.Title)}
 	return row
 }
 

@@ -162,7 +162,7 @@ func (p *page) startForm(ctx context.Context, status settings.SyncStatus, close 
 			return p.area.StartSync(ctx, d.Household)
 		}),
 		Fields: func(model *validate.TypedForm[startDraft]) []widgets.FormField[startDraft] {
-			return []widgets.FormField[startDraft]{design.ChoiceInput(model, widgets.Field{Name: "household", Label: kit.Msg("web.settings.sync.household")},
+			return []widgets.FormField[startDraft]{alwaysChoiceInput(model, widgets.Field{Name: "household", Label: kit.Msg("web.settings.sync.household")},
 				func(d startDraft) string { return d.Household },
 				func(d *startDraft, v string) { d.Household = v; chosen.Set(v) }, choices)}
 		},

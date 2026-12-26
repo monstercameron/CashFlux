@@ -114,10 +114,10 @@ func fieldFields(model *validate.TypedForm[settings.FieldDraft], now settings.Fi
 	return []widgets.FormField[settings.FieldDraft]{
 		design.TextInput(model, widgets.Field{Name: "name", Label: kit.Msg("web.settings.field.name"), Required: true},
 			func(d settings.FieldDraft) string { return d.Name }, func(d *settings.FieldDraft, v string) { d.Name = v }),
-		design.ChoiceInput(model, widgets.Field{Name: "for", Label: kit.Msg("web.settings.field.for"), Disabled: fixed},
+		alwaysChoiceInput(model, widgets.Field{Name: "for", Label: kit.Msg("web.settings.field.for"), Disabled: fixed},
 			func(d settings.FieldDraft) string { return d.For }, func(d *settings.FieldDraft, v string) { d.For = v },
 			options("web.settings.record.", now.Records...)),
-		design.ChoiceInput(model, widgets.Field{Name: "kind", Label: kit.Msg("web.settings.field.kind"), Disabled: fixed},
+		alwaysChoiceInput(model, widgets.Field{Name: "kind", Label: kit.Msg("web.settings.field.kind"), Disabled: fixed},
 			func(d settings.FieldDraft) string { return string(d.Kind) }, func(d *settings.FieldDraft, v string) { d.Kind = settings.FieldKind(v) }, kinds),
 		design.TextInput(model, widgets.Field{
 			Name: "choices", Kind: widgets.FieldTextarea, Label: kit.Msg("web.settings.field.choices"), Help: kit.Msg("web.settings.field.choices.help"),

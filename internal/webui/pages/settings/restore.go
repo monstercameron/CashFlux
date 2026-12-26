@@ -165,7 +165,7 @@ func list(ctx context.Context, names []string) string {
 		return strings.Join(names, "")
 	}
 	last := len(names) - 1
-	return i18n.T(ctx, "web.settings.and", i18n.Str("some", strings.Join(names[:last], ", ")), i18n.Str("last", names[last]))
+	return i18n.T(ctx, "web.settings.and", i18n.Str("some", strings.Join(names[:last], i18n.T(ctx, "web.settings.sep"))), i18n.Str("last", names[last]))
 }
 
 // comparisonRows has a line for each number, now and after. What gets less is said in words.

@@ -179,7 +179,7 @@ func TestTimeLine(t *testing.T) {
 	if got := len(s.QueryAll("[data-day]")); got != 28 {
 		t.Errorf("%d days, want 28", got)
 	}
-	s.Press("button", "Show only this day")
+	s.Press("button", "Show only today")
 	s.WaitFor("the way back", has(s, "Show all days"))
 	s.WaitFor("only that day", hasNot(s, "Yesterday"))
 	s.Press("button", "Show all days")
@@ -250,7 +250,7 @@ func TestPutBack(t *testing.T) {
 	s.WaitFor("who undid it", has(s, "Alex undid it today at 9:40 AM."))
 	s.Press("button", "Close")
 	s.WaitFor("the drawer to close", closed(s))
-	s.Press("button", "Put back")
+	s.Press("button", "Put back: Cancel the gym trial")
 	s.WaitFor("what happens", has(s, "Yes, now No"))
 	s.Press("button", "Put it back")
 	s.WaitFor("the drawer to close", closed(s))

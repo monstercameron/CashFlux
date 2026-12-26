@@ -630,3 +630,24 @@ func TestAgainstTheKernelsAccounts(t *testing.T) {
 	s.Press("button", "Undo")
 	s.WaitFor("the question again", has(s, "What is in the account you pay from?"))
 }
+
+func TestAlwaysSelectedDropdownsHaveNoChooseOnePlaceholder(t *testing.T) {
+	e := fresh()
+	e.currency, e.fixed = "USD", true
+	s := open(t, webuitest.New(t), e, "/setup")
+	s.WaitFor("kind select", func() bool { return len(s.QueryAll("select")) >= 1 })
+	for _, opt := range s.QueryAll("select option") {
+		if strings.TrimSpace(opt.Text()) == "Choose one" {
+			t.Errorf("/setup always-selected dropdown contains redundant Choose one option")
+		}
+	}
+	e2 := fresh()
+	e2.currency, e2.fixed = "USD", true
+	s2 := open(t, webuitest.New(t), e2, "/setup?view=pay")
+	s2.WaitFor("pay form", has(s2, "Add pay"))
+	for _, opt := range s2.QueryAll("select option") {
+		if strings.TrimSpace(opt.Text()) == "Choose one" {
+			t.Errorf("/setup?view=pay always-selected dropdown contains redundant Choose one option")
+		}
+	}
+}

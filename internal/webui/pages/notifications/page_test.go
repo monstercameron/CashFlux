@@ -102,10 +102,10 @@ func TestAnswerAndButtons(t *testing.T) {
 	s.WaitFor("the answer", has(s, "1 thing needs you now."))
 	s.WaitFor("the rest of it", has(s, "more are worth a look."))
 	s.WaitFor("whose to-do it is", has(s, "For Ana"))
-	leadsTo(t, s, "Record payment", "/recurring?pay=recurring%3Arent&due="+app.Today().Format("2006-01-02"))
-	leadsTo(t, s, "Move money", "/accounts?open=transfer&to=checking")
-	leadsTo(t, s, "See transaction", "/transactions?open=sofa")
-	leadsTo(t, s, "Open to-do", "/todo?open=call")
+	leadsTo(t, s, "Record payment: Pay Rent", "/recurring?pay=recurring%3Arent&due="+app.Today().Format("2006-01-02"))
+	leadsTo(t, s, "Move money: Checking is running low", "/accounts?open=transfer&to=checking")
+	leadsTo(t, s, "See transaction: Large payment to Sofas", "/transactions?open=sofa")
+	leadsTo(t, s, "Open to-do: To-do: Call the bank", "/todo?open=call")
 	if s.Title() != "Notifications" {
 		t.Errorf("title %q", s.Title())
 	}
@@ -197,7 +197,7 @@ func TestSeveralOfAKind(t *testing.T) {
 	}
 	s := open(t, app, api, "/notifications")
 	s.WaitFor("one row for all", has(s, "4 transactions to look at"))
-	s.Press("button", "Show them")
+	s.Press("button", "Show them: 4 transactions to look at")
 	s.WaitFor("the shops", has(s, "Shop two"))
 	if links := s.QueryAll(`[role="dialog"] a[href="/transactions?open=two"]`); len(links) != 1 {
 		t.Errorf("%d links to the second transaction", len(links))

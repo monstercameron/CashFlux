@@ -365,7 +365,7 @@ func (a *arranged) parts(ctx context.Context) rx.Getter[[]design.MenuPart] {
 			if g.Favourite {
 				said = append(said, i18n.T(ctx, "web.menu.favourite"))
 			}
-			part.Detail = strings.Join(said, ", ")
+			part.Detail = strings.Join(said, i18n.T(ctx, "web.shell.sep"))
 			out = append(out, part)
 		}
 		return out

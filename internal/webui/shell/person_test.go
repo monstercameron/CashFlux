@@ -65,7 +65,7 @@ func TestSomebodyElseTakesOver(t *testing.T) {
 	}
 	s.Press("button", "Ana is using CashFlux")
 	s.WaitFor("who it is", has(s, "Using it now"))
-	s.Press("button", "This is me")
+	s.Press("button", "This is me: Ben")
 	s.WaitFor("the message", has(s, "Ben is using CashFlux"))
 	s.WaitFor("the drawer to close", func() bool { return !has(s, "This is me")() })
 	s.Find("button", "Ben is using CashFlux")
@@ -82,7 +82,7 @@ func TestAPINIsAskedFor(t *testing.T) {
 		}
 	}
 	s.Press("button", "Ben is using CashFlux")
-	s.Press("button", "This is me")
+	s.Press("button", "This is me: Ana")
 	s.WaitFor("whose PIN it is", has(s, "PIN of Ana"))
 	s.Fill("PIN", "1111")
 	s.Press("button", "This is me")

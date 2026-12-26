@@ -104,7 +104,7 @@ func (q accountQuestions) fields(ctx context.Context, m *validate.TypedForm[acco
 		}
 		return i18n.T(ctx, "web.setup.accounts.overdraft")
 	})
-	out := []widgets.FormField[accountDraft]{design.ChoiceInput(m, widgets.Field{Name: "type", Label: kit.Msg("web.setup.accounts.kind"), Required: true},
+	out := []widgets.FormField[accountDraft]{alwaysChoiceInput(m, widgets.Field{Name: "type", Label: kit.Msg("web.setup.accounts.kind"), Required: true},
 		func(d accountDraft) string { return d.Kind }, func(d *accountDraft, v string) { d.Kind = v }, design.KindOptions(ctx, types))}
 	if !q.first {
 		out = append(out, design.TextInput(m, widgets.Field{Name: "name", Label: kit.Msg("web.setup.name"), Placeholder: kit.Msg("web.setup.accounts.namePh"), Required: true},

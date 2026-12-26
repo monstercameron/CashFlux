@@ -126,7 +126,11 @@ func (p *page) look(ctx context.Context, now rx.Getter[settings.Appearance]) h.N
 		func(ctx context.Context, t *rx.Track) []kit.Option { return accents(ctx, now(t)) }).helped()
 	all := []control{
 		theme, accent,
-		pick("scale", func(l settings.Look) string { return strconv.Itoa(l.Scale) }, func(l *settings.Look, v string) { l.Scale, _ = strconv.Atoi(v) },
+		pick("scale", func(l settings.Look) string { return strconv.Itoa(l.Scale) }, func(l *settings.Look, v string) {
+			if n, err := strconv.Atoi(v); err == nil {
+				l.Scale = n
+			}
+		},
 			func(ctx context.Context, t *rx.Track) []kit.Option { return scales(ctx, now(t).Look.Scale) }),
 		show("corners", "", func(l settings.Look) string { return string(l.Corners) }, func(l *settings.Look, v string) { l.Corners = settings.Corners(v) }, alike,
 			fixed(options("web.settings.look.corners.", string(settings.CornersSoft), string(settings.CornersSquare), string(settings.CornersRound))...)),

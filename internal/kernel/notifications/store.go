@@ -347,7 +347,11 @@ func billsAhead(r kernel.Reader, now time.Time, lead int) ([]notifyfeed.Bill, er
 	var out []notifyfeed.Bill
 	for _, d := range ahead {
 		if d.BillID != "" {
-			out = append(out, notifyfeed.Bill{ID: d.BillID, Name: d.Name, Day: d.Day, Amount: d.Amount.Abs(), Collected: d.PaidByBiller})
+			amount, err := d.Amount.AbsChecked()
+			if err != nil {
+				return nil, fmt.Errorf("bill %s amount: %w", d.BillID, err)
+			}
+			out = append(out, notifyfeed.Bill{ID: d.BillID, Name: d.Name, Day: d.Day, Amount: amount, Collected: d.PaidByBiller})
 		}
 	}
 	return out, nil

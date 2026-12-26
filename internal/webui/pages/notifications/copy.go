@@ -33,6 +33,7 @@ var Copy = i18n.Catalog{
 		"web.notifications.do.report":         "Open report",
 		"web.notifications.do.rate":           "Add rate",
 		"web.notifications.do.open":           "Open",
+		"web.notifications.do.of":             "{action}: {title}",
 		"web.notifications.remind":            "Remind me",
 		"web.notifications.remind.day":        "Tomorrow",
 		"web.notifications.remind.week":       "In a week",

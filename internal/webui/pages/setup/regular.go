@@ -88,7 +88,7 @@ func (q regularQuestions) fields(m *validate.TypedForm[regularDraft]) []widgets.
 			func(d regularDraft) *money.Money { return d.Amount }, func(d *regularDraft, v *money.Money) { d.Amount = v }, q.currency),
 		design.DayInput(m, widgets.Field{Name: "nextDue", Label: kit.Msg(q.copy + ".day"), Required: true},
 			func(d regularDraft) time.Time { return d.Next }, func(d *regularDraft, v time.Time) { d.Next = v }),
-		design.ChoiceInput(m, widgets.Field{Name: "cadence", Label: kit.Msg("web.setup.often"), Required: true},
+		alwaysChoiceInput(m, widgets.Field{Name: "cadence", Label: kit.Msg("web.setup.often"), Required: true},
 			func(d regularDraft) string { return d.Every }, func(d *regularDraft, v string) { d.Every = v }, q.rhythms),
 	}
 	if !q.page.CurrencyFixed {
@@ -97,7 +97,7 @@ func (q regularQuestions) fields(m *validate.TypedForm[regularDraft]) []widgets.
 	if len(q.accounts) < 2 {
 		return out
 	}
-	return append(out, design.ChoiceInput(m, widgets.Field{Name: "account", Label: kit.Msg(q.copy + ".account"), Required: true},
+	return append(out, alwaysChoiceInput(m, widgets.Field{Name: "account", Label: kit.Msg(q.copy + ".account"), Required: true},
 		func(d regularDraft) string { return d.AccountID }, func(d *regularDraft, v string) { d.AccountID = v }, q.choices()))
 }
 

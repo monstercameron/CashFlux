@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/validate"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
@@ -232,4 +233,18 @@ func onOff(ctx context.Context, on bool) string {
 // fixed are choices that do not depend on anything.
 func fixed(options ...kit.Option) func(context.Context, *rx.Track) []kit.Option {
 	return func(context.Context, *rx.Track) []kit.Option { return options }
+}
+
+// alwaysChoiceInput renders radios for up to four options and a dropdown with no empty placeholder
+// for five or more.
+func alwaysChoiceInput[T any](m *validate.TypedForm[T], field widgets.Field, get func(T) string, set func(*T, string), opts []kit.Option) widgets.FormField[T] {
+	if len(opts) <= 4 {
+		return design.ChoiceInput(m, field, get, set, opts)
+	}
+	field.Kind, field.Options = widgets.FieldSelect, opts
+	return design.TextInput(m, field, get, set)
+}
+
+func actionOf(ctx context.Context, action kit.Text, name string) kit.Text {
+	return kit.Msg("web.settings.action.of", i18n.Str("action", action.Resolve(ctx)), i18n.Str("name", name))
 }

@@ -80,6 +80,7 @@ func (p *history) row(ctx context.Context, change activity.Change) design.Row {
 	out.Href = "?" + design.OpenKey + "=" + url.QueryEscape(change.ID)
 	if text := undoText(change.State); !text.Zero() {
 		out.Actions = []widgets.Action{{ID: "undo", Label: text, Variant: kit.Ghost, Href: "?" + undoKey + "=" + url.QueryEscape(change.ID)}}
+		out.ActionLabels = []kit.Text{kit.Msg("web.activity.undo.of", i18n.Str("action", text.Resolve(ctx)), i18n.Str("name", subject(ctx, change)))}
 	}
 	return out
 }

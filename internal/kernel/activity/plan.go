@@ -218,7 +218,9 @@ func (h *household) books(out *Plan, e entry, reversal kernel.Reversal) error {
 			break
 		}
 	}
-	h.balances(out, e, reversal, before, after)
+	if err := h.balances(out, e, reversal, before, after); err != nil {
+		return err
+	}
 	h.reopens(out, movedAccounts(reversal.Changes), before, after)
 	return nil
 }
@@ -279,7 +281,7 @@ func inOrder(accounts []domain.Account) []domain.Account {
 
 // balances adds the accounts whose balance of today becomes another one. An account that comes or
 // goes has none on one side, and is a record of the change itself.
-func (h *household) balances(out *Plan, e entry, reversal kernel.Reversal, before, after integrity.Input) {
+func (h *household) balances(out *Plan, e entry, reversal kernel.Reversal, before, after integrity.Input) error {
 	// Both leave out the accounts whose balance cannot be worked out.
 	now, _ := ledger.BalancesThrough(before.Accounts, before.Transactions, h.today)
 	then, _ := ledger.BalancesThrough(after.Accounts, after.Transactions, h.today)
@@ -309,13 +311,22 @@ func (h *household) balances(out *Plan, e entry, reversal kernel.Reversal, befor
 			continue
 		}
 		if account.IsLiability() && !b.Now.IsPositive() && !b.After.IsPositive() {
-			b.Now, b.After, b.Owed = b.Now.Neg(), b.After.Neg(), true
+			nowNeg, err := b.Now.NegChecked()
+			if err != nil {
+				return fmt.Errorf("activity: negate current balance of %s: %w", account.ID, err)
+			}
+			afterNeg, err := b.After.NegChecked()
+			if err != nil {
+				return fmt.Errorf("activity: negate reversed balance of %s: %w", account.ID, err)
+			}
+			b.Now, b.After, b.Owed = nowNeg, afterNeg, true
 		}
 		if present.BalanceAsOf.After(e.At) {
 			b.TypedIn = dateutil.RecordedDay(present.BalanceAsOf, h.now)
 		}
 		out.Balances = append(out.Balances, b)
 	}
+	return nil
 }
 
 func stated(account domain.Account, stored money.Money) money.Money {

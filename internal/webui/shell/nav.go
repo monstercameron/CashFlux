@@ -25,6 +25,7 @@ var parents = map[string]string{"/duplicates": "transactions", "/plans": "settin
 // Copy is the wording of the shell.
 var Copy = withFind(withMenu(i18n.Catalog{Messages: map[string]string{
 	"web.brand":            "CashFlux",
+	"web.shell.sep":        ", ",
 	"web.language.failed":  "Could not load the texts for {language}. Showing English for now.",
 	"web.nav":              "Pages",
 	"web.nav.open":         "All pages",
@@ -79,6 +80,7 @@ var Copy = withFind(withMenu(i18n.Catalog{Messages: map[string]string{
 	"web.person.now":        "{name} is using CashFlux",
 	"web.person.current":    "Using it now",
 	"web.person.use":        "This is me",
+	"web.person.use.of":     "This is me: {name}",
 	"web.person.locked":     "Say who you are to add or change something. Until then you can look at everything.",
 	"web.person.pin":        "PIN",
 	"web.person.pin.title":  "PIN of {name}",

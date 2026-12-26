@@ -156,7 +156,9 @@ func (p *page) row(ctx context.Context, b board, e entry) design.Row {
 	out := design.Row{ID: e.id, Href: openAddress(e.id), Title: say(ctx, first.Title), Detail: say(ctx, first.Body), Menu: p.menu(ctx, e)}
 	if len(e.alerts) > 1 {
 		out.Title, out.Detail = several(ctx, e), ""
-		out.Actions = []widgets.Action{{ID: "show", Label: kit.Msg("web.notifications.do.show"), Variant: kit.Secondary, Href: out.Href}}
+		show := kit.Msg("web.notifications.do.show")
+		out.Actions = []widgets.Action{{ID: "show", Label: show, Variant: kit.Secondary, Href: out.Href}}
+		out.ActionLabels = []kit.Text{kit.Msg("web.notifications.do.of", i18n.Str("action", show.Resolve(ctx)), i18n.Str("title", out.Title))}
 		return out
 	}
 	if name := b.memberName(first.MemberID); name != "" && len(b.urgent.Members) > 1 {
@@ -164,6 +166,7 @@ func (p *page) row(ctx context.Context, b board, e entry) design.Row {
 	}
 	if settle, ok := p.button(first); ok {
 		out.Actions = []widgets.Action{settle}
+		out.ActionLabels = []kit.Text{kit.Msg("web.notifications.do.of", i18n.Str("action", settle.Label.Resolve(ctx)), i18n.Str("title", out.Title))}
 	}
 	return out
 }

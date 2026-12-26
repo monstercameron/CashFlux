@@ -3,6 +3,7 @@
 package activity
 
 import (
+	"cmp"
 	"context"
 	"net/url"
 	"slices"
@@ -55,10 +56,29 @@ func (p *history) strip(ctx context.Context, page rx.Getter[activity.Page]) h.No
 				if at := p.pointed.Get(t); !p.day(t).IsZero() && (at == "" || at == design.PartOfDay(p.day(t))) {
 					return i18n.T(ctx, "web.activity.strip.all")
 				}
+				now := page(t)
+				if day := stripTargetDay(p.pointed.Get(t), now.Lately); !day.IsZero() {
+					return i18n.T(ctx, "web.activity.strip.day.one", i18n.Str("day", design.DayAlone(ctx, day, now.Today)))
+				}
 				return i18n.T(ctx, "web.activity.strip.day")
 			}),
 		})
 	})
+}
+
+func stripTargetDay(pointed string, days []activity.DayCount) time.Time {
+	if day := design.DayOfPart(pointed); !day.IsZero() {
+		return day
+	}
+	if len(days) == 0 {
+		return time.Time{}
+	}
+	return slices.MaxFunc(days, func(a, b activity.DayCount) int {
+		if c := cmp.Compare(a.Count, b.Count); c != 0 {
+			return c
+		}
+		return a.Day.Compare(b.Day)
+	}).Day
 }
 
 // choose lists one day, or all of them when that day is listed already. A stretch of days that was

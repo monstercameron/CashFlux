@@ -297,7 +297,7 @@ func (p *person) personRow(ctx context.Context, entry rx.Read[personRowData]) h.
 			},
 			func(ctx context.Context) h.Node {
 				return design.Button(ctx, kit.ButtonOpts{
-					Common:  kit.Common{Size: kit.SizeSm},
+					Common:  kit.Common{Size: kit.SizeSm, AriaLabel: kit.Msg("web.person.use.of", i18n.Str("name", entry.Peek().user.Name))},
 					Label:   kit.Msg("web.person.use"),
 					Variant: kit.Outline,
 					Busy:    p.command.IsBusy,

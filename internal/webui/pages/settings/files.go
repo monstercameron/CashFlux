@@ -217,6 +217,7 @@ func (p *page) copyRow(ctx context.Context, kept settings.Copy, all settings.Saf
 		return row
 	}
 	row.Actions = []widgets.Action{button("back-"+kept.ID, "web.settings.restore.back", func() { p.goBack(kept.ID) })}
+	row.ActionLabels = []kit.Text{actionOf(ctx, row.Actions[0].Label, row.Title)}
 	row.Menu = []widgets.MenuEntry{
 		{ID: "save", Label: kit.Msg("web.settings.copy.save"), OnSelect: save},
 		{ID: "delete", Label: kit.Msg("web.settings.copy.delete"), Tone: widgets.ToneDanger, OnSelect: func() {
@@ -246,9 +247,11 @@ func (p *page) offerBack(done kit.Text, kept *settings.Copy) {
 
 func (p *page) exportRow(ctx context.Context, kind settings.ExportKind) design.Row {
 	key := "web.settings.export." + string(kind)
-	return design.Row{ID: string(kind), Title: i18n.T(ctx, key), Detail: i18n.T(ctx, key+".text"), Actions: []widgets.Action{
+	row := design.Row{ID: string(kind), Title: i18n.T(ctx, key), Detail: i18n.T(ctx, key+".text"), Actions: []widgets.Action{
 		button("save-"+string(kind), "web.settings.export.save", p.saveFile(func(ctx context.Context) (settings.File, error) { return p.area.Export(ctx, kind) })),
 	}}
+	row.ActionLabels = []kit.Text{actionOf(ctx, row.Actions[0].Label, row.Title)}
+	return row
 }
 
 // backupDraft is encrypted unless a person decides otherwise.
@@ -278,7 +281,7 @@ func (p *page) backup(ctx context.Context, now settings.Safety, close func()) h.
 				done = kit.Msg("web.settings.backup.saved.protected")
 			}
 			if taken && len(file.Left) > 0 {
-				done = kit.Lit(message(ctx, "backup.missing", len(file.Left), i18n.Str("names", strings.Join(file.Left, ", "))))
+				done = kit.Lit(message(ctx, "backup.missing", len(file.Left), i18n.Str("names", strings.Join(file.Left, i18n.T(ctx, "web.settings.sep")))))
 			}
 			p.say(done, kit.Text{}, nil)
 			return nil

@@ -771,3 +771,16 @@ func TestDeviceOfflineSentenceUpdatesAndBeforeCopyRow(t *testing.T) {
 	s.Press("button", "Ask the browser")
 	s.WaitFor("refused sentence", has(s, "Your browser did not agree to keep your data when space runs low, and CashFlux cannot be stored to start without a network because this device is full."))
 }
+
+func TestFieldSelectsHaveNoChooseOnePlaceholder(t *testing.T) {
+	s, _ := open(t, "/settings?view=fields&open=new")
+	s.WaitFor("custom field form", has(s, "Save field"))
+	if selects := s.QueryAll(`[role="dialog"] select`); len(selects) < 2 {
+		t.Fatalf("got %d selects, want at least 2", len(selects))
+	}
+	for _, opt := range s.QueryAll(`[role="dialog"] select option`) {
+		if strings.TrimSpace(opt.Text()) == "Choose one" {
+			t.Errorf("field select contains redundant Choose one option: %q", opt.Text())
+		}
+	}
+}

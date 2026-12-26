@@ -1,3 +1,10 @@
+## 2026-12-26 — Fix Activity, Notifications, Settings, Setup, and Shell broken links, money safety, dropdown UX, and WCAG/i18n
+
+Completed the Wave 5 + Shell audit and fix pass across `internal/kernel/{activity,notifications}`, `internal/webui/pages/{activity,notifications,settings,setup}`, and `internal/webui/shell`:
+- **Activity & Notifications:** Replaced panicking `Neg()`/`Abs()` with `NegChecked()`/`AbsChecked()`, propagated `visit(...)` errors in `notifications/page.go`, named the Activity day-strip button after the highlighted/peak day (`web.activity.strip.day.one`), and added WCAG 2.5.3 `ActionLabels` on repeated `Undo`/`Put back`/`Show them`/settle buttons.
+- **Settings, Setup & Shell:** Fixed broken `/settings/data` link in `settings/sync.go` (`/settings?view=data`), checked `strconv.Atoi` in `settings/look.go`, applied `alwaysChoiceInput` to always-selected `<select>`s across Settings (`for`, `kind`, `household`) and Setup (`type`, `currency`, `cadence`, `account`), added WCAG 2.5.3 entity-named `ActionLabels`/`AriaLabel` across Settings and Shell (`This is me: {name}`), and localized list joins (`web.{settings,setup,shell}.sep`).
+- Verified with native + `js/wasm` `go vet`, `go test -p 2 -count=1` on all 9 packages + `TestLanguagesSay`, and 6/6 static gates of `kernelgate -quick -area activity,notifications,settings,setup`.
+
 ## 2026-12-26 — Fix Documents, Artifacts, and Studio money safety, viewer guards, and UI/WCAG/i18n
 
 Completed the Wave 4B audit and fix pass across `internal/kernel/{documents,artifacts,studio}` and `internal/webui/pages/{documents,artifacts,studio}`:

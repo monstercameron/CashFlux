@@ -108,7 +108,7 @@ func (p *page) syncOpening(ctx context.Context, now settings.SyncStatus) *design
 		}
 		if now.Replaced > 0 {
 			out.Answer = append(out.Answer, design.SayCount("web.settings.sync.replaced", now.Replaced))
-			out.Links = append(out.Links, widgets.Action{ID: "sync-copies", Label: kit.Msg("web.settings.sync.copies"), Href: "/settings/data"})
+			out.Links = append(out.Links, widgets.Action{ID: "sync-copies", Label: kit.Msg("web.settings.sync.copies"), Href: at(files, "")})
 		}
 	case settings.SyncOff:
 		out.Answer = append(out.Answer, design.Say("web.settings.sync.off.text"))
@@ -185,6 +185,7 @@ func (p *page) deviceRow(ctx context.Context, device settings.SyncDevice, now se
 	row.Actions = []widgets.Action{button("sign-out-"+device.ID, "web.settings.sync.signOut", func() {
 		p.act(kit.Msg("web.settings.sync.device.out", i18n.Str("name", device.Name)), func(ctx context.Context) error { return p.area.SignOutDevice(ctx, device.ID) }, nil)
 	})}
+	row.ActionLabels = []kit.Text{actionOf(ctx, row.Actions[0].Label, device.Name)}
 	return row
 }
 

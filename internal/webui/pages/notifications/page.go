@@ -133,8 +133,7 @@ func (p *page) visit(ctx context.Context) {
 			keys[i] = win.Key
 		}
 		p.seen.Run(design.RunOpts{Do: func(ctx context.Context) (kernel.Receipt, error) {
-			receipt, _ := visit(ctx, func(ctx context.Context) (kernel.Receipt, error) { return p.area.Visit(ctx, keys...) })
-			return receipt, nil
+			return visit(ctx, func(ctx context.Context) (kernel.Receipt, error) { return p.area.Visit(ctx, keys...) })
 		}})
 	})
 }
