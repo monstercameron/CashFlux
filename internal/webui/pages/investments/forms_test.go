@@ -378,3 +378,27 @@ func TestTargetsEnterChangeAndEmpty(t *testing.T) {
 	s.WaitFor("the drawer to close", closed(s))
 	s.WaitFor("no targets", lacks(s, "than you want"))
 }
+
+func TestSellClearsStalePreviewOnInvalidAmount(t *testing.T) {
+	s := at(t, "/investments?sell=gme")
+	s.Press("switch", "Sell all 15")
+	s.Fill("What you received", "400")
+	sees(t, s, "You lose $240.")
+	s.Fill("What you received", "abc")
+	s.WaitFor("stale preview cleared", lacks(s, "You lose $240."))
+}
+
+func TestPricesDateValidationAttachesToDateField(t *testing.T) {
+	s := at(t, "/investments?open=prices")
+	s.Fill("Prices of", "")
+	s.Fill("Vanguard Total Market, price of one in USD", "296.10")
+	s.Press("button", "Save the price of Vanguard Total Market")
+	sees(t, s, "Enter a date for the prices.")
+	if inv, _ := s.Field("Prices of").Attr("aria-invalid"); inv != "true" {
+		t.Errorf("prices-day aria-invalid = %q, want true", inv)
+	}
+
+	s.Fill("Prices of", "2099-01-01")
+	s.Press("button", "Save the price of Vanguard Total Market")
+	sees(t, s, "Enter today or an earlier date.")
+}

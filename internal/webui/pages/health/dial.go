@@ -66,7 +66,11 @@ func (d *dial) draw(ctx context.Context) h.Node {
 	score := func(t *rx.Track) health.Score { return have(d.page(t).Score) }
 	return design.Showpiece(ctx, design.ShowpieceOpts{
 		ID: "score", Title: kit.Fn(func(t *rx.Track) string { return title(ctx, score(t)) }),
-		Note:   func(t *rx.Track) []design.Sentence { return dialNotes(d.page(t)) },
+		Note: func(t *rx.Track) []design.Sentence {
+			p := d.page(t)
+			stop, trying := d.tried(t)
+			return dialNotes(p, d.chosen.Get(t), stop, trying)
+		},
 		Choose: d.chosen.Set, CanChoose: func(id string) bool { _, ok := factorOf(d.page(rx.Untracked()), health.FactorKind(id)); return ok },
 		Pointed: d.pointed, Control: d.control,
 		Picture: design.ScorePicture(design.ScoreOpts{
@@ -209,7 +213,7 @@ func (d *dial) says(t *rx.Track) []design.Sentence {
 	return out
 }
 
-func dialNotes(p health.Page) []design.Sentence {
+func dialNotes(p health.Page, chosen string, stop health.Stop, trying bool) []design.Sentence {
 	var out []design.Sentence
 	switch c := p.Change; c.Way {
 	case health.NotCompared:
@@ -220,9 +224,22 @@ func dialNotes(p health.Page) []design.Sentence {
 		out = append(out, design.SayCount("web.health.time."+string(c.Way), c.Points))
 	}
 	if len(p.Trials) > 0 {
-		out = append(out, design.Say("web.health.try.alone"))
+		key := "web.health.try.alone"
+		if trying && otherFactorShifted(p.Factors, chosen, stop.Parts) {
+			key = "web.health.try.alone.round"
+		}
+		out = append(out, design.Say(key))
 	}
 	return out
+}
+
+func otherFactorShifted(factors []health.Factor, chosen string, parts []health.Part) bool {
+	for i, f := range factors {
+		if i < len(parts) && string(f.Kind) != chosen && parts[i].Points != f.Points {
+			return true
+		}
+	}
+	return false
 }
 
 // readings names the scores. The last one is today and not the end of a month.

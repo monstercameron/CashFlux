@@ -1,3 +1,10 @@
+## 2026-12-26 — Stress-test Pass D: Squad 3 Investments money accounting, Assistant, Reports, Net worth, Health, and Fix plan
+
+Fixed all confirmed Squad 3 defects across Investments, Assistant, Reports, Net worth, Health, and Fix plan:
+- **Investments money accounting (`S3-01`, `S3-09`, `S3-10`, `S3-13`, `S3-14`):** Fixed `(*books).kindOf` in `kernel/investments/history.go` using `lookback.ChargeOf` so categorized trading gains and non-fee losses count under `Prices` rather than inflating `"Paid in"` and `"Fees taken"`, preserving `Start + In - Out + Income + Prices - Fees == Now`; attached empty/future date validation to `#prices-day`; marked dividend category `Required: true`; rejected duplicate index dates via `holdings.ErrDuplicateDay`; cleared stale `Editor.Says` previews on invalid field input (`design/editor.go`).
+- **Assistant & Reports (`S3-02`..`S3-08`, `S3-11`, `S3-12`, `S3-15`, `S3-16`, `S3-21`):** Rendered legacy `ByDevice` saved answers with non-empty `Text`; made `"Kept answers"` view switching and `rename` drawer reactive; populated `StepKind` in `kernel/reports` `Summary`/`Section`/`fillReasons` so raw `web.reports.know.dearest.`/`web.reports.over.` keys never appear; capped `assistant.Rename` at 120 runes; omitted unfiltered Transactions links from report drawers without line-level filters; surfaced annualization, 90% target, and quarterly share lines in Tax estimates; preserved emoji tokens (`unicode.IsSymbol`) and single-day wording in Assistant; defaulted empty digest frequency to `Never`; disambiguated `/reports?view=full` regions (`landmark-unique`); skipped unknown filter query values from rendering empty chips.
+- **Health, Net worth & Fix plan (`S3-17`, `S3-18`, `S3-21`):** Made Health Try-a-change notes reactive when rounding shifts another pillar's points; updated the Net worth stretch keyboard hint to mention Shift+Arrow keys; fixed `/plan?open=<unknown>` drawer title.
+
 ## 2026-12-26 — Stress-test Pass C: Squad 2 money, validation, drawer UX, and WCAG fixes
 
 Fixed all confirmed Squad 2 and `HAND-04` defects across Budgets, Goals, Allocate, Debt, Planning, and Events:

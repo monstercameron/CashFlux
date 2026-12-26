@@ -67,6 +67,8 @@ func (x Index) read() (holdings.IndexReading, error) {
 	switch {
 	case errors.Is(err, holdings.ErrTooLong):
 		return reading, problem("table", ProblemTable)
+	case errors.Is(err, holdings.ErrDuplicateDay):
+		return reading, problem("table", ProblemIndex)
 	case errors.Is(err, holdings.ErrEmpty):
 		return holdings.IndexReading{}, nil
 	}

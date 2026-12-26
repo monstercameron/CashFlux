@@ -158,8 +158,14 @@ func (p *page) check(ctx context.Context, check assistant.Check, canEdit bool) d
 
 // digest is how often new findings make a notification.
 func (p *page) digest(ctx context.Context, now rx.Getter[assistant.Automations]) h.Node {
-	value := rx.New("")
-	rx.WatchSync(ctx, func(t *rx.Track) { value.Set(string(now(t).Digest)) })
+	value := rx.New(string(assistant.Never))
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		if d := now(t).Digest; d != "" {
+			value.Set(string(d))
+		} else {
+			value.Set(string(assistant.Never))
+		}
+	})
 	var options []kit.Option
 	for _, often := range []assistant.Often{assistant.Never, assistant.AtOnce, assistant.Daily, assistant.Weekly, assistant.Monthly} {
 		options = append(options, kit.Option{Value: string(often), Label: kit.Msg("web.assistant.often." + string(often))})

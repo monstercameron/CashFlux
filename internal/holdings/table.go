@@ -23,6 +23,8 @@ var (
 	ErrEmpty = errors.New("holdings: there is no table")
 	// ErrTooLong means that a table has more than MaxLines lines.
 	ErrTooLong = errors.New("holdings: the table is too long")
+	// ErrDuplicateDay means that an index table contains the same date more than once.
+	ErrDuplicateDay = errors.New("holdings: duplicate date in index table")
 )
 
 // Decimal separators of a table.

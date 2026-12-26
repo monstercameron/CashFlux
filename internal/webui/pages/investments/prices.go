@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -25,6 +26,9 @@ import (
 type pricing struct {
 	page        *page
 	day         *rx.Signal[string] // that of all prices typed here
+	dayRaw      *rx.Signal[string] // preserves in-progress or out-of-range typed input
+	dayErr      *rx.Signal[kit.Text]
+	dayRef      h.ElRef
 	old, lately []*priceLine
 	do          *design.Command
 	done        h.ElRef
@@ -32,7 +36,9 @@ type pricing struct {
 
 // prices asks for the prices of everything held, or for that of one holding.
 func (p *page) prices(ctx context.Context, all investments.Prices, holdingID string) h.Node {
-	r := &pricing{page: p, day: rx.New(all.Today.Format(time.DateOnly)), do: design.NewCommand(ctx)}
+	initial := all.Today.Format(time.DateOnly)
+	r := &pricing{page: p, day: rx.New(initial), dayRaw: rx.New(initial), dayErr: rx.NewEqual(kit.Text{}, nil), do: design.NewCommand(ctx)}
+	rx.WatchSync(ctx, func(t *rx.Track) { r.dayRaw.Get(t); r.day.Get(t); r.dayErr.Set(kit.Text{}) })
 	for _, quote := range all.Rows {
 		if holdingID != "" && !slices.Contains(quote.HoldingIDs, holdingID) {
 			continue
@@ -49,7 +55,10 @@ func (p *page) prices(ctx context.Context, all investments.Prices, holdingID str
 	}
 	items := []func(context.Context) h.Node{func(ctx context.Context) h.Node {
 		return kit.DateField(ctx, kit.DateFieldOpts{
-			Common: kit.Common{ID: "prices-day"}, Label: kit.Msg("web.investments.prices.day"), Value: r.day, Max: all.Today.Format(time.DateOnly), Required: true,
+			Common: kit.Common{ID: "prices-day", Attrs: []h.Item{h.Ref(&r.dayRef)}},
+			Label:  kit.Msg("web.investments.prices.day"), Value: r.day, RawValue: r.dayRaw, Max: initial, Required: true,
+			Invalid: func(t *rx.Track) bool { return !r.dayErr.Get(t).Zero() },
+			Error:   kit.Fn(func(t *rx.Track) string { return r.dayErr.Get(t).Getter(ctx)(t) }),
 		})
 	}}
 	for _, line := range r.old {
@@ -130,21 +139,41 @@ func (r *pricing) ending(ctx context.Context) h.Node {
 	}})
 }
 
-// on is the day of the prices. The field holds one that exists or none, which the kernel refuses.
-func (r *pricing) on() time.Time {
-	day, _ := time.Parse(time.DateOnly, r.day.Peek())
-	return day
+// readDay validates and returns the day of the prices, attaching any error to prices-day.
+func (r *pricing) readDay() (time.Time, bool) {
+	raw := strings.TrimSpace(r.dayRaw.Peek())
+	if raw == "" {
+		r.dayErr.Set(kit.Msg("web.investments.prices.day.missing"))
+		r.dayRef.Focus()
+		return time.Time{}, false
+	}
+	day, err := time.Parse(time.DateOnly, raw)
+	if err != nil {
+		r.dayErr.Set(kit.Msg("web.investments.prices.day.missing"))
+		r.dayRef.Focus()
+		return time.Time{}, false
+	}
+	if today := r.current(rx.Untracked()).Today; !today.IsZero() && day.After(today) {
+		r.dayErr.Set(kit.Msg("web.investments.prices.day.future"))
+		r.dayRef.Focus()
+		return time.Time{}, false
+	}
+	return day, true
 }
 
 // confirm says that prices are right as they are.
 func (r *pricing) confirm(ctx context.Context, do *design.Command, lines []*priceLine, then func()) {
+	day, ok := r.readDay()
+	if !ok {
+		return
+	}
 	ids := make([]string, len(lines))
 	for i, line := range lines {
 		ids[i] = line.id
 	}
 	do.Run(design.RunOpts{
 		Do: func(ctx context.Context) (kernel.Receipt, error) {
-			return r.page.area.ConfirmPrices(ctx, r.on(), ids...)
+			return r.page.area.ConfirmPrices(ctx, day, ids...)
 		},
 		Done: kit.Lit(plural(ctx, "web.investments.prices.confirmed", len(ids))),
 		Then: func(kernel.Receipt) {
@@ -152,6 +181,12 @@ func (r *pricing) confirm(ctx context.Context, do *design.Command, lines []*pric
 				line.saved.Set(true)
 			}
 			then()
+		},
+		Invalid: func(problems []kernel.Problem) {
+			if slices.ContainsFunc(problems, func(p kernel.Problem) bool { return p.Field == "day" }) {
+				r.dayErr.Set(kit.Lit(design.Use(ctx).Problem(&kernel.InvalidError{Problems: problems})))
+				r.dayRef.Focus()
+			}
 		},
 	})
 }
@@ -274,11 +309,15 @@ func (l *priceLine) save(ctx context.Context) {
 		l.round.confirm(ctx, l.do, []*priceLine{l}, func() { l.round.next(l) })
 		return
 	}
+	day, ok := l.round.readDay()
+	if !ok {
+		return
+	}
 	typed := investments.NewPrice{SecurityID: l.id, Price: investments.Price{Units: *units, Currency: quote.Currency}, Shown: seen}
 	meanwhile := seen
 	l.do.Run(design.RunOpts{
 		Do: func(ctx context.Context) (kernel.Receipt, error) {
-			receipt, err := l.round.page.area.SetPrices(ctx, l.round.on(), typed)
+			receipt, err := l.round.page.area.SetPrices(ctx, day, typed)
 			if errors.Is(err, kernel.ErrConflict) {
 				if now, failed := l.round.page.area.Prices(ctx); failed == nil {
 					meanwhile = priceIn(now, l.id)
@@ -297,7 +336,21 @@ func (l *priceLine) save(ctx context.Context) {
 			l.field.why.Set(now)
 		},
 		Invalid: func(problems []kernel.Problem) {
-			l.field.why.Set(kit.Lit(design.Use(ctx).Problem(&kernel.InvalidError{Problems: problems})))
+			var dayProblems, priceProblems []kernel.Problem
+			for _, p := range problems {
+				if p.Field == "day" {
+					dayProblems = append(dayProblems, p)
+				} else {
+					priceProblems = append(priceProblems, p)
+				}
+			}
+			if len(dayProblems) > 0 {
+				l.round.dayErr.Set(kit.Lit(design.Use(ctx).Problem(&kernel.InvalidError{Problems: dayProblems})))
+				l.round.dayRef.Focus()
+			}
+			if len(priceProblems) > 0 {
+				l.field.why.Set(kit.Lit(design.Use(ctx).Problem(&kernel.InvalidError{Problems: priceProblems})))
+			}
 		},
 	})
 }

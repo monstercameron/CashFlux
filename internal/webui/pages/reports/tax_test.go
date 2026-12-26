@@ -126,3 +126,35 @@ func TestWave3AMissingFXMergeAndTaxOpening(t *testing.T) {
 	s = open(t, fixed{page: p}, "/reports")
 	sees(t, s, "CHF, EUR, GBP, JPY")
 }
+
+func TestTaxEstimateShowsAnnualizationAndNinetyPercent(t *testing.T) {
+	app := household(t)
+	area := reports.New(app.Kernel)
+	before, err := area.Tax(t.Context(), 2026)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rate := 2400
+	draft := reports.TaxDraft{Year: 2026, IncomeCategoryIDs: []string{"freelance"}, Rate: &rate}
+	if _, err := area.EditTax(t.Context(), reports.TaxEdit{TaxDraft: draft, Stamp: before.Stamp}); err != nil {
+		t.Fatal(err)
+	}
+	s := at(t, app, "/reports?view=tax")
+	sees(t, s, "scaled from 356 of 365 days", "90% of this year's tax")
+}
+
+func TestFullReportTableRegionsHaveUniqueNames(t *testing.T) {
+	s := real(t, "/reports?view=full")
+	sees(t, s, "Every category over time")
+	seen := map[string]int{}
+	for _, el := range s.QueryAll(`[role="region"][aria-label]`) {
+		name, _ := el.Attr("aria-label")
+		seen[name]++
+		if seen[name] > 1 {
+			t.Errorf("duplicate region aria-label on /reports?view=full: %q", name)
+		}
+	}
+	if seen["Every category over time"] > 0 {
+		t.Errorf("table region duplicates enclosing panel heading 'Every category over time'")
+	}
+}

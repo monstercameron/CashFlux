@@ -571,3 +571,49 @@ func TestCashSurfacesUnratedAndUnpricedHoldings(t *testing.T) {
 		t.Errorf("uninvested.Value.Missing = %v, want [JPY]", uninvested.Value.Missing)
 	}
 }
+
+func TestInvestmentGainsLossesAndFeesClassification(t *testing.T) {
+	f, api := empty(t)
+	kerneltest.Seed(t, f, kernel.Accounts, account("broker", domain.TypeInvestment, usd(100000), on(2025, 1, 1)))
+	kerneltest.Seed(t, f, kernel.Categories,
+		domain.Category{ID: "gains", Name: "Investing gains", Kind: domain.KindIncome},
+		domain.Category{ID: "losses", Name: "Investing losses", Kind: domain.KindExpense},
+		domain.Category{ID: "fees", Name: "Brokerage fees", Kind: domain.KindExpense},
+	)
+	gain := entry("gain", "broker", on(2025, 6, 1), usd(25000))
+	gain.CategoryID = "gains"
+	loss := entry("loss", "broker", on(2025, 7, 1), usd(-10000))
+	loss.CategoryID = "losses"
+	catFee := entry("cat-fee", "broker", on(2025, 8, 1), usd(-2000))
+	catFee.CategoryID = "fees"
+	uncatFee := entry("uncat-fee", "broker", on(2025, 9, 1), usd(-500))
+	contrib := entry("contrib", "broker", on(2025, 10, 1), usd(15000))
+	div := entry("div", "broker", on(2025, 11, 1), usd(3000))
+	div.HoldingID = "h1"
+	kerneltest.Seed(t, f, kernel.Transactions, gain, loss, catFee, uncatFee, contrib, div)
+
+	r := page(t, api, investments.View{Months: 12}).Result
+	if r == nil {
+		t.Fatal("no result")
+	}
+	if r.In != usd(15000) {
+		t.Errorf("In = %v, want %v (gains must not count as Paid in)", r.In, usd(15000))
+	}
+	if r.Out != usd(0) {
+		t.Errorf("Out = %v, want %v", r.Out, usd(0))
+	}
+	if r.Income != usd(3000) {
+		t.Errorf("Income = %v, want %v", r.Income, usd(3000))
+	}
+	if r.Prices != usd(15000) {
+		t.Errorf("Prices = %v, want %v (gains 250 - losses 100)", r.Prices, usd(15000))
+	}
+	if r.Fees != usd(2500) {
+		t.Errorf("Fees = %v, want %v (catFee 20 + uncatFee 5)", r.Fees, usd(2500))
+	}
+	// Exact accounting identity: Start + In - Out + Income + Prices - Fees == Now.
+	lhs := r.Start.Amount + r.In.Amount - r.Out.Amount + r.Income.Amount + r.Prices.Amount - r.Fees.Amount
+	if lhs != r.Now.Amount {
+		t.Errorf("identity failed: %d != Now %d", lhs, r.Now.Amount)
+	}
+}

@@ -101,6 +101,22 @@ func TestQuestionsThatAreRefused(t *testing.T) {
 	isError(t, err, kernel.ErrNotFound)
 }
 
+func TestRenameMaxLength(t *testing.T) {
+	h := household(t)
+	h.put(t, "c", "q", "what did we spend")
+	conv := must(h.Conversation(t.Context(), "c"))(t)
+	tooLong := strings.Repeat("a", maxTitleRunes+1)
+	if _, err := h.Rename(t.Context(), Title{ConversationID: "c", Title: tooLong, Stamp: conv.Stamp}); err == nil {
+		t.Fatal("expected long title to be refused")
+	} else if p := refused(t, err, ProblemTitle); p.Field != "title" {
+		t.Errorf("got %+v", p)
+	}
+	exact := strings.Repeat("é", maxTitleRunes)
+	if _, err := h.Rename(t.Context(), Title{ConversationID: "c", Title: exact, Stamp: conv.Stamp}); err != nil {
+		t.Fatalf("expected %d-rune title to succeed, got %v", maxTitleRunes, err)
+	}
+}
+
 // A question that is asked anew takes everything after it away, with what waits there.
 func TestReplacing(t *testing.T) {
 	h := household(t)

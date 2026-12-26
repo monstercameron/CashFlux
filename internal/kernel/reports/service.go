@@ -165,6 +165,7 @@ func fillSection(r *report, sum Page, section Section) (Page, error) {
 		Today:       sum.Today,
 		CanEdit:     sum.CanEdit,
 		Span:        sum.Span,
+		StepKind:    sum.StepKind,
 		Before:      sum.Before,
 		Against:     sum.Against,
 		In:          sum.In,

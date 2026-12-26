@@ -134,6 +134,11 @@ type Estimate struct {
 	// Deductible says. YearTax is Draft.Rate of the difference, carried on evenly to the end of the
 	// year, never below zero.
 	Income, Deductions, YearTax money.Money
+	// DaysPassed and DaysInYear are how many days of the year had passed when YearTax was scaled.
+	DaysPassed, DaysInYear int
+	// Enough is EnoughPercent (90) of YearTax, the current-year target before comparing with Safe.
+	Enough        money.Money
+	EnoughPercent int
 	// Missing are the currencies without an exchange rate. What came in or was spent in them is not in
 	// the estimate.
 	Missing []string
@@ -141,7 +146,11 @@ type Estimate struct {
 	// rules. Sending that much avoids a penalty. It is nil when last year's tax is not known.
 	Safe        *money.Money
 	SafePercent int
-	Sent        money.Money
+	// Payment is which of the four quarterly payments DueDay is (1..4), and DueShare is the target
+	// share due by DueDay before subtracting Sent.
+	Payment  int
+	DueShare money.Money
+	Sent     money.Money
 	// Due is what is still to be sent by DueDay, the next of the four days: the part due by then of
 	// the smaller of 90% of YearTax and Safe, less Sent, and never below zero.
 	Due    money.Money

@@ -146,7 +146,7 @@ func TestReadIndex(t *testing.T) {
 	}{
 		"names":             {"Date,Close\n2026-01-02,4700.50\n2026-02-02,\"4,800\"\n", "2026-01-02 4700.5, 2026-02-02 4800", nil},
 		"adjusted":          {"Date,Open,High,Low,Close,Adj Close,Volume\n2026-01-02,1,2,3,4,5,6\n", "2026-01-02 5", nil},
-		"no names":          {"2026-02-02,2\n2026-01-02,1\n2026-02-02,3\n", "2026-01-02 1, 2026-02-02 3", nil},
+		"no names":          {"2026-02-02,2\n2026-01-02,1\n2026-02-03,3\n", "2026-01-02 1, 2026-02-02 2, 2026-02-03 3", nil},
 		"spaces":            {"2026-01-02 4700.50\nJan 5, 2026   4800\n", "2026-01-02 4700.5", []int{2}},
 		"only spaces":       {"2026-01-02 4700.50\n5 Jan 2026   4800\n", "2026-01-02 4700.5, 2026-01-05 4800", nil},
 		"lines around it":   {"Date,Close\nSource: somebody\n2026-01-02,100\n2026-01-03,n/a\n2026-01-04,0\n", "2026-01-02 100", []int{2, 4, 5}},
@@ -166,5 +166,8 @@ func TestReadIndex(t *testing.T) {
 	}
 	if _, err := ReadIndex("x", ""); !errors.Is(err, ErrEmpty) {
 		t.Errorf("an empty text: %v", err)
+	}
+	if _, err := ReadIndex("dup", "2026-02-02,2\n2026-01-02,1\n2026-02-02,3\n"); !errors.Is(err, ErrDuplicateDay) {
+		t.Errorf("duplicate date: got %v, want ErrDuplicateDay", err)
 	}
 }

@@ -284,14 +284,31 @@ func estimateItems(ctx context.Context, tax reports.Tax) []widgets.Description {
 	}
 	items := []widgets.Description{
 		line(kit.Msg("web.reports.tax.income"), e.Income), line(kit.Msg("web.reports.tax.minus"), e.Deductions),
+		line(yearTaxLabel(tax.Draft.Rate, e.DaysPassed, e.DaysInYear), e.YearTax),
 	}
-	year := kit.Msg("web.reports.tax.year")
-	if tax.Draft.Rate != nil {
-		year = kit.Msg("web.reports.tax.yearAt", i18n.Str("rate", design.Percent(*tax.Draft.Rate)))
+	if e.EnoughPercent > 0 {
+		items = append(items, line(kit.Msg("web.reports.tax.enoughTarget", i18n.Str("percent", strconv.Itoa(e.EnoughPercent))), e.Enough))
 	}
-	items = append(items, line(year, e.YearTax))
 	if e.Safe != nil {
 		items = append(items, line(kit.Msg("web.reports.tax.safe", i18n.Str("percent", strconv.Itoa(e.SafePercent))), *e.Safe))
 	}
-	return append(items, line(kit.Msg("web.reports.tax.sent"), e.Sent), line(kit.Msg("web.reports.tax.due", i18n.Str("day", design.Day(ctx, e.DueDay, tax.Today))), e.Due))
+	dueDay := design.Day(ctx, e.DueDay, tax.Today)
+	if e.Payment > 0 && e.Payment < 4 {
+		items = append(items, line(kit.Msg("web.reports.tax.dueShare", i18n.Str("day", dueDay), i18n.Int("payment", e.Payment)), e.DueShare))
+	}
+	return append(items, line(kit.Msg("web.reports.tax.sent"), e.Sent), line(kit.Msg("web.reports.tax.due", i18n.Str("day", dueDay)), e.Due))
+}
+
+func yearTaxLabel(rate *int, passed, days int) kit.Text {
+	scaled := days > 0 && passed > 0 && passed < days
+	switch {
+	case rate != nil && scaled:
+		return kit.Msg("web.reports.tax.yearAtScaled", i18n.Str("rate", design.Percent(*rate)), i18n.Int("passed", passed), i18n.Int("days", days))
+	case rate != nil:
+		return kit.Msg("web.reports.tax.yearAt", i18n.Str("rate", design.Percent(*rate)))
+	case scaled:
+		return kit.Msg("web.reports.tax.yearScaled", i18n.Int("passed", passed), i18n.Int("days", days))
+	default:
+		return kit.Msg("web.reports.tax.year")
+	}
 }

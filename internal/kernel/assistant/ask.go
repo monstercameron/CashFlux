@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/monstercameron/CashFlux/internal/aicost"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -531,12 +532,15 @@ func (s service) onOwn(id string, do func(*kernel.Tx, domain.Conversation) error
 	}
 }
 
+// maxTitleRunes is the longest title Rename accepts.
+const maxTitleRunes = 120
+
 func (s service) Rename(ctx context.Context, title Title) (kernel.Receipt, error) {
 	if err := s.refuseKept(ctx, title.ConversationID); err != nil {
 		return kernel.Receipt{}, err
 	}
 	text := strings.Join(strings.Fields(title.Title), " ")
-	if text == "" {
+	if text == "" || utf8.RuneCountInString(text) > maxTitleRunes {
 		return kernel.Receipt{}, problem("title", ProblemTitle)
 	}
 	return s.k.Do(ctx, kernel.Command{Name: "assistant.rename", Needs: kernel.EditOwn, Plan: s.onOwn(title.ConversationID, func(tx *kernel.Tx, c domain.Conversation) error {

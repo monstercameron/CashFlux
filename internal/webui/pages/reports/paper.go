@@ -7,6 +7,7 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/app"
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
@@ -88,8 +89,17 @@ func (r *report) sheet(ctx context.Context, table rx.Getter[reports.Table]) h.No
 			},
 		})
 	}
+	cols := table(rx.Untracked()).Columns
+	label := kit.Msg("web.reports.paper.table")
+	if len(cols) > 1 {
+		label = kit.Msg("web.reports.paper.tablePart",
+			i18n.Str("from", r.columnName(cols[0], true)),
+			i18n.Str("to", r.columnName(cols[len(cols)-1], false)))
+	} else if len(cols) == 1 {
+		label = kit.Msg("web.reports.paper.tableOne", i18n.Str("name", r.columnName(cols[0], true)))
+	}
 	return widgets.Table(ctx, widgets.TableOpts[widgets.MatrixRow]{
-		Common: kit.Common{AriaLabel: kit.Msg("web.reports.paper.table")}, Columns: columns, Rows: rows, Dense: true, Ruled: true,
+		Common: kit.Common{AriaLabel: label}, Columns: columns, Rows: rows, Dense: true, Ruled: true,
 		Key: func(row widgets.MatrixRow) string { return row.ID },
 	})
 }

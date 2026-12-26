@@ -34,10 +34,13 @@ func (p *plan) drawer(ctx context.Context) h.Node {
 		Key: rx.At(p.rc.Query, design.OpenKey), Ready: p.data.Ready, Close: p.close,
 		Title: func(word string) kit.Text {
 			return kit.Fn(func(t *rx.Track) string {
+				if word == openPlans {
+					return i18n.T(ctx, "web.fixplan.plan")
+				}
 				if i, ok := stepAt(page(t), word); ok {
 					return stepTitle(ctx, page(t).Steps[i])
 				}
-				return i18n.T(ctx, "web.fixplan.plan")
+				return i18n.T(ctx, "web.fixplan.title")
 			})
 		},
 		Body: func(ctx context.Context, word string, close func()) h.Node {

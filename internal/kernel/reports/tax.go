@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/capgains"
 	"github.com/monstercameron/CashFlux/internal/counted"
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/esttax"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -168,6 +169,17 @@ func (f *facts) estimate(t Tax) (*Estimate, error) {
 	}
 	out.Missing = slices.Compact(slices.Sorted(slices.Values(missing)))
 	out.YearTax, out.SafePercent = money.New(worked.Tax, f.rates.Base), worked.SafePercent
+	out.EnoughPercent = esttax.EnoughPercent
+	if enough, err := money.MulDiv(worked.Tax, esttax.EnoughPercent, 100, money.RoundHalfAwayFromZero); err == nil {
+		out.Enough = money.New(enough, f.rates.Base)
+	}
+	first := time.Date(t.Draft.Year, time.January, 1, 0, 0, 0, 0, time.UTC)
+	out.DaysInYear = dateutil.DaysBetween(first, first.AddDate(1, 0, 0))
+	out.DaysPassed = min(max(dateutil.DaysBetween(first, f.today)+1, 0), out.DaysInYear)
+	out.Payment = worked.Payment
+	if share, err := money.MulDiv(worked.Target, int64(worked.Payment), 4, money.RoundHalfAwayFromZero); err == nil {
+		out.DueShare = money.New(share, f.rates.Base)
+	}
 	out.Due, out.DueDay = money.New(max(worked.Now, 0), f.rates.Base), worked.Due
 	if worked.Safe != nil {
 		safe := money.New(*worked.Safe, f.rates.Base)

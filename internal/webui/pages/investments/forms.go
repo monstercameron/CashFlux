@@ -54,7 +54,7 @@ func (p *page) income(ctx context.Context, held investments.Holding) h.Node {
 						func(d dividend) *money.Money { return d.Amount }, func(d *dividend, v *money.Money) { d.Amount = v }, func(dividend) string { return code }),
 					design.DayInput(m, widgets.Field{Name: "day", Label: kit.Msg("web.investments.form.day"), Required: true},
 						func(d dividend) time.Time { return d.Day }, func(d *dividend, v time.Time) { d.Day = v }),
-					design.PickInput(m, widgets.Field{Name: "category", Label: kit.Msg("web.investments.form.category")},
+					design.PickInput(m, widgets.Field{Name: "category", Label: kit.Msg("web.investments.form.category"), Required: true},
 						func(d dividend) string { return d.CategoryID }, func(d *dividend, v string) { d.CategoryID = v },
 						func(context.Context, dividend) ([]kit.Option, error) { return options, nil }),
 					design.TextInput(m, widgets.Field{Name: "note", Label: kit.Msg("web.investments.form.note")},

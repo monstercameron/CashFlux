@@ -47,6 +47,20 @@ func TestMonth(t *testing.T) {
 		p.Finished != 17 || p.KeptIn != 1 || p.Steps[1].Out != usd(100000) {
 		t.Errorf("steps: %d finished, %d kept, %+v", p.Finished, p.KeptIn, p.Steps)
 	}
+	sum, err := api.Summary(t.Context(), march)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum.StepKind != reports.Daily {
+		t.Errorf("Summary.StepKind = %q, want %q", sum.StepKind, reports.Daily)
+	}
+	reasons, err := api.Section(t.Context(), march, sum.Version, reports.SectionReasons)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reasons.StepKind != reports.Daily {
+		t.Errorf("SectionReasons.StepKind = %q, want %q", reasons.StepKind, reports.Daily)
+	}
 }
 
 func TestListsAddUp(t *testing.T) {

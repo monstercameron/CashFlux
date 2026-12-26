@@ -299,3 +299,28 @@ func TestSavedReports(t *testing.T) {
 		return err == nil && p.ActiveViewID != "" && len(p.Views) == 1
 	})
 }
+
+func TestReportsFeesLineNoUnfilteredLinkAndUnknownMemberNoEmptyChip(t *testing.T) {
+	// S3-07: Fees drawer has no category/member/shop/tag filter, so it must not link to unfiltered Transactions.
+	s := real(t, "/reports?open=fees")
+	sees(t, s, "Recorded as fees and interest")
+	for _, a := range s.QueryAll(`[role="dialog"] a`) {
+		if strings.TrimSpace(a.Text()) == "Transactions" {
+			t.Errorf("Fees drawer should not show an unfiltered Transactions link")
+		}
+	}
+
+	// S3-21: Unknown member ID must not emit an empty "Person" chip.
+	s = real(t, "/reports?member=nope")
+	sees(t, s, "You spent nothing in the last 12 months.")
+	for _, btn := range s.QueryAll("button") {
+		if strings.Contains(btn.Text(), "Remove Person") {
+			t.Errorf("unexpected empty Person filter chip button: %q", btn.Text())
+		}
+	}
+
+	// S3-04 & S3-05: No raw i18n keys on the page.
+	if strings.Contains(s.Text(), "web.reports.") {
+		t.Errorf("raw i18n key rendered on page: %s", s.Text())
+	}
+}

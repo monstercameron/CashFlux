@@ -36,6 +36,11 @@ var dated = []assistant.FactKind{assistant.StartAfford, assistant.SayAfford, ass
 // single are the facts about one payment. It can be without a name.
 var single = []assistant.FactKind{assistant.SayLargest, assistant.SayPaid, assistant.SayReceived, assistant.FigurePayment}
 
+// rangeFacts are the facts that name a day range and shorten to a single day when Day equals Until.
+var rangeFacts = []assistant.FactKind{
+	assistant.SaySpent, assistant.SaySpentNothing, assistant.SayMore, assistant.SayLess, assistant.SaySame, assistant.SayOutOf,
+}
+
 // bands are how Health calls a score.
 var bands = []string{"excellent", "good", "fair", "weak", "critical"}
 
@@ -63,6 +68,9 @@ func say(ctx context.Context, f assistant.Fact, today time.Time) design.Sentence
 		key += "." + f.Other
 	case (f.Kind == assistant.ChangeTask || f.Kind == assistant.SayNoHealth) && f.Day.IsZero():
 		key += ".open"
+	}
+	if !f.Day.IsZero() && f.Day.Equal(f.Until) && slices.Contains(rangeFacts, f.Kind) {
+		key += ".one"
 	}
 	parts := []design.Part{
 		design.Word("name", f.Name), design.Word("other", f.Other), design.Word("was", f.Was),

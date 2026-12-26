@@ -133,7 +133,7 @@ func (p *page) serviceNow(t *rx.Track) assistant.ServiceState {
 }
 
 func (p *page) drawAnswer(ctx context.Context, m assistant.Message, now rx.Getter[assistant.Message]) h.Node {
-	if m.By == assistant.ByService || m.By == assistant.ByKept {
+	if m.By == assistant.ByService || m.By == assistant.ByKept || (len(m.Says) == 0 && m.Text != "") {
 		return stopgap.Markdown(ctx, stopgap.MarkdownOpts{Heading: 3, Text: func(t *rx.Track) string { return now(t).Text }})
 	}
 	parts := []h.Item{ds.Prose}

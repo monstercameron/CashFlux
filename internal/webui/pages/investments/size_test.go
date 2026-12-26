@@ -52,7 +52,7 @@ func TestADividendRaisesTheBalance(t *testing.T) {
 	s := holds(t, 1, "/investments?income=fund-00")
 	s.Fill("Amount", "19.20")
 	press(s, inDrawer, "Record dividend")
-	sees(t, s, "Choose a category.")
+	sees(t, s, "This field is required.")
 	s.WaitFor("the choices", func() bool {
 		if len(s.QueryAll(`[role="option"]`)) > 0 {
 			return true

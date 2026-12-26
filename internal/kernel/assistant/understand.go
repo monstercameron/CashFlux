@@ -159,7 +159,7 @@ func split(text string) []string {
 	}
 	var out []string
 	for _, word := range strings.FieldsFunc(text, func(r rune) bool {
-		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !unicode.Is(unicode.Sc, r) && r != '.' && r != ',' && r != '%'
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !unicode.IsSymbol(r) && r != '.' && r != ',' && r != '%'
 	}) {
 		if word = strings.Trim(word, ".,"); word != "" {
 			out = append(out, word)

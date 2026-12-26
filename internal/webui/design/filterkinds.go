@@ -94,7 +94,10 @@ func (f Filter) says(ctx context.Context, t *rx.Track, rc *router.Context) (stri
 		}
 		value = strings.Join(names, ", ")
 	}
-	if value == "" { // the options are not there yet, or somebody removed the chosen one
+	if value == "" {
+		if f.Range == nil && len(f.Options(t)) > 0 {
+			return "", false
+		}
 		return name, true
 	}
 	return i18n.T(ctx, "web.filter.chip", i18n.Str("filter", name), i18n.Str("value", value)), true

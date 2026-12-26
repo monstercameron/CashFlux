@@ -3,6 +3,7 @@
 package holdings
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -20,9 +21,8 @@ type IndexReading struct {
 var closes = []string{"adj close", "adjusted close", "close", "closing price", "closing value", "close last", "last", "value", "index", "index value", "nav", "price"}
 
 // ReadIndex reads a table with a day and a value on each line, separated like a list or by spaces.
-// When a day is there twice, the later line counts, because it corrects the first. A date that can be
-// read with the day first as well as with the month first is not read, unless the others of the table
-// show which it is.
+// A duplicate date returns ErrDuplicateDay. A date that can be read with the day first as well as
+// with the month first is not read, unless the others of the table show which it is.
 func ReadIndex(name, text string) (IndexReading, error) {
 	lines, err := readTable(text)
 	if err != nil {
@@ -44,6 +44,9 @@ func ReadIndex(name, text string) (IndexReading, error) {
 		day, isDay := dateOf(l.cell(date), order)
 		number, known, ok := numberOf(l.cell(value), decimal)
 		if isDay && ok && known && number > 0 {
+			if _, dup := days[day]; dup {
+				return IndexReading{}, fmt.Errorf("%w: %s (line %d)", ErrDuplicateDay, day.Format(time.DateOnly), l.number)
+			}
 			days[day] = IndexPoint{Day: day, Value: number}
 		} else if i > 0 || !titles {
 			reading.Unread = append(reading.Unread, l.number)

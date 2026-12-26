@@ -20,6 +20,7 @@ func TestUnderstanding(t *testing.T) {
 		days  lookback.Period
 	}{
 		"How much did we spend on dining out last month?": {onSpent, []string{"dining"}, days(day(2, 1), day(2, 28))},
+		"how much did we spend on 🍕?":                     {onSpent, []string{"🍕"}, lookback.Period{}},
 		"What did I spend yesterday":                      {onSpent, nil, days(day(3, 17), day(3, 17))},
 		"What did I spend this week":                      {onSpent, nil, days(day(3, 16), day(3, 22))},
 		"spending in January":                             {onSpent, nil, days(day(1, 1), day(1, 31))},

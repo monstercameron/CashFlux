@@ -53,6 +53,8 @@ func (f *facts) summary(view View, canEdit bool) (*report, Page, error) {
 	}
 	r.cats, r.hasCats = categories, true
 	out.Span, out.Before, out.Against, out.Ways = r.span, r.before, r.against, r.ways()
+	unit := lookback.UnitFor(r.span.period())
+	out.StepKind = map[lookback.Unit]StepKind{lookback.ByDay: Daily, lookback.ByMonth: Monthly, lookback.ByYear: Yearly}[unit]
 	out.In, out.Out, out.Kept = total(flow.In), total(flow.Out), flow.Kept.Amount
 	if out.In.Amount.IsPositive() {
 		if out.KeptPercent, err = percent(out.Kept, out.In.Amount); err != nil {
@@ -87,6 +89,7 @@ func (r *report) fillReasons(p *Page) error {
 	if err := r.fillChart(&scratch); err != nil {
 		return err
 	}
+	p.StepKind = scratch.StepKind
 	p.Finished = scratch.Finished
 	p.Rhythm = scratch.Rhythm
 	went, err := r.went()

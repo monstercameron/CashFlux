@@ -8,7 +8,7 @@ import "github.com/monstercameron/GoWebFrameWerks/i18n"
 var copyPictures = i18n.Catalog{Messages: map[string]string{
 	"web.picture.stretch":      "{from} to {to}",
 	"web.picture.before":       "It was {amount} at the start",
-	"web.picture.choose":       "Drag across the picture, or press two days, to choose a stretch of time.",
+	"web.picture.choose":       "Drag across the picture, press two days, or use Shift and the arrow keys to choose a stretch of time.",
 	"web.picture.whole":        "Show all of it",
 	"web.picture.keep":         "Keep {amount}",
 	"web.picture.today":        "Today",

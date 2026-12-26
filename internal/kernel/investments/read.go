@@ -105,6 +105,15 @@ func readBooksOpts(r kernel.Reader, now time.Time, full bool) (*books, error) {
 	return b, b.readHoldings()
 }
 
+func (b *books) categoryName(id string) string {
+	for _, c := range b.categories {
+		if c.ID == id {
+			return c.Name
+		}
+	}
+	return ""
+}
+
 func (b *books) incomeCategory(id string) bool {
 	if id == "" {
 		return false

@@ -46,7 +46,7 @@ func (p *page) conversationView(ctx context.Context) h.Node {
 				return design.Load(ctx, design.LoadOpts[talk]{Data: p.talk, Lines: 6, View: func(ctx context.Context, now rx.Getter[talk]) h.Node {
 					return h.IfElse(func(t *rx.Track) bool { return now(t).gone }, func(ctx context.Context) h.Node {
 						return design.Gone(ctx, func() { p.goTo(design.OpenKey, "") })
-					}, p.transcript)
+					}, func(ctx context.Context) h.Node { return p.transcript(ctx, now) })
 				}})
 			})
 		},
@@ -55,10 +55,13 @@ func (p *page) conversationView(ctx context.Context) h.Node {
 
 // transcript is the messages with the question box under them. Kept answers are read-only and show
 // no question box.
-func (p *page) transcript(ctx context.Context) h.Node {
-	if p.talk.Peek().Kept {
-		return p.keptTranscript(ctx)
-	}
+func (p *page) transcript(ctx context.Context, now rx.Getter[talk]) h.Node {
+	return h.IfElse(func(t *rx.Track) bool { return now(t).Kept }, func(ctx context.Context) h.Node {
+		return p.keptTranscript(ctx, now)
+	}, p.liveTranscript)
+}
+
+func (p *page) liveTranscript(ctx context.Context) h.Node {
 	o := p.box(ctx, "web.assistant.ask.send")
 	o.Layout, o.Placeholder = widgets.ConversationPage, kit.Msg("web.assistant.ask.more")
 	o.Messages, o.LatestLabel = p.messages(ctx), kit.Msg("web.assistant.ask.latest")
@@ -68,21 +71,20 @@ func (p *page) transcript(ctx context.Context) h.Node {
 }
 
 // keptTranscript shows legacy pinned answers without a composer or AI service attribution.
-func (p *page) keptTranscript(ctx context.Context) h.Node {
+func (p *page) keptTranscript(ctx context.Context, now rx.Getter[talk]) h.Node {
 	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapMD, Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {
 			return h.P(ds.Muted, kit.Msg("web.assistant.kept.says").Node(ctx))
 		},
 		func(ctx context.Context) h.Node {
 			return h.ForSlice(func(t *rx.Track) []assistant.Message {
-				now, _ := p.talk.Get(t)
-				return now.Messages
+				return now(t).Messages
 			}, func(m assistant.Message) string { return m.ID }, nil, func(ctx context.Context, msg rx.Read[assistant.Message], idx rx.Read[int]) h.Node {
 				m := msg.Get(rx.Untracked())
 				return design.Panel(ctx, widgets.PanelOpts{Body: func(ctx context.Context) h.Node {
 					note := i18n.T(ctx, "web.assistant.by.kept")
 					if !m.At.IsZero() {
-						note += " · " + design.DayAlone(ctx, m.At, p.talk.Peek().Today)
+						note += " · " + design.DayAlone(ctx, m.At, now(rx.Untracked()).Today)
 					}
 					return h.Div(ds.ColTight,
 						stopgap.Markdown(ctx, stopgap.MarkdownOpts{Heading: 3, Text: func(t *rx.Track) string { return msg.Get(t).Text }}),

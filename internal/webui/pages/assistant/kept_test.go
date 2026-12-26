@@ -12,6 +12,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/assistant"
+	"github.com/monstercameron/CashFlux/internal/money"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/assistant"
 )
 
@@ -104,4 +105,74 @@ func TestKeptAnswersConversation(t *testing.T) {
 	}
 	s.Press("menuitem", "Delete")
 	s.WaitFor("kept delete called", func() bool { return api.removed == "kept-answers" })
+}
+
+type legacyAPI struct {
+	assistant.API
+}
+
+func (l *legacyAPI) Conversation(ctx context.Context, id string) (assistant.Conversation, error) {
+	if id == "conv-legacy" {
+		return assistant.Conversation{
+			ID:      "conv-legacy",
+			Title:   "Old talk",
+			Today:   time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC),
+			Share:   assistant.Nothing,
+			Service: assistant.Service{State: assistant.Ready, Name: "OpenAI"},
+			CanEdit: true,
+			Messages: []assistant.Message{
+				{ID: "q1", By: assistant.ByPerson, Text: "What happened?", State: assistant.Done},
+				{ID: "a1", By: assistant.ByDevice, Text: "Saved **legacy** answer text.", State: assistant.Done},
+			},
+		}, nil
+	}
+	if id == "conv-single-day" {
+		yday := time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC)
+		return assistant.Conversation{
+			ID:      "conv-single-day",
+			Title:   "Yesterday",
+			Today:   time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC),
+			Share:   assistant.Nothing,
+			Service: assistant.Service{State: assistant.Ready, Name: "OpenAI"},
+			CanEdit: true,
+			Messages: []assistant.Message{
+				{ID: "q1", By: assistant.ByPerson, Text: "What did I spend yesterday?", State: assistant.Done},
+				{ID: "a1", By: assistant.ByDevice, State: assistant.Done, Says: []assistant.Fact{
+					{Kind: assistant.SaySpent, Name: "Coffee", Amount: money.New(500, "USD"), Day: yday, Until: yday},
+				}},
+			},
+		}, nil
+	}
+	return l.API.Conversation(ctx, id)
+}
+
+func TestLegacyDeviceTextAndSingleDayWording(t *testing.T) {
+	api := &legacyAPI{API: &keptAPI{API: page.Example()}}
+
+	// S3-02: ByDevice message with empty Says and populated Text renders its Text.
+	s := open(t, api, "/assistant?open=conv-legacy")
+	s.WaitFor("legacy text", has(s, "Saved legacy answer text."))
+
+	// S3-12: single-day range says "yesterday" instead of "from yesterday to yesterday".
+	s = open(t, api, "/assistant?open=conv-single-day")
+	s.WaitFor("single day text", has(s, "You spent $5 on Coffee yesterday."))
+	if strings.Contains(s.Text(), "from yesterday to yesterday") {
+		t.Errorf("unexpected repeated range wording: %s", s.Text())
+	}
+}
+
+func TestSwitchingBetweenKeptAndNormalConversation(t *testing.T) {
+	api := &keptAPI{API: page.Example()}
+	s := open(t, api, "/assistant?open=kept-answers")
+	s.WaitFor("kept view", has(s, "Kept from an earlier version"))
+	if len(s.QueryAll("textarea")) != 0 {
+		t.Fatal("kept answers should not show a composer")
+	}
+	// Navigate to a normal conversation from the list.
+	s.Press("link", "How to save on food")
+	s.WaitFor("normal composer", func() bool { return len(s.QueryAll("textarea")) > 0 })
+	// Navigate back to Kept answers.
+	s.Press("link", "Kept answers")
+	s.WaitFor("kept view again", has(s, "Kept from an earlier version"))
+	s.WaitFor("composer gone", func() bool { return len(s.QueryAll("textarea")) == 0 })
 }

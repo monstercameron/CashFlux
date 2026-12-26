@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
@@ -161,8 +162,19 @@ func (e editor) draw(ctx context.Context) h.Node {
 		},
 	}
 	if e.says != nil {
-		answer := askAbout(ctx, e.changed, e.says)
-		opts.Fields = append(slices.Clone(fields), saysField(answer.said.Get))
+		invalid := func(t *rx.Track) bool { return invalidDraft(fields, t) }
+		answer := askAbout(ctx, func(t *rx.Track) { e.changed(t); invalid(t) }, func(ctx context.Context) ([]Sentence, error) {
+			if invalid(rx.Untracked()) {
+				return nil, nil
+			}
+			return e.says(ctx)
+		})
+		opts.Fields = append(slices.Clone(fields), saysField(func(t *rx.Track) []Sentence {
+			if invalid(t) {
+				return nil
+			}
+			return answer.said.Get(t)
+		}))
 		if e.saysFirst {
 			opts.Busy = func(t *rx.Track) bool { return leaving(t) || !answer.settled.Get(t) }
 		}
@@ -223,6 +235,28 @@ func (e editor) beside(ctx context.Context, command *Command, done func(kernel.R
 		list[i] = opens(ctx, action)
 	}
 	return WithSigns(ctx, list)
+}
+
+// invalidDraft reports whether any visible non-empty field fails validation (for example an
+// unreadable number whose typed model value stayed at its previous valid amount).
+func invalidDraft(fields []plainField, t *rx.Track) bool {
+	values := func(name string) string {
+		for _, f := range fields {
+			if f.Name == name {
+				return f.Binding.Value.Get(t)
+			}
+		}
+		return ""
+	}
+	for _, f := range fields {
+		if f.Hidden != nil && f.Hidden(t, values) {
+			continue
+		}
+		if f.Validate != nil && strings.TrimSpace(f.Binding.Value.Get(t)) != "" && !f.Validate(f.Binding.Value.Get(t), values).Zero() {
+			return true
+		}
+	}
+	return false
 }
 
 // saysField puts sentences between the fields and the buttons of a form, which has no other place.

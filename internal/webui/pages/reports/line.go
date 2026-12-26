@@ -79,12 +79,17 @@ func (r *report) lineDrawer(ctx context.Context, page rx.Getter[reports.Page], c
 func (r *report) lineRecord(ctx context.Context, page rx.Getter[reports.Page], detail rx.Getter[reports.Detail], close func()) h.Node {
 	now := detail(rx.Untracked())
 	filters := r.sameFilters()
+	var actions []widgets.Action
+	hasLineFilter := false
 	for key, value := range map[string]string{"category": now.CategoryID, design.MemberKey: now.MemberID, "shop": now.Shop, "tag": now.Tag} {
 		if value != "" {
 			filters.Set(key, value)
+			hasLineFilter = true
 		}
 	}
-	actions := []widgets.Action{{ID: "transactions", Label: kit.Msg("web.reports.transactions"), Href: transactionsIn(page(rx.Untracked()).Span, filters)}}
+	if hasLineFilter {
+		actions = append(actions, widgets.Action{ID: "transactions", Label: kit.Msg("web.reports.transactions"), Href: transactionsIn(page(rx.Untracked()).Span, filters)})
+	}
 	if now.BudgetID != "" {
 		actions = append(actions, widgets.Action{ID: "budget", Label: kit.Msg("web.reports.budget"), Href: budgetsPage + openAddress(now.BudgetID)})
 	}

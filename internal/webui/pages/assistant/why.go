@@ -52,7 +52,11 @@ func figures(ctx context.Context, now rx.Getter[assistant.Explanation]) h.Node {
 		for i, figure := range v.Figures {
 			out[i] = design.Row{ID: strconv.Itoa(i), Title: said(ctx, figure.Says, v.Today), Href: figureHref(figure), Total: &v.Figures[i].Total}
 			if !figure.From.IsZero() && figure.Says.Kind != assistant.FigurePayment { // its name has the day
-				out[i].Detail = i18n.T(ctx, "web.assistant.days", i18n.Str("from", design.Day(ctx, figure.From, v.Today)), i18n.Str("to", design.Day(ctx, figure.To, v.Today)))
+				if figure.From.Equal(figure.To) {
+					out[i].Detail = design.Day(ctx, figure.From, v.Today)
+				} else {
+					out[i].Detail = i18n.T(ctx, "web.assistant.days", i18n.Str("from", design.Day(ctx, figure.From, v.Today)), i18n.Str("to", design.Day(ctx, figure.To, v.Today)))
+				}
 			}
 		}
 		return out

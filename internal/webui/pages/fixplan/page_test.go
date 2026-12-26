@@ -222,3 +222,11 @@ func TestHaveShowsMissingAndWhereShowsOverdrawn(t *testing.T) {
 	}), "/plan?open=debt")
 	s.WaitFor("overdrawn wording in drawer", has(s, "Bring Checking back above zero first. It is $86 overdrawn."))
 }
+
+func TestUnknownOpenDrawerTitle(t *testing.T) {
+	s := open(t, made(), "/plan?open=unknown")
+	s.WaitFor("gone body", has(s, "This no longer exists"))
+	if dlg := s.QueryAll(`[role="dialog"]`); len(dlg) == 1 && strings.Contains(dlg[0].Text(), "Plans") {
+		t.Errorf("unknown drawer should not use Plans title: %s", dlg[0].Text())
+	}
+}

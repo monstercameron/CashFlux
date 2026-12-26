@@ -10,6 +10,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/holdings"
 	"github.com/monstercameron/CashFlux/internal/ledger"
+	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -57,7 +58,7 @@ func (b *books) history(w window, days []time.Time) (history, error) {
 	for i := range b.transactions {
 		txn := &b.transactions[i]
 		if day := dayOf(txn.Date); set[txn.AccountID] && !day.After(b.today) {
-			e := entry{day: day, amount: txn.Amount.Amount, kind: kindOf(txn, stated(*txn), set)}
+			e := entry{day: day, amount: txn.Amount.Amount, kind: b.kindOf(txn, stated(*txn), set)}
 			entries[txn.AccountID] = append(entries[txn.AccountID], e)
 			if e.kind == paid && day.After(w.from) {
 				days = append(days, day)
@@ -105,16 +106,21 @@ type entry struct {
 	kind   kind
 }
 
-func kindOf(txn *domain.Transaction, stated bool, inside map[string]bool) kind {
+func (b *books) kindOf(txn *domain.Transaction, stated bool, inside map[string]bool) kind {
 	switch {
 	case stated, txn.IsTransfer() && inside[txn.TransferAccountID]:
 		return other
 	case txn.IsTransfer():
 		return paid
-	case txn.Amount.IsNegative():
-		return spent
 	case txn.HoldingID != "":
 		return income
+	case txn.Amount.IsNegative():
+		if txn.CategoryID == "" || lookback.ChargeOf(txn.Desc, txn.Payee, b.categoryName(txn.CategoryID)) != lookback.NoCharge {
+			return spent
+		}
+		return other
+	case txn.CategoryID != "" && b.incomeCategory(txn.CategoryID):
+		return other
 	}
 	return paid
 }
