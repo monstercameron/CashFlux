@@ -78,10 +78,10 @@ var details = map[string][]detail{
 	kernel.Workflows.Table(): {{"name", FieldName, text}},
 	kernel.Documents.Table(): {{"filename", FieldName, text}, {"accountId", FieldAccount, named(kernel.Accounts.Table())}},
 	kernel.Artifacts.Table(): {{"name", FieldName, text}},
-	kernel.Members.Table():   {{"role", FieldRole, text}, {"name", FieldName, text}},
+	kernel.Members.Table():   {{"role", FieldRole, memberRole}, {"name", FieldName, text}},
 
 	kernel.CustomPages.Table():  {{"name", FieldName, text}},
-	kernel.Molecules.Table():    {{"title", FieldName, text}, {"name", FieldName, text}},
+	kernel.Molecules.Table():    {{"title", FieldName, text}, {"name", FieldFormulaName, text}},
 	kernel.Formulas.Table():     {{"name", FieldName, text}},
 	kernel.PayeeAliases.Table(): {{"display", FieldName, text}, {"rawPayee", FieldPayee, text}},
 	kernel.CustomFields.Table(): {{"label", FieldName, text}},
@@ -106,6 +106,14 @@ func text(_ *household, part json.RawMessage, _ contents) any {
 		return strings.TrimSpace(value)
 	}
 	return nil
+}
+
+// memberRole treats the empty default member role as RoleAdmin ("Can edit").
+func memberRole(_ *household, part json.RawMessage, _ contents) any {
+	if value, _ := read[string](part); strings.TrimSpace(value) != "" {
+		return strings.TrimSpace(value)
+	}
+	return string(domain.RoleAdmin)
 }
 
 func list(_ *household, part json.RawMessage, _ contents) any {

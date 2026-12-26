@@ -38,12 +38,12 @@ func TestPlansAndCloudCopyMatchesWhatTheAppDoes(t *testing.T) {
 		{"multi-device sync", "internal/server/sync_grpc.go", "RegisterSyncServiceServer"},
 		{"sync encryption guard", "internal/server/sync_grpc.go", "errWorkspaceEncryptionDowngrade"},
 		{"cancel keeps paid period", "internal/server/entitlements.go", `case "past_due", "canceled":`},
-		{"local app budgeting", "internal/screens/screens.go", `"/budgets"`},
-		{"local app goals", "internal/screens/screens.go", `"/goals"`},
-		{"local app reports", "internal/screens/screens.go", `"/reports"`},
-		{"local app planning", "internal/screens/screens.go", `"/planning"`},
-		{"local app debt payoff", "internal/screens/screens.go", `"/loans"`},
-		{"local app insights", "internal/screens/screens.go", `"/insights"`},
+		{"local app budgeting", "internal/webui/pages.go", `"/budgets"`},
+		{"local app goals", "internal/webui/pages.go", `"/goals"`},
+		{"local app reports", "internal/webui/pages.go", `"/reports"`},
+		{"local app planning", "internal/webui/pages.go", `"/planning"`},
+		{"local app debt payoff", "internal/webui/pages.go", `"/debt"`},
+		{"local app insights", "internal/webui/pages.go", `"/insights"`},
 		{"self-host server", "cmd/cashflux-server/main.go", "func main("},
 	} {
 		src := readRepoFile(t, check.file)
@@ -99,7 +99,7 @@ func TestPlansAndCloudCopyMatchesWhatTheAppDoes(t *testing.T) {
 			t.Errorf("removed promise key %q is still defined in English catalog (#640)", key)
 		}
 	}
-	for _, file := range []string{"internal/screens/plans.go", "internal/app/upgradesheet.go"} {
+	for _, file := range []string{"internal/webui/pages/plans/page.go", "internal/webui/pages/plans/copy.go", "internal/webui/pages/plans/facts.go"} {
 		src := readRepoFile(t, file)
 		for _, key := range removedKeys {
 			if strings.Contains(src, key) {
@@ -116,37 +116,14 @@ func TestPlansAndCloudCopyMatchesWhatTheAppDoes(t *testing.T) {
 		}
 	}
 
-	// Every plans.* key rendered by internal/screens/plans.go must be listed here
-	// so no unreviewed promise can be added silently.
-	plansKeyRe := regexp.MustCompile(`uistate\.T\("(plans\.[^"]+)"`)
-	knownPlansKeys := map[string]string{
-		"plans.pageTitle":      "page heading",
-		"plans.currentPlan":    "free/local state label",
-		"plans.currentCloud":   "active subscription state label",
-		"plans.freeTitle":      "free tier heading",
-		"plans.freeTagline":    "local-first app summary",
-		"plans.freePrice":      "free tier price ($0)",
-		"plans.freeFeature1":   "budgets, goals, and reports routes",
-		"plans.freeFeature2":   "planning, debt payoff, and insights routes",
-		"plans.freeFeature3":   "client-side BYOK OpenAI setting",
-		"plans.freeFeature4":   "no account required on device",
-		"plans.cloudTitle":     "cloud tier heading",
-		"plans.cloudTagline":   "multi-device sync (checked above)",
-		"plans.cloudFeature1":  "everything in free",
-		"plans.cloudFeature2":  "multi-device sync of encrypted records and files (checked above)",
-		"plans.cloudTrust":     "cancellation, export, qualified encryption, local app (checked above)",
-		"plans.orSelfHost":     "self-host server (cmd/cashflux-server/main.go)",
-		"plans.manageSub":      "billing portal for active subscribers",
-		"plans.startTrial":     "checkout CTA gated on billing.Offer and TrialDays > 0 (#638/#639)",
-		"plans.cloudTrialDays": "trial note formatted from server Offer.TrialDays (#638)",
-		"plans.priceAnnual":    "annual price formatted from server Offer.Year (#638)",
-		"plans.priceMonthly":   "monthly price formatted from server Offer.Month (#638)",
-		"plans.orMonthly":      "monthly price label gated on billing.Offer (#638)",
-	}
-	plansSrc := readRepoFile(t, "internal/screens/plans.go")
-	for _, m := range plansKeyRe.FindAllStringSubmatch(plansSrc, -1) {
-		if _, ok := knownPlansKeys[m[1]]; !ok {
-			t.Errorf("internal/screens/plans.go renders %q without a keeper entry in TestPlansAndCloudCopyMatchesWhatTheAppDoes", m[1])
+	// No legacy plans.* key may be introduced silently on the Plans page; every
+	// active web.plans.* message is verified by TestEveryPromiseIsKept in
+	// internal/webui/pages/plans/page_test.go.
+	legacyPlansKeyRe := regexp.MustCompile(`"(plans\.[^"]+)"`)
+	for _, file := range []string{"internal/webui/pages/plans/page.go", "internal/webui/pages/plans/copy.go", "internal/webui/pages/plans/facts.go"} {
+		src := readRepoFile(t, file)
+		for _, m := range legacyPlansKeyRe.FindAllStringSubmatch(src, -1) {
+			t.Errorf("%s references legacy key %q; add it to TestEveryPromiseIsKept instead", file, m[1])
 		}
 	}
 

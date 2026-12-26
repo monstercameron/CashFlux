@@ -20,8 +20,6 @@ var divides = map[string]string{
 	"goalview.healthFromRows":    "what is left in a month, in equal shares",
 	"smartengine.g18Feasibility": "what is left in a month, in equal shares",
 	"kernel/goals.expected":      "how much of the time has passed, in percent",
-	"screens.goalTrajectoryNode": "where a mark stands in a picture",
-	"screens.reportController":   "how long a bar is",
 }
 
 // TestOnlyThisPackageWorksOutAPart fails when a function outside of it knows the day of a goal and

@@ -114,7 +114,7 @@ func said(t *testing.T) []string {
 	t.Helper()
 	code, lead, english := regexp.MustCompile(`"([a-z]+(?:\.[a-zA-Z0-9]+)+)"`), regexp.MustCompile(`leadText\("([^"]+)"`), words.DefaultBundle()
 	var out []string
-	for _, pattern := range []string{"../kernel/*.go", "../kernel/*/*.go", "../kernelcopy/*.go", "../notifyfeed/*.go"} {
+	for _, pattern := range []string{"../kernel/*.go", "../kernel/*/*.go", "../kernelcopy/*.go", "../notifyfeed/*.go", "../routines/*.go"} {
 		files, err := filepath.Glob(pattern)
 		if err != nil || len(files) == 0 {
 			t.Fatalf("no source at %s: %v", pattern, err)
@@ -142,9 +142,9 @@ func said(t *testing.T) []string {
 			}
 		}
 	}
-	// Those of the kernel itself are put together from parts in some places.
+	// Those of the kernel and routines are put together from parts in some places.
 	for _, key := range english.MissingKeys("") {
-		if strings.HasPrefix(key, "kernel.") {
+		if strings.HasPrefix(key, "kernel.") || strings.HasPrefix(key, "routines.") {
 			out = append(out, key)
 		}
 	}

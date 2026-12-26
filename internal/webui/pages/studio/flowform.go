@@ -100,7 +100,7 @@ func (p *page) flowForm(ctx context.Context, asked address) h.Node {
 		}
 		editor := design.EditorOpts[workflows.Draft]{
 			Title: kit.Msg("web.studio.flow.new"), Initial: draft, Close: p.close, History: true, Says: p.wouldDo,
-			SaveLabel: kit.Msg("web.studio.flow.save"), Saved: kit.Msg("web.studio.flow.saved"), Save: p.Workflows.Add,
+			SaveLabel: kit.Msg("web.studio.flow.save"), Saved: kit.Msg("web.studio.flow.saved"), Save: p.addsFlow(),
 			Fields: func(model flowModel) []flowField { return flowFields(model, form.Form) },
 		}
 		if asked.edit != "" {
@@ -123,11 +123,48 @@ func (p *page) onlyLooking(ctx context.Context) h.Node {
 	})})
 }
 
+// addsFlow saves a new workflow and maps refusal problems to top-level controls so they clear on edit.
+func (p *page) addsFlow() func(context.Context, workflows.Draft) (kernel.Receipt, error) {
+	return func(ctx context.Context, draft workflows.Draft) (kernel.Receipt, error) {
+		receipt, err := p.Workflows.Add(ctx, draft)
+		return receipt, flowFieldErrors(err)
+	}
+}
+
 // replacesFlow saves a workflow over the one with this stamp.
 func (p *page) replacesFlow(stamp kernel.Stamp) func(context.Context, workflows.Draft) (kernel.Receipt, error) {
 	return func(ctx context.Context, draft workflows.Draft) (kernel.Receipt, error) {
-		return p.Workflows.Edit(ctx, workflows.Edit{Draft: draft, Stamp: stamp})
+		receipt, err := p.Workflows.Edit(ctx, workflows.Edit{Draft: draft, Stamp: stamp})
+		return receipt, flowFieldErrors(err)
 	}
+}
+
+// flowFieldErrors attaches workflow action sub-field and unfielded refusal problems onto top-level
+// controls ("start.kind" or "actions") so widgets.Form clears them as soon as the trigger or action
+// changes.
+func flowFieldErrors(err error) error {
+	var invalid *kernel.InvalidError
+	if !errors.As(err, &invalid) {
+		return err
+	}
+	changed := false
+	problems := slices.Clone(invalid.Problems)
+	for i := range problems {
+		field := problems[i].Field
+		triggerCode := problems[i].Code == workflows.ProblemNeedsTransaction || problems[i].Code == workflows.ProblemTransferTrigger || problems[i].Code == workflows.ProblemRoundUp
+		switch {
+		case triggerCode && (field == "" || strings.HasPrefix(field, "actions.")):
+			problems[i].Field = "start.kind"
+			changed = true
+		case field == "" || strings.HasPrefix(field, "actions."):
+			problems[i].Field = "actions"
+			changed = true
+		}
+	}
+	if !changed {
+		return err
+	}
+	return &kernel.InvalidError{Problems: problems}
 }
 
 // wouldDo tries a workflow as it stands in the form, on the household's own records. Nothing changes.

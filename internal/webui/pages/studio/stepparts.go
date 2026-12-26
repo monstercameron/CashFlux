@@ -234,7 +234,10 @@ func showFields(model stepModel, form studio.Form, when whenStep) []stepField {
 		line("below", "web.studio.field.line", func(l studio.Line) string { return l.Below }, func(l *studio.Line, v string) { l.Below = v }),
 		figureInput(model, widgets.Field{Name: "target", Label: kit.Msg("web.studio.field.target"), Hidden: when(shows(studio.Figure))}, form, target, setTarget),
 	}
-	fields = append(fields, sorting(model, "list.", when(shows("", studio.Records)), func(s *studio.Step) *studio.List { return &s.List })...)
+	sorted := sorting(model, "list.", when(shows("", studio.Records)), func(s *studio.Step) *studio.List { return &s.List })
+	sorted[0] = liveChoice(sorted[0], model, func(s studio.Step) string { return string(s.List.Order) })
+	sorted[1] = liveChoice(sorted[1], model, func(s studio.Step) string { return strconv.Itoa(s.List.Rows) })
+	fields = append(fields, sorted...)
 	return append(fields, design.TextInput(model, widgets.Field{Name: "heading", Label: kit.Msg("web.studio.step.heading"), Help: kit.Msg("web.studio.step.heading.help"), Hidden: when(isKind(studio.Show))},
 		func(s studio.Step) string { return s.Value }, func(s *studio.Step, v string) { s.Value = v }))
 }

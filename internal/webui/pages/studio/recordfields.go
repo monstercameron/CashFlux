@@ -63,7 +63,7 @@ func sorting[T any](model *validate.TypedForm[T], at string, hidden func(*rx.Tra
 	return []widgets.FormField[T]{
 		design.ChoiceInput(model, widgets.Field{Name: at + "order", Label: kit.Msg("web.studio.field.order"), Hidden: hidden, Kind: widgets.FieldSelect}, order, setOrder,
 			append([]kit.Option{{Label: kit.Msg("web.studio.order.usual")}}, options("web.studio.order.", studio.Largest, studio.ByName, studio.Oldest)...)),
-		design.ChoiceInput(model, widgets.Field{Name: at + "rows", Label: kit.Msg("web.studio.field.rows"), Hidden: hidden}, rows, setRows, numbers("web.studio.rows", list(&draft).Rows, 3, 5, 10)),
+		alwaysChoiceInput(model, widgets.Field{Name: at + "rows", Label: kit.Msg("web.studio.field.rows"), Hidden: hidden}, rows, setRows, numbers("web.studio.rows", list(&draft).Rows, 3, 5, 10)),
 	}
 }
 

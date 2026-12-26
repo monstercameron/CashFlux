@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/monstercameron/GoWebFrameWerks/testkit"
+
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
@@ -212,5 +214,32 @@ func TestHistoryThatCannotBeRead(t *testing.T) {
 			}
 		}
 		return false
+	})
+}
+
+func TestWorkflowRefusalClearsWhenTriggerChanges(t *testing.T) {
+	app := withFlows(t, workflow.Workflow{
+		ID:      "bad",
+		Name:    "Review",
+		Enabled: true,
+		Trigger: workflow.Trigger{Kind: workflow.TriggerManual},
+		Actions: []workflow.Action{{Kind: workflow.ActionFlagReview}},
+	})
+	s := openKernel(t, app, "/studio?view=workflows&edit=bad")
+	dialogText := func() string {
+		dialogs := s.QueryAll(`[role="dialog"]`)
+		if len(dialogs) == 0 {
+			return ""
+		}
+		return dialogs[0].Text()
+	}
+	s.WaitFor("workflow form", func() bool { return strings.Contains(dialogText(), "When it starts") })
+	s.Press("button", "Save workflow")
+	s.WaitFor("refusal text in dialog", func() bool {
+		return strings.Contains(dialogText(), "This is about a transaction")
+	})
+	s.Field("When it starts").DispatchEventData("change", testkit.EventData{Value: string(workflows.StartTxnAdded)})
+	s.WaitFor("refusal cleared in dialog", func() bool {
+		return !strings.Contains(dialogText(), "This is about a transaction")
 	})
 }

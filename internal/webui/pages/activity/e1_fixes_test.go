@@ -69,3 +69,39 @@ func TestActivityKindsRoleAndPutBackWording(t *testing.T) {
 		t.Errorf("put-back dialog says will be removed:\n%s", s.Text())
 	}
 }
+
+func TestTileRenameUndoAndMoleculeFormulaNameLabel(t *testing.T) {
+	day := time.Date(2026, time.December, 20, 0, 0, 0, 0, time.UTC)
+	renamed := activity.Change{ID: "tile-edit", Command: "studio.editTile", Action: activity.Changed, Kind: activity.Tile, Name: "Monthly surplus renamed", Records: 1, Day: day, Source: activity.ByHand, State: activity.Possible}
+	mol := activity.Change{ID: "mol", Command: "studio.addFigure", Action: activity.Added, Kind: activity.Figure, Name: "Monthly surplus", Records: 1, Day: day, Source: activity.ByHand, State: activity.Possible}
+	api := fixedActivity{
+		plans: map[string]activity.Plan{
+			"tile-edit": {Change: renamed, Effect: activity.Changed, Today: day},
+			"mol": {
+				Change: mol, Effect: activity.Removed, Today: day,
+				Fields: []activity.Field{
+					{Key: activity.FieldName, Now: "Monthly surplus"},
+					{Key: activity.FieldFormulaName, Now: "monthly_surplus"},
+				},
+			},
+		},
+	}
+
+	s := open(t, api, "/activity?undo=tile-edit")
+	s.WaitFor("tile rename undo wording", has(s, "Monthly surplus renamed goes back to how it was."))
+	if strings.Contains(s.Text(), "will be removed") {
+		t.Errorf("tile rename undo dialog says will be removed:\n%s", s.Text())
+	}
+
+	s = open(t, api, "/activity?undo=mol")
+	s.WaitFor("formula name label", has(s, "Formula name"))
+	var names int
+	for _, dt := range s.QueryAll("dt") {
+		if strings.TrimSpace(dt.Text()) == "Name" {
+			names++
+		}
+	}
+	if names != 1 {
+		t.Errorf("expected exactly 1 'Name' term in molecule undo dialog, got %d:\n%s", names, s.Text())
+	}
+}

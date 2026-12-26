@@ -71,6 +71,9 @@ func (h *household) fill(out *Plan, e entry, reversal kernel.Reversal) error {
 			out.Effect, out.Fields = h.returning(change)
 		}
 	}
+	if e.Command == "studio.editTile" && !out.PutsBack && out.Effect == Removed {
+		out.Effect = Changed
+	}
 	if main.table == kernel.Transactions.Table() {
 		if event, ok := h.eventOf(main.id, relinks(reversal.Changes)); ok {
 			event.Now, event.Before = event.Before, event.Now // Now is what it is before the undo

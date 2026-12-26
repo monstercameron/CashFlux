@@ -82,6 +82,15 @@ func (h *household) title(e entry) string {
 			}
 		}
 	}
+	if change.Table == kernel.Placements.Table() {
+		if before, after, err := h.sides(e, change); err == nil {
+			for _, side := range []contents{after, before} {
+				if title := tileTitle(side); title != "" {
+					return title
+				}
+			}
+		}
+	}
 	if change.Table == settingsTable {
 		for _, field := range change.Fields {
 			if field.Key != "fxRates" {
@@ -96,6 +105,21 @@ func (h *household) title(e entry) string {
 		}
 	}
 	return change.Name
+}
+
+// tileTitle reads spec.title from a stored placement record.
+func tileTitle(side contents) string {
+	if side == nil {
+		return ""
+	}
+	raw, _ := side("spec")
+	var spec struct {
+		Title string `json:"title"`
+	}
+	if raw != nil && json.Unmarshal(raw, &spec) == nil {
+		return strings.TrimSpace(spec.Title)
+	}
+	return ""
 }
 
 func (h *household) details(e entry) (Details, error) {

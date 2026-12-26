@@ -512,6 +512,7 @@
 		"web.activity.field.due": "Vence",
 		"web.activity.field.event": "Evento",
 		"web.activity.field.exchange": "Tipo de cambio",
+		"web.activity.field.formulaName": "Nombre en fórmulas",
 		"web.activity.field.inReports": "En los informes",
 		"web.activity.field.member": "Para",
 		"web.activity.field.minimum": "Pago mínimo",

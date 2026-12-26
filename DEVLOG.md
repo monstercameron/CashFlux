@@ -1,3 +1,10 @@
+## 2026-12-26 — Round 2 Pass R2-C: Spanish routine alerts, Activity tile/role/figure fixes, Studio defaults & legacy test cleanup
+
+Fixed all 7 Squad 4 Round 2 follow-ups and legacy test cleanups:
+- **Spanish routine alerts (`R2-S4-03`):** Translated all 24 `routines.*` keys plus 7 routine-used account/workflow keys in `es.kernel.json`, and extended `internal/webui/languages_test.go` to scan `../routines/*.go` and enforce all `routines.*` keys.
+- **Activity & Studio (`R2-S4-04`, `R2-S4-06`, `R2-S4-10`, `R2-S4-05`, `R2-S4-07`):** Read `Placements` `spec.title` in `kernel/activity/changes.go` and set `Plan.Effect = Changed` for `studio.editTile` undo so Activity names the tile and says it goes back to how it was; mapped empty member roles to `domain.RoleAdmin` (`"Can edit"`); added `activity.FieldFormulaName` (`docs/adr/kernel-api/activity.txt`) to distinguish figure title from formula identifier; mapped workflow trigger/action refusals onto `"start.kind"`/`"actions"` so `forgetRefusals` clears stale banners; wired `alwaysChoiceInput` + `liveChoice` on Steps `"Show"` `"How many"` (`list.rows`).
+- **Legacy test cleanup (`TEST-04`):** Removed deleted `internal/screens` references from `internal/goalplan/once_test.go`, deleted obsolete `internal/i18n/keycoverage_test.go` (superseded by `internal/webui/languages_test.go`), and pointed `internal/i18n/plans_truth_test.go` at v2 `internal/webui/pages.go` and `internal/webui/pages/plans/`.
+
 ## 2026-12-26 — Round 2 Pass R2-B: Investments money fix, Reports, Assistant, Allocate, Budgets, Planning & Goals
 
 Fixed all 12 Squad 2 & Squad 3 defects surfaced in Round 2 Opus 5.6 verification:

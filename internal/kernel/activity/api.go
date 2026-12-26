@@ -332,6 +332,7 @@ const (
 	FieldBalance     FieldKey = "balance"
 	FieldOpening     FieldKey = "opening"
 	FieldName        FieldKey = "name"
+	FieldFormulaName FieldKey = "formulaName"
 	FieldPayee       FieldKey = "payee"
 	FieldDay         FieldKey = "day"
 	FieldDue         FieldKey = "due"

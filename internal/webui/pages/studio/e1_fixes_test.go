@@ -19,6 +19,7 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/studio"
 	"github.com/monstercameron/CashFlux/internal/kernel/workflows"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
@@ -99,11 +100,32 @@ func TestStepChoiceDefaultsSyncWhenKindChanges(t *testing.T) {
 		{string(studio.AddUp), "sum", string(studio.Added)},
 		{string(studio.Button), "press", string(studio.ApplyRules)},
 		{string(studio.Take), "of", string(studio.Transactions)},
+		{string(studio.Show), "list.rows", "5"},
 	} {
 		kind.Binding.Set(tc.kind)
 		got := find(tc.field).Binding.Value.Peek()
 		if got != tc.want {
 			t.Errorf("after kind=%q, field %q binding value = %q, want %q", tc.kind, tc.field, got, tc.want)
+		}
+	}
+}
+
+func TestFlowFieldErrorsMapsActionAndTriggerProblems(t *testing.T) {
+	err := &kernel.InvalidError{Problems: []kernel.Problem{
+		{Field: "actions.0.kind", Code: workflows.ProblemNeedsTransaction},
+		{Field: "actions.1.amount", Code: workflows.ProblemTransferAmount},
+		{Field: "", Code: workflows.ProblemTransferTrigger},
+		{Field: "", Code: workflows.ProblemActions},
+		{Field: "name", Code: workflows.ProblemName},
+	}}
+	mapped := flowFieldErrors(err).(*kernel.InvalidError)
+	want := []string{"start.kind", "actions", "start.kind", "actions", "name"}
+	if len(mapped.Problems) != len(want) {
+		t.Fatalf("got %d problems, want %d", len(mapped.Problems), len(want))
+	}
+	for i, w := range want {
+		if got := mapped.Problems[i].Field; got != w {
+			t.Errorf("problem %d field = %q, want %q", i, got, w)
 		}
 	}
 }

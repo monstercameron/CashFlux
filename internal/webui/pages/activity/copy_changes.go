@@ -69,6 +69,7 @@ var copyChanges = i18n.Catalog{
 		"web.activity.field.balance":            "Balance",
 		"web.activity.field.opening":            "Opening balance",
 		"web.activity.field.name":               "Name",
+		"web.activity.field.formulaName":        "Formula name",
 		"web.activity.field.payee":              "Payee",
 		"web.activity.field.day":                "Day",
 		"web.activity.field.due":                "Due",
