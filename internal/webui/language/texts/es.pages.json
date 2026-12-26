@@ -7535,6 +7535,7 @@
 		"web.studio.need.workflow": "{name} no funcionó {day}. {why}",
 		"web.studio.need.workflow.now": "{name} no puede funcionar tal como está. {why}",
 		"web.studio.new": "Añadir un recuadro",
+		"web.studio.notice.tiles": "{count} cuadros están ahora en Estudio. Se guarda una copia de cada uno como estaba.",
 		"web.studio.new.home": "Patrimonio, presupuestos, facturas y más están listos en Inicio",
 		"web.studio.new.ready": "Listos para usar",
 		"web.studio.new.start": "Empezar con",

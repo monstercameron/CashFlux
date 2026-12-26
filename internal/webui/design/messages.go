@@ -42,6 +42,10 @@ type Toaster struct {
 	shown int
 	// focused and pointed say why the time stands still.
 	focused, pointed bool
+	// pointerDown tracks whether a pointer press is active so that focusin caused by a mouse click
+	// does not bypass the resting-pointer accidental-action guard.
+	pointerDown  bool
+	focusedByKey bool
 	// pointerKnown, pointerX and pointerY track the last non-touch pointer position. waitingMove stays
 	// true after Show until the pointer moves to a new place, so a message appearing under a resting
 	// pointer does not pause until the pointer moves away.
@@ -70,7 +74,10 @@ func newToaster(ctx context.Context) *Toaster {
 		h.OnDocument("keydown", m.tab, h.Capture()),
 		h.OnDocument("focusin", m.noteFocus, h.Capture()),
 		h.OnDocument("pointermove", m.notePointer, h.Capture()),
-		h.OnFocusIn(func(h.Event) { m.hold(&m.focused, true) }), h.OnFocusOut(func(h.Event) { m.hold(&m.focused, false) }),
+		h.OnDocument("pointerdown", m.notePointerDown, h.Capture()),
+		h.OnDocument("pointerup", m.notePointerUp, h.Capture()),
+		h.OnDocument("pointercancel", m.notePointerUp, h.Capture()),
+		h.OnFocusIn(m.focusEntered), h.OnFocusOut(m.focusLeft),
 		h.OnPointerEnter(m.pointerOver), h.OnPointerMove(m.pointerOver), h.OnPointerLeave(func(h.Event) { m.hold(&m.pointed, false) }),
 	}}})
 	return m
@@ -116,6 +123,8 @@ func (m *Toaster) Show(toast widgets.Toast) string {
 		stays = ds.Duration("--fw-delay-toast")
 	}
 	toast.Duration = -1
+	// Reset flow before mounting so a replacement toast never inherits a previous tall toast's position.
+	m.flow.Set(false)
 	id := m.Toaster.Show(toast)
 	// A message that was taken away with the focus on it says nothing about that.
 	focused := holdsFocus(m.region)
@@ -123,6 +132,7 @@ func (m *Toaster) Show(toast widgets.Toast) string {
 	defer m.mu.Unlock()
 	shownID = id
 	m.focused = focused
+	m.focusedByKey = focused && !m.pointerDown
 	if old := m.clocks[id]; old != nil {
 		old.halt()
 	}
@@ -145,7 +155,34 @@ func (m *Toaster) Show(toast widgets.Toast) string {
 func (m *Toaster) ignoreAccidentalAction(guarding bool) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return guarding && m.waitingMove && !m.focused
+	return guarding && m.waitingMove && !m.focusedByKey
+}
+
+func (m *Toaster) notePointerDown(e h.Event) {
+	m.mu.Lock()
+	m.pointerDown = true
+	m.mu.Unlock()
+	m.notePoint(e.PointerType(), e.ClientX(), e.ClientY())
+}
+
+func (m *Toaster) notePointerUp(h.Event) {
+	m.mu.Lock()
+	m.pointerDown = false
+	m.mu.Unlock()
+}
+
+func (m *Toaster) focusEntered(h.Event) {
+	m.mu.Lock()
+	m.focusedByKey = !m.pointerDown
+	m.mu.Unlock()
+	m.hold(&m.focused, true)
+}
+
+func (m *Toaster) focusLeft(h.Event) {
+	m.mu.Lock()
+	m.focusedByKey = false
+	m.mu.Unlock()
+	m.hold(&m.focused, false)
 }
 
 // Dismiss takes a message away by the id that Show returned, or by the name it was given.
@@ -366,6 +403,9 @@ const openSurface = `[aria-modal="true"]:is([role="dialog"], [role="alertdialog"
 // knows only what is inside it, and nothing can be added to it: monstercameron/GoWebFrameWerks#245.
 // It hears the key before the trap does.
 func (m *Toaster) tab(e h.Event) {
+	m.mu.Lock()
+	m.pointerDown = false
+	m.mu.Unlock()
 	if e.Key() != "Tab" || e.CtrlKey() || e.MetaKey() || e.AltKey() {
 		return
 	}
@@ -430,13 +470,19 @@ func stops(in *h.ElRef) []*h.ElRef {
 func Messages(ctx context.Context) h.Node {
 	r := Use(ctx)
 	return h.Fragment(
-		h.Style(h.Text(func(t *rx.Track) string { return messageRoom(r.Toasts.height.Get(t), r.dock.Get(t), r.bar.Get(t)) })),
+		h.Style(h.Text(func(t *rx.Track) string {
+			return chromeVars(r.Toasts.height.Get(t), r.dock.Get(t), r.bar.Get(t), r.barEnd.Get(t))
+		})),
 		r.Toasts.Node(ctx))
 }
 
 // messageRoom tells the document how high the messages, the inside of the dock and the header are. The messages lie in
 // another branch of the document than what makes room for them, so only its root can hold these numbers.
 func messageRoom(message, dock, bar float64) string {
+	return chromeVars(message, dock, bar, 0)
+}
+
+func chromeVars(message, dock, bar, barEnd float64) string {
 	var rules []css.GlobalRule
 	say := func(name string, height float64, around string) {
 		if height > 0 {
@@ -447,6 +493,10 @@ func messageRoom(message, dock, bar float64) string {
 	say("--message-room", message, "max(var(--fw-space-md), var(--cf-safe-bottom, env(safe-area-inset-bottom))) + var(--fw-space-sm)")
 	say("--dock-room", dock, "2 * var(--fw-space-sm) + var(--fw-space-xs)")
 	say("--bar-height", bar, "var(--fw-border-width)")
+	if barEnd > 0 {
+		px := strconv.FormatFloat(barEnd, 'f', 1, 64) + "px"
+		rules = append(rules, css.Global(css.LayerBase, ":root", css.Decls("--bar-end: "+px)))
+	}
 	return css.RenderGlobalCSS(rules)
 }
 
@@ -492,6 +542,8 @@ func messageRules() []css.GlobalRule {
 		css.GlobalMedia(css.LayerWhen, moving, pinned, css.Decls("transition: margin-block-start"+how)),
 		css.Global(css.LayerWhen, open, css.Decls("--fw-inset-toast: 0rem; --w-bottom-bar-space: 0rem")),
 		css.GlobalMedia(css.LayerWhen, moving, `[data-toast-width]:not([data-flow="true"])`, css.Decls("transition: bottom"+how)),
+		// Cap tall floating toasts so their action button stays reachable inside the viewport.
+		css.Global(css.LayerWhen, `[data-toast-width]:not([data-flow="true"]) [data-tone]`, css.Decls("max-block-size: min(40vh, 16rem); overflow-y: auto")),
 		// On a phone several messages would leave no room for the question itself. The older ones come back
 		// when it is answered, and Activity has the Undo of all of them.
 		css.GlobalMedia(css.LayerWhen, ds.BelowMD, open+" > :not(:last-child)", css.Decls("display: none")),

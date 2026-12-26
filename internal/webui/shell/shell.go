@@ -42,8 +42,8 @@ var (
 	}}
 	barEndStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(
-			css.Decls("display: flex; align-items: center; gap: var(--fw-space-xs)"),
-			css.Media("(max-width: 24rem)", css.Decls("gap: 0; flex-shrink: 0")),
+			css.Decls("display: flex; align-items: center; gap: var(--fw-space-xs); padding-inline-end: var(--fw-space-xs)"),
+			css.Media("(max-width: 24rem)", css.Decls("gap: 0; flex-shrink: 0; padding-inline-end: var(--fw-space-sm)")),
 		)
 	}}
 	lostStyle = ds.Lazy{Build: func() css.Sheet {
@@ -233,7 +233,7 @@ func bar(ctx context.Context, who *person, news *bell, find *finder, side *rx.Si
 	return widgets.NavBar(ctx, widgets.NavBarOpts{
 		Common: kit.Common{Attrs: []h.Item{design.BarHeight(ctx), barStyle.Sheet()}}, Brand: kit.Msg("web.brand"), Sticky: true, Fit: widgets.FitWide,
 		Trailing: func(ctx context.Context) h.Node {
-			return h.Div(barEndStyle.Sheet(),
+			return h.Div(barEndStyle.Sheet(), design.BarEndWidth(ctx),
 				// On phones the bottom bar has this button.
 				h.If(func(t *rx.Track) bool { return !wide(t) && !phone(t) }, func(ctx context.Context) h.Node {
 					return design.Button(ctx, kit.ButtonOpts{

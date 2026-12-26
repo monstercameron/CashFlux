@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
@@ -162,7 +161,7 @@ func (e editor) draw(ctx context.Context) h.Node {
 		},
 	}
 	if e.says != nil {
-		invalid := func(t *rx.Track) bool { return invalidDraft(fields, t) }
+		invalid := func(t *rx.Track) bool { return unreadDraft(fields, t) }
 		answer := askAbout(ctx, func(t *rx.Track) { e.changed(t); invalid(t) }, func(ctx context.Context) ([]Sentence, error) {
 			if invalid(rx.Untracked()) {
 				return nil, nil
@@ -237,22 +236,26 @@ func (e editor) beside(ctx context.Context, command *Command, done func(kernel.R
 	return WithSigns(ctx, list)
 }
 
-// invalidDraft reports whether any visible non-empty field fails validation (for example an
-// unreadable number whose typed model value stayed at its previous valid amount).
-func invalidDraft(fields []plainField, t *rx.Track) bool {
+// unreadDraft reports whether any visible field currently holds an unreadable typed number (such as
+// "abc" or "51,67"). It reads only the adapter's errUnread sentinel and never calls f.Validate,
+// which can have side effects on composite fields such as EntriesInput.
+func unreadDraft(fields []plainField, t *rx.Track) bool {
 	values := func(name string) string {
 		for _, f := range fields {
-			if f.Name == name {
+			if f.Name == name && f.Binding.Value != nil {
 				return f.Binding.Value.Get(t)
 			}
 		}
 		return ""
 	}
 	for _, f := range fields {
+		if f.Binding.Error == nil {
+			continue
+		}
 		if f.Hidden != nil && f.Hidden(t, values) {
 			continue
 		}
-		if f.Validate != nil && strings.TrimSpace(f.Binding.Value.Get(t)) != "" && !f.Validate(f.Binding.Value.Get(t), values).Zero() {
+		if f.Binding.Error(t) == errUnread.Error() {
 			return true
 		}
 	}

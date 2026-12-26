@@ -205,15 +205,34 @@ func textLinks(actions rx.Getter[[]widgets.Action]) h.Node {
 // textLink is an action drawn as a link. One without an address is a button all the same.
 func textLink(ctx context.Context, action rx.Getter[widgets.Action]) h.Node {
 	first := action(rx.Untracked())
+	isDisabled := func(t *rx.Track) bool {
+		d := action(t).Disabled
+		return d != nil && d(t)
+	}
 	items := []h.Item{linkStyle.Sheet(), h.Text(func(t *rx.Track) string { return action(t).Label.Getter(ctx)(t) }),
-		h.OnClick(func(h.Event) {
+		h.OnClick(func(e h.Event) {
+			if isDisabled(rx.Untracked()) {
+				e.PreventDefault()
+				return
+			}
 			if click := action(rx.Untracked()).OnClick; click != nil {
 				click()
 			}
 		})}
 	items = append(items, first.Attrs...)
 	if first.Href == "" {
+		if first.Disabled != nil {
+			items = append(items, h.BindBoolAttr("disabled", isDisabled))
+		}
 		return h.Button(append(items, h.Type("button"))...)
+	}
+	if first.Disabled != nil {
+		items = append(items, h.BindAttr("aria-disabled", said(isDisabled)), h.BindAttr("tabindex", func(t *rx.Track) string {
+			if isDisabled(t) {
+				return "-1"
+			}
+			return ""
+		}))
 	}
 	return link(ctx, func(t *rx.Track) string { return action(t).Href }, items...)
 }

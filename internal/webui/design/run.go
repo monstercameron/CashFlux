@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/app"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -196,7 +197,7 @@ func (c *Command) explain(o RunOpts, err error) {
 
 func (c *Command) confirm(o RunOpts, receipt kernel.Receipt) {
 	toast := widgets.Toast{ID: outcome, Tone: widgets.ToneSuccess, Text: o.Done, Duration: undoFor}
-	said := slices.Clone(receipt.Notices)
+	said, tileCount := collapseTileNotices(slices.Clone(receipt.Notices))
 	final := o.Final || receipt.Final != ""
 	switch {
 	case receipt.Final != "":
@@ -205,7 +206,16 @@ func (c *Command) confirm(o RunOpts, receipt kernel.Receipt) {
 		// There is no other way back later, so the offer waits until it is closed.
 		said, toast.Duration = append(said, kernel.Notice{Code: "kernel.undo.onlyNow"}), -1
 	}
-	if notes := c.runtime.Notices(said); notes != "" {
+	notes := c.runtime.Notices(said)
+	if tileCount > 1 {
+		summary := i18n.T(c.runtime.app, "web.studio.notice.tiles", i18n.Int("count", tileCount))
+		if notes != "" {
+			notes = summary + " " + notes
+		} else {
+			notes = summary
+		}
+	}
+	if notes != "" {
 		toast.Title, toast.Text = o.Done, kit.Lit(notes)
 	}
 	if !final {
@@ -213,6 +223,28 @@ func (c *Command) confirm(o RunOpts, receipt kernel.Receipt) {
 		toast.OnAction = func() { c.undo(receipt) }
 	}
 	c.runtime.Toasts.Show(toast)
+}
+
+// collapseTileNotices extracts multiple studio.notice.tile notices into a count so deleting a
+// custom page with many tiles keeps the Undo toast compact on screen.
+func collapseTileNotices(notices []kernel.Notice) ([]kernel.Notice, int) {
+	count := 0
+	for _, n := range notices {
+		if n.Code == "studio.notice.tile" {
+			count++
+		}
+	}
+	if count <= 1 {
+		return notices, count
+	}
+	out := make([]kernel.Notice, 0, len(notices)-count)
+	for _, n := range notices {
+		if n.Code == "studio.notice.tile" {
+			continue
+		}
+		out = append(out, n)
+	}
+	return out, count
 }
 
 func (c *Command) undo(receipt kernel.Receipt) {

@@ -99,3 +99,16 @@ func TestDrawerStartsInTheFieldOfAFormOnly(t *testing.T) {
 		})
 	}
 }
+
+func TestRecordAttentionWithoutActionRendersNoButton(t *testing.T) {
+	copy := i18n.Catalog{Messages: map[string]string{"part.note": "Viewer note."}}
+	s := webuitest.New(t).Open(t, "/part", "/part", func(ctx context.Context, _ *router.Context) h.Node {
+		return design.Record(ctx, design.RecordOpts{
+			Attention: rx.Const([]design.Attention{{ID: "att", Tone: design.Bad, Text: design.Say("part.note")}}),
+		})
+	}, copy)
+	s.WaitFor("attention text", func() bool { return strings.Contains(s.Text(), "Viewer note.") })
+	if btns := s.QueryAll("#att button"); len(btns) != 0 {
+		t.Fatalf("expected 0 buttons in attention without action label, got %d", len(btns))
+	}
+}

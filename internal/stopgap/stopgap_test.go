@@ -46,6 +46,20 @@ func TestMarkdownRendersTheCommonForms(t *testing.T) {
 	}
 }
 
+func TestMarkdownSingleTildeIsNotStrikethrough(t *testing.T) {
+	approx := markdownHTML(t, "Spending is ~$540/mo (well over the ~$300 budget).")
+	if strings.Contains(approx, "<s") {
+		t.Fatalf("single tildes rendered as strikethrough:\n%s", approx)
+	}
+	if !strings.Contains(approx, "~$540/mo") || !strings.Contains(approx, "~$300") {
+		t.Fatalf("single tildes lost from text:\n%s", approx)
+	}
+	strike := markdownHTML(t, "Old ~~removed~~ price.")
+	if !strings.Contains(strike, "<s>removed</s>") {
+		t.Fatalf("double tilde did not render strikethrough:\n%s", strike)
+	}
+}
+
 func TestMarkdownNeverRunsOrLoadsAnything(t *testing.T) {
 	for _, src := range []string{
 		"<script>alert(1)</script>", "hi <img src=x onerror=alert(1)> there", "[x](javascript:alert(1))", "[x](javascript&#58;alert(1))",

@@ -8,6 +8,7 @@ import (
 	"context"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -152,5 +153,54 @@ func TestWorksheetShowsAndClearsInvalidErrors(t *testing.T) {
 	})
 	if strings.Contains(s.Text(), "the number cannot be read") {
 		t.Fatalf("raw errUnread leaked into worksheet: %q", s.Text())
+	}
+}
+
+func TestWorksheetClearsStaleResultAndDisablesControlsOnUnreadInput(t *testing.T) {
+	days := 12
+	var unreadCalls atomic.Int32
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Worksheet(ctx, design.WorksheetOpts[record]{
+			Saved:     rx.Const(record{Name: "Savings", Currency: "USD", Days: &days}),
+			Save:      func(context.Context, record) (kernel.Receipt, error) { return kernel.Receipt{}, nil },
+			SaveLabel: kit.Lit("Save plan"),
+			Done:      kit.Lit("Saved"),
+			OnUnread:  func() { unreadCalls.Add(1) },
+			Link:      &widgets.Action{ID: "share", Label: kit.Lit("Share plan"), Href: "/planning"},
+			Fields: func(m *validate.TypedForm[record]) []widgets.FormField[record] {
+				return []widgets.FormField[record]{
+					design.NumberInput(m, field("days", "Days"), func(r record) *int { return r.Days }, func(r *record, v *int) { r.Days = v }),
+				}
+			},
+			Result: func(_ context.Context, r record) ([]design.Sentence, error) {
+				if r.Days == nil {
+					return nil, nil
+				}
+				return []design.Sentence{design.Say("t.over", design.Figure("name", "Plan", design.Plain))}, nil
+			},
+			Notes: func(_ context.Context, _ record) []string { return []string{"Fresh note"} },
+		})
+	})
+	s.WaitFor("initial result", func() bool {
+		return strings.Contains(s.Text(), "Plan is over.") && strings.Contains(s.Text(), "Fresh note")
+	})
+	for _, bad := range []string{"51,67", "abc"} {
+		before := unreadCalls.Load()
+		s.Fill("Days", bad)
+		s.WaitFor("stale result cleared for "+bad, func() bool {
+			return !strings.Contains(s.Text(), "Plan is over.") && !strings.Contains(s.Text(), "Fresh note")
+		})
+		s.WaitFor("OnUnread called for "+bad, func() bool { return unreadCalls.Load() > before })
+		save := s.Find("button", "Save plan")
+		if _, ok := save.Attr("disabled"); !ok {
+			t.Fatalf("expected Save plan disabled for %q", bad)
+		}
+		link := s.QueryAll(`a[href="/planning"]`)
+		if len(link) != 1 {
+			t.Fatalf("expected share link present, got %d", len(link))
+		}
+		if aria, _ := link[0].Attr("aria-disabled"); aria != "true" {
+			t.Fatalf("expected Share plan aria-disabled=true for %q, got %q", bad, aria)
+		}
 	}
 }

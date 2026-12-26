@@ -75,3 +75,28 @@ func TestATileHasItsSettingsOnTheBack(t *testing.T) {
 		}
 	}
 }
+
+func TestMultipleStudioTileNoticesCollapse(t *testing.T) {
+	var notices []kernel.Notice
+	for i := range 15 {
+		notices = append(notices, kernel.Notice{Code: "studio.notice.tile", Args: []any{"Tile " + string(rune('A'+i))}})
+	}
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		command := design.NewCommand(ctx)
+		return kit.Button(ctx, kit.ButtonOpts{Label: kit.Lit("Delete"), OnClick: func() {
+			command.Run(design.RunOpts{
+				Do: func(context.Context) (kernel.Receipt, error) {
+					return kernel.Receipt{Changes: []kernel.Change{{Table: "pages", ID: "p1"}}, Notices: notices}, nil
+				},
+				Done: kit.Lit("Page deleted"),
+			})
+		}})
+	})
+	s.Press("button", "Delete")
+	s.WaitFor("collapsed notice", func() bool {
+		return strings.Contains(s.Text(), "15 tiles are now in Studio.")
+	})
+	if strings.Contains(s.Text(), "Tile A") || strings.Contains(s.Text(), "Tile B") {
+		t.Fatalf("expected individual tile notices to be collapsed, got %q", s.Text())
+	}
+}

@@ -246,6 +246,12 @@ func startInForm(ctx context.Context) h.Item {
 func firstField(body *h.ElRef) *h.ElRef {
 	const radio = `input[type="radio"]`
 	first := body.Find("input, select, textarea")
+	if first == nil || !first.IsConnected() {
+		if btn := body.Find("button, a[href]"); btn != nil && btn.IsConnected() {
+			return btn
+		}
+		return first
+	}
 	if group := first.Closest(radio).Closest("fieldset"); group != nil {
 		if chosen := chosenIn(group); chosen != nil {
 			return chosen

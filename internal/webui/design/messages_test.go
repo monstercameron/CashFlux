@@ -9,6 +9,11 @@ import (
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 )
 
 // What is open makes as much room as the messages take, and none while there are none.
@@ -27,6 +32,9 @@ func TestRoomForMessages(t *testing.T) {
 	if got := messageRoom(0, 0, 217); !strings.Contains(got, "--bar-height:calc(217.0px + var(--fw-border-width))") {
 		t.Errorf("a header of two lines: %q", got)
 	}
+	if got := chromeVars(0, 0, 0, 312.5); !strings.Contains(got, "--bar-end:312.5px") {
+		t.Errorf("bar end width missing: %q", got)
+	}
 }
 
 func TestMessageRulesKeepButtonsClear(t *testing.T) {
@@ -38,6 +46,7 @@ func TestMessageRulesKeepButtonsClear(t *testing.T) {
 		`scroll-padding-bottom:calc(var(--w-bottom-bar-space,0rem)+max(var(--fw-space-sm),var(--message-room,0px)))`,
 		`:not([data-dock]*){scroll-margin-bottom:calc(var(--dock,0px)+3*var(--fw-space-sm)+var(--fw-space-xs)+var(--message-room,0px))`,
 		`[data-toast-width][data-flow="true"]{position:relative`,
+		`[data-toast-width]:not([data-flow="true"])[data-tone]{max-block-size:min(40vh,16rem);overflow-y:auto`,
 		`overflow-y:auto;overscroll-behavior:contain`,
 		`padding:min(var(--fw-pad-inset-lg),5vw)`,
 		`flex:10auto;overflow-y:visible`,
@@ -121,12 +130,23 @@ func TestRestingPointerIgnoresAccidentalAction(t *testing.T) {
 	if !m.ignoreAccidentalAction(true) {
 		t.Fatal("expected click under resting pointer right after Show to be ignored")
 	}
-	// Keyboard focus allows immediate activation.
-	m.focused = true
-	if m.ignoreAccidentalAction(true) {
-		t.Fatal("expected focused toast action to be accepted immediately")
+	// Pointer-click focus (pointerdown -> focusin -> click) must still be ignored.
+	m.pointerDown = true
+	m.focusEntered(h.Event{})
+	if !m.focused {
+		t.Fatal("expected pointer focus to pause the toast timer")
 	}
-	m.focused = false
+	if !m.ignoreAccidentalAction(true) {
+		t.Fatal("expected pointer-click focusin not to bypass accidental-action guard")
+	}
+	m.focusLeft(h.Event{})
+	m.pointerDown = false
+	// Keyboard focus (pointerDown=false -> focusin) allows immediate activation.
+	m.focusEntered(h.Event{})
+	if m.ignoreAccidentalAction(true) {
+		t.Fatal("expected keyboard-focused toast action to be accepted immediately")
+	}
+	m.focusLeft(h.Event{})
 	// Moving the pointer allows immediate activation.
 	m.waitingMove = false
 	if m.ignoreAccidentalAction(true) {
@@ -136,5 +156,19 @@ func TestRestingPointerIgnoresAccidentalAction(t *testing.T) {
 	// After the guard window expires, even an unmoved pointer click is accepted.
 	if m.ignoreAccidentalAction(false) {
 		t.Fatal("expected click after guard window to be accepted")
+	}
+}
+
+func TestReplacementToastResetsFlow(t *testing.T) {
+	ctx, owner := rx.NewRootContext(context.Background())
+	defer owner.Dispose()
+	toaster := &Toaster{
+		app: ctx, region: &h.ElRef{}, height: rx.New(0.0), flow: rx.New(true),
+		clocks: map[string]*messageClock{}, up: map[string]string{},
+	}
+	toaster.Toaster = widgets.NewToaster(ctx, widgets.ToasterOpts{})
+	toaster.Show(widgets.Toast{ID: "outcome", Text: kit.Lit("Undone"), Duration: -1})
+	if toaster.flow.Peek() {
+		t.Fatal("expected replacement toast to reset flow to false")
 	}
 }

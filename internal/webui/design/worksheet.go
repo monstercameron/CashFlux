@@ -33,6 +33,8 @@ type WorksheetOpts[T any] struct {
 	Notes func(context.Context, T) []string
 	// Tried gets every draft that has rested, for the address or for a chart beside the sheet.
 	Tried func(T)
+	// OnUnread runs when a number field holds an unreadable value so callers can clear derived state.
+	OnUnread func()
 	// Link is a quiet link under the fields.
 	Link *widgets.Action
 
@@ -71,44 +73,36 @@ func worksheet[T any](ctx context.Context, o WorksheetOpts[T], start T, again fu
 	forgetRefusals(ctx, form)
 	command := NewCommand(ctx)
 	problems := rx.NewEqual(map[string]string{}, maps.Equal)
-	answer := askAbout(ctx, form.changed, func(ctx context.Context) (tried, error) {
-		draft := model.Peek()
-		if o.Tried != nil {
-			o.Tried(draft)
-		}
-		var out tried
-		var err error
-		if o.Result != nil {
-			out.result, err = o.Result(ctx, draft)
-		}
-		if o.Notes != nil && err == nil {
-			out.notes = o.Notes(ctx, draft)
-		}
-		if ctx.Err() == nil {
-			var invalid *kernel.InvalidError
-			switch {
-			case errors.As(err, &invalid):
-				problems.Set(command.fieldErrors(invalid).(fieldErrors).byField)
-			case err == nil:
-				problems.Set(nil)
-			}
-		}
-		return out, err
+	fields := o.Fields(model)
+	plain := plainFields(fields)
+	unread := func(t *rx.Track) bool { return unreadDraft(plain, t) }
+	answer := askAbout(ctx, func(t *rx.Track) { form.changed(t); unread(t) }, func(ctx context.Context) (tried, error) {
+		return evaluateWorksheet(ctx, o, model, command, problems, unread)
 	})
 	items := []h.Item{openingStyle.Sheet()}
 	if !o.Title.Zero() {
 		items = append(items, h.H2(sectionTitleStyle.Sheet(), o.Title.Node(ctx)))
 	}
 	if o.Result != nil {
-		items = append(items, says(recordAnswerStyle.Sheet(), func(t *rx.Track) []Sentence { return answer.said.Get(t).result }))
+		items = append(items, says(recordAnswerStyle.Sheet(), func(t *rx.Track) []Sentence {
+			if unread(t) {
+				return nil
+			}
+			return answer.said.Get(t).result
+		}))
 	}
 	items = append(items,
-		h.ForSlice(func(t *rx.Track) []string { return answer.said.Get(t).notes }, func(note string) string { return note }, func(a, b string) bool { return a == b },
+		h.ForSlice(func(t *rx.Track) []string {
+			if unread(t) {
+				return nil
+			}
+			return answer.said.Get(t).notes
+		}, func(note string) string { return note }, func(a, b string) bool { return a == b },
 			func(_ context.Context, note rx.Read[string], _ rx.Read[int]) h.Node {
 				return h.P(noteStyle.Sheet(), h.Text(note.Get))
 			}))
 
-	for _, field := range o.Fields(model) {
+	for i, field := range fields {
 		name := field.Name
 		wrong := func(t *rx.Track) kit.Text {
 			if msg := problems.Get(t)[name]; msg != "" {
@@ -116,19 +110,55 @@ func worksheet[T any](ctx context.Context, o WorksheetOpts[T], start T, again fu
 			}
 			return kit.Text{}
 		}
-		items = append(items, checkedField(ctx, "try-"+name, plainOf(field), command.IsBusy, wrong))
+		items = append(items, checkedField(ctx, "try-"+name, plain[i], command.IsBusy, wrong))
 	}
 	if o.Link != nil {
-		items = append(items, h.Div(linksStyle.Sheet(), textLinks(rx.Const([]widgets.Action{*o.Link}))))
+		link := *o.Link
+		link.Disabled = eitherOf(unread, link.Disabled)
+		items = append(items, h.Div(linksStyle.Sheet(), textLinks(rx.Const([]widgets.Action{link}))))
 	}
 	if o.Save != nil {
-		items = append(items, keeping(ctx, o, model, command, again))
+		items = append(items, keeping(ctx, o, model, command, unread, func(t *rx.Track) bool { return len(problems.Get(t)) > 0 }, again))
 	}
 	return h.Div(items...)
 }
 
+func evaluateWorksheet[T any](ctx context.Context, o WorksheetOpts[T], model *validate.TypedForm[T], command *Command, problems *rx.Signal[map[string]string], unread rx.Getter[bool]) (tried, error) {
+	if unread(rx.Untracked()) {
+		if o.OnUnread != nil {
+			o.OnUnread()
+		}
+		if ctx.Err() == nil {
+			problems.Set(nil)
+		}
+		return tried{}, nil
+	}
+	draft := model.Peek()
+	if o.Tried != nil {
+		o.Tried(draft)
+	}
+	var out tried
+	var err error
+	if o.Result != nil {
+		out.result, err = o.Result(ctx, draft)
+	}
+	if o.Notes != nil && err == nil {
+		out.notes = o.Notes(ctx, draft)
+	}
+	if ctx.Err() == nil {
+		var invalid *kernel.InvalidError
+		switch {
+		case errors.As(err, &invalid):
+			problems.Set(command.fieldErrors(invalid).(fieldErrors).byField)
+		case err == nil:
+			problems.Set(nil)
+		}
+	}
+	return out, err
+}
+
 // keeping offers to save a draft that differs from what is saved, or to give it up.
-func keeping[T any](ctx context.Context, o WorksheetOpts[T], model *validate.TypedForm[T], command *Command, again func()) h.Node {
+func keeping[T any](ctx context.Context, o WorksheetOpts[T], model *validate.TypedForm[T], command *Command, unread, hasProblems rx.Getter[bool], again func()) h.Node {
 	last := o.Saved(rx.Untracked())
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		now := o.Saved(t)
@@ -138,13 +168,14 @@ func keeping[T any](ctx context.Context, o WorksheetOpts[T], model *validate.Typ
 		}
 	})
 	differs := func(t *rx.Track) bool {
-		return !reflect.DeepEqual(model.Value(t), o.Saved(t)) && (o.CanSave == nil || o.CanSave(t))
+		return (!reflect.DeepEqual(model.Value(t), o.Saved(t)) || unread(t)) && (o.CanSave == nil || o.CanSave(t))
 	}
+	saveDisabled := eitherOf(command.IsBusy, eitherOf(unread, hasProblems))
 	// Trying something out and going on is what a sheet is for, so nobody is asked on the way out. But
 	// the app does not open anew by itself under it.
 	countDraft(ctx, differs)
 	save := func() {
-		if !model.Validate() {
+		if unread(rx.Untracked()) || !model.Validate() {
 			return // the field with what cannot be read says so
 		}
 		command.Run(RunOpts{
@@ -157,7 +188,7 @@ func keeping[T any](ctx context.Context, o WorksheetOpts[T], model *validate.Typ
 	}
 	return h.If(differs, func(ctx context.Context) h.Node {
 		return h.Div(filterRowStyle.Sheet(),
-			Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "sheet-save"}, Label: o.SaveLabel, Busy: command.IsBusy, OnClick: save}),
+			Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "sheet-save", Disabled: saveDisabled}, Label: o.SaveLabel, Busy: command.IsBusy, OnClick: save}),
 			Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "sheet-back", Disabled: command.IsBusy}, Label: kit.Msg("web.sheet.back"), Variant: kit.Ghost, OnClick: again}))
 	})
 }

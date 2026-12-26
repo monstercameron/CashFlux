@@ -165,6 +165,11 @@ func (m markdown) node(n ast.Node, depth int) h.Node {
 		}
 		return h.Em(m.children(n, depth)...)
 	case *extast.Strikethrough:
+		if !doubleTilde(m.src, n) {
+			parts := []h.Item{h.T("~")}
+			parts = append(parts, m.children(n, depth)...)
+			return h.Fragment(append(parts, h.T("~"))...)
+		}
 		return h.S(m.children(n, depth)...)
 	case *ast.RawHTML:
 		var s strings.Builder
@@ -197,6 +202,29 @@ func (m markdown) node(n ast.Node, depth int) h.Node {
 		return h.Td(items...)
 	}
 	return h.Fragment(m.children(n, depth)...)
+}
+
+// doubleTilde reports whether a goldmark Strikethrough node was opened with "~~" rather than a
+// single "~". goldmark's extension parses both, turning ranges like "~$540 ... ~$300" into
+// strikethrough text.
+func doubleTilde(src []byte, n ast.Node) bool {
+	start, ok := firstOffset(n)
+	if !ok || start < 2 {
+		return false
+	}
+	return src[start-2] == '~' && src[start-1] == '~'
+}
+
+func firstOffset(n ast.Node) (int, bool) {
+	for c := n.FirstChild(); c != nil; c = c.NextSibling() {
+		if t, ok := c.(*ast.Text); ok && t.Segment.Len() > 0 {
+			return t.Segment.Start, true
+		}
+		if start, ok := firstOffset(c); ok {
+			return start, true
+		}
+	}
+	return 0, false
 }
 
 // link is a link when the address is safe to follow, and plain text otherwise.

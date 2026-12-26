@@ -13,6 +13,8 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/stopgap"
 )
 
 // fewOptions is how many choices are shown side by side. More of them go into a list.
@@ -143,8 +145,15 @@ func multiChoice(ctx context.Context, b widgets.FieldBinding, field widgets.Fiel
 				})
 			}))
 	})
+	common := controlOf(b)
+	ref := b.Ref
+	if ref == nil {
+		ref = &h.ElRef{}
+		common.Attrs = append(common.Attrs, h.Ref(ref))
+	}
+	common.Attrs = append(common.Attrs, h.Click(func() { stopgap.OpenCombobox(ref) }))
 	box := kit.Combobox(ctx, kit.ComboboxOpts{
-		Common: controlOf(b), Label: b.Label, Value: picked, OptionsFn: available, Placeholder: placeholder,
+		Common: common, Label: b.Label, Value: picked, OptionsFn: available, Placeholder: placeholder,
 		Required: field.Required, Invalid: invalid, Error: why,
 		OnChange: func(value string) {
 			if value != "" {

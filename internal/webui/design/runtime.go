@@ -31,6 +31,8 @@ type Runtime struct {
 	dock *rx.Signal[float64]
 	// bar is how high the header is, without the line below it.
 	bar *rx.Signal[float64]
+	// barEnd is how wide the trailing controls of the header are, in pixels.
+	barEnd *rx.Signal[float64]
 	// bottom is how high the bottom bar is on a phone.
 	bottom *rx.Signal[float64]
 	// drafts has a question for every part of the page that can hold something unsaved.
@@ -52,7 +54,7 @@ var runtimeKey = rx.NewKey[*Runtime]()
 // Provide makes a Runtime available to every part below ctx.
 func Provide(ctx context.Context, r *Runtime) context.Context {
 	r.refresh = newRefresh(ctx, r.Commits)
-	r.Toasts, r.dock, r.bar, r.bottom = newToaster(ctx), rx.New(0.0), rx.New(0.0), rx.New(0.0)
+	r.Toasts, r.dock, r.bar, r.barEnd, r.bottom = newToaster(ctx), rx.New(0.0), rx.New(0.0), rx.New(0.0), rx.New(0.0)
 	r.singleKey = storage.LocalSignal(ctx, "cashflux.singleKeys", true)
 	ctx, r.motions = withMotions(rx.Provide(ctx, runtimeKey, r))
 	r.app = ctx

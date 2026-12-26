@@ -118,6 +118,8 @@ func layout() []css.GlobalRule {
 		css.Global(css.LayerWhen, `[data-subrow]:not(:has([data-scope]:not(:empty), [data-links]))`, css.Decls("display: none")),
 		// Keep scope selects compact in the desktop sub-row instead of stretching to 100% or hidden option widths.
 		css.Global(css.LayerWhen, `[data-opening-head="true"] [data-scope] select`, css.Decls("inline-size: auto; max-inline-size: 100%; field-sizing: content; padding-inline: var(--fw-space-sm)")),
+		// Bound combobox popups inside forms so they do not cover sticky Save actions.
+		css.Global(css.LayerWhen, `[data-form-room] [role="listbox"]`, css.Decls("max-block-size: min(var(--fw-size-popup), 35dvh)")),
 		// On the narrowest phones the main action is words alone, so that it stays beside the title.
 		css.GlobalMedia(css.LayerWhen, "(max-width: 22.75rem)", `[data-actions] > :is(a, button) > span[aria-hidden="true"]`, css.Decls("display: none")),
 		// On a phone the choices fill their lines, so that both edges of the page stay straight.
@@ -154,7 +156,9 @@ func titleInBar() []css.GlobalRule {
 		css.Global(css.LayerWhen, tabbed+` > [data-scope]`, css.Decls("flex: none; margin-inline-start: auto")),
 		css.Global(css.LayerWhen, tabbed+` > [data-scope]:not(:empty) ~ [data-actions]`, css.Decls("margin-inline-start: 0")),
 		// It has no place of its own from the side, so it begins where the page does.
-		css.Global(css.LayerWhen, title, css.Decls("position: fixed; inset-block-start: 0; z-index: var(--fw-z-sticky); box-sizing: border-box; align-items: center; block-size: "+barHeight+"; max-inline-size: max(0px, calc(100vw - var(--fw-size-nav-rail) - var(--fw-size-table))); min-inline-size: 0; overflow: hidden; padding-block: var(--fw-size-bar-thin) 0; border-block-end: "+titleLine)),
+		css.Global(css.LayerWhen, title, css.Decls("position: fixed; inset-block-start: 0; z-index: var(--fw-z-sticky); box-sizing: border-box; align-items: center; block-size: "+barHeight+"; max-inline-size: max(0px, calc(100vw - var(--fw-size-nav-rail) - var(--bar-end, var(--fw-size-table)) - var(--fw-space-lg) - var(--fw-gutter-site) - var(--fw-space-md))); min-inline-size: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-block: var(--fw-size-bar-thin) 0; border-block-end: "+titleLine)),
+		css.Global(css.LayerWhen, `:root:has([data-rail][data-slim="true"]):not(:has([data-large-text="true"])) [data-page] > header > h1`, css.Decls("max-inline-size: max(0px, calc(100vw - var(--fw-size-nav-rail-slim) - var(--bar-end, var(--fw-size-table)) - var(--fw-space-lg) - var(--fw-gutter-site) - var(--fw-space-md)))")),
+		css.Global(css.LayerWhen, title+` > [data-title-text]`, css.Decls("min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap")),
 		// The ring of the focus stays in sight below the edge of the window.
 		css.Global(css.LayerWhen, title+":focus-visible", css.Decls("outline-offset: calc(-1 * var(--fw-border-width-accent))")),
 		css.Global(css.LayerWhen, title+` > span`, css.Decls("margin-block: 0; translate: none")),

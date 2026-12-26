@@ -55,6 +55,19 @@ const barHeight = "var(--bar-height, var(--fw-size-bar))"
 // BarHeight measures the header of the app, so that nothing scrolls to a place behind it.
 func BarHeight(ctx context.Context) h.Item { return heightOf(Use(ctx).bar) }
 
+// BarEndWidth measures the trailing controls of the app bar so the fixed page title stops clear of them.
+func BarEndWidth(ctx context.Context) h.Item {
+	width := Use(ctx).barEnd
+	return h.OnMount(func(ctx context.Context, el *h.ElRef) {
+		size := observers.ElementSize(ctx, el)
+		rx.WatchSync(ctx, func(t *rx.Track) {
+			if now := size(t).Width; now > 0 {
+				width.Set(now)
+			}
+		})
+	})
+}
+
 // BottomBarHeight measures the bottom bar on a phone, so that a pinned dock knows how much room is left.
 func BottomBarHeight(ctx context.Context) h.Item {
 	bottom := Use(ctx).bottom
