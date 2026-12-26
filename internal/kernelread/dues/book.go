@@ -231,8 +231,10 @@ func (b Book) complete(d Due) (Due, error) {
 			d.TransactionID, d.Paid, d.PaidOn = t.ID, &t.Amount, dateutil.CalendarDayUTC(t.Date)
 		}
 	}
-	if _, known := b.accounts[d.AccountID]; known {
+	if a, known := b.accounts[d.AccountID]; known && !a.Archived {
 		d.OutsideCash = !b.cash[d.AccountID]
+	} else if known && a.Archived {
+		d.OutsideCash = true
 	} else {
 		d.AccountID = ""
 	}
@@ -307,7 +309,7 @@ func (b Book) Between(from, to time.Time) ([]Due, error) {
 			payments = append(payments, item.MovedOut(from, to)...)
 		}
 		for _, p := range payments {
-			if p.Scheduled.Before(item.NextDue) && !p.Day.Before(b.Today) {
+			if p.Scheduled.Before(item.NextDue) && (!p.Day.Before(b.Today) || item.NextDue.After(b.Today)) {
 				state, err := b.state(bills.Bill{}, item, p)
 				if err != nil {
 					return nil, err

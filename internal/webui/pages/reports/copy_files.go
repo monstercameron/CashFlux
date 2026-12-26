@@ -40,6 +40,7 @@ var copyFiles = map[string]string{
 	"web.reports.column.held":         "Held",
 	"web.reports.column.long":         "More than a year",
 	"web.reports.column.short":        "A year or less",
+	"web.reports.column.shortUndated": "Short-term (bought on an unknown day)",
 	"web.reports.column.gain":         "Gain",
 	"web.reports.column.currency":     "Currency",
 	"web.reports.column.days":         "Days covered",

@@ -176,6 +176,8 @@ type Spendable struct {
 	// what was shared out, in AsideShort of what is set aside, and in Short for the bills. It is zero in
 	// the other states.
 	Lacking money.Money
+	// CardsOwed is what active credit cards in view owe today (not subtracted from Cash).
+	CardsOwed kernel.Total
 	// Daily is what can be spent every day until the next income, over the next saving.DaysAhead days.
 	// It is planning.Cash.Daily, which has the same: DailyShort says that a later day ends below the
 	// amount to keep. Nil without an income in reach, without anything due, and for one member.

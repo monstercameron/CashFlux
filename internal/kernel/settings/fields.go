@@ -167,8 +167,12 @@ func (d FieldDraft) check(others []customfields.Def) (customfields.Def, error) {
 		problems.Add("key", ProblemKey)
 	}
 	if d.Kind == FieldChoice {
+		seen := make(map[string]bool, len(d.Choices))
 		for _, choice := range d.Choices {
-			if choice = strings.TrimSpace(choice); choice != "" && !slices.Contains(out.Options, choice) {
+			choice = strings.TrimSpace(choice)
+			key := strings.ToLower(choice)
+			if choice != "" && !seen[key] {
+				seen[key] = true
 				out.Options = append(out.Options, choice)
 			}
 		}

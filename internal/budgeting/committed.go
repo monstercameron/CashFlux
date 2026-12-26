@@ -162,8 +162,11 @@ func countPostedMatchesWithRates(budget domain.Budget, posted []domain.Transacti
 
 // claimPostedMatchesWithRates matches at most limit unclaimed posted
 // transactions to recurring schedule r, preferring description/label matches
-// before falling back to same-category-and-amount matches (#138). Each matched
-// transaction index is marked claimed so one posting never clears two bills.
+// before falling back to same-category-and-amount matches (#138). Outgoing
+// transfer legs (e.g. checking → auto loan payments) also settle matching bills
+// when their amount is within tolerance and they plausibly identify the bill.
+// Each matched transaction index is marked claimed so one posting never clears
+// two bills.
 func claimPostedMatchesWithRates(budget domain.Budget, posted []domain.Transaction, claimed []bool, r domain.Recurring, mag int64, limit int, start, end time.Time, rates currency.Rates) (int, error) {
 	if limit <= 0 {
 		return 0, nil
@@ -177,6 +180,24 @@ func claimPostedMatchesWithRates(budget domain.Budget, posted []domain.Transacti
 			continue
 		}
 		if !dateutil.InRange(t.Date, start, end) {
+			continue
+		}
+		if t.IsTransfer() {
+			if !t.Amount.IsNegative() {
+				continue
+			}
+			full, err := t.Amount.AbsChecked()
+			if err != nil {
+				return 0, err
+			}
+			if !withinBillTolerance(r, full, mag, tol, rates) {
+				continue
+			}
+			if matchesBillLabel(labelNorm, t) {
+				labelMatches = append(labelMatches, i)
+			} else if matchesTransferBill(r, t) {
+				amountMatches = append(amountMatches, i)
+			}
 			continue
 		}
 		_, ok, err := ContributionChecked(budget, t, nil)
@@ -194,26 +215,10 @@ func claimPostedMatchesWithRates(budget domain.Budget, posted []domain.Transacti
 		if !ok {
 			continue
 		}
-		converted, known, err := inCurrencyOf(r, full, rates)
-		if err != nil {
-			return 0, fmt.Errorf("match recurring %q contribution: %w", r.ID, err)
-		}
-		if !known {
+		if !withinBillTolerance(r, full, mag, tol, rates) {
 			continue
 		}
-		delta, err := money.Sub(converted.Amount, mag)
-		if err != nil {
-			return 0, err
-		}
-		difference, err := money.Abs(delta)
-		if err != nil {
-			return 0, err
-		}
-		if difference > tol {
-			continue
-		}
-		descNorm := strings.ToLower(strings.TrimSpace(t.Note))
-		if labelNorm != "" && descNorm != "" && (strings.Contains(descNorm, labelNorm) || strings.Contains(labelNorm, descNorm)) {
+		if matchesBillLabel(labelNorm, t) {
 			labelMatches = append(labelMatches, i)
 		} else {
 			amountMatches = append(amountMatches, i)
@@ -232,6 +237,42 @@ func claimPostedMatchesWithRates(budget domain.Budget, posted []domain.Transacti
 	return count, nil
 }
 
+func withinBillTolerance(r domain.Recurring, full money.Money, mag, tol int64, rates currency.Rates) bool {
+	converted, known, err := inCurrencyOf(r, full, rates)
+	if err != nil || !known {
+		return false
+	}
+	delta, err := money.Sub(converted.Amount, mag)
+	if err != nil {
+		return false
+	}
+	difference, err := money.Abs(delta)
+	if err != nil {
+		return false
+	}
+	return difference <= tol
+}
+
+func matchesBillLabel(labelNorm string, t domain.Transaction) bool {
+	if labelNorm == "" {
+		return false
+	}
+	for _, field := range []string{t.Note, t.Desc, t.Payee} {
+		norm := strings.ToLower(strings.TrimSpace(field))
+		if norm != "" && (strings.Contains(norm, labelNorm) || strings.Contains(labelNorm, norm)) {
+			return true
+		}
+	}
+	return false
+}
+
+func matchesTransferBill(r domain.Recurring, t domain.Transaction) bool {
+	if r.CategoryID != "" && t.CategoryID == r.CategoryID {
+		return true
+	}
+	return t.BillAccountID != "" && (t.BillAccountID == r.AccountID || t.BillAccountID == t.TransferAccountID)
+}
+
 // inCurrencyOf converts a posted payment into the currency of a bill. known is false without an exchange
 // rate: then nobody can say whether it paid the bill, so the bill still counts as open.
 func inCurrencyOf(bill domain.Recurring, paid money.Money, rates currency.Rates) (converted money.Money, known bool, err error) {
@@ -244,9 +285,26 @@ func inCurrencyOf(bill domain.Recurring, paid money.Money, rates currency.Rates)
 
 func postedContributions(budget domain.Budget, posted []domain.Transaction, r domain.Recurring, mag int64, start, end time.Time, rates currency.Rates) ([]money.Money, error) {
 	tol := amountTolerance(mag)
+	labelNorm := strings.ToLower(strings.TrimSpace(r.Label))
 	var out []money.Money
 	for _, t := range posted {
 		if !dateutil.InRange(t.Date, start, end) {
+			continue
+		}
+		if t.IsTransfer() {
+			if !t.Amount.IsNegative() {
+				continue
+			}
+			full, err := t.Amount.AbsChecked()
+			if err != nil {
+				return nil, err
+			}
+			if !withinBillTolerance(r, full, mag, tol, rates) {
+				continue
+			}
+			if matchesBillLabel(labelNorm, t) || matchesTransferBill(r, t) {
+				out = append(out, full)
+			}
 			continue
 		}
 		// Membership and validity are decided by the shared contribution rule before

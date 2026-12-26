@@ -19,27 +19,28 @@ import (
 
 // The codes of the columns, which FileRequest.Headings names.
 const (
-	columnMonth    = "month"
-	columnIn       = "in"
-	columnOut      = "out"
-	columnKept     = "kept"
-	columnCategory = "category"
-	columnShop     = "shop"
-	columnMember   = "member"
-	columnAccount  = "account"
-	columnDay      = "day"
-	columnAmount   = "amount"
-	columnPaid     = "paid" // as it was paid, in its own currency
-	columnPaidIn   = "paidCurrency"
-	columnLine     = "line" // of the tax form
-	columnName     = "name"
-	columnHeld     = "held"
-	columnLong     = "long"
-	columnShort    = "short"
-	columnGain     = "gain"
-	columnMissing  = "missing" // the currencies without an exchange rate, which are in no amount of the row
-	columnCurrency = "currency"
-	columnDays     = "days"
+	columnMonth        = "month"
+	columnIn           = "in"
+	columnOut          = "out"
+	columnKept         = "kept"
+	columnCategory     = "category"
+	columnShop         = "shop"
+	columnMember       = "member"
+	columnAccount      = "account"
+	columnDay          = "day"
+	columnAmount       = "amount"
+	columnPaid         = "paid" // as it was paid, in its own currency
+	columnPaidIn       = "paidCurrency"
+	columnLine         = "line" // of the tax form
+	columnName         = "name"
+	columnHeld         = "held"
+	columnLong         = "long"
+	columnShort        = "short"
+	columnShortUndated = "shortUndated"
+	columnGain         = "gain"
+	columnMissing      = "missing" // the currencies without an exchange rate, which are in no amount of the row
+	columnCurrency     = "currency"
+	columnDays         = "days"
 
 	// The same for the time that the report is compared with.
 	columnMonthBefore   = "monthBefore"
@@ -319,7 +320,11 @@ func (f *facts) soldFile(s *sheet, days lookback.Period) error {
 		sales []Sale
 	}{{columnLong, sold.Long}, {columnShort, sold.Short}} {
 		for _, sale := range part.sales {
-			s.add(sale.Gain.Currency, keepDay(sale.Day), csvsafe.Guard(sale.Name), s.called(part.held), f.rates.TwoDecimals.Plain(sale.Gain))
+			held := part.held
+			if part.held == columnShort && sale.Undated {
+				held = columnShortUndated
+			}
+			s.add(sale.Gain.Currency, keepDay(sale.Day), csvsafe.Guard(sale.Name), s.called(held), f.rates.TwoDecimals.Plain(sale.Gain))
 		}
 	}
 	for _, sale := range sold.LeftOut { // Nobody knows the gain, so its cells stay empty.

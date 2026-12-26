@@ -10,10 +10,12 @@ import (
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/ruleapply"
 	"github.com/monstercameron/CashFlux/internal/transfer"
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
@@ -51,7 +53,9 @@ func (e *engine) effect(run workflow.Run, place int) (step, error) {
 		return e.transfer(effect, run.ID+":"+strconv.Itoa(place))
 	case ActionRoundUp, ActionSpareMoney:
 		return e.monthly(effect)
-	case workflow.ActionApplyRules, workflow.ActionPostRecurring, workflow.ActionAgentRun:
+	case workflow.ActionApplyRules:
+		return e.applyRules(effect)
+	case workflow.ActionPostRecurring, workflow.ActionAgentRun:
 		// Another part of the app does it once this command is saved. See errands.go.
 		effect.State = workflow.EffectWaiting
 		return nil, nil
@@ -128,6 +132,48 @@ func (e *engine) changeTransaction(effect *workflow.Effect) (step, error) {
 	}
 	e.changed[effect.TxnID] = changed
 	return func() error { return kernel.Put(e.tx, kernel.Transactions, changed) }, nil
+}
+
+// applyRules fills uncategorized transactions using ruleapply.FillIn inside the same kernel
+// transaction as the workflow run, so existing categories are preserved and Undo reverts every change.
+func (e *engine) applyRules(effect *workflow.Effect) (step, error) {
+	in, err := kernelread.Rules(e.r)
+	if err != nil {
+		return nil, err
+	}
+	txns, err := kernel.List(e.r, kernel.Transactions)
+	if err != nil {
+		return nil, err
+	}
+	filer := ruleapply.New(in)
+	var changed []domain.Transaction
+	for _, txn := range txns {
+		if updated, ok := e.changed[txn.ID]; ok {
+			txn = updated
+		}
+		if !ruleapply.Concerns(txn) || dateutil.RecordedDay(txn.Date, e.now).After(e.today) {
+			continue
+		}
+		filed, ok := filer.Refile(txn, ruleapply.FillIn, "")
+		if !ok {
+			continue
+		}
+		e.changed[filed.ID] = filed
+		changed = append(changed, filed)
+	}
+	if len(changed) == 0 {
+		skip(effect, ProblemAlreadySo)
+		return nil, nil
+	}
+	effect.Summary = fmt.Sprintf("Apply rules: %d updated", len(changed))
+	return func() error {
+		for _, txn := range changed {
+			if err := kernel.Put(e.tx, kernel.Transactions, txn); err != nil {
+				return err
+			}
+		}
+		return nil
+	}, nil
 }
 
 // flagBudgets adds a to-do for each budget that is over its limit and has none yet.

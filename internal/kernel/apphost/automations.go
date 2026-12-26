@@ -9,6 +9,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/rules"
 	"github.com/monstercameron/CashFlux/internal/kernel/workflows"
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
@@ -82,10 +83,7 @@ func (c courier) DoErrands(ctx context.Context) error {
 func (c courier) do(ctx context.Context, errand workflows.Errand) (problem string, err error) {
 	switch errand.Kind {
 	case workflow.ActionApplyRules:
-		err = c.app.WithoutWorkflows(func() error {
-			_, err := c.app.ApplyRules()
-			return err
-		})
+		_, err = c.host.Rules.FilePast(workflows.Quietly(ctx), rules.Past{Since: rules.Always, How: rules.Fill})
 	case workflow.ActionPostRecurring:
 		// What cannot be booked is named in the notices of that command.
 		_, err = c.host.Recurring.PostDue(workflows.Quietly(ctx))

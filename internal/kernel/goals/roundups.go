@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
@@ -116,13 +117,22 @@ func (s service) RoundUps(ctx context.Context) (RoundUps, error) {
 			}
 		}
 		for _, a := range in.Accounts {
-			if !a.Archived {
+			if !a.Archived && (isRoundUpSpendingAccount(a.Type) || slices.Contains(rule.AccountIDs, a.ID)) {
 				out.Accounts = append(out.Accounts, Choice{ID: a.ID, Name: a.Name})
 			}
 		}
 		byName(out.Accounts)
 		return out, nil
 	})
+}
+
+func isRoundUpSpendingAccount(t domain.AccountType) bool {
+	switch t {
+	case domain.TypeChecking, domain.TypeSavings, domain.TypeCreditCard, domain.TypeCash:
+		return true
+	default:
+		return false
+	}
 }
 
 func (s service) SetRoundUps(ctx context.Context, wanted RoundUpRule) (kernel.Receipt, error) {

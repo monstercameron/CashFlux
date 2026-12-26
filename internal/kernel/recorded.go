@@ -35,7 +35,7 @@ var recorded = map[string]parts{
 	"accountgroups":      {name: "name", kept: "id accountIds order varName"},
 	"institutions":       {name: "name", kept: "id color icon supportPhone supportUrl note"},
 	"balance_snapshots":  {kept: "id accountId balanceMinor currency asOf debtMark"},
-	"categories":         {name: "name", kept: "id kind color icon parentId deductible taxLine categoryClass custom"},
+	"categories":         {name: "name", kept: "id kind color icon parentId deductible investmentReturn taxLine categoryClass custom"},
 	"transactions":       {name: "payee desc", kept: "id accountId date categoryId amount splits transferAccountId transferGroupId cleared clearedAt tags memberIds memberId sourceDocId source attachments custom reviewed filing excludeFromReports balanceCheckpointAt note holdingId goalId billAccountId subscriptionName debtMark"},
 	"txnlinks":           {kept: "id kind txnIds amount note enteredTotal recurringId occurrenceDate eventId createdAt"},
 	"payeealiases":       {name: "display", kept: "id rawPayee createdAt history"},

@@ -231,18 +231,10 @@ func (p *plan) need(ctx context.Context, c budgets.Concern, page budgets.Page) (
 		}
 	}
 	switch c.Kind {
-	case budgets.IsOver:
+	case budgets.IsOver, budgets.EndsOver, budgets.EndedOver:
 		out.Tone = design.Bad
 		move(c.BudgetID, kit.Msg("web.budgets.alert.moveFor", budgetArg))
-		text("over", c.DaysLeft)
-	case budgets.EndsOver:
-		out.Tone = design.Bad
-		move(c.BudgetID, kit.Msg("web.budgets.alert.moveFor", budgetArg))
-		text("over.last", 0)
-	case budgets.EndedOver:
-		out.Tone = design.Bad
-		move(c.BudgetID, kit.Msg("web.budgets.alert.moveFor", budgetArg))
-		text("over.past", 0)
+		text(overAlertKey(c), overAlertCount(c))
 	case budgets.SeveralOver:
 		out.Tone = design.Bad
 		if move(everyID, kit.Msg("web.budgets.alert.moveAll")); !page.CanEdit {
@@ -278,6 +270,27 @@ func (p *plan) need(ctx context.Context, c budgets.Concern, page budgets.Page) (
 		return out, false
 	}
 	return out, true
+}
+
+// overAlertKey returns the alert suffix for an overspent budget concern.
+func overAlertKey(c budgets.Concern) string {
+	switch c.Kind {
+	case budgets.EndsOver:
+		return "over.last"
+	case budgets.EndedOver:
+		return "over.past"
+	}
+	if c.DaysLeft <= 0 {
+		return "over.future"
+	}
+	return "over"
+}
+
+func overAlertCount(c budgets.Concern) int {
+	if c.Kind == budgets.IsOver && c.DaysLeft > 0 {
+		return c.DaysLeft
+	}
+	return 0
 }
 
 // roughly is an amount without cents, as a forecast deserves, but never a bare zero.

@@ -406,9 +406,10 @@ type Category struct {
 	Color string       `json:"color,omitempty"`
 	// Icon is the name of a glyph from the fixed list, or empty when nobody chose one.
 	// Unknown names count as empty and never fail when reading.
-	Icon       string `json:"icon,omitempty"`
-	ParentID   string `json:"parentId,omitempty"`
-	Deductible bool   `json:"deductible,omitempty"`
+	Icon             string `json:"icon,omitempty"`
+	ParentID         string `json:"parentId,omitempty"`
+	Deductible       bool   `json:"deductible,omitempty"`
+	InvestmentReturn bool   `json:"investmentReturn,omitempty"`
 	// TaxLine is the Schedule C line this category's spending belongs on
 	// (FP-T1e), e.g. "18" for office expense or "24b" for deductible meals.
 	//

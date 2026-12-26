@@ -94,7 +94,7 @@ func TestReadyWorkflowsSayWhatTheyWouldDo(t *testing.T) {
 			"Worth confirming whether the plan changed, and whether it is still worth it."},
 		"overdue-bill-task":      {"createTask|would|Pay the bill that is due|A bill reached its due date. Pay it, then mark this done."},
 		"big-charge-review":      {"flagReview|would|needs-review", "notify|would|Flagged a 600 charge from Stream for review."},
-		"monthly-reconciliation": {"applyRules|would", "createTask|would|Reconcile last month|Match every account's balance to its statement, clear what has settled, and check that nothing is left uncategorized."},
+		"monthly-reconciliation": {"applyRules|skipped|alreadySo", "createTask|would|Reconcile last month|Match every account's balance to its statement, clear what has settled, and check that nothing is left uncategorized."},
 		"quarterly-account-update": {"createTask|would|Update the accounts that do not sync|Refresh balances for anything the app cannot see automatically — retirement, " +
 			"property, loans — so net worth is telling the truth."},
 		"budget-over-task": {"flagBudgetOver|would"},

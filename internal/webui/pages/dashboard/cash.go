@@ -184,18 +184,22 @@ func (p *home) sum(ctx context.Context) h.Node {
 }
 
 // looseNote says what goals have without an account, and where to choose one. The money can be
-// anywhere, so it is not taken off.
+// anywhere, so it is not taken off. It also adds a quiet note when credit cards owe a balance.
 func looseNote(ctx context.Context, s sheet) []design.Sentence {
-	loose := s.Spendable.Loose
-	if !loose.Amount.IsPositive() {
-		return nil
+	var out []design.Sentence
+	if loose := s.Spendable.Loose; loose.Amount.IsPositive() {
+		amount := design.Word("amount", design.AmountText(loose.Amount))
+		if !s.CanEdit {
+			out = append(out, design.Say("web.dashboard.sum.loose", amount))
+		} else {
+			out = append(out, design.Say("web.dashboard.sum.link", amount,
+				design.Link("choose", i18n.T(ctx, "web.dashboard.sum.choose"), s.address("/goals", ""))))
+		}
 	}
-	amount := design.Word("amount", design.AmountText(loose.Amount))
-	if !s.CanEdit {
-		return []design.Sentence{design.Say("web.dashboard.sum.loose", amount)}
+	if cards := s.Spendable.CardsOwed; cards.Amount.IsPositive() {
+		out = append(out, design.Say("web.dashboard.sum.cards", design.Word("amount", design.AmountText(cards.Amount))))
 	}
-	return []design.Sentence{design.Say("web.dashboard.sum.link", amount,
-		design.Link("choose", i18n.T(ctx, "web.dashboard.sum.choose"), s.address("/goals", "")))}
+	return out
 }
 
 func sumRows(ctx context.Context, s sheet) []design.Row {

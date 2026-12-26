@@ -179,10 +179,10 @@ func TestErrandsAreDoneOnce(t *testing.T) {
 			does(workflow.Action{Kind: workflow.ActionPostRecurring}, ask, workflow.Action{Kind: workflow.ActionApplyRules})),
 		flow("x", workflow.TriggerScheduled, every(domain.CadenceYearly, day(time.March, 18)), does(workflow.Action{Kind: workflow.ActionPostRecurring})))
 	runs := due(t, api)
-	same(t, "waiting", states(runs[0]), []string{"postRecurring waiting", "agentRun waiting", "applyRules waiting"})
+	same(t, "waiting", states(runs[0]), []string{"postRecurring waiting", "agentRun waiting", "applyRules skipped alreadySo"})
 	same(t, "the second of its kind", states(runs[1]), []string{"postRecurring skipped oncePerChange"})
 	errands := must[[]workflows.Errand](t)(api.Errands(t.Context()))
-	if len(errands) != 3 || errands[1].Question != "How was 2?" || errands[2].Place != 2 {
+	if len(errands) != 2 || errands[1].Question != "How was 2?" {
 		t.Fatalf("got %+v", errands)
 	}
 	latest := func() []string { return states(*rowOf(t, api, "w").Last) }
@@ -192,7 +192,7 @@ func TestErrandsAreDoneOnce(t *testing.T) {
 			t.Error("an errand was begun twice")
 		}
 	}
-	same(t, "begun", latest(), []string{"postRecurring started", "agentRun started", "applyRules started"})
+	same(t, "begun", latest(), []string{"postRecurring started", "agentRun started", "applyRules skipped alreadySo"})
 	must[kernel.Receipt](t)(api.Finish(t.Context(), errands[0], ""))
 	must[kernel.Receipt](t)(api.Finish(t.Context(), errands[1], workflows.ProblemNoAssistant))
 	if _, err := api.Finish(t.Context(), errands[0], ""); err == nil {
@@ -202,7 +202,7 @@ func TestErrandsAreDoneOnce(t *testing.T) {
 		t.Errorf("left over: %+v", left)
 	}
 	f.Clock.Set(at(time.April, 18))
-	same(t, "a month later", latest(), []string{"postRecurring", "agentRun failed noAssistant", "applyRules failed unfinished"})
+	same(t, "a month later", latest(), []string{"postRecurring", "agentRun failed noAssistant", "applyRules skipped alreadySo"})
 	for _, wrong := range []workflows.Errand{{RunID: "gone"}, {RunID: errands[0].RunID, Place: 9}, {RunID: errands[0].RunID, Place: -1}} {
 		if _, err := api.Begin(t.Context(), wrong); err == nil {
 			t.Errorf("%+v was begun", wrong)

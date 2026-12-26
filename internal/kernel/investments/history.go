@@ -119,14 +119,33 @@ func (b *books) kindOf(txn *domain.Transaction, stated bool, inside map[string]b
 		if txn.CategoryID == "" || lookback.ChargeOf(txn.Desc, txn.Payee, b.categoryName(txn.CategoryID)) != lookback.NoCharge {
 			return spent
 		}
-		if isMarketReturnCategory(b.categoryName(txn.CategoryID)) {
+		if b.isInvestmentReturnCategory(txn.CategoryID) {
 			return other
 		}
 		return paid
-	case txn.CategoryID != "" && isMarketReturnCategory(b.categoryName(txn.CategoryID)):
+	case txn.CategoryID != "" && b.isInvestmentReturnCategory(txn.CategoryID):
 		return other
 	}
 	return paid
+}
+
+func (b *books) isInvestmentReturnCategory(id string) bool {
+	if id == "" {
+		return false
+	}
+	switch id {
+	case "cat-invest-inc", "cat-invest-loss", "cat-investing-income", "cat-investing-loss", "cat-interest":
+		return true
+	}
+	for _, c := range b.categories {
+		if c.ID == id {
+			if c.InvestmentReturn {
+				return true
+			}
+			return isMarketReturnCategory(c.Name)
+		}
+	}
+	return false
 }
 
 func isMarketReturnCategory(name string) bool {
@@ -141,6 +160,9 @@ func isMarketReturnCategory(name string) bool {
 		"market gain", "market loss",
 		"unrealized", "realized",
 		"trading gain", "trading loss",
+		"interest", "dividend",
+		"ganancias de inversión", "pérdidas de inversión",
+		"intereses", "dividendos",
 	} {
 		if strings.Contains(lower, needle) {
 			return true

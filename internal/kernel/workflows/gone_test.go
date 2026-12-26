@@ -29,7 +29,7 @@ func remove(t *testing.T, f *kerneltest.Fixture, ids ...string) {
 // A line of a file gets the same transaction again, so what it starts must not count as done.
 func TestAPurchaseThatComesBackStartsItsWorkflowsAgain(t *testing.T) {
 	f, api := household(t, flow("sort", workflow.TriggerTxnAdded, todo("Look at {{txn_payee}}"),
-		does(workflow.Action{Kind: workflow.ActionSetCategory, CategoryID: "fun"}, workflow.Action{Kind: workflow.ActionApplyRules})))
+		does(workflow.Action{Kind: workflow.ActionSetCategory, CategoryID: "fun"}, workflow.Action{Kind: workflow.ActionPostRecurring})))
 	put(t, f, kernel.Transactions, purchase("1", "Shop", -100))
 	errand := must[[]workflows.Errand](t)(api.Errands(t.Context()))[0]
 	must[kernel.Receipt](t)(api.Begin(t.Context(), errand))

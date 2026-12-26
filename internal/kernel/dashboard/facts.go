@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/counted"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -118,6 +119,24 @@ func read(r kernel.Reader, now, today time.Time, memberID string) (*facts, error
 	f, err := readScope(r, now, today, view, dateutil.MonthStart(today), today.AddDate(0, 0, 1))
 	if err != nil || memberID == "" {
 		return f, err
+	}
+	asked := lookback.Asked{
+		Account: func(id string) bool {
+			return slices.ContainsFunc(f.accounts, func(a domain.Account) bool { return a.ID == id })
+		},
+		Line: func(t domain.Transaction, line counted.Line) bool {
+			if t.SplitLineHasOwner(line.Split, memberID) {
+				return true
+			}
+			if t.SplitLineIsUnassigned(line.Split) {
+				i := slices.IndexFunc(f.household, func(a domain.Account) bool { return a.ID == t.AccountID })
+				return i >= 0 && f.household[i].OwnerID == memberID && len(f.household[i].OwnershipShares) == 0
+			}
+			return false
+		},
+	}
+	if f.book, err = lookback.New(f.all, f.links, f.rates, f.today, asked); err != nil {
+		return nil, err
 	}
 	theirs := func(ownerID string) bool {
 		return ownerID == memberID || ownerID == "" || ownerID == domain.GroupOwnerID

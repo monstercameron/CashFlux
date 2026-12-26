@@ -58,7 +58,7 @@ func TestOneMember(t *testing.T) {
 	own.OwnerID = "ana"
 	kerneltest.Seed(t, h.Fixture, kernel.Accounts, own)
 	s := h.open(t, "/?member=ana")
-	s.WaitFor("the answer", has(s, "Ana can spend $2,366 until Mar 31."))
+	s.WaitFor("the answer", has(s, "Ana can spend up to $2,366 until Mar 31, including shared accounts."))
 	leads(t, s, "Record payment", "/recurring?pay=recurring%3Apower&member=ana")
 	leads(t, s, "All budgets", "/budgets?member=ana")
 

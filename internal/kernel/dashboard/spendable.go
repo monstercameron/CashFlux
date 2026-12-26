@@ -149,8 +149,31 @@ func (f *facts) spendable() (Spendable, error) {
 	if out.Daily, err = f.daily(); err != nil {
 		return Spendable{}, err
 	}
+	if out.CardsOwed, err = f.cardsOwed(); err != nil {
+		return Spendable{}, err
+	}
 	out.Old, err = f.oldBalances(spend.Accounts)
 	return out, err
+}
+
+func (f *facts) cardsOwed() (kernel.Total, error) {
+	bals, err := f.balances(false)
+	if err != nil {
+		return kernel.Total{}, err
+	}
+	var owed []money.Money
+	for _, a := range f.accounts {
+		if a.Archived || a.ExcludeFromNetWorth || a.Type != domain.TypeCreditCard {
+			continue
+		}
+		if bal, ok := bals[a.ID]; ok {
+			amt := bal.Amount * -a.InflowSign()
+			if amt > 0 {
+				owed = append(owed, money.New(amt, bal.Currency))
+			}
+		}
+	}
+	return f.sum(owed)
 }
 
 // daily is what Planning says about the days until the next income. The forecast is about the cash of the

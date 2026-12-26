@@ -72,7 +72,7 @@ func TestAPurchaseAndWhatItStartsAreSavedTogether(t *testing.T) {
 }
 
 func TestTakingAPurchaseBackTakesBackWhatItStarted(t *testing.T) {
-	f, api := household(t, flow("sort", workflow.TriggerTxnAdded, todo("Look"), does(workflow.Action{Kind: workflow.ActionApplyRules})))
+	f, api := household(t, flow("sort", workflow.TriggerTxnAdded, todo("Look"), does(workflow.Action{Kind: workflow.ActionPostRecurring})))
 	receipt := put(t, f, kernel.Transactions, purchase("1", "Shop", -100))
 	errands := must[[]workflows.Errand](t)(api.Errands(t.Context()))
 	must[kernel.Receipt](t)(api.Begin(t.Context(), errands[0]))
