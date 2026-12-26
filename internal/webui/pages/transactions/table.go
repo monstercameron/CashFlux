@@ -6,12 +6,10 @@ import (
 	"context"
 	"slices"
 
-	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
-	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
@@ -27,10 +25,6 @@ const (
 	memberFact
 	balanceFact
 )
-
-var tableNoteStyle = ds.Lazy{Build: func() css.Sheet {
-	return css.Style(css.Decls("margin: 0; font-size: var(--fw-text-sm); color: var(--fw-fg-soft)"))
-}}
 
 // table is the list in a wide window: every transaction of these days in one table, which a press on a
 // heading sorts. The kernel sorts, so that the order goes for all matches and not only for the rows on
@@ -65,7 +59,7 @@ func (p *ledger) table(ctx context.Context, now shape, s rx.Getter[sheet]) h.Nod
 	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {
 			return h.If(usualNote, func(ctx context.Context) h.Node {
-				return h.P(tableNoteStyle.Sheet(), kit.Msg("web.transactions.table.usual").Node(ctx))
+				return design.QuietNote(ctx, kit.Msg("web.transactions.table.usual"))
 			})
 		},
 		func(ctx context.Context) h.Node { return h.Div(h.Ref(top), design.RecordTable(ctx, o)) },

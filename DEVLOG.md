@@ -1,3 +1,7 @@
+## 2026-12-25 — Use design.QuietNote in Transactions table to satisfy kernelgate import rules
+
+Running `go run ./tools/kernelgate -quick -area transactions` flagged `internal/webui/pages/transactions/table.go` for importing `GoWebFrameWerks/css` directly on the new `SortUsual` note. Replaced `tableNoteStyle` with `design.QuietNote(ctx, kit.Msg("web.transactions.table.usual"))` and re-ran `kernelgate` (`format`, `imports`, `test circles`, `source rules`, `API listing`, `screens budget` all passed) plus `go test -p 2 -count=1 ./internal/webui/pages/transactions/...`.
+
 ## 2026-12-25 — Polish Transactions UX, i18n, WCAG, and filter dropdowns
 
 Addressed all Batch 4 Transactions UX, i18n, and WCAG polish items from the three audits:
