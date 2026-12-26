@@ -276,3 +276,33 @@ func TestEveryAddressOpens(t *testing.T) {
 		})
 	}
 }
+
+func TestAttentionButtonsHaveUniqueIDs(t *testing.T) {
+	a := asset("a", "Checking A", domain.TypeChecking, -1000)
+	b := asset("b", "Checking B", domain.TypeChecking, -2000)
+	app, api := household(t, a, b)
+	s := open(t, app, api, "/accounts")
+	s.WaitFor("first overdrawn", has(s, "Checking A"))
+	seen := map[string]bool{}
+	for _, el := range s.QueryAll("[id]") {
+		id, _ := el.Attr("id")
+		if id == "" {
+			continue
+		}
+		if seen[id] {
+			t.Errorf("duplicate DOM id %q", id)
+		}
+		seen[id] = true
+	}
+}
+
+func TestAccountFormSelectsHaveNoChooseOnePlaceholder(t *testing.T) {
+	app, api := household(t, checking())
+	s := open(t, app, api, "/accounts?open=new")
+	s.WaitFor("form open", has(s, "How much is in it now?"))
+	for _, opt := range s.QueryAll("select option") {
+		if strings.TrimSpace(opt.Text()) == "Choose one" {
+			t.Errorf("unexpected redundant 'Choose one' option on always-selected select")
+		}
+	}
+}

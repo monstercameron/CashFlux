@@ -46,7 +46,10 @@ func (b *books) shares(inUse []domain.Account) (own, owe []Share, err error) {
 		}
 		mine, _ := balancesheet.SideOf(account, amount.Amount)
 		if !mine {
-			amount = amount.Neg()
+			var err error
+			if amount, err = amount.NegChecked(); err != nil {
+				return nil, nil, err
+			}
 		}
 		share := Share{AccountID: account.ID, Name: account.Name, Amount: amount, NoRate: true, Old: b.old(account)}
 		if converted, ok := b.inBase(amount); ok {

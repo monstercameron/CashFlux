@@ -115,9 +115,9 @@ func (p *page) standingOf(ctx context.Context, d accounts.Details) []design.Sent
 	key, amount, tone := "holds", *d.Amount, design.Plain
 	switch {
 	case amount.IsNegative() && d.Debt:
-		key, amount = "favor", amount.Neg()
+		key, amount = "favor", negOf(amount)
 	case amount.IsNegative():
-		key, amount, tone = "answer.overdrawn", amount.Neg(), design.Bad
+		key, amount, tone = "answer.overdrawn", negOf(amount), design.Bad
 	case d.Debt:
 		key = "owes"
 	}

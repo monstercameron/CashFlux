@@ -66,11 +66,13 @@ type Row struct {
 	// the same.
 	Course []DayAmount
 	// Actions are shown at the end of the row, or below it on a phone. Two at most; the rest go in
-	// Menu, behind one button, or in the record's drawer.
-	Actions []widgets.Action
-	Menu    []widgets.MenuEntry
-	Switch  *Switch
-	OnMenu  func(id string)
+	// Menu, behind one button, or in the record's drawer. ActionLabels optionally gives each action a
+	// record-specific aria-label, indexed to match Actions.
+	Actions      []widgets.Action
+	ActionLabels []kit.Text
+	Menu         []widgets.MenuEntry
+	Switch       *Switch
+	OnMenu       func(id string)
 	// compact keeps the buttons beside the title on a phone too. Those with an icon show only that.
 	compact bool
 }

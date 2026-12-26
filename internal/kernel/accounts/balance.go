@@ -95,17 +95,23 @@ func readCorrection(r kernel.Reader, accountID string, update *BalanceUpdate, to
 		return correction{}, err
 	}
 	convention := reconcile.ConventionFor(account)
-	out := correction{Balance: Balance{AccountID: account.ID, Account: account.Name, Day: dateutil.CalendarDayUTC(today)}}
+	out := correction{Balance: Balance{AccountID: account.ID, Account: account.Name, Day: dateutil.DayStart(today)}}
 	if update != nil {
 		signed := *update
 		if update = &signed; update.Owed {
-			update.Target, update.Owed = update.Target.Neg(), false
+			negated, err := update.Target.NegChecked()
+			if err != nil {
+				var problems kernel.Problems
+				problems.Add("balance", ProblemUnusable)
+				return correction{}, problems.Err()
+			}
+			update.Target, update.Owed = negated, false
 		}
 		if err := update.check(account, out.Day); err != nil {
 			return correction{}, err
 		}
 		if !update.Day.IsZero() {
-			out.Day = dateutil.CalendarDayUTC(update.Day)
+			out.Day = dateutil.DayStart(update.Day)
 		}
 	}
 	booked, err := ledger.BalanceThrough(account, transactions, out.Day)
@@ -162,7 +168,7 @@ func (u BalanceUpdate) check(account domain.Account, today time.Time) error {
 // correct books the difference between the balance on record and the one the person read, and marks
 // the balance as fresh. account is the one as it is being saved.
 func correct(tx *kernel.Tx, account domain.Account, update BalanceUpdate) error {
-	plan, err := readCorrection(tx, account.ID, &update, tx.Now())
+	plan, err := readCorrection(tx, account.ID, &update, tx.Today())
 	if err != nil {
 		return err
 	}

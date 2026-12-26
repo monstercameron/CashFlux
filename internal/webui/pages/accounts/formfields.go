@@ -47,6 +47,12 @@ var kinds = []kindGroup{
 	{kind: "other", types: []string{otherType}},
 }
 
+// selectInput renders an always-selected dropdown without an empty placeholder option.
+func selectInput(m *validate.TypedForm[draft], field widgets.Field, get func(draft) string, set func(*draft, string), opts []kit.Option) widgets.FormField[draft] {
+	field.Kind, field.Options = widgets.FieldSelect, opts
+	return design.TextInput(m, field, get, set)
+}
+
 // kind offers the types the account can still have. One with transactions stays on its side,
 // because they would read the other way round.
 func (f accountForm) kind(m *validate.TypedForm[draft]) widgets.FormField[draft] {
@@ -68,7 +74,7 @@ func (f accountForm) kind(m *validate.TypedForm[draft]) widgets.FormField[draft]
 	if f.KindFixed {
 		field.Help = kit.Msg("web.accounts.form.kindFixed")
 	}
-	return design.ChoiceInput(m, field, func(d draft) string { return string(d.Type) }, func(d *draft, v string) { setText(&d.Type, v) }, out)
+	return selectInput(m, field, func(d draft) string { return string(d.Type) }, func(d *draft, v string) { setText(&d.Type, v) }, out)
 }
 
 // only hides a field from accounts it says nothing about.
@@ -219,7 +225,7 @@ func (f accountForm) currency(m *validate.TypedForm[draft]) widgets.FormField[dr
 	for i, code := range f.Currencies {
 		out[i] = kit.Option{Value: code, Label: kit.Lit(code)}
 	}
-	return design.ChoiceInput(m, field, func(d draft) string { return d.Currency }, func(d *draft, v string) { d.Currency = v }, out)
+	return selectInput(m, field, func(d draft) string { return d.Currency }, func(d *draft, v string) { d.Currency = v }, out)
 }
 
 // shares are how much of an account belongs to each member. The kernel says what is wrong with them

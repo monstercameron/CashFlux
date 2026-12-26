@@ -53,7 +53,7 @@ type Check struct {
 
 func (s service) Checks(ctx context.Context) (Checks, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Checks, error) {
-		b, err := readCheckBooks(r, s.k.Now())
+		b, err := readCheckBooks(r, s.k.Now(), s.k.Today())
 		if err != nil {
 			return Checks{}, err
 		}
@@ -66,9 +66,13 @@ func (s service) Checks(ctx context.Context) (Checks, error) {
 					continue
 				}
 				owned, _ := balancesheet.SideOf(account, row.Amount.Amount)
+				absAmount, err := row.Amount.AbsChecked()
+				if err != nil {
+					return Checks{}, err
+				}
 				check := Check{AccountID: row.AccountID, Name: row.Name, Checked: row.Checked, Old: row.Old,
 					CheckedToday: row.Checked.Equal(b.today), Debt: account.IsLiability(), Owed: !owned,
-					Valued: valued(row.Kind), Shown: *row.Amount, Amount: row.Amount.Abs()}
+					Valued: valued(row.Kind), Shown: *row.Amount, Amount: absAmount}
 				bank.Rows = append(bank.Rows, check)
 			}
 			slices.SortStableFunc(bank.Rows, func(x, y Check) int { return x.Checked.Compare(y.Checked) })
@@ -138,7 +142,7 @@ type TransferBill struct {
 
 func (s service) TransferForm(ctx context.Context, fromID, toID string) (TransferForm, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (TransferForm, error) {
-		b, err := readBooks(r, s.k.Now())
+		b, err := readBooks(r, s.k.Now(), s.k.Today())
 		if err != nil {
 			return TransferForm{}, err
 		}

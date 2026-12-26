@@ -178,8 +178,12 @@ type Forecast struct {
 // Goals is how the goals are doing, soonest first and reached ones last.
 type Goals struct {
 	Rows []GoalRow
-	// Total is how many goals there are, shown or not, and OnTrack how many of them are on track.
-	Total, OnTrack int
+	// Total is how many goals there are, shown or not. Counted is how many could be worked out, and
+	// OnTrack how many of those are on track. Unknown names the goals left out of Counted (for
+	// example for lack of an exchange rate), and UnknownCurrencies lists their missing currencies.
+	Total, Counted, OnTrack int
+	Unknown                 []string
+	UnknownCurrencies       []string
 }
 
 // GoalRow is one goal.

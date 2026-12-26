@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -32,8 +33,10 @@ type Group struct {
 	Folded bool
 	// Fixed is for a group that always shows its rows in a list whose rows fold. Its heading has no arrow.
 	Fixed bool
-	// Action is for all rows of the group, such as "Move all to today".
-	Action *widgets.Action
+	// Action is for all rows of the group, such as "Move all to today". ActionLabel optionally
+	// gives it a group-specific aria-label.
+	Action      *widgets.Action
+	ActionLabel kit.Text
 	// More adds rows at the end, such as "Show 20 more".
 	More *widgets.Action
 }
@@ -57,7 +60,7 @@ func groupItems(limit *rowLimit) h.Node {
 						h.Ul(rowsStyle.Sheet(), Glide(ctx, ids), h.Aria("labelledby", id), rowItems(o, entries, full)),
 						limit.mount.pendingSpacer(o, func(t *rx.Track) int { return limit.mount.groupPending(t, groupID) }),
 						limit.button(groupID, rows),
-						optionalAction(func(t *rx.Track) *widgets.Action { return group.Get(t).More }, groupMoreStyle.Sheet()))
+						optionalAction(func(t *rx.Track) *widgets.Action { return group.Get(t).More }, nil, groupMoreStyle.Sheet()))
 				})))
 		})
 }
@@ -91,7 +94,7 @@ func groupHead(ctx context.Context, o RowsOpts, group rx.Read[Group], id string)
 	beside := h.BindAttr("data-beside", func(t *rx.Track) string { return strconv.FormatBool(group.Get(t).Total == nil) })
 	return h.Div(groupHeadStyle.Sheet(), h.BindAttr("data-alone", alone), box,
 		h.Div(groupTopStyle.Sheet(), beside, groupLevel(o)(heading...),
-			optionalAction(func(t *rx.Track) *widgets.Action { return group.Get(t).Action }, h.Group(groupActionStyle.Sheet(), beside))),
+			optionalAction(func(t *rx.Track) *widgets.Action { return group.Get(t).Action }, func(t *rx.Track) kit.Text { return group.Get(t).ActionLabel }, h.Group(groupActionStyle.Sheet(), beside))),
 		headTotal(func(t *rx.Track) *kernel.Total { return group.Get(t).Total }, func(t *rx.Track) string { return group.Get(t).Note }))
 }
 
@@ -120,7 +123,7 @@ func foldButton(o RowsOpts, group rx.Read[Group], id string, items []h.Item) h.N
 
 // optionalAction is a button that is there only while the data has one. It is drawn again when it
 // becomes a different one.
-func optionalAction(action rx.Getter[*widgets.Action], look h.Item) h.Node {
+func optionalAction(action rx.Getter[*widgets.Action], label rx.Getter[kit.Text], look h.Item) h.Node {
 	return h.Key(func(t *rx.Track) string {
 		if action(t) == nil {
 			return ""
@@ -131,6 +134,15 @@ func optionalAction(action rx.Getter[*widgets.Action], look h.Item) h.Node {
 			return h.Fragment()
 		}
 		first := *action(rx.Untracked())
-		return h.Div(look, bare(first), actionButton(ctx, first, func(t *rx.Track) widgets.Action { return newest(action(t)) }))
+		o := actionOpts(ctx, first, func(t *rx.Track) widgets.Action { return newest(action(t)) })
+		if label != nil && !label(rx.Untracked()).Zero() {
+			o.AriaLabel = kit.Fn(func(t *rx.Track) string {
+				if l := label(t); !l.Zero() {
+					return l.Getter(ctx)(t)
+				}
+				return newest(action(t)).Label.Getter(ctx)(t)
+			})
+		}
+		return h.Div(look, bare(first), Button(ctx, o))
 	})
 }

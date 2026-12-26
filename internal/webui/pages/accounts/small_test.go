@@ -67,7 +67,7 @@ func TestSpareMoney(t *testing.T) {
 	s.Press("button", "Add rule")
 	s.WaitFor("the message", has(s, "Rule added"))
 	s.WaitFor("the rule", has(s, "Keep $1,000 in Everyday Checking and move the rest to Rainy Day Savings every month"))
-	s.Press("button", "Move $1,431.18")
+	s.Press("button", "Move $1,431.18 from Everyday Checking to Rainy Day Savings")
 	s.WaitFor("the message", has(s, "$1,431.18 moved to Rainy Day Savings"))
 	if from, to := today(t, api, "checking"), today(t, api, "savings"); from != usd(1_000_00) || to != usd(10_741_18) {
 		t.Errorf("the accounts hold %v and %v", from, to)
@@ -75,10 +75,10 @@ func TestSpareMoney(t *testing.T) {
 	s.Press("button", "Undo")
 	s.WaitFor("the message", has(s, "Undone"))
 	s.WaitFor("the suggestion to return", has(s, "Move $1,431.18"))
-	s.Press("button", "Not this time")
+	s.Press("button", "Not this time: Everyday Checking to Rainy Day Savings")
 	s.WaitFor("the message", has(s, "Skipped until next time"))
 	s.WaitFor("the suggestion to go", lacks(s, "Move $1,431.18"))
-	s.Press("button", "Remove rule")
+	s.Press("button", "Remove rule from Everyday Checking to Rainy Day Savings")
 	s.WaitFor("the message", has(s, "Rule removed"))
 }
 

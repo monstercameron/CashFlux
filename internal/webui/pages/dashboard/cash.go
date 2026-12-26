@@ -35,7 +35,7 @@ func (p *home) cashPicture(ctx context.Context) h.Node {
 		return design.Showpiece(ctx, design.ShowpieceOpts{
 			ID:          "cash",
 			Title:       kit.Fn(design.Field(p.data, func(s sheet) string { return cashTitle(ctx, s) })),
-			Note:        design.Field(p.data, cashNotes),
+			Note:        design.Field(p.data, func(s sheet) []design.Sentence { return cashNotes(ctx, s) }),
 			Picture:     design.LinePicture(cashLine(ctx, get)),
 			ChooseLabel: kit.Msg("web.dashboard.cash.open"),
 			CanChoose:   func(id string) bool { return !p.data.Peek().paidOn(id).IsZero() },
@@ -154,12 +154,12 @@ func cashDrops(ctx context.Context, moves []dashboard.CashMove) []design.LineDro
 }
 
 // cashNotes say what the line leaves out, so that nobody takes its end for the answer.
-func cashNotes(s sheet) []design.Sentence {
+func cashNotes(ctx context.Context, s sheet) []design.Sentence {
 	if s.Cash == nil {
 		return nil
 	}
 	var out []design.Sentence
-	if spoken := spokenFor(s.Spendable); spoken.IsPositive() {
+	if spoken := s.Spendable.SpokenFor; spoken.IsPositive() {
 		key := "web.dashboard.cash.goals"
 		if s.Spendable.Keep.IsPositive() {
 			key = "web.dashboard.cash.keep"
@@ -167,21 +167,10 @@ func cashNotes(s sheet) []design.Sentence {
 		out = append(out, design.Say(key, design.Word("amount", design.AmountText(spoken))))
 	}
 	out = append(out, design.Say("web.dashboard.cash.income"))
-	if missing := leftOut(s.Cash.Missing); missing != nil {
+	if missing := leftOut(ctx, s.Cash.Missing); missing != nil {
 		out = append(out, *missing)
 	}
 	return out
-}
-
-// spokenFor is what the last day of the line has beyond what is left to spend.
-func spokenFor(m dashboard.Spendable) money.Money {
-	all := m.Goals.Amount
-	for _, part := range []money.Money{m.Aside.Amount, m.Planned.Amount, m.Keep} {
-		if more, err := all.Add(part); err == nil {
-			all = more
-		}
-	}
-	return all
 }
 
 // sum shows how the answer adds up. The answer itself has just been said above.
@@ -211,7 +200,13 @@ func looseNote(ctx context.Context, s sheet) []design.Sentence {
 
 func sumRows(ctx context.Context, s sheet) []design.Row {
 	m := s.Spendable
-	less := func(t kernel.Total) *kernel.Total { return &kernel.Total{Amount: t.Amount.Neg(), Missing: t.Missing} }
+	less := func(t kernel.Total) *kernel.Total {
+		neg, err := t.Amount.NegChecked()
+		if err != nil {
+			return nil
+		}
+		return &kernel.Total{Amount: neg, Missing: t.Missing}
+	}
 	rows := []design.Row{{ID: "cash", Title: i18n.T(ctx, "web.dashboard.sum.cash"), Total: &m.Cash, Href: s.address("/accounts", "")}}
 	if m.LateCount > 0 {
 		rows = append(rows, design.Row{ID: "late", Title: plural(ctx, "web.dashboard.sum.late", m.LateCount), Total: less(m.Late), Href: s.address("/recurring", "")})

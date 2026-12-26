@@ -90,7 +90,7 @@ func TestWorthALook(t *testing.T) {
 	s.Press("link", "3 more things to look at")
 	s.WaitFor("the chores", has(s, "“Buy paint” is marked as important."))
 	s.WaitFor("the balances", has(s, "1 balance has not been confirmed for a while."))
-	s.Press("button", "Not now")
+	s.Press("button", "Not now: unconfirmed balances")
 	s.WaitFor("the balances to go", lacks(s, "1 balance has not been confirmed"))
 
 	s.Press("switch", "Late and important to-dos")

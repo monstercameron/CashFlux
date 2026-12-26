@@ -229,6 +229,7 @@ func (p *page) groups(ctx context.Context, s sheet, side accounts.Side) []design
 		if group.OwnGroupID != "" && s.CanEdit {
 			at := panel{verb: openVerb, id: groupsID, sub: group.OwnGroupID}
 			item.Action = &widgets.Action{ID: "edit-" + group.ID, Label: kit.Msg("web.accounts.entry.edit"), Variant: kit.Ghost, Href: at.href()}
+			item.ActionLabel = kit.Msg("web.accounts.entry.editOf", i18n.Str("name", item.Title))
 		}
 		out[i] = item
 	}

@@ -305,8 +305,12 @@ OnTrack, Reached, Unknownbool
 }
 type Goals struct {
 Rows[]GoalRow
-// Total is how many goals there are, shown or not, and OnTrack how many of them are on track.
-Total, OnTrackint
+// Total is how many goals there are, shown or not. Counted is how many could be worked out, and
+// OnTrack how many of those are on track. Unknown names the goals left out of Counted (for
+// example for lack of an exchange rate), and UnknownCurrencies lists their missing currencies.
+Total, Counted, OnTrackint
+Unknown[]string
+UnknownCurrencies[]string
 }
 type Importance int
 type Late struct {
@@ -570,14 +574,15 @@ Untiltime.Time
 // Cash is what the cash and savings accounts hold at the end of today.
 Cashkernel.Total
 // Late are the LateCount payments whose day has passed, an item that is behind once. Bills are the
-// BillCount payments due from today until then. In both, what somebody has dealt with does not
-// count, nor what is charged to a card: it takes cash when the card is paid. For one member they
-// are the bills of the accounts they own or share, and the repeating payments that name no
-// account. A shared bill counts in full, not divided between the members.
+// BillCount payments due from today until then. BillsTotal is Late and Bills together. In both, what
+// somebody has dealt with does not count, nor what is charged to a card: it takes cash when the card
+// is paid. For one member they are the bills of the accounts they own or share, and the repeating
+// payments that name no account. A shared bill counts in full, not divided between the members.
 Latekernel.Total
 LateCountint
 Billskernel.Total
 BillCountint
+BillsTotalmoney.Money
 // Aside is set aside for goals in the accounts of Cash, whoever owns the goal, for each account at
 // most what it holds.
 Asidekernel.Total
@@ -594,6 +599,8 @@ Plannedkernel.Total
 // that amount. Both are zero when nobody set one, and on the page of one member, whose cash is only a
 // part of it.
 Keep, KeepLackingmoney.Money
+// SpokenFor is Goals, Aside, Planned and Keep together: what the answer takes off beyond bills.
+SpokenFormoney.Money
 Leftkernel.Total
 // Loose is what goals are said to have in these accounts without saying in which one. It may be
 // anywhere, so it is not taken off.

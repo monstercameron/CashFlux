@@ -134,6 +134,17 @@ func (f *facts) spendable() (Spendable, error) {
 	if len(spend.Accounts) == 0 {
 		return out, nil
 	}
+	billsTotal, err := spend.Bills.Amount.Add(spend.Late.Amount)
+	if err != nil {
+		return Spendable{}, err
+	}
+	spokenFor := spend.Goals.Amount
+	for _, part := range []money.Money{spend.Aside.Amount, spend.Planned.Amount, spend.Keep} {
+		if spokenFor, err = spokenFor.Add(part); err != nil {
+			return Spendable{}, err
+		}
+	}
+	out.BillsTotal, out.SpokenFor = billsTotal, spokenFor
 	out.State, out.Lacking = states[spend.Verdict], spend.Lacking
 	if out.Daily, err = f.daily(); err != nil {
 		return Spendable{}, err

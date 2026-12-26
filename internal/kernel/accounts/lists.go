@@ -121,7 +121,11 @@ func (b *books) sides(by Grouping, rows []Row, searching bool) ([]Side, error) {
 			own = append(own, row)
 			continue
 		}
-		owe = append(owe, owed(row))
+		debtRow, err := owed(row)
+		if err != nil {
+			return nil, err
+		}
+		owe = append(owe, debtRow)
 	}
 	// What is owed most comes first, as it does on the other side.
 	slices.Reverse(owe)
@@ -143,21 +147,31 @@ func (b *books) sides(by Grouping, rows []Row, searching bool) ([]Side, error) {
 }
 
 // owed turns the amounts of a debt around, so that money owed is positive.
-func owed(row Row) Row {
+func owed(row Row) (Row, error) {
 	if row.Amount != nil {
-		amount := row.Amount.Neg()
+		amount, err := row.Amount.NegChecked()
+		if err != nil {
+			return Row{}, err
+		}
 		row.Amount = &amount
 	}
 	if row.InBase != nil {
-		amount := row.InBase.Neg()
+		amount, err := row.InBase.NegChecked()
+		if err != nil {
+			return Row{}, err
+		}
 		row.InBase = &amount
 	}
 	past := slices.Clone(row.Past)
 	for i := range past {
-		past[i].Amount = past[i].Amount.Neg()
+		amount, err := past[i].Amount.NegChecked()
+		if err != nil {
+			return Row{}, err
+		}
+		past[i].Amount = amount
 	}
 	row.Past = past
-	return row
+	return row, nil
 }
 
 func (b *books) oneSide(groups []Group, searching bool) ([]Side, error) {
@@ -333,9 +347,13 @@ func (b *books) opening(inUse []domain.Account, concerns []Concern) (Opening, er
 				cash = append(cash, amount)
 			}
 		} else {
-			owes = append(owes, amount.Neg())
+			debt, err := amount.NegChecked()
+			if err != nil {
+				return Opening{}, err
+			}
+			owes = append(owes, debt)
 			if accountkind.Of(account, b.today) == accountkind.Cards {
-				cards = append(cards, amount.Neg())
+				cards = append(cards, debt)
 			}
 		}
 	}

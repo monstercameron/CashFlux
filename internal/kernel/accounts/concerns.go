@@ -103,7 +103,11 @@ func (b *books) concernsOf(account domain.Account) ([]Concern, error) {
 		limit := account.CreditLimit
 		switch {
 		case cash && balance.IsNegative():
-			add(Concern{Kind: Overdrawn, Amount: balance.Neg()})
+			amount, err := balance.NegChecked()
+			if err != nil {
+				return nil, err
+			}
+			add(Concern{Kind: Overdrawn, Amount: amount})
 		case accountkind.Of(account, b.today) == accountkind.Cards && limit.IsPositive() && limit.Currency == account.Currency && -balance.Amount > limit.Amount:
 			add(Concern{Kind: OverLimit, Amount: money.New(-balance.Amount-limit.Amount, account.Currency), Limit: limit})
 		case cash:

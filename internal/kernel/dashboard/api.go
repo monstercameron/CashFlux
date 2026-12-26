@@ -141,14 +141,15 @@ type Spendable struct {
 	// Cash is what the cash and savings accounts hold at the end of today.
 	Cash kernel.Total
 	// Late are the LateCount payments whose day has passed, an item that is behind once. Bills are the
-	// BillCount payments due from today until then. In both, what somebody has dealt with does not
-	// count, nor what is charged to a card: it takes cash when the card is paid. For one member they
-	// are the bills of the accounts they own or share, and the repeating payments that name no
-	// account. A shared bill counts in full, not divided between the members.
-	Late      kernel.Total
-	LateCount int
-	Bills     kernel.Total
-	BillCount int
+	// BillCount payments due from today until then. BillsTotal is Late and Bills together. In both, what
+	// somebody has dealt with does not count, nor what is charged to a card: it takes cash when the card
+	// is paid. For one member they are the bills of the accounts they own or share, and the repeating
+	// payments that name no account. A shared bill counts in full, not divided between the members.
+	Late       kernel.Total
+	LateCount  int
+	Bills      kernel.Total
+	BillCount  int
+	BillsTotal money.Money
 	// Aside is set aside for goals in the accounts of Cash, whoever owns the goal, for each account at
 	// most what it holds.
 	Aside kernel.Total
@@ -165,7 +166,9 @@ type Spendable struct {
 	// that amount. Both are zero when nobody set one, and on the page of one member, whose cash is only a
 	// part of it.
 	Keep, KeepLacking money.Money
-	Left              kernel.Total
+	// SpokenFor is Goals, Aside, Planned and Keep together: what the answer takes off beyond bills.
+	SpokenFor money.Money
+	Left      kernel.Total
 	// Loose is what goals are said to have in these accounts without saying in which one. It may be
 	// anywhere, so it is not taken off.
 	Loose kernel.Total

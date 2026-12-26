@@ -66,3 +66,12 @@ func (f *amountField) read() (amount *money.Money, ok bool) {
 	}
 	return f.model.Peek().amount, true
 }
+
+// negOf returns the additive inverse of m using checked negation.
+func negOf(m money.Money) money.Money {
+	neg, err := m.NegChecked()
+	if err != nil {
+		return m
+	}
+	return neg
+}

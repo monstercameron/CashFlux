@@ -211,7 +211,11 @@ func unusableBalance() error {
 func (s *Statement) check(account domain.Account, today time.Time) error {
 	var problems kernel.Problems
 	if s.Balance != nil && s.Owed {
-		balance := s.Balance.Neg()
+		balance, err := s.Balance.NegChecked()
+		if err != nil {
+			problems.Add("balance", ProblemUnusable)
+			return problems.Err()
+		}
 		s.Balance, s.Owed = &balance, false
 	}
 	if s.Balance != nil {

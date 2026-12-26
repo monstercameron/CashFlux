@@ -148,10 +148,11 @@ func (p *page) readingFields(ctx context.Context, m *validate.TypedForm[reading]
 		}))
 }
 
-// preview is a line in a form that says what saving would do. It is read out when it changes.
+// preview is a line in a form that says what saving would do. It avoids mounting a competing
+// aria-live region alongside the page-level answer.
 func preview[T any](name string, text rx.Getter[string]) widgets.FormField[T] {
 	return widgets.FormField[T]{Field: widgets.Field{Name: name, Label: kit.Msg("web.accounts.check.preview"), Span: -1, Render: func(context.Context, widgets.FieldBinding) h.Node {
-		return h.Div(h.Aria("live", "polite"), quiet(text))
+		return h.Div(quiet(text))
 	}}}
 }
 

@@ -92,7 +92,7 @@ func (f accountForm) draft() draft {
 		out.Way = favorWay
 	}
 	if !out.owed() && start.Owed {
-		start.Amount = start.Amount.Neg()
+		start.Amount = negOf(start.Amount)
 	}
 	if !start.Amount.IsZero() {
 		out.Amount = &start.Amount // an account that started with nothing leaves the field empty
@@ -156,8 +156,12 @@ func (f accountForm) inputs(ctx context.Context, m *validate.TypedForm[draft]) [
 	out = append(out, design.PickInput(m, widgets.Field{Name: "institution", Label: kit.Msg("web.accounts.form.bank"), Help: kit.Msg("web.accounts.form.bankHelp")},
 		func(d draft) string { return d.Bank }, func(d *draft, v string) { d.Bank = v }, f.banks, design.Free))
 	if len(f.Owners) > 2 { // the household and one person need no choice
-		out = append(out, design.ChoiceInput(m, widgets.Field{Name: "owner", Label: kit.Msg("web.accounts.form.whose")},
-			func(d draft) string { return d.OwnerID }, func(d *draft, v string) { d.OwnerID = v }, f.owners()))
+		ownerField := widgets.Field{Name: "owner", Label: kit.Msg("web.accounts.form.whose")}
+		if len(f.Owners) > 4 {
+			out = append(out, selectInput(m, ownerField, func(d draft) string { return d.OwnerID }, func(d *draft, v string) { d.OwnerID = v }, f.owners()))
+		} else {
+			out = append(out, design.ChoiceInput(m, ownerField, func(d draft) string { return d.OwnerID }, func(d *draft, v string) { d.OwnerID = v }, f.owners()))
+		}
 	}
 	out = append(out, f.debtFields(m)...)
 	out = append(out, design.Fold(kit.Msg("web.accounts.form.more"), f.rare(ctx, m)...)...)

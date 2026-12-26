@@ -89,6 +89,7 @@ func (p *page) document(ctx context.Context, can buttons, d accounts.DocumentRow
 				return removed.Receipt, err
 			}})
 		}}}
+		row.ActionLabels = []kit.Text{kit.Msg("web.accounts.file.removeOf", i18n.Str("name", row.Title))}
 	}
 	return row
 }
@@ -152,7 +153,7 @@ func fileField(ctx context.Context, b widgets.FieldBinding, choose func(device.F
 		},
 		func(context.Context) h.Node {
 			return h.If(func(t *rx.Track) bool { return !b.Error(t).Zero() }, func(ctx context.Context) h.Node {
-				return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneDanger, Live: true, Text: kit.Fn(func(t *rx.Track) string { return b.Error(t).Getter(ctx)(t) })})
+				return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneDanger, Text: kit.Fn(func(t *rx.Track) string { return b.Error(t).Getter(ctx)(t) })})
 			})
 		},
 	}})

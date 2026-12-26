@@ -91,7 +91,7 @@ func (m *match) statementForm(ctx context.Context) h.Node {
 		amount := *balance
 		switch {
 		case m.debt && amount.IsNegative():
-			amount = amount.Neg()
+			amount = negOf(amount)
 		case m.debt && amount.IsPositive():
 			start.Way = favorWay
 		}
@@ -167,10 +167,10 @@ func (m *match) reopen(day time.Time) {
 	})
 }
 
-// status is where the comparison stands. It takes the focus when its step opens, and is read out as
-// it changes.
+// status is where the comparison stands. It takes the focus when its step opens so screen readers
+// announce it without competing with the page-level live region.
 func (m *match) status(ctx context.Context, text func(context.Context, accounts.Reconciliation) string) h.Node {
-	return h.P(ds.Prose, h.Attr("tabindex", "-1"), h.Aria("live", "polite"),
+	return h.P(ds.Prose, h.Attr("tabindex", "-1"),
 		h.OnMount(func(_ context.Context, el *h.ElRef) { rx.After(ctx, 0, el.Focus) }),
 		h.Text(func(t *rx.Track) string { return text(ctx, m.now(t)) }))
 }

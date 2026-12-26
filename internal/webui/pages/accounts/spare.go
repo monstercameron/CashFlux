@@ -84,6 +84,10 @@ func (p *page) suggestion(ctx context.Context, s accounts.SweepSuggestion, canEd
 			p.do.Run(design.RunOpts{Done: kit.Msg("web.accounts.spare.skipped"), Do: func(ctx context.Context) (kernel.Receipt, error) { return p.area.DismissSweep(ctx, s) }})
 		}},
 	}
+	row.ActionLabels = []kit.Text{
+		kit.Msg("web.accounts.spare.moveOf", amount, i18n.Str("from", s.From), i18n.Str("to", s.To)),
+		kit.Msg("web.accounts.spare.skipOf", i18n.Str("from", s.From), i18n.Str("to", s.To)),
+	}
 	return row
 }
 
@@ -110,6 +114,7 @@ func (p *page) rule(ctx context.Context, r accounts.SweepRule, canEdit bool) des
 		row.Actions = []widgets.Action{{ID: "remove", Label: kit.Msg("web.accounts.rule.remove"), OnClick: func() {
 			p.do.Run(design.RunOpts{Done: kit.Msg("web.accounts.rule.removed"), Do: func(ctx context.Context) (kernel.Receipt, error) { return p.area.RemoveSweepRule(ctx, r.ID) }})
 		}}}
+		row.ActionLabels = []kit.Text{kit.Msg("web.accounts.rule.removeOf", i18n.Str("from", named(r.From)), i18n.Str("to", named(r.To)))}
 	}
 	return row
 }

@@ -1,3 +1,11 @@
+## 2026-12-26 — Fix Home (dashboard) and Accounts kernel money integrity, UI/UX, i18n, and WCAG defects
+
+Completed the Wave 1A audit and fix pass across `internal/kernel/{dashboard,accounts}`, `internal/webui/design`, and `internal/webui/pages/{dashboard,accounts}`:
+- **Home (`dashboard`) kernel & UI:** Moved `Bills + Late` and `Goals + Aside + Planned + Keep` money sums into checked `Spendable.BillsTotal`/`SpokenFor` kernel fields; added `Goals.{Counted,Unknown,UnknownCurrencies}` so unrated goals never corrupt the on-track denominator; expanded `budgetsWithoutRate` to inspect counted budget transactions and updated `budgetsTile` + `sayHousehold` so partial-FX states are never misrepresented as complete; replaced raw `", "` joins with `web.dashboard.sep`, added entity-named `ActionLabels`, and silenced duplicate segmented-control labels in `options.go`.
+- **Accounts (`accounts`) kernel & UI:** Propagated `SweepRules` and monthly flow/balance errors in `details.go` and surfaced unrated foreign `Aside.NoRate`; standardized `Today()` across `balance`/`books`/`checks`/`details`/`page`/`reconciling` and normalized `ReopenReconciliation` day; replaced panicking `Neg()`/`Abs()` and raw `-stated` with checked negation; hardened `transferSide` exclusion; scoped attention button DOM IDs by account; removed redundant `"Choose one"` on always-selected `kind`/`currency`/`owner` selects; added `ActionLabels`/`ActionLabel` across row and group buttons; removed competing drawer `aria-live` regions; localized list joins (`web.accounts.sep`).
+- **Design (`internal/webui/design`):** Added optional `Row.ActionLabels` and `Group.ActionLabel` support for WCAG 2.4.4/2.5.3 record-specific action labels across all pages.
+- Verified with `kernelgate -listing -area dashboard,accounts`, native + `js/wasm` `go vet`, `go test -p 2 -count=1` on `kernel/{dashboard,accounts}`, `design`, `pages/{dashboard,accounts}`, `language`, and 6/6 static gates of `kernelgate -quick -area dashboard,accounts`.
+
 ## 2026-12-26 — Fix Budgets UI, form UX, i18n, and WCAG defects
 
 Addressed all Batch B UI, UX, i18n, and WCAG findings in `internal/webui/pages/budgets/`:

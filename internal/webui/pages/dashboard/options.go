@@ -121,7 +121,7 @@ func (p *home) number(ctx context.Context, label string, choices []choice, saved
 		options[i] = kit.Option{Value: strconv.Itoa(c.number), Label: kit.Msg(c.label)}
 	}
 	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapXS, Items: []func(context.Context) h.Node{
-		func(ctx context.Context) h.Node { return h.P(kit.Msg(label).Node(ctx)) },
+		func(ctx context.Context) h.Node { return h.P(h.Aria("hidden", "true"), kit.Msg(label).Node(ctx)) },
 		func(ctx context.Context) h.Node {
 			return design.Segmented(ctx, kit.SegmentedOpts{Label: kit.Msg(label), Value: value, Options: options, OnChange: func(chosen string) {
 				if number, err := strconv.Atoi(chosen); err == nil {

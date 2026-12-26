@@ -918,3 +918,60 @@ func TestArchivingAFundingAccountDoesNotResurrectADebtMinimum(t *testing.T) {
 		}
 	}
 }
+
+func TestSpendablePrecomputedTotals(t *testing.T) {
+	f, api := sample(t)
+	kerneltest.Seed(t, f, kernel.Recurring,
+		repeating("late", 15000, on(3, 10)),
+		repeating("rent", 40000, on(3, 31)))
+	kerneltest.Seed(t, f, kernel.Goals,
+		saving("trip", 70000, on(9, 18)),
+		setAside("emergency", 5000))
+	s := home(t, api, "").Spendable
+	wantBills, _ := s.Bills.Amount.Add(s.Late.Amount)
+	if s.BillsTotal != wantBills || s.BillsTotal != usd(55000) {
+		t.Errorf("BillsTotal = %v, want %v", s.BillsTotal, wantBills)
+	}
+	wantSpoken, _ := s.Goals.Amount.Add(s.Aside.Amount)
+	if s.SpokenFor != wantSpoken || s.SpokenFor != usd(15000) {
+		t.Errorf("SpokenFor = %v, want %v", s.SpokenFor, wantSpoken)
+	}
+}
+
+func TestGoalsExcludeUnratedFromCounted(t *testing.T) {
+	f, api := sample(t)
+	jpy := domain.Goal{
+		ID: "kyoto", Name: "Trip to Kyoto", TargetAmount: money.New(500000, "JPY"), CurrentAmount: money.New(0, "JPY"), TargetDate: on(12, 1),
+		Allocations: []domain.GoalAllocation{{AccountID: "checking", Amount: usd(5000)}},
+	}
+	kerneltest.Seed(t, f, kernel.Goals, saving("usd-goal", 70000, on(9, 18)), jpy)
+	g := home(t, api, "", dashboard.TileGoals).Tiles.Goals
+	if g == nil {
+		t.Fatal("missing goals tile")
+	}
+	if g.Total != 2 || g.Counted != 1 || g.OnTrack != 1 {
+		t.Errorf("got Total=%d Counted=%d OnTrack=%d, want 2/1/1", g.Total, g.Counted, g.OnTrack)
+	}
+	if !slices.Equal(g.Unknown, []string{"Trip to Kyoto"}) || !slices.Equal(g.UnknownCurrencies, []string{"JPY"}) {
+		t.Errorf("got Unknown=%v Currencies=%v, want [Trip to Kyoto] [JPY]", g.Unknown, g.UnknownCurrencies)
+	}
+}
+
+func TestBudgetsWithoutRateIncludesTransactionCurrencies(t *testing.T) {
+	f, api := sample(t)
+	yen := domain.Account{ID: "yen", Name: "Yen Cash", Type: domain.TypeCash, Class: domain.ClassAsset, Currency: "JPY", OpeningBalance: money.New(50000, "JPY")}
+	kerneltest.Seed(t, f, kernel.Accounts, yen)
+	kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: "food", Name: "Food"})
+	kerneltest.Seed(t, f, kernel.Budgets, domain.Budget{ID: "groceries", Name: "Groceries", CategoryID: "food", Period: domain.PeriodMonthly, Limit: usd(40000)})
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "sushi", AccountID: "yen", CategoryID: "food", Date: on(3, 10), Payee: "Sushi", Amount: money.New(-5000, "JPY")})
+	b := home(t, api, "", dashboard.TileBudgets).Tiles.Budgets
+	if b == nil {
+		t.Fatal("missing budgets tile")
+	}
+	if !slices.Contains(b.Unavailable, "Groceries") {
+		t.Errorf("expected Groceries unavailable, got %v", b.Unavailable)
+	}
+	if !slices.Contains(b.Missing, "JPY") {
+		t.Errorf("expected JPY in Missing, got %v", b.Missing)
+	}
+}

@@ -4,7 +4,6 @@ package dashboard
 
 import (
 	"context"
-	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -45,7 +44,7 @@ func (p *home) changesTile(ctx context.Context) design.Tile {
 					s, _ := p.data.Get(t)
 					return changeRows(ctx, s, changes(t))
 				}),
-				line(ctx, func(t *rx.Track) *design.Sentence { return leftOut(changes(t).Missing) }))
+				line(ctx, func(t *rx.Track) *design.Sentence { return leftOut(ctx, changes(t).Missing) }))
 		},
 	}
 }
@@ -78,7 +77,7 @@ func changeRows(ctx context.Context, s sheet, c dashboard.Changes) []design.Row 
 }
 
 func changeRow(ctx context.Context, s sheet, change dashboard.Change) design.Row {
-	row := design.Row{ID: string(change.Kind), Total: total(change.Amount), Note: evidence(change)}
+	row := design.Row{ID: string(change.Kind), Total: total(change.Amount), Note: evidence(ctx, change)}
 	switch change.Kind {
 	case dashboard.ChangeAccount:
 		row.Title, row.Href = i18n.T(ctx, "web.dashboard.changes.account", i18n.Str("account", change.Account)), s.address("/accounts?open=", change.AccountID)
@@ -102,10 +101,10 @@ func changeRow(ctx context.Context, s sheet, change dashboard.Change) design.Row
 }
 
 // evidence names the transactions behind a change.
-func evidence(change dashboard.Change) string {
+func evidence(ctx context.Context, change dashboard.Change) string {
 	var names []string
 	for _, txn := range change.Evidence[:min(maxEvidence, len(change.Evidence))] {
 		names = append(names, txn.Label)
 	}
-	return strings.Join(names, ", ")
+	return joined(ctx, names)
 }

@@ -52,7 +52,7 @@ func TestDetailsFastPathMatchesReference(t *testing.T) {
 				if err != nil {
 					return struct{}{}, err
 				}
-				full, err := readBooks(r, now)
+				full, err := readBooks(r, now, f.Kernel.Today())
 				if err != nil {
 					return struct{}{}, err
 				}
@@ -68,7 +68,9 @@ func TestDetailsFastPathMatchesReference(t *testing.T) {
 				}
 				want.Row = full.rows([]domain.Account{account}, want.Concerns)[0]
 				if want.Debt {
-					want.Row = owed(want.Row)
+					if want.Row, err = owed(want.Row); err != nil {
+						return struct{}{}, err
+					}
 				}
 				want.Row.Past = nil
 				if want.Form, err = form(r, id, true); err != nil {

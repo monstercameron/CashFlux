@@ -10,6 +10,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/accountview"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/categorytree"
 	"github.com/monstercameron/CashFlux/internal/dashboardview"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -158,15 +159,32 @@ func overspent(status budgeting.Status) int {
 	return 0
 }
 
-// budgetsWithoutRate lists the currencies of budgets that have no exchange rate.
+// budgetsWithoutRate lists the currencies without an exchange rate that keep begun budgets from
+// being worked out, checking both budget limits and counted transactions.
 func (f *facts) budgetsWithoutRate() []string {
 	missing := map[string]bool{}
+	period := budgeting.ResolveViewPeriod(f.today, f.end, f.now, f.prefs.WeekStartWeekday(), f.prefs.PayAnchor())
+	after := monthAfter(f.end)
 	for _, budget := range f.budgets {
-		if _, begun := (budgeting.ViewPeriod{}).For(budget, monthAfter(f.end)); !begun {
+		own, begun := period.For(budget, after)
+		if !begun {
 			continue
 		}
 		if code := budget.Limit.Currency; code != "" && !f.rates.Has(code) {
 			missing[code] = true
+		}
+		covers := categorytree.DescendantsOfAll(f.categories, budget.TrackedCategoryIDs())
+		start, end := budgeting.PeriodRangeAnchored(budget.Period, own.Anchor, own.WeekStart, own.PayCycleAnchor)
+		for _, txn := range f.everything {
+			if txn.Date.Before(start) || !txn.Date.Before(end) {
+				continue
+			}
+			if !budget.TracksCategory(txn.CategoryID) && !covers[txn.CategoryID] {
+				continue
+			}
+			if code := txn.Amount.Currency; code != "" && !f.rates.Has(code) {
+				missing[code] = true
+			}
 		}
 	}
 	return slices.Sorted(maps.Keys(missing))
@@ -274,6 +292,7 @@ func (f *facts) taskList(limit int) *Tasks {
 // goalList returns the goals in use, soonest first, then those without a day, then reached ones.
 func (f *facts) goalList(limit int) *Goals {
 	out := &Goals{}
+	missingCodes := map[string]bool{}
 	for _, goal := range dashboardview.DeriveGoals(f.goals, f.tasks, f.rates, f.today).Rows {
 		e := goal.Evaluation
 		saved, pct := e.Coverage.Saved, e.Progress.Percent
@@ -285,12 +304,26 @@ func (f *facts) goalList(limit int) *Goals {
 			Saved: saved, Target: goal.Goal.TargetAmount, Percent: pct,
 			Month: goal.Goal.TargetDate, Reached: e.State == goals.StateCompleted, Unknown: e.Err != nil,
 		}
-		row.OnTrack = !row.Unknown && e.State != goals.StateMissed && e.Pace != goals.PaceDueSoon
-		if row.OnTrack {
-			out.OnTrack++
+		if row.Unknown {
+			out.Unknown = append(out.Unknown, row.Name)
+			if code := goal.Goal.TargetAmount.Currency; code != "" && !f.rates.Has(code) {
+				missingCodes[code] = true
+			}
+			for _, alloc := range goal.Goal.Allocations {
+				if code := alloc.Amount.Currency; code != "" && !f.rates.Has(code) {
+					missingCodes[code] = true
+				}
+			}
+		} else {
+			out.Counted++
+			row.OnTrack = e.State != goals.StateMissed && e.Pace != goals.PaceDueSoon
+			if row.OnTrack {
+				out.OnTrack++
+			}
 		}
 		out.Rows = append(out.Rows, row)
 	}
+	out.UnknownCurrencies = slices.Sorted(maps.Keys(missingCodes))
 	slices.SortStableFunc(out.Rows, func(a, b GoalRow) int {
 		return cmp.Or(yesLast(a.Reached, b.Reached), yesLast(a.Month.IsZero(), b.Month.IsZero()), a.Month.Compare(b.Month))
 	})

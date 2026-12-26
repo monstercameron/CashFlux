@@ -25,7 +25,7 @@ func opening(ctx context.Context, s sheet) *design.Opening {
 	if s.Accounts == 0 && len(s.debts) == 0 {
 		return nil
 	}
-	answer, missing := standing(s)
+	answer, missing := standing(ctx, s)
 	if len(missing) > 0 {
 		answer = append(answer, design.Say("web.accounts.answer.partial", design.Word("currencies", listed(ctx, missing))))
 	}
@@ -46,7 +46,7 @@ func opening(ctx context.Context, s sheet) *design.Opening {
 }
 
 // standing is the first sentence, and the currencies its amounts leave out.
-func standing(s sheet) (answer []design.Sentence, missing []string) {
+func standing(ctx context.Context, s sheet) (answer []design.Sentence, missing []string) {
 	o := s.Opening
 	member := design.Word("member", s.member())
 	say := func(key string, parts ...design.Part) {
@@ -60,7 +60,7 @@ func standing(s sheet) (answer []design.Sentence, missing []string) {
 	}
 	switch o.Case {
 	case accounts.NoRates:
-		return []design.Sentence{design.Say("web.accounts.answer.noRate", design.Word("currencies", strings.Join(rateless(o), ", ")))}, nil
+		return []design.Sentence{design.Say("web.accounts.answer.noRate", design.Word("currencies", listed(ctx, rateless(o))))}, nil
 	case accounts.OneOverdrawn:
 		answer = append(answer, design.Say("web.accounts.answer.overdrawn",
 			design.Word("account", o.Account), design.Figure("amount", design.AmountText(o.Short), design.Bad)))
@@ -150,7 +150,7 @@ func attention(ctx context.Context, c accounts.Concern, can rights, lead leads) 
 	out := need(ctx, c, can.today, lead)
 	covers := c.Kind == accounts.Overdrawn || c.Kind == accounts.OverLimit || c.Kind == accounts.WillRunShort
 	if !can.edit || covers && !can.transfer {
-		out.Action = widgets.Action{ID: "transactions", Label: kit.Msg("web.accounts.transactions"), Href: pageOf("/transactions", accountKey, c.AccountID)}
+		out.Action = widgets.Action{ID: "transactions-" + c.AccountID, Label: kit.Msg("web.accounts.transactions"), Href: pageOf("/transactions", accountKey, c.AccountID)}
 	}
 	return out
 }
@@ -162,7 +162,11 @@ func need(ctx context.Context, c accounts.Concern, today time.Time, lead leads) 
 	cover := panel{verb: openVerb, id: transferID, to: c.AccountID}
 	out := design.Attention{ID: "need-" + string(c.Kind) + "-" + c.AccountID, Tone: design.Watch}
 	act := func(key string) widgets.Action {
-		return widgets.Action{ID: "act-" + string(c.Kind), Label: kit.Msg("web.accounts." + key)}
+		id := "act-" + string(c.Kind)
+		if c.AccountID != "" {
+			id += "-" + c.AccountID
+		}
+		return widgets.Action{ID: id, Label: kit.Msg("web.accounts." + key)}
 	}
 	say := func(key string, parts ...design.Part) {
 		out.Text = design.Say("web.accounts.need."+key, append(parts, account, amount)...)
@@ -210,5 +214,5 @@ func listed(ctx context.Context, names []string) string {
 		return strings.Join(names, "")
 	}
 	last := len(names) - 1
-	return i18n.T(ctx, "web.accounts.parts.two", i18n.Str("first", strings.Join(names[:last], ", ")), i18n.Str("second", names[last]))
+	return i18n.T(ctx, "web.accounts.parts.two", i18n.Str("first", strings.Join(names[:last], i18n.T(ctx, "web.accounts.sep"))), i18n.Str("second", names[last]))
 }

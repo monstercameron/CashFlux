@@ -91,11 +91,13 @@ type Coming struct {
 }
 
 // Aside is money set aside in an account for a goal, or for the purpose in Name when there is no
-// GoalID.
+// GoalID. NoRate is set when Amount is in another currency and no exchange rate exists to convert it
+// to the account's currency.
 type Aside struct {
 	GoalID string
 	Name   string
 	Amount money.Money
+	NoRate bool
 }
 
 func (s service) Details(ctx context.Context, accountID string, days int) (Details, error) {
@@ -104,7 +106,7 @@ func (s service) Details(ctx context.Context, accountID string, days int) (Detai
 		if err != nil {
 			return Details{}, err
 		}
-		b, own, err := readDetailsBooks(r, s.k.Now(), account)
+		b, own, err := readDetailsBooks(r, s.k.Now(), s.k.Today(), account)
 		if err != nil {
 			return Details{}, err
 		}
@@ -131,8 +133,8 @@ func (s service) Details(ctx context.Context, accountID string, days int) (Detai
 // readDetailsBooks loads only what one account's drawer needs: skipping AccountGroups,
 // all-account balances, full institution listings, dues for non-cash accounts, and sweep
 // suggestions when no rule targets this account.
-func readDetailsBooks(r kernel.Reader, now time.Time, account domain.Account) (*books, []domain.Transaction, error) {
-	b := &books{r: r, now: now, today: dateutil.CalendarDayUTC(now), stored: map[string]money.Money{}, banks: map[string]domain.Institution{}}
+func readDetailsBooks(r kernel.Reader, now, today time.Time, account domain.Account) (*books, []domain.Transaction, error) {
+	b := &books{r: r, now: now, today: today, stored: map[string]money.Money{}, banks: map[string]domain.Institution{}}
 	settings, err := kernel.Settings(r)
 	if err != nil {
 		return nil, nil, err
@@ -176,10 +178,12 @@ func readDetailsBooks(r kernel.Reader, now time.Time, account domain.Account) (*
 		}
 	}
 	if !account.Archived {
-		if rules, err := kernel.List(r, kernel.SweepRules); err == nil {
-			if slices.ContainsFunc(rules, func(rule domain.SweepRule) bool { return rule.SourceAccountID == account.ID }) {
-				b.sweeps = suggest(rules, b.holdings, b.today)
-			}
+		rules, err := kernel.List(r, kernel.SweepRules)
+		if err != nil {
+			return nil, nil, err
+		}
+		if slices.ContainsFunc(rules, func(rule domain.SweepRule) bool { return rule.SourceAccountID == account.ID }) {
+			b.sweeps = suggest(rules, b.holdings, b.today)
 		}
 	}
 	return b, own, nil
@@ -198,6 +202,10 @@ func detailsForm(r kernel.Reader, b *books, account domain.Account, canEdit bool
 	if err != nil {
 		return Form{}, err
 	}
+	opened, err := startOf(account)
+	if err != nil {
+		return Form{}, err
+	}
 	out := Form{
 		CanEdit: canEdit,
 		Owners:  make([]Owner, 0, len(b.members)+1),
@@ -205,7 +213,7 @@ func detailsForm(r kernel.Reader, b *books, account domain.Account, canEdit bool
 			Stamp: stamp,
 			Draft: Draft{ID: account.ID, Details: accountedit.DetailsOf(account), Custom: account.Custom},
 		},
-		Opened: startOf(account),
+		Opened: opened,
 	}
 	if out.Currency == "" {
 		out.Currency = accountedit.BaseCurrencyOrDefault(settings.BaseCurrency)
@@ -255,7 +263,9 @@ func (b *books) details(account domain.Account, own []domain.Transaction, days i
 	}
 	out.Row = b.rowWithoutPast(account, out.Concerns)
 	if out.Debt {
-		out.Row = owed(out.Row)
+		if out.Row, err = owed(out.Row); err != nil {
+			return Details{}, err
+		}
 	}
 	settings, err := kernel.Settings(b.r)
 	if err != nil {
@@ -275,7 +285,9 @@ func (b *books) details(account domain.Account, own []domain.Transaction, days i
 			out.LimitUsed = &percent
 		}
 	}
-	b.month(account, own, &out)
+	if err := b.month(account, own, &out); err != nil {
+		return Details{}, err
+	}
 	out.Aside = b.aside(account)
 	out.Documents, err = documentRows(b.r, account)
 	return out, err
@@ -296,7 +308,11 @@ func (b *books) course(account domain.Account, own []domain.Transaction, days in
 		began := ledger.Begins([]domain.Account{account}, own, b.now)
 		days = min(days, dateutil.DaysBetween(began, b.today)+1)
 		for i, minor := range history.Series(b.today, days) {
-			out.Past = append(out.Past, DayBalance{Day: b.today.AddDate(0, 0, i+1-days), Amount: b.listed(account, minor)})
+			amount, err := b.listed(account, minor)
+			if err != nil {
+				return err
+			}
+			out.Past = append(out.Past, DayBalance{Day: b.today.AddDate(0, 0, i+1-days), Amount: amount})
 		}
 	}
 	if !transfer.CanSend(account) {
@@ -325,45 +341,60 @@ func (b *books) course(account domain.Account, own []domain.Transaction, days in
 }
 
 // month fills in what happened since the end of last month.
-func (b *books) month(account domain.Account, own []domain.Transaction, out *Details) {
+func (b *books) month(account domain.Account, own []domain.Transaction, out *Details) error {
 	out.In, out.Out = money.Zero(account.Currency), money.Zero(account.Currency)
 	first := dateutil.MonthStart(b.today)
 	flow, err := accountflow.PeriodFlowChecked(account, own, first, b.today.AddDate(0, 0, 1))
-	if err == nil {
-		out.In, out.Out = flow.In, flow.Out
-		if account.InflowSign() < 0 {
-			out.In, out.Out = flow.Out, flow.In
-		}
+	if err != nil {
+		return err
+	}
+	out.In, out.Out = flow.In, flow.Out
+	if account.InflowSign() < 0 {
+		out.In, out.Out = flow.Out, flow.In
 	}
 	if !account.Type.IsValuation() && out.Kind != accountkind.Invested {
-		return
+		return nil
 	}
 	if ledger.Begins([]domain.Account{account}, own, b.now).After(first) {
-		return // nobody knows what it was worth when the month began
+		return nil // nobody knows what it was worth when the month began
 	}
 	before, err := ledger.BalanceThrough(account, own, first.AddDate(0, 0, -1))
-	if err != nil || out.Row.Amount == nil {
-		return
+	if err != nil {
+		return err
 	}
-	if change, err := out.Row.Amount.Sub(b.listed(account, before.Amount)); err == nil {
-		out.Change = &change
+	if out.Row.Amount == nil {
+		return nil
 	}
+	prior, err := b.listed(account, before.Amount)
+	if err != nil {
+		return err
+	}
+	change, err := out.Row.Amount.Sub(prior)
+	if err != nil {
+		return err
+	}
+	out.Change = &change
+	return nil
 }
 
-// aside lists what is set aside in an account. Amounts in another currency are left as they are when
-// there is no rate.
+// aside lists what is set aside in an account. Amounts in another currency are kept as they are
+// and marked NoRate when there is no exchange rate to convert them.
 func (b *books) aside(account domain.Account) []Aside {
-	here := func(amount money.Money) money.Money {
-		if converted, err := b.rates.Convert(amount, account.Currency); err == nil {
-			return converted
+	here := func(amount money.Money) (money.Money, bool) {
+		if amount.Currency == "" || amount.Currency == account.Currency {
+			return amount, false
 		}
-		return amount
+		if converted, err := b.rates.Convert(amount, account.Currency); err == nil {
+			return converted, false
+		}
+		return amount, true
 	}
 	var out []Aside
 	for _, goal := range b.goals {
 		for _, a := range goal.Allocations {
 			if a.AccountID == account.ID && !a.Amount.IsZero() && !goal.Archived {
-				out = append(out, Aside{GoalID: goal.ID, Name: goal.Name, Amount: here(a.Amount)})
+				converted, noRate := here(a.Amount)
+				out = append(out, Aside{GoalID: goal.ID, Name: goal.Name, Amount: converted, NoRate: noRate})
 			}
 		}
 	}
@@ -375,7 +406,8 @@ func (b *books) aside(account domain.Account) []Aside {
 		if amount.Currency == "" {
 			amount.Currency = e.Currency
 		}
-		out = append(out, Aside{Name: e.Note, Amount: here(amount)})
+		converted, noRate := here(amount)
+		out = append(out, Aside{Name: e.Note, Amount: converted, NoRate: noRate})
 	}
 	return out
 }

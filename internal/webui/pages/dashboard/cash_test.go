@@ -116,6 +116,11 @@ func TestEveryPartOfTheSumIsShown(t *testing.T) {
 		if amount.IsZero() {
 			continue
 		}
+		if parts.Type().Field(i).Name == "BillsTotal" && answer.Spendable.State != dashboard.Short {
+			// BillsTotal combines Late and Bills for the Short verdict sentence;
+			// when not short, Late and Bills are shown on their own lines.
+			continue
+		}
 		shown++
 		if text := s.Text(); !strings.Contains(text, design.FullAmount(amount)) && !strings.Contains(text, design.AmountText(amount)) {
 			t.Errorf("%s of %s is not on the page:\n%s", parts.Type().Field(i).Name, design.FullAmount(amount), text)

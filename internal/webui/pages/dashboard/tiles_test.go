@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // A budget for saving that is behind needs money; it is not over.
@@ -140,4 +141,41 @@ func TestArranging(t *testing.T) {
 	s.WaitFor("the old order", func() bool { return board() == before })
 	s.Press("button", "Add Goals")
 	s.WaitFor("the new tile", has(s, "1 of 1 goal is on track."))
+}
+
+func TestGoalsTileExcludesUnratedFromDenominator(t *testing.T) {
+	h := household(t)
+	if _, err := h.api.SetHidden(t.Context(), []string{dashboard.TileGoals}, false); err != nil {
+		t.Fatal(err)
+	}
+	kerneltest.Seed(t, h.Fixture, kernel.Goals, domain.Goal{
+		ID: "kyoto", Name: "Trip to Kyoto", TargetAmount: money.New(500000, "JPY"), CurrentAmount: money.New(0, "JPY"), TargetDate: on(12, 1),
+		Allocations: []domain.GoalAllocation{{AccountID: "checking", Amount: usd(5000)}},
+	})
+	s := h.open(t, "/")
+	s.WaitFor("counted denominator", has(s, "1 of 1 goal is on track."))
+	s.WaitFor("excluded note", has(s, "Not counted: Trip to Kyoto, which needs an exchange rate for JPY."))
+}
+
+func TestBudgetsTilePartialOnTrackAndMissingTxnCurrency(t *testing.T) {
+	h := household(t)
+	yen := domain.Account{ID: "yen", Name: "Yen Cash", Type: domain.TypeCash, Class: domain.ClassAsset, Currency: "JPY", OpeningBalance: money.New(50000, "JPY")}
+	kerneltest.Seed(t, h.Fixture, kernel.Accounts, yen)
+	kerneltest.Seed(t, h.Fixture, kernel.Categories, domain.Category{ID: "fun", Name: "Fun"})
+	kerneltest.Seed(t, h.Fixture, kernel.Budgets,
+		domain.Budget{ID: "groceries", Name: "Groceries", CategoryID: "food", Period: domain.PeriodMonthly, Limit: usd(100000)},
+		domain.Budget{ID: "fun", Name: "Fun", CategoryID: "fun", Period: domain.PeriodMonthly, Limit: usd(20000)})
+	kerneltest.Seed(t, h.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "trip", AccountID: "yen", CategoryID: "fun", Date: on(3, 10), Payee: "Arcade", Amount: money.New(-1000, "JPY")})
+	s := h.open(t, "/")
+	s.WaitFor("partial on track", has(s, "1 counted budget is on track."))
+	s.WaitFor("missing currency", has(s, "Fun cannot be worked out without an exchange rate for JPY."))
+}
+
+func TestHouseholdWorthSurfacesMissingFX(t *testing.T) {
+	h := household(t)
+	yen := domain.Account{ID: "yen", Name: "Tokyo Cash", Type: domain.TypeCash, Class: domain.ClassAsset, Currency: "JPY", OwnerID: "ben", OpeningBalance: money.New(10000, "JPY")}
+	kerneltest.Seed(t, h.Fixture, kernel.Accounts, yen)
+	s := h.open(t, "/?member=ana")
+	s.WaitFor("household missing fx", has(s, "That leaves out amounts in JPY, which have no exchange rate."))
 }

@@ -76,11 +76,31 @@ func (p *home) goalsTile(ctx context.Context) design.Tile {
 		}),
 		Says: func(t *rx.Track) *design.Sentence {
 			g := goals(t)
-			says := design.SayCount("web.dashboard.goals.says", g.Total, design.Figure("good", strconv.Itoa(g.OnTrack), design.Plain))
+			if g.Counted == 0 && len(g.Unknown) > 0 {
+				says := design.SayCount("web.dashboard.goals.noneCounted", len(g.Unknown))
+				return &says
+			}
+			says := design.SayCount("web.dashboard.goals.says", g.Counted, design.Figure("good", strconv.Itoa(g.OnTrack), design.Plain))
 			return &says
 		},
-		Body: func(ctx context.Context) h.Node { return p.rows(ctx, "web.dashboard.goals.title", goalRows) },
+		Body: func(ctx context.Context) h.Node {
+			return h.Fragment(p.rows(ctx, "web.dashboard.goals.title", goalRows),
+				line(ctx, func(t *rx.Track) *design.Sentence { return sayGoalsExcluded(ctx, goals(t)) }))
+		},
 	}
+}
+
+func sayGoalsExcluded(ctx context.Context, g dashboard.Goals) *design.Sentence {
+	if len(g.Unknown) == 0 {
+		return nil
+	}
+	names := design.Word("goals", joined(ctx, g.Unknown))
+	if len(g.UnknownCurrencies) == 0 {
+		says := design.SayCount("web.dashboard.goals.excludedNoCur", len(g.Unknown), names)
+		return &says
+	}
+	says := design.SayCount("web.dashboard.goals.excluded", len(g.Unknown), names, design.Word("currencies", joined(ctx, g.UnknownCurrencies)))
+	return &says
 }
 
 func goalRows(ctx context.Context, s sheet) []design.Row {

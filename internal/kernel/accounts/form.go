@@ -93,7 +93,10 @@ func form(r kernel.Reader, accountID string, canEdit bool) (Form, error) {
 			return Form{}, err
 		}
 		out.ID, out.Details, out.Custom = account.ID, accountedit.DetailsOf(account), account.Custom
-		out.Opened = startOf(account)
+		out.Opened, err = startOf(account)
+		if err != nil {
+			return Form{}, err
+		}
 		if out.Currency == "" {
 			out.Currency = base
 		}

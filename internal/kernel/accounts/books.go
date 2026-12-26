@@ -42,8 +42,8 @@ type books struct {
 }
 
 // readCheckBooks loads only what Checks needs (no dues, no sweep suggestions, no sparklines).
-func readCheckBooks(r kernel.Reader, now time.Time) (*books, error) {
-	b := &books{r: r, now: now, today: dateutil.CalendarDayUTC(now)}
+func readCheckBooks(r kernel.Reader, now, today time.Time) (*books, error) {
+	b := &books{r: r, now: now, today: today}
 	settings, err := kernel.Settings(r)
 	if err != nil {
 		return nil, err
@@ -85,8 +85,8 @@ func readCheckBooks(r kernel.Reader, now time.Time) (*books, error) {
 	return b, nil
 }
 
-func readBooks(r kernel.Reader, now time.Time) (*books, error) {
-	b := &books{r: r, now: now, today: dateutil.CalendarDayUTC(now)}
+func readBooks(r kernel.Reader, now, today time.Time) (*books, error) {
+	b := &books{r: r, now: now, today: today}
 	settings, err := kernel.Settings(r)
 	if err != nil {
 		return nil, err
@@ -152,12 +152,12 @@ func (b *books) read(account domain.Account, stored int64) int64 {
 
 // listed turns a booked balance of an account into the amount on its side of the page, where what a
 // debt owes is positive.
-func (b *books) listed(account domain.Account, stored int64) money.Money {
+func (b *books) listed(account domain.Account, stored int64) (money.Money, error) {
 	amount := money.New(b.read(account, stored), account.Currency)
 	if account.IsLiability() {
-		return amount.Neg()
+		return amount.NegChecked()
 	}
-	return amount
+	return amount, nil
 }
 
 // canTransfer reports whether there are two accounts to move money between.

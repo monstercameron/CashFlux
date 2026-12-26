@@ -5,6 +5,7 @@ package accounts_test
 import (
 	"context"
 	"errors"
+	"math"
 	"reflect"
 	"testing"
 	"time"
@@ -432,5 +433,34 @@ func TestInstitutions(t *testing.T) {
 	}
 	if got := record(t, f, kernel.Accounts, "held"); got.InstitutionID != "" || got.Institution != "Big bank" {
 		t.Errorf("the account is held at %q, %q", got.InstitutionID, got.Institution)
+	}
+}
+
+func TestAsideMarksUnratedForeignCurrency(t *testing.T) {
+	f, api := household(t)
+	kerneltest.Seed(t, f, kernel.Accounts, asset("checking", "Checking", domain.TypeChecking))
+	kerneltest.Seed(t, f, kernel.Goals, domain.Goal{
+		ID: "trip", Name: "Kyoto", TargetAmount: money.New(500000, "JPY"),
+		Allocations: []domain.GoalAllocation{{AccountID: "checking", Amount: money.New(10000, "JPY")}},
+	})
+	d, err := api.Details(t.Context(), "checking", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Aside) != 1 || !d.Aside[0].NoRate || d.Aside[0].Amount.Currency != "JPY" {
+		t.Errorf("expected aside with NoRate=true JPY, got %+v", d.Aside)
+	}
+}
+
+func TestStartOwedMinInt64RefusedWithoutPanic(t *testing.T) {
+	f, api := household(t)
+	_ = f
+	draft := accounts.Draft{
+		ID:    "min-debt",
+		Start: &accounts.Start{Amount: money.New(math.MinInt64, "USD"), Owed: true},
+	}
+	draft.Name, draft.Type, draft.Currency, draft.OwnerID = "Overflow Card", domain.TypeCreditCard, "USD", domain.GroupOwnerID
+	if _, err := api.Add(t.Context(), draft); err == nil {
+		t.Fatal("expected error for MinInt64 owed start balance")
 	}
 }

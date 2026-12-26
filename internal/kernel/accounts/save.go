@@ -23,9 +23,14 @@ func (s service) Add(ctx context.Context, draft Draft) (kernel.Receipt, error) {
 		if err != nil {
 			return err
 		}
-		account = draft.Start.on(account)
+		account, err = draft.Start.on(account)
+		if err != nil {
+			return err
+		}
 		if account.LiabilitySign == "" {
-			account = newDebt(account)
+			if account, err = newDebt(account); err != nil {
+				return err
+			}
 		}
 		_, exists, err := kernel.Get(tx, kernel.Accounts, draft.ID)
 		if err != nil {
@@ -52,7 +57,9 @@ func (s service) Edit(ctx context.Context, edit Edit) (kernel.Receipt, error) {
 		}
 		account = accountedit.KeepSign(prior, account)
 		if edit.Start != nil {
-			account = edit.Start.on(account.WithLiabilitySign())
+			if account, err = edit.Start.on(account.WithLiabilitySign()); err != nil {
+				return err
+			}
 		}
 		if err := changeCurrency(tx, prior, account); err != nil {
 			return err
@@ -107,39 +114,52 @@ func (d Draft) account(tx *kernel.Tx, base domain.Account) (domain.Account, erro
 // newDebt gives a debt its sign: what is owed is negative and a charge is negative, as on every other
 // account, so that a purchase raises the debt and is spending (#530). An opening amount of either sign
 // is one that is owed; Start can say otherwise.
-func newDebt(account domain.Account) domain.Account {
+func newDebt(account domain.Account) (domain.Account, error) {
 	if account.IsLiability() {
 		account.LiabilitySign = domain.LiabilityNegativeOwed
 		if account.OpeningBalance.IsPositive() {
-			account.OpeningBalance = account.OpeningBalance.Neg()
+			negated, err := account.OpeningBalance.NegChecked()
+			if err != nil {
+				return domain.Account{}, err
+			}
+			account.OpeningBalance = negated
 		}
 	}
-	return account
+	return account, nil
 }
 
 // on writes a starting balance onto an account.
-func (s *Start) on(account domain.Account) domain.Account {
+func (s *Start) on(account domain.Account) (domain.Account, error) {
 	if s == nil {
-		return account
+		return account, nil
 	}
 	if account.IsLiability() && account.LiabilitySign == "" {
 		account.LiabilitySign = domain.LiabilityNegativeOwed
 	}
 	stated := s.Amount.Amount
 	if s.Owed {
-		stated = -stated
+		var err error
+		if stated, err = money.Neg(stated); err != nil {
+			var problems kernel.Problems
+			problems.Add(string(accountedit.FieldOpening), ProblemUnusable)
+			return domain.Account{}, problems.Err()
+		}
 	}
 	account.OpeningBalance = money.New(reconcile.Stored(stated, reconcile.ConventionFor(account)), account.Currency)
-	return account
+	return account, nil
 }
 
 // startOf is the starting balance of an account.
-func startOf(account domain.Account) Start {
+func startOf(account domain.Account) (Start, error) {
 	stated := money.New(reconcile.Stated(account.OpeningBalance.Amount, reconcile.ConventionFor(account)), account.Currency)
 	if stated.IsNegative() || stated.IsZero() && account.IsLiability() {
-		return Start{Amount: stated.Neg(), Owed: true}
+		negated, err := stated.NegChecked()
+		if err != nil {
+			return Start{}, err
+		}
+		return Start{Amount: negated, Owed: true}, nil
 	}
-	return Start{Amount: stated}
+	return Start{Amount: stated}, nil
 }
 
 // reject turns what is wrong with a field into a problem the form can word.

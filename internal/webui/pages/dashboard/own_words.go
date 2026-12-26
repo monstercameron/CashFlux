@@ -84,10 +84,10 @@ func daysOf(ctx context.Context, a transactions.Answer, today time.Time) *design
 }
 
 // besides is what the sentence leaves out, so that nobody takes it for everything.
-func besides(a transactions.Answer) *design.Sentence {
+func besides(ctx context.Context, a transactions.Answer) *design.Sentence {
 	switch a.Also {
 	case transactions.AlsoNoRate:
-		return leftOut(a.Missing)
+		return leftOut(ctx, a.Missing)
 	case transactions.AlsoParts:
 		says := design.Say("web.dashboard.view.parts")
 		return &says

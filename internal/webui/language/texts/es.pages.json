@@ -70,6 +70,7 @@
 		"web.accounts.archived": "Archivada",
 		"web.accounts.archived.show": "Mostrar cuentas archivadas",
 		"web.accounts.aside": "Apartado",
+		"web.accounts.aside.noRate": "Sin tipo de cambio",
 		"web.accounts.attach": "Adjuntar documento",
 		"web.accounts.bank.add": "Añadir banco",
 		"web.accounts.bank.edit": "Editar banco",
@@ -146,6 +147,7 @@
 		"web.accounts.empty.text": "Ponle un nombre e indica cuánto hay hoy. Las demás puedes añadirlas después.",
 		"web.accounts.empty.title": "Empieza por la cuenta que más usas",
 		"web.accounts.entry.edit": "Editar",
+		"web.accounts.entry.editOf": "Editar {name}",
 		"web.accounts.fact.favor": "A tu favor",
 		"web.accounts.fact.leftOut": "Fuera de los totales",
 		"web.accounts.fact.overLimit": "Por encima del límite",
@@ -160,6 +162,7 @@
 		"web.accounts.file.over": "Venció {day}",
 		"web.accounts.file.prompt": "Suelta aquí un PDF o una imagen, o pulsa para elegir uno",
 		"web.accounts.file.remove": "Quitar",
+		"web.accounts.file.removeOf": "Quitar {name}",
 		"web.accounts.file.removed": "Documento quitado",
 		"web.accounts.file.renew": "Renovar {document}",
 		"web.accounts.file.renew.any": "Renovar un documento",
@@ -338,11 +341,13 @@
 		"web.accounts.rule.paused": "En pausa",
 		"web.accounts.rule.quarterly": "Cada trimestre",
 		"web.accounts.rule.remove": "Quitar regla",
+		"web.accounts.rule.removeOf": "Quitar regla de {from} a {to}",
 		"web.accounts.rule.removed": "Regla quitada",
 		"web.accounts.rule.text": "Una regla deja un importe en una cuenta y propone mover el resto. No se mueve nada hasta que tú lo digas.",
 		"web.accounts.rule.to": "Mover el resto a",
 		"web.accounts.rule.weekly": "Cada semana",
 		"web.accounts.saved": "Cuenta guardada",
+		"web.accounts.sep": ", ",
 		"web.accounts.settle": "Corregir una deuda antigua",
 		"web.accounts.settle.alone": "Todos son compras, y ninguno es un pago.",
 		"web.accounts.settle.alone.use": "Todos son compras: {balance}",
@@ -383,11 +388,13 @@
 		"web.accounts.spare.biweekly": "Dejar {keep} en {from} y mover el resto a {to} cada dos semanas",
 		"web.accounts.spare.monthly": "Dejar {keep} en {from} y mover el resto a {to} cada mes",
 		"web.accounts.spare.move": "Mover {amount}",
+		"web.accounts.spare.moveOf": "Mover {amount} de {from} a {to}",
 		"web.accounts.spare.moved": "{amount} movidos a {to}",
 		"web.accounts.spare.now": "Para mover ahora",
 		"web.accounts.spare.quarterly": "Dejar {keep} en {from} y mover el resto a {to} cada trimestre",
 		"web.accounts.spare.rules": "Reglas",
 		"web.accounts.spare.skip": "Esta vez no",
+		"web.accounts.spare.skipOf": "Esta vez no: {from} a {to}",
 		"web.accounts.spare.skipped": "Omitido hasta la próxima vez",
 		"web.accounts.spare.text": "En {from} hay {balance}. Dejas {keep}, y {reserved} están apartados.",
 		"web.accounts.spare.textFree": "En {from} hay {balance}. Dejas {keep}.",
@@ -484,7 +491,6 @@
 		"web.activity.did.undid": "Cambio anterior deshecho",
 		"web.activity.earlier": "De una versión anterior",
 		"web.activity.empty.text": "Cuando alguien añade, cambia o quita algo, aparece aquí y se puede deshacer.",
-		"web.activity.preparing": "Las entradas anteriores aún se están preparando.",
 		"web.activity.empty.title": "Todavía no ha cambiado nada",
 		"web.activity.field.account": "Cuenta",
 		"web.activity.field.amount": "Importe",
@@ -564,6 +570,7 @@
 		"web.activity.open.undone.you": "Lo deshiciste {when}.",
 		"web.activity.open.was": "{value}, antes {before}",
 		"web.activity.open.when": "{day} a las {time}",
+		"web.activity.preparing": "Las entradas anteriores aún se están preparando.",
 		"web.activity.restore": "Puntos de restauración",
 		"web.activity.search": "Buscar por nombre",
 		"web.activity.set": "{field}: {value}",
@@ -1239,7 +1246,6 @@
 		"web.assistant.often.weekly": "Cada semana",
 		"web.assistant.often.workflow": "Cada vez que funciona su automatización",
 		"web.assistant.plan.declined": "No se cambió nada",
-		"web.assistant.plan.undone": "Se deshicieron los cambios aprobados",
 		"web.assistant.plan.done": "Hecho",
 		"web.assistant.plan.gone": "Ya no es posible",
 		"web.assistant.plan.include": "Incluir el cambio en {name}",
@@ -1250,6 +1256,7 @@
 		"web.assistant.plan.says": "Todavía no se ha cambiado nada.",
 		"web.assistant.plan.see": "Verlos",
 		"web.assistant.plan.title": "Cambios por revisar",
+		"web.assistant.plan.undone": "Se deshicieron los cambios aprobados",
 		"web.assistant.reason.answer": "{service} no respondió. Tu pregunta se conserva.",
 		"web.assistant.reason.changed": "Se cambió entretanto.",
 		"web.assistant.reason.cost": "Podría costar {amount}, más de los {left} que quedan este mes.",
@@ -1745,7 +1752,6 @@
 		"web.budgets.save.match": "Usar {amount} también para la meta",
 		"web.budgets.save.matchAria": "Usar {amount} para {goal} ({account})",
 		"web.budgets.save.matched": "Meta actualizada",
-		"web.budgets.sep": ", ",
 		"web.budgets.save.overIncome": "Eso son {amount} más que tus ingresos.",
 		"web.budgets.save.reached": "{goal} está alcanzada",
 		"web.budgets.save.saved": "{account} recibe {amount} al mes",
@@ -1754,6 +1760,7 @@
 		"web.budgets.save.summary": "Apartas {amount} al mes.",
 		"web.budgets.save.title": "Ahorro de cada mes",
 		"web.budgets.save.unread": "Escribe un importe, por ejemplo 250.00",
+		"web.budgets.sep": ", ",
 		"web.budgets.target.by-date": "Alcanzarlo antes de un día",
 		"web.budgets.target.by-date.help": "Ahorra hacia un importe o meta para una fecha.",
 		"web.budgets.target.none": "Ninguno",
@@ -1922,6 +1929,9 @@
 		"web.categories.merge.text": "Todo lo que hay en {name} pasa a la categoría que elijas, y {name} se elimina.",
 		"web.categories.merge.textAny": "Todo lo de la primera pasa a la segunda, y la primera se elimina.",
 		"web.categories.merge.title": "Unir {name}",
+		"web.categories.missing.button": "Quitar referencias sin uso",
+		"web.categories.missing.done": "Se quitaron las referencias sin uso a categorías eliminadas.",
+		"web.categories.missing.review": "Todavía apuntan a categorías eliminadas (sin cambios): {places}.",
 		"web.categories.more.icons": "Sugerir iconos con Smart+",
 		"web.categories.more.merge": "Unir categorías",
 		"web.categories.more.unused": "Eliminar categorías sin usar",
@@ -1964,9 +1974,6 @@
 		"web.categories.tax.sum": "Este año hasta ahora",
 		"web.categories.tax.yes": "Sí",
 		"web.categories.title": "Categorías",
-		"web.categories.missing.button": "Quitar referencias sin uso",
-		"web.categories.missing.done": "Se quitaron las referencias sin uso a categorías eliminadas.",
-		"web.categories.missing.review": "Todavía apuntan a categorías eliminadas (sin cambios): {places}.",
 		"web.categories.twin.in": "«{name}» está dos veces en {parent}.",
 		"web.categories.twin.look": "Ver una",
 		"web.categories.twin.merge": "Unirlas",
@@ -2142,7 +2149,9 @@
 		"web.dashboard.act.compare": "Comparar",
 		"web.dashboard.act.continue": "Continuar",
 		"web.dashboard.act.done": "Marcar como hecho",
+		"web.dashboard.act.for": "{action}: {item}",
 		"web.dashboard.act.later": "Ahora no",
+		"web.dashboard.act.laterForBalances": "Ahora no: saldos sin confirmar",
 		"web.dashboard.act.move": "Mover dinero",
 		"web.dashboard.act.open": "Abrir",
 		"web.dashboard.act.pay": "Anotar pago",
@@ -2182,6 +2191,7 @@
 		"web.dashboard.budgets.all.count": "Los {count} presupuestos",
 		"web.dashboard.budgets.by": "{amount} de más",
 		"web.dashboard.budgets.lost": "{budgets} no se pueden calcular sin un tipo de cambio para {currencies}.",
+		"web.dashboard.budgets.lostNoCur": "No se puede calcular {budgets}.",
 		"web.dashboard.budgets.none": "Decide cuánto puede costar un mes y mira aquí cómo va.",
 		"web.dashboard.budgets.only": "{budget} se ha pasado en {amount}.",
 		"web.dashboard.budgets.owner": "Solo lo que gasta {member}",
@@ -2305,6 +2315,7 @@
 		"web.dashboard.recent.none": "Todavía no hay movimientos.",
 		"web.dashboard.recent.title": "Movimientos recientes",
 		"web.dashboard.reports": "Informes",
+		"web.dashboard.sep": ", ",
 		"web.dashboard.set.debt": "Pagar deudas",
 		"web.dashboard.set.default": "Normal",
 		"web.dashboard.set.goals": "Metas",
@@ -2362,6 +2373,7 @@
 		"web.dashboard.worth.chart": "Los últimos {count} meses",
 		"web.dashboard.worth.down": "Tu patrimonio es de {amount}, {change} menos que al empezar {month}.",
 		"web.dashboard.worth.household": "El hogar entero tiene {amount}.",
+		"web.dashboard.worth.household.partial": "Todo el hogar tiene {amount}. No incluye los importes en {currencies}, que no tienen tipo de cambio.",
 		"web.dashboard.worth.only": "Tu patrimonio es de {amount}.",
 		"web.dashboard.worth.owe": "Debes",
 		"web.dashboard.worth.own": "Tienes",
@@ -6194,11 +6206,6 @@
 		"web.saving.lasting.no": "Tu navegador no aceptó. Haz una copia de seguridad de vez en cuando en Ajustes, Tus datos. Allí puedes volver a pedirlo.",
 		"web.saving.lasting.text": "Se guarda en este navegador. Cuando al dispositivo le queda poco espacio, un navegador puede borrar lo que guardan los sitios web. Puedes pedirle al tuyo que no lo haga.",
 		"web.saving.lasting.yes": "Tu navegador conserva ahora tu hogar.",
-		"web.saving.switched": "Bienvenido al nuevo CashFlux",
-		"web.saving.switched.failed": "No funcionó. Esta nota se queda hasta que funcione.",
-		"web.saving.switched.ok": "Entendido",
-		"web.saving.switched.pending": "CashFlux tiene un diseño más sencillo, totales más claros y español junto al inglés. Antes de guardar nada en el nuevo formato, se guarda una copia de tus datos anteriores en este dispositivo, en el almacenamiento de este navegador y aparte de tu hogar actual.",
-		"web.saving.switched.text": "CashFlux tiene un diseño más sencillo, totales más claros y español junto al inglés. Se conserva una copia de tus datos anteriores en este dispositivo, en el almacenamiento de este navegador y aparte de tu hogar actual; puedes ver cuándo se guardó en Ajustes, Copia de seguridad y archivos.",
 		"web.saving.new": "¿Empezar un hogar nuevo?",
 		"web.saving.new.do": "Empezar de cero",
 		"web.saving.new.text": "CashFlux empieza vacío. Los datos dañados se quedan en este dispositivo como están, para que aún se puedan reparar. Si tienes una copia de seguridad, puedes abrirla después en Ajustes, Tus datos.",
@@ -6213,6 +6220,11 @@
 		"web.saving.stopped.copied": "Tienes una copia de esta ventana. Ahora puedes abrir lo que guardó la otra.",
 		"web.saving.stopped.copy": "Descargar una copia de esta ventana",
 		"web.saving.stopped.open": "Abrir lo guardado",
+		"web.saving.switched": "Bienvenido al nuevo CashFlux",
+		"web.saving.switched.failed": "No funcionó. Esta nota se queda hasta que funcione.",
+		"web.saving.switched.ok": "Entendido",
+		"web.saving.switched.pending": "CashFlux tiene un diseño más sencillo, totales más claros y español junto al inglés. Antes de guardar nada en el nuevo formato, se guarda una copia de tus datos anteriores en este dispositivo, en el almacenamiento de este navegador y aparte de tu hogar actual.",
+		"web.saving.switched.text": "CashFlux tiene un diseño más sencillo, totales más claros y español junto al inglés. Se conserva una copia de tus datos anteriores en este dispositivo, en el almacenamiento de este navegador y aparte de tu hogar actual; puedes ver cuándo se guardó en Ajustes, Copia de seguridad y archivos.",
 		"web.saving.try": "Intentar de nuevo",
 		"web.saving.try.failed": "Todavía no ha funcionado.",
 		"web.saving.unopened": "No se pudo abrir tu hogar",
@@ -6400,8 +6412,6 @@
 		"web.settings.backup.save": "Guardar copia de seguridad",
 		"web.settings.backup.saved": "Copia de seguridad guardada",
 		"web.settings.backup.saved.protected": "Copia de seguridad guardada. Guarda la frase en un sitio distinto del archivo.",
-		"web.settings.before.text": "Se conserva en este dispositivo, en el almacenamiento de este navegador y aparte de tu hogar actual, para volver al CashFlux anterior.",
-		"web.settings.before.title": "Copia de antes del cambio",
 		"web.settings.backup.title": "Hacer una copia ahora",
 		"web.settings.base": "Moneda principal",
 		"web.settings.base.amounts": "Importes en la moneda principal",
@@ -6412,6 +6422,8 @@
 		"web.settings.base.saved": "La moneda principal es ahora {currency}",
 		"web.settings.base.title": "Cambiar la moneda principal",
 		"web.settings.base.worth": "En {base}. Sin este tipo se perderían los demás.",
+		"web.settings.before.text": "Se conserva en este dispositivo, en el almacenamiento de este navegador y aparte de tu hogar actual, para volver al CashFlux anterior.",
+		"web.settings.before.title": "Copia de antes del cambio",
 		"web.settings.book.add": "Añadir espacio",
 		"web.settings.book.added": "Espacio añadido",
 		"web.settings.book.last": "El último que se usó",
@@ -6476,17 +6488,6 @@
 		"web.settings.count.both": "{accounts} y {transactions}",
 		"web.settings.currencies.title": "Monedas",
 		"web.settings.data.app": "Esta app",
-		"web.settings.device.lasting.none": "Este navegador no dice si conserva tus datos cuando falta espacio",
-		"web.settings.device.lasting.off": "Tu navegador no prometió conservar tus datos cuando falta espacio",
-		"web.settings.device.lasting.on": "Tu navegador prometió conservar tus datos cuando falta espacio",
-		"web.settings.device.lasting.refused": "Tu navegador no aceptó conservar tus datos cuando falta espacio",
-		"web.settings.device.offline.failed": "y guardar CashFlux para abrirse sin red aún no funcionó.",
-		"web.settings.device.offline.never": "y este navegador o versión no puede abrirse sin red.",
-		"web.settings.device.offline.noRoom": "y CashFlux no puede guardarse para abrirse sin red porque este dispositivo está lleno.",
-		"web.settings.device.offline.notYet": "y CashFlux aún no está listo para abrirse sin red.",
-		"web.settings.device.offline.yes": "y CashFlux está listo para abrirse sin red.",
-		"web.settings.device.only": "{lasting}.",
-		"web.settings.device.sentence": "{lasting}, {offline}",
 		"web.settings.data.backup": "Copia de seguridad",
 		"web.settings.data.copies": "Copias en este dispositivo",
 		"web.settings.data.notYet": "Todavía no puedes guardar ni recuperar aquí una copia de seguridad.",
@@ -6498,6 +6499,17 @@
 		"web.settings.dateStyle.iso": "{example}",
 		"web.settings.dateStyle.long": "{example}",
 		"web.settings.dateStyle.us": "{example}, primero el mes",
+		"web.settings.device.lasting.none": "Este navegador no dice si conserva tus datos cuando falta espacio",
+		"web.settings.device.lasting.off": "Tu navegador no prometió conservar tus datos cuando falta espacio",
+		"web.settings.device.lasting.on": "Tu navegador prometió conservar tus datos cuando falta espacio",
+		"web.settings.device.lasting.refused": "Tu navegador no aceptó conservar tus datos cuando falta espacio",
+		"web.settings.device.offline.failed": "y guardar CashFlux para abrirse sin red aún no funcionó.",
+		"web.settings.device.offline.never": "y este navegador o versión no puede abrirse sin red.",
+		"web.settings.device.offline.noRoom": "y CashFlux no puede guardarse para abrirse sin red porque este dispositivo está lleno.",
+		"web.settings.device.offline.notYet": "y CashFlux aún no está listo para abrirse sin red.",
+		"web.settings.device.offline.yes": "y CashFlux está listo para abrirse sin red.",
+		"web.settings.device.only": "{lasting}.",
+		"web.settings.device.sentence": "{lasting}, {offline}",
 		"web.settings.erase.backup": "Guardar antes una copia",
 		"web.settings.erase.device": "Borrar",
 		"web.settings.erase.do": "Borrar este dispositivo",
@@ -6680,8 +6692,8 @@
 		"web.settings.menu.pages": "Mostrar en el menú",
 		"web.settings.menu.text": "Quita lo que no uses. Una página quitada conserva sus registros y su dirección.",
 		"web.settings.moved": "{before} → {after}",
-		"web.settings.offline.ready": "Listo sin red",
 		"web.settings.off": "Desactivado",
+		"web.settings.offline.ready": "Listo sin red",
 		"web.settings.on": "Activado",
 		"web.settings.outside": "Mostrar avisos fuera de CashFlux",
 		"web.settings.outside.help": "Solo en este dispositivo, y mientras CashFlux esté abierto en algún sitio de tu navegador.",
@@ -6811,6 +6823,7 @@
 		"web.settings.sync.account.name": "Nombre de usuario",
 		"web.settings.sync.account.new": "Crear una cuenta nueva",
 		"web.settings.sync.account.password": "Contraseña",
+		"web.settings.sync.activity": "Ver actividad",
 		"web.settings.sync.cloud": "CashFlux Cloud todavía no está disponible. Puedes usar un servidor propio.",
 		"web.settings.sync.conflict": "Este dispositivo y el servidor tienen cambios distintos.",
 		"web.settings.sync.conflict.do": "Elegir",
@@ -6820,6 +6833,7 @@
 		"web.settings.sync.conflict.title": "Resolver las diferencias",
 		"web.settings.sync.connect.title": "Configurar la sincronización",
 		"web.settings.sync.connected": "La sincronización está activada.",
+		"web.settings.sync.copies": "Ver copias guardadas",
 		"web.settings.sync.delete.do": "Eliminar copia",
 		"web.settings.sync.delete.done": "La copia del servidor ya no existe, y la sincronización está desactivada",
 		"web.settings.sync.delete.text": "Tus otros dispositivos conservan lo que tienen. Los datos de este dispositivo se quedan.",
@@ -6846,8 +6860,6 @@
 		"web.settings.sync.households.loading": "Buscando hogares en {server}.",
 		"web.settings.sync.how": "Cómo funciona",
 		"web.settings.sync.how.text": "La sincronización guarda una copia en un servidor y en tus otros dispositivos.",
-		"web.settings.sync.activity": "Ver actividad",
-		"web.settings.sync.copies": "Ver copias guardadas",
 		"web.settings.sync.last": "Última vez: {at}.",
 		"web.settings.sync.locked": "Escribe tu código para que la sincronización pueda seguir.",
 		"web.settings.sync.locked.do": "Desbloquear",
@@ -8748,16 +8760,12 @@
 			"other": "Cambian {count} presupuestos. Tienen monedas o periodos distintos, así que no hay suma."
 		},
 		"web.budgets.all.now": {
-			"one": "{count} presupuesto suma {amount} ahora mismo.",
-			"other": "{count} presupuestos suman {amount} ahora mismo."
+			"one": "{count} presupuesto suma {amount} al mes ahora mismo.",
+			"other": "{count} presupuestos suman {amount} al mes ahora mismo."
 		},
 		"web.budgets.all.nowMixed": {
 			"one": "{count} presupuesto abierto ahora mismo.",
 			"other": "{count} presupuestos abiertos ahora mismo."
-		},
-		"web.budgets.all.now": {
-			"one": "{count} presupuesto suma {amount} al mes ahora mismo.",
-			"other": "{count} presupuestos suman {amount} al mes ahora mismo."
 		},
 		"web.budgets.all.result": {
 			"one": "{count} presupuesto pasa de {before} a {after}.",
@@ -8828,10 +8836,6 @@
 			"one": "{count} movimiento todavía no tiene categoría.",
 			"other": "{count} movimientos todavía no tienen categoría."
 		},
-		"web.categories.missing.clean": {
-			"one": "{count} referencia sin uso apunta a una categoría eliminada.",
-			"other": "{count} referencias sin uso apuntan a categorías eliminadas."
-		},
 		"web.categories.answer.waiting": {
 			"one": "Tu categoría está lista para los primeros movimientos.",
 			"other": "Tus {count} categorías están listas para los primeros movimientos."
@@ -8847,6 +8851,10 @@
 		"web.categories.icons.why": {
 			"one": "Smart+ puede sugerir un icono para {count} categoría cuyo icono se eligió automáticamente.",
 			"other": "Smart+ puede sugerir iconos para {count} categorías cuyos iconos se eligieron automáticamente."
+		},
+		"web.categories.missing.clean": {
+			"one": "{count} referencia sin uso apunta a una categoría eliminada.",
+			"other": "{count} referencias sin uso apuntan a categorías eliminadas."
 		},
 		"web.categories.one.earned": {
 			"one": "{amount} vinieron de {name} en los últimos 12 meses, en {count} movimiento.",
@@ -8920,9 +8928,17 @@
 			"one": "A {budget} aún le faltan {amount}.",
 			"other": "A {number} presupuestos de ahorro aún les falta dinero."
 		},
+		"web.dashboard.budgets.behindNear": {
+			"one": "A {budget} aún le faltan {amount}, y {count} más está casi agotado.",
+			"other": "A {budget} aún le faltan {amount}, y {count} más están casi agotados."
+		},
 		"web.dashboard.budgets.fine": {
 			"one": "Tu presupuesto va bien.",
 			"other": "Los {number} presupuestos van bien."
+		},
+		"web.dashboard.budgets.finePartial": {
+			"one": "{number} presupuesto contado va bien.",
+			"other": "{number} presupuestos contados van bien."
 		},
 		"web.dashboard.budgets.near": {
 			"one": "{number} presupuesto está casi agotado.",
@@ -8939,6 +8955,18 @@
 		"web.dashboard.budgets.over": {
 			"one": "{number} presupuesto se ha pasado.",
 			"other": "{number} presupuestos se han pasado."
+		},
+		"web.dashboard.goals.excluded": {
+			"one": "Sin contar: {goals}, que necesita un tipo de cambio para {currencies}.",
+			"other": "Sin contar: {goals}, que necesitan un tipo de cambio para {currencies}."
+		},
+		"web.dashboard.goals.excludedNoCur": {
+			"one": "Sin contar: {goals}.",
+			"other": "Sin contar: {goals}."
+		},
+		"web.dashboard.goals.noneCounted": {
+			"one": "{count} meta aún no se puede comprobar.",
+			"other": "{count} metas aún no se pueden comprobar."
 		},
 		"web.dashboard.goals.says": {
 			"one": "{good} de {count} meta va bien.",
@@ -10220,13 +10248,13 @@
 			"one": "Se añadió {count} cambio de otro dispositivo.",
 			"other": "Se añadieron {count} cambios de otro dispositivo."
 		},
-		"web.settings.sync.replaced": {
-			"one": "Una copia anterior de otro dispositivo reemplazó {count} entrada. Se guardó una copia de seguridad en Copia de seguridad y archivos.",
-			"other": "Una copia anterior de otro dispositivo reemplazó {count} entradas. Se guardó una copia de seguridad en Copia de seguridad y archivos."
-		},
 		"web.settings.sync.differs.more": {
 			"one": "Y {count} más",
 			"other": "Y {count} más"
+		},
+		"web.settings.sync.replaced": {
+			"one": "Una copia anterior de otro dispositivo reemplazó {count} entrada. Se guardó una copia de seguridad en Copia de seguridad y archivos.",
+			"other": "Una copia anterior de otro dispositivo reemplazó {count} entradas. Se guardó una copia de seguridad en Copia de seguridad y archivos."
 		},
 		"web.settings.sync.running": {
 			"one": "Sincronizando {count} cambio.",

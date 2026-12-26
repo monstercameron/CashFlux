@@ -165,7 +165,7 @@ func recordSection(ctx context.Context, section Section) h.Node {
 			}
 			items := []h.Item{sectionHeadStyle.Sheet(), h.Data("section-head", ""), titleNode}
 			if section.Action != nil {
-				items = append(items, optionalAction(rx.Const(section.Action), sectionActionStyle.Sheet()))
+				items = append(items, optionalAction(rx.Const(section.Action), nil, sectionActionStyle.Sheet()))
 			}
 			head = h.Div(items...)
 		}

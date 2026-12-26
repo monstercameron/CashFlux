@@ -244,7 +244,7 @@ func (s service) ReopenReconciliation(ctx context.Context, accountID string, day
 			return err
 		}
 		history, last, ok := reconcile.Undo(account.Reconciliations)
-		if !ok || !last.Through().Equal(day) {
+		if !ok || !last.Through().Equal(dateutil.CalendarDayUTC(day)) {
 			return kernel.ErrConflict
 		}
 		account.Reconciliations = history
@@ -274,6 +274,6 @@ func usable(tx *kernel.Tx, accountID string, statement Statement) (domain.Accoun
 	if err := problems.Err(); err != nil {
 		return domain.Account{}, Reconciliation{}, err
 	}
-	now, err := compare(tx, accountID, &statement, dateutil.DayStart(tx.Now()))
+	now, err := compare(tx, accountID, &statement, tx.Today())
 	return account, now, err
 }

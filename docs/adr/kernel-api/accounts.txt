@@ -215,6 +215,7 @@ type Aside struct {
 GoalIDstring
 Namestring
 Amountmoney.Money
+NoRatebool
 }
 type AutomaticMove struct {
 kernel.Receipt

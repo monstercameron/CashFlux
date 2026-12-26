@@ -42,7 +42,7 @@ func (p *home) breakdownTile(ctx context.Context) design.Tile {
 			return h.Fragment(charts.ShareBar(ctx, charts.ShareBarOpts{
 				Common: kit.Common{AriaLabel: kit.Msg("web.dashboard.breakdown.title")}, OnPick: p.showSlice,
 				Shares: func(t *rx.Track) []charts.Share { return shares(ctx, breakdown(t)) },
-			}), line(ctx, func(t *rx.Track) *design.Sentence { return leftOut(breakdown(t).Total.Missing) }))
+			}), line(ctx, func(t *rx.Track) *design.Sentence { return leftOut(ctx, breakdown(t).Total.Missing) }))
 		},
 	}
 }
@@ -95,7 +95,7 @@ func (p *home) cashFlowTile(ctx context.Context) design.Tile {
 					missing = append(missing, month.Net.Missing...)
 				}
 				slices.Sort(missing)
-				return leftOut(slices.Compact(missing))
+				return leftOut(ctx, slices.Compact(missing))
 			}))
 		},
 	}

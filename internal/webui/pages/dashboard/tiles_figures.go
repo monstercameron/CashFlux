@@ -6,7 +6,6 @@ import (
 	"context"
 	"net/url"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -36,7 +35,7 @@ func (p *home) monthTile(ctx context.Context) design.Tile {
 		Body: func(ctx context.Context) h.Node {
 			return h.Fragment(p.rows(ctx, "web.dashboard.month.name", flowRows),
 				line(ctx, func(t *rx.Track) *design.Sentence { return sayMover(ctx, month(t)) }),
-				line(ctx, func(t *rx.Track) *design.Sentence { return leftOut(month(t).Net.Missing) }))
+				line(ctx, func(t *rx.Track) *design.Sentence { return leftOut(ctx, month(t).Net.Missing) }))
 		},
 	}
 }
@@ -114,13 +113,13 @@ func (p *home) worthTile(ctx context.Context) design.Tile {
 					},
 				}),
 				p.rows(ctx, "web.dashboard.worth.title", sideRows),
-				line(ctx, func(t *rx.Track) *design.Sentence { return sayHousehold(worth(t)) }),
+				line(ctx, func(t *rx.Track) *design.Sentence { return sayHousehold(ctx, worth(t)) }),
 				line(ctx, func(t *rx.Track) *design.Sentence {
 					without := worth(t).NoRate
 					if len(without) == 0 {
 						return nil
 					}
-					says := design.SayCount("web.dashboard.worth.without", len(without), design.Word("accounts", strings.Join(without, ", ")))
+					says := design.SayCount("web.dashboard.worth.without", len(without), design.Word("accounts", joined(ctx, without)))
 					return &says
 				}))
 		},
@@ -152,11 +151,16 @@ func sayWorth(w dashboard.Worth) *design.Sentence {
 	return &says
 }
 
-func sayHousehold(w dashboard.Worth) *design.Sentence {
+func sayHousehold(ctx context.Context, w dashboard.Worth) *design.Sentence {
 	if w.Household == nil {
 		return nil
 	}
-	says := design.Say("web.dashboard.worth.household", design.Word("amount", design.Whole(w.Household.Amount)))
+	amount := design.Word("amount", design.Whole(w.Household.Amount))
+	if len(w.Household.Missing) > 0 {
+		says := design.Say("web.dashboard.worth.household.partial", amount, design.Word("currencies", joined(ctx, w.Household.Missing)))
+		return &says
+	}
+	says := design.Say("web.dashboard.worth.household", amount)
 	return &says
 }
 
@@ -184,7 +188,7 @@ func (p *home) forecastTile(context.Context) design.Tile {
 		},
 		Body: func(ctx context.Context) h.Node {
 			return h.Fragment(p.rows(ctx, "web.dashboard.forecast.title", forecastRows),
-				line(ctx, func(t *rx.Track) *design.Sentence { return leftOut(forecast(t).Today.Missing) }))
+				line(ctx, func(t *rx.Track) *design.Sentence { return leftOut(ctx, forecast(t).Today.Missing) }))
 		},
 	}
 }

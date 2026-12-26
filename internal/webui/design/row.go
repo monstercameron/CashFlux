@@ -203,10 +203,20 @@ func tick(ctx context.Context, item rx.Read[Row]) h.Node {
 
 func rowActions(ctx context.Context, item rx.Read[Row]) h.Node {
 	var buttons []h.Item
-	for i, first := range item.Peek().Actions[:min(maxActions, len(item.Peek().Actions))] {
+	peek := item.Peek()
+	for i, first := range peek.Actions[:min(maxActions, len(peek.Actions))] {
 		o := actionOpts(ctx, first, func(t *rx.Track) widgets.Action { return at(item.Get(t).Actions, i) })
 		o.ID = a11y.UseID(ctx, "action")
-		if o.IconOnly = item.Peek().compact && first.Leading != nil; o.IconOnly {
+		if i < len(peek.ActionLabels) && !peek.ActionLabels[i].Zero() {
+			o.AriaLabel = kit.Fn(func(t *rx.Track) string {
+				labels := item.Get(t).ActionLabels
+				if i < len(labels) && !labels[i].Zero() {
+					return labels[i].Getter(ctx)(t)
+				}
+				return at(item.Get(t).Actions, i).Label.Getter(ctx)(t)
+			})
+		}
+		if o.IconOnly = peek.compact && first.Leading != nil; o.IconOnly {
 			o.Attrs = append(o.Attrs, fingerTarget.Sheet())
 		}
 		buttons = append(buttons, Button(ctx, o))
@@ -274,7 +284,7 @@ func nameText(ctx context.Context, item rx.Read[Row], key string) kit.Text {
 // shapeOf says which parts a row has. A row is drawn again when it changes.
 func shapeOf(r Row) string {
 	missing := r.Total != nil && len(r.Total.Missing) > 0
-	shape := fmt.Sprint(r.Brief, r.Href != "", r.Tick != nil, r.Picture != nil, r.Detail != "", len(r.Facts), missing, r.Note != "", r.Total != nil, r.Reading != "", r.Meter != nil, len(r.Shares) > 0, r.hasCourse(), r.Switch != nil, len(r.Rows) > 0)
+	shape := fmt.Sprint(r.Brief, r.Href != "", r.Tick != nil, r.Picture != nil, r.Detail != "", len(r.Facts), missing, r.Note != "", r.Total != nil, r.Reading != "", r.Meter != nil, len(r.Shares) > 0, r.hasCourse(), r.Switch != nil, len(r.Rows) > 0, len(r.ActionLabels))
 	for _, a := range r.Actions {
 		shape += " " + actionShape(a)
 	}

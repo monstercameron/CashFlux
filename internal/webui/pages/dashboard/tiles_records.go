@@ -5,7 +5,6 @@ package dashboard
 import (
 	"context"
 	"strconv"
-	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -62,7 +61,7 @@ func (p *home) billsTile(ctx context.Context) design.Tile {
 		}),
 		Body: func(ctx context.Context) h.Node {
 			return h.Fragment(p.rows(ctx, "web.dashboard.bills.title", billRows),
-				line(ctx, func(t *rx.Track) *design.Sentence { return leftOut(bills(t).Due.Missing) }))
+				line(ctx, func(t *rx.Track) *design.Sentence { return leftOut(ctx, bills(t).Due.Missing) }))
 		},
 	}
 }
@@ -119,8 +118,12 @@ func (p *home) budgetsTile(ctx context.Context) design.Tile {
 				if len(b.Unavailable) == 0 {
 					return nil
 				}
-				says := design.Say("web.dashboard.budgets.lost",
-					design.Word("budgets", strings.Join(b.Unavailable, ", ")), design.Word("currencies", strings.Join(b.Missing, ", ")))
+				names := design.Word("budgets", joined(ctx, b.Unavailable))
+				if len(b.Missing) == 0 {
+					says := design.Say("web.dashboard.budgets.lostNoCur", names)
+					return &says
+				}
+				says := design.Say("web.dashboard.budgets.lost", names, design.Word("currencies", joined(ctx, b.Missing)))
 				return &says
 			}))
 		},
@@ -147,12 +150,20 @@ func sayBudgets(b dashboard.Budgets) *design.Sentence {
 	case b.Over > 0:
 		return counted("web.dashboard.budgets.over", b.Over, design.Bad)
 	case b.Behind > 0 && len(b.Rows) > 0:
+		if b.Behind == 1 && b.Near > 0 {
+			says := design.SayCount("web.dashboard.budgets.behindNear", b.Near,
+				design.Word("budget", b.Rows[0].Name), design.Figure("amount", design.AmountText(b.Rows[0].Short), design.Watch))
+			return &says
+		}
 		says := design.SayCount("web.dashboard.budgets.behind", b.Behind, design.Word("number", strconv.Itoa(b.Behind)),
 			design.Word("budget", b.Rows[0].Name), design.Figure("amount", design.AmountText(b.Rows[0].Short), design.Watch))
 		return &says
 	case b.Near > 0:
 		return counted("web.dashboard.budgets.near", b.Near, design.Watch)
 	case b.Fine > 0:
+		if len(b.Unavailable) > 0 {
+			return counted("web.dashboard.budgets.finePartial", b.Fine, design.Plain)
+		}
 		return counted("web.dashboard.budgets.fine", b.Fine, design.Plain)
 	}
 	return nil

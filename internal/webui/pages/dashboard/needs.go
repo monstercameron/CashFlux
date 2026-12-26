@@ -5,6 +5,8 @@ package dashboard
 import (
 	"context"
 
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
@@ -61,10 +63,17 @@ func (p *home) attention(ctx context.Context, s sheet, need dashboard.Need) desi
 func (p *home) needRow(ctx context.Context, s sheet, need dashboard.Need) design.Row {
 	action := p.settle(s, need)
 	action.Variant = kit.Ghost
-	row := design.Row{ID: needID(need), Title: wordNeed(ctx, s, need).String(ctx), Actions: []widgets.Action{action}}
+	title := wordNeed(ctx, s, need).String(ctx)
+	row := design.Row{
+		ID:           needID(need),
+		Title:        title,
+		Actions:      []widgets.Action{action},
+		ActionLabels: []kit.Text{kit.Msg("web.dashboard.act.for", i18n.Str("action", action.Label.Resolve(ctx)), i18n.Str("item", title))},
+	}
 	if need.Kind == dashboard.NeedBalances {
 		row.Actions = append(row.Actions, widgets.Action{ID: "later", Label: kit.Msg("web.dashboard.act.later"), Variant: kit.Ghost,
 			OnClick: func() { p.change("web.dashboard.done.later", p.area.DismissUnconfirmed) }})
+		row.ActionLabels = append(row.ActionLabels, kit.Msg("web.dashboard.act.laterForBalances"))
 	}
 	return row
 }

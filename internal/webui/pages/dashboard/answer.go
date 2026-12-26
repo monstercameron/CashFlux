@@ -75,10 +75,7 @@ func answer(ctx context.Context, s sheet) []design.Sentence {
 	if money.State == dashboard.Fine {
 		amount = money.Left.Amount
 	}
-	owed := money.Bills.Amount
-	if all, err := owed.Add(money.Late.Amount); err == nil {
-		owed = all
-	}
+	owed := money.BillsTotal
 	out := []design.Sentence{design.Say(key,
 		design.Figure("amount", design.AmountText(amount), verdict.tone),
 		design.Word("day", lastDay(ctx, money.Until, s.Today)), design.Word("member", name),
@@ -90,7 +87,7 @@ func answer(ctx context.Context, s sheet) []design.Sentence {
 	default:
 		out = append(out, design.SayCount("web.dashboard.answer.old", len(money.Old)))
 	}
-	if missing := leftOut(money.Left.Missing); missing != nil {
+	if missing := leftOut(ctx, money.Left.Missing); missing != nil {
 		out = append(out, *missing)
 	}
 	if s.Tiles.Failed[dashboard.TileAttention] != nil {
@@ -108,12 +105,17 @@ func unconfirmed(ctx context.Context, row dashboard.UnconfirmedRow, today time.T
 }
 
 // leftOut says which currencies a figure lacks, nil when it lacks none.
-func leftOut(currencies []string) *design.Sentence {
+func leftOut(ctx context.Context, currencies []string) *design.Sentence {
 	if len(currencies) == 0 {
 		return nil
 	}
-	s := design.Say("web.dashboard.missing", design.Word("currencies", strings.Join(currencies, ", ")))
+	s := design.Say("web.dashboard.missing", design.Word("currencies", joined(ctx, currencies)))
 	return &s
+}
+
+// joined connects names with the localized list separator.
+func joined(ctx context.Context, items []string) string {
+	return strings.Join(items, i18n.T(ctx, "web.dashboard.sep"))
 }
 
 // lastDay writes the last day that counts, to follow the word "until".

@@ -5,6 +5,7 @@ package accounts
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
@@ -231,7 +232,7 @@ func transferSide(account domain.Account, transactions, added []domain.Transacti
 	side := TransferSide{AccountID: account.ID, Account: account.Name, Debt: account.IsLiability()}
 	kept := make([]domain.Transaction, 0, len(transactions)+len(added))
 	for _, t := range transactions {
-		if t.AccountID == account.ID && t.ID != added[0].ID && t.ID != added[len(added)-1].ID {
+		if t.AccountID == account.ID && !slices.ContainsFunc(added, func(a domain.Transaction) bool { return a.ID == t.ID }) {
 			kept = append(kept, t)
 		}
 	}
