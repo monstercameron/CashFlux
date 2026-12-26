@@ -87,7 +87,7 @@ var (
 		return css.Style(
 			css.Decls("display: flex; flex-wrap: wrap; align-items: center; gap: var(--fw-space-sm) var(--fw-space-md); box-sizing: content-box; min-block-size: var(--fw-control-icon); padding-block-end: var(--fw-space-sm); border-block-end: "+titleLine),
 			css.Media(ds.BelowMD, css.Decls("column-gap: var(--fw-space-sm)")),
-			css.AttrSel(`[data-opening-head="true"]`, css.Decls("column-gap: var(--fw-space-lg)")),
+			css.AttrSel(`[data-opening-head="true"]`, css.Decls("box-sizing: border-box; max-inline-size: 100%; min-inline-size: 0; column-gap: var(--fw-space-lg)")),
 		)
 	}}
 	// headLeadStyle gives the opening answer enough width beside the actions before wrapping them below.

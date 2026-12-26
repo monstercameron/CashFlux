@@ -129,12 +129,13 @@ func titleInBar() []css.GlobalRule {
 		column = `:root:has([data-rail][data-column="true"])`
 		head   = column + ` [data-page] > header`
 		title  = head + ` > h1`
-		// A page that begins with its tabs has them right below its head.
-		tabbed = head + `:has(+ div > [role="tablist"]):has([data-scope], [data-actions] > *)`
+		// A page that begins with its tabs has them right below its head, unless the head holds its opening.
+		tabbed = head + `:not([data-opening-head="true"]):has(+ div > [role="tablist"]):has([data-scope], [data-actions] > *)`
 	)
 	return []css.GlobalRule{
 		css.Global(css.LayerWhen, head, css.Decls("align-items: flex-start; border-block-end: none; padding-block-end: 0")),
-		// Align the actions with the first line of the opening answer.
+		// Align the actions with the first line of the opening answer and wrap before overflowing.
+		css.Global(css.LayerWhen, head+`[data-opening-head="true"] > [data-actions]`, css.Decls("flex-wrap: wrap; justify-content: flex-end; min-width: 0")),
 		css.Global(css.LayerWhen, head+`[data-opening-head="true"]:has([data-lead]) > [data-actions]`, css.Decls("padding-block-start: "+leadControlOffset)),
 		// Without an answer, links, filters or buttons nothing is left of the head.
 		css.Global(css.LayerWhen, head+`:not(:has([data-lead], [data-links], [data-scope], [data-actions] > *))`, css.Decls("min-block-size: 0; margin-block-end: calc(-1 * var(--fw-space-lg))")),
