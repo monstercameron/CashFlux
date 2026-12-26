@@ -47,6 +47,8 @@ func (in saved) changeAmount(tx *kernel.Tx, change Change) error {
 		problems.Add("amount", ProblemCurrency, b.Limit.Currency)
 	} else if change.Amount.IsNegative() {
 		problems.Add("amount", ProblemAmount)
+	} else if change.Amount.ExceedsMax() {
+		problems.Add("amount", ProblemTooLarge)
 	}
 	if len(change.AlsoCountIDs) > 0 {
 		in.setCounted(&problems, &b, Draft{
@@ -143,6 +145,12 @@ func (s service) adjusted(r kernel.Reader, adjustment Adjustment) (budgeting.Adj
 	if len(preview.Lines) == 0 {
 		problems.Add("percent", ProblemNothingLeft)
 	}
+	for _, line := range preview.Lines {
+		if money.New(line.After, line.Budget.Limit.Currency).ExceedsMax() {
+			problems.Add("amount", ProblemTooLarge)
+			break
+		}
+	}
 	return preview, in, problems.Err()
 }
 
@@ -157,12 +165,14 @@ func (s service) Raise(ctx context.Context, raise Raise) (kernel.Receipt, error)
 			problems.Add("amount", ProblemCurrency, b.Limit.Currency)
 		} else if !raise.Amount.IsPositive() {
 			problems.Add("amount", ProblemAmount)
+		} else if raise.Amount.ExceedsMax() {
+			problems.Add("amount", ProblemTooLarge)
 		}
 		if err := problems.Err(); err != nil {
 			return err
 		}
 		if !raise.ForGood {
-			b, err = b.WithPeriodBoostChecked(in.start(b.Period), raise.Amount.Amount)
+			b, err = in.raisedThisPeriod(b, raise.Amount.Amount)
 		} else {
 			b, err = in.raisedForGood(b, raise.Amount.Amount)
 		}
@@ -173,16 +183,51 @@ func (s service) Raise(ctx context.Context, raise Raise) (kernel.Receipt, error)
 	})
 }
 
+func (in calendar) raisedThisPeriod(b domain.Budget, by int64) (domain.Budget, error) {
+	start := in.start(b.Period)
+	base, err := budgeting.BudgetBaseAt(b, start)
+	if err != nil {
+		return b, err
+	}
+	b, err = b.WithPeriodBoostChecked(start, by)
+	if err != nil {
+		return b, tooLarge()
+	}
+	key := start.Format(time.DateOnly)
+	boost := b.PeriodBoosts[key]
+	effective, err := money.Add(base.Amount, boost)
+	if err != nil ||
+		money.New(boost, b.Limit.Currency).ExceedsMax() ||
+		money.New(b.PeriodTopups[key], b.Limit.Currency).ExceedsMax() ||
+		money.New(effective, b.Limit.Currency).ExceedsMax() {
+		return b, tooLarge()
+	}
+	return b, nil
+}
+
 func (in calendar) raisedForGood(b domain.Budget, by int64) (domain.Budget, error) {
-	base, err := budgeting.BudgetBaseAt(b, in.start(b.Period))
+	start := in.start(b.Period)
+	base, err := budgeting.BudgetBaseAt(b, start)
 	if err != nil {
 		return b, err
 	}
 	amount, err := money.Add(base.Amount, by)
-	if err != nil {
-		return b, err
+	if err != nil || money.New(amount, b.Limit.Currency).ExceedsMax() {
+		return b, tooLarge()
+	}
+	if boost := b.PeriodBoosts[start.Format(time.DateOnly)]; boost > 0 {
+		effective, err := money.Add(amount, boost)
+		if err != nil || money.New(effective, b.Limit.Currency).ExceedsMax() {
+			return b, tooLarge()
+		}
 	}
 	return budgeting.LimitFrom(b, amount, in.day, in.weekStart, in.payday)
+}
+
+func tooLarge() error {
+	var problems kernel.Problems
+	problems.Add("amount", ProblemTooLarge)
+	return problems.Err()
 }
 
 func (s service) open(tx *kernel.Tx, id string, stamp kernel.Stamp, day time.Time) (domain.Budget, calendar, error) {

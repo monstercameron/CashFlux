@@ -51,7 +51,7 @@ func (s service) SetPlan(ctx context.Context, goalID string, monthly *money.Mone
 			goal.MonthlyContribution = money.Money{}
 			return goal, nil
 		}
-		if !monthly.IsPositive() {
+		if !monthly.IsPositive() || monthly.ExceedsMax() {
 			return goal, problem("monthly", ProblemMonthly)
 		}
 		if monthly.Currency != goalCurrency(goal) {

@@ -149,8 +149,11 @@ func BuildCategoryReviewCompleted(spending []reports.CategorySpend, trends []rep
 		return CategoryReview{}, err
 	}
 	out.RestWidthPercent, err = reportRatio(out.RestMinor, out.MaxMinor)
+	if err != nil {
+		return CategoryReview{}, err
+	}
 	out.RestWidthPercent = max(out.RestWidthPercent, 1)
-	return out, err
+	return out, nil
 }
 
 // TagRow adds the report's comparison and histogram readings to one tag total.

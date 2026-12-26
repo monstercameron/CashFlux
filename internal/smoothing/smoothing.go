@@ -27,11 +27,14 @@ const GoalCustomKey = "smoothingRecurringID"
 // SetAside returns what a budget puts aside from start up to but not including end for an amount
 // that comes with a cadence: nearly the same every month, and by its days in a part of a month. Periods
 // that follow each other add up to what is set aside in all of them, and a whole cycle to the amount,
-// to the cent. It is zero for a cadence without months in between. See CashFlux.Budgets.saved in
-// formal/lean.
+// to the cent. It is zero for a cadence without months in between. See CashFlux.Budgets.saved and
+// CashFlux.Smoothing.spanSetAside in formal/lean.
 func SetAside(amount money.Money, c domain.RecurringCadence, start, end time.Time) (money.Money, error) {
 	months := c.Months()
-	if months < 2 || !end.After(start) {
+	if months < 2 || !end.After(start) || !beforeCalendarDay(start, end) {
+		return money.Zero(amount.Currency), nil
+	}
+	if amount.Amount == 0 {
 		return money.Zero(amount.Currency), nil
 	}
 	from, before, err := saved(amount.Amount, months, start)
@@ -42,20 +45,62 @@ func SetAside(amount money.Money, c domain.RecurringCadence, start, end time.Tim
 	if err != nil {
 		return money.Money{}, err
 	}
-	whole, err := amount.Mul(int64(to - from))
+	total, err := combineCycles(amount.Amount, to-from, before, after)
 	if err != nil {
 		return money.Money{}, err
 	}
-	return whole.Add(money.New(after-before, amount.Currency))
+	return money.New(total, amount.Currency), nil
+}
+
+// beforeCalendarDay reports whether start's calendar date strictly precedes end's.
+func beforeCalendarDay(start, end time.Time) bool {
+	sy, sm, sd := start.Date()
+	ey, em, ed := end.Date()
+	if sy != ey {
+		return sy < ey
+	}
+	if sm != em {
+		return sm < em
+	}
+	return sd < ed
+}
+
+// combineCycles computes cycles*amount + (after - before) without false int64 overflow when
+// cycles > 0 and (after - before) opposes the sign of amount. See CashFlux.Smoothing.combineCycles.
+func combineCycles(amount, cycles, before, after int64) (int64, error) {
+	var diff int64
+	switch {
+	case cycles > 0 && ((amount > 0 && after < before) || (amount < 0 && after > before)):
+		cycles--
+		diff = (amount - before) + after
+	default:
+		var err error
+		diff, err = money.Sub(after, before)
+		if err != nil {
+			return 0, err
+		}
+	}
+	whole, err := money.Mul(amount, cycles)
+	if err != nil {
+		return 0, err
+	}
+	return money.Add(whole, diff)
 }
 
 // saved returns how many whole cycles lie before a day, and how much of the amount the current one
 // has put aside by then.
-func saved(minor int64, months int, day time.Time) (cycle int, part int64, err error) {
-	inMonth := time.Date(day.Year(), day.Month()+1, 0, 0, 0, 0, 0, time.UTC).Day()
-	month := day.Year()*12 + int(day.Month()) - 1
-	part, err = money.MulDiv(minor, int64(month%months*inMonth+day.Day()-1), int64(months*inMonth), money.RoundHalfAwayFromZero)
-	return month / months, part, err
+func saved(minor int64, months int, day time.Time) (cycle int64, part int64, err error) {
+	inMonth := int64(time.Date(day.Year(), day.Month()+1, 0, 0, 0, 0, 0, time.UTC).Day())
+	month := int64(day.Year())*12 + int64(day.Month()) - 1
+	m := int64(months)
+	cycle = month / m
+	rem := month % m
+	if rem < 0 {
+		rem += m
+		cycle--
+	}
+	part, err = money.MulDiv(minor, rem*inMonth+int64(day.Day()-1), m*inMonth, money.RoundHalfAwayFromZero)
+	return cycle, part, err
 }
 
 // OccurrencesIn returns the days on which the recurring's payments are due within the half-open

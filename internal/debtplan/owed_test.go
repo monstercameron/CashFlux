@@ -102,3 +102,58 @@ func TestOwedSkipsOverpaidAndExcludedDebts(t *testing.T) {
 		t.Errorf("from = %+v, want only legacy-owed", from)
 	}
 }
+
+func TestOwedKeepsTinyForeignDebtAndRejectsMismatchedPaymentOrBadAPR(t *testing.T) {
+	tinyRate, err := money.NewRate(1, 10000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rates := currency.Rates{
+		Base:  "USD",
+		Rates: map[string]money.Rate{"COP": tinyRate, "EUR": mustRate(t, 125, 100)},
+	}
+	tinyDebt := domain.Account{
+		ID: "tiny-cop", Name: "Tiny COP", Type: domain.TypeCreditCard, Class: domain.ClassLiability,
+		LiabilitySign: domain.LiabilityNegativeOwed, Currency: "COP",
+		OpeningBalance: money.New(-10, "COP"), MinPayment: money.New(5, "COP"),
+	}.WithRateAPR(18)
+	mismatchedMin := domain.Account{
+		ID: "mismatch", Name: "Mismatch Min", Type: domain.TypeCreditCard, Class: domain.ClassLiability,
+		LiabilitySign: domain.LiabilityNegativeOwed, Currency: "USD",
+		OpeningBalance: money.New(-500_00, "USD"), MinPayment: money.New(25_00, "EUR"),
+	}.WithRateAPR(20)
+	nanAPR := domain.Account{
+		ID: "nan-apr", Name: "NaN APR", Type: domain.TypeCreditCard, Class: domain.ClassLiability,
+		LiabilitySign: domain.LiabilityNegativeOwed, Currency: "USD",
+		OpeningBalance: money.New(-500_00, "USD"), MinPayment: money.New(25_00, "USD"),
+	}.WithRateAPR(math.NaN())
+	infAPR := domain.Account{
+		ID: "inf-apr", Name: "Inf APR", Type: domain.TypeCreditCard, Class: domain.ClassLiability,
+		LiabilitySign: domain.LiabilityNegativeOwed, Currency: "USD",
+		OpeningBalance: money.New(-500_00, "USD"), MinPayment: money.New(25_00, "USD"),
+	}.WithRateAPR(math.Inf(1))
+
+	debts, from, missing := Owed([]domain.Account{tinyDebt, mismatchedMin, nanAPR, infAPR}, nil, rates)
+	want := []Debt{
+		{ID: "tiny-cop", Name: "Tiny COP", BalanceMinor: 1, APRPct: 18, MinPaymentMinor: 1},
+	}
+	if !reflect.DeepEqual(debts, want) {
+		t.Errorf("debts = %+v, want %+v", debts, want)
+	}
+	if len(from) != 1 || from[0].ID != "tiny-cop" {
+		t.Errorf("from = %+v, want tiny-cop", from)
+	}
+	wantMissing := []string{"Mismatch Min", "NaN APR", "Inf APR"}
+	if !reflect.DeepEqual(missing, wantMissing) {
+		t.Errorf("missing = %q, want %q", missing, wantMissing)
+	}
+}
+
+func mustRate(t *testing.T, num, den int64) money.Rate {
+	t.Helper()
+	r, err := money.NewRate(num, den)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}

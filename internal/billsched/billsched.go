@@ -49,6 +49,7 @@ func IncomePerPayday(flows []domain.Recurring, rates currency.Rates, frequency s
 	if base == "" {
 		base = "USD"
 	}
+	rates.Base = base
 	var yearlyTotal, monthlyTotal int64
 	allYearly := true
 	for _, flow := range flows {
@@ -238,7 +239,7 @@ type Result struct {
 // is stepped onto the window. An unknown frequency defaults to biweekly. A zero
 // anchor yields no paydays (the caller should treat that as "not configured").
 func Paydays(anchor time.Time, freq string, from time.Time, horizonDays int) []time.Time {
-	if anchor.IsZero() || horizonDays <= 0 {
+	if anchor.IsZero() || from.IsZero() || horizonDays <= 0 {
 		return nil
 	}
 	from = midnight(from)
@@ -293,8 +294,11 @@ func stepDays(anchor time.Time, every int, from, end time.Time) []time.Time {
 	return out
 }
 
-// clampDay returns year/month at the given day, clamped to the month's length.
+// clampDay returns year/month at the given day, clamped into [1, monthLength].
 func clampDay(y int, m time.Month, day int, loc *time.Location) time.Time {
+	if day < 1 {
+		day = 1
+	}
 	last := time.Date(y, m+1, 0, 0, 0, 0, 0, loc).Day()
 	if day > last {
 		day = last
@@ -479,8 +483,9 @@ func OptimizeChecked(startLiquid int64, items []Item, paydays []time.Time, incom
 			return Result{}, fmt.Errorf("bills obligations: %w", err)
 		}
 	}
-	if horizonDays > 0 {
+	if horizonDays >= 0 {
 		from = midnight(from)
+		paydays = canonDays(paydays)
 		end := from.AddDate(0, 0, horizonDays)
 		for _, payday := range paydays {
 			if !payday.Before(from) && !payday.After(end) {
@@ -666,7 +671,7 @@ func simulate(start int64, items []Item, assign map[string]time.Time, paydays []
 	periodFor := func(t time.Time) time.Time {
 		anchor := from
 		for _, p := range sorted {
-			if !p.After(t) {
+			if !p.Before(from) && !p.After(t) {
 				anchor = p
 			}
 		}
@@ -738,6 +743,8 @@ func Project(startMinor int64, items []Item, assign map[string]time.Time,
 	if horizonDays <= 0 || from.IsZero() {
 		return Projection{}, false
 	}
+	from = midnight(from)
+	paydays = canonDays(paydays)
 	dayKey := func(t time.Time) string { return t.Format("2006-01-02") }
 	end := from.AddDate(0, 0, horizonDays)
 

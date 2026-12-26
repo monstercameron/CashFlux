@@ -39,7 +39,7 @@ const longYears = 10
 
 func (b *books) course(event domain.Event, today time.Time) (Course, error) {
 	paid := make(map[time.Time][]money.Money)
-	for id := range b.taken[event.ID] {
+	for _, id := range slices.Sorted(maps.Keys(b.taken[event.ID])) {
 		if t, ok := b.byID[id]; ok && !t.IsTransfer() {
 			day := dateutil.DayStart(t.Date)
 			paid[day] = append(paid[day], t.Amount)

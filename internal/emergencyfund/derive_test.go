@@ -104,12 +104,13 @@ func TestAnEssentialMonthIsNeverTooSmallInSilence(t *testing.T) {
 		records Records
 		want    error
 	}{
-		"bill without a rate":     {household(may...).bill("rent", pounds, domain.CadenceMonthly), currency.ErrUnknownRate},
-		"spending without a rate": {household(may...).with(may, "rent", pounds), currency.ErrUnknownRate},
-		"bills too large":         {household(may...).bill("", huge, domain.CadenceMonthly).bill("", huge, domain.CadenceMonthly), money.ErrOverflow},
-		"spending too large":      {household(may...).with(may, "rent", huge).with(may, "rent", huge), money.ErrOverflow},
-		"categories too large":    {household(may...).with(may, "rent", huge).with(may, "insurance", huge), money.ErrOverflow},
-		"three months too large":  {household(time.March).with(may, "rent", usd(-1)).bill("rent", huge, domain.CadenceMonthly), money.ErrOverflow},
+		"bill without a rate":      {household(may...).bill("rent", pounds, domain.CadenceMonthly), currency.ErrUnknownRate},
+		"spending without a rate":  {household(may...).with(may, "rent", pounds), currency.ErrUnknownRate},
+		"bills too large":          {household(may...).bill("", huge, domain.CadenceMonthly).bill("", huge, domain.CadenceMonthly), money.ErrOverflow},
+		"spending too large":       {household(may...).with(may, "rent", huge).with(may, "rent", huge), money.ErrOverflow},
+		"categories too large":     {household(may...).with(may, "rent", huge).with(may, "insurance", huge), money.ErrOverflow},
+		"three months too large":   {household(time.March).with(may, "rent", usd(-1)).bill("rent", huge, domain.CadenceMonthly), money.ErrOverflow},
+		"combined month too large": {household(may...).bill("rent", huge, domain.CadenceMonthly), money.ErrOverflow},
 	} {
 		if got, err := Derive(tt.records); !errors.Is(err, tt.want) || got != (Basis{}) {
 			t.Errorf("%s: %+v, %v, want nothing and %v", name, got, err, tt.want)

@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/counted"
+	"github.com/monstercameron/CashFlux/internal/csvsafe"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -182,11 +183,11 @@ func Group(in Input) (Summary, error) {
 		}
 	}
 	amounts := map[string]int64{}
-	from := map[string]map[string]bool{}
+	catAmounts := map[string]map[string]int64{}
 	noRate := map[string]bool{}
 	counter := counted.New(in.Transactions, in.Links, in.Rates)
 	for _, t := range in.Transactions {
-		if !dateutil.InRange(t.Date, in.From, in.To) {
+		if !t.IsExpense() || !t.CountsInReports() || t.IsBalanceCheckpoint() || !dateutil.InRange(t.Date, in.From, in.To) {
 			continue
 		}
 		entry, err := counter.Count(t)
@@ -205,11 +206,16 @@ func Group(in Input) (Summary, error) {
 				noRate[entry.Own.Currency] = true
 				continue
 			}
-			line, _ := LineOf(string(category.TaxLine), s.Year) // without a line the code is empty
-			if from[line.Code] == nil {
-				from[line.Code] = map[string]bool{}
+			if part.Value.Amount == 0 {
+				continue
 			}
-			from[line.Code][part.CategoryID] = true
+			line, _ := LineOf(string(category.TaxLine), s.Year) // without a line the code is empty
+			if catAmounts[line.Code] == nil {
+				catAmounts[line.Code] = map[string]int64{}
+			}
+			if catAmounts[line.Code][part.CategoryID], err = money.Sub(catAmounts[line.Code][part.CategoryID], part.Value.Amount); err != nil {
+				return Summary{}, fmt.Errorf("schedulec: category %q: %w", part.CategoryID, err)
+			}
 			if amounts[line.Code], err = money.Sub(amounts[line.Code], part.Value.Amount); err != nil {
 				return Summary{}, fmt.Errorf("schedulec: line %q: %w", line.Code, err)
 			}
@@ -220,18 +226,36 @@ func Group(in Input) (Summary, error) {
 		if amounts[l.Code] == 0 {
 			continue
 		}
-		s.Rows = append(s.Rows, Row{Line: l, AmountMinor: amounts[l.Code], CategoryIDs: sortedKeys(from[l.Code])})
+		s.Rows = append(s.Rows, Row{Line: l, AmountMinor: amounts[l.Code], CategoryIDs: nonZeroKeys(catAmounts[l.Code])})
 		if s.Total, err = money.Add(s.Total, amounts[l.Code]); err != nil {
 			return Summary{}, fmt.Errorf("schedulec: total: %w", err)
 		}
 	}
-	s.UnassignedMinor, s.UnassignedIDs = amounts[""], sortedKeys(from[""])
+	s.UnassignedMinor = amounts[""]
+	if s.UnassignedMinor != 0 {
+		s.UnassignedIDs = nonZeroKeys(catAmounts[""])
+	}
+	if _, err = money.Add(s.Total, s.UnassignedMinor); err != nil {
+		return Summary{}, fmt.Errorf("schedulec: deductible total: %w", err)
+	}
 	s.NoRate = sortedKeys(noRate)
 	return s, nil
 }
 
 // sortedKeys returns a set's keys in a stable order.
 func sortedKeys(m map[string]bool) []string { return slices.Sorted(maps.Keys(m)) }
+
+// nonZeroKeys returns keys with non-zero totals in a stable order.
+func nonZeroKeys(m map[string]int64) []string {
+	var keys []string
+	for k, v := range m {
+		if v != 0 {
+			keys = append(keys, k)
+		}
+	}
+	slices.Sort(keys)
+	return keys
+}
 
 // CSV renders the grouped report for a spreadsheet or a preparer.
 //
@@ -248,7 +272,7 @@ func CSV(s Summary, name func(id string) string, amount func(int64) string) []by
 		}
 		fmt.Fprintf(&b, "%s,%s,%s,%s\n",
 			csvField(r.Line.Code), csvField(r.Line.Label), csvField(amount(r.AmountMinor)),
-			csvField(strings.Join(names, "; ")))
+			csvField(csvsafe.Guard(strings.Join(names, "; "))))
 	}
 	fmt.Fprintf(&b, "%s,%s,%s,\n", csvField(""), csvField("Total"), csvField(amount(s.Total)))
 	if s.UnassignedMinor != 0 {
@@ -257,7 +281,7 @@ func CSV(s Summary, name func(id string) string, amount func(int64) string) []by
 			names = append(names, name(id))
 		}
 		fmt.Fprintf(&b, "%s,%s,%s,%s\n", csvField(""), csvField("Not assigned to a line"),
-			csvField(amount(s.UnassignedMinor)), csvField(strings.Join(names, "; ")))
+			csvField(amount(s.UnassignedMinor)), csvField(csvsafe.Guard(strings.Join(names, "; "))))
 	}
 	if len(s.NoRate) > 0 {
 		fmt.Fprintf(&b, ",%s,,%s\n", csvField("Missing: amounts without an exchange rate"), csvField(strings.Join(s.NoRate, "; ")))
@@ -267,7 +291,7 @@ func CSV(s Summary, name func(id string) string, amount func(int64) string) []by
 
 // csvField quotes a field when it contains a comma, a quote or a newline.
 func csvField(v string) string {
-	if !strings.ContainsAny(v, ",\"\n") {
+	if !strings.ContainsAny(v, ",\"\r\n") {
 		return v
 	}
 	return `"` + strings.ReplaceAll(v, `"`, `""`) + `"`

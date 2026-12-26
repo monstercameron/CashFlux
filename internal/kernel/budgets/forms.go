@@ -287,6 +287,9 @@ func (in saved) setTarget(tx *kernel.Tx, problems *kernel.Problems, b *domain.Bu
 		return nil
 	}
 	if b.LinkedGoalID != "" {
+		if t.Amount.ExceedsMax() {
+			problems.Add("targetAmount", ProblemTooLarge)
+		}
 		_, exists, err := kernel.Get(tx, kernel.Goals, b.LinkedGoalID)
 		if err == nil && !exists {
 			problems.Add("goal", ProblemGoal)
@@ -295,6 +298,8 @@ func (in saved) setTarget(tx *kernel.Tx, problems *kernel.Problems, b *domain.Bu
 	}
 	if t.Amount.Amount <= 0 || t.Amount.Currency != d.Amount.Currency {
 		problems.Add("targetAmount", ProblemTargetAmount)
+	} else if t.Amount.ExceedsMax() {
+		problems.Add("targetAmount", ProblemTooLarge)
 	}
 	if t.Kind == ByDate && b.TargetDate.IsZero() {
 		problems.Add("targetDate", ProblemTargetDate)

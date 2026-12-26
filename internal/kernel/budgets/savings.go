@@ -4,6 +4,7 @@ package budgets
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"slices"
 
@@ -104,13 +105,15 @@ func flexPlan(r kernel.Reader, household settings.Settings) (budgeting.FlexPlan,
 	return budgeting.ReadFlexPlan(raw, money.New(household.FlexBudget, household.BaseCurrency))
 }
 
-// checkAmount accepts zero and more in the given currency.
+// checkAmount accepts zero and more in the given currency, up to money.MaxMinor.
 func checkAmount(amount money.Money, currency string) error {
 	var problems kernel.Problems
 	if amount.Currency != currency {
 		problems.Add("amount", ProblemCurrency, currency)
 	} else if amount.IsNegative() {
 		problems.Add("amount", ProblemAmount)
+	} else if amount.ExceedsMax() {
+		problems.Add("amount", ProblemTooLarge)
 	}
 	return problems.Err()
 }
@@ -189,7 +192,7 @@ func (s service) SpreadSavings(ctx context.Context, spread Spread) (kernel.Recei
 			if account.MonthlySavings.Amount != seen.Amount.Amount {
 				return kernel.ErrConflict
 			}
-			if _, err := in.rates.Convert(spread.Amount, account.Currency); err != nil {
+			if _, err := in.rates.Convert(money.New(1, in.base), account.Currency); err != nil {
 				tx.Notify(NoticeLeftOut, account.Name, account.Currency)
 				refused = account.Currency
 				continue
@@ -217,13 +220,20 @@ func (in calendar) spread(tx *kernel.Tx, amount money.Money, accounts []domain.A
 	for i, account := range accounts {
 		share, err := in.rates.Convert(money.New(shares[i], amount.Currency), account.Currency)
 		if err != nil {
+			if errors.Is(err, money.ErrOverflow) {
+				return tooLarge()
+			}
 			return err
 		}
 		total, err := money.Add(account.MonthlySavings.Amount, share.Amount)
 		if err != nil {
-			return err
+			return tooLarge()
 		}
-		account.MonthlySavings = money.New(total, account.Currency)
+		next := money.New(total, account.Currency)
+		if share.ExceedsMax() || next.ExceedsMax() {
+			return tooLarge()
+		}
+		account.MonthlySavings = next
 		if err := kernel.Put(tx, kernel.Accounts, account); err != nil {
 			return err
 		}

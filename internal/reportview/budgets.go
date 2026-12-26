@@ -75,7 +75,7 @@ func BuildBudgetAdherence(budgets []domain.Budget, all budgeting.NettedLedger, b
 			failures = append(failures, fmt.Errorf("report budget %q: %w", b.ID, err))
 			continue
 		}
-		if row.Limit <= 0 {
+		if row.Limit <= 0 || (len(row.Months) == 0 && row.AnnualLimit <= 0) {
 			continue
 		}
 		out.Rows = append(out.Rows, row)
@@ -134,11 +134,12 @@ func buildBudgetAdherenceRow(b domain.Budget, all budgeting.NettedLedger, bounds
 	if err != nil {
 		return BudgetAdherenceRow{}, err
 	}
-	row.AnnualOver = max(row.AnnualSpent-row.AnnualLimit, 0)
+	if row.AnnualSpent > row.AnnualLimit {
+		row.AnnualOver = row.AnnualSpent - row.AnnualLimit
+	}
 	row.AnnualState = adherenceState(row.AnnualSpent, row.AnnualLimit)
-	row.AnnualPercent, err = money.MulDiv(row.AnnualSpent, 100, row.AnnualLimit, money.RoundTowardZero)
-	row.AnnualPercent = min(row.AnnualPercent, 100)
-	return row, err
+	row.AnnualPercent = annualPercent(row.AnnualSpent, row.AnnualLimit)
+	return row, nil
 }
 
 // BudgetVariance holds the budget-variance report for a reporting window together
@@ -266,7 +267,11 @@ func budgetPlanForWindow(b domain.Budget, from, to time.Time, rates currency.Rat
 			if err != nil {
 				return money.Zero(cur), err
 			}
-			planBase := money.New(currCum-prevCum, cur)
+			diff, err := money.Sub(currCum, prevCum)
+			if err != nil {
+				return money.Zero(cur), err
+			}
+			planBase := money.New(diff, cur)
 			spanDays := int64(dateutil.DaysBetween(span.Start, span.End))
 			if spanDays < monthDays {
 				planBase, err = planBase.MulDiv(spanDays, monthDays, money.RoundHalfAwayFromZero)
@@ -280,6 +285,21 @@ func budgetPlanForWindow(b domain.Budget, from, to time.Time, rates currency.Rat
 		}
 	}
 	return total, nil
+}
+
+// annualPercent returns the clamped whole-percent [0, 100] progress of spent
+// against a positive limit, truncated toward zero. Clamping before scaling
+// avoids int64 overflow when spent >> limit and avoids negative widths when
+// net refunds leave spent below zero.
+func annualPercent(spent, limit int64) int64 {
+	if limit <= 0 || spent <= 0 {
+		return 0
+	}
+	if spent >= limit {
+		return 100
+	}
+	pct, _ := money.MulDiv(spent, 100, limit, money.RoundTowardZero)
+	return pct
 }
 
 func adherenceState(spent, limit int64) AdherenceState {

@@ -320,13 +320,86 @@ func TestAMissingRateIsNamed(t *testing.T) {
 }
 
 func TestTooLargeAmountsAreAnError(t *testing.T) {
-	cats := []domain.Category{cat("office", true, "18"), cat("supplies", true, "22")}
+	cats := []domain.Category{cat("office", true, "18"), cat("supplies", true, "22"), cat("mystery", true, "")}
 	from, to := year2026()
 	most := spend("office", d(2026, time.March, 1), math.MaxInt64)
 	other := spend("supplies", d(2026, time.March, 1), 1)
-	for name, txns := range map[string][]domain.Transaction{"line": {most, most}, "total": {most, other}} {
+	unassigned := spend("mystery", d(2026, time.March, 1), 1)
+	for name, txns := range map[string][]domain.Transaction{
+		"line":             {most, most},
+		"total":            {most, other},
+		"total+unassigned": {most, unassigned},
+	} {
 		if s, err := Group(Input{Transactions: txns, Categories: cats, From: from, To: to, Rates: rates}); err == nil {
 			t.Errorf("%s: %+v", name, s)
 		}
+	}
+}
+
+func TestExcludedAndTransferOverflowsAreIgnored(t *testing.T) {
+	cats := []domain.Category{cat("office", true, "18")}
+	from, to := year2026()
+	excluded := domain.Transaction{ID: "ex", CategoryID: "office", Date: d(2026, time.March, 1), ExcludeFromReports: true, Amount: money.New(-math.MaxInt64, "EUR")}
+	transfer := domain.Transaction{ID: "tr", CategoryID: "office", Date: d(2026, time.March, 2), TransferAccountID: "savings", Amount: money.New(-math.MaxInt64, "EUR")}
+	income := domain.Transaction{ID: "in", CategoryID: "office", Date: d(2026, time.March, 3), Amount: money.New(math.MaxInt64, "EUR")}
+	checkpoint := domain.Transaction{ID: "cp", CategoryID: "office", Date: d(2026, time.March, 4), BalanceCheckpointAt: d(2026, time.March, 4), Amount: money.New(-math.MaxInt64, "EUR")}
+	valid := spend("office", d(2026, time.March, 5), 2_500)
+	s := group(t, []domain.Transaction{excluded, transfer, income, checkpoint, valid}, cats, from, to)
+	if s.Total != 2_500 || len(s.Rows) != 1 || s.UnassignedMinor != 0 {
+		t.Fatalf("non-expense/excluded overflow should be ignored, got %+v", s)
+	}
+}
+
+func TestFullyRefundedCategoriesAreOmittedFromCategoryIDsAndUnassignedIDs(t *testing.T) {
+	cats := []domain.Category{
+		cat("chair", true, "18"),
+		cat("pens", true, "18"),
+		cat("misc", true, ""),
+	}
+	from, to := year2026()
+	chair := spend("chair", d(2026, time.March, 1), 20_000)
+	chair.ID = "chair"
+	chairBack := domain.Transaction{ID: "chair-back", CategoryID: "chair", Date: d(2026, time.March, 5), Amount: money.New(20_000, "USD")}
+	pens := spend("pens", d(2026, time.March, 2), 1_000)
+	pens.ID = "pens"
+	misc := spend("misc", d(2026, time.March, 3), 4_000)
+	misc.ID = "misc"
+	miscBack := domain.Transaction{ID: "misc-back", CategoryID: "misc", Date: d(2026, time.March, 6), Amount: money.New(4_000, "USD")}
+	s := grouped(t, Input{
+		Transactions: []domain.Transaction{chair, chairBack, pens, misc, miscBack},
+		Categories:   cats,
+		From:         from,
+		To:           to,
+		Rates:        rates,
+		Links: []domain.TxnLink{
+			{ID: "l1", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"chair", "chair-back"}},
+			{ID: "l2", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"misc", "misc-back"}},
+		},
+	})
+	if s.Total != 1_000 || len(s.Rows) != 1 {
+		t.Fatalf("got %+v, want single row for pens (1000)", s)
+	}
+	if strings.Join(s.Rows[0].CategoryIDs, ",") != "pens" {
+		t.Errorf("row CategoryIDs = %v, want [pens] (fully refunded chair omitted)", s.Rows[0].CategoryIDs)
+	}
+	if s.UnassignedMinor != 0 || len(s.UnassignedIDs) != 0 {
+		t.Errorf("unassigned = %d / %v, want 0 / empty", s.UnassignedMinor, s.UnassignedIDs)
+	}
+}
+
+func TestCSVGuardsFormulaNamesAndQuotesCarriageReturn(t *testing.T) {
+	s := Summary{
+		Rows:            []Row{{Line: Line{Code: "18", Label: "Office expense"}, AmountMinor: 1_000, CategoryIDs: []string{"c1"}}},
+		Total:           1_000,
+		UnassignedMinor: 500,
+		UnassignedIDs:   []string{"c2"},
+	}
+	names := map[string]string{"c1": "=SUM(A1)", "c2": "line\rbreak"}
+	out := string(CSV(s, func(id string) string { return names[id] }, func(v int64) string { return fmt.Sprintf("%d", v) }))
+	if !strings.Contains(out, "'=SUM(A1)") {
+		t.Errorf("CSV did not guard formula-leading category name:\n%s", out)
+	}
+	if !strings.Contains(out, "\"line\rbreak\"") {
+		t.Errorf("CSV did not quote carriage return:\n%s", out)
 	}
 }

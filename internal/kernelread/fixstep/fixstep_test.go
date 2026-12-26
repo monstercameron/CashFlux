@@ -116,3 +116,47 @@ func TestToDoIsWhereMoneyGoes(t *testing.T) {
 		}
 	}
 }
+
+// TestInvalidAPRTreatedAsUnratedInOrder verifies that negative APRs (rejected by readRate as not
+// entered) never leak into payoff.Focus tie-breaking under either Snowball or Avalanche.
+func TestInvalidAPRTreatedAsUnratedInOrder(t *testing.T) {
+	t.Run("snowball equal balance treats negative APR identically to unset APR", func(t *testing.T) {
+		f := kerneltest.New(t)
+		f.Store.Write(t, "appkv", fixstep.PlanKey, string(fixstep.BabySteps))
+		negDebt := account("a-neg", domain.ClassLiability, domain.TypeLoan, -50000).WithRateAPR(-5)
+		nilDebt := account("b-nil", domain.ClassLiability, domain.TypeLoan, -50000)
+		realDebt := account("c-real", domain.ClassLiability, domain.TypeLoan, -50000).WithRateAPR(18)
+		kerneltest.Seed(t, f, kernel.Accounts,
+			account("checking", domain.ClassAsset, domain.TypeChecking, 10000),
+			negDebt, nilDebt, realDebt)
+		book := query(t, f, fixstep.Read)
+		var debts []fixstep.Debt
+		for _, step := range book.Steps {
+			if step.Kind == fixstep.AllDebts {
+				debts = step.Debts
+			}
+		}
+		if len(debts) != 3 || debts[0].AccountID != "c-real" || debts[1].AccountID != "a-neg" || debts[2].AccountID != "b-nil" {
+			t.Fatalf("got order %+v, want c-real, a-neg, b-nil", debts)
+		}
+	})
+
+	t.Run("avalanche unrated debts order by smallest balance even with negative APR", func(t *testing.T) {
+		f := kerneltest.New(t)
+		smallNeg := account("a-small-neg", domain.ClassLiability, domain.TypeLoan, -20000).WithRateAPR(-5)
+		largeNil := account("b-large-nil", domain.ClassLiability, domain.TypeLoan, -80000)
+		kerneltest.Seed(t, f, kernel.Accounts,
+			account("checking", domain.ClassAsset, domain.TypeChecking, 10000),
+			smallNeg, largeNil)
+		book := query(t, f, fixstep.Read)
+		var debts []fixstep.Debt
+		for _, step := range book.Steps {
+			if step.Kind == fixstep.ExpensiveDebt {
+				debts = step.Debts
+			}
+		}
+		if len(debts) != 2 || debts[0].AccountID != "a-small-neg" || debts[1].AccountID != "b-large-nil" {
+			t.Fatalf("got order %+v, want a-small-neg, b-large-nil", debts)
+		}
+	})
+}

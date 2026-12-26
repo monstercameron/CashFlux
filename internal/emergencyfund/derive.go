@@ -168,7 +168,13 @@ func Derive(r Records) (Basis, error) {
 		}
 	}
 	basis.EssentialSpendMonthlyMinor, err = money.MulDiv(beyond, 1, months, money.RoundHalfAwayFromZero)
-	return basis, err
+	if err != nil {
+		return Basis{}, err
+	}
+	if _, err = basis.EssentialMonthlyMinorChecked(); err != nil {
+		return Basis{}, fmt.Errorf("emergencyfund: essential month: %w", err)
+	}
+	return basis, nil
 }
 
 // window returns the whole months to average, and how many there are: none before the first record.

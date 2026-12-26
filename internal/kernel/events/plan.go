@@ -38,7 +38,10 @@ func (b *books) rest(planned *money.Money, net kernel.Total) (left *kernel.Total
 		return nil, 0, err
 	}
 	rest, err := whole.Sub(cost.Amount)
-	return &kernel.Total{Amount: rest, Missing: net.Missing}, max(budgeting.PercentSpent(cost.Amount, *whole), 0), err
+	if err != nil {
+		return nil, 0, err
+	}
+	return &kernel.Total{Amount: rest, Missing: net.Missing}, max(budgeting.PercentSpent(cost.Amount, *whole), 0), nil
 }
 
 // plan checks the planned amount of a form. A currency that lost its exchange rate can stay.

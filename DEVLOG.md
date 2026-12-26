@@ -1,3 +1,10 @@
+## 2026-12-26 — Wave 3B: complete 48-module Lean 4 proof coverage & 41/41 TLA+ Go linkage
+
+Completed 13 additional `Gemini Neon (High)` formal-proof slices covering every remaining financial helper and the last 2 unlinked TLA+ specifications:
+- **11 new Lean 4.37.1 proof modules (bringing total to 48/48 modules, 99/99 `lake build` jobs, 0 errors/warnings/banned tokens, 11/11 byte-exact `.tsv` vector suites):** `ReportView.lean` (58 theorems, 4 bugs fixed), `BillSched.lean` (55 theorems, 6 bugs fixed), `EmergencyFund.lean` (37 theorems, 2 overflow bugs fixed), `DebtPlan.lean` (3 FX/APR/currency bugs fixed), `Events.lean` (26 theorems, deterministic daily sort & overflow cleanup), `FixPlan.lean` (62 theorems, negative-APR unrated ranking bug fixed), `Smoothing.lean` (48 theorems, cycle-boundary overflow & mixed-TZ bugs fixed), `RoundUps.lean` (41 theorems, 6 `MinInt64`/checkpoint/mixed-currency/overflow bugs fixed), `ScheduleC.lean` (70 theorems, 6 Schedule C & cross-window refund phantom-income / CSV formula bugs fixed), `Inflation.lean` (50 theorems, sub-year deflation precision-loss & negative-year bugs fixed), and `PriceCreep.lean` (27 theorems, 3 overflow/negative-rounding bugs fixed).
+- **41/41 TLA+ specs linked to Go:** Added randomized model-walking tests for `formal/saved/Before.tla` (`internal/keep/before_model_test.go`) and `formal/offline/Update.tla` (`internal/webui/update/update_model_test.go`), uncovering and fixing a multi-window version-switch race in `internal/webui/update/update.go`.
+- **Final `money.MaxMinor` sweep:** Guarded all remaining out-of-lane commands in `internal/kernel/budgets/{amounts,savings,forms}.go` and `internal/kernel/goals/life.go` with table-driven `MaxMinor` / `MaxMinor+1` tests.
+
 ## 2026-12-26 — Wave 3: 16-slice kernel formal proofs & critical money invariants (Lean 4.37.1 + TLA+ + Go parity)
 
 Executed all 16 disjoint proof & financial-correctness slices from Specialist 15's Round 6 audit across 37 Lean 4 modules, 41 TLA+ specifications (57 good + 215 single-guard broken configs), and 62 Go packages:

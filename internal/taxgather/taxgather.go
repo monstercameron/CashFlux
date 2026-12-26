@@ -166,6 +166,9 @@ func gatherLedger(all budgeting.NettedLedger, cats []domain.Category, year int, 
 		}
 	}
 	for id, amount := range totals {
+		if amount == 0 {
+			continue
+		}
 		s.Deductible.Rows = append(s.Deductible.Rows, reports.DeductibleRow{CategoryID: id, Amount: amount})
 	}
 	sort.Slice(s.Deductible.Rows, func(i, j int) bool {

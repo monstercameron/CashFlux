@@ -350,13 +350,15 @@ func (u *Updates) takeOver(ctx context.Context) bool {
 	if done() {
 		return true
 	}
-	if whole(ctx, storePrefix+build) {
+	if build != "" && build != u.Running && whole(ctx, storePrefix+build) {
 		var err error
-		if alone := u.Alone(ctx, func() { err = choose(ctx, before, storePrefix+build) }); alone != nil || err != nil {
+		if alone := u.Alone(ctx, func() { err = choose(ctx, mine, storePrefix+build) }); alone != nil || err != nil {
 			return false
 		}
-	} else if worker != nil && worker.IsUpdateAvailable(rx.Untracked()) && isOld(ctx, build) {
+	} else if build != "" && build != u.Running && worker != nil && worker.IsUpdateAvailable(rx.Untracked()) && isOld(ctx, build) {
 		_ = worker.ApplyUpdate(ctx)
+	} else {
+		return false
 	}
 	patience := time.After(u.Patience)
 	for {
@@ -503,9 +505,27 @@ func write(ctx context.Context, store, path, text string) error {
 	return c.Put(ctx, path, cache.Entry{Status: http.StatusOK, Body: []byte(text)})
 }
 
+var errNotChosen = errors.New("update: version cannot take over")
+
 // choose gives windows another store. The one so far stays until the new version has started, as in
-// sw.js. When that one never started either, the one before it stays.
-func choose(ctx context.Context, now, store string) error {
+// sw.js. When that one never started either, the one before it stays. It refuses a version that could
+// not start or already asked the one before, and leaves a store that another window already chose.
+func choose(ctx context.Context, mine, store string) error {
+	now := chosen(ctx)
+	if now != "" && now != mine {
+		return nil
+	}
+	if store == mine || !whole(ctx, store) {
+		return errNotChosen
+	}
+	bad, _, err := read(ctx, note, badPath)
+	if err != nil || bad == store {
+		return errNotChosen
+	}
+	asked, _, err := read(ctx, note, askedPath)
+	if err != nil || asked == store {
+		return errNotChosen
+	}
 	c, err := cache.Open(ctx, note)
 	if err != nil {
 		return err

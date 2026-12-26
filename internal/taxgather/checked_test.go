@@ -144,3 +144,38 @@ func TestGatherCSVExactPreservesCurrencyDecimalsAndUntrustedLabels(t *testing.T)
 		t.Fatalf("gap with leading carriage return was not guarded and quoted: %q", string(out))
 	}
 }
+
+func TestValidateRefundsCatchesCrossWindowOverallocationAndSkipsZeroDeductibleRows(t *testing.T) {
+	start2025, end2025, _ := YearBounds(2025)
+	dec2024 := time.Date(2024, time.December, 20, 0, 0, 0, 0, time.UTC)
+	txns := []domain.Transaction{
+		{ID: "orig24", Date: dec2024, CategoryID: "ded", Amount: money.New(-10000, "USD")},
+		{ID: "ref24", Date: dec2024.AddDate(0, 0, 2), CategoryID: "ded", Amount: money.New(6000, "USD")},
+		{ID: "ref25", Date: start2025.AddDate(0, 0, 5), CategoryID: "ded", Amount: money.New(6000, "USD")},
+	}
+	links := []domain.TxnLink{
+		{ID: "l1", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"orig24", "ref24"}},
+		{ID: "l2", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"orig24", "ref25"}},
+	}
+	cats := []domain.Category{{ID: "ded", Name: "Supplies", Deductible: true}}
+	if got, err := NetIncomeWithLinks(NetIncomeInput{
+		Transactions: txns, Categories: cats, Links: links, Year: 2025, From: start2025, To: end2025,
+		Rates: currency.Rates{Base: "USD"},
+	}); err == nil || !reflect.DeepEqual(got, NetIncome{}) {
+		t.Fatalf("cross-window overallocated refund leaked phantom 2025 income: %+v / %v", got, err)
+	}
+	if got, err := GatherWithLinks(txns, cats, links, 2025, start2025, end2025, currency.Rates{Base: "USD"}); err == nil || !reflect.DeepEqual(got, Summary{}) {
+		t.Fatalf("cross-window overallocated refund was not rejected by GatherWithLinks: %+v / %v", got, err)
+	}
+
+	// A foreign deductible expense that rounds to 0 base minor units must not emit a zero-amount row.
+	tinyRates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"JPY": 0.001})}
+	tinyTxns := []domain.Transaction{{ID: "tiny", Date: start2025, CategoryID: "ded", Amount: money.New(-1, "JPY")}}
+	got, err := GatherWithLinks(tinyTxns, cats, nil, 2025, start2025, end2025, tinyRates)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Deductible.Total != 0 || len(got.Deductible.Rows) != 0 {
+		t.Fatalf("zero-converted deductible row should be omitted, got %+v", got.Deductible)
+	}
+}

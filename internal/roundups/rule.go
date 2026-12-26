@@ -13,7 +13,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/savings"
 )
 
 // RuleKey is the name the household's rule for rounding up is kept under, among the values that
@@ -70,6 +69,7 @@ func (r Rule) From(today time.Time) time.Time {
 // Starting returns the rule as it waits for purchases of a day and later. counted are those of that
 // day that do not wait.
 func (r Rule) Starting(day time.Time, counted ...string) Rule {
+	day = dateutil.CalendarDayUTC(day)
 	last := day
 	if len(counted) == 0 {
 		last = day.AddDate(0, 0, -1)
@@ -84,11 +84,12 @@ func (r Rule) Waiting(transactions []domain.Transaction, refunded func(id string
 	if !r.Enabled {
 		return nil, nil
 	}
+	today = dateutil.CalendarDayUTC(today)
 	from := r.From(today)
 	for _, t := range transactions {
 		day := dateutil.CalendarDayUTC(t.Date)
 		if day.Before(from) || day.After(today) || !t.IsExpense() || t.IsBalanceCheckpoint() ||
-			len(r.AccountIDs) > 0 && !slices.Contains(r.AccountIDs, t.AccountID) || refunded(t.ID) {
+			len(r.AccountIDs) > 0 && !slices.Contains(r.AccountIDs, t.AccountID) || (refunded != nil && refunded(t.ID)) {
 			continue
 		}
 		if day.Equal(today) {
@@ -106,10 +107,5 @@ func (r Rule) Waiting(transactions []domain.Transaction, refunded func(id string
 
 // upToWhole is what a purchase lacks to the next whole unit of its currency.
 func upToWhole(amount money.Money, units currency.Units) money.Money {
-	unit := units.Whole(amount.Currency)
-	rest := amount.Amount % unit // cannot overflow, unlike turning the sign first
-	if rest < 0 {
-		rest = -rest
-	}
-	return money.New(savings.RoundUpDelta(rest, unit), amount.Currency)
+	return money.New(Delta(amount.Amount, units.Whole(amount.Currency)), amount.Currency)
 }

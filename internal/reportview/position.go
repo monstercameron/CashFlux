@@ -113,12 +113,12 @@ func BuildPosition(accounts []domain.Account, txns []domain.Transaction, flows [
 		if err != nil {
 			return fail("annual interest", err)
 		}
-		baseEst, err := rates.Convert(money.New(yearly, bal.Currency), rates.Base)
+		baseEst, err := toBase(money.New(yearly, bal.Currency), a.Currency)
 		if err != nil {
 			return fail("annual interest conversion", err)
 		}
-		out.Debts = append(out.Debts, InterestDebt{Name: a.Name, Balance: bal, Minimum: a.MinPayment, APR: rate, AnnualInterestMinor: baseEst.Amount})
-		out.AnnualInterestMinor, err = money.Add(out.AnnualInterestMinor, baseEst.Amount)
+		out.Debts = append(out.Debts, InterestDebt{Name: a.Name, Balance: bal, Minimum: a.MinPayment, APR: rate, AnnualInterestMinor: baseEst})
+		out.AnnualInterestMinor, err = money.Add(out.AnnualInterestMinor, baseEst)
 		if err != nil {
 			return fail("annual interest total", err)
 		}

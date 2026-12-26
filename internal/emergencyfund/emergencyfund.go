@@ -11,7 +11,12 @@
 // integer minor units in a single currency (the caller converts to base first).
 package emergencyfund
 
-import "github.com/monstercameron/CashFlux/internal/money"
+import (
+	"fmt"
+	"math/bits"
+
+	"github.com/monstercameron/CashFlux/internal/money"
+)
 
 // Basis is the honest input to sizing, expressed as monthly minor-unit figures
 // in one currency. It separates the two components so the UI can explain the
@@ -70,7 +75,8 @@ func (l Level) Months() int { return int(l) }
 
 // Size derives the essential-month figure and the 3-/6-month fund targets from
 // the basis. The result is denominated in the basis currency; a zero-value
-// basis yields zero-valued money in that currency.
+// basis yields zero-valued money in that currency. New callers that may see
+// large inputs should use SizeChecked.
 func Size(b Basis) Sizing {
 	em := b.EssentialMonthlyMinor()
 	return Sizing{
@@ -78,6 +84,29 @@ func Size(b Basis) Sizing {
 		ThreeMonth:       money.New(em*int64(LevelThree), b.Currency),
 		SixMonth:         money.New(em*int64(LevelSix), b.Currency),
 	}
+}
+
+// SizeChecked derives the essential-month figure and the 3-/6-month fund targets
+// with checked int64 arithmetic, returning money.ErrOverflow if the essential
+// month or either target cannot fit in int64.
+func SizeChecked(b Basis) (Sizing, error) {
+	em, err := b.EssentialMonthlyMinorChecked()
+	if err != nil {
+		return Sizing{}, fmt.Errorf("emergencyfund: essential month: %w", err)
+	}
+	three, err := money.Mul(em, int64(LevelThree))
+	if err != nil {
+		return Sizing{}, fmt.Errorf("emergencyfund: 3-month target: %w", err)
+	}
+	six, err := money.Mul(em, int64(LevelSix))
+	if err != nil {
+		return Sizing{}, fmt.Errorf("emergencyfund: 6-month target: %w", err)
+	}
+	return Sizing{
+		EssentialMonthly: money.New(em, b.Currency),
+		ThreeMonth:       money.New(three, b.Currency),
+		SixMonth:         money.New(six, b.Currency),
+	}, nil
 }
 
 // TargetFor returns the fund target for the given horizon. An unrecognized level
@@ -99,15 +128,21 @@ func (s Sizing) TargetMinor(level Level) int64 { return s.TargetFor(level).Amoun
 // percent (in either direction). It returns false when the prior basis is
 // non-positive (nothing meaningful to compare against) so the re-suggest flag
 // only fires once there is a real, established basis to have drifted from.
+// Uses exact 128-bit unsigned arithmetic so large bases or thresholds never
+// overflow int64.
 func DriftExceeds(priorBasisMinor, derivedMinor int64, pct int) bool {
 	if priorBasisMinor <= 0 || pct < 0 {
 		return false
 	}
-	diff := derivedMinor - priorBasisMinor
-	if diff < 0 {
-		diff = -diff
+	var diff uint64
+	if derivedMinor >= priorBasisMinor {
+		diff = uint64(derivedMinor - priorBasisMinor)
+	} else {
+		diff = uint64(priorBasisMinor) - uint64(derivedMinor)
 	}
-	return diff*100 > priorBasisMinor*int64(pct)
+	lhsHi, lhsLo := bits.Mul64(diff, 100)
+	rhsHi, rhsLo := bits.Mul64(uint64(priorBasisMinor), uint64(pct))
+	return lhsHi > rhsHi || (lhsHi == rhsHi && lhsLo > rhsLo)
 }
 
 func nonNeg(v int64) int64 {

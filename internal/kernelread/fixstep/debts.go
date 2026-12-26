@@ -153,7 +153,10 @@ func (h *household) sorted(plan PlanKind, debts []owing) []owing {
 	var overdrawn, apart []owing
 	for _, debt := range debts {
 		byID[debt.AccountID] = debt
-		item := payoff.Debt{ID: debt.AccountID, Balance: debt.base, AprPercent: debt.account.RateAPROrZero()}
+		item := payoff.Debt{ID: debt.AccountID, Balance: debt.base}
+		if debt.Rate != nil {
+			item.AprPercent = debt.account.RateAPROrZero()
+		}
 		switch {
 		case debt.Overdrawn:
 			overdrawn = append(overdrawn, debt)

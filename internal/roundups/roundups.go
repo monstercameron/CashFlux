@@ -11,15 +11,46 @@
 package roundups
 
 import (
+	"fmt"
+	"math"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/savings"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/txnlinks"
 )
 
 // DollarMinor is the round-up granularity: the next whole dollar (100 cents).
 const DollarMinor int64 = 100
+
+// Delta returns the spare-change minor units needed to round the magnitude of
+// amount up to the next multiple of step. Exact multiples and non-positive
+// steps return 0. Computing the remainder before taking the magnitude avoids
+// int64 negation overflow on math.MinInt64.
+func Delta(amount, step int64) int64 {
+	if step <= 0 {
+		return 0
+	}
+	rem := amount % step
+	if rem < 0 {
+		rem = -rem
+	}
+	if rem == 0 {
+		return 0
+	}
+	return step - rem
+}
+
+// ExpenseDelta returns the spare-change minor units accrued by a signed
+// transaction amount rounded up to step. Only negative amounts (expenses)
+// accrue spare change; zero and positive amounts (income) return 0.
+func ExpenseDelta(amount, step int64) int64 {
+	if amount >= 0 {
+		return 0
+	}
+	return Delta(amount, step)
+}
 
 // Contribution is one transaction's spare-change contribution to the jar, kept
 // for the determinism/explainability rule (list the contributing txns).
@@ -62,7 +93,11 @@ func (a Accrual) MonthlyRateCents(days int) (int64, bool) {
 	if days < MinRateDays || a.TotalCents <= 0 || len(a.Contributions) < MinRateDays/10 {
 		return 0, false
 	}
-	return a.TotalCents * 30 / int64(days), true
+	rate, err := money.MulDiv(a.TotalCents, 30, int64(days), money.RoundTowardZero)
+	if err != nil {
+		return 0, false
+	}
+	return rate, true
 }
 
 // MonthsSooner is how much earlier a goal lands once the round-up rate is added
@@ -78,39 +113,57 @@ func MonthsSooner(remainingCents, monthlyCents, rateCents int64) (int, bool) {
 		return 0, false
 	}
 	before := ceilDiv(remainingCents, monthlyCents)
-	after := ceilDiv(remainingCents, monthlyCents+rateCents)
-	if before <= after {
+	var after int64
+	if combined, err := money.Add(monthlyCents, rateCents); err != nil {
+		// monthlyCents + rateCents exceeds MaxInt64 >= remainingCents, so
+		// ceil(remainingCents / (monthlyCents + rateCents)) is exactly 1.
+		after = 1
+	} else {
+		after = ceilDiv(remainingCents, combined)
+	}
+	diff := before - after
+	if diff <= 0 || diff > int64(math.MaxInt) {
 		return 0, false
 	}
-	return int(before - after), true
+	return int(diff), true
 }
 
-// ceilDiv rounds up, because a goal is not reached until the last partial month
-// has actually happened.
+// ceilDiv rounds up without overflowing int64 on a+b-1, because a goal is not
+// reached until the last incomplete month has actually happened.
 func ceilDiv(a, b int64) int64 {
-	if b <= 0 {
+	if a <= 0 || b <= 0 {
 		return 0
 	}
-	return (a + b - 1) / b
+	q, err := money.CeilDiv(a, b)
+	if err != nil {
+		return 0
+	}
+	return q
 }
 
-// Accrue computes the virtual round-up jar for the window (since, now]:
+// AccrueStep computes the virtual round-up jar for the window (since, now] at
+// rounding granularity step (in minor units):
 //
-//   - Only expenses count — income and transfers are skipped (transfers move
-//     money you already had; they are not spending).
+//   - Only expenses count — income, transfers, and balance checkpoints are skipped
+//     (transfers move money you already had; balance corrections are not spending).
 //   - Only participating accounts count. An empty participating set means "all
 //     accounts participate", the friendly default before the user narrows it.
 //   - Refund-paired transactions (XC2) are skipped on both sides: a refunded
 //     purchase should not seed the jar with spare change that was handed back.
-//   - Exact-dollar spends (round-up delta of 0) contribute nothing and are not
-//     listed — there is no spare change to accrue.
+//   - Exact multiples of step (round-up delta of 0) contribute nothing and are
+//     not listed — there is no spare change to accrue.
+//   - Returns money.ErrCurrencyMismatch if contributing expenses mix currencies,
+//     and money.ErrOverflow if the running jar total exceeds int64.
 //
 // since is exclusive and now is inclusive, so a transaction dated exactly on the
 // last sweep stamp is not double-counted by the next sweep.
-func Accrue(txns []domain.Transaction, participating map[string]bool, links []domain.TxnLink, since, now time.Time) Accrual {
+func AccrueStep(txns []domain.Transaction, step int64, participating map[string]bool, links []domain.TxnLink, since, now time.Time) (Accrual, error) {
 	out := Accrual{}
+	if step <= 0 {
+		return out, nil
+	}
 	for _, t := range txns {
-		if !t.IsExpense() {
+		if !t.IsExpense() || t.IsBalanceCheckpoint() {
 			continue
 		}
 		if len(participating) > 0 && !participating[t.AccountID] {
@@ -122,18 +175,70 @@ func Accrue(txns []domain.Transaction, participating map[string]bool, links []do
 		if _, paired := txnlinks.PairOf(t.ID, links); paired {
 			continue
 		}
-		spend := t.Amount.Amount
-		if spend < 0 {
-			spend = -spend
-		}
-		delta := savings.RoundUpDelta(spend, DollarMinor)
+		delta := Delta(t.Amount.Amount, step)
 		if delta <= 0 {
 			continue
 		}
+		cur := strings.ToUpper(strings.TrimSpace(t.Amount.Currency))
 		if out.Currency == "" {
-			out.Currency = t.Amount.Currency
+			out.Currency = cur
+		} else if cur != "" && out.Currency != cur {
+			return Accrual{}, fmt.Errorf("roundups: %w: %q vs %q", money.ErrCurrencyMismatch, out.Currency, cur)
 		}
-		out.TotalCents += delta
+		next, err := money.Add(out.TotalCents, delta)
+		if err != nil {
+			return Accrual{}, fmt.Errorf("roundups: total: %w", err)
+		}
+		spend, err := money.Abs(t.Amount.Amount)
+		if err != nil {
+			spend = math.MaxInt64
+		}
+		out.TotalCents = next
+		out.Contributions = append(out.Contributions, Contribution{
+			TxnID: t.ID, Payee: t.Payee, Date: t.Date,
+			SpendCents: spend, RoundCents: delta,
+		})
+	}
+	return out, nil
+}
+
+// Accrue computes the virtual round-up jar for the window (since, now] using
+// DollarMinor (100 minor units). Expenses in currencies other than the first
+// contributing currency are skipped rather than added across currencies.
+func Accrue(txns []domain.Transaction, participating map[string]bool, links []domain.TxnLink, since, now time.Time) Accrual {
+	out := Accrual{}
+	for _, t := range txns {
+		if !t.IsExpense() || t.IsBalanceCheckpoint() {
+			continue
+		}
+		if len(participating) > 0 && !participating[t.AccountID] {
+			continue
+		}
+		if !t.Date.After(since) || t.Date.After(now) {
+			continue
+		}
+		if _, paired := txnlinks.PairOf(t.ID, links); paired {
+			continue
+		}
+		delta := Delta(t.Amount.Amount, DollarMinor)
+		if delta <= 0 {
+			continue
+		}
+		cur := strings.ToUpper(strings.TrimSpace(t.Amount.Currency))
+		if out.Currency == "" {
+			out.Currency = cur
+		} else if cur != "" && out.Currency != cur {
+			continue
+		}
+		next, err := money.Add(out.TotalCents, delta)
+		if err != nil {
+			break
+		}
+		spend, err := money.Abs(t.Amount.Amount)
+		if err != nil {
+			spend = math.MaxInt64
+		}
+		out.TotalCents = next
 		out.Contributions = append(out.Contributions, Contribution{
 			TxnID: t.ID, Payee: t.Payee, Date: t.Date,
 			SpendCents: spend, RoundCents: delta,

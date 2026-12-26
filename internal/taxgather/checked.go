@@ -41,6 +41,47 @@ func validateRefunds(txns []domain.Transaction, links []domain.TxnLink, start, e
 	for _, t := range txns {
 		byID[t.ID] = t
 	}
+	inWindow := func(t domain.Transaction) bool {
+		return t.CountsInReports() && dateutil.InRange(t.Date, start, end)
+	}
+	// Collect every transaction connected by refund links to an in-window transaction
+	// so cross-window overallocations on a shared purchase cannot silently spill
+	// excess refund into the requested tax period as phantom income.
+	touched := map[string]bool{}
+	for _, l := range links {
+		if l.Kind != domain.TxnLinkRefundPair || len(l.TxnIDs) != 2 {
+			continue
+		}
+		original, hasOriginal := byID[l.TxnIDs[0]]
+		refund, hasRefund := byID[l.TxnIDs[1]]
+		if !hasOriginal || !hasRefund {
+			continue
+		}
+		if inWindow(original) || inWindow(refund) {
+			touched[original.ID] = true
+			touched[refund.ID] = true
+		}
+	}
+	for changed := true; changed; {
+		changed = false
+		for _, l := range links {
+			if l.Kind != domain.TxnLinkRefundPair || len(l.TxnIDs) != 2 {
+				continue
+			}
+			a, b := l.TxnIDs[0], l.TxnIDs[1]
+			if _, hasA := byID[a]; !hasA {
+				continue
+			}
+			if _, hasB := byID[b]; !hasB {
+				continue
+			}
+			if touched[a] && !touched[b] {
+				touched[b], changed = true, true
+			} else if touched[b] && !touched[a] {
+				touched[a], changed = true, true
+			}
+		}
+	}
 	originalNets, refundNets := map[string]int64{}, map[string]int64{}
 	for _, l := range links {
 		if l.Kind != domain.TxnLinkRefundPair || len(l.TxnIDs) != 2 {
@@ -51,7 +92,7 @@ func validateRefunds(txns []domain.Transaction, links []domain.TxnLink, start, e
 		if !hasOriginal || !hasRefund {
 			continue // canonical netting ignores unresolved references
 		}
-		if !(original.CountsInReports() && dateutil.InRange(original.Date, start, end)) && !(refund.CountsInReports() && dateutil.InRange(refund.Date, start, end)) {
+		if !touched[original.ID] && !touched[refund.ID] {
 			continue
 		}
 		// Preserve canonical cross-currency/legacy link policy: incompatible
