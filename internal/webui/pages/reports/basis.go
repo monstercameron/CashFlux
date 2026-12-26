@@ -119,7 +119,7 @@ func howCounted(ctx context.Context, p reports.Page) []design.Sentence {
 	}
 	days := func(span reports.Span) design.Part {
 		var never time.Time // no day is near it, so each is written with its year
-		return design.Word("days", i18n.T(ctx, "web.reports.time.days", i18n.Str("from", design.Day(ctx, span.From, never)), i18n.Str("to", design.Day(ctx, span.To, never))))
+		return design.Word("days", i18n.T(ctx, "web.reports.time.days", i18n.Str("from", design.DayAlone(ctx, span.From, never)), i18n.Str("to", design.DayAlone(ctx, span.To, never))))
 	}
 	out := []design.Sentence{design.Say("web.reports.basis.from", days(p.Span))}
 	if p.Before != nil {

@@ -180,6 +180,16 @@ var flowCopy = map[string]string{
 	"web.studio.flow.step.one":      "The next 1",
 	"web.studio.flow.field.figures": "A figure can stand in it, in double braces, such as {example}.",
 
+	"web.studio.flow.token.txn_amount":        "[Signed amount]",
+	"web.studio.flow.token.txn_abs":           "[Amount]",
+	"web.studio.flow.token.txn_payee_typical": "[Usual amount]",
+	"web.studio.flow.token.txn_vs_typical":    "[Ratio vs. usual]",
+	"web.studio.flow.token.txn_payee":         "[Payee]",
+	"web.studio.flow.token.txn_desc":          "[Description]",
+	"web.studio.flow.token.txn_tags":          "[Tags]",
+	"web.studio.flow.token.txn_account":       "[Account]",
+	"web.studio.flow.token.txn_category":      "[Category]",
+
 	"web.studio.flow.kind.createTask":     "Add a to-do",
 	"web.studio.flow.kind.notify":         "Tell me",
 	"web.studio.flow.kind.transfer":       "Move money",

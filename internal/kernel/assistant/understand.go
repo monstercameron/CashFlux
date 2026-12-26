@@ -60,11 +60,14 @@ type known struct {
 	units     currency.Units
 }
 
-// words that say nothing about what is asked.
+// words that say nothing about what is asked (English and Spanish).
 var fillers = wordSet(`a about account all already am an and any anything are at been can could current currently did do does
 	doing for from get got had has have having hello hey hi how i in is it its just left let give look looks many me money much my now
 	of on or our out over please right see show so tell that the their there these this to total totally up us was we were what
-	whats when which with you your far right`)
+	whats when which with you your far right
+	el la los las un una unos unas de del al en con por para sobre mi mis nuestro nuestra nuestros nuestras qué que cuál cuáles
+	cuánto cuánta cuántos cuántas cómo como cuándo cuando dónde donde hay es son está están tengo tenemos puedo podemos quiero
+	queremos nos te le les se lo y o pero más mas menos ya ahora favor dime muestra ver muéstrame muestrame`)
 
 // some of them change what is asked in one topic and are not left out there.
 var telling = map[topic]map[string]bool{
@@ -90,31 +93,31 @@ var topics = []struct {
 	// more are words that belong to the topic and may be there as well.
 	more map[string]bool
 }{
-	{onSpendable, []string{"can spend", "safe spend", "free spend", "left spend", "available spend"}, wordSet("safely freely still more")},
+	{onSpendable, []string{"can spend", "safe spend", "free spend", "left spend", "available spend", "puedo gastar", "podemos gastar", "disponible gastar", "libre gastar", "queda gastar", "gastar seguro"}, wordSet("safely freely still more")},
 	{onLargest, pairs("largest biggest highest", "purchase payment expense"), wordSet("single")},
 	{onLargest, []string{"most expensive purchase"}, nil},
 	{onMost, []string{"spend most", "spent most"}, wordSet("category")},
 	{onLatest, pairs("latest recent last", "transactions"), wordSet("most few")},
 	{onBought, pairs("latest recent", "purchases payments expenses spending"), wordSet("most few")},
 	{onBought, append(pairs("last", "purchases payments expenses"), "did buy", "have bought"), wordSet("few recently lately")},
-	{onSpent, []string{"spend", "spent", "spending"}, wordSet("did")},
-	{onHealth, []string{"health score", "financial health", "healthy finances", "doing financially"}, wordSet("financial finances")},
-	{onFindings, []string{"unusual", "strange", "odd", "weird", "suspicious"}, wordSet("seem seems payments things something")},
-	{onSubscriptions, []string{"subscriptions", "subscription", "subscribed"}, wordSet("cost costs pay paying month monthly per each every")},
-	{onTasks, []string{"todo", "todos", "tasks", "task"}, wordSet("open list still")},
-	{onWorth, []string{"net worth", "networth", "assets", "financial position"}, wordSet("household overall")},
-	{onBudgets, []string{"budget", "budgets"}, wordSet("going still go status update")},
-	{onGoals, []string{"goal", "goals", "close"}, wordSet("progress saved savings reach reaching going go target status update close")},
-	{onBills, []string{"bills", "bill", "due"}, wordSet("next coming upcoming pay payment payments still due soon")},
+	{onSpent, []string{"spend", "spent", "spending", "gasté", "gaste", "gastamos", "gasto", "gastos", "gastado", "gastando"}, wordSet("did")},
+	{onHealth, []string{"health score", "financial health", "healthy finances", "doing financially", "salud financiera", "finanzas saludables", "salud"}, wordSet("financial finances puntuación puntuacion financiera va está esta")},
+	{onFindings, []string{"unusual", "strange", "odd", "weird", "suspicious", "inusual", "inusuales", "raro", "raros", "extraño", "extrano", "sospechoso", "sospechosos"}, wordSet("seem seems payments things something algo parece parecen cosas")},
+	{onSubscriptions, []string{"subscriptions", "subscription", "subscribed", "suscripciones", "suscripción", "suscripcion"}, wordSet("cost costs pay paying month monthly per each every cuestan cuesta mes mensual pagar")},
+	{onBills, []string{"bills", "bill", "due", "facturas", "factura", "vencen", "vence", "recibos", "recibo"}, wordSet("next coming upcoming pay payment payments still due soon vencen vence próximas proximas pendientes pagar pago pagos pronto todavía todavia")},
+	{onTasks, []string{"todo", "todos", "tasks", "task", "pendientes", "pendiente", "tareas", "tarea"}, wordSet("open list still lista abiertos abiertas pendientes pendiente tareas tarea")},
+	{onWorth, []string{"net worth", "networth", "assets", "financial position", "patrimonio neto", "patrimonio", "activos"}, wordSet("household overall hogar total neto")},
+	{onBudgets, []string{"budget", "budgets", "presupuesto", "presupuestos"}, wordSet("going still go status update van va estado quedan queda")},
+	{onGoals, []string{"goal", "goals", "close", "meta", "metas", "objetivo", "objetivos"}, wordSet("progress saved savings reach reaching going go target status update close ahorro ahorros ahorrado progreso falta faltan van va")},
 	// What is left for a category, or of everything.
 	{onSpendable, []string{"left"}, wordSet("still more")},
-	{onAccounts, []string{"balance", "balances", "cash", "have", "owe", "account"}, wordSet("bank household")},
+	{onAccounts, []string{"balance", "balances", "cash", "have", "owe", "account", "saldo", "saldos", "efectivo", "cuentas", "cuenta", "debo", "debemos"}, wordSet("bank household banco hogar total cuentas cuenta")},
 }
 
 // understand reads a question. Without a topic the device cannot answer it.
 func understand(text string, k known) asks {
 	words := split(text)
-	if slices.Contains(words, "afford") || spendsPrice(words, k) {
+	if slices.Contains(words, "afford") || slices.Contains(words, "permitirme") || slices.Contains(words, "permitirnos") || spendsPrice(words, k) {
 		return afford(words, k)
 	}
 	out := asks{}
@@ -139,13 +142,20 @@ func understand(text string, k known) asks {
 	return asks{}
 }
 
-// spendsPrice says whether a question asks "can I spend $200", which is about that price and not about
-// how much there is to spend.
+// spendsPrice says whether a question asks "can I spend $200" (or Spanish "puedo comprar una bici de $300"),
+// which is about that price and not about how much there is to spend.
 func spendsPrice(words []string, k known) bool {
-	if len(words) < 4 || words[0] != "can" && words[0] != "could" || words[1] != "i" && words[1] != "we" || words[2] != "spend" {
+	var rest []string
+	switch {
+	case len(words) >= 4 && (words[0] == "can" || words[0] == "could") && (words[1] == "i" || words[1] == "we") && words[2] == "spend":
+		rest = words[3:]
+	case len(words) >= 3 && (words[0] == "puedo" || words[0] == "podemos" || words[0] == "podría" || words[0] == "podria") &&
+		(words[1] == "comprar" || words[1] == "pagar" || words[1] == "gastar"):
+		rest = words[2:]
+	default:
 		return false
 	}
-	return slices.ContainsFunc(words[3:], func(word string) bool {
+	return slices.ContainsFunc(rest, func(word string) bool {
 		_, _, is := k.priceAt([]string{word})
 		return is
 	})
@@ -206,10 +216,18 @@ func takeTopic(words []string, lines []string) ([]string, bool) {
 }
 
 var months = []string{"january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"}
+var esMonths = []string{"enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"}
+var esShortMonths = []string{"ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"}
 
 func monthOf(word string) (time.Month, bool) {
+	if word == "setiembre" {
+		return time.September, true
+	}
 	for i, name := range months {
 		if word == name || len(word) >= 3 && word != "may" && (word == name[:3] || word == "sept" && i == 8) {
+			return time.Month(i + 1), true
+		}
+		if word == esMonths[i] || word != "may" && word == esShortMonths[i] {
 			return time.Month(i + 1), true
 		}
 	}
@@ -246,61 +264,87 @@ func daysAt(words []string, k known) (lookback.Period, int) {
 	week := lookback.Period{From: dateutil.WeekStart(k.today, k.weekStart)}
 	week.To = week.From.AddDate(0, 0, 6)
 	switch at(0) {
-	case "today":
+	case "today", "hoy":
 		return one(k.today), 1
-	case "yesterday":
+	case "yesterday", "ayer":
 		return one(k.today.AddDate(0, 0, -1)), 1
-	case "this":
+	case "this", "este", "esta":
 		switch at(1) {
-		case "week":
+		case "week", "semana":
 			return week, 2
-		case "month":
+		case "month", "mes":
 			return lookback.Month(k.today), 2
-		case "year":
+		case "year", "año", "ano":
 			return lookback.Year(k.today.Year()), 2
 		}
-	case "last", "previous", "past", "next":
+	case "last", "previous", "past", "next", "último", "ultimo", "última", "ultima", "últimos", "ultimos", "próximo", "proximo", "próxima", "proxima", "próximos", "proximos":
 		return nearDays(at(0), at(1), at(2), week, k.today)
-	case "in", "during", "for":
-		month, is := monthOf(at(1))
-		if !is {
-			return lookback.Period{}, 0
+	case "el", "la":
+		if p, n := spanishPastUnit(at(1), at(2), week, k.today); n > 0 {
+			return p, n + 1
 		}
-		year, count := k.today.Year(), 2
-		if n, err := strconv.Atoi(at(2)); err == nil && n >= 1900 && n <= 2200 {
-			year, count = n, 3
-		} else if month > k.today.Month() {
-			year--
-		}
-		return lookback.Month(time.Date(year, month, 1, 0, 0, 0, 0, time.UTC)), count
+	case "semana", "mes", "año", "ano":
+		return spanishPastUnit(at(0), at(1), week, k.today)
+	case "in", "during", "for", "en", "durante", "para":
+		return monthSpan(at(1), at(2), k.today)
 	}
 	return lookback.Period{}, 0
 }
 
-// nearDays reads "last month", "past 30 days" and "next 7 days".
+func spanishPastUnit(unit, mod string, week lookback.Period, today time.Time) (lookback.Period, int) {
+	switch mod {
+	case "pasado", "pasada":
+		switch unit {
+		case "semana":
+			return lookback.Period{From: week.From.AddDate(0, 0, -7), To: week.To.AddDate(0, 0, -7)}, 2
+		case "mes":
+			return lookback.Month(dateutil.AddMonths(dateutil.MonthStart(today), -1)), 2
+		case "año", "ano":
+			return lookback.Year(today.Year() - 1), 2
+		}
+	}
+	return lookback.Period{}, 0
+}
+
+func monthSpan(name, yearWord string, today time.Time) (lookback.Period, int) {
+	month, is := monthOf(name)
+	if !is {
+		return lookback.Period{}, 0
+	}
+	year, count := today.Year(), 2
+	if n, err := strconv.Atoi(yearWord); err == nil && n >= 1900 && n <= 2200 {
+		year, count = n, 3
+	} else if month > today.Month() {
+		year--
+	}
+	return lookback.Month(time.Date(year, month, 1, 0, 0, 0, 0, time.UTC)), count
+}
+
+// nearDays reads "last month", "past 30 days", "next 7 days" and their Spanish forms.
 func nearDays(way, count, unit string, week lookback.Period, today time.Time) (lookback.Period, int) {
+	forward := way == "next" || way == "próximo" || way == "proximo" || way == "próxima" || way == "proxima" || way == "próximos" || way == "proximos"
 	if n, err := strconv.Atoi(count); err == nil && n > 0 && n <= 3660 {
-		if unit != "days" && unit != "day" {
+		if unit != "days" && unit != "day" && unit != "días" && unit != "dias" && unit != "día" && unit != "dia" {
 			return lookback.Period{}, 0
 		}
-		if way == "next" {
+		if forward {
 			return lookback.Period{From: today, To: today.AddDate(0, 0, n)}, 3
 		}
 		return lookback.Period{From: today.AddDate(0, 0, 1-n), To: today}, 3
 	}
-	if way == "past" {
+	if way == "past" || way == "últimos" || way == "ultimos" || way == "próximos" || way == "proximos" {
 		return lookback.Period{}, 0
 	}
 	step := -1
-	if way == "next" {
+	if forward {
 		step = 1
 	}
 	switch count {
-	case "week":
+	case "week", "semana":
 		return lookback.Period{From: week.From.AddDate(0, 0, 7*step), To: week.To.AddDate(0, 0, 7*step)}, 2
-	case "month":
+	case "month", "mes":
 		return lookback.Month(dateutil.AddMonths(dateutil.MonthStart(today), step)), 2
-	case "year":
+	case "year", "año", "ano":
 		return lookback.Year(today.Year() + step), 2
 	}
 	return lookback.Period{}, 0
@@ -324,7 +368,8 @@ func afford(words []string, k known) asks {
 			out.month, out.timed, i = month, true, i+taken-1
 			continue
 		}
-		if word == "afford" || word == "buy" || word == "spend" || fillers[word] && !telling[onAfford][word] {
+		if word == "afford" || word == "buy" || word == "spend" || word == "permitirme" || word == "permitirnos" ||
+			word == "comprar" || word == "pagar" || word == "gastar" || fillers[word] && !telling[onAfford][word] {
 			continue
 		}
 		if price, taken, is := k.priceAt(words[i:]); is && out.price.Currency == "" {
@@ -352,16 +397,18 @@ func payMonth(words []string, today time.Time) (time.Time, int) {
 		return ""
 	}
 	switch {
-	case at(0) == "today" || at(0) == "now":
+	case at(0) == "today" || at(0) == "now" || at(0) == "hoy" || at(0) == "ahora":
 		return time.Time{}, 1
-	case at(0) == "this" && at(1) == "month":
+	case (at(0) == "this" || at(0) == "este") && (at(1) == "month" || at(1) == "mes"):
 		return time.Time{}, 2
-	case at(0) == "next" && at(1) == "month":
+	case (at(0) == "next" || at(0) == "próximo" || at(0) == "proximo") && (at(1) == "month" || at(1) == "mes"):
 		return dateutil.AddMonths(this, 1), 2
-	case at(0) != "in" && at(0) != "by":
+	case at(0) == "el" && (at(1) == "próximo" || at(1) == "proximo") && at(2) == "mes":
+		return dateutil.AddMonths(this, 1), 3
+	case at(0) != "in" && at(0) != "by" && at(0) != "en" && at(0) != "para":
 		return time.Time{}, 0
 	}
-	if n, err := strconv.Atoi(at(1)); err == nil && n > 0 && n <= 24 && (at(2) == "month" || at(2) == "months") {
+	if n, err := strconv.Atoi(at(1)); err == nil && n > 0 && n <= 24 && (at(2) == "month" || at(2) == "months" || at(2) == "mes" || at(2) == "meses") {
 		return dateutil.AddMonths(this, n), 3
 	}
 	month, is := monthOf(at(1))
@@ -393,7 +440,7 @@ func (k known) priceAt(words []string) (money.Money, int, bool) {
 		word = strings.TrimPrefix(word, symbol)
 	case strings.HasSuffix(word, symbol):
 		word = strings.TrimSuffix(word, symbol)
-	case len(words) > 1 && (words[1] == strings.ToLower(base) || base == "USD" && (words[1] == "dollars" || words[1] == "bucks") || base == "EUR" && words[1] == "euros"):
+	case len(words) > 1 && (words[1] == strings.ToLower(base) || base == "USD" && (words[1] == "dollars" || words[1] == "bucks" || words[1] == "dólares" || words[1] == "dolares") || base == "EUR" && words[1] == "euros"):
 		taken = 2
 	}
 	if thousands.MatchString(word) {

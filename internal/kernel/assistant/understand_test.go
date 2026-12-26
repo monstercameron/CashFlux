@@ -154,3 +154,48 @@ func TestSuggestionsThatNeedTheService(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 }
+
+func TestUnderstandingSpanish(t *testing.T) {
+	days := func(a, b time.Time) lookback.Period { return lookback.Period{From: a, To: b} }
+	for text, want := range map[string]struct {
+		topic topic
+		words []string
+		days  lookback.Period
+	}{
+		"¿Qué facturas vencen?":             {topic: onBills},
+		"¿Qué facturas pendientes tengo?":   {topic: onBills},
+		"¿Cuánto puedo gastar?":             {topic: onSpendable},
+		"¿Cuánto gastamos este mes?":        {onSpent, nil, days(day(3, 1), day(3, 31))},
+		"¿Cuánto gasté ayer?":               {onSpent, nil, days(day(3, 17), day(3, 17))},
+		"¿Cuánto gastamos el mes pasado?":   {onSpent, nil, days(day(2, 1), day(2, 28))},
+		"¿Cuánto gastamos en enero?":        {onSpent, nil, days(day(1, 1), day(1, 31))},
+		"¿Cómo van mis presupuestos?":       {topic: onBudgets},
+		"¿Cuál es mi patrimonio neto?":      {topic: onWorth},
+		"¿Qué suscripciones tengo?":         {topic: onSubscriptions},
+		"¿Cómo va mi salud financiera?":     {topic: onHealth},
+		"¿Qué tareas pendientes tengo?":     {topic: onTasks},
+		"¿Hay algo inusual?":                {topic: onFindings},
+		"¿Cómo van mis metas?":              {topic: onGoals},
+		"¿Cuál es el saldo de mis cuentas?": {topic: onAccounts},
+	} {
+		got := understand(text, wednesday)
+		if got.topic != want.topic || !slices.Equal(got.words, want.words) || got.days != want.days || got.timed != (want.days != lookback.Period{}) {
+			t.Errorf("%q: got %+v, want topic=%q words=%v days=%+v", text, got, want.topic, want.words, want.days)
+		}
+	}
+	for text, want := range map[string]struct {
+		price int64
+		month time.Time
+	}{
+		"¿Puedo comprar una bici de $300?":                {30000, time.Time{}},
+		"¿Podemos pagar 300 dólares el próximo mes?":      {30000, day(4, 1)},
+		"¿Puedo comprar una bici de $300 para diciembre?": {30000, day(12, 1)},
+		"¿Puedo gastar $200 hoy?":                         {20000, time.Time{}},
+		"¿Podemos permitirnos un sofá de $900?":           {90000, time.Time{}},
+	} {
+		got := understand(text, wednesday)
+		if got.topic != onAfford || got.price.Amount != want.price || !got.month.Equal(want.month) {
+			t.Errorf("%q: got %+v, want price=%d month=%v", text, got, want.price, want.month)
+		}
+	}
+}

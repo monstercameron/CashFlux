@@ -112,7 +112,7 @@ func TestLanguagesSayEverything(t *testing.T) {
 // said are the codes of the kernel that have words, from its source. They are the keys of internal/i18n.
 func said(t *testing.T) []string {
 	t.Helper()
-	code, lead, english := regexp.MustCompile(`"([a-z]+(?:\.[a-zA-Z0-9]+)+)"`), regexp.MustCompile(`leadText\("([^"]+)"`), words.DefaultBundle()
+	code, lead, english := regexp.MustCompile(`"([a-z]+(?:\.[a-zA-Z0-9_]+)+)"`), regexp.MustCompile(`leadText\("([^"]+)"`), words.DefaultBundle()
 	var out []string
 	for _, pattern := range []string{"../kernel/*.go", "../kernel/*/*.go", "../kernelcopy/*.go", "../notifyfeed/*.go", "../routines/*.go"} {
 		files, err := filepath.Glob(pattern)
@@ -142,10 +142,15 @@ func said(t *testing.T) []string {
 			}
 		}
 	}
-	// Those of the kernel and routines are put together from parts in some places.
+	// Those of the kernel, routines, studio figures/labels, workflows figures, pricecreep and wfpreset
+	// are put together from parts in some places.
+	prefixes := []string{"kernel.", "routines.", "studio.figure.", "studio.below.", "studio.column.", "studio.notice.", "workflows.figure.", "pricecreep.", "wfpreset."}
 	for _, key := range english.MissingKeys("") {
-		if strings.HasPrefix(key, "kernel.") || strings.HasPrefix(key, "routines.") {
-			out = append(out, key)
+		for _, p := range prefixes {
+			if strings.HasPrefix(key, p) {
+				out = append(out, key)
+				break
+			}
 		}
 	}
 	slices.Sort(out)
@@ -192,5 +197,51 @@ func TestLanguagesCanBeChosen(t *testing.T) {
 	}
 	if have := language.Tags(); !slices.Equal(offered, have) {
 		t.Errorf("Settings offers %v, and there are texts for %v", offered, have)
+	}
+}
+
+var doubledSpanish = regexp.MustCompile(`(?i)(?:^|[\s«"(])(a el |de el |del el |(el|al) \{(day|from|to|until|paid)\}|del \{(from|to|until|paid)\})`)
+
+// Spanish page and kernel texts must not double articles ("a el", "de el", "el {day}", etc.).
+// Ranges using "Del {from} al {to}" and facts using "Al final del {day}" / "a partir del {day}"
+// receive design.DayAlone from their Go callers.
+func TestSpanishNoDoubledArticles(t *testing.T) {
+	texts, err := language.Read("es")
+	if err != nil {
+		t.Fatal(err)
+	}
+	allow := map[string]bool{
+		"web.dashboard.view.days.range":         true,
+		"web.assistant.fact.say.outOf":          true,
+		"web.assistant.fact.say.budgetWas":      true,
+		"web.assistant.fact.say.budgetWasMet":   true,
+		"web.assistant.fact.say.budgetWasOver":  true,
+		"web.assistant.fact.say.budgetWasShort": true,
+		"web.assistant.fact.say.noHealth":       true,
+	}
+	check := func(key, text string) {
+		if allow[key] {
+			return
+		}
+		if m := doubledSpanish.FindString(text); m != "" {
+			t.Errorf("es %s has doubled-article risk %q in %q", key, m, text)
+		}
+	}
+	for key, text := range texts.Messages {
+		check(key, text)
+	}
+	for key, forms := range texts.Plurals {
+		for form, text := range forms {
+			check(key+"["+form+"]", text)
+		}
+	}
+	for key, text := range texts.Kernel {
+		check(key, text)
+	}
+	if got := texts.Messages["web.studio.width.small"]; got != "Un cuarto" {
+		t.Errorf("web.studio.width.small = %q, want %q", got, "Un cuarto")
+	}
+	if got := texts.Messages["web.assistant.send.serviceFallback"]; strings.HasPrefix(strings.ToLower(got), "el ") {
+		t.Errorf("web.assistant.send.serviceFallback = %q would produce %q after 'a'", got, "a "+got)
 	}
 }

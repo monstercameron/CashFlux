@@ -49,9 +49,32 @@ func flowSteps(ctx context.Context, draft workflows.Draft, names map[string]stri
 		steps = append(steps, widgets.FlowStep{Kind: widgets.FlowCondition, Label: kit.Lit(only)})
 	}
 	for _, action := range draft.Actions {
-		steps = append(steps, widgets.FlowStep{Label: kit.Lit(actionText(ctx, action, names)), Detail: kit.Lit(action.Notes)})
+		label := previewTokens(ctx, actionText(ctx, action, names))
+		detail := previewTokens(ctx, action.Notes)
+		steps = append(steps, widgets.FlowStep{Label: kit.Lit(label), Detail: kit.Lit(detail)})
 	}
 	return widgets.FlowSteps(ctx, widgets.FlowStepsOpts{Label: kit.Msg("web.studio.flow.does"), Steps: steps})
+}
+
+// txnTokenKeys maps workflow template tokens to localized placeholder names for read-only previews.
+var txnTokenKeys = []string{
+	"txn_payee_typical", "txn_vs_typical", "txn_amount", "txn_abs",
+	"txn_payee", "txn_desc", "txn_tags", "txn_account", "txn_category",
+}
+
+// previewTokens replaces raw {{txn_*}} template tokens with localized human-readable placeholders
+// so workflow previews read cleanly without altering the saved workflow template syntax.
+func previewTokens(ctx context.Context, text string) string {
+	if !strings.Contains(text, "{{txn_") {
+		return text
+	}
+	for _, token := range txnTokenKeys {
+		raw := "{{" + token + "}}"
+		if strings.Contains(text, raw) {
+			text = strings.ReplaceAll(text, raw, i18n.T(ctx, "web.studio.flow.token."+token))
+		}
+	}
+	return text
 }
 
 // onlyText is the condition in words, or the formula it is written as.

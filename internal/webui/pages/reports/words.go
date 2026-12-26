@@ -106,7 +106,7 @@ func when(ctx context.Context, p reports.Page) string {
 		}
 		return i18n.T(ctx, key, i18n.Str("name", name))
 	}
-	from, to := i18n.Str("from", design.Day(ctx, span.From, p.Today)), i18n.Str("to", design.Day(ctx, span.To, p.Today))
+	from := i18n.Str("from", design.Day(ctx, span.From, p.Today))
 	switch {
 	case span.Time.Kind == reports.Months:
 		return plural(ctx, "web.reports.when.months", span.Time.Months)
@@ -115,7 +115,7 @@ func when(ctx context.Context, p reports.Page) string {
 	case span.Days == 1:
 		return i18n.T(ctx, "web.reports.when.day", from)
 	}
-	return i18n.T(ctx, "web.reports.when.days", from, to)
+	return i18n.T(ctx, "web.reports.when.days", i18n.Str("from", design.DayAlone(ctx, span.From, p.Today)), i18n.Str("to", design.DayAlone(ctx, span.To, p.Today)))
 }
 
 // than says what a figure is compared with, to go behind "more than".

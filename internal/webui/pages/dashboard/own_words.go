@@ -58,17 +58,20 @@ func daysOf(ctx context.Context, a transactions.Answer, today time.Time) *design
 	if to.IsZero() {
 		to = today
 	}
-	name := func(day time.Time) string {
+	name := func(day time.Time, alone bool) string {
 		if from.Year() != to.Year() && !from.IsZero() {
-			return day.Format("Jan 2, 2006")
+			return design.DateText(day, design.DayFull)
+		}
+		if alone {
+			return design.DayAlone(ctx, day, today)
 		}
 		return design.Day(ctx, day, today)
 	}
-	month := from.Format("January")
+	month := design.DateText(from, design.MonthName)
 	if from.Year() != today.Year() {
 		month = design.Month(from)
 	}
-	key := "all"
+	key, isRange := "all", false
 	switch {
 	case a.Span == transactions.SoFar || a.Span == transactions.OneMonth:
 		key = string(a.Span)
@@ -77,9 +80,9 @@ func daysOf(ctx context.Context, a transactions.Answer, today time.Time) *design
 	case a.Span == transactions.Between && from.Equal(to):
 		key = "day"
 	case a.Span == transactions.Between:
-		key = "range"
+		key, isRange = "range", true
 	}
-	says := design.Say("web.dashboard.view.days."+key, design.Word("month", month), design.Word("from", name(from)), design.Word("to", name(to)))
+	says := design.Say("web.dashboard.view.days."+key, design.Word("month", month), design.Word("from", name(from, isRange)), design.Word("to", name(to, isRange)))
 	return &says
 }
 

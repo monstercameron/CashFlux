@@ -41,14 +41,24 @@ var rangeFacts = []assistant.FactKind{
 	assistant.SaySpent, assistant.SaySpentNothing, assistant.SayMore, assistant.SayLess, assistant.SaySame, assistant.SayOutOf,
 }
 
+// delFacts are the facts whose Spanish wording places "del " right before {day}.
+var delFacts = []assistant.FactKind{
+	assistant.SayBudgetWas, assistant.SayBudgetWasMet, assistant.SayBudgetWasOver, assistant.SayBudgetWasShort, assistant.SayNoHealth,
+}
+
 // bands are how Health calls a score.
 var bands = []string{"excellent", "good", "fair", "weak", "critical"}
 
 // say returns the sentence for a fact, with its amount in bold.
 func say(ctx context.Context, f assistant.Fact, today time.Time) design.Sentence {
+	isRange := !f.Day.IsZero() && !f.Until.IsZero() && !f.Day.Equal(f.Until) && slices.Contains(rangeFacts, f.Kind)
+	alone := isRange || slices.Contains(delFacts, f.Kind)
 	day := func(d time.Time) string {
 		if d.IsZero() {
 			return ""
+		}
+		if alone {
+			return design.DayAlone(ctx, d, today)
 		}
 		return design.Day(ctx, d, today)
 	}

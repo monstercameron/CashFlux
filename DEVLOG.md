@@ -1,3 +1,10 @@
+## 2026-12-26 — Round 3 Pass R3-D: full Spanish kernel parity, Spanish Assistant NLP, doubled-article guard & Studio workflow previews
+
+Fixed all high-priority Round 3 i18n findings from Specialist 5 and Squads 1/3/4:
+- **Complete Spanish kernel coverage (`i18n-H1`, `i18n-H2`, `i18n-M2`, `i18n-M3`, `R3-S4-M3`, `R3-S1-L6`):** Updated `internal/webui/languages_test.go` to scan underscored keys and enforce `studio.{figure,below,column,notice}.*`, `workflows.figure.*`, `pricecreep.*`, and `wfpreset.*`; translated all ~397 missing entries into `es.kernel.json` with 100% verb parity.
+- **Spanish Assistant & workflow previews (`i18n-H4`, `i18n-H3`, `R3-S4-L8`):** Added Spanish fillers, months, time expressions, topic phrases, and price/afford parsing to `kernel/assistant/understand.go` (backed by 20 new unit tests in `understand_test.go`); added `previewTokens()` in `pages/studio/flowwords.go` to replace raw `{{txn_*}}` syntax in read-only workflow previews with localized readable labels while keeping editable template syntax intact.
+- **Spanish grammar & dates (`i18n-H5`, `i18n-H6`, `i18n-M1`, `R3-S3-L2`):** Switched range/contracted date callers in `dashboard/own_words.go`, `assistant/words.go`, and `reports/{basis,words}.go` to `design.DayAlone` + localized `design.DateText` months; fixed `"a el servicio"` and all doubled `"el {day}"` keys in `es.pages.json`; fixed `"web.studio.width.small"` to `"Un cuarto"`; added `TestSpanishNoDoubledArticles` to prevent regressions.
+
 ## 2026-12-26 — Round 3 Pass R3-C: keyboard focus stability, zero axe heading skips, deep-link transfers & page UX polish
 
 Fixed all 11 page keyboard focus, accessibility, form-guard, and UX polish groups from Round 3:
