@@ -1,3 +1,7 @@
+## 2026-12-26 — Add OpenAI `type: "file"` attachment support to `tools/codexapi`
+
+Live Smart+ import testing succeeded end-to-end for vision PNG statements (`HTTP 200`, 3 transactions extracted and booked in place on `/transactions`) while pasted text and CSV failed with HTTP 400 because CashFlux sends them as OpenAI `type: "file"` content parts (`{type:"file", file:{filename, file_data}}`). Added `tools/codexapi/files.go` to decode data URIs, base64, and plain-text file attachments: inlining text/CSV/OFX/QFX directly into the prompt, routing `image/*` files to `-i`, and saving PDFs/binaries with sanitized filenames in the per-request temp dir with `--add-dir`. Verified with `gofmt`, `go vet ./tools/codexapi`, and `go test -p 2 -count=1 ./tools/codexapi`.
+
 ## 2026-12-26 — Add local OpenAI-compatible dev bridge over codex exec (`tools/codexapi`)
 
 Created `tools/codexapi/` (`main.go`, `main_test.go`), a standalone zero-dependency loopback-only HTTP server (`127.0.0.1:8099`) exposing `/healthz`, `/v1/models`, and `/v1/chat/completions` backed by `codex exec --ephemeral --skip-git-repo-check -s read-only`. Supports loopback CORS for `fw dev`, OpenAI `response_format.json_schema` via `--output-schema`, base64 `image_url` parts via `-i`, and `-default-model`/`-default-effort`/`-force-effort` flags. Verified with `gofmt`, `go vet ./tools/codexapi`, `go test -p 2 -count=1 ./tools/codexapi`, and live `POST /v1/chat/completions` (`gpt-6.1-terra`, `medium`) returning `{"ok":true}`.

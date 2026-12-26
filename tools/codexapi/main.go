@@ -76,6 +76,7 @@ type contentPart struct {
 	ImageURL *struct {
 		URL string `json:"url"`
 	} `json:"image_url"`
+	File *fileAttachment `json:"file"`
 }
 
 type responseFormat struct {
@@ -196,7 +197,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	}
 	defer os.RemoveAll(dir)
 
-	prompt, imgPaths, err := buildPromptAndImages(req, dir)
+	prep, err := buildPromptAndImages(req, dir)
 	if err != nil {
 		writeHTTPOrServerError(w, err)
 		return
@@ -207,17 +208,17 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	outPath := filepath.Join(dir, "output.txt")
-	args := buildExecArgs(model, effort, outPath, schemaPath, imgPaths)
-	res, err := s.runner(r.Context(), s.cfg.Bin, args, prompt)
+	args := buildExecArgs(model, effort, outPath, schemaPath, prep.imgPaths, prep.addDir, dir)
+	res, err := s.runner(r.Context(), s.cfg.Bin, args, prep.prompt)
 	elapsedMs := s.now().Sub(start).Milliseconds()
 	if err != nil {
 		msg := formatRunnerError(err, res.Stderr)
-		s.logger.Info("chat completion failed", "model", model, "effort", effort, "images", len(imgPaths), "status", http.StatusBadGateway, "duration_ms", elapsedMs, "err", msg)
+		s.logger.Info("chat completion failed", "model", model, "effort", effort, "images", len(prep.imgPaths), "add_dir", prep.addDir, "status", http.StatusBadGateway, "duration_ms", elapsedMs, "err", msg)
 		writeError(w, http.StatusBadGateway, "server_error", msg)
 		return
 	}
 	content := readCompletionOutput(outPath, res.Stdout)
-	s.logger.Info("chat completion ok", "model", model, "effort", effort, "images", len(imgPaths), "schema", schemaPath != "", "status", http.StatusOK, "duration_ms", elapsedMs, "bytes", len(content))
+	s.logger.Info("chat completion ok", "model", model, "effort", effort, "images", len(prep.imgPaths), "add_dir", prep.addDir, "schema", schemaPath != "", "status", http.StatusOK, "duration_ms", elapsedMs, "bytes", len(content))
 	choice := completionChoice{Index: 0, FinishReason: "stop"}
 	choice.Message.Role = "assistant"
 	choice.Message.Content = content
@@ -256,15 +257,14 @@ func decodeChatRequest(body io.ReadCloser) (chatCompletionRequest, error) {
 	return req, nil
 }
 
-func buildPromptAndImages(req chatCompletionRequest, dir string) (string, []string, error) {
-	var systemParts, turns, imgPaths []string
-	imgIdx := 0
+func buildPromptAndImages(req chatCompletionRequest, dir string) (preparedRequest, error) {
+	var systemParts, turns []string
+	col := &partCollector{dir: dir}
 	for i, msg := range req.Messages {
-		text, imgs, err := parseMessageContent(msg.Content, dir, &imgIdx)
+		text, err := parseMessageContent(msg.Content, col)
 		if err != nil {
-			return "", nil, &httpError{status: http.StatusBadRequest, errType: "invalid_request_error", message: fmt.Sprintf("message %d: %s", i, err)}
+			return preparedRequest{}, &httpError{status: http.StatusBadRequest, errType: "invalid_request_error", message: fmt.Sprintf("message %d: %s", i, err)}
 		}
-		imgPaths = append(imgPaths, imgs...)
 		if text == "" {
 			continue
 		}
@@ -287,56 +287,56 @@ func buildPromptAndImages(req chatCompletionRequest, dir string) (string, []stri
 		}
 		b.WriteString("Respond with valid JSON only. Do not wrap the response in markdown code fences.")
 	}
-	return strings.TrimSpace(b.String()), imgPaths, nil
+	return preparedRequest{prompt: strings.TrimSpace(b.String()), imgPaths: col.imgs, addDir: col.addDir}, nil
 }
 
-func parseMessageContent(raw json.RawMessage, dir string, imgIdx *int) (string, []string, error) {
+func parseMessageContent(raw json.RawMessage, col *partCollector) (string, error) {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
-		return "", nil, nil
+		return "", nil
 	}
 	if trimmed[0] == '"' {
 		var s string
-		return s, nil, json.Unmarshal(trimmed, &s)
+		return s, json.Unmarshal(trimmed, &s)
 	}
 	if trimmed[0] != '[' {
-		return "", nil, errors.New("content must be a string or an array of parts")
+		return "", errors.New("content must be a string or an array of parts")
 	}
 	var parts []contentPart
 	if err := json.Unmarshal(trimmed, &parts); err != nil {
-		return "", nil, fmt.Errorf("invalid content parts: %w", err)
+		return "", fmt.Errorf("invalid content parts: %w", err)
 	}
-	return extractParts(parts, dir, imgIdx)
+	return extractParts(parts, col)
 }
 
-func extractParts(parts []contentPart, dir string, imgIdx *int) (string, []string, error) {
-	var texts []string
-	var imgPaths []string
+func extractParts(parts []contentPart, col *partCollector) (string, error) {
+	start := len(col.texts)
 	for _, p := range parts {
 		switch p.Type {
 		case "text":
 			if p.Text != "" {
-				texts = append(texts, p.Text)
+				col.texts = append(col.texts, p.Text)
 			}
 		case "image_url":
 			if p.ImageURL == nil || strings.TrimSpace(p.ImageURL.URL) == "" {
-				return "", nil, errors.New("image_url part missing url")
+				return "", errors.New("image_url part missing url")
 			}
 			data, ext, err := decodeDataImageURL(p.ImageURL.URL)
 			if err != nil {
-				return "", nil, err
+				return "", err
 			}
-			*imgIdx++
-			imgPath := filepath.Join(dir, fmt.Sprintf("image-%d%s", *imgIdx, ext))
-			if err := os.WriteFile(imgPath, data, 0o600); err != nil {
-				return "", nil, fmt.Errorf("write image temp file: %w", err)
+			if err := col.writeImage(data, ext); err != nil {
+				return "", err
 			}
-			imgPaths = append(imgPaths, imgPath)
+		case "file":
+			if err := col.addFile(p.File); err != nil {
+				return "", err
+			}
 		default:
-			return "", nil, fmt.Errorf("unsupported content part type %q", p.Type)
+			return "", fmt.Errorf("unsupported content part type %q", p.Type)
 		}
 	}
-	return strings.Join(texts, "\n"), imgPaths, nil
+	return strings.Join(col.texts[start:], "\n"), nil
 }
 
 func decodeDataImageURL(raw string) ([]byte, string, error) {
@@ -388,8 +388,11 @@ func writeSchemaFile(rf *responseFormat, dir string) (string, error) {
 	return p, nil
 }
 
-func buildExecArgs(model, effort, outPath, schemaPath string, imgPaths []string) []string {
+func buildExecArgs(model, effort, outPath, schemaPath string, imgPaths []string, addDir bool, dir string) []string {
 	args := []string{"exec", "--ephemeral", "--skip-git-repo-check", "-s", "read-only", "-m", model, "-c", "model_reasoning_effort=" + effort, "-o", outPath}
+	if addDir {
+		args = append(args, "--add-dir", dir)
+	}
 	if schemaPath != "" {
 		args = append(args, "--output-schema", schemaPath)
 	}

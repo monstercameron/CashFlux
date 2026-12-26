@@ -272,6 +272,129 @@ func TestChatCompletionsArgsAndCleanup(t *testing.T) {
 	}
 }
 
+func TestChatCompletionsFileParts(t *testing.T) {
+	csvText := "date,description,amount\n2026-12-01,Coffee,-4.50"
+	csvDataURL := "data:text/csv;charset=utf-8;base64," + base64.StdEncoding.EncodeToString([]byte(csvText))
+	imgDataURL, wantImg := testPNGDataURL()
+	pdfBytes := []byte("%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n")
+	pdfDataURL := "data:application/pdf;base64," + base64.StdEncoding.EncodeToString(pdfBytes)
+
+	tests := []struct {
+		name      string
+		filename  string
+		fileData  string
+		wantImg   bool
+		wantDir   bool
+		wantSub   []string
+		checkFile func(t *testing.T, dir string, args []string)
+	}{
+		{
+			name:     "csv data URI embedded in prompt",
+			filename: "statement.csv",
+			fileData: csvDataURL,
+			wantSub:  []string{"--- File: statement.csv ---", csvText, "--- End file ---"},
+		},
+		{
+			name:     "plain text csv embedded without base64",
+			filename: "pasted.csv",
+			fileData: csvText,
+			wantSub:  []string{"--- File: pasted.csv ---", csvText, "--- End file ---"},
+		},
+		{
+			name:     "raw base64 ofx embedded in prompt",
+			filename: "bank.ofx",
+			fileData: base64.StdEncoding.EncodeToString([]byte("<OFX><TRNAMT>-12.34</OFX>")),
+			wantSub:  []string{"--- File: bank.ofx ---", "<OFX><TRNAMT>-12.34</OFX>", "--- End file ---"},
+		},
+		{
+			name:     "image file passed via -i",
+			filename: "receipt.png",
+			fileData: imgDataURL,
+			wantImg:  true,
+			checkFile: func(t *testing.T, _ string, args []string) {
+				imgPath, ok := argValue(args, "-i")
+				if !ok || filepath.Ext(imgPath) != ".png" {
+					t.Fatalf("expected -i .png, got args: %v", args)
+				}
+				got, err := os.ReadFile(imgPath)
+				if err != nil || !bytes.Equal(got, wantImg) {
+					t.Fatalf("image mismatch err=%v", err)
+				}
+			},
+		},
+		{
+			name:     "pdf file saved safely and passed via --add-dir",
+			filename: "../../statement.pdf",
+			fileData: pdfDataURL,
+			wantDir:  true,
+			wantSub:  []string{"Attached file: statement.pdf (saved at ", "file-1-statement.pdf"},
+			checkFile: func(t *testing.T, dir string, args []string) {
+				addDir, ok := argValue(args, "--add-dir")
+				if !ok || addDir != dir {
+					t.Fatalf("--add-dir = %q, want %q", addDir, dir)
+				}
+				got, err := os.ReadFile(filepath.Join(dir, "file-1-statement.pdf"))
+				if err != nil || !bytes.Equal(got, pdfBytes) {
+					t.Fatalf("pdf file err=%v mismatch", err)
+				}
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			runFilePartCase(t, tc.filename, tc.fileData, tc.wantImg, tc.wantDir, tc.wantSub, tc.checkFile)
+		})
+	}
+}
+
+func runFilePartCase(t *testing.T, filename, fileData string, wantImg, wantDir bool, wantSub []string, check func(*testing.T, string, []string)) {
+	t.Helper()
+	var gotArgs []string
+	var gotPrompt, tempDir string
+	runner := func(_ context.Context, _ string, args []string, prompt string) (RunResult, error) {
+		gotArgs = append([]string(nil), args...)
+		gotPrompt = prompt
+		outPath, _ := argValue(args, "-o")
+		tempDir = filepath.Dir(outPath)
+		if check != nil {
+			check(t, tempDir, args)
+		}
+		return RunResult{Stdout: `{"ok":true}`}, nil
+	}
+	payload, err := json.Marshal(map[string]any{
+		"messages": []any{map[string]any{
+			"role": "user",
+			"content": []any{
+				map[string]any{"type": "file", "file": map[string]string{"filename": filename, "file_data": fileData}},
+				map[string]any{"type": "text", "text": "Extract transactions."},
+			},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("marshal request: %v", err)
+	}
+	rec := httptest.NewRecorder()
+	NewServer(Config{Bin: "mock-codex"}, runner, quietLogger()).Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewReader(payload)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body = %s", rec.Code, rec.Body.String())
+	}
+	if slices.Contains(gotArgs, "-i") != wantImg {
+		t.Fatalf("-i presence = %v, want %v; args = %v", !wantImg, wantImg, gotArgs)
+	}
+	if slices.Contains(gotArgs, "--add-dir") != wantDir {
+		t.Fatalf("--add-dir presence = %v, want %v; args = %v", !wantDir, wantDir, gotArgs)
+	}
+	for _, sub := range wantSub {
+		if !strings.Contains(gotPrompt, sub) {
+			t.Fatalf("prompt missing %q;\nprompt:\n%s", sub, gotPrompt)
+		}
+	}
+	if _, err := os.Stat(tempDir); !os.IsNotExist(err) {
+		t.Fatalf("temp dir %q not cleaned up (err=%v)", tempDir, err)
+	}
+}
+
 func TestChatCompletionsRunnerError(t *testing.T) {
 	runner := func(_ context.Context, _ string, _ []string, _ string) (RunResult, error) {
 		return RunResult{Stderr: "auth expired"}, errors.New("exit status 1")

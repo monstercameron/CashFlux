@@ -7,6 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- Added OpenAI `type: "file"` content-part support to `tools/codexapi` (`files.go`), embedding text/CSV/OFX/QFX attachments directly into the prompt, routing image files to `-i`, and attaching PDFs/binaries safely via `--add-dir` (`tools/codexapi/{files,main,main_test}.go`).
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Fixed
