@@ -64,7 +64,9 @@ func (in look) detail(goal domain.Goal) (Goal, error) {
 	in.where(goal, &out)
 	g, _ := in.Goal(goal.ID)
 	if out.Pays == nil {
-		out.Entries = in.entries(goal)
+		if out.Entries, err = in.entries(goal); err != nil {
+			return out, err
+		}
 		if out.Holders, err = in.holders(g); err != nil {
 			return out, err
 		}
@@ -264,7 +266,7 @@ func (in look) days(g goalplan.Goal, p path) []DayAmount {
 }
 
 // entries returns what was set aside and what left the goal, latest first.
-func (in look) entries(goal domain.Goal) []Entry {
+func (in look) entries(goal domain.Goal) ([]Entry, error) {
 	type dated struct {
 		Entry
 		order int
@@ -292,7 +294,10 @@ func (in look) entries(goal domain.Goal) []Entry {
 		}
 		amount := m.Amount
 		if kind != EntryBack {
-			amount = amount.Neg()
+			var err error
+			if amount, err = amount.NegChecked(); err != nil {
+				return nil, err
+			}
 		}
 		all = append(all, dated{Entry{ID: cmp.Or(m.ID, fmt.Sprintf("move-%d-%s-%s", i, m.Kind, m.TransactionID)), Kind: kind,
 			Day: m.Day, Account: in.accountName(m.AccountID), Payee: m.Payee, Amount: amount}, i})
@@ -302,10 +307,13 @@ func (in look) entries(goal domain.Goal) []Entry {
 	for _, e := range all[:min(len(all), mostEntries)] {
 		out = append(out, e.Entry)
 	}
-	return out
+	return out, nil
 }
 
 func monthOf(m domain.GoalMonthTotal) time.Time {
-	day, _ := time.Parse("2006-01", m.Month)
+	day, err := time.Parse("2006-01", m.Month)
+	if err != nil {
+		return time.Time{}
+	}
 	return day
 }

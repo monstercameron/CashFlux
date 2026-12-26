@@ -73,7 +73,7 @@ func (b *book) spoken(d *draft, code string, use func(int64) *money.Money) (bool
 				return 0, err
 			}
 		}
-		return takes - spare, nil
+		return money.Sub(takes, spare)
 	}
 	much, err := over(d.gets)
 	if err != nil || much <= 0 {
@@ -141,7 +141,10 @@ func (b *book) keeps(d *draft, code string, use func(int64) *money.Money) error 
 		var goes int64
 		for i, c := range d.places {
 			if c.Does == SetAside || c.Does == Transfer && !b.isCash(c.RecordID) {
-				goes += gets[i]
+				var err error
+				if goes, err = money.Add(goes, gets[i]); err != nil {
+					return 0, false, err
+				}
 			}
 		}
 		base, err := b.Rates.Convert(money.New(goes, code), b.Rates.Base)

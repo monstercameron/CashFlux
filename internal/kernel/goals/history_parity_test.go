@@ -53,7 +53,10 @@ func TestPastSweepMatchesLegacyPerMonth(t *testing.T) {
 		Have: money.New(220000, "USD"),
 	}
 	legacy := func(g goalplan.Goal) ([]DayAmount, error) {
-		all := flows(g.Goal)
+		all, err := flows(g.Goal)
+		if err != nil {
+			return nil, err
+		}
 		var first time.Time
 		for _, f := range all {
 			if first.IsZero() || f.day.Before(first) {

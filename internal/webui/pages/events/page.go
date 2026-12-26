@@ -47,16 +47,31 @@ func Page(area events.API) router.PageFunc {
 					return design.Load(ctx, design.LoadOpts[events.Page]{
 						Data:  data,
 						Lines: 6,
-						Empty: func(p events.Page) bool { return len(p.Events) == 0 },
-						EmptyView: &widgets.EmptyOpts{
-							Title: kit.Msg("web.events.empty.title"), Text: kit.Msg("web.events.empty.text"), HeadingLevel: 2,
-							Actions: []widgets.Action{add},
-						},
 						View: func(ctx context.Context, page rx.Getter[events.Page]) h.Node {
-							return design.Stacked(ctx,
-								func(ctx context.Context) h.Node { return picture(ctx, rc, area, page) },
-								func(ctx context.Context) h.Node { return register(ctx, page, open, choose) },
-							)
+							return h.Key(func(t *rx.Track) string {
+								p := page(t)
+								switch {
+								case len(p.Events) > 0:
+									return "list"
+								case p.CanEdit:
+									return "empty-edit"
+								}
+								return "empty-view"
+							}, func(ctx context.Context, state string) h.Node {
+								if state == "list" {
+									return design.Stacked(ctx,
+										func(ctx context.Context) h.Node { return picture(ctx, rc, area, page) },
+										func(ctx context.Context) h.Node { return register(ctx, page, open, choose) },
+									)
+								}
+								empty := widgets.EmptyOpts{
+									Title: kit.Msg("web.events.empty.title"), Text: kit.Msg("web.events.empty.text"), HeadingLevel: 2,
+								}
+								if state == "empty-edit" {
+									empty.Actions = []widgets.Action{add}
+								}
+								return design.EmptyState(ctx, empty)
+							})
 						},
 					})
 				},
@@ -87,7 +102,7 @@ func opening(ctx context.Context, page events.Page) *design.Opening {
 	if !focus.Gained {
 		answer = append(answer, against(focus.Planned, focus.Left, focus.Amount.Amount.IsZero())...)
 	}
-	return &design.Opening{Answer: append(answer, leftOut(focus.Amount)...)}
+	return &design.Opening{Answer: append(answer, leftOut(ctx, focus.Amount)...)}
 }
 
 // against says how a cost stands to what was planned, when anything was. free says that there is no
@@ -109,15 +124,24 @@ func against(planned *money.Money, left *kernel.Total, free bool) []design.Sente
 	case left.Amount.IsZero():
 		key = "web.events.answer.even"
 	}
-	return []design.Sentence{design.Say(key, whole, design.Figure("left", design.AmountText(left.Amount.Abs()), tone))}
+	return []design.Sentence{design.Say(key, whole, design.Figure("left", absText(left.Amount), tone))}
+}
+
+// absText formats the magnitude of m without panicking on MinInt64.
+func absText(m money.Money) string {
+	abs, err := m.AbsChecked()
+	if err != nil {
+		return design.AmountText(m)
+	}
+	return design.AmountText(abs)
 }
 
 // leftOut says what a total could not include.
-func leftOut(total kernel.Total) []design.Sentence {
+func leftOut(ctx context.Context, total kernel.Total) []design.Sentence {
 	if total.Complete() {
 		return nil
 	}
-	return []design.Sentence{design.Say("web.events.answer.partial", design.Word("currencies", strings.Join(total.Missing, ", ")))}
+	return []design.Sentence{design.Say("web.events.answer.partial", design.Word("currencies", strings.Join(total.Missing, i18n.T(ctx, "web.events.sep"))))}
 }
 
 func register(ctx context.Context, page rx.Getter[events.Page], open, choose func(string) func()) h.Node {
@@ -150,14 +174,18 @@ func row(ctx context.Context, event events.Row, page events.Page, edit, choose f
 		}
 	}
 	plan(ctx, event, &out)
+	name := i18n.Str("event", event.Name)
 	switch {
 	case page.CanEdit && event.Proposed > 0:
 		out.Actions = append(out.Actions, widgets.Action{ID: "choose", Label: kit.Msg("web.events.proposed"), Variant: kit.Ghost, OnClick: choose})
+		out.ActionLabels = append(out.ActionLabels, kit.Msg("web.events.proposed.label", name))
 	case event.Status != events.Upcoming || event.Transactions > 0:
 		out.Actions = append(out.Actions, widgets.Action{ID: "choose", Label: kit.Msg("web.events.payments"), Variant: kit.Ghost, OnClick: choose})
+		out.ActionLabels = append(out.ActionLabels, kit.Msg("web.events.payments.label", name))
 	}
 	if page.CanEdit {
 		out.Actions = append(out.Actions, widgets.Action{ID: "edit", Label: kit.Msg("web.events.edit"), Variant: kit.Ghost, OnClick: edit})
+		out.ActionLabels = append(out.ActionLabels, kit.Msg("web.events.edit.label", name))
 	}
 	return out
 }
@@ -177,7 +205,7 @@ func plan(ctx context.Context, event events.Row, row *design.Row) {
 	if left.IsNegative() {
 		key, meter.Tone = "web.events.row.over", design.Bad
 	}
-	row.Detail = i18n.T(ctx, key, detail, planned, i18n.Str("left", design.AmountText(left.Abs())))
+	row.Detail = i18n.T(ctx, key, detail, planned, i18n.Str("left", absText(left)))
 	if event.Planned.IsPositive() {
 		row.Meter = meter
 	}

@@ -99,7 +99,7 @@ func TestPlanInTheForm(t *testing.T) {
 	if got := first(t, api).Planned; got == nil || !got.Equal(money.New(15000, "USD")) {
 		t.Errorf("planned %v", got)
 	}
-	s.Press("button", "Edit")
+	s.Press("button", "Edit Portugal")
 	s.Fill("Planned cost", "")
 	s.Press("button", "Save event")
 	s.WaitFor("the plan to go", func() bool { return !strings.Contains(s.Text(), "$150") })

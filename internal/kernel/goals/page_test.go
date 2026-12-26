@@ -377,3 +377,50 @@ func TestGoalsThatAreNotAboutMoney(t *testing.T) {
 		t.Errorf("got %+v", page.Opening)
 	}
 }
+
+func TestDoneOpeningKeepsMissingCurrenciesAndMonthOfRejectsMalformed(t *testing.T) {
+	if got := monthOf(domain.GoalMonthTotal{Month: "bad"}); !got.IsZero() {
+		t.Errorf("monthOf(bad) = %v, want zero", got)
+	}
+	done := wish("done", on(2026, 6, 30), at("savings", 30000))
+	done.Contributions = []domain.GoalContribution{{ID: "c1", AccountID: "savings", At: on(2026, 3, 18), Amount: usd(30000)}}
+	unrated := wish("unrated", on(2026, 6, 30))
+	unrated.TargetAmount = money.New(10000, "JPY")
+	unrated.CurrentAmount = money.New(1000, "JPY")
+	f, area := household(t, done, unrated)
+	f.Unreadable("goal in JPY has no exchange rate")
+	page, err := area.Page(t.Context(), View{})
+	ok(t, err)
+	if page.Opening.Case != Done {
+		t.Fatalf("case = %v, want done", page.Opening.Case)
+	}
+	same(t, "missing", page.Opening.Amount.Missing, []string{"JPY"})
+}
+
+func TestRoundUpProposalSurfacesMissingCurrency(t *testing.T) {
+	goal := wish("trip", on(2026, 6, 30))
+	f, area := household(t, goal)
+	f.Unreadable("transaction in CHF has no exchange rate")
+	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "chfcard", Name: "Swiss Card", Currency: "CHF"})
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{ID: "coffee", AccountID: "checking", Date: on(2026, 3, 18), Amount: money.New(-325, "USD")},
+		domain.Transaction{ID: "lunch", AccountID: "chfcard", Date: on(2026, 3, 18), Amount: money.New(-950, "CHF")},
+	)
+	_, err := area.SetRoundUps(t.Context(), RoundUpRule{On: true, GoalID: "trip"})
+	ok(t, err)
+	prop, err := area.Proposal(t.Context(), ProposalAsk{ID: "p1"})
+	ok(t, err)
+	if prop.RoundUp == nil {
+		t.Fatal("expected RoundUp in proposal")
+	}
+	same(t, "roundup missing", prop.RoundUp.Missing, []string{"CHF"})
+}
+
+func TestMinInt64MoveDoesNotPanic(t *testing.T) {
+	minMove := domain.GoalMove{Kind: domain.GoalMoveOut, Day: on(2026, 3, 18), Amount: money.New(-1<<63, "USD")}
+	goal := wish("edge", on(2026, 6, 30))
+	goal.Moves = []domain.GoalMove{minMove}
+	if _, err := flows(goal); !errors.Is(err, money.ErrOverflow) {
+		t.Errorf("flows(MinInt64) err = %v, want ErrOverflow", err)
+	}
+}

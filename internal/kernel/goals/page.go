@@ -338,13 +338,16 @@ func (in look) month(out *Opening, about, active, unknown []goalplan.Goal) error
 	if err != nil {
 		return err
 	}
-	if need.Amount.IsZero() {
-		out.Case, out.Amount = Done, done
-		return nil
-	}
 	need.Missing = slices.Concat(need.Missing, out.Debts.Missing, there.Missing)
 	slices.Sort(need.Missing)
 	need.Missing = slices.Compact(need.Missing)
+	if need.Amount.IsZero() {
+		done.Missing = slices.Concat(done.Missing, need.Missing)
+		slices.Sort(done.Missing)
+		done.Missing = slices.Compact(done.Missing)
+		out.Case, out.Amount = Done, done
+		return nil
+	}
 	switch out.Amount, out.Free = need, there.Amount; {
 	case every.Amount > there.Amount.Amount:
 		out.Case = Lacking

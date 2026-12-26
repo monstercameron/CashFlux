@@ -28,8 +28,8 @@ func (p *page) opening(ctx context.Context, s sheet) *design.Opening {
 	if len(answer) == 0 {
 		return nil
 	}
-	if missing := s.Opening.Missing; len(missing) > 0 && s.Opening.Case != allocation.CaseLeftOut {
-		answer = append(answer, design.Say("web.allocate.answer.partial", design.Word("currencies", strings.Join(missing, ", "))))
+	if missing := s.Opening.Missing; len(missing) > 0 {
+		answer = append(answer, design.Say("web.allocate.answer.partial", design.Word("currencies", strings.Join(missing, i18n.T(ctx, "web.allocate.sep")))))
 	}
 	out := &design.Opening{Answer: answer}
 	if s.Step != nil && s.Step.Ask && s.CanEdit {
@@ -49,6 +49,14 @@ func (s sheet) answer(ctx context.Context) []design.Sentence {
 	first, second := s.Opening.First, s.Opening.Second
 	switch s.Opening.Case {
 	case allocation.CaseLeftOut:
+		if len(s.Opening.Missing) > 0 {
+			for _, l := range s.LeftOut {
+				if l.Why == allocation.Chosen {
+					return []design.Sentence{design.Say("web.allocate.answer.leftOut")}
+				}
+			}
+			return []design.Sentence{design.Say("web.allocate.answer.leftOutRates")}
+		}
 		return []design.Sentence{design.Say("web.allocate.answer.leftOut")}
 	case allocation.CaseNone:
 		return []design.Sentence{design.Say("web.allocate.answer.none", bold("amount", *s.Amount))}

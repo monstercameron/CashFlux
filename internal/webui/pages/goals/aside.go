@@ -91,7 +91,7 @@ func asideFields(ctx context.Context, m *validate.TypedForm[asideDraft], g goals
 	return []widgets.FormField[asideDraft]{
 		design.AmountInput(m, widgets.Field{Name: "amount", Label: kit.Msg("web.goals.aside.amount"), Help: missing, Required: true},
 			func(d asideDraft) *money.Money { return d.Amount }, func(d *asideDraft, v *money.Money) { d.Amount = v }, at),
-		design.ChoiceInput(m, widgets.Field{Name: "account", Label: kit.Msg("web.goals.aside.where")},
+		alwaysChoiceInput(m, widgets.Field{Name: "account", Label: kit.Msg("web.goals.aside.where")},
 			func(d asideDraft) string { return d.Place }, func(d *asideDraft, v string) { d.Place = v }, places),
 		design.SwitchInput(m, widgets.Field{Name: "move", Label: kit.Msg("web.goals.aside.move"), Hidden: func(t *rx.Track, _ func(string) string) bool {
 			return len(g.Holders) < 2 || m.Value(t).Place == outside
@@ -137,7 +137,7 @@ func (p *page) takingOut(ctx context.Context, open record) h.Node {
 		Fields: func(m *validate.TypedForm[part]) []widgets.FormField[part] {
 			return []widgets.FormField[part]{
 				partAmount(m, func(d part) string { return has[d.Place].Currency }),
-				design.ChoiceInput(m, widgets.Field{Name: "account", Label: kit.Msg("web.goals.take.from")},
+				alwaysChoiceInput(m, widgets.Field{Name: "account", Label: kit.Msg("web.goals.take.from")},
 					func(d part) string { return d.Place }, func(d *part, v string) { d.Place = v }, options),
 			}
 		},
@@ -165,7 +165,7 @@ func (p *page) locating(ctx context.Context, open record) h.Node {
 			Fields: func(m *validate.TypedForm[part]) []widgets.FormField[part] {
 				return []widgets.FormField[part]{
 					partAmount(m, func(part) string { return g.Form.Currency }),
-					design.ChoiceInput(m, widgets.Field{Name: "account", Label: kit.Msg("web.goals.locate.where")},
+					alwaysChoiceInput(m, widgets.Field{Name: "account", Label: kit.Msg("web.goals.locate.where")},
 						func(d part) string { return d.Place }, func(d *part, v string) { d.Place = v }, holderOptions(ctx, g.Holders)),
 				}
 			},

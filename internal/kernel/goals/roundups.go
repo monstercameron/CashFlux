@@ -19,6 +19,8 @@ import (
 type RoundUp struct {
 	GoalID, Goal string
 	Amount       money.Money
+	// Missing lists currencies that had no exchange rate and were left out of Amount.
+	Missing []string
 	// Included reports that it is in the plan.
 	Included bool
 }
@@ -194,17 +196,17 @@ func (s storedRule) counted(tx *kernel.Tx, ofToday []string) error {
 
 // roundUpFor returns the active goal that round-ups go to, and what waits for it. The amount is nil
 // when there is nothing.
-func (in look) roundUpFor(k today) (rule storedRule, amount *money.Money, ofToday []string, err error) {
+func (in look) roundUpFor(k today) (rule storedRule, amount *money.Money, ofToday, missing []string, err error) {
 	if rule, err = readRule(in.r); err != nil || !rule.Enabled {
-		return rule, nil, nil, err
+		return rule, nil, nil, nil, err
 	}
 	g, ok := in.Goal(rule.TargetGoalID)
 	if _, pays := in.Debt(g.Goal); !ok || !g.Active() || pays {
-		return rule, nil, nil, nil
+		return rule, nil, nil, nil, nil
 	}
 	total, ofToday, err := rule.waiting(in.r, k)
 	if err != nil || !total.Amount.IsPositive() {
-		return rule, nil, nil, err
+		return rule, nil, nil, total.Missing, err
 	}
-	return rule, &total.Amount, ofToday, nil
+	return rule, &total.Amount, ofToday, total.Missing, nil
 }

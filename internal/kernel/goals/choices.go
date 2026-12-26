@@ -111,11 +111,15 @@ func (s service) PreviewSetAside(ctx context.Context, aside SetAside) ([]Account
 		if err != nil {
 			return nil, err
 		}
+		negLeaves, err := leaves.NegChecked()
+		if err != nil {
+			return nil, err
+		}
 		var out []AccountAfter
 		for _, side := range []struct {
 			account domain.Account
 			change  money.Money
-		}{{from, leaves.Neg()}, {to, *aside.Amount}} {
+		}{{from, negLeaves}, {to, *aside.Amount}} {
 			next := AccountAfter{Name: side.account.Name}
 			if next.Before, err = balanceOf(side.account, transactions, s.k.Today()); err != nil {
 				return nil, err

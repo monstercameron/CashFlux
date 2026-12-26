@@ -8,6 +8,7 @@ import "github.com/monstercameron/GoWebFrameWerks/i18n"
 var Copy = i18n.Catalog{
 	Messages: map[string]string{
 		"web.events.title":            "Events",
+		"web.events.sep":              ", ",
 		"web.events.add":              "Add event",
 		"web.events.empty.title":      "Find out what a trip or a project costs",
 		"web.events.empty.text":       "Add an event with its days. Then you choose which of the payments on those days belong to it, and see what it cost.",
@@ -30,8 +31,11 @@ var Copy = i18n.Catalog{
 		"web.events.open":             "Since {first}, no end set",
 		"web.events.transactions":     "Show in Transactions",
 		"web.events.payments":         "Payments",
+		"web.events.payments.label":   "Payments for {event}",
 		"web.events.proposed":         "Choose payments",
+		"web.events.proposed.label":   "Choose payments for {event}",
 		"web.events.edit":             "Edit",
+		"web.events.edit.label":       "Edit {event}",
 		"web.events.form.add":         "Add event",
 		"web.events.form.edit":        "Edit event",
 		"web.events.form.name":        "Name",

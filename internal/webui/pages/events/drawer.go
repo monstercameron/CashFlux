@@ -74,8 +74,19 @@ func drawer(ctx context.Context, rc *router.Context, area events.API, data *desi
 			if id, ok := strings.CutPrefix(key, choose); ok {
 				return follow(ctx, area, loaded, id, data.Peek(), close)
 			}
+			if !data.Peek().CanEdit {
+				return onlyLooks(ctx, close)
+			}
 			return form(ctx, area, data.Peek(), key, close, func(id string) { goTo(rc, chooseKey, id) })
 		},
+	})
+}
+
+// onlyLooks stands in for an add/edit form that a viewer has opened directly by address.
+func onlyLooks(ctx context.Context, close func()) h.Node {
+	return design.EmptyState(ctx, widgets.EmptyOpts{
+		Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx),
+		Actions: []widgets.Action{{ID: "close", Label: kit.Msg("web.gone.close"), Variant: kit.Secondary, OnClick: close}},
 	})
 }
 

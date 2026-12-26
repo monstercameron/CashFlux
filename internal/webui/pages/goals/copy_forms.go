@@ -33,6 +33,7 @@ var asideCopy = i18n.Catalog{Messages: map[string]string{
 	"web.goals.aside.reached": "Set aside. {goal} is reached.",
 
 	"web.goals.take":        "Take out",
+	"web.goals.take.label":  "Take out from {goal}",
 	"web.goals.take.title":  "Take money out of {goal}",
 	"web.goals.take.from":   "From which account?",
 	"web.goals.take.option": "{account}, {amount} set aside",
@@ -40,6 +41,7 @@ var asideCopy = i18n.Catalog{Messages: map[string]string{
 	"web.goals.take.done":   "Taken out of {goal}",
 
 	"web.goals.locate":       "Say where it is",
+	"web.goals.locate.label": "Say where it is for {goal}",
 	"web.goals.locate.title": "Where is the money for {goal}?",
 	"web.goals.locate.text":  "The goal keeps the same amount. In the account it is no longer free.",
 	"web.goals.locate.where": "Account",

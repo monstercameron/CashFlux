@@ -112,7 +112,7 @@ func (l *timeline) draw(ctx context.Context) h.Node {
 		Control: l.pick, Picture: design.LinePicture(line),
 		Choose:      func(string) { goTo(l.rc, chooseKey, l.course(rx.Untracked()).id) },
 		ChooseLabel: kit.Msg("web.events.course.payments"),
-		Note:        func(t *rx.Track) []design.Sentence { return leftOut(l.event(t).Net) },
+		Note:        func(t *rx.Track) []design.Sentence { return leftOut(ctx, l.event(t).Net) },
 		Empty:       &widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: kit.Msg("web.events.course.oneDay"), Text: kit.Msg("web.events.course.oneDay.text")},
 		IsEmpty:     func(t *rx.Track) bool { return len(l.course(t).Days) < 2 },
 		Waits:       func(t *rx.Track) bool { return l.course(t).id != l.id(t) },
@@ -143,7 +143,7 @@ func courseTitle(ctx context.Context, event events.Row) string {
 	if event.Left == nil {
 		return i18n.T(ctx, "web.events.course.title", name)
 	}
-	left := i18n.Str("amount", design.AmountText(event.Left.Amount.Abs()))
+	left := i18n.Str("amount", absText(event.Left.Amount))
 	switch {
 	case event.Left.Amount.IsNegative():
 		return i18n.T(ctx, "web.events.course.title.over", name, left)

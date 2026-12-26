@@ -8,6 +8,7 @@ import "github.com/monstercameron/GoWebFrameWerks/i18n"
 var Copy = i18n.Catalog{
 	Messages: map[string]string{
 		"web.allocate.title":         "Allocate",
+		"web.allocate.sep":           ", ",
 		"web.allocate.ask":           "Ask the assistant",
 		"web.allocate.more.goals":    "Goals",
 		"web.allocate.more.studio":   "Studio",
@@ -40,6 +41,7 @@ var Copy = i18n.Catalog{
 		"web.allocate.answer.later":         "When there is money again, {place} comes first.",
 		"web.allocate.answer.none":          "Nothing needs the {amount} right now. Leave it where it is.",
 		"web.allocate.answer.leftOut":       "You left out every place.",
+		"web.allocate.answer.leftOutRates":  "No place can be used right now because exchange rates are missing.",
 		"web.allocate.answer.partial":       "Places in {currencies} are left out for want of an exchange rate.",
 
 		"web.allocate.answer.question":   "One question in Fix my finances may still change this order.",
@@ -138,6 +140,7 @@ var Copy = i18n.Catalog{
 		"web.allocate.wait.from":       "from {account}, since {day}",
 		"web.allocate.wait.since":      "since {day}",
 		"web.allocate.wait.enter":      "Enter transfer",
+		"web.allocate.wait.enter.label": "Enter transfer for {place}",
 		"web.allocate.wait.done":       "It is done",
 		"web.allocate.wait.doneSaid":   "Transfer to {place} done",
 		"web.allocate.wait.drop":       "Take it off the list",
@@ -150,9 +153,12 @@ var Copy = i18n.Catalog{
 		"web.allocate.out.free":        "It costs no interest",
 		"web.allocate.out.noRate":      "No exchange rate for {currency}",
 		"web.allocate.out.maybeDebt":   "It may be the same as {debt}",
-		"web.allocate.out.back":        "Bring back",
-		"web.allocate.out.addInterest": "Add its interest rate",
-		"web.allocate.out.addRate":     "Add the exchange rate",
+		"web.allocate.out.back":             "Bring back",
+		"web.allocate.out.back.label":       "Bring back {place}",
+		"web.allocate.out.addInterest":      "Add its interest rate",
+		"web.allocate.out.addInterest.label": "Add its interest rate for {place}",
+		"web.allocate.out.addRate":          "Add the exchange rate",
+		"web.allocate.out.addRate.label":    "Add the exchange rate for {currency}",
 		"web.allocate.out.done":        "{place} left out",
 		"web.allocate.out.backDone":    "{place} is back",
 

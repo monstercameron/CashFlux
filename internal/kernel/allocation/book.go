@@ -30,6 +30,7 @@ type book struct {
 	// Both are in the household's currency.
 	spend      saving.ToSpend
 	cash, left int64
+	missing    []string
 	stored     stored
 }
 
@@ -49,15 +50,21 @@ func read(r kernel.Reader, now time.Time) (*book, error) {
 }
 
 // readCash works out the household's cash and what Home says can be spent of it. An amount without an
-// exchange rate is left out, as it is there.
+// exchange rate is left out, as it is there, and its currency is recorded in b.missing.
 func (b *book) readCash() error {
 	var err error
 	if b.spend, err = b.ToSpend(saving.View{}); err != nil {
 		return err
 	}
+	b.addMissing(b.spend.Cash.Missing...)
+	b.addMissing(b.spend.Left.Missing...)
 	b.cash = b.spend.Cash.Amount.Amount
 	b.left, err = money.Add(b.spend.Left.Amount.Amount, b.spend.Keep.Amount)
 	return err
+}
+
+func (b *book) addMissing(codes ...string) {
+	b.missing = append(b.missing, codes...)
 }
 
 // sum adds amounts up in the household's currency using the already-loaded rates.
@@ -69,6 +76,7 @@ func (b *book) sum(amounts []money.Money) (int64, error) {
 		}
 		converted, err := b.Rates.Convert(amount, b.Rates.Base)
 		if noRate(err) {
+			b.addMissing(amount.Currency)
 			continue
 		}
 		if err != nil {

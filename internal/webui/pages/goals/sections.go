@@ -33,7 +33,7 @@ func (p *page) stands(ctx context.Context, g goals.Goal) []design.Sentence {
 	var out []design.Sentence
 	switch {
 	case g.Standing == goals.Unknown:
-		return []design.Sentence{design.Say("web.goals.row.rate", design.Word("currencies", strings.Join(g.Missing, ", ")))}
+		return []design.Sentence{design.Say("web.goals.row.rate", design.Word("currencies", strings.Join(g.Missing, i18n.T(ctx, "web.goals.sep"))))}
 	case g.Pays != nil:
 		out = append(out, say("paid"))
 	case g.Measure == goals.Money:
@@ -195,6 +195,7 @@ func (p *page) where(ctx context.Context, now rx.Getter[goals.Goal]) h.Node {
 			out[i].ID, out[i].Title, out[i].Href = loose, i18n.T(ctx, "web.goals.place.loose"), ""
 			if g.CanEdit && g.Standing != goals.Finished {
 				out[i].Actions = []widgets.Action{{ID: "locate", Label: kit.Msg("web.goals.locate"), Variant: kit.Ghost, OnClick: func() { p.show(panel{verb: locateVerb, id: g.ID}) }}}
+				out[i].ActionLabels = []kit.Text{kit.Msg("web.goals.locate.label", with("goal", g.Name))}
 			}
 		}
 		return out
@@ -256,7 +257,7 @@ func (p *page) entry(ctx context.Context, g goals.Goal, entry goals.Entry) desig
 	}
 	if g.Pays != nil {
 		// The account is the debt in every entry, so the row says who was paid instead.
-		out.Detail = strings.Join(slices.DeleteFunc([]string{design.DayAlone(ctx, entry.Day, g.Today), entry.Payee}, func(s string) bool { return s == "" }), ", ")
+		out.Detail = strings.Join(slices.DeleteFunc([]string{design.DayAlone(ctx, entry.Day, g.Today), entry.Payee}, func(s string) bool { return s == "" }), i18n.T(ctx, "web.goals.sep"))
 		if entry.Kind == goals.EntryBefore {
 			out.Title = i18n.T(ctx, "web.goals.log.began")
 		}
@@ -266,6 +267,7 @@ func (p *page) entry(ctx context.Context, g goals.Goal, entry goals.Entry) desig
 			p.run(func(ctx context.Context) (kernel.Receipt, error) { return p.area.TakeBack(ctx, g.ID, entry.ID) },
 				kit.Msg("web.goals.log.backDone", with("amount", design.AmountText(entry.Amount))))
 		}}}
+		out.ActionLabels = []kit.Text{kit.Msg("web.goals.log.takeBack.label", with("amount", design.AmountText(entry.Amount)))}
 	}
 	return out
 }
@@ -297,9 +299,9 @@ func detailsOf(ctx context.Context, g goals.Goal) []widgets.Description {
 	for i, budget := range g.Budgets {
 		names[i] = budget.Name
 	}
-	add("budgets", strings.Join(names, ", "))
+	add("budgets", strings.Join(names, i18n.T(ctx, "web.goals.sep")))
 	if g.Months > 0 {
-		add("months", i18n.T(ctx, "web.goals.log.months", i18n.Int("done", g.MonthsMet), i18n.Int("count", g.Months)))
+		add("months", i18n.Plural(ctx, "web.goals.log.months", float64(g.Months), i18n.Int("done", g.MonthsMet), i18n.Int("count", g.Months)))
 	}
 	add("note", g.Form.Note)
 	return out

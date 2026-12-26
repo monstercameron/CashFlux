@@ -31,7 +31,7 @@ func (f goalForm) rare(ctx context.Context, m *validate.TypedForm[goals.Draft]) 
 	}
 	out = append(out, f.measured(m)...)
 	if len(f.Members) > 1 {
-		out = append(out, design.ChoiceInput(m, widgets.Field{Name: "owner", Label: kit.Msg("web.goals.form.owner")},
+		out = append(out, alwaysChoiceInput(m, widgets.Field{Name: "owner", Label: kit.Msg("web.goals.form.owner")},
 			func(d goals.Draft) string { return d.OwnerID }, func(d *goals.Draft, v string) { d.OwnerID = v },
 			choiceOptions(f.Members, kit.Option{Value: goals.Shared, Label: kit.Msg("web.goals.form.shared")})))
 	}
@@ -66,7 +66,7 @@ func (f goalForm) currency(m *validate.TypedForm[goals.Draft], hidden func(*rx.T
 	for i, code := range f.Currencies {
 		options[i] = kit.Option{Value: code, Label: kit.Lit(code)}
 	}
-	return design.ChoiceInput(m, widgets.Field{Name: "currency", Label: kit.Msg("web.goals.form.currency"), Hidden: hidden},
+	return alwaysChoiceInput(m, widgets.Field{Name: "currency", Label: kit.Msg("web.goals.form.currency"), Hidden: hidden},
 		currencyOf, func(d *goals.Draft, v string) { d.Currency = v }, options)
 }
 
@@ -85,7 +85,7 @@ func (f goalForm) measured(m *validate.TypedForm[goals.Draft]) []widgets.FormFie
 			func(d goals.Draft) string { return string(d.Measure) }, func(d *goals.Draft, v string) { d.Measure = goals.Measure(v) }, measures),
 		design.NumberInput(m, widgets.Field{Name: "count", Label: kit.Msg("web.goals.form.count"), Required: true, Hidden: checks},
 			func(d goals.Draft) *int { return d.Count }, func(d *goals.Draft, v *int) { d.Count = v }),
-		design.ChoiceInput(m, widgets.Field{Name: "rhythm", Label: kit.Msg("web.goals.form.rhythm"), Hidden: checks},
+		alwaysChoiceInput(m, widgets.Field{Name: "rhythm", Label: kit.Msg("web.goals.form.rhythm"), Hidden: checks},
 			func(d goals.Draft) string { return string(d.Rhythm) }, func(d *goals.Draft, v string) { d.Rhythm = goals.Rhythm(v) }, rhythms),
 	}
 }

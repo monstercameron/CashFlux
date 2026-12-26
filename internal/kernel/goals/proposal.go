@@ -233,7 +233,7 @@ func (p *sharing) stamp(goalID, accountID string) error {
 
 // roundUp adds what came together by rounding up, when it is still free after everything else.
 func (p *sharing) roundUp(rows []goalplan.Goal, places []*saving.Account, asked ProposalAsk, k today) error {
-	rule, amount, _, err := p.in.roundUpFor(k)
+	rule, amount, _, missing, err := p.in.roundUpFor(k)
 	if err != nil || amount == nil {
 		return err
 	}
@@ -248,7 +248,7 @@ func (p *sharing) roundUp(rows []goalplan.Goal, places []*saving.Account, asked 
 	if value, err := p.in.Value(there); err != nil || value != nil && value.Amount > p.free {
 		return err
 	}
-	p.out.RoundUp = &RoundUp{GoalID: rows[i].ID, Goal: rows[i].Name, Amount: *amount, Included: !asked.WithoutRoundUps}
+	p.out.RoundUp = &RoundUp{GoalID: rows[i].ID, Goal: rows[i].Name, Amount: *amount, Missing: missing, Included: !asked.WithoutRoundUps}
 	if asked.WithoutRoundUps {
 		return nil
 	}
@@ -386,7 +386,7 @@ func (s service) roundUpOf(tx *kernel.Tx, plan Plan) (*SetAside, storedRule, []s
 	if err != nil {
 		return nil, storedRule{}, nil, err
 	}
-	rule, amount, ofToday, err := in.roundUpFor(tx)
+	rule, amount, ofToday, _, err := in.roundUpFor(tx)
 	if err != nil {
 		return nil, rule, nil, err
 	}

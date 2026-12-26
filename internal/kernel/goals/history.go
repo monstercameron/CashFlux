@@ -27,7 +27,7 @@ type flow struct {
 
 // flows lists what is known of the past of a goal, in no order. Months that were added up are on
 // their last day.
-func flows(goal domain.Goal) []flow {
+func flows(goal domain.Goal) ([]flow, error) {
 	var out []flow
 	for _, m := range goal.ContributionHistory {
 		if day := monthOf(m); !day.IsZero() {
@@ -42,14 +42,22 @@ func flows(goal domain.Goal) []flow {
 	for _, m := range goal.Moves {
 		switch m.Kind {
 		case domain.GoalMoveOut:
-			out = append(out, flow{m.Day, m.Amount.Neg(), true})
+			neg, err := m.Amount.NegChecked()
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, flow{m.Day, neg, true})
 		case domain.GoalMoveSpent:
-			out = append(out, flow{m.Day, m.Amount.Neg(), false})
+			neg, err := m.Amount.NegChecked()
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, flow{m.Day, neg, false})
 		case domain.GoalMoveBack:
 			out = append(out, flow{m.Day, m.Amount, false})
 		}
 	}
-	return out
+	return out, nil
 }
 
 // before is what a goal had when a day began: what it has now without everything since then. It is
@@ -77,7 +85,10 @@ func (in look) before(g goalplan.Goal, all []flow, day time.Time) (money.Money, 
 
 // past is what the goal had at the end of each month since its first entry, and has today.
 func (in look) past(g goalplan.Goal) ([]DayAmount, error) {
-	all := flows(g.Goal)
+	all, err := flows(g.Goal)
+	if err != nil {
+		return nil, err
+	}
 	var first time.Time
 	for _, f := range all {
 		if first.IsZero() || f.day.Before(first) {
@@ -137,7 +148,10 @@ func (in look) monthsMet(g goalplan.Goal) (met, months int, err error) {
 	if added.IsZero() {
 		return 0, 0, nil
 	}
-	all := flows(g.Goal)
+	all, err := flows(g.Goal)
+	if err != nil {
+		return 0, 0, err
+	}
 	for back := 1; back <= judgedPast; back++ {
 		month := dateutil.AddMonths(dateutil.MonthStart(in.Today), -back)
 		next := dateutil.AddMonths(month, 1)

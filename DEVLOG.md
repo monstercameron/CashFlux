@@ -1,3 +1,11 @@
+## 2026-12-26 — Fix Goals, Allocate, and Events money integrity, missing-FX reporting, and UI/WCAG/i18n defects
+
+Completed the Wave 2A audit and fix pass across `internal/kernel/{goals,allocation}` and `internal/webui/pages/{goals,allocate,events}`:
+- **Goals:** Replaced panicking `Neg()` with `NegChecked()` and checked `time.Parse` in `monthOf`; preserved `Missing` FX currencies on `Done` opening and added `goals.RoundUp.Missing`; removed redundant `"Choose one"` selects (`owner`, `currency`, `rhythm`, `account`); pluralized `web.goals.log.months`, localized list joins (`web.goals.sep`), and added entity-named `ActionLabels`.
+- **Allocate:** Tracked unrated cash/goal currencies into `Opening.Missing` and distinguished rates-only `CaseLeftOut` (`web.allocate.answer.leftOutRates`); replaced raw `int64` arithmetic with `money.Add`/`Sub`; captured `Now()` once per query; fixed `"Save as my own"` saving live edited form weights instead of stale saved rules; removed redundant `"Choose one"` on weight selects; guarded viewer empty state; added entity-named `ActionLabels` and `web.allocate.sep`.
+- **Events:** Replaced panicking `Abs()` with `AbsChecked()`; blocked viewer direct form drawer URLs and empty-state Add; localized list joins (`web.events.sep`) and added entity-named `ActionLabels`.
+- Verified with `kernelgate -listing -area goals,allocation,events`, native + `js/wasm` `go vet`, `go test -p 2 -count=1` on all 6 packages + `language`, and 6/6 static gates of `kernelgate -quick -area goals,allocation,events`.
+
 ## 2026-12-26 — Fix Recurring, To-do, and Household money/timezone, UI/UX, i18n, and WCAG defects
 
 Completed the Wave 1B audit and fix pass across `internal/kernel/{recurring,tasks,household}` and `internal/webui/pages/{recurring,todo,household}`:

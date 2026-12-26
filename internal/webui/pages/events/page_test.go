@@ -50,7 +50,7 @@ func TestAnswerAndRows(t *testing.T) {
 	if s.Title() != "Events" {
 		t.Errorf("title %q", s.Title())
 	}
-	s.Press("button", "Payments")
+	s.Press("button", "Payments for Portugal")
 	if link := s.Find("link", "Show in Transactions"); link == nil {
 		t.Error("no way to the transactions")
 	} else if href, _ := link.Attr("href"); href != "/transactions?event=trip" {
@@ -85,7 +85,7 @@ func TestEditAndRemove(t *testing.T) {
 	s.Press("button", "Save event")
 	s.WaitFor("the new name", has(s, "Lisbon has cost $125.50 so far."))
 	s.WaitFor("the form to close", func() bool { return !strings.Contains(s.Text(), "Remove event") })
-	s.Press("button", "Edit")
+	s.Press("button", "Edit Lisbon")
 	s.Press("button", "Remove event")
 	s.WaitFor("the event to go", has(s, "Find out what a trip or a project costs"))
 	s.WaitFor("the message", has(s, "Event removed")) // the one before it offers Undo as well
@@ -140,4 +140,38 @@ func TestGoneEvent(t *testing.T) {
 	s.WaitFor("the explanation", has(s, "This no longer exists"))
 	s.Press("button", "Close")
 	s.WaitFor("the drawer to close", func() bool { return len(s.QueryAll(`[role="dialog"]`)) == 0 })
+}
+
+func TestViewerBlockedOnDirectFormAndEmptyState(t *testing.T) {
+	app, api := household(t)
+	app.Identity.Become(domain.RoleViewer)
+	for _, addr := range []string{"/events?open=new", "/events?open=trip"} {
+		s := open(t, app, api, addr)
+		s.WaitFor("the viewer block", has(s, "You can look at this page, but not change it."))
+		if len(s.QueryAll(`[role="dialog"] form`)) > 0 {
+			t.Errorf("%s shows an editable form to a viewer", addr)
+		}
+	}
+	emptyApp := webuitest.New(t)
+	emptyApp.Identity.Become(domain.RoleViewer)
+	emptyAPI := events.New(emptyApp.Kernel)
+	s := open(t, emptyApp, emptyAPI, "/events")
+	s.WaitFor("the empty page", has(s, "Find out what a trip or a project costs"))
+	for _, b := range s.QueryAll("button") {
+		if strings.TrimSpace(b.Text()) == "Add event" {
+			t.Error("empty state offers Add event to a viewer")
+		}
+	}
+}
+
+func TestRowActionLabelsIncludeEventName(t *testing.T) {
+	app, api := household(t)
+	s := open(t, app, api, "/events")
+	s.WaitFor("the row", has(s, "1 payment"))
+	if s.Find("button", "Payments for Portugal") == nil {
+		t.Error("Payments button missing record-specific aria-label")
+	}
+	if s.Find("button", "Edit Portugal") == nil {
+		t.Error("Edit button missing record-specific aria-label")
+	}
 }

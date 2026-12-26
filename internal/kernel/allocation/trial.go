@@ -6,6 +6,7 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -15,11 +16,11 @@ import (
 const mostSteps = 50
 
 func (s service) Trial(ctx context.Context, ask Ask, placeID string) (Trial, error) {
-	return query(ctx, s, func(b *book) (Trial, error) {
+	return query(ctx, s, func(b *book, nowTime time.Time) (Trial, error) {
 		out := Trial{PlaceID: placeID}
 		ask.Fixed = maps.Clone(ask.Fixed)
 		delete(ask.Fixed, placeID)
-		ready, err := b.ready(s.k.Now(), ask)
+		ready, err := b.ready(nowTime, ask)
 		if err != nil {
 			return out, err
 		}

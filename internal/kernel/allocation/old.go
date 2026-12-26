@@ -68,8 +68,8 @@ type OldYearly struct {
 }
 
 func (s service) Look(ctx context.Context, ask OldAsk) (Old, error) {
-	return query(ctx, s, func(b *book) (Old, error) {
-		out, _, err := b.old(s.k.Now(), ask)
+	return query(ctx, s, func(b *book, now time.Time) (Old, error) {
+		out, _, err := b.old(now, ask)
 		out.CanEdit = s.k.Allows(kernel.EditRecords)
 		out.CanShare = out.CanEdit && out.Refused == nil
 		return out, err
@@ -159,7 +159,10 @@ func (o *Old) figures(d *draft, base string, in currency.Units) error {
 	o.Kept, o.ToGoals, o.ToMove = o.Amount, money.Zero(base), money.Zero(base)
 	takes := map[string]*money.Money{}
 	for i, c := range d.places {
-		o.Kept -= d.gets[i]
+		var err error
+		if o.Kept, err = money.Sub(o.Kept, d.gets[i]); err != nil {
+			return err
+		}
 		if c.most < o.Shared {
 			most := money.New(c.most, base)
 			takes[c.ID] = &most
@@ -168,10 +171,14 @@ func (o *Old) figures(d *draft, base string, in currency.Units) error {
 		case d.gets[i] == 0:
 		case c.Does == SetAside:
 			o.Goals++
-			o.ToGoals.Amount += d.gets[i]
+			if o.ToGoals.Amount, err = money.Add(o.ToGoals.Amount, d.gets[i]); err != nil {
+				return err
+			}
 		case c.Does == Transfer:
 			o.Transfers++
-			o.ToMove.Amount += d.gets[i]
+			if o.ToMove.Amount, err = money.Add(o.ToMove.Amount, d.gets[i]); err != nil {
+				return err
+			}
 		}
 	}
 	for _, line := range o.Compare {

@@ -129,7 +129,11 @@ func monthFields(ctx context.Context, m *validate.TypedForm[monthDraft], first g
 	}
 	if up := first.RoundUp; up != nil {
 		label := kit.Msg("web.goals.month.roundups", with("amount", design.AmountText(up.Amount)), with("goal", up.Goal))
-		out = append(out, design.SwitchInput(m, widgets.Field{Name: "roundups", Label: label},
+		var help kit.Text
+		if len(up.Missing) > 0 {
+			help = kit.Msg("web.goals.answer.partial", with("currencies", strings.Join(up.Missing, i18n.T(ctx, "web.goals.sep"))))
+		}
+		out = append(out, design.SwitchInput(m, widgets.Field{Name: "roundups", Label: label, Help: help},
 			func(d monthDraft) bool { return d.RoundUps }, func(d *monthDraft, v bool) { d.RoundUps = v }))
 	}
 	return out

@@ -48,6 +48,7 @@ func (p *page) waitingRow(ctx context.Context, s sheet, w allocation.Waiting) de
 	}
 	place := i18n.Str("place", w.Name)
 	row.Actions = []widgets.Action{{ID: "enter", Label: kit.Msg("web.allocate.wait.enter"), Variant: kit.Ghost, Href: "/accounts?" + form.Encode()}}
+	row.ActionLabels = []kit.Text{kit.Msg("web.allocate.wait.enter.label", place)}
 	row.Menu = []widgets.MenuEntry{
 		{ID: "done", Label: kit.Msg("web.allocate.wait.done"), OnSelect: func() {
 			p.run(kit.Msg("web.allocate.wait.doneSaid", place), nil, func(ctx context.Context) (kernel.Receipt, error) { return p.area.Transferred(ctx, w.ID, w.Stamp) })
@@ -84,20 +85,25 @@ func (p *page) leftOut(_ context.Context, now rx.Getter[sheet]) h.Node {
 func (p *page) leftOutRow(ctx context.Context, s sheet, left allocation.LeftOut) design.Row {
 	row := design.Row{ID: left.ID, Title: left.Name}
 	var action widgets.Action
+	var actionLabel kit.Text
+	place := i18n.Str("place", left.Name)
 	switch left.Why {
 	case allocation.Chosen:
 		row.Detail = i18n.T(ctx, "web.allocate.out.chosen")
 		action = widgets.Action{ID: "back", Label: kit.Msg("web.allocate.out.back"), OnClick: func() {
-			p.run(kit.Msg("web.allocate.out.backDone", i18n.Str("place", left.Name)), nil, func(ctx context.Context) (kernel.Receipt, error) {
+			p.run(kit.Msg("web.allocate.out.backDone", place), nil, func(ctx context.Context) (kernel.Receipt, error) {
 				return p.area.LeaveOut(ctx, left.ID, false)
 			})
 		}}
+		actionLabel = kit.Msg("web.allocate.out.back.label", place)
 	case allocation.NoRate:
 		row.Detail = i18n.T(ctx, "web.allocate.out.noRate", i18n.Str("currency", left.Currency))
 		action = widgets.Action{ID: "rate", Label: kit.Msg("web.allocate.out.addRate"), Href: "/settings?view=currencies"}
+		actionLabel = kit.Msg("web.allocate.out.addRate.label", i18n.Str("currency", left.Currency))
 	case allocation.NoInterest:
 		row.Detail = i18n.T(ctx, "web.allocate.out.noInterest")
 		action = widgets.Action{ID: "interest", Label: kit.Msg("web.allocate.out.addInterest"), Href: "/accounts?edit=" + url.QueryEscape(left.RecordID)}
+		actionLabel = kit.Msg("web.allocate.out.addInterest.label", place)
 	case allocation.InterestFree:
 		row.Detail = i18n.T(ctx, "web.allocate.out.free")
 	case allocation.MaybeDebt:
@@ -108,6 +114,7 @@ func (p *page) leftOutRow(ctx context.Context, s sheet, left allocation.LeftOut)
 	if s.CanEdit && action.ID != "" {
 		action.Variant = kit.Ghost
 		row.Actions = []widgets.Action{action}
+		row.ActionLabels = []kit.Text{actionLabel}
 	}
 	return row
 }

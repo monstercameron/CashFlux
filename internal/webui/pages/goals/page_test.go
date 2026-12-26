@@ -247,3 +247,20 @@ func TestViewer(t *testing.T) {
 		}
 	}
 }
+
+func TestGoalMonthsSingularAndRhythmHasNoPlaceholder(t *testing.T) {
+	s := open(t, "/goals?open=japan", func(f *fake) {
+		f.editGoal = func(g *goals.Goal) { g.Months, g.MonthsMet = 1, 1 }
+	})
+	s.drawerSays("1 of the last month had what it needed")
+	s = open(t, "/goals?open=new")
+	s.drawerSays("What is it for?")
+	s.Press("button", "More choices")
+	s.Press("radio", "Check-ins")
+	s.WaitFor("rhythm select", func() bool { return s.Find("combobox", "How often?") != nil })
+	for _, opt := range s.QueryAll(`[role="dialog"] select option`) {
+		if strings.TrimSpace(opt.Text()) == "Choose one" {
+			t.Errorf("unexpected Choose one placeholder option in goal form")
+		}
+	}
+}

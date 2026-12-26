@@ -108,9 +108,16 @@ func summary(_ context.Context, now rx.Getter[sheet]) h.Node {
 // changeRules is the drawer with the rules, and below them what belongs to them but saves by itself.
 func (p *page) changeRules(ctx context.Context) h.Node {
 	return p.withRules(ctx, func(ctx context.Context, now rx.Getter[allocation.RulesForm]) h.Node {
+		initial := startRules(now(rx.Untracked()))
+		edited := rx.NewEqual(initial.Weights, nil)
 		return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapLG, Items: []func(context.Context) h.Node{
-			func(ctx context.Context) h.Node { return p.editRules(ctx, now(rx.Untracked()), ruleFields) },
-			func(ctx context.Context) h.Node { return p.ownMix(ctx, now) },
+			func(ctx context.Context) h.Node {
+				return p.editRules(ctx, now(rx.Untracked()), func(ctx context.Context, model *validate.TypedForm[allocation.Rules], form allocation.RulesForm) []widgets.FormField[allocation.Rules] {
+					rx.WatchSync(ctx, func(t *rx.Track) { edited.Set(model.Value(t).Weights) })
+					return ruleFields(ctx, model, form)
+				})
+			},
+			func(ctx context.Context) h.Node { return p.ownMix(ctx, now, edited.Peek) },
 			func(ctx context.Context) h.Node { return p.around(ctx, now(rx.Untracked())) },
 		}})
 	})

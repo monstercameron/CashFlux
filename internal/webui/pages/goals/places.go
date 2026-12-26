@@ -48,7 +48,7 @@ func (p *page) money(ctx context.Context, s rx.Getter[sheet]) h.Node {
 			held := i18n.Plural(ctx, "web.goals.money.goals", float64(len(place.Goals)), i18n.Int("count", len(place.Goals)))
 			row := design.Row{ID: place.AccountID, Title: place.Account, Href: "?" + url.Values{accountKey: {place.AccountID}}.Encode(), Detail: held, Total: &place.Amount}
 			if beside := standing(ctx, place); beside != "" {
-				row.Detail = held + ", " + beside
+				row.Detail = held + i18n.T(ctx, "web.goals.sep") + beside
 			}
 			if place.AccountID == "" {
 				row.ID, row.Title, row.Href = loose, i18n.T(ctx, "web.goals.place.loose"), "?"+url.Values{groupKey: {byAccount}}.Encode()
@@ -81,6 +81,7 @@ func (p *page) place(ctx context.Context, s goals.Page, place goals.Place) desig
 		if s.CanEdit {
 			at := panel{verb: verb, id: share.GoalID, place: place.AccountID}
 			row.Actions = []widgets.Action{{ID: action, Label: kit.Msg("web.goals." + action), Variant: kit.Ghost, OnClick: func() { p.show(at) }}}
+			row.ActionLabels = []kit.Text{kit.Msg("web.goals."+action+".label", with("goal", share.Goal))}
 		}
 		out.Rows = append(out.Rows, row)
 	}

@@ -23,12 +23,12 @@ import (
 const closeUnits = 10
 
 func (s service) Sources(ctx context.Context, memberID string) ([]Source, error) {
-	return query(ctx, s, func(b *book) ([]Source, error) { return b.sources(memberID) })
+	return query(ctx, s, func(b *book, _ time.Time) ([]Source, error) { return b.sources(memberID) })
 }
 
 func (s service) Plan(ctx context.Context, ask Ask) (Plan, error) {
-	return query(ctx, s, func(b *book) (Plan, error) {
-		d, err := b.draft(s.k.Now(), ask)
+	return query(ctx, s, func(b *book, now time.Time) (Plan, error) {
+		d, err := b.draft(now, ask)
 		if err != nil {
 			return Plan{}, err
 		}
@@ -43,14 +43,15 @@ func (s service) seen(d *draft) Plan {
 	return d.plan
 }
 
-func query[T any](ctx context.Context, s service, answer func(*book) (T, error)) (T, error) {
+func query[T any](ctx context.Context, s service, answer func(*book, time.Time) (T, error)) (T, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (T, error) {
-		b, err := read(r, s.k.Now())
+		now := s.k.Now()
+		b, err := read(r, now)
 		if err != nil {
 			var none T
 			return none, err
 		}
-		return answer(b)
+		return answer(b, now)
 	})
 }
 
@@ -184,7 +185,7 @@ func (b *book) fillWith(d draft, ask Ask, shared *fillShared) (*draft, error) {
 	for _, c := range d.places {
 		p.Places = append(p.Places, c.Place)
 	}
-	p.Opening = d.opening()
+	p.Opening = d.opening(b.missing)
 	p.Stamp = d.stamp()
 	return &d, nil
 }
@@ -370,8 +371,9 @@ func (d *draft) compare(rates currency.Rates, code string) error {
 	return nil
 }
 
-func (d *draft) opening() Opening {
+func (d *draft) opening(extra []string) Opening {
 	var out Opening
+	out.Missing = append(out.Missing, extra...)
 	for _, l := range d.plan.LeftOut {
 		if l.Why == NoRate {
 			out.Missing = append(out.Missing, l.Currency)

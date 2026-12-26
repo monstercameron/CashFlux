@@ -33,6 +33,16 @@ func startRules(form allocation.RulesForm) allocation.Rules {
 	return rules
 }
 
+// alwaysChoiceInput renders radios for up to four options and a dropdown with no empty placeholder
+// for five or more.
+func alwaysChoiceInput(m *validate.TypedForm[allocation.Rules], field widgets.Field, get func(allocation.Rules) string, set func(*allocation.Rules, string), opts []kit.Option) widgets.FormField[allocation.Rules] {
+	if len(opts) <= 4 {
+		return design.ChoiceInput(m, field, get, set, opts)
+	}
+	field.Kind, field.Options = widgets.FieldSelect, opts
+	return design.TextInput(m, field, get, set)
+}
+
 // weightFields say how much each thing counts, while "Your own mix" is chosen.
 func weightFields(ctx context.Context, model *validate.TypedForm[allocation.Rules]) []widgets.FormField[allocation.Rules] {
 	var fields []widgets.FormField[allocation.Rules]
@@ -56,7 +66,7 @@ func weightFields(ctx context.Context, model *validate.TypedForm[allocation.Rule
 		for i, weight := range weights {
 			options[i] = kit.Option{Value: strconv.Itoa(weight), Label: kit.Lit(counts(ctx, weight))}
 		}
-		fields = append(fields, design.ChoiceInput(model, widgets.Field{
+		fields = append(fields, alwaysChoiceInput(model, widgets.Field{
 			Name: "weights." + string(criterion.by), Label: kit.Msg("web.allocate.by." + string(criterion.by)),
 			Hidden: func(_ *rx.Track, values func(string) string) bool { return values("mixId") != "" },
 		}, get, func(r *allocation.Rules, text string) { *criterion.pick(&r.Weights), _ = strconv.Atoi(text) }, options))
@@ -89,7 +99,7 @@ func pointFields(ctx context.Context, model *validate.TypedForm[allocation.Rules
 }
 
 // ownMix gives saved weights a name, or removes a mix that has one.
-func (p *page) ownMix(_ context.Context, now rx.Getter[allocation.RulesForm]) h.Node {
+func (p *page) ownMix(_ context.Context, now rx.Getter[allocation.RulesForm], currentWeights func() allocation.Weights) h.Node {
 	mix := func(t *rx.Track) allocation.Mix {
 		form := now(t)
 		if i := slices.IndexFunc(form.Mixes, func(m allocation.Mix) bool { return m.ID == form.Rules.MixID && m.Name != "" }); i >= 0 {
@@ -101,7 +111,7 @@ func (p *page) ownMix(_ context.Context, now rx.Getter[allocation.RulesForm]) h.
 		chosen := mix(rx.Untracked())
 		switch {
 		case chosen.ID == "":
-			return p.nameMix(ctx, now)
+			return p.nameMix(ctx, currentWeights)
 		case chosen.Name == "":
 			return h.Fragment()
 		}
@@ -117,7 +127,7 @@ func (p *page) ownMix(_ context.Context, now rx.Getter[allocation.RulesForm]) h.
 	})
 }
 
-func (p *page) nameMix(ctx context.Context, now rx.Getter[allocation.RulesForm]) h.Node {
+func (p *page) nameMix(ctx context.Context, currentWeights func() allocation.Weights) h.Node {
 	id, name, missing := kernel.NewID(), rx.New(""), rx.New(false)
 	save := func() {
 		typed := strings.TrimSpace(name.Peek())
@@ -125,7 +135,7 @@ func (p *page) nameMix(ctx context.Context, now rx.Getter[allocation.RulesForm])
 		if typed == "" {
 			return
 		}
-		mix := allocation.Mix{ID: id, Name: typed, Weights: now(rx.Untracked()).Rules.Weights}
+		mix := allocation.Mix{ID: id, Name: typed, Weights: currentWeights()}
 		p.run(kit.Msg("web.allocate.own.saved", i18n.Str("mix", typed)), p.close, func(ctx context.Context) (kernel.Receipt, error) { return p.area.AddMix(ctx, mix) })
 	}
 	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{

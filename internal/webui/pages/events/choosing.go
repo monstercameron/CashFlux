@@ -29,6 +29,7 @@ const shownAtFirst = 8
 
 // choosing is the drawer in which a person says which payments belong to an event.
 type choosing struct {
+	ctx   context.Context
 	area  events.API
 	id    string
 	now   rx.Getter[events.Choosing]
@@ -50,7 +51,7 @@ type cost struct {
 
 func choose(ctx context.Context, area events.API, id string, today time.Time, now rx.Getter[events.Choosing], close func()) h.Node {
 	c := &choosing{
-		area: area, id: id, now: now, today: today, close: close, do: design.NewCommand(ctx),
+		ctx: ctx, area: area, id: id, now: now, today: today, close: close, do: design.NewCommand(ctx),
 		pressed: rx.NewEqual(map[string]bool{}, maps.Equal[map[string]bool, map[string]bool]),
 		changed: rx.NewEqual([]string(nil), slices.Equal[[]string]),
 	}
@@ -114,8 +115,8 @@ func (c *choosing) answer(t *rx.Track) []design.Sentence {
 	if now.net.Amount.IsPositive() {
 		key, tone = "web.events.choose.gained", design.Good
 	}
-	out := []design.Sentence{design.SayCount(key, now.count, event, design.Figure("amount", design.AmountText(now.net.Amount.Abs()), tone))}
-	return append(out, leftOut(now.net)...)
+	out := []design.Sentence{design.SayCount(key, now.count, event, design.Figure("amount", absText(now.net.Amount), tone))}
+	return append(out, leftOut(c.ctx, now.net)...)
 }
 
 func (c *choosing) body(ctx context.Context) h.Node {
@@ -148,10 +149,11 @@ func (c *choosing) explain(ctx context.Context) h.Node {
 
 // warn names the payments that somebody changed while the person was choosing.
 func (c *choosing) warn(context.Context) h.Node {
-	return h.Key(func(t *rx.Track) string { return strings.Join(c.changed.Get(t), ", ") }, func(ctx context.Context, names string) h.Node {
-		if names == "" {
+	return h.Key(func(t *rx.Track) string { return strings.Join(c.changed.Get(t), "\n") }, func(ctx context.Context, joined string) h.Node {
+		if joined == "" {
 			return h.Fragment()
 		}
+		names := strings.Join(strings.Split(joined, "\n"), i18n.T(ctx, "web.events.sep"))
 		return design.Notice(ctx, widgets.AlertOpts{
 			Common: kit.Common{ID: "changed"}, Tone: widgets.ToneWarning, Live: true, Title: kit.Msg("web.events.choose.changed", i18n.Str("names", names)),
 			Text: kit.Msg("web.events.choose.changedText"),
@@ -228,7 +230,7 @@ func (c *choosing) row(ctx context.Context, all events.Choosing, p events.Paymen
 		says = append(says, i18n.T(ctx, why, i18n.Str("event", all.Event.Name)))
 	}
 	if len(p.Events) > 0 {
-		says = append(says, i18n.T(ctx, "web.events.choose.also", i18n.Str("events", strings.Join(p.Events, ", "))))
+		says = append(says, i18n.T(ctx, "web.events.choose.also", i18n.Str("events", strings.Join(p.Events, i18n.T(ctx, "web.events.sep")))))
 	}
 	row.Note = strings.Join(says, " ")
 	if all.CanEdit {

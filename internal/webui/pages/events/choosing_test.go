@@ -63,7 +63,7 @@ func noDrawer(s *webuitest.Screen) func() bool {
 func TestChooseWhatBelongs(t *testing.T) {
 	app, api := nursery(t)
 	s := open(t, app, api, "/events")
-	s.Press("button", "Choose payments")
+	s.Press("button", "Choose payments for Nursery")
 	s.WaitFor("the cost as it is", has(s, "Nursery costs $80 with 1 payment."))
 	s.WaitFor("why food is offered", has(s, "Paid on one of its days."))
 	s.Press("checkbox", "Greengrocer belongs to Nursery")
@@ -85,7 +85,7 @@ func TestLeftOutCanBeAdded(t *testing.T) {
 	s.Press("button", "Save with 1 payment")
 	s.WaitFor("the drawer to close", noDrawer(s))
 	s.WaitFor("the end of the question", func() bool { return !strings.Contains(s.Text(), "Choose payments") })
-	s.Press("button", "Payments")
+	s.Press("button", "Payments for Nursery")
 	s.WaitFor("what was left out", has(s, "Left out before"))
 	s.Press("button", "Tick all")
 	s.Press("button", "Save with 3 payments")

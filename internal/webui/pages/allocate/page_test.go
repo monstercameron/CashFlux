@@ -172,6 +172,7 @@ func TestAnswers(t *testing.T) {
 		"rest":               {allocation.Opening{Case: allocation.CaseOne, First: &part}, 190_00, "$190 stays where it is."},
 		"none":               {allocation.Opening{Case: allocation.CaseNone}, 500_00, "Nothing needs the $500 right now. Leave it where it is."},
 		"all left out":       {allocation.Opening{Case: allocation.CaseLeftOut}, 0, "You left out every place."},
+		"all left out rates": {allocation.Opening{Case: allocation.CaseLeftOut, Missing: []string{"JPY"}}, 0, "No place can be used right now because exchange rates are missing."},
 		"no exchange rate":   {allocation.Opening{Case: allocation.CaseNext, First: &debt, Missing: []string{"CHF", "SEK"}}, 0, "Places in CHF, SEK are left out for want of an exchange rate."},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -450,7 +451,7 @@ func TestLeaveOutAndBringBack(t *testing.T) {
 	s.WaitFor("the message", has(s, "Sapphire Card left out"))
 	s.WaitFor("the next place", has(s, "Trip to Portugal comes first."))
 	s.WaitFor("the number", has(s, "Left out (5)"))
-	s.Press("button", "Bring back")
+	s.Press("button", "Bring back Sapphire Card")
 	s.WaitFor("the message", has(s, "Sapphire Card is back"))
 	s.WaitFor("the place", has(s, free))
 	if !api.called("out account:sapphire") || !api.called("back account:sapphire") {
@@ -695,4 +696,49 @@ func TestOpenDoesNotCallTrialUntilTouched(t *testing.T) {
 		api.mu.Unlock()
 		return n > 0 && strings.Contains(s.Text(), "$150.00")
 	})
+}
+
+func TestViewerEmptyStateHidesAddLinks(t *testing.T) {
+	app := webuitest.New(t)
+	api := newFake(app)
+	api.edit = func(p *allocation.Plan) { p.CanEdit = false }
+	s := open(t, app, api, "/allocate?member=sam")
+	s.WaitFor("the empty page", has(s, "Add a place for your money"))
+	for _, a := range s.QueryAll("a") {
+		if text := strings.TrimSpace(a.Text()); text == "Add account" || text == "Add goal" {
+			t.Errorf("empty state offers %q link to a viewer", text)
+		}
+	}
+}
+
+func TestCustomWeightsHaveNoChooseOneAndSaveEditedValues(t *testing.T) {
+	app := webuitest.New(t)
+	api := newFake(app)
+	s := open(t, app, api, "/allocate?open=rules")
+	s.WaitFor("the rules drawer", has(s, "What comes first"))
+	s.Field("What comes first").Change("")
+	s.WaitFor("the weight dropdown", func() bool { return s.Find("combobox", "Interest") != nil })
+	for _, opt := range s.QueryAll(`[role="dialog"] select option`) {
+		if strings.TrimSpace(opt.Text()) == "Choose one" {
+			t.Errorf("unexpected Choose one placeholder option in rules drawer")
+		}
+	}
+	// Save custom mix mode once, then edit Interest without saving rules and click "Save as my own".
+	s.Press("button", "Save changes")
+	s.WaitFor("saved rules", has(s, "Changes saved"))
+	s.Press("button", "Change")
+	s.WaitFor("the weight dropdown", func() bool { return s.Find("combobox", "Interest") != nil })
+	s.Find("combobox", "Interest").Change("40")
+	s.Fill("Name your mix", "Custom test")
+	s.Press("button", "Save as my own")
+	s.WaitFor("saved mix", func() bool {
+		api.mu.Lock()
+		defer api.mu.Unlock()
+		return len(api.mixes) == 1
+	})
+	api.mu.Lock()
+	defer api.mu.Unlock()
+	if got := api.mixes[0].Weights.Interest; got != 40 {
+		t.Errorf("saved Interest weight = %d, want 40 (edited form value)", got)
+	}
 }

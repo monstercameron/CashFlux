@@ -90,14 +90,31 @@ func Page(area allocation.API, debts Debts) router.PageFunc {
 				Dock:     &dock,
 				Body: func(ctx context.Context) h.Node {
 					return design.Load(ctx, design.LoadOpts[sheet]{
-						Data: p.data, Lines: 5, View: func(ctx context.Context, now rx.Getter[sheet]) h.Node { return p.view(ctx, now, dock) },
-						Empty: func(s sheet) bool { return s.Opening.Case == allocation.CaseEmpty && len(s.Waiting) == 0 },
-						EmptyView: &widgets.EmptyOpts{
-							Title: kit.Msg("web.allocate.empty.title"), Text: kit.Msg("web.allocate.empty.text"), HeadingLevel: 2,
-							Actions: []widgets.Action{
-								{ID: "account", Label: kit.Msg("web.allocate.empty.account"), Href: "/accounts?open=new"},
-								{ID: "goal", Label: kit.Msg("web.allocate.empty.goal"), Href: "/goals?open=new", Variant: kit.Outline},
-							},
+						Data: p.data, Lines: 5, View: func(ctx context.Context, now rx.Getter[sheet]) h.Node {
+							return h.Key(func(t *rx.Track) string {
+								s := now(t)
+								switch {
+								case s.Opening.Case != allocation.CaseEmpty || len(s.Waiting) > 0:
+									return "view"
+								case s.CanEdit:
+									return "empty-edit"
+								}
+								return "empty-view"
+							}, func(ctx context.Context, state string) h.Node {
+								if state == "view" {
+									return p.view(ctx, now, dock)
+								}
+								empty := widgets.EmptyOpts{
+									Title: kit.Msg("web.allocate.empty.title"), Text: kit.Msg("web.allocate.empty.text"), HeadingLevel: 2,
+								}
+								if state == "empty-edit" {
+									empty.Actions = []widgets.Action{
+										{ID: "account", Label: kit.Msg("web.allocate.empty.account"), Href: "/accounts?open=new"},
+										{ID: "goal", Label: kit.Msg("web.allocate.empty.goal"), Href: "/goals?open=new", Variant: kit.Outline},
+									}
+								}
+								return design.EmptyState(ctx, empty)
+							})
 						},
 					})
 				},

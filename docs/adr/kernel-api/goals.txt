@@ -585,6 +585,8 @@ type Rhythm string
 type RoundUp struct {
 GoalID, Goalstring
 Amountmoney.Money
+// Missing lists currencies that had no exchange rate and were left out of Amount.
+Missing[]string
 // Included reports that it is in the plan.
 Includedbool
 }

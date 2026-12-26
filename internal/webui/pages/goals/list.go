@@ -114,7 +114,7 @@ func (p *page) row(ctx context.Context, s goals.Page, row goals.Row) design.Row 
 		}
 	}
 	if s.CanEdit {
-		out.Actions = p.quick(row)
+		out.Actions, out.ActionLabels = p.quick(row)
 	}
 	return out
 }
@@ -123,17 +123,20 @@ func (p *page) row(ctx context.Context, s goals.Page, row goals.Row) design.Row 
 var toneOf = map[goals.Standing]design.Tone{goals.Late: design.Bad, goals.Behind: design.Watch, goals.Unknown: design.Watch, goals.Reached: design.Good}
 
 // quick is the one press that a goal without money needs.
-func (p *page) quick(row goals.Row) []widgets.Action {
+func (p *page) quick(row goals.Row) ([]widgets.Action, []kit.Text) {
 	if row.Standing == goals.Reached || row.Standing == goals.Finished {
-		return nil
+		return nil, nil
 	}
+	name := with("goal", row.Name)
 	switch row.Measure {
 	case goals.Once:
-		return []widgets.Action{{ID: "done", Label: kit.Msg("web.goals.done"), Variant: kit.Ghost, OnClick: func() { p.setDone(row, true) }}}
+		return []widgets.Action{{ID: "done", Label: kit.Msg("web.goals.done"), Variant: kit.Ghost, OnClick: func() { p.setDone(row, true) }}},
+			[]kit.Text{kit.Msg("web.goals.done.label", name)}
 	case goals.Checks:
-		return []widgets.Action{{ID: "check", Label: kit.Msg("web.goals.check"), Variant: kit.Ghost, OnClick: func() { p.checkIn(row.ID) }}}
+		return []widgets.Action{{ID: "check", Label: kit.Msg("web.goals.check"), Variant: kit.Ghost, OnClick: func() { p.checkIn(row.ID) }}},
+			[]kit.Text{kit.Msg("web.goals.check.label", name)}
 	}
-	return nil
+	return nil, nil
 }
 
 func (p *page) setDone(row goals.Row, done bool) {
@@ -152,7 +155,7 @@ func (p *page) checkIn(id string) {
 func progress(ctx context.Context, s goals.Page, row goals.Row) string {
 	switch {
 	case row.Standing == goals.Unknown:
-		return i18n.T(ctx, "web.goals.row.rate", with("currencies", strings.Join(row.Missing, ", ")))
+		return i18n.T(ctx, "web.goals.row.rate", with("currencies", strings.Join(row.Missing, i18n.T(ctx, "web.goals.sep"))))
 	case row.Measure == goals.Once:
 		if row.Day.IsZero() {
 			return ""

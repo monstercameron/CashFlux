@@ -159,6 +159,7 @@ func (b *book) goalsOf(debt domain.Account, c *candidate) {
 func (b *book) goal(g goalplan.Goal, code string) (candidate, LeftOut) {
 	c := candidate{code: g.TargetAmount.Currency, Place: Place{ID: "goal:" + g.ID, RecordID: g.ID, Name: g.Name, Kind: Goal, Does: SetAside}}
 	if !g.Known() {
+		b.addMissing(g.Missing...)
 		return c, LeftOut{Why: NoRate, Currency: g.Missing[0]}
 	}
 	lacks := g.ToGo
@@ -390,7 +391,13 @@ func divide(amount int64, places []candidate, fixed map[string]int64, split Spli
 	early, rest := allocate.InOrder(rest, first)
 	parts := make([]allocate.Part, len(places))
 	for i, c := range places {
-		gets[i], room[i] = gets[i]+early[i], room[i]-early[i]
+		var err error
+		if gets[i], err = money.Add(gets[i], early[i]); err != nil {
+			return nil, 0, 0, err
+		}
+		if room[i], err = money.Sub(room[i], early[i]); err != nil {
+			return nil, 0, 0, err
+		}
 		parts[i] = allocate.Part{Weight: int64(c.Score), Most: room[i]}
 	}
 	var late []int64
@@ -400,7 +407,9 @@ func divide(amount int64, places []candidate, fixed map[string]int64, split Spli
 		return nil, 0, 0, err
 	}
 	for i := range gets {
-		gets[i] += late[i]
+		if gets[i], err = money.Add(gets[i], late[i]); err != nil {
+			return nil, 0, 0, err
+		}
 	}
 	return gets, rest, 0, nil
 }

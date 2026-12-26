@@ -71,6 +71,10 @@ func (s *sequence) rows(ctx context.Context, t *rx.Track) []design.Row {
 			return widgets.Action{ID: id, Label: kit.Msg("web.goals.order." + id), Variant: kit.Ghost, Disabled: rx.Const(!there), OnClick: func() { s.move(ctx, row, by) }}
 		}
 		out[i].Actions = []widgets.Action{step("up", -1, i > 0), step("down", 1, i < len(now)-1)}
+		out[i].ActionLabels = []kit.Text{
+			kit.Msg("web.goals.order.up.label", with("goal", row.Goal)),
+			kit.Msg("web.goals.order.down.label", with("goal", row.Goal)),
+		}
 	}
 	return out
 }

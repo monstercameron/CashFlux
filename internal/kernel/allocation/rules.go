@@ -38,7 +38,7 @@ func (s *stored) rulesOf(b *book) Rules {
 }
 
 func (s service) Rules(ctx context.Context) (RulesForm, error) {
-	return query(ctx, s, func(b *book) (RulesForm, error) {
+	return query(ctx, s, func(b *book, _ time.Time) (RulesForm, error) {
 		out := RulesForm{Rules: b.stored.rulesOf(b), CanEdit: s.k.Allows(kernel.EditRecords), Mixes: slices.Clone(mixes), Currency: b.Rates.Base}
 		if b.Keep.IsPositive() {
 			keep := b.Keep

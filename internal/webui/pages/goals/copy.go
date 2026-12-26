@@ -22,6 +22,7 @@ func merged(parts ...i18n.Catalog) i18n.Catalog {
 
 var pageCopy = i18n.Catalog{Messages: map[string]string{
 	"web.goals.title":          "Goals",
+	"web.goals.sep":            ", ",
 	"web.goals.goal":           "Goal",
 	"web.goals.aside":          "Set aside",
 	"web.goals.add":            "Add goal",
@@ -133,8 +134,10 @@ var listCopy = i18n.Catalog{
 		"web.goals.row.marker":   "Planned for today: {percent}%",
 
 		"web.goals.done":        "Mark done",
+		"web.goals.done.label":  "Mark done: {goal}",
 		"web.goals.done.saved":  "{goal} is done",
 		"web.goals.check":       "Check in",
+		"web.goals.check.label": "Check in: {goal}",
 		"web.goals.check.saved": "Checked in",
 	},
 	Plurals: map[string]i18n.PluralForms{

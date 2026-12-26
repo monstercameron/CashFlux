@@ -6,6 +6,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
@@ -22,10 +23,10 @@ func (p *page) opening(ctx context.Context, s sheet) *design.Opening {
 	if s.Opening == nil {
 		return nil
 	}
-	return &design.Opening{Answer: answer(*s.Opening), Attention: p.attention(ctx, s)}
+	return &design.Opening{Answer: answer(ctx, *s.Opening), Attention: p.attention(ctx, s)}
 }
 
-func answer(o goals.Opening) []design.Sentence {
+func answer(ctx context.Context, o goals.Opening) []design.Sentence {
 	key := "web.goals.answer." + string(o.Case)
 	if o.Member != "" && o.Case != goals.NoRate && o.Case != goals.OtherKinds {
 		key += ".member"
@@ -37,7 +38,7 @@ func answer(o goals.Opening) []design.Sentence {
 			key = strings.Replace(key, ".doneDebts", ".onlyDebts", 1)
 		}
 	}
-	missing := design.Word("currencies", strings.Join(o.Amount.Missing, ", "))
+	missing := design.Word("currencies", strings.Join(o.Amount.Missing, i18n.T(ctx, "web.goals.sep")))
 	parts := []design.Part{
 		design.Figure("amount", design.AmountText(o.Amount.Amount), tones[o.Case]), design.Word("target", design.AmountText(o.Target.Amount)),
 		design.Word("free", design.AmountText(o.Free)), design.Word("balance", design.AmountText(o.Balance)),
@@ -79,7 +80,7 @@ func (p *page) attention(ctx context.Context, s sheet) []design.Attention {
 // concern words what is wrong and what can be done about it.
 func (p *page) concern(ctx context.Context, s goals.Page, c goals.Concern) design.Attention {
 	out := design.Attention{ID: "need-" + string(c.Kind) + c.GoalID + c.AccountID, Tone: design.Bad}
-	currencies := design.Word("currencies", strings.Join(c.Currencies, ", "))
+	currencies := design.Word("currencies", strings.Join(c.Currencies, i18n.T(ctx, "web.goals.sep")))
 	out.Text = design.Say("web.goals.need."+string(c.Kind),
 		design.Word("goal", c.Goal), design.Word("account", c.Account), design.Word("amount", design.AmountText(c.Amount)),
 		design.Word("free", design.AmountText(c.Free)), design.Word("day", design.Day(ctx, c.Day, s.Today)))
