@@ -41,7 +41,7 @@ const step = async (page, name, does) => {
 const dialog = (page) => page.getByRole("dialog");
 const words = (page) => new URL(page.url()).searchParams;
 // rules are the titles of the household's own rules, below the suggestions.
-const rules = (page) => page.locator('[data-row]:not([data-row^="suggestion-"]) [data-control="title"]');
+const rules = (page) => page.locator('li[data-row]:not([data-row^="suggestion-"]) [data-control="title"]');
 const middle = async (page, locator) => {
   await locator.evaluate((e) => e.scrollIntoView({ block: "center" }));
   await page.waitForTimeout(300);
@@ -136,7 +136,8 @@ const phone = await browser.newPage({ viewport: { width: 360, height: 740 }, has
 
 await visit(phone);
 // The drawers that need a rule take the second one, which can go up and down.
-const id = await phone.locator('[data-row]:not([data-row^="suggestion-"])').nth(1).getAttribute("data-row");
+const id = await phone.locator('li[data-row]:not([data-row^="suggestion-"])').nth(1).getAttribute("data-row");
+if (!id || id === "false") throw new Error(`the second rule has the id ${id}`);
 const drawers = {
   "a rule": `?open=${id}`, "a new rule": "?open=new", "a trial": "?open=new&text=coffee", "a change": `?edit=${id}`,
   "the order": "?open=order", "the past": "?open=past", "a new name": "?view=names&open=new",
@@ -147,6 +148,7 @@ for (const [name, address] of Object.entries({ ...pages, ...drawers })) {
   await step(phone, `a finger finds the controls of ${name}`, async () => {
     await visit(phone, address);
     if (name in drawers && !(await dialog(phone).count())) return `no drawer at ${address}`;
+    if (await phone.getByText("This no longer exists").count()) return `nothing there at ${address}`;
     return small(phone);
   });
   await step(phone, `text of 200 percent, ${name}`, async () => {
@@ -185,7 +187,7 @@ await step(phone, "a finger changes the order and takes it back", async () => {
 
 await step(phone, "the menu of a rule fits", async () => {
   await visit(phone);
-  await tap(phone, phone.locator(`[data-row="${id}"] [data-control="menu"] button`));
+  await tap(phone, phone.locator(`li[data-row="${id}"] [data-control="menu"] button`));
   const entries = await phone.getByRole("menuitem").evaluateAll((all) => all.map((e) => {
     const r = e.getBoundingClientRect();
     return { text: e.textContent.trim(), h: Math.round(r.height), out: r.left < 0 || r.right > innerWidth || r.top < 0 || r.bottom > innerHeight, seen: r.width > 0 };
@@ -227,7 +229,7 @@ await step(keys, "a rule is tried out, saved and taken back", async () => {
   await drawer.getByRole("radio", { name: "Change them too" }).check();
   await keys.waitForTimeout(1500);
   if (!(await listed())) return "the form does not list what would change";
-  if (!(await drawer.innerText()).includes("What would change")) return "nothing says that these would change";
+  if (!(await drawer.innerText()).includes("All the way back")) return "nothing says how far back this goes";
   await picture(keys, "a-trial-that-changes");
   await drawer.getByRole("button", { name: "Add rule" }).click();
   await drawer.waitFor({ state: "detached", timeout: 30000 });

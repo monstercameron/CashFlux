@@ -1,3 +1,7 @@
+## 2026-12-25 — Safely recover unmerged changes from port checkout onto main
+
+Audited the 238 dirty working-tree files left on `port/gowebframewerks` (`39cd37eb1`) against `origin/main` (`3f9613ca1`, which already includes the CashFlux v2 merge `#901` with GoWebFrameWerks `v1.23.1`, GoWebFrameWidgets `v0.21.0`, and GoWebFrameWire `v0.5.0`). Snapshotted all 238 files losslessly onto local backup branch `backup/port-dirty-2026-12-25` (`037d11827`), fast-forwarded `main` to `origin/main`, and audited the 62 non-conflicting files (53 modified locally only + 9 untracked). Fifty were stale pre-commit copies or superseded drafts; selectively ported the genuinely missing Rules trial split (`internal/webui/pages/rules/*`, matching Spanish keys in `es.pages.json`, `docs/port/design/rules.md`, `tools/webpreview/pages/rules.mjs`) while preserving `main`'s newer `design.DayAlone` formatting. Verified with `gofmt`, `go vet` (native + `js/wasm` on `rules` and `cmd/cashflux-web`), and `go test -p 2 ./internal/webui/pages/rules ./internal/webui/language`.
+
 ## 2026-12-23 — Cloud prices only when somebody can subscribe
 
 Plans, Settings and the upgrade sheet named $34.99, $3.99 and a 14-day trial to everybody, although no server takes a payment yet (#638, #639, #640). The answer was there already: `/v1/version` says whether billing is on and which payment providers are ready, and the app read both without using them. `backendauth.BillingFor` is now the one rule for all three places. The texts stay in the catalog, so the offer comes back by itself when a server can sell.

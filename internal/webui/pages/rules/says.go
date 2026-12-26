@@ -20,7 +20,7 @@ func (t trial) rule(ctx context.Context, d draft) ([]design.Sentence, error) {
 	if d.Past == rules.Leave {
 		t.remember(ctx, tried{fitting: found.Fitting})
 	} else {
-		t.remember(ctx, tried{changes: found.Past.List})
+		t.remember(ctx, tried{changes: found.Past.List, always: true})
 	}
 	out := []design.Sentence{design.Say("web.rules.try.none")}
 	if found.Fits > 0 {

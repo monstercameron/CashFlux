@@ -279,9 +279,11 @@ func TestFormListsTheTransactions(t *testing.T) {
 	}
 	s := open(t, app, api, "/rules?edit=uber")
 	s.WaitFor("what it fits", has(s, "What it fits"))
+	s.WaitFor("of when", has(s, "In the last 12 months."))
 	s.WaitFor("both transactions", listed(s, "Uber Eats", "Eating out", "Getting around"))
 	s.Press("radio", "Change them too")
-	s.WaitFor("what would change", has(s, "What would change"))
+	s.WaitFor("what would change", has(s, "Category changes"))
+	s.WaitFor("how far back", has(s, "All the way back, not only the last 12 months."))
 	s.WaitFor("where it goes", listed(s, "Uber Eats", "From Eating out to Getting around"))
 	if rows := s.QueryAll(`[role="dialog"] [data-row]`); len(rows) != 1 {
 		t.Errorf("%d transactions are listed, and 1 would change", len(rows))
@@ -292,6 +294,21 @@ func TestFormListsTheTransactions(t *testing.T) {
 
 	s = open(t, app, api, "/rules?open=past")
 	s.WaitFor("what would be filed", listed(s, "Shell", "Into Getting around", "Adds the tag car"))
+	if has(s, "All the way back, not only")() {
+		t.Error("the form with a choice of how far back says that it goes all the way")
+	}
+}
+
+// A transaction that only gets a tag is not counted among those that are filed.
+func TestFilingIsApartFromDetails(t *testing.T) {
+	app, api := household(t, shell())
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions, spent("filed", 12, "Shell 9", "out", 3000))
+	s := open(t, app, api, "/rules")
+	s.WaitFor("what the rules can file", has(s, "Your rules can file 1 of them now."))
+	s = open(t, app, api, "/rules?open=past")
+	s.WaitFor("the one that is filed", has(s, "Category changes 1"))
+	s.WaitFor("the one that gets a tag", has(s, "Only details change 1"))
+	s.WaitFor("both together", has(s, "Something is filled in on 2 past transactions."))
 }
 
 func TestEditAndConflict(t *testing.T) {

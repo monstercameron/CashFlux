@@ -134,7 +134,7 @@ func (p *page) views(ctx context.Context) h.Node {
 		chosen.Set(rulesView)
 	})
 	return design.Tabs(ctx, widgets.TabsOpts{
-		Common: kit.Common{ID: "view"}, Label: kit.Msg("web.rules.view"), Value: chosen, PanelInset: widgets.TabPanelInsetNone,
+		Common: kit.Common{ID: "view"}, Label: kit.Msg("web.rules.view"), Value: chosen, PanelInset: widgets.TabPanelInsetNone, Overflow: widgets.TabOverflowWrap,
 		OnChange: func(view string) { p.show(view == namesView) },
 		Tabs: []widgets.Tab{
 			{ID: rulesView, Label: kit.Msg("web.rules.view.rules"), Body: func(ctx context.Context) h.Node {

@@ -6,6 +6,9 @@ and every commit updates this file under `Unreleased`.
 
 ## [Unreleased]
 
+### Changed
+- Rules trial previews now separate category changes ("Category changes") from detail-only updates ("Only details change"), note whether the list covers the last 12 months or all history, and wrap the Rules/Merchant names tabs cleanly (`internal/webui/pages/rules/`, `internal/webui/language/texts/es.pages.json`, `docs/port/design/rules.md`, `tools/webpreview/pages/rules.mjs`).
+
 ### Security
 - Assistant answers can no longer load remote pictures or run code, and a link that leaves the app shows where it goes.
 - The assistant asks before it searches the web or opens a page, and shows exactly what it will send. A tool nobody classified asks too.

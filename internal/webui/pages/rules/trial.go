@@ -25,6 +25,8 @@ const fewTried = 4
 type tried struct {
 	fitting []rules.Transaction
 	changes []rules.Changed
+	// always says that the changes go all the way back, while what a rule fits is of the last 12 months.
+	always bool
 }
 
 func (t tried) any() bool { return len(t.fitting)+len(t.changes) > 0 }
@@ -50,13 +52,15 @@ func triedField[T any](of trial) widgets.FormField[T] {
 		return h.If(func(t *rx.Track) bool { return of.newest.Get(t).any() }, func(ctx context.Context) h.Node {
 			return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.rules.tried"), Plain: true, Limit: fewTried, Groups: func(t *rx.Track) []design.Group {
 				s, _ := of.page.data.Get(t)
-				return []design.Group{of.newest.Get(t).group(ctx, s)}
+				return of.newest.Get(t).groups(ctx, s)
 			}})
 		})
 	}}}
 }
 
-func (t tried) group(ctx context.Context, s sheet) design.Group {
+// groups keeps what goes to another category apart from what only gets a tag or another detail, so that
+// "24 can be filed" is not followed by a list of 63.
+func (t tried) groups(ctx context.Context, s sheet) []design.Group {
 	row := func(of rules.Transaction, facts ...string) design.Row {
 		out := design.Row{ID: of.ID, Title: of.Payee, Total: &kernel.Total{Amount: of.Amount}, Signed: true, Facts: []design.Fact{{Text: design.DayAlone(ctx, of.Day, s.Today)}}}
 		for _, fact := range facts {
@@ -66,16 +70,30 @@ func (t tried) group(ctx context.Context, s sheet) design.Group {
 		}
 		return out
 	}
-	if len(t.changes) > 0 {
-		out := design.Group{ID: "changes", Title: say(ctx, "tried.changes"), Count: len(t.changes)}
-		for _, change := range t.changes {
-			out.Rows = append(out.Rows, row(change.Transaction, append([]string{moves(ctx, change)}, alsoDoes(ctx, change.Does)...)...))
+	if len(t.changes) == 0 {
+		fits := design.Group{ID: "fits", Title: say(ctx, "tried.fits"), Note: say(ctx, "tried.recent"), Count: len(t.fitting)}
+		for _, each := range t.fitting {
+			fits.Rows = append(fits.Rows, row(each, categoryOf(ctx, each)))
 		}
-		return out
+		return []design.Group{fits}
 	}
-	out := design.Group{ID: "fits", Title: say(ctx, "tried.fits"), Count: len(t.fitting)}
-	for _, each := range t.fitting {
-		out.Rows = append(out.Rows, row(each, categoryOf(ctx, each)))
+	moved, other := design.Group{ID: "moved", Title: say(ctx, "tried.moved")}, design.Group{ID: "other", Title: say(ctx, "tried.other")}
+	for _, change := range t.changes {
+		to, into := moves(ctx, change), &moved
+		if to == "" {
+			into = &other
+		}
+		into.Rows = append(into.Rows, row(change.Transaction, append([]string{to}, alsoDoes(ctx, change.Does)...)...))
+		into.Count++
+	}
+	var out []design.Group
+	for _, group := range []design.Group{moved, other} {
+		if group.Count > 0 {
+			out = append(out, group)
+		}
+	}
+	if t.always {
+		out[0].Note = say(ctx, "tried.always")
 	}
 	return out
 }
