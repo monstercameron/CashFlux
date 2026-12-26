@@ -1,3 +1,11 @@
+## 2026-12-26 — Fix day-strip initial label, receipt thumbnail accessible name, and Bulk Change select placeholder
+
+Fixed three defects caught during full manual browser testing of `/transactions`:
+- **Day strip initial button label (`strip.go`):** Resolved the peak spending day via `stripTargetDay` before pointer interaction so the filter button names the highlighted day (`"Show only Dec 4"`) immediately on load instead of generic `"Show only this day"`.
+- **Receipt thumbnail accessible name (`fileview.go`, `copy_words.go`, `es.pages.json`):** Added localized `aria-label` (`web.file.open.named` / `web.file.open` in EN + ES) to `<button aria-haspopup="dialog">` and `alt=""` to the decorative thumbnail `<img>` inside it (WCAG 4.1.2 / 1.1.1).
+- **Bulk Change Category `<select>` (`change.go`):** Changed `const keep = "keep"` to `""` so `design.choiceField` uses `"Leave as it is"` as the single empty option without adding a redundant `"Choose one"` placeholder above it.
+- Verified with `gofmt`, native + `js/wasm` `go vet`, and `go test -p 2 -count=1` on `design`, `transactions`, and `language`.
+
 ## 2026-12-26 — Fix duplicate Smart+ drawer button ID, reactive remember-key copy, and text/CSV cost estimates
 
 Fixed the three rough spots found during live Smart+ import testing:

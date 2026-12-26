@@ -4,10 +4,12 @@ package design
 
 import (
 	"context"
+	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/app"
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/web/device"
 
@@ -85,14 +87,27 @@ func FileView(ctx context.Context, o FileViewOpts) h.Node {
 		case fileShown:
 			// The viewer makes an address of its own, which lasts as long as it is open.
 			viewer := widgets.NewLightbox(ctx, widgets.LightboxOpts{Common: kit.Common{ID: "full-" + o.ID}, Images: []widgets.LightboxImage{{
-				Alt: o.Name, Load: func(ctx context.Context) (h.PreviewURL, error) {
+				Alt: firstOf(o.Name, kit.Msg("web.file.open")), Load: func(ctx context.Context) (h.PreviewURL, error) {
 					return stopgap.PreviewPicture(ctx, full.MIME, full.Data), nil
 				},
 			}}})
-			return h.Fragment(viewer.Trigger(0, h.Img(pictureStyle.Sheet(), h.SrcPreview(picture.Peek()), o.Name.Attr(ctx, "alt"), h.OnError(func(h.Event) { state.Set(fileHidden) }))), viewer.Node(ctx))
+			return h.Fragment(fileTrigger(ctx, viewer, o.Name, picture.Peek(), func(h.Event) { state.Set(fileHidden) }), viewer.Node(ctx))
 		}
 		return widgets.Skeleton(ctx, widgets.SkeletonOpts{Lines: 6})
 	})
+}
+
+func fileTrigger(ctx context.Context, viewer *widgets.Lightbox, name kit.Text, picture h.PreviewURL, onError func(h.Event)) h.Node {
+	open := func(t *rx.Track) string {
+		if label := strings.TrimSpace(name.Getter(ctx)(t)); label != "" {
+			return i18n.T(ctx, "web.file.open.named", i18n.Str("name", label))
+		}
+		return i18n.T(ctx, "web.file.open")
+	}
+	return viewer.Trigger(0,
+		h.BindAttr("aria-label", open),
+		h.Img(pictureStyle.Sheet(), h.SrcPreview(picture), h.Alt(""), h.OnError(onError)),
+	)
 }
 
 // DownloadFile hands a file to the browser, which puts it where downloads go. Active or unknown types

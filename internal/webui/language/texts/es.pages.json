@@ -3046,6 +3046,8 @@
 		"web.file.hidden": "Este archivo no se puede mostrar aquí. Descárgalo para verlo.",
 		"web.file.kind": "Este tipo de archivo no se puede añadir aquí.",
 		"web.file.large": "Este archivo supera {limit}.",
+		"web.file.open": "Abrir imagen",
+		"web.file.open.named": "Abrir {name}",
 		"web.file.photo": "Hacer foto",
 		"web.file.waiting": "Añadiéndose",
 		"web.filter": "Filtros",

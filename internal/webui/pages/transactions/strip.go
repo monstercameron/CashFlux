@@ -3,6 +3,7 @@
 package transactions
 
 import (
+	"cmp"
 	"context"
 	"net/url"
 	"slices"
@@ -129,13 +130,25 @@ func (p *ledger) stripOf(ctx context.Context, s rx.Getter[sheet]) h.Node {
 				if again(t) {
 					return i18n.T(ctx, "web.transactions.strip.all")
 				}
-				if day := design.DayOfPart(p.pointed.Get(t)); !day.IsZero() {
+				if day := stripTargetDay(p.pointed.Get(t), days(t)); !day.IsZero() {
 					return i18n.T(ctx, "web.transactions.strip.day.one", i18n.Str("day", design.DayAlone(ctx, day, p.today(t))))
 				}
 				return i18n.T(ctx, "web.transactions.strip.day")
 			}),
 		})
 	})
+}
+
+func stripTargetDay(pointed string, days []design.StripDay) time.Time {
+	if day := design.DayOfPart(pointed); !day.IsZero() {
+		return day
+	}
+	if len(days) == 0 {
+		return time.Time{}
+	}
+	return slices.MaxFunc(days, func(a, b design.StripDay) int {
+		return cmp.Compare(design.PlotValue(a.Amount), design.PlotValue(b.Amount))
+	}).Day
 }
 
 func inked(ctx context.Context, days []transactions.DaySum) []design.StripDay {

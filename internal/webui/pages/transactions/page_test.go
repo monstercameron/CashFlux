@@ -276,6 +276,10 @@ func TestAddresses(t *testing.T) {
 func TestStrip(t *testing.T) {
 	s := open(t, page.Example(), "/transactions")
 	s.WaitFor("the strip", func() bool { return len(s.QueryAll("[data-day]")) == 31 })
+	s.WaitFor("the initial peak day button", has(s, "Show only Dec 1"))
+	if strings.Contains(s.Text(), "Show only this day") {
+		t.Fatal("strip button still says \"Show only this day\" before pointer interaction")
+	}
 	s.Find("slider", "What you spent on each day").KeyDown("End")
 	for range 9 { // from Dec 31 to Dec 22
 		s.Flush()

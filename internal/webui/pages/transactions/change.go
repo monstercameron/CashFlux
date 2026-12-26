@@ -20,7 +20,7 @@ import (
 
 // The choices of a field that changes several transactions. Every field starts with keep.
 const (
-	keep = "keep"
+	keep = ""
 	yes  = "yes"
 	no   = "no"
 )

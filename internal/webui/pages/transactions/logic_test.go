@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
 func TestWordsPreservesReview(t *testing.T) {
@@ -108,5 +109,23 @@ func TestOwnValueFormatting(t *testing.T) {
 	}
 	if got := ownValue(ctx, []string{"a", "b"}); got != "a, b" {
 		t.Errorf("slice: got %q", got)
+	}
+}
+
+func TestStripTargetDay(t *testing.T) {
+	dec := func(d int) time.Time { return time.Date(2026, time.December, d, 0, 0, 0, 0, time.UTC) }
+	days := []design.StripDay{
+		{Day: dec(1), Amount: money.New(100_00, "USD")},
+		{Day: dec(4), Amount: money.New(1921_30, "USD")},
+		{Day: dec(12), Amount: money.New(250_00, "USD")},
+	}
+	if got := stripTargetDay("", nil); !got.IsZero() {
+		t.Errorf("empty days = %v, want zero", got)
+	}
+	if got := stripTargetDay("", days); !got.Equal(dec(4)) {
+		t.Errorf("initial peak day = %v, want %v", got, dec(4))
+	}
+	if got := stripTargetDay(design.PartOfDay(dec(12)), days); !got.Equal(dec(12)) {
+		t.Errorf("pointed day = %v, want %v", got, dec(12))
 	}
 }

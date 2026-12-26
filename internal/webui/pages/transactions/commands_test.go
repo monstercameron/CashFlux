@@ -124,6 +124,21 @@ func TestChangeSeveral(t *testing.T) {
 	s.Press("button", "Select all")
 	s.Press("button", "Change")
 	s.WaitFor("the form", has(s, "Change 6 transactions"))
+	cat := s.Field("Category")
+	if cat == nil {
+		t.Fatal("Category select not found in bulk change form")
+	}
+	catID, _ := cat.Attr("id")
+	var opts []string
+	for _, opt := range s.QueryAll("#" + catID + " option") {
+		opts = append(opts, strings.TrimSpace(opt.Text()))
+	}
+	if len(opts) == 0 || opts[0] != "Leave as it is" {
+		t.Fatalf("Category options = %v, want first option to be \"Leave as it is\"", opts)
+	}
+	if slices.Contains(opts, "Choose one") {
+		t.Fatalf("Category options %v contain redundant \"Choose one\" alongside \"Leave as it is\"", opts)
+	}
 	s.Press("radio", "Yes")
 	// The form is locked until it has said what the new choice would do.
 	s.WaitFor("the preview", func() bool {
