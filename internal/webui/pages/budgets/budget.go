@@ -6,7 +6,6 @@ import (
 	"context"
 	"fmt"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -27,6 +26,8 @@ import (
 type buttons struct {
 	id                                 string
 	stamp                              kernel.Stamp
+	from, to                           time.Time
+	onePayment                         bool
 	edit, move, release                bool
 	target, paused, repeats, saves, on bool
 	carried                            bool
@@ -35,7 +36,7 @@ type buttons struct {
 func (p *plan) buttons(why budgets.Why) buttons {
 	line, edit := why.Line, p.canEdit()
 	return buttons{
-		id: line.ID, stamp: line.Stamp, edit: edit, saves: line.Saving, release: why.CanRelease,
+		id: line.ID, stamp: line.Stamp, from: line.From, to: line.To, onePayment: why.Payments == 1, edit: edit, saves: line.Saving, release: why.CanRelease,
 		move:   edit && (line.Standing == budgets.OverLimit || line.Standing == budgets.ShortForBills),
 		target: why.Form.Target.Kind != budgets.NoTarget, paused: !why.Form.PausedUntil.IsZero(), repeats: why.Form.StandingCover,
 		on: line.Standing != budgets.Unknown, carried: why.Form.CarryOver && !line.CarriedIn.IsZero(),
@@ -61,7 +62,7 @@ func (p *plan) budget(ctx context.Context) h.Node {
 				section("now", known, p.thisPeriod),
 				{
 					Title:  kit.Msg("web.budgets.open.shops"),
-					Action: p.shopsAction(ctx, now),
+					Action: p.shopsAction(ctx, can, now),
 					When:   func(t *rx.Track) bool { return len(now(t).Shops) > 0 },
 					Body:   func(ctx context.Context) h.Node { return p.shops(ctx, now, phone) },
 				},
@@ -100,7 +101,7 @@ func (p *plan) budget(ctx context.Context) h.Node {
 func (p *plan) story(ctx context.Context, why budgets.Why) []design.Sentence {
 	line := why.Line
 	if line.Standing == budgets.Unknown {
-		return []design.Sentence{design.Say("web.budgets.answer.unknown", design.Word("currencies", strings.Join(line.Missing, ", ")))}
+		return []design.Sentence{design.Say("web.budgets.answer.unknown", design.Word("currencies", joinWords(ctx, line.Missing)))}
 	}
 	text, tone := reading(ctx, line)
 	figure := design.Figure("reading", text, tone)
@@ -197,18 +198,17 @@ func carriedTerm(ctx context.Context, line budgets.Line) string {
 	return i18n.T(ctx, "web.budgets.open.carriedLeft")
 }
 
-func (p *plan) shopsAction(ctx context.Context, now rx.Getter[budgets.Why]) *widgets.Action {
-	line := now(rx.Untracked()).Line
+func (p *plan) shopsAction(ctx context.Context, can buttons, now rx.Getter[budgets.Why]) *widgets.Action {
 	action := &widgets.Action{
 		ID:      "all-transactions",
 		Variant: kit.Ghost,
-		Href:    pageOf("/transactions", "budget", line.ID, "from", line.From.Format(time.DateOnly), "to", line.To.Format(time.DateOnly)),
+		Href:    pageOf("/transactions", "budget", can.id, "from", can.from.Format(time.DateOnly), "to", can.to.Format(time.DateOnly)),
 		Label: kit.Fn(func(t *rx.Track) string {
 			count := now(t).Payments
 			return i18n.Plural(ctx, "web.budgets.open.all", float64(count), i18n.Int("count", count))
 		}),
 	}
-	if now(rx.Untracked()).Payments == 1 {
+	if can.onePayment {
 		// actSigns matches "All ..." but not singular "The transaction".
 		action.Leading = func(ctx context.Context) h.Node {
 			return glyph.Glyph(ctx, glyph.Opts{Symbol: glyph.ArrowRight, Decorative: true, Inline: true, Anim: glyph.AnimSpecial, Trigger: glyph.OnHover})

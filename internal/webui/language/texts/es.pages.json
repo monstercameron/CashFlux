@@ -1392,7 +1392,6 @@
 		"web.budgets.answer.next.over": "El plan de {month} supera en {amount} lo que esperas que entre.",
 		"web.budgets.answer.next.plain": "El plan de {month} suma {amount}.",
 		"web.budgets.answer.noIncome": "Indica cuánto ganas para ver lo que queda por planificar.",
-		"web.budgets.answer.incomeGone": "Los ingresos de tu presupuesto nombran categorías eliminadas ({ids}). Elígelas de nuevo.",
 		"web.budgets.answer.over": "{budget} se ha pasado en {amount}.",
 		"web.budgets.answer.partial": "No incluye los importes en {currencies}, que no tienen tipo de cambio.",
 		"web.budgets.answer.past.fine": "En {month} gastaste {amount} menos de lo presupuestado.",
@@ -1641,7 +1640,6 @@
 		"web.budgets.open.average": "Normalmente {amount}",
 		"web.budgets.open.base": "Fijar importe",
 		"web.budgets.open.bills": "Por pagar",
-		"web.budgets.open.carried": "Del periodo anterior",
 		"web.budgets.open.carriedLeft": "Sobró de antes",
 		"web.budgets.open.carriedLeftMonth": "Sobró de {month}",
 		"web.budgets.open.carriedOver": "Gastado de más antes",
@@ -1745,7 +1743,9 @@
 		"web.budgets.save.goal": "Para {goal}",
 		"web.budgets.save.goals": "Metas",
 		"web.budgets.save.match": "Usar {amount} también para la meta",
+		"web.budgets.save.matchAria": "Usar {amount} para {goal} ({account})",
 		"web.budgets.save.matched": "Meta actualizada",
+		"web.budgets.sep": ", ",
 		"web.budgets.save.overIncome": "Eso son {amount} más que tus ingresos.",
 		"web.budgets.save.reached": "{goal} está alcanzada",
 		"web.budgets.save.saved": "{account} recibe {amount} al mes",
@@ -8762,6 +8762,10 @@
 		"web.budgets.all.result": {
 			"one": "{count} presupuesto pasa de {before} a {after}.",
 			"other": "{count} presupuestos pasan de {before} a {after} en total."
+		},
+		"web.budgets.answer.incomeGone": {
+			"one": "{count} categoría de ingresos que elegiste ya no está. Vuelve a elegir tus categorías de ingresos.",
+			"other": "{count} categorías de ingresos que elegiste ya no están. Vuelve a elegir tus categorías de ingresos."
 		},
 		"web.budgets.answer.overMany": {
 			"one": "{count} presupuesto se ha pasado en {amount}.",

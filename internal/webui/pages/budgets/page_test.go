@@ -225,7 +225,7 @@ func TestSavingAccounts(t *testing.T) {
 	}
 	s.Press("button", "Undo")
 	s.WaitFor("the amount to return", func() bool { return s.Find("textbox", "Rainy day (USD)").Value() == "250.00" })
-	s.Press("button", "Use $250 for the goal too")
+	s.Press("button", "Use $250 for Emergency fund (Rainy day)")
 	s.WaitFor("the goal", has(s, "Goal updated"))
 	s.Press("button", "Share $2,150 equally")
 	s.WaitFor("the share", func() bool { return s.Find("textbox", "Rainy day (USD)").Value() == "2,400.00" })

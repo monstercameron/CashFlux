@@ -21,7 +21,6 @@ var budgetCopy = i18n.Catalog{
 		"web.budgets.why.too-fast":          "At this pace it will be about {amount} over by {day}.",
 		"web.budgets.open.now":              "This period",
 		"web.budgets.open.base":             "Set amount",
-		"web.budgets.open.carried":          "From the period before",
 		"web.budgets.open.carriedOverMonth": "Overspent in {month}",
 		"web.budgets.open.carriedOver":      "Overspent before",
 		"web.budgets.open.carriedLeftMonth": "Left from {month}",

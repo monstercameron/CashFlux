@@ -3,13 +3,20 @@
 package budgets
 
 import (
+	"context"
 	"maps"
+	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 )
 
 // Copy is the wording of the page.
 var Copy = merged(pageCopy, answerCopy, budgetCopy, formCopy, monthCopy)
+
+// joinWords joins items using the localized list separator.
+func joinWords(ctx context.Context, items []string) string {
+	return strings.Join(items, i18n.T(ctx, "web.budgets.sep"))
+}
 
 func merged(parts ...i18n.Catalog) i18n.Catalog {
 	out := i18n.Catalog{Messages: map[string]string{}, Plurals: map[string]i18n.PluralForms{}}
@@ -34,6 +41,7 @@ var pageCopy = i18n.Catalog{
 		"web.budgets.everyone":     "Show everyone",
 		"web.budgets.add":          "Add budget",
 		"web.budgets.budget":       "Budget",
+		"web.budgets.sep":          ", ",
 
 		"web.budgets.list":               "Budgets",
 		"web.budgets.group.saving":       "Saving up",
@@ -108,19 +116,20 @@ var pageCopy = i18n.Catalog{
 		"web.budgets.plan.allocate":  "Decide what gets it",
 		"web.budgets.plan.accounts":  "Saving accounts",
 
-		"web.budgets.save.title":    "Saving each month",
-		"web.budgets.save.account":  "{account} ({currency})",
-		"web.budgets.save.unread":   "Type an amount, such as 250.00",
-		"web.budgets.save.goal":     "For {goal}",
-		"web.budgets.save.reached":  "{goal} is reached",
-		"web.budgets.save.match":    "Use {amount} for the goal too",
-		"web.budgets.save.matched":  "Goal updated",
-		"web.budgets.save.saved":    "{account} gets {amount} a month",
-		"web.budgets.save.share":    "Share {amount} equally",
-		"web.budgets.save.shared":   "{amount} shared",
-		"web.budgets.save.accounts": "Accounts",
-		"web.budgets.save.goals":    "Goals",
-		"web.budgets.save.empty":    "Add a savings account to plan what it gets",
+		"web.budgets.save.title":     "Saving each month",
+		"web.budgets.save.account":   "{account} ({currency})",
+		"web.budgets.save.unread":    "Type an amount, such as 250.00",
+		"web.budgets.save.goal":      "For {goal}",
+		"web.budgets.save.reached":   "{goal} is reached",
+		"web.budgets.save.match":     "Use {amount} for the goal too",
+		"web.budgets.save.matchAria": "Use {amount} for {goal} ({account})",
+		"web.budgets.save.matched":   "Goal updated",
+		"web.budgets.save.saved":     "{account} gets {amount} a month",
+		"web.budgets.save.share":     "Share {amount} equally",
+		"web.budgets.save.shared":    "{amount} shared",
+		"web.budgets.save.accounts":  "Accounts",
+		"web.budgets.save.goals":     "Goals",
+		"web.budgets.save.empty":     "Add a savings account to plan what it gets",
 
 		"web.budgets.flex.everyday":  "Everyday spending",
 		"web.budgets.flex.set":       "Set the amount",

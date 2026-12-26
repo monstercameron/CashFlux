@@ -67,7 +67,7 @@ func draftOf(d budgets.Draft) draft {
 func (f budgetForm) filledIn(d draft) budgets.Draft {
 	out := d.Draft
 	out.CategoryIDs, out.NewCategory = nil, ""
-	if id := f.category(d.Main); id != "" {
+	if id := f.category(d); id != "" {
 		out.CategoryIDs = append(out.CategoryIDs, id)
 	} else {
 		out.NewCategory = strings.TrimSpace(d.Main)
@@ -79,15 +79,28 @@ func (f budgetForm) filledIn(d draft) budgets.Draft {
 	return out
 }
 
-// category reads the field for the main category: one that was chosen, or one whose name was typed.
-func (f budgetForm) category(text string) string {
-	text = strings.TrimSpace(text)
+// category reads the field for the main category: one chosen by ID, or a unique eligible name
+// match. Ineligible or ambiguous names stay in NewCategory for the kernel to resolve.
+func (f budgetForm) category(d draft) string {
+	text := strings.TrimSpace(d.Main)
 	for _, choice := range f.Categories {
-		if choice.ID == text || strings.EqualFold(choice.Name, text) {
+		if choice.ID == text {
 			return choice.ID
 		}
 	}
-	return ""
+	var match string
+	for _, choice := range f.Categories {
+		if choice.SavingOnly && !d.Saving {
+			continue
+		}
+		if strings.EqualFold(choice.Name, text) {
+			if match != "" {
+				return ""
+			}
+			match = choice.ID
+		}
+	}
+	return match
 }
 
 // adding is the form for a new budget.

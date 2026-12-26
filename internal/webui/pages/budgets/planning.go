@@ -97,16 +97,16 @@ func (p *plan) planning(ctx context.Context, open record) h.Node {
 }
 
 func (v *planner) sheet(ctx context.Context, now rx.Getter[proposed]) h.Node {
-	summary := h.Div(h.Aria("live", "polite"), h.P(h.Text(func(t *rx.Track) string {
+	summary := h.Div(h.P(h.Text(func(t *rx.Track) string {
 		var parts []string
-		for _, s := range comesTo(now(t).Proposal) {
+		for _, s := range comesTo(ctx, now(t).Proposal) {
 			parts = append(parts, s.String(ctx))
 		}
 		return strings.Join(parts, " ")
 	})))
 	return stack(ctx,
 		func(ctx context.Context) h.Node {
-			return design.RecordAnswer(ctx, func(t *rx.Track) []design.Sentence { return comesTo(now(t).Proposal) })
+			return design.RecordAnswer(ctx, func(t *rx.Track) []design.Sentence { return comesTo(ctx, now(t).Proposal) })
 		},
 		func(ctx context.Context) h.Node {
 			return design.Worksheet(ctx, design.WorksheetOpts[planDraft]{Start: v.draft, Fields: v.fields, Tried: v.tried})
@@ -195,7 +195,7 @@ func restOptions(rows []budgets.ProposalRow) []kit.Option {
 }
 
 // comesTo says what a plan gives out, and whether that fits.
-func comesTo(plan budgets.Proposal) []design.Sentence {
+func comesTo(ctx context.Context, plan budgets.Proposal) []design.Sentence {
 	say := func(key string, parts ...design.Part) design.Sentence {
 		return design.Say("web.budgets.next."+key, parts...)
 	}
@@ -216,7 +216,7 @@ func comesTo(plan budgets.Proposal) []design.Sentence {
 	}
 	missing := slices.Sorted(slices.Values(slices.Concat(plan.Total.Missing, plan.Income.Missing)))
 	if len(missing) > 0 {
-		out = append(out, design.Say("web.budgets.answer.partial", design.Word("currencies", strings.Join(slices.Compact(missing), ", "))))
+		out = append(out, design.Say("web.budgets.answer.partial", design.Word("currencies", joinWords(ctx, slices.Compact(missing)))))
 	}
 	return out
 }
@@ -234,7 +234,7 @@ func (v *planner) rows(ctx context.Context, t *rx.Track, plan budgets.Proposal) 
 		}
 		switch {
 		case len(row.Missing) > 0:
-			line.Note, line.NoteTone = i18n.T(ctx, "web.budgets.row.rate", i18n.Str("currencies", strings.Join(row.Missing, ", "))), design.Watch
+			line.Note, line.NoteTone = i18n.T(ctx, "web.budgets.row.rate", i18n.Str("currencies", joinWords(ctx, row.Missing))), design.Watch
 		case row.TakesRest:
 			line.Worked, line.Note = true, i18n.T(ctx, "web.budgets.next.takesRest")
 		case row.Running:

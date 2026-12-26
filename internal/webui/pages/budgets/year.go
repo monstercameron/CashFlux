@@ -4,7 +4,6 @@ package budgets
 
 import (
 	"context"
-	"strings"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -77,17 +76,17 @@ func (p *plan) views(ctx context.Context) h.Node {
 }
 
 // yearAnswer says what the year comes to.
-func yearAnswer(year budgets.Year) *design.Opening {
+func yearAnswer(ctx context.Context, year budgets.Year) *design.Opening {
 	if len(year.Budgets) == 0 {
 		return nil
 	}
 	out := &design.Opening{Answer: []design.Sentence{design.Say("web.budgets.year.answer", design.Word("year", yearName(year)),
 		design.Word("planned", design.AmountText(year.Planned)), design.Figure("spent", design.AmountText(year.Spent), design.Plain))}}
 	if len(year.LeftOut) > 0 {
-		out.Answer = append(out.Answer, design.Say("web.budgets.year.left", design.Word("budgets", strings.Join(year.LeftOut, ", "))))
+		out.Answer = append(out.Answer, design.Say("web.budgets.year.left", design.Word("budgets", joinWords(ctx, year.LeftOut))))
 	}
 	if len(year.Missing) > 0 {
-		out.Answer = append(out.Answer, design.Say("web.budgets.year.missing", design.Word("currencies", strings.Join(year.Missing, ", "))))
+		out.Answer = append(out.Answer, design.Say("web.budgets.year.missing", design.Word("currencies", joinWords(ctx, year.Missing))))
 	}
 	return out
 }

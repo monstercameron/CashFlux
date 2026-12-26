@@ -92,7 +92,7 @@ func (p *plan) monthly(t *rx.Track) []widgets.MenuEntry {
 func (p *plan) opening(ctx context.Context, t *rx.Track) *design.Opening {
 	if p.yearly(t) {
 		year, _ := p.whole.Get(t)
-		return yearAnswer(year)
+		return yearAnswer(ctx, year)
 	}
 	page, _ := p.data.Get(t)
 	return p.answer(ctx, page)

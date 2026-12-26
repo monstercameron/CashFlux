@@ -77,7 +77,7 @@ func (p *plan) moving(ctx context.Context, open record) h.Node {
 			start.From = append(start.From, source.ID)
 		}
 	}
-	if len(open.offer.Sources) == 0 || !hasFreeSource(open.offer.Sources) {
+	if !v.every() && (len(open.offer.Sources) == 0 || !hasFreeSource(open.offer.Sources)) {
 		start.Source = fromNobody
 	}
 	v.of = start
@@ -87,7 +87,7 @@ func (p *plan) moving(ctx context.Context, open record) h.Node {
 		back = p.close
 	}
 	return design.Editor(ctx, design.EditorOpts[move]{
-		Answer:    func(t *rx.Track) []design.Sentence { return v.opening(t) },
+		Answer:    func(t *rx.Track) []design.Sentence { return v.opening(ctx, t) },
 		Initial:   start,
 		Close:     back,
 		SaveLabel: kit.Fn(func(t *rx.Track) string { return v.buttonLabel(ctx, t) }),
@@ -97,10 +97,13 @@ func (p *plan) moving(ctx context.Context, open record) h.Node {
 		},
 		Says: v.says, SaysFirst: true, Save: v.save,
 		Reload: func(ctx context.Context) (move, func(context.Context, move) (kernel.Receipt, error), error) {
-			why, err := p.area.Why(ctx, open.panel.id, open.day)
 			if v.every() {
-				err = nil
+				v.mu.Lock()
+				v.of = move{}
+				v.mu.Unlock()
+				return start, v.save, nil
 			}
+			why, err := p.area.Why(ctx, open.panel.id, open.day)
 			v.mu.Lock()
 			defer v.mu.Unlock()
 			v.line, v.of = why.Line, move{}
@@ -119,7 +122,7 @@ func hasFreeSource(sources []budgets.Source) bool {
 }
 
 // opening says at the top of the drawer what is missing.
-func (v *mover) opening(t *rx.Track) []design.Sentence {
+func (v *mover) opening(ctx context.Context, t *rx.Track) []design.Sentence {
 	if !v.every() {
 		line := v.line
 		switch line.Standing {
@@ -145,12 +148,18 @@ func (v *mover) opening(t *rx.Track) []design.Sentence {
 		return nil
 	}
 	lead := design.SayCount("web.budgets.move.lead.count", len(names))
+	var missing []string
 	for _, concern := range page.Concerns {
 		if concern.Kind == budgets.SeveralOver {
 			lead = design.SayCount("web.budgets.alert.many", concern.Count, design.Figure("amount", design.AmountText(concern.Amount), design.Bad))
+			missing = concern.Missing
 		}
 	}
-	return []design.Sentence{lead, design.Say("web.budgets.move.lead.names", design.Word("budgets", strings.Join(names, ", ")))}
+	out := []design.Sentence{lead, design.Say("web.budgets.move.lead.names", design.Word("budgets", joinWords(ctx, names)))}
+	if len(missing) > 0 {
+		out = append(out, design.Say("web.budgets.answer.partial", design.Word("currencies", joinWords(ctx, missing))))
+	}
+	return out
 }
 
 func (v *mover) buttonLabel(ctx context.Context, t *rx.Track) string {
@@ -314,23 +323,30 @@ func (v *mover) says(ctx context.Context, d move) ([]design.Sentence, error) {
 	v.shown, v.of = offer, d
 	v.mu.Unlock()
 	v.live.Set(offer)
+	missing := slices.Concat(offer.Total.Missing, offer.Short.Missing)
+	slices.Sort(missing)
+	missing = slices.Compact(missing)
+	var out []design.Sentence
 	switch {
 	case d.Source == fromNext && offer.Total.Amount.IsPositive() && offer.Short.Amount.IsPositive():
-		return []design.Sentence{design.Say("web.budgets.move.borrowsShort",
+		out = append(out, design.Say("web.budgets.move.borrowsShort",
 			design.Word("amount", design.AmountText(offer.Total.Amount)),
-			design.Figure("short", design.AmountText(offer.Short.Amount), design.Watch))}, nil
+			design.Figure("short", design.AmountText(offer.Short.Amount), design.Watch)))
 	case d.Source == fromNext && offer.Total.Amount.IsPositive():
-		return []design.Sentence{design.Say("web.budgets.move.borrows", design.Word("amount", design.AmountText(offer.Total.Amount)))}, nil
+		out = append(out, design.Say("web.budgets.move.borrows", design.Word("amount", design.AmountText(offer.Total.Amount))))
 	case offer.Short.Amount.IsPositive() && offer.Total.Amount.IsPositive():
-		return []design.Sentence{design.Say("web.budgets.move.partial",
+		out = append(out, design.Say("web.budgets.move.partial",
 			design.Word("moved", design.AmountText(offer.Total.Amount)),
-			design.Figure("amount", design.AmountText(offer.Short.Amount), design.Watch))}, nil
+			design.Figure("amount", design.AmountText(offer.Short.Amount), design.Watch)))
 	case offer.Short.Amount.IsPositive():
-		return []design.Sentence{design.Say("web.budgets.move.short", design.Figure("amount", design.AmountText(offer.Short.Amount), design.Watch))}, nil
-	case offer.Total.Amount.IsPositive():
-		return []design.Sentence{design.Say("web.budgets.move.covered", design.Word("amount", design.AmountText(offer.Total.Amount)))}, nil
+		out = append(out, design.Say("web.budgets.move.short", design.Figure("amount", design.AmountText(offer.Short.Amount), design.Watch)))
+	case offer.Total.Amount.IsPositive() && len(missing) == 0:
+		out = append(out, design.Say("web.budgets.move.covered", design.Word("amount", design.AmountText(offer.Total.Amount))))
 	}
-	return nil, nil
+	if len(missing) > 0 {
+		out = append(out, design.Say("web.budgets.answer.partial", design.Word("currencies", joinWords(ctx, missing))))
+	}
+	return out, nil
 }
 
 // save moves what the button says. Without any available money nothing moves.

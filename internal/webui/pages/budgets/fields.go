@@ -48,7 +48,7 @@ func (f budgetForm) fields(m *validate.TypedForm[draft], adds bool) []widgets.Fo
 		pick,
 		design.AmountInput(m, amount, func(d draft) *money.Money { return d.Limit }, func(d *draft, v *money.Money) { d.Limit = v }, currencyOf),
 		f.usualHintField(m),
-		design.ChoiceInput(m, field("period", "period"), func(d draft) string { return string(d.Period) }, func(d *draft, v string) { d.Period = budgets.Period(v) },
+		selectInput(m, field("period", "period"), func(d draft) string { return string(d.Period) }, func(d *draft, v string) { d.Period = budgets.Period(v) },
 			options("period.", string(budgets.Weekly), string(budgets.EveryTwoWeeks), string(budgets.TwiceAMonth), string(budgets.Monthly), string(budgets.Quarterly), string(budgets.Yearly))),
 	}
 	return append(out, design.Fold(kit.Msg("web.budgets.form.more"), f.rare(m, adds)...)...)
@@ -113,6 +113,11 @@ func (f budgetForm) usualHintField(m *validate.TypedForm[draft]) widgets.FormFie
 			})
 		},
 	}}
+}
+
+func selectInput(m *validate.TypedForm[draft], f widgets.Field, get func(draft) string, set func(*draft, string), opts []kit.Option) widgets.FormField[draft] {
+	f.Kind, f.Options = widgets.FieldSelect, opts
+	return design.TextInput(m, f, get, set)
 }
 
 func groupHeading(name, key string, first bool) widgets.FormField[draft] {
@@ -200,14 +205,19 @@ func (f budgetForm) whose(m *validate.TypedForm[draft], adds bool) []widgets.For
 		out = append(out, design.ChoiceInput(m, field("owner", "owner"), func(d draft) string { return d.OwnerID }, func(d *draft, v string) { d.OwnerID = v }, append([]kit.Option{shared}, choices(f.Members)...)))
 	}
 	if adds && len(f.Currencies) > 1 {
-		out = append(out, design.ChoiceInput(m, field("currency", "currency"), currencyOf, func(d *draft, v string) {
+		setCurrency := func(d *draft, v string) {
 			if d.Amount.Currency = v; d.Limit != nil {
 				d.Limit = &money.Money{Amount: d.Limit.Amount, Currency: v}
 			}
 			if d.Target.Amount.Currency != "" {
 				d.Target.Amount.Currency = v
 			}
-		}, words(f.Currencies)))
+		}
+		if len(f.Currencies) > 4 {
+			out = append(out, selectInput(m, field("currency", "currency"), currencyOf, setCurrency, words(f.Currencies)))
+		} else {
+			out = append(out, design.ChoiceInput(m, field("currency", "currency"), currencyOf, setCurrency, words(f.Currencies)))
+		}
 	}
 	if len(out) == 0 {
 		return nil
@@ -215,7 +225,13 @@ func (f budgetForm) whose(m *validate.TypedForm[draft], adds bool) []widgets.For
 	if len(out) == 1 {
 		return out
 	}
-	return append([]widgets.FormField[draft]{groupHeading("whose", "whose", false)}, out...)
+	divider := widgets.FormField[draft]{Field: widgets.Field{
+		Name: "divider.whose", Label: kit.Msg("web.budgets.form.group.whose"), Span: -1,
+		Render: func(ctx context.Context, _ widgets.FieldBinding) h.Node {
+			return design.FormGroupHead(ctx, kit.Text{}, true)
+		},
+	}}
+	return append([]widgets.FormField[draft]{divider}, out...)
 }
 
 // others are the categories a budget can count besides the main one.
@@ -274,7 +290,12 @@ func (f budgetForm) target(m *validate.TypedForm[draft]) []widgets.FormField[dra
 	day.Hidden = only(m, func(d draft) bool { return d.Target.Kind == budgets.ByDate && d.Target.GoalID == "" })
 	goal.Hidden = only(m, kind(budgets.ByDate))
 	return []widgets.FormField[draft]{
-		design.ChoiceInput(m, field("target", "target"), func(d draft) string { return string(d.Target.Kind) }, func(d *draft, v string) { d.Target.Kind = budgets.TargetKind(v) }, targetOpts),
+		design.ChoiceInput(m, field("target", "target"), func(d draft) string { return string(d.Target.Kind) }, func(d *draft, v string) {
+			d.Target.Kind = budgets.TargetKind(v)
+			if d.Target.Kind != budgets.ByDate {
+				d.Target.GoalID = ""
+			}
+		}, targetOpts),
 		design.ChoiceInput(m, goal, func(d draft) string { return d.Target.GoalID }, func(d *draft, v string) { d.Target.GoalID = v },
 			append([]kit.Option{{Value: "", Label: kit.Msg("web.budgets.form.noGoal")}}, choices(f.Goals)...)),
 		design.AmountInput(m, amount, func(d draft) *money.Money {

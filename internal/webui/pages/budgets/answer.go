@@ -6,7 +6,6 @@ import (
 	"context"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 
@@ -24,9 +23,9 @@ func (p *plan) answer(ctx context.Context, page budgets.Page) *design.Opening {
 	if page.Opening.Case == "" || page.Opening.Case == budgets.NoBudgets {
 		return nil
 	}
-	out := &design.Opening{Answer: slices.Concat(standing(ctx, page), partial(page), unplanned(page))}
+	out := &design.Opening{Answer: slices.Concat(standing(ctx, page), partial(ctx, page), unplanned(page))}
 	if page.Method == budgets.ZeroBased {
-		out.Answer = slices.Concat(unplanned(page), standing(ctx, page), partial(page))
+		out.Answer = slices.Concat(unplanned(page), standing(ctx, page), partial(ctx, page))
 	}
 	if p.canEdit() {
 		out.Links = p.nextSteps(page)
@@ -152,13 +151,13 @@ func standing(ctx context.Context, page budgets.Page) []design.Sentence {
 		}
 		return []design.Sentence{say("flex.none")}
 	case budgets.NoRates:
-		return []design.Sentence{say("unknown", design.Word("currencies", strings.Join(o.Left.Missing, ", ")))}
+		return []design.Sentence{say("unknown", design.Word("currencies", joinWords(ctx, o.Left.Missing)))}
 	}
 	return nil
 }
 
 // partial names the currencies the amounts leave out.
-func partial(page budgets.Page) []design.Sentence {
+func partial(ctx context.Context, page budgets.Page) []design.Sentence {
 	o := page.Opening
 	missing := slices.Concat(o.Amount.Missing, o.Left.Missing, o.Of.Missing)
 	if whole := page.Whole; whole != nil {
@@ -168,7 +167,7 @@ func partial(page budgets.Page) []design.Sentence {
 		return nil
 	}
 	slices.Sort(missing)
-	return []design.Sentence{say("partial", design.Word("currencies", strings.Join(slices.Compact(missing), ", ")))}
+	return []design.Sentence{say("partial", design.Word("currencies", joinWords(ctx, slices.Compact(missing))))}
 }
 
 // spare reports that some of the income has no job yet and can still get one.
@@ -185,8 +184,8 @@ func earnsNothing(page budgets.Page) bool {
 // with what to do about it.
 func unplanned(page budgets.Page) []design.Sentence {
 	var out []design.Sentence
-	if len(page.IncomeCategoriesGone) > 0 {
-		out = append(out, say("incomeGone", design.Word("ids", strings.Join(page.IncomeCategoriesGone, ", "))))
+	if n := len(page.IncomeCategoriesGone); n > 0 {
+		out = append(out, design.SayCount("web.budgets.answer.incomeGone", n))
 	}
 	switch free := page.Unassigned; {
 	case earnsNothing(page):
@@ -207,7 +206,7 @@ func (p *plan) need(ctx context.Context, c budgets.Concern, page budgets.Page) (
 	out := design.Attention{ID: "need-" + string(c.Kind) + "-" + c.BudgetID, Tone: design.Watch}
 	parts := []design.Part{
 		design.Word("budget", c.Budget), design.Figure("amount", design.AmountText(c.Amount), design.Plain),
-		design.Word("day", design.Day(ctx, c.Day, page.Today)), design.Word("month", design.Month(c.Day)), design.Word("currencies", strings.Join(c.Missing, ", ")),
+		design.Word("day", design.Day(ctx, c.Day, page.Today)), design.Word("month", design.Month(c.Day)), design.Word("currencies", joinWords(ctx, c.Missing)),
 	}
 	act := func(key string, href string) {
 		out.Action = widgets.Action{ID: "act-" + string(c.Kind), Label: kit.Msg("web.budgets." + key), Href: href}

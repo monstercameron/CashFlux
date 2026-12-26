@@ -1,3 +1,11 @@
+## 2026-12-26 — Fix Budgets UI, form UX, i18n, and WCAG defects
+
+Addressed all Batch B UI, UX, i18n, and WCAG findings in `internal/webui/pages/budgets/`:
+- **Add/Edit budget form (`fields.go`, `form.go`):** Replaced duplicate `"Whose"` group heading with a hairline divider, switched `period`/`currency` selects to `selectInput` (removing redundant `"Choose one"` options), cleared `Target.GoalID` when switching away from `ByDate`, and restricted client-side category matching to unique eligible categories.
+- **Move Money, Finish Month & Saving Accounts (`move.go`, `closing.go`, `savings.go`):** Prevented `Cover all` from selecting `fromNobody` or calling `Why("all")`, surfaced missing exchange rates in Move Money and Finish Month, and added distinct localized `aria-label`s to Finish Month `"Move money"` and Saving Accounts goal-match buttons.
+- **Reactivity, WCAG & i18n (`budget.go`, `planning.go`, `answer.go`, `copy*.go`, `es.pages.json`):** Kept `shopsAction` reactive to period/payment changes, removed duplicate `aria-live="polite"` in `planning.go`, replaced raw deleted category IDs with a pluralized count (`web.budgets.answer.incomeGone`), localized all list joins via `web.budgets.sep`, and removed unused `web.budgets.open.carried`.
+- Verified with `gofmt`, native + `js/wasm` `go vet`, `go test -p 2 -count=1` on `pages/budgets` and `language`, and all 6 static `kernelgate -quick -area budgets` gates.
+
 ## 2026-12-26 — Harden Budgets kernel money integrity, missing-FX propagation, and command guards
 
 Addressed all Batch A ADR 0002 & kernel correctness findings in `internal/kernel/budgets/`:

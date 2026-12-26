@@ -6,9 +6,10 @@ import "github.com/monstercameron/GoWebFrameWerks/i18n"
 
 var answerCopy = i18n.Catalog{
 	Plurals: map[string]i18n.PluralForms{
-		"web.budgets.answer.overMany": {One: "{count} budget is {amount} over.", Other: "{count} budgets are {amount} over together."},
-		"web.budgets.alert.over":      {One: "{budget} is {amount} over, with {count} day left.", Other: "{budget} is {amount} over, with {count} days left."},
-		"web.budgets.alert.many":      {One: "{count} budget is {amount} over.", Other: "{count} budgets are {amount} over together."},
+		"web.budgets.answer.overMany":   {One: "{count} budget is {amount} over.", Other: "{count} budgets are {amount} over together."},
+		"web.budgets.answer.incomeGone": {One: "{count} income category you chose is no longer there. Choose your income categories again.", Other: "{count} income categories you chose are no longer there. Choose your income categories again."},
+		"web.budgets.alert.over":        {One: "{budget} is {amount} over, with {count} day left.", Other: "{budget} is {amount} over, with {count} days left."},
+		"web.budgets.alert.many":        {One: "{count} budget is {amount} over.", Other: "{count} budgets are {amount} over together."},
 		"web.budgets.alert.rate": {
 			One:   "{count} budget cannot be worked out without an exchange rate for {currencies}.",
 			Other: "{count} budgets cannot be worked out without an exchange rate for {currencies}.",
@@ -39,7 +40,6 @@ var answerCopy = i18n.Catalog{
 		"web.budgets.answer.toPlan":            "{amount} of your income is not planned yet.",
 		"web.budgets.answer.toPlan.month":      "You still have {amount} to plan for {month}.",
 		"web.budgets.answer.noIncome":          "Say what you earn, to see what is left to plan.",
-		"web.budgets.answer.incomeGone":        "Your budget income names deleted categories ({ids}). Choose them again.",
 		"web.budgets.answer.allPlanned":        "All your income is planned.",
 		"web.budgets.answer.flex.left":         "You have {amount} left for everyday spending until {day}.",
 		"web.budgets.answer.flex.over":         "Everyday spending is {amount} over.",

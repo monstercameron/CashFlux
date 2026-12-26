@@ -7,7 +7,6 @@ import (
 	"maps"
 	"reflect"
 	"strconv"
-	"strings"
 	"sync"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -125,7 +124,7 @@ func (a *adjuster) says(ctx context.Context, d adjustDraft) ([]design.Sentence, 
 			design.Word("before", design.AmountText(change.Before)), design.Word("after", design.AmountText(change.After))))
 	}
 	if len(preview.LeftOut) > 0 {
-		out = append(out, design.Say("web.budgets.all.left", design.Word("budgets", strings.Join(preview.LeftOut, ", "))))
+		out = append(out, design.Say("web.budgets.all.left", design.Word("budgets", joinWords(ctx, preview.LeftOut))))
 	}
 	return out, nil
 }

@@ -5,7 +5,6 @@ package budgets
 import (
 	"context"
 	"reflect"
-	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -44,7 +43,7 @@ func (p *plan) savings(ctx context.Context) h.Node {
 				func(ctx context.Context) h.Node {
 					return design.RecordAnswer(ctx, func(t *rx.Track) []design.Sentence {
 						page, _ := p.data.Get(t)
-						return savingsSummary(page)
+						return savingsSummary(ctx, page)
 					})
 				},
 				p.share,
@@ -54,7 +53,7 @@ func (p *plan) savings(ctx context.Context) h.Node {
 	})
 }
 
-func savingsSummary(page budgets.Page) []design.Sentence {
+func savingsSummary(ctx context.Context, page budgets.Page) []design.Sentence {
 	out := []design.Sentence{
 		design.Say("web.budgets.save.summary", design.Figure("amount", design.AmountText(page.Saved.Amount), design.Plain)),
 	}
@@ -68,7 +67,7 @@ func savingsSummary(page budgets.Page) []design.Sentence {
 		out = append(out, design.Say("web.budgets.answer.toPlan", design.Figure("amount", design.AmountText(*free), design.Plain)))
 	}
 	if len(page.Saved.Missing) > 0 {
-		out = append(out, design.Say("web.budgets.answer.partial", design.Word("currencies", strings.Join(page.Saved.Missing, ", "))))
+		out = append(out, design.Say("web.budgets.answer.partial", design.Word("currencies", joinWords(ctx, page.Saved.Missing))))
 	}
 	return out
 }
@@ -173,7 +172,22 @@ func (p *plan) saveMonthly(ctx context.Context, save *design.Command, account bu
 // match gives the goal behind an account the same monthly amount.
 func (p *plan) match(ctx context.Context, item rx.Read[budgets.SavingsAccount]) h.Node {
 	return design.Button(ctx, kit.ButtonOpts{
-		Common: kit.Common{Size: kit.SizeSm, Disabled: p.do.IsBusy, Attrs: []h.Item{design.FlushStart()}}, Variant: kit.Ghost,
+		Common: kit.Common{
+			Size:     kit.SizeSm,
+			Disabled: p.do.IsBusy,
+			Attrs:    []h.Item{design.FlushStart()},
+			AriaLabel: kit.Fn(func(t *rx.Track) string {
+				a := item.Get(t)
+				amount := ""
+				if a.Match != nil {
+					amount = design.AmountText(*a.Match)
+				}
+				return i18n.T(ctx, "web.budgets.save.matchAria",
+					i18n.Str("amount", amount),
+					i18n.Str("goal", a.GoalName),
+					i18n.Str("account", a.Name))
+			}),
+		}, Variant: kit.Ghost,
 		Label: kit.Fn(func(t *rx.Track) string {
 			amount := ""
 			if match := item.Get(t).Match; match != nil {

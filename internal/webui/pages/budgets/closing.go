@@ -31,11 +31,16 @@ func (p *plan) closing(ctx context.Context) h.Node {
 	overSection := section("over", func(c budgets.Closing) bool { return len(c.Over) > 0 }, p.closeOver)
 	overSection.Note = func(t *rx.Track) string {
 		total := open(t).closing.OverTotal
-		if !total.Amount.IsPositive() {
+		if !total.Amount.IsPositive() && total.Complete() {
 			return ""
 		}
-		return i18n.T(ctx, "web.budgets.close.by", i18n.Str("amount", design.AmountText(total.Amount)))
+		note := i18n.T(ctx, "web.budgets.close.by", i18n.Str("amount", design.AmountText(total.Amount)))
+		if !total.Complete() {
+			note += " " + i18n.T(ctx, "web.budgets.answer.partial", i18n.Str("currencies", joinWords(ctx, total.Missing)))
+		}
+		return note
 	}
+	leftSection := section("left", func(c budgets.Closing) bool { return c.Left.Amount.IsPositive() || !c.Left.Complete() }, p.closeLeft)
 	if p.canEdit() {
 		return h.Key(func(t *rx.Track) bool { return len(open(t).closing.Over) > 1 }, func(ctx context.Context, many bool) h.Node {
 			if many {
@@ -51,7 +56,7 @@ func (p *plan) closing(ctx context.Context) h.Node {
 				Answer: func(t *rx.Track) []design.Sentence { return ended(open(t).closing) },
 				Sections: []design.Section{
 					overSection,
-					section("left", func(c budgets.Closing) bool { return c.Left.Amount.IsPositive() }, p.closeLeft),
+					leftSection,
 					section("raises", func(c budgets.Closing) bool { return len(c.Raises) > 0 }, p.closeRaises),
 					section("next", func(budgets.Closing) bool { return true }, p.closeNext),
 				},
@@ -62,7 +67,7 @@ func (p *plan) closing(ctx context.Context) h.Node {
 		Answer: func(t *rx.Track) []design.Sentence { return ended(open(t).closing) },
 		Sections: []design.Section{
 			overSection,
-			section("left", func(c budgets.Closing) bool { return c.Left.Amount.IsPositive() }, p.closeLeft),
+			leftSection,
 			section("raises", func(c budgets.Closing) bool { return len(c.Raises) > 0 }, p.closeRaises),
 			section("next", func(budgets.Closing) bool { return true }, p.closeNext),
 		},
@@ -103,7 +108,13 @@ func (p *plan) closeOver(ctx context.Context, open rx.Getter[record]) h.Node {
 				over := item.Peek()
 				move := panel{verb: coverVerb, id: over.ID}
 				btn := design.Button(ctx, kit.ButtonOpts{
-					Common:  kit.Common{ID: "move-" + over.ID, Size: kit.SizeSm},
+					Common: kit.Common{
+						ID:   "move-" + over.ID,
+						Size: kit.SizeSm,
+						AriaLabel: kit.Fn(func(t *rx.Track) string {
+							return i18n.T(ctx, "web.budgets.move.title", i18n.Str("budget", item.Get(t).Name))
+						}),
+					},
 					Label:   kit.Msg("web.budgets.row.move"),
 					Variant: kit.Ghost,
 					OnClick: func() { p.open(move) },
@@ -124,6 +135,9 @@ func (p *plan) closeLeft(ctx context.Context, open rx.Getter[record]) h.Node {
 	text := func(t *rx.Track) string {
 		now := open(t)
 		out := i18n.T(ctx, "web.budgets.close.leftText", i18n.Str("amount", design.AmountText(now.closing.Left.Amount)))
+		if !now.closing.Left.Complete() {
+			out += " " + i18n.T(ctx, "web.budgets.answer.partial", i18n.Str("currencies", joinWords(ctx, now.closing.Left.Missing)))
+		}
 		switch {
 		case now.leftover.CarriedAsPool:
 			return out + " " + i18n.T(ctx, "web.budgets.close.pool")
