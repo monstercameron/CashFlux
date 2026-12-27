@@ -383,6 +383,11 @@ func (p *planner) share(total int64, rows []*planRow, weights []int64, shrink bo
 	return nil
 }
 
+// incomeKnown reports whether the household's income basis is usable (matches totals.go:unassigned).
+func (p *planner) incomeKnown() bool {
+	return len(p.page.IncomeCategoriesGone) == 0 || !p.page.Income.Amount.IsZero()
+}
+
 // start gives the rows the amounts the plan starts with, and makes them fit.
 func (p *planner) start() error {
 	if p.ask.Start == StartUsual || p.ask.Start == StartSplit {
@@ -401,7 +406,7 @@ func (p *planner) start() error {
 	if err != nil {
 		return err
 	}
-	if p.ask.Start == StartSplit && p.page.Income.Complete() && p.page.CarriedIn.Complete() && income.IsPositive() {
+	if p.ask.Start == StartSplit && p.incomeKnown() && p.page.Income.Complete() && p.page.CarriedIn.Complete() && income.IsPositive() {
 		return p.split(income.Amount)
 	}
 	return nil
@@ -455,7 +460,7 @@ func (p *planner) split(income int64) error {
 // giveRest gives a row what the others leave of the income, or of the maximum when that is less. Without
 // knowing both the income and what the others get, it keeps its amount.
 func (p *planner) giveRest(row *planRow, income kernel.Total, others int64, known bool) error {
-	if !known || !income.Complete() || !income.Amount.IsPositive() {
+	if !known || !p.incomeKnown() || !income.Complete() || !income.Amount.IsPositive() {
 		return nil
 	}
 	may := income.Amount.Amount
@@ -525,7 +530,7 @@ func (p *planner) propose(r kernel.Reader) (Proposal, error) {
 	}
 	out.Total = kernel.Total{Amount: money.New(total, p.base), Missing: missing}
 	out.Fixed = kernel.Total{Amount: money.New(fixed, p.base), Missing: missing}
-	if out.Income.Amount.IsPositive() && out.Income.Complete() && out.Total.Complete() {
+	if p.incomeKnown() && out.Income.Amount.IsPositive() && out.Income.Complete() && out.Total.Complete() {
 		rest, err := out.Income.Amount.Sub(out.Total.Amount)
 		if err != nil {
 			return fail(err)
