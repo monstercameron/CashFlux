@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -65,7 +66,7 @@ func (b *books) details(id string, canEdit bool) (Details, error) {
 		return Details{}, err
 	}
 	out := Details{Today: b.today, CanEdit: canEdit, Twice: b.double[id], Unpaired: b.unpaired(t), BankText: b.bankText(t),
-		Note: t.Note, Tags: slices.Clone(t.Tags), AccountOwnerID: b.soleOwner(t.AccountID), Source: t.Source, Custom: t.Custom, MatchedOn: b.matchedOn(t)}
+		Note: t.Note, Tags: slices.Clone(t.Tags), AccountOwnerID: b.soleOwner(t.AccountID), Source: t.Source, Custom: maps.Clone(t.Custom), MatchedOn: b.matchedOn(t)}
 	out.CanSplit = !t.IsTransfer() && !t.IsBalanceCheckpoint()
 	out.CanTransfer = b.canPair(t)
 	if out.Row, err = b.rowOf(t); err != nil {
@@ -176,6 +177,7 @@ func ownFields(r kernel.Reader) ([]customfields.Def, error) {
 	var out []customfields.Def
 	err := kernel.Each(r, kernel.CustomFields, func(d customfields.Def) error {
 		if d.EntityType == "transaction" {
+			d.Options = slices.Clone(d.Options)
 			out = append(out, d)
 		}
 		return nil
