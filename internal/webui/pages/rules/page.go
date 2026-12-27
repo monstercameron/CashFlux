@@ -45,7 +45,7 @@ type sheet struct {
 // Page returns the page on the rules area.
 func Page(area rules.API) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
-		p := &page{area: area, rc: rc, look: lookAt(rc), do: design.NewCommand(ctx), limit: rx.New(someTransactions), pointed: rx.New("")}
+		p := &page{area: area, rc: rc, look: rx.NewMemo(ctx, lookAt(rc)).Get, do: design.NewCommand(ctx), limit: rx.New(someTransactions), pointed: rx.New("")}
 		p.load(ctx)
 		return h.Fragment(
 			design.Page(ctx, design.PageOpts{
@@ -90,7 +90,13 @@ func (p *page) load(ctx context.Context) {
 		return p.area.Names(ctx, asked.Search)
 	})
 	at := panelAt(p.rc)
-	p.opened = design.ReadBy(ctx, func(t *rx.Track) asked { return asked{at(t), p.limit.Get(t)} }, p.record)
+	p.opened = design.ReadBy(ctx, func(t *rx.Track) asked {
+		cur := at(t)
+		if cur.id == pastID && !cur.names {
+			return asked{}
+		}
+		return asked{cur, p.limit.Get(t)}
+	}, p.record)
 }
 
 // canAdd reports that the head has a button to add a rule. An empty page has it in its middle, and

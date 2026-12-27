@@ -22,7 +22,7 @@ type household struct {
 	ruleapply.Household
 	filer *ruleapply.Filer
 	// now is when the query or command ran; today and since are the ends of the last 12 months, both included.
-	now, today, since time.Time
+	now, today, since, fromDay time.Time
 	// transactions are those until today that the rules look at, the newest first.
 	transactions []domain.Transaction
 	categories   map[string]domain.Category
@@ -44,13 +44,9 @@ func loadFrom(r kernel.Reader, now, today, from time.Time) (*household, error) {
 	if err != nil {
 		return nil, err
 	}
-	all, err := kernel.List(r, kernel.Transactions)
-	if err != nil {
-		return nil, err
-	}
 	h := &household{
 		Household: in, filer: ruleapply.New(in),
-		now: now, today: today, since: yearAgo(today),
+		now: now, today: today, since: yearAgo(today), fromDay: from,
 		categories: make(map[string]domain.Category, len(in.Categories)),
 		accounts:   make(map[string]string, len(in.Accounts)),
 		members:    make(map[string]string, len(in.Members)),
@@ -66,26 +62,28 @@ func loadFrom(r kernel.Reader, now, today, from time.Time) (*household, error) {
 		h.members[m.ID] = m.Name
 	}
 	type indexed struct {
-		idx int
+		t   domain.Transaction
 		day time.Time
 	}
-	pending := make([]indexed, 0, len(all))
-	for i := range all {
-		t := &all[i]
-		if !ruleapply.Concerns(*t) {
-			continue
+	var pending []indexed
+	if err := kernel.Each(r, kernel.Transactions, func(t domain.Transaction) error {
+		if !ruleapply.Concerns(t) {
+			return nil
 		}
-		day := h.day(*t)
+		day := h.day(t)
 		if !day.After(today) && !day.Before(from) {
-			pending = append(pending, indexed{idx: i, day: day})
+			pending = append(pending, indexed{t: t, day: day})
 		}
+		return nil
+	}); err != nil {
+		return nil, err
 	}
 	slices.SortFunc(pending, func(a, b indexed) int {
-		return cmp.Or(b.day.Compare(a.day), all[b.idx].Date.Compare(all[a.idx].Date), strings.Compare(all[b.idx].ID, all[a.idx].ID))
+		return cmp.Or(b.day.Compare(a.day), b.t.Date.Compare(a.t.Date), strings.Compare(b.t.ID, a.t.ID))
 	})
 	h.transactions = make([]domain.Transaction, len(pending))
-	for i, p := range pending {
-		h.transactions[i] = all[p.idx]
+	for i := range pending {
+		h.transactions[i] = pending[i].t
 	}
 	return h, nil
 }
@@ -106,6 +104,9 @@ func yearAgo(today time.Time) time.Time {
 func (h *household) lately() []domain.Transaction { return h.from(h.since) }
 
 func (h *household) from(day time.Time) []domain.Transaction {
+	if !day.After(h.fromDay) {
+		return h.transactions
+	}
 	for i := range h.transactions {
 		if h.day(h.transactions[i]).Before(day) {
 			return h.transactions[:i]

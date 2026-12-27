@@ -162,9 +162,31 @@ func (p Past) first(today time.Time) time.Time {
 	}
 }
 
-func (s service) TryPast(ctx context.Context, past Past) (PastTrial, error) {
-	now, today := s.k.Now(), s.k.Today()
-	return kernel.Query(ctx, s.k, func(r kernel.Reader) (PastTrial, error) {
+var tryPastDeps = []string{
+	kernel.SettingsTable,
+	kernel.Rules.Table(),
+	kernel.Categories.Table(),
+	kernel.Accounts.Table(),
+	kernel.Members.Table(),
+	kernel.PayeeAliases.Table(),
+	kernel.Transactions.Table(),
+}
+
+func clonePastTrial(in PastTrial) PastTrial {
+	out := in
+	if in.List != nil {
+		out.List = make([]Changed, len(in.List))
+		for i, item := range in.List {
+			item.Does.Tags = slices.Clone(item.Does.Tags)
+			out.List[i] = item
+		}
+	}
+	return out
+}
+
+func tryPastCached(r kernel.Reader, now, today time.Time, past Past) (PastTrial, error) {
+	key := today.Format(time.DateOnly) + "\x00" + now.Location().String() + "\x00" + past.RuleID + "\x00" + string(past.Since) + "\x00" + string(past.How)
+	return kernel.Cached(r, "rules.tryPast", key, tryPastDeps, clonePastTrial, func() (PastTrial, error) {
 		if past.RuleID != "" {
 			if _, err := kernel.Require(r, kernel.Rules, past.RuleID); err != nil {
 				return PastTrial{}, err
@@ -175,6 +197,13 @@ func (s service) TryPast(ctx context.Context, past Past) (PastTrial, error) {
 			return PastTrial{}, err
 		}
 		return h.tryPast(past), nil
+	})
+}
+
+func (s service) TryPast(ctx context.Context, past Past) (PastTrial, error) {
+	now, today := s.k.Now(), s.k.Today()
+	return kernel.Query(ctx, s.k, func(r kernel.Reader) (PastTrial, error) {
+		return tryPastCached(r, now, today, past)
 	})
 }
 

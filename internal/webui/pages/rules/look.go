@@ -48,8 +48,10 @@ func lookAt(rc *router.Context) rx.Getter[look] {
 		out := look{names: rc.Query(t, viewKey) == namesView}
 		out.Search = rc.Query(t, design.SearchKey)
 		// A link that fills in a new rule names its category, and not a filter.
-		if !out.names && !panelAt(rc)(t).filledIn() {
-			out.CategoryID = rc.Query(t, categoryKey)
+		if !out.names {
+			if cat := rc.Query(t, categoryKey); cat != "" && !panelAt(rc)(t).filledIn() {
+				out.CategoryID = cat
+			}
 		}
 		return out
 	}

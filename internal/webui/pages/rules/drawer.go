@@ -84,8 +84,12 @@ func (p *page) drawer(ctx context.Context) h.Node {
 	at := panelAt(p.rc)
 	return design.Drawer(ctx, design.DrawerOpts{
 		Key: func(t *rx.Track) string {
-			if !at(t).open() {
+			cur := at(t)
+			if !cur.open() {
 				return ""
+			}
+			if cur.id == pastID && !cur.names {
+				return cur.key()
 			}
 			loaded, _ := p.opened.Get(t)
 			return loaded.panel.key()
@@ -94,13 +98,20 @@ func (p *page) drawer(ctx context.Context) h.Node {
 		Close: p.close,
 		Title: func(key string) kit.Text { return p.drawerTitle(ctx, panelOf(key)) },
 		Body: func(ctx context.Context, key string, _ func()) h.Node {
-			at, loaded := panelOf(key), p.opened.Peek()
+			cur := panelOf(key)
+			if cur.id == pastID && !cur.names {
+				if !p.data.Peek().CanEdit {
+					return p.failed(ctx, design.Use(ctx).Kernel.Actor().Refusal(), nil)
+				}
+				return p.goingBack(ctx, "")
+			}
+			loaded := p.opened.Peek()
 			switch {
 			case errors.Is(loaded.err, kernel.ErrNotFound):
 				return design.Gone(ctx, p.close)
 			case loaded.err != nil:
 				return p.failed(ctx, loaded.err, p.opened.Reload)
-			case at.changes() && !p.data.Peek().CanEdit:
+			case cur.changes() && !p.data.Peek().CanEdit:
 				return p.failed(ctx, design.Use(ctx).Kernel.Actor().Refusal(), nil)
 			}
 			return p.shown(ctx, loaded)
