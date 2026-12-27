@@ -3,6 +3,7 @@
 package budgets_test
 
 import (
+	"reflect"
 	"testing"
 	"time"
 
@@ -27,4 +28,37 @@ func TestCoverFormulasLeavePaidBillsOut(t *testing.T) {
 		t.Fatalf("got %+v, %v", receipt.Notices, err)
 	}
 	check(t, limits(t, f, time.February), map[string]int64{"groceries-budget": 40000, "dining-budget": 22000, "fun-budget": 8000})
+}
+
+// The car budget allows $200, got $15 from January, and in February paid $90 for the loan by transfer, $100 for
+// gas, which is a category below its own, and $50 for a wash: $240, so $25 over. A cover formula of another
+// budget sees the figures of the Budgets page, and not only the $50 in the category itself.
+func TestCoverFormulasSeeABudgetAsItsPageDoes(t *testing.T) {
+	for formula, want := range map[string]int64{"budget_car_spent": 24000, "budget_car_over": 2500, "budget_car_limit": 21500, "0 - budget_car_remaining": 2500, "round(budget_car_percent)": 11200} {
+		t.Run(formula, func(t *testing.T) {
+			f, api := household(t)
+			kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: "car", Name: "Car", Kind: domain.KindExpense}, domain.Category{ID: "gas", Name: "Gas", Kind: domain.KindExpense, ParentID: "car"})
+			kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "loan", Name: "Loan", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD"})
+			kerneltest.Seed(t, f, kernel.Recurring, domain.Recurring{ID: "loan", Label: "Car loan", Amount: usd(-9000), Cadence: domain.CadenceMonthly, NextDue: date(time.March, 10), AccountID: "checking", CategoryID: "car"})
+			january := date(time.January, 1)
+			kerneltest.Seed(t, f, kernel.Budgets, domain.Budget{ID: "car", Name: "Car", CategoryID: "car", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Period: domain.PeriodMonthly,
+				Limit: usd(20000), Rollover: true, RolloverStart: january, EffectiveFrom: january})
+			kerneltest.Seed(t, f, kernel.Transactions,
+				spend("january", "car", date(time.January, 9), 18500), spend("gas", "gas", date(time.February, 9), 10000), spend("wash", "car", date(time.February, 12), 5000),
+				domain.Transaction{ID: "out", AccountID: "checking", TransferAccountID: "loan", Date: date(time.February, 10), Desc: "Car loan", Amount: usd(-9000)},
+				domain.Transaction{ID: "in", AccountID: "loan", TransferAccountID: "checking", Date: date(time.February, 10), Desc: "Car loan", Amount: usd(9000)})
+			b := stored(t, f, "dining-budget")
+			b.RecurringCover = &domain.RecurringCover{AmountFormula: formula, Sources: []domain.CoverShare{{BudgetID: "groceries-budget", Weight: 1}}}
+			kerneltest.Seed(t, f, kernel.Budgets, b)
+			before := f.Store.Dump()
+			receipt, err := api.ApplyStandingCovers(t.Context())
+			if err != nil || len(receipt.Notices) != 0 {
+				t.Fatalf("got %+v, %v", receipt.Notices, err)
+			}
+			check(t, limits(t, f, time.February), map[string]int64{"groceries-budget": 40000 - want, "dining-budget": 20000 + want, "fun-budget": 10000, "car": 20000})
+			if _, err := f.Undo(t.Context(), receipt); err != nil || !reflect.DeepEqual(before, f.Store.Dump()) {
+				t.Errorf("Undo is not exact: %v", err)
+			}
+		})
+	}
 }

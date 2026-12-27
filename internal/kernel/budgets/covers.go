@@ -160,7 +160,7 @@ func (c calendar) formulas(r kernel.Reader) (coverformula.Context, error) {
 	}
 	data := engineenv.Data{
 		Ledger: *figures.Ledger, Transactions: figures.Transactions, Recurring: figures.Recurring, Categories: figures.Categories,
-		Rates: c.rates, Now: c.now, WeekStart: c.weekStart,
+		Rates: c.rates, Now: c.now, WeekStart: c.weekStart, PayCycleAnchor: c.payday, PoolRollover: c.pooled, HouseholdMethod: c.method,
 	}
 	data.PeriodStart, data.PeriodEnd = dateutil.MonthRange(c.day)
 	for _, load := range []func() error{
@@ -184,8 +184,9 @@ func (c calendar) formulas(r kernel.Reader) (coverformula.Context, error) {
 			return coverformula.Context{}, err
 		}
 	}
-	return coverformula.Context{
+	context := coverformula.Context{
 		Base: engineenv.Vars(data), Txns: *figures.Ledger, Accounts: data.Accounts, Rates: c.rates, Now: c.now, WeekStart: c.weekStart,
 		PayCycleAnchor: c.payday, Defs: data.CustomDefs, Categories: data.Categories, Recurring: data.Recurring, PoolRollover: c.pooled, HouseholdMethod: c.method,
-	}, nil
+	}
+	return context.WithBudgets(data.Budgets), nil
 }
