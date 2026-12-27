@@ -68,9 +68,15 @@ func (p *page) service(ctx context.Context) h.Node {
 				return p.jevForm(ctx, now, id == jevStart, close)
 			case id == modelDrawer && now.Address != "":
 				return p.modelForm(ctx, now, close)
-			case id == limitDrawer && now.CanEdit:
+			case id == limitDrawer:
+				if !now.CanEdit {
+					return viewOnlyDrawer(ctx, close)
+				}
 				return p.limitForm(ctx, now, close)
-			case id == textDrawer && now.CanEdit:
+			case id == textDrawer:
+				if !now.CanEdit {
+					return viewOnlyDrawer(ctx, close)
+				}
 				return p.textForm(ctx, now, close)
 			}
 			return design.Gone(ctx, close)

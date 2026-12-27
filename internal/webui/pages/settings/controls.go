@@ -148,6 +148,14 @@ func (p *page) drawer(ctx context.Context, ready rx.Getter[bool], title func(id 
 	})
 }
 
+// viewOnlyDrawer explains why a drawer that changes household settings is not offered to a viewer.
+func viewOnlyDrawer(ctx context.Context, close func()) h.Node {
+	return design.EmptyState(ctx, widgets.EmptyOpts{
+		Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx),
+		Actions: []widgets.Action{{ID: "close", Label: kit.Msg("web.gone.close"), Variant: kit.Secondary, OnClick: close}},
+	})
+}
+
 // control is a line of a section whose value is changed right there.
 type control struct {
 	key  string // the message with its name, below web.settings.

@@ -40,7 +40,7 @@ func (p *page) appearance(ctx context.Context) h.Node {
 			now := data.Peek()
 			switch {
 			case !now.CanEdit:
-				return design.Gone(ctx, close)
+				return viewOnlyDrawer(ctx, close)
 			case id == coloursDrawer:
 				return p.colours(ctx, now, close)
 			case id == menuDrawer:

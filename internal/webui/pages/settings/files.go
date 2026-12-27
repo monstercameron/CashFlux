@@ -62,7 +62,9 @@ func (p *page) files(ctx context.Context) h.Node {
 			switch {
 			case id == backupDrawer:
 				return p.backup(ctx, data.Peek(), close)
-			case id == restoreDrawer && data.Peek().CanEdit:
+			case id == restoreDrawer && !data.Peek().CanEdit:
+				return viewOnlyDrawer(ctx, close)
+			case id == restoreDrawer:
 				return p.restore(ctx, close)
 			case id == checkDrawer:
 				return p.checks(ctx, close)

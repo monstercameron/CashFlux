@@ -55,7 +55,7 @@ func (p *page) currencies(ctx context.Context) h.Node {
 		}, func(ctx context.Context, id string, close func()) h.Node {
 			switch now := data.Peek(); {
 			case !now.CanEdit:
-				return design.Gone(ctx, close)
+				return viewOnlyDrawer(ctx, close)
 			case id == baseDrawer:
 				return p.changeBase(ctx, now, close)
 			case id == lookupDrawer:

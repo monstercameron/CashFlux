@@ -70,7 +70,7 @@ func fieldList(ctx context.Context, now rx.Getter[settings.Fields]) h.Node {
 
 func (p *page) fieldForm(ctx context.Context, now settings.Fields, id string, close func()) h.Node {
 	if !now.CanEdit {
-		return design.Gone(ctx, close)
+		return viewOnlyDrawer(ctx, close)
 	}
 	o := design.EditorOpts[settings.FieldDraft]{
 		Initial: settings.FieldDraft{ID: kernel.NewID(), For: "transaction", Kind: settings.FieldText}, Close: close,

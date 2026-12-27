@@ -291,7 +291,10 @@ func TestViewer(t *testing.T) {
 		}
 	}
 	s = open(t, f, "/categories?edit=food")
-	s.WaitFor("a refusal", func() bool { return len(s.QueryAll("[role=alert]")) > 0 })
+	s.WaitFor("view-only explanation", has(s, "You can look at this page, but not change it."))
+	if strings.Contains(s.Text(), "This could not be loaded") {
+		t.Error("a viewer sees 'This could not be loaded'")
+	}
 	if len(s.QueryAll("form")) > 0 {
 		t.Error("a viewer gets the form")
 	}

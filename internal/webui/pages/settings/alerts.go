@@ -49,7 +49,7 @@ func (p *page) alerts(ctx context.Context) h.Node {
 			i := slices.IndexFunc(now.Rules, func(r settings.AlertRule) bool { return r.Kind == kindOf(id) })
 			switch {
 			case !now.CanEdit:
-				return design.Gone(ctx, close)
+				return viewOnlyDrawer(ctx, close)
 			case id == agesDrawer:
 				return p.ages(ctx, design.Field(data, func(a settings.Alerts) []settings.Age { return a.Ages }), close)
 			case id == quietDrawer:

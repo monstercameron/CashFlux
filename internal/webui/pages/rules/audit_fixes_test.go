@@ -39,7 +39,13 @@ func TestViewerDirectDrawerURLsRefused(t *testing.T) {
 	for _, addr := range []string{"/rules?open=new", "/rules?edit=uber", "/rules?apply=uber", "/rules?open=past", "/rules?open=order", "/rules?view=names&open=new"} {
 		t.Run(addr, func(t *testing.T) {
 			s := open(t, app, api, addr)
-			s.WaitFor("refusal message", has(s, "You can look at this household's records, but not change them."))
+			s.WaitFor("view-only message", func() bool {
+				dialogs := s.QueryAll(`[role="dialog"]`)
+				return len(dialogs) == 1 && strings.Contains(dialogs[0].Text(), "You can look at this page, but not change it.")
+			})
+			if strings.Contains(s.Text(), "This could not be loaded") {
+				t.Errorf("viewer saw 'This could not be loaded' at %s", addr)
+			}
 			if len(s.QueryAll(`[role="dialog"] form`)) > 0 {
 				t.Errorf("viewer should not see an edit form at %s", addr)
 			}

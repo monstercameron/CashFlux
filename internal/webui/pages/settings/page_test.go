@@ -692,6 +692,24 @@ func (v viewer) Safety(ctx context.Context) (settings.Safety, error) {
 	return out, err
 }
 
+func (v viewer) Fields(ctx context.Context) (settings.Fields, error) {
+	out, err := v.API.Fields(ctx)
+	out.CanEdit = false
+	return out, err
+}
+
+func (v viewer) Alerts(ctx context.Context) (settings.Alerts, error) {
+	out, err := v.API.Alerts(ctx)
+	out.CanEdit = false
+	return out, err
+}
+
+func (v viewer) Appearance(ctx context.Context) (settings.Appearance, error) {
+	out, err := v.API.Appearance(ctx)
+	out.CanEdit = false
+	return out, err
+}
+
 // Somebody who may only look sees the rates and can back up, but changes and replaces nothing.
 func TestViewOnly(t *testing.T) {
 	look := func(f *fake) { f.API = viewer{f.API} }
@@ -711,8 +729,26 @@ func TestViewOnly(t *testing.T) {
 	if has(s, "Bring in a file")() || has(s, "Go back")() {
 		t.Error("something can be replaced")
 	}
-	s, _ = open(t, "/settings?view=data&open=restore", look)
-	s.WaitFor("nothing behind the address", has(s, "Close"))
+	for _, addr := range []string{
+		"/settings?view=currencies&open=new",
+		"/settings?view=currencies&open=base",
+		"/settings?view=fields&open=new",
+		"/settings?view=alerts&open=ages",
+		"/settings?view=data&open=restore",
+		"/settings?view=erase&open=sample",
+		"/settings?view=appearance&open=colours",
+	} {
+		t.Run(addr, func(t *testing.T) {
+			s, _ := open(t, addr, look)
+			s.WaitFor("view-only drawer", func() bool {
+				dialogs := s.QueryAll(`[role="dialog"]`)
+				return len(dialogs) == 1 && strings.Contains(dialogs[0].Text(), "You can look at this page, but not change it.")
+			})
+			if strings.Contains(s.Text(), "This no longer exists") {
+				t.Errorf("%s showed 'This no longer exists' to a viewer", addr)
+			}
+		})
+	}
 }
 
 // What this version of the app cannot do says so, and offers nothing to press.
