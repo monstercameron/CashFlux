@@ -150,7 +150,10 @@ func (b *books) similar(t domain.Transaction) (*Similar, error) {
 	}
 	out := Similar{ByShop: byShop}
 	for _, c := range found {
-		other, ok := b.txnByID(c.id)
+		other, ok, err := b.txnByID(c.id)
+		if err != nil {
+			return nil, err
+		}
 		if !ok {
 			continue
 		}

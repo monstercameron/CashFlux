@@ -78,11 +78,13 @@ func (b *books) understand(line string, asTyped bool, memberID string) (Draft, e
 		draft.Amount = sized(minor, code)
 	}
 	if !asTyped && draft.Payee != "" && draft.CategoryID == "" && draft.Amount != nil {
-		if filer, err := b.rulesOf(); err == nil {
-			probe := domain.Transaction{Payee: draft.Payee, Desc: draft.Payee, Amount: draft.signed()}
-			if filer.Decide(probe).By(rules.SetsCategory) == nil {
-				draft.CategoryID = b.unambiguousCategory(draft.Payee, draft.ComesIn)
-			}
+		filer, err := b.rulesOf()
+		if err != nil {
+			return Draft{}, err
+		}
+		probe := domain.Transaction{Payee: draft.Payee, Desc: draft.Payee, Amount: draft.signed()}
+		if filer.Decide(probe).By(rules.SetsCategory) == nil {
+			draft.CategoryID = b.unambiguousCategory(draft.Payee, draft.ComesIn)
 		}
 	}
 	return draft, nil

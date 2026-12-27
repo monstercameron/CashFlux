@@ -27,17 +27,10 @@ import (
 
 // one returns a transaction of the household.
 func (b *books) one(id string) (domain.Transaction, error) {
-	if !b.allLoaded {
-		t, ok, err := kernel.Get(b.r, kernel.Transactions, id)
-		if err != nil {
-			return t, err
-		}
-		if !ok {
-			return t, fmt.Errorf("%w (transaction %q)", kernel.ErrNotFound, id)
-		}
-		return t, nil
+	t, ok, err := b.txnByID(id)
+	if err != nil {
+		return t, err
 	}
-	t, ok := b.txnByID(id)
 	if !ok {
 		return t, fmt.Errorf("%w (transaction %q)", kernel.ErrNotFound, id)
 	}
@@ -319,8 +312,14 @@ func (b *books) linked(t domain.Transaction, link domain.TxnLink) (Belongs, bool
 		if len(link.TxnIDs) != 2 {
 			return Belongs{}, false, nil
 		}
-		purchase, _ := b.txnByID(link.TxnIDs[0])
-		refund, _ := b.txnByID(link.TxnIDs[1])
+		purchase, _, err := b.txnByID(link.TxnIDs[0])
+		if err != nil {
+			return Belongs{}, false, err
+		}
+		refund, _, err := b.txnByID(link.TxnIDs[1])
+		if err != nil {
+			return Belongs{}, false, err
+		}
 		other := purchase
 		if t.ID == purchase.ID {
 			other = refund
@@ -336,7 +335,11 @@ func (b *books) linked(t domain.Transaction, link domain.TxnLink) (Belongs, bool
 func (b *books) groupTotal(link domain.TxnLink) (*money.Money, error) {
 	subset := make(map[string]domain.Transaction, len(link.TxnIDs))
 	for _, id := range link.TxnIDs {
-		if t, ok := b.txnByID(id); ok {
+		t, ok, err := b.txnByID(id)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
 			subset[id] = t
 		}
 	}

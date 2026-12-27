@@ -433,7 +433,7 @@ func TestACommandDecidesByWhatWasThere(t *testing.T) {
 		if err := kernel.Put(tx, kernel.Transactions, changed); err != nil {
 			return err
 		}
-		if got, ok := b.txnByID(changed.ID); !ok || got.Payee != all[0].Payee {
+		if got, ok, err := b.txnByID(changed.ID); err != nil || !ok || got.Payee != all[0].Payee {
 			t.Errorf("the books say %q, want %q", got.Payee, all[0].Payee)
 		}
 		return b.eachTxn(func(tx domain.Transaction) error {

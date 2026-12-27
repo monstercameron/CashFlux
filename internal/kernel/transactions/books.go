@@ -233,7 +233,7 @@ func (b *books) otherSide(id string) (domain.Transaction, bool, error) {
 	if err != nil || !ok {
 		return domain.Transaction{}, false, err
 	}
-	return b.txnByIDChecked(other)
+	return b.txnByID(other)
 }
 
 func (b *books) transferSides() (transferpair.Sides, error) {
@@ -317,7 +317,9 @@ func (s *summer) total() kernel.Total {
 	return kernel.Total{Amount: s.sum, Missing: slices.Sorted(maps.Keys(s.missing))}
 }
 
-func (b *books) txnByIDChecked(id string) (domain.Transaction, bool, error) {
+// txnByID returns a transaction, or false when there is none. An error means that it could not be read,
+// which is not the same as gone.
+func (b *books) txnByID(id string) (domain.Transaction, bool, error) {
 	if b.allLoaded {
 		i, ok := slices.BinarySearchFunc(b.all, id, func(t domain.Transaction, id string) int { return strings.Compare(t.ID, id) })
 		if !ok {
@@ -326,14 +328,6 @@ func (b *books) txnByIDChecked(id string) (domain.Transaction, bool, error) {
 		return b.all[i], true, nil
 	}
 	return kernel.Get(b.r, kernel.Transactions, id)
-}
-
-func (b *books) txnByID(id string) (domain.Transaction, bool) {
-	t, ok, err := b.txnByIDChecked(id)
-	if err != nil {
-		return domain.Transaction{}, false
-	}
-	return t, ok
 }
 
 func index[T any](values []T, id func(T) string) map[string]T {

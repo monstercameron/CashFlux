@@ -249,7 +249,9 @@ func (b *books) created(t domain.Transaction, pairing Pairing) (domain.Transacti
 		Desc: cmp.Or(t.Desc, transfer.DefaultDescription), Amount: money.New(booked, account.Currency), Note: t.Note,
 		Source: domain.TxnSourceManual, ExcludeFromReports: t.ExcludeFromReports}
 	out.SetOwners(t.Owners())
-	if _, taken := b.txnByID(out.ID); taken || out.ID == "" {
+	if _, taken, err := b.txnByID(out.ID); err != nil {
+		return domain.Transaction{}, err
+	} else if taken || out.ID == "" {
 		return domain.Transaction{}, kernel.ErrExists
 	}
 	return out, nil

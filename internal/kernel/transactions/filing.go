@@ -184,7 +184,10 @@ func (s service) Accept(ctx context.Context, transactions []Ref) (kernel.Receipt
 			return err
 		}
 		for _, t := range rows {
-			found, _ := b.txnByID(t.ID)
+			found, _, err := b.txnByID(t.ID)
+			if err != nil {
+				return err
+			}
 			if waits, err := b.waiting(found); err != nil {
 				return err
 			} else if waits && !b.lacksCategory(t) { // a transfer or a split that is meant to be as it is
