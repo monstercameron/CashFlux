@@ -4,6 +4,14 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: what the server can read
+
+Every way of writing to the server was gone through again with one question: what could it read of a household? For sync
+and files the answer is sizes, times and numbers, nothing of the content. The assistant is the exception by its nature:
+when a household chooses to send its questions through the server, they pass through its memory and are not kept.
+Another look was at reads that fail. An export could leave a payment out without a word; a new test now fails every
+read of fourteen questions in turn.
+
 ## 2026-12-27: a second independent check
 
 Somebody who had no part in the fixes checked them again. Most hold. One serious fault came out of an old corner: a budget

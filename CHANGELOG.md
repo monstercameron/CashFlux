@@ -47,6 +47,9 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- Backups of the server can be read by their owner only.
+- Answers the server keeps for a repeated sign-in are stored sealed, and device names and retry keys have a longest length.
+- The server takes files only when they are sealed, by every way of sending them, and keeps neither their name nor their kind.
 - A budget that is nearly used up by bills paid by transfer is no longer asked by itself to cover another one.
 - Plans for the year ahead start with the one that runs out first, and Events starts with what is going on now.
 - An account's details put a warning, such as an overdrawn account, above the buttons.
@@ -97,6 +100,8 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Pages get their own copies of own fields, tags and categories, so no page can change what another one reads.
+- An export, the preview of a change and a typed line report a read that failed instead of leaving something out.
 - Taxes refuses amounts that are too large and marks the field that is wrong; paying more on a loan refuses amounts below zero.
 - A price that went up is no longer offered to a budget that only tracks.
 - Before you change or delete a transfer, the preview also counts its other half when that is checked against a statement.
@@ -277,6 +282,7 @@ and every commit updates this file under `Unreleased`.
 - Guarded `cmd/cashflux-web/updates.go` `ask()` against missing host-page JS globals (`hasStarted`/`canAsk`) so `fw dev` no longer crashes the WASM runtime on startup (`cmd/cashflux-web/updates.go`).
 
 ### Removed
+- The unused helper file `services-worker.js` of the old app.
 - The proof of a figure about how old your money is, which the new app does not show.
 - Proofs of report, round-up and tax calculations that the new app does not use.
 - The proof of an old way to share out debt payments that the new app does not use.
