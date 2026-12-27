@@ -379,8 +379,8 @@ func detail(ctx context.Context, plan budgets.Proposal, row budgets.ProposalRow)
 
 // saveFooter keeps the total and Cancel + Save pinned at the bottom of the drawer.
 func (v *planner) saveFooter(ctx context.Context, now rx.Getter[proposed], summary h.Node) h.Node {
-	changes := func(plan budgets.Proposal) int {
-		return len(plan.Plan.New) + len(plan.Plan.Changes) + len(plan.Plan.Needs)
+	hasChanges := func(plan budgets.Proposal) bool {
+		return len(plan.Plan.New)+len(plan.Plan.Changes)+len(plan.Plan.Needs) > 0
 	}
 	cancel := design.Button(ctx, kit.ButtonOpts{
 		Common: kit.Common{ID: "cancel-plan"}, Label: kit.Msg("web.cancel"), Variant: kit.Ghost,
@@ -389,12 +389,12 @@ func (v *planner) saveFooter(ctx context.Context, now rx.Getter[proposed], summa
 	save := design.Button(ctx, kit.ButtonOpts{
 		Common: kit.Common{ID: "save-plan", Disabled: func(t *rx.Track) bool {
 			got := now(t)
-			return got.of != v.ask.Get(t) || len(got.problems) > 0 || changes(got.Proposal) == 0
+			return got.of != v.ask.Get(t) || len(got.problems) > 0 || !hasChanges(got.Proposal)
 		}},
 		Label: kit.Msg("web.budgets.next.save"), Busy: v.do.IsBusy, Variant: kit.Primary,
 		OnClick: func() {
 			plan := now(rx.Untracked()).Proposal
-			count := changes(plan)
+			count := changedBudgets(plan, v.parts.Peek())
 			v.do.Run(design.RunOpts{
 				Do:   func(ctx context.Context) (kernel.Receipt, error) { return v.plan.area.SavePlan(ctx, plan.Plan) },
 				Done: kit.Lit(i18n.Plural(ctx, "web.budgets.next.saved", float64(count), i18n.Int("count", count), i18n.Str("month", design.Month(plan.Month)))),
@@ -403,4 +403,30 @@ func (v *planner) saveFooter(ctx context.Context, now rx.Getter[proposed], summa
 		},
 	})
 	return design.StickyFooter(ctx, summary, cancel, save)
+}
+
+// changedBudgets counts distinct budgets touched by a saved plan so toggling a row's Need/Want
+// mark alongside changing its amount never reports more changed budgets than exist.
+func changedBudgets(plan budgets.Proposal, toggled map[string]budgets.PlanPart) int {
+	seen := make(map[string]bool, len(plan.Plan.Changes))
+	for _, c := range plan.Plan.Changes {
+		seen[c.ID] = true
+	}
+	count := len(seen) + len(plan.Plan.New)
+	if len(plan.Plan.Needs) > 0 {
+		extra := 0
+		for _, row := range plan.Rows {
+			if row.New || seen[row.ID] {
+				continue
+			}
+			if _, ok := toggled[row.ID]; ok {
+				extra++
+			}
+		}
+		if extra == 0 && count == 0 {
+			extra = len(plan.Plan.Needs)
+		}
+		count += extra
+	}
+	return count
 }

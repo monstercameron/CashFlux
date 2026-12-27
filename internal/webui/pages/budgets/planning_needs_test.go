@@ -46,6 +46,7 @@ func TestPlanDrawerTogglesNeedAndWantInRow(t *testing.T) {
 	})
 	s.Press("button", "Save the plan")
 	s.WaitFor("plan drawer closed", closed(s))
+	s.WaitFor("toast counts distinct changed budgets", has(s, "March 2026 is planned, 2 budgets changed"))
 
 	cats := kerneltest.All(t, f, kernel.Categories)
 	for _, c := range cats {
