@@ -256,8 +256,8 @@ func replacedValueKindDrops(beforeDS, afterDS store.Dataset) []settings.DroppedC
 }
 
 func combineDropsPreview(stored syncengine.StoredConflict, localDS, serverDS store.Dataset) []settings.DroppedChange {
-	preview, err := syncengine.PreviewCombine(stored.LocalJSON, stored.ServerJSON, stored.PendingChanges, stored.CollidingKeys, syncengine.PreferLocal)
-	if err == nil && len(preview.Dropped) > 0 {
+	preview := syncengine.PreviewCombineDatasets(localDS, serverDS, stored.PendingChanges, stored.CollidingKeys, syncengine.PreferLocal)
+	if len(preview.Dropped) > 0 {
 		return describeDroppedEntries(preview.Dropped, serverDS)
 	}
 	// Fallback when colliding household values changed without audit entries.
@@ -293,12 +293,28 @@ func combineDropsPreview(stored syncengine.StoredConflict, localDS, serverDS sto
 }
 
 func settledSummaryCombine(summary syncengine.MergeSummary, serverJSON []byte) *settings.SyncSettled {
-	serverDS, _ := store.Import(serverJSON)
+	var dropped []settings.DroppedChange
+	if len(summary.Dropped) > 0 {
+		var serverDS store.Dataset
+		if needsDatasetLookup(summary.Dropped) {
+			serverDS, _ = store.Import(serverJSON)
+		}
+		dropped = describeDroppedEntries(summary.Dropped, serverDS)
+	}
 	return &settings.SyncSettled{
 		How:     settings.ResolveCombine,
 		Kept:    max(summary.KeptCommands, summary.LocalApplied),
-		Dropped: describeDroppedEntries(summary.Dropped, serverDS),
+		Dropped: dropped,
 	}
+}
+
+func needsDatasetLookup(entries []auditlog.Entry) bool {
+	for _, e := range entries {
+		if e.Command == "recurring.pay" || e.Summary == "" {
+			return true
+		}
+	}
+	return false
 }
 
 func settledSummaryWholeSide(how settings.Resolution, keptJSON, droppedJSON []byte) *settings.SyncSettled {

@@ -283,13 +283,17 @@ func mergeDatasetsWithChanges(localJSON, serverJSON []byte, localPending []store
 		for _, k := range colliding {
 			collidingSet[k] = struct{}{}
 		}
+		serverDS, err := store.Import(serverJSON)
+		if err != nil {
+			return nil, summary, nil, fmt.Errorf("syncengine: import server dataset for merge: %w", err)
+		}
 		db, err := store.NewMemory()
 		if err != nil {
 			return nil, summary, nil, fmt.Errorf("syncengine: open merge store: %w", err)
 		}
 		defer db.Close()
-		if err := loadJSONIntoStore(db, serverJSON); err != nil {
-			return nil, summary, nil, fmt.Errorf("syncengine: import server dataset for merge: %w", err)
+		if err := db.Load(serverDS); err != nil {
+			return nil, summary, nil, fmt.Errorf("syncengine: load server dataset for merge: %w", err)
 		}
 		beforeCur, err := db.ChangeCursor()
 		if err != nil {
@@ -310,10 +314,6 @@ func mergeDatasetsWithChanges(localJSON, serverJSON []byte, localPending []store
 		localDS, err := store.Import(localJSON)
 		if err != nil {
 			return nil, summary, nil, fmt.Errorf("syncengine: import local dataset for merge: %w", err)
-		}
-		serverDS, err := store.Import(serverJSON)
-		if err != nil {
-			return nil, summary, nil, fmt.Errorf("syncengine: import server dataset for merge: %w", err)
 		}
 		units, err := store.JoinUnits(serverDS, localDS)
 		if err != nil {

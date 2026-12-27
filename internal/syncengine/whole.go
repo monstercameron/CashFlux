@@ -298,9 +298,6 @@ type CombinePreview struct {
 // PreviewCombine computes what MergeDatasets will keep and drop for the given conflict without
 // modifying any store.
 func PreviewCombine(localJSON, serverJSON []byte, localPending []store.RecordChange, colliding []RecordKey, prefer MergePreference) (CombinePreview, error) {
-	if prefer != PreferLocal && prefer != PreferServer {
-		prefer = PreferLocal
-	}
 	localDS, err := store.Import(localJSON)
 	if err != nil {
 		return CombinePreview{}, fmt.Errorf("syncengine: import local dataset for preview: %w", err)
@@ -309,8 +306,17 @@ func PreviewCombine(localJSON, serverJSON []byte, localPending []store.RecordCha
 	if err != nil {
 		return CombinePreview{}, fmt.Errorf("syncengine: import server dataset for preview: %w", err)
 	}
+	return PreviewCombineDatasets(localDS, serverDS, localPending, colliding, prefer), nil
+}
+
+// PreviewCombineDatasets computes what MergeDatasets will keep and drop from already-decoded
+// local and server datasets without re-decoding their JSON snapshots.
+func PreviewCombineDatasets(localDS, serverDS store.Dataset, localPending []store.RecordChange, colliding []RecordKey, prefer MergePreference) CombinePreview {
+	if prefer != PreferLocal && prefer != PreferServer {
+		prefer = PreferLocal
+	}
 	plan := buildWholePlan(localDS, serverDS, localPending, colliding, prefer)
-	return CombinePreview{Kept: plan.kept, Dropped: plan.dropped}, nil
+	return CombinePreview{Kept: plan.kept, Dropped: plan.dropped}
 }
 
 // pendingAuditPartition narrows local and server audit histories when localPending is known:

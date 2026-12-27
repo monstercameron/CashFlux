@@ -111,6 +111,14 @@ func (s *Sync) Resolve(ctx context.Context, conflictID string, how settings.Reso
 
 	serverJSONForSummary := stored.ServerJSON
 	localJSONForSummary := localJSON
+	s.mu.Lock()
+	s.resolving = true
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.resolving = false
+		s.mu.Unlock()
+	}()
 	var settled *settings.SyncSettled
 	switch how {
 	case settings.ResolveCombine:
@@ -570,7 +578,13 @@ func (l localAdapter) ApplyRemoteSnapshot(snapshotJSON []byte) error {
 		if l.s.o.App == nil {
 			return errors.New("websync: app state unavailable")
 		}
-		beforeRaw, _ := l.ExportRedactedJSON()
+		l.s.mu.Lock()
+		resolving := l.s.resolving
+		l.s.mu.Unlock()
+		var beforeRaw []byte
+		if !resolving {
+			beforeRaw, _ = l.ExportRedactedJSON()
+		}
 		ctx := context.Background()
 		waiting := func() bool { return l.s.unsent.Waits(l.scope) }
 		var replaced int
@@ -594,7 +608,7 @@ func (l localAdapter) ApplyRemoteSnapshot(snapshotJSON []byte) error {
 		if err != nil {
 			return err
 		}
-		if replaced > 0 {
+		if replaced > 0 && !resolving {
 			names := droppedBySnapshot(beforeRaw, snapshotJSON)
 			l.s.mu.Lock()
 			l.s.lastReplaced = replaced

@@ -187,6 +187,7 @@ type Sync struct {
 	lastReplaced         int
 	lastReplacedNames    []settings.DroppedChange
 	lastSettled          *settings.SyncSettled
+	resolving            bool
 	lastReason           string
 	devices              []settings.SyncDevice
 	devicesAt            time.Time
