@@ -306,3 +306,22 @@ func TestAverageMonth(t *testing.T) {
 	r.Data.Accounts = append(r.Data.Accounts, domain.Account{ID: "loan", Name: "Loan", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD", OpeningBalance: usd(-500_000)})
 	is(t, read(t, r, w), map[string]string{"typical_income": "500", "typical_spending": "100", "typical_cost": "140"})
 }
+
+// TestRead_BudgetWithABillPaidByTransfer checks that a car loan paid by transfer, which is in no category,
+// counts in the figures of its budget as it does on the Budgets page.
+func TestRead_BudgetWithABillPaidByTransfer(t *testing.T) {
+	r := records()
+	r.Data.Categories = append(r.Data.Categories, domain.Category{ID: "car", Name: "Car", Kind: domain.KindExpense})
+	r.Data.Accounts = append(r.Data.Accounts, domain.Account{ID: "loan", Name: "Loan", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD", OpeningBalance: usd(-900_000)})
+	r.Data.Budgets = append(r.Data.Budgets, domain.Budget{ID: "car", Name: "Car", CategoryID: "car", Period: domain.PeriodMonthly, Limit: usd(100_000)})
+	r.Data.Recurring = append(r.Data.Recurring, domain.Recurring{ID: "loan", Label: "Car loan", Amount: usd(-90_000), Cadence: domain.CadenceMonthly, NextDue: on(time.December, 15), AccountID: "cash", CategoryID: "car"})
+	leg := func(id, account, other string, amount int64) domain.Transaction {
+		return domain.Transaction{ID: id, AccountID: account, TransferAccountID: other, Desc: "Car loan", Date: on(time.December, 15), Amount: usd(amount)}
+	}
+	r.Data.Transactions = append(r.Data.Transactions, entry("gas", "cash", "car", on(time.December, 8), usd(-20_000)),
+		leg("out", "cash", "loan", -90_000), leg("in", "loan", "cash", 90_000))
+	is(t, read(t, r, MonthOf(on(time.December, 22))), map[string]string{
+		"budget_car_limit": "1000", "budget_car_spent": "1100", "budget_car_remaining": "-100", "budget_car_over": "100", "budget_car_percent": "110",
+		"remaining_discretionary": "22749/100",
+	})
+}

@@ -18,12 +18,12 @@ func (a About) ofBudgets() bool {
 }
 
 // budgeted returns the figures of the budgets as the page Budgets has them: with the categories
-// below, with what was carried over and added, in the period of each budget, and in the main
-// currency. A budget that cannot be worked out has none, and then neither has the sum.
+// below, with what was carried over and added, with bills paid by transfer as spent, in the period of
+// each budget, and in the main currency. A budget that cannot be worked out has none, and then neither has the sum.
 func budgeted(d engineenv.Data) map[string]float64 {
 	out := map[string]float64{}
 	in := budgeting.ViewInput{
-		Ledger: &d.Ledger, Transactions: d.Transactions, Categories: d.Categories, Recurring: d.Recurring,
+		Ledger: &d.Ledger, Transactions: d.Transactions, Accounts: d.Accounts, Categories: d.Categories, Recurring: d.Recurring,
 		Rates: d.Rates, Base: d.Rates.Base, PoolRollover: d.PoolRollover, HouseholdMethod: d.HouseholdMethod,
 		Period: budgeting.ViewPeriod{Anchor: d.Now, Now: d.Now.Add(12 * time.Hour), WeekStart: d.WeekStart, PayCycleAnchor: d.PayCycleAnchor},
 	}
@@ -34,8 +34,9 @@ func budgeted(d engineenv.Data) map[string]float64 {
 			complete = false
 			continue
 		}
-		limit, errA := d.Rates.ToBase(view.Status.Limit)
-		spent, errB := d.Rates.ToBase(view.Status.Spent)
+		status := view.Status.WithPaid(view.Committed.PaidByTransfer)
+		limit, errA := d.Rates.ToBase(status.Limit)
+		spent, errB := d.Rates.ToBase(status.Spent)
 		if errA != nil || errB != nil {
 			complete = false
 			continue

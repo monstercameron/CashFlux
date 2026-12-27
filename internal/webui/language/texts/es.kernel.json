@@ -677,7 +677,7 @@
 		"studio.figure.budget.remaining": "%s: queda",
 		"studio.figure.budget.remaining.about": "El presupuesto menos lo gastado. Por debajo de cero es demasiado.",
 		"studio.figure.budget.spent": "%s: gastado",
-		"studio.figure.budget.spent.about": "Lo gastado en lo que va de su periodo, incluidas sus subcategorías y menos reembolsos.",
+		"studio.figure.budget.spent.about": "Lo gastado en lo que va de su periodo, incluidas sus subcategorías y las facturas pagadas por transferencia, menos reembolsos.",
 		"studio.figure.budgets": "Número de presupuestos",
 		"studio.figure.budgets.about": "Cuántos presupuestos tienes, para cualquier periodo.",
 		"studio.figure.cash_runway_days": "Días que dura tu efectivo",

@@ -198,7 +198,7 @@ var studioRecordKeys = [][3]string{
 	{"group.total", "%s: total", "The accounts in this group together, minus what you owe on them. Closed accounts don't count."},
 	{"pool.value", "%s: value", "What the accounts in this pool hold together. Closed accounts don't count."},
 	{"budget.limit", "%s: budget", "What can be spent in its period, with what was carried over and moved."},
-	{"budget.spent", "%s: spent", "What was spent so far in its period, with the categories below it and minus refunds."},
+	{"budget.spent", "%s: spent", "What was spent so far in its period, with the categories below it and bills paid by transfer, minus refunds."},
 	{"budget.remaining", "%s: left", "The budget minus what was spent. Below zero is too much."},
 	{"budget.over", "%s: overspent", "How much was spent beyond the budget."},
 	{"budget.percent", "%s: share used", "What was spent compared with the budget, in percent."},
