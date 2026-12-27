@@ -238,3 +238,34 @@ func TestVisitParityWithReference(t *testing.T) {
 	}
 	_ = maps.Keys[map[string]bool]
 }
+
+// TestRowsDoNotDivideWhatGoesToOneRow counts what a payment costs that belongs to one row, as nearly all
+// do. Reports asks for such rows several times, over every payment of the time shown.
+func TestRowsDoNotDivideWhatGoesToOneRow(t *testing.T) {
+	today := time.Date(2026, 6, 15, 0, 0, 0, 0, time.UTC)
+	const payments = 2000
+	txns := make([]domain.Transaction, payments)
+	var total int64
+	for i := range txns {
+		total += int64(100 + i)
+		txns[i] = domain.Transaction{ID: fmt.Sprint(i), AccountID: "chk", Date: today.AddDate(0, 0, -i%28), Amount: money.New(-int64(100+i), "USD"), CategoryID: "food"}
+	}
+	book, err := New(txns, nil, currency.Rates{Base: "USD"}, today, Asked{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := Period{From: today.AddDate(0, 0, -30), To: today}
+	by := ByCategory(func(id string) string { return id })
+	var rows []Row
+	allocs := testing.AllocsPerRun(3, func() {
+		if rows, err = book.Rows(p, Out, by); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if len(rows) != 1 || rows[0].Amount.Amount != total || rows[0].Count != payments {
+		t.Fatalf("got %+v, want one row of %d", rows, total)
+	}
+	if allocs > payments*3/2 {
+		t.Errorf("%.0f allocations for %d payments, want at most one for each and a few more", allocs, payments)
+	}
+}

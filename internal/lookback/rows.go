@@ -162,6 +162,13 @@ func (e Entry) share(by By, add func(rowID, money.Money) error) error {
 			return err
 		}
 		parts := by(e.Transaction, line)
+		if len(parts) == 1 && parts[0].Weight > 0 {
+			// Nearly every line goes to one row, and all of an amount needs no dividing.
+			if err := add(rowID{key: parts[0].Key}, amount); err != nil {
+				return err
+			}
+			continue
+		}
 		weights := make([]int64, len(parts))
 		for i, part := range parts {
 			weights[i] = part.Weight
