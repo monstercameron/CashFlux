@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -120,5 +121,31 @@ func TestOnlyTheRecordsOfFilesTravel(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// The rows of a table are in its record, for the tiles that show them, so they do travel. The file they
+// were read from does not.
+func TestTheRowsOfATableTravel(t *testing.T) {
+	ctx := t.Context()
+	devices := reviewCluster(t, ctx, "tables-travel", seedReviewHousehold(t, 1, 0))
+	a, b := devices[0], devices[1]
+	withShelf(t, a)
+	shelf := withShelf(t, b)
+	_, err := a.host.Artifacts.Add(ctx, artifacts.Draft{FileID: "hours", Upload: artifacts.Upload{Name: "hours.csv", MIME: "text/csv", Data: []byte("Day,Hours\nMonday,3\n")}})
+	a.must("adds a table", err)
+	for range 3 {
+		a.sync(ctx)
+		b.sync(ctx)
+	}
+	there := b.data().Artifacts
+	if len(there) != 1 || !slices.Equal(there[0].Columns, []string{"Day", "Hours"}) || len(there[0].Rows) != 1 || !slices.Equal(there[0].Rows[0], []string{"Monday", "3"}) || len(there[0].Bytes) != 0 {
+		t.Errorf("the record on the other device is %+v", there)
+	}
+	if held, err := shelf.Held(ctx); err != nil || len(held) != 0 {
+		t.Errorf("the other device stores %+v, %v", held, err)
+	}
+	if file, _ := b.fileOf(ctx, "hours"); file.State != artifacts.Elsewhere {
+		t.Errorf("the file is %s on the other device", file.State)
 	}
 }
