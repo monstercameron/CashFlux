@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -314,7 +315,7 @@ func (d *Device) Checks(context.Context) ([]settings.Finding, error) {
 	return ask(d, func() ([]settings.Finding, error) {
 		var out []settings.Finding
 		for _, file := range d.app.UnavailableArtifacts() {
-			out = append(out, settings.Finding{ID: "file:" + file.ID, Kind: settings.FindingNoFile, Name: file.Name, Count: 1, Href: "/artifacts"})
+			out = append(out, settings.Finding{ID: "file:" + file.ID, Kind: settings.FindingNoFile, Name: file.Name, Count: 1, Href: "/artifacts?open=" + url.QueryEscape(file.ID)})
 		}
 		return out, nil
 	})
