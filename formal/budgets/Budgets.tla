@@ -31,11 +31,13 @@
 (*     (ResolveUseServer), or "combine_local"/"combine_server"             *)
 (*     (MergeDatasets + keepWhole taking coupled batches as a whole).      *)
 (*                                                                         *)
-(* Nine boolean guard constants toggle each guard off one at a time in the *)
-(* corresponding Budgets.*.broken.cfg files:                               *)
+(* Thirteen boolean guard constants toggle each guard off one at a time in *)
+(* the corresponding Budgets.*.broken.cfg files:                           *)
 (*   CheckPaidByTransfer, CheckRequired, CheckPositiveFloor,               *)
 (*   CheckBalancedMove, CheckStamp, CheckRolloverNoStack,                  *)
-(*   CheckRolloverOnlyTopups, CheckUndoGuard, CheckAtomicSync.             *)
+(*   CheckRolloverOnlyTopups, CheckUndoGuard, CheckAtomicSync,             *)
+(*   CheckCarryPaidByTransfer, CheckCarrySkipSaving,                       *)
+(*   CheckCarrySkipTracking, CheckCarryNoUnfundedTopups.                   *)
 (***************************************************************************)
 EXTENDS Integers, FiniteSets
 
@@ -49,7 +51,11 @@ CONSTANTS
     CheckRolloverNoStack,
     CheckRolloverOnlyTopups,
     CheckUndoGuard,
-    CheckAtomicSync
+    CheckAtomicSync,
+    CheckCarryPaidByTransfer,
+    CheckCarrySkipSaving,
+    CheckCarrySkipTracking,
+    CheckCarryNoUnfundedTopups
 
 Devices == {1, 2}
 A == "a"
@@ -64,9 +70,16 @@ Spent          == [b \in Budgets |-> 0]
 Required       == [b \in Budgets |-> IF b = B THEN 2 ELSE 0]
 PaidByTransfer == [b \in Budgets |-> IF b = A THEN 2 ELSE 0]
 InitTotal      == (BaseLimit[A] + InitTopup[A]) + (BaseLimit[B] + InitTopup[B]) + (BaseLimit[C] + InitTopup[C])
+SavingLimit    == 2
+TrackingLimit  == 2
+FundedCarryTotal ==
+    (BaseLimit[A] + BaseLimit[B] + BaseLimit[C])
+    - (Spent[A] + Spent[B] + Spent[C])
+    - (PaidByTransfer[A] + PaidByTransfer[B] + PaidByTransfer[C])
 
 ZeroBudgets == [b \in Budgets |-> 0]
 NoReceipt == [has |-> FALSE, src |-> A, dst |-> B, beforeMove |-> ZeroBudgets, afterRev |-> ZeroBudgets]
+NoCarry == [done |-> FALSE, fromA |-> 0, fromB |-> 0, fromC |-> 0, fromSav |-> 0, fromTrk |-> 0, total |-> 0, moveA |-> 0, moveB |-> 0]
 
 Min(x, y) == IF x <= y THEN x ELSE y
 Max(x, y) == IF x >= y THEN x ELSE y
@@ -77,6 +90,7 @@ VARIABLES
     rev,              \* device -> budget -> revision stamp of last write
     shown,            \* device -> budget -> revision stamp last seen on screen
     receipt,          \* device -> last cover receipt for Undo
+    carried,          \* device -> month-0 leftover carried into month 1
     pending,          \* device -> subset of Budgets modified locally since last sync
     conflict,         \* device -> whether paused in a sync conflict awaiting Resolve
     srvMove,          \* server -> budget -> net month-0 period move delta
@@ -89,7 +103,7 @@ VARIABLES
     stackedRollover,  \* ghost: rollover added onto an existing month-1 top-up
     copiedMove        \* ghost: rollover copied a period-move leg into month 1
 
-vars == <<move, nextTopup, rev, shown, receipt, pending, conflict, srvMove, srvTopup, srvRev, baseRev, ops, staleCover, clobbered, stackedRollover, copiedMove>>
+vars == <<move, nextTopup, rev, shown, receipt, carried, pending, conflict, srvMove, srvTopup, srvRev, baseRev, ops, staleCover, clobbered, stackedRollover, copiedMove>>
 
 Limit0(d, b) == BaseLimit[b] + InitTopup[b] + move[d][b]
 Remaining0(d, b) == Limit0(d, b) - Spent[b]
@@ -115,6 +129,21 @@ FreeMeter(d, b) ==
     LET afterTransfer == Remaining0(d, b) - PaidByTransfer[b]
     IN IF afterTransfer <= 0 THEN afterTransfer ELSE afterTransfer - CommittedSeg(d, b)
 
+\* Pooled leftover carried from ended month 0 into month 1 (internal/budgeting/view.go
+\* and internal/kernel/budgets/totals.go): subtracts PaidByTransfer for ended periods,
+\* skips saving and tracking-only budgets, and excludes unfunded PeriodTopups.
+CarriedBudget(d, b) ==
+    LET funded == BaseLimit[b] + move[d][b] + IF CheckCarryNoUnfundedTopups THEN 0 ELSE InitTopup[b]
+        rem == funded - Spent[b]
+        left == IF CheckCarryPaidByTransfer THEN rem - PaidByTransfer[b] ELSE rem
+    IN Max(0, left)
+
+CarriedSaving == IF CheckCarrySkipSaving THEN 0 ELSE SavingLimit
+CarriedTracking == IF CheckCarrySkipTracking THEN 0 ELSE TrackingLimit
+
+CarriedIn(d) ==
+    CarriedBudget(d, A) + CarriedBudget(d, B) + CarriedBudget(d, C) + CarriedSaving + CarriedTracking
+
 SrvChanged(d) == {b \in Budgets : srvRev[b] # baseRev[d][b]}
 
 Init ==
@@ -123,6 +152,7 @@ Init ==
     /\ rev = [d \in Devices |-> ZeroBudgets]
     /\ shown = [d \in Devices |-> ZeroBudgets]
     /\ receipt = [d \in Devices |-> NoReceipt]
+    /\ carried = [d \in Devices |-> NoCarry]
     /\ pending = [d \in Devices |-> {}]
     /\ conflict = [d \in Devices |-> FALSE]
     /\ srvMove = ZeroBudgets
@@ -141,7 +171,7 @@ Look(d) ==
     /\ ops < MaxOps
     /\ shown[d] # rev[d]
     /\ shown' = [shown EXCEPT ![d] = rev[d]]
-    /\ UNCHANGED <<move, nextTopup, rev, receipt, pending, conflict, srvMove, srvTopup, srvRev, baseRev, ops, staleCover, clobbered, stackedRollover, copiedMove>>
+    /\ UNCHANGED <<move, nextTopup, rev, receipt, carried, pending, conflict, srvMove, srvTopup, srvRev, baseRev, ops, staleCover, clobbered, stackedRollover, copiedMove>>
 
 \* Device d covers budget dst by moving amt from budget src.
 Cover(d, src, dst, amt) ==
@@ -167,7 +197,7 @@ Cover(d, src, dst, amt) ==
           /\ pending' = [pending EXCEPT ![d] = @ \cup touched]
           /\ receipt' = [receipt EXCEPT ![d] = [has |-> TRUE, src |-> src, dst |-> dst, beforeMove |-> move[d], afterRev |-> nextRev]]
           /\ staleCover' = (staleCover \/ stale)
-          /\ UNCHANGED <<nextTopup, shown, conflict, srvMove, srvTopup, srvRev, baseRev, clobbered, stackedRollover, copiedMove>>
+          /\ UNCHANGED <<nextTopup, shown, carried, conflict, srvMove, srvTopup, srvRev, baseRev, clobbered, stackedRollover, copiedMove>>
 
 \* Device d runs month-close rollover (monthclose.CopyBoosts): copies month-0
 \* unfunded top-ups into month 1 without stacking or copying move legs.
@@ -191,7 +221,7 @@ Rollover(d) ==
           /\ pending' = [pending EXCEPT ![d] = @ \cup touched]
           /\ stackedRollover' = (stackedRollover \/ didStack)
           /\ copiedMove' = (copiedMove \/ didCopyMove)
-          /\ UNCHANGED <<move, shown, receipt, conflict, srvMove, srvTopup, srvRev, baseRev, staleCover, clobbered>>
+          /\ UNCHANGED <<move, shown, receipt, carried, conflict, srvMove, srvTopup, srvRev, baseRev, staleCover, clobbered>>
 
 \* Device d undoes its last cover receipt. kernel.Undo refuses if any record
 \* written by the receipt was changed since (including by a synced edit from
@@ -212,7 +242,7 @@ Undo(d) ==
           /\ pending' = [pending EXCEPT ![d] = @ \cup {r.src, r.dst}]
           /\ receipt' = [receipt EXCEPT ![d] = NoReceipt]
           /\ clobbered' = (clobbered \/ changed)
-          /\ UNCHANGED <<nextTopup, shown, conflict, srvMove, srvTopup, srvRev, baseRev, staleCover, stackedRollover, copiedMove>>
+          /\ UNCHANGED <<nextTopup, shown, carried, conflict, srvMove, srvTopup, srvRev, baseRev, staleCover, stackedRollover, copiedMove>>
 
 \* Device d syncs cleanly with the server when local pending changes and
 \* remote server changes touch disjoint budgets (ReconcileBatches auto-merge).
@@ -233,7 +263,7 @@ SyncClean(d) ==
           /\ srvTopup' = mergedTop
           /\ srvRev' = mergedRev
           /\ baseRev' = [baseRev EXCEPT ![d] = mergedRev]
-          /\ UNCHANGED <<shown, receipt, conflict, ops, staleCover, clobbered, stackedRollover, copiedMove>>
+          /\ UNCHANGED <<shown, receipt, carried, conflict, ops, staleCover, clobbered, stackedRollover, copiedMove>>
 
 \* Device d detects overlapping local and server edits and pauses in conflict
 \* without overwriting either copy.
@@ -241,7 +271,7 @@ SyncConflict(d) ==
     /\ ~conflict[d]
     /\ pending[d] \cap SrvChanged(d) # {}
     /\ conflict' = [conflict EXCEPT ![d] = TRUE]
-    /\ UNCHANGED <<move, nextTopup, rev, shown, receipt, pending, srvMove, srvTopup, srvRev, baseRev, ops, staleCover, clobbered, stackedRollover, copiedMove>>
+    /\ UNCHANGED <<move, nextTopup, rev, shown, receipt, carried, pending, srvMove, srvTopup, srvRev, baseRev, ops, staleCover, clobbered, stackedRollover, copiedMove>>
 
 \* User settles device d's conflict by choosing "here" (ResolveKeepLocal),
 \* "server" (ResolveUseServer), or "combine_local"/"combine_server"
@@ -275,12 +305,40 @@ Resolve(d, choice) ==
           /\ srvTopup' = IF publishes THEN mergedTop ELSE srvTopup
           /\ srvRev' = IF publishes THEN mergedRev ELSE srvRev
           /\ baseRev' = [baseRev EXCEPT ![d] = mergedRev]
-          /\ UNCHANGED <<shown, receipt, ops, staleCover, clobbered, stackedRollover, copiedMove>>
+          /\ UNCHANGED <<shown, receipt, carried, ops, staleCover, clobbered, stackedRollover, copiedMove>>
+
+\* Month 0 ends on device d and pooled leftover is carried into month 1
+\* (internal/budgeting/view.go and internal/kernel/budgets/totals.go):
+\* subtracts PaidByTransfer for ended periods, skips saving and tracking-only
+\* budgets, and leaves out unfunded PeriodTopups.
+CarryLeftover(d) ==
+    /\ ~conflict[d]
+    /\ ~carried[d].done
+    /\ ops < MaxOps
+    /\ LET fA == CarriedBudget(d, A)
+           fB == CarriedBudget(d, B)
+           fC == CarriedBudget(d, C)
+           fS == CarriedSaving
+           fT == CarriedTracking
+       IN /\ carried' = [carried EXCEPT ![d] = [
+               done    |-> TRUE,
+               fromA   |-> fA,
+               fromB   |-> fB,
+               fromC   |-> fC,
+               fromSav |-> fS,
+               fromTrk |-> fT,
+               total   |-> fA + fB + fC + fS + fT,
+               moveA   |-> move[d][A],
+               moveB   |-> move[d][B]
+             ]]
+          /\ ops' = ops + 1
+          /\ UNCHANGED <<move, nextTopup, rev, shown, receipt, pending, conflict, srvMove, srvTopup, srvRev, baseRev, staleCover, clobbered, stackedRollover, copiedMove>>
 
 Next ==
     \E d \in Devices :
         \/ Look(d)
         \/ Rollover(d)
+        \/ CarryLeftover(d)
         \/ Undo(d)
         \/ \E src \in Budgets, dst \in Budgets : \E amt \in 1..Free(d, src) : Cover(d, src, dst, amt)
         \/ SyncClean(d)
@@ -329,4 +387,29 @@ PartitionReconciles ==
     \A d \in Devices : \A b \in Budgets :
         /\ CommittedSeg(d, b) + PaidByTransfer[b] + FreeMeter(d, b) = Remaining0(d, b)
         /\ Spent[b] + CommittedSeg(d, b) + PaidByTransfer[b] + FreeMeter(d, b) = Limit0(d, b)
+
+\* Bills paid by transfer in an ended period are subtracted from the leftover carried into month 1.
+CarrySubtractedTransfer ==
+    \A d \in Devices :
+        carried[d].done =>
+            carried[d].fromA <= Max(0, BaseLimit[A] + InitTopup[A] + carried[d].moveA - Spent[A] - PaidByTransfer[A])
+
+\* Saving budgets never carry leftover into next month's spending pool.
+CarrySkipsSaving ==
+    \A d \in Devices : carried[d].done => carried[d].fromSav = 0
+
+\* Tracking-only budgets never carry leftover into next month's spending pool.
+CarrySkipsTracking ==
+    \A d \in Devices : carried[d].done => carried[d].fromTrk = 0
+
+\* Unfunded period top-ups never inflate the leftover carried into next month's pool.
+CarryNoUnfundedTopups ==
+    \A d \in Devices :
+        carried[d].done =>
+            carried[d].fromB <= Max(0, BaseLimit[B] + carried[d].moveB - Spent[B])
+
+\* Total carried-in leftover across all budgets equals the exact funded leftover,
+\* conserved across moves, undo, rollover, and sync.
+CarryConserved ==
+    \A d \in Devices : carried[d].done => carried[d].total = FundedCarryTotal
 ====

@@ -26,17 +26,21 @@ import (
 
 // These tests wire Slice 2's PaidByTransfer/Accounts follow-ups and walk
 // formal/budgets/Budgets.tla alongside internal/kernel/budgets and
-// internal/monthclose across one and two devices. They verify all 10
-// specification invariants and all 9 single-guard broken configurations:
-//   - CheckPaidByTransfer     (Budgets.no-paid-by-transfer.broken.cfg)
-//   - CheckRequired           (Budgets.no-bills-holdback.broken.cfg)
-//   - CheckPositiveFloor      (Budgets.no-positive-floor.broken.cfg)
-//   - CheckBalancedMove       (Budgets.unbalanced-move.broken.cfg)
-//   - CheckStamp              (Budgets.no-stamp-check.broken.cfg)
-//   - CheckRolloverNoStack    (Budgets.rollover-stacks.broken.cfg)
-//   - CheckRolloverOnlyTopups (Budgets.rollover-copies-moves.broken.cfg)
-//   - CheckUndoGuard          (Budgets.no-undo-check.broken.cfg)
-//   - CheckAtomicSync         (Budgets.per-budget-sync.broken.cfg)
+// internal/monthclose across one and two devices. They verify all 15
+// specification invariants and all 13 single-guard broken configurations:
+//   - CheckPaidByTransfer        (Budgets.no-paid-by-transfer.broken.cfg)
+//   - CheckRequired              (Budgets.no-bills-holdback.broken.cfg)
+//   - CheckPositiveFloor         (Budgets.no-positive-floor.broken.cfg)
+//   - CheckBalancedMove          (Budgets.unbalanced-move.broken.cfg)
+//   - CheckStamp                 (Budgets.no-stamp-check.broken.cfg)
+//   - CheckRolloverNoStack       (Budgets.rollover-stacks.broken.cfg)
+//   - CheckRolloverOnlyTopups    (Budgets.rollover-copies-moves.broken.cfg)
+//   - CheckUndoGuard             (Budgets.no-undo-check.broken.cfg)
+//   - CheckAtomicSync            (Budgets.per-budget-sync.broken.cfg)
+//   - CheckCarryPaidByTransfer   (Budgets.carry-keeps-transfer-paid.broken.cfg)
+//   - CheckCarrySkipSaving       (Budgets.carry-includes-saving.broken.cfg)
+//   - CheckCarrySkipTracking     (Budgets.carry-includes-tracking.broken.cfg)
+//   - CheckCarryNoUnfundedTopups (Budgets.carry-includes-unfunded-topups.broken.cfg)
 
 // TestWholePerDayAndPaceRespectPaidByTransfer verifies the whole.go Slice 2
 // follow-up: Whole.PerDay subtracts PaidByTransfer, Whole pace includes
@@ -1057,6 +1061,66 @@ func TestBudgetsGuardsMatchSpecification(t *testing.T) {
 			t.Fatalf("CoverSourceFunds(A).Free = %d, want 300", funds.Free.Amount)
 		}
 	})
+
+	t.Run("CheckCarryoverRules (Budgets.carry-*.broken.cfg)", func(t *testing.T) {
+		dev := openBudgetModelDevice(t)
+		// Add a saving budget ($2) and a tracking-only budget ($2), matching SavingLimit/TrackingLimit in Budgets.tla.
+		kerneltest.Seed(t, dev.Fixture, kernel.Categories,
+			domain.Category{ID: "cat-save", Name: "Emergency", Kind: domain.KindExpense},
+			domain.Category{ID: "cat-track", Name: "Misc", Kind: domain.KindExpense},
+		)
+		kerneltest.Seed(t, dev.Fixture, kernel.Budgets,
+			domain.Budget{
+				ID: "s", Name: "Emergency", Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID,
+				CategoryID: "cat-save", Period: domain.PeriodMonthly, Direction: domain.DirectionSave,
+				Limit: usd(200), EffectiveFrom: modelMonth0,
+				LimitHistory: map[string]int64{"2026-12-01": 200},
+			},
+			domain.Budget{
+				ID: "t", Name: "Misc", Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID,
+				CategoryID: "cat-track", Period: domain.PeriodMonthly, TrackingOnly: true,
+				Limit: usd(200), EffectiveFrom: modelMonth0,
+				LimitHistory: map[string]int64{"2026-12-01": 200},
+			},
+		)
+		savePrefs(t, dev.Fixture, `{"budgetRolloverLeftover":true}`)
+
+		janView := budgets.View{
+			From: modelMonth1,
+			To:   time.Date(2027, time.January, 31, 0, 0, 0, 0, time.UTC),
+		}
+		checkCarry := func(label string, wantTotal int64) {
+			t.Helper()
+			// Advance clock into month 1 so month 0 is an ended period.
+			dev.Clock.Set(time.Date(2027, time.January, 5, 12, 0, 0, 0, time.UTC))
+			p, err := dev.api.Page(t.Context(), janView)
+			if err != nil {
+				t.Fatalf("%s: Page(Jan): %v", label, err)
+			}
+			if !p.CarriedIn.Complete() || p.CarriedIn.Amount != usd(wantTotal) {
+				t.Fatalf("%s: CarriedIn = %+v, want %d complete", label, p.CarriedIn, wantTotal)
+			}
+		}
+
+		// Initial month 0: A=$4-$2(PaidByTransfer)=$2, B=$3(base, excludes $1 unfunded PeriodTopup)=$3,
+		// C=$2, S=saving(skipped), T=tracking-only(skipped) -> total $7.00 (700).
+		checkCarry("initial carryover", 700)
+
+		// Move $1 from A to C (funded move) in month 0 and copy B's $1 unfunded raise to month 1.
+		dev.Clock.Set(modelToday)
+		st := dev.stamps(t)
+		if _, err := dev.api.Cover(t.Context(), budgets.Cover{
+			Day:   modelToday,
+			Moves: []budgets.Move{{ToID: modelBudgetC, Stamp: st[modelBudgetC], From: map[string]money.Money{modelBudgetA: usd(100)}}},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := dev.api.CopyRaises(t.Context(), modelToday, modelBudgetIDs); err != nil {
+			t.Fatal(err)
+		}
+		// Funded carry stays conserved: A=$1, B=$3, C=$3, S=$0, T=$0 -> $7.00 (700).
+		checkCarry("after funded move and CopyRaises", 700)
+	})
 }
 
 // ============================================================================
@@ -1066,15 +1130,26 @@ func TestBudgetsGuardsMatchSpecification(t *testing.T) {
 // ============================================================================
 
 type tlaGuards struct {
-	paidByTransfer     bool
-	required           bool
-	positiveFloor      bool
-	balancedMove       bool
-	stamp              bool
-	rolloverNoStack    bool
-	rolloverOnlyTopups bool
-	undoGuard          bool
-	atomicSync         bool
+	paidByTransfer        bool
+	required              bool
+	positiveFloor         bool
+	balancedMove          bool
+	stamp                 bool
+	rolloverNoStack       bool
+	rolloverOnlyTopups    bool
+	undoGuard             bool
+	atomicSync            bool
+	carryPaidByTransfer   bool
+	carrySkipSaving       bool
+	carrySkipTracking     bool
+	carryNoUnfundedTopups bool
+}
+
+type tlaCarry struct {
+	done                    bool
+	fromA, fromB, fromC     int
+	fromSav, fromTrk, total int
+	moveA, moveB            int
 }
 
 type tlaReceipt struct {
@@ -1090,6 +1165,7 @@ type tlaState struct {
 	rev             [2][3]int
 	shown           [2][3]int
 	receipt         [2]tlaReceipt
+	carried         [2]tlaCarry
 	pending         [2][3]bool
 	conflict        [2]bool
 	srvMove         [3]int
@@ -1201,6 +1277,27 @@ func tlaFirstViolation(s tlaState) string {
 			}
 		}
 	}
+	for d := range 2 {
+		c := s.carried[d]
+		if !c.done {
+			continue
+		}
+		if c.fromA > max(0, tlaBaseLimit[0]+tlaInitTopup[0]+c.moveA-tlaSpent[0]-tlaPaidByTransfer[0]) {
+			return "CarrySubtractedTransfer"
+		}
+		if c.fromSav != 0 {
+			return "CarrySkipsSaving"
+		}
+		if c.fromTrk != 0 {
+			return "CarrySkipsTracking"
+		}
+		if c.fromB > max(0, tlaBaseLimit[1]+c.moveB-tlaSpent[1]) {
+			return "CarryNoUnfundedTopups"
+		}
+		if c.total != 7 {
+			return "CarryConserved"
+		}
+	}
 	return ""
 }
 
@@ -1301,6 +1398,36 @@ func tlaNextStates(s tlaState, g tlaGuards, maxOps int) []tlaState {
 				n.copiedMove = n.copiedMove || didCopyMove
 				out = append(out, n)
 			}
+		}
+		// CarryLeftover(d)
+		if s.ops < maxOps && !s.carried[d].done {
+			carryBudget := func(b int) int {
+				funded := tlaBaseLimit[b] + s.move[d][b]
+				if !g.carryNoUnfundedTopups {
+					funded += tlaInitTopup[b]
+				}
+				left := funded - tlaSpent[b]
+				if g.carryPaidByTransfer {
+					left -= tlaPaidByTransfer[b]
+				}
+				return max(0, left)
+			}
+			fA, fB, fC := carryBudget(0), carryBudget(1), carryBudget(2)
+			fSav, fTrk := 0, 0
+			if !g.carrySkipSaving {
+				fSav = 2
+			}
+			if !g.carrySkipTracking {
+				fTrk = 2
+			}
+			n := s
+			n.ops++
+			n.carried[d] = tlaCarry{
+				done: true, fromA: fA, fromB: fB, fromC: fC,
+				fromSav: fSav, fromTrk: fTrk, total: fA + fB + fC + fSav + fTrk,
+				moveA: s.move[d][0], moveB: s.move[d][1],
+			}
+			out = append(out, n)
 		}
 		// Undo(d)
 		if s.ops < maxOps && s.receipt[d].has {
@@ -1419,6 +1546,8 @@ func TestBudgetsSpecModelBFS(t *testing.T) {
 		paidByTransfer: true, required: true, positiveFloor: true,
 		balancedMove: true, stamp: true, rolloverNoStack: true,
 		rolloverOnlyTopups: true, undoGuard: true, atomicSync: true,
+		carryPaidByTransfer: true, carrySkipSaving: true,
+		carrySkipTracking: true, carryNoUnfundedTopups: true,
 	}
 	states, violation := runTLABFS(allOn, 3)
 	if violation != "" {
@@ -1443,6 +1572,10 @@ func TestBudgetsSpecModelBFS(t *testing.T) {
 		{"per-budget-sync", func(g *tlaGuards) { g.atomicSync = false }, "TotalConserved"},
 		{"rollover-stacks", func(g *tlaGuards) { g.rolloverNoStack = false }, "RolloverNoStack"},
 		{"rollover-copies-moves", func(g *tlaGuards) { g.rolloverOnlyTopups = false }, "RolloverNoMoves"},
+		{"carry-keeps-transfer-paid", func(g *tlaGuards) { g.carryPaidByTransfer = false }, "CarrySubtractedTransfer"},
+		{"carry-includes-saving", func(g *tlaGuards) { g.carrySkipSaving = false }, "CarrySkipsSaving"},
+		{"carry-includes-tracking", func(g *tlaGuards) { g.carrySkipTracking = false }, "CarrySkipsTracking"},
+		{"carry-includes-unfunded-topups", func(g *tlaGuards) { g.carryNoUnfundedTopups = false }, "CarryNoUnfundedTopups"},
 	}
 	for _, tc := range broken {
 		t.Run(tc.name, func(t *testing.T) {
