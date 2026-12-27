@@ -711,6 +711,25 @@ func TestViewerEmptyStateHidesAddLinks(t *testing.T) {
 	}
 }
 
+// Report Part A L4: a person who may only look is not offered "Set aside" on Allocate.
+func TestViewerNotOfferedSetAsideOnConcernGoals(t *testing.T) {
+	app := webuitest.New(t)
+	api := newFake(app)
+	api.edit = func(p *allocation.Plan) {
+		p.CanEdit = false
+		p.Short = nil
+		p.Concern = &allocation.Concern{Kind: allocation.ConcernGoals, Amount: usd(250_00)}
+	}
+	s := open(t, app, api, "/allocate")
+	s.WaitFor("goals concern notice", has(s, "$250"))
+	for _, a := range s.QueryAll("a") {
+		href, _ := a.Attr("href")
+		if strings.TrimSpace(a.Text()) == "Set aside" || strings.Contains(href, "open=aside") {
+			t.Errorf("viewer is offered Set aside link %q on Allocate", href)
+		}
+	}
+}
+
 func TestCustomWeightsHaveNoChooseOneAndSaveEditedValues(t *testing.T) {
 	app := webuitest.New(t)
 	api := newFake(app)

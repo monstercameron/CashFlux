@@ -157,7 +157,9 @@ func (p *page) concern(ctx context.Context, s sheet) design.Attention {
 	switch c.Kind {
 	case allocation.ConcernGoals:
 		out.Text = design.Say("web.allocate.need.goals", part)
-		out.Action = widgets.Action{ID: "aside", Label: kit.Msg("web.allocate.act.aside"), Href: "/goals?open=aside"}
+		if s.CanEdit {
+			out.Action = widgets.Action{ID: "aside", Label: kit.Msg("web.allocate.act.aside"), Href: "/goals?open=aside"}
+		}
 		return out
 	case allocation.ConcernShort:
 		out.Text = design.Say("web.allocate.need.short", design.Word("account", s.Source.Name), design.Word("free", design.AmountText(s.Source.Free)), part)
