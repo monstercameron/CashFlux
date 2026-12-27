@@ -1537,7 +1537,7 @@
 		"web.budgets.empty.startNow": "Empezarlos ahora",
 		"web.budgets.empty.started": "Presupuestos empezados ahora",
 		"web.budgets.empty.startsText": "Abre {month} para verlos, o empiézalos ahora.",
-		"web.budgets.empty.startsTitle": "Tus presupuestos empiezan el {day}",
+		"web.budgets.empty.startsTitle": "Tus presupuestos empiezan {day}",
 		"web.budgets.empty.text": "Un presupuesto dice cuánto quieres gastar, por ejemplo en comida cada mes.",
 		"web.budgets.empty.title": "Decide adónde va tu dinero",
 		"web.budgets.every.biweekly": "Cada dos semanas",
