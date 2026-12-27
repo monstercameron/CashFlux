@@ -38,7 +38,7 @@ func TestFindings(t *testing.T) {
 		}, Fact{Name: "Fishmonger", Amount: usd(20000), Count: 2, Day: day(3, 14)}, FixCompare, "feast"},
 		FoundUnsorted: {func(t *testing.T, f *kerneltest.Fixture) {
 			kerneltest.Seed(t, f, kernel.Transactions, pay("odd", day(3, 15), "Kiosk", "", -300), pay("odder", day(1, 15), "Stall", "gone", -200))
-		}, Fact{Amount: usd(500), Count: 2}, FixSort, ""},
+		}, Fact{Amount: usd(500), Count: 2, Day: day(3, 18).AddDate(-1, 0, 0), Until: day(3, 18)}, FixSort, ""},
 		FoundUnpaid: {func(t *testing.T, f *kerneltest.Fixture) {
 			kerneltest.Seed(t, f, kernel.Recurring, bill("water", "Water", -4000, 12))
 		}, Fact{Name: "Water", Amount: usd(4000), Day: day(3, 12)}, FixPay, "water"},

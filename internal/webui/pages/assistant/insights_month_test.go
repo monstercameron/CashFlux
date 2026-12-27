@@ -5,13 +5,17 @@
 package assistant
 
 import (
+	"net/url"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/assistant"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/settings"
 )
 
 func TestMonthAnswerWithMissingRateDoesNotSayNoEarlierMonth(t *testing.T) {
@@ -57,5 +61,49 @@ func TestMonthAnswerWithMissingRateDoesNotSayNoEarlierMonth(t *testing.T) {
 	}
 	if text := priorOnly[0].String(ctx); !strings.Contains(text, "CHF") || strings.Contains(text, "no earlier month") {
 		t.Errorf("priorOnly text = %q", text)
+	}
+}
+
+func TestUnsortedFindingFixHrefCarriesCountedDates(t *testing.T) {
+	f := kerneltest.New(t)
+	today := time.Date(2026, time.December, 27, 12, 0, 0, 0, time.UTC)
+	f.Clock.Set(today)
+	if _, err := f.Do(t.Context(), kernel.Command{Name: "test.settings", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		return kernel.PutSettings(tx, settings.Settings{BaseCurrency: "USD"})
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{
+		ID: "a-chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking,
+		Currency: "USD", OpeningBalance: money.New(5000_00, "USD"),
+	})
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{ID: "t-dec", AccountID: "a-chk", Date: time.Date(2026, time.December, 10, 0, 0, 0, 0, time.UTC), Amount: money.New(-50_00, "USD"), Desc: "Dec shop"},
+		domain.Transaction{ID: "t-mar", AccountID: "a-chk", Date: time.Date(2026, time.March, 15, 0, 0, 0, 0, time.UTC), Amount: money.New(-75_00, "USD"), Desc: "Mar shop"},
+	)
+
+	api := assistant.New(f.Kernel)
+	insights, err := api.Insights(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var unsorted *assistant.Finding
+	for i := range insights.Findings {
+		if insights.Findings[i].Says.Kind == assistant.FoundUnsorted {
+			unsorted = &insights.Findings[i]
+			break
+		}
+	}
+	if unsorted == nil || unsorted.Says.Count != 2 {
+		t.Fatalf("expected unsorted finding with 2 payments, got %+v", insights.Findings)
+	}
+	href := fixHref(*unsorted)
+	u, err := url.Parse(href)
+	if err != nil {
+		t.Fatalf("parse %q: %v", href, err)
+	}
+	q := u.Query()
+	if u.Path != "/transactions" || q.Get("category") != "none" || q.Get("from") != "2025-12-27" || q.Get("to") != "2026-12-27" {
+		t.Errorf("fixHref(unsorted) = %q, want /transactions?category=none&from=2025-12-27&to=2026-12-27", href)
 	}
 }

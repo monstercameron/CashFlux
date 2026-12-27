@@ -529,7 +529,7 @@ func (b *books) unsorted() ([]Finding, error) {
 		return nil, nil
 	}
 	return []Finding{{ID: string(FoundUnsorted) + ":" + latest, Fix: FixSort,
-		Says: Fact{Kind: FoundUnsorted, Count: n, Amount: sum.Total().Amount, Currencies: sum.Total().Missing}}}, nil
+		Says: Fact{Kind: FoundUnsorted, Count: n, Amount: sum.Total().Amount, Currencies: sum.Total().Missing, Day: since, Until: b.Today}}}, nil
 }
 
 // unchecked lists the currencies of accounts and recent payments that have no exchange rate.

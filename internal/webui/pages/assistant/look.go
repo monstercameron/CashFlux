@@ -106,7 +106,12 @@ func fixHref(f assistant.Finding) string {
 	case !known || len(f.Each) > 0:
 		return ""
 	case f.Fix == assistant.FixSort:
-		return to(fix.path, fix.word, "none")
+		query := url.Values{fix.word: {"none"}}
+		if !f.Says.Day.IsZero() && !f.Says.Until.IsZero() {
+			query.Set("from", f.Says.Day.Format(time.DateOnly))
+			query.Set("to", f.Says.Until.Format(time.DateOnly))
+		}
+		return fix.path + "?" + query.Encode()
 	}
 	return to(fix.path, fix.word, f.RecordID)
 }
