@@ -551,8 +551,9 @@ func runRandomParityTrial(t *testing.T, seed uint64, trial int) {
 			}
 			wantUnknown := want.Standing == goals.Unknown
 			wantReached := want.Standing == goals.Reached
-			wantOnTrack := !wantUnknown && want.Standing != goals.Late && want.Standing != goals.Behind
-			if r.Unknown != wantUnknown || r.Reached != wantReached || r.OnTrack != wantOnTrack || r.Percent != want.Percent {
+			wantPaused := want.Standing == goals.Paused // neither on track nor behind
+			wantOnTrack := !wantUnknown && !wantPaused && want.Standing != goals.Late && want.Standing != goals.Behind
+			if r.Unknown != wantUnknown || r.Paused != wantPaused || r.Reached != wantReached || r.OnTrack != wantOnTrack || r.Percent != want.Percent {
 				t.Errorf("seed=%d %s: goal %s Home=%+v != Goals.Page=%+v", seed, phase, r.ID, r, want)
 			}
 			if !wantUnknown && r.Financial && want.Have != nil && r.Saved != *want.Have {

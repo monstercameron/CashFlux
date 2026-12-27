@@ -749,6 +749,7 @@ func (h *whoseHome) alerts(viewer string) {
 		case held < 0:
 			want[string(notifications.Overdrawn)+" "+a.ID] = true
 			h.seen["overdrawn"]++
+		case a.Type == domain.TypeInvestment || a.ExcludeFromNetWorth: // only cash that counts can run low
 		case held == 0, whoseWorth[a.Currency] > 0 && held*whoseWorth[a.Currency] < 100_00:
 			want[string(notifications.BalanceLow)+" "+a.ID] = true
 			h.seen["low"]++

@@ -52,7 +52,7 @@ budgets: 10, 4 over, 0 behind, 2 near, 4 fine
   Travel: over, 63000 USD of 60000 USD, 105%
   Transportation: near, 117964 USD of 130000 USD, 90%
 bills until 2026-03-31: 0 USD for 0
-goals: 6, 1 on track
+goals: 6, 0 of 5 on track, 1 paused
   Baby fund: 820000 USD of 1200000 USD, 68%, 2026-08-01, on track false
   Emergency fund: 730000 USD of 1500000 USD, 48%, 2027-02-01, on track false
   Trade up to a bigger family home: 750000 USD of 8000000 USD, 9%, 2029-02-01, on track false
