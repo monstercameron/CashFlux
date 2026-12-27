@@ -67,6 +67,9 @@ func purchaseWords(p planning.Purchase, units currency.Units) (string, error) {
 		says = fmt.Sprintf("that is not known before %s, because there is no usual month yet.", p.Ready.Format(dateutil.Layout))
 	case planning.PurchaseNoAccount:
 		says = "there is no account with cash to pay from."
+		if len(p.Missing) > 0 {
+			says = "there is no account with cash that has an exchange rate, so nobody knows."
+		}
 	default:
 		return "", fmt.Errorf("%w: planning says %q about a price", kernel.ErrInternal, p.State)
 	}

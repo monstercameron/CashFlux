@@ -51,6 +51,9 @@ func (p *home) opening(ctx context.Context, s sheet) *design.Opening {
 			}
 		}
 	}
+	if s.Spendable.State == dashboard.Unknown && len(s.Spendable.Cash.Missing)+len(s.Spendable.Overdrawn.Missing) > 0 && s.CanEdit {
+		out.Links = append(out.Links, widgets.Action{ID: "rate", Label: kit.Msg("web.dashboard.act.rate"), Href: addRate})
+	}
 	if len(s.Spendable.Old) > 0 && s.CanEdit {
 		out.Links = append(out.Links, widgets.Action{ID: "balances", Label: kit.Msg("web.dashboard.act.balances"), Href: s.address("/accounts?open=confirm", "")})
 	}
@@ -119,6 +122,9 @@ func answer(ctx context.Context, s sheet) []design.Sentence {
 	key, amount := answerKey(money, name != "", hasLate), money.Lacking
 	if money.State == dashboard.Fine {
 		amount = money.Left.Amount
+	}
+	if missing := slices.Compact(slices.Sorted(slices.Values(slices.Concat(money.Cash.Missing, money.Overdrawn.Missing)))); money.State == dashboard.Unknown && len(missing) > 0 {
+		return []design.Sentence{design.Say("web.dashboard.answer.noRate", design.Word("currencies", joined(ctx, missing)))}
 	}
 	owed := money.BillsTotal
 	out := []design.Sentence{design.Say(key,

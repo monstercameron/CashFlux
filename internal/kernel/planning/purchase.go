@@ -4,11 +4,9 @@ package planning
 
 import (
 	"context"
-	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/afford"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
-	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -34,9 +32,9 @@ func purchase(b saving.Book, try PurchaseTry, canEdit bool) (Purchase, error) {
 	if err != nil {
 		return out, err
 	}
-	out.Missing = free.Cash.Missing
-	if !slices.ContainsFunc(b.CashAccounts(), func(a domain.Account) bool { return b.Rates.Has(a.Currency) }) {
-		return out, nil
+	out.Missing = together(free.Cash.Missing, free.Overdrawn.Missing)
+	if known, err := b.CashKnown(nil); err != nil || !known {
+		return out, err
 	}
 	out.Until, out.Free, out.Missing = free.Until, free.Left, free.Left.Missing
 	if free.Left.Amount.IsNegative() {

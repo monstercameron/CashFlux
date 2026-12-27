@@ -119,7 +119,8 @@ type Case string
 
 // The cases, from the worst.
 const (
-	// CaseNoCash means that there is no account to pay from, so nothing can be said.
+	// CaseNoCash means that there is no account to pay from, or that none has an exchange rate, which
+	// Missing then says. So nothing can be said.
 	CaseNoCash    Case = "no-cash"
 	CaseRunsOut   Case = "runs-out"
 	CaseUnderKeep Case = "under-keep"

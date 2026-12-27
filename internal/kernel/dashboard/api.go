@@ -107,7 +107,8 @@ type Member struct{ ID, Name string }
 type SpendState string
 
 const (
-	// Unknown means that no account holds money to spend.
+	// Unknown means that no account holds money to spend, or that none that does has an exchange rate,
+	// which Cash.Missing and Overdrawn.Missing then say.
 	Unknown SpendState = "unknown"
 	// Fine means that something is left to spend.
 	Fine SpendState = "fine"

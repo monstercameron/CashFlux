@@ -80,7 +80,7 @@ type CashState string
 
 const (
 	// CashNoAccount means that no account in use holds cash, or that none that does has an exchange
-	// rate, which Missing then says. Only Today, CanEdit and Missing are filled in.
+	// rate (dues.Forecast.Known), which Missing then says. Only Today, CanEdit and Missing are filled in, and End is zero.
 	CashNoAccount CashState = "noAccount"
 	// CashNothingDue means that nothing is due in the days asked for, so there is nothing to work out.
 	// Then Start is there and the days are not.
@@ -95,8 +95,8 @@ const (
 
 // Cash is what the checking, debit, savings and cash accounts in use hold on the days ahead: what they
 // hold at the end of today, and then everything on the household's one list of dues and every
-// transaction already entered for a later day, each on its day. What is overdue counts today. Transfers
-// between two of these accounts change nothing. It is the forecast of Bills and of Home. Spending that
+// transaction already entered for a later day, each on its day. What is overdue counts today. A transfer
+// between two of these accounts changes only what its two sides differ by. It is the forecast of Bills and of Home. Spending that
 // nobody entered is not in it.
 type Cash struct {
 	Today   time.Time

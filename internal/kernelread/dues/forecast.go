@@ -25,25 +25,21 @@ func (b Book) Forecast(to time.Time) (Forecast, error) {
 // view (all of the household's when inView is nil), in the household's currency.
 func (b Book) ForecastFor(to time.Time, inView func(id string) bool) (Forecast, error) {
 	out := Forecast{To: to}
-	inCash := func(id string) bool { return b.cash[id] && (inView == nil || inView(id)) }
+	inCash := b.inCash(inView)
 	var err error
 	if out.Start, out.Overdrawn, err = b.startFor(inCash); err != nil {
 		return out, err
 	}
-	var all []Due
-	if inView == nil {
-		all, err = b.Listed(to)
-	} else {
-		all, err = b.Ahead(to)
-	}
+	out.Known = b.known(inCash, out.Start, out.Overdrawn)
+	all, err := b.Ahead(to)
 	if err != nil {
+		return out, err
+	}
+	if all, err = b.acrossCash(all, inCash); err != nil {
 		return out, err
 	}
 	for _, d := range all {
 		if inView != nil {
-			if b.staysInCash(d, inCash) {
-				continue
-			}
 			if d.AccountID != "" {
 				if !inView(d.AccountID) {
 					continue
@@ -73,6 +69,25 @@ func (b Book) ForecastFor(to time.Time, inView func(id string) bool) (Forecast, 
 	}
 	out.Tight = TightnessOf(out.Start.Amount.Amount-out.Overdrawn.Amount.Amount, out.Low.Amount.Amount, keep)
 	return out, nil
+}
+
+// inCash picks the accounts in view (all of the household's when inView is nil) that are part of the cash.
+func (b Book) inCash(inView func(id string) bool) func(id string) bool {
+	return func(id string) bool { return b.cash[id] && (inView == nil || inView(id)) }
+}
+
+// CashKnown reports whether anything can be said about the cash in view (all of the household's when
+// inView is nil). It cannot without an account that holds cash, nor when none of those that do has an
+// exchange rate and there is money in one: what is due would then be counted against nothing.
+func (b Book) CashKnown(inView func(id string) bool) (bool, error) {
+	have, overdrawn, err := b.startFor(b.inCash(inView))
+	return err == nil && b.known(b.inCash(inView), have, overdrawn), err
+}
+
+func (b Book) known(inCash func(id string) bool, have, overdrawn kernel.Total) bool {
+	return slices.ContainsFunc(b.Accounts, func(a domain.Account) bool {
+		return inCash(a.ID) && (b.Rates.Has(a.Currency) || have.Complete() && overdrawn.Complete())
+	})
 }
 
 // Moving plays a forecast again with one of its Events on another day. Nothing else changes.

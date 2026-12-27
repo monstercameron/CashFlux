@@ -117,7 +117,7 @@ func TestCashBeforeAndForecastMatchLegacyBalanceThrough(t *testing.T) {
 		if err != nil {
 			return struct{}{}, err
 		}
-		wantForecast := &Forecast{Accounts: len(f.cashAccounts())}
+		wantForecast := &Forecast{Accounts: len(f.cashAccounts()), Known: true}
 		for i, step := range []struct {
 			days  int
 			total *kernel.Total

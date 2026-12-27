@@ -133,8 +133,12 @@ func (f *facts) spendable() (Spendable, error) {
 		Aside: spend.Aside, Goals: spend.Goals, GoalsFlat: spend.GoalsFlat, Planned: spend.Planned, Left: spend.Left, Loose: spend.Loose, Lacking: money.Zero(f.rates.Base),
 		Keep: spend.Keep, KeepLacking: spend.KeepLacking,
 	}
-	if len(spend.Accounts) == 0 && len(spend.OverdrawnAccounts) == 0 {
-		return out, nil
+	book, err := f.savings()
+	if err != nil {
+		return Spendable{}, err
+	}
+	if known, err := book.CashKnown(f.inView()); err != nil || !known {
+		return out, err
 	}
 	billsTotal, err := spend.Bills.Amount.Add(spend.Late.Amount)
 	if err != nil {

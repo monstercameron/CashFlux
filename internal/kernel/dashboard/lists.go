@@ -403,15 +403,7 @@ func (f *facts) forecast() (*Forecast, error) {
 	if err != nil {
 		return nil, err
 	}
-	var inView func(string) bool
-	if f.limited {
-		allowed := make(map[string]bool, len(f.accounts))
-		for _, a := range f.accounts {
-			allowed[a.ID] = true
-		}
-		inView = func(id string) bool { return allowed[id] }
-	}
-	fc, err := book.ForecastFor(f.today.AddDate(0, 0, 90), inView)
+	fc, err := book.ForecastFor(f.today.AddDate(0, 0, 90), f.inView())
 	if err != nil {
 		return nil, err
 	}
@@ -419,7 +411,12 @@ func (f *facts) forecast() (*Forecast, error) {
 	if err != nil {
 		return nil, err
 	}
+	out.Known = fc.Known
 	out.Today = kernel.Total{Amount: today, Missing: union(fc.Start.Missing, fc.Overdrawn.Missing)}
+	if !fc.Known {
+		out.In30, out.In60, out.In90 = out.Today, out.Today, out.Today
+		return out, nil
+	}
 	events := fc.Events
 	var missing []string
 	for _, step := range []struct {

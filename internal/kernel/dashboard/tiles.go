@@ -178,6 +178,9 @@ type Forecast struct {
 	Today, In30, In60, In90 kernel.Total
 	// Accounts is how many accounts are counted.
 	Accounts int
+	// Known is false when nothing can be said, because no account of them has an exchange rate. Then
+	// no payment is counted, and every Total names the currencies.
+	Known bool
 }
 
 // Goals is how the goals are doing, soonest first and reached ones last.

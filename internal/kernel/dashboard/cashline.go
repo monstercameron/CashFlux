@@ -19,9 +19,9 @@ import (
 )
 
 // cashLine plays the bills that Spendable takes off against the cash there is, day by day. It is
-// nil when no counting cash account is in view.
+// nil when nothing can be said about the cash in view.
 func (f *facts) cashLine(spendable Spendable) (*CashLine, error) {
-	if len(f.cashAccounts()) == 0 {
+	if spendable.State == Unknown {
 		return nil, nil
 	}
 	spend, err := f.toSpend()
@@ -71,6 +71,19 @@ func (f *facts) cashAccounts() []domain.Account {
 		}
 	}
 	return out
+}
+
+// inView says which accounts a forecast is about: nil, for all of the household's, unless the page is about
+// some of them.
+func (f *facts) inView() func(id string) bool {
+	if !f.limited {
+		return nil
+	}
+	allowed := make(map[string]bool, len(f.accounts))
+	for _, a := range f.accounts {
+		allowed[a.ID] = true
+	}
+	return func(id string) bool { return allowed[id] }
 }
 
 // cashBefore is what the counting cash accounts in view (including overdrawn ones) held on the

@@ -125,6 +125,9 @@ func answer(ctx context.Context, s sheet) []design.Sentence {
 	}
 	switch o.Case {
 	case recurring.CaseNoCash:
+		if len(o.Missing) > 0 {
+			return append(out, design.Say("web.recurring.answer.noRate", design.Word("currencies", strings.Join(o.Missing, i18n.T(ctx, "web.recurring.sep")))))
+		}
 		out = append(out, design.Say("web.recurring.answer.noCash"))
 	case recurring.CaseNothingDue:
 		out = append(out, design.Say("web.recurring.answer.none", until))

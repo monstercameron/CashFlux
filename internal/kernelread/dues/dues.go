@@ -104,7 +104,10 @@ type Forecast struct {
 	// Start is the household's cash and savings, and Overdrawn what accounts of that kind are below
 	// zero. All four are above zero. What is missing in them is left out of the forecast.
 	Start, Overdrawn, In, Out kernel.Total
-	End                       money.Money
+	// Known is false when nothing can be said about the cash (see Book.CashKnown). Then the amounts are
+	// no answer to anything, and Start and Overdrawn name the currencies without an exchange rate.
+	Known bool
+	End   money.Money
 	// Events are what is counted, by day. What is overdue is counted today, once for each item.
 	Events []Due
 	// OutsideCash are the dues that move other accounts, such as cards, and are not counted.

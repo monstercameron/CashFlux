@@ -26,8 +26,10 @@ func (b records) opening(f dues.Forecast) (Opening, error) {
 	slices.Sort(out.Missing)
 	out.Missing = slices.Compact(out.Missing)
 	switch {
-	case len(b.CashAccounts()) == 0:
-		out.Case = CaseNoCash
+	case !f.Known:
+		out.Case, out.Missing = CaseNoCash, slices.Concat(f.Start.Missing, f.Overdrawn.Missing)
+		slices.Sort(out.Missing)
+		out.Missing = slices.Compact(out.Missing)
 	case f.Tight == RunsOut:
 		out.Case = CaseRunsOut
 		short := f.Days[slices.IndexFunc(f.Days, func(d Balance) bool { return d.Amount.IsNegative() })]

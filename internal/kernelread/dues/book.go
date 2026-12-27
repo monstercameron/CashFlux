@@ -486,34 +486,87 @@ func (b Book) Ahead(to time.Time) ([]Due, error) {
 	return out, nil
 }
 
-// Listed is Ahead without what moves between two of the household's cash accounts, which changes nothing
-// for the household.
+// Listed is Ahead as it changes the household's cash: a transfer between two of its cash accounts is not
+// in it, or only with what it makes less or more of the money (see acrossCash).
 func (b Book) Listed(to time.Time) ([]Due, error) {
 	all, err := b.Ahead(to)
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(slices.Clone(all), b.staysCash), nil
+	return b.acrossCash(all, func(id string) bool { return b.cash[id] })
 }
 
-// staysCash reports whether an entered transaction is one side of a transfer between two of the
-// accounts that make up the cash. A side whose other one has another day counts: until both are
-// there the money is on its way.
-func (b Book) staysCash(d Due) bool {
-	return b.staysInCash(d, func(id string) bool { return b.cash[id] })
-}
-
-func (b Book) staysInCash(d Due, inCash func(string) bool) bool {
-	idx, ok := b.payments[d.TransactionID]
-	if !ok || d.State != Entered {
-		return false
+// acrossCash returns the dues with each entered transfer between two accounts of the cash as what it
+// changes there. When both sides come to the same, that is nothing, and neither is listed. Else the
+// side that pays stands for both, with the difference as its amount: a fee, or another rate than the
+// household's own. When a side has no exchange rate, nobody knows the difference and both stay, so that
+// the currency is named as missing. A side whose other one has another day counts by itself: until both
+// are there the money is on its way.
+func (b Book) acrossCash(list []Due, inCash func(string) bool) ([]Due, error) {
+	var from, to []int
+	for i, d := range list {
+		if at, ok := b.payments[d.TransactionID]; ok && d.State == Entered && inCash(b.Transactions[at].AccountID) && inCash(b.Transactions[at].TransferAccountID) {
+			if d.Amount.IsNegative() {
+				from = append(from, i)
+			} else {
+				to = append(to, i)
+			}
+		}
 	}
-	t := b.Transactions[idx]
-	return inCash(t.AccountID) && inCash(t.TransferAccountID) && slices.ContainsFunc(b.future, func(i int) bool {
-		other := b.Transactions[i]
-		return other.AccountID == t.TransferAccountID && other.TransferAccountID == t.AccountID && other.TransferGroupID == t.TransferGroupID &&
-			other.Amount.IsNegative() != t.Amount.IsNegative() && dateutil.CalendarDayUTC(other.Date).Equal(d.Day)
-	})
+	gone, out := map[int]bool{}, slices.Clone(list)
+	// Sides that come to the same find each other first, for transfers without a group of their own.
+	for _, even := range []bool{true, false} {
+		for _, i := range from {
+			for _, j := range to {
+				if gone[i] || gone[j] || out[i].Amount != list[i].Amount || !b.sides(list[i], list[j]) {
+					continue
+				}
+				left, known, err := b.difference(list[i], list[j])
+				if err != nil {
+					return nil, err
+				}
+				if !known || even != left.IsZero() {
+					continue
+				}
+				gone[j] = true
+				if even {
+					gone[i] = true
+					continue
+				}
+				out[i].Amount = left
+				if out[i].Value, err = b.Value(left); err != nil {
+					return nil, err
+				}
+			}
+		}
+	}
+	kept := out[:0]
+	for i, d := range out {
+		if !gone[i] {
+			kept = append(kept, d)
+		}
+	}
+	return kept, nil
+}
+
+// sides reports whether two entered transactions are the two sides of one transfer on one day.
+func (b Book) sides(from, to Due) bool {
+	out, in := b.Transactions[b.payments[from.TransactionID]], b.Transactions[b.payments[to.TransactionID]]
+	return from.Day.Equal(to.Day) && out.TransferGroupID == in.TransferGroupID && out.TransferAccountID == in.AccountID && in.TransferAccountID == out.AccountID
+}
+
+// difference is what a transfer leaves more (above zero) or less of the money. It is not known when one
+// of two currencies has no exchange rate.
+func (b Book) difference(from, to Due) (left money.Money, known bool, err error) {
+	if from.Amount.Currency == to.Amount.Currency {
+		left, err = to.Amount.Add(from.Amount)
+		return left, true, err
+	}
+	if from.Value == nil || to.Value == nil {
+		return money.Money{}, false, nil
+	}
+	left, err = to.Value.Add(*from.Value)
+	return left, true, err
 }
 
 // Incomes lists the income that is open from today up to a day.

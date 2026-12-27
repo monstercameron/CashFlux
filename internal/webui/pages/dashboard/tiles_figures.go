@@ -192,8 +192,9 @@ func (p *home) forecastTile(context.Context) design.Tile {
 	return design.Tile{
 		Title: kit.Msg("web.dashboard.forecast.title"), Link: p.leadsTo("web.dashboard.forecast.link", "/planning"),
 		Empty: p.empty(emptyTile{
-			when: func(s sheet) bool { return s.Tiles.Forecast != nil && s.Tiles.Forecast.Accounts == 0 }, text: always("web.dashboard.answer.unknown"),
+			when: func(s sheet) bool { return s.Tiles.Forecast != nil && !s.Tiles.Forecast.Known }, text: noForecast,
 			add: "web.dashboard.setup.account", href: addAccount,
+			noRate: func(s sheet) bool { return s.Tiles.Forecast.Accounts > 0 },
 		}),
 		Says: func(t *rx.Track) *design.Sentence {
 			says := design.Say("web.dashboard.forecast.says", design.Figure("amount", design.Whole(forecast(t).In30.Amount), design.Plain), design.Word("count", "30"))
@@ -204,6 +205,14 @@ func (p *home) forecastTile(context.Context) design.Tile {
 				line(ctx, func(t *rx.Track) *design.Sentence { return leftOut(ctx, forecast(t).In90.Missing) }))
 		},
 	}
+}
+
+// noForecast says why there is no forecast: no account to count, or no exchange rate for any of them.
+func noForecast(s sheet) kit.Text {
+	if s.Tiles.Forecast.Accounts > 0 {
+		return kit.Msg("web.dashboard.forecast.noRate")
+	}
+	return kit.Msg("web.dashboard.answer.unknown")
 }
 
 func forecastRows(ctx context.Context, s sheet) []design.Row {

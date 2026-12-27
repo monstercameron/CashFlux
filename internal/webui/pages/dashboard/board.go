@@ -137,7 +137,12 @@ type emptyTile struct {
 	when      func(sheet) bool
 	text      func(sheet) kit.Text
 	add, href string
+	// noRate is true when an exchange rate is what is missing, so that the button adds one instead.
+	noRate func(sheet) bool
 }
+
+// addRate opens the exchange rates.
+const addRate = "/settings?view=currencies"
 
 // addAccount opens the form for an account.
 const addAccount = "/accounts?open=new"
@@ -158,6 +163,9 @@ func (p *home) empty(o emptyTile) rx.Getter[*widgets.EmptyOpts] {
 		}
 		if s.CanEdit && !s.starting() && o.add != "" {
 			out.Actions = []widgets.Action{{ID: "add", Label: kit.Msg(o.add), Href: o.href}}
+			if o.noRate != nil && o.noRate(s) {
+				out.Actions = []widgets.Action{{ID: "rate", Label: kit.Msg("web.dashboard.act.rate"), Href: addRate}}
+			}
 		}
 		return out
 	})
