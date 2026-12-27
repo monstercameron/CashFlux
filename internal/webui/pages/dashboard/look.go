@@ -29,7 +29,11 @@ func (p *home) look(ctx context.Context) h.Node {
 				})
 		},
 		func(ctx context.Context) h.Node {
-			return kit.Disclosure(ctx, kit.DisclosureOpts{Summary: kit.Msg("web.dashboard.look.choose"), Quiet: true, Body: p.lookChoices})
+			mount := kit.DisclosureEager
+			if design.NewStage(ctx, design.StageOptions{}).Enabled() {
+				mount = kit.DisclosureLazyOnce
+			}
+			return kit.Disclosure(ctx, kit.DisclosureOpts{Summary: kit.Msg("web.dashboard.look.choose"), Quiet: true, Mount: mount, Body: p.lookChoices})
 		})
 }
 

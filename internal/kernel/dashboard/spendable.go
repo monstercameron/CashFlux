@@ -3,10 +3,13 @@
 package dashboard
 
 import (
+	"errors"
+	"maps"
 	"slices"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/freshness"
@@ -234,16 +237,28 @@ func (f *facts) toSpend() (saving.ToSpend, error) {
 }
 
 func (f *facts) sum(amounts []money.Money) (kernel.Total, error) {
-	sum, err := kernel.NewSummer(f.r)
-	if err != nil {
-		return kernel.Total{}, err
-	}
+	sum := money.Zero(f.rates.Base)
+	var missing map[string]bool
 	for _, amount := range amounts {
-		if err := sum.Add(amount); err != nil {
+		if amount.IsZero() {
+			continue
+		}
+		converted, err := f.rates.Convert(amount, f.rates.Base)
+		if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+			if missing == nil {
+				missing = make(map[string]bool)
+			}
+			missing[amount.Currency] = true
+			continue
+		}
+		if err != nil {
+			return kernel.Total{}, err
+		}
+		if sum, err = sum.Add(converted); err != nil {
 			return kernel.Total{}, err
 		}
 	}
-	return sum.Total(), nil
+	return kernel.Total{Amount: sum, Missing: slices.Sorted(maps.Keys(missing))}, nil
 }
 
 // oldBalances returns those of accounts whose balance needs confirming, longest ago first.

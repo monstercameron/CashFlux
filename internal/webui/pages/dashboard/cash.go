@@ -24,12 +24,13 @@ import (
 // there bill by bill, and beside it the same as a sum. It is there when an account holds cash.
 // On a wide screen what needs somebody now stands under the sum; on a phone urgent items and late
 // payments come first, above the sum and chart.
-func (p *home) cash(context.Context) h.Node {
+func (p *home) cash(ctx context.Context, stage *design.Stage) h.Node {
+	picture := func(ctx context.Context) h.Node { return stage.Wrap(ctx, 1, 320, p.cashPicture) }
 	return h.IfElse(design.Field(p.data, func(s sheet) bool { return s.Cash != nil }), func(ctx context.Context) h.Node {
 		return h.IfElse(p.phone, func(ctx context.Context) h.Node {
-			return design.Stacked(ctx, p.needsNow, p.latePayments, p.sum, p.cashPicture)
+			return design.Stacked(ctx, p.needsNow, p.latePayments, p.sum, picture)
 		}, func(ctx context.Context) h.Node {
-			return design.Beside(ctx, p.cashPicture, func(ctx context.Context) h.Node { return h.Fragment(p.sum(ctx), p.needsNow(ctx)) })
+			return design.Beside(ctx, picture, func(ctx context.Context) h.Node { return h.Fragment(p.sum(ctx), p.needsNow(ctx)) })
 		})
 	}, p.needsNow)
 }

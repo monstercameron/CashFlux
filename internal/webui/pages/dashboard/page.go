@@ -181,12 +181,16 @@ func (p *home) more(s sheet) []widgets.MenuEntry {
 func (p *home) body(ctx context.Context) h.Node {
 	return design.Load(ctx, design.LoadOpts[sheet]{Data: p.data, Lines: 8, View: func(ctx context.Context, page rx.Getter[sheet]) h.Node {
 		empty := func(t *rx.Track) bool { return page(t).Empty }
+		stage := design.NewStage(ctx, design.StageOptions{Initial: 1, Step: 1})
 		return h.Fragment(
+			stage.Listeners(),
 			h.IfElse(empty, p.welcome, p.exampleOpen),
-			p.cash(ctx),
+			p.cash(ctx, stage),
 			h.If(func(t *rx.Track) bool { return !p.phone(t) || page(t).Cash == nil }, p.latePayments),
 			h.If(func(t *rx.Track) bool { return page(t).starting() && !empty(t) }, p.setup),
-			h.If(func(t *rx.Track) bool { return !empty(t) }, p.tiles))
+			h.If(func(t *rx.Track) bool { return !empty(t) }, func(ctx context.Context) h.Node {
+				return stage.Wrap(ctx, 2, 0, p.tiles)
+			}))
 	}})
 }
 
