@@ -296,6 +296,9 @@ func answer(debts *kernelread.Debts, cards []card) (Answer, error) {
 	}
 	out.Case = High
 	out.Pay.Amount.Amount, err = sum(cards, func(c card) int64 { return c.pay })
+	if err == nil && out.Pay.Amount.Amount == 0 {
+		out.Pay.Amount.Amount, err = exactPay(debts.Rates, cards)
+	}
 	return out, err
 }
 
@@ -303,6 +306,28 @@ var (
 	oneRate, _    = money.NewRate(1, 1)
 	targetRate, _ = money.NewRate(carduse.Target, 100)
 )
+
+// exactPay computes the exact base-currency paydown across counted cards above target, rounded up
+// to the next base minor unit, when per-card rounded paydowns sum to zero.
+func exactPay(rates currency.Rates, cards []card) (int64, error) {
+	var total money.Rate
+	for _, c := range cards {
+		if !c.counted || !c.Pay.IsPositive() {
+			continue
+		}
+		rate := oneRate
+		if c.account.Currency != rates.Base {
+			rate = rates.Rates[c.account.Currency]
+		}
+		whole := rates.TwoDecimals.Whole(c.account.Currency)
+		payAmt, err := money.NewRate(c.Pay.Amount, whole)
+		if err != nil {
+			return 0, err
+		}
+		total = total.Add(rate.Mul(payAmt))
+	}
+	return total.Of(rates.TwoDecimals.Whole(rates.Base), money.RoundCeiling)
+}
 
 // exactPercent computes overall card utilization with exact rational rates when every counted card's
 // credit limit rounded to zero minor units in the household's base currency.

@@ -153,12 +153,13 @@ func TestWeakCurrencyCardUtilizationDoesNotCollapseToZero(t *testing.T) {
 	if ans.Case != credit.High || ans.Percent != 50 || ans.Above != 1 || ans.PayExact != money.New(20, "VND") {
 		t.Fatalf("single weak-currency card: got %+v, want Case=high Percent=50 Above=1 PayExact=20 VND", ans)
 	}
-	// Add a second weak-currency card (100/100 CLP -> $0.01 owed / $0.01 limit, wait: 40/40 CLP -> $0.004 rounds to $0.00):
+	// Add a second weak-currency card (40/40 CLP -> $0.004 rounds to $0.00):
 	// total exact owed = 50*0.00004 + 40*0.0001 = 0.006 USD; total exact limit = 100*0.00004 + 40*0.0001 = 0.008 USD -> 75%.
+	// total exact paydown = 20*0.00004 + 28*0.0001 = 0.0036 USD -> rounds up to $0.01 (never $0.00).
 	kerneltest.Seed(t, f, kernel.Accounts, in("CLP", card("clp", 40, 40)))
 	ans = page(t, api, "").Answer
-	if ans.Case != credit.High || ans.Percent != 75 || ans.Above != 2 {
-		t.Fatalf("two weak-currency cards: got %+v, want Case=high Percent=75 Above=2", ans)
+	if ans.Case != credit.High || ans.Percent != 75 || ans.Above != 2 || ans.Pay.Amount != usd(1) {
+		t.Fatalf("two weak-currency cards: got %+v, want Case=high Percent=75 Above=2 Pay=$0.01", ans)
 	}
 	// Boundary check: 301/1000 VND (30.1%) must never round down to 30% (Target), 1/1000 VND must be 1%, 1001/1000 VND must be 101%.
 	for _, tc := range []struct {
