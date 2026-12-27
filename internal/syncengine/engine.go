@@ -968,17 +968,22 @@ func (e *Engine) pullAndReconcileLocked(ctx context.Context, cursor *WorkspaceCu
 	}
 	localDirty = len(localPending) > 0 || localHasSnapshot
 	var all, remoteBatches []ChangeBatch
+	var filteredLog []logEntry
 	var sent []store.RecordChange // after a change of others that this device did not know
 	for _, entry := range log {
+		if e.cfg.ForOthers != nil && entry.batch.Kind == BatchKindRecords {
+			entry.batch.Changes = e.cfg.ForOthers(entry.batch.Changes)
+		}
+		filteredLog = append(filteredLog, entry)
 		all = append(all, entry.batch)
 		if entry.own {
 			sent = append(sent, entry.batch.Changes...)
-		} else {
+		} else if entry.batch.Kind == BatchKindSnapshot || len(entry.batch.Changes) > 0 {
 			remoteBatches = append(remoteBatches, entry.batch)
 		}
 	}
 	if len(remoteBatches) == 0 {
-		// All new log entries were our own already-applied changes.
+		// All new log entries were our own already-applied changes (or device-only values from an older version).
 		cursor.reachedWithHash(head, headHash)
 		return 0, e.state.SaveCursor(*cursor)
 	}
@@ -1006,9 +1011,19 @@ func (e *Engine) pullAndReconcileLocked(ctx context.Context, cursor *WorkspaceCu
 	}
 
 	rec := ReconcileBatches(localPending, localHasSnapshot, remoteBatches)
-	if keys, both := crossed(log); both {
-		rec.HasConflict = true
-		rec.CollidingKeys = append(rec.CollidingKeys, keys...)
+	if keys, both := crossed(filteredLog); both {
+		if !rec.HasConflict && len(rec.ApplySnapshotJSON) == 0 && !logHasSnapshot(filteredLog) && allAlertKeySlice(keys) {
+			if apply, rewrite, ok, err := reconcileAlertChanges(unseen, allRemoteChanges(remoteBatches)); err == nil && ok {
+				rec.ApplyRecords = apply
+				rec.RewritePending = rewrite
+			} else {
+				rec.HasConflict = true
+				rec.CollidingKeys = append(rec.CollidingKeys, keys...)
+			}
+		} else {
+			rec.HasConflict = true
+			rec.CollidingKeys = append(rec.CollidingKeys, keys...)
+		}
 	}
 	if rec.HasConflict {
 		serverJSON, upTo, upToHash, err := e.buildServerPreviewLocked(ctx, head, headHash, all)
@@ -1046,7 +1061,7 @@ func (e *Engine) pullAndReconcileLocked(ctx context.Context, cursor *WorkspaceCu
 		case errors.Is(err, store.ErrOtherDecimals):
 			// Both sides began to use a currency by themselves and count it differently. Neither can take
 			// the records of the other, so a person chooses a copy.
-			serverJSON, upTo, upToHash, previewErr := e.buildServerPreviewLocked(ctx, head, headHash, all)
+			serverJSON, upTo, upToHash, previewErr := e.buildServerPreviewLocked(ctx, head, upToHashFallback(headHash), all)
 			if previewErr != nil {
 				return 0, errors.Join(err, previewErr)
 			}
@@ -1055,8 +1070,14 @@ func (e *Engine) pullAndReconcileLocked(ctx context.Context, cursor *WorkspaceCu
 			return 0, fmt.Errorf("apply remote v2 changes: %w", err)
 		}
 	}
+	if len(rec.RewritePending) > 0 {
+		outbox = e.applyOutboxRewrites(outbox, rec.RewritePending, head)
+		if err := e.state.SaveOutbox(outbox); err != nil {
+			return 0, err
+		}
+	}
 	cursor.reachedWithHash(head, headHash)
-	if len(localPending) == 0 {
+	if len(localPending) == 0 && len(rec.RewritePending) == 0 {
 		if exported, err := e.local.ExportRedactedJSON(); err == nil {
 			cursor.LastSyncedHash = HashBytes(exported)
 		}
@@ -1065,6 +1086,78 @@ func (e *Engine) pullAndReconcileLocked(ctx context.Context, cursor *WorkspaceCu
 		return 0, err
 	}
 	return len(rec.ApplyRecords), nil
+}
+
+func upToHashFallback(h string) string { return h }
+
+func logHasSnapshot(log []logEntry) bool {
+	for _, entry := range log {
+		if entry.batch.Kind == BatchKindSnapshot {
+			return true
+		}
+	}
+	return false
+}
+
+func allRemoteChanges(batches []ChangeBatch) []store.RecordChange {
+	var out []store.RecordChange
+	for _, b := range batches {
+		out = append(out, store.CoalesceChanges(b.Changes)...)
+	}
+	return out
+}
+
+func (e *Engine) applyOutboxRewrites(outbox []OutboxEntry, rewrite map[RecordKey]*store.RecordChange, baseSeq int64) []OutboxEntry {
+	written := make(map[RecordKey]bool, len(rewrite))
+	out := make([]OutboxEntry, 0, len(outbox)+1)
+	for _, entry := range outbox {
+		if entry.ServerID != e.cfg.Scope.ServerID || entry.AccountID != e.cfg.Scope.AccountID || entry.WorkspaceID != e.cfg.Scope.WorkspaceID || entry.Kind != BatchKindRecords {
+			out = append(out, entry)
+			continue
+		}
+		kept := make([]store.RecordChange, 0, len(entry.Changes))
+		for _, c := range entry.Changes {
+			rk := RecordKey{Table: c.Table, ID: c.ID}
+			repl, match := rewrite[rk]
+			if !match {
+				kept = append(kept, c)
+				continue
+			}
+			if repl != nil && !written[rk] {
+				kept = append(kept, *repl)
+				written[rk] = true
+			}
+		}
+		if len(kept) == 0 {
+			continue
+		}
+		entry.Changes = kept
+		out = append(out, entry)
+	}
+	var extra []store.RecordChange
+	for _, key := range alertKeys {
+		rk := RecordKey{Table: valueTable, ID: key}
+		repl, match := rewrite[rk]
+		if match && repl != nil && !written[rk] {
+			extra = append(extra, *repl)
+			written[rk] = true
+		}
+	}
+	if len(extra) > 0 {
+		out = EnqueueOutbox(out, OutboxEntry{
+			ChangeID:    e.nextID(),
+			ServerID:    e.cfg.Scope.ServerID,
+			AccountID:   e.cfg.Scope.AccountID,
+			WorkspaceID: e.cfg.Scope.WorkspaceID,
+			DeviceID:    e.cfg.DeviceID,
+			BaseSeq:     baseSeq,
+			Kind:        BatchKindRecords,
+			Changes:     extra,
+			Version:     BatchFormatVersion,
+			QueuedAt:    e.cfg.Now(),
+		})
+	}
+	return out
 }
 
 func (e *Engine) snapshotsEquivalent(ctx context.Context, local, remote []byte) (bool, error) {

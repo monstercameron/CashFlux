@@ -251,10 +251,30 @@ func (p *page) conflict(ctx context.Context, close func()) h.Node {
 	})
 }
 
+var genericDiffKinds = map[string]bool{
+	"setting":     true,
+	"saved-views": true,
+	"templates":   true,
+	"suggestions": true,
+	"prefs":       true,
+	"appearance":  true,
+	"layout":      true,
+	"alerts":      true,
+	"bills":       true,
+	"planning":    true,
+	"imports":     true,
+	"history":     true,
+	"other":       true,
+}
+
 func differenceRows(ctx context.Context, all settings.Conflict) []design.Row {
 	var rows []design.Row
 	for _, d := range all.Differences {
-		row := design.Row{ID: d.Record + "/" + d.Name, Title: d.Name, Detail: i18n.T(ctx, "web.settings.sync.differs.both")}
+		title := d.Name
+		if genericDiffKinds[d.Record] {
+			title = i18n.T(ctx, "web.settings.sync.differs.kind."+d.Record)
+		}
+		row := design.Row{ID: d.Record + "/" + d.Name, Title: title, Detail: i18n.T(ctx, "web.settings.sync.differs.both")}
 		switch {
 		case d.GoneHere:
 			row.Detail = i18n.T(ctx, "web.settings.sync.differs.goneHere")
@@ -264,6 +284,13 @@ func differenceRows(ctx context.Context, all settings.Conflict) []design.Row {
 			row.Detail = i18n.T(ctx, "web.settings.sync.differs.amounts", i18n.Str("here", design.AmountText(*d.Here)), i18n.Str("there", design.AmountText(*d.There)))
 		}
 		rows = append(rows, row)
+	}
+	if len(rows) == 0 && all.More == 0 {
+		rows = append(rows, design.Row{
+			ID:     "other",
+			Title:  i18n.T(ctx, "web.settings.sync.differs.kind.other"),
+			Detail: i18n.T(ctx, "web.settings.sync.differs.both"),
+		})
 	}
 	if all.More > 0 {
 		rows = append(rows, design.Row{ID: "more", Title: message(ctx, "sync.differs.more", all.More)})

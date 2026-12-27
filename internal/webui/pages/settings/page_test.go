@@ -30,11 +30,12 @@ import (
 // fake is the made-up household, with answers of the test in place of some of its own.
 type fake struct {
 	settings.API
-	mu     sync.Mutex
-	index  *settings.Page
-	status *settings.SyncStatus
-	lock   *settings.LockStatus
-	forgot bool
+	mu       sync.Mutex
+	index    *settings.Page
+	status   *settings.SyncStatus
+	conflict *settings.Conflict
+	lock     *settings.LockStatus
+	forgot   bool
 	// calls are the commands that arrived, in order.
 	calls []string
 }
@@ -85,6 +86,16 @@ func (f *fake) setStatus(status *settings.SyncStatus) {
 }
 
 func (f *fake) SyncNow(context.Context) error { f.called("sync"); return nil }
+
+func (f *fake) Conflict(ctx context.Context) (settings.Conflict, error) {
+	f.mu.Lock()
+	c := f.conflict
+	f.mu.Unlock()
+	if c != nil {
+		return *c, nil
+	}
+	return f.API.Conflict(ctx)
+}
 
 func (f *fake) Resolve(_ context.Context, id string, how settings.Resolution) error {
 	f.called("resolve " + id + " " + string(how))
@@ -347,6 +358,14 @@ func TestConflict(t *testing.T) {
 	s.Press("button", "Combine both")
 	s.WaitFor("the command", api.has("resolve example combine"))
 	s.WaitFor("the message", has(s, "Settled. Both copies are under Backup and files."))
+}
+
+func TestConflictEmptyDifferencesShowsFallback(t *testing.T) {
+	s, _ := open(t, "/settings?view=cloud&open=conflict", func(f *fake) {
+		f.conflict = &settings.Conflict{ID: "kv-only"}
+	})
+	s.WaitFor("the fallback row", has(s, "Other saved settings"))
+	s.WaitFor("the detail", has(s, "Changed here and on the server"))
 }
 
 // Setting sync up goes through its steps, and says what will be sent before anything is.

@@ -37,6 +37,11 @@ type ReconcileResult struct {
 	// ApplyRecords contains the ordered remote record transitions to replay
 	// live in place (after ApplySnapshotJSON, if any).
 	ApplyRecords []store.RecordChange
+	// RewritePending updates or removes local pending records after an automatic
+	// merge (such as combining alerts from both devices without a conflict).
+	// A nil value removes the key from pending outbox entries; a non-nil change
+	// replaces or appends it so the merged state propagates to the server.
+	RewritePending map[RecordKey]*store.RecordChange
 	// Units are what ApplyRecords count their amounts in.
 	Units currency.Units
 }
@@ -112,6 +117,19 @@ func ReconcileBatches(localPending []store.RecordChange, localHasSnapshot bool, 
 	}
 
 	if len(collidingSet) > 0 {
+		if allAlertKeys(collidingSet) {
+			apply, rewrite, ok, err := reconcileAlertChanges(localPending, toApply)
+			if err == nil && ok {
+				var uErr error
+				if res.Units, uErr = unitsOf(remote[startIdx:]); uErr != nil {
+					res.HasConflict = true
+					return res
+				}
+				res.ApplyRecords = apply
+				res.RewritePending = rewrite
+				return res
+			}
+		}
 		res.HasConflict = true
 		res.CollidingKeys = sortedRecordKeys(collidingSet)
 		return res
@@ -296,6 +314,9 @@ func MergeDatasets(localJSON, serverJSON []byte, localPending []store.RecordChan
 		if err := keepLists(&mergedDS, localPending, localDS.KV, serverDS.KV, prefer); err != nil {
 			return nil, summary, err
 		}
+		if err := keepAlerts(&mergedDS, localPending, localDS.KV, serverDS.KV); err != nil {
+			return nil, summary, err
+		}
 		merged, err := store.Export(mergedDS)
 		if err != nil {
 			return nil, summary, fmt.Errorf("syncengine: export merged dataset: %w", err)
@@ -328,6 +349,9 @@ func MergeDatasets(localJSON, serverJSON []byte, localPending []store.RecordChan
 	if err := keepLists(&mergedDS, nil, localDS.KV, serverDS.KV, prefer); err != nil {
 		return nil, summary, err
 	}
+	if err := keepAlerts(&mergedDS, nil, localDS.KV, serverDS.KV); err != nil {
+		return nil, summary, err
+	}
 	raw, err := store.Export(mergedDS)
 	if err != nil {
 		return nil, summary, fmt.Errorf("syncengine: export merged snapshot: %w", err)
@@ -357,6 +381,9 @@ func MergeDatasets(localJSON, serverJSON []byte, localPending []store.RecordChan
 		mergedDS.Settings.TwoDecimals = units
 		addRates(&mergedDS.Settings, base.Settings)
 		if err := keepLists(&mergedDS, nil, localDS.KV, serverDS.KV, prefer); err != nil {
+			return nil, summary, err
+		}
+		if err := keepAlerts(&mergedDS, nil, localDS.KV, serverDS.KV); err != nil {
 			return nil, summary, err
 		}
 		out, err := store.Export(mergedDS)

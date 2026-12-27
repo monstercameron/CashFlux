@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
@@ -23,6 +24,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/connection"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/serverlink"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/syncengine"
@@ -830,12 +832,27 @@ func buildConflict(stored syncengine.StoredConflict) (settings.Conflict, error) 
 	diffs = append(diffs, diffGeneric("institution", localDS.Institutions, serverDS.Institutions)...)
 	diffs = append(diffs, diffGeneric("payee", localDS.PayeeAliases, serverDS.PayeeAliases)...)
 	diffs = append(diffs, diffGeneric("page", localDS.CustomPages, serverDS.CustomPages)...)
+	diffs = append(diffs, diffGeneric("link", localDS.TxnLinks, serverDS.TxnLinks)...)
+	diffs = append(diffs, diffGeneric("balance", localDS.BalanceSnapshots, serverDS.BalanceSnapshots)...)
+	diffs = append(diffs, diffGeneric("debt-link", localDS.DebtPaymentLinks, serverDS.DebtPaymentLinks)...)
+	diffs = append(diffs, diffGeneric("debt-rule", localDS.DebtPayeeRules, serverDS.DebtPayeeRules)...)
+	diffs = append(diffs, diffGeneric("subscription", localDS.SubscriptionCancellations, serverDS.SubscriptionCancellations)...)
+	diffs = append(diffs, diffGeneric("subscription", localDS.SubscriptionIgnores, serverDS.SubscriptionIgnores)...)
+	diffs = append(diffs, diffGeneric("profile", localDS.AllocProfiles, serverDS.AllocProfiles)...)
+	diffs = append(diffs, diffGeneric("sale", localDS.RealizedSales, serverDS.RealizedSales)...)
+	diffs = append(diffs, diffGeneric("insight", localDS.SavedInsights, serverDS.SavedInsights)...)
+	diffs = append(diffs, diffGeneric("molecule", localDS.Molecules, serverDS.Molecules)...)
 
 	ls, rs := localDS.Settings, serverDS.Settings
 	ls.OpenAIKey, ls.OpenAIBaseURL = "", ""
 	rs.OpenAIKey, rs.OpenAIBaseURL = "", ""
 	if !sameMarshaled(ls, rs) {
 		diffs = append(diffs, keyedDiff{id: "settings", d: settings.Difference{Record: "setting", Name: "Household settings"}})
+	}
+
+	diffs = append(diffs, diffSavedValueKinds(localDS, serverDS)...)
+	if len(diffs) == 0 {
+		diffs = fallbackDifferences(stored.CollidingKeys)
 	}
 
 	slices.SortFunc(diffs, func(a, b keyedDiff) int {
@@ -964,6 +981,119 @@ func diffGeneric[T any](record string, localItems, serverItems []T) []keyedDiff 
 		if _, ok := lMap[id]; !ok {
 			out = append(out, keyedDiff{id: id, d: settings.Difference{Record: record, Name: ri.name, GoneHere: true}})
 		}
+	}
+	return out
+}
+
+type valueKind struct {
+	record string
+	label  string
+}
+
+func classifySavedKey(key string) valueKind {
+	switch {
+	case key == "cashflux:saved-txn-views":
+		return valueKind{record: "saved-views", label: "Saved transaction views"}
+	case key == "cashflux:txntemplates":
+		return valueKind{record: "templates", label: "Transaction templates"}
+	case key == "cashflux:tasksuggest:dismissed" || key == "cashflux:rulesuggest:dismissed":
+		return valueKind{record: "suggestions", label: "Dismissed suggestions"}
+	case key == prefs.StorageKey:
+		return valueKind{record: "prefs", label: "Preferences"}
+	case key == "cashflux:look" || key == "cashflux:theme" || key == "cashflux:hidden-modules" ||
+		key == "cashflux:active-lang" || key == "cashflux:languages" || strings.HasPrefix(key, "cashflux:nav-menu:"):
+		return valueKind{record: "appearance", label: "Appearance and menu"}
+	case key == "cashflux:layout" || key == "cashflux:board" || key == "cashflux:dash-preset" ||
+		key == "cashflux:hidden-widgets" || key == "cashflux:widget-config" || key == "cashflux:accounts-grouping" ||
+		key == "cashflux:reports" || key == "cashflux:report-range" || key == "cashflux:saved-reports" ||
+		key == "cashflux:todo-views" || strings.HasPrefix(key, "cashflux:networth"):
+		return valueKind{record: "layout", label: "Page layout and display"}
+	case strings.HasPrefix(key, "cashflux:notify:") || key == "cashflux:notifhistory" || key == "cashflux:wins-seen":
+		return valueKind{record: "alerts", label: "Alerts and reminders"}
+	case key == "cashflux:occurrences:paid" || key == "cashflux:billmatch:refused" ||
+		strings.HasPrefix(key, "cashflux:bills:") || strings.HasPrefix(key, "cashflux:subs:") ||
+		key == "cashflux:subs-detect-prefs" || strings.HasPrefix(key, "recurring-occurrence:"):
+		return valueKind{record: "bills", label: "Bills and subscriptions"}
+	case strings.HasPrefix(key, "cashflux:budgets:") || strings.HasPrefix(key, "cashflux:allocate:") ||
+		strings.HasPrefix(key, "cashflux:planning:") || key == "cashflux:retirement-plan" ||
+		key == "cashflux:taxes" || key == "cashflux:tax-plan" || strings.HasPrefix(key, "cashflux:debt:") ||
+		strings.HasPrefix(key, "cashflux:goals:") || strings.HasPrefix(key, "cashflux:invest:") ||
+		key == "cashflux:keep" || key == "cashflux:standing-instructions" || strings.HasPrefix(key, "plan."):
+		return valueKind{record: "planning", label: "Budgets and planning settings"}
+	case strings.HasPrefix(key, "cashflux:import") || strings.HasPrefix(key, "cashflux:apart") ||
+		strings.HasPrefix(key, "cashflux:gone:") || key == "cashflux:flag-verdicts" ||
+		key == "cashflux:review-resolutions":
+		return valueKind{record: "imports", label: "Import and review history"}
+	default:
+		return valueKind{record: "other", label: "Other saved settings"}
+	}
+}
+
+func diffSavedValueKinds(localDS, serverDS store.Dataset) []keyedDiff {
+	seen := make(map[string]valueKind)
+	addKind := func(k valueKind) {
+		seen[k.record] = k
+	}
+	if !sameMarshaled(localDS.Placements, serverDS.Placements) {
+		addKind(valueKind{record: "layout", label: "Page layout and display"})
+	}
+	compareMap := func(lm, rm map[string]string) {
+		keys := make(map[string]struct{}, len(lm)+len(rm))
+		for k := range lm {
+			keys[k] = struct{}{}
+		}
+		for k := range rm {
+			keys[k] = struct{}{}
+		}
+		for k := range keys {
+			if appstate.OfDevice(k) {
+				continue
+			}
+			lv, rv := lm[k], rm[k]
+			if k == prefs.StorageKey {
+				lv = prefs.WithoutConnection(lv)
+				rv = prefs.WithoutConnection(rv)
+			}
+			if lv != rv {
+				addKind(classifySavedKey(k))
+			}
+		}
+	}
+	compareMap(localDS.KV, serverDS.KV)
+	compareMap(localDS.SettingsKV, serverDS.SettingsKV)
+
+	out := make([]keyedDiff, 0, len(seen))
+	for _, k := range seen {
+		out = append(out, keyedDiff{id: "kind:" + k.record, d: settings.Difference{Record: k.record, Name: k.label}})
+	}
+	return out
+}
+
+func fallbackDifferences(colliding []syncengine.RecordKey) []keyedDiff {
+	seen := make(map[string]valueKind)
+	for _, k := range colliding {
+		switch k.Table {
+		case "appkv", "settingskv":
+			if !appstate.OfDevice(k.ID) {
+				vk := classifySavedKey(k.ID)
+				seen[vk.record] = vk
+			}
+		case "placements":
+			seen["layout"] = valueKind{record: "layout", label: "Page layout and display"}
+		case "settings":
+			seen["setting"] = valueKind{record: "setting", label: "Household settings"}
+		case "audit_log":
+			seen["history"] = valueKind{record: "history", label: "Activity history"}
+		default:
+			seen["other"] = valueKind{record: "other", label: "Other saved settings"}
+		}
+	}
+	if len(seen) == 0 {
+		seen["other"] = valueKind{record: "other", label: "Other saved settings"}
+	}
+	out := make([]keyedDiff, 0, len(seen))
+	for _, k := range seen {
+		out = append(out, keyedDiff{id: "kind:" + k.record, d: settings.Difference{Record: k.record, Name: k.label}})
 	}
 	return out
 }
