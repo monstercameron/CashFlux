@@ -3,7 +3,6 @@
 package repay
 
 import (
-	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -136,19 +135,10 @@ func PreviewTermsChange(before, after domain.Account, all []domain.Transaction, 
 			orig[row.ID] = b.Stated(row)
 		}
 	}
-	for _, part := range []struct {
-		prefix string
-		of     func(*Book, domain.Transaction) (int64, error)
-	}{
-		{IncludedPrefix, func(bk *Book, p domain.Transaction) (int64, error) { return bk.Included(p), nil }},
-		{InterestPrefix, func(bk *Book, p domain.Transaction) (int64, error) { return bk.Interest(p) }},
-	} {
-		prefix := part.prefix + after.ID + "-"
-		for _, month := range b.previewMonths(prefix, recalcFrom, recalcAll) {
-			if i := b.Find(prefix + month); i >= 0 {
-				if err := b.previewRecalc(part.prefix, part.of, month, i); err != nil {
-					return 0, 0, err
-				}
+	for _, part := range []Part{IncludedPart, InterestPart} {
+		for _, month := range b.PartMonths(part, recalcFrom, recalcAll) {
+			if _, _, err := b.Restate(part, month); err != nil {
+				return 0, 0, err
 			}
 		}
 	}
@@ -176,75 +166,4 @@ func PreviewTermsChange(before, after domain.Account, all []domain.Transaction, 
 		}
 	}
 	return len(changedMonths), owedDelta, nil
-}
-
-func (b *Book) previewMonths(prefix, earliest string, recalcAll bool) []string {
-	set := map[string]bool{}
-	if recalcAll || earliest != "" {
-		for _, row := range b.Rows {
-			if month, ok := strings.CutPrefix(row.ID, prefix); ok && (recalcAll || month >= earliest) {
-				set[month] = true
-			}
-		}
-	}
-	return slices.Sorted(maps.Keys(set))
-}
-
-func (b *Book) previewRecalc(prefix string, of func(*Book, domain.Transaction) (int64, error), month string, i int) error {
-	entry := b.Rows[i]
-	if entry.Cleared || entry.IsTransfer() || entry.ShareSource == domain.ShareByPerson {
-		return nil
-	}
-	if dateutil.CalendarDayUTC(entry.Date).Before(b.Confirmed) {
-		return nil
-	}
-	payment, ok := b.representativePayment(prefix, month)
-	if !ok || dateutil.CalendarDayUTC(payment.Date).Before(b.Confirmed) {
-		return nil
-	}
-	copied := *b
-	copied.Rows = slices.Delete(slices.Clone(b.Rows), i, i+1)
-	amount, err := of(&copied, payment)
-	if err != nil {
-		return err
-	}
-	if amount <= 0 || copied.Charged(payment.Date, -amount) {
-		b.Rows = slices.Delete(b.Rows, i, i+1)
-		return nil
-	}
-	stored := b.Stored(-amount)
-	if entry.Amount == stored && entry.Date.Equal(payment.Date) {
-		return nil
-	}
-	updated := entry
-	updated.Date = payment.Date
-	updated.Amount = stored
-	b.Rows[i] = updated
-	return nil
-}
-
-func (b *Book) representativePayment(prefix, month string) (domain.Transaction, bool) {
-	var first, qualified domain.Transaction
-	hasFirst, hasQualified := false, false
-	cmpPay := func(x, y domain.Transaction) int {
-		if c := x.Date.Compare(y.Date); c != 0 {
-			return c
-		}
-		return strings.Compare(x.ID, y.ID)
-	}
-	for _, row := range b.Rows {
-		if MonthOf(row.Date) != month || !b.IsPayment(&row) {
-			continue
-		}
-		if !hasFirst || cmpPay(row, first) < 0 {
-			first, hasFirst = row, true
-		}
-		if prefix == IncludedPrefix && b.Included(row) > 0 && (!hasQualified || cmpPay(row, qualified) < 0) {
-			qualified, hasQualified = row, true
-		}
-	}
-	if hasQualified {
-		return qualified, true
-	}
-	return first, hasFirst
 }

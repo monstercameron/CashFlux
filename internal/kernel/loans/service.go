@@ -150,7 +150,7 @@ func (s service) UseEstimate(ctx context.Context, accountID string, month time.T
 				return err
 			}
 			b := book{repay.NewBook(account, all, tx.Now())}
-			if _, ok := b.representative(interestShare, repay.MonthOf(month)); !ok {
+			if _, ok := b.Anchor(repay.InterestPart, repay.MonthOf(month)); !ok {
 				_, err := kernel.Delete(tx, kernel.Transactions, entry.ID)
 				return err
 			}
@@ -162,7 +162,7 @@ func (s service) UseEstimate(ctx context.Context, accountID string, month time.T
 			return err
 		}
 		b := book{repay.NewBook(account, all, tx.Now())}
-		payment, ok := b.representative(interestShare, repay.MonthOf(month))
+		payment, ok := b.Anchor(repay.InterestPart, repay.MonthOf(month))
 		if !ok || dateutil.CalendarDayUTC(payment.Date).Before(b.Confirmed) {
 			return nil
 		}

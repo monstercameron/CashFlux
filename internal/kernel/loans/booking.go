@@ -25,18 +25,13 @@ const (
 // share is a part of a loan payment that does not lower the debt. It is booked on the loan next to
 // the payment, once a month.
 type share struct {
-	prefix, desc, notice string
-	// of works the part out for a payment, or returns zero when there is none.
-	of func(b book, payment domain.Transaction) (int64, error)
+	repay.Part
+	desc, notice string
 }
 
 var (
-	interestShare = share{prefix: repay.InterestPrefix, desc: "Interest, estimated", notice: NoticeInterest, of: func(b book, payment domain.Transaction) (int64, error) {
-		return b.Interest(payment)
-	}}
-	includedShare = share{prefix: repay.IncludedPrefix, desc: "Taxes and insurance, estimated", notice: NoticeIncluded, of: func(b book, payment domain.Transaction) (int64, error) {
-		return b.Included(payment), nil
-	}}
+	interestShare = share{Part: repay.InterestPart, desc: "Interest, estimated", notice: NoticeInterest}
+	includedShare = share{Part: repay.IncludedPart, desc: "Taxes and insurance, estimated", notice: NoticeIncluded}
 )
 
 // book is one loan while a command changes its payments or terms.
@@ -129,7 +124,7 @@ func (b book) update(tx *kernel.Tx, deltas []kernel.Delta[domain.Transaction], r
 // follow brings one part of the payments up to date with the changes of a command and returns the
 // total newly booked amount for notices.
 func (b book) follow(tx *kernel.Tx, s share, deltas []kernel.Delta[domain.Transaction], recalcAll bool, recalcFrom string) (int64, error) {
-	prefix := s.prefix + b.Account.ID + "-"
+	prefix := s.Prefix + b.Account.ID + "-"
 	var fresh []domain.Transaction
 	left := map[string]bool{}
 	directEdited := map[string]bool{}
@@ -145,7 +140,7 @@ func (b book) follow(tx *kernel.Tx, s share, deltas []kernel.Delta[domain.Transa
 		switch {
 		case after && (d.Before == nil || d.Before.AccountID != b.Account.ID):
 			fresh = append(fresh, *d.After)
-		case moved && b.Find(repay.ShareID(s.prefix, b.Account.ID, d.Before.Date)) >= 0:
+		case moved && b.Find(repay.ShareID(s.Prefix, b.Account.ID, d.Before.Date)) >= 0:
 			fresh = append(fresh, *d.After)
 		}
 		if before && (!after || moved) {
@@ -175,7 +170,7 @@ func (b book) follow(tx *kernel.Tx, s share, deltas []kernel.Delta[domain.Transa
 			return 0, err
 		}
 	}
-	slices.SortFunc(fresh, comparePayment)
+	slices.SortFunc(fresh, repay.ComparePayments)
 	freshByMonth := map[string]domain.Transaction{}
 	for _, payment := range fresh {
 		m := repay.MonthOf(payment.Date)
@@ -183,11 +178,13 @@ func (b book) follow(tx *kernel.Tx, s share, deltas []kernel.Delta[domain.Transa
 			freshByMonth[m] = payment
 		}
 	}
-	months := b.monthsToProcess(prefix, earliest, recalcAll, freshByMonth)
+	months := slices.AppendSeq(b.PartMonths(s.Part, earliest, recalcAll), maps.Keys(freshByMonth))
+	slices.Sort(months)
+	months = slices.Compact(months)
 	total := int64(0)
 	for _, month := range months {
-		if i := b.Find(prefix + month); i >= 0 {
-			if err := b.recalc(tx, s, month, i, directEdited); err != nil {
+		if b.Find(prefix+month) >= 0 {
+			if err := b.recalc(tx, s, month, directEdited); err != nil {
 				return 0, err
 			}
 			continue
@@ -244,35 +241,11 @@ func (b book) markPersonShare(tx *kernel.Tx, d kernel.Delta[domain.Transaction],
 	return false, nil
 }
 
-func comparePayment(x, y domain.Transaction) int {
-	if c := x.Date.Compare(y.Date); c != 0 {
-		return c
-	}
-	return strings.Compare(x.ID, y.ID)
-}
-
-// monthsToProcess returns the chronological union of fresh payment months and existing booked share
-// months from earliest forward (or all booked months when recalcAll is set).
-func (b book) monthsToProcess(prefix, earliest string, recalcAll bool, freshByMonth map[string]domain.Transaction) []string {
-	set := map[string]bool{}
-	for m := range freshByMonth {
-		set[m] = true
-	}
-	if recalcAll || earliest != "" {
-		for _, row := range b.Rows {
-			if month, ok := strings.CutPrefix(row.ID, prefix); ok && (recalcAll || month >= earliest) {
-				set[month] = true
-			}
-		}
-	}
-	return slices.Sorted(maps.Keys(set))
-}
-
 // release takes back the entry of a month in which nothing is paid any more, or for which the
 // lender's own charge is on record. One that was matched with a statement, corrected by a person,
 // or turned into a transfer stays.
 func (b book) release(tx *kernel.Tx, s share, at string) error {
-	i := b.Find(s.prefix + b.Account.ID + "-" + at)
+	i := b.Find(s.Prefix + b.Account.ID + "-" + at)
 	if i < 0 || b.Rows[i].Cleared || b.Rows[i].IsTransfer() || b.Rows[i].ShareSource == domain.ShareByPerson {
 		return nil
 	}
@@ -286,80 +259,29 @@ func (b book) release(tx *kernel.Tx, s share, at string) error {
 	return err
 }
 
-// recalc updates an existing auto-booked entry so its amount and date match the current running
-// balance and payments. Entries that were cleared, corrected by a person, turned into a transfer,
-// confirmed earlier, or directly edited by the current command stay as they are. When tx is nil,
-// only b.Rows is updated in memory (for PreviewTerms).
-func (b book) recalc(tx *kernel.Tx, s share, month string, i int, skip map[string]bool) error {
-	entry := b.Rows[i]
-	if entry.Cleared || entry.IsTransfer() || entry.ShareSource == domain.ShareByPerson || skip[entry.ID] {
+// recalc brings an entry that the app booked up to date. One that the command itself edited, as in
+// skip, stays as it is.
+func (b book) recalc(tx *kernel.Tx, s share, month string, skip map[string]bool) error {
+	if skip[s.Prefix+b.Account.ID+"-"+month] {
 		return nil
 	}
-	if dateutil.CalendarDayUTC(entry.Date).Before(b.Confirmed) {
-		return nil
-	}
-	payment, ok := b.representative(s, month)
-	if !ok || dateutil.CalendarDayUTC(payment.Date).Before(b.Confirmed) {
-		return nil
-	}
-	copied := *b.Book
-	copied.Rows = slices.Delete(slices.Clone(b.Rows), i, i+1)
-	without := book{&copied}
-	amount, err := s.of(without, payment)
-	if err != nil {
+	before, after, err := b.Restate(s.Part, month)
+	switch {
+	case err != nil || before == nil:
+		return err
+	case after == nil:
+		_, err := kernel.Delete(tx, kernel.Transactions, before.ID)
 		return err
 	}
-	if amount <= 0 || without.Charged(payment.Date, -amount) {
-		b.Rows = slices.Delete(b.Rows, i, i+1)
-		if tx == nil {
-			return nil
-		}
-		_, err := kernel.Delete(tx, kernel.Transactions, entry.ID)
-		return err
-	}
-	stored := b.Stored(-amount)
-	if entry.Amount == stored && entry.Date.Equal(payment.Date) {
-		return nil
-	}
-	updated := entry
-	updated.Date = payment.Date
-	updated.Amount = stored
-	updated = debtsign.Mark(updated, &entry, b.Account)
-	if tx != nil {
-		if err := kernel.Put(tx, kernel.Transactions, updated); err != nil {
-			return err
-		}
-	}
-	b.Rows[i] = updated
-	return nil
-}
-
-// representative returns the payment of month that anchors s: the earliest payment for interest, and the
-// earliest qualifying payment (falling back to the earliest payment) for taxes and insurance.
-func (b book) representative(s share, month string) (domain.Transaction, bool) {
-	var first, qualified domain.Transaction
-	hasFirst, hasQualified := false, false
-	for _, row := range b.Rows {
-		if repay.MonthOf(row.Date) != month || !b.IsPayment(&row) {
-			continue
-		}
-		if !hasFirst || comparePayment(row, first) < 0 {
-			first, hasFirst = row, true
-		}
-		if s.prefix == repay.IncludedPrefix && b.Included(row) > 0 && (!hasQualified || comparePayment(row, qualified) < 0) {
-			qualified, hasQualified = row, true
-		}
-	}
-	if hasQualified {
-		return qualified, true
-	}
-	return first, hasFirst
+	updated := debtsign.Mark(*after, before, b.Account)
+	b.Rows[b.Find(updated.ID)] = updated
+	return kernel.Put(tx, kernel.Transactions, updated)
 }
 
 // add books the part of a payment and returns its size. It books nothing when the month has an earlier
 // saved payment or the charge itself, or when the debt was confirmed later than the payment.
 func (b book) add(tx *kernel.Tx, s share, payment domain.Transaction, fresh []domain.Transaction) (int64, error) {
-	id := repay.ShareID(s.prefix, b.Account.ID, payment.Date)
+	id := repay.ShareID(s.Prefix, b.Account.ID, payment.Date)
 	if b.Find(id) >= 0 || dateutil.CalendarDayUTC(payment.Date).Before(b.Confirmed) {
 		return 0, nil
 	}
@@ -369,7 +291,7 @@ func (b book) add(tx *kernel.Tx, s share, payment domain.Transaction, fresh []do
 	}) {
 		return 0, nil
 	}
-	amount, err := s.of(b, payment)
+	amount, err := s.Of(b.Book, payment)
 	if err != nil || amount <= 0 || b.Charged(payment.Date, -amount) {
 		return 0, err
 	}
@@ -390,7 +312,7 @@ func (b book) add(tx *kernel.Tx, s share, payment domain.Transaction, fresh []do
 func (b book) category(s share) string {
 	latest := domain.Transaction{}
 	for _, row := range b.Rows {
-		if strings.HasPrefix(row.ID, s.prefix) && row.CategoryID != "" && !row.Date.Before(latest.Date) {
+		if strings.HasPrefix(row.ID, s.Prefix) && row.CategoryID != "" && !row.Date.Before(latest.Date) {
 			latest = row
 		}
 	}

@@ -58,7 +58,7 @@ func (b book) settle(tx *kernel.Tx, payments []string) error {
 	}
 	for _, s := range []share{includedShare, interestShare} {
 		for _, row := range slices.Clone(b.Rows) {
-			if month, is := strings.CutPrefix(row.ID, s.prefix+b.Account.ID+"-"); is {
+			if month, is := strings.CutPrefix(row.ID, s.Prefix+b.Account.ID+"-"); is {
 				if err := b.release(tx, s, month); err != nil {
 					return err
 				}
