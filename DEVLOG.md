@@ -1,3 +1,14 @@
+## 2026-12-27 — The speed of pages, first wave
+
+Measured with 3,000 transactions on the preset of a slow phone. Five lanes looked for work that is done more than once or whose result is not shown.
+
+- **The largest cause was sharing.** Parts of a page open together, and each read, decoded and worked out the same things. The first one does it now and the others wait. A command never waits, because everything else waits for a command.
+- **A Go timer of 0 is not a turn of the browser.** On js/wasm the scheduler runs timers that are due before it goes back to the browser, so work cut into pieces was still one pause. Long reads, long lists and parts of a page go through `scheduler.Yield` or a wait of 1 ms now.
+- **Every kept answer names the tables it depends on**, and a test fails when it reads another one. `nothing_old_test.go` asks one host again after an edit, an undo, a failed edit, a write from another device, a change of member and of role, a restore and a wipe.
+- Correction: the 6.0 s given for Reports on 26 December came from a machine that was busy with other work. The runner on GitHub shows 0.35 s after this wave; there is no figure from before.
+- Timings from a developer machine that runs other work are not used any more, only those of the runner (`page-speed.yml`).
+- Gaps reported to the framework: GoWebFrameWerks#295, #296, #297 and GoWebFrameWidgets#353.
+
 ## 2026-12-26 — The speed check can measure Reports
 
 Reports had no figures at all, only a timeout of two minutes. Its lower sections load within 300 pixels of the window, and the check waited for them without scrolling. It now looks only at what is in or near the window. First figure, 3,000 transactions, on a developer machine and not on the runner: 6.0 s until it stands still, with one pause of 5.9 s. That is the slowest page of all, and it was hidden by the timeout.

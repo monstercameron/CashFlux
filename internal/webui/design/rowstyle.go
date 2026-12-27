@@ -80,7 +80,7 @@ const fingerWidth = "min-width: var(--fw-touch-target); margin-inline: calc((var
 // wideForFingers gives a button fingerWide with a rule for the whole page. A sheet of its own would be put
 // together with the one of the button again for every row of a list, which takes longer than the rest of
 // the row. The rule has the layer and the weight that fingerWide has on the button.
-// Stands in for a merge that GoWebFrameWerks remembers.
+// Stands in for monstercameron/GoWebFrameWerks#295.
 func wideForFingers() h.Item { return h.Data("finger", "wide") }
 
 func fingerRules() []css.GlobalRule {
