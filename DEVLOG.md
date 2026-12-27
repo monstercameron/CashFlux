@@ -4,6 +4,13 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: one rule for money back
+
+Money back under income was first fixed for the mark only, and three other commands brought it back. The rule now stands
+in one package, `internal/moneyback`. The kernel uses it after every command, and the store and the sync engine where no
+command runs. What was taken off is kept with the household, so a category changed by mistake and back again loses
+nothing. 170 random households agree on Reports, Budgets, Home and Transactions after every step.
+
 ## 2026-12-27: every page within every limit
 
 All 35 pages open within 1000 ms, answer a tap within 200 ms (the slowest takes 136), pause for at most 303 ms and hold
