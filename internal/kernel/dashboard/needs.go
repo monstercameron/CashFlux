@@ -5,18 +5,17 @@ package dashboard
 import (
 	"cmp"
 	"errors"
-	"maps"
 	"slices"
 	"strconv"
 
-	"github.com/monstercameron/CashFlux/internal/balancesheet"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/dedupe"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
-	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/kernelread/neededrates"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
 	"github.com/monstercameron/CashFlux/internal/reviewqueue"
 	"github.com/monstercameron/CashFlux/internal/taskrecur"
@@ -88,48 +87,34 @@ func (f *facts) overdrawn() ([]Need, error) {
 	return out, nil
 }
 
-// rateNeeds lists the currencies that keep something out of the figures on the page.
+// rateNeeds lists the currencies that keep something out of the figures on the page, by the rule that the
+// alerts and the page of exchange rates follow too.
 func (f *facts) rateNeeds() ([]Need, error) {
-	worth, err := balancesheet.MissingThrough(f.accounts, f.all, f.today, f.rates)
+	spend, err := f.toSpend()
 	if err != nil {
 		return nil, err
-	}
-	missing := map[string]bool{}
-	for _, code := range slices.Concat(worth.Net, f.budgetsWithoutRate()) {
-		missing[code] = true
-	}
-	for _, goal := range f.goals {
-		if !goal.IsFinancial() || goal.Archived {
-			continue
-		}
-		// Within one currency a goal needs no rate. What it asks for each month is in f.toSpend.
-		parts := []money.Money{goal.TargetAmount, goal.CurrentAmount}
-		for _, a := range goal.Allocations {
-			parts = append(parts, a.Amount)
-		}
-		for _, part := range parts {
-			if !part.IsZero() && part.Currency != goal.TargetAmount.Currency {
-				missing[part.Currency], missing[goal.TargetAmount.Currency] = true, true
-			}
-		}
-	}
-	if spend, err := f.toSpend(); err != nil {
-		return nil, err
-	} else {
-		for _, code := range spend.Left.Missing {
-			missing[code] = true
-		}
 	}
 	flow, err := f.flow(dateutil.AddMonths(f.start, 1-cashFlowMonths), f.end)
 	if err != nil {
 		return nil, err
 	}
-	for _, code := range flow.Net.Missing {
-		missing[code] = true
+	book, err := f.savings()
+	if err != nil {
+		return nil, err
 	}
-	maps.DeleteFunc(missing, func(code string, _ bool) bool { return code == "" || f.rates.Has(code) })
+	mine := make(map[string]bool, len(f.goals))
+	for _, goal := range f.goals {
+		mine[goal.ID] = true
+	}
+	missing, err := neededrates.Figures{
+		Accounts: f.accounts, Goals: slices.DeleteFunc(slices.Clone(book.Goals), func(g goalplan.Goal) bool { return !mine[g.ID] }),
+		Budgets: f.budgetsWithoutRate(), Spend: spend.Left.Missing, Flow: flow.Net.Missing,
+	}.Missing(f.all, f.rates, f.today)
+	if err != nil {
+		return nil, err
+	}
 	var out []Need
-	for _, code := range slices.Sorted(maps.Keys(missing)) {
+	for _, code := range missing {
 		out = append(out, Need{Kind: NeedRate, Level: Soon, Name: code})
 	}
 	return out, nil

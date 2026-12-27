@@ -158,7 +158,7 @@ type Alert struct {
 	Sync SyncState
 	// Currency is the missing one for AboutMissingRate, the first by code when there are several.
 	Currency string
-	// Count is the accounts not counted for that currency, the days since the last backup, or the
+	// Count is the accounts not counted for that currency, or zero when only something else needs its rate, the days since the last backup, or the
 	// rates that are old.
 	Count int
 }
@@ -170,7 +170,7 @@ type AlertAbout string
 const (
 	// AboutSync comes with the states that wait for a person, see SyncState.Waits.
 	AboutSync AlertAbout = "sync"
-	// AboutMissingRate: an account in use has a currency without a rate.
+	// AboutMissingRate: a figure needs the rate of a currency that has none; see neededrates.
 	AboutMissingRate AlertAbout = "missingRate"
 	// AboutBackup: a reminder for backups is on and its time is over, or there are records and never
 	// was a backup while sync is off. Count is zero in the second case.

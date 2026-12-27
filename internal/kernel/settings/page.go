@@ -47,10 +47,10 @@ func openKnown(r kernel.Reader, now time.Time) (known, error) {
 	if err != nil {
 		return out, err
 	}
-	out.currencies = b.page(inUse)
 	if out.needed, err = neededrates.Of(r, now); err != nil {
 		return out, err
 	}
+	out.currencies = b.page(inUse, out.needed)
 	hasTxns, err := kernel.HasAny(r, kernel.Transactions)
 	if err != nil {
 		return out, err
@@ -167,10 +167,9 @@ func (n known) alerts(sync SyncState, now time.Time) []Alert {
 	missing := Alert{Kind: AboutMissingRate}
 	for _, rate := range n.currencies.Rates {
 		switch {
-		case rate.Accounts == 0:
 		case rate.Worth == nil && missing.Currency == "" && slices.Contains(n.needed, rate.Code):
 			missing.Currency, missing.Count = rate.Code, rate.Accounts
-		case rate.Old:
+		case rate.Accounts > 0 && rate.Old:
 			old++
 		}
 	}

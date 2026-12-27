@@ -65,6 +65,9 @@ func attention(now settings.Page, gone absent) []design.Attention {
 			entry.Text, entry.Action = design.Say("web.settings.sync."+string(alert.Sync)), button(at(cloud, ""))
 		case settings.AboutMissingRate:
 			entry.Text = design.SayCount("web.settings.alert.missingRate", alert.Count, design.Word("currency", alert.Currency))
+			if alert.Count == 0 {
+				entry.Text = design.Say("web.settings.alert.missingRate.other", design.Word("currency", alert.Currency))
+			}
 			entry.Action = button(at(currencies, alert.Currency))
 			if !now.CanEdit {
 				entry.Action = lookAt

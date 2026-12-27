@@ -23,6 +23,28 @@ func (in ViewInput) Unrated(v ViewBudget) []string {
 	return in.UnratedBetween(v, from, CountedUntil(v.Start, v.End, dateutil.WallClockUTC(in.Period.Now)))
 }
 
+// Lacking names the currencies without an exchange rate, sorted, that keep the budgets of the period from
+// having figures. In the flex method those are the ones of the everyday amount. A budget that begins only
+// from until on is left out.
+func (in ViewInput) Lacking(budgets []domain.Budget, until time.Time) []string {
+	if in.HouseholdMethod == MethodFlex {
+		everyday, _ := in.EverydayBudget()
+		return everyday.NoRate
+	}
+	var codes []string
+	for _, budget := range OneByOne(budgets, in.HouseholdMethod) {
+		own, begun := in, false
+		if own.Period, begun = in.Period.For(budget, until); !begun {
+			continue
+		}
+		if view := EvaluateViewBudget(budget, own); view.Error != nil {
+			codes = append(codes, own.Unrated(view)...)
+		}
+	}
+	slices.Sort(codes)
+	return slices.Compact(codes)
+}
+
 // UnratedLeftover is Unrated for the periods whose leftover goes into the pool of the month in view, see
 // ViewBudget.PooledRollover.
 func (in ViewInput) UnratedLeftover(v ViewBudget) []string {

@@ -53,23 +53,14 @@ func (f *facts) budgetStatuses(start, end time.Time) (statuses []budgeting.Statu
 	if isToday && f.todayBudgetsDone {
 		return slices.Clone(f.todayBudgets), slices.Clone(f.todayUnavailable)
 	}
-	input := budgeting.ViewInput{
-		Ledger:       &f.everything,
-		Period:       budgeting.ResolveViewPeriod(start, end, f.now, f.prefs.WeekStartWeekday(), f.prefs.PayAnchor()),
-		Transactions: f.everything, Accounts: f.household, Categories: f.categories, Recurring: f.recurring,
-		Rates: f.rates, Base: f.rates.Base, PoolRollover: f.prefs.BudgetRolloverLeftover, HouseholdMethod: f.method, Everyday: f.everyday,
-	}
+	input := f.budgetInput(start, end)
 	if everyday, ok := input.EverydayBudget(); ok {
-		if isToday {
-			f.everydayNoRate = everyday.NoRate
-		}
 		if everyday.Valid {
 			statuses = append(statuses, everyday.Status)
 		} else {
 			unavailable = append(unavailable, budgeting.EverydayID)
 		}
 	}
-	var noRate []string
 	for _, budget := range budgeting.OneByOne(f.budgets, f.method) {
 		own, begun := input, false
 		if own.Period, begun = input.Period.For(budget, monthAfter(end)); !begun {
@@ -80,7 +71,7 @@ func (f *facts) budgetStatuses(start, end time.Time) (statuses []budgeting.Statu
 			view.Status.Budget.Name = f.categoryName(budget.CategoryID)
 		}
 		if view.Error != nil {
-			unavailable, noRate = append(unavailable, view.Status.Budget.Name), union(noRate, own.Unrated(view))
+			unavailable = append(unavailable, view.Status.Budget.Name)
 			continue
 		}
 		status := view.Status.Stands()
@@ -88,9 +79,18 @@ func (f *facts) budgetStatuses(start, end time.Time) (statuses []budgeting.Statu
 	}
 	if isToday {
 		f.todayBudgets, f.todayUnavailable, f.todayBudgetsDone = slices.Clone(statuses), slices.Clone(unavailable), true
-		f.todayNoRate = noRate
 	}
 	return statuses, unavailable
+}
+
+// budgetInput is what budgets are measured with over the period that holds the given days.
+func (f *facts) budgetInput(start, end time.Time) budgeting.ViewInput {
+	return budgeting.ViewInput{
+		Ledger:       &f.everything,
+		Period:       budgeting.ResolveViewPeriod(start, end, f.now, f.prefs.WeekStartWeekday(), f.prefs.PayAnchor()),
+		Transactions: f.everything, Accounts: f.household, Categories: f.categories, Recurring: f.recurring,
+		Rates: f.rates, Base: f.rates.Base, PoolRollover: f.prefs.BudgetRolloverLeftover, HouseholdMethod: f.method, Everyday: f.everyday,
+	}
 }
 
 // monthAfter returns the first day after the month of the last day before end.
@@ -173,10 +173,13 @@ func overspent(status budgeting.Status) int {
 // worked out.
 func (f *facts) budgetsWithoutRate() []string {
 	f.budgetStatuses(f.today, f.end)
-	if f.method == budgeting.MethodFlex {
-		return f.everydayNoRate
+	if len(f.todayUnavailable) == 0 && f.method != budgeting.MethodFlex {
+		return nil
 	}
-	return f.todayNoRate
+	if !f.noRateDone {
+		f.noRate, f.noRateDone = f.budgetInput(f.today, f.end).Lacking(f.budgets, monthAfter(f.end)), true
+	}
+	return f.noRate
 }
 
 // recent returns the latest transactions up to today, newest first.

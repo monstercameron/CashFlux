@@ -75,12 +75,11 @@ type facts struct {
 	todayBudgetsDone bool
 	todayBudgets     []budgeting.Status
 	todayUnavailable []string
-	// todayNoRate names the currencies that keep budgets of today without figures.
-	todayNoRate []string
-	// everyday is what the flex method allows, and everydayNoRate names the currencies without a rate in what
-	// was spent of it by today.
-	everyday       budgeting.FlexPlan
-	everydayNoRate []string
+	// noRate is what budgetsWithoutRate found.
+	noRateDone bool
+	noRate     []string
+	// everyday is what the flex method allows.
+	everyday budgeting.FlexPlan
 }
 
 // began returns the day of the oldest transaction that book is about, also when that lies before the

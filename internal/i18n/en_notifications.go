@@ -30,7 +30,7 @@ var notificationsKeys = Catalog{
 	"notify.arrivedTitle":        "Your paycheck arrived",
 	"notify.arrivedFrom":         "From %s",
 	"notify.cameAndWent":         "%s came in, %s went out",
-	"notify.missingRateBody":     "Without a rate for %s, some alerts about balances and spending can't be worked out.",
+	"notify.missingRateBody":     "Without a rate for %s, some totals and alerts can't be worked out.",
 	"notify.staleBodyNever":      "The balance hasn't been confirmed yet.",
 	"why.staleNever":             "Its balance was never confirmed.",
 	"why.billLeadNone":           "Alerts start on the day it is due.",

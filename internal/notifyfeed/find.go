@@ -3,8 +3,6 @@
 package notifyfeed
 
 import (
-	"maps"
-	"slices"
 	"strings"
 	"time"
 
@@ -16,7 +14,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/freshness"
 	"github.com/monstercameron/CashFlux/internal/i18n"
-	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/notify"
 	"github.com/monstercameron/CashFlux/internal/taskrecur"
@@ -47,7 +44,9 @@ type Input struct {
 	Budgets []budgeting.ViewBudget
 	// Bills is what has to be paid, by day: each bill that is behind once, by its first open due date,
 	// and what is due up to BillLead days from today.
-	Bills      []Bill
+	Bills []Bill
+	// Missing holds the currencies without an exchange rate that the household is asked for, as on Home.
+	Missing    []string
 	Windows    freshness.Windows
 	Rates      currency.Rates
 	WeekStart  time.Weekday
@@ -78,9 +77,6 @@ func BillLead(c notify.RuleConfig) int {
 type Found struct {
 	// Candidates is in a fixed order: by rule, then the newest first.
 	Candidates []notify.Candidate
-	// Missing holds the currencies without an exchange rate. Findings that need one are left out.
-	Missing []string
-
 	// ages holds how many days ago each payment happened that counts for something, by its id. A payment
 	// of a later day has an age below zero.
 	ages map[string]int
@@ -147,7 +143,6 @@ func Find(in Input) Found {
 	}
 	f.found.unjudged = make(map[string]bool)
 	f.age()
-	f.found.Missing = f.missing()
 	for _, rule := range []func(){
 		f.missingRates, f.staleBalances, f.billsDue, f.budgets, f.taskReminders, f.digest,
 		f.largeCharges, f.unusualCharges, f.backupDue, f.lowBalances, f.paychecks,
@@ -208,55 +203,8 @@ func (f *finder) add(c notify.Candidate) {
 	f.found.Candidates = append(f.found.Candidates, c)
 }
 
-// missing returns the currencies in use that cannot be converted.
-func (f *finder) missing() []string {
-	budgets := make([]domain.Budget, len(f.Budgets))
-	for i, b := range f.Budgets {
-		budgets[i] = b.Budget
-	}
-	return Missing(f.Now, f.Rates, f.Accounts, f.Transactions, budgets)
-}
-
-// Missing returns the currencies without an exchange rate that a total or an alert needs, by code: those of
-// accounts with money or a debt in them, of recent income and spending, and of budgets. An account that is
-// left out of net worth still has an alert for a low balance, so what it holds needs a rate, and what is
-// owed on it does not. now is in the household's time zone.
-func Missing(now time.Time, rates currency.Rates, accounts []domain.Account, transactions []domain.Transaction, budgets []domain.Budget) []string {
-	used := make(map[string]bool)
-	needs := func(code string) bool { return code != "" && !used[code] && !rates.Has(code) }
-	today := dateutil.DayStart(now)
-	since := today.AddDate(0, 0, -recentDays)
-	for i := range transactions {
-		txn := &transactions[i]
-		if txn.Amount.IsZero() || txn.IsTransfer() || !txn.CountsInReports() || !needs(txn.Amount.Currency) {
-			continue
-		}
-		if day := dateutil.DayStart(txn.Date); !day.Before(since) && !day.After(today) {
-			used[txn.Amount.Currency] = true
-		}
-	}
-	for _, b := range budgets {
-		if !b.Limit.IsZero() && needs(b.Limit.Currency) {
-			used[b.Limit.Currency] = true
-		}
-	}
-	unrated := slices.DeleteFunc(slices.Clone(accounts), func(a domain.Account) bool {
-		return a.Archived || !needs(a.Currency) || a.IsLiability() && !a.CountsInNetWorth()
-	})
-	if len(unrated) > 0 {
-		// An account whose amounts cannot be added up is not in balances. The Accounts page reports it.
-		balances, _ := ledger.BalancesThrough(unrated, transactions, now)
-		for _, a := range unrated {
-			if !balances[a.ID].IsZero() {
-				used[a.Currency] = true
-			}
-		}
-	}
-	return slices.Sorted(maps.Keys(used))
-}
-
 func (f *finder) missingRates() {
-	for _, code := range f.found.Missing {
+	for _, code := range f.Missing {
 		f.add(notify.Candidate{
 			RuleID: notify.RuleMissingRate, Occurrence: code, Severity: notify.SeverityWarning,
 			Title: say("notify.missingRateTitle", code), Body: say("notify.missingRateBody", code),

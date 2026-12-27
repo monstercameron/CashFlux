@@ -17,10 +17,10 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
+	"github.com/monstercameron/CashFlux/internal/kernelread/neededrates"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/notifyfeed"
 	"github.com/monstercameron/CashFlux/internal/smart"
 	"github.com/monstercameron/CashFlux/internal/smartengine"
 	"github.com/monstercameron/CashFlux/internal/txnclassify"
@@ -544,7 +544,10 @@ func (b *books) unchecked() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	needed := notifyfeed.Missing(b.now, b.Rates, b.Accounts, b.Transactions, nil)
+	needed, err := neededrates.Of(b.r, b.now)
+	if err != nil {
+		return nil, err
+	}
 	return slices.Compact(slices.Sorted(slices.Values(slices.Concat(flow.Out.NoRate, flow.In.NoRate, needed)))), nil
 }
 

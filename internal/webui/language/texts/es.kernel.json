@@ -406,7 +406,7 @@
 		"notify.everydayOverTitle": "El gasto diario supera su importe",
 		"notify.lowBody": "Por debajo de los %s que pusiste",
 		"notify.lowTitle": "%s está bajando",
-		"notify.missingRateBody": "Sin un tipo de cambio para %s, algunos avisos sobre saldos y gastos no se pueden calcular.",
+		"notify.missingRateBody": "Sin un tipo de cambio para %s, algunos totales y avisos no se pueden calcular.",
 		"notify.missingRateTitle": "Añade un tipo de cambio para %s",
 		"notify.oldBalanceTitle": "%s tiene un saldo antiguo",
 		"notify.overdrawnBody": "Su saldo está por debajo de cero",

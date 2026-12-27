@@ -5,6 +5,7 @@ package notifyfeed
 import (
 	"strings"
 
+	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/copytext"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -131,8 +132,8 @@ func (f *finder) paychecks() {
 	}
 }
 
-// lowBalances compares what each account holds today with the floor, which is an amount in the
-// base currency. An account below zero is overdrawn, which needs no exchange rate to say and is
+// lowBalances compares what each account with cash that counts holds today with the floor, which is an amount
+// in the base currency. An account below zero is overdrawn, which needs no exchange rate to say and is
 // more urgent.
 func (f *finder) lowBalances() {
 	floor := f.threshold(notify.RuleLowBalance)
@@ -149,11 +150,13 @@ func (f *finder) lowBalances() {
 		if !ok {
 			continue
 		}
+		// Only cash that counts can run low. Any account can be overdrawn, as Home says it.
+		floored := accountkind.Counts(a) && accountkind.Of(a, f.Now) == accountkind.Cash
 		inBase, ok := f.base(balance)
-		if !ok {
+		if floored && !ok {
 			f.found.unjudged[about(notify.RuleLowBalance, a.ID)] = true
 		}
-		if !balance.IsNegative() && (!ok || inBase.Amount >= floor) {
+		if !balance.IsNegative() && (!floored || !ok || inBase.Amount >= floor) {
 			continue
 		}
 		limit := f.amount(money.New(floor, f.Rates.Base))

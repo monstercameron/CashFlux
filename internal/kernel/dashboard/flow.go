@@ -10,12 +10,13 @@ import (
 	"github.com/monstercameron/CashFlux/internal/categorytree"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/neededrates"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-const cashFlowMonths = 4
+const cashFlowMonths = neededrates.Months
 
 // before returns the days from start up to, but without, end.
 func before(start, end time.Time) lookback.Period {

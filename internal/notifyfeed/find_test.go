@@ -199,16 +199,14 @@ func TestRules(t *testing.T) {
 // One amount without an exchange rate costs that amount's own alert and nothing else.
 func TestMissingRate(t *testing.T) {
 	found := Find(input(func(in *Input) {
+		in.Missing = []string{"CHF"}
 		in.Accounts = []domain.Account{checking(usd(100)), checking(money.New(100, "CHF"), func(a *domain.Account) { a.ID = "swiss" })}
 		in.Transactions = []domain.Transaction{
 			spent("sofa", "Sofas", day(time.March, 1), usd(-60000)), spent("watch", "Watches", day(time.March, 1), money.New(-900000, "CHF")),
 			spent("old", "Watches", day(time.January, 1), money.New(-900000, "SEK")),
 		}
 	}))
-	if want := []string{"CHF"}; !slices.Equal(found.Missing, want) {
-		t.Errorf("missing %v, want %v", found.Missing, want)
-	}
-	want := []string{"CHF: warning: Add an exchange rate for CHF / Without a rate for CHF, some alerts about balances and spending can't be worked out."}
+	want := []string{"CHF: warning: Add an exchange rate for CHF / Without a rate for CHF, some totals and alerts can't be worked out."}
 	if got := told(found, notify.RuleMissingRate); !slices.Equal(got, want) {
 		t.Errorf("got %q", got)
 	}
@@ -438,9 +436,6 @@ func TestABudgetAlertGoesWhileARateIsMissing(t *testing.T) {
 		in.Accounts = []domain.Account{checking(money.New(100, "CHF"))}
 		in.Budgets = []budgeting.ViewBudget{budget("settled", true), budget("francs", false), budget("partly", true, "CHF")}
 	}))
-	if len(found.Missing) == 0 {
-		t.Fatal("no rate is missing")
-	}
 	var items []Item
 	for _, id := range []string{"settled", "francs", "partly", "removed"} {
 		items = append(items, Item{ID: notify.DedupeKey(notify.RuleBudget, budgetAlert(id, budgeting.StateOver, "2026-03")), At: 1, Subject: id})

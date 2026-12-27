@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
+	"github.com/monstercameron/CashFlux/internal/kernelread/neededrates"
 	"github.com/monstercameron/CashFlux/internal/notify"
 	"github.com/monstercameron/CashFlux/internal/notifyfeed"
 	"github.com/monstercameron/CashFlux/internal/notifyhistory"
@@ -335,6 +336,9 @@ func findInput(r kernel.Reader, now time.Time) (notifyfeed.Input, error) {
 		return in, err
 	}
 	if in.Bills, err = billsAhead(r, now, view, notifyfeed.BillLead(in.Config)); err != nil {
+		return in, err
+	}
+	if in.Missing, err = neededrates.Of(r, now); err != nil {
 		return in, err
 	}
 	return in, backups(r, &in)

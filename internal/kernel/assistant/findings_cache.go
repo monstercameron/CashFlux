@@ -23,6 +23,7 @@ var findingsDeps = []string{
 	kernel.Categories.Table(),
 	kernel.Budgets.Table(),
 	kernel.Goals.Table(),
+	kernel.Earmarks.Table(),
 	kernel.PayeeAliases.Table(),
 	kernel.History.Table(),
 }

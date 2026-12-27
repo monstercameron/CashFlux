@@ -522,7 +522,7 @@ func TestARateIsAskedForOnlyWhereItIsNeeded(t *testing.T) {
 		t.Errorf("an empty account: asked for %v", got)
 	}
 
-	// What is left out of net worth can still run low, so only the alerts need to know what it is worth.
+	// Low balance is about cash that counts, so nobody needs to know what this is worth.
 	if _, err := env.host.Accounts.Add(env.ctx, accounts.Draft{
 		ID:      "a-chf",
 		Details: accountedit.Details{Name: "Left out", Type: domain.TypeSavings, Currency: "CHF", OwnerID: domain.GroupOwnerID, ExcludeNetWorth: true},
@@ -530,8 +530,8 @@ func TestARateIsAskedForOnlyWhereItIsNeeded(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := env.ratesAsked(), map[string][]string{"Notifications": {"CHF"}, "Settings": {"CHF"}}; !reflect.DeepEqual(got, want) {
-		t.Errorf("an account that is left out: asked for %v, want %v", got, want)
+	if got := env.ratesAsked(); len(got) != 0 {
+		t.Errorf("an account that is left out: asked for %v", got)
 	}
 }
 

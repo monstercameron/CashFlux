@@ -6686,6 +6686,7 @@
 		"web.settings.alert.limit": "Importe",
 		"web.settings.alert.missing-rate": "Faltan tipos de cambio",
 		"web.settings.alert.missingRate.do": "Añadir tipo de cambio",
+		"web.settings.alert.missingRate.other": "No hay tipo de cambio para {currency}, así que algunos totales no la incluyen.",
 		"web.settings.alert.oldRates.do": "Revisar tipos",
 		"web.settings.alert.rates.look": "Ver tipos",
 		"web.settings.alert.rhythm": "Con qué frecuencia",

@@ -19,6 +19,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/aibudget"
 	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
+	"github.com/monstercameron/CashFlux/internal/kernelread/neededrates"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
@@ -143,7 +144,11 @@ func (s service) Currencies(ctx context.Context) (Currencies, error) {
 		if err != nil {
 			return Currencies{}, err
 		}
-		return b.page(inUse), nil
+		needed, err := neededrates.Of(r, now)
+		if err != nil {
+			return Currencies{}, err
+		}
+		return b.page(inUse, needed), nil
 	})
 	if err != nil {
 		return Currencies{}, err
@@ -160,7 +165,8 @@ func (s service) Currencies(ctx context.Context) (Currencies, error) {
 	return out, nil
 }
 
-func (b book) page(inUse map[string][]domain.Account) Currencies {
+// page lists the currencies of accounts, those with a rate, and those that anything else needs a rate for.
+func (b book) page(inUse map[string][]domain.Account, needed []string) Currencies {
 	today := dateutil.DayStart(b.now)
 	out := Currencies{Today: today, Base: b.base}
 	listed := make(map[string]bool)
@@ -168,6 +174,9 @@ func (b book) page(inUse map[string][]domain.Account) Currencies {
 		listed[code] = true
 	}
 	for code := range b.rates {
+		listed[code] = true
+	}
+	for _, code := range needed {
 		listed[code] = true
 	}
 	for _, code := range b.unread() {
