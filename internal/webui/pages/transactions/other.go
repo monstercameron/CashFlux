@@ -32,6 +32,17 @@ func (p *ledger) pairing(ctx context.Context, open transactions.Counterparts) h.
 	for i, likely := range open.Likely {
 		rows[i] = p.likely(ctx, open.Ref, likely)
 	}
+	if len(rows) == 0 && len(open.Accounts) == 0 {
+		o := widgets.EmptyOpts{
+			Compact: true, HeadingLevel: 3,
+			Title: kit.Msg("web.transactions.other.noAccounts"),
+			Text:  kit.Msg("web.transactions.other.noAccountsText"),
+		}
+		if open.CanEdit {
+			o.Actions = []widgets.Action{{ID: "add-account", Label: kit.Msg("web.transactions.other.addAccount"), Variant: kit.Primary, Href: "/accounts?open=new"}}
+		}
+		return design.EmptyState(ctx, o)
+	}
 	id := kernel.NewID()
 	editor := func(ctx context.Context) h.Node {
 		return design.Editor(ctx, design.EditorOpts[landing]{

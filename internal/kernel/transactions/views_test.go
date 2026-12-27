@@ -232,6 +232,27 @@ func TestDetails(t *testing.T) {
 	}
 }
 
+func TestSingleAccountCannotTransfer(t *testing.T) {
+	f := kerneltest.New(t)
+	kerneltest.Seed(t, f, kernel.Accounts,
+		domain.Account{ID: "checking", Name: "Checking", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD"},
+	)
+	kerneltest.Seed(t, f, kernel.Categories,
+		domain.Category{ID: "food", Name: "Groceries", Kind: domain.KindExpense},
+	)
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{ID: "kroger", AccountID: "checking", Date: day(10), Payee: "Kroger", Amount: usd(-45_20), CategoryID: "food"},
+	)
+	api := transactions.New(f.Kernel)
+	d, err := api.Transaction(t.Context(), "kroger")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.CanTransfer {
+		t.Errorf("CanTransfer = true with only one account, want false")
+	}
+}
+
 // Every command needs somebody who may edit, saves all or nothing, and can be undone.
 func TestEveryCommand(t *testing.T) {
 	type command struct {

@@ -231,3 +231,18 @@ func TestTransferOnRealRecords(t *testing.T) {
 		t.Errorf("stored %+v", got)
 	}
 }
+
+func TestSingleAccountCannotTransferShowsEmptyState(t *testing.T) {
+	app := webuitest.New(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts,
+		domain.Account{ID: "checking", Name: "Checking", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD"},
+	)
+	kerneltest.Seed(t, app.Fixture, kernel.Categories,
+		domain.Category{ID: "food", Name: "Groceries", Kind: domain.KindExpense},
+	)
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "kroger", AccountID: "checking", Date: march(10), Payee: "Kroger", Amount: usd(-45_20), CategoryID: "food"},
+	)
+	s := real(t, app, "/transactions?transfer=kroger")
+	s.WaitFor("empty transfer state", has(s, "Add another account first", "Add account"))
+}

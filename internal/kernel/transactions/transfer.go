@@ -27,6 +27,16 @@ func (b *books) canPair(t domain.Transaction) bool {
 	return !paired && !t.IsBalanceCheckpoint() && !t.Amount.IsZero()
 }
 
+// hasOtherTransferAccount reports whether another active account can take the other side of a transfer.
+func (b *books) hasOtherTransferAccount(t domain.Transaction) bool {
+	for _, a := range b.account {
+		if a.ID != t.AccountID && transfer.CanReceive(a) {
+			return true
+		}
+	}
+	return false
+}
+
 func (s service) Counterparts(ctx context.Context, transactionID string) (Counterparts, error) {
 	return query(ctx, s, func(b *books) (Counterparts, error) {
 		t, err := b.one(transactionID)
