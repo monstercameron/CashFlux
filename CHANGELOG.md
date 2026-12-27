@@ -44,6 +44,7 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- The day a bill is next due after a payment is worked out in one place, also at the end of a month.
 - A budget that starts in the middle of a period counts that period in part: the amount from its first day on, and only what was spent from that day. Budgets, Home, Reports, the year plan, closing a month and the assistant all show the same figures.
 - Transactions and Studio open faster on a phone. With 3,000 transactions every page now opens in under a second on the phone that we measure with.
 - Combining two devices with a long history is much faster.
@@ -89,6 +90,10 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Insights and Automations in the Assistant, and Workflows and Pages in Studio, no longer flash "nothing here" when you open them, and stay as they were when you come back.
+- The note about the sample household no longer arrives late and pushes the buttons on Home down.
+- The tabs of Debt and Household stay in place when a page opens and when you change tabs.
+- The server no longer calls a suspended account active when the app asks about its plan.
 - Suggestions to adjust a budget use steps that fit the currency, such as whole yen.
 - Spreading savings over accounts in other currencies never adds more than was asked, and says so when a share is too small to add.
 - "Why is this over?" names bills paid by transfer when they are the reason.

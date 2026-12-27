@@ -4,6 +4,14 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: server, tests and things that move, second pass
+
+The server said that a suspended account was active in one of three places. One of today's speed fixes hid two lists
+from the check that decides when a kept answer is old; the lists are read where the check can see them again, and the
+tests of money to share, debts and health now notice when such a list goes missing. Server tests were added for
+billing, pairing, PayPal links and the address the assistant may call. On the pages, tabs moved by up to 379 pixels
+when Debt opened; they stand still now, measured at 1280 and 360 pixels.
+
 ## 2026-12-27: the rest of the budget faults the proofs found
 
 A budget of 100 dollars with a limit on what carries over offered 160 dollars after "20% less" and then saved 120: the
