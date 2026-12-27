@@ -514,6 +514,18 @@ func buildWorthCache(inUse []domain.Account, txns []domain.Transaction, rates cu
 	return out
 }
 
+// MeasureKeptFromTypical works out only the Kept (savings rate) measure from a precomputed
+// cashflow.TypicalMonth, matching MeasureKept without rescanning transactions.
+func MeasureKeptFromTypical(typical cashflow.TypicalMonth, rates currency.Rates, day time.Time) Measures {
+	day = dateutil.DayStart(day)
+	zero := money.Zero(rates.Base)
+	m := gauge{rates: rates, Measures: Measures{
+		Day: day, Typical: typical, Left: zero, Cash: zero, Payment: zero, Owed: zero, Limits: zero, Before: zero, Net: zero,
+	}}
+	m.measureKept()
+	return m.Measures
+}
+
 // MeasureKept works out only the Typical month and Kept (savings rate) measure, reusing the same
 // rule as MeasureOn without computing balances, budgets, cards, or net worth history.
 func MeasureKept(records Records, day time.Time, closed bool) Measures {

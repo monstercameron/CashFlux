@@ -133,7 +133,14 @@ func (b *book) sources(memberID string) ([]Source, error) {
 
 // next returns the step of Fix my finances that money goes to first.
 func (b *book) next(now time.Time) (*fixstep.Step, error) {
-	plan, err := fixstep.Read(b.r, now)
+	typical := b.Month
+	plan, err := fixstep.ReadFrom(b.r, now, fixstep.Shared{
+		HasLists:     true,
+		Accounts:     b.Accounts,
+		Transactions: b.Transactions,
+		Goals:        b.All,
+		Typical:      &typical,
+	})
 	if err != nil {
 		return nil, err
 	}
