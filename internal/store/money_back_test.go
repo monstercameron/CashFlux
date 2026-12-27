@@ -110,3 +110,40 @@ func TestMoneyBackJSONAndCSVRoundTrip(t *testing.T) {
 		t.Fatalf("legacy CSV unexpectedly set MoneyBack=true")
 	}
 }
+
+// A copy from an older version can have money back under income. Reading it takes the category off and
+// remembers it. Reading it once more changes nothing, and neither the copy nor what is right is touched.
+func TestReadingACopyTakesIncomeOffMoneyBack(t *testing.T) {
+	usd := func(n int64) money.Money { return money.New(n, "USD") }
+	payment := func(id, category string, back bool, lines ...domain.CategorySplit) domain.Transaction {
+		return domain.Transaction{ID: id, AccountID: "chk", Date: time.Date(2026, 3, 15, 0, 0, 0, 0, time.UTC), Payee: id, Desc: id, Amount: usd(100), CategoryID: category, MoneyBack: back, Splits: lines}
+	}
+	ds := Dataset{SchemaVersion: SchemaVersion,
+		Accounts:   []domain.Account{{ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD"}},
+		Categories: []domain.Category{{ID: "shop", Name: "Shopping", Kind: domain.KindExpense}, {ID: "sal", Name: "Salary", Kind: domain.KindIncome}},
+		Transactions: []domain.Transaction{
+			payment("a", "sal", true), payment("b", "shop", true), payment("c", "sal", false),
+			payment("d", "", true, domain.CategorySplit{CategoryID: "sal", Amount: usd(60)}, domain.CategorySplit{CategoryID: "shop", Amount: usd(40)}),
+		}}
+	raw, err := Export(ds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Import(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, b, c, d := got.Transactions[0], got.Transactions[1], got.Transactions[2], got.Transactions[3]; a.CategoryID != "" || b.CategoryID != "shop" || c.CategoryID != "sal" ||
+		d.Splits[0].CategoryID != "" || d.Splits[1].CategoryID != "shop" {
+		t.Errorf("read: %+v", got.Transactions)
+	}
+	if len(got.KV) != 2 || got.KV["cashflux:money-back:a"] != `{"category":"sal"}` || got.KV["cashflux:money-back:d"] != `{"lines":["sal",""]}` {
+		t.Errorf("remembered: %q", got.KV)
+	}
+	if ds.Transactions[0].CategoryID != "sal" || ds.Transactions[3].Splits[0].CategoryID != "sal" {
+		t.Errorf("the copy itself changed: %+v", ds.Transactions)
+	}
+	if _, changed := MendMoneyBack(got); len(changed) != 0 {
+		t.Errorf("a second time changes %q", changed)
+	}
+}
