@@ -295,7 +295,7 @@ func (p *planner) add(row planRow, needs needInfo, covers map[string]bool, probl
 		}
 		row.Kept, row.Amount = true, kept
 	}
-	row.CanTakeRest = !row.Running && len(row.Missing) == 0 && row.Period == Monthly && code == p.base
+	row.CanTakeRest = !row.Running && len(row.Missing) == 0 && row.Period == Monthly && code == p.base && budgeting.ActiveOn(row.budget, p.month)
 	p.rows = append(p.rows, row)
 	return nil
 }
@@ -314,10 +314,13 @@ func (p *planner) perMonth(b domain.Budget, amount money.Money) (int64, error) {
 }
 
 // within returns the highest amount of a budget that is no more than a monthly one in the base
-// currency.
+// currency, accounting for cadence, exchange rate, and mid-month EffectiveFrom proration.
 func (p *planner) within(row planRow, monthly int64) (money.Money, error) {
 	b := row.budget
 	out := money.Zero(b.Limit.Currency)
+	if monthly <= 0 {
+		return out, nil
+	}
 	own, err := p.rates.Convert(money.New(monthly, p.base), b.Limit.Currency)
 	if err != nil {
 		return out, err
@@ -325,13 +328,39 @@ func (p *planner) within(row planRow, monthly int64) (money.Money, error) {
 	if own, err = budgeting.PeriodEquivalent(own, domain.PeriodMonthly, b.Period); err != nil {
 		return out, err
 	}
-	// Both steps rounded to the nearest unit, so the amount can be a few units too high.
-	for ; own.IsPositive(); own.Amount-- {
-		if got, err := p.rowMonthlyWith(row, own); err != nil || got <= monthly {
-			return own, err
+	if activeStart, active := budgeting.ActiveRange(b, p.month, p.to); active && activeStart.After(p.month) {
+		monthDays := int64(dateutil.DaysBetween(p.month, p.to))
+		activeDays := int64(dateutil.DaysBetween(activeStart, p.to))
+		if activeDays > 0 && monthDays > activeDays {
+			if scaled, err := money.MulDiv(own.Amount, monthDays, activeDays, money.RoundHalfAwayFromZero); err == nil && scaled <= money.MaxMinor {
+				own.Amount = scaled
+			} else {
+				own.Amount = money.MaxMinor
+			}
 		}
 	}
-	return out, nil
+	got, err := p.rowMonthlyWith(row, own)
+	if err != nil {
+		return out, err
+	}
+	if got <= monthly {
+		return own, nil
+	}
+	// Binary search [0, own) for the largest amount whose monthly contribution is <= monthly.
+	lo, hi := int64(0), own.Amount
+	for lo+1 < hi {
+		mid := lo + (hi-lo)/2
+		mGot, err := p.rowMonthlyWith(row, money.New(mid, own.Currency))
+		if err != nil {
+			return out, err
+		}
+		if mGot <= monthly {
+			lo = mid
+		} else {
+			hi = mid
+		}
+	}
+	return money.New(lo, own.Currency), nil
 }
 
 // share gives a monthly total in the base currency to rows by weight. Together they get the total to
@@ -346,7 +375,7 @@ func (p *planner) share(total int64, rows []*planRow, weights []int64, shrink bo
 	var exactWeights []int64
 	var used, weight int64
 	for i, row := range rows {
-		if row.budget.Period == domain.PeriodMonthly && row.budget.Limit.Currency == p.base {
+		if row.budget.Period == domain.PeriodMonthly && row.budget.Limit.Currency == p.base && budgeting.ActiveOn(row.budget, p.month) {
 			exact, exactWeights, weight = append(exact, row), append(exactWeights, weights[i]), weight+weights[i]
 			continue
 		}
@@ -517,7 +546,11 @@ func (p *planner) propose(r kernel.Reader) (Proposal, error) {
 		if err := p.giveRest(last, out.Income, total, len(missing) == 0); err != nil {
 			return fail(err)
 		}
-		if total, err = money.Add(total, last.Amount.Amount); err != nil {
+		lastMonthly, err := p.rowMonthly(*last)
+		if err != nil {
+			return fail(err)
+		}
+		if total, err = money.Add(total, lastMonthly); err != nil {
 			return fail(err)
 		}
 	}
