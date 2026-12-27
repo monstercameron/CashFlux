@@ -33,8 +33,11 @@ func TestRoomForMessages(t *testing.T) {
 	if got := messageRoom(0, 0, 217); !strings.Contains(got, "--bar-height:calc(217.0px + var(--fw-border-width))") {
 		t.Errorf("a header of two lines: %q", got)
 	}
-	if got := chromeVars(0, 0, 0, 312.5); !strings.Contains(got, "--bar-end:312.5px") {
+	if got := chromeVars(0, 0, 0, 312.5, 0); !strings.Contains(got, "--bar-end:312.5px") {
 		t.Errorf("bar end width missing: %q", got)
+	}
+	if got := chromeVars(0, 0, 0, 0, 112); !strings.Contains(got, "--bottom-bar-height:112.0px") {
+		t.Errorf("bottom bar height missing: %q", got)
 	}
 }
 
@@ -44,7 +47,7 @@ func TestMessageRulesKeepButtonsClear(t *testing.T) {
 		`[data-page]:not(:has([data-dock][data-pinned="true"])){padding-block-end:max(var(--fw-space-lg),var(--message-room,0px))`,
 		`[data-dock][data-pinned="true"]{margin-block-start:var(--message-room,0px)`,
 		`scroll-padding-bottom:var(--message-room,0px)`,
-		`scroll-padding-bottom:calc(var(--w-bottom-bar-space,0rem)+max(var(--fw-space-sm),var(--message-room,0px)))`,
+		`scroll-padding-bottom:calc(max(var(--w-bottom-bar-space,0rem),var(--bottom-bar-height,0px))+max(var(--fw-space-sm),var(--message-room,0px)))`,
 		`:not([data-dock]*){scroll-margin-bottom:calc(var(--dock,0px)+3*var(--fw-space-sm)+var(--fw-space-xs)+var(--message-room,0px))`,
 		`[data-toast-width][data-flow="true"]{position:relative`,
 		`[data-toast-width]:not([data-flow="true"])[data-tone]{max-block-size:min(40vh,16rem);overflow-y:auto`,
@@ -55,6 +58,10 @@ func TestMessageRulesKeepButtonsClear(t *testing.T) {
 		if !strings.Contains(rendered, want) {
 			t.Errorf("missing rule %s in:\n%s", want, rendered)
 		}
+	}
+	dockCSS := strings.ReplaceAll(css.RenderGlobalCSS(dockRules()), " ", "")
+	if want := `scroll-padding-bottom:calc(max(var(--w-bottom-bar-space,0rem),var(--bottom-bar-height,0px))+var(--fw-space-sm))`; !strings.Contains(dockCSS, want) {
+		t.Errorf("missing dock bottom-bar scroll-padding rule %s in:\n%s", want, dockCSS)
 	}
 }
 

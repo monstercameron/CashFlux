@@ -20,7 +20,7 @@ func Messages(ctx context.Context) h.Node {
 	r := Use(ctx)
 	return h.Fragment(
 		h.Style(h.Text(func(t *rx.Track) string {
-			return chromeVars(r.Toasts.height.Get(t), r.dock.Get(t), r.bar.Get(t), r.barEnd.Get(t))
+			return chromeVars(r.Toasts.height.Get(t), r.dock.Get(t), r.bar.Get(t), r.barEnd.Get(t), r.bottom.Get(t))
 		})),
 		r.Toasts.Node(ctx))
 }
@@ -28,10 +28,10 @@ func Messages(ctx context.Context) h.Node {
 // messageRoom tells the document how high the messages, the inside of the dock and the header are. The messages lie in
 // another branch of the document than what makes room for them, so only its root can hold these numbers.
 func messageRoom(message, dock, bar float64) string {
-	return chromeVars(message, dock, bar, 0)
+	return chromeVars(message, dock, bar, 0, 0)
 }
 
-func chromeVars(message, dock, bar, barEnd float64) string {
+func chromeVars(message, dock, bar, barEnd, bottom float64) string {
 	var rules []css.GlobalRule
 	say := func(name string, height float64, around string) {
 		if height > 0 {
@@ -45,6 +45,10 @@ func chromeVars(message, dock, bar, barEnd float64) string {
 	if barEnd > 0 {
 		px := strconv.FormatFloat(barEnd, 'f', 1, 64) + "px"
 		rules = append(rules, css.Global(css.LayerBase, ":root", css.Decls("--bar-end: "+px)))
+	}
+	if bottom > 0 {
+		px := strconv.FormatFloat(bottom, 'f', 1, 64) + "px"
+		rules = append(rules, css.Global(css.LayerBase, ":root", css.Decls("--bottom-bar-height: "+px)))
 	}
 	return css.RenderGlobalCSS(rules)
 }
@@ -83,7 +87,7 @@ func messageRules() []css.GlobalRule {
 		css.Global(css.LayerWhen, pinned, css.Decls("margin-block-start: var(--message-room, 0px)")),
 		// Keep what takes the focus or is scrolled into view clear of a message.
 		css.Global(css.LayerWhen, ":is("+drawer+", "+viewer+", "+middle+")", css.Decls("scroll-padding-bottom: var(--message-room, 0px)")),
-		css.Global(css.LayerWhen, `:root:not(:has(`+pinned+`, `+flow+`))`, css.Decls("scroll-padding-bottom: calc(var(--w-bottom-bar-space, 0rem) + max(var(--fw-space-sm), var(--message-room, 0px)))")),
+		css.Global(css.LayerWhen, `:root:not(:has(`+pinned+`, `+flow+`))`, css.Decls("scroll-padding-bottom: calc("+bottomBarRoom+" + max(var(--fw-space-sm), var(--message-room, 0px)))")),
 		css.Global(css.LayerWhen, `[data-page]:has(`+pinned+`) :is(a, button, input, select, textarea, summary, [tabindex]):not([data-dock] *)`, css.Decls("scroll-margin-bottom: calc(var(--dock, 0px) + 3 * var(--fw-space-sm) + var(--fw-space-xs) + var(--message-room, 0px))")),
 		css.Global(css.LayerWhen, `:root [data-page] > `+pinned+` :is(a, button)`, css.Decls("scroll-margin-bottom: 0")),
 		css.Global(css.LayerWhen, `:root:not(:has(`+modal+`, `+pinned+`)) `+flow, css.Decls("position: relative; inset: auto; width: auto; max-width: none; margin-block-start: calc(-1 * var(--w-bottom-bar-space, 0rem)); padding-inline: var(--fw-space-md); padding-block-end: calc(var(--w-bottom-bar-space, 0rem) + var(--fw-space-md)); box-sizing: border-box")),

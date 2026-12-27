@@ -51,7 +51,10 @@ var (
 )
 
 // barHeight is how high the header is. With large text it takes two lines on a phone.
-const barHeight = "var(--bar-height, var(--fw-size-bar))"
+const (
+	barHeight     = "var(--bar-height, var(--fw-size-bar))"
+	bottomBarRoom = "max(var(--w-bottom-bar-space, 0rem), var(--bottom-bar-height, 0px))"
+)
 
 // BarHeight measures the header of the app, so that nothing scrolls to a place behind it.
 func BarHeight(ctx context.Context) h.Item { return heightOf(Use(ctx).bar) }
@@ -73,13 +76,19 @@ func BarEndWidth(ctx context.Context) h.Item {
 	})
 }
 
-// BottomBarHeight measures the bottom bar on a phone, so that a pinned dock knows how much room is left.
+// BottomBarHeight measures the bottom bar on a phone, so that a pinned dock and :root
+// scroll-padding-bottom know how much room is left.
 func BottomBarHeight(ctx context.Context) h.Item {
 	bottom := Use(ctx).bottom
 	return h.OnMount(func(ctx context.Context, el *h.ElRef) {
 		size := observers.ElementSize(ctx, el)
+		rx.OnCleanup(ctx, func() { bottom.Set(0) })
 		rx.WatchSync(ctx, func(t *rx.Track) {
-			bottom.Set(size(t).Height)
+			now := size(t).Height
+			if rect := el.BoundingRect().Height; rect > 0 {
+				now = rect
+			}
+			bottom.Set(now)
 		})
 	})
 }
@@ -118,7 +127,7 @@ func dockRules() []css.GlobalRule {
 		// Widgets keeps this room itself for what a link jumps to and for the fields of a form. In a page
 		// that would be twice the room. A drawer scrolls by itself, so its fields keep theirs.
 		css.Global(css.LayerWhen, `[data-page] :is(:target, [data-span]):not([role="dialog"] *)`, css.Decls("scroll-margin-top: 0")),
-		css.GlobalMedia(css.LayerBase, ds.BelowMD, ":root", css.Decls("scroll-padding-bottom: calc(var(--w-bottom-bar-space, 0rem) + var(--fw-space-sm))")),
+		css.GlobalMedia(css.LayerBase, ds.BelowMD, ":root", css.Decls("scroll-padding-bottom: calc("+bottomBarRoom+" + var(--fw-space-sm))")),
 		css.Global(css.LayerWhen, `[data-page]:has(`+pinned+`) :is(a, button, input, select, textarea, summary, [tabindex])`, css.Decls("scroll-margin-bottom: calc(var(--dock, 0px) + 2 * var(--fw-space-sm) + var(--fw-space-xs))")),
 		css.Global(css.LayerWhen, `[data-page] > `+pinned+` :is(a, button)`, css.Decls("scroll-margin-bottom: 0")),
 		css.Global(css.LayerWhen, `[data-dock] :is(button, a)`, css.Decls("min-inline-size: 0; max-inline-size: 100%; box-sizing: border-box; white-space: normal; overflow-wrap: normal; word-break: normal; text-align: center; padding-inline: min(var(--fw-space-md), 4vw)")),
