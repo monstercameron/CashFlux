@@ -34,7 +34,7 @@ var studioKernelKeys = Catalog{
 	"studio.problem.nameTaken": "Another figure has this name. Choose a different one.",
 	"studio.problem.builtIn":   "This figure belongs to CashFlux and can't be changed. Make your own from it.",
 	// %d = how many tiles, workflows, pages and figures use it.
-	"studio.problem.used": "This figure is still in use in %d places. Take it out there first.",
+	"studio.problem.used": "Places that still use this figure: %d. Take it out there first.",
 
 	"studio.below.daily": "a day until the end of the month",
 	"studio.below.kept":  "of {{income}}",

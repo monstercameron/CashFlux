@@ -967,7 +967,7 @@
 		"studio.problem.title": "Ponle un título.",
 		"studio.problem.titleLong": "Usa como máximo 60 caracteres.",
 		"studio.problem.unknown": "No hay ninguna cifra llamada «%s». Elige una de la lista.",
-		"studio.problem.used": "Esta cifra todavía se usa en %d sitios. Quítala primero de ahí.",
+		"studio.problem.used": "Sitios que todavía usan esta cifra: %d. Quítala primero de ahí.",
 		"studio.problem.width": "Solo una cifra sola y sin objetivo puede ser tan pequeña. Elige un tamaño más ancho.",
 		"studio.problem.zero": "Ahora mismo divide entre cero, así que no hay nada que mostrar.",
 		"tasks.budgetOverLimit": "Presupuesto superado: %s",
