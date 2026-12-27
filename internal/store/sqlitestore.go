@@ -3,6 +3,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -34,6 +35,7 @@ type SQLiteStore struct {
 	auditIndexChecked    bool
 	setupMu              sync.Mutex // guards the three Ready fields after NewMemory
 	unitsFollower        atomic.Pointer[func(currency.Units)]
+	known                knownCursor // guarded by holding the connection, see reading
 
 	commitsMu sync.Mutex
 	commits   []commitRange // of CommitAt, oldest first, until PruneChanges
@@ -256,7 +258,7 @@ func (s *SQLiteStore) loadPreparedRowsAt(ds Dataset, atCursor bool, base uint64)
 	defer func() { _ = tx.Rollback() }()
 	// The triggers journal every write to every table, so a journal that never moved proves that
 	// there is nothing to clear.
-	cursor, err := changeCursor(tx)
+	cursor, err := changeCursor(context.Background(), tx)
 	if err != nil {
 		return 0, err
 	}
@@ -266,7 +268,7 @@ func (s *SQLiteStore) loadPreparedRowsAt(ds Dataset, atCursor bool, base uint64)
 	if err := s.writeDatasetRows(tx, ds, cursor == 0); err != nil {
 		return 0, err
 	}
-	after, err := changeCursor(tx)
+	after, err := changeCursor(context.Background(), tx)
 	if err != nil {
 		return 0, err
 	}
