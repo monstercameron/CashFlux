@@ -35,6 +35,9 @@ func findingsCacheKey(now time.Time) string {
 
 func cachedFindings(r kernel.Reader, now time.Time) (found, error) {
 	return kernel.Cached(r, "assistant.findings", findingsCacheKey(now), findingsDeps, cloneFound, func() (found, error) {
+		if err := kernel.Turn(r); err != nil {
+			return found{}, err
+		}
 		b, err := readPageBooks(r, now)
 		if err != nil {
 			return found{}, err

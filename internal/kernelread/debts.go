@@ -176,7 +176,7 @@ func (d *Debts) Rows(accountID string) []domain.Transaction {
 		for i := range d.transactions {
 			row := &d.transactions[i]
 			idx[row.AccountID] = append(idx[row.AccountID], i)
-			if row.BillAccountID != row.AccountID {
+			if row.BillAccountID != "" && row.BillAccountID != row.AccountID {
 				idx[row.BillAccountID] = append(idx[row.BillAccountID], i)
 			}
 		}

@@ -23,7 +23,6 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/assistant"
-	"github.com/monstercameron/CashFlux/internal/stopgap"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
@@ -118,7 +117,7 @@ func (p *page) load(ctx context.Context) {
 	})
 	if canSplit {
 		asked := rx.New(false)
-		stopgap.AfterFirstPaint(ctx, func() {
+		rx.AfterCommit(ctx, func() {
 			if ctx.Err() == nil {
 				asked.Set(true)
 			}

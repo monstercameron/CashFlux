@@ -3,10 +3,12 @@
 package smartengine
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // mtxn builds an expense transaction with a payee and date.
@@ -138,5 +140,35 @@ func TestT20LearnedAliasUnifies(t *testing.T) {
 	got := t20NewSubscription(in)
 	if len(got) != 1 {
 		t.Fatalf("learned alias should unify the two charges, got %d", len(got))
+	}
+}
+
+func TestNewSubscriptionsLargeHouseholdLowAllocs(t *testing.T) {
+	in := baseInput()
+	txns := make([]domain.Transaction, 0, 3004)
+	for i := range 3000 {
+		txns = append(txns, mtxn(fmt.Sprintf("tx-%04d", i), fmt.Sprintf("Shop %d", i%40), in.Now.AddDate(0, 0, -(i+1)), int64(-1500-(i*17)%4000)))
+	}
+	// Out-of-order new subscription in mixed currency plus an established merchant.
+	txns = append(txns,
+		domain.Transaction{ID: "sub-2", AccountID: "a", Date: day(2026, 6, 12), Amount: money.New(-1500, "USD"), Payee: "CloudBox"},
+		domain.Transaction{ID: "sub-1", AccountID: "a", Date: day(2026, 5, 13), Amount: money.New(-1499, "USD"), Payee: "CloudBox"},
+		mtxn("t19-1", "BrandNewCafe", day(2026, 6, 10), -825),
+		mtxn("t19-2", "BrandNewCafe", day(2026, 6, 14), -900),
+	)
+	in.Transactions = txns
+	subs := NewSubscriptions(in)
+	if len(subs) != 1 || subs[0].Key != "cloudbox" || subs[0].LastTxnID != "sub-2" || !subs[0].First.Equal(day(2026, 5, 13)) {
+		t.Fatalf("unexpected NewSubscriptions: %+v", subs)
+	}
+	t19 := t19NewMerchant(in)
+	if len(t19) != 1 || t19[0].Key != "SMART-T19:brandnewcafe" || t19[0].Amount.Amount != 825 {
+		t.Fatalf("unexpected t19NewMerchant: %+v", t19)
+	}
+	allocs := testing.AllocsPerRun(5, func() {
+		_ = NewSubscriptions(in)
+	})
+	if allocs > 250 {
+		t.Fatalf("NewSubscriptions allocated %.0f objects on 3,000 txns, want <= 250", allocs)
 	}
 }
