@@ -262,14 +262,11 @@ func snapshotAccountBalances(ctx context.Context, k *kernel.Kernel, today time.T
 	return out, got.txns, nil
 }
 
-// checkBalancesAndTransfers verifies:
-//  1. internal/integrity.Run produces zero warning-severity findings.
-//  2. Every account's reported Accounts.Balance equals opening + sum(entries <= today).
-//  3. Every transaction matches its account's currency and belongs to an existing account.
-//  4. Every transfer group has exactly 2 legs on 2 distinct accounts, pointing at each other,
-//     going in opposite directions, and summing to 0 when in the same currency.
-func checkBalancesAndTransfers(ctx context.Context, h *apphost.Host, today time.Time) error {
-	books, err := kernel.Query(ctx, h.Kernel, func(r kernel.Reader) (integrity.Input, error) {
+// checkIntegrity runs internal/integrity.Run over the whole household and fails on any
+// warning-severity finding (including transfer-extras, split-category, category-direction,
+// and money-back-category).
+func checkIntegrity(ctx context.Context, k *kernel.Kernel, today time.Time) error {
+	books, err := kernel.Query(ctx, k, func(r kernel.Reader) (integrity.Input, error) {
 		return kernelread.Books(r, today)
 	})
 	if err != nil {
@@ -279,6 +276,19 @@ func checkBalancesAndTransfers(ctx context.Context, h *apphost.Host, today time.
 		if finding.Severity == integrity.SevWarning {
 			return fmt.Errorf("integrity warning: %v", finding)
 		}
+	}
+	return nil
+}
+
+// checkBalancesAndTransfers verifies:
+//  1. internal/integrity.Run produces zero warning-severity findings.
+//  2. Every account's reported Accounts.Balance equals opening + sum(entries <= today).
+//  3. Every transaction matches its account's currency and belongs to an existing account.
+//  4. Every transfer group has exactly 2 legs on 2 distinct accounts, pointing at each other,
+//     going in opposite directions, and summing to 0 when in the same currency.
+func checkBalancesAndTransfers(ctx context.Context, h *apphost.Host, today time.Time) error {
+	if err := checkIntegrity(ctx, h.Kernel, today); err != nil {
+		return err
 	}
 
 	bals, txns, err := snapshotAccountBalances(ctx, h.Kernel, today)
@@ -539,7 +549,7 @@ func checkSaveLoadRoundTrip(ctx context.Context, app *appstate.App, h *apphost.H
 	if err != nil {
 		return fmt.Errorf("save/load: dump json app: %w", err)
 	}
-	if diff := diffStorageNormalized(origDump, jsonDump); diff != "" {
+	if diff := diffStorageNormalized(origDump, jsonDump, true); diff != "" {
 		return fmt.Errorf("save/load (JSON): loaded household differs from saved:\n%s", diff)
 	}
 	jsonHome, err := jsonHost.Dashboard.Page(ctx, dashboard.View{})
@@ -579,7 +589,7 @@ func checkSaveLoadRoundTrip(ctx context.Context, app *appstate.App, h *apphost.H
 	if err != nil {
 		return fmt.Errorf("save/load: dump sqlite app: %w", err)
 	}
-	if diff := diffStorageNormalized(origDump, sqlDump); diff != "" {
+	if diff := diffStorageNormalized(origDump, sqlDump, true); diff != "" {
 		return fmt.Errorf("save/load (SQLite): loaded household differs from saved:\n%s", diff)
 	}
 	sqlHome, err := sqlHost.Dashboard.Page(ctx, dashboard.View{})
@@ -594,8 +604,9 @@ func checkSaveLoadRoundTrip(ctx context.Context, app *appstate.App, h *apphost.H
 
 // diffStorageNormalized compares two storage snapshots by canonicalized JSON per record
 // (ignoring insignificant JSON whitespace differences across export/import, while catching
-// any dropped/altered record, table, or field).
-func diffStorageNormalized(a, b storageSnapshot) string {
+// any dropped/altered record, table, or field). When omitDevice is true (JSON backup round-trip),
+// device-local keys excluded by appstate.OfDevice are skipped.
+func diffStorageNormalized(a, b storageSnapshot, omitDevice bool) string {
 	if bytes.Equal(a.raw, b.raw) {
 		return ""
 	}
@@ -607,6 +618,9 @@ func diffStorageNormalized(a, b storageSnapshot) string {
 			}
 			m := make(map[string]string, len(td.records))
 			for _, r := range td.records {
+				if omitDevice && (td.name == "appkv" || td.name == "settingskv") && appstate.OfDevice(r.ID) {
+					continue
+				}
 				val := canonicalJSON(r.Data)
 				// A brand-new empty DB has no settings[app] row until SQLiteStore.Load inserts
 				// the zero-value settings struct ({"baseCurrency":""}); both decode identically.

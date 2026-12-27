@@ -443,6 +443,9 @@ func (h *loanHome) check() {
 			h.list(), slices.Collect(maps.Keys(h.marked)), h.day)
 	}
 	today := h.now.Truncate(24 * time.Hour)
+	if err := checkIntegrity(h.t.Context(), h.h.Kernel, today); err != nil {
+		fail("%v", err)
+	}
 	to := today.AddDate(0, 0, 40)
 	want := map[string]int64{}
 	left, late := h.left(to), 0

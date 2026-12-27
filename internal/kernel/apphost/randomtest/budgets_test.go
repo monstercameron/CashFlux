@@ -204,6 +204,9 @@ func (h *randomHome) pages() []budgets.Page {
 
 // check holds all answers against the list of payments and against each other.
 func (h *randomHome) check() {
+	if err := checkIntegrity(h.t.Context(), h.f.Kernel, randomToday); err != nil {
+		h.t.Fatalf("seed %d after %s: %v", h.seed, h.last, err)
+	}
 	pages := h.pages()
 	for i, p := range pages {
 		month := p.From.Format("January, ")

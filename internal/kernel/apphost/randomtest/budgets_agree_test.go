@@ -228,6 +228,9 @@ func (h *mixedHome) same(what string, got money.Money, want int64) {
 }
 
 func (h *mixedHome) check(seen map[string]int) {
+	if err := checkIntegrity(h.t.Context(), h.f.Kernel, h.f.Today()); err != nil {
+		h.fail("%v", err)
+	}
 	api := budgets.New(h.f.Kernel)
 	for month := range 4 {
 		page, err := api.Page(h.t.Context(), budgets.View{From: monthOf(month), To: monthOf(month+1).AddDate(0, 0, -1)})
