@@ -6,6 +6,7 @@ package design
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 
 	"github.com/monstercameron/GoWebFrameWerks/app"
@@ -18,25 +19,23 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 )
 
-func wireTestFocus(t *testing.T, dom *testkit.TestDOM, inToast *bool) {
+func wireTestFocus(t *testing.T, dom *testkit.TestDOM, inToast *atomic.Bool) {
 	t.Helper()
-	prevHolds, prevHas, prevLost := holdsFocus, hasFocus, focusLost
-	t.Cleanup(func() {
-		holdsFocus, hasFocus, focusLost = prevHolds, prevHas, prevLost
+	before := focusProbed.Load()
+	t.Cleanup(func() { focusProbed.Store(before) })
+	focusProbed.Store(&focusProbe{
+		holds: func(el *h.ElRef) bool {
+			if dom.FocusedID() != "" {
+				return el != nil && el.IsConnected() && el.Find("#"+dom.FocusedID()).IsConnected()
+			}
+			return inToast.Load() && el != nil && el.IsConnected() && el.Closest("[data-toast-width]").IsConnected()
+		},
+		has: func(el *h.ElRef) bool {
+			id := dom.FocusedID()
+			return id != "" && el != nil && el.IsConnected() && el.Closest("#"+id).IsConnected()
+		},
+		lost: func(*h.ElRef) bool { return dom.FocusedID() == "" && !inToast.Load() },
 	})
-	holdsFocus = func(el *h.ElRef) bool {
-		if dom.FocusedID() != "" {
-			return el != nil && el.IsConnected() && el.Find("#"+dom.FocusedID()).IsConnected()
-		}
-		return *inToast && el != nil && el.IsConnected() && el.Closest("[data-toast-width]").IsConnected()
-	}
-	hasFocus = func(el *h.ElRef) bool {
-		id := dom.FocusedID()
-		return id != "" && el != nil && el.IsConnected() && el.Closest("#"+id).IsConnected()
-	}
-	focusLost = func(*h.ElRef) bool {
-		return dom.FocusedID() == "" && !*inToast
-	}
 }
 
 // TestDismissButtonReturnsFocusWithMotionOn pins R7-specialist-6-2: closing a message via its ×
@@ -64,7 +63,7 @@ func TestDismissButtonReturnsFocusWithMotionOn(t *testing.T) {
 	started.Set(true)
 	env.Flush()
 
-	inToast := false
+	var inToast atomic.Bool
 	wireTestFocus(t, dom, &inToast)
 
 	btnRef.Focus()
@@ -78,7 +77,7 @@ func TestDismissButtonReturnsFocusWithMotionOn(t *testing.T) {
 		t.Fatalf("dismiss button not found in toast region")
 	}
 	handles[0].Focus()
-	inToast = true
+	inToast.Store(true)
 	env.Flush()
 	if got := dom.FocusedID(); got == "origin-btn" {
 		t.Fatalf("expected focus to leave origin-btn onto × button")
@@ -115,7 +114,7 @@ func TestEscapeOnFocusedMessageDismissesAndReturnsFocus(t *testing.T) {
 	started.Set(true)
 	env.Flush()
 
-	inToast := false
+	var inToast atomic.Bool
 	wireTestFocus(t, dom, &inToast)
 
 	btnRef.Focus()
@@ -134,7 +133,7 @@ func TestEscapeOnFocusedMessageDismissesAndReturnsFocus(t *testing.T) {
 		t.Fatal("toast button not found")
 	}
 	handles[0].Focus()
-	inToast = true
+	inToast.Store(true)
 	env.Flush()
 
 	dom.DispatchDocumentEventData("keydown", testkit.EventData{Key: "Escape"})

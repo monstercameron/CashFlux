@@ -8,6 +8,7 @@ import (
 	"context"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -127,7 +128,7 @@ func TestTheDrawerOfThingsToLookAtShowsItsFrameFirst(t *testing.T) {
 		return Provide(ctx, &Runtime{Commits: rx.New(uint64(0))})
 	}))))
 	dom := env.HydrateSSR("/t")
-	inToast := false
+	var inToast atomic.Bool
 	wireTestFocus(t, dom, &inToast)
 	started.Set(true)
 	dom.Flush()

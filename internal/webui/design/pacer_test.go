@@ -6,6 +6,7 @@ package design
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -20,15 +21,15 @@ func TestAPacerWaitsForTheBrowser(t *testing.T) {
 		defer func() { giveTurn = browser }()
 		giveTurn = func(context.Context) error { time.Sleep(turn); return nil }
 
-		steps := 0
+		var steps atomic.Int32
 		var p pacer
-		plan := func(ctx context.Context) { p.after(ctx, delay, func() { steps++ }) }
-		after := func(what string, wait time.Duration, want int) {
+		plan := func(ctx context.Context) { p.after(ctx, delay, func() { steps.Add(1) }) }
+		after := func(what string, wait time.Duration, want int32) {
 			t.Helper()
 			time.Sleep(wait)
 			synctest.Wait()
-			if steps != want {
-				t.Fatalf("%s: %d steps, want %d", what, steps, want)
+			if got := steps.Load(); got != want {
+				t.Fatalf("%s: %d steps, want %d", what, got, want)
 			}
 		}
 		plan(t.Context())

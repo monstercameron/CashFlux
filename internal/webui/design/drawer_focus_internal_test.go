@@ -6,6 +6,7 @@ package design
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -149,7 +150,7 @@ func TestNonDeferredRecordDrawerDoesNotStayOnInvisibleHolder(t *testing.T) {
 		}))
 		env := testkit.New(t, testkit.WithApp(ui))
 		dom := env.HydrateSSR("/t")
-		inToast := false
+		var inToast atomic.Bool
 		wireTestFocus(t, dom, &inToast)
 		started.Set(true)
 		dom.Flush()
