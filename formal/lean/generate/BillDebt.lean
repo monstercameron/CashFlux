@@ -12,8 +12,9 @@ open CashFlux.Testing CashFlux.BillDebt
 def cadences : List Nat := [52, 26, 12, 4, 1]
 
 /-- Two debts (minimum, and 1 when it is in use) and three bills (amount, times a year, link or 0, 1 when it
-pays none, and whether its name fits the first and the second debt); then the debt that each bill pays, or 0, and
-1 for each debt that has no line of its own. The debts are 1 and 2. -/
+pays none, whether its name fits the first and the second debt, and 1 when it is in euros while the debts are in
+dollars); the dollars for 100 euros, or 0 without a rate; then the debt that each bill pays, or 0, 1 for each debt
+that has no line of its own, and what its bills come to in a month, or 0 when one has no rate. The debts are 1 and 2. -/
 def rows : List String :=
   (randoms 97 1500).map fun seed =>
     let at' (k : Nat) : Nat := next (seed + 31 * k) / 2 ^ 20
@@ -32,16 +33,21 @@ def rows : List String :=
       let link := if at' (s + 4) % 5 < 3 then some (at' (s + 5) % 2 + 1) else none
       let one := at' (s + 6) % 2
       let two := at' (s + 7) % 2
-      let suits (d : Debt) (named : Nat) : List Nat := if d.usable && named = 1 && d.least = amount then [d.id] else []
+      let foreign := at' (s + 9) % 3 = 0
+      let suits (d : Debt) (named : Nat) : List Nat := if !foreign && d.usable && named = 1 && d.least = amount then [d.id] else []
       let fits := (debts.zip [one, two]).flatMap fun (d, named) => suits d named
-      (({ amount := amount, times := times, link := link, paysNone := link.isNone && at' (s + 8) % 6 = 0, fits := fits } : Bill), one, two)
+      (({ amount := amount, foreign := foreign, times := times, link := link, paysNone := link.isNone && at' (s + 8) % 6 = 0, fits := fits } : Bill), one, two)
     let list := bills.map (·.1)
     let debtText := debts.map fun d => s!"{d.least}\t{if d.usable then 1 else 0}"
     let billText := bills.map fun (b, one, two) =>
-      s!"{b.amount}\t{b.times}\t{b.link.getD 0}\t{if b.paysNone then 1 else 0}\t{one}\t{two}"
+      s!"{b.amount}\t{b.times}\t{b.link.getD 0}\t{if b.paysNone then 1 else 0}\t{one}\t{two}\t{if b.foreign then 1 else 0}"
+    let hundred := if at' 7 % 5 = 0 then 0 else 50 + at' 8 % 150
+    let rate : Option Rate := if hundred = 0 then none else some ⟨hundred, 100⟩
     let paid := list.map fun b => toString ((paidBy debts b).getD 0)
-    let gone := debts.map fun d => if covered debts list d then "1" else "0"
-    "\t".intercalate (debtText ++ billText ++ paid ++ gone)
+    let gone := debts.map fun d => if covered rate debts list d then "1" else "0"
+    let each := debts.map fun d =>
+      toString (if covered rate debts list d && !unknown rate debts list d.id then eachMonth rate debts list d.id else 0)
+    "\t".intercalate (debtText ++ billText ++ [toString hundred] ++ paid ++ gone ++ each)
 
 def main (args : List String) : IO Unit := do
   write args "bill-debt.tsv" rows

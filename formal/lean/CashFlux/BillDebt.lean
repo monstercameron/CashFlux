@@ -2,7 +2,9 @@
 SPDX-License-Identifier: MIT
 
 Which loan or card a bill pays, and which debts then need no line of their own.
-Go: DebtPaidBy in internal/txnclassify/recurring_payment.go, PayersOf and Merge in internal/bills/payers.go.
+Go: DebtPaidBy in internal/txnclassify/recurring_payment.go, PayersOf, EachMonth and Merge in internal/bills/payers.go.
+Amounts are in the smallest unit of their currency. A bill may be in another currency than its debt; the two are
+only compared by the exchange rate.
 -/
 namespace CashFlux.BillDebt
 
@@ -13,9 +15,10 @@ structure Debt where
   usable : Bool
 
 /-- A bill: its amount, how often it comes in a year, and what somebody said that it pays. `fits` are the
-debts that its amount and its name suggest. -/
+debts that its amount and its name suggest. `foreign` means that it is in another currency than the debts. -/
 structure Bill where
   amount : Nat
+  foreign : Bool := false
   times : Nat
   link : Option Nat
   paysNone : Bool
@@ -60,50 +63,85 @@ theorem linked_is_usable (debts : List Debt) (b : Bill) (id to : Nat) (hl : b.li
 def towards (debts : List Debt) (id : Nat) (b : Bill) : Bool :=
   b.link.isSome && paidBy debts b == some id && decide (12 ≤ b.times)
 
-/-- What the bills of a debt come to in a year. -/
-def yearly (debts : List Debt) (bills : List Bill) (id : Nat) : Nat :=
-  ((bills.filter (towards debts id)).map fun b => b.amount * b.times).sum
+/-- An exchange rate: this many units of the currency of the debts, for that many of the other one. -/
+structure Rate where
+  num : Nat
+  den : Nat
 
-/-- The bills of a debt stand for its payment when there are some and they come to its minimum. -/
-def covered (debts : List Debt) (bills : List Bill) (d : Debt) : Bool :=
-  !(bills.filter (towards debts d.id)).isEmpty && decide (d.least * 12 ≤ yearly debts bills d.id)
+/-- What a bill is worth in the currency of the debts, rounded to the nearest unit, or nothing without a rate. -/
+def worth (rate : Option Rate) (b : Bill) : Option Nat :=
+  if b.foreign then rate.map fun r => (2 * b.amount * r.num + r.den) / (2 * r.den) else some b.amount
+
+/-- What the bills of a debt come to in a year, in the currency of the debt. -/
+def yearly (rate : Option Rate) (debts : List Debt) (bills : List Bill) (id : Nat) : Nat :=
+  ((bills.filter (towards debts id)).map fun b => (worth rate b).getD 0 * b.times).sum
+
+/-- Whether one of the bills of a debt has no exchange rate. -/
+def unknown (rate : Option Rate) (debts : List Debt) (bills : List Bill) (id : Nat) : Bool :=
+  (bills.filter (towards debts id)).any fun b => (worth rate b).isNone
+
+/-- The bills of a debt stand for its payment when there are some and they come to its minimum. One without an
+exchange rate is taken to: nobody would link it otherwise. -/
+def covered (rate : Option Rate) (debts : List Debt) (bills : List Bill) (d : Debt) : Bool :=
+  !(bills.filter (towards debts d.id)).isEmpty &&
+    (unknown rate debts bills d.id || decide (d.least * 12 ≤ yearly rate debts bills d.id))
 
 /-- What a debt asks for in a month by itself. -/
-def own (debts : List Debt) (bills : List Bill) (d : Debt) : Nat :=
-  if covered debts bills d then 0 else d.least
+def own (rate : Option Rate) (debts : List Debt) (bills : List Bill) (d : Debt) : Nat :=
+  if covered rate debts bills d then 0 else d.least
 
 /-- What a month asks for: every bill that comes in it, and every debt that has a line of its own. All bills
 come once a month here. -/
-def month (debts : List Debt) (bills : List Bill) : Nat :=
-  (bills.map Bill.amount).sum + (debts.map (own debts bills)).sum
+def month (rate : Option Rate) (debts : List Debt) (bills : List Bill) : Nat :=
+  (bills.map fun b => (worth rate b).getD 0).sum + (debts.map (own rate debts bills)).sum
+
+/-- What the bills that stand for the payment of a debt come to in a month. -/
+def eachMonth (rate : Option Rate) (debts : List Debt) (bills : List Bill) (id : Nat) : Nat :=
+  yearly rate debts bills id / 12
 
 /-- **A bill never takes the place of a debt that it does not pay**: without a bill that is linked to it, a
 debt asks for its minimum, whatever the others are. -/
-theorem others_change_nothing (debts : List Debt) (bills : List Bill) (d : Debt)
-    (h : ∀ b ∈ bills, towards debts d.id b = false) : own debts bills d = d.least := by
+theorem others_change_nothing (rate : Option Rate) (debts : List Debt) (bills : List Bill) (d : Debt)
+    (h : ∀ b ∈ bills, towards debts d.id b = false) : own rate debts bills d = d.least := by
   have : bills.filter (towards debts d.id) = [] := by
     apply List.filter_eq_nil_iff.mpr
     intro b hb; simp [h b hb]
   unfold own covered
   simp [this]
 
-/-- **A debt that its bills stand for is counted once**: with one loan and one bill for it of at least the
-minimum, the month asks for the bill, and not for the minimum on top. -/
-theorem counted_once (d : Debt) (b : Bill) (hu : d.usable = true) (hn : b.paysNone = false)
-    (hl : b.link = some d.id) (ht : b.times = 12) (ha : d.least ≤ b.amount) :
-    month [d] [b] = b.amount := by
+/-- **A debt that its bills stand for is counted once**: with one loan and one bill for it that is worth at least
+the minimum, the month asks for the bill, and not for the minimum on top, whatever the bill is in. -/
+theorem counted_once (rate : Option Rate) (d : Debt) (b : Bill) (w : Nat) (hu : d.usable = true)
+    (hn : b.paysNone = false) (hl : b.link = some d.id) (ht : b.times = 12) (hw : worth rate b = some w)
+    (ha : d.least ≤ w) : month rate [d] [b] = w := by
   have hp : paidBy [d] b = some d.id := by unfold paidBy usable; simp [hn, hl, hu]
-  have hw : towards [d] d.id b = true := by unfold towards; simp [hl, hp, ht]
-  have hc : covered [d] [b] d = true := by
+  have ht' : towards [d] d.id b = true := by unfold towards; simp [hl, hp, ht]
+  have hc : covered rate [d] [b] d = true := by
     unfold covered yearly
-    simp [hw, ht]
+    simp [ht', ht, hw]
     omega
   unfold month own
-  simp [hc]
+  simp [hc, hw]
 
-private theorem yearly_raise (debts : List Debt) (before after : List Bill) (b : Bill) (more id : Nat)
-    (hl : b.link.isSome = true) :
-    yearly debts (before ++ b :: after) id ≤ yearly debts (before ++ { b with amount := b.amount + more } :: after) id := by
+private theorem worth_raise (rate : Option Rate) (b : Bill) (more : Nat) :
+    (worth rate b).getD 0 ≤ (worth rate { b with amount := b.amount + more }).getD 0 ∧
+    (worth rate { b with amount := b.amount + more }).isNone = (worth rate b).isNone := by
+  unfold worth
+  cases b.foreign with
+  | false => simp
+  | true =>
+    cases rate with
+    | none => simp
+    | some r =>
+      simp only [ite_true, Option.map_some, Option.getD_some, Option.isNone_some, and_true]
+      apply Nat.div_le_div_right
+      have : 2 * b.amount * r.num ≤ 2 * (b.amount + more) * r.num := Nat.mul_le_mul_right _ (by omega)
+      omega
+
+private theorem yearly_raise (rate : Option Rate) (debts : List Debt) (before after : List Bill) (b : Bill)
+    (more id : Nat) (hl : b.link.isSome = true) :
+    yearly rate debts (before ++ b :: after) id ≤
+      yearly rate debts (before ++ { b with amount := b.amount + more } :: after) id := by
   obtain ⟨to, hto⟩ := Option.isSome_iff_exists.mp hl
   have same : towards debts id { b with amount := b.amount + more } = towards debts id b := by
     have := link_decides debts b to (b.amount + more) b.fits hto
@@ -112,32 +150,91 @@ private theorem yearly_raise (debts : List Debt) (before after : List Bill) (b :
   simp only [List.filter_append, List.filter_cons, List.map_append, List.sum_append, same]
   split
   · simp only [List.map_cons, List.sum_cons]
-    have : b.amount * b.times ≤ (b.amount + more) * b.times := Nat.mul_le_mul_right _ (by omega)
+    have := Nat.mul_le_mul_right b.times (worth_raise rate b more).1
     omega
   · exact Nat.le_refl _
 
 /-- **Paying more never brings the minimum back**: when the bills of a debt stand for its payment, they still
-do after one of them that has a link costs more. -/
-theorem more_still_covers (debts : List Debt) (before after : List Bill) (b : Bill) (more : Nat) (d : Debt)
-    (hl : b.link.isSome = true) (h : covered debts (before ++ b :: after) d = true) :
-    covered debts (before ++ { b with amount := b.amount + more } :: after) d = true := by
+do after one of them that has a link costs more, in whatever currency. -/
+theorem more_still_covers (rate : Option Rate) (debts : List Debt) (before after : List Bill) (b : Bill)
+    (more : Nat) (d : Debt) (hl : b.link.isSome = true)
+    (h : covered rate debts (before ++ b :: after) d = true) :
+    covered rate debts (before ++ { b with amount := b.amount + more } :: after) d = true := by
   obtain ⟨to, hto⟩ := Option.isSome_iff_exists.mp hl
   have same : towards debts d.id { b with amount := b.amount + more } = towards debts d.id b := by
     have := link_decides debts b to (b.amount + more) b.fits hto
     unfold towards; simp only [this]
-  have raise := yearly_raise debts before after b more d.id hl
+  have raise := yearly_raise rate debts before after b more d.id hl
+  have rated : unknown rate debts (before ++ { b with amount := b.amount + more } :: after) d.id =
+      unknown rate debts (before ++ b :: after) d.id := by
+    unfold unknown
+    simp only [List.filter_append, List.filter_cons, same]
+    cases towards debts d.id b <;> simp [(worth_raise rate b more).2]
   unfold covered at h ⊢
-  simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq] at h ⊢
-  refine ⟨?_, Nat.le_trans h.2 raise⟩
+  rw [rated]
+  simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq] at h ⊢
+  refine ⟨?_, h.2.imp id fun hr => Nat.le_trans hr raise⟩
   have h1 := h.1
   simp only [List.filter_append, List.filter_cons, same] at h1 ⊢
   cases ht : towards debts d.id b <;> simp_all
 
-/-- **Nothing is left out**: the bills that stand for a debt come to its minimum. -/
-theorem covered_reaches (debts : List Debt) (bills : List Bill) (d : Debt)
-    (h : covered debts bills d = true) : d.least * 12 ≤ yearly debts bills d.id := by
+/-- **Nothing is left out**: the bills that stand for a debt come to its minimum by the exchange rate, unless one
+of them has none. -/
+theorem covered_reaches (rate : Option Rate) (debts : List Debt) (bills : List Bill) (d : Debt)
+    (h : covered rate debts bills d = true) (hr : unknown rate debts bills d.id = false) :
+    d.least * 12 ≤ yearly rate debts bills d.id := by
   unfold covered at h
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+  simp only [hr, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq] at h
   exact h.2
+
+/-- **What Health counts is never less than the minimum**: the bills that stand for a debt come to it each month. -/
+theorem eachMonth_reaches (rate : Option Rate) (debts : List Debt) (bills : List Bill) (d : Debt)
+    (h : covered rate debts bills d = true) (hr : unknown rate debts bills d.id = false) :
+    d.least ≤ eachMonth rate debts bills d.id := by
+  have := covered_reaches rate debts bills d h hr
+  unfold eachMonth
+  omega
+
+/-- A bill in the currency of the debts that is worth as much. -/
+def exchanged (rate : Option Rate) (b : Bill) : Bill :=
+  { b with amount := (worth rate b).getD 0, foreign := false }
+
+/-- **Two currencies are only compared by the rate**: a bill in another one does exactly what a bill in the
+currency of the debt does that is worth as much. The number of its units says nothing by itself. -/
+theorem only_worth_counts (r : Rate) (debts : List Debt) (bills : List Bill) (d : Debt)
+    (hl : ∀ b ∈ bills, b.link.isSome = true) :
+    covered (some r) debts bills d = covered (some r) debts (bills.map (exchanged (some r))) d := by
+  have same : ∀ b ∈ bills, towards debts d.id (exchanged (some r) b) = towards debts d.id b := by
+    intro b hb
+    obtain ⟨to, hto⟩ := Option.isSome_iff_exists.mp (hl b hb)
+    unfold towards paidBy exchanged
+    simp [hto]
+  have known : ∀ b : Bill, (worth (some r) b).isNone = false := by
+    intro b; unfold worth; cases b.foreign <;> simp
+  have fixed : ∀ b : Bill, worth (some r) (exchanged (some r) b) = some ((worth (some r) b).getD 0) := by
+    intro b; simp [worth, exchanged]
+  have filtered : (bills.map (exchanged (some r))).filter (towards debts d.id) =
+      (bills.filter (towards debts d.id)).map (exchanged (some r)) := by
+    rw [List.filter_map]
+    congr 1
+  unfold covered unknown yearly
+  rw [filtered]
+  have u1 : ((bills.filter (towards debts d.id)).any fun b => (worth (some r) b).isNone) = false := by
+    simp [known]
+  have u2 : (((bills.filter (towards debts d.id)).map (exchanged (some r))).any fun b => (worth (some r) b).isNone) = false := by
+    simp [known]
+  rw [u1, u2, List.map_map]
+  have : ((fun b => (worth (some r) b).getD 0 * b.times) ∘ exchanged (some r)) =
+      fun b => (worth (some r) b).getD 0 * b.times := by
+    funext b; simp [fixed]; simp [exchanged]
+  rw [this]
+  simp
+
+/-- At $1.25 for a euro, a bill of €100.00 does not stand for a payment of $620.00. One of €500.00 does, although it has
+fewer units. -/
+example :
+    covered (some ⟨5, 4⟩) [⟨1, 62000, true⟩] [⟨10000, true, 12, some 1, false, []⟩] ⟨1, 62000, true⟩ = false ∧
+    covered (some ⟨5, 4⟩) [⟨1, 62000, true⟩] [⟨50000, true, 12, some 1, false, []⟩] ⟨1, 62000, true⟩ = true := by
+  decide
 
 end CashFlux.BillDebt
