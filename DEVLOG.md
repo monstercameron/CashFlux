@@ -4,6 +4,12 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: Margin for the slowest pages, and the fourth check of the plans
+
+The largest surprises in the speed of Transactions were not in our own logic: SQLite prepared the same question for a page of the ledger 66 times, and Go collected the whole heap at every second or third page. Both are counted in tests now. The Assistant is closest to the limit of a second now and is next.
+
+The part "plans" of the fourth check found thirteen faults, all reproduced. Most are figures that a page, an alert or a tile worked out again by a rule of its own: the forecast on Home without debt payments, goals on Home, wins and alerts on raw payments, and budgets of the Flex kind. Each will take its figure from the page it is about.
+
 ## 2026-12-27: Loans and bills, and seven faults in the whole books
 
 Five faults of the third check came from three gaps: amounts without currencies, a record that was changed for a calculation and then saved, and months where due dates were meant. The models had the same gaps, so the proofs could not see them; one proof even had the wrong rule for late payments. Currencies, part payments and two payments in one month are in the models now, and random households with their own bookkeeping found more within minutes. A payment from before a bill was added belongs to the due date it is nearest to.

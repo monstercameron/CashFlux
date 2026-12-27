@@ -50,6 +50,9 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- The app takes about 16 MB more memory, so that it pauses half as often to clean up.
+- On a phone, the page controls of a long list, later days, and the sum and tiles of Home are drawn when somebody scrolls close to them, or after a moment of rest.
+- Transactions and Home open faster on a phone: 0.69 to 0.80 s and 0.77 to 0.84 s in the page speed check, before 0.93 and 0.90 s.
 - The year view of budgets counts a yearly bill by its monthly parts.
 - The tests of the pages' timers and of the focus share their values safely between goroutines.
 - The browser tests wait until a page has its content, by the sign that the new app gives.
