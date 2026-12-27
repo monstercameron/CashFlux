@@ -468,3 +468,12 @@ func TestEditDrawerOpensImmediatelyAsForm(t *testing.T) {
 		t.Fatal("loan edit drawer opened as a deferred record drawer (missing [data-drawer-hold]); Space can hit Close and early keys are lost")
 	}
 }
+
+func TestWrongBalanceRowActionNamesLoan(t *testing.T) {
+	s := open(t, page.Example(), "")
+	s.WaitFor("loans list", has(s, "Workshop tools"))
+	link := s.Find("link", "Update balance for Workshop tools")
+	if href, _ := link.Attr("href"); href != "/accounts?confirm=tools" {
+		t.Fatalf("href = %q, want /accounts?confirm=tools", href)
+	}
+}

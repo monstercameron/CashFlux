@@ -39,6 +39,7 @@ var Copy = i18n.Catalog{
 		"web.loans.act.details":      "See details",
 		"web.loans.act.payment":      "Check payment",
 		"web.loans.act.balance":      "Update balance",
+		"web.loans.act.balance.of":   "Update balance for {loan}",
 
 		"web.loans.owed":             "You still owe",
 		"web.loans.row.ends":         "Paid off in {month}",

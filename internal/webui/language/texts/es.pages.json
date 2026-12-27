@@ -4797,6 +4797,7 @@
 		"web.load.failed": "No se pudo cargar",
 		"web.load.retry": "Intentar de nuevo",
 		"web.loans.act.balance": "Actualizar saldo",
+		"web.loans.act.balance.of": "Actualizar saldo de {loan}",
 		"web.loans.act.details": "Ver detalles",
 		"web.loans.act.first": "Ver el primero",
 		"web.loans.act.payment": "Revisar el pago",
