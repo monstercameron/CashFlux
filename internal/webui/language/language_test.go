@@ -54,8 +54,10 @@ func TestParseTextsMergesAndRejectsBadJSON(t *testing.T) {
 	}
 }
 
-// TestSpanishTextsAvoidForbiddenWords pins R7-5-2: Spanish copy must use CashFlux's chosen terms
-// ("movimientos" instead of "transacciones", "recuadros" instead of "cuadros").
+// TestSpanishTextsAvoidForbiddenWords pins R7-5-2 and Spanish terminology consistency:
+// "movimientos" instead of "transacciones", "recuadros" instead of "cuadros",
+// "Copias y archivos" instead of "Copia de seguridad y archivos", and
+// "Combinar los dos" instead of "Combinar ambos".
 func TestSpanishTextsAvoidForbiddenWords(t *testing.T) {
 	texts, err := Read("es")
 	if err != nil {
@@ -64,6 +66,8 @@ func TestSpanishTextsAvoidForbiddenWords(t *testing.T) {
 	forbidden := []*regexp.Regexp{
 		regexp.MustCompile(`(?i)\btransacci(?:ón|on|ones)\b`),
 		regexp.MustCompile(`(?i)\bcuadros?\b`),
+		regexp.MustCompile(`(?i)\bcopia de seguridad y archivos\b`),
+		regexp.MustCompile(`(?i)\bcombinar ambos\b`),
 	}
 	check := func(kind string, entries map[string]string) {
 		for key, val := range entries {
