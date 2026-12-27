@@ -36,12 +36,13 @@ func NewSummer(r Reader) (*Summer, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Summer{
-		rates:   value.RatesIn(value.BaseCurrency),
-		to:      value.BaseCurrency,
-		sum:     money.Zero(value.BaseCurrency),
-		missing: make(map[string]bool),
-	}, nil
+	return NewSummerIn(value.RatesIn(value.BaseCurrency)), nil
+}
+
+// NewSummerIn is NewSummer for a query that has read the household's rates already and adds up many
+// totals with them. The sum is in the base currency of the rates.
+func NewSummerIn(rates currency.Rates) *Summer {
+	return &Summer{rates: rates, to: rates.Base, sum: money.Zero(rates.Base), missing: make(map[string]bool)}
 }
 
 // Add includes an amount. An amount without an exchange rate is recorded as missing instead of
