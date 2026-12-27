@@ -387,7 +387,8 @@ func TestOpenFilesDamagedFileAndNamedElsewhere(t *testing.T) {
 	}
 	_, _, kept2, host2 := openWebStack(t, true)
 
-	page, err := host2.Artifacts.Page(t.Context(), artifacts.View{})
+	// Only this view reads the contents, which the page asks for once its list is there (#433).
+	page, err := host2.Artifacts.Page(t.Context(), artifacts.View{Show: artifacts.ShowBroken})
 	if err != nil {
 		t.Fatal(err)
 	}
