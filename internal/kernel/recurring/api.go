@@ -163,6 +163,8 @@ type Payment struct {
 	// Note goes on the transaction when it is booked on another day than it is due, to say which due
 	// date it is for.
 	Note string
+	// UseAmount makes Amount the expected amount of the item from now on.
+	UseAmount bool
 }
 
 // Bill is one due date of a bill, as in Due.

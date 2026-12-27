@@ -69,14 +69,32 @@ func (s service) Pay(ctx context.Context, payment Payment) (Paid, error) {
 		if err != nil {
 			return err
 		}
+		if payment.UseAmount {
+			switch {
+			case payment.Amount.Currency == "" && payment.Amount.Amount == 0:
+				return problem("amount", ProblemAmount)
+			case payment.Amount.ExceedsMax():
+				return problem("amount", ProblemTooLarge)
+			case payment.Amount.Currency != item.Amount.Currency:
+				return problem("amount", ProblemItemCurrency, item.Amount.Currency)
+			}
+		}
 		if err := book(tx, paid, due, on, note); err != nil {
 			return err
 		}
-		if !due.Equal(item.NextDue) {
-			return nil // Something earlier is still open.
+		changed := false
+		if payment.UseAmount && item.Amount != paid.Amount {
+			item.Amount = paid.Amount
+			changed = true
 		}
-		if item, err = known.Next(item.Advance()); err != nil {
-			return err
+		if due.Equal(item.NextDue) {
+			if item, err = known.Next(item.Advance()); err != nil {
+				return err
+			}
+			changed = true
+		}
+		if !changed {
+			return nil // Something earlier is still open.
 		}
 		return kernel.Put(tx, kernel.Recurring, item)
 	})

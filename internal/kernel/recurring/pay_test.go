@@ -117,6 +117,38 @@ func TestPayBooksADueDateOnce(t *testing.T) {
 	}
 }
 
+func TestPayUseAmountUpdatesExpectedAndUndoesAtomically(t *testing.T) {
+	gym := bill("gym", day(3, 15))
+	gym.Amount = usd(-50_00)
+	f, api := setup(t, gym)
+
+	// Invalid UseAmount requests are refused without changing anything.
+	_, err := api.Pay(t.Context(), Payment{ID: "gym", Due: day(3, 15), UseAmount: true})
+	refused(t, err, ProblemAmount)
+	_, err = api.Pay(t.Context(), Payment{ID: "gym", Due: day(3, 15), Amount: money.New(62_00, "EUR"), AccountID: "eur", UseAmount: true})
+	refused(t, err, ProblemItemCurrency)
+
+	// Paying $62 with UseAmount updates the item to -$62 and advances NextDue in one command.
+	paid, err := api.Pay(t.Context(), Payment{ID: "gym", Due: day(3, 15), Amount: usd(62_00), UseAmount: true})
+	if err != nil || paid.Already {
+		t.Fatalf("Pay(UseAmount): %+v, %v", paid, err)
+	}
+	if got := item(t, f, "gym"); got.Amount != usd(-62_00) || !got.NextDue.Equal(day(4, 15)) {
+		t.Fatalf("after Pay(UseAmount): %+v", got)
+	}
+	if rows := booked(t, f); len(rows) != 1 || rows[0].Amount != usd(-62_00) {
+		t.Fatalf("booked = %+v", rows)
+	}
+
+	// Undo restores both the booked transaction and the original -$50 amount.
+	if _, err := f.Undo(t.Context(), paid.Receipt); err != nil {
+		t.Fatal(err)
+	}
+	if got := item(t, f, "gym"); got.Amount != usd(-50_00) || !got.NextDue.Equal(day(3, 15)) || len(booked(t, f)) != 0 {
+		t.Fatalf("after Undo: %+v, %d rows", got, len(booked(t, f)))
+	}
+}
+
 func TestPayNotesOnlyAnotherDay(t *testing.T) {
 	f, api := setup(t, bill("gym", day(3, 18)))
 	if _, err := api.Pay(t.Context(), Payment{ID: "gym", Due: day(3, 18), Note: "March 18"}); err != nil {
