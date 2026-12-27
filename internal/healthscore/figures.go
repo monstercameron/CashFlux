@@ -180,10 +180,10 @@ type periodWindow struct{ start, end time.Time }
 
 // measureBudgets: the share of the budgets that limit spending and were kept.
 func (g *gauge) measureBudgets(records Records, closed bool) {
-	g.measureBudgetsWith(records, closed, nil)
+	g.measureBudgetsWith(records, closed, nil, nil)
 }
 
-func (g *gauge) measureBudgetsWith(records Records, closed bool, periodCache map[periodWindow][]domain.Transaction) {
+func (g *gauge) measureBudgetsWith(records Records, closed bool, periodCache map[periodWindow][]domain.Transaction, sb *seriesBudgets) {
 	out, missing := &g.Budgets, map[string]bool{}
 	view := records.View
 	at := g.Day
@@ -191,7 +191,18 @@ func (g *gauge) measureBudgetsWith(records Records, closed bool, periodCache map
 		at, g.Prior = start.AddDate(0, 0, -1), true
 	}
 	g.Month = at
-	view.Period.Anchor, view.Period.Now, view.ShowPrior = at, at.Add(noon), false
+	view.Period.Anchor, view.Period.Now, view.ShowPrior, view.PoolRollover = at, at.Add(noon), false, false
+	if sb != nil {
+		view.Recurring = sb.smoothed
+	} else {
+		var smoothed []domain.Recurring
+		for _, r := range view.Recurring {
+			if r.Active() && r.Amount.IsNegative() && r.Smooths() {
+				smoothed = append(smoothed, r)
+			}
+		}
+		view.Recurring = smoothed
+	}
 	// Use the pre-bucketed month index when available; otherwise fall back to filtering the
 	// already-refund-netted ledger slice so linked refunds are never dropped.
 	var fallbackRefunded budgeting.NettedLedger
@@ -199,54 +210,77 @@ func (g *gauge) measureBudgetsWith(records Records, closed bool, periodCache map
 	if periodCache == nil {
 		periodCache = map[periodWindow][]domain.Transaction{}
 	}
-	for _, budget := range records.Budgets {
-		if budget.TrackingOnly || budget.IsSaving() {
-			continue
+	sliceWindow := func(winStart, winEnd time.Time) []domain.Transaction {
+		key := periodWindow{start: winStart, end: winEnd}
+		if narrowed, ok := periodCache[key]; ok {
+			return narrowed
 		}
+		var narrowed []domain.Transaction
+		if records.byMonth != nil && (records.byMonth.since.IsZero() || !winStart.Before(records.byMonth.since)) {
+			narrowed = records.byMonth.between(winStart, winEnd)
+		} else {
+			if !haveFallback {
+				fallbackRefunded = records.refunded()
+				haveFallback = true
+			}
+			for i := range fallbackRefunded {
+				d := fallbackRefunded[i].Date
+				if !d.Before(winStart) && d.Before(winEnd) {
+					narrowed = append(narrowed, fallbackRefunded[i])
+				}
+			}
+		}
+		periodCache[key] = narrowed
+		return narrowed
+	}
+	evalOne := func(budget domain.Budget, plan *budgetPlan) {
 		start, end := budgeting.PeriodRangeAnchored(budget.Period, view.Period.Anchor, view.Period.WeekStart, view.Period.PayCycleAnchor)
 		if !budget.EffectiveFrom.IsZero() && start.Before(budget.EffectiveFrom) {
-			continue
+			return
 		}
 		in := view
-		if !in.Carries(budget) && !in.ShowPrior {
-			key := periodWindow{start: start, end: end}
-			narrowed, ok := periodCache[key]
-			if !ok {
-				if records.byMonth != nil && (records.byMonth.since.IsZero() || !start.Before(records.byMonth.since)) {
-					narrowed = records.byMonth.between(start, end)
-				} else {
-					if !haveFallback {
-						fallbackRefunded = records.refunded()
-						haveFallback = true
-					}
-					for i := range fallbackRefunded {
-						d := fallbackRefunded[i].Date
-						if !d.Before(start) && d.Before(end) {
-							narrowed = append(narrowed, fallbackRefunded[i])
-						}
-					}
-				}
-				periodCache[key] = narrowed
+		winStart, winEnd := start, end
+		if in.Carries(budget) {
+			winStart = rolloverWindowStart(budget, start, view.Period)
+		} else if len(view.Recurring) == 0 && view.Period.Now.After(start) && view.Period.Now.Before(end) {
+			nowWall := dateutil.WallClockUTC(view.Period.Now)
+			cutoff := time.Date(nowWall.Year(), nowWall.Month(), nowWall.Day()+1, 0, 0, 0, 0, start.Location())
+			if isMonthStart(start) && !isMonthStart(cutoff) {
+				cutoff = dateutil.AddMonths(dateutil.MonthStart(cutoff), 1)
 			}
-			ledger := budgeting.NettedLedger(narrowed)
-			in.Transactions = narrowed
-			in.Ledger = &ledger
+			if cutoff.Before(winEnd) {
+				winEnd = cutoff
+			}
 		}
+		var narrowed []domain.Transaction
+		if plan != nil {
+			in.Categories = plan.cats
+			if plan.byMonth != nil && (plan.byMonth.since.IsZero() || !winStart.Before(plan.byMonth.since)) {
+				narrowed = plan.byMonth.between(winStart, winEnd)
+			} else {
+				narrowed = sliceWindow(winStart, winEnd)
+			}
+		} else {
+			narrowed = sliceWindow(winStart, winEnd)
+		}
+		narrowedLedger := budgeting.NettedLedger(narrowed)
+		in.Transactions = narrowed
+		in.Ledger = &narrowedLedger
 		kept := budgeting.EvaluateViewBudget(budget, in)
 		switch {
 		case !budget.EffectiveFrom.IsZero() && kept.Start.Before(budget.EffectiveFrom):
-			continue
+			return
 		case kept.Error != nil && isRate(kept.Error):
 			g.unrated(kept.Budget, view.Transactions, missing)
-			continue
+			return
 		case kept.Error != nil:
 			out.fail(kept.Error)
-			continue
+			return
 		}
 		g.Limited++
 		if kept.Status.State != budgeting.StateOver {
 			g.Held++
-			continue
+			return
 		}
 		over, err := kept.Status.Remaining.NegChecked()
 		if err == nil {
@@ -254,6 +288,18 @@ func (g *gauge) measureBudgetsWith(records Records, closed bool, periodCache map
 		}
 		out.fail(err)
 		g.Over = append(g.Over, Amount{ID: budget.ID, Name: budget.Name, Amount: over, Known: true})
+	}
+	if sb != nil {
+		for i := range sb.plans {
+			evalOne(sb.plans[i].budget, &sb.plans[i])
+		}
+	} else {
+		for _, budget := range records.Budgets {
+			if budget.TrackingOnly || budget.IsSaving() {
+				continue
+			}
+			evalOne(budget, nil)
+		}
 	}
 	largestFirst(g.Over)
 	out.Missing = join(missing)

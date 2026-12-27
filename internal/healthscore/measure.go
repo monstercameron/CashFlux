@@ -40,6 +40,24 @@ func (r *Records) PrepareIndex(since time.Time) {
 	r.byMonth = buildMonthIndex(r.refunded(), since)
 }
 
+// Between returns the refunded transactions in [start, end). When PrepareIndex covers start it
+// slices the month index directly (zero allocations for whole calendar months); otherwise it
+// filters the full refunded ledger.
+func (r Records) Between(start, end time.Time) []domain.Transaction {
+	if r.byMonth != nil && (r.byMonth.since.IsZero() || !start.Before(r.byMonth.since)) {
+		return r.byMonth.between(start, end)
+	}
+	all := r.refunded()
+	var out []domain.Transaction
+	for i := range all {
+		d := all[i].Date
+		if !d.Before(start) && d.Before(end) {
+			out = append(out, all[i])
+		}
+	}
+	return out
+}
+
 type yearMonth struct {
 	year  int
 	month time.Month
@@ -67,6 +85,81 @@ type monthIndex struct {
 }
 
 func buildMonthIndex(txns []domain.Transaction, since time.Time) *monthIndex {
+	idx := &monthIndex{since: since}
+	total := 0
+	minYM, maxYM := yearMonth{}, yearMonth{}
+	for i := range txns {
+		d := txns[i].Date
+		if !since.IsZero() && d.Before(since) {
+			continue
+		}
+		y, m, _ := d.Date()
+		ym := yearMonth{y, m}
+		if total == 0 {
+			minYM, maxYM = ym, ym
+		} else {
+			if ym.cmp(minYM) < 0 {
+				minYM = ym
+			}
+			if ym.cmp(maxYM) > 0 {
+				maxYM = ym
+			}
+		}
+		total++
+	}
+	if total == 0 {
+		return idx
+	}
+	baseOrd := minYM.year*12 + int(minYM.month) - 1
+	spanLen := maxYM.year*12 + int(maxYM.month) - 1 - baseOrd + 1
+	// Guard against extreme bogus dates (e.g., year 0001..9999) by falling back to map-based indexing.
+	if spanLen <= 0 || spanLen > 2400 {
+		return buildMonthIndexMap(txns, since)
+	}
+	counts := make([]int, spanLen)
+	for i := range txns {
+		d := txns[i].Date
+		if !since.IsZero() && d.Before(since) {
+			continue
+		}
+		y, m, _ := d.Date()
+		counts[y*12+int(m)-1-baseOrd]++
+	}
+	nonEmpty := 0
+	for _, n := range counts {
+		if n > 0 {
+			nonEmpty++
+		}
+	}
+	idx.spans = make([]monthSpan, 0, nonEmpty)
+	cursor := make([]int, spanLen)
+	offset := 0
+	for k, n := range counts {
+		if n == 0 {
+			continue
+		}
+		ord := baseOrd + k
+		ym := yearMonth{year: ord / 12, month: time.Month(ord%12 + 1)}
+		idx.spans = append(idx.spans, monthSpan{ym: ym, start: offset, end: offset + n})
+		cursor[k] = offset
+		offset += n
+	}
+	idx.flat = make([]domain.Transaction, total)
+	for i := range txns {
+		d := txns[i].Date
+		if !since.IsZero() && d.Before(since) {
+			continue
+		}
+		y, m, _ := d.Date()
+		k := y*12 + int(m) - 1 - baseOrd
+		pos := cursor[k]
+		idx.flat[pos] = txns[i]
+		cursor[k] = pos + 1
+	}
+	return idx
+}
+
+func buildMonthIndexMap(txns []domain.Transaction, since time.Time) *monthIndex {
 	counts := make(map[yearMonth]int)
 	total := 0
 	for i := range txns {
@@ -291,6 +384,7 @@ func MeasureSeries(records Records, points []DayPoint) []Measures {
 		haveFirst:   haveFirst,
 		typical:     map[time.Time]monthSummary{},
 		periodCache: map[periodWindow][]domain.Transaction{},
+		budgets:     buildSeriesBudgets(records),
 		worthByDay:  buildWorthCache(inUse, records.View.Transactions, rates, points),
 		heldByDay:   buildBalancesCache(inUse, records.View.Transactions, rates, points),
 	}
@@ -322,6 +416,7 @@ type seriesCache struct {
 	haveFirst   bool
 	typical     map[time.Time]monthSummary
 	periodCache map[periodWindow][]domain.Transaction
+	budgets     *seriesBudgets
 	worthByDay  map[time.Time]worthPair
 	heldByDay   map[time.Time][]holding
 }
@@ -485,10 +580,12 @@ func measureWith(records Records, day time.Time, closed bool, shared *seriesCach
 	m.measureReserve(held)
 	m.measurePayments(held)
 	var periodCache map[periodWindow][]domain.Transaction
+	var budgets *seriesBudgets
 	if shared != nil {
 		periodCache = shared.periodCache
+		budgets = shared.budgets
 	}
-	m.measureBudgetsWith(records, closed, periodCache)
+	m.measureBudgetsWith(records, closed, periodCache, budgets)
 	m.measureCards(held)
 	if shared != nil && shared.worthByDay != nil {
 		m.applyWorth(shared.worthByDay[day])

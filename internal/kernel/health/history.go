@@ -69,15 +69,12 @@ func (h *household) lookBack(kept *Kept) error {
 	if !ok || len(bounds)-1 < fewestMonths {
 		return nil
 	}
-	counted := []domain.Transaction(transactions)
-	for i := range transactions {
-		d := transactions[i].Date
-		if d.Before(start) || !d.Before(end) {
-			continue
-		}
-		if !h.rates.Has(transactions[i].Amount.Currency) {
+	window := h.records.Between(start, end)
+	counted := window
+	for i := range window {
+		if !h.rates.Has(window[i].Amount.Currency) {
 			var missing []string
-			counted, missing = ledger.ConvertibleBetween(transactions, h.rates, start, end)
+			counted, missing = ledger.ConvertibleBetween(window, h.rates, start, end)
 			h.add(KeptFactor, missing)
 			break
 		}
