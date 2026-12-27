@@ -167,7 +167,8 @@ func (p *planner) trim(ctx context.Context, year rx.Getter[planning.Year]) h.Nod
 	}
 	invalid := rx.New(false)
 	o := design.WorksheetOpts[trim]{
-		Start: start,
+		OnPage: true,
+		Start:  start,
 		Fields: func(model *validate.TypedForm[trim]) []widgets.FormField[trim] {
 			return []widgets.FormField[trim]{design.AmountInput(model, widgets.Field{Name: "less", Label: kit.Msg("web.planning.year.less")},
 				func(v trim) *money.Money { return v.Less }, func(v *trim, less *money.Money) { v.Less = less }, func(trim) string { return first.Now.Amount.Currency })}

@@ -57,7 +57,8 @@ func (p *planner) purchase(ctx context.Context) h.Node {
 func (p *planner) wish(ctx context.Context, buy planning.Purchase) h.Node {
 	currency := buy.Free.Amount.Currency
 	return design.Worksheet(ctx, design.WorksheetOpts[wish]{
-		Start: wish{Price: buy.Price, Month: writeMonth(buy.Month)},
+		OnPage: true,
+		Start:  wish{Price: buy.Price, Month: writeMonth(buy.Month)},
 		Fields: func(model *validate.TypedForm[wish]) []widgets.FormField[wish] {
 			return []widgets.FormField[wish]{
 				design.AmountInput(model, widgets.Field{Name: "price", Label: kit.Msg("web.planning.buy.price")},

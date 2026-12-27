@@ -22,6 +22,9 @@ import (
 type WorksheetOpts[T any] struct {
 	// Title stands over it as a heading. Leave it out in a drawer, which has one.
 	Title kit.Text
+	// OnPage says that the sheet stands on a page and not in a drawer. Its fields then keep the width of a
+	// form instead of taking the whole line.
+	OnPage bool
 	// Start is what the fields hold at first, for example from the address.
 	Start T
 	// Fields returns the fields of a draft.
@@ -110,7 +113,11 @@ func worksheet[T any](ctx context.Context, o WorksheetOpts[T], start T, again fu
 			}
 			return kit.Text{}
 		}
-		items = append(items, checkedField(ctx, "try-"+name, plain[i], command.IsBusy, wrong))
+		input := checkedField(ctx, "try-"+name, plain[i], command.IsBusy, wrong)
+		if o.OnPage {
+			input = inFormWidth(input)
+		}
+		items = append(items, input)
 	}
 	if o.Link != nil {
 		link := *o.Link

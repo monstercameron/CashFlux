@@ -118,6 +118,7 @@ func (r *retiring) saving(a assumed) func(context.Context) (kernel.Receipt, erro
 func (r *retiring) sheet(ctx context.Context, value rx.Getter[planning.Retirement]) h.Node {
 	currency := value(rx.Untracked()).Now.Amount.Currency
 	return design.Worksheet(ctx, design.WorksheetOpts[assumed]{
+		OnPage: true,
 		Fields: func(model *validate.TypedForm[assumed]) []widgets.FormField[assumed] {
 			r.draft = model
 			return assumptionFields(model, currency)
