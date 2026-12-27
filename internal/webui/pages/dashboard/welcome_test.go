@@ -7,7 +7,9 @@ package dashboard_test
 import (
 	"context"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
@@ -90,4 +92,49 @@ func TestTheExampleSaysThatItIsOne(t *testing.T) {
 	s := household(t).with(t, &start{open: true})
 	s.WaitFor("the notice", has(s, "You are looking at a sample household. Nothing here is yours."))
 	leads(t, s, "Start with your own", "/setup")
+}
+
+// gatedStart holds IsExample until gate is closed so a test can verify Home never paints its body
+// ahead of the sample-household notice (R7-13-7).
+type gatedStart struct {
+	start
+	once   sync.Once
+	called chan struct{}
+	gate   chan struct{}
+}
+
+func (g *gatedStart) IsExample(ctx context.Context) (bool, error) {
+	g.once.Do(func() { close(g.called) })
+	select {
+	case <-g.gate:
+	case <-ctx.Done():
+		return false, ctx.Err()
+	}
+	return g.open, nil
+}
+
+func TestExampleNoticeLoadsWithHomeData(t *testing.T) {
+	begin := &gatedStart{start: start{open: true}, called: make(chan struct{}), gate: make(chan struct{})}
+	h := household(t)
+	s := h.Open(t, "/", "/", page.New(h.api, page.Commands{Start: begin}), page.Copy)
+	defer func() {
+		select {
+		case <-begin.gate:
+		default:
+			close(begin.gate)
+		}
+	}()
+	select {
+	case <-begin.called:
+	case <-time.After(2 * time.Second):
+		t.Fatal("IsExample was not called during Home load")
+	}
+	s.Flush()
+	if len(s.QueryAll("[data-showpiece]")) != 0 {
+		t.Fatal("Home rendered its cash showpiece before IsExample finished, which causes a late notice shift")
+	}
+	close(begin.gate)
+	s.WaitFor("notice and showpiece together", func() bool {
+		return strings.Contains(s.Text(), "You are looking at a sample household.") && len(s.QueryAll("[data-showpiece]")) > 0
+	})
 }

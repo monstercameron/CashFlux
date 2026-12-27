@@ -100,14 +100,13 @@ func (p *home) example(ctx context.Context) h.Node {
 
 // exampleOpen says that the figures are nobody's, for as long as the example is the open household,
 // and leads to where it is removed.
-func (p *home) exampleOpen(ctx context.Context) h.Node {
+func (p *home) exampleOpen(ctx context.Context, page rx.Getter[sheet]) h.Node {
 	if p.others.Start == nil {
 		return h.Fragment()
 	}
-	open := design.Read(ctx, p.others.Start.IsExample)
-	return h.If(func(t *rx.Track) bool { is, _ := open.Get(t); return is }, func(ctx context.Context) h.Node {
+	return h.If(func(t *rx.Track) bool { return page(t).example }, func(ctx context.Context) h.Node {
 		o := widgets.AlertOpts{Tone: widgets.ToneInfo, Text: kit.Msg("web.dashboard.example.open")}
-		if p.data.Peek().CanEdit {
+		if page(rx.Untracked()).CanEdit {
 			o.Actions = []widgets.Action{{ID: "own", Label: kit.Msg("web.dashboard.example.own"), Variant: kit.Secondary, Href: setupPage}}
 		}
 		return design.Notice(ctx, o)

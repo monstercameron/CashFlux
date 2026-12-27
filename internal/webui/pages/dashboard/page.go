@@ -63,6 +63,9 @@ type sheet struct {
 	board dashboard.Arrangement
 	// member is whose figures these are. While others load, links still lead to these.
 	member string
+	// example reports whether the open household is the sample household, loaded alongside Page so
+	// the sample notice mounts on the first frame without shifting Home's controls.
+	example bool
 }
 
 // Page returns the page without the commands of other areas: to-dos are done on their own page.
@@ -101,7 +104,11 @@ func (p *home) read(ctx context.Context, member string) (sheet, error) {
 		// A link may name somebody who has left. MemberFilter then takes them out of the address.
 		return p.read(ctx, "")
 	}
-	return sheet{Page: page, board: board, member: member}, err
+	var example bool
+	if err == nil && p.others.Start != nil {
+		example, _ = p.others.Start.IsExample(ctx)
+	}
+	return sheet{Page: page, board: board, member: member, example: example}, err
 }
 
 // readChanges reads what changed once this visit is recorded: only then is it known which visit was
@@ -184,7 +191,7 @@ func (p *home) body(ctx context.Context) h.Node {
 		stage := design.NewStage(ctx, design.StageOptions{Initial: 1, Step: 1})
 		return h.Fragment(
 			stage.Listeners(),
-			h.IfElse(empty, p.welcome, p.exampleOpen),
+			h.IfElse(empty, p.welcome, func(ctx context.Context) h.Node { return p.exampleOpen(ctx, page) }),
 			p.cash(ctx, stage),
 			p.latePayments(ctx),
 			h.If(func(t *rx.Track) bool { return page(t).starting() && !empty(t) }, p.setup),
