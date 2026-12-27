@@ -51,8 +51,9 @@ type Details struct {
 	Usual     *Usual
 	Similar   *Similar
 	// CanSplit is not set for transfers and corrections. CanTransfer is set for what Counterparts
-	// can be asked about. CanCategorize is on the embedded Row.
-	CanSplit, CanTransfer bool
+	// can be asked about. CanCategorize is on the embedded Row. HasBill says that an existing bill
+	// is linked to, booked, or matches this payment.
+	CanSplit, CanTransfer, HasBill bool
 }
 
 // FileForm is a kind of file that transactions come from.

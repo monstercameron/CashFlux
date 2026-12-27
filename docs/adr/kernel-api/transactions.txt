@@ -464,8 +464,9 @@ Custommap[string]any
 Usual*Usual
 Similar*Similar
 // CanSplit is not set for transfers and corrections. CanTransfer is set for what Counterparts
-// can be asked about. CanCategorize is on the embedded Row.
-CanSplit, CanTransferbool
+// can be asked about. CanCategorize is on the embedded Row. HasBill says that an existing bill
+// is linked to, booked, or matches this payment.
+CanSplit, CanTransfer, HasBillbool
 }
 type Draft struct {
 // ID comes from kernel.NewID when the form opens.

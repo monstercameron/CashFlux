@@ -7,7 +7,9 @@ package transactions_test
 import (
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
@@ -185,7 +187,7 @@ func TestRecordDrawerCrossLinksAndQuickActions(t *testing.T) {
 func TestRecurringTransactionDoesNotOfferMakeBill(t *testing.T) {
 	f := examples()
 	f.record = func(d *transactions.Details) {
-		d.Source, d.ImportID = transactions.SourceRecurring, ""
+		d.Source, d.ImportID, d.HasBill = transactions.SourceRecurring, "", true
 	}
 	s := open(t, f, "/transactions?open=foods")
 	s.WaitFor("recurring source", has(s, "Booked by a bill"))
@@ -196,8 +198,70 @@ func TestRecurringTransactionDoesNotOfferMakeBill(t *testing.T) {
 	s.User.Click(menus[0])
 	s.WaitFor("menu items", has(s, "Split with the household"))
 	if strings.Contains(s.Text(), "Make this a bill") {
-		t.Error("transaction booked by a bill must not offer Make this a bill")
+		t.Error("transaction with an existing bill must not offer Make this a bill")
 	}
+}
+
+// Regression test for squad-1 L2 and specialist-8 L-1 / L-3:
+// - Make this a bill disappears once the payment became a bill (Chevron),
+// - returns when the bill is deleted,
+// - and a payment whose bill is gone (like Netflix) does not say "Booked by a bill" and offers Make this a bill.
+func TestMakeBillHidesAfterBillCreatedAndReturnsWhenDeleted(t *testing.T) {
+	app := household(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{
+			ID: "tx-chevron", AccountID: "checking", CategoryID: "food", Payee: "Chevron",
+			Date: march(12), Amount: money.New(-5200, "USD"), Source: domain.TxnSourceManual,
+		},
+		domain.Transaction{
+			ID: "tx-netflix-orphan", AccountID: "checking", CategoryID: "food", Payee: "Netflix",
+			Date: march(11), Amount: money.New(-1799, "USD"), Source: domain.TxnSourceRecurring,
+		},
+	)
+
+	// 1. Orphan recurring payment (no Netflix bill): must not say "Booked by a bill" and MUST offer "Make this a bill".
+	s := real(t, app, "/transactions?open=tx-netflix-orphan")
+	s.WaitFor("netflix drawer", has(s, "Netflix"))
+	if strings.Contains(s.Text(), "Booked by a bill") {
+		t.Errorf("payment with no bill must not say Booked by a bill:\n%s", s.Text())
+	}
+	s.User.Click(s.QueryAll(`[role="dialog"] button[aria-haspopup="menu"]`)[0])
+	s.WaitFor("make bill offered for orphan", has(s, "Make this a bill"))
+
+	// 2. Chevron before bill exists: offers Make this a bill.
+	s = real(t, app, "/transactions?open=tx-chevron")
+	s.WaitFor("chevron drawer", has(s, "Chevron"))
+	s.User.Click(s.QueryAll(`[role="dialog"] button[aria-haspopup="menu"]`)[0])
+	s.WaitFor("make bill offered before", has(s, "Make this a bill"))
+
+	// 3. After Chevron becomes a bill: Make this a bill is gone.
+	kerneltest.Seed(t, app.Fixture, kernel.Recurring, domain.Recurring{
+		ID: "rec-chevron", Label: "Chevron", Amount: money.New(-5200, "USD"),
+		Cadence: domain.CadenceMonthly, NextDue: time.Date(2026, time.April, 12, 0, 0, 0, 0, time.UTC),
+		AccountID: "checking", CategoryID: "food",
+	})
+	s = real(t, app, "/transactions?open=tx-chevron")
+	s.WaitFor("chevron drawer with bill", has(s, "Chevron"))
+	s.User.Click(s.QueryAll(`[role="dialog"] button[aria-haspopup="menu"]`)[0])
+	s.WaitFor("menu open without make bill", has(s, "Split with the household"))
+	if strings.Contains(s.Text(), "Make this a bill") {
+		t.Error("Chevron must not offer Make this a bill after the bill exists")
+	}
+
+	// 4. After deleting the Chevron bill: Make this a bill is offered again.
+	if _, err := app.Kernel.Do(t.Context(), kernel.Command{
+		Name: "test.deleteBill", Needs: kernel.EditRecords,
+		Plan: func(tx *kernel.Tx) error {
+			_, err := kernel.Delete(tx, kernel.Recurring, "rec-chevron")
+			return err
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s = real(t, app, "/transactions?open=tx-chevron")
+	s.WaitFor("chevron drawer after delete", has(s, "Chevron"))
+	s.User.Click(s.QueryAll(`[role="dialog"] button[aria-haspopup="menu"]`)[0])
+	s.WaitFor("make bill returns", has(s, "Make this a bill"))
 }
 
 func TestSplitPaymentShowsSplitAndOpensExisting(t *testing.T) {

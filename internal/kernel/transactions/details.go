@@ -4,11 +4,15 @@ package transactions
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/billmatch"
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -16,6 +20,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
 	"github.com/monstercameron/CashFlux/internal/rules"
+	"github.com/monstercameron/CashFlux/internal/transfer"
 	"github.com/monstercameron/CashFlux/internal/txnlinks"
 )
 
@@ -90,6 +95,16 @@ func (b *books) details(id string, canEdit bool) (Details, error) {
 	}
 	if out.Belongs, err = b.belongs(t); err != nil {
 		return Details{}, err
+	}
+	hasBill := slices.ContainsFunc(out.Belongs, func(x Belongs) bool { return x.Kind == LinkBill })
+	if !hasBill {
+		if hasBill, err = b.hasMatchingBill(t); err != nil {
+			return Details{}, err
+		}
+	}
+	out.HasBill = hasBill
+	if out.Source == domain.TxnSourceRecurring && !out.HasBill {
+		out.Source = ""
 	}
 	if out.Fields, err = ownFields(b.r); err != nil {
 		return Details{}, err
@@ -182,6 +197,11 @@ func (b *books) belongs(t domain.Transaction) ([]Belongs, error) {
 		if ok {
 			out = append(out, one)
 		}
+	}
+	if booked, ok, err := b.bookedBill(t); err != nil {
+		return nil, err
+	} else if ok && !slices.ContainsFunc(out, func(x Belongs) bool { return x.Kind == LinkBill && x.RecordID == booked.RecordID }) {
+		out = append(out, booked)
 	}
 	debtID := t.BillAccountID
 	if debtID == "" {
@@ -296,4 +316,132 @@ func (b *books) groupTotal(link domain.TxnLink) (*money.Money, error) {
 		}
 	}
 	return &total, nil
+}
+
+// bookedBill returns the existing bill that booked t via recurring.Pay / Autopost, if any.
+func (b *books) bookedBill(t domain.Transaction) (Belongs, bool, error) {
+	raw, _, err := kernel.Value(b.r, kernel.Values, bills.PaidKey)
+	if err != nil || raw == "" {
+		return Belongs{}, false, err
+	}
+	marked, err := bills.Paid(raw)
+	if err != nil {
+		return Belongs{}, false, err
+	}
+	for key := range marked {
+		billID, dayText, ok := strings.Cut(key, "|")
+		if !ok {
+			continue
+		}
+		itemID, ok := bills.RecurringIDFromAccount(billID)
+		if !ok {
+			continue
+		}
+		due, err := time.Parse(time.DateOnly, dayText)
+		if err != nil {
+			continue
+		}
+		bookingID := bills.BookingID(itemID, due)
+		if t.ID != transfer.RowID(bookingID, "transaction") &&
+			t.ID != transfer.RowID(bookingID, "out") &&
+			t.ID != transfer.RowID(bookingID, "in") {
+			continue
+		}
+		bill, exists, err := kernel.Get(b.r, kernel.Recurring, itemID)
+		if err != nil || !exists {
+			return Belongs{}, false, err
+		}
+		return Belongs{Kind: LinkBill, RecordID: bill.ID, Name: bill.Label, Due: due}, true, nil
+	}
+	return Belongs{}, false, nil
+}
+
+// hasMatchingBill reports whether an existing recurring item matches t by payee, direction,
+// currency, and amount, respecting pairs the user explicitly unlinked.
+func (b *books) hasMatchingBill(t domain.Transaction) (bool, error) {
+	if t.IsTransfer() || t.IsBalanceCheckpoint() || t.Amount.IsZero() {
+		return false, nil
+	}
+	items, err := kernel.List(b.r, kernel.Recurring)
+	if err != nil || len(items) == 0 {
+		return false, err
+	}
+	refused, err := b.refusedBills(t.ID)
+	if err != nil {
+		return false, err
+	}
+	candidates := []string{b.payee(t), t.Payee, t.Desc}
+	tMag := t.Amount.Abs().Amount
+	for _, item := range items {
+		if refused[item.ID] || item.Amount.IsZero() || item.Amount.IsNegative() != t.Amount.IsNegative() {
+			continue
+		}
+		if !strings.EqualFold(strings.TrimSpace(item.Amount.Currency), strings.TrimSpace(t.Amount.Currency)) {
+			continue
+		}
+		if t.Source != domain.TxnSourceRecurring && item.AccountID != "" && item.AccountID != t.AccountID {
+			continue
+		}
+		if !billNameMatches(item.Label, candidates) {
+			continue
+		}
+		if t.Source == domain.TxnSourceRecurring {
+			return true, nil
+		}
+		iMag := item.Amount.Abs().Amount
+		diff := tMag - iMag
+		if diff < 0 {
+			diff = -diff
+		}
+		tol := max((iMag/1000)*billmatch.AmountTolerancePermille+(iMag%1000)*billmatch.AmountTolerancePermille/1000, 100)
+		if diff <= tol {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (b *books) refusedBills(txnID string) (map[string]bool, error) {
+	raw, _, err := kernel.Value(b.r, kernel.Values, billmatch.RefusedKey)
+	if err != nil || raw == "" {
+		return nil, err
+	}
+	var pairs []string
+	if err := json.Unmarshal([]byte(raw), &pairs); err != nil {
+		return nil, nil
+	}
+	suffix := "|" + txnID
+	var out map[string]bool
+	for _, pair := range pairs {
+		if !strings.HasSuffix(pair, suffix) {
+			continue
+		}
+		if itemID, _, ok := strings.Cut(pair, "|"); ok {
+			if out == nil {
+				out = map[string]bool{}
+			}
+			out[itemID] = true
+		}
+	}
+	return out, nil
+}
+
+func billNameMatches(label string, names []string) bool {
+	a := strings.ToLower(strings.TrimSpace(label))
+	if a == "" {
+		return false
+	}
+	for _, raw := range names {
+		b := strings.ToLower(strings.TrimSpace(raw))
+		if b == "" {
+			continue
+		}
+		if a == b {
+			return true
+		}
+		if min(len(a), len(b)) >= 3 && (strings.Contains(a, b) || strings.Contains(b, a)) {
+			return true
+		}
+	}
+	return false
 }
