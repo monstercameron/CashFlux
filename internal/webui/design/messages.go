@@ -79,7 +79,12 @@ func newToaster(ctx context.Context) *Toaster {
 		app: ctx, region: &h.ElRef{}, height: rx.New(0.0), flow: rx.New(false),
 		clocks: map[string]*messageClock{}, guards: map[string]func(){}, up: map[string]string{},
 	}
-	m.Toaster = widgets.NewToaster(ctx, widgets.ToasterOpts{OnDismiss: m.gone, Common: kit.Common{Attrs: []h.Item{
+	m.Toaster = widgets.NewToaster(ctx, widgets.ToasterOpts{
+		OnDismiss: func(id string) {
+			m.gone(id)
+			rx.AfterCommit(m.app, m.leaveToast)
+		},
+		Common: kit.Common{Attrs: []h.Item{
 		h.OnMount(m.measure), h.Ref(m.region),
 		h.BindAttr("data-flow", said(m.flow.Get)),
 		h.OnDocument("keydown", m.tab, h.Capture()),

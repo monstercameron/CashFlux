@@ -227,5 +227,30 @@ for (const width of [360, 1280]) {
   for (const each of wrong) console.log("      ", each);
   await keys.close();
 }
+
+// Closing a message with × returns focus to where it came from, even with motion switched on (R7-specialist-6-2).
+{
+  const keys = await browser.newPage({ viewport: { width: 1280, height: 740 }, reducedMotion: "no-preference" });
+  const wrong = [], where = () => keys.evaluate(() => {
+    const e = document.activeElement;
+    return { id: e.id, tag: e.tagName, in: e.closest("[data-toast-width]") ? "message" : e.closest('[role="dialog"]') ? "drawer" : "page" };
+  });
+  try {
+    await visit(keys, "/specimen?view=message");
+    await keys.locator("#say").click();
+    await keys.locator("#open").focus();
+    const dismiss = keys.locator('[data-toast-width] button[data-icon="true"]').last();
+    await dismiss.waitFor();
+    await dismiss.focus();
+    await keys.keyboard.press("Enter");
+    await keys.waitForTimeout(700);
+    const at = await where();
+    if (at.id !== "open") wrong.push(`after × with motion on, focus is ${JSON.stringify(at)} (want #open)`);
+  } catch (e) { wrong.push(String(e).split("\n")[0]); }
+  failed += wrong.length;
+  console.log(wrong.length ? "FAIL" : "ok  ", "dismiss message with × returns focus (motion on)");
+  for (const each of wrong) console.log("      ", each);
+  await keys.close();
+}
 await browser.close();
 process.exit(failed ? 1 : 0);
