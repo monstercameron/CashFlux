@@ -139,7 +139,8 @@ func sameLoanTransfer(a, b domain.Transaction) bool {
 
 // repairLoanShares deterministically books missing interest/escrow entries for touched loan months
 // that still have a payment (and releases orphaned app-booked entries in touched months with no
-// payment), using the exact same per-loan, per-month IDs and rules as internal/kernel/loans.
+// payment), using the exact same per-loan, per-month IDs and rules as internal/kernel/loans. Each
+// booking and release is recorded in Activity.
 func repairLoanShares(ds *store.Dataset, touched map[string]map[string]bool, now time.Time) ([]store.RecordChange, error) {
 	if len(touched) == 0 {
 		return nil, nil
@@ -149,6 +150,7 @@ func repairLoanShares(ds *store.Dataset, touched map[string]map[string]bool, now
 		return nil, nil
 	}
 	var out []store.RecordChange
+	paidBy := map[string]string{} // the interest and the payment that it belongs to
 	for _, accID := range slices.Sorted(maps.Keys(touched)) {
 		acc, ok := loans[accID]
 		if !ok {
@@ -166,10 +168,27 @@ func repairLoanShares(ds *store.Dataset, touched map[string]map[string]bool, now
 					return nil, err
 				}
 				out = append(out, changes...)
+				if anchor, ok := b.Anchor(spec.Part, month); ok {
+					paidBy[spec.Prefix+acc.ID+"-"+month] = anchor.ID
+				}
 			}
 		}
 	}
-	return out, nil
+	if len(out) == 0 {
+		return nil, nil
+	}
+	times, newest := recordTimes(ds.AuditEntries), maxAuditEntryTime(ds.AuditEntries)
+	return addRepairEntries(ds, out, func(k RecordKey) time.Time {
+		payment, paid := paidBy[k.ID]
+		if !paid {
+			return newest // the payment is gone, and with it what says when
+		}
+		last := times[k]
+		if at := times[RecordKey{Table: transactionTable, ID: payment}]; at.After(last) {
+			last = at
+		}
+		return last
+	})
 }
 
 func repairOneLoanShareMonth(ds *store.Dataset, b *repay.Book, acc domain.Account, spec loanShareSpec, month string) ([]store.RecordChange, error) {

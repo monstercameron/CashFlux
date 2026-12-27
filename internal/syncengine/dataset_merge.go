@@ -65,7 +65,7 @@ func mergeAuditEntries(base, overlay []auditlog.Entry) []auditlog.Entry {
 	for _, item := range overlay {
 		if item.ID != "" {
 			if pos, exists := index[item.ID]; exists {
-				if item.Command == "sync.join" && out[pos].Command == "sync.join" && out[pos].At.Before(item.At) {
+				if IsUpkeep(item.Command) && item.Command == out[pos].Command && out[pos].At.Before(item.At) {
 					continue
 				}
 				// Never overwrite an entry that still has its field values with a pruned copy.

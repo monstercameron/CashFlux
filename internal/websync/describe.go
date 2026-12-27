@@ -330,7 +330,7 @@ func droppedBySnapshot(beforeRaw, afterRaw []byte, now time.Time) (dropped []set
 		beforeIDs[e.ID] = true
 	}
 	for _, e := range afterDS.AuditEntries {
-		if !beforeIDs[e.ID] && !e.Whole && len(e.Changes) > 0 && e.Command != "history.trim" && e.Command != "sync.join" {
+		if !beforeIDs[e.ID] && !e.Whole && len(e.Changes) > 0 && e.Command != "history.trim" && !syncengine.IsUpkeep(e.Command) {
 			return nil, true
 		}
 	}

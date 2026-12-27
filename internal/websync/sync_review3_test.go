@@ -9,6 +9,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -1328,6 +1329,8 @@ func TestS3LoanInterestRepairedAfterSyncAndCombine(t *testing.T) {
 				if !okA || !okB {
 					t.Fatalf("missing loan interest %s after sync: onA=%v onB=%v", wantID, okA, okB)
 				}
+				a.assertHistoryMatchesRecords(ctx, a, b)
+				b.assertHistoryMatchesRecords(ctx, a, b)
 				if gotA.Amount != origInt.Amount || gotB.Amount != origInt.Amount {
 					t.Fatalf("repaired interest amount = A:%v B:%v, want %v", gotA.Amount, gotB.Amount, origInt.Amount)
 				}
@@ -1497,25 +1500,33 @@ func TestS4GoneCategoryRepairedAfterSyncAndCombine(t *testing.T) {
 			if err := json.Unmarshal([]byte(ds.KV[txntemplate.Key]), &tmpls); err != nil || len(tmpls.Items) != 1 || tmpls.Items[0].CategoryID != "c2" {
 				t.Errorf("template tm1 = %s, want categoryId c2", ds.KV[txntemplate.Key])
 			}
-			// Activity names the category repair identically on both devices, covering all repaired items.
-			foundReport := false
+			// Activity has one entry for each of the six repaired records, on both devices, and the
+			// records are what Activity says.
+			repaired := map[string]string{}
 			for _, e := range ds.AuditEntries {
-				if !strings.HasPrefix(e.ID, "sync-cat-") {
-					continue
-				}
-				hasPcat := false
-				for _, ch := range e.Changes {
-					if ch.Table == "transactions" && ch.ID == "pcat" && ch.Name == "New pcat" {
-						hasPcat = true
+				if e.Command == "sync.repair" {
+					if len(e.Changes) != 1 {
+						t.Fatalf("a repair of %d records: %+v", len(e.Changes), e)
 					}
-				}
-				if strings.HasPrefix(e.Summary, "Moved ") && hasPcat {
-					foundReport = true
-					break
+					repaired[e.Changes[0].Table+"/"+e.Changes[0].ID] = e.Changes[0].Name
 				}
 			}
-			if !foundReport {
-				t.Errorf("expected Activity repair report covering New pcat on both devices")
+			want := map[string]string{"transactions/pcat": "New pcat", "transactions/x00002": "Shop 2", "budgets/bm1": "M1 Budget",
+				"rules/rm1": "bakery", "recurring/billm1": "Club", "appkv/" + txntemplate.Key: ""}
+			if !maps.Equal(repaired, want) {
+				t.Errorf("repairs in Activity = %v, want %v", repaired, want)
+			}
+			b.assertHistoryMatchesRecords(ctx, a, b)
+
+			// Undoing the payment that B added takes its repair along.
+			i := slices.IndexFunc(b.rec.list, func(r kernel.Receipt) bool { return r.Command == "transactions.add" })
+			added := b.rec.list[i].EntryID
+			plan, err := b.host.Activity.Plan(ctx, added)
+			b.must("plan the undo of the payment", err)
+			_, err = b.host.Activity.Undo(ctx, added, plan.Stamp)
+			b.must("undo the payment", err)
+			if reviewHasTx(b.data(), "pcat") {
+				t.Error("the payment is still there after its undo")
 			}
 		})
 	})

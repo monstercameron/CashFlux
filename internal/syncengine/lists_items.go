@@ -219,13 +219,13 @@ func touchesAnyItemID(spec savedListSpec, before, after string, targets map[stri
 	return false
 }
 
-func isSyncJoinKey(table, id string) bool {
-	return table == auditLogTable && (strings.HasPrefix(id, "sync-join-") || strings.HasPrefix(id, "sync-cat-"))
+func isUpkeepKey(table, id string) bool {
+	return table == auditLogTable && (strings.HasPrefix(id, joinPrefix) || strings.HasPrefix(id, repairPrefix))
 }
 
-// reconcileSyncJoinKey resolves two concurrent sync.join audit entries with the same ID and
+// reconcileUpkeepKey resolves two concurrent entries of joined lists or of a repair with the same ID and
 // identical joined-list changes (differing only in timestamp) by keeping the earlier timestamp.
-func reconcileSyncJoinKey(
+func reconcileUpkeepKey(
 	rk RecordKey,
 	lc, rc store.RecordChange,
 	handled map[RecordKey]bool,
@@ -236,7 +236,7 @@ func reconcileSyncJoinKey(
 	if len(lc.After) == 0 || len(rc.After) == 0 || json.Unmarshal(lc.After, &le) != nil || json.Unmarshal(rc.After, &re) != nil {
 		return false
 	}
-	if le.Command != "sync.join" || re.Command != "sync.join" || le.ID != re.ID || !sameSyncJoinChanges(le.Changes, re.Changes) {
+	if !IsUpkeep(le.Command) || le.Command != re.Command || le.ID != re.ID || !sameSyncJoinChanges(le.Changes, re.Changes) {
 		return false
 	}
 	handled[rk] = true

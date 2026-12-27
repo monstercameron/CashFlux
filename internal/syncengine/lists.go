@@ -76,7 +76,7 @@ func isSavedListKey(table, id string) bool {
 }
 
 func isAutoMergeableKey(table, id string) bool {
-	return isAlertKey(table, id) || isSavedListKey(table, id) || isSyncJoinKey(table, id)
+	return isAlertKey(table, id) || isSavedListKey(table, id) || isUpkeepKey(table, id)
 }
 
 // IsAlertKey reports whether (table, id) is an alert value that sync always joins without loss.
@@ -255,7 +255,7 @@ func reconstructSideListTransitions(entries []auditlog.Entry, sideDS store.Datas
 	out := make(map[string]map[RecordKey][2]string)
 	for i := len(ordered) - 1; i >= 0; i-- {
 		e := ordered[i]
-		if e.Command == "sync.join" {
+		if IsUpkeep(e.Command) {
 			continue
 		}
 		for _, c := range e.Changes {
@@ -683,7 +683,7 @@ func reconcileAutoMergeableChanges(localPending, remoteChanges []store.RecordCha
 			listSpecs = append(listSpecs, spec)
 			continue
 		}
-		if isSyncJoinKey(k.Table, k.ID) {
+		if isUpkeepKey(k.Table, k.ID) {
 			joinKeys = append(joinKeys, k)
 			continue
 		}
@@ -816,7 +816,7 @@ func reconcileAutoMergeableChanges(localPending, remoteChanges []store.RecordCha
 		if !hasL || !hasR {
 			continue
 		}
-		if !reconcileSyncJoinKey(rk, lc, rc, handled, &apply, rewrite) {
+		if !reconcileUpkeepKey(rk, lc, rc, handled, &apply, rewrite) {
 			remaining = append(remaining, rk)
 		}
 	}
@@ -1374,13 +1374,13 @@ func buildListJoinEntry(joined []joinedList, baseAt time.Time) (auditlog.Entry, 
 		at = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	}
 	entry := auditlog.Entry{
-		ID:         "sync-join-" + hex.EncodeToString(h.Sum(nil)[:9]),
+		ID:         joinPrefix + hex.EncodeToString(h.Sum(nil)[:9]),
 		At:         at,
 		Actor:      "system",
 		Action:     "updated",
 		EntityType: "list",
 		EntityID:   sorted[0].id,
-		Command:    "sync.join",
+		Command:    joinCommand,
 		Needs:      "app",
 		Changes:    changes,
 	}

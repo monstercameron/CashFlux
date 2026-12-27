@@ -332,7 +332,7 @@ func (d *reviewDevice) assertHistoryMatchesRecords(ctx context.Context, devs ...
 	last := map[[2]string]auditlog.Entry{}
 	after := map[[2]string]string{}
 	for _, e := range ds.AuditEntries {
-		if !since[e.ID] {
+		if !since[e.ID] && e.Command != "sync.repair" {
 			continue
 		}
 		for _, c := range e.Changes {

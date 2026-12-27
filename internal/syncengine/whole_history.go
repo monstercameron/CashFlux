@@ -24,6 +24,7 @@ type divergedInfo struct {
 	descKeys       map[RecordKey]bool
 	budgetFields   map[string]map[string]bool // budget ID -> field keys touched by any diverged entry
 	budgetDescOnly map[string]bool            // budget ID touched ONLY by purely descriptive diverged entries
+	repairs        []auditlog.Entry           // what sync itself put right on this device
 }
 
 func analyzeDiverged(own, other []auditlog.Entry) divergedInfo {
@@ -39,7 +40,13 @@ func analyzeDiverged(own, other []auditlog.Entry) divergedInfo {
 	}
 	known := knownRecordTables()
 	for _, e := range own {
-		if otherIDs[e.ID] || e.Whole || len(e.Changes) == 0 || nonCoupledCommand(e.Command) {
+		if otherIDs[e.ID] || e.Whole || len(e.Changes) == 0 {
+			continue
+		}
+		if e.Command == repairCommand {
+			info.repairs = append(info.repairs, e)
+		}
+		if nonCoupledCommand(e.Command) {
 			continue
 		}
 		for _, c := range e.Changes {

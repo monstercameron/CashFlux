@@ -42,7 +42,7 @@ var budgetDescriptiveFields = map[string]bool{
 // nonCoupledCommand reports commands whose records are independent convenience additions rather than
 // an atomic sum or referential unit (for example, adding the starter category set on two devices).
 func nonCoupledCommand(cmd string) bool {
-	return cmd == "setup.addCategories" || cmd == "sync.join"
+	return cmd == "setup.addCategories" || IsUpkeep(cmd)
 }
 
 var knownRecordTables = sync.OnceValue(func() map[string]bool {
@@ -132,12 +132,15 @@ func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.Record
 	// records; couple them so they either return whole or go whole.
 	stale := droppedElsewhere(localDS.AuditEntries, localEntries, serverDS.AuditEntries, serverInfo.coupled, len(localPending) > 0, localDS, serverDS, refTime)
 	staleTrans := staleListTransitions(stale, localInfo.coupled, localDS)
-	uf := buildConflictGraph(localSide, serverSide, localInfo.coupled, serverInfo.coupled, stale)
+	staleRepairs := repairsDroppedElsewhere(localDS.AuditEntries, localEntries, serverDS.AuditEntries, len(localPending) > 0, refTime)
+	uf := buildConflictGraph(localSide, serverSide, localInfo.coupled, serverInfo.coupled, stale, localInfo.repairs, serverInfo.repairs, staleRepairs)
 	choice, blocked := resolveComponentChoices(uf, forced, localInfo, serverInfo, localTrans, serverTrans, unrestorable(stale, staleTrans), serverSide, localPending, colliding, localIdenticalOnlyKeys, serverIdenticalOnlyKeys, prefer)
 	keepUsedAccounts(choice, forced, localSide, serverSide, localDS, serverDS, localPending, prefer)
 	dropForcedAccountDeletions(choice, forced, localInfo, serverInfo)
 	resolveIdenticalPairs(choice, identicalPairs, localIdenticalOnlyKeys, serverIdenticalOnlyKeys, localDS, serverDS, prefer)
 	resolveSavedListItemConflicts(choice, localDS, serverDS, localPending, localInfo, serverInfo, localTrans, serverTrans, prefer)
+
+	keepRepairsWithRecords(choice, localInfo.repairs, serverInfo.repairs, staleRepairs)
 
 	adjLocal, adjServer, adjustedLists, takenBack := rollbackLosingCommandLists(localDS, serverDS, localInfo.coupled, serverInfo.coupled, choice, localTrans, serverTrans)
 	reapplyWinningStaleLists(stale, staleTrans, choice, &adjServer, &adjustedLists)
@@ -230,24 +233,28 @@ func resolveComponentChoices(
 		root := uf.find(k)
 		components[root] = append(components[root], k)
 	}
+	localRepairs, serverRepairs := repairedKeys(localInfo), repairedKeys(serverInfo)
 	choice := maps.Clone(forced)
 	blocked := false
 	for _, root := range sortedKeys(components) {
 		keys := components[root]
 		localTouches, serverTouches := false, false
+		localRepaired, serverRepaired := false, false
 		for _, k := range keys {
+			localRepaired = localRepaired || localRepairs[k]
+			serverRepaired = serverRepaired || serverRepairs[k]
 			if localInfo.coupledKeys[k] {
 				localTouches = true
 			}
-			if c, ok := pendingByKey[k]; ok && !localIdenticalOnlyKeys[k] && !(k.Table == budgetTable && localInfo.budgetDescOnly[k.ID]) {
+			if c, ok := pendingByKey[k]; ok && !localRepairs[k] && !localIdenticalOnlyKeys[k] && !(k.Table == budgetTable && localInfo.budgetDescOnly[k.ID]) {
 				localTouches = true
-				if !(k.Table == budgetTable && serverInfo.budgetDescOnly[k.ID]) && serverChangedSince(serverSide, k, c.Before) {
+				if !serverRepairs[k] && !(k.Table == budgetTable && serverInfo.budgetDescOnly[k.ID]) && serverChangedSince(serverSide, k, c.Before) {
 					serverTouches = true
 				}
 			}
 			if serverInfo.coupledKeys[k] {
 				serverTouches = true
-			} else if collidingSet[k] && !serverIdenticalOnlyKeys[k] && !(k.Table == budgetTable && serverInfo.budgetDescOnly[k.ID]) {
+			} else if collidingSet[k] && !serverRepairs[k] && !serverIdenticalOnlyKeys[k] && !(k.Table == budgetTable && serverInfo.budgetDescOnly[k.ID]) {
 				serverTouches = true
 			}
 		}
@@ -273,6 +280,13 @@ func resolveComponentChoices(
 		case localTouches:
 			winner = PreferLocal
 		case serverTouches:
+			winner = PreferServer
+		// What sync put right gives way to what somebody did, because it is put right again after the merge.
+		case localRepaired && serverRepaired:
+			winner = prefer
+		case localRepaired:
+			winner = PreferLocal
+		case serverRepaired:
 			winner = PreferServer
 		default:
 			continue

@@ -164,7 +164,7 @@ func DroppedAuditEntries(beforeDS, afterDS store.Dataset, refTime time.Time) (dr
 	wantCmds := map[string]bool{}
 	needListTrans := false
 	for _, e := range beforeDS.AuditEntries {
-		if afterIDs[e.ID] || e.Whole || len(e.Changes) == 0 || e.Command == "history.trim" || e.Command == "sync.join" || af.cleared(e) {
+		if afterIDs[e.ID] || e.Whole || len(e.Changes) == 0 || e.Command == "history.trim" || IsUpkeep(e.Command) || af.cleared(e) {
 			continue
 		}
 		candidates = append(candidates, e)
