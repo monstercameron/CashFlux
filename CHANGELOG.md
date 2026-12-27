@@ -7,6 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- The opening screen, and what it says when the app cannot start, use the chosen language or that of the browser.
 - Activity says when lists of two devices were combined.
 - Before "Combine both", the app lists what that would drop. Afterwards it says what was kept and dropped, and the other device names what it lost and where the copy is.
 - Studio offers "Count spending only" for a saved workflow that flags income as a large payment.
@@ -30,6 +31,9 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- A record that takes long to open shows placeholder lines instead of an empty drawer.
+- Pages, tabs and drawers no longer move while they load.
+- Another language applies at once to every open page, and a half-filled form keeps what was typed.
 - Sliders, meters and progress bars write their numbers in the same letters as the rest of the page.
 - The button of an empty page stands on the left below its title, at the same height on every page.
 - Dates and negative amounts stay together on one line, also inside sentences.
@@ -66,6 +70,11 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Spanish says "movimientos" and "recuadros" everywhere.
+- Planning next month starts in its first field.
+- Closing a message with its button or Escape returns the keyboard to where it was, and so do a saved conversation, a tile being made, the full report and a drawer opened from another page.
+- Back returns to the same place in a long list, also when the list loads slowly.
+- What is typed right after pressing N goes into the new form, and Space no longer closes it.
 - A negative amount copied from the app can be pasted into an amount field.
 - "Not sure", "Debts" and the Assistant's Ask, Send and Stop have their signs.
 - A long page title in the top bar is no longer cut off at its last letter.

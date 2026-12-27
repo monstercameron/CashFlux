@@ -4,6 +4,20 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: things that moved, and the first keys of a form
+
+Everything that moved after a page, a tab or a drawer opened was measured frame by frame, at 390 and
+1440 px: what is in view now moves by 0 px. One picture far below the window on Studio still makes room
+when it arrives.
+
+A form that loads for a moment used to lose the first keys, and Space pressed the close button. Keys typed
+in that gap are now kept and put into the first field. The holding ends with a click, a focused field or
+after five seconds, so it cannot swallow keys for good.
+
+Going back waits for the list to fill instead of counting 60 frames, which was half as long on a 120 Hz
+screen. It gives up as soon as somebody scrolls. A test compares all 33 pages after a switch of language
+with the same pages drawn afresh. Not checked: Safari, Firefox, real phones and a real screen reader.
+
 ## 2026-12-27: the look of rows, menus and pictures
 
 The audit's list of look faults is done: rows on a phone, menus under headings, words broken inside
