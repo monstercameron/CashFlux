@@ -4,6 +4,14 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: loans, previews and time zones after the independent check
+
+An independent check found what the round had missed. A loan of 10,000 dollars without a rate got 7 percent from June,
+and April's payment then booked 53.32 dollars of interest: when no rate was found for a day, the app took the newest
+one. The preview of an account edit left out a new balance that was saved with it, and promised changes to months that
+saving did not touch. Nine kept answers did not notice another time zone on the same day. All are fixed, with the Lean
+models of loans and typed numbers corrected as well, and the random tests of the checker now belong to the project.
+
 ## 2026-12-27: server, tests and things that move, second pass
 
 The server said that a suspended account was active in one of three places. One of today's speed fixes hid two lists
