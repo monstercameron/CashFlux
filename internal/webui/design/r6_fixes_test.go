@@ -296,3 +296,36 @@ func TestPeriodAndSmartTooltipReactToLocaleSignal(t *testing.T) {
 		t.Errorf("spanish smart title = %q, want Sugerido por Smart+", title)
 	}
 }
+
+// R6-L5: the panel under a chosen goal shares the goal row's left padding, and the end label pill blends
+// with the chosen row's hover surface instead of showing a lighter patch.
+func TestChosenWayAlignsUnderPanelAndBlendsEndLabel(t *testing.T) {
+	cssOf := func(sheet css.Sheet) string {
+		var all string
+		for _, entry := range sheet.StyleEntries() {
+			all += strings.ReplaceAll(entry.CSS, " ", "")
+		}
+		return all
+	}
+	if got := cssOf(wayUnder.Sheet()); !strings.Contains(got, "padding:var(--fw-space-sm)var(--fw-space-xs)") {
+		t.Errorf("wayUnder should match wayRow inline padding (--fw-space-xs), got %q", got)
+	}
+	if got := cssOf(wayRow.Sheet()); !strings.Contains(got, "--way-end-bg:var(--fw-surface-hover)") {
+		t.Errorf("wayRow should set --way-end-bg for hover/chosen rows, got %q", got)
+	}
+	if got := cssOf(wayEnd.Sheet()); !strings.Contains(got, "var(--way-end-bg,var(--fw-surface-elev))") {
+		t.Errorf("wayEnd should inherit --way-end-bg for chosen rows, got %q", got)
+	}
+}
+
+// R6-L7: Filters uses a bounded flex basis (12rem) so sibling toolbar buttons like "Select" stay on the
+// same line at 768 and 1024 px instead of wrapping alone onto a second row.
+func TestFiltersUsesBoundedFlexBasis(t *testing.T) {
+	var all string
+	for _, entry := range filtersStyle.Sheet().StyleEntries() {
+		all += strings.ReplaceAll(entry.CSS, " ", "")
+	}
+	if !strings.Contains(all, "flex:1112rem") {
+		t.Errorf("filtersStyle should have flex: 1 1 12rem, got %q", all)
+	}
+}

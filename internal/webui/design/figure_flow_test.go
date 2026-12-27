@@ -4,6 +4,7 @@ package design
 
 import (
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/monstercameron/GoWebFrameWerks/rx"
@@ -76,5 +77,20 @@ func TestFlowPathIsClosedAndMirrored(t *testing.T) {
 	}
 	if got, want := flowPath(at, true), "M1000 200.0C500 200.0 500 450.0 0 450.0L0 550.0C500 550.0 500 300.0 1000 300.0Z"; got != want {
 		t.Errorf("mirrored: got  %s\nwant %s", got, want)
+	}
+}
+
+// R6-L4: narrow flow bar lists offset their row hover padding with negative inline margin so bar rows
+// align flush with the totals above them.
+func TestFlowSidePullsHoverPaddingOutWhenNarrow(t *testing.T) {
+	var all string
+	for _, entry := range flowSide.Sheet().StyleEntries() {
+		all += strings.ReplaceAll(entry.CSS, " ", "")
+	}
+	if !strings.Contains(all, "margin:0calc(-1*var(--fw-space-xs))") {
+		t.Errorf("flowSide narrow rule missing negative inline margin in:\n%s", all)
+	}
+	if !strings.Contains(all, "@container(min-width:46rem)") || !strings.Contains(all, "margin:0") {
+		t.Errorf("flowSide wide rule missing margin reset in:\n%s", all)
 	}
 }

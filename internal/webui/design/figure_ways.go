@@ -212,13 +212,13 @@ var (
 	}}
 	wayRow = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr) fit-content(9rem); column-gap: var(--fw-space-md); align-items: baseline; box-sizing: border-box; width: 100%; margin: 0; padding: var(--fw-space-xs) var(--fw-space-xs) 0; border: none; border-radius: var(--fw-radius-sm); background: none; font: inherit; line-height: var(--fw-leading-tight); text-align: start; color: inherit"),
-			css.AttrSel(`[type="button"]`, css.Decls("cursor: pointer"), css.Media("(hover: hover)", css.Hover(css.Decls("background: var(--fw-surface-hover); --way-track-ring: inset 0 0 0 1px var(--fw-border-strong)")))),
-			css.AttrSel(`[aria-current="true"]`, css.Decls("background: var(--fw-surface-hover); --way-track-ring: inset 0 0 0 1px var(--fw-border-strong); border-end-start-radius: 0; border-end-end-radius: 0; box-shadow: inset 0.1875rem 0 0 var(--fw-chart-1)")),
+			css.AttrSel(`[type="button"]`, css.Decls("cursor: pointer"), css.Media("(hover: hover)", css.Hover(css.Decls("background: var(--fw-surface-hover); --way-end-bg: var(--fw-surface-hover); --way-track-ring: inset 0 0 0 1px var(--fw-border-strong)")))),
+			css.AttrSel(`[aria-current="true"]`, css.Decls("background: var(--fw-surface-hover); --way-end-bg: var(--fw-surface-hover); --way-track-ring: inset 0 0 0 1px var(--fw-border-strong); border-end-start-radius: 0; border-end-end-radius: 0; box-shadow: inset 0.1875rem 0 0 var(--fw-chart-1)")),
 			css.Container(wideWays, css.Decls(wayColumns+"; align-items: center; padding-block: 0")),
 			css.Container(slimList, css.Decls("grid-template-columns: minmax(0, 1fr)")), ds.FocusRing)
 	}}
 	wayUnder = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("min-width: 0; margin-block-end: var(--fw-space-sm); padding: var(--fw-space-sm); border-radius: 0 0 var(--fw-radius-sm) var(--fw-radius-sm); background: var(--fw-surface-hover); box-shadow: inset 0.1875rem 0 0 var(--fw-chart-1)"))
+		return css.Style(css.Decls("min-width: 0; margin-block-end: var(--fw-space-sm); padding: var(--fw-space-sm) var(--fw-space-xs); border-radius: 0 0 var(--fw-radius-sm) var(--fw-radius-sm); background: var(--fw-surface-hover); box-shadow: inset 0.1875rem 0 0 var(--fw-chart-1)"))
 	}}
 	wayWho = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: flex; gap: var(--fw-space-sm); align-items: center; justify-content: space-between; min-width: 0"), css.Container(wideWays, css.Decls("padding-block: var(--fw-space-xs)")))
@@ -265,7 +265,7 @@ var (
 	}}
 	wayPale = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("opacity: 0.4")) }}
 	wayEnd  = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(append(toneRules(), css.Decls("position: absolute; inset-block-start: 0; inset-inline-start: -0.4375rem; padding-inline: 0.2em; border-radius: var(--fw-radius-sm); background: color-mix(in srgb, var(--fw-surface-elev) 82%, transparent); font-size: var(--fw-text-xs); font-weight: var(--fw-weight-semibold); font-variant-numeric: tabular-nums lining-nums; line-height: 1.25; white-space: nowrap"),
+		return css.Style(append(toneRules(), css.Decls("position: absolute; inset-block-start: 0; inset-inline-start: -0.4375rem; padding-inline: 0.2em; border-radius: var(--fw-radius-sm); background: color-mix(in srgb, var(--way-end-bg, var(--fw-surface-elev)) 82%, transparent); font-size: var(--fw-text-xs); font-weight: var(--fw-weight-semibold); font-variant-numeric: tabular-nums lining-nums; line-height: 1.25; white-space: nowrap"),
 			css.AttrSel(`[data-side="before"]`, css.Decls(endBefore)), css.AttrSel(`[data-side="inside"]`, css.Decls(endInside)),
 			css.Container(slimList, css.AttrSel(`[data-slim-side="after"]`, css.Decls("inset-inline: -0.4375rem auto")),
 				css.AttrSel(`[data-slim-side="before"]`, css.Decls(endBefore)), css.AttrSel(`[data-slim-side="inside"]`, css.Decls(endInside))))...)

@@ -64,7 +64,7 @@ type ViewsOpts struct {
 
 var (
 	filtersStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--fw-space-sm); flex: 1 1 auto; min-width: 0"))
+		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--fw-space-sm); flex: 1 1 12rem; min-width: 0"))
 	}}
 	filterRowStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: flex; flex-wrap: wrap; align-items: center; gap: var(--fw-space-xs) var(--fw-space-sm)"))

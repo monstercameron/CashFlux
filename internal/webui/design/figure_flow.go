@@ -182,8 +182,8 @@ var (
 				css.AttrSel(`[data-begins="true"]`, css.Decls("grid-template-columns: 0.75rem minmax(0, 1fr) minmax(0, 20rem)"))))
 	}}
 	flowSide = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("position: relative; display: grid; margin: 0; padding: 0; list-style: none; min-width: 0"),
-			css.Container(wideFlow, css.Decls("display: block")))
+		return css.Style(css.Decls("position: relative; display: grid; margin: 0 calc(-1 * var(--fw-space-xs)); padding: 0; list-style: none; min-width: 0"),
+			css.Container(wideFlow, css.Decls("display: block; margin: 0")))
 	}}
 	// The names, the ribbons and the bar in the middle glide by the same clock and arrive together. A
 	// transition would also carry the names from the list of a phone to their ribbons.
