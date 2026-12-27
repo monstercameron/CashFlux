@@ -79,6 +79,7 @@ func TestTaxesOfOtherYears(t *testing.T) {
 	}
 	s = open(t, taxed{tax: tax}, "/reports?view=tax")
 	sees(t, s, "You can deduct $50 in 2026.", "amounts in CHF", "Bought on an unknown day", "Not in the sums", "Free shares", "Cost not known", "Old euro fund", "Currency not known")
+	lacks(t, s, "·")
 	if got, _ := s.Find("link", "Old euro fund").Attr("href"); got != "/investments?open=euros" {
 		t.Errorf("the sale leads to %q", got)
 	}

@@ -6222,7 +6222,7 @@
 		"web.reports.tax.separate": "Matrimonio con declaración separada",
 		"web.reports.tax.start": "Estimación",
 		"web.reports.tax.title": "Tus impuestos en {year}",
-		"web.reports.tax.undated": "{day} · Comprado en un día desconocido",
+		"web.reports.tax.undated": "Comprado en un día desconocido",
 		"web.reports.tax.which": "¿Qué ingresos no llevan impuestos descontados?",
 		"web.reports.tax.which.help": "Sin ninguno no hay estimación.",
 		"web.reports.tax.whole": "Es para todo el hogar.",

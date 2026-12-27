@@ -212,11 +212,13 @@ func sales(ctx context.Context, tax rx.Getter[reports.Tax]) h.Node {
 					}
 					group := design.Group{ID: id, Title: i18n.T(ctx, "web.reports.tax.sales."+id), Total: &kernel.Total{Amount: gain, Missing: now.Missing}}
 					for _, sale := range all {
-						detail := design.DayAlone(ctx, sale.Day, today)
+						day := design.DayAlone(ctx, sale.Day, today)
+						row := design.Row{ID: sale.ID, Title: sale.Name, Href: investmentsPage + openAddress(sale.ID), Total: &kernel.Total{Amount: sale.Gain}, Signed: true}
 						if sale.Undated {
-							detail = i18n.T(ctx, "web.reports.tax.undated", i18n.Str("day", detail))
+							row.Facts = []design.Fact{{Text: day}, {Text: i18n.T(ctx, "web.reports.tax.undated")}}
+						} else {
+							row.Detail = day
 						}
-						row := design.Row{ID: sale.ID, Title: sale.Name, Detail: detail, Href: investmentsPage + openAddress(sale.ID), Total: &kernel.Total{Amount: sale.Gain}, Signed: true}
 						if sale.Gain.IsPositive() {
 							row.Tone = design.Good
 						}
