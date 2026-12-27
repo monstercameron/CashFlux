@@ -74,7 +74,7 @@ func (p *Payments) open(due time.Time) (rest int64, part, waiting bool, err erro
 	}
 	rest = least(p.account) - paid
 	if p.known {
-		all, err := ending(p.account, p.owed)
+		all, err := ending(p.account, p.owed, p.today)
 		if err != nil {
 			return 0, false, false, err
 		}

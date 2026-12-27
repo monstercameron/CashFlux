@@ -65,5 +65,5 @@ func (b book) settle(tx *kernel.Tx, payments []string) error {
 			}
 		}
 	}
-	return b.update(tx, fresh, true)
+	return b.update(tx, fresh, true, "")
 }

@@ -4833,8 +4833,14 @@
 		"web.loans.form.includes": "Impuestos y seguro incluidos",
 		"web.loans.form.includes.help": "No pagan el préstamo.",
 		"web.loans.form.payment": "Lo que pagas cada mes",
+		"web.loans.form.preview.none": "No cambia ningún mes registrado. Lo que debes sigue igual.",
 		"web.loans.form.rate": "Interés al año",
 		"web.loans.form.rate.help": "Escribe 0 si no hay.",
+		"web.loans.form.rateFrom": "Primer día del nuevo tipo",
+		"web.loans.form.rateFrom.help": "Los intereses registrados antes de este día siguen igual.",
+		"web.loans.form.rateKind": "¿El tipo anterior era erróneo o cambió el tipo?",
+		"web.loans.form.rateKind.changed": "Cambió el tipo",
+		"web.loans.form.rateKind.wrong": "El tipo anterior era erróneo",
 		"web.loans.form.save": "Guardar detalles",
 		"web.loans.how": "Calculado con el saldo de hoy, con el mismo tipo y el mismo pago cada mes. Las cifras de tu prestamista pueden diferir un poco.",
 		"web.loans.kind.loan": "Préstamo",
@@ -10107,6 +10113,18 @@
 		"web.loans.answer.some": {
 			"one": "{known} de tu {count} préstamo queda pagado para {month}.",
 			"other": "{known} de tus {count} préstamos quedan pagados para {month}."
+		},
+		"web.loans.form.preview.less": {
+			"one": "Cambia {count} mes registrado. Lo que debes baja {amount}.",
+			"other": "Cambian {count} meses registrados. Lo que debes baja {amount}."
+		},
+		"web.loans.form.preview.more": {
+			"one": "Cambia {count} mes registrado. Lo que debes sube {amount}.",
+			"other": "Cambian {count} meses registrados. Lo que debes sube {amount}."
+		},
+		"web.loans.form.preview.same": {
+			"one": "Cambia {count} mes registrado. Lo que debes sigue igual.",
+			"other": "Cambian {count} meses registrados. Lo que debes sigue igual."
 		},
 		"web.loans.need.left.many": {
 			"one": "El plazo de {count} préstamo termina antes de que esté pagado. Pregunta a tu prestamista qué pasa entonces.",

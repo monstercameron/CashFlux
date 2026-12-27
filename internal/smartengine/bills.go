@@ -419,7 +419,7 @@ func bl13StatementClarity(in Input) []smart.Insight {
 	for _, a := range in.Accounts {
 		// A liability with no recorded rate cannot be told what the minimum costs
 		// it, and one recorded at 0% genuinely costs nothing (WF4-b).
-		rate, known := a.RateAPR()
+		rate, known := a.RateAPROn(in.Now)
 		if a.Archived || a.Class != domain.ClassLiability || !known || rate <= 0 {
 			continue
 		}
@@ -468,7 +468,7 @@ func bl6LateFeeRisk(in Input) []smart.Insight {
 		}
 		// An unrecorded rate is not a low one — but it is not evidence of a costly
 		// one either, so the nudge stays quiet rather than guessing (WF4-b).
-		rate, known := a.RateAPR()
+		rate, known := a.RateAPROn(in.Now)
 		if !known || rate < lateFeeMinAPR {
 			continue
 		}

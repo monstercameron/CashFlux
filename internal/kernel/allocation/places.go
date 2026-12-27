@@ -109,7 +109,7 @@ func (b *book) account(a domain.Account, code string) (c candidate, why LeftOut,
 			return c, why, false, err
 		}
 		c.Kind, c.Lacks = Debt, &lacks
-		percent, known := a.RateAPR()
+		percent, known := a.RateAPROn(b.Today)
 		rate, bad := money.Percent(percent)
 		switch {
 		case why.Why != "":

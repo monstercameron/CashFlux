@@ -398,7 +398,7 @@ func TestTheForm(t *testing.T) {
 	f, api := service(t, full, with(carLoan(), func(a *domain.Account) { a.Archived = true }))
 	kerneltest.Seed(t, f, kernel.Institutions, bank)
 	got, err := api.Form(t.Context(), "house")
-	want := loans.Form{Name: "House", Currency: "USD", Mortgage: true, CanEdit: true, Edit: loans.Edit{Stamp: got.Stamp, Terms: loans.Terms{AccountID: "house",
+	want := loans.Form{Name: "House", Currency: "USD", Today: on(6, 20), Mortgage: true, CanEdit: true, Edit: loans.Edit{Stamp: got.Stamp, Terms: loans.Terms{AccountID: "house",
 		Rate: percent(t, 3.875), Payment: ptr(usd(967_91)), Includes: ptr(usd(206_13)), DueDay: ptr(1), First: on(7, 1), Count: ptr(360)}}}
 	if err != nil || got.Stamp == "" || !reflect.DeepEqual(got, want) {
 		t.Errorf("%+v, %v", got, err)

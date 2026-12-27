@@ -35,11 +35,15 @@ type API interface {
 	// Form returns the details of a loan as saved. It fails with kernel.ErrNotFound when the account
 	// is gone, archived or not a loan.
 	Form(ctx context.Context, accountID string) (Form, error)
+	// PreviewTerms says how many already-booked months SetTerms would change and by how much what is
+	// owed would change. It saves nothing and fails with kernel.ErrNotFound like Form.
+	PreviewTerms(ctx context.Context, terms Terms) (TermsPreview, error)
 	// SetTerms saves the details of a loan in one step and leaves everything else about the account as
 	// it is. It needs kernel.EditRecords. It fails with kernel.ErrNotFound like Form, with
 	// kernel.ErrConflict when the account changed since the form was read, and with a
-	// kernel.InvalidError that lists every field with a problem below. It books nothing: payments and
-	// the balance stay as they are.
+	// kernel.InvalidError that lists every field with a problem below. When the loan has booked
+	// interest and the rate changes, RateKind must say whether the old rate was wrong or the rate
+	// changed on RateFrom.
 	SetTerms(ctx context.Context, edit Edit) (kernel.Receipt, error)
 	// UseEstimate restores the app's estimated interest for the calendar month of month: a corrected
 	// entry returns to the estimate, and a deleted one is booked again when a payment is still on
@@ -340,12 +344,35 @@ type Facts struct {
 	TermEnds  time.Time
 }
 
+// RateKind says why a loan's interest rate is being changed when interest has already been booked.
+// No default is chosen silently: when booked interest exists and the rate changes, the caller must
+// say which applies.
+type RateKind string
+
+// The reasons a loan's rate can change.
+const (
+	// RateUnchosen means nobody has said whether the old rate was wrong or the rate changed.
+	RateUnchosen RateKind = ""
+	// RateWasWrong means the recorded rate was a mistake, so every booked month that a person did
+	// not correct or clear is recalculated at the new rate.
+	RateWasWrong RateKind = "wrong"
+	// RateChanged means the lender changed the rate starting on RateFrom, leaving booked interest
+	// before that day as it is.
+	RateChanged RateKind = "changed"
+)
+
 // Terms are the details of a loan that a person can change here. Everything may be empty.
 type Terms struct {
 	AccountID string
 	// Rate is the interest for a year: 74/1000 for 7.4 %. Nil means that nobody said, zero that there
 	// is none.
 	Rate *money.Rate
+	// RateKind says whether a changed rate replaces a mistaken one or took effect on RateFrom.
+	// Required when the loan has booked interest and Rate differs from the saved rate.
+	RateKind RateKind
+	// RateFrom is the first day of the new rate when RateKind is RateChanged. Zero defaults to
+	// today.
+	RateFrom time.Time
 	// Payment is what is paid each month, and Includes the part of it for taxes and insurance, both in
 	// the loan's currency. A nil Includes means that nobody said, zero that there is none.
 	Payment, Includes *money.Money
@@ -354,6 +381,18 @@ type Terms struct {
 	// First is the day of the first payment of the loan, and Count how many were agreed.
 	First time.Time
 	Count *int
+}
+
+// TermsPreview says what saving loan terms would change in already-booked interest and escrow.
+type TermsPreview struct {
+	// NeedsRateChoice is true when the loan has booked interest and the rate changed, so the person
+	// must choose whether the old rate was wrong or the rate changed on a day.
+	NeedsRateChoice bool
+	// Months is how many already-booked months would change or be removed.
+	Months int
+	// OwedChange is how much what is owed would change, in the loan's currency: positive means more
+	// is owed, negative means less is owed, zero means what is owed stays the same.
+	OwedChange money.Money
 }
 
 // Edit is a changed loan. Stamp is the one the form was opened with.
@@ -367,6 +406,11 @@ type Form struct {
 	Edit
 	Name     string
 	Currency string
+	// Today is the household's day, used as the starting day when a rate changes.
+	Today time.Time
+	// HasBookedInterest is true when the loan already has booked interest entries, so changing the
+	// rate asks whether the old rate was wrong or the rate changed.
+	HasBookedInterest bool
 	// Mortgage says that taxes and insurance are often part of the payment.
 	Mortgage bool
 	// CanEdit is false for a member who may only look.
@@ -376,6 +420,7 @@ type Form struct {
 // The problems that SetTerms reports, with the field each belongs to.
 const (
 	ProblemRate     = "loans.problem.rate"     // rate: below 0 or above 100 %
+	ProblemRateKind = "loans.problem.rateKind" // rateKind: not chosen when booked interest exists and rate changes
 	ProblemPayment  = "loans.problem.payment"  // payment: not above zero
 	ProblemIncludes = "loans.problem.includes" // includes: below zero, not below the payment, or without one
 	ProblemTooLarge = "loans.problem.tooLarge" // payment, includes: exceeds money.MaxMinor

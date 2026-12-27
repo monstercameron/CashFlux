@@ -26,7 +26,11 @@ const ProblemDueDay
 const ProblemIncludes
 const ProblemPayment
 const ProblemRate
+const ProblemRateKind
 const ProblemTooLarge
+const RateChanged
+const RateUnchosen
+const RateWasWrong
 const SomeEnd
 const Sooner
 const StaysOpen
@@ -44,11 +48,15 @@ Page(ctx context.Context, view View) (Page, error)
 // Form returns the details of a loan as saved. It fails with kernel.ErrNotFound when the account
 // is gone, archived or not a loan.
 Form(ctx context.Context, accountID string) (Form, error)
+// PreviewTerms says how many already-booked months SetTerms would change and by how much what is
+// owed would change. It saves nothing and fails with kernel.ErrNotFound like Form.
+PreviewTerms(ctx context.Context, terms Terms) (TermsPreview, error)
 // SetTerms saves the details of a loan in one step and leaves everything else about the account as
 // it is. It needs kernel.EditRecords. It fails with kernel.ErrNotFound like Form, with
 // kernel.ErrConflict when the account changed since the form was read, and with a
-// kernel.InvalidError that lists every field with a problem below. It books nothing: payments and
-// the balance stay as they are.
+// kernel.InvalidError that lists every field with a problem below. When the loan has booked
+// interest and the rate changes, RateKind must say whether the old rate was wrong or the rate
+// changed on RateFrom.
 SetTerms(ctx context.Context, edit Edit) (kernel.Receipt, error)
 // UseEstimate restores the app's estimated interest for the calendar month of month: a corrected
 // entry returns to the estimate, and a deleted one is booked again when a payment is still on
@@ -132,6 +140,11 @@ type Form struct {
 Edit
 Namestring
 Currencystring
+// Today is the household's day, used as the starting day when a rate changes.
+Todaytime.Time
+// HasBookedInterest is true when the loan already has booked interest entries, so changing the
+// rate asks whether the old rate was wrong or the rate changed.
+HasBookedInterestbool
 // Mortgage says that taxes and insurance are often part of the payment.
 Mortgagebool
 // CanEdit is false for a member who may only look.
@@ -203,6 +216,7 @@ Loan*Loan
 // Gone says that AccountID names no loan. Loan is nil then, and the list is there all the same.
 Gonebool
 }
+type RateKind string
 type Row struct {
 AccountIDstring
 Namestring
@@ -249,6 +263,12 @@ AccountIDstring
 // Rate is the interest for a year: 74/1000 for 7.4 %. Nil means that nobody said, zero that there
 // is none.
 Rate*money.Rate
+// RateKind says whether a changed rate replaces a mistaken one or took effect on RateFrom.
+// Required when the loan has booked interest and Rate differs from the saved rate.
+RateKindRateKind
+// RateFrom is the first day of the new rate when RateKind is RateChanged. Zero defaults to
+// today.
+RateFromtime.Time
 // Payment is what is paid each month, and Includes the part of it for taxes and insurance, both in
 // the loan's currency. A nil Includes means that nobody said, zero that there is none.
 Payment, Includes*money.Money
@@ -257,6 +277,16 @@ DueDay*int
 // First is the day of the first payment of the loan, and Count how many were agreed.
 Firsttime.Time
 Count*int
+}
+type TermsPreview struct {
+// NeedsRateChoice is true when the loan has booked interest and the rate changed, so the person
+// must choose whether the old rate was wrong or the rate changed on a day.
+NeedsRateChoicebool
+// Months is how many already-booked months would change or be removed.
+Monthsint
+// OwedChange is how much what is owed would change, in the loan's currency: positive means more
+// is owed, negative means less is owed, zero means what is owed stays the same.
+OwedChangemoney.Money
 }
 type TwoWeeks struct {
 // Half is half of what pays interest and loan each month, rounded up.

@@ -941,7 +941,7 @@ func addAllocVars(out map[string]float64, d Data, major func(int64) float64) {
 			continue
 		}
 		if a.Class == domain.ClassLiability {
-			if r, ok := a.RateAPR(); (ok && r > 0) || debtWithGoal[a.ID] {
+			if r, ok := a.RateAPROn(d.Now); (ok && r > 0) || debtWithGoal[a.ID] {
 				destinations++
 			}
 			continue
@@ -1543,7 +1543,7 @@ func addDebtVars(out map[string]float64, d Data, major func(int64) float64, rate
 		if balanceErr == nil {
 			out[base.Prefix+"balance"] = balance
 		}
-		apr := a.RateAPROrZero()
+		apr := a.RateAPROnOrZero(d.Now)
 		out[base.Prefix+"apr"] = apr
 		if payment, err := rates.ToBase(a.MinPayment); err == nil {
 			out[base.Prefix+"min_payment"] = major(payment.Amount)

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/payoff"
 )
@@ -68,6 +69,71 @@ func TestInterestMatchesTheProvedModel(t *testing.T) {
 	if _, err := Interest(math.MaxInt64, 5000, 12); err == nil {
 		t.Error("interest that does not fit was taken")
 	}
+}
+
+func TestRatedRecalcMatchesTheProvedModel(t *testing.T) {
+	vectors(t, "loan-rated-recalc.tsv", 17, func(v []int64) {
+		opening := v[0]
+		type step struct {
+			month          int
+			paid, rate     int64
+			corr, wantInt  int64
+		}
+		steps := []step{
+			{int(v[1]), v[2], v[3], v[4], v[13]},
+			{int(v[5]), v[6], v[7], v[8], v[14]},
+			{int(v[9]), v[10], v[11], v[12], v[15]},
+		}
+		wantBal := v[16]
+
+		firstAPR := float64(steps[0].rate) / 100
+		acct := domain.Account{
+			ID: "loan", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD",
+			LiabilitySign: domain.LiabilityNegativeOwed, OpeningBalance: money.New(-opening, "USD"),
+			InterestRateAPR: &firstAPR,
+		}
+		for _, s := range steps[1:] {
+			apr := float64(s.rate) / 100
+			if prev, _ := acct.RateAPROn(day(2026, time.Month(s.month), 1)); prev != apr {
+				acct = acct.WithRateChange(apr, day(2026, time.Month(s.month), 1))
+			}
+		}
+
+		var rows []domain.Transaction
+		for idx, s := range steps {
+			d := day(2026, time.Month(s.month), 5)
+			pay := domain.Transaction{
+				ID: "p" + strconv.Itoa(idx), AccountID: "loan", TransferAccountID: "chk",
+				Date: d, Amount: money.New(s.paid, "USD"),
+			}
+			rows = append(rows, pay)
+			b := NewBook(acct, rows, day(2026, 12, 31))
+			var gotInt int64
+			if s.corr >= 0 {
+				gotInt = s.corr
+			} else {
+				var err error
+				gotInt, err = b.Interest(pay)
+				if err != nil {
+					t.Fatalf("v=%v step=%d: %v", v, idx, err)
+				}
+			}
+			if gotInt != s.wantInt {
+				t.Fatalf("v=%v step=%d: interest=%d, want %d", v, idx, gotInt, s.wantInt)
+			}
+			rows = append(rows, domain.Transaction{
+				ID: ShareID(InterestPrefix, "loan", d), AccountID: "loan",
+				Date: d, Amount: money.New(-gotInt, "USD"),
+			})
+		}
+		bal, err := ledger.BalanceThrough(acct, rows, day(2026, 12, 31))
+		if err != nil {
+			t.Fatalf("v=%v balance: %v", v, err)
+		}
+		if gotOwed := -bal.Amount; gotOwed != wantBal {
+			t.Fatalf("v=%v closing owed=%d, want %d", v, gotOwed, wantBal)
+		}
+	})
 }
 
 func TestPayingEveryTwoWeeksMatchesTheProvedModel(t *testing.T) {
@@ -361,6 +427,51 @@ func TestCompare(t *testing.T) {
 	}
 	if got := SpanOf(-14); got != (Span{1, 2}) {
 		t.Errorf("%+v", got)
+	}
+}
+
+func TestPayoffPlanUsesCurrentAndFutureRateNotPast(t *testing.T) {
+	// Loan started at 6%, rose to 7% on Jul 1. A payoff plan starting Nov 5 uses 7%, not 6%.
+	pastChange := loan(6, 1_800_00).WithRateChange(7, day(2026, 7, 1))
+	flat7 := loan(7, 1_800_00)
+	flat6 := loan(6, 1_800_00)
+
+	nov5 := day(2026, 11, 5)
+	gotPast, sumPast, err := OfSummary(pastChange, -296_616_25, 0, nov5, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want7, sum7, err := OfSummary(flat7, -296_616_25, 0, nov5, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, sum6, err := OfSummary(flat6, -296_616_25, 0, nov5, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotPast.APR != 7 || sumPast != sum7 || sumPast.Interest == sum6.Interest {
+		t.Fatalf("past change payoff used %v%% (%+v), want 7%% (%+v), not 6%% (%+v)", gotPast.APR, sumPast, sum7, sum6)
+	}
+	_ = want7
+
+	// Future change on Dec 1: on Nov 20 the next payment is Dec 5, so the plan uses 7%.
+	futureChange := loan(6, 1_800_00).WithRateChange(7, day(2026, 12, 1))
+	futureChange.DueDayOfMonth = 5
+	first, dueDay := Next(futureChange, day(2026, 11, 20))
+	if !first.Equal(day(2026, 12, 5)) {
+		t.Fatalf("Next = %s, want 2026-12-05", first)
+	}
+	gotFuture, planFuture, err := OfPlan(futureChange, -296_616_25, 0, first, dueDay)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, plan7, err := OfPlan(flat7, -296_616_25, 0, first, dueDay)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotFuture.APR != 7 || planFuture.Interest != plan7.Interest || len(planFuture.Rows) != len(plan7.Rows) {
+		t.Fatalf("future change payoff used %v%% (interest=%d, months=%d), want 7%% (interest=%d, months=%d)",
+			gotFuture.APR, planFuture.Interest, len(planFuture.Rows), plan7.Interest, len(plan7.Rows))
 	}
 }
 

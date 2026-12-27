@@ -127,7 +127,7 @@ func suggestProfile(in Input) (profile, why string) {
 // and a non-zero balance.
 func hasHighAPRDebt(in Input) bool {
 	for _, a := range in.Accounts {
-		r, known := a.RateAPR()
+		r, known := a.RateAPROn(in.Now)
 		if a.Archived || a.Class != domain.ClassLiability || !known || r < highAPRThreshold {
 			continue
 		}

@@ -99,11 +99,11 @@ func (b *Book) Charged(day time.Time, stated int64) bool {
 // Interest is what was owed before a payment for the whole months since the one before it, or since
 // the debt was confirmed, and for one month at least. An unknown rate gives none.
 func (b *Book) Interest(payment domain.Transaction) (int64, error) {
-	apr, known := b.Account.RateAPR()
+	day := dateutil.CalendarDayUTC(payment.Date)
+	apr, known := b.Account.RateAPROn(day)
 	if !known || apr <= 0 {
 		return 0, nil
 	}
-	day := dateutil.CalendarDayUTC(payment.Date)
 	before, err := ledger.BalanceThrough(b.Account, b.Rows, day.AddDate(0, 0, -1))
 	if err != nil {
 		return 0, err

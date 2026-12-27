@@ -56,6 +56,8 @@
 2 accounts[].ownershipShares{} int
 3 accounts[].paymentIncludes.Amount int64
 3 accounts[].paymentIncludes.Currency string
+3 accounts[].rateHistory[].apr float64
+3 accounts[].rateHistory[].from time.Time
 2 accounts[].reconciliations[].at time.Time
 2 accounts[].reconciliations[].differenceMinor int64
 2 accounts[].reconciliations[].forced bool

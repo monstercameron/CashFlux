@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
@@ -60,10 +61,21 @@ func at(s *webuitest.Screen, query string) func() bool {
 // fake changes what the examples answer.
 type fake struct {
 	loans.API
-	mu     sync.Mutex
-	change func(*loans.Page) error
-	save   func(loans.Edit) error
-	form   func(*loans.Form)
+	mu      sync.Mutex
+	change  func(*loans.Page) error
+	save    func(loans.Edit) error
+	form    func(*loans.Form)
+	preview func(loans.Terms) (loans.TermsPreview, error)
+}
+
+func (f *fake) PreviewTerms(ctx context.Context, terms loans.Terms) (loans.TermsPreview, error) {
+	f.mu.Lock()
+	fn := f.preview
+	f.mu.Unlock()
+	if fn != nil {
+		return fn(terms)
+	}
+	return f.API.PreviewTerms(ctx, terms)
 }
 
 func (f *fake) Page(ctx context.Context, view loans.View) (loans.Page, error) {
@@ -353,5 +365,94 @@ func TestLiftedOpening(t *testing.T) {
 	says(t, gone, "This no longer exists")
 	if len(gone.QueryAll("[data-answer], header [data-lead]")) != 0 {
 		t.Error("gone loan view must clear the lifted opening")
+	}
+}
+
+func TestRateChangeQuestionAndPreview(t *testing.T) {
+	// Without booked interest, changing the rate asks no question.
+	noBooked := open(t, page.Example(), "&account=car&edit=car")
+	noBooked.Fill("Interest per year", "7")
+	if strings.Contains(noBooked.Text(), "Was the old rate wrong") {
+		t.Fatal("rate-change question appeared when no interest is booked")
+	}
+
+	// With booked interest, changing the rate asks the question with no default, previews impact
+	// before saving, and sends RateKind + RateFrom on Save.
+	var saved loans.Edit
+	area := &fake{
+		API: page.Example(),
+		form: func(f *loans.Form) {
+			f.HasBookedInterest = true
+			f.Today = time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)
+		},
+		preview: func(terms loans.Terms) (loans.TermsPreview, error) {
+			switch terms.RateKind {
+			case loans.RateWasWrong:
+				return loans.TermsPreview{Months: 11, OwedChange: money.New(2_817_41, "USD")}, nil
+			case loans.RateChanged:
+				return loans.TermsPreview{Months: 0, OwedChange: money.Zero("USD")}, nil
+			default:
+				return loans.TermsPreview{NeedsRateChoice: true, OwedChange: money.Zero("USD")}, nil
+			}
+		},
+		save: func(edit loans.Edit) error {
+			if edit.RateKind == loans.RateUnchosen {
+				var p kernel.Problems
+				p.Add("rateKind", loans.ProblemRateKind)
+				return p.Err()
+			}
+			saved = edit
+			return nil
+		},
+	}
+	s := open(t, area, "&account=car&edit=car")
+	if strings.Contains(s.Text(), "Was the old rate wrong") {
+		t.Fatal("rate-change question appeared before the rate was changed")
+	}
+
+	s.Fill("Interest per year", "7")
+	says(t, s, "Was the old rate wrong, or did the rate change?", "The old rate was wrong", "The rate changed")
+
+	// Submitting without picking an option is refused.
+	s.Press("button", "Save details")
+	says(t, s, "Choose whether the old rate was wrong or the rate changed.")
+
+	// Choosing "The old rate was wrong" shows how many months and how much owed changes.
+	s.Press("radio", "The old rate was wrong")
+	says(t, s, "11 booked months change. What you owe rises by $2,817.41.")
+
+	// Choosing "The rate changed" shows the first-day input defaulted to today and 0-month preview.
+	s.Press("radio", "The rate changed")
+	says(t, s, "First day of the new rate", "No booked months change. What you owe stays the same.")
+	if got := s.Field("First day of the new rate").Value(); got != "2026-12-20" {
+		t.Fatalf("First day defaulted to %q, want 2026-12-20", got)
+	}
+	s.Fill("First day of the new rate", "2026-12-01")
+	s.Press("button", "Save details")
+	s.WaitFor("drawer closed", at(s, "account=car&view=loans"))
+	if saved.RateKind != loans.RateChanged || !saved.RateFrom.Equal(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)) {
+		t.Fatalf("saved = %+v, want RateChanged from 2026-12-01", saved)
+	}
+
+	// Lowering the rate shows "drops by", and 0 owed change with changed months shows "stays the same".
+	for _, tc := range []struct {
+		name string
+		prev loans.TermsPreview
+		want string
+	}{
+		{"drops", loans.TermsPreview{Months: 1, OwedChange: money.New(-18_29, "USD")}, "1 booked month changes. What you owe drops by $18.29."},
+		{"same", loans.TermsPreview{Months: 2, OwedChange: money.Zero("USD")}, "2 booked months change. What you owe stays the same."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := &fake{
+				API:     page.Example(),
+				form:    func(f *loans.Form) { f.HasBookedInterest = true },
+				preview: func(loans.Terms) (loans.TermsPreview, error) { return tc.prev, nil },
+			}
+			scr := open(t, a, "&account=car&edit=car")
+			scr.Fill("Interest per year", "6")
+			scr.Press("radio", "The old rate was wrong")
+			says(t, scr, tc.want)
+		})
 	}
 }

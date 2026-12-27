@@ -86,12 +86,50 @@ func (v *view) form(ctx context.Context, form loans.Form, close func()) h.Node {
 		Fields: func(model *validate.TypedForm[loans.Terms]) []widgets.FormField[loans.Terms] {
 			return fields(model, form)
 		},
+		Says:      v.preview(form),
 		SaveLabel: kit.Msg("web.loans.form.save"), Saved: kit.Msg("web.loans.saved"),
 		Reload: func(ctx context.Context) (loans.Terms, func(context.Context, loans.Terms) (kernel.Receipt, error), error) {
 			newest, err := v.area.Form(ctx, form.AccountID)
 			return newest.Terms, saveOn(newest.Stamp), err
 		},
 	})
+}
+
+func (v *view) preview(form loans.Form) func(context.Context, loans.Terms) ([]design.Sentence, error) {
+	if !form.HasBookedInterest {
+		return nil
+	}
+	return func(ctx context.Context, terms loans.Terms) ([]design.Sentence, error) {
+		prev, err := v.area.PreviewTerms(ctx, terms)
+		if err != nil || prev.NeedsRateChoice {
+			return nil, err
+		}
+		if prev.Months == 0 && !rateDiffers(terms.Rate, form.Rate) {
+			return nil, nil
+		}
+		return previewSentences(prev), nil
+	}
+}
+
+func previewSentences(prev loans.TermsPreview) []design.Sentence {
+	if prev.Months == 0 {
+		return []design.Sentence{design.Say("web.loans.form.preview.none")}
+	}
+	switch {
+	case prev.OwedChange.IsPositive():
+		return []design.Sentence{design.SayCount("web.loans.form.preview.more", prev.Months, design.Word("amount", design.FullAmount(prev.OwedChange)))}
+	case prev.OwedChange.IsNegative():
+		return []design.Sentence{design.SayCount("web.loans.form.preview.less", prev.Months, design.Word("amount", design.FullAmount(prev.OwedChange.Neg())))}
+	default:
+		return []design.Sentence{design.SayCount("web.loans.form.preview.same", prev.Months)}
+	}
+}
+
+func rateDiffers(a, b *money.Rate) bool {
+	if a == nil || b == nil {
+		return a != b
+	}
+	return a.Cmp(*b) != 0
 }
 
 // fields are in the order of a letter from the lender. Nothing has to be filled in: the view says
@@ -102,9 +140,37 @@ func fields(model *validate.TypedForm[loans.Terms], form loans.Form) []widgets.F
 	out := []widgets.FormField[loans.Terms]{
 		design.RateInput(model, widgets.Field{Name: "rate", Label: label("rate"), Help: label("rate.help")},
 			func(d loans.Terms) *money.Rate { return d.Rate }, func(d *loans.Terms, v *money.Rate) { d.Rate = v }),
+	}
+	if form.HasBookedInterest {
+		changedRate := func(t *rx.Track, _ func(string) string) bool {
+			return !rateDiffers(model.Value(t).Rate, form.Rate)
+		}
+		needsDay := func(t *rx.Track, _ func(string) string) bool {
+			d := model.Value(t)
+			return !rateDiffers(d.Rate, form.Rate) || d.RateKind != loans.RateChanged
+		}
+		out = append(out,
+			design.ChoiceInput(model, widgets.Field{Name: "rateKind", Label: label("rateKind"), Hidden: changedRate},
+				func(d loans.Terms) string { return string(d.RateKind) },
+				func(d *loans.Terms, v string) {
+					d.RateKind = loans.RateKind(v)
+					if d.RateKind == loans.RateChanged && d.RateFrom.IsZero() {
+						d.RateFrom = form.Today
+					}
+				},
+				[]kit.Option{
+					{Value: string(loans.RateWasWrong), Label: label("rateKind.wrong")},
+					{Value: string(loans.RateChanged), Label: label("rateKind.changed")},
+				}),
+			design.DayInput(model, widgets.Field{Name: "rateFrom", Label: label("rateFrom"), Help: label("rateFrom.help"), Hidden: needsDay},
+				func(d loans.Terms) time.Time { return d.RateFrom },
+				func(d *loans.Terms, v time.Time) { d.RateFrom = v }),
+		)
+	}
+	out = append(out,
 		design.AmountInput(model, widgets.Field{Name: "payment", Label: label("payment")},
 			func(d loans.Terms) *money.Money { return d.Payment }, func(d *loans.Terms, v *money.Money) { d.Payment = v }, inCurrency),
-	}
+	)
 	if form.Mortgage || form.Includes != nil {
 		out = append(out, design.AmountInput(model, widgets.Field{Name: "includes", Label: label("includes"), Help: label("includes.help")},
 			func(d loans.Terms) *money.Money { return d.Includes }, func(d *loans.Terms, v *money.Money) { d.Includes = v }, inCurrency))

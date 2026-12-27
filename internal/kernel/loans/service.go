@@ -47,9 +47,19 @@ func (s service) Form(ctx context.Context, accountID string) (Form, error) {
 		if err != nil {
 			return Form{}, err
 		}
-		out := Form{Name: account.Name, Currency: account.Currency, Mortgage: account.Type == domain.TypeMortgage, CanEdit: s.k.Allows(kernel.EditRecords)}
+		all, err := kernel.List(r, kernel.Transactions)
+		if err != nil {
+			return Form{}, err
+		}
+		today := s.k.Today()
+		out := Form{
+			Name: account.Name, Currency: account.Currency, Today: today,
+			HasBookedInterest: hasBookedInterest(account.ID, all),
+			Mortgage:          account.Type == domain.TypeMortgage,
+			CanEdit:           s.k.Allows(kernel.EditRecords),
+		}
 		out.AccountID = account.ID
-		if out.Rate, err = rateOf(account); err != nil {
+		if out.Rate, err = rateOf(account, today); err != nil {
 			return Form{}, err
 		}
 		if !account.MinPayment.IsZero() {
@@ -74,13 +84,42 @@ func (s service) Form(ctx context.Context, accountID string) (Form, error) {
 	})
 }
 
+func (s service) PreviewTerms(ctx context.Context, terms Terms) (TermsPreview, error) {
+	return kernel.Query(ctx, s.k, func(r kernel.Reader) (TermsPreview, error) {
+		account, err := requireLoan(r, terms.AccountID)
+		if err != nil {
+			return TermsPreview{}, err
+		}
+		all, err := kernel.List(r, kernel.Transactions)
+		if err != nil {
+			return TermsPreview{}, err
+		}
+		today := s.k.Today()
+		hasBooked := hasBookedInterest(account.ID, all)
+		if hasBooked && terms.RateKind == RateUnchosen && terms.rateDiffers(account, today) {
+			return TermsPreview{NeedsRateChoice: true, OwedChange: money.Zero(account.Currency)}, nil
+		}
+		updated := account
+		changed, err := terms.apply(&updated, today, hasBooked)
+		if err != nil || !changed {
+			return TermsPreview{OwedChange: money.Zero(account.Currency)}, err
+		}
+		months, delta, err := previewTermsChange(account, updated, all, s.k.Now())
+		return TermsPreview{Months: months, OwedChange: money.New(delta, account.Currency)}, err
+	})
+}
+
 func (s service) SetTerms(ctx context.Context, edit Edit) (kernel.Receipt, error) {
 	return s.k.Do(ctx, kernel.Command{Name: "loans.setTerms", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
 		account, err := requireLoan(tx, edit.AccountID)
 		if err != nil {
 			return err
 		}
-		changed, err := edit.apply(&account)
+		all, err := kernel.List(tx, kernel.Transactions)
+		if err != nil {
+			return err
+		}
+		changed, err := edit.apply(&account, dateutil.CalendarDayUTC(tx.Now()), hasBookedInterest(account.ID, all))
 		if err != nil || !changed {
 			return err
 		}
@@ -154,8 +193,21 @@ func requireLoan(r kernel.Reader, id string) (domain.Account, error) {
 	return account, err
 }
 
+// rateDiffers reports whether t.Rate specifies a valid rate different from the loan's current rate.
+func (t Terms) rateDiffers(account domain.Account, today time.Time) bool {
+	oldAPR, hasOld := account.RateAPROn(today)
+	if t.Rate == nil {
+		return hasOld
+	}
+	apr, ok := repay.Percent(*t.Rate, mostPercent)
+	if !ok {
+		return false
+	}
+	return !hasOld || apr != oldAPR
+}
+
 // apply writes the terms into an account and reports whether that changes anything.
-func (t Terms) apply(account *domain.Account) (bool, error) {
+func (t Terms) apply(account *domain.Account, today time.Time, hasBooked bool) (bool, error) {
 	var problems kernel.Problems
 	own := func(field string, amount *money.Money) bool {
 		if amount.Currency != account.Currency {
@@ -171,6 +223,26 @@ func (t Terms) apply(account *domain.Account) (bool, error) {
 			problems.Add("rate", ProblemRate)
 		}
 		rate = &apr
+	}
+	oldAPR, hasOld := account.RateAPROn(today)
+	rateChanged := (rate == nil) != !hasOld || (rate != nil && hasOld && *rate != oldAPR)
+	if !rateChanged && len(account.RateHistory) > 0 {
+		if t.RateKind == RateChanged && rate != nil && !t.RateFrom.IsZero() {
+			_, _, rateChanged = domain.FirstRateDiffDay(*account, account.WithRateChange(*rate, day(t.RateFrom)))
+		} else if t.RateKind == RateWasWrong {
+			_, _, rateChanged = domain.FirstRateDiffDay(*account, account.WithCorrectedRate(rate))
+		}
+	}
+	if rateChanged && hasBooked {
+		switch t.RateKind {
+		case RateWasWrong:
+		case RateChanged:
+			if rate == nil {
+				problems.Add("rate", ProblemRate)
+			}
+		default:
+			problems.Add("rateKind", ProblemRateKind)
+		}
 	}
 	payment := money.Money{}
 	if t.Payment != nil {
@@ -197,9 +269,22 @@ func (t Terms) apply(account *domain.Account) (bool, error) {
 	if err := problems.Err(); err != nil {
 		return false, err
 	}
+	return t.writeTo(account, rate, rateChanged, today, payment, due, count), nil
+}
+
+func (t Terms) writeTo(account *domain.Account, rate *float64, rateChanged bool, today time.Time, payment money.Money, due, count int) bool { // float: account rate storage
 	changed := false
-	if !equal(rate, account.InterestRateAPR) {
-		account.InterestRateAPR, changed = rate, true
+	if rateChanged {
+		if t.RateKind == RateChanged && rate != nil {
+			from := day(t.RateFrom)
+			if from.IsZero() {
+				from = today
+			}
+			*account = account.WithRateChange(*rate, from)
+		} else {
+			*account = account.WithCorrectedRate(rate)
+		}
+		changed = true
 	}
 	if payment != account.MinPayment && !(payment.IsZero() && account.MinPayment.IsZero()) {
 		account.MinPayment, changed = payment, true
@@ -213,7 +298,7 @@ func (t Terms) apply(account *domain.Account) (bool, error) {
 	if first := day(t.First); !first.Equal(day(account.OriginationDate)) {
 		account.OriginationDate, changed = first, true
 	}
-	return changed, nil
+	return changed
 }
 
 func inRange(value *int, most int, field, code string, problems *kernel.Problems) int {

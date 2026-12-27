@@ -9,6 +9,7 @@ var loanKeys = Catalog{
 	"loans.notice.included": "Part of what you paid on %s is for taxes and insurance, about %s. It is booked as an entry of its own.",
 
 	"loans.problem.rate":     "Enter a rate from 0% to 100%.",
+	"loans.problem.rateKind": "Choose whether the old rate was wrong or the rate changed.",
 	"loans.problem.payment":  "Enter a payment above zero.",
 	"loans.problem.includes": "Taxes and insurance have to be less than the payment.",
 	"loans.problem.currency": "Enter this amount in %s, the currency of the loan.",

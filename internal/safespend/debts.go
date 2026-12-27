@@ -59,7 +59,7 @@ func (h Household) Saving(owed Owed) ([]goalplan.Goal, error) {
 		}
 		g.DebtID = debt.ID
 		g.DebtBalance = money.New(max(debtInGoal.Amount, 0), g.TargetAmount.Currency)
-		if apr, known := debt.RateAPR(); known && apr > 0 {
+		if apr, known := debt.RateAPROn(h.Today); known && apr > 0 {
 			g.DebtAPR = apr
 			if err := applyDebtMonthly(g, h.Today); err != nil {
 				return nil, fmt.Errorf("safespend: monthly payment for debt %s: %w", debt.ID, err)

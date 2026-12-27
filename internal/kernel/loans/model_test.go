@@ -21,7 +21,7 @@ type loanModel struct {
 	f         *kerneltest.Fixture
 	api       loans.API
 	opening   int64
-	rate      float64 // APR percent
+	rateOf    map[int]float64 // month -> APR percent
 	at        map[string]int
 	paidAmt   map[string]int64
 	booked    map[int]bool
@@ -44,7 +44,7 @@ func newLoanModel(t *testing.T) *loanModel {
 		f:         f,
 		api:       loans.New(f.Kernel),
 		opening:   16200_00,
-		rate:      7.4,
+		rateOf:    map[int]float64{4: 7.4, 5: 7.4, 6: 7.4},
 		at:        map[string]int{"s1": 4, "n1": 0, "n2": 0, "n3": 0},
 		paidAmt:   map[string]int64{"s1": 620_00, "n1": 620_00, "n2": 620_00, "n3": 620_00},
 		booked:    map[int]bool{},
@@ -106,7 +106,7 @@ func (m *loanModel) trueAmounts(t *testing.T) map[int]int64 {
 				out[month] = corr
 				cost += corr
 			} else if _, hasCharge := m.charged[month]; !hasCharge {
-				amt, err := repay.Interest(owed, m.rate, m.gap(month))
+				amt, err := repay.Interest(owed, m.rateOf[month], m.gap(month))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -155,7 +155,7 @@ func (m *loanModel) check(t *testing.T, step string) {
 		}
 		// AmountsMatchBalance
 		if m.booked[month] && val != -wantAmt[month] {
-			t.Fatalf("%s: month %d interest=%d, want %d (at=%v, charged=%v, corrected=%v, rate=%.1f)", step, month, val, -wantAmt[month], m.at, m.charged, m.corrected, m.rate)
+			t.Fatalf("%s: month %d interest=%d, want %d (at=%v, charged=%v, corrected=%v, rateOf=%v)", step, month, val, -wantAmt[month], m.at, m.charged, m.corrected, m.rateOf)
 		}
 	}
 }
@@ -169,11 +169,11 @@ func TestLoanInterestFollowsTheSpecification(t *testing.T) {
 	rates := []float64{7.4, 6.0, 9.5}
 	payAmounts := []int64{400_00, 620_00, 1200_00}
 
-	for range 100 {
+	for range 160 {
 		m := newLoanModel(t)
 		m.check(t, "init")
-		for range 35 {
-			switch r.IntN(11) {
+		for range 40 {
+			switch r.IntN(12) {
 			case 0: // Pay(p, month)
 				p := m.payments[r.IntN(len(m.payments))]
 				if m.at[p] != 0 {
@@ -257,7 +257,7 @@ func TestLoanInterestFollowsTheSpecification(t *testing.T) {
 						owed = owed - paid + cost
 					}
 					var err error
-					est, err = repay.Interest(owed, m.rate, m.gap(month))
+					est, err = repay.Interest(owed, m.rateOf[month], m.gap(month))
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -320,7 +320,7 @@ func TestLoanInterestFollowsTheSpecification(t *testing.T) {
 						_, paid := m.inMonth(k)
 						owed = owed - paid + cost
 					}
-					est, err := repay.Interest(owed, m.rate, m.gap(month))
+					est, err := repay.Interest(owed, m.rateOf[month], m.gap(month))
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -365,14 +365,12 @@ func TestLoanInterestFollowsTheSpecification(t *testing.T) {
 				seen["edit"]++
 				m.check(t, fmt.Sprintf("edit(%s, m%d, %d)", p, m.at[p], amt))
 
-			case 6: // SetRate(r)
+			case 6: // FixRate(r) — "the old rate was wrong"
 				if len(m.charged) > 0 {
-					// Changing rate with an already-recorded fixed charge could drift outside half-to-double;
-					// test SetRate cleanly whenever no fixed lender charge is present.
 					continue
 				}
 				next := rates[r.IntN(len(rates))]
-				if next == m.rate {
+				if next == m.rateOf[6] {
 					continue
 				}
 				form, err := m.api.Form(t.Context(), "car")
@@ -384,12 +382,56 @@ func TestLoanInterestFollowsTheSpecification(t *testing.T) {
 					t.Fatal(err)
 				}
 				form.Edit.Rate = &parsed
+				if form.HasBookedInterest {
+					form.Edit.RateKind = loans.RateWasWrong
+				}
 				if _, err := m.api.SetTerms(t.Context(), form.Edit); err != nil {
 					t.Fatal(err)
 				}
-				m.rate = next
-				seen["setRate"]++
-				m.check(t, fmt.Sprintf("setRate(%.1f)", next))
+				for _, month := range m.months {
+					m.rateOf[month] = next
+				}
+				seen["fixRate"]++
+				m.check(t, fmt.Sprintf("fixRate(%.1f)", next))
+
+			case 11: // ChangeRate(r, from) — "the rate changed on a day"
+				if len(m.charged) > 0 {
+					continue
+				}
+				next := rates[r.IntN(len(rates))]
+				if next == m.rateOf[6] {
+					continue
+				}
+				fromMonth := m.months[r.IntN(len(m.months))]
+				before := extras(t, m.f, "car")
+				form, err := m.api.Form(t.Context(), "car")
+				if err != nil {
+					t.Fatal(err)
+				}
+				parsed, err := money.Percent(next)
+				if err != nil {
+					t.Fatal(err)
+				}
+				form.Edit.Rate = &parsed
+				form.Edit.RateKind = loans.RateChanged
+				form.Edit.RateFrom = on(time.Month(fromMonth), 1)
+				if _, err := m.api.SetTerms(t.Context(), form.Edit); err != nil {
+					t.Fatal(err)
+				}
+				// HistoryStays: months before fromMonth must keep their exact booked interest.
+				after := extras(t, m.f, "car")
+				for _, month := range m.months {
+					if month < fromMonth {
+						id := m.shareID(month)
+						if after[id] != before[id] {
+							t.Fatalf("changeRate(%.1f, m%d) rewrote earlier month %d: %d -> %d", next, fromMonth, month, before[id], after[id])
+						}
+					} else {
+						m.rateOf[month] = next
+					}
+				}
+				seen["changeRate"]++
+				m.check(t, fmt.Sprintf("changeRate(%.1f, from m%d)", next, fromMonth))
 
 			case 7: // Correct(month)
 				month := m.months[r.IntN(len(m.months))]
@@ -463,7 +505,7 @@ func TestLoanInterestFollowsTheSpecification(t *testing.T) {
 			}
 		}
 	}
-	for _, action := range []string{"pay", "remove", "move", "charge", "import", "edit", "setRate", "correct", "useEstimate", "deleteCorrected", "noopEdit"} {
+	for _, action := range []string{"pay", "remove", "move", "charge", "import", "edit", "fixRate", "changeRate", "correct", "useEstimate", "deleteCorrected", "noopEdit"} {
 		if seen[action] < 10 {
 			t.Errorf("%q happened %d times, which says little: %v", action, seen[action], seen)
 		}

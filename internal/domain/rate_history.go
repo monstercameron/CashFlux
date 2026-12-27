@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: MIT
+
+package domain
+
+import (
+	"slices"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+)
+
+// RateChange records an annual interest rate (APR in percent, e.g. 7.0 for 7%) that took effect
+// on From (a calendar day at midnight UTC). A zero From marks the initial rate in effect before
+// the first dated change. Entries on an account are kept in ascending order of From.
+type RateChange struct {
+	From time.Time `json:"from,omitzero"`
+	APR  float64   `json:"apr"`
+}
+
+// RateAPROn returns the annual interest rate in effect on day (calendar day UTC), and whether a
+// rate is recorded. Without RateHistory, or when day is zero, it falls back to RateAPR.
+func (a Account) RateAPROn(day time.Time) (float64, bool) {
+	if len(a.RateHistory) == 0 || day.IsZero() {
+		return a.RateAPR()
+	}
+	if a.InterestRateAPR == nil {
+		return 0, false
+	}
+	d := dateutil.CalendarDayUTC(day)
+	found := false
+	var apr float64
+	for _, rc := range a.RateHistory {
+		if rc.From.IsZero() || !dateutil.CalendarDayUTC(rc.From).After(d) {
+			apr, found = rc.APR, true
+		}
+	}
+	if found {
+		return apr, true
+	}
+	return a.RateAPR()
+}
+
+// RateAPROnOrZero returns the annual interest rate in effect on day, or 0 when none is recorded.
+func (a Account) RateAPROnOrZero(day time.Time) float64 {
+	r, _ := a.RateAPROn(day)
+	return r
+}
+
+// WithRateChange returns a copy of the account recording that the interest rate changed to apr
+// starting on from (calendar day UTC). Dated entries strictly before from stay intact; entries on
+// or after from are replaced. When RateHistory was empty and an initial InterestRateAPR existed,
+// that rate is kept as the base rate for days before from.
+func (a Account) WithRateChange(apr float64, from time.Time) Account {
+	day := dateutil.CalendarDayUTC(from)
+	var history []RateChange
+	if len(a.RateHistory) == 0 {
+		if a.InterestRateAPR != nil {
+			history = append(history, RateChange{APR: *a.InterestRateAPR})
+		}
+	} else {
+		for _, rc := range a.RateHistory {
+			if rc.From.IsZero() || dateutil.CalendarDayUTC(rc.From).Before(day) {
+				history = append(history, rc)
+			}
+		}
+	}
+	history = append(history, RateChange{From: day, APR: apr})
+	slices.SortStableFunc(history, func(x, y RateChange) int { return x.From.Compare(y.From) })
+	a.RateHistory = history
+	return a.WithRateAPR(apr)
+}
+
+// WithCorrectedRate returns a copy of the account replacing its rate everywhere (for a mistyped
+// rate) and clearing any dated rate history.
+func (a Account) WithCorrectedRate(apr *float64) Account {
+	a.RateHistory = nil
+	if apr == nil {
+		return a.WithoutRateAPR()
+	}
+	return a.WithRateAPR(*apr)
+}
+
+// FirstRateDiffDay reports whether before and after have different effective interest rates on any
+// day. When fromStart is true, they differ from the beginning (before the earliest dated change);
+// otherwise day is the earliest calendar day on which their effective rates diverge.
+func FirstRateDiffDay(before, after Account) (day time.Time, fromStart bool, changed bool) {
+	var days []time.Time
+	add := func(list []RateChange) {
+		for _, rc := range list {
+			if !rc.From.IsZero() {
+				days = append(days, dateutil.CalendarDayUTC(rc.From))
+			}
+		}
+	}
+	add(before.RateHistory)
+	add(after.RateHistory)
+	slices.SortFunc(days, time.Time.Compare)
+	days = slices.CompactFunc(days, time.Time.Equal)
+
+	sameOn := func(d time.Time) bool {
+		rb, kb := before.RateAPROn(d)
+		ra, ka := after.RateAPROn(d)
+		return kb == ka && (!kb || rb == ra)
+	}
+	if len(days) == 0 {
+		if sameOn(time.Time{}) {
+			return time.Time{}, false, false
+		}
+		return time.Time{}, true, true
+	}
+	if !sameOn(days[0].AddDate(0, 0, -1)) {
+		return time.Time{}, true, true
+	}
+	for _, d := range days {
+		if !sameOn(d) {
+			return d, false, true
+		}
+	}
+	return time.Time{}, false, false
+}

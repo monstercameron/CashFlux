@@ -80,7 +80,7 @@ func OfSummary(account domain.Account, stated, includes int64, first time.Time, 
 
 func of(account domain.Account, stated, includes int64, first time.Time, day int, keepRows bool) (Terms, payoff.Schedule, payoff.Summary, error) {
 	out := Terms{Standing: Ends, First: first, Day: day}
-	out.APR, out.HasRate = account.RateAPR()
+	out.APR, out.HasRate = account.RateAPROn(first)
 	out.Left, out.TermEnds = left(account, first, day)
 	out.Payment = max(0, account.MinPayment.Amount-includes)
 	switch {

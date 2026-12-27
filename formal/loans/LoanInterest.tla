@@ -18,12 +18,18 @@
 (* owed with that corrected amount. Deleting the corrected entry or asking *)
 (* for the estimate again lets the app book or recalculate it again.       *)
 (*                                                                         *)
+(* When the lender changes the rate starting on a day, earlier months keep *)
+(* their rate and booked interest ("History stays") and only months from   *)
+(* that day forward use the new rate. When the old rate was typed wrong,   *)
+(* every un-corrected booked month is recalculated at the corrected rate.  *)
+(*                                                                         *)
 (* CheckOthers looks for another payment in the month before booking,      *)
 (* CheckLeft before taking back, CheckCharge for the charge of the lender, *)
 (* CheckHad whether a payment that moves had interest booked, CheckBatch   *)
 (* books once for all payments of an imported statement, CheckRecalc       *)
 (* recalculates booked amounts from the earliest affected month forward,   *)
-(* and CheckCorrected preserves person-corrected amounts.                  *)
+(* CheckCorrected preserves person-corrected amounts, and CheckRateDay     *)
+(* leaves months before a rate change's first day untouched.               *)
 (***************************************************************************)
 EXTENDS Integers, FiniteSets
 
@@ -31,24 +37,25 @@ CONSTANTS
     New, Saved, Months,
     Opening, Payment, ChargeAmt, CorrectedAmt, Rates, RateDen,
     CheckOthers, CheckLeft, CheckCharge, CheckHad, CheckBatch, CheckRecalc,
-    CheckCorrected
+    CheckCorrected, CheckRateDay
 
 Payments == New \cup Saved
 Nowhere == 0
 
 VARIABLES
-    at,        \* payment -> the month it is in, or Nowhere
-    booked,    \* month -> how many entries of interest it has
-    bookedAmt, \* month -> booked interest amount (0 when booked[m] = 0)
-    corrected, \* month -> TRUE when a person decided bookedAmt[m]
-    personAmt, \* ghost: month -> amount the person chose (0 when ~corrected[m])
-    charged,   \* the months with a charge of the lender
-    rate,      \* monthly rate numerator (rate / RateDen per month)
-    counted,   \* ghost: the payments made since interest is booked
-    invented,  \* ghost: interest was booked for a payment from before
-    lost       \* ghost: interest was taken back while a payment needed it
+    at,            \* payment -> the month it is in, or Nowhere
+    booked,        \* month -> how many entries of interest it has
+    bookedAmt,     \* month -> booked interest amount (0 when booked[m] = 0)
+    corrected,     \* month -> TRUE when a person decided bookedAmt[m]
+    personAmt,     \* ghost: month -> amount the person chose (0 when ~corrected[m])
+    charged,       \* the months with a charge of the lender
+    rateOf,        \* month -> monthly rate numerator (rateOf[m] / RateDen)
+    counted,       \* ghost: the payments made since interest is booked
+    invented,      \* ghost: interest was booked for a payment from before
+    lost,          \* ghost: interest was taken back while a payment needed it
+    pastRewritten  \* ghost: a dated rate change altered a month before its first day
 
-vars == <<at, booked, bookedAmt, corrected, personAmt, charged, rate, counted, invented, lost>>
+vars == <<at, booked, bookedAmt, corrected, personAmt, charged, rateOf, counted, invented, lost, pastRewritten>>
 
 Max(S) == CHOOSE x \in S : \A y \in S : y <= x
 Min(S) == CHOOSE x \in S : \A y \in S : x <= y
@@ -77,26 +84,26 @@ OwedBefore(a, ch, amt, m) ==
 
 \* Recalculate booked interest amounts from month m forward in chronological order.
 RECURSIVE RecalcFrom(_, _, _, _, _, _, _)
-RecalcFrom(a, b, ch, r, corr, amt, m) ==
+RecalcFrom(a, b, ch, rOf, corr, amt, m) ==
     IF m \notin Months THEN amt
     ELSE LET val == IF b[m] = 0 THEN 0
                     ELSE IF CheckCorrected /\ corr[m] THEN amt[m]
-                    ELSE Interest(OwedBefore(a, ch, amt, m), Gap(a, m), r)
+                    ELSE Interest(OwedBefore(a, ch, amt, m), Gap(a, m), rOf[m])
              next == [amt EXCEPT ![m] = val]
-         IN RecalcFrom(a, b, ch, r, corr, next, m + 1)
+         IN RecalcFrom(a, b, ch, rOf, corr, next, m + 1)
 
-\* Reference true amounts: always keep person-corrected amounts and calculate app-booked ones.
+\* Reference true amounts: always keep person-corrected amounts and use each month's own rate.
 RECURSIVE TrueFrom(_, _, _, _, _, _, _, _)
-TrueFrom(a, b, ch, r, corr, pAmt, amt, m) ==
+TrueFrom(a, b, ch, rOf, corr, pAmt, amt, m) ==
     IF m \notin Months THEN amt
     ELSE LET val == IF b[m] = 0 THEN 0
                     ELSE IF corr[m] THEN pAmt[m]
-                    ELSE Interest(OwedBefore(a, ch, amt, m), Gap(a, m), r)
+                    ELSE Interest(OwedBefore(a, ch, amt, m), Gap(a, m), rOf[m])
              next == [amt EXCEPT ![m] = val]
-         IN TrueFrom(a, b, ch, r, corr, pAmt, next, m + 1)
+         IN TrueFrom(a, b, ch, rOf, corr, pAmt, next, m + 1)
 
-TrueAmounts(a, b, ch, r, corr, pAmt) ==
-    TrueFrom(a, b, ch, r, corr, pAmt, [m \in Months |-> 0], 1)
+TrueAmounts(a, b, ch, rOf, corr, pAmt) ==
+    TrueFrom(a, b, ch, rOf, corr, pAmt, [m \in Months |-> 0], 1)
 
 Init ==
     /\ at = [p \in Payments |-> IF p \in Saved THEN 1 ELSE Nowhere]
@@ -105,10 +112,11 @@ Init ==
     /\ corrected = [m \in Months |-> FALSE]
     /\ personAmt = [m \in Months |-> 0]
     /\ charged = {}
-    /\ rate = Min(Rates)
+    /\ rateOf = [m \in Months |-> Min(Rates)]
     /\ counted = {}
     /\ invented = FALSE
     /\ lost = FALSE
+    /\ pastRewritten = FALSE
 
 \* What a month has after p came to it, and after p left it.
 With(p, m, was) ==
@@ -124,13 +132,13 @@ Pay(p, m) ==
           /\ booked' = bNext
           /\ bookedAmt' =
                IF CheckRecalc
-               THEN RecalcFrom(aNext, bNext, charged, rate, corrected, bookedAmt, m)
+               THEN RecalcFrom(aNext, bNext, charged, rateOf, corrected, bookedAmt, m)
                ELSE [bookedAmt EXCEPT ![m] =
                        IF bNext[m] > booked[m]
-                       THEN Interest(OwedBefore(aNext, charged, bookedAmt, m), Gap(aNext, m), rate)
+                       THEN Interest(OwedBefore(aNext, charged, bookedAmt, m), Gap(aNext, m), rateOf[m])
                        ELSE @]
     /\ counted' = counted \cup {p}
-    /\ UNCHANGED <<corrected, personAmt, charged, rate, invented, lost>>
+    /\ UNCHANGED <<corrected, personAmt, charged, rateOf, invented, lost, pastRewritten>>
 
 Remove(p) ==
     /\ at[p] # Nowhere
@@ -141,10 +149,10 @@ Remove(p) ==
           /\ booked' = bNext
           /\ bookedAmt' =
                IF CheckRecalc
-               THEN RecalcFrom(aNext, bNext, charged, rate, corrected, bookedAmt, from)
+               THEN RecalcFrom(aNext, bNext, charged, rateOf, corrected, bookedAmt, from)
                ELSE [bookedAmt EXCEPT ![from] = IF bNext[from] = 0 THEN 0 ELSE @]
           /\ lost' = (lost \/ (booked[from] > 0 /\ bNext[from] = 0 /\ Others(p, from) # {}))
-    /\ UNCHANGED <<corrected, personAmt, charged, rate, counted, invented>>
+    /\ UNCHANGED <<corrected, personAmt, charged, rateOf, counted, invented, pastRewritten>>
 
 Move(p, m) ==
     /\ at[p] \notin {Nowhere, m}
@@ -159,15 +167,15 @@ Move(p, m) ==
           /\ booked' = bNext
           /\ bookedAmt' =
                IF CheckRecalc
-               THEN RecalcFrom(aNext, bNext, charged, rate, corrected, bookedAmt, earliest)
+               THEN RecalcFrom(aNext, bNext, charged, rateOf, corrected, bookedAmt, earliest)
                ELSE [cleared EXCEPT ![m] =
                        IF bNext[m] > booked[m]
-                       THEN Interest(OwedBefore(aNext, charged, cleared, m), Gap(aNext, m), rate)
+                       THEN Interest(OwedBefore(aNext, charged, cleared, m), Gap(aNext, m), rateOf[m])
                        ELSE @]
           /\ counted' = IF had THEN counted \cup {p} ELSE counted
           /\ invented' = (invented \/ (bNext[m] > booked[m] /\ p \notin counted'))
           /\ lost' = (lost \/ (had /\ bNext[from] = 0 /\ Others(p, from) # {}))
-    /\ UNCHANGED <<corrected, personAmt, charged, rate>>
+    /\ UNCHANGED <<corrected, personAmt, charged, rateOf, pastRewritten>>
 
 Charge(m) ==
     /\ m \notin charged
@@ -177,9 +185,9 @@ Charge(m) ==
           /\ booked' = bNext
           /\ bookedAmt' =
                IF CheckRecalc
-               THEN RecalcFrom(at, bNext, cNext, rate, corrected, bookedAmt, m)
+               THEN RecalcFrom(at, bNext, cNext, rateOf, corrected, bookedAmt, m)
                ELSE [bookedAmt EXCEPT ![m] = IF bNext[m] = 0 THEN 0 ELSE @]
-    /\ UNCHANGED <<at, corrected, personAmt, rate, counted, invented, lost>>
+    /\ UNCHANGED <<at, corrected, personAmt, rateOf, counted, invented, lost, pastRewritten>>
 
 \* A statement with the payments ps of a month, and with the lender's charge or without.
 Import(ps, m, charge) ==
@@ -197,14 +205,14 @@ Import(ps, m, charge) ==
           /\ booked' = bNext
           /\ bookedAmt' =
                IF CheckRecalc
-               THEN RecalcFrom(aNext, bNext, there, rate, corrected, bookedAmt, m)
+               THEN RecalcFrom(aNext, bNext, there, rateOf, corrected, bookedAmt, m)
                ELSE [bookedAmt EXCEPT ![m] =
                        IF bNext[m] = 0 THEN 0
                        ELSE IF bNext[m] > booked[m]
-                       THEN Interest(OwedBefore(aNext, there, bookedAmt, m), Gap(aNext, m), rate)
+                       THEN Interest(OwedBefore(aNext, there, bookedAmt, m), Gap(aNext, m), rateOf[m])
                        ELSE @]
     /\ counted' = counted \cup ps
-    /\ UNCHANGED <<corrected, personAmt, rate, invented, lost>>
+    /\ UNCHANGED <<corrected, personAmt, rateOf, invented, lost, pastRewritten>>
 
 \* A person corrects a booked interest entry to the statement amount; later months follow from it.
 Correct(m) ==
@@ -217,9 +225,9 @@ Correct(m) ==
           /\ personAmt' = pNext
           /\ bookedAmt' =
                IF CheckRecalc
-               THEN RecalcFrom(at, booked, charged, rate, cNext, base, m + 1)
+               THEN RecalcFrom(at, booked, charged, rateOf, cNext, base, m + 1)
                ELSE base
-    /\ UNCHANGED <<at, booked, charged, rate, counted, invented, lost>>
+    /\ UNCHANGED <<at, booked, charged, rateOf, counted, invented, lost, pastRewritten>>
 
 \* A person asks for the app's estimate again on a corrected month.
 UseEstimate(m) ==
@@ -234,12 +242,12 @@ UseEstimate(m) ==
           /\ personAmt' = pNext
           /\ bookedAmt' =
                IF CheckRecalc
-               THEN RecalcFrom(at, bNext, charged, rate, cNext, bookedAmt, m)
+               THEN RecalcFrom(at, bNext, charged, rateOf, cNext, bookedAmt, m)
                ELSE [bookedAmt EXCEPT ![m] =
                        IF stays
-                       THEN Interest(OwedBefore(at, charged, bookedAmt, m), Gap(at, m), rate)
+                       THEN Interest(OwedBefore(at, charged, bookedAmt, m), Gap(at, m), rateOf[m])
                        ELSE 0]
-    /\ UNCHANGED <<at, charged, rate, counted, invented, lost>>
+    /\ UNCHANGED <<at, charged, rateOf, counted, invented, lost, pastRewritten>>
 
 \* A person deletes a corrected entry; later months follow and the app may book it again later.
 DeleteCorrected(m) ==
@@ -254,26 +262,48 @@ DeleteCorrected(m) ==
           /\ personAmt' = pNext
           /\ bookedAmt' =
                IF CheckRecalc
-               THEN RecalcFrom(at, bNext, charged, rate, cNext, base, m + 1)
+               THEN RecalcFrom(at, bNext, charged, rateOf, cNext, base, m + 1)
                ELSE base
-    /\ UNCHANGED <<at, charged, rate, counted, invented, lost>>
+    /\ UNCHANGED <<at, charged, rateOf, counted, invented, lost, pastRewritten>>
 
-\* Changing the loan's interest rate recalculates booked months from the beginning (except corrected).
-SetRate(r) ==
+\* The old rate was typed wrong: replace the rate everywhere and recalculate un-corrected months.
+FixRate(r) ==
     /\ r \in Rates
-    /\ r # rate
-    /\ rate' = r
-    /\ bookedAmt' =
-         IF CheckRecalc
-         THEN RecalcFrom(at, booked, charged, r, corrected, bookedAmt, 1)
-         ELSE bookedAmt
+    /\ \E m \in Months : rateOf[m] # r
+    /\ LET rNext == [m \in Months |-> r]
+       IN /\ rateOf' = rNext
+          /\ bookedAmt' =
+               IF CheckRecalc
+               THEN RecalcFrom(at, booked, charged, rNext, corrected, bookedAmt, 1)
+               ELSE bookedAmt
+    /\ UNCHANGED <<at, booked, corrected, personAmt, charged, counted, invented, lost, pastRewritten>>
+
+\* The lender changes the rate starting on month from: earlier months stay as they are.
+ChangeRate(r, from) ==
+    /\ r \in Rates
+    /\ from \in Months
+    /\ \E m \in Months : m >= from /\ rateOf[m] # r
+    /\ LET rNext == [m \in Months |-> IF m >= from THEN r ELSE rateOf[m]]
+           wrongRates == [m \in Months |-> r]
+           amtNext ==
+             IF CheckRateDay
+             THEN IF CheckRecalc
+                  THEN RecalcFrom(at, booked, charged, rNext, corrected, bookedAmt, from)
+                  ELSE bookedAmt
+             ELSE IF CheckRecalc
+                  THEN RecalcFrom(at, booked, charged, wrongRates, corrected, bookedAmt, 1)
+                  ELSE bookedAmt
+       IN /\ rateOf' = rNext
+          /\ bookedAmt' = amtNext
+          /\ pastRewritten' =
+               (pastRewritten \/ (\E m \in Months : m < from /\ booked[m] > 0 /\ amtNext[m] # bookedAmt[m]))
     /\ UNCHANGED <<at, booked, corrected, personAmt, charged, counted, invented, lost>>
 
 Next ==
     \/ \E ps \in (SUBSET Payments) \ {{}}, m \in Months, charge \in BOOLEAN : Import(ps, m, charge)
     \/ \E p \in Payments : Remove(p) \/ \E m \in Months : Pay(p, m) \/ Move(p, m)
     \/ \E m \in Months : Charge(m) \/ Correct(m) \/ UseEstimate(m) \/ DeleteCorrected(m)
-    \/ \E r \in Rates : SetRate(r)
+    \/ \E r \in Rates : FixRate(r) \/ \E from \in Months : ChangeRate(r, from)
 
 Spec == Init /\ [][Next]_vars
 
@@ -284,5 +314,6 @@ NeverBesideTheCharge == \A m \in charged : booked[m] = 0 \/ corrected[m]
 SavedStayAsTheyAre == ~invented
 NothingLost == ~lost
 CorrectedStays == \A m \in Months : (booked[m] > 0 /\ corrected[m]) => bookedAmt[m] = personAmt[m]
-AmountsMatchBalance == bookedAmt = TrueAmounts(at, booked, charged, rate, corrected, personAmt)
+HistoryStays == ~pastRewritten
+AmountsMatchBalance == bookedAmt = TrueAmounts(at, booked, charged, rateOf, corrected, personAmt)
 ====

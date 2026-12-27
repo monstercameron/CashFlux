@@ -162,8 +162,11 @@ type Account struct {
 	// The JSON name and omitempty are unchanged, so a dataset written before this
 	// change simply has no key where the rate was zero, and decodes to nil — the
 	// same "unknown" those datasets already meant.
-	InterestRateAPR *float64    `json:"interestRateApr,omitempty"`
-	MinPayment      money.Money `json:"minPayment,omitempty"`
+	InterestRateAPR *float64 `json:"interestRateApr,omitempty"`
+	// RateHistory records dated interest-rate changes (oldest first) for a variable-rate loan or
+	// debt. Older files without it load as nil and use InterestRateAPR for all dates.
+	RateHistory []RateChange `json:"rateHistory,omitempty"`
+	MinPayment  money.Money  `json:"minPayment,omitempty"`
 	// PaymentIncludes is the part of MinPayment that pays for something else than the loan, such as
 	// taxes and insurance. It never lowers the debt. Nil means that nobody said, zero that there is none.
 	PaymentIncludes *money.Money `json:"paymentIncludes,omitempty"`

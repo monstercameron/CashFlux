@@ -158,9 +158,9 @@ func compare(months []int64, last int) (recent, usual int64, err error) {
 	return recent, usual, err
 }
 
-// rateOf returns the yearly rate of a card, unless nobody entered one that can be a rate.
-func rateOf(account domain.Account) (rate money.Rate, ok bool) {
-	percent, entered := account.RateAPR()
+// rateOf returns the yearly rate of a card on today, unless nobody entered one that can be a rate.
+func rateOf(account domain.Account, today time.Time) (rate money.Rate, ok bool) {
+	percent, entered := account.RateAPROn(today)
 	if !entered {
 		return rate, false
 	}

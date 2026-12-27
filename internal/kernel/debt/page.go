@@ -178,7 +178,7 @@ func (b *books) row(d kernelread.PlannedDebt, now shown) (Row, error) {
 		owed := money.New(d.Terms.Owed, d.Account.Currency)
 		out.Owed = &owed
 	}
-	if apr, known := d.Account.RateAPR(); known {
+	if apr, known := d.Account.RateAPROn(b.Today); known {
 		rate, err := money.Percent(apr)
 		if err != nil {
 			return Row{}, err

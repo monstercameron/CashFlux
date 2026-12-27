@@ -6,6 +6,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/debtsign"
@@ -67,12 +68,18 @@ func bookShares(tx *kernel.Tx) error {
 			}
 		}
 	}
-	termsChanged := map[string]bool{}
+	type recalcScope struct {
+		all  bool
+		from string
+	}
+	scopes := map[string]recalcScope{}
 	for _, d := range acctDeltas {
-		if d.After != nil && d.After.IsInstallment() && termsAffectShares(d.Before, *d.After) {
-			termsChanged[d.After.ID] = true
-			if _, ok := touched[d.After.ID]; !ok {
-				touched[d.After.ID] = nil
+		if d.After != nil && d.After.IsInstallment() {
+			if all, from, ok := termsScope(d.Before, *d.After); ok {
+				scopes[d.After.ID] = recalcScope{all: all, from: from}
+				if _, seen := touched[d.After.ID]; !seen {
+					touched[d.After.ID] = nil
+				}
 			}
 		}
 	}
@@ -92,37 +99,48 @@ func bookShares(tx *kernel.Tx) error {
 			return err
 		}
 		b := book{repay.NewBook(account, all, tx.Now())}
-		if err := b.update(tx, touched[id], termsChanged[id]); err != nil {
+		sc := scopes[id]
+		if err := b.update(tx, touched[id], sc.all, sc.from); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// termsAffectShares reports whether an account edit changed a term that enters into booked interest or
-// taxes-and-insurance shares.
-func termsAffectShares(before *domain.Account, after domain.Account) bool {
+// termsScope reports whether an account edit affects booked interest or taxes-and-insurance shares,
+// and from which month recalculation should start (all booked months when all is true, or from
+// earliestMonth forward for a dated rate change).
+func termsScope(before *domain.Account, after domain.Account) (all bool, earliestMonth string, ok bool) {
 	if before == nil {
-		return false
+		return false, "", false
 	}
-	return !before.IsInstallment() ||
-		!equal(before.InterestRateAPR, after.InterestRateAPR) ||
+	if !before.IsInstallment() ||
 		before.OpeningBalance != after.OpeningBalance ||
 		before.LiabilitySign != after.LiabilitySign ||
 		!equal(before.PaymentIncludes, after.PaymentIncludes) ||
 		before.MinPayment != after.MinPayment ||
 		!before.BalanceAsOf.Equal(after.BalanceAsOf) ||
-		!slices.Equal(before.Reconciliations, after.Reconciliations)
+		!slices.Equal(before.Reconciliations, after.Reconciliations) {
+		return true, "", true
+	}
+	diffDay, fromStart, changed := domain.FirstRateDiffDay(*before, after)
+	if !changed {
+		return false, "", false
+	}
+	if fromStart {
+		return true, "", true
+	}
+	return false, repay.MonthOf(diffDay), true
 }
 
 // update brings included shares and interest up to date for one loan. Included shares run first so
 // interest sees updated escrow entries in earlier months; notices still report interest before escrow.
-func (b book) update(tx *kernel.Tx, deltas []kernel.Delta[domain.Transaction], recalcAll bool) error {
-	includedTotal, err := b.follow(tx, includedShare, deltas, recalcAll)
+func (b book) update(tx *kernel.Tx, deltas []kernel.Delta[domain.Transaction], recalcAll bool, recalcFrom string) error {
+	includedTotal, err := b.follow(tx, includedShare, deltas, recalcAll, recalcFrom)
 	if err != nil {
 		return err
 	}
-	interestTotal, err := b.follow(tx, interestShare, deltas, recalcAll)
+	interestTotal, err := b.follow(tx, interestShare, deltas, recalcAll, recalcFrom)
 	if err != nil {
 		return err
 	}
@@ -137,14 +155,14 @@ func (b book) update(tx *kernel.Tx, deltas []kernel.Delta[domain.Transaction], r
 
 // follow brings one part of the payments up to date with the changes of a command and returns the
 // total newly booked amount for notices.
-func (b book) follow(tx *kernel.Tx, s share, deltas []kernel.Delta[domain.Transaction], recalcAll bool) (int64, error) {
+func (b book) follow(tx *kernel.Tx, s share, deltas []kernel.Delta[domain.Transaction], recalcAll bool, recalcFrom string) (int64, error) {
 	prefix := s.prefix + b.Account.ID + "-"
 	var fresh []domain.Transaction
 	left := map[string]bool{}
 	directEdited := map[string]bool{}
-	earliest := ""
+	earliest := recalcFrom
 	noteMonth := func(m string) {
-		if earliest == "" || m < earliest {
+		if m != "" && (earliest == "" || m < earliest) {
 			earliest = m
 		}
 	}
@@ -297,7 +315,8 @@ func (b book) release(tx *kernel.Tx, s share, at string) error {
 
 // recalc updates an existing auto-booked entry so its amount and date match the current running
 // balance and payments. Entries that were cleared, corrected by a person, turned into a transfer,
-// confirmed earlier, or directly edited by the current command stay as they are.
+// confirmed earlier, or directly edited by the current command stay as they are. When tx is nil,
+// only b.Rows is updated in memory (for PreviewTerms).
 func (b book) recalc(tx *kernel.Tx, s share, month string, i int, skip map[string]bool) error {
 	entry := b.Rows[i]
 	if entry.Cleared || entry.IsTransfer() || entry.ShareSource == domain.ShareByPerson || skip[entry.ID] {
@@ -319,6 +338,9 @@ func (b book) recalc(tx *kernel.Tx, s share, month string, i int, skip map[strin
 	}
 	if amount <= 0 || without.Charged(payment.Date, -amount) {
 		b.Rows = slices.Delete(b.Rows, i, i+1)
+		if tx == nil {
+			return nil
+		}
 		_, err := kernel.Delete(tx, kernel.Transactions, entry.ID)
 		return err
 	}
@@ -330,11 +352,73 @@ func (b book) recalc(tx *kernel.Tx, s share, month string, i int, skip map[strin
 	updated.Date = payment.Date
 	updated.Amount = stored
 	updated = debtsign.Mark(updated, &entry, b.Account)
-	if err := kernel.Put(tx, kernel.Transactions, updated); err != nil {
-		return err
+	if tx != nil {
+		if err := kernel.Put(tx, kernel.Transactions, updated); err != nil {
+			return err
+		}
 	}
 	b.Rows[i] = updated
 	return nil
+}
+
+// previewTermsChange simulates the recalculation that changing before to after would perform,
+// returning how many booked months change (or are removed) and how much what is owed changes
+// (positive = more owed, negative = less owed).
+func previewTermsChange(before, after domain.Account, all []domain.Transaction, now time.Time) (int, int64, error) {
+	recalcAll, recalcFrom, ok := termsScope(&before, after)
+	if !ok {
+		return 0, 0, nil
+	}
+	b := book{repay.NewBook(after, all, now)}
+	orig := map[string]int64{}
+	for _, row := range b.Rows {
+		if strings.HasPrefix(row.ID, repay.InterestPrefix+after.ID+"-") ||
+			strings.HasPrefix(row.ID, repay.IncludedPrefix+after.ID+"-") {
+			orig[row.ID] = b.Stated(row)
+		}
+	}
+	for _, s := range []share{includedShare, interestShare} {
+		prefix := s.prefix + after.ID + "-"
+		for _, month := range b.monthsToProcess(prefix, recalcFrom, recalcAll, nil) {
+			if i := b.Find(prefix + month); i >= 0 {
+				if err := b.recalc(nil, s, month, i, nil); err != nil {
+					return 0, 0, err
+				}
+			}
+		}
+	}
+	changedMonths := map[string]bool{}
+	owedDelta := int64(0)
+	for id, oldStated := range orig {
+		var newStated int64
+		if i := b.Find(id); i >= 0 {
+			newStated = b.Stated(b.Rows[i])
+		}
+		if newStated == oldStated {
+			continue
+		}
+		month, ok := strings.CutPrefix(id, repay.InterestPrefix+after.ID+"-")
+		if !ok {
+			month, _ = strings.CutPrefix(id, repay.IncludedPrefix+after.ID+"-")
+		}
+		changedMonths[month] = true
+		diff, err := money.Sub(oldStated, newStated)
+		if err != nil {
+			return 0, 0, err
+		}
+		if owedDelta, err = money.Add(owedDelta, diff); err != nil {
+			return 0, 0, err
+		}
+	}
+	return len(changedMonths), owedDelta, nil
+}
+
+// hasBookedInterest reports whether accountID already has any booked interest entries.
+func hasBookedInterest(accountID string, all []domain.Transaction) bool {
+	prefix := repay.InterestPrefix + accountID + "-"
+	return slices.ContainsFunc(all, func(row domain.Transaction) bool {
+		return row.AccountID == accountID && strings.HasPrefix(row.ID, prefix)
+	})
 }
 
 // representative returns the payment of month that anchors s: the earliest payment for interest, and the

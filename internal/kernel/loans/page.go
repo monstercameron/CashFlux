@@ -275,8 +275,8 @@ func (b *books) concerns(loans []loan, one bool) ([]Concern, error) {
 	return slices.Concat(open, wrong, term, early, old), nil
 }
 
-func rateOf(account domain.Account) (*money.Rate, error) {
-	apr, known := account.RateAPR()
+func rateOf(account domain.Account, today time.Time) (*money.Rate, error) {
+	apr, known := account.RateAPROn(today)
 	if !known {
 		return nil, nil
 	}
@@ -291,7 +291,7 @@ func (b *books) facts(l loan) (Facts, error) {
 		LastPayment: l.amount(0), Total: l.amount(l.plan.Paid), First: day(a.OriginationDate), TermCount: a.TermMonths, TermEnds: l.terms.TermEnds,
 	}
 	var err error
-	if out.Rate, err = rateOf(a); err != nil {
+	if out.Rate, err = rateOf(a, b.Today); err != nil {
 		return Facts{}, err
 	}
 	if l.Payment.IsPositive() {

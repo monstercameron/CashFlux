@@ -208,18 +208,18 @@ func (h Household) Rest(bill bills.Bill) (money.Money, error) {
 	if !payments.known || payments.owed <= 0 || !bills.NextDue(account.DueDayOfMonth, payments.today).Equal(dateutil.CalendarDayUTC(bill.Named())) {
 		return rest, nil
 	}
-	all, err := ending(account, payments.owed)
+	all, err := ending(account, payments.owed, bill.Named())
 	rest.Amount = min(rest.Amount, all)
 	return rest, err
 }
 
 // ending is what pays off a debt on its next payment day: with a month's interest for a loan, and with
 // what its payment includes. A card is paid off with what is owed on it.
-func ending(account domain.Account, owed int64) (int64, error) {
+func ending(account domain.Account, owed int64, today time.Time) (int64, error) {
 	if !account.IsInstallment() {
 		return owed, nil
 	}
-	apr, _ := account.RateAPR()
+	apr, _ := account.RateAPROn(today)
 	interest, err := Interest(owed, apr, 1)
 	if err != nil {
 		return 0, err
