@@ -144,6 +144,11 @@ func (b *books) namesOf(memberIDs []string) []string {
 
 // mark says the one thing about a row that is most worth knowing.
 func (b *books) mark(out *Row, h hit, f *filter) error {
+	if b.paid == nil {
+		if err := kernel.Turn(b.r); err != nil {
+			return err
+		}
+	}
 	times, err := b.times(h.Transaction)
 	if err != nil {
 		return err

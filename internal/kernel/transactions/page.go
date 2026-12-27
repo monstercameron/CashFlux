@@ -372,7 +372,14 @@ func (b *books) whyWaiting(review *filter) (Concern, error) {
 		return Concern{}, err
 	}
 	count := map[TierKind]int{}
+	seen := 0
 	if err := b.eachTxn(func(t domain.Transaction) error {
+		seen++
+		if seen&511 == 0 {
+			if err := kernel.Turn(b.r); err != nil {
+				return err
+			}
+		}
 		if b.settled(&t) || !review.anyLine(t) {
 			return nil
 		}
@@ -420,6 +427,9 @@ func (f *filter) concerns(hits []hit, views []SavedView) ([]Concern, error) {
 				if err != nil {
 					return Concern{}, err
 				}
+				// Share the already-warm payee resolution maps for this snapshot so habitsOf and
+				// whyWaiting do not re-run payeeclean regexes for payees resolved earlier in Page.
+				own.shown, own.lower = b.shown, b.lower
 				review, err := own.filterOf(View{Time: Time{Kind: AllDays}})
 				if err != nil {
 					return Concern{}, err
