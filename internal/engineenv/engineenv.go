@@ -528,26 +528,39 @@ const BillsSmartHorizonDays = 60
 // addBillsSmartVars runs the billsched optimizer over the next 60 days of bill
 // OCCURRENCES (every repeat of each liability minimum payment + expense
 // recurring in the window, not just each bill's next due) against the
-// configured pay cycle, exposing the schedule as engine variables. With no
+// configured pay cycle, exposing the schedule as engine variables. What was paid already is left out, and
+// what is late counts today. With no
 // paydays configured the raw and smart figures coincide and the gains are 0.
 func addBillsSmartVars(out map[string]float64, d Data, major func(int64) float64, liquidMinor int64, liquidErr error) {
 	if d.BillsSmart.Unavailable || liquidErr != nil {
 		return
 	}
-	// OccurrencesWithin normalizes scheduled amounts with Abs. Validate its
+	// Outstanding normalizes scheduled amounts with Abs. Validate its
 	// source magnitudes first so MinInt64 cannot overflow before the checked
 	// conversion below gets a chance to omit the family.
 	if scheduledBillMagnitudeError(d.Accounts, d.Recurring) != nil {
 		return
 	}
 	const horizonDays = BillsSmartHorizonDays
-	occurrences := bills.OccurrencesWithin(d.Accounts, d.Recurring, d.Now, d.Now.AddDate(0, 0, horizonDays))
+	settled := d.Settled
+	if settled == nil {
+		settled = func(string, time.Time) (bool, error) { return false, nil }
+	}
+	today := dateutil.DayStart(d.Now)
+	occurrences, err := bills.Outstanding(d.Accounts, d.Recurring, settled, d.Now, d.Now.AddDate(0, 0, horizonDays))
+	if err != nil {
+		return
+	}
 	items := make([]billsched.Item, 0, len(occurrences))
 	base := d.Rates.Base
 	if base == "" {
 		base = "USD"
 	}
 	for _, b := range occurrences {
+		due := b.DueDate
+		if due.Before(today) {
+			due = today // What is late is paid today.
+		}
 		amount, err := b.Amount.AbsChecked()
 		if err != nil {
 			return
@@ -560,7 +573,7 @@ func addBillsSmartVars(out map[string]float64, d Data, major func(int64) float64
 			ID:      b.AccountID + "|" + b.DueDate.Format("2006-01-02") + "|" + b.Name,
 			Name:    b.Name,
 			Amount:  converted.Amount,
-			Due:     b.DueDate,
+			Due:     due,
 			Movable: !b.Autopay,
 		})
 	}
