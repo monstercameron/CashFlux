@@ -5,6 +5,7 @@ package design
 import (
 	"context"
 	"slices"
+	"strconv"
 	"sync"
 	"sync/atomic"
 
@@ -50,18 +51,27 @@ func Menu(ctx context.Context, o widgets.MenuOpts) h.Node {
 	return lazyMenu(ctx, o, func(context.Context) []widgets.MenuEntry { return items }, stopgap.OpenMenuSupported)
 }
 
+// afterMenuPaint is a variable for the tests.
+var afterMenuPaint = stopgap.AfterFirstPaint
+
 func lazyMenu(ctx context.Context, o widgets.MenuOpts, buildItems func(context.Context) []widgets.MenuEntry, deferOpen bool) h.Node {
 	o.ID = o.ElementID(ctx, "menu")
 	if !deferOpen {
 		o.Items = menuSigns(ctx, buildItems(ctx))
 		return widgets.Menu(ctx, o)
 	}
-	opened := rx.New(false)
+	// The tap shows at once that the button is open. Building the menu and finding its place takes long on a
+	// large page, so that follows when the browser has painted the button.
+	pressed, opened := rx.New(false), rx.New(false)
 	var pending atomic.Value
 	pending.Store("")
 	activate := func(key string) {
 		pending.Store(key)
-		opened.Set(true)
+		if pressed.Peek() {
+			return
+		}
+		pressed.Set(true)
+		afterMenuPaint(ctx, func() { opened.Set(true) })
 	}
 	return h.IfElse(opened.Get,
 		func(ctx context.Context) h.Node {
@@ -74,15 +84,15 @@ func lazyMenu(ctx context.Context, o widgets.MenuOpts, buildItems func(context.C
 			}), widgets.Menu(ctx, opts))
 		},
 		func(ctx context.Context) h.Node {
-			return closedMenuButton(ctx, o, activate)
+			return closedMenuButton(ctx, o, pressed.Get, activate)
 		})
 }
 
-func closedMenuButton(ctx context.Context, o widgets.MenuOpts, activate func(key string)) h.Node {
+func closedMenuButton(ctx context.Context, o widgets.MenuOpts, pressed rx.Getter[bool], activate func(key string)) h.Node {
 	id := o.ID
 	attrs := append(slices.Clone(o.Attrs),
 		h.Aria("haspopup", "menu"),
-		h.Aria("expanded", "false"),
+		h.BindAttr("aria-expanded", func(t *rx.Track) string { return strconv.FormatBool(pressed(t)) }),
 		h.Data("menu", id),
 		h.OnClick(func(e h.Event) {
 			e.PreventDefault()

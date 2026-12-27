@@ -13,3 +13,18 @@ import (
 func LazyMenuForTest(ctx context.Context, o widgets.MenuOpts, buildItems func(context.Context) []widgets.MenuEntry) h.Node {
 	return lazyMenu(ctx, o, buildItems, true)
 }
+
+// HoldMenuPaintForTest keeps back what a menu does after the browser has painted its button. paint lets it go
+// on, and restore ends the hold.
+func HoldMenuPaintForTest() (paint func() int, restore func()) {
+	before, waiting := afterMenuPaint, []func(){}
+	afterMenuPaint = func(_ context.Context, fn func()) { waiting = append(waiting, fn) }
+	return func() int {
+		n := len(waiting)
+		for _, fn := range waiting {
+			fn()
+		}
+		waiting = nil
+		return n
+	}, func() { afterMenuPaint = before }
+}
