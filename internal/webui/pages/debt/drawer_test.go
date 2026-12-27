@@ -69,21 +69,21 @@ func TestViewsOfOtherPages(t *testing.T) {
 	}
 	s := b.app.Open(t, "/debt", "/debt?view=loans&open=nobody", wrapped, page.Copy)
 	says(t, s, "the loans", "Plan", "Loans", "Cards", "Loans answer.")
-	if got := s.QueryAll(`header[data-opening-head="true"]`); len(got) != 1 {
-		t.Fatalf("expected desktop unified header, got %d", len(got))
+	if got := s.QueryAll("header[data-opening-head]"); len(got) != 0 {
+		t.Fatalf("tabbed Debt page must not use unified header, got %d", len(got))
 	}
-	if inHead, all := len(s.QueryAll("header [data-lead] [data-answer]")), len(s.QueryAll("[data-answer]")); inHead != 1 || all != 1 {
-		t.Fatalf("loans: header answers=%d total answers=%d, want 1/1", inHead, all)
+	if inPanel, all := len(s.QueryAll(`[role="tabpanel"][data-active="true"] [data-answer]`)), len(s.QueryAll("[data-answer]")); inPanel != 1 || all != 1 {
+		t.Fatalf("loans: panel answers=%d total answers=%d, want 1/1", inPanel, all)
 	}
 	s.Press("tab", "Cards")
 	says(t, s, "the cards", "Cards answer.")
-	if inHead, all := len(s.QueryAll("header [data-lead] [data-answer]")), len(s.QueryAll("[data-answer]")); inHead != 1 || all != 1 {
-		t.Fatalf("cards: header answers=%d total answers=%d, want 1/1", inHead, all)
+	if inPanel, all := len(s.QueryAll(`[role="tabpanel"][data-active="true"] [data-answer]`)), len(s.QueryAll("[data-answer]")); inPanel != 1 || all != 1 {
+		t.Fatalf("cards: panel answers=%d total answers=%d, want 1/1", inPanel, all)
 	}
 	s.Press("tab", "Plan")
 	says(t, s, savedAnswer)
-	if inHead, all := len(s.QueryAll("header [data-lead] [data-answer]")), len(s.QueryAll("[data-answer]")); inHead != 1 || all != 1 {
-		t.Fatalf("plan: header answers=%d total answers=%d, want 1/1", inHead, all)
+	if inPanel, all := len(s.QueryAll(`[role="tabpanel"][data-active="true"] [data-answer]`)), len(s.QueryAll("[data-answer]")); inPanel != 1 || all != 1 {
+		t.Fatalf("plan: panel answers=%d total answers=%d, want 1/1", inPanel, all)
 	}
 }
 

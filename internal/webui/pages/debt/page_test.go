@@ -273,7 +273,10 @@ func TestViewersOnlyLook(t *testing.T) {
 	}
 }
 
-func TestUnifiedDesktopOpeningHeader(t *testing.T) {
+// TestTabsKeepOpeningInsideActivePanel pins that Debt places its Plan/Loans/Cards tab strip
+// directly below the classic header with each tab's opening answer and member filter inside the
+// active tabpanel, so loading and switching tabs never shifts the tab strip.
+func TestTabsKeepOpeningInsideActivePanel(t *testing.T) {
 	b := household(t)
 	b.change = func(p *debt.Page) {
 		p.Concerns = []debt.Concern{{Kind: debt.Grows, AccountID: "car", Debt: "Car loan", Minimum: usd(90_00), Interest: usd(99_90)}}
@@ -293,36 +296,39 @@ func TestUnifiedDesktopOpeningHeader(t *testing.T) {
 	}
 	s := b.app.Open(t, "/debt", "/debt", wrapped, page.Copy)
 	says(t, s, savedAnswer)
-	if len(s.QueryAll(`header[data-opening-head="true"]`)) != 1 {
-		t.Fatal("expected desktop unified header")
+	if len(s.QueryAll("header[data-opening-head]")) != 0 {
+		t.Fatal("tabbed Debt page must not use unified opening header")
 	}
-	if len(s.QueryAll("header [data-lead] [data-answer]")) != 1 || len(s.QueryAll("[data-answer]")) != 1 {
-		t.Fatal("expected exactly one answer inside the desktop header")
+	if len(s.QueryAll("header [data-lead], header [data-answer], header [data-scope]")) != 0 {
+		t.Fatal("opening and member scope must not sit above the tab strip in the header")
+	}
+	if len(s.QueryAll(`[role="tabpanel"][data-active="true"] [data-answer]`)) != 1 || len(s.QueryAll("[data-answer]")) != 1 {
+		t.Fatal("expected exactly one Plan answer inside the active tabpanel")
 	}
 	if len(s.QueryAll("header [data-actions] button")) == 0 {
 		t.Error("expected actions inside top-right header area")
 	}
-	if len(s.QueryAll("header #grows-car")) != 0 || len(s.QueryAll("[data-page] ul #grows-car")) != 1 {
-		t.Error("attention must render below the header, not inside it")
+	if len(s.QueryAll("header #grows-car")) != 0 || len(s.QueryAll(`[role="tabpanel"][data-active="true"] ul #grows-car`)) != 1 {
+		t.Error("attention must render inside the active tabpanel, not inside header")
 	}
-	if len(s.QueryAll("header [data-subrow] [data-scope] *")) != 0 {
-		t.Error("member scope should be hidden on Plan")
+	if len(s.QueryAll("select#member")) != 0 {
+		t.Error("member filter should be hidden on Plan")
 	}
 	s.Press("tab", "Loans")
 	says(t, s, "Loans headline.")
-	if len(s.QueryAll("header [data-lead] [data-answer]")) != 1 || len(s.QueryAll("[data-answer]")) != 1 {
-		t.Fatal("expected lifted Loans answer without duplicate")
+	if len(s.QueryAll(`[role="tabpanel"][data-active="true"] [data-answer]`)) != 1 || len(s.QueryAll("[data-answer]")) != 1 {
+		t.Fatal("expected Loans answer inside the active tabpanel without duplicate")
 	}
-	if len(s.QueryAll("header [data-subrow] [data-scope] *")) == 0 {
-		t.Error("expected member scope in sub-row on Loans")
+	if len(s.QueryAll(`[role="tabpanel"][data-active="true"] select#member`)) != 1 || len(s.QueryAll("select#member")) != 1 {
+		t.Error("expected exactly one member filter inside Loans tabpanel")
 	}
 	s.Press("tab", "Cards")
 	says(t, s, "Cards headline.")
-	if len(s.QueryAll("header [data-lead] [data-answer]")) != 1 || len(s.QueryAll("[data-answer]")) != 1 {
-		t.Fatal("expected lifted Cards answer without duplicate")
+	if len(s.QueryAll(`[role="tabpanel"][data-active="true"] [data-answer]`)) != 1 || len(s.QueryAll("[data-answer]")) != 1 {
+		t.Fatal("expected Cards answer inside the active tabpanel without duplicate")
 	}
-	if len(s.QueryAll("header [data-subrow] [data-scope] *")) == 0 {
-		t.Error("expected member scope in sub-row on Cards")
+	if len(s.QueryAll(`[role="tabpanel"][data-active="true"] select#member`)) != 1 || len(s.QueryAll("select#member")) != 1 {
+		t.Error("expected exactly one member filter inside Cards tabpanel")
 	}
 
 	empty := household(t)

@@ -62,8 +62,6 @@ func With(area debt.API, views Views) router.PageFunc {
 		}
 		return h.Fragment(design.Page(ctx, design.PageOpts{
 			Title:    kit.Msg("web.debt.title"),
-			Scope:    d.member,
-			Opening:  d.opening,
 			Main:     &widgets.Action{ID: "pay", Label: kit.Msg("web.debt.pay"), OnClick: func() { rc.Navigate(d.next.Peek()) }},
 			MainWhen: func(t *rx.Track) bool { return d.next.Get(t) != "" },
 			MoreFn:   design.Field(d.frame, more),
@@ -72,21 +70,6 @@ func With(area debt.API, views Views) router.PageFunc {
 			Body:     d.body,
 		}), d.drawer(ctx))
 	}
-}
-
-// opening returns the active view's opening once the household is known to have debts.
-func (d *debts) opening(t *rx.Track) *design.Opening {
-	f, ok := d.frame.Get(t)
-	if !ok || !f.HasDebts {
-		return nil
-	}
-	switch d.view(t) {
-	case loansView:
-		return d.loansOpening.Get(t)
-	case cardsView:
-		return d.cardsOpening.Get(t)
-	}
-	return d.planOpening.Get(t)
 }
 
 // more are the rarer actions. A household without debts has a button in the middle of the page.
@@ -123,17 +106,16 @@ func (d *debts) view(t *rx.Track) string {
 	return planView
 }
 
-// member chooses whose loans or cards to see.
-func (d *debts) member(context.Context) h.Node {
-	return h.If(func(t *rx.Track) bool { return d.view(t) != planView }, func(ctx context.Context) h.Node {
-		return design.MemberFilter(ctx, d.rc, design.Field(d.frame, func(f debt.Frame) []design.MemberChoice {
-			out := make([]design.MemberChoice, len(f.Members))
-			for i, m := range f.Members {
-				out[i] = design.MemberChoice{ID: m.ID, Name: m.Name}
-			}
-			return out
-		}))
-	})
+// member chooses whose loans or cards to see. It stands inside the Loans and Cards tab panels so
+// switching to or from Plan never moves the tab strip.
+func (d *debts) member(ctx context.Context) h.Node {
+	return design.MemberFilter(ctx, d.rc, design.Field(d.frame, func(f debt.Frame) []design.MemberChoice {
+		out := make([]design.MemberChoice, len(f.Members))
+		for i, m := range f.Members {
+			out[i] = design.MemberChoice{ID: m.ID, Name: m.Name}
+		}
+		return out
+	}))
 }
 
 func (d *debts) body(ctx context.Context) h.Node {
@@ -154,13 +136,29 @@ func (d *debts) body(ctx context.Context) h.Node {
 }
 
 func (d *debts) shown(ctx context.Context, view string) h.Node {
+	memberFor := func(want string) func(context.Context) h.Node {
+		return func(context.Context) h.Node {
+			return h.If(func(t *rx.Track) bool { return d.view(t) == want }, d.member)
+		}
+	}
 	switch view {
 	case loansView:
-		return d.views.Loans(ctx, d.rc, d.loansOpening.Set)
+		return stack(ctx,
+			memberFor(loansView),
+			func(ctx context.Context) h.Node { return design.OpeningPart(ctx, d.loansOpening.Get) },
+			func(ctx context.Context) h.Node { return d.views.Loans(ctx, d.rc, d.loansOpening.Set) },
+		)
 	case cardsView:
-		return d.views.Cards(ctx, d.rc, d.cardsOpening.Set)
+		return stack(ctx,
+			memberFor(cardsView),
+			func(ctx context.Context) h.Node { return design.OpeningPart(ctx, d.cardsOpening.Get) },
+			func(ctx context.Context) h.Node { return d.views.Cards(ctx, d.rc, d.cardsOpening.Set) },
+		)
 	}
-	return d.plan(ctx)
+	return stack(ctx,
+		func(ctx context.Context) h.Node { return design.OpeningPart(ctx, d.planOpening.Get) },
+		d.plan,
+	)
 }
 
 // offered says which views there are to switch between: those with such an account, and the one the
@@ -185,7 +183,7 @@ func (d *debts) tabs(frame rx.Getter[debt.Frame]) h.Node {
 			tabs = append(tabs, tab(cardsView, "web.debt.view.cards"))
 		}
 		if len(tabs) == 1 {
-			return d.plan(ctx)
+			return d.shown(ctx, planView)
 		}
 		at := rx.New("")
 		rx.WatchSync(ctx, func(t *rx.Track) { at.Set(d.view(t)) })
