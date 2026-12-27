@@ -95,12 +95,28 @@ type fastTxnService interface {
 type spyFastTxnAPI struct {
 	spyTxnAPI
 	fast          fastTxnService
+	pageCalled    chan struct{}
+	pageGate      chan struct{}
 	choicesCalled chan struct{}
 	choicesGate   chan struct{}
 }
 
 func (s *spyFastTxnAPI) PageWithStrip(ctx context.Context, view transactions.View, withStrip, skipChoices bool) (transactions.Page, transactions.Calendar, error) {
 	s.record(fmt.Sprintf("PageWithStrip(strip=%v,skipChoices=%v)", withStrip, skipChoices))
+	if s.pageCalled != nil {
+		select {
+		case <-s.pageCalled:
+		default:
+			close(s.pageCalled)
+		}
+	}
+	if s.pageGate != nil {
+		select {
+		case <-s.pageGate:
+		case <-ctx.Done():
+			return transactions.Page{}, transactions.Calendar{}, ctx.Err()
+		}
+	}
 	return s.fast.PageWithStrip(ctx, view, withStrip, skipChoices)
 }
 
@@ -204,6 +220,48 @@ func TestFilterDrawerWaitsForDeferredChoices(t *testing.T) {
 	close(spy.choicesGate)
 	s.WaitFor("drawer opens with choices ready", func() bool {
 		return len(s.QueryAll(`[role="dialog"]`)) == 1 && has(s, "Groceries", "Everyday Checking")()
+	})
+}
+
+// TestOpeningStaysPendingWhileInitialPageLoads ensures Transactions marks its opening as Pending
+// while the first read is in flight instead of flashing "0 transactions" and shifting Scope down
+// +45 px on desktop once the real answer arrives (F-8).
+func TestOpeningStaysPendingWhileInitialPageLoads(t *testing.T) {
+	app := household(t)
+	k, err := kernel.New(kernel.Config{Storage: app.Store, Clock: app.Clock, Identity: app.Identity})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := transactions.New(k).(fastTxnService)
+	spy := &spyFastTxnAPI{
+		spyTxnAPI:  spyTxnAPI{API: raw},
+		fast:       raw,
+		pageCalled: make(chan struct{}),
+		pageGate:   make(chan struct{}),
+	}
+	defer func() {
+		select {
+		case <-spy.pageGate:
+		default:
+			close(spy.pageGate)
+		}
+	}()
+	s := app.Open(t, "/transactions", "/transactions", page.Page(spy), page.Copy)
+	select {
+	case <-spy.pageCalled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("PageWithStrip was not called")
+	}
+	s.Flush()
+	if len(s.QueryAll(`[data-pending="true"]`)) != 1 {
+		t.Fatal("expected Pending opening reservation while Transactions loads")
+	}
+	if has(s, "0 transactions")() {
+		t.Fatal("Transactions flashed 0 transactions before initial read completed")
+	}
+	close(spy.pageGate)
+	s.WaitFor("real opening loaded", func() bool {
+		return len(s.QueryAll(`[data-pending="true"]`)) == 0 && len(s.QueryAll("[data-answer]")) == 1
 	})
 }
 

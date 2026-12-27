@@ -146,7 +146,13 @@ func WithImporter(area transactions.API, files Receipts, home Home, importer Imp
 				},
 				MoreFn:   p.moreMenu(ctx),
 				ViewOnly: func(t *rx.Track) bool { s, ok := p.data.Get(t); return ok && !s.CanEdit },
-				Opening:  func(t *rx.Track) *design.Opening { s, _ := p.data.Get(t); return p.opening(ctx, s) },
+				Opening: func(t *rx.Track) *design.Opening {
+					s, ok := p.data.Get(t)
+					if !ok {
+						return &design.Opening{Pending: true}
+					}
+					return p.opening(ctx, s)
+				},
 				Body: func(ctx context.Context) h.Node {
 					return design.Load(ctx, design.LoadOpts[sheet]{Data: p.data, Lines: 8, View: p.evidence})
 				},
