@@ -112,17 +112,40 @@ func (b *Book) Interest(payment domain.Transaction) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
+	months := 1
+	if since := b.since(day); !since.IsZero() {
+		months = max(1, Months(since, day))
+	}
+	// The lender's own charge of a month between is owed already.
+	if months > 1 {
+		month, err := Interest(owed, apr, 1)
+		if err != nil {
+			return 0, err
+		}
+		for first, back := monthBefore(day), months-1; back > 0; first, back = monthBefore(first), back-1 {
+			if b.Charged(first, -month) {
+				months--
+			}
+		}
+	}
+	return Interest(owed, apr, months)
+}
+
+// since is the day of the last payment before a day, or the one on which the debt was confirmed when that
+// was later. It is zero without either.
+func (b *Book) since(day time.Time) time.Time {
 	since := b.Confirmed
 	for _, row := range b.Rows {
 		if at := dateutil.CalendarDayUTC(row.Date); b.IsPayment(&row) && at.Before(day) && at.After(since) {
 			since = at
 		}
 	}
-	months := 1
-	if !since.IsZero() {
-		months = max(1, Months(since, day))
-	}
-	return Interest(owed, apr, months)
+	return since
+}
+
+// monthBefore is the first day of the month before that of a day.
+func monthBefore(day time.Time) time.Time {
+	return time.Date(day.Year(), day.Month()-1, 1, 0, 0, 0, 0, time.UTC)
 }
 
 // Included is the part of a payment for taxes and insurance. A payment smaller than the regular one is

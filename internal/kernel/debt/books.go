@@ -294,11 +294,22 @@ func (b *books) own(d kernelread.PlannedDebt, rows []payoff.DebtMonth) ([]payoff
 	out := make([]payoff.DebtMonth, len(rows))
 	owed := d.Terms.Owed
 	for i, row := range rows {
+		passed := int64(0)
+		if i == 0 {
+			passed = d.Terms.Passed
+		}
+		var err error
+		if owed, err = money.Add(owed, passed); err != nil {
+			return nil, err
+		}
 		interest, err := repay.Interest(owed, d.Terms.APRAt(i+1), 1)
 		if err != nil {
 			return nil, err
 		}
 		if owed, err = money.Add(owed, interest); err != nil {
+			return nil, err
+		}
+		if interest, err = money.Add(interest, passed); err != nil {
 			return nil, err
 		}
 		paid, err := b.Rates.Convert(b.amount(row.Paid), d.Account.Currency)

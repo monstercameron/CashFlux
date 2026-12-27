@@ -21,7 +21,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/payoff"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
 	"github.com/monstercameron/CashFlux/internal/repay"
 )
@@ -198,111 +197,6 @@ func (d *Debts) Rows(accountID string) []domain.Transaction {
 	}
 	d.rows[accountID] = out
 	return out
-}
-
-// Terms returns by which terms a debt is paid off. The first payment is today's when today is its payment
-// day and that is not done, else the next one, also when something was paid toward it already.
-func (d *Debts) Terms(account domain.Account) (repay.Terms, error) {
-	stated, _ := d.Stated(account)
-	first, day, err := d.next(account)
-	if err != nil {
-		return repay.Terms{}, err
-	}
-	return repay.Of(d.asPaid(account), stated, Includes(account), first, day)
-}
-
-// TermsPlan is Terms, also returning the schedule without an extra payment when one was worked out.
-func (d *Debts) TermsPlan(account domain.Account) (repay.Terms, payoff.Schedule, error) {
-	stated, _ := d.Stated(account)
-	first, day, err := d.next(account)
-	if err != nil {
-		return repay.Terms{}, payoff.Schedule{}, err
-	}
-	return repay.OfPlan(d.asPaid(account), stated, Includes(account), first, day)
-}
-
-// TermsSummary is Terms, also returning the payoff summary without allocating per-month schedule rows.
-func (d *Debts) TermsSummary(account domain.Account) (repay.Terms, payoff.Summary, error) {
-	stated, _ := d.Stated(account)
-	first, day, err := d.next(account)
-	if err != nil {
-		return repay.Terms{}, payoff.Summary{}, err
-	}
-	return repay.OfSummary(d.asPaid(account), stated, Includes(account), first, day)
-}
-
-// Coming is Terms from the first payment on that is not done.
-func (d *Debts) Coming(account domain.Account) (repay.Terms, error) {
-	out, _, err := d.ComingSummary(account)
-	return out, err
-}
-
-// ComingPlan is Coming, also returning the schedule without an extra payment when one was worked out.
-func (d *Debts) ComingPlan(account domain.Account) (repay.Terms, payoff.Schedule, error) {
-	first, day, err := d.next(account)
-	if err != nil || account.DueDayOfMonth <= 0 {
-		return d.TermsPlan(account)
-	}
-	done, err := d.Done(account, first)
-	if err != nil || !done {
-		return d.TermsPlan(account)
-	}
-	stated, _ := d.Stated(account)
-	if booked, err := d.interestBooked(account, first); err != nil || booked {
-		return ofNextPlan(d.asPaid(account), stated, first, day, err)
-	}
-	return repay.LaterPlan(d.asPaid(account), stated, Includes(account), first, day)
-}
-
-// ComingSummary is Coming, also returning the payoff summary without allocating per-month schedule rows.
-func (d *Debts) ComingSummary(account domain.Account) (repay.Terms, payoff.Summary, error) {
-	first, day, err := d.next(account)
-	if err != nil || account.DueDayOfMonth <= 0 {
-		return d.TermsSummary(account)
-	}
-	done, err := d.Done(account, first)
-	if err != nil || !done {
-		return d.TermsSummary(account)
-	}
-	stated, _ := d.Stated(account)
-	if booked, err := d.interestBooked(account, first); err != nil || booked {
-		return ofNextSummary(d.asPaid(account), stated, first, day, err)
-	}
-	return repay.LaterSummary(d.asPaid(account), stated, Includes(account), first, day)
-}
-
-// interestBooked reports whether the interest of a payment that was made before its day is an entry of its
-// own already. What is owed has it then, and the next payment owes no more than its own month.
-func (d *Debts) interestBooked(account domain.Account, due time.Time) (bool, error) {
-	if !account.IsInstallment() {
-		return false, nil
-	}
-	payments, err := d.Payments(account)
-	if err != nil {
-		return false, err
-	}
-	on, err := payments.PaidOn(due)
-	if err != nil || on.IsZero() {
-		return false, err
-	}
-	id := repay.ShareID(repay.InterestPrefix, account.ID, on)
-	return slices.ContainsFunc(d.Rows(account.ID), func(t domain.Transaction) bool { return t.ID == id }), nil
-}
-
-// ofNextPlan are the terms from the payment after first on.
-func ofNextPlan(account domain.Account, stated int64, first time.Time, day int, err error) (repay.Terms, payoff.Schedule, error) {
-	if err != nil {
-		return repay.Terms{}, payoff.Schedule{}, err
-	}
-	return repay.OfPlan(account, stated, Includes(account), bills.NextDue(day, first.AddDate(0, 0, 1)), day)
-}
-
-// ofNextSummary is ofNextPlan without the rows.
-func ofNextSummary(account domain.Account, stated int64, first time.Time, day int, err error) (repay.Terms, payoff.Summary, error) {
-	if err != nil {
-		return repay.Terms{}, payoff.Summary{}, err
-	}
-	return repay.OfSummary(account, stated, Includes(account), bills.NextDue(day, first.AddDate(0, 0, 1)), day)
 }
 
 // PaidEachMonth is what is paid on a debt each month, in its currency: what the bills that stand for its

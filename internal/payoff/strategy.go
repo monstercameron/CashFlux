@@ -23,6 +23,8 @@ type Debt struct {
 	// counts toward the minimum and the budget of that month. The other debts get their minimums even
 	// when it was more than the budget.
 	Ahead int64
+	// Passed is interest of earlier months that is owed on top of Balance. It is charged in the first month.
+	Passed int64
 	// Term is the month in which the term of a loan ends, or zero. All that is still owed is due then,
 	// so rounding the monthly payment leaves nothing for a month after it.
 	Term int
@@ -264,7 +266,10 @@ func newRun(debts []Debt, extra int64, strategy Strategy) (*run, error) {
 		if d.Balance <= 0 {
 			continue // nothing owed, so it is not part of the plan
 		}
-		if r.owed, err = money.Add(r.owed, d.Balance); err != nil {
+		if d.Balance, err = money.Add(d.Balance, max(0, d.Passed)); err == nil {
+			r.owed, err = money.Add(r.owed, d.Balance)
+		}
+		if err != nil {
 			return fail("opening balances", err)
 		}
 		rate, err := monthlyRate(d.AprPercent)
@@ -445,6 +450,9 @@ func payMonth(debts []owing, order []int, budget int64, strategy Strategy, month
 			d.Balance, err = money.Add(d.Balance, interest)
 		}
 		if err == nil {
+			if month == 1 {
+				interest += max(0, d.Passed) // part of the balance, so it fits
+			}
 			d.row = DebtMonth{Interest: interest, Least: d.minimum(month)}
 			d.outcome.Interest, err = money.Add(d.outcome.Interest, interest)
 		}

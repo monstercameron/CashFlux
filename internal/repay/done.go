@@ -339,22 +339,8 @@ func later(account domain.Account, stated, includes int64, first time.Time, day 
 	if err != nil {
 		return Terms{}, payoff.Schedule{}, payoff.Summary{}, err
 	}
-	with, err := money.Sub(stated, passed)
-	if err != nil {
-		return Terms{}, payoff.Schedule{}, payoff.Summary{}, err
-	}
 	next, _ := Next(domain.Account{DueDayOfMonth: day}, first)
-	out, plan, sum, err := of(account, with, includes, next, day, keepRows)
-	out.Owed, out.Passed = now.Owed, passed
-	if err == nil && keepRows && len(plan.Rows) > 0 {
-		plan.Rows[0].InterestMinor += passed
-		plan.Rows[0].PrincipalMinor -= passed
-		plan.Interest, err = money.Add(plan.Interest, passed)
-	}
-	if err == nil && !keepRows && sum.Months > 0 {
-		sum.Interest, err = money.Add(sum.Interest, passed)
-	}
-	return out, plan, sum, err
+	return with(account, stated, includes, next, day, passed, keepRows)
 }
 
 // Later returns the terms of a debt whose payment on first was made already: they begin a month later, and

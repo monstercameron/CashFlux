@@ -87,7 +87,13 @@ func (m *loanModel) gap(month int) int {
 	if last == 0 {
 		return 1
 	}
-	return month - last
+	out := month - last
+	for k := last + 1; k < month; k++ {
+		if m.charged[k] != 0 {
+			out-- // the lender charged that month already
+		}
+	}
+	return out
 }
 
 // trueAmounts computes TrueAmounts from LoanInterest.tla using exact repay.Interest math,

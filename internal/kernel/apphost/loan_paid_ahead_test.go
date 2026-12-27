@@ -1,0 +1,112 @@
+// SPDX-License-Identifier: MIT
+
+package apphost
+
+import (
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
+	"github.com/monstercameron/CashFlux/internal/kernel/debt"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/repay"
+)
+
+// carLoanDueOnThird is a loan of $16,200 at 7.4% that asks for $700 on the 3rd, and an account to pay from.
+func carLoanDueOnThird(t *testing.T, now *time.Time, rows ...domain.Transaction) *Host {
+	t.Helper()
+	apr := 7.4
+	h, _, _ := openLoanApp(t, func() time.Time { return *now }, []domain.Account{
+		{ID: "checking", Name: "Checking", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Class: domain.ClassAsset, Type: domain.TypeChecking,
+			Currency: "USD", OpeningBalance: money.New(20_000_00, "USD")},
+		{ID: "home", Name: "Car loan", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Class: domain.ClassLiability, Type: domain.TypeLoan,
+			Currency: "USD", OpeningBalance: money.New(-16_200_00, "USD"), InterestRateAPR: &apr, MinPayment: money.New(700_00, "USD"), DueDayOfMonth: 3},
+	}, rows, nil)
+	return h
+}
+
+func payCarLoan(t *testing.T, h *Host, id string, day time.Time) {
+	t.Helper()
+	if _, err := h.Accounts.Transfer(t.Context(), accounts.Transfer{
+		ID: id, FromAccountID: "checking", ToAccountID: "home", Amount: money.New(700_00, "USD"), Day: day,
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// interestOf is the booked interest of a month, as a positive amount.
+func interestOf(t *testing.T, h *Host, day time.Time) int64 {
+	t.Helper()
+	for _, row := range transactionsOf(t, h) {
+		if row.ID == repay.ShareID(repay.InterestPrefix, "home", day) {
+			return max(row.Amount.Amount, -row.Amount.Amount)
+		}
+	}
+	return 0
+}
+
+// The payment of April 3 that was made on March 30 has no interest booked, because March 3 has it for March.
+// Loans and Debt took that entry for April's: they showed $91.88 for May 3, where two months are charged.
+func TestAPaymentAtTheEndOfTheMonthBeforeOwesItsMonth(t *testing.T) {
+	now := utcOn(2026, 3, 3).Add(12 * time.Hour)
+	h := carLoanDueOnThird(t, &now)
+	payCarLoan(t, h, "mar", utcOn(2026, 3, 3))
+	now = utcOn(2026, 3, 30).Add(12 * time.Hour)
+	payCarLoan(t, h, "apr", utcOn(2026, 3, 30))
+
+	shown, total := int64(0), int64(0)
+	for _, day := range []time.Time{utcOn(2026, 3, 30), utcOn(2026, 4, 2), utcOn(2026, 4, 3), utcOn(2026, 4, 4), utcOn(2026, 4, 20), utcOn(2026, 5, 2), utcOn(2026, 5, 3)} {
+		now = day.Add(12 * time.Hour)
+		page := loanPage(t, h)
+		next := page.Loan.Next
+		if !next.Day.Equal(utcOn(2026, 5, 3)) || next.Interest.Amount < 183_00 || next.Interest.Amount > 185_00 {
+			t.Errorf("on %s: %v of interest with the payment of %s, want two months with that of May 3", day.Format(time.DateOnly), next.Interest, next.Day.Format(time.DateOnly))
+		}
+		if shown != 0 && (next.Interest.Amount != shown || page.Answer.Interest.Amount.Amount != total) {
+			t.Errorf("on %s: %v next and %v to go, before that %d and %d", day.Format(time.DateOnly), next.Interest, page.Answer.Interest.Amount, shown, total)
+		}
+		shown, total = next.Interest.Amount, page.Answer.Interest.Amount.Amount
+		detail, err := h.Debt.Detail(t.Context(), "home", debt.View{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if detail.Interest.Amount != total {
+			t.Errorf("on %s: %v of interest to go on Debt and %d on Loans", day.Format(time.DateOnly), detail.Interest, total)
+		}
+	}
+	payCarLoan(t, h, "may", utcOn(2026, 5, 3))
+	// The page adds the interest of April to what is owed before it works out that of May.
+	if got := interestOf(t, h, now); shown-got < 0 || shown-got > 1_00 {
+		t.Errorf("%d of interest was booked in May, and %d was shown", got, shown)
+	}
+}
+
+// Without a payment ahead nothing changes: one month is owed, also when the due date is past and open.
+func TestAPaymentInItsOwnMonthOwesOneMonth(t *testing.T) {
+	now := utcOn(2026, 3, 3).Add(12 * time.Hour)
+	h := carLoanDueOnThird(t, &now)
+	payCarLoan(t, h, "mar", utcOn(2026, 3, 3))
+	for _, day := range []time.Time{utcOn(2026, 3, 4), utcOn(2026, 4, 2), utcOn(2026, 4, 10)} {
+		now = day.Add(12 * time.Hour)
+		if got := loanPage(t, h).Loan.Next.Interest.Amount; got < 95_00 || got > 97_00 {
+			t.Errorf("on %s: %d of interest with the next payment, want one month", day.Format(time.DateOnly), got)
+		}
+	}
+}
+
+// A month for which the lender's own charge is on record was charged again with the next payment, when nothing
+// was paid in it.
+func TestTheChargeOfTheLenderIsNotOwedAgain(t *testing.T) {
+	now := utcOn(2026, 3, 3).Add(12 * time.Hour)
+	h := carLoanDueOnThird(t, &now, domain.Transaction{ID: "bank", AccountID: "home", Date: utcOn(2026, 4, 5), Desc: "Interest charged", Amount: money.New(-91_88, "USD")})
+	payCarLoan(t, h, "mar", utcOn(2026, 3, 3))
+	now = utcOn(2026, 3, 30).Add(12 * time.Hour)
+	payCarLoan(t, h, "apr", utcOn(2026, 3, 30))
+	now = utcOn(2026, 5, 3).Add(12 * time.Hour)
+	shown := loanPage(t, h).Loan.Next.Interest.Amount
+	payCarLoan(t, h, "may", utcOn(2026, 5, 3))
+	if got := interestOf(t, h, now); got != shown || got > 93_00 || got < 92_00 {
+		t.Errorf("%d of interest was booked in May after the charge of April, and %d was shown", got, shown)
+	}
+}

@@ -69,12 +69,14 @@ func (d *Debts) plan(account domain.Account, known bool) (PlannedDebt, error) {
 	if known {
 		var err error
 		if debt.Terms, err = d.Terms(account); err == nil && account.DueDayOfMonth > 0 {
-			var booked, done bool
-			if done, err = d.Done(account, debt.Terms.First); err == nil && done {
-				booked, err = d.interestBooked(account, debt.Terms.First)
-			}
-			if err == nil && booked {
-				debt.Terms, err = d.Coming(account)
+			// A payment before its day that was made in the same month was charged for that month already. After one
+			// in an earlier month the plan still begins with the month that was paid, and charges it.
+			var next coming
+			if next, err = d.coming(account); err == nil && next.paid {
+				var before int
+				if before, _, err = d.paidAhead(account, next.first); err == nil && next.months <= before {
+					debt.Terms, err = d.Coming(account)
+				}
 			}
 		}
 		if err != nil {
@@ -113,7 +115,7 @@ func (d *Debts) plan(account domain.Account, known bool) (PlannedDebt, error) {
 	for _, amount := range []struct {
 		from int64
 		to   *int64
-	}{{debt.Terms.Owed, &debt.InBase.Balance}, {debt.Terms.Payment, &debt.InBase.MinPayment}, {debt.Ahead, &debt.InBase.Ahead}} {
+	}{{debt.Terms.Owed, &debt.InBase.Balance}, {debt.Terms.Payment, &debt.InBase.MinPayment}, {debt.Ahead, &debt.InBase.Ahead}, {debt.Terms.Passed, &debt.InBase.Passed}} {
 		converted, err := d.Rates.Convert(money.New(amount.from, account.Currency), d.Rates.Base)
 		if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
 			debt.Outside, debt.InBase = NoExchange, payoff.Debt{}

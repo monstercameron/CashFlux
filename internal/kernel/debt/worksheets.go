@@ -64,13 +64,20 @@ func (b *books) combine(offer Offer) (Combined, error) {
 	loan, gone := payoff.Debt{Balance: fee, AprPercent: apr, Term: *offer.Count}, payoff.Debt{}
 	var rest []payoff.Debt
 	var when []clock
-	now := int64(0)
+	now, cost := int64(0), fee
 	for _, d := range b.planned {
 		if !replaced(d.Account.ID) {
 			rest, when = append(rest, d.InBase), append(when, clockOf(d))
 			continue
 		}
 		if loan.Balance, err = money.Add(loan.Balance, d.InBase.Balance); err != nil {
+			return Combined{}, err
+		}
+		// Interest of months that were paid ahead has to be paid off as well. The saved plan counts it too.
+		if loan.Balance, err = money.Add(loan.Balance, d.InBase.Passed); err != nil {
+			return Combined{}, err
+		}
+		if cost, err = money.Add(cost, d.InBase.Passed); err != nil {
 			return Combined{}, err
 		}
 		if now, err = money.Add(now, d.InBase.MinPayment); err != nil {
@@ -113,18 +120,18 @@ func (b *books) combine(offer Offer) (Combined, error) {
 	}
 	out.Borrowed, out.Payment, out.Now = b.amount(loan.Balance), b.amount(loan.MinPayment), b.amount(now)
 	out.Above, out.Difference = b.amount(max(0, above)), b.amount(0)
-	err = out.compare(saved, next, fee)
+	err = out.compare(saved, next, cost)
 	return out, err
 }
 
-// compare says what the new loan changes against the saved plan.
-func (out *Combined) compare(saved, next ending, fee int64) error {
+// compare says what the new loan changes against the saved plan. besides is what it costs next to its interest.
+func (out *Combined) compare(saved, next ending, besides int64) error {
 	out.Ends, out.SavedEnds, out.Done = next.ends, saved.ends, next.Last
 	out.Cost, out.Time = Equal, Equal
 	if !next.ends || !saved.ends {
 		return nil
 	}
-	cost, err := money.Add(next.Interest, fee)
+	cost, err := money.Add(next.Interest, besides)
 	if err != nil {
 		return err
 	}
