@@ -144,3 +144,25 @@ func TestSpanishRenderLocalizesDocumentAndAccountTypes(t *testing.T) {
 		}
 	}
 }
+
+// The contents of files are not synced, so whoever reads this on another device has to know where a
+// document opens. Without a document there is nothing to say.
+func TestSaysWhereDocumentsOpen(t *testing.T) {
+	for language, want := range map[string]string{
+		"en": "Each one opens only on the device where it was added.",
+		"es": "Cada uno se abre solo en el dispositivo donde se añadió.",
+	} {
+		with := samplePack()
+		with.Language = language
+		without := with
+		without.Accounts = []AccountEntry{{Name: "Everyday Checking"}}
+		for name, render := range map[string]func(Pack) string{"text": RenderText, "HTML": RenderHTML} {
+			if got := strings.Count(render(with), want); got != 1 {
+				t.Errorf("%s, %s: it says %d times where a document opens", language, name, got)
+			}
+			if strings.Contains(render(without), want) {
+				t.Errorf("%s, %s: it says where documents open and names none", language, name)
+			}
+		}
+	}
+}

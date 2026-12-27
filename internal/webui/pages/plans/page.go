@@ -95,6 +95,7 @@ func lines(now facts) []line {
 	return append(out,
 		line{"sync", kit.Msg("web.plans.sync"), words(false, kit.Msg(sync)), included},
 		line{"data", kit.Msg("web.plans.data"), words(false, kit.Msg("web.plans.data.free")), words(false, kit.Msg("web.plans.data.cloud"))},
+		line{"files", kit.Msg("web.plans.files"), words(false, kit.Msg("web.plans.files.free")), words(false, kit.Msg("web.plans.files.cloud"))},
 		line{"account", kit.Msg("web.plans.account"), words(false, kit.Msg("web.plans.account.free")), words(false, kit.Msg("web.plans.account.cloud"))})
 }
 

@@ -196,11 +196,11 @@ func TestAnswers(t *testing.T) {
 	today := time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC)
 	backup := today.AddDate(0, 0, -7)
 	for want, opening := range map[string]settings.Opening{
-		"Your data is synced with the server. Your last backup is from Dec 14.": {Synced: true, Backup: backup},
-		"Sync is off; only AI features send data. Last backup: Dec 14.":         {Backup: backup},
-		"Your data is synced with the server, but there is no backup yet.":      {Synced: true},
-		"Sync is off; only AI features send data, and there is no backup yet.":  {},
-		"You are looking at the sample household. Nothing here is yours yet.":   {Sample: true, Backup: backup},
+		"Your records are synced with the server. Your last backup is from Dec 14.": {Synced: true, Backup: backup},
+		"Sync is off; only AI features send data. Last backup: Dec 14.":             {Backup: backup},
+		"Your records are synced with the server, but there is no backup yet.":      {Synced: true},
+		"Sync is off; only AI features send data, and there is no backup yet.":      {},
+		"You are looking at the sample household. Nothing here is yours yet.":       {Sample: true, Backup: backup},
 	} {
 		s, _ := open(t, "/settings", func(f *fake) { f.index = &settings.Page{Today: today, CanEdit: true, Opening: opening} })
 		s.WaitFor("the answer", has(s, want))
@@ -339,7 +339,7 @@ func TestSync(t *testing.T) {
 	today := time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC)
 	for state, want := range map[settings.SyncState]string{
 		settings.SyncSetup:     "Sync is not set up completely yet.",
-		settings.SyncDone:      "Everything is synced.",
+		settings.SyncDone:      "All records are synced.",
 		settings.SyncRunning:   "Syncing 12 changes.",
 		settings.SyncOffline:   "Waiting for a connection. You can go on working.",
 		settings.SyncConflict:  "This device and the server have different changes.",
@@ -354,6 +354,19 @@ func TestSync(t *testing.T) {
 			f.status = &settings.SyncStatus{Today: today, State: state, Waiting: 12, Last: today, Account: "ana", Server: "sync.example"}
 		})
 		s.WaitFor("the state "+string(state), has(s, want))
+	}
+}
+
+// The contents of files are not synced (internal/appstate/ownfiles.go). The section says so before
+// somebody turns sync on and as long as it is on.
+func TestSyncSaysThatFilesAreNotSynced(t *testing.T) {
+	const want = "Files you add are not synced. Each one stays on the device where you added it."
+	for name, status := range map[string]settings.SyncStatus{
+		"off": {State: settings.SyncOff},
+		"on":  {State: settings.SyncDone, Account: "ana", Server: "sync.example"},
+	} {
+		s, _ := open(t, "/settings?view=cloud", func(f *fake) { f.status = &status })
+		s.WaitFor(name, has(s, want))
 	}
 }
 
@@ -401,7 +414,7 @@ func TestConnect(t *testing.T) {
 	s.Press("button", "Next")
 	s.WaitFor("what will be sent", has(s, "Home with 9 accounts and 4,112 transactions will be sent to sync.example."))
 	s.Press("button", "Start sync")
-	s.WaitFor("sync", has(s, "Everything is synced."))
+	s.WaitFor("sync", has(s, "All records are synced."))
 }
 
 func TestLock(t *testing.T) {

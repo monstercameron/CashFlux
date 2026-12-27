@@ -33,7 +33,7 @@ func TestSyncArrivedStatusLineAndActivityLink(t *testing.T) {
 				})
 			})
 			if tc.wantLine == "" {
-				s.WaitFor("synced state", has(s, "Everything is synced."))
+				s.WaitFor("synced state", has(s, "All records are synced."))
 				if has(s, "from another device was added")() || has(s, "from another device were added")() {
 					t.Errorf("unexpected arrived line in:\n%s", s.Text())
 				}
@@ -67,7 +67,7 @@ func TestSyncReplacedStatusLineAndCopiesLink(t *testing.T) {
 				})
 			})
 			if tc.wantLine == "" {
-				s.WaitFor("synced state", has(s, "Everything is synced."))
+				s.WaitFor("synced state", has(s, "All records are synced."))
 				if has(s, "Another device's choice replaced")() {
 					t.Errorf("unexpected replaced line in:\n%s", s.Text())
 				}

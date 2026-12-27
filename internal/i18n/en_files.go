@@ -18,7 +18,7 @@ var filesKeys = Catalog{
 	"artifacts.problem.noRoomFor":    "There is no room for this file on this device. It needs %d MB more. Free some space and try again.",
 	"artifacts.problem.name":         "Give the file a name.",
 	"artifacts.problem.target":       "A file can be attached to a transaction or an account.",
-	"artifacts.problem.missing":      "The contents of this file are missing from this device. Choose the file again.",
+	"artifacts.problem.missing":      "The file itself is not on this device. Open it on the device where it was added, or choose it again here.",
 	"artifacts.problem.damaged":      "The contents of this file are damaged and cannot be opened. Choose the file again.",
 	"artifacts.problem.notBroken":    "This file can be opened, so nothing was replaced.",
 	"artifacts.problem.inUse":        "%s cannot be deleted, because %s still uses it. Take it off there first.",

@@ -33,7 +33,7 @@ func TestSyncHowItWorksSeparatesParagraphs(t *testing.T) {
 	var foundFirst, foundSecond bool
 	for _, p := range s.QueryAll("p") {
 		txt := p.Text()
-		if txt == "Sync keeps a copy on a server and on your other devices." {
+		if txt == "Sync keeps a copy of your records on a server and on your other devices." {
 			foundFirst = true
 		}
 		if txt == "CashFlux Cloud is not available yet. You can use a server of your own." {

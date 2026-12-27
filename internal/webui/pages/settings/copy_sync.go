@@ -11,7 +11,7 @@ var syncCopy = i18n.Catalog{
 		"web.settings.sync.off.do":         "Set up sync",
 		"web.settings.sync.setup":          "Sync is not set up completely yet.",
 		"web.settings.sync.setup.do":       "Continue",
-		"web.settings.sync.done":           "Everything is synced.",
+		"web.settings.sync.done":           "All records are synced.",
 		"web.settings.sync.done.do":        "Sync now",
 		"web.settings.sync.activity":       "View activity",
 		"web.settings.sync.copies":         "View saved copies",
@@ -47,7 +47,8 @@ var syncCopy = i18n.Catalog{
 		"web.settings.sync.short.failed":    "Did not work",
 
 		"web.settings.sync.how":      "How it works",
-		"web.settings.sync.how.text": "Sync keeps a copy on a server and on your other devices.",
+		"web.settings.sync.how.text": "Sync keeps a copy of your records on a server and on your other devices.",
+		"web.settings.sync.files":    "Files you add are not synced. Each one stays on the device where you added it.",
 		"web.settings.sync.cloud":    "CashFlux Cloud is not available yet. You can use a server of your own.",
 
 		"web.settings.sync.account":            "Account",

@@ -21,6 +21,7 @@ package emergencypack
 import (
 	"fmt"
 	"html"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -93,6 +94,7 @@ type packCopy struct {
 	noAccountsHTML, typeLabel, balLabel   string
 	beneficiaryLabel, notesLabel          string
 	docOnFile, docFiled, docExpires       string
+	docWhere                              string
 	instTitle, noInstText, noInstHTML     string
 	supportPhone, supportWeb, heldHere    string
 	contactsTitle, phoneLabel, emailLabel string
@@ -120,6 +122,7 @@ var enCopy = packCopy{
 	docOnFile:        "Document on file: ",
 	docFiled:         "filed ",
 	docExpires:       "renews/expires ",
+	docWhere:         "The documents named here are files in CashFlux. Each one opens only on the device where it was added.",
 	instTitle:        "Institutions",
 	noInstText:       "(No institutions were recorded.)",
 	noInstHTML:       "No institutions were recorded.",
@@ -171,6 +174,7 @@ var esCopy = packCopy{
 	docOnFile:        "Documento guardado: ",
 	docFiled:         "archivado el ",
 	docExpires:       "renueva/vence el ",
+	docWhere:         "Los documentos que se nombran aquí son archivos de CashFlux. Cada uno se abre solo en el dispositivo donde se añadió.",
 	instTitle:        "Entidades",
 	noInstText:       "(No hay entidades registradas.)",
 	noInstHTML:       "No hay entidades registradas.",
@@ -295,11 +299,20 @@ func RenderText(p Pack) string {
 	return b.String()
 }
 
+// namesDocuments reports whether the pack names a document. The reader then has to know on which device
+// it opens, because the contents of files are not synced.
+func namesDocuments(accounts []AccountEntry) bool {
+	return slices.ContainsFunc(accounts, func(a AccountEntry) bool { return len(a.Documents) > 0 })
+}
+
 func renderTextAccounts(line func(string), accounts []AccountEntry, c packCopy) {
 	line("")
 	line("— " + strings.ToUpper(c.accountsTitle) + " —")
 	if len(accounts) == 0 {
 		line(c.noAccountsText)
+	}
+	if namesDocuments(accounts) {
+		line(c.docWhere)
 	}
 	for _, a := range accounts {
 		line("")
@@ -434,6 +447,9 @@ func renderHTMLAccounts(w func(string), accounts []AccountEntry, c packCopy) {
 	w("<h2>" + e(c.accountsTitle) + "</h2>")
 	if len(accounts) == 0 {
 		w("<p class=\"safe\">" + e(c.noAccountsHTML) + "</p>")
+	}
+	if namesDocuments(accounts) {
+		w("<p class=\"safe\">" + e(c.docWhere) + "</p>")
 	}
 	for _, a := range accounts {
 		w("<div class=\"entry\"><div class=\"name\">" + e(a.Name))

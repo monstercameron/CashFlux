@@ -76,7 +76,7 @@
 		"artifacts.problem.inUse": "%s no se puede eliminar, porque %s todavía lo usa. Quítalo antes de ahí.",
 		"artifacts.problem.inUseHidden": "%s no se puede eliminar, porque lo usa algo que no puedes ver.",
 		"artifacts.problem.inUseUnnamed": "%s no se puede eliminar, porque una importación todavía lo usa.",
-		"artifacts.problem.missing": "El contenido de este archivo falta en este dispositivo. Elige el archivo otra vez.",
+		"artifacts.problem.missing": "El archivo en sí no está en este dispositivo. Ábrelo en el dispositivo donde lo añadiste, o elígelo otra vez aquí.",
 		"artifacts.problem.name": "Pon un nombre al archivo.",
 		"artifacts.problem.noRoom": "No queda espacio en este dispositivo. Libera algo de espacio e inténtalo de nuevo.",
 		"artifacts.problem.noRoomFor": "No hay sitio para este archivo en este dispositivo. Necesita %d MB más. Libera algo de espacio e inténtalo de nuevo.",

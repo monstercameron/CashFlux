@@ -169,16 +169,23 @@ func (p *page) syncParts(_ context.Context, now rx.Getter[settings.SyncStatus]) 
 					return rows
 				}})
 			}),
+			howItWorks(ctx),
 			// There is nothing to stop before the first sync.
 			h.If(func(t *rx.Track) bool { return now(t).Step == "" }, func(ctx context.Context) h.Node { return p.syncEnd(ctx, now) }),
 		)
 	}, func(ctx context.Context) h.Node {
-		return panel(ctx, kit.Msg("web.settings.sync.how"),
-			func(ctx context.Context) h.Node {
-				return h.P(ds.Prose, kit.Msg("web.settings.sync.how.text").Node(ctx))
-			},
-			func(ctx context.Context) h.Node { return h.P(ds.Prose, kit.Msg("web.settings.sync.cloud").Node(ctx)) })
+		return howItWorks(ctx, "web.settings.sync.cloud")
 	})
+}
+
+// howItWorks says what sync covers, and that the contents of files are not in it. more are messages for
+// somebody who has no sync yet.
+func howItWorks(ctx context.Context, more ...string) h.Node {
+	var parts []func(context.Context) h.Node
+	for _, key := range append([]string{"web.settings.sync.how.text", "web.settings.sync.files"}, more...) {
+		parts = append(parts, func(ctx context.Context) h.Node { return h.P(ds.Prose, kit.Msg(key).Node(ctx)) })
+	}
+	return panel(ctx, kit.Msg("web.settings.sync.how"), parts...)
 }
 
 // syncEnd has the two ways to stop: one keeps both copies, the other deletes the server's.

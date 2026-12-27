@@ -49,6 +49,11 @@ var Copy = i18n.Catalog{Messages: map[string]string{
 	"web.plans.data.free":  "On this device",
 	"web.plans.data.cloud": "On your devices, and an encrypted copy on the server",
 
+	// Sync carries records only, so the contents of files are on one device.
+	"web.plans.files":       "Files you add",
+	"web.plans.files.free":  "On this device",
+	"web.plans.files.cloud": "Not synced: on the device where you add them",
+
 	"web.plans.account":       "Account",
 	"web.plans.account.free":  "Not needed",
 	"web.plans.account.cloud": "Needed",

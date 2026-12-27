@@ -20,7 +20,7 @@ var Copy = i18n.Catalog{Messages: map[string]string{
 
 	"web.about.sync":         "Cloud sync",
 	"web.about.sync.off":     "While cloud sync is off, only AI features can send financial data.",
-	"web.about.sync.on":      "When cloud sync is on (Settings, under Sync), CashFlux sends an encrypted copy of your budget over HTTPS to the server you chose. The server cannot read your records. It does see the names of your households, your devices and when you sync.",
+	"web.about.sync.on":      "When cloud sync is on (Settings, under Sync), CashFlux sends an encrypted copy of your budget over HTTPS to the server you chose. The server cannot read your records. It does see the names of your households, your devices and when you sync. Files you add are not sent.",
 	"web.about.sync.control": "You can turn sync off at any time and delete the copy on your server without the app.",
 	"web.about.sync.link":    "Set up or turn off sync",
 

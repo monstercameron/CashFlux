@@ -97,7 +97,7 @@ func TestRestoreSameContentsShowsMessage(t *testing.T) {
 	}
 	files.Lose("same-csv")
 	s := app.Open(t, "/artifacts", "/artifacts?open=same-csv", page.Page(api), page.Copy)
-	s.WaitFor("missing state", has(s, "Its contents are missing from this device."))
+	s.WaitFor("missing state", has(s, "The file itself is not on this device."))
 	s.Press("button", "Choose again")
 	s.WaitFor("the file picker", func() bool { return len(s.QueryAll(`input[type="file"]`)) == 1 })
 	choose(s, device.NewMemoryFile("same.csv", "text/csv", raw))

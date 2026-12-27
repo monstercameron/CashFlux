@@ -52,9 +52,9 @@ var pageCopy = i18n.Catalog{
 		"web.settings.erase.notYet":      "You cannot start over or erase this device here yet.",
 
 		// Each takes two lines on a wide page and three on a phone, the room that a waiting page keeps.
-		"web.settings.answer.synced":      "Your data is synced with the server. Your last backup is from {day}.",
+		"web.settings.answer.synced":      "Your records are synced with the server. Your last backup is from {day}.",
 		"web.settings.answer.local":       "Sync is off; only AI features send data. Last backup: {day}.",
-		"web.settings.answer.synced.none": "Your data is synced with the server, but there is {none} yet.",
+		"web.settings.answer.synced.none": "Your records are synced with the server, but there is {none} yet.",
 		"web.settings.answer.local.none":  "Sync is off; only AI features send data, and there is {none} yet.",
 		"web.settings.answer.none":        "no backup",
 		"web.settings.answer.sample":      "You are looking at the sample household. Nothing here is yours yet.",

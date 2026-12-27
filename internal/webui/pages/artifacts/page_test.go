@@ -96,15 +96,15 @@ func TestAttentionLeadsToTheFiles(t *testing.T) {
 	s := open(t, fake{API: examples(), page: func(_ artifacts.View, p *artifacts.Page) {
 		p.Alerts = []artifacts.Alert{{Kind: artifacts.AlertMissing, Count: 1, FileID: "lease", Name: "Garage lease"}, {Kind: artifacts.AlertFull}}
 	}}, "/artifacts")
-	s.WaitFor("the missing file", has(s, "Garage lease is missing from this device."))
+	s.WaitFor("the missing file", has(s, "Garage lease is not on this device."))
 	s.WaitFor("the full device", has(s, "This device is nearly full."))
 	s.Press("button", "Show")
-	s.WaitFor("its drawer", has(s, "Its contents are missing from this device."))
+	s.WaitFor("its drawer", has(s, "The file itself is not on this device."))
 }
 
 func TestList(t *testing.T) {
 	s := open(t, examples(), "/artifacts")
-	for _, text := range []string{"December 2026", "Not used yet", "Greenfield Market", "and 2 more", "Runs out", "Ran out", "Missing", "Damaged", "File without a name", "Photo of Portugal", "On Side hustle"} {
+	for _, text := range []string{"December 2026", "Not used yet", "Greenfield Market", "and 2 more", "Runs out", "Ran out", "Not here", "Damaged", "File without a name", "Photo of Portugal", "On Side hustle"} {
 		s.WaitFor(text, has(s, text))
 	}
 	if rows, marks := len(s.QueryAll("[data-row]")), len(s.QueryAll("[data-row] [data-picture]")); marks != rows {
@@ -309,7 +309,7 @@ func TestViewersOnlyLook(t *testing.T) {
 	viewer := fake{API: examples(), page: func(_ artifacts.View, p *artifacts.Page) { p.CanEdit = false }}
 	s := open(t, viewer, "/artifacts?open=lease")
 	s.WaitFor("the note", has(s, "You can look at this page, but not change it."))
-	s.WaitFor("the reason in the answer", has(s, "Its contents are missing from this device."))
+	s.WaitFor("the reason in the answer", has(s, "The file itself is not on this device."))
 	for _, name := range []string{"Add files", "Attach", "Rename", "Choose again", "Select", "Delete"} {
 		for _, button := range s.QueryAll("button") {
 			if button.Text() == name {
