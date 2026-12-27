@@ -209,6 +209,117 @@ func forcedAccountAndTransfers(local, server side, pending []store.RecordChange,
 	return out
 }
 
+// keepUsedAccounts guarantees that an account present on one side only stays whenever any
+// surviving transaction or recurring bill in the merged result still references it — even when
+// whole copies are compared without a pending change list (e.g. after a rollback or initial join).
+func keepUsedAccounts(
+	choice, forced map[RecordKey]MergePreference,
+	localSide, serverSide side,
+	localDS, serverDS store.Dataset,
+	pending []store.RecordChange,
+	prefer MergePreference,
+) {
+	oneSided := map[string]MergePreference{}
+	for id := range unionOfKeys(localSide.accounts, serverSide.accounts) {
+		_, here := localSide.accounts[id]
+		_, there := serverSide.accounts[id]
+		if here != there {
+			if here {
+				oneSided[id] = PreferLocal
+			} else {
+				oneSided[id] = PreferServer
+			}
+		}
+	}
+	if len(oneSided) == 0 {
+		return
+	}
+	pendingMap := make(map[RecordKey]store.RecordChange, len(pending))
+	for _, c := range flatten(pending) {
+		pendingMap[RecordKey{Table: c.Table, ID: c.ID}] = c
+	}
+	protect := func(acctID string) {
+		keepSide, ok := oneSided[acctID]
+		if !ok {
+			return
+		}
+		k := RecordKey{Table: accountTable, ID: acctID}
+		forced[k] = keepSide
+		choice[k] = keepSide
+	}
+	for id := range unionOfKeys(localSide.transactions, serverSide.transactions) {
+		tx, ok := survivingTransaction(id, localSide, serverSide, choice, pendingMap, prefer)
+		if !ok {
+			continue
+		}
+		protect(tx.AccountID)
+		if tx.TransferAccountID != "" {
+			protect(tx.TransferAccountID)
+		}
+	}
+	localRec := make(map[string]domain.Recurring, len(localDS.Recurring))
+	for _, r := range localDS.Recurring {
+		localRec[r.ID] = r
+	}
+	serverRec := make(map[string]domain.Recurring, len(serverDS.Recurring))
+	for _, r := range serverDS.Recurring {
+		serverRec[r.ID] = r
+	}
+	for id := range unionOfKeys(localRec, serverRec) {
+		r, ok := survivingRecord("recurring", id, localRec, serverRec, choice, pendingMap, prefer)
+		if ok && r.AccountID != "" {
+			protect(r.AccountID)
+		}
+	}
+}
+
+func survivingTransaction(
+	id string,
+	localSide, serverSide side,
+	choice map[RecordKey]MergePreference,
+	pending map[RecordKey]store.RecordChange,
+	prefer MergePreference,
+) (domain.Transaction, bool) {
+	return survivingRecord(transactionTable, id, localSide.transactions, serverSide.transactions, choice, pending, prefer)
+}
+
+func survivingRecord[T any](
+	table, id string,
+	localMap, serverMap map[string]T,
+	choice map[RecordKey]MergePreference,
+	pending map[RecordKey]store.RecordChange,
+	prefer MergePreference,
+) (T, bool) {
+	var zero T
+	k := RecordKey{Table: table, ID: id}
+	if pref, decided := choice[k]; decided {
+		if pref == PreferLocal {
+			v, ok := localMap[id]
+			return v, ok
+		}
+		v, ok := serverMap[id]
+		return v, ok
+	}
+	lv, inL := localMap[id]
+	rv, inR := serverMap[id]
+	switch {
+	case inL && inR:
+		if prefer == PreferServer {
+			return rv, true
+		}
+		return lv, true
+	case inL:
+		return lv, true
+	case inR:
+		if c, ok := pending[k]; ok && c.Before != nil && c.After == nil {
+			return zero, false
+		}
+		return rv, true
+	default:
+		return zero, false
+	}
+}
+
 // dropForcedAccountDeletions ensures that when structural protection keeps an account deleted on
 // one device because the other device used it, the deleting command (and its companion deletions
 // such as balance snapshots) is marked with the keeping side so it leaves Activity and is named as

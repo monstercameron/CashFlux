@@ -687,7 +687,9 @@ func (e *Engine) resolveClientConflictLocked(ctx context.Context, conflict Store
 	}
 	e.resolvingClient = true
 	defer func() { e.resolvingClient = false }()
-	return e.commitResolvedDatasetLocked(ctx, localJSON, conflict.ServerHeadSeq, conflict.ServerHeadHash, conflict.RequiresReview, true, nil)
+	// Keep conflict.PendingChanges on the outbox snapshot so if another device overtakes this
+	// push and forces review, the next conflict still knows what this device had waiting.
+	return e.commitResolvedDatasetLocked(ctx, localJSON, conflict.ServerHeadSeq, conflict.ServerHeadHash, conflict.RequiresReview, true, conflict.PendingChanges)
 }
 
 // Preserve the last known pending count when protected sync state cannot be
@@ -929,7 +931,14 @@ func (e *Engine) pullAndReconcileLocked(ctx context.Context, cursor *WorkspaceCu
 				}
 			}
 			if localDirty {
-				return 0, e.enterConflictLocked(*cursor, serverJSON, head, headHash, nil, localPending)
+				// Keep this device's known waiting changes (including ResolvedChanges from an
+				// earlier resolution snapshot) even when the server log was pruned; only initial
+				// joins (AppliedSeq == 0) or unexplained whole-copy snapshots have no ancestor diff.
+				var pending []store.RecordChange
+				if !hasUnexplainedSnapshot && cursor.AppliedSeq > 0 {
+					pending = resolvedPending
+				}
+				return 0, e.enterConflictLocked(*cursor, serverJSON, head, headHash, nil, pending)
 			}
 			if err := e.applyRemoteSnapshotLocked(cursor, serverJSON, head, headHash, snap.CoversSeq); err != nil {
 				return 0, err
@@ -1489,6 +1498,8 @@ func (e *Engine) reconcileServerRollbackLocked(ctx context.Context, cursor *Work
 		}
 		headHash = ""
 	}
+	// Server history rolled back or diverged, so cursor.AppliedSeq is no longer an ancestor of
+	// the server copy; nil pending forces whole-copy comparison with review required.
 	return e.enterConflictWithReviewLocked(*cursor, serverJSON, head, headHash, nil, nil, true)
 }
 
@@ -1832,7 +1843,23 @@ func (e *Engine) ResolveKeepLocal(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("export current local dataset: %w", err)
 	}
-	return e.commitResolvedDatasetLocked(ctx, localJSON, conflict.ServerHeadSeq, conflict.ServerHeadHash, conflict.RequiresReview, false, nil)
+	cursor, err := e.state.LoadCursor(e.cfg.Scope)
+	if err != nil {
+		return err
+	}
+	outbox, err := e.state.LoadOutbox()
+	if err != nil {
+		return err
+	}
+	resolvedPending, hasUnexplained := FlattenedPendingWithResolved(outbox, e.cfg.Scope)
+	// Keep this device's waiting changes on the replacement snapshot so that if the server moves
+	// on and refuses "Keep this device's", a subsequent conflict or "Combine both" still knows
+	// every change this device had waiting.
+	var keepPending []store.RecordChange
+	if !hasUnexplained && !conflict.RequiresReview && cursor.AppliedSeq > 0 {
+		keepPending = mergePendingChanges(conflict.PendingChanges, resolvedPending)
+	}
+	return e.commitResolvedDatasetLocked(ctx, localJSON, conflict.ServerHeadSeq, conflict.ServerHeadHash, conflict.RequiresReview, false, keepPending)
 }
 
 // ResolveUseServer resolves an active conflict by live-applying the server copy
@@ -1997,13 +2024,17 @@ func (e *Engine) RenewConflict(ctx context.Context) (*StoredConflict, error) {
 			}
 			serverHead, serverHeadHash = 0, ""
 		}
+		// Server rolled back or restored, so cursor.AppliedSeq is no longer on the server's
+		// timeline; whole-copy comparison and explicit review are required.
 		colliding, pendingChanges, requiresReview = nil, nil, true
 
 	case firstPage.Head == cursor.AppliedSeq:
+		// Server did not advance since our common ancestor; preserve known waiting changes unless
+		// this is an initial join (AppliedSeq == 0), a review-only rollback, or an unexplained copy.
 		if hasUnexplainedSnapshot || requiresReview || cursor.AppliedSeq == 0 {
 			pendingChanges = nil
 		} else {
-			pendingChanges = resolvedPending
+			pendingChanges = mergePendingChanges(conflict.PendingChanges, resolvedPending)
 		}
 		colliding = nil
 
@@ -2029,7 +2060,15 @@ func (e *Engine) RenewConflict(ctx context.Context) (*StoredConflict, error) {
 				return nil, err
 			}
 			serverHead, serverHeadHash = head, headHash
-			colliding, pendingChanges = nil, nil
+			colliding = nil
+			// Even when the server pruned older log entries (e.g. after 30 days offline), this
+			// device still knows its own waiting changes; drop pending only for initial joins
+			// (AppliedSeq == 0), rollback reviews, or unexplained whole-copy outbox entries.
+			if hasUnexplainedSnapshot || requiresReview || cursor.AppliedSeq == 0 {
+				pendingChanges = nil
+			} else {
+				pendingChanges = mergePendingChanges(conflict.PendingChanges, resolvedPending)
+			}
 		} else if !truncated {
 			batches, head, headHash, fErr := e.fetchAndDecryptChangesLocked(ctx, 0, "", firstPage.Head, firstPage.HeadHash)
 			if fErr != nil {
@@ -2040,6 +2079,7 @@ func (e *Engine) RenewConflict(ctx context.Context) (*StoredConflict, error) {
 				return nil, err
 			}
 			serverHead, serverHeadHash = head, headHash
+			// Only reached when cursor.AppliedSeq == 0 (first sync with no common ancestor yet).
 			colliding, pendingChanges = nil, nil
 		} else {
 			return nil, errors.New("syncengine: remote change log was pruned and no snapshot is available")
@@ -2095,6 +2135,8 @@ func (e *Engine) RenewConflict(ctx context.Context) (*StoredConflict, error) {
 		serverHead, serverHeadHash = upTo, upToHash
 		colliding = rec.CollidingKeys
 		if hasUnexplainedSnapshot || requiresReview {
+			// Unexplained whole-copy outbox or rollback review cannot be represented as a clean
+			// ancestor diff, so whole-copy comparison applies.
 			pendingChanges = nil
 		} else {
 			pendingChanges = flatten(append(sent, resolvedPending...))
@@ -2234,6 +2276,22 @@ func (e *Engine) nextID() string {
 	}
 	e.deviceCounter++
 	return fmt.Sprintf("%s-%d-%d", e.cfg.DeviceID, e.cfg.Now().UnixNano(), e.deviceCounter)
+}
+
+// mergePendingChanges combines previously recorded waiting changes with current outbox changes
+// without losing either prior sent-ahead changes or newer local edits.
+func mergePendingChanges(prior, current []store.RecordChange) []store.RecordChange {
+	switch {
+	case len(prior) == 0:
+		return current
+	case len(current) == 0:
+		return prior
+	default:
+		combined := make([]store.RecordChange, 0, len(prior)+len(current))
+		combined = append(combined, prior...)
+		combined = append(combined, current...)
+		return flatten(combined)
+	}
 }
 
 func materializeSnapshotWithBatches(baseSnapshotJSON []byte, batches []ChangeBatch) ([]byte, error) {
