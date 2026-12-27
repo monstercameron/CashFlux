@@ -49,6 +49,21 @@ func TestPreviewCountsMatched(t *testing.T) {
 		t.Fatal(err)
 	}
 	same(t, "preview", []int{preview.Matched, preview.Changed}, []int{1, 1})
+
+	// Selecting only the unreconciled leg of a transfer must still report Matched when the
+	// counterpart leg on the other account was matched with a statement (Change unclears both).
+	savings := record(t, f, kernel.Accounts, "savings")
+	savings.Reconciliations = []domain.Reconciliation{{At: day(5), StatementDate: day(5), StatementBalance: usd(50_00)}}
+	kerneltest.Seed(t, f, kernel.Accounts, savings)
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{ID: "tr-out", AccountID: "checking", TransferAccountID: "savings", TransferGroupID: "tr-g", Date: day(3), Amount: usd(-50_00), Cleared: true, ClearedAt: day(4)},
+		domain.Transaction{ID: "tr-in", AccountID: "savings", TransferAccountID: "checking", TransferGroupID: "tr-g", Date: day(3), Amount: usd(50_00), Cleared: true, ClearedAt: day(4)},
+	)
+	trPreview, err := api.PreviewChange(t.Context(), transactions.Change{Transactions: refs(t, api, "tr-out"), Cleared: &no})
+	if err != nil {
+		t.Fatal(err)
+	}
+	same(t, "transfer counterpart matched", []int{trPreview.Matched, trPreview.Changed}, []int{1, 1})
 }
 
 // A budget of one person counts only the parts that are for them.

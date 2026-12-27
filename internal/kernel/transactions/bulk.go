@@ -106,6 +106,14 @@ func (s service) PreviewChange(ctx context.Context, change Change) (ChangePrevie
 				out.Matched++
 			}
 		}
+		if change.Cleared != nil && !*change.Cleared {
+			others := Change{Cleared: change.Cleared}
+			for _, one := range b.apply(others, b.withSides(rows)[len(rows):], b.now) {
+				if one.before.Cleared && !one.after.Cleared && b.matched(one.before) {
+					out.Matched++
+				}
+			}
+		}
 		return out, nil
 	})
 }
