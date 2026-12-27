@@ -59,10 +59,15 @@ func Page(area household.API) router.PageFunc {
 				MoreFn:   design.Field(p.data, p.more),
 				ViewOnly: func(t *rx.Track) bool { now, ok := p.data.Get(t); return ok && !now.CanEdit },
 				Opening: func(t *rx.Track) *design.Opening {
-					now, _ := p.data.Get(t)
+					now, ok := p.data.Get(t)
+					if !ok {
+						return &design.Opening{Pending: true}
+					}
 					return opening(ctx, now, rc.Query(t, viewKey) != splitView)
 				},
-				Body: p.body,
+				Tabs:     p.views(ctx),
+				TabsWhen: func(t *rx.Track) bool { now, ok := p.data.Get(t); return !ok || now.Opening.Case != household.Nobody },
+				Body:     p.emptyBody,
 			}),
 			p.drawer(ctx),
 		)
@@ -141,19 +146,14 @@ func owedFor(ctx context.Context, now household.Page) []design.Sentence {
 	return []design.Sentence{design.SayCount("web.household.answer.since", o.Costs, design.Word("day", design.Day(ctx, o.Since, now.Today)))}
 }
 
-func (p *page) body(ctx context.Context) h.Node {
-	return design.Load(ctx, design.LoadOpts[household.Page]{
-		Data: p.data, Lines: 6,
-		Empty: func(now household.Page) bool { return now.Opening.Case == household.Nobody },
-		EmptyView: &widgets.EmptyOpts{
-			Title: kit.Msg("web.household.empty.title"), Text: kit.Msg("web.household.empty.text"), HeadingLevel: 2,
-			Actions: []widgets.Action{{ID: "add", Label: kit.Msg("web.household.add"), OnClick: func() { p.open(panel{verb: openVerb, id: design.OpenNew}) }}},
-		},
-		View: p.tabs,
+func (p *page) emptyBody(ctx context.Context) h.Node {
+	return design.EmptyState(ctx, widgets.EmptyOpts{
+		Title: kit.Msg("web.household.empty.title"), Text: kit.Msg("web.household.empty.text"), HeadingLevel: 2,
+		Actions: []widgets.Action{{ID: "add", Label: kit.Msg("web.household.add"), OnClick: func() { p.open(panel{verb: openVerb, id: design.OpenNew}) }}},
 	})
 }
 
-func (p *page) tabs(ctx context.Context, now rx.Getter[household.Page]) h.Node {
+func (p *page) views(ctx context.Context) *widgets.TabsOpts {
 	tab := rx.New("")
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		tab.Set("people")
@@ -161,14 +161,19 @@ func (p *page) tabs(ctx context.Context, now rx.Getter[household.Page]) h.Node {
 			tab.Set(splitView)
 		}
 	})
-	return design.Tabs(ctx, widgets.TabsOpts{
-		Label: kit.Msg("web.household.tabs"), Value: tab,
+	loadTab := func(view func(context.Context, rx.Getter[household.Page]) h.Node) func(context.Context) h.Node {
+		return func(ctx context.Context) h.Node {
+			return design.Load(ctx, design.LoadOpts[household.Page]{Data: p.data, Lines: 6, View: view})
+		}
+	}
+	return &widgets.TabsOpts{
+		Common: kit.Common{ID: viewKey}, Label: kit.Msg("web.household.tabs"), Value: tab, PanelInset: widgets.TabPanelInsetNone,
 		Tabs: []widgets.Tab{
-			{ID: "people", Label: kit.Msg("web.household.tab.people"), Body: func(ctx context.Context) h.Node { return p.peopleAndMonth(ctx, now) }},
-			{ID: splitView, Label: kit.Msg("web.household.tab.split"), Body: func(ctx context.Context) h.Node { return p.shared(ctx, now) }},
+			{ID: "people", Label: kit.Msg("web.household.tab.people"), Body: loadTab(p.peopleAndMonth)},
+			{ID: splitView, Label: kit.Msg("web.household.tab.split"), Body: loadTab(p.shared)},
 		},
 		OnChange: func(id string) {
 			p.rc.SetQuery(viewKey, strings.TrimPrefix(id, "people"), router.WithReplace(), router.WithScroll(false))
 		},
-	})
+	}
 }

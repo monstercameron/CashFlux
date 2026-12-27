@@ -88,6 +88,30 @@ func TestSettleUpFromTheAnswer(t *testing.T) {
 	s.WaitFor("no way to where one is", hasNot(s, "Settle up"))
 }
 
+// TestTabsKeepOpeningInsideActivePanel verifies Household uses PageOpts.Tabs so the People/Shared
+// costs tab strip stays fixed above the opening answer and Settle up link when switching tabs.
+func TestTabsKeepOpeningInsideActivePanel(t *testing.T) {
+	s := open(t, page.Example(), "/household")
+	s.WaitFor("the answer", has(s, "Settle up"))
+	if len(s.QueryAll("header[data-opening-head]")) != 0 {
+		t.Fatal("tabbed Household page must not lift opening into header")
+	}
+	if len(s.QueryAll(`[role="tabpanel"][data-active="true"] [data-answer]`)) != 1 || len(s.QueryAll("[data-answer]")) != 1 {
+		t.Fatal("opening answer must stand inside the active People tabpanel")
+	}
+	if len(s.QueryAll(`[role="tabpanel"][data-active="true"] [data-links] a`)) != 1 {
+		t.Fatal("Settle up link must stand inside the active People tabpanel")
+	}
+	s.Press("tab", "Shared costs")
+	s.WaitFor("shared costs", has(s, "To settle"))
+	if len(s.QueryAll(`[role="tabpanel"][data-active="true"] [data-answer]`)) != 1 || len(s.QueryAll("[data-answer]")) != 1 {
+		t.Fatal("opening answer must stand inside the active Shared costs tabpanel")
+	}
+	if len(s.QueryAll(`[role="tabpanel"][data-active="true"] [data-links] a`)) != 0 {
+		t.Fatal("Shared costs tabpanel must not show Settle up link")
+	}
+}
+
 // While everybody may do everything, nothing is said about it.
 func TestRolesOnlyWhereTheyDiffer(t *testing.T) {
 	owners := fixed{page.Example(), func(now *household.Page) {
