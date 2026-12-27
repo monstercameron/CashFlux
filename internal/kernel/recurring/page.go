@@ -126,11 +126,7 @@ func (b records) list(r kernel.Reader) ([]Item, error) {
 	if err != nil {
 		return nil, err
 	}
-	names := make(map[string]bool, len(b.Items))
-	for _, item := range b.Items {
-		names[subscriptions.ConfirmKey(item.Label)] = true
-	}
-	risen, err := b.risen(names)
+	risen, err := b.risen(b.names())
 	if err != nil {
 		return nil, err
 	}
@@ -195,6 +191,15 @@ func (b records) list(r kernel.Reader) ([]Item, error) {
 		return cmp.Or(a.NextDue.Compare(b.NextDue), cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)))
 	})
 	return out, nil
+}
+
+// names are those by which charges are compared, of all items.
+func (b records) names() map[string]bool {
+	out := make(map[string]bool, len(b.Items))
+	for _, item := range b.Items {
+		out[subscriptions.ConfirmKey(item.Label)] = true
+	}
+	return out
 }
 
 // wait says on a line why its item waits, which has no due date then.
