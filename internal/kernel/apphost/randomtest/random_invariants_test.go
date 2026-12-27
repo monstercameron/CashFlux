@@ -805,7 +805,12 @@ func checkCrossPageAgreement(ctx context.Context, h *apphost.Host, today time.Ti
 		for _, line := range budPage.Budgets {
 			budLines[line.ID] = line
 		}
-		if home.Tiles.Budgets != nil {
+		if home.Tiles.Budgets != nil && budPage.Pool != nil {
+			if err := sameEveryday(home.Tiles.Budgets, budPage.Pool); err != nil {
+				return fmt.Errorf("cross-page (%q): %w", member, err)
+			}
+		}
+		if home.Tiles.Budgets != nil && budPage.Pool == nil {
 			if home.Tiles.Budgets.Total != len(budLines) {
 				return fmt.Errorf("cross-page (%q): budget count Home=%d, Budgets=%d", member, home.Tiles.Budgets.Total, len(budLines))
 			}
@@ -1185,4 +1190,23 @@ func clampMinor(v int64) int64 {
 		return -limit
 	}
 	return v
+}
+
+// sameEveryday holds what Home says with the flex method against Budgets: the everyday amount is the only budget.
+func sameEveryday(home *dashboard.Budgets, pool *budgets.Pool) error {
+	want := 0
+	if pool.NoRate != "" || pool.Target.IsPositive() {
+		want = 1
+	}
+	if !home.Everyday || home.Total != want {
+		return fmt.Errorf("with flex Home counts %d budgets (everyday %v), want %d for %+v", home.Total, home.Everyday, want, pool)
+	}
+	states := map[budgets.Standing]string{budgets.OverLimit: "over", budgets.NearlyUsed: "near", budgets.UsedUp: "near"}
+	for _, row := range home.Rows {
+		if row.ID != budgets.EverydayID || row.Spent != pool.Spent || row.Limit != pool.Target || row.Percent != pool.Percent ||
+			string(row.State) != cmp.Or(states[pool.Standing], "ok") {
+			return fmt.Errorf("everyday amount Home=%+v, Budgets=%+v", row, pool)
+		}
+	}
+	return nil
 }
