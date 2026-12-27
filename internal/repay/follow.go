@@ -1,0 +1,206 @@
+// SPDX-License-Identifier: MIT
+
+package repay
+
+import (
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
+)
+
+// Change is an entry before and after a command. Before is nil for a new one, After for a deleted one.
+type Change struct{ Before, After *domain.Transaction }
+
+// Booked is one thing that Follow did to the entries of a loan: booked one (Before is nil), changed
+// one, or took one back (After is nil).
+type Booked struct {
+	Change
+	// Payment is the payment that a newly booked entry belongs to.
+	Payment *domain.Transaction
+}
+
+// Scope says which booked entries a changed loan brings up to date: every one, or those from a month
+// on. The zero Scope is for a loan whose terms stay as they are.
+type Scope struct {
+	All  bool
+	From string
+}
+
+// Follow brings one part of the payments of a loan up to date with changes to its entries, which the
+// book holds already. It changes the book and returns what it did, in order. A payment that is new
+// gets the part, one that moves to another month takes it along, and with the last payment of a month
+// it goes. Booked entries from the earliest changed month on are worked out anew.
+//
+// Saving and previewing both go by this: loans.bookShares writes down what it returns, and
+// PreviewAdded reads the book afterwards. The rules are modeled in formal/loans/LoanInterest.tla, and
+// that both ways end the same is proved in formal/lean/CashFlux/LoanPages.lean.
+func (b *Book) Follow(part Part, changes []Change, scope Scope) ([]Booked, error) {
+	var done []Booked
+	prefix := part.Prefix + b.Account.ID + "-"
+	var fresh []domain.Transaction
+	left, edited := map[string]bool{}, map[string]bool{}
+	earliest := scope.From
+	for _, c := range changes {
+		before, after := b.IsPayment(c.Before), b.IsPayment(c.After)
+		moved := before && after && MonthOf(c.Before.Date) != MonthOf(c.After.Date)
+		if after && !before || moved && b.Find(ShareID(part.Prefix, b.Account.ID, c.Before.Date)) >= 0 {
+			fresh = append(fresh, *c.After)
+		}
+		if before && (!after || moved) {
+			left[MonthOf(c.Before.Date)] = true
+		}
+		if c.After != nil && b.IsCharge(*c.After) {
+			left[MonthOf(c.After.Date)] = true
+		}
+		if c.After != nil && c.After.AccountID == b.Account.ID && strings.HasPrefix(c.After.ID, prefix) && !askedForEstimate(c) {
+			edited[c.After.ID] = true
+			done = append(done, b.markPersonShare(c)...)
+		}
+		if !affectsShares(c) {
+			continue
+		}
+		for _, row := range []*domain.Transaction{c.Before, c.After} {
+			if row != nil && row.AccountID == b.Account.ID && (earliest == "" || MonthOf(row.Date) < earliest) {
+				earliest = MonthOf(row.Date)
+			}
+		}
+	}
+	for _, month := range slices.Sorted(maps.Keys(left)) {
+		done = append(done, b.Release(part, month)...)
+	}
+	slices.SortFunc(fresh, ComparePayments)
+	first := map[string]domain.Transaction{}
+	for _, payment := range fresh {
+		if _, seen := first[MonthOf(payment.Date)]; !seen {
+			first[MonthOf(payment.Date)] = payment
+		}
+	}
+	months := slices.AppendSeq(b.PartMonths(part, earliest, scope.All), maps.Keys(first))
+	slices.Sort(months)
+	for _, month := range slices.Compact(months) {
+		if id := prefix + month; b.Find(id) >= 0 {
+			if edited[id] {
+				continue
+			}
+			before, after, err := b.Restate(part, month)
+			if err != nil {
+				return nil, err
+			}
+			if before != nil {
+				done = append(done, Booked{Change: Change{before, after}})
+			}
+			continue
+		}
+		payment, ok := first[month]
+		if !ok {
+			continue
+		}
+		entry, err := b.bookFor(part, payment, fresh)
+		if err != nil {
+			return nil, err
+		}
+		if entry != nil {
+			done = append(done, Booked{Change: Change{After: entry}, Payment: &payment})
+		}
+	}
+	return done, nil
+}
+
+// Release takes back the entry of a month in which nothing is paid any more, or for which the
+// lender's own charge is on record. One that was matched with a statement, corrected by a person, or
+// turned into a transfer stays.
+func (b *Book) Release(part Part, month string) []Booked {
+	i := b.Find(part.Prefix + b.Account.ID + "-" + month)
+	if i < 0 || b.Rows[i].Cleared || b.Rows[i].IsTransfer() || b.Rows[i].ShareSource == domain.ShareByPerson {
+		return nil
+	}
+	entry := b.Rows[i]
+	if b.paysIn(month, nil) && !b.Charged(entry.Date, b.Stated(entry)) {
+		return nil
+	}
+	b.Rows = slices.Delete(slices.Clone(b.Rows), i, i+1)
+	return []Booked{{Change: Change{Before: &entry}}}
+}
+
+// bookFor books the part of a payment. It books nothing when the month has an earlier saved payment
+// or the charge itself, or when the debt was confirmed later than the payment.
+func (b *Book) bookFor(part Part, payment domain.Transaction, fresh []domain.Transaction) (*domain.Transaction, error) {
+	if b.confirmedAfter(payment) || b.paysIn(MonthOf(payment.Date), fresh) {
+		return nil, nil
+	}
+	amount, err := part.Of(b, payment)
+	if err != nil || amount <= 0 || b.Charged(payment.Date, -amount) {
+		return nil, err
+	}
+	entry := domain.Transaction{ID: ShareID(part.Prefix, b.Account.ID, payment.Date), AccountID: b.Account.ID,
+		Date: payment.Date, Amount: b.Stored(-amount)}
+	b.Rows = append(b.Rows, entry)
+	return &entry, nil
+}
+
+// paysIn reports whether a month has a payment besides the given ones.
+func (b *Book) paysIn(month string, besides []domain.Transaction) bool {
+	return slices.ContainsFunc(b.Rows, func(row domain.Transaction) bool {
+		return MonthOf(row.Date) == month && b.IsPayment(&row) &&
+			!slices.ContainsFunc(besides, func(other domain.Transaction) bool { return other.ID == row.ID })
+	})
+}
+
+// markPersonShare notes on a booked entry whose amount somebody edited that a person decided it.
+func (b *Book) markPersonShare(c Change) []Booked {
+	if c.Before == nil || c.Before.Amount == c.After.Amount || c.After.ShareSource == domain.ShareByPerson {
+		return nil
+	}
+	updated := *c.After
+	updated.ShareSource = domain.ShareByPerson
+	if i := b.Find(updated.ID); i >= 0 {
+		b.Rows[i] = updated
+	}
+	return []Booked{{Change: Change{c.After, &updated}}}
+}
+
+// askedForEstimate reports whether a change gives an entry that a person corrected back to the app.
+func askedForEstimate(c Change) bool {
+	return c.Before != nil && c.Before.ShareSource == domain.ShareByPerson && c.After.ShareSource == domain.ShareByApp
+}
+
+// affectsShares reports whether a change can alter interest or escrow amounts. One that touches
+// neither amount, calendar day, account, transfer or checkpoint status nor share source does not.
+func affectsShares(c Change) bool {
+	if c.Before == nil || c.After == nil {
+		return true
+	}
+	return c.Before.Amount != c.After.Amount ||
+		!dateutil.CalendarDayUTC(c.Before.Date).Equal(dateutil.CalendarDayUTC(c.After.Date)) ||
+		c.Before.AccountID != c.After.AccountID ||
+		c.Before.IsTransfer() != c.After.IsTransfer() ||
+		c.Before.IsBalanceCheckpoint() != c.After.IsBalanceCheckpoint() ||
+		c.Before.ShareSource != c.After.ShareSource
+}
+
+// PreviewAdded returns the entries of an account as they are once added is saved next to existing:
+// with the interest and escrow that saving books, and the later entries that it works out anew. For
+// an account that is no loan with installments those are just existing and added.
+func PreviewAdded(account domain.Account, existing, added []domain.Transaction, now time.Time) ([]domain.Transaction, error) {
+	all := slices.Concat(existing, added)
+	if !account.IsInstallment() || len(added) == 0 {
+		return all, nil
+	}
+	b := NewBook(account, all, now)
+	var changes []Change
+	for _, row := range added {
+		if row.AccountID == account.ID {
+			changes = append(changes, Change{After: &row})
+		}
+	}
+	for _, part := range []Part{IncludedPart, InterestPart} {
+		if _, err := b.Follow(part, changes, Scope{}); err != nil {
+			return nil, err
+		}
+	}
+	return b.Rows, nil
+}

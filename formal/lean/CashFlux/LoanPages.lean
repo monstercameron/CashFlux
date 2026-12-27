@@ -2780,6 +2780,509 @@ theorem balance_confirmation_protects_prior_shares (confirmedMonth : Nat) (recal
   rw [hrestate, hms _ (fun r hr => (List.mem_filter.mp hr).1)]
   simp
 
+/-! #### Transfer-to-loan preview (`repay.PreviewAdded` / `Accounts.PreviewTransfer` + `loans.bookShares`) -/
+
+/-- Exact model of adding one share entry (`IncludedPart` or `InterestPart`) for a fresh transfer
+payment `pay` (`Book.bookFor` in `internal/repay/follow.go`). -/
+def addPartForTransfer (confirmedMonth : Nat) (k : PartKind) (hadExistingPayInMonth : Bool)
+    (b : LoanBook) (pay : BookRow) : LoanBook :=
+  if (b.rows.find? (isShareRow k pay.month)).isSome || pay.day < b.confirmedDay || hadExistingPayInMonth then
+    b
+  else
+    let amt := partAmount confirmedMonth k b pay
+    if amt = 0 || bookCharged b pay.month amt then
+      b
+    else
+      { b with rows := b.rows ++ [{ id := 0, day := pay.day, month := pay.month,
+                                    kind := .share k, stated := -(amt : Int),
+                                    cleared := false, isTransfer := false, byPerson := false }] }
+
+/-- Exact model of `Book.Follow` (`internal/repay/follow.go`), which `loans.bookShares` and
+`repay.PreviewAdded` both call, when a single new transfer payment `pay` has been inserted into `b.rows`: visits every existing share month
+`≥ pay.month` together with `pay.month` in ascending order, restating existing share entries and
+booking a new entry for `pay.month` when none exists yet. -/
+def followPartAdded (confirmedMonth : Nat) (k : PartKind) (hadExistingPayInMonth : Bool)
+    (b : LoanBook) (pay : BookRow) : LoanBook :=
+  let months := insertMonth pay.month (partMonths b.rows k (some pay.month) false)
+  months.foldl (fun acc m =>
+    if (acc.rows.find? (isShareRow k m)).isSome then
+      (restateMonth confirmedMonth k m acc).2
+    else if m = pay.month then
+      addPartForTransfer confirmedMonth k hadExistingPayInMonth acc pay
+    else
+      acc) b
+
+/-- Exact model of the loan book after a transfer payment `pay` is inserted and `loans.bookShares`
+runs (`IncludedPart` first, then `InterestPart`). -/
+def bookTransferShares (confirmedMonth : Nat) (b : LoanBook) (pay : BookRow) : LoanBook :=
+  let hadExistingPay := b.rows.any fun r => r.month = pay.month && isPaymentRow r
+  let bWithPay : LoanBook := { b with rows := b.rows ++ [pay] }
+  let bInc := followPartAdded confirmedMonth .included hadExistingPay bWithPay pay
+  followPartAdded confirmedMonth .interest hadExistingPay bInc pay
+
+/-- Transfer preview on a loan account (`Accounts.PreviewTransfer` via `repay.PreviewAdded`):
+returns `(before, change, after)` through `max today pay.day`. -/
+def previewTransferToLoan (confirmedMonth : Nat) (b : LoanBook) (pay : BookRow) (today : Nat) :
+    Int × Int × Int :=
+  let through := max today pay.day
+  let before := balanceThrough b through
+  let after := balanceThrough (bookTransferShares confirmedMonth b pay) through
+  (before, after - before, after)
+
+/-- What `Book.Follow` reports it did, for `loans.bookShares` to write down (`repay.Booked`): one entry
+put in place (booked anew, or worked out anew), or one taken back. -/
+inductive ShareWrite where
+  | put (k : PartKind) (month : Nat) (r : BookRow)
+  | drop (k : PartKind) (month : Nat)
+
+/-- One write to the saved entries, which are found by id: the part, the loan and the month. -/
+def applyWrite (rows : List BookRow) : ShareWrite → List BookRow
+  | .put k m r => if (rows.find? (isShareRow k m)).isSome then replaceShare k m r rows else rows ++ [r]
+  | .drop k m => removeShare k m rows
+
+/-- The writes of `Book.Restate` (its `before` and `after`). -/
+def restateWrites (confirmedMonth : Nat) (k : PartKind) (month : Nat) (b : LoanBook) : List ShareWrite :=
+  match b.rows.find? (isShareRow k month) with
+  | none => []
+  | some entry =>
+    if entry.cleared || entry.isTransfer || entry.byPerson || entry.day < b.confirmedDay then []
+    else
+      match anchorPayment b.rows b.minPay b.includes k month with
+      | none => []
+      | some pay =>
+        if pay.day < b.confirmedDay then []
+        else
+          let without : LoanBook := { b with rows := removeShare k month b.rows }
+          let amt := partAmount confirmedMonth k without pay
+          if amt = 0 || bookCharged without month amt then [.drop k month]
+          else if entry.stated = -(amt : Int) && entry.day = pay.day then []
+          else [.put k month { entry with day := pay.day, stated := -(amt : Int) }]
+
+/-- The writes of `Book.bookFor`. -/
+def addWrites (confirmedMonth : Nat) (k : PartKind) (hadExistingPayInMonth : Bool)
+    (b : LoanBook) (pay : BookRow) : List ShareWrite :=
+  if (b.rows.find? (isShareRow k pay.month)).isSome || pay.day < b.confirmedDay || hadExistingPayInMonth then []
+  else
+    let amt := partAmount confirmedMonth k b pay
+    if amt = 0 || bookCharged b pay.month amt then []
+    else [.put k pay.month { id := 0, day := pay.day, month := pay.month, kind := .share k,
+                             stated := -(amt : Int), cleared := false, isTransfer := false, byPerson := false }]
+
+/-- `Book.Follow` with what it reports: the book in memory goes on from month to month, and the writes
+are collected. -/
+def followWrites (confirmedMonth : Nat) (k : PartKind) (hadExistingPayInMonth : Bool)
+    (b : LoanBook) (pay : BookRow) : List ShareWrite :=
+  let months := insertMonth pay.month (partMonths b.rows k (some pay.month) false)
+  (months.foldl (fun (acc : LoanBook × List ShareWrite) m =>
+    if (acc.1.rows.find? (isShareRow k m)).isSome then
+      ((restateMonth confirmedMonth k m acc.1).2, acc.2 ++ restateWrites confirmedMonth k m acc.1)
+    else if m = pay.month then
+      (addPartForTransfer confirmedMonth k hadExistingPayInMonth acc.1 pay,
+        acc.2 ++ addWrites confirmedMonth k hadExistingPayInMonth acc.1 pay)
+    else acc) (b, [])).2
+
+/-- The entries in the store after `Accounts.Transfer` saved `pay` and `loans.bookShares` wrote down
+what `Follow` reported, first for the escrow and then for the interest. The store never sees the book
+in memory: it holds what it held, `pay`, and the writes. -/
+def savedRows (confirmedMonth : Nat) (b : LoanBook) (pay : BookRow) : List BookRow :=
+  let hadExistingPay := b.rows.any fun r => r.month = pay.month && isPaymentRow r
+  let withPay : LoanBook := { b with rows := b.rows ++ [pay] }
+  let escrow := followWrites confirmedMonth .included hadExistingPay withPay pay
+  let interest := followWrites confirmedMonth .interest hadExistingPay
+    (followPartAdded confirmedMonth .included hadExistingPay withPay pay) pay
+  interest.foldl applyWrite (escrow.foldl applyWrite (b.rows ++ [pay]))
+
+/-- What a person reads on the loan after saving: `(before, change, after)` through `max today pay.day`,
+from the entries in the store. -/
+def savedTransferToLoan (confirmedMonth : Nat) (b : LoanBook) (pay : BookRow) (today : Nat) :
+    Int × Int × Int :=
+  let through := max today pay.day
+  let before := balanceThrough b through
+  let after := balanceThrough { b with rows := savedRows confirmedMonth b pay } through
+  (before, after - before, after)
+
+private theorem balanceThrough_append_row (b : LoanBook) (r : BookRow) (throughDay : Nat) :
+    balanceThrough { b with rows := b.rows ++ [r] } throughDay =
+      balanceThrough b throughDay + if r.day ≤ throughDay then r.stated else 0 := by
+  unfold balanceThrough
+  simp only [List.filter_append, List.map_append, List.sum_append, List.filter_cons, List.filter_nil]
+  by_cases h : r.day ≤ throughDay
+  · simp [h, Int.add_assoc]
+  · simp [h]
+
+private theorem bookInterest_append_same_day_payment (confirmedMonth : Nat) (b : LoanBook)
+    (pay : BookRow) (hpos : 0 < pay.day) :
+    bookInterest confirmedMonth { b with rows := b.rows ++ [pay] } pay =
+      bookInterest confirmedMonth b pay := by
+  unfold bookInterest
+  have hnotle : ¬ (pay.day ≤ pay.day - 1) := by omega
+  have hbal : balanceThrough { b with rows := b.rows ++ [pay] } (pay.day - 1) =
+      balanceThrough b (pay.day - 1) := by
+    rw [balanceThrough_append_row, ite_eq_right hnotle, Int.add_zero]
+  have hnotlt : ¬ (pay.day < pay.day) := Nat.lt_irrefl pay.day
+  have hfold :
+      (b.rows ++ [pay]).foldl (fun (bestDay, bestMonth) r =>
+        if isPaymentRow r && r.day < pay.day && bestDay < r.day then (r.day, r.month)
+        else (bestDay, bestMonth)) (b.confirmedDay, confirmedMonth) =
+      b.rows.foldl (fun (bestDay, bestMonth) r =>
+        if isPaymentRow r && r.day < pay.day && bestDay < r.day then (r.day, r.month)
+        else (bestDay, bestMonth)) (b.confirmedDay, confirmedMonth) := by
+    rw [List.foldl_append, List.foldl_cons, List.foldl_nil]
+    simp [hnotlt]
+  simp only [hbal, hfold]
+
+private theorem bookCharged_append_payment (b : LoanBook) (pay : BookRow) (month est : Nat)
+    (hpay : pay.kind = .payment) :
+    bookCharged { b with rows := b.rows ++ [pay] } month est = bookCharged b month est := by
+  unfold bookCharged
+  simp [List.any_append, isChargeRow, hpay]
+
+/-- **Inserting a fresh transfer payment into a clean month leaves the exact balance reduced by
+`pay.stated - interest`**: proves that running `loans.bookShares` after inserting `pay` computes the
+same interest as on the pre-transfer book `b` and reduces the ending loan balance by the exact
+payment minus that month's interest. -/
+theorem transfer_first_payment_exact_after (confirmedMonth : Nat) (b : LoanBook) (pay : BookRow)
+    (today : Nat)
+    (hpay : pay.kind = .payment)
+    (hday : 0 < pay.day)
+    (hconf : b.confirmedDay ≤ pay.day)
+    (hnoInc : b.includes = 0)
+    (hnoPay : (b.rows.any fun r => r.month = pay.month && isPaymentRow r) = false)
+    (hnoIncShares : partMonths (b.rows ++ [pay]) .included (some pay.month) false = [])
+    (hnoIntShares : partMonths (b.rows ++ [pay]) .interest (some pay.month) false = [])
+    (hnoIncHere : (b.rows ++ [pay]).find? (isShareRow .included pay.month) = none)
+    (hnoIntHere : (b.rows ++ [pay]).find? (isShareRow .interest pay.month) = none)
+    (hnoCharge : bookCharged b pay.month (bookInterest confirmedMonth b pay) = false) :
+    (previewTransferToLoan confirmedMonth b pay today).2.2 =
+      balanceThrough b (max today pay.day) + pay.stated - (bookInterest confirmedMonth b pay : Int) := by
+  have hle : pay.day ≤ max today pay.day := Nat.le_max_right today pay.day
+  have hnotlt : ¬ (pay.day < b.confirmedDay) := Nat.not_lt.mpr hconf
+  have hinc0 : partAmount confirmedMonth .included { b with rows := b.rows ++ [pay] } pay = 0 := by
+    unfold partAmount includedOf
+    simp [hnoInc]
+  have hincBook :
+      followPartAdded confirmedMonth .included false { b with rows := b.rows ++ [pay] } pay =
+        { b with rows := b.rows ++ [pay] } := by
+    unfold followPartAdded
+    rw [hnoIncShares]
+    simp only [insertMonth, List.foldl_cons, List.foldl_nil, hnoIncHere, Option.isSome_none,
+      Bool.false_eq_true, ↓reduceIte, addPartForTransfer, hnotlt, decide_false, Bool.or_false,
+      hinc0, decide_true, Bool.true_or]
+  unfold previewTransferToLoan bookTransferShares
+  dsimp only
+  rw [hnoPay, hincBook]
+  unfold followPartAdded
+  rw [hnoIntShares]
+  simp only [insertMonth, List.foldl_cons, List.foldl_nil, hnoIntHere, Option.isSome_none,
+    Bool.false_eq_true, ↓reduceIte, addPartForTransfer, hnotlt, decide_false, Bool.or_false,
+    partAmount, bookInterest_append_same_day_payment confirmedMonth b pay hday,
+    bookCharged_append_payment b pay pay.month _ hpay, hnoCharge]
+  by_cases hz : bookInterest confirmedMonth b pay = 0
+  · simp only [hz, decide_true, ↓reduceIte]
+    rw [balanceThrough_append_row, ite_eq_left hle]
+    omega
+  · simp only [hz, decide_false, Bool.false_eq_true, ↓reduceIte]
+    have h1 := balanceThrough_append_row { b with rows := b.rows ++ [pay] }
+      { id := 0, day := pay.day, month := pay.month, kind := .share .interest,
+        stated := -(bookInterest confirmedMonth b pay : Int),
+        cleared := false, isTransfer := false, byPerson := false }
+      (max today pay.day)
+    rw [h1, ite_eq_left hle, balanceThrough_append_row, ite_eq_left hle]
+    dsimp only
+    omega
+
+/-- **Several transfers in one month never double-book interest or escrow**: when `b` already has a
+payment in `pay.month` and no share row exists for `(k, pay.month)` or later, `followPartAdded`
+leaves the book unchanged. -/
+theorem transfer_second_payment_no_new_share (confirmedMonth : Nat) (k : PartKind) (b : LoanBook)
+    (pay : BookRow)
+    (hnoShares : partMonths b.rows k (some pay.month) false = [])
+    (hnoHere : b.rows.find? (isShareRow k pay.month) = none) :
+    followPartAdded confirmedMonth k true b pay = b := by
+  unfold followPartAdded
+  rw [hnoShares]
+  simp only [insertMonth, List.foldl_cons, List.foldl_nil, hnoHere, Option.isSome_none,
+    Bool.false_eq_true, ↓reduceIte, addPartForTransfer, Bool.or_true]
+
+/-- **A loan without a rate (`rateOn pay.day = 0`) books zero interest on a transfer** when no
+existing interest share exists in `pay.month` or later. -/
+theorem transfer_zero_apr_no_interest (confirmedMonth : Nat) (hadExisting : Bool) (b : LoanBook)
+    (pay : BookRow)
+    (hz : b.rateOn pay.day = 0)
+    (hnoShares : partMonths b.rows .interest (some pay.month) false = [])
+    (hnoHere : b.rows.find? (isShareRow .interest pay.month) = none) :
+    followPartAdded confirmedMonth .interest hadExisting b pay = b := by
+  unfold followPartAdded
+  rw [hnoShares]
+  simp only [insertMonth, List.foldl_cons, List.foldl_nil, hnoHere, Option.isSome_none,
+    Bool.false_eq_true, ↓reduceIte, addPartForTransfer, partAmount,
+    bookInterest_zero_apr confirmedMonth b pay hz, decide_true, Bool.true_or]
+  split <;> rfl
+
+private theorem addPartForTransfer_preserves_find (confirmedMonth : Nat) (k : PartKind)
+    (hadExisting : Bool) (b : LoanBook) (pay : BookRow) (m : Nat) (entry : BookRow)
+    (hfind : b.rows.find? (isShareRow k m) = some entry) :
+    (addPartForTransfer confirmedMonth k hadExisting b pay).rows.find? (isShareRow k m) = some entry := by
+  unfold addPartForTransfer
+  split
+  · exact hfind
+  · dsimp only
+    split
+    · exact hfind
+    · dsimp only
+      rw [List.find?_append, hfind]
+      rfl
+
+/-- **A protected share (e.g. corrected by a person `byPerson`, cleared, transfer, or before
+`confirmedDay`) is never changed or deleted by any transfer** in the same or an earlier month. -/
+theorem transfer_preserves_protected_share (confirmedMonth : Nat) (k : PartKind)
+    (hadExisting : Bool) (b : LoanBook) (pay : BookRow) (m : Nat) (entry : BookRow)
+    (hfind : b.rows.find? (isShareRow k m) = some entry)
+    (hprot : entry.cleared = true ∨ entry.isTransfer = true ∨ entry.byPerson = true ∨ entry.day < b.confirmedDay) :
+    (followPartAdded confirmedMonth k hadExisting b pay).rows.find? (isShareRow k m) = some entry := by
+  have hstep : ∀ (ms : List Nat) (acc : LoanBook),
+      acc.confirmedDay = b.confirmedDay →
+      acc.rows.find? (isShareRow k m) = some entry →
+      (ms.foldl (fun a mo =>
+        if (a.rows.find? (isShareRow k mo)).isSome then (restateMonth confirmedMonth k mo a).2
+        else if mo = pay.month then addPartForTransfer confirmedMonth k hadExisting a pay
+        else a) acc).rows.find? (isShareRow k m) = some entry := by
+    intro ms
+    induction ms with
+    | nil => intro acc _ hf; exact hf
+    | cons mo rest ih =>
+      intro acc hcd hf
+      simp only [List.foldl_cons]
+      by_cases hex : (acc.rows.find? (isShareRow k mo)).isSome
+      · simp only [hex, ↓reduceIte]
+        have hcd' : (restateMonth confirmedMonth k mo acc).2.confirmedDay = b.confirmedDay := by
+          unfold restateMonth
+          cases acc.rows.find? (isShareRow k mo) with
+          | none => exact hcd
+          | some e =>
+            dsimp only
+            split
+            · exact hcd
+            · cases anchorPayment acc.rows acc.minPay acc.includes k mo with
+              | none => exact hcd
+              | some p =>
+                dsimp only
+                split
+                · exact hcd
+                · split
+                  · exact hcd
+                  · split <;> exact hcd
+        have hf' : (restateMonth confirmedMonth k mo acc).2.rows.find? (isShareRow k m) = some entry := by
+          by_cases hmeq : mo = m
+          · subst hmeq
+            have hprot' : entry.cleared = true ∨ entry.isTransfer = true ∨ entry.byPerson = true ∨ entry.day < acc.confirmedDay := by
+              rw [hcd]; exact hprot
+            rw [restate_preserves_protected confirmedMonth k mo acc entry hf hprot']
+            exact hf
+          · unfold restateMonth
+            cases hfo : acc.rows.find? (isShareRow k mo) with
+            | none => exact hf
+            | some e =>
+              dsimp only
+              split
+              · exact hf
+              · cases anchorPayment acc.rows acc.minPay acc.includes k mo with
+                | none => exact hf
+                | some p =>
+                  dsimp only
+                  split
+                  · exact hf
+                  · split
+                    · dsimp only
+                      have hrem : ∀ xs, xs.find? (isShareRow k m) = some entry →
+                          (removeShare k mo xs).find? (isShareRow k m) = some entry := by
+                        intro xs
+                        induction xs with
+                        | nil => intro h; cases h
+                        | cons y ys ihy =>
+                          intro h
+                          unfold removeShare
+                          by_cases hyo : isShareRow k mo y = true
+                          · have hym : isShareRow k m y = false := by
+                              unfold isShareRow at hyo ⊢
+                              simp only [Bool.and_eq_true, decide_eq_true_eq] at hyo
+                              simp [hyo.1, hyo.2, hmeq]
+                            rw [List.find?_cons_of_neg (by simp [hym])] at h
+                            simpa [hyo] using h
+                          · rw [ite_eq_right hyo]
+                            cases hym : isShareRow k m y
+                            · rw [List.find?_cons_of_neg (by simp [hym])] at h ⊢
+                              exact ihy h
+                            · rw [List.find?_cons_of_pos hym] at h ⊢
+                              exact h
+                      exact hrem acc.rows hf
+                    · split
+                      · exact hf
+                      · dsimp only
+                        have hrep : ∀ xs upd, xs.find? (isShareRow k m) = some entry →
+                            upd.kind = e.kind → upd.month = e.month →
+                            (replaceShare k mo upd xs).find? (isShareRow k m) = some entry := by
+                          intro xs upd
+                          induction xs with
+                          | nil => intro h; cases h
+                          | cons y ys ihy =>
+                            intro h huk hum
+                            unfold replaceShare
+                            by_cases hyo : isShareRow k mo y = true
+                            · have hym : isShareRow k m y = false := by
+                                unfold isShareRow at hyo ⊢
+                                simp only [Bool.and_eq_true, decide_eq_true_eq] at hyo
+                                simp [hyo.1, hyo.2, hmeq]
+                              have hupm : isShareRow k m upd = false := by
+                                have hep := List.find?_some hfo
+                                unfold isShareRow at hep ⊢
+                                simp only [Bool.and_eq_true, decide_eq_true_eq] at hep
+                                simp [huk, hum, hep.1, hep.2, hmeq]
+                              rw [List.find?_cons_of_neg (by simp [hym])] at h
+                              rw [ite_eq_left hyo, List.find?_cons_of_neg (by simp [hupm])]
+                              exact h
+                            · rw [ite_eq_right hyo]
+                              cases hym : isShareRow k m y
+                              · rw [List.find?_cons_of_neg (by simp [hym])] at h ⊢
+                                exact ihy h huk hum
+                              · rw [List.find?_cons_of_pos hym] at h ⊢
+                                exact h
+                        exact hrep acc.rows _ hf rfl rfl
+        exact ih _ hcd' hf'
+      · simp only [hex]
+        by_cases hmp : mo = pay.month
+        · simp only [hmp, ↓reduceIte]
+          have hcd' : (addPartForTransfer confirmedMonth k hadExisting acc pay).confirmedDay = b.confirmedDay := by
+            unfold addPartForTransfer
+            split
+            · exact hcd
+            · dsimp only
+              split <;> exact hcd
+          exact ih _ hcd' (addPartForTransfer_preserves_find confirmedMonth k hadExisting acc pay m entry hf)
+        · simp only [hmp, ↓reduceIte]
+          exact ih acc hcd hf
+  exact hstep _ b rfl hfind
+
+private theorem restateWrites_apply (confirmedMonth : Nat) (k : PartKind) (month : Nat) (b : LoanBook) :
+    (restateWrites confirmedMonth k month b).foldl applyWrite b.rows =
+      (restateMonth confirmedMonth k month b).2.rows := by
+  unfold restateWrites restateMonth
+  cases hf : b.rows.find? (isShareRow k month) with
+  | none => rfl
+  | some entry =>
+    dsimp only
+    split
+    · rfl
+    · cases anchorPayment b.rows b.minPay b.includes k month with
+      | none => rfl
+      | some pay =>
+        dsimp only
+        split
+        · rfl
+        · split
+          · rfl
+          · split
+            · rfl
+            · simp only [List.foldl_cons, List.foldl_nil, applyWrite, hf, Option.isSome_some, ↓reduceIte]
+
+private theorem addWrites_apply (confirmedMonth : Nat) (k : PartKind) (had : Bool) (b : LoanBook) (pay : BookRow) :
+    (addWrites confirmedMonth k had b pay).foldl applyWrite b.rows =
+      (addPartForTransfer confirmedMonth k had b pay).rows := by
+  unfold addWrites addPartForTransfer
+  cases hf : (b.rows.find? (isShareRow k pay.month)).isSome with
+  | true => rfl
+  | false =>
+    split
+    · rfl
+    · dsimp only
+      split
+      · rfl
+      · simp only [List.foldl_cons, List.foldl_nil, applyWrite, hf, Bool.false_eq_true, ↓reduceIte]
+
+private theorem addPartForTransfer_opening (confirmedMonth : Nat) (k : PartKind) (had : Bool) (b : LoanBook)
+    (pay : BookRow) : (addPartForTransfer confirmedMonth k had b pay).opening = b.opening := by
+  unfold addPartForTransfer
+  split
+  · rfl
+  · dsimp only
+    split <;> rfl
+
+private theorem followPartAdded_opening (confirmedMonth : Nat) (k : PartKind) (had : Bool) (b : LoanBook)
+    (pay : BookRow) : (followPartAdded confirmedMonth k had b pay).opening = b.opening := by
+  unfold followPartAdded
+  generalize insertMonth pay.month (partMonths b.rows k (some pay.month) false) = months
+  induction months generalizing b with
+  | nil => rfl
+  | cons m rest ih =>
+    simp only [List.foldl_cons]
+    rw [ih]
+    split
+    · exact restateMonth_opening confirmedMonth k m b
+    · split
+      · exact addPartForTransfer_opening confirmedMonth k had b pay
+      · rfl
+
+/-- **What `Follow` reports is all that it did**: replaying its writes on the entries it started from
+gives the entries of its book. -/
+theorem followWrites_apply (confirmedMonth : Nat) (k : PartKind) (had : Bool) (b : LoanBook) (pay : BookRow) :
+    (followWrites confirmedMonth k had b pay).foldl applyWrite b.rows =
+      (followPartAdded confirmedMonth k had b pay).rows := by
+  have hstep : ∀ (ms : List Nat) (acc : LoanBook × List ShareWrite),
+      acc.2.foldl applyWrite b.rows = acc.1.rows →
+      (ms.foldl (fun (acc : LoanBook × List ShareWrite) m =>
+        if (acc.1.rows.find? (isShareRow k m)).isSome then
+          ((restateMonth confirmedMonth k m acc.1).2, acc.2 ++ restateWrites confirmedMonth k m acc.1)
+        else if m = pay.month then
+          (addPartForTransfer confirmedMonth k had acc.1 pay, acc.2 ++ addWrites confirmedMonth k had acc.1 pay)
+        else acc) acc).2.foldl applyWrite b.rows =
+      (ms.foldl (fun a m =>
+        if (a.rows.find? (isShareRow k m)).isSome then (restateMonth confirmedMonth k m a).2
+        else if m = pay.month then addPartForTransfer confirmedMonth k had a pay
+        else a) acc.1).rows := by
+    intro ms
+    induction ms with
+    | nil => intro acc h; exact h
+    | cons m rest ih =>
+      intro acc h
+      simp only [List.foldl_cons]
+      split
+      · exact ih _ (by dsimp only; rw [List.foldl_append, h]; exact restateWrites_apply confirmedMonth k m acc.1)
+      · split
+        · exact ih _ (by dsimp only; rw [List.foldl_append, h]; exact addWrites_apply confirmedMonth k had acc.1 pay)
+        · exact ih acc h
+  exact hstep _ (b, []) rfl
+
+/-- **The preview of a payment to a loan is what saving leaves on it**, with the interest and the escrow
+that saving books and the later months that it works out anew. The preview reads the book in memory; the
+saved balance is read from the store, which only got the payment and the writes. -/
+theorem previewTransfer_equals_savedTransfer (confirmedMonth : Nat) (b : LoanBook) (pay : BookRow)
+    (today : Nat) :
+    previewTransferToLoan confirmedMonth b pay today = savedTransferToLoan confirmedMonth b pay today := by
+  have hrows : savedRows confirmedMonth b pay = (bookTransferShares confirmedMonth b pay).rows := by
+    unfold savedRows bookTransferShares
+    dsimp only
+    rw [followWrites_apply confirmedMonth .included _ { b with rows := b.rows ++ [pay] } pay, followWrites_apply]
+  have hopen : (bookTransferShares confirmedMonth b pay).opening = b.opening := by
+    unfold bookTransferShares
+    dsimp only
+    rw [followPartAdded_opening, followPartAdded_opening]
+  unfold previewTransferToLoan savedTransferToLoan
+  dsimp only
+  rw [hrows]
+  unfold balanceThrough
+  rw [hopen]
+
+/-- **Preview equals saved, interest included**, for both ways to change what is owed on a loan: an edit
+of the account or its terms, and a payment. -/
+theorem preview_equals_saved_with_interest (confirmedMonth : Nat) (recalcFrom : Option Nat)
+    (recalcAll : Bool) (b : LoanBook) (bc : Option BalanceConfirmation) (pay : BookRow)
+    (today : Nat) (hu : UniqueShares b.rows) :
+    previewAccountEdit confirmedMonth recalcFrom recalcAll b bc =
+      savedAccountEdit confirmedMonth recalcFrom recalcAll b bc ∧
+    previewTransferToLoan confirmedMonth b pay today = savedTransferToLoan confirmedMonth b pay today :=
+  ⟨preview_equals_saved confirmedMonth recalcFrom recalcAll b bc hu,
+   previewTransfer_equals_savedTransfer confirmedMonth b pay today⟩
+
 /-- Exact model of `Book.Missing` (`internal/repay/book.go:141-178`, including the fix for an extra
 payment in an already-confirmed month) over a chronologically sorted list of payment rows `payments`
 after `b.confirmedDay` and `≤ today`, returning both the total missing interest and the list of

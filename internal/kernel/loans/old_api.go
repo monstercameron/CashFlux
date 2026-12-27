@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/repay"
 )
@@ -50,20 +49,20 @@ func (s service) Settle(ctx context.Context, payments []string) (kernel.Receipt,
 // settle takes back what nothing needs any more, books for new payments, and recalculates affected
 // booked entries.
 func (b book) settle(tx *kernel.Tx, payments []string) error {
-	var fresh []kernel.Delta[domain.Transaction]
+	var fresh []repay.Change
 	for _, row := range b.Rows {
 		if slices.Contains(payments, row.ID) {
-			fresh = append(fresh, kernel.Delta[domain.Transaction]{After: &row})
+			fresh = append(fresh, repay.Change{After: &row})
 		}
 	}
 	for _, s := range []share{includedShare, interestShare} {
 		for _, row := range slices.Clone(b.Rows) {
 			if month, is := strings.CutPrefix(row.ID, s.Prefix+b.Account.ID+"-"); is {
-				if err := b.release(tx, s, month); err != nil {
+				if _, err := b.write(tx, s, b.Release(s.Part, month)); err != nil {
 					return err
 				}
 			}
 		}
 	}
-	return b.update(tx, fresh, true, "")
+	return b.update(tx, fresh, repay.Scope{All: true})
 }

@@ -12,6 +12,10 @@ Writes proved test vectors for CashFlux.LoanPages:
     disjointness (incl. day 31 across Feb 28 and leap Feb 29, StatementDay, grace boundary, two
     part payments, unsure credits, zero owed, and the Done late-payment overlap witness).
   - kind 1: purchases.refunds (isRefund).
+- loan-pages-transfer.tsv: a payment to a loan, previewed and saved: what the loan owes before and
+  after with the interest and escrow of the month, and every booked entry that saving leaves (first
+  and later payments of a month, corrected and cleared shares, no rate, a payment dated earlier or
+  before the debt was confirmed, a charge of the lender, a dated rate change, JPY and KWD).
 - loan-pages-booking.tsv:
   - kind 0: Book.Missing, idempotency after booking, Book.Restate, Book.Anchor, Book.PartMonths,
     PreviewTermsChange == saved SetTerms, and ledger conservation (paid + owed = borrowed + interest
@@ -639,7 +643,83 @@ def recHistVectors : List String :=
   ]
   cases.map fun (c, s, e) => recHistRow c s e
 
+/-! ### 4. `loan-pages-transfer.tsv` -/
+
+/-- 31 fields: the loan as in `bookingRow`, three entries it has, the payment, and then the stated
+balance before and after, and the interest and escrow entry of each month from February to April. -/
+def transferRow (curId opening apr1Bps rateChangeOff apr2Bps minPay includes confirmedOff todayOff payOff payAmt : Nat)
+    (t1 t2 t3 : Nat × Nat × Nat × Nat) : String :=
+  let confirmedDay := if confirmedOff = 0 then 0 else epoch2026 + confirmedOff
+  let confirmedMonth := if confirmedOff = 0 then 0 else off2026ToYM confirmedOff
+  let rows : List BookRow :=
+    ([ (1, t1), (2, t2), (3, t3) ].filterMap fun (idx, (d, k, a, f)) => mkBookRow idx d k a f)
+  let b : LoanBook :=
+    { opening := -(opening : Int), confirmedDay := confirmedDay, minPay := minPay, includes := includes,
+      rateOn := fun d => if rateChangeOff > 0 && epoch2026 + rateChangeOff ≤ d then apr2Bps else apr1Bps,
+      rows := rows }
+  let pay : BookRow := { id := 9, day := epoch2026 + payOff, month := off2026ToYM payOff, kind := .payment,
+                         stated := (payAmt : Int), cleared := false, isTransfer := true, byPerson := false }
+  let (before, _, after) := savedTransferToLoan confirmedMonth b pay (epoch2026 + todayOff)
+  let left := savedRows confirmedMonth b pay
+  let share (k : PartKind) (m : Nat) : Int := shareStated left k (off2026ToYM (serialDay 2026 m 1 - epoch2026))
+  let tCols (t : Nat × Nat × Nat × Nat) : String := s!"{t.1}\t{t.2.1}\t{t.2.2.1}\t{t.2.2.2}"
+  s!"{curId}\t{opening}\t{apr1Bps}\t{rateChangeOff}\t{apr2Bps}\t{minPay}\t{includes}\t{confirmedOff}\t{todayOff}\t{payOff}\t{payAmt}\t{tCols t1}\t{tCols t2}\t{tCols t3}\t{before}\t{after}\t{share .interest 2}\t{share .interest 3}\t{share .interest 4}\t{share .included 2}\t{share .included 3}\t{share .included 4}"
+
+def transferVectors : List String :=
+  let off (m d : Nat) : Nat := serialDay 2026 m d - epoch2026
+  let z : Nat × Nat × Nat × Nat := (0, 0, 0, 0)
+  let today := off 4 28
+  let fixed : List String := [
+    -- First payment of the month: $16,200.00 at 7.4% bears $99.90.
+    transferRow 0 1620000 740 0 0 62000 0 0 today (off 4 18) 62000 z z z,
+    -- The same with escrow in it, and a payment too small to have any.
+    transferRow 0 1620000 740 0 0 62000 10000 0 today (off 4 18) 62000 z z z,
+    transferRow 0 1620000 740 0 0 62000 10000 0 today (off 4 18) 5000 z z z,
+    -- Second payment of a month whose interest is booked, on a later and on an earlier day.
+    transferRow 0 1620000 740 0 0 62000 0 0 today (off 4 20) 20000 (off 4 10, 1, 62000, 0) (off 4 10, 3, 9990, 0) z,
+    transferRow 0 1620000 740 0 0 62000 0 0 today (off 4 5) 20000 (off 4 10, 1, 62000, 0) (off 4 10, 3, 9990, 0) (off 4 7, 2, 300000, 0),
+    -- Second payment of a month from before interest was booked: still none.
+    transferRow 0 1620000 740 0 0 62000 0 0 today (off 4 20) 20000 (off 4 10, 1, 62000, 0) z z,
+    -- Paid for February after March was booked: March is worked out anew, or stays when corrected or cleared.
+    transferRow 0 1620000 740 0 0 62000 0 0 today (off 2 15) 62000 (off 3 15, 1, 62000, 0) (off 3 15, 3, 9990, 0) z,
+    transferRow 0 1620000 740 0 0 62000 0 0 today (off 2 15) 62000 (off 3 15, 1, 62000, 0) (off 3 15, 3, 8500, 2) z,
+    transferRow 0 1620000 740 0 0 62000 0 0 today (off 2 15) 62000 (off 3 15, 1, 62000, 0) (off 3 15, 3, 9990, 1) z,
+    -- A corrected share in the month itself.
+    transferRow 0 1620000 740 0 0 62000 0 0 today (off 3 5) 20000 (off 3 15, 1, 62000, 0) (off 3 15, 3, 8500, 2) z,
+    -- No rate; paid off; paid before the debt was confirmed; a day after today.
+    transferRow 0 1620000 0 0 0 62000 0 0 today (off 4 18) 62000 z z z,
+    transferRow 0 50000 740 0 0 62000 0 0 today (off 4 18) 62000 (off 3 15, 1, 62000, 0) z z,
+    transferRow 0 1620000 740 0 0 62000 0 (off 4 20) today (off 4 18) 62000 z z z,
+    transferRow 0 1620000 740 0 0 62000 0 0 (off 4 10) (off 4 18) 62000 z z z,
+    -- The lender charged the interest already.
+    transferRow 0 1620000 740 0 0 62000 0 0 today (off 4 18) 62000 (off 4 2, 2, 9912, 0) z z,
+    -- Two months without a payment, and a rate that starts between them.
+    transferRow 0 1620000 740 0 0 62000 0 0 today (off 4 18) 62000 (off 2 15, 1, 62000, 0) (off 2 15, 3, 9990, 0) z,
+    transferRow 0 1620000 740 (off 4 1) 900 62000 0 0 today (off 4 18) 62000 (off 3 15, 1, 62000, 0) (off 3 15, 3, 9990, 0) z,
+    transferRow 0 1620000 740 (off 3 1) 900 62000 0 0 today (off 2 18) 62000 (off 3 15, 1, 62000, 0) (off 3 15, 3, 12150, 0) z,
+    -- No decimals, and three.
+    transferRow 1 2000000 350 0 0 60000 0 0 today (off 4 18) 60000 z z z,
+    transferRow 2 10000000 525 0 0 350000 50000 0 today (off 4 18) 350000 z z z ]
+  let rands := (randoms 70707 60).map fun seed =>
+    let part (k : Nat) := next (seed + 19 * k) / 2 ^ 20
+    let opening := ((part 2 % 3000) + 100) * 1000
+    let apr1 := if part 3 % 8 = 0 then 0 else (part 3 % 1200) + 100
+    let rcOff := if part 4 % 3 = 0 then off 3 ((part 5 % 28) + 1) else 0
+    let minPay := max 1000 (opening / 30)
+    let includes := if part 9 % 3 = 0 then minPay / 5 else 0
+    let confOff := if part 10 % 3 = 0 then off 2 ((part 10 % 28) + 1) else 0
+    let d := off 3 ((part 12 % 31) + 1)
+    let flags := if part 16 % 5 = 0 then 1 else if part 16 % 5 = 1 then 2 else 0
+    let t2 := if part 17 % 4 = 0 then z else (d, 3, max 1 (Amortize.interest (max 100 apr1) 120000 opening), flags)
+    let t3 := if includes > 0 then (d, 4, includes, 0) else if part 18 % 3 = 0 then (off 4 3, 2, max 1 (opening / 200), 0) else z
+    let payOff := off (2 + part 11 % 3) ((part 13 % 28) + 1)
+    let payAmt := if part 14 % 3 = 0 then minPay / 4 + 1 else minPay + (part 14 % 10000)
+    transferRow (part 1 % 3) opening apr1 rcOff (if rcOff > 0 then (part 6 % 1200) + 100 else 0)
+      minPay includes confOff today payOff payAmt (d, 1, minPay + (part 15 % 10000), 0) t2 t3
+  fixed ++ rands
+
 def main (args : List String) : IO Unit := do
   write args "loan-pages-terms.tsv" termsVectors
   write args "loan-pages-payments.tsv" paymentsVectors
   write args "loan-pages-booking.tsv" (bookingVectors ++ creditVectors ++ recHoldsVectors ++ recHistVectors)
+  write args "loan-pages-transfer.tsv" transferVectors

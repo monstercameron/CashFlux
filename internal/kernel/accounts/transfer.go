@@ -16,6 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
+	"github.com/monstercameron/CashFlux/internal/repay"
 	"github.com/monstercameron/CashFlux/internal/transfer"
 )
 
@@ -57,6 +58,9 @@ type TransferPreview struct {
 	To   TransferSide
 	// Fee is part of what leaves From.
 	Fee money.Money
+	// Arrives is the payment amount that arrives in To's currency, before any loan interest or
+	// escrow entries booked on To in the same commit.
+	Arrives money.Money
 	// Converted is set when the amount that arrives was worked out with the saved exchange rate.
 	Converted bool
 }
@@ -83,7 +87,7 @@ type Transferred struct {
 
 func (s service) PreviewTransfer(ctx context.Context, t Transfer) (TransferPreview, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (TransferPreview, error) {
-		plan, err := planTransfer(r, t, s.k.Today())
+		plan, err := planTransfer(r, t, s.k.Now(), s.k.Today())
 		return plan.TransferPreview, err
 	})
 }
@@ -96,7 +100,7 @@ func (s service) Transfer(ctx context.Context, t Transfer) (Transferred, error) 
 			problems.Add("id", ProblemMissing)
 			return problems.Err()
 		}
-		plan, err := planTransfer(tx, t, tx.Today())
+		plan, err := planTransfer(tx, t, tx.Now(), tx.Today())
 		if err != nil {
 			return err
 		}
@@ -128,7 +132,7 @@ func (s service) Transfer(ctx context.Context, t Transfer) (Transferred, error) 
 
 // book makes a transfer that another command decided on.
 func book(tx *kernel.Tx, t Transfer, today time.Time) error {
-	plan, err := planTransfer(tx, t, today)
+	plan, err := planTransfer(tx, t, tx.Now(), today)
 	if err != nil {
 		return err
 	}
@@ -169,7 +173,7 @@ type transferPlan struct {
 }
 
 // planTransfer checks a transfer and works out what it does.
-func planTransfer(r kernel.Reader, t Transfer, today time.Time) (transferPlan, error) {
+func planTransfer(r kernel.Reader, t Transfer, now, today time.Time) (transferPlan, error) {
 	from, err := kernel.Require(r, kernel.Accounts, t.FromAccountID)
 	if err != nil {
 		return transferPlan{}, err
@@ -208,8 +212,9 @@ func planTransfer(r kernel.Reader, t Transfer, today time.Time) (transferPlan, e
 		return transferPlan{}, amountProblem(money.ErrOverflow)
 	}
 
+	arrives := money.New(reconcile.Stated(rows.In.Amount.Amount, reconcile.ConventionFor(to)), to.Currency)
 	plan := transferPlan{rows: rows, TransferPreview: TransferPreview{Day: rows.Out.Date, Fee: money.New(details.Fee, from.Currency),
-		Converted: from.Currency != to.Currency && details.Received == 0}}
+		Arrives: arrives, Converted: from.Currency != to.Currency && details.Received == 0}}
 	transactions, err := kernel.List(r, kernel.Transactions)
 	if err != nil {
 		return transferPlan{}, err
@@ -222,15 +227,16 @@ func planTransfer(r kernel.Reader, t Transfer, today time.Time) (transferPlan, e
 	if rows.Fee != nil {
 		leaving = append(leaving, *rows.Fee)
 	}
-	if plan.From, err = transferSide(from, transactions, leaving, through); err != nil {
+	if plan.From, err = transferSide(from, transactions, leaving, now, through); err != nil {
 		return transferPlan{}, err
 	}
-	plan.To, err = transferSide(to, transactions, []domain.Transaction{rows.In}, through)
+	plan.To, err = transferSide(to, transactions, []domain.Transaction{rows.In}, now, through)
 	return plan, err
 }
 
-// transferSide compares the balance of an account with and without the new rows.
-func transferSide(account domain.Account, transactions, added []domain.Transaction, through time.Time) (TransferSide, error) {
+// transferSide compares the balance of an account with and without the new rows, including any
+// loan interest or escrow entries that saving books or works out anew next to them.
+func transferSide(account domain.Account, transactions, added []domain.Transaction, now, through time.Time) (TransferSide, error) {
 	convention := reconcile.ConventionFor(account)
 	side := TransferSide{AccountID: account.ID, Account: account.Name, Debt: account.IsLiability()}
 	kept := make([]domain.Transaction, 0, len(transactions)+len(added))
@@ -243,7 +249,11 @@ func transferSide(account domain.Account, transactions, added []domain.Transacti
 	if err != nil {
 		return TransferSide{}, err
 	}
-	after, err := ledger.BalanceThrough(account, append(kept, added...), through)
+	afterRows, err := repay.PreviewAdded(account, kept, added, now)
+	if err != nil {
+		return TransferSide{}, amountProblem(err)
+	}
+	after, err := ledger.BalanceThrough(account, afterRows, through)
 	if err != nil {
 		return TransferSide{}, amountProblem(err)
 	}

@@ -876,6 +876,9 @@ FromTransferSide
 ToTransferSide
 // Fee is part of what leaves From.
 Feemoney.Money
+// Arrives is the payment amount that arrives in To's currency, before any loan interest or
+// escrow entries booked on To in the same commit.
+Arrivesmoney.Money
 // Converted is set when the amount that arrives was worked out with the saved exchange rate.
 Convertedbool
 }

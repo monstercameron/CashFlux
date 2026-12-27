@@ -252,7 +252,7 @@ func (f *transfer) effects(ctx context.Context) []widgets.FormField[move] {
 func (f *transfer) rate(ctx context.Context) kit.Text {
 	return kit.Fn(func(t *rx.Track) string {
 		if change := f.shown(t); change != nil && change.Converted {
-			return i18n.T(ctx, "web.accounts.move.rate", i18n.Str("amount", design.AmountText(change.To.Change)))
+			return i18n.T(ctx, "web.accounts.move.rate", i18n.Str("amount", design.AmountText(change.Arrives)))
 		}
 		if now := f.now.Get(t); now.Received == nil {
 			if known, ok := f.formFor(t, ends{now.From, now.To}); ok && !known.Rated {

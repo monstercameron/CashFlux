@@ -35,7 +35,7 @@ func TestTransferDoesWhatThePreviewSays(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := accounts.TransferPreview{Day: preview.Day, Fee: fee,
+	want := accounts.TransferPreview{Day: preview.Day, Fee: fee, Arrives: usd(20_00),
 		From: accounts.TransferSide{AccountID: "checking", Account: "Checking", Before: usd(86_00), Change: usd(-21_50), After: usd(64_50)},
 		To:   accounts.TransferSide{AccountID: "card", Account: "Card", Debt: true, Before: usd(-100_00), Change: usd(20_00), After: usd(-80_00)},
 	}
