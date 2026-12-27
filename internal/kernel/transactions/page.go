@@ -49,29 +49,26 @@ func (b *books) pageOpts(view View, canEdit, skipChoices bool) (Page, error) {
 	if err != nil {
 		return Page{}, err
 	}
-	hits, err := f.find(f.days.has)
+	var elsewhereFn func(time.Time) bool
+	if f.text != "" && (!f.days.from.IsZero() || !f.days.to.IsZero()) {
+		elsewhereFn = func(t time.Time) bool { return !f.days.has(t) }
+	}
+	hits, _, elsewhere, err := f.findBuckets(f.days.has, nil, elsewhereFn)
 	if err != nil {
 		return Page{}, err
 	}
-	return b.buildPage(f, hits, canEdit, skipChoices)
+	return b.buildPage(f, hits, elsewhere, canEdit, skipChoices)
 }
 
-func (b *books) buildPage(f *filter, hits []hit, canEdit, skipChoices bool) (Page, error) {
+func (b *books) buildPage(f *filter, hits []hit, elsewhere int, canEdit, skipChoices bool) (Page, error) {
 	var err error
 	out := Page{Today: b.today, From: f.days.from, To: f.days.to, Currency: b.rates.Base, CanEdit: canEdit,
-		Members: len(b.members) > 1, Empty: b.empty, Count: len(hits)}
+		Members: len(b.members) > 1, Empty: b.empty, Count: len(hits), Elsewhere: elsewhere}
 	if out.Answer, err = f.answer(hits); err != nil {
 		return Page{}, err
 	}
 	if err := f.list(&out, hits); err != nil {
 		return Page{}, err
-	}
-	if f.text != "" {
-		elsewhere, err := f.find(func(t time.Time) bool { return !f.days.has(t) })
-		if err != nil {
-			return Page{}, err
-		}
-		out.Elsewhere = len(elsewhere)
 	}
 	if out.About, err = f.about(); err != nil {
 		return Page{}, err

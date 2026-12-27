@@ -43,7 +43,11 @@ func (s service) PageWithStrip(ctx context.Context, view View, withStrip, skipCh
 		starts := prefs.WeekStartWeekday()
 		gridStart := dateutil.WeekStart(month.from, starts)
 		grid := days{from: gridStart, to: gridStart.AddDate(0, 0, 41)}
-		gridHits, hits, err := f.findTwo(grid.has, f.days.has)
+		var elsewhereFn func(time.Time) bool
+		if f.text != "" && (!f.days.from.IsZero() || !f.days.to.IsZero()) {
+			elsewhereFn = func(t time.Time) bool { return !f.days.has(t) }
+		}
+		gridHits, hits, elsewhere, err := f.findBuckets(grid.has, f.days.has, elsewhereFn)
 		if err != nil {
 			return combined{}, err
 		}
@@ -57,7 +61,7 @@ func (s service) PageWithStrip(ctx context.Context, view View, withStrip, skipCh
 		if cal.Weeks, err = b.daySums(gridHits, func(t time.Time) time.Time { return dateutil.WeekStart(t, starts) }); err != nil {
 			return combined{}, err
 		}
-		p, err := b.buildPage(f, hits, s.canEdit(), skipChoices)
+		p, err := b.buildPage(f, hits, elsewhere, s.canEdit(), skipChoices)
 		return combined{page: p, cal: cal}, err
 	})
 	return got.page, got.cal, err

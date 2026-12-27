@@ -79,6 +79,7 @@ type filter struct {
 	days days
 	// text is what is searched for, and number the same as an amount is written.
 	text, number string
+	textASCII    bool
 
 	accounts   map[string]bool
 	debts      map[string]bool // transactions linked to one of the accounts as payments
@@ -99,8 +100,9 @@ type hit struct {
 }
 
 func (b *books) filterOf(view View) (*filter, error) {
+	text := strings.ToLower(strings.TrimSpace(view.Search))
 	f := &filter{b: b, view: view, days: daysOf(view.Time, b.today),
-		text: strings.ToLower(strings.TrimSpace(view.Search)), number: writtenNumber(view.Search),
+		text: text, number: writtenNumber(view.Search), textASCII: isASCII(text),
 		accounts: set(view.AccountIDs), members: set(view.MemberIDs)}
 	if len(view.CategoryIDs) > 0 {
 		f.categories = categorytree.DescendantsOfAll(b.categories, view.CategoryIDs)
@@ -172,33 +174,47 @@ func (f *filter) find(within func(time.Time) bool) ([]hit, error) {
 // findTwo collects matches for two date windows in a single pass over the transactions table,
 // applying transfer-side deduplication and newest-first sorting independently to each window.
 func (f *filter) findTwo(first, second func(time.Time) bool) ([]hit, []hit, error) {
+	out1, out2, _, err := f.findBuckets(first, second, nil)
+	return out1, out2, err
+}
+
+// findBuckets collects matches for up to two sorted windows plus an optional unsorted count-only
+// window (used for Page.Elsewhere) in a single pass over the transactions table.
+func (f *filter) findBuckets(first, second, countOnly func(time.Time) bool) ([]hit, []hit, int, error) {
 	var out1, out2 []hit
-	var arrives1, arrives2 map[string]bool
+	var arrives1, arrives2, arrives3 map[string]bool
+	var count3 int
+	var transferIDs3 []string
 	if err := f.b.eachTxn(func(t domain.Transaction) error {
 		in1 := first != nil && first(t.Date)
 		in2 := second != nil && second(t.Date)
-		if !in1 && !in2 || !f.fits(t) {
+		in3 := countOnly != nil && countOnly(t.Date)
+		if !in1 && !in2 && !in3 || !f.fits(t) {
 			return nil
 		}
-		entry, err := f.b.count(t)
-		if err != nil {
-			return err
-		}
-		h := hit{Transaction: t, entry: entry}
-		if f.byLine() {
-			part, ok, err := entry.Of(func(l counted.Line) bool { return f.line(t, l) })
+		var h hit
+		needHit := in1 || in2 || f.byLine() || f.view.Min != nil || f.view.Max != nil
+		if needHit {
+			entry, err := f.b.count(t)
 			if err != nil {
 				return err
 			}
-			if !ok {
+			h = hit{Transaction: t, entry: entry}
+			if f.byLine() {
+				part, ok, err := entry.Of(func(l counted.Line) bool { return f.line(t, l) })
+				if err != nil {
+					return err
+				}
+				if !ok {
+					return nil
+				}
+				h.entry, h.part = part, len(part.Lines) < len(entry.Lines)
+			}
+			if ok, err := f.amount(h); err != nil {
+				return err
+			} else if !ok {
 				return nil
 			}
-			h.entry, h.part = part, len(part.Lines) < len(entry.Lines)
-		}
-		if ok, err := f.amount(h); err != nil {
-			return err
-		} else if !ok {
-			return nil
 		}
 		var arrives bool
 		if t.IsTransfer() {
@@ -222,11 +238,30 @@ func (f *filter) findTwo(first, second func(time.Time) bool) ([]hit, []hit, erro
 			}
 			out2 = append(out2, h)
 		}
+		if in3 {
+			count3++
+			if t.IsTransfer() {
+				if arrives3 == nil {
+					arrives3 = make(map[string]bool)
+				}
+				arrives3[t.ID] = arrives
+				if arrives {
+					transferIDs3 = append(transferIDs3, t.ID)
+				}
+			}
+		}
 		return nil
 	}); err != nil {
-		return nil, nil, err
+		return nil, nil, 0, err
 	}
-	return f.finishHits(out1, arrives1), f.finishHits(out2, arrives2), nil
+	for _, id := range transferIDs3 {
+		if otherID, ok := f.b.otherSideID(id); ok {
+			if otherArrives, inFound := arrives3[otherID]; inFound && !otherArrives {
+				count3--
+			}
+		}
+	}
+	return f.finishHits(out1, arrives1), f.finishHits(out2, arrives2), count3, nil
 }
 
 func (f *filter) finishHits(out []hit, transferArrives map[string]bool) []hit {
@@ -376,28 +411,108 @@ func (f *filter) says(t domain.Transaction) bool {
 	if f.number != "" && f.number == writtenNumber(f.b.rates.TwoDecimals.Plain(t.Amount.Abs())) {
 		return true
 	}
-	texts := append([]string{t.Payee, t.Desc, f.b.payee(t), f.b.account[t.AccountID].Name}, t.Tags...)
+	if f.holds(t.Payee) || f.holds(t.Desc) {
+		return true
+	}
+	if payee := f.b.payee(t); payee != t.Payee && payee != t.Desc && f.holds(payee) {
+		return true
+	}
+	if f.holds(f.b.account[t.AccountID].Name) {
+		return true
+	}
+	for _, tag := range t.Tags {
+		if f.holds(tag) {
+			return true
+		}
+	}
 	switch {
 	case t.IsTransfer():
-		texts = append(texts, f.b.account[t.TransferAccountID].Name)
+		if f.holds(f.b.account[t.TransferAccountID].Name) {
+			return true
+		}
 	case t.HasSplits():
 		for _, part := range t.Splits {
-			texts = append(texts, f.b.category[part.CategoryID].Name)
+			if f.holds(f.b.category[part.CategoryID].Name) {
+				return true
+			}
 		}
 	default:
-		texts = append(texts, f.b.category[t.CategoryID].Name)
-	}
-	for _, value := range t.Custom {
-		if text, ok := value.(string); ok {
-			texts = append(texts, text)
+		if f.holds(f.b.category[t.CategoryID].Name) {
+			return true
 		}
 	}
-	return slices.ContainsFunc(texts, f.holds)
+	for _, value := range t.Custom {
+		if text, ok := value.(string); ok && f.holds(text) {
+			return true
+		}
+	}
+	return false
 }
 
 func (f *filter) inNote(t domain.Transaction) bool { return f.holds(t.Note) }
 
-func (f *filter) holds(text string) bool { return strings.Contains(strings.ToLower(text), f.text) }
+func (f *filter) holds(text string) bool {
+	if f.text == "" {
+		return true
+	}
+	if text == "" {
+		return false
+	}
+	if isASCII(text) {
+		if !f.textASCII {
+			return false
+		}
+		return containsASCIIFold(text, f.text)
+	}
+	return strings.Contains(strings.ToLower(text), f.text)
+}
+
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
+}
+
+// containsASCIIFold reports whether ASCII string haystack contains lowercase ASCII string needle
+// case-insensitively without allocating.
+func containsASCIIFold(haystack, needle string) bool {
+	n := len(needle)
+	if n == 0 {
+		return true
+	}
+	if n > len(haystack) {
+		return false
+	}
+	first := needle[0]
+	limit := len(haystack) - n
+	for i := 0; i <= limit; i++ {
+		c := haystack[i]
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		if c != first {
+			continue
+		}
+		match := true
+		for j := 1; j < n; j++ {
+			hc := haystack[i+j]
+			if hc >= 'A' && hc <= 'Z' {
+				hc += 'a' - 'A'
+			}
+			if hc != needle[j] {
+				match = false
+				break
+			}
+		}
+		if match {
+			return true
+		}
+	}
+	return false
+}
 
 // writtenNumber returns a number without the signs, spaces and separators that people leave out or
 // put in, or nothing when the text is no number: "$1,204.50" and "1204.5" are the same.
