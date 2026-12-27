@@ -23,6 +23,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/periodage"
+	"github.com/monstercameron/CashFlux/internal/repay"
 )
 
 // Where each figure is good: a fifth of the income kept, three months covered, at most 36% of the
@@ -116,8 +117,27 @@ func (g *gauge) measureReserve(held []holding) {
 	out.short(g.Cash.Currency, short, err)
 }
 
+// unsaved is what a debt takes each month, in the main currency, when nobody saved its payment. It is zero when
+// nothing says how much that is.
+func (g *gauge) unsaved(h holding, payers bills.Payers) (money.Money, error) {
+	byBills, err := payers.EachMonth(h.account.ID, g.rates.Base, g.rates)
+	if err != nil || !h.rated {
+		return byBills, err
+	}
+	month, err := payers.EachMonth(h.account.ID, h.account.Currency, g.rates)
+	if err != nil {
+		return month, err
+	}
+	each, bill, err := repay.EachMonth(h.account, h.stated.Amount, g.Day, month)
+	if err != nil || bill || !each.IsPositive() {
+		return byBills, err
+	}
+	return g.rates.Convert(each, g.rates.Base)
+}
+
 // measurePayments: the share of what comes in that debts take. A debt takes its smallest payment. When nobody
-// saved one but the household has a bill for the debt, it takes that bill.
+// saved one, it takes the one that follows from the term or the bill that the household has for it, by
+// repay.EachMonth.
 func (g *gauge) measurePayments(held []holding, items []domain.Recurring) {
 	out, missing := &g.Payments, map[string]bool{}
 	billed := sync.OnceValue(func() bills.Payers {
@@ -137,10 +157,9 @@ func (g *gauge) measurePayments(held []holding, items []domain.Recurring) {
 			continue
 		}
 		entry := Amount{ID: debt.ID, Name: debt.Name, Amount: money.Zero(g.Payment.Currency), Known: !debt.MinPayment.IsZero()}
-		if !entry.Known && len(items) > 0 {
-			billing := billed().Covering(debt.ID)
+		if !entry.Known {
 			rated := true
-			for _, item := range billing {
+			for _, item := range billed().Covering(debt.ID) {
 				if !g.rates.Has(item.Amount.Currency) {
 					missing[item.Amount.Currency], rated = true, false
 				}
@@ -149,7 +168,7 @@ func (g *gauge) measurePayments(held []holding, items []domain.Recurring) {
 				continue
 			}
 			var err error
-			if entry.Amount, err = billed().EachMonth(debt.ID, g.rates.Base, g.rates); err == nil {
+			if entry.Amount, err = g.unsaved(h, billed()); err == nil {
 				g.Payment, err = g.Payment.Add(entry.Amount)
 			}
 			out.fail(err)

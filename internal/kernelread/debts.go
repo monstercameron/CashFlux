@@ -200,15 +200,19 @@ func (d *Debts) Rows(accountID string) []domain.Transaction {
 }
 
 // PaidEachMonth is what is paid on a debt each month, in its currency: what the bills that stand for its
-// payment come to, or else the payment that is saved. bill is the name of the first of them, and empty when
-// the saved payment is what is paid.
+// payment come to, or else the payment that is saved, by repay.EachMonth. bill is the name of the first of them,
+// and empty when they are not what is paid.
 func (d *Debts) PaidEachMonth(account domain.Account) (each money.Money, bill string) {
 	payers := bills.PayersOf(d.InUse, d.items, d.Rates)
 	month, err := payers.EachMonth(account.ID, account.Currency, d.Rates)
-	if err != nil || month.Amount <= account.MinPayment.Amount {
+	if err != nil {
 		return account.MinPayment, "" // without an exchange rate nobody can say what it comes to
 	}
-	return month, payers.Covering(account.ID)[0].Label
+	stated, _ := d.Stated(account)
+	if month, byBills, err := repay.EachMonth(account, stated, d.Today, month); err == nil && byBills {
+		return month, payers.Covering(account.ID)[0].Label
+	}
+	return account.MinPayment, ""
 }
 
 // asPaid is an account whose payment is what is really paid each month, for its schedule.
@@ -249,10 +253,7 @@ func (d *Debts) Unbooked(account domain.Account) (int64, error) {
 
 // Includes is the part of the monthly payment of a loan that pays for something else, or zero.
 func Includes(account domain.Account) int64 {
-	if account.PaymentIncludes == nil {
-		return 0
-	}
-	return max(0, account.PaymentIncludes.Amount)
+	return repay.Includes(account)
 }
 
 // Payments returns the payments of a debt. What somebody marked as paid in Bills counts too.

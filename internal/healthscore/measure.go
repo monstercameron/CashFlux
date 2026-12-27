@@ -647,7 +647,8 @@ func (r Records) refunded() budgeting.NettedLedger {
 // holding is what is in an account in the base currency; what is owed is negative.
 type holding struct {
 	account domain.Account
-	amount  money.Money
+	stated  money.Money // the balance as a person reads it, in the currency of the account
+	amount  money.Money // the same in the main currency
 	rated   bool
 	err     error
 }
@@ -709,8 +710,8 @@ func buildBalancesCache(accounts []domain.Account, transactions []domain.Transac
 			h := holding{account: a, rated: rates.Has(a.Currency)}
 			if h.rated {
 				bal := money.New(next, a.Currency)
-				if h.amount, h.err = bal.Mul(a.InflowSign()); h.err == nil {
-					h.amount, h.err = rates.Convert(h.amount, rates.Base)
+				if h.stated, h.err = bal.Mul(a.InflowSign()); h.err == nil {
+					h.amount, h.err = rates.Convert(h.stated, rates.Base)
 				}
 			}
 			held[ai] = h
@@ -730,8 +731,8 @@ func balancesOn(accounts []domain.Account, transactions []domain.Transaction, ra
 		if !ok {
 			h.err = fmt.Errorf("balance of account %s: %w", account.ID, cmp.Or(failed, errNoBalance))
 		} else if h.rated {
-			if h.amount, h.err = balance.Mul(account.InflowSign()); h.err == nil {
-				h.amount, h.err = rates.Convert(h.amount, rates.Base)
+			if h.stated, h.err = balance.Mul(account.InflowSign()); h.err == nil {
+				h.amount, h.err = rates.Convert(h.stated, rates.Base)
 			}
 		}
 		out = append(out, h)
