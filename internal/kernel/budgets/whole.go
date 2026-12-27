@@ -244,7 +244,7 @@ func (p picture) spendWhole(out *Whole, plans []budgeting.Status, all domain.Bud
 	if out.Left.Amount, err = out.Limit.Amount.Sub(out.Spent.Amount); err != nil {
 		return none, budgeting.CommittedResult{}, err
 	}
-	open, err := budgeting.CommittedTogether(p.spendingScopes(), p.figures.Recurring, month, p.figures.Accounts, out.Left.Amount, p.from, p.to, p.rates)
+	open, err := budgeting.CommittedTogether(p.spendingScopes(), p.figures.Recurring, month, p.figures.Accounts, out.Left.Amount, p.from, p.to, p.rates, p.figures.StillDue)
 	if err != nil {
 		return none, budgeting.CommittedResult{}, err
 	}

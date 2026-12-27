@@ -256,7 +256,7 @@ func TestTightenedTransferToBillMatchingRejectsSavingsAndPartialLabels(t *testin
 		if withAccounts {
 			accts = accounts
 		}
-		got, err := CommittedWithAccounts(budget, []domain.Recurring{bill}, savingsCar, accts, usd(130000), start, end, rates)
+		got, err := CommittedWithAccounts(budget, []domain.Recurring{bill}, savingsCar, accts, usd(130000), start, end, rates, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -270,7 +270,7 @@ func TestTightenedTransferToBillMatchingRejectsSavingsAndPartialLabels(t *testin
 	savingsExactLabel := []domain.Transaction{
 		{ID: "tx-sav-full", AccountID: "chk", TransferAccountID: "sav", Date: time.Date(2026, time.December, 15, 0, 0, 0, 0, time.UTC), Desc: "Car payment", Amount: usd(-62000)},
 	}
-	gotSavFull, err := CommittedWithAccounts(budget, []domain.Recurring{bill}, savingsExactLabel, accounts, usd(130000), start, end, rates)
+	gotSavFull, err := CommittedWithAccounts(budget, []domain.Recurring{bill}, savingsExactLabel, accounts, usd(130000), start, end, rates, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +282,7 @@ func TestTightenedTransferToBillMatchingRejectsSavingsAndPartialLabels(t *testin
 	savingsExplicitCat := []domain.Transaction{
 		{ID: "tx-sav-cat", AccountID: "chk", TransferAccountID: "sav", CategoryID: "cat-autoloan", Date: time.Date(2026, time.December, 15, 0, 0, 0, 0, time.UTC), Desc: "Car fund", Amount: usd(-62000)},
 	}
-	gotSavCat, err := CommittedWithAccounts(budget, []domain.Recurring{bill}, savingsExplicitCat, accounts, usd(130000), start, end, rates)
+	gotSavCat, err := CommittedWithAccounts(budget, []domain.Recurring{bill}, savingsExplicitCat, accounts, usd(130000), start, end, rates, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -296,7 +296,7 @@ func TestTightenedTransferToBillMatchingRejectsSavingsAndPartialLabels(t *testin
 	cardTransfer := []domain.Transaction{
 		{ID: "tx-card", AccountID: "chk", TransferAccountID: "loan", Date: time.Date(2026, time.December, 15, 0, 0, 0, 0, time.UTC), Desc: "Card payment", Amount: usd(-62000)},
 	}
-	gotCard, err := CommittedWithAccounts(budget, []domain.Recurring{shortBill}, cardTransfer, accounts, usd(130000), start, end, rates)
+	gotCard, err := CommittedWithAccounts(budget, []domain.Recurring{shortBill}, cardTransfer, accounts, usd(130000), start, end, rates, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -308,7 +308,7 @@ func TestTightenedTransferToBillMatchingRejectsSavingsAndPartialLabels(t *testin
 	wrongSource := []domain.Transaction{
 		{ID: "tx-wrong-src", AccountID: "sav", TransferAccountID: "loan", Date: time.Date(2026, time.December, 15, 0, 0, 0, 0, time.UTC), Desc: "Car payment", Amount: usd(-62000)},
 	}
-	gotWrongSrc, err := CommittedWithAccounts(budget, []domain.Recurring{bill}, wrongSource, accounts, usd(130000), start, end, rates)
+	gotWrongSrc, err := CommittedWithAccounts(budget, []domain.Recurring{bill}, wrongSource, accounts, usd(130000), start, end, rates, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -320,7 +320,7 @@ func TestTightenedTransferToBillMatchingRejectsSavingsAndPartialLabels(t *testin
 	excluded := []domain.Transaction{
 		{ID: "tx-excl", AccountID: "chk", TransferAccountID: "loan", Date: time.Date(2026, time.December, 15, 0, 0, 0, 0, time.UTC), Desc: "Car payment", Amount: usd(-62000), ExcludeFromReports: true},
 	}
-	gotExcl, err := CommittedWithAccounts(budget, []domain.Recurring{bill}, excluded, accounts, usd(130000), start, end, rates)
+	gotExcl, err := CommittedWithAccounts(budget, []domain.Recurring{bill}, excluded, accounts, usd(130000), start, end, rates, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -332,7 +332,7 @@ func TestTightenedTransferToBillMatchingRejectsSavingsAndPartialLabels(t *testin
 	otherBillLink := []domain.Transaction{
 		{ID: "tx-other-bill", AccountID: "chk", TransferAccountID: "loan", BillAccountID: "other-loan", Date: time.Date(2026, time.December, 15, 0, 0, 0, 0, time.UTC), Desc: "Car payment", Amount: usd(-62000)},
 	}
-	gotOtherLink, err := CommittedWithAccounts(budget, []domain.Recurring{bill}, otherBillLink, accounts, usd(130000), start, end, rates)
+	gotOtherLink, err := CommittedWithAccounts(budget, []domain.Recurring{bill}, otherBillLink, accounts, usd(130000), start, end, rates, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

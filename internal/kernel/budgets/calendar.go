@@ -113,6 +113,6 @@ func (c calendar) figures(r kernel.Reader) (budgeting.ViewInput, error) {
 	return budgeting.ViewInput{
 		Ledger: &ledger, Transactions: transactions, Accounts: accounts, Categories: categories, Recurring: recurring,
 		Rates: c.rates, Base: c.base, PoolRollover: c.pooled, HouseholdMethod: c.method,
-		Period: c.period(),
+		Period: c.period(), StillDue: kernelread.StillDue(r, c.now),
 	}, nil
 }

@@ -437,7 +437,7 @@ func (c calendar) addPaidByTransfer(grid *budgeting.AnnualGrid, budgets []domain
 			}
 			cell.Over = cell.Actual.Amount > cell.Plan.Amount
 		}
-		all, err := budgeting.CommittedTogether(scopes, bills, booked, figures.Accounts, none, start, end, c.rates)
+		all, err := budgeting.CommittedTogether(scopes, bills, booked, figures.Accounts, none, start, end, c.rates, nil)
 		if err != nil {
 			return err
 		}

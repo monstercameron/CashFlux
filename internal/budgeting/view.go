@@ -79,6 +79,9 @@ type ViewInput struct {
 	Rates                   currency.Rates
 	Base                    string
 	PoolRollover, ShowPrior bool
+	// StillDue says what is still to be paid of a bill, as Bills and Home have it. Without it only the
+	// payments inside a period are known, so a bill that was paid early counts as open.
+	StillDue StillDue
 	// HouseholdMethod is how the household budgets. A budget can have a method of its own.
 	HouseholdMethod Methodology
 }
@@ -270,7 +273,7 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 				}
 			}
 		default:
-			v.Committed, err = CommittedWithAccounts(commitBudget, in.Recurring, periodTxns, in.Accounts, st.Remaining, spendStart, end, in.Rates)
+			v.Committed, err = CommittedWithAccounts(commitBudget, in.Recurring, periodTxns, in.Accounts, st.Remaining, spendStart, end, in.Rates, in.StillDue)
 			if err == nil {
 				var afterTransfer money.Money
 				afterTransfer, err = PeriodLeft(st.Remaining, v.Committed.PaidByTransfer)
