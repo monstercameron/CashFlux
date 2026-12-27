@@ -186,6 +186,7 @@
 3 categories[].investmentReturn bool
 2 categories[].kind string
 2 categories[].name string
+3 categories[].need string
 2 categories[].parentId string
 2 categories[].taxLine string
 2 conversations[].createdAt time.Time
