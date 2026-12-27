@@ -74,7 +74,7 @@ func (s *Selection) mark(id string) h.Item {
 		return h.Group()
 	}
 	return h.BindAttr("data-chosen", func(t *rx.Track) string {
-		if all, _ := s.chosen(t, []string{id}); all {
+		if slices.Contains(s.ids.Get(t), id) {
 			return "true"
 		}
 		return ""

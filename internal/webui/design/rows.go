@@ -201,28 +201,51 @@ func anyMenu(rows []Row) bool {
 // places are the rows and headings a list shows, from top to bottom.
 func places(o *rowLimit) rx.Getter[[]place] {
 	return func(t *rx.Track) []place {
-		var out []place
-		add := func(group string, rows []Row) {
-			for _, row := range flatten(o.RowsOpts, rows, false) {
-				out = append(out, place{group: group, row: row.ID})
-			}
-		}
 		if o.Groups == nil {
-			for _, e := range o.mount.flat.Get(t) {
-				add("", []Row{e.row})
+			entries := o.mount.flat.Get(t)
+			out := make([]place, 0, len(entries))
+			for _, e := range entries {
+				out = appendRowPlaces(out, o.RowsOpts, "", e.row)
 			}
 			return out
 		}
-		for _, group := range o.mount.groups(t) {
-			out = append(out, place{group: group.ID})
-			if !folded(o.RowsOpts, group) {
-				for _, e := range o.mount.groupEntries(t, group.ID) {
-					add(group.ID, []Row{e.row})
+		plan := o.mount.plan.Get(t)
+		capped, budget := o.mount.capped(t), 0
+		if capped {
+			budget = o.mount.budget.Get(t)
+		}
+		out := make([]place, 0, len(plan.list)+plan.total)
+		for _, g := range plan.list {
+			out = append(out, place{group: g.id})
+			if g.folded || len(g.rows) == 0 {
+				continue
+			}
+			rows := g.rows
+			if capped {
+				avail := budget - g.offset
+				if avail <= 0 {
+					continue
 				}
+				if avail < len(rows) {
+					rows = rows[:avail]
+				}
+			}
+			for _, row := range rows {
+				out = appendRowPlaces(out, o.RowsOpts, g.id, row)
 			}
 		}
 		return out
 	}
+}
+
+func appendRowPlaces(out []place, o RowsOpts, group string, row Row) []place {
+	out = append(out, place{group: group, row: row.ID})
+	if len(row.Rows) > 0 && !hidesRows(o, row) {
+		for _, child := range row.Rows {
+			out = appendRowPlaces(out, o, group, child)
+		}
+	}
+	return out
 }
 
 // listHead is the title of a list with its sum. It is drawn here and not by the panel, which has no

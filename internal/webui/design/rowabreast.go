@@ -5,20 +5,36 @@ package design
 import (
 	"context"
 	"fmt"
-	"strconv"
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
 )
+
+var abreastPlace = [maxFacts]ds.Lazy{
+	{Build: func() css.Sheet { return css.Style(css.Decls("--place: 3")) }},
+	{Build: func() css.Sheet { return css.Style(css.Decls("--place: 4")) }},
+	{Build: func() css.Sheet { return css.Style(css.Decls("--place: 5")) }},
+	{Build: func() css.Sheet { return css.Style(css.Decls("--place: 6")) }},
+	{Build: func() css.Sheet { return css.Style(css.Decls("--place: 7")) }},
+}
 
 // factsAbreast are the facts of a row in columns of their own where the list is wide.
 func factsAbreast(ctx context.Context, item rx.Read[Row]) h.Node {
-	line := []h.Item{abreastStyle.Sheet()}
-	for i := range min(len(item.Peek().Facts), maxFacts) {
+	peek := item.Peek().Facts
+	n := min(len(peek), maxFacts)
+	line := make([]h.Item, 1, 1+n)
+	line[0] = abreastStyle.Sheet()
+	for i := range n {
 		fact := func(t *rx.Track) Fact { return at(item.Get(t).Facts, i) }
-		line = append(line, h.Span(abreastFact.Sheet(), css.BindProp("--place", rx.Const(strconv.Itoa(firstFact+i))), h.BindAttr("data-none", func(t *rx.Track) string { return boolText(fact(t).Text == "") }),
-			toneAttr(func(t *rx.Track) Tone { return fact(t).Tone }), factSign(ctx, fact), h.Text(func(t *rx.Track) string { return fact(t).Text })))
+		var sign h.Item = h.Fragment()
+		if peek[i].Sign != "" {
+			sign = factSign(ctx, fact)
+		}
+		line = append(line, h.Span(abreastFact.Sheet(), abreastPlace[i].Sheet(), h.BindAttr("data-none", func(t *rx.Track) string { return boolText(fact(t).Text == "") }),
+			toneAttr(func(t *rx.Track) Tone { return fact(t).Tone }), sign, h.Text(func(t *rx.Track) string { return fact(t).Text })))
 	}
 	return h.Div(line...)
 }

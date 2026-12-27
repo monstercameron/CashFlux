@@ -40,8 +40,12 @@ type Selection struct {
 func NewSelection(ctx context.Context, all rx.Getter[[]string]) *Selection {
 	s := &Selection{ctx: ctx, all: all, ids: rx.NewEqual([]string(nil), slices.Equal[[]string]), on: rx.New(false), button: &h.ElRef{}}
 	rx.WatchSync(ctx, func(t *rx.Track) {
+		cur := s.ids.Get(t)
+		if len(cur) == 0 {
+			return
+		}
 		matching := setOf(all(t))
-		s.ids.Set(slices.DeleteFunc(slices.Clone(s.ids.Peek()), func(id string) bool { return !matching[id] }))
+		s.ids.Set(slices.DeleteFunc(slices.Clone(cur), func(id string) bool { return !matching[id] }))
 	})
 	return s
 }

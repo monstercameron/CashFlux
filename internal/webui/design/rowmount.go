@@ -52,6 +52,24 @@ type entryRead struct{ rx.Read[rowEntry] }
 func (r entryRead) Get(t *rx.Track) Row { return r.Read.Get(t).row }
 func (r entryRead) Peek() Row           { return r.Read.Peek().row }
 
+// groupSpan holds one group's precomputed slice and cumulative row offset for the current snapshot.
+type groupSpan struct {
+	id     string
+	rows   []Row
+	offset int
+	full   int
+	folded bool
+}
+
+// groupPlan precomputes per-group offsets and shown slices once per snapshot/limit change so
+// progressive mounting steps do O(1) lookups per group instead of O(G^2) scans.
+type groupPlan struct {
+	rev   uint64
+	total int
+	list  []groupSpan
+	byID  map[string]int
+}
+
 // rowMount progressively mounts rows in short slices so opening a list renders the first screenful
 // quickly and yields between remaining rows. It expands immediately on print, Ctrl+F/Cmd+F,
 // selection, "Show more", or keyboard navigation past the last mounted row.
@@ -65,6 +83,7 @@ type rowMount struct {
 
 	rowsMemo   *rx.Memo[*versioned[[]Row]]
 	groupsMemo *rx.Memo[*versioned[[]Group]]
+	plan       *rx.Memo[*groupPlan] // nil in a flat list
 	flat       *rx.Memo[[]rowEntry] // flatEntries, nil in a list with groups
 
 	pacer pacer
@@ -84,6 +103,7 @@ func newRowMount(ctx context.Context, limit *rowLimit) *rowMount {
 			rev++
 			return &versioned[[]Group]{value: limit.Groups(t), rev: rev}
 		})
+		m.plan = rx.NewMemo(ctx, m.buildGroupPlan)
 	}
 	atOnce := m.pace.initial <= 0 || hasURLHash()
 	m.all, m.budget = rx.New(atOnce), rx.New(m.pace.initial)
@@ -113,6 +133,25 @@ func newRowMount(ctx context.Context, limit *rowLimit) *rowMount {
 		})
 	}
 	return m
+}
+
+func (m *rowMount) buildGroupPlan(t *rx.Track) *groupPlan {
+	snap := m.groupsMemo.Get(t)
+	list := make([]groupSpan, len(snap.value))
+	byID := make(map[string]int, len(snap.value))
+	offset := 0
+	for i, g := range snap.value {
+		isFolded := folded(m.limit.RowsOpts, g)
+		shown := m.limit.shown(t, g.ID, g.Rows)
+		list[i] = groupSpan{id: g.ID, rows: shown, offset: offset, full: len(g.Rows), folded: isFolded}
+		if _, exists := byID[g.ID]; !exists {
+			byID[g.ID] = i
+		}
+		if !isFolded {
+			offset += len(shown)
+		}
+	}
+	return &groupPlan{rev: snap.rev, total: offset, list: list, byID: byID}
 }
 
 func (m *rowMount) rows(t *rx.Track) []Row {
@@ -165,25 +204,18 @@ func (m *rowMount) flatEntries(t *rx.Track) []rowEntry {
 
 // groupEntries returns the mounted slice for one group paired with the groups source rev.
 func (m *rowMount) groupEntries(t *rx.Track, groupID string) []rowEntry {
-	snap := m.groupsMemo.Get(t)
-	var rows []Row
-	offset := 0
-	found := false
-	for _, g := range snap.value {
-		if g.ID == groupID {
-			rows = m.limit.shown(t, g.ID, g.Rows)
-			found = true
-			break
-		}
-		if !folded(m.limit.RowsOpts, g) {
-			offset += len(m.limit.shown(t, g.ID, g.Rows))
-		}
+	plan := m.plan.Get(t)
+	idx, ok := plan.byID[groupID]
+	if !ok {
+		return nil
 	}
-	if !found || len(rows) == 0 {
+	span := plan.list[idx]
+	rows := span.rows
+	if len(rows) == 0 {
 		return nil
 	}
 	if m.capped(t) {
-		avail := m.budget.Get(t) - offset
+		avail := m.budget.Get(t) - span.offset
 		if avail <= 0 {
 			return nil
 		}
@@ -191,15 +223,14 @@ func (m *rowMount) groupEntries(t *rx.Track, groupID string) []rowEntry {
 			rows = rows[:avail]
 		}
 	}
-	return wrapEntries(rows, snap.rev)
+	return wrapEntries(rows, plan.rev)
 }
 
 // groupFull returns the full row count of one group (for aria-setsize).
 func (m *rowMount) groupFull(t *rx.Track, groupID string) int {
-	for _, g := range m.groups(t) {
-		if g.ID == groupID {
-			return len(g.Rows)
-		}
+	plan := m.plan.Get(t)
+	if idx, ok := plan.byID[groupID]; ok {
+		return plan.list[idx].full
 	}
 	return 0
 }
@@ -208,19 +239,33 @@ func (m *rowMount) totalShown(t *rx.Track) int {
 	if m.limit.Groups == nil {
 		return len(m.limit.shown(t, "", m.rows(t)))
 	}
-	total := 0
-	for _, g := range m.groups(t) {
-		if !folded(m.limit.RowsOpts, g) {
-			total += len(m.limit.shown(t, g.ID, g.Rows))
+	return m.plan.Get(t).total
+}
+
+// sameRowEntries reports that two mounted entry slices hold the exact same snapshot revision and row
+// ids, so stepping progressive mounting forward does not wake already-complete groups.
+func sameRowEntries(a, b []rowEntry) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	if len(a) == 0 {
+		return true
+	}
+	if a[0].rev == 0 || a[0].rev != b[0].rev {
+		return false
+	}
+	for i := range a {
+		if a[i].rev != b[i].rev || a[i].row.ID != b[i].row.ID {
+			return false
 		}
 	}
-	return total
+	return true
 }
 
 // memoEntries keeps the entries of a list for its rows, their ids and the places of the focus. A list
-// that was worked out again counts as changed: its rows are compared one by one afterwards.
+// whose revision changed counts as changed: its rows are compared one by one afterwards.
 func memoEntries(ctx context.Context, entries rx.Getter[[]rowEntry]) *rx.Memo[[]rowEntry] {
-	return rx.NewMemoEqual(ctx, func(a, b []rowEntry) bool { return len(a) == 0 && len(b) == 0 }, entries)
+	return rx.NewMemoEqual(ctx, sameRowEntries, entries)
 }
 
 func entryIDs(entries rx.Getter[[]rowEntry]) rx.Getter[[]string] {
@@ -290,21 +335,18 @@ func (m *rowMount) groupPending(t *rx.Track, groupID string) int {
 	if !m.capped(t) {
 		return 0
 	}
-	offset := 0
-	for _, g := range m.groups(t) {
-		shown := len(m.limit.shown(t, g.ID, g.Rows))
-		if g.ID == groupID {
-			if shown == 0 {
-				return 0
-			}
-			mounted := min(shown, max(0, m.budget.Get(t)-offset))
-			return max(0, shown-mounted)
-		}
-		if !folded(m.limit.RowsOpts, g) {
-			offset += shown
-		}
+	plan := m.plan.Get(t)
+	idx, ok := plan.byID[groupID]
+	if !ok {
+		return 0
 	}
-	return 0
+	span := plan.list[idx]
+	shown := len(span.rows)
+	if shown == 0 {
+		return 0
+	}
+	mounted := min(shown, max(0, m.budget.Get(t)-span.offset))
+	return max(0, shown-mounted)
 }
 
 // pendingSpacer reserves approximate vertical height for rows not yet mounted so scrollHeight

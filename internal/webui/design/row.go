@@ -31,17 +31,26 @@ func drawRow(ctx context.Context, o RowsOpts, item rx.Read[Row], tree rx.Getter[
 	row, id := item.Peek(), a11y.UseID(ctx, "row")
 	var parts []h.Item
 	left := func(ctx context.Context) h.Node {
-		if row.Tick == nil {
-			other := func(context.Context) h.Node { return h.Fragment() }
-			if row.Picture != nil {
-				other = func(context.Context) h.Node { return rowPicture(item) }
-			}
-			return h.IfElse(tree, func(ctx context.Context) h.Node { return rowArrow(ctx, o, item) }, other)
+		if row.Tick != nil {
+			return h.Div(tickStyle.Sheet(), tick(ctx, item))
 		}
-		return h.Div(tickStyle.Sheet(), tick(ctx, item))
+		if o.OnFold == nil {
+			if row.Picture != nil {
+				return rowPicture(item)
+			}
+			return h.Fragment()
+		}
+		other := func(context.Context) h.Node { return h.Fragment() }
+		if row.Picture != nil {
+			other = func(context.Context) h.Node { return rowPicture(item) }
+		}
+		return h.IfElse(tree, func(ctx context.Context) h.Node { return rowArrow(ctx, o, item) }, other)
 	}
 	title := func(ctx context.Context) h.Node { return h.Fragment(rowTitle(ctx, o, item, id), briefDetail(item)) }
-	sign := signBefore(ctx, func(t *rx.Track) string { return item.Get(t).Sign })
+	var sign h.Item = h.Fragment()
+	if row.Sign != "" {
+		sign = signBefore(ctx, func(t *rx.Track) string { return item.Get(t).Sign })
+	}
 	titlePlace := h.Group()
 	if o.Abreast {
 		titlePlace = css.BindProp("--title-end", func(t *rx.Track) string { return strconv.Itoa(titleEnd(item.Get(t))) })
@@ -158,10 +167,16 @@ func rowText(item rx.Read[Row], pick func(Row) string) h.Node {
 }
 
 func facts(ctx context.Context, item rx.Read[Row]) h.Node {
-	line := []h.Item{factsStyle.Sheet()}
-	for i := range item.Peek().Facts {
+	peek := item.Peek().Facts
+	line := make([]h.Item, 1, 1+len(peek))
+	line[0] = factsStyle.Sheet()
+	for i, f := range peek {
 		fact := func(t *rx.Track) Fact { return at(item.Get(t).Facts, i) }
-		line = append(line, h.Span(factStyle.Sheet(), h.BindAttr("data-none", func(t *rx.Track) string { return boolText(fact(t).Text == "") }), toneAttr(func(t *rx.Track) Tone { return fact(t).Tone }), factSign(ctx, fact), h.Text(func(t *rx.Track) string { return fact(t).Text })))
+		var sign h.Item = h.Fragment()
+		if f.Sign != "" {
+			sign = factSign(ctx, fact)
+		}
+		line = append(line, h.Span(factStyle.Sheet(), h.BindAttr("data-none", func(t *rx.Track) string { return boolText(fact(t).Text == "") }), toneAttr(func(t *rx.Track) Tone { return fact(t).Tone }), sign, h.Text(func(t *rx.Track) string { return fact(t).Text })))
 	}
 	return h.Div(line...)
 }
@@ -171,11 +186,20 @@ func missingText(ctx context.Context, total *kernel.Total) string {
 	return i18n.Plural(ctx, "web.row.missing", float64(len(missing)), i18n.Str("currencies", strings.Join(missing, ", ")))
 }
 
+type endKey struct {
+	reading  string
+	tone     Tone
+	signed   bool
+	minor    int64
+	currency string
+}
+
 func rowEnd(ctx context.Context, item rx.Read[Row]) h.Node {
-	return h.Key(func(t *rx.Track) string {
+	return h.Key(func(t *rx.Track) endKey {
 		r := item.Get(t)
-		return strings.Join([]string{r.Reading, string(r.Tone), boolText(r.Signed), FullAmount(newest(r.Total).Amount)}, "\x00")
-	}, func(ctx context.Context, _ string) h.Node {
+		m := newest(r.Total).Amount
+		return endKey{reading: r.Reading, tone: r.Tone, signed: r.Signed, minor: m.Amount, currency: m.Currency}
+	}, func(ctx context.Context, _ endKey) h.Node {
 		row := item.Peek()
 		if row.Reading != "" {
 			return h.Span(toneText.Sheet(), h.Attr("data-tone", string(row.Tone)), h.T(row.Reading))
@@ -291,11 +315,14 @@ func nameText(ctx context.Context, item rx.Read[Row], key string) kit.Text {
 func shapeOf(r Row) string {
 	missing := r.Total != nil && len(r.Total.Missing) > 0
 	shape := make([]byte, 0, 128)
-	for _, there := range [...]bool{r.Brief, r.Href != "", r.Tick != nil, r.Picture != nil, r.Detail != "", missing, r.Note != "", r.Total != nil,
+	for _, there := range [...]bool{r.Brief, r.Href != "", r.Tick != nil, r.Sign != "", r.Picture != nil, r.Detail != "", missing, r.Note != "", r.Total != nil,
 		r.Reading != "", r.Meter != nil, len(r.Shares) > 0, r.hasCourse(), r.Switch != nil, len(r.Rows) > 0} {
 		shape = appendBit(shape, there)
 	}
 	shape = strconv.AppendInt(append(shape, ' '), int64(len(r.Facts)), 10)
+	for _, f := range r.Facts {
+		shape = appendBit(shape, f.Sign != "")
+	}
 	shape = strconv.AppendInt(append(shape, ' '), int64(len(r.ActionLabels)), 10)
 	for _, a := range r.Actions {
 		shape = appendAction(append(shape, ' '), a)

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
@@ -182,5 +183,91 @@ func TestProgressiveMountReservesPendingRowHeight(t *testing.T) {
 	s.Flush()
 	if got := len(s.QueryAll(`[data-row-room]`)); got != 0 {
 		t.Errorf("spacers after expandAll = %d, want 0", got)
+	}
+}
+
+func TestDynamicRowAndFactSignsUpdateWhenAddedOrRemoved(t *testing.T) {
+	for _, abreast := range []bool{false, true} {
+		name := "plain"
+		if abreast {
+			name = "abreast"
+		}
+		t.Run(name, func(t *testing.T) {
+			rows := rx.NewEqual([]design.Row{{
+				ID:    "r1",
+				Title: "Coffee",
+				Facts: []design.Fact{{Text: "Dining"}, {Text: "Checking"}},
+			}}, func(_, _ []design.Row) bool { return false })
+			s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+				return design.Rows(ctx, design.RowsOpts{Label: kit.Lit("Payments"), Abreast: abreast, Rows: rows.Get})
+			})
+			if got := len(s.QueryAll("[data-category-sign]")); got != 0 {
+				t.Fatalf("initial signs = %d, want 0", got)
+			}
+			// Adding Row.Sign and Fact.Sign draws both glyphs.
+			rows.Set([]design.Row{{
+				ID:    "r1",
+				Title: "Coffee",
+				Sign:  "coffee",
+				Facts: []design.Fact{{Text: "Dining", Sign: "eating-out"}, {Text: "Checking"}},
+			}})
+			s.Flush()
+			if got := len(s.QueryAll(`[data-category-sign="coffee"]`)); got != 1 {
+				t.Fatalf("row sign count = %d, want 1", got)
+			}
+			if got := len(s.QueryAll(`[data-category-sign="eating-out"]`)); got != 1 {
+				t.Fatalf("fact sign count = %d, want 1", got)
+			}
+			// Removing them clears both glyphs.
+			rows.Set([]design.Row{{
+				ID:    "r1",
+				Title: "Coffee",
+				Facts: []design.Fact{{Text: "Dining"}, {Text: "Checking"}},
+			}})
+			s.Flush()
+			if got := len(s.QueryAll("[data-category-sign]")); got != 0 {
+				t.Fatalf("signs after removal = %d, want 0", got)
+			}
+		})
+	}
+}
+
+func BenchmarkProgressiveMount25Rows12Groups(b *testing.B) {
+	b.Cleanup(design.SetRowMountPaceForTest(10, 8))
+	groups := make([]design.Group, 12)
+	id := 0
+	for g := range groups {
+		n := 2
+		if g == 0 {
+			n = 3
+		}
+		rows := make([]design.Row, n)
+		for i := range rows {
+			id++
+			s := strconv.Itoa(id)
+			rows[i] = design.Row{
+				ID:    "r" + s,
+				Title: "Merchant " + s,
+				Href:  "?open=r" + s,
+				Facts: []design.Fact{{Text: "Groceries", Sign: "groceries"}, {Text: "Checking"}},
+			}
+		}
+		groups[g] = design.Group{ID: "d" + strconv.Itoa(g), Title: "March " + strconv.Itoa(20-g), Rows: rows}
+	}
+	app := webuitest.New(b)
+	run := func() {
+		s := app.Open(b, "/t", "/t", func(ctx context.Context, _ *router.Context) h.Node {
+			return design.Rows(ctx, design.RowsOpts{Label: kit.Lit("Transactions"), Abreast: true, Groups: rx.Const(groups)})
+		}, copyText)
+		for len(s.QueryAll("[data-row]")) < 25 {
+			design.StepLastRowMountForTest()
+			s.Flush()
+		}
+	}
+	run()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		run()
 	}
 }
