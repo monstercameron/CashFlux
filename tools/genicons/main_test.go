@@ -152,3 +152,39 @@ func TestSVGMatchesOpeningDialWithoutFonts(t *testing.T) {
 		t.Errorf("16 px icon has only %d ink dial pixels, want >= 20", inkPixels)
 	}
 }
+
+func TestBadgeIsMonochromeAlphaMask(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "web", "badge-72.png"))
+	if err != nil {
+		t.Fatalf("read web/badge-72.png: %v", err)
+	}
+	img, err := png.Decode(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatalf("decode badge-72.png: %v", err)
+	}
+	if b := img.Bounds(); b.Dx() != 72 || b.Dy() != 72 {
+		t.Fatalf("badge size = %v, want 72x72", b)
+	}
+	if _, _, _, a := img.At(0, 0).RGBA(); a != 0 {
+		t.Errorf("badge corner alpha = %d, want 0 (transparent)", a)
+	}
+	var opaque int
+	for y := range 72 {
+		for x := range 72 {
+			r, g, b, a := img.At(x, y).RGBA()
+			if a == 0 {
+				continue
+			}
+			// Premultiplied white has R == G == B == A.
+			if r != a || g != a || b != a {
+				t.Fatalf("badge pixel (%d,%d) is not monochrome white: rgba=(%d,%d,%d,%d)", x, y, r, g, b, a)
+			}
+			if a == 0xFFFF {
+				opaque++
+			}
+		}
+	}
+	if opaque < 300 {
+		t.Errorf("badge has only %d opaque white pixels, want >= 300", opaque)
+	}
+}

@@ -106,6 +106,7 @@ var shared = []string{
 	"/icon-512.png",
 	"/icon-maskable-192.png",
 	"/icon-maskable-512.png",
+	"/badge-72.png",
 	"/signed-in.html",    // where the window of Google or GitHub ends, internal/serverlink/window_js.go
 	"/erase-device.html", // deletes origin-wide storage after the Wasm page leaves, internal/keep/browserdisk/leave.go
 	"/device-erase.js",

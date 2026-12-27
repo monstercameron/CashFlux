@@ -32,6 +32,7 @@ var icons = []icon{
 	{name: "icon-maskable-192.png", size: 192, mode: "maskable"},
 	{name: "icon-maskable-512.png", size: 512, mode: "maskable"},
 	{name: "apple-touch-icon.png", size: 180, mode: "apple"},
+	{name: "badge-72.png", size: 72, mode: "badge"},
 }
 
 type dialSVG struct {
@@ -201,7 +202,10 @@ func parseHexColor(s string) (color.NRGBA, error) {
 	return color.NRGBA{R: uint8(v >> 16), G: uint8(v >> 8), B: uint8(v), A: 255}, nil
 }
 
-const maskableScale = 0.8
+const (
+	maskableScale = 0.8
+	badgeScale    = 1.15
+)
 
 func renderPNG(dial dialSVG, size int, mode string) ([]byte, error) {
 	img := image.NewNRGBA(image.Rect(0, 0, size, size))
@@ -214,6 +218,17 @@ func renderPNG(dial dialSVG, size int, mode string) ([]byte, error) {
 				for sx := 0; sx < samples; sx++ {
 					px := (float64(x) + (float64(sx)+0.5)/samples) / float64(size) * dial.viewSize
 					py := (float64(y) + (float64(sy)+0.5)/samples) / float64(size) * dial.viewSize
+					if mode == "badge" {
+						gx := (px-half)/badgeScale + half
+						gy := (py-half)/badgeScale + half
+						if dialMarkContains(dial, gx, gy) {
+							r += 255
+							g += 255
+							b += 255
+							a += 255
+						}
+						continue
+					}
 					inside := mode != "rounded" || roundedRectContains(px, py, dial.viewSize, dial.viewSize, dial.bgRadius)
 					if !inside {
 						continue
@@ -245,6 +260,17 @@ func renderPNG(dial dialSVG, size int, mode string) ([]byte, error) {
 		return nil, fmt.Errorf("encode %dx%d PNG: %w", size, size, err)
 	}
 	return out.Bytes(), nil
+}
+
+// dialMarkContains reports whether (x, y) lies on the dial ring, needle or center hub.
+func dialMarkContains(dial dialSVG, x, y float64) bool {
+	if math.Hypot(x-dial.hub.cx, y-dial.hub.cy) <= dial.hub.r {
+		return true
+	}
+	if segmentDistance(x, y, dial.needle.x1, dial.needle.y1, dial.needle.x2, dial.needle.y2) <= dial.needle.strokeWidth/2 {
+		return true
+	}
+	return math.Abs(math.Hypot(x-dial.ring.cx, y-dial.ring.cy)-dial.ring.r) <= dial.ring.strokeWidth/2
 }
 
 // sampleDial evaluates painter's-order layers matching favicon.svg: paper, ring, red needle, center hub.

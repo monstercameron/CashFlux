@@ -102,6 +102,12 @@ func TestEveryFileOfTheListIsThere(t *testing.T) {
 			t.Errorf("%s is not in the list", eraseFile)
 		}
 	}
+	// Notification icon and monochrome status-bar badge referenced by internal/keep/browserdisk/outside.go.
+	for _, notifyAsset := range []string{"/icon-192.png", "/badge-72.png"} {
+		if !slices.Contains(paths, notifyAsset) {
+			t.Errorf("notification asset %s is not in the list", notifyAsset)
+		}
+	}
 	for _, textFile := range []string{"/texts/es.pages.json", "/texts/es.kernel.json"} {
 		if !slices.Contains(paths, textFile) {
 			t.Errorf("%s is not in the list", textFile)
