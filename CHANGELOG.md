@@ -7,6 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- Proofs in Lean for covering, raising, releasing, the year plan and the reasons for overspending (32 theorems, 535 checked rows).
 - A test that lets three devices change the same household at random and checks every total after each step, and rules in the model of syncing for the faults it found.
 - Proofs for investments, net worth, accounts and Home: money you pay in never shows as growth, what you own less what you owe is your net worth, and every currency without an exchange rate is named.
 - Proofs for splits, shared costs, settling up, receipts, report lists and the estimated tax: parts always add up to the whole, everybody is even after settling up, and a report never leaves out an amount without naming its currency.
@@ -85,6 +86,11 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- The assistant counts bills paid by transfer, so it says the same amount left as the Budgets page.
+- Spreading savings refuses the same account twice instead of adding only half.
+- The year plan leaves out months before a budget starts and counts a start in the middle of a month in part.
+- Covering into a budget that only tracks no longer makes the money vanish from the plan.
+- Budgets that only track spending are treated the same everywhere: they have no plan, are never "over", and cannot give or get money when you cover, raise or copy amounts.
 - Tiles that compare with an earlier time or reach back over a month with 31 days count all days again.
 - Studio shows the category names in lists of transactions from the start. For a moment they were missing.
 - A card or loan payment that comes late counts for one due date only. It used to pay the missed day and the next one, so nothing was set aside for the next one and "Safe to spend" was too high by a whole payment.

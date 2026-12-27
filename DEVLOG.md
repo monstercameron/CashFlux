@@ -4,6 +4,21 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: budgets are proved, and tracking means tracking
+
+The proof work on budgets found eight faults, all fixed with a test that failed before. Most had one
+cause: each command decided for itself what a budget that only tracks may do. Covering 50 dollars into
+one took them from Food and put them nowhere. Now covering, raising, copying, the year plan and the
+suggestions all leave such a budget out.
+
+The assistant said 1,000 dollars were left where the Budgets page said 100 over, because it did not
+count a car loan paid by transfer. Both now subtract it.
+
+Not changed, and known: changing all amounts by a percentage for this period shows a different result
+than it saves when a budget carries money over with a cap (200 dollars minus 20% shows 160 and saves
+120). That is a fault and comes next. The full run of all tests also found that the list of commands
+that write lacked the new one for sync copies; it is in the list now.
+
 ## 2026-12-27: every page opens in under a second
 
 The last three slow pages are done. On GitHub, with a simulated phone and 3,000 transactions, Transactions opens in 0.95 s (it was 1.35 s), Studio in 0.76 s (1.2 s on the same kind of machine) and Assistant in 0.82 s. No page is above one second. Transactions draws only the rows near the window at first and the rest a moment later, when nobody waits; going back, printing and searching in the page find all rows, and nothing on screen moves. Studio works out its first board first.
