@@ -16,6 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/transfer"
@@ -484,4 +485,65 @@ func TestTrimmedHistoryAndIdenticalCommandsNotNamedAsLost(t *testing.T) {
 			t.Errorf("A ReplacedNames = %+v (count %d), want only Shop 1", stA.ReplacedNames, len(stA.ReplacedNames))
 		}
 	})
+}
+
+// N7: When both devices edit the same saved view differently, Combine both must drop the losing
+// edit's Activity entry and name the dropped saved-view change before, after, and on the other
+// device (both alone and alongside another conflict).
+func TestSameSavedViewEditedOnBothNamesAndDropsLosingEntry(t *testing.T) {
+	for _, withOther := range []bool{false, true} {
+		t.Run(fmt.Sprintf("withOther=%v", withOther), func(t *testing.T) {
+			t.Parallel()
+			r2WithTimeout(t, 60*time.Second, func(ctx context.Context) {
+				devs := reviewCluster(t, ctx, fmt.Sprintf("n7v%v", withOther), seedReviewHousehold(t, 30, 0))
+				a, b := devs[0], devs[1]
+
+				save := func(d *reviewDevice, search string) {
+					_, err := d.host.Transactions.SaveView(ctx, "v1", "Mine", transactions.View{
+						Search: search, Time: transactions.Time{Kind: transactions.ThisMonth},
+					})
+					d.must("saveView", err)
+				}
+				save(a, "old")
+				reviewSettleAll(ctx, a, b)
+				a.rec.list, b.rec.list = nil, nil
+
+				save(a, "AAA")
+				save(b, "BBB")
+				if withOther {
+					a.editNote(ctx, "x00001", "A")
+					b.editNote(ctx, "x00001", "B")
+				}
+				a.sync(ctx)
+				if st := b.sync(ctx); st != settings.SyncConflict {
+					t.Fatalf("expected conflict on B, got %s", st)
+				}
+				c, err := b.syncer.Conflict(ctx)
+				b.must("conflict", err)
+				if !hasDroppedKind(c.CombineDrops, "saved-views") {
+					t.Errorf("promised CombineDrops = %+v, missing saved-views", c.CombineDrops)
+				}
+				if err := b.syncer.Resolve(ctx, c.ID, settings.ResolveCombine); err != nil {
+					t.Fatal(err)
+				}
+				stB, err := b.syncer.SyncStatus(ctx)
+				b.must("status B", err)
+				if stB.Settled == nil || !hasDroppedKind(stB.Settled.Dropped, "saved-views") {
+					t.Errorf("Settled = %+v, missing saved-views", stB.Settled)
+				}
+				reviewSettleAll(ctx, a, b)
+				assertReviewSame(t, a, b)
+
+				ds := b.data()
+				if keptA, allA, _ := a.survived(ds); keptA != 0 {
+					t.Errorf("A losing SaveView stayed in Activity: survived=%d/%d", keptA, allA)
+				}
+				stA, err := a.syncer.SyncStatus(ctx)
+				a.must("status A", err)
+				if !hasDroppedKind(stA.ReplacedNames, "saved-views") {
+					t.Errorf("A ReplacedNames = %+v, missing saved-views", stA.ReplacedNames)
+				}
+			})
+		})
+	}
 }

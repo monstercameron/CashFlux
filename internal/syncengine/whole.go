@@ -132,6 +132,7 @@ func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.Record
 	uf := buildConflictGraph(localSide, serverSide, localInfo.coupled, serverInfo.coupled, stale)
 	choice := resolveComponentChoices(uf, forced, localInfo, serverInfo, serverSide, localPending, colliding, localIdenticalOnlyKeys, serverIdenticalOnlyKeys, prefer)
 	resolveIdenticalPairs(choice, identicalPairs, localInfo, serverInfo, localIdenticalOnlyKeys, serverIdenticalOnlyKeys, localDS, serverDS, prefer)
+	resolveSavedListItemConflicts(choice, localDS, serverDS, localPending, localInfo, serverInfo, localTrans, serverTrans, prefer)
 
 	adjLocal, adjServer, adjustedLists := rollbackLosingCommandLists(localDS, serverDS, localInfo.coupled, serverInfo.coupled, choice, localTrans, serverTrans)
 	reapplyWinningStaleLists(stale, localDS, choice, &adjServer, &adjustedLists)
