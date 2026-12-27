@@ -1,8 +1,8 @@
 /-
 SPDX-License-Identifier: MIT
 
-Writes the inputs and results that internal/smoothing/model_test.go compares against.
-Run with `lake env lean --run generate/Smoothing.lean <directory>`; tools/kernelgate does.
+Writes the inputs and results for smoothing.SetAside that internal/smoothing/model_test.go
+compares against. Run with `lake env lean --run generate/Smoothing.lean <directory>`.
 -/
 import CashFlux.Smoothing
 import CashFlux.Testing
@@ -25,92 +25,6 @@ def datePos (cadenceMonths y m d : Nat) : Int × Int × Nat :=
   let step : Int := ((month % cadenceMonths) * inMonth + (d - 1) : Nat)
   let steps : Nat := cadenceMonths * inMonth
   (cycle, step, steps)
-
-def formatBill (b : Bill) : String :=
-  s!"{b.target}:{b.alreadySaved}:{b.months}"
-
-def formatBills (l : List Bill) : String :=
-  ",".intercalate (l.map formatBill)
-
-/-- catchup rows: kind, target, alreadySaved, months, shortfall, monthly -/
-def catchUpRows : List String :=
-  let fixed : List (Int × Int × Int) := [
-    (0, 0, 12),
-    (0, 500, 6),
-    (0, -100, 3),
-    (-500, 0, 12),
-    (1, 0, 1),
-    (1, 0, 2),
-    (1, 0, 12),
-    (100, 0, 3),
-    (100, 0, 6),
-    (100, 0, 12),
-    (120000, 0, 12),
-    (120001, 0, 12),
-    (120000, 30000, 9),
-    (120000, 30001, 9),
-    (120000, 120000, 3),
-    (120000, 150000, 3),
-    (10000, -2500, 5),
-    (10000, 2500, 0),
-    (10000, 2500, -4),
-    (10000, 10000, 0),
-    (2 ^ 63 - 1, 0, 1),
-    (2 ^ 63 - 1, 0, 2),
-    (2 ^ 63 - 1, 0, 3),
-    (2 ^ 63 - 1, 0, 6),
-    (2 ^ 63 - 1, 0, 12),
-    (2 ^ 63 - 1, 1, 12),
-    (2 ^ 63 - 1, 2 ^ 62, 6),
-    (2 ^ 63 - 1, 2 ^ 63 - 1, 12),
-    (2 ^ 63 - 1, 2 ^ 63 - 2, 12)
-  ]
-  let random : List (Int × Int × Int) :=
-    (randoms 81 400).map fun s =>
-      let bits := if s % 3 = 0 then 8 else 58
-      let targetMag : Int := (draw (next s) bits : Nat)
-      let target : Int := if s % 17 = 0 then -targetMag else targetMag
-      let savedMag : Int := (draw (next (next s)) bits : Nat)
-      let saved : Int :=
-        if s % 11 = 0 then -savedMag
-        else if s % 5 = 0 then target + savedMag
-        else savedMag
-      let monthsRaw : Int := (((next (next (next s))) / (2 ^ 20)) % 37 : Nat)
-      let months : Int := if s % 13 = 0 then -(monthsRaw % 5) else monthsRaw
-      (target, saved, months)
-  (fixed ++ random).filterMap fun (target, saved, months) =>
-    let sf := shortfall target saved
-    let each := catchUp target saved months
-    if fits target && fits saved && fits months && fits sf && fits each then
-      some s!"catchup\t{target}\t{saved}\t{months}\t{sf}\t{each}"
-    else
-      none
-
-/-- aggregate rows: kind, target:saved:months,..., totalMonthly -/
-def aggregateRows : List String :=
-  let fixed : List (List Bill) := [
-    [],
-    [⟨120000, 0, 12⟩],
-    [⟨120000, 0, 12⟩, ⟨30000, 0, 3⟩, ⟨60001, 10000, 6⟩],
-    [⟨50000, 50000, 3⟩, ⟨50000, 75000, 6⟩, ⟨10000, 2000, 0⟩],
-    [⟨0, 0, 12⟩, ⟨-100, 0, 6⟩, ⟨1, 0, 12⟩, ⟨1, 0, 3⟩],
-    [⟨2 ^ 62, 0, 2⟩, ⟨2 ^ 62, 0, 2⟩]
-  ]
-  let random : List (List Bill) :=
-    (randoms 82 200).map fun s =>
-      let count := (s / 16) % 6 + 1
-      (randoms (next s) count).map fun b =>
-        let bits := if b % 3 = 0 then 8 else 40
-        let target : Int := (draw (next b) bits : Nat)
-        let saved : Int := (draw (next (next b)) bits : Nat)
-        let months : Int := (((next (next (next b))) / (2 ^ 20)) % 25 : Nat)
-        Bill.mk target saved months
-  (fixed ++ random).filterMap fun bills =>
-    let total := totalMonthly bills
-    if fits total then
-      some s!"aggregate\t{formatBills bills}\t{total}"
-    else
-      none
 
 /-- span rows: kind, amount, cadenceMonths, y1, m1, d1, y2, m2, d2, setAside -/
 def spanRows : List String :=
@@ -163,4 +77,4 @@ def spanRows : List String :=
       none
 
 def main (args : List String) : IO Unit :=
-  write args "smoothing.tsv" (catchUpRows ++ aggregateRows ++ spanRows)
+  write args "smoothing.tsv" spanRows
