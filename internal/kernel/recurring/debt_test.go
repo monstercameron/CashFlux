@@ -3,6 +3,7 @@
 package recurring
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -52,6 +53,19 @@ func TestTheLinkIsSavedWhenItIsCertain(t *testing.T) {
 		"a transfer to the loan is matched to it": {bill("car-bill", day(3, 17)), func(f *kerneltest.Fixture, _ API) (kernel.Receipt, error) {
 			return f.Do(t.Context(), kernel.Command{Name: "test.link", Needs: kernel.EditRecords, Plan: toLoan})
 		}, "car"},
+		"an ordinary payment is matched to it, and money back to that": {bill("car-bill", day(3, 17)), func(f *kerneltest.Fixture, _ API) (kernel.Receipt, error) {
+			return f.Do(t.Context(), kernel.Command{Name: "test.link", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+				for id, amount := range map[string]int64{"spent": -55000, "back": 5000} {
+					if err := kernel.Create(tx, kernel.Transactions, domain.Transaction{ID: id, AccountID: "chk", Date: day(3, 17), Amount: usd(amount)}); err != nil {
+						return err
+					}
+				}
+				if err := kernel.Put(tx, kernel.TxnLinks, domain.TxnLink{ID: "back", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"spent", "back"}}); err != nil {
+					return err
+				}
+				return kernel.Put(tx, kernel.TxnLinks, domain.BillLink("car-bill", day(3, 17), "spent", tx.Now()))
+			}})
+		}, ""},
 		"somebody said that it pays none": {carBill(func(b *domain.Recurring) { b.PaysNoDebt = true }), func(_ *kerneltest.Fixture, api API) (kernel.Receipt, error) {
 			paid, err := api.Pay(t.Context(), Payment{ID: "car-bill", Due: day(3, 17)})
 			return paid.Receipt, err
@@ -159,5 +173,61 @@ func TestAStaleDebtDoesNotStopAnEdit(t *testing.T) {
 	form.Name = "Old car"
 	if _, err := api.Edit(t.Context(), form); err != nil {
 		t.Errorf("renaming it: %v", err)
+	}
+}
+
+// When a record cannot be read it is not known which debt a payment went to. Nothing is saved then, rather
+// than a payment without the link or with a wrong one.
+func TestNothingIsSavedWhenTheDebtCannotBeRead(t *testing.T) {
+	match := func(rows ...domain.Transaction) func(*kerneltest.Fixture, API) error {
+		return func(f *kerneltest.Fixture, _ API) error {
+			_, err := f.Do(t.Context(), kernel.Command{Name: "test.link", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+				for _, row := range rows {
+					if err := kernel.Create(tx, kernel.Transactions, row); err != nil {
+						return err
+					}
+				}
+				return kernel.Put(tx, kernel.TxnLinks, domain.BillLink("car-bill", day(3, 17), "moved", tx.Now()))
+			}})
+			return err
+		}
+	}
+	moved := domain.Transaction{ID: "moved", AccountID: "chk", Date: day(3, 17), Amount: usd(-55000), TransferAccountID: "car", TransferGroupID: "g"}
+	pay := func(_ *kerneltest.Fixture, api API) error {
+		_, err := api.Pay(t.Context(), Payment{ID: "car-bill", Due: day(3, 17)})
+		return err
+	}
+	for name, c := range map[string]struct {
+		table, id string
+		do        func(*kerneltest.Fixture, API) error
+	}{
+		"the loan of a matched transfer": {"accounts", "car", match(moved)},
+		"the matched transfer":           {"transactions", "moved", match()},
+		"the bill of a match":            {"recurring", "car-bill", match(moved)},
+		"another account":                {"accounts", "broken", pay},
+		"the loan that is chosen": {"accounts", "car", func(f *kerneltest.Fixture, api API) error {
+			_, err := f.Do(t.Context(), kernel.Command{Name: "test.choose", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+				var problems kernel.Problems
+				bill := carBill(nil)
+				if err := paysDebt(tx, &problems, Draft{Amount: bill.Amount, PaysAccountID: "car"}, &bill, bill); err != nil {
+					return err
+				}
+				return kernel.Put(tx, kernel.Recurring, bill)
+			}})
+			return err
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, api := setup(t, bill("car-bill", day(3, 17)))
+			f.Unreadable("a payment is not booked without knowing its debt")
+			f.Store.Write(t, c.table, c.id, "not a record")
+			before := f.Store.Dump()
+			if err := c.do(f, api); err == nil {
+				t.Error("nothing was reported")
+			}
+			if !reflect.DeepEqual(f.Store.Dump(), before) {
+				t.Error("something was saved")
+			}
+		})
 	}
 }
