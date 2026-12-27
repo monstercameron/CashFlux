@@ -273,7 +273,7 @@ func (s *settling) answer(q debtQuestion, w way) func(context.Context) h.Node {
 		items := []func(context.Context) h.Node{func(ctx context.Context) h.Node { return quiet(rx.Const(q.effect(ctx, w))) }}
 		if q.edit {
 			items = append(items, func(ctx context.Context) h.Node {
-				return h.Div(kit.Button(ctx, kit.ButtonOpts{
+				return h.Div(design.Button(ctx, kit.ButtonOpts{
 					Common: kit.Common{ID: "settle-" + w.word, Disabled: s.page.do.IsBusy}, Variant: kit.Outline,
 					Label: kit.Msg("web.accounts.settle."+w.word+".use", i18n.Str("balance", owed(ctx, w.balance))),
 					OnClick: func() {
@@ -329,7 +329,7 @@ func (s *settling) elsewhere(ctx context.Context) h.Node {
 		case code == accounts.ProblemDebtStatement && q.edit:
 			action = s.page.inPlace(panel{verb: matchVerb, id: q.AccountID}, widgets.Action{ID: "statements", Label: kit.Msg("web.accounts.settle.statements")})
 		}
-		return h.Div(kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "settle-" + action.ID}, Label: action.Label, Href: action.Href, OnClick: action.OnClick, Variant: kit.Outline}))
+		return h.Div(design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "settle-" + action.ID}, Label: action.Label, Href: action.Href, OnClick: action.OnClick, Variant: kit.Outline}))
 	})
 }
 
@@ -406,7 +406,7 @@ func (p *page) settle(ctx context.Context, c choice) (kernel.Receipt, error) {
 
 // settled is shown for a debt nobody has to decide about, such as one that was settled on another device.
 func (p *page) settled(ctx context.Context) h.Node {
-	return widgets.EmptyState(ctx, widgets.EmptyOpts{
+	return design.EmptyState(ctx, widgets.EmptyOpts{
 		Compact: true, HeadingLevel: 3, Title: kit.Msg("web.accounts.settle.none"), Text: kit.Msg("web.accounts.settle.none.text"),
 		Actions: []widgets.Action{{ID: "close", Label: kit.Msg("web.gone.close"), Variant: kit.Secondary, OnClick: p.close}},
 	})

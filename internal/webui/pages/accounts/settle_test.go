@@ -123,6 +123,11 @@ func TestSettleADebt(t *testing.T) {
 			if got := offers(s); len(got) != 2 {
 				t.Errorf("the answers are %q", got)
 			}
+			for _, id := range []string{"#settle-shown", "#settle-typed"} {
+				if len(s.QueryAll(id+" svg")) == 0 {
+					t.Errorf("%s button is missing its leading sign", id)
+				}
+			}
 			s.Press("button", tt.press)
 			s.WaitFor("the last question", has(s, tt.sure))
 			s.WaitFor("that it is final", has(s, "This cannot be undone."))
@@ -247,6 +252,9 @@ func TestDebtsWithoutAnAnswer(t *testing.T) {
 				app.Broken("the debt cannot be settled because of this entry", integrity.CheckCurrencyMismatch)
 				s.Find("link", tt.link)
 				return
+			}
+			if len(s.QueryAll("#settle-statements svg")) == 0 {
+				t.Error("#settle-statements button is missing its leading sign")
 			}
 			s.Press("button", tt.link)
 			s.Press("button", "Reopen")
