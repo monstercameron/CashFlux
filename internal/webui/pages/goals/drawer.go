@@ -21,12 +21,13 @@ import (
 // record is what the open drawer shows, with the panel it was loaded for. A panel fills in only what
 // it needs.
 type record struct {
-	panel    panel
-	goal     goals.Goal
-	choices  goals.Choices
-	proposal goals.Proposal
-	order    []goals.Ordered
-	roundUps goals.RoundUps
+	panel        panel
+	goal         goals.Goal
+	asidePreview []goals.AccountAfter
+	choices      goals.Choices
+	proposal     goals.Proposal
+	order        []goals.Ordered
+	roundUps     goals.RoundUps
 	// err says why there is nothing to show.
 	err error
 }
@@ -40,6 +41,8 @@ func (p *page) record(ctx context.Context, at panel) (record, error) {
 		return out, nil
 	}
 	switch {
+	case at.verb == asideVerb && out.goal.CanEdit:
+		out.asidePreview, _ = p.area.PreviewSetAside(ctx, asideAsk("", out.goal, initialAsideDraft(out.goal, at.place)))
 	case at.verb == editVerb, at.id == design.OpenNew:
 		out.choices, out.err = p.area.Choices(ctx)
 	case at.verb != design.OpenKey:

@@ -21,17 +21,18 @@ import (
 // record is what the open drawer shows, with the panel it was loaded for. A panel fills in only what
 // it needs.
 type record struct {
-	panel    panel
-	details  accounts.Details
-	form     accounts.Form
-	match    accounts.Reconciliation
-	transfer accounts.TransferForm
-	groups   []accounts.Group
-	group    accounts.GroupForm
-	banks    accounts.Institutions
-	spare    accounts.Sweeps
-	papers   accounts.Documents
-	question debtQuestion
+	panel           panel
+	details         accounts.Details
+	form            accounts.Form
+	match           accounts.Reconciliation
+	transfer        accounts.TransferForm
+	transferPreview *accounts.TransferPreview
+	groups          []accounts.Group
+	group           accounts.GroupForm
+	banks           accounts.Institutions
+	spare           accounts.Sweeps
+	papers          accounts.Documents
+	question        debtQuestion
 	// err says why there is nothing to show.
 	err error
 }
@@ -53,6 +54,20 @@ func (p *page) record(ctx context.Context, want asked) (record, error) {
 		out.question, out.err = p.question(ctx, at.id)
 	case at.id == transferID:
 		out.transfer, out.err = p.area.TransferForm(ctx, at.from, at.to)
+		if out.err == nil && at.from == "" && at.to != "" {
+			if code := currencyIn(out.transfer.Accounts, at.to); code != "" {
+				if from := out.transfer.DefaultFromID(at.to, code); from != "" {
+					out.transfer, out.err = p.area.TransferForm(ctx, from, at.to)
+				}
+			}
+		}
+		if out.err == nil {
+			if mv := startOf(out, p.today()).moving(); mv != (moving{}) {
+				if preview, err := p.area.PreviewTransfer(ctx, mv.transfer()); err == nil {
+					out.transferPreview = &preview
+				}
+			}
+		}
 	case at.id == groupsID && at.sub != "":
 		out.group, out.err = p.area.GroupForm(ctx, idOf(at.sub))
 	case at.id == groupsID:

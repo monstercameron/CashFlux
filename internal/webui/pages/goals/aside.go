@@ -32,25 +32,44 @@ type asideDraft struct {
 // moves reports that the money is still in another account.
 func (d asideDraft) moves() bool { return d.Move && d.Place != outside }
 
-// settingAside is the form for one goal. It starts with what the goal still needs this month.
-func (p *page) settingAside(ctx context.Context, open record) h.Node {
-	g := open.goal
+func initialAsideDraft(g goals.Goal, place string) asideDraft {
 	start := asideDraft{Place: outside, Day: g.Today}
 	if len(g.Holders) > 0 {
 		start.Place = g.Holders[0].AccountID
 	}
-	if open.panel.place != "" {
-		start.Place = open.panel.place
+	if place != "" {
+		start.Place = place
 	}
 	start.Amount = holderOf(g.Holders, start.Place).Month
-	reached, id := rx.New(false), kernel.NewID()
-	ask := func(d asideDraft) goals.SetAside {
-		out := goals.SetAside{ID: id, GoalID: g.ID, AccountID: accountOf(d.Place), Amount: d.Amount, Day: d.Day}
-		if d.moves() {
-			out.FromID = d.From
-		}
-		return out
+	return start
+}
+
+func asideAsk(id string, g goals.Goal, d asideDraft) goals.SetAside {
+	out := goals.SetAside{ID: id, GoalID: g.ID, AccountID: accountOf(d.Place), Amount: d.Amount, Day: d.Day}
+	if d.moves() {
+		out.FromID = d.From
 	}
+	return out
+}
+
+func asideSentences(sides []goals.AccountAfter) []design.Sentence {
+	if len(sides) == 0 {
+		return nil
+	}
+	out := make([]design.Sentence, len(sides))
+	for i, side := range sides {
+		out[i] = design.Say("web.goals.aside.after", design.Word("account", side.Name),
+			design.Word("before", design.AmountText(side.Before)), design.Word("after", design.AmountText(side.After)))
+	}
+	return out
+}
+
+// settingAside is the form for one goal. It starts with what the goal still needs this month.
+func (p *page) settingAside(ctx context.Context, open record) h.Node {
+	g := open.goal
+	start := initialAsideDraft(g, open.panel.place)
+	reached, id := rx.New(false), kernel.NewID()
+	ask := func(d asideDraft) goals.SetAside { return asideAsk(id, g, d) }
 	return design.Editor(ctx, design.EditorOpts[asideDraft]{
 		Initial: start, Close: p.done(open.panel), SaveLabel: kit.Msg("web.goals.aside.save"),
 		Saved: kit.Fn(func(t *rx.Track) string {
@@ -64,15 +83,11 @@ func (p *page) settingAside(ctx context.Context, open record) h.Node {
 			reached.Set(out.Reached)
 			return out.Receipt, err
 		},
-		Fields: func(m *validate.TypedForm[asideDraft]) []widgets.FormField[asideDraft] { return asideFields(ctx, m, g) },
+		Fields:      func(m *validate.TypedForm[asideDraft]) []widgets.FormField[asideDraft] { return asideFields(ctx, m, g) },
+		InitialSays: asideSentences(open.asidePreview),
 		Says: func(ctx context.Context, d asideDraft) ([]design.Sentence, error) {
 			sides, err := p.area.PreviewSetAside(ctx, ask(d))
-			out := make([]design.Sentence, len(sides))
-			for i, side := range sides {
-				out[i] = design.Say("web.goals.aside.after", design.Word("account", side.Name),
-					design.Word("before", design.AmountText(side.Before)), design.Word("after", design.AmountText(side.After)))
-			}
-			return out, err
+			return asideSentences(sides), err
 		},
 	})
 }

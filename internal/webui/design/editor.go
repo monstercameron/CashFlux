@@ -57,6 +57,9 @@ type EditorOpts[T any] struct {
 	// Says is what saving would do, in words under the fields. It is asked again when the draft has
 	// rested, read out, and left out when it fails.
 	Says func(context.Context, T) ([]Sentence, error)
+	// InitialSays seeds Says on the first frame when the opener already computed the initial preview,
+	// preventing the buttons below from shifting after the drawer opens.
+	InitialSays []Sentence
 	// SaysFirst lets nobody save before Says has answered about the draft as it stands.
 	SaysFirst bool
 	// History offers Undo and Redo above the fields, a step for each field that was left. Ctrl+Z and
@@ -86,7 +89,7 @@ func Editor[T any](ctx context.Context, o EditorOpts[T]) h.Node {
 		save:     func(ctx context.Context) (kernel.Receipt, error) { return versions.save(ctx, model.Peek()) },
 		question: versions.question, saveLabel: o.SaveLabel, saved: o.Saved, headingLevel: o.HeadingLevel,
 		remove: o.Remove, removeLabel: o.RemoveLabel, removed: o.Removed, final: o.Final,
-		links: o.Links, answer: o.Answer, saysFirst: o.SaysFirst, history: o.History, actions: o.Actions,
+		links: o.Links, answer: o.Answer, initialSays: o.InitialSays, saysFirst: o.SaysFirst, history: o.History, actions: o.Actions,
 		closes: o.Close != nil, close: o.Close, giveUp: o.GiveUp, giveUpLabel: o.GiveUpLabel,
 	}
 	if o.Says != nil {
@@ -102,6 +105,7 @@ type editor struct {
 	fields                              func() []plainField
 	save, remove                        func(context.Context) (kernel.Receipt, error)
 	says                                func(context.Context) ([]Sentence, error)
+	initialSays                         []Sentence
 	answer                              rx.Getter[[]Sentence]
 	question                            *question
 	saveLabel, removeLabel, giveUpLabel kit.Text
@@ -148,7 +152,7 @@ func (e editor) draw(ctx context.Context) h.Node {
 	}
 	if e.says != nil {
 		invalid := func(t *rx.Track) bool { return unreadDraft(fields, t) }
-		answer := askAbout(ctx, func(t *rx.Track) { e.changed(t); invalid(t) }, func(ctx context.Context) ([]Sentence, error) {
+		answer := askAboutWith(ctx, e.initialSays, len(e.initialSays) > 0, func(t *rx.Track) { e.changed(t); invalid(t) }, func(ctx context.Context) ([]Sentence, error) {
 			if invalid(rx.Untracked()) {
 				return nil, nil
 			}

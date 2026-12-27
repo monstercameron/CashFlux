@@ -45,9 +45,20 @@ const (
 	fileShown
 )
 
-var pictureStyle = ds.Lazy{Build: func() css.Sheet {
-	return css.Style(css.Decls("display: block; max-width: 100%; height: auto; margin-inline: auto; border: var(--fw-line-subtle); border-radius: var(--fw-radius-md); background: var(--fw-surface)"))
-}}
+var (
+	fileFrameStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("display: grid; place-items: center; inline-size: 100%; aspect-ratio: 4 / 3; overflow: hidden; border: var(--fw-line-subtle); border-radius: var(--fw-radius-md); background: var(--fw-surface)"))
+	}}
+	fileSkeletonStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("inline-size: 100%; padding: var(--fw-space-md); box-sizing: border-box"))
+	}}
+	fileTriggerStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("display: flex; align-items: center; justify-content: center; inline-size: 100%; block-size: 100%"))
+	}}
+	pictureStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("display: block; max-inline-size: 100%; max-block-size: 100%; inline-size: auto; block-size: auto; object-fit: contain"))
+	}}
+)
 
 // FileView shows a picture the app keeps itself, as wide as its place, and in full on the whole screen
 // when it is pressed. It says so when the file cannot be read, and when the browser cannot draw it: a
@@ -91,9 +102,12 @@ func FileView(ctx context.Context, o FileViewOpts) h.Node {
 					return stopgap.PreviewPicture(ctx, full.MIME, full.Data), nil
 				},
 			}}})
-			return h.Fragment(fileTrigger(ctx, viewer, o.Name, picture.Peek(), func(h.Event) { state.Set(fileHidden) }), viewer.Node(ctx))
+			return h.Fragment(
+				h.Div(fileFrameStyle.Sheet(), fileTrigger(ctx, viewer, o.Name, picture.Peek(), func(h.Event) { state.Set(fileHidden) })),
+				viewer.Node(ctx),
+			)
 		}
-		return widgets.Skeleton(ctx, widgets.SkeletonOpts{Lines: 6})
+		return h.Div(fileFrameStyle.Sheet(), h.Div(fileSkeletonStyle.Sheet(), widgets.Skeleton(ctx, widgets.SkeletonOpts{Lines: 6})))
 	})
 }
 
@@ -107,6 +121,7 @@ func fileTrigger(ctx context.Context, viewer *widgets.Lightbox, name kit.Text, p
 		return i18n.T(ctx, "web.file.open")
 	}
 	return viewer.Trigger(0,
+		fileTriggerStyle.Sheet(),
 		h.BindAttr("aria-label", open),
 		h.Img(pictureStyle.Sheet(), h.SrcPreview(picture), h.Alt(""), h.OnError(onError)),
 	)

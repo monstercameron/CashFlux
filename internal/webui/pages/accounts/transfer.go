@@ -69,12 +69,16 @@ type pair struct {
 
 // transfer is the open form with what the kernel says about it.
 type transfer struct {
-	page    *page
-	choices []accounts.TransferChoice
-	model   *validate.TypedForm[move]
-	now     *rx.Signal[move]
-	pair    *design.Data[pair]
-	effect  *design.Data[effect]
+	page           *page
+	choices        []accounts.TransferChoice
+	model          *validate.TypedForm[move]
+	now            *rx.Signal[move]
+	pair           *design.Data[pair]
+	effect         *design.Data[effect]
+	initialEnds    ends
+	initialForm    accounts.TransferForm
+	initialMoving  moving
+	initialPreview *accounts.TransferPreview
 }
 
 // startOf is a move with what the address says about it. Another page can fill in the amount and the
@@ -97,7 +101,14 @@ func startOf(open record, today time.Time) move {
 
 func (p *page) transferring(ctx context.Context, open record) h.Node {
 	start := startOf(open, p.today())
-	f := &transfer{page: p, choices: open.transfer.Accounts, now: rx.NewEqual(start, func(a, b move) bool { return a.moving() == b.moving() && a.From == b.From && a.To == b.To })}
+	f := &transfer{
+		page: p, choices: open.transfer.Accounts,
+		now:            rx.NewEqual(start, func(a, b move) bool { return a.moving() == b.moving() && a.From == b.From && a.To == b.To }),
+		initialEnds:    ends{start.From, start.To},
+		initialForm:    open.transfer,
+		initialMoving:  start.moving(),
+		initialPreview: open.transferPreview,
+	}
 	f.pair = design.ReadBy(ctx, func(t *rx.Track) ends { now := f.now.Get(t); return ends{now.From, now.To} }, func(ctx context.Context, asked ends) (pair, error) {
 		form, err := p.area.TransferForm(ctx, asked.from, asked.to)
 		return pair{asked, form}, err
@@ -153,15 +164,29 @@ func (f *transfer) ask(ctx context.Context, asked moving) (effect, error) {
 // shown is what the move does, or nil while the kernel has not answered what the form says now. No
 // figure on the screen may belong to another amount.
 func (f *transfer) shown(t *rx.Track) *accounts.TransferPreview {
-	if now, ok := f.effect.Get(t); ok && now.asked == f.now.Get(t).moving() {
+	want := f.now.Get(t).moving()
+	if now, ok := f.effect.Get(t); ok && now.asked == want {
 		return now.change
+	}
+	if want != (moving{}) && want == f.initialMoving {
+		return f.initialPreview
 	}
 	return nil
 }
 
+func (f *transfer) formFor(t *rx.Track, want ends) (accounts.TransferForm, bool) {
+	if known, ok := f.pair.Get(t); ok && known.ends == want {
+		return known.TransferForm, true
+	}
+	if want == f.initialEnds {
+		return f.initialForm, true
+	}
+	return accounts.TransferForm{}, false
+}
+
 func (f *transfer) bill(t *rx.Track) *accounts.TransferBill {
 	now := f.now.Get(t)
-	if known, ok := f.pair.Get(t); ok && known.ends == (ends{now.From, now.To}) {
+	if known, ok := f.formFor(t, ends{now.From, now.To}); ok {
 		return known.Bill
 	}
 	return nil
@@ -230,7 +255,7 @@ func (f *transfer) rate(ctx context.Context) kit.Text {
 			return i18n.T(ctx, "web.accounts.move.rate", i18n.Str("amount", design.AmountText(change.To.Change)))
 		}
 		if now := f.now.Get(t); now.Received == nil {
-			if known, ok := f.pair.Get(t); ok && known.ends == (ends{now.From, now.To}) && !known.Rated {
+			if known, ok := f.formFor(t, ends{now.From, now.To}); ok && !known.Rated {
 				return i18n.T(ctx, "web.accounts.move.unrated")
 			}
 		}

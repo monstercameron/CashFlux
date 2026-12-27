@@ -13,8 +13,6 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
-
-	"github.com/monstercameron/CashFlux/internal/stopgap"
 )
 
 // followed is what the kernel says about a draft that a person is still changing.
@@ -29,20 +27,21 @@ type followed[R any] struct {
 // askAbout asks about a draft at once and again whenever it has rested, and after every commit.
 // changed follows the draft, and ask reads it.
 func askAbout[R any](ctx context.Context, changed func(*rx.Track), ask func(context.Context) (R, error)) followed[R] {
+	return askAboutWith(ctx, *new(R), false, changed, ask)
+}
+
+// askAboutWith seeds the initial answer when the opener already computed it (preventing a one-frame
+// layout shift in drawers such as Goals > Set aside) and still refreshes after edits and commits.
+func askAboutWith[R any](ctx context.Context, initial R, hasInitial bool, changed func(*rx.Track), ask func(context.Context) (R, error)) followed[R] {
 	type about struct {
 		change uint64
 		answer R
 		asked  bool
 	}
-	f := followed[R]{said: rx.NewEqual(*new(R), nil), settled: rx.New(false)}
+	f := followed[R]{said: rx.NewEqual(initial, nil), settled: rx.New(hasInitial)}
 	var change atomic.Uint64
-	turn, commits := rx.New(0), Use(ctx).Commits
+	turn, commits := rx.New(1), Use(ctx).Commits
 	rest := rx.Debounce(ctx, restBeforeOptions, func() { turn.Set(turn.Peek() + 1) })
-	stopgap.AfterFirstPaint(ctx, func() {
-		if turn.Peek() == 0 {
-			turn.Set(1)
-		}
-	})
 	first := true
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		changed(t)
@@ -56,9 +55,6 @@ func askAbout[R any](ctx context.Context, changed func(*rx.Track), ask func(cont
 	})
 	source := func(t *rx.Track) loadKey[int] { return loadKey[int]{commits.Get(t), turn.Get(t)} }
 	answers := rx.NewResourceSource(ctx, source, func(ctx context.Context, k loadKey[int]) (about, error) {
-		if k.key == 0 {
-			return about{}, nil
-		}
 		now := change.Load() // before the draft is read: an answer may be too old, never too new
 		answer, err := ask(ctx)
 		if ctx.Err() != nil {
