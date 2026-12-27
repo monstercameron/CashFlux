@@ -85,7 +85,7 @@ type Found struct {
 	// of a later day has an age below zero.
 	ages map[string]int
 	// unjudged holds the alerts about which nobody can say whether they are still so, by rule and by what
-	// they are about: a budget that could not be worked out, or only in part, and whatever lacks an
+	// they are about: a budget that could not be worked out, and whatever lacks an
 	// exchange rate.
 	unjudged map[string]bool
 }
@@ -327,7 +327,7 @@ func (f *finder) billsDue() {
 // transfer is spent too. Reaching a savings budget is good news, so those are left out.
 func (f *finder) budgets() {
 	for _, b := range f.Budgets {
-		if !b.Valid || len(b.NoRate) > 0 {
+		if !b.Valid {
 			f.found.unjudged[about(notify.RuleBudget, b.Budget.ID)] = true
 		}
 		status := b.Status.Stands()

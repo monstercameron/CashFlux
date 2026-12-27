@@ -427,7 +427,8 @@ func TestAnAlertAboutASharedAccountIsForEveryone(t *testing.T) {
 }
 
 // An alert about a budget goes when the budget is in order again, also while a currency without a rate leaves
-// something else open. That of a budget which cannot be worked out stays until it can.
+// something else open. That of a budget which cannot be worked out stays until it can. The everyday
+// amount is judged without what has no rate, as the page of budgets does.
 func TestABudgetAlertGoesWhileARateIsMissing(t *testing.T) {
 	budget := func(id string, valid bool, noRate ...string) budgeting.ViewBudget {
 		return budgeting.ViewBudget{Valid: valid, NoRate: noRate, Budget: domain.Budget{ID: id, Name: id, Period: domain.PeriodMonthly, Limit: usd(1000)}, Start: day(time.March, 1),
@@ -450,7 +451,7 @@ func TestABudgetAlertGoesWhileARateIsMissing(t *testing.T) {
 			kept = append(kept, item.Subject)
 		}
 	}
-	if !slices.Equal(kept, []string{"francs", "partly"}) {
+	if !slices.Equal(kept, []string{"francs"}) {
 		t.Errorf("kept the alerts of %v", kept)
 	}
 }
