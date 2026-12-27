@@ -27,6 +27,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/pages"
 	"github.com/monstercameron/CashFlux/internal/kernel/studio"
 	"github.com/monstercameron/CashFlux/internal/kernel/workflows"
+	"github.com/monstercameron/CashFlux/internal/stopgap"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
@@ -161,10 +162,15 @@ func (p *page) watchFullNeeded(ctx context.Context) {
 				return
 			}
 			if idleTimer == nil {
-				idleTimer = time.AfterFunc(wallFullIdleDelay, func() {
-					if ctx.Err() == nil {
-						p.requestFull()
+				stopgap.AfterFirstPaint(ctx, func() {
+					if ctx.Err() != nil || p.needFull.Peek() || idleTimer != nil {
+						return
 					}
+					idleTimer = time.AfterFunc(wallFullIdleDelay, func() {
+						if ctx.Err() == nil {
+							p.requestFull()
+						}
+					})
 				})
 			}
 		}

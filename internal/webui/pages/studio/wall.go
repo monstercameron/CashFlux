@@ -5,6 +5,7 @@ package studio
 import (
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -25,9 +26,11 @@ type tileBatcher interface {
 	ShowTiles(ctx context.Context, ids []string, view studio.View) (map[string]studio.Shown, error)
 }
 
-// shownMap reads precomputed wall tile outputs from a single OpenWallStart/OpenWall read or ShowTiles batch.
+// shownMap reads precomputed wall tile outputs from OpenWallStart/OpenWall or ShowTiles without
+// json-marshaling Shown on every render.
 type shownMap struct {
-	get func(*rx.Track) (map[string]studio.Shown, bool)
+	get   func(*rx.Track) (map[string]studio.Shown, bool)
+	keyOf func(*rx.Track, string) string
 }
 
 // wall shows the tiles themselves, because a tile is known by how it looks: a board for each board
@@ -53,14 +56,11 @@ func (p *page) wall(ctx context.Context, found rx.Getter[studio.TileList]) h.Nod
 	return h.Div(ds.ColStack, h.ForSlice(places, func(id string) string { return id }, nil, func(ctx context.Context, item rx.Read[string], idx rx.Read[int]) h.Node {
 		place := item.Peek()
 		title := kit.Fn(func(t *rx.Track) string { language(t); return boardTitle(ctx, board(t, place).Place) })
-		// Mount compact first-board tiles directly in one wave (no whenNear placeholder swap or
-		// second paint wave); keep Near enabled for large boards and secondary boards.
-		useNear := idx.Peek() > 0 || len(board(rx.Untracked(), place).Tiles) > 6
 		build := func(ctx context.Context) h.Node {
 			return design.Board(ctx, design.BoardOpts{
 				Title: title,
 				Count: func(t *rx.Track) int { return len(board(t, place).Tiles) },
-				Near:  useNear, Short: true,
+				Near:  true, Short: true,
 				Tiles: func(t *rx.Track) []design.Placed {
 					tiles := board(t, place).Tiles
 					out := make([]design.Placed, len(tiles))
@@ -90,18 +90,45 @@ func (p *page) wall(ctx context.Context, found rx.Getter[studio.TileList]) h.Nod
 
 func (p *page) wallBatch(ctx context.Context, found rx.Getter[studio.TileList]) *shownMap {
 	if p.started != nil || p.opened != nil {
-		return newShownMap(ctx, func(t *rx.Track) (map[string]studio.Shown, bool) {
-			if p.opened != nil && (p.needFull == nil || p.needFull.Get(t)) {
-				if all, ok := p.opened.Get(t); ok && all.loaded {
-					return all.open.Shown, true
+		startVer, fullVer := rx.New(0), rx.New(0)
+		if p.started != nil {
+			rx.WatchSync(ctx, func(t *rx.Track) {
+				if _, ok := p.started.Get(t); ok {
+					startVer.Set(startVer.Peek() + 1)
 				}
-			}
-			if p.started != nil {
-				st, ok := p.started.Get(t)
-				return st.Shown, ok
-			}
-			return nil, false
-		})
+			})
+		}
+		if p.opened != nil {
+			rx.WatchSync(ctx, func(t *rx.Track) {
+				if all, ok := p.opened.Get(t); ok && all.loaded {
+					fullVer.Set(fullVer.Peek() + 1)
+				}
+			})
+		}
+		return &shownMap{
+			get: func(t *rx.Track) (map[string]studio.Shown, bool) {
+				if p.opened != nil && (p.needFull == nil || p.needFull.Get(t)) {
+					if all, ok := p.opened.Get(t); ok && all.loaded {
+						return all.open.Shown, true
+					}
+				}
+				if p.started != nil {
+					st, ok := p.started.Get(t)
+					return st.Shown, ok
+				}
+				return nil, false
+			},
+			keyOf: func(t *rx.Track, id string) string {
+				if p.started != nil {
+					if st, ok := p.started.Get(t); ok {
+						if _, has := st.Shown[id]; has {
+							return "s" + strconv.Itoa(startVer.Get(t))
+						}
+					}
+				}
+				return "f" + strconv.Itoa(fullVer.Get(t))
+			},
+		}
 	}
 	batcher, ok := p.Made.(tileBatcher)
 	if !ok {
@@ -123,11 +150,16 @@ func (p *page) wallBatch(ctx context.Context, found rx.Getter[studio.TileList]) 
 		}
 		return batcher.ShowTiles(ctx, strings.Split(key, "\x00"), studio.View{})
 	})
-	return newShownMap(ctx, readBatch.Get)
-}
-
-func newShownMap(_ context.Context, get func(*rx.Track) (map[string]studio.Shown, bool)) *shownMap {
-	return &shownMap{get: get}
+	ver := rx.New(0)
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		if _, ok := readBatch.Get(t); ok {
+			ver.Set(ver.Peek() + 1)
+		}
+	})
+	return &shownMap{
+		get:   readBatch.Get,
+		keyOf: func(t *rx.Track, _ string) string { return strconv.Itoa(ver.Get(t)) },
+	}
 }
 
 // nearBoard defers mounting secondary boards (their tile panels, menus, and resize observers)
@@ -221,9 +253,11 @@ func (p *page) onWall(ctx context.Context, row rx.Getter[studio.TileRow], canEdi
 				}
 				content = func(ctx context.Context) h.Node {
 					return h.IfElse(ready, func(ctx context.Context) h.Node {
-						return p.small(ctx, func(t *rx.Track) studio.Shown {
+						return p.smallKeyed(ctx, func(t *rx.Track) studio.Shown {
 							all, _ := batch.get(t)
 							return all[first.ID]
+						}, func(t *rx.Track) string {
+							return batch.keyOf(t, first.ID)
 						})
 					}, func(ctx context.Context) h.Node {
 						return widgets.Skeleton(ctx, widgets.SkeletonOpts{Lines: roomFor(first.Kind)})
