@@ -94,6 +94,13 @@ func ofKind(names ...string) func(draft) bool {
 	}
 }
 
+// isKnownType reports whether name is one of the account types offered when adding an account.
+func isKnownType(name string) bool {
+	return slices.ContainsFunc(kinds, func(group kindGroup) bool {
+		return slices.Contains(group.types, name)
+	})
+}
+
 func amountIn(m *validate.TypedForm[draft], field widgets.Field) widgets.FormField[draft] {
 	return design.AmountInput(m, field, func(d draft) *money.Money { return d.Amount }, func(d *draft, v *money.Money) { d.Amount = v }, currencyOf)
 }

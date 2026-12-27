@@ -51,6 +51,9 @@ type accountForm struct {
 // adding is the form for a new account.
 func (p *page) adding(ctx context.Context, form accounts.Form) h.Node {
 	form.ID = kernel.NewID()
+	if k := panelAt(p.rc)(rx.Untracked()).kind; isKnownType(k) {
+		setText(&form.Type, k)
+	}
 	// The account belongs to the person whose accounts the page shows, or it would vanish at once.
 	if member := p.look(rx.Untracked()).member; slices.ContainsFunc(form.Owners, func(o accounts.Owner) bool { return o.ID == member }) {
 		form.OwnerID = member

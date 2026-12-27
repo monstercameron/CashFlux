@@ -77,6 +77,7 @@ const (
 	amountKey  = "amount"
 	dayKey     = "day"
 	extraKey   = "extra"
+	kindKey    = "kind"
 )
 
 // panel says which drawer is open and for what.
@@ -84,6 +85,8 @@ type panel struct {
 	verb, id string
 	// sub is the group, bank or rule whose form is open.
 	sub string
+	// kind pre-selects the account type when adding a new account.
+	kind string
 	// The accounts a transfer starts with, the amount in the currency of the first, and the day.
 	from, to, amount, day string
 	// extra marks a transfer link as an extra payment rather than paying a scheduled bill.
@@ -119,7 +122,7 @@ func subKey(id string) string {
 // words are the panel in the address.
 func (p panel) words() url.Values {
 	out := url.Values{}
-	for key, value := range map[string]string{p.verb: p.id, subKey(p.id): p.sub, accountKey: p.from, toKey: p.to, amountKey: p.amount, dayKey: p.day} {
+	for key, value := range map[string]string{p.verb: p.id, subKey(p.id): p.sub, kindKey: p.kind, accountKey: p.from, toKey: p.to, amountKey: p.amount, dayKey: p.day} {
 		if key != "" && value != "" {
 			out.Set(key, value)
 		}
@@ -164,6 +167,9 @@ func panelIn(word func(string) string) panel {
 		}
 		if key := subKey(id); key != "" {
 			out.sub = word(key)
+		}
+		if id == design.OpenNew {
+			out.kind = word(kindKey)
 		}
 		if id == transferID {
 			out.from, out.to, out.amount, out.day = word(accountKey), word(toKey), word(amountKey), word(dayKey)
@@ -215,7 +221,7 @@ func (p *page) close() { p.leave(nil) }
 func (p *page) leave(words url.Values) {
 	at := p.rc.Location(rx.Untracked())
 	query, _ := url.ParseQuery(at.RawQuery)
-	for _, key := range append([]string{groupKey, bankKey, ruleKey, accountKey, toKey, amountKey, dayKey, daysKey}, verbs...) {
+	for _, key := range append([]string{groupKey, bankKey, ruleKey, kindKey, accountKey, toKey, amountKey, dayKey, extraKey, daysKey}, verbs...) {
 		query.Del(key)
 	}
 	for key, values := range words {

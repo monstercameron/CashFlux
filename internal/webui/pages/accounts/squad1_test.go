@@ -234,3 +234,19 @@ func TestAccountDrawerShowsUrgentAlertBeforeActionBar(t *testing.T) {
 		}
 	})
 }
+
+func TestAddAccountPrefillsKindFromQuery(t *testing.T) {
+	app, api := household(t)
+	s := open(t, app, api, "/accounts?open=new&kind=investment")
+	s.WaitFor("add account form", has(s, "Add account"))
+	if got := s.Field("Kind").Value(); got != "investment" {
+		t.Fatalf("Kind select value = %q, want %q", got, "investment")
+	}
+
+	// Unknown kind falls back to the default type.
+	s = open(t, app, api, "/accounts?open=new&kind=bogus")
+	s.WaitFor("add account form with unknown kind", has(s, "Add account"))
+	if got := s.Field("Kind").Value(); got != "checking" {
+		t.Fatalf("Kind select value for unknown kind = %q, want %q", got, "checking")
+	}
+}
