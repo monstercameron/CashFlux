@@ -116,10 +116,7 @@ func Series(accounts []domain.Account, txns []domain.Transaction, cutoffs []time
 		order[i] = i
 	}
 	slices.SortStableFunc(order, func(a, b int) int { return cutoffs[a].Compare(cutoffs[b]) })
-	rows := map[string][]int{}
-	for i := range txns {
-		rows[txns[i].AccountID] = append(rows[txns[i].AccountID], i)
-	}
+	moves := movesBetween(accounts, txns, cutoffs, order)
 	for _, account := range accounts {
 		if !account.CountsInNetWorth() {
 			continue
@@ -127,22 +124,20 @@ func Series(accounts []domain.Account, txns []domain.Transaction, cutoffs []time
 		if err := inCurrencyOf(account, account.OpeningBalance); err != nil {
 			return nil, err
 		}
-		acctRows := rows[account.ID]
-		slices.SortStableFunc(acctRows, func(a, b int) int { return txns[a].Date.Compare(txns[b].Date) })
+		moved := moves[account.ID]
 		balance := account.OpeningBalance.Amount
-		pos := 0
-		for _, i := range order {
-			cutoff := out[i].At
-			for pos < len(acctRows) && txns[acctRows[pos]].Date.Before(cutoff) {
-				row := txns[acctRows[pos]]
-				if err := inCurrencyOf(account, row.Amount); err != nil {
-					return nil, err
-				}
-				var err error
-				if balance, err = money.Add(balance, row.Amount.Amount); err != nil {
-					return nil, fmt.Errorf("balancesheet: account %s: %w", account.ID, err)
-				}
-				pos++
+		next := func(at int) (err error) {
+			if moved != nil {
+				balance, err = money.Add(balance, moved.sums[at])
+			}
+			return err
+		}
+		if !moved.addsUp(account) {
+			next = oneByOne(account, txns, cutoffs, order, &balance)
+		}
+		for at, i := range order {
+			if err := next(at); err != nil {
+				return nil, err
 			}
 			converted, err := rates.Convert(money.New(balance, account.Currency), rates.Base)
 			if err != nil {
@@ -154,6 +149,112 @@ func Series(accounts []domain.Account, txns []domain.Transaction, cutoffs []time
 		}
 	}
 	return out, nil
+}
+
+// movements are what the transactions of one account come to between the cutoffs.
+type movements struct {
+	// sums has, for each cutoff from the earliest on, what was booked before it and not before the
+	// one that comes earlier.
+	sums []int64
+	// size is what all of them come to without their signs, or -1 when that is too large. While it is
+	// small, no order of adding them up can get too large.
+	size int64
+	// currency is that of every amount that is not nothing, and mixed says that there are several.
+	currency string
+	mixed    bool
+}
+
+// movesBetween adds up the transactions of all accounts in one pass.
+func movesBetween(accounts []domain.Account, txns []domain.Transaction, cutoffs []time.Time, order []int) map[string]*movements {
+	out := make(map[string]*movements, len(accounts))
+	for i := range accounts {
+		if accounts[i].CountsInNetWorth() {
+			out[accounts[i].ID] = nil
+		}
+	}
+	for i := range txns {
+		t := &txns[i]
+		moved, wanted := out[t.AccountID]
+		if !wanted {
+			continue
+		}
+		at, _ := slices.BinarySearchFunc(order, t.Date, func(i int, day time.Time) int {
+			if day.Before(cutoffs[i]) {
+				return 1
+			}
+			return -1
+		})
+		if at == len(order) {
+			continue // after the last cutoff
+		}
+		if moved == nil {
+			moved = &movements{sums: make([]int64, len(order))}
+			out[t.AccountID] = moved
+		}
+		moved.add(at, t.Amount)
+	}
+	return out
+}
+
+func (m *movements) add(at int, amount money.Money) {
+	if amount.IsZero() || m.size < 0 || m.mixed {
+		return
+	}
+	if m.currency == "" {
+		m.currency = amount.Currency
+	}
+	m.mixed = m.currency != amount.Currency
+	abs, err := amount.AbsChecked()
+	if err == nil {
+		m.size, err = money.Add(m.size, abs.Amount)
+	}
+	if err != nil {
+		m.size = -1
+		return
+	}
+	m.sums[at] += amount.Amount // no larger than size
+}
+
+// addsUp reports whether the sums can be added to the opening balance of an account in one go. When
+// they cannot, oneByOne finds the transaction at which it goes wrong.
+func (m *movements) addsUp(account domain.Account) bool {
+	if m == nil {
+		return true
+	}
+	if m.mixed || m.size < 0 || m.currency != "" && m.currency != account.Currency {
+		return false
+	}
+	opening, err := account.OpeningBalance.AbsChecked()
+	if err == nil {
+		_, err = money.Add(m.size, opening.Amount)
+	}
+	return err == nil
+}
+
+// oneByOne returns a function that adds what an account has before each cutoff to its balance, the
+// oldest first. It fails at the first transaction that is in another currency or makes the balance too
+// large to work with.
+func oneByOne(account domain.Account, txns []domain.Transaction, cutoffs []time.Time, order []int, balance *int64) func(at int) error {
+	var rows []int
+	for i := range txns {
+		if txns[i].AccountID == account.ID {
+			rows = append(rows, i)
+		}
+	}
+	slices.SortStableFunc(rows, func(a, b int) int { return txns[a].Date.Compare(txns[b].Date) })
+	return func(at int) error {
+		for ; len(rows) > 0 && txns[rows[0]].Date.Before(cutoffs[order[at]]); rows = rows[1:] {
+			amount := txns[rows[0]].Amount
+			if err := inCurrencyOf(account, amount); err != nil {
+				return err
+			}
+			var err error
+			if *balance, err = money.Add(*balance, amount.Amount); err != nil {
+				return fmt.Errorf("balancesheet: account %s: %w", account.ID, err)
+			}
+		}
+		return nil
+	}
 }
 
 // inCurrencyOf checks that an amount can be added to the balance of an account. Nothing is nothing in
