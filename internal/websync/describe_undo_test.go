@@ -24,3 +24,16 @@ func TestADroppedUndoIsNamedAsAnUndo(t *testing.T) {
 		t.Errorf("redo named %+v, want %+v", got, want)
 	}
 }
+
+// A saved value has no name, so undoing its change is told by the kind of value, never by the name of a table.
+func TestADroppedUndoOfASavedValueIsNamedByItsKind(t *testing.T) {
+	change := auditlog.Entry{ID: "c", Command: "budgets.setLeftoverRule", Action: "updated", EntityType: "appkv", Changes: auditlog.Changes{
+		{Table: "appkv", ID: "cashflux:budgets:sweepconfig", Before: "x", After: "y"},
+	}}
+	undo := change
+	undo.ID, undo.Command, undo.Action, undo.Undoes = "u", "budgets.setLeftoverRule.undo", auditlog.ActionUndone, []string{"c"}
+	want := describeDroppedEntry(change)
+	if got := describeDroppedEntry(undo); got != want || got.Name != "" || got.Kind == "" {
+		t.Errorf("undo named %+v, and the change itself %+v", got, want)
+	}
+}

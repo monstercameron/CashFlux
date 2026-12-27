@@ -390,7 +390,11 @@ type r2ObsFunc func(context.Context, kernel.Receipt)
 
 func (f r2ObsFunc) Committed(ctx context.Context, r kernel.Receipt) { f(ctx, r) }
 
-type r2LateCopies struct{ dev **device.Device }
+type r2LateCopies struct {
+	dev **device.Device
+	// kept, when set, sees the two sides that a choice is about to be made between.
+	kept func(local, server []byte)
+}
 
 func (c r2LateCopies) KeepSample(ctx context.Context, sampleJSON []byte) error {
 	return (*c.dev).KeepSample(ctx, sampleJSON)
@@ -481,6 +485,7 @@ type r2BootOpts struct {
 	startLocked bool             // when true, simulate restart with locked disk before keeper.Open
 	setPasscode bool             // when true, initialize a fresh passcode on the lock
 	now         func() time.Time // optional per-device clock for skewed-clock and time-jump tests
+	kept        func(local, server []byte)
 }
 
 func bootR2Device(t *testing.T, ctx context.Context, srv *r2Server, devID string, opts r2BootOpts) *r2Device {
@@ -601,7 +606,7 @@ func bootR2Device(t *testing.T, ctx context.Context, srv *r2Server, devID string
 		Drawer:      drawer,
 		Lock:        lck,
 		Cipher:      r2Cipher{},
-		Copies:      r2LateCopies{dev: &dev},
+		Copies:      r2LateCopies{dev: &dev, kept: opts.kept},
 		Household:   r2LateHousehold{dev: &dev},
 		Save:        keeper.Save,
 		Alone:       keeper.Alone,

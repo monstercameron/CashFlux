@@ -54,6 +54,9 @@ func (c r2LateCopies) KeepReplacedSyncCopy(ctx context.Context, raw []byte, n in
 }
 
 func (c r2LateCopies) KeepSyncConflictCopies(ctx context.Context, id string, a, b []byte) error {
+	if c.kept != nil {
+		c.kept(a, b)
+	}
 	return (*c.dev).KeepSyncConflictCopies(ctx, id, a, b)
 }
 

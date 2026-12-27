@@ -97,6 +97,8 @@ func describeDroppedEntry(e auditlog.Entry, datasets ...store.Dataset) settings.
 		nonKV++
 	}
 	switch {
+	case allKV && len(e.Undoes) > 0: // a saved value has no name of its own to say that it was undone
+		return settings.DroppedChange{Kind: classifySavedKey(kvKey).record}
 	case len(e.Undoes) > 0:
 		return settings.DroppedChange{Kind: cmp.Or(e.Action, "undone"), Name: name}
 	case e.Command == "recurring.pay":
@@ -498,18 +500,14 @@ func combineDropsPreview(stored syncengine.StoredConflict, localDS, serverDS sto
 }
 
 func settledSummaryCombine(summary syncengine.MergeSummary, stored syncengine.StoredConflict, localJSON, serverJSON []byte) *settings.SyncSettled {
+	// The names come from the same two sides as in the list before the choice, so that both read the same.
 	var localDS, serverDS store.Dataset
-	needDecode := needsDatasetLookup(summary.Dropped) || hasCollidingKV(stored.CollidingKeys, stored.PendingChanges)
-	if needDecode {
+	if len(summary.Dropped) > 0 || hasCollidingKV(stored.CollidingKeys, stored.PendingChanges) {
 		serverDS, _ = store.Import(serverJSON)
 		localDS, _ = store.Import(localJSON)
 	}
-	dropped := describeDroppedEntries(summary.Dropped, serverDS, localDS)
-	var extraDrops []settings.DroppedChange
-	if needDecode {
-		extraDrops = unauditedValueDrops(stored.CollidingKeys, stored.PendingChanges, localDS, serverDS, summary.Dropped)
-		dropped = append(dropped, extraDrops...)
-	}
+	extraDrops := unauditedValueDrops(stored.CollidingKeys, stored.PendingChanges, localDS, serverDS, summary.Dropped)
+	dropped := append(describeDroppedEntries(summary.Dropped, serverDS, localDS), extraDrops...)
 	kept := summary.KeptCommands
 	if kept == 0 && len(extraDrops) > 0 {
 		kept = len(extraDrops)
@@ -528,20 +526,6 @@ func hasCollidingKV(colliding []syncengine.RecordKey, pending []store.RecordChan
 	for _, k := range colliding {
 		if k.Table == "appkv" || k.Table == "settingskv" {
 			return true
-		}
-	}
-	return false
-}
-
-func needsDatasetLookup(entries []auditlog.Entry) bool {
-	for _, e := range entries {
-		if e.Command == "recurring.pay" || e.Command == "recurring.postDue" || e.Command == "documents.add" || e.Summary == "" {
-			return true
-		}
-		for _, c := range e.Changes {
-			if c.Table == "accounts" && c.Removed() {
-				return true
-			}
 		}
 	}
 	return false
