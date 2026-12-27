@@ -485,32 +485,16 @@ func needsDatasetLookup(entries []auditlog.Entry) bool {
 	return false
 }
 
-func settledSummaryWholeSide(how settings.Resolution, keptJSON, droppedJSON []byte) *settings.SyncSettled {
+func settledSummaryWholeSide(how settings.Resolution, keptJSON, droppedJSON []byte, now time.Time) *settings.SyncSettled {
 	keptDS, _ := store.Import(keptJSON)
 	droppedDS, _ := store.Import(droppedJSON)
-	keptIDs := make(map[string]bool, len(keptDS.AuditEntries))
-	for _, e := range keptDS.AuditEntries {
-		keptIDs[e.ID] = true
-	}
-	droppedIDs := make(map[string]bool, len(droppedDS.AuditEntries))
-	for _, e := range droppedDS.AuditEntries {
-		droppedIDs[e.ID] = true
-	}
-	keptCount := 0
-	for _, e := range keptDS.AuditEntries {
-		if !droppedIDs[e.ID] && !e.Whole && len(e.Changes) > 0 {
-			keptCount++
-		}
-	}
-	var lost []auditlog.Entry
-	for _, e := range droppedDS.AuditEntries {
-		if !keptIDs[e.ID] && !e.Whole && len(e.Changes) > 0 {
-			lost = append(lost, e)
-		}
-	}
+	lost, identicalKeptIDs := syncengine.DroppedAuditEntries(droppedDS, keptDS, now)
+	keptOnly, _ := syncengine.DroppedAuditEntries(keptDS, droppedDS, now)
+	dropped := describeDroppedEntries(lost, droppedDS, keptDS)
+	dropped = append(dropped, replacedValueKindDrops(droppedDS, keptDS, lost, identicalKeptIDs)...)
 	return &settings.SyncSettled{
 		How:     how,
-		Kept:    keptCount,
-		Dropped: describeDroppedEntries(lost, droppedDS),
+		Kept:    len(keptOnly) + len(identicalKeptIDs),
+		Dropped: dropped,
 	}
 }

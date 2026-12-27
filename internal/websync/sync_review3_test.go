@@ -22,6 +22,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/kernel/documents"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
@@ -644,6 +645,10 @@ func TestM3DestructiveGuardEntersConflictAndRecovers(t *testing.T) {
 				t.Fatalf("expected SyncConflict on C, got %s", st)
 			}
 			c.editNote(ctx, "x00004", "c-goes-on")
+			// Sync refreshes the open conflict after C's local edit before combining (M4).
+			if st := c.sync(ctx); st != settings.SyncConflict {
+				t.Fatalf("expected SyncConflict on C after local edit, got %s", st)
+			}
 			if err := c.combine(ctx); err != nil {
 				t.Fatalf("combine C: %v", err)
 			}
@@ -784,6 +789,114 @@ func TestM4ConflictRenewsWhileOpenAndRefusesWhenDropListChanges(t *testing.T) {
 			}
 			reviewSettleAll(ctx, a, b)
 			assertReviewSame(t, a, b)
+		})
+	})
+}
+
+// S1: Reports after all three choices (Combine, Keep this device's, Keep the server's) and on the
+// receiving device use exact command equivalence, never naming identical concurrent work or a
+// command that was undone and redone on the other side as dropped.
+func TestS1ExactDropReportsForAllThreeChoicesAndRedoneIdenticalCommands(t *testing.T) {
+	t.Run("identical-commands-not-named-as-dropped-on-here-or-server", func(t *testing.T) {
+		for _, how := range []settings.Resolution{settings.ResolveCombine, settings.ResolveHere, settings.ResolveServer} {
+			t.Run(string(how), func(t *testing.T) {
+				r2WithTimeout(t, 90*time.Second, func(ctx context.Context) {
+					devs := reviewCluster(t, ctx, "s1-"+string(how), seedReviewHouseholdWithSpare(t))
+					a, b := devs[0], devs[1]
+
+					for _, d := range []*reviewDevice{a, b} {
+						stamp, err := kernel.Query(ctx, d.host.Kernel, func(r kernel.Reader) (kernel.Stamp, error) {
+							return kernel.StampOf(r, kernel.Budgets, "bc4")
+						})
+						d.must("stamp bc4", err)
+						if _, err := d.host.Budgets.Cover(ctx, budgets.Cover{
+							Day:   d.host.Kernel.Now(),
+							Moves: []budgets.Move{{ToID: "bc4", Stamp: stamp, From: map[string]money.Money{"bc1": money.New(300, "USD")}}},
+						}); err != nil {
+							t.Fatal(err)
+						}
+						d.editNote(ctx, "x00003", "same")
+						if _, err := d.host.Recurring.Pay(ctx, recurring.Payment{ID: "r1", Due: reviewDay(-2)}); err != nil {
+							t.Fatal(err)
+						}
+					}
+					a.editNote(ctx, "x00001", "a")
+					b.editNote(ctx, "x00001", "b")
+					a.sync(ctx)
+					if st := b.sync(ctx); st != settings.SyncConflict {
+						t.Fatalf("expected conflict on B, got %s", st)
+					}
+					c, err := b.syncer.Conflict(ctx)
+					b.must("conflict B", err)
+					if err := b.syncer.Resolve(ctx, c.ID, how); err != nil {
+						t.Fatalf("resolve %s: %v", how, err)
+					}
+					bSt, err := b.syncer.SyncStatus(ctx)
+					b.must("status B", err)
+					if bSt.Settled == nil || len(bSt.Settled.Dropped) != 1 || bSt.Settled.Dropped[0].Name != "Shop 1" {
+						t.Fatalf("%s settled dropped = %+v, want only Shop 1", how, bSt.Settled)
+					}
+					a.sync(ctx)
+					aSt, err := a.syncer.SyncStatus(ctx)
+					a.must("status A", err)
+					if how != settings.ResolveServer {
+						if len(aSt.ReplacedNames) != 1 || aSt.ReplacedNames[0].Name != "Shop 1" {
+							t.Fatalf("%s receiving A ReplacedNames = %+v, want only Shop 1", how, aSt.ReplacedNames)
+						}
+					} else if len(aSt.ReplacedNames) != 0 {
+						t.Fatalf("ResolveServer receiving A ReplacedNames = %+v, want empty", aSt.ReplacedNames)
+					}
+				})
+			})
+		}
+	})
+
+	t.Run("redone-identical-postDue-not-named-as-dropped-on-combine-or-receiver", func(t *testing.T) {
+		r2WithTimeout(t, 90*time.Second, func(ctx context.Context) {
+			devs := reviewCluster(t, ctx, "s1-redo", seedReviewHouseholdWithAutopost(t))
+			a, b := devs[0], devs[1]
+
+			if _, err := a.host.Recurring.PostDue(ctx); err != nil {
+				t.Fatal(err)
+			}
+			a.editNote(ctx, "x00001", "a")
+			a.sync(ctx)
+
+			posted, err := b.host.Recurring.PostDue(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			undone, err := b.host.Kernel.Undo(ctx, posted.Receipt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := b.host.Kernel.Undo(ctx, undone); err != nil {
+				t.Fatal(err)
+			}
+			b.editNote(ctx, "x00001", "b")
+
+			if st := b.sync(ctx); st != settings.SyncConflict {
+				t.Fatalf("expected conflict on B, got %s", st)
+			}
+			c, err := b.syncer.Conflict(ctx)
+			b.must("conflict B", err)
+			if len(c.CombineDrops) != 1 || c.CombineDrops[0].Name != "Shop 1" {
+				t.Fatalf("CombineDrops = %+v, want only Shop 1 (redone PostDue is not lost)", c.CombineDrops)
+			}
+			if err := b.combine(ctx); err != nil {
+				t.Fatalf("combine B: %v", err)
+			}
+			bSt, err := b.syncer.SyncStatus(ctx)
+			b.must("status B", err)
+			if bSt.Settled == nil || len(bSt.Settled.Dropped) != 1 || bSt.Settled.Dropped[0].Name != "Shop 1" {
+				t.Fatalf("Settled.Dropped = %+v, want only Shop 1", bSt.Settled)
+			}
+			a.sync(ctx)
+			aSt, err := a.syncer.SyncStatus(ctx)
+			a.must("status A", err)
+			if len(aSt.ReplacedNames) != 1 || aSt.ReplacedNames[0].Name != "Shop 1" {
+				t.Fatalf("receiving A ReplacedNames = %+v, want only Shop 1", aSt.ReplacedNames)
+			}
 		})
 	})
 }

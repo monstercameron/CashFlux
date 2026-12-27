@@ -357,15 +357,15 @@ func summarizeWholePlan(
 			kept++
 		}
 	}
-	undoneLocal, undoneServer, localWinIdx, serverWinIdx := liveWinningIndexes(
+	_, _, localWinIdx, serverWinIdx := liveWinningIndexes(
 		plan.choice, localInfo.coupled, serverInfo.coupled, stale, identicalPairs, localTrans, serverTrans,
 	)
 
 	var dropped []auditlog.Entry
-	classify := func(entries []auditlog.Entry, losing MergePreference, undone map[string]bool, ownTrans map[string]map[RecordKey][2]string, otherWinIdx commandIndex) {
+	classify := func(entries []auditlog.Entry, losing MergePreference, ownTrans map[string]map[RecordKey][2]string, otherWinIdx commandIndex) {
 		for _, e := range entries {
 			if plan.choice[RecordKey{Table: auditLogTable, ID: e.ID}] == losing {
-				if undone[e.ID] && otherWinIdx.hasMatch(e, ownTrans[e.ID]) {
+				if otherWinIdx.hasMatch(e, ownTrans[e.ID]) {
 					continue
 				}
 				dropped = append(dropped, e)
@@ -374,23 +374,21 @@ func summarizeWholePlan(
 			}
 		}
 	}
-	classify(localInfo.coupled, PreferServer, undoneLocal, localTrans, serverWinIdx)
-	classify(localInfo.descriptive, PreferServer, nil, nil, commandIndex{})
-	classify(serverInfo.coupled, PreferLocal, undoneServer, serverTrans, localWinIdx)
-	classify(serverInfo.descriptive, PreferLocal, nil, nil, commandIndex{})
+	classify(localInfo.coupled, PreferServer, localTrans, serverWinIdx)
+	classify(localInfo.descriptive, PreferServer, nil, commandIndex{})
+	classify(serverInfo.coupled, PreferLocal, serverTrans, localWinIdx)
+	classify(serverInfo.descriptive, PreferLocal, nil, commandIndex{})
 	// Stale entries on local (already dropped on the server by another device's choice) are lost
 	// unless keepWhole explicitly brings them back with PreferLocal or an identical live server
-	// command replaces an already-undone stale entry.
+	// command keeps their work in the merged dataset.
 	var staleTrans map[string]map[RecordKey][2]string
 	for _, e := range stale {
 		if plan.choice[RecordKey{Table: auditLogTable, ID: e.ID}] != PreferLocal {
-			if undoneLocal[e.ID] {
-				if staleTrans == nil && entryTouchesSavedList(e) {
-					staleTrans = reconstructSideListTransitions(stale, localDS)
-				}
-				if serverWinIdx.hasMatch(e, staleTrans[e.ID]) {
-					continue
-				}
+			if staleTrans == nil && entryTouchesSavedList(e) {
+				staleTrans = reconstructSideListTransitions(stale, localDS)
+			}
+			if serverWinIdx.hasMatch(e, staleTrans[e.ID]) {
+				continue
 			}
 			dropped = append(dropped, e)
 		}

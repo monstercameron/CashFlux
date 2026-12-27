@@ -218,18 +218,58 @@ func undoneEntryMap(entries []auditlog.Entry) (undone map[string]bool, undoOf ma
 	return undone, undoOf
 }
 
+// netUndoneMap computes which entries are currently undone after accounting for redo chains:
+// an undo entry that was itself undone leaves its target live again.
+func netUndoneMap(entries []auditlog.Entry) (netUndone map[string]bool, liveUndoOf map[string]int) {
+	if len(entries) == 0 {
+		return nil, nil
+	}
+	ordered := make([]int, len(entries))
+	for i := range entries {
+		ordered[i] = i
+	}
+	slices.SortStableFunc(ordered, func(i, j int) int {
+		if entries[i].Later(entries[j]) {
+			return -1
+		}
+		if entries[j].Later(entries[i]) {
+			return 1
+		}
+		return cmp.Compare(entries[j].ID, entries[i].ID)
+	})
+	for _, idx := range ordered {
+		e := entries[idx]
+		if netUndone[e.ID] || len(e.Undoes) == 0 {
+			continue
+		}
+		if netUndone == nil {
+			netUndone = make(map[string]bool)
+		}
+		for _, target := range e.Undoes {
+			netUndone[target] = true
+		}
+		if len(e.Undoes) == 1 {
+			if liveUndoOf == nil {
+				liveUndoOf = make(map[string]int)
+			}
+			liveUndoOf[e.Undoes[0]] = idx
+		}
+	}
+	return netUndone, liveUndoOf
+}
+
 // filterUnmatchedEntries returns candidates from srcAll that do not have an equivalent command in
 // dstAll. A live entry only matches a live entry in dstAll (so a live command replaced by a
-// command+undo is reported as dropped). When strictUndone is true (stale-entry detection), an
-// undone source entry also requires an undone counterpart in dstAll so a pending local Undo never
-// loses its target entry.
+// command+undo is reported as dropped, while a command that was undone and redone counts as live).
+// When strictUndone is true (stale-entry detection), an undone source entry also requires an
+// undone counterpart in dstAll so a pending local Undo never loses its target entry.
 func filterUnmatchedEntries(
 	candidates, srcAll, dstCandidates, dstAll []auditlog.Entry,
 	srcTrans, dstTrans map[string]map[RecordKey][2]string,
 	strictUndone bool,
 ) (unmatched []auditlog.Entry, matchedDstIDs map[string]bool) {
-	undoneSrc, _ := undoneEntryMap(srcAll)
-	undoneDst, undoOfDst := undoneEntryMap(dstAll)
+	undoneSrc, _ := netUndoneMap(srcAll)
+	undoneDst, undoOfDst := netUndoneMap(dstAll)
 	liveDst := dstCandidates
 	var undoneDstOnly []auditlog.Entry
 	if len(undoneDst) > 0 {
@@ -354,8 +394,8 @@ func liveWinningIndexes(
 	if len(stale) > 0 {
 		allLocalDiverged = append(slices.Clone(localCoupled), stale...)
 	}
-	undoneLocal, _ = undoneEntryMap(allLocalDiverged)
-	undoneServer, _ = undoneEntryMap(serverCoupled)
+	undoneLocal, _ = netUndoneMap(allLocalDiverged)
+	undoneServer, _ = netUndoneMap(serverCoupled)
 	var liveLocalWinners, liveServerWinners []auditlog.Entry
 	for _, p := range identicalPairs {
 		if p.undo == nil {

@@ -297,8 +297,8 @@ func excludeAlreadyOnLocal(
 	for _, e := range localPendingEntries {
 		pendingIDs[e.ID] = true
 	}
-	undoneLocal, _ := undoneEntryMap(allLocalEntries)
-	undoneServer, _ := undoneEntryMap(serverEntries)
+	undoneLocal, _ := netUndoneMap(allLocalEntries)
+	undoneServer, _ := netUndoneMap(serverEntries)
 	priorLocalIDs := make(map[string]bool, len(allLocalEntries))
 	var candidates []auditlog.Entry
 	for _, e := range allLocalEntries {
