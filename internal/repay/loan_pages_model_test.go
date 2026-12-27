@@ -151,23 +151,24 @@ func TestTermsMatchTheProvedModel(t *testing.T) {
 			if !workedOut {
 				acct.MinPayment = money.New(recordedPay, cur)
 			}
-			ltPlan, plan, err := repay.LaterPlan(acct, -owed, 0, first, dueDay)
+			next := bills.NextDue(dueDay, first.AddDate(0, 0, 1))
+			ltPlan, plan, err := repay.PassedPlan(acct, -owed, 0, next, dueDay, 1)
 			if err != nil {
-				t.Fatalf("line %d: LaterPlan: %v", idx+1, err)
+				t.Fatalf("line %d: PassedPlan: %v", idx+1, err)
 			}
-			ltSum, sum, err := repay.LaterSummary(acct, -owed, 0, first, dueDay)
+			ltSum, sum, err := repay.PassedSummary(acct, -owed, 0, next, dueDay, 1)
 			if err != nil {
-				t.Fatalf("line %d: LaterSummary: %v", idx+1, err)
+				t.Fatalf("line %d: PassedSummary: %v", idx+1, err)
 			}
 			if ltPlan.Passed != wantPassed || ltSum.Passed != wantPassed {
 				t.Fatalf("line %d: Passed=(%d, %d), want %d", idx+1, ltPlan.Passed, ltSum.Passed, wantPassed)
 			}
 			if len(plan.Rows) != wantMonths || plan.Interest != wantInt || plan.Paid != wantPaid || plan.Clears != wantClears {
-				t.Fatalf("line %d: LaterPlan=(%d %d %d %v), want=(%d %d %d %v)",
+				t.Fatalf("line %d: PassedPlan=(%d %d %d %v), want=(%d %d %d %v)",
 					idx+1, len(plan.Rows), plan.Interest, plan.Paid, plan.Clears, wantMonths, wantInt, wantPaid, wantClears)
 			}
 			if sum.Months != len(plan.Rows) || sum.Interest != plan.Interest || sum.Paid != plan.Paid || sum.Clears != plan.Clears || sum.AtBalance != wantAtBal {
-				t.Fatalf("line %d: LaterSummary=(%d %d %d %v at=%d), want=(%d %d %d %v at=%d)",
+				t.Fatalf("line %d: PassedSummary=(%d %d %d %v at=%d), want=(%d %d %d %v at=%d)",
 					idx+1, sum.Months, sum.Interest, sum.Paid, sum.Clears, sum.AtBalance,
 					len(plan.Rows), plan.Interest, plan.Paid, plan.Clears, wantAtBal)
 			}

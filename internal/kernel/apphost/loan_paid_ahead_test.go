@@ -110,3 +110,20 @@ func TestTheChargeOfTheLenderIsNotOwedAgain(t *testing.T) {
 		t.Errorf("%d of interest was booked in May after the charge of April, and %d was shown", got, shown)
 	}
 }
+
+// With April and May both dealt with, the next payment is June's. Loans had named May's.
+func TestTheNextPaymentIsTheFirstOneThatIsOpen(t *testing.T) {
+	now := utcOn(2026, 3, 3).Add(12 * time.Hour)
+	h := carLoanDueOnThird(t, &now)
+	payCarLoan(t, h, "mar", utcOn(2026, 3, 3))
+	now = utcOn(2026, 3, 30).Add(12 * time.Hour)
+	for _, due := range []time.Time{utcOn(2026, 4, 3), utcOn(2026, 5, 3)} {
+		if _, err := h.Recurring.MarkPaid(t.Context(), "home", due); err != nil {
+			t.Fatal(err)
+		}
+	}
+	next := loanPage(t, h).Loan.Next
+	if !next.Day.Equal(utcOn(2026, 6, 3)) || next.Interest.Amount < 280_00 || next.Interest.Amount > 295_00 {
+		t.Errorf("the next payment is on %s with %v of interest, want June 3 with that of three months", next.Day.Format(time.DateOnly), next.Interest)
+	}
+}

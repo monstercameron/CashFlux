@@ -8,9 +8,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
-	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/payoff"
 )
 
 type paymentShare struct {
@@ -332,36 +330,4 @@ func (p *Payments) paidOnDay(due, day time.Time) bool {
 		named, isNamed := p.names[m.id]
 		return m.pay > 0 && (m.day.Equal(day) && !isNamed || isNamed && named.Equal(due))
 	})
-}
-
-// LaterPlan is Later, also returning the schedule without an extra payment.
-func LaterPlan(account domain.Account, stated, includes int64, first time.Time, day int) (Terms, payoff.Schedule, error) {
-	out, plan, _, err := later(account, stated, includes, first, day, true)
-	return out, plan, err
-}
-
-// LaterSummary is Later, also returning the payoff summary without allocating per-month schedule rows.
-func LaterSummary(account domain.Account, stated, includes int64, first time.Time, day int) (Terms, payoff.Summary, error) {
-	out, _, sum, err := later(account, stated, includes, first, day, false)
-	return out, sum, err
-}
-
-func later(account domain.Account, stated, includes int64, first time.Time, day int, keepRows bool) (Terms, payoff.Schedule, payoff.Summary, error) {
-	now, _, err := OfSummary(account, stated, includes, first, day)
-	if err != nil || now.Owed == 0 {
-		return now, payoff.Schedule{}, payoff.Summary{}, err
-	}
-	passed, err := Interest(now.Owed, now.APR, 1)
-	if err != nil {
-		return Terms{}, payoff.Schedule{}, payoff.Summary{}, err
-	}
-	next, _ := Next(domain.Account{DueDayOfMonth: day}, first)
-	return with(account, stated, includes, next, day, passed, keepRows)
-}
-
-// Later returns the terms of a debt whose payment on first was made already: they begin a month later, and
-// the interest of the month between is owed on top. The arguments are those of Of.
-func Later(account domain.Account, stated, includes int64, first time.Time, day int) (Terms, error) {
-	out, _, err := LaterSummary(account, stated, includes, first, day)
-	return out, err
 }

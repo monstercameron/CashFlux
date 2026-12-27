@@ -69,12 +69,15 @@ func (d *Debts) plan(account domain.Account, known bool) (PlannedDebt, error) {
 	if known {
 		var err error
 		if debt.Terms, err = d.Terms(account); err == nil && account.DueDayOfMonth > 0 {
-			// A payment before its day that was made in the same month was charged for that month already. After one
-			// in an earlier month the plan still begins with the month that was paid, and charges it.
+			// A month that was paid before it began is charged later, so the plan begins with it and what was paid for
+			// it. One that was paid in the month itself is charged already, and the plan begins with the one after. So it does
+			// when more than one was paid ahead: they are charged together with the next payment, as they are booked.
 			var next coming
-			if next, err = d.coming(account); err == nil && next.paid {
-				var before int
-				if before, _, err = d.paidAhead(account, next.first); err == nil && next.months <= before {
+			if next, err = d.coming(account); err == nil && next.done {
+				if next.months > 0 && next.before == 0 {
+					stated, _ := d.Stated(account)
+					debt.Terms, _, err = repay.PassedSummary(d.asPaid(account), stated, Includes(account), next.last, next.day, 0)
+				} else {
 					debt.Terms, err = d.Coming(account)
 				}
 			}

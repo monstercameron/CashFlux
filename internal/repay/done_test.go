@@ -255,11 +255,11 @@ func TestTheRestOfAPayment(t *testing.T) {
 }
 
 // A loan of $1,200.00 at 12% whose payment was made early costs the interest of that month all the same.
-func TestLater(t *testing.T) {
+func TestAMonthThatIsPaidAlreadyIsChargedLater(t *testing.T) {
 	apr := 12.0
 	first := time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)
 	account := domain.Account{ID: "a", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD", InterestRateAPR: &apr, MinPayment: money.New(400_00, "USD")}
-	terms, err := Later(account, -1200_00, 0, first, 31)
+	terms, _, err := PassedSummary(account, -1200_00, 0, bills.NextDue(31, first.AddDate(0, 0, 1)), 31, 1)
 	if err != nil || terms.Owed != 1200_00 || terms.Passed != 12_00 || !terms.First.Equal(first.AddDate(0, 0, 31)) {
 		t.Fatalf("%+v, %v", terms, err)
 	}
@@ -277,7 +277,7 @@ func TestLater(t *testing.T) {
 	if principal != 1200_00 || interest != plan.Interest || plan.Paid != principal+interest {
 		t.Errorf("%d and %d, but %d and %d in all", principal, interest, plan.Interest, plan.Paid)
 	}
-	if none, err := Later(account, 0, 0, first, 31); err != nil || none.Standing != PaidOff {
+	if none, _, err := PassedSummary(account, 0, 0, first, 31, 1); err != nil || none.Standing != PaidOff {
 		t.Errorf("%+v, %v", none, err)
 	}
 }

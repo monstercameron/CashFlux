@@ -63,9 +63,6 @@ func (d *Debts) ComingPlan(account domain.Account) (repay.Terms, payoff.Schedule
 		return d.TermsPlan(account)
 	}
 	stated, _ := d.Stated(account)
-	if !c.paid {
-		return repay.LaterPlan(d.asPaid(account), stated, Includes(account), c.first, c.day)
-	}
 	return repay.PassedPlan(d.asPaid(account), stated, Includes(account), c.open, c.day, c.months)
 }
 
@@ -79,48 +76,64 @@ func (d *Debts) ComingSummary(account domain.Account) (repay.Terms, payoff.Summa
 		return d.TermsSummary(account)
 	}
 	stated, _ := d.Stated(account)
-	if !c.paid {
-		return repay.LaterSummary(d.asPaid(account), stated, Includes(account), c.first, c.day)
-	}
 	return repay.PassedSummary(d.asPaid(account), stated, Includes(account), c.open, c.day, c.months)
 }
 
 // coming says from which payment on a debt is paid.
 type coming struct {
-	// first is the next payment day, and day the day of the month to count the others from.
-	first time.Time
-	day   int
-	// done says that nothing is left to pay for first. The other fields are only filled in then.
+	// day is the day of the month to count the payment days from.
+	day int
+	// done says that nothing is left to pay for the next payment day. The other fields are only filled in then.
 	done bool
-	// open is the payment day after first.
+	// open is the first payment day for which something is left to pay.
 	open time.Time
-	// paid says that first was paid with payments on the loan itself. Their interest is booked with them, and
-	// months is how many months before open have to be charged with the payment of open. Without such a payment,
-	// as for one that somebody only marked and for a card, that is the month of first.
-	paid   bool
+	// months is how many months before open have to be charged with its payment. Interest is booked with payments
+	// on the loan itself, so a month that was paid in time or in its own month has none. One that somebody only marked,
+	// and one of a card, is charged as if it were paid on its day.
 	months int
+	// last is the payment day before open, and before how many months before that one have to be charged.
+	last   time.Time
+	before int
 }
+
+// farAhead is how many payment days may be done before their day; after that many the next one is taken as open.
+const farAhead = 120
 
 func (d *Debts) coming(account domain.Account) (coming, error) {
 	out := coming{}
 	var err error
-	if out.first, out.day, err = d.next(account); err != nil || account.DueDayOfMonth <= 0 {
-		return out, err
-	}
-	if out.done, err = d.Done(account, out.first); err != nil || !out.done {
-		return out, err
-	}
-	out.open = bills.NextDue(out.day, out.first.AddDate(0, 0, 1))
-	if out.months, out.paid, err = d.paidAhead(account, out.open); err != nil || !out.paid {
+	if out.open, out.day, err = d.next(account); err != nil || account.DueDayOfMonth <= 0 {
 		return out, err
 	}
 	payments, err := d.Payments(account)
 	if err != nil {
 		return out, err
 	}
-	given, err := payments.PaidFor(out.first)
-	out.paid = given.IsPositive()
-	return out, err
+	if out.months, _, err = d.paidAhead(account, out.open); err != nil {
+		return out, err
+	}
+	marked := 0 // the months of payment days that were done without a payment on the loan
+	for range farAhead {
+		done, err := d.Done(account, out.open)
+		if err != nil || !done {
+			return out, err
+		}
+		given, err := payments.PaidFor(out.open)
+		if err != nil {
+			return out, err
+		}
+		out.done, out.last, out.before = true, out.open, out.months
+		out.open = bills.NextDue(out.day, out.open.AddDate(0, 0, 1))
+		ahead, booked, err := d.paidAhead(account, out.open)
+		if err != nil {
+			return out, err
+		}
+		if !booked || !given.IsPositive() {
+			marked++
+		}
+		out.months = ahead + marked
+	}
+	return out, nil
 }
 
 // paidAhead is how many months before the one of a due date had their payment in an earlier month and still
