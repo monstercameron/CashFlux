@@ -73,17 +73,16 @@ func match(tx *kernel.Tx) error {
 	if err != nil || len(open) == 0 {
 		return err
 	}
-	transactions, err := kernel.List(tx, kernel.Transactions)
-	if err != nil {
-		return err
-	}
 	from, to := reach(open)
 	var payments []billmatch.Txn
-	for _, t := range transactions {
+	if err := kernel.Each(tx, kernel.Transactions, func(t domain.Transaction) error {
 		if canPay(t) && !t.Date.Before(from) && !t.Date.After(to) {
 			payments = append(payments, billmatch.Txn{ID: t.ID, Date: t.Date, Payee: names.Resolve(cmp.Or(t.Payee, t.Desc)),
 				CategoryID: t.CategoryID, AmountMinor: t.Amount.Amount, Currency: t.Amount.Currency})
 		}
+		return nil
+	}); err != nil {
+		return err
 	}
 	for _, m := range billmatch.AutoMatches(open, payments, known.Matched) {
 		if err := kernel.Put(tx, kernel.TxnLinks, matched(m.RecurringID, m.DueDate, m.TxnID, tx.Now())); err != nil {

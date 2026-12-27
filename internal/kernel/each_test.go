@@ -4,6 +4,10 @@ package kernel_test
 
 import (
 	"errors"
+	"fmt"
+	"math/rand/v2"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -96,5 +100,102 @@ func TestEachProtectsCacheAndSeesStagedChanges(t *testing.T) {
 	}
 	if got := strings.Join(seen, ","); got != "t1,t3" {
 		t.Fatalf("staged ids = %q, want t1,t3", got)
+	}
+}
+
+// TestStagedRecordsAreMerged compares what a command reads after random changes with the plain way to work
+// it out, and counts what one saved payment costs while a household has thousands of them.
+func TestStagedRecordsAreMerged(t *testing.T) {
+	payment := func(id string, amount int64) domain.Transaction {
+		return domain.Transaction{ID: id, AccountID: "chk", Date: time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC), Payee: "Shop", Amount: money.New(amount, "USD")}
+	}
+	random := rand.New(rand.NewPCG(7, 11))
+	for round := range 60 {
+		f := kerneltest.New(t)
+		kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "chk", Name: "Checking", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD"})
+		want := map[string]int64{}
+		var first []domain.Transaction
+		for range random.IntN(12) {
+			id := fmt.Sprint("t", random.IntN(20))
+			if _, there := want[id]; !there {
+				want[id] = -100
+				first = append(first, payment(id, -100))
+			}
+		}
+		kerneltest.Seed(t, f, kernel.Transactions, first...)
+		_, err := f.Kernel.Do(t.Context(), kernel.Command{Name: "test.merge", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+			for step := range random.IntN(15) {
+				id := fmt.Sprint("t", random.IntN(24))
+				_, there := want[id]
+				if there && random.IntN(2) == 0 {
+					if _, err := kernel.Delete(tx, kernel.Transactions, id); err != nil {
+						return err
+					}
+					delete(want, id)
+					continue
+				}
+				if err := kernel.Put(tx, kernel.Transactions, payment(id, int64(-1000-step))); err != nil {
+					return err
+				}
+				want[id] = int64(-1000 - step)
+			}
+			list, err := kernel.List(tx, kernel.Transactions)
+			if err != nil {
+				return err
+			}
+			var visited []domain.Transaction
+			if err := kernel.Each(tx, kernel.Transactions, func(v domain.Transaction) error { visited = append(visited, v); return nil }); err != nil {
+				return err
+			}
+			for name, got := range map[string][]domain.Transaction{"List": list, "Each": visited} {
+				if len(got) != len(want) || !slices.IsSortedFunc(got, func(a, b domain.Transaction) int { return strings.Compare(a.ID, b.ID) }) {
+					t.Fatalf("round %d: %s has %d records or another order, want %d", round, name, len(got), len(want))
+				}
+				for _, v := range got {
+					if amount, there := want[v.ID]; !there || v.Amount.Amount != amount {
+						t.Fatalf("round %d: %s has %s with %d, want %d (there: %t)", round, name, v.ID, v.Amount.Amount, amount, there)
+					}
+				}
+			}
+			return nil
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	f := kerneltest.New(t, func(c *kernel.Config) { c.VerifyReads = false })
+	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "chk", Name: "Checking", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD"})
+	many := make([]domain.Transaction, 3000)
+	for i := range many {
+		many[i] = payment(fmt.Sprintf("t%05d", i), -100)
+	}
+	kerneltest.Seed(t, f, kernel.Transactions, many...)
+	var spent uint64
+	_, err := f.Kernel.Do(t.Context(), kernel.Command{Name: "test.merge", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		if err := kernel.Put(tx, kernel.Transactions, payment("t01500x", -5)); err != nil {
+			return err
+		}
+		visited := 0
+		visit := func(domain.Transaction) error { visited++; return nil }
+		if err := kernel.Each(tx, kernel.Transactions, visit); err != nil { // decodes the table
+			return err
+		}
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		if err := kernel.Each(tx, kernel.Transactions, visit); err != nil {
+			return err
+		}
+		runtime.ReadMemStats(&after)
+		if spent = after.TotalAlloc - before.TotalAlloc; visited != 2*3001 {
+			t.Errorf("visited %d records, want %d", visited, 2*3001)
+		}
+		return nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spent > 64<<10 {
+		t.Errorf("one staged payment made a walk over 3,000 take %d KB, want under 64", spent>>10)
 	}
 }

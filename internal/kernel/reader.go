@@ -93,60 +93,80 @@ func List[T any](r Reader, c Collection[T]) ([]T, error) {
 	if len(changes) == 0 {
 		return slices.Clone(values), nil
 	}
-	overlay := make(map[string]T, len(changes))
-	gone := make(map[string]bool)
-	for _, s := range changes {
-		if s.after == nil {
-			gone[s.id] = true
-			continue
-		}
-		value, err := decodeWith(c, s.id, s.after)
-		if err != nil {
-			return nil, err
-		}
-		overlay[s.id] = value
+	out := make([]T, 0, len(values)+len(changes))
+	err = eachWithStaged(c, data.ids, values, changes, func(value T) error {
+		out = append(out, value)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
-	out := make([]T, 0, len(values)+len(overlay))
-	for i, id := range data.ids {
-		if gone[id] {
-			continue
-		}
-		if value, ok := overlay[id]; ok {
-			out = append(out, value)
-			delete(overlay, id)
-			continue
-		}
-		out = append(out, values[i])
-	}
-	if len(overlay) == 0 {
-		return out, nil
-	}
-	for _, id := range slices.Sorted(maps.Keys(overlay)) {
-		out = append(out, overlay[id])
-	}
-	slices.SortStableFunc(out, func(a, b T) int { return strings.Compare(c.id(a), c.id(b)) })
 	return out, nil
 }
 
-// Each visits every record of a collection in id order without cloning the cached
-// slice when there are no staged changes. Callers must not mutate reference fields
-// inside the visited values.
-func Each[T any](r Reader, c Collection[T], fn func(T) error) error {
-	if len(r.stagedIn(c.table)) == 0 {
-		_, values, err := decodedTable(r, c)
-		if err != nil {
+// eachWithStaged visits the records as they are with what a command has staged. Both are in the order of
+// their ids, so they are walked side by side: a command that stages one payment does not copy or sort all
+// others for it.
+func eachWithStaged[T any](c Collection[T], ids []string, values []T, changes []*staged, fn func(T) error) error {
+	type change struct {
+		id    string
+		value T
+		gone  bool
+	}
+	latest := make([]change, len(changes))
+	for i, s := range changes {
+		latest[i] = change{id: s.id, gone: s.after == nil}
+		if s.after == nil {
+			continue
+		}
+		var err error
+		if latest[i].value, err = decodeWith(c, s.id, s.after); err != nil {
 			return err
 		}
-		for i := range values {
-			if err := fn(values[i]); err != nil {
+	}
+	slices.SortFunc(latest, func(a, b change) int { return strings.Compare(a.id, b.id) })
+	visit := func(next *change) error {
+		if next.gone {
+			return nil
+		}
+		return fn(next.value)
+	}
+	at := 0
+	for i, id := range ids {
+		for ; at < len(latest) && latest[at].id < id; at++ {
+			if err := visit(&latest[at]); err != nil {
 				return err
 			}
 		}
-		return nil
+		if at < len(latest) && latest[at].id == id {
+			if err := visit(&latest[at]); err != nil {
+				return err
+			}
+			at++
+			continue
+		}
+		if err := fn(values[i]); err != nil {
+			return err
+		}
 	}
-	values, err := List(r, c)
+	for ; at < len(latest); at++ {
+		if err := visit(&latest[at]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Each visits every record of a collection in id order without cloning the cached
+// slice. In a command it sees what was staged before it began. Callers must not mutate
+// reference fields inside the visited values.
+func Each[T any](r Reader, c Collection[T], fn func(T) error) error {
+	data, values, err := decodedTable(r, c)
 	if err != nil {
 		return err
+	}
+	if changes := r.stagedIn(c.table); len(changes) > 0 {
+		return eachWithStaged(c, data.ids, values, changes, fn)
 	}
 	for i := range values {
 		if err := fn(values[i]); err != nil {
