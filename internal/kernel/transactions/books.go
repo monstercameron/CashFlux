@@ -145,11 +145,19 @@ func (b *books) eachTxn(fn func(domain.Transaction) error) error {
 func (b *books) counterOf() (counted.Counter, error) {
 	if !b.hasCounter {
 		c, err := kernel.Cached(b.r, "transactions.counter", "", counterDeps, cloneCounter, func() (counted.Counter, error) {
-			all, err := b.txns()
+			all, err := kernel.List(b.r, kernel.Transactions)
 			if err != nil {
 				return counted.Counter{}, err
 			}
-			return counted.New(all, b.links, b.rates), nil
+			links, err := kernel.List(b.r, kernel.TxnLinks)
+			if err != nil {
+				return counted.Counter{}, err
+			}
+			settings, err := kernel.Settings(b.r)
+			if err != nil {
+				return counted.Counter{}, err
+			}
+			return counted.New(all, links, kernelread.Rates(settings)), nil
 		})
 		if err != nil {
 			return counted.Counter{}, err
@@ -163,10 +171,10 @@ func (b *books) counterOf() (counted.Counter, error) {
 func (b *books) otherSideID(id string) (string, bool) {
 	if b.other == nil {
 		found, err := kernel.Cached(b.r, "transactions.sides", "", sidesDeps, maps.Clone[map[string]string], func() (map[string]string, error) {
-			return b.linkedSides()
+			return linkedSidesFrom(b.r)
 		})
 		if err != nil {
-			found, _ = b.linkedSides()
+			found, _ = linkedSidesFrom(b.r)
 		}
 		b.other = found
 	}
@@ -197,16 +205,22 @@ func (b *books) transferSides() (transferpair.Sides, error) {
 	return sides, nil
 }
 
-// linkedSides says for each side of a transfer which one is the other.
-func (b *books) linkedSides() (map[string]string, error) {
-	all, err := b.txns()
+// linkedSidesFrom says for each side of a transfer which one is the other, reading every
+// dependency directly from r so watched cache builds observe all tables they rely on.
+func linkedSidesFrom(r kernel.Reader) (map[string]string, error) {
+	all, err := kernel.List(r, kernel.Transactions)
 	if err != nil {
 		return nil, err
 	}
-	sides, err := b.transferSides()
+	accounts, err := kernel.List(r, kernel.Accounts)
 	if err != nil {
 		return nil, err
 	}
+	settings, err := kernel.Settings(r)
+	if err != nil {
+		return nil, err
+	}
+	sides := transferpair.NewSides(all, kernelread.Rates(settings), accounts...)
 	out := map[string]string{}
 	for i := range all {
 		if !all[i].IsTransfer() {

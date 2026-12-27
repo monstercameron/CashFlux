@@ -112,8 +112,8 @@ func assertScanParityAndDeps(t *testing.T, f *kerneltest.Fixture, when string) [
 		if err != nil {
 			t.Fatalf("%s (pass %d): %v", when, pass, err)
 		}
-		if len(calls) != 1 {
-			t.Fatalf("%s (pass %d): got %d cached calls, want 1", when, pass, len(calls))
+		if len(calls) != 1 || calls[0].Name != "tasks.suggestScan" {
+			t.Fatalf("%s (pass %d): got cached calls %+v, want 1 tasks.suggestScan", when, pass, calls)
 		}
 		if len(calls[0].Missing) > 0 {
 			t.Fatalf("%s: undeclared deps %v", when, calls[0].Missing)

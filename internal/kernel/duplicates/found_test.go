@@ -32,10 +32,17 @@ func keptAsFound(t *testing.T, f *kerneltest.Fixture, when string) []dedupe.Copi
 		if len(calls) == 0 {
 			t.Fatalf("%s: nothing was asked of the cache", when)
 		}
+		seenCopies := false
 		for _, call := range calls {
+			if call.Name == "duplicates.copies" {
+				seenCopies = true
+			}
 			if len(call.Missing) > 0 {
 				t.Errorf("%s: %s reads %v without saying so", when, call.Name, call.Missing)
 			}
+		}
+		if !seenCopies {
+			t.Fatalf("%s: duplicates.copies was not checked: %+v", when, calls)
 		}
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("%s: kept are %d groups, found %d, or they differ", when, len(got), len(want))

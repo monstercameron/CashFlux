@@ -9,6 +9,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/counted"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -32,7 +33,28 @@ func (b *books) calendar(view View) (Calendar, error) {
 	if !f.filtered() && len(chosen) == 0 {
 		key := month.from.Format(time.DateOnly) + "|" + b.today.Format(time.DateOnly)
 		return kernel.Cached(b.r, "transactions.calendar", key, calendarDeps, cloneCalendar, func() (Calendar, error) {
-			return b.calendarMonth(f, month)
+			settings, err := kernel.Settings(b.r)
+			if err != nil {
+				return Calendar{}, err
+			}
+			accounts, err := kernel.List(b.r, kernel.Accounts)
+			if err != nil {
+				return Calendar{}, err
+			}
+			links, err := kernel.List(b.r, kernel.TxnLinks)
+			if err != nil {
+				return Calendar{}, err
+			}
+			own := &books{
+				r: b.r, now: b.now, today: b.today, rates: kernelread.Rates(settings),
+				accounts: accounts, account: index(accounts, func(a domain.Account) string { return a.ID }),
+				links: links, entries: map[string]counted.Entry{},
+			}
+			cf, err := own.filterOf(view)
+			if err != nil {
+				return Calendar{}, err
+			}
+			return own.calendarMonth(cf, month)
 		})
 	}
 	out, err := b.calendarMonth(f, month)

@@ -3,6 +3,7 @@
 package transactions
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -77,9 +78,11 @@ func TestTransactionsCachedDeps(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CheckCachedDeps failed: %v (calls=%+v)", err, calls)
 	}
-	seen := make(map[string]bool)
+	seen := make(map[string]kernel.CheckedCall)
 	for _, c := range calls {
-		seen[c.Name] = true
+		if !c.Hit {
+			seen[c.Name] = c
+		}
 		if len(c.Missing) > 0 {
 			t.Errorf("%s missing declared deps %v (read=%v declared=%v)", c.Name, c.Missing, c.Read, c.Declared)
 		}
@@ -96,9 +99,68 @@ func TestTransactionsCachedDeps(t *testing.T) {
 		"transactions.choices",
 		"transactions.calendar",
 	} {
-		if !seen[name] {
-			t.Errorf("expected CheckCachedDeps to exercise %q, saw %v", name, seen)
+		if _, ok := seen[name]; !ok {
+			t.Errorf("expected cold CheckCachedDeps build for %q, saw %v", name, seen)
 		}
+	}
+	// Every kept answer that relies on TxnLinks must read it inside its watched build so losing
+	// kernel.TxnLinks from its dep list fails CheckCachedDeps (R7-specialist-10-5).
+	for _, name := range []string{
+		"transactions.counter",
+		"transactions.twice",
+		"transactions.waiting",
+		"transactions.calendar",
+	} {
+		if !slices.Contains(seen[name].Read, kernel.TxnLinks.Table()) {
+			t.Errorf("%s did not read %q inside watched build (read=%v)", name, kernel.TxnLinks.Table(), seen[name].Read)
+		}
+	}
+}
+
+// Regression test for R7-specialist-10-5: linking a $40 refund to a $100 purchase invalidates
+// the cached Page and Calendar answers immediately so they show spent 60.00, in 0.00.
+func TestRefundLinkInvalidatesCalendarAndPage(t *testing.T) {
+	ctx := t.Context()
+	f := kerneltest.New(t)
+	f.Clock.Set(time.Date(2026, time.April, 15, 12, 0, 0, 0, time.UTC))
+	api := New(f.Kernel)
+	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD"})
+	kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: "food", Name: "Food", Kind: domain.KindExpense})
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{ID: "buy", AccountID: "chk", CategoryID: "food", Payee: "Coat", Date: time.Date(2026, 4, 3, 0, 0, 0, 0, time.UTC), Amount: money.New(-10000, "USD")},
+		domain.Transaction{ID: "back", AccountID: "chk", CategoryID: "food", Payee: "Coat", Date: time.Date(2026, 4, 9, 0, 0, 0, 0, time.UTC), Amount: money.New(4000, "USD")},
+	)
+	view := View{Time: Time{Kind: ThisMonth}}
+	calBefore, err := api.Calendar(ctx, view)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(calBefore.Days) != 2 || calBefore.Days[0].Spent.Amount.Amount != 10000 || calBefore.Days[1].In.Amount.Amount != 4000 {
+		t.Fatalf("before link calendar = %+v", calBefore.Days)
+	}
+	if _, err := api.Page(ctx, view); err != nil {
+		t.Fatal(err)
+	}
+	backRefs, err := api.Refs(ctx, []string{"back"})
+	if err != nil || len(backRefs) != 1 {
+		t.Fatalf("refs = %+v, err=%v", backRefs, err)
+	}
+	if _, err := api.Link(ctx, Link{Transaction: backRefs[0], Kind: LinkRefund, RecordID: "buy"}); err != nil {
+		t.Fatal(err)
+	}
+	calAfter, err := api.Calendar(ctx, view)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(calAfter.Days) != 2 || calAfter.Days[0].Spent.Amount.Amount != 6000 || calAfter.Days[1].In.Amount.Amount != 0 {
+		t.Fatalf("after refund link calendar stayed stale: %+v", calAfter.Days)
+	}
+	pageAfter, err := api.Page(ctx, view)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pageAfter.Answer.Spent.Amount.Amount != 6000 || pageAfter.Answer.In.Amount.Amount != 0 {
+		t.Fatalf("after refund link page answer stayed stale: spent=%v in=%v", pageAfter.Answer.Spent, pageAfter.Answer.In)
 	}
 }
 

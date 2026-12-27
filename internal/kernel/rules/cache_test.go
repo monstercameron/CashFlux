@@ -54,7 +54,7 @@ func TestTryPastCacheDepsInvalidationAndParity(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CheckCachedDeps miss: %v", err)
 	}
-	if len(calls) != 1 || calls[0].Hit || len(calls[0].Missing) != 0 {
+	if len(calls) != 1 || calls[0].Name != "rules.tryPast" || calls[0].Hit || len(calls[0].Missing) != 0 {
 		t.Fatalf("unexpected miss calls: %+v", calls)
 	}
 	// Plain, refund, and archived-EUR match; split, transfer, and 2-year-old are excluded.

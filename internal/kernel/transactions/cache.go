@@ -25,7 +25,7 @@ var (
 		kernel.Recurring.Table(), kernel.PayeeAliases.Table(), kernel.SettingsTable, kernel.Values.Table(),
 	}
 	paidDeps = []string{
-		kernel.Transactions.Table(), kernel.Accounts.Table(), kernel.PayeeAliases.Table(), kernel.SettingsTable,
+		kernel.Transactions.Table(), kernel.PayeeAliases.Table(),
 	}
 	habitsDeps = []string{
 		kernel.Transactions.Table(), kernel.Categories.Table(), kernel.PayeeAliases.Table(),
@@ -35,8 +35,8 @@ var (
 	}
 	waitingDeps = []string{
 		kernel.Transactions.Table(), kernel.Accounts.Table(), kernel.Categories.Table(),
-		kernel.Members.Table(), kernel.DebtPayments.Table(), kernel.TxnLinks.Table(), kernel.PayeeAliases.Table(),
-		kernel.Rules.Table(), kernel.Recurring.Table(), kernel.SettingsTable,
+		kernel.Members.Table(), kernel.TxnLinks.Table(), kernel.PayeeAliases.Table(),
+		kernel.Rules.Table(), kernel.SettingsTable,
 		kernel.SettingValues.Table(), kernel.Values.Table(),
 	}
 	calendarDeps = []string{

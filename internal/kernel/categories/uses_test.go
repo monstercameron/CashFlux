@@ -65,10 +65,17 @@ func TestKeptUsesAreTheFoundOnes(t *testing.T) {
 			if len(calls) == 0 {
 				t.Fatalf("%s: nothing was asked of the cache", when)
 			}
+			seenUses := false
 			for _, call := range calls {
+				if call.Name == "categories.uses" {
+					seenUses = true
+				}
 				if len(call.Missing) > 0 {
 					t.Errorf("%s: %s reads %v without saying so", when, call.Name, call.Missing)
 				}
+			}
+			if !seenUses {
+				t.Fatalf("%s: categories.uses was not checked: %+v", when, calls)
 			}
 			if !reflect.DeepEqual(got, want) {
 				t.Fatalf("%s: kept is %v, found %v", when, got, want)

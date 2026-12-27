@@ -48,9 +48,16 @@ func TestDebtCacheDepsAndInvalidation(t *testing.T) {
 	if len(calls) < 2 {
 		t.Fatalf("expected snapshot + pageBase calls, got %+v", calls)
 	}
+	seen := map[string]bool{}
 	for _, c := range calls {
+		seen[c.Name] = true
 		if len(c.Missing) != 0 {
 			t.Fatalf("undeclared deps on %s: %v", c.Name, c.Missing)
+		}
+	}
+	for _, want := range []string{"debt.snapshot", "debt.pageBase"} {
+		if !seen[want] {
+			t.Fatalf("missing CheckCachedDeps call for %s: %+v", want, calls)
 		}
 	}
 

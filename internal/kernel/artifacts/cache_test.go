@@ -52,7 +52,7 @@ func TestFileUsesCacheDepsInvalidationAndVisibility(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CheckCachedDeps miss: %v", err)
 	}
-	if len(calls) != 1 || calls[0].Hit || len(calls[0].Missing) != 0 {
+	if len(calls) != 1 || calls[0].Name != "artifacts.fileUses" || calls[0].Hit || len(calls[0].Missing) != 0 {
 		t.Fatalf("unexpected miss calls: %+v", calls)
 	}
 	if len(first["f-1"]) != 2 {

@@ -397,11 +397,15 @@ func (f *filter) concerns(hits []hit, views []SavedView) ([]Concern, error) {
 		}
 		if len(b.asides) == 0 {
 			waiting, err = kernel.Cached(b.r, "transactions.waiting", b.today.Format(time.DateOnly), waitingDeps, cloneConcern, func() (Concern, error) {
-				review, err := b.filterOf(View{Time: Time{Kind: AllDays}})
+				own, err := readBooks(b.r, b.now)
 				if err != nil {
 					return Concern{}, err
 				}
-				return b.whyWaiting(review)
+				review, err := own.filterOf(View{Time: Time{Kind: AllDays}})
+				if err != nil {
+					return Concern{}, err
+				}
+				return own.whyWaiting(review)
 			})
 			if err != nil {
 				return nil, err
@@ -486,10 +490,14 @@ func (b *books) choices() (Choices, error) {
 }
 
 func (b *books) choicesUncached() (Choices, error) {
+	own, err := readChoiceBooks(b.r, b.now, b.today)
+	if err != nil {
+		return Choices{}, err
+	}
 	var out Choices
 	used, banks, kinds := map[string]bool{}, map[string]bool{}, map[domain.AccountType]bool{}
 	categories, sources, writtenTags := map[string]bool{}, map[domain.TxnSource]bool{}, map[string]string{}
-	if err := b.eachTxn(func(t domain.Transaction) error {
+	if err := kernel.Each(b.r, kernel.Transactions, func(t domain.Transaction) error {
 		used[t.AccountID] = true
 		for _, line := range t.Splits {
 			categories[line.CategoryID] = true
@@ -511,18 +519,18 @@ func (b *books) choicesUncached() (Choices, error) {
 	}); err != nil {
 		return Choices{}, err
 	}
-	for _, a := range b.accounts {
+	for _, a := range own.accounts {
 		if used[a.ID] {
 			out.Accounts = append(out.Accounts, Choice{a.ID, a.Name})
 			banks[a.InstitutionID], kinds[a.Type] = true, true
 		}
 	}
-	for _, c := range b.categories { // a parent is offered for what is in its sub-categories
+	for _, c := range own.categories { // a parent is offered for what is in its sub-categories
 		if categories[c.ID] && c.ParentID != "" {
 			categories[c.ParentID] = true
 		}
 	}
-	out.Categories = slices.DeleteFunc(b.tree(), func(c Choice) bool { return !categories[c.ID] })
+	out.Categories = slices.DeleteFunc(own.tree(), func(c Choice) bool { return !categories[c.ID] })
 	var tags []string
 	if len(writtenTags) > 0 {
 		tags = make([]string, 0, len(writtenTags))
@@ -530,7 +538,7 @@ func (b *books) choicesUncached() (Choices, error) {
 			tags = append(tags, writtenTags[key])
 		}
 	}
-	out.Members, out.Tags = b.memberChoices(), tags
+	out.Members, out.Tags = own.memberChoices(), tags
 	out.Kinds, out.Sources = slices.Sorted(maps.Keys(kinds)), slices.Sorted(maps.Keys(sources))
 	institutions, err := kernel.List(b.r, kernel.Institutions)
 	if err != nil {
@@ -548,8 +556,29 @@ func (b *books) choicesUncached() (Choices, error) {
 	for _, budget := range byName(budgets, func(v domain.Budget) (string, string) { return v.Name, v.ID }) {
 		out.Budgets = append(out.Budgets, Choice{budget.ID, budget.Name})
 	}
-	out.Events, err = b.events()
+	out.Events, err = own.events()
 	return out, err
+}
+
+func readChoiceBooks(r kernel.Reader, now, today time.Time) (*books, error) {
+	accounts, err := kernel.List(r, kernel.Accounts)
+	if err != nil {
+		return nil, err
+	}
+	categories, err := kernel.List(r, kernel.Categories)
+	if err != nil {
+		return nil, err
+	}
+	members, err := kernel.List(r, kernel.Members)
+	if err != nil {
+		return nil, err
+	}
+	return &books{
+		r: r, now: now, today: today,
+		accounts:   byName(accounts, func(a domain.Account) (string, string) { return a.Name, a.ID }),
+		categories: categories,
+		members:    byName(members, func(m domain.Member) (string, string) { return m.Name, m.ID }),
+	}, nil
 }
 
 func (b *books) events() ([]Choice, error) {

@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/caticon"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/payeealias"
 )
 
 // row describes a hit in a list. In the list of one account a transfer has a sign, because there it
@@ -178,13 +179,29 @@ func (b *books) mark(out *Row, h hit, f *filter) error {
 func (b *books) twice() (int, error) {
 	if b.double == nil {
 		got, err := kernel.Cached(b.r, "transactions.twice", "", twiceDeps, cloneTwice, func() (twiceCached, error) {
-			all, err := b.txns()
+			all, err := kernel.List(b.r, kernel.Transactions)
+			if err != nil {
+				return twiceCached{}, err
+			}
+			accounts, err := kernel.List(b.r, kernel.Accounts)
+			if err != nil {
+				return twiceCached{}, err
+			}
+			links, err := kernel.List(b.r, kernel.TxnLinks)
+			if err != nil {
+				return twiceCached{}, err
+			}
+			aliases, err := kernel.List(b.r, kernel.PayeeAliases)
+			if err != nil {
+				return twiceCached{}, err
+			}
+			settings, err := kernel.Settings(b.r)
 			if err != nil {
 				return twiceCached{}, err
 			}
 			copies, err := kernelread.CopiesWith(b.r, dedupe.Books{
-				Transactions: all, Accounts: b.accounts, Links: b.links,
-				Rates: b.rates, Name: b.names.Resolve,
+				Transactions: all, Accounts: accounts, Links: links,
+				Rates: kernelread.Rates(settings), Name: payeealias.NewResolver(aliases).Resolve,
 			})
 			if err != nil {
 				return twiceCached{}, err
@@ -226,11 +243,16 @@ const enoughPayments = 3
 func (b *books) spentAt(shop, currency, except string) []int64 {
 	if b.paid == nil {
 		paid, err := kernel.Cached(b.r, "transactions.paid", b.today.Format(time.DateOnly), paidDeps, nil, func() (paidLookup, error) {
+			aliases, err := kernel.List(b.r, kernel.PayeeAliases)
+			if err != nil {
+				return nil, err
+			}
+			own := &books{r: b.r, now: b.now, today: b.today, names: payeealias.NewResolver(aliases)}
 			byHabit := make(map[habit][]paidItem)
-			since := b.today.AddDate(-1, 0, 0)
-			if err := b.eachTxn(func(t domain.Transaction) error {
-				if flowOf(t) == Out && t.Date.After(since) && !b.later(t) {
-					key := habit{b.shop(t), t.Amount.Currency}
+			since := own.today.AddDate(-1, 0, 0)
+			if err := kernel.Each(b.r, kernel.Transactions, func(t domain.Transaction) error {
+				if flowOf(t) == Out && t.Date.After(since) && !own.later(t) {
+					key := habit{own.shop(t), t.Amount.Currency}
 					byHabit[key] = append(byHabit[key], paidItem{id: t.ID, abs: t.Amount.Abs().Amount})
 				}
 				return nil

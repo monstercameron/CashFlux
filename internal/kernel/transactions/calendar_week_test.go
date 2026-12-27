@@ -15,11 +15,11 @@ import (
 )
 
 // Regression test for R7-squad-1-2 and R7-squad-1-3:
-// - WeekStart passes the configured weekday (Sunday, Monday, Saturday) to the calendar, and each
-//   week total equals the sum of its seven days.
-// - The calendar reads the full six drawn weeks so edge days like Nov 1 in October 2026 show the
-//   exact same count and amount as in November 2026, while the month's Page.Answer totals stay
-//   strictly those of the month.
+//   - WeekStart passes the configured weekday (Sunday, Monday, Saturday) to the calendar, and each
+//     week total equals the sum of its seven days.
+//   - The calendar reads the full six drawn weeks so edge days like Nov 1 in October 2026 show the
+//     exact same count and amount as in November 2026, while the month's Page.Answer totals stay
+//     strictly those of the month.
 func TestCalendarWeekStartAndSixWeekEdges(t *testing.T) {
 	f, api := household(t)
 	// Move "today" to Dec 27, 2026 as in the R7 squad-1 report.
@@ -36,8 +36,8 @@ func TestCalendarWeekStartAndSixWeekEdges(t *testing.T) {
 		spent("nov-1d", "Books", "fun", on(time.November, 1), 180_00),
 		spent("nov-3", "Insurance", "fun", on(time.November, 3), 978_00),
 		spent("dec-5", "Groceries", "groceries", on(time.December, 5), 120_00), // Saturday
-		spent("dec-6", "Dinner", "food", on(time.December, 6), 80_00),         // Sunday
-		spent("dec-7", "Bus", "fun", on(time.December, 7), 15_00),             // Monday
+		spent("dec-6", "Dinner", "food", on(time.December, 6), 80_00),          // Sunday
+		spent("dec-7", "Bus", "fun", on(time.December, 7), 15_00),              // Monday
 	)
 
 	setWeekStart := func(ws prefs.WeekStart) {

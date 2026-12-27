@@ -8,6 +8,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/payeealias"
 )
 
 // mostSimilar is how many earlier payments are shown beside one.
@@ -47,13 +48,18 @@ func (b *books) shopsOf() (shopLookup, error) {
 }
 
 func (b *books) buildShops() (shopLookup, error) {
+	aliases, err := kernel.List(b.r, kernel.PayeeAliases)
+	if err != nil {
+		return nil, err
+	}
+	own := &books{r: b.r, now: b.now, today: b.today, names: payeealias.NewResolver(aliases)}
 	byShop := map[shopFlow][]similarCandidate{}
-	if err := b.eachTxn(func(other domain.Transaction) error {
+	if err := kernel.Each(b.r, kernel.Transactions, func(other domain.Transaction) error {
 		flow := flowOf(other)
 		if other.IsTransfer() || other.IsBalanceCheckpoint() || flow != In && flow != Out {
 			return nil
 		}
-		shop := b.shop(other)
+		shop := own.shop(other)
 		if shop == "" {
 			return nil
 		}
