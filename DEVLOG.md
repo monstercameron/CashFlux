@@ -4,6 +4,16 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: signs and icons, second pass
+
+All nine currency signs that were missing from headlines are there now, and no page draws an empty box in English or
+Spanish, or with names in Arabic, Chinese or Cyrillic. What was left was small: two icons that meant two things, a
+missing favicon.ico in releases, and a dark bar above a light page.
+
+Left as it is: on a very slow first visit the title changes its letters when our fonts arrive. Waiting for the font
+would hide the text for that time, and showing text early matters more. The small arrows in lists are drawn by
+GoWebFrameWidgets (#355, #356).
+
 ## 2026-12-27: the old repairs, and a second look at our own
 
 About twenty repair branches were left from before v2 went into the main branch. An agent went through all 34 leftover
