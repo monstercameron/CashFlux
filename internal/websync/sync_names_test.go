@@ -315,6 +315,7 @@ var notTried = map[string]string{
 	"goals.moves.txnId":                          "says what it came from",
 	"goals.spent.accountId":                      "says where it came from",
 	"goals.spent.txnId":                          "goes with the payment, tested in the kernel",
+	"earmarks.knownTxnIds":                       "says what was there already, also when that is gone",
 	"holdings.lots.id":                           "its own id",
 	"realizedsales.holdingId":                    "a holding that was sold is gone",
 	"realizedsales.SaleDetails.used.lotId":       "a lot that was sold is gone",
