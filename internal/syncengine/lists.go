@@ -225,12 +225,20 @@ func reconstructSideListTransitions(entries []auditlog.Entry, sideDS store.Datas
 					continue
 				}
 				beforeVal, afterVal, nextCur = bStr, aStr, bStr
+				// The current list may hold items added concurrently by another device and joined
+				// later; roll back only this entry's delta so earlier entries still find their items.
+				if back, ok := rollbackSavedListDelta(spec, cur[rk], bStr, aStr); ok {
+					nextCur = back
+				}
 			case c.After == "" && len(c.Record) > 0:
 				bStr, okB := rawToString(c.Record)
 				if !okB {
 					continue
 				}
 				beforeVal, afterVal, nextCur = bStr, "", bStr
+				if back, ok := rollbackSavedListDelta(spec, cur[rk], bStr, ""); ok {
+					nextCur = back
+				}
 			case c.Before == "" && c.After != "":
 				matched, remaining, ok := matchAddedSavedList(spec, cur[rk], c.After)
 				if !ok {

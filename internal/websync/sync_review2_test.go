@@ -10,10 +10,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
+	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/store"
+	"github.com/monstercameron/CashFlux/internal/transfer"
 )
 
 func reviewBudgetSum(ds store.Dataset) int64 {
@@ -223,5 +226,74 @@ func TestStaleDroppedCommandOnThirdDeviceStaysWhole(t *testing.T) {
 			t.Errorf("a-trip tagged = %d of 10, want 0 or 10", n)
 		}
 		c.assertHistoryMatchesRecords(ctx, a, b, c)
+	})
+}
+
+// N3: When three devices pay different bills so their paid-mark lists join together, and a third
+// device's bill rename drops one of those payments, walking back through the history must roll
+// back only each entry's delta so the dropped payment's mark is still found and removed.
+func TestPaidMarkRemovedWhenPaymentDroppedFromJoinedList(t *testing.T) {
+	r2WithTimeout(t, 90*time.Second, func(ctx context.Context) {
+		devs := reviewCluster(t, ctx, "n3mark", seedReviewHousehold(t, 30, 0), "c")
+		a, b, c := devs[0], devs[1], devs[2]
+
+		pay := func(d *reviewDevice, id string, back int) {
+			_, err := d.host.Recurring.Pay(ctx, recurring.Payment{ID: id, Due: reviewDay(back)})
+			d.must("pay "+id, err)
+		}
+		mayCombine := func(d *reviewDevice) {
+			if d.sync(ctx) == settings.SyncConflict {
+				if err := d.combine(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+
+		pay(a, "r1", -2)
+		a.sync(ctx)
+		c.sync(ctx)
+
+		pay(b, "r2", -3)
+		a.editNote(ctx, "x00001", "A")
+		a.sync(ctx)
+
+		b.editNote(ctx, "x00001", "B")
+		pay(a, "r0", -1)
+		a.editNote(ctx, "x00002", "A2")
+
+		mayCombine(b)
+		mayCombine(a)
+
+		form, err := c.host.Recurring.Form(ctx, "r2")
+		c.must("form r2", err)
+		form.Name = "Rent, C"
+		_, err = c.host.Recurring.Edit(ctx, form)
+		c.must("edit r2", err)
+		mayCombine(c)
+
+		reviewSettleAll(ctx, a, b, c)
+		assertReviewSame(t, a, b, c)
+
+		ds := a.data()
+		isPaid, err := bills.IsPaid(ds.KV[bills.PaidKey])
+		if err != nil {
+			t.Fatal(err)
+		}
+		txIDs := map[string]bool{}
+		for _, tx := range ds.Transactions {
+			txIDs[tx.ID] = true
+		}
+		for _, check := range []struct {
+			id   string
+			back int
+		}{{"r0", -1}, {"r1", -2}, {"r2", -3}} {
+			due := reviewDay(check.back)
+			hasPay := txIDs[transfer.RowID(bills.BookingID(check.id, due), "transaction")]
+			hasMark := isPaid(bills.RecurringBill(check.id), due)
+			if hasPay != hasMark {
+				t.Errorf("bill %s due %s: hasPayment=%v disagrees with markedPaid=%v (paid=%s)",
+					check.id, due.Format("2006-01-02"), hasPay, hasMark, ds.KV[bills.PaidKey])
+			}
+		}
 	})
 }
