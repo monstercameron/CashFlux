@@ -58,11 +58,7 @@ func choose(ctx context.Context, area events.API, id string, today time.Time, no
 		saved:   rx.New(false),
 	}
 	design.GuardDirty(ctx, func(t *rx.Track) bool {
-		if c.saved.Get(t) {
-			return false
-		}
-		take, leave := c.choice(t)
-		return len(take)+len(leave) > 0
+		return !c.saved.Get(t) && c.touched(t)
 	})
 	const between = "\n"
 	c.cost = design.ReadBy(ctx, func(t *rx.Track) string { return strings.Join(c.ticked(t), between) }, func(ctx context.Context, joined string) (cost, error) {
@@ -89,7 +85,16 @@ func (c *choosing) isTicked(t *rx.Track, p events.Payment) bool {
 	if on, ok := c.pressed.Get(t)[p.ID]; ok {
 		return on
 	}
-	return p.Place == events.Taken || p.Suggested
+	return proposed(p)
+}
+
+// proposed says whether a payment is ticked before the person did anything.
+func proposed(p events.Payment) bool { return p.Place == events.Taken || p.Suggested }
+
+// touched reports whether a tick is not as it was proposed. Who only looked has nothing to lose, although
+// saving would take what is suggested.
+func (c *choosing) touched(t *rx.Track) bool {
+	return slices.ContainsFunc(c.now(t).Payments, func(p events.Payment) bool { return c.isTicked(t, p) != proposed(p) })
 }
 
 func (c *choosing) ticked(t *rx.Track) []string {
