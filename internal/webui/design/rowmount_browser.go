@@ -6,9 +6,9 @@ package design
 
 import "time"
 
-// Browser builds mount the first screenful at once and the other rows in small chunks. The pacer
-// gives the browser a turn before each step, so keeping steps at 8 rows finishes a 25-row page in
-// two browser turns instead of seven while keeping every mount chunk short.
-var rowMountPace = mountPace{initial: 10, step: 8, delay: time.Millisecond}
+// Browser builds mount the first screenful at once, advance right away while a pending spacer is
+// near the viewport (such as on desktop or while scrolling), and mount far-below-the-fold rows
+// once the browser is idle so opening a long list does not block on off-screen DOM.
+var rowMountPace = mountPace{initial: 6, step: 8, delay: time.Millisecond, idleDelay: 1500 * time.Millisecond}
 
 func recordLastRowMount(*rowMount) {}

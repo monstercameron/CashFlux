@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"sync"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
@@ -13,7 +14,13 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
+
+	"github.com/monstercameron/CashFlux/internal/stopgap"
 )
+
+// rowNearWindow is how close a pending row spacer must come to the viewport before more rows
+// mount immediately.
+const rowNearWindow = "200px 0px"
 
 var rowRoomStyle = ds.Lazy{Build: func() css.Sheet {
 	return css.Style(css.Decls("height: var(--row-room); pointer-events: none"))
@@ -22,9 +29,10 @@ var rowRoomStyle = ds.Lazy{Build: func() css.Sheet {
 // mountPace configures progressive row mounting for a list.
 // When initial <= 0, all rows mount synchronously.
 type mountPace struct {
-	initial int
-	step    int
-	delay   time.Duration
+	initial   int
+	step      int
+	delay     time.Duration
+	idleDelay time.Duration
 }
 
 // versioned pairs a list snapshot with a generation counter that increments only when the caller's
@@ -90,6 +98,10 @@ type rowMount struct {
 	flat       *rx.Memo[[]rowEntry] // flatEntries, nil in a list with groups
 
 	pacer pacer
+
+	nearMu    sync.Mutex
+	nearCount int
+	idleMode  bool
 }
 
 func newRowMount(ctx context.Context, limit *rowLimit) *rowMount {
@@ -133,7 +145,9 @@ func newRowMount(ctx context.Context, limit *rowLimit) *rowMount {
 				rx.AfterCommit(ctx, tryRestoreScroll)
 				return
 			}
-			rx.AfterCommit(ctx, m.measure)
+			if m.rowPx.Peek() == 0 {
+				rx.AfterCommit(ctx, m.measure)
+			}
 			m.schedule()
 		})
 	}
@@ -161,7 +175,7 @@ func defaultMeasureRowHeight(list *h.ElRef, mounted int) float64 {
 }
 
 func (m *rowMount) measure() {
-	if m.ctx.Err() != nil || m.all.Peek() {
+	if m.ctx.Err() != nil || m.all.Peek() || m.rowPx.Peek() > 0 {
 		return
 	}
 	total := m.totalShown(rx.Untracked())
@@ -340,14 +354,53 @@ func (m *rowMount) step() {
 		return
 	}
 	m.budget.Set(next)
-	rx.AfterCommit(m.ctx, m.measure)
+	if m.rowPx.Peek() == 0 {
+		rx.AfterCommit(m.ctx, m.measure)
+	}
 }
 
-func (m *rowMount) schedule() { m.pacer.after(m.ctx, m.pace.delay, m.step) }
+func (m *rowMount) setNear(near bool) {
+	m.nearMu.Lock()
+	wasNear := m.nearCount > 0
+	if near {
+		m.nearCount++
+	} else if m.nearCount > 0 {
+		m.nearCount--
+	}
+	nowNear := m.nearCount > 0
+	m.nearMu.Unlock()
+	if !wasNear && nowNear && m.pace.delay > 0 && !m.all.Peek() && m.ctx.Err() == nil {
+		m.stop()
+		m.schedule()
+	}
+}
+
+func (m *rowMount) schedule() {
+	m.nearMu.Lock()
+	near := m.nearCount > 0
+	idle := m.idleMode
+	m.nearMu.Unlock()
+	switch {
+	case near:
+		m.pacer.after(m.ctx, m.pace.delay, m.step)
+	case idle:
+		m.pacer.after(m.ctx, max(m.pace.delay, 16*time.Millisecond), m.step)
+	case m.pace.idleDelay > 0:
+		m.pacer.after(m.ctx, m.pace.idleDelay, func() {
+			m.nearMu.Lock()
+			m.idleMode = true
+			m.nearMu.Unlock()
+			m.step()
+		})
+	default:
+		m.pacer.after(m.ctx, m.pace.delay, m.step)
+	}
+}
 
 func (m *rowMount) stop() { m.pacer.stop() }
 
-// listeners expands progressive rows immediately before printing or browser Ctrl+F / Cmd+F.
+// listeners expands progressive rows immediately before printing, browser Ctrl+F / Cmd+F,
+// hash links, or when keyboard focus reaches the last mounted row so Tab walks through every row.
 func (m *rowMount) listeners() h.Item {
 	if m.pace.initial <= 0 {
 		return h.Group()
@@ -358,6 +411,19 @@ func (m *rowMount) listeners() h.Item {
 		h.OnWindow("keydown", func(e h.Event) {
 			if (e.CtrlKey() || e.MetaKey()) && !e.AltKey() && (e.Key() == "f" || e.Key() == "F") {
 				m.expandAll()
+			}
+		}),
+		h.Delegate("focusin", "[data-row]", func(e h.Event) {
+			if !m.capped(rx.Untracked()) || m.limit.list == nil {
+				return
+			}
+			rowID := e.MatchedEl().Data("row")
+			if rowID == "" {
+				return
+			}
+			mounted := m.limit.list.FindAll("[data-row]")
+			if n := len(mounted); n > 0 && (mounted[n-1].Data("row") == rowID || (n > 1 && mounted[n-2].Data("row") == rowID)) {
+				m.step()
 			}
 		}),
 	)
@@ -400,7 +466,32 @@ func (m *rowMount) pendingSpacer(o RowsOpts, pending rx.Getter[int]) h.Node {
 		unit = 2.75
 	}
 	return h.If(func(t *rx.Track) bool { return pending(t) > 0 }, func(context.Context) h.Node {
-		return h.Div(rowRoomStyle.Sheet(), h.Data("row-room", ""), h.Aria("hidden", "true"),
+		watchNear := h.Group()
+		if m.pace.delay > 0 {
+			watchNear = h.OnMount(func(ctx context.Context, el *h.ElRef) {
+				stopgap.AfterFirstPaint(ctx, func() {
+					if ctx.Err() != nil || m.all.Peek() {
+						return
+					}
+					seen := stopgap.NearWindow(ctx, el, rowNearWindow)
+					active := false
+					rx.WatchSync(ctx, func(t *rx.Track) {
+						now := seen(t)
+						if now != active {
+							active = now
+							m.setNear(now)
+						}
+					})
+					rx.OnCleanup(ctx, func() {
+						if active {
+							active = false
+							m.setNear(false)
+						}
+					})
+				})
+			})
+		}
+		return h.Div(rowRoomStyle.Sheet(), h.Data("row-room", ""), h.Aria("hidden", "true"), watchNear,
 			css.BindProp("--row-room", func(t *rx.Track) string {
 				n := float64(max(0, pending(t)))
 				if px := m.rowPx.Get(t); px > 0 {

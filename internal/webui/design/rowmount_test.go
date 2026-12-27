@@ -217,6 +217,49 @@ func TestProgressiveMountUsesMeasuredAverageRowHeight(t *testing.T) {
 	}
 }
 
+func TestProgressiveMountSkipsEmptyGroupListsMeasuresOnceAndExpandsOnFocus(t *testing.T) {
+	t.Cleanup(design.SetRowMountPaceForTest(3, 3))
+	measureCalls := 0
+	t.Cleanup(design.SetRowHeightMeasurerForTest(func(int) float64 {
+		measureCalls++
+		return 72
+	}))
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Rows(ctx, design.RowsOpts{Label: kit.Lit("Ledger"), Groups: rx.Const([]design.Group{
+			{ID: "g1", Title: "Today", Rows: testRows(3, "v1", func(string, string) {})},
+			{ID: "g2", Title: "Yesterday", Rows: testRows(3, "v1", func(string, string) {})},
+			{ID: "g3", Title: "Earlier", Rows: testRows(3, "v1", func(string, string) {})},
+		})})
+	})
+	s.Flush()
+	// Only g1 has mounted rows initially; g2 and g3 must not mount empty ul[data-row-list].
+	if got := len(s.QueryAll("ul[data-row-list]")); got != 1 {
+		t.Fatalf("initial ul[data-row-list] = %d, want 1", got)
+	}
+	if measureCalls != 1 {
+		t.Fatalf("measureCalls after open = %d, want 1", measureCalls)
+	}
+	// Stepping to g2 must not force another layout measurement once rowPx is known.
+	design.StepLastRowMountForTest()
+	s.Flush()
+	if got := len(s.QueryAll("ul[data-row-list]")); got != 2 {
+		t.Fatalf("ul[data-row-list] after step = %d, want 2", got)
+	}
+	if measureCalls != 1 {
+		t.Fatalf("measureCalls after step = %d, want 1 (no repeated reflow)", measureCalls)
+	}
+	// Focusing the last mounted row (row 6 in g2) advances the mount budget so Tab reaches g3.
+	if got := len(s.QueryAll("[data-row]")); got != 6 {
+		t.Fatalf("mounted rows = %d, want 6", got)
+	}
+	btns := s.QueryAll(`[data-group="g2"] [data-row] button[data-control="action-act"]`)
+	s.User.Click(btns[len(btns)-1])
+	s.Flush()
+	if got := len(s.QueryAll("[data-row]")); got != 9 {
+		t.Fatalf("mounted rows after focusin on last row = %d, want 9", got)
+	}
+}
+
 func TestDynamicRowAndFactSignsUpdateWhenAddedOrRemoved(t *testing.T) {
 	for _, abreast := range []bool{false, true} {
 		name := "plain"
