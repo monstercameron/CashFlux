@@ -46,6 +46,7 @@ func (s service) Pay(ctx context.Context, payment Payment) (Paid, error) {
 		if on.Equal(item.DayOf(due)) {
 			note = ""
 		}
+		expected := item
 		if payment.Amount.Currency == "" && payment.Amount.Amount == 0 && item.Amount.IsNegative() {
 			if item.Amount, err = remainingDue(tx, item, due); err != nil {
 				return err
@@ -58,7 +59,7 @@ func (s service) Pay(ctx context.Context, payment Payment) (Paid, error) {
 		if err := payment.checkUseAmount(item); err != nil {
 			return err
 		}
-		if err := book(tx, paid, due, on, note); err != nil {
+		if err := book(tx, expected, paid, due, on, note); err != nil {
 			return err
 		}
 		changed := false
@@ -296,7 +297,7 @@ func catchUp(tx *kernel.Tx, known dates, open unbooked, item domain.Recurring) (
 			held = held || known.marked(item.ID, item.NextDue)
 		} else {
 			day := item.DayOf(item.NextDue)
-			err := book(tx, item, item.NextDue, day, "")
+			err := book(tx, item, item, item.NextDue, day, "")
 			if errors.Is(err, kernel.ErrInvalid) {
 				tx.Notify(NoticeNotPosted, item.Label, day)
 				break
@@ -319,9 +320,10 @@ func catchUp(tx *kernel.Tx, known dates, open unbooked, item domain.Recurring) (
 }
 
 // book stages the transactions of one due date, dated when, and remembers that it was booked. It
-// checks everything before it stages anything.
-func book(tx *kernel.Tx, item domain.Recurring, due, when time.Time, note string) error {
-	rows, err := payment(tx, item, due, dateutil.CalendarDayUTC(when))
+// checks everything before it stages anything. item is the bill as it was paid this time, and expected
+// as it is planned.
+func book(tx *kernel.Tx, expected, item domain.Recurring, due, when time.Time, note string) error {
+	rows, err := payment(tx, expected, item, due, dateutil.CalendarDayUTC(when))
 	if err != nil {
 		return err
 	}
@@ -351,8 +353,9 @@ func book(tx *kernel.Tx, item domain.Recurring, due, when time.Time, note string
 	return mark(tx, bills.RecurringBill(item.ID), due)
 }
 
-// payment returns the transactions to book. A payment to a debt is a transfer to it.
-func payment(tx *kernel.Tx, item domain.Recurring, due, when time.Time) ([]domain.Transaction, error) {
+// payment returns the transactions to book. A payment to a debt is a transfer to it, whatever was paid
+// this time: the planned amount is what tells which debt a bill belongs to.
+func payment(tx *kernel.Tx, expected, item domain.Recurring, due, when time.Time) ([]domain.Transaction, error) {
 	if item.AccountID == "" {
 		return nil, problem("account", ProblemNeedsAccount)
 	}
@@ -374,7 +377,8 @@ func payment(tx *kernel.Tx, item domain.Recurring, due, when time.Time) ([]domai
 	}
 	row := domain.Transaction{Date: when, Desc: item.Label, Source: domain.TxnSourceRecurring}
 	id := bills.BookingID(item.ID, due)
-	to, isDebt := txnclassify.RecurringLiabilityDestination(item, accounts)
+	expected.AccountID = item.AccountID
+	to, isDebt := txnclassify.RecurringLiabilityDestination(expected, accounts)
 	if !isDebt {
 		row.ID, row.AccountID = transfer.RowID(id, "transaction"), item.AccountID
 		row.CategoryID, row.Amount = item.CategoryID, item.Amount

@@ -400,6 +400,49 @@ func TestEveryWayToPayALoanLeavesWhatThePreviewSays(t *testing.T) {
 	}
 }
 
+// TestALoanBillPaidWithAnotherAmountLowersTheLoan pays a bill of $620.00 for a loan with more and with
+// less than that. It was booked as spending then, and the loan stayed as it was.
+func TestALoanBillPaidWithAnotherAmountLowersTheLoan(t *testing.T) {
+	today := time.Date(2026, time.March, 18, 12, 0, 0, 0, time.UTC)
+	day, apr := dateutil.CalendarDayUTC(today), 7.4
+	seed := []domain.Account{
+		{ID: "checking", Name: "Checking", OwnerID: domain.GroupOwnerID, Class: domain.ClassAsset, Type: domain.TypeChecking,
+			Currency: "USD", OpeningBalance: money.New(50000_00, "USD")},
+		{ID: "euro", Name: "Euro account", OwnerID: domain.GroupOwnerID, Class: domain.ClassAsset, Type: domain.TypeChecking,
+			Currency: "EUR", OpeningBalance: money.New(50000_00, "EUR")},
+		{ID: "car", Name: "Car loan", OwnerID: domain.GroupOwnerID, Class: domain.ClassLiability, Type: domain.TypeLoan,
+			Currency: "USD", OpeningBalance: money.New(-16200_00, "USD"), InterestRateAPR: &apr, MinPayment: money.New(620_00, "USD")},
+	}
+	for _, c := range []struct {
+		from string
+		paid money.Money
+		owed int64
+	}{
+		{"checking", money.New(620_00, "USD"), -15679_90},
+		{"checking", money.New(700_00, "USD"), -15599_90},
+		{"checking", money.New(300_00, "USD"), -15999_90},
+		{"euro", money.New(310_00, "EUR"), -15679_90},
+	} {
+		h, api, _ := openLoanPreviewApp(t, today, seed, nil, map[string]float64{"EUR": 2})
+		if _, err := h.Kernel.Do(t.Context(), kernel.Command{Name: "test.bill", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+			return kernel.Put(tx, kernel.Recurring, domain.Recurring{ID: "bill", Label: "Car loan payment", Amount: money.New(-620_00, "USD"),
+				AccountID: "checking", Cadence: domain.CadenceMonthly, NextDue: day})
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		said, err := api.PreviewTransfer(t.Context(), accounts.Transfer{FromAccountID: c.from, ToAccountID: "car", Amount: c.paid, Day: day})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.Recurring.Pay(t.Context(), recurring.Payment{ID: "bill", Due: day, On: day, Amount: c.paid, AccountID: c.from}); err != nil {
+			t.Fatal(err)
+		}
+		if got := actualStatedBalance(t, h, "car", today); got.Amount != c.owed || got != said.To.After {
+			t.Errorf("after a payment of %v the loan is at %v, not %d; a transfer says %v", c.paid, got, c.owed, said.To.After)
+		}
+	}
+}
+
 // TestLoanPaymentsMatchTheProvedModel runs formal/lean/vectors/loan-pages-transfer.tsv through the
 // preview and the command of the accounts page: both have to say what the model says, down to each
 // booked entry of interest and escrow.
