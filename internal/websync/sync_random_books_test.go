@@ -405,18 +405,13 @@ func (r *booksRun) reopen(i int) *reviewDevice {
 	return next
 }
 
-// choose settles the conflict that is open on a device. It reports whether that worked.
+// choose settles the conflict that is open on a device in a random way. It reports whether that worked.
 func (r *booksRun) choose(i int) bool {
-	d := r.devs[i]
 	if r.rng.IntN(5) == 0 {
-		d = r.reopen(i)
+		r.reopen(i)
 	}
-	local := r.see(d)
-	c, err := d.syncer.Conflict(r.ctx)
-	d.must("conflict", err)
-	if c.ID == "" {
-		return false
-	}
+	c, err := r.devs[i].syncer.Conflict(r.ctx)
+	r.devs[i].must("conflict", err)
 	how := settings.ResolveCombine
 	switch n := r.rng.IntN(8); {
 	case n == 0 || c.CombineBlocked && n < 4:
@@ -424,12 +419,28 @@ func (r *booksRun) choose(i int) bool {
 	case n == 1 || c.CombineBlocked:
 		how = settings.ResolveServer
 	}
-	cut := r.rng.IntN(5) == 0
-	if cut { // the connection goes away at one of the next calls
-		left := int64(r.rng.IntN(5))
+	left := -1
+	if r.rng.IntN(5) == 0 {
+		left = r.rng.IntN(5)
+	}
+	return r.take(i, how, left)
+}
+
+// take makes one choice on a device and reports whether that worked. The connection goes away after this
+// many calls; with -1 it stays.
+func (r *booksRun) take(i int, how settings.Resolution, calls int) bool {
+	d := r.devs[i]
+	local := r.see(d)
+	c, err := d.syncer.Conflict(r.ctx)
+	d.must("conflict", err)
+	if c.ID == "" {
+		return false
+	}
+	cut := calls >= 0
+	if cut {
 		var n atomic.Int64
 		d.caller.setHook(func(context.Context, string) error {
-			if n.Add(1) > left {
+			if n.Add(1) > int64(calls) {
 				return errors.New("offline")
 			}
 			return nil
