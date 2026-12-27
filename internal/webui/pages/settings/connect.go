@@ -41,10 +41,10 @@ func (p *page) connect(ctx context.Context, now rx.Getter[settings.SyncStatus], 
 		default:
 			return design.Record(ctx, design.RecordOpts{Answer: always([]design.Sentence{design.Say("web.settings.sync.connected")})})
 		}
-		return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
+		return h.Div(design.StartInForm(ctx), widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
 			func(ctx context.Context) h.Node { return h.P(ds.Prose, h.T(stepOf(ctx, status))) },
 			func(context.Context) h.Node { return form },
-		}})
+		}}))
 	})
 }
 

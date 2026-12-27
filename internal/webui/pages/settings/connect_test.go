@@ -139,3 +139,45 @@ func TestConnectStartStepStates(t *testing.T) {
 		})
 	})
 }
+
+type stepRecorder struct {
+	settings.API
+	onFind func()
+}
+
+func (r *stepRecorder) FindServer(_ context.Context, _ string) error {
+	if r.onFind != nil {
+		r.onFind()
+	}
+	return nil
+}
+
+func TestConnectStepTransitionFocusesNextForm(t *testing.T) {
+	today := time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC)
+	steps := []settings.SyncStep{settings.StepServer, settings.StepSignIn, settings.StepStart}
+	step1 := settings.SyncStatus{Today: today, State: settings.SyncOff, Steps: steps, Step: settings.StepServer, SameSite: "https://sync.example"}
+	step2 := settings.SyncStatus{Today: today, State: settings.SyncSetup, Steps: steps, Step: settings.StepSignIn, Server: "https://sync.example"}
+
+	var fRef *fake
+	s, f := open(t, "/settings?view=cloud&open=connect", func(f *fake) {
+		fRef = f
+		f.status = &step1
+		f.API = &stepRecorder{API: f.API, onFind: func() { fRef.setStatus(&step2) }}
+	})
+	_ = f
+	s.WaitFor("step 1", has(s, "Step 1 of 3"))
+	s.Press("button", "Next")
+	s.WaitFor("step 2", has(s, "Step 2 of 3"))
+	s.WaitFor("focus in step 2", func() bool {
+		id := s.FocusedID()
+		if id == "" {
+			return false
+		}
+		for _, el := range s.QueryAll(`[role="dialog"] input, [role="dialog"] [role="switch"]`) {
+			if got, _ := el.Attr("id"); got == id {
+				return true
+			}
+		}
+		return false
+	})
+}
