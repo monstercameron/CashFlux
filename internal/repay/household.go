@@ -257,16 +257,20 @@ func (h Household) Item(account domain.Account) (domain.Recurring, bool) {
 	if !hasBill(account) {
 		return domain.Recurring{}, false
 	}
-	before := 0
-	for _, other := range h.Accounts {
-		if hasBill(other) && other.ID < account.ID && other.DueDayOfMonth == account.DueDayOfMonth && other.MinPayment.Currency == account.MinPayment.Currency && least(other) == least(account) {
-			before++
+	var alike []domain.Recurring
+	for i := range h.Items {
+		if stands(&h.Items[i], &account) {
+			alike = append(alike, h.Items[i])
 		}
 	}
-	var alike []domain.Recurring
-	for _, item := range h.Items {
-		if stands(item, account) {
-			alike = append(alike, item)
+	if len(alike) == 0 {
+		return domain.Recurring{}, false
+	}
+	before := 0
+	for i := range h.Accounts {
+		other := &h.Accounts[i]
+		if other.ID < account.ID && other.DueDayOfMonth == account.DueDayOfMonth && other.MinPayment.Currency == account.MinPayment.Currency && hasBill(*other) && least(*other) == least(account) {
+			before++
 		}
 	}
 	slices.SortFunc(alike, func(a, b domain.Recurring) int { return cmp.Compare(a.ID, b.ID) })
@@ -276,8 +280,8 @@ func (h Household) Item(account domain.Account) (domain.Recurring, bool) {
 	return alike[before], true
 }
 
-func stands(item domain.Recurring, account domain.Account) bool {
-	return item.Active() && item.Cadence == domain.CadenceMonthly && item.Amount.Currency == account.MinPayment.Currency && item.Amount.Amount == -least(account) && !item.NextDue.IsZero() &&
+func stands(item *domain.Recurring, account *domain.Account) bool {
+	return item.Active() && item.Cadence == domain.CadenceMonthly && item.Amount.Currency == account.MinPayment.Currency && item.Amount.Amount == -least(*account) && !item.NextDue.IsZero() &&
 		dateutil.CalendarDayUTC(item.NextDue).Equal(bills.NextDue(account.DueDayOfMonth, item.NextDue))
 }
 
