@@ -219,67 +219,140 @@ type paidItem struct {
 	abs int64
 }
 
-type paidLookup func(shop, currency, except string) []int64
+type paidSpan struct {
+	start  int
+	end    int
+	sorted bool
+}
+
+type paidBook struct {
+	mu    sync.Mutex
+	flat  []paidItem
+	spans []paidSpan
+	index map[habit]int
+}
+
+func (p *paidBook) slice(shop, currency string) []paidItem {
+	idx, ok := p.index[habit{shop, currency}]
+	if !ok {
+		return nil
+	}
+	p.mu.Lock()
+	s := &p.spans[idx]
+	items := p.flat[s.start:s.end]
+	if !s.sorted {
+		slices.SortStableFunc(items, func(x, y paidItem) int {
+			switch {
+			case x.abs < y.abs:
+				return -1
+			case x.abs > y.abs:
+				return 1
+			}
+			return 0
+		})
+		s.sorted = true
+	}
+	p.mu.Unlock()
+	return items
+}
+
+func (p *paidBook) median(shop, currency, except string) (int64, bool) {
+	idx, ok := p.index[habit{shop, currency}]
+	if !ok {
+		return 0, false
+	}
+	if s := p.spans[idx]; s.end-s.start < enoughPayments {
+		return 0, false
+	}
+	items := p.slice(shop, currency)
+	count := 0
+	for _, it := range items {
+		if it.id != except {
+			count++
+		}
+	}
+	if count < enoughPayments {
+		return 0, false
+	}
+	target := count / 2
+	seen := 0
+	for _, it := range items {
+		if it.id == except {
+			continue
+		}
+		if seen == target {
+			return it.abs, true
+		}
+		seen++
+	}
+	return 0, false
+}
 
 // enoughPayments is how many payments it takes to say what is usual.
 const enoughPayments = 3
 
-// spentAt returns what was paid at a payee in the twelve months up to today, the smallest first. One
-// payment can be left out, so that it is not compared with itself.
-func (b *books) spentAt(shop, currency, except string) ([]int64, error) {
+// paidBook returns what was paid at each payee in the twelve months up to today.
+func (b *books) paidBook() (*paidBook, error) {
 	if b.paid == nil {
-		paid, err := kernel.Cached(b.r, "transactions.paid", b.today.Format(time.DateOnly), paidDeps, nil, func() (paidLookup, error) {
+		paid, err := kernel.Cached(b.r, "transactions.paid", b.today.Format(time.DateOnly), paidDeps, nil, func() (*paidBook, error) {
 			if err := b.touchPayeeAliases(); err != nil {
 				return nil, err
 			}
-			byHabit := make(map[habit][]paidItem)
+			head := make(map[habit]int, 128)
+			var items []paidItem
+			var next []int
 			since := b.today.AddDate(-1, 0, 0)
 			if err := kernel.Each(b.r, kernel.Transactions, func(t domain.Transaction) error {
 				if flowOf(t) == Out && t.Date.After(since) && !b.later(t) {
 					key := habit{b.shop(t), t.Amount.Currency}
-					byHabit[key] = append(byHabit[key], paidItem{id: t.ID, abs: t.Amount.Abs().Amount})
+					pos := len(items)
+					items = append(items, paidItem{id: t.ID, abs: t.Amount.Abs().Amount})
+					next = append(next, head[key])
+					head[key] = pos + 1
 				}
 				return nil
 			}); err != nil {
 				return nil, err
 			}
-			var mu sync.Mutex
-			sorted := make(map[habit]bool)
-			return func(shop, currency, except string) []int64 {
-				key := habit{shop, currency}
-				items := byHabit[key]
-				if len(items) == 0 {
-					return nil
+			flat := make([]paidItem, 0, len(items))
+			spans := make([]paidSpan, 0, len(head))
+			index := make(map[habit]int, len(head))
+			for key, h := range head {
+				start := len(flat)
+				for p := h; p != 0; p = next[p-1] {
+					flat = append(flat, items[p-1])
 				}
-				mu.Lock()
-				if !sorted[key] {
-					slices.SortStableFunc(items, func(x, y paidItem) int {
-						switch {
-						case x.abs < y.abs:
-							return -1
-						case x.abs > y.abs:
-							return 1
-						}
-						return 0
-					})
-					sorted[key] = true
-				}
-				mu.Unlock()
-				out := make([]int64, 0, len(items))
-				for _, it := range items {
-					if it.id != except {
-						out = append(out, it.abs)
-					}
-				}
-				return out
-			}, nil
+				index[key] = len(spans)
+				spans = append(spans, paidSpan{start: start, end: len(flat)})
+			}
+			return &paidBook{flat: flat, spans: spans, index: index}, nil
 		})
 		if err != nil {
 			return nil, err
 		}
 		b.paid = paid
 	}
-	return b.paid(shop, currency, except), nil
+	return b.paid, nil
+}
+
+// spentAt returns what was paid at a payee in the twelve months up to today, the smallest first. One
+// payment can be left out, so that it is not compared with itself.
+func (b *books) spentAt(shop, currency, except string) ([]int64, error) {
+	pb, err := b.paidBook()
+	if err != nil {
+		return nil, err
+	}
+	items := pb.slice(shop, currency)
+	if len(items) == 0 {
+		return nil, nil
+	}
+	out := make([]int64, 0, len(items))
+	for _, it := range items {
+		if it.id != except {
+			out = append(out, it.abs)
+		}
+	}
+	return out, nil
 }
 
 // times returns how many times the usual amount a payment is, rounded down. It is 0 when nothing is
@@ -288,16 +361,16 @@ func (b *books) times(t domain.Transaction) (int, error) {
 	if flowOf(t) != Out || t.Date.Before(b.today.AddDate(-1, 0, 0)) || b.shop(t) == "" {
 		return 0, nil
 	}
-	others, err := b.spentAt(b.shop(t), t.Amount.Currency, t.ID)
+	pb, err := b.paidBook()
 	if err != nil {
 		return 0, err
 	}
-	if len(others) < enoughPayments {
+	usual, ok := pb.median(b.shop(t), t.Amount.Currency, t.ID)
+	if !ok || usual == 0 {
 		return 0, nil
 	}
-	usual := others[len(others)/2]
 	size, err := t.Amount.AbsChecked()
-	if err != nil || usual == 0 {
+	if err != nil {
 		return 0, err
 	}
 	return int(size.Amount / usual), nil

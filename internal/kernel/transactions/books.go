@@ -52,7 +52,7 @@ type books struct {
 
 	filer   *ruleapply.Filer
 	habits  *kernelread.HabitBook
-	paid    paidLookup
+	paid    *paidBook
 	shops   shopLookup
 	asides  reviewqueue.Resolutions
 	answers *smartAnswers
