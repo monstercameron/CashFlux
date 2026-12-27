@@ -150,6 +150,7 @@ func pendingAuditPartition(localEntries, serverEntries []auditlog.Entry, localPe
 			localNew = append(localNew, e)
 		}
 	}
+	serverAge.notSince(localNew)
 	serverNew = make([]auditlog.Entry, 0, len(serverEntries))
 	for _, e := range serverEntries {
 		if !cleared[e.ID] && !serverAge.cleared(e) {

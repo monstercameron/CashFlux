@@ -69,6 +69,20 @@ func (f ageFilter) cleared(e auditlog.Entry) bool {
 	return e.At.Before(f.cutoff)
 }
 
+// notSince says that the other device cleared nothing since the first of these commands, because they
+// wait to be sent and a device clears no history while something waits. So it can only have cleared what
+// was twelve months old by then, however late it is now.
+func (f *ageFilter) notSince(waiting []auditlog.Entry) {
+	for _, e := range waiting {
+		if e.At.IsZero() {
+			continue
+		}
+		if then := e.At.AddDate(0, -historyRetentionMonths, historyClockSkewDays); then.Before(f.cutoff) {
+			f.cutoff = then
+		}
+	}
+}
+
 // ClearedByAge reports whether an audit entry present on one device and absent from otherEntries
 // was removed by Kernel.TrimHistory rather than dropped by a conflict choice.
 func ClearedByAge(e auditlog.Entry, otherEntries []auditlog.Entry, refTime time.Time) bool {

@@ -200,3 +200,26 @@ func TestAKeptAccountTakesTheUndoOfItsRemovalAlong(t *testing.T) {
 		t.Errorf("Activity has %v, want only the payment", ids)
 	}
 }
+
+// The phone was away for more than a year and has changes that wait. The laptop's command from the same
+// time is still in Activity, and the phone cannot have cleared it, so it is work of the other device as
+// always: when the phone's edit of one payment wins, it does not lose a part of itself unnamed.
+func TestACommandFromBeforeALongAbsenceIsStillWhole(t *testing.T) {
+	phone, laptop := paperPair(t)
+	two := []domain.Transaction{paperPayment("one", "checking", 100), paperPayment("two", "checking", 200)}
+	phone.ds.Transactions, laptop.ds.Transactions = two, two
+	laptop.do("both", "transactions.change", paperDay, "", func(ds *store.Dataset) {
+		ds.Transactions[0].Tags, ds.Transactions[1].Tags = []string{"trip"}, []string{"trip"}
+	})
+	waiting := phone.do("edit", "transactions.edit", paperDay.Add(time.Hour), "", func(ds *store.Dataset) { ds.Transactions[0].Note = "mine" })
+
+	got, dropped := phone.combine(laptop, waiting, paperDay.AddDate(1, 2, 0), RecordKey{Table: transactionTable, ID: "one"})
+	for _, x := range got.Transactions {
+		if len(x.Tags) != 0 {
+			t.Errorf("payment %s kept its part of a change that is not whole: %v", x.ID, x.Tags)
+		}
+	}
+	if want := []string{"both"}; !slices.Equal(dropped, want) {
+		t.Errorf("named as lost: %v, want %v", dropped, want)
+	}
+}
