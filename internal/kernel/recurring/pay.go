@@ -46,23 +46,24 @@ func (s service) Pay(ctx context.Context, payment Payment) (Paid, error) {
 		if on.Equal(item.DayOf(due)) {
 			note = ""
 		}
-		expected := item
+		// What is left to pay this time says nothing about the next one, so item keeps its amount.
+		open := item
 		if payment.Amount.Currency == "" && payment.Amount.Amount == 0 && item.Amount.IsNegative() {
-			if item.Amount, err = remainingDue(tx, item, due); err != nil {
+			if open.Amount, err = remainingDue(tx, item, due); err != nil {
 				return err
 			}
 		}
-		paid, err := payment.of(item)
+		paid, err := payment.of(open)
 		if err != nil {
 			return err
 		}
 		if err := payment.checkUseAmount(item); err != nil {
 			return err
 		}
-		if err := book(tx, expected, paid, due, on, note); err != nil {
+		if err := book(tx, item, paid, due, on, note); err != nil {
 			return err
 		}
-		changed, err := rememberDebt(tx, &item, expected, paid.AccountID)
+		changed, err := rememberDebt(tx, &item, item, paid.AccountID)
 		if err != nil {
 			return err
 		}
