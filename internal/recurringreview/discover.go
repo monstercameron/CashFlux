@@ -76,7 +76,8 @@ func Transactions(h Household) ([]recurdiscover.Txn, []string, error) {
 		payeeCache[raw] = clean
 		return clean
 	}
-	for _, t := range h.Transactions {
+	for i := range h.Transactions {
+		t := &h.Transactions[i]
 		if t.TransferAccountID != "" || t.Amount.IsZero() || !h.Now.IsZero() && dateutil.CalendarDayUTC(t.Date).After(today) {
 			continue
 		}
@@ -115,7 +116,6 @@ func size(amount money.Money, rates currency.Rates) (money.Money, bool, error) {
 // alone is not enough: the household says "Mortgage payment" where the bank prints the lender. So
 // each one also lists the payees of the transactions that paid it, and its amount and rhythm.
 func Commitments(h Household) ([]recurdiscover.Commitment, error) {
-	payees := make(map[string]string, len(h.Transactions))
 	signatures := map[string]map[string]bool{}
 	sigCache := map[string]string{}
 	add := func(itemID, payee string) {
@@ -135,17 +135,21 @@ func Commitments(h Household) ([]recurdiscover.Commitment, error) {
 		}
 		signatures[itemID][signature] = true
 	}
-	for _, t := range h.Transactions {
-		payees[t.ID] = t.Payee
-		if itemID, ok := bills.RecurringIDFromAccount(t.BillAccountID); ok {
-			add(itemID, t.Payee)
-		}
-	}
+	linked := map[string][]string{} // the items each transaction was matched to
 	for _, link := range h.Links {
 		if link.Kind == domain.TxnLinkBillMatch {
 			for _, id := range link.TxnIDs {
-				add(link.RecurringID, payees[id])
+				linked[id] = append(linked[id], link.RecurringID)
 			}
+		}
+	}
+	for i := range h.Transactions {
+		t := &h.Transactions[i]
+		if itemID, ok := bills.RecurringIDFromAccount(t.BillAccountID); ok {
+			add(itemID, t.Payee)
+		}
+		for _, itemID := range linked[t.ID] {
+			add(itemID, t.Payee)
 		}
 	}
 	out := make([]recurdiscover.Commitment, 0, len(h.Recurring))
@@ -169,10 +173,10 @@ func Commitments(h Household) ([]recurdiscover.Commitment, error) {
 // DemoteNoise gives the lowest tier to patterns that are habits or everyday spending instead of
 // something owed: groceries, fuel, eating out, loan payments, refunds. Nothing is dropped.
 func DemoteNoise(h Household, found []recurdiscover.Candidate) []recurdiscover.Candidate {
-	n := noise{transactions: make(map[string]domain.Transaction, len(h.Transactions)),
+	n := noise{transactions: h.Transactions, at: make(map[string]int, len(h.Transactions)), ordinary: map[string]bool{},
 		categories: make(map[string]string, len(h.Categories)), debts: map[string]bool{}, planned: map[string]bool{}}
-	for _, t := range h.Transactions {
-		n.transactions[t.ID] = t
+	for i := range h.Transactions {
+		n.at[h.Transactions[i].ID] = i
 	}
 	for _, c := range h.Categories {
 		n.categories[c.ID] = c.Name
@@ -193,7 +197,11 @@ func DemoteNoise(h Household, found []recurdiscover.Candidate) []recurdiscover.C
 }
 
 type noise struct {
-	transactions   map[string]domain.Transaction
+	transactions []domain.Transaction
+	// at is where each transaction is, by its id.
+	at map[string]int
+	// ordinary remembers what everydayName said about a text, because most come back many times.
+	ordinary       map[string]bool
 	categories     map[string]string
 	debts, planned map[string]bool
 }
@@ -209,15 +217,29 @@ func (n noise) is(c recurdiscover.Candidate) bool {
 // pattern, names ordinary spending or a lender. Money that went to a debt account pays it off.
 func (n noise) everyday(c recurdiscover.Candidate) bool {
 	ordinary := func(text string) bool {
-		return subscriptions.IsEssentialName(text) || subscriptions.IsLenderName(text) || subscriptions.IsHabitualName(text)
+		is, known := n.ordinary[text]
+		if !known {
+			is = everydayName(text)
+			n.ordinary[text] = is
+		}
+		return is
 	}
 	if ordinary(c.Payee) {
 		return true
 	}
 	return slices.ContainsFunc(c.Evidence.TxnIDs, func(id string) bool {
-		t, ok := n.transactions[id]
-		return ok && (n.debts[t.AccountID] || ordinary(t.Payee) || ordinary(t.Desc) || ordinary(n.categories[t.CategoryID]))
+		at, ok := n.at[id]
+		if !ok {
+			return false
+		}
+		t := &n.transactions[at]
+		return n.debts[t.AccountID] || ordinary(t.Payee) || ordinary(t.Desc) || ordinary(n.categories[t.CategoryID])
 	})
+}
+
+// everydayName reports whether a text names ordinary spending or a lender.
+func everydayName(text string) bool {
+	return subscriptions.IsEssentialName(text) || subscriptions.IsLenderName(text) || subscriptions.IsHabitualName(text)
 }
 
 // variable reports whether the amounts are more than 40% of the usual one apart. A price that
