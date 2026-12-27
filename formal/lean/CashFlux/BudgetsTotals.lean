@@ -291,7 +291,7 @@ theorem full_plan_stays_full_whole_months (income saved : Int) (limits : List In
   · omega
   · congr 1; omega
 
-/-- **Single-segment rounding drift bound.** For any partial-month segment, scaling `a + b`
+/-- **Single-segment rounding drift bound.** For any sub-month segment, scaling `a + b`
 versus scaling `a` and `b` separately differs by at most 1 minor unit. -/
 theorem scaleMonthly_add_drift_one (a b : Int) (seg : MonthSeg) (hd : 0 < seg.monthDays) :
     -1 ≤ scaleMonthly (a + b) [seg] - (scaleMonthly a [seg] + scaleMonthly b [seg]) ∧
