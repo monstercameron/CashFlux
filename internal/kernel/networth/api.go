@@ -332,6 +332,9 @@ type Account struct {
 type Reserve struct {
 	// Cash is what can be spent now.
 	Cash money.Money
+	// Missing lists the currencies, sorted, of spendable cash accounts or spending that lack an
+	// exchange rate.
+	Missing []string
 	// Spending is what an average month costs, taken from the last Months whole months, up to three.
 	// Loan payments booked as transfers are in it, and what is paid to cards beyond what was bought with
 	// them: that money leaves the accounts too.

@@ -5,6 +5,7 @@ package apphost_test
 import (
 	"context"
 	"io"
+	"slices"
 	"testing"
 	"time"
 
@@ -613,5 +614,27 @@ func TestFigures_LockedSavingsNetWorthVsStudio(t *testing.T) {
 	}
 	if figOther.Value.Money.Amount != 5000_00 {
 		t.Errorf("Studio networth_other_assets = %v, want $5000.00", figOther.Value.Money)
+	}
+}
+
+// TestFigures_NetWorthReserveMissingCashCurrency verifies that NetWorth.Reserve.Missing
+// names any currency without an exchange rate in spendable cash or typical spending.
+func TestFigures_NetWorthReserveMissingCashCurrency(t *testing.T) {
+	now := time.Date(2026, time.April, 10, 12, 0, 0, 0, time.UTC)
+	e := newFigEnv(t, now)
+	e.addAccount("a-usd", "US Checking", domain.TypeChecking, "USD", 2000_00, "")
+	e.addAccount("a-chf", "Swiss Savings", domain.TypeSavings, "CHF", 50000_00, "")
+	e.addCategory("c-rent", "Rent", categories.Spending, "")
+	e.addCategory("c-sal", "Salary", categories.Income, "")
+	e.addTxn(transactions.Draft{ID: "t-feb", AccountID: "a-usd", Day: figDay(2026, time.February, 1), Payee: "Landlord", CategoryID: "c-rent", Amount: figUSD(1000_00)})
+	e.addTxn(transactions.Draft{ID: "t-mar", AccountID: "a-usd", Day: figDay(2026, time.March, 1), Payee: "Landlord", CategoryID: "c-rent", Amount: figUSD(1000_00)})
+	e.addTxn(transactions.Draft{ID: "t-inc", AccountID: "a-usd", Day: figDay(2026, time.February, 1), Payee: "Work", CategoryID: "c-sal", Amount: figUSD(1000_00), ComesIn: true})
+
+	nw, err := e.host.NetWorth.Page(e.ctx, networth.View{})
+	if err != nil {
+		t.Fatalf("NetWorth.Page: %v", err)
+	}
+	if !slices.Equal(nw.Reserve.Missing, []string{"CHF"}) {
+		t.Errorf("NetWorth Reserve.Missing = %v, want [CHF]", nw.Reserve.Missing)
 	}
 }

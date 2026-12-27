@@ -76,7 +76,7 @@ func owned(ctx context.Context, p networth.Page) []design.Sentence {
 		key = "web.networth.own.month"
 	}
 	out = append(out, design.Say(key, design.Word("months", tenths(p.Reserve.Tenths))))
-	if missing := p.Reserve.Spending.Missing; len(missing) > 0 {
+	if missing := p.Reserve.Missing; len(missing) > 0 {
 		out = append(out, design.Say("web.networth.own.missing", currencies(ctx, missing)))
 	}
 	return out

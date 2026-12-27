@@ -366,11 +366,26 @@ func (f *facts) reserve(out *Page, listed []Account) error {
 			}
 		}
 	}
-	spending, err := cashflow.Typical(budgeting.NewNettedLedger(f.transactions, f.links), f.accounts, f.rates, f.today, typicalMonths)
+	var cashMissing []string
+	for _, account := range f.accounts {
+		if !accountkind.Counts(account) || f.rates.Has(account.Currency) {
+			continue
+		}
+		row := byID[account.ID]
+		stated := row.Held.Amount
+		if row.Owed {
+			stated = -stated
+		}
+		if accountkind.Spendable(account, stated, f.today) {
+			cashMissing = append(cashMissing, account.Currency)
+		}
+	}
+	spending, err := cashflow.Typical(budgeting.NewNettedLedgerAsOf(f.transactions, f.today, f.links), f.accounts, f.rates, f.today, typicalMonths)
 	if err != nil {
 		return err
 	}
-	out.Reserve = Reserve{Cash: cash, Spending: kernel.Total{Amount: spending.Cost, Missing: spending.Missing}, Months: spending.Months}
+	missing := slices.Compact(slices.Sorted(slices.Values(slices.Concat(cashMissing, spending.Missing))))
+	out.Reserve = Reserve{Cash: cash, Missing: missing, Spending: kernel.Total{Amount: spending.Cost, Missing: spending.Missing}, Months: spending.Months}
 	out.Reserve.Tenths, out.Reserve.Known, err = cashflow.MonthsCovered(cash, spending.Cost)
 	return err
 }
