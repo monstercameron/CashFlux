@@ -30,22 +30,7 @@ func drawRow(ctx context.Context, o RowsOpts, item rx.Read[Row], tree rx.Getter[
 	selection := o.Selection
 	row, id := item.Peek(), a11y.UseID(ctx, "row")
 	var parts []h.Item
-	left := func(ctx context.Context) h.Node {
-		if row.Tick != nil {
-			return h.Div(tickStyle.Sheet(), tick(ctx, item))
-		}
-		if o.OnFold == nil {
-			if row.Picture != nil {
-				return rowPicture(item)
-			}
-			return h.Fragment()
-		}
-		other := func(context.Context) h.Node { return h.Fragment() }
-		if row.Picture != nil {
-			other = func(context.Context) h.Node { return rowPicture(item) }
-		}
-		return h.IfElse(tree, func(ctx context.Context) h.Node { return rowArrow(ctx, o, item) }, other)
-	}
+	left := func(ctx context.Context) h.Node { return rowLeft(ctx, o, item, row, tree) }
 	title := func(ctx context.Context) h.Node { return h.Fragment(rowTitle(ctx, o, item, id), briefDetail(item)) }
 	var sign h.Item = h.Fragment()
 	if row.Sign != "" {
@@ -111,6 +96,24 @@ func drawRow(ctx context.Context, o RowsOpts, item rx.Read[Row], tree rx.Getter[
 		parts = append(parts, h.Div(rowMenuStyle.Sheet(), layered(), besideIt, h.Data(controlKey, menuControl), rowMenu(ctx, item, onMenu)))
 	}
 	return h.Fragment(parts...)
+}
+
+// rowLeft draws the leading control of a row: its tick box, fold arrow, or picture.
+func rowLeft(ctx context.Context, o RowsOpts, item rx.Read[Row], row Row, tree rx.Getter[bool]) h.Node {
+	if row.Tick != nil {
+		return h.Div(tickStyle.Sheet(), tick(ctx, item))
+	}
+	if o.OnFold == nil {
+		if row.Picture != nil {
+			return rowPicture(item)
+		}
+		return h.Fragment()
+	}
+	other := func(context.Context) h.Node { return h.Fragment() }
+	if row.Picture != nil {
+		other = func(context.Context) h.Node { return rowPicture(item) }
+	}
+	return h.IfElse(tree, func(ctx context.Context) h.Node { return rowArrow(ctx, o, item) }, other)
 }
 
 // short reports that nothing but a line of details is between the title and the buttons, so that in a
