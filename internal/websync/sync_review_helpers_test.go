@@ -16,11 +16,14 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/auditlog"
+	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/copytext"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
+	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
@@ -642,4 +645,138 @@ func TestLosingBillPaymentRemovesItsPaidMark(t *testing.T) {
 			}
 		})
 	})
+}
+
+// Finding 4: when two devices race on auto-merged alerts and saved views in any interleaving order,
+// both devices must converge to identical datasets without dropping either side's additions or deletions.
+func TestCrossedAutoMergeRaceConvergesIdentically(t *testing.T) {
+	for _, order := range []string{"B-between-A-look-and-send", "A-between-B-look-and-send", "both-race"} {
+		t.Run(order, func(t *testing.T) {
+			r2WithTimeout(t, 60*time.Second, func(ctx context.Context) {
+				tag := strings.ReplaceAll(strings.ToLower(order), "-", "")
+				devs := reviewCluster(t, ctx, "r4"+tag[:min(len(tag), 8)], seedReviewHousehold(t, 20, 0))
+				a, b := devs[0], devs[1]
+
+				post := func(d *reviewDevice, id string) {
+					_, err := d.host.Notifications.Post(ctx, notifications.Note{ID: id, Severity: notifications.Info, Title: copytext.Plain(id)})
+					d.must("post "+id, err)
+				}
+				saveView := func(d *reviewDevice, id string) {
+					_, err := d.host.Transactions.SaveView(ctx, id, "View "+id, transactions.View{Search: id, Time: transactions.Time{Kind: transactions.ThisMonth}})
+					d.must("view "+id, err)
+				}
+				post(a, "shared")
+				saveView(a, "vshared")
+				saveView(a, "vold")
+				a.sync(ctx)
+				b.sync(ctx)
+
+				for _, d := range devs {
+					_, err := d.host.Transactions.ForgetView(ctx, "vold")
+					d.must("forget", err)
+					_, err = d.host.Notifications.SetRead(ctx, true, "shared")
+					d.must("read", err)
+				}
+				// B adds extra view and alert (so A's change is a strict subset of B's).
+				saveView(b, "vb")
+				post(b, "note-b")
+				if order == "both-race" {
+					// In the third order, A also adds its own view and alert so both sides have unique items.
+					saveView(a, "va")
+					post(a, "note-a")
+				}
+
+				switch order {
+				case "B-between-A-look-and-send":
+					var once sync.Once
+					a.caller.setHook(func(_ context.Context, method string) error {
+						if method == backendrpc.MethodBlobSyncAppendChanges {
+							once.Do(func() { b.sync(ctx) })
+						}
+						return nil
+					})
+					a.sync(ctx)
+					a.caller.setHook(nil)
+				case "A-between-B-look-and-send":
+					var once sync.Once
+					b.caller.setHook(func(_ context.Context, method string) error {
+						if method == backendrpc.MethodBlobSyncAppendChanges {
+							once.Do(func() { a.sync(ctx) })
+						}
+						return nil
+					})
+					b.sync(ctx)
+					b.caller.setHook(nil)
+				case "both-race":
+					// Both devices look at the server before either sends, then send concurrently.
+					readyA := make(chan struct{})
+					readyB := make(chan struct{})
+					var onceA, onceB sync.Once
+					a.caller.setHook(func(_ context.Context, method string) error {
+						if method == backendrpc.MethodBlobSyncAppendChanges {
+							onceA.Do(func() {
+								close(readyA)
+								<-readyB
+							})
+						}
+						return nil
+					})
+					b.caller.setHook(func(_ context.Context, method string) error {
+						if method == backendrpc.MethodBlobSyncAppendChanges {
+							onceB.Do(func() {
+								close(readyB)
+								<-readyA
+							})
+						}
+						return nil
+					})
+					var wg sync.WaitGroup
+					wg.Add(2)
+					go func() { defer wg.Done(); a.sync(ctx) }()
+					go func() { defer wg.Done(); b.sync(ctx) }()
+					wg.Wait()
+					a.caller.setHook(nil)
+					b.caller.setHook(nil)
+				}
+
+				for range 3 {
+					a.sync(ctx)
+					b.sync(ctx)
+				}
+
+				for _, d := range devs {
+					st, err := d.syncer.SyncStatus(ctx)
+					d.must("status", err)
+					if st.State != settings.SyncDone {
+						t.Fatalf("%s state = %q, want done", d.devID, st.State)
+					}
+					views := d.data().SettingsKV["cashflux:saved-txn-views"]
+					if !strings.Contains(views, `"vb"`) {
+						t.Errorf("%s lost view vb: %s", d.devID, views)
+					}
+					if strings.Contains(views, `"vold"`) {
+						t.Errorf("%s resurrected deleted view vold: %s", d.devID, views)
+					}
+					feed := alertFeedSummary(d)
+					if !slices.Contains(feed, "note-b:false") || !slices.Contains(feed, "shared:true") {
+						t.Errorf("%s unexpected alerts %v", d.devID, feed)
+					}
+					if order == "both-race" {
+						if !strings.Contains(views, `"va"`) {
+							t.Errorf("%s lost view va: %s", d.devID, views)
+						}
+						if !slices.Contains(feed, "note-a:false") {
+							t.Errorf("%s lost alert note-a: %v", d.devID, feed)
+						}
+					}
+				}
+				if !slices.Equal(alertFeedSummary(a), alertFeedSummary(b)) {
+					t.Errorf("alerts diverged: A=%v B=%v", alertFeedSummary(a), alertFeedSummary(b))
+				}
+				if a.data().SettingsKV["cashflux:saved-txn-views"] != b.data().SettingsKV["cashflux:saved-txn-views"] {
+					t.Errorf("views diverged:\nA=%s\nB=%s", a.data().SettingsKV["cashflux:saved-txn-views"], b.data().SettingsKV["cashflux:saved-txn-views"])
+				}
+			})
+		})
+	}
 }

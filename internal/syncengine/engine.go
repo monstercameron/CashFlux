@@ -3,6 +3,7 @@
 package syncengine
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -1017,7 +1018,9 @@ func (e *Engine) pullAndReconcileLocked(ctx context.Context, cursor *WorkspaceCu
 			for _, k := range keys {
 				keySet[k] = struct{}{}
 			}
-			if apply, rewrite, remaining, err := reconcileAutoMergeableChanges(unseen, allRemoteChanges(remoteBatches), keySet); err == nil && len(remaining) == 0 {
+			remoteChanges := allRemoteChanges(remoteBatches)
+			if apply, rewrite, remaining, err := reconcileAutoMergeableChanges(unseen, remoteChanges, keySet); err == nil && len(remaining) == 0 {
+				resendCrossedServerValues(rewrite, remoteChanges, allRemoteChanges(all), keySet)
 				rec.ApplyRecords = apply
 				rec.RewritePending = rewrite
 			} else {
@@ -1109,6 +1112,43 @@ func allRemoteChanges(batches []ChangeBatch) []store.RecordChange {
 		out = append(out, store.CoalesceChanges(b.Changes)...)
 	}
 	return out
+}
+
+// resendCrossedServerValues ensures that every crossed auto-merged key whose joined value differs
+// from the last value in the server log (because this device's own batch landed after the remote
+// batch) is re-sent so the server and all other devices converge to the joined value.
+func resendCrossedServerValues(rewrite map[RecordKey]*store.RecordChange, remoteChanges, allLogChanges []store.RecordChange, crossedKeys map[RecordKey]struct{}) {
+	lastOnServer := make(map[RecordKey]store.RecordChange)
+	for _, c := range store.CoalesceChanges(allLogChanges) {
+		lastOnServer[RecordKey{Table: c.Table, ID: c.ID}] = c
+	}
+	for _, rc := range store.CoalesceChanges(remoteChanges) {
+		rk := RecordKey{Table: rc.Table, ID: rc.ID}
+		if _, isCrossed := crossedKeys[rk]; !isCrossed {
+			continue
+		}
+		repl, exists := rewrite[rk]
+		if !exists {
+			continue
+		}
+		last, hasLast := lastOnServer[rk]
+		if repl == nil {
+			if !hasLast || !bytes.Equal(rc.After, last.After) {
+				resend := store.RecordChange{Table: rc.Table, ID: rc.ID, Before: last.After, After: rc.After}
+				rewrite[rk] = &resend
+			}
+			continue
+		}
+		if hasLast {
+			if bytes.Equal(repl.After, last.After) {
+				rewrite[rk] = nil
+			} else {
+				updated := *repl
+				updated.Before = last.After
+				rewrite[rk] = &updated
+			}
+		}
+	}
 }
 
 func (e *Engine) applyOutboxRewrites(outbox []OutboxEntry, rewrite map[RecordKey]*store.RecordChange, baseSeq int64) []OutboxEntry {
