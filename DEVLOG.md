@@ -4,6 +4,21 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: the old repairs, and a second look at our own
+
+About twenty repair branches were left from before v2 went into the main branch. An agent went through all 34 leftover
+branches, one commit at a time, and looked for each fault in the code of today. Nearly all were there already under
+another name. Three were missing and are in now: the drawer that stays locked when saving hangs, the check of a look
+file, and the warning on the rescue download. The server tests pass.
+
+Another agent, who had written none of the fixes, tried to prove them wrong with random households. 2,000 steps
+with cached against fresh answers and Undo byte for byte came out right. It still found a loan that charges interest
+before its first rate begins, a preview for accounts that says something else than it saves, and a budget starting in
+the middle of a month that gets three different answers from three pages. Our proofs had passed over all three: they
+described the formula, not the step before it. These are being fixed.
+
+AGENTS.md now lists the 16 agents of an audit round and their dimensions, so that a round is never started with half a team.
+
 ## 2026-12-27: budgets are proved, and tracking means tracking
 
 The proof work on budgets found eight faults, all fixed with a test that failed before. Most had one
