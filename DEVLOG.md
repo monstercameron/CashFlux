@@ -4,6 +4,13 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: a bill made from a payment
+
+"Make this a bill" only passed the name, amount and day to the form, and the payment was found again by
+its name. A bank writes names nobody keeps, so a renamed bill stood there without its payment and the
+payment kept offering to become a bill. The form now passes the transaction, and adding the bill links it
+in the same command, so one undo takes both back.
+
 ## 2026-12-27: budgets after the seventh audit
 
 The largest fault was in the leftover: a bill paid by transfer (a card or loan payment) was planned but
