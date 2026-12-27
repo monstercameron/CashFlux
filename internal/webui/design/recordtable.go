@@ -90,7 +90,7 @@ func RecordTable(ctx context.Context, o RecordTableOpts) h.Node {
 		}
 		rx.Batch(ctx, func() { table.rows.SetAll(rows); table.ids.SetAll(ids) })
 	})
-	root := []h.Item{tableFrame.Sheet(), h.Data(recordsKey, ""), h.Data("plain", boolText(o.Plain)), RowsOpts{Pointed: o.Pointed}.pointing(), table.focus.keep(ctx, table.places)}
+	root := []h.Item{tableFrame.Sheet(), layered(), h.Data(recordsKey, ""), h.Data("plain", boolText(o.Plain)), RowsOpts{Pointed: o.Pointed}.pointing(), table.focus.keep(ctx, table.places)}
 	if o.Selection != nil {
 		root = append(root, o.Selection.watchShift())
 	}
@@ -225,7 +225,7 @@ func (r *recordTable) buttonsHere(row Row, column RecordColumn) bool {
 }
 
 func (r *recordTable) buttons(ctx context.Context, item liveRow) h.Node {
-	return h.Div(tableButtons.Sheet(), h.Role("group"), nameText(ctx, item, "web.row.actions").Attr(ctx, "aria-label"), rowActions(ctx, item))
+	return h.Div(tableButtons.Sheet(), layered(), h.Role("group"), nameText(ctx, item, "web.row.actions").Attr(ctx, "aria-label"), rowActions(ctx, item))
 }
 
 func (r *recordTable) menu(ctx context.Context, id string) h.Node {
@@ -235,7 +235,7 @@ func (r *recordTable) menu(ctx context.Context, id string) h.Node {
 		if len(item.Peek().Menu) == 0 {
 			return h.Fragment()
 		}
-		return h.Div(tableMenu.Sheet(), h.Data(controlKey, menuControl), rowMenu(drawn, item, r.focus.opens(ctx, shape.open)))
+		return h.Div(tableMenu.Sheet(), layered(), h.Data(controlKey, menuControl), rowMenu(drawn, item, r.focus.opens(ctx, shape.open)))
 	}))
 }
 
@@ -279,7 +279,7 @@ func recordTableRules() []css.GlobalRule {
 	return []css.GlobalRule{
 		css.Global(css.LayerWhen, framed+` [role="region"]`, css.Decls("overflow: visible"), css.Container("not "+abreastList, css.Decls("overflow-x: auto"))),
 		css.Global(css.LayerWhen, framed+" thead tr", css.Decls("background: none")),
-		css.Global(css.LayerWhen, framed+" thead th", css.Decls("position: sticky; inset-block-start: "+barHeight+"; z-index: var(--fw-z-raised); box-shadow: inset 0 calc(-1 * var(--fw-border-width)) var(--fw-border-strong)"), css.Container("not "+abreastList, css.Decls("position: static; white-space: normal; overflow-wrap: normal; word-break: normal"))),
+		css.Global(css.LayerWhen, framed+" thead th", css.Decls("position: sticky; inset-block-start: "+barHeight+"; z-index: 2; box-shadow: inset 0 calc(-1 * var(--fw-border-width)) var(--fw-border-strong)"), css.Container("not "+abreastList, css.Decls("position: static; white-space: normal; overflow-wrap: normal; word-break: normal"))),
 		css.Global(css.LayerWhen, framed+` tbody td[data-nowrap="true"]`, css.Container("not "+abreastList, css.Decls("white-space: normal"))),
 		// More room to press than the word has, without a taller heading.
 		css.Global(css.LayerWhen, framed+" thead button", css.Decls("padding-block: var(--fw-space-2xs); margin-block: calc(-1 * var(--fw-space-2xs))")),

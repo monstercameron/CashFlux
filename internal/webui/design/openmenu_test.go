@@ -67,3 +67,39 @@ func TestAnOpenMenuLiftsWhatIsAroundIt(t *testing.T) {
 		}
 	}
 }
+
+// In a RecordTable, an open row menu must rise above the sticky table heading instead of hiding
+// behind it: the frame, cell, menu holder, and buttons holder all carry data-layer (lifted to z-index 3),
+// and the sticky heading sits at z-index 2.
+func TestRecordTableMenuLiesAboveHeading(t *testing.T) {
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.RecordTable(ctx, design.RecordTableOpts{
+			Label: kit.Lit("Transactions"),
+			Menus: true,
+			Columns: []design.RecordColumn{
+				{ID: "name", Title: kit.Lit("Name"), Part: design.NamePart},
+				{ID: "amount", Title: kit.Lit("Amount"), Part: design.FigurePart, Sorts: true},
+			},
+			Rows: rx.Const([]design.Row{{
+				ID:      "tx-1",
+				Title:   "Coffee",
+				Actions: []widgets.Action{{ID: "cat", Label: kit.Lit("Choose category")}},
+				Menu:    []widgets.MenuEntry{{ID: "edit", Label: kit.Lit("Edit")}, {ID: "delete", Label: kit.Lit("Delete")}},
+			}}),
+		})
+	})
+	if found := s.QueryAll("[data-layer] [data-layer] [data-layer] button[aria-haspopup=menu]"); len(found) != 1 {
+		t.Errorf("%d record-table menus are inside three marked layers (frame, cell, menu holder), want 1", len(found))
+	}
+	if found := s.QueryAll(`[data-layer] [data-layer] [data-layer][role="group"] button`); len(found) != 1 {
+		t.Errorf("%d record-table row action groups are inside three marked layers, want 1", len(found))
+	}
+	mux := router.New()
+	mux.Handle("/t", func(context.Context, *router.Context) h.Node { return h.Fragment() })
+	page := testkit.RenderSSR(t, app.New(mux, app.WithGlobalCSS(design.GlobalCSS(design.Theme())...)), "/t")
+	rendered := strings.ReplaceAll(page.CSS, " ", "")
+	want := `[data-records]:not([data-plain="true"])theadth{position:sticky;inset-block-start:var(--bar-height,var(--fw-size-bar));z-index:2;`
+	if !strings.Contains(rendered, want) {
+		t.Errorf("sticky RecordTable heading must sit at z-index: 2 (below lifted open menu z-index: 3), missing %s", want)
+	}
+}
