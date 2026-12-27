@@ -15,42 +15,51 @@ const (
 	longestRest = 5 * time.Second
 )
 
-// restAfterTouch says how long to leave the browser to somebody who taps or types.
+// restAfterTouch leaves the browser to somebody who taps or types.
 type restAfterTouch struct {
-	mu          sync.Mutex
-	first, last time.Time // of the touches that something waits for; zero without any
+	// resume goes on once nobody touches anything any more, and slice does a little in between for somebody
+	// who never stops.
+	resume, slice func()
+
+	mu            sync.Mutex
+	quiet, latest *time.Timer // both run while something rests, and are nil otherwise
 }
 
+// touch begins to rest, or goes on with it.
 func (r *restAfterTouch) touch() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.last = time.Now()
-	if r.first.IsZero() {
-		r.first = r.last
-	}
-}
-
-// left is how much longer to wait, or 0.
-func (r *restAfterTouch) left() time.Duration {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.first.IsZero() {
-		return 0
-	}
-	end := r.last.Add(restTime)
-	if latest := r.first.Add(longestRest); latest.Before(end) {
-		end = latest
-	}
-	return max(0, time.Until(end))
-}
-
-// rested says that a few rows were drawn. While somebody still types or taps, the next ones wait again.
-func (r *restAfterTouch) rested() {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if now := time.Now(); now.Before(r.last.Add(restTime)) {
-		r.first = now
+	if r.quiet != nil {
+		r.quiet.Reset(restTime)
 		return
 	}
-	r.first, r.last = time.Time{}, time.Time{}
+	r.quiet = time.AfterFunc(restTime, r.end)
+	r.latest = time.AfterFunc(longestRest, r.between)
+}
+
+// resting reports whether to wait.
+func (r *restAfterTouch) resting() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.quiet != nil
+}
+
+func (r *restAfterTouch) end() {
+	r.mu.Lock()
+	r.latest.Stop()
+	r.quiet, r.latest = nil, nil
+	r.mu.Unlock()
+	r.resume()
+}
+
+func (r *restAfterTouch) between() {
+	r.mu.Lock()
+	resting := r.quiet != nil
+	if resting {
+		r.latest.Reset(longestRest)
+	}
+	r.mu.Unlock()
+	if resting {
+		r.slice()
+	}
 }

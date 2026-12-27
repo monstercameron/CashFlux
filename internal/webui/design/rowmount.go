@@ -99,6 +99,7 @@ type rowMount struct {
 
 func newRowMount(ctx context.Context, limit *rowLimit) *rowMount {
 	m := &rowMount{ctx: ctx, limit: limit, pace: rowMountPace}
+	m.touched.resume, m.touched.slice = m.goOn, m.step
 	if limit.Groups == nil {
 		var rev uint64
 		m.rowsMemo = rx.NewMemo(ctx, func(t *rx.Track) *versioned[[]Row] {
@@ -408,7 +409,7 @@ func (m *rowMount) schedule() {
 	case near:
 		m.pacer.after(m.ctx, m.pace.delay, m.step)
 	case idle:
-		m.pacer.after(m.ctx, max(m.pace.delay, 16*time.Millisecond, m.touched.left()), m.stepAtRest)
+		m.pacer.after(m.ctx, max(m.pace.delay, 16*time.Millisecond), m.stepAtRest)
 	case m.pace.idleDelay > 0:
 		m.pacer.after(m.ctx, m.pace.idleDelay, func() {
 			m.nearMu.Lock()
@@ -424,12 +425,19 @@ func (m *rowMount) schedule() {
 // stepAtRest is step for rows that nobody looks at yet. After a tap or a key they wait, so that what
 // somebody asked for is drawn first.
 func (m *rowMount) stepAtRest() {
-	if m.touched.left() > 0 {
-		m.schedule()
-		return
+	if !m.touched.resting() { // goOn comes back to them
+		m.step()
 	}
-	m.touched.rested()
-	m.step()
+}
+
+// goOn plans the next rows after a rest, when there are any.
+func (m *rowMount) goOn() {
+	m.nearMu.Lock()
+	idle := m.idleMode
+	m.nearMu.Unlock()
+	if idle && !m.all.Peek() && m.ctx.Err() == nil {
+		m.schedule()
+	}
 }
 
 func (m *rowMount) stop() { m.pacer.stop() }
