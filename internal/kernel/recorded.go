@@ -106,6 +106,7 @@ var recordedValues = map[string]parts{
 	"cashflux:budgets:":              allKept,
 	"cashflux:budgets:sweepprompt":   allView,
 	"cashflux:review-resolutions":    allKept,
+	"cashflux:money-back:":           allKept, // the income categories a payment had before it was money back
 	"cashflux:rulesuggest:dismissed": allKept,
 	"cashflux:tasksuggest:dismissed": allKept,
 	"cashflux:subs:confirmed":        allKept,
