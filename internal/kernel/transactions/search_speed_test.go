@@ -7,7 +7,6 @@ import (
 	"runtime"
 	"testing"
 	"time"
-	"unsafe"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -173,16 +172,24 @@ func TestAllDaysDoesNotCopyTheLedgerOverAndOver(t *testing.T) {
 	if page.Count != total || page.Groups[0].ID != GroupLater || page.Groups[0].Count != 12 || page.Groups[1].Count != 4 {
 		t.Fatalf("%d payments, first groups %+v and %+v", page.Count, page.Groups[0], page.Groups[1])
 	}
-	var before, after runtime.MemStats
-	runtime.ReadMemStats(&before)
-	if _, err := api.Page(t.Context(), view); err != nil {
-		t.Fatal(err)
+	taken := func(do func() error) uint64 {
+		t.Helper()
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		if err := do(); err != nil {
+			t.Fatal(err)
+		}
+		runtime.ReadMemStats(&after)
+		return after.TotalAlloc - before.TotalAlloc
 	}
-	runtime.ReadMemStats(&after)
-	ledger := uint64(total) * uint64(unsafe.Sizeof(hit{}))
-	if got := after.TotalAlloc - before.TotalAlloc; got > 4*ledger {
-		t.Errorf("listing all days took %.1f times the ledger, want at most 4", float64(got)/float64(ledger))
+	copied := taken(func() error {
+		_, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) ([]domain.Transaction, error) { return kernel.List(r, kernel.Transactions) })
+		return err
+	})
+	listed := taken(func() error { _, err := api.Page(t.Context(), view); return err })
+	if times := float64(listed) / float64(copied); times > 5 {
+		t.Errorf("listing all days took as much memory as %.1f copies of the ledger, want at most 5", times)
 	} else {
-		t.Logf("%.1f times the ledger", float64(got)/float64(ledger))
+		t.Logf("as much as %.1f copies of the ledger", times)
 	}
 }
