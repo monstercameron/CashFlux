@@ -307,4 +307,3 @@ func checkTransferLine(t *testing.T, c *cells) {
 		c.same("the balance today of "+id, now.Now.Amount)
 	}
 }
-
