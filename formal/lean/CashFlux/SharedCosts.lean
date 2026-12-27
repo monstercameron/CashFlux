@@ -1158,9 +1158,44 @@ def buildReportList (rows : List RepRow) : RepList :=
   let missing := rows.foldl (fun acc r => if r.noRate != "" then insertSorted r.noRate acc else acc) []
   ⟨rated, unrated, total, missing⟩
 
-/-- **The rated rows of a report add up to its total, to the cent.** -/
+/-- **The rated rows of a report add up to the exact sum of all rated input rows, to the cent**:
+dropping zero-amount uncompared rows never alters the total, so no non-zero rated row is ever
+silently omitted from `total`. -/
 theorem reportList_rows_sum_to_total (rows : List RepRow) :
-    ((buildReportList rows).rated.map Prod.snd).sum = (buildReportList rows).total := rfl
+    ((buildReportList rows).rated.map Prod.snd).sum =
+      ((rows.filter (fun r => r.noRate == "")).map RepRow.amount).sum ∧
+    (buildReportList rows).total =
+      ((rows.filter (fun r => r.noRate == "")).map RepRow.amount).sum := by
+  suffices h :
+      (((rows.filter fun r => !(r.amount == 0 && (r.noRate != "" || r.before == 0))).filterMap
+        fun r => if r.noRate == "" then some (r.key, r.amount) else none).map Prod.snd).sum =
+      ((rows.filter (fun r => r.noRate == "")).map RepRow.amount).sum by
+    exact ⟨h, h⟩
+  induction rows with
+  | nil => rfl
+  | cons r rest ih =>
+    simp only [List.filter_cons]
+    by_cases hnr : r.noRate == ""
+    · simp only [hnr, ↓reduceIte, List.map_cons, List.sum_cons]
+      by_cases ha : r.amount == 0
+      · have haz : r.amount = 0 := beq_iff_eq.mp ha
+        by_cases hkeep : (!(r.amount == 0 && (r.noRate != "" || r.before == 0))) = true
+        · simp only [hkeep, ↓reduceIte, List.filterMap_cons, hnr, List.map_cons, List.sum_cons, ih]
+        · have hf : (!(r.amount == 0 && (r.noRate != "" || r.before == 0))) = false := by
+            cases h : !(r.amount == 0 && (r.noRate != "" || r.before == 0)) <;> simp_all
+          rw [hf]
+          simp only [Bool.false_eq_true, ↓reduceIte, haz, Int.zero_add, ih]
+      · have hkeep : (!(r.amount == 0 && (r.noRate != "" || r.before == 0))) = true := by
+          simp [ha]
+        simp only [hkeep, ↓reduceIte, List.filterMap_cons, hnr, List.map_cons, List.sum_cons, ih]
+    · have hnrf : (r.noRate == "") = false := by
+        cases h : (r.noRate == "") <;> simp_all
+      simp only [hnrf, Bool.false_eq_true, ↓reduceIte]
+      by_cases hkeep : (!(r.amount == 0 && (r.noRate != "" || r.before == 0))) = true
+      · simp only [hkeep, ↓reduceIte, List.filterMap_cons, hnrf, Bool.false_eq_true, ih]
+      · have hf : (!(r.amount == 0 && (r.noRate != "" || r.before == 0))) = false := by
+          cases h : !(r.amount == 0 && (r.noRate != "" || r.before == 0)) <;> simp_all
+        simp only [hf, Bool.false_eq_true, ↓reduceIte, ih]
 
 private theorem foldl_missing_mem (rows : List RepRow) (acc : List String) (c : String) :
     c ∈ rows.foldl (fun a r => if r.noRate != "" then insertSorted r.noRate a else a) acc ↔
