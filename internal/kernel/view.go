@@ -89,6 +89,7 @@ func SnapshotVersion(r Reader) Version {
 	}
 	return 0
 }
+
 func (v *View) table(name string) (*tableData, error) {
 	v.noteRead(name)
 	v.mu.Lock()
@@ -96,27 +97,51 @@ func (v *View) table(name string) (*tableData, error) {
 	if data, ok := v.loaded[name]; ok {
 		return data, nil
 	}
-	data, ok := v.k.cache.get(name, v.base)
-	if !ok {
-		if patched, pOK, err := v.k.cache.refresh(v.ctx, v.k.storage, name, v.base); err != nil {
-			return nil, err
-		} else if pOK {
-			data, ok = patched, true
-		}
-	}
-	if !ok {
-		records, err := v.listTable(name)
-		if err != nil {
-			return nil, err
-		}
-		if existing, hit := v.k.cache.get(name, v.base); hit {
-			data = existing
-		} else {
-			data = newTableData(records, v.k.verify)
-			v.k.cache.put(name, v.base, data)
-		}
+	data, err := v.load(name)
+	if err != nil {
+		return nil, err
 	}
 	v.loaded[name] = data
+	return data, nil
+}
+
+// load takes a table from the cache or reads it. Several parts of a page ask for the same table at the
+// same time, and a long table is read in pieces: the first one reads it, and the others wait for that.
+// A command never waits, because everything else waits for a command.
+func (v *View) load(name string) (*tableData, error) {
+	for {
+		if data, ok := v.k.cache.get(name, v.base); ok {
+			return data, nil
+		}
+		if data, ok, err := v.k.cache.refresh(v.ctx, v.k.storage, name, v.base); err != nil || ok {
+			return data, err
+		}
+		if v.noChunk {
+			return v.read(name)
+		}
+		mine := flight{name, v.base}
+		others := v.k.cache.takeOff(mine)
+		if others == nil {
+			defer v.k.cache.land(mine)
+			return v.read(name)
+		}
+		if err := wait(v.ctx, others); err != nil {
+			return nil, err
+		}
+	}
+}
+
+// read reads a table from storage and keeps it in the cache.
+func (v *View) read(name string) (*tableData, error) {
+	records, err := v.listTable(name)
+	if err != nil {
+		return nil, err
+	}
+	if existing, ok := v.k.cache.get(name, v.base); ok {
+		return existing, nil
+	}
+	data := newTableData(records, v.k.verify)
+	v.k.cache.put(name, v.base, data)
 	return data, nil
 }
 

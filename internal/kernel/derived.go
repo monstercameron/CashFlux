@@ -29,6 +29,13 @@ type derivedEntry struct {
 	value    any
 }
 
+// building is one answer that a reader is working out.
+type building struct {
+	name, key string
+	actor     Actor
+	version   Version
+}
+
 // CheckedCall reports the tables read during a kernel.Cached call compared with its declared deps.
 type CheckedCall struct {
 	Name     string
@@ -94,6 +101,8 @@ func CheckCachedDeps[T any](ctx context.Context, k *Kernel, read func(Reader) (T
 //     or replacing the household) and whenever a commit version does not move forward (next <= base).
 //     Entries whose deps contain a changed or dropped table are dropped immediately, and an entry
 //     is never reused for a different Actor (including MemberID, Role, and Unread/locked state).
+//   - Readers who ask for an answer that is being worked out for the same version and Actor wait for it.
+//     So build must not ask for its own name and key again.
 //   - An answer whose build ran while a commit, drop, actor change, or storage version change
 //     occurred is returned to its caller for that View snapshot, but is never kept in the cache.
 //   - Every package calling Cached must have a test using CheckCachedDeps (enforced by
@@ -110,28 +119,25 @@ func Cached[T any](r Reader, name, key string, deps []string, copyVal func(T) T,
 		return build()
 	}
 	rec := recorderFrom(v.ctx)
-	actor := v.k.Actor()
-	v.k.cache.mu.Lock()
-	if entry, found := v.k.cache.derived[name]; found && entry.version == v.base && entry.key == key && entry.actor == actor {
-		v.k.cache.useSeq++
-		entry.lastUsed = v.k.cache.useSeq
-		v.k.cache.derived[name] = entry
-		val := clone(entry.value.(T))
-		hitDeps := slices.Clone(entry.deps)
-		v.k.cache.mu.Unlock()
-		v.noteReads(hitDeps)
+	mine := building{name: name, key: key, actor: v.k.Actor(), version: v.base}
+	entry, kept, startSeq, err := v.keptOrBegin(mine)
+	if err != nil {
+		var zero T
+		return zero, err
+	}
+	if kept {
+		v.noteReads(entry.deps)
 		if rec != nil {
 			rec.add(CheckedCall{
 				Name:     name,
 				Hit:      true,
-				Read:     sortedUnique(hitDeps),
+				Read:     sortedUnique(entry.deps),
 				Declared: sortedUnique(deps),
 			})
 		}
-		return val, nil
+		return clone(entry.value.(T)), nil
 	}
-	startSeq := v.k.cache.seq
-	v.k.cache.mu.Unlock()
+	defer v.endBuild(mine)
 
 	track := v.k.verify || rec != nil || v.hasReadTrackers()
 	var reads map[string]struct{}
@@ -168,8 +174,48 @@ func Cached[T any](r Reader, name, key string, deps []string, copyVal func(T) T,
 			return zero, fmt.Errorf("%w: cached %q read undeclared table(s) %v", ErrInternal, name, missing)
 		}
 	}
-	v.putDerived(name, key, actor, startSeq, deps, clone(val))
+	v.putDerived(name, key, mine.actor, startSeq, deps, clone(val))
 	return val, nil
+}
+
+// keptOrBegin returns the answer that is kept for b, waiting for a reader who is working it out. When
+// there is none, the caller works it out and calls endBuild; seq is what the cache was at then. What is
+// kept never changes, so it may be copied without the lock.
+func (v *View) keptOrBegin(b building) (entry derivedEntry, kept bool, seq uint64, err error) {
+	c := &v.k.cache
+	for {
+		c.mu.Lock()
+		if entry, found := c.derived[b.name]; found && entry.version == b.version && entry.key == b.key && entry.actor == b.actor {
+			c.useSeq++
+			entry.lastUsed = c.useSeq
+			c.derived[b.name] = entry
+			c.mu.Unlock()
+			return entry, true, 0, nil
+		}
+		others, busy := c.builds[b]
+		if !busy {
+			break
+		}
+		c.mu.Unlock()
+		if err := wait(v.ctx, others); err != nil {
+			return derivedEntry{}, false, 0, err
+		}
+	}
+	defer c.mu.Unlock()
+	if c.builds == nil {
+		c.builds = make(map[building]chan struct{})
+	}
+	c.builds[b] = make(chan struct{})
+	return derivedEntry{}, false, c.seq, nil
+}
+
+// endBuild lets the readers go on who wait for b, whether there is an answer now or not.
+func (v *View) endBuild(b building) {
+	c := &v.k.cache
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	close(c.builds[b])
+	delete(c.builds, b)
 }
 
 func (v *View) putDerived(name, key string, actor Actor, startSeq uint64, deps []string, stored any) {

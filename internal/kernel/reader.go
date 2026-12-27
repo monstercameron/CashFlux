@@ -28,14 +28,14 @@ type Reader interface {
 type tableData struct {
 	ids []string
 
-	mu      sync.Mutex
-	raw     []Record
-	decoded any                 // []T, in the order of ids
-	checked bool                // raw records passed JSON decode check for HasAny
-	index   map[string]struct{} // built on first lookup when ids is non-empty
-	verify  bool                // keep check up to date
-	check   func() error        // reports a decoded record that was changed in place
-	patch   func(index map[string]struct{}, changes []Change) (*tableData, bool)
+	mu       sync.Mutex
+	raw      []Record
+	decoded  any                 // []T, in the order of ids
+	decoding chan struct{}       // closes when the reader that decodes now is done
+	index    map[string]struct{} // built on first lookup when ids is non-empty
+	verify   bool                // keep check up to date
+	check    func() error        // reports a decoded record that was changed in place
+	patch    func(index map[string]struct{}, changes []Change) (*tableData, bool)
 }
 
 func (d *tableData) patchable() bool {
@@ -157,37 +157,16 @@ func Each[T any](r Reader, c Collection[T], fn func(T) error) error {
 }
 
 // HasAny reports whether a collection holds at least one record and still reports
-// any unreadable record in the collection. When the table is already decoded it
-// avoids cloning the slice; when it is still raw it validates each record into a
-// single reusable value without retaining a decoded slice.
+// any unreadable record in the collection. The records are kept decoded for the readers that come
+// after it, and the slice is not cloned.
 func HasAny[T any](r Reader, c Collection[T]) (bool, error) {
-	data, err := r.table(c.table)
+	data, values, err := decodedTable(r, c)
 	if err != nil {
 		return false, err
 	}
 	changes := r.stagedIn(c.table)
-	data.mu.Lock()
-	values, isDecoded := data.decoded.([]T)
-	checked := data.checked
-	raw := data.raw
-	data.mu.Unlock()
-	if !isDecoded && !checked {
-		var zero, scratch T
-		for _, record := range raw {
-			scratch = zero
-			if err := unmarshalWith(c, record.Data, &scratch); err != nil {
-				return false, fmt.Errorf("kernel: read %s %q: %w", c.table, record.ID, err)
-			}
-		}
-		data.mu.Lock()
-		data.checked = true
-		data.mu.Unlock()
-	}
 	if len(changes) == 0 {
-		if isDecoded {
-			return len(values) > 0, nil
-		}
-		return len(data.ids) > 0, nil
+		return len(values) > 0, nil
 	}
 	present := make(map[string]bool, len(data.ids))
 	for _, id := range data.ids {
@@ -324,49 +303,79 @@ func RequireStamp[T any](r Reader, c Collection[T], id string, stamp Stamp) (T, 
 	return value, err
 }
 
+// decodedTable returns the records of a table, decoded once for all readers of the same version. A long
+// table is decoded in pieces, and readers who come meanwhile wait for it. A command never waits.
 func decodedTable[T any](r Reader, c Collection[T]) (*tableData, []T, error) {
 	data, err := r.table(c.table)
 	if err != nil {
 		return nil, nil, err
 	}
+	view, _ := r.(*View)
+	if view != nil && view.noChunk {
+		view = nil
+	}
 	data.mu.Lock()
-	if values, ok := data.decoded.([]T); ok {
+	for {
+		if values, ok := data.decoded.([]T); ok {
+			data.mu.Unlock()
+			return data, values, nil
+		}
+		if data.decoding == nil || view == nil {
+			break
+		}
+		others := data.decoding
 		data.mu.Unlock()
-		return data, values, nil
+		if err := wait(view.ctx, others); err != nil {
+			return nil, nil, err
+		}
+		data.mu.Lock()
+	}
+	if data.decoding == nil {
+		mine := make(chan struct{})
+		data.decoding = mine
+		defer func() {
+			data.mu.Lock()
+			data.decoding = nil
+			data.mu.Unlock()
+			close(mine)
+		}()
 	}
 	raw := data.raw
-	verify := data.verify
 	data.mu.Unlock()
 
 	values := make([]T, len(raw))
 	for i, record := range raw {
-		if chunkReadsEnabled && c.table == Transactions.table && i > 0 && i%listChunkSize == 0 {
-			if view, ok := r.(*View); ok && !view.noChunk {
-				if err = yieldChunk(view.ctx); err != nil {
-					return nil, nil, err
-				}
+		if chunkReadsEnabled && view != nil && c.table == Transactions.table && i > 0 && i%listChunkSize == 0 {
+			if err := yieldChunk(view.ctx); err != nil {
+				return nil, nil, err
 			}
 		}
-		if err = unmarshalWith(c, record.Data, &values[i]); err != nil {
+		if err := unmarshalWith(c, record.Data, &values[i]); err != nil {
 			return nil, nil, fmt.Errorf("kernel: read %s %q: %w", c.table, record.ID, err)
 		}
 	}
+	return keepDecoded(c, data, values)
+}
 
+// keepDecoded keeps the decoded records of a table in place of its raw ones, unless another reader was
+// faster, and returns what is kept.
+func keepDecoded[T any](c Collection[T], data *tableData, values []T) (*tableData, []T, error) {
 	data.mu.Lock()
 	defer data.mu.Unlock()
 	if existing, ok := data.decoded.([]T); ok {
 		return data, existing, nil
 	}
 	data.decoded, data.raw = values, nil
-	if verify {
+	if data.verify {
+		var err error
 		data.check, err = unchangedCheck(c.table, data.ids, values)
-	} else {
-		ids := data.ids
-		data.patch = func(oldIndex map[string]struct{}, changes []Change) (*tableData, bool) {
-			return patchTable(c, ids, values, oldIndex, changes)
-		}
+		return data, values, err
 	}
-	return data, values, err
+	ids := data.ids
+	data.patch = func(oldIndex map[string]struct{}, changes []Change) (*tableData, bool) {
+		return patchTable(c, ids, values, oldIndex, changes)
+	}
+	return data, values, nil
 }
 
 func patchTable[T any](c Collection[T], oldIDs []string, oldValues []T, oldIndex map[string]struct{}, changes []Change) (*tableData, bool) {

@@ -19,6 +19,47 @@ type cache struct {
 	seq     uint64
 	latest  Version
 	useSeq  uint64
+	flights map[flight]chan struct{}
+	builds  map[building]chan struct{} // see Cached
+}
+
+// flight is one table that a reader is reading from storage.
+type flight struct {
+	table   string
+	version Version
+}
+
+// takeOff says that the caller reads the table now. When somebody already does, it returns what closes
+// when they are done, and the caller looks into the cache again after that.
+func (c *cache) takeOff(f flight) (others <-chan struct{}) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if done, busy := c.flights[f]; busy {
+		return done
+	}
+	if c.flights == nil {
+		c.flights = make(map[flight]chan struct{})
+	}
+	c.flights[f] = make(chan struct{})
+	return nil
+}
+
+// land ends what takeOff began, whether the table was read or not.
+func (c *cache) land(f flight) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	close(c.flights[f])
+	delete(c.flights, f)
+}
+
+// wait returns when done closes, or with an error when ctx ends before.
+func wait(ctx context.Context, done <-chan struct{}) error {
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 type cached struct {
