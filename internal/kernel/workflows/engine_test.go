@@ -326,3 +326,18 @@ func TestAnEmptyTextIsAFailure(t *testing.T) {
 	same(t, "notices", notices(receipt), []string{workflows.NoticeFailed + " Name of empty"})
 	same(t, "effects", states(page(t, api).Runs[0]), []string{"createTask failed taskTitle", "notify failed message", "createTask skipped stopped"})
 }
+
+// A car loan paid by transfer is in no category, but its money is gone: the budget it belongs to is over.
+func TestABudgetOverThroughATransferIsFlagged(t *testing.T) {
+	f, api := household(t, flow("flag", workflow.TriggerManual, does(workflow.Action{Kind: workflow.ActionFlagBudgetOver})))
+	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "loan", Name: "Loan", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD"})
+	kerneltest.Seed(t, f, kernel.Recurring, domain.Recurring{ID: "loan", Label: "Car loan", Amount: usd(-9000), Cadence: domain.CadenceMonthly, NextDue: day(time.March, 15), AccountID: "checking", CategoryID: "food"})
+	out, in := purchase("out", "Car loan", -9000), purchase("in", "Car loan", 9000)
+	out.CategoryID, out.TransferAccountID, out.Date = "", "loan", day(time.March, 15)
+	in.CategoryID, in.AccountID, in.TransferAccountID, in.Date = "", "loan", "checking", day(time.March, 15)
+	kerneltest.Seed(t, f, kernel.Transactions, purchase("1", "Shop", -2000), out, in)
+	must[workflows.OldRan](t)(api.Run(t.Context(), "r1", "flag"))
+	if tasks := kerneltest.All(t, f, kernel.Tasks); len(tasks) != 1 || tasks[0].RelatedID != "food" || !strings.Contains(tasks[0].Notes, "110%") {
+		t.Errorf("to-dos: %+v", tasks)
+	}
+}
