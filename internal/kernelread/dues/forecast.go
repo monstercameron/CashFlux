@@ -10,7 +10,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
-	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
 	"github.com/monstercameron/CashFlux/internal/recurringview"
@@ -70,14 +69,16 @@ func (b Book) AccountForecast(id string, to time.Time) (Forecast, bool, error) {
 	if !ok {
 		return Forecast{}, false, nil
 	}
-	balance, err := ledger.BalanceThrough(account, b.Transactions, b.Today)
-	if err != nil {
+	balances, _ := b.today() // those that could not be worked out are missing
+	balance, ok := balances[id]
+	if !ok {
 		return Forecast{}, false, nil
 	}
 	stated := func(stored int64) money.Money {
 		return money.New(reconcile.Stated(stored, reconcile.ConventionFor(account)), account.Currency)
 	}
 	out := Forecast{To: to, Start: kernel.Total{Amount: stated(balance.Amount)}, Overdrawn: kernel.Total{Amount: money.Zero(account.Currency)}}
+	var err error
 	if out.Start.Amount.IsNegative() {
 		if out.Overdrawn.Amount, err = out.Start.Amount.NegChecked(); err != nil {
 			return out, false, err
@@ -131,11 +132,9 @@ func (b Book) CashAccounts() []domain.Account {
 // start adds up the cash and savings there are today, and by how much accounts are overdrawn. Pages
 // show the first as it is everywhere, but a forecast that forgot the second would be too hopeful.
 func (b Book) start() (have, overdrawn kernel.Total, err error) {
-	balances := b.balances
-	if balances == nil {
-		if balances, err = ledger.BalancesThrough(b.Accounts, b.Transactions, b.Today); err != nil {
-			return have, overdrawn, err
-		}
+	balances, err := b.today()
+	if err != nil {
+		return have, overdrawn, err
 	}
 	above, err := kernel.NewSummer(b.r)
 	if err != nil {

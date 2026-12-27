@@ -16,6 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/repay"
 	"github.com/monstercameron/CashFlux/internal/transfer"
@@ -48,13 +49,32 @@ type Book struct {
 	ahead map[time.Time][]Due
 	// future holds indices into Transactions dated after Today.
 	future []int
-	// balances holds BalancesThrough(Accounts, Transactions, Today) when already computed.
-	balances map[string]money.Money
+	// balances remembers BalancesThrough(Accounts, Transactions, Today), because every forecast starts
+	// with it.
+	balances *balancesToday
+}
+
+type balancesToday struct {
+	known bool
+	of    map[string]money.Money
+	// err is about the first account that could not be worked out. All of those are missing in of.
+	err error
 }
 
 // SetBalances supplies precomputed BalancesThrough(Accounts, Transactions, Today) so Forecast.start
 // does not rescan all transactions.
-func (b *Book) SetBalances(balances map[string]money.Money) { b.balances = balances }
+func (b *Book) SetBalances(of map[string]money.Money) {
+	b.balances = &balancesToday{known: true, of: of}
+}
+
+// today returns the balances at the end of today.
+func (b Book) today() (map[string]money.Money, error) {
+	if !b.balances.known {
+		b.balances.of, b.balances.err = ledger.BalancesThrough(b.Accounts, b.Transactions, b.Today)
+		b.balances.known = true
+	}
+	return b.balances.of, b.balances.err
+}
 
 // Read loads the book. now is the kernel's clock.
 func Read(r kernel.Reader, now time.Time) (Book, error) {
@@ -68,7 +88,7 @@ func Read(r kernel.Reader, now time.Time) (Book, error) {
 // ReadFromDebts builds a Book from an already-loaded kernelread.Debts snapshot.
 func ReadFromDebts(r kernel.Reader, now time.Time, debts *kernelread.Debts) (Book, error) {
 	b := Book{Today: dateutil.CalendarDayUTC(now), r: r, items: map[string]domain.Recurring{},
-		accounts: map[string]domain.Account{}, payments: map[string]int{}, cash: map[string]bool{}, ahead: map[time.Time][]Due{}}
+		accounts: map[string]domain.Account{}, balances: &balancesToday{}, cash: map[string]bool{}, ahead: map[time.Time][]Due{}}
 	var err error
 	b.Rates = debts.Rates
 	b.payable = debts.Payable()
@@ -92,6 +112,7 @@ func ReadFromDebts(r kernel.Reader, now time.Time, debts *kernelread.Debts) (Boo
 		b.Items[i] = kernelread.ByDay(item)
 		b.items[item.ID] = b.Items[i]
 	}
+	b.payments = make(map[string]int, len(b.Transactions))
 	for i := range b.Transactions {
 		b.payments[b.Transactions[i].ID] = i
 		if dateutil.CalendarDayUTC(b.Transactions[i].Date).After(b.Today) {
