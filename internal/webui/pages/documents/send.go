@@ -137,7 +137,7 @@ func (s *sending) buttons(ctx context.Context, o documents.Offer, again func()) 
 		items = append(items, blocked(o))
 	default: // what is in the way is in the settings
 		items = append(items, blocked(o), func(ctx context.Context) h.Node {
-			return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "setup"}, Label: kit.Msg("web.documents.send.settings"), Href: aiSettings})
+			return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "setup"}, Label: kit.Msg("web.documents.send.settings"), Href: aiSettings})
 		})
 	}
 	switch {

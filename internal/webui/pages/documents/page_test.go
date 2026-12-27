@@ -306,6 +306,9 @@ func TestWhatIsInTheWay(t *testing.T) {
 		if got := strings.Contains(s.Text(), "Look at the settings"); got != (blocked != documents.BlockedOffline) {
 			t.Errorf("%s: a way to the settings: %v", blocked, got)
 		}
+		if blocked != documents.BlockedOffline && len(s.QueryAll("#setup svg")) == 0 {
+			t.Errorf("%s: Look at the settings button is missing its leading sign", blocked)
+		}
 	}
 }
 
