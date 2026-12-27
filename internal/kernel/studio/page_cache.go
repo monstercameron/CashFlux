@@ -13,6 +13,8 @@ import (
 type pageWithShownResult struct {
 	page  Page
 	shown map[string]Shown
+	// ready are the ready tiles, or nil when they could not be worked out.
+	ready []Ready
 }
 
 // pageWithShownDeps lists every storage table that made.Read, kernelread.RecordsWithOwn,
@@ -61,7 +63,11 @@ func cachedPageWithShown(r kernel.Reader, now time.Time) (pageWithShownResult, *
 		if err != nil {
 			return pageWithShownResult{}, err
 		}
-		return pageWithShownResult{page: page, shown: shown}, nil
+		out := pageWithShownResult{page: page, shown: shown}
+		if ready, err := m.ready(); err == nil {
+			out.ready = ready
+		}
+		return out, nil
 	})
 	return res, built, err
 }
@@ -251,6 +257,10 @@ func clonePageWithShown(in pageWithShownResult) pageWithShownResult {
 		for i, t := range in.page.Troubles {
 			out.page.Troubles[i] = *cloneTrouble(&t)
 		}
+	}
+	for _, one := range in.ready {
+		one.Value, one.Missing, one.Shown = clonePtr(one.Value), slices.Clone(one.Missing), cloneShown(one.Shown)
+		out.ready = append(out.ready, one)
 	}
 	if in.shown != nil {
 		out.shown = make(map[string]Shown, len(in.shown))

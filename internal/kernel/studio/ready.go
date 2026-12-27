@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/i18n"
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/lookback"
 )
 
@@ -57,23 +58,40 @@ func (m *moment) readyTile(id string) (tile Draft, ok bool, err error) {
 }
 
 func (s service) Ready(ctx context.Context) ([]Ready, error) {
-	return ask(ctx, s, "", func(m *moment) ([]Ready, error) {
-		var out []Ready
-		for _, tile := range readyTiles() {
-			draft, _, err := m.readyTile(tile.ID)
-			if err != nil {
-				return nil, err
-			}
-			shown, err := m.show(draft, View{})
-			if err != nil {
-				return nil, err
-			}
-			ready := Ready{ID: draft.ID, Kind: draft.Kind, Shown: shown}
-			if line := shown.first(); line != nil {
-				ready.Value, ready.Missing = &line.Value, line.Missing
-			}
-			out = append(out, ready)
+	return kernel.Query(ctx, s.k, func(r kernel.Reader) ([]Ready, error) {
+		now := s.k.Now()
+		// The page that offers these tiles has just been worked out from the same records.
+		opened, m, err := cachedPageWithShown(r, now)
+		if err == nil && opened.ready != nil {
+			return opened.ready, nil
 		}
-		return out, nil
+		// Whatever is in the way of the page says nothing about these tiles, and the other way round.
+		if m == nil {
+			if m, err = read(r, now, ""); err != nil {
+				return nil, err
+			}
+		}
+		return m.ready()
 	})
+}
+
+// ready works out every ready tile.
+func (m *moment) ready() ([]Ready, error) {
+	var out []Ready
+	for _, tile := range readyTiles() {
+		draft, _, err := m.readyTile(tile.ID)
+		if err != nil {
+			return nil, err
+		}
+		shown, err := m.show(draft, View{})
+		if err != nil {
+			return nil, err
+		}
+		ready := Ready{ID: draft.ID, Kind: draft.Kind, Shown: shown}
+		if line := shown.first(); line != nil {
+			ready.Value, ready.Missing = &line.Value, line.Missing
+		}
+		out = append(out, ready)
+	}
+	return out, nil
 }
