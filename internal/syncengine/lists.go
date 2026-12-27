@@ -723,14 +723,9 @@ func reconcileAutoMergeableChanges(localPending, remoteChanges []store.RecordCha
 		}
 	}
 
-	localCoalesced := make(map[RecordKey]store.RecordChange)
-	for _, c := range store.CoalesceChanges(localPending) {
-		localCoalesced[RecordKey{Table: c.Table, ID: c.ID}] = c
-	}
-	remoteCoalesced := make(map[RecordKey]store.RecordChange)
-	for _, c := range store.CoalesceChanges(remoteChanges) {
-		remoteCoalesced[RecordKey{Table: c.Table, ID: c.ID}] = c
-	}
+	// A list that one side changed and put back counts as well. Its steps would otherwise be written one by
+	// one over the list of the other side, and what is new there would go.
+	local, remote := lastChanges(localPending), lastChanges(remoteChanges)
 
 	slices.SortFunc(listSpecs, func(a, b savedListSpec) int {
 		if a.table != b.table {
@@ -742,8 +737,8 @@ func reconcileAutoMergeableChanges(localPending, remoteChanges []store.RecordCha
 	var joined []joinedList
 	for _, spec := range listSpecs {
 		rk := RecordKey{Table: spec.table, ID: spec.key}
-		lc, hasL := localCoalesced[rk]
-		rc, hasR := remoteCoalesced[rk]
+		lc, hasL := local[rk]
+		rc, hasR := remote[rk]
 		if !hasL || !hasR {
 			continue
 		}
@@ -812,9 +807,9 @@ func reconcileAutoMergeableChanges(localPending, remoteChanges []store.RecordCha
 	}
 
 	for _, rk := range sortedKeySlice(joinKeys) {
-		lc, hasL := localCoalesced[rk]
-		rc, hasR := remoteCoalesced[rk]
-		if !hasL || !hasR {
+		lc, hasL := local[rk]
+		rc, hasR := remote[rk]
+		if !hasL || !hasR || bytes.Equal(lc.Before, lc.After) || bytes.Equal(rc.Before, rc.After) {
 			continue
 		}
 		if !reconcileUpkeepKey(rk, lc, rc, handled, &apply, rewrite) {

@@ -306,6 +306,15 @@ func flatten(changes []store.RecordChange) []store.RecordChange {
 	return out
 }
 
+// lastChanges gives the one change of every record that flatten makes of these.
+func lastChanges(changes []store.RecordChange) map[RecordKey]store.RecordChange {
+	out := make(map[RecordKey]store.RecordChange, len(changes))
+	for _, c := range flatten(changes) {
+		out[RecordKey{Table: c.Table, ID: c.ID}] = c
+	}
+	return out
+}
+
 // DetectLogTruncation reports whether server-side retention pruning has removed
 // log entries between the client's applied cursor (since) and the returned page.
 // Because v2 BlobSync sequences are strictly gap-free (1, 2, 3, ...), any gap

@@ -247,3 +247,32 @@ func TestOlderVersionVisitKeysSettleWithoutConflict(t *testing.T) {
 		t.Fatalf("device B lost its own visit timestamp: got %q, want 1700000999", got)
 	}
 }
+
+// Alerts that one device changed and put back, in two steps, do not take away what is new on the other one.
+func TestAlertsThatWerePutBackKeepWhatTheOtherDeviceHas(t *testing.T) {
+	step := func(before, after string) store.RecordChange {
+		return store.RecordChange{Table: valueTable, ID: alertWinsKey, Before: mustKVRaw(t, before), After: mustKVRaw(t, after)}
+	}
+	key := RecordKey{Table: valueTable, ID: alertWinsKey}
+	putBack := []store.RecordChange{step("a", "a\nb"), step("a\nb", "a")}
+	added := []store.RecordChange{step("a", "a\nc")}
+
+	apply, rewrite, remaining, err := reconcileAutoMergeableChanges(putBack, added, map[RecordKey]struct{}{key: {}})
+	if err != nil || len(remaining) > 0 {
+		t.Fatalf("put back here: %v, %v", remaining, err)
+	}
+	if len(apply) != 1 || string(apply[0].After) != string(added[0].After) {
+		t.Errorf("put back here: this device gets %+v", apply)
+	}
+	if again, ok := rewrite[key]; !ok || again != nil {
+		t.Errorf("put back here: the steps are still sent, %v %+v", ok, again)
+	}
+
+	apply, rewrite, remaining, err = reconcileAutoMergeableChanges(added, putBack, map[RecordKey]struct{}{key: {}})
+	if err != nil || len(remaining) > 0 || len(apply) > 0 {
+		t.Errorf("put back there: this device gets %+v, %v, %v", apply, remaining, err)
+	}
+	if again := rewrite[key]; again == nil || string(again.After) != string(added[0].After) {
+		t.Errorf("put back there: %+v is sent", again)
+	}
+}

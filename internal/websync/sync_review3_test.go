@@ -8,6 +8,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -1708,4 +1709,42 @@ func TestAPaymentThatWasUndoneDoesNotHideTheMarksOfTheOtherDevice(t *testing.T) 
 		assertReviewPaymentsAreMarked(t, phone.data())
 		assertReviewPaidMarksMatchPayments(t, phone.data())
 	})
+}
+
+// One device pays a bill and undoes that, in two steps that are sent on their own. The other device pays
+// another bill meanwhile. The mark of that one stays, whichever of the two syncs last.
+func TestAMarkThatWasPutBackDoesNotTakeTheOtherDevicesMarkWithIt(t *testing.T) {
+	for _, last := range []string{"the one that paid", "the one that undid"} {
+		t.Run(last, func(t *testing.T) {
+			r2WithTimeout(t, 60*time.Second, func(ctx context.Context) {
+				devs := reviewCluster(t, ctx, "putback"+strings.ReplaceAll(last[8:], " ", ""), seedReviewHousehold(t, 60, 5))
+				paid, undid := devs[0], devs[1]
+				if last == "the one that undid" { // its two steps wait on their own because it is offline
+					undid.caller.setHook(func(context.Context, string) error { return errors.New("offline") })
+				}
+				receipt, err := undid.host.Recurring.Pay(ctx, recurring.Payment{ID: "r3", Due: reviewDay(-4)})
+				undid.must("pay", err)
+				undid.sync(ctx)
+				_, err = undid.host.Kernel.Undo(ctx, receipt.Receipt)
+				undid.must("undo", err)
+				undid.sync(ctx)
+				_, err = paid.host.Recurring.Pay(ctx, recurring.Payment{ID: "r2", Due: reviewDay(-3)})
+				paid.must("pay the other bill", err)
+				undid.caller.setHook(nil)
+				for range 2 {
+					for _, d := range devs {
+						if st := d.sync(ctx); st != settings.SyncDone {
+							t.Fatalf("%s: %s", d.devID, st)
+						}
+					}
+				}
+				assertReviewSame(t, devs...)
+				for _, d := range devs {
+					if want := "recurring:r2|" + reviewDay(-3).Format("2006-01-02"); !strings.Contains(d.data().KV[bills.PaidKey], want) {
+						t.Errorf("%s: the paid marks are %s, without %s", d.devID, d.data().KV[bills.PaidKey], want)
+					}
+				}
+			})
+		})
+	}
 }

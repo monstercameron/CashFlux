@@ -77,8 +77,8 @@ func keepAlerts(merged *store.Dataset, pending []store.RecordChange, local, serv
 // It returns updated records to apply locally, outbox rewrites so the merged result propagates to
 // the server, and ok=false if any alert payload could not be decoded.
 func reconcileAlertChanges(localPending, remoteChanges []store.RecordChange) (apply []store.RecordChange, rewrite map[RecordKey]*store.RecordChange, ok bool, err error) {
-	localMap := coalescedAlertChanges(localPending)
-	remoteMap := coalescedAlertChanges(remoteChanges)
+	localMap := alertChanges(localPending)
+	remoteMap := alertChanges(remoteChanges)
 
 	before := make(map[string]string, len(alertKeys))
 	local := make(map[string]string, len(alertKeys))
@@ -190,9 +190,10 @@ func reconcileAlertChanges(localPending, remoteChanges []store.RecordChange) (ap
 	return apply, rewrite, true, nil
 }
 
-func coalescedAlertChanges(changes []store.RecordChange) map[string]store.RecordChange {
+// alertChanges gives the change of each alert value, also of one that ended as it began.
+func alertChanges(changes []store.RecordChange) map[string]store.RecordChange {
 	out := make(map[string]store.RecordChange, len(alertKeys))
-	for _, c := range store.CoalesceChanges(changes) {
+	for _, c := range flatten(changes) {
 		if isAlertKey(c.Table, c.ID) {
 			out[c.ID] = c
 		}
@@ -202,7 +203,7 @@ func coalescedAlertChanges(changes []store.RecordChange) map[string]store.Record
 
 func alertValuesBefore(pending []store.RecordChange) map[string]string {
 	out := make(map[string]string, len(alertKeys))
-	for _, c := range store.CoalesceChanges(pending) {
+	for _, c := range flatten(pending) {
 		if !isAlertKey(c.Table, c.ID) {
 			continue
 		}

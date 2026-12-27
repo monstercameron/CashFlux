@@ -1201,11 +1201,8 @@ func allRemoteChanges(batches []ChangeBatch) []store.RecordChange {
 // from the last value in the server log (because this device's own batch landed after the remote
 // batch) is re-sent so the server and all other devices converge to the joined value.
 func resendCrossedServerValues(rewrite map[RecordKey]*store.RecordChange, remoteChanges, allLogChanges []store.RecordChange, crossedKeys map[RecordKey]struct{}) {
-	lastOnServer := make(map[RecordKey]store.RecordChange)
-	for _, c := range store.CoalesceChanges(allLogChanges) {
-		lastOnServer[RecordKey{Table: c.Table, ID: c.ID}] = c
-	}
-	for _, rc := range store.CoalesceChanges(remoteChanges) {
+	lastOnServer := lastChanges(allLogChanges)
+	for _, rc := range flatten(remoteChanges) {
 		rk := RecordKey{Table: rc.Table, ID: rc.ID}
 		if _, isCrossed := crossedKeys[rk]; !isCrossed {
 			continue
