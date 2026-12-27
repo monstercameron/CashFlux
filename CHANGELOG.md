@@ -7,6 +7,8 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- Activity says when lists of two devices were combined.
+- Before "Combine both", the app lists what that would drop. Afterwards it says what was kept and dropped, and the other device names what it lost and where the copy is.
 - Studio offers "Count spending only" for a saved workflow that flags income as a large payment.
 - Changing the interest rate of a loan on Accounts asks whether the old rate was wrong or the rate changed, from which day, and shows what that does to what you owe, as on Loans.
 - Your plan asks for the money your goals need this month.
@@ -28,6 +30,9 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- Safety copies are kept for each household and each conflict, so one never pushes out another.
+- The same change on two devices is no longer a conflict, and alerts, saved views, templates and dismissed suggestions of both are kept.
+- Each change merges as a whole when two devices disagree: a payment with its paid mark, a transfer with both sides, a budget move with both budgets.
 - The setup, testing and contributing guides describe the new app.
 - "Delete unused categories" starts with nothing ticked and asks you to pick at least one.
 - "Check the records" links to the record itself, and Accounts says when a member's total includes the accounts you share.
@@ -58,6 +63,10 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- A choice that another device overtakes no longer brings back what was deleted.
+- A conflict stored by an earlier version keeps the work done since then.
+- Automatic work on two devices, or a history that was cleared, no longer makes "Combine both" drop unrelated changes.
+- A bill is marked as paid on every device only when its payment is there.
 - The drawer of an account no longer offers the same button twice.
 - An amount on Accounts that is too large says so.
 - People who may only look are told so when they open the address of a form in Categories, Rules or Settings.

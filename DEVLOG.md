@@ -4,6 +4,18 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: what two devices keep
+
+An independent review of sync found ten ways to lose or split a change, among them a bill that said paid
+while its payment was gone. The merge now goes by whole commands: everything a command wrote stays or goes
+together, including its entry in a shared list. Commands both devices made alike count once.
+
+`formal/workflows/SyncMerge.tla` describes the four guards, each with a broken configuration, and a random
+test drives three devices over 40 seeds. The one thing that stays refused is the undo of a single paid mark
+after two lists were joined, because all marks share one record.
+
+The reviewer tests all of it again before v2 is offered to anybody. Until then sync counts as not released.
+
 ## 2026-12-27: Files, Studio, Settings and the rate on Accounts
 
 A loan rate can be edited in two places, and only Loans knew that a rate has a history. Accounts showed a
