@@ -330,7 +330,7 @@ func droppedChangeText(ctx context.Context, dc settings.DroppedChange) string {
 		return message(ctx, "sync.drop.bulk", dc.Count)
 	}
 	switch dc.Kind {
-	case "paid", "moved", "added", "updated", "deleted", "undone", "redone":
+	case "paid", "moved", "added", "updated", "deleted", "undone", "redone", "kept-account":
 		if dc.Name != "" {
 			return i18n.T(ctx, "web.settings.sync.drop."+dc.Kind, i18n.Str("name", dc.Name))
 		}

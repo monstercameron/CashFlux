@@ -114,4 +114,17 @@ func TestSyncSettledAndLosingDeviceMessages(t *testing.T) {
 		}
 		s.Find("link", "View saved copies")
 	})
+
+	t.Run("kept account due to concurrent use explains why deletion did not happen", func(t *testing.T) {
+		s, _ := open(t, "/settings?view=cloud", func(f *fake) {
+			f.setStatus(&settings.SyncStatus{
+				Today:         today,
+				State:         settings.SyncDone,
+				Last:          today,
+				Replaced:      1,
+				ReplacedNames: []settings.DroppedChange{{Kind: "kept-account", Name: "Old account"}},
+			})
+		})
+		s.WaitFor("kept account text", has(s, "Did not delete account Old account (used on the other device)"))
+	})
 }

@@ -547,3 +547,89 @@ func TestSameSavedViewEditedOnBothNamesAndDropsLosingEntry(t *testing.T) {
 		})
 	}
 }
+
+// N8: When one device deletes an account and the other device books a payment in it, the account
+// and payment must stay, the deletion must leave Activity, and the remover must be told the
+// account was not deleted because the other device used it.
+func TestDeletedAccountUsedOnOtherDeviceStaysAndTellsRemover(t *testing.T) {
+	for _, combineOn := range []int{0, 1} {
+		label := []string{"user-combines", "remover-combines"}[combineOn]
+		t.Run(label, func(t *testing.T) {
+			t.Parallel()
+			r2WithTimeout(t, 60*time.Second, func(ctx context.Context) {
+				ds, err := store.Import(seedReviewHousehold(t, 30, 0))
+				if err != nil {
+					t.Fatal(err)
+				}
+				ds.Accounts = append(ds.Accounts, edgeAccount("old", "Old account", 500))
+				raw, err := store.Export(ds)
+				if err != nil {
+					t.Fatal(err)
+				}
+				devs := reviewCluster(t, ctx, fmt.Sprintf("n8acc%d", combineOn), raw)
+				user, remover := devs[0], devs[1]
+
+				amt := money.New(700, "USD")
+				_, err = user.host.Transactions.Add(ctx, transactions.Draft{
+					ID: "late", Amount: &amt, Payee: "Late", CategoryID: "c1", AccountID: "old", Day: reviewDay(0),
+				})
+				user.must("add tx", err)
+				_, err = remover.host.Accounts.Remove(ctx, "old")
+				remover.must("remove acc", err)
+
+				decider, first := devs[combineOn], devs[1-combineOn]
+				first.sync(ctx)
+				if st := decider.sync(ctx); st != settings.SyncConflict {
+					t.Fatalf("expected conflict on %s, got %s", decider.devID, st)
+				}
+				c, err := decider.syncer.Conflict(ctx)
+				decider.must("conflict", err)
+				if len(c.CombineDrops) != 1 || c.CombineDrops[0].Kind != "kept-account" || c.CombineDrops[0].Name != "Old account" {
+					t.Errorf("promised CombineDrops = %+v, want [{Kind:kept-account Name:Old account}]", c.CombineDrops)
+				}
+				if err := decider.syncer.Resolve(ctx, c.ID, settings.ResolveCombine); err != nil {
+					t.Fatal(err)
+				}
+				stDecider, err := decider.syncer.SyncStatus(ctx)
+				decider.must("status decider", err)
+				if stDecider.Settled == nil || stDecider.Settled.Kept != 1 || len(stDecider.Settled.Dropped) != 1 ||
+					stDecider.Settled.Dropped[0].Kind != "kept-account" || stDecider.Settled.Dropped[0].Name != "Old account" {
+					t.Errorf("decider Settled = %+v, want Kept=1 and 1 kept-account drop (Old account)", stDecider.Settled)
+				}
+
+				reviewSettleAll(ctx, user, remover)
+				assertReviewSame(t, user, remover)
+
+				final := decider.data()
+				hasAcc := false
+				for _, a := range final.Accounts {
+					if a.ID == "old" {
+						hasAcc = true
+					}
+				}
+				if !hasAcc {
+					t.Errorf("account old was deleted despite concurrent payment")
+				}
+				hasTx := false
+				for _, tx := range final.Transactions {
+					if tx.ID == "late" {
+						hasTx = true
+					}
+				}
+				if !hasTx {
+					t.Errorf("payment late was lost")
+				}
+				if keptRem, allRem, _ := remover.survived(final); keptRem != 0 || allRem != 1 {
+					t.Errorf("remover Activity survived = %d/%d, want 0/1 (deletion must leave Activity)", keptRem, allRem)
+				}
+				if combineOn == 0 {
+					stRem, err := remover.syncer.SyncStatus(ctx)
+					remover.must("status remover", err)
+					if len(stRem.ReplacedNames) != 1 || stRem.ReplacedNames[0].Kind != "kept-account" || stRem.ReplacedNames[0].Name != "Old account" {
+						t.Errorf("remover ReplacedNames = %+v, want [{Kind:kept-account Name:Old account}]", stRem.ReplacedNames)
+					}
+				}
+			})
+		})
+	}
+}

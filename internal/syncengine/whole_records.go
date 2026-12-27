@@ -11,6 +11,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/store"
 )
@@ -206,6 +207,38 @@ func forcedAccountAndTransfers(local, server side, pending []store.RecordChange,
 		out[RecordKey{Table: transactionTable, ID: id}] = pref
 	}
 	return out
+}
+
+// dropForcedAccountDeletions ensures that when structural protection keeps an account deleted on
+// one device because the other device used it, the deleting command (and its companion deletions
+// such as balance snapshots) is marked with the keeping side so it leaves Activity and is named as
+// dropped.
+func dropForcedAccountDeletions(choice, forced map[RecordKey]MergePreference, localInfo, serverInfo divergedInfo) {
+	known := knownRecordTables()
+	dropOn := func(entries []auditlog.Entry, keepSide MergePreference) {
+		for _, e := range entries {
+			matches := false
+			for _, c := range e.Changes {
+				if c.Table == accountTable && c.Removed() {
+					if forcedSide, ok := forced[RecordKey{Table: accountTable, ID: c.ID}]; ok && forcedSide == keepSide {
+						matches = true
+						break
+					}
+				}
+			}
+			if !matches {
+				continue
+			}
+			choice[RecordKey{Table: auditLogTable, ID: e.ID}] = keepSide
+			for _, c := range e.Changes {
+				if known[c.Table] && !isSavedListKey(c.Table, c.ID) {
+					choice[RecordKey{Table: c.Table, ID: c.ID}] = keepSide
+				}
+			}
+		}
+	}
+	dropOn(localInfo.coupled, PreferServer)
+	dropOn(serverInfo.coupled, PreferLocal)
 }
 
 func patchBudgetJSON(targetRaw json.RawMessage, localDS, serverDS store.Dataset, id string, from MergePreference, fields map[string]bool) (json.RawMessage, error) {

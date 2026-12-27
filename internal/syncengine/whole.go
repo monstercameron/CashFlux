@@ -131,6 +131,7 @@ func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.Record
 	stale := droppedElsewhere(localDS.AuditEntries, localEntries, serverDS.AuditEntries, len(localPending) > 0, localDS, serverDS, refTime)
 	uf := buildConflictGraph(localSide, serverSide, localInfo.coupled, serverInfo.coupled, stale)
 	choice := resolveComponentChoices(uf, forced, localInfo, serverInfo, serverSide, localPending, colliding, localIdenticalOnlyKeys, serverIdenticalOnlyKeys, prefer)
+	dropForcedAccountDeletions(choice, forced, localInfo, serverInfo)
 	resolveIdenticalPairs(choice, identicalPairs, localInfo, serverInfo, localIdenticalOnlyKeys, serverIdenticalOnlyKeys, localDS, serverDS, prefer)
 	resolveSavedListItemConflicts(choice, localDS, serverDS, localPending, localInfo, serverInfo, localTrans, serverTrans, prefer)
 

@@ -7289,6 +7289,7 @@
 		"web.settings.sync.done.do": "Sincronizar ahora",
 		"web.settings.sync.drop.added": "Añadido: {name}",
 		"web.settings.sync.drop.deleted": "Eliminado: {name}",
+		"web.settings.sync.drop.kept-account": "No se eliminó la cuenta {name} (se usó en el otro dispositivo)",
 		"web.settings.sync.drop.moved": "Movimiento de presupuesto: {name}",
 		"web.settings.sync.drop.paid": "Factura pagada: {name}",
 		"web.settings.sync.drop.redone": "Rehecho: {name}",

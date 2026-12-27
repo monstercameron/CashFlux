@@ -106,9 +106,44 @@ func describeDroppedEntry(e auditlog.Entry, datasets ...store.Dataset) settings.
 	case allKV && kvKey != "":
 		return settings.DroppedChange{Kind: classifySavedKey(kvKey).record}
 	default:
+		if accName, ok := keptAccountDueToUse(e, datasets...); ok {
+			return settings.DroppedChange{Kind: "kept-account", Name: cmp.Or(accName, name)}
+		}
 		kind := cmp.Or(e.Action, "updated")
 		return settings.DroppedChange{Kind: kind, Name: name}
 	}
+}
+
+// keptAccountDueToUse reports whether a dropped entry deleted an account that survived because the
+// other device still had a transaction referencing it.
+func keptAccountDueToUse(e auditlog.Entry, datasets ...store.Dataset) (string, bool) {
+	for _, c := range e.Changes {
+		if c.Table != "accounts" || !c.Removed() {
+			continue
+		}
+		for _, ds := range datasets {
+			hasAcc := false
+			accName := c.Name
+			for _, a := range ds.Accounts {
+				if a.ID == c.ID {
+					hasAcc = true
+					if accName == "" {
+						accName = a.Name
+					}
+					break
+				}
+			}
+			if !hasAcc {
+				continue
+			}
+			for _, tx := range ds.Transactions {
+				if tx.AccountID == c.ID || tx.TransferAccountID == c.ID {
+					return accName, true
+				}
+			}
+		}
+	}
+	return "", false
 }
 
 func primaryEntryName(e auditlog.Entry, datasets ...store.Dataset) string {
@@ -221,7 +256,7 @@ func droppedBySnapshot(beforeRaw, afterRaw []byte, now time.Time) []settings.Dro
 		return nil
 	}
 	missing, identicalAfterIDs := syncengine.DroppedAuditEntries(beforeDS, afterDS, now)
-	out := describeDroppedEntries(missing, beforeDS)
+	out := describeDroppedEntries(missing, beforeDS, afterDS)
 	out = append(out, replacedValueKindDrops(beforeDS, afterDS, missing, identicalAfterIDs)...)
 	return out
 }
@@ -386,6 +421,11 @@ func needsDatasetLookup(entries []auditlog.Entry) bool {
 	for _, e := range entries {
 		if e.Command == "recurring.pay" || e.Summary == "" {
 			return true
+		}
+		for _, c := range e.Changes {
+			if c.Table == "accounts" && c.Removed() {
+				return true
+			}
 		}
 	}
 	return false

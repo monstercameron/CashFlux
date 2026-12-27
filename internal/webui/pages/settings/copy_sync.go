@@ -135,6 +135,7 @@ var syncCopy = i18n.Catalog{
 		"web.settings.sync.drop.added":               "Added: {name}",
 		"web.settings.sync.drop.updated":             "Changed: {name}",
 		"web.settings.sync.drop.deleted":             "Deleted: {name}",
+		"web.settings.sync.drop.kept-account":        "Did not delete account {name} (used on the other device)",
 		"web.settings.sync.drop.undone":              "Undid: {name}",
 		"web.settings.sync.drop.redone":              "Redid: {name}",
 		"web.settings.sync.drop.unnamed":             "A change from the other device",
