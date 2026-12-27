@@ -96,8 +96,10 @@ const piece = 8 << 20
 var shared = []string{
 	"/fonts/ledger/besley-latin.woff2",
 	"/fonts/ledger/besley-latin-ext.woff2",
+	"/fonts/ledger/besley-symbols.woff2",
 	"/fonts/ledger/libre-franklin-latin.woff2",
 	"/fonts/ledger/libre-franklin-latin-ext.woff2",
+	"/fonts/ledger/libre-franklin-symbols.woff2",
 	"/favicon.svg",
 	"/apple-touch-icon.png",
 	"/icon-192.png",
