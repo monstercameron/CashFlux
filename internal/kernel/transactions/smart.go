@@ -165,8 +165,9 @@ func (s service) AskSmart(ctx context.Context) (found int, err error) {
 	if s.k.Now().Before(s.asker.notBefore) {
 		return 0, nil
 	}
-	// Check whether a service can take category jobs before reading and sorting all transactions.
-	if check, err := s.desk.Terms(ctx, aidesk.Job{For: smartFeature}); err != nil || !check.Standing || check.Blocked != "" {
+	// Most households have no service for this, so that is asked before all transactions are read. The kind
+	// has to be said: the only service that may be asked without a person takes no other.
+	if check, err := s.desk.Terms(ctx, aidesk.Job{Kind: aidesk.KindCategories, For: smartFeature}); err != nil || !check.Standing || check.Blocked != "" {
 		return 0, err
 	}
 	// Whoever leaves the page has paid for the answer all the same, so it is kept.

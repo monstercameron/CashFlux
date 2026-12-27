@@ -1,3 +1,12 @@
+## 2026-12-27 — Transactions: what the review of a faster page found
+
+The page and the drawer read what they need when they need it, and about 19 times less memory is used to read one payment again. Reviewing it before it was combined found four things, all fixed with a test:
+
+- Categories would have stopped being suggested by the service. The new early question whether it may be asked did not say what kind of job it is, and the only service that may be asked without a person takes categories only. The service in the tests said yes to anything. It answers like the real one now.
+- A command read the payments after it had begun to change them. It reads them first again, because it must judge all of them by what was there.
+- What the household files where was worked out in two places. `kernelread` has the only one, and the part without transactions is what is kept.
+- The key of the drawer lists its parts by hand now. A test fills every field of a row and fails when the key does not notice.
+
 ## 2026-12-27 — Exact sums with less work
 
 Monthly growth rates have 100 bits, so every month of a goal went through `big.Int`. They fit into 128 bits, and a rate is applied there without allocating now: about 16 times faster in the benchmark, compared with the old way on 500,000 random cases in all six ways to round. The search for unusual spending wrote a text for every payment to find doubles, and sorted ten years to judge the last weeks. Reviewing it found one difference: a payee of nothing but non-breaking spaces no longer fell back to the description. It does again, with a test.

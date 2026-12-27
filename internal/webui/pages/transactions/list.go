@@ -134,7 +134,7 @@ func grouped(by transactions.By) bool {
 // groups are the days, or the categories, shops or accounts.
 func (p *ledger) groups(ctx context.Context, s sheet, unfolded []string) []design.Group {
 	by := s.look.by
-	links := p.rowLinkers(false)
+	links := p.rowLinkers(s.look.table())
 	out := make([]design.Group, len(s.Groups))
 	for i, group := range s.Groups {
 		shown := design.Group{ID: group.ID, Title: groupTitle(ctx, group, s), Rows: p.rowsWith(ctx, s, group.Rows, links)}

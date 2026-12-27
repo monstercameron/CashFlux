@@ -3,7 +3,9 @@
 package transactions
 
 import (
+	"reflect"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -74,4 +76,44 @@ func TestDetailsKeyIgnoresPointerAddresses(t *testing.T) {
 	if detailsKey(a) == detailsKey(withSimilar) {
 		t.Fatal("expected different key when Similar.ByShop changes")
 	}
+}
+
+// Every part of a row counts. A new field that detailsKey leaves out would leave the drawer as it was.
+func TestDetailsKeyKnowsEveryPartOfARow(t *testing.T) {
+	plain := detailsKey(transactions.Details{})
+	var try func(path string, of reflect.Type, set func(reflect.Value) transactions.Details)
+	try = func(path string, of reflect.Type, set func(reflect.Value) transactions.Details) {
+		value := reflect.New(of).Elem()
+		switch {
+		case of == reflect.TypeFor[time.Time]():
+			value.Set(reflect.ValueOf(time.Date(2026, 5, 4, 0, 0, 0, 0, time.UTC)))
+		case of.Kind() == reflect.String:
+			value.SetString("x")
+		case of.Kind() == reflect.Bool:
+			value.SetBool(true)
+		case reflect.Zero(of).CanInt():
+			value.SetInt(7)
+		case of.Kind() == reflect.Slice:
+			value.Set(reflect.MakeSlice(of, 1, 1))
+		case of.Kind() == reflect.Pointer:
+			value.Set(reflect.New(of.Elem()))
+		case of.Kind() == reflect.Struct:
+			for i := range of.NumField() {
+				try(path+"."+of.Field(i).Name, of.Field(i).Type, func(part reflect.Value) transactions.Details {
+					whole := reflect.New(of).Elem()
+					whole.Field(i).Set(part)
+					return set(whole)
+				})
+			}
+			return
+		default:
+			t.Fatalf("%s: the test cannot fill %s", path, of)
+		}
+		if detailsKey(set(value)) == plain {
+			t.Errorf("%s is not part of the key", path)
+		}
+	}
+	try("Row", reflect.TypeFor[transactions.Row](), func(row reflect.Value) transactions.Details {
+		return transactions.Details{Row: row.Interface().(transactions.Row)}
+	})
 }

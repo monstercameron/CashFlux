@@ -49,7 +49,7 @@ type books struct {
 	pairs      *transferpair.Unlinked // see unlinked
 
 	filer   *ruleapply.Filer
-	habits  habitsLookup
+	habits  *kernelread.HabitBook
 	paid    paidLookup
 	shops   shopLookup
 	asides  reviewqueue.Resolutions
@@ -80,6 +80,12 @@ func readBooks(r kernel.Reader, now time.Time) (*books, error) {
 		return nil, err
 	}
 	b.empty = !hasAny
+	if _, command := r.(*kernel.Tx); command {
+		// A command decides by what was there when it began, not by what it has changed since.
+		if _, err := b.txns(); err != nil {
+			return nil, err
+		}
+	}
 	if b.accounts, err = kernel.List(r, kernel.Accounts); err != nil {
 		return nil, err
 	}

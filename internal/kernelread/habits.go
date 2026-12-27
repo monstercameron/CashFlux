@@ -22,8 +22,14 @@ type Habit struct {
 
 // Habits are the categories in which a household filed its payments.
 type Habits struct {
+	HabitBook
 	payee func(domain.Transaction) string
-	past  map[payeeWay]map[string]filedThere
+}
+
+// HabitBook is what Habits learned, by payee. It keeps none of the transactions and never changes, so it
+// can be kept for the next question.
+type HabitBook struct {
+	past map[payeeWay]map[string]filedThere
 	// doubts are the payees of which a person took the category off a payment that has none since.
 	doubts map[payeeWay]bool
 }
@@ -40,7 +46,7 @@ type filedThere struct{ all, byPerson int }
 // NewHabits learns from transactions. Only these categories exist, and payee returns the same text for every
 // transaction of a payee.
 func NewHabits(transactions []domain.Transaction, categories []domain.Category, payee func(domain.Transaction) string) *Habits {
-	h := &Habits{payee: payee, past: map[payeeWay]map[string]filedThere{}, doubts: map[payeeWay]bool{}}
+	h := &Habits{payee: payee, HabitBook: HabitBook{past: map[payeeWay]map[string]filedThere{}, doubts: map[payeeWay]bool{}}}
 	known := make(map[string]bool, len(categories))
 	for _, c := range categories {
 		known[c.ID] = true
@@ -73,7 +79,12 @@ func (h *Habits) wayOf(t domain.Transaction) payeeWay {
 // Of returns the habit for the payee of a transaction. There is none for a payee without a name, a new one,
 // or one that no category has more than half of.
 func (h *Habits) Of(t domain.Transaction) (Habit, bool) {
-	way := h.wayOf(t)
+	return h.Named(h.payee(t), !t.Amount.IsNegative())
+}
+
+// Named is Of for a payee as the function given to NewHabits calls it. comesIn says that they pay.
+func (h HabitBook) Named(payee string, comesIn bool) (Habit, bool) {
+	way := payeeWay{payee, comesIn}
 	if way.payee == "" {
 		return Habit{}, false
 	}

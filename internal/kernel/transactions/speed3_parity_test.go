@@ -334,7 +334,7 @@ func TestCachedHabitsAndShopsParity(t *testing.T) {
 		}
 		for _, tx := range b.all {
 			w, wok := want.Of(tx)
-			g, gok := got(b.shop(tx), !tx.Amount.IsNegative())
+			g, gok := got.Named(b.shop(tx), !tx.Amount.IsNegative())
 			if gok != wok || g != w {
 				t.Fatalf("habit(%s) = (%+v, %v), want (%+v, %v)", tx.ID, g, gok, w, wok)
 			}
@@ -408,5 +408,36 @@ func TestCachedHabitsAndShopsParity(t *testing.T) {
 	}
 	if dUndo.Similar != nil && dUndo.Similar.ByShop {
 		t.Fatalf("after undo: stale similar %+v", dUndo.Similar)
+	}
+}
+
+// A command that files one payment after another must not judge the next one by those it has filed.
+func TestACommandDecidesByWhatWasThere(t *testing.T) {
+	f := decade(t, 100)
+	if _, err := f.Kernel.Do(t.Context(), kernel.Command{Name: "test.change", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		b, err := readBooks(tx, tx.Now())
+		if err != nil {
+			return err
+		}
+		all, err := kernel.List(tx, kernel.Transactions)
+		if err != nil {
+			return err
+		}
+		changed := all[0]
+		changed.Payee = "Somebody else"
+		if err := kernel.Put(tx, kernel.Transactions, changed); err != nil {
+			return err
+		}
+		if got, ok := b.txnByID(changed.ID); !ok || got.Payee != all[0].Payee {
+			t.Errorf("the books say %q, want %q", got.Payee, all[0].Payee)
+		}
+		return b.eachTxn(func(tx domain.Transaction) error {
+			if tx.Payee == changed.Payee {
+				t.Error("the books went along with a change of the command")
+			}
+			return nil
+		})
+	}}); err != nil {
+		t.Fatal(err)
 	}
 }

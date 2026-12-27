@@ -29,8 +29,9 @@ type sorter struct {
 	during func()
 }
 
-func (s *sorter) Terms(context.Context, aidesk.Job) (aidesk.Terms, error) {
-	return aidesk.Terms{To: "sorter", Standing: !s.off, AtMost: s.most, Priced: true}, nil
+// Terms stand for categories only, as those of the real service do.
+func (s *sorter) Terms(_ context.Context, job aidesk.Job) (aidesk.Terms, error) {
+	return aidesk.Terms{To: "sorter", Standing: !s.off && job.Kind == aidesk.KindCategories, AtMost: s.most, Priced: true}, nil
 }
 
 func (s *sorter) Send(_ context.Context, job aidesk.Job) (aidesk.Reply, error) {
