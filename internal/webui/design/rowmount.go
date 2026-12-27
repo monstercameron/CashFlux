@@ -88,6 +88,8 @@ type rowMount struct {
 
 	pacer pacer
 
+	touched restAfterTouch
+
 	nearMu      sync.Mutex
 	nearCount   int
 	idleMode    bool
@@ -406,17 +408,28 @@ func (m *rowMount) schedule() {
 	case near:
 		m.pacer.after(m.ctx, m.pace.delay, m.step)
 	case idle:
-		m.pacer.after(m.ctx, max(m.pace.delay, 16*time.Millisecond), m.step)
+		m.pacer.after(m.ctx, max(m.pace.delay, 16*time.Millisecond, m.touched.left()), m.stepAtRest)
 	case m.pace.idleDelay > 0:
 		m.pacer.after(m.ctx, m.pace.idleDelay, func() {
 			m.nearMu.Lock()
 			m.idleMode = true
 			m.nearMu.Unlock()
-			m.step()
+			m.stepAtRest()
 		})
 	default:
 		m.pacer.after(m.ctx, m.pace.delay, m.step)
 	}
+}
+
+// stepAtRest is step for rows that nobody looks at yet. After a tap or a key they wait, so that what
+// somebody asked for is drawn first.
+func (m *rowMount) stepAtRest() {
+	if m.touched.left() > 0 {
+		m.schedule()
+		return
+	}
+	m.touched.rested()
+	m.step()
 }
 
 func (m *rowMount) stop() { m.pacer.stop() }
@@ -430,11 +443,13 @@ func (m *rowMount) listeners() h.Item {
 	return h.Group(
 		h.OnWindow("beforeprint", func(h.Event) { m.expandAll() }),
 		h.OnWindow("hashchange", func(h.Event) { m.expandAll() }),
+		h.OnWindow("pointerdown", func(h.Event) { m.touched.touch() }, h.Capture()),
 		h.OnWindow("keydown", func(e h.Event) {
+			m.touched.touch()
 			if (e.CtrlKey() || e.MetaKey()) && !e.AltKey() && (e.Key() == "f" || e.Key() == "F") {
 				m.expandAll()
 			}
-		}),
+		}, h.Capture()),
 		h.Delegate("focusin", "[data-row]", func(e h.Event) {
 			if !m.capped(rx.Untracked()) || m.limit.list == nil {
 				return
