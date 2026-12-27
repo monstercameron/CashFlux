@@ -4,6 +4,13 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: sales, Studio sums and the opened lines of Reports
+
+Reports had two answers to "does this amount belong to this line", one for amounts with a rate and none for the rest.
+`lookback.Entry.share` is the only one now, and the drawer, its parts, its payments and its points all ask it. Deleting an
+account took its past sales along. The kernel cannot give sales to another account, so refusing the deletion was the only
+way that loses no tax figure.
+
 ## 2026-12-27: whose money it is, and the gate that ran out of time
 
 A random household test now compares nine areas with books of its own, for the household and for each member. It found

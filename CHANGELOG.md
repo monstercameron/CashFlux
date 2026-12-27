@@ -121,6 +121,12 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- An account no longer lists waiting transfers that are done.
+- Lists in Studio add up refunds as money back, not as spending.
+- Sales in an archived account stay in Investments.
+- An account in which you sold investments can no longer be deleted, so the tax figures of past years stay. You can archive it.
+- Fees, taxes and events in Reports say which currencies they leave out.
+- A line you open in Reports shows the payments that have no exchange rate, and names their currencies beside the total.
 - A budget without figures names only the currencies it really misses.
 - CashFlux asks for an exchange rate only where a figure needs it. Empty accounts no longer ask for one.
 - A low balance in a shared account is an alert for everyone.
