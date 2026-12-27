@@ -108,53 +108,55 @@ func List[T any](r Reader, c Collection[T]) ([]T, error) {
 // their ids, so they are walked side by side: a command that stages one payment does not copy or sort all
 // others for it.
 func eachWithStaged[T any](c Collection[T], ids []string, values []T, changes []*staged, fn func(T) error) error {
-	type change struct {
-		id    string
-		value T
-		gone  bool
-	}
-	latest := make([]change, len(changes))
+	byID(changes)
+	latest := make([]*T, len(changes)) // nil when the record is gone
 	for i, s := range changes {
-		latest[i] = change{id: s.id, gone: s.after == nil}
 		if s.after == nil {
 			continue
 		}
-		var err error
-		if latest[i].value, err = decodeWith(c, s.id, s.after); err != nil {
+		value, err := decodeWith(c, s.id, s.after)
+		if err != nil {
 			return err
 		}
-	}
-	slices.SortFunc(latest, func(a, b change) int { return strings.Compare(a.id, b.id) })
-	visit := func(next *change) error {
-		if next.gone {
-			return nil
-		}
-		return fn(next.value)
+		latest[i] = &value
 	}
 	at := 0
+	staged := func() error {
+		value := latest[at]
+		at++
+		if value == nil {
+			return nil
+		}
+		return fn(*value)
+	}
 	for i, id := range ids {
-		for ; at < len(latest) && latest[at].id < id; at++ {
-			if err := visit(&latest[at]); err != nil {
+		for at < len(changes) && changes[at].id < id {
+			if err := staged(); err != nil {
 				return err
 			}
 		}
-		if at < len(latest) && latest[at].id == id {
-			if err := visit(&latest[at]); err != nil {
-				return err
-			}
-			at++
-			continue
+		var err error
+		if at < len(changes) && changes[at].id == id {
+			err = staged()
+		} else {
+			err = fn(values[i])
 		}
-		if err := fn(values[i]); err != nil {
+		if err != nil {
 			return err
 		}
 	}
-	for ; at < len(latest); at++ {
-		if err := visit(&latest[at]); err != nil {
+	for at < len(changes) {
+		if err := staged(); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// byID sorts changes by their ids. It is no part of eachWithStaged, which the compiler writes out once for
+// every kind of record: sorting is much code, and this way it is there once.
+func byID(changes []*staged) {
+	slices.SortFunc(changes, func(a, b *staged) int { return strings.Compare(a.id, b.id) })
 }
 
 // Each visits every record of a collection in id order without cloning the cached
