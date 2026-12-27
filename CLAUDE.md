@@ -86,6 +86,12 @@ screens budget, vet, tests and coverage (90%), TLA+, Lean. Never weaken, skip or
     branches, stash, reset, clean, or stage by hand. Leave `CHANGELOG.md` and `DEVLOG.md` to the
     coordinator and put your entries in your report.
 
+## Audit rounds
+
+A round always has all 16 agents: four squads and twelve specialists. Their dimensions, the steps of a round and the rules for its
+agents are in [`AGENTS.md`](./AGENTS.md), section "Audit rounds: the agents and their dimensions". Read it before you start, continue
+or report on a round.
+
 ## Stack & layout
 
 - **Language:** Go (target `GOOS=js GOARCH=wasm`). Requires Go 1.26+.

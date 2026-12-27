@@ -90,6 +90,53 @@ release commit stays a release condition. Never weaken, skip or work around a ga
     stash, reset, clean, or stage by hand. Leave `CHANGELOG.md` and `DEVLOG.md` to the
     coordinator and put your entries in your report.
 
+## Audit rounds: the agents and their dimensions
+
+A round looks at the whole new app (`cmd/cashflux-web`) and fixes what it finds. **A round always has all 16 agents below**:
+four squads, each with a group of pages, and twelve specialists, each with one dimension across every page. "Start a round" means
+start all 16, and add fixers next to them. When there is room for fewer, start as many as fit and the rest as places become free, and
+say which ones are waiting. Never replace the team with a few general agents.
+
+| Agent | Dimension | What it covers |
+|---|---|---|
+| Squad 1 | Daily money | Home, Transactions, Accounts, Bills, To-do, Household |
+| Squad 2 | Budgets, goals and planning | Budgets ("Plan everything" deepest, then the other three kinds), Goals, Planning, Allocate, Debt payoff, Loans, Health |
+| Squad 3 | Analysis, wealth and AI | Reports, Taxes, Investments, Retirement, Credit, Insights, Assistant |
+| Squad 4 | Organization, Studio and system | Categories, Rules, Documents, Artifacts, Duplicates, Studio, Settings, setup and first start, notifications, search, menus, backup and restore, lock, Admin, Help |
+| Specialist 5 | Languages | English and Spanish: missing or raw texts, plurals, dates, amounts, switching while something is open |
+| Specialist 6 | Accessibility and keyboard | WCAG 2.2 AA, focus, screen reader, zoom, reduced motion, axe on every page |
+| Specialist 7 | Clear and beautiful pages | Pictures at every width, light and dark, against the design language |
+| Specialist 8 | Ease of use | Whole journeys of people who have never seen the app; pages that contradict each other |
+| Specialist 9 | Completeness and links | Every link opens what it promises, Back returns to the same place, the app against `SPEC.md` |
+| Specialist 10 | Logic and interface apart, server, sync, tests | Rules in the wrong place, every `kernel.Cached`, two devices, what the server can read, tests that cannot fail |
+| Specialist 11 | Speed | Work done twice; open within 1000 ms, a tap answered within 200 ms, 10 MB held memory |
+| Specialist 12 | Signs and icons | Missing letters, currency signs and icons, other scripts, app and notification icons |
+| Specialist 13 | Things that move | Measured layout shift on opening, hover, focus, scrolling, drawers, after a change |
+| Specialist 14 | Order of a page | The most urgent thing first, also with a household in trouble, on phone and desktop |
+| Specialist 15 | Existing proofs | Are the Lean and TLA+ proofs true, useful and tied to the function that the page calls |
+| Specialist 16 | Missing proofs | Which amount, rate, share, date or order on a page has no Lean proof |
+
+**How a round runs**
+
+1. **Audit.** Each agent first tries every finding of its predecessor again (fixed, still there, decided against), then looks at its
+   dimension anew, most at what changed since. A finding has steps or numbers, the cause with file and line, the smallest fix and the
+   test that would catch it. Wrong money and lost data come first. "Nothing left" is a good answer.
+2. **Fix.** One fault, one commit, with a test that fails without it. Areas of files are divided so that two agents never own the same one.
+3. **Check again.** Somebody who did not write the fixes tries to prove them wrong. Sync always gets its own independent test.
+4. **Finish.** Full tests, `kernelgate`, proofs, page speed, offline and page races on the final commit, then the coordinator writes
+   `CHANGELOG.md` and `DEVLOG.md`.
+
+**Rules for every agent of a round**
+
+- **One branch.** Everybody works in an own worktree and pushes each finished, tested fix at once to the one shared feature branch
+  (since 27 December 2026 `speed-pages`, pull request #924). No other branches. This wins over older rules in this file about branches
+  and `scripts/port-commit.sh`. `main` only with the owner's yes, because a green `main` releases.
+- **Models.** Gemini 4 Neon at high thinking; Claude Opus 5.6 at high effort when Gemini answers 429.
+- **Sharing the computer.** About 15 agents at once: one headless browser with one page each, `go` with `-p 2` on named packages, never
+  `./...`. Close what you started and never kill by name.
+- **Finish.** Run tests in the foreground. A turn ends only when the whole list is done, the worktree is clean and nothing is unpushed.
+  The coordinator sends an agent that stopped early back to work, and removes a worktree only when everything in it has landed.
+
 ## Stack & layout
 
 - **Language:** Go (target `GOOS=js GOARCH=wasm`). Requires Go 1.27+, with toolchain Go 1.27.3.
