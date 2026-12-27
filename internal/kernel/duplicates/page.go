@@ -12,7 +12,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dedupe"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
-	"github.com/monstercameron/CashFlux/internal/kernelread"
 )
 
 func (s service) Page(ctx context.Context, view View) (Page, error) {
@@ -22,8 +21,11 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 			return Page{}, err
 		}
 		page := Page{Today: b.today, CanEdit: s.k.Allows(kernel.EditRecords), File: b.files[view.DocumentID]}
-		all, err := kernelread.Copies(r)
+		all, err := copiesOf(r)
 		if err != nil {
+			return Page{}, err
+		}
+		if err := b.readStamps(all, view.DocumentID); err != nil {
 			return Page{}, err
 		}
 		var likely []dedupe.Copies
@@ -56,6 +58,24 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 		page.Answer, err = b.answer(page, likely)
 		return page, err
 	})
+}
+
+// readStamps reads the stamps of the entries that the page has in one go.
+func (b *books) readStamps(all []dedupe.Copies, documentID string) error {
+	var ids []string
+	for _, copies := range all {
+		if documentID != "" && !from(copies, documentID) {
+			continue
+		}
+		for _, e := range copies.Entries {
+			for _, row := range e.Rows() {
+				ids = append(ids, row.ID)
+			}
+		}
+	}
+	var err error
+	b.stamps, err = kernel.StampsOf(b.r, kernel.Transactions, ids)
+	return err
 }
 
 // answer picks what the page says first.
@@ -134,7 +154,7 @@ func (b *books) group(copies dedupe.Copies) (Group, error) {
 		out.Day, out.LastDay = out.LastDay, out.Day
 	}
 	for _, e := range entries {
-		stamp, err := stampOf(b.r, e)
+		stamp, err := b.stampOf(e)
 		if err != nil {
 			return Group{}, err
 		}

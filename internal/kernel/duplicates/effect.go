@@ -149,6 +149,9 @@ func (p *plan) reopens(account domain.Account, before []domain.Transaction) time
 // matches returns the day of the newest statement whose match the plan opens, and of the newest one that
 // the entry that stays is still part of. A day is zero when there is none.
 func (p *plan) matches(account domain.Account, before []domain.Transaction) (opened, stays time.Time) {
+	if len(account.Reconciliations) == 0 {
+		return opened, stays
+	}
 	after := slices.DeleteFunc(slices.Clone(before), func(t domain.Transaction) bool {
 		return slices.ContainsFunc(p.before, func(old domain.Transaction) bool { return old.ID == t.ID })
 	})
