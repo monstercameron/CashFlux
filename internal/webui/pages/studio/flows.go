@@ -112,13 +112,13 @@ func (p *page) readyFlow(ctx context.Context, id string, now tried) h.Node {
 		func(ctx context.Context) h.Node {
 			return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
 				func(ctx context.Context) h.Node {
-					return kit.Button(ctx, kit.ButtonOpts{
+					return design.Button(ctx, kit.ButtonOpts{
 						Common: kit.Common{ID: "keep", AriaLabel: kit.Msg("web.studio.samples.use.of", i18n.Str("name", i18n.T(ctx, "web.studio.flow.ready."+id)))},
 						Label:  kit.Msg("web.studio.samples.use"), Href: newFlow(id).href(), Variant: kit.Secondary,
 					})
 				},
 				func(ctx context.Context) h.Node {
-					return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "more"}, Label: kit.Msg("web.studio.samples.more"), Variant: kit.Ghost, OnClick: p.add})
+					return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "more"}, Label: kit.Msg("web.studio.samples.more"), Variant: kit.Ghost, OnClick: p.add})
 				},
 			}})
 		})

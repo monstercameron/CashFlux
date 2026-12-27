@@ -153,6 +153,9 @@ func TestWorkflows(t *testing.T) {
 	s.WaitFor("the answer", has(s, "1 workflow is on. Next is Tidy up"))
 	s.WaitFor("what they did", has(s, "1 thing done."))
 	says(t, s, "Tidy up did not work", "Every month", "Round up and save", "Show older ones")
+	if len(s.QueryAll("#older svg")) == 0 {
+		t.Error("#older button is missing its leading sign")
+	}
 	leadsTo(t, s, "/studio?open=tidy&view=workflows")
 	switches := s.QueryAll(`[role="switch"]`)
 	if len(switches) != 1 {
@@ -175,6 +178,11 @@ func TestFinishedWorkflows(t *testing.T) {
 	s.WaitFor("the condition", has(s, "Only if Size of the payment is more than $500"))
 	s.WaitFor("the transaction", has(s, "Tried on Garage"))
 	leadsTo(t, s, "/studio?from=big-charge-review&open=new&view=workflows")
+	for _, id := range []string{"#keep", "#more"} {
+		if len(s.QueryAll(id+" svg")) == 0 {
+			t.Errorf("%s button is missing its leading sign", id)
+		}
+	}
 }
 
 func TestWorkflow(t *testing.T) {
