@@ -142,7 +142,7 @@ func TestProposalWithinMatchesTheProvedModel(t *testing.T) {
 		if p.free != v[15] {
 			t.Fatalf("line %d: free after = %d, want %d", i+1, p.free, v[15])
 		}
-		if baseSum+p.free > freeUSD || acctUsed["a0"] > left0 || acctUsed["a1"] > left1 {
+		if baseSum+p.free != freeUSD || acctUsed["a0"] > left0 || acctUsed["a1"] > left1 {
 			t.Fatalf("line %d: conservation violated: baseSum=%d freeAfter=%d freeUSD=%d used=%v left=(%d,%d)",
 				i+1, baseSum, p.free, freeUSD, acctUsed, left0, left1)
 		}
@@ -159,4 +159,34 @@ func TestProposalWithinMatchesTheProvedModel(t *testing.T) {
 	}
 	_ = domain.Goal{}
 	_ = goalplan.Goal{}
+}
+
+func TestProposalWithinDoesNotStarveLaterGoalOnConvertDownRemainder(t *testing.T) {
+	// Base JPY, 1 USD = 150 JPY, Free = 1 JPY:
+	// Goal 1 (USD account) converts 1 JPY down to $0.00, so p.free must remain 1 JPY and
+	// Goal 2 (JPY account) receives that 1 JPY instead of 0.
+	rate150, err := money.NewRate(150, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rates := currency.Rates{Base: "JPY", Rates: map[string]money.Rate{"USD": rate150}}
+	p := &sharing{
+		in:   look{Book: saving.Book{Rates: rates}},
+		left: map[string]int64{"a-usd": 10000, "a-jpy": 1},
+		free: 1,
+	}
+	g1, err := p.within(money.New(500, "USD"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g1 != money.New(0, "USD") || p.free != 1 {
+		t.Fatalf("goal 1: got %v, free=%d, want 0 USD and free=1", g1, p.free)
+	}
+	g2, err := p.within(money.New(1, "JPY"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g2 != money.New(1, "JPY") || p.free != 0 {
+		t.Fatalf("goal 2: got %v, free=%d, want 1 JPY and free=0", g2, p.free)
+	}
 }

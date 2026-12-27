@@ -170,6 +170,12 @@ func (p *sharing) within(amount money.Money) (money.Money, error) {
 		if amount, err = convertDown(*value, amount.Currency, p.in.Rates); err != nil {
 			return amount, err
 		}
+		if amount.IsZero() {
+			return amount, nil
+		}
+		if value, err = p.in.Value(amount); err != nil || value == nil {
+			return amount, err
+		}
 	}
 	p.free -= value.Amount
 	return amount, nil

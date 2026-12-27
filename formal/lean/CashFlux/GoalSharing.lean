@@ -215,7 +215,9 @@ def withinStep (p q free amount : Nat) (rated : Bool) : Nat × Nat :=
   else if free = 0 then (0, 0)
   else
     let val := convNat p q amount
-    if free < val then (convertDownNat q p free, 0)
+    if free < val then
+      let got := convertDownNat q p free
+      (got, free - convNat p q got)
     else (amount, free - val)
 
 /-- **When nothing is free, a rated goal gets nothing** — even in a weak currency (rate below 0.001)
@@ -224,21 +226,23 @@ theorem withinStep_zero_free (p q amount : Nat) :
     withinStep p q 0 amount true = (0, 0) := by
   simp [withinStep]
 
-/-- **`withinStep` never spends more than is free in base currency**, and never increases `free`. -/
+/-- **`withinStep` conserves every base-currency unit** (deducting only the base value of the
+rounded-down foreign amount, never discarding the unspent remainder) and never increases `free`. -/
 theorem withinStep_respects_free (p q free amount : Nat) (hp : 0 < p) (hq : 0 < q) :
     let res := withinStep p q free amount true
-    convNat p q res.1 + res.2 ≤ free ∧ res.2 ≤ free := by
+    convNat p q res.1 + res.2 = free ∧ res.2 ≤ free := by
   unfold withinStep
   simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
   by_cases hz : free = 0
   · subst hz
     simp only [↓reduceIte, convNat_zero p q hq]
-    exact ⟨Nat.le_refl 0, Nat.le_refl 0⟩
+    exact ⟨trivial, Nat.le_refl 0⟩
   · rw [ite_eq_right hz]
     by_cases hov : free < convNat p q amount
     · rw [ite_eq_left hov]
+      dsimp only
       have hback := convertDownNat_le_back q p free hq hp
-      exact ⟨by omega, Nat.zero_le free⟩
+      exact ⟨by omega, Nat.sub_le free _⟩
     · rw [ite_eq_right hov]
       dsimp only
       exact ⟨by omega, Nat.sub_le free _⟩
@@ -306,7 +310,7 @@ theorem proposeGoals_within_free (goals : List PropGoal)
     ∀ free left,
       let (gets, freeFin, leftFin) := proposeGoals free left goals
       gets.length = goals.length ∧
-      proposedBaseSum goals gets + freeFin ≤ free ∧
+      proposedBaseSum goals gets + freeFin = free ∧
       (∀ a, proposedFromAcct a goals gets + leftFin a = left a) ∧
       (∀ (i : Nat) (g : PropGoal) (x : Nat), goals[i]? = some g → gets[i]? = some x → x ≤ g.need) := by
   induction goals with
@@ -327,7 +331,7 @@ theorem proposeGoals_within_free (goals : List PropGoal)
         obtain ⟨hp, hq⟩ := hr g List.mem_cons_self hrg
         exact withinStep_le_amount g.p g.q free _ true hp hq
     have hstepBase : (if g.rated then convNat g.p g.q (withinStep g.p g.q free (min g.need (left g.acctId)) g.rated).1 else 0) +
-        (withinStep g.p g.q free (min g.need (left g.acctId)) g.rated).2 ≤ free := by
+        (withinStep g.p g.q free (min g.need (left g.acctId)) g.rated).2 = free := by
       cases hrg : g.rated with
       | false => simp [withinStep]
       | true =>
