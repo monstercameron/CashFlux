@@ -184,9 +184,18 @@ func HabitStreak(g domain.Goal, now time.Time) int {
 // the reference time for habit streaks. Financial progress reuses Percent /
 // IsComplete so its clamping and overfund handling match the rest of the package.
 func EvaluateProgress(g domain.Goal, tasks []domain.Task, now time.Time) Progress {
+	var linked TaskSummary
+	if g.EffectiveKind() == domain.GoalKindChecklist {
+		linked.Done, linked.Total = TaskCounts(tasks, g.ID)
+	}
+	return progressOf(g, linked, now)
+}
+
+// progressOf is EvaluateProgress with the tasks of the goal counted.
+func progressOf(g domain.Goal, linked TaskSummary, now time.Time) Progress {
 	switch g.EffectiveKind() {
 	case domain.GoalKindChecklist:
-		done, total := TaskCounts(tasks, g.ID)
+		done, total := linked.Done, linked.Total
 		return Progress{
 			Kind:     domain.GoalKindChecklist,
 			Percent:  ChecklistPercent(done, total),

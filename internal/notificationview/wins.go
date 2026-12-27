@@ -8,7 +8,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/milestones"
 	"github.com/monstercameron/CashFlux/internal/networthview"
@@ -56,14 +55,9 @@ func PrepareWins(in WinsInput) milestones.Input {
 	reached := in.ReachedGoals
 	if !in.ReachedGoalsSet {
 		reached = nil
+		linked := goals.BuildTaskIndex(in.Tasks)
 		for _, goal := range in.Goals {
-			if !goal.IsFinancial() {
-				if goals.EvaluateProgress(goal, in.Tasks, in.Now).Complete {
-					reached = append(reached, milestones.Goal{ID: goal.ID, Name: goal.Name})
-				}
-				continue
-			}
-			if plan, err := goalplan.Of(goal, in.Rates, in.Now); err == nil && plan.Reached() {
+			if attained, err := goals.Attain(goal, linked[goal.ID], in.Rates, in.Now); err == nil && attained.Reached {
 				reached = append(reached, milestones.Goal{ID: goal.ID, Name: goal.Name})
 			}
 		}

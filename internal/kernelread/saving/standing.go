@@ -24,29 +24,14 @@ const (
 	StandingOnTrack  Standing = "track"
 )
 
-// GoalStatus is one goal's standing, progress and missing currencies as the Goals page computes them.
+// GoalStatus is where one goal stands and how much of it there is, as the Goals page says it.
 type GoalStatus struct {
 	Goal     domain.Goal
 	Plan     goalplan.Goal
 	Standing Standing
-	// Reached reports whether the goal has met its target (known financial target met, or
-	// non-financial progress complete), independent of whether it was later archived.
-	Reached bool
-	Have    money.Money
-	Target  money.Money
-	Percent int
-	Missing []string
-	// Done, Total and Streak carry non-financial progress from goals.EvaluateProgress.
-	Done, Total, Streak int
-}
-
-// GoalPercent returns how much of a target there is, cut off, from 0 to 100.
-func GoalPercent(have, target int64) (int, error) {
-	if target <= 0 || have >= target {
-		return 100, nil
-	}
-	p, err := money.MulDiv(max(have, 0), 100, target, money.RoundTowardZero)
-	return int(p), err
+	// Attained is how much of it there is, also when it was archived later.
+	goals.Attained
+	Target money.Money
 }
 
 // GoalStatuses evaluates every goal in the book with the same pace, standing, reached, percent and
@@ -60,6 +45,7 @@ func (b Book) GoalStatuses(tasks []domain.Task) ([]GoalStatus, error) {
 	if err != nil {
 		return nil, err
 	}
+	linked := goals.BuildTaskIndex(tasks)
 	out := make([]GoalStatus, 0, len(b.All))
 	for _, goal := range b.All {
 		standing, err := b.StandingOf(goal, tasks, gets, next, judged)
@@ -67,24 +53,13 @@ func (b Book) GoalStatuses(tasks []domain.Task) ([]GoalStatus, error) {
 			return nil, err
 		}
 		st := GoalStatus{Goal: goal, Standing: standing}
-		if !goal.IsFinancial() {
-			progress := goals.EvaluateProgress(goal, tasks, b.Today)
-			st.Reached = progress.Complete
-			st.Percent = progress.Percent
-			st.Done, st.Total, st.Streak = progress.Done, progress.Total, progress.Streak
-			out = append(out, st)
-			continue
+		plan := goalplan.Goal{Goal: goal}
+		if goal.IsFinancial() {
+			plan, _ = b.Goal(goal.ID)
+			st.Plan, st.Target = plan, goal.TargetAmount
 		}
-		g, _ := b.Goal(goal.ID)
-		st.Plan = g
-		st.Target = goal.TargetAmount
-		st.Missing = g.Missing
-		st.Reached = g.Reached()
-		if g.Known() {
-			st.Have = g.Have
-			if st.Percent, err = GoalPercent(g.Have.Amount, goal.TargetAmount.Amount); err != nil {
-				return nil, err
-			}
+		if st.Attained, err = goals.AttainedOf(plan, linked[goal.ID], b.Today); err != nil {
+			return nil, err
 		}
 		out = append(out, st)
 	}

@@ -102,10 +102,12 @@ type sheetGoal struct {
 	Ref      string `json:"ref,omitempty"`
 	Name     string `json:"name"`
 	Target   string `json:"target"`
-	Has      string `json:"has"`
 	Currency string `json:"currency"`
+	Has      string `json:"has,omitempty"`
 	Month    string `json:"needs_this_month,omitempty"`
 	By       string `json:"by,omitempty"`
+	// Unknown lists the currencies whose missing exchange rate keeps what it has unknown.
+	Unknown []string `json:"has_is_unknown_without_a_rate_for,omitempty"`
 }
 
 // sheetLine is an account, a bill or a payment. Ref is what a tool calls it by.
@@ -356,10 +358,13 @@ func (w *writer) plans() error {
 	w.sent(ItemBudgets, len(statuses))
 	n := 0
 	for _, goal := range w.Goals {
-		if goal.Archived || !goal.Known() {
+		if goal.Archived {
 			continue
 		}
-		line := sheetGoal{Ref: w.ref("g", n, goal.ID), Name: clean(goal.Name), Target: w.amount(goal.TargetAmount), Has: w.amount(goal.Have), Currency: goal.TargetAmount.Currency}
+		line := sheetGoal{Ref: w.ref("g", n, goal.ID), Name: clean(goal.Name), Target: w.amount(goal.TargetAmount), Currency: goal.TargetAmount.Currency, Unknown: goal.Missing}
+		if goal.Known() {
+			line.Has = w.amount(goal.Have)
+		}
 		if !goal.Needs.IsZero() {
 			line.Month = w.amount(goal.Needs)
 		}

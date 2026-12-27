@@ -86,6 +86,7 @@ type line struct {
 	Month    string   `json:"needs_this_month"`
 	By       string   `json:"by"`
 	Without  []string `json:"left_out_currencies"`
+	Unknown  []string `json:"has_is_unknown_without_a_rate_for"`
 }
 
 type sentData struct {
@@ -265,7 +266,7 @@ var sentWords = []string{`"cash and savings"`, `"bills open until the end of the
 	`"goals still need this month"`, `"left to spend until the end of the month"`, `"net worth"`, `"without a category"`, `"income"`, `"spent"`,
 	`"today":`, `"currency":`, `"totals":`, `"name":`, `"amount":`, `"left_out_currencies":`, `"months":`, `"from":`, `"to":`, `"income":`, `"spent":`,
 	`"spent_by_category":`, `"not_over_yet":true`, `"categories":`, `"budgets":`, `"ref":`, `"limit":`, `"left":`, `"until":`, `"goals":`, `"target":`,
-	`"has":`, `"needs_this_month":`, `"by":`, `"accounts":`, `"bills":`, `"payments":`, `"day":`, `"category":`, `"account":`}
+	`"has":`, `"has_is_unknown_without_a_rate_for":`, `"needs_this_month":`, `"by":`, `"accounts":`, `"bills":`, `"payments":`, `"day":`, `"category":`, `"account":`}
 
 // holdsNone checks every name of the household against what is sent.
 func holdsNone(t *testing.T, text string, names map[string][]string) {

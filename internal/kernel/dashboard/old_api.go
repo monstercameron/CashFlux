@@ -8,7 +8,6 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/attention"
 	"github.com/monstercameron/CashFlux/internal/attribution"
-	"github.com/monstercameron/CashFlux/internal/dashboardview"
 	"github.com/monstercameron/CashFlux/internal/dashlayout"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/freshness"
@@ -148,20 +147,12 @@ type OldTiles struct {
 	Budgets     *Budgets
 	CashFlow    []Flow
 	Forecast    *Forecast
-	Goals       *OldGoals
 	Highlight   *insights.Anomaly
 	Recap       *OldRecap
 	Recent      []domain.Transaction
 	Tasks       *OldTasks
 	Trend       *OldTrend
 	Unconfirmed *OldUnconfirmed
-}
-
-// OldGoals is how the household's goals are doing.
-type OldGoals struct {
-	dashboardview.GoalFacts
-	// Featured is the goal the tile shows, nil without goals.
-	Featured *dashboardview.EvaluatedGoal
 }
 
 // OldRecap sums up one month.

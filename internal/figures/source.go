@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
+	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/lookback"
 )
 
@@ -201,7 +202,29 @@ func (s *Source) reads(group int, w Window, at func() *versions) reading {
 	case inBudgets:
 		return s.measure(w, budgeted)
 	}
-	return at().measure(func(v *version) map[string]float64 { return v.atoms(engineenv.Part(group)) })
+	out := at().measure(func(v *version) map[string]float64 { return v.atoms(engineenv.Part(group)) })
+	if engineenv.Part(group) == engineenv.Rest {
+		s.unknownGoals(w.Today, out)
+	}
+	return out
+}
+
+// unknownGoals says of every goal that lacks an exchange rate that nobody knows how far it is, as the Goals
+// page does. Trying other rates does not find it when all of the goal is in one currency.
+func (s *Source) unknownGoals(today time.Time, out reading) {
+	d := s.records.Data
+	if len(unrated(d)) == 0 {
+		return
+	}
+	for _, base := range engineenv.GoalVarBases(d.Goals) {
+		attained, err := goals.Attain(base.Goal, goals.TaskSummary{}, d.Rates, today)
+		if err != nil || attained.Known() {
+			continue
+		}
+		for _, field := range []string{"progress", "done"} {
+			out.values[base.Prefix+field], out.missing[base.Prefix+field] = 0, attained.Missing
+		}
+	}
 }
 
 // takeValues fills in figures already computed as exact Values.

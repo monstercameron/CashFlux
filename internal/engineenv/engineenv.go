@@ -1020,31 +1020,18 @@ func addGoalVars(out map[string]float64, d Data, major func(int64) float64, rate
 		g := base.Goal
 		prefix := base.Prefix
 		tasks := taskIndex[g.ID]
-		evaluation := goals.EvaluateGoal(g, tasks, rates, d.Now)
-		progress := evaluation.Progress
 
-		// The task counts are literal linked-to-do counts for every goal kind;
-		// progress.Done/Total instead means check-ins or a milestone step where
-		// appropriate.
+		// The tasks are those that are linked, for every kind of goal.
 		out[prefix+"tasks_done"] = float64(tasks.Done)
 		out[prefix+"tasks_total"] = float64(tasks.Total)
-		out[prefix+"streak"] = float64(progress.Streak)
 
-		// Preserve nonfinancial progress even when any unrelated money fields are
-		// unavailable. Financial progress and completion include money set aside in
-		// accounts and are available only when EvaluateGoal can convert both saved
-		// money and allocations into the target currency.
-		progressKnown := !g.IsFinancial() || evaluation.Err == nil
-		if progressKnown {
-			if g.IsFinancial() {
-				out[prefix+"progress"] = float64(evaluation.Coverage.CoveragePercent)
-			} else {
-				out[prefix+"progress"] = float64(progress.Percent)
-			}
-			if evaluation.Complete {
+		attained, err := goals.Attain(g, tasks, rates, d.Now)
+		out[prefix+"streak"] = float64(attained.Streak)
+		// Without a rate nobody knows how far a goal is, on Goals as here.
+		if err == nil && attained.Known() {
+			out[prefix+"progress"], out[prefix+"done"] = float64(attained.Percent), 0
+			if attained.Reached {
 				out[prefix+"done"] = 1
-			} else {
-				out[prefix+"done"] = 0
 			}
 		}
 

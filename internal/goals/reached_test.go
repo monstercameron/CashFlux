@@ -16,6 +16,10 @@ func TestJustReached(t *testing.T) {
 		return domain.Goal{ID: "g", Name: "Trip", CurrentAmount: money.New(cents, ccy), TargetAmount: money.New(10000, "USD")}
 	}
 	short, full, unknown := saved(9999, "USD"), saved(10000, "USD"), saved(20000, "EUR")
+	francs := func(cents int64) domain.Goal {
+		return domain.Goal{ID: "g", Name: "Geneva", CurrentAmount: money.New(cents, "CHF"), TargetAmount: money.New(10000, "CHF")}
+	}
+	francsShort, francsFull := francs(9999), francs(10000)
 	cases := []struct {
 		name   string
 		before *domain.Goal
@@ -28,6 +32,7 @@ func TestJustReached(t *testing.T) {
 		{"new and full", nil, full, true},
 		{"no rate afterwards", &short, unknown, false},
 		{"no rate before", &unknown, full, false},
+		{"no rate for its own currency", &francsShort, francsFull, false},
 	}
 	for _, c := range cases {
 		if got := JustReached(c.before, c.after, nil, currency.Rates{Base: "USD"}, time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)); got != c.want {

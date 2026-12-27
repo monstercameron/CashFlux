@@ -125,26 +125,23 @@ func TestAccountDifferenceFieldsOmitOnOverflow(t *testing.T) {
 	}
 }
 
-func TestGoalVariablesKeepProgressWhenBaseFXIsUnavailableAndReserveMoneyFields(t *testing.T) {
+// Goals says that nobody knows how far a goal in a currency without a rate is, and so does a formula.
+func TestGoalVariablesWithoutARateAreUnknownAndReserved(t *testing.T) {
 	now := time.Date(2026, 7, 15, 12, 0, 0, 0, time.UTC)
 	goal := domain.Goal{ID: "g", Name: "Foreign", Kind: domain.GoalKindFinancial,
 		TargetAmount: money.New(10000, "EUR"), CurrentAmount: money.New(5000, "EUR")}
 	vars := Vars(Data{
 		Goals: []domain.Goal{goal}, Rates: currency.Rates{Base: "USD"}, Now: now,
 		Molecules: []domain.Molecule{
+			{Name: "goal_foreign_progress", Formula: "999"},
+			{Name: "goal_foreign_done", Formula: "999"},
 			{Name: "goal_foreign_target", Formula: "999"},
 			{Name: "goal_foreign_saved", Formula: "999"},
 			{Name: "goal_foreign_earmarked", Formula: "999"},
 			{Name: "goal_foreign_coverage", Formula: "999"},
 		},
 	})
-	if got, ok := vars["goal_foreign_progress"]; !ok || got != 50 {
-		t.Errorf("progress = %v, present %v; want known native-currency 50%%", got, ok)
-	}
-	if got, ok := vars["goal_foreign_done"]; !ok || got != 0 {
-		t.Errorf("done = %v, present %v; want known false", got, ok)
-	}
-	for _, name := range []string{"goal_foreign_target", "goal_foreign_saved", "goal_foreign_remaining", "goal_foreign_earmarked", "goal_foreign_coverage", "goal_foreign_covered_pct"} {
+	for _, name := range []string{"goal_foreign_progress", "goal_foreign_done", "goal_foreign_target", "goal_foreign_saved", "goal_foreign_remaining", "goal_foreign_earmarked", "goal_foreign_coverage", "goal_foreign_covered_pct"} {
 		if _, ok := vars[name]; ok {
 			t.Errorf("unavailable %s should be omitted and reserved from molecule replacement", name)
 		}

@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernelread/aibudget"
 	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
+	"github.com/monstercameron/CashFlux/internal/money"
 	autorules "github.com/monstercameron/CashFlux/internal/rules"
 	"github.com/monstercameron/CashFlux/internal/settings"
 )
@@ -402,6 +403,18 @@ func TestTheServiceAsksToSeeMore(t *testing.T) {
 	}
 	if tools := mapped(h.service.asked[1].Tools, func(t aidesk.Tool) string { return t.Name }); slices.Contains(tools, needsPayments) || !slices.Contains(tools, "set_category") {
 		t.Errorf("%v", tools)
+	}
+}
+
+// The service is told of a goal whose amounts nobody knows, and why, instead of hearing nothing of it.
+func TestAGoalWithoutARateIsSentAsUnknown(t *testing.T) {
+	h := household(t)
+	kerneltest.Seed(t, h.Fixture, kernel.Goals, domain.Goal{ID: "g-oslo", Name: "Oslo", TargetAmount: money.New(100000, "NOK"), CurrentAmount: money.New(100000, "NOK")})
+	must(h.Ask(t.Context(), Question{ID: "q", AnswerID: "a", ConversationID: "c", Text: "why is the sky blue"}))(t)
+	h.send(t, "a", Totals)
+	sent := h.service.asked[len(h.service.asked)-1].Data
+	if !strings.Contains(sent, `"name":"Oslo","target":"1000.00","currency":"NOK","has_is_unknown_without_a_rate_for":["NOK"]}`) {
+		t.Errorf("sent %s", sent)
 	}
 }
 

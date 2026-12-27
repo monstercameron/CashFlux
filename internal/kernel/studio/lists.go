@@ -10,12 +10,12 @@ import (
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/categorytree"
 	"github.com/monstercameron/CashFlux/internal/counted"
-	"github.com/monstercameron/CashFlux/internal/dashboardview"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/figures"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
+	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -374,23 +374,35 @@ func (m *moment) budgetRows(who whose, limits List) ([]record, []string, error) 
 	return rows, union(missing), nil
 }
 
+// goalRows lists the goals with what there is of them, as the Goals page says it, and the currencies that
+// keep that unknown.
 func (m *moment) goalRows(who whose) ([]record, []string, error) {
-	mine := slices.DeleteFunc(slices.Clone(m.records.Data.Goals), func(goal domain.Goal) bool { return !who.owns(goal.OwnerID) })
+	book, err := saving.Read(m.r, m.now)
+	if err != nil {
+		return nil, nil, err
+	}
+	statuses, err := book.GoalStatuses(m.records.Data.Tasks)
+	if err != nil {
+		return nil, nil, err
+	}
 	var rows []record
-	for _, goal := range dashboardview.DeriveGoals(mine, m.records.Data.Tasks, m.rates, m.today).Rows {
-		covered, target := goal.Evaluation.Coverage.Covered, goal.Goal.TargetAmount
-		row := record{Row: Row{ID: goal.Goal.ID, Title: goal.Goal.Name}, kind: string(goal.Goal.EffectiveKind())}
-		if !goal.Goal.IsFinancial() {
-			row.Used = goal.Evaluation.Progress.Percent
-		} else if goal.Evaluation.Err == nil {
-			row.Amount, row.Of, row.Used = &covered, &target, goal.Evaluation.Coverage.CoveragePercent
+	var missing []string
+	for _, goal := range statuses {
+		if goal.Goal.Archived || !who.owns(goal.Goal.OwnerID) {
+			continue
+		}
+		row := record{Row: Row{ID: goal.Goal.ID, Title: goal.Goal.Name, Used: goal.Percent}, kind: string(goal.Goal.EffectiveKind())}
+		if !goal.Known() {
+			missing = append(missing, goal.Missing...)
+		} else if goal.Goal.IsFinancial() {
+			row.Amount, row.Of = &goal.Have, &goal.Target
 		}
 		if err := m.valued(&row); err != nil {
 			return nil, nil, err
 		}
 		rows = append(rows, row)
 	}
-	return rows, nil, nil
+	return rows, union(missing), nil
 }
 
 // billRows lists what is late and what falls due in the next days, soonest first.

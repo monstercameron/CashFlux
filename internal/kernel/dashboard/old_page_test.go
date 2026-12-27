@@ -197,8 +197,8 @@ func TestListTiles(t *testing.T) {
 	if tiles.Tasks.Open != 2 || tiles.Tasks.Done != 1 || len(tiles.Tasks.Rows) != 3 || !tiles.Tasks.Rows[0].Overdue || tiles.Tasks.Rows[1].Overdue {
 		t.Errorf("tasks %+v", tiles.Tasks)
 	}
-	if tiles.Goals.Featured == nil || len(tiles.Unconfirmed.Rows) != 1 || tiles.Unconfirmed.Rows[0].ID != "card" || tiles.Unconfirmed.Rows[0].Days != -1 {
-		t.Errorf("goals %+v, unconfirmed %+v", tiles.Goals, tiles.Unconfirmed)
+	if len(tiles.Unconfirmed.Rows) != 1 || tiles.Unconfirmed.Rows[0].ID != "card" || tiles.Unconfirmed.Rows[0].Days != -1 {
+		t.Errorf("unconfirmed %+v", tiles.Unconfirmed)
 	}
 }
 

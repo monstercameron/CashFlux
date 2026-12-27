@@ -23,9 +23,13 @@ func JustReached(before *domain.Goal, after domain.Goal, tasks []domain.Task, ra
 }
 
 func reachedAt(goal domain.Goal, tasks []domain.Task, rates currency.Rates, now time.Time) (reached, known bool) {
-	if !goal.IsFinancial() {
-		return EvaluateProgress(goal, tasks, now).Complete, true
+	if goal.IsFinancial() && !goal.TargetAmount.IsPositive() {
+		return false, true // Nothing was asked for, so there is nothing to celebrate.
 	}
-	coverage, err := EvaluateCoverage(goal, rates)
-	return err == nil && coverage.Complete, err == nil
+	var linked TaskSummary
+	if goal.EffectiveKind() == domain.GoalKindChecklist {
+		linked.Done, linked.Total = TaskCounts(tasks, goal.ID)
+	}
+	attained, err := Attain(goal, linked, rates, now)
+	return attained.Reached, err == nil && attained.Known()
 }

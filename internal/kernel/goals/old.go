@@ -47,7 +47,7 @@ func (s service) Save(ctx context.Context, aside SetAside) (Saved, error) {
 		if err != nil {
 			return err
 		}
-		saved.Reached = reached(after, rates) && !reached(before, rates)
+		saved.Reached = reached(after, rates, tx.Now()) && !reached(before, rates, tx.Now())
 		saved.Milestone = milestone(before, after, rates)
 		return nil
 	})

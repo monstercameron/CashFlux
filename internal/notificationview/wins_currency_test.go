@@ -42,9 +42,9 @@ func TestPrepareWinsUsesRateAwareGoalCompletionAndPreservesMilestoneKeys(t *test
 			if (len(got.ReachedGoals) == 1) != tc.want {
 				t.Fatalf("reached goals %v, want celebrated=%t", got.ReachedGoals, tc.want)
 			}
-			canonical := goals.EvaluateGoal(tc.goal, goals.TaskSummary{}, rates, now)
-			if (len(got.ReachedGoals) == 1) != (canonical.Err == nil && canonical.Complete) {
-				t.Fatalf("milestone completion diverged from canonical evaluation: %+v", canonical)
+			attained, err := goals.Attain(tc.goal, goals.TaskSummary{}, rates, now)
+			if err != nil || (len(got.ReachedGoals) == 1) != attained.Reached {
+				t.Fatalf("milestone completion diverged from what the pages say: %+v, %v", attained, err)
 			}
 			wins := milestones.Detect(got)
 			if tc.want {

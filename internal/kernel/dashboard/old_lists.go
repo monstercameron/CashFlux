@@ -10,7 +10,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/balancesheet"
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
-	"github.com/monstercameron/CashFlux/internal/dashboardview"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/freshness"
@@ -70,14 +69,6 @@ func (f *facts) oldBudgets(atRisk bool, limit int) *Budgets {
 		out.Rows = append(out.Rows, BudgetRow{ID: status.Budget.ID, Name: status.Budget.Name, Percent: status.Percent, State: status.State})
 	}
 	out.Rows = firstOf(out.Rows, limit)
-	return out
-}
-
-func (f *facts) oldGoals(nearest bool) *OldGoals {
-	out := &OldGoals{GoalFacts: dashboardview.DeriveGoals(f.goals, f.tasks, f.rates, f.today)}
-	if featured, ok := out.GoalFacts.Featured(nearest); ok {
-		out.Featured = &featured
-	}
 	return out
 }
 

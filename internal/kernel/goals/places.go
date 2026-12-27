@@ -114,7 +114,7 @@ func fits(account domain.Account, amount, most money.Money) error {
 }
 
 // reached reports whether a goal about money has its target. It has not when that is unknown.
-func reached(goal domain.Goal, rates currency.Rates) bool {
-	coverage, err := goals.EvaluateCoverage(goal, rates)
-	return err == nil && coverage.Complete
+func reached(goal domain.Goal, rates currency.Rates, today time.Time) bool {
+	attained, err := goals.Attain(goal, goals.TaskSummary{}, rates, today)
+	return err == nil && attained.Reached
 }

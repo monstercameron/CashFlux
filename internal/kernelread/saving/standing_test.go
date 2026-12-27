@@ -80,7 +80,4 @@ func TestGoalStatusesCoversEveryStandingAndPercent(t *testing.T) {
 	if byID["noday"].Percent != 50 || byID["reach"].Percent != 100 || !byID["reach"].Reached || byID["unk"].Reached {
 		t.Errorf("unexpected percent/reached: noday=%+v reach=%+v unk=%+v", byID["noday"], byID["reach"], byID["unk"])
 	}
-	if p, err := saving.GoalPercent(0, 0); err != nil || p != 100 {
-		t.Errorf("GoalPercent(0, 0) = %d, %v; want 100", p, err)
-	}
 }
