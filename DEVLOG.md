@@ -1,3 +1,9 @@
+## 2026-12-27 — Opening Transactions and Bills with less work
+
+The month above the payments is the same for everybody who opens the page without a filter, so it is kept for the month and the day until a payment, an account, a link or a setting changes; a test changes every kind of record and checks that no kept answer is old. A row carries the names of its menu entries instead of building all of them, and the names in the filters of Bills & recurring are only read when somebody filters. The review found no place that can show old data. What this gains is measured on GitHub.
+
+The review also looked at why "Page races" had failed on `main` for three nights. None of it was a fault in the app: tests read their own example data while the page was writing it, and one browser test still expected the list of files to read every file, which it stopped doing in #433. The race that was in Allocate had been fixed with the taps that got lost.
+
 ## 2026-12-27 — A drawer answers before it is full
 
 A tap counts until something is drawn, and a drawer drew nothing before all of its contents were there. It opens with its title now and fills right after the first paint. The first field of a form gets the focus as before, because that waits for the contents and not for the drawer.
