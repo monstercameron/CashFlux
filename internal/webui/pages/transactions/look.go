@@ -100,13 +100,29 @@ type look struct {
 	words  string
 	// wide says that the window has room for a table.
 	wide bool
+	// by, sort and down are read from the words once, because every row asks for them.
+	by   transactions.By
+	sort transactions.Sort
+	down bool
+}
+
+// newLook reads what the words of an address ask for.
+func newLook(words url.Values, wide bool) look {
+	out := look{words: words.Encode(), wide: wide, by: known(orders, words.Get(byKey))}
+	out.sort, out.down = sortIn(words)
+	switch {
+	case words.Get(reviewKey) != "":
+		out.layout = reviewing
+	case words.Get(viewKey) == calendarView:
+		out.layout = calendar
+	}
+	return out
 }
 
 // paged reports that the list is one long one, with pages, and not a group for each category, shop or
 // account.
 func (l look) paged() bool {
-	by := known(orders, l.values().Get(byKey))
-	return l.layout == listing && (by == transactions.ByDay || by == transactions.ByAmount)
+	return l.layout == listing && (l.by == transactions.ByDay || l.by == transactions.ByAmount)
 }
 
 // table reports that the list is a table with headings.
@@ -117,8 +133,7 @@ func (l look) reviewTable() bool { return l.wide && l.layout == reviewing }
 
 // flat reports that it has no days either: a table, or on a narrow screen a list that somebody sorted.
 func (l look) flat() bool {
-	by, _ := sortIn(l.values())
-	return l.paged() && (l.wide || by != "")
+	return l.paged() && (l.wide || l.sort != "")
 }
 
 func lookAt(rc *router.Context, wide rx.Getter[bool]) rx.Getter[look] {
@@ -134,14 +149,7 @@ func lookAt(rc *router.Context, wide rx.Getter[bool]) rx.Getter[look] {
 				words[key] = values
 			}
 		}
-		out := look{words: words.Encode(), wide: wide(t)}
-		switch {
-		case words.Get(reviewKey) != "":
-			out.layout = reviewing
-		case words.Get(viewKey) == calendarView:
-			out.layout = calendar
-		}
-		return out
+		return newLook(words, wide(t))
 	}
 }
 
@@ -171,7 +179,7 @@ func (l look) view() transactions.View {
 		AccountIDs: several(words[accountKey]), CategoryIDs: several(words[categoryKey]), MemberIDs: several(words[design.MemberKey]), Tags: several(words[tagKey]),
 		BankID:   words.Get(bankKey),
 		BudgetID: words.Get(budgetKey), EventID: words.Get(eventKey), ImportID: words.Get(documentKey),
-		Flow: known(flows, words.Get(flowKey)), State: known(states, words.Get(stateKey)), By: known(orders, words.Get(byKey)),
+		Flow: known(flows, words.Get(flowKey)), State: known(states, words.Get(stateKey)), By: l.by,
 	}
 	out.Kind, out.Source = transactions.AccountKind(words.Get(kindKey)), transactions.Source(words.Get(sourceKey))
 	if l.layout == reviewing {
@@ -182,7 +190,7 @@ func (l look) view() transactions.View {
 	}
 	if l.flat() || l.reviewTable() {
 		out.Table = true
-		out.Sort, out.Down = sortIn(words)
+		out.Sort, out.Down = l.sort, l.down
 	}
 	out.Days = parseDays(words[dayKey])
 	if n, err := strconv.Atoi(words.Get(showKey)); err == nil && n > 0 {

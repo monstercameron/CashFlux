@@ -45,14 +45,7 @@ func lookOf(words map[string]string, wide bool) look {
 			asked.Set(key, value)
 		}
 	}
-	out := look{words: asked.Encode(), wide: wide}
-	switch {
-	case asked.Get(reviewKey) != "":
-		out.layout = reviewing
-	case asked.Get(viewKey) == calendarView:
-		out.layout = calendar
-	}
-	return out
+	return newLook(asked, wide)
 }
 
 // spellOut puts the words of a saved view into the address in place of its id. It waits until the view

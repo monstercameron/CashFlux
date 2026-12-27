@@ -104,7 +104,7 @@ func (p *ledger) facts(ctx context.Context, s sheet, row transactions.Row) []des
 	if s.look.table() {
 		return p.tableFacts(ctx, s, row)
 	}
-	by, transfer := s.look.view().By, row.Flow == transactions.Moved && row.Other != ""
+	by, transfer := s.look.by, row.Flow == transactions.Moved && row.Other != ""
 	if by != transactions.ByDay || s.look.flat() {
 		add(true, func() string { return capital(design.DayAlone(ctx, row.Day, s.Today)) })
 	}
@@ -159,7 +159,7 @@ func note(ctx context.Context, s sheet, row transactions.Row) string {
 		return ""
 	case transactions.MarkLater:
 		// By day they stand under one heading, and nothing else says when.
-		if s.look.layout == listing && s.look.view().By == transactions.ByDay && !s.look.flat() {
+		if s.look.layout == listing && s.look.by == transactions.ByDay && !s.look.flat() {
 			return i18n.T(ctx, key+".day", i18n.Str("day", capital(design.Day(ctx, row.Day, s.Today))))
 		}
 	case transactions.MarkPart:

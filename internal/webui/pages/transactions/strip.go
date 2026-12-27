@@ -92,7 +92,8 @@ func (p *ledger) readStrip(ctx context.Context, key string) (transactions.Calend
 // stripOf draws what was spent on each day. A press on a day shows only that day, and a press on it
 // again the whole month.
 func (p *ledger) stripOf(ctx context.Context, s rx.Getter[sheet]) h.Node {
-	chosen := func(t *rx.Track) time.Time { _, day, _ := s(t).look.strip(); return day }
+	// Each cell of the strip asks which day is chosen.
+	chosen := rx.NewMemo(ctx, func(t *rx.Track) time.Time { _, day, _ := s(t).look.strip(); return day }).Get
 	there := func(t *rx.Track) bool {
 		_, _, there := s(t).look.strip()
 		if !there {

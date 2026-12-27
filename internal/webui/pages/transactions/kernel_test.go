@@ -26,7 +26,7 @@ func usd(cents int64) money.Money { return money.New(cents, "USD") }
 func march(d int) time.Time { return time.Date(2026, 3, d, 0, 0, 0, 0, time.UTC) }
 
 // household has a few real records of March 2026.
-func household(t *testing.T) *webuitest.App {
+func household(t testing.TB) *webuitest.App {
 	t.Helper()
 	app := webuitest.New(t)
 	kerneltest.Seed(t, app.Fixture, kernel.Accounts,

@@ -111,9 +111,9 @@ func (p *ledger) order(ctx context.Context) h.Node {
 		if now.table() {
 			return "web.transactions.by.table"
 		} else if now.flat() {
-			return "web.transactions.sorted." + sortWord(now.view().Sort, now.view().Down)
+			return "web.transactions.sorted." + sortWord(now.sort, now.down)
 		}
-		return "web.transactions.by." + orderWord(now.view().By)
+		return "web.transactions.by." + orderWord(now.by)
 	}
 	return h.If(func(t *rx.Track) bool { return p.look(t).layout != reviewing && !p.phone(t) }, func(ctx context.Context) h.Node {
 		return h.Key(p.wide, func(ctx context.Context, wide bool) h.Node {
@@ -140,7 +140,7 @@ func (p *ledger) arrangements(wide bool) []widgets.MenuEntry {
 			ID: word, Label: kit.Msg("web.transactions.by." + word), Radio: true,
 			Checked: func(t *rx.Track) bool {
 				now := p.look(t)
-				return now.layout == listing && (now.view().By == by && !now.flat() || table && now.table())
+				return now.layout == listing && (now.by == by && !now.flat() || table && now.table())
 			},
 			OnSelect: func() {
 				p.show(map[string]string{byKey: string(by), sortKey: "", viewKey: "", dayKey: "", pageKey: "", reviewKey: ""})
@@ -167,7 +167,7 @@ func (p *ledger) sortings() []widgets.MenuEntry {
 			ID: "sort" + word, Label: kit.Msg("web.transactions.sorted." + word), Radio: true,
 			Checked: func(t *rx.Track) bool {
 				now := p.look(t)
-				return now.flat() && sortWord(now.view().Sort, now.view().Down) == word
+				return now.flat() && sortWord(now.sort, now.down) == word
 			},
 			OnSelect: func() {
 				p.show(map[string]string{sortKey: word, byKey: "", viewKey: "", dayKey: "", pageKey: "", reviewKey: ""})

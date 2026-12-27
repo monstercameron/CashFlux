@@ -67,7 +67,7 @@ type shape struct {
 func (p *ledger) evidence(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	now := func(t *rx.Track) shape {
 		s := s(t)
-		out := shape{found: s.found(), layout: s.look.layout, by: s.look.view().By, table: s.look.table()}
+		out := shape{found: s.found(), layout: s.look.layout, by: s.look.by, table: s.look.table()}
 		if out.table {
 			out.by, out.forSome, out.balances, out.edits, out.oneAccount = "", s.forSome, s.Balances, s.CanEdit, s.aboutAccount()
 		} else if s.look.reviewTable() {
@@ -133,7 +133,7 @@ func grouped(by transactions.By) bool {
 
 // groups are the days, or the categories, shops or accounts.
 func (p *ledger) groups(ctx context.Context, s sheet, unfolded []string) []design.Group {
-	by := s.look.view().By
+	by := s.look.by
 	out := make([]design.Group, len(s.Groups))
 	for i, group := range s.Groups {
 		shown := design.Group{ID: group.ID, Title: groupTitle(ctx, group, s), Rows: p.rows(ctx, s, group.Rows)}
@@ -171,7 +171,7 @@ func groupTitle(ctx context.Context, group transactions.Group, s sheet) string {
 		return i18n.T(ctx, "web.transactions.sorted."+sortWord(view.Sort, view.Down))
 	case group.ID == transactions.GroupAll:
 		return i18n.T(ctx, "web.transactions.by.amount")
-	case s.look.view().By == transactions.ByShop:
+	case s.look.by == transactions.ByShop:
 		return i18n.T(ctx, "web.transactions.unnamed")
 	}
 	return i18n.T(ctx, "web.transactions.category.none")

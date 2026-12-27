@@ -131,19 +131,7 @@ func WithImporter(area transactions.API, files Receipts, home Home, importer Imp
 					// On a phone the bar at the bottom has this button.
 					return s.CanEdit && s.found() != nothingYet && !p.phone(t)
 				},
-				MoreFn: func(t *rx.Track) []widgets.MenuEntry {
-					s, _ := p.data.Get(t)
-					out := p.more(ctx, s, p.phone(t))
-					if p.phone(t) && s.look.layout != reviewing && s.found() != nothingYet {
-						if s.look.layout == listing && s.CanEdit && s.Count > 0 {
-							out = append(out, widgets.MenuEntry{ID: "select", Label: kit.Msg("web.select"), OnSelect: func() { p.chosen.Start() }})
-						}
-						out = append(append(out, widgets.MenuEntry{Separator: true}), p.arrangements(false)...)
-					} else if p.phone(t) && s.look.layout == reviewing && s.CanEdit && s.review.Count > 0 {
-						out = append(out, widgets.MenuEntry{ID: "select", Label: kit.Msg("web.select"), OnSelect: func() { p.reviewChosen.Start() }})
-					}
-					return out
-				},
+				MoreFn:   p.moreMenu(ctx),
 				ViewOnly: func(t *rx.Track) bool { s, ok := p.data.Get(t); return ok && !s.CanEdit },
 				Opening:  func(t *rx.Track) *design.Opening { s, _ := p.data.Get(t); return p.opening(ctx, s) },
 				Body: func(ctx context.Context) h.Node {
@@ -261,6 +249,31 @@ func (p *ledger) imports(s sheet, includeSmart bool) []widgets.MenuEntry {
 		widgets.MenuEntry{ID: "imports", Label: kit.Msg("web.transactions.imports"), OnSelect: func() { p.rc.Navigate("/documents") }},
 		widgets.MenuEntry{Separator: true},
 	)
+}
+
+// moreMenu is the menu in the head of the page. The menu asks for its entries again for each of them, so
+// they are only made anew when what they depend on changes.
+func (p *ledger) moreMenu(ctx context.Context) rx.Getter[[]widgets.MenuEntry] {
+	changed := func(_, _ []widgets.MenuEntry) bool { return false }
+	return rx.NewMemoEqual(ctx, changed, func(t *rx.Track) []widgets.MenuEntry {
+		s, _ := p.data.Get(t)
+		phone := p.phone(t)
+		out := p.more(ctx, s, phone)
+		choose := func(start func()) widgets.MenuEntry {
+			return widgets.MenuEntry{ID: "select", Label: kit.Msg("web.select"), OnSelect: start}
+		}
+		switch {
+		case !phone:
+		case s.look.layout != reviewing && s.found() != nothingYet:
+			if s.look.layout == listing && s.CanEdit && s.Count > 0 {
+				out = append(out, choose(func() { p.chosen.Start() }))
+			}
+			out = append(append(out, widgets.MenuEntry{Separator: true}), p.arrangements(false)...)
+		case s.look.layout == reviewing && s.CanEdit && s.review.Count > 0:
+			out = append(out, choose(func() { p.reviewChosen.Start() }))
+		}
+		return out
+	}).Get
 }
 
 // more are the rarer things to do, and the pages about transactions as a whole.
