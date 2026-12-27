@@ -134,6 +134,8 @@ func dockRules() []css.GlobalRule {
 		css.Global(css.LayerWhen, pinned+`[data-crowded="true"]`, css.Decls("position: static; inset-block-end: auto")),
 		css.GlobalMedia(css.LayerWhen, "(max-height: 34rem)", pinned, css.Decls("position: static; inset-block-end: auto")),
 		css.GlobalMedia(css.LayerWhen, "(max-width: 20rem)", pinned, css.Decls("position: static; inset-block-end: auto")),
+		css.GlobalMedia(css.LayerWhen, "(max-width: 20rem)", `[data-dock]`, css.Decls("flex-direction: column; align-items: stretch")),
+		css.GlobalMedia(css.LayerWhen, "(max-width: 20rem)", `[data-dock] > div`, css.Decls("flex: 1 1 auto; inline-size: 100%")),
 		// Nothing tells a page of ours where the keyboard of a phone begins; Widgets measures that for a
 		// conversation only (monstercameron/GoWebFrameWerks#242). So the dock rests at the end of the page while
 		// somebody types.

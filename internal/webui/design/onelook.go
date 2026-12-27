@@ -127,9 +127,15 @@ func layout() []css.GlobalRule {
 		css.Global(css.LayerWhen, `[data-form-room] [role="listbox"]`, css.Decls("max-block-size: min(var(--fw-size-popup), 35dvh)")),
 		// On the narrowest phones the main action is words alone, so that it stays beside the title.
 		css.GlobalMedia(css.LayerWhen, "(max-width: 22.75rem)", `[data-actions] > :is(a, button) > span[aria-hidden="true"]`, css.Decls("display: none")),
-		// At 320 px (and with large text) page buttons use the dock's tighter side padding so words do not
-		// break in the middle (R7-specialist-6-5).
-		css.GlobalMedia(css.LayerWhen, "(max-width: 20rem)", `[data-page] :is(button, [data-actions] a, [data-align=""][data-layout] a, [data-row="true"] a):not([data-icon="true"]):not([role="tab"]):not(li[data-row] > button):not([data-way] > button):not([data-bar] > button):not([data-end])`, css.Decls("min-inline-size: 0; max-inline-size: 100%; box-sizing: border-box; white-space: normal; overflow-wrap: break-word; word-break: normal; padding-inline: min(var(--fw-space-md), 4vw); gap: min(var(--fw-space-xs), 2vw)")),
+		// At 320 px (and with large text) page buttons use the dock's tighter side padding and hyphenate
+		// long words cleanly instead of breaking in the middle (R7-specialist-6-5, R7B-6-8). Dock buttons
+		// keep their own overflow-wrap: normal rule.
+		css.GlobalMedia(css.LayerWhen, "(max-width: 20rem)", `[data-page] :is(button, [data-actions] a, [data-align=""][data-layout] a, [data-row="true"] a):not([data-icon="true"]):not([role="tab"]):not(li[data-row] > button):not([data-way] > button):not([data-bar] > button):not([data-end]):not([data-dock] *)`, css.Decls("min-inline-size: 0; max-inline-size: 100%; box-sizing: border-box; white-space: normal; overflow-wrap: break-word; word-break: normal; hyphens: auto; padding-inline: min(var(--fw-space-md), 4vw); gap: min(var(--fw-space-xs), 2vw)")),
+		// At 320-360 px with large text (<= 20rem) alerts wrap onto full width and hyphenate long words
+		// cleanly instead of splitting them mid-word (R7B-6-8).
+		css.GlobalMedia(css.LayerWhen, "(max-width: 20rem)", `[data-notice]`, css.Decls("flex-wrap: wrap; gap: var(--fw-space-2xs); padding-inline: min(var(--fw-space-sm), 3vw)")),
+		css.GlobalMedia(css.LayerWhen, "(max-width: 20rem)", `[data-notice] > span:not(:first-child)`, css.Decls("flex: 1 1 100%; min-inline-size: 0; hyphens: auto")),
+		css.GlobalMedia(css.LayerWhen, "(max-width: 20rem)", `[data-notice] > div`, css.Decls("flex: 1 1 100%")),
 		// On a phone the choices fill their lines, so that both edges of the page stay straight.
 		css.GlobalMedia(css.LayerWhen, ds.BelowMD, scope+" > *, "+scope+` > [data-row="true"] > *`, css.Decls("flex: 1 1 auto")),
 		css.GlobalMedia(css.LayerWhen, ds.BelowMD, scope+" > div > button:only-of-type, "+scope+" > div > div > button:only-of-type", css.Decls("inline-size: 100%")),
