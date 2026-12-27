@@ -112,21 +112,10 @@ func (v View) shows(goal domain.Goal) bool {
 	})
 }
 
-// late reports whether the day of a goal was before today.
-func (in look) late(goal domain.Goal) bool {
-	return !goal.TargetDate.IsZero() && dateutil.CalendarDayUTC(goal.TargetDate).Before(in.Today)
-}
-
 // standing is the one definition of where a goal stands, shared via saving.Book.StandingOf.
 func (in look) standing(goal domain.Goal) (Standing, error) {
 	s, err := in.Book.StandingOf(goal, in.tasks, in.gets, in.next, in.judged)
 	return Standing(s), err
-}
-
-// behind reports whether what is left in a month does not reach the part of an active goal, now or in
-// the months after this one, or whether the part a person set does not reach the target by its day.
-func (in look) behind(g goalplan.Goal) (bool, error) {
-	return in.Book.GoalBehind(g, in.gets, in.next, in.judged)
 }
 
 // shortLater reports whether what is left in the months after this one does not reach what an active goal

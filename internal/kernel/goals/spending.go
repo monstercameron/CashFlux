@@ -55,6 +55,25 @@ func spend(tx *kernel.Tx) error {
 		}
 		changes = append(changes, due...)
 	}
+	return applyGoalSpending(tx, all, changes, today)
+}
+
+// settleDueSpending applies any future-dated sinking-fund purchases whose day has arrived on or
+// before tx.Today() so commands that inspect or withdraw set-aside money see the current balance.
+func settleDueSpending(tx *kernel.Tx) error {
+	all, err := kernel.List(tx, kernel.Goals)
+	if err != nil || !goals.HasDuePending(all, tx.Today()) {
+		return err
+	}
+	today := tx.Today()
+	cleaned, due, err := collectDuePending(tx, all, today, nil)
+	if err != nil {
+		return err
+	}
+	return applyGoalSpending(tx, cleaned, due, today)
+}
+
+func applyGoalSpending(tx *kernel.Tx, all []domain.Goal, changes []goals.TransactionChange, today time.Time) error {
 	household, err := kernel.Settings(tx)
 	if err != nil {
 		return err
@@ -71,50 +90,6 @@ func spend(tx *kernel.Tx) error {
 	for _, goal := range result.Goals {
 		if err := kernel.Put(tx, kernel.Goals, goal); err != nil {
 			return err
-		}
-	}
-	tell(tx, result.Skipped)
-	return nil
-}
-
-// settleDueSpending applies any future-dated sinking-fund purchases whose day has arrived on or
-// before tx.Today() so commands that inspect or withdraw set-aside money see the current balance.
-func settleDueSpending(tx *kernel.Tx) error {
-	all, err := kernel.List(tx, kernel.Goals)
-	if err != nil || !goals.HasDuePending(all, tx.Today()) {
-		return err
-	}
-	today := tx.Today()
-	cleaned, due, err := collectDuePending(tx, all, today, nil)
-	if err != nil {
-		return err
-	}
-	household, err := kernel.Settings(tx)
-	if err != nil {
-		return err
-	}
-	accounts, err := kernel.ByID(tx, kernel.Accounts)
-	if err != nil {
-		return err
-	}
-	exists := func(id string) bool { _, ok := accounts[id]; return ok }
-	result, err := goals.ApplySpendingAsOf(cleaned, due, exists, kernelread.Rates(household), today)
-	if err != nil {
-		return err
-	}
-	updated := make(map[string]domain.Goal, len(result.Goals))
-	for _, g := range result.Goals {
-		updated[g.ID] = g
-	}
-	for i, g := range cleaned {
-		if next, ok := updated[g.ID]; ok {
-			if err := kernel.Put(tx, kernel.Goals, next); err != nil {
-				return err
-			}
-		} else if len(g.Spent) != len(all[i].Spent) {
-			if err := kernel.Put(tx, kernel.Goals, g); err != nil {
-				return err
-			}
 		}
 	}
 	tell(tx, result.Skipped)

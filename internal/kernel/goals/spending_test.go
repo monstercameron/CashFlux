@@ -162,3 +162,74 @@ func TestPurchasesWithoutAFund(t *testing.T) {
 		t.Errorf("%d changes", len(receipt.Changes))
 	}
 }
+
+func TestFutureAndExcludedPurchasesWaitAndSettleOnTheirDay(t *testing.T) {
+	f := fixture(t, repairs(0, domain.GoalAllocation{AccountID: "checking", Amount: usd(50000)}))
+	api := New(f.Kernel)
+
+	// Excluded purchase takes nothing.
+	excl := purchase(f, "excl", 10000)
+	excl.ExcludeFromReports = true
+	put(t, f, excl)
+	if got := stored(t, f, "repairs").Allocations[0].Amount; got != usd(50000) {
+		t.Fatalf("excluded purchase drained fund to %v", got)
+	}
+
+	// Future purchase waits as pending without draining today.
+	fut := purchase(f, "fut", 30000)
+	fut.Date = f.Today().AddDate(0, 0, 5)
+	put(t, f, fut)
+	if got := stored(t, f, "repairs").Allocations[0].Amount; got != usd(50000) {
+		t.Fatalf("future purchase drained fund early to %v", got)
+	}
+
+	// Advance past fut's day and trigger spend with a second purchase: both settle cleanly.
+	f.Clock.Set(f.Clock.Now().AddDate(0, 0, 6))
+	put(t, f, purchase(f, "now", 5000))
+	if got := stored(t, f, "repairs").Allocations[0].Amount; got != usd(15000) {
+		t.Fatalf("after due pending + new purchase: fund holds %v, want $150.00", got)
+	}
+
+	// Second future purchase settled by TakeOut once its day arrives.
+	fut2 := purchase(f, "fut2", 10000)
+	fut2.Date = f.Today().AddDate(0, 0, 5)
+	put(t, f, fut2)
+	f.Clock.Set(f.Clock.Now().AddDate(0, 0, 6))
+	amt := usd(2000)
+	if _, err := api.TakeOut(t.Context(), TakeOut{ID: "to-1", GoalID: "repairs", AccountID: "checking", Amount: &amt}); err != nil {
+		t.Fatalf("TakeOut after due pending: %v", err)
+	}
+	if got := stored(t, f, "repairs").Allocations[0].Amount; got != usd(3000) {
+		t.Fatalf("after pending ($100) + TakeOut ($20): fund holds %v, want $30.00", got)
+	}
+
+	// Creating a sinking fund when a future purchase already exists records it as pending.
+	fut3 := purchase(f, "fut3", 4000)
+	fut3.CategoryID = "travel"
+	fut3.Date = f.Today().AddDate(0, 0, 10)
+	put(t, f, fut3)
+	kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: "travel", Name: "Travel", Kind: domain.KindExpense})
+	target := usd(20000)
+	if _, err := api.Add(t.Context(), Draft{ID: "trip", Name: "Trip", Measure: Money, Currency: "USD", Target: &target, CategoryID: "travel", OwnerID: Shared}); err != nil {
+		t.Fatalf("Add sinking fund with existing future purchase: %v", err)
+	}
+	if len(stored(t, f, "trip").Spent) != 1 || !stored(t, f, "trip").Spent[0].Pending {
+		t.Fatalf("expected pending entry on new sinking fund, got %+v", stored(t, f, "trip").Spent)
+	}
+	// Editing a plain goal to link a sinking-fund category also records existing future purchases as pending.
+	if _, err := api.Add(t.Context(), Draft{ID: "plain", Name: "Plain", Measure: Money, Currency: "USD", Target: &target, OwnerID: Shared}); err != nil {
+		t.Fatalf("Add plain: %v", err)
+	}
+	plainDetail, err := api.Goal(t.Context(), "plain")
+	if err != nil {
+		t.Fatalf("Goal plain: %v", err)
+	}
+	edit := plainDetail.Form
+	edit.CategoryID = "travel"
+	if _, err := api.Edit(t.Context(), Edit{Draft: edit.Draft, Stamp: edit.Stamp}); err != nil {
+		t.Fatalf("Edit plain to sinking fund: %v", err)
+	}
+	if len(stored(t, f, "plain").Spent) != 1 || !stored(t, f, "plain").Spent[0].Pending {
+		t.Fatalf("expected pending entry after Edit, got %+v", stored(t, f, "plain").Spent)
+	}
+}
