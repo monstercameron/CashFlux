@@ -168,8 +168,9 @@ var (
 			css.ReducedMotion(css.Decls("transition: none")))
 	}}
 	// The word lies above the content, so that it can be read without motion too.
+	// A long word with large text keeps its frame around it and does not make the page wider.
 	swipeWord = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("position: absolute; z-index: 1; inset-block-start: var(--top); max-width: 45%; padding: var(--fw-space-2xs) var(--fw-space-sm); border: var(--fw-border-width-strong) solid var(--fw-muted); border-radius: var(--fw-radius-sm); background: var(--fw-surface-elev); font-weight: var(--fw-weight-bold); color: var(--fw-fg-soft); opacity: var(--near); pointer-events: none"),
+		return css.Style(css.Decls("position: absolute; z-index: 1; inset-block-start: var(--top); max-width: 45%; min-width: min-content; padding: var(--fw-space-2xs) var(--fw-space-sm); border: var(--fw-border-width-strong) solid var(--fw-muted); border-radius: var(--fw-radius-sm); background: var(--fw-surface-elev); font-weight: var(--fw-weight-bold); color: var(--fw-fg-soft); opacity: var(--near); pointer-events: none"),
 			css.AttrSel(`[data-side="right"]`, css.Decls("left: var(--fw-space-md)")),
 			css.AttrSel(`[data-side="left"]`, css.Decls("right: var(--fw-space-md)")),
 			css.AttrSel(`[data-ready="true"]`, css.Decls("border-color: var(--fw-emerald); color: var(--fw-emerald)")))
