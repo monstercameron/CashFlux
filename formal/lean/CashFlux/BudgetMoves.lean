@@ -1200,41 +1200,49 @@ theorem averageSpentModel_bounds (spends : List Int) (lo hi avg : Int)
     exact ⟨le_round_of_mul_le _ _ lo hpos h1, round_le_of_le_mul _ _ hi hpos h2⟩
   · simp [hne] at havg
 
-/-- Exact model of `SuggestTrueUps` decision for one budget (`internal/budgeting/trueup.go:71`). -/
-def trueUpDecision (isMonthly isSaving trackingOnly : Bool) (months : Nat) (limit learned : Int) :
+/-- Exact model of `SuggestTrueUps` decision for one budget (`internal/budgeting/trueup.go:71`),
+parameterized by `unit` = minor units per whole currency unit (`1` for 0-decimal currencies like
+JPY/VND, `100` for 2-decimal currencies like USD/EUR, `1000` for 3-decimal currencies like KWD). -/
+def trueUpDecision (isMonthly isSaving trackingOnly : Bool) (months unit : Nat) (limit learned : Int) :
     Option Int :=
-  if !isMonthly || isSaving || trackingOnly || months == 0 || decide (learned ≤ 0) || decide (limit ≤ 0) then
+  if !isMonthly || isSaving || trackingOnly || months == 0 || unit == 0 || decide (learned ≤ 0) || decide (limit ≤ 0) then
     none
   else
     let threshold : Int := ((limit.toNat * 11000) / 10000 : Nat)
     if learned < threshold then none
     else
-      let suggested : Int := ((roundNat learned.toNat 100) * 100 : Nat)
-      if suggested - limit < 1000 then none
+      let suggested : Int := ((roundNat learned.toNat unit) * unit : Nat)
+      if suggested - limit < ((10 * unit : Nat) : Int) then none
       else some suggested
 
 /-- **Every suggested true-up is for a monthly non-saving, non-tracking budget, raises the limit
-by at least 1,000 minor units, and lands on an exact multiple of 100 minor units.** -/
-theorem trueUpDecision_spec (isMonthly isSaving trackingOnly : Bool) (months : Nat)
+by at least 10 whole currency units (`10 * unit`), and lands on an exact whole currency unit.** -/
+theorem trueUpDecision_spec (isMonthly isSaving trackingOnly : Bool) (months unit : Nat)
     (limit learned suggested : Int)
-    (h : trueUpDecision isMonthly isSaving trackingOnly months limit learned = some suggested) :
-    isMonthly = true ∧ isSaving = false ∧ trackingOnly = false ∧
-    limit + 1000 ≤ suggested ∧ suggested % 100 = 0 := by
+    (h : trueUpDecision isMonthly isSaving trackingOnly months unit limit learned = some suggested) :
+    isMonthly = true ∧ isSaving = false ∧ trackingOnly = false ∧ 0 < unit ∧
+    limit + ((10 * unit : Nat) : Int) ≤ suggested ∧ suggested % (unit : Int) = 0 := by
   unfold trueUpDecision at h
-  by_cases hskip : (!isMonthly || isSaving || trackingOnly || months == 0 || decide (learned ≤ 0) || decide (limit ≤ 0)) = true
+  by_cases hskip : (!isMonthly || isSaving || trackingOnly || months == 0 || unit == 0 || decide (learned ≤ 0) || decide (limit ≤ 0)) = true
   · rw [ite_eq_left hskip] at h; contradiction
   · rw [ite_eq_right hskip] at h
     by_cases hlt : learned < ((limit.toNat * 11000) / 10000 : Nat)
     · rw [ite_eq_left hlt] at h; contradiction
     · rw [ite_eq_right hlt] at h
-      by_cases hsmall : (((roundNat learned.toNat 100) * 100 : Nat) : Int) - limit < 1000
+      by_cases hsmall : (((roundNat learned.toNat unit) * unit : Nat) : Int) - limit < ((10 * unit : Nat) : Int)
       · rw [ite_eq_left hsmall] at h; contradiction
       · rw [ite_eq_right hsmall] at h
         cases h
         have hm : isMonthly = true := by cases isMonthly <;> simp_all
         have hs : isSaving = false := by cases isSaving <;> simp_all
         have ht : trackingOnly = false := by cases trackingOnly <;> simp_all
-        exact ⟨hm, hs, ht, by omega, by omega⟩
+        have hu : 0 < unit := by
+          cases unit with
+          | zero => simp at hskip
+          | succ _ => omega
+        refine ⟨hm, hs, ht, hu, by omega, ?_⟩
+        rw [Int.natCast_mul]
+        exact Int.mul_emod_left _ _
 
 /-- Output of `ProjectPaceMarker` (`internal/budgeting/pace.go:215`). -/
 structure PaceMarkerOut where

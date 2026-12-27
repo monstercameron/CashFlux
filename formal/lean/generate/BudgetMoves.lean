@@ -415,12 +415,13 @@ def whyOverRow (limit spent topDriver : Int) (count : Nat) (priorSpent : Int)
       "1", toString (whyReasonCode r.reason), toString r.overMinor, toString r.projectedOverMinor,
       toString r.topDriverShareBP, toString r.avgMinor, toString r.priorAvgMinor]
 
-/-- Kind 1 (9 fields): SuggestTrueUps decision. -/
-def trueUpRow (isMonthly isSav trk : Bool) (months : Nat) (limit learned : Int) : String :=
-  match trueUpDecision isMonthly isSav trk months limit learned with
-  | none => "\t".intercalate ["1", toString (b01 isMonthly), toString (b01 isSav), toString (b01 trk),
+/-- Kind 1 (10 fields): SuggestTrueUps decision across 0-, 2-, and 3-decimal currencies. -/
+def trueUpRow (curId : Nat) (isMonthly isSav trk : Bool) (months : Nat) (limit learned : Int) : String :=
+  let unit := (curOf curId).scale
+  match trueUpDecision isMonthly isSav trk months unit limit learned with
+  | none => "\t".intercalate ["1", toString curId, toString (b01 isMonthly), toString (b01 isSav), toString (b01 trk),
       toString months, toString limit, toString learned, "0", "0"]
-  | some s => "\t".intercalate ["1", toString (b01 isMonthly), toString (b01 isSav), toString (b01 trk),
+  | some s => "\t".intercalate ["1", toString curId, toString (b01 isMonthly), toString (b01 isSav), toString (b01 trk),
       toString months, toString limit, toString learned, "1", toString s]
 
 /-- Kind 2 (11 fields): ProjectPaceMarker. -/
@@ -487,16 +488,21 @@ def explainVectors : List String :=
     let elap := p 7 % 10001
     let proj : Int := spent + ((p 8 % 40000 : Nat) : Int)
     (lim, spent, td, cnt, pSpent, pCnt, elap, proj)
-  let fixedTrueUp : List (Bool × Bool × Bool × Nat × Int × Int) := [
-    (true,  false, false, 6, 40000, 48000), -- fires: 48000
-    (true,  false, false, 6, 40000, 42000), -- < 110% -> none
-    (true,  false, false, 6, 40000, 44040), -- >= 110%, rounded 44000, delta 4000 >= 1000 -> fires
-    (true,  false, false, 6, 5000,  5800),  -- >= 110%, rounded 5800, delta 800 < 1000 -> none
-    (true,  false, true,  6, 10000, 40000), -- trackingOnly -> none
-    (true,  true,  false, 6, 10000, 40000), -- saving -> none
-    (false, false, false, 6, 10000, 40000), -- non-monthly -> none
-    (true,  false, false, 0, 10000, 40000), -- 0 months -> none
-    (true,  false, false, 6, 0,     40000)  -- 0 limit -> none
+  let fixedTrueUp : List (Nat × Bool × Bool × Bool × Nat × Int × Int) := [
+    (0, true,  false, false, 6, 40000, 48000), -- USD: fires 48000
+    (0, true,  false, false, 6, 40000, 42000), -- USD: < 110% -> none
+    (0, true,  false, false, 6, 40000, 44040), -- USD: >= 110%, rounded 44000, delta 4000 >= 1000 -> fires
+    (0, true,  false, false, 6, 5000,  5800),  -- USD: >= 110%, rounded 5800, delta 800 < 1000 -> none
+    (2, true,  false, false, 6, 500,   575),   -- JPY (0 dec): whole yen 575, delta 75 >= 10 -> fires
+    (2, true,  false, false, 6, 50,    58),    -- JPY (0 dec): delta 8 < 10 -> none
+    (2, true,  false, false, 6, 50,    60),    -- JPY (0 dec): delta 10 >= 10 -> fires 60
+    (3, true,  false, false, 6, 40000, 48400), -- KWD (3 dec): rounded 48000, delta 8000 < 10000 -> none
+    (3, true,  false, false, 6, 40000, 50600), -- KWD (3 dec): rounded 51000, delta 11000 >= 10000 -> fires
+    (0, true,  false, true,  6, 10000, 40000), -- trackingOnly -> none
+    (0, true,  true,  false, 6, 10000, 40000), -- saving -> none
+    (0, false, false, false, 6, 10000, 40000), -- non-monthly -> none
+    (0, true,  false, false, 0, 10000, 40000), -- 0 months -> none
+    (0, true,  false, false, 6, 0,     40000)  -- 0 limit -> none
   ]
   let fixedPace : List (Int × Int × Int × Nat × Nat × Bool) := [
     (40000, 25000, 10000, 15, 30, false), -- discLimit 30000, ideal 15000, discSpent 15000 -> delta 0, not hot
@@ -550,7 +556,7 @@ def explainVectors : List String :=
     (40000,  52000,  0)       -- ordinary over -> Over by $120
   ]
   (fixedWhy ++ randWhy).map (fun (l, s, td, c, ps, pc, el, pr) => whyOverRow l s td c ps pc el pr) ++
-  fixedTrueUp.map (fun (m, sv, tr, mo, l, lr) => trueUpRow m sv tr mo l lr) ++
+  fixedTrueUp.map (fun (c, m, sv, tr, mo, l, lr) => trueUpRow c m sv tr mo l lr) ++
   (fixedPace ++ randPace).map (fun (l, s, cm, el, sp, sv) => paceMarkerRow l s cm el sp sv) ++
   fixedAvg.map (fun (n, s0, s1, s2, s3) => avgSpentRow n s0 s1 s2 s3) ++
   fixedAI.map (fun (bk, op, hl, lm, am, pr, rc, tk, cs) => aiBudgetRow bk op hl lm am pr rc tk cs) ++

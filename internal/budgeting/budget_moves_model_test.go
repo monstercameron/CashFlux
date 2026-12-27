@@ -303,9 +303,10 @@ func TestTrueUpAndPaceMarkerMatchTheProvedModel(t *testing.T) {
 
 func checkTrueUpVector(t *testing.T, row int, v []int64) {
 	t.Helper()
-	isMonthly, isSav, trk := v[1] == 1, v[2] == 1, v[3] == 1
-	months, limit, learned := int(v[4]), v[5], v[6]
-	wantSome, wantSug := v[7] == 1, v[8]
+	cur := budgetMovesCurrency(t, v[1])
+	isMonthly, isSav, trk := v[2] == 1, v[3] == 1, v[4] == 1
+	months, limit, learned := int(v[5]), v[6], v[7]
+	wantSome, wantSug := v[8] == 1, v[9]
 
 	period := domain.PeriodMonthly
 	if !isMonthly {
@@ -317,14 +318,14 @@ func checkTrueUpVector(t *testing.T, row int, v []int64) {
 	}
 	b := domain.Budget{
 		ID: "b1", Name: "B1", CategoryID: "c1", Period: period,
-		Direction: dir, TrackingOnly: trk, Limit: money.New(limit, "USD"),
+		Direction: dir, TrackingOnly: trk, Limit: money.New(limit, cur),
 	}
 	now := time.Date(2026, 7, 15, 0, 0, 0, 0, time.UTC)
 	var txns []domain.Transaction
 	for i := 1; i <= months; i++ {
 		d := time.Date(2026, time.Month(7-i), 10, 0, 0, 0, 0, time.UTC)
 		txns = append(txns, domain.Transaction{
-			ID: strconv.Itoa(i), AccountID: "chk", CategoryID: "c1", Date: d, Amount: money.New(-learned, "USD"),
+			ID: strconv.Itoa(i), AccountID: "chk", CategoryID: "c1", Date: d, Amount: money.New(-learned, cur),
 		})
 	}
 	cats := []domain.Category{{ID: "c1", Name: "C1", Kind: domain.KindExpense}}

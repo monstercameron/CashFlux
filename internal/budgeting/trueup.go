@@ -20,12 +20,12 @@ const (
 	// trueUpMinRatioBps is how far above the limit the learned spend must run before a
 	// true-up is worth suggesting: 110% (a persistent 10%+ overshoot).
 	trueUpMinRatioBps = 11000
-	// trueUpMinDeltaMinor is the smallest absolute raise worth surfacing ($10) so a tiny
-	// budget doesn't nag over a couple of dollars.
-	trueUpMinDeltaMinor = 10_00
-	// trueUpRoundMinor rounds a suggested new limit to the nearest whole currency unit so the
-	// proposed figure is clean ("$480", not "$479.63").
-	trueUpRoundMinor = 100
+	// trueUpMinDeltaUnits is the smallest absolute raise worth surfacing in whole currency
+	// units (e.g. $10 for USD, 10.000 KWD for KWD, ¥10 for JPY) so tiny budgets don't nag
+	// over noise. For 0-decimal currencies each minor unit is already a whole unit (step 1,
+	// threshold 10), keeping the rule uniform without guessing exchange-rate purchasing power
+	// across 0-decimal currencies that differ by orders of magnitude (JPY, ISK, CLP, VND).
+	trueUpMinDeltaUnits = 10
 	// seasonalMinMonths is the history (in months) required before a same-month-last-year
 	// (seasonal) basis is trusted; below it the detector uses a trailing average.
 	seasonalMinMonths = 13
@@ -97,7 +97,12 @@ func SuggestTrueUps(budgets []domain.Budget, txns NettedLedger, cats []domain.Ca
 		if learned < threshold {
 			continue // within normal variation of the current limit
 		}
-		suggested, err := roundToChecked(learned, trueUpRoundMinor)
+		code := currentLimit.Currency
+		if code == "" {
+			code = rates.Base
+		}
+		unit := rates.TwoDecimals.Whole(code)
+		suggested, err := roundToChecked(learned, unit)
 		if err != nil {
 			return nil, err
 		}
@@ -105,7 +110,7 @@ func SuggestTrueUps(budgets []domain.Budget, txns NettedLedger, cats []domain.Ca
 		if err != nil {
 			return nil, fmt.Errorf("true-up budget %q suggested raise: %w", b.ID, err)
 		}
-		if delta < trueUpMinDeltaMinor {
+		if delta < unit*trueUpMinDeltaUnits {
 			continue
 		}
 		out = append(out, TrueUp{
