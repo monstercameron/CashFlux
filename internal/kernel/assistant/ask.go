@@ -325,19 +325,10 @@ func (f found) with(id string) (Finding, bool) {
 	return Finding{}, false
 }
 
-func (b *books) asked(q Question) asks {
-	if q.Means != nil {
-		if out := means(*q.Means, b.known()); out.topic != "" {
-			return out
-		}
-	}
-	return understand(q.Text, b.known())
-}
-
 // listen asks the area a question belongs to: Planning whether something can be paid, and Health for
 // the score.
 func (s service) listen(ctx context.Context, q Question) (heard, error) {
-	asked, err := ask(ctx, s, func(b *books) (asks, error) { return b.asked(q), nil })
+	asked, err := ask(ctx, s, func(b *books) (asks, error) { return b.asked(q) })
 	switch {
 	case err != nil:
 		return heard{}, err
@@ -361,7 +352,7 @@ func (s service) Answer(ctx context.Context, text string) ([]Fact, error) {
 		return nil, err
 	}
 	return ask(ctx, s, func(b *books) ([]Fact, error) {
-		said, err := b.answer(b.asked(q), from)
+		said, err := b.reply(q, from)
 		return said.says, err
 	})
 }
@@ -398,7 +389,7 @@ func (s service) Ask(ctx context.Context, q Question) (Asked, error) {
 		}
 		at := place(conversation, q.ID)
 		if at < 0 {
-			said, err := b.answer(b.asked(q), from)
+			said, err := b.reply(q, from)
 			if err != nil {
 				return err
 			}

@@ -8,6 +8,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
@@ -110,17 +111,34 @@ func (b *books) answer(q asks, from heard) (answer, error) {
 	return cannot(Totals), nil
 }
 
-// one returns the only record whose name is said with these words.
-func one[T any](list []T, words []string, name func(T) string) (T, bool) {
-	var found T
-	count := 0
+// those returns the records whose name is said with these words. When some have exactly these words as
+// their name, it is only them: "gas" is Gas and not Van Gas.
+func those[T any](list []T, words []string, name func(T) string) []T {
+	var exact, near []T
 	for _, value := range list {
-		if own := named(name(value)); len(own) > 0 && sameWords(own, words) {
-			found = value
-			count++
+		own := split(name(value))
+		switch {
+		case len(own) == 0:
+		case sameWords(whole(own), words):
+			exact = append(exact, value)
+		case sameWords(named(name(value)), words):
+			near = append(near, value)
 		}
 	}
-	return found, count == 1
+	if len(exact) > 0 {
+		return exact
+	}
+	return near
+}
+
+// one returns the only record whose name is said with these words.
+func one[T any](list []T, words []string, name func(T) string) (T, bool) {
+	found := those(list, words, name)
+	if len(found) != 1 {
+		var none T
+		return none, false
+	}
+	return found[0], true
 }
 
 func (b *books) sayWhatWasSpent(q asks) (answer, error) {
@@ -205,15 +223,25 @@ func (b *books) saySpendable(q asks) (answer, error) {
 		return cannot(Totals), nil
 	}
 	if len(q.words) > 0 {
-		category, ok := one(b.categories, q.words, func(c domain.Category) string { return c.Name })
-		if !ok {
+		limits := slices.DeleteFunc(slices.Clone(b.budgets), func(budget domain.Budget) bool { return budget.IsSaving() })
+		wanted := func(budget domain.Budget) bool { return false }
+		if budget, ok := one(limits, q.words, b.budgetName); ok {
+			wanted = func(other domain.Budget) bool { return other.ID == budget.ID }
+		}
+		if category, ok := one(b.categories, q.words, func(c domain.Category) string { return c.Name }); ok {
+			of := func(budget domain.Budget) bool { return !budget.IsSaving() && budget.CategoryID == category.ID }
+			if slices.ContainsFunc(limits, of) {
+				wanted = of
+			}
+		}
+		if !slices.ContainsFunc(limits, wanted) {
 			return cannot(Totals), nil
 		}
 		now, err := b.budgetsNow()
 		if err != nil {
 			return answer{}, err
 		}
-		return b.sayBudgetOf(now, func(budget domain.Budget) bool { return !budget.IsSaving() && budget.CategoryID == category.ID })
+		return b.sayBudgetOf(now, wanted)
 	}
 	spend, err := b.ToSpend(saving.View{})
 	if err != nil {
@@ -328,10 +356,13 @@ func (b *books) sayGoals(q asks) (answer, error) {
 		return answer{}, err
 	}
 	var out answer
-	any := false
+	any, wanted := false, b.Goals
+	if len(q.words) > 0 {
+		wanted = those(b.Goals, q.words, func(g goalplan.Goal) string { return g.Name })
+	}
 	for _, goal := range b.Goals {
 		any = any || !goal.Archived
-		if goal.Archived || len(out.figures) == longestList || len(q.words) > 0 && !sameWords(named(goal.Name), q.words) {
+		if goal.Archived || len(out.figures) == longestList || !slices.ContainsFunc(wanted, func(w goalplan.Goal) bool { return w.ID == goal.ID }) {
 			continue
 		}
 		if !goal.Known() {

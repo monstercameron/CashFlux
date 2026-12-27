@@ -61,6 +61,8 @@ type known struct {
 	weekStart time.Weekday
 	base      string
 	units     currency.Units
+	// called says what in the household has these words as its name. Nil knows no names.
+	called func(words []string) things
 }
 
 // words that say nothing about what is asked (English and Spanish).
@@ -119,12 +121,21 @@ var topics = []struct {
 	{onAccounts, []string{"balance", "balances", "cash", "have", "account", "saldo", "saldos", "efectivo", "cuentas", "cuenta", "tengo", "tenemos"}, wordSet("bank household banco hogar total cuentas cuenta")},
 }
 
-// understand reads a question. Without a topic the device cannot answer it.
+// understand reads a question. Without a topic the device cannot answer it. A name of the household
+// goes before a word that says nothing and before one that is also a topic.
 func understand(text string, k known) asks {
 	words := split(text)
 	if slices.Contains(words, "afford") || slices.Contains(words, "permitirme") || slices.Contains(words, "permitirnos") || spendsPrice(words, k) {
 		return afford(words, k)
 	}
+	if out, found := readName(words, k); found {
+		return out
+	}
+	return read(words, k)
+}
+
+// read reads the words of a question that is about no price.
+func read(words []string, k known) asks {
 	out := asks{}
 	days, words, timed, ok := takeDays(words, k)
 	if !ok {
@@ -506,22 +517,21 @@ func means(f Fact, k known) asks {
 	return asks{}
 }
 
-// named are the words of a name as understand leaves them.
+// named are the words of a name as understand leaves them. A name of nothing but common words, such as
+// "Van", keeps them.
 func named(name string) []string {
-	var out []string
-	for _, word := range split(name) {
-		if !fillers[word] {
-			out = append(out, word)
-		}
+	words := split(name)
+	if out := slices.DeleteFunc(slices.Clone(words), func(word string) bool { return fillers[foldWord(word)] }); len(out) > 0 {
+		return out
 	}
-	return out
+	return whole(words)
 }
 
-// sameWords compares a name with the words of a question, without regard to fillers and to one and
+// sameWords compares a name with the words of a question, without regard to accents and to one and
 // many. "Coffee & Snacks" is also asked for as "coffee and snacks".
 func sameWords(a, b []string) bool {
 	b = slices.DeleteFunc(slices.Clone(b), func(word string) bool { return word == "and" })
-	return slices.EqualFunc(a, b, func(x, y string) bool { return stem(x) == stem(y) })
+	return slices.EqualFunc(a, b, func(x, y string) bool { return stem(foldWord(x)) == stem(foldWord(y)) })
 }
 
 func stem(word string) string {
