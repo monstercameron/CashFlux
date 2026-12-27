@@ -614,7 +614,7 @@ func measureWith(records Records, day time.Time, closed bool, shared *seriesCach
 	}
 	m.measureKept()
 	m.measureReserve(held)
-	m.measurePayments(held)
+	m.measurePayments(held, records.View.Recurring)
 	var periodCache map[periodWindow][]domain.Transaction
 	var budgets *seriesBudgets
 	if shared != nil {

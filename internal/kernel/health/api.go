@@ -332,7 +332,8 @@ const (
 // Payments is what debts take of the income of an average month.
 type Payments struct {
 	Case PaymentsCase
-	// Month is the sum of the smallest payments that debts ask for, and Income is Kept.In.
+	// Month is the sum of the smallest payments that debts ask for, and of the bills of debts for which nobody
+	// saved one. Income is Kept.In.
 	Month, Income money.Money
 	// Percent is Month as a part of Income, in hundredths of a percent, for Pays.
 	Percent int

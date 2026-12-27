@@ -7,10 +7,12 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/balancesheet"
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/carduse"
 	"github.com/monstercameron/CashFlux/internal/cashflow"
@@ -114,9 +116,17 @@ func (g *gauge) measureReserve(held []holding) {
 	out.short(g.Cash.Currency, short, err)
 }
 
-// measurePayments: the share of what comes in that debts take.
-func (g *gauge) measurePayments(held []holding) {
+// measurePayments: the share of what comes in that debts take. A debt takes its smallest payment. When nobody
+// saved one but the household has a bill for the debt, it takes that bill.
+func (g *gauge) measurePayments(held []holding, items []domain.Recurring) {
 	out, missing := &g.Payments, map[string]bool{}
+	billed := sync.OnceValue(func() bills.Payers {
+		accounts := make([]domain.Account, len(held))
+		for i, h := range held {
+			accounts[i] = h.account
+		}
+		return bills.PayersOf(accounts, items, g.rates)
+	})
 	for _, h := range held {
 		debt := h.account
 		if !debt.IsLiability() || h.err == nil && h.rated && !h.amount.IsNegative() {
@@ -127,6 +137,26 @@ func (g *gauge) measurePayments(held []holding) {
 			continue
 		}
 		entry := Amount{ID: debt.ID, Name: debt.Name, Amount: money.Zero(g.Payment.Currency), Known: !debt.MinPayment.IsZero()}
+		if !entry.Known && len(items) > 0 {
+			billing := billed().Covering(debt.ID)
+			rated := true
+			for _, item := range billing {
+				if !g.rates.Has(item.Amount.Currency) {
+					missing[item.Amount.Currency], rated = true, false
+				}
+			}
+			if !rated {
+				continue
+			}
+			var err error
+			if entry.Amount, err = billed().EachMonth(debt.ID, g.rates.Base, g.rates); err == nil {
+				g.Payment, err = g.Payment.Add(entry.Amount)
+			}
+			out.fail(err)
+			entry.Known = entry.Amount.IsPositive()
+			g.Debts = append(g.Debts, entry)
+			continue
+		}
 		if entry.Known {
 			due, ok, err := g.inBase(debt.MinPayment, missing)
 			if out.fail(err); err != nil || !ok {

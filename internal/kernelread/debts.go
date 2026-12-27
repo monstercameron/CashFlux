@@ -203,35 +203,12 @@ func (d *Debts) Rows(accountID string) []domain.Transaction {
 // payment come to, or else the payment that is saved. bill is the name of the first of them, and empty when
 // the saved payment is what is paid.
 func (d *Debts) PaidEachMonth(account domain.Account) (each money.Money, bill string) {
-	each = account.MinPayment
 	payers := bills.PayersOf(d.InUse, d.items, d.Rates)
-	if !payers.Covered(account.ID) {
-		return each, ""
-	}
-	year := money.Zero(account.Currency)
-	for _, item := range payers.Covering(account.ID) {
-		size, err := item.Amount.AbsChecked()
-		if err == nil {
-			size, err = d.Rates.Convert(size, account.Currency)
-		}
-		if err == nil {
-			size, err = size.MulDiv(item.Cadence.TimesAYear(), 1, money.RoundTowardZero)
-		}
-		if err == nil {
-			year, err = year.Add(size)
-		}
-		if err != nil {
-			return account.MinPayment, "" // without an exchange rate nobody can say what it comes to
-		}
-		if bill == "" {
-			bill = item.Label
-		}
-	}
-	month, err := year.MulDiv(1, 12, money.RoundTowardZero)
+	month, err := payers.EachMonth(account.ID, account.Currency, d.Rates)
 	if err != nil || month.Amount <= account.MinPayment.Amount {
-		return account.MinPayment, ""
+		return account.MinPayment, "" // without an exchange rate nobody can say what it comes to
 	}
-	return month, bill
+	return month, payers.Covering(account.ID)[0].Label
 }
 
 // asPaid is an account whose payment is what is really paid each month, for its schedule.

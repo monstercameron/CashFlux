@@ -107,6 +107,28 @@ func (p Payers) Covered(accountID string) bool {
 // Covering returns the bills that stand for the payment of a debt, the next one first.
 func (p Payers) Covering(accountID string) []domain.Recurring { return p.covers[accountID].items }
 
+// EachMonth is what the bills that stand for the payment of a debt come to in a month, in a currency. It is
+// zero without such a bill, and an error without an exchange rate for one of them.
+func (p Payers) EachMonth(accountID, code string, rates currency.Rates) (money.Money, error) {
+	year := money.Zero(code)
+	for _, item := range p.Covering(accountID) {
+		size, err := item.Amount.AbsChecked()
+		if err == nil {
+			size, err = rates.Convert(size, code)
+		}
+		if err == nil {
+			size, err = size.MulDiv(item.Cadence.TimesAYear(), 1, money.RoundTowardZero)
+		}
+		if err == nil {
+			year, err = year.Add(size)
+		}
+		if err != nil {
+			return money.Zero(code), err
+		}
+	}
+	return year.MulDiv(1, 12, money.RoundTowardZero)
+}
+
 // StandIn returns the bill that is the payment of a debt by itself: the only one that covers it, once a
 // month. Its due dates are those of the debt, month by month.
 func (p Payers) StandIn(accountID string) (domain.Recurring, bool) {

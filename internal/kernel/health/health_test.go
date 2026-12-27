@@ -578,3 +578,44 @@ func TestOneChange(t *testing.T) {
 		}
 	}
 }
+
+// A loan without a smallest payment showed "no payment is known", although Bills, Loans and Debt all counted the
+// bill that pays it.
+func TestADebtWithoutASmallestPaymentTakesItsBill(t *testing.T) {
+	for name, c := range map[string]struct {
+		least   int64
+		bills   []domain.Recurring
+		month   int64
+		missing string
+	}{
+		"the bill":                         {0, []domain.Recurring{{ID: "b", Amount: usd(-700), Cadence: domain.CadenceMonthly}}, 700, ""},
+		"two bills":                        {0, []domain.Recurring{{ID: "b", Amount: usd(-300), Cadence: domain.CadenceMonthly}, {ID: "c", Amount: usd(-120), Cadence: domain.CadenceWeekly}}, 820, ""},
+		"the smallest payment when saved":  {620, []domain.Recurring{{ID: "b", Amount: usd(-700), Cadence: domain.CadenceMonthly}}, 620, ""},
+		"a bill without an exchange rate":  {0, []domain.Recurring{{ID: "b", Amount: money.New(-900, "JPY"), Cadence: domain.CadenceMonthly}}, 0, "JPY"},
+		"a yearly bill is extra, so none":  {0, []domain.Recurring{{ID: "b", Amount: usd(-700), Cadence: domain.CadenceYearly}}, 0, ""},
+		"a bill that is paused, so nobody": {0, []domain.Recurring{{ID: "b", Amount: usd(-700), Cadence: domain.CadenceMonthly, Paused: true}}, 0, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := household(t, []domain.Account{holds("checking", domain.TypeChecking, usd(3000)), owes("car", domain.TypeLoan, 9000, c.least, 0)}, months(0, 2, 5000, 4000)...)
+			for i := range c.bills {
+				c.bills[i].Label, c.bills[i].AccountID, c.bills[i].PaysAccountID, c.bills[i].NextDue = "Car", "checking", "car", on(4, 1)
+			}
+			kerneltest.Seed(t, h.Fixture, kernel.Recurring, c.bills...)
+			page := h.page(t)
+			if c.month == 0 {
+				not, ok := kinds(page.NotCounted).has(health.PaymentsFactor)
+				want := health.NotCounted{Kind: health.PaymentsFactor, Reason: health.NoPayments}
+				if c.missing != "" {
+					want.Reason, want.Missing = health.NoRate, []string{c.missing}
+				}
+				if !ok || not.Reason != want.Reason || !slices.Equal(not.Missing, want.Missing) {
+					t.Errorf("not counted as %+v, want %+v", not, want)
+				}
+				return
+			}
+			if page.Payments == nil || page.Payments.Month != usd(c.month) || page.Payments.Percent != int(c.month*100/5000)*100 {
+				t.Errorf("%+v, want $%d a month", page.Payments, c.month)
+			}
+		})
+	}
+}

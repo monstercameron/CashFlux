@@ -234,7 +234,8 @@ Points, Ofint
 }
 type Payments struct {
 CasePaymentsCase
-// Month is the sum of the smallest payments that debts ask for, and Income is Kept.In.
+// Month is the sum of the smallest payments that debts ask for, and of the bills of debts for which nobody
+// saved one. Income is Kept.In.
 Month, Incomemoney.Money
 // Percent is Month as a part of Income, in hundredths of a percent, for Pays.
 Percentint
