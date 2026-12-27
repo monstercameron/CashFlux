@@ -126,7 +126,8 @@ func TestPlanComparesWithIncome(t *testing.T) {
 	s := open(t, app, api, "/budgets")
 	s.WaitFor("the plan", has(s, "$2,150 of your income is not planned yet.", "Decide what gets it", "Your plan", "$1,800.00", "$250.00", "$4,200.00"))
 	s.WaitFor("what no budget counts", has(s, "No budget counts this", "$107.34", "Haircuts", "Car", "Without a category"))
-	if href, _ := s.Find("link", "Sort them").Attr("href"); href != "/transactions?category=none" {
+	// Report R7-specialist-9-5: "Sort them" carries the viewed month so Transactions opens the same month.
+	if href, _ := s.Find("link", "Sort them").Attr("href"); href != "/transactions?category=none&month=2026-03" {
 		t.Errorf("sorting leads to %q", href)
 	}
 	// It reads from what comes in to what is left of it.

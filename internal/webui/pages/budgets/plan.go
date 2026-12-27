@@ -112,21 +112,26 @@ func (p *plan) unbudgeted(ctx context.Context, page rx.Getter[budgets.Page]) h.N
 			return i18n.Plural(ctx, "web.budgets.none.more", float64(count), i18n.Int("count", count))
 		},
 		Rows: func(t *rx.Track) []design.Row {
-			untracked := page(t).Untracked
-			rows := make([]design.Row, len(untracked))
-			for i, spending := range untracked {
-				rows[i] = p.spendingRow(ctx, spending)
+			now := page(t)
+			member := p.rc.Query(t, design.MemberKey)
+			rows := make([]design.Row, len(now.Untracked))
+			for i, spending := range now.Untracked {
+				rows[i] = p.spendingRow(ctx, now, member, spending)
 			}
 			return rows
 		},
 	})
 }
 
-func (p *plan) spendingRow(ctx context.Context, spending budgets.Untracked) design.Row {
+func (p *plan) spendingRow(ctx context.Context, page budgets.Page, member string, spending budgets.Untracked) design.Row {
 	row := design.Row{ID: spending.CategoryID, Title: spending.Name, Sign: sign(spending.Icon), Total: &kernel.Total{Amount: spending.Spent}}
 	if spending.CategoryID == "" {
 		row.ID, row.Title = "none", i18n.T(ctx, "web.budgets.none.category")
-		row.Actions = []widgets.Action{{ID: "sort", Label: kit.Msg("web.budgets.none.sort"), Variant: kit.Ghost, Href: "/transactions?category=none"}}
+		words := []string{"category", "none", "month", page.From.Format("2006-01")}
+		if member != "" {
+			words = append(words, design.MemberKey, member)
+		}
+		row.Actions = []widgets.Action{{ID: "sort", Label: kit.Msg("web.budgets.none.sort"), Variant: kit.Ghost, Href: pageOf("/transactions", words...)}}
 		return row
 	}
 	if spending.FromGoals.IsPositive() {

@@ -33,3 +33,25 @@ func TestBudgetOpenToDosLinkUsesBudgetQueryParam(t *testing.T) {
 		t.Errorf("open to-dos href = %q, want /todo?budget=food", href)
 	}
 }
+
+// Report R7-specialist-9-5: "Sort them" under "No budget counts this" must carry
+// the viewed month (and member when chosen) so Transactions opens the same slice.
+func TestSortThemCarriesMonthAndMember(t *testing.T) {
+	app, api := household(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Members, domain.Member{ID: "ann", Name: "Ann"})
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "feb-uncat", AccountID: "checking", Date: date(2, 14), Payee: "Corner shop", Amount: usd(-5997)},
+	)
+
+	s := open(t, app, api, "/budgets?month=2026-02")
+	s.WaitFor("february sort link", has(s, "Without a category", "$72.31", "Sort them"))
+	if href, _ := s.Find("link", "Sort them").Attr("href"); href != "/transactions?category=none&month=2026-02" {
+		t.Errorf("Feb Sort them href = %q, want /transactions?category=none&month=2026-02", href)
+	}
+
+	s2 := open(t, app, api, "/budgets?month=2026-02&member=ann")
+	s2.WaitFor("february member sort link", has(s2, "Without a category", "Sort them"))
+	if href, _ := s2.Find("link", "Sort them").Attr("href"); href != "/transactions?category=none&member=ann&month=2026-02" {
+		t.Errorf("Feb+member Sort them href = %q, want /transactions?category=none&member=ann&month=2026-02", href)
+	}
+}
