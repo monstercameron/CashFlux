@@ -193,6 +193,22 @@ func TestFlowOfOneSide(t *testing.T) {
 	}
 }
 
+// A category with more money back than spending stands before one that came to nothing in this period.
+func TestFlowTakesMoneyBackInBesideAnEmptyCategory(t *testing.T) {
+	f, api := empty(t, "USD")
+	kerneltest.Seed(t, f, kernel.Accounts, account("checking", "USD", "", domain.TypeChecking))
+	kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: "food", Name: "Food", Kind: domain.KindExpense},
+		domain.Category{ID: "deposit", Name: "Deposit", Kind: domain.KindExpense}, domain.Category{ID: "past", Name: "Past", Kind: domain.KindExpense})
+	groceries := paid("groceries", on(3, 2), -900, "", "ann")
+	groceries.Splits = []domain.CategorySplit{{CategoryID: "food", Amount: usd(-1000)}, {CategoryID: "deposit", Amount: usd(100)}}
+	kerneltest.Seed(t, f, kernel.Transactions, paid("early", on(1, 1), -100, "food"), paid("before", on(2, 2), -300, "past"), groceries)
+	p := page(t, api, march)
+	flows(t, p)
+	if got := text(p.Flow.To); got != "<others> 9.00 100% more 6.00\n" {
+		t.Error(got)
+	}
+}
+
 // Four quarters come to their year, in every category too, whatever was moved, divided or returned in
 // between. What was returned in another quarter counts in both where the purchase does.
 func TestQuartersAddUpToTheYear(t *testing.T) {
