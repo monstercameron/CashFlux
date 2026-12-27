@@ -27,13 +27,23 @@ import (
 
 type paritySettingsHost struct{ settings.Host }
 
-func (*paritySettingsHost) Service(context.Context) (settings.Service, error)       { return settings.Service{}, nil }
-func (*paritySettingsHost) SyncStatus(context.Context) (settings.SyncStatus, error) { return settings.SyncStatus{}, nil }
-func (*paritySettingsHost) LockStatus(context.Context) (settings.LockStatus, error) { return settings.LockStatus{}, nil }
-func (*paritySettingsHost) Books(context.Context) (settings.Books, error)           { return settings.Books{}, nil }
-func (*paritySettingsHost) Outside(context.Context) (settings.Permission, error)    { return settings.PermissionRefused, nil }
-func (*paritySettingsHost) Ask(context.Context, string) (string, error)             { return "", nil }
-func (*paritySettingsHost) Guard(settings.Guard)                                    {}
+func (*paritySettingsHost) Service(context.Context) (settings.Service, error) {
+	return settings.Service{}, nil
+}
+func (*paritySettingsHost) SyncStatus(context.Context) (settings.SyncStatus, error) {
+	return settings.SyncStatus{}, nil
+}
+func (*paritySettingsHost) LockStatus(context.Context) (settings.LockStatus, error) {
+	return settings.LockStatus{}, nil
+}
+func (*paritySettingsHost) Books(context.Context) (settings.Books, error) {
+	return settings.Books{}, nil
+}
+func (*paritySettingsHost) Outside(context.Context) (settings.Permission, error) {
+	return settings.PermissionRefused, nil
+}
+func (*paritySettingsHost) Ask(context.Context, string) (string, error) { return "", nil }
+func (*paritySettingsHost) Guard(settings.Guard)                        {}
 
 // TestGoalsParityAcrossGoalsPageHomeAndWins checks that pace (OnTrack/Behind), Reached, Percent
 // and Missing currencies on Home (Dashboard.Goals) and in Notifications.Wins match Goals.Page.

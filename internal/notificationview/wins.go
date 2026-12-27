@@ -27,7 +27,7 @@ type WinsInput struct {
 	ReachedGoals    []milestones.Goal
 	ReachedGoalsSet bool
 	Budgets         []domain.Budget
-	BudgetLedger budgeting.NettedLedger
+	BudgetLedger    budgeting.NettedLedger
 	// Categories, Recurring, PoolRollover, HouseholdMethod and PayCycleAnchor let last month's budgets be
 	// judged as the Budgets page judges them.
 	Categories      []domain.Category

@@ -330,7 +330,7 @@ func (f *facts) goalList(limit int) (*Goals, error) {
 		row := GoalRow{
 			ID: st.Goal.ID, Name: st.Goal.Name, Financial: st.Goal.IsFinancial(),
 			Saved: st.Have, Target: st.Target, Percent: st.Percent,
-			Month: st.Goal.TargetDate,
+			Month:   st.Goal.TargetDate,
 			Reached: st.Standing == saving.StandingReached,
 			Unknown: st.Standing == saving.StandingUnknown,
 		}

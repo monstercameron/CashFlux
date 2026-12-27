@@ -43,7 +43,7 @@ type Input struct {
 	// Links holds transaction links so linked refunds are never treated as paychecks.
 	Links   []domain.TxnLink
 	Tasks   []domain.Task
-	Budgets  []budgeting.ViewBudget
+	Budgets []budgeting.ViewBudget
 	// Bills is what has to be paid, by day: each bill that is behind once, by its first open due date,
 	// and what is due up to BillLead days from today.
 	Bills      []Bill
