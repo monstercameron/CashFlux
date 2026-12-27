@@ -44,7 +44,8 @@ func budgetMonthKey(month time.Time, budgetID string) string {
 	return leftoverBudgetKey + month.Format("2006-01") + ":" + budgetID
 }
 
-func leftoverRule(r kernel.Reader) (budgeting.SweepConfig, error) {
+// storedLeftoverRule reads the rule for leftover money as it was saved.
+func storedLeftoverRule(r kernel.Reader) (budgeting.SweepConfig, error) {
 	var rule budgeting.SweepConfig
 	raw, _, err := kernel.Value(r, kernel.Values, leftoverRuleKey)
 	if err != nil || raw == "" {
@@ -54,6 +55,48 @@ func leftoverRule(r kernel.Reader) (budgeting.SweepConfig, error) {
 		return rule, fmt.Errorf("read the rule for leftover money: %w", err)
 	}
 	return rule, nil
+}
+
+// leftoverRule says what happens with what is left of a month. Without its goal the rule is off: nobody has
+// said where the money goes. That is so for a goal another device or an earlier version removed, too.
+func leftoverRule(r kernel.Reader) (budgeting.SweepConfig, error) {
+	rule, err := storedLeftoverRule(r)
+	if err != nil || rule.TargetGoalID == "" {
+		return rule, err
+	}
+	_, found, err := kernel.Get(r, kernel.Goals, rule.TargetGoalID)
+	if !found {
+		rule.TargetGoalID, rule.Enabled = "", false
+	}
+	return rule, err
+}
+
+func saveLeftoverRule(tx *kernel.Tx, rule budgeting.SweepConfig) error {
+	raw, err := json.Marshal(rule)
+	if err != nil {
+		return err
+	}
+	return kernel.SetValue(tx, kernel.Values, leftoverRuleKey, string(raw))
+}
+
+// goalGone switches the rule for leftover money off when its goal goes away, in the same step, so that taking
+// the step back brings both back.
+func goalGone(tx *kernel.Tx) error {
+	changes, err := kernel.Deltas(tx, kernel.Goals)
+	if err != nil {
+		return err
+	}
+	rule, err := storedLeftoverRule(tx)
+	if err != nil {
+		return err
+	}
+	for _, c := range changes {
+		if c.After == nil && c.ID == rule.TargetGoalID {
+			rule.TargetGoalID, rule.Enabled = "", false
+			return saveLeftoverRule(tx, rule)
+		}
+	}
+	return nil
 }
 
 func handledMonth(r kernel.Reader, memberID string) (string, error) {
@@ -306,11 +349,7 @@ func (s service) SetLeftoverRule(ctx context.Context, rule LeftoverRule) (kernel
 		if err := problems.Err(); err != nil {
 			return err
 		}
-		raw, err := json.Marshal(stored)
-		if err != nil {
-			return err
-		}
-		return kernel.SetValue(tx, kernel.Values, leftoverRuleKey, string(raw))
+		return saveLeftoverRule(tx, stored)
 	})
 }
 

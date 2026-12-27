@@ -50,13 +50,28 @@ type RoundUps struct {
 
 type storedRule struct{ roundups.Rule }
 
-func readRule(r kernel.Reader) (storedRule, error) {
+// savedRule reads the rule as it was saved.
+func savedRule(r kernel.Reader) (storedRule, error) {
 	raw, _, err := kernel.Value(r, kernel.Values, roundups.RuleKey)
 	if err != nil {
 		return storedRule{}, err
 	}
 	rule, err := roundups.ParseRule(raw)
 	return storedRule{rule}, err
+}
+
+// readRule reads the rule. Without its goal it is off, also when another device or an earlier version removed
+// the goal.
+func readRule(r kernel.Reader) (storedRule, error) {
+	rule, err := savedRule(r)
+	if err != nil || rule.TargetGoalID == "" {
+		return rule, err
+	}
+	_, found, err := kernel.Get(r, kernel.Goals, rule.TargetGoalID)
+	if !found {
+		rule.TargetGoalID, rule.Enabled = "", false
+	}
+	return rule, err
 }
 
 func (s storedRule) save(tx *kernel.Tx) error {

@@ -10,6 +10,7 @@ import (
 func Reactions() []kernel.Hook {
 	return []kernel.Hook{
 		{Name: "goals.spend", Tables: []string{kernel.Transactions.Table()}, Run: spend},
+		{Name: "goals.gone", Tables: []string{kernel.Goals.Table()}, Run: gone},
 	}
 }
 

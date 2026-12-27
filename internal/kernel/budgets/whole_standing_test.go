@@ -13,9 +13,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-func TestBudgetsHooksAreEmpty(t *testing.T) {
-	if len(budgets.Reactions()) != 0 || len(budgets.Invariants()) != 0 {
-		t.Fatalf("expected no hooks, got reactions=%d invariants=%d", len(budgets.Reactions()), len(budgets.Invariants()))
+func TestBudgetsOnlyReactsToGoalsThatGoAway(t *testing.T) {
+	if got := budgets.Reactions(); len(got) != 1 || got[0].Name != "budgets.goal-gone" || len(budgets.Invariants()) != 0 {
+		t.Fatalf("reactions %v, invariants %v", got, budgets.Invariants())
 	}
 }
 

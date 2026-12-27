@@ -272,7 +272,24 @@ func (s service) Remove(ctx context.Context, goalID string) (Freed, error) {
 	return out, nil
 }
 
-// forget takes a goal that goes away out of every record that names it.
+// gone looks after goals that go away in another way than Remove, such as one that saved for a bill.
+func gone(tx *kernel.Tx) error {
+	changes, err := kernel.Deltas(tx, kernel.Goals)
+	if err != nil {
+		return err
+	}
+	for _, c := range changes {
+		if c.After != nil {
+			continue
+		}
+		if err := forget(tx, c.ID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// forget takes a goal that goes away out of every record and rule of this area that names it.
 func forget(tx *kernel.Tx, goalID string) error {
 	transactions, err := kernel.List(tx, kernel.Transactions)
 	if err != nil {
@@ -317,7 +334,7 @@ func forget(tx *kernel.Tx, goalID string) error {
 			return err
 		}
 	}
-	rule, err := readRule(tx)
+	rule, err := savedRule(tx)
 	if err != nil || rule.TargetGoalID != goalID {
 		return err
 	}
