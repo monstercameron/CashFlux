@@ -1,3 +1,9 @@
+## 2026-12-27 — Proving balances and calendar periods
+
+The sums everything else stands on are proved now: a balance up to a day plus what comes after it is the whole balance, what each owner has adds up to the net worth, and every day is in exactly one week, month, quarter and year. Go is tested against about 3,800 numbers from the models.
+
+One mistake came out. `checkpoints.NetWorthMinorAt` turned the sign of every debt around, also of debts that are already stored as negative, so $8,000 in the bank and $3,000 on a card made $11,000. It goes by `InflowSign` now, as the ledger does. Only tests call it. It also does not leave out accounts that somebody excluded from net worth, which has to be decided before a page uses it.
+
 ## 2026-12-27 — Lists waited for nothing
 
 With all lanes in, no page pauses for longer than half a second on a slow phone, but Transactions, To-do and Bills & recurring still took over a second until they stood still. A list added one row after another and waited 16 ms before each. That wait was there to let the browser draw. Since `pacer` gives the browser a real turn, it was only time lost. Rows come three at a time now, and the parts of a page that come later no longer wait either.
