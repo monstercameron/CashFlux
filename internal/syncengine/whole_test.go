@@ -51,6 +51,9 @@ func changesBetween(t *testing.T, before, after store.Dataset) []store.RecordCha
 		for _, x := range ds.Transactions {
 			out[RecordKey{transactionTable, x.ID}] = raw(x)
 		}
+		for _, b := range ds.Budgets {
+			out[RecordKey{budgetTable, b.ID}] = raw(b)
+		}
 		return out
 	}
 	was, is := rows(before), rows(after)

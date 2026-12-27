@@ -30,7 +30,7 @@ var paperDay = time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
 func (p *paperDevice) do(id, command string, at time.Time, undoes string, change func(ds *store.Dataset)) []store.RecordChange {
 	p.t.Helper()
 	before := p.ds
-	p.ds.Accounts, p.ds.Transactions = slices.Clone(before.Accounts), slices.Clone(before.Transactions)
+	p.ds.Accounts, p.ds.Transactions, p.ds.Budgets = slices.Clone(before.Accounts), slices.Clone(before.Transactions), slices.Clone(before.Budgets)
 	change(&p.ds)
 	changes := changesBetween(p.t, before, p.ds)
 	if was, is := before.KV[bills.PaidKey], p.ds.KV[bills.PaidKey]; was != is {
@@ -49,10 +49,31 @@ func (p *paperDevice) do(id, command string, at time.Time, undoes string, change
 		if c.Table == valueTable && c.Before != nil { // the app writes no values for what is new
 			r.Fields = []auditlog.FieldValues{{Before: c.Before, After: c.After}}
 		}
+		if c.Table == budgetTable && c.Before != nil && c.After != nil {
+			r.Fields = p.fieldsOf(c)
+		}
 		entry.Changes = append(entry.Changes, r)
 	}
 	p.ds.AuditEntries = append(slices.Clone(before.AuditEntries), entry)
 	return append(changes, store.RecordChange{Table: auditLogTable, ID: id, After: p.raw(entry)})
+}
+
+// fieldsOf are the parts of a record that a change made different.
+func (p *paperDevice) fieldsOf(c store.RecordChange) (out []auditlog.FieldValues) {
+	p.t.Helper()
+	var was, is map[string]json.RawMessage
+	if err := json.Unmarshal(c.Before, &was); err != nil {
+		p.t.Fatal(err)
+	}
+	if err := json.Unmarshal(c.After, &is); err != nil {
+		p.t.Fatal(err)
+	}
+	for _, k := range slices.Sorted(maps.Keys(joined(was, is))) {
+		if string(was[k]) != string(is[k]) {
+			out = append(out, auditlog.FieldValues{Key: k, Before: was[k], After: is[k]})
+		}
+	}
+	return out
 }
 
 func (p *paperDevice) raw(v any) json.RawMessage {

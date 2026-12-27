@@ -39,6 +39,8 @@
 (*      offline), preventing duplicate postings on startup (S2, 070a70897).    *)
 (*                                                                             *)
 (* Each guard has a matching *.broken.cfg with an EXPECT invariant violation.  *)
+(* SyncReturn.tla has the rules for commands that come back, are undone or     *)
+(* were dropped by the choice of another device.                               *)
 EXTENDS Naturals, Sequences, FiniteSets
 
 CONSTANTS
