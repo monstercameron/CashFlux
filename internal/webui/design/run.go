@@ -195,6 +195,12 @@ func (c *Command) explain(o RunOpts, err error) {
 	}
 }
 
+// tellLate says why a form that was closed meanwhile was not saved. It stays until somebody closes it,
+// and the outcome of another command does not replace it.
+func (c *Command) tellLate(err error) {
+	c.runtime.Toasts.Show(widgets.Toast{Tone: widgets.ToneDanger, Title: kit.Msg("web.editor.lateFailed"), Text: kit.Lit(c.runtime.Problem(err)), Duration: -1})
+}
+
 func (c *Command) confirm(o RunOpts, receipt kernel.Receipt) {
 	toast := widgets.Toast{ID: outcome, Tone: widgets.ToneSuccess, Text: o.Done, Duration: undoFor}
 	said, tileCount := collapseTileNotices(slices.Clone(receipt.Notices))

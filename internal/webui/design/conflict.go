@@ -39,6 +39,8 @@ type conflict[T any] struct {
 // question is what an Editor asks then. The save waits for the answer, so the form stays busy and
 // keeps what was typed.
 type question struct {
+	// asker is the part of the page with the form. Without it nobody can answer.
+	asker   context.Context
 	open    *rx.Signal[bool]
 	differs *rx.Signal[[]difference]
 	answer  chan version
@@ -52,8 +54,8 @@ type difference struct {
 	mine, theirs func(context.Context) h.Node
 }
 
-func newConflict[T any](o EditorOpts[T]) *conflict[T] {
-	return &conflict[T]{o, &question{open: rx.New(false), differs: rx.NewEqual[[]difference](nil, nil), answer: make(chan version, 1)}}
+func newConflict[T any](ctx context.Context, o EditorOpts[T]) *conflict[T] {
+	return &conflict[T]{o, &question{asker: ctx, open: rx.New(false), differs: rx.NewEqual[[]difference](nil, nil), answer: make(chan version, 1)}}
 }
 
 // save saves the record. When somebody changed it meanwhile and that shows in the form, it asks
@@ -118,7 +120,11 @@ func (c *conflict[T]) draft(record T) []widgets.FormField[T] {
 	return c.Fields(validate.NewTypedFormEqual(context.Background(), record, c.Equal))
 }
 
+// ask waits for the answer. It is undecided when the form is gone, now or before there is one.
 func (q *question) ask(ctx context.Context, differs []difference) version {
+	if leftBehind(q.asker) {
+		return undecided
+	}
 	select {
 	case <-q.answer: // left over from closing the last question
 	default:
@@ -130,6 +136,8 @@ func (q *question) ask(ctx context.Context, differs []difference) version {
 	case chosen := <-q.answer:
 		return chosen
 	case <-ctx.Done():
+		return undecided
+	case <-q.asker.Done():
 		return undecided
 	}
 }

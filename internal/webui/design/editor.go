@@ -83,7 +83,7 @@ func Editor[T any](ctx context.Context, o EditorOpts[T]) h.Node {
 		o.Equal = func(a, b T) bool { return reflect.DeepEqual(a, b) }
 	}
 	model := validate.NewTypedFormEqual(ctx, o.Initial, o.Equal)
-	versions := newConflict(o)
+	versions := newConflict(ctx, o)
 	e := editor{
 		draft: draftFor(model, o.Equal), fields: func() []plainField { return plainFields(o.Fields(model)) },
 		save:     func(ctx context.Context) (kernel.Receipt, error) { return versions.save(ctx, model.Peek()) },
@@ -129,11 +129,17 @@ func (e editor) draw(ctx context.Context) h.Node {
 			saved.Set(false)
 		}
 	})
+	shut := drawerShut(ctx)
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		if shut(t) && e.question.open.Peek() {
+			e.question.decide(undecided)
+		}
+	})
 	command := NewCommand(ctx)
 	done := func(kernel.Receipt) {
 		saved.Set(true)
 		formErr.Set("")
-		if ctx.Err() == nil {
+		if !leftBehind(ctx) { // or it would close what was opened meanwhile
 			e.close()
 		}
 	}
@@ -180,7 +186,8 @@ func (e editor) draw(ctx context.Context) h.Node {
 		h.If(func(t *rx.Track) bool { return formErr.Get(t) != "" }, func(context.Context) h.Node {
 			return h.P(formErrStyle.Sheet(), h.Role("alert"), h.Text(formErr.Get))
 		}),
-		h.If(slowSave.Get, func(context.Context) h.Node {
+		// While the question is open it is the person who is waited for.
+		h.If(func(t *rx.Track) bool { return slowSave.Get(t) && !e.question.open.Get(t) }, func(context.Context) h.Node {
 			return h.P(slowSaveStyle.Sheet(), h.Role("status"), h.Text(kit.Msg("web.editor.savingSlow").Getter(ctx)))
 		}),
 		h.Div(buttonRoomStyle.Sheet(), h.Data("form-room", ""), plainForm(ctx, e.changed, opts)),
@@ -205,6 +212,9 @@ func editorRules() []css.GlobalRule {
 	}
 }
 
+// submitHandler saves the record. The write goes on when the drawer is closed over a slow one, so the
+// answer can come when the drawer is gone or shows another record. formal/saved/Drawer.tla says what
+// holds then: no other drawer closes, nothing is saved twice or lost, and a failure is still told.
 func (e editor) submitHandler(ctx context.Context, command *Command, area *h.ElRef, fields []plainField, submitting, slowSave *rx.Signal[bool], formErr *rx.Signal[string], undecidedText rx.Getter[string], done func(kernel.Receipt)) func(context.Context, turn) error {
 	return func(saving context.Context, _ turn) error {
 		submitting.Set(true)
@@ -227,18 +237,23 @@ func (e editor) submitHandler(ctx context.Context, command *Command, area *h.ElR
 		case errors.Is(refused, errTheirs):
 			done(receipt)
 			return nil
+		case errors.Is(refused, errUndecided) && leftBehind(ctx):
+			command.tellLate(kernel.ErrConflict)
+			return nil
 		case errors.Is(refused, errUndecided):
-			if ctx.Err() == nil {
-				formErr.Set(undecidedText(rx.Untracked()))
-				leadToProblem(ctx, area, fields, refused)
-			}
+			formErr.Set(undecidedText(rx.Untracked()))
+			leadToProblem(ctx, area, fields, refused)
 			return nil
 		}
 		err := command.Submit(saveCtx, RunOpts{
 			Do:   func(context.Context) (kernel.Receipt, error) { return receipt, refused },
 			Done: e.saved, Then: done, Final: e.final,
 		})
-		if err == nil || ctx.Err() != nil {
+		if err == nil {
+			return nil
+		}
+		if leftBehind(ctx) { // the form can no longer say it
+			command.tellLate(refused)
 			return err
 		}
 		e.refuse(err) // opens a Fold with a refused field, or the form overlooks it

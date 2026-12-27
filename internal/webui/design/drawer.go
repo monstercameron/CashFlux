@@ -88,7 +88,9 @@ type drawerHold struct {
 	active     sync.Map
 	onLoaded   sync.Map
 	waitHolder atomic.Bool
-	holder     *h.ElRef
+	// shut reports that the drawer was closed, which its body outlives while it slides out.
+	shut   rx.Getter[bool]
+	holder *h.ElRef
 }
 
 func (h *drawerHold) busy() bool {
@@ -113,6 +115,18 @@ func (h *drawerHold) notifyLoaded() {
 	})
 }
 
+// leftBehind reports whether nobody can see the part of the page at ctx any more: it is gone, or its
+// drawer was closed.
+func leftBehind(ctx context.Context) bool { return ctx.Err() != nil || drawerShut(ctx)(rx.Untracked()) }
+
+// drawerShut reports whether the drawer around ctx was closed. Outside a drawer it never is.
+func drawerShut(ctx context.Context) rx.Getter[bool] {
+	if hold, _ := ctx.Value(drawerHoldKey{}).(*drawerHold); hold != nil && hold.shut != nil {
+		return hold.shut
+	}
+	return rx.Const(false)
+}
+
 func holdDrawerClose(ctx context.Context, busy rx.Getter[bool]) {
 	hold, ok := ctx.Value(drawerHoldKey{}).(*drawerHold)
 	if !ok || hold == nil || busy == nil {
@@ -133,6 +147,7 @@ func Drawer(ctx context.Context, o DrawerOpts) h.Node {
 	narrow := observers.MatchMedia(ctx, ds.BelowMD)
 	rt := Use(ctx)
 	open := rx.New(false)
+	hold.shut = func(t *rx.Track) bool { return !open.Get(t) }
 	shown := rx.New("") // stays while the drawer slides out
 	anchor := &h.ElRef{}
 	leaving := holdWhileLeaving(ctx)

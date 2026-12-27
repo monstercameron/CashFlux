@@ -3112,6 +3112,7 @@
 		"web.duplicates.why.typed": "Se escribieron a mano.",
 		"web.duplicates.why.typedAndFile": "Una se escribió a mano, la otra vino de {file}.",
 		"web.duplicates.why.unknown": "La forma en que llegaron no muestra si fue un pago o varios.",
+		"web.editor.lateFailed": "El formulario que cerraste no se guardó",
 		"web.editor.savingSlow": "Guardar está tardando más de lo habitual.",
 		"web.editor.says": "Lo que hace guardar",
 		"web.entries.add": "Añadir una línea",
