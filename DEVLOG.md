@@ -4,6 +4,15 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: budgets, second pass
+
+What a month "has left" was worked out in several places, and each forgot something else: transfers, money set aside,
+weeks. They share `StatusLeft` now. A random test that compares every page with plain sums found most of these within a
+minute; it goes into the repository next.
+
+Decided: one payment is not a pace, so a rent that was paid once is no longer said to go over. "Your plan, Goals" takes
+off only the planned saving that is still to come this month.
+
 ## 2026-12-27: loans, second pass over the proofs
 
 Preview and save of a loan payment go by one function, `repay.Book.Follow`; Lean proves that replaying its writes gives
