@@ -341,3 +341,23 @@ func TestPrivacyAnswersHoldInEveryState(t *testing.T) {
 		}
 	}
 }
+
+func TestDataAndSyncAnswersLinkToTheirSettings(t *testing.T) {
+	for _, tc := range []struct {
+		address, label, want string
+	}{
+		{"/help?view=data&open=backup", "Backup and files", "/settings?view=data"},
+		{"/help?view=data&open=passcode", "Lock and sign-ins", "/settings?view=vault"},
+		{"/help?view=household&open=device", "Sync", "/settings?view=cloud"},
+	} {
+		s := open(t, answers(t), tc.address)
+		link := s.Find("link", tc.label)
+		if link == nil {
+			t.Errorf("%s: missing link %q", tc.address, tc.label)
+			continue
+		}
+		if got, _ := link.Attr("href"); got != tc.want {
+			t.Errorf("%s: link %q leads to %q, want %q", tc.address, tc.label, got, tc.want)
+		}
+	}
+}
