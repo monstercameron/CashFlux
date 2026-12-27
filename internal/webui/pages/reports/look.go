@@ -157,7 +157,8 @@ func (r *report) set(key, value string) {
 }
 
 // scope chooses the time and what it is compared with, and remembers both for the next visit. Beside them
-// stand the filters, which rule the whole page as well.
+// stand the filters, which rule the whole page as well. In a box of their own they are no wider than
+// they need to be, so that they stay on the line of the time.
 func (r *report) scope(ctx context.Context) h.Node {
 	return h.If(design.Field(r.data, func(p reports.Page) bool { return !p.Empty }), func(ctx context.Context) h.Node {
 		page := design.Field(r.data, func(p reports.Page) reports.Page { return p })
@@ -173,7 +174,7 @@ func (r *report) scope(ctx context.Context) h.Node {
 				view := r.asked(rx.Untracked()).view()
 				r.remember.Queue(design.RunOpts{Do: func(ctx context.Context) (kernel.Receipt, error) { return r.area.Choose(ctx, view.Time, view.Against) }})
 			},
-		}), r.filters(ctx, page))
+		}), h.Div(r.filters(ctx, page)))
 	})
 }
 
