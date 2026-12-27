@@ -101,3 +101,19 @@ func TestIndexHTMLSupportsLocalizedOpeningAndFailureCopy(t *testing.T) {
 		}
 	}
 }
+
+func TestIndexHTMLSetsLightAndDarkThemeColors(t *testing.T) {
+	raw, err := os.ReadFile("../../cmd/cashflux-web/index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	html := string(raw)
+	for _, want := range []string{
+		`<meta name="theme-color" media="(prefers-color-scheme: light)" content="#E6EDE4" />`,
+		`<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#18231E" />`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("cmd/cashflux-web/index.html missing %q", want)
+		}
+	}
+}
