@@ -411,6 +411,29 @@ func TestLock(t *testing.T) {
 	s.WaitFor("no lock", has(s, "CashFlux opens without a passcode."))
 }
 
+// The button that opened the drawer goes with the lock, or comes with it. The keyboard goes on at the section.
+func TestTheFocusStaysWithTheLock(t *testing.T) {
+	s, _ := open(t, "/settings?view=vault")
+	led := func() bool {
+		title, _ := s.QueryAll("[data-topic-title]")[0].Attr("id")
+		return title != "" && s.FocusedID() == title
+	}
+	s.WaitFor("the lock", has(s, "CashFlux asks for"))
+	s.Press("button", "Turn off")
+	s.WaitFor("the question", has(s, "2 saved sign-ins are deleted."))
+	s.Fill("Present passcode", "7294")
+	s.Press("button", "Turn off the lock")
+	s.WaitFor("no lock", has(s, "CashFlux opens without a passcode."))
+	s.WaitFor("the focus on the section", led)
+	s.Press("button", "Set a passcode")
+	s.WaitFor("the form", has(s, "Type it again"))
+	s.Fill("New passcode", "secret-pass-42")
+	s.Fill("Type it again", "secret-pass-42")
+	s.Press("button", "Save passcode")
+	s.WaitFor("the lock again", has(s, "CashFlux asks for"))
+	s.WaitFor("the focus on the section again", led)
+}
+
 // Locking sooner is saved at once. Locking later asks for the passcode, and without it nothing changes.
 func TestLockingLaterAsksForThePasscode(t *testing.T) {
 	s, _ := open(t, "/settings?view=vault")

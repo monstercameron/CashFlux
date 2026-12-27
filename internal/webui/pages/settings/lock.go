@@ -30,6 +30,8 @@ const (
 
 func (p *page) vault(ctx context.Context) h.Node {
 	data := design.Read(ctx, p.area.LockStatus)
+	place := &h.ElRef{}
+	p.leadToLock(ctx, data, place)
 	top := section{
 		opening: func(t *rx.Track) *design.Opening {
 			now, ok := data.Get(t)
@@ -56,6 +58,7 @@ func (p *page) vault(ctx context.Context) h.Node {
 		mainWhen: func(t *rx.Track) bool { now, ok := data.Get(t); return ok && !now.On },
 	}
 	return h.Fragment(
+		h.Span(h.Attr("hidden", ""), h.Ref(place)),
 		top.draw(ctx, design.Load(ctx, design.LoadOpts[settings.LockStatus]{Data: data, Lines: 5, View: p.lockParts})),
 		design.Drawer(ctx, design.DrawerOpts{
 			Key: func(t *rx.Track) string {
@@ -82,6 +85,37 @@ func (p *page) vault(ctx context.Context) h.Node {
 			},
 		}),
 	)
+}
+
+// leadToLock moves the focus to the title of the section once the lock was set or turned off. The drawer
+// gives it back to the button that opened it, and that one leaves when the page has read again.
+func (p *page) leadToLock(ctx context.Context, data *design.Data[settings.LockStatus], place *h.ElRef) {
+	type state struct{ on, paused bool }
+	var before *state
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		status, ok := data.Get(t)
+		open := p.rc.Query(t, design.OpenKey) != ""
+		now := state{status.On, status.Paused}
+		switch {
+		case !ok || before != nil && (open || *before == now):
+			return
+		case before == nil:
+			before = &now
+			return
+		}
+		before = &now
+		rx.After(ctx, 0, func() { // the drawer leaves first
+			if place.Closest("body").Find(":focus").IsConnected() {
+				return
+			}
+			for _, title := range []string{"[data-topic-title]", "h1"} { // a phone has only the latter
+				if el := place.Closest("[data-page]").Find(title); el.IsConnected() {
+					el.Focus()
+					return
+				}
+			}
+		})
+	})
 }
 
 func (p *page) lockDrawers(ctx context.Context, now settings.LockStatus, id string, close func()) h.Node {
