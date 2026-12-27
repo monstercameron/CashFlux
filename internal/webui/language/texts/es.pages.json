@@ -9140,6 +9140,10 @@
 			"one": "{count} factura atrasada",
 			"other": "{count} facturas atrasadas"
 		},
+		"web.assistant.fact.figure.overdrawn": {
+			"one": "{count} cuenta en descubierto",
+			"other": "{count} cuentas en descubierto"
+		},
 		"web.assistant.fact.figure.subscriptions": {
 			"one": "{count} suscripción, al mes",
 			"other": "{count} suscripciones, al mes"

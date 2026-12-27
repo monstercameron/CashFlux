@@ -208,6 +208,7 @@ var factCounts = map[string]i18n.PluralForms{
 	factCopy + "change.merge":      {One: "Keep one of {count} entry, {day}", Other: "Keep one of {count} entries, {day}"},
 	factCopy + "figure.bills":      {One: "{count} bill", Other: "{count} bills"},
 	factCopy + "figure.late":       {One: "{count} bill that is late", Other: "{count} bills that are late"},
+	factCopy + "figure.overdrawn":  {One: "{count} overdrawn account", Other: "{count} overdrawn accounts"},
 
 	factCopy + "figure.subscriptions": {One: "{count} subscription, a month", Other: "{count} subscriptions, a month"},
 }

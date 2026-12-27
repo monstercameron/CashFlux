@@ -219,7 +219,7 @@ func (b *books) saySpendable(q asks) (answer, error) {
 	if err != nil {
 		return answer{}, err
 	}
-	if len(spend.Accounts) == 0 {
+	if len(spend.Accounts) == 0 && len(spend.OverdrawnAccounts) == 0 {
 		return cannot(Totals), nil
 	}
 	var out answer
@@ -235,10 +235,12 @@ func (b *books) saySpendable(q asks) (answer, error) {
 	}
 	until := lookback.Period{From: b.Today, To: spend.Until}
 	out.figure(FigureCash, "", spend.Cash, OfAccounts, "", lookback.Period{})
+	out.figure(FigureOverdrawn, "", spend.Overdrawn, OfAccounts, "", lookback.Period{})
+	out.figures[1].Says.Count = len(spend.OverdrawnAccounts)
 	out.figure(FigureBills, "", spend.Bills, OfBills, "", until)
-	out.figures[1].Says.Count = len(spend.Owed.Open)
+	out.figures[2].Says.Count = len(spend.Owed.Open)
 	out.figure(FigureLate, "", spend.Late, OfBills, "", lookback.Period{})
-	out.figures[2].Says.Count = len(spend.Owed.Late)
+	out.figures[3].Says.Count = len(spend.Owed.Late)
 	out.figure(FigureAside, "", spend.Aside, OfGoals, "", lookback.Period{})
 	out.figure(FigureGoals, "", spend.Goals, OfGoals, "", until)
 	out.figure(FigurePlanned, "", spend.Planned, OfPlanning, "", lookback.Period{})

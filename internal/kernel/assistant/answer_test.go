@@ -116,6 +116,44 @@ func TestWhatCanBeSpentAddsUp(t *testing.T) {
 	}
 }
 
+func TestWhatCanBeSpentAddsUpWithOverdrawnAccount(t *testing.T) {
+	h := household(t)
+	kerneltest.Seed(t, h.Fixture, kernel.Accounts, domain.Account{
+		ID: "over", Name: "Side checking", Class: domain.ClassAsset, Type: domain.TypeChecking,
+		Currency: "USD", OpeningBalance: usd(-15000),
+	})
+	got, _ := h.put(t, "c-over", "q-over", "what can we spend")
+	// Cash is $14,000, overdrawn is $150, Power bill is $80 -> $13,770 left to spend.
+	if got.Says[0].Kind != SaySpendable || got.Says[0].Amount != usd(1377000) {
+		t.Fatalf("got %+v, want SaySpendable $13,770", got.Says)
+	}
+	figures := must(h.Explain(t.Context(), "q-over-a"))(t).Figures
+	var sum int64
+	overdrawnFound := false
+	for _, f := range figures {
+		if f.Says.Kind == FigureCash {
+			sum += f.Total.Amount.Amount
+		} else {
+			sum -= f.Total.Amount.Amount
+		}
+		if f.Says.Kind == FigureOverdrawn {
+			overdrawnFound = true
+			if f.Total.Amount != usd(15000) || f.Says.Count != 1 {
+				t.Errorf("FigureOverdrawn = %+v, want $150 count 1", f)
+			}
+		}
+	}
+	if !overdrawnFound || sum != got.Says[0].Amount.Amount {
+		t.Fatalf("overdrawnFound=%v breakdown sums to %d, want %d (figures=%+v)", overdrawnFound, sum, got.Says[0].Amount.Amount, figures)
+	}
+	// The Totals payload sent to a service also names overdrawn accounts so its totals add up.
+	h.put(t, "c-send", "q-send", unknownQuestion)
+	h.send(t, "q-send-a", Totals)
+	if payload := sentText(h.service.asked[0]); !strings.Contains(payload, "overdrawn accounts") {
+		t.Fatalf("Totals payload omitted overdrawn accounts:\n%s", payload)
+	}
+}
+
 // What has no exchange rate is named and never hidden in a sum.
 func TestAnswersWithoutARate(t *testing.T) {
 	h := household(t)

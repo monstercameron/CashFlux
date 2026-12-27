@@ -542,6 +542,8 @@ func TestSentencesOfTheKernel(t *testing.T) {
 		"With its part every month it is reached in May 2026.":                     {Kind: assistant.SayGoalBy, Day: may},
 		"Can we afford $900?":                                                      {Kind: assistant.StartAfford, Amount: usd(90000)},
 		"2 bills that are late":                                                    {Kind: assistant.FigureLate, Count: 2},
+		"1 overdrawn account":                                                      {Kind: assistant.FigureOverdrawn, Count: 1},
+		"2 overdrawn accounts":                                                     {Kind: assistant.FigureOverdrawn, Count: 2},
 		"1 subscription, a month":                                                  {Kind: assistant.FigureSubscriptions, Count: 1},
 		"Set aside for goals":                                                      {Kind: assistant.FigureAside},
 		"Shared out, still to be moved":                                            {Kind: assistant.FigurePlanned},

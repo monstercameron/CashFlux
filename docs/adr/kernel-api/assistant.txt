@@ -48,6 +48,7 @@ const FigureGoals
 const FigureIncome
 const FigureKept
 const FigureLate
+const FigureOverdrawn
 const FigurePayment
 const FigurePlanned
 const FigureSpent

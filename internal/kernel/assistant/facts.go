@@ -193,8 +193,9 @@ const (
 const (
 	FigureSpent   FactKind = "figure.spent"   // spending on Name, on everything without one
 	FigureIncome  FactKind = "figure.income"  // income
-	FigureCash    FactKind = "figure.cash"    // cash and savings
-	FigureBills   FactKind = "figure.bills"   // Count bills
+	FigureCash      FactKind = "figure.cash"      // cash and savings
+	FigureOverdrawn FactKind = "figure.overdrawn" // Count overdrawn accounts
+	FigureBills     FactKind = "figure.bills"     // Count bills
 	FigureLate    FactKind = "figure.late"    // Count bills that are late
 	FigureAside   FactKind = "figure.aside"   // what is set aside for goals
 	FigureGoals   FactKind = "figure.goals"   // what goals ask for this month

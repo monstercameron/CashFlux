@@ -27,7 +27,7 @@ const factCopy = "web.assistant.fact."
 // counted are the facts whose words depend on a number.
 var counted = []assistant.FactKind{
 	assistant.FoundDuplicate, assistant.FoundUnsorted, assistant.SayLate, assistant.SayBills, assistant.SaySubscriptions, assistant.SayFindings,
-	assistant.SayTasks, assistant.ChangeMerge, assistant.FigureBills, assistant.FigureLate, assistant.FigureSubscriptions,
+	assistant.SayTasks, assistant.ChangeMerge, assistant.FigureOverdrawn, assistant.FigureBills, assistant.FigureLate, assistant.FigureSubscriptions,
 }
 
 // dated are the facts about a month that can also be about now, which is without a day.

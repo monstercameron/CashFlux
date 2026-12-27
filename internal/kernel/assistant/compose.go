@@ -375,8 +375,12 @@ func (w *writer) sums() error {
 	if err != nil {
 		return err
 	}
-	if len(spend.Accounts) > 0 {
-		w.sheet.Totals = append(w.sheet.Totals, w.total("cash and savings", spend.Cash), w.total("bills open until the end of the month", spend.Bills),
+	if len(spend.Accounts) > 0 || len(spend.OverdrawnAccounts) > 0 {
+		w.sheet.Totals = append(w.sheet.Totals, w.total("cash and savings", spend.Cash))
+		if !spend.Overdrawn.Amount.IsZero() || !spend.Overdrawn.Complete() {
+			w.sheet.Totals = append(w.sheet.Totals, w.total("overdrawn accounts", spend.Overdrawn))
+		}
+		w.sheet.Totals = append(w.sheet.Totals, w.total("bills open until the end of the month", spend.Bills),
 			w.total("late bills", spend.Late), w.total("set aside for goals", spend.Aside), w.total("goals still need this month", spend.Goals),
 			w.total("left to spend until the end of the month", spend.Left))
 	}
