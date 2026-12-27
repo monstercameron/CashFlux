@@ -3,6 +3,8 @@
 package household
 
 import (
+	"slices"
+
 	"fmt"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
@@ -47,31 +49,19 @@ func followSplitPayments(tx *kernel.Tx) error {
 	if len(deleted)+len(changed) == 0 {
 		return nil
 	}
+	unlinked, err := ForgetPayments(tx, deleted)
+	if err != nil {
+		return err
+	}
+	if unlinked {
+		tx.Notify(NoticePaymentDeleted)
+	}
 	costs, err := kernel.List(tx, kernel.SharedExpenses)
 	if err != nil {
 		return err
 	}
-	var notifiedDeleted, notifiedChanged bool
-	for _, cost := range costs {
-		if cost.TransactionID == "" {
-			continue
-		}
-		switch {
-		case deleted[cost.TransactionID]:
-			cost.TransactionID = ""
-			if err := kernel.Put(tx, kernel.SharedExpenses, cost); err != nil {
-				return err
-			}
-			if !notifiedDeleted {
-				tx.Notify(NoticePaymentDeleted)
-				notifiedDeleted = true
-			}
-		case changed[cost.TransactionID]:
-			if !notifiedChanged {
-				tx.Notify(NoticePaymentChanged)
-				notifiedChanged = true
-			}
-		}
+	if slices.ContainsFunc(costs, func(c domain.SharedExpense) bool { return changed[c.TransactionID] }) {
+		tx.Notify(NoticePaymentChanged)
 	}
 	return nil
 }

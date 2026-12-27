@@ -81,22 +81,30 @@ func (s service) RemoveInstitution(ctx context.Context, institutionID string) (k
 		if err != nil {
 			return err
 		}
-		accounts, err := kernel.List(tx, kernel.Accounts)
-		if err != nil {
+		if err := ForgetInstitution(tx, institutionID, entry.CleanName()); err != nil {
 			return err
-		}
-		for _, account := range accounts {
-			if account.InstitutionID != institutionID {
-				continue
-			}
-			account.InstitutionID, account.Institution = "", entry.CleanName()
-			if err := kernel.Put(tx, kernel.Accounts, account); err != nil {
-				return err
-			}
 		}
 		_, err = kernel.Delete(tx, kernel.Institutions, institutionID)
 		return err
 	})
+}
+
+// ForgetInstitution leaves accounts of an institution that is gone with its name alone.
+func ForgetInstitution(tx *kernel.Tx, institutionID, name string) error {
+	accounts, err := kernel.List(tx, kernel.Accounts)
+	if err != nil {
+		return err
+	}
+	for _, account := range accounts {
+		if account.InstitutionID != institutionID {
+			continue
+		}
+		account.InstitutionID, account.Institution = "", name
+		if err := kernel.Put(tx, kernel.Accounts, account); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // fill checks a draft and writes it onto an institution.

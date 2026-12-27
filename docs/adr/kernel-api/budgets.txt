@@ -133,6 +133,7 @@ func (l Line) Group() Group
 func (l Line) LeftAfterTransfer() money.Money
 func (w Whole) Gone() money.Money
 func (w Whole) LeftAfterTransfer() money.Money
+func Forget(tx *kernel.Tx, id string) error
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
 func Reactions() []kernel.Hook

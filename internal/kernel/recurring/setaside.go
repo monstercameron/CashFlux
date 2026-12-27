@@ -24,6 +24,12 @@ func forget(tx *kernel.Tx) error {
 			gone[d.ID] = d.Before.Label
 		}
 	}
+	return Forget(tx, gone)
+}
+
+// Forget takes items that are gone, by id with their names, out of the matches and the open tasks that
+// name them.
+func Forget(tx *kernel.Tx, gone map[string]string) error {
 	if len(gone) == 0 {
 		return nil
 	}

@@ -166,7 +166,7 @@ func (s service) Remove(ctx context.Context, id string, stamp kernel.Stamp) (ker
 		if _, err := kernel.RequireStamp(tx, kernel.Budgets, id, stamp); err != nil {
 			return err
 		}
-		if err := forget(tx, id); err != nil {
+		if err := Forget(tx, id); err != nil {
 			return err
 		}
 		_, err := kernel.Delete(tx, kernel.Budgets, id)
@@ -174,8 +174,8 @@ func (s service) Remove(ctx context.Context, id string, stamp kernel.Stamp) (ker
 	})
 }
 
-// forget takes a budget that is being deleted out of everything that refers to it.
-func forget(tx *kernel.Tx, id string) error {
+// Forget takes a budget that is being deleted out of everything that refers to it.
+func Forget(tx *kernel.Tx, id string) error {
 	budgets, err := kernel.List(tx, kernel.Budgets)
 	if err != nil {
 		return err

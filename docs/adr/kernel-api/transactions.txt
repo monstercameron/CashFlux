@@ -150,6 +150,7 @@ func (f Form) Categories(comesIn bool) []Choice
 func (f Form) MatchPayee(name string) (Payee, bool)
 func (f Form) SetDirection(d *Draft, comesIn bool)
 func (f Form) SetMoneyBack(d *Draft, on bool)
+func Forget(tx *kernel.Tx, gone map[string]bool) error
 func Invariants() []kernel.Hook
 func LateReactions() []kernel.Hook
 func New(k *kernel.Kernel) API

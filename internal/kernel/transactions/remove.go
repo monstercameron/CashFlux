@@ -110,6 +110,13 @@ func unlink(tx *kernel.Tx) error {
 			turned[d.ID] = true
 		}
 	}
+	return release(tx, gone, turned)
+}
+
+// Forget takes transactions that are gone out of what they were linked with.
+func Forget(tx *kernel.Tx, gone map[string]bool) error { return release(tx, gone, nil) }
+
+func release(tx *kernel.Tx, gone, turned map[string]bool) error {
 	if len(gone)+len(turned) == 0 {
 		return nil
 	}

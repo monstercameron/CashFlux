@@ -83,6 +83,8 @@ const YouOwe
 const YouOwn
 func (b TransferBill) LeftAfter(sent, arrives money.Money) money.Money
 func (f TransferForm) DefaultFromID(toID, code string) string
+func Forget(tx *kernel.Tx, accountID string) error
+func ForgetInstitution(tx *kernel.Tx, institutionID, name string) error
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
 func Reactions() []kernel.Hook

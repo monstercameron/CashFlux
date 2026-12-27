@@ -85,21 +85,29 @@ func (s service) Remove(ctx context.Context, id string) (kernel.Receipt, error) 
 		if _, err := kernel.Require(tx, kernel.Events, id); err != nil {
 			return err
 		}
-		links, err := kernel.List(tx, kernel.TxnLinks)
-		if err != nil {
+		if err := Forget(tx, id); err != nil {
 			return err
 		}
-		for _, link := range links {
-			if link.EventID != id {
-				continue
-			}
-			if _, err := kernel.Delete(tx, kernel.TxnLinks, link.ID); err != nil {
-				return err
-			}
-		}
-		_, err = kernel.Delete(tx, kernel.Events, id)
+		_, err := kernel.Delete(tx, kernel.Events, id)
 		return err
 	}})
+}
+
+// Forget takes the transactions out of an event that is gone.
+func Forget(tx *kernel.Tx, id string) error {
+	links, err := kernel.List(tx, kernel.TxnLinks)
+	if err != nil {
+		return err
+	}
+	for _, link := range links {
+		if link.EventID != id {
+			continue
+		}
+		if _, err := kernel.Delete(tx, kernel.TxnLinks, link.ID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // event checks a draft and turns it into a record.

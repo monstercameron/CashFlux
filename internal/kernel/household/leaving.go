@@ -205,15 +205,11 @@ func (f *facts) remove(tx *kernel.Tx, personID, heirID string) error {
 	if err := problems.Err(); err != nil {
 		return err
 	}
-	t, err := f.theirs(personID)
-	if err != nil {
+	if err := Forget(tx, personID, heirID, l.Name); err != nil {
 		return err
 	}
-	if err := t.pass(tx, heirID); err != nil {
-		return err
-	}
-	if slices.ContainsFunc(f.deals, func(d deal) bool { return d.names(personID) || d.To.ID == personID }) {
-		if err := kernel.SetValue(tx, kernel.Values, leftKey+personID, l.Name); err != nil {
+	if heirID != "" {
+		if err := kernel.SetValue(tx, kernel.Values, heirKey+personID, heirID); err != nil {
 			return err
 		}
 	}

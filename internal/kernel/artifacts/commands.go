@@ -304,3 +304,28 @@ func inUse(file domain.Artifact, shown []fileuse.Use) error {
 	}
 	return refuse("", ProblemInUse, name, shown[0].Name)
 }
+
+// Forget takes a file that is gone off the transactions, accounts and goals that have it. Sync uses it when
+// the other device put a file somewhere that this one deleted. A tile, a page or an import that names the
+// file stays as it is: without the file there is nothing left of it that could be put in order.
+func Forget(tx *kernel.Tx, fileID string) error {
+	uses, err := fileuse.Of(tx, tx.Now())
+	if err != nil {
+		return err
+	}
+	b := &book{}
+	for _, use := range uses[fileID] {
+		switch use.Kind {
+		case fileuse.Transaction:
+			err = b.takeOff(tx, fileID, Target{Kind: ForTransaction, RecordID: use.RecordID})
+		case fileuse.Account:
+			err = b.takeOff(tx, fileID, Target{Kind: ForAccount, RecordID: use.RecordID})
+		case fileuse.Goal:
+			err = removePhoto(tx, use.RecordID)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}

@@ -63,6 +63,8 @@ const Unlikely
 const Waiting
 func (f Found) Charge(id string) Charge
 func (i Item) InUse() bool
+func Forget(tx *kernel.Tx, gone map[string]string) error
+func ForgetPayments(tx *kernel.Tx, payments map[string]bool) error
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
 func Reactions() []kernel.Hook

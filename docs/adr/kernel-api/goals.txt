@@ -116,6 +116,7 @@ const TrackGroup
 const Unknown
 const Weekly
 const Yearly
+func Forget(tx *kernel.Tx, goalID string) error
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
 func NewOld(k *kernel.Kernel) OldAPI

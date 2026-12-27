@@ -15,6 +15,7 @@ const Upcoming
 const WhyCategory
 const WhyDays
 const WhyName
+func Forget(tx *kernel.Tx, id string) error
 func New(k *kernel.Kernel) API
 type API interface {
 // Page returns the events, latest first.

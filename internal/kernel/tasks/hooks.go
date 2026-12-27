@@ -56,6 +56,11 @@ func unlink(tx *kernel.Tx) error {
 			return fmt.Errorf("find deleted %s records: %w", kind, err)
 		}
 	}
+	return Forget(tx, gone)
+}
+
+// Forget frees tasks from records and members that are gone. The tasks stay.
+func Forget(tx *kernel.Tx, gone map[Link]bool) error {
 	if len(gone) == 0 {
 		return nil
 	}
@@ -218,6 +223,25 @@ func tree(tx *kernel.Tx) error {
 			}
 			seen[id] = true
 			id = tasks[id].ParentID
+		}
+	}
+	return nil
+}
+
+// ForgetParents puts the steps of tasks that are gone on their own. Sync uses it when the other device added
+// a step to a task that this one deleted.
+func ForgetParents(tx *kernel.Tx, gone map[string]bool) error {
+	all, err := kernel.List(tx, kernel.Tasks)
+	if err != nil {
+		return err
+	}
+	for _, task := range all {
+		if task.ParentID == "" || !gone[task.ParentID] {
+			continue
+		}
+		task.ParentID = ""
+		if err := kernel.Put(tx, kernel.Tasks, task); err != nil {
+			return err
 		}
 	}
 	return nil

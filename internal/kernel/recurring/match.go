@@ -223,7 +223,23 @@ func (s service) Unmatch(ctx context.Context, transactionID string) (kernel.Rece
 // reopen follows deleted transactions and matches: a payment that is gone no longer pays anything,
 // and a due date without its payment is open again.
 func reopen(tx *kernel.Tx) error {
-	if err := dropMatches(tx); err != nil {
+	deltas, err := kernel.Deltas(tx, kernel.Transactions)
+	if err != nil {
+		return err
+	}
+	gone := map[string]bool{}
+	for _, d := range deltas {
+		if d.After == nil {
+			gone[d.ID] = true
+		}
+	}
+	return ForgetPayments(tx, gone)
+}
+
+// ForgetPayments deletes the matches of payments that are gone, and opens the due dates again that have
+// lost their match in tx.
+func ForgetPayments(tx *kernel.Tx, payments map[string]bool) error {
+	if err := dropMatches(tx, payments); err != nil {
 		return err
 	}
 	deltas, err := kernel.Deltas(tx, kernel.TxnLinks)
@@ -285,17 +301,7 @@ func goBack(tx *kernel.Tx, known dates, link domain.TxnLink) error {
 }
 
 // dropMatches deletes the matches of deleted transactions.
-func dropMatches(tx *kernel.Tx) error {
-	deltas, err := kernel.Deltas(tx, kernel.Transactions)
-	if err != nil {
-		return err
-	}
-	gone := map[string]bool{}
-	for _, d := range deltas {
-		if d.After == nil {
-			gone[d.ID] = true
-		}
-	}
+func dropMatches(tx *kernel.Tx, gone map[string]bool) error {
 	if len(gone) == 0 {
 		return nil
 	}

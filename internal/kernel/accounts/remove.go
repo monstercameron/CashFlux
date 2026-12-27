@@ -37,18 +37,27 @@ func (s service) Remove(ctx context.Context, accountID string) (kernel.Receipt, 
 			problems.Add("", ProblemHasTransactions, account.Name)
 			return problems.Err()
 		}
-		for _, step := range []func(*kernel.Tx, string) error{
-			forgetDefaults, removeOwnRecords, detachGoals, detachRecords, detachAutomation, stopAutomatic, forgetValues,
-		} {
-			if err := step(tx, accountID); err != nil {
-				return err
-			}
+		if err := Forget(tx, accountID); err != nil {
+			return err
 		}
 		if _, err := kernel.Delete(tx, kernel.Accounts, accountID); err != nil {
 			return err
 		}
 		return removeFiles(tx, account.DocRefs)
 	})
+}
+
+// Forget takes an account that is gone out of everything that names it. Remove uses it, and sync when the
+// other device added something for an account that this one removed.
+func Forget(tx *kernel.Tx, accountID string) error {
+	for _, step := range []func(*kernel.Tx, string) error{
+		forgetDefaults, removeOwnRecords, detachGoals, detachRecords, detachAutomation, stopAutomatic, forgetValues,
+	} {
+		if err := step(tx, accountID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // forgetDefaults clears the household's and the members' choice of the account for new

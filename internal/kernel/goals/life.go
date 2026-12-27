@@ -259,7 +259,7 @@ func (s service) Remove(ctx context.Context, goalID string) (Freed, error) {
 		if out.Amount, err = freed(tx, goal); err != nil {
 			return err
 		}
-		if err := forget(tx, goalID); err != nil {
+		if err := Forget(tx, goalID); err != nil {
 			return err
 		}
 		_, err = kernel.Delete(tx, kernel.Goals, goalID)
@@ -282,15 +282,16 @@ func gone(tx *kernel.Tx) error {
 		if c.After != nil {
 			continue
 		}
-		if err := forget(tx, c.ID); err != nil {
+		if err := Forget(tx, c.ID); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// forget takes a goal that goes away out of every record and rule of this area that names it.
-func forget(tx *kernel.Tx, goalID string) error {
+// Forget takes a goal that goes away out of every record and rule of this area that names it. Sync uses it
+// too, when the other device added something for a goal that this one removed.
+func Forget(tx *kernel.Tx, goalID string) error {
 	transactions, err := kernel.List(tx, kernel.Transactions)
 	if err != nil {
 		return err

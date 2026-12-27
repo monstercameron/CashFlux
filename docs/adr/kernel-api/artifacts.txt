@@ -51,6 +51,7 @@ const SortName
 const SortNewest
 const SortSize
 const Unknown
+func Forget(tx *kernel.Tx, fileID string) error
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
 func Reactions() []kernel.Hook

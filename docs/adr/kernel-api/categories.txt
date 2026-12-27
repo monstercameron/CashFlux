@@ -66,6 +66,7 @@ const UsedByWorkflow
 const Waiting
 func (e *NameInUseError) Error() string
 func (e *NameInUseError) Unwrap() error
+func Forget(tx *kernel.Tx, id, to, parent string) error
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
 func NewWithDesk(k *kernel.Kernel, desk *aidesk.Desk) API

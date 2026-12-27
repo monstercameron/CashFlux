@@ -77,3 +77,40 @@ func (b *books) remove(tx *kernel.Tx, ids []string) error {
 	}
 	return nil
 }
+
+// Forget puts to in the place of a category that is gone everywhere, or leaves it out when to is empty.
+// Subcategories go along, or under parent. Sync uses it when the other device used a category that this
+// one removed or merged.
+func Forget(tx *kernel.Tx, id, to, parent string) error {
+	b, err := load(tx, tx.Today())
+	if err != nil {
+		return err
+	}
+	if to != "" {
+		parent = to
+	}
+	if !b.exists(parent) {
+		parent = ""
+	}
+	for _, c := range b.all {
+		if c.ParentID != id || c.ID == id {
+			continue
+		}
+		if c.ParentID = parent; c.ParentID == c.ID {
+			c.ParentID = ""
+		}
+		if err := kernel.Put(tx, kernel.Categories, c); err != nil {
+			return err
+		}
+	}
+	writes, err := b.moves(id, to)
+	if err != nil {
+		return err
+	}
+	for _, write := range writes {
+		if err := write(tx); err != nil {
+			return err
+		}
+	}
+	return nil
+}

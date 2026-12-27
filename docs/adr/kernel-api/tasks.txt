@@ -67,6 +67,8 @@ const Tomorrow
 const Unlinked
 const Weekly
 const Yearly
+func Forget(tx *kernel.Tx, gone map[Link]bool) error
+func ForgetParents(tx *kernel.Tx, gone map[string]bool) error
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
 func Reactions() []kernel.Hook
