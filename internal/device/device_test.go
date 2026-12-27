@@ -422,6 +422,22 @@ func TestLookAndTexts(t *testing.T) {
 	refused(t, failed(f.Accept(t.Context(), f.read(t, []byte("a,b\n1,2"), "").ID)), ": "+settings.ProblemUnknown)
 }
 
+func TestLookFileImportChecksThemeValues(t *testing.T) {
+	f := home(t)
+	hostile := `{"cashfluxLook":1,"theme":{"bgBase":"#101010","accent":"url(https://evil.example/a)"}}`
+	must(t, with(f.Accept, f.read(t, []byte(hostile), "").ID))
+	got, ok := f.app.GetSettingKV("cashflux:theme")
+	if !ok {
+		t.Fatal("cashflux:theme was not stored")
+	}
+	if strings.Contains(got, "evil.example") || strings.Contains(got, "url(") {
+		t.Fatalf("unsafe theme color entered settingskv on look import: %s", got)
+	}
+	if !strings.Contains(got, "#101010") {
+		t.Fatalf("valid bgBase color was not preserved: %s", got)
+	}
+}
+
 func TestExportEmergencyOwnerName(t *testing.T) {
 	for _, test := range []struct {
 		name    string

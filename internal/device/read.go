@@ -20,6 +20,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/store"
+	"github.com/monstercameron/CashFlux/internal/theme"
 	"github.com/monstercameron/CashFlux/internal/workspace"
 )
 
@@ -354,11 +355,17 @@ func (d *Device) Accept(ctx context.Context, incomingID string) (*settings.Copy,
 
 func (d *Device) takeLook(look lookFile) error {
 	for name, part := range map[string]json.RawMessage{lookKey: look.Look, themeKey: look.Theme} {
+		value := string(part)
+		if name == themeKey && len(part) > 0 && value != "null" {
+			values := map[string]string{theme.ThemeKey: value}
+			theme.CheckSaved(values)
+			value = values[theme.ThemeKey]
+		}
 		var err error
-		if len(part) == 0 || string(part) == "null" {
+		if value == "" || value == "null" {
 			err = d.app.DeleteSettingKV(name)
 		} else {
-			err = d.app.SetSettingKV(name, string(part))
+			err = d.app.SetSettingKV(name, value)
 		}
 		if err != nil {
 			return err
