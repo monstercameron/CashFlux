@@ -11,12 +11,9 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/auditlog"
-	"github.com/monstercameron/CashFlux/internal/currency"
-	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/debtsign"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
-	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -132,7 +129,9 @@ type DebtFull struct {
 	Shown, Typed *money.Money
 }
 
-// DebtRepairMonth is what one month of a debt counted before and counts now.
+// DebtRepairMonth is what one month of a debt counted before and counts now. A linked refund is taken off
+// its purchase, in the month of the purchase, as on every page. When the purchase or the refund is in
+// another account, the month has it too.
 type DebtRepairMonth struct {
 	Month        time.Time
 	SpentBefore  money.Money
@@ -148,12 +147,16 @@ func (s service) DebtRepairs(ctx context.Context, query DebtQuery) (DebtRepairs,
 		if err != nil {
 			return out, err
 		}
+		back, err := readRefunds(r, len(debts) > 0)
+		if err != nil {
+			return out, err
+		}
 		for _, records := range debts {
 			next := debtsign.Convert(records, debtsign.Undecided)
 			if query.Scope == OpenDebts && next.Outcome == debtsign.Unchanged {
 				continue
 			}
-			out.Rows = append(out.Rows, repairRow(records, next, s.k.Today()))
+			out.Rows = append(out.Rows, repairRow(records, next, back, s.k.Today()))
 		}
 		slices.SortFunc(out.Rows, func(a, b DebtRepairRow) int {
 			asks := func(row DebtRepairRow) int {
@@ -232,7 +235,7 @@ func readDebts(r kernel.Reader, unsynced bool) ([]debtsign.Records, error) {
 	return out, nil
 }
 
-func repairRow(in debtsign.Records, next debtsign.Result, today time.Time) DebtRepairRow {
+func repairRow(in debtsign.Records, next debtsign.Result, back refunds, today time.Time) DebtRepairRow {
 	account := in.Account
 	row := DebtRepairRow{AccountID: account.ID, Account: account.Name, State: DebtDone}
 	row.Before, row.After, row.Full.After = next.Before, next.After, next.After
@@ -265,7 +268,7 @@ func repairRow(in debtsign.Records, next debtsign.Result, today time.Time) DebtR
 			row.Chosen++
 		}
 	}
-	row.Entries, row.Months = changedMonths(was, next.Rows, account.Currency)
+	row.Entries, row.Months = back.changedMonths(was, next.Rows, account.Currency)
 	return row
 }
 
@@ -356,33 +359,6 @@ func beforeConversion(rows []domain.Transaction) []domain.Transaction {
 		}
 	}
 	return was
-}
-
-// changedMonths counts the rows that differ, and compares the months they are in. A month whose sums
-// are too large to compare is left out.
-func changedMonths(was, now []domain.Transaction, base string) (entries int, months []DebtRepairMonth) {
-	touched := map[time.Time]bool{}
-	for i, row := range now {
-		if row.Amount != was[i].Amount {
-			entries++
-			touched[dateutil.MonthStart(row.Date)] = true
-		}
-	}
-	// An entry in another currency came after the conversion, or there would have been none.
-	foreign := func(row domain.Transaction) bool { return !strings.EqualFold(row.Amount.Currency, base) }
-	was, now = slices.DeleteFunc(slices.Clone(was), foreign), slices.DeleteFunc(slices.Clone(now), foreign)
-	rates := currency.Rates{Base: base}
-	for month := range touched {
-		m, next := DebtRepairMonth{Month: month}, month.AddDate(0, 1, 0)
-		var before, after error
-		m.EarnedBefore, m.SpentBefore, before = ledger.PeriodTotals(was, month, next, rates)
-		m.EarnedAfter, m.SpentAfter, after = ledger.PeriodTotals(now, month, next, rates)
-		if before == nil && after == nil && (m.EarnedBefore != m.EarnedAfter || m.SpentBefore != m.SpentAfter) {
-			months = append(months, m)
-		}
-	}
-	slices.SortFunc(months, func(a, b DebtRepairMonth) int { return a.Month.Compare(b.Month) })
-	return entries, months
 }
 
 func (s service) RepairDebt(ctx context.Context, accountID string, repair DebtRepair) (kernel.Receipt, error) {

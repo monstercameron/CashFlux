@@ -5,6 +5,7 @@ package accounts_test
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -398,5 +399,56 @@ func TestTheQuestionShowsTheBalanceOfToday(t *testing.T) {
 	}
 	if shows, err = api.Balance(t.Context(), "card"); err != nil || shows.Now != *row.Typed {
 		t.Errorf("the account shows %v, %v; the answer promised %v", shows.Now, err, row.Typed)
+	}
+}
+
+// Money back for a purchase is taken off the purchase, in its month and also when one of the two is in
+// another account. The report had counted it as income.
+func TestTheReportTakesRefundsOffTheirPurchases(t *testing.T) {
+	scanned := func(t *domain.Transaction) { t.Source = domain.TxnSourceScanned }
+	next := func(t *domain.Transaction) { t.Date = t.Date.AddDate(0, 1, 0) }
+	pair := func(purchase, refund string) domain.TxnLink {
+		return domain.TxnLink{ID: purchase + refund, Kind: domain.TxnLinkRefundPair, TxnIDs: []string{purchase, refund}}
+	}
+	month := func(on time.Time, spentBefore, spentAfter, earnedBefore, earnedAfter int64) accounts.DebtRepairMonth {
+		return accounts.DebtRepairMonth{Month: on, SpentBefore: usd(spentBefore), SpentAfter: usd(spentAfter),
+			EarnedBefore: usd(earnedBefore), EarnedAfter: usd(earnedAfter)}
+	}
+	cinema := expense("cinema", 3, -12_00, scanned) // was counted as income
+	for name, c := range map[string]struct {
+		rows  []domain.Transaction
+		links []domain.TxnLink
+		want  []accounts.DebtRepairMonth
+	}{
+		"both on the card": {
+			[]domain.Transaction{cinema, expense("shop", 2, 50_00), expense("back", 9, -20_00)}, []domain.TxnLink{pair("shop", "back")},
+			[]accounts.DebtRepairMonth{month(day(1), 30_00, 42_00, 12_00, 0)}},
+		"not linked": {
+			[]domain.Transaction{cinema, expense("shop", 2, 50_00), expense("back", 9, -20_00)}, nil,
+			[]accounts.DebtRepairMonth{month(day(1), 50_00, 62_00, 32_00, 20_00)}},
+		"both read from a statement": {
+			[]domain.Transaction{expense("shop", 2, -50_00, scanned), expense("back", 9, 20_00, scanned, next)}, []domain.TxnLink{pair("shop", "back")},
+			[]accounts.DebtRepairMonth{month(day(1), 0, 30_00, 50_00, 0), month(day(1).AddDate(0, 1, 0), 20_00, 0, 0, 0)}},
+		"the purchase from the bank": {
+			[]domain.Transaction{expense("shop", 2, 50_00, onAccount("bank")), expense("other", 4, 7_00, onAccount("bank")),
+				expense("back", 9, 20_00, scanned, next)}, []domain.TxnLink{pair("shop", "back")},
+			[]accounts.DebtRepairMonth{month(day(1), 50_00, 30_00, 0, 0), month(day(1).AddDate(0, 1, 0), 20_00, 0, 0, 0)}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, api := oldCard(t, c.rows...)
+			f.Clock.Set(day(31).AddDate(0, 2, 0))
+			kerneltest.Seed(t, f, kernel.TxnLinks, c.links...)
+			row := repairs(t, api)["card"]
+			// A refund typed by hand can be a purchase with the wrong sign, so that one is asked about.
+			if asks := row.State == accounts.DebtAsks; !asks && !reflect.DeepEqual(row.Months, c.want) {
+				t.Fatalf("before: %s %+v\nwant %+v", row.State, row.Months, c.want)
+			}
+			if _, err := api.RepairDebt(t.Context(), "card", accounts.DebtRepair{Copy: "c", Reading: accounts.DebtAsTyped}); err != nil {
+				t.Fatal(err)
+			}
+			if row = repairs(t, api)["card"]; row.State != accounts.DebtDone || !reflect.DeepEqual(row.Months, c.want) {
+				t.Errorf("after: %s %+v\nwant %+v", row.State, row.Months, c.want)
+			}
+		})
 	}
 }
