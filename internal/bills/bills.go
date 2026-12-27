@@ -11,8 +11,8 @@
 package bills
 
 import (
+	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -101,35 +101,57 @@ func RecurringIDFromAccount(accountID string) (string, bool) {
 // its posting mode, and the schedule that "mark paid" advances — and it records
 // the liability account in AnchorAccountID so the merged row keeps both
 // identities' capabilities. Input order is preserved.
+type obligationKey struct {
+	currency string
+	amount   int64
+	year     int
+	month    time.Month
+	day      int
+}
+
+func makeObligationKey(b Bill) obligationKey {
+	y, m, d := b.Named().Date()
+	return obligationKey{currency: b.Amount.Currency, amount: b.Amount.Amount, year: y, month: m, day: d}
+}
+
 func DedupeObligations(bs []Bill, recurring []domain.Recurring) []Bill {
+	if len(bs) < 2 || len(recurring) == 0 {
+		return slices.Clone(bs)
+	}
 	cadence := make(map[string]domain.RecurringCadence, len(recurring))
 	for _, r := range recurring {
 		cadence[r.ID] = r.Cadence
 	}
-	obligationKey := func(b Bill) string {
-		return b.Amount.Currency + ":" + strconv.FormatInt(b.Amount.Amount, 10) + ":" + b.Named().Format("2006-01-02")
-	}
 	// Index the account-derived (statement) bills by obligation.
-	statement := make(map[string][]int, len(bs))
+	var statement map[obligationKey][]int
 	for i, b := range bs {
 		if _, isRecurring := RecurringIDFromAccount(b.AccountID); isRecurring {
 			continue
 		}
-		k := obligationKey(b)
+		if statement == nil {
+			statement = make(map[obligationKey][]int, len(bs))
+		}
+		k := makeObligationKey(b)
 		statement[k] = append(statement[k], i)
 	}
-	dropped := make(map[int]bool, len(bs))
-	anchorOf := make(map[int]string, len(bs))
+	if len(statement) == 0 {
+		return slices.Clone(bs)
+	}
+	dropped := make([]bool, len(bs))
+	var anchorOf []string
 	for i, b := range bs {
 		rid, isRecurring := RecurringIDFromAccount(b.AccountID)
 		if !isRecurring || cadence[rid] != domain.CadenceMonthly {
 			continue
 		}
-		for _, j := range statement[obligationKey(b)] {
+		for _, j := range statement[makeObligationKey(b)] {
 			if dropped[j] {
 				continue // already absorbed by an earlier occurrence
 			}
 			dropped[j] = true
+			if anchorOf == nil {
+				anchorOf = make([]string, len(bs))
+			}
 			anchorOf[i] = bs[j].AccountID
 			break
 		}
@@ -139,8 +161,8 @@ func DedupeObligations(bs []Bill, recurring []domain.Recurring) []Bill {
 		if dropped[i] {
 			continue
 		}
-		if anchor, ok := anchorOf[i]; ok {
-			b.AnchorAccountID = anchor
+		if anchorOf != nil && anchorOf[i] != "" {
+			b.AnchorAccountID = anchorOf[i]
 		}
 		out = append(out, b)
 	}
@@ -276,10 +298,21 @@ func clampDay(year int, month time.Month, day int) int {
 	return day
 }
 
-// daysInMonth returns the number of days in the given month (day 0 of the next
-// month is the last day of this one).
+// daysInMonth returns the number of days in the given month.
 func daysInMonth(year int, month time.Month) int {
-	return time.Date(year, month+1, 0, 0, 0, 0, 0, time.UTC).Day()
+	switch month {
+	case time.April, time.June, time.September, time.November:
+		return 30
+	case time.February:
+		if year%4 == 0 && (year%100 != 0 || year%400 == 0) {
+			return 29
+		}
+		return 28
+	case time.January, time.March, time.May, time.July, time.August, time.October, time.December:
+		return 31
+	default:
+		return time.Date(year, month+1, 0, 0, 0, 0, 0, time.UTC).Day()
+	}
 }
 
 // daysBetween returns the whole-day difference between the calendar dates of from

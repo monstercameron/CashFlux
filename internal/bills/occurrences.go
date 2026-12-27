@@ -72,12 +72,16 @@ func occurrencesRaw(accounts []domain.Account, recurring []domain.Recurring, now
 			due = NextDue(a.DueDayOfMonth, due.AddDate(0, 0, 1))
 		}
 	}
+	start := dateOnly(now)
 	for _, r := range recurring {
 		if r.Paused || !r.Amount.IsNegative() || r.ID == "" || r.Label == "" {
 			continue
 		}
 		r = byDay(r)
-		for _, p := range append(r.OpenPayments(dateOnly(now), end), r.MovedOut(dateOnly(now), end)...) {
+		for _, p := range r.OpenPayments(start, end) {
+			out = append(out, ofItem(r, p, now))
+		}
+		for _, p := range r.MovedOut(start, end) {
 			out = append(out, ofItem(r, p, now))
 		}
 	}

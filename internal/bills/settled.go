@@ -5,6 +5,7 @@ package bills
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/billmatch"
@@ -15,13 +16,23 @@ import (
 // BookingID identifies the booking of one due date of a recurring item. The ids of its
 // transactions follow from it, so two devices that book the same due date make the same records.
 func BookingID(recurringID string, due time.Time) string {
-	return fmt.Sprintf("recurring:%q:%s", recurringID, dateutil.FormatDate(due))
+	var buf [64]byte
+	b := append(buf[:0], "recurring:"...)
+	b = strconv.AppendQuote(b, recurringID)
+	b = append(b, ':')
+	b = due.AppendFormat(b, dateutil.Layout)
+	return string(b)
 }
 
 // BookedKey is where the app remembers that it has booked a due date. It stays when the
 // transactions are edited or deleted, so the due date is never booked again.
 func BookedKey(recurringID string, due time.Time) string {
-	return "recurring-occurrence:" + BookingID(recurringID, due)
+	var buf [96]byte
+	b := append(buf[:0], "recurring-occurrence:recurring:"...)
+	b = strconv.AppendQuote(b, recurringID)
+	b = append(b, ':')
+	b = due.AppendFormat(b, dateutil.Layout)
+	return string(b)
 }
 
 // RecurringBill is what a recurring item is called among bills.

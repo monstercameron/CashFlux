@@ -77,8 +77,9 @@ const maxOverdue = 600
 // before an item was cancelled is still open.
 func Outstanding(accounts []domain.Account, recurring []domain.Recurring, settled Settled, today, until time.Time) ([]Bill, error) {
 	var out []Bill
+	yesterday := dateOnly(today).AddDate(0, 0, -1)
 	for _, item := range recurring {
-		bill, behind, err := overdue(item, settled, today)
+		bill, behind, err := overdue(item, settled, today, yesterday)
 		if err != nil {
 			return nil, err
 		}
@@ -87,13 +88,16 @@ func Outstanding(accounts []domain.Account, recurring []domain.Recurring, settle
 		}
 	}
 	for _, bill := range OccurrencesWithin(accounts, recurring, today, until) {
-		done := false
-		for _, id := range bill.Identities() {
-			paid, err := settled(id, bill.Named())
+		named := bill.Named()
+		done, err := settled(bill.AccountID, named)
+		if err != nil {
+			return nil, err
+		}
+		if !done && bill.AnchorAccountID != "" && bill.AnchorAccountID != bill.AccountID {
+			done, err = settled(bill.AnchorAccountID, named)
 			if err != nil {
 				return nil, err
 			}
-			done = done || paid
 		}
 		if !done {
 			out = append(out, bill)
@@ -103,16 +107,17 @@ func Outstanding(accounts []domain.Account, recurring []domain.Recurring, settle
 }
 
 // overdue returns the first open due date of an item before today, and how many follow it.
-func overdue(item domain.Recurring, settled Settled, today time.Time) (Bill, bool, error) {
+func overdue(item domain.Recurring, settled Settled, today, yesterday time.Time) (Bill, bool, error) {
 	if item.Paused || item.Autopay || !item.Amount.IsNegative() || item.ID == "" || item.Label == "" || item.NextDue.IsZero() {
 		return Bill{}, false, nil
 	}
+	billID := RecurringBill(item.ID)
 	first, open := Bill{}, 0
-	for i, p := range byDay(item).OpenPayments(time.Time{}, dateOnly(today).AddDate(0, 0, -1)) {
+	for i, p := range byDay(item).OpenPayments(time.Time{}, yesterday) {
 		if i == maxOverdue {
 			break
 		}
-		done, err := settled(RecurringBill(item.ID), p.Scheduled)
+		done, err := settled(billID, p.Scheduled)
 		if err != nil {
 			return Bill{}, false, err
 		}
