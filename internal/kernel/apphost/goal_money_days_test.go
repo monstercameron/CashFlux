@@ -221,8 +221,9 @@ func TestDuePurchasesTakeInTheOrderOfTheirDays(t *testing.T) {
 		return e.host.Transactions.Edit(e.ctx, transactions.Edit{Draft: draft, Stamp: form.Edit.Stamp})
 	})
 	e.addCategory("coffee", "Coffee", categories.Spending)
-	_, err = e.host.Transactions.Remove(e.ctx, []transactions.Ref{e.ref("t2")})
-	e.ok(err)
+	e.backAndForth("the second purchase goes", func() (kernel.Receipt, error) {
+		return e.host.Transactions.Remove(e.ctx, []transactions.Ref{e.ref("t2")})
+	})
 	e.holds("the first purchase took all of it", "g1", 0)
 	e.holds("the second one gave it back", "g2", 300_00)
 }
@@ -296,8 +297,9 @@ func TestALinkedRefundGivesBackToTheGoal(t *testing.T) {
 		return e.host.Transactions.Unlink(e.ctx, transactions.Link{Transaction: e.ref("t"), Kind: transactions.LinkRefund, RecordID: "later"})
 	})
 	e.holds("the purchase takes it again", "g", 100_00)
-	_, err := e.host.Transactions.Remove(e.ctx, []transactions.Ref{e.ref("t")})
-	e.ok(err)
+	e.backAndForth("the purchase goes", func() (kernel.Receipt, error) {
+		return e.host.Transactions.Remove(e.ctx, []transactions.Ref{e.ref("t")})
+	})
 	e.holds("nothing was bought", "g", 500_00)
 }
 
@@ -322,4 +324,25 @@ func TestADuePurchaseKeepsTheRateOfBefore(t *testing.T) {
 		return e.host.Settings.SetRate(e.ctx, settings.RateEdit{RateDraft: settings.RateDraft{Code: "EUR", Worth: "2", Day: march(21)}, Stamp: currencies.Rates[at].Stamp})
 	})
 	e.holds("with a new rate", "g", 390_00)
+}
+
+// Deleting what a goal remembers can be taken back and put back.
+func TestRemovingWhatAGoalRemembersCanBePutBack(t *testing.T) {
+	e := newFundEnv(t)
+	e.addAccount("savings", "Savings", domain.TypeSavings, 0)
+	e.fund("g", 500_00)
+	e.buy("t", 200_00, march(15))
+	e.backAndForth("a purchase", func() (kernel.Receipt, error) {
+		return e.host.Transactions.Remove(e.ctx, []transactions.Ref{e.ref("t")})
+	})
+	e.holds("nothing was bought", "g", 500_00)
+	_, err := e.host.Goals.SetAside(e.ctx, goals.SetAside{ID: "moved", GoalID: "g", AccountID: "savings", FromID: "checking", Amount: e.usd(50_00), Day: march(15)})
+	e.ok(err)
+	all, err := e.app.Store().ListTransactions()
+	e.ok(err)
+	side := slices.IndexFunc(all, func(t domain.Transaction) bool { return t.IsTransfer() && t.AccountID == "savings" })
+	e.backAndForth("the transfer that brought money", func() (kernel.Receipt, error) {
+		return e.host.Transactions.Remove(e.ctx, []transactions.Ref{e.refOf(all[side].ID)})
+	})
+	e.holds("the money is set aside still", "g", 550_00)
 }

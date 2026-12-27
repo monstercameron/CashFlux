@@ -205,6 +205,17 @@ func TestGoalsThatBeginAndStopToPay(t *testing.T) {
 	if PaysFor(stopped) != "" || PaysFor(other) != "trip" || Follows(domain.Goal{}) || !Follows(stopped) {
 		t.Error("PaysFor and Follows")
 	}
+	named := domain.Goal{Contributions: []domain.GoalContribution{{TxnID: "x"}}}
+	moved := domain.Goal{Moves: []domain.GoalMove{{TransactionID: "x"}}}
+	if !Follows(named) || !Follows(moved) {
+		t.Error("a goal that names a transaction does not follow it")
+	}
+	b := bookOf(t, named, moved)
+	b.purchases["x"] = TransactionChange{After: boughtOn("x", 1, 1)}
+	b.take(b.funds(10).Apply([]TransactionChange{{Before: boughtOn("x", 1, 1)}}))
+	if Follows(b.goals[0]) || Follows(b.goals[1]) {
+		t.Errorf("a deleted transaction is still named: %+v", b.goals)
+	}
 }
 
 func TestSettlingReportsWhatItCannotRead(t *testing.T) {

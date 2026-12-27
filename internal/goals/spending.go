@@ -148,9 +148,38 @@ func (f Funds) Apply(changes []TransactionChange) (Spending, error) {
 		}
 		if change.After != nil {
 			events = append(events, s.eventsOf(change.After, change.RefundsAfter, without)...)
+		} else if change.Before != nil {
+			s.unname(change.Before.ID)
 		}
 	}
 	return s.play(events)
+}
+
+// unname takes the id of a deleted transaction out of what goals remember, which keeps the day, the amount
+// and the payee. Nothing may point to a transaction that is gone: the kernel would refuse to delete it again
+// after an undo.
+func (s *spender) unname(id string) {
+	for i := range s.goals {
+		g := &s.goals[i]
+		if at := slices.IndexFunc(g.Moves, func(m domain.GoalMove) bool { return m.TransactionID == id }); at >= 0 {
+			g.Moves = slices.Clone(g.Moves)
+			for ; at < len(g.Moves); at++ {
+				if g.Moves[at].TransactionID == id {
+					g.Moves[at].TransactionID = ""
+				}
+			}
+			s.changed[i] = true
+		}
+		if at := slices.IndexFunc(g.Contributions, func(c domain.GoalContribution) bool { return c.TxnID == id }); at >= 0 {
+			g.Contributions = slices.Clone(g.Contributions)
+			for ; at < len(g.Contributions); at++ {
+				if g.Contributions[at].TxnID == id {
+					g.Contributions[at].TxnID = ""
+				}
+			}
+			s.changed[i] = true
+		}
+	}
 }
 
 // spender returns what works on a copy of the goals.

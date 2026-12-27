@@ -132,8 +132,10 @@ func PaysFor(g domain.Goal) string {
 	return ""
 }
 
-// Follows reports whether a change of transactions can matter to a goal: it pays for purchases, or it
-// remembers one.
+// Follows reports whether a change of transactions can matter to a goal: it pays for purchases, or it names
+// a transaction.
 func Follows(g domain.Goal) bool {
-	return PaysFor(g) != "" || len(g.Spent) > 0
+	return PaysFor(g) != "" || len(g.Spent) > 0 ||
+		slices.ContainsFunc(g.Moves, func(m domain.GoalMove) bool { return m.TransactionID != "" }) ||
+		slices.ContainsFunc(g.Contributions, func(c domain.GoalContribution) bool { return c.TxnID != "" })
 }

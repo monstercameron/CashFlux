@@ -282,10 +282,10 @@ func takeBack(tx *kernel.Tx, goal domain.Goal, index int) error {
 // deleteMovement deletes the transactions booked for an entry, and what points to them. Entries from
 // before #586 have one transaction, moved money has two. A person may have deleted some already.
 func deleteMovement(tx *kernel.Tx, entry domain.GoalContribution) error {
-	if entry.TxnID == "" {
-		return nil
+	var gone []string
+	if entry.TxnID != "" {
+		gone = append(gone, entry.TxnID)
 	}
-	gone := []string{entry.TxnID}
 	if entry.ID != "" {
 		gone = append(gone, transfer.RowID(entry.ID, "in"))
 	}
