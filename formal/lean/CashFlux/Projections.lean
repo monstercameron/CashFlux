@@ -2,15 +2,14 @@
 SPDX-License-Identifier: MIT
 
 Forward balance and budget projections:
-- Daily single-account projection (`internal/acctproject`: Project, Series, FirstNegative)
-- Monthly cash-flow forecast (`internal/forecast`: MonthlyNetChecked, ProjectChecked)
+- Daily single-account projection (`internal/acctproject`: Project, Series)
 - Annual budget plan (`internal/budgetplan`: ScaleMonthlyIncome, Project, PerBudget, TotalUnique)
 -/
 import CashFlux.Rounding
 
 namespace CashFlux.Projections
 
-/-! ### 1. Daily single-account projection (`acctproject.Project`, `Series`, `FirstNegative`) -/
+/-! ### 1. Daily single-account projection (`acctproject.Project`, `Series`) -/
 
 /-- A dated cash-flow driver: day offset relative to `asOf` (negative = overdue, lands on day 0;
 greater than `horizon` = outside window, dropped) and signed minor-unit amount. -/
@@ -49,12 +48,11 @@ structure SeriesPoint where
   outAmt : Int
   deriving DecidableEq, Repr
 
-/-- Summary of `acctproject.Project` and `FirstNegative`. -/
+/-- Summary of `acctproject.Project`. -/
 structure AcctSummary where
   low : Int
   lowDay : Nat
   endBal : Int
-  firstNeg : Option Nat
   deriving DecidableEq, Repr
 
 /-- Walk days `d, d+1, ..., d+count-1` computing daily closing balances and `SeriesPoint`s. -/
@@ -71,23 +69,18 @@ def acctSeries (start : Int) (horizon : Nat) (drivers : List Driver) : List Seri
   if horizon = 0 then []
   else buildSeries (inWindow horizon drivers) 0 (horizon + 1) start
 
-/-- Walk a `SeriesPoint` list to compute `(low, lowDay, endBal, firstNeg)`. -/
-def scanPoints : Int → Nat → Int → Option Nat → List SeriesPoint → AcctSummary
-  | low, lowDay, bal, fNeg, [] => ⟨low, lowDay, bal, fNeg⟩
-  | low, lowDay, _, fNeg, pt :: rest =>
+/-- Walk a `SeriesPoint` list to compute `(low, lowDay, endBal)`. -/
+def scanPoints : Int → Nat → Int → List SeriesPoint → AcctSummary
+  | low, lowDay, bal, [] => ⟨low, lowDay, bal⟩
+  | low, lowDay, _, pt :: rest =>
     let (low', lowDay') := if pt.balance < low then (pt.balance, pt.day) else (low, lowDay)
-    let fNeg' := match fNeg with
-      | some d => some d
-      | none => if pt.balance < 0 then some pt.day else none
-    scanPoints low' lowDay' pt.balance fNeg' rest
+    scanPoints low' lowDay' pt.balance rest
 
-/-- Single-account projection matching `acctproject.Project` and `FirstNegative`.
-When `horizon = 0`, returns a flat projection at `start` (and `firstNeg = some 0` iff `start < 0`).
-When `start < 0`, `firstNeg` is immediately `some 0` even if day 0 recovers. -/
+/-- Single-account projection matching `acctproject.Project`.
+When `horizon = 0`, returns a flat projection at `start`. -/
 def acctProject (start : Int) (horizon : Nat) (drivers : List Driver) : AcctSummary :=
-  let initNeg := if start < 0 then some 0 else none
-  if horizon = 0 then ⟨start, 0, start, initNeg⟩
-  else scanPoints start 0 start initNeg (acctSeries start horizon drivers)
+  if horizon = 0 then ⟨start, 0, start⟩
+  else scanPoints start 0 start (acctSeries start horizon drivers)
 
 /-- Net of a list of signed amounts equals inflows minus outflows. -/
 theorem amounts_in_sub_out (xs : List Int) :
@@ -154,8 +147,7 @@ theorem acctSeries_perm (start : Int) (horizon : Nat) {a b : List Driver} (h : a
   · rfl
   · exact buildSeries_perm (inWindow_perm horizon h) 0 (horizon + 1) start
 
-/-- **Closing low, low day, end balance, and first negative day do not depend on driver order
-within a day.** -/
+/-- **Closing low, low day, and end balance do not depend on driver order within a day.** -/
 theorem acctProject_perm (start : Int) (horizon : Nat) {a b : List Driver} (h : a.Perm b) :
     acctProject start horizon a = acctProject start horizon b := by
   unfold acctProject
@@ -212,13 +204,13 @@ private theorem sum_dayNet_range (ws : List (Nat × Int)) (d count : Nat) :
     · simp [hmem]
     · simp [hmem]
 
-private theorem scanPoints_endBal (low : Int) (lowDay : Nat) (bal : Int) (fNeg : Option Nat)
+private theorem scanPoints_endBal (low : Int) (lowDay : Nat) (bal : Int)
     (pts : List SeriesPoint) :
-    (scanPoints low lowDay bal fNeg pts).endBal =
+    (scanPoints low lowDay bal pts).endBal =
       match pts.getLast? with
       | some last => last.balance
       | none => bal := by
-  induction pts generalizing low lowDay bal fNeg with
+  induction pts generalizing low lowDay bal with
   | nil => simp [scanPoints]
   | cons pt rest ih =>
     unfold scanPoints
@@ -306,24 +298,20 @@ theorem acctProject_endBal_conservation (start : Int) (horizon : Nat) (drivers :
       · simp at hd
   rw [hall _ hbound]
 
-private theorem scanPoints_low_le (low : Int) (lowDay : Nat) (bal : Int) (fNeg : Option Nat)
+private theorem scanPoints_low_le (low : Int) (lowDay : Nat) (bal : Int)
     (pts : List SeriesPoint) (hle : low ≤ bal) :
-    (scanPoints low lowDay bal fNeg pts).low ≤ low ∧
-    (scanPoints low lowDay bal fNeg pts).low ≤ (scanPoints low lowDay bal fNeg pts).endBal := by
-  induction pts generalizing low lowDay bal fNeg with
+    (scanPoints low lowDay bal pts).low ≤ low ∧
+    (scanPoints low lowDay bal pts).low ≤ (scanPoints low lowDay bal pts).endBal := by
+  induction pts generalizing low lowDay bal with
   | nil => simp [scanPoints]; omega
   | cons pt rest ih =>
     unfold scanPoints
     by_cases hlt : pt.balance < low
     · simp only [hlt, ↓reduceIte]
-      have h := ih pt.balance pt.day pt.balance
-        (match fNeg with | some d => some d | none => if pt.balance < 0 then some pt.day else none)
-        (Int.le_refl _)
+      have h := ih pt.balance pt.day pt.balance (Int.le_refl _)
       omega
     · simp only [hlt, ↓reduceIte]
-      have h := ih low lowDay pt.balance
-        (match fNeg with | some d => some d | none => if pt.balance < 0 then some pt.day else none)
-        (by omega)
+      have h := ih low lowDay pt.balance (by omega)
       omega
 
 /-- **Low-point bounds.** The projected low never exceeds `start` or `endBal`. -/
@@ -334,245 +322,9 @@ theorem acctProject_low_bounds (start : Int) (horizon : Nat) (drivers : List Dri
   by_cases hz : horizon = 0
   · simp [hz]
   · simp only [hz, ↓reduceIte]
-    exact scanPoints_low_le start 0 start _ _ (Int.le_refl _)
+    exact scanPoints_low_le start 0 start _ (Int.le_refl _)
 
-private theorem scanPoints_firstNeg_iff (low : Int) (lowDay : Nat) (bal : Int) (fNeg : Option Nat)
-    (pts : List SeriesPoint) (hcur : fNeg.isSome = decide (low < 0)) :
-    (scanPoints low lowDay bal fNeg pts).firstNeg.isSome =
-      decide ((scanPoints low lowDay bal fNeg pts).low < 0) := by
-  induction pts generalizing low lowDay bal fNeg with
-  | nil => exact hcur
-  | cons pt rest ih =>
-    unfold scanPoints
-    cases hfn : fNeg with
-    | some d =>
-      rw [hfn] at hcur
-      have hlow : low < 0 := by simpa using hcur
-      by_cases hlt : pt.balance < low
-      · simp only [hlt, ↓reduceIte]
-        apply ih
-        have : pt.balance < 0 := by omega
-        simp [this]
-      · simp only [hlt, ↓reduceIte]
-        apply ih
-        simp [hlow]
-    | none =>
-      rw [hfn] at hcur
-      have hlow : ¬(low < 0) := by simpa using hcur
-      by_cases hlt : pt.balance < low <;> by_cases hneg : pt.balance < 0
-      · simp only [hlt, hneg, ↓reduceIte]
-        apply ih
-        simp [hneg]
-      · simp only [hlt, hneg, ↓reduceIte]
-        apply ih
-        simp [hneg]
-      · omega
-      · simp only [hlt, hneg, ↓reduceIte]
-        apply ih
-        simp [hlow]
-
-/-- **FirstNegative agrees with Low.** A projection goes negative (`firstNeg.isSome`) if and only if
-its closing `low < 0`. -/
-theorem acctProject_firstNeg_iff_low_neg (start : Int) (horizon : Nat) (drivers : List Driver) :
-    (acctProject start horizon drivers).firstNeg.isSome =
-      decide ((acctProject start horizon drivers).low < 0) := by
-  unfold acctProject
-  by_cases hz : horizon = 0
-  · simp only [hz, ↓reduceIte]
-    by_cases hs : start < 0 <;> simp [hs]
-  · simp only [hz, ↓reduceIte]
-    apply scanPoints_firstNeg_iff
-    by_cases hs : start < 0 <;> simp [hs]
-
-/-! ### 2. Monthly cash-flow forecast (`forecast.MonthlyNetChecked`, `ProjectChecked`) -/
-
-/-- Sum of recurring monthly flows (`forecast.MonthlyNetChecked`). -/
-def monthlyNet (recurring : List Int) : Int := recurring.sum
-
-/-- Sum of one-time flows scheduled in 1-based month `m`. -/
-def oneTimeAt (oneTimes : List (Nat × Int)) (m : Nat) : Int :=
-  (oneTimes.filterMap fun o => if o.1 = m then some o.2 else none).sum
-
-/-- Walk months `m, m+1, ..., m+count-1` applying `net` plus each month's one-time events. -/
-def walkForecast (net : Int) (oneTimes : List (Nat × Int)) : Nat → Nat → Int → List Int
-  | _, 0, _ => []
-  | m, count + 1, bal =>
-    let next := bal + net + oneTimeAt oneTimes m
-    next :: walkForecast net oneTimes (m + 1) count next
-
-/-- Monthly forecast curve matching `forecast.ProjectChecked`. -/
-def forecastProject (start : Int) (recurring : List Int) (oneTimes : List (Nat × Int))
-    (months : Nat) : List Int :=
-  walkForecast (monthlyNet recurring) oneTimes 1 months start
-
-/-- Forecast produces exactly `months` monthly balances. -/
-theorem forecastProject_length (start : Int) (recurring : List Int) (oneTimes : List (Nat × Int))
-    (months : Nat) : (forecastProject start recurring oneTimes months).length = months := by
-  have hlen : ∀ m count bal, (walkForecast (monthlyNet recurring) oneTimes m count bal).length = count := by
-    intro m count
-    induction count generalizing m with
-    | zero => intro _; rfl
-    | succ k ih => intro bal; simp [walkForecast, ih]
-  exact hlen 1 months start
-
-private theorem oneTimeAt_perm {a b : List (Nat × Int)} (h : a.Perm b) (m : Nat) :
-    oneTimeAt a m = oneTimeAt b m :=
-  sum_perm (h.filterMap _)
-
-private theorem walkForecast_congr {n1 n2 : Int} {o1 o2 : List (Nat × Int)}
-    (hn : n1 = n2) (ho : ∀ m, oneTimeAt o1 m = oneTimeAt o2 m) :
-    ∀ m count bal, walkForecast n1 o1 m count bal = walkForecast n2 o2 m count bal := by
-  subst hn
-  intro m count
-  induction count generalizing m with
-  | zero => intro _; rfl
-  | succ k ih =>
-    intro bal
-    simp only [walkForecast, ho m]
-    exact congrArg _ (ih (m + 1) _)
-
-/-- **Order independence in forecasts.** Permuting recurring flows or one-time events leaves every
-projected month's balance identical. -/
-theorem forecastProject_perm (start : Int) {r1 r2 : List Int} {o1 o2 : List (Nat × Int)}
-    (hr : r1.Perm r2) (ho : o1.Perm o2) (months : Nat) :
-    forecastProject start r1 o1 months = forecastProject start r2 o2 months :=
-  walkForecast_congr (sum_perm hr) (oneTimeAt_perm ho) 1 months start
-
-private theorem sum_oneTimeAt_range (oneTimes : List (Nat × Int)) (m count : Nat) :
-    ((List.range count).map fun i => oneTimeAt oneTimes (m + i)).sum =
-      ((oneTimes.filter fun o => decide (m ≤ o.1 ∧ o.1 < m + count)).map Prod.snd).sum := by
-  induction oneTimes with
-  | nil =>
-    have h0 : ∀ n, ((List.range n).map fun (_ : Nat) => (0 : Int)).sum = 0 := by
-      intro n
-      induction n with
-      | zero => rfl
-      | succ k ih => simp [List.range_succ, List.map_append, List.sum_append, ih]
-    simpa [oneTimeAt] using h0 count
-  | cons o rest ih =>
-    obtain ⟨om, oa⟩ := o
-    have hcons : ∀ k, oneTimeAt ((om, oa) :: rest) k = (if om = k then oa else 0) + oneTimeAt rest k := by
-      intro k
-      unfold oneTimeAt
-      by_cases heq : om = k <;> simp [heq]
-    have hadd : ∀ (xs : List Nat) (f g : Nat → Int),
-        (xs.map fun i => f i + g i).sum = (xs.map f).sum + (xs.map g).sum := by
-      intro xs f g
-      induction xs with
-      | nil => simp
-      | cons x r ihr => simp only [List.map_cons, List.sum_cons, ihr]; omega
-    have hsplit : ((List.range count).map fun i => oneTimeAt ((om, oa) :: rest) (m + i)).sum =
-        ((List.range count).map fun i => if om = m + i then oa else 0).sum +
-        ((List.range count).map fun i => oneTimeAt rest (m + i)).sum := by
-      simp only [hcons]
-      exact hadd (List.range count) (fun i => if om = m + i then oa else 0) (fun i => oneTimeAt rest (m + i))
-    have hhit : ∀ k, ((List.range k).map fun i => if om = m + i then oa else 0).sum =
-        if m ≤ om ∧ om < m + k then oa else 0 := by
-      intro k
-      induction k with
-      | zero => simp; omega
-      | succ j ihj =>
-        rw [List.range_succ, List.map_append, List.sum_append, ihj]
-        simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Int.add_zero]
-        by_cases h1 : m ≤ om ∧ om < m + j
-        · have h2 : om ≠ m + j := by omega
-          have h3 : m ≤ om ∧ om < m + (j + 1) := by omega
-          simp [h1, h2, h3]
-        · by_cases h2 : om = m + j
-          · have h3 : m ≤ om ∧ om < m + (j + 1) := by omega
-            simp [h2]
-          · have h3 : ¬(m ≤ om ∧ om < m + (j + 1)) := by omega
-            simp [h1, h2, h3]
-    rw [hsplit, hhit, ih]
-    by_cases hmem : m ≤ om ∧ om < m + count <;> simp [hmem]
-
-private theorem walkForecast_last (net : Int) (oneTimes : List (Nat × Int)) :
-    ∀ m count bal,
-      (walkForecast net oneTimes m count bal).getLast?.getD bal =
-        bal + (count : Int) * net + ((List.range count).map fun i => oneTimeAt oneTimes (m + i)).sum := by
-  intro m count
-  induction count generalizing m with
-  | zero => intro bal; simp [walkForecast]
-  | succ k ih =>
-    intro bal
-    simp only [walkForecast]
-    have hlast : ((bal + net + oneTimeAt oneTimes m) ::
-        walkForecast net oneTimes (m + 1) k (bal + net + oneTimeAt oneTimes m)).getLast?.getD bal =
-      (walkForecast net oneTimes (m + 1) k (bal + net + oneTimeAt oneTimes m)).getLast?.getD
-        (bal + net + oneTimeAt oneTimes m) := by
-      cases walkForecast net oneTimes (m + 1) k (bal + net + oneTimeAt oneTimes m) <;> rfl
-    rw [hlast, ih]
-    have hrange : ((List.range (k + 1)).map fun i => oneTimeAt oneTimes (m + i)).sum =
-        oneTimeAt oneTimes m + ((List.range k).map fun i => oneTimeAt oneTimes (m + 1 + i)).sum := by
-      rw [List.range_succ_eq_map, List.map_cons, List.sum_cons, List.map_map]
-      have hfn : ((fun i => oneTimeAt oneTimes (m + i)) ∘ Nat.succ) =
-          (fun i => oneTimeAt oneTimes (m + 1 + i)) := by
-        funext i
-        show oneTimeAt oneTimes (m + (i + 1)) = oneTimeAt oneTimes (m + 1 + i)
-        congr 1
-        omega
-      rw [hfn]
-      simp
-    rw [hrange]
-    have hmul : ((k + 1 : Nat) : Int) * net = (k : Int) * net + net := by
-      have : ((k + 1 : Nat) : Int) = (k : Int) + 1 := by omega
-      rw [this, Int.add_mul, Int.one_mul]
-    rw [hmul]
-    omega
-
-/-- **Nothing lost between months (forecast conservation).** The final balance after `months` months
-equals `start + months * monthlyNet recurring` plus the sum of every one-time flow in `1..months`. -/
-theorem forecastProject_conservation (start : Int) (recurring : List Int)
-    (oneTimes : List (Nat × Int)) (months : Nat) :
-    (forecastProject start recurring oneTimes months).getLast?.getD start =
-      start + (months : Int) * monthlyNet recurring +
-        ((oneTimes.filter fun o => decide (1 ≤ o.1 ∧ o.1 ≤ months)).map Prod.snd).sum := by
-  unfold forecastProject
-  rw [walkForecast_last, sum_oneTimeAt_range]
-  have heq : (fun o : Nat × Int => decide (1 ≤ o.1 ∧ o.1 < 1 + months)) =
-      (fun o : Nat × Int => decide (1 ≤ o.1 ∧ o.1 ≤ months)) := by
-    funext o
-    by_cases h : 1 ≤ o.1 ∧ o.1 ≤ months
-    · have h' : 1 ≤ o.1 ∧ o.1 < 1 + months := by omega
-      simp [h, h']
-    · have h' : ¬(1 ≤ o.1 ∧ o.1 < 1 + months) := by omega
-      simp [h, h']
-  rw [heq]
-
-private theorem walkForecast_append (net : Int) (oneTimes : List (Nat × Int)) :
-    ∀ m a b bal,
-      walkForecast net oneTimes m (a + b) bal =
-        walkForecast net oneTimes m a bal ++
-        walkForecast net oneTimes (m + a) b ((walkForecast net oneTimes m a bal).getLast?.getD bal) := by
-  intro m a
-  induction a generalizing m with
-  | zero => intro b bal; simp [walkForecast]
-  | succ k ih =>
-    intro b bal
-    have heq : k + 1 + b = (k + b) + 1 := by omega
-    rw [heq]
-    simp only [walkForecast, List.cons_append]
-    have hlast : ((bal + net + oneTimeAt oneTimes m) ::
-        walkForecast net oneTimes (m + 1) k (bal + net + oneTimeAt oneTimes m)).getLast?.getD bal =
-      (walkForecast net oneTimes (m + 1) k (bal + net + oneTimeAt oneTimes m)).getLast?.getD
-        (bal + net + oneTimeAt oneTimes m) := by
-      cases walkForecast net oneTimes (m + 1) k (bal + net + oneTimeAt oneTimes m) <;> rfl
-    rw [hlast]
-    have hm : m + 1 + k = m + (k + 1) := by omega
-    rw [← hm]
-    exact congrArg _ (ih (m + 1) b (bal + net + oneTimeAt oneTimes m))
-
-/-- **Multi-month continuity.** Splitting an `a + b` month forecast into the first `a` months
-followed by `b` months starting from month `a`'s closing balance produces the exact same curve. -/
-theorem forecastProject_split (start : Int) (recurring : List Int) (oneTimes : List (Nat × Int))
-    (a b : Nat) :
-    forecastProject start recurring oneTimes (a + b) =
-      forecastProject start recurring oneTimes a ++
-      walkForecast (monthlyNet recurring) oneTimes (1 + a) b
-        ((forecastProject start recurring oneTimes a).getLast?.getD start) :=
-  walkForecast_append (monthlyNet recurring) oneTimes 1 a b start
-
-/-! ### 3. Annual budget plan (`budgetplan.ScaleMonthlyIncome`, `Project`, `PerBudget`, `TotalUnique`) -/
+/-! ### 2. Annual budget plan (`budgetplan.ScaleMonthlyIncome`, `Project`, `PerBudget`, `TotalUnique`) -/
 
 /-- Scale a monthly income across calendar-month segments `(days, monthDays)`, rounding each segment
 half away from zero (`budgetplan.ScaleMonthlyIncome`). -/

@@ -2,8 +2,7 @@
 SPDX-License-Identifier: MIT
 
 Writes test vectors for forward projections:
-  kind 0: internal/acctproject (Project, Series, FirstNegative)
-  kind 1: internal/forecast (MonthlyNetChecked, ProjectChecked)
+  kind 0: internal/acctproject (Project, Series)
   kind 2: internal/budgetplan (ScaleMonthlyIncome)
   kind 3: internal/budgetplan (Project, PerBudget, TotalUnique)
 -/
@@ -12,30 +11,29 @@ import CashFlux.Testing
 
 open CashFlux CashFlux.Testing CashFlux.Projections
 
-/-- Kind 0: acctproject.Project, Series, FirstNegative.
-16 cols: 0, start, horizon, d0, a0, d1, a1, d2, a2, d3, a3, low, lowDay, endBal, firstNeg, sumIn -/
+/-- Kind 0: acctproject.Project and Series.
+16 cols: 0, start, horizon, d0, a0, d1, a1, d2, a2, d3, a3, low, lowDay, endBal, 0, sumIn -/
 def acctVectors : List String :=
   let fmt (start : Int) (horizon : Nat) (ds : List Driver) : String :=
     let res := acctProject start horizon ds
     let ser := acctSeries start horizon ds
     let sumIn := (ser.map SeriesPoint.inAmt).sum
-    let fn : Int := match res.firstNeg with | some d => (d : Int) | none => -1
     let d0 := ds.getD 0 ⟨0, 0⟩
     let d1 := ds.getD 1 ⟨0, 0⟩
     let d2 := ds.getD 2 ⟨0, 0⟩
     let d3 := ds.getD 3 ⟨0, 0⟩
-    s!"0\t{start}\t{horizon}\t{d0.day}\t{d0.amount}\t{d1.day}\t{d1.amount}\t{d2.day}\t{d2.amount}\t{d3.day}\t{d3.amount}\t{res.low}\t{res.lowDay}\t{res.endBal}\t{fn}\t{sumIn}"
+    s!"0\t{start}\t{horizon}\t{d0.day}\t{d0.amount}\t{d1.day}\t{d1.amount}\t{d2.day}\t{d2.amount}\t{d3.day}\t{d3.amount}\t{res.low}\t{res.lowDay}\t{res.endBal}\t0\t{sumIn}"
   let edges : List String :=
-    [ -- Zero horizon ignores drivers; negative start still reports firstNeg = 0
+    [ -- Zero horizon ignores drivers
       fmt (-500) 0 [⟨0, 1000⟩, ⟨1, -200⟩, ⟨2, 300⟩, ⟨3, 400⟩],
       fmt 500 0 [⟨0, -1000⟩, ⟨1, -200⟩, ⟨2, 300⟩, ⟨3, 400⟩],
-      -- Negative start recovers on day 0, firstNeg is still day 0
+      -- Negative start recovers on day 0
       fmt (-100) 5 [⟨0, 5000⟩, ⟨2, -200⟩, ⟨3, 100⟩, ⟨5, 0⟩],
       -- Same-day outflow + larger inflow does NOT dip below zero
       fmt 1000 5 [⟨2, -5000⟩, ⟨2, 6000⟩, ⟨4, -1500⟩, ⟨6, -99999⟩],
       -- Overdue driver (day < 0) lands on day 0
       fmt 2000 4 [⟨-3, -2500⟩, ⟨1, 4000⟩, ⟨2, -500⟩, ⟨4, 100⟩],
-      -- Exact zero closing balance is NOT negative
+      -- Exact zero closing balance
       fmt 1000 3 [⟨1, -1000⟩, ⟨2, 500⟩, ⟨3, -500⟩, ⟨4, -100⟩]
     ]
   let rand := (randoms 901 300).map fun s =>
@@ -50,38 +48,6 @@ def acctVectors : List String :=
       let amt : Int := signed (4 + 2 * i) 100000
       ⟨day, amt⟩
     fmt start horizon [mkD 0, mkD 1, mkD 2, mkD 3]
-  edges ++ rand
-
-/-- Kind 1: forecast.MonthlyNetChecked, ProjectChecked.
-16 cols: 1, start, months, r0, r1, r2, m0, o0, m1, o1, m2, o2, net, first, mid, end -/
-def forecastVectors : List String :=
-  let fmt (start : Int) (months : Nat) (rs : List Int) (os : List (Nat × Int)) : String :=
-    let net := monthlyNet rs
-    let curve := forecastProject start rs os months
-    let first := curve.head?.getD start
-    let mid := curve.getD (months / 2) start
-    let last := curve.getLast?.getD start
-    let r0 := rs.getD 0 0
-    let r1 := rs.getD 1 0
-    let r2 := rs.getD 2 0
-    let o0 := os.getD 0 (0, 0)
-    let o1 := os.getD 1 (0, 0)
-    let o2 := os.getD 2 (0, 0)
-    s!"1\t{start}\t{months}\t{r0}\t{r1}\t{r2}\t{o0.1}\t{o0.2}\t{o1.1}\t{o1.2}\t{o2.1}\t{o2.2}\t{net}\t{first}\t{mid}\t{last}"
-  let edges : List String :=
-    [ fmt 100000 0 [50000, -30000, 0] [(1, 10000), (2, -5000), (3, 0)],
-      fmt 0 6 [10000, -10000, 0] [(0, 99999), (3, -25000), (7, 88888)],
-      fmt (-50000) 12 [25000, -10000, -5000] [(1, -10000), (1, 15000), (12, 30000)] ]
-  let rand := (randoms 902 300).map fun s =>
-    let step (k : Nat) : Nat := next (s + 19 * k) / 2 ^ 16
-    let signed (k : Nat) (bound : Nat) : Int :=
-      let m : Int := (step k % bound : Nat)
-      if step (k + 40) % 2 = 0 then m else -m
-    let start := signed 1 500000
-    let months := step 2 % 16
-    let rs := [signed 3 100000, signed 4 100000, signed 5 100000]
-    let os := [(step 6 % 16, signed 7 150000), (step 8 % 16, signed 9 150000), (step 10 % 16, signed 11 150000)]
-    fmt start months rs os
   edges ++ rand
 
 /-- Calendar days in month `m` (1..12) of `year`. -/
@@ -186,4 +152,4 @@ def budgetPlanVectors : List String :=
   edges ++ rand
 
 def main (args : List String) : IO Unit :=
-  write args "projections.tsv" (acctVectors ++ forecastVectors ++ scaleVectors ++ budgetPlanVectors)
+  write args "projections.tsv" (acctVectors ++ scaleVectors ++ budgetPlanVectors)

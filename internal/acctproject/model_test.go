@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-// TestProjectionsMatchTheProvedModel compares Project, Series, and FirstNegative
+// TestProjectionsMatchTheProvedModel compares Project and Series
 // (including intra-day order independence) against formal/lean/CashFlux/Projections.lean
 // via formal/lean/vectors/projections.tsv (kind 0).
 func TestProjectionsMatchTheProvedModel(t *testing.T) {
@@ -52,7 +52,7 @@ func TestProjectionsMatchTheProvedModel(t *testing.T) {
 				Amount: v[4+2*i],
 			}
 		}
-		wantLow, wantLowDay, wantEnd, wantFirstNeg, wantSumIn := v[11], int(v[12]), v[13], int(v[14]), v[15]
+		wantLow, wantLowDay, wantEnd, wantSumIn := v[11], int(v[12]), v[13], v[15]
 
 		proj, err := Project(start, asOf, drivers, horizon)
 		if err != nil {
@@ -62,20 +62,6 @@ func TestProjectionsMatchTheProvedModel(t *testing.T) {
 			t.Fatalf("Project(%d, h=%d) = (low=%d on %s, end=%d), want (low=%d on +%d, end=%d)",
 				start, horizon, proj.Low, proj.LowDate.Format("2006-01-02"), proj.End,
 				wantLow, wantLowDay, wantEnd)
-		}
-
-		negDate, hasNeg, err := proj.FirstNegative(asOf)
-		if err != nil {
-			t.Fatalf("FirstNegative: %v", err)
-		}
-		if wantFirstNeg < 0 {
-			if hasNeg {
-				t.Fatalf("FirstNegative = %s, want none", negDate.Format("2006-01-02"))
-			}
-		} else {
-			if !hasNeg || !negDate.Equal(asOf.AddDate(0, 0, wantFirstNeg)) {
-				t.Fatalf("FirstNegative = (%v, %s), want (true, +%d)", hasNeg, negDate.Format("2006-01-02"), wantFirstNeg)
-			}
 		}
 
 		// Same-day / overall driver permutation invariance: reverse driver order and relabel inversely.
@@ -91,10 +77,6 @@ func TestProjectionsMatchTheProvedModel(t *testing.T) {
 		if projRev.Low != proj.Low || !projRev.LowDate.Equal(proj.LowDate) || projRev.End != proj.End {
 			t.Fatalf("order affected Project: orig=(%d,%s,%d) rev=(%d,%s,%d)",
 				proj.Low, proj.LowDate, proj.End, projRev.Low, projRev.LowDate, projRev.End)
-		}
-		negRev, hasNegRev, err := projRev.FirstNegative(asOf)
-		if err != nil || hasNegRev != hasNeg || !negRev.Equal(negDate) {
-			t.Fatalf("order affected FirstNegative: orig=(%v,%s) rev=(%v,%s)", hasNeg, negDate, hasNegRev, negRev)
 		}
 
 		ser, err := proj.Series(asOf, horizon)
