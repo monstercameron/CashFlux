@@ -147,6 +147,7 @@ var factText = map[string]string{
 	factCopy + "say.afford.now":           "Yes. After paying {amount} now there would still be {than} to spend until {until}.",
 	factCopy + "say.notAfford.now":        "Not now. To pay {amount}, {than} is missing until {until}.",
 	factCopy + "say.affordBy":             "It fits in {month}.",
+	factCopy + "say.affordAsk":            "Is {amount} a single total, or does it repeat or cover several items? Ask with the full one-time amount, or check Planning for a recurring cost.",
 	factCopy + "say.noPace":               "I can say something about later months from {day} on. Until then there is no usual month to go by.",
 	factCopy + "say.missing":              "That leaves out amounts in {currencies}, which have no exchange rate.",
 	factCopy + "say.unknown":              "I cannot work this out. Amounts in {currencies} have no exchange rate, so the figure is unknown and not zero.",

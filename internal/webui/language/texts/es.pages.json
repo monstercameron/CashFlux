@@ -1151,6 +1151,7 @@
 		"web.assistant.fact.say.account": "En {name} hay {amount}.",
 		"web.assistant.fact.say.afford": "Sí. Después de pagar {amount} en {month} aún quedarían {than} para gastar.",
 		"web.assistant.fact.say.afford.now": "Sí. Después de pagar {amount} ahora aún quedarían {than} para gastar hasta {until}.",
+		"web.assistant.fact.say.affordAsk": "¿Es {amount} un pago único total, o se repite o cubre varios artículos? Pregunta con el importe total de una sola vez, o revisa Planificación para un gasto que se repite.",
 		"web.assistant.fact.say.affordBy": "Cabe en {month}.",
 		"web.assistant.fact.say.bill": "La próxima es {name}, {amount}, {day}.",
 		"web.assistant.fact.say.budget": "Quedan {amount} del presupuesto {name} hasta {until}.",

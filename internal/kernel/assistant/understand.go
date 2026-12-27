@@ -26,6 +26,7 @@ const (
 	onTasks         topic = "tasks"
 	onSubscriptions topic = "subscriptions"
 	onAfford        topic = "afford"
+	onAffordAsk     topic = "affordAsk"
 	onSpendable     topic = "spendable"
 	onBills         topic = "bills"
 	onBudgets       topic = "budgets"
@@ -47,10 +48,11 @@ type asks struct {
 	topic topic
 	// words are the ones that must name a category, a budget, a goal or an account.
 	words []string
-	days  lookback.Period
-	timed bool // the question says when
-	price money.Money
-	month time.Time // zero for now
+	days     lookback.Period
+	timed    bool // the question says when
+	price    money.Money
+	askPrice money.Money
+	month    time.Time // zero for now
 }
 
 // known says what the reader of a question has to know about the household.
@@ -387,45 +389,6 @@ func nearDays(way, count, unit string, week lookback.Period, today time.Time) (l
 	return lookback.Period{}, 0
 }
 
-// Words after a price that make it another question: a price every month, a loan, two things.
-var otherPrice = wordSet(`month months monthly week weekly biweekly quarterly year years yearly annual annually day daily per each every and or more if unless
-	loan loans instalments installments payment payments rent lease subscription membership mortgage without after before instead extra another by next last
-	two three four five dos tres cuatro cinco
-	mes meses mensual mensuales semana semanas semanal semanales quincena ano anos anual anuales dia dias cada alquiler renta prestamo cuota cuotas plazos hipoteca mas sin despues antes`)
-
-// afford reads "can we afford a $300 bike by December". What is bought may be named with up to three
-// words that say nothing about the price.
-func afford(words []string, k known) asks {
-	out := asks{topic: onAfford}
-	things := 0
-	for i := 0; i < len(words); i++ {
-		word := words[i]
-		f := foldWord(word)
-		if month, taken := payMonth(words[i:], k.today); taken > 0 {
-			if out.timed {
-				return asks{}
-			}
-			out.month, out.timed, i = month, true, i+taken-1
-			continue
-		}
-		if word == "afford" || word == "buy" || word == "spend" || word == "permitirme" || word == "permitirnos" ||
-			word == "comprar" || word == "pagar" || word == "gastar" || fillers[f] && !telling[onAfford][f] {
-			continue
-		}
-		if price, taken, is := k.priceAt(words[i:]); is && out.price.Currency == "" {
-			out.price, i = price, i+taken-1
-			continue
-		}
-		if things++; things > 3 || otherPrice[f] || strings.ContainsFunc(word, func(r rune) bool { return !unicode.IsLetter(r) }) {
-			return asks{}
-		}
-	}
-	if !out.price.IsPositive() {
-		return asks{}
-	}
-	return out
-}
-
 // payMonth reads in which month somebody wants to pay, and says how many words that took. The month is
 // zero for this one.
 func payMonth(words []string, today time.Time) (time.Time, int) {
@@ -472,16 +435,23 @@ var thousands = regexp.MustCompile(`^[0-9]{1,3}(,[0-9]{3})+(\.[0-9]+)?$`)
 // priceAt reads an amount in the household's currency: "$1,200", "1200" or "1200 dollars". Another
 // currency is not one, and neither is "1.5k".
 func (k known) priceAt(words []string) (money.Money, int, bool) {
+	return k.parsePriceAt(words, false)
+}
+
+func (k known) parsePriceAt(words []string, requireMark bool) (money.Money, int, bool) {
 	base := k.base
-	word, taken := words[0], 1
+	word, taken, marked := words[0], 1, false
 	symbol := strings.ToLower(currency.Symbol(base))
 	switch {
 	case strings.HasPrefix(word, symbol):
-		word = strings.TrimPrefix(word, symbol)
+		word, marked = strings.TrimPrefix(word, symbol), true
 	case strings.HasSuffix(word, symbol):
-		word = strings.TrimSuffix(word, symbol)
+		word, marked = strings.TrimSuffix(word, symbol), true
 	case len(words) > 1 && (words[1] == symbol || words[1] == strings.ToLower(base) || base == "USD" && (words[1] == "dollars" || words[1] == "bucks" || foldWord(words[1]) == "dolares") || base == "EUR" && words[1] == "euros"):
-		taken = 2
+		taken, marked = 2, true
+	}
+	if requireMark && !marked {
+		return money.Money{}, 0, false
 	}
 	if thousands.MatchString(word) {
 		word = strings.ReplaceAll(word, ",", "")

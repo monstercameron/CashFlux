@@ -88,6 +88,8 @@ func (b *books) answer(q asks, from heard) (answer, error) {
 		if from.afforded != nil {
 			return sayAfford(q, *from.afforded)
 		}
+	case onAffordAsk:
+		return answer{says: []Fact{{Kind: SayAffordAsk, Amount: q.askPrice}}}, nil
 	}
 	if len(q.words) > 0 || q.timed {
 		return cannot(Totals), nil

@@ -13,18 +13,30 @@ func TestUnderstandRound5Fixes(t *testing.T) {
 		"How much money is owed to us?",
 		"¿Gastamos más que el mes pasado?",
 		"¿Cuánto más gastamos este mes?",
-		"Can I afford $50 biweekly?",
-		"Can I afford a $200 lease?",
-		"Can I afford a $15 subscription?",
-		"Can I afford a $100 membership?",
-		"Can I afford two $50 jackets?",
-		"¿Puedo comprar dos chaquetas de $50?",
-		"¿Puedo pagar $20 mensuales?",
-		"¿Puedo pagar $30 a plazos?",
 	}
 	for _, q := range declined {
 		if got := understand(q, k); got.topic != noTopic {
 			t.Errorf("understand(%q) = %+v, want declined (noTopic)", q, got)
+		}
+	}
+	// Repeated/ongoing costs ask instead of answering Yes for a single payment (R6-S3-M2).
+	asksClarify := []string{
+		"Can I afford $50 biweekly?",
+		"Can I afford a $200 lease?",
+		"Can I afford a $15 subscription?",
+		"Can I afford a $100 membership?",
+		"¿Puedo pagar $20 mensuales?",
+		"¿Puedo pagar $30 a plazos?",
+	}
+	for _, q := range asksClarify {
+		if got := understand(q, k); got.topic != onAffordAsk {
+			t.Errorf("understand(%q) = %+v, want onAffordAsk", q, got)
+		}
+	}
+	// A clear count times a price is worked out (R6-S3-M2).
+	for _, q := range []string{"Can I afford two $50 jackets?", "¿Puedo comprar dos chaquetas de $50?"} {
+		if got := understand(q, k); got.topic != onAfford || got.price.Amount != 100_00 {
+			t.Errorf("understand(%q) = %+v, want onAfford $100", q, got)
 		}
 	}
 

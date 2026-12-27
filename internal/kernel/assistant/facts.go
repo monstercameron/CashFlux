@@ -153,6 +153,7 @@ const (
 	SayAfford    FactKind = "say.afford"
 	SayNotAfford FactKind = "say.notAfford"
 	SayAffordBy  FactKind = "say.affordBy"
+	SayAffordAsk FactKind = "say.affordAsk"
 	SayNoPace    FactKind = "say.noPace"
 	// SayFindings: Count things look unusual. SayTasks: Count to-dos are open.
 	SayFindings FactKind = "say.findings"
