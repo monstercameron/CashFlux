@@ -164,7 +164,7 @@ func (p *page) concern(ctx context.Context, s sheet) design.Attention {
 	case allocation.ConcernShort:
 		out.Text = design.Say("web.allocate.need.short", design.Word("account", s.Source.Name), design.Word("free", design.AmountText(s.Source.Free)), part)
 	case allocation.ConcernSpoken:
-		out.Text = design.Say("web.allocate.need.spoken", part, design.Word("day", design.Day(ctx, c.Until, s.Today)))
+		out.Text = spokenFor(c, design.Word("day", design.Day(ctx, c.Until, s.Today)))
 	case allocation.ConcernKeep:
 		out.Text = design.Say("web.allocate.need.keep", part)
 		if s.Keep != nil {
@@ -172,9 +172,30 @@ func (p *page) concern(ctx context.Context, s sheet) design.Attention {
 		}
 	}
 	if c.Use != nil {
-		out.Action = widgets.Action{ID: "use", Label: kit.Msg("web.allocate.act.use", amount("amount", *c.Use)), OnClick: func() { p.use(*c.Use) }}
+		out.Action = widgets.Action{ID: "use", Label: kit.Msg("web.allocate.act.use", amount("amount", *c.Use)), OnClick: func() { p.use(c) }}
 	}
 	return out
 }
 
-func (p *page) use(m money.Money) { p.put(map[string]string{amountKey: written(m)}) }
+// spokenFor says who needs the money. What only moves to savings is no money for bills.
+func spokenFor(c allocation.Concern, day design.Part) design.Sentence {
+	if c.Savings == nil {
+		return design.Say("web.allocate.need.spoken", design.Word("amount", design.AmountText(c.Amount)), day)
+	}
+	savings := design.Word("savings", design.AmountText(*c.Savings))
+	needed, err := c.Amount.Sub(*c.Savings)
+	if err != nil || !needed.IsPositive() {
+		return design.Say("web.allocate.need.savings", savings, day)
+	}
+	return design.Say("web.allocate.need.spokenSavings", design.Word("amount", design.AmountText(needed)), savings, day)
+}
+
+// use asks for the amount that a concern suggests, and drops what was chosen for places when it was not
+// worked out with that.
+func (p *page) use(c allocation.Concern) {
+	words := map[string]string{amountKey: written(*c.Use)}
+	if c.Anew {
+		words[fixedKey], words[tryKey] = "", ""
+	}
+	p.put(words)
+}

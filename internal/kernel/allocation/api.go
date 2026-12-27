@@ -256,9 +256,14 @@ type Concern struct {
 	Amount money.Money
 	// Until is the last day that counts, for ConcernSpoken.
 	Until time.Time
-	// Use is the largest amount without this concern, in the currency of the source. Nil when there
-	// is none above zero, and for ConcernGoals.
+	// Savings is the part of Amount that only moves to the household's own savings, for ConcernSpoken. It
+	// is more than can be spent, but nobody else needs it. Nil when that is nothing.
+	Savings *money.Money
+	// Use is the largest amount without any concern but ConcernGoals, in the currency of the source, or,
+	// when there is none, the largest without this one. Nil when that is nothing, and for ConcernGoals.
 	Use *money.Money
+	// Anew says that Use is split by the rules alone, without the amounts in Ask.Fixed.
+	Anew bool
 }
 
 // ConcernKind is why somebody may want to think again. The first that applies is returned.
@@ -269,8 +274,8 @@ const (
 	// ConcernShort means that Amount more was asked for than Source.Free. Only this one keeps
 	// people from sharing out.
 	ConcernShort ConcernKind = "short"
-	// ConcernSpoken means that bills and goals need Amount of it until Until: it is more than Home
-	// says the household can spend. What goals get in the split of their part of this month is not
+	// ConcernSpoken means that bills and goals need Amount of it until Until, less Savings: it is more than
+	// Home says the household can spend. What goals get in the split of their part of this month is not
 	// counted, because Home has taken that off already.
 	ConcernSpoken ConcernKind = "spoken"
 	// ConcernGoals means that goals still need Amount as their part of this month, and that the amount

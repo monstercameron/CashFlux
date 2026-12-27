@@ -454,3 +454,51 @@ func TestALimitInACurrencyThatIsGone(t *testing.T) {
 		t.Errorf("the limit is not known: %+v", p.Places)
 	}
 }
+
+// One step is enough: the suggested amount used to be all that is in the account, and pressing it brought
+// up the next warning. What a person chose for a place stays when an amount fits with that.
+func TestTheSuggestedAmountRaisesNoOtherConcern(t *testing.T) {
+	h := household(t, []domain.Account{holds("checking", domain.TypeChecking, usd(500000)), owes("visa", usd(-900000), 20), owes("loan", usd(-900000), 9)})
+	h.rule(t, func(r *Rules) { r.Split = Order })
+	kerneltest.Seed(t, h.Fixture, kernel.Recurring, rentOf(120000))
+	h.set(t, bills.KeepKey, usd(100000))
+	for _, tt := range []struct {
+		name  string
+		ask   Ask
+		kind  ConcernKind
+		use   int64
+		again bool
+	}{
+		{"more than there is", Ask{Amount: some(600000)}, ConcernShort, 280000, false},
+		{"less than is kept would stay", Ask{Amount: some(370000)}, ConcernKeep, 280000, false},
+		{"with a part that fits", Ask{Amount: some(370000), Fixed: map[string]money.Money{"account:loan": usd(70000)}}, ConcernKeep, 280000, false},
+		{"with a part that is too much", Ask{Amount: some(370000), Fixed: map[string]money.Money{"account:loan": usd(300000)}}, ConcernKeep, 280000, true},
+	} {
+		c := h.plan(t, tt.ask).Concern
+		if c == nil || c.Kind != tt.kind || c.Use == nil || *c.Use != usd(tt.use) || c.Anew != tt.again {
+			t.Errorf("%s: %+v", tt.name, c)
+			continue
+		}
+		next := Ask{Amount: c.Use, Fixed: tt.ask.Fixed}
+		if c.Anew {
+			next.Fixed = nil
+		}
+		if better := h.plan(t, next); better.Concern != nil || better.Over != nil {
+			t.Errorf("%s: the suggested %v raises %+v", tt.name, c.Use, better.Concern)
+		}
+	}
+}
+
+// When every amount raises a warning, the one about too little in the account still says how much there is.
+func TestTheSuggestedAmountWhenNoneIsWithoutConcern(t *testing.T) {
+	h := household(t, []domain.Account{holds("checking", domain.TypeChecking, usd(500000)), owes("visa", usd(-900000), 20)})
+	h.rule(t, func(*Rules) {})
+	h.set(t, bills.KeepKey, usd(600000))
+	c := h.plan(t, Ask{Amount: some(500001)}).Concern
+	if c == nil || c.Kind != ConcernShort || c.Use == nil || *c.Use != usd(500000) {
+		t.Fatalf("got %+v", c)
+	}
+	if next := h.plan(t, Ask{Amount: c.Use}).Concern; next == nil || next.Kind != ConcernKeep || next.Use != nil {
+		t.Errorf("then %+v", next)
+	}
+}

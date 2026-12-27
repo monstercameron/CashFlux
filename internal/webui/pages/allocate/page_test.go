@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -28,6 +29,7 @@ import (
 // fake is the example whose commands also commit something real, so that a test can undo them. It
 // remembers what it was asked to do.
 type fake struct {
+	ask atomic.Value
 	allocation.API
 	events events.API
 
@@ -44,7 +46,14 @@ func newFake(app *webuitest.App) *fake {
 	return &fake{API: page.MadeUp(), events: events.New(app.Kernel)}
 }
 
+// lastAsk is what the page asked for last.
+func (f *fake) lastAsk() allocation.Ask {
+	ask, _ := f.ask.Load().(allocation.Ask)
+	return ask
+}
+
 func (f *fake) Plan(ctx context.Context, ask allocation.Ask) (allocation.Plan, error) {
+	f.ask.Store(ask)
 	plan, err := f.API.Plan(ctx, ask)
 	plan.Places = slices.Clone(plan.Places)
 	f.mu.Lock()
@@ -197,7 +206,11 @@ func TestConcerns(t *testing.T) {
 	}{
 		"short":  {allocation.Concern{Kind: allocation.ConcernShort, Amount: usd(120_00), Use: pointer(usd(380_00))}, "Everyday Checking has $1,980 free, $120 less than that.", "Use $380"},
 		"spoken": {allocation.Concern{Kind: allocation.ConcernSpoken, Amount: usd(140_00), Until: time.Date(2025, 12, 31, 0, 0, 0, 0, time.UTC), Use: pointer(usd(360_00))}, "Bills and goals need $140 of this by Dec 31.", "Use $360"},
-		"keep":   {allocation.Concern{Kind: allocation.ConcernKeep, Amount: usd(410_00), Use: pointer(usd(410_00))}, "You want to keep $500 in cash. After bills and goals this would leave $410.", "Use $410"},
+		"savings": {allocation.Concern{Kind: allocation.ConcernSpoken, Amount: usd(140_00), Savings: pointer(usd(140_00)), Until: time.Date(2025, 12, 31, 0, 0, 0, 0, time.UTC), Use: pointer(usd(360_00))},
+			"$140 of this is set aside to be moved to savings. It stays yours, but it is more than you can spend until Dec 31.", "Use $360"},
+		"both": {allocation.Concern{Kind: allocation.ConcernSpoken, Amount: usd(140_00), Savings: pointer(usd(40_00)), Until: time.Date(2025, 12, 31, 0, 0, 0, 0, time.UTC), Use: pointer(usd(360_00))},
+			"Bills and goals need $100 of this by Dec 31. Another $40 is set aside to be moved to savings.", "Use $360"},
+		"keep": {allocation.Concern{Kind: allocation.ConcernKeep, Amount: usd(410_00), Use: pointer(usd(410_00))}, "You want to keep $500 in cash. After bills and goals this would leave $410.", "Use $410"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			app := webuitest.New(t)
@@ -222,6 +235,28 @@ func TestConcerns(t *testing.T) {
 			t.Errorf("the way to Goals goes to %q", href)
 		}
 	})
+}
+
+// An amount that was worked out without the chosen parts drops them, or the next warning is about them.
+func TestTheSuggestedAmountDropsPartsThatDoNotFit(t *testing.T) {
+	for _, anew := range []bool{false, true} {
+		app := webuitest.New(t)
+		api := newFake(app)
+		var last allocation.Ask
+		api.edit = func(p *allocation.Plan) {
+			p.Concern = &allocation.Concern{Kind: allocation.ConcernShort, Amount: usd(120_00), Use: pointer(usd(380_00)), Anew: anew}
+		}
+		s := open(t, app, api, "/allocate?amount=500.00&set=goal%253Atrip%3D150.00")
+		s.Press("button", "Use $380")
+		s.WaitFor("the amount in the field", func() bool { return s.Field("How much?").Value() == "380.00" })
+		s.WaitFor("the plan for it", func() bool {
+			last = api.lastAsk()
+			return last.Amount != nil && *last.Amount == usd(380_00)
+		})
+		if kept := len(last.Fixed) > 0; kept == anew {
+			t.Errorf("worked out anew %t, and the chosen parts are %v", anew, last.Fixed)
+		}
+	}
 }
 
 // The rules say what they do with the money: the next step of Fix my finances is served before the

@@ -128,9 +128,14 @@ KindConcernKind
 Amountmoney.Money
 // Until is the last day that counts, for ConcernSpoken.
 Untiltime.Time
-// Use is the largest amount without this concern, in the currency of the source. Nil when there
-// is none above zero, and for ConcernGoals.
+// Savings is the part of Amount that only moves to the household's own savings, for ConcernSpoken. It
+// is more than can be spent, but nobody else needs it. Nil when that is nothing.
+Savings*money.Money
+// Use is the largest amount without any concern but ConcernGoals, in the currency of the source, or,
+// when there is none, the largest without this one. Nil when that is nothing, and for ConcernGoals.
 Use*money.Money
+// Anew says that Use is split by the rules alone, without the amounts in Ask.Fixed.
+Anewbool
 }
 type ConcernKind string
 type Criterion string

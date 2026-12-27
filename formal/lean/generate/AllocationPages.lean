@@ -7,7 +7,7 @@ Go test: internal/kernel/allocation/pages_model_test.go (TestAllocationPagesMatc
 
 Columns: checking, savings, what is kept, goals as `target:have:a month:gets`, owed on the card, what the card,
 the investment account and savings get, the amount | spare, free, what is offered, concern (0 none, 1 short,
-2 spoken, 3 goals, 4 keep), its amount.
+2 spoken, 3 goals, 4 keep), its amount, the part of it that only moves to savings.
 -/
 import CashFlux.AllocationPages
 import CashFlux.Testing
@@ -34,7 +34,7 @@ private def row (checking savings keep : Nat) (goals : List Wish) (owed card inv
     | .none => (0, 0) | .short n => (1, n) | .spoken n => (2, n) | .goals n => (3, n) | .keep n => (4, n)
   let list := if goals.isEmpty then "-" else
     ",".intercalate (goals.map fun g => s!"{g.target}:{g.has}:{g.monthly}:{g.gets}")
-  s!"{checking}\t{savings}\t{keep}\t{list}\t{owed}\t{card}\t{invest}\t{saves}\t{amount}\t{spare}\t{free}\t{available free (spare - keep)}\t{kind}\t{much}"
+  s!"{checking}\t{savings}\t{keep}\t{list}\t{owed}\t{card}\t{invest}\t{saves}\t{amount}\t{spare}\t{free}\t{available free (spare - keep)}\t{kind}\t{much}\t{if kind = 2 then CashFlux.AllocationPages.savings much places else 0}"
 
 private def fixed : List String := [
   row 500000 0 0 [] 0 0 100000 0 100000,                                   -- nothing to say
@@ -47,6 +47,9 @@ private def fixed : List String := [
   row 500000 0 100000 [] 0 0 400000 0 400000,                              -- just what is kept stays
   row 500000 0 100000 [] 0 0 400001 0 400001,                              -- a cent less stays
   row 500000 0 100000 [] 0 0 0 450000 450000,                              -- savings are kept too
+  row 500000 0 0 [⟨900000, 0, 200000, 0⟩] 0 0 0 400000 400000,             -- only to savings, and more than can be spent
+  row 500000 0 0 [⟨900000, 0, 200000, 0⟩] 0 0 350000 90000 440000,         -- too much for both
+  row 500000 0 0 [⟨900000, 0, 200000, 0⟩] 0 0 450000 90000 540000,         -- more than there is
   row 500000 0 100000 [] 900000 400001 0 0 400001,
   row 500000 200000 100000 [] 900000 500000 0 0 500000,
   row 500000 0 600000 [] 0 0 1 0 1,                                        -- there is less than is kept already

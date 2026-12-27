@@ -60,6 +60,8 @@ type draft struct {
 	plan   Plan
 	places []candidate
 	gets   []int64
+	// fixed is what a person chose for some places, by id.
+	fixed map[string]int64
 	// wrong says that somebody chose an amount that a place cannot take.
 	wrong bool
 }
@@ -257,7 +259,7 @@ func (b *book) split(d *draft, chosen map[string]money.Money, code string, share
 	if err != nil {
 		return err
 	}
-	d.gets, p.Rest = gets, money.New(rest, code)
+	d.gets, d.fixed, p.Rest = gets, fixed, money.New(rest, code)
 	if over > 0 {
 		much := money.New(over, code)
 		p.Over = &much

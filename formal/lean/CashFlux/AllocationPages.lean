@@ -32,6 +32,10 @@ inductive Concern where
 /-- What the places get beyond what goals still ask for this month: Home took that off already. -/
 def beyond (places : List Place) : Nat := (places.map fun p => p.gets - p.needs).sum
 
+/-- What of that only moves to the household's own savings, and what others get of it. -/
+def saved (places : List Place) : Nat := (places.map fun p => if p.leaves then 0 else p.gets - p.needs).sum
+def spent (places : List Place) : Nat := (places.map fun p => if p.leaves then p.gets - p.needs else 0).sum
+
 /-- What leaves the cash of the household. -/
 def goes (places : List Place) : Nat := (places.map fun p => if p.leaves then p.gets else 0).sum
 
@@ -117,6 +121,43 @@ theorem spoken_amount (amount free spare much : Int) (goalsAsk keep : Nat) (plac
     · split at h
       · cases h
       · split at h <;> cases h
+
+theorem beyond_split (places : List Place) : beyond places = spent places + saved places := by
+  induction places with
+  | nil => rfl
+  | cons p rest ih =>
+    simp only [beyond, spent, saved, List.map_cons, List.sum_cons] at ih ⊢
+    split <;> omega
+
+/-- The part of a warning that is no money for bills: `Concern.Savings`. -/
+def savings (much : Int) (places : List Place) : Int := min (saved places) much
+
+/-- **What is said to be needed for bills is what the other places take too much**, and nothing when only
+money for the own savings is too much. -/
+theorem needed_is_what_others_take (amount free spare much : Int) (goalsAsk keep : Nat) (places : List Place)
+    (h : concern amount free spare goalsAsk keep places = .spoken much) :
+    much - savings much places = max (spent places - max spare 0) 0 := by
+  have h1 := (spoken_amount amount free spare much goalsAsk keep places h).2
+  have h2 := beyond_split places
+  unfold savings
+  omega
+
+/-- **A smaller split raises no new warning**: with the same needs and less in every place, whatever was right
+stays right. So the largest amount without any warning can be searched for by halves. -/
+theorem less_is_never_worse (amount amount' free spare : Int) (goalsAsk keep : Nat) (places places' : List Place)
+    (ha : amount' ≤ amount) (hb : beyond places' ≤ beyond places) (hg : goes places' ≤ goes places)
+    (h : concern amount free spare goalsAsk keep places = .none) :
+    concern amount' free spare goalsAsk keep places' = .none := by
+  have hk := no_warning_keeps amount free spare goalsAsk keep places h
+  have hf : amount ≤ free ∧ (beyond places : Int) ≤ max spare 0 := by
+    unfold concern at h
+    split at h
+    · cases h
+    · split at h
+      · cases h
+      · omega
+  unfold concern
+  rw [ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega)]
 
 /-- What the page offers to fill in is in the account, and is what Home says can be spent. -/
 def available (free spendable : Int) : Int := min free (max spendable 0)

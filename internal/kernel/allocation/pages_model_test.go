@@ -32,7 +32,7 @@ func TestAllocationPagesMatchTheProvedModel(t *testing.T) {
 	seen := map[ConcernKind]int{}
 	for i, line := range leanvectors.Lines(t, "allocation-pages.tsv") {
 		cells := strings.Split(line, "\t")
-		if len(cells) != 14 {
+		if len(cells) != 15 {
 			t.Fatalf("line %d has %d columns", i+1, len(cells))
 		}
 		t.Run(fmt.Sprintf("line %d", i+1), func(t *testing.T) { seen[checkConcernLine(t, cells)]++ })
@@ -91,13 +91,39 @@ func checkConcernLine(t *testing.T, cells []string) ConcernKind {
 	}
 	same(t, "the concern", plan.Concern.Kind, want)
 	same(t, "its amount", plan.Concern.Amount, usd(much))
-	if use := plan.Concern.Use; use != nil {
-		if use.Amount >= amount || !use.IsPositive() {
-			t.Errorf("it suggests %v instead of %d", use, amount)
+	savings := usd(tail[10])
+	if got := plan.Concern.Savings; (got != nil) != savings.IsPositive() || got != nil && *got != savings {
+		t.Errorf("%v of it only moves to savings, want %v", got, savings)
+	}
+	warned := func(ask Ask) *Concern {
+		ask.FromAccountID = "checking"
+		if c := h.plan(t, ask).Concern; c != nil && c.Kind != ConcernGoals {
+			return c
 		}
-		if better := h.plan(t, Ask{FromAccountID: "checking", Amount: use}).Concern; better != nil && better.Kind == want {
-			t.Errorf("the suggested %v raises %s about %v", use, better.Kind, better.Amount)
+		return nil
+	}
+	use := plan.Concern.Use
+	if want == ConcernGoals {
+		if use != nil {
+			t.Errorf("it suggests %v, which changes nothing", use)
 		}
+		return want
+	}
+	if use == nil {
+		if c := warned(Ask{Amount: some(1)}); c == nil && amount > 1 {
+			t.Error("nothing is suggested, although a cent raises no warning")
+		}
+		return want
+	}
+	ask := Ask{Amount: use, Fixed: fixed}
+	if plan.Concern.Anew {
+		ask.Fixed = nil
+	}
+	if better := h.plan(t, Ask{FromAccountID: "checking", Amount: ask.Amount, Fixed: ask.Fixed}); better.Over != nil || use.Amount >= amount {
+		t.Errorf("it suggests %v instead of %d, over by %v", use, amount, better.Over)
+	}
+	if better := warned(ask); better != nil && (better.Kind == want || warned(Ask{Amount: some(1)}) == nil) {
+		t.Errorf("the suggested %v raises %s about %v", use, better.Kind, better.Amount)
 	}
 	return want
 }
