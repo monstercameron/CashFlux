@@ -105,6 +105,17 @@ func markUnlinkedCandidates(first map[money.Money]int, next []int, rows []unlink
 	return keep, nearCount
 }
 
+// unlinkedOf are the transfers without a linked other side.
+func unlinkedOf(transfers []domain.Transaction, sides transferpair.Sides) map[string]bool {
+	out := map[string]bool{}
+	for i := range transfers {
+		if _, linked := sides.Of(transfers[i].ID); !linked {
+			out[transfers[i].ID] = true
+		}
+	}
+	return out
+}
+
 func scanUnlinked(r kernel.Reader) (transferpair.Unlinked, error) {
 	accounts, err := kernel.List(r, kernel.Accounts)
 	if err != nil {
@@ -162,13 +173,7 @@ func scanUnlinked(r kernel.Reader) (transferpair.Unlinked, error) {
 	sides := transferpair.NewSides(transfers, kernelread.Rates(settings), accounts...)
 	keep, nearCount := markUnlinkedCandidates(first, next, rows, idx, len(accIDs))
 	if nearCount == 0 && groupCount == 0 {
-		orphans := map[string]bool{}
-		for i := range transfers {
-			if _, linked := sides.Of(transfers[i].ID); !linked {
-				orphans[transfers[i].ID] = true
-			}
-		}
-		return transferpair.Unlinked{Orphans: orphans, Maybe: map[string]domain.Transaction{}}, nil
+		return transferpair.Unlinked{Orphans: unlinkedOf(transfers, sides), Maybe: map[string]domain.Transaction{}}, nil
 	}
 	candidates := make([]domain.Transaction, 0, len(transfers)+groupCount+nearCount)
 	i := 0
