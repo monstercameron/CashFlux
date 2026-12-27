@@ -246,3 +246,16 @@ func TestSingleAccountCannotTransferShowsEmptyState(t *testing.T) {
 	s := real(t, app, "/transactions?transfer=kroger")
 	s.WaitFor("empty transfer state", has(s, "Add another account first", "Add account"))
 }
+
+// Report R7-S8 L-5: submitting Make it a transfer without choosing an account
+// must attach the error to the Account field and say "Choose an account."
+func TestTransferWithoutAccountHighlightsFieldWithPlainError(t *testing.T) {
+	app := household(t)
+	s := real(t, app, "/transactions?transfer=paint")
+	s.WaitFor("the question", has(s, "Where did it go?"))
+	press(t, s, "Make it a transfer")
+	s.WaitFor("plain account error", has(s, "Fields to fix: 1", "Choose an account."))
+	if strings.Contains(s.Text(), "that is in use") {
+		t.Errorf("error still says 'that is in use': %s", s.Text())
+	}
+}

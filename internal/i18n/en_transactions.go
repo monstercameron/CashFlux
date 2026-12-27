@@ -9,7 +9,7 @@ var transactionsProblemKeys = Catalog{
 	"transactions.problem.tooLarge":         "That amount is too large. Enter a smaller amount.",
 	"transactions.problem.noAmount":         "There is no amount in this line. Start with one, such as “12.50 Coffee”.",
 	"transactions.problem.payee":            "Say who was paid, or choose a category.",
-	"transactions.problem.account":          "Choose an account that is in use.",
+	"transactions.problem.account":          "Choose an account.",
 	"transactions.problem.currency":         "This account keeps its money in %s. Enter the amount in that currency.",
 	"transactions.problem.received":         "The two accounts have different currencies. Enter how much arrived.",
 	"transactions.problem.category":         "Choose a category.",

@@ -1015,7 +1015,7 @@
 		"todo.tmplTaxPrep": "Preparación fiscal — %s",
 		"todo.tmplTaxReceipts": "Recopila los recibos de compras deducibles importantes",
 		"transactions.notice.skipped": "La categoría de %d no cambió, porque la nueva no encaja.",
-		"transactions.problem.account": "Elige una cuenta que esté en uso.",
+		"transactions.problem.account": "Elige una cuenta.",
 		"transactions.problem.amount": "Escribe un importe mayor que cero.",
 		"transactions.problem.tooLarge": "Ese importe es demasiado grande. Escribe un importe más pequeño.",
 		"transactions.problem.category": "Elige una categoría.",
