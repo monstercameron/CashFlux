@@ -119,9 +119,10 @@ type planner struct {
 // planRow is a row with the record behind it.
 type planRow struct {
 	ProposalRow
-	budget domain.Budget
-	stamp  kernel.Stamp
-	usual  *money.Money
+	budget    domain.Budget
+	stamp     kernel.Stamp
+	usual     *money.Money
+	savedBase money.Money
 }
 
 func (s service) Proposal(ctx context.Context, ask PlanAsk) (Proposal, error) {
@@ -197,9 +198,9 @@ func (p *planner) load(r kernel.Reader) error {
 		if err != nil {
 			return err
 		}
-		row := planRow{budget: b, stamp: stamp, ProposalRow: ProposalRow{ID: b.ID, Name: b.Name, Included: true, Period: Period(b.Period)}}
+		row := planRow{budget: b, stamp: stamp, savedBase: v.Status.Base, ProposalRow: ProposalRow{ID: b.ID, Name: b.Name, Included: true, Period: Period(b.Period)}}
 		start, end := budgeting.PeriodRangeAnchored(b.Period, p.month, p.weekStart, p.payday)
-		if row.Current, err = budgeting.BudgetBaseAt(b, start); err != nil {
+		if row.Current, err = latestBaseInMonth(b, p.month, p.weekStart, p.payday); err != nil {
 			return err
 		}
 		row.Running = start.Before(p.month) && end.After(p.to)
@@ -323,7 +324,8 @@ func (p *planner) perMonth(b domain.Budget, amount money.Money) (int64, error) {
 
 // within returns the highest amount of a budget that is no more than a monthly one in the base
 // currency.
-func (p *planner) within(b domain.Budget, monthly int64) (money.Money, error) {
+func (p *planner) within(row planRow, monthly int64) (money.Money, error) {
+	b := row.budget
 	out := money.Zero(b.Limit.Currency)
 	own, err := p.rates.Convert(money.New(monthly, p.base), b.Limit.Currency)
 	if err != nil {
@@ -334,7 +336,7 @@ func (p *planner) within(b domain.Budget, monthly int64) (money.Money, error) {
 	}
 	// Both steps rounded to the nearest unit, so the amount can be a few units too high.
 	for ; own.IsPositive(); own.Amount-- {
-		if got, err := p.perMonth(b, own); err != nil || got <= monthly {
+		if got, err := p.rowMonthlyWith(row, own); err != nil || got <= monthly {
 			return own, err
 		}
 	}
@@ -357,10 +359,10 @@ func (p *planner) share(total int64, rows []*planRow, weights []int64, shrink bo
 			exact, exactWeights, weight = append(exact, row), append(exactWeights, weights[i]), weight+weights[i]
 			continue
 		}
-		if row.Amount, err = p.within(row.budget, parts[i]); err != nil {
+		if row.Amount, err = p.within(*row, parts[i]); err != nil {
 			return err
 		}
-		monthly, err := p.perMonth(row.budget, row.Amount)
+		monthly, err := p.rowMonthly(*row)
 		if err != nil {
 			return err
 		}
@@ -432,7 +434,7 @@ func (p *planner) split(income int64) error {
 			if row.Part != part || !row.Included || len(row.Missing) > 0 {
 				continue
 			}
-			monthly, err := p.perMonth(row.budget, row.Amount)
+			monthly, err := p.rowMonthly(*row)
 			if err != nil {
 				return err
 			}
@@ -498,7 +500,7 @@ func (p *planner) propose(r kernel.Reader) (Proposal, error) {
 			last = row
 			continue
 		}
-		monthly, err := p.perMonth(row.budget, row.Amount)
+		monthly, err := p.rowMonthly(*row)
 		if err != nil {
 			return fail(err)
 		}
@@ -569,7 +571,7 @@ func (p *planner) applyMax(limit *money.Money, fixed, total int64, rows []*planR
 func (p *planner) monthlyOf(rows []*planRow) (int64, error) {
 	total := int64(0)
 	for _, row := range rows {
-		monthly, err := p.perMonth(row.budget, row.Amount)
+		monthly, err := p.rowMonthly(*row)
 		if err != nil {
 			return 0, err
 		}

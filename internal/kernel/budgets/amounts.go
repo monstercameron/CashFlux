@@ -63,7 +63,11 @@ func (in saved) changeAmount(tx *kernel.Tx, change Change) error {
 	if err != nil {
 		return err
 	}
-	if change.Amount != current {
+	latest, err := latestBaseInMonth(b, own.day, in.weekStart, in.payday)
+	if err != nil {
+		return err
+	}
+	if change.Amount != current || change.Amount != latest {
 		if b, err = budgeting.LimitFrom(b, change.Amount.Amount, own.day, in.weekStart, in.payday); err != nil {
 			return err
 		}
