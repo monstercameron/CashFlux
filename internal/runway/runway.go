@@ -13,6 +13,7 @@ package runway
 
 import (
 	"fmt"
+	"math/bits"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/cashflow"
@@ -155,15 +156,16 @@ func DaysAtBurn(liquidMinor, monthlyBurnMinor int64) (int, bool) {
 	if monthlyBurnMinor <= 0 || liquidMinor < 0 {
 		return 0, false
 	}
-	perDay := float64(monthlyBurnMinor) / 30.0
-	if perDay <= 0 {
-		return 0, false
-	}
-	days := int(float64(liquidMinor) / perDay)
-	if days > MaxBurnDays {
+	// Exact floor(liquidMinor * 30 / monthlyBurnMinor), capped at MaxBurnDays.
+	// Compare in 128-bit unsigned arithmetic so large balances never overflow
+	// and exact multiples never lose a day through float64 rounding (ADR 0002 #2).
+	hi, lo := bits.Mul64(uint64(liquidMinor), 30)
+	capHi, capLo := bits.Mul64(uint64(monthlyBurnMinor), MaxBurnDays)
+	if hi > capHi || (hi == capHi && lo >= capLo) {
 		return MaxBurnDays, true
 	}
-	return days, true
+	days, _ := bits.Div64(hi, lo, uint64(monthlyBurnMinor))
+	return int(days), true
 }
 
 // MonthsAtBurn is DaysAtBurn expressed in whole months, for a headline that
