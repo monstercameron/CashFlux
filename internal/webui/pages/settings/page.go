@@ -79,11 +79,15 @@ func PageWith(area settings.API, dev Device) router.PageFunc {
 			Title: kit.Msg("web.settings.title"),
 			Opening: func(t *rx.Track) *design.Opening {
 				now, ok := data.Get(t)
-				gone, asked := missing.Get(t)
-				if !ok || !asked {
-					return &design.Opening{Pending: true}
+				if !ok {
+					// When it cannot be read, no answer will come, and the reason would stand below a hole.
+					return &design.Opening{Pending: data.Err(t) == nil}
 				}
-				return &design.Opening{Answer: p.answer(ctx, now), Attention: attention(now, gone)}
+				out := &design.Opening{Answer: p.answer(ctx, now)}
+				if gone, asked := missing.Get(t); asked {
+					out.Attention = attention(now, gone)
+				}
+				return out
 			},
 			Topics: &design.TopicsOpts{
 				Label: kit.Msg("web.settings.title"), Groups: p.topics(ctx, data, missing),
