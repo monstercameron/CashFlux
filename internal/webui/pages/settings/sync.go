@@ -349,8 +349,14 @@ func droppedChangeText(ctx context.Context, dc settings.DroppedChange) string {
 	if dc.Kind == "bulk" && dc.Count > 0 {
 		return message(ctx, "sync.drop.bulk", dc.Count)
 	}
+	if dc.Kind == "posted-bills" && dc.Name != "" {
+		if dc.Count > 1 {
+			return i18n.T(ctx, "web.settings.sync.drop.posted-bills", i18n.Str("name", dc.Name), i18n.Int("count", dc.Count-1))
+		}
+		return i18n.T(ctx, "web.settings.sync.drop.posted-bill", i18n.Str("name", dc.Name))
+	}
 	switch dc.Kind {
-	case "paid", "moved", "added", "updated", "deleted", "undone", "redone", "kept-account":
+	case "paid", "moved", "added", "updated", "deleted", "undone", "redone", "kept-account", "imported":
 		if dc.Name != "" {
 			return i18n.T(ctx, "web.settings.sync.drop."+dc.Kind, i18n.Str("name", dc.Name))
 		}

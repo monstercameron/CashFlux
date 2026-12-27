@@ -1461,3 +1461,72 @@ func TestS4GoneCategoryRepairedAfterSyncAndCombine(t *testing.T) {
 		})
 	})
 }
+
+// S5: Dropped CSV imports and auto-posted bills carry their real file / bill names instead of
+// generic "bulk" descriptions.
+func TestS5DroppedImportAndPostedBillsCarryRealNames(t *testing.T) {
+	r2WithTimeout(t, 90*time.Second, func(ctx context.Context) {
+		devs := reviewCluster(t, ctx, "s5names", seedReviewHouseholdWithAutopost(t))
+		a, b := devs[0], devs[1]
+
+		// A imports bank.csv and edits x00001; B posts 3 due bills and edits x00001.
+		importReviewCSV(t, ctx, a, "bank", "bank", 8)
+		a.editNote(ctx, "x00001", "a")
+		a.sync(ctx)
+
+		_, err := b.host.Recurring.PostDue(ctx)
+		b.must("postDue B", err)
+		b.editNote(ctx, "x00001", "b")
+		if st := b.sync(ctx); st != settings.SyncConflict {
+			t.Fatalf("expected conflict on B, got %s", st)
+		}
+		c, err := b.syncer.Conflict(ctx)
+		b.must("conflict B", err)
+		if err := b.syncer.Resolve(ctx, c.ID, settings.ResolveHere); err != nil {
+			t.Fatalf("ResolveHere: %v", err)
+		}
+		stB, err := b.syncer.SyncStatus(ctx)
+		b.must("status B", err)
+		foundImport := false
+		if stB.Settled != nil {
+			for _, d := range stB.Settled.Dropped {
+				if d.Kind == "imported" && d.Name == "bank.csv" {
+					foundImport = true
+				}
+			}
+		}
+		if !foundImport {
+			t.Errorf("Settled.Dropped after dropping import = %+v, want {Kind:imported Name:bank.csv}", stB.Settled)
+		}
+
+		// Now test ResolveServer dropping B's posted bills on a second cluster.
+		devs2 := reviewCluster(t, ctx, "s5bills", seedReviewHouseholdWithAutopost(t))
+		a2, b2 := devs2[0], devs2[1]
+		a2.editNote(ctx, "x00001", "a2")
+		a2.sync(ctx)
+		_, err = b2.host.Recurring.PostDue(ctx)
+		b2.must("postDue B2", err)
+		b2.editNote(ctx, "x00001", "b2")
+		if st := b2.sync(ctx); st != settings.SyncConflict {
+			t.Fatalf("expected conflict on B2, got %s", st)
+		}
+		c2, err := b2.syncer.Conflict(ctx)
+		b2.must("conflict B2", err)
+		if err := b2.syncer.Resolve(ctx, c2.ID, settings.ResolveServer); err != nil {
+			t.Fatalf("ResolveServer: %v", err)
+		}
+		stB2, err := b2.syncer.SyncStatus(ctx)
+		b2.must("status B2", err)
+		foundPosted := false
+		if stB2.Settled != nil {
+			for _, d := range stB2.Settled.Dropped {
+				if d.Kind == "posted-bills" && d.Name != "" && d.Count == 3 {
+					foundPosted = true
+				}
+			}
+		}
+		if !foundPosted {
+			t.Errorf("Settled.Dropped after dropping PostDue = %+v, want {Kind:posted-bills Name:... Count:3}", stB2.Settled)
+		}
+	})
+}

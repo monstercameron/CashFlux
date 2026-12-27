@@ -99,6 +99,16 @@ func describeDroppedEntry(e auditlog.Entry, datasets ...store.Dataset) settings.
 	switch {
 	case e.Command == "recurring.pay":
 		return settings.DroppedChange{Kind: "paid", Name: cmp.Or(findRecurringName(e, datasets...), name)}
+	case e.Command == "recurring.postDue":
+		if first, count := postedBillSummary(e, datasets...); first != "" {
+			return settings.DroppedChange{Kind: "posted-bills", Name: first, Count: count}
+		}
+		return settings.DroppedChange{Kind: "bulk", Name: name, Count: max(nonKV, len(e.Changes))}
+	case e.Command == "documents.add":
+		if docName := findDocumentName(e, datasets...); docName != "" {
+			return settings.DroppedChange{Kind: "imported", Name: docName}
+		}
+		return settings.DroppedChange{Kind: "bulk", Name: name, Count: max(nonKV, len(e.Changes))}
 	case e.Command == "budgets.cover" || e.Command == "budgets.move":
 		return settings.DroppedChange{Kind: "moved", Name: name}
 	case strings.Contains(strings.ToLower(e.Command), "bulk") || nonKV > 3:
@@ -185,6 +195,50 @@ func findRecurringName(e auditlog.Entry, datasets ...store.Dataset) string {
 	return ""
 }
 
+func findDocumentName(e auditlog.Entry, datasets ...store.Dataset) string {
+	for _, c := range e.Changes {
+		if c.Table == "documents" {
+			if n := lookupRecordName("documents", c.ID, datasets...); n != "" {
+				return n
+			}
+			if c.Name != "" {
+				return c.Name
+			}
+		}
+	}
+	return ""
+}
+
+func postedBillSummary(e auditlog.Entry, datasets ...store.Dataset) (first string, count int) {
+	seen := map[string]bool{}
+	var names []string
+	for _, c := range e.Changes {
+		if c.Table != "recurring" || seen[c.ID] {
+			continue
+		}
+		seen[c.ID] = true
+		n := cmp.Or(lookupRecordName("recurring", c.ID, datasets...), c.Name)
+		if n != "" {
+			names = append(names, n)
+		}
+	}
+	if len(names) == 0 {
+		for _, c := range e.Changes {
+			if c.Table != "transactions" || seen[c.ID] {
+				continue
+			}
+			seen[c.ID] = true
+			if n := cmp.Or(lookupRecordName("transactions", c.ID, datasets...), c.Name); n != "" {
+				names = append(names, n)
+			}
+		}
+	}
+	if len(names) == 0 {
+		return "", 0
+	}
+	return names[0], len(names)
+}
+
 func lookupRecordName(table, id string, datasets ...store.Dataset) string {
 	for _, ds := range datasets {
 		if n := lookupRecordNameIn(table, id, ds); n != "" {
@@ -237,6 +291,12 @@ func lookupRecordNameIn(table, id string, ds store.Dataset) string {
 		for _, t := range ds.Tasks {
 			if t.ID == id {
 				return t.Title
+			}
+		}
+	case "documents", "document":
+		for _, d := range ds.Documents {
+			if d.ID == id {
+				return d.Filename
 			}
 		}
 	}
@@ -473,7 +533,7 @@ func hasCollidingKV(colliding []syncengine.RecordKey, pending []store.RecordChan
 
 func needsDatasetLookup(entries []auditlog.Entry) bool {
 	for _, e := range entries {
-		if e.Command == "recurring.pay" || e.Summary == "" {
+		if e.Command == "recurring.pay" || e.Command == "recurring.postDue" || e.Command == "documents.add" || e.Summary == "" {
 			return true
 		}
 		for _, c := range e.Changes {

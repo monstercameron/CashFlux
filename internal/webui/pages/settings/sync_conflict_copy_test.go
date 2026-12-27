@@ -135,7 +135,7 @@ func TestSyncSettledAndLosingDeviceMessages(t *testing.T) {
 				ReplacedNames: []settings.DroppedChange{{Kind: "kept-account", Name: "Old account"}},
 			})
 		})
-		s.WaitFor("kept account text", has(s, "Did not delete account Old account (used on the other device)"))
+		s.WaitFor("kept account text", has(s, "Did not delete account Old account (still in use)"))
 	})
 
 	t.Run("singular kept change with drops uses proper singular grammar in English and Spanish", func(t *testing.T) {
@@ -230,6 +230,40 @@ func TestM4ConflictDrawerUpdatesCalmlyOnRefresh(t *testing.T) {
 	app.Tell(t.Context(), "sync.auto")
 	s.WaitFor("updated drop list", has(s, "Changed: Electric"))
 	s.Find("button", "Combine both")
+}
+
+func TestS5DrawerWordingImportedPostedBillsAndUnnamed(t *testing.T) {
+	today := time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC)
+	s, _ := open(t, "/settings?view=cloud", func(f *fake) {
+		f.setStatus(&settings.SyncStatus{Today: today, State: settings.SyncConflict})
+		f.conflict = &settings.Conflict{
+			ID:          "c-s5",
+			Differences: []settings.Difference{{Record: "transaction", Name: "Shop 1"}},
+			CombineDrops: []settings.DroppedChange{
+				{Kind: "imported", Name: "bank.csv"},
+				{Kind: "posted-bills", Name: "Gym", Count: 6},
+				{Kind: "posted-bills", Name: "Rent", Count: 1},
+				{Kind: "other-unknown", Name: ""},
+			},
+		}
+	})
+	s.Find("button", "Choose").Click()
+	s.WaitFor("imported drop", has(s, "Imported: bank.csv"))
+	s.Find("button", "And 1 more").Click()
+	s.WaitFor("unnamed drop", has(s, "A change"))
+	text := s.Text()
+	for _, want := range []string{
+		"Imported: bank.csv",
+		"Posted bills: Gym and 5 more",
+		"Posted bill: Rent",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("drawer text missing %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "A change from the other device") {
+		t.Errorf("drawer text still uses 'A change from the other device':\n%s", text)
+	}
 }
 
 func TestConflictDrawerPreviewDropsAccessibility(t *testing.T) {
