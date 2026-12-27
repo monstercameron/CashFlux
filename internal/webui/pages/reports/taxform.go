@@ -70,7 +70,7 @@ func taxFields(ctx context.Context, model *validate.TypedForm[reports.TaxDraft],
 			func(d draft) *money.Money { return *at(&d) }, func(d *draft, m *money.Money) { *at(d) = m }, currency)
 	}
 	fields := []widgets.FormField[draft]{
-		design.ListInput(model, widgets.Field{Name: "incomeCategoryIDs", Label: kit.Msg("web.reports.tax.which"), Help: kit.Msg("web.reports.tax.which.help")},
+		design.ListInput(model, widgets.Field{Name: "incomeCategoryIds", Label: kit.Msg("web.reports.tax.which"), Help: kit.Msg("web.reports.tax.which.help")},
 			func(d draft) []string { return d.IncomeCategoryIDs }, func(d *draft, ids []string) { d.IncomeCategoryIDs = ids }, records(tax.Income)),
 		design.PercentInput(model, widgets.Field{Name: "rate", Label: kit.Msg("web.reports.tax.rate")},
 			func(d draft) *int { return d.Rate }, func(d *draft, rate *int) { d.Rate = rate }),
@@ -80,7 +80,7 @@ func taxFields(ctx context.Context, model *validate.TypedForm[reports.TaxDraft],
 			func(d draft) bool { return d.Separate }, func(d *draft, on bool) { d.Separate = on }),
 	}
 	for i, day := range tax.DueDays {
-		fields = append(fields, amount("sent"+design.Decimal(int64(i), 0), kit.Msg("web.reports.tax.sentBy", i18n.Str("day", design.Day(ctx, day, tax.Today))), kit.Text{},
+		fields = append(fields, amount("sent."+design.Decimal(int64(i), 0), kit.Msg("web.reports.tax.sentBy", i18n.Str("day", design.Day(ctx, day, tax.Today))), kit.Text{},
 			func(d *draft) **money.Money { return &d.Sent[i] }))
 	}
 	return fields

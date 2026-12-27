@@ -291,3 +291,17 @@ func TestTaxesYearAroundJanuaryDueDate(t *testing.T) {
 		}
 	})
 }
+
+func TestTaxSentFieldShowsInlineValidationError(t *testing.T) {
+	app := household(t)
+	s := at(t, app, "/reports?view=tax&open=taxes")
+	sees(t, s, "Your taxes in 2026", "Sent by Apr 15")
+	const label = "Sent by Apr\u00a015"
+	s.Fill(label, "-50")
+	s.Press("button", "Save")
+	sees(t, s, "Enter an amount of zero or more.")
+	field := s.Field(label)
+	if invalid, _ := field.Attr("aria-invalid"); invalid != "true" {
+		t.Errorf("Sent by Apr 15 aria-invalid = %q, want true", invalid)
+	}
+}
