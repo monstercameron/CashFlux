@@ -120,7 +120,7 @@ func (s service) Transfer(ctx context.Context, t Transfer) (Transferred, error) 
 		if t.Shown != nil && *t.Shown != plan.TransferPreview {
 			return kernel.ErrConflict
 		}
-		part, err := t.paysPart(tx, plan.To.Change)
+		part, err := t.paysPart(tx, plan.Arrives)
 		if err != nil {
 			return err
 		}

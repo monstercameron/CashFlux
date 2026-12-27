@@ -202,7 +202,7 @@ func (f *transfer) bill(t *rx.Track) *accounts.TransferBill {
 // is no bill or while the kernel has not answered.
 func (f *transfer) left(t *rx.Track) money.Money {
 	if bill, change := f.bill(t), f.shown(t); bill != nil && change != nil {
-		return bill.LeftAfter(change.To.Change)
+		return bill.LeftAfter(change.Arrives)
 	}
 	return money.Money{}
 }
