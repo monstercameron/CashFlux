@@ -4,6 +4,7 @@ package syncengine
 
 import (
 	"encoding/json"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -235,5 +236,36 @@ func TestTheFirstPaidBillIsNotNamedAsLostWhenTheOtherDeviceHasIt(t *testing.T) {
 	})
 	if dropped, _ := DroppedAuditEntries(phone.ds, laptop.ds, paperDay); len(dropped) != 0 {
 		t.Errorf("named as lost: %v", dropped)
+	}
+}
+
+// The laptop undid the payment of a bill from an account and then removed the account, which the phone
+// still used. The account stays for what the phone did. The payment that the laptop undid stays away.
+func TestAnAccountThatStaysDoesNotBringBackWhatWasUndone(t *testing.T) {
+	phone, laptop := paperPair(t)
+	spare := func(ds *store.Dataset) { ds.Accounts = append(ds.Accounts, accountOf("spare")) }
+	pay := func(ds *store.Dataset) {
+		ds.Transactions = append(ds.Transactions, paperPayment("rent-june", "spare", 1200))
+		ds.KV = map[string]string{bills.PaidKey: oneMark}
+	}
+	for _, p := range []*paperDevice{phone, laptop} {
+		spare(&p.ds)
+		p.do("paid", "recurring.pay", paperDay, "", pay)
+	}
+	waiting := phone.do("add", "transactions.add", paperDay.Add(time.Hour), "", func(ds *store.Dataset) {
+		ds.Transactions = append(ds.Transactions, paperPayment("second", "spare", 500))
+	})
+	laptop.do("undo", "recurring.pay.undo", paperDay.Add(time.Hour), "paid", takeRentBack)
+	laptop.do("remove", "accounts.remove", paperDay.Add(2*time.Hour), "", func(ds *store.Dataset) { ds.Accounts = ds.Accounts[:2] })
+
+	got, dropped := phone.combine(laptop, waiting, paperDay)
+	if want := map[string]int64{"second": -500}; !maps.Equal(amountsOf(got), want) || strings.Contains(got.KV[bills.PaidKey], rentMark) {
+		t.Errorf("payments %v with the marks %s, want %v", amountsOf(got), got.KV[bills.PaidKey], want)
+	}
+	if len(got.Accounts) != 3 {
+		t.Errorf("accounts: %v, want the spare one too", got.Accounts)
+	}
+	if want := []string{"add", "paid", "undo"}; !slices.Equal(activityOf(got), want) || !slices.Equal(dropped, []string{"remove"}) {
+		t.Errorf("Activity has %v and named as lost are %v", activityOf(got), dropped)
 	}
 }

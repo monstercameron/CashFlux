@@ -694,6 +694,7 @@ var booksWork = []booksStep{
 	booksSetAside, booksSetAside, booksTakeOut, booksPay, booksPay, booksPost, booksPost, booksImport,
 	booksUndo, booksUndo, booksUndoAndBack, booksChangeBill, booksAdd, booksRemoveAccount,
 	booksSameMove, booksSameMove, booksSameMove, booksSamePay, booksSamePay, booksSameTag, booksSameTag,
+	booksEmptyAccount, booksEmptyAccount,
 }
 
 func booksEdit(amount bool) booksStep {
@@ -788,7 +789,7 @@ func (r *booksRun) tag(ctx context.Context, d *reviewDevice, tag string, from in
 	if _, err := d.host.Transactions.Change(ctx, transactions.Change{Transactions: refs, AddTags: []string{tag}}); err != nil {
 		return err
 	}
-	r.books.bulk[tag] = ids
+	r.books.bulk[tag], r.books.bulkAt[tag] = ids, d.host.Kernel.Now()
 	return nil
 }
 
@@ -932,6 +933,38 @@ func booksAdd(r *booksRun, ctx context.Context, d *reviewDevice, id string) (str
 func booksRemoveAccount(_ *booksRun, ctx context.Context, d *reviewDevice, _ string) (string, error) {
 	_, err := d.host.Accounts.Remove(ctx, "spare")
 	return "remove the account", err
+}
+
+// booksEmptyAccount removes an account as a person has to: first its payments go, or move elsewhere.
+func booksEmptyAccount(r *booksRun, ctx context.Context, d *reviewDevice, _ string) (string, error) {
+	var ids []string
+	for _, x := range d.data().Transactions {
+		if x.AccountID == "spare" && x.TransferGroupID == "" {
+			ids = append(ids, x.ID)
+		}
+	}
+	if move := r.rng.IntN(2) == 0; move {
+		for _, id := range ids {
+			f, err := d.host.Transactions.Form(ctx, id, transactions.Seed{})
+			if err == nil {
+				f.AccountID = "chk"
+				_, err = d.host.Transactions.Edit(ctx, f.Edit)
+			}
+			if err != nil {
+				return "empty the account", err
+			}
+		}
+	} else if len(ids) > 0 {
+		refs, err := d.host.Transactions.Refs(ctx, ids)
+		if err == nil {
+			_, err = d.host.Transactions.Remove(ctx, refs)
+		}
+		if err != nil {
+			return "empty the account", err
+		}
+	}
+	_, err := d.host.Accounts.Remove(ctx, "spare")
+	return "empty and remove the account", err
 }
 
 func booksSameMove(_ *booksRun, ctx context.Context, d *reviewDevice, _ string) (string, error) {

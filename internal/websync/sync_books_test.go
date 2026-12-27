@@ -180,6 +180,7 @@ type books struct {
 	seen    map[string]auditlog.Entry  // every entry there ever was
 	loan    map[string]json.RawMessage // an interest row, by its id and check
 	bulk    map[string][]string        // the payments of every bulk change, by its tag
+	bulkAt  map[string]time.Time       // when that tag was last given
 	server  map[string]bool            // the commands that count in the copy on the server
 	counts  map[string]map[string]bool
 	known   map[string]bool // contradictions that a person made on one device, not a sync
@@ -187,10 +188,12 @@ type books struct {
 	failed  map[string]int
 }
 
+const bulkInPart = "bulk change in part"
+
 func newBooks(t *testing.T, base *appstate.App, ds store.Dataset) *books {
 	b := &books{
 		t: t, base: base, start: effectOfHousehold(ds), effects: map[string]bookEffect{}, seen: map[string]auditlog.Entry{},
-		loan: map[string]json.RawMessage{}, bulk: map[string][]string{}, server: map[string]bool{}, counts: map[string]map[string]bool{},
+		loan: map[string]json.RawMessage{}, bulk: map[string][]string{}, bulkAt: map[string]time.Time{}, server: map[string]bool{}, counts: map[string]map[string]bool{},
 		known: map[string]bool{}, names: map[recordRef]map[string]bool{}, failed: map[string]int{},
 	}
 	b.read(ds)
@@ -367,7 +370,7 @@ func (b *books) contradictions(ds store.Dataset) map[string]bool {
 			}
 		}
 		if with > 0 && without > 0 {
-			out["bulk change in part: "+tag] = true
+			out[bulkInPart+": "+tag] = true
 		}
 	}
 	return out
@@ -500,7 +503,8 @@ func (b *books) check(ctx context.Context, d *reviewDevice, when string, ds stor
 	// Activity clears what is older than twelve months on each device by itself, so it does not say whether
 	// a command that old counts. It has to count either with everything it did or not at all.
 	b.settleOld(counts, open, &want, clock)
-	if forgotten := b.forgotten(open, clock); len(forgotten) > 0 {
+	forgotten := b.forgotten(open, clock)
+	if len(forgotten) > 0 {
 		// The money and the records of this household cannot be worked out. What belongs together still can.
 		b.t.Logf("%s on %s: older than Activity, and not to be checked: %v", when, d.devID, forgotten)
 		open, want = nil, effectOfHousehold(ds)
@@ -524,8 +528,11 @@ func (b *books) check(ctx context.Context, d *reviewDevice, when string, ds stor
 		}
 	}
 	for v := range b.contradictions(ds) {
-		if !b.known[v] {
-			kind, rest, _ := strings.Cut(v, ": ")
+		kind, rest, _ := strings.Cut(v, ": ")
+		// Nobody has the entry any more that says which payments an old bulk change was about.
+		unknown := kind == bulkInPart && clearedByAge(auditlog.Entry{At: b.bulkAt[rest]}, clock) &&
+			slices.ContainsFunc(forgotten, func(k recordRef) bool { return slices.Contains(b.bulk[rest], k[1]) })
+		if !b.known[v] && !unknown {
 			b.fail(kind, "%s on %s: %s", when, d.devID, rest)
 		}
 	}
