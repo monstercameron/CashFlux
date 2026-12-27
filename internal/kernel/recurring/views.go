@@ -370,6 +370,8 @@ type Detail struct {
 	// Since is the day of the first payment known in the last four years, and Lowest the lowest of them.
 	Since  time.Time
 	Lowest *money.Money
+	// Payments is how many transactions are joined to the item by link, booking or match.
+	Payments int
 	// GoalID is the goal that saves for it.
 	GoalID, Goal string
 }

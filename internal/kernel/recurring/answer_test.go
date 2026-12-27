@@ -341,8 +341,8 @@ func TestItem(t *testing.T) {
 	if len(gym.Past) != 2 || gym.Past[0].TransactionID == "" || *gym.Past[0].Paid != usd(-3140) || *gym.Past[0].Over != usd(140) || !gym.Past[0].PaidOn.Equal(day(3, 18)) || gym.Past[1].TransactionID != "gym1" || gym.Past[1].Over != nil || gym.Past[0].Matched || !gym.Past[1].Matched {
 		t.Errorf("paid: %+v", gym.Past)
 	}
-	if !gym.Since.Equal(day(2, 10)) || *gym.Lowest != usd(3000) {
-		t.Errorf("since %v, lowest %v", gym.Since, gym.Lowest)
+	if !gym.Since.Equal(day(2, 10)) || *gym.Lowest != usd(3000) || gym.Payments != 2 {
+		t.Errorf("since %v, lowest %v, payments %d", gym.Since, gym.Lowest, gym.Payments)
 	}
 	visa, err := api.Item(t.Context(), "card")
 	if err != nil || !visa.Minimum || visa.Bill == nil || !visa.Bill.Day.Equal(day(4, 5)) || visa.Bill.Way != PayTransfer || len(visa.Ahead) != 3 {
@@ -352,7 +352,7 @@ func TestItem(t *testing.T) {
 		return kernel.Create(tx, kernel.Goals, domain.Goal{ID: "save", Name: "For the tax", TargetAmount: usd(120001), CurrentAmount: usd(0), Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID, Custom: map[string]any{smoothing.GoalCustomKey: "tax"}})
 	})
 	tax, err := api.Item(t.Context(), "tax")
-	if err != nil || len(tax.Ahead) != 3 || !tax.Ahead[2].Day.Equal(time.Date(2028, 12, 31, 0, 0, 0, 0, time.UTC)) || len(tax.Past) != 0 || tax.Lowest != nil || tax.GoalID != "save" || tax.Goal != "For the tax" {
+	if err != nil || len(tax.Ahead) != 3 || !tax.Ahead[2].Day.Equal(time.Date(2028, 12, 31, 0, 0, 0, 0, time.UTC)) || len(tax.Past) != 0 || tax.Payments != 0 || tax.Lowest != nil || tax.GoalID != "save" || tax.Goal != "For the tax" {
 		t.Errorf("the tax: %+v, %v", tax, err)
 	}
 	late, err := api.Item(t.Context(), "old")

@@ -61,7 +61,9 @@ func (p *page) one(ctx context.Context, d recurring.Detail) h.Node {
 			}},
 		},
 		Attention: rx.Const(p.noticedOn(ctx, s, d)),
-		Actions:   []widgets.Action{{ID: "payments", Label: kit.Msg("web.recurring.do.transactions"), Href: transactionsOf(d)}},
+	}
+	if d.Payments > 0 {
+		o.Actions = append(o.Actions, widgets.Action{ID: "payments", Label: kit.Msg("web.recurring.do.transactions"), Href: transactionsOf(d)})
 	}
 	if s.CanEdit {
 		if d.Bill != nil && d.Bill.Way != "" && d.InUse() {
@@ -74,13 +76,9 @@ func (p *page) one(ctx context.Context, d recurring.Detail) h.Node {
 	return design.Record(ctx, o)
 }
 
-// transactionsOf is the list of everything that was paid to or by this name.
+// transactionsOf is the list of payments joined to this bill by link, booking or match.
 func transactionsOf(d recurring.Detail) string {
-	words := url.Values{design.SearchKey: {d.Name}, "months": {"all"}}
-	if d.AccountID != "" {
-		words.Set(accountKey, d.AccountID)
-	}
-	return "/transactions?" + words.Encode()
+	return "/transactions?" + url.Values{"bill": {d.ID}, "months": {"all"}}.Encode()
 }
 
 func (p *page) noticedOn(ctx context.Context, s sheet, d recurring.Detail) []design.Attention {

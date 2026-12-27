@@ -41,6 +41,7 @@ func (s service) Item(ctx context.Context, id string) (Detail, error) {
 		if err := b.around(&out); err != nil || item.Minimum {
 			return out, err
 		}
+		out.Payments = len(b.paymentsOf(id))
 		if out.Movable, err = b.movable(id); err != nil {
 			return out, err
 		}
