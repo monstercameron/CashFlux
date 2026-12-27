@@ -33,10 +33,11 @@ type sheet struct {
 func (p *page) maker(ctx context.Context) h.Node {
 	// The settings own the draft and the canvas follows it. Nothing is drawn while there is none.
 	draft := rx.NewEqual(studio.Draft{}, func(a, b studio.Draft) bool { return reflect.DeepEqual(a, b) })
+	empty := rx.New(false)
 	return design.Workbench(ctx, design.WorkbenchOpts{
 		List:        p.tileNames,
-		Canvas:      func(ctx context.Context) h.Node { return p.canvas(ctx, draft) },
-		Inspector:   func(ctx context.Context) h.Node { return p.inspector(ctx, draft) },
+		Canvas:      func(ctx context.Context) h.Node { return p.canvas(ctx, draft, empty) },
+		Inspector:   func(ctx context.Context) h.Node { return p.inspector(ctx, draft, empty) },
 		CanvasLabel: kit.Msg("web.studio.preview"), InspectorLabel: kit.Msg("web.studio.settings"),
 		Open: rx.Const(true), Back: kit.Msg("web.studio.back"), Close: p.close,
 	})
@@ -66,10 +67,18 @@ func (p *page) tileNames(ctx context.Context) h.Node {
 	}})
 }
 
+type canvasKey struct {
+	id    string
+	empty bool
+}
+
 // canvas is the tile as it would look now, and what it counts.
-func (p *page) canvas(ctx context.Context, draft *rx.Signal[studio.Draft]) h.Node {
-	return h.Key(func(t *rx.Track) string { return draft.Get(t).ID }, func(ctx context.Context, id string) h.Node {
-		if id == "" {
+func (p *page) canvas(ctx context.Context, draft *rx.Signal[studio.Draft], empty *rx.Signal[bool]) h.Node {
+	return h.Key(func(t *rx.Track) canvasKey { return canvasKey{id: draft.Get(t).ID, empty: empty.Get(t)} }, func(ctx context.Context, k canvasKey) h.Node {
+		if k.empty {
+			return h.Fragment()
+		}
+		if k.id == "" {
 			return design.Panel(ctx, widgets.PanelOpts{Body: func(ctx context.Context) h.Node { return widgets.Skeleton(ctx, widgets.SkeletonOpts{Lines: 6}) }})
 		}
 		rested := rx.NewEqual(draft.Peek(), func(a, b studio.Draft) bool { return reflect.DeepEqual(a, b) })
@@ -89,10 +98,15 @@ func (p *page) canvas(ctx context.Context, draft *rx.Signal[studio.Draft]) h.Nod
 }
 
 // inspector reads the tile that the address asks for and shows its settings.
-func (p *page) inspector(ctx context.Context, draft *rx.Signal[studio.Draft]) h.Node {
+func (p *page) inspector(ctx context.Context, draft *rx.Signal[studio.Draft], empty *rx.Signal[bool]) h.Node {
 	return h.Key(p.at, func(ctx context.Context, asked address) h.Node {
 		draft.Set(studio.Draft{})
-		data := design.Read(ctx, func(ctx context.Context) (sheet, error) { return p.sheet(ctx, asked) })
+		empty.Set(false)
+		data := design.Read(ctx, func(ctx context.Context) (sheet, error) {
+			s, err := p.sheet(ctx, asked)
+			empty.Set(err != nil || s.missing)
+			return s, err
+		})
 		return design.Load(ctx, design.LoadOpts[sheet]{Data: data, Lines: 8, View: func(ctx context.Context, now rx.Getter[sheet]) h.Node {
 			form := now(rx.Untracked())
 			if form.missing {

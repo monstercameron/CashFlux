@@ -95,3 +95,12 @@ func TestFailingSavesSaySo(t *testing.T) {
 		}
 	})
 }
+
+func TestMissingTileLeavesCanvasNotBusy(t *testing.T) {
+	s := open(t, page.Example(), "/studio?edit=no-such-tile")
+	s.WaitFor("the gone message", has(s, "This no longer exists"))
+	s.Flush()
+	if busy := s.QueryAll(`[aria-busy="true"]`); len(busy) != 0 {
+		t.Fatalf("missing tile left %d busy element(s) on the page", len(busy))
+	}
+}
