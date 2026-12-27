@@ -159,14 +159,8 @@ func (b records) list(r kernel.Reader) ([]Item, error) {
 			DebtID: debts[item.ID], Debt: accountNames[debts[item.ID]], Provider: item.Provider,
 			Paused: item.Paused, PostsItself: item.Autopost, PaidByBiller: item.Autopay, SetAside: item.Smooths(),
 			CancelledOn: item.CancelledOn, FormulaName: formulas[item.ID]}
-		if line.Waits, err = b.Waits(item); err != nil {
+		if err := b.wait(&line, item, accountNames); err != nil {
 			return nil, err
-		}
-		if line.Waits != "" {
-			line.NextDue = time.Time{}
-		}
-		if line.Waits == WaitsArchived {
-			line.DebtID, line.Debt = item.PaysAccountID, accountNames[item.PaysAccountID]
 		}
 		if budget, ok := pricecreep.BudgetFor(item, b.Accounts, categories, budgets); ok {
 			line.BudgetID, line.Budget = budget.ID, budget.Name
@@ -201,6 +195,20 @@ func (b records) list(r kernel.Reader) ([]Item, error) {
 		return cmp.Or(a.NextDue.Compare(b.NextDue), cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)))
 	})
 	return out, nil
+}
+
+// wait says on a line why its item waits, which has no due date then.
+func (b records) wait(line *Item, item domain.Recurring, accountNames map[string]string) (err error) {
+	if line.Waits, err = b.Waits(item); err != nil {
+		return err
+	}
+	if line.Waits != "" {
+		line.NextDue = time.Time{}
+	}
+	if line.Waits == WaitsArchived {
+		line.DebtID, line.Debt = item.PaysAccountID, accountNames[item.PaysAccountID]
+	}
+	return nil
 }
 
 // minimums describes the minimum payments of debts that no item pays, so that what goes out by month
