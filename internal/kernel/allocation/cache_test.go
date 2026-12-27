@@ -4,6 +4,7 @@ package allocation
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -33,6 +34,9 @@ func TestAllocationCacheDepsAndInvalidation(t *testing.T) {
 	kerneltest.Seed(t, f, kernel.Goals,
 		domain.Goal{ID: "g-trip", Name: "Trip", OwnerID: domain.GroupOwnerID, TargetAmount: u(3000_00), CurrentAmount: u(500_00)},
 	)
+	kerneltest.Seed(t, f, kernel.Recurring,
+		domain.Recurring{ID: "rec-card", Label: "Visa", AccountID: "chk", Amount: u(-50_00), Cadence: domain.CadenceMonthly, NextDue: time.Date(2026, 7, 20, 0, 0, 0, 0, time.UTC), Autopost: true},
+	)
 	kerneltest.Seed(t, f, kernel.Transactions,
 		domain.Transaction{ID: "in-4", AccountID: "chk", Date: time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC), Amount: u(4000_00), Cleared: true},
 		domain.Transaction{ID: "out-4", AccountID: "chk", Date: time.Date(2026, 4, 15, 0, 0, 0, 0, time.UTC), Amount: u(-1500_00), Cleared: true},
@@ -55,6 +59,9 @@ func TestAllocationCacheDepsAndInvalidation(t *testing.T) {
 	}
 	if len(calls) != 1 || calls[0].Name != "allocation.base" || calls[0].Hit || len(calls[0].Missing) != 0 {
 		t.Fatalf("unexpected miss calls: %+v", calls)
+	}
+	if !slices.Contains(calls[0].Read, kernel.History.Table()) {
+		t.Fatalf("allocation.base CheckCachedDeps did not exercise lazy History read (read=%v)", calls[0].Read)
 	}
 
 	// 2. Warm hit returns a detached copy.

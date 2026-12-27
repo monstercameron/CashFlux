@@ -4,6 +4,7 @@ package debt
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -32,6 +33,9 @@ func TestDebtCacheDepsAndInvalidation(t *testing.T) {
 	kerneltest.Seed(t, f, kernel.Transactions,
 		domain.Transaction{ID: "t1", AccountID: "card", Date: now.AddDate(0, -1, 0), Amount: u(-200_00), Cleared: true},
 	)
+	kerneltest.Seed(t, f, kernel.Recurring,
+		domain.Recurring{ID: "rec-card", Label: "Visa", AccountID: "chk", Amount: u(-100_00), Cadence: domain.CadenceMonthly, NextDue: time.Date(2026, 6, 15, 0, 0, 0, 0, time.UTC), Autopost: true},
+	)
 
 	// 1. CheckCachedDeps on cold miss for both debt.snapshot and debt.pageBase.
 	type pair struct {
@@ -48,17 +52,20 @@ func TestDebtCacheDepsAndInvalidation(t *testing.T) {
 	if len(calls) < 2 {
 		t.Fatalf("expected snapshot + pageBase calls, got %+v", calls)
 	}
-	seen := map[string]bool{}
+	seen := map[string]kernel.CheckedCall{}
 	for _, c := range calls {
-		seen[c.Name] = true
+		seen[c.Name] = c
 		if len(c.Missing) != 0 {
 			t.Fatalf("undeclared deps on %s: %v", c.Name, c.Missing)
 		}
 	}
 	for _, want := range []string{"debt.snapshot", "debt.pageBase"} {
-		if !seen[want] {
+		if _, ok := seen[want]; !ok {
 			t.Fatalf("missing CheckCachedDeps call for %s: %+v", want, calls)
 		}
+	}
+	if !slices.Contains(seen["debt.snapshot"].Read, kernel.History.Table()) {
+		t.Fatalf("debt.snapshot CheckCachedDeps did not exercise lazy History read (read=%v)", seen["debt.snapshot"].Read)
 	}
 
 	// 2. Warm hit returns detached copies.

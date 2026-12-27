@@ -4,6 +4,7 @@ package health
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -30,7 +31,10 @@ func TestHealthPageCacheDepsAndInvalidation(t *testing.T) {
 	)
 	kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: "food", Name: "Food", Kind: domain.KindExpense})
 	kerneltest.Seed(t, f, kernel.Budgets, domain.Budget{ID: "b-food", Name: "Food", CategoryID: "food", Period: domain.PeriodMonthly, Limit: u(400_00)})
-	kerneltest.Seed(t, f, kernel.Recurring, domain.Recurring{ID: "rent", Label: "Rent", AccountID: "chk", Amount: u(-1500_00), Cadence: domain.CadenceMonthly, NextDue: time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)})
+	kerneltest.Seed(t, f, kernel.Recurring,
+		domain.Recurring{ID: "rent", Label: "Rent", AccountID: "chk", Amount: u(-1500_00), Cadence: domain.CadenceMonthly, NextDue: time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)},
+		domain.Recurring{ID: "rec-card", Label: "Card", AccountID: "chk", Amount: u(-50_00), Cadence: domain.CadenceMonthly, NextDue: time.Date(2026, 6, 15, 0, 0, 0, 0, time.UTC), Autopost: true},
+	)
 	var txns []domain.Transaction
 	for m := -8; m <= 0; m++ {
 		day := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC).AddDate(0, m, 0)
@@ -50,6 +54,9 @@ func TestHealthPageCacheDepsAndInvalidation(t *testing.T) {
 	}
 	if len(calls) != 1 || calls[0].Name != "health.page" || calls[0].Hit || len(calls[0].Missing) != 0 {
 		t.Fatalf("unexpected miss calls: %+v", calls)
+	}
+	if !slices.Contains(calls[0].Read, kernel.History.Table()) {
+		t.Fatalf("health.page CheckCachedDeps did not exercise lazy History read (read=%v)", calls[0].Read)
 	}
 	// Warm hit returns an equal, detached copy.
 	second, calls, err := kernel.CheckCachedDeps(t.Context(), f.Kernel, func(r kernel.Reader) (Page, error) {
