@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-package workflows_test
+package syncengine_test
 
 import (
 	"context"
@@ -965,9 +965,13 @@ func TestSyncMergeModel(t *testing.T) {
 
 type modelPlainCipher struct{}
 
-func (modelPlainCipher) Ready() error                                     { return nil }
-func (modelPlainCipher) Encrypt(_ context.Context, p []byte) ([]byte, error) { return slices.Clone(p), nil }
-func (modelPlainCipher) Decrypt(_ context.Context, c []byte) ([]byte, error) { return slices.Clone(c), nil }
+func (modelPlainCipher) Ready() error { return nil }
+func (modelPlainCipher) Encrypt(_ context.Context, p []byte) ([]byte, error) {
+	return slices.Clone(p), nil
+}
+func (modelPlainCipher) Decrypt(_ context.Context, c []byte) ([]byte, error) {
+	return slices.Clone(c), nil
+}
 
 type modelTransport struct {
 	changes  []backendrpc.BlobChange
@@ -1118,7 +1122,9 @@ func (s *modelState) SaveCursor(c syncengine.WorkspaceCursor) error {
 	return nil
 }
 
-func (s *modelState) LoadOutbox() ([]syncengine.OutboxEntry, error) { return slices.Clone(s.outbox), nil }
+func (s *modelState) LoadOutbox() ([]syncengine.OutboxEntry, error) {
+	return slices.Clone(s.outbox), nil
+}
 func (s *modelState) SaveOutbox(entries []syncengine.OutboxEntry) error {
 	s.outbox = slices.Clone(entries)
 	return nil
