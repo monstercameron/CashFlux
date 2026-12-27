@@ -27,7 +27,7 @@ func BudgetFor(item domain.Recurring, accounts []domain.Account, categories []do
 	for _, b := range budgets {
 		tracked := b.TrackedCategoryIDs()
 		switch {
-		case b.IsSaving() || b.Scope != accounts[at].Scope || b.OwnerID != accounts[at].OwnerID:
+		case b.IsSaving() || b.TrackingOnly || b.Scope != accounts[at].Scope || b.OwnerID != accounts[at].OwnerID:
 		case slices.Contains(tracked, item.CategoryID):
 			exact = append(exact, b)
 		case categorytree.DescendantsOfAll(categories, tracked)[item.CategoryID]:

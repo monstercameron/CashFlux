@@ -21,7 +21,9 @@ func TestBudgetFor(t *testing.T) {
 	}
 	saving := budget("a-saving", "alice", "child")
 	saving.Direction = domain.DirectionSave
-	budgets := []domain.Budget{saving, budget("a-bob", "bob", "child"), budget("b-parent", "alice", "parent"), budget("c-child", "alice", "child")}
+	tracking := budget("a-tracking", "alice", "child")
+	tracking.TrackingOnly = true
+	budgets := []domain.Budget{saving, tracking, budget("a-bob", "bob", "child"), budget("b-parent", "alice", "parent"), budget("c-child", "alice", "child")}
 	for name, tc := range map[string]struct{ account, category, want string }{
 		"the exact category first": {"alice", "child", "c-child"},
 		"the category above":       {"alice", "parent", "b-parent"},
@@ -36,9 +38,13 @@ func TestBudgetFor(t *testing.T) {
 			t.Errorf("%s: %q, %v", name, got.ID, ok)
 		}
 	}
-	got, _ := BudgetFor(domain.Recurring{AccountID: "alice", CategoryID: "child"}, []domain.Account{account("alice")}, categories, budgets[:3])
+	got, _ := BudgetFor(domain.Recurring{AccountID: "alice", CategoryID: "child"}, []domain.Account{account("alice")}, categories, budgets[:4])
 	if got.ID != "b-parent" {
 		t.Errorf("without a budget of its own: %q", got.ID)
+	}
+	// A tracking-only budget alone must never be offered or raised.
+	if got, ok := BudgetFor(domain.Recurring{AccountID: "alice", CategoryID: "child"}, []domain.Account{account("alice")}, categories, []domain.Budget{tracking}); ok || got.ID != "" {
+		t.Errorf("tracking-only budget was chosen: %q, %v", got.ID, ok)
 	}
 }
 
