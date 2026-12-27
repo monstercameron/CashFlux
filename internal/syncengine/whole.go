@@ -147,6 +147,7 @@ func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.Record
 
 	adjLocal, adjServer, adjustedLists, takenBack := rollbackLosingCommandLists(localDS, serverDS, localInfo.coupled, serverInfo.coupled, choice, localTrans, serverTrans)
 	takenBack = append(takenBack, reapplyWinningStaleLists(stale, staleTrans, choice, &adjServer, &adjustedLists)...)
+	takenBack = append(takenBack, takenOffByBoth(identicalPairs, localTrans)...)
 	if len(localPending) == 0 {
 		takeOffRemoved(&adjLocal, adjServer, serverInfo.coupled, serverTrans, choice, PreferServer, &adjustedLists)
 		takeOffRemoved(&adjServer, adjLocal, localInfo.coupled, localTrans, choice, PreferLocal, &adjustedLists)

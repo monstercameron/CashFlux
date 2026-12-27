@@ -269,3 +269,22 @@ func TestAnAccountThatStaysDoesNotBringBackWhatWasUndone(t *testing.T) {
 		t.Errorf("Activity has %v and named as lost are %v", activityOf(got), dropped)
 	}
 }
+
+// Both devices undid the same payment of the rent, and the laptop then paid the rent anew. The mark that
+// the phone took off is the old one: the new payment keeps its own.
+func TestABillThatBothUndidAndOnePaidAgainIsMarkedAsPaid(t *testing.T) {
+	phone, laptop := paperPair(t)
+	phone.do("paid", "recurring.pay", paperDay, "", payRent(1200))
+	laptop.ds = phone.ds
+	waiting := phone.do("undo-here", "recurring.pay.undo", paperDay.Add(time.Hour), "paid", takeRentBack)
+	laptop.do("undo-there", "recurring.pay.undo", paperDay.Add(time.Hour), "paid", takeRentBack)
+	laptop.do("anew", "recurring.pay", paperDay.Add(2*time.Hour), "", payRent(1300))
+
+	got, dropped := phone.combine(laptop, waiting, paperDay, RecordKey{Table: transactionTable, ID: "rent-june"})
+	if want := map[string]int64{"rent-june": -1300}; !maps.Equal(amountsOf(got), want) || !strings.Contains(got.KV[bills.PaidKey], rentMark) {
+		t.Errorf("payments %v with the marks %s, want %v and its mark", amountsOf(got), got.KV[bills.PaidKey], want)
+	}
+	if len(dropped) != 0 {
+		t.Errorf("named as lost: %v", dropped)
+	}
+}

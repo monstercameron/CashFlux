@@ -578,3 +578,25 @@ func takeOffRemoved(
 		(*adjusted)[rk] = true
 	}
 }
+
+// takenOffByBoth returns, for takeBackFromBefore, what the same command took off the lists on both
+// devices. That is over and done on both. When one of them put the item on its list again, such as the
+// mark of a bill that was undone twice and paid once more, it is new and not something the other removed.
+func takenOffByBoth(pairs []identicalPair, trans map[string]map[RecordKey][2]string) (steps []map[RecordKey][2]string) {
+	for _, p := range pairs {
+		for rk, delta := range trans[p.local.ID] {
+			before, okB := parseJSONObject(delta[0])
+			after, okA := parseJSONObject(delta[1])
+			if !okB || !okA {
+				continue
+			}
+			for item := range before {
+				if _, stayed := after[item]; !stayed {
+					steps = append(steps, map[RecordKey][2]string{rk: {delta[1], delta[0]}})
+					break
+				}
+			}
+		}
+	}
+	return steps
+}
