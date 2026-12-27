@@ -7,6 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- Models of saving in several windows (a failed read is tried again quietly) and of undoing a transfer between currencies.
 - Tests with random but repeatable data for kept answers, Undo, loans, bills and retirement.
 - When no purchase fits money that came back, the drawer offers "Mark as money back", with Undo; several payments can be marked at once (#922).
 - Mark a payment that comes in as "Money back", so that it lowers spending in its category instead of counting as income (#922).
@@ -45,6 +46,7 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- A budget that is nearly used up by bills paid by transfer is no longer asked by itself to cover another one.
 - Plans for the year ahead start with the one that runs out first, and Events starts with what is going on now.
 - An account's details put a warning, such as an overdrawn account, above the buttons.
 - Home shows the forecast before "How this adds up" on a phone too, as on a computer.
@@ -94,6 +96,13 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Taxes refuses amounts that are too large and marks the field that is wrong; paying more on a loan refuses amounts below zero.
+- A price that went up is no longer offered to a budget that only tracks.
+- Before you change or delete a transfer, the preview also counts its other half when that is checked against a statement.
+- Proposals for goals share out the last cent, and the proof now says so.
+- The used part of a credit card is right when its limit is very small in the household's currency.
+- The forecast on Home and what is short on Allocate count overdrawn accounts.
+- The bar of a budget counts bills paid by transfer, so a budget that is over no longer shows a bar at 15 percent, and Home counts the same budgets as over.
 - Urgent alerts come first in the history of notifications when several arrived at the same moment.
 - A typed number with a space in the wrong place, such as "1,2 34", is refused instead of being read as another number.
 - Pages show the right days at once after the clock's time zone changes, for example when you travel.

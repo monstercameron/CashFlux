@@ -4,6 +4,14 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: proofs, and every money page in a browser
+
+Two agents came to the same budget from two sides. In the sample household two car payments go out as transfers, so
+Transportation is 5.14 dollars over its 1,300. Home left it out, and Budgets said "over" beside a bar at 15 percent. One
+rule in `budgeting` now decides for both. The check of the proofs looked at the step before each proved formula, where
+six faults of money were waiting: a proof of the forecast is no help when the money it starts from leaves out an
+overdrawn account.
+
 ## 2026-12-27: the order of a page, second pass
 
 All seven findings of the morning hold at 1280 and 360 pixels, in calm, troubled, empty and very large households. Six
