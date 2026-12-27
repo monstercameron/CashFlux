@@ -51,7 +51,7 @@ func (s service) Add(ctx context.Context, draft Draft) (kernel.Receipt, error) {
 		goal.CreatedAt, goal.LastReviewedAt = tx.Now(), tx.Now()
 		// The order it gets may differ when the same request comes again, and that is no conflict.
 		if err := kernel.Create(tx, kernel.Goals, goal, func(g *domain.Goal) {
-			g.CreatedAt, g.LastReviewedAt, g.FundingOrder = time.Time{}, time.Time{}, 0
+			g.CreatedAt, g.LastReviewedAt, g.FundingOrder, g.DebtStart = time.Time{}, time.Time{}, 0, nil
 		}); err != nil || again {
 			return err
 		}
@@ -223,6 +223,9 @@ func links(tx *kernel.Tx, problems *kernel.Problems, goal *domain.Goal, before d
 			}
 			if holdsAside(before) {
 				problems.Add("account", ProblemFreeFirst, goal.Name)
+			}
+			if goal.DebtStart, err = debtStart(tx, tx, account); err != nil {
+				return err
 			}
 		case !goalplan.Holds(account):
 			problems.Add("account", ProblemAccount, account.Name)

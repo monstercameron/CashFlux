@@ -128,7 +128,8 @@ func paying(goal domain.Goal, debt domain.Account, owed money.Money, transaction
 	if err != nil {
 		return goal, err
 	}
-	known := !goal.CreatedAt.IsZero()
+	hasStart := goal.DebtStart != nil
+	known := !goal.CreatedAt.IsZero() || hasStart
 	if !known && goal.TargetAmount.Amount < now {
 		for _, c := range written {
 			if c.AccountID == "" {
@@ -138,15 +139,25 @@ func paying(goal domain.Goal, debt domain.Account, owed money.Money, transaction
 		return goal, nil
 	}
 	first := dateutil.CalendarDayUTC(goal.CreatedAt)
+	if hasStart && !goal.DebtStart.At.IsZero() {
+		first = dateutil.CalendarDayUTC(goal.DebtStart.At)
+	}
 
 	// The payments after the day it began, the latest first, take what is owed back to that day.
-	var paid []domain.Transaction
+	var paid, sameDay []domain.Transaction
 	for i := range transactions {
 		if transactions[i].AccountID != debt.ID {
 			continue
 		}
-		if day := dateutil.CalendarDayUTC(transactions[i].Date); !day.After(today) && (!known || day.After(first)) {
+		day := dateutil.CalendarDayUTC(transactions[i].Date)
+		if day.After(today) {
+			continue
+		}
+		switch {
+		case !known || day.After(first):
 			paid = append(paid, transactions[i])
+		case hasStart && day.Equal(first):
+			sameDay = append(sameDay, transactions[i])
 		}
 	}
 	slices.SortStableFunc(paid, func(a, b domain.Transaction) int { return b.Date.Compare(a.Date) })
@@ -163,7 +174,7 @@ func paying(goal domain.Goal, debt domain.Account, owed money.Money, transaction
 			return goal, err
 		}
 	}
-	started, err := in(owed)
+	started, endOfFirst, err := startAndFirst(goal, owed, in)
 	if err != nil {
 		return goal, err
 	}
@@ -183,6 +194,13 @@ func paying(goal domain.Goal, debt domain.Account, owed money.Money, transaction
 		}
 		goal.Contributions = append(goal.Contributions, domain.GoalContribution{ID: PaidOff, At: first, Amount: money.New(so, code), Opening: true})
 	}
+	if hasStart && has(endOfFirst) != so {
+		var contribs []domain.GoalContribution
+		if contribs, so, err = sameDayContribs(sameDay, debt, owed, goal.DebtStart.Owed, first, code, so, has, in); err != nil {
+			return goal, err
+		}
+		goal.Contributions = append(goal.Contributions, contribs...)
+	}
 	for i := len(paid) - 1; i >= 0; i-- {
 		next := has(after[i])
 		if next != so {
@@ -192,6 +210,64 @@ func paying(goal domain.Goal, debt domain.Account, owed money.Money, transaction
 	}
 	goal.CurrentAmount = money.New(has(now), code)
 	return goal, nil
+}
+
+func startAndFirst(goal domain.Goal, owedAtFirst money.Money, in func(money.Money) (int64, error)) (started, endOfFirst int64, err error) {
+	endOfFirst, err = in(owedAtFirst)
+	if err != nil {
+		return 0, 0, err
+	}
+	if goal.DebtStart == nil {
+		return endOfFirst, endOfFirst, nil
+	}
+	started, err = in(goal.DebtStart.Owed)
+	return started, endOfFirst, err
+}
+
+func sameDayContribs(sameDay []domain.Transaction, debt domain.Account, endOwed, startOwed money.Money, first time.Time, code string, so int64, has func(int64) int64, in func(money.Money) (int64, error)) ([]domain.GoalContribution, int64, error) {
+	cur := endOwed
+	var matched []domain.Transaction
+	var after []int64
+	found := false
+	for i := len(sameDay) - 1; i >= 0; i-- {
+		afterVal, err := in(cur)
+		if err != nil {
+			return nil, so, err
+		}
+		comes, err := sameDay[i].Amount.Mul(debt.InflowSign())
+		if err == nil {
+			cur, err = cur.Add(comes)
+		}
+		if err != nil {
+			return nil, so, err
+		}
+		matched = append(matched, sameDay[i])
+		after = append(after, afterVal)
+		if cur.Currency == startOwed.Currency && max(cur.Amount, 0) == max(startOwed.Amount, 0) {
+			found = true
+			break
+		}
+	}
+	if found {
+		var out []domain.GoalContribution
+		for i := len(matched) - 1; i >= 0; i-- {
+			next := has(after[i])
+			if next != so {
+				out = append(out, domain.GoalContribution{ID: PaidOff + matched[i].ID, At: matched[i].Date, Amount: money.New(next-so, code)})
+			}
+			so = next
+		}
+		return out, so, nil
+	}
+	endVal, err := in(endOwed)
+	if err != nil {
+		return nil, so, err
+	}
+	next := has(endVal)
+	if next == so {
+		return nil, so, nil
+	}
+	return []domain.GoalContribution{{ID: PaidOff + first.Format(dateutil.Layout), At: first, Amount: money.New(next-so, code)}}, next, nil
 }
 
 // paidOff is what a goal has that pays off a debt: what is gone of the debt it began with, and not more

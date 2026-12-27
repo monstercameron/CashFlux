@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -42,6 +43,7 @@ func (s service) AnswerDebt(ctx context.Context, goalID, accountID string, yes b
 			}
 			if goal.AccountID == debt.ID {
 				goal.AccountID = ""
+				goal.DebtStart = nil
 			}
 			return goal, nil
 		}
@@ -56,6 +58,9 @@ func (s service) AnswerDebt(ctx context.Context, goalID, accountID string, yes b
 		}
 		goal = release(goal, tx)
 		goal.AccountID = debt.ID
+		if goal.DebtStart, err = debtStart(tx, tx, debt); err != nil {
+			return goal, err
+		}
 		goal.NotDebts = slices.DeleteFunc(slices.Clone(goal.NotDebts), func(id string) bool { return id == debt.ID })
 		return goal, nil
 	})
@@ -150,6 +155,27 @@ func keepsPaid(tx *kernel.Tx, goal domain.Goal) (domain.Goal, error) {
 	return goal, nil
 }
 
+// debtStart records what is owed on debt at the moment a goal begins paying it off,
+// so payments made afterwards count even on the same calendar day.
+func debtStart(r kernel.Reader, k today, debt domain.Account) (*domain.GoalDebtStart, error) {
+	txns, err := kernel.List(r, kernel.Transactions)
+	if err != nil {
+		return nil, err
+	}
+	bal, err := ledger.BalanceThrough(debt, txns, k.Today())
+	if err != nil {
+		return nil, err
+	}
+	owed, err := goalplan.Owed(debt, bal)
+	if err != nil {
+		return nil, err
+	}
+	if owed.IsNegative() {
+		owed = money.Zero(owed.Currency)
+	}
+	return &domain.GoalDebtStart{At: k.Today(), Owed: owed}, nil
+}
+
 // leaves writes down what a goal has that no longer pays off the debt it did. What was paid off is spent,
 // so none of it is in the account that it saves in from now on.
 func leaves(tx *kernel.Tx, goal, before domain.Goal) (domain.Goal, error) {
@@ -161,6 +187,7 @@ func leaves(tx *kernel.Tx, goal, before domain.Goal) (domain.Goal, error) {
 		return goal, err
 	}
 	amount, err := paidAmount(tx, tx, before)
+	goal.DebtStart = nil
 	return parted(goal, amount), err
 }
 

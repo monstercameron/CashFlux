@@ -1367,6 +1367,12 @@ type RecurringCover struct {
 	Custom            map[string]any `json:"custom,omitempty"` // user-defined "cover" custom fields (metadata on the standing rule)
 }
 
+// GoalDebtStart records the moment a debt-payoff goal was linked to its debt and what was owed then.
+type GoalDebtStart struct {
+	At   time.Time   `json:"at"`
+	Owed money.Money `json:"owed"`
+}
+
 // Goal is a target the household works toward. By default it is a savings
 // target (Kind financial: TargetAmount / CurrentAmount), but a goal need not be
 // financial — see GoalKind. Any goal, of any kind, may have to-dos linked to it
@@ -1459,6 +1465,10 @@ type Goal struct {
 	// NotDebts are accounts with a debt that the goal looks like and does not pay off. A person said so,
 	// and is not asked again. A goal whose AccountID is a debt does pay that one off (#734).
 	NotDebts []string `json:"notDebts,omitempty"`
+	// DebtStart records when this goal was linked to its debt and what was owed at that moment
+	// (in the debt's currency, never below zero), so payments made after that count even on the
+	// same calendar day. Nil on older goals, which fall back to walking transactions after CreatedAt.
+	DebtStart *GoalDebtStart `json:"debtStart,omitempty"`
 	// BudgetIDs are the budgets this goal is associated with (0..N) — the budget
 	// lines that feed it. Additive; JSON round-trips; no store migration.
 	BudgetIDs []string `json:"budgetIds,omitempty"`

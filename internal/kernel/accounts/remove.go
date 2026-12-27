@@ -121,6 +121,7 @@ func detachGoals(tx *kernel.Tx, accountID string) error {
 		}
 		if g.AccountID == accountID {
 			g.AccountID = ""
+			g.DebtStart = nil
 		}
 		g.AccountIDs = without(g.AccountIDs, accountID)
 		g.Allocations = slices.DeleteFunc(slices.Clone(g.Allocations), allocated)
