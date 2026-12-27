@@ -32,7 +32,11 @@
 // Pure Go, no platform dependencies, table-tested.
 package retirement
 
-import "github.com/monstercameron/CashFlux/internal/money"
+import (
+	"math"
+
+	"github.com/monstercameron/CashFlux/internal/money"
+)
 
 // MaxYears bounds every projection. A hundred and twenty years is past any human
 // horizon, and the bound is what stops a zero-withdrawal drawdown from looping
@@ -110,6 +114,58 @@ func (p path) inToday(nominal int64, years int) (int64, error) {
 		return 0, err
 	}
 	return factor.Of(nominal, money.RoundHalfAwayFromZero)
+}
+
+// inTodayUp converts a nominal amount `years` ahead into today's money rounded UP, so holding the
+// returned amount today never falls below nominal after `years` of inflation.
+func (p path) inTodayUp(nominal int64, years int) (int64, error) {
+	if years == 0 {
+		return nominal, nil
+	}
+	factor, err := p.prices.Pow(years)
+	if err != nil {
+		return 0, err
+	}
+	one, err := factor.Pow(0)
+	if err != nil {
+		return 0, err
+	}
+	if factor, err = one.Div(factor); err != nil {
+		return 0, err
+	}
+	return factor.Of(nominal, money.RoundCeiling)
+}
+
+// invGrow returns the smallest non-negative balance x whose grown balance after one year
+// (p.returns.Of(x, RoundHalfAwayFromZero)) is at least req: ceil((2*req - 1) / (2*returns)).
+func (p path) invGrow(req int64) (int64, error) {
+	if req <= 0 {
+		return 0, nil
+	}
+	half, err := money.NewRate(1, 2)
+	if err != nil {
+		return 0, err
+	}
+	invTwoR, err := half.Div(p.returns)
+	if err != nil {
+		return 0, err
+	}
+	if req <= math.MaxInt64/2 {
+		return invTwoR.Of(2*req-1, money.RoundCeiling)
+	}
+	two, err := money.NewRate(2, 1)
+	if err != nil {
+		return 0, err
+	}
+	negOne, err := money.NewRate(-1, 1)
+	if err != nil {
+		return 0, err
+	}
+	reqRate, err := money.NewRate(req, 1)
+	if err != nil {
+		return 0, err
+	}
+	return reqRate.Mul(two).Add(negOne).Mul(invTwoR).Of(1, money.RoundCeiling)
 }
 
 // Year is one year of a projection.
@@ -369,6 +425,82 @@ func YearsToFI(startMinor, annualContributionMinor, targetMinor int64, a Assumpt
 			return 0, false
 		}
 		if balance >= target {
+			return i, true
+		}
+	}
+	return 0, false
+}
+
+// BalanceToLast returns the smallest starting balance that pays every year of spending in full for
+// horizon years starting yearsUntil years from today under a, using the exact same annual rounding
+// as RunDrawdown. nominal is in the money of the day spending starts; today is nominal converted to
+// today's money rounded UP so that holding today covers nominal.
+//
+// formal/lean/CashFlux/GoalSharing.lean (minNestEgg_least) proves that RunDrawdown lasts all horizon
+// years at nominal and runs out early at nominal-1.
+func BalanceToLast(annualMinor int64, yearsUntil, horizon int, a Assumptions) (nominal, today int64, ok bool) {
+	rates, valid := a.path()
+	if !valid || annualMinor < 0 || yearsUntil < 0 || yearsUntil > MaxYears || horizon <= 0 || horizon > MaxYears {
+		return 0, 0, false
+	}
+	if annualMinor == 0 {
+		return 0, 0, true
+	}
+	var need int64
+	for i := horizon - 1; i >= 0; i-- {
+		want, err := rates.inYear(annualMinor, yearsUntil+i)
+		if err != nil {
+			return 0, 0, false
+		}
+		prev, err := rates.invGrow(need)
+		if err != nil {
+			return 0, 0, false
+		}
+		if need, err = money.Add(want, prev); err != nil {
+			return 0, 0, false
+		}
+	}
+	inToday, err := rates.inTodayUp(need, yearsUntil)
+	if err != nil {
+		return 0, 0, false
+	}
+	return need, inToday, true
+}
+
+// YearsToLast solves how many whole years of saving reach targetMinor in today's money and leave a
+// nominal balance that pays all horizon years of annualSpendingMinor if retirement starts in that
+// year. Checking BalanceToLast at the candidate year guarantees stopping in that year lasts even
+// across 1-cent inflation-rounding differences.
+func YearsToLast(startMinor, annualContributionMinor, annualSpendingMinor, targetMinor int64, horizon int, a Assumptions) (int, bool) {
+	rates, ok := a.path()
+	if !ok || annualSpendingMinor < 0 || targetMinor <= 0 || horizon <= 0 || horizon > MaxYears {
+		return 0, false
+	}
+	egg0, _, ok := BalanceToLast(annualSpendingMinor, 0, horizon, a)
+	if !ok {
+		return 0, false
+	}
+	if startMinor >= targetMinor && startMinor >= egg0 {
+		return 0, true
+	}
+	balance := startMinor
+	for i := 1; i <= MaxYears; i++ {
+		var err error
+		if balance, err = rates.save(balance, annualContributionMinor); err != nil {
+			return 0, false
+		}
+		target, err := rates.inYear(targetMinor, i)
+		if err != nil {
+			return 0, false
+		}
+		if balance < target {
+			continue
+		}
+		egg, _, ok := BalanceToLast(annualSpendingMinor, i, horizon, a)
+		if !ok {
+			return 0, false
+		}
+		if balance >= egg {
 			return i, true
 		}
 	}

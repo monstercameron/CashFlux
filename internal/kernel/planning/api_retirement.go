@@ -77,10 +77,12 @@ type Retirement struct {
 	// in today's money, starting with today. WorkEnds is the day of End among them.
 	Years    []DayAmount
 	WorkEnds time.Time
-	// Needed is Spent divided by NeededShare, in today's money. Reach says when the savings get there,
-	// and ReachYear the calendar year of ReachLater.
+	// Needed is the larger of Spent divided by NeededShare and the smallest amount that lasts Horizon
+	// years under Used.Return and Used.Inflation, in today's money. NeededBy says which of the two set
+	// it. Reach says when the savings get there, and ReachYear the calendar year of ReachLater.
 	Needed      *money.Money
 	NeededShare int
+	NeededBy    NeededBy
 	Reach       Reach
 	ReachYear   int
 	// Futures is in how many of 100 simulated futures the money lasts for Horizon years, rounded down,
@@ -113,6 +115,18 @@ type LowerReturn struct {
 	LastsYears int
 	Years      []DayAmount
 }
+
+// NeededBy says which rule set Retirement.Needed.
+type NeededBy string
+
+// The rules that can set Retirement.Needed.
+const (
+	// NeededByShare means Spent divided by NeededShare is at least what lasting Horizon years takes.
+	NeededByShare NeededBy = "share"
+	// NeededByHorizon means lasting Horizon years under Return and Inflation takes more than Spent
+	// divided by NeededShare.
+	NeededByHorizon NeededBy = "horizon"
+)
 
 // Reach says when the savings are enough to stop working.
 type Reach string

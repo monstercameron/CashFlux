@@ -5332,6 +5332,7 @@
 		"web.planning.basis.left": "Queda para gastar",
 		"web.planning.basis.months": "Conservado cada mes",
 		"web.planning.basis.need": "Lo que necesitas es el gasto de un año dividido entre {percent}. Es una regla orientativa de estudios sobre mercados pasados de EE. UU., no una promesa.",
+		"web.planning.basis.need.horizon": "Lo que necesitas es lo que alcanza para {years} años de gastos cuando los ahorros crecen un {percent} y los precios suben un {inflation} al año. Eso es más que la regla habitual de dividir el gasto de un año entre {share}.",
 		"web.planning.basis.need.title": "Lo que necesitas",
 		"web.planning.basis.pace.title": "Tu mes normal",
 		"web.planning.basis.return": "Los ahorros crecen un {percent} al año y los precios un {inflation}. Los años reales suben y bajan.",

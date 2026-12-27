@@ -109,6 +109,13 @@ func retirementBasis(ctx context.Context, value rx.Getter[planning.Retirement]) 
 		})),
 		told("basis.added.title", func(*rx.Track) string { return msg(ctx, "basis.added") }),
 		told("basis.need.title", with(func(v planning.Retirement) bool { return v.Needed != nil }, func(v planning.Retirement) string {
+			if v.NeededBy == planning.NeededByHorizon && v.Used.Return != nil && v.Used.Inflation != nil {
+				return msg(ctx, "basis.need.horizon",
+					i18n.Int("years", v.Horizon),
+					i18n.Str("percent", design.Percent(*v.Used.Return)),
+					i18n.Str("inflation", design.Percent(*v.Used.Inflation)),
+					i18n.Str("share", design.Percent(v.NeededShare)))
+			}
 			return msg(ctx, "basis.need", i18n.Str("percent", design.Percent(v.NeededShare)))
 		})),
 		told("basis.futures.title", with(func(v planning.Retirement) bool { return v.Futures != nil && v.Used.Return != nil }, func(v planning.Retirement) string {

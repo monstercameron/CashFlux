@@ -1278,10 +1278,10 @@ theorem wantsNat_map_ofNat (iNum iDen today until' horizon : Nat) :
 /-- **Exact `FIRENumber` at 4% SWR (`retirement.FIRENumber(spent, 4.0)`)** = `25 * spent`. -/
 def fireNumber4 (spent : Nat) : Nat := spent * 25
 
-/-- **Counterexample 1 (inflation above return)**: at 2% return and 5% inflation, $40,000/yr
-spending, retiring today (`until = 0`), horizon 40 years, `FIRENumber` ($1,000,000) is NOT enough
-to last 40 years — it runs out after 18 years — whereas `minNestEgg` lasts all 40 years and one
-cent less runs out at 39. -/
+/-- **Why branch (b) exists (inflation above return)**: at 2% return and 5% inflation, $40,000/yr
+spending, retiring today (`until = 0`), horizon 40 years, the 4% SWR rule (`FIRENumber` = $1,000,000)
+runs out after 19 years, whereas `minNestEgg` ($2,976,147.05) lasts all 40 years and one cent less
+runs out at 39. -/
 theorem fireNumber_fails_inflation_above_return :
     let w := wantsNat 105 100 4000000 0 40
     let egg := minNestEgg 102 100 w
@@ -1291,7 +1291,7 @@ theorem fireNumber_fails_inflation_above_return :
     (Retirement.spend (convert 102 100) ((egg - 1 : Nat) : Int) (w.map Int.ofNat)).years = 39 := by
   decide
 
-/-- **Counterexample 2 (0% return, 0% inflation)**: at 0% return and 0% inflation, $40,000/yr
+/-- **Why branch (b) exists (0% return, 0% inflation)**: at 0% return and 0% inflation, $40,000/yr
 spending, horizon 40 years, `FIRENumber` ($1,000,000) lasts only 25 years, whereas `minNestEgg` is
 $1,600,000 (40 × $40,000). -/
 theorem fireNumber_fails_zero_return :
@@ -1303,23 +1303,234 @@ theorem fireNumber_fails_zero_return :
     (Retirement.spend (convert 100 100) ((egg - 1 : Nat) : Int) (w.map Int.ofNat)).years = 39 := by
   decide
 
-/-- **Counterexample 3 (default 7% return, 3% inflation)**: even at CashFlux's default rates,
-`FIRENumber` ($1,000,000) is NOT the smallest balance that lasts 40 years — `minNestEgg` is
-strictly smaller ($836,911.08), so $900,000 already lasts all 40 years even though `Retirement.needed`
-says you have not reached what it takes. -/
-theorem fireNumber_overstates_default_rates :
-    let w := wantsNat 103 100 4000000 0 40
-    let egg := minNestEgg 107 100 w
-    egg < 90000000 ∧
-    90000000 < fireNumber4 4000000 ∧
-    (Retirement.spend (convert 107 100) (90000000 : Int) (w.map Int.ofNat)).years = 40 ∧
-    (Retirement.spend (convert 107 100) (egg : Int) (w.map Int.ofNat)).years = 40 ∧
-    (Retirement.spend (convert 107 100) ((egg - 1 : Nat) : Int) (w.map Int.ofNat)).years = 39 := by
-  decide
+/-- Exact model of `path.inTodayUp`: converts a nominal balance `years` ahead into today's money
+rounded UP (`money.RoundCeiling`), so that holding the result today covers `nominal`. -/
+def inTodayUpNat (iNum iDen nominal years : Nat) : Nat :=
+  if years = 0 then nominal
+  else (nominal * iDen ^ years + iNum ^ years - 1) / iNum ^ years
+
+/-- **Rounding up into today's money always covers the nominal amount after `years` of inflation.** -/
+theorem inTodayUpNat_covers (iNum iDen nominal years : Nat) (hn : 0 < iNum) (hd : 0 < iDen) :
+    nominal ≤ convNat (iNum ^ years) (iDen ^ years) (inTodayUpNat iNum iDen nominal years) := by
+  unfold inTodayUpNat
+  by_cases hz : years = 0
+  · subst hz
+    simp only [↓reduceIte, Nat.pow_zero]
+    rw [convNat_same 1 nominal (by decide)]
+    exact Nat.le_refl nominal
+  · rw [ite_eq_right hz]
+    have hpi : 0 < iNum ^ years := Nat.pow_pos hn
+    have hpd : 0 < iDen ^ years := Nat.pow_pos hd
+    have hceil : nominal * iDen ^ years ≤
+        ((nominal * iDen ^ years + iNum ^ years - 1) / iNum ^ years) * iNum ^ years := by
+      have hdm := Nat.div_add_mod (nominal * iDen ^ years + iNum ^ years - 1) (iNum ^ years)
+      have hml := Nat.mod_lt (nominal * iDen ^ years + iNum ^ years - 1) hpi
+      rw [Nat.mul_comm] at hdm
+      omega
+    obtain ⟨_, h2⟩ := roundNat_bounds
+      (((nominal * iDen ^ years + iNum ^ years - 1) / iNum ^ years) * iNum ^ years) (iDen ^ years) hpd
+    unfold convNat
+    have hqmul : 2 * iDen ^ years * roundNat
+        (((nominal * iDen ^ years + iNum ^ years - 1) / iNum ^ years) * iNum ^ years) (iDen ^ years) =
+        2 * (roundNat (((nominal * iDen ^ years + iNum ^ years - 1) / iNum ^ years) * iNum ^ years)
+          (iDen ^ years) * iDen ^ years) := by ac_rfl
+    rcases Nat.lt_or_ge (roundNat (((nominal * iDen ^ years + iNum ^ years - 1) / iNum ^ years) * iNum ^ years) (iDen ^ years)) nominal with hlt | hge
+    · have hle1 : roundNat (((nominal * iDen ^ years + iNum ^ years - 1) / iNum ^ years) * iNum ^ years) (iDen ^ years) + 1 ≤ nominal := by omega
+      have hprod := Nat.mul_le_mul_right (iDen ^ years) hle1
+      rw [Nat.add_mul, Nat.one_mul] at hprod
+      omega
+    · exact hge
+
+/-- Exact model of `Retirement.needed` (`internal/kernel/planning/retirement.go`):
+the larger of (a) `FIRENumber(spent, 4%)` and (b) `minNestEgg` for `horizon` years starting today.
+Returns `(target, decidedByHorizon)`. -/
+def neededTarget (rNum rDen iNum iDen spent horizon : Nat) : Nat × Bool :=
+  if spent = 0 then (0, false)
+  else
+    let fire := fireNumber4 spent
+    let lasts := minNestEgg rNum rDen (wantsNat iNum iDen spent 0 horizon)
+    if fire < lasts then (lasts, true) else (fire, false)
+
+/-- **Having `neededTarget` today always lasts all `horizon` years.** -/
+theorem neededTarget_lasts_today (rNum rDen iNum iDen spent horizon : Nat)
+    (hrn : 0 < rNum) (hrd : 0 < rDen) :
+    let w := wantsNat iNum iDen spent 0 horizon
+    (Retirement.spend (convert (rNum : Int) rDen) ((neededTarget rNum rDen iNum iDen spent horizon).1 : Int)
+      (w.map Int.ofNat)).years = horizon := by
+  dsimp only
+  have hwlen : (wantsNat iNum iDen spent 0 horizon).length = horizon := by simp [wantsNat]
+  have hge : minNestEgg rNum rDen (wantsNat iNum iDen spent 0 horizon) ≤
+      (neededTarget rNum rDen iNum iDen spent horizon).1 := by
+    unfold neededTarget
+    by_cases hz : spent = 0
+    · subst hz
+      simp only [↓reduceIte]
+      have hzero : ∀ l : List Nat, (∀ x ∈ l, x = 0) → minNestEgg rNum rDen l = 0 := by
+        intro l
+        induction l with
+        | nil => intro _; rfl
+        | cons a rest ih =>
+          intro hall
+          have ha : a = 0 := hall a List.mem_cons_self
+          have hr := ih (fun x hx => hall x (List.mem_cons_of_mem a hx))
+          simp [minNestEgg, ha, hr, invGrowNat]
+      have hwz : ∀ x ∈ wantsNat iNum iDen 0 0 horizon, x = 0 := by
+        intro x hx
+        unfold wantsNat at hx
+        obtain ⟨i, _, rfl⟩ := List.mem_map.mp hx
+        simp only [Nat.zero_mul]
+        unfold roundNat
+        by_cases hp : iDen ^ (0 + i) = 0
+        · rw [hp]
+        · exact Nat.div_eq_of_lt (by omega)
+      rw [hzero _ hwz]
+      exact Nat.le_refl 0
+    · rw [ite_eq_right hz]
+      dsimp only
+      split <;> omega
+  have hok := (spend_covers_all_iff rNum rDen hrn hrd (wantsNat iNum iDen spent 0 horizon) _).mpr hge
+  rwa [hwlen] at hok
+
+/-- Exact model of `retirement.YearsToLast`: searches `year = start .. start + fuel - 1` for the
+earliest year where `accumNominal` reaches BOTH `inYear target year` AND `minNestEgg` for `horizon`
+years starting at `year`. -/
+def yearsToLastLoop (rNum rDen iNum iDen spent horizon target : Nat) (added now : Int) :
+    Nat → Nat → Option Nat
+  | 0, _ => none
+  | fuel + 1, y =>
+    let bal := accumNominal (rNum : Int) rDen added now y
+    let targ := Retirement.inYear iNum iDen (target : Int) y
+    let egg := minNestEgg rNum rDen (wantsNat iNum iDen spent y horizon)
+    if targ ≤ bal ∧ (egg : Int) ≤ bal then some y
+    else yearsToLastLoop rNum rDen iNum iDen spent horizon target added now fuel (y + 1)
+
+def yearsToLast (rNum rDen iNum iDen spent horizon target : Nat) (added now : Int) : Option Nat :=
+  yearsToLastLoop rNum rDen iNum iDen spent horizon target added now 121 0
+
+private theorem accumNominal_nonneg (rNum rDen : Nat) (added now : Int)
+    (ha : 0 ≤ added) (hn : 0 ≤ now) (y : Nat) :
+    0 ≤ accumNominal (rNum : Int) rDen added now y := by
+  induction y with
+  | zero => exact hn
+  | succ k ih =>
+    simp only [accumNominal, Retirement.save]
+    have hbal : accumNominal (rNum : Int) rDen added now k =
+        ((accumNominal (rNum : Int) rDen added now k).toNat : Int) := by omega
+    rw [hbal, convert_nat_eq_roundNat]
+    omega
+
+/-- **Stopping in the year returned by `yearsToLast` ALWAYS reaches `target` in that year's money
+AND lasts all `horizon` years (`State == RetirementLasts`), and no earlier year satisfies both.** -/
+theorem yearsToLastLoop_sound (rNum rDen iNum iDen spent horizon target : Nat) (added now : Int)
+    (hrn : 0 < rNum) (hrd : 0 < rDen) (hadded : 0 ≤ added) (hnow : 0 ≤ now) (fuel : Nat) :
+    ∀ start k,
+      yearsToLastLoop rNum rDen iNum iDen spent horizon target added now fuel start = some k →
+      start ≤ k ∧ k < start + fuel ∧
+      Retirement.inYear iNum iDen (target : Int) k ≤ accumNominal (rNum : Int) rDen added now k ∧
+      (Retirement.spend (convert (rNum : Int) rDen)
+        (max (accumNominal (rNum : Int) rDen added now k) 0)
+        ((wantsNat iNum iDen spent k horizon).map Int.ofNat)).years = horizon ∧
+      (∀ j, start ≤ j → j < k →
+        accumNominal (rNum : Int) rDen added now j < Retirement.inYear iNum iDen (target : Int) j ∨
+        (Retirement.spend (convert (rNum : Int) rDen)
+          (max (accumNominal (rNum : Int) rDen added now j) 0)
+          ((wantsNat iNum iDen spent j horizon).map Int.ofNat)).years < horizon) := by
+  induction fuel with
+  | zero =>
+    intro start k h
+    simp [yearsToLastLoop] at h
+  | succ n ih =>
+    intro start k h
+    unfold yearsToLastLoop at h
+    dsimp only at h
+    split at h
+    · rename_i hok
+      simp only [Option.some.injEq] at h
+      subst h
+      have hnonneg : 0 ≤ accumNominal (rNum : Int) rDen added now start :=
+        accumNominal_nonneg rNum rDen added now hadded hnow start
+      have hmax : max (accumNominal (rNum : Int) rDen added now start) 0 =
+          ((accumNominal (rNum : Int) rDen added now start).toNat : Int) := by omega
+      have hwlen : (wantsNat iNum iDen spent start horizon).length = horizon := by simp [wantsNat]
+      have hlast : (Retirement.spend (convert (rNum : Int) rDen)
+          (max (accumNominal (rNum : Int) rDen added now start) 0)
+          ((wantsNat iNum iDen spent start horizon).map Int.ofNat)).years = horizon := by
+        rw [hmax]
+        have hgeEgg : minNestEgg rNum rDen (wantsNat iNum iDen spent start horizon) ≤
+            (accumNominal (rNum : Int) rDen added now start).toNat := by
+          have := hok.2
+          omega
+        have hok2 := (spend_covers_all_iff rNum rDen hrn hrd
+          (wantsNat iNum iDen spent start horizon)
+          (accumNominal (rNum : Int) rDen added now start).toNat).mpr hgeEgg
+        rwa [hwlen] at hok2
+      exact ⟨Nat.le_refl start, by omega, hok.1, hlast, fun j h1 h2 => by omega⟩
+    · rename_i hno
+      obtain ⟨hge, hlt, htarg, hlast, hearlier⟩ := ih (start + 1) k h
+      refine ⟨by omega, by omega, htarg, hlast, fun j h1 h2 => ?_⟩
+      by_cases hj : j = start
+      · subst hj
+        rcases Decidable.em (Retirement.inYear iNum iDen (target : Int) j ≤
+            accumNominal (rNum : Int) rDen added now j) with hok1 | hfail1
+        · right
+          have hnonneg : 0 ≤ accumNominal (rNum : Int) rDen added now j :=
+            accumNominal_nonneg rNum rDen added now hadded hnow j
+          have hshort : accumNominal (rNum : Int) rDen added now j <
+              (minNestEgg rNum rDen (wantsNat iNum iDen spent j horizon) : Int) := by omega
+          have hmax : max (accumNominal (rNum : Int) rDen added now j) 0 =
+              ((accumNominal (rNum : Int) rDen added now j).toNat : Int) := by omega
+          have hwlen : (wantsNat iNum iDen spent j horizon).length = horizon := by simp [wantsNat]
+          have hltNat : (accumNominal (rNum : Int) rDen added now j).toNat <
+              minNestEgg rNum rDen (wantsNat iNum iDen spent j horizon) := by omega
+          rw [hmax]
+          have hless := (minNestEgg_least rNum rDen hrn hrd (wantsNat iNum iDen spent j horizon)).2 _ hltNat
+          rwa [hwlen] at hless
+        · left; omega
+      · exact hearlier j (by omega) h2
+
+/-- **When `yearsToLast` returns `none`, no year in `0..120` both reaches `target` and lasts all
+`horizon` years.** -/
+theorem yearsToLastLoop_none (rNum rDen iNum iDen spent horizon target : Nat) (added now : Int)
+    (hrn : 0 < rNum) (hrd : 0 < rDen) (hadded : 0 ≤ added) (hnow : 0 ≤ now) (fuel : Nat) :
+    ∀ start,
+      yearsToLastLoop rNum rDen iNum iDen spent horizon target added now fuel start = none →
+      ∀ j, start ≤ j → j < start + fuel →
+        accumNominal (rNum : Int) rDen added now j < Retirement.inYear iNum iDen (target : Int) j ∨
+        (Retirement.spend (convert (rNum : Int) rDen)
+          (max (accumNominal (rNum : Int) rDen added now j) 0)
+          ((wantsNat iNum iDen spent j horizon).map Int.ofNat)).years < horizon := by
+  induction fuel with
+  | zero => intro _ _ j h1 h2; omega
+  | succ n ih =>
+    intro start h j h1 h2
+    unfold yearsToLastLoop at h
+    dsimp only at h
+    split at h
+    · simp at h
+    · rename_i hno
+      by_cases hj : j = start
+      · subst hj
+        rcases Decidable.em (Retirement.inYear iNum iDen (target : Int) j ≤
+            accumNominal (rNum : Int) rDen added now j) with hok1 | hfail1
+        · right
+          have hnonneg : 0 ≤ accumNominal (rNum : Int) rDen added now j :=
+            accumNominal_nonneg rNum rDen added now hadded hnow j
+          have hshort : accumNominal (rNum : Int) rDen added now j <
+              (minNestEgg rNum rDen (wantsNat iNum iDen spent j horizon) : Int) := by omega
+          have hmax : max (accumNominal (rNum : Int) rDen added now j) 0 =
+              ((accumNominal (rNum : Int) rDen added now j).toNat : Int) := by omega
+          have hwlen : (wantsNat iNum iDen spent j horizon).length = horizon := by simp [wantsNat]
+          have hltNat : (accumNominal (rNum : Int) rDen added now j).toNat <
+              minNestEgg rNum rDen (wantsNat iNum iDen spent j horizon) := by omega
+          rw [hmax]
+          have hless := (minNestEgg_least rNum rDen hrn hrd (wantsNat iNum iDen spent j horizon)).2 _ hltNat
+          rwa [hwlen] at hless
+        · left; omega
+      · exact ih (start + 1) h j (by omega) (by omega)
 
 /-- **Exact model of `Retirement.work` + `Retirement.after` + `Retirement.needed` + `round`**
 (`internal/kernel/planning/retirement.go` and `rounded.go`) for a complete single-run check.
-`reachKind`: `0 = now`, `1 = later`, `2 = never`. -/
+`reachKind`: `0 = now`, `1 = later`, `2 = never`. `neededByHorizon`: `false = share`, `true = horizon`. -/
 structure RetirementResult where
   endNominal : Int
   endReal : Int
@@ -1328,6 +1539,7 @@ structure RetirementResult where
   lastsYears : Nat
   depleted : Bool
   neededExact : Nat
+  neededByHorizon : Bool
   reachKind : Nat
   reachYearOffset : Nat
   step : Nat
@@ -1351,27 +1563,26 @@ def retirementModel (now added spent : Nat) (years : Nat)
   let startDraw : Int := max endNom 0
   let dd := Retirement.spend (convert rNum rDen) startDraw (w.map Int.ofNat)
   let depleted := dd.years < 40
-  let neededExact := if spent = 0 then 0 else fireNumber4 spent
+  let (neededExact, byHorizon) :=
+    if 0 < rNum then neededTarget rNum.toNat rDen iNum iDen spent 40 else (0, false)
   let (reachKind, reachOffset) :=
     if spent = 0 then (0, 0)
-    else if (neededExact : Int) ≤ (now : Int) then (0, 0)
-    else
-      match Retirement.reach
-          (fun y => accumNominal rNum rDen (added : Int) (now : Int) y)
-          (fun y => Retirement.inYear iNum iDen (neededExact : Int) y)
-          121 0 with
+    else if 0 < rNum then
+      match yearsToLast rNum.toNat rDen iNum iDen spent 40 neededExact (added : Int) (now : Int) with
       | some y => if y = 0 then (0, 0) else (1, y)
       | none => (2, 0)
+    else (2, 0)
   let step := stepForNat endReal unit
   let rEnd := toStepHalf endReal step
   let rNeed := toStepHalf (neededExact : Int) step
   let rThen := roundThen endNom (now : Int) addedTot step
   let egg := if 0 < rNum then minNestEgg rNum.toNat rDen w else 0
-  ⟨endNom, endReal, addedTot, growthNom, dd.years, depleted, neededExact,
+  ⟨endNom, endReal, addedTot, growthNom, dd.years, depleted, neededExact, byHorizon,
    reachKind, reachOffset, step, rEnd, rNeed, rThen, egg⟩
 
-/-- **In `retirementModel`, `Then` always ties out both before and after rounding, and `minEgg` is
-the exact smallest balance that lasts all 40 years (and one unit less runs out before 40).** -/
+/-- **In `retirementModel`, `Then` always ties out before and after rounding, `minEgg` is the exact
+smallest balance that lasts 40 years, `ReachNow` with retiring today implies `State == RetirementLasts`,
+and `ReachLater` implies stopping in `ReachYear` lasts all 40 years.** -/
 theorem retirementModel_sound (now added spent years : Nat) (retBps infBps : Int) (unit : Nat)
     (hret : -10000 < retBps) :
     let res := retirementModel now added spent years retBps infBps unit
@@ -1381,7 +1592,12 @@ theorem retirementModel_sound (now added spent years : Nat) (retBps infBps : Int
     (Retirement.spend (convert (10000 + retBps) 10000) (res.minEgg : Int) (w.map Int.ofNat)).years = 40 ∧
     (0 < res.minEgg →
       (Retirement.spend (convert (10000 + retBps) 10000) ((res.minEgg - 1 : Nat) : Int)
-        (w.map Int.ofNat)).years < 40) := by
+        (w.map Int.ofNat)).years < 40) ∧
+    (res.reachKind = 0 → years = 0 → res.lastsYears = 40 ∧ res.depleted = false) ∧
+    (res.reachKind = 1 →
+      (Retirement.spend (convert (10000 + retBps) 10000)
+        (max (accumNominal (10000 + retBps) 10000 (added : Int) (now : Int) res.reachYearOffset) 0)
+        ((wantsNat (10000 + infBps).toNat 10000 spent res.reachYearOffset 40).map Int.ofNat)).years = 40) := by
   unfold retirementModel
   dsimp only
   have hrpos : 0 < 10000 + retBps := by omega
@@ -1398,7 +1614,70 @@ theorem retirementModel_sound (now added spent years : Nat) (retBps infBps : Int
     (stepForNat (if years = 0 then (now : Int)
       else Retirement.inToday (10000 + infBps).toNat 10000
         (accumNominal (10000 + retBps) 10000 (added : Int) (now : Int) years) years) unit)).1
-  refine ⟨by omega, hrt, hlast, fun hpos => ?_⟩
-  exact hless (minNestEgg (10000 + retBps).toNat 10000 w - 1) (Nat.sub_lt hpos (by decide))
+  have hzeroLasts : ∀ (u : Nat) (bal : Nat),
+      (Retirement.spend (convert (10000 + retBps) 10000) (bal : Int)
+        ((wantsNat (10000 + infBps).toNat 10000 0 u 40).map Int.ofNat)).years = 40 := by
+    intro u bal
+    have hlen : (wantsNat (10000 + infBps).toNat 10000 0 u 40).length = 40 := by simp [wantsNat]
+    have hzero : ∀ l : List Nat, (∀ x ∈ l, x = 0) → minNestEgg (10000 + retBps).toNat 10000 l = 0 := by
+      intro l
+      induction l with
+      | nil => intro _; rfl
+      | cons a rest ih =>
+        intro hall
+        have ha : a = 0 := hall a List.mem_cons_self
+        have hr := ih (fun x hx => hall x (List.mem_cons_of_mem a hx))
+        simp [minNestEgg, ha, hr, invGrowNat]
+    have hwz : ∀ x ∈ wantsNat (10000 + infBps).toNat 10000 0 u 40, x = 0 := by
+      intro x hx
+      unfold wantsNat at hx
+      obtain ⟨i, _, rfl⟩ := List.mem_map.mp hx
+      simp only [Nat.zero_mul]
+      unfold roundNat
+      have hp : 0 < 10000 ^ (u + i) := Nat.pow_pos (by decide)
+      exact Nat.div_eq_of_lt (by omega)
+    have hge : minNestEgg (10000 + retBps).toNat 10000
+        (wantsNat (10000 + infBps).toNat 10000 0 u 40) ≤ bal := by
+      rw [hzero _ hwz]
+      exact Nat.zero_le bal
+    have hok := (spend_covers_all_iff (10000 + retBps).toNat 10000 hrnat (by decide)
+      (wantsNat (10000 + infBps).toNat 10000 0 u 40) bal).mpr hge
+    rwa [hcast, hlen] at hok
+  refine ⟨by omega, hrt, hlast, fun hpos => ?_, ?_, ?_⟩
+  · exact hless (minNestEgg (10000 + retBps).toNat 10000 w - 1) (Nat.sub_lt hpos (by decide))
+  · intro hkind hy
+    subst hy
+    have hmaxNow : max (accumNominal (10000 + retBps) 10000 (added : Int) (now : Int) 0) 0 = (now : Int) := by
+      simp [accumNominal]
+    by_cases hsp : spent = 0
+    · subst hsp
+      have h40 := hzeroLasts 0 now
+      rw [hmaxNow]
+      exact ⟨h40, by simp [h40]⟩
+    · simp only [hsp, ↓reduceIte, hrpos] at hkind
+      split at hkind
+      · rename_i k hyl
+        by_cases hk : k = 0
+        · subst hk
+          have hsound := (yearsToLastLoop_sound (10000 + retBps).toNat 10000 (10000 + infBps).toNat 10000
+            spent 40 _ (added : Int) (now : Int) hrnat (by decide) (by omega) (by omega) 121 0 0 hyl).2.2.2.1
+          rw [hcast] at hsound
+          exact ⟨hsound, by simp [hsound]⟩
+        · simp [hk] at hkind
+      · simp at hkind
+  · intro hkind
+    by_cases hsp : spent = 0
+    · simp [hsp] at hkind
+    · simp only [hsp, ↓reduceIte, hrpos] at hkind ⊢
+      split at hkind
+      · rename_i k hyl
+        by_cases hk : k = 0
+        · simp [hk] at hkind
+        · have hsound := (yearsToLastLoop_sound (10000 + retBps).toNat 10000 (10000 + infBps).toNat 10000
+            spent 40 _ (added : Int) (now : Int) hrnat (by decide) (by omega) (by omega) 121 0 k hyl).2.2.2.1
+          rw [hcast] at hsound
+          simp only [hk, ↓reduceIte]
+          exact hsound
+      · simp at hkind
 
 end CashFlux.GoalSharing

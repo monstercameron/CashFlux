@@ -550,6 +550,21 @@ func TestRetirementAnswers(t *testing.T) {
 			says(t, b.open(t, "/planning?view=retirement"), want)
 		})
 	}
+	t.Run("basis explains horizon rule when NeededByHorizon", func(t *testing.T) {
+		b := household(t)
+		b.retirement = func(v *planning.Retirement) {
+			r, inf := 200, 500
+			v.Horizon, v.NeededBy, v.Used.Return, v.Used.Inflation = 40, planning.NeededByHorizon, &r, &inf
+		}
+		says(t, b.open(t, "/planning?view=retirement&open=basis"),
+			"What you need is what lasts 40 years of spending when savings grow 2% and prices rise 5% a year. That is more than the usual rule of a year's spending divided by 4%.")
+	})
+	t.Run("basis explains share rule when NeededByShare", func(t *testing.T) {
+		b := household(t)
+		b.retirement = func(v *planning.Retirement) { v.NeededBy = planning.NeededByShare }
+		says(t, b.open(t, "/planning?view=retirement&open=basis"),
+			"What you need is a year's spending divided by 4%.")
+	})
 }
 
 func TestViewersOnlyLook(t *testing.T) {

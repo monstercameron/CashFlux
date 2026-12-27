@@ -273,12 +273,12 @@ def allocateVectors : List String :=
 
 /-! ### 3. `goal-sharing-retirement.tsv` -/
 
-/-- Kind 0 (23 fields): full `Retirement.work` + `Retirement.after` + `Retirement.needed` + `round`
+/-- Kind 0 (26 fields): full `Retirement.work` + `Retirement.after` + `Retirement.needed` + `round`
 + exact `minNestEgg`.
 Columns:
 0, curId (0=USD,2=JPY,3=KWD), now, added, spent, years, retBps, infBps,
 wantEndNom, wantEndReal, wantAddedTot, wantGrowthNom, wantLasts, wantDepleted,
-wantNeededExact, wantReachKind, wantReachOffset,
+wantNeededExact, wantNeededByHorizon, wantReachKind, wantReachOffset,
 wantStep, wantRoundedEnd, wantRoundedNeeded,
 wantThenTotal, wantThenNow, wantThenAdded, wantThenGrowth, wantMinEgg -/
 def retirementRow (curId now added spent years : Nat) (retBps infBps : Int) : String :=
@@ -289,7 +289,7 @@ def retirementRow (curId now added spent years : Nat) (retBps infBps : Int) : St
       toString retBps, toString infBps,
       toString r.endNominal, toString r.endReal, toString r.addedTotal, toString r.growthNominal,
       toString r.lastsYears, toString (bool01 r.depleted),
-      toString r.neededExact, toString r.reachKind, toString r.reachYearOffset,
+      toString r.neededExact, toString (bool01 r.neededByHorizon), toString r.reachKind, toString r.reachYearOffset,
       toString r.step, toString r.roundedEnd, toString r.roundedNeeded,
       toString r.thenRounded.total, toString r.thenRounded.now,
       toString r.thenRounded.added, toString r.thenRounded.growth,

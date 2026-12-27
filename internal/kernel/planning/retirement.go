@@ -400,8 +400,14 @@ func (o *Retirement) after(with assumed, end int64, years int, day func(int) tim
 }
 
 // needed says what it takes to stop working, and when that is there.
+//
+// Needed is the larger of (a) Spent divided by NeededShare and (b) the smallest balance in today's
+// money that lasts Horizon years starting today under Used.Return and Used.Inflation. Anchoring (b)
+// at today keeps Needed in today's money identical whatever calendar year work ends; Reach and
+// ReachYear use YearsToLast so stopping in ReachYear also lasts all Horizon years despite annual
+// inflation rounding.
 func (o *Retirement) needed(with assumed, now int64, amount func(int64) money.Money) error {
-	o.NeededShare, o.Reach = neededShare, ReachNow
+	o.NeededShare, o.NeededBy, o.Reach = neededShare, NeededByShare, ReachNow
 	if *with.spent == 0 {
 		none := amount(0)
 		o.Needed = &none
@@ -411,9 +417,16 @@ func (o *Retirement) needed(with assumed, now int64, amount func(int64) money.Mo
 	if !ok {
 		return money.ErrOverflow
 	}
+	_, lasts, ok := retirement.BalanceToLast(*with.spent, 0, horizon, with.growth)
+	if !ok {
+		return money.ErrOverflow
+	}
+	if lasts > target {
+		target, o.NeededBy = lasts, NeededByHorizon
+	}
 	needed := amount(target)
 	o.Needed = &needed
-	switch years, reached := retirement.YearsToFI(now, with.added, target, with.growth); {
+	switch years, reached := retirement.YearsToLast(now, with.added, *with.spent, target, horizon, with.growth); {
 	case !reached:
 		o.Reach = ReachNever
 	case years > 0:

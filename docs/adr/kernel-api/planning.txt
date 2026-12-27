@@ -20,6 +20,8 @@ const LineMissing
 const LinePrice
 const LineUsual
 const More
+const NeededByHorizon
+const NeededByShare
 const PlanDips
 const PlanLasts
 const PlanShort
@@ -227,6 +229,7 @@ Endmoney.Money
 LastsYearsint
 Years[]DayAmount
 }
+type NeededBy string
 type Once struct {
 ID, Namestring
 // Amount is above zero, and GoesOut says that it is spent.
@@ -394,10 +397,12 @@ LastsYears, Horizonint
 // in today's money, starting with today. WorkEnds is the day of End among them.
 Years[]DayAmount
 WorkEndstime.Time
-// Needed is Spent divided by NeededShare, in today's money. Reach says when the savings get there,
-// and ReachYear the calendar year of ReachLater.
+// Needed is the larger of Spent divided by NeededShare and the smallest amount that lasts Horizon
+// years under Used.Return and Used.Inflation, in today's money. NeededBy says which of the two set
+// it. Reach says when the savings get there, and ReachYear the calendar year of ReachLater.
 Needed*money.Money
 NeededShareint
+NeededByNeededBy
 ReachReach
 ReachYearint
 // Futures is in how many of 100 simulated futures the money lasts for Horizon years, rounded down,

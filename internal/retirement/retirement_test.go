@@ -304,4 +304,74 @@ func TestAmountsThatDoNotFitAreUnknown(t *testing.T) {
 	if n, ok := YearsToFI(1, 1, most, steep); ok {
 		t.Errorf("YearsToFI = %d", n)
 	}
+	if n, td, ok := BalanceToLast(most/2, 0, 5, Assumptions{ReturnPct: 0, InflationPct: 0}); ok {
+		t.Errorf("BalanceToLast overflowed = %d,%d", n, td)
+	}
+	if n, td, ok := BalanceToLast(1_000_000, 0, 40, Assumptions{ReturnPct: -90, InflationPct: 100}); ok {
+		t.Errorf("BalanceToLast extreme negative return = %d,%d", n, td)
+	}
+}
+
+func TestBalanceToLastAndYearsToLast(t *testing.T) {
+	cases := []struct {
+		name               string
+		annual             int64
+		yearsUntil         int
+		horizon            int
+		a                  Assumptions
+		wantNom, wantToday int64
+	}{
+		{"zero spending", 0, 0, 40, std, 0, 0},
+		{"default 7%/3% today", 4_000_000, 0, 40, std, 83_691_108, 83_691_108},
+		{"zero return and inflation", 4_000_000, 0, 40, Assumptions{}, 160_000_000, 160_000_000},
+		{"inflation above return today", 4_000_000, 0, 40, Assumptions{ReturnPct: 2, InflationPct: 5}, 297_614_705, 297_614_705},
+		{"inflation above return in 10 years rounds up", 4_000_000, 10, 40, Assumptions{ReturnPct: 2, InflationPct: 5}, 484_782_996, 297_614_707},
+		{"negative return", 2_500_000, 5, 40, Assumptions{ReturnPct: -2, InflationPct: 3}, 358_941_652, 309_626_223},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			nom, td, ok := BalanceToLast(tc.annual, tc.yearsUntil, tc.horizon, tc.a)
+			if !ok || nom != tc.wantNom || td != tc.wantToday {
+				t.Fatalf("BalanceToLast = (%d, %d, %v), want (%d, %d, true)", nom, td, ok, tc.wantNom, tc.wantToday)
+			}
+			okRun := RunDrawdown(Spending{BalanceMinor: nom, AnnualMinor: tc.annual, YearsUntil: tc.yearsUntil, HorizonYears: tc.horizon}, tc.a)
+			if !okRun.Known || okRun.Depleted || okRun.LastsYears != tc.horizon {
+				t.Fatalf("nominal %d did not last %d years: %+v", nom, tc.horizon, okRun)
+			}
+			if nom > 0 {
+				shortRun := RunDrawdown(Spending{BalanceMinor: nom - 1, AnnualMinor: tc.annual, YearsUntil: tc.yearsUntil, HorizonYears: tc.horizon}, tc.a)
+				if !shortRun.Known || !shortRun.Depleted || shortRun.LastsYears >= tc.horizon {
+					t.Fatalf("nominal-1 %d still lasted %d years: %+v", nom-1, tc.horizon, shortRun)
+				}
+			}
+		})
+	}
+	// Invalid inputs are refused.
+	if _, _, ok := BalanceToLast(-1, 0, 40, std); ok {
+		t.Error("negative annual accepted")
+	}
+	if _, _, ok := BalanceToLast(100, -1, 40, std); ok {
+		t.Error("negative yearsUntil accepted")
+	}
+	if _, _, ok := BalanceToLast(100, 0, 0, std); ok {
+		t.Error("zero horizon accepted")
+	}
+	if _, _, ok := BalanceToLast(100, 0, 40, Assumptions{ReturnPct: -100}); ok {
+		t.Error("-100% return accepted")
+	}
+	// Rounding-edge check: 1 cent/yr at 0% return, 10% inflation, 2-year horizon.
+	// At u=0, egg0 = 2 (wants [1, 1]). At u=5, wants = [2, 2], egg5 = 4, while inYear(2, 5) = 3.
+	// Starting with 3 and adding 0: balance stays 3. YearsToFI(3, 0, 2) returns 0, while with start=0,
+	// added=1 at year 3 balance=3 >= inYear(2, 3)=3 and egg3=[1,1]=2 -> lasts; at start=1, added=1
+	// YearsToLast guarantees stopping in the returned year always lasts.
+	aEdge := Assumptions{ReturnPct: 0, InflationPct: 10}
+	if y, ok := YearsToLast(0, 1, 1, 2, 2, aEdge); !ok {
+		t.Fatal("expected reachable")
+	} else {
+		bal := Project(0, 1, y, aEdge).FinalNominalMinor
+		dd := RunDrawdown(Spending{BalanceMinor: bal, AnnualMinor: 1, YearsUntil: y, HorizonYears: 2}, aEdge)
+		if !dd.Known || dd.Depleted || dd.LastsYears != 2 {
+			t.Fatalf("stopping at YearsToLast=%d (bal=%d) did not last: %+v", y, bal, dd)
+		}
+	}
 }

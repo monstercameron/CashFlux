@@ -35,12 +35,13 @@ func TestRetirement(t *testing.T) {
 	}{
 		"no year":     {try: nest(nil, some(usd(2000000))), state: RetirementNoYear},
 		"no spending": {try: nest(some(2036), nil), state: RetirementNoSpending, end: 20000000, years: 11},
-		// $200,000 pay for $20,000 a year for ten years.
-		"short":       {try: nest(some(2036), some(usd(2000000))), state: RetirementShort, end: 20000000, lasts: 10, years: 21, needs: 50000000, reach: ReachLater, in: 2066},
-		"lasts":       {try: nest(some(2036), some(usd(500000))), state: RetirementLasts, end: 20000000, lasts: 40, years: 51, needs: 12500000, reach: ReachLater, in: 2029},
-		"today":       {try: nest(some(2026), some(usd(250000))), state: RetirementLasts, end: 10000000, lasts: 40, years: 41, needs: 6300000, reach: ReachNow},
+		// At 0% return and 0% inflation, lasting 40 years takes 40x annual spending (more than 4% SWR's 25x).
+		// $200,000 pay for $20,000 a year for ten years; lasting 40 years takes $800,000 (70 more years at $10k/yr -> 2096).
+		"short":       {try: nest(some(2036), some(usd(2000000))), state: RetirementShort, end: 20000000, lasts: 10, years: 21, needs: 80000000, reach: ReachLater, in: 2096},
+		"lasts":       {try: nest(some(2036), some(usd(500000))), state: RetirementLasts, end: 20000000, lasts: 40, years: 51, needs: 20000000, reach: ReachLater, in: 2036},
+		"today":       {try: nest(some(2026), some(usd(250000))), state: RetirementLasts, end: 10000000, lasts: 40, years: 41, needs: 10000000, reach: ReachNow},
 		"for nothing": {try: nest(some(2026), some(usd(0))), state: RetirementLasts, end: 10000000, lasts: 40, years: 41, reach: ReachNow},
-		"never":       {try: Assumptions{Year: some(2027), Spent: some(usd(2000000)), Return: some(0), Inflation: some(0)}, state: RetirementShort, end: 10000000, lasts: 5, years: 7, needs: 50000000, reach: ReachNever},
+		"never":       {try: Assumptions{Year: some(2027), Spent: some(usd(2000000)), Return: some(0), Inflation: some(0)}, state: RetirementShort, end: 10000000, lasts: 5, years: 7, needs: 80000000, reach: ReachNever},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := must(api.Retirement(t.Context(), &c.try))(t)

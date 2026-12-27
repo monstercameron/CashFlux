@@ -160,5 +160,6 @@ var laterCopy = map[string]string{
 	"web.planning.basis.added":         "What you add stays the same each year. What you spend rises with prices.",
 	"web.planning.basis.need.title":    "What you need",
 	"web.planning.basis.need":          "What you need is a year's spending divided by {percent}. That is a rule of thumb from studies of past US markets, not a promise.",
+	"web.planning.basis.need.horizon":  "What you need is what lasts {years} years of spending when savings grow {percent} and prices rise {inflation} a year. That is more than the usual rule of a year's spending divided by {share}.",
 	"web.planning.basis.futures.title": "Simulated futures",
 }
