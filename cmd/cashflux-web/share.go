@@ -331,7 +331,12 @@ func awaitValue(ctx context.Context, promise js.Value) (js.Value, error) {
 	}
 	done := make(chan js.Value, 1)
 	fail := make(chan error, 1)
-	ok := js.FuncOf(func(_ js.Value, args []js.Value) any {
+	// The browser calls one of them once, also when nobody waits any more because a person has left the
+	// page. Releasing them earlier writes "call to released function" to the console.
+	var ok, bad js.Func
+	release := func() { ok.Release(); bad.Release() }
+	ok = js.FuncOf(func(_ js.Value, args []js.Value) any {
+		defer release()
 		if len(args) > 0 {
 			done <- args[0]
 		} else {
@@ -339,7 +344,8 @@ func awaitValue(ctx context.Context, promise js.Value) (js.Value, error) {
 		}
 		return nil
 	})
-	bad := js.FuncOf(func(_ js.Value, args []js.Value) any {
+	bad = js.FuncOf(func(_ js.Value, args []js.Value) any {
+		defer release()
 		msg := "storage request failed"
 		if len(args) > 0 && args[0].Truthy() {
 			if text := args[0].Get("message"); text.Type() == js.TypeString && text.String() != "" {
@@ -349,8 +355,6 @@ func awaitValue(ctx context.Context, promise js.Value) (js.Value, error) {
 		fail <- errors.New(msg)
 		return nil
 	})
-	defer ok.Release()
-	defer bad.Release()
 	promise.Call("then", ok, bad)
 	select {
 	case v := <-done:

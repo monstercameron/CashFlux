@@ -5,10 +5,12 @@
 package browserdisk
 
 import (
+	"context"
 	"regexp"
 	"strings"
 	"syscall/js"
 	"testing"
+	"time"
 )
 
 func setGlobal(t *testing.T, name string, value js.Value) {
@@ -111,5 +113,26 @@ func TestWasErased(t *testing.T) {
 	setGlobal(t, "localStorage", js.Undefined())
 	if WasErased() {
 		t.Error("WasErased() = true without localStorage, want false")
+	}
+}
+
+// The browser can take longer to delete the shared files than leaving waits. Its answer then finds a
+// handler that is still there.
+func TestDeletingSharedFilesAnswersLate(t *testing.T) {
+	console, said := js.Global().Get("console"), ""
+	before := console.Get("error")
+	listen := js.FuncOf(func(_ js.Value, args []js.Value) any { said += args[0].String(); return nil })
+	defer listen.Release()
+	console.Set("error", listen)
+	defer console.Set("error", before)
+	caches := js.Global().Call("eval", "(() => { let end; return { delete: () => new Promise((yes) => { end = yes }), end: () => end(true) } })()")
+	setGlobal(t, "caches", caches)
+	ctx, leave := context.WithCancel(t.Context())
+	leave()
+	deleteShareCache(ctx)
+	caches.Call("end")
+	time.Sleep(20 * time.Millisecond)
+	if said != "" {
+		t.Errorf("the console says %q", said)
 	}
 }

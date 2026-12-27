@@ -60,17 +60,8 @@ func deleteShareCache(ctx context.Context) {
 	if !caches.Truthy() || caches.Get("delete").Type() != js.TypeFunction {
 		return
 	}
-	done := make(chan struct{}, 1)
-	cb := js.FuncOf(func(js.Value, []js.Value) any {
-		done <- struct{}{}
-		return nil
-	})
-	defer cb.Release()
-	caches.Call("delete", "cashflux-web-share").Call("then", cb, cb)
-	select {
-	case <-done:
-	case <-ctx.Done():
-	}
+	// Leaving goes on whether or not the browser could delete them: erase-device.html does so again.
+	_, _ = await(ctx, caches.Call("delete", "cashflux-web-share"))
 }
 
 func markErasePending() (ticket string, err error) {
