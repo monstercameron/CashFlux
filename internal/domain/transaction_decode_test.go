@@ -126,3 +126,34 @@ func TestDecodeTransactionRandomAndEdgeCases(t *testing.T) {
 		assertDecodeParity(t, fmt.Sprintf("rnd-%d", i), raw)
 	}
 }
+
+// TestDecodeReadsTextTheFastWay compares texts of every kind with encoding/json, whole and broken, and checks
+// that those people really write do not need it. It takes about ten times as long, and one payment with an
+// ampersand or an accent was enough.
+func TestDecodeReadsTextTheFastWay(t *testing.T) {
+	common := []string{"Coffee & snacks", "Café Müller", "Peluquería Ñandú", "“Quoted” — with a dash", "寿司 🍣", "back\\slash \"q\" / tab\t line\n", "<b>", ""}
+	for _, text := range common {
+		raw, err := json.Marshal(Transaction{ID: "t", Payee: text, Desc: text, Note: text, Tags: []string{text}, Filing: FiledByApp, Amount: money.New(-5, "USD")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertDecodeParity(t, text, raw)
+		var got Transaction
+		if !fastDecodeTransaction(raw, &got) || got.Payee != text || got.Tags[0] != text || got.Filing != FiledByApp {
+			t.Errorf("%q was not read the fast way, or as %+v", text, got)
+		}
+	}
+	for _, text := range []string{`\ud83c\udf63`, `\uD83C\uDF63 x`, `\ud83c`, `\udf63\ud83c`, `\ud83c\u0041`, `\ud83cx`, `\u12`, `\u12G4`, `\x41`, `\`, `\u0000`, `a\/b\b\f\n\r\t`, "\x01", "\xff\xfe", "ok \xc3", `\u00e9` + "\xc3", "\u2028"} {
+		assertDecodeParity(t, text, []byte(`{"id":"t","desc":"`+text+`","payee":"after"}`))
+		assertDecodeParity(t, "name "+text, []byte(`{"id":"t","`+text+`":1}`))
+	}
+	pieces := []string{"a", "é", "🍣", `\u0026`, `\u00e9`, `\ud83c\udf63`, `\"`, `\\`, `\n`, `\ud83c`, "\xff", `\q`, " "}
+	random := rand.New(rand.NewPCG(3, 9))
+	for range 3000 {
+		text := ""
+		for range random.IntN(7) {
+			text += pieces[random.IntN(len(pieces))]
+		}
+		assertDecodeParity(t, text, []byte(`{"id":"t","desc":"`+text+`","tags":["`+text+`"]}`))
+	}
+}

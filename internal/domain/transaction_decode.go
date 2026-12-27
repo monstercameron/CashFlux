@@ -5,12 +5,14 @@ package domain
 import (
 	"strconv"
 	"time"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // fastDecodeTransaction decodes standard Transaction JSON without reflection.
-// It returns false on any unknown field, escape sequence, non-standard token,
+// It returns false on any unknown field, damaged text, non-standard token,
 // or syntax error so the caller falls back to encoding/json with identical
 // semantics for every edge case, legacy key, and error message.
 func fastDecodeTransaction(data []byte, dst *Transaction) bool {
@@ -32,7 +34,7 @@ func fastDecodeTransaction(data []byte, dst *Transaction) bool {
 	}
 	for {
 		p.ws()
-		key, ok := p.str()
+		key, ok := p.key()
 		if !ok {
 			return false
 		}
@@ -62,8 +64,8 @@ func fastDecodeTransaction(data []byte, dst *Transaction) bool {
 	return true
 }
 
-func applyTxnField(p *jsonScanner, out *Transaction, key string) bool {
-	switch key {
+func applyTxnField(p *jsonScanner, out *Transaction, key []byte) bool {
+	switch string(key) {
 	case "id":
 		return p.readStr(&out.ID)
 	case "accountId":
@@ -119,6 +121,13 @@ func applyTxnField(p *jsonScanner, out *Transaction, key string) bool {
 		return p.readStr(&out.BillAccountID)
 	case "subscriptionName":
 		return p.readStr(&out.SubscriptionName)
+	case "filing":
+		var s string
+		if !p.readStr(&s) {
+			return false
+		}
+		out.Filing = Filing(s)
+		return true
 	case "moneyBack":
 		return p.readBool(&out.MoneyBack)
 	default:
@@ -158,25 +167,129 @@ func (p *jsonScanner) takeNull() bool {
 	return false
 }
 
-// str scans a JSON string without escapes or control bytes.
+// key scans the name of a field, which has no escapes. It is only good until the next one is scanned.
+func (p *jsonScanner) key() ([]byte, bool) {
+	if !p.take('"') {
+		return nil, false
+	}
+	start := p.i
+	for ; p.i < len(p.b); p.i++ {
+		switch c := p.b[p.i]; {
+		case c == '"':
+			p.i++
+			return p.b[start : p.i-1], true
+		case c == '\\' || c < 0x20 || c >= 0x80:
+			return nil, false
+		}
+	}
+	return nil, false
+}
+
+// str scans a JSON string. Most have neither escapes nor letters outside ASCII.
 func (p *jsonScanner) str() (string, bool) {
 	if !p.take('"') {
 		return "", false
 	}
-	start := p.i
-	for p.i < len(p.b) {
-		c := p.b[p.i]
-		if c == '"' {
-			s := string(p.b[start:p.i])
+	start, plain := p.i, true
+	for ; p.i < len(p.b); p.i++ {
+		switch c := p.b[p.i]; {
+		case c == '"':
 			p.i++
-			return s, true
-		}
-		if c == '\\' || c < 0x20 || c >= 0x80 {
+			text := p.b[start : p.i-1]
+			if !plain && !utf8.Valid(text) {
+				return "", false
+			}
+			return string(text), true
+		case c == '\\':
+			return p.escaped(start)
+		case c < 0x20:
 			return "", false
+		case c >= 0x80:
+			plain = false
 		}
-		p.i++
 	}
 	return "", false
+}
+
+// escaped goes on with a string at its first escape. Go writes an ampersand as one, so they are common.
+func (p *jsonScanner) escaped(start int) (string, bool) {
+	out := append(make([]byte, 0, 64), p.b[start:p.i]...)
+	for p.i < len(p.b) {
+		c := p.b[p.i]
+		p.i++
+		switch {
+		case c == '"':
+			return string(out), utf8.Valid(out)
+		case c < 0x20:
+			return "", false
+		case c != '\\':
+			out = append(out, c)
+			continue
+		}
+		if p.i == len(p.b) {
+			return "", false
+		}
+		c = p.b[p.i]
+		p.i++
+		switch c {
+		case '"', '\\', '/':
+			out = append(out, c)
+		case 'b':
+			out = append(out, '\b')
+		case 'f':
+			out = append(out, '\f')
+		case 'n':
+			out = append(out, '\n')
+		case 'r':
+			out = append(out, '\r')
+		case 't':
+			out = append(out, '\t')
+		case 'u':
+			letter, ok := p.unicode()
+			if !ok {
+				return "", false
+			}
+			out = utf8.AppendRune(out, letter)
+		default:
+			return "", false
+		}
+	}
+	return "", false
+}
+
+// unicode reads the digits after a \u, and the second half of a letter that is written as two.
+func (p *jsonScanner) unicode() (rune, bool) {
+	first, ok := p.hex()
+	if !ok || !utf16.IsSurrogate(first) {
+		return first, ok
+	}
+	if !p.take('\\') || !p.take('u') {
+		return 0, false
+	}
+	second, ok := p.hex()
+	letter := utf16.DecodeRune(first, second)
+	return letter, ok && letter != utf8.RuneError
+}
+
+func (p *jsonScanner) hex() (rune, bool) {
+	if p.i+4 > len(p.b) {
+		return 0, false
+	}
+	var out rune
+	for _, c := range p.b[p.i : p.i+4] {
+		switch {
+		case c >= '0' && c <= '9':
+			out = out<<4 | rune(c-'0')
+		case c >= 'a' && c <= 'f':
+			out = out<<4 | rune(c-'a'+10)
+		case c >= 'A' && c <= 'F':
+			out = out<<4 | rune(c-'A'+10)
+		default:
+			return 0, false
+		}
+	}
+	p.i += 4
+	return out, true
 }
 
 func (p *jsonScanner) readStr(dst *string) bool {
@@ -316,7 +429,7 @@ func (p *jsonScanner) readMoney(dst *money.Money) bool {
 	}
 	for {
 		p.ws()
-		key, ok := p.str()
+		key, ok := p.key()
 		if !ok {
 			return false
 		}
@@ -325,7 +438,7 @@ func (p *jsonScanner) readMoney(dst *money.Money) bool {
 			return false
 		}
 		p.ws()
-		switch key {
+		switch string(key) {
 		case "Amount":
 			if !p.readInt64(&dst.Amount) {
 				return false
@@ -402,7 +515,7 @@ func (p *jsonScanner) readSplits(dst *[]CategorySplit) bool {
 		if !p.take('}') {
 			for {
 				p.ws()
-				key, ok := p.str()
+				key, ok := p.key()
 				if !ok {
 					return false
 				}
@@ -411,7 +524,7 @@ func (p *jsonScanner) readSplits(dst *[]CategorySplit) bool {
 					return false
 				}
 				p.ws()
-				switch key {
+				switch string(key) {
 				case "categoryId":
 					if !p.readStr(&sp.CategoryID) {
 						return false
