@@ -39,7 +39,10 @@ var transactionsProblemKeys = Catalog{
 	"transactions.problem.templateTransfer": "A transfer cannot be saved as a template.",
 	"transactions.problem.viewName":         "Give the view a name.",
 	"transactions.problem.nothingChosen":    "Choose at least one transaction.",
+	"transactions.problem.moneyBackIncome":  "This cannot be undone, because money back would end up in a category for income. Change the category of that payment, or what the category is for, first.",
 	"transactions.notice.skipped":           "The category of %d did not change, because the new one does not fit.",
+	"transactions.notice.moneyBack":         "Money back cannot be income, so one payment needs another category.",
+	"transactions.notice.moneyBacks":        "Money back cannot be income, so %d payments need another category.",
 }
 
 func init() {

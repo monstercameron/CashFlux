@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/learntally"
+	"github.com/monstercameron/CashFlux/internal/moneyback"
 	"github.com/monstercameron/CashFlux/internal/rules"
 	"github.com/monstercameron/CashFlux/internal/savedtxnview"
 	"github.com/monstercameron/CashFlux/internal/txntemplate"
@@ -64,9 +65,9 @@ var places = []place{
 }
 
 // followers move along with a merge and lose the id when its category is deleted, and nobody has to
-// be told: what the app has learned about payees, the filter that was last open, and imports with
-// what they need to be taken back.
-var followers = []place{learned{}, value{"", kernel.Values, filterKey, nil}, imports{}}
+// be told: what the app has learned about payees, the filter that was last open, imports with what they need
+// to be taken back, and the categories that money back gets again without its mark.
+var followers = []place{learned{}, value{"", kernel.Values, filterKey, nil}, imports{}, takenOff{}}
 
 func (b *books) resolve(idOrName string) string {
 	if b.exists(idOrName) {
@@ -387,6 +388,38 @@ func (imports) moves(b *books, from, to string) ([]write, error) {
 				return nil, err
 			}
 			out = append(out, writes...)
+		}
+	}
+	return out, nil
+}
+
+// takenOff are the income categories that payments had before they were marked as money back.
+type takenOff struct{}
+
+func (takenOff) uses(*books, func([]string, Use)) error { return nil }
+
+func (takenOff) moves(b *books, from, to string) ([]write, error) {
+	var out []write
+	for _, t := range b.transactions {
+		if !t.IsMoneyBack() {
+			continue
+		}
+		key := moneyback.Key(t.ID)
+		raw, _, err := kernel.Value(b.r, kernel.Values, key)
+		if err != nil {
+			return nil, err
+		}
+		was, err := moneyback.Read(raw)
+		if err != nil {
+			return nil, err
+		}
+		next := was.Move(from, to).String()
+		switch next {
+		case raw:
+		case "":
+			out = append(out, func(tx *kernel.Tx) error { return kernel.ClearValue(tx, kernel.Values, key) })
+		default:
+			out = append(out, func(tx *kernel.Tx) error { return kernel.SetValue(tx, kernel.Values, key, next) })
 		}
 	}
 	return out, nil

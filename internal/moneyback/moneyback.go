@@ -1,0 +1,166 @@
+// SPDX-License-Identifier: MIT
+
+// Package moneyback holds the rule that money back has no income category, whole or in a part of a split.
+// Money back lowers the spending of its category, so $100 of salary would show as -$100 spent under Salary.
+//
+// The rule is kept wherever a payment can change: by a reaction of internal/kernel/transactions after every
+// command, by internal/store when a household is opened or restored, and by internal/syncengine for what
+// another device sends. What was taken off is remembered, and comes back when the mark goes or when the
+// category is one for spending again.
+package moneyback
+
+import (
+	"encoding/json"
+	"fmt"
+	"slices"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+)
+
+const keyPrefix = "cashflux:money-back:"
+
+// Key is the name of the value with the Aside of a payment.
+func Key(transactionID string) string { return keyPrefix + transactionID }
+
+// Aside are the categories that were taken off a payment, or off the lines of its split. A line that kept
+// its own is "".
+type Aside struct {
+	Category string   `json:"category,omitempty"`
+	Lines    []string `json:"lines,omitempty"`
+}
+
+// Read returns the Aside in a stored value. Nothing stored is an empty one.
+func Read(raw string) (Aside, error) {
+	var out Aside
+	if raw == "" {
+		return out, nil
+	}
+	if err := json.Unmarshal([]byte(raw), &out); err != nil {
+		return Aside{}, fmt.Errorf("moneyback: read the categories taken off: %w", err)
+	}
+	return out, nil
+}
+
+// String returns the stored form, which is "" when there is nothing to remember.
+func (a Aside) String() string {
+	if a.Empty() {
+		return ""
+	}
+	raw, _ := json.Marshal(a) // texts only, which cannot fail
+	return string(raw)
+}
+
+// Empty reports whether nothing was taken off.
+func (a Aside) Empty() bool {
+	return a.Category == "" && !slices.ContainsFunc(a.Lines, func(id string) bool { return id != "" })
+}
+
+// Move puts another category in the place of one. An empty to only takes it away.
+func (a Aside) Move(from, to string) Aside {
+	if a.Category == from {
+		a.Category = to
+	}
+	a.Lines = slices.Clone(a.Lines)
+	for i, id := range a.Lines {
+		if id == from {
+			a.Lines[i] = to
+		}
+	}
+	return a
+}
+
+// Kinds says of a category whether it is for income, and whether it exists.
+type Kinds func(categoryID string) (income, exists bool)
+
+// KindsOf returns the Kinds of some categories.
+func KindsOf(categories []domain.Category) Kinds {
+	income := make(map[string]bool, len(categories))
+	for _, c := range categories {
+		income[c.ID] = c.Kind == domain.KindIncome
+	}
+	return func(id string) (bool, bool) { is, there := income[id]; return is, there }
+}
+
+// Wrong reports whether a payment is money back under an income category.
+func Wrong(t domain.Transaction, kinds Kinds) bool {
+	if !t.IsMoneyBack() {
+		return false
+	}
+	is := func(id string) bool { income, _ := kinds(id); return income }
+	return is(t.CategoryID) || slices.ContainsFunc(t.Splits, func(line domain.CategorySplit) bool { return is(line.CategoryID) })
+}
+
+// Mend takes the income categories off a payment that is money back and adds them to what was taken off
+// before. A category that is for spending by now goes back to where nobody chose another one. A payment that
+// is not money back stays as it is.
+func Mend(t domain.Transaction, was Aside, kinds Kinds) (domain.Transaction, Aside) {
+	if !t.IsMoneyBack() {
+		return t, was
+	}
+	one := func(now, aside string) (string, string) {
+		if income, _ := kinds(now); income {
+			return "", now
+		}
+		if now != "" {
+			return now, ""
+		}
+		if income, exists := kinds(aside); exists && !income {
+			return aside, ""
+		}
+		return "", aside
+	}
+	next := was
+	if t.HasSplits() {
+		// The category of the whole payment does not count now. It can only come back without the split.
+		if income, _ := kinds(t.CategoryID); income {
+			t.CategoryID, next.Category = "", t.CategoryID
+		}
+	} else {
+		t.CategoryID, next.Category = one(t.CategoryID, was.Category)
+	}
+	if len(t.Splits) == 0 {
+		next.Lines = nil
+		return t, next
+	}
+	t.Splits, next.Lines = slices.Clone(t.Splits), make([]string, len(t.Splits))
+	for i := range t.Splits {
+		aside := ""
+		if len(was.Lines) == len(t.Splits) {
+			aside = was.Lines[i]
+		}
+		t.Splits[i].CategoryID, next.Lines[i] = one(t.Splits[i].CategoryID, aside)
+	}
+	if !slices.ContainsFunc(next.Lines, func(id string) bool { return id != "" }) {
+		next.Lines = nil
+	}
+	return t, next
+}
+
+// Restore puts back what was taken off a payment that is income again, where nobody chose another category
+// since. A category that is gone, or not for income any more, does not come back.
+func Restore(t domain.Transaction, was Aside, kinds Kinds) domain.Transaction {
+	if t.IsTransfer() || !t.Amount.IsPositive() || t.IsMoneyBack() {
+		return t
+	}
+	back := func(now, aside string) string {
+		if income, _ := kinds(aside); now == "" && income {
+			return aside
+		}
+		return now
+	}
+	if !t.HasSplits() {
+		t.CategoryID = back(t.CategoryID, was.Category)
+	}
+	if len(t.Splits) > 0 && len(t.Splits) == len(was.Lines) {
+		t.Splits = slices.Clone(t.Splits)
+		for i := range t.Splits {
+			t.Splits[i].CategoryID = back(t.Splits[i].CategoryID, was.Lines[i])
+		}
+	}
+	return t
+}
+
+// Same reports whether two payments have the same categories.
+func Same(a, b domain.Transaction) bool {
+	return a.CategoryID == b.CategoryID && slices.EqualFunc(a.Splits, b.Splits, func(x, y domain.CategorySplit) bool { return x.CategoryID == y.CategoryID })
+}

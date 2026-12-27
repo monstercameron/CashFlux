@@ -36,6 +36,7 @@ type Filer struct {
 	shown      map[string]string
 	merchants  map[string]merchant
 	categories map[string]bool
+	income     map[string]bool
 	accounts   map[string]bool
 	members    map[string]bool
 }
@@ -54,6 +55,7 @@ func New(h Household) *Filer {
 		shown:      make(map[string]string),
 		merchants:  make(map[string]merchant),
 		categories: make(map[string]bool, len(h.Categories)),
+		income:     make(map[string]bool),
 		accounts:   make(map[string]bool, len(h.Accounts)),
 		members:    make(map[string]bool, len(h.Members)),
 	}
@@ -66,6 +68,9 @@ func New(h Household) *Filer {
 	var named []rules.Rule
 	for _, c := range h.Categories {
 		f.categories[c.ID] = true
+		if c.Kind == domain.KindIncome {
+			f.income[c.ID] = true
+		}
 		if name := strings.TrimSpace(c.Name); utf8.RuneCountInString(name) >= shortestName {
 			named = append(named, rules.Rule{Match: name, SetCategoryID: c.ID})
 		}
@@ -117,7 +122,8 @@ func Concerns(t domain.Transaction) bool { return !t.IsTransfer() && !t.IsBalanc
 // named like it, and then the deciding rule has no id.
 //
 // What a rule sends into a category, to an account or to a member that is gone is decided by no
-// one: a later rule would only guess.
+// one: a later rule would only guess. The same goes for money back and a category for income, which it
+// cannot have (package moneyback).
 func (f *Filer) Decide(t domain.Transaction) rules.Decision { return f.decide(f.all, t) }
 
 func (f *Filer) decide(list rules.List, t domain.Transaction) rules.Decision {
@@ -125,7 +131,7 @@ func (f *Filer) decide(list rules.List, t domain.Transaction) rules.Decision {
 		return rules.Decision{}
 	}
 	d := list.Decide(f.Facts(t))
-	if r := d.By(rules.SetsCategory); r != nil && !f.categories[r.SetCategoryID] {
+	if r := d.By(rules.SetsCategory); r != nil && (!f.categories[r.SetCategoryID] || t.IsMoneyBack() && f.income[r.SetCategoryID]) {
 		d.Drop(rules.SetsCategory)
 	}
 	if r := d.By(rules.SetsBill); r != nil && !f.accounts[r.SetBillAccountID] {

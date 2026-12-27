@@ -81,6 +81,7 @@ func reactions() []kernel.Hook {
 		activity.Reactions(),
 		notifications.Reactions(),
 		workflows.Reactions(),
+		transactions.LateReactions(),
 		documents.Reactions(),
 	)
 }

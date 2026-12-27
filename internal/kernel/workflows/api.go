@@ -432,6 +432,8 @@ const (
 	ProblemStopped = "workflows.problem.stopped"
 	// ProblemSplit is a category for a transaction that is split.
 	ProblemSplit = "workflows.problem.split"
+	// ProblemMoneyBack is a category for income and a transaction that is money back.
+	ProblemMoneyBack = "workflows.problem.moneyBack"
 	// ProblemAlreadySo, ProblemTaskOpen, ProblemAlreadyMoved, ProblemNoneOver and ProblemNothingToMove
 	// say why there is nothing to do.
 	ProblemAlreadySo     = "workflows.problem.alreadySo"

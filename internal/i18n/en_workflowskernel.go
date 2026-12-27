@@ -47,6 +47,7 @@ func init() {
 		"workflows.problem.noBalance":        "The balance of an account can't be worked out right now, for example because an exchange rate is missing.",
 		"workflows.problem.stopped":          "Left out, because another action failed.",
 		"workflows.problem.split":            "The transaction is split, and its parts keep their own categories.",
+		"workflows.problem.moneyBack":        "The transaction is money back, which cannot be in a category for income.",
 		"workflows.problem.alreadySo":        "Nothing to change.",
 		"workflows.problem.taskOpen":         "A to-do with this title is still open.",
 		"workflows.problem.oncePerChange":    "Done once for all transactions together.",

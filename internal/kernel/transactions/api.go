@@ -390,10 +390,17 @@ const (
 	ProblemTemplateTransfer = "transactions.problem.templateTransfer"
 	ProblemViewName         = "transactions.problem.viewName"
 	ProblemNothingChosen    = "transactions.problem.nothingChosen"
+
+	// ProblemMoneyBackIncome refuses an undo that would file money back under an income category.
+	ProblemMoneyBackIncome = "transactions.problem.moneyBackIncome"
 )
 
 // The notices commands give.
 const (
 	// NoticeSkipped says how many transactions did not get the category of a Change. Args: count.
 	NoticeSkipped = "transactions.notice.skipped"
+	// NoticeMoneyBack says that a payment lost an income category, because it is money back, and
+	// NoticeMoneyBacks that several did. Any command that puts one there can give it. Args: none, and the count.
+	NoticeMoneyBack  = "transactions.notice.moneyBack"
+	NoticeMoneyBacks = "transactions.notice.moneyBacks"
 )

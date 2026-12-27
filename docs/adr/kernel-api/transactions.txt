@@ -68,6 +68,8 @@ const NoMark
 const None
 const NotWaiting
 const NothingListed
+const NoticeMoneyBack
+const NoticeMoneyBacks
 const NoticeSkipped
 const OneAccount
 const OneBudget
@@ -93,6 +95,7 @@ const ProblemLinkCurrency
 const ProblemLinkTaken
 const ProblemLinkWay
 const ProblemMember
+const ProblemMoneyBackIncome
 const ProblemNoAmount
 const ProblemNothingChosen
 const ProblemPairAmount
@@ -148,6 +151,7 @@ func (f Form) MatchPayee(name string) (Payee, bool)
 func (f Form) SetDirection(d *Draft, comesIn bool)
 func (f Form) SetMoneyBack(d *Draft, on bool)
 func Invariants() []kernel.Hook
+func LateReactions() []kernel.Hook
 func New(k *kernel.Kernel) API
 func NewWithDesk(k *kernel.Kernel, desk *aidesk.Desk) API
 func Reactions() []kernel.Hook

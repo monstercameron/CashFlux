@@ -116,9 +116,12 @@ func (e *engine) changeTransaction(effect *workflow.Effect) (step, error) {
 		if err != nil {
 			return nil, err
 		}
-		switch _, known := h.categories[effect.CategoryID]; {
+		switch category, known := h.categories[effect.CategoryID]; {
 		case !known:
 			fail(effect, ProblemCategoryGone)
+			return nil, nil
+		case txn.IsMoneyBack() && category.Kind == domain.KindIncome:
+			skip(effect, ProblemMoneyBack)
 			return nil, nil
 		case len(txn.Splits) > 0:
 			skip(effect, ProblemSplit)

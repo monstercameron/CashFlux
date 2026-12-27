@@ -45,6 +45,7 @@ const ProblemID
 const ProblemKeep
 const ProblemLapsed
 const ProblemMessage
+const ProblemMoneyBack
 const ProblemName
 const ProblemNameLong
 const ProblemNeedsTransaction
