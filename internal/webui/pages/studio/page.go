@@ -68,6 +68,16 @@ type fullWallResult struct {
 	loaded bool
 }
 
+type pagesResult struct {
+	list   pages.List
+	loaded bool
+}
+
+type flowsResult struct {
+	page   workflows.Page
+	loaded bool
+}
+
 // page is the page while it is open.
 type page struct {
 	Areas
@@ -78,9 +88,9 @@ type page struct {
 	needFull *rx.Signal[bool]
 	opened   *design.Data[fullWallResult]
 	// own are the pages of the household, or nil without that view.
-	own *design.Data[pages.List]
+	own *design.Data[pagesResult]
 	// flows are the workflows, or nil without that view.
-	flows *design.Data[workflows.Page]
+	flows *design.Data[flowsResult]
 	do    *design.Command
 	// phone reports that the settings of a tile and the tile itself do not fit on the screen together.
 	phone rx.Getter[bool]
@@ -182,27 +192,7 @@ func Page(areas Areas) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
 		p := &page{Areas: areas, rc: rc, at: at(rc), do: design.NewCommand(ctx), phone: observers.MatchMedia(ctx, ds.BelowMD), looked: rx.New(address{view: tilesView}), worked: rx.NewEqual([]studio.StepShown(nil), nil)}
 		p.wireWallLoads(ctx)
-		if areas.Pages != nil {
-			needOwn := func(t *rx.Track) bool {
-				now := p.at(t)
-				return now.view == pagesView || (now.view == figuresView && now.open != "")
-			}
-			p.own = design.ReadBy(ctx, needOwn, func(ctx context.Context, need bool) (pages.List, error) {
-				if !need {
-					return pages.List{}, nil
-				}
-				return areas.Pages.List(ctx)
-			})
-		}
-		if areas.Workflows != nil {
-			needFlows := func(t *rx.Track) bool { return p.at(t).view == workflowsView }
-			p.flows = design.ReadBy(ctx, needFlows, func(ctx context.Context, need bool) (workflows.Page, error) {
-				if !need {
-					return workflows.Page{}, nil
-				}
-				return areas.Workflows.Page(ctx)
-			})
-		}
+		p.wireSecondaryLoads(ctx, areas)
 		making := func(t *rx.Track) bool { return p.at(t).making() }
 		add := widgets.Action{ID: "add", OnClick: p.add, Label: kit.Fn(func(t *rx.Track) string {
 			return kit.Msg("web.studio.add." + p.at(t).view).Getter(ctx)(t)
@@ -238,6 +228,44 @@ func Page(areas Areas) router.PageFunc {
 			}),
 			p.drawer(ctx),
 		)
+	}
+}
+
+func (p *page) wireSecondaryLoads(ctx context.Context, areas Areas) {
+	if areas.Pages != nil {
+		wantsOwn := func(t *rx.Track) bool {
+			now := p.at(t)
+			return now.view == pagesView || (now.view == figuresView && now.open != "")
+		}
+		seenOwn := rx.New(wantsOwn(rx.Untracked()))
+		rx.WatchSync(ctx, func(t *rx.Track) {
+			if wantsOwn(t) && !seenOwn.Peek() {
+				seenOwn.Set(true)
+			}
+		})
+		p.own = design.ReadBy(ctx, seenOwn.Get, func(ctx context.Context, need bool) (pagesResult, error) {
+			if !need {
+				return pagesResult{}, nil
+			}
+			list, err := areas.Pages.List(ctx)
+			return pagesResult{list: list, loaded: err == nil}, err
+		})
+	}
+	if areas.Workflows != nil {
+		wantsFlows := func(t *rx.Track) bool { return p.at(t).view == workflowsView }
+		seenFlows := rx.New(wantsFlows(rx.Untracked()))
+		rx.WatchSync(ctx, func(t *rx.Track) {
+			if wantsFlows(t) && !seenFlows.Peek() {
+				seenFlows.Set(true)
+			}
+		})
+		p.flows = design.ReadBy(ctx, seenFlows.Get, func(ctx context.Context, need bool) (flowsResult, error) {
+			if !need {
+				return flowsResult{}, nil
+			}
+			got, err := areas.Workflows.Page(ctx)
+			return flowsResult{page: got, loaded: err == nil}, err
+		})
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -132,7 +133,7 @@ func (s *someFlows) Run(_ context.Context, id, press string) (workflows.Ran, err
 	return workflows.Ran{Run: s.run(workflows.Done)}, nil
 }
 
-func openFlows(t *testing.T, flows *someFlows, address string) *webuitest.Screen {
+func openFlows(t *testing.T, flows workflows.API, address string) *webuitest.Screen {
 	t.Helper()
 	return webuitest.New(t).Open(t, "/studio", address, page.Page(page.Areas{Made: page.Example(), Workflows: flows}), page.Copy)
 }
@@ -222,5 +223,61 @@ func TestOwnWorkflowsAppearBeforeReadyPresets(t *testing.T) {
 	readyPos := strings.Index(text, "Start from a finished workflow")
 	if ownPos < 0 || readyPos < 0 || ownPos > readyPos {
 		t.Fatalf("own workflows (pos %d) should appear before ready presets (pos %d)", ownPos, readyPos)
+	}
+}
+
+type gatedFlows struct {
+	*someFlows
+	gate  chan struct{}
+	mu    sync.Mutex
+	calls int
+}
+
+func (g *gatedFlows) Page(ctx context.Context) (workflows.Page, error) {
+	g.mu.Lock()
+	g.calls++
+	g.mu.Unlock()
+	if g.gate != nil {
+		select {
+		case <-g.gate:
+		case <-ctx.Done():
+			return workflows.Page{}, ctx.Err()
+		}
+	}
+	return g.someFlows.Page(ctx)
+}
+
+func TestWorkflowsTabHoldsOpeningSpaceAndNoEmptyFlash(t *testing.T) {
+	flows := &gatedFlows{someFlows: &someFlows{}, gate: make(chan struct{})}
+	defer func() {
+		select {
+		case <-flows.gate:
+		default:
+			close(flows.gate)
+		}
+	}()
+	s := openFlows(t, flows, "/studio")
+	s.WaitFor("tiles answer", has(s, "You have made 13 tiles."))
+
+	s.Press("tab", "Workflows")
+	s.WaitFor("workflows pending opening", func() bool {
+		return len(s.QueryAll(`[role="tabpanel"][data-active="true"] [data-pending="true"]`)) == 1
+	})
+	if strings.Contains(s.Text(), "No workflows yet") {
+		t.Fatal("Workflows tab flashed empty state before workflows loaded")
+	}
+	close(flows.gate)
+	s.WaitFor("workflows loaded", has(s, "Tidy up"))
+
+	// Revisiting Workflows keeps loaded data without re-querying.
+	s.Press("tab", "Tiles")
+	s.WaitFor("tiles back", has(s, "You have made 13 tiles."))
+	s.Press("tab", "Workflows")
+	s.WaitFor("workflows still loaded", has(s, "Tidy up"))
+	flows.mu.Lock()
+	calls := flows.calls
+	flows.mu.Unlock()
+	if calls != 1 {
+		t.Fatalf("Workflows.Page called %d times across tab revisit, want 1", calls)
 	}
 }

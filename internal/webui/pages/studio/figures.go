@@ -302,7 +302,7 @@ func (p *page) useHref(use studio.Use) string {
 		if p.own == nil {
 			return ""
 		}
-		for _, one := range p.own.Peek().Pages {
+		for _, one := range p.own.Peek().list.Pages {
 			if one.ID == use.ID {
 				return pageHref(one.Slug)
 			}

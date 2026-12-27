@@ -125,29 +125,33 @@ func (p *page) readyFlow(ctx context.Context, id string, now tried) h.Node {
 }
 
 func (p *page) flowList(ctx context.Context) h.Node {
-	return design.Load(ctx, design.LoadOpts[workflows.Page]{
+	return design.Load(ctx, design.LoadOpts[flowsResult]{
 		Data: p.flows, Lines: 4,
-		Empty:     func(made workflows.Page) bool { return len(made.On)+len(made.Off)+len(made.Damaged) == 0 },
+		Empty:     func(res flowsResult) bool { return res.loaded && len(res.page.On)+len(res.page.Off)+len(res.page.Damaged) == 0 },
 		EmptyView: &widgets.EmptyOpts{Title: kit.Msg("web.studio.flow.empty"), Text: kit.Msg("web.studio.flow.empty.text"), HeadingLevel: 2, Compact: true},
-		View: func(ctx context.Context, made rx.Getter[workflows.Page]) h.Node {
-			return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.studio.view.workflows"), Groups: func(t *rx.Track) []design.Group {
-				now := made(t)
-				var groups []design.Group
-				for _, part := range []struct {
-					id   string
-					rows []workflows.Row
-				}{{"on", now.On}, {"off", now.Off}, {"damaged", now.Damaged}} {
-					if len(part.rows) == 0 {
-						continue
+		View: func(ctx context.Context, res rx.Getter[flowsResult]) h.Node {
+			return h.IfElse(func(t *rx.Track) bool { return res(t).loaded }, func(ctx context.Context) h.Node {
+				return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.studio.view.workflows"), Groups: func(t *rx.Track) []design.Group {
+					now := res(t).page
+					var groups []design.Group
+					for _, part := range []struct {
+						id   string
+						rows []workflows.Row
+					}{{"on", now.On}, {"off", now.Off}, {"damaged", now.Damaged}} {
+						if len(part.rows) == 0 {
+							continue
+						}
+						group := design.Group{ID: part.id, Title: i18n.T(ctx, "web.studio.flow."+part.id), Count: len(part.rows)}
+						for _, row := range part.rows {
+							group.Rows = append(group.Rows, p.flowRow(ctx, now, row))
+						}
+						groups = append(groups, group)
 					}
-					group := design.Group{ID: part.id, Title: i18n.T(ctx, "web.studio.flow."+part.id), Count: len(part.rows)}
-					for _, row := range part.rows {
-						group.Rows = append(group.Rows, p.flowRow(ctx, now, row))
-					}
-					groups = append(groups, group)
-				}
-				return groups
-			}})
+					return groups
+				}})
+			}, func(ctx context.Context) h.Node {
+				return widgets.Skeleton(ctx, widgets.SkeletonOpts{Lines: 4})
+			})
 		},
 	})
 }
@@ -204,7 +208,14 @@ func (p *page) flowOpening(ctx context.Context, t *rx.Track) *design.Opening {
 	if p.flows == nil {
 		return out
 	}
-	now, _ := p.flows.Get(t)
+	res, ok := p.flows.Get(t)
+	if !ok || !res.loaded {
+		if p.flows.Err(t) == nil {
+			out.Pending = true
+		}
+		return out
+	}
+	now := res.page
 	if wrong := len(now.Failed); wrong > 0 {
 		out.Answer = []design.Sentence{design.SayCount("web.studio.answer.wrong", wrong)}
 	}

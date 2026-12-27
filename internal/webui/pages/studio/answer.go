@@ -68,19 +68,18 @@ func (p *page) opening(ctx context.Context, t *rx.Track) *design.Opening {
 			out.Answer = append(out.Answer, design.SayCount("web.studio.answer.figures", made.OwnFigures))
 		}
 	case pagesView:
-		if own := p.pagesNow(t); own > 0 {
-			out.Answer = append(out.Answer, design.SayCount("web.studio.answer.pages", own))
+		if p.own != nil {
+			res, ok := p.own.Get(t)
+			if !ok || !res.loaded {
+				if p.own.Err(t) == nil {
+					out.Pending = true
+				}
+			} else if len(res.list.Pages) > 0 {
+				out.Answer = append(out.Answer, design.SayCount("web.studio.answer.pages", len(res.list.Pages)))
+			}
 		}
 	}
 	return out
-}
-
-func (p *page) pagesNow(t *rx.Track) int {
-	if p.own == nil {
-		return 0
-	}
-	own, _ := p.own.Get(t)
-	return len(own.Pages)
 }
 
 func tilesAnswer(made studio.Page) []design.Sentence {
