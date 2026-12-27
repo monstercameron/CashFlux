@@ -12,8 +12,8 @@ import (
 )
 
 // Somebody adds a bill that they have been paying for a while. A payment from before that belongs to a due date
-// that CashFlux does not know, and had lowered the first one that it does know. One that is made from then on, or
-// after the due date before was paid, is ahead for the first one.
+// that CashFlux does not know, and had lowered the first one that it does know. One that is made from then on, after
+// the due date before was paid, or nearer to the first one is ahead for that.
 func TestAPaymentFromBeforeABillLowersNothing(t *testing.T) {
 	first := utcOn(2026, 4, 12)
 	for name, c := range map[string]struct {
@@ -21,16 +21,18 @@ func TestAPaymentFromBeforeABillLowersNothing(t *testing.T) {
 		paid  map[string]time.Time
 		want  int64 // what is left of the bill of April
 	}{
-		"late, before it was added":      {utcOn(2026, 3, 25), map[string]time.Time{"a": utcOn(2026, 3, 20)}, 620_00},
-		"nobody knows when it was added": {time.Time{}, map[string]time.Time{"a": utcOn(2026, 3, 20)}, 620_00},
-		"in time, before it was added":   {utcOn(2026, 3, 25), map[string]time.Time{"a": utcOn(2026, 3, 10)}, 620_00},
-		"ahead, as March was paid":       {utcOn(2026, 4, 1), map[string]time.Time{"a": utcOn(2026, 3, 12), "b": utcOn(2026, 3, 30)}, 0},
-		"late and ahead":                 {utcOn(2026, 4, 1), map[string]time.Time{"a": utcOn(2026, 3, 20), "b": utcOn(2026, 3, 30)}, 0},
-		"ahead, after it was added":      {utcOn(2026, 3, 25), map[string]time.Time{"a": utcOn(2026, 3, 30)}, 0},
-		"on the day it was added":        {utcOn(2026, 3, 25), map[string]time.Time{"a": utcOn(2026, 3, 25)}, 0},
+		"late, before it was added":             {utcOn(2026, 3, 25), map[string]time.Time{"a": utcOn(2026, 3, 20)}, 620_00},
+		"nobody knows when it was added":        {time.Time{}, map[string]time.Time{"a": utcOn(2026, 3, 20)}, 620_00},
+		"in time, before it was added":          {utcOn(2026, 3, 25), map[string]time.Time{"a": utcOn(2026, 3, 10)}, 620_00},
+		"ahead, as March was paid":              {utcOn(2026, 4, 1), map[string]time.Time{"a": utcOn(2026, 3, 12), "b": utcOn(2026, 3, 30)}, 0},
+		"late and ahead":                        {utcOn(2026, 4, 1), map[string]time.Time{"a": utcOn(2026, 3, 20), "b": utcOn(2026, 3, 30)}, 0},
+		"ahead, after it was added":             {utcOn(2026, 3, 25), map[string]time.Time{"a": utcOn(2026, 3, 30)}, 0},
+		"a few days early, and only then added": {utcOn(2026, 4, 11), map[string]time.Time{"a": utcOn(2026, 4, 7)}, 0},
+		"always a few days early":               {time.Time{}, map[string]time.Time{"a": utcOn(2026, 2, 7), "b": utcOn(2026, 3, 7), "c": utcOn(2026, 4, 7)}, 0},
+		"on the day it was added":               {utcOn(2026, 3, 25), map[string]time.Time{"a": utcOn(2026, 3, 25)}, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
-			now := utcOn(2026, 4, 2).Add(12 * time.Hour)
+			now := utcOn(2026, 4, 11).Add(12 * time.Hour)
 			h := carHousehold(t, &now, 620_00, 12, 620_00)
 			changeBill(t, h, "bill", func(item *domain.Recurring) { item.NextDue, item.PaysAccountID, item.CreatedAt = first, "car", c.added })
 			for id, day := range c.paid {

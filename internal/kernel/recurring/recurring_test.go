@@ -499,13 +499,35 @@ func TestUnreadableRecordsStopACommand(t *testing.T) {
 			_, err := api.AcceptPrice(t.Context(), PriceChange{ID: "gym", Price: usd(4000), BudgetID: "tv"})
 			return err
 		},
+		"plain price": func(t *testing.T, api API) error {
+			_, err := api.AcceptPrice(t.Context(), PriceChange{ID: "gym", Price: usd(4000)})
+			return err
+		},
+		"amount": func(t *testing.T, api API) error {
+			form, err := api.Form(t.Context(), "gym")
+			if err != nil {
+				return err
+			}
+			form.Amount = usd(-4000)
+			_, err = api.Edit(t.Context(), form)
+			return err
+		},
+		"next date": func(t *testing.T, api API) error {
+			form, err := api.Form(t.Context(), "gym")
+			if err != nil {
+				return err
+			}
+			form.NextDue = day(4, 15)
+			_, err = api.Edit(t.Context(), form)
+			return err
+		},
 	}
 	for table, stops := range map[string][]string{
 		"recurring":        {"post", "match"},
 		"accounts":         {"pay", "price"},
 		"categories":       {"price"},
 		"budgets":          {"price"},
-		"txnlinks":         {"pay", "post", "match", "remove", "track"},
+		"txnlinks":         {"pay", "post", "match", "remove", "track", "plain price", "amount", "next date"},
 		"payeealiases":     {"match"},
 		"transactions":     {"match"},
 		"goals":            {"pay", "remove", "pause", "track"},

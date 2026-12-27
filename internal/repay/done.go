@@ -315,8 +315,8 @@ func (p *Payments) allocate() (map[time.Time]paymentShare, error) {
 // ends a shift.
 //
 // One before the bill of the household begins, or that it passed over, is listed nowhere. A payment from before
-// the bill was added is for it when it got none, because somebody who adds a bill says from which day on it is
-// open, and did not pay that day already. What is paid from then on is ahead for the first day of the bill.
+// the bill was added is for it when it got none and the next due date is not nearer: somebody who pays on the
+// 10th what is due on the 15th was not 26 days late. What is paid later is ahead for the next one.
 //
 // formal/recurring/Rest.tla specifies what is left of a bill that is paid in parts, late or ahead.
 func (p *Payments) wantsLate(due time.Time, given, target int64, moves []move, suffixIn []int64, inIdx *int) (upTo int64, wants bool, until time.Time, err error) {
@@ -345,8 +345,9 @@ func (p *Payments) wantsLate(due time.Time, given, target int64, moves []move, s
 	unlisted := before && !marked
 	if unlisted {
 		target = p.comesTo()
-		if !p.bill.added.IsZero() {
-			until = p.bill.added.AddDate(0, 0, -1)
+		until = due.AddDate(0, 0, dateutil.DaysBetween(due, p.next(due))/2)
+		if added := p.bill.added.AddDate(0, 0, -1); !p.bill.added.IsZero() && added.Before(until) {
+			until = added
 		}
 	}
 	hasKnownDue := !p.knownFrom.IsZero() && !due.Before(p.knownFrom)

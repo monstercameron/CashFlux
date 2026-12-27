@@ -159,8 +159,8 @@ func (h *loanHome) must(err error) {
 // the due date that it names, else for the one that is late when it comes before the next one, and what is
 // left of it for the due date in whose days it falls. Those begin when the days of grace after the one before end.
 // A due date that is dealt with takes late money up to the payment that did it, also when the next one was due by
-// then, and none without such a payment. One from before the bill began takes late money from before it was added,
-// when the smallest payment of the lender did not come in time.
+// then, and none without such a payment. One from before the bill began takes late money from before it was added
+// that is not nearer to the next one, when the smallest payment of the lender did not come in time.
 func (h *loanHome) left(to time.Time) map[time.Time]int64 {
 	const unlisted = 4
 	var dues []time.Time
@@ -225,7 +225,7 @@ func (h *loanHome) left(to time.Time) map[time.Time]int64 {
 			if _, asked := wants[dues[i-1]]; !asked {
 				wants[dues[i-1]] = given[dues[i-1]] < least
 			}
-			takes = wants[dues[i-1]] && p.day.Before(in2026(time.March, 1))
+			takes = wants[dues[i-1]] && p.day.Before(in2026(time.March, 1)) && p.day.Sub(dues[i-1]) <= dues[i].Sub(p.day)
 		}
 		if i > 0 && p.day.Before(dues[i]) && takes {
 			late := min(rest, max(0, h.asks.Amount-given[dues[i-1]]))
