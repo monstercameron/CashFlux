@@ -114,7 +114,7 @@ From 56.25 rem, beside the rail. An amount is changed in the budget's drawer, wi
 | Method, income basis and its explanation, roll leftover forward | "How you budget", shown in "Your plan" |
 | Savings per account | A figure in "Your plan", its drawer behind it |
 | Coming up, recurring items by budget | Each budget lists its bills; step forward for later months. Bills no budget counts move to Bills & recurring |
-| Categories and tags dialog, notes, linked goal, tasks, bills, amount per day, carried and added money, last month | Drawer and form. Last month became the last six periods; to-dos link to `/todo?about=budget:<id>` |
+| Categories and tags dialog, notes, linked goal, tasks, bills, amount per day, carried and added money, last month | Drawer and form. Last month became the last six periods; to-dos link to `/todo?budget=<id>` |
 | Changing the amount in its row or card | "Edit" in the budget's drawer, with the caret in the amount. One place for errors, conflicts and Undo |
 | Asking the AI why; link to `/smart` | "Ask the assistant" in the drawer, `/assistant?about=budget:<id>`. `/smart` is not linked |
 | Delete asks first; restore points | Runs at once; Undo takes back all of it |
