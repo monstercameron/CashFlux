@@ -98,7 +98,7 @@ func Page(area reports.API) router.PageFunc {
 				prev := curView
 				curView = next
 				parity = !parity
-				if prev == paperView && next == "" {
+				if (prev == paperView && next == "") || next == paperView {
 					rx.AfterCommit(ctx, func() {
 						if h1 := root.Find("h1"); h1 != nil && h1.IsConnected() {
 							h1.Focus()

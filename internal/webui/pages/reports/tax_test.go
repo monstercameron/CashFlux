@@ -6,6 +6,7 @@ package reports_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -107,6 +108,26 @@ func TestFullReport(t *testing.T) {
 	s.Press("button", "Back to the report")
 	sees(t, s, "Worth knowing")
 	sees(t, open(t, fixed{page: reports.Page{Today: on(12, 22), Empty: true}}, "/reports?view=full"), "See where your money goes")
+}
+
+// TestFullReportMovesFocusOnOpenAndClose pins R7-specialist-6-6: opening Full report from Reports
+// moves focus to the Full report heading (not body), and returning moves focus back to Reports h1.
+func TestFullReportMovesFocusOnOpenAndClose(t *testing.T) {
+	s := real(t, "/reports")
+	sees(t, s, "Worth knowing")
+	s.Press("button", "More")
+	s.Press("menuitem", "Full report")
+	sees(t, s, "Full report", "Print or save as PDF")
+	s.Flush()
+	if id := s.FocusedID(); id == "" || !strings.Contains(s.QueryAll("#"+id)[0].Text(), "Full report") {
+		t.Fatalf("after opening Full report, focused %q, want Full report h1", id)
+	}
+	s.Press("button", "Back to the report")
+	sees(t, s, "Worth knowing")
+	s.Flush()
+	if id := s.FocusedID(); id == "" || !strings.Contains(s.QueryAll("#"+id)[0].Text(), "Reports") {
+		t.Fatalf("after closing Full report, focused %q, want Reports h1", id)
+	}
 }
 
 func TestWave3AMissingFXMergeAndTaxOpening(t *testing.T) {
