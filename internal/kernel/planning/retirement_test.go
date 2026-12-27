@@ -219,3 +219,21 @@ func TestRetirementLikelyRange(t *testing.T) {
 		t.Errorf("expected nil Likely without spending, got len %d", len(without.Likely))
 	}
 }
+
+func TestRetirementOmitsSaturatedLikelyBand(t *testing.T) {
+	// With an extreme balance (e.g. a very weak currency) and high return over 40 drawdown years,
+	// upper-tail Monte Carlo runs saturate at math.MaxInt64. Retirement must omit the Likely band
+	// rather than plotting a fake inflation-shrinking ceiling (or wrapping negative on amd64).
+	_, api := setup(t, pension(money.MaxMinor))
+	try := Assumptions{
+		Year:      some(2066),
+		Added:     some(usd(0)),
+		Spent:     some(usd(100_00)),
+		Return:    some(1500), // 15%
+		Inflation: some(300),  // 3%
+	}
+	got := must(api.Retirement(t.Context(), &try))(t)
+	if got.Likely != nil {
+		t.Fatalf("expected nil Likely when upper Monte Carlo band saturates int64, got %d points (last=%+v)", len(got.Likely), got.Likely[len(got.Likely)-1])
+	}
+}

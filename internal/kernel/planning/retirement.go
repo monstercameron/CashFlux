@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"math"
 	"strconv"
 	"time"
 
@@ -392,6 +393,10 @@ func (o *Retirement) after(with assumed, end int64, years int, day func(int) tim
 			if y > len(run.YearlyP10Minor) || y > len(run.YearlyP90Minor) {
 				likely[i] = Range{From: yr.Amount, To: yr.Amount}
 				continue
+			}
+			if run.YearlyP10Minor[y-1] == math.MaxInt64 || run.YearlyP90Minor[y-1] == math.MaxInt64 {
+				likely = nil
+				break
 			}
 			low, okLow := retirement.InToday(run.YearlyP10Minor[y-1], years+y, with.growth)
 			high, okHigh := retirement.InToday(run.YearlyP90Minor[y-1], years+y, with.growth)
