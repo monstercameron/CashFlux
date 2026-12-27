@@ -1,0 +1,149 @@
+// SPDX-License-Identifier: MIT
+
+package syncengine
+
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/auditlog"
+	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/store"
+)
+
+// paperDevice is a household on which commands are done by hand, with the Activity entries and the
+// changes that the app would record for them.
+type paperDevice struct {
+	t  *testing.T
+	ds store.Dataset
+}
+
+var paperDay = time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
+
+// do carries out one command and returns its changes. undoes is the command it takes back, or "".
+func (p *paperDevice) do(id, command string, at time.Time, undoes string, change func(ds *store.Dataset)) []store.RecordChange {
+	p.t.Helper()
+	before := p.ds
+	p.ds.Accounts, p.ds.Transactions = slices.Clone(before.Accounts), slices.Clone(before.Transactions)
+	change(&p.ds)
+	changes := changesBetween(p.t, before, p.ds)
+	if was, is := before.KV[bills.PaidKey], p.ds.KV[bills.PaidKey]; was != is {
+		c := store.RecordChange{Table: valueTable, ID: bills.PaidKey, After: p.raw(is)}
+		if was != "" {
+			c.Before = p.raw(was)
+		}
+		changes = append(changes, c)
+	}
+	entry := auditlog.Entry{ID: id, At: at, Action: "updated", Command: command}
+	if undoes != "" {
+		entry.Undoes = []string{undoes}
+	}
+	for _, c := range changes {
+		r := auditlog.RecordChange{Table: c.Table, ID: c.ID, Before: string(c.Before), After: string(c.After)}
+		if c.Table == valueTable {
+			r.Fields = []auditlog.FieldValues{{Before: c.Before, After: c.After}}
+		}
+		entry.Changes = append(entry.Changes, r)
+	}
+	p.ds.AuditEntries = append(slices.Clone(before.AuditEntries), entry)
+	return append(changes, store.RecordChange{Table: auditLogTable, ID: id, After: p.raw(entry)})
+}
+
+func (p *paperDevice) raw(v any) json.RawMessage {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	return raw
+}
+
+// combine is Combine both on this device.
+func (p *paperDevice) combine(other *paperDevice, waiting []store.RecordChange, now time.Time, colliding ...RecordKey) (store.Dataset, []string) {
+	p.t.Helper()
+	mine, err := store.Export(p.ds)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	theirs, err := store.Export(other.ds)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	raw, summary, _, err := mergeDatasetsWithChangesAt(mine, theirs, waiting, colliding, PreferLocal, now)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	ds, err := store.Import(raw)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	var dropped []string
+	for _, e := range summary.Dropped {
+		dropped = append(dropped, e.ID)
+	}
+	slices.Sort(dropped)
+	return ds, dropped
+}
+
+func activityOf(ds store.Dataset) []string {
+	var ids []string
+	for _, e := range ds.AuditEntries {
+		ids = append(ids, e.ID)
+	}
+	slices.Sort(ids)
+	return ids
+}
+
+func paperPayment(id, account string, minor int64) domain.Transaction {
+	return domain.Transaction{ID: id, AccountID: account, Date: paperDay, Amount: money.New(-minor, "USD"), Payee: "Rent"}
+}
+
+const (
+	noMarks  = `{"recurring:old|2026-01-01":1}`
+	oneMark  = `{"recurring:old|2026-01-01":1,"recurring:rent|2026-06-01":2}`
+	rentMark = "recurring:rent"
+)
+
+func payRent(minor int64) func(ds *store.Dataset) {
+	return func(ds *store.Dataset) {
+		ds.Transactions = append(ds.Transactions, paperPayment("rent-june", "checking", minor))
+		ds.KV = map[string]string{bills.PaidKey: oneMark}
+	}
+}
+
+func takeRentBack(ds *store.Dataset) {
+	ds.Transactions = nil
+	ds.KV = map[string]string{bills.PaidKey: noMarks}
+}
+
+func paperPair(t *testing.T) (phone, laptop *paperDevice) {
+	base := household()
+	base.KV = map[string]string{bills.PaidKey: noMarks}
+	return &paperDevice{t, base}, &paperDevice{t, base}
+}
+
+// The phone removed an account, undid that and put it back, while the laptop used the account. The
+// account stays, and Activity has no undo of a removal that is not in it.
+func TestAKeptAccountTakesTheUndoOfItsRemovalAlong(t *testing.T) {
+	phone, laptop := paperPair(t)
+	remove := func(ds *store.Dataset) { ds.Accounts = ds.Accounts[:1] }
+	restore := func(ds *store.Dataset) { ds.Accounts = append(ds.Accounts, accountOf("savings")) }
+	waiting := phone.do("remove", "accounts.remove", paperDay, "", remove)
+	waiting = append(waiting, phone.do("undo", "accounts.remove.undo", paperDay.Add(time.Minute), "remove", restore)...)
+	waiting = append(waiting, phone.do("again", "accounts.remove.undo.undo", paperDay.Add(2*time.Minute), "undo", remove)...)
+	laptop.do("use", "transactions.add", paperDay, "", func(ds *store.Dataset) {
+		ds.Transactions = append(ds.Transactions, paperPayment("used", "savings", 700))
+	})
+
+	got, _ := phone.combine(laptop, waiting, paperDay)
+	if len(got.Accounts) != 2 {
+		t.Fatalf("accounts: %v", got.Accounts)
+	}
+	if ids := activityOf(got); !slices.Equal(ids, []string{"use"}) {
+		t.Errorf("Activity has %v, want only the payment", ids)
+	}
+}

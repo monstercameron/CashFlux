@@ -402,27 +402,30 @@ func survivingRecord[T any](
 // dropForcedAccountDeletions ensures that when structural protection keeps an account deleted on
 // one device because the other device used it, the deleting command (and its companion deletions
 // such as balance snapshots) is marked with the keeping side so it leaves Activity and is named as
-// dropped.
+// dropped. An undo of the deletion goes with it, because Activity cannot undo what is not in it.
 func dropForcedAccountDeletions(choice, forced map[RecordKey]MergePreference, localInfo, serverInfo divergedInfo) {
 	known := knownRecordTables()
 	dropOn := func(entries []auditlog.Entry, keepSide MergePreference) {
-		for _, e := range entries {
-			matches := false
-			for _, c := range e.Changes {
-				if c.Table == accountTable && c.Removed() {
-					if forcedSide, ok := forced[RecordKey{Table: accountTable, ID: c.ID}]; ok && forcedSide == keepSide {
-						matches = true
-						break
-					}
+		gone := map[string]bool{}
+		deletes := func(e auditlog.Entry) bool {
+			return slices.ContainsFunc(e.Undoes, func(id string) bool { return gone[id] }) ||
+				slices.ContainsFunc(e.Changes, func(c auditlog.RecordChange) bool {
+					side, ok := forced[RecordKey{Table: accountTable, ID: c.ID}]
+					return c.Table == accountTable && c.Removed() && ok && side == keepSide
+				})
+		}
+		for found := true; found; {
+			found = false
+			for _, e := range entries {
+				if gone[e.ID] || !deletes(e) {
+					continue
 				}
-			}
-			if !matches {
-				continue
-			}
-			choice[RecordKey{Table: auditLogTable, ID: e.ID}] = keepSide
-			for _, c := range e.Changes {
-				if known[c.Table] && !isSavedListKey(c.Table, c.ID) {
-					choice[RecordKey{Table: c.Table, ID: c.ID}] = keepSide
+				gone[e.ID], found = true, true
+				choice[RecordKey{Table: auditLogTable, ID: e.ID}] = keepSide
+				for _, c := range e.Changes {
+					if known[c.Table] && !isSavedListKey(c.Table, c.ID) {
+						choice[RecordKey{Table: c.Table, ID: c.ID}] = keepSide
+					}
 				}
 			}
 		}
