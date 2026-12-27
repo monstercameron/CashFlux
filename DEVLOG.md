@@ -4,6 +4,12 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: Studio and the pages read the same figures
+
+Studio still asked the old package for its report figures, and three pages each had a rule for whose a payment is. The rule is one function now: the person on the split line, else the people on the payment, else the owner of an account that belongs to one person alone, else the household. A test compares what Home, Reports, Transactions, Categories, Accounts, Net worth, Budgets and Studio say about random households, for everybody and for each member. It runs six of them each time; 300 others passed once.
+
+All twelve tests of the check of the records pass. New people check that part again when the other repairs are in.
+
 ## 2026-12-27: Margin for the slowest pages, and the fourth check of the plans
 
 The largest surprises in the speed of Transactions were not in our own logic: SQLite prepared the same question for a page of the ledger 66 times, and Go collected the whole heap at every second or third page. Both are counted in tests now. The Assistant is closest to the limit of a second now and is next.

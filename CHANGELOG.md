@@ -121,6 +121,12 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Net worth names the currencies without a rate beside the months that cash lasts.
+- "Owed on cards" counts credit lines on Home too, and cash in Studio leaves out locked savings.
+- Studio's figures for reports and the assistant are those of the pages, also with money back.
+- Money back is no payment: it no longer changes the number of payments, the typical payment or the days without spending.
+- What one person spent is the same on Home, Reports, Transactions, Studio and in their own budgets.
+- A linked refund that is dated ahead lowers the purchase only from its day on, and one that is left out of reports lowers nothing.
 - Health counts the bill of a debt that has no smallest payment.
 - A bill due on the 31st stays on the 31st when its amount changes.
 - A payment from before a bill was added no longer lowers its first payment.
