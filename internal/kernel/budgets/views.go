@@ -331,9 +331,11 @@ type Why struct {
 	CountIcons []string
 	// Earlier are the periods before this one, the newest first, back to the first spending or to
 	// when the budget began, at most six. EarlierAverage is the average spent across them, or nil
-	// when there are none.
+	// when there are none. OfferUsual reports whether EarlierAverage is worth offering as a new
+	// amount for the budget.
 	Earlier        []PastPeriod
 	EarlierAverage *money.Money
+	OfferUsual     bool
 	// Goal is what the budget saves for, OpenTasks how many to-dos about it are not done.
 	Goal      *Choice
 	OpenTasks int

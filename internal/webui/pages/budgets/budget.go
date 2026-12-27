@@ -35,23 +35,6 @@ type buttons struct {
 	usualAmount                        money.Money
 }
 
-func usualWorthOffering(why budgets.Why) bool {
-	avg := why.EarlierAverage
-	if avg == nil || !avg.IsPositive() || avg.Currency != why.Line.Base.Currency || avg.Amount == why.Line.Base.Amount {
-		return false
-	}
-	over := 0
-	for _, past := range why.Earlier {
-		if past.Left.IsNegative() {
-			over++
-		}
-	}
-	if len(why.Earlier) > 0 && over*2 > len(why.Earlier) {
-		return true
-	}
-	return (why.Line.Standing == budgets.OverLimit || why.Line.Standing == budgets.ShortForBills || why.Line.Standing == budgets.HeadingOver || why.Line.Standing == budgets.NearlyUsed) && avg.Amount > why.Line.Base.Amount
-}
-
 func (p *plan) buttons(why budgets.Why) buttons {
 	line, edit := why.Line, p.canEdit()
 	on := line.Standing != budgets.Unknown
@@ -61,7 +44,7 @@ func (p *plan) buttons(why budgets.Why) buttons {
 		target: why.Form.Target.Kind != budgets.NoTarget, paused: !why.Form.PausedUntil.IsZero(), repeats: why.Form.StandingCover,
 		on: on, carried: why.Form.CarryOver && !line.CarriedIn.IsZero(),
 	}
-	if edit && on && !line.Saving && usualWorthOffering(why) {
+	if edit && why.OfferUsual && why.EarlierAverage != nil {
 		out.usualAmount = *why.EarlierAverage
 		out.usual = design.AmountText(*why.EarlierAverage)
 	}

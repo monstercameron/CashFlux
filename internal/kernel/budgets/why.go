@@ -73,6 +73,7 @@ func (s service) Why(ctx context.Context, id string, day time.Time) (Why, error)
 		}
 		out.Earlier = p.earlier(view)
 		out.EarlierAverage = averageSpent(out.Earlier)
+		out.OfferUsual = usualWorthOffering(out)
 		releaseLeft := line.Left
 		if view.Valid {
 			if left, err := budgeting.StatusLeft(view.Status); err == nil {
@@ -142,6 +143,33 @@ func averageSpent(periods []PastPeriod) *money.Money {
 	}
 	out := money.New(average, code)
 	return &out
+}
+
+// usualWorthOffering reports whether EarlierAverage is worth offering as a quick update to the
+// budget's amount: either more than half of earlier periods went over limit, or the budget is
+// currently stressed and earlier spending averaged above its base limit.
+func usualWorthOffering(why Why) bool {
+	if why.Line.Saving || why.Line.Standing == Unknown {
+		return false
+	}
+	avg := why.EarlierAverage
+	if avg == nil || !avg.IsPositive() || avg.Currency != why.Line.Base.Currency || avg.Amount == why.Line.Base.Amount {
+		return false
+	}
+	over := 0
+	for _, past := range why.Earlier {
+		if past.Left.IsNegative() {
+			over++
+		}
+	}
+	if len(why.Earlier) > 0 && over*2 > len(why.Earlier) {
+		return true
+	}
+	switch why.Line.Standing {
+	case OverLimit, ShortForBills, HeadingOver, NearlyUsed:
+		return avg.Amount > why.Line.Base.Amount
+	}
+	return false
 }
 
 // around fills in what belongs to a budget besides its figures.
