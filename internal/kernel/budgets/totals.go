@@ -417,7 +417,9 @@ func (p picture) pool(r kernel.Reader, page *Page) error {
 	if err != nil {
 		return err
 	}
-	flex, err := budgeting.EvaluateFlexWithAccounts(p.figures.Categories, p.ratedMonth, p.figures.Recurring, p.figures.Accounts, allowed.Target.Amount, p.rates, p.from, p.to)
+	until := budgeting.UnbudgetedCutoffEnd(p.from, p.to, p.now) // what is dated after today is not spent yet (#144)
+	booked, _ := split(p.ratedMonth, func(t domain.Transaction) bool { return t.Date.Before(until) })
+	flex, err := budgeting.EvaluateFlexWithAccounts(p.figures.Categories, booked, p.figures.Recurring, p.figures.Accounts, allowed.Target.Amount, p.rates, p.from, p.to)
 	if err != nil {
 		return err
 	}
