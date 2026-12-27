@@ -42,6 +42,7 @@ type Toaster struct {
 	guards map[string]func()
 	// up is the id in the document of each message that has a name, while it is up.
 	up    map[string]string
+	order []string
 	shown int
 	// focused and pointed say why the time stands still.
 	focused, pointed bool
@@ -148,6 +149,7 @@ func (m *Toaster) Show(toast widgets.Toast) string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	shownID = id
+	m.order = append(slices.DeleteFunc(m.order, func(s string) bool { return s == id }), id)
 	if m.guards == nil {
 		m.guards = map[string]func(){}
 	}
@@ -298,6 +300,7 @@ func (m *Toaster) gone(id string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	maps.DeleteFunc(m.up, func(_, up string) bool { return up == id })
+	m.order = slices.DeleteFunc(m.order, func(s string) bool { return s == id })
 	if clock := m.clocks[id]; clock != nil {
 		clock.halt()
 		delete(m.clocks, id)
@@ -458,6 +461,9 @@ func (m *Toaster) tab(e h.Event) {
 		m.keyNav = true
 	}
 	m.mu.Unlock()
+	if m.escapeFocusedToast(e) {
+		return
+	}
 	if altZ || f6 {
 		open := topSurface(m.region)
 		if open != nil {
@@ -516,6 +522,41 @@ func (m *Toaster) tab(e h.Event) {
 	e.PreventDefault()
 	e.StopPropagation()
 	all[to].Focus()
+}
+
+// escapeFocusedToast closes the focused toast on Escape and returns focus to where it came from
+// without letting Escape leak to an underlying drawer or page.
+func (m *Toaster) escapeFocusedToast(e h.Event) bool {
+	if e.Key() != "Escape" || e.CtrlKey() || e.MetaKey() || e.AltKey() || e.ShiftKey() {
+		return false
+	}
+	if m.region == nil || !holdsFocus(m.region) {
+		return false
+	}
+	id := m.focusedToastID()
+	if id == "" {
+		return false
+	}
+	e.PreventDefault()
+	e.StopPropagation()
+	m.Dismiss(id)
+	rx.AfterCommit(m.app, m.leaveToast)
+	return true
+}
+
+func (m *Toaster) focusedToastID() string {
+	m.mu.Lock()
+	ids := slices.Clone(m.order)
+	m.mu.Unlock()
+	for _, id := range slices.Backward(ids) {
+		if card := m.region.Find("#" + id); card != nil && card.IsConnected() && holdsFocus(card) {
+			return id
+		}
+	}
+	if len(ids) > 0 {
+		return ids[len(ids)-1]
+	}
+	return ""
 }
 
 // topSurface is what is open on top, or nil. What lies below it is inert.

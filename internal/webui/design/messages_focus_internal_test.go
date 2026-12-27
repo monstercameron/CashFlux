@@ -90,3 +90,59 @@ func TestDismissButtonReturnsFocusWithMotionOn(t *testing.T) {
 		t.Errorf("after clicking × with motion on, focused %q, want origin-btn", got)
 	}
 }
+
+// TestEscapeOnFocusedMessageDismissesAndReturnsFocus pins R6-7: pressing Escape while focus is on a
+// toast dismisses that toast and returns focus to where the person came from.
+func TestEscapeOnFocusedMessageDismissesAndReturnsFocus(t *testing.T) {
+	var says *Toaster
+	btnRef := &h.ElRef{}
+	started := rx.New(false)
+	mux := router.New()
+	mux.Handle("/t", func(ctx context.Context, _ *router.Context) h.Node {
+		says = Use(ctx).Toasts
+		return h.Div(h.Body(
+			h.Main(h.Button(h.ID("origin-btn"), h.Ref(btnRef), h.Type("button"), h.T("Save"))),
+			h.Div(h.ID("modal-root")),
+			h.If(started.Get, func(ctx context.Context) h.Node { return says.Node(ctx) }),
+		))
+	})
+	ui := app.New(mux, app.WithSetup(func(ctx context.Context) context.Context {
+		return Provide(ctx, &Runtime{Commits: rx.New(uint64(0))})
+	}))
+	env := testkit.New(t, testkit.WithApp(ui))
+	env.SetReducedMotion(true)
+	dom := env.HydrateSSR("/t")
+	started.Set(true)
+	env.Flush()
+
+	inToast := false
+	wireTestFocus(t, dom, &inToast)
+
+	btnRef.Focus()
+	says.setLeft(btnRef)
+	says.Show(widgets.Toast{
+		ID:          "outcome",
+		Text:        kit.Lit("Saved"),
+		Duration:    -1,
+		ActionLabel: kit.Lit("Undo"),
+		OnAction:    func() {},
+	})
+	env.Flush()
+
+	handles := dom.QueryAllHandles(`[data-toast-width] button`)
+	if len(handles) == 0 {
+		t.Fatal("toast button not found")
+	}
+	handles[0].Focus()
+	inToast = true
+	env.Flush()
+
+	dom.DispatchDocumentEventData("keydown", testkit.EventData{Key: "Escape"})
+	env.Flush()
+	if got := dom.FocusedID(); got != "origin-btn" {
+		t.Errorf("after Escape on focused toast, focused %q, want origin-btn", got)
+	}
+	if left := dom.QueryAll(`[data-toast-width] [data-tone]`); len(left) != 0 {
+		t.Errorf("expected toast to be dismissed after Escape, %d remain", len(left))
+	}
+}

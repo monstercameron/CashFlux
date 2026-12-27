@@ -220,7 +220,12 @@ for (const width of [360, 1280]) {
     await keys.keyboard.press("Tab");
     await keys.keyboard.press("Escape");
     await keys.waitForTimeout(700);
-    if (await keys.locator('[role="dialog"][data-side]').count()) wrong.push("Escape on the message leaves the drawer open");
+    if (await message()) wrong.push("Escape on a focused message did not close it");
+    await expect("after Escape on message", (at) => at.id === "record-close");
+    if (!(await keys.locator('[role="dialog"][data-side]').count())) wrong.push("Escape on the message also closed the drawer");
+    await keys.keyboard.press("Escape");
+    await keys.waitForTimeout(700);
+    if (await keys.locator('[role="dialog"][data-side]').count()) wrong.push("second Escape did not close the drawer");
   } catch (e) { wrong.push(String(e).split("\n")[0]); }
   failed += wrong.length;
   console.log(wrong.length ? "FAIL" : "ok  ", "Undo with the keyboard, over a drawer at", width);
