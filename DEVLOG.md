@@ -4,6 +4,15 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: accessibility and keyboard, second pass
+
+Large text has to be tested with the browser's own setting. `rem` in a media query follows that setting, not the size of
+`html`, so a test that only enlarges `html` misses real faults. A container query in `em` follows the type size of its
+container; the steps of Net worth use this, so they stand side by side only when the amounts fit. An empty element still
+counts in `:has()`: two rules for the head of a page needed `:not(:empty)`.
+
+axe finds nothing on every page, light and dark. A real screen reader is still to come (#797).
+
 ## 2026-12-27: speed, second pass
 
 The page speed check ran without the pauses in which the released app lets the browser work, so it blamed Home for a pause
