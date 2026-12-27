@@ -4,12 +4,19 @@ package budgets
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 
+	"github.com/monstercameron/CashFlux/internal/domain"
+	appcopy "github.com/monstercameron/CashFlux/internal/i18n"
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernelcopy"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 	"github.com/monstercameron/CashFlux/internal/webui/language"
@@ -72,5 +79,64 @@ func TestWhyCausePaidByTransferEnglishAndSpanish(t *testing.T) {
 		i18n.Str("bills", "Car payment, Student loan"), i18n.Str("amount", "$1,400"))
 	if !strings.Contains(esTwo, "Car payment, Student loan") || !strings.Contains(esTwo, "$1,400") || !strings.Contains(esTwo, "transferencia") {
 		t.Fatalf("Spanish two bills text = %q", esTwo)
+	}
+}
+
+func TestProblemStartsLaterEnglishAndSpanish(t *testing.T) {
+	f := kerneltest.New(t)
+	dec27 := time.Date(2026, time.December, 27, 12, 0, 0, 0, time.UTC)
+	jan1 := time.Date(2027, time.January, 1, 0, 0, 0, 0, time.UTC)
+	f.Clock.Set(dec27)
+	kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: "groceries", Name: "Groceries", Kind: domain.KindExpense})
+	api := budgets.New(f.Kernel)
+	if _, err := api.Add(t.Context(), budgets.Draft{
+		ID: "b-groc", Name: "Groceries", CategoryIDs: []string{"groceries"},
+		OwnerID: budgets.Shared, Period: budgets.Monthly, Amount: money.New(40000, "USD"), Day: jan1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, err := api.Add(t.Context(), budgets.Draft{
+		ID: "b-groc-2", Name: "Groceries", CategoryIDs: []string{"groceries"},
+		OwnerID: budgets.Shared, Period: budgets.Monthly, Amount: money.New(40000, "USD"), Day: dec27,
+	})
+	if err == nil {
+		t.Fatal("expected ProblemStartsLater error")
+	}
+
+	saidDays := kernelcopy.Days(func(day time.Time) string { return design.DaySaid(day, design.DayFull) })
+	prevLang := design.Language()
+	defer design.SetLanguage(prevLang)
+
+	// English
+	design.SetLanguage("en")
+	en := kernelcopy.Problem(err, appcopy.Source, saidDays)
+	if strings.Contains(en, "2027-01-01") {
+		t.Fatalf("English sentence leaked raw ISO date: %q", en)
+	}
+	wantEnDay := design.DaySaid(jan1, design.DayFull)
+	if !strings.Contains(en, "Groceries") || !strings.Contains(en, wantEnDay) {
+		t.Fatalf("English sentence = %q, want Groceries and %q", en, wantEnDay)
+	}
+
+	// Spanish
+	texts, readErr := language.Read("es")
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	design.SetLanguage("es")
+	esTranslate := func(key string, args ...any) string {
+		tpl := texts.Kernel[key]
+		if len(args) == 0 {
+			return tpl
+		}
+		return fmt.Sprintf(tpl, args...)
+	}
+	es := kernelcopy.Problem(err, esTranslate, saidDays)
+	if strings.Contains(es, "2027-01-01") || strings.Contains(es, "empieza el el") {
+		t.Fatalf("Spanish sentence bad date/article: %q", es)
+	}
+	wantEsDay := design.DaySaid(jan1, design.DayFull)
+	if !strings.Contains(es, "Groceries") || !strings.Contains(es, "empieza "+wantEsDay) {
+		t.Fatalf("Spanish sentence = %q, want Groceries and %q", es, "empieza "+wantEsDay)
 	}
 }

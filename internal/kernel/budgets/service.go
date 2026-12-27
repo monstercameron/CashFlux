@@ -60,7 +60,7 @@ func (in *saved) add(tx *kernel.Tx, draft Draft) (string, error) {
 	if b.CategoryID != "" {
 		if other, ok := in.duplicateBudget(b); ok {
 			if !other.EffectiveFrom.IsZero() && dateutil.DayStart(other.EffectiveFrom).After(in.day) {
-				problems.Add("categories", ProblemStartsLater, other.Name, dateutil.DayStart(other.EffectiveFrom).Format("2006-01-02"))
+				problems.Add("categories", ProblemStartsLater, other.Name, dateutil.DayStart(other.EffectiveFrom))
 			} else {
 				problems.Add("categories", ProblemDuplicate)
 			}

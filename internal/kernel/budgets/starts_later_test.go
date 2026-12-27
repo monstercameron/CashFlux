@@ -75,6 +75,9 @@ func TestBudgetsStartingNextMonth(t *testing.T) {
 	if invalid.Problems[0].Field != "categories" || len(invalid.Problems[0].Args) < 2 || invalid.Problems[0].Args[0] != "Groceries" {
 		t.Errorf("problem = %+v, want field=categories naming Groceries", invalid.Problems[0])
 	}
+	if gotDay, ok := invalid.Problems[0].Args[1].(time.Time); !ok || !gotDay.Equal(jan1) {
+		t.Errorf("problem date arg = %#v (%T), want time.Time %v", invalid.Problems[0].Args[1], invalid.Problems[0].Args[1], jan1)
+	}
 
 	// 4. StartNow brings the January budget (and any future LimitHistory) into December, and Undo restores January 1.
 	kerneltest.Seed(t, f, kernel.Categories,

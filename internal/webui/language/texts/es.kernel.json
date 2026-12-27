@@ -137,7 +137,7 @@
 		"budgets.problem.custom": "%s",
 		"budgets.problem.duplicate": "Ya hay un presupuesto para esta categoría con la misma persona y el mismo periodo.",
 		"budgets.problem.formulaName": "Las fórmulas ya usan este nombre para «%s». Elige otro nombre para fórmulas.",
-		"budgets.problem.startsLater": "«%s» ya tiene un presupuesto que empieza el %s. Ábrelo o empieza tus presupuestos ahora.",
+		"budgets.problem.startsLater": "«%s» ya tiene un presupuesto que empieza %s. Ábrelo o empieza tus presupuestos ahora.",
 		"budgets.problem.fromNext": "«%s» conserva el dinero que queda, así que no puede tomar prestado de su próximo periodo.",
 		"budgets.problem.goal": "Elige una meta de ahorro que siga abierta.",
 		"budgets.problem.income": "Elige con qué ingresos cuentan tus presupuestos.",
