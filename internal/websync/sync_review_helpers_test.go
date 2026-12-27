@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -1140,6 +1141,59 @@ func TestConflictPreviewDeciderSummaryAndLosingDeviceChanges(t *testing.T) {
 		a.must("status A", err)
 		if stA.Replaced == 0 || len(stA.ReplacedNames) == 0 {
 			t.Errorf("losing device A SyncStatus = (Replaced=%d, ReplacedNames=%+v), want dropped command names", stA.Replaced, stA.ReplacedNames)
+		}
+	})
+}
+
+// Finding 10: joining saved lists across devices writes one deterministic Activity entry
+// explaining the joined value on both devices, and Undo of a single joined bill mark stays
+// safely refused without disturbing the other device's mark.
+func TestJoinedSavedListWritesOneActivityEntry(t *testing.T) {
+	r2WithTimeout(t, 60*time.Second, func(ctx context.Context) {
+		devs := reviewCluster(t, ctx, "join10", seedReviewHousehold(t, 50, 0))
+		a, b := devs[0], devs[1]
+		due0, due1 := reviewDay(-1), reviewDay(-2)
+
+		ra, err := a.host.Recurring.MarkPaid(ctx, "r0", due0)
+		a.must("mark r0", err)
+		_, err = b.host.Recurring.MarkPaid(ctx, "r1", due1)
+		b.must("mark r1", err)
+
+		a.sync(ctx)
+		b.sync(ctx)
+		a.sync(ctx)
+		b.sync(ctx)
+
+		rawA, err := a.app.ExportJSON()
+		a.must("export A", err)
+		rawB, err := b.app.ExportJSON()
+		b.must("export B", err)
+		if string(rawA) != string(rawB) {
+			t.Fatalf("devices diverged after list join")
+		}
+
+		var sawJoin bool
+		for _, e := range a.data().AuditEntries {
+			if e.Command == "sync.join" {
+				for _, c := range e.Changes {
+					if c.Table == "appkv" && c.ID == bills.PaidKey && c.After != "" {
+						sawJoin = true
+					}
+				}
+			}
+		}
+		if !sawJoin {
+			t.Errorf("no sync.join Activity entry explaining joined %s", bills.PaidKey)
+		}
+
+		// Undo of A's earlier single-mark receipt must still be safely refused without dropping r1.
+		if _, err := a.host.Kernel.Undo(ctx, ra); !errors.Is(err, kernel.ErrConflict) {
+			t.Errorf("Undo after list join err = %v, want ErrConflict", err)
+		}
+		isPaid, err := bills.IsPaid(a.data().KV[bills.PaidKey])
+		a.must("parse paid", err)
+		if !isPaid("r0", due0) || !isPaid("r1", due1) {
+			t.Errorf("marks disturbed after refused Undo: %s", a.data().KV[bills.PaidKey])
 		}
 	})
 }

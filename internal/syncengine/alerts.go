@@ -34,30 +34,6 @@ func isAlertKey(table, id string) bool {
 	return slices.Contains(alertKeys, id)
 }
 
-func allAlertKeys(keys map[RecordKey]struct{}) bool {
-	if len(keys) == 0 {
-		return false
-	}
-	for k := range keys {
-		if !isAlertKey(k.Table, k.ID) {
-			return false
-		}
-	}
-	return true
-}
-
-func allAlertKeySlice(keys []RecordKey) bool {
-	if len(keys) == 0 {
-		return false
-	}
-	for _, k := range keys {
-		if !isAlertKey(k.Table, k.ID) {
-			return false
-		}
-	}
-	return true
-}
-
 // keepAlerts merges the alert keys into merged during conflict resolution so neither device loses
 // raised alerts, read marks, snoozes, or dismissals.
 func keepAlerts(merged *store.Dataset, pending []store.RecordChange, local, server map[string]string) error {

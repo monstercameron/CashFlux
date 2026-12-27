@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 
-package syncengine
+// Package synctest provides test helpers for translating table-keyed in-memory kernel test stores
+// to and from exported dataset JSON snapshots when driving syncengine directly in model tests.
+package synctest
 
 import (
 	"context"
@@ -12,16 +14,12 @@ import (
 	"github.com/monstercameron/CashFlux/internal/store"
 )
 
-// RecordChange aliases store.RecordChange so kernel model tests can drive ReconcileBatches and
-// MergeDatasets directly without importing internal/store.
-type RecordChange = store.RecordChange
-
 // ExportTables serializes a table-keyed record map (as held by kerneltest.Store) into a canonical
 // exported dataset JSON byte slice.
 func ExportTables(tables map[string]map[string]json.RawMessage) ([]byte, error) {
 	db, err := store.NewMemory()
 	if err != nil {
-		return nil, fmt.Errorf("syncengine: open table export store: %w", err)
+		return nil, fmt.Errorf("synctest: open table export store: %w", err)
 	}
 	defer db.Close()
 	var changes []store.RecordChange
@@ -36,10 +34,14 @@ func ExportTables(tables map[string]map[string]json.RawMessage) ([]byte, error) 
 	}
 	if len(changes) > 0 {
 		if err := db.ReplayChanges(changes); err != nil {
-			return nil, fmt.Errorf("syncengine: replay tables for export: %w", err)
+			return nil, fmt.Errorf("synctest: replay tables for export: %w", err)
 		}
 	}
-	return exportJSONFromStore(db)
+	ds, err := db.Snapshot()
+	if err != nil {
+		return nil, fmt.Errorf("synctest: snapshot exported tables: %w", err)
+	}
+	return store.Export(ds)
 }
 
 // ImportTables parses an exported dataset JSON byte slice into a table-keyed record map matching
@@ -47,18 +49,22 @@ func ExportTables(tables map[string]map[string]json.RawMessage) ([]byte, error) 
 func ImportTables(raw []byte) (map[string]map[string]json.RawMessage, error) {
 	db, err := store.NewMemory()
 	if err != nil {
-		return nil, fmt.Errorf("syncengine: open table import store: %w", err)
+		return nil, fmt.Errorf("synctest: open table import store: %w", err)
 	}
 	defer db.Close()
-	if err := loadJSONIntoStore(db, raw); err != nil {
-		return nil, fmt.Errorf("syncengine: load tables for import: %w", err)
+	ds, err := store.Import(raw)
+	if err != nil {
+		return nil, fmt.Errorf("synctest: decode tables for import: %w", err)
+	}
+	if err := db.Load(ds); err != nil {
+		return nil, fmt.Errorf("synctest: load tables for import: %w", err)
 	}
 	out := make(map[string]map[string]json.RawMessage)
 	ctx := context.Background()
 	for _, table := range store.RecordTables() {
 		rows, _, err := db.ListRecords(ctx, table)
 		if err != nil {
-			return nil, fmt.Errorf("syncengine: list %s: %w", table, err)
+			return nil, fmt.Errorf("synctest: list %s: %w", table, err)
 		}
 		if len(rows) == 0 {
 			continue

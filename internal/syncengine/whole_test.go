@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/store"
+	"github.com/monstercameron/CashFlux/internal/syncengine/synctest"
 )
 
 func accountOf(id string) domain.Account {
@@ -208,11 +209,11 @@ func TestExportAndImportTablesRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tables, err := ImportTables(raw)
+	tables, err := synctest.ImportTables(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
-	back, err := ExportTables(tables)
+	back, err := synctest.ExportTables(tables)
 	if err != nil {
 		t.Fatal(err)
 	}

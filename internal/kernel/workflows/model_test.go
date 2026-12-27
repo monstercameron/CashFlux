@@ -22,6 +22,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/workflows"
 	"github.com/monstercameron/CashFlux/internal/rules"
 	"github.com/monstercameron/CashFlux/internal/syncengine"
+	"github.com/monstercameron/CashFlux/internal/syncengine/synctest"
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
 
@@ -602,7 +603,7 @@ func exportWorkflowDevice(t *testing.T, f *kerneltest.Fixture) []byte {
 		}
 		tables[kernel.History.Table()] = m
 	}
-	raw, err := syncengine.ExportTables(tables)
+	raw, err := synctest.ExportTables(tables)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -611,7 +612,7 @@ func exportWorkflowDevice(t *testing.T, f *kerneltest.Fixture) []byte {
 
 func loadWorkflowDevice(t *testing.T, f *kerneltest.Fixture, raw []byte) {
 	t.Helper()
-	next, err := syncengine.ImportTables(raw)
+	next, err := synctest.ImportTables(raw)
 	if err != nil {
 		t.Fatal(err)
 	}

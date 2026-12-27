@@ -46,7 +46,7 @@ var budgetDescriptiveFields = map[string]bool{
 // nonCoupledCommand reports commands whose records are independent convenience additions rather than
 // an atomic sum or referential unit (for example, adding the starter category set on two devices).
 func nonCoupledCommand(cmd string) bool {
-	return cmd == "setup.addCategories"
+	return cmd == "setup.addCategories" || cmd == "sync.join"
 }
 
 var knownRecordTables = sync.OnceValue(func() map[string]bool {

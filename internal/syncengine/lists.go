@@ -5,11 +5,15 @@ package syncengine
 import (
 	"bytes"
 	"cmp"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/billmatch"
@@ -105,6 +109,7 @@ func allAutoMergeableKeySlice(keys []RecordKey) bool {
 func keepLists(merged *store.Dataset, pending []store.RecordChange, local, server store.Dataset, adjusted map[RecordKey]bool, prefer MergePreference) error {
 	before := listsBefore(pending)
 	hasBefore := len(pending) > 0
+	var joined []joinedList
 	for _, spec := range savedListSpecs {
 		rk := RecordKey{Table: spec.table, ID: spec.key}
 		mine := datasetValue(local, spec.table, spec.key)
@@ -131,6 +136,28 @@ func keepLists(merged *store.Dataset, pending []store.RecordChange, local, serve
 			continue
 		}
 		setDatasetValue(merged, spec.table, spec.key, both)
+		if both != mine && both != theirs {
+			afterRaw, mErr := marshalKVString(both)
+			if mErr != nil {
+				return mErr
+			}
+			var beforeRaw json.RawMessage
+			if useBefore && was != "" {
+				if beforeRaw, mErr = marshalKVString(was); mErr != nil {
+					return mErr
+				}
+			}
+			joined = append(joined, joinedList{table: spec.table, id: spec.key, beforeRaw: beforeRaw, afterRaw: afterRaw})
+		}
+	}
+	if len(joined) > 0 {
+		entry, _, err := buildListJoinEntry(joined, maxAuditEntryTime(merged.AuditEntries))
+		if err != nil {
+			return err
+		}
+		if !slices.ContainsFunc(merged.AuditEntries, func(e auditlog.Entry) bool { return e.ID == entry.ID }) {
+			merged.AuditEntries = append(merged.AuditEntries, entry)
+		}
 	}
 	return nil
 }
@@ -488,6 +515,7 @@ func reconcileAutoMergeableChanges(localPending, remoteChanges []store.RecordCha
 		return strings.Compare(a.key, b.key)
 	})
 
+	var joined []joinedList
 	for _, spec := range listSpecs {
 		rk := RecordKey{Table: spec.table, ID: spec.key}
 		lc, hasL := localCoalesced[rk]
@@ -524,11 +552,14 @@ func reconcileAutoMergeableChanges(localPending, remoteChanges []store.RecordCha
 			continue
 		}
 		handled[rk] = true
-		if mergedStr != localStr {
-			afterRaw, mErr := marshalKVString(mergedStr)
+		var afterRaw json.RawMessage
+		if mergedStr != localStr || mergedStr != remoteStr {
+			afterRaw, mErr = marshalKVString(mergedStr)
 			if mErr != nil {
 				return nil, nil, nil, mErr
 			}
+		}
+		if mergedStr != localStr {
 			apply = append(apply, store.RecordChange{
 				Table:  spec.table,
 				ID:     spec.key,
@@ -539,10 +570,6 @@ func reconcileAutoMergeableChanges(localPending, remoteChanges []store.RecordCha
 		if mergedStr == remoteStr {
 			rewrite[rk] = nil
 		} else {
-			afterRaw, mErr := marshalKVString(mergedStr)
-			if mErr != nil {
-				return nil, nil, nil, mErr
-			}
 			ch := store.RecordChange{
 				Table:  spec.table,
 				ID:     spec.key,
@@ -551,10 +578,27 @@ func reconcileAutoMergeableChanges(localPending, remoteChanges []store.RecordCha
 			}
 			rewrite[rk] = &ch
 		}
+		if mergedStr != localStr && mergedStr != remoteStr {
+			beforeRaw := lc.Before
+			if beforeRaw == nil {
+				beforeRaw = rc.Before
+			}
+			joined = append(joined, joinedList{table: spec.table, id: spec.key, beforeRaw: beforeRaw, afterRaw: afterRaw})
+		}
 	}
 
 	if len(remaining) > 0 {
 		return nil, nil, sortedKeySlice(remaining), nil
+	}
+
+	if len(joined) > 0 {
+		_, joinChange, jErr := buildListJoinEntry(joined, latestAuditTime(localPending, remoteChanges))
+		if jErr != nil {
+			return nil, nil, nil, jErr
+		}
+		apply = append(apply, joinChange)
+		ch := joinChange
+		rewrite[RecordKey{Table: auditLogTable, ID: joinChange.ID}] = &ch
 	}
 
 	// Preserve all non-handled remote records in their original order, followed by merged updates.
@@ -984,4 +1028,98 @@ func listsBefore(pending []store.RecordChange) map[RecordKey]string {
 		}
 	}
 	return out
+}
+
+type joinedList struct {
+	table     string
+	id        string
+	beforeRaw json.RawMessage
+	afterRaw  json.RawMessage
+}
+
+func plainRecordCheck(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	compact, err := json.Marshal(raw)
+	if err != nil {
+		compact = raw
+	}
+	sum := sha256.Sum256(compact)
+	return base64.RawURLEncoding.EncodeToString(sum[:9])
+}
+
+func latestAuditTime(sets ...[]store.RecordChange) time.Time {
+	var maxAt time.Time
+	for _, changes := range sets {
+		for _, c := range changes {
+			if c.Table != auditLogTable || len(c.After) == 0 {
+				continue
+			}
+			var e auditlog.Entry
+			if json.Unmarshal(c.After, &e) == nil && e.At.After(maxAt) {
+				maxAt = e.At
+			}
+		}
+	}
+	return maxAt
+}
+
+func maxAuditEntryTime(entries []auditlog.Entry) time.Time {
+	var maxAt time.Time
+	for _, e := range entries {
+		if e.At.After(maxAt) {
+			maxAt = e.At
+		}
+	}
+	return maxAt
+}
+
+// buildListJoinEntry creates one deterministic Activity entry recording that sync joined one or
+// more saved lists from two devices into their combined value.
+func buildListJoinEntry(joined []joinedList, baseAt time.Time) (auditlog.Entry, store.RecordChange, error) {
+	sorted := slices.Clone(joined)
+	slices.SortFunc(sorted, func(a, b joinedList) int {
+		return cmp.Or(cmp.Compare(a.table, b.table), cmp.Compare(a.id, b.id))
+	})
+	h := sha256.New()
+	changes := make(auditlog.Changes, 0, len(sorted))
+	for _, j := range sorted {
+		h.Write([]byte(j.table))
+		h.Write([]byte{0})
+		h.Write([]byte(j.id))
+		h.Write([]byte{0})
+		h.Write(j.afterRaw)
+		h.Write([]byte{0})
+		rc := auditlog.RecordChange{
+			Table:  j.table,
+			ID:     j.id,
+			Before: plainRecordCheck(j.beforeRaw),
+			After:  plainRecordCheck(j.afterRaw),
+		}
+		if len(j.beforeRaw) > 0 && len(j.afterRaw) > 0 {
+			rc.Fields = []auditlog.FieldValues{{Key: "", Before: j.beforeRaw, After: j.afterRaw}}
+		}
+		changes = append(changes, rc)
+	}
+	at := baseAt.UTC().Add(time.Millisecond)
+	if baseAt.IsZero() {
+		at = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	}
+	entry := auditlog.Entry{
+		ID:         "sync-join-" + hex.EncodeToString(h.Sum(nil)[:9]),
+		At:         at,
+		Actor:      "system",
+		Action:     "updated",
+		EntityType: "list",
+		EntityID:   sorted[0].id,
+		Command:    "sync.join",
+		Needs:      "app",
+		Changes:    changes,
+	}
+	raw, err := json.Marshal(entry)
+	if err != nil {
+		return auditlog.Entry{}, store.RecordChange{}, fmt.Errorf("syncengine: marshal list join audit entry: %w", err)
+	}
+	return entry, store.RecordChange{Table: auditLogTable, ID: entry.ID, After: raw}, nil
 }

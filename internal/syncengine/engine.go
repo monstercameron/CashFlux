@@ -1073,7 +1073,7 @@ func (e *Engine) pullAndReconcileLocked(ctx context.Context, cursor *WorkspaceCu
 		case errors.Is(err, store.ErrOtherDecimals):
 			// Both sides began to use a currency by themselves and count it differently. Neither can take
 			// the records of the other, so a person chooses a copy.
-			serverJSON, upTo, upToHash, previewErr := e.buildServerPreviewLocked(ctx, head, upToHashFallback(headHash), all)
+			serverJSON, upTo, upToHash, previewErr := e.buildServerPreviewLocked(ctx, head, headHash, all)
 			if previewErr != nil {
 				return 0, errors.Join(err, previewErr)
 			}
@@ -1099,8 +1099,6 @@ func (e *Engine) pullAndReconcileLocked(ctx context.Context, cursor *WorkspaceCu
 	}
 	return len(rec.ApplyRecords), nil
 }
-
-func upToHashFallback(h string) string { return h }
 
 func logHasSnapshot(log []logEntry) bool {
 	for _, entry := range log {

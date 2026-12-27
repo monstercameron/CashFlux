@@ -21,6 +21,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/monthclose"
 	"github.com/monstercameron/CashFlux/internal/syncengine"
+	"github.com/monstercameron/CashFlux/internal/syncengine/synctest"
 )
 
 // These tests wire Slice 2's PaidByTransfer/Accounts follow-ups and walk
@@ -314,7 +315,7 @@ func exportBudgetDevice(t *testing.T, d *budgetDevice) []byte {
 		}
 		tables[kernel.History.Table()] = m
 	}
-	raw, err := syncengine.ExportTables(tables)
+	raw, err := synctest.ExportTables(tables)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -323,7 +324,7 @@ func exportBudgetDevice(t *testing.T, d *budgetDevice) []byte {
 
 func loadBudgetDevice(t *testing.T, d *budgetDevice, raw []byte) {
 	t.Helper()
-	next, err := syncengine.ImportTables(raw)
+	next, err := synctest.ImportTables(raw)
 	if err != nil {
 		t.Fatal(err)
 	}

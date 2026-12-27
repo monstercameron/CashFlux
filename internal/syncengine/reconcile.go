@@ -15,6 +15,10 @@ import (
 	"github.com/monstercameron/CashFlux/internal/store"
 )
 
+// RecordChange aliases store.RecordChange so kernel model tests can drive ReconcileBatches and
+// MergeDatasets directly without importing internal/store.
+type RecordChange = store.RecordChange
+
 // MergePreference decides which side wins when both devices modified the exact
 // same record offline during an explicit conflict merge.
 type MergePreference string
@@ -518,6 +522,20 @@ func postprocessRecordChanges(before, after store.Dataset) ([]store.RecordChange
 	}
 	if !bytes.Equal(bSet, aSet) {
 		out = append(out, store.RecordChange{Table: "settings", ID: "app", Before: bSet, After: aSet})
+	}
+	beforeAudits := make(map[string]bool, len(before.AuditEntries))
+	for _, e := range before.AuditEntries {
+		beforeAudits[e.ID] = true
+	}
+	for _, e := range after.AuditEntries {
+		if beforeAudits[e.ID] {
+			continue
+		}
+		raw, err := json.Marshal(e)
+		if err != nil {
+			return nil, fmt.Errorf("marshal joined audit entry %s: %w", e.ID, err)
+		}
+		out = append(out, store.RecordChange{Table: auditLogTable, ID: e.ID, After: raw})
 	}
 	return out, nil
 }
