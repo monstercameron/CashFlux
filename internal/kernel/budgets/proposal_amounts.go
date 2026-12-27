@@ -51,27 +51,21 @@ func (p *planner) rowMonthly(row planRow) (int64, error) {
 }
 
 // rowMonthlyWith returns what row would contribute to Page in the planned month
-// if saved with amount, using budgetview.WindowPlan for spending budgets so
+// if saved with amount, using budgetview.WindowPlan / SavingWindowPlan so
 // mid-month starts and changes match the Budgets page to the cent.
 func (p *planner) rowMonthlyWith(row planRow, amount money.Money) (int64, error) {
-	if row.budget.IsSaving() {
-		saved, err := p.budgetAsSaved(row, amount)
-		if err != nil {
-			return 0, err
-		}
-		own, _ := p.figures.Period.For(saved, p.to)
-		start, end := budgeting.PeriodRangeAnchored(saved.Period, own.Anchor, p.weekStart, p.payday)
-		win, err := budgeting.ActivePeriod(saved, start, end)
-		if err != nil {
-			return 0, err
-		}
-		return p.perMonth(saved, win.Base)
-	}
 	saved, err := p.budgetAsSaved(row, amount)
 	if err != nil {
 		return 0, err
 	}
-	planned, _, issues := budgetview.WindowPlan([]budgeting.Status{{Budget: saved}}, p.month, p.to, p.rates)
+	statuses := []budgeting.Status{{Budget: saved}}
+	var planned int64
+	var issues []budgeting.ViewIssue
+	if row.budget.IsSaving() {
+		planned, _, issues = budgetview.SavingWindowPlan(statuses, p.month, p.to, p.rates)
+	} else {
+		planned, _, issues = budgetview.WindowPlan(statuses, p.month, p.to, p.rates)
+	}
 	if err := nonRateIssueErr(issues); err != nil {
 		return 0, err
 	}

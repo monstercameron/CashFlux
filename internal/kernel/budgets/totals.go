@@ -231,7 +231,8 @@ func (p picture) savings(r kernel.Reader, page *Page) error {
 	if err != nil {
 		return err
 	}
-	var saved, savingBudgets, carried []money.Money
+	var accountSaved, carried []money.Money
+	var savingPlans []budgeting.Status
 	var savedMissing, carriedMissing []string
 	for _, a := range budgetview.SavingsAccounts(accounts, allGoals, p.member, p.day, p.base, p.rates) {
 		row := SavingsAccount{
@@ -243,7 +244,7 @@ func (p picture) savings(r kernel.Reader, page *Page) error {
 			row.Match, row.Matched = &match, a.Synced
 		}
 		page.Savings = append(page.Savings, row)
-		saved = append(saved, row.Monthly)
+		accountSaved = append(accountSaved, row.Monthly)
 	}
 	for _, v := range p.views {
 		carried = append(carried, money.New(v.PooledRollover, p.base))
@@ -258,14 +259,14 @@ func (p picture) savings(r kernel.Reader, page *Page) error {
 			continue
 		}
 		if !v.Budget.TrackingOnly && v.Status.Base.Currency != "" {
-			monthly, err := budgeting.PeriodEquivalent(v.Status.Base, v.Budget.Period, domain.PeriodMonthly)
-			if err != nil {
-				return err
-			}
-			saved = append(saved, monthly)
-			savingBudgets = append(savingBudgets, monthly)
+			savingPlans = append(savingPlans, budgeting.Status{Budget: v.Budget})
 		}
 	}
+	savingBudgetWindow, _, savingIssues := budgetview.SavingWindowPlan(savingPlans, p.from, p.to, p.rates)
+	if err := nonRateIssueErr(savingIssues); err != nil {
+		return err
+	}
+	savingBudgetsTotal := kernel.Total{Amount: money.New(savingBudgetWindow, p.base), Missing: p.missing(savedMissing)}
 	funds, fundsMissing, err := p.sinkingFundNeeds(allGoals)
 	if err != nil {
 		return err
@@ -274,10 +275,16 @@ func (p picture) savings(r kernel.Reader, page *Page) error {
 	if err != nil {
 		return err
 	}
-	if page.Saved, err = p.sum(r, saved); err != nil {
+	accountsTotal, err := p.sum(r, accountSaved)
+	if err != nil {
 		return err
 	}
-	page.Saved.Missing = p.missing(append(page.Saved.Missing, savedMissing...))
+	if accountsTotal.Amount, err = p.scaled(accountsTotal.Amount); err != nil {
+		return err
+	}
+	if page.Saved, err = join(accountsTotal, savingBudgetsTotal); err != nil {
+		return err
+	}
 	if page.Funds, err = p.sum(r, funds); err != nil {
 		return err
 	}
@@ -290,22 +297,11 @@ func (p picture) savings(r kernel.Reader, page *Page) error {
 		return err
 	}
 	page.CarriedIn.Missing = p.missing(append(page.CarriedIn.Missing, carriedMissing...))
-	return p.scaleSavings(r, page, savingBudgets, savedMissing)
+	return p.scaleSavings(page, savingBudgetsTotal)
 }
 
-func (p picture) scaleSavings(r kernel.Reader, page *Page, savingBudgets []money.Money, savedMissing []string) error {
+func (p picture) scaleSavings(page *Page, savingTotal kernel.Total) error {
 	var err error
-	if page.Saved.Amount, err = p.scaled(page.Saved.Amount); err != nil {
-		return err
-	}
-	savingTotal, err := p.sum(r, savingBudgets)
-	if err != nil {
-		return err
-	}
-	savingTotal.Missing = p.missing(append(savingTotal.Missing, savedMissing...))
-	if savingTotal.Amount, err = p.scaled(savingTotal.Amount); err != nil {
-		return err
-	}
 	planned := page.Planned
 	if planned.Amount.Currency == "" {
 		planned.Amount = money.Zero(p.base)
@@ -377,13 +373,15 @@ func (p picture) goalNeeds(r kernel.Reader, savings []SavingsAccount) (asks []mo
 			return nil, nil, err
 		}
 	}
+	monthStart := dateutil.MonthStart(dateutil.DayStart(p.now))
+	monthEnd := dateutil.AddMonths(monthStart, 1)
 	for _, v := range p.views {
 		if v.Budget.IsSaving() && v.Valid && !v.Budget.TrackingOnly && v.Budget.LinkedGoalID != "" && v.Status.Base.Currency != "" {
-			monthly, err := budgeting.PeriodEquivalent(v.Status.Base, v.Budget.Period, domain.PeriodMonthly)
-			if err != nil {
+			amt, _, issues := budgetview.SavingWindowPlan([]budgeting.Status{{Budget: v.Budget}}, monthStart, monthEnd, p.rates)
+			if err := nonRateIssueErr(issues); err != nil {
 				return nil, nil, err
 			}
-			if err := addCovered(v.Budget.LinkedGoalID, monthly); err != nil {
+			if err := addCovered(v.Budget.LinkedGoalID, money.New(amt, p.base)); err != nil {
 				return nil, nil, err
 			}
 		}

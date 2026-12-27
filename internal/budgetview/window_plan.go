@@ -12,11 +12,21 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-// WindowPlan totals each budget's history-aware monthly plan over
+// WindowPlan totals each spending budget's history-aware monthly plan over
 // the same calendar window used by the headline spend. Partial months are
 // prorated by their covered calendar days. For budgets shorter than a month,
 // each part of the month counts with the limit in force during that part.
 func WindowPlan(statuses []budgeting.Status, start, end time.Time, rates currency.Rates) (int64, int, []budgeting.ViewIssue) {
+	return windowPlanFiltered(statuses, start, end, rates, false)
+}
+
+// SavingWindowPlan totals each saving budget's history-aware monthly plan over
+// [start, end) using the exact same span and day-proration rules as WindowPlan.
+func SavingWindowPlan(statuses []budgeting.Status, start, end time.Time, rates currency.Rates) (int64, int, []budgeting.ViewIssue) {
+	return windowPlanFiltered(statuses, start, end, rates, true)
+}
+
+func windowPlanFiltered(statuses []budgeting.Status, start, end time.Time, rates currency.Rates, wantSaving bool) (int64, int, []budgeting.ViewIssue) {
 	if !end.After(start) {
 		return 0, 0, []budgeting.ViewIssue{{Operation: "resolve headline budget window", Err: fmt.Errorf("the window must end after it starts")}}
 	}
@@ -33,7 +43,7 @@ func WindowPlan(statuses []budgeting.Status, start, end time.Time, rates currenc
 		}
 		monthDays := daysBetween(monthStart, monthEnd)
 		for _, status := range statuses {
-			if status.Error != nil || status.Budget.IsSaving() {
+			if status.Error != nil || status.Budget.IsSaving() != wantSaving {
 				continue
 			}
 			budget := status.Budget
