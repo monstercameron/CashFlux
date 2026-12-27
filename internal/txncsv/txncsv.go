@@ -33,7 +33,7 @@ var columns = []string{
 	"transfer_group_id", "cashflux_export", "member_ids",
 	"splits", "cleared_at", "legacy_member_id", "source_doc_id", "attachments", "custom",
 	"reviewed", "exclude_from_reports", "balance_checkpoint_at", "note", "holding_id", "goal_id",
-	"bill_account_id", "subscription_name",
+	"bill_account_id", "subscription_name", "money_back",
 }
 
 // nameColumns follow when names are given.
@@ -43,7 +43,7 @@ var nameColumns = []string{"account_name", "category_name", "category_path", "tr
 // must not take for a formula.
 var plain = map[string]bool{
 	"date": true, "amount": true, "cleared": true, "cleared_at": true, "reviewed": true,
-	"exclude_from_reports": true, "balance_checkpoint_at": true,
+	"exclude_from_reports": true, "balance_checkpoint_at": true, "money_back": true,
 }
 
 // Names are the names a file has next to the ids of accounts and categories.
@@ -111,7 +111,7 @@ func rowOf(t domain.Transaction, units currency.Units) ([]string, error) {
 		written["splits"], moment(t.ClearedAt), t.MemberID, t.SourceDocID, written["attachments"], written["custom"],
 		strconv.FormatBool(t.Reviewed), strconv.FormatBool(t.ExcludeFromReports), moment(t.BalanceCheckpointAt),
 		t.Note, t.HoldingID, t.GoalID,
-		t.BillAccountID, t.SubscriptionName,
+		t.BillAccountID, t.SubscriptionName, strconv.FormatBool(t.MoneyBack),
 	}, nil
 }
 

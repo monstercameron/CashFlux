@@ -569,6 +569,12 @@ type Transaction struct {
 	// taxes and insurance). Empty means booked by the app; ShareByPerson keeps recalculation from
 	// overwriting a person's statement correction.
 	ShareSource ShareSource `json:"shareSource,omitempty"`
+	// MoneyBack marks an incoming non-transfer transaction as money back (a refund or
+	// reimbursement) without a linked purchase (#922). Until it is linked to a purchase via a
+	// refund pair, it lowers spending in its category on its own day instead of counting as
+	// income. Once linked, the linked-refund rule applies and it is never counted twice.
+	// Omitted from JSON when false so older files load and round-trip unchanged.
+	MoneyBack bool `json:"moneyBack,omitempty"`
 }
 
 // AttachmentRef links a transaction to an Artifact-backed receipt, document, or
@@ -931,6 +937,12 @@ func (t Transaction) IsIncome() bool { return !t.IsTransfer() && t.Amount.IsPosi
 // IsExpense reports whether the transaction counts as an expense (negative,
 // non-transfer).
 func (t Transaction) IsExpense() bool { return !t.IsTransfer() && t.Amount.IsNegative() }
+
+// IsMoneyBack reports whether the transaction is marked as money back on an
+// incoming, non-transfer, non-checkpoint entry (#922).
+func (t Transaction) IsMoneyBack() bool {
+	return t.MoneyBack && !t.IsTransfer() && !t.IsBalanceCheckpoint() && t.Amount.IsPositive()
+}
 
 // MarkCleared returns a copy with the cleared flag set and, when it is being
 // cleared, the moment recorded (EC-4).

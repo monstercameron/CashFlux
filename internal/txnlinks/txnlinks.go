@@ -232,6 +232,9 @@ func NetTransactions(txns []domain.Transaction, links []domain.TxnLink) []domain
 		}
 		origAmt := out[i].Amount.Amount
 		out[i].Amount = addMinor(out[i].Amount, a.Amount, out[i].Amount.Currency)
+		if a.IsNegative() {
+			out[i].MoneyBack = false
+		}
 		if len(out[i].Splits) > 0 {
 			out[i].Splits = scaleSplits(out[i].Splits, origAmt, out[i].Amount.Amount)
 		}

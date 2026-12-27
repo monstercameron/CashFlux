@@ -119,6 +119,9 @@ func applyCSVV2Fields(tx *domain.Transaction, row []string, idx map[string]int, 
 	if tx.ExcludeFromReports, err = parseCSVBool(row, idx, "exclude_from_reports", native); err != nil {
 		return err
 	}
+	if tx.MoneyBack, err = parseCSVBool(row, idx, "money_back", native); err != nil {
+		return err
+	}
 	tx.Note = csvText(row, idx, "note", native)
 	tx.HoldingID = csvText(row, idx, "holding_id", native)
 	tx.GoalID = csvText(row, idx, "goal_id", native)

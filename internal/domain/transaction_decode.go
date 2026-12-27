@@ -119,6 +119,8 @@ func applyTxnField(p *jsonScanner, out *Transaction, key string) bool {
 		return p.readStr(&out.BillAccountID)
 	case "subscriptionName":
 		return p.readStr(&out.SubscriptionName)
+	case "moneyBack":
+		return p.readBool(&out.MoneyBack)
 	default:
 		return false
 	}

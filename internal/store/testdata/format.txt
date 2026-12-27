@@ -805,6 +805,7 @@
 2 transactions[].id string
 2 transactions[].memberId string
 2 transactions[].memberIds[] string
+3 transactions[].moneyBack bool
 2 transactions[].note string
 2 transactions[].payee string
 2 transactions[].reviewed bool
@@ -851,6 +852,7 @@
 2 transferOperations[].transactions[].id string
 2 transferOperations[].transactions[].memberId string
 2 transferOperations[].transactions[].memberIds[] string
+3 transferOperations[].transactions[].moneyBack bool
 2 transferOperations[].transactions[].note string
 2 transferOperations[].transactions[].payee string
 2 transferOperations[].transactions[].reviewed bool
