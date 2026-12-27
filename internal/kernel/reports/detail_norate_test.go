@@ -15,6 +15,31 @@ import (
 
 func inYen(amount int64) money.Money { return money.New(amount, "JPY") }
 
+// What is worth knowing names the currencies its amounts leave out, also when nothing has a rate.
+func TestFindingsNameWhatHasNoExchangeRate(t *testing.T) {
+	f, api := household(t)
+	fee := paid("Account fee", on(3, 6), 0, "gifts")
+	fee.AccountID, fee.Amount = "yen", inYen(-300)
+	kerneltest.Seed(t, f, kernel.Transactions, fee)
+	kerneltest.Seed(t, f, kernel.Events, domain.Event{ID: "fair", Name: "Fair", Start: on(3, 5), End: on(3, 7)})
+	kerneltest.Seed(t, f, kernel.TxnLinks, domain.TxnLink{ID: "at-fair", Kind: domain.TxnLinkEventTxn, EventID: "fair", TxnIDs: []string{"Account fee"}})
+	got := map[reports.FindingKind]reports.Finding{}
+	for _, finding := range page(t, api, march).Findings {
+		got[finding.Kind] = finding
+	}
+	for kind, want := range map[reports.FindingKind]money.Money{reports.Fees: usd(500), reports.Event: usd(0)} {
+		if one := got[kind]; one.Amount == nil || *one.Amount != want || !slices.Equal(one.Missing, []string{"JPY"}) {
+			t.Errorf("%s: %+v, want %v without JPY", kind, one, want)
+		}
+	}
+	if d := detail(t, api, march, reports.FeesID); d.Line.Amount != usd(500) || d.Count != 2 || !slices.Equal(d.Missing, []string{"JPY"}) {
+		t.Errorf("fees: %+v", d)
+	}
+	if one := got[reports.Biggest]; one.Missing != nil {
+		t.Errorf("the biggest payment: %+v", one)
+	}
+}
+
 // A line that is opened shows what it stands for, also what has no exchange rate: in its parts, its
 // payments, its steps and by the name of the currency, however the lines are grouped.
 func TestAnOpenedLineShowsWhatHasNoExchangeRate(t *testing.T) {

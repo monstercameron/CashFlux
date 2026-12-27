@@ -511,16 +511,18 @@ const (
 	// and Year.
 	Deductible FindingKind = "deductible"
 	// Event is something the household noted in this time and spent money on: Name, Day, EventID, and
-	// in Amount what went out in this time on its transactions. Those without an exchange rate are not
-	// in it; Out names their currencies.
+	// in Amount what went out in this time on its transactions.
 	Event FindingKind = "event"
 )
 
-// Finding is one of them. Only the fields named with its kind are filled in.
+// Finding is one of them. Only the fields named with its kind are filled in, and Missing.
 type Finding struct {
-	Kind          FindingKind
-	Name          string
-	Amount        *money.Money
+	Kind   FindingKind
+	Name   string
+	Amount *money.Money
+	// Missing are the currencies without an exchange rate, sorted, of what is not in the Amount of Fees,
+	// Deductible and Event. Such a finding is there as well when nothing in it has a rate.
+	Missing       []string
 	Step          Step
 	Day           time.Time
 	Count         int

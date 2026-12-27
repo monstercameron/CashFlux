@@ -25,11 +25,16 @@ func (r *report) comesTo(a asked, days lookback.Period) (kernel.Total, error) {
 	if err != nil {
 		return kernel.Total{}, err
 	}
+	return r.oneRow(rows), nil
+}
+
+// oneRow returns what rows with one key come to: its amount, and the currencies that are not in it.
+func (r *report) oneRow(rows []lookback.Row) kernel.Total {
 	out := kernel.Total{Amount: r.zero(), Missing: lookback.Currencies(rows)}
 	if at := slices.IndexFunc(rows, func(row lookback.Row) bool { return row.NoRate == "" }); at >= 0 {
 		out.Amount = rows[at].Amount
 	}
-	return out, nil
+	return out
 }
 
 // together puts everything into one row.

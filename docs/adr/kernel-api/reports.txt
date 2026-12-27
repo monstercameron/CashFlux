@@ -264,6 +264,9 @@ type Finding struct {
 KindFindingKind
 Namestring
 Amount*money.Money
+// Missing are the currencies without an exchange rate, sorted, of what is not in the Amount of Fees,
+// Deductible and Event. Such a finding is there as well when nothing in it has a rate.
+Missing[]string
 StepStep
 Daytime.Time
 Countint

@@ -180,7 +180,7 @@ func findingRow(ctx context.Context, p reports.Page, f reports.Finding) design.R
 	key := "web.reports.know." + string(f.Kind)
 	row := design.Row{ID: string(f.Kind) + f.EventID}
 	if f.Amount != nil {
-		row.Total = &kernel.Total{Amount: *f.Amount}
+		row.Total = &kernel.Total{Amount: *f.Amount, Missing: f.Missing}
 	}
 	switch f.Kind {
 	case reports.FreeDays:

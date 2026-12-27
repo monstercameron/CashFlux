@@ -64,27 +64,32 @@ func (f *facts) charges() splitter {
 	}
 }
 
-// rowOf returns the row of a key.
-func (r *report) rowOf(by lookback.By, key string) (lookback.Row, error) {
-	rows, err := r.book.Rows(r.span.period(), lookback.Out, by)
+// spentOn returns what was spent under one key, and the currencies that are not in it.
+func (r *report) spentOn(by lookback.By, key string) (kernel.Total, error) {
+	rows, err := r.book.Rows(r.span.period(), lookback.Out, func(t domain.Transaction, line counted.Line) []lookback.Part {
+		parts := by(t, line)
+		for i, part := range parts {
+			parts[i].Out = part.Key != key
+		}
+		return parts
+	})
 	if err != nil {
-		return lookback.Row{}, err
+		return kernel.Total{}, err
 	}
-	at := slices.IndexFunc(rows, func(row lookback.Row) bool { return row.Key == key && row.NoRate == "" })
-	if at < 0 {
-		return lookback.Row{Amount: r.zero()}, nil
-	}
-	return rows[at], nil
+	return r.oneRow(rows), nil
 }
+
+// says reports whether a total is worth a finding: something is in it, or is left out of it.
+func says(sum kernel.Total) bool { return sum.Amount.IsPositive() || !sum.Complete() }
 
 // findings are the things worth knowing, the most important first.
 func (r *report) findings(p *Page) error {
-	fees, err := r.rowOf(r.charges().by, FeesID)
+	fees, err := r.spentOn(r.charges().by, FeesID)
 	if err != nil {
 		return err
 	}
-	if fees.Amount.IsPositive() {
-		p.Findings = append(p.Findings, Finding{Kind: Fees, Amount: &fees.Amount})
+	if says(fees) {
+		p.Findings = append(p.Findings, Finding{Kind: Fees, Amount: &fees.Amount, Missing: fees.Missing})
 	}
 	if err := r.biggest(p); err != nil {
 		return err
@@ -99,7 +104,7 @@ func (r *report) findings(p *Page) error {
 		p.Findings = append(p.Findings, Finding{Kind: FreeDays, Count: p.Rhythm.FreeDays})
 	}
 	if p.Out.Amount.IsPositive() {
-		bills, err := r.rowOf(r.byClass().by, string(domain.ClassFixed))
+		bills, err := r.spentOn(r.byClass().by, string(domain.ClassFixed))
 		if err != nil {
 			return err
 		}
@@ -117,8 +122,8 @@ func (r *report) findings(p *Page) error {
 		if err != nil {
 			return err
 		}
-		if sum.Amount.IsPositive() {
-			p.Findings = append(p.Findings, Finding{Kind: Deductible, Amount: &sum.Amount, Year: year})
+		if says(sum) {
+			p.Findings = append(p.Findings, Finding{Kind: Deductible, Amount: &sum.Amount, Missing: sum.Missing, Year: year})
 		}
 	}
 	p.Findings = p.Findings[:min(len(p.Findings), mostFindings)]
@@ -181,14 +186,14 @@ func (r *report) events(p *Page) error {
 		if found == mostEvents {
 			break
 		}
-		cost, err := r.rowOf(r.ofEvent(event.ID), event.ID)
+		cost, err := r.spentOn(r.ofEvent(event.ID), event.ID)
 		if err != nil {
 			return err
 		}
-		if !cost.Amount.IsPositive() {
+		if !says(cost) {
 			continue
 		}
-		p.Findings = append(p.Findings, Finding{Kind: Event, Name: event.Name, Day: event.Start, Amount: &cost.Amount, EventID: event.ID})
+		p.Findings = append(p.Findings, Finding{Kind: Event, Name: event.Name, Day: event.Start, Amount: &cost.Amount, Missing: cost.Missing, EventID: event.ID})
 		found++
 	}
 	return nil
