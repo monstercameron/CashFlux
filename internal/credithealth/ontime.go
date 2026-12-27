@@ -8,7 +8,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
 	"github.com/monstercameron/CashFlux/internal/repay"
 )
@@ -60,17 +59,7 @@ func paymentsFor(cards []domain.Account, in Inputs) PaymentRecord {
 
 func payments(card domain.Account, in Inputs, balance int64, known bool, today time.Time) (PaymentRecord, error) {
 	rows := in.Transactions
-	convention := reconcile.ConventionFor(card)
-	stated := reconcile.Stated(balance, convention)
-	for _, row := range rows {
-		// The balance may include what is entered for later.
-		if row.AccountID == card.ID && dateutil.CalendarDayUTC(row.Date).After(today) {
-			var err error
-			if stated, err = money.Sub(stated, reconcile.Stated(row.Amount.Amount, convention)); err != nil {
-				return PaymentRecord{}, err
-			}
-		}
-	}
+	stated := reconcile.Stated(balance, reconcile.ConventionFor(card))
 	h := repay.Household{
 		Accounts: in.Accounts,
 		Items:    in.Recurring,

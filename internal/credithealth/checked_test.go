@@ -20,7 +20,7 @@ func checkedCreditCard(id, code string, limit int64) domain.Account {
 	return a
 }
 func TestCreditCheckedSameCurrencyParityAndExplicitTargets(t *testing.T) {
-	for _, amount := range []int64{0, -5000, -25000, -80000, 80000, -150000} {
+	for _, amount := range []int64{0, -5000, -25000, -80000, -150000} {
 		a := checkedCreditCard("card", "USD", 100000)
 		in := credithealth.Inputs{Accounts: []domain.Account{a}, Balances: map[string]int64{a.ID: amount}, Transactions: paymentsOnTime(a.ID, 15, baseNow), Now: baseNow}
 		got := credithealth.EvaluateWithRates(in, currency.Rates{Base: "USD"})

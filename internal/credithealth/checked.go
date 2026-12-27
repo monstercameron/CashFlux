@@ -9,6 +9,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/reconcile"
 )
 
 // ErrMissingBalance distinguishes an unavailable card balance from a known zero.
@@ -64,6 +65,16 @@ func checkedTarget(owed, limit, pct int64) (int64, error) {
 	}
 	return money.Sub(owed, threshold)
 }
+
+// owedOn is what is owed on a card, in the currency of the card. One that was paid too much owes nothing.
+func owedOn(a domain.Account, balance int64) (int64, error) {
+	stated := reconcile.Stated(balance, reconcile.ConventionFor(a))
+	if stated >= 0 {
+		return 0, nil
+	}
+	return money.Sub(0, stated)
+}
+
 func checkedCard(a domain.Account, balances map[string]int64, rates currency.Rates) CardSnapshot {
 	c := CardSnapshot{AccountID: a.ID, Name: a.Name, Balance: money.Zero(a.Currency), Limit: a.CreditLimit, UtilPct: -1, Target30: money.Zero(a.Currency), Target10: money.Zero(a.Currency)}
 	balance, found := balances[a.ID]
@@ -83,7 +94,7 @@ func checkedCard(a domain.Account, balances map[string]int64, rates currency.Rat
 		c.Err = fmt.Errorf("credit health: credit limit must not be negative")
 		return c
 	}
-	owed, err := money.Abs(balance)
+	owed, err := owedOn(a, balance)
 	if err != nil {
 		c.Err = err
 		return c
@@ -140,6 +151,20 @@ func EvaluateWithRates(in Inputs, rates currency.Rates) CheckedResult {
 	return r
 }
 
+// weigh is the weighted mean of the factors that are known, cut off: 55 parts for the used limit, 30 for
+// payments in time and 15 for the age. It is worked out in whole numbers, for a mean of exactly 6 came out
+// as 5 otherwise.
+func weigh(util, onTime, age int) int {
+	sum, parts := 55*util, 55
+	if onTime >= 0 {
+		sum, parts = sum+30*onTime, parts+30
+	}
+	if age >= 0 {
+		sum, parts = sum+15*age, parts+15
+	}
+	return clamp(sum / parts)
+}
+
 func activeCreditCards(accounts []domain.Account) []domain.Account {
 	var cards []domain.Account
 	for _, a := range accounts {
@@ -180,8 +205,8 @@ func evaluateWithFactors(in Inputs, rates currency.Rates, onTime, age int) Check
 			r.PayTo10Err = errors.Join(r.PayTo10Err, card.Err)
 			continue
 		}
-		owed, _ := card.Balance.AbsChecked() // checkedCard already checked this magnitude.
-		balance, err := rates.Convert(owed, rates.Base)
+		owed, _ := owedOn(a, card.Balance.Amount) // checkedCard already checked it.
+		balance, err := rates.Convert(money.New(owed, a.Currency), rates.Base)
 		var limit money.Money
 		if err == nil {
 			limit, err = rates.Convert(card.Limit, rates.Base)
@@ -237,14 +262,7 @@ func evaluateWithFactors(in Inputs, rates currency.Rates, onTime, age int) Check
 		} else {
 			r.UtilScore = UtilScore(int(r.UtilPct))
 		}
-		weighted := float64(r.UtilScore) * r.Weights.Util
-		if r.OnTimeScore >= 0 {
-			weighted += float64(r.OnTimeScore) * r.Weights.OnTime
-		}
-		if r.AgeScore >= 0 {
-			weighted += float64(r.AgeScore) * r.Weights.Age
-		}
-		r.ProxyScore = clamp(int(weighted))
+		r.ProxyScore = weigh(r.UtilScore, r.OnTimeScore, r.AgeScore)
 		r.ProxyKnown = true
 	} else {
 		r.Balance = money.Zero(rates.Base)

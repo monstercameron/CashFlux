@@ -106,7 +106,7 @@ func TestMoneyThatIsNoPayment(t *testing.T) {
 	buy.Payee, refund.Payee, unsure.Payee = "Shoe Shop", "Shoe Shop", "Somebody else"
 	later := makeTxn("card", on(time.July, 11), 45000)
 	rows := []domain.Transaction{buy, makeTxn("card", on(time.April, 14), 5000), refund, unsure, later}
-	got := credithealth.Payments([]domain.Account{card}, rows, map[string]int64{"card": 10000}, now)
+	got := credithealth.Payments([]domain.Account{card}, rows, map[string]int64{"card": -35000}, now) // what is entered for tomorrow is not in it
 	if got.Paid != 1 || got.Judged != 2 {
 		t.Errorf("got %+v, want 1 of 2", got)
 	}

@@ -253,9 +253,9 @@ type Inputs struct {
 	// Accounts is the full account list; only TypeCreditCard accounts are used.
 	Accounts []domain.Account
 
-	// Balances maps accountID → current balance in minor units. A negative value
-	// means money is owed (typical for credit cards). If nil or a card is absent,
-	// the balance is treated as zero.
+	// Balances maps accountID → balance at the end of today in minor units, stored
+	// the way the account stores what is owed. What is entered for a later day is
+	// not in it. If nil or a card is absent, the balance is treated as zero.
 	Balances map[string]int64
 
 	// Transactions are all household transactions, used for the on-time payment proxy.
