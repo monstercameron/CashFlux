@@ -9,6 +9,7 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/web/storage"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
@@ -67,10 +68,16 @@ func speak(ctx context.Context, area settings.API, load func(context.Context, st
 		return calendar.Language, nil
 	})
 	commits := rt.Commits
+	savedLang := storage.LocalSignal(ctx, "cashflux.lang", "", storage.WithCodec(storage.StringCodec))
 	var reqSeq atomic.Uint64
 	apply := func(tag string) {
 		design.SetLanguage(tag)
 		i18n.SetLocale(ctx, tag)
+		stored := tag
+		if stored == "" {
+			stored = "en"
+		}
+		savedLang.Set(stored)
 		commits.Update(func(n uint64) uint64 { return n + 1 })
 	}
 	rx.WatchSync(ctx, func(t *rx.Track) {

@@ -79,3 +79,25 @@ func TestReleaseWriteRejectsDevWasm(t *testing.T) {
 		t.Fatal("release.write() accepted a wasm containing a dev marker")
 	}
 }
+
+// TestIndexHTMLSupportsLocalizedOpeningAndFailureCopy pins L6: the loading and failure texts in
+// cmd/cashflux-web/index.html must follow cashflux.lang or the browser language before WASM starts.
+func TestIndexHTMLSupportsLocalizedOpeningAndFailureCopy(t *testing.T) {
+	raw, err := os.ReadFile("../../cmd/cashflux-web/index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	html := string(raw)
+	for _, want := range []string{
+		`cashflux.lang`,
+		`navigator.languages`,
+		`Abriendo tus libros`,
+		`La primera vez tarda un poco más.`,
+		`CashFlux no pudo iniciarse. Comprueba tu conexión y vuelve a cargar esta página.`,
+		`window.__cashfluxOpeningCopy`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("cmd/cashflux-web/index.html missing %q", want)
+		}
+	}
+}

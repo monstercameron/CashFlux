@@ -107,7 +107,7 @@
           return;
         }
         document.getElementById("opening").dataset.failed = "";
-        document.getElementById("opening-says").textContent = "CashFlux could not start. Check your connection, then load this page again.";
+        document.getElementById("opening-says").textContent = (window.__cashfluxOpeningCopy && window.__cashfluxOpeningCopy.failed) || "CashFlux could not start. Check your connection, then load this page again.";
       }
     </script>
     <script src="/wasm_exec.js" onerror="missing = true"></script>
@@ -193,9 +193,48 @@
       <div class="words" role="status">
         <p>CashFlux</p>
         <p id="opening-says">Opening your books</p>
-        <p>The first time takes a little longer.</p>
+        <p id="opening-longer">The first time takes a little longer.</p>
       </div>
     </div>
+    <script>
+      (() => {
+        const copy = {
+          en: {
+            says: "Opening your books",
+            longer: "The first time takes a little longer.",
+            failed: "CashFlux could not start. Check your connection, then load this page again.",
+          },
+          es: {
+            says: "Abriendo tus libros",
+            longer: "La primera vez tarda un poco más.",
+            failed: "CashFlux no pudo iniciarse. Comprueba tu conexión y vuelve a cargar esta página.",
+          },
+        };
+        let lang = "";
+        try {
+          const saved = (localStorage.getItem("cashflux.lang") || "").trim().toLowerCase();
+          if (saved) lang = saved.startsWith("es") ? "es" : "en";
+        } catch {}
+        if (!lang) {
+          const prefs = Array.isArray(navigator.languages) && navigator.languages.length ? navigator.languages : [navigator.language || ""];
+          for (const raw of prefs) {
+            const tag = String(raw || "").trim().toLowerCase();
+            if (tag.startsWith("es")) { lang = "es"; break; }
+            if (tag.startsWith("en")) { lang = "en"; break; }
+          }
+        }
+        lang = lang || "en";
+        const chosen = copy[lang] || copy.en;
+        window.__cashfluxOpeningCopy = chosen;
+        document.documentElement.lang = lang;
+        if (lang !== "en") {
+          const says = document.getElementById("opening-says");
+          const longer = document.getElementById("opening-longer");
+          if (says) says.textContent = chosen.says;
+          if (longer) longer.textContent = chosen.longer;
+        }
+      })();
+    </script>
     <!-- /opening picture -->
   </body>
 </html>
