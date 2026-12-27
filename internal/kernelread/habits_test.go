@@ -3,6 +3,7 @@
 package kernelread_test
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -43,5 +44,41 @@ func TestHabits(t *testing.T) {
 		if _, ok := habits.Of(domain.Transaction{Amount: money.New(-9, "USD")}); ok {
 			t.Errorf("%s: a payment without a payee has a habit", name)
 		}
+	}
+}
+
+func TestHabitsAvoidsPerPayeeInnerMaps(t *testing.T) {
+	cats := []domain.Category{{ID: "food"}, {ID: "fun"}, {ID: "pay"}}
+	txns := make([]domain.Transaction, 0, 1500)
+	for i := range 1500 {
+		shop := fmt.Sprintf("Shop %03d", i%500)
+		cat := "food"
+		if i%500 == 0 && i >= 1000 {
+			cat = "fun" // one multi-category payee (2 food, 1 fun -> food wins, not sure)
+		}
+		txns = append(txns, domain.Transaction{
+			ID:         fmt.Sprintf("h-%04d", i),
+			Payee:      shop,
+			CategoryID: cat,
+			Amount:     money.New(-1000, "USD"),
+			Source:     domain.TxnSourceManual,
+			Reviewed:   true,
+		})
+	}
+	payee := func(tx domain.Transaction) string { return tx.Payee }
+	got := kernelread.NewHabits(txns, cats, payee)
+	if h, ok := got.Named("Shop 001", false); !ok || h.CategoryID != "food" || h.Count != 3 || !h.Sure {
+		t.Fatalf("single-category habit = %+v, %v", h, ok)
+	}
+	if h, ok := got.Named("Shop 000", false); !ok || h.CategoryID != "food" || h.Count != 2 || h.Sure {
+		t.Fatalf("multi-category habit = %+v, %v", h, ok)
+	}
+	// Before inline firstCat, 500 distinct payees allocated >500 inner maps in HabitBuilder.Add.
+	allocs := testing.AllocsPerRun(5, func() {
+		_ = kernelread.NewHabits(txns, cats, payee)
+	})
+	t.Logf("NewHabits allocs on 1,500 txns (500 payees): %.0f", allocs)
+	if allocs > 80 {
+		t.Fatalf("NewHabits allocated %.0f objects (want <= 80; per-payee inner map regression)", allocs)
 	}
 }

@@ -29,9 +29,17 @@ type Habits struct {
 // HabitBook is what Habits learned, by payee. It keeps none of the transactions and never changes, so it
 // can be kept for the next question.
 type HabitBook struct {
-	past map[payeeWay]map[string]filedThere
+	past map[payeeWay]habitCounts
 	// doubts are the payees of which a person took the category off a payment that has none since.
 	doubts map[payeeWay]bool
+}
+
+// habitCounts stores the first seen category inline so single-category payees (the vast majority)
+// allocate no inner map.
+type habitCounts struct {
+	firstCat string
+	first    filedThere
+	extra    map[string]filedThere
 }
 
 // payeeWay is a payee together with the direction of the money, because money back is not filed like a
@@ -67,7 +75,7 @@ func NewHabitBuilder(categories []domain.Category, payee func(domain.Transaction
 		known[c.ID] = true
 	}
 	return &HabitBuilder{
-		habits: &Habits{payee: payee, HabitBook: HabitBook{past: map[payeeWay]map[string]filedThere{}, doubts: map[payeeWay]bool{}}},
+		habits: &Habits{payee: payee, HabitBook: HabitBook{past: make(map[payeeWay]habitCounts, 64)}},
 		known:  known,
 	}
 }
@@ -76,21 +84,34 @@ func NewHabitBuilder(categories []domain.Category, payee func(domain.Transaction
 func (b *HabitBuilder) Add(t domain.Transaction) {
 	h := b.habits
 	if t.CategoryID == "" && t.Filing == domain.FilingRefused && !t.IsTransfer() {
+		if h.doubts == nil {
+			h.doubts = make(map[payeeWay]bool, 8)
+		}
 		h.doubts[h.wayOf(t)] = true
 	}
 	if !b.known[t.CategoryID] || t.IsTransfer() || t.CorrectsBalance() || t.HasSplits() {
 		return
 	}
 	way := h.wayOf(t)
-	if h.past[way] == nil {
-		h.past[way] = map[string]filedThere{}
+	entry := h.past[way]
+	if entry.firstCat == "" || entry.firstCat == t.CategoryID {
+		entry.firstCat = t.CategoryID
+		entry.first.all++
+		if t.Reviewed {
+			entry.first.byPerson++
+		}
+	} else {
+		if entry.extra == nil {
+			entry.extra = make(map[string]filedThere, 2)
+		}
+		n := entry.extra[t.CategoryID]
+		n.all++
+		if t.Reviewed {
+			n.byPerson++
+		}
+		entry.extra[t.CategoryID] = n
 	}
-	n := h.past[way][t.CategoryID]
-	n.all++
-	if t.Reviewed {
-		n.byPerson++
-	}
-	h.past[way][t.CategoryID] = n
+	h.past[way] = entry
 }
 
 // Build returns the completed Habits.
@@ -112,8 +133,18 @@ func (h HabitBook) Named(payee string, comesIn bool) (Habit, bool) {
 	if way.payee == "" {
 		return Habit{}, false
 	}
-	most, byPerson, total := Habit{}, 0, 0
-	for id, n := range h.past[way] {
+	entry, ok := h.past[way]
+	if !ok || entry.firstCat == "" {
+		return Habit{}, false
+	}
+	if len(entry.extra) == 0 {
+		sure := entry.first.byPerson >= SureAfter && !h.doubts[way]
+		return Habit{CategoryID: entry.firstCat, Count: entry.first.all, Sure: sure}, true
+	}
+	most := Habit{CategoryID: entry.firstCat, Count: entry.first.all}
+	byPerson := entry.first.byPerson
+	total := entry.first.all
+	for id, n := range entry.extra {
 		total += n.all
 		if n.all > most.Count {
 			most.CategoryID, most.Count, byPerson = id, n.all, n.byPerson
