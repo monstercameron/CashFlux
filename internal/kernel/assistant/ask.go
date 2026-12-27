@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/monstercameron/CashFlux/internal/aicost"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/aibudget"
@@ -93,12 +94,14 @@ func (s service) PageWithoutFindings(ctx context.Context, view View) (Page, erro
 // FindingsSummary computes only the unusual-findings opening summary for PageWithoutFindings.
 func (s service) FindingsSummary(ctx context.Context) (Page, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Page, error) {
-		b, err := readPageBooks(r, s.k.Now())
+		now := s.k.Now()
+		today := dateutil.CalendarDayUTC(now)
+		accounts, err := kernel.List(r, kernel.Accounts)
 		if err != nil {
 			return Page{}, err
 		}
-		out := Page{Today: b.Today, Empty: len(b.Accounts) == 0}
-		found, err := b.findings()
+		out := Page{Today: today, Empty: len(accounts) == 0}
+		found, err := cachedFindings(r, now)
 		if err != nil {
 			return out, err
 		}
@@ -116,21 +119,14 @@ func (s service) page(ctx context.Context, view View, withFindings bool) (Page, 
 		return Page{}, err
 	}
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Page, error) {
-		var (
-			b   *books
-			err error
-		)
-		if withFindings {
-			b, err = readPageBooks(r, s.k.Now())
-		} else {
-			b, err = readStarterBooks(r, s.k.Now())
-		}
+		now := s.k.Now()
+		b, err := readStarterBooks(r, now)
 		if err != nil {
 			return Page{}, err
 		}
 		out := Page{Today: b.Today, Empty: len(b.Accounts) == 0, CanEdit: s.k.Allows(kernel.EditRecords)}
 		if withFindings {
-			found, err := b.findings()
+			found, err := cachedFindings(r, now)
 			if err != nil {
 				return out, err
 			}

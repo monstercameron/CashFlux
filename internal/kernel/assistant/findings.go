@@ -95,8 +95,13 @@ func hints(r kernel.Reader) (smart.Settings, error) {
 
 func on(settings smart.Settings, code string) bool { return !settings.ExplicitOff[code] }
 
-// findings looks for everything unusual, worst first.
+// findings looks for everything unusual, worst first, using the kernel's derived cache.
 func (b *books) findings() (found, error) {
+	return cachedFindings(b.r, b.now)
+}
+
+// computeFindings evaluates every enabled unusual-finding check on b without reading the cache.
+func (b *books) computeFindings() (found, error) {
 	settings, err := hints(b.r)
 	if err != nil {
 		return found{}, err
@@ -113,15 +118,28 @@ func (b *books) findings() (found, error) {
 		}
 		return *cachedEngine, nil
 	}
-	for kind, look := range map[FactKind]func() ([]Finding, error){
-		FoundDuplicate: b.duplicates, FoundLarge: func() ([]Finding, error) { return b.largeWith(getEngine) },
-		FoundNew: func() ([]Finding, error) { return b.freshWith(getEngine) }, FoundUnsorted: b.unsorted, FoundUnpaid: b.unpaid,
-		FoundDearer: func() ([]Finding, error) { return b.dearerWith(getEngine) }, FoundShort: b.short, FoundFee: b.fees, FoundMoved: b.moved, FoundOldBalance: b.oldBalances,
-	} {
-		if code, _ := checkCode(kind); !on(settings, code) {
+	// Run FoundShort (30-day ahead window) before FoundUnpaid (today) so dues.Book.Ahead computes
+	// bills.Outstanding once and serves FoundUnpaid from its ahead cache.
+	checkFns := []struct {
+		kind FactKind
+		look func() ([]Finding, error)
+	}{
+		{FoundDuplicate, b.duplicates},
+		{FoundLarge, func() ([]Finding, error) { return b.largeWith(getEngine) }},
+		{FoundNew, func() ([]Finding, error) { return b.freshWith(getEngine) }},
+		{FoundUnsorted, b.unsorted},
+		{FoundShort, b.short},
+		{FoundUnpaid, b.unpaid},
+		{FoundDearer, func() ([]Finding, error) { return b.dearerWith(getEngine) }},
+		{FoundFee, b.fees},
+		{FoundMoved, b.moved},
+		{FoundOldBalance, b.oldBalances},
+	}
+	for _, check := range checkFns {
+		if code, _ := checkCode(check.kind); !on(settings, code) {
 			continue
 		}
-		list, err := look()
+		list, err := check.look()
 		if err != nil {
 			return found{}, err
 		}
