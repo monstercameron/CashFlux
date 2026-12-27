@@ -64,3 +64,35 @@ func TestSayDebtUsesFigureDebt(t *testing.T) {
 		t.Fatalf("sayDebt figures = %+v, want FigureDebt", expl.Figures)
 	}
 }
+
+func TestOweMeIsNotYouOwe(t *testing.T) {
+	k := wednesday
+	for _, q := range []string{
+		"How much do you owe me?",
+		"What do you owe me?",
+		"How much do you owe?",
+		"Do you owe me money?",
+		"How much does Marcus owe me?",
+		"How much do they owe us?",
+		"How much do you owe to me?",
+		"¿Cuánto me debes?",
+		"¿Cuánto nos deben?",
+	} {
+		if got := understand(q, k); got.topic != noTopic {
+			t.Errorf("understand(%q) = %+v, want noTopic", q, got)
+		}
+	}
+	for _, q := range []string{
+		"How much do I owe?",
+		"How much do we owe?",
+		"Can you tell me how much I owe?",
+		"How much do we owe on the mortgage?",
+		"What is our total debt?",
+		"¿Cuánto debo?",
+		"¿Cuánto debemos?",
+	} {
+		if got := understand(q, k); got.topic != onDebt {
+			t.Errorf("understand(%q) = %+v, want onDebt", q, got)
+		}
+	}
+}

@@ -139,6 +139,9 @@ func understand(text string, k known) asks {
 		if t.topic == onMost && isSpanishMost(words) && !hasSpanishMostTarget(words) {
 			return asks{}
 		}
+		if t.topic == onDebt && isOwedToMe(words) {
+			return asks{}
+		}
 		out.topic = t.topic
 		for _, word := range rest {
 			f := foldWord(word)
@@ -163,6 +166,25 @@ func isSpanishMost(words []string) bool {
 		f := foldWord(w)
 		return f == "gastamos" || f == "gaste" || f == "gastado" || f == "gasto"
 	})
+}
+
+// isOwedToMe reports whether an "owe" question asks what someone else owes the speaker
+// ("you owe", "owe me", "owe us"), rather than what the household owes.
+func isOwedToMe(words []string) bool {
+	for i, w := range words {
+		if w != "owe" {
+			continue
+		}
+		if i > 0 && words[i-1] == "you" {
+			return true
+		}
+		for _, after := range words[i+1:] {
+			if after == "me" || after == "us" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func hasSpanishMostTarget(words []string) bool {
