@@ -142,3 +142,25 @@ func TestFreePickInputClearsRequiredErrorOnInputBeforeBlur(t *testing.T) {
 		t.Fatal("required error stayed visible after typing into Free PickInput before blur")
 	}
 }
+
+func TestFreePickInputShowsNewChoiceWhileTyping(t *testing.T) {
+	t.Run("free shows New label when typing unknown value", func(t *testing.T) {
+		s := accounts(t, &saver{}, record{}, design.Free)
+		s.Fill("Account", "Corner Bakery")
+		s.User.Press(s.Field("Account"), "ArrowDown")
+		s.WaitFor("new choice text", func() bool { return strings.Contains(s.Text(), "New: Corner Bakery") })
+		if strings.Contains(s.Text(), "Nothing matches") {
+			t.Errorf("free PickInput showed Nothing matches while typing new text: %s", s.Text())
+		}
+	})
+
+	t.Run("non-free still shows Nothing matches", func(t *testing.T) {
+		s := accounts(t, &saver{}, record{})
+		s.Fill("Account", "Corner Bakery")
+		s.User.Press(s.Field("Account"), "ArrowDown")
+		s.WaitFor("nothing matches text", func() bool { return strings.Contains(s.Text(), "Nothing matches") })
+		if strings.Contains(s.Text(), "New: Corner Bakery") {
+			t.Errorf("strict PickInput unexpectedly showed New label: %s", s.Text())
+		}
+	})
+}

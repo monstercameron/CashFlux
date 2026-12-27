@@ -3474,6 +3474,7 @@
 		"web.form.decimals": "Usa como mucho {count} cifras después del punto",
 		"web.form.empty": "Vacío",
 		"web.form.manyFit": "Varios encajan con «{text}». Elige uno de la lista.",
+		"web.form.newChoice": "Nuevo: {text}",
 		"web.form.no": "No",
 		"web.form.noFit": "Aquí nada se llama «{text}». Elige uno de la lista.",
 		"web.form.noMatch": "Nada coincide",

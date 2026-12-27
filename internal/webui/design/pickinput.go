@@ -86,7 +86,7 @@ func PickInput[T any](model *validate.TypedForm[T], field widgets.Field, get fun
 			OptionsFn: p.fits, Filter: true,
 			Loading:       func(t *rx.Track) bool { _, loaded := found.Data(t); return !loaded && found.Err(t) == nil },
 			LoadError:     func(t *rx.Track) bool { return found.Err(t) != nil },
-			LoadErrorText: kit.Msg("web.load.failed"), NoResults: kit.Msg("web.form.noMatch"),
+			LoadErrorText: kit.Msg("web.load.failed"), NoResults: p.noResults(ctx),
 			Invalid: func(t *rx.Track) bool { return !p.problem(t).Zero() },
 			Error:   kit.Fn(func(t *rx.Track) string { return p.problem(t).Getter(ctx)(t) }),
 		})
@@ -172,6 +172,20 @@ func (p *picker) leave() {
 }
 
 func (p *picker) problem(t *rx.Track) kit.Text { return firstOf(p.wrong.Get(t), p.b.Error(t)) }
+
+func (p *picker) noResults(ctx context.Context) kit.Text {
+	if !p.free {
+		return kit.Msg("web.form.noMatch")
+	}
+	language := i18n.Locale(ctx)
+	return kit.Fn(func(t *rx.Track) string {
+		language(t)
+		if text := strings.TrimSpace(p.typed.Get(t)); text != "" {
+			return i18n.T(ctx, "web.form.newChoice", i18n.Str("text", text))
+		}
+		return i18n.T(ctx, "web.form.noMatch")
+	})
+}
 
 func (p *picker) setValue(value string) {
 	if p.selfDepth != nil {
