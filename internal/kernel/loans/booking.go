@@ -137,7 +137,10 @@ func (b book) write(tx *kernel.Tx, s share, done []repay.Booked) (int64, error) 
 			}
 		default:
 			entry := *d.After
-			entry.Desc, entry.CategoryID, entry.MemberIDs = s.desc, b.category(s), slices.Clone(d.Payment.MemberIDs)
+			entry.Desc, entry.MemberIDs = s.desc, slices.Clone(d.Payment.MemberIDs)
+			if !entry.HasSplits() {
+				entry.CategoryID = b.category(s)
+			}
 			if err := kernel.Create(tx, kernel.Transactions, b.keep(debtsign.Mark(entry, nil, b.Account))); err != nil {
 				return 0, err
 			}

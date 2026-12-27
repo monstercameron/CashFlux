@@ -76,7 +76,7 @@ func (b *Book) hasInterest(paid time.Time) (bool, error) {
 		return true, nil
 	}
 	month := MonthOf(paid)
-	first, ok := b.Anchor(InterestPart, month)
+	first, ok := b.Anchor(month)
 	if !ok {
 		return false, nil
 	}

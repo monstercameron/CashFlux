@@ -1,0 +1,261 @@
+// SPDX-License-Identifier: MIT
+
+package repay
+
+import (
+	"slices"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/txnlinks"
+)
+
+// followIncluded is Follow for taxes and insurance. A due date that gets its regular payment with the changes gets
+// its entry, one that no longer has it loses it, and one whose payment moves takes it along with its amount. The
+// amount of an entry changes only when it had none, or when somebody gives it back to the app. An entry that a person
+// deleted does not come back.
+func (b *Book) followIncluded(changes []Change, scope Scope) ([]Booked, error) {
+	var done []Booked
+	left, edited, asked := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	earliest := scope.From
+	b.lowered = nil
+	before := b.before(changes)
+	for _, c := range changes {
+		was, is := before.IsPayment(c.Before), b.IsPayment(c.After)
+		if was && is && b.Stated(*c.After) < b.Stated(*c.Before) {
+			b.lower(c.After.ID)
+		}
+		if was && (!is || MonthOf(c.Before.Date) != MonthOf(c.After.Date)) {
+			left[MonthOf(c.Before.Date)] = true
+		}
+		if c.After != nil && b.IsCharge(*c.After) {
+			left[MonthOf(c.After.Date)] = true
+		}
+		if c.After != nil && c.After.AccountID == b.Account.ID {
+			if _, ok := b.includedEntry(*c.After); ok && askedForEstimate(c) {
+				asked[c.After.ID] = true
+			} else if ok {
+				edited[c.After.ID] = true
+				done = append(done, b.markPersonShare(c)...)
+			}
+		}
+		earliest = earliestOf(b.Account.ID, c, earliest)
+	}
+	were, err := before.paidDues()
+	if err != nil {
+		return nil, err
+	}
+	b.lowerParts(were)
+	are, err := b.paidDues()
+	if err != nil {
+		return nil, err
+	}
+	past := map[dueKey]paidDue{}
+	for _, paid := range were {
+		past[paid.dueKey] = paid
+	}
+	taken := map[string]bool{}
+	for _, paid := range are {
+		taken[paid.entry] = true
+	}
+	for i := range are { // an entry whose payment moved to another month
+		if entry := past[are[i].dueKey].entry; are[i].entry == "" && entry != "" && !taken[entry] && b.Find(entry) >= 0 {
+			are[i].entry, taken[entry] = entry, true
+		}
+	}
+	for _, paid := range were {
+		if paid.entry != "" && !taken[paid.entry] {
+			done = append(done, b.dropIncluded(paid.entry)...)
+		}
+	}
+	done = append(done, b.dropLeft(left, taken)...)
+	for _, paid := range are {
+		if _, whole := past[paid.dueKey]; paid.entry == "" && whole {
+			continue // it never had one, or somebody deleted it
+		} else if paid.entry == "" {
+			booked, err := b.bookIncluded(paid, b.includedOn(paid.due), nil)
+			if err != nil {
+				return nil, err
+			}
+			done = append(done, booked...)
+			continue
+		} else if edited[paid.entry] || !asked[paid.entry] && (earliest == "" || max(MonthOf(paid.by.Date), MonthOf(paid.due)) < earliest) {
+			continue
+		}
+		booked, err := b.restateIncluded(paid, past, asked[paid.entry])
+		if err != nil {
+			return nil, err
+		}
+		done = append(done, booked...)
+	}
+	return done, nil
+}
+
+// lowerParts notes the payments that were parts of one: none of them was ever a regular one.
+func (b *Book) lowerParts(were []paidDue) {
+	for _, paid := range were {
+		if len(paid.from) > 1 {
+			for _, part := range paid.from {
+				b.lower(part.ID)
+			}
+		}
+	}
+}
+
+// restateIncluded brings the entry of a due date up to date with the payment that completed it.
+func (b *Book) restateIncluded(paid paidDue, past map[dueKey]paidDue, asked bool) ([]Booked, error) {
+	entry := b.Rows[b.Find(paid.entry)]
+	if b.protected(entry) || b.confirmedAfter(entry) || b.confirmedAfter(paid.by) {
+		return nil, nil
+	}
+	amount := -b.Stated(entry)
+	if _, whole := past[paid.dueKey]; asked || amount <= 0 && !whole {
+		amount = b.includedOn(paid.due)
+	}
+	key, _ := b.includedEntry(entry)
+	if monthOfKey(key) != MonthOf(paid.by.Date) {
+		done := b.dropIncluded(entry.ID)
+		booked, err := b.bookIncluded(paid, amount, &entry)
+		return append(done, booked...), err
+	}
+	if amount > 0 && b.chargedIncluded(paid, amount) {
+		return b.dropIncluded(entry.ID), nil
+	}
+	updated, err := txnlinks.WithAmount(entry, b.Stored(-amount))
+	if err != nil {
+		return nil, err
+	}
+	updated.Date = paid.by.Date
+	if entry.Amount == updated.Amount && entry.Date.Equal(updated.Date) && entry.SplitsReconcile() {
+		return nil, nil
+	}
+	b.Rows[b.Find(entry.ID)] = updated
+	return []Booked{{Change: Change{&entry, &updated}}}, nil
+}
+
+// bookIncluded books the taxes and insurance of a due date. It books nothing when the lender charged them, or when
+// the debt was confirmed later than the payment. was is the entry in another month whose place it takes, or nil.
+func (b *Book) bookIncluded(paid paidDue, amount int64, was *domain.Transaction) ([]Booked, error) {
+	if amount <= 0 || b.confirmedAfter(paid.by) || b.chargedIncluded(paid, amount) {
+		return nil, nil
+	}
+	entry := domain.Transaction{AccountID: b.Account.ID, Date: paid.by.Date, Amount: b.Stored(-amount)}
+	if was != nil && was.HasSplits() {
+		entry.Splits = was.Splits
+		var err error
+		if entry, err = txnlinks.WithAmount(entry, entry.Amount); err != nil {
+			return nil, err
+		}
+	}
+	for n := 0; entry.ID == "" || b.Find(entry.ID) >= 0; n++ {
+		entry.ID = IncludedPrefix + b.Account.ID + "-" + includedKey(MonthOf(paid.by.Date), n)
+	}
+	b.Rows = append(b.Rows, entry)
+	return []Booked{{Change: Change{After: &entry}, Payment: &paid.by}}, nil
+}
+
+// dropIncluded takes an entry back, unless it is protected.
+func (b *Book) dropIncluded(id string) []Booked {
+	i := b.Find(id)
+	if i < 0 || b.protected(b.Rows[i]) {
+		return nil
+	}
+	entry := b.Rows[i]
+	b.Rows = slices.Delete(slices.Clone(b.Rows), i, i+1)
+	return []Booked{{Change: Change{Before: &entry}}}
+}
+
+// dropLeft takes back the entries that belong to no due date, in months without a payment or with the charge of the
+// lender.
+func (b *Book) dropLeft(months, taken map[string]bool) []Booked {
+	var done []Booked
+	for _, row := range slices.Clone(b.Rows) {
+		key, ok := b.includedEntry(row)
+		if month := monthOfKey(key); ok && !taken[row.ID] && months[month] && (!b.paysIn(month, nil) || b.Charged(row.Date, b.Stated(row))) {
+			done = append(done, b.dropIncluded(row.ID)...)
+		}
+	}
+	return done
+}
+
+// chargedIncluded reports whether the lender charged the taxes and insurance of a due date: in the month of its
+// payment, and for a second one there in the month in which it was due, or next to those of the first one.
+func (b *Book) chargedIncluded(paid paidDue, part int64) bool {
+	if paid.nth == 0 {
+		return b.Charged(paid.by.Date, -part)
+	}
+	if MonthOf(paid.due) != MonthOf(paid.by.Date) && b.Charged(paid.due, -part) {
+		return true
+	}
+	charges := 0
+	for _, row := range b.Rows {
+		only := Book{Account: b.Account, Rows: []domain.Transaction{row}, convention: b.convention}
+		if only.Charged(paid.by.Date, -part) {
+			charges++
+		}
+	}
+	return charges > paid.nth
+}
+
+// RepairIncluded books what is missing for the due dates that a merge touched, by the months of their payments,
+// and takes back what is left in a month without a payment. Two devices can each have a part of one payment, or
+// each the first payment of a month. sides are the entries that each had: what was booked there for a due date that
+// is not paid any more is taken back, as when one device removed a part and the other one added the last.
+func (b *Book) RepairIncluded(months map[string]bool, sides ...[]domain.Transaction) ([]Booked, error) {
+	had := map[string]bool{}
+	for _, rows := range sides {
+		side := Book{Account: b.Account, Confirmed: b.Confirmed, convention: b.convention}
+		for _, row := range rows {
+			if row.AccountID == b.Account.ID {
+				side.Rows = append(side.Rows, row)
+			}
+		}
+		were, err := side.paidDues()
+		if err != nil {
+			return nil, err
+		}
+		b.lowerParts(were)
+		for _, paid := range were {
+			had[paid.entry] = true
+		}
+	}
+	paid, err := b.paidDues()
+	if err != nil {
+		return nil, err
+	}
+	taken := map[string]bool{}
+	for _, p := range paid {
+		taken[p.entry] = true
+	}
+	done := b.dropLeft(months, taken)
+	for _, row := range slices.Clone(b.Rows) {
+		if key, ok := b.includedEntry(row); ok && had[row.ID] && !taken[row.ID] && months[monthOfKey(key)] {
+			done = append(done, b.dropIncluded(row.ID)...)
+		}
+	}
+	for _, p := range paid {
+		if p.entry != "" || !slices.ContainsFunc(p.from, func(row domain.Transaction) bool { return months[MonthOf(row.Date)] }) {
+			continue
+		}
+		booked, err := b.bookIncluded(p, b.includedOn(p.due), nil)
+		if err != nil {
+			return nil, err
+		}
+		done = append(done, booked...)
+	}
+	return done, nil
+}
+
+// before is the book as it was before some changes to its entries.
+func (b *Book) before(changes []Change) *Book {
+	out := *b
+	out.Rows = slices.Clone(b.Rows)
+	for _, c := range changes {
+		if c.After != nil {
+			out.Rows = slices.DeleteFunc(out.Rows, func(row domain.Transaction) bool { return row.ID == c.After.ID })
+		}
+		if c.Before != nil && c.Before.AccountID == b.Account.ID {
+			out.Rows = append(out.Rows, *c.Before)
+		}
+	}
+	return &out
+}

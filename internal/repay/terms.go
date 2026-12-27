@@ -89,9 +89,10 @@ func ApplyRate(prior domain.Account, account *domain.Account, rate *float64, kin
 	return true, false, false
 }
 
-// TermsScope reports whether an account edit affects booked interest or taxes-and-insurance shares,
+// TermsScope reports whether an account edit affects booked interest,
 // and from which month recalculation should start (all booked months when all is true, or from
-// earliestMonth forward for a dated rate change).
+// earliestMonth forward for a dated rate change). Another monthly payment, or another part of it for taxes and
+// insurance, counts from the next payment on and changes nothing that is booked.
 func TermsScope(before *domain.Account, after domain.Account) (all bool, earliestMonth string, ok bool) {
 	if before == nil {
 		return false, "", false
@@ -99,8 +100,6 @@ func TermsScope(before *domain.Account, after domain.Account) (all bool, earlies
 	if !before.IsInstallment() ||
 		before.OpeningBalance != after.OpeningBalance ||
 		before.LiabilitySign != after.LiabilitySign ||
-		!sameMoneyPtr(before.PaymentIncludes, after.PaymentIncludes) ||
-		before.MinPayment != after.MinPayment ||
 		!before.BalanceAsOf.Equal(after.BalanceAsOf) ||
 		!slices.Equal(before.Reconciliations, after.Reconciliations) {
 		return true, "", true
@@ -115,12 +114,8 @@ func TermsScope(before *domain.Account, after domain.Account) (all bool, earlies
 	return false, MonthOf(diffDay), true
 }
 
-func sameMoneyPtr(x, y *money.Money) bool {
-	return x == y || x != nil && y != nil && *x == *y
-}
-
 // PreviewTermsChange simulates the recalculation that changing before to after would perform on a
-// loan's booked interest and escrow entries, returning how many booked months change (or are
+// loan's booked interest, returning how many booked months change (or are
 // removed) and how much what is owed changes (positive = more owed, negative = less owed).
 func PreviewTermsChange(before, after domain.Account, all []domain.Transaction, now time.Time) (int, int64, error) {
 	recalcAll, recalcFrom, ok := TermsScope(&before, after)
@@ -130,16 +125,13 @@ func PreviewTermsChange(before, after domain.Account, all []domain.Transaction, 
 	b := NewBook(after, all, now)
 	orig := map[string]int64{}
 	for _, row := range b.Rows {
-		if strings.HasPrefix(row.ID, InterestPrefix+after.ID+"-") ||
-			strings.HasPrefix(row.ID, IncludedPrefix+after.ID+"-") {
+		if strings.HasPrefix(row.ID, InterestPrefix+after.ID+"-") {
 			orig[row.ID] = b.Stated(row)
 		}
 	}
-	for _, part := range []Part{IncludedPart, InterestPart} {
-		for _, month := range b.PartMonths(part, recalcFrom, recalcAll) {
-			if _, _, err := b.Restate(part, month); err != nil {
-				return 0, 0, err
-			}
+	for _, month := range b.PartMonths(InterestPart, recalcFrom, recalcAll) {
+		if _, _, err := b.Restate(InterestPart, month); err != nil {
+			return 0, 0, err
 		}
 	}
 	changedMonths := map[string]bool{}
@@ -152,11 +144,7 @@ func PreviewTermsChange(before, after domain.Account, all []domain.Transaction, 
 		if newStated == oldStated {
 			continue
 		}
-		month, ok := strings.CutPrefix(id, InterestPrefix+after.ID+"-")
-		if !ok {
-			month, _ = strings.CutPrefix(id, IncludedPrefix+after.ID+"-")
-		}
-		changedMonths[monthOfKey(month)] = true
+		changedMonths[strings.TrimPrefix(id, InterestPrefix+after.ID+"-")] = true
 		diff, err := money.Sub(oldStated, newStated)
 		if err != nil {
 			return 0, 0, err

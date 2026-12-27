@@ -18,16 +18,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/store"
 )
 
-type loanShareSpec struct {
-	repay.Part
-	desc string
-}
-
-var loanShareSpecs = []loanShareSpec{
-	{Part: repay.IncludedPart, desc: "Taxes and insurance, estimated"},
-	{Part: repay.InterestPart, desc: "Interest, estimated"},
-}
-
 func changesTouchTransfer(changes []store.RecordChange) bool {
 	needle := []byte("transferGroupId")
 	for _, c := range changes {
@@ -139,9 +129,9 @@ func sameLoanTransfer(a, b domain.Transaction) bool {
 
 // repairLoanShares deterministically books missing interest/escrow entries for touched loan months
 // that still have a payment (and releases orphaned app-booked entries in touched months with no
-// payment), using the exact same per-loan, per-month IDs and rules as internal/kernel/loans. Each
-// booking and release is recorded in Activity.
-func repairLoanShares(ds *store.Dataset, touched map[string]map[string]bool, now time.Time) ([]store.RecordChange, error) {
+// payment), using the rules of repay.Book, as internal/kernel/loans does. Each
+// booking and release is recorded in Activity. sides are the entries that each side had before.
+func repairLoanShares(ds *store.Dataset, touched map[string]map[string]bool, now time.Time, sides ...[]domain.Transaction) ([]store.RecordChange, error) {
 	if len(touched) == 0 {
 		return nil, nil
 	}
@@ -150,7 +140,7 @@ func repairLoanShares(ds *store.Dataset, touched map[string]map[string]bool, now
 		return nil, nil
 	}
 	var out []store.RecordChange
-	paidBy := map[string]string{} // the interest and the payment that it belongs to
+	paidBy := map[string]string{} // the booked entries and the payments that they belong to
 	for _, accID := range slices.Sorted(maps.Keys(touched)) {
 		acc, ok := loans[accID]
 		if !ok {
@@ -161,16 +151,29 @@ func repairLoanShares(ds *store.Dataset, touched map[string]map[string]bool, now
 			continue
 		}
 		b := repay.NewBook(acc, ds.Transactions, now)
-		for _, spec := range loanShareSpecs {
-			for _, month := range months {
-				changes, err := repairOneLoanShareMonth(ds, b, acc, spec, month)
+		save := func(prefix, desc string, booked []repay.Booked, err error) error {
+			for _, one := range booked {
 				if err != nil {
-					return nil, err
+					return err
 				}
-				out = append(out, changes...)
-				if anchor, ok := b.Anchor(spec.Part, month); ok {
-					paidBy[spec.Prefix+acc.ID+"-"+month] = anchor.ID
+				if one.Payment != nil {
+					paidBy[one.After.ID] = one.Payment.ID
 				}
+				var change store.RecordChange
+				if change, err = saveLoanShare(ds, b, acc, prefix, desc, one); err == nil {
+					out = append(out, change)
+				}
+			}
+			return err
+		}
+		booked, err := b.RepairIncluded(touched[accID], sides...)
+		if err := save(repay.IncludedPrefix, "Taxes and insurance, estimated", booked, err); err != nil {
+			return nil, err
+		}
+		for _, month := range months {
+			booked, err := b.RepairInterest(month)
+			if err := save(repay.InterestPrefix, "Interest, estimated", booked, err); err != nil {
+				return nil, err
 			}
 		}
 	}
@@ -191,47 +194,51 @@ func repairLoanShares(ds *store.Dataset, touched map[string]map[string]bool, now
 	})
 }
 
-func repairOneLoanShareMonth(ds *store.Dataset, b *repay.Book, acc domain.Account, spec loanShareSpec, month string) ([]store.RecordChange, error) {
-	id := spec.Prefix + acc.ID + "-" + month
-	anchor, hasPay := b.Anchor(spec.Part, month)
-	idx := b.Find(id)
-	if hasPay && idx < 0 && !dateutil.CalendarDayUTC(anchor.Date).Before(b.Confirmed) {
-		amount, err := spec.Of(b, anchor)
-		if err != nil || amount <= 0 || b.Charged(anchor.Date, -amount) {
-			return nil, err
+// entriesBefore are the entries as they were before some changes to them.
+func entriesBefore(rows []domain.Transaction, changes []store.RecordChange) []domain.Transaction {
+	changed := map[string]bool{}
+	var out []domain.Transaction
+	for _, c := range changes {
+		if c.Table != transactionTable || changed[c.ID] {
+			continue
 		}
-		entry := domain.Transaction{
-			ID:         id,
-			AccountID:  acc.ID,
-			Date:       anchor.Date,
-			Desc:       spec.desc,
-			CategoryID: latestLoanShareCategory(b, spec.Prefix),
-			MemberIDs:  slices.Clone(anchor.MemberIDs),
-			Amount:     b.Stored(-amount),
+		changed[c.ID] = true
+		var was domain.Transaction
+		if len(c.Before) > 0 && string(c.Before) != "null" && json.Unmarshal(c.Before, &was) == nil {
+			out = append(out, was)
 		}
-		entry = debtsign.Mark(entry, nil, acc)
-		raw, err := json.Marshal(entry)
-		if err != nil {
-			return nil, fmt.Errorf("syncengine: marshal repaired loan share %s: %w", id, err)
-		}
-		ds.Transactions = append(ds.Transactions, entry)
-		b.Rows = append(b.Rows, entry)
-		return []store.RecordChange{{Table: transactionTable, ID: id, After: raw}}, nil
 	}
-	if !hasPay && idx >= 0 {
-		entry := b.Rows[idx]
-		if entry.Cleared || entry.IsTransfer() || entry.ShareSource == domain.ShareByPerson {
-			return nil, nil
+	for _, row := range rows {
+		if !changed[row.ID] {
+			out = append(out, row)
 		}
-		beforeRaw, err := json.Marshal(entry)
+	}
+	return out
+}
+
+// saveLoanShare puts one thing that the book did to its entries into the merged records.
+func saveLoanShare(ds *store.Dataset, b *repay.Book, acc domain.Account, prefix, desc string, booked repay.Booked) (store.RecordChange, error) {
+	if booked.After == nil {
+		id := booked.Before.ID
+		raw, err := json.Marshal(*booked.Before)
 		if err != nil {
-			return nil, fmt.Errorf("syncengine: marshal removed loan share %s: %w", id, err)
+			return store.RecordChange{}, fmt.Errorf("syncengine: marshal removed loan share %s: %w", id, err)
 		}
-		b.Rows = slices.Delete(b.Rows, idx, idx+1)
 		ds.Transactions = slices.DeleteFunc(ds.Transactions, func(tx domain.Transaction) bool { return tx.ID == id })
-		return []store.RecordChange{{Table: transactionTable, ID: id, Before: beforeRaw}}, nil
+		return store.RecordChange{Table: transactionTable, ID: id, Before: raw}, nil
 	}
-	return nil, nil
+	entry := *booked.After
+	entry.Desc, entry.CategoryID, entry.MemberIDs = desc, latestLoanShareCategory(b, prefix), slices.Clone(booked.Payment.MemberIDs)
+	entry = debtsign.Mark(entry, nil, acc)
+	raw, err := json.Marshal(entry)
+	if err != nil {
+		return store.RecordChange{}, fmt.Errorf("syncengine: marshal repaired loan share %s: %w", entry.ID, err)
+	}
+	ds.Transactions = append(ds.Transactions, entry)
+	if i := b.Find(entry.ID); i >= 0 {
+		b.Rows[i] = entry
+	}
+	return store.RecordChange{Table: transactionTable, ID: entry.ID, After: raw}, nil
 }
 
 func latestLoanShareCategory(b *repay.Book, prefix string) string {

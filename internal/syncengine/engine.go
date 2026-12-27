@@ -1165,7 +1165,7 @@ func (e *Engine) repairAfterReceiveLocked(applied []store.RecordChange, units cu
 	repaired = append(repaired, goneCh...)
 	if changesTouchTransfer(applied) {
 		if touched := touchedLoanMonths(applied, ds.Accounts); len(touched) > 0 {
-			loanCh, err := repairLoanShares(&ds, touched, e.cfg.Now())
+			loanCh, err := repairLoanShares(&ds, touched, e.cfg.Now(), entriesBefore(ds.Transactions, applied))
 			if err != nil {
 				return nil, err
 			}

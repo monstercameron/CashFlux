@@ -119,7 +119,8 @@ Old addresses go into `moved` in `internal/webui/pages.go` (Integration): those 
   Nothing moves on when nobody knows what a due date asks for, or when a card has no day for its statement: a month in which nothing came stays missed.
 - **A new amount counts for what is due from today on**, for a bill and for the payment of a debt with its taxes. The old one is kept with its last day
   (`Recurring.PastAmounts`, `Account.PastPayments`), in the same command, so that Undo takes it back. A due date is always compared with the amount that
-  held on its day (`Recurring.For`, `Account.PaymentOn`), however late it is paid. What is due today and paid already keeps the old one.
+  held on its day (`Recurring.For`, `Account.PaymentOn`), however late it is paid. What is due today and paid already keeps the old one. Due dates that are
+  dealt with keep it as well, because they decide which payment was for which one.
 - **A payment in another currency than its bill is worth what was sent, or else what the rate of its day makes of it.** When somebody changes a rate or
   the main currency, the table that held until then is kept with the day of the change (`Settings.PastRates`, `currency.Rates.ConvertOn`), in the same
   command, with Undo and in the history. On the day of the change the rate that gives more counts. Where nobody knew a rate, the smallest payment of the
@@ -133,6 +134,12 @@ Old addresses go into `moved` in `internal/webui/pages.go` (Integration): those 
 - **What is paid on a debt each month** (`repay.EachMonth`, for Loans, Debt and Health): the bills of the household when they reach the payment, and else the
   payment, also when it follows from the term because nobody saved one. A bill that is a few cents short of that one reaches it when the loan then
   ends at most one payment later. Without either a bill of any size is what is paid.
+- **Taxes and insurance of a loan are booked once for each due date that got its regular payment**, whole or in parts, with the payment that completes
+  it (`repay.Book.paidDues`, the one function; `formal/loans/TaxesPerDue.tla` and `LoanPages.lean`). What is paid on top brings none. A month with a whole
+  payment always has one, for people who pay once a month on any day. The entry follows its payments: an edited, moved or removed part takes it along or
+  back, on two devices as well, and one that a person deleted does not come back.
+- **What is booked for taxes and insurance stays.** A new amount counts from the next payment on and changes no entry (`Account.IncludesOn`). Only a rate that
+  the person says held earlier restates the past, and then only the interest. Somebody who typed a wrong amount corrects the entries or the balance.
 - **A split stays when an entry gets another amount** (`txnlinks.WithAmount`, for interest, taxes and insurance of loans, edits, merged duplicates and imports that
   are taken back): its lines share the new amount in the proportions that they had, to the cent. After an amount of zero they get equal parts.
 - **Menu:** each member arranges their own: hide a group or an entry, bring back a group or everything, mark favorites, change the order, and make groups with pages and links and one of three layouts. It is only about looking. A page that the household left out in the settings stays out for everybody, and the search finds what somebody hid. The rules are in `internal/kernel/menu`, and the pages the app has are in `internal/apppages`, which the menu, the settings and the kernel read. A typed link is a path of the app or begins with https://.

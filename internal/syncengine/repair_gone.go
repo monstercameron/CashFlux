@@ -580,7 +580,7 @@ func repairPostMerge(mergedDS *store.Dataset, localDS, serverDS store.Dataset, l
 	if err != nil {
 		return nil, err
 	}
-	loanRepairs, err := repairLoanShares(mergedDS, touchedLoanMonthsFromDatasets(localDS, serverDS, *mergedDS, localPending), refTime)
+	loanRepairs, err := repairLoanShares(mergedDS, touchedLoanMonthsFromDatasets(localDS, serverDS, *mergedDS, localPending), refTime, localDS.Transactions, serverDS.Transactions)
 	if err != nil {
 		return nil, err
 	}

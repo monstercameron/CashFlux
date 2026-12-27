@@ -25,6 +25,7 @@ type paymentShare struct {
 	paidOn time.Time
 	last   time.Time // the day of the last payment that was given to it
 	by     string    // the payment with which it got the whole payment that is saved for the debt
+	ids    []string  // all payments that were given to it
 }
 
 // in returns the amount in the currency of the bill, or else of the debt.
@@ -246,7 +247,7 @@ func (a *assigning) give(d time.Time, s *paymentShare, x piece, inDays bool) err
 		return err
 	}
 	s.noRate, s.unknown = s.noRate || !paid.always, s.unknown || !paid.known
-	s.last = later(s.last, x.day)
+	s.last, s.ids = later(s.last, x.day), append(s.ids, x.id)
 	if inDays {
 		s.inDays += x.own // not more than own
 		if s.paidOn.IsZero() && s.inDays >= least {

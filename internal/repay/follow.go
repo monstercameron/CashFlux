@@ -10,6 +10,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/txnlinks"
 )
 
 // Change is an entry before and after a command. Before is nil for a new one, After for a deleted one.
@@ -33,27 +34,34 @@ type Scope struct {
 // Follow brings one part of the payments of a loan up to date with changes to its entries, which the
 // book holds already. It changes the book and returns what it did, in order. A payment that is new
 // gets the part, one that moves to another month takes it along, and with the last payment of a month
-// it goes. Booked entries from the earliest changed month on are worked out anew.
+// it goes. Booked interest from the earliest changed month on is worked out anew. Taxes and insurance
+// have rules of their own (followIncluded).
 //
 // Saving and previewing both go by this: loans.bookShares writes down what it returns, and
 // PreviewAdded reads the book afterwards. The rules are modeled in formal/loans/LoanInterest.tla, and
 // that both ways end the same is proved in formal/lean/CashFlux/LoanPages.lean.
 func (b *Book) Follow(part Part, changes []Change, scope Scope) ([]Booked, error) {
+	if part == IncludedPart {
+		return b.followIncluded(changes, scope)
+	}
 	var done []Booked
 	prefix := part.Prefix + b.Account.ID + "-"
 	var fresh []domain.Transaction
 	left, edited := map[string]bool{}, map[string]bool{}
+	moved := map[string]domain.Transaction{} // the entry of a payment that is in another month now
 	earliest := scope.From
 	for _, c := range changes {
 		before, after := b.IsPayment(c.Before), b.IsPayment(c.After)
-		if before && after && b.Stated(*c.After) < b.Stated(*c.Before) {
-			b.lower(c.After.ID)
+		moves := before && after && MonthOf(c.Before.Date) != MonthOf(c.After.Date)
+		if moves {
+			if i := b.Find(ShareID(part.Prefix, b.Account.ID, c.Before.Date)); i >= 0 {
+				moved[c.After.ID] = b.Rows[i]
+			}
 		}
-		moved := before && after && MonthOf(c.Before.Date) != MonthOf(c.After.Date)
-		if after && !before || moved && b.Find(ShareID(part.Prefix, b.Account.ID, c.Before.Date)) >= 0 {
+		if _, had := moved[idOf(c.After)]; after && !before || moves && had {
 			fresh = append(fresh, *c.After)
 		}
-		if before && (!after || moved) {
+		if before && (!after || moves) {
 			left[MonthOf(c.Before.Date)] = true
 		}
 		if c.After != nil && b.IsCharge(*c.After) {
@@ -63,21 +71,10 @@ func (b *Book) Follow(part Part, changes []Change, scope Scope) ([]Booked, error
 			edited[c.After.ID] = true
 			done = append(done, b.markPersonShare(c)...)
 		}
-		if !affectsShares(c) {
-			continue
-		}
-		for _, row := range []*domain.Transaction{c.Before, c.After} {
-			if row != nil && row.AccountID == b.Account.ID && (earliest == "" || MonthOf(row.Date) < earliest) {
-				earliest = MonthOf(row.Date)
-			}
-		}
+		earliest = earliestOf(b.Account.ID, c, earliest)
 	}
 	for _, month := range slices.Sorted(maps.Keys(left)) {
 		done = append(done, b.Release(part, month)...)
-	}
-	needed := b.seconds()
-	if len(changes) > 0 {
-		done = append(done, b.releaseSeconds(part, needed)...)
 	}
 	slices.SortFunc(fresh, ComparePayments)
 	first := map[string]domain.Transaction{}
@@ -106,7 +103,7 @@ func (b *Book) Follow(part Part, changes []Change, scope Scope) ([]Booked, error
 		if !ok {
 			continue
 		}
-		entry, err := b.bookFor(part, payment, fresh)
+		entry, err := b.bookFor(part, payment, fresh, moved[payment.ID].Splits)
 		if err != nil {
 			return nil, err
 		}
@@ -114,7 +111,28 @@ func (b *Book) Follow(part Part, changes []Change, scope Scope) ([]Booked, error
 			done = append(done, Booked{Change: Change{After: entry}, Payment: &payment})
 		}
 	}
-	return append(done, b.bookSeconds(part, needed, changes, fresh)...), nil
+	return done, nil
+}
+
+func idOf(row *domain.Transaction) string {
+	if row == nil {
+		return ""
+	}
+	return row.ID
+}
+
+// earliestOf returns the first month of a change that matters for what is booked, or the one that it was given when
+// that is earlier. It is empty without one.
+func earliestOf(accountID string, c Change, earliest string) string {
+	if !affectsShares(c) {
+		return earliest
+	}
+	for _, row := range []*domain.Transaction{c.Before, c.After} {
+		if row != nil && row.AccountID == accountID && (earliest == "" || MonthOf(row.Date) < earliest) {
+			earliest = MonthOf(row.Date)
+		}
+	}
+	return earliest
 }
 
 func (b *Book) lower(payment string) {
@@ -140,24 +158,45 @@ func (b *Book) Release(part Part, month string) []Booked {
 	return []Booked{{Change: Change{Before: &entry}}}
 }
 
+// RepairInterest books the interest of a month with a payment when it is missing after a merge, and takes it back
+// from a month without one.
+func (b *Book) RepairInterest(month string) ([]Booked, error) {
+	payment, paid := b.Anchor(month)
+	if !paid {
+		return b.Release(InterestPart, month), nil
+	}
+	if b.Find(ShareID(InterestPrefix, b.Account.ID, payment.Date)) >= 0 {
+		return nil, nil
+	}
+	entry, err := b.bookFor(InterestPart, payment, b.Rows, nil)
+	if err != nil || entry == nil {
+		return nil, err
+	}
+	return []Booked{{Change: Change{After: entry}, Payment: &payment}}, nil
+}
+
 // protected reports whether an entry stays as it is: it was matched with a statement, corrected by a person, or
 // turned into a transfer.
 func (b *Book) protected(entry domain.Transaction) bool {
 	return entry.Cleared || entry.IsTransfer() || entry.ShareSource == domain.ShareByPerson
 }
 
-// bookFor books the part of a payment. It books nothing when the month has an earlier saved payment
-// or the charge itself, or when the debt was confirmed later than the payment.
-func (b *Book) bookFor(part Part, payment domain.Transaction, fresh []domain.Transaction) (*domain.Transaction, error) {
+// bookFor books the interest of a payment. It books nothing when the month has an earlier saved payment
+// or the charge itself, or when the debt was confirmed later than the payment. A split that the entry had in another
+// month stays.
+func (b *Book) bookFor(part Part, payment domain.Transaction, fresh []domain.Transaction, split []domain.CategorySplit) (*domain.Transaction, error) {
 	if b.confirmedAfter(payment) || b.paysIn(MonthOf(payment.Date), fresh) {
 		return nil, nil
 	}
-	amount, err := part.Of(b, payment)
+	amount, err := b.Interest(payment)
 	if err != nil || amount <= 0 || b.Charged(payment.Date, -amount) {
 		return nil, err
 	}
-	entry := domain.Transaction{ID: ShareID(part.Prefix, b.Account.ID, payment.Date), AccountID: b.Account.ID,
-		Date: payment.Date, Amount: b.Stored(-amount)}
+	entry, err := txnlinks.WithAmount(domain.Transaction{ID: ShareID(part.Prefix, b.Account.ID, payment.Date), AccountID: b.Account.ID,
+		Date: payment.Date, Splits: split}, b.Stored(-amount))
+	if err != nil {
+		return nil, err
+	}
 	b.Rows = append(b.Rows, entry)
 	return &entry, nil
 }

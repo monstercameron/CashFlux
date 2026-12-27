@@ -499,6 +499,11 @@ def bookingVectors : List String :=
     -- Taxes & insurance share (includes = 25000) + Anchor chooses regular payment over smaller extra payment:
     (0, 20000000, 600, 0, 0, 1, 0, 720, 150000, 30000, off 1 1, off 5 1,
       (off 2 5, 1, 20000, 0), (off 2 15, 1, 150000, 0), (off 2 15, 4, 30000, 0), (off 2 5, 3, 100000, 0)),
+    -- New terms leave taxes and insurance as they were booked, also when they were another amount then:
+    (0, 20000000, 600, 0, 0, 1, 0, 720, 150000, 30000, off 1 1, off 5 1,
+      (off 2 15, 1, 150000, 0), (off 2 15, 4, 25000, 0), (off 2 15, 3, 100000, 0), (off 3 15, 1, 150000, 0)),
+    (0, 20000000, 600, 0, 0, 2, off 2 1, 720, 150000, 40000, off 1 1, off 5 1,
+      (off 2 15, 1, 120000, 0), (off 2 15, 4, 25000, 0), (off 2 15, 3, 100000, 0), z),
     -- Future payment after today is ignored by Missing:
     (0, 1000000, 600, 0, 0, 0, 0, 0, 40000, 0, off 1 1, off 3 15,
       (off 2 10, 1, 40000, 0), (off 4 10, 1, 40000, 0), z, z)
@@ -709,6 +714,14 @@ def transferVectors : List String :=
     -- The same with escrow in it, and a payment too small to have any.
     transferRow 0 1620000 740 0 0 62000 10000 0 today (off 4 18) 62000 z z z,
     transferRow 0 1620000 740 0 0 62000 10000 0 today (off 4 18) 5000 z z z,
+    -- In parts: the one that completes it brings the escrow, also when a part before it is entered later; one on
+    -- top brings none, and what was booked before keeps its amount.
+    transferRow 0 1620000 740 0 0 62000 10000 0 today (off 4 18) 31000 (off 4 3, 1, 31000, 0) (off 4 3, 3, 9990, 0) z,
+    transferRow 0 1620000 740 0 0 62000 10000 0 today (off 4 18) 30999 (off 4 3, 1, 31000, 0) (off 4 3, 3, 9990, 0) z,
+    transferRow 0 1620000 740 0 0 62000 10000 0 today (off 4 3) 31000 (off 4 18, 1, 31000, 0) (off 4 18, 3, 9990, 0) z,
+    transferRow 0 1620000 740 0 0 62000 10000 0 today (off 4 20) 20000 (off 4 3, 1, 62000, 0) (off 4 3, 3, 9990, 0) (off 4 3, 4, 10000, 0),
+    transferRow 0 1620000 740 0 0 62000 10000 0 today (off 4 20) 62000 (off 4 3, 1, 62000, 0) (off 4 3, 3, 9990, 0) (off 4 3, 4, 8000, 0),
+    transferRow 0 1620000 740 0 0 62000 10000 0 today (off 4 3) 62000 (off 4 20, 1, 62000, 0) (off 4 20, 3, 9990, 0) (off 4 20, 4, 8000, 0),
     -- Second payment of a month whose interest is booked, on a later and on an earlier day.
     transferRow 0 1620000 740 0 0 62000 0 0 today (off 4 20) 20000 (off 4 10, 1, 62000, 0) (off 4 10, 3, 9990, 0) z,
     transferRow 0 1620000 740 0 0 62000 0 0 today (off 4 5) 20000 (off 4 10, 1, 62000, 0) (off 4 10, 3, 9990, 0) (off 4 7, 2, 300000, 0),

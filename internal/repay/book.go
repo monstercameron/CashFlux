@@ -150,25 +150,17 @@ func monthBefore(day time.Time) time.Time {
 	return time.Date(day.Year(), day.Month()-1, 1, 0, 0, 0, 0, time.UTC)
 }
 
-// Included is the part of a payment for taxes and insurance. A payment smaller than the regular one is
-// something extra on the loan and has none, unless it is the last one: it pays all that is owed, with its interest,
-// and the taxes and insurance on top.
-func (b *Book) Included(payment domain.Transaction) int64 {
-	part := b.Account.PaymentIncludes
-	if part == nil || b.Stated(payment) < max(b.Account.MinPayment.Amount, part.Amount) && !b.isLast(payment, part.Amount) {
-		return 0
-	}
-	return part.Amount
-}
-
 // isLast reports whether a payment pays off the loan and what is included on top.
 func (b *Book) isLast(payment domain.Transaction, included int64) bool {
 	paid := b.Stated(payment)
 	if included <= 0 || paid <= included {
 		return false
 	}
-	day, share := dateutil.CalendarDayUTC(payment.Date), ShareID(IncludedPrefix, b.Account.ID, payment.Date)
-	rest := slices.DeleteFunc(slices.Clone(b.Rows), func(row domain.Transaction) bool { return row.ID == payment.ID || row.ID == share })
+	day := dateutil.CalendarDayUTC(payment.Date)
+	rest := slices.DeleteFunc(slices.Clone(b.Rows), func(row domain.Transaction) bool {
+		_, its := b.includedEntry(row)
+		return row.ID == payment.ID || its && sameDay(row, payment)
+	})
 	left, err := ledger.BalanceThrough(b.Account, rest, day)
 	if err != nil {
 		return false
@@ -179,7 +171,7 @@ func (b *Book) isLast(payment domain.Transaction, included int64) bool {
 	}
 	interest := int64(0)
 	if without := (&Book{Account: b.Account, Rows: rest, Confirmed: b.Confirmed, convention: b.convention}); b.Find(ShareID(InterestPrefix, b.Account.ID, day)) < 0 {
-		entry, err := without.bookFor(InterestPart, payment, nil)
+		entry, err := without.bookFor(InterestPart, payment, nil, nil)
 		if err != nil {
 			return false
 		}
@@ -188,28 +180,6 @@ func (b *Book) isLast(payment domain.Transaction, included int64) bool {
 		}
 	}
 	return interest <= paid-included-owed
-}
-
-// includedStill is Included, also for a payment from before the regular one was raised. That was a regular
-// payment when it was made, and its entry says what it contained. Lenders raise a payment with the taxes, and
-// all taxes of the years before would be gone otherwise. A payment of less than half is something extra.
-func (b *Book) includedStill(payment domain.Transaction) int64 {
-	if part := b.Included(payment); part > 0 {
-		return part
-	}
-	if b.Account.PaymentIncludes == nil || !b.Account.PaymentIncludes.IsPositive() || b.lowered[payment.ID] ||
-		b.Stated(payment) < b.Account.MinPayment.Amount-b.Stated(payment) {
-		return 0
-	}
-	at := dateutil.CalendarDayUTC(payment.Date)
-	for _, row := range b.Rows {
-		if strings.HasPrefix(row.ID, IncludedPrefix+b.Account.ID+"-") && dateutil.CalendarDayUTC(row.Date).Equal(at) {
-			if part := -b.Stated(row); part > 0 && part <= b.Stated(payment) {
-				return part
-			}
-		}
-	}
-	return 0
 }
 
 // Missing is the interest of the payments since the debt was confirmed that was never booked, up to

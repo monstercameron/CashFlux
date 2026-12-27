@@ -1450,9 +1450,8 @@ theorem chargedMatch_iff_signed (charge est : Nat) (hc : 0 < charge) (he : 0 < e
   simp only [hc, he, decide_true, Bool.true_and, decide_eq_true_eq]
   omega
 
-/-- Exact model of `Book.Included` (`internal/repay/book.go:130-136`):
-taxes and insurance share of a payment; a payment smaller than `max minPay inc` is an extra payment
-and carries none. -/
+/-- Taxes and insurance once `payAmt` is paid for a due date (`Book.shares` in `internal/repay/included.go`):
+less than the regular payment `max minPay inc` carries none. -/
 def includedOf (minPay inc payAmt : Nat) : Nat :=
   if inc = 0 ∨ payAmt < max minPay inc then 0 else inc
 
@@ -1650,13 +1649,20 @@ def pickEarlier (cur : Option BookRow) (cand : BookRow) : Option BookRow :=
   | none => some cand
   | some best => if payLt cand best then some cand else some best
 
-/-- Exact model of `Book.Anchor` (`internal/repay/restate.go:44-60`). -/
+/-- What was paid in the month of `r` up to it, in the order of the payments. A loan without a payment day has
+one due date in each calendar month, and its regular payment can come in parts (`Book.byMonth`). -/
+def paidUpTo (rows : List BookRow) (r : BookRow) : Nat :=
+  ((rows.filter fun x => isPaymentRow x && (x.month = r.month && !payLt r x)).map BookRow.stated).sum.toNat
+
+/-- The payment that an entry goes with. For interest it is the first one of the month (`Book.Anchor`), for
+taxes and insurance the one that completes the regular payment (`Book.paidDues`), for a loan without a payment
+day. Payments in advance and for a due date that is late are in `formal/loans/TaxesPerDue.tla`. -/
 def anchorPayment (rows : List BookRow) (minPay inc : Nat) (k : PartKind) (month : Nat) : Option BookRow :=
   let (first, containing) := rows.foldl (fun (f, c) r =>
     if r.month != month || !isPaymentRow r then (f, c)
     else
       let f' := pickEarlier f r
-      let c' := if k = .included && 0 < includedOf minPay inc r.stated.toNat
+      let c' := if k = .included && 0 < includedOf minPay inc (paidUpTo rows r)
                 then pickEarlier c r else c
       (f', c')) (none, none)
   match containing with
@@ -1676,7 +1682,7 @@ theorem anchor_is_payment_in_month (rows : List BookRow) (minPay inc : Nat) (k :
         if r.month != month || !isPaymentRow r then (f, c)
         else
           let f' := pickEarlier f r
-          let c' := if k = .included && 0 < includedOf minPay inc r.stated.toNat
+          let c' := if k = .included && 0 < includedOf minPay inc (paidUpTo rows r)
                     then pickEarlier c r else c
           (f', c')) (f, c)
       (∀ x, res.1 = some x → x ∈ rows ∧ x.month = month ∧ isPaymentRow x = true) ∧
@@ -1720,7 +1726,7 @@ theorem anchor_is_payment_in_month (rows : List BookRow) (minPay inc : Nat) (k :
             simp only [hlt, Bool.false_eq_true, ↓reduceIte] at hx
             exact hf x hx
       · intro x hx
-        by_cases hinc : (k = .included && decide (0 < includedOf minPay inc hd.stated.toNat)) = true
+        by_cases hinc : (k = .included && decide (0 < includedOf minPay inc (paidUpTo rows hd))) = true
         · rw [ite_eq_left hinc] at hx
           unfold pickEarlier at hx
           cases c with
@@ -1810,8 +1816,15 @@ theorem bookInterest_zero_owed (confirmedMonth : Nat) (b : LoanBook) (pay : Book
 /-- Exact model of `part.Of` (`InterestPart` or `IncludedPart`). -/
 def partAmount (confirmedMonth : Nat) (k : PartKind) (b : LoanBook) (pay : BookRow) : Nat :=
   match k with
-  | .included => includedOf b.minPay b.includes pay.stated.toNat
+  | .included => includedOf b.minPay b.includes (paidUpTo b.rows pay)
   | .interest => bookInterest confirmedMonth b pay
+
+/-- The amount of an entry that is brought up to date: interest is worked out anew, and taxes and insurance stay
+as they were booked, because a new amount counts for the due dates after it (`Book.restateIncluded`). -/
+def restatedAmount (confirmedMonth : Nat) (k : PartKind) (without : LoanBook) (entry pay : BookRow) : Nat :=
+  match k with
+  | .included => (-entry.stated).toNat
+  | .interest => bookInterest confirmedMonth without pay
 
 /-- Removes the first share row matching `(k, month)` from `rows`. -/
 def removeShare (k : PartKind) (month : Nat) : List BookRow → List BookRow
@@ -1825,7 +1838,7 @@ def replaceShare (k : PartKind) (month : Nat) (updated : BookRow) : List BookRow
   | r :: rest =>
     if isShareRow k month r then updated :: rest else r :: replaceShare k month updated rest
 
-/-- Exact model of `Book.Restate` (`internal/repay/restate.go`). Returns `(changed, newBook)`. An entry
+/-- Exact model of `Book.Restate` and `Book.restateIncluded` (`internal/repay`). Returns `(changed, newBook)`. An entry
 that comes to nothing stays with an amount of zero, so that it comes back with the rate; only the charge
 of the lender takes its place. -/
 def restateMonth (confirmedMonth : Nat) (k : PartKind) (month : Nat) (b : LoanBook) : Bool × LoanBook :=
@@ -1841,7 +1854,7 @@ def restateMonth (confirmedMonth : Nat) (k : PartKind) (month : Nat) (b : LoanBo
         if pay.day < b.confirmedDay then (false, b)
         else
           let without : LoanBook := { b with rows := removeShare k month b.rows }
-          let amt := partAmount confirmedMonth k without pay
+          let amt := restatedAmount confirmedMonth k without entry pay
           if 0 < amt && bookCharged without month amt then
             (true, without)
           else
@@ -1917,6 +1930,24 @@ private theorem find_removeShare_none (k : PartKind) (month : Nat) :
       simp only [Bool.false_eq_true, ↓reduceIte, List.find?, hr]
       exact find_removeShare_none k month rest hlen
 
+private theorem paidUpTo_replaceShare (k : PartKind) (month : Nat) (updated : BookRow)
+    (hu : isPaymentRow updated = false) (rows : List BookRow)
+    (hnp : ∀ r ∈ rows, isShareRow k month r = true → isPaymentRow r = false) (p : BookRow) :
+    paidUpTo (replaceShare k month updated rows) p = paidUpTo rows p := by
+  unfold paidUpTo
+  suffices h : (replaceShare k month updated rows).filter
+      (fun x => isPaymentRow x && (x.month = p.month && !payLt p x)) =
+      rows.filter (fun x => isPaymentRow x && (x.month = p.month && !payLt p x)) by rw [h]
+  induction rows with
+  | nil => rfl
+  | cons r rest ih =>
+    unfold replaceShare
+    cases hr : isShareRow k month r with
+    | true => simp [hu, hnp r (by simp) hr]
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte, List.filter_cons]
+      rw [ih (fun x hx => hnp x (by simp [hx]))]
+
 private theorem anchor_replaceShare (minPay inc : Nat) (k : PartKind) (month : Nat)
     (updated : BookRow)
     (hu : isPaymentRow updated = false) :
@@ -1926,20 +1957,21 @@ private theorem anchor_replaceShare (minPay inc : Nat) (k : PartKind) (month : N
         anchorPayment rows minPay inc k month := by
   intro rows hnp
   unfold anchorPayment
+  simp only [paidUpTo_replaceShare k month updated hu rows hnp]
   suffices h : ∀ (rs : List BookRow) (st : Option BookRow × Option BookRow),
       (∀ r ∈ rs, isShareRow k month r = true → isPaymentRow r = false) →
       (replaceShare k month updated rs).foldl (fun (f, c) r =>
         if r.month != month || !isPaymentRow r then (f, c)
         else
           let f' := pickEarlier f r
-          let c' := if k = .included && 0 < includedOf minPay inc r.stated.toNat
+          let c' := if k = .included && 0 < includedOf minPay inc (paidUpTo rows r)
                     then pickEarlier c r else c
           (f', c')) st =
       rs.foldl (fun (f, c) r =>
         if r.month != month || !isPaymentRow r then (f, c)
         else
           let f' := pickEarlier f r
-          let c' := if k = .included && 0 < includedOf minPay inc r.stated.toNat
+          let c' := if k = .included && 0 < includedOf minPay inc (paidUpTo rows r)
                     then pickEarlier c r else c
           (f', c')) st by
     rw [h rows (none, none) hnp]
@@ -1982,7 +2014,7 @@ theorem restate_idempotent (confirmedMonth : Nat) (k : PartKind) (month : Nat) (
         · simp [hfind, hprot, hanc, hpc]
         · simp only [hpc, ↓reduceIte]
           let without : LoanBook := { b with rows := removeShare k month b.rows }
-          let amt := partAmount confirmedMonth k without pay
+          let amt := restatedAmount confirmedMonth k without entry pay
           by_cases hdel : (decide (0 < amt) && bookCharged without month amt) = true
           · rw [ite_eq_left hdel]
             dsimp only
@@ -2044,6 +2076,11 @@ theorem restate_idempotent (confirmedMonth : Nat) (k : PartKind) (month : Nat) (
               have hwo2 : ({ b with rows := removeShare k month (replaceShare k month updated b.rows) } : LoanBook) = without := by
                 simp [without, hrem2]
               rw [hwo2]
+              have hamt2 : restatedAmount confirmedMonth k without updated pay = amt := by
+                cases k with
+                | included => simp only [restatedAmount, updated, amt]; omega
+                | interest => rfl
+              rw [hamt2]
               rw [ite_eq_right hdel]
               have hsame2 : (decide (updated.stated = -(amt : Int)) && decide (updated.day = pay.day)) = true := by
                 simp [updated]
@@ -2053,13 +2090,96 @@ theorem restate_idempotent (confirmedMonth : Nat) (k : PartKind) (month : Nat) (
 def restatePart (confirmedMonth : Nat) (k : PartKind) (months : List Nat) (b : LoanBook) : LoanBook :=
   months.foldl (fun cur m => (restateMonth confirmedMonth k m cur).2) b
 
-/-- Runs `Restate` for `IncludedPart` then `InterestPart` over their respective `PartMonths`,
-exactly as BOTH `repay.PreviewTermsChange` AND `loans/booking.go:bookShares` on `SetTerms` do. -/
+/-- Runs `Restate` for the interest of `PartMonths`, exactly as BOTH `repay.PreviewTermsChange` AND
+`loans/booking.go:bookShares` on `SetTerms` do. Taxes and insurance stay as they are booked. -/
 def restateTerms (confirmedMonth : Nat) (recalcFrom : Option Nat) (recalcAll : Bool) (b : LoanBook) : LoanBook :=
-  let incMonths := partMonths b.rows .included recalcFrom recalcAll
-  let b1 := restatePart confirmedMonth .included incMonths b
-  let intMonths := partMonths b1.rows .interest recalcFrom recalcAll
-  restatePart confirmedMonth .interest intMonths b1
+  restatePart confirmedMonth .interest (partMonths b.rows .interest recalcFrom recalcAll) b
+
+private theorem find_other_part (m month : Nat) (upd : BookRow) (hupd : isShareRow .included m upd = false) :
+    ∀ rows : List BookRow,
+      (removeShare .interest month rows).find? (isShareRow .included m) = rows.find? (isShareRow .included m) ∧
+      (replaceShare .interest month upd rows).find? (isShareRow .included m) = rows.find? (isShareRow .included m)
+  | [] => ⟨rfl, rfl⟩
+  | r :: rest => by
+    have ih := find_other_part m month upd hupd rest
+    unfold removeShare replaceShare
+    cases hr : isShareRow .interest month r with
+    | true =>
+      have hn : isShareRow .included m r = false := by
+        unfold isShareRow at hr ⊢
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at hr
+        simp [hr.1]
+      simp [List.find?, hn, hupd]
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte, List.find?]
+      cases isShareRow .included m r <;> simp [ih.1, ih.2]
+
+/-- **New terms never change taxes and insurance that are booked**: neither the rate nor another payment, nor
+another amount for them. Earlier months stay as they are, and a new amount counts for the due dates after it. -/
+theorem terms_leave_booked_taxes (confirmedMonth : Nat) (recalcFrom : Option Nat) (recalcAll : Bool)
+    (b : LoanBook) (m : Nat) :
+    (restateTerms confirmedMonth recalcFrom recalcAll b).rows.find? (isShareRow .included m) =
+      b.rows.find? (isShareRow .included m) := by
+  unfold restateTerms restatePart
+  generalize partMonths b.rows .interest recalcFrom recalcAll = months
+  induction months generalizing b with
+  | nil => rfl
+  | cons mo rest ih =>
+    rw [List.foldl_cons, ih]
+    unfold restateMonth
+    cases hf : b.rows.find? (isShareRow .interest mo) with
+    | none => rfl
+    | some entry =>
+      have he : entry.kind = .share .interest := by
+        have := List.find?_some hf
+        unfold isShareRow at this
+        simp only [Bool.and_eq_true, decide_eq_true_eq] at this
+        exact this.1
+      dsimp only
+      split
+      · rfl
+      · cases anchorPayment b.rows b.minPay b.includes .interest mo with
+        | none => rfl
+        | some pay =>
+          dsimp only
+          split
+          · rfl
+          · split
+            · exact (find_other_part m mo entry (by simp [isShareRow, he]) b.rows).1
+            · split
+              · rfl
+              · exact (find_other_part m mo _ (by simp [isShareRow, he]) b.rows).2
+
+/-- **Taxes and insurance that are brought up to date keep their amount**: only their day follows the payment. -/
+theorem restated_taxes_keep_their_amount (confirmedMonth : Nat) (without : LoanBook) (entry pay : BookRow)
+    (h : entry.stated ≤ 0) :
+    -(restatedAmount confirmedMonth .included without entry pay : Int) = entry.stated := by
+  simp only [restatedAmount]; omega
+
+/-- **Parts count together, and what comes on top changes nothing**: once a regular payment is complete in a
+month, it is so at every later payment of that month. -/
+theorem complete_stays_complete (rows : List BookRow) (minPay inc : Nat) (x y : BookRow)
+    (hm : x.month = y.month) (hpos : ∀ r ∈ rows, isPaymentRow r = true → 0 ≤ r.stated)
+    (hord : ∀ r ∈ rows, payLt x r = false → payLt y r = false)
+    (hc : 0 < includedOf minPay inc (paidUpTo rows x)) :
+    includedOf minPay inc (paidUpTo rows y) = includedOf minPay inc (paidUpTo rows x) := by
+  have hmono : paidUpTo rows x ≤ paidUpTo rows y := by
+    unfold paidUpTo
+    apply Int.toNat_le_toNat
+    clear hc
+    induction rows with
+    | nil => simp
+    | cons r rest ih =>
+      have ih := ih (fun q hq => hpos q (by simp [hq])) (fun q hq => hord q (by simp [hq]))
+      have h0 := hpos r (by simp)
+      have h1 := hord r (by simp)
+      simp only [List.filter_cons, hm] at ih ⊢
+      cases hp : isPaymentRow r <;> cases hx : payLt x r <;> cases hy : payLt y r <;>
+        by_cases hmm : r.month = y.month <;> simp_all <;> omega
+  unfold includedOf at hc ⊢
+  by_cases h : inc = 0 ∨ paidUpTo rows x < max minPay inc
+  · rw [ite_eq_left h] at hc; omega
+  · rw [ite_eq_right h, ite_eq_right (by omega)]
 
 /-- Share rows' stated values by `(PartKind, month)` (for `PreviewTermsChange` diffing). -/
 def shareStated (rows : List BookRow) (k : PartKind) (m : Nat) : Int :=
@@ -2172,7 +2292,7 @@ private theorem restateMonth_unique (confirmedMonth : Nat) (k : PartKind) (month
           · exact removeShare_unique k month b.rows hu
           · split
             · exact hu
-            · have hupd : isShareRow k month { entry with day := pay.day, stated := -(partAmount confirmedMonth k { b with rows := removeShare k month b.rows } pay : Int) } = true := by
+            · have hupd : isShareRow k month { entry with day := pay.day, stated := -(restatedAmount confirmedMonth k { b with rows := removeShare k month b.rows } entry pay : Int) } = true := by
                 have := List.find?_some hfind
                 unfold isShareRow at this ⊢; exact this
               exact replaceShare_unique k month _ hupd b.rows hu
@@ -2336,7 +2456,7 @@ private theorem sharesSubset_restateMonth (confirmedMonth : Nat) (k : PartKind) 
               · exact (nonShare_rows_unchanged k month entry (List.find?_some hfind)).1 b1.rows
               · split
                 · rfl
-                · have hupd : isShareRow k month { entry with day := pay.day, stated := -(partAmount confirmedMonth k { b1 with rows := removeShare k month b1.rows } pay : Int) } = true := by
+                · have hupd : isShareRow k month { entry with day := pay.day, stated := -(restatedAmount confirmedMonth k { b1 with rows := removeShare k month b1.rows } entry pay : Int) } = true := by
                     have := List.find?_some hfind; unfold isShareRow at this ⊢; exact this
                   exact (nonShare_rows_unchanged k month _ hupd).2 b1.rows
     rw [hns1, hns]
@@ -2401,7 +2521,7 @@ private theorem sharesSubset_restateMonth (confirmedMonth : Nat) (k : PartKind) 
               · exact hrem b1.rows hnone1
               · split
                 · exact hnone1
-                · have hupd : isShareRow k month { entry with day := pay.day, stated := -(partAmount confirmedMonth k { b1 with rows := removeShare k month b1.rows } pay : Int) } = true := by
+                · have hupd : isShareRow k month { entry with day := pay.day, stated := -(restatedAmount confirmedMonth k { b1 with rows := removeShare k month b1.rows } entry pay : Int) } = true := by
                     have := List.find?_some hfind; unfold isShareRow at this ⊢; exact this
                   exact hrep _ b1.rows hupd hnone1
 
@@ -2677,11 +2797,8 @@ private theorem previewTermsChange_eq_savedTermsOutcome (confirmedMonth : Nat) (
     previewTermsChange confirmedMonth recalcFrom recalcAll bAfter =
       savedTermsOutcome confirmedMonth recalcFrom recalcAll bAfter := by
   let final := restateTerms confirmedMonth recalcFrom recalcAll bAfter
-  have hsub1 : SharesSubset bAfter
-      (restatePart confirmedMonth .included (partMonths bAfter.rows .included recalcFrom recalcAll) bAfter) :=
-    sharesSubset_restatePart confirmedMonth .included _ bAfter bAfter (sharesSubset_refl bAfter hu)
   have hsub : SharesSubset bAfter final :=
-    sharesSubset_restatePart confirmedMonth .interest _ bAfter _ hsub1
+    sharesSubset_restatePart confirmedMonth .interest _ bAfter bAfter (sharesSubset_refl bAfter hu)
   have hpair : ∀ (xs : List BookRow) (ms : List Nat) (d : Int),
       xs.foldl (fun (p : List Nat × Int) r =>
         match r.kind with
@@ -2796,9 +2913,6 @@ theorem balance_confirmation_protects_prior_shares (confirmedMonth : Nat) (recal
     exact Nat.lt_of_lt_of_le (hprior r hmem hsh) hcb
   have hrestate : restateTerms cm recalcFrom (recalcAll || true) b' = b' := by
     unfold restateTerms
-    dsimp only
-    have h1 := restatePart_noop_before_confirmed cm .included (partMonths b'.rows .included recalcFrom (recalcAll || true)) b' hall
-    rw [h1]
     exact restatePart_noop_before_confirmed cm .interest (partMonths b'.rows .interest recalcFrom (recalcAll || true)) b' hall
   have hu' := applyBalanceConfirmation_unique confirmedMonth bAfter (some c) hu
   have hshareSelf : ∀ r ∈ b'.rows, ∀ k, r.kind = .share k → shareStated b'.rows k r.month = r.stated := by
@@ -2870,18 +2984,30 @@ theorem balance_confirmation_protects_prior_shares (confirmedMonth : Nat) (recal
 
 /-! #### Transfer-to-loan preview (`repay.PreviewAdded` / `Accounts.PreviewTransfer` + `loans.bookShares`) -/
 
-/-- Exact model of adding one share entry (`IncludedPart` or `InterestPart`) for a fresh transfer
-payment `pay` (`Book.bookFor` in `internal/repay/follow.go`). -/
+/-- The payment that a new entry goes with when `pay` was added: `pay` for interest, and for taxes and
+insurance the one that now completes the regular payment, which is a later one when `pay` is a part before it. -/
+def bookedAt (k : PartKind) (b : LoanBook) (pay : BookRow) : BookRow :=
+  match k with
+  | .interest => pay
+  | .included => (anchorPayment b.rows b.minPay b.includes .included pay.month).getD pay
+
+/-- Whether the regular payment of a month was made, whole or in parts. -/
+def wholeMonth (b : LoanBook) (month : Nat) : Bool :=
+  b.rows.any fun r => r.month = month && isPaymentRow r && 0 < includedOf b.minPay b.includes (paidUpTo b.rows r)
+
+/-- Exact model of adding one share entry for a fresh transfer payment `pay` (`Book.bookFor` and
+`Book.bookIncluded` in `internal/repay`). `had` says that the month had its first payment before, or for taxes and
+insurance its regular one. -/
 def addPartForTransfer (confirmedMonth : Nat) (k : PartKind) (hadExistingPayInMonth : Bool)
     (b : LoanBook) (pay : BookRow) : LoanBook :=
-  if (b.rows.find? (isShareRow k pay.month)).isSome || pay.day < b.confirmedDay || hadExistingPayInMonth then
+  if (b.rows.find? (isShareRow k pay.month)).isSome || (bookedAt k b pay).day < b.confirmedDay || hadExistingPayInMonth then
     b
   else
-    let amt := partAmount confirmedMonth k b pay
+    let amt := partAmount confirmedMonth k b (bookedAt k b pay)
     if amt = 0 || bookCharged b pay.month amt then
       b
     else
-      { b with rows := b.rows ++ [{ id := 0, day := pay.day, month := pay.month,
+      { b with rows := b.rows ++ [{ id := 0, day := (bookedAt k b pay).day, month := pay.month,
                                     kind := .share k, stated := -(amt : Int),
                                     cleared := false, isTransfer := false, byPerson := false }] }
 
@@ -2905,7 +3031,7 @@ runs (`IncludedPart` first, then `InterestPart`). -/
 def bookTransferShares (confirmedMonth : Nat) (b : LoanBook) (pay : BookRow) : LoanBook :=
   let hadExistingPay := b.rows.any fun r => r.month = pay.month && isPaymentRow r
   let bWithPay : LoanBook := { b with rows := b.rows ++ [pay] }
-  let bInc := followPartAdded confirmedMonth .included hadExistingPay bWithPay pay
+  let bInc := followPartAdded confirmedMonth .included (wholeMonth b pay.month) bWithPay pay
   followPartAdded confirmedMonth .interest hadExistingPay bInc pay
 
 /-- Transfer preview on a loan account (`Accounts.PreviewTransfer` via `repay.PreviewAdded`):
@@ -2941,19 +3067,19 @@ def restateWrites (confirmedMonth : Nat) (k : PartKind) (month : Nat) (b : LoanB
         if pay.day < b.confirmedDay then []
         else
           let without : LoanBook := { b with rows := removeShare k month b.rows }
-          let amt := partAmount confirmedMonth k without pay
+          let amt := restatedAmount confirmedMonth k without entry pay
           if 0 < amt && bookCharged without month amt then [.drop k month]
           else if entry.stated = -(amt : Int) && entry.day = pay.day then []
           else [.put k month { entry with day := pay.day, stated := -(amt : Int) }]
 
-/-- The writes of `Book.bookFor`. -/
+/-- The writes of `Book.bookFor` and `Book.bookIncluded`. -/
 def addWrites (confirmedMonth : Nat) (k : PartKind) (hadExistingPayInMonth : Bool)
     (b : LoanBook) (pay : BookRow) : List ShareWrite :=
-  if (b.rows.find? (isShareRow k pay.month)).isSome || pay.day < b.confirmedDay || hadExistingPayInMonth then []
+  if (b.rows.find? (isShareRow k pay.month)).isSome || (bookedAt k b pay).day < b.confirmedDay || hadExistingPayInMonth then []
   else
-    let amt := partAmount confirmedMonth k b pay
+    let amt := partAmount confirmedMonth k b (bookedAt k b pay)
     if amt = 0 || bookCharged b pay.month amt then []
-    else [.put k pay.month { id := 0, day := pay.day, month := pay.month, kind := .share k,
+    else [.put k pay.month { id := 0, day := (bookedAt k b pay).day, month := pay.month, kind := .share k,
                              stated := -(amt : Int), cleared := false, isTransfer := false, byPerson := false }]
 
 /-- `Book.Follow` with what it reports: the book in memory goes on from month to month, and the writes
@@ -2975,9 +3101,9 @@ in memory: it holds what it held, `pay`, and the writes. -/
 def savedRows (confirmedMonth : Nat) (b : LoanBook) (pay : BookRow) : List BookRow :=
   let hadExistingPay := b.rows.any fun r => r.month = pay.month && isPaymentRow r
   let withPay : LoanBook := { b with rows := b.rows ++ [pay] }
-  let escrow := followWrites confirmedMonth .included hadExistingPay withPay pay
+  let escrow := followWrites confirmedMonth .included (wholeMonth b pay.month) withPay pay
   let interest := followWrites confirmedMonth .interest hadExistingPay
-    (followPartAdded confirmedMonth .included hadExistingPay withPay pay) pay
+    (followPartAdded confirmedMonth .included (wholeMonth b pay.month) withPay pay) pay
   interest.foldl applyWrite (escrow.foldl applyWrite (b.rows ++ [pay]))
 
 /-- What a person reads on the loan after saving: `(before, change, after)` through `max today pay.day`,
@@ -3045,24 +3171,26 @@ theorem transfer_first_payment_exact_after (confirmedMonth : Nat) (b : LoanBook)
       balanceThrough b (max today pay.day) + pay.stated - (bookInterest confirmedMonth b pay : Int) := by
   have hle : pay.day ≤ max today pay.day := Nat.le_max_right today pay.day
   have hnotlt : ¬ (pay.day < b.confirmedDay) := Nat.not_lt.mpr hconf
-  have hinc0 : partAmount confirmedMonth .included { b with rows := b.rows ++ [pay] } pay = 0 := by
+  have hinc0 : ∀ at_, partAmount confirmedMonth .included { b with rows := b.rows ++ [pay] } at_ = 0 := by
+    intro at_
     unfold partAmount includedOf
     simp [hnoInc]
+  have hwhole : wholeMonth b pay.month = false := by simp [wholeMonth, includedOf, hnoInc]
   have hincBook :
       followPartAdded confirmedMonth .included false { b with rows := b.rows ++ [pay] } pay =
         { b with rows := b.rows ++ [pay] } := by
     unfold followPartAdded
     rw [hnoIncShares]
     simp only [insertMonth, List.foldl_cons, List.foldl_nil, hnoIncHere, Option.isSome_none,
-      Bool.false_eq_true, ↓reduceIte, addPartForTransfer, hnotlt, decide_false, Bool.or_false,
-      hinc0, decide_true, Bool.true_or]
+      Bool.false_eq_true, ↓reduceIte, addPartForTransfer, Bool.or_false,
+      hinc0, decide_true, Bool.true_or, ite_self]
   unfold previewTransferToLoan bookTransferShares
   dsimp only
-  rw [hnoPay, hincBook]
+  rw [hnoPay, hwhole, hincBook]
   unfold followPartAdded
   rw [hnoIntShares]
   simp only [insertMonth, List.foldl_cons, List.foldl_nil, hnoIntHere, Option.isSome_none,
-    Bool.false_eq_true, ↓reduceIte, addPartForTransfer, hnotlt, decide_false, Bool.or_false,
+    Bool.false_eq_true, ↓reduceIte, addPartForTransfer, bookedAt, hnotlt, decide_false, Bool.or_false,
     partAmount, bookInterest_append_same_day_payment confirmedMonth b pay hday,
     bookCharged_append_payment b pay pay.month _ hpay, hnoCharge]
   by_cases hz : bookInterest confirmedMonth b pay = 0
@@ -3103,7 +3231,7 @@ theorem transfer_zero_apr_no_interest (confirmedMonth : Nat) (hadExisting : Bool
   unfold followPartAdded
   rw [hnoShares]
   simp only [insertMonth, List.foldl_cons, List.foldl_nil, hnoHere, Option.isSome_none,
-    Bool.false_eq_true, ↓reduceIte, addPartForTransfer, partAmount,
+    Bool.false_eq_true, ↓reduceIte, addPartForTransfer, bookedAt, partAmount,
     bookInterest_zero_apr confirmedMonth b pay hz, decide_true, Bool.true_or]
   split <;> rfl
 
