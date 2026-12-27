@@ -341,3 +341,52 @@ func TestABudgetOverThroughATransferIsFlagged(t *testing.T) {
 		t.Errorf("to-dos: %+v", tasks)
 	}
 }
+
+// The automation that waits for a budget to go over its limit starts when a transfer that pays a bill does it:
+// once for each time, not for what is spent after that, and again when it happens again.
+func TestATransferThatPushesABudgetOverCountsOnce(t *testing.T) {
+	f, api := household(t, flow("over", workflow.TriggerBudgetExceeded, does(workflow.Action{Kind: workflow.ActionFlagBudgetOver})))
+	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "loan", Name: "Loan", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD"})
+	kerneltest.Seed(t, f, kernel.Recurring, domain.Recurring{ID: "loan", Label: "Car loan", Amount: usd(-9000), Cadence: domain.CadenceMonthly, NextDue: day(time.March, 15), AccountID: "checking", CategoryID: "food"})
+	out, in := purchase("out", "Car loan", -9000), purchase("in", "Car loan", 9000)
+	out.CategoryID, out.TransferAccountID, out.Date = "", "loan", day(time.March, 15)
+	in.CategoryID, in.AccountID, in.TransferAccountID, in.Date = "", "loan", "checking", day(time.March, 15)
+	runs := func() int { return len(page(t, api).Runs) }
+	pay := func() kernel.Receipt {
+		t.Helper()
+		return must[kernel.Receipt](t)(f.Do(t.Context(), kernel.Command{Name: "test.pay", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+			if err := kernel.Put(tx, kernel.Transactions, out); err != nil {
+				return err
+			}
+			return kernel.Put(tx, kernel.Transactions, in)
+		}}))
+	}
+
+	put(t, f, kernel.Transactions, purchase("1", "Shop", -1000))
+	paid := pay() // $10 and $90 of $100
+	if runs() != 0 {
+		t.Fatal("it started at the limit and not over it")
+	}
+	must[kernel.Receipt](t)(f.Undo(t.Context(), paid))
+	put(t, f, kernel.Transactions, purchase("2", "Shop", -1500))
+	if runs() != 0 {
+		t.Fatal("it started before the bill was paid")
+	}
+	paid = pay()
+	tasks := kerneltest.All(t, f, kernel.Tasks)
+	if runs() != 1 || len(tasks) != 1 || tasks[0].RelatedID != "food" {
+		t.Fatalf("the bill was paid: %d runs and %+v", runs(), tasks)
+	}
+	later := put(t, f, kernel.Transactions, purchase("3", "Shop", -500))
+	if runs() != 1 {
+		t.Error("what was spent after that started it again")
+	}
+	must[kernel.Receipt](t)(f.Undo(t.Context(), later))
+	must[kernel.Receipt](t)(f.Undo(t.Context(), paid))
+	if runs() != 0 || len(kerneltest.All(t, f, kernel.Tasks)) != 0 {
+		t.Error("Undo left the run or its to-do")
+	}
+	if pay(); runs() != 1 {
+		t.Errorf("paid again: %d runs, want 1", runs())
+	}
+}
