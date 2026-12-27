@@ -7,6 +7,7 @@ package credit_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -53,8 +54,12 @@ func open(t *testing.T, area credit.API, query string) *webuitest.Screen {
 	return webuitest.New(t).Open(t, "/debt", "/debt?view=credit"+query, view, page.Copy)
 }
 
-func has(s *webuitest.Screen, text string) func() bool {
-	return func() bool { return strings.Contains(s.Text(), text) }
+// has reports whether the page shows all of these texts.
+func has(s *webuitest.Screen, texts ...string) func() bool {
+	return func() bool {
+		shown := s.Text()
+		return !slices.ContainsFunc(texts, func(text string) bool { return !strings.Contains(shown, text) })
+	}
 }
 
 func usd(cents int64) money.Money { return money.New(cents, "USD") }
@@ -115,6 +120,17 @@ func TestPicture(t *testing.T) {
 			s := open(t, changed(t, test.member, test.change), "")
 			s.WaitFor(test.want, has(s, test.want))
 		})
+	}
+}
+
+func TestCardsAppearBeforeTwelveMonthChart(t *testing.T) {
+	s := open(t, page.Example(), "")
+	s.WaitFor("cards and chart", has(s, "Everyday Card", "You owe $2,427.60 less than on Dec 31, 2024"))
+	text := s.Text()
+	cardsPos := strings.Index(text, "Everyday Card")
+	chartPos := strings.Index(text, "You owe $2,427.60 less than on Dec 31, 2024")
+	if cardsPos < 0 || chartPos < 0 || cardsPos > chartPos {
+		t.Fatalf("cards list (pos %d) should appear before 12-month chart (pos %d)", cardsPos, chartPos)
 	}
 }
 

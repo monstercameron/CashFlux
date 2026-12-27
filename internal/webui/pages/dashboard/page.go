@@ -53,6 +53,7 @@ type home struct {
 	visit     func()
 	unvisited *rx.Signal[bool]
 	do        *design.Command
+	phone     rx.Getter[bool]
 }
 
 // sheet is the page and its tiles as they were read together, so that a tile that has just been
@@ -70,20 +71,19 @@ func Page(area dashboard.API) router.PageFunc { return New(area, Commands{}) }
 // New returns the page on the dashboard area.
 func New(area dashboard.API, others Commands) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
-		p := &home{area: area, others: others, rc: rc, do: design.NewCommand(ctx)}
+		p := &home{area: area, others: others, rc: rc, do: design.NewCommand(ctx), phone: observers.MatchMedia(ctx, ds.BelowMD)}
 		p.data = design.ReadBy(ctx, func(t *rx.Track) string { return rc.Query(t, design.MemberKey) }, p.read)
 		p.changes, p.views = p.readChanges(ctx), p.readViews(ctx)
 		// On a phone the bar at the bottom has this button.
-		phone := observers.MatchMedia(ctx, ds.BelowMD)
 		return h.Fragment(
 			design.Page(ctx, design.PageOpts{
 				Title:    kit.Msg("web.dashboard.title"),
 				Scope:    func(ctx context.Context) h.Node { return design.MemberFilter(ctx, rc, design.Field(p.data, members)) },
 				Main:     &widgets.Action{ID: "add", Label: kit.Msg("web.dashboard.add"), Href: "/transactions?open=new"},
-				MainWhen: func(t *rx.Track) bool { s, _ := p.data.Get(t); return s.CanEdit && !s.Empty && !phone(t) },
+				MainWhen: func(t *rx.Track) bool { s, _ := p.data.Get(t); return s.CanEdit && !s.Empty && !p.phone(t) },
 				MoreFn:   design.Field(p.data, p.more),
 				ViewOnly: func(t *rx.Track) bool { s, ok := p.data.Get(t); return ok && !s.CanEdit },
-				Opening:  func(t *rx.Track) *design.Opening { s, _ := p.data.Get(t); return p.opening(ctx, s, phone(t)) },
+				Opening:  func(t *rx.Track) *design.Opening { s, _ := p.data.Get(t); return p.opening(ctx, s) },
 				Body:     p.body,
 			}),
 			p.drawer(ctx),
@@ -184,7 +184,7 @@ func (p *home) body(ctx context.Context) h.Node {
 		return h.Fragment(
 			h.IfElse(empty, p.welcome, p.exampleOpen),
 			p.cash(ctx),
-			p.latePayments(ctx),
+			h.If(func(t *rx.Track) bool { return !p.phone(t) || page(t).Cash == nil }, p.latePayments),
 			h.If(func(t *rx.Track) bool { return page(t).starting() && !empty(t) }, p.setup),
 			h.If(func(t *rx.Track) bool { return !empty(t) }, p.tiles))
 	}})

@@ -7,9 +7,8 @@ import "github.com/monstercameron/GoWebFrameWerks/i18n"
 // Copy is the wording of the page.
 var Copy = i18n.Catalog{
 	Messages: map[string]string{
-		"web.admin.title":   "Server admin",
-		"web.admin.console": "Open the console",
-		"web.admin.again":   "Check again",
+		"web.admin.title": "Server admin",
+		"web.admin.again": "Check again",
 
 		"web.admin.checking": "Checking",
 		"web.admin.home":     "Go to Home",
@@ -31,7 +30,6 @@ var Copy = i18n.Catalog{
 		"web.admin.waiting.note":    "These are the names the devices give themselves. Approve a device in the console only if you know whose it is.",
 		"web.admin.waiting.asked":   "Asked at {time}",
 		"web.admin.waiting.ends":    "Ends at {time}",
-		"web.admin.waiting.all":     "See all of them in the console",
 		"web.admin.waiting.unnamed": "Device without a name",
 
 		"web.admin.users":            "Users",

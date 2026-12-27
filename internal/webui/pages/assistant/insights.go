@@ -36,8 +36,10 @@ func (p *page) noticed(ctx context.Context) h.Node {
 					}})
 				}
 			}
-			return design.Stacked(ctx, func(ctx context.Context) h.Node { return p.usualPicture(ctx, now, pointed) },
-				list("web.assistant.look", p.findings), list("web.assistant.changed", p.shifts),
+			return design.Stacked(ctx,
+				list("web.assistant.look", p.findings),
+				func(ctx context.Context) h.Node { return p.usualPicture(ctx, now, pointed) },
+				list("web.assistant.changed", p.shifts),
 				func(ctx context.Context) h.Node {
 					return h.If(func(t *rx.Track) bool { return len(now(t).Habits) > 0 }, list("web.assistant.habits", p.habits))
 				})

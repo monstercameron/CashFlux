@@ -149,11 +149,8 @@ func TestWaitingAndTheConsole(t *testing.T) {
 	for _, text := range []string{"<b>Firefox</b>", "Asked at 2:24 PM", "Ends at 2:34 PM", "Device without a name"} {
 		s.WaitFor(text, has(s, text))
 	}
-	link := s.Find("link", "Open the console")
-	for name, want := range map[string]string{"href": "https://money.example.com/console/", "target": "_blank", "rel": "noopener"} {
-		if got, _ := link.Attr(name); got != want {
-			t.Errorf("%s of the link is %q", name, got)
-		}
+	if has(s, "Open the console")() {
+		t.Error("the retired operator console link must not be rendered")
 	}
 }
 

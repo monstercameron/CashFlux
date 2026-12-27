@@ -623,3 +623,51 @@ func TestEveryPreferenceIsSorted(t *testing.T) {
 		}
 	}
 }
+
+func TestStartOwnClearsSampleActivityHistoryAndUndoRestoresIt(t *testing.T) {
+	f, area := open(t)
+	if _, err := area.LoadSample(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate sample activity history entries from Marcus/Priya.
+	add(t, f, kernel.EditRecords, func(tx *kernel.Tx) error {
+		return kernel.Put(tx, kernel.Transactions, purchase("marcus-edit", "sample-checking", tx.Today()))
+	})
+	historyCount := func() int {
+		entries, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) ([]string, error) {
+			all, err := kernel.List(r, kernel.History)
+			var cmds []string
+			for _, e := range all {
+				cmds = append(cmds, e.Command)
+			}
+			return cmds, err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		count := 0
+		for _, cmd := range entries {
+			if cmd == "test.add" {
+				count++
+			}
+		}
+		return count
+	}
+	if got := historyCount(); got != 1 {
+		t.Fatalf("sample activity entries before StartOwn = %d, want 1", got)
+	}
+	told := read(t, area).Own
+	receipt, err := area.StartOwn(t.Context(), told.Mark)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := historyCount(); got != 0 {
+		t.Fatalf("sample activity entries after StartOwn = %d, want 0", got)
+	}
+	if _, err := f.Undo(t.Context(), receipt); err != nil {
+		t.Fatal(err)
+	}
+	if got := historyCount(); got != 1 {
+		t.Fatalf("sample activity entries after Undo(StartOwn) = %d, want 1", got)
+	}
+}

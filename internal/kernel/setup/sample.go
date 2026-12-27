@@ -44,6 +44,9 @@ func (s service) StartOwn(ctx context.Context, mark string) (kernel.Receipt, err
 				return err
 			}
 		}
+		if err := clearSampleHistory(tx); err != nil {
+			return err
+		}
 		if err := clearValues(tx, kernel.Values, func(name string) bool { return name == keyWeek }); err != nil {
 			return err
 		}
@@ -139,6 +142,33 @@ func clearValues(tx *kernel.Tx, space kernel.Keyspace, stays func(name string) b
 		}
 	}
 	return nil
+}
+
+// clearSampleHistory removes activity entries belonging to the sample household while keeping
+// whole-household boundary entries (loadSample/startOwn and their undos). Deleted entries remain in
+// the StartOwn receipt so Undo restores them cleanly.
+func clearSampleHistory(tx *kernel.Tx) error {
+	entries, err := kernel.List(tx, kernel.History)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if isHouseholdBoundary(entry) {
+			continue
+		}
+		if _, err := kernel.Delete(tx, kernel.History, entry.ID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func isHouseholdBoundary(entry auditlog.Entry) bool {
+	switch entry.Command {
+	case loadSample, loadSample + ".undo", startOwn, startOwn + ".undo":
+		return true
+	}
+	return false
 }
 
 // recordKind is one kind of record of a household.

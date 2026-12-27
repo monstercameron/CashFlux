@@ -81,6 +81,7 @@ var pageWords = map[string]string{
 	"web.recurring.on":               "on {day}",
 	"web.recurring.viewer":           "You can look at bills here, but not change them.",
 	"web.recurring.link.pay":         "Add your pay",
+	"web.recurring.need.late":        "{name} of {amount} was due {day}.",
 	"web.recurring.need.charging":    "{name} has charged {amount} since you cancelled it {day}.",
 	"web.recurring.act.review":       "Review",
 	"web.recurring.act.move":         "Move money",

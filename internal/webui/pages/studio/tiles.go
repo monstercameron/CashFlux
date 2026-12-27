@@ -29,6 +29,13 @@ const (
 // manyTiles is from how many on people look for a tile instead of just seeing it.
 const manyTiles = 12
 
+// tileResult distinguishes a real Tiles response from the skipped wall-open placeholder so
+// switching Wall -> List never sees a fake Total == 0 and unmounts tileTools.
+type tileResult struct {
+	list   studio.TileList
+	loaded bool
+}
+
 // tileList is every tile the household has made: as a wall of the tiles themselves or as a list, with
 // a search when there are many.
 func (p *page) tileList(ctx context.Context) h.Node {
@@ -47,12 +54,13 @@ func (p *page) tileList(ctx context.Context) h.Node {
 		q := asked(t)
 		return p.opened != nil && !q.Values && q.Search == "" && q.Kind == ""
 	}
-	found := design.ReadBy(ctx, asked, func(ctx context.Context, q studio.TilesQuery) (studio.TileList, error) {
+	found := design.ReadBy(ctx, asked, func(ctx context.Context, q studio.TilesQuery) (tileResult, error) {
 		if p.opened != nil && !q.Values && q.Search == "" && q.Kind == "" {
 			// Default wall open reads Tiles and Shown from p.opened instead of issuing extra queries.
-			return studio.TileList{}, nil
+			return tileResult{}, nil
 		}
-		return p.Made.Tiles(ctx, q)
+		list, err := p.Made.Tiles(ctx, q)
+		return tileResult{list: list, loaded: err == nil}, err
 	})
 	var lastTotal int
 	readList := func(t *rx.Track) (studio.TileList, bool) {
@@ -60,8 +68,8 @@ func (p *page) tileList(ctx context.Context) h.Node {
 			all, ok := p.opened.Get(t)
 			return all.Tiles, ok
 		}
-		if all, ok := found.Get(t); ok {
-			return all, true
+		if res, ok := found.Get(t); ok && res.loaded {
+			return res.list, true
 		}
 		if p.opened != nil {
 			if all, ok := p.opened.Get(t); ok {
@@ -89,7 +97,7 @@ func (p *page) tileList(ctx context.Context) h.Node {
 	)
 }
 
-func (p *page) tileListBody(ctx context.Context, way *rx.Signal[string], useOpened rx.Getter[bool], found *design.Data[studio.TileList]) h.Node {
+func (p *page) tileListBody(ctx context.Context, way *rx.Signal[string], useOpened rx.Getter[bool], found *design.Data[tileResult]) h.Node {
 	bodyOf := func(ctx context.Context, all rx.Getter[studio.TileList]) h.Node {
 		none := func(t *rx.Track) bool { return all(t).Count == 0 }
 		return h.IfElse(none, func(ctx context.Context) h.Node { return h.P(ds.Muted, kit.Msg("web.studio.tiles.none").Node(ctx)) },
@@ -101,8 +109,18 @@ func (p *page) tileListBody(ctx context.Context, way *rx.Signal[string], useOpen
 	}
 	emptyView := &widgets.EmptyOpts{Title: kit.Msg("web.studio.empty.tiles"), Text: kit.Msg("web.studio.empty.tiles.text"), HeadingLevel: 2, Compact: true}
 	loadFound := func(ctx context.Context) h.Node {
-		return design.Load(ctx, design.LoadOpts[studio.TileList]{
-			Data: found, Lines: 6, Empty: func(all studio.TileList) bool { return all.Total == 0 }, EmptyView: emptyView, View: bodyOf,
+		return design.Load(ctx, design.LoadOpts[tileResult]{
+			Data: found, Lines: 6,
+			Empty: func(res tileResult) bool { return res.loaded && res.list.Total == 0 }, EmptyView: emptyView,
+			View: func(ctx context.Context, res rx.Getter[tileResult]) h.Node {
+				return h.IfElse(func(t *rx.Track) bool { return res(t).loaded },
+					func(ctx context.Context) h.Node {
+						return bodyOf(ctx, func(t *rx.Track) studio.TileList { return res(t).list })
+					},
+					func(ctx context.Context) h.Node {
+						return widgets.Skeleton(ctx, widgets.SkeletonOpts{Lines: 6})
+					})
+			},
 		})
 	}
 	if p.opened == nil {
@@ -123,14 +141,23 @@ func (p *page) tileListBody(ctx context.Context, way *rx.Signal[string], useOpen
 // tileTools finds one of many tiles, and changes between the two ways to look at them.
 func (p *page) tileTools(ctx context.Context, all rx.Getter[studio.TileList], way *rx.Signal[string], remember func(string)) h.Node {
 	many := func(t *rx.Track) bool { return all(t).Total >= manyTiles }
+	locale := i18n.Locale(ctx)
 	return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Between: true, Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
 		func(context.Context) h.Node {
 			return h.If(many, func(ctx context.Context) h.Node {
-				return design.Filters(ctx, p.rc, design.FiltersOpts{Search: kit.Msg("web.studio.tiles.search"), KeepSearch: true, Filters: []design.Filter{{
-					ID: kindKey, Label: kit.Msg("web.studio.tiles.kind"), Options: func(t *rx.Track) []kit.Option {
-						return append([]kit.Option{{Label: kit.Msg("web.studio.tiles.kind.any")}}, options("web.studio.kind.", all(t).Kinds...)...)
+				return design.Filters(ctx, p.rc, design.FiltersOpts{
+					Search: kit.Msg("web.studio.tiles.search"), KeepSearch: true,
+					Matches: func(t *rx.Track) string {
+						locale(t)
+						n := all(t).Count
+						return i18n.T(ctx, "web.time.show") + " " + i18n.Plural(ctx, "web.studio.page.tiles", float64(n), i18n.Int("count", n))
 					},
-				}}})
+					Filters: []design.Filter{{
+						ID: kindKey, Label: kit.Msg("web.studio.tiles.kind"), Options: func(t *rx.Track) []kit.Option {
+							return append([]kit.Option{{Label: kit.Msg("web.studio.tiles.kind.any")}}, options("web.studio.kind.", all(t).Kinds...)...)
+						},
+					}},
+				})
 			})
 		},
 		func(ctx context.Context) h.Node {

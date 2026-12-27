@@ -35,7 +35,7 @@ func SmartWith(ctx context.Context, a widgets.Action, titleKey string) widgets.A
 }
 
 func smartMark(ctx context.Context, a widgets.Action, titleKey string) widgets.Action {
-	a.Attrs = append(a.Attrs[:len(a.Attrs):len(a.Attrs)], smartStyle.Sheet(), h.Attr("title", i18n.T(ctx, titleKey)), h.Data("smart", "true"))
+	a.Attrs = append(a.Attrs[:len(a.Attrs):len(a.Attrs)], smartStyle.Sheet(), h.BindAttr("title", i18n.BindT(ctx, titleKey)), h.Data("smart", "true"))
 	return a
 }
 

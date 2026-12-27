@@ -210,3 +210,15 @@ func TestAddWorkflow(t *testing.T) {
 		t.Errorf("the condition changed to %+v", only)
 	}
 }
+
+func TestOwnWorkflowsAppearBeforeReadyPresets(t *testing.T) {
+	flows := &someFlows{}
+	s := openFlows(t, flows, "/studio?view=workflows")
+	s.WaitFor("own and ready workflows", has(s, "Tidy up", "Start from a finished workflow"))
+	text := s.Text()
+	ownPos := strings.Index(text, "Tidy up")
+	readyPos := strings.Index(text, "Start from a finished workflow")
+	if ownPos < 0 || readyPos < 0 || ownPos > readyPos {
+		t.Fatalf("own workflows (pos %d) should appear before ready presets (pos %d)", ownPos, readyPos)
+	}
+}

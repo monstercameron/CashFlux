@@ -269,6 +269,9 @@ func splitHouseholdHref(ctx context.Context, d transactions.Details) string {
 }
 
 func hasBillLink(d transactions.Details) bool {
+	if d.Source == transactions.SourceRecurring {
+		return true
+	}
 	for _, b := range d.Belongs {
 		if b.Kind == transactions.LinkBill {
 			return true

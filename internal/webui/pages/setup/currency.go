@@ -3,6 +3,7 @@
 package setup
 
 import (
+	"context"
 	"errors"
 	"slices"
 
@@ -35,10 +36,10 @@ func alwaysChoiceInput[T any](m *validate.TypedForm[T], field widgets.Field, get
 	return design.TextInput(m, field, get, set)
 }
 
-func currencyField[T any](m *validate.TypedForm[T], page setup.Page, of func(*T) *string) widgets.FormField[T] {
+func currencyField[T any](ctx context.Context, m *validate.TypedForm[T], page setup.Page, of func(*T) *string) widgets.FormField[T] {
 	options := make([]kit.Option, len(page.Currencies))
 	for i, code := range page.Currencies {
-		options[i] = kit.Option{Value: code, Label: kit.Msg("web.setup.currency.option", i18n.Str("name", currencyName(code)), i18n.Str("code", code))}
+		options[i] = kit.Option{Value: code, Label: kit.Msg("web.setup.currency.option", i18n.Str("name", currencyName(ctx, code)), i18n.Str("code", code))}
 	}
 	help := "web.setup.currency."
 	if page.Currency != "" && !confirmed(page) {
@@ -70,7 +71,11 @@ func confirmed(page setup.Page) bool {
 	return true
 }
 
-func currencyName(code string) string {
+func currencyName(ctx context.Context, code string) string {
+	key := "web.settings.currency." + code
+	if text := i18n.T(ctx, key); text != key {
+		return text
+	}
 	if known, ok := currency.Lookup(code); ok {
 		return known.Name
 	}

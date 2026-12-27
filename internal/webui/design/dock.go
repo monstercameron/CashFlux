@@ -45,7 +45,7 @@ var (
 			css.AttrSel(`[data-crowded="true"]`, css.Decls("position: absolute; inset-inline: var(--fw-space-md); visibility: hidden")))
 	}}
 	dockButton = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); flex: 0 1 auto; min-width: 0; max-width: 100%; box-sizing: border-box"), css.AttrSel(`[data-crowded="true"]`, css.Decls("flex: 1 1 auto")))
+		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); flex: 0 0 auto; min-width: 0; max-width: 100%; box-sizing: border-box"), css.AttrSel(`[data-crowded="true"]`, css.Decls("flex: 1 1 auto")))
 	}}
 )
 
@@ -110,7 +110,7 @@ func dockRules() []css.GlobalRule {
 		header = "calc(" + barHeight + " + var(--fw-space-sm))"
 		typing = `:is(textarea, input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="button"], [type="submit"])):focus`
 	)
-	return []css.GlobalRule{
+	return append([]css.GlobalRule{
 		css.Global(css.LayerBase, ":root", css.Decls("scroll-padding-top: "+header)),
 		// What is in the header is always in sight, so the page has no need to scroll for it.
 		css.Global(css.LayerWhen, `header[data-sticky="true"] :is(a, button)`, css.Decls("scroll-margin-top: calc(-1 * "+header+")")),
@@ -120,7 +120,7 @@ func dockRules() []css.GlobalRule {
 		css.GlobalMedia(css.LayerBase, ds.BelowMD, ":root", css.Decls("scroll-padding-bottom: calc(var(--w-bottom-bar-space, 0rem) + var(--fw-space-sm))")),
 		css.Global(css.LayerWhen, `[data-page]:has(`+pinned+`) :is(a, button, input, select, textarea, summary, [tabindex])`, css.Decls("scroll-margin-bottom: calc(var(--dock, 0px) + 2 * var(--fw-space-sm) + var(--fw-space-xs))")),
 		css.Global(css.LayerWhen, `[data-page] > `+pinned+` :is(a, button)`, css.Decls("scroll-margin-bottom: 0")),
-		css.Global(css.LayerWhen, `[data-dock] :is(button, a)`, css.Decls("min-inline-size: 0; max-inline-size: 100%; box-sizing: border-box; white-space: normal; overflow-wrap: break-word; word-break: normal; text-align: center")),
+		css.Global(css.LayerWhen, `[data-dock] :is(button, a)`, css.Decls("min-inline-size: 0; max-inline-size: 100%; box-sizing: border-box; white-space: normal; overflow-wrap: normal; word-break: normal; text-align: center; padding-inline: min(var(--fw-space-md), 4vw)")),
 		css.Global(css.LayerWhen, pinned+`[data-crowded="true"]`, css.Decls("position: static; inset-block-end: auto")),
 		css.GlobalMedia(css.LayerWhen, "(max-height: 34rem)", pinned, css.Decls("position: static; inset-block-end: auto")),
 		css.GlobalMedia(css.LayerWhen, "(max-width: 20rem)", pinned, css.Decls("position: static; inset-block-end: auto")),
@@ -129,7 +129,7 @@ func dockRules() []css.GlobalRule {
 		// somebody types.
 		css.GlobalMedia(css.LayerWhen, ds.Coarse, `:root:has(`+typing+`) `+pinned, css.Decls("position: relative; inset-block-end: auto")),
 		css.Global(css.LayerBase, `body:has(`+pinned+`)`, css.Decls("--fw-inset-toast: var(--dock-room, 4.5rem)")),
-	}
+	}, editorRules()...)
 }
 
 // onPhone says whether the dock stays in sight. A phone on its side is too low for that.

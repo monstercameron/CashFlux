@@ -18,8 +18,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// opening says whether the money reaches, and leads to what is behind the answer.
-func opening(ctx context.Context, s sheet, rev recurring.Review) *design.Opening {
+// opening says whether the money reaches, surfaces late bills first with immediate payment actions,
+// and leads to what is behind the answer.
+func (p *page) opening(ctx context.Context, s sheet, rev recurring.Review) *design.Opening {
 	if s.Today.IsZero() || s.Empty {
 		return nil
 	}
@@ -39,8 +40,33 @@ func opening(ctx context.Context, s sheet, rev recurring.Review) *design.Opening
 		out.Links = append(out.Links, widgets.Action{ID: "pay", Label: kit.Msg("web.recurring.link.pay"),
 			Href: "?" + url.Values{openVerb: {design.OpenNew}, wayKey: {comesIn}}.Encode()})
 	}
+	for _, stretch := range s.Ahead {
+		if stretch.Kind != recurring.StretchLate {
+			continue
+		}
+		for _, due := range stretch.Dues[:min(len(stretch.Dues), firstLate)] {
+			out.Attention = append(out.Attention, p.lateAttention(ctx, s, due))
+		}
+	}
 	for _, need := range s.Needs {
 		out.Attention = append(out.Attention, attention(ctx, s, need))
+	}
+	return out
+}
+
+func (p *page) lateAttention(ctx context.Context, s sheet, due recurring.Due) design.Attention {
+	out := design.Attention{
+		ID:   "late-" + keyOf(due),
+		Tone: design.Bad,
+		Text: design.Say("web.recurring.need.late",
+			design.Word("name", due.Name),
+			design.Word("amount", size(due.Amount)),
+			design.Word("day", design.Day(ctx, due.Day, s.Today))),
+	}
+	if s.CanEdit && due.Way != "" {
+		action := p.payAction(ctx, due)
+		action.ID = "late-" + action.ID
+		out.Action = action
 	}
 	return out
 }

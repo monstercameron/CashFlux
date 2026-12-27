@@ -5,6 +5,7 @@
 package events_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -38,8 +39,12 @@ func open(t *testing.T, app *webuitest.App, api events.API, address string) *web
 	return app.Open(t, "/events", address, page.Page(api), page.Copy)
 }
 
-func has(s *webuitest.Screen, text string) func() bool {
-	return func() bool { return strings.Contains(s.Text(), text) }
+// has reports whether the page shows all of these texts.
+func has(s *webuitest.Screen, texts ...string) func() bool {
+	return func() bool {
+		shown := s.Text()
+		return !slices.ContainsFunc(texts, func(text string) bool { return !strings.Contains(shown, text) })
+	}
 }
 
 func TestAnswerAndRows(t *testing.T) {

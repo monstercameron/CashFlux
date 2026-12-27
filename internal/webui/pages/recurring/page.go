@@ -113,7 +113,7 @@ func Page(area recurring.API) router.PageFunc {
 				Opening: func(t *rx.Track) *design.Opening {
 					s, _ := p.data.Get(t)
 					rev, _ := p.review.Get(t)
-					return opening(ctx, s, rev)
+					return p.opening(ctx, s, rev)
 				},
 				Body: func(ctx context.Context) h.Node {
 					return design.Load(ctx, design.LoadOpts[sheet]{Data: p.data, Lines: 8, View: p.body})

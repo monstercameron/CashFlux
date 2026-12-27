@@ -5,6 +5,7 @@
 package dashboard_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -76,8 +77,12 @@ func household(t *testing.T) home {
 	return h
 }
 
-func has(s *webuitest.Screen, text string) func() bool {
-	return func() bool { return strings.Contains(s.Text(), text) }
+// has reports whether the page shows all of these texts.
+func has(s *webuitest.Screen, texts ...string) func() bool {
+	return func() bool {
+		shown := s.Text()
+		return !slices.ContainsFunc(texts, func(text string) bool { return !strings.Contains(shown, text) })
+	}
 }
 
 func lacks(s *webuitest.Screen, text string) func() bool {

@@ -83,7 +83,7 @@ func choiceSign(label string) *sign {
 }
 
 var choiceSignStyle = ds.Lazy{Build: func() css.Sheet {
-	return css.Style(css.Decls("display: inline-flex; flex: none"))
+	return css.Style(css.Decls("display: inline-flex; align-items: center; justify-content: center; vertical-align: -0.2em; flex: none"))
 }}
 
 // choiceMarks draws a sign for each of these labels, or none at all. Signs help to tell choices apart, so
@@ -118,6 +118,8 @@ func choiceRules() []css.GlobalRule {
 	return []css.GlobalRule{
 		// The place Widgets has for a sign is a line of text, on which a picture would stand too high.
 		css.Global(css.LayerWhen, "span:has(> [data-choice-sign])", css.Decls("display: flex")),
+		// Center all category icons (both static SVG paths and wrapped picture signs) evenly inside pickers and rows.
+		css.Global(css.LayerWhen, "span:has(> [data-category-sign])", css.Decls("display: inline-flex; align-items: center; justify-content: center")),
 		// On the baseline the line would keep room for the tails of letters below, and the words stand too high.
 		css.Global(css.LayerWhen, "button > span:has(> span > [data-choice-sign])", css.Decls("vertical-align: top")),
 		css.GlobalMedia(css.LayerWhen, ds.BelowMD, long+", span:has(> "+long+")", css.Decls("display: none")),

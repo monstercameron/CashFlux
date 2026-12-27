@@ -118,6 +118,48 @@ func TestBuildEmergencyPackNoCredentials(t *testing.T) {
 	}
 }
 
+func TestBuildEmergencyPackFormatsBalancesAndLanguage(t *testing.T) {
+	app := newApp(t, false)
+	asOf := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
+	accounts := []domain.Account{
+		{ID: "chk", Name: "Checking", Currency: "USD", Class: domain.ClassAsset, Type: domain.TypeChecking, OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, OpeningBalance: money.New(69770, "USD"), BalanceAsOf: asOf},
+		{ID: "sav", Name: "Savings", Currency: "USD", Class: domain.ClassAsset, Type: domain.TypeSavings, OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, OpeningBalance: money.New(2290856, "USD"), BalanceAsOf: asOf},
+		{ID: "jpy", Name: "Tokyo Cash", Currency: "JPY", Class: domain.ClassAsset, Type: domain.TypeCash, OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, OpeningBalance: money.New(1500, "JPY"), BalanceAsOf: asOf},
+		{ID: "kwd", Name: "Kuwait Account", Currency: "KWD", Class: domain.ClassAsset, Type: domain.TypeChecking, OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, OpeningBalance: money.New(12345, "KWD"), BalanceAsOf: asOf},
+		{ID: "loan", Name: "Car Note", Currency: "USD", Class: domain.ClassLiability, Type: domain.TypePersonalLoan, LiabilitySign: domain.LiabilityNegativeOwed, OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, OpeningBalance: money.New(-5025, "USD"), BalanceAsOf: asOf},
+	}
+	for _, acc := range accounts {
+		if err := app.PutAccount(acc); err != nil {
+			t.Fatalf("put account %s: %v", acc.ID, err)
+		}
+	}
+	if err := app.SetSettingKV("cashflux:active-lang", "es"); err != nil {
+		t.Fatalf("set active-lang: %v", err)
+	}
+	pack := app.BuildEmergencyPack("Cam", "", nil, true, asOf)
+	if pack.Language != "es" {
+		t.Errorf("pack.Language = %q, want es", pack.Language)
+	}
+	byName := map[string]string{}
+	for _, entry := range pack.Accounts {
+		byName[entry.Name] = entry.Balance
+	}
+	for name, want := range map[string]string{
+		"Checking":       "$697.70",
+		"Savings":        "$22,908.56",
+		"Tokyo Cash":     "¥1,500",
+		"Kuwait Account": "KWD 12.345",
+		"Car Note":       "-$50.25",
+	} {
+		if got := byName[name]; got != want {
+			t.Errorf("%s balance = %q, want %q", name, got, want)
+		}
+		if strings.Contains(byName[name], "69770") || strings.Contains(byName[name], "2290856") {
+			t.Errorf("%s leaked raw minor units: %q", name, byName[name])
+		}
+	}
+}
+
 func TestProjectAccountStatesALiabilityFromItsOwnSign(t *testing.T) {
 	app := newApp(t, false)
 	asOf := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)

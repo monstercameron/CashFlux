@@ -186,9 +186,9 @@ type part struct {
 }
 
 var parts = []part{
+	{"taken", func(p events.Payment) bool { return p.Place == events.Taken }},
 	{"likely", func(p events.Payment) bool { return p.Place == events.Proposed && p.Suggested }},
 	{"days", func(p events.Payment) bool { return p.Place == events.Proposed && !p.Suggested }},
-	{"taken", func(p events.Payment) bool { return p.Place == events.Taken }},
 	{"left", func(p events.Payment) bool { return p.Place == events.Left }},
 }
 

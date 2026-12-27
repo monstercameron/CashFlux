@@ -226,7 +226,11 @@ func moneyRows(ctx context.Context, d household.PersonDetails, today time.Time) 
 			href := "/transactions?member=" + url.QueryEscape(d.ID) + "&flow=" + line.flow + "&month=" + line.month
 			total := *line.total
 			out = append(out, widgets.Description{Term: kit.Lit(i18n.T(ctx, "web.household.money."+line.key, from)), Content: func(ctx context.Context) h.Node {
-				return h.A(h.Href(href), design.Total(ctx, total, design.AmountOpts{}))
+				node := design.TextLink(ctx, widgets.Action{Label: kit.Lit(design.FullAmount(total.Amount)), Href: href})
+				if len(total.Missing) == 0 {
+					return node
+				}
+				return h.Span(node, h.T(" "), h.Small(kit.Msg("web.total.missing", i18n.Str("currencies", strings.Join(total.Missing, ", "))).Node(ctx)))
 			}})
 		}
 	}

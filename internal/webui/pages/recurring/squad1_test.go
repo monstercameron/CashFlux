@@ -137,3 +137,18 @@ func TestRecurringCalendarOutOfMonthAndTodayLabel(t *testing.T) {
 	}
 	_ = domain.Recurring{}
 }
+
+func TestLateBillsSurfacedAboveCashChartWithPayButton(t *testing.T) {
+	app := household(t, 2_380_00, bills()...)
+	s := open(t, app, "/recurring")
+	s.WaitFor("late attention and chart", has(s, "City Power of $96 was due Mar 14.", "Lowest point:"))
+	text := s.Text()
+	latePos := strings.Index(text, "City Power of $96 was due Mar 14.")
+	chartPos := strings.Index(text, "Lowest point:")
+	if latePos < 0 || chartPos < 0 || latePos > chartPos {
+		t.Fatalf("late bill attention (pos %d) should appear before cash chart (pos %d)", latePos, chartPos)
+	}
+	if len(s.QueryAll(`[id^="late-pay-"]`)) == 0 {
+		t.Fatalf("expected immediate pay action button in opening for late bill")
+	}
+}

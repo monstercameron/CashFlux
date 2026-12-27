@@ -101,3 +101,46 @@ func TestSortAccountsForPack(t *testing.T) {
 		t.Errorf("sort order wrong: %+v", entries)
 	}
 }
+
+func TestHumanizesRawAccountTypeCodes(t *testing.T) {
+	p := samplePack()
+	p.Accounts = append(p.Accounts,
+		AccountEntry{Name: "Personal Loan", Type: "personal_loan", Balance: "-$5,000.00"},
+		AccountEntry{Name: "Visa", Type: "credit_card", Balance: "-$420.10"},
+		AccountEntry{Name: "HELOC", Type: "line_of_credit", Balance: "$0.00"},
+	)
+	for _, out := range []string{RenderText(p), RenderHTML(p)} {
+		for _, want := range []string{"Personal loan", "Credit card", "Line of credit"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("expected humanized account type %q in output", want)
+			}
+		}
+		for _, bad := range []string{"personal_loan", "credit_card", "line_of_credit"} {
+			if strings.Contains(out, bad) {
+				t.Errorf("raw account type code %q leaked into output", bad)
+			}
+		}
+	}
+}
+
+func TestSpanishRenderLocalizesDocumentAndAccountTypes(t *testing.T) {
+	p := samplePack()
+	p.Language = "es"
+	p.Accounts[0].Type = "personal_loan"
+	htmlOut := RenderHTML(p)
+	if !strings.Contains(htmlOut, `<html lang="es">`) {
+		t.Errorf("expected Spanish html lang attribute")
+	}
+	for _, out := range []string{RenderText(p), htmlOut} {
+		for _, want := range []string{"Préstamo personal", "Saldo reciente", "14 jul 2026", "Cam", "$2,340.00"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("Spanish pack missing %q", want)
+			}
+		}
+		for _, bad := range []string{"personal_loan", "Recent balance", "In case of emergency"} {
+			if strings.Contains(out, bad) {
+				t.Errorf("Spanish pack leaked English/raw text %q", bad)
+			}
+		}
+	}
+}

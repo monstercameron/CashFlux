@@ -74,8 +74,12 @@ func open(t *testing.T, app *webuitest.App, api accounts.API, address string) *w
 	return app.Open(t, "/accounts", address, page.Page(api), page.Copy)
 }
 
-func has(s *webuitest.Screen, text string) func() bool {
-	return func() bool { return strings.Contains(s.Text(), text) }
+// has reports whether the page shows all of these texts.
+func has(s *webuitest.Screen, texts ...string) func() bool {
+	return func() bool {
+		shown := s.Text()
+		return !slices.ContainsFunc(texts, func(text string) bool { return !strings.Contains(shown, text) })
+	}
 }
 
 func lacks(s *webuitest.Screen, text string) func() bool {

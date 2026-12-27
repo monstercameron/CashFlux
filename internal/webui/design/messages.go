@@ -64,6 +64,8 @@ type Toaster struct {
 	waitingMove  bool
 	// left is where the focus was before it went to a message.
 	left *h.ElRef
+	// leftPlace finds that place again when its row was drawn anew in the meantime.
+	leftPlace place
 }
 
 // messageClock is the time a message stays.
@@ -395,69 +397,6 @@ func (m *Toaster) measure(ctx context.Context, el *h.ElRef) {
 	})
 }
 
-// noteFocus remembers the last focused control outside the toast region so Undo can return focus there.
-func (m *Toaster) noteFocus(h.Event) {
-	if m.region == nil {
-		return
-	}
-	body := m.region.Closest("body")
-	if !body.IsConnected() {
-		return
-	}
-	el := body.Find(":focus")
-	if !el.IsConnected() || el.Closest("[data-toast-width]").IsConnected() || focusLost(body) {
-		return
-	}
-	m.left = el
-}
-
-// leaveToast moves focus out of a toast whose action just dismissed it, even while its exit transition
-// keeps the button momentarily mounted.
-func (m *Toaster) leaveToast() {
-	if m.region == nil {
-		return
-	}
-	body := m.region.Closest("body")
-	if !body.IsConnected() || (!focusLost(body) && !holdsFocus(m.region)) {
-		return
-	}
-	if target := m.focusTarget(body); target != nil {
-		m.left = nil
-		target.Focus()
-	}
-}
-
-// restoreFocus returns focus after a toast closes, preventing focus from dropping to body.
-func (m *Toaster) restoreFocus() {
-	if m.region == nil {
-		return
-	}
-	body := m.region.Closest("body")
-	if !body.IsConnected() || !focusLost(body) {
-		return
-	}
-	if target := m.focusTarget(body); target != nil {
-		m.left = nil
-		target.Focus()
-	}
-}
-
-func (m *Toaster) focusTarget(body *h.ElRef) *h.ElRef {
-	if m.left != nil && m.left.IsConnected() {
-		return m.left
-	}
-	if top := topSurface(m.region); top != nil {
-		return top
-	}
-	if h1 := body.Find("[data-page] h1"); h1.IsConnected() {
-		return h1
-	}
-	if main := body.Find("main"); main.IsConnected() {
-		return main
-	}
-	return nil
-}
-
 // flowsBelow reports whether floating messages would cover more than half the room between the header
 // and the bottom edge of the window. Once placed below the page, they stay there until they close so
 // that a wider line shrinking in height cannot oscillate back and forth.
@@ -523,11 +462,7 @@ func (m *Toaster) tab(e h.Event) {
 		if len(said) == 0 {
 			return
 		}
-		if body := m.region.Closest("body"); body.IsConnected() {
-			if el := body.Find(":focus"); el.IsConnected() && !el.Closest("[data-toast-width]").IsConnected() && !focusLost(body) {
-				m.left = el
-			}
-		}
+		m.noteFocus(e)
 		m.mu.Lock()
 		m.focusedByKey = true
 		m.mu.Unlock()
@@ -569,9 +504,9 @@ func (m *Toaster) tab(e h.Event) {
 	}
 	switch {
 	case to < len(theirs):
-		m.left = nil
+		m.setLeft(nil)
 	case at < len(theirs):
-		m.left = all[at]
+		m.setLeft(all[at])
 	}
 	e.PreventDefault()
 	e.StopPropagation()

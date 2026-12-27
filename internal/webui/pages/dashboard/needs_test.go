@@ -5,11 +5,19 @@
 package dashboard_test
 
 import (
+	"context"
+	"strings"
 	"testing"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	page "github.com/monstercameron/CashFlux/internal/webui/pages/dashboard"
 )
 
 // A label or the focus finds only the first element with an id. The household has two things to decide
@@ -44,5 +52,22 @@ func TestDebtMinimumLinksToTransferForm(t *testing.T) {
 	}
 	if got := links[0].Text(); got != "Pay" {
 		t.Errorf("debt minimum action label = %q, want Pay", got)
+	}
+}
+
+func TestPhoneShowsNeedsFirstAndKeepsThingsToLookAtLink(t *testing.T) {
+	hld := household(t)
+	window := observers.NewMocks()
+	window.SetMediaQuery(ds.BelowMD, true)
+	build := page.Page(hld.api)
+	s := hld.Open(t, "/", "/", func(ctx context.Context, rc *router.Context) h.Node {
+		return build(observers.WithMocks(ctx, window), rc)
+	}, page.Copy)
+	s.WaitFor("urgent need and sum", has(s, "Groceries is $38 over", "How this adds up", "things to look at"))
+	text := s.Text()
+	needPos := strings.Index(text, "Groceries is $38 over")
+	sumPos := strings.Index(text, "How this adds up")
+	if needPos < 0 || sumPos < 0 || needPos > sumPos {
+		t.Fatalf("on phone, urgent need (pos %d) should appear before sum/chart (pos %d)", needPos, sumPos)
 	}
 }

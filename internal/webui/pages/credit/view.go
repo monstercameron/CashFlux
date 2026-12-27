@@ -80,13 +80,13 @@ func body(ctx context.Context, rc *router.Context, page rx.Getter[credit.Page], 
 			})
 		}
 		items = append(items,
-			func(ctx context.Context) h.Node { return course(ctx, page) },
 			func(ctx context.Context) h.Node {
 				return beside(ctx,
 					func(ctx context.Context) h.Node { return cards(ctx, page) },
 					func(ctx context.Context) h.Node { return payments(ctx, page) },
 				)
 			},
+			func(ctx context.Context) h.Node { return course(ctx, page) },
 			about,
 		)
 		return stack(ctx, items...)

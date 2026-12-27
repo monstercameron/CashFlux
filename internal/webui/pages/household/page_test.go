@@ -394,3 +394,17 @@ func (p *pinStub) ClearPIN(_ context.Context, _, present string) error {
 	}
 	return nil
 }
+
+func TestPersonMoneyTotalsUseStyledClientSideLinks(t *testing.T) {
+	s := open(t, page.Example(), "/household?open=priya")
+	s.WaitFor("person drawer", has(s, "Spent last month"))
+	links := s.QueryAll(`[role="dialog"] a[href^="/transactions?member=priya&flow="]`)
+	if len(links) == 0 {
+		t.Fatal("expected spent/income links in person drawer")
+	}
+	for _, a := range links {
+		if cls, ok := a.Attr("class"); !ok || strings.TrimSpace(cls) == "" {
+			t.Errorf("money total link %q is missing design link styling class", a.Text())
+		}
+	}
+}

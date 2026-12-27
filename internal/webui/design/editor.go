@@ -180,6 +180,15 @@ var formErrStyle = ds.Lazy{Build: func() css.Sheet {
 	return css.Style(css.Decls("margin: 0 0 var(--fw-space-sm); padding: var(--fw-space-sm) var(--fw-space-md); border-inline-start: var(--fw-border-width-strong) solid var(--fw-signal); border-radius: var(--fw-radius-sm); background: var(--fw-surface-alt); color: var(--fw-fg); font-size: var(--fw-text-sm)"))
 }}
 
+// editorRules keep "Fields to fix" error-summary links at least 24px tall (WCAG 2.5.8).
+func editorRules() []css.GlobalRule {
+	return []css.GlobalRule{
+		css.Global(css.LayerWhen, `form [role="alert"] button[type="button"]`,
+			css.Decls("display: inline-flex; align-items: center; min-block-size: max(1.5rem, 24px); min-inline-size: max(1.5rem, 24px); padding-block: 0.125rem"),
+			css.Media(ds.Coarse, css.Decls("min-block-size: var(--fw-touch-target)"))),
+	}
+}
+
 func (e editor) submitHandler(ctx context.Context, command *Command, area *h.ElRef, fields []plainField, submitting *rx.Signal[bool], formErr *rx.Signal[string], undecidedText rx.Getter[string], done func(kernel.Receipt)) func(context.Context, turn) error {
 	return func(saving context.Context, _ turn) error {
 		submitting.Set(true)

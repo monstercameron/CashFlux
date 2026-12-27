@@ -113,8 +113,12 @@ func open(t *testing.T, api assistant.API, address string) *webuitest.Screen {
 	return webuitest.New(t).Open(t, "/assistant", address, page.Page(api), page.Copy)
 }
 
-func has(s *webuitest.Screen, text string) func() bool {
-	return func() bool { return strings.Contains(s.Text(), text) }
+// has reports whether the page shows all of these texts.
+func has(s *webuitest.Screen, texts ...string) func() bool {
+	return func() bool {
+		shown := s.Text()
+		return !slices.ContainsFunc(texts, func(text string) bool { return !strings.Contains(shown, text) })
+	}
 }
 
 func lacks(s *webuitest.Screen, text string) func() bool {
@@ -889,4 +893,18 @@ func TestFindingsFailureRetryAndUnmount(t *testing.T) {
 		close(api.gate)
 		s.Flush()
 	})
+}
+
+func TestInsightsShowsFindingsBeforeChart(t *testing.T) {
+	s := open(t, page.Example(), "/assistant?view=insights")
+	s.WaitFor("findings and chart", has(s, "Worth a look", "What changed"))
+	text := s.Text()
+	findingsPos := strings.Index(text, "Worth a look")
+	usualPos := strings.Index(text, "vs. your usual")
+	if usualPos < 0 {
+		usualPos = strings.Index(text, "What changed")
+	}
+	if findingsPos < 0 || usualPos < 0 || findingsPos > usualPos {
+		t.Fatalf("findings (pos %d) should appear before chart/shifts (pos %d)", findingsPos, usualPos)
+	}
 }

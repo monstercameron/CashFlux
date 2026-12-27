@@ -9,6 +9,7 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
@@ -106,9 +107,15 @@ func Period(ctx context.Context, rc *router.Context, o PeriodOpts) h.Node {
 		}
 		setWord(rc, o.key(), text)
 	}
-	width, write := periodNameStyle.Sheet(), Month
+	locale := i18n.Locale(ctx)
+	width, write := periodNameStyle.Sheet(), func(t *rx.Track, day time.Time) string {
+		if l := tongues[locale(t)]; l != nil {
+			return l.write(day, MonthFull)
+		}
+		return Month(day)
+	}
 	if o.Years {
-		width, write = yearNameStyle.Sheet(), func(day time.Time) string { return strconv.Itoa(day.Year()) }
+		width, write = yearNameStyle.Sheet(), func(_ *rx.Track, day time.Time) string { return strconv.Itoa(day.Year()) }
 	}
 	label := "web.period." + o.key()
 	key := func(combo string, by int) h.Item {
@@ -126,7 +133,7 @@ func Period(ctx context.Context, rc *router.Context, o PeriodOpts) h.Node {
 	}
 	return h.Div(periodStyle.Sheet(), h.Role("group"), kit.Msg(label).Attr(ctx, "aria-label"), key("[", -1), key("]", 1),
 		arrow("period-before", iconBefore, label+".before", -1),
-		h.Span(width, h.Aria("live", "polite"), h.Text(func(t *rx.Track) string { return write(days(t).From) })),
+		h.Span(width, h.Aria("live", "polite"), h.Text(func(t *rx.Track) string { return write(t, days(t).From) })),
 		arrow("period-after", iconClosed, label+".after", 1),
 	)
 }

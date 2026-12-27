@@ -46,12 +46,43 @@ func (p *page) account(ctx context.Context) h.Node {
 				return h.P(ds.Prose, h.Text(func(t *rx.Track) string { return written(ctx, p.standingOf(ctx, now(t))) }))
 			},
 			func(ctx context.Context) h.Node { return p.accountBar(ctx, can, now) },
-			section("course", func(*rx.Track) bool { return true }, func(ctx context.Context) h.Node { return p.course(ctx, now) }),
+			func(ctx context.Context) h.Node { return p.accountAlerts(ctx, can, now) },
 			section("soon", func(t *rx.Track) bool { return len(now(t).Soon) > 0 }, func(ctx context.Context) h.Node { return p.soon(ctx, now) }),
+			section("course", func(*rx.Track) bool { return true }, func(ctx context.Context) h.Node { return p.course(ctx, now) }),
 			section("aside", func(t *rx.Track) bool { return len(now(t).Aside) > 0 }, func(ctx context.Context) h.Node { return p.aside(ctx, now) }),
 			section("details", func(*rx.Track) bool { return true }, func(ctx context.Context) h.Node { return p.particulars(ctx, now) }),
 			section("files", func(t *rx.Track) bool { return len(now(t).Documents) > 0 }, func(ctx context.Context) h.Node { return p.documents(ctx, can, now) }),
 		}})
+	})
+}
+
+// accountAlerts surfaces urgent account concerns (over-limit, overdrawn, running short, etc.) at
+// the top of the drawer, before the balance trend chart.
+func (p *page) accountAlerts(ctx context.Context, can buttons, now rx.Getter[accounts.Details]) h.Node {
+	return h.If(func(t *rx.Track) bool { return len(now(t).Concerns) > 0 }, func(ctx context.Context) h.Node {
+		return design.OpeningPart(ctx, func(t *rx.Track) *design.Opening {
+			d := now(t)
+			if len(d.Concerns) == 0 {
+				return nil
+			}
+			out := &design.Opening{}
+			r := rights{today: p.today(), edit: can.edit, transfer: can.transfer}
+			for _, concern := range d.Concerns {
+				if concern.Kind == accounts.NoRate && !can.edit {
+					continue
+				}
+				item := attention(ctx, concern, r, p.inPlace)
+				item.ID = "drawer-" + item.ID
+				if item.Action.ID != "" {
+					item.Action.ID = "drawer-" + item.Action.ID
+				}
+				out.Attention = append(out.Attention, item)
+			}
+			if len(out.Attention) == 0 {
+				return nil
+			}
+			return out
+		})
 	})
 }
 

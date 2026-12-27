@@ -181,3 +181,21 @@ func TestRecordDrawerCrossLinksAndQuickActions(t *testing.T) {
 	s.User.Click(menus[0])
 	s.WaitFor("menu items", has(s, "Split with the household", "Make this a bill"))
 }
+
+func TestRecurringTransactionDoesNotOfferMakeBill(t *testing.T) {
+	f := examples()
+	f.record = func(d *transactions.Details) {
+		d.Source, d.ImportID = transactions.SourceRecurring, ""
+	}
+	s := open(t, f, "/transactions?open=foods")
+	s.WaitFor("recurring source", has(s, "Booked by a bill"))
+	menus := s.QueryAll(`[role="dialog"] button[aria-haspopup="menu"]`)
+	if len(menus) == 0 {
+		t.Fatal("no drawer menu button")
+	}
+	s.User.Click(menus[0])
+	s.WaitFor("menu items", has(s, "Split with the household"))
+	if strings.Contains(s.Text(), "Make this a bill") {
+		t.Error("transaction booked by a bill must not offer Make this a bill")
+	}
+}

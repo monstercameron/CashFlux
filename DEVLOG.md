@@ -1,3 +1,12 @@
+## 2026-12-26 — Round 6 Passes A and B: finished after a hand-over
+
+The passes stopped before their tests had compiled: nine test packages did not build. Reviewing them before the commit found and fixed:
+
+- Reports kept the last loaded lists and chart for any address, so the figures of one month could stand under the heading of another. They now stand in only while a newer version of the same address loads (`TestAnotherMonthNeverShowsTheFiguresOfTheLastOne`).
+- 28 Spanish to-do texts were outside the `kernel` object of `es.kernel.json`, where nothing reads them.
+- The Spanish names of the first categories were in the kernel as well as in the texts. Only the texts have them now.
+- `design/messages.go` had lost its comments to stay under 600 lines. They are back, and the way back of the focus is in `messagefocus.go`.
+
 ## 2026-12-26 — Round 6 Pass C: debts read once
 
 `accounts.details` and Home each read the debts of the household twice, once for themselves and once for what is due. `dues.ReadFromDebts` and `saving.ReadShared` take what was read already. Parity tests compare both ways on the same records.

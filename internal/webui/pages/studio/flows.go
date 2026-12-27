@@ -19,12 +19,12 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// flowView is a ready workflow with what it would do now, then the household's own, then what they
-// did.
+// flowView shows the household's own workflows first, then ready-made workflow presets, then what
+// they did.
 func (p *page) flowView(ctx context.Context) h.Node {
 	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapLG, Items: []func(context.Context) h.Node{
-		func(context.Context) h.Node { return h.If(p.canEdit, p.readyFlows) },
 		p.flowList,
+		func(context.Context) h.Node { return h.If(p.canEdit, p.readyFlows) },
 		p.whatTheyDid,
 	}})
 }

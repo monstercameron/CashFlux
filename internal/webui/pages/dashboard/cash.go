@@ -22,10 +22,15 @@ import (
 
 // cash draws how the answer comes about: the cash of the month up to today and how it goes down from
 // there bill by bill, and beside it the same as a sum. It is there when an account holds cash.
-// What needs somebody now stands under the sum, where a wide window has room, and else below both.
+// On a wide screen what needs somebody now stands under the sum; on a phone urgent items and late
+// payments come first, above the sum and chart.
 func (p *home) cash(context.Context) h.Node {
 	return h.IfElse(design.Field(p.data, func(s sheet) bool { return s.Cash != nil }), func(ctx context.Context) h.Node {
-		return design.Beside(ctx, p.cashPicture, func(ctx context.Context) h.Node { return h.Fragment(p.sum(ctx), p.needsNow(ctx)) })
+		return h.IfElse(p.phone, func(ctx context.Context) h.Node {
+			return design.Stacked(ctx, p.needsNow, p.latePayments, p.sum, p.cashPicture)
+		}, func(ctx context.Context) h.Node {
+			return design.Beside(ctx, p.cashPicture, func(ctx context.Context) h.Node { return h.Fragment(p.sum(ctx), p.needsNow(ctx)) })
+		})
 	}, p.needsNow)
 }
 

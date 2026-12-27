@@ -172,3 +172,15 @@ func TestChooseForAnEventThatIsGone(t *testing.T) {
 	s := open(t, app, api, "/events?choose=nothing")
 	s.WaitFor("the explanation", has(s, "This no longer exists"))
 }
+
+func TestAlreadyPartOfItAppearsBeforeSuggestions(t *testing.T) {
+	app, api := nursery(t)
+	s := open(t, app, api, "/events?choose=room")
+	s.WaitFor("groups shown", has(s, "Already part of it", "Also paid on its days"))
+	text := s.QueryAll(`[role="dialog"]`)[0].Text()
+	takenPos := strings.Index(text, "Already part of it")
+	daysPos := strings.Index(text, "Also paid on its days")
+	if takenPos < 0 || daysPos < 0 || takenPos > daysPos {
+		t.Fatalf("Already part of it (pos %d) should appear before On its days suggestions (pos %d)", takenPos, daysPos)
+	}
+}

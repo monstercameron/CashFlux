@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/device"
 	words "github.com/monstercameron/CashFlux/internal/i18n"
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
@@ -145,9 +146,9 @@ func said(t *testing.T) []string {
 			}
 		}
 	}
-	// Those of the kernel, routines, studio figures/labels, workflows figures, pricecreep and wfpreset
-	// are put together from parts in some places.
-	prefixes := []string{"kernel.", "routines.", "studio.figure.", "studio.below.", "studio.column.", "studio.notice.", "workflows.figure.", "pricecreep.", "wfpreset."}
+	// Those of the kernel, routines, studio figures/labels, workflows figures, pricecreep, wfpreset
+	// and ready-made to-do lists are put together from parts in some places.
+	prefixes := []string{"kernel.", "routines.", "studio.figure.", "studio.below.", "studio.column.", "studio.notice.", "workflows.figure.", "pricecreep.", "wfpreset.", "todo.tmpl"}
 	for _, key := range english.MissingKeys("") {
 		for _, p := range prefixes {
 			if strings.HasPrefix(key, p) {
@@ -263,5 +264,28 @@ func TestSpanishNoDoubledArticles(t *testing.T) {
 	}
 	if got := texts.Messages["web.assistant.send.serviceFallback"]; strings.HasPrefix(strings.ToLower(got), "el ") {
 		t.Errorf("web.assistant.send.serviceFallback = %q would produce %q after 'a'", got, "a "+got)
+	}
+}
+
+func TestEveryCurrencyIsTranslated(t *testing.T) {
+	english := written(t)
+	codes := currency.Codes()
+	for _, code := range codes {
+		key := "web.settings.currency." + code
+		if english.Messages[key] == "" {
+			t.Errorf("en missing %s", key)
+		}
+	}
+	for _, tag := range language.Tags() {
+		texts, err := language.Read(tag)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, code := range codes {
+			key := "web.settings.currency." + code
+			if texts.Messages[key] == "" {
+				t.Errorf("%s missing %s", tag, key)
+			}
+		}
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -25,8 +26,17 @@ func (f *filters) drawer(ctx context.Context, _ string, close func()) h.Node {
 	if f.Views != nil {
 		items = append(items, f.views(ctx))
 	}
+	fallback := i18n.BindT(ctx, "web.picture.stop.done")
+	doneLabel := func(t *rx.Track) string {
+		if f.Matches != nil {
+			if text := f.Matches(t); text != "" {
+				return text
+			}
+		}
+		return fallback(t)
+	}
 	return h.Div(append(items, Button(ctx, kit.ButtonOpts{
-		Common: kit.Common{ID: "filters-done"}, Label: kit.Fn(f.Matches), Block: true, OnClick: close,
+		Common: kit.Common{ID: "filters-done"}, Label: kit.Fn(doneLabel), Block: true, OnClick: close,
 	}))...)
 }
 

@@ -52,7 +52,9 @@ func (g *guide) regularForm(ctx context.Context, step setup.Step) h.Node {
 		initial.AccountID = form.accounts[0].AccountID
 	}
 	return ask(ctx, g, asked[regularDraft]{
-		step: step, initial: initial, fields: form.fields,
+		step: step, initial: initial, fields: func(m *validate.TypedForm[regularDraft]) []widgets.FormField[regularDraft] {
+			return form.fields(ctx, m)
+		},
 		save: func(ctx context.Context, d regularDraft) (kernel.Receipt, error) {
 			draft := recurring.Draft{ID: id, Name: d.Name, NextDue: d.Next, AccountID: d.AccountID}
 			if d.Amount != nil {
@@ -80,7 +82,7 @@ type regularQuestions struct {
 	page     setup.Page
 }
 
-func (q regularQuestions) fields(m *validate.TypedForm[regularDraft]) []widgets.FormField[regularDraft] {
+func (q regularQuestions) fields(ctx context.Context, m *validate.TypedForm[regularDraft]) []widgets.FormField[regularDraft] {
 	dayField := widgets.Field{Name: "nextDue", Label: kit.Msg(q.copy + ".day"), Required: true}
 	if q.copy == "web.setup.bills" && !q.page.Today.IsZero() {
 		today := q.page.Today.Format(time.DateOnly)
@@ -102,7 +104,7 @@ func (q regularQuestions) fields(m *validate.TypedForm[regularDraft]) []widgets.
 			func(d regularDraft) string { return d.Every }, func(d *regularDraft, v string) { d.Every = v }, q.rhythms),
 	}
 	if !q.page.CurrencyFixed {
-		return append(out, currencyField(m, q.page, func(d *regularDraft) *string { return &d.Currency }))
+		return append(out, currencyField(ctx, m, q.page, func(d *regularDraft) *string { return &d.Currency }))
 	}
 	if len(q.accounts) < 2 {
 		return out

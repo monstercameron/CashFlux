@@ -63,3 +63,18 @@ func TestSpareButtonsUseQuietVariant(t *testing.T) {
 		}
 	}
 }
+
+func TestAccountDrawerShowsOverLimitAndLateBillBeforeChart(t *testing.T) {
+	card := sapphire()
+	card.OpeningBalance = usd(-12_000_00)
+	card.CreditLimit = usd(10_000_00)
+	app, api := household(t, checking(), card)
+	s := open(t, app, api, "/accounts?open=sapphire")
+	s.WaitFor("over limit and chart", has(s, "over its limit of $10,000", "Balance over time"))
+	drawer := s.QueryAll(`[role="dialog"]`)[0].Text()
+	alertPos := strings.Index(drawer, "over its limit of $10,000")
+	chartPos := strings.Index(drawer, "Balance over time")
+	if alertPos < 0 || chartPos < 0 || alertPos > chartPos {
+		t.Fatalf("over-limit alert (pos %d) should appear before Balance over time chart (pos %d)", alertPos, chartPos)
+	}
+}

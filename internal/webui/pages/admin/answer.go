@@ -7,7 +7,6 @@ import (
 	"errors"
 	"sync/atomic"
 
-	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -59,7 +58,7 @@ func (p *page) opening(ctx context.Context, t *rx.Track) *design.Opening {
 	if now.trouble != nil {
 		return p.trouble(ctx, now, now.asked < p.round.Get(t))
 	}
-	return &design.Opening{Answer: answer(now.Overview), Links: append(console(now.Overview), p.asks("again", "web.admin.again", now.asked < p.round.Get(t)))}
+	return &design.Opening{Answer: answer(now.Overview), Links: []widgets.Action{p.asks("again", "web.admin.again", now.asked < p.round.Get(t))}}
 }
 
 // asks is a button that asks the server again, and says so while there is no answer.
@@ -81,18 +80,8 @@ func (p *page) trouble(ctx context.Context, now checked, asking bool) *design.Op
 	}}}
 	if now.Access == admin.Granted {
 		out.Answer = append(out.Answer, design.Say("web.admin.trouble.since", design.Word("time", design.Moment(ctx, now.Checked, now.Today))))
-		out.Links = console(now.Overview)
 	}
 	return out
-}
-
-// console is the way to where things are changed. It opens beside the app, which stays as it is.
-func console(now admin.Overview) []widgets.Action {
-	if now.ConsoleURL == "" {
-		return nil
-	}
-	return []widgets.Action{{ID: "console", Label: kit.Msg("web.admin.console"), Href: now.ConsoleURL,
-		Attrs: []h.Item{h.Attr("target", "_blank"), h.Attr("rel", "noopener")}}}
 }
 
 // answer is one sentence, and the rest as notes under it.

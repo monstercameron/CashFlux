@@ -231,7 +231,7 @@ func TestRound3DesignCSSRules(t *testing.T) {
 	}
 
 	dockCSS := strings.ReplaceAll(css.RenderGlobalCSS(dockRules()), " ", "")
-	if !strings.Contains(dockCSS, `[data-dock]:is(button,a){min-inline-size:0;max-inline-size:100%;box-sizing:border-box;white-space:normal;overflow-wrap:break-word;word-break:normal;text-align:center`) {
+	if !strings.Contains(dockCSS, `[data-dock]:is(button,a){min-inline-size:0;max-inline-size:100%;box-sizing:border-box;white-space:normal;overflow-wrap:normal;word-break:normal;text-align:center`) {
 		t.Errorf("dockRules missing safe wrapping rule in:\n%s", dockCSS)
 	}
 	if !strings.Contains(dockCSS, `position:static;inset-block-end:auto`) {

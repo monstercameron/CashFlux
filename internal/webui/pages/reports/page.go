@@ -56,8 +56,10 @@ type report struct {
 	shown *rx.Signal[int]
 	// moved says that the person went to another picture of the flow.
 	moved bool
-	// lastReasons keeps the last loaded reasons section so Show by / order controls stay mounted on reload.
-	lastReasons reports.Page
+	// lastReasons and lastChart are the sections loaded last. They stay in place while a newer version of
+	// the same address loads, so that the focus and what is open are not lost. For another address only
+	// the ways to list are kept: its figures must never stand under the heading of this one.
+	lastReasons, lastChart loadedSection
 	// change saves and forgets views. remember keeps the time shown for the next visit.
 	change, remember *design.Command
 }
@@ -182,47 +184,51 @@ func (r *report) sectionReady(data *design.Data[loadedSection], t *rx.Track) (re
 	return sec.page, true
 }
 
-// merged overlays deferred sections onto the summary only when they come from the exact same
-// dataset version and address filters.
+// section returns a section for the address that is open. While a newer version of it loads, that is the
+// one loaded last. last keeps it.
+func (r *report) section(data *design.Data[loadedSection], last *loadedSection, t *rx.Track) (reports.Page, bool) {
+	ask := r.asked(t)
+	if part, ok := r.sectionReady(data, t); ok {
+		*last = loadedSection{ask: ask, page: part, ok: true}
+		return part, true
+	}
+	if last.ok && last.ask == ask {
+		return last.page, true
+	}
+	return reports.Page{}, false
+}
+
+// merged lays the sections that are loaded over the summary.
 func (r *report) merged(t *rx.Track) reports.Page {
 	base, _ := r.data.Get(t)
-	if part, ok := r.sectionReady(r.reasonsData, t); ok {
+	if part, ok := r.section(r.reasonsData, &r.lastReasons, t); ok {
 		base.Went, base.Came, base.Findings = part.Went, part.Came, part.Findings
 	}
-	if part, ok := r.sectionReady(r.chartData, t); ok {
+	if part, ok := r.section(r.chartData, &r.lastChart, t); ok {
 		base.Steps, base.StepKind, base.KeptIn, base.Finished, base.Rhythm = part.Steps, part.StepKind, part.KeptIn, part.Finished, part.Rhythm
 	}
 	return base
 }
 
 func (r *report) reasonsReady(t *rx.Track) bool {
-	_, ok := r.sectionReady(r.reasonsData, t)
+	_, ok := r.section(r.reasonsData, &r.lastReasons, t)
 	return ok
 }
 
-func (r *report) reasonsLoaded(t *rx.Track) bool {
-	if r.reasonsReady(t) {
-		return true
-	}
-	return r.lastReasons.Version != 0
-}
+// reasonsLoaded keeps the reasons and their controls in place once they were there, also while those of
+// another address load. The lists in them wait for reasonsReady.
+func (r *report) reasonsLoaded(t *rx.Track) bool { return r.reasonsReady(t) || r.lastReasons.ok }
 
 func (r *report) reasonsPage(t *rx.Track) reports.Page {
-	if part, ok := r.sectionReady(r.reasonsData, t); ok {
-		r.lastReasons = part
-		return r.merged(t)
+	out := r.merged(t)
+	if !r.reasonsReady(t) && r.lastReasons.ok {
+		out.Ways, out.Before = r.lastReasons.page.Ways, r.lastReasons.page.Before
 	}
-	if r.lastReasons.Version != 0 {
-		out := r.merged(t)
-		out.Ways = r.lastReasons.Ways
-		out.Before = r.lastReasons.Before
-		return out
-	}
-	return r.merged(t)
+	return out
 }
 
 func (r *report) chartReady(t *rx.Track) bool {
-	_, ok := r.sectionReady(r.chartData, t)
+	_, ok := r.section(r.chartData, &r.lastChart, t)
 	return ok
 }
 

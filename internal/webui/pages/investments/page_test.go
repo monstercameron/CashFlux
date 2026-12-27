@@ -224,8 +224,8 @@ func TestHowTheyDid(t *testing.T) {
 	}
 }
 
-// On a phone the time shown is a list, the filter is in the menu of the page, and what the money is in
-// comes before the list of holdings.
+// On a phone the time shown is a list, the filter is in the menu of the page, and holdings come
+// right after portfolio value (before allocation mix and lower-priority panels).
 func TestOnAPhone(t *testing.T) {
 	window := observers.NewMocks()
 	window.SetMediaQuery(ds.BelowMD, true)
@@ -240,13 +240,19 @@ func TestOnAPhone(t *testing.T) {
 	if len(s.QueryAll("select#show")) > 0 {
 		t.Error("the filter takes a line of its own")
 	}
-	if text := s.Text(); strings.Index(text, "What the money is in") > strings.Index(text, "What you hold$") {
-		t.Error("what the money is in comes after the list")
+	if text := s.Text(); strings.Index(text, "What you hold") > strings.Index(text, "What the money is in") {
+		t.Error("holdings should appear before allocation mix")
 	}
 	s.User.Click(s.QueryAll("header button[aria-haspopup=menu]")[0])
 	press(s, `[role="menuitem"]`, "Choose what to show")
 	s.Press("menuitemradio", "Brokerage")
 	sees(t, s, "Brokerage: worth $")
+}
+
+func TestSetTargetsLinkTargetsInvestmentsRoute(t *testing.T) {
+	s := at(t, "/investments")
+	sees(t, s, "What the money is in")
+	linksTo(t, s, "Set targets", "/investments?open=targets")
 }
 
 // A loss of the time shown beside a gain since each purchase says that the two count from different days.

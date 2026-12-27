@@ -70,7 +70,7 @@ func (g *guide) answer(ctx context.Context, t *rx.Track, page setup.Page, step s
 			return g.accountsKnown(ctx, t, page, books.Opening)
 		}
 		if !known && page.CurrencyFixed {
-			ask = append(ask, design.Say("web.setup.currency.fixed", design.Word("currency", currencyName(page.Currency))))
+			ask = append(ask, design.Say("web.setup.currency.fixed", design.Word("currency", currencyName(ctx, page.Currency))))
 		}
 		return g.withoutLoss(ask)
 	case setup.Categories:

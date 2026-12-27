@@ -47,6 +47,7 @@ func (p *page) close() {
 
 // say shows a message, with a way back when there is one.
 func (p *page) say(text, back kit.Text, goBack func()) {
+	p.app.Toasts.Dismiss("failed")
 	p.app.Toasts.Show(widgets.Toast{
 		ID: "outcome", Tone: widgets.ToneSuccess, Text: text, Duration: messageFor, ActionLabel: back, OnAction: goBack,
 	})

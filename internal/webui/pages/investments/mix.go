@@ -41,7 +41,7 @@ func (p *page) mix(ctx context.Context, data rx.Getter[sheet], canEdit bool) h.N
 	title := kit.Msg("web.investments.mix")
 	var actions []widgets.Action
 	if canEdit {
-		actions = []widgets.Action{{ID: "aims", Href: openAddress(targetsWord), Variant: kit.Ghost, Label: kit.Fn(func(t *rx.Track) string {
+		actions = []widgets.Action{{ID: "aims", Href: "/investments" + openAddress(targetsWord), Variant: kit.Ghost, Label: kit.Fn(func(t *rx.Track) string {
 			if data(t).Mix.HasTargets {
 				return i18n.T(ctx, "web.investments.targets")
 			}
