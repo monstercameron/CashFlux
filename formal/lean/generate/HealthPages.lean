@@ -57,6 +57,7 @@ private def fixed : List String := [
   row 300000 200000 [has (-100)], row 300000 200000 [has (-100), ⟨.cash, 0, false, 0, 0, true⟩],
   row 300000 200000 [has 100, ⟨.cash, 9999, true, 0, 0, false⟩, ⟨.locked, 5000, true, 0, 0, true⟩, ⟨.invested, 7000, true, 0, 0, true⟩],
   row 300000 200000 [has 100, ⟨.cash, 0, false, 0, 0, true⟩],
+  row 300000 200000 [has (-100), ⟨.cash, 0, false, 0, 0, false⟩],          -- left out, so its currency does not matter
   row 300000 200000 [has 1, loan (-500000) 108000],                        -- 36% to the cent
   row 300000 200000 [has 1, loan (-500000) 108001],                        -- a cent more reads 37%
   row 300000 200000 [has 1, loan (-500000) 107900],                        -- 35.97% reads 35%
