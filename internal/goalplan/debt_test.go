@@ -55,6 +55,26 @@ func TestPayingOffMatchesTheProvedModel(t *testing.T) {
 	}
 }
 
+// debt-goal-later.tsv has a debt whose rate changes twice: what a goal asks for each month (debtAskBy_least)
+// and the month in which it is reached (debtMonthsBy_some).
+func TestLaterRatesOfADebtMatchTheProvedModel(t *testing.T) {
+	for _, line := range lines(t, "debt-goal-later.tsv") {
+		n := numbers(t, line...)
+		apr, later := float64(n[2])/100, []DebtRate{{Month: int(n[3]), APR: float64(n[4]) / 100}, {Month: int(n[5]), APR: float64(n[6]) / 100}}
+		rate, err := DebtMonthlyRate(apr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ask, err := LeastDebt(n[0], n[1], n[7], rate, later...); err != nil || ask != n[8] {
+			t.Fatalf("%v: it asks for %d, %v", line, ask, err)
+		}
+		balances, reached, err := Path(Saver{Target: n[1], DebtBalance: n[0], First: n[9], Monthly: n[9], DebtAPR: apr, DebtLater: later})
+		if err != nil || reached != (n[10] > 0) || reached && int64(len(balances)) != n[10] {
+			t.Fatalf("%v: reached %v after %d months, %v", line, reached, len(balances), err)
+		}
+	}
+}
+
 func owing(amount money.Money) domain.Account {
 	return domain.Account{ID: "car", Name: "Marcus's car loan", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: amount.Currency,
 		LiabilitySign: domain.LiabilityNegativeOwed, OpeningBalance: money.New(-amount.Amount, amount.Currency)}
@@ -64,7 +84,7 @@ func pay(id string, day time.Time, amount money.Money) domain.Transaction {
 	return domain.Transaction{ID: id, AccountID: "car", Date: day, Amount: amount}
 }
 
-func payoff(target money.Money, created time.Time) domain.Goal {
+func payingOff(target money.Money, created time.Time) domain.Goal {
 	return domain.Goal{ID: "goal", Name: "Pay off Marcus's car loan", AccountID: "car", TargetAmount: target, CurrentAmount: usd(777), CreatedAt: created}
 }
 
@@ -103,7 +123,7 @@ func TestAGoalHasWhatWasPaidOff(t *testing.T) {
 		"nobody knows when":          {38_000, 38_000, time.Time{}, []domain.Transaction{first, second}, 20_000, []domain.GoalContribution{entry("a", feb1, 10_000), entry("b", mar1, 10_000)}},
 		"nor when it is only a part": {15_000, 38_000, time.Time{}, []domain.Transaction{first}, 777, nil},
 	} {
-		got := withDebt(t, payoff(usd(c.target), c.created), owing(usd(c.owes)), c.paid...)
+		got := withDebt(t, payingOff(usd(c.target), c.created), owing(usd(c.owes)), c.paid...)
 		if got.CurrentAmount != usd(c.has) || !reflect.DeepEqual(got.Contributions, c.entries) {
 			t.Errorf("%s: %v with %+v, want %d with %+v", name, got.CurrentAmount, got.Contributions, c.has, c.entries)
 		}
@@ -112,7 +132,7 @@ func TestAGoalHasWhatWasPaidOff(t *testing.T) {
 
 // An old amount, an old entry and a growth are no payments.
 func TestOnlyPaymentsCountForADebt(t *testing.T) {
-	goal := payoff(usd(38_000), date(2026, time.January, 10))
+	goal := payingOff(usd(38_000), date(2026, time.January, 10))
 	goal.Contributions = []domain.GoalContribution{{ID: "x", AccountID: "savings", Amount: usd(9000), At: date(2026, time.March, 2)}}
 	goal.ExpectedReturnBips, goal.TargetDate = 700, date(2026, time.April, 30)
 	got := withDebt(t, goal, owing(usd(38_000)), pay("a", date(2026, time.February, 1), usd(8000)))
@@ -134,11 +154,11 @@ func TestADebtInAnotherCurrency(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := of(t, withDebt(t, payoff(all, jan10), owing(eur(40_000)), pay("a", feb1, eur(10_000))), date(2026, time.March, 18))
+	got := of(t, withDebt(t, payingOff(all, jan10), owing(eur(40_000)), pay("a", feb1, eur(10_000))), date(2026, time.March, 18))
 	if got.ToGo != want {
 		t.Errorf("%v is missing, want %v", got.ToGo, want)
 	}
-	yen := withDebt(t, payoff(usd(38_000), jan10), owing(money.New(500_000, "XTS")))
+	yen := withDebt(t, payingOff(usd(38_000), jan10), owing(money.New(500_000, "XTS")))
 	if got := of(t, yen, date(2026, time.March, 18)); !reflect.DeepEqual(got.Missing, []string{"XTS"}) || got.Needs.IsPositive() {
 		t.Errorf("without a rate: %+v", got)
 	}
@@ -148,7 +168,7 @@ func TestWhichGoalsPayOffADebt(t *testing.T) {
 	debt := owing(usd(100))
 	savings := domain.Account{ID: "savings", Class: domain.ClassAsset}
 	accounts := []domain.Account{savings, debt}
-	goal := payoff(usd(100), time.Time{})
+	goal := payingOff(usd(100), time.Time{})
 	if got, ok := DebtOf(goal, accounts); !ok || got.ID != "car" {
 		t.Errorf("%+v, %v", got, ok)
 	}
@@ -181,7 +201,7 @@ func TestDebtsOfRandomHouseholds(t *testing.T) {
 	today, part := date(2026, time.March, 18), 0
 	for range 3000 {
 		debt := owing(usd(random.Int64N(50_000)))
-		goal := payoff(usd(random.Int64N(60_000)+1), time.Time{})
+		goal := payingOff(usd(random.Int64N(60_000)+1), time.Time{})
 		if random.IntN(4) > 0 {
 			goal.CreatedAt = date(2025, time.June, 1).AddDate(0, 0, random.IntN(300))
 		}

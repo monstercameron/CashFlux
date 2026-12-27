@@ -59,9 +59,9 @@ func (h Household) Saving(owed Owed) ([]goalplan.Goal, error) {
 		}
 		g.DebtID = debt.ID
 		g.DebtBalance = money.New(max(debtInGoal.Amount, 0), g.TargetAmount.Currency)
-		if apr, known := debt.RateAPROn(h.Today); known && apr > 0 {
-			g.DebtAPR = apr
-			if err := applyDebtMonthly(g, h.Today); err != nil {
+		if now, later, known := goalplan.DebtRates(debt, h.Today); known && (now.APR > 0 || len(later) > 0) {
+			g.DebtAPR, g.DebtLater = now.APR, later
+			if err := applyDebtMonthly(g, debt, h.Today); err != nil {
 				return nil, fmt.Errorf("safespend: monthly payment for debt %s: %w", debt.ID, err)
 			}
 		}
@@ -150,7 +150,7 @@ func noRate(err error) bool {
 // applyDebtMonthly recomputes a target-dated debt payoff goal's monthly requirement using the
 // exact debt-step binary search (goalplan.LeastDebt) over the full remaining debt balance so that
 // what the goal asks for and the finish month in goalplan.Paths agree to the minor unit.
-func applyDebtMonthly(g *goalplan.Goal, today time.Time) error {
+func applyDebtMonthly(g *goalplan.Goal, debt domain.Account, today time.Time) error {
 	if g.TargetDate.IsZero() {
 		return nil
 	}
@@ -179,12 +179,18 @@ func applyDebtMonthly(g *goalplan.Goal, today time.Time) error {
 	if missing <= 0 {
 		return nil
 	}
-	rate, err := goalplan.DebtMonthlyRate(g.DebtAPR)
+	apr, later := g.DebtAPR, g.DebtLater
+	if g.Paused {
+		// The months are counted from the one in which the pause ends.
+		now, after, _ := goalplan.DebtRates(debt, from)
+		apr, later = now.APR, after
+	}
+	rate, err := goalplan.DebtMonthlyRate(apr)
 	if err != nil {
 		return err
 	}
 	months := goalplan.MonthsLeft(from, g.TargetDate)
-	level, err := goalplan.LeastDebt(debtStart, missing, months, rate)
+	level, err := goalplan.LeastDebt(debtStart, missing, months, rate, later...)
 	if err != nil {
 		return err
 	}

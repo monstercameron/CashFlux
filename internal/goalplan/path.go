@@ -5,9 +5,14 @@ package goalplan
 import (
 	"fmt"
 	"math"
+	"slices"
+	"time"
 
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goalinterest"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/payoff"
 )
 
 // Saver is a goal that gets an amount every month. Amounts are minor units of its currency.
@@ -34,6 +39,8 @@ type Saver struct {
 	// each month after the first charges a twelfth of it on the remaining debt balance, matching
 	// payoff.Amortize.
 	DebtAPR float64
+	// DebtLater are the rates that take over from DebtAPR.
+	DebtLater []DebtRate
 	// DebtBalance is the total remaining principal on the linked debt at the start of the path, in
 	// minor units of the saver's currency. When positive and greater than Target-Have (a partial
 	// payoff goal), monthly debt interest is charged on the full remaining debt rather than only on
@@ -140,13 +147,55 @@ func DebtMonthlyRate(aprPercent float64) (money.Rate, error) {
 	return rate, nil
 }
 
+// DebtRate is a yearly rate of a debt in percent that holds from a month on, counted from the first month of
+// a path, which is 0 and bears no interest.
+type DebtRate struct {
+	Month int
+	APR   float64 // float: the rate as the account stores it, read as a decimal number
+}
+
+// DebtRates returns the rate of a debt in a month, and those that begin in the months after it. A month is
+// charged the rate of the day on which the debt is paid in it, as its schedule is.
+func DebtRates(debt domain.Account, month time.Time) (now DebtRate, later []DebtRate, known bool) {
+	first := dateutil.CalendarDayUTC(month)
+	day := debt.DueDayOfMonth
+	if day <= 0 {
+		day = first.Day()
+	}
+	first = dateutil.MonthStart(first)
+	apr, known := debt.RateAPROn(month)
+	now = DebtRate{APR: apr}
+	if !known {
+		return now, nil, false
+	}
+	var from []time.Time
+	for _, change := range debt.RateHistory {
+		if on := dateutil.CalendarDayUTC(change.From); on.After(dateutil.CalendarDayUTC(month)) {
+			from = append(from, on)
+		}
+	}
+	slices.SortFunc(from, time.Time.Compare)
+	for _, on := range from {
+		after := max(1, (on.Year()-first.Year())*12+int(on.Month()-first.Month()))
+		if payoff.PaymentDate(first, day, after).Before(on) {
+			after++
+		}
+		if next, _ := debt.RateAPROn(payoff.PaymentDate(first, day, after)); next != apr {
+			apr = next
+			later = append(later, DebtRate{Month: after, APR: next})
+		}
+	}
+	return now, later, true
+}
+
 // LeastDebt returns the least monthly payment that reduces a debt of balance owed by missing (to
 // owed - missing) within months payments, matching Path to the minor unit. The first payment is
 // made now, and each of the remaining months-1 months charges debtRate on the full remaining debt
-// balance (rounded half away from zero) before that month's payment.
+// balance (rounded half away from zero) before that month's payment. later are the rates that take over from
+// debtRate, by month.
 // formal/lean/CashFlux/DebtGoal.lean proves that LeastDebt reaches the target in time and that no
 // smaller payment does.
-func LeastDebt(owed, missing, months int64, debtRate money.Rate) (int64, error) {
+func LeastDebt(owed, missing, months int64, debtRate money.Rate, later ...DebtRate) (int64, error) {
 	if missing <= 0 {
 		return 0, nil
 	}
@@ -154,8 +203,12 @@ func LeastDebt(owed, missing, months int64, debtRate money.Rate) (int64, error) 
 		return 0, goalinterest.ErrInvalid
 	}
 	flat, err := money.CeilDiv(missing, months)
-	if err != nil || debtRate.Sign() == 0 || months == 1 {
+	if err != nil || debtRate.Sign() == 0 && len(later) == 0 || months == 1 {
 		return flat, err
+	}
+	rates, err := debtRatesFrom(debtRate, later)
+	if err != nil {
+		return 0, err
 	}
 	owed = max(owed, missing)
 	floor := owed - missing
@@ -165,11 +218,13 @@ func LeastDebt(owed, missing, months int64, debtRate money.Rate) (int64, error) 
 			return true
 		}
 		for month := int64(1); month < months; month++ {
-			interest, err := debtRate.Of(bal, money.RoundHalfAwayFromZero)
-			if err != nil || interest >= each {
+			interest, err := rates.in(int(month)).Of(bal, money.RoundHalfAwayFromZero)
+			if err != nil || interest >= each && rates.settled(int(month)) {
 				return false
 			}
-			bal -= each - interest
+			if bal, err = money.Add(bal, interest-each); err != nil {
+				return false
+			}
 			if bal <= floor {
 				return true
 			}
@@ -237,8 +292,9 @@ func Paths(savers []Saver, left *Left) ([][]int64, error) {
 }
 
 type pathState struct {
-	savers    []Saver
-	debtRates []money.Rate
+	savers []Saver
+	// debtRates are nil for a saver that pays off no debt, or one that never bears interest.
+	debtRates []debtRates
 	paths     [][]int64
 	have      []int64
 	owed      []int64
@@ -258,14 +314,14 @@ type pathState struct {
 type sharing struct{ values, given, gets []int64 }
 
 func newPathState(savers []Saver) (*pathState, error) {
-	debtRates, err := debtRatesOf(savers)
+	rates, err := debtRatesOf(savers)
 	if err != nil {
 		return nil, err
 	}
 	n := len(savers)
 	st := &pathState{
 		savers:    savers,
-		debtRates: debtRates,
+		debtRates: rates,
 		paths:     make([][]int64, n),
 		have:      make([]int64, n),
 		owed:      make([]int64, n),
@@ -281,7 +337,7 @@ func newPathState(savers []Saver) (*pathState, error) {
 			return nil, goalinterest.ErrInvalid
 		}
 		st.have[i] = s.Have
-		if debtRates[i].Sign() > 0 {
+		if rates[i] != nil {
 			lacks0, err := money.Sub(s.Target, s.Have)
 			if err != nil {
 				return nil, err
@@ -331,7 +387,7 @@ func (st *pathState) prepare(month int) (wants []int64, moves bool, err error) {
 			moves = moves || moved
 		}
 		var lacks int64
-		if st.debtRates[i].Sign() > 0 {
+		if st.debtRates[i] != nil {
 			if st.have[i] < s.Target {
 				lacks = max(st.owed[i]-st.debtFloor[i], 0)
 			}
@@ -344,7 +400,7 @@ func (st *pathState) prepare(month int) (wants []int64, moves bool, err error) {
 		}
 		brought := s.comes(month, lacks)
 		st.have[i] += brought // never above the target
-		if st.debtRates[i].Sign() > 0 {
+		if st.debtRates[i] != nil {
 			st.owed[i] = max(st.owed[i]-brought, 0)
 		}
 		moves = moves || brought > 0
@@ -360,12 +416,12 @@ func (st *pathState) prepare(month int) (wants []int64, moves bool, err error) {
 
 func (st *pathState) step(i, month int) (moved, ok bool, err error) {
 	s := st.savers[i]
-	if st.debtRates[i].Sign() > 0 {
-		interest, intErr := st.debtRates[i].Of(st.owed[i], money.RoundHalfAwayFromZero)
+	if st.debtRates[i] != nil {
+		interest, intErr := st.debtRates[i].in(month).Of(st.owed[i], money.RoundHalfAwayFromZero)
 		if intErr != nil {
 			return false, false, nil
 		}
-		if len(s.With) == 0 && month >= s.Wait {
+		if len(s.With) == 0 && month >= s.Wait && st.debtRates[i].settled(month) {
 			if cap, capErr := money.Add(s.Bills, s.Monthly); capErr == nil && interest >= cap {
 				return false, false, nil
 			}
@@ -407,7 +463,7 @@ func (st *pathState) apply(gets []int64) (bool, error) {
 		}
 		st.have[i] += min(got, max(s.Target-st.have[i], 0))
 		moves = moves || got > 0
-		if st.debtRates[i].Sign() > 0 {
+		if st.debtRates[i] != nil {
 			st.owed[i] = max(st.owed[i]-gets[i]-got, 0)
 			st.paths[i] = append(st.paths[i], max(st.have[i], 0))
 		} else {
@@ -422,19 +478,59 @@ func (st *pathState) apply(gets []int64) (bool, error) {
 	return moves, nil
 }
 
-// debtRatesOf converts each saver's DebtAPR into a monthly rate matching payoff.Amortize.
-func debtRatesOf(savers []Saver) ([]money.Rate, error) {
-	rates := make([]money.Rate, len(savers))
+// debtRates are the monthly rates of a debt, each from its month on, in order. The first is that of month 0.
+type debtRates []struct {
+	month int
+	rate  money.Rate
+}
+
+// in is the rate of a month.
+func (r debtRates) in(month int) money.Rate {
+	out := r[0].rate
+	for _, step := range r[1:] {
+		if step.month <= month {
+			out = step.rate
+		}
+	}
+	return out
+}
+
+// settled reports whether the rate changes no more after a month.
+func (r debtRates) settled(month int) bool { return r[len(r)-1].month <= month }
+
+// debtRatesFrom puts the rates that begin later after the one of now.
+func debtRatesFrom(now money.Rate, later []DebtRate) (debtRates, error) {
+	out := make(debtRates, 1, 1+len(later))
+	out[0].rate = now
+	for _, step := range later {
+		rate, err := DebtMonthlyRate(step.APR)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, struct {
+			month int
+			rate  money.Rate
+		}{step.Month, rate})
+	}
+	return out, nil
+}
+
+// debtRatesOf converts the rates of each saver's debt into monthly ones, matching payoff.Amortize.
+func debtRatesOf(savers []Saver) ([]debtRates, error) {
+	out := make([]debtRates, len(savers))
 	for i, s := range savers {
-		if s.DebtAPR <= 0 {
+		if s.DebtAPR <= 0 && len(s.DebtLater) == 0 {
 			continue
 		}
-		var err error
-		if rates[i], err = DebtMonthlyRate(s.DebtAPR); err != nil {
+		now, err := DebtMonthlyRate(s.DebtAPR)
+		if err != nil {
+			return nil, err
+		}
+		if out[i], err = debtRatesFrom(now, s.DebtLater); err != nil {
 			return nil, err
 		}
 	}
-	return rates, nil
+	return out, nil
 }
 
 // withSum converts and adds what earlier savers for the same debt want or get, in s's currency.

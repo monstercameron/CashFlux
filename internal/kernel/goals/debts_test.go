@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/payoff"
 )
 
 func loan(id, name string, owed int64) domain.Account {
@@ -461,5 +462,39 @@ func TestDebtGoalAndDebtPageNameSamePayoffMonth(t *testing.T) {
 		if !out.Finish.Equal(tc.want) {
 			t.Errorf("+$%d: Goals finish = %s, want %s (matching Debt)", tc.extra/100, out.Finish.Format("Jan 2006"), tc.want.Format("Jan 2006"))
 		}
+	}
+}
+
+// A new rate that is saved and begins later counts from its day, for a goal as on Loans and Debt: the goal
+// ends in the month of the schedule, and what a goal with a day asks for is enough for that day.
+func TestADebtGoalCountsWithARateThatBeginsLater(t *testing.T) {
+	apr := 4.0
+	home := loan("home", "Home loan", 20000000)
+	home.InterestRateAPR, home.DueDayOfMonth, home.MinPayment = &apr, 10, usd(120000)
+	home = home.WithRateChange(6.5, on(2026, 7, 1))
+	goal := wish("payoff", time.Time{})
+	goal.AccountID, goal.CreatedAt, goal.TargetAmount = "home", on(2025, 1, 10), usd(20120000)
+	f := kerneltest.New(t)
+	f.Clock.Set(on(2026, 3, 20))
+	kerneltest.Seed(t, f, kernel.Accounts,
+		domain.Account{ID: "checking", Name: "Checking", Type: domain.TypeChecking, Currency: "USD", OpeningBalance: usd(500000)}, home)
+	kerneltest.Seed(t, f, kernel.Goals, goal)
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "pay", AccountID: "home", Date: on(2026, 3, 10), Amount: usd(120000)})
+	schedule, err := payoff.Amortize(payoff.Loan{Balance: 19880000, APRPercent: 4, Payment: 120000, First: on(2026, 4, 10), DueDay: 10,
+		Later: []payoff.RateStep{{Payment: 4, APRPercent: 6.5}}})
+	ok(t, err)
+	last := schedule.Rows[len(schedule.Rows)-1].Date
+	got, err := New(f.Kernel).Goal(t.Context(), "payoff")
+	ok(t, err)
+	if want := on(last.Year(), last.Month(), 1); !got.Finish.Equal(want) || last.Year() < 2058 {
+		t.Errorf("the goal ends %s, the loan %s", got.Finish.Format("Jan 2006"), last.Format("Jan 2006"))
+	}
+
+	goal.TargetDate = on(2031, 3, 1)
+	kerneltest.Seed(t, f, kernel.Goals, goal)
+	got, err = New(f.Kernel).Goal(t.Context(), "payoff")
+	ok(t, err)
+	if got.Finish.After(on(2031, 3, 1)) || got.Finish.Before(on(2031, 1, 1)) {
+		t.Errorf("it asks for %v a month and ends %s", got.Monthly, got.Finish.Format("Jan 2006"))
 	}
 }
