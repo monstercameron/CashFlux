@@ -133,9 +133,32 @@ func Page(ctx context.Context, o PageOpts) h.Node {
 	arrive(ctx)
 	trackPageScroll()
 	title := o.Title.Getter(ctx)
-	items := []h.Item{pageStyle.Sheet(), h.Data("page", "")}
+	rt := Use(ctx)
+	pageHold := &h.ElRef{}
+	items := []h.Item{
+		pageStyle.Sheet(), h.Data("page", ""),
+		h.Div(keyHoldStyle.Sheet(), h.Ref(pageHold), h.TabIndex(-1), h.Data("key-hold", ""), h.Aria("hidden", "true")),
+		h.OnDocument("keydown", func(e h.Event) { rt.keys.onKeyDown(ctx, e) }, h.Capture()),
+		h.OnDocument("pointerdown", func(h.Event) { rt.keys.disarm() }, h.Capture()),
+	}
 	for _, key := range slices.Sorted(maps.Keys(o.Keys)) {
-		items = append(items, SingleKeyShortcut(ctx, key, func(h.Event) { o.Keys[key]() }, h.SkipEditable()))
+		key := key
+		fn := o.Keys[key]
+		items = append(items, SingleKeyShortcut(ctx, key, func(h.Event) {
+			rc := router.From(ctx)
+			var before string
+			if key == KeyAdd && rc != nil {
+				loc := rc.Location(rx.Untracked())
+				before = loc.Path + "?" + loc.RawQuery
+			}
+			fn()
+			if key == KeyAdd && rc != nil {
+				loc := rc.Location(rx.Untracked())
+				if loc.Path+"?"+loc.RawQuery != before {
+					rt.keys.arm(ctx, pageHold)
+				}
+			}
+		}, h.SkipEditable()))
 	}
 	if o.Topics != nil {
 		topics := newTopics(ctx, *o.Topics, title)

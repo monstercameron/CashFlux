@@ -6,6 +6,8 @@ import (
 	"context"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/anim"
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -75,8 +77,14 @@ func DrawerNarrow(ctx context.Context) rx.Getter[bool] {
 }
 
 // drawerHold tracks saves and commands running inside an open drawer, so Escape, Cancel, or
-// clicking outside does not ask about unsaved changes or abort an in-flight save.
-type drawerHold struct{ active sync.Map }
+// clicking outside does not ask about unsaved changes or abort an in-flight save. It also notifies
+// startInForm when an inner design.Load finishes mounting form fields.
+type drawerHold struct {
+	active     sync.Map
+	onLoaded   sync.Map
+	waitHolder atomic.Bool
+	holder     *h.ElRef
+}
 
 func (h *drawerHold) busy() bool {
 	if h == nil {
@@ -88,6 +96,16 @@ func (h *drawerHold) busy() bool {
 		return !busy
 	})
 	return busy
+}
+
+func (h *drawerHold) notifyLoaded() {
+	if h == nil {
+		return
+	}
+	h.onLoaded.Range(func(_, fn any) bool {
+		fn.(func())()
+		return true
+	})
 }
 
 func holdDrawerClose(ctx context.Context, busy rx.Getter[bool]) {
@@ -105,8 +123,10 @@ func Drawer(ctx context.Context, o DrawerOpts) h.Node {
 	if o.id == "" {
 		o.id = recordID
 	}
-	hold := &drawerHold{}
+	holder := &h.ElRef{}
+	hold := &drawerHold{holder: holder}
 	narrow := observers.MatchMedia(ctx, ds.BelowMD)
+	rt := Use(ctx)
 	open := rx.New(false)
 	shown := rx.New("") // stays while the drawer slides out
 	anchor := &h.ElRef{}
@@ -117,20 +137,36 @@ func Drawer(ctx context.Context, o DrawerOpts) h.Node {
 			key = ""
 		}
 		if key != "" {
+			if !open.Peek() {
+				if !deferRecordBody(o.id, key) {
+					if rt.keys.takeCancelled() {
+						rx.After(ctx, 0, o.Close)
+						return
+					}
+					rt.keys.armIfIdle(ctx, anchor)
+				} else {
+					rt.keys.disarm()
+				}
+			}
 			shown.Set(key)
 		} else if open.Peek() {
 			closedKey := shown.Peek()
+			rt.keys.disarm()
 			leaving()
 			rx.After(ctx, 0, func() { restoreDrawerFocus(anchor, closedKey) })
 		}
 		open.Set(key != "")
 	})
 	return h.Fragment(
-		h.Span(h.Attr("hidden", ""), h.Ref(anchor)),
+		h.Span(h.Attr("hidden", ""), h.Ref(anchor),
+			h.OnDocument("keydown", func(e h.Event) { rt.keys.onKeyDown(ctx, e) }, h.Capture()),
+			h.OnDocument("pointerdown", func(h.Event) { rt.keys.disarm() }, h.Capture()),
+		),
 		widgets.Drawer(ctx, widgets.DrawerOpts{
 			Edge: widgets.EdgeEnd, NarrowEdge: widgets.EdgeBottom, Height: widgets.SheetHeightTall,
 			SurfaceOpts: widgets.SurfaceOpts{
 				Common: kit.Common{ID: o.id}, Open: open, Width: widgets.WidthLg, Dismissible: true, CloseOnOutside: true,
+				InitialFocus: holder,
 				BeforeClose: func(widgets.CloseReason) bool {
 					if hold.busy() {
 						return false
@@ -140,17 +176,52 @@ func Drawer(ctx context.Context, o DrawerOpts) h.Node {
 				},
 				Title: kit.Fn(func(t *rx.Track) string { return o.Title(shown.Get(t)).Getter(ctx)(t) }),
 				Body: func(ctx context.Context) h.Node {
-					bodyReady := rx.New(false)
-					stopgap.AfterFirstPaint(ctx, func() { bodyReady.Set(true) })
-					return h.If(bodyReady.Get, func(ctx context.Context) h.Node {
-						return h.Key(shown.Get, func(ctx context.Context, key string) h.Node {
-							bodyCtx := context.WithValue(context.WithValue(ctx, drawerHoldKey{}, hold), drawerNarrowKey{}, narrow)
-							return h.Div(startInForm(bodyCtx), o.Body(bodyCtx, key, o.Close))
-						})
-					})
+					return drawerBody(ctx, o, rt, shown, hold, holder, narrow)
 				},
 			},
 		}),
+	)
+}
+
+func drawerBody(ctx context.Context, o DrawerOpts, rt *Runtime, shown *rx.Signal[string], hold *drawerHold, holder *h.ElRef, narrow rx.Getter[bool]) h.Node {
+	isRecord := deferRecordBody(o.id, shown.Peek())
+	hold.waitHolder.Store(!isRecord)
+	bodyReady := rx.New(!isRecord)
+	if isRecord {
+		stopgap.AfterFirstPaint(ctx, func() { bodyReady.Set(true) })
+	}
+	content := h.If(bodyReady.Get, func(ctx context.Context) h.Node {
+		return h.Key(shown.Get, func(ctx context.Context, key string) h.Node {
+			bodyCtx := context.WithValue(context.WithValue(ctx, drawerHoldKey{}, hold), drawerNarrowKey{}, narrow)
+			return h.Div(startInForm(bodyCtx), o.Body(bodyCtx, key, o.Close))
+		})
+	})
+	if isRecord {
+		return content
+	}
+	forward := func() {
+		if !holder.IsConnected() {
+			return
+		}
+		hold.waitHolder.Store(false)
+		if holder.Find("[data-record]") != nil {
+			rt.keys.disarm()
+			return
+		}
+		if holder.Find("input, select, textarea") == nil && holder.Find(`[aria-busy="true"]`) != nil {
+			return
+		}
+		if field := firstField(holder); field != nil && field.IsConnected() {
+			rt.keys.deliver(field)
+		}
+	}
+	return h.Div(
+		drawerHoldStyle.Sheet(),
+		h.Ref(holder),
+		h.TabIndex(-1),
+		h.Data("drawer-hold", ""),
+		h.OnFocus(func(h.Event) { forward() }),
+		content,
 	)
 }
 
@@ -239,10 +310,58 @@ func StartInForm(ctx context.Context) h.Item { return startInForm(ctx) }
 
 func startInForm(ctx context.Context) h.Item {
 	return h.OnMount(func(_ context.Context, body *h.ElRef) {
-		rx.After(ctx, 0, func() {
-			if body.Find("[data-record]") == nil {
-				firstField(body).Focus()
+		rt, hasRT := rx.Use(ctx, runtimeKey)
+		var keys *keyHold
+		if hasRT {
+			keys = rt.keys
+		}
+		hold, _ := ctx.Value(drawerHoldKey{}).(*drawerHold)
+		var focusedOnce bool
+		var focusMu sync.Mutex
+		focus := func(fromLoad, fallback bool) {
+			if !body.IsConnected() {
 				return
+			}
+			focusMu.Lock()
+			if fromLoad && focusedOnce {
+				focusMu.Unlock()
+				return
+			}
+			focusMu.Unlock()
+			if body.Find("[data-record]") == nil {
+				// If a form is still loading its fields via design.Load, keep focus on the neutral
+				// holder and keep buffering typed keys until the loaded sheet mounts.
+				if body.Find("input, select, textarea") == nil && body.Find(`[aria-busy="true"]`) != nil {
+					return
+				}
+				// On initial open of a form drawer, let the dialog's FocusTrap land on the neutral
+				// holder first (which forwards synchronously in OnFocus) so FocusTrap never steals
+				// focus back from the first field after keyHold is disarmed.
+				if !fromLoad && !fallback && hold != nil && hold.waitHolder.Load() && hold.holder != nil && !hasFocus(hold.holder) {
+					return
+				}
+				field := firstField(body)
+				if field == nil || !field.IsConnected() {
+					return
+				}
+				if hold != nil {
+					hold.waitHolder.Store(false)
+				}
+				focusMu.Lock()
+				focusedOnce = true
+				focusMu.Unlock()
+				if keys != nil {
+					keys.deliver(field)
+				} else {
+					field.Focus()
+				}
+				return
+			}
+			focusMu.Lock()
+			focusedOnce = true
+			focusMu.Unlock()
+			if keys != nil {
+				keys.disarm()
 			}
 			// A swapped read-only record view (e.g. closing an in-drawer edit/remove/rename view)
 			// must not leave focus stranded on body while the drawer stays open.
@@ -250,6 +369,17 @@ func startInForm(ctx context.Context) h.Item {
 				if drawer := body.Closest(`[role="dialog"]`); drawer != nil && drawer.IsConnected() {
 					focusDrawerFallback(drawer, func() bool { return focusLost(root) })
 				}
+			}
+		}
+		if hold != nil {
+			token := new(byte)
+			hold.onLoaded.Store(token, func() { rx.After(ctx, 0, func() { focus(true, false) }) })
+			rx.OnCleanup(ctx, func() { hold.onLoaded.Delete(token) })
+		}
+		rx.After(ctx, 0, func() { focus(false, false) })
+		rx.After(ctx, 300*time.Millisecond, func() {
+			if hold != nil && hold.waitHolder.Load() {
+				focus(false, true)
 			}
 		})
 	})

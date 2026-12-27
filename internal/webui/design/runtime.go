@@ -41,6 +41,8 @@ type Runtime struct {
 	motions *motions
 	// singleKey controls whether single-key shortcuts (n, /, g, ?, [, ]) are active for this browser.
 	singleKey *storage.StoredSignal[bool]
+	// keys buffers typing and keeps Space/Enter neutral while a new form drawer loads.
+	keys *keyHold
 	// Visit runs a command that records a visit, one window at a time. When nil, pages do not record
 	// visits on mount.
 	Visit func(ctx context.Context, do func(context.Context) (kernel.Receipt, error)) (kernel.Receipt, error)
@@ -56,6 +58,7 @@ func Provide(ctx context.Context, r *Runtime) context.Context {
 	r.refresh = newRefresh(ctx, r.Commits)
 	r.Toasts, r.dock, r.bar, r.barEnd, r.bottom = newToaster(ctx), rx.New(0.0), rx.New(0.0), rx.New(0.0), rx.New(0.0)
 	r.singleKey = storage.LocalSignal(ctx, "cashflux.singleKeys", true)
+	r.keys = &keyHold{}
 	ctx, r.motions = withMotions(rx.Provide(ctx, runtimeKey, r))
 	r.app = ctx
 	return ctx

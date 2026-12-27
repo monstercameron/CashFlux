@@ -225,6 +225,7 @@ func (l loadView) state(t *rx.Track) loadState {
 }
 
 func (l loadView) draw(ctx context.Context) h.Node {
+	hold, _ := ctx.Value(drawerHoldKey{}).(*drawerHold)
 	problem := func(ctx context.Context) h.Node { return loadFailed(ctx, l.err(rx.Untracked()), l.again) }
 	return h.Key(l.state, func(ctx context.Context, s loadState) h.Node {
 		switch s {
@@ -233,6 +234,9 @@ func (l loadView) draw(ctx context.Context) h.Node {
 		case empty:
 			return EmptyState(ctx, *l.none)
 		case ready:
+			if hold != nil {
+				rx.AfterCommit(ctx, hold.notifyLoaded)
+			}
 			return h.Fragment(h.If(func(t *rx.Track) bool { return l.err(t) != nil }, problem), l.view(ctx))
 		}
 		return widgets.Skeleton(ctx, widgets.SkeletonOpts{Lines: max(l.lines, 1)})
