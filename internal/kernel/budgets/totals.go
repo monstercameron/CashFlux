@@ -16,9 +16,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
 	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -270,7 +270,7 @@ func (p picture) savings(r kernel.Reader, page *Page) error {
 	if err != nil {
 		return err
 	}
-	goalParts, goalsMissing, err := p.goalNeeds(allGoals, page.Savings)
+	goalParts, goalsMissing, err := p.goalNeeds(r, page.Savings)
 	if err != nil {
 		return err
 	}
@@ -353,9 +353,10 @@ func (p picture) sinkingFundNeeds(allGoals []domain.Goal) (funds []money.Money, 
 	return funds, missing, nil
 }
 
-// goalNeeds returns what active financial goals ask for each month beyond what linked savings
-// accounts and saving budgets already set aside for them.
-func (p picture) goalNeeds(allGoals []domain.Goal, savings []SavingsAccount) (asks []money.Money, missing []string, err error) {
+// goalNeeds returns what active financial goals still ask for this month beyond what linked
+// savings accounts and saving budgets already set aside for them, using the same saving.Read
+// goal calculation as Home, Goals, and Allocate.
+func (p picture) goalNeeds(r kernel.Reader, savings []SavingsAccount) (asks []money.Money, missing []string, err error) {
 	covered := make(map[string]int64)
 	addCovered := func(goalID string, amt money.Money) error {
 		if goalID == "" || !amt.IsPositive() {
@@ -387,11 +388,11 @@ func (p picture) goalNeeds(allGoals []domain.Goal, savings []SavingsAccount) (as
 			}
 		}
 	}
-	planned, err := goalplan.All(allGoals, p.rates, dateutil.CalendarDayUTC(p.now))
+	book, err := saving.Read(r, p.now)
 	if err != nil {
 		return nil, nil, err
 	}
-	for _, g := range planned {
+	for _, g := range book.Goals {
 		if !g.Active() {
 			continue
 		}
@@ -402,12 +403,12 @@ func (p picture) goalNeeds(allGoals []domain.Goal, savings []SavingsAccount) (as
 			missing = append(missing, g.Missing...)
 			continue
 		}
-		if g.Part == nil || !g.Part.IsPositive() {
+		if !g.Needs.IsPositive() {
 			continue
 		}
-		inBase, err := p.rates.Convert(*g.Part, p.base)
+		inBase, err := p.rates.Convert(g.Needs, p.base)
 		if isRateErr(err) {
-			missing = append(missing, g.Part.Currency)
+			missing = append(missing, g.Needs.Currency)
 			continue
 		}
 		if err != nil {
