@@ -107,7 +107,7 @@ func (p *page) need(ctx context.Context, trouble studio.Trouble, canEdit bool) d
 			out.ActionLabel = kit.Msg("web.studio.for", i18n.Str("act", i18n.T(ctx, "web.studio.delete")), i18n.Str("name", trouble.Title))
 		}
 	case trouble.Kind == studio.NoRate:
-		out.Action = widgets.Action{ID: "rate-" + trouble.ID, Label: kit.Msg("web.studio.act.rate"), Href: "/settings?view=currency"}
+		out.Action = widgets.Action{ID: "rate-" + trouble.ID, Label: kit.Msg("web.studio.act.rate"), Href: "/settings?view=currencies"}
 		out.ActionLabel = kit.Msg("web.studio.for", i18n.Str("act", i18n.T(ctx, "web.studio.act.rate")), i18n.Str("name", trouble.Title))
 	case !canEdit:
 		out.Action = widgets.Action{ID: "look-" + trouble.ID, Label: kit.Msg("web.studio.act.look"), Href: mend(trouble)}

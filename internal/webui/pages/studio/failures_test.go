@@ -104,3 +104,17 @@ func TestMissingTileLeavesCanvasNotBusy(t *testing.T) {
 		t.Fatalf("missing tile left %d busy element(s) on the page", len(busy))
 	}
 }
+
+func TestMissingRateButtonOpensCurrenciesSettings(t *testing.T) {
+	s := open(t, page.Example(), "/studio")
+	s.WaitFor("missing rate action", has(s, "Trip money needs an exchange rate for CHF."))
+	if links := s.QueryAll(`a[href="/settings?view=currencies"]`); len(links) != 1 {
+		var hrefs []string
+		for _, a := range s.QueryAll("a[href]") {
+			if href, ok := a.Attr("href"); ok && strings.Contains(href, "/settings") {
+				hrefs = append(hrefs, href)
+			}
+		}
+		t.Fatalf("expected 1 link to /settings?view=currencies, got %d (settings hrefs: %v)", len(links), hrefs)
+	}
+}
