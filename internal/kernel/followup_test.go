@@ -76,3 +76,61 @@ func TestObserversCannotWriteOnUndoRedoOrWhole(t *testing.T) {
 		t.Fatalf("AfterEdit fired on Undo/Redo/Whole: %v", afterEditSeen[beforeSeen:])
 	}
 }
+
+// TestUndoAndRedoOfNoHistoryCommandMarkReverses verifies that undoing and redoing a command that
+// writes only view/KV state (no audit_log entry) still sets Reverses=true so MayFollowUp is false,
+// AfterEdit skips it, and observers cannot write follow-ups.
+func TestUndoAndRedoOfNoHistoryCommandMarkReverses(t *testing.T) {
+	ctx := t.Context()
+	var k *kernel.Kernel
+	var seen []kernel.Receipt
+	var writeErrs []error
+
+	obs := observerFunc(func(obsCtx context.Context, r kernel.Receipt) {
+		if r.Command == "test.side-effect" {
+			return
+		}
+		seen = append(seen, r)
+		if r.Reverses {
+			_, err := k.Do(context.WithoutCancel(obsCtx), put("test.side-effect", category("rogue", "Rogue")))
+			writeErrs = append(writeErrs, err)
+		}
+	})
+	f := kerneltest.New(t, func(c *kernel.Config) { c.Observers = []kernel.Observer{obs} })
+	k = f.Kernel
+
+	rec, err := k.Do(ctx, kernel.Command{
+		Name: "test.view-only", Needs: kernel.EditOwn,
+		Plan: func(tx *kernel.Tx) error { return kernel.SetValue(tx, kernel.Values, "cashflux:board", `{"tiles":[]}`) },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.EntryID != "" || rec.Reverses {
+		t.Fatalf("expected no-history forward receipt, got %+v", rec)
+	}
+
+	undoRec, err := k.Undo(ctx, rec)
+	if err != nil {
+		t.Fatalf("Undo: %v", err)
+	}
+	if !undoRec.Reverses || undoRec.MayFollowUp() {
+		t.Fatalf("Undo receipt of no-history command should set Reverses=true and MayFollowUp=false: %+v", undoRec)
+	}
+
+	redoRec, err := k.Undo(ctx, undoRec)
+	if err != nil {
+		t.Fatalf("Redo: %v", err)
+	}
+	if !redoRec.Reverses || redoRec.MayFollowUp() {
+		t.Fatalf("Redo receipt of no-history command should set Reverses=true and MayFollowUp=false: %+v", redoRec)
+	}
+	if len(writeErrs) != 2 {
+		t.Fatalf("expected 2 blocked observer writes (Undo, Redo), got %d: %v", len(writeErrs), writeErrs)
+	}
+	for i, err := range writeErrs {
+		if !errors.Is(err, kernel.ErrForbidden) {
+			t.Errorf("writeErrs[%d] = %v, want ErrForbidden", i, err)
+		}
+	}
+}

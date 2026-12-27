@@ -269,8 +269,13 @@ func (k *Kernel) attempt(ctx context.Context, cmd Command, draft entryDraft, act
 		return Receipt{}, err
 	}
 	cmd.Needs = stricter(cmd.Needs, tx.needs)
-	receipt := Receipt{Command: cmd.Name, At: now, Changes: tx.changes(), Notices: tx.notices, needs: cmd.Needs, Final: cmd.Final, Whole: cmd.Whole,
-		takesBack: len(cmd.undoes) > 0 && !cmd.putsBack}
+	reversing := tx.reversing || len(cmd.undoes) > 0
+	receipt := Receipt{
+		Command: cmd.Name, At: now, Changes: tx.changes(), Notices: tx.notices,
+		needs: cmd.Needs, Final: cmd.Final, Whole: cmd.Whole,
+		Reverses:  reversing,
+		takesBack: reversing && !cmd.putsBack,
+	}
 	if !receipt.Changed() {
 		return receipt, nil
 	}
@@ -289,7 +294,6 @@ func (k *Kernel) attempt(ctx context.Context, cmd Command, draft entryDraft, act
 			return Receipt{}, fmt.Errorf("kernel: encode the history: %w", err)
 		}
 		receipt.EntryID, receipt.OnlyNow = entry.ID, entry.Dropped
-		receipt.Reverses = len(cmd.undoes) > 0
 		stored = append(slices.Clip(stored), Change{Table: historyTable, ID: entry.ID, After: raw})
 	}
 	next, err := k.storage.Commit(ctx, view.base, stored)
