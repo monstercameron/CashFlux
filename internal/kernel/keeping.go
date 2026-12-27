@@ -117,10 +117,34 @@ func (tx *Tx) Refuse(found ...Breach) error {
 			return err
 		}
 		if !restored {
-			return fmt.Errorf("%w: %w", ErrConflict, &InvalidError{Problems: []Problem{breach.Problem}})
+			return Breaks(breach.Problem)
 		}
 	}
 	return nil
+}
+
+// Breaks is the error of an invariant that a change would break: a Problem, and also an ErrConflict.
+func Breaks(problem Problem) error {
+	return fmt.Errorf("%w: %w", ErrConflict, &InvalidError{Problems: []Problem{problem}})
+}
+
+// Undoing reports whether the command is an Undo or a Redo, though not one that puts another household
+// in place. For a rule that Keep can't say, because it is about what a record was before.
+func (tx *Tx) Undoing() bool { return tx.reversing && !tx.whole }
+
+// Before returns the dataset as the command found it.
+func (tx *Tx) Before() Reader { return tx.view }
+
+// Writes reports whether the command changes, adds or removes a record.
+func (tx *Tx) Writes(ref RecordRef) bool {
+	s, ok := tx.byKey[recordKey{ref.Table, ref.ID}]
+	return ok && !sameRecord(s.before, s.after)
+}
+
+// Restores reports whether the command brings a record that is not there.
+func (tx *Tx) Restores(ref RecordRef) bool {
+	s, ok := tx.byKey[recordKey{ref.Table, ref.ID}]
+	return ok && s.before == nil && s.after != nil
 }
 
 // PutsBack reports whether the command is an Undo after which the records stand together as they did
@@ -129,37 +153,35 @@ func (tx *Tx) PutsBack(records ...RecordRef) (bool, error) {
 	if !tx.reversing {
 		return false, nil
 	}
-	since, err := tx.laterChanges()
-	if err != nil {
-		return false, err
-	}
-	return !slices.ContainsFunc(records, since.touches), nil
+	since, err := tx.Since()
+	return err == nil && !slices.ContainsFunc(records, since.Changed), err
 }
 
-// ChangedSince reports whether an Undo leaves later changes to records of a table as they are.
-func (tx *Tx) ChangedSince(table string) (bool, error) {
-	since, err := tx.laterChanges()
-	return since.unknown || len(since.records[table]) > 0, err
-}
-
-// later is what other changes did since the oldest one that an Undo takes back.
-type later struct {
-	records map[string]map[string]bool
+// Later is what other changes did since the oldest one that an Undo takes back, which leaves them.
+type Later struct {
+	records map[recordKey]bool
 	unknown bool // one of them does not say what it changed
 }
 
-func (l later) touches(ref RecordRef) bool { return l.unknown || l.records[ref.Table][ref.ID] }
+// Changed reports whether one of them wrote a record.
+func (l Later) Changed(ref RecordRef) bool {
+	return l.unknown || l.records[recordKey{ref.Table, ref.ID}]
+}
 
-// laterChanges reads the history. A change that was undone in the meantime counts as none.
-func (tx *Tx) laterChanges() (later, error) {
-	out := later{records: make(map[string]map[string]bool)}
+// Since reads the history for what an Undo leaves of what came later. A change that was undone in the
+// meantime counts as none. Without an Undo there is nothing.
+func (tx *Tx) Since() (Later, error) {
 	if !tx.reversing {
-		return out, nil
+		return Later{}, nil
+	}
+	if tx.later != nil {
+		return *tx.later, nil
 	}
 	entries, err := List(tx, History)
 	if err != nil {
-		return out, err
+		return Later{}, err
 	}
+	out := Later{records: make(map[recordKey]bool)}
 	oldest, ok := oldestOf(entries, tx.undoes)
 	if !ok {
 		return out, nil
@@ -176,12 +198,10 @@ func (tx *Tx) laterChanges() (later, error) {
 			if undone && touches(undo, key) || e.IsUndo() && undoesLater(trail, e, oldest, key) {
 				continue
 			}
-			if out.records[key.table] == nil {
-				out.records[key.table] = make(map[string]bool)
-			}
-			out.records[key.table][key.id] = true
+			out.records[key] = true
 		}
 	}
+	tx.later = &out
 	return out, nil
 }
 

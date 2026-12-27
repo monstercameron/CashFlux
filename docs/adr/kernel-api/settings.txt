@@ -371,7 +371,7 @@ KindAlertAbout
 SyncSyncState
 // Currency is the missing one for AboutMissingRate, the first by code when there are several.
 Currencystring
-// Count is the accounts not counted for that currency, the days since the last backup, or the
+// Count is the accounts not counted for that currency, or zero when only something else needs its rate, the days since the last backup, or the
 // rates that are old.
 Countint
 }

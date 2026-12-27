@@ -39,6 +39,7 @@ func (k *Kernel) Together(ctx context.Context, cmd Command, do func(ctx context.
 func (k *Kernel) TrimHistory(ctx context.Context) (Receipt, error)
 func (k *Kernel) Undo(ctx context.Context, receipt Receipt) (Receipt, error)
 func (ks Keyspace) Table() string
+func (l Later) Changed(ref RecordRef) bool
 func (p *Problems) Add(field, code string, args ...any)
 func (p *Problems) Err() error
 func (r Receipt) Changed() bool
@@ -50,16 +51,21 @@ func (t Total) Complete() bool
 func (t Touched) Any(tables ...string) bool
 func (t Touched) IDs(table string) []string
 func (tx *Tx) Actor() Actor
-func (tx *Tx) ChangedSince(table string) (bool, error)
+func (tx *Tx) Before() Reader
 func (tx *Tx) Context() context.Context
 func (tx *Tx) Notify(code string, args ...any)
 func (tx *Tx) Now() time.Time
 func (tx *Tx) PutsBack(records ...RecordRef) (bool, error)
 func (tx *Tx) Refuse(found ...Breach) error
+func (tx *Tx) Restores(ref RecordRef) bool
+func (tx *Tx) Since() (Later, error)
 func (tx *Tx) Today() time.Time
+func (tx *Tx) Undoing() bool
 func (tx *Tx) Version() Version
+func (tx *Tx) Writes(ref RecordRef) bool
 func AccessOf(entry auditlog.Entry, who Actor) Access
 func AfterEdit(observer Observer) Observer
+func Breaks(problem Problem) error
 func ByID[T any](r Reader, c Collection[T]) (map[string]T, error)
 func Cached[T any](r Reader, name, key string, deps []string, copyVal func(T) T, build func() (T, error)) (T, error)
 func CauseOf(ctx context.Context) (Cause, bool)
@@ -269,6 +275,10 @@ pending[]Receipt
 notifyingbool
 }
 type Keyspace struct{ table string }
+type Later struct {
+recordsmap[recordKey]bool
+unknownbool// one of them does not say what it changed
+}
 type NoRoomError struct {
 // Missing is how many more bytes are needed, or 0 when the device does not say.
 Missing int64
@@ -372,6 +382,7 @@ sealedbool// invariants are running: nothing more may be staged
 reversingbool// the command is an undo: reactions stay out of it
 wholebool// the command puts another household in place, or takes that back
 undoes[]string// the entries that an undo takes back
+later*Later// what Since found
 byKeymap[recordKey]*staged
 order[]*staged
 notices[]Notice

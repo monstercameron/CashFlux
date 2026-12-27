@@ -332,28 +332,19 @@ func (d Draft) checkCustom(r kernel.Reader, problems *kernel.Problems) error {
 // changeCurrency refuses a new currency or a new meaning for amounts that are already recorded, and
 // otherwise carries the balance history over to the new currency.
 func changeCurrency(tx *kernel.Tx, prior, next domain.Account) error {
-	turned := accountedit.SignChanged(prior, next)
-	switched := prior.Currency != next.Currency
-	taxTurned := (prior.Type == domain.TypeRetirement) != (next.Type == domain.TypeRetirement)
-	if !turned && !switched && !taxTurned {
+	switched, turned, taxTurned := turns(prior, next)
+	if !switched && !turned && !taxTurned {
 		return nil
 	}
 	recorded, err := holders(tx)
 	if err != nil {
 		return err
 	}
-	var problems kernel.Problems
-	if switched && recorded.Hold(next.ID) {
-		problems.Add(string(accountedit.FieldCurrency), ProblemCurrencyFixed)
+	if found := fixed(prior, next, recorded); len(found) > 0 {
+		return &kernel.InvalidError{Problems: found}
 	}
-	if turned && recorded.Booked(next.ID) {
-		problems.Add(string(accountedit.FieldType), ProblemKindFixed)
-	}
-	if taxTurned && recorded.HasSales(next.ID) {
-		problems.Add(string(accountedit.FieldType), ProblemTaxKindFixed)
-	}
-	if err := problems.Err(); err != nil || !switched {
-		return err
+	if !switched {
+		return nil
 	}
 	if err := kernel.ClearValue(tx, kernel.Values, reconcile.DraftKey(next.ID)); err != nil {
 		return err

@@ -78,6 +78,9 @@ const ProblemUnusable
 const RateChanged
 const RateUnchosen
 const RateWasWrong
+const RuleCurrency
+const RuleKind
+const RuleTaxKind
 const Spare
 const Unfinished
 const WillRunShort

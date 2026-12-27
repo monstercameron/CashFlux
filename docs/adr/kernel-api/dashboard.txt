@@ -312,16 +312,16 @@ Saved, Targetmoney.Money
 Percentint
 // Month is the target day, zero without one.
 Monthtime.Time
-// OnTrack means reached, or neither past its day nor behind. A goal that lacks an exchange rate
-// is Unknown and not on track.
-OnTrack, Reached, Unknownbool
+// OnTrack means reached, or neither past its day nor behind. A Paused goal is neither on track nor
+// behind, and one that lacks an exchange rate is Unknown.
+OnTrack, Reached, Unknown, Pausedbool
 }
 type Goals struct {
 Rows[]GoalRow
-// Total is how many goals there are, shown or not. Counted is how many could be worked out, and
-// OnTrack how many of those are on track. Unknown names the goals left out of Counted (for
-// example for lack of an exchange rate), and UnknownCurrencies lists their missing currencies.
-Total, Counted, OnTrackint
+// Total is how many goals there are, shown or not. Counted is how many are on track or behind, and
+// OnTrack how many of those are on track. Neither counts the Paused goals, nor the ones that Unknown
+// names, which cannot be worked out. UnknownCurrencies lists the currencies those lack.
+Total, Counted, OnTrack, Pausedint
 Unknown[]string
 UnknownCurrencies[]string
 }
@@ -403,11 +403,6 @@ Items[]OldChange
 // Missing lists the currencies left out for lack of an exchange rate.
 Missing[]string
 }
-type OldGoals struct {
-dashboardview.GoalFacts
-// Featured is the goal the tile shows, nil without goals.
-Featured*dashboardview.EvaluatedGoal
-}
 type OldMovement struct {
 From, Totime.Time
 Start, End, Changemoney.Money
@@ -451,7 +446,6 @@ Breakdown*Breakdown
 Budgets*Budgets
 CashFlow[]Flow
 Forecast*Forecast
-Goals*OldGoals
 Highlight*insights.Anomaly
 Recap*OldRecap
 Recent[]domain.Transaction

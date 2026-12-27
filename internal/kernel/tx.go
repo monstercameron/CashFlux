@@ -22,6 +22,7 @@ type Tx struct {
 	reversing bool     // the command is an undo: reactions stay out of it
 	whole     bool     // the command puts another household in place, or takes that back
 	undoes    []string // the entries that an undo takes back
+	later     *Later   // what Since found
 	byKey     map[recordKey]*staged
 	order     []*staged
 	notices   []Notice

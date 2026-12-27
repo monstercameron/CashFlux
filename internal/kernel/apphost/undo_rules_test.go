@@ -21,6 +21,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/kernel/categories"
 	"github.com/monstercameron/CashFlux/internal/kernel/household"
+	"github.com/monstercameron/CashFlux/internal/kernel/investments"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -90,6 +91,16 @@ func (u *undoing) account(id, name string, kind domain.AccountType, opening int6
 		d.Start = &accounts.Start{Amount: dollars(opening), Owed: kind.IsLiability()}
 	}
 	u.done(u.h.Accounts.Add(u.ctx, d))
+}
+
+func (u *undoing) editAccount(id string, change func(*accounts.Edit)) (kernel.Receipt, error) {
+	u.t.Helper()
+	f, err := u.h.Accounts.Form(u.ctx, id)
+	u.ok(err)
+	edit := accounts.Edit{Draft: f.Draft, Stamp: f.Stamp}
+	edit.Start = nil
+	change(&edit)
+	return u.h.Accounts.Edit(u.ctx, edit)
 }
 
 func (u *undoing) spend(id, categoryID string, minor int64) kernel.Receipt {
@@ -252,5 +263,73 @@ func TestUndoLeavesNoSpendingInAnIncomeCategory(t *testing.T) {
 				t.Errorf("nothing spends from it any more, and still %q", got)
 			}
 		})
+	}
+}
+
+// An account changed its currency, its kind or its taxes while nothing was recorded in it. What was recorded
+// since means something else when the change is undone.
+func TestUndoKeepsWhatTheRecordsOfAnAccountMean(t *testing.T) {
+	pay := func(currency string) func(*undoing) kernel.Receipt {
+		return func(u *undoing) kernel.Receipt {
+			amount := money.New(30_00, currency)
+			return u.done(u.h.Transactions.Add(u.ctx, transactions.Draft{ID: "t", AccountID: "x", CategoryID: "c-food", Payee: "Shop", Amount: &amount, Day: aprilDay(10)}))
+		}
+	}
+	for _, test := range []struct {
+		name, code string
+		was, is    accountedit.Details
+		record     func(*undoing) kernel.Receipt
+	}{
+		{"the currency", accounts.RuleCurrency, accountedit.Details{Type: domain.TypeChecking, Currency: "USD"}, accountedit.Details{Type: domain.TypeChecking, Currency: "EUR"}, pay("EUR")},
+		{"owned or owed", accounts.RuleKind, accountedit.Details{Type: domain.TypeChecking, Currency: "USD"}, accountedit.Details{Type: domain.TypeCreditCard, Currency: "USD"}, pay("USD")},
+		{"taxes", accounts.RuleTaxKind, accountedit.Details{Type: domain.TypeInvestment, Currency: "USD"}, accountedit.Details{Type: domain.TypeRetirement, Currency: "USD"}, func(u *undoing) kernel.Receipt {
+			form, err := u.h.Investments.Holding(u.ctx, "h")
+			u.ok(err)
+			return u.done(u.h.Investments.Sell(u.ctx, investments.Order{ID: "s", HoldingID: "h", Stamp: form.Stamp, Shares: 5_000_000, Received: dollars(1250_00), Pick: investments.OldestFirst, Day: aprilDay(15)}))
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			u := newUndoing(t)
+			set := func(to accountedit.Details) (kernel.Receipt, error) {
+				return u.editAccount("x", func(e *accounts.Edit) { e.Type, e.Currency = to.Type, to.Currency })
+			}
+			u.account("x", "Other", test.was.Type, 0)
+			if test.was.Type == domain.TypeInvestment {
+				paid, price := dollars(1000_00), investments.Price{Units: 250_000_000, Currency: "USD"}
+				u.done(u.h.Investments.Add(u.ctx, investments.Draft{ID: "h", AccountID: "x", Details: investments.Details{Ticker: "VTI", Name: "VTI", Class: investments.Stocks},
+					Shares: 10_000_000, Paid: &paid, Price: &price, Priced: aprilDay(14), Bought: time.Date(2024, 1, 2, 0, 0, 0, 0, time.UTC)}))
+			}
+			turned := u.done(set(test.is))
+			if got := u.undo(turned.EntryID); got != "" {
+				t.Fatalf("the undo right after the change is refused: %q", got)
+			}
+			turned = u.done(set(test.is))
+			recorded := test.record(u)
+			if _, err := set(test.was); err == nil {
+				t.Fatal("the form turns the account back")
+			}
+			u.refused(turned.EntryID, test.code)
+			u.thereAndBack(recorded)
+			if got := u.undo(turned.EntryID); got != "" {
+				t.Errorf("nothing is recorded in it any more, and still %q", got)
+			}
+		})
+	}
+}
+
+// A payment was removed, and the account became another kind of account.
+func TestUndoBringsNoPaymentBackToAnotherKindOfAccount(t *testing.T) {
+	u := newUndoing(t)
+	u.account("x", "Other", domain.TypeChecking, 0)
+	amount := dollars(30_00)
+	u.done(u.h.Transactions.Add(u.ctx, transactions.Draft{ID: "t", AccountID: "x", CategoryID: "c-food", Payee: "Shop", Amount: &amount, Day: aprilDay(10)}))
+	form, err := u.h.Transactions.Form(u.ctx, "t", transactions.Seed{})
+	u.ok(err)
+	gone := u.done(u.h.Transactions.Remove(u.ctx, []transactions.Ref{{ID: "t", Stamp: form.Edit.Stamp}}))
+	turned := u.done(u.editAccount("x", func(e *accounts.Edit) { e.Type = domain.TypeCreditCard }))
+	u.refused(gone.EntryID, accounts.RuleKind)
+	u.thereAndBack(turned)
+	if got := u.undo(gone.EntryID); got != "" {
+		t.Errorf("the account is what it was, and still %q", got)
 	}
 }
