@@ -36,6 +36,7 @@ func TestActivityKindsRoleAndPutBackWording(t *testing.T) {
 		{ID: "tile", Action: activity.Added, Kind: activity.Tile, Name: "Savings", Records: 1, Day: day, Source: activity.ByHand},
 		{ID: "fig", Action: activity.Added, Kind: activity.Figure, Name: "Spare", Records: 1, Day: day, Source: activity.ByHand},
 		{ID: "merch", Action: activity.Added, Kind: activity.Merchant, Name: "Cafe", Records: 1, Day: day, Source: activity.ByHand},
+		{ID: "join", Command: "sync.join", Action: activity.Changed, Records: 1, Day: day, Source: activity.ByItself},
 		{
 			ID: "role", Action: activity.Changed, Kind: activity.Member, Name: "Sam", Records: 1, Day: day, Source: activity.ByHand,
 			Fields: []activity.Field{{Key: activity.FieldRole, Now: "viewer", Before: nil}}, FieldCount: 1,
@@ -53,7 +54,7 @@ func TestActivityKindsRoleAndPutBackWording(t *testing.T) {
 		},
 	}
 	s := open(t, api, "/activity")
-	for _, want := range []string{"Tile added: Savings", "Figure added: Spare", "Merchant name added: Cafe", "Role: Can look"} {
+	for _, want := range []string{"Tile added: Savings", "Figure added: Spare", "Merchant name added: Cafe", "Lists of two devices combined", "Role: Can look"} {
 		s.WaitFor(want, has(s, want))
 	}
 	if strings.Contains(s.Text(), "Something added") {

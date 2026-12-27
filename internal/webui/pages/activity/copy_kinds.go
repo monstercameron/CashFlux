@@ -40,6 +40,7 @@ var copyKinds = i18n.Catalog{
 		"web.activity.did.studio.removeFigure":              "Figure removed",
 		"web.activity.did.setup.loadSample":                 "Sample household loaded",
 		"web.activity.did.setup.startOwn":                   "Started with your own household",
+		"web.activity.did.sync.join":                        "Lists of two devices combined",
 		"web.activity.state.fixed.setup.loadSample":         "This replaced the whole household, so it can only be undone right afterwards.",
 		"web.activity.state.fixed.setup.startOwn":           "This replaced the whole household, so it can only be undone right afterwards.",
 		"web.activity.state.undoneForGood.setup.loadSample": "This replaced the whole household, so it can only be put back right afterwards.",
