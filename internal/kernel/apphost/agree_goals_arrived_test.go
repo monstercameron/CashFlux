@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/kernel/goals"
@@ -51,6 +52,7 @@ func TestGoalsAskForWhatPlannedSavingWillNotBring(t *testing.T) {
 			for i, s := range tt.steps {
 				id, category := string(rune('a'+i)), ""
 				if s.budget {
+					f.Broken("saving budget test seeds category on transfer", integrity.CheckTransferExtras)
 					category = "trip"
 				}
 				day := utcDay(2026, time.March, 10)

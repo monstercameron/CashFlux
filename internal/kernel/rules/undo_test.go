@@ -22,7 +22,7 @@ func TestUndoAfterATransactionWasChangedOrDeleted(t *testing.T) {
 			return err
 		},
 		"another category": func(tx *kernel.Tx, was domain.Transaction) error {
-			was.CategoryID = "pay"
+			was.CategoryID = "out"
 			return kernel.Put(tx, kernel.Transactions, was)
 		},
 		"only another note": func(tx *kernel.Tx, was domain.Transaction) error {

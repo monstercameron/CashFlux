@@ -23,8 +23,12 @@ var booksKeys = Catalog{
 	// %s = transaction description, number of due dates.
 	"health.paysTwoDates": "\"%s\" counts as the payment for %d due dates.",
 	// %s = account name, what the goals set aside, what the account has.
-	"health.reserved":        "Your goals set aside %[2]s in \"%[1]s\", which has %[3]s.",
-	"health.reservedAccount": "A goal sets money aside in an account that no longer exists.",
+	"health.reserved":          "Your goals set aside %[2]s in \"%[1]s\", which has %[3]s.",
+	"health.reservedAccount":   "A goal sets money aside in an account that no longer exists.",
+	"health.transferExtras":    "\"%s\" is a transfer that still carries a category, bill or money-back mark.",
+	"health.splitCategory":     "\"%s\" is split into parts and still carries a separate category of its own.",
+	"health.categoryDirection": "\"%s\" is spending filed in an income category.",
+	"health.moneyBackCategory": "\"%s\" is marked as money back in an income category or on outgoing money.",
 }
 
 func init() {

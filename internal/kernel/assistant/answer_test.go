@@ -266,6 +266,7 @@ func TestBudgetsOfAMonth(t *testing.T) {
 	kerneltest.Seed(t, h.Fixture, kernel.Transactions, pay("fair", day(2, 24), "Fair", "fun", -7000), pay("late", day(3, 1), "Fair", "fun", -900))
 	// A budget for saving counts what is moved to another account, and not what is spent.
 	save := func(id string, on time.Time, minor int64) {
+		h.Broken("saving budget test seeds category on transfer", integrity.CheckTransferExtras)
 		out, in := pay(id, on, "Nest", "nest", -minor), pay(id+"-in", on, "Nest", "nest", minor)
 		out.TransferAccountID, in.AccountID, in.TransferAccountID = "sav", "sav", "chk"
 		kerneltest.Seed(t, h.Fixture, kernel.Transactions, out, in)

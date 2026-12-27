@@ -76,6 +76,7 @@ func TestUnratedSpendingBelongsToWhoeverCountsIt(t *testing.T) {
 		row := spend(code, categories[0], date(time.February, 4), 0)
 		row.MemberID, row.AccountID, row.Amount = "ana", code, money.New(-900*int64(len(categories)), code)
 		if len(categories) > 1 {
+			row.CategoryID = ""
 			for _, id := range categories {
 				row.Splits = append(row.Splits, domain.CategorySplit{CategoryID: id, Amount: money.New(-900, code)})
 			}

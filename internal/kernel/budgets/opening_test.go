@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
@@ -58,6 +59,7 @@ func due(id string, day time.Time, amount int64) domain.Recurring {
 // putAside moves money to the jar, which is what a budget that saves up counts.
 func putAside(t *testing.T, f *kerneltest.Fixture, category string, day time.Time, amount int64) {
 	t.Helper()
+	f.Broken("saving budget test seeds category on transfer", integrity.CheckTransferExtras)
 	id := fmt.Sprintf("%s-%s", category, day.Format("01-02"))
 	out, in := spend(id+"-out", category, day, amount), spend(id+"-in", category, day, -amount)
 	out.TransferAccountID, out.TransferGroupID = "jar", id

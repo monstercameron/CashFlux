@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/reports"
@@ -57,6 +58,7 @@ func seedDeductibleEntries(t *testing.T, f *kerneltest.Fixture, year int, encode
 	}
 	var cats []domain.Category
 	var txns []domain.Transaction
+	hasBadDir, hasTransferExtras := false, false
 	for i, raw := range strings.Split(encoded, ",") {
 		p := strings.Split(raw, ":")
 		kind, _ := strconv.Atoi(p[0])
@@ -79,6 +81,7 @@ func seedDeductibleEntries(t *testing.T, f *kerneltest.Fixture, year int, encode
 		case 2:
 			savID := "sav-" + acctID
 			tx.TransferAccountID = savID
+			hasTransferExtras = true
 			txns = append(txns, domain.Transaction{
 				ID: fmt.Sprintf("t%d-leg", i), AccountID: savID, TransferAccountID: acctID,
 				Date: inDay, Amount: money.New(-amt, p[5]), Reviewed: true,
@@ -90,7 +93,20 @@ func seedDeductibleEntries(t *testing.T, f *kerneltest.Fixture, year int, encode
 		case 5:
 			tx.Date = outDay
 		}
+		if !tx.IsTransfer() && !tx.CategoryFits(catKind) {
+			hasBadDir = true
+		}
 		txns = append(txns, tx)
+	}
+	var broken []integrity.Check
+	if hasBadDir {
+		broken = append(broken, integrity.CheckCategoryDirection)
+	}
+	if hasTransferExtras {
+		broken = append(broken, integrity.CheckTransferExtras)
+	}
+	if len(broken) > 0 {
+		f.Broken("schedule-c model vectors include signed entries in income categories and categorized transfers", broken...)
 	}
 	kerneltest.Seed(t, f, kernel.Categories, cats...)
 	kerneltest.Seed(t, f, kernel.Transactions, txns...)

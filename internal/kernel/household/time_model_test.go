@@ -77,12 +77,16 @@ func checkCourseVector(t *testing.T, f []string) {
 	for i, raw := range strings.Split(f[1], ";") {
 		p := strings.Split(raw, "/")
 		income := p[1] == "1"
-		txn := domain.Transaction{ID: fmt.Sprintf("t%d", i), Desc: "t", AccountID: "wallet", CategoryID: "food", Date: day(time.March, 1).AddDate(0, 0, int(scParseI64(t, p[0])))}
+		catID := "food"
 		if income {
-			txn.CategoryID = "pay"
+			catID = "pay"
 		}
+		txn := domain.Transaction{ID: fmt.Sprintf("t%d", i), Desc: "t", AccountID: "wallet", Date: day(time.March, 1).AddDate(0, 0, int(scParseI64(t, p[0])))}
 		var total int64
 		lines := strings.Split(p[2], ",")
+		if len(lines) == 1 {
+			txn.CategoryID = catID
+		}
 		for _, line := range lines {
 			person, text, _ := strings.Cut(line, "=")
 			amount := scParseI64(t, text)
@@ -94,7 +98,7 @@ func checkCourseVector(t *testing.T, f []string) {
 				txn.MemberID = whose(person, i)
 				continue
 			}
-			txn.Splits = append(txn.Splits, domain.CategorySplit{CategoryID: txn.CategoryID, Amount: usd(amount), MemberID: whose(person, i)})
+			txn.Splits = append(txn.Splits, domain.CategorySplit{CategoryID: catID, Amount: usd(amount), MemberID: whose(person, i)})
 		}
 		txn.Amount, txn.MoneyBack = usd(total), !income && total > 0
 		kerneltest.Seed(t, h.Fixture, kernel.Transactions, txn)

@@ -27,6 +27,7 @@ func Books(r kernel.Reader, today time.Time) (integrity.Input, error) {
 	for _, load := range []func() error{
 		into(r, kernel.Accounts, &in.Accounts),
 		into(r, kernel.Transactions, &in.Transactions),
+		into(r, kernel.Categories, &in.Categories),
 		into(r, kernel.Budgets, &in.Budgets),
 		into(r, kernel.Goals, &in.Goals),
 		into(r, kernel.Recurring, &in.Recurring),

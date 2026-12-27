@@ -228,16 +228,20 @@ type FindingKind string
 
 // The kinds of findings.
 const (
-	FindingNoAccount   FindingKind = "noAccount"   // transactions of an account that is gone
-	FindingNoCategory  FindingKind = "noCategory"  // a category that is gone
-	FindingHalf        FindingKind = "half"        // a transfer with one side
-	FindingNoFile      FindingKind = "noFile"      // a file that was on this device and is lost or damaged
-	FindingElsewhere   FindingKind = "elsewhere"   // files that are on another device only
-	FindingNotHere     FindingKind = "notHere"     // files that are on another device or lost: nobody can tell
-	FindingNoMember    FindingKind = "noMember"    // a member who is gone
-	FindingUnnamed     FindingKind = "unnamed"     // a record without a name
-	FindingEmptyBudget FindingKind = "emptyBudget" // a budget without a category
-	FindingPaidTwice   FindingKind = "paidTwice"   // a recurring due date with more than one payment
+	FindingNoAccount         FindingKind = "noAccount"         // transactions of an account that is gone
+	FindingNoCategory        FindingKind = "noCategory"        // a category that is gone
+	FindingHalf              FindingKind = "half"              // a transfer with one side
+	FindingNoFile            FindingKind = "noFile"            // a file that was on this device and is lost or damaged
+	FindingElsewhere         FindingKind = "elsewhere"         // files that are on another device only
+	FindingNotHere           FindingKind = "notHere"           // files that are on another device or lost: nobody can tell
+	FindingNoMember          FindingKind = "noMember"          // a member who is gone
+	FindingUnnamed           FindingKind = "unnamed"           // a record without a name
+	FindingEmptyBudget       FindingKind = "emptyBudget"       // a budget without a category
+	FindingPaidTwice         FindingKind = "paidTwice"         // a recurring due date with more than one payment
+	FindingTransferExtras    FindingKind = "transferExtras"    // a transfer side carrying payment details
+	FindingSplitCategory     FindingKind = "splitCategory"     // a split payment carrying a category of its own
+	FindingCategoryDirection FindingKind = "categoryDirection" // spending filed in an income category
+	FindingMoneyBackCategory FindingKind = "moneyBackCategory" // money back filed in an income category or on non-incoming money
 )
 
 // Calm reports whether findings of this kind are only good to know: nothing is wrong, and Safety.Findings

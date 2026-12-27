@@ -10831,6 +10831,10 @@
 			"one": "{count} espacio con sus archivos: {inside}.",
 			"other": "Los {count} espacios con sus archivos: {inside}."
 		},
+		"web.settings.check.categoryDirection": {
+			"one": "Un gasto en una categoría de ingresos",
+			"other": "{count} gastos en una categoría de ingresos"
+		},
 		"web.settings.check.count": {
 			"one": "{count} cosa que mirar",
 			"other": "{count} cosas que mirar"
@@ -10846,6 +10850,10 @@
 		"web.settings.check.half": {
 			"one": "Una transferencia con un solo lado",
 			"other": "{count} transferencias con un solo lado"
+		},
+		"web.settings.check.moneyBackCategory": {
+			"one": "Dinero devuelto en una categoría de ingresos o en un gasto",
+			"other": "{count} devoluciones en una categoría de ingresos o en un gasto"
 		},
 		"web.settings.check.noAccount": {
 			"one": "{count} movimiento de una cuenta que ya no existe",
@@ -10870,6 +10878,14 @@
 		"web.settings.check.paidTwice": {
 			"one": "Un vencimiento pagado más de una vez",
 			"other": "{count} vencimientos pagados más de una vez"
+		},
+		"web.settings.check.splitCategory": {
+			"one": "Un movimiento dividido con otra categoría propia",
+			"other": "{count} movimientos divididos con otra categoría propia"
+		},
+		"web.settings.check.transferExtras": {
+			"one": "Una transferencia con categoría, factura o marca de dinero devuelto",
+			"other": "{count} transferencias con categoría, factura o marca de dinero devuelto"
 		},
 		"web.settings.check.unnamed": {
 			"one": "Un registro sin nombre",

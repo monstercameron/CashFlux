@@ -40,6 +40,11 @@ func household() Input {
 	in.Recurring = []domain.Recurring{{ID: "rent", Label: "Rent"}, {ID: "gym", Label: "Gym"}}
 	in.Links = []domain.TxnLink{{ID: "m", Kind: domain.TxnLinkBillMatch, TxnIDs: []string{"gym"}, RecurringID: "gym", OccurrenceDate: d("2026-07-03")}}
 	in.Paid = map[string]int64{"recurring:rent|2026-07-01": 1, "card|2026-07-05": 1, "damaged": 1}
+	in.Categories = []domain.Category{
+		{ID: "a", Name: "Groceries", Kind: domain.KindExpense},
+		{ID: "b", Name: "Home", Kind: domain.KindExpense},
+		{ID: "salary", Name: "Salary", Kind: domain.KindIncome},
+	}
 	in.Rates = currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.1})}
 	return in
 }
@@ -111,6 +116,27 @@ func TestEveryBreachIsNamedWithBothFigures(t *testing.T) {
 			r := &in.Accounts[0].Reconciliations[0]
 			r.Forced, r.DifferenceMinor, r.StatementBalance = true, 5, usd(7504)
 		}, CheckReconcileDrift, []string{"chk"}, 7500, 7499},
+		{"a transfer side carrying money back", func(in *Input) {
+			row(in, "x-in").MoneyBack = true
+		}, CheckTransferExtras, []string{"x-in"}, 1000, 0},
+		{"a split payment carrying a category of its own", func(in *Input) {
+			row(in, "t2").CategoryID = "a"
+		}, CheckSplitCategory, []string{"t2"}, -3000, 0},
+		{"an expense filed in an income category", func(in *Input) {
+			row(in, "t1").CategoryID = "salary"
+		}, CheckCategoryDirection, []string{"t1"}, -2500, 0},
+		{"a split expense with a line in an income category", func(in *Input) {
+			row(in, "t2").Splits[0].CategoryID = "salary"
+		}, CheckCategoryDirection, []string{"t2"}, -3000, 0},
+		{"money back filed in an income category", func(in *Input) {
+			in.Transactions = append(in.Transactions, domain.Transaction{
+				ID: "mb-bad", AccountID: "chk", Date: d("2026-07-12"), Desc: "Refund",
+				Amount: usd(500), CategoryID: "salary", MoneyBack: true,
+			})
+		}, CheckMoneyBackCategory, []string{"mb-bad"}, 500, 0},
+		{"money back marked on outgoing payment", func(in *Input) {
+			row(in, "t1").MoneyBack = true
+		}, CheckMoneyBackCategory, []string{"t1"}, -2500, 0},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -132,7 +158,7 @@ func TestEveryBreachIsNamedWithBothFigures(t *testing.T) {
 			}
 		})
 	}
-	if !slices.IsSorted(Checks) || len(Checks) != 19 {
+	if !slices.IsSorted(Checks) || len(Checks) != 23 {
 		t.Errorf("Checks = %v", Checks)
 	}
 }

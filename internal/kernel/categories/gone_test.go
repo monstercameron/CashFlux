@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/categories"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
@@ -133,6 +134,7 @@ func TestRepairMissingLeavesEssentialReferencedByTransaction(t *testing.T) {
 
 func TestMissingFindsAndRepairsOrphanedTransactionsAndSplits(t *testing.T) {
 	f, api := household(t)
+	f.Broken("seeds an orphaned category on a split transaction to test repair and undo", integrity.CheckSplitCategory)
 	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{
 		ID: "checking", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD",
 	})
@@ -188,5 +190,48 @@ func TestMissingFindsAndRepairsOrphanedTransactionsAndSplits(t *testing.T) {
 	must[kernel.Receipt](t)(f.Undo(t.Context(), repaired.Receipt))
 	if foundAfterUndo, err := api.Missing(t.Context()); err != nil || len(foundAfterUndo) != 2 {
 		t.Fatalf("after undo Missing() = (%+v, %v), want 2", foundAfterUndo, err)
+	}
+}
+
+func TestRepairMissingDoesNotPutCategoryBackOnSplitOrTransfer(t *testing.T) {
+	f, api := household(t)
+	kerneltest.Seed(t, f, kernel.Accounts,
+		domain.Account{ID: "checking", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD"},
+		domain.Account{ID: "savings", Name: "Savings", Class: domain.ClassAsset, Type: domain.TypeSavings, Currency: "USD"},
+	)
+	f.Store.Write(t, "appkv", "cashflux:category-merges", `{"gone-merged":"shop"}`)
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{
+			ID: "tx-split-merged", AccountID: "checking", CategoryID: "gone-merged",
+			Date: today, Amount: money.New(-800, "USD"),
+			Splits: []domain.CategorySplit{
+				{CategoryID: "gone-merged", Amount: money.New(-500, "USD")},
+				{CategoryID: "out", Amount: money.New(-300, "USD")},
+			},
+		},
+		domain.Transaction{
+			ID: "tx-xf-out", AccountID: "checking", TransferAccountID: "savings", TransferGroupID: "g1",
+			CategoryID: "gone-merged", Date: today, Amount: money.New(-1000, "USD"),
+		},
+		domain.Transaction{
+			ID: "tx-xf-in", AccountID: "savings", TransferAccountID: "checking", TransferGroupID: "g1",
+			Date: today, Amount: money.New(1000, "USD"),
+		},
+	)
+
+	if _, err := api.RepairMissing(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for _, tx := range kerneltest.All(t, f, kernel.Transactions) {
+		switch tx.ID {
+		case "tx-split-merged":
+			if tx.CategoryID != "" || tx.Splits[0].CategoryID != "shop" {
+				t.Errorf("tx-split-merged = %+v, want empty CategoryID and split[0]=shop", tx)
+			}
+		case "tx-xf-out":
+			if tx.CategoryID != "" {
+				t.Errorf("tx-xf-out CategoryID = %q, want empty", tx.CategoryID)
+			}
+		}
 	}
 }

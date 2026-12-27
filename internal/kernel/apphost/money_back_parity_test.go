@@ -16,6 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
+	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/assistant"
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
@@ -53,6 +54,7 @@ func TestMoneyBackAllLiveReadersAgree(t *testing.T) {
 	f := kerneltest.New(t, func(c *kernel.Config) {
 		c.Reactions, c.Invariants = reactions(), invariants()
 	})
+	f.Broken("seeds a transfer with MoneyBack=true to verify readers ignore it", integrity.CheckTransferExtras)
 	f.Clock.Set(now)
 
 	var fxRates map[string]money.Rate

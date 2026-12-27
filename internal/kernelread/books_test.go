@@ -30,7 +30,7 @@ func TestBooks(t *testing.T) {
 	}
 
 	books.Transactions = slices.Clone(books.Transactions)
-	books.Transactions[0].Splits = []domain.CategorySplit{{Amount: books.Transactions[0].Amount}, {Amount: books.Transactions[0].Amount}}
+	books.Transactions[0].SetSplits([]domain.CategorySplit{{Amount: books.Transactions[0].Amount}, {Amount: books.Transactions[0].Amount}})
 	if found := integrity.Run(books); len(found) != 1 || found[0].Check != integrity.CheckSplitSum {
 		t.Errorf("a split that adds up to twice its transaction: %v", found)
 	}

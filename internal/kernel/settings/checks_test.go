@@ -129,6 +129,48 @@ func TestChecksNameWhatIsWrong(t *testing.T) {
 	}
 }
 
+// Records saved in a broken shape by an older version are named by Checks and left untouched
+// (ADR 0002, rule 11).
+func TestChecksNameBrokenRecordShapesWithoutChangingThem(t *testing.T) {
+	f, api, _ := household(t)
+	f.Broken("legacy saved records with broken shapes are named, not silently edited",
+		integrity.CheckTransferExtras, integrity.CheckSplitCategory,
+		integrity.CheckCategoryDirection, integrity.CheckMoneyBackCategory)
+	usd := func(minor int64) money.Money { return money.New(minor, "USD") }
+	mar10 := day(time.March, 10)
+	kerneltest.Seed(t, f, kernel.Categories,
+		domain.Category{ID: "salary", Name: "Salary", Kind: domain.KindIncome},
+		domain.Category{ID: "home", Name: "Home", Kind: domain.KindExpense},
+	)
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{ID: "tr-out", AccountID: "dollars", TransferAccountID: "euros", TransferGroupID: "g1", Date: mar10, Desc: "Move", Amount: usd(-1000)},
+		domain.Transaction{ID: "tr-in", AccountID: "euros", TransferAccountID: "dollars", TransferGroupID: "g1", Date: mar10, Desc: "Move", Amount: money.New(900, "EUR"), MoneyBack: true},
+		domain.Transaction{ID: "sp-stale", AccountID: "dollars", Date: mar10, Payee: "Market", Amount: usd(-1000), CategoryID: "food",
+			Splits: []domain.CategorySplit{{CategoryID: "food", Amount: usd(-600)}, {CategoryID: "home", Amount: usd(-400)}}},
+		domain.Transaction{ID: "exp-inc", AccountID: "dollars", Date: mar10, Payee: "Shop", Amount: usd(-500), CategoryID: "salary"},
+		domain.Transaction{ID: "mb-inc", AccountID: "dollars", Date: mar10, Payee: "Refund", Amount: usd(300), CategoryID: "salary", MoneyBack: true},
+	)
+	before := f.Store.Dump()
+
+	got := make(map[string]settings.Finding)
+	for _, finding := range must(t, api.Checks) {
+		got[finding.ID] = finding
+	}
+	for _, want := range []settings.Finding{
+		{ID: "transferExtras:tr-in", Kind: settings.FindingTransferExtras, Name: "Move", Count: 1, Href: "/transactions?month=2026-03&open=tr-in"},
+		{ID: "splitCategory:sp-stale", Kind: settings.FindingSplitCategory, Name: "Market", Count: 1, Href: "/transactions?month=2026-03&open=sp-stale"},
+		{ID: "categoryDirection:exp-inc", Kind: settings.FindingCategoryDirection, Name: "Shop", Count: 1, Href: "/transactions?month=2026-03&open=exp-inc"},
+		{ID: "moneyBackCategory:mb-inc", Kind: settings.FindingMoneyBackCategory, Name: "Refund", Count: 1, Href: "/transactions?month=2026-03&open=mb-inc"},
+	} {
+		if got[want.ID] != want {
+			t.Errorf("%s = %+v, want %+v", want.ID, got[want.ID], want)
+		}
+	}
+	if !reflect.DeepEqual(before, f.Store.Dump()) {
+		t.Fatal("Checks modified saved records")
+	}
+}
+
 // When one device books a recurring due date and another matches the bank's payment to it before
 // syncing, Checks reports it without changing or deleting any transaction.
 func TestChecksFindDueDatesPaidTwice(t *testing.T) {

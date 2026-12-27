@@ -423,7 +423,7 @@ func TestEditKeepsEverythingTheFormShows(t *testing.T) {
 func TestFormStarts(t *testing.T) {
 	f, api := household(t)
 	kerneltest.Seed(t, f, kernel.PayeeAliases, domain.PayeeAlias{ID: "n", RawPayee: "bean", Display: "Bean & Co"})
-	split := spent("split", today, "", "ride", 100)
+	split := spent("split", today, "", "", 100)
 	split.Desc = "Two things"
 	split.Splits = []domain.CategorySplit{{CategoryID: "food", Amount: money.New(-60, "USD")}, {CategoryID: "ride", Amount: money.New(-40, "USD")}}
 	kerneltest.Seed(t, f, kernel.Transactions, split)

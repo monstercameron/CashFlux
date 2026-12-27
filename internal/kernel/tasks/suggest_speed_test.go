@@ -60,7 +60,7 @@ func seedVariedSuggestionsHousehold(t *testing.T, f *kerneltest.Fixture) {
 		domain.Transaction{ID: "tx-dining-eur", AccountID: "euracct", Date: today, Payee: "Paris Cafe", CategoryID: "dining", Amount: eur(-5000)},
 		domain.Transaction{ID: "tx-groceries-1", AccountID: "checking", Date: today, Payee: "Market", CategoryID: "groceries", Amount: usd(-25000)},
 		domain.Transaction{ID: "tx-groceries-ref", AccountID: "checking", Date: today, Payee: "Market Refund", CategoryID: "groceries", Amount: usd(10000)},
-		domain.Transaction{ID: "tx-split", AccountID: "checking", Date: today, Payee: "MegaStore", CategoryID: "fun", Amount: usd(-8000), Splits: []domain.CategorySplit{
+		domain.Transaction{ID: "tx-split", AccountID: "checking", Date: today, Payee: "MegaStore", Amount: usd(-8000), Splits: []domain.CategorySplit{
 			{CategoryID: "travel", Amount: usd(-6000)},
 			{CategoryID: "fun", Amount: usd(-2000)},
 		}},

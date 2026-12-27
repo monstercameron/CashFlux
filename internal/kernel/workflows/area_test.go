@@ -293,7 +293,7 @@ func TestTryingAWorkflow(t *testing.T) {
 	try("without a transaction", added, "no match noTransactions")
 	shop, leg := purchase("1", "Shop", -5), purchase("2", "Move", -5)
 	cinema := purchase("3", "Cinema", -5)
-	shop.Date, leg.TransferAccountID, cinema.Date = day(time.March, 2), "savings", day(time.March, 1)
+	shop.Date, leg.TransferAccountID, leg.CategoryID, cinema.Date = day(time.March, 2), "savings", "", day(time.March, 1)
 	other := leg
 	other.ID, other.AccountID, other.TransferAccountID, other.Amount = "4", "savings", "checking", usd(5)
 	kerneltest.Seed(t, f, kernel.Transactions, shop, leg, other, cinema)

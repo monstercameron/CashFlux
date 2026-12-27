@@ -38,7 +38,7 @@ func TestAReceiptThatDoesNotAddUpCountsWhole(t *testing.T) {
 		want categories.Uneven
 	}{
 		"none":       {nil, categories.Uneven{}},
-		"it adds up": {[]domain.Transaction{parted(row("club", today, "shop", -9000), -4000, -5000)}, categories.Uneven{}},
+		"it adds up": {[]domain.Transaction{parted(row("club", today, "", -9000), -4000, -5000)}, categories.Uneven{}},
 		"not in the figures": {[]domain.Transaction{transfer, other, left, parted(row("later", today.AddDate(0, 0, 1), "shop", -5000), -100),
 			parted(row("old", today.AddDate(-1, 0, -20), "shop", -5000), -100)}, categories.Uneven{}},
 		"short": {[]domain.Transaction{parted(row("club", today, "shop", -9000), -3000, -1000)},
@@ -60,7 +60,14 @@ func TestAReceiptThatDoesNotAddUpCountsWhole(t *testing.T) {
 			f, api := household(t)
 			before := page(t, api, "")
 			if name != "none" && name != "it adds up" {
-				f.Broken("a split that does not add up is what the page tells about", integrity.CheckSplitSum)
+				broken := []integrity.Check{integrity.CheckSplitSum}
+				if name != "a part the wrong way" {
+					broken = append(broken, integrity.CheckSplitCategory)
+				}
+				if name == "not in the figures" {
+					broken = append(broken, integrity.CheckTransferExtras)
+				}
+				f.Broken("a split that does not add up is what the page tells about", broken...)
 			}
 			kerneltest.Seed(t, f, kernel.Transactions, test.in...)
 			after := page(t, api, "nothing is called this")
@@ -78,7 +85,7 @@ func TestAReceiptThatDoesNotAddUpCountsWhole(t *testing.T) {
 // Money that came back is taken off what the receipt counts for. The receipt still says what it said.
 func TestAnUnevenReceiptWithMoneyBack(t *testing.T) {
 	f, api := household(t)
-	f.Broken("the parts of the receipt are short on purpose", integrity.CheckSplitSum)
+	f.Broken("the parts of the receipt are short on purpose", integrity.CheckSplitSum, integrity.CheckSplitCategory)
 	kerneltest.Seed(t, f, kernel.Transactions, parted(row("club", today, "shop", -9000), -4000), row("returned", today, "shop", 2000))
 	kerneltest.Seed(t, f, kernel.TxnLinks, domain.TxnLink{ID: "l", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"club", "returned"}})
 	want := categories.Uneven{Count: 1, Total: kernel.Total{Amount: usd(7000)}, ID: "club", Payee: "club", Category: "Groceries", Amount: usd(9000), Gap: usd(5000)}

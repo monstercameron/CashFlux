@@ -955,6 +955,10 @@ func TestChecksRenderEveryFindingKind(t *testing.T) {
 		{ID: "emptyBudget:b1", Kind: settings.FindingEmptyBudget, Name: "Hobbies", Count: 1, Href: "/budgets?open=b1"},
 		{ID: "paidTwice:rent", Kind: settings.FindingPaidTwice, Name: "Rent", Count: 1, Href: "/recurring?open=rent"},
 		{ID: "paidTwice:gym", Kind: settings.FindingPaidTwice, Name: "Gym", Count: 2, Href: "/recurring?open=gym"},
+		{ID: "transferExtras:tr1", Kind: settings.FindingTransferExtras, Name: "Move", Count: 1, Href: "/transactions?month=2026-03&open=tr1"},
+		{ID: "splitCategory:sp1", Kind: settings.FindingSplitCategory, Name: "Market", Count: 1, Href: "/transactions?month=2026-03&open=sp1"},
+		{ID: "categoryDirection:ex1", Kind: settings.FindingCategoryDirection, Name: "Shop", Count: 1, Href: "/transactions?month=2026-03&open=ex1"},
+		{ID: "moneyBackCategory:mb1", Kind: settings.FindingMoneyBackCategory, Name: "Refund", Count: 1, Href: "/transactions?month=2026-03&open=mb1"},
 	}
 	s := webuitest.New(t).Open(t, "/settings", "/settings?view=data&open=check", page.Page(checksAPI{API: page.WholeExample(), findings: all}), page.Copy)
 	s.WaitFor("findings loaded", has(s, "Gym"))
@@ -962,7 +966,14 @@ func TestChecksRenderEveryFindingKind(t *testing.T) {
 	if strings.Contains(text, "web.settings.check.") {
 		t.Fatalf("raw copy key rendered in Check the records drawer:\n%s", text)
 	}
-	for _, want := range []string{"A due date paid more than once", "2 due dates paid more than once", "24 files are on another device", "1 file is not on this device", "Its file is missing from this device"} {
+	for _, want := range []string{
+		"A due date paid more than once", "2 due dates paid more than once",
+		"24 files are on another device", "1 file is not on this device", "Its file is missing from this device",
+		"A transfer with a category, bill or money-back mark",
+		"A split payment with an extra category of its own",
+		"Spending filed in an income category",
+		"Money back in an income category or on outgoing money",
+	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in drawer:\n%s", want, text)
 		}

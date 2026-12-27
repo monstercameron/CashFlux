@@ -113,11 +113,15 @@ func check(r kernel.Reader, today time.Time) ([]Finding, error) {
 	for _, each := range integrity.Run(books) {
 		switch each.Check {
 		case integrity.CheckTransferOrphan:
-			href := recordHref("/transactions", each.EntityID)
-			if t, ok := txnByID[each.EntityID]; ok {
-				href = txnHref(t)
-			}
-			found.add(FindingHalf, each.EntityID, each.Name, href)
+			found.add(FindingHalf, each.EntityID, each.Name, txnLink(each.EntityID, txnByID))
+		case integrity.CheckTransferExtras:
+			found.add(FindingTransferExtras, each.EntityID, txnName(each, txnByID), txnLink(each.EntityID, txnByID))
+		case integrity.CheckSplitCategory:
+			found.add(FindingSplitCategory, each.EntityID, txnName(each, txnByID), txnLink(each.EntityID, txnByID))
+		case integrity.CheckCategoryDirection:
+			found.add(FindingCategoryDirection, each.EntityID, txnName(each, txnByID), txnLink(each.EntityID, txnByID))
+		case integrity.CheckMoneyBackCategory:
+			found.add(FindingMoneyBackCategory, each.EntityID, txnName(each, txnByID), txnLink(each.EntityID, txnByID))
 		case integrity.CheckPaidTwice:
 			itemID := occurrenceItem(each.EntityID)
 			found.add(FindingPaidTwice, itemID, each.Name, recordHref("/recurring", itemID))
@@ -198,6 +202,20 @@ func txnHref(t domain.Transaction) string {
 		return recordHref("/transactions", t.ID)
 	}
 	return "/transactions?month=" + t.Date.Format("2006-01") + "&open=" + url.QueryEscape(t.ID)
+}
+
+func txnLink(id string, byID map[string]domain.Transaction) string {
+	if t, ok := byID[id]; ok {
+		return txnHref(t)
+	}
+	return recordHref("/transactions", id)
+}
+
+func txnName(each integrity.Finding, byID map[string]domain.Transaction) string {
+	if t, ok := byID[each.EntityID]; ok {
+		return cmp.Or(strings.TrimSpace(t.Payee), t.Desc, each.Name)
+	}
+	return each.Name
 }
 
 // occurrenceItem returns the recurring item id of an occurrence key ("id|yyyy-mm-dd").

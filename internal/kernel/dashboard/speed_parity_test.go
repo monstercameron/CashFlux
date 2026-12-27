@@ -50,8 +50,13 @@ func varied(t *testing.T, seed uint64, count int, oldest int) *kerneltest.Fixtur
 	var links []domain.TxnLink
 	for i := range count {
 		account := accounts[rng.IntN(len(accounts))]
+		amt := int64(rng.IntN(30000) - 22000)
+		catLimit := len(categories) - 1 // "pay" is last and only valid when amt > 0
+		if amt > 0 {
+			catLimit = len(categories)
+		}
 		txn := domain.Transaction{ID: fmt.Sprintf("t%04d", i), AccountID: account.ID, Date: today.AddDate(0, 0, 40-rng.IntN(oldest+40)),
-			Amount: money.New(int64(rng.IntN(30000)-22000), account.Currency), CategoryID: categories[rng.IntN(len(categories))].ID, Source: domain.TxnSourceManual}
+			Amount: money.New(amt, account.Currency), CategoryID: categories[rng.IntN(catLimit)].ID, Source: domain.TxnSourceManual}
 		switch rng.IntN(9) {
 		case 0:
 			to := []string{"arch", "card"}[rng.IntN(2)]
@@ -66,6 +71,9 @@ func varied(t *testing.T, seed uint64, count int, oldest int) *kerneltest.Fixtur
 			txn.Splits = []domain.CategorySplit{{CategoryID: "food", Amount: money.New(half, account.Currency)}, {CategoryID: "fun", Amount: money.New(txn.Amount.Amount-half, account.Currency)}}
 		case 2:
 			txn.Amount.Amount = -5000 - int64(i)
+			if txn.CategoryID == "pay" {
+				txn.CategoryID = "food"
+			}
 			back := txn
 			back.ID, back.Amount, back.Date = txn.ID+"r", money.New(4000, account.Currency), txn.Date.AddDate(0, 0, rng.IntN(70))
 			transactions = append(transactions, back)

@@ -35,6 +35,7 @@ func TestShowTilesAndTilesWallParity(t *testing.T) {
 	)
 	kerneltest.Seed(t, f, kernel.Categories,
 		domain.Category{ID: "food", Name: "Food", Kind: domain.KindExpense},
+		domain.Category{ID: "fun", Name: "Fun", Kind: domain.KindExpense},
 		domain.Category{ID: "pay", Name: "Pay", Kind: domain.KindIncome},
 	)
 	kerneltest.Seed(t, f, kernel.Transactions,
@@ -44,7 +45,7 @@ func TestShowTilesAndTilesWallParity(t *testing.T) {
 		domain.Transaction{ID: "t4", AccountID: "a2", CategoryID: "food", Payee: "Cafe", Date: today.AddDate(0, 0, 5), Amount: money.New(-5_000, "EUR")}, // future date
 		domain.Transaction{ID: "t5", AccountID: "a3", CategoryID: "food", Payee: "Zurich", Date: today.AddDate(0, 0, -1), Amount: money.New(-3_000, "CHF")},
 		domain.Transaction{ID: "t6", AccountID: "a1", Payee: "Split", Date: today.AddDate(0, 0, -3), Amount: money.New(-6_000, "USD"),
-			Splits: []domain.CategorySplit{{CategoryID: "food", Amount: money.New(-4_000, "USD")}, {CategoryID: "pay", Amount: money.New(-2_000, "USD")}}},
+			Splits: []domain.CategorySplit{{CategoryID: "food", Amount: money.New(-4_000, "USD")}, {CategoryID: "fun", Amount: money.New(-2_000, "USD")}}},
 	)
 	// Add a damaged tile placement matching TestADamagedTileCanOnlyBeDeleted.
 	kerneltest.Seed(t, f, kernel.Placements, domain.Placement{

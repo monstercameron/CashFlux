@@ -70,6 +70,7 @@ func TestMonth(t *testing.T) {
 	kerneltest.Seed(t, h.Fixture, kernel.Categories, domain.Category{ID: "food", Name: "Food", Kind: domain.KindExpense}, domain.Category{ID: "pay", Name: "Pay", Kind: domain.KindIncome})
 	kerneltest.Seed(t, h.Fixture, kernel.Accounts, asset("wallet", "ana", usd(0)), asset("francs", "ana", money.New(0, "CHF")))
 	split := spend("lines", day(time.March, 3), 300, "ana")
+	split.CategoryID = ""
 	split.Splits = []domain.CategorySplit{{CategoryID: "food", Amount: usd(-100)}, {CategoryID: "food", Amount: usd(-200), MemberID: "ben"}}
 	income := spend("salary", day(time.March, 1), 0, "ana")
 	income.Amount, income.CategoryID = usd(5000), "pay"
@@ -117,6 +118,7 @@ func TestTheCourseOfTheMonth(t *testing.T) {
 	pay.Amount, pay.CategoryID = usd(5000), "pay"
 	// A bill with a deposit for Ben on it: he got 2.00 more back than he spent.
 	deposit := spend("deposit", day(time.March, 2), 100, "ana")
+	deposit.CategoryID = ""
 	deposit.Splits = []domain.CategorySplit{{CategoryID: "food", Amount: usd(-300)}, {CategoryID: "food", Amount: usd(200), MemberID: "ben"}}
 	franc := spend("fondue", day(time.March, 2), 0, "cleo")
 	franc.AccountID, franc.Amount = "francs", money.New(-40, "CHF")
@@ -303,6 +305,7 @@ func estate(t *testing.T) *home {
 		domain.Goal{ID: "g", Name: "Trip", OwnerID: "ben", Scope: domain.ScopeIndividual, TargetAmount: usd(1), CurrentAmount: usd(0)},
 		domain.Goal{ID: "h", Name: "House", OwnerID: "ana", TargetAmount: usd(1), CurrentAmount: usd(20), Pledges: map[string]money.Money{"ben": usd(5), "ana": usd(7)}, Contributions: []domain.GoalContribution{{ID: "k", MemberID: "ben", Amount: usd(20), At: day(time.March, 1)}}})
 	split := spend("lines", day(time.March, 3), 300, "ana")
+	split.CategoryID = ""
 	split.Splits = []domain.CategorySplit{{CategoryID: "food", Amount: usd(-100)}, {CategoryID: "food", Amount: usd(-200), MemberID: "ben"}}
 	kerneltest.Seed(t, h.Fixture, kernel.Transactions, split, spend("own", day(time.March, 4), 50, "ben"), spend("both", day(time.March, 4), 100, "ana", "ben"))
 	kerneltest.Seed(t, h.Fixture, kernel.Tasks, domain.Task{ID: "t", Title: "Call", MemberID: "ben", Status: domain.StatusOpen})

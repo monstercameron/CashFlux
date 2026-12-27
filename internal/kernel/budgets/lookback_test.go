@@ -22,7 +22,7 @@ func TestBudgetsCountWhatReportsCount(t *testing.T) {
 	back := spend("back", "food", date(time.March, 11), -4001)
 	var rows []domain.Transaction
 	for i, month := range []time.Month{time.January, time.February, time.March} {
-		receipt := spend("receipt"+month.String(), "food", date(month, 7), 0)
+		receipt := spend("receipt"+month.String(), "", date(month, 7), 0)
 		receipt.Amount, receipt.AccountID = money.New(-3997, "EUR"), "euros"
 		rest := receipt.Amount.Amount
 		for part, category := range []string{"dining", "home", "food", ""} {

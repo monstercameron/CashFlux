@@ -152,18 +152,31 @@ func (b *books) moves(from, to string) ([]write, error) {
 
 func (b *books) moveRows(from, to string) []write {
 	var out []write
+	target, hasTarget := b.byID[to]
 	for i, t := range b.transactions {
 		if !slices.Contains(named(t), from) {
 			continue
 		}
-		if t.CategoryID == from {
-			t.CategoryID = to
-		}
-		// Two lines of one category stay two: each can be for another person.
-		t.Splits = slices.Clone(t.Splits)
-		for j := range t.Splits {
-			if t.Splits[j].CategoryID == from {
-				t.Splits[j].CategoryID = to
+		if t.IsTransfer() {
+			t.ClearTransferExtras()
+		} else {
+			if t.CategoryID == from {
+				if t.HasSplits() || (to != "" && hasTarget && !t.CategoryFits(target.Kind)) {
+					t.CategoryID = ""
+				} else {
+					t.CategoryID = to
+				}
+			}
+			// Two lines of one category stay two: each can be for another person.
+			t.Splits = slices.Clone(t.Splits)
+			for j := range t.Splits {
+				if t.Splits[j].CategoryID == from {
+					if to != "" && hasTarget && !t.CategoryFits(target.Kind) {
+						t.Splits[j].CategoryID = ""
+					} else {
+						t.Splits[j].CategoryID = to
+					}
+				}
 			}
 		}
 		b.transactions[i] = t

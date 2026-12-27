@@ -212,6 +212,7 @@ func TestQuartersAddUpToTheYear(t *testing.T) {
 				txn.Amount, txn.CategoryID = usd(1+random(90000)), some("salary", "gigs", "")
 			case 1:
 				part := random(100)
+				txn.CategoryID = ""
 				txn.Splits = []domain.CategorySplit{{CategoryID: "office", Amount: usd(-part)}, {CategoryID: "food", Amount: usd(txn.Amount.Amount + part)}}
 			case 2:
 				kerneltest.Seed(t, f, kernel.Transactions, paid(id+"-back", date.AddDate(0, 0, int(random(100))), 1+random(100), ""))
@@ -268,6 +269,7 @@ func FuzzEveryPart(f *testing.F) {
 				txn.AccountID, txn.Amount = "yen", money.New(-1-random(900), "JPY")
 			} else if random(3) == 0 {
 				part := random(20001) - 10000
+				txn.CategoryID = ""
 				txn.Splits = []domain.CategorySplit{{CategoryID: pick(categories...), Amount: usd(part)}, {CategoryID: pick(categories...), Amount: usd(txn.Amount.Amount - part)}}
 			}
 			kerneltest.Seed(t, fixture, kernel.Transactions, txn)

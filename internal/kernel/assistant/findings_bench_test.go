@@ -35,7 +35,7 @@ func seedLargeHousehold(tb testing.TB, n int) *home {
 	)
 	list := make([]domain.Transaction, n)
 	accts := []string{"chk", "sav", "visa", "card2", "loan1"}
-	cats := []string{"food", "rent", "fun", "pay", ""}
+	cats := []string{"food", "rent", "fun", ""}
 	for i := range list {
 		on := day(3, 18).AddDate(0, 0, -(i*10)/9)
 		acct := accts[i%len(accts)]
@@ -52,6 +52,9 @@ func seedLargeHousehold(tb testing.TB, n int) *home {
 		}
 		if i%101 == 0 && acct != "eur1" {
 			amt = usd(-55000)
+			if cat == "pay" {
+				cat = "food"
+			}
 		}
 		list[i] = domain.Transaction{
 			ID:         fmt.Sprintf("tx-%04d", i),

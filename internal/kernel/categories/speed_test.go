@@ -36,12 +36,17 @@ func TestCategories500Scale(t *testing.T) {
 
 	txns := make([]domain.Transaction, 2000)
 	for i := range txns {
+		cat := cats[i%len(cats)]
+		amt := -int64(100 + i%5000)
+		if cat.Kind == domain.KindIncome {
+			amt = -amt
+		}
 		txns[i] = domain.Transaction{
 			ID:         fmt.Sprintf("t%04d", i),
 			AccountID:  acct.ID,
-			CategoryID: cats[i%len(cats)].ID,
+			CategoryID: cat.ID,
 			Date:       f.Today().AddDate(0, 0, -(i % 300)),
-			Amount:     money.New(-int64(100+i%5000), "USD"),
+			Amount:     money.New(amt, "USD"),
 		}
 	}
 	kerneltest.Seed(t, f, kernel.Transactions, txns...)

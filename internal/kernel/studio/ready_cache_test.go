@@ -55,6 +55,7 @@ func seedVaried(t *testing.T, f *kerneltest.Fixture, rng *rand.Rand) {
 			one.Amount = one.Amount.Neg()
 		case 2:
 			part := one.Amount.Amount / 3
+			one.CategoryID = ""
 			one.Splits = []domain.CategorySplit{{CategoryID: "fun", Amount: money.New(part, codes[at])}, {CategoryID: "food", Amount: money.New(one.Amount.Amount-part, codes[at])}}
 		case 3:
 			if at != 0 {

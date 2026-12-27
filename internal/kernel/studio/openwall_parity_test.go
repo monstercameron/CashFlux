@@ -33,6 +33,7 @@ func TestOpenWallMatchesPageTilesAndShowTiles(t *testing.T) {
 	)
 	kerneltest.Seed(t, f, kernel.Categories,
 		domain.Category{ID: "food", Name: "Food", Kind: domain.KindExpense},
+		domain.Category{ID: "fun", Name: "Fun", Kind: domain.KindExpense},
 		domain.Category{ID: "pay", Name: "Pay", Kind: domain.KindIncome},
 	)
 	kerneltest.Seed(t, f, kernel.Transactions,
@@ -42,7 +43,7 @@ func TestOpenWallMatchesPageTilesAndShowTiles(t *testing.T) {
 		domain.Transaction{ID: "t4", AccountID: "a2", CategoryID: "food", Payee: "Cafe", Date: today.AddDate(0, 0, 5), Amount: money.New(-5_000, "EUR")},
 		domain.Transaction{ID: "t5", AccountID: "a3", CategoryID: "food", Payee: "Zurich", Date: today.AddDate(0, 0, -1), Amount: money.New(-3_000, "CHF")},
 		domain.Transaction{ID: "t6", AccountID: "a1", Payee: "Split", Date: today.AddDate(0, 0, -3), Amount: money.New(-6_000, "USD"),
-			Splits: []domain.CategorySplit{{CategoryID: "food", Amount: money.New(-4_000, "USD")}, {CategoryID: "pay", Amount: money.New(-2_000, "USD")}}},
+			Splits: []domain.CategorySplit{{CategoryID: "food", Amount: money.New(-4_000, "USD")}, {CategoryID: "fun", Amount: money.New(-2_000, "USD")}}},
 		domain.Transaction{ID: "t7", AccountID: "a1", TransferAccountID: "a1b", Payee: "Move", Date: today.AddDate(0, 0, -1), Amount: money.New(-1_000, "USD")},
 		domain.Transaction{ID: "t7-in", AccountID: "a1b", TransferAccountID: "a1", Payee: "Move", Date: today.AddDate(0, 0, -1), Amount: money.New(1_000, "USD")},
 	)

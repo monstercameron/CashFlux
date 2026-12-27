@@ -88,7 +88,7 @@ func TestTakingAPurchaseBackTakesBackWhatItStarted(t *testing.T) {
 func TestWhatDoesNotStartAnAddition(t *testing.T) {
 	f, api := household(t, flow("any", workflow.TriggerTxnAdded, todo("Look at {{txn_payee}}")))
 	leg, other := purchase("leg", "Move", -100), purchase("other", "Move", 100)
-	leg.TransferAccountID, other.AccountID, other.TransferAccountID = "savings", "savings", "checking"
+	leg.TransferAccountID, leg.CategoryID, other.AccountID, other.TransferAccountID, other.CategoryID = "savings", "", "savings", "checking", ""
 	correction := purchase("correction", "Balance", -100)
 	correction.BalanceCheckpointAt = day(time.March, 18)
 	put(t, f, kernel.Transactions, leg, other, correction)
@@ -273,8 +273,8 @@ func TestAPreviewChangesNothing(t *testing.T) {
 		t.Errorf("without a transaction: %v", err)
 	}
 	older, leg, other := purchase("1", "Older", -5), purchase("3", "Leg", -5), purchase("4", "Leg", 5)
-	older.Date, leg.Date, leg.TransferAccountID = day(time.March, 1), day(time.March, 19), "savings"
-	other.Date, other.AccountID, other.TransferAccountID = leg.Date, "savings", "checking"
+	older.Date, leg.Date, leg.TransferAccountID, leg.CategoryID = day(time.March, 1), day(time.March, 19), "savings", ""
+	other.Date, other.AccountID, other.TransferAccountID, other.CategoryID = leg.Date, "savings", "checking", ""
 	kerneltest.Seed(t, f, kernel.Transactions, older, purchase("2", "Latest", -5), leg, other)
 	before := f.Store.Dump()
 	run := must[workflows.OldRun](t)(api.Preview(t.Context(), "added"))

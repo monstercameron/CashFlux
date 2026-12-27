@@ -81,6 +81,7 @@ func crowd(tb testing.TB, count int) *kerneltest.Fixture {
 			last.CategoryID, last.Amount.Amount = []string{"pay", "gig"}[random.IntN(2)], int64(100000+random.IntN(300000))
 		case kind < 7:
 			half := last.Amount.Amount / 2
+			last.CategoryID = ""
 			last.Splits = []domain.CategorySplit{{CategoryID: spending[random.IntN(len(spending))], Amount: money.New(half, last.Amount.Currency)},
 				{CategoryID: spending[random.IntN(len(spending))], MemberID: "bo", Amount: money.New(last.Amount.Amount-half, last.Amount.Currency)}}
 		case kind == 7: // money back

@@ -56,7 +56,12 @@ func TestAnyEventAddsUp(t *testing.T) {
 		var all []booked
 		for i := range 30 {
 			currency, on := []string{"USD", "EUR", "JPY"}[roll(3)], 1+roll(20)
-			one := domain.Transaction{ID: fmt.Sprint("t", i), AccountID: currency, CategoryID: []string{"", "fun", "salary"}[roll(3)], Amount: money.New(int64(4*(roll(5_000)-4_000)), currency)}
+			amt := int64(4 * (roll(5_000) - 4_000))
+			cat := []string{"", "fun"}[roll(2)]
+			if amt > 0 {
+				cat = []string{"", "fun", "salary"}[roll(3)]
+			}
+			one := domain.Transaction{ID: fmt.Sprint("t", i), AccountID: currency, CategoryID: cat, Amount: money.New(amt, currency)}
 			// Midnight in UTC is how days are kept; an import can bring the hour and the zone of the bank.
 			one.Date = time.Date(2026, time.March, on, roll(24), roll(60), 0, 0, zones[roll(3)])
 			kerneltest.Seed(t, f, kernel.Transactions, one)
