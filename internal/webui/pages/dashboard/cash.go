@@ -20,19 +20,20 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// cash draws how the answer comes about: the cash of the month up to today and how it goes down from
-// there bill by bill, and beside it the same as a sum. It is there when an account holds cash.
-// On a wide screen what needs somebody now stands under the sum; on a phone urgent items and late
-// payments come first, above the sum and chart.
+// cash draws what needs somebody now above the picture of the cash and its sum, at every width.
+// On a phone the sum sits above the picture; on a wide screen they stand side by side.
 func (p *home) cash(ctx context.Context, stage *design.Stage) h.Node {
 	picture := func(ctx context.Context) h.Node { return stage.Wrap(ctx, 1, 320, p.cashPicture) }
-	return h.IfElse(design.Field(p.data, func(s sheet) bool { return s.Cash != nil }), func(ctx context.Context) h.Node {
-		return h.IfElse(p.phone, func(ctx context.Context) h.Node {
-			return design.Stacked(ctx, p.needsNow, p.latePayments, p.sum, picture)
-		}, func(ctx context.Context) h.Node {
-			return design.Beside(ctx, picture, func(ctx context.Context) h.Node { return h.Fragment(p.sum(ctx), p.needsNow(ctx)) })
-		})
-	}, p.needsNow)
+	return h.Fragment(
+		p.needsNow(ctx),
+		h.If(design.Field(p.data, func(s sheet) bool { return s.Cash != nil }), func(ctx context.Context) h.Node {
+			return h.IfElse(p.phone, func(ctx context.Context) h.Node {
+				return design.Stacked(ctx, p.sum, picture)
+			}, func(ctx context.Context) h.Node {
+				return design.Beside(ctx, picture, p.sum)
+			})
+		}),
+	)
 }
 
 func (p *home) cashPicture(ctx context.Context) h.Node {

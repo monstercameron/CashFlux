@@ -71,3 +71,50 @@ func TestPhoneShowsNeedsFirstAndKeepsThingsToLookAtLink(t *testing.T) {
 		t.Fatalf("on phone, urgent need (pos %d) should appear before sum/chart (pos %d)", needPos, sumPos)
 	}
 }
+
+// R7-14-4: on a wide window with an overdraft, three late bills and two overspent budgets, the
+// urgent list stands above the chart in order (overdraft, collapsed late bills, budgets, chart),
+// and the headline never says "Your bills are covered" while bills are late.
+func TestWideWindowShowsUrgentBeforeChartAndDoesNotSayCoveredWhenLate(t *testing.T) {
+	hld := household(t)
+	// Add a big savings balance so after overdraft and late bills, bills are payable but goals fall short.
+	sav := checking(400000)
+	sav.ID, sav.Name, sav.Type = "savings", "Savings", domain.TypeSavings
+	over := checking(-182000)
+	over.ID, over.Name = "over", "Joint Checking"
+	kerneltest.Seed(t, hld.Fixture, kernel.Accounts, sav, over)
+
+	// Three late bills totaling $2,010.
+	b1, b2, b3 := bill(100000), bill(60000), bill(41000)
+	b1.ID, b1.Label, b1.NextDue = "rent", "Rent", on(3, 5)
+	b2.ID, b2.Label, b2.NextDue = "car", "Car loan", on(3, 8)
+	b3.ID, b3.Label, b3.NextDue = "gym", "Gym", on(3, 10)
+	kerneltest.Seed(t, hld.Fixture, kernel.Recurring, b1, b2, b3)
+
+	// A second overspent budget besides Groceries, plus a large goal so GoalsShort is reached.
+	kerneltest.Seed(t, hld.Fixture, kernel.Categories, domain.Category{ID: "subs", Name: "Subscriptions"})
+	kerneltest.Seed(t, hld.Fixture, kernel.Budgets, domain.Budget{ID: "subs", CategoryID: "subs", Period: domain.PeriodMonthly, Limit: usd(5000)})
+	kerneltest.Seed(t, hld.Fixture, kernel.Transactions, domain.Transaction{ID: "sub1", AccountID: "savings", CategoryID: "subs", Date: on(3, 12), Amount: usd(-9997)})
+	big := trip(9000000)
+	big.ID, big.Name = "big", "Big goal"
+	kerneltest.Seed(t, hld.Fixture, kernel.Goals, big)
+
+	// Wide window: BelowMD is false (default mock).
+	s := hld.open(t, "/")
+	s.WaitFor("urgent items and chart", has(s, "Joint Checking is $1,820 overdrawn.", "3 payments are late, $2,010.", "Subscriptions is $49.97 over", "How this adds up"))
+	text := s.Text()
+	if strings.Contains(text, "Your bills are covered") {
+		t.Fatalf("headline claims bills are covered while three bills are late:\n%s", text)
+	}
+	overPos := strings.Index(text, "Joint Checking is $1,820 overdrawn.")
+	latePos := strings.Index(text, "3 payments are late, $2,010.")
+	budgetPos := strings.Index(text, "Subscriptions is $49.97 over")
+	chartPos := strings.Index(text, "With every bill until Mar 31 paid")
+	if !(overPos >= 0 && overPos < latePos && latePos < budgetPos && budgetPos < chartPos) {
+		t.Fatalf("wrong order on wide window: overdraft=%d late=%d budget=%d chart=%d", overPos, latePos, budgetPos, chartPos)
+	}
+	// The collapsed late-bills entry links to Bills.
+	if links := s.QueryAll(`a[href="/recurring"]`); len(links) == 0 {
+		t.Fatal("collapsed late-bills entry does not link to /recurring")
+	}
+}

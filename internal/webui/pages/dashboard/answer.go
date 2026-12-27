@@ -65,9 +65,20 @@ func lookLink(ctx context.Context, key string, count int) widgets.Action {
 	return widgets.Action{ID: "look", Label: kit.Lit(plural(ctx, key, count)), Href: "?open=" + openLook}
 }
 
-func answerKey(m dashboard.Spendable, member bool) string {
+func answerKey(m dashboard.Spendable, member, hasLate bool) string {
 	verdict := verdicts[m.State]
 	switch m.State {
+	case dashboard.GoalsShort:
+		if hasLate {
+			if member {
+				return "web.dashboard.answer.goals.late.member"
+			}
+			return "web.dashboard.answer.goals.late"
+		}
+	case dashboard.KeepShort:
+		if hasLate {
+			return "web.dashboard.answer.keep.late"
+		}
 	case dashboard.Short:
 		if m.Overdrawn.Amount.IsPositive() {
 			if m.BillsTotal.IsPositive() {
@@ -104,7 +115,8 @@ func answerKey(m dashboard.Spendable, member bool) string {
 func answer(ctx context.Context, s sheet) []design.Sentence {
 	money, name := s.Spendable, s.name()
 	verdict := verdicts[money.State]
-	key, amount := answerKey(money, name != ""), money.Lacking
+	hasLate := s.Late.Count > 0 || money.LateCount > 0
+	key, amount := answerKey(money, name != "", hasLate), money.Lacking
 	if money.State == dashboard.Fine {
 		amount = money.Left.Amount
 	}

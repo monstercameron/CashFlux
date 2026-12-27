@@ -2232,8 +2232,11 @@
 		"web.dashboard.answer.fine": "Puedes gastar {amount} hasta {day}.",
 		"web.dashboard.answer.fine.member": "{member} puede gastar hasta {amount} hasta {day}, incluidas las cuentas compartidas.",
 		"web.dashboard.answer.goals": "Tus facturas están cubiertas hasta {day}, pero faltan {amount} para metas y transferencias previstas.",
+		"web.dashboard.answer.goals.late": "Después de tus facturas hasta {day}, faltan {amount} para metas y transferencias previstas.",
+		"web.dashboard.answer.goals.late.member": "Después de las facturas de {member} hasta {day}, faltan {amount} para metas y transferencias previstas.",
 		"web.dashboard.answer.goals.member": "Las facturas de {member} están cubiertas hasta {day}, pero faltan {amount} para metas y transferencias previstas.",
 		"web.dashboard.answer.keep": "Tus facturas y metas están cubiertas hasta {day}, pero faltan {amount} de lo que quieres conservar.",
+		"web.dashboard.answer.keep.late": "Después de tus facturas y metas hasta {day}, faltan {amount} de lo que quieres conservar.",
 		"web.dashboard.answer.never": "{account} nunca se confirmó, así que puede no ser exacto.",
 		"web.dashboard.answer.oldOne": "{account} se confirmó por última vez {day}, así que puede no ser exacto.",
 		"web.dashboard.answer.short": "Te faltan {amount} hasta {day}. Las facturas suman {bills} y tienes {cash}.",
@@ -9483,6 +9486,14 @@
 		"web.dashboard.need.import": {
 			"one": "{count} movimiento importado espera que lo revises.",
 			"other": "{count} movimientos importados esperan que los revises."
+		},
+		"web.dashboard.need.lateCount": {
+			"one": "{count} pago está atrasado.",
+			"other": "{count} pagos están atrasados."
+		},
+		"web.dashboard.need.lateMany": {
+			"one": "{count} pago está atrasado, {amount}.",
+			"other": "{count} pagos están atrasados, {amount}."
 		},
 		"web.dashboard.need.near": {
 			"one": "A {name} le quedan {amount} para {count} día.",

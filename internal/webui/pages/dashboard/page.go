@@ -186,7 +186,7 @@ func (p *home) body(ctx context.Context) h.Node {
 			stage.Listeners(),
 			h.IfElse(empty, p.welcome, p.exampleOpen),
 			p.cash(ctx, stage),
-			h.If(func(t *rx.Track) bool { return !p.phone(t) || page(t).Cash == nil }, p.latePayments),
+			p.latePayments(ctx),
 			h.If(func(t *rx.Track) bool { return page(t).starting() && !empty(t) }, p.setup),
 			h.If(func(t *rx.Track) bool { return !empty(t) }, func(ctx context.Context) h.Node {
 				return stage.Wrap(ctx, 2, 0, p.tiles)

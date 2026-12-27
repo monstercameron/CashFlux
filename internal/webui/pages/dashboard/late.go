@@ -31,44 +31,63 @@ func late(needs []dashboard.Need) []dashboard.Need {
 	return slices.DeleteFunc(slices.Clone(needs), func(need dashboard.Need) bool { return need.Kind != dashboard.NeedBillLate })
 }
 
-// pressing returns the needs that must be decided now and stand alone, and how many others are not
-// on the page. The kernel lists the worst first. Several late payments have a list of their own.
-func pressing(needs []dashboard.Need) (urgent []dashboard.Need, rest int) {
-	alone, listed := needs, 0
-	if behind := len(late(needs)); behind > 1 {
-		alone = slices.DeleteFunc(slices.Clone(needs), func(need dashboard.Need) bool { return need.Kind == dashboard.NeedBillLate })
-		listed = behind
-	}
-	for _, need := range alone[:min(maxListed, len(alone))] {
-		if need.Level != dashboard.Soon {
-			urgent = append(urgent, need)
-		}
-	}
-	return urgent, len(needs) - len(urgent) - listed
-}
-
-// needsNow is the worst of what needs somebody now, and the way to everything else in its last line.
-// Several late payments have a list of their own below it.
+// needsNow is the worst of what needs somebody now, in the kernel's order, and the way to
+// everything else in its last line. Several late payments share one entry at their place by
+// urgency, and also have a detailed list below.
 func (p *home) needsNow(ctx context.Context) h.Node {
 	return design.OpeningPart(ctx, design.Field(p.data, func(s sheet) *design.Opening {
 		out := &design.Opening{}
 		if s.Empty {
 			return out
 		}
-		urgent, rest := pressing(s.Needs)
-		for _, need := range urgent {
+		behind := len(late(s.Needs))
+		collapseLate := behind > 1
+		shown, lateShown := 0, false
+		for _, need := range s.Needs {
+			if len(out.Attention) >= maxListed || need.Level == dashboard.Soon {
+				break
+			}
+			if collapseLate && need.Kind == dashboard.NeedBillLate {
+				if !lateShown {
+					out.Attention = append(out.Attention, p.lateSummary(ctx, s, behind))
+					lateShown = true
+				}
+				continue
+			}
 			out.Attention = append(out.Attention, p.attention(ctx, s, need))
+			shown++
 		}
-		if rest == 0 || rest == len(s.Needs) {
+		listed := 0
+		if collapseLate {
+			listed = behind
+		}
+		rest := len(s.Needs) - shown - listed
+		if rest <= 0 || rest == len(s.Needs) {
 			return out
 		}
 		more := lookLink(ctx, "web.dashboard.look.more", rest)
-		if len(urgent) == 0 {
+		if len(out.Attention) == 0 {
 			out.Links = []widgets.Action{more}
 		}
 		out.More = &more
 		return out
 	}))
+}
+
+func (p *home) lateSummary(ctx context.Context, s sheet, count int) design.Attention {
+	var text design.Sentence
+	if s.Late.Count == count && s.Late.Total.Amount.IsPositive() {
+		text = design.SayCount("web.dashboard.need.lateMany", count,
+			design.Word("amount", design.AmountText(s.Late.Total.Amount)))
+	} else {
+		text = design.SayCount("web.dashboard.need.lateCount", count)
+	}
+	return design.Attention{
+		ID:     "need-late-group",
+		Tone:   design.Bad,
+		Text:   text,
+		Action: widgets.Action{ID: "open-need-late-group", Label: kit.Msg("web.dashboard.bills.all"), Href: s.address("/recurring", "")},
+	}
 }
 
 // latePayments lists the late payments when there are several. A single one is a need like others.
