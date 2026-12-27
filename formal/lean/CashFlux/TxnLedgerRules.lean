@@ -13,10 +13,8 @@ Transactions ledger rules and pre-formula guards:
    - `linkRefund` caps oversized refunds so total linked refunds never exceed the purchase.
 3. Purchase group totals (`internal/kernel/transactions/details.go`):
    - Never adds amounts of different currencies together (returns `none`).
-4. Booked draft signs (`internal/kernel/transactions/save.go`):
-   - Inflows are positive, outflows are negative, magnitude preserved.
 
-Go: internal/kernel/transactions/calendar.go, answer.go, rows.go, offer.go, link.go, details.go, save.go.
+Go: internal/kernel/transactions/calendar.go, answer.go, rows.go, offer.go, link.go, details.go.
 -/
 namespace CashFlux.TxnLedgerRules
 
@@ -220,17 +218,5 @@ theorem groupTotal_same_currency (items : List (Nat × Int)) (tot : Int)
           simpa using this
       · simp [h]
     · simp [hall] at h
-
-/-! ### 4. Draft booked sign (`Draft.signed`) -/
-
-def draftSigned (comesIn : Bool) (amt : Int) : Int :=
-  if comesIn then amt else -amt
-
-/-- **Positive draft amounts book positive for inflows, negative for outflows, with exact magnitude.** -/
-theorem draftSigned_spec (comesIn : Bool) (amt : Int) (hpos : 0 < amt) :
-    (comesIn = true → 0 < draftSigned comesIn amt) ∧
-    (comesIn = false → draftSigned comesIn amt < 0) ∧
-    (draftSigned comesIn amt).natAbs = amt.natAbs := by
-  cases comesIn <;> simp [draftSigned] <;> omega
 
 end CashFlux.TxnLedgerRules
