@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"unicode"
 
@@ -76,6 +77,24 @@ func TestBundledFontsCoverEveryCurrencySymbol(t *testing.T) {
 	}
 }
 
+// TestBundledFontsCoverOwnInterfaceArrows checks that arrow glyphs rendered by CashFlux itself
+// (→ in categorysign_picker, figure_ways, settings copy; ← ↑ ↓ → in help shortcuts) are present in
+// both bundled font families rather than falling back to device fonts.
+func TestBundledFontsCoverOwnInterfaceArrows(t *testing.T) {
+	faces := parseBundledFontFaces(t)
+	byFamily := map[string][]fontFaceRule{}
+	for _, f := range faces {
+		byFamily[f.family] = append(byFamily[f.family], f)
+	}
+	for _, family := range []string{"Besley", "Libre Franklin"} {
+		for _, r := range []rune{'←', '↑', '→', '↓'} {
+			if !familyCoversRune(byFamily[family], r) {
+				t.Errorf("%s lacks CashFlux interface arrow %q (U+%04X)", family, r, r)
+			}
+		}
+	}
+}
+
 func familyCoversRune(faces []fontFaceRule, r rune) bool {
 	// CSS Fonts matches @font-face rules in reverse declaration order.
 	for i := len(faces) - 1; i >= 0; i-- {
@@ -86,8 +105,24 @@ func familyCoversRune(faces []fontFaceRule, r rune) bool {
 	return false
 }
 
+var (
+	bundledFontsOnce sync.Once
+	bundledFontsData []fontFaceRule
+	bundledFontsErr  error
+)
+
 func parseBundledFontFaces(t *testing.T) []fontFaceRule {
 	t.Helper()
+	bundledFontsOnce.Do(func() {
+		bundledFontsData, bundledFontsErr = loadBundledFontFaces()
+	})
+	if bundledFontsErr != nil {
+		t.Fatal(bundledFontsErr)
+	}
+	return bundledFontsData
+}
+
+func loadBundledFontFaces() ([]fontFaceRule, error) {
 	rendered := css.RenderGlobalCSS(design.GlobalCSS(design.Theme()))
 	reBlock := regexp.MustCompile(`@font-face\s*\{([^}]+)\}`)
 	reFamily := regexp.MustCompile(`font-family:\s*"?([^";]+?)"?\s*;`)
@@ -98,29 +133,32 @@ func parseBundledFontFaces(t *testing.T) []fontFaceRule {
 		body := m[1]
 		fm, sm, rm := reFamily.FindStringSubmatch(body), reSrc.FindStringSubmatch(body), reRange.FindStringSubmatch(body)
 		if fm == nil || sm == nil || rm == nil {
-			t.Fatalf("incomplete @font-face block: %s", body)
+			return nil, fmt.Errorf("incomplete @font-face block: %s", body)
 		}
 		path := filepath.Join("..", "..", "..", "web", "fonts", "ledger", sm[1])
 		raw, err := os.ReadFile(path)
 		if err != nil {
-			t.Fatalf("read %s: %v", path, err)
+			return nil, fmt.Errorf("read %s: %w", path, err)
 		}
 		glyphs, err := woff2Codepoints(raw)
 		if err != nil {
-			t.Fatalf("parse %s: %v", path, err)
+			return nil, fmt.Errorf("parse %s: %w", path, err)
+		}
+		ranges, err := parseUnicodeRanges(rm[1])
+		if err != nil {
+			return nil, err
 		}
 		out = append(out, fontFaceRule{
 			family: fm[1],
 			file:   sm[1],
-			ranges: parseUnicodeRanges(t, rm[1]),
+			ranges: ranges,
 			glyphs: glyphs,
 		})
 	}
-	return out
+	return out, nil
 }
 
-func parseUnicodeRanges(t *testing.T, spec string) [][2]rune {
-	t.Helper()
+func parseUnicodeRanges(spec string) ([][2]rune, error) {
 	var out [][2]rune
 	for part := range strings.SplitSeq(spec, ",") {
 		s := strings.TrimSpace(part)
@@ -134,15 +172,15 @@ func parseUnicodeRanges(t *testing.T, spec string) [][2]rune {
 		}
 		lo, err := strconv.ParseInt(loStr, 16, 32)
 		if err != nil {
-			t.Fatalf("invalid unicode-range %q: %v", part, err)
+			return nil, fmt.Errorf("invalid unicode-range %q: %w", part, err)
 		}
 		hi, err := strconv.ParseInt(hiStr, 16, 32)
 		if err != nil {
-			t.Fatalf("invalid unicode-range %q: %v", part, err)
+			return nil, fmt.Errorf("invalid unicode-range %q: %w", part, err)
 		}
 		out = append(out, [2]rune{rune(lo), rune(hi)})
 	}
-	return out
+	return out, nil
 }
 
 func rangesContain(ranges [][2]rune, r rune) bool {
@@ -229,8 +267,20 @@ func brotliDecompress(comp []byte) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("neither brotli nor node is on PATH")
 	}
-	cmd := exec.Command(node, "-e", `const fs=require("node:fs"),zlib=require("node:zlib");process.stdout.write(zlib.brotliDecompressSync(fs.readFileSync(0)));`)
-	cmd.Stdin = bytes.NewReader(comp)
+	tmp, err := os.CreateTemp("", "woff2-*.br")
+	if err != nil {
+		return nil, err
+	}
+	tmpPath := tmp.Name()
+	defer os.Remove(tmpPath)
+	if _, err := tmp.Write(comp); err != nil {
+		_ = tmp.Close()
+		return nil, err
+	}
+	if err := tmp.Close(); err != nil {
+		return nil, err
+	}
+	cmd := exec.Command(node, "-e", `const fs=require("node:fs"),zlib=require("node:zlib");process.stdout.write(zlib.brotliDecompressSync(fs.readFileSync(process.argv[1])));`, tmpPath)
 	var out, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &stderr
 	if err := cmd.Run(); err != nil {
