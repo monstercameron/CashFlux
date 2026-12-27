@@ -38,7 +38,8 @@ type Transfer struct {
 	Day         time.Time
 	Description string
 	Source      domain.TxnSource
-	// Bill is a bill this transfer pays. It is marked as paid in the same step.
+	// Bill is a bill this transfer pays. It is marked as paid in the same step, unless less arrives than
+	// is still to be paid of it: then it stays open with the rest.
 	Bill *BillDue
 	// Shown is the preview the person agreed to. The command is refused when it would do something
 	// else now. Nil skips the check.
@@ -118,7 +119,11 @@ func (s service) Transfer(ctx context.Context, t Transfer) (Transferred, error) 
 		if t.Shown != nil && *t.Shown != plan.TransferPreview {
 			return kernel.ErrConflict
 		}
-		if err := createRows(tx, plan.rows); err != nil {
+		part, err := t.paysPart(tx, plan.To.Change)
+		if err != nil {
+			return err
+		}
+		if err := createRows(tx, plan.rows); err != nil || part {
 			return err
 		}
 		return payBill(tx, t.Bill)
@@ -146,6 +151,23 @@ func createRows(tx *kernel.Tx, rows transfer.Rows) error {
 		}
 	}
 	return nil
+}
+
+// paysPart reports whether less arrives than is still to be paid of the bill. It has to be asked before the
+// money is moved.
+func (t Transfer) paysPart(tx *kernel.Tx, arrives money.Money) (bool, error) {
+	if t.Bill == nil {
+		return false, nil
+	}
+	b, err := readBooks(tx, tx.Now(), tx.Today())
+	if err != nil {
+		return false, err
+	}
+	next, err := b.nextBill(b.accounts[t.ToAccountID])
+	if err != nil || next == nil || next.BillDue != *t.Bill {
+		return false, err
+	}
+	return !next.LeftAfter(arrives).IsZero(), nil
 }
 
 // payBill records that a due date of a bill has been paid.

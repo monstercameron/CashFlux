@@ -150,7 +150,18 @@ type TransferChoice struct {
 // TransferBill is a bill a transfer can pay. BillDue goes into Transfer.Bill.
 type TransferBill struct {
 	BillDue
+	// Amount is what is still to be paid of it.
 	Amount money.Money
+}
+
+// LeftAfter returns what is still to be paid of the bill once an amount has arrived, and zero when that
+// pays it. A smaller amount must not mark the bill as paid: the rest would disappear from what is due.
+// Amounts in two currencies cannot be compared, so then the person decides.
+func (b TransferBill) LeftAfter(arrives money.Money) money.Money {
+	if arrives.Currency != b.Amount.Currency || arrives.Amount >= b.Amount.Amount {
+		return money.Zero(b.Amount.Currency)
+	}
+	return money.New(b.Amount.Amount-max(arrives.Amount, 0), b.Amount.Currency)
 }
 
 func (s service) TransferForm(ctx context.Context, fromID, toID string) (TransferForm, error) {

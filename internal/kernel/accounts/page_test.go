@@ -424,7 +424,7 @@ func TestTransferFormOffersTheOpenBill(t *testing.T) {
 		t.Errorf("%d accounts, first %+v", len(got.Accounts), first)
 	}
 	pay := payCard()
-	pay.Bill = &got.Bill.BillDue
+	pay.Bill, pay.Amount = &got.Bill.BillDue, got.Bill.Amount
 	if _, err := api.Transfer(t.Context(), pay); err != nil {
 		t.Fatal(err)
 	}
@@ -444,7 +444,7 @@ func TestTransferFormOffersTheOpenBill(t *testing.T) {
 	if want := (accounts.TransferBill{BillDue: accounts.BillDue{ID: "recurring:rate", Day: day(21)}, Amount: usd(50_00)}); got.Bill == nil || *got.Bill != want {
 		t.Fatalf("the bill of the loan is %+v", got.Bill)
 	}
-	pay.ID, pay.Bill, pay.ToAccountID = "pay-loan", &got.Bill.BillDue, "loan"
+	pay.ID, pay.Bill, pay.Amount, pay.ToAccountID = "pay-loan", &got.Bill.BillDue, got.Bill.Amount, "loan"
 	if _, err := api.Transfer(t.Context(), pay); err != nil {
 		t.Fatal(err)
 	}

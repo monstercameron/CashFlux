@@ -192,6 +192,15 @@ func (f *transfer) bill(t *rx.Track) *accounts.TransferBill {
 	return nil
 }
 
+// left is what is still to be paid of the bill after the move, and zero when the move pays it, when there
+// is no bill or while the kernel has not answered.
+func (f *transfer) left(t *rx.Track) money.Money {
+	if bill, change := f.bill(t), f.shown(t); bill != nil && change != nil {
+		return bill.LeftAfter(change.To.Change)
+	}
+	return money.Money{}
+}
+
 // currency is that of an account, or "" while none is chosen.
 func (f *transfer) currency(accountID string) string { return currencyIn(f.choices, accountID) }
 
@@ -220,7 +229,7 @@ func (f *transfer) fields(ctx context.Context) []widgets.FormField[move] {
 				return i18n.T(ctx, "web.accounts.move.bill", i18n.Str("day", design.Day(ctx, bill.Day, f.page.today())))
 			}
 			return ""
-		}), Hidden: func(t *rx.Track, _ func(string) string) bool { return f.bill(t) == nil }},
+		}), Hidden: func(t *rx.Track, _ func(string) string) bool { return f.bill(t) == nil || !f.left(t).IsZero() }},
 			func(m move) bool { return m.PaysBill }, func(m *move, v bool) { m.PaysBill = v }),
 	}
 	// What the move does stands above the rare choices, where nobody has to look for it.
@@ -243,6 +252,13 @@ func (f *transfer) effects(ctx context.Context) []widgets.FormField[move] {
 		})
 	}
 	return []widgets.FormField[move]{
+		preview[move]("bill-left", func(t *rx.Track) string {
+			left := f.left(t)
+			if left.IsZero() {
+				return ""
+			}
+			return i18n.T(ctx, "web.accounts.move.bill.left", i18n.Str("amount", design.AmountText(left)), i18n.Str("day", design.Day(ctx, f.bill(t).Day, f.page.today())))
+		}),
 		after("after-from", func(change *accounts.TransferPreview) accounts.TransferSide { return change.From }),
 		after("after-to", func(change *accounts.TransferPreview) accounts.TransferSide { return change.To }),
 	}

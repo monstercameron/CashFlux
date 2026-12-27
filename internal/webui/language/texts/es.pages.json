@@ -304,6 +304,7 @@
 		"web.accounts.move.after": "{account}: {before} pasa a {after}",
 		"web.accounts.move.amount": "Importe",
 		"web.accounts.move.bill": "Con esto se paga la factura que vence {day}",
+		"web.accounts.move.bill.left": "Eso es una parte de la factura que vence {day}. Quedan {amount} por pagar.",
 		"web.accounts.move.day": "Día",
 		"web.accounts.move.debt": "{account}: debes {after} en vez de {before}",
 		"web.accounts.move.done": "Dinero movido",
