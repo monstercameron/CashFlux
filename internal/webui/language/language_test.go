@@ -6,6 +6,7 @@ package language
 
 import (
 	"os"
+	"regexp"
 	"slices"
 	"testing"
 )
@@ -50,5 +51,32 @@ func TestParseTextsMergesAndRejectsBadJSON(t *testing.T) {
 	}
 	if err := parseTexts("bad.json", []byte(`{`), &out); err == nil {
 		t.Error("accepted invalid JSON")
+	}
+}
+
+// TestSpanishTextsAvoidForbiddenWords pins R7-5-2: Spanish copy must use CashFlux's chosen terms
+// ("movimientos" instead of "transacciones", "recuadros" instead of "cuadros").
+func TestSpanishTextsAvoidForbiddenWords(t *testing.T) {
+	texts, err := Read("es")
+	if err != nil {
+		t.Fatalf("Read(es): %v", err)
+	}
+	forbidden := []*regexp.Regexp{
+		regexp.MustCompile(`(?i)\btransacci(?:ón|on|ones)\b`),
+		regexp.MustCompile(`(?i)\bcuadros?\b`),
+	}
+	check := func(kind string, entries map[string]string) {
+		for key, val := range entries {
+			for _, re := range forbidden {
+				if hit := re.FindString(val); hit != "" {
+					t.Errorf("es %s %q uses forbidden word %q: %q", kind, key, hit, val)
+				}
+			}
+		}
+	}
+	check("messages", texts.Messages)
+	check("kernel", texts.Kernel)
+	for key, forms := range texts.Plurals {
+		check("plurals."+key, forms)
 	}
 }
