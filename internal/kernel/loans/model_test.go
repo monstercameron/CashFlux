@@ -25,6 +25,7 @@ type loanModel struct {
 	at        map[string]int
 	paidAmt   map[string]int64
 	booked    map[int]bool
+	corrected map[int]int64 // month -> person-chosen interest magnitude (>0)
 	charged   map[int]int64 // month -> lender charge magnitude (>0)
 	counted   map[string]bool
 	payments  []string
@@ -40,17 +41,18 @@ func newLoanModel(t *testing.T) *loanModel {
 	// Seed s1 before reactions (as Saved in LoanInterest.tla).
 	kerneltest.Seed(t, f, kernel.Transactions, pays("s1", "car", on(time.Month(4), 5), 620_00)...)
 	return &loanModel{
-		f:        f,
-		api:      loans.New(f.Kernel),
-		opening:  16200_00,
-		rate:     7.4,
-		at:       map[string]int{"s1": 4, "n1": 0, "n2": 0, "n3": 0},
-		paidAmt:  map[string]int64{"s1": 620_00, "n1": 620_00, "n2": 620_00, "n3": 620_00},
-		booked:   map[int]bool{},
-		charged:  map[int]int64{},
-		counted:  map[string]bool{},
-		payments: []string{"s1", "n1", "n2", "n3"},
-		months:   []int{4, 5, 6},
+		f:         f,
+		api:       loans.New(f.Kernel),
+		opening:   16200_00,
+		rate:      7.4,
+		at:        map[string]int{"s1": 4, "n1": 0, "n2": 0, "n3": 0},
+		paidAmt:   map[string]int64{"s1": 620_00, "n1": 620_00, "n2": 620_00, "n3": 620_00},
+		booked:    map[int]bool{},
+		corrected: map[int]int64{},
+		charged:   map[int]int64{},
+		counted:   map[string]bool{},
+		payments:  []string{"s1", "n1", "n2", "n3"},
+		months:    []int{4, 5, 6},
 	}
 }
 
@@ -88,8 +90,8 @@ func (m *loanModel) gap(month int) int {
 	return month - last
 }
 
-// trueAmounts computes TrueAmounts(at, booked, charged, rate) from LoanInterest.tla using exact
-// repay.Interest math.
+// trueAmounts computes TrueAmounts from LoanInterest.tla using exact repay.Interest math,
+// preserving person-corrected months and feeding their amounts into later months.
 func (m *loanModel) trueAmounts(t *testing.T) map[int]int64 {
 	t.Helper()
 	out := map[int]int64{}
@@ -97,14 +99,20 @@ func (m *loanModel) trueAmounts(t *testing.T) map[int]int64 {
 	for _, month := range m.months {
 		var cost int64
 		if charge, ok := m.charged[month]; ok {
-			cost = charge
-		} else if m.booked[month] {
-			amt, err := repay.Interest(owed, m.rate, m.gap(month))
-			if err != nil {
-				t.Fatal(err)
+			cost += charge
+		}
+		if m.booked[month] {
+			if corr, ok := m.corrected[month]; ok {
+				out[month] = corr
+				cost += corr
+			} else if _, hasCharge := m.charged[month]; !hasCharge {
+				amt, err := repay.Interest(owed, m.rate, m.gap(month))
+				if err != nil {
+					t.Fatal(err)
+				}
+				out[month] = amt
+				cost += amt
 			}
-			out[month] = amt
-			cost = amt
 		}
 		_, paid := m.inMonth(month)
 		owed = owed - paid + cost
@@ -127,22 +135,27 @@ func (m *loanModel) check(t *testing.T, step string) {
 		val, hasEntry := got[id]
 		count, _ := m.inMonth(month)
 		_, isCharged := m.charged[month]
+		corrAmt, isCorrected := m.corrected[month]
 
 		// OnlyWithAPayment
-		if hasEntry && count == 0 {
+		if hasEntry && !isCorrected && count == 0 {
 			t.Fatalf("%s: month %d has interest %d with no payment", step, month, val)
 		}
 		// NeverBesideTheCharge
-		if hasEntry && isCharged {
+		if hasEntry && !isCorrected && isCharged {
 			t.Fatalf("%s: month %d has both interest %d and lender charge", step, month, val)
 		}
 		// SavedStayAsTheyAre / NothingLost / OncePerMonth
 		if hasEntry != m.booked[month] {
 			t.Fatalf("%s: month %d booked=%v (val=%d), model wants %v (got=%v)", step, month, hasEntry, val, m.booked[month], got)
 		}
+		// CorrectedStays
+		if m.booked[month] && isCorrected && val != -corrAmt {
+			t.Fatalf("%s: month %d corrected interest=%d, want %d", step, month, val, -corrAmt)
+		}
 		// AmountsMatchBalance
 		if m.booked[month] && val != -wantAmt[month] {
-			t.Fatalf("%s: month %d interest=%d, want %d (at=%v, charged=%v, rate=%.1f)", step, month, val, -wantAmt[month], m.at, m.charged, m.rate)
+			t.Fatalf("%s: month %d interest=%d, want %d (at=%v, charged=%v, corrected=%v, rate=%.1f)", step, month, val, -wantAmt[month], m.at, m.charged, m.corrected, m.rate)
 		}
 	}
 }
@@ -156,11 +169,11 @@ func TestLoanInterestFollowsTheSpecification(t *testing.T) {
 	rates := []float64{7.4, 6.0, 9.5}
 	payAmounts := []int64{400_00, 620_00, 1200_00}
 
-	for range 80 {
+	for range 100 {
 		m := newLoanModel(t)
 		m.check(t, "init")
-		for range 30 {
-			switch r.IntN(7) {
+		for range 35 {
+			switch r.IntN(11) {
 			case 0: // Pay(p, month)
 				p := m.payments[r.IntN(len(m.payments))]
 				if m.at[p] != 0 {
@@ -170,7 +183,7 @@ func TestLoanInterestFollowsTheSpecification(t *testing.T) {
 				amt := payAmounts[r.IntN(len(payAmounts))]
 				m.paidAmt[p] = amt
 				change(t, m.f, pays(p, "car", on(time.Month(month), 5), amt))
-				if !m.others(p, month) && m.charged[month] == 0 {
+				if !m.booked[month] && !m.others(p, month) && m.charged[month] == 0 {
 					m.booked[month] = true
 				}
 				m.at[p] = month
@@ -185,7 +198,7 @@ func TestLoanInterestFollowsTheSpecification(t *testing.T) {
 				}
 				from := m.at[p]
 				change(t, m.f, nil, p, p+"-out")
-				if !m.others(p, from) {
+				if _, isCorr := m.corrected[from]; !isCorr && !m.others(p, from) {
 					delete(m.booked, from)
 				}
 				m.at[p] = 0
@@ -204,10 +217,10 @@ func TestLoanInterestFollowsTheSpecification(t *testing.T) {
 				}
 				had := m.booked[from]
 				change(t, m.f, pays(p, "car", on(time.Month(to), 5), m.paidAmt[p]))
-				if !m.others(p, from) {
+				if _, isCorr := m.corrected[from]; !isCorr && !m.others(p, from) {
 					delete(m.booked, from)
 				}
-				if had && !m.others(p, to) && m.charged[to] == 0 {
+				if had && !m.booked[to] && !m.others(p, to) && m.charged[to] == 0 {
 					m.booked[to] = true
 				}
 				if had {
@@ -220,6 +233,9 @@ func TestLoanInterestFollowsTheSpecification(t *testing.T) {
 			case 3: // Charge(month)
 				month := m.months[r.IntN(len(m.months))]
 				if m.charged[month] != 0 {
+					continue
+				}
+				if _, isCorr := m.corrected[month]; isCorr {
 					continue
 				}
 				// Pick a realistic lender charge within half-to-double of the month's estimate across all rates.
@@ -326,8 +342,10 @@ func TestLoanInterestFollowsTheSpecification(t *testing.T) {
 				}
 				if withCharge {
 					m.charged[month] = chargeAmt
-					delete(m.booked, month)
-				} else if hadOthers == 0 && m.charged[month] == 0 {
+					if _, isCorr := m.corrected[month]; !isCorr {
+						delete(m.booked, month)
+					}
+				} else if !m.booked[month] && hadOthers == 0 && m.charged[month] == 0 {
 					m.booked[month] = true
 				}
 				seen["import"]++
@@ -372,10 +390,80 @@ func TestLoanInterestFollowsTheSpecification(t *testing.T) {
 				m.rate = next
 				seen["setRate"]++
 				m.check(t, fmt.Sprintf("setRate(%.1f)", next))
+
+			case 7: // Correct(month)
+				month := m.months[r.IntN(len(m.months))]
+				if !m.booked[month] {
+					continue
+				}
+				if _, isCorr := m.corrected[month]; isCorr {
+					continue
+				}
+				id := m.shareID(month)
+				var row domain.Transaction
+				for _, tx := range kerneltest.All(t, m.f, kernel.Transactions) {
+					if tx.ID == id {
+						row = tx
+						break
+					}
+				}
+				corrAmt := int64(98_00)
+				if row.Amount == usd(-corrAmt) {
+					corrAmt = 101_35
+				}
+				row.Amount = usd(-corrAmt)
+				change(t, m.f, []domain.Transaction{row})
+				m.corrected[month] = corrAmt
+				seen["correct"]++
+				m.check(t, fmt.Sprintf("correct(m%d, %d)", month, corrAmt))
+
+			case 8: // UseEstimate(month)
+				month := m.months[r.IntN(len(m.months))]
+				if _, isCorr := m.corrected[month]; !isCorr {
+					continue
+				}
+				if _, err := m.api.UseEstimate(t.Context(), "car", on(time.Month(month), 5)); err != nil {
+					t.Fatal(err)
+				}
+				delete(m.corrected, month)
+				if count, _ := m.inMonth(month); count == 0 || m.charged[month] != 0 {
+					delete(m.booked, month)
+				}
+				seen["useEstimate"]++
+				m.check(t, fmt.Sprintf("useEstimate(m%d)", month))
+
+			case 9: // DeleteCorrected(month)
+				month := m.months[r.IntN(len(m.months))]
+				if _, isCorr := m.corrected[month]; !isCorr {
+					continue
+				}
+				change(t, m.f, nil, m.shareID(month))
+				delete(m.corrected, month)
+				delete(m.booked, month)
+				seen["deleteCorrected"]++
+				m.check(t, fmt.Sprintf("deleteCorrected(m%d)", month))
+
+			case 10: // No-op payment edit (reviewed / desc)
+				p := m.payments[r.IntN(len(m.payments))]
+				if m.at[p] == 0 {
+					continue
+				}
+				var row domain.Transaction
+				for _, tx := range kerneltest.All(t, m.f, kernel.Transactions) {
+					if tx.ID == p {
+						row = tx
+						break
+					}
+				}
+				row.Reviewed = !row.Reviewed
+				row.Desc = "Checked payment"
+				change(t, m.f, []domain.Transaction{row})
+				seen["noopEdit"]++
+				m.check(t, fmt.Sprintf("noopEdit(%s)", p))
 			}
 		}
 	}
-	for _, action := range []string{"pay", "remove", "move", "charge", "import", "edit", "setRate"} {
+	for _, action := range []string{"pay", "remove", "move", "charge", "import", "edit", "setRate", "correct", "useEstimate", "deleteCorrected", "noopEdit"} {
 		if seen[action] < 10 {
 			t.Errorf("%q happened %d times, which says little: %v", action, seen[action], seen)
 		}

@@ -566,3 +566,187 @@ func TestEarlierPayoffRemovesLaterInterest(t *testing.T) {
 	change(t, f, pays("pMay", "car", on(5, 5), 16500_00))
 	expect(t, f, "paid off in May", map[string]int64{may: -99_90})
 }
+
+// Every row of the R7-specialist-15-2 report table must keep the person's $98.00 statement
+// correction on the $16,200 car loan at 7.4%. Edits of a payment that change neither amount, day
+// nor account must recalculate nothing, and later months must start from what is owed with $98.00.
+func TestCorrectedInterestStaysAcrossEdits(t *testing.T) {
+	rowOf := func(t *testing.T, f *kerneltest.Fixture, id string) domain.Transaction {
+		t.Helper()
+		for _, row := range kerneltest.All(t, f, kernel.Transactions) {
+			if row.ID == id {
+				return row
+			}
+		}
+		t.Fatalf("missing transaction %s", id)
+		return domain.Transaction{}
+	}
+	for name, tc := range map[string]struct {
+		act        func(t *testing.T, f *kerneltest.Fixture, p domain.Transaction) kernel.Receipt
+		noRecalc   bool
+		wantExtras map[string]int64
+	}{
+		"mark May payment reviewed": {
+			act: func(t *testing.T, f *kerneltest.Fixture, p domain.Transaction) kernel.Receipt {
+				p.Reviewed = true
+				return change(t, f, []domain.Transaction{p})
+			},
+			noRecalc:   true,
+			wantExtras: map[string]int64{may: -98_00},
+		},
+		"mark May payment cleared": {
+			act: func(t *testing.T, f *kerneltest.Fixture, p domain.Transaction) kernel.Receipt {
+				p.Cleared = true
+				return change(t, f, []domain.Transaction{p})
+			},
+			noRecalc:   true,
+			wantExtras: map[string]int64{may: -98_00},
+		},
+		"change description of May payment": {
+			act: func(t *testing.T, f *kerneltest.Fixture, p domain.Transaction) kernel.Receipt {
+				p.Desc = "May car payment"
+				return change(t, f, []domain.Transaction{p})
+			},
+			noRecalc:   true,
+			wantExtras: map[string]int64{may: -98_00},
+		},
+		"add a second payment in May": {
+			act: func(t *testing.T, f *kerneltest.Fixture, _ domain.Transaction) kernel.Receipt {
+				return change(t, f, pays("pMay2", "car", on(5, 20), 50_00))
+			},
+			wantExtras: map[string]int64{may: -98_00},
+		},
+		"add a forgotten April payment": {
+			act: func(t *testing.T, f *kerneltest.Fixture, _ domain.Transaction) kernel.Receipt {
+				return change(t, f, pays("pApr", "car", on(4, 5), 620_00))
+			},
+			wantExtras: map[string]int64{april: -99_90, may: -98_00},
+		},
+		"add a payment in June": {
+			act: func(t *testing.T, f *kerneltest.Fixture, _ domain.Transaction) kernel.Receipt {
+				return change(t, f, pays("pJun", "car", on(6, 5), 620_00))
+			},
+			// Owed after May is $16,200 - $620 + $98.00 = $15,678.00 -> 7.4%/12 = $96.68.
+			wantExtras: map[string]int64{may: -98_00, june: -96_68},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := household(t, carLoan())
+			change(t, f, pays("pMay", "car", on(5, 5), 620_00))
+			entry := rowOf(t, f, may)
+			if entry.ShareSource != domain.ShareByApp {
+				t.Fatalf("fresh entry ShareSource = %q, want %q", entry.ShareSource, domain.ShareByApp)
+			}
+			entry.Amount, entry.Reviewed = usd(-98_00), true
+			change(t, f, []domain.Transaction{entry})
+			if got := rowOf(t, f, may); got.ShareSource != domain.ShareByPerson {
+				t.Fatalf("corrected entry ShareSource = %q, want %q", got.ShareSource, domain.ShareByPerson)
+			}
+
+			rec := tc.act(t, f, rowOf(t, f, "pMay"))
+			expect(t, f, name, tc.wantExtras)
+			if got := rowOf(t, f, may); got.Amount != usd(-98_00) || got.ShareSource != domain.ShareByPerson {
+				t.Errorf("May entry = %v (%q), want -$98.00 (person)", got.Amount, got.ShareSource)
+			}
+			if tc.noRecalc {
+				for _, ch := range rec.Changes {
+					if ch.ID == may {
+						t.Errorf("no-op payment edit touched May interest entry: %+v", ch)
+					}
+				}
+			}
+		})
+	}
+}
+
+// Correcting an interest entry, asking for the estimate again, deleting the corrected entry, and
+// undoing each step must all be exact (R7-specialist-15-2).
+func TestCorrectedInterestUseEstimateDeleteAndUndo(t *testing.T) {
+	f := household(t, carLoan())
+	api := loans.New(f.Kernel)
+	change(t, f, pays("pMay", "car", on(5, 5), 620_00))
+	change(t, f, pays("pJun", "car", on(6, 5), 620_00))
+	expect(t, f, "initial estimates", map[string]int64{may: -99_90, june: -96_69})
+
+	beforeCorrect := f.Store.Dump()
+	var mayRow domain.Transaction
+	for _, row := range kerneltest.All(t, f, kernel.Transactions) {
+		if row.ID == may {
+			mayRow = row
+		}
+	}
+	mayRow.Amount = usd(-98_00)
+	correctRec := change(t, f, []domain.Transaction{mayRow})
+	expect(t, f, "after correction", map[string]int64{may: -98_00, june: -96_68})
+
+	// Undo of the correction restores exact prior state (ShareByApp, $99.90, and June $96.69).
+	if _, err := f.Undo(t.Context(), correctRec); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(beforeCorrect, f.Store.Dump()) {
+		t.Fatalf("after undoing correction: store differs")
+	}
+
+	// Re-apply the correction, then ask for the estimate again.
+	change(t, f, []domain.Transaction{mayRow})
+	afterCorrect := f.Store.Dump()
+
+	// Viewer cannot call UseEstimate; missing/non-loan returns ErrNotFound; zero month is a no-op.
+	f.Identity.Become(domain.RoleViewer)
+	if _, err := api.UseEstimate(t.Context(), "car", on(5, 5)); !errors.Is(err, kernel.ErrForbidden) {
+		t.Errorf("viewer UseEstimate: %v", err)
+	}
+	f.Identity.Become(domain.RoleOwner)
+	if _, err := api.UseEstimate(t.Context(), "checking", on(5, 5)); !errors.Is(err, kernel.ErrNotFound) {
+		t.Errorf("non-loan UseEstimate: %v", err)
+	}
+	if rec, err := api.UseEstimate(t.Context(), "car", time.Time{}); err != nil || rec.Changed() {
+		t.Errorf("zero month UseEstimate: %+v, %v", rec, err)
+	}
+
+	restoreRec, err := api.UseEstimate(t.Context(), "car", on(5, 5))
+	if err != nil || !restoreRec.Changed() {
+		t.Fatalf("UseEstimate on corrected month: %+v, %v", restoreRec, err)
+	}
+	expect(t, f, "after UseEstimate", map[string]int64{may: -99_90, june: -96_69})
+	if again, err := api.UseEstimate(t.Context(), "car", on(5, 5)); err != nil || again.Changed() {
+		t.Errorf("second UseEstimate should be a no-op: %+v, %v", again, err)
+	}
+	if _, err := f.Undo(t.Context(), restoreRec); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(afterCorrect, f.Store.Dump()) {
+		t.Fatalf("after undoing UseEstimate: store differs")
+	}
+
+	// Deleting the corrected entry lets UseEstimate book it again, and Undo removes it again.
+	change(t, f, nil, may)
+	afterDelete := f.Store.Dump()
+	rebookRec, err := api.UseEstimate(t.Context(), "car", on(5, 5))
+	if err != nil || !rebookRec.Changed() {
+		t.Fatalf("UseEstimate after delete: %+v, %v", rebookRec, err)
+	}
+	expect(t, f, "rebooked after delete", map[string]int64{may: -99_90, june: -96_69})
+	if _, err := f.Undo(t.Context(), rebookRec); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(afterDelete, f.Store.Dump()) {
+		t.Fatalf("after undoing rebook: store differs")
+	}
+
+	// Deleting both the corrected entry and its payment lets a new payment book it again.
+	change(t, f, nil, "pMay", "pMay-out")
+	change(t, f, pays("pMayNew", "car", on(5, 5), 620_00))
+	expect(t, f, "new payment after deleting corrected entry", map[string]int64{may: -99_90, june: -96_69})
+
+	// Asking for the estimate after the payment was deleted removes the orphaned corrected entry.
+	mayRow.Amount = usd(-98_00)
+	change(t, f, []domain.Transaction{mayRow})
+	change(t, f, nil, "pMayNew", "pMayNew-out")
+	// Owed before June is $16,200 + $98.00 = $16,298.00 -> 7.4%/12 = $100.50.
+	expect(t, f, "corrected entry stays when payment removed", map[string]int64{may: -98_00, june: -100_50})
+	if _, err := api.UseEstimate(t.Context(), "car", on(5, 5)); err != nil {
+		t.Fatal(err)
+	}
+	expect(t, f, "UseEstimate without payment removes orphaned entry", map[string]int64{june: -99_90})
+}

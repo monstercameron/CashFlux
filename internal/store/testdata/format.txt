@@ -804,6 +804,7 @@
 2 transactions[].note string
 2 transactions[].payee string
 2 transactions[].reviewed bool
+3 transactions[].shareSource string
 2 transactions[].source string
 2 transactions[].sourceDocId string
 2 transactions[].splits[].amount.Amount int64
@@ -849,6 +850,7 @@
 2 transferOperations[].transactions[].note string
 2 transferOperations[].transactions[].payee string
 2 transferOperations[].transactions[].reviewed bool
+3 transferOperations[].transactions[].shareSource string
 2 transferOperations[].transactions[].source string
 2 transferOperations[].transactions[].sourceDocId string
 2 transferOperations[].transactions[].splits[].amount.Amount int64

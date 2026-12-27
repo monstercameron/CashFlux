@@ -41,6 +41,12 @@ type API interface {
 	// kernel.InvalidError that lists every field with a problem below. It books nothing: payments and
 	// the balance stay as they are.
 	SetTerms(ctx context.Context, edit Edit) (kernel.Receipt, error)
+	// UseEstimate restores the app's estimated interest for the calendar month of month: a corrected
+	// entry returns to the estimate, and a deleted one is booked again when a payment is still on
+	// record for that month. Later app-booked months recalculate from the resulting balance. Entries
+	// matched with a statement or turned into a transfer stay as they are. It needs
+	// kernel.EditRecords and fails with kernel.ErrNotFound like Form.
+	UseEstimate(ctx context.Context, accountID string, month time.Time) (kernel.Receipt, error)
 }
 
 // View is what the person is looking at.

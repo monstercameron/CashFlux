@@ -203,3 +203,7 @@ func (e *example) SetTerms(_ context.Context, edit loans.Edit) (kernel.Receipt, 
 	s.Terms = edit.Terms
 	return kernel.Receipt{}, nil
 }
+
+func (e *example) UseEstimate(context.Context, string, time.Time) (kernel.Receipt, error) {
+	return kernel.Receipt{}, nil
+}

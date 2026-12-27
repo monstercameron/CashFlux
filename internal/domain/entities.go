@@ -559,6 +559,10 @@ type Transaction struct {
 	SubscriptionName string `json:"subscriptionName,omitempty"`
 	// DebtMark says how the amount got the sign it has, on a debt that was converted (#530).
 	DebtMark *DebtMark `json:"debtMark,omitempty"`
+	// ShareSource says who decided the amount of an entry booked for a loan payment (interest or
+	// taxes and insurance). Empty means booked by the app; ShareByPerson keeps recalculation from
+	// overwriting a person's statement correction.
+	ShareSource ShareSource `json:"shareSource,omitempty"`
 }
 
 // AttachmentRef links a transaction to an Artifact-backed receipt, document, or

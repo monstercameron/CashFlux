@@ -7,8 +7,10 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/debtsign"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
@@ -86,6 +88,60 @@ func (s service) SetTerms(ctx context.Context, edit Edit) (kernel.Receipt, error
 			return err
 		}
 		return kernel.Put(tx, kernel.Accounts, account)
+	}})
+}
+
+func (s service) UseEstimate(ctx context.Context, accountID string, month time.Time) (kernel.Receipt, error) {
+	return s.k.Do(ctx, kernel.Command{Name: "loans.useEstimate", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		account, err := requireLoan(tx, accountID)
+		if err != nil || month.IsZero() {
+			return err
+		}
+		id := repay.ShareID(repay.InterestPrefix, account.ID, month)
+		entry, found, err := kernel.Get(tx, kernel.Transactions, id)
+		if err != nil {
+			return err
+		}
+		if found {
+			if entry.Cleared || entry.IsTransfer() || entry.ShareSource != domain.ShareByPerson {
+				return nil
+			}
+			all, err := kernel.List(tx, kernel.Transactions)
+			if err != nil {
+				return err
+			}
+			b := book{repay.NewBook(account, all, tx.Now())}
+			if _, ok := b.representative(interestShare, repay.MonthOf(month)); !ok {
+				_, err := kernel.Delete(tx, kernel.Transactions, entry.ID)
+				return err
+			}
+			entry.ShareSource = domain.ShareByApp
+			return kernel.Put(tx, kernel.Transactions, entry)
+		}
+		all, err := kernel.List(tx, kernel.Transactions)
+		if err != nil {
+			return err
+		}
+		b := book{repay.NewBook(account, all, tx.Now())}
+		payment, ok := b.representative(interestShare, repay.MonthOf(month))
+		if !ok || dateutil.CalendarDayUTC(payment.Date).Before(b.Confirmed) {
+			return nil
+		}
+		amount, err := b.Interest(payment)
+		if err != nil || amount <= 0 || b.Charged(payment.Date, -amount) {
+			return err
+		}
+		created := domain.Transaction{
+			ID: id, AccountID: account.ID, Date: payment.Date, Desc: interestShare.desc,
+			CategoryID: b.category(interestShare), MemberIDs: slices.Clone(payment.MemberIDs),
+			Amount: b.Stored(-amount),
+		}
+		created = debtsign.Mark(created, nil, account)
+		if err := kernel.Create(tx, kernel.Transactions, created); err != nil {
+			return err
+		}
+		tx.Notify(interestShare.notice, account.Name, money.New(amount, account.Currency))
+		return nil
 	}})
 }
 

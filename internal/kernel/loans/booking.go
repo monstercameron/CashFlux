@@ -163,14 +163,20 @@ func (b book) follow(tx *kernel.Tx, s share, deltas []kernel.Delta[domain.Transa
 		if d.After != nil && b.IsCharge(*d.After) {
 			left[repay.MonthOf(d.After.Date)] = true
 		}
-		if d.After != nil && d.After.AccountID == b.Account.ID && strings.HasPrefix(d.After.ID, prefix) {
+		restored, err := b.markPersonShare(tx, d, prefix)
+		if err != nil {
+			return 0, err
+		}
+		if !restored && d.After != nil && d.After.AccountID == b.Account.ID && strings.HasPrefix(d.After.ID, prefix) {
 			directEdited[d.After.ID] = true
 		}
-		if d.Before != nil && d.Before.AccountID == b.Account.ID {
-			noteMonth(repay.MonthOf(d.Before.Date))
-		}
-		if d.After != nil && d.After.AccountID == b.Account.ID {
-			noteMonth(repay.MonthOf(d.After.Date))
+		if affectsShares(d) {
+			if d.Before != nil && d.Before.AccountID == b.Account.ID {
+				noteMonth(repay.MonthOf(d.Before.Date))
+			}
+			if d.After != nil && d.After.AccountID == b.Account.ID {
+				noteMonth(repay.MonthOf(d.After.Date))
+			}
 		}
 	}
 	for _, at := range slices.Sorted(maps.Keys(left)) {
@@ -210,6 +216,43 @@ func (b book) follow(tx *kernel.Tx, s share, deltas []kernel.Delta[domain.Transa
 	return total, nil
 }
 
+// affectsShares reports whether a transaction edit can change loan interest or escrow amounts.
+// Edits that change neither amount, calendar day, account, transfer/checkpoint status nor share
+// source recalculate nothing.
+func affectsShares(d kernel.Delta[domain.Transaction]) bool {
+	if d.Before == nil || d.After == nil {
+		return true
+	}
+	return d.Before.Amount != d.After.Amount ||
+		!dateutil.CalendarDayUTC(d.Before.Date).Equal(dateutil.CalendarDayUTC(d.After.Date)) ||
+		d.Before.AccountID != d.After.AccountID ||
+		d.Before.IsTransfer() != d.After.IsTransfer() ||
+		d.Before.IsBalanceCheckpoint() != d.After.IsBalanceCheckpoint() ||
+		d.Before.ShareSource != d.After.ShareSource
+}
+
+// markPersonShare stamps ShareByPerson on a loan share entry whose amount was edited by a person,
+// and reports whether the edit instead cleared ShareByPerson back to ShareByApp.
+func (b book) markPersonShare(tx *kernel.Tx, d kernel.Delta[domain.Transaction], prefix string) (bool, error) {
+	if d.After == nil || d.After.AccountID != b.Account.ID || !strings.HasPrefix(d.After.ID, prefix) {
+		return false, nil
+	}
+	if d.Before != nil && d.Before.ShareSource == domain.ShareByPerson && d.After.ShareSource == domain.ShareByApp {
+		return true, nil
+	}
+	if d.Before != nil && d.Before.Amount != d.After.Amount && d.After.ShareSource != domain.ShareByPerson {
+		updated := *d.After
+		updated.ShareSource = domain.ShareByPerson
+		if err := kernel.Put(tx, kernel.Transactions, updated); err != nil {
+			return false, err
+		}
+		if idx := b.Find(updated.ID); idx >= 0 {
+			b.Rows[idx] = updated
+		}
+	}
+	return false, nil
+}
+
 func comparePayment(x, y domain.Transaction) int {
 	if c := x.Date.Compare(y.Date); c != 0 {
 		return c
@@ -235,10 +278,11 @@ func (b book) monthsToProcess(prefix, earliest string, recalcAll bool, freshByMo
 }
 
 // release takes back the entry of a month in which nothing is paid any more, or for which the
-// lender's own charge is on record. One that was matched with a statement or turned into a transfer stays.
+// lender's own charge is on record. One that was matched with a statement, corrected by a person,
+// or turned into a transfer stays.
 func (b book) release(tx *kernel.Tx, s share, at string) error {
 	i := b.Find(s.prefix + b.Account.ID + "-" + at)
-	if i < 0 || b.Rows[i].Cleared || b.Rows[i].IsTransfer() {
+	if i < 0 || b.Rows[i].Cleared || b.Rows[i].IsTransfer() || b.Rows[i].ShareSource == domain.ShareByPerson {
 		return nil
 	}
 	entry := b.Rows[i]
@@ -252,11 +296,11 @@ func (b book) release(tx *kernel.Tx, s share, at string) error {
 }
 
 // recalc updates an existing auto-booked entry so its amount and date match the current running
-// balance and payments. Entries that were cleared, turned into a transfer, confirmed earlier, or
-// directly edited by the current command stay as they are.
+// balance and payments. Entries that were cleared, corrected by a person, turned into a transfer,
+// confirmed earlier, or directly edited by the current command stay as they are.
 func (b book) recalc(tx *kernel.Tx, s share, month string, i int, skip map[string]bool) error {
 	entry := b.Rows[i]
-	if entry.Cleared || entry.IsTransfer() || skip[entry.ID] {
+	if entry.Cleared || entry.IsTransfer() || entry.ShareSource == domain.ShareByPerson || skip[entry.ID] {
 		return nil
 	}
 	if dateutil.CalendarDayUTC(entry.Date).Before(b.Confirmed) {
