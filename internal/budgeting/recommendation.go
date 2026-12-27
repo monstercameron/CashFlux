@@ -122,7 +122,7 @@ func comparableBudgetSpend(budget domain.Budget, covers map[string]bool, txns Ne
 		windowStart, windowEnd := PreviousPeriodRangeAnchored(budget.Period, windowEnd, weekStart, payAnchor)
 		var amount int64
 		for _, txn := range txns {
-			if !txn.IsExpense() || !txn.CountsInReports() || !dateutil.InRange(txn.Date, windowStart, windowEnd) {
+			if (!txn.IsExpense() && !txn.IsMoneyBack()) || !txn.CountsInReports() || !dateutil.InRange(txn.Date, windowStart, windowEnd) {
 				continue
 			}
 			part, ok, err := ContributionChecked(budget, WholeIn(txn, rates, rates.Base), func(id string) bool { return covers[id] })

@@ -49,7 +49,7 @@ func TopPayeesTrailing(txns []domain.Transaction, days int, asOf time.Time, rate
 	}
 	groups := map[string]*agg{}
 	for _, t := range txns {
-		if !t.IsExpense() || !t.CountsInReports() || t.Date.Before(cutoff) || !t.Date.Before(tomorrow) {
+		if (!t.IsExpense() && !t.IsMoneyBack()) || !t.CountsInReports() || t.Date.Before(cutoff) || !t.Date.Before(tomorrow) {
 			continue
 		}
 		name := strings.TrimSpace(t.Payee)
@@ -68,7 +68,7 @@ func TopPayeesTrailing(txns []domain.Transaction, days int, asOf time.Time, rate
 			g = &agg{name: name}
 			groups[name] = g
 		}
-		magnitude, err := conv.AbsChecked()
+		magnitude, err := conv.NegChecked()
 		if err != nil {
 			return nil, fmt.Errorf("payee %q transaction %q magnitude: %w", name, t.ID, err)
 		}
@@ -76,11 +76,16 @@ func TopPayeesTrailing(txns []domain.Transaction, days int, asOf time.Time, rate
 		if err != nil {
 			return nil, fmt.Errorf("payee %q total: %w", name, err)
 		}
-		g.count++
+		if t.IsExpense() {
+			g.count++
+		}
 	}
 
 	out := make([]PayeeSummary, 0, len(groups))
 	for _, g := range groups {
+		if g.amt <= 0 {
+			continue
+		}
 		out = append(out, PayeeSummary{Name: g.name, Amount: g.amt, Count: g.count})
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -110,7 +115,7 @@ func TopPayees(txns []domain.Transaction, start, end time.Time, rates currency.R
 	}
 	groups := map[string]*agg{}
 	for _, t := range txns {
-		if !t.IsExpense() || !t.CountsInReports() || !dateutil.InRange(t.Date, start, end) {
+		if (!t.IsExpense() && !t.IsMoneyBack()) || !t.CountsInReports() || !dateutil.InRange(t.Date, start, end) {
 			continue
 		}
 		conv, err := rates.Convert(t.Amount, rates.Base)
@@ -124,7 +129,7 @@ func TopPayees(txns []domain.Transaction, start, end time.Time, rates currency.R
 			g = &agg{name: name}
 			groups[key] = g
 		}
-		magnitude, err := conv.AbsChecked()
+		magnitude, err := conv.NegChecked()
 		if err != nil {
 			return nil, fmt.Errorf("payee %q transaction %q magnitude: %w", name, t.ID, err)
 		}
@@ -136,6 +141,9 @@ func TopPayees(txns []domain.Transaction, start, end time.Time, rates currency.R
 
 	out := make([]PayeeTotal, 0, len(groups))
 	for _, g := range groups {
+		if g.amt <= 0 {
+			continue
+		}
 		out = append(out, PayeeTotal{Name: g.name, Amount: g.amt})
 	}
 	sort.Slice(out, func(i, j int) bool {

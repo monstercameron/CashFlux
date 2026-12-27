@@ -504,7 +504,7 @@ func g13Windfall(in Input) []smart.Insight {
 	var best domain.Transaction
 	var bestBase int64
 	for _, t := range in.Transactions {
-		if !t.IsIncome() || t.Date.Before(cut) || t.Date.After(in.Now) {
+		if !t.IsIncome() || t.IsMoneyBack() || t.Date.Before(cut) || t.Date.After(in.Now) {
 			continue
 		}
 		base, ok := in.inBase(t.Amount.Amount, t.Amount.Currency)

@@ -25,7 +25,7 @@ func IncomeForBudgetsChecked(configuredMinor int64, txns []domain.Transaction, s
 
 	var total int64
 	for _, t := range txns {
-		if !t.CountsInReports() || !t.IsIncome() || !dateutil.InRange(t.Date, start, end) {
+		if !t.CountsInReports() || !t.IsIncome() || t.IsMoneyBack() || !dateutil.InRange(t.Date, start, end) {
 			continue
 		}
 		conv, err := currency.ConvertBetween(t.Amount.Amount, t.Amount.Currency, base, rates)
@@ -208,7 +208,7 @@ func ZeroBasedIncome(
 	}
 	var total int64
 	for _, t := range txns {
-		if !t.IsIncome() || !dateutil.InRange(t.Date, start, end) {
+		if !t.IsIncome() || t.IsMoneyBack() || !dateutil.InRange(t.Date, start, end) {
 			continue
 		}
 		// C532/C533 companion fix: a deposit the user excluded from reports (a
@@ -296,7 +296,7 @@ func ZeroBasedIncomeChecked(
 	}
 	var total int64
 	for _, txn := range txns {
-		if !txn.IsIncome() || !txn.CountsInReports() || !dateutil.InRange(txn.Date, start, end) {
+		if !txn.IsIncome() || txn.IsMoneyBack() || !txn.CountsInReports() || !dateutil.InRange(txn.Date, start, end) {
 			continue
 		}
 		txn = WholeIn(txn, rates, base)

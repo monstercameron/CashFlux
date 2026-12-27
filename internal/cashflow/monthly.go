@@ -39,11 +39,13 @@ func TrailingMonthly(txns []domain.Transaction, rates currency.Rates, base strin
 			// checkpoint is the case that made this matter — it stands in for money
 			// that already moved, so counting it here reports a payday nobody had,
 			// and the average it feeds is what the app calls a typical month.
-			if t.IsTransfer() || !t.CountsInReports() || t.Date.Before(start) || !t.Date.Before(end) {
+			if t.IsTransfer() || !t.CountsInReports() || t.IsBalanceCheckpoint() || t.Date.Before(start) || !t.Date.Before(end) {
 				continue
 			}
 			b := toBaseMinor(t.Amount.Amount, t.Amount.Currency, base, rates)
-			if t.Amount.IsPositive() {
+			if t.IsMoneyBack() {
+				exp -= b
+			} else if t.Amount.IsPositive() {
 				inc += b
 			} else {
 				exp += -b

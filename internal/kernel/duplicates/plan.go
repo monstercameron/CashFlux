@@ -274,6 +274,9 @@ func gather(to *domain.Transaction, from domain.Transaction) {
 	if to.DebtMark == nil {
 		to.DebtMark = from.DebtMark
 	}
+	if !to.IsTransfer() && !to.IsBalanceCheckpoint() && to.Amount.IsPositive() {
+		to.MoneyBack = to.MoneyBack || from.MoneyBack
+	}
 }
 
 func (p *plan) gone(id string) bool { _, gone := p.into[id]; return gone }

@@ -70,7 +70,7 @@ func (p picture) spending(page *Page) error {
 	}
 	seen, counted := budgeting.CoverageOf(inView, p.figures.Categories), budgeting.CoverageOf(p.inPlan, p.figures.Categories)
 	for _, t := range unrated {
-		if !t.IsExpense() || !t.CountsInReports() || !dateutil.InRange(t.Date, p.from, until) {
+		if (!t.IsExpense() && !t.IsMoneyBack()) || !t.CountsInReports() || !dateutil.InRange(t.Date, p.from, until) {
 			continue
 		}
 		parts := []*domain.CategorySplit{nil}
@@ -205,7 +205,7 @@ func (p picture) income(r kernel.Reader, page *Page) error {
 func (p picture) unratedIncome(transactions []domain.Transaction, from, to time.Time) []string {
 	var codes []string
 	for _, t := range transactions {
-		if t.IsIncome() && t.CountsInReports() && dateutil.InRange(t.Date, from, to) {
+		if t.IsIncome() && !t.IsMoneyBack() && t.CountsInReports() && dateutil.InRange(t.Date, from, to) {
 			codes = append(codes, t.Amount.Currency)
 		}
 	}

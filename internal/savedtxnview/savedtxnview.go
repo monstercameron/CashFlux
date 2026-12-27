@@ -260,6 +260,7 @@ func (v SavedTxnView) SummaryWithOptions(txns []domain.Transaction, opts Summary
 					signed := back.Amount
 					if lineTxn.Amount.Amount > 0 {
 						signed = -signed
+						lineTxn.MoneyBack = false
 					}
 					lineTxn.Amount = money.New(lineTxn.Amount.Amount+signed, lineTxn.Amount.Currency)
 				}
@@ -274,7 +275,7 @@ func (v SavedTxnView) SummaryWithOptions(txns []domain.Transaction, opts Summary
 			} else {
 				amount = lineTxn.Amount.Amount
 			}
-			isSpent = lineTxn.Amount.Amount < 0
+			isSpent = lineTxn.Amount.Amount < 0 || lineTxn.IsMoneyBack()
 		}
 		res.Total += amount
 		if t.CountsInReports() {

@@ -379,6 +379,9 @@ func claimPostedMatchesWithRates(budget domain.Budget, posted []domain.Transacti
 			}
 			continue
 		}
+		if t.IsMoneyBack() {
+			continue
+		}
 		_, ok, err := ContributionChecked(budget, t, nil)
 		if err != nil {
 			return 0, 0, err
@@ -548,7 +551,7 @@ func postedContributions(budget domain.Budget, posted []domain.Transaction, r do
 		if !dateutil.InRange(t.Date, start, end) {
 			continue
 		}
-		if t.IsTransfer() {
+		if t.IsTransfer() || t.IsMoneyBack() {
 			continue
 		}
 		// Membership and validity are decided by the shared contribution rule before

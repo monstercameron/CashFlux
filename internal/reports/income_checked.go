@@ -26,7 +26,7 @@ func IncomeByCategoryChecked(txns []domain.Transaction, start, end time.Time, ra
 		return nil
 	}
 	for _, t := range txns {
-		if !t.IsIncome() || !t.CountsInReports() || !dateutil.InRange(t.Date, start, end) {
+		if !t.IsIncome() || t.IsMoneyBack() || !t.CountsInReports() || !dateutil.InRange(t.Date, start, end) {
 			continue
 		}
 		if t.HasSplits() {

@@ -41,7 +41,7 @@ type CategorySpend struct {
 func categoryTotals(txns []domain.Transaction, start, end time.Time, rates currency.Rates) (map[string]int64, error) {
 	out := map[string]int64{}
 	for _, t := range txns {
-		if !t.IsExpense() || !t.CountsInReports() || !dateutil.InRange(t.Date, start, end) {
+		if (!t.IsExpense() && !t.IsMoneyBack()) || !t.CountsInReports() || !dateutil.InRange(t.Date, start, end) {
 			continue
 		}
 		// Split transactions (C58) attribute each line's amount to its own
@@ -73,7 +73,11 @@ func categoryTotals(txns []domain.Transaction, start, end time.Time, rates curre
 		if err != nil {
 			return nil, err
 		}
-		out[t.CategoryID] += conv.Abs().Amount
+		amount, err := conv.NegChecked()
+		if err != nil {
+			return nil, err
+		}
+		out[t.CategoryID] += amount.Amount
 	}
 	return out, nil
 }

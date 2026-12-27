@@ -131,7 +131,7 @@ func UnratedIncomeCurrencies(txns []domain.Transaction, start, end time.Time, ra
 	base := strings.ToUpper(strings.TrimSpace(rates.Base))
 	var out []string
 	for _, t := range txns {
-		if !t.IsIncome() || !t.CountsInReports() || !dateutil.InRange(t.Date, start, end) {
+		if !t.IsIncome() || t.IsMoneyBack() || !t.CountsInReports() || !dateutil.InRange(t.Date, start, end) {
 			continue
 		}
 		code := strings.ToUpper(strings.TrimSpace(t.Amount.Currency))

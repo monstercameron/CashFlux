@@ -197,7 +197,7 @@ func window(all []domain.Transaction, now time.Time) (from, to time.Time, months
 func essentialRows(r Records, essential map[string]bool, from, to time.Time) ([]spent, error) {
 	var rows []spent
 	for _, t := range r.Ledger {
-		if !t.IsExpense() || !dateutil.InRange(t.Date, from, to) {
+		if (!t.IsExpense() && !t.IsMoneyBack()) || !dateutil.InRange(t.Date, from, to) {
 			continue
 		}
 		parts, err := reports.SpendingByCategoryChecked(budgeting.NettedLedger{t}, from, to, r.Rates)

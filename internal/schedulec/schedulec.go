@@ -187,7 +187,7 @@ func Group(in Input) (Summary, error) {
 	noRate := map[string]bool{}
 	counter := counted.New(in.Transactions, in.Links, in.Rates)
 	for _, t := range in.Transactions {
-		if !t.IsExpense() || !t.CountsInReports() || t.IsBalanceCheckpoint() || !dateutil.InRange(t.Date, in.From, in.To) {
+		if (!t.IsExpense() && !t.IsMoneyBack()) || !t.CountsInReports() || t.IsBalanceCheckpoint() || !dateutil.InRange(t.Date, in.From, in.To) {
 			continue
 		}
 		entry, err := counter.Count(t)

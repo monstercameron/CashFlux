@@ -192,7 +192,7 @@ func HealthyLimit(categoryID string, txns NettedLedger, now time.Time, months in
 		ms := dateutil.AddMonths(curStart, -k)
 		me := dateutil.AddMonths(curStart, -(k - 1))
 		for _, t := range txns {
-			if !t.IsExpense() || !dateutil.InRange(t.Date, ms, me) {
+			if (!t.IsExpense() && !t.IsMoneyBack()) || !dateutil.InRange(t.Date, ms, me) {
 				continue
 			}
 			amt, ok, err := scopedSpend(t, covers, rates)
@@ -234,6 +234,9 @@ func HealthyLimit(categoryID string, txns NettedLedger, now time.Time, months in
 		if v > hi {
 			hi = v
 		}
+	}
+	if total-hi <= 0 {
+		return 0, nil
 	}
 	return average(total-hi, len(span)-1)
 }

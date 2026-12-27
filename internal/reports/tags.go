@@ -84,14 +84,18 @@ func tagTotals(txns []domain.Transaction, start, end time.Time, rates currency.R
 	counts := map[string]int{}
 	names := map[string]string{}
 	for _, t := range txns {
-		if len(t.Tags) == 0 || !t.IsExpense() || !t.CountsInReports() || !dateutil.InRange(t.Date, start, end) {
+		if len(t.Tags) == 0 || (!t.IsExpense() && !t.IsMoneyBack()) || !t.CountsInReports() || !dateutil.InRange(t.Date, start, end) {
 			continue
 		}
 		conv, err := rates.Convert(t.Amount, rates.Base)
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		amt := conv.Abs().Amount
+		neg, err := conv.NegChecked()
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		amt := neg.Amount
 		seen := map[string]struct{}{} // a duplicated tag on one charge counts once
 		for _, tag := range t.Tags {
 			trimmed := strings.TrimSpace(tag)

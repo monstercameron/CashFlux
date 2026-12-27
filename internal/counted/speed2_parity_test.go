@@ -18,7 +18,7 @@ import (
 
 // refCount is the original Counter.Count implementation kept verbatim as the parity reference.
 func refCount(t domain.Transaction, back map[string]money.Money, rates currency.Rates) (Entry, error) {
-	entry := Entry{Kind: kindOf(t), Own: t.Amount}
+	entry := Entry{Kind: Counter{back: back}.kindOf(t), Own: t.Amount}
 	lines := t.Splits
 	if b, ok := back[t.ID]; ok {
 		own, err := t.Amount.Add(b)
@@ -118,6 +118,9 @@ func TestCounterCountAndOfParity(t *testing.T) {
 		{ID: "checkpoint", BalanceCheckpointAt: time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC), Amount: usd(100)},
 		{ID: "refund-orig", CategoryID: "clothes", Amount: usd(-200_00)},
 		{ID: "refund-back", CategoryID: "clothes", Amount: usd(75_00)},
+		{ID: "money-back", CategoryID: "clothes", Amount: usd(35_00), MoneyBack: true},
+		{ID: "money-back-linked", CategoryID: "clothes", Amount: usd(50_00), MoneyBack: true},
+		{ID: "money-back-orig", CategoryID: "clothes", Amount: usd(-80_00)},
 		{ID: "split-usd", Amount: usd(-120_00), Splits: []domain.CategorySplit{
 			line("food", usd(-80_00)), line("home", usd(-40_00)),
 		}},
@@ -144,6 +147,7 @@ func TestCounterCountAndOfParity(t *testing.T) {
 	}
 	links := []domain.TxnLink{
 		refund("refund-orig", "refund-back", money.Money{}),
+		refund("money-back-orig", "money-back-linked", money.Money{}),
 		refund("split-refund-orig", "split-refund-back", money.Money{}),
 	}
 	rTwoDec := r

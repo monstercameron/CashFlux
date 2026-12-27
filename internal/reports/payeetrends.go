@@ -31,7 +31,7 @@ func payeeTotals(txns []domain.Transaction, start, end time.Time, rates currency
 	totals := map[string]int64{}
 	names := map[string]string{} // key → display name (first seen)
 	for _, t := range txns {
-		if !t.IsExpense() || !t.CountsInReports() || !dateutil.InRange(t.Date, start, end) {
+		if (!t.IsExpense() && !t.IsMoneyBack()) || !t.CountsInReports() || !dateutil.InRange(t.Date, start, end) {
 			continue
 		}
 		conv, err := rates.Convert(t.Amount, rates.Base)
@@ -43,7 +43,11 @@ func payeeTotals(txns []domain.Transaction, start, end time.Time, rates currency
 		if _, ok := names[key]; !ok {
 			names[key] = name
 		}
-		totals[key] += conv.Abs().Amount
+		neg, err := conv.NegChecked()
+		if err != nil {
+			return nil, nil, err
+		}
+		totals[key] += neg.Amount
 	}
 	return totals, names, nil
 }
@@ -70,7 +74,7 @@ func PayeeTrends(txns []domain.Transaction, bounds []time.Time, rates currency.R
 	nameBucket := map[string]int{}
 	totalByKey := map[string]int64{}
 	err := visitBuckets(txns, bounds, func(i int, t domain.Transaction) error {
-		if !t.IsExpense() || !t.CountsInReports() {
+		if (!t.IsExpense() && !t.IsMoneyBack()) || !t.CountsInReports() {
 			return nil
 		}
 		conv, err := rates.Convert(t.Amount, rates.Base)
@@ -85,7 +89,11 @@ func PayeeTrends(txns []domain.Transaction, bounds []time.Time, rates currency.R
 		if byKey[key] == nil {
 			byKey[key] = make([]int64, n)
 		}
-		amount := conv.Abs().Amount
+		neg, err := conv.NegChecked()
+		if err != nil {
+			return err
+		}
+		amount := neg.Amount
 		byKey[key][i] += amount
 		totalByKey[key] += amount
 		return nil

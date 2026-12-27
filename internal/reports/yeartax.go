@@ -62,31 +62,7 @@ func YearTax(txns []domain.Transaction, year int, start, end time.Time, rates cu
 			continue
 		}
 		switch {
-		case t.IsIncome():
-			if t.HasSplits() {
-				for _, s := range t.Splits {
-					conv, err := rates.Convert(s.Amount, rates.Base)
-					if err != nil {
-						if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
-							noteMissing(s.Amount.Currency)
-							continue
-						}
-						return YearTaxSummary{}, err
-					}
-					income[s.CategoryID] += conv.Amount
-				}
-				continue
-			}
-			conv, err := rates.Convert(t.Amount, rates.Base)
-			if err != nil {
-				if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
-					noteMissing(t.Amount.Currency)
-					continue
-				}
-				return YearTaxSummary{}, err
-			}
-			income[t.CategoryID] += conv.Abs().Amount
-		case t.IsExpense():
+		case t.IsExpense() || t.IsMoneyBack():
 			if t.HasSplits() {
 				for _, s := range t.Splits {
 					conv, err := rates.Convert(s.Amount, rates.Base)
@@ -113,7 +89,35 @@ func YearTax(txns []domain.Transaction, year int, start, end time.Time, rates cu
 				}
 				return YearTaxSummary{}, err
 			}
-			expense[t.CategoryID] += conv.Abs().Amount
+			neg, err := conv.NegChecked()
+			if err != nil {
+				return YearTaxSummary{}, err
+			}
+			expense[t.CategoryID] += neg.Amount
+		case t.IsIncome():
+			if t.HasSplits() {
+				for _, s := range t.Splits {
+					conv, err := rates.Convert(s.Amount, rates.Base)
+					if err != nil {
+						if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+							noteMissing(s.Amount.Currency)
+							continue
+						}
+						return YearTaxSummary{}, err
+					}
+					income[s.CategoryID] += conv.Amount
+				}
+				continue
+			}
+			conv, err := rates.Convert(t.Amount, rates.Base)
+			if err != nil {
+				if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+					noteMissing(t.Amount.Currency)
+					continue
+				}
+				return YearTaxSummary{}, err
+			}
+			income[t.CategoryID] += conv.Abs().Amount
 		}
 	}
 

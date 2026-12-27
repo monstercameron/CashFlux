@@ -248,18 +248,20 @@ func (r *Reading) rest() map[string]float64 {
 		start, end = dateutil.MonthRange(d.Now)
 	}
 	counted := d.countedTo(start, end)
-	income, expense, periodTotalsErr := ledger.PeriodTotals(d.Transactions, start, counted, d.Rates)
+	income, expense, periodTotalsErr := ledger.PeriodTotals(d.Ledger, start, counted, d.Rates)
 	if periodTotalsErr != nil {
 		slog.Warn("engineenv: period income and expense are unavailable", "err", periodTotalsErr)
 	}
 
 	// Period transaction counts (by sign), for "N deposits / N transactions" labels.
 	incCount, expCount := 0, 0
-	for _, t := range d.Transactions {
+	for _, t := range d.Ledger {
 		if !t.CountsInReports() || !dateutil.InRange(t.Date, start, counted) {
 			continue
 		}
 		switch {
+		case t.IsMoneyBack():
+			expCount++
 		case t.IsIncome():
 			incCount++
 		case t.IsExpense():

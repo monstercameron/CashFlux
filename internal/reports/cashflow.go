@@ -64,7 +64,7 @@ func IncomeExpenseSeries(txns []domain.Transaction, bounds []time.Time, rates cu
 		out[i] = PeriodFlow{Start: bounds[i], End: bounds[i+1]}
 	}
 	err := visitBuckets(txns, bounds, func(i int, t domain.Transaction) error {
-		if t.IsTransfer() || !t.CountsInReports() {
+		if t.IsTransfer() || t.IsBalanceCheckpoint() || !t.CountsInReports() {
 			return nil
 		}
 		conv, err := rates.Convert(t.Amount, rates.Base)
@@ -72,6 +72,12 @@ func IncomeExpenseSeries(txns []domain.Transaction, bounds []time.Time, rates cu
 			return err
 		}
 		switch {
+		case t.IsMoneyBack():
+			total, err := money.New(out[i].Expense, rates.Base).Sub(conv)
+			if err != nil {
+				return err
+			}
+			out[i].Expense = total.Amount
 		case t.IsIncome():
 			total, err := money.New(out[i].Income, rates.Base).Add(conv)
 			if err != nil {

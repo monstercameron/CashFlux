@@ -93,7 +93,7 @@ func trailingSpend(catID string, txns NettedLedger, now time.Time, rates currenc
 
 	var total int64
 	for _, t := range txns {
-		if !t.IsExpense() || !t.CountsInReports() {
+		if (!t.IsExpense() && !t.IsMoneyBack()) || !t.CountsInReports() {
 			continue
 		}
 		if t.Date.Before(windowStart) || !t.Date.Before(windowEnd) {

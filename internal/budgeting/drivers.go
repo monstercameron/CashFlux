@@ -77,7 +77,7 @@ func TopDrivers(budget domain.Budget, all NettedLedger, start, end time.Time, ra
 		if err != nil {
 			return err
 		}
-		if conv.Amount <= 0 {
+		if conv.Amount == 0 {
 			return nil
 		}
 		disp := display(rawLabel(t))
@@ -145,6 +145,9 @@ func TopDrivers(budget domain.Budget, all NettedLedger, start, end time.Time, ra
 	drivers := make([]Driver, 0, len(order))
 	for _, key := range order {
 		a := byKey[key]
+		if a.amount <= 0 {
+			continue
+		}
 		tags := make([]string, 0, len(a.tags))
 		for tg := range a.tags {
 			tags = append(tags, tg)

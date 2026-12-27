@@ -54,7 +54,7 @@ func SuggestLimitIn(covers map[string]bool, txns NettedLedger, now time.Time, mo
 	for k := 1; k <= months; k++ {
 		ms, me := dateutil.AddMonths(curStart, -k), dateutil.AddMonths(curStart, -(k-1))
 		for _, txn := range txns {
-			if !txn.IsExpense() || !txn.CountsInReports() || !dateutil.InRange(txn.Date, ms, me) {
+			if (!txn.IsExpense() && !txn.IsMoneyBack()) || !txn.CountsInReports() || !dateutil.InRange(txn.Date, ms, me) {
 				continue
 			}
 			amount, ok, err := scopedSpend(txn, covers, rates)
@@ -81,7 +81,7 @@ func SuggestLimitIn(covers map[string]bool, txns NettedLedger, now time.Time, mo
 			oldest = k
 		}
 	}
-	if oldest == 0 {
+	if oldest == 0 || total <= 0 {
 		return 0, nil
 	}
 	return average(total, oldest)

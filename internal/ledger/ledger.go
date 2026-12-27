@@ -171,13 +171,14 @@ func RunningBalances(account domain.Account, ordered []domain.Transaction) ([]mo
 }
 
 // PeriodTotals sums non-transfer income and expense within the half-open range
-// [start, end), converting each transaction to the base currency. Both returned
-// values are non-negative and in the base currency.
+// [start, end), converting each transaction to the base currency. Income is
+// non-negative; expense is reduced by unlinked MoneyBack entries and may be
+// negative when money back exceeds spending. Both values are in the base currency.
 func PeriodTotals(all []domain.Transaction, start, end time.Time, rates currency.Rates) (income, expense money.Money, err error) {
 	income = money.Zero(rates.Base)
 	expense = money.Zero(rates.Base)
 	for _, t := range all {
-		if t.IsTransfer() || !t.CountsInReports() || !dateutil.InRange(t.Date, start, end) {
+		if t.IsTransfer() || !t.CountsInReports() || t.IsBalanceCheckpoint() || !dateutil.InRange(t.Date, start, end) {
 			continue
 		}
 		conv, err := rates.Convert(t.Amount, rates.Base)
@@ -185,6 +186,10 @@ func PeriodTotals(all []domain.Transaction, start, end time.Time, rates currency
 			return money.Money{}, money.Money{}, err
 		}
 		switch {
+		case t.IsMoneyBack():
+			if expense, err = expense.Sub(conv); err != nil {
+				return money.Money{}, money.Money{}, err
+			}
 		case t.IsIncome():
 			if income, err = income.Add(conv); err != nil {
 				return money.Money{}, money.Money{}, err

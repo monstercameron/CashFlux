@@ -10,6 +10,9 @@
 //     it says what an account holds, not that money was spent or came in.
 //   - Money back that is linked to its purchase is taken off the purchase, on the day of the
 //     purchase. It is no income.
+//   - Money back without a linked purchase (Transaction.MoneyBack) lowers spending in its category
+//     on its own day instead of counting as income. Once linked to a purchase, the linked-refund
+//     rule applies and it is never counted twice.
 //   - A split counts by its lines. With a question about a category or a person only the lines that
 //     fit count.
 //   - A payment in another currency is converted and rounded once. Its lines share the converted
@@ -136,7 +139,7 @@ func (c Counter) Back(transactionID string) (money.Money, bool) {
 func (c Counter) Count(t domain.Transaction) (Entry, error) {
 	if len(c.back) == 0 && len(t.Splits) == 0 && t.Amount.Currency == c.base && c.base != "" {
 		return Entry{
-			Kind:  kindOf(t),
+			Kind:  c.kindOf(t),
 			Own:   t.Amount,
 			Value: t.Amount,
 			Lines: []Line{{CategoryID: t.CategoryID, Own: t.Amount, Value: t.Amount}},
@@ -146,7 +149,7 @@ func (c Counter) Count(t domain.Transaction) (Entry, error) {
 }
 
 func (c Counter) countSlow(t domain.Transaction) (Entry, error) {
-	entry := Entry{Kind: kindOf(t), Own: t.Amount}
+	entry := Entry{Kind: c.kindOf(t), Own: t.Amount}
 	lines := t.Splits
 	if back, ok := c.back[t.ID]; ok {
 		own, err := t.Amount.Add(back)
@@ -233,13 +236,15 @@ func (c Counter) convert(m money.Money) (money.Money, error) {
 	return c.rates.Convert(m, c.rates.Base)
 }
 
-func kindOf(t domain.Transaction) Kind {
+func (c Counter) kindOf(t domain.Transaction) Kind {
 	switch {
 	case !t.CountsInReports() || t.IsBalanceCheckpoint():
 		return Nothing
 	case t.IsTransfer():
 		return Moved
 	case t.Amount.IsNegative():
+		return Spent
+	case t.IsMoneyBack() && !c.back[t.ID].IsNegative():
 		return Spent
 	default:
 		return Income

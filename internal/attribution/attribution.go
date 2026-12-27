@@ -314,6 +314,21 @@ func Compute(in Input) (Report, error) {
 		}
 		ev := evTxn{id: t.ID, amountMinor: conv.Amount, payee: label, accountID: t.AccountID}
 		switch {
+		case t.IsMoneyBack():
+			neg, err := money.Neg(conv.Amount)
+			if err != nil {
+				return Report{}, fmt.Errorf("attribution: txn %s: %w", t.ID, err)
+			}
+			rep.SpendingMinor, err = addAttribution(rep.SpendingMinor, neg, "spending total")
+			if err != nil {
+				return Report{}, err
+			}
+			spendTxns = append(spendTxns, ev)
+			catSpend[t.CategoryID], err = addCategoryAttribution(catSpend[t.CategoryID], neg, t.CategoryID)
+			if err != nil {
+				return Report{}, err
+			}
+			catTxns[t.CategoryID] = append(catTxns[t.CategoryID], ev)
 		case t.IsIncome():
 			rep.IncomeMinor, err = addAttribution(rep.IncomeMinor, conv.Amount, "income total")
 			if err != nil {

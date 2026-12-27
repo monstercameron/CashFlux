@@ -83,7 +83,7 @@ func (f *finder) paychecks() {
 	least := f.threshold(notify.RulePaycheck)
 	for i := range f.Transactions {
 		txn := &f.Transactions[i]
-		if least <= 0 || !txn.IsIncome() || !f.recent(*txn, paycheckDays) {
+		if least <= 0 || !txn.IsIncome() || txn.IsMoneyBack() || !f.recent(*txn, paycheckDays) {
 			continue
 		}
 		pay, ok := f.base(txn.Amount)

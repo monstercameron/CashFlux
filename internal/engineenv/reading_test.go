@@ -54,15 +54,20 @@ func atomsAtOnce(d Data) map[string]float64 {
 		start, end = dateutil.MonthRange(d.Now)
 	}
 	counted := d.countedTo(start, end)
-	income, expense, periodTotalsErr := ledger.PeriodTotals(d.Transactions, start, counted, d.Rates)
+	if d.Ledger == nil {
+		d.Ledger = d.budgetLedger()
+	}
+	income, expense, periodTotalsErr := ledger.PeriodTotals(d.Ledger, start, counted, d.Rates)
 
 	// Period transaction counts (by sign), for "N deposits / N transactions" labels.
 	incCount, expCount := 0, 0
-	for _, t := range d.Transactions {
+	for _, t := range d.Ledger {
 		if !t.CountsInReports() || !dateutil.InRange(t.Date, start, counted) {
 			continue
 		}
 		switch {
+		case t.IsMoneyBack():
+			expCount++
 		case t.IsIncome():
 			incCount++
 		case t.IsExpense():

@@ -143,7 +143,7 @@ func ComputeUnbudgeted(budgets []domain.Budget, cats []domain.Category, all Nett
 	}
 
 	for _, t := range all {
-		if !t.CountsInReports() || !t.IsExpense() || !dateutil.InRange(t.Date, start, end) {
+		if !t.CountsInReports() || (!t.IsExpense() && !t.IsMoneyBack()) || !dateutil.InRange(t.Date, start, end) {
 			continue
 		}
 		t = WholeIn(t, rates, rates.Base)

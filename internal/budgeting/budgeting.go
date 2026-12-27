@@ -107,7 +107,7 @@ func inScopeDirection(budget domain.Budget, t domain.Transaction) bool {
 	if budget.IsSaving() {
 		return t.IsTransfer() && t.Amount.IsNegative()
 	}
-	return t.IsExpense()
+	return t.IsExpense() || t.IsMoneyBack()
 }
 
 // ownsScope reports whether spend attributed to member counts against the budget
