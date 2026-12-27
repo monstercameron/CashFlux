@@ -188,3 +188,16 @@ func TestActionRowWithoutDetailsUsesSecondLine(t *testing.T) {
 		t.Errorf("expected data-under-title rule to place buttons on row 2")
 	}
 }
+
+// Brief journal rows (such as Activity) own their own wide grid columns so mounting longer facts
+// off-screen on a deferred rowMount wave never widens earlier rows and wraps their titles (F-6).
+func TestBriefRowsOwnTheirWideColumns(t *testing.T) {
+	row := design.Row{ID: "entry", Title: "Transactions changed: Blue Bottle Coffee and 7 more", Brief: true, Facts: []design.Fact{{Text: "By itself"}, {Text: "9:09 AM"}}}
+	rules := rulesOf(t, func(ctx context.Context) h.Node {
+		return design.Rows(ctx, design.RowsOpts{Label: kit.Lit("Activity"), Rows: rx.Const([]design.Row{row})})
+	})
+	got := rules(`<li[^>]*data-row="entry"[^>]*data-brief="true"[^>]*>`, "@container (min-width: 37rem)")
+	if !strings.Contains(got, "minmax(min(12rem,26cqi),1fr)") {
+		t.Fatalf("brief row did not own its wide columns (subgrid leaks late row widths): %q", got)
+	}
+}

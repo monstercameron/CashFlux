@@ -127,7 +127,10 @@ var (
 			css.AttrSel(`[data-chosen="true"]`, css.Decls("background: var(--fw-accent-tint)")),
 			css.Container(wideList, css.Decls("grid-column: 1 / -1; grid-template-columns: subgrid"),
 				// No list is around a card whose columns it could share.
-				css.AttrSel(`[data-card="true"]`, css.Decls(wideColumns))))
+				css.AttrSel(`[data-card="true"]`, css.Decls(wideColumns)),
+				// Brief journal rows carry variable-length who/when facts without decimal-aligned figures, so
+				// each row owns its columns and off-screen rows mounted later never widen earlier rows.
+				css.AttrSel(`[data-brief="true"]`, css.Decls(wideColumns))))
 	}}
 	listHeadStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: grid; "+rowColumns+"; align-items: baseline; padding: var(--fw-space-sm) var(--row-inset); border-block-end: var(--fw-line-subtle)"),
