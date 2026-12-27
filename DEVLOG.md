@@ -1,3 +1,7 @@
+## 2026-12-26 — Allocate: a tap that could be lost
+
+The race detector of CI found that a tap on "more" and the answer of the kernel touched the same two fields from different goroutines. A lock alone would have left a gap: the answer could arrive between the check and the note of the tap, and then nobody applied it. Now whichever of the two comes second takes the waiting taps, once (`pendingStep`).
+
 ## 2026-12-26 — Round 6 Passes A and B: finished after a hand-over
 
 The passes stopped before their tests had compiled: nine test packages did not build. Reviewing them before the commit found and fixed:

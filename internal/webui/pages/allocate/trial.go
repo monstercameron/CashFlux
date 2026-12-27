@@ -5,6 +5,7 @@ package allocate
 import (
 	"context"
 	"slices"
+	"sync"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -24,12 +25,44 @@ import (
 // while previewStops renders the exact same slider geometry from Plan on frame 1 so nothing jumps.
 type trial struct {
 	// of is the place that is chosen: the one in the address, or the first that gets something.
-	of           rx.Getter[string]
-	armed        *rx.Signal[bool]
-	data         *design.Data[tried]
-	stop         *rx.Signal[float64]
-	pendingStep  int
-	pendingPlace string
+	of      rx.Getter[string]
+	armed   *rx.Signal[bool]
+	data    *design.Data[tried]
+	stop    *rx.Signal[float64]
+	pending pendingStep
+}
+
+// pendingStep holds the taps on more and less until the stops of their place are there. A tap and
+// the answer come from different goroutines, so whichever is second takes the taps, once.
+type pendingStep struct {
+	mu    sync.Mutex
+	by    int
+	place string
+}
+
+func (w *pendingStep) add(place string, by int) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.by += by
+	w.place = place
+}
+
+// take returns the taps that wait for a place and forgets them. Taps for another place stay.
+func (w *pendingStep) take(place string) int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.place != "" && w.place != place {
+		return 0
+	}
+	by := w.by
+	w.by, w.place = 0, ""
+	return by
+}
+
+func (w *pendingStep) clear() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.by, w.place = 0, ""
 }
 
 // tryAsk is what a trial depends on: the split without the amount of its own place, so that letting
@@ -78,9 +111,7 @@ func (p *page) tries(ctx context.Context) *trial {
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		now, ok := tr.loaded(t)
 		if ok {
-			if tr.pendingStep != 0 && (tr.pendingPlace == "" || tr.pendingPlace == now.PlaceID) {
-				step := tr.pendingStep
-				tr.pendingStep, tr.pendingPlace = 0, ""
+			if step := tr.pending.take(now.PlaceID); step != 0 {
 				tr.stop.Set(float64(min(max(now.Now+step, 0), len(now.Stops)-1)))
 				rx.After(ctx, 0, p.settle)
 				return
@@ -173,10 +204,15 @@ func (tr *trial) trying(t *rx.Track) (allocation.Stop, bool) {
 func (p *page) step(by int) {
 	now, ok := p.trial.loaded(rx.Untracked())
 	if !ok {
-		p.trial.pendingStep += by
-		p.trial.pendingPlace = p.trial.of(rx.Untracked())
+		p.trial.pending.add(p.trial.of(rx.Untracked()), by)
 		p.trial.arm()
-		return
+		// The stops may have arrived just before the step was queued. Nobody else would take it then.
+		if now, ok = p.trial.loaded(rx.Untracked()); !ok {
+			return
+		}
+		if by = p.trial.pending.take(now.PlaceID); by == 0 {
+			return
+		}
 	}
 	p.trial.stop.Set(float64(min(max(int(p.trial.stop.Peek())+by, 0), len(now.Stops)-1)))
 	p.settle()
@@ -191,7 +227,7 @@ func (p *page) settle() {
 		return
 	}
 	i := min(max(int(p.trial.stop.Peek()), 0), len(list)-1)
-	p.trial.pendingStep, p.trial.pendingPlace = 0, ""
+	p.trial.pending.clear()
 	var amount *money.Money
 	if i != nowIdx {
 		chosen := list[i]
