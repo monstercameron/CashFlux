@@ -4898,6 +4898,7 @@
 		"web.loans.more.try": "Probar",
 		"web.loans.more.weeks": "Pagar la mitad, {half}, cada dos semanas lo termina {span} antes y ahorra {saved}. Son {more} más al año. Pregunta antes a tu prestamista.",
 		"web.loans.more.weeks.cheaper": "Pagar la mitad, {half}, cada dos semanas ahorra {saved}. Son {more} más al año. Pregunta antes a tu prestamista.",
+		"web.loans.more.wrong": "Escribe un importe, por ejemplo 75 o 51.67.",
 		"web.loans.need.early": "{loan} parece terminar {span} antes. Si los {payment} incluyen impuestos o seguro, indica cuánto.",
 		"web.loans.need.left": "{loan} termina en {month}, con unos {amount} aún por pagar. Pregunta a tu prestamista qué pasa entonces.",
 		"web.loans.need.never": "Con {payment} al mes, {loan} no se paga nunca.",
