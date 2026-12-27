@@ -104,7 +104,7 @@ func TestOwnValueFormatting(t *testing.T) {
 	if got := ownValue(ctx, money.New(12_50, "USD")); got != "$12.50" {
 		t.Errorf("money: got %q", got)
 	}
-	if got := ownValue(ctx, time.Date(2026, time.December, 22, 0, 0, 0, 0, time.UTC)); got != "Dec 22, 2026" {
+	if got := ownValue(ctx, time.Date(2026, time.December, 22, 0, 0, 0, 0, time.UTC)); got != "Dec\u00a022,\u00a02026" {
 		t.Errorf("date: got %q", got)
 	}
 	if got := ownValue(ctx, []string{"a", "b"}); got != "a, b" {

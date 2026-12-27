@@ -141,25 +141,7 @@ func Page(ctx context.Context, o PageOpts) h.Node {
 		h.OnDocument("keydown", func(e h.Event) { rt.keys.onKeyDown(ctx, e) }, h.Capture()),
 		h.OnDocument("pointerdown", func(h.Event) { rt.keys.disarm() }, h.Capture()),
 	}
-	for _, key := range slices.Sorted(maps.Keys(o.Keys)) {
-		key := key
-		fn := o.Keys[key]
-		items = append(items, SingleKeyShortcut(ctx, key, func(h.Event) {
-			rc := router.From(ctx)
-			var before string
-			if key == KeyAdd && rc != nil {
-				loc := rc.Location(rx.Untracked())
-				before = loc.Path + "?" + loc.RawQuery
-			}
-			fn()
-			if key == KeyAdd && rc != nil {
-				loc := rc.Location(rx.Untracked())
-				if loc.Path+"?"+loc.RawQuery != before {
-					rt.keys.arm(ctx, pageHold)
-				}
-			}
-		}, h.SkipEditable()))
-	}
+	items = append(items, pageShortcuts(ctx, rt, o.Keys, pageHold)...)
 	if o.Topics != nil {
 		topics := newTopics(ctx, *o.Topics, title)
 		title, o.Body = topics.title(ctx), topics.draw
@@ -191,21 +173,7 @@ func Page(ctx context.Context, o PageOpts) h.Node {
 		}))
 	}
 	if o.Tabs != nil {
-		tabs := tabbed(*o.Tabs, o.Opening)
-		if o.TabsWhen == nil {
-			o.Body, o.Opening = tabs, nil
-		} else {
-			body := o.Body
-			o.Opening = nil
-			o.Body = func(ctx context.Context) h.Node {
-				return h.IfElse(o.TabsWhen, tabs, func(ctx context.Context) h.Node {
-					if body == nil {
-						return h.Fragment()
-					}
-					return body(ctx)
-				})
-			}
-		}
+		pageTabs(&o)
 	}
 	if unified {
 		now := func(t *rx.Track) Opening { return newest(o.Opening(t)) }
@@ -226,6 +194,50 @@ func Page(ctx context.Context, o PageOpts) h.Node {
 		items = append(items, dock(ctx, *o.Dock)...)
 	}
 	return h.Div(items...)
+}
+
+// pageShortcuts wires single-key page actions and arms focus hold when KeyAdd navigates to a new drawer.
+func pageShortcuts(ctx context.Context, rt *Runtime, keys map[string]func(), hold *h.ElRef) []h.Item {
+	var out []h.Item
+	for _, key := range slices.Sorted(maps.Keys(keys)) {
+		key := key
+		fn := keys[key]
+		out = append(out, SingleKeyShortcut(ctx, key, func(h.Event) {
+			rc := router.From(ctx)
+			var before string
+			if key == KeyAdd && rc != nil {
+				loc := rc.Location(rx.Untracked())
+				before = loc.Path + "?" + loc.RawQuery
+			}
+			fn()
+			if key == KeyAdd && rc != nil {
+				loc := rc.Location(rx.Untracked())
+				if loc.Path+"?"+loc.RawQuery != before {
+					rt.keys.arm(ctx, hold)
+				}
+			}
+		}, h.SkipEditable()))
+	}
+	return out
+}
+
+// pageTabs wraps o.Body in the page's tabs, gated by o.TabsWhen when provided.
+func pageTabs(o *PageOpts) {
+	tabs := tabbed(*o.Tabs, o.Opening)
+	if o.TabsWhen == nil {
+		o.Body, o.Opening = tabs, nil
+		return
+	}
+	body := o.Body
+	o.Opening = nil
+	o.Body = func(ctx context.Context) h.Node {
+		return h.IfElse(o.TabsWhen, tabs, func(ctx context.Context) h.Node {
+			if body == nil {
+				return h.Fragment()
+			}
+			return body(ctx)
+		})
+	}
 }
 
 // tabbed draws the tabs of a page, with the answer in each panel.
