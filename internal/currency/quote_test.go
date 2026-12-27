@@ -27,6 +27,7 @@ func TestParseQuote(t *testing.T) {
 		"", " ", ".", ",", "0", "0.000", "-1", "-0", "+1", "one", "NaN", "Inf", "1e5", "0x10", "1_000", "127/108",
 		"1.234,50", "1.2.3", "1000000000000", "0.0000000000001", "1.08 EUR", "١",
 		"1,234", " 12,345 ", "123,456", "1,000", "01,234",
+		"1,2 34", "1, 234", "1 ,234", "1,23 4", "1.2 34", "1 2,345", "1 2.34", "1 23", "1  234,567", "0 123,456",
 	} {
 		if rate, err := ParseQuote(text); !errors.Is(err, ErrNotAQuote) || rate.Sign() != 0 {
 			t.Errorf("ParseQuote(%q) = %s, %v; want ErrNotAQuote", text, rate, err)

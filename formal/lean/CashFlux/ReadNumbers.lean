@@ -3190,22 +3190,54 @@ theorem quantityMinor_neg (q : Int) (d : Nat) (hd : d ≤ qtyPlaces)
 
 /-! ### 7. `currency`: ParseQuote -/
 
-/-- Exact mirror of `currency.ambiguousQuoteComma` (`internal/currency/quote.go:53`). -/
-def ambiguousQuoteCommaChars (cs : List Char) : Bool :=
-  let (before, after, hasComma) := splitFirst ',' (trimSpaceChars cs)
+/-- Splits `cs` on the first `.` or `,`, mirroring `strings.IndexAny(trimmed, ".,")`. -/
+def splitFirstQuoteSep : List Char → List Char × List Char × Bool
+  | [] => ([], [], false)
+  | c :: cs =>
+    if c == '.' || c == ',' then ([], cs, true)
+    else
+      let (w, d, found) := splitFirstQuoteSep cs
+      (c :: w, d, found)
+
+/-- Splits `cs` on every space character, keeping empty segments on consecutive or boundary spaces. -/
+def splitSpaceGroupsAcc (cur : List Char) : List Char → List (List Char)
+  | [] => [cur.reverse]
+  | c :: cs =>
+    if isSpaceChar c then cur.reverse :: splitSpaceGroupsAcc [] cs
+    else splitSpaceGroupsAcc (c :: cur) cs
+
+/-- Exact mirror of `currency.validQuoteSpaces` (`internal/currency/quote.go:57`). -/
+def validQuoteSpacesChars (trimmed : List Char) : Bool :=
+  if !(trimmed.any isSpaceChar) then true
+  else
+    let (whole, decs, hasSep) := splitFirstQuoteSep trimmed
+    if hasSep && decs.any isSpaceChar then false
+    else if !(whole.any isSpaceChar) then true
+    else
+      match splitSpaceGroupsAcc [] whole with
+      | [] => true
+      | [_] => true
+      | first :: rest =>
+        decide (1 ≤ first.length) && decide (first.length ≤ 3) &&
+          (first.head? != some '0') && rest.all (fun g => g.length == 3)
+
+/-- Exact mirror of `currency.ambiguousQuoteComma` (`internal/currency/quote.go:96`). -/
+def ambiguousQuoteCommaChars (trimmed : List Char) : Bool :=
+  let (before, after, hasComma) := splitFirst ',' trimmed
   if !hasComma then false
   else
     let w := trimSpaceChars before
-    let d := trimSpaceChars after
+    let d := (trimSpaceChars after).filter (fun c => !isSpaceChar c)
     decide (1 ≤ w.length) && decide (w.length ≤ 3) && !(w.any isSpaceChar) &&
       !(w.all (· == '0')) && (d.length == 3)
 
-/-- Exact mirror of `currency.ParseQuote` (`internal/currency/quote.go:24`).
+/-- Exact mirror of `currency.ParseQuote` (`internal/currency/quote.go:27`).
 Returns `(num, den)` representing the exact positive fraction `num / den` (before GCD reduction). -/
 def parseQuoteChars (cs : List Char) : Option (Nat × Nat) :=
-  if ambiguousQuoteCommaChars cs then none
+  let trimmed := trimSpaceChars cs
+  if trimmed.isEmpty || !validQuoteSpacesChars trimmed || ambiguousQuoteCommaChars trimmed then none
   else
-    let typed := (cs.filter (fun c => !isSpaceChar c)).map (fun c => if c == ',' then '.' else c)
+    let typed := (trimmed.filter (fun c => !isSpaceChar c)).map (fun c => if c == ',' then '.' else c)
     let (whole, decs, _) := splitFirst '.' typed
     if (whole.isEmpty && decs.isEmpty) || !allDigits whole || !allDigits decs then none
     else
@@ -3224,7 +3256,7 @@ theorem parseQuote_positive {s : String} {num den : Nat} (h : parseQuote s = som
     0 < num ∧ 0 < den := by
   simp +zetaHave only [parseQuote, parseQuoteChars] at h
   split at h; · contradiction
-  generalize hsp : splitFirst '.' ((s.toList.filter (fun c => !isSpaceChar c)).map (fun c => if c == ',' then '.' else c)) = wf at h
+  generalize hsp : splitFirst '.' (((trimSpaceChars s.toList).filter (fun c => !isSpaceChar c)).map (fun c => if c == ',' then '.' else c)) = wf at h
   rcases wf with ⟨whole, decs, _⟩
   dsimp only at h
   split at h; · contradiction
@@ -3238,22 +3270,76 @@ theorem parseQuote_positive {s : String} {num den : Nat} (h : parseQuote s = som
   have hpow : 0 < 10 ^ (dropWhileRight (· == '0') decs).length := Nat.pow_pos (by omega)
   exact ⟨by omega, by rw [← hden]; exact hpow⟩
 
-/-- **Ambiguity refusal for `currency.ParseQuote`: a comma between 1–3 non-zero digits and
-exactly 3 digits (such as `"1,234"`, `"12,345"`, `"1,000"`, `"01,234"`) is always refused
-rather than read 1,000× too small.** -/
-theorem parseQuote_refuses_ambiguous_comma3 (w : List Char) (d1 d2 d3 : Char)
+private theorem splitFirstQuoteSep_append (w d : List Char) (sep : Char)
+    (hsep : sep = '.' ∨ sep = ',')
+    (hw : ∀ c ∈ w, c ≠ '.' ∧ c ≠ ',') :
+    splitFirstQuoteSep (w ++ sep :: d) = (w, d, true) := by
+  induction w with
+  | nil =>
+    rcases hsep with rfl | rfl <;> simp [splitFirstQuoteSep]
+  | cons x xs ih =>
+    have hx := hw x (by simp)
+    have hnot : (x == '.' || x == ',') = false := by
+      simp [hx.1, hx.2]
+    simp only [List.cons_append, splitFirstQuoteSep, hnot, Bool.false_eq_true, ↓reduceIte]
+    rw [ih (fun c hc => hw c (by simp [hc]))]
+
+/-- **Spaces inside fractional digits are always refused by `currency.ParseQuote`**:
+for any whole part `w` (without `.` or `,`), separator `.` or `,`, and fractional part `d` whose
+last char is non-space and that contains an internal space (such as `"1,2 34"`, `"1,23 4"`, or
+`"1.2 34"`), `parseQuoteChars` returns `none`. -/
+theorem parseQuote_refuses_spaced_fraction (w d : List Char) (sep : Char)
+    (hsep : sep = '.' ∨ sep = ',')
+    (hw_nosep : ∀ c ∈ w, c ≠ '.' ∧ c ≠ ',')
+    (hw_head : ∀ c, w.head? = some c → isSpaceChar c = false)
+    (hd_last : ∀ c, d.getLast? = some c → isSpaceChar c = false)
+    (hd_ne : d ≠ [])
+    (hd_sp : d.any isSpaceChar = true) :
+    parseQuoteChars (w ++ sep :: d) = none := by
+  have hsep_nosp : isSpaceChar sep = false := by
+    rcases hsep with rfl | rfl <;> decide
+  have htrim : trimSpaceChars (w ++ sep :: d) = w ++ sep :: d := by
+    apply trimChars_id
+    · intro c hc
+      cases hw : w with
+      | nil =>
+        rw [hw] at hc; simp only [List.nil_append, List.head?_cons, Option.some.injEq] at hc
+        subst hc; exact hsep_nosp
+      | cons x xs =>
+        rw [hw] at hc hw_head
+        simp only [List.cons_append, List.head?_cons, Option.some.injEq] at hc
+        exact hw_head c (by simp [hc])
+    · intro c hc
+      rw [getLast?_append_right _ (by simp)] at hc
+      have hgl : (sep :: d).getLast? = d.getLast? := by
+        cases d with
+        | nil => exact absurd rfl hd_ne
+        | cons y ys => rfl
+      rw [hgl] at hc
+      exact hd_last c hc
+  have hany : (w ++ sep :: d).any isSpaceChar = true := by
+    rcases List.any_eq_true.mp hd_sp with ⟨c, hcm, hcs⟩
+    exact List.any_eq_true.mpr ⟨c, by simp [hcm], hcs⟩
+  have hsplit := splitFirstQuoteSep_append w d sep hsep hw_nosep
+  have hbad : validQuoteSpacesChars (w ++ sep :: d) = false := by
+    simp [validQuoteSpacesChars, hany, hsplit, hd_sp]
+  simp [parseQuoteChars, htrim, hbad]
+
+/-- **Ambiguity refusal for `currency.ParseQuote` (with or without internal spaces)**:
+a comma between 1–3 non-zero digits `w` and a fractional part `d` whose non-space characters have
+length 3 (such as `"1,234"`, `"12,345"`, `"1,000"`, `"01,234"`, `"1,2 34"`, `"1, 234"`) is always
+refused rather than read 1,000× too small. -/
+theorem parseQuote_refuses_ambiguous_comma3 (w d : List Char)
     (hw_dig : allDigits w = true) (hw_lo : 1 ≤ w.length) (hw_hi : w.length ≤ 3)
     (hw_nz : w.all (· == '0') = false)
-    (h1 : isAsciiDigit d1 = true) (h3 : isAsciiDigit d3 = true) :
-    parseQuoteChars (w ++ [',', d1, d2, d3]) = none := by
+    (hd_last : ∀ c, d.getLast? = some c → isSpaceChar c = false)
+    (hd_ne : d ≠ [])
+    (hd_len3 : (d.filter (fun c => !isSpaceChar c)).length = 3) :
+    parseQuoteChars (w ++ ',' :: d) = none := by
   have hw_nosp : ∀ c ∈ w, isSpaceChar c = false := fun c hc => digitChar_not_space (allDigits_mem hw_dig hc)
   have hw_trim : trimSpaceChars w = w :=
     trimChars_id w (fun c hc => hw_nosp c (head?_mem hc)) (fun c hc => hw_nosp c (getLast?_mem hc))
-  have hd_trim : trimSpaceChars [d1, d2, d3] = [d1, d2, d3] :=
-    trimChars_id [d1, d2, d3]
-      (fun c hc => by simp only [List.head?_cons, Option.some.injEq] at hc; subst hc; exact digitChar_not_space h1)
-      (fun c hc => by simp only [List.getLast?_cons_cons, List.getLast?_singleton, Option.some.injEq] at hc; subst hc; exact digitChar_not_space h3)
-  have hfull_trim : trimSpaceChars (w ++ [',', d1, d2, d3]) = w ++ [',', d1, d2, d3] := by
+  have hfull_trim : trimSpaceChars (w ++ ',' :: d) = w ++ ',' :: d := by
     apply trimChars_id
     · intro c hc; cases hw : w with
       | nil => rw [hw] at hw_lo; simp at hw_lo
@@ -3262,17 +3348,85 @@ theorem parseQuote_refuses_ambiguous_comma3 (w : List Char) (d1 d2 d3 : Char)
         subst hc; exact digitChar_not_space (allDigits_mem hw_dig (by simp))
     · intro c hc
       rw [getLast?_append_right _ (by simp)] at hc
-      simp only [List.getLast?_cons_cons, List.getLast?_singleton, Option.some.injEq] at hc
-      subst hc; exact digitChar_not_space h3
-  have hsp : splitFirst ',' (w ++ [',', d1, d2, d3]) = (w, [d1, d2, d3], true) :=
-    splitFirst_append_sep ',' w [d1, d2, d3] (allDigits_not_comma hw_dig)
+      have hgl : (',' :: d).getLast? = d.getLast? := by
+        cases d with
+        | nil => exact absurd rfl hd_ne
+        | cons y ys => rfl
+      rw [hgl] at hc
+      exact hd_last c hc
+  have hsp : splitFirst ',' (w ++ ',' :: d) = (w, d, true) :=
+    splitFirst_append_sep ',' w d (allDigits_not_comma hw_dig)
   have hno_sp_any : w.any isSpaceChar = false := by
     rw [List.any_eq_false]; intro c hc; simp [hw_nosp c hc]
-  have hamb : ambiguousQuoteCommaChars (w ++ [',', d1, d2, d3]) = true := by
-    simp +zetaHave only [ambiguousQuoteCommaChars, hfull_trim, hsp, Bool.not_true, Bool.false_eq_true,
-      ↓reduceIte, hw_trim, hd_trim, decide_eq_true hw_lo, decide_eq_true hw_hi, hno_sp_any, hw_nz,
-      List.length_cons, List.length_nil]
+  have hd_filter_trim : ((trimSpaceChars d).filter (fun c => !isSpaceChar c)).length = 3 := by
+    have hdrop : ∀ xs : List Char, ((dropWhileLeft isSpaceChar xs).filter (fun c => !isSpaceChar c)) =
+        xs.filter (fun c => !isSpaceChar c) := by
+      intro xs
+      induction xs with
+      | nil => rfl
+      | cons x xs ih =>
+        unfold dropWhileLeft
+        cases hx : isSpaceChar x with
+        | true => simpa [hx] using ih
+        | false => simp [hx]
+    have htrim_eq : trimSpaceChars d = dropWhileLeft isSpaceChar d := by
+      unfold trimSpaceChars
+      have htail : dropWhileRight isSpaceChar (dropWhileLeft isSpaceChar d) = dropWhileLeft isSpaceChar d := by
+        have hlast : ∀ c, (dropWhileLeft isSpaceChar d).getLast? = some c → isSpaceChar c = false := by
+          intro c hc
+          have hsub : ∀ xs : List Char, (∀ y, xs.getLast? = some y → isSpaceChar y = false) →
+              ∀ y, (dropWhileLeft isSpaceChar xs).getLast? = some y → isSpaceChar y = false := by
+            intro xs
+            induction xs with
+            | nil => intro _ y hy; simp [dropWhileLeft] at hy
+            | cons x xs ih =>
+              intro hl y hy
+              unfold dropWhileLeft at hy
+              cases hx : isSpaceChar x with
+              | true =>
+                rw [hx] at hy; simp only [↓reduceIte] at hy
+                apply ih _ y hy
+                intro z hz
+                apply hl z
+                cases hxs : xs with
+                | nil => rw [hxs] at hz; simp at hz
+                | cons a as => rw [hxs] at hz; exact hz
+              | false =>
+                rw [hx] at hy; simp only [Bool.false_eq_true, ↓reduceIte] at hy
+                exact hl y hy
+          exact hsub d hd_last c hc
+        have hdropR : ∀ xs : List Char, (∀ y, xs.getLast? = some y → isSpaceChar y = false) →
+            dropWhileRight isSpaceChar xs = xs := by
+          intro xs hl
+          unfold dropWhileRight
+          cases hrev : xs.reverse with
+          | nil =>
+            have hnil : xs = [] := List.reverse_eq_nil_iff.mp hrev
+            subst hnil; simp [dropWhileLeft]
+          | cons a as =>
+            have hgl : xs.getLast? = some a := by
+              rw [List.getLast?_eq_head?_reverse, hrev]; rfl
+            have ha := hl a hgl
+            simp [dropWhileLeft, ha, ← hrev]
+        exact hdropR _ hlast
+      unfold trimChars
+      exact htail
+    rw [htrim_eq, hdrop, hd_len3]
+  have hamb : ambiguousQuoteCommaChars (w ++ ',' :: d) = true := by
+    simp +zetaHave only [ambiguousQuoteCommaChars, hsp, Bool.not_true, Bool.false_eq_true,
+      ↓reduceIte, hw_trim, decide_eq_true hw_lo, decide_eq_true hw_hi, hno_sp_any, hw_nz,
+      hd_filter_trim]
     decide
-  simp [parseQuoteChars, hamb]
+  simp [parseQuoteChars, hfull_trim, hamb]
+
+/-- Concrete check of Finding 5 and irregular space groups in `currency.ParseQuote`. -/
+theorem parseQuote_refuses_spaced_examples :
+    parseQuote "1,2 34" = none ∧
+      parseQuote "1, 234" = none ∧
+      parseQuote "1 ,234" = none ∧
+      parseQuote "1.2 34" = none ∧
+      parseQuote "1 2,345" = none ∧
+      parseQuote "1  234,567" = none ∧
+      parseQuote "1 234,567" = some (1234567, 1000) := by decide
 
 end CashFlux.ReadNumbers

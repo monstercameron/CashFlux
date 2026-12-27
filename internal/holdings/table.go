@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/quantity"
@@ -206,6 +207,8 @@ func decimalOf(digits string) string {
 	switch {
 	case strings.Contains(before, this):
 		return other // it is there twice, so it separates thousands
+	case strings.ContainsFunc(after, func(r rune) bool { return !unicode.IsDigit(r) }):
+		return ""
 	case len(after) != 3, len(before) > 3, before == "", before[0] == '0':
 		return this
 	default:
@@ -230,7 +233,10 @@ func numberOf(text, decimal string) (number quantity.Decimal, known, ok bool) {
 		decimal = cmp.Or(decimal, Point)
 	}
 	whole, fraction, _ := strings.Cut(digits, decimal)
-	groups := strings.FieldsFunc(whole, func(r rune) bool { return !unicode.IsDigit(r) })
+	groups, ok := splitWholeGroups(whole)
+	if !ok {
+		return 0, false, false
+	}
 	for i, group := range groups {
 		if len(groups) > 1 && (len(group) > 3 || i == 0 && group[0] == '0' || i == len(groups)-1 && len(group) != 3 || i > 0 && len(group) < 2) {
 			return 0, false, false
@@ -245,6 +251,31 @@ func numberOf(text, decimal string) (number quantity.Decimal, known, ok bool) {
 	}
 	number, err := quantity.Nearest(plain)
 	return number, err == nil, err == nil
+}
+
+// splitWholeGroups splits a whole-number string on single group separators, refusing leading,
+// trailing, or consecutive separators such as "1 ,234", "1  234", or "1, 234".
+func splitWholeGroups(whole string) ([]string, bool) {
+	if whole == "" {
+		return nil, true
+	}
+	first, _ := utf8.DecodeRuneInString(whole)
+	last, _ := utf8.DecodeLastRuneInString(whole)
+	if !unicode.IsDigit(first) || !unicode.IsDigit(last) {
+		return nil, false
+	}
+	var groups []string
+	start := 0
+	for i, r := range whole {
+		if !unicode.IsDigit(r) {
+			if i == start {
+				return nil, false
+			}
+			groups = append(groups, whole[start:i])
+			start = i + utf8.RuneLen(r)
+		}
+	}
+	return append(groups, whole[start:]), true
 }
 
 // written are the dates that can only be read in one way.
