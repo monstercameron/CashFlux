@@ -16,10 +16,10 @@ import (
 func referenceFlow(b *Book, p Period) (Flow, error) {
 	var out Flow
 	var err error
-	if out.In, err = b.sum(b.Entries(p, In)); err != nil {
+	if out.In, err = b.sum(counts(b.Entries(p, In))); err != nil {
 		return Flow{}, err
 	}
-	if out.Out, err = b.sum(b.Entries(p, Out)); err != nil {
+	if out.Out, err = b.sum(counts(b.Entries(p, Out))); err != nil {
 		return Flow{}, err
 	}
 	if out.Kept.Amount, err = out.In.Amount.Sub(out.Out.Amount); err != nil {

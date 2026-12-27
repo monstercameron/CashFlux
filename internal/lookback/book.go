@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"sort"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/counted"
@@ -62,24 +63,38 @@ type Book struct {
 	base    string
 	today   time.Time
 	asked   Asked
-	entries []Entry
+	entries []line
 }
 
-// New reads all transactions. Links and transactions have to be complete: a refund and its purchase
+// line is an Entry that points to its transaction. A transaction is large, so putting thousands of them
+// into a book of their own would take longer than counting them.
+type line struct {
+	of *domain.Transaction
+	counted.Entry
+}
+
+func (l *line) entry() Entry { return Entry{Transaction: *l.of, Entry: l.Entry} }
+
+// on reports whether a line counts on the side of a kind.
+func (l *line) on(kind counted.Kind) bool {
+	return l.Kind == kind && (!l.Own.IsZero() || !l.Value.IsZero())
+}
+
+// New reads all transactions, which must not change while the book is in use. Links and transactions have to be complete: a refund and its purchase
 // can lie in different periods and accounts. The error is an amount too large to work with.
 func New(all []domain.Transaction, links []domain.TxnLink, rates currency.Rates, today time.Time, asked Asked) (*Book, error) {
 	counter := counted.New(all, links, rates)
 	out := &Book{base: rates.Base, today: dateutil.CalendarDayUTC(today), asked: asked}
 	order := byDay(all, asked)
-	out.entries = make([]Entry, 0, len(order))
+	out.entries = make([]line, 0, len(order))
 	for _, at := range order {
-		transaction := all[at]
-		entry, err := counter.Count(transaction)
+		transaction := &all[at]
+		entry, err := counter.Count(*transaction)
 		if err != nil {
 			return nil, fmt.Errorf("lookback: %w", err)
 		}
 		if asked.Line != nil {
-			part, fits, err := entry.Of(func(line counted.Line) bool { return asked.Line(transaction, line) })
+			part, fits, err := entry.Of(func(line counted.Line) bool { return asked.Line(*transaction, line) })
 			if err != nil {
 				return nil, fmt.Errorf("lookback: %w", err)
 			}
@@ -88,7 +103,7 @@ func New(all []domain.Transaction, links []domain.TxnLink, rates currency.Rates,
 			}
 			entry = part
 		}
-		out.entries = append(out.entries, Entry{Transaction: transaction, Entry: entry})
+		out.entries = append(out.entries, line{of: transaction, Entry: entry})
 	}
 	return out, nil
 }
@@ -112,22 +127,22 @@ func (b *Book) Of(asked Asked) (*Book, error) {
 		return out, nil
 	}
 	among := out.entries
-	out.entries = make([]Entry, 0, len(among)/4)
+	out.entries = make([]line, 0, len(among)/4)
 	for i := range among {
 		entry := &among[i]
-		if asked.Account != nil && !asked.Account(entry.Transaction.AccountID) {
+		if asked.Account != nil && !asked.Account(entry.of.AccountID) {
 			continue
 		}
 		if asked.Line == nil {
 			out.entries = append(out.entries, *entry)
 			continue
 		}
-		part, fits, err := entry.Entry.Of(func(line counted.Line) bool { return asked.Line(entry.Transaction, line) })
+		part, fits, err := entry.Entry.Of(func(line counted.Line) bool { return asked.Line(*entry.of, line) })
 		if err != nil {
 			return nil, fmt.Errorf("lookback: %w", err)
 		}
 		if fits {
-			out.entries = append(out.entries, Entry{Transaction: entry.Transaction, Entry: part})
+			out.entries = append(out.entries, line{of: entry.of, Entry: part})
 		}
 	}
 	return out, nil
@@ -185,32 +200,41 @@ func (b *Book) First() (time.Time, bool) {
 	if len(b.entries) == 0 {
 		return time.Time{}, false
 	}
-	day := dateutil.CalendarDayUTC(b.entries[0].Transaction.Date)
+	day := dateutil.CalendarDayUTC(b.entries[0].of.Date)
 	return day, !day.After(b.today)
 }
 
 // days returns the transactions of p, those dated after today included.
-func (b *Book) days(p Period) []Entry {
+func (b *Book) days(p Period) []line {
 	at := func(day time.Time) int {
-		i, _ := slices.BinarySearchFunc(b.entries, day, func(e Entry, day time.Time) int {
-			return dateutil.CalendarDayUTC(e.Transaction.Date).Compare(day)
+		return sort.Search(len(b.entries), func(i int) bool {
+			return !dateutil.CalendarDayUTC(b.entries[i].of.Date).Before(day)
 		})
-		return i
 	}
 	from, to := at(p.From), at(p.To.AddDate(0, 0, 1))
 	return b.entries[from:max(from, to)]
 }
 
+// All calls fn for every transaction of p up to today with what it counts for, oldest day first, also for
+// those that count for nothing. fn must not change them.
+func (b *Book) All(p Period, fn func(*domain.Transaction, counted.Entry) error) error {
+	days := b.days(p.Until(b.today))
+	for i := range days {
+		if err := fn(days[i].of, days[i].Entry); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Visit calls fn for every entry that counts on one side in p, oldest first, without allocating a
 // slice copy. Nothing dated after today counts, nor does a purchase that came back in full.
 func (b *Book) Visit(p Period, side Side, fn func(Entry) error) error {
-	kind := counted.Spent
-	if side == In {
-		kind = counted.Income
-	}
-	for _, entry := range b.days(p.Until(b.today)) {
-		if entry.Kind == kind && (!entry.Own.IsZero() || !entry.Value.IsZero()) {
-			if err := fn(entry); err != nil {
+	kind := kindOn(side)
+	days := b.days(p.Until(b.today))
+	for i := range days {
+		if days[i].on(kind) {
+			if err := fn(days[i].entry()); err != nil {
 				return err
 			}
 		}
@@ -218,17 +242,21 @@ func (b *Book) Visit(p Period, side Side, fn func(Entry) error) error {
 	return nil
 }
 
+func kindOn(side Side) counted.Kind {
+	if side == In {
+		return counted.Income
+	}
+	return counted.Spent
+}
+
 // Entries returns what counts on one side in p, oldest first. Nothing dated after today counts, nor
 // does a purchase that came back in full.
 func (b *Book) Entries(p Period, side Side) []Entry {
-	kind := counted.Spent
-	if side == In {
-		kind = counted.Income
-	}
+	kind := kindOn(side)
 	days := b.days(p.Until(b.today))
 	n := 0
-	for _, entry := range days {
-		if entry.Kind == kind && (!entry.Own.IsZero() || !entry.Value.IsZero()) {
+	for i := range days {
+		if days[i].on(kind) {
 			n++
 		}
 	}
@@ -236,9 +264,9 @@ func (b *Book) Entries(p Period, side Side) []Entry {
 		return nil
 	}
 	out := make([]Entry, 0, n)
-	for _, entry := range days {
-		if entry.Kind == kind && (!entry.Own.IsZero() || !entry.Value.IsZero()) {
-			out = append(out, entry)
+	for i := range days {
+		if days[i].on(kind) {
+			out = append(out, days[i].entry())
 		}
 	}
 	return out
@@ -274,7 +302,7 @@ func (b *Book) Flow(p Period) (Flow, error) {
 	var inNoRate, outNoRate map[string]bool
 	days := b.days(p.Until(b.today))
 	for i := range days {
-		entry := &days[i] // an entry is large to copy
+		entry := &days[i]
 		if entry.Own.IsZero() && entry.Value.IsZero() {
 			continue
 		}
@@ -319,7 +347,7 @@ func (b *Book) Flow(p Period) (Flow, error) {
 	return out, nil
 }
 
-func (b *Book) sum(entries []Entry) (Sum, error) {
+func (b *Book) sum(entries []counted.Entry) (Sum, error) {
 	out := Sum{Amount: money.Zero(b.base), Count: len(entries)}
 	without := map[string]bool{}
 	for _, entry := range entries {
@@ -327,7 +355,7 @@ func (b *Book) sum(entries []Entry) (Sum, error) {
 			without[entry.Own.Currency] = true
 			continue
 		}
-		amount, err := entry.Amount()
+		amount, err := onSide(entry.Kind, entry.Value)
 		if err == nil {
 			out.Amount, err = out.Amount.Add(amount)
 		}
@@ -371,9 +399,10 @@ type Scope struct {
 func (b *Book) Scope(p Period) (Scope, error) {
 	var out Scope
 	accounts, currencies, seen := map[string]bool{}, map[string]bool{}, map[string]bool{}
-	var left, corrections []Entry
-	for _, entry := range b.days(p) {
-		t := entry.Transaction
+	var left, corrections []counted.Entry
+	days := b.days(p)
+	for i := range days {
+		t, entry := days[i].of, days[i].Entry
 		switch {
 		case dateutil.CalendarDayUTC(t.Date).After(b.today):
 			out.Later++
@@ -413,7 +442,7 @@ func (b *Book) Scope(p Period) (Scope, error) {
 
 // firstHalf reports whether a half of a transfer is the one to count. Halves that do not name their
 // transfer are told apart by their direction.
-func (b *Book) firstHalf(t domain.Transaction, seen map[string]bool) bool {
+func (b *Book) firstHalf(t *domain.Transaction, seen map[string]bool) bool {
 	if id := t.TransferGroupID; id != "" {
 		before := seen[id]
 		seen[id] = true

@@ -26,8 +26,17 @@ func refEntries(b *Book, p Period, side Side) []Entry {
 	var out []Entry
 	for _, entry := range b.days(p.Until(b.today)) {
 		if entry.Kind == kind && (!entry.Own.IsZero() || !entry.Value.IsZero()) {
-			out = append(out, entry)
+			out = append(out, entry.entry())
 		}
+	}
+	return out
+}
+
+// counts is what entries count for, without their transactions.
+func counts(entries []Entry) []counted.Entry {
+	out := make([]counted.Entry, len(entries))
+	for i := range entries {
+		out[i] = entries[i].Entry
 	}
 	return out
 }
@@ -35,10 +44,10 @@ func refEntries(b *Book, p Period, side Side) []Entry {
 func refFlow(b *Book, p Period) (Flow, error) {
 	var out Flow
 	var err error
-	if out.In, err = b.sum(refEntries(b, p, In)); err != nil {
+	if out.In, err = b.sum(counts(refEntries(b, p, In))); err != nil {
 		return Flow{}, err
 	}
-	if out.Out, err = b.sum(refEntries(b, p, Out)); err != nil {
+	if out.Out, err = b.sum(counts(refEntries(b, p, Out))); err != nil {
 		return Flow{}, err
 	}
 	if out.Kept.Amount, err = out.In.Amount.Sub(out.Out.Amount); err != nil {
@@ -83,7 +92,7 @@ func refRows(b *Book, p Period, side Side, by By) ([]Row, error) {
 
 func refHabits(b *Book, p Period, first time.Time) (Habits, error) {
 	entries := refEntries(b, p, Out)
-	total, err := b.sum(entries)
+	total, err := b.sum(counts(entries))
 	if err != nil {
 		return Habits{}, err
 	}
