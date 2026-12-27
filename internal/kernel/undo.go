@@ -5,6 +5,7 @@ package kernel
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
@@ -105,6 +106,7 @@ func onlyOwn(tx *Tx, receipt Receipt) (map[recordKey]bool, error) {
 	for _, change := range receipt.Changes {
 		written[recordKey{change.Table, change.ID}] = true
 	}
+	maps.Copy(written, touchedSince(entries, own))
 	for _, e := range entries {
 		if !e.Later(own) {
 			continue
@@ -123,6 +125,42 @@ func onlyOwn(tx *Tx, receipt Receipt) (map[recordKey]bool, error) {
 		}
 	}
 	return removed, nil
+}
+
+// touchedSince says of each record of own whether something may have changed it after own. The times do
+// not say it alone: another device whose clock is ahead has entries that are later than now, and so has
+// this one when its clock was set back. But whatever came after own began with the record as own left it,
+// and left it like that, or Undo stops because it is different. So the later entries were all there
+// before when none of them began with it, or when the last of them left something else.
+// formal/activity/HistoryClocks.tla shows that this is enough.
+func touchedSince(entries []auditlog.Entry, own auditlog.Entry) map[recordKey]bool {
+	touching := make(map[recordKey][]auditlog.Entry)
+	for _, e := range entries {
+		if !e.Later(own) {
+			continue
+		}
+		for _, change := range e.Changes {
+			key := recordKey{change.Table, change.ID}
+			touching[key] = append(touching[key], e)
+		}
+	}
+	since := make(map[recordKey]bool)
+	for _, change := range own.Changes {
+		key := recordKey{change.Table, change.ID}
+		later := touching[key]
+		if !slices.ContainsFunc(later, func(e auditlog.Entry) bool { return changeOf(e, key).Before == change.After }) {
+			since[key] = false
+			continue
+		}
+		last := slices.MaxFunc(later, func(a, b auditlog.Entry) int {
+			if a.Later(b) {
+				return 1
+			}
+			return -1
+		})
+		since[key] = changeOf(last, key).After == change.After
+	}
+	return since
 }
 
 // reverse stages the opposite of changes. Reactions stay out of it.

@@ -701,6 +701,62 @@ func TestUndoFromTheMessageTakesNothingElseBack(t *testing.T) {
 	}
 }
 
+// clockAhead returns another device of the household whose clock is ahead. What it writes is here at once.
+func clockAhead(t *testing.T, f *kerneltest.Fixture, by time.Duration) *kerneltest.Fixture {
+	t.Helper()
+	clock := &kerneltest.Clock{}
+	clock.Set(f.Now().Add(by))
+	other, err := kernel.New(kernel.Config{Storage: f.Store, Clock: clock, Identity: f.Identity})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &kerneltest.Fixture{Kernel: other, Store: f.Store, Clock: clock, Identity: f.Identity}
+}
+
+// An entry with a later time that was here already is not in the way of undoing from the message: it
+// comes from a device whose clock is ahead, or from before this one's was set back.
+func TestUndoFromTheMessageAfterAnEntryFromAClockThatIsAhead(t *testing.T) {
+	to := func(name string) kernel.Command { return rename("a", func(string) string { return name }) }
+	for name, mine := range map[string][]string{"something else": {"C"}, "back": {"A"}, "back and there again": {"A", "B"}} {
+		t.Run(name, func(t *testing.T) {
+			f := kerneltest.New(t)
+			do(t, f, put("test.add", category("a", "A")))
+			do(t, clockAhead(t, f, 3*time.Hour), to("B"))
+			before, last := "B", kernel.Receipt{}
+			for i, value := range mine {
+				if i > 0 {
+					before = mine[i-1]
+				}
+				last = do(t, f, to(value))
+			}
+			after := mine[len(mine)-1]
+			for _, want := range []string{before, after, before, after} { // undone, put back, and both again
+				var err error
+				if last, err = f.Undo(t.Context(), last); err != nil {
+					t.Fatalf("getting back to %s: %v", want, err)
+				}
+				if got := kerneltest.All(t, f, kernel.Categories)[0].Name; got != want {
+					t.Errorf("it is called %s, want %s", got, want)
+				}
+			}
+		})
+	}
+}
+
+// What another device changed after the message and changed back still stands in the way (#594).
+func TestUndoFromTheMessageSeesWhatCameAfterItFromAClockThatIsAhead(t *testing.T) {
+	f := kerneltest.New(t)
+	do(t, f, put("test.add", category("a", "A")))
+	other := clockAhead(t, f, 3*time.Hour)
+	do(t, other, rename("a", func(string) string { return "B" }))
+	receipt := do(t, f, rename("a", func(string) string { return "C" }))
+	do(t, other, rename("a", func(string) string { return "D" }))
+	do(t, other, rename("a", func(string) string { return "C" }))
+	if _, err := f.Undo(t.Context(), receipt); !errors.Is(err, kernel.ErrConflict) {
+		t.Errorf("got %v, want ErrConflict", err)
+	}
+}
+
 // A command that says its way back is another one has no undo in its message either, and one that
 // changed too much says that its message is the only chance.
 func TestReceiptSaysWhetherThereIsAnUndo(t *testing.T) {

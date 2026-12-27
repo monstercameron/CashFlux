@@ -14,7 +14,8 @@
 (*                                                                         *)
 (* When both have an entry with the same id, either copy can win, but the  *)
 (* same one on both: that is what a sync does. Changes do not affect each  *)
-(* other here, so one is enough to check.                                  *)
+(* other here, so one is enough to check. The clocks of the two agree      *)
+(* here; HistoryClocks.tla is about one that is ahead.                     *)
 (***************************************************************************)
 EXTENDS Integers, FiniteSets
 

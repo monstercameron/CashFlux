@@ -1748,3 +1748,38 @@ func TestAMarkThatWasPutBackDoesNotTakeTheOtherDevicesMarkWithIt(t *testing.T) {
 		})
 	}
 }
+
+// What another device sent can have a later time than now, because its clock is ahead. Whoever changes
+// the same record then can still take that back, put it back again, and both devices agree.
+func TestAChangeCanBeUndoneAfterASyncFromADeviceWhoseClockIsAhead(t *testing.T) {
+	r2WithTimeout(t, 60*time.Second, func(ctx context.Context) {
+		devs := reviewCluster(t, ctx, "clock-ahead", seedReviewHouseholdWithSpare(t))
+		here, ahead := devs[0], devs[1]
+		ahead.app.SetClock(func() time.Time { return time.Now().Add(3 * time.Hour) })
+		ahead.editNote(ctx, "x00001", "theirs")
+		reviewSettleAll(ctx, ahead, here)
+
+		note := func(want string) {
+			t.Helper()
+			reviewSettleAll(ctx, here, ahead)
+			assertReviewSame(t, here, ahead)
+			f, err := here.host.Transactions.Form(ctx, "x00001", transactions.Seed{})
+			here.must("form", err)
+			if f.Note != want {
+				t.Errorf("the note is %q, want %q", f.Note, want)
+			}
+		}
+		f, err := here.host.Transactions.Form(ctx, "x00001", transactions.Seed{})
+		here.must("form", err)
+		f.Note = "mine"
+		edited, err := here.host.Transactions.Edit(ctx, f.Edit)
+		here.must("edit", err)
+		note("mine")
+		undone, err := here.host.Kernel.Undo(ctx, edited)
+		here.must("undo", err)
+		note("theirs")
+		_, err = here.host.Kernel.Undo(ctx, undone)
+		here.must("put it back", err)
+		note("mine")
+	})
+}
