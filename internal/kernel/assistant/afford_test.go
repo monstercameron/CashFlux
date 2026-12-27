@@ -77,3 +77,48 @@ func TestAffordMultipleAndRepeated(t *testing.T) {
 		t.Fatalf("retainer answered %+v, want SayAffordAsk $300", facts)
 	}
 }
+
+// An amount in another currency must not be read as the household's own money: "CHF 300" once got "Yes.
+// After paying $300".
+func TestAffordLeavesOtherCurrenciesAlone(t *testing.T) {
+	in := func(base string) known {
+		k := wednesday
+		k.base = base
+		return k
+	}
+	for text, base := range map[string]string{
+		"Can we afford a CHF 300 watch?":                 "USD",
+		"Can we afford a 300 CHF watch?":                 "USD",
+		"Can we afford $300 CAD?":                        "USD",
+		"Can we afford 300 euros?":                       "USD",
+		"Can we afford 300 pounds?":                      "USD",
+		"Can I spend 300 euros?":                         "USD",
+		"Can we afford 300 Canadian dollars?":            "USD",
+		"Can we afford 300 US dollars?":                  "EUR",
+		"Can we afford 300 dollars?":                     "EUR",
+		"Can we afford 300 American dollars?":            "CAD",
+		"Can we afford 300 try?":                         "USD",
+		"¿Podemos permitirnos 300 francos?":              "USD",
+		"¿Podemos permitirnos 300 dólares canadienses?":  "USD",
+		"¿Podemos permitirnos un reloj de 300 pesos?":    "USD",
+		"¿Puedo comprar un reloj de 300 euros en junio?": "USD",
+	} {
+		if got := understand(text, in(base)); got.topic == onAfford || got.topic == onAffordAsk {
+			t.Errorf("%q in %s: %+v, want no answer", text, base, got)
+		}
+	}
+	for text, base := range map[string]string{
+		"Can we afford a USD 300 bike?":  "USD",
+		"Can we afford $300 USD?":        "USD",
+		"Can we afford 300 US dollars?":  "USD",
+		"Can we afford a $300 pen?":      "USD",
+		"Can we afford 300 dollars?":     "CAD",
+		"Can we afford CHF 300?":         "CHF",
+		"Can we afford 300 Swiss francs": "CHF",
+		"Can we afford 300 euros?":       "EUR",
+	} {
+		if got := understand(text, in(base)); got.topic != onAfford || got.price != money.New(300_00, base) {
+			t.Errorf("%q in %s: %+v, want 300 %s", text, base, got, base)
+		}
+	}
+}

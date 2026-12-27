@@ -68,6 +68,9 @@ type affordScan struct {
 // repeated payments without a clear total, it returns onAffordAsk so the app asks instead of
 // answering Yes for a single payment.
 func afford(words []string, k known) asks {
+	if k.otherMoney(words) {
+		return asks{}
+	}
 	var rest []string
 	var out asks
 	for i := 0; i < len(words); i++ {
@@ -128,6 +131,9 @@ func scanAfford(rest []string, k known) affordScan {
 		if n, ok := affordCount(f); ok {
 			s.counts = append(s.counts, n)
 			continue
+		}
+		if _, is := moneyNames[f]; is {
+			continue // the household's own money, or otherMoney had stopped
 		}
 		switch {
 		case f == "each" || f == "cada":
