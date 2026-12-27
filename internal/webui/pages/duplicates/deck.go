@@ -306,6 +306,6 @@ func (d *deck) place(ctx context.Context, id string) rx.Getter[string] {
 		if at < 0 {
 			return ""
 		}
-		return i18n.T(ctx, "web.duplicates.place", i18n.Int("number", at+1), i18n.Int("count", len(all)))
+		return i18n.T(ctx, "web.duplicates.place", i18n.Int("number", at+1), design.Count("count", len(all)))
 	}
 }

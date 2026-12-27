@@ -7,7 +7,6 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
-	"strconv"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -60,7 +59,7 @@ func debtNeed(ctx context.Context, debts []accounts.DebtRepairRow, canEdit bool)
 	}
 	out := &design.Attention{ID: "need-settle", Tone: design.Watch}
 	if len(same) > maxNamed {
-		out.Text = design.SayCount(key+".count", len(same), design.Word("count", strconv.Itoa(len(same))))
+		out.Text = design.SayCount(key+".count", len(same), design.Word("count", design.CountText(len(same))))
 	} else {
 		names := make([]string, len(same))
 		for i, row := range same {

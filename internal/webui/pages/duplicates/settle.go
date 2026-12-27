@@ -254,7 +254,7 @@ func (d *deck) buttons(now rx.Getter[duplicates.Comparison], c *choice) h.Node {
 		}
 		if len(g.Entries) > 2 {
 			merge.Label = kit.Fn(func(t *rx.Track) string {
-				return i18n.T(ctx, "web.duplicates.do.mergeSome", i18n.Int("count", len(now(t).Ticked)))
+				return i18n.T(ctx, "web.duplicates.do.mergeSome", design.Count("count", len(now(t).Ticked)))
 			})
 		}
 		other := kit.ButtonOpts{
@@ -302,7 +302,7 @@ func keepLabel(g duplicates.Group) kit.Text {
 	if len(g.Entries) == 2 {
 		return kit.Msg("web.duplicates.do.keep")
 	}
-	return kit.Msg("web.duplicates.do.keepAll", i18n.Int("count", len(g.Entries)))
+	return kit.Msg("web.duplicates.do.keepAll", design.Count("count", len(g.Entries)))
 }
 
 // remember is a message with the two names that are not asked about again.

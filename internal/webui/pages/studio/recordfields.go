@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/validate"
 
@@ -76,7 +75,7 @@ func numbers(label string, now int, counts ...int) []kit.Option {
 	}
 	out := make([]kit.Option, len(counts))
 	for i, count := range counts {
-		out[i] = kit.Option{Value: strconv.Itoa(count), Label: kit.Msg(label, i18n.Int("count", count))}
+		out[i] = kit.Option{Value: strconv.Itoa(count), Label: kit.Msg(label, design.Count("count", count))}
 		if count == 1 {
 			out[i].Label = kit.Msg(label + ".one")
 		}

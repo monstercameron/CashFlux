@@ -6,7 +6,6 @@ import (
 	"context"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -47,7 +46,7 @@ func answer(ctx context.Context, s sheet) []design.Sentence {
 	a := s.Answer
 	spent, in, out := figure("spent", a.Spent, design.Plain), figure("in", a.In, design.Good), figure("out", a.Out, design.Plain)
 	back, moved := figure("back", a.Back, design.Good), figure("moved", a.Moved, design.Plain)
-	count := design.Figure("count", strconv.Itoa(a.Count), design.Plain)
+	count := design.Figure("count", design.CountText(a.Count), design.Plain)
 	name := design.Word("name", "")
 	if s.About != nil {
 		name.Text = s.About.Name
@@ -84,7 +83,7 @@ func answer(ctx context.Context, s sheet) []design.Sentence {
 	case transactions.AlsoParts:
 		said = append(said, design.Say("web.transactions.also.parts"))
 	case transactions.AlsoLeftOut, transactions.AlsoLater:
-		said = append(said, design.SayCount("web.transactions.also."+string(a.Also), a.AlsoCount, design.Figure("count", strconv.Itoa(a.AlsoCount), design.Plain)))
+		said = append(said, design.SayCount("web.transactions.also."+string(a.Also), a.AlsoCount, design.Figure("count", design.CountText(a.AlsoCount), design.Plain)))
 	}
 	return said
 }

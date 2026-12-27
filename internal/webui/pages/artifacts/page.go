@@ -149,7 +149,7 @@ func opening(ctx context.Context, p artifacts.Page) *design.Opening {
 	case o.Broken == o.Files:
 		answer = design.SayCount("web.artifacts.answer.none", o.Files, count(design.Bad))
 	case o.Broken > 0:
-		some := i18n.T(ctx, "web.artifacts.answer.broken", i18n.Int("broken", o.Broken), i18n.Int("files", o.Files))
+		some := i18n.T(ctx, "web.artifacts.answer.broken", design.Count("broken", o.Broken), design.Count("files", o.Files))
 		answer = design.Say("web.artifacts.answer.some", design.Figure("broken", some, design.Bad))
 	}
 	out := &design.Opening{Answer: []design.Sentence{answer, unused(ctx, o)}}

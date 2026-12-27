@@ -167,7 +167,7 @@ func row(ctx context.Context, event events.Row, page events.Page, edit, choose f
 	out := design.Row{ID: event.ID, Title: event.Name, Note: event.Note}
 	out.Detail = i18n.T(ctx, "web.events.count.none", i18n.Str("days", days))
 	if event.Transactions > 0 {
-		out.Detail = i18n.Plural(ctx, "web.events.count", float64(event.Transactions), i18n.Str("days", days), i18n.Int("count", event.Transactions))
+		out.Detail = i18n.Plural(ctx, "web.events.count", float64(event.Transactions), i18n.Str("days", days), design.Count("count", event.Transactions))
 		out.Total, out.Signed = &event.Net, true
 		if event.Net.Amount.IsPositive() {
 			out.Tone = design.Good

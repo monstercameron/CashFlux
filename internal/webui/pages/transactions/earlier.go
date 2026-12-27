@@ -38,7 +38,7 @@ func (p *ledger) earlierAction(d transactions.Details) *widgets.Action {
 	words[shopKey], words[monthsKey] = d.Payee, "12"
 	label := kit.Msg("web.transactions.shop.all")
 	if d.Usual != nil && d.Usual.Count > 0 {
-		label = kit.Msg("web.transactions.group.all", i18n.Int("count", d.Usual.Count))
+		label = kit.Msg("web.transactions.group.all", design.Count("count", d.Usual.Count))
 	}
 	return &widgets.Action{ID: "shop-all", Label: label, Variant: kit.Ghost, OnClick: func() { p.show(words) }}
 }

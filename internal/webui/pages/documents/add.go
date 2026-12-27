@@ -166,7 +166,7 @@ func (a *adding) message(context.Context) h.Node {
 				name := fileName(ctx, a.reading.Get(t))
 				total := a.total.Get(t)
 				if total > 1 {
-					return i18n.T(ctx, "web.documents.reading.of", i18n.Int("number", min(a.done.Get(t)+1, total)), i18n.Int("total", total), i18n.Str("file", name))
+					return i18n.T(ctx, "web.documents.reading.of", i18n.Int("number", min(a.done.Get(t)+1, total)), design.Count("total", total), i18n.Str("file", name))
 				}
 				return i18n.T(ctx, "web.documents.reading", i18n.Str("file", name))
 			})
@@ -385,7 +385,7 @@ func (a *adding) readOne(ctx context.Context, file chosen, as documents.File) (d
 // sayOthers says that a file became more imports than the one that is shown.
 func sayOthers(ctx context.Context, others int) {
 	if others > 0 {
-		design.Use(ctx).Toasts.Show(widgets.Toast{ID: "others", Text: kit.Lit(i18n.Plural(ctx, "web.documents.others", float64(others), i18n.Int("count", others)))})
+		design.Use(ctx).Toasts.Show(widgets.Toast{ID: "others", Text: kit.Lit(i18n.Plural(ctx, "web.documents.others", float64(others), design.Count("count", others)))})
 	}
 }
 

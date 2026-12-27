@@ -82,7 +82,7 @@ func reviewColumns(now shape) []design.RecordColumn {
 func reviewFacts(ctx context.Context, m transactions.Merchant, days string) []design.Fact {
 	out := make([]design.Fact, reviewMemberFact+1)
 	out[reviewDayFact].Text = days
-	out[reviewCountFact].Text = strconv.Itoa(len(m.Transactions))
+	out[reviewCountFact].Text = design.CountText(len(m.Transactions))
 	switch len(m.Accounts) {
 	case 0:
 	case 1:

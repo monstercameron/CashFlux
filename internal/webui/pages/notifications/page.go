@@ -7,7 +7,6 @@ package notifications
 
 import (
 	"context"
-	"strconv"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
@@ -153,12 +152,12 @@ func (p *page) opening(t *rx.Track) *design.Opening {
 	var answer []design.Sentence
 	switch urgent, look := b.urgent.Shown, b.look.Shown; {
 	case urgent > 0:
-		answer = append(answer, design.SayCount("web.notifications.answer.urgent", urgent, design.Figure("count", strconv.Itoa(urgent), design.Bad)))
+		answer = append(answer, design.SayCount("web.notifications.answer.urgent", urgent, design.Figure("count", design.CountText(urgent), design.Bad)))
 		if look > 0 {
 			answer = append(answer, design.SayCount("web.notifications.answer.also", look))
 		}
 	case look > 0:
-		answer = append(answer, design.SayCount("web.notifications.answer.look", look, design.Figure("count", strconv.Itoa(look), design.Plain)), design.Say("web.notifications.answer.calm"))
+		answer = append(answer, design.SayCount("web.notifications.answer.look", look, design.Figure("count", design.CountText(look), design.Plain)), design.Say("web.notifications.answer.calm"))
 	default:
 		answer = append(answer, design.Say("web.notifications.answer.none"))
 	}

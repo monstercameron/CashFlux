@@ -181,7 +181,7 @@ func (r Range) name(ctx context.Context, today time.Time) string {
 	case r.Month != "" || r.Months == 1:
 		return Month(from)
 	case r.Months > 1:
-		return i18n.Plural(ctx, "web.time.months", float64(r.Months), i18n.Int("count", r.Months))
+		return i18n.Plural(ctx, "web.time.months", float64(r.Months), Count("count", r.Months))
 	}
 	return daysText(ctx, from, to)
 }

@@ -83,7 +83,7 @@ func links(ctx context.Context, p networth.Page) []widgets.Action {
 	}
 	counts := plural(ctx, "web.networth.counts.all", p.InUse)
 	if p.Counted < p.InUse {
-		counts = plural(ctx, "web.networth.counts.some", p.InUse, i18n.Int("counted", p.Counted))
+		counts = plural(ctx, "web.networth.counts.some", p.InUse, design.Count("counted", p.Counted))
 	}
 	return append(out, widgets.Action{ID: "counts", Label: kit.Lit(counts), Href: openAddress(openCounts)})
 }

@@ -38,7 +38,7 @@ func counted(ctx context.Context, key string) func(tasks.Outcome) string {
 }
 
 func plural(ctx context.Context, key string, n int, args ...i18n.Arg) string {
-	return i18n.Plural(ctx, key, float64(n), append(args, i18n.Int("count", n))...)
+	return i18n.Plural(ctx, key, float64(n), append(args, design.Count("count", n))...)
 }
 
 // tick marks a to-do as done or opens it again. Ticks wait for each other, so that going quickly

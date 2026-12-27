@@ -51,7 +51,7 @@ func (f *files) body(ctx context.Context, page rx.Getter[artifacts.Page]) h.Node
 				Search: kit.Msg("web.artifacts.search"), Filters: filters(),
 				Matches: func(t *rx.Track) string {
 					found := page(t).Found
-					return i18n.Plural(ctx, "web.artifacts.matches", float64(found), i18n.Int("count", found))
+					return i18n.Plural(ctx, "web.artifacts.matches", float64(found), design.Count("count", found))
 				},
 			}),
 			h.If(canEdit, selection.Button)),
@@ -86,7 +86,7 @@ func (f *files) groups(ctx context.Context, t *rx.Track, page artifacts.Page) []
 		}
 		if i == len(page.Groups)-1 && page.Left > 0 {
 			next := min(page.Left, more)
-			out.More = &widgets.Action{ID: "more", Variant: kit.Ghost, Label: kit.Lit(i18n.T(ctx, "web.artifacts.more", i18n.Int("count", next))),
+			out.More = &widgets.Action{ID: "more", Variant: kit.Ghost, Label: kit.Lit(i18n.T(ctx, "web.artifacts.more", design.Count("count", next))),
 				OnClick: func() { f.limit.Update(func(n int) int { return n + more }) }}
 		}
 		groups[i] = out
@@ -164,7 +164,7 @@ func facts(ctx context.Context, file artifacts.Row, today time.Time) []design.Fa
 		out = append(out, design.Fact{Tone: tone, Text: i18n.T(ctx, "web.artifacts."+key, args...)})
 	}
 	if file.MoreUses > 0 {
-		add(design.Plain, "for.more", i18n.Int("count", file.MoreUses))
+		add(design.Plain, "for.more", design.Count("count", file.MoreUses))
 	}
 	until := i18n.Str("day", design.Day(ctx, file.Until, today))
 	switch {

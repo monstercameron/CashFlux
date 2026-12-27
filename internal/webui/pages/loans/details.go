@@ -96,7 +96,7 @@ func known(ctx context.Context, page rx.Getter[loans.Page], loan rx.Getter[loans
 
 // lastPayment says why the last payment is not the same as the others.
 func lastPayment(ctx context.Context, f loans.Facts) string {
-	return i18n.T(ctx, "web.loans.last."+string(f.LastWhy), i18n.Str("amount", design.AmountText(f.LastPayment)), i18n.Str("count", strconv.Itoa(f.Left)))
+	return i18n.T(ctx, "web.loans.last."+string(f.LastWhy), i18n.Str("amount", design.AmountText(f.LastPayment)), i18n.Str("count", design.CountText(f.Left)))
 }
 
 // facts are the details somebody entered or that follow from them. What nobody said is left out.

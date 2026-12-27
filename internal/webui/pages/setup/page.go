@@ -191,7 +191,7 @@ func (g *guide) menu(context.Context) h.Node {
 		label := func(t *rx.Track) string {
 			page, _ := g.data.Get(t)
 			if place := indexOf(page, g.step(t)) + 1; place > 0 {
-				return i18n.T(ctx, "web.setup.step", i18n.Int("place", place), i18n.Int("count", count))
+				return i18n.T(ctx, "web.setup.step", i18n.Int("place", place), design.Count("count", count))
 			}
 			return i18n.T(ctx, "web.setup.step.none")
 		}

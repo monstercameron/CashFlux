@@ -50,7 +50,7 @@ func drawerLabel(id string) kit.Text { return kit.Msg("web.accounts." + titles[i
 
 // named is one line of a directory: a name, and how many accounts belong to it.
 func (p *page) named(ctx context.Context, listID, id, name string, held int, canEdit bool) design.Row {
-	row := design.Row{ID: id, Title: name, Facts: []design.Fact{{Text: i18n.Plural(ctx, "web.accounts.entry.accounts", float64(held), i18n.Int("count", held))}}}
+	row := design.Row{ID: id, Title: name, Facts: []design.Fact{{Text: i18n.Plural(ctx, "web.accounts.entry.accounts", float64(held), design.Count("count", held))}}}
 	if canEdit {
 		at := panel{verb: openVerb, id: listID, sub: id}
 		row.Href = at.href()

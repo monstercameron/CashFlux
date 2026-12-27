@@ -190,7 +190,7 @@ func takesRows(ctx context.Context, v planning.Retirement) []design.Row {
 		{ID: "there", Title: msg(ctx, "takes.there"), Reading: reached},
 	}
 	if v.Futures != nil {
-		out = append(out, design.Row{ID: "futures", Title: plural(ctx, "takes.futures", v.Horizon), Detail: msg(ctx, "takes.simulated"), Reading: msg(ctx, "takes.of", i18n.Int("count", *v.Futures))})
+		out = append(out, design.Row{ID: "futures", Title: plural(ctx, "takes.futures", v.Horizon), Detail: msg(ctx, "takes.simulated"), Reading: msg(ctx, "takes.of", design.Count("count", *v.Futures))})
 	}
 	return out
 }

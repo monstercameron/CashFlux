@@ -4,7 +4,6 @@ package todo
 
 import (
 	"context"
-	"strconv"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -58,7 +57,7 @@ func (p *todo) oneLane(ctx context.Context, s rx.Getter[sheet]) h.Node {
 				opts[i] = kit.Option{Value: key, Label: kit.Fn(func(t *rx.Track) string {
 					return i18n.T(ctx, "web.todo.board.count",
 						i18n.Str("priority", i18n.T(ctx, "web.todo.priority."+key)),
-						i18n.Str("count", strconv.Itoa(s(t).section(key).Count)))
+						i18n.Str("count", design.CountText(s(t).section(key).Count)))
 				})}
 			}
 			return design.Segmented(ctx, kit.SegmentedOpts{

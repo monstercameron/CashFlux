@@ -207,7 +207,7 @@ func (p *page) drawProposal(ctx context.Context, m assistant.Message) h.Node {
 	case line.State == assistant.Approved && line.Made == line.Count:
 		title, label = count(ctx, "web.assistant.plan.made", line.Made), kit.Msg("web.assistant.plan.see")
 	case line.State == assistant.Approved:
-		title, label = count(ctx, "web.assistant.plan.madeOf", line.Count, i18n.Int("made", line.Made)), kit.Msg("web.assistant.plan.see")
+		title, label = count(ctx, "web.assistant.plan.madeOf", line.Count, design.Count("made", line.Made)), kit.Msg("web.assistant.plan.see")
 	}
 	return h.Div(ds.RowWrap, h.Span(ds.Strong, h.T(title)), button(ctx, "plan-"+line.ID, label, kit.Secondary, func() { p.goTo(reviewKey, line.ID) }))
 }

@@ -4,7 +4,6 @@ package transactions
 
 import (
 	"context"
-	"strconv"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -25,7 +24,7 @@ func (p *ledger) reviewOpening(s sheet) *design.Opening {
 		return nil
 	}
 	count := func(key string, n int) design.Sentence {
-		return design.SayCount("web.transactions.review."+key, n, design.Figure("count", strconv.Itoa(n), design.Plain))
+		return design.SayCount("web.transactions.review."+key, n, design.Figure("count", design.CountText(n), design.Plain))
 	}
 	title := "title"
 	if s.look.view().Time.Kind == transactions.AllDays {

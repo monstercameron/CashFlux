@@ -75,7 +75,7 @@ func firstGone(ctx context.Context, stop debt.Stop) string {
 			together++
 		}
 	}
-	args := []i18n.Arg{i18n.Str("debt", first.Name), i18n.Str("month", month), i18n.Int("count", together)}
+	args := []i18n.Arg{i18n.Str("debt", first.Name), i18n.Str("month", month), design.Count("count", together)}
 	switch {
 	case len(stop.Road.Debts) == 1:
 		return i18n.T(ctx, "web.debt.road.one", args...)

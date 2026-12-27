@@ -4,7 +4,6 @@ package health
 
 import (
 	"context"
-	"strconv"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 
@@ -129,7 +128,7 @@ func debtRows(ctx context.Context, p health.Page) []design.Row {
 func countBudgets(key string) func(context.Context, health.Page) design.Sentence {
 	return func(_ context.Context, p health.Page) design.Sentence {
 		b := have(p.Budgets)
-		return design.SayCount(key, b.Count, design.Figure("kept", strconv.Itoa(b.Kept), design.Plain), design.Figure("over", strconv.Itoa(len(b.Over)), design.Plain))
+		return design.SayCount(key, b.Count, design.Figure("kept", design.CountText(b.Kept), design.Plain), design.Figure("over", design.CountText(len(b.Over)), design.Plain))
 	}
 }
 

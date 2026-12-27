@@ -101,7 +101,7 @@ func (p *page) iconsOffer(ctx context.Context, o categories.Offer, reload func()
 		items = append(items, func(ctx context.Context) h.Node {
 			return widgets.Descriptions(ctx, widgets.DescriptionsOpts{Inline: true, Items: []widgets.Description{
 				{Term: kit.Msg("web.categories.icons.to"), Value: kit.Msg("web.categories.icons.through."+string(o.Through), i18n.Str("service", o.Service))},
-				{Term: kit.Msg("web.categories.icons.what"), Value: kit.Lit(i18n.Plural(ctx, "web.categories.icons.lines", float64(o.Lines), i18n.Int("count", o.Lines)))},
+				{Term: kit.Msg("web.categories.icons.what"), Value: kit.Lit(i18n.Plural(ctx, "web.categories.icons.lines", float64(o.Lines), design.Count("count", o.Lines)))},
 				{Term: kit.Msg("web.categories.icons.cost"), Value: kit.Lit(cost)},
 			}})
 		}, func(ctx context.Context) h.Node {
@@ -190,7 +190,7 @@ func (p *page) iconsReview(ctx context.Context, proposals *rx.Signal[[]categorie
 	}
 	useLabel := kit.Fn(func(t *rx.Track) string {
 		n := len(ticked.Get(t))
-		return i18n.Plural(ctx, "web.categories.icons.use", float64(n), i18n.Int("count", n))
+		return i18n.Plural(ctx, "web.categories.icons.use", float64(n), design.Count("count", n))
 	})
 	return widgets.Stack(ctx, widgets.StackOpts{Items: append(append([]func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {

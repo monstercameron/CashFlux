@@ -4,7 +4,6 @@ package transactions
 
 import (
 	"context"
-	"strconv"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -122,7 +121,7 @@ func (p *ledger) filingSays(ctx context.Context, open transactions.Filing) []des
 		out = append(out, design.Say("web.transactions.file.bank", design.Word("text", open.BankText)))
 	}
 	if open.Place > 0 {
-		out = append(out, design.Say("web.transactions.file.place", design.Word("number", strconv.Itoa(open.Place)), design.Word("count", strconv.Itoa(open.Of))))
+		out = append(out, design.Say("web.transactions.file.place", design.Word("number", design.CountText(open.Place)), design.Word("count", design.CountText(open.Of))))
 	}
 	if open.Parts > 0 {
 		out = append(out, design.Say("web.transactions.file.splitWarning"))

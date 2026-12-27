@@ -30,7 +30,7 @@ func unsure(ctx context.Context, p credit.Page, found []credit.Credit) string {
 	}
 	entry := i18n.T(ctx, key, i18n.Str("name", last.Name), i18n.Str("amount", design.AmountText(last.Amount)),
 		i18n.Str("day", design.Day(ctx, last.Day, p.Today)))
-	return i18n.Plural(ctx, "web.credit.unsure", float64(len(found)), i18n.Int("count", len(found)), i18n.Str("entry", entry))
+	return i18n.Plural(ctx, "web.credit.unsure", float64(len(found)), design.Count("count", len(found)), i18n.Str("entry", entry))
 }
 
 // came leads to the money itself, where somebody can say what it was: to the entry, or to the days

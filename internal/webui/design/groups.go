@@ -85,7 +85,7 @@ func folded(o RowsOpts, g Group) bool { return g.Folded && !g.Fixed && o.OnFold 
 func groupHead(ctx context.Context, o RowsOpts, group rx.Read[Group], id string) h.Node {
 	name := h.Text(func(t *rx.Track) string { return group.Get(t).Title })
 	count := h.If(func(t *rx.Track) bool { return group.Get(t).Count != 0 }, func(context.Context) h.Node {
-		return h.Fragment(h.T(" "), h.Span(groupCountStyle.Sheet(), h.Text(func(t *rx.Track) string { return strconv.Itoa(group.Get(t).Count) })))
+		return h.Fragment(h.T(" "), h.Span(groupCountStyle.Sheet(), h.Text(func(t *rx.Track) string { return CountText(group.Get(t).Count) })))
 	})
 	control := []h.Item{h.Data(controlKey, headControl), h.Data(walkKey, id)}
 	heading := []h.Item{groupTitle.Sheet()}

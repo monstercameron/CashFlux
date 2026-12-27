@@ -54,5 +54,5 @@ func shares(ctx context.Context, kinds []artifacts.KindSpace) []design.SharePart
 }
 
 func countOf(ctx context.Context, files int) string {
-	return i18n.Plural(ctx, "web.artifacts.answer.files", float64(files), i18n.Int("count", files))
+	return i18n.Plural(ctx, "web.artifacts.answer.files", float64(files), design.Count("count", files))
 }

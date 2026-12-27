@@ -65,11 +65,11 @@ func Pager(ctx context.Context, o PagerOpts) h.Node {
 }
 
 func pagerSays(ctx context.Context, now PageShown) string {
-	return i18n.T(ctx, "web.pager.shown", i18n.Int("first", now.Skipped+1), i18n.Int("last", min(now.Skipped+now.Size, now.Count)), i18n.Int("count", now.Count))
+	return i18n.T(ctx, "web.pager.shown", Count("first", now.Skipped+1), Count("last", min(now.Skipped+now.Size, now.Count)), Count("count", now.Count))
 }
 
 func pageSize(ctx context.Context, o PagerOpts, choose func(int)) h.Node {
-	name := func(size int) kit.Text { return kit.Msg("web.pager.size", i18n.Int("count", size)) }
+	name := func(size int) kit.Text { return kit.Msg("web.pager.size", Count("count", size)) }
 	var entries []widgets.MenuEntry
 	for _, size := range o.Sizes {
 		entries = append(entries, widgets.MenuEntry{

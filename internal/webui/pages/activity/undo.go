@@ -66,7 +66,7 @@ func direction(plan activity.Plan) string {
 // words is a message about the change and all that go with it. key has a place for the direction.
 func words(ctx context.Context, key string, plan activity.Plan) string {
 	count := 1 + len(plan.Also)
-	return i18n.Plural(ctx, fmt.Sprintf(key, direction(plan)), float64(count), i18n.Int("count", count))
+	return i18n.Plural(ctx, fmt.Sprintf(key, direction(plan)), float64(count), design.Count("count", count))
 }
 
 // run does what the drawer shows. When that is no longer how it would go, the kernel refuses and

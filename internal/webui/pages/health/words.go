@@ -59,7 +59,7 @@ func without(ctx context.Context, codes []string) design.Sentence {
 }
 
 func plural(ctx context.Context, key string, count int, args ...i18n.Arg) string {
-	return i18n.Plural(ctx, key, float64(count), append(args, i18n.Int("count", count))...)
+	return i18n.Plural(ctx, key, float64(count), append(args, design.Count("count", count))...)
 }
 
 // line is a name with its value.

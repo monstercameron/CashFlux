@@ -6,7 +6,6 @@ import (
 	"context"
 	"math"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -261,7 +260,7 @@ func (l *linePicture) parts(t *rx.Track) []PicturePart {
 		// A day with many payments names two, so that the picture below stays where it is.
 		if before := len(paid) - len(drops); len(drops) > 3 {
 			whole = strings.Join(paid, ", ")
-			paid = append(paid[:before+2], i18n.T(l.words, "web.picture.more", i18n.Str("count", strconv.Itoa(len(drops)-2))))
+			paid = append(paid[:before+2], i18n.T(l.words, "web.picture.more", i18n.Str("count", CountText(len(drops)-2))))
 		}
 		out[i] = PicturePart{ID: dayID(p.Day), Name: l.dayName(line, p.Day), Value: l.written(p.Amount), Note: strings.Join(paid, ", "), whole: whole, at: place(p.Day, i-len(past))}
 	}

@@ -86,7 +86,7 @@ func (s Sentence) resolve(ctx context.Context, value func(i int, p Part) string)
 		args = append(args, i18n.Str(part.Name, value(i, part)))
 	}
 	if s.Plural {
-		args = append(args, i18n.Int("count", s.Count))
+		args = append(args, Count("count", s.Count))
 		return i18n.Plural(ctx, s.Key, float64(s.Count), args...)
 	}
 	return i18n.T(ctx, s.Key, args...)

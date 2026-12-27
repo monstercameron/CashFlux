@@ -5,7 +5,6 @@ package rules
 import (
 	"context"
 	"slices"
-	"strconv"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -38,7 +37,7 @@ func (p *page) opening(ctx context.Context, t *rx.Track) *design.Opening {
 }
 
 func number(name string, n int) design.Part {
-	return design.Figure(name, strconv.Itoa(n), design.Plain)
+	return design.Figure(name, design.CountText(n), design.Plain)
 }
 
 // standing says how well the rules cover the transactions.

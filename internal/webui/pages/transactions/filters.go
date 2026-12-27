@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -102,8 +101,8 @@ func (p *ledger) filters() []design.Filter {
 	out := []design.Filter{
 		{ID: monthsKey, Label: kit.Msg("web.transactions.time"), Options: rx.Const([]kit.Option{
 			{Label: kit.Msg("web.transactions.time.month")},
-			{Value: "3", Label: kit.Msg("web.transactions.time.several", i18n.Int("count", 3))},
-			{Value: "12", Label: kit.Msg("web.transactions.time.several", i18n.Int("count", 12))},
+			{Value: "3", Label: kit.Msg("web.transactions.time.several", design.Count("count", 3))},
+			{Value: "12", Label: kit.Msg("web.transactions.time.several", design.Count("count", 12))},
 			{Value: allMonths, Label: kit.Msg("web.transactions.time.all")},
 		})},
 		choices(true, categoryKey, "web.transactions.category.none", func(c transactions.Choices) []transactions.Choice { return c.Categories }),

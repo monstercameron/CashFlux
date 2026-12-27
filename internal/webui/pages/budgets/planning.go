@@ -397,7 +397,7 @@ func (v *planner) saveFooter(ctx context.Context, now rx.Getter[proposed], summa
 			count := changedBudgets(plan, v.parts.Peek())
 			v.do.Run(design.RunOpts{
 				Do:   func(ctx context.Context) (kernel.Receipt, error) { return v.plan.area.SavePlan(ctx, plan.Plan) },
-				Done: kit.Lit(i18n.Plural(ctx, "web.budgets.next.saved", float64(count), i18n.Int("count", count), i18n.Str("month", design.Month(plan.Month)))),
+				Done: kit.Lit(i18n.Plural(ctx, "web.budgets.next.saved", float64(count), design.Count("count", count), i18n.Str("month", design.Month(plan.Month)))),
 				Then: func(kernel.Receipt) { v.saved.Set(true); v.plan.close() },
 			})
 		},

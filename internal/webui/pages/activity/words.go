@@ -104,11 +104,11 @@ func fieldLine(ctx context.Context, field activity.Field, action activity.Action
 	case action == activity.Removed:
 		return i18n.T(ctx, "web.activity.set", name, i18n.Str("value", valueText(ctx, field.Key, field.Before)))
 	case field.Before == nil && more > 0:
-		return i18n.T(ctx, "web.activity.setMore", name, now, i18n.Int("count", more))
+		return i18n.T(ctx, "web.activity.setMore", name, now, design.Count("count", more))
 	case field.Before == nil:
 		return i18n.T(ctx, "web.activity.set", name, now)
 	case more > 0:
-		return i18n.T(ctx, "web.activity.wasMore", name, now, before, i18n.Int("count", more))
+		return i18n.T(ctx, "web.activity.wasMore", name, now, before, design.Count("count", more))
 	}
 	return i18n.T(ctx, "web.activity.was", name, now, before)
 }

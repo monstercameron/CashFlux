@@ -351,7 +351,7 @@ func droppedChangeText(ctx context.Context, dc settings.DroppedChange) string {
 	}
 	if dc.Kind == "posted-bills" && dc.Name != "" {
 		if dc.Count > 1 {
-			return i18n.T(ctx, "web.settings.sync.drop.posted-bills", i18n.Str("name", dc.Name), i18n.Int("count", dc.Count-1))
+			return i18n.T(ctx, "web.settings.sync.drop.posted-bills", i18n.Str("name", dc.Name), design.Count("count", dc.Count-1))
 		}
 		return i18n.T(ctx, "web.settings.sync.drop.posted-bill", i18n.Str("name", dc.Name))
 	}
@@ -375,7 +375,7 @@ func droppedListText(ctx context.Context, drops []settings.DroppedChange) string
 	}
 	shown := strings.Join(parts, ", ")
 	if len(drops) > limit {
-		return i18n.T(ctx, "web.settings.sync.list.andMore", i18n.Str("shown", shown), i18n.Int("count", len(drops)-limit))
+		return i18n.T(ctx, "web.settings.sync.list.andMore", i18n.Str("shown", shown), design.Count("count", len(drops)-limit))
 	}
 	return shown
 }

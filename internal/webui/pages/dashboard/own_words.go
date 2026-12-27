@@ -5,7 +5,6 @@ package dashboard
 import (
 	"cmp"
 	"context"
-	"strconv"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -28,7 +27,7 @@ func comesTo(a transactions.Answer) *design.Sentence {
 		return design.Figure(name, design.AmountText(total.Amount), tone)
 	}
 	parts := []design.Part{
-		design.Word("number", strconv.Itoa(a.Count)), amount("spent", a.Spent, design.Plain), amount("in", a.In, design.Good),
+		design.Word("number", design.CountText(a.Count)), amount("spent", a.Spent, design.Plain), amount("in", a.In, design.Good),
 		amount("out", a.Out, design.Plain), amount("back", a.Back, design.Good), amount("moved", a.Moved, design.Plain),
 	}
 	key := sayings[a.Case]
@@ -95,7 +94,7 @@ func besides(ctx context.Context, a transactions.Answer) *design.Sentence {
 		says := design.Say("web.dashboard.view.parts")
 		return &says
 	case transactions.AlsoLeftOut, transactions.AlsoLater:
-		says := design.SayCount("web.dashboard.view."+string(a.Also), a.AlsoCount, design.Word("number", strconv.Itoa(a.AlsoCount)))
+		says := design.SayCount("web.dashboard.view."+string(a.Also), a.AlsoCount, design.Word("number", design.CountText(a.AlsoCount)))
 		return &says
 	}
 	return nil

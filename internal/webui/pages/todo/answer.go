@@ -4,7 +4,6 @@ package todo
 
 import (
 	"context"
-	"strconv"
 
 	"github.com/monstercameron/CashFlux/internal/kernel/tasks"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
@@ -44,5 +43,5 @@ func opening(ctx context.Context, page tasks.Page) *design.Opening {
 
 // count is a sentence about a number of to-dos, set in bold.
 func count(key string, n int, tone design.Tone) design.Sentence {
-	return design.SayCount(key, n, design.Figure("count", strconv.Itoa(n), tone))
+	return design.SayCount(key, n, design.Figure("count", design.CountText(n), tone))
 }

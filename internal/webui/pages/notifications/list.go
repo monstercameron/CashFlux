@@ -180,7 +180,7 @@ func (p *page) row(ctx context.Context, b board, e entry) design.Row {
 
 // several is the title of a row for more than one alert.
 func several(ctx context.Context, e entry) string {
-	return i18n.Plural(ctx, "web.notifications.many."+kindOf(e.alerts[0]), float64(len(e.alerts)), i18n.Int("count", len(e.alerts)))
+	return i18n.Plural(ctx, "web.notifications.many."+kindOf(e.alerts[0]), float64(len(e.alerts)), design.Count("count", len(e.alerts)))
 }
 
 func levelText(severity notifications.Severity) string {

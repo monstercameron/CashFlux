@@ -194,7 +194,7 @@ func (f *filters) opener(ctx context.Context) h.Node {
 		Label: f.name(ctx), Variant: kit.Outline, OnClick: f.open,
 		Common: kit.Common{ID: "filters-open", Attrs: []h.Item{h.Ref(f.button)}, AriaLabel: kit.Fn(func(t *rx.Track) string {
 			if n := count(t); n > 0 {
-				return name(t) + ", " + i18n.Plural(ctx, "web.filter.on", float64(n), i18n.Int("count", n))
+				return name(t) + ", " + i18n.Plural(ctx, "web.filter.on", float64(n), Count("count", n))
 			}
 			return name(t)
 		})},

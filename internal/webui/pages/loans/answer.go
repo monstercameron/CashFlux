@@ -4,7 +4,6 @@ package loans
 
 import (
 	"context"
-	"strconv"
 	"strings"
 	"time"
 
@@ -103,7 +102,7 @@ func answer(ctx context.Context, a loans.Answer) []design.Sentence {
 		return withInterest(a, design.Say("web.loans.answer.all", last), "web.loans.answer.all.free",
 			design.SayCount("web.loans.answer.all.costs", a.Count, interest(a)))
 	case loans.SomeEnd:
-		some := design.SayCount("web.loans.answer.some", a.Count, design.Word("known", strconv.Itoa(a.Known)), last)
+		some := design.SayCount("web.loans.answer.some", a.Count, design.Word("known", design.CountText(a.Known)), last)
 		return withInterest(a, some, "web.loans.answer.all.free", design.Say("web.loans.answer.some.costs", interest(a)))
 	case loans.NoneEnd:
 		return say("web.loans.answer.none")
@@ -162,8 +161,8 @@ func attention(ctx context.Context, c loans.Concern, page loans.Page) design.Att
 
 // span writes a length of time: "4 months", "2 years", "1 year and 6 months".
 func span(ctx context.Context, s loans.Span) string {
-	years := i18n.Plural(ctx, "web.loans.span.years", float64(s.Years), i18n.Int("count", s.Years))
-	months := i18n.Plural(ctx, "web.loans.span.months", float64(s.Months), i18n.Int("count", s.Months))
+	years := i18n.Plural(ctx, "web.loans.span.years", float64(s.Years), design.Count("count", s.Years))
+	months := i18n.Plural(ctx, "web.loans.span.months", float64(s.Months), design.Count("count", s.Months))
 	switch {
 	case s.Years == 0:
 		return months

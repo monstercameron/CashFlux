@@ -58,7 +58,7 @@ func (p *walk) parts(t *rx.Track) []PicturePart {
 		if stop.State == StopDone {
 			tone = Good
 		}
-		out[i] = PicturePart{ID: stop.ID, Name: i18n.T(p.words, "web.picture.stop", i18n.Str("n", strconv.Itoa(i+1)), i18n.Str("all", strconv.Itoa(len(stops)))),
+		out[i] = PicturePart{ID: stop.ID, Name: i18n.T(p.words, "web.picture.stop", i18n.Str("n", strconv.Itoa(i+1)), i18n.Str("all", CountText(len(stops)))),
 			Value: stop.Name, Tone: tone, Note: p.said(stop), at: p.place(i, len(stops))}
 	}
 	return out

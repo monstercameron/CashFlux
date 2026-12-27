@@ -56,7 +56,7 @@ func (p *custom) left(ctx context.Context, page rx.Getter[sheet]) h.Node {
 			}
 			title := kit.Fn(func(t *rx.Track) string {
 				n := len(page(t).Left)
-				return i18n.Plural(ctx, "web.custom.left.title", float64(n), i18n.Int("count", n))
+				return i18n.Plural(ctx, "web.custom.left.title", float64(n), design.Count("count", n))
 			})
 			rows := func(t *rx.Track) []design.Row {
 				s := page(t)

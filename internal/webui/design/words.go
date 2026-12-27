@@ -28,6 +28,13 @@ func Decimal(value int64, places int) string {
 	return text
 }
 
+// CountText writes how many there are of something: 2000 is "2,000".
+func CountText(n int) string { return Decimal(int64(n), 0) }
+
+// Count is a message's value for how many there are of something. Use it in place of i18n.Int, which
+// writes 2000 without a separator. That one is for years, and for numbers that name something.
+func Count(name string, n int) i18n.Arg { return i18n.Str(name, CountText(n)) }
+
 // PercentMark is the percent suffix for the active language: "%" in English, " %" in Spanish.
 func PercentMark() string {
 	if Language() == "es" {

@@ -5,7 +5,6 @@ package accounts
 import (
 	"context"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -125,7 +124,7 @@ func freshness(o accounts.Opening) []design.Sentence {
 		key = "web.accounts.answer.doubt"
 	}
 	return []design.Sentence{design.SayCount(key, o.Old,
-		design.Word("count", strconv.Itoa(o.Old)), design.Word("total", strconv.Itoa(o.Counted)))}
+		design.Word("count", design.CountText(o.Old)), design.Word("total", design.CountText(o.Counted)))}
 }
 
 // leads turns a panel into an action. On the page a link opens it; inside a drawer it takes the
@@ -197,7 +196,7 @@ func need(ctx context.Context, c accounts.Concern, today time.Time, lead leads) 
 	case accounts.NoRate:
 		out.Action = act("act.rate")
 		out.Action.Href = "/settings?view=currencies"
-		out.Text = design.SayCount("web.accounts.need.rate", c.Count, design.Word("count", strconv.Itoa(c.Count)), design.Word("currencies", listed(ctx, c.Missing)))
+		out.Text = design.SayCount("web.accounts.need.rate", c.Count, design.Word("count", design.CountText(c.Count)), design.Word("currencies", listed(ctx, c.Missing)))
 	case accounts.Overbooked:
 		out.Action = act("act.goals")
 		out.Action.Href = pageOf("/goals", accountKey, c.AccountID)

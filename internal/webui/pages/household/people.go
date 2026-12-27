@@ -99,7 +99,7 @@ func month(ctx context.Context, flow household.Flow) string {
 func unassigned(ctx context.Context, u household.Unassigned) design.Group {
 	href := url.Values{"member": {"none"}, "from": {u.From.Format(time.DateOnly)}, "to": {u.To.Format(time.DateOnly)}}
 	return design.Group{ID: "nobody", Title: i18n.T(ctx, "web.household.nobody"), Note: i18n.T(ctx, "web.household.nobody.note"), Rows: []design.Row{{
-		ID: "unassigned", Title: i18n.Plural(ctx, "web.household.nobody.count", float64(u.Count), i18n.Int("count", u.Count)), Note: month(ctx, u.Flow),
+		ID: "unassigned", Title: i18n.Plural(ctx, "web.household.nobody.count", float64(u.Count), design.Count("count", u.Count)), Note: month(ctx, u.Flow),
 		Actions: []widgets.Action{{ID: "choose", Label: kit.Msg("web.household.nobody.choose"), Variant: kit.Ghost, Href: "/transactions?" + href.Encode()}},
 	}}}
 }

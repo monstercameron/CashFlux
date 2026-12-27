@@ -255,7 +255,7 @@ func (p *plan) quick(id string, label kit.Text, look kit.Variant, done string, d
 func (p *plan) closeRaises(ctx context.Context, open rx.Getter[record]) h.Node {
 	raises := func(t *rx.Track) []budgets.BudgetAmount { return open(t).closing.Raises }
 	repeat := kit.Fn(func(t *rx.Track) string {
-		return i18n.Plural(ctx, "web.budgets.close.copy", float64(len(raises(t))), i18n.Int("count", len(raises(t))))
+		return i18n.Plural(ctx, "web.budgets.close.copy", float64(len(raises(t))), design.Count("count", len(raises(t))))
 	})
 	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {

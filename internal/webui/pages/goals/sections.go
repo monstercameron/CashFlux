@@ -226,7 +226,7 @@ func steps(ctx context.Context, now rx.Getter[goals.Goal], id string) h.Node {
 				if n == 0 {
 					return i18n.T(ctx, "web.goals.steps.all")
 				}
-				return i18n.Plural(ctx, "web.goals.steps.open", float64(n), i18n.Int("count", n))
+				return i18n.Plural(ctx, "web.goals.steps.open", float64(n), design.Count("count", n))
 			})})
 		},
 	}})
@@ -301,7 +301,7 @@ func detailsOf(ctx context.Context, g goals.Goal) []widgets.Description {
 	}
 	add("budgets", strings.Join(names, i18n.T(ctx, "web.goals.sep")))
 	if g.Months > 0 {
-		add("months", i18n.Plural(ctx, "web.goals.log.months", float64(g.Months), i18n.Int("done", g.MonthsMet), i18n.Int("count", g.Months)))
+		add("months", i18n.Plural(ctx, "web.goals.log.months", float64(g.Months), design.Count("done", g.MonthsMet), design.Count("count", g.Months)))
 	}
 	add("note", g.Form.Note)
 	return out

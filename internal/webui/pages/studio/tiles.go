@@ -174,7 +174,7 @@ func (p *page) tileTools(ctx context.Context, all rx.Getter[studio.TileList], wa
 					Matches: func(t *rx.Track) string {
 						locale(t)
 						n := all(t).Count
-						return i18n.T(ctx, "web.time.show") + " " + i18n.Plural(ctx, "web.studio.page.tiles", float64(n), i18n.Int("count", n))
+						return i18n.T(ctx, "web.time.show") + " " + i18n.Plural(ctx, "web.studio.page.tiles", float64(n), design.Count("count", n))
 					},
 					Filters: []design.Filter{{
 						ID: kindKey, Label: kit.Msg("web.studio.tiles.kind"), Options: func(t *rx.Track) []kit.Option {
@@ -275,7 +275,7 @@ func alsoText(ctx context.Context, places []studio.Place) string {
 	case 3:
 		return i18n.T(ctx, "web.studio.alsoTwo", first, i18n.Str("other", placeName(ctx, places[2])))
 	}
-	return i18n.T(ctx, "web.studio.alsoMany", first, i18n.Int("count", len(places)-2))
+	return i18n.T(ctx, "web.studio.alsoMany", first, design.Count("count", len(places)-2))
 }
 
 func placeName(ctx context.Context, place studio.Place) string {

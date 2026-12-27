@@ -66,5 +66,5 @@ func reading(ctx context.Context, page setup.Page, state setup.StepState) string
 	case state.Step == setup.Currency:
 		return currencyName(ctx, page.Currency)
 	}
-	return i18n.Plural(ctx, "web.setup.all."+string(state.Step), float64(state.Count), i18n.Int("count", state.Count))
+	return i18n.Plural(ctx, "web.setup.all."+string(state.Step), float64(state.Count), design.Count("count", state.Count))
 }

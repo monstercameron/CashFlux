@@ -166,7 +166,7 @@ func row(ctx context.Context, user admin.User, today time.Time) design.Row {
 		add(i18n.T(ctx, key))
 	}
 	if user.Devices != nil {
-		add(i18n.Plural(ctx, "web.admin.devices", float64(*user.Devices), i18n.Int("count", *user.Devices)))
+		add(i18n.Plural(ctx, "web.admin.devices", float64(*user.Devices), design.Count("count", *user.Devices)))
 	}
 	if !user.Joined.IsZero() {
 		add(i18n.T(ctx, "web.admin.joined", i18n.Str("day", design.Day(ctx, user.Joined, today))))

@@ -72,7 +72,7 @@ func decided(ctx context.Context, line assistant.ProposalLine) string {
 	case line.Made == line.Count:
 		return count(ctx, "web.assistant.plan.made", line.Made)
 	}
-	return count(ctx, "web.assistant.plan.madeOf", line.Count, i18n.Int("made", line.Made))
+	return count(ctx, "web.assistant.plan.madeOf", line.Count, design.Count("made", line.Made))
 }
 
 func (r *reviewing) possible(ctx context.Context) h.Node {

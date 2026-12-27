@@ -113,7 +113,7 @@ func (p *plan) unbudgeted(ctx context.Context, page rx.Getter[budgets.Page]) h.N
 		Total: func(t *rx.Track) *kernel.Total { total := page(t).Unbudgeted; return &total },
 		Limit: 5,
 		MoreText: func(_ string, count int) string {
-			return i18n.Plural(ctx, "web.budgets.none.more", float64(count), i18n.Int("count", count))
+			return i18n.Plural(ctx, "web.budgets.none.more", float64(count), design.Count("count", count))
 		},
 		Rows: func(t *rx.Track) []design.Row {
 			now := page(t)

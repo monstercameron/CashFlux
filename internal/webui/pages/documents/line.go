@@ -94,7 +94,7 @@ func drawerTitle(ctx context.Context, now documents.Review, key string) string {
 	}
 	for i, line := range now.Lines.Need {
 		if line.ID == key {
-			return i18n.T(ctx, "web.documents.ask.count", i18n.Int("number", i+1), i18n.Int("total", len(now.Lines.Need)))
+			return i18n.T(ctx, "web.documents.ask.count", i18n.Int("number", i+1), design.Count("total", len(now.Lines.Need)))
 		}
 	}
 	return i18n.T(ctx, "web.documents.form")

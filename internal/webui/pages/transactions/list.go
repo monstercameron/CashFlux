@@ -216,7 +216,7 @@ func (p *ledger) whole(by transactions.By, group transactions.Group) *widgets.Ac
 		return nil
 	}
 	return &widgets.Action{
-		ID: "all", Label: kit.Msg("web.transactions.group.all", i18n.Int("count", group.Count)), Variant: kit.Ghost,
+		ID: "all", Label: kit.Msg("web.transactions.group.all", design.Count("count", group.Count)), Variant: kit.Ghost,
 		OnClick: func() { p.show(map[string]string{key: value, byKey: ""}) },
 	}
 }
@@ -278,7 +278,7 @@ func (p *ledger) elsewhere(ctx context.Context, s rx.Getter[sheet]) h.Node {
 
 func (p *ledger) everywhere(ctx context.Context, s rx.Getter[sheet]) kit.Text {
 	return kit.Fn(func(t *rx.Track) string {
-		return i18n.T(ctx, "web.transactions.everywhere", i18n.Int("count", s(t).Elsewhere))
+		return i18n.T(ctx, "web.transactions.everywhere", design.Count("count", s(t).Elsewhere))
 	})
 }
 
@@ -315,5 +315,5 @@ func (p *ledger) show(words map[string]string) {
 }
 
 func plural(ctx context.Context, key string, n int, args ...i18n.Arg) string {
-	return i18n.Plural(ctx, key, float64(n), append(args, i18n.Int("count", n))...)
+	return i18n.Plural(ctx, key, float64(n), append(args, design.Count("count", n))...)
 }

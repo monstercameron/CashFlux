@@ -27,7 +27,7 @@ func msg(ctx context.Context, key string, args ...i18n.Arg) string {
 }
 
 func plural(ctx context.Context, key string, count int, args ...i18n.Arg) string {
-	return i18n.Plural(ctx, "web.planning."+key, float64(count), append(args, i18n.Int("count", count))...)
+	return i18n.Plural(ctx, "web.planning."+key, float64(count), append(args, design.Count("count", count))...)
 }
 
 func say(key string, parts ...design.Part) design.Sentence {

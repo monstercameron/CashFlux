@@ -135,7 +135,7 @@ func (p *page) suggestion(ctx context.Context, idea rules.Suggestion) design.Row
 	form := panel{verb: openVerb, id: design.OpenNew, seed: rules.Seed{Text: idea.Text, CategoryID: idea.Category.ID}}
 	return design.Row{
 		ID: "suggestion-" + idea.Key, Title: idea.Text, Href: form.href(),
-		Detail: say(ctx, "suggest.why", i18n.Int("count", idea.Agree), i18n.Int("total", idea.Seen), i18n.Str("category", idea.Category.Name)),
+		Detail: say(ctx, "suggest.why", design.Count("count", idea.Agree), design.Count("total", idea.Seen), i18n.Str("category", idea.Category.Name)),
 		Actions: []widgets.Action{
 			{ID: "accept", Label: kit.Msg("web.rules.suggest.add"), Variant: kit.Outline, OnClick: func() { p.accept(idea.Key) }},
 			{ID: "later", Label: kit.Msg("web.rules.suggest.later"), Variant: kit.Ghost, OnClick: func() { p.dismiss(idea.Key) }},

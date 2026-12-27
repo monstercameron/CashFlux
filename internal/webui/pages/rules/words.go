@@ -19,7 +19,7 @@ func say(ctx context.Context, key string, args ...i18n.Arg) string {
 }
 
 func plural(ctx context.Context, key string, n int, args ...i18n.Arg) string {
-	return i18n.Plural(ctx, "web.rules."+key, float64(n), append(args, i18n.Int("count", n))...)
+	return i18n.Plural(ctx, "web.rules."+key, float64(n), append(args, design.Count("count", n))...)
 }
 
 // title is what a rule is called: what a transaction has to say, or else what it fits.

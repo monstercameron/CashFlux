@@ -114,7 +114,7 @@ func (p *home) leadsToAll(ctx context.Context, label, href string, count func(da
 	to := p.leadsTo(label, href)
 	to.Label = kit.Fn(design.Field(p.data, func(s sheet) string {
 		if all, shown := count(s.Tiles); all > shown {
-			return i18n.T(ctx, label+".count", i18n.Int("count", all))
+			return i18n.T(ctx, label+".count", design.Count("count", all))
 		}
 		return i18n.T(ctx, label)
 	}))
@@ -175,5 +175,5 @@ func line(ctx context.Context, says rx.Getter[*design.Sentence]) h.Node {
 }
 
 func plural(ctx context.Context, key string, n int, args ...i18n.Arg) string {
-	return i18n.Plural(ctx, key, float64(n), append(args, i18n.Int("count", n))...)
+	return i18n.Plural(ctx, key, float64(n), append(args, design.Count("count", n))...)
 }

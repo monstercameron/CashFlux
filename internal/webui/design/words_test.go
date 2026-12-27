@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -50,6 +51,15 @@ func TestDecimal(t *testing.T) {
 	expect(t, design.Percent(1200), "12%")
 	expect(t, design.Percent(310), "3.1%")
 	expect(t, design.Percent(-1), "\u22120.01%")
+}
+
+func TestCounts(t *testing.T) {
+	expect(t, design.CountText(999), "999")
+	expect(t, design.CountText(2000), "2,000")
+	written(t, func(ctx context.Context) {
+		expect(t, design.SayCount("web.filter.on", 2000).String(ctx), i18n.Plural(ctx, "web.filter.on", 2000, i18n.Str("count", "2,000")))
+		expect(t, i18n.T(ctx, "web.pager.size", design.Count("count", 1500)), i18n.T(ctx, "web.pager.size", i18n.Str("count", "1,500")))
+	})
 }
 
 func TestRates(t *testing.T) {

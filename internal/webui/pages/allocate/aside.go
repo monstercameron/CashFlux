@@ -70,7 +70,7 @@ func (p *page) leftOut(_ context.Context, now rx.Getter[sheet]) h.Node {
 		return kit.Disclosure(ctx, kit.DisclosureOpts{
 			Common: kit.Common{ID: "left-out"}, Quiet: true, Open: now(rx.Untracked()).Opening.Case == allocation.CaseLeftOut,
 			Summary: kit.Fn(func(t *rx.Track) string {
-				return i18n.T(ctx, "web.allocate.out", i18n.Int("count", len(now(t).LeftOut)))
+				return i18n.T(ctx, "web.allocate.out", design.Count("count", len(now(t).LeftOut)))
 			}),
 			Body: func(ctx context.Context) h.Node {
 				return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.allocate.out.label"), Plain: true, Rows: func(t *rx.Track) []design.Row {

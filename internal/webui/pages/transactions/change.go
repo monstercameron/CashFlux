@@ -4,7 +4,6 @@ package transactions
 
 import (
 	"context"
-	"strconv"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
@@ -105,7 +104,7 @@ func (p *ledger) changing(ctx context.Context, refs []transactions.Ref) h.Node {
 
 func changeSays(preview transactions.ChangePreview) []design.Sentence {
 	out := []design.Sentence{design.SayCount("web.transactions.change.preview", preview.Changed,
-		design.Figure("changed", strconv.Itoa(preview.Changed), design.Plain), design.Word("total", strconv.Itoa(preview.Of)))}
+		design.Figure("changed", design.CountText(preview.Changed), design.Plain), design.Word("total", design.CountText(preview.Of)))}
 	for _, part := range []struct {
 		key   string
 		count int

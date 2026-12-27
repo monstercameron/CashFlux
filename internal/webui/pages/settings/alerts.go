@@ -115,7 +115,7 @@ func (p *page) ruleRow(ctx context.Context, rule settings.AlertRule, canEdit boo
 	case settings.AsksAmount:
 		row.Detail = i18n.T(ctx, alertKey(rule.Kind)+".limit", i18n.Str("amount", design.AmountText(*rule.Limit)))
 	case settings.AsksDays:
-		row.Detail = i18n.Plural(ctx, "web.settings.alert.before", float64(rule.Days), i18n.Int("count", rule.Days))
+		row.Detail = i18n.Plural(ctx, "web.settings.alert.before", float64(rule.Days), design.Count("count", rule.Days))
 	case settings.AsksRhythm:
 		row.Detail = i18n.T(ctx, "web.settings.rhythm."+string(rule.Rhythm))
 	}
@@ -263,7 +263,7 @@ func ageOptions(ctx context.Context, now int) []kit.Option {
 	}
 	out := []kit.Option{{Value: strconv.Itoa(settings.AgeNever), Label: kit.Msg("web.settings.ages.never")}}
 	for _, n := range days {
-		out = append(out, kit.Option{Value: strconv.Itoa(n), Label: kit.Lit(i18n.Plural(ctx, "web.settings.ages.days", float64(n), i18n.Int("count", n)))})
+		out = append(out, kit.Option{Value: strconv.Itoa(n), Label: kit.Lit(i18n.Plural(ctx, "web.settings.ages.days", float64(n), design.Count("count", n)))})
 	}
 	return out
 }

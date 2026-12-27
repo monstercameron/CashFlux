@@ -5,7 +5,6 @@ package todo
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -69,7 +68,7 @@ func (p *todo) standing(ctx context.Context, now record) []design.Sentence {
 		out = append(out, design.Say("web.todo.record.due", design.Figure("day", day, design.Plain)))
 	}
 	if task := now.Row; task.Steps > 0 {
-		out = append(out, design.SayCount("web.todo.record.steps", task.Steps, design.Word("done", strconv.Itoa(task.StepsDone))))
+		out = append(out, design.SayCount("web.todo.record.steps", task.Steps, design.Word("done", design.CountText(task.StepsDone))))
 	}
 	return out
 }

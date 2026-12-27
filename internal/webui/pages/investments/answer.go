@@ -78,7 +78,7 @@ func links(ctx context.Context, p investments.Page) []widgets.Action {
 			key = "web.investments.old.all"
 		}
 		key += why(p)
-		out = append(out, widgets.Action{ID: "old", Label: kit.Lit(plural(ctx, key, o.OldPrices, i18n.Int("total", o.Prices))), Href: openAddress(pricesWord)})
+		out = append(out, widgets.Action{ID: "old", Label: kit.Lit(plural(ctx, key, o.OldPrices, design.Count("total", o.Prices))), Href: openAddress(pricesWord)})
 	}
 	if o := p.Opening; o.OldBalances > 0 {
 		out = append(out, widgets.Action{ID: "check", Label: kit.Lit(plural(ctx, "web.investments.check", o.OldBalances)), Href: confirmBalances})

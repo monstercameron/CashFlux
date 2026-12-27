@@ -36,7 +36,7 @@ func (p *page) goingWell(context.Context) h.Node {
 func winRow(ctx context.Context, win notifications.Win) design.Row {
 	out := design.Row{ID: win.Key}
 	count := func(key string) string {
-		return i18n.Plural(ctx, key, float64(win.Count), i18n.Int("count", win.Count))
+		return i18n.Plural(ctx, key, float64(win.Count), design.Count("count", win.Count))
 	}
 	switch win.Kind {
 	case notifications.GoalReached:

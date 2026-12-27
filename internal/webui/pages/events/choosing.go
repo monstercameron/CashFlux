@@ -275,7 +275,7 @@ func (c *choosing) save(ctx context.Context) h.Node {
 					if count == 0 {
 						return i18n.T(ctx, "web.events.choose.saveNone")
 					}
-					return i18n.Plural(ctx, "web.events.choose.save", float64(count), i18n.Int("count", count))
+					return i18n.Plural(ctx, "web.events.choose.save", float64(count), design.Count("count", count))
 				})}))
 		},
 		func(context.Context) h.Node {

@@ -214,7 +214,7 @@ func (c *Command) confirm(o RunOpts, receipt kernel.Receipt) {
 	}
 	notes := c.runtime.Notices(said)
 	if tileCount > 1 {
-		summary := i18n.T(c.runtime.app, "web.studio.notice.tiles", i18n.Int("count", tileCount))
+		summary := i18n.T(c.runtime.app, "web.studio.notice.tiles", Count("count", tileCount))
 		if notes != "" {
 			notes = summary + " " + notes
 		} else {

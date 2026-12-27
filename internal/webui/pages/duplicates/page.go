@@ -160,7 +160,7 @@ func (s *screen) groups(ctx context.Context, t *rx.Track, page duplicates.Page, 
 			group.Rows = append(group.Rows, row)
 		}
 		if rest := len(list.groups) - shown; rest > 0 {
-			group.More = &widgets.Action{ID: "more-" + list.id, Label: kit.Msg("web.duplicates.more", i18n.Int("count", min(rest, listStep)), i18n.Int("rest", rest)),
+			group.More = &widgets.Action{ID: "more-" + list.id, Label: kit.Msg("web.duplicates.more", design.Count("count", min(rest, listStep)), i18n.Int("rest", rest)),
 				Variant: kit.Ghost, OnClick: func() { look.shown.Set(look.shown.Peek() + listStep) }}
 		}
 		out = append(out, group)
@@ -178,7 +178,7 @@ func (s *screen) row(ctx context.Context, page duplicates.Page, g duplicates.Gro
 	}
 	row.Facts = append(row.Facts, design.Fact{Text: days(ctx, g, page.Today)})
 	if len(g.Entries) > 2 {
-		row.Facts = append(row.Facts, design.Fact{Text: i18n.Plural(ctx, "web.duplicates.entries", float64(len(g.Entries)), i18n.Int("count", len(g.Entries)))})
+		row.Facts = append(row.Facts, design.Fact{Text: i18n.Plural(ctx, "web.duplicates.entries", float64(len(g.Entries)), design.Count("count", len(g.Entries)))})
 	}
 	if g.To == "" {
 		row.Facts = append(row.Facts, design.Fact{Text: g.Account})

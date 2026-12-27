@@ -111,7 +111,7 @@ func (r *review) mainLabel(ctx context.Context, now documents.Review) string {
 	case now.Counts.New == 0:
 		return i18n.T(ctx, "web.documents.review.finish")
 	}
-	return i18n.Plural(ctx, "web.documents.review.add", float64(now.Counts.New), i18n.Int("count", now.Counts.New))
+	return i18n.Plural(ctx, "web.documents.review.add", float64(now.Counts.New), design.Count("count", now.Counts.New))
 }
 
 func (r *review) main(ctx context.Context) {
@@ -155,7 +155,7 @@ func (r *review) next(after string) {
 }
 
 func (r *review) add(ctx context.Context, now documents.Review) {
-	done := kit.Lit(i18n.Plural(ctx, "web.documents.did.add", float64(now.Counts.New), i18n.Int("count", now.Counts.New)))
+	done := kit.Lit(i18n.Plural(ctx, "web.documents.did.add", float64(now.Counts.New), design.Count("count", now.Counts.New)))
 	if now.Kind == documents.Receipt {
 		done = kit.Msg("web.documents.did.receipt")
 	}

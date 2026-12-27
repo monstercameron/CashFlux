@@ -8,7 +8,6 @@ package categories
 
 import (
 	"context"
-	"strconv"
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -178,9 +177,9 @@ func (p *page) missingAttention(ctx context.Context, refs []categories.MissingRe
 		var place string
 		switch ref.Kind {
 		case categories.UsedByRules:
-			place = i18n.Plural(ctx, "web.categories.use.rules", float64(ref.Count), i18n.Int("count", ref.Count))
+			place = i18n.Plural(ctx, "web.categories.use.rules", float64(ref.Count), design.Count("count", ref.Count))
 		case categories.UsedByTransactions:
-			place = i18n.Plural(ctx, "web.categories.use.transactions", float64(ref.Count), i18n.Int("count", ref.Count))
+			place = i18n.Plural(ctx, "web.categories.use.transactions", float64(ref.Count), design.Count("count", ref.Count))
 		default:
 			place = i18n.T(ctx, "web.categories.use."+string(ref.Kind))
 		}
@@ -193,7 +192,7 @@ func (p *page) missingAttention(ctx context.Context, refs []categories.MissingRe
 	if repairable > 0 {
 		item := design.Attention{
 			ID: "missing-repair", Tone: design.Watch,
-			Text: design.SayCount("web.categories.missing.clean", repairable, design.Figure("count", strconv.Itoa(repairable), design.Plain)),
+			Text: design.SayCount("web.categories.missing.clean", repairable, design.Figure("count", design.CountText(repairable), design.Plain)),
 		}
 		if canEdit {
 			item.Action = widgets.Action{
@@ -221,7 +220,7 @@ func (p *page) missingAttention(ctx context.Context, refs []categories.MissingRe
 }
 
 func counted(key string, count int) design.Sentence {
-	return design.SayCount(key, count, design.Figure("count", strconv.Itoa(count), design.Plain))
+	return design.SayCount(key, count, design.Figure("count", design.CountText(count), design.Plain))
 }
 
 // attention is about two categories with one name. Whoever may not merge them can look at one.

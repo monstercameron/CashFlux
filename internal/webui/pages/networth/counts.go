@@ -4,7 +4,6 @@ package networth
 
 import (
 	"context"
-	"strconv"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -50,7 +49,7 @@ func counted(p networth.Page) design.Sentence {
 	if p.Counted == p.InUse {
 		return design.SayCount("web.networth.counts.says", p.InUse)
 	}
-	return design.SayCount("web.networth.counts.saysSome", p.InUse, design.Word("counted", strconv.Itoa(p.Counted)))
+	return design.SayCount("web.networth.counts.saysSome", p.InUse, design.Word("counted", design.CountText(p.Counted)))
 }
 
 // accountSection lists accounts under a heading while there are any.

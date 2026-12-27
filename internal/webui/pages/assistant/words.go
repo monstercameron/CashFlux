@@ -5,7 +5,6 @@ package assistant
 import (
 	"context"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -98,7 +97,7 @@ func say(ctx context.Context, f assistant.Fact, today time.Time) design.Sentence
 	if plural {
 		return design.SayCount(key, f.Count, parts...)
 	}
-	return design.Say(key, append(parts, design.Word("count", strconv.Itoa(f.Count)))...)
+	return design.Say(key, append(parts, design.Word("count", design.CountText(f.Count)))...)
 }
 
 func monthOf(d time.Time) string {
@@ -157,7 +156,7 @@ func itemTexts(ctx context.Context, items []assistant.Item) []string {
 }
 
 func count(ctx context.Context, key string, n int, args ...i18n.Arg) string {
-	return i18n.Plural(ctx, key, float64(n), append(args, i18n.Int("count", n))...)
+	return i18n.Plural(ctx, key, float64(n), append(args, design.Count("count", n))...)
 }
 
 // quiet is a line of text that explains what is around it. There is no line without a text.

@@ -164,7 +164,7 @@ func notCounted(page rx.Getter[budgets.Page]) h.Node {
 	return h.If(some, func(ctx context.Context) h.Node {
 		return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.budgets.apart"), Title: kit.Msg("web.budgets.apart"), Rows: func(t *rx.Track) []design.Row {
 			now := page(t)
-			title := i18n.Plural(ctx, "web.budgets.apart.corrected", float64(now.Corrected), i18n.Int("count", now.Corrected))
+			title := i18n.Plural(ctx, "web.budgets.apart.corrected", float64(now.Corrected), design.Count("count", now.Corrected))
 			return []design.Row{{ID: "corrected", Title: title, Total: &now.CorrectedAmount, Signed: true}}
 		}})
 	})

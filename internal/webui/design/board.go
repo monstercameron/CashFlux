@@ -104,7 +104,7 @@ func Board(ctx context.Context, o BoardOpts) h.Node {
 	title := []h.Item{groupTitle.Sheet(), h.ID(id), o.Title.Node(ctx)}
 	if o.Count != nil {
 		title = append(title, h.If(func(t *rx.Track) bool { return o.Count(t) != 0 }, func(context.Context) h.Node {
-			return h.Fragment(h.T(" "), h.Span(groupCountStyle.Sheet(), h.Text(func(t *rx.Track) string { return strconv.Itoa(o.Count(t)) })))
+			return h.Fragment(h.T(" "), h.Span(groupCountStyle.Sheet(), h.Text(func(t *rx.Track) string { return CountText(o.Count(t)) })))
 		}))
 	}
 	return h.Div(titledBoard.Sheet(), h.H2(title...), boardTiles(ctx, o, h.Aria("labelledby", id)))

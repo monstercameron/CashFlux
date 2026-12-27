@@ -146,7 +146,7 @@ func figureRows(ctx context.Context, figures []studio.FigureRow, search string) 
 		case len(figure.Missing) > 0:
 			row.Note = withoutText(ctx, figure.Missing)
 		case figure.Uses > 0:
-			row.Note = i18n.Plural(ctx, "web.studio.figure.uses", float64(figure.Uses), i18n.Int("count", figure.Uses))
+			row.Note = i18n.Plural(ctx, "web.studio.figure.uses", float64(figure.Uses), design.Count("count", figure.Uses))
 		}
 		rows[i] = row
 	}

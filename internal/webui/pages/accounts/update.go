@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"strconv"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -100,7 +99,7 @@ func (r *round) draw(ctx context.Context) h.Node {
 		items = append(items, func(ctx context.Context) h.Node {
 			return kit.Disclosure(ctx, kit.DisclosureOpts{
 				Common: kit.Common{ID: "lately"}, Quiet: true, Open: len(r.old) == 0,
-				Summary: kit.Msg("web.accounts.check.lately", i18n.Str("count", strconv.Itoa(count))),
+				Summary: kit.Msg("web.accounts.check.lately", i18n.Str("count", design.CountText(count))),
 				Body: func(ctx context.Context) h.Node {
 					banks := make([]func(context.Context) h.Node, len(r.lately))
 					for i, held := range r.lately {
@@ -337,7 +336,7 @@ func (l *line) finish() {
 func (p *page) confirm(ctx context.Context, do *design.Command, ids []string, then func()) {
 	do.Run(design.RunOpts{
 		Do:   func(ctx context.Context) (kernel.Receipt, error) { return p.area.ConfirmBalances(ctx, ids...) },
-		Done: kit.Lit(i18n.Plural(ctx, "web.accounts.check.confirmed", float64(len(ids)), i18n.Int("count", len(ids)))),
+		Done: kit.Lit(i18n.Plural(ctx, "web.accounts.check.confirmed", float64(len(ids)), design.Count("count", len(ids)))),
 		Then: func(kernel.Receipt) { then() },
 	})
 }

@@ -6,7 +6,6 @@ import (
 	"context"
 	"maps"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -40,7 +39,7 @@ func (m *match) ticking(ctx context.Context) h.Node {
 			return h.If(func(t *rx.Track) bool { return m.now(t).Later > 0 }, func(ctx context.Context) h.Node {
 				return quiet(func(t *rx.Track) string {
 					later := m.now(t).Later
-					return i18n.Plural(ctx, "web.accounts.match.later", float64(later), i18n.Int("count", later))
+					return i18n.Plural(ctx, "web.accounts.match.later", float64(later), design.Count("count", later))
 				})
 			})
 		},
@@ -72,7 +71,7 @@ func (m *match) tickAll(ctx context.Context) h.Node {
 	return h.Div(design.Button(ctx, kit.ButtonOpts{
 		Common: kit.Common{ID: "tick-all", Disabled: m.do.IsBusy}, Variant: kit.Secondary,
 		Label: kit.Fn(func(t *rx.Track) string {
-			return i18n.T(ctx, "web.accounts.match.all", i18n.Str("count", strconv.Itoa(len(m.now(t).Open))))
+			return i18n.T(ctx, "web.accounts.match.all", i18n.Str("count", design.CountText(len(m.now(t).Open))))
 		}),
 		OnClick: func() { m.clear(true, idsOf(m.now(rx.Untracked()).Open), func() {}) },
 	}))

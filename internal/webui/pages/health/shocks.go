@@ -47,7 +47,7 @@ func sizeText(ctx context.Context, kind health.ShockKind, o health.Outcome) stri
 // outcome says what one size would do, in the wording that starts with prefix.
 func outcome(ctx context.Context, prefix string, o health.Outcome) string {
 	args := []i18n.Arg{
-		i18n.Int("percent", o.Percent), i18n.Int("count", o.Percent), i18n.Str("bill", whole(o.Bill)),
+		i18n.Int("percent", o.Percent), design.Count("count", o.Percent), i18n.Str("bill", whole(o.Bill)),
 		i18n.Str("amount", whole(o.Amount)), i18n.Str("months", design.Months(ctx, o.Tenths)), i18n.Str("year", whole(o.Year)),
 	}
 	if o.Case == health.CostsMore {

@@ -5,7 +5,6 @@ package fixplan
 import (
 	"context"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -46,7 +45,7 @@ func rateless(ctx context.Context, p fixplan.Page) (widgets.Action, bool) {
 	count := unrated(p.Steps[i])
 	debt := p.Steps[i].Debts[slices.IndexFunc(p.Steps[i].Debts, noRate)]
 	action := widgets.Action{ID: "rateless", Href: "/debt?open=" + escape(debt.AccountID),
-		Label: kit.Lit(i18n.Plural(ctx, "web.fixplan.rateless", float64(count), i18n.Str("account", debt.Name), i18n.Int("count", count)))}
+		Label: kit.Lit(i18n.Plural(ctx, "web.fixplan.rateless", float64(count), i18n.Str("account", debt.Name), design.Count("count", count)))}
 	switch {
 	case count > 1:
 		action.Href = "/debt"
@@ -59,7 +58,7 @@ func rateless(ctx context.Context, p fixplan.Page) (widgets.Action, bool) {
 // whatNow is the answer of the page: what to do about the first step that is not done.
 func whatNow(ctx context.Context, p fixplan.Page) []design.Sentence {
 	if p.Now >= len(p.Steps) {
-		return []design.Sentence{design.Say("web.fixplan.answer.all", design.Word("steps", strconv.Itoa(len(p.Steps))))}
+		return []design.Sentence{design.Say("web.fixplan.answer.all", design.Word("steps", design.CountText(len(p.Steps))))}
 	}
 	step := p.Steps[p.Now]
 	switch step.State {

@@ -110,7 +110,7 @@ func moreText(ctx context.Context, more *debt.Handover) string {
 	case 2:
 		return i18n.T(ctx, "web.debt.row.more.two", month, i18n.Str("debt", of[0]), i18n.Str("other", of[1]))
 	}
-	return i18n.Plural(ctx, "web.debt.row.more.many", float64(len(more.Of)), month, i18n.Int("count", len(more.Of)))
+	return i18n.Plural(ctx, "web.debt.row.more.many", float64(len(more.Of)), month, design.Count("count", len(more.Of)))
 }
 
 // attention is one concern with the way to settle it. more is given in the drawer of the debt only: at
@@ -148,8 +148,8 @@ func attention(ctx context.Context, c debt.Concern, more *debt.Handover, prefix 
 
 // span writes a length of time: "4 years and 3 months".
 func span(ctx context.Context, s debt.Span) string {
-	years := i18n.Plural(ctx, "web.debt.span.years", float64(s.Years), i18n.Int("count", s.Years))
-	months := i18n.Plural(ctx, "web.debt.span.months", float64(s.Months), i18n.Int("count", s.Months))
+	years := i18n.Plural(ctx, "web.debt.span.years", float64(s.Years), design.Count("count", s.Years))
+	months := i18n.Plural(ctx, "web.debt.span.months", float64(s.Months), design.Count("count", s.Months))
 	switch {
 	case s.Years == 0:
 		return months

@@ -136,7 +136,7 @@ func (p *page) checks(ctx context.Context, now rx.Getter[assistant.Automations])
 				id := "checks-" + string(group.Owner)
 				out[i] = design.Group{
 					ID: id, Title: i18n.T(ctx, places[group.Owner].label), Folded: p.folded(t, id, true),
-					Note: count(ctx, "web.assistant.checks.count", len(group.Checks), i18n.Int("on", group.On)),
+					Note: count(ctx, "web.assistant.checks.count", len(group.Checks), design.Count("on", group.On)),
 				}
 				for _, check := range group.Checks {
 					out[i].Rows = append(out[i].Rows, p.check(ctx, check, v.CanEdit))

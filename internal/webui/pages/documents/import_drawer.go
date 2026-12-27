@@ -130,7 +130,7 @@ func (d *importDrawer) afterRead(ctx context.Context, outcome documents.Outcome,
 	switch {
 	case files > 1:
 		d.imported()
-		design.Use(ctx).Toasts.Show(widgets.Toast{ID: "imported", Text: kit.Lit(i18n.Plural(ctx, "web.documents.did.many", float64(files), i18n.Int("count", files)))})
+		design.Use(ctx).Toasts.Show(widgets.Toast{ID: "imported", Text: kit.Lit(i18n.Plural(ctx, "web.documents.did.many", float64(files), design.Count("count", files)))})
 		d.opts.Close()
 	case outcome.Finished:
 		d.imported()
@@ -199,7 +199,7 @@ func (d *importDrawer) reviewSummary(ctx context.Context, r *review, now documen
 }
 
 func (d *importDrawer) commitImport(ctx context.Context, now documents.Review, reload func()) {
-	done := kit.Lit(i18n.Plural(ctx, "web.documents.did.add", float64(now.Counts.New), i18n.Int("count", now.Counts.New)))
+	done := kit.Lit(i18n.Plural(ctx, "web.documents.did.add", float64(now.Counts.New), design.Count("count", now.Counts.New)))
 	if now.Kind == documents.Receipt {
 		done = kit.Msg("web.documents.did.receipt")
 	}

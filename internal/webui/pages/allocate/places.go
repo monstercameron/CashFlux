@@ -48,7 +48,7 @@ func (p *page) places(_ context.Context, now rx.Getter[sheet]) h.Node {
 			return kit.Disclosure(ctx, kit.DisclosureOpts{
 				Common: kit.Common{ID: "all-places"}, Quiet: true,
 				Summary: kit.Fn(func(t *rx.Track) string {
-					return i18n.T(ctx, "web.allocate.list.all", i18n.Int("count", len(now(t).listed())))
+					return i18n.T(ctx, "web.allocate.list.all", design.Count("count", len(now(t).listed())))
 				}),
 				Body: func(ctx context.Context) h.Node {
 					return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{

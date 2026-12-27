@@ -337,7 +337,7 @@ func (s *saving) reload(trouble settings.Trouble) []widgets.Action {
 
 func (s *saving) changes(ctx context.Context, t *rx.Track, key string) string {
 	n := s.Status(t).Unsaved
-	return i18n.Plural(ctx, key, float64(n), i18n.Int("count", n))
+	return i18n.Plural(ctx, key, float64(n), design.Count("count", n))
 }
 
 func (s *saving) unopened(ctx context.Context, trouble settings.Trouble) h.Node {

@@ -148,7 +148,7 @@ func worthTime(ctx context.Context, s sheet) string {
 			return i18n.T(ctx, "web.dashboard.worth.since", i18n.Str("day", design.Day(ctx, first, s.Today)))
 		}
 	}
-	return i18n.T(ctx, "web.dashboard.worth.chart", i18n.Int("count", months))
+	return i18n.T(ctx, "web.dashboard.worth.chart", design.Count("count", months))
 }
 
 func sayWorth(w dashboard.Worth) *design.Sentence {
@@ -216,7 +216,7 @@ func forecastRows(ctx context.Context, s sheet) []design.Row {
 		days  int
 		total kernel.Total
 	}{{30, f.In30}, {60, f.In60}, {90, f.In90}} {
-		rows = append(rows, design.Row{ID: strconv.Itoa(step.days), Title: i18n.T(ctx, "web.dashboard.forecast.in", i18n.Int("count", step.days)), Total: total(step.total.Amount)})
+		rows = append(rows, design.Row{ID: strconv.Itoa(step.days), Title: i18n.T(ctx, "web.dashboard.forecast.in", design.Count("count", step.days)), Total: total(step.total.Amount)})
 	}
 	return rows
 }

@@ -95,7 +95,7 @@ func question(ctx context.Context, number, of int) string {
 	if of < 2 {
 		return i18n.T(ctx, "web.fixplan.is.ask")
 	}
-	return i18n.T(ctx, "web.fixplan.is.askOf", i18n.Int("number", number), i18n.Int("count", of))
+	return i18n.T(ctx, "web.fixplan.is.askOf", i18n.Int("number", number), design.Count("count", of))
 }
 
 // follow gives the focus to a step that came because of an answer, and keeps the path above it in

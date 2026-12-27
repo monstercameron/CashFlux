@@ -4,7 +4,6 @@ package dashboard
 
 import (
 	"context"
-	"strconv"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -133,7 +132,7 @@ func (p *home) budgetsTile(ctx context.Context) design.Tile {
 // sayBudgets names the budget that is over when it is the only one, and counts them otherwise.
 func sayBudgets(b dashboard.Budgets) *design.Sentence {
 	counted := func(key string, count int, tone design.Tone) *design.Sentence {
-		says := design.SayCount(key, count, design.Figure("number", strconv.Itoa(count), tone))
+		says := design.SayCount(key, count, design.Figure("number", design.CountText(count), tone))
 		return &says
 	}
 	switch {
@@ -155,7 +154,7 @@ func sayBudgets(b dashboard.Budgets) *design.Sentence {
 				design.Word("budget", b.Rows[0].Name), design.Figure("amount", design.AmountText(b.Rows[0].Short), design.Watch))
 			return &says
 		}
-		says := design.SayCount("web.dashboard.budgets.behind", b.Behind, design.Word("number", strconv.Itoa(b.Behind)),
+		says := design.SayCount("web.dashboard.budgets.behind", b.Behind, design.Word("number", design.CountText(b.Behind)),
 			design.Word("budget", b.Rows[0].Name), design.Figure("amount", design.AmountText(b.Rows[0].Short), design.Watch))
 		return &says
 	case b.Near > 0:

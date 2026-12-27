@@ -158,7 +158,7 @@ func (p *plan) cause(ctx context.Context, why budgets.Why) []design.Sentence {
 			return []design.Sentence{design.Say(key, design.Word("shop", why.Shops[0].Name), design.Word("amount", design.AmountText(why.Shops[0].Amount)))}
 		}
 	case budgets.MoreOften:
-		return []design.Sentence{design.SayCount(key, why.Payments, design.Word("before", strconv.Itoa(why.PreviousPayments)))}
+		return []design.Sentence{design.SayCount(key, why.Payments, design.Word("before", design.CountText(why.PreviousPayments)))}
 	case budgets.Pricier:
 		return []design.Sentence{design.Say(key, design.Word("amount", design.AmountText(why.Average)), design.Word("before", design.AmountText(why.PreviousAverage)))}
 	case budgets.TooFast:
@@ -273,7 +273,7 @@ func (p *plan) shopsAction(ctx context.Context, can buttons, now rx.Getter[budge
 		Href:    pageOf("/transactions", "budget", can.id, "from", can.from.Format(time.DateOnly), "to", can.to.Format(time.DateOnly)),
 		Label: kit.Fn(func(t *rx.Track) string {
 			count := now(t).Payments
-			return i18n.Plural(ctx, "web.budgets.open.all", float64(count), i18n.Int("count", count))
+			return i18n.Plural(ctx, "web.budgets.open.all", float64(count), design.Count("count", count))
 		}),
 	}
 	if can.onePayment {

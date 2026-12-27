@@ -23,7 +23,7 @@ func (r *review) shares(context.Context) h.Node {
 	return h.If(some, func(ctx context.Context) h.Node {
 		title := kit.Fn(func(t *rx.Track) string {
 			n := r.now(t).Counts.Lines
-			return i18n.Plural(ctx, "web.documents.review.lines", float64(n), i18n.Int("count", n))
+			return i18n.Plural(ctx, "web.documents.review.lines", float64(n), design.Count("count", n))
 		})
 		return design.Showpiece(ctx, design.ShowpieceOpts{
 			ID: "lines", Title: title,

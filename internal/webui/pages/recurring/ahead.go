@@ -96,7 +96,7 @@ func toPay(ctx context.Context, stretch recurring.Stretch) string {
 	case 0:
 		return plural(ctx, "web.recurring.group.none", stretch.Count)
 	}
-	return plural(ctx, "web.recurring.group.own", stretch.Count, i18n.Int("own", stretch.ByHand))
+	return plural(ctx, "web.recurring.group.own", stretch.Count, design.Count("own", stretch.ByHand))
 }
 
 // mark notes something about one group.

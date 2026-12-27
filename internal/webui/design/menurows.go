@@ -110,7 +110,7 @@ func (m *movedPart) announce(ctx context.Context, all rx.Getter[[]MenuPart]) {
 			return
 		}
 		m.group, m.entry = "", ""
-		text := i18n.T(ctx, "web.board.place", i18n.Str("tile", parts[place].Title), i18n.Int("place", place+1), i18n.Int("count", len(parts)))
+		text := i18n.T(ctx, "web.board.place", i18n.Str("tile", parts[place].Title), i18n.Int("place", place+1), Count("count", len(parts)))
 		rx.AfterCommit(ctx, func() { a11y.Announce(ctx, text, a11y.Polite) })
 	})
 }

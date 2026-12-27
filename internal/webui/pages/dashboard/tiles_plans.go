@@ -4,7 +4,6 @@ package dashboard
 
 import (
 	"context"
-	"strconv"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -26,9 +25,9 @@ func (p *home) tasksTile(context.Context) design.Tile {
 		}),
 		Says: func(t *rx.Track) *design.Sentence {
 			open, late := tasks(t).Open, tasks(t).Late
-			says := design.SayCount("web.dashboard.todo.open", open, design.Figure("open", strconv.Itoa(open), design.Plain))
+			says := design.SayCount("web.dashboard.todo.open", open, design.Figure("open", design.CountText(open), design.Plain))
 			if late > 0 {
-				says = design.Say("web.dashboard.todo.late", design.Figure("late", strconv.Itoa(late), design.Bad), design.Word("open", strconv.Itoa(open)))
+				says = design.Say("web.dashboard.todo.late", design.Figure("late", design.CountText(late), design.Bad), design.Word("open", design.CountText(open)))
 			}
 			return &says
 		},
@@ -80,7 +79,7 @@ func (p *home) goalsTile(ctx context.Context) design.Tile {
 				says := design.SayCount("web.dashboard.goals.noneCounted", len(g.Unknown))
 				return &says
 			}
-			says := design.SayCount("web.dashboard.goals.says", g.Counted, design.Figure("good", strconv.Itoa(g.OnTrack), design.Plain))
+			says := design.SayCount("web.dashboard.goals.says", g.Counted, design.Figure("good", design.CountText(g.OnTrack), design.Plain))
 			return &says
 		},
 		Body: func(ctx context.Context) h.Node {

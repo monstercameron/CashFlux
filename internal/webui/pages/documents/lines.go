@@ -6,7 +6,6 @@ import (
 	"context"
 	"maps"
 	"net/url"
-	"strconv"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -23,7 +22,7 @@ import (
 // atOnce is how many lines a group shows at first, and how many it grows by.
 const atOnce = 100
 
-func number(n int) string { return strconv.Itoa(n) }
+func number(n int) string { return design.CountText(n) }
 
 // need lists the lines with a question.
 func (r *review) need(context.Context) h.Node {
@@ -32,7 +31,7 @@ func (r *review) need(context.Context) h.Node {
 			now := r.now(t)
 			group := r.group(ctx, now, "need", now.Lines.Need, r.shown.Get(t))
 			if len(now.SameIDs) > 1 && now.CanEdit {
-				group.Action = &widgets.Action{ID: "same", Label: kit.Lit(i18n.T(ctx, "web.documents.do.allSame", i18n.Int("count", len(now.SameIDs)))), Variant: kit.Ghost, OnClick: func() {
+				group.Action = &widgets.Action{ID: "same", Label: kit.Lit(i18n.T(ctx, "web.documents.do.allSame", design.Count("count", len(now.SameIDs)))), Variant: kit.Ghost, OnClick: func() {
 					r.decide(ctx, documents.Decision{Kind: documents.Same}, nil, now.SameIDs...)
 				}}
 			}
@@ -72,7 +71,7 @@ func (r *review) bulk(ctx context.Context) []design.BulkAction {
 		return r.do.Submit(ctx, design.RunOpts{Do: do, Done: done, Then: func(kernel.Receipt) { r.refresh() }})
 	}
 	counted := func(key string, ids []string) kit.Text {
-		return kit.Lit(i18n.Plural(ctx, "web.documents.did."+key, float64(len(ids)), i18n.Int("count", len(ids))))
+		return kit.Lit(i18n.Plural(ctx, "web.documents.did."+key, float64(len(ids)), design.Count("count", len(ids))))
 	}
 	var categories []design.BulkChoice
 	for _, category := range r.now(rx.Untracked()).Categories {

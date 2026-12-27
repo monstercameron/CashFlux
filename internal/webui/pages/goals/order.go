@@ -89,7 +89,7 @@ func (s *sequence) move(ctx context.Context, row goals.Ordered, by int) {
 	}
 	ids[from], ids[to] = ids[to], ids[from]
 	s.ids.Set(strings.Join(ids, between))
-	a11y.Announce(ctx, i18n.T(ctx, "web.goals.order.place", with("goal", row.Goal), i18n.Int("place", to+1), i18n.Int("count", len(ids))), a11y.Polite)
+	a11y.Announce(ctx, i18n.T(ctx, "web.goals.order.place", with("goal", row.Goal), i18n.Int("place", to+1), design.Count("count", len(ids))), a11y.Polite)
 }
 
 func (s *sequence) save() {

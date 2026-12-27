@@ -234,7 +234,7 @@ func note(ctx context.Context, s sheet, row transactions.Row) string {
 		}
 		return i18n.T(ctx, key, i18n.Str("amount", design.AmountText(*row.Back)))
 	case transactions.MarkHigh:
-		return i18n.T(ctx, key, i18n.Int("count", row.Times))
+		return i18n.T(ctx, key, design.Count("count", row.Times))
 	case transactions.MarkFound:
 		return i18n.T(ctx, key, i18n.Str("text", row.Matched))
 	}

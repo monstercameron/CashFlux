@@ -50,7 +50,7 @@ func (p *page) connect(ctx context.Context, now rx.Getter[settings.SyncStatus], 
 
 // stepOf says how far one is: "Step 2 of 4: Sign in".
 func stepOf(ctx context.Context, now settings.SyncStatus) string {
-	return i18n.T(ctx, "web.settings.sync.step", i18n.Int("step", slices.Index(now.Steps, now.Step)+1), i18n.Int("steps", len(now.Steps)),
+	return i18n.T(ctx, "web.settings.sync.step", i18n.Int("step", slices.Index(now.Steps, now.Step)+1), design.Count("steps", len(now.Steps)),
 		i18n.Str("name", i18n.T(ctx, "web.settings.sync.step."+string(now.Step))))
 }
 

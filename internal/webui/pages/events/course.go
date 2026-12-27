@@ -142,7 +142,7 @@ func says(ctx context.Context, days []events.CourseDay, on time.Time) string {
 		return ""
 	}
 	day := days[i]
-	return i18n.Plural(ctx, "web.events.course.day", float64(day.Payments), i18n.Int("count", day.Payments), i18n.Str("amount", design.FullAmount(day.Cost.Amount)))
+	return i18n.Plural(ctx, "web.events.course.day", float64(day.Payments), design.Count("count", day.Payments), i18n.Str("amount", design.FullAmount(day.Cost.Amount)))
 }
 
 // courseTitle is the message of the picture.

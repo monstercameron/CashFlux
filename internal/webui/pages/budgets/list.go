@@ -110,7 +110,7 @@ func (p *plan) picture(ctx context.Context, page rx.Getter[budgets.Page]) h.Node
 			}
 			switch {
 			case look > 0:
-				return i18n.Plural(ctx, "web.budgets.picture.look", float64(look), i18n.Int("count", look))
+				return i18n.Plural(ctx, "web.budgets.picture.look", float64(look), design.Count("count", look))
 			case now.Phase != budgets.Current:
 				return i18n.T(ctx, "web.budgets.picture."+string(now.Phase))
 			}

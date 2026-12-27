@@ -44,7 +44,7 @@ func (p *page) remind(ids []string, then func()) []widgets.MenuEntry {
 }
 
 func dismissText(ctx context.Context, count int) kit.Text {
-	return kit.Lit(i18n.Plural(ctx, "web.notifications.do.dismiss", float64(count), i18n.Int("count", count)))
+	return kit.Lit(i18n.Plural(ctx, "web.notifications.do.dismiss", float64(count), design.Count("count", count)))
 }
 
 // dismiss removes alerts for as long as what they say stays so.

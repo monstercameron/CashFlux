@@ -237,7 +237,7 @@ func sharedRows(ctx context.Context, now settings.Service) []design.Row {
 	spent := i18n.Str("spent", design.AmountText(now.Spent))
 	limit.Detail = i18n.T(ctx, "web.settings.ai.spent", spent)
 	if now.SpentUnknown > 0 {
-		limit.Detail = i18n.T(ctx, "web.settings.ai.spentUnknown", spent, i18n.Int("count", now.SpentUnknown))
+		limit.Detail = i18n.T(ctx, "web.settings.ai.spentUnknown", spent, design.Count("count", now.SpentUnknown))
 	}
 	if now.Limit != nil {
 		limit.Reading = design.AmountText(*now.Limit)

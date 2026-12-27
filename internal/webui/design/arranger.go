@@ -164,7 +164,7 @@ func (a *arranger) announceMoves(ctx context.Context) {
 			return
 		}
 		a.moving.set("")
-		text := i18n.T(ctx, "web.board.place", i18n.Str("tile", tiles[place].Title), i18n.Int("place", place+1), i18n.Int("count", len(tiles)))
+		text := i18n.T(ctx, "web.board.place", i18n.Str("tile", tiles[place].Title), i18n.Int("place", place+1), Count("count", len(tiles)))
 		rx.AfterCommit(ctx, func() { a11y.Announce(ctx, text, a11y.Polite) })
 	})
 }

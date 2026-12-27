@@ -92,7 +92,7 @@ func summary(ctx context.Context, id string, now settings.Page) string {
 	s := now.Summary
 	word := func(key string) string { return i18n.T(ctx, "web.settings."+key) }
 	count := func(key string, n int, args ...i18n.Arg) string {
-		return i18n.Plural(ctx, "web.settings."+key, float64(n), append(args, i18n.Int("count", n))...)
+		return i18n.Plural(ctx, "web.settings."+key, float64(n), append(args, design.Count("count", n))...)
 	}
 	switch id {
 	case currencies:
@@ -102,7 +102,7 @@ func summary(ctx context.Context, id string, now settings.Page) string {
 	case fields:
 		return counted(ctx, "summary.fields", s.Fields)
 	case alerts:
-		return i18n.T(ctx, "web.settings.summary.alerts", i18n.Int("on", s.AlertsOn), i18n.Int("all", s.AlertsAll))
+		return i18n.T(ctx, "web.settings.summary.alerts", design.Count("on", s.AlertsOn), design.Count("all", s.AlertsAll))
 	case service:
 		if s.AI == settings.AIOff {
 			return word("summary.ai.off")
