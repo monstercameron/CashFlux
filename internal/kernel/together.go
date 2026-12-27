@@ -4,6 +4,7 @@ package kernel
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"sync"
@@ -34,8 +35,8 @@ type series struct {
 // inside do.
 //
 // cmd has no Plan. Like a plan, do may run more than once and has to start from nothing each time. A
-// Query with its context reads what is committed, not what is staged: a command that decides on such
-// a query has to decide inside its plan.
+// Query with its context reads the staged records of tx, so sequential steps see each other's
+// changes; a Query inside a command's Plan is refused with ErrInternal.
 func (k *Kernel) Together(ctx context.Context, cmd Command, do func(ctx context.Context, tx *Tx) error) (Receipt, error) {
 	if cmd.Plan != nil || do == nil {
 		return Receipt{}, fmt.Errorf("%w: %s needs a function and no plan", ErrInternal, cmd.Name)
@@ -85,6 +86,27 @@ func (s *series) outcome(err error) error {
 		return s.failed
 	}
 	return err
+}
+
+// querySeries runs a Query against the staged records of an active Together series.
+func querySeries[T any](s *series, read func(Reader) (T, error)) (T, error) {
+	var zero T
+	s.mu.Lock()
+	failed, closed, busy := s.failed, s.closed, s.busy
+	s.mu.Unlock()
+	switch {
+	case failed != nil:
+		return zero, failed
+	case closed:
+		return zero, fmt.Errorf("%w: query was started after its series", ErrInternal)
+	case busy:
+		return zero, fmt.Errorf("%w: query was started inside another command", ErrInternal)
+	}
+	result, err := guard(s.k, "query", func() (T, error) { return read(s.tx) })
+	if errors.Is(err, ErrStale) {
+		return zero, s.fail(err)
+	}
+	return result, err
 }
 
 // fail records that nothing of the series may be committed, and returns the first reason.

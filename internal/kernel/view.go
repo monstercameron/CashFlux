@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sync"
 )
 
@@ -382,9 +383,17 @@ func (v *View) checkUnchanged() error {
 
 // Query runs read against one consistent view of the dataset and returns its result. If the data
 // changes while read is still loading, it starts over on the new version, so read must depend
-// only on the Reader and its input.
+// only on the Reader and its input. Inside a Together, Query reads the staged records of the
+// running transaction so sequential steps see each other's changes. Inside a command's Plan, Query
+// is refused with ErrInternal because the plan must read from tx directly.
 func Query[T any](ctx context.Context, k *Kernel, read func(Reader) (T, error)) (T, error) {
 	var zero T
+	if s := seriesOf(ctx, k); s != nil {
+		return querySeries(s, read)
+	}
+	if ctx.Value(insideKey{}) != nil {
+		return zero, fmt.Errorf("%w: query was started inside a command plan", ErrInternal)
+	}
 	for attempt := range maxAttempts {
 		view, err := k.view(ctx)
 		if err != nil {

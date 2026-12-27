@@ -354,3 +354,35 @@ func TestTogetherStartsOverWhenACommandIsStale(t *testing.T) {
 		t.Fatalf("got %q, %v after %d runs", got, err, runs)
 	}
 }
+
+func TestTogetherQueryReadsStagedRecordsAndRefusesInsidePlan(t *testing.T) {
+	f := kerneltest.New(t)
+	kerneltest.Seed(t, f, kernel.Categories, category("a", "Before"))
+	// Inside Together, Query sees staged changes and staged stamps from earlier steps.
+	if _, err := f.Together(t.Context(), outer(kernel.EditRecords), func(ctx context.Context, _ *kernel.Tx) error {
+		if _, err := f.Do(ctx, rename("a", func(string) string { return "Staged" })); err != nil {
+			return err
+		}
+		got, err := kernel.Query(ctx, f.Kernel, func(r kernel.Reader) (string, error) {
+			c, err := kernel.Require(r, kernel.Categories, "a")
+			return c.Name, err
+		})
+		if err != nil {
+			return err
+		}
+		if got != "Staged" {
+			t.Fatalf("Query inside Together saw %q, want %q", got, "Staged")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Inside a command Plan, calling Query with tx.Context() is refused with ErrInternal.
+	_, err := f.Do(t.Context(), kernel.Command{Name: "test.bad-query", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		_, err := kernel.Query(tx.Context(), f.Kernel, func(r kernel.Reader) (string, error) { return "", nil })
+		return err
+	}})
+	if !errors.Is(err, kernel.ErrInternal) {
+		t.Fatalf("Query inside Plan: got %v, want ErrInternal", err)
+	}
+}
