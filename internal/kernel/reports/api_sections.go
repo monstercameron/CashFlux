@@ -2,6 +2,8 @@
 
 package reports
 
+import "github.com/monstercameron/CashFlux/internal/money"
+
 // Section names a part of Page that can be loaded separately when it comes near the screen.
 type Section string
 
