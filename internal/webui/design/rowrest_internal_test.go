@@ -17,7 +17,7 @@ import (
 )
 
 // TestRowsLeaveTheBrowserToSomebodyWhoTaps follows the rows of a long list that nobody looks at. They come by
-// themselves, a few at a time. After a tap or a key they wait, though not for ever, and none of that holds
+// themselves, one at a time. After a tap or a key they wait, though not for ever, and none of that holds
 // up somebody who scrolls to them or searches the page.
 func TestRowsLeaveTheBrowserToSomebodyWhoTaps(t *testing.T) {
 	const initial, step = 4, 2
@@ -52,8 +52,8 @@ func TestRowsLeaveTheBrowserToSomebodyWhoTaps(t *testing.T) {
 			for range 100 {
 				time.Sleep(between)
 				now := mounted()
-				if now-last > step {
-					t.Fatalf("%d rows at once, want at most %d: a tap waits for all of them", now-last, step)
+				if now-last > 1 {
+					t.Fatalf("%d rows at once, want one: a tap waits for all of them", now-last)
 				}
 				last = now
 			}
@@ -97,7 +97,7 @@ func TestRowsLeaveTheBrowserToSomebodyWhoTaps(t *testing.T) {
 			}
 			if got := mounted(); got <= before {
 				t.Error("no row came in six seconds of typing")
-			} else if got > before+2*step {
+			} else if got > before+2 {
 				t.Errorf("%d rows came while somebody typed, want a slice now and then", got-before)
 			}
 		})

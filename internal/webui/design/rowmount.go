@@ -99,7 +99,7 @@ type rowMount struct {
 
 func newRowMount(ctx context.Context, limit *rowLimit) *rowMount {
 	m := &rowMount{ctx: ctx, limit: limit, pace: rowMountPace}
-	m.touched.resume, m.touched.slice = m.goOn, m.step
+	m.touched.resume, m.touched.slice = m.goOn, m.stepOne
 	if limit.Groups == nil {
 		var rev uint64
 		m.rowsMemo = rx.NewMemo(ctx, func(t *rx.Track) *versioned[[]Row] {
@@ -367,13 +367,18 @@ func (m *rowMount) expandAll() bool {
 	return true
 }
 
-// step advances the mount budget by pace.step rows.
-func (m *rowMount) step() {
+// step mounts the next rows for somebody who is close to them.
+func (m *rowMount) step() { m.advance(max(1, m.pace.step)) }
+
+// stepOne mounts the next row that nobody looks at yet.
+func (m *rowMount) stepOne() { m.advance(1) }
+
+// advance raises the mount budget by a number of rows.
+func (m *rowMount) advance(rows int) {
 	if m.ctx.Err() != nil || m.all.Peek() {
 		return
 	}
-	step := max(1, m.pace.step)
-	next := m.budget.Peek() + step
+	next := m.budget.Peek() + rows
 	if next >= m.totalShown(rx.Untracked()) {
 		m.all.Set(true)
 		return
@@ -422,11 +427,11 @@ func (m *rowMount) schedule() {
 	}
 }
 
-// stepAtRest is step for rows that nobody looks at yet. After a tap or a key they wait, so that what
+// stepAtRest is stepOne for rows that nobody looks at yet. After a tap or a key they wait, so that what
 // somebody asked for is drawn first.
 func (m *rowMount) stepAtRest() {
 	if !m.touched.resting() { // goOn comes back to them
-		m.step()
+		m.stepOne()
 	}
 }
 
