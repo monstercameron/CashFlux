@@ -126,6 +126,9 @@ func (e *engine) changeTransaction(effect *workflow.Effect) (step, error) {
 		case txn.IsMoneyBack() && category.Kind == domain.KindIncome:
 			skip(effect, ProblemMoneyBack)
 			return nil, nil
+		case !txn.CategoryFits(category.Kind):
+			skip(effect, ProblemAlreadySo)
+			return nil, nil
 		case len(txn.Splits) > 0:
 			skip(effect, ProblemSplit)
 			return nil, nil

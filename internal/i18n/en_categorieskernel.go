@@ -9,6 +9,7 @@ var categoriesKernelKeys = Catalog{
 	// %s = the name of a category, or in kindBudget that of a budget.
 	"categories.problem.nameTaken":     "There is already a category called %s in the same place.",
 	"categories.problem.kindBudget":    "The budget %s counts this category, so its kind cannot change.",
+	"categories.problem.kindExpenses":  "This category has spending in it, so it cannot become an income category.",
 	"categories.problem.used":          "%s is in use now. Choose the category that takes over.",
 	"categories.problem.intoName":      "There is already a category called %s.",
 	"categories.problem.intoSeveral":   "There are several categories called %s. Choose one from the list.",

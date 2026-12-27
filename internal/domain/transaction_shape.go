@@ -46,3 +46,22 @@ func (t *Transaction) SetCategory(categoryID string) {
 func (t Transaction) HasStaleSplitCategory() bool {
 	return t.HasSplits() && t.CategoryID != ""
 }
+
+// CategoryFits reports whether a category of kind fits a payment with direction comesIn and
+// money-back mark moneyBack. Money leaving (!comesIn) and money back (moneyBack) never take an
+// income category; incoming money that is not money back may take either kind (for refunds or
+// reimbursements).
+func CategoryFits(kind CategoryKind, comesIn, moneyBack bool) bool {
+	return !((!comesIn || moneyBack) && kind == KindIncome)
+}
+
+// CategoryFits reports whether a category of kind fits t's direction and money-back mark.
+func (t Transaction) CategoryFits(kind CategoryKind) bool {
+	return CategoryFits(kind, t.Amount.IsPositive(), t.IsMoneyBack())
+}
+
+// HasMisplacedMoneyBack reports whether a non-transfer entry carries MoneyBack=true even though
+// it is outgoing, zero, or a balance checkpoint.
+func (t Transaction) HasMisplacedMoneyBack() bool {
+	return t.MoneyBack && !t.IsTransfer() && (t.IsBalanceCheckpoint() || !t.Amount.IsPositive())
+}

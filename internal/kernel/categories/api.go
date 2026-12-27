@@ -546,14 +546,15 @@ type Repaired struct {
 
 // The problems the commands report. The fields are "name", "kind", "partOf", "taxLine" and "into".
 const (
-	ProblemName        = "categories.problem.name"
-	ProblemNameTaken   = "categories.problem.nameTaken" // with the name
-	ProblemKind        = "categories.problem.kind"
-	ProblemKindBudget  = "categories.problem.kindBudget" // with the name of the budget
-	ProblemPart        = "categories.problem.part"
-	ProblemTaxLine     = "categories.problem.taxLine"
-	ProblemInto        = "categories.problem.into"
-	ProblemIntoName    = "categories.problem.intoName"    // with the name; comes as a NameInUseError
-	ProblemIntoSeveral = "categories.problem.intoSeveral" // with the name
-	ProblemUsed        = "categories.problem.used"        // with the name of the category
+	ProblemName         = "categories.problem.name"
+	ProblemNameTaken    = "categories.problem.nameTaken" // with the name
+	ProblemKind         = "categories.problem.kind"
+	ProblemKindBudget   = "categories.problem.kindBudget" // with the name of the budget
+	ProblemKindExpenses = "categories.problem.kindExpenses"
+	ProblemPart         = "categories.problem.part"
+	ProblemTaxLine      = "categories.problem.taxLine"
+	ProblemInto         = "categories.problem.into"
+	ProblemIntoName     = "categories.problem.intoName"    // with the name; comes as a NameInUseError
+	ProblemIntoSeveral  = "categories.problem.intoSeveral" // with the name
+	ProblemUsed         = "categories.problem.used"        // with the name of the category
 )

@@ -290,7 +290,7 @@ func (w *world) checkEdit(account domain.Account, e LineEdit) error {
 	case e.Amount.Currency != account.Currency:
 		problems.Add("amount", ProblemCurrency, account.Currency)
 	}
-	if _, ok := w.category[e.CategoryID]; !ok && e.CategoryID != "" {
+	if cat, ok := w.category[e.CategoryID]; e.CategoryID != "" && (!ok || e.Amount != nil && !domain.CategoryFits(cat.Kind, e.Amount.IsPositive(), false)) {
 		problems.Add("category", ProblemCategory)
 	}
 	if from, ok := w.account[e.FromAccountID]; e.FromAccountID != "" && (!ok || !(&court{account: account}).otherAccount(from)) {
@@ -304,14 +304,40 @@ func (s service) Categorize(ctx context.Context, importID, categoryID string, li
 		if err := categoryExists(tx, categoryID); err != nil {
 			return err
 		}
+		var cat domain.Category
+		if categoryID != "" {
+			var err error
+			if cat, err = kernel.Require(tx, kernel.Categories, categoryID); err != nil {
+				return err
+			}
+		}
+		var verdicts map[string]verdict
 		for _, id := range lineIDs {
 			if x := in.partOf(id); x != nil {
+				if categoryID != "" && !domain.CategoryFits(cat.Kind, false, false) {
+					return refuse("category", ProblemCategory)
+				}
 				x.CategoryID, x.ProposedID = &categoryID, ""
 				continue
 			}
 			l := in.line(id)
 			if l == nil {
 				return fmt.Errorf("%w: line %q", kernel.ErrNotFound, id)
+			}
+			if categoryID != "" && cat.Kind == domain.KindIncome {
+				if verdicts == nil {
+					c, err := s.compare(tx, in, tx.Now())
+					if err != nil {
+						return err
+					}
+					verdicts = make(map[string]verdict, len(c.verdicts))
+					for _, v := range c.verdicts {
+						verdicts[v.line.ID] = v
+					}
+				}
+				if v, ok := verdicts[id]; ok && !domain.CategoryFits(cat.Kind, v.booked > 0, false) {
+					return refuse("category", ProblemCategory)
+				}
 			}
 			l.CategoryID, l.ProposedID = &categoryID, ""
 		}

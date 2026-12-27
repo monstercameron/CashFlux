@@ -175,8 +175,14 @@ func simulateCorrection(r kernel.Reader, account domain.Account, all []domain.Tr
 	entry, needed := provisional.New(update.EntryID, account.ID, update.Description, 0, plan.amount,
 		account.Currency, plan.Day, plan.Day)
 	if needed && update.CategoryID != "" {
-		if _, err := kernel.Require(r, kernel.Categories, update.CategoryID); err != nil {
+		cat, err := kernel.Require(r, kernel.Categories, update.CategoryID)
+		if err != nil {
 			return account, all, false, err
+		}
+		if !entry.CategoryFits(cat.Kind) {
+			var problems kernel.Problems
+			problems.Add("category", ProblemUnusable)
+			return account, all, false, problems.Err()
 		}
 		entry.CategoryID = update.CategoryID
 	}
@@ -236,8 +242,14 @@ func correct(tx *kernel.Tx, account domain.Account, update BalanceUpdate) error 
 		account.Currency, plan.Day, plan.Day)
 	if needed {
 		if update.CategoryID != "" {
-			if _, err := kernel.Require(tx, kernel.Categories, update.CategoryID); err != nil {
+			cat, err := kernel.Require(tx, kernel.Categories, update.CategoryID)
+			if err != nil {
 				return err
+			}
+			if !entry.CategoryFits(cat.Kind) {
+				var problems kernel.Problems
+				problems.Add("category", ProblemUnusable)
+				return problems.Err()
 			}
 		}
 		entry.CategoryID = update.CategoryID

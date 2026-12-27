@@ -402,3 +402,26 @@ func TestAddIncomingRefundWithSpendingCategory(t *testing.T) {
 	got := record(t, f, kernel.Transactions, "refund-1")
 	same(t, "refund saved", []any{got.Amount, got.CategoryID}, []any{usd(42_50), "fun"})
 }
+
+func TestEditSplitIncomeToExpenseRefused(t *testing.T) {
+	f, api := household(t)
+	kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: "bonus", Name: "Bonus", Kind: domain.KindIncome})
+	done(t)(api.Add(t.Context(), transactions.Draft{
+		ID: "pay-split", AccountID: "checking", Day: day(10), Payee: "Employer",
+		CategoryID: "pay", Amount: size(100_00), ComesIn: true,
+	}))
+	done(t)(api.Split(t.Context(), transactions.Split{
+		Ref: refs(t, api, "pay-split")[0],
+		Lines: []transactions.SplitLine{
+			{ID: "1", CategoryID: "pay", Amount: size(60_00)},
+			{ID: "2", CategoryID: "bonus", Amount: size(40_00)},
+		},
+	}))
+	edit := form(t, api, "pay-split")
+	edit.ComesIn = false
+	refused(t, transactions.ProblemDirection)(api.Edit(t.Context(), edit.Edit))
+	got := record(t, f, kernel.Transactions, "pay-split")
+	if !got.Amount.IsPositive() {
+		t.Fatalf("refused edit still flipped amount: %+v", got)
+	}
+}

@@ -195,3 +195,32 @@ func TestFilingTwiceChangesNothing(t *testing.T) {
 		t.Fatalf("only %d changes", changes)
 	}
 }
+
+func TestRulesNeverPutIncomeCategoryOnExpenseOrMoneyBack(t *testing.T) {
+	h := home(rules.Rule{ID: "sal", Match: "salary", SetCategoryID: "salary", SetTags: []string{"payroll"}})
+	h.Categories = append(h.Categories, domain.Category{ID: "salary", Name: "Salary", Kind: domain.KindIncome})
+	f := New(h)
+
+	// Expense matching the rule keeps tag but does not receive the income category.
+	exp := bought("Salary Advance", "")
+	if got, _ := f.File(exp); got.CategoryID != "" {
+		t.Errorf("expense received income category %q", got.CategoryID)
+	}
+	if got, _ := f.Refile(exp, Replace, ""); got.CategoryID != "" {
+		t.Errorf("refiled expense received income category %q", got.CategoryID)
+	}
+
+	// Incoming non-money-back transaction receives the income category.
+	inc := bought("Salary", "")
+	inc.Amount = money.New(5000_00, "USD")
+	if got, _ := f.File(inc); got.CategoryID != "salary" {
+		t.Errorf("income got category %q, want salary", got.CategoryID)
+	}
+
+	// Money-back incoming transaction does not receive the income category.
+	mb := inc
+	mb.MoneyBack = true
+	if got, _ := f.File(mb); got.CategoryID != "" {
+		t.Errorf("money-back got income category %q", got.CategoryID)
+	}
+}

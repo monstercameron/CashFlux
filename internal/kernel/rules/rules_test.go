@@ -629,10 +629,15 @@ func TestFilePast(t *testing.T) {
 
 func TestATrialWarnsOfAWideRule(t *testing.T) {
 	f, api := household(t)
+	kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: "shop", Name: "Shopping", Kind: domain.KindExpense})
 	for i, category := range []string{"food", "out", "ride"} {
 		kerneltest.Seed(t, f, kernel.Transactions, spent(fmt.Sprint("mart", i), today, "Mart", category, 1))
 	}
-	got := must[rules.Trial](t)(api.Try(t.Context(), rules.Draft{Text: "Mart", Category: "pay", Past: rules.Change}))
+	// An income category never overwrites expenses.
+	if incomeTry := must[rules.Trial](t)(api.Try(t.Context(), rules.Draft{Text: "Mart", Category: "pay", Past: rules.Change})); incomeTry.Past.Changes != 0 {
+		t.Errorf("income category rule would change expenses: %+v", incomeTry.Past)
+	}
+	got := must[rules.Trial](t)(api.Try(t.Context(), rules.Draft{Text: "Mart", Category: "shop", Past: rules.Change}))
 	if got.Fits != 3 || !slices.Equal(got.Names, []string{"Mart"}) || counts(got.Past) != "3 change, 3 replaced, 3 categories, 0 fillable" {
 		t.Errorf("got %+v", got)
 	}

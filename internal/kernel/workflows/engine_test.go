@@ -390,3 +390,17 @@ func TestATransferThatPushesABudgetOverCountsOnce(t *testing.T) {
 		t.Errorf("paid again: %d runs, want 1", runs())
 	}
 }
+
+func TestWorkflowNeverSetsIncomeCategoryOnExpense(t *testing.T) {
+	f, api := household(t, flow("bad", workflow.TriggerTxnAdded,
+		does(workflow.Action{Kind: workflow.ActionSetCategory, CategoryID: "salary"})))
+	kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: "salary", Name: "Salary", Kind: domain.KindIncome})
+	put(t, f, kernel.Transactions, purchase("exp", "Shop", -1500))
+	if got := find(t, f, kernel.Transactions, "exp"); got.CategoryID == "salary" {
+		t.Fatalf("workflow set income category on expense: %+v", got)
+	}
+	runs := page(t, api).Runs
+	if len(runs) != 1 || runs[0].Effects[0].State != workflow.EffectSkipped {
+		t.Fatalf("expected skipped setCategory effect, got %+v", runs)
+	}
+}

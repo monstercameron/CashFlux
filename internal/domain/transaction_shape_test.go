@@ -72,3 +72,33 @@ func TestSetSplitsAndSetCategory(t *testing.T) {
 		t.Fatalf("SetCategory left splits: %+v", row)
 	}
 }
+
+func TestCategoryFitsAndMisplacedMoneyBack(t *testing.T) {
+	cases := []struct {
+		name      string
+		kind      CategoryKind
+		comesIn   bool
+		moneyBack bool
+		want      bool
+	}{
+		{"expense in expense", KindExpense, false, false, true},
+		{"expense in income", KindIncome, false, false, false},
+		{"income in income", KindIncome, true, false, true},
+		{"income in expense (refund)", KindExpense, true, false, true},
+		{"money back in expense", KindExpense, true, true, true},
+		{"money back in income", KindIncome, true, true, false},
+	}
+	for _, tc := range cases {
+		if got := CategoryFits(tc.kind, tc.comesIn, tc.moneyBack); got != tc.want {
+			t.Errorf("%s: CategoryFits = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+	out := Transaction{Amount: money.New(-10_00, "USD"), MoneyBack: true}
+	if !out.HasMisplacedMoneyBack() {
+		t.Error("outgoing MoneyBack should report HasMisplacedMoneyBack")
+	}
+	in := Transaction{Amount: money.New(10_00, "USD"), MoneyBack: true}
+	if in.HasMisplacedMoneyBack() {
+		t.Error("incoming MoneyBack should not report HasMisplacedMoneyBack")
+	}
+}

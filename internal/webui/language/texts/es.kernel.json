@@ -170,6 +170,7 @@
 		"categories.problem.key": "El servicio de IA no aceptó tu clave.",
 		"categories.problem.kind": "Una categoría y aquella a la que pertenece tienen que ser del mismo tipo.",
 		"categories.problem.kindBudget": "El presupuesto %s cuenta esta categoría, así que su tipo no puede cambiar.",
+		"categories.problem.kindExpenses": "Esta categoría tiene gastos, así que no puede pasar a ser de ingresos.",
 		"categories.problem.limit": "Se alcanzó el límite mensual del servicio de IA.",
 		"categories.problem.name": "Escribe un nombre.",
 		"categories.problem.nameTaken": "Ya hay una categoría llamada %s en el mismo sitio.",

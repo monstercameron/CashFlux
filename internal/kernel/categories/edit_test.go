@@ -181,19 +181,26 @@ func TestEdit(t *testing.T) {
 
 func TestANewKindGoesAlong(t *testing.T) {
 	f, api := household(t)
+	// Turning a category with spending into income is refused so expenses never sit under an income category.
 	d := draft(t, api, "out")
 	d.Kind, d.PartOfID = categories.Income, ""
 	effects := must[categories.EditEffects](t)(api.TryEdit(t.Context(), d))
 	if !slices.Equal(effects.Along, []string{"Business meals"}) || effects.Tax.Adds != nil || effects.Tax.Drops.Amount.Amount != 5000 {
 		t.Errorf("got %+v", effects)
 	}
-	must[kernel.Receipt](t)(api.Edit(t.Context(), d))
-	if c := stored(t, f, "meals"); c.Kind != domain.KindIncome || c.Deductible || c.TaxLine != "" || c.ParentID != "out" {
-		t.Errorf("got %+v", c)
+	if _, err := api.Edit(t.Context(), d); problems(err) != "kind kindExpenses" {
+		t.Fatalf("expected kindExpenses refusal, got %v", err)
 	}
-	p := page(t, api, "")
-	if p.Spending.Total.Amount.Amount != 8740 || p.Spending.Elsewhere.Total.Amount.Amount != 6000 {
-		t.Errorf("got %+v", p.Spending)
+
+	// A spending category without outgoing payments (and its deductible child) can still become income.
+	child := spending("perk-sub", "Perk sub", "perk")
+	child.Deductible, child.TaxLine = true, "24b"
+	kerneltest.Seed(t, f, kernel.Categories, spending("perk", "Perk", ""), child)
+	pd := draft(t, api, "perk")
+	pd.Kind = categories.Income
+	must[kernel.Receipt](t)(api.Edit(t.Context(), pd))
+	if c := stored(t, f, "perk-sub"); c.Kind != domain.KindIncome || c.Deductible || c.TaxLine != "" || c.ParentID != "perk" {
+		t.Errorf("got %+v", c)
 	}
 }
 

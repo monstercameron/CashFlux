@@ -156,7 +156,11 @@ func (l line) purchaseKey(importID string) []string {
 // partCategory is what a person chose for a part, else what the household's rules say about it.
 func (w *world) partCategory(x part, code string) string {
 	if x.CategoryID != nil {
-		return *x.CategoryID
+		id := *x.CategoryID
+		if cat, ok := w.category[id]; ok && !domain.CategoryFits(cat.Kind, false, false) {
+			return ""
+		}
+		return id
 	}
 	abs, err := money.Abs(x.Amount)
 	if err != nil {

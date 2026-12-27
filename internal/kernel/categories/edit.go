@@ -156,12 +156,15 @@ func (b *books) check(draft Draft, old *domain.Category) error {
 	case there && kindOf(above) != draft.Kind:
 		problems.Add("kind", ProblemKind)
 	case old != nil && kindOf(*old) != draft.Kind:
-		budget, err := b.countedBy(b.within(old.ID))
+		ids := b.within(old.ID)
+		budget, err := b.countedBy(ids)
 		if err != nil {
 			return err
 		}
 		if budget != "" {
 			problems.Add("kind", ProblemKindBudget, budget)
+		} else if draft.Kind == Income && b.hasExpenses(ids) {
+			problems.Add("kind", ProblemKindExpenses)
 		}
 	}
 	if draft.PartOfID != "" && (!there || draft.PartOfID == draft.ID || old != nil && slices.Contains(b.within(old.ID), draft.PartOfID)) {
@@ -209,4 +212,22 @@ func (b *books) countedBy(ids []string) (string, error) {
 		}
 	}
 	return "", nil
+}
+
+// hasExpenses reports whether any outgoing non-transfer transaction uses one of ids directly or
+// in a split line, which prevents turning those categories into income categories.
+func (b *books) hasExpenses(ids []string) bool {
+	in := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		in[id] = true
+	}
+	for _, t := range b.transactions {
+		if t.IsTransfer() || t.Amount.IsPositive() {
+			continue
+		}
+		if in[t.CategoryID] || slices.ContainsFunc(t.Splits, func(s domain.CategorySplit) bool { return in[s.CategoryID] }) {
+			return true
+		}
+	}
+	return false
 }

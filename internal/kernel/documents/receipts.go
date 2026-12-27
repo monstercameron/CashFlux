@@ -221,6 +221,11 @@ func (in *imported) editPurchase(w *world, e LineEdit) error {
 	if err := w.checkEdit(domain.Account{Currency: code}, check); err != nil {
 		return err
 	}
+	if !whole && e.CategoryID != "" {
+		if cat, ok := w.category[e.CategoryID]; ok && !domain.CategoryFits(cat.Kind, false, false) {
+			return refuse("category", ProblemCategory)
+		}
+	}
 	text, category := strings.Join(strings.Fields(e.Text), " "), e.CategoryID
 	if whole {
 		if e.Amount.Amount > 0 {

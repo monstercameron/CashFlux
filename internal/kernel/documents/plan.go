@@ -103,6 +103,9 @@ func (w *world) categorize(v *verdict, account domain.Account) {
 	case v.plan.CategoryID == "" && v.said.Category != "":
 		v.plan.CategoryID = w.categoryNamed(v.said.Category, v.said.Amount)
 	}
+	if cat, ok := w.category[v.plan.CategoryID]; ok && !v.plan.CategoryFits(cat.Kind) {
+		v.plan.CategoryID = ""
+	}
 }
 
 // categoryNamed returns the category of a name that takes money going that way, or nothing.

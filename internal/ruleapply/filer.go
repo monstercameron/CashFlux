@@ -131,8 +131,14 @@ func (f *Filer) decide(list rules.List, t domain.Transaction) rules.Decision {
 		return rules.Decision{}
 	}
 	d := list.Decide(f.Facts(t))
-	if r := d.By(rules.SetsCategory); r != nil && (!f.categories[r.SetCategoryID] || t.IsMoneyBack() && f.income[r.SetCategoryID]) {
-		d.Drop(rules.SetsCategory)
+	if r := d.By(rules.SetsCategory); r != nil {
+		kind := domain.KindExpense
+		if f.income[r.SetCategoryID] {
+			kind = domain.KindIncome
+		}
+		if !f.categories[r.SetCategoryID] || !t.CategoryFits(kind) {
+			d.Drop(rules.SetsCategory)
+		}
 	}
 	if r := d.By(rules.SetsBill); r != nil && !f.accounts[r.SetBillAccountID] {
 		d.Drop(rules.SetsBill)

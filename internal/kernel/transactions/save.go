@@ -161,6 +161,13 @@ func (b *books) checkRest(problems *kernel.Problems, d Draft, prior domain.Trans
 		}
 		if code := b.wrongCategory(d.CategoryID, d.ComesIn, d.ComesIn && d.MoneyBack, prior); code != "" {
 			problems.Add("category", code)
+		} else if prior.HasSplits() && !d.ComesIn && prior.Amount.IsPositive() {
+			for _, part := range prior.Splits {
+				if code := b.wrongCategory(part.CategoryID, false, false, domain.Transaction{ID: prior.ID}); code != "" {
+					problems.Add("category", code)
+					break
+				}
+			}
 		} else if prior.ID != "" && !prior.HasSplits() && !prior.CorrectsBalance() && b.categoryInUse(d.CategoryID) == "" {
 			problems.Add("category", ProblemCategory)
 		}
@@ -195,7 +202,7 @@ func (b *books) wrongCategory(id string, comesIn, moneyBack bool, prior domain.T
 	switch {
 	case !ok:
 		return ProblemCategory
-	case (!comesIn || moneyBack) && category.Kind == domain.KindIncome:
+	case !domain.CategoryFits(category.Kind, comesIn, moneyBack):
 		return ProblemDirection
 	}
 	return ""

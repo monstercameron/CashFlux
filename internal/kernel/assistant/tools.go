@@ -248,8 +248,11 @@ func (b *books) planCategory(d draft, w wish) (domain.AIChange, bool, error) {
 // wrongWay says that a category is for money that goes the other way, which Transactions refuses: income
 // for a payment or for money back, and spending for what came in and is no refund.
 func (b *books) wrongWay(t domain.Transaction, category domain.Category) bool {
+	if !t.CategoryFits(category.Kind) {
+		return true
+	}
 	if !t.Amount.IsPositive() || t.IsMoneyBack() {
-		return category.Kind == domain.KindIncome
+		return false
 	}
 	refund := slices.ContainsFunc(b.links, func(l domain.TxnLink) bool {
 		return l.Kind == domain.TxnLinkRefundPair && len(l.TxnIDs) == 2 && l.TxnIDs[1] == t.ID

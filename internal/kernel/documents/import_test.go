@@ -829,4 +829,21 @@ func TestTakeBackAfterSixImportsReloadAndDuplicateCategoryNames(t *testing.T) {
 			t.Fatalf("TakeBack did not restore joined transaction: %+v", restored)
 		}
 	})
+
+	t.Run("income category is refused on outgoing statement line and receipt part", func(t *testing.T) {
+		h := newHome(t)
+		r := h.read("dir", "checking", "06/15/2026,SHOP,-18.00\n")
+		if _, err := h.s.Categorize(t.Context(), "dir", "pay", r.Lines.New[0].ID); !errors.Is(err, kernel.ErrInvalid) {
+			t.Fatalf("Categorize accepted income category on outgoing statement line: %v", err)
+		}
+		if _, err := h.s.EditLine(t.Context(), "dir", LineEdit{
+			ID: r.Lines.New[0].ID, Day: on(time.June, 15), Text: "SHOP", Amount: usd(-18_00), CategoryID: "pay",
+		}); !errors.Is(err, kernel.ErrInvalid) {
+			t.Fatalf("EditLine accepted income category on outgoing statement line: %v", err)
+		}
+		rec := h.receipt("rec-dir", "SHOP\n06/15/2026\nItem 18.00\nTOTAL 18.00\n", File{})
+		if _, err := h.s.Categorize(t.Context(), "rec-dir", "pay", rec.Receipt.Lines[0].ID); !errors.Is(err, kernel.ErrInvalid) {
+			t.Fatalf("Categorize accepted income category on receipt part: %v", err)
+		}
+	})
 }
