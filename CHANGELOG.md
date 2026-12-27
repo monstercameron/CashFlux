@@ -50,6 +50,7 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- The tests of the pages' timers and of the focus share their values safely between goroutines.
 - The browser tests wait until a page has its content, by the sign that the new app gives.
 - Settings, Help and About say that the rows of a table file are synced with its record, and About says what the server sees: devices, sizes and times, no names of households.
 - Files that an early version stored on a device are stored the way new ones are, soon after the app opens.

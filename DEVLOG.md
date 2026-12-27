@@ -4,6 +4,12 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: The fourth independent check covers the whole kernel
+
+The ten faults of the third check lay between proved formulas: a right formula with the wrong number, a right result saved in the wrong place, two currencies, and one fact worked out by two rules. Nine of their ten tests pass now; the last one, budgets of a month that ended, is being worked on. The third check read only recent changes, so the fourth one covers the whole kernel in four parts (debts, plans, records, whole books), each by somebody who wrote none of it. A part is clean when it has no wrong money, no lost data, no pages that disagree and no Undo that is not exact, however small. It is repeated until all four are.
+
+The race detector, which this computer does not have, also found two tests that shared a plain variable. That is repaired; whether the detector agrees is shown by the next gates run on GitHub.
+
 ## 2026-12-27: Two failed checks on #924
 
 The kernel keeps a list of every named value and how a change of it is recorded. The note about where a device's files are was new and not on it; it is a value of the device, so it is listed as one that is not recorded.
