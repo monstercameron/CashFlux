@@ -359,22 +359,27 @@ func (v view) example(e *engine, w workflow.Workflow) (*domain.Transaction, erro
 	if err != nil {
 		return nil, err
 	}
-	all = slices.DeleteFunc(all, func(t domain.Transaction) bool { return t.IsTransfer() || t.IsBalanceCheckpoint() })
-	slices.SortStableFunc(all, func(a, b domain.Transaction) int { return b.Date.Compare(a.Date) })
-	if len(all) == 0 {
+	newest := make([]*domain.Transaction, 0, len(all))
+	for i := range all {
+		if !all[i].IsTransfer() && !all[i].IsBalanceCheckpoint() {
+			newest = append(newest, &all[i])
+		}
+	}
+	slices.SortStableFunc(newest, func(a, b *domain.Transaction) int { return b.Date.Compare(a.Date) })
+	if len(newest) == 0 {
 		return nil, nil
 	}
 	data, err := e.facts.data(w)
 	if err != nil {
 		return nil, err
 	}
-	for i := range all[:min(len(all), mostTried)] {
-		matched, err := workflow.Eval(w.Condition, txncontext.New(all[i], *data))
+	for _, t := range newest[:min(len(newest), mostTried)] {
+		matched, err := workflow.Eval(w.Condition, txncontext.New(*t, *data))
 		if err != nil {
 			return nil, brokenError{err}
 		}
 		if matched {
-			return &all[i], nil
+			return t, nil
 		}
 	}
 	return nil, nil

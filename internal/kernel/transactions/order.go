@@ -15,14 +15,14 @@ import (
 // stay newest first.
 func (f *filter) sorted(hits []hit) ([]hit, error) {
 	type placed struct {
-		hit
+		hit   *hit // a hit is about a kilobyte, so it is not what the sort moves around
 		text  string
 		value int64
 		known bool
 	}
 	all := make([]placed, len(hits))
 	for i, h := range hits {
-		p := placed{hit: h}
+		p := placed{hit: &hits[i]}
 		switch f.view.Sort {
 		case SortUsual:
 			// Those without a category first.
@@ -58,7 +58,7 @@ func (f *filter) sorted(hits []hit) ([]hit, error) {
 	})
 	out := make([]hit, len(all))
 	for i, p := range all {
-		out[i] = p.hit
+		out[i] = *p.hit
 	}
 	return out, nil
 }

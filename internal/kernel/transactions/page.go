@@ -342,14 +342,14 @@ func (f *filter) largest(hits []hit, parts func(hit) []hit, key func(hit) (id, n
 // bySize puts the largest amount first. What has no exchange rate cannot be compared and comes last.
 func (f *filter) bySize(hits []hit) []hit {
 	type sized struct {
-		hit
+		hit   *hit // as in sorted
 		size  int64
 		known bool
 	}
 	all := make([]sized, len(hits))
 	for i, h := range hits {
 		size, known, err := f.b.size(h)
-		all[i] = sized{h, size, known && err == nil}
+		all[i] = sized{&hits[i], size, known && err == nil}
 	}
 	slices.SortStableFunc(all, func(x, y sized) int {
 		if x.known != y.known {
@@ -362,7 +362,7 @@ func (f *filter) bySize(hits []hit) []hit {
 	})
 	out := make([]hit, len(all))
 	for i, s := range all {
-		out[i] = s.hit
+		out[i] = *s.hit
 	}
 	return out
 }

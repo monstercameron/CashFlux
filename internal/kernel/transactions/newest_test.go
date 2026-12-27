@@ -76,3 +76,52 @@ func TestNewestSortsPlacesOnly(t *testing.T) {
 		t.Errorf("opening the form took as much memory as %.1f copies of the ledger, want one", times)
 	}
 }
+
+// TestSortingMovesPlacesNotRecords counts the memory of a tap on a column of the table and of grouping by
+// amount: the list in its new order and little more. Sorting the records too would take it twice.
+func TestSortingMovesPlacesNotRecords(t *testing.T) {
+	f := kerneltest.New(t, func(c *kernel.Config) { c.VerifyReads = false })
+	hits := make([]hit, 3000)
+	for i := range hits {
+		hits[i] = hit{Transaction: domain.Transaction{ID: fmt.Sprintf("t%04d", i), Payee: "Shop", Date: time.Date(2026, 1, 1+i%300, 0, 0, 0, 0, time.UTC), Amount: money.New(int64(-(i*7919)%5000), "USD")}}
+	}
+	taken := func(do func() []hit) (float64, []hit) {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		out := do()
+		runtime.ReadMemStats(&after)
+		return float64(after.TotalAlloc - before.TotalAlloc), out
+	}
+	copied, _ := taken(func() []hit { return slices.Clone(hits) })
+	if _, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (int, error) {
+		b, err := readBooks(r, f.Clock.Now())
+		if err != nil {
+			return 0, err
+		}
+		flt, err := b.filterOf(View{Sort: SortDay})
+		if err != nil {
+			return 0, err
+		}
+		for name, order := range map[string]func() []hit{
+			"by day":    func() (out []hit) { out, err = flt.sorted(hits); return out },
+			"by amount": func() []hit { return flt.bySize(hits) },
+		} {
+			took, out := taken(order)
+			if err != nil {
+				return 0, err
+			}
+			if len(out) != len(hits) {
+				t.Fatalf("%s: %d hits, want %d", name, len(out), len(hits))
+			}
+			if name == "by day" && !slices.IsSortedFunc(out, func(x, y hit) int { return x.Date.Compare(y.Date) }) {
+				t.Error("the days are not in order")
+			}
+			if times := took / copied; times > 1.5 {
+				t.Errorf("%s: sorting took as much memory as %.1f copies of the list, want one", name, times)
+			}
+		}
+		return 0, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
