@@ -773,6 +773,17 @@ func TestTwoDeviceUndoFollowsTheSpecification(t *testing.T) {
 		}
 		return out
 	}
+	sameAuditChanges := func(a, b auditlog.Changes) bool {
+		if len(a) != len(b) {
+			return false
+		}
+		for i := range a {
+			if a[i].Table != b[i].Table || a[i].ID != b[i].ID || a[i].Before != b[i].Before || a[i].After != b[i].After {
+				return false
+			}
+		}
+		return true
+	}
 
 	for range 40 {
 		devs := [2]*workflowSyncDevice{newDev(), newDev()}
@@ -918,11 +929,24 @@ func TestTwoDeviceUndoFollowsTheSpecification(t *testing.T) {
 						seen["syncConflict"]++
 					} else {
 						if !snapFF {
-							// AuditTrailPreserved: non-snapshot clean sync never drops a device's audit trail.
+							// AuditTrailPreserved: non-snapshot clean sync keeps every local audit
+							// entry unless it was deduplicated in favor of an equivalent entry with
+							// identical command, action, and record transitions (e.g. both devices
+							// made the exact same edit offline).
 							afterHist := historyByID(d.f)
-							for id := range beforeHist {
-								if _, ok := afterHist[id]; !ok {
-									t.Fatalf("AuditTrailPreserved violated on clean sync: lost %q", id)
+							for id, before := range beforeHist {
+								if _, ok := afterHist[id]; ok {
+									continue
+								}
+								matched := false
+								for _, after := range afterHist {
+									if after.Command == before.Command && after.Action == before.Action && sameAuditChanges(before.Changes, after.Changes) {
+										matched = true
+										break
+									}
+								}
+								if !matched {
+									t.Fatalf("AuditTrailPreserved violated on clean sync: lost %q (%s %s)", id, before.Command, before.Action)
 								}
 							}
 						}

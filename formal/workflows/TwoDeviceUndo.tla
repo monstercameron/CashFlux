@@ -167,22 +167,32 @@ Undo(d) ==
 
 (* Device d syncs cleanly with the server when either:                         *)
 (*   (a) server published a snapshot and d has no pending edits (fast-forward) *)
-(*   (b) no snapshot crossed, and local and remote edits are disjoint.         *)
+(*   (b) no snapshot crossed, and any overlapping edits produced the exact     *)
+(*       same final value on both devices (identical edits auto-merge without  *)
+(*       a conflict and deduplicate the redundant local edit audit entry in    *)
+(*       favor of the server's equivalent entry; non-duplicate local audit     *)
+(*       entries are always preserved).                                        *)
 SyncClean(d) ==
     /\ ~conflict[d]
     /\ LET locCh == pending[d]
            srvCh == SrvChanged(d)
            overlap == locCh \cap srvCh
+           realOverlap == {t \in overlap : cat[d][t] /= srvCat[t]}
+           sameOverlap == {t \in overlap : cat[d][t] = srvCat[t]}
            snapFF == snapSince[d] /\ locCh = {}
            snapCross == snapSince[d] /\ locCh /= {}
            mergedCat == IF snapFF THEN srvCat
                         ELSE [t \in Txns |-> IF t \in locCh /\ t \notin overlap THEN cat[d][t] ELSE srvCat[t]]
            mergedTs  == IF snapFF THEN srvTs
                         ELSE [t \in Txns |-> IF t \in locCh /\ t \notin overlap THEN ts[d][t] ELSE srvTs[t]]
+           deduped == {e \in audit[d] :
+                          e[1] = "edit" /\ e[2] \in sameOverlap /\
+                          \E s \in srvAudit : s[1] = "edit" /\ s[2] = e[2]}
+           keptLocal == audit[d] \ deduped
            mergedAudit == IF snapFF THEN srvAudit
-                          ELSE IF KeepAuditTrail THEN audit[d] \cup srvAudit ELSE srvAudit
+                          ELSE IF KeepAuditTrail THEN keptLocal \cup srvAudit ELSE srvAudit
        IN /\ (locCh /= {} \/ srvCh /= {} \/ snapFF)
-          /\ DetectConflict => (overlap = {} /\ ~snapCross)
+          /\ DetectConflict => (realOverlap = {} /\ ~snapCross)
           /\ cat' = [cat EXCEPT ![d] = mergedCat]
           /\ ts' = [ts EXCEPT ![d] = mergedTs]
           /\ pending' = [pending EXCEPT ![d] = {}]
@@ -193,15 +203,15 @@ SyncClean(d) ==
           /\ snapSince' = [snapSince EXCEPT ![d] = FALSE]
           /\ audit' = [audit EXCEPT ![d] = mergedAudit]
           /\ baseTs' = [baseTs EXCEPT ![d] = mergedTs]
-          /\ silentOverwrite' = (silentOverwrite \/ (overlap /= {} \/ snapCross))
-          /\ droppedAudit' = (droppedAudit \/ (~snapFF /\ ~KeepAuditTrail /\ ~(audit[d] \subseteq mergedAudit)))
+          /\ silentOverwrite' = (silentOverwrite \/ (realOverlap /= {} \/ snapCross))
+          /\ droppedAudit' = (droppedAudit \/ (~snapFF /\ ~(keptLocal \subseteq mergedAudit)))
     /\ UNCHANGED <<clock, conflict, applied, applyTs, batch, preExisting, undoClobbered>>
 
-(* Device d detects overlapping local and server edits (or a remote snapshot   *)
-(* crossing local edits) and pauses in conflict.                               *)
+(* Device d detects overlapping local and server edits with different values   *)
+(* (or a remote snapshot crossing local edits) and pauses in conflict.         *)
 SyncConflict(d) ==
     /\ ~conflict[d]
-    /\ ((pending[d] \cap SrvChanged(d) /= {}) \/ (snapSince[d] /\ pending[d] /= {}))
+    /\ ((\E t \in pending[d] \cap SrvChanged(d) : cat[d][t] /= srvCat[t]) \/ (snapSince[d] /\ pending[d] /= {}))
     /\ conflict' = [conflict EXCEPT ![d] = TRUE]
     /\ UNCHANGED <<clock, cat, ts, pending, pendingBatch, srvCat, srvTs, srvAudit, snapSince, baseTs, applied, applyTs, batch, preExisting, audit, undoClobbered, silentOverwrite, droppedAudit>>
 
