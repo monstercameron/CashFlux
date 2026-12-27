@@ -409,52 +409,7 @@ func (v *ViewBudget) effectiveBudget(in ViewInput) domain.Budget {
 		v.Carry, v.HasCarry = chain.Current.CarryIn, len(chain.Prior) > 0
 		v.CarryDelta = v.Carry.Amount
 	} else if in.PoolRollover && !b.IsSaving() && !b.TrackingOnly {
-		start, end := PreviousPeriodRangeAnchored(b.Period, p.Anchor, p.WeekStart, p.PayCycleAnchor)
-		previous := b
-		prevWin, err := ActivePeriod(b, start, end)
-		previous.Limit = prevWin.Base
-		if err == nil && prevWin.Active {
-			// Only funded adjustments (moved from another budget) carry forward as pooled leftover.
-			// Positive unfunded top-ups ("from nowhere", recorded in PeriodTopups) do not create next month's income.
-			boost := previous.PeriodBoost(start)
-			if topup := previous.PeriodTopups[start.Format(time.DateOnly)]; topup > 0 {
-				boost, err = money.Sub(boost, topup)
-			}
-			if err == nil {
-				previous.Limit, err = previous.Limit.Add(money.New(boost, previous.Limit.Currency))
-			}
-		}
-		var prev Status
-		var prevLeft money.Money
-		if err == nil && prevWin.Active {
-			prevTxns := in.periodTxns(start, end)
-			if prevWin.ActiveStart.After(start) {
-				prevTxns = transactionsInPeriod(prevTxns, prevWin.ActiveStart, end)
-			}
-			prev, err = evaluateWith(previous, NettedLedger(prevTxns), prevWin.ActiveStart, end, in.Rates, DefaultNearThreshold, func(id string) bool { return previous.TracksCategory(id) || v.Covers[id] })
-			if err == nil {
-				var paid money.Money
-				if !b.IsSaving() {
-					commitBudget := b
-					commitBudget.CategoryIDs = ScopeOf(b, v.Covers).CategoryIDs
-					paid, err = PaidByTransferWithAccounts(commitBudget, in.Recurring, prevTxns, in.Accounts, prevWin.ActiveStart, end, prev.Remaining.Currency, in.Rates)
-				}
-				if err == nil {
-					prevLeft, err = PeriodLeft(prev.Remaining, paid)
-				}
-			}
-		}
-		switch {
-		case err != nil:
-			v.issue("evaluate pooled rollover", err)
-		case prevLeft.Amount > 0:
-			amount, err := currency.ConvertBetween(prevLeft.Amount, prevLeft.Currency, in.Base, in.Rates)
-			if err != nil {
-				v.issue("convert pooled rollover", err)
-			} else {
-				v.PooledRollover = amount
-			}
-		}
+		v.evaluatePooledRollover(in)
 	}
 	v.Boost = eval.PeriodBoosts[PeriodKeyWithWeekStart(b.Period, p.Anchor, p.PayCycleAnchor, p.WeekStart)]
 	if v.Boost != 0 && !in.Carries(b) {
@@ -468,6 +423,80 @@ func (v *ViewBudget) effectiveBudget(in ViewInput) domain.Budget {
 	// Preserve the effective cap even when current-period evaluation subsequently fails.
 	v.Status.Limit = eval.Limit
 	return eval
+}
+
+// evaluatePooledRollover sums positive funded leftovers from every period of v.Budget that ended
+// within the calendar month preceding in.Period.Anchor, so each ended period counts once in the
+// month immediately following it (never re-counting quarterly/yearly leftovers or a current-month week).
+func (v *ViewBudget) evaluatePooledRollover(in ViewInput) {
+	b, p := v.Budget, in.Period
+	monthStart := dateutil.MonthStart(dateutil.DayStart(p.Anchor))
+	prevMonthStart := dateutil.AddMonths(monthStart, -1)
+	totalLeft := money.Zero(b.Limit.Currency)
+	start, end := PeriodRangeAnchored(b.Period, prevMonthStart, p.WeekStart, p.PayCycleAnchor)
+	for !end.After(monthStart) {
+		if !end.After(start) {
+			break
+		}
+		if end.After(prevMonthStart) {
+			left, err := v.pooledPeriodLeftover(in, start, end)
+			if err != nil {
+				v.issue("evaluate pooled rollover", err)
+				return
+			}
+			if left.Amount > 0 {
+				if totalLeft, err = totalLeft.Add(left); err != nil {
+					v.issue("evaluate pooled rollover", err)
+					return
+				}
+			}
+		}
+		start, end = PeriodRangeAnchored(b.Period, end, p.WeekStart, p.PayCycleAnchor)
+	}
+	if totalLeft.Amount > 0 {
+		amount, err := currency.ConvertBetween(totalLeft.Amount, totalLeft.Currency, in.Base, in.Rates)
+		if err != nil {
+			v.issue("convert pooled rollover", err)
+		} else {
+			v.PooledRollover = amount
+		}
+	}
+}
+
+func (v *ViewBudget) pooledPeriodLeftover(in ViewInput, start, end time.Time) (money.Money, error) {
+	b := v.Budget
+	prevWin, err := ActivePeriod(b, start, end)
+	if err != nil || !prevWin.Active {
+		return money.Zero(b.Limit.Currency), err
+	}
+	previous := b
+	previous.Limit = prevWin.Base
+	// Only funded adjustments (moved from another budget) carry forward as pooled leftover.
+	// Positive unfunded top-ups ("from nowhere", recorded in PeriodTopups) do not create next month's income.
+	boost := previous.PeriodBoost(start)
+	if topup := previous.PeriodTopups[start.Format(time.DateOnly)]; topup > 0 {
+		if boost, err = money.Sub(boost, topup); err != nil {
+			return money.Money{}, err
+		}
+	}
+	if previous.Limit, err = previous.Limit.Add(money.New(boost, previous.Limit.Currency)); err != nil {
+		return money.Money{}, err
+	}
+	prevTxns := in.periodTxns(start, end)
+	if prevWin.ActiveStart.After(start) {
+		prevTxns = transactionsInPeriod(prevTxns, prevWin.ActiveStart, end)
+	}
+	prev, err := evaluateWith(previous, NettedLedger(prevTxns), prevWin.ActiveStart, end, in.Rates, DefaultNearThreshold, func(id string) bool { return previous.TracksCategory(id) || v.Covers[id] })
+	if err != nil {
+		return money.Money{}, err
+	}
+	commitBudget := b
+	commitBudget.CategoryIDs = ScopeOf(b, v.Covers).CategoryIDs
+	paid, err := PaidByTransferWithAccounts(commitBudget, in.Recurring, prevTxns, in.Accounts, prevWin.ActiveStart, end, prev.Remaining.Currency, in.Rates)
+	if err != nil {
+		return money.Money{}, err
+	}
+	return PeriodLeft(prev.Remaining, paid)
 }
 
 func (v *ViewBudget) previousPeriod(in ViewInput) {
