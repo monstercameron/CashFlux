@@ -1,7 +1,8 @@
 # Contributing to CashFlux
 
 Thanks for being here! CashFlux is a **pure-Go, local-first budgeting suite that runs in the browser
-via WebAssembly**, built on [GoWebComponents](https://github.com/monstercameron/GoWebComponents).
+via WebAssembly**, built on [GoWebFrameWerks](https://github.com/monstercameron/GoWebFrameWerks) and
+[GoWebFrameWidgets](https://github.com/monstercameron/GoWebFrameWidgets).
 Contributions of all sizes are welcome — bug reports, docs, tests, and code.
 
 By participating you agree to the [Code of Conduct](./CODE_OF_CONDUCT.md).
@@ -23,38 +24,43 @@ By participating you agree to the [Code of Conduct](./CODE_OF_CONDUCT.md).
 
 ## Project shape (read this first)
 
-The golden rule: **business logic is platform-independent and table-tested; the WASM/UI layer is a thin
-shell over it.**
+The golden rule: **all business logic lives in pure packages and `internal/kernel`, and pages in
+`internal/webui` only draw what the kernel returns and send it commands.** See
+[`docs/adr/0001-kernel.md`](./docs/adr/0001-kernel.md) and
+[`docs/port/DESIGN_LANGUAGE.md`](./docs/port/DESIGN_LANGUAGE.md).
 
 ```
-internal/<domain>     pure Go logic — money, currency, ledger, budgeting, goals, payoff,
-                      allocate, forecast, formula, rules, reports, …  (NO syscall/js, unit-tested)
-internal/store        in-tab SQLite persistence
-internal/appstate     the single validated read/write seam
-internal/screens|ui|app|uistate   the WASM/UI shell (build-tagged js,wasm)
+internal/<domain>         pure Go logic — money, currency, ledger, budgeting, goals, payoff,
+                          allocate, forecast, formula, rules, … (NO syscall/js, unit-tested)
+internal/store            in-tab SQLite persistence
+internal/kernel/<area>    typed area APIs, consistent reads, reactions, invariants, and undo
+internal/webui/pages/*    GoWebFrameWerks + GoWebFrameWidgets pages (tested natively via webuitest)
+cmd/cashflux-web          browser WebAssembly entry point
 ```
 
-**Good first issues** usually live in the pure logic packages — no browser needed, just `go test`.
+**Good first issues** usually live in the pure logic packages or `internal/kernel/<area>` — no
+browser needed, just `go test`.
 
 ## Dev setup
 
-Requires **Go 1.26+**.
+Requires **Go 1.28rc1+** (see `go.mod`).
 
 ```sh
-# Live-reload dev server:
-./.tools/gwc.exe dev -app ./main.go -root .
+# Build cmd/cashflux-web and serve the sample household at http://localhost:8090:
+go run ./tools/webpreview
 
-# Build the wasm bundle:
-GOOS=js GOARCH=wasm go build -o ./web/bin/main.wasm .
+# Build the WebAssembly app directly:
+GOOS=js GOARCH=wasm go build -o ./bin/app.wasm ./cmd/cashflux-web
 
-# Run the pure-logic tests on native Go:
-go test ./...
+# Run tests for a kernel area and its page on native Go (pass ./... for the full native suite):
+go test -p 2 ./internal/kernel/events ./internal/webui/pages/events
 
-# Format + vet before committing:
-gofmt -l -w . && go vet ./...
+# Run the kernel quality gates (format, imports, source rules, API listing, vet, tests & coverage):
+go run ./tools/kernelgate -quick
 ```
 
-(Optional) regenerate README screenshots with the dev server running: `node e2e/readme_shots.mjs`.
+See [`TESTING.md`](./TESTING.md) for wasm-tagged tests (`tools/wasm-test.sh` / `tools/wasm-test.ps1`)
+and browser screenshot checks (`go run ./tools/webpreview -shots`).
 
 ## Pull request guidelines
 
@@ -71,8 +77,8 @@ The full engineering bar lives in [`CLAUDE.md`](./CLAUDE.md). The short version:
 7. **`log/slog` only** (via the project `logging` package) — no `fmt.Println` debugging.
 8. **No `syscall/js` in logic packages** — keep them native-testable.
 
-Make sure `go build` (with `GOOS=js GOARCH=wasm`) and `go test ./...` pass before you push. Keep PRs
-focused; if a change grows, split it.
+Make sure `GOOS=js GOARCH=wasm go build -o ./bin/app.wasm ./cmd/cashflux-web` and
+`go run ./tools/kernelgate -quick` pass before you push. Keep PRs focused; if a change grows, split it.
 
 ## Reporting security issues
 
