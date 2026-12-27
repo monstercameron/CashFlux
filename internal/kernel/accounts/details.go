@@ -143,10 +143,19 @@ func readDetailsBooks(r kernel.Reader, now, today time.Time, account domain.Acco
 	if b.holdings, err = readHoldings(r, b.today); err != nil {
 		return nil, nil, err
 	}
+	count := 0
+	for i := range b.transactions {
+		if b.transactions[i].AccountID == account.ID {
+			count++
+		}
+	}
 	var own []domain.Transaction
-	for _, t := range b.transactions {
-		if t.AccountID == account.ID {
-			own = append(own, t)
+	if count > 0 {
+		own = make([]domain.Transaction, 0, count)
+		for i := range b.transactions {
+			if b.transactions[i].AccountID == account.ID {
+				own = append(own, b.transactions[i])
+			}
 		}
 	}
 	if bal, err := ledger.BalanceThrough(account, own, b.today); err == nil {
@@ -173,7 +182,19 @@ func readDetailsBooks(r kernel.Reader, now, today time.Time, account domain.Acco
 		}
 	}
 	if !account.Archived && transfer.CanSend(account) {
-		if b.dues, err = dues.Read(r, now); err != nil {
+		accounts, err := kernel.List(r, kernel.Accounts)
+		if err != nil {
+			return nil, nil, err
+		}
+		items, err := kernelread.Recurring(r)
+		if err != nil {
+			return nil, nil, err
+		}
+		debts, err := kernelread.ReadDebtsShared(r, now, accounts, b.transactions, items)
+		if err != nil {
+			return nil, nil, err
+		}
+		if b.dues, err = dues.ReadFromDebts(r, now, debts); err != nil {
 			return nil, nil, err
 		}
 	}

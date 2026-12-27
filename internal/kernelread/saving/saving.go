@@ -18,6 +18,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -72,6 +73,24 @@ func Read(r kernel.Reader, now time.Time) (Book, error) {
 	if err != nil {
 		return Book{}, err
 	}
+	return readFrom(r, list)
+}
+
+// ReadShared is Read for a caller that loaded accounts, transactions and items already.
+func ReadShared(r kernel.Reader, now time.Time, accounts []domain.Account, transactions []domain.Transaction, items []domain.Recurring) (Book, error) {
+	debts, err := kernelread.ReadDebtsShared(r, now, accounts, transactions, items)
+	if err != nil {
+		return Book{}, err
+	}
+	list, err := dues.ReadFromDebts(r, now, debts)
+	if err != nil {
+		return Book{}, err
+	}
+	return readFrom(r, list)
+}
+
+func readFrom(r kernel.Reader, list dues.Book) (Book, error) {
+	var err error
 	b := Book{Book: list, free: map[string]Account{}}
 	if b.All, err = kernel.List(r, kernel.Goals); err != nil {
 		return b, err

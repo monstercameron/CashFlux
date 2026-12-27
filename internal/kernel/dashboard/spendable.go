@@ -196,7 +196,7 @@ func (f *facts) daily() (*saving.Daily, error) {
 // savings reads what is saved for and what is due, once.
 func (f *facts) savings() (*saving.Book, error) {
 	if f.saved == nil {
-		book, err := saving.Read(f.r, f.now)
+		book, err := saving.ReadShared(f.r, f.now, f.household, f.all, f.recurring)
 		if err != nil {
 			return nil, err
 		}

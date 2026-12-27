@@ -1,3 +1,7 @@
+## 2026-12-26 — Round 6 Pass C: debts read once
+
+`accounts.details` and Home each read the debts of the household twice, once for themselves and once for what is due. `dues.ReadFromDebts` and `saving.ReadShared` take what was read already. Parity tests compare both ways on the same records.
+
 ## 2026-12-26 — Round 6 Pass C: a green CI and browser gate
 
 - CI on `main` had failed since the v2 merge, also on the Wave 3 and 3B commits that were reported as green: only the local gates had been looked at. The last failure was gosec, on three subtractions that are exact by construction. They carry the reason now.
