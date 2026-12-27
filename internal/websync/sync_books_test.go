@@ -252,9 +252,18 @@ func (b *books) read(ds store.Dataset) {
 	for _, x := range ds.Documents {
 		name("documents", x.ID, x.Filename)
 	}
+	for _, x := range ds.TxnLinks { // to a person it is a part of its payment
+		name("txnlinks", x.ID, slices.Collect(maps.Keys(b.names[recordRef{"transactions", x.Primary()}]))...)
+	}
 	for _, e := range ds.AuditEntries {
 		if was, ok := b.seen[e.ID]; !ok || was.Dropped && !e.Dropped {
 			b.seen[e.ID] = e
+		}
+		for _, c := range e.Changes { // a link that somebody made and removed between two syncs
+			var link domain.TxnLink
+			if c.Table == "txnlinks" && json.Unmarshal(c.Record, &link) == nil {
+				name(c.Table, c.ID, slices.Collect(maps.Keys(b.names[recordRef{"transactions", link.Primary()}]))...)
+			}
 		}
 	}
 }
@@ -338,6 +347,32 @@ func (b *books) contradictions(ds store.Dataset) map[string]bool {
 			out["budget without its category: "+x.ID] = true
 		}
 	}
+	people, events, tied := map[string]bool{"": true, domain.GroupOwnerID: true}, map[string]bool{"": true}, map[string][]string{}
+	for _, x := range ds.Members {
+		people[x.ID] = true
+	}
+	for _, x := range ds.Events {
+		events[x.ID] = true
+	}
+	for _, x := range ds.Goals {
+		tied["goal "+x.ID] = []string{x.OwnerID}
+	}
+	for _, x := range ds.Tasks {
+		tied["task "+x.ID] = []string{x.MemberID}
+	}
+	for _, x := range ds.Transactions {
+		tied["payment "+x.ID] = append([]string{x.MemberID}, x.MemberIDs...)
+	}
+	for what, ids := range tied {
+		if slices.ContainsFunc(ids, func(id string) bool { return !people[id] }) {
+			out["of somebody who is gone: "+what] = true
+		}
+	}
+	for _, x := range ds.TxnLinks {
+		if _, ok := txs[x.Primary()]; !events[x.EventID] || !ok {
+			out["link that leads nowhere: "+x.ID] = true
+		}
+	}
 	paid := map[string]json.RawMessage{}
 	if raw := ds.KV[bills.PaidKey]; raw != "" {
 		if err := json.Unmarshal([]byte(raw), &paid); err != nil {
@@ -411,6 +446,9 @@ func (b *books) repaired(e auditlog.Entry) bookEffect {
 	out := effectOfReceipt(b.t, r)
 	for _, c := range e.Changes {
 		if !strings.HasPrefix(c.ID, "loan-interest-") {
+			if c.Removed() { // it keeps all of the record in place of its parts
+				out.steps = append(out.steps, fieldSteps(b.t, c.Table, c.ID, c.Record, nil)...)
+			}
 			for _, f := range c.Fields {
 				out.steps = append(out.steps, fieldStep{recordRef{c.Table, c.ID}, f.Key, tightJSON(b.t, f.Before), tightJSON(b.t, f.After)})
 			}
@@ -806,6 +844,11 @@ func (b *books) told(what, when string, must, may []auditlog.Entry, lines []sett
 	}
 	if i := pair(len(must), len(lines), func(i, j int) bool { return b.calls(lines[j], must[i]) }); i >= 0 {
 		b.fail("loss that is not named", "%s, %s: %s (%s); gone %s, named %s", when, what, must[i].Command, must[i].ID, formatAuditCmds(must), formatDroppedList(lines))
+	}
+	for _, l := range lines {
+		if l.Name == "" && slices.Contains([]string{"added", "updated", "deleted", "undone", "redone", "bulk"}, l.Kind) {
+			b.fail("change without a name", "%s, %s: %s; gone %s, named %s", when, what, l.Kind, formatAuditCmds(may), formatDroppedList(lines))
+		}
 	}
 	named := slices.DeleteFunc(slices.Clone(lines), func(l settings.DroppedChange) bool { return l.Name == "" })
 	if i := pair(len(named), len(may), func(i, j int) bool { return b.calls(named[i], may[j]) }); i >= 0 {

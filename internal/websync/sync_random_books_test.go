@@ -107,6 +107,11 @@ func seedBooksHousehold(t *testing.T, isNew bool) []byte {
 		ds.Categories = append(ds.Categories, domain.Category{ID: id, Name: "More " + id, Kind: domain.KindExpense})
 		ds.Transactions[40+i].CategoryID = id
 	}
+	ds.Members = []domain.Member{{ID: "owner", Name: "Owner", Role: domain.RoleOwner, IsDefault: true}}
+	for i := range 4 {
+		ds.Members = append(ds.Members, domain.Member{ID: booksPerson(i), Name: fmt.Sprintf("Person %d", i), Order: i + 1})
+	}
+	ds.Events = append(ds.Events, domain.Event{ID: "event-trip", Name: "Trip", Start: reviewDay(5), CreatedAt: reviewDay(6)})
 	if isNew {
 		delete(ds.KV, bills.PaidKey)
 	}
@@ -695,6 +700,7 @@ var booksWork = []booksStep{
 	booksUndo, booksUndo, booksUndoAndBack, booksChangeBill, booksAdd, booksRemoveAccount,
 	booksSameMove, booksSameMove, booksSameMove, booksSamePay, booksSamePay, booksSameTag, booksSameTag,
 	booksEmptyAccount, booksEmptyAccount,
+	booksRemovePerson, booksForPerson, booksForPerson, booksRemoveEvent, booksToEvent,
 }
 
 func booksEdit(amount bool) booksStep {
@@ -836,6 +842,54 @@ func booksCloseMonth(_ *booksRun, ctx context.Context, d *reviewDevice, _ string
 		_, err = d.host.Budgets.MoveLeftover(ctx, budgets.MoveLeftover{Month: l.Month, Amount: l.Amount})
 	}
 	return "close the month", err
+}
+
+func booksPerson(i int) string { return fmt.Sprintf("person-%d", i) }
+
+// booksRemovePerson removes somebody. What is theirs goes to another person or to the household.
+func booksRemovePerson(r *booksRun, ctx context.Context, d *reviewDevice, _ string) (string, error) {
+	who, heir := booksPerson(r.rng.IntN(4)), booksPerson(r.rng.IntN(4))
+	if heir == who {
+		heir = ""
+	}
+	_, err := d.host.Household.RemovePerson(ctx, who, heir)
+	return "remove " + who + " to " + heir, err
+}
+
+// booksForPerson adds something that names a person: a goal, a payment or a to-do.
+func booksForPerson(r *booksRun, ctx context.Context, d *reviewDevice, id string) (string, error) {
+	who, kind := booksPerson(r.rng.IntN(4)), r.rng.IntN(3)
+	_, err := d.host.Kernel.Do(ctx, kernel.Command{Name: "test.forPerson", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		if _, err := kernel.Require(tx, kernel.Members, who); err != nil {
+			return err
+		}
+		switch kind {
+		case 0:
+			goal := namedGoal("own" + id)
+			goal.OwnerID, goal.Scope = who, domain.ScopeIndividual
+			return kernel.Put(tx, kernel.Goals, goal)
+		case 1:
+			payment := namedPayment("own" + id)
+			payment.MemberIDs = []string{who}
+			return kernel.Put(tx, kernel.Transactions, payment)
+		}
+		task := namedTask("own" + id)
+		task.MemberID = who
+		return kernel.Put(tx, kernel.Tasks, task)
+	}})
+	return "add something for " + who, err
+}
+
+func booksRemoveEvent(_ *booksRun, ctx context.Context, d *reviewDevice, _ string) (string, error) {
+	_, err := d.host.Events.Remove(ctx, "event-trip")
+	return "remove the event", err
+}
+
+// booksToEvent puts a payment into the event or takes it out.
+func booksToEvent(r *booksRun, ctx context.Context, d *reviewDevice, _ string) (string, error) {
+	in := r.rng.IntN(3) > 0
+	_, err := d.host.Events.SetTagged(ctx, "event-trip", r.payment(), in)
+	return fmt.Sprintf("payment in the event %v", in), err
 }
 
 func booksMerge(r *booksRun, ctx context.Context, d *reviewDevice, _ string) (string, error) {
