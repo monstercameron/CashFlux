@@ -261,7 +261,7 @@ func (s service) Release(ctx context.Context, id string, stamp kernel.Stamp, day
 		switch {
 		case !view.Valid:
 			problems.Add("", ProblemUnavailable, b.Name)
-		case b.IsSaving() || !left.IsPositive() || !dateutil.DayStart(in.now).Before(view.End):
+		case b.IsSaving() || b.TrackingOnly || !left.IsPositive() || !dateutil.DayStart(in.now).Before(view.End):
 			problems.Add("", ProblemNothingLeft)
 		}
 		if err := problems.Err(); err != nil {

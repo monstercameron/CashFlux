@@ -72,7 +72,7 @@ func (s service) Why(ctx context.Context, id string, day time.Time) (Why, error)
 				releaseLeft = left
 			}
 		}
-		out.CanRelease = s.k.Allows(kernel.EditRecords) && !line.Saving && releaseLeft.IsPositive() && dateutil.DayStart(in.now).Before(view.End)
+		out.CanRelease = s.k.Allows(kernel.EditRecords) && !line.Saving && !b.TrackingOnly && releaseLeft.IsPositive() && dateutil.DayStart(in.now).Before(view.End)
 		return out, p.around(r, b, &out)
 	})
 }

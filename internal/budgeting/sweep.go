@@ -88,7 +88,7 @@ func (c SweepConfig) eligibleForSweep(b domain.Budget, householdMethod Methodolo
 	if b.Methodology != "" && Methodology(b.Methodology).Valid() {
 		method = Methodology(b.Methodology)
 	}
-	return c.Participates(budgetID) && !c.alreadySwept(budgetID) && !b.IsSaving() && !b.Rollover && b.Period == domain.PeriodMonthly && method != MethodEnvelope
+	return c.Participates(budgetID) && !c.alreadySwept(budgetID) && !b.IsSaving() && !b.TrackingOnly && !b.Rollover && b.Period == domain.PeriodMonthly && method != MethodEnvelope
 }
 
 // HasLeftover reports whether the plan has anything worth sweeping.

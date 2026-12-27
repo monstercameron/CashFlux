@@ -392,7 +392,7 @@ func (v *ViewBudget) effectiveBudget(in ViewInput) domain.Budget {
 		eval.Limit = chain.Current.EffectiveCap
 		v.Carry, v.HasCarry = chain.Current.CarryIn, len(chain.Prior) > 0
 		v.CarryDelta = v.Carry.Amount
-	} else if in.PoolRollover {
+	} else if in.PoolRollover && !b.IsSaving() && !b.TrackingOnly {
 		start, end := PreviousPeriodRangeAnchored(b.Period, p.Anchor, p.WeekStart, p.PayCycleAnchor)
 		previous := b
 		previousBase, err := BudgetBaseAt(b, start)

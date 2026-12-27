@@ -63,7 +63,7 @@ func (s service) Closing(ctx context.Context, day time.Time, memberID string) (C
 		for _, v := range p.views {
 			budgets = append(budgets, v.Budget)
 			switch {
-			case v.Budget.IsSaving():
+			case v.Budget.IsSaving() || v.Budget.TrackingOnly:
 			case !v.Valid:
 				unknown = append(unknown, p.unratedIn(v)...)
 			default:

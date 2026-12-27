@@ -275,3 +275,70 @@ func TestLeftoverRecordsGoalContribution(t *testing.T) {
 		}
 	}
 }
+
+// Report R7-squad-2-3: A savings budget that was not reached must never become
+// extra leftover income, and tracking-only budgets must be excluded from pooled
+// leftover, sweep, closing, and openPast too.
+func TestSavingAndTrackingOnlyBudgetsExcludedFromPooledLeftover(t *testing.T) {
+	f := kerneltest.New(t)
+	f.Clock.Set(time.Date(2026, time.December, 27, 12, 0, 0, 0, time.UTC))
+	api := budgets.New(f.Kernel)
+	kerneltest.Seed(t, f, kernel.Categories,
+		domain.Category{ID: "rent", Name: "Rent", Kind: domain.KindExpense},
+		domain.Category{ID: "food", Name: "Food", Kind: domain.KindExpense},
+		domain.Category{ID: "fun", Name: "Fun", Kind: domain.KindExpense},
+		domain.Category{ID: "save-cat", Name: "Emergency", Kind: domain.KindExpense},
+		domain.Category{ID: "gym", Name: "Gym", Kind: domain.KindExpense},
+	)
+	kerneltest.Seed(t, f, kernel.Accounts,
+		domain.Account{ID: "chk", Name: "Checking", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD", OwnerID: budgets.Shared},
+		domain.Account{ID: "sav", Name: "Savings", Type: domain.TypeSavings, Class: domain.ClassAsset, Currency: "USD", OwnerID: budgets.Shared, OpeningBalance: usd(500000), MonthlySavings: usd(30000)},
+	)
+	kerneltest.Seed(t, f, kernel.Budgets,
+		domain.Budget{ID: "b-rent", Name: "Rent", CategoryID: "rent", OwnerID: budgets.Shared, Scope: domain.ScopeShared, Period: domain.PeriodMonthly, Limit: usd(120000)},
+		domain.Budget{ID: "b-food", Name: "Food", CategoryID: "food", OwnerID: budgets.Shared, Scope: domain.ScopeShared, Period: domain.PeriodMonthly, Limit: usd(60000)},
+		domain.Budget{ID: "b-fun", Name: "Fun", CategoryID: "fun", OwnerID: budgets.Shared, Scope: domain.ScopeShared, Period: domain.PeriodMonthly, Limit: usd(10000)},
+		domain.Budget{ID: "b-save", Name: "Emergency savings", CategoryID: "save-cat", OwnerID: budgets.Shared, Scope: domain.ScopeShared, Period: domain.PeriodMonthly, Direction: domain.DirectionSave, Limit: usd(20000)},
+		domain.Budget{ID: "b-gym", Name: "Watch gym", CategoryID: "gym", OwnerID: budgets.Shared, Scope: domain.ScopeShared, Period: domain.PeriodMonthly, TrackingOnly: true, Limit: usd(20000)},
+	)
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{ID: "t-rent", AccountID: "chk", CategoryID: "rent", Date: time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC), Amount: usd(-120000)},
+		domain.Transaction{ID: "t-food", AccountID: "chk", CategoryID: "food", Date: time.Date(2026, time.November, 10, 0, 0, 0, 0, time.UTC), Amount: usd(-50000)},
+		domain.Transaction{ID: "t-fun", AccountID: "chk", CategoryID: "fun", Date: time.Date(2026, time.November, 12, 0, 0, 0, 0, time.UTC), Amount: usd(-13000)},
+		domain.Transaction{ID: "t-gym", AccountID: "chk", CategoryID: "gym", Date: time.Date(2026, time.November, 15, 0, 0, 0, 0, time.UTC), Amount: usd(-5000)},
+	)
+	savePrefs(t, f, `{"budgetIncomeMode":"fixed","monthlyIncomeMinor":300000,"budgetRolloverLeftover":true}`)
+
+	dec := budgets.View{From: time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC), To: time.Date(2026, time.December, 31, 0, 0, 0, 0, time.UTC)}
+	p := page(t, api, dec)
+	cl, err := api.Closing(t.Context(), time.Date(2026, time.November, 15, 0, 0, 0, 0, time.UTC), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cl.Left.Amount != usd(10000) {
+		t.Fatalf("November Closing Left = %v, want $100", cl.Left.Amount)
+	}
+	if p.CarriedIn.Amount != cl.Left.Amount {
+		t.Errorf("December CarriedIn = %v, want %v (must match Closing Left and exclude savings budget)", p.CarriedIn.Amount, cl.Left.Amount)
+	}
+	// 3,000 + 100 = 1,900 budgets + 500 savings + 700 to plan.
+	if p.Unassigned == nil || *p.Unassigned != usd(70000) {
+		t.Errorf("December Unassigned = %v, want $700", p.Unassigned)
+	}
+
+	// An unrated tracking-only budget must not taint Closing, CarriedIn, or Sweep.
+	kerneltest.Seed(t, f, kernel.Budgets,
+		domain.Budget{ID: "b-gym-pln", Name: "Watch gym PLN", CategoryID: "gym", OwnerID: budgets.Shared, Scope: domain.ScopeShared, Period: domain.PeriodMonthly, TrackingOnly: true, Limit: money.New(20000, "PLN")},
+	)
+	p2 := page(t, api, dec)
+	if !p2.CarriedIn.Complete() || p2.CarriedIn.Amount != usd(10000) {
+		t.Errorf("unrated tracking-only tainted CarriedIn = %+v, want complete $100", p2.CarriedIn)
+	}
+	cl2, err := api.Closing(t.Context(), time.Date(2026, time.November, 15, 0, 0, 0, 0, time.UTC), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cl2.Left.Complete() || cl2.Left.Amount != usd(10000) {
+		t.Errorf("unrated tracking-only tainted Closing = %+v, want complete $100", cl2.Left)
+	}
+}

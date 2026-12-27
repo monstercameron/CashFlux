@@ -202,7 +202,7 @@ func join(a, b kernel.Total) (kernel.Total, error) {
 func (p picture) openPast(r kernel.Reader, page *Page, unknown []string) error {
 	var left []money.Money
 	for _, v := range p.views {
-		if v.Budget.IsSaving() || !v.Valid {
+		if v.Budget.IsSaving() || v.Budget.TrackingOnly || !v.Valid {
 			continue
 		}
 		for ; !v.End.After(p.to); v = p.after(v) {

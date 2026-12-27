@@ -120,11 +120,16 @@ def savedMonthly (items : List BudgetItem) (accountsMonthly : List Int) : Int :=
   items.foldl (fun acc b =>
     if b.isSaving && !b.trackingOnly && b.valid then acc + b.monthlyBase else acc) 0
 
-/-- Pooled rollover carry-in total (`totals.go:savings`), preserving missing-rate status from
-any budget whose prior-period pooled rollover could not be evaluated or converted. -/
+/-- Pooled rollover carry-in from one budget: saving and tracking-only budgets never carry in. -/
+def BudgetItem.carriesIn (b : BudgetItem) : Int :=
+  if !b.isSaving && !b.trackingOnly then b.pooledRollover else 0
+
+/-- Pooled rollover carry-in total (`totals.go:savings`), excluding saving and tracking-only
+budgets and preserving missing-rate status from any spending budget whose prior-period pooled
+rollover could not be evaluated or converted. -/
 def carriedInTotal (items : List BudgetItem) : Total :=
-  ⟨items.foldl (fun acc b => acc + b.pooledRollover) 0,
-   items.any BudgetItem.pooledRolloverMissing⟩
+  ⟨items.foldl (fun acc b => acc + b.carriesIn) 0,
+   items.any (fun b => !b.isSaving && !b.trackingOnly && b.pooledRolloverMissing)⟩
 
 private theorem foldl_add_shift {α : Type} (l : List α) (f : α → Int) (init : Int) :
     l.foldl (fun acc x => acc + f x) init = init + l.foldl (fun acc x => acc + f x) 0 := by
@@ -190,14 +195,25 @@ theorem partition_isolation (b : BudgetItem) (rest : List BudgetItem) (accounts 
     · unfold savedMonthly
       simp only [List.foldl_cons, ht, Bool.not_true, Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
 
-/-- **Carried-in missing rate propagates.** If any budget's pooled rollover failed due to a
-missing exchange rate, `carriedInTotal` is incomplete, which forces `unassigned` to `none`. -/
+/-- **Saving and tracking-only budgets never contribute to pooled carry-in.** -/
+theorem carriedIn_saving_and_tracking_isolated (b : BudgetItem) (rest : List BudgetItem)
+    (h : b.isSaving = true ∨ b.trackingOnly = true) :
+    carriedInTotal (b :: rest) = carriedInTotal rest := by
+  unfold carriedInTotal BudgetItem.carriesIn
+  rcases h with hs | ht
+  · simp [hs]
+  · simp [ht]
+
+/-- **Carried-in missing rate propagates.** If any non-saving, non-tracking budget's pooled
+rollover failed due to a missing exchange rate, `carriedInTotal` is incomplete, which forces
+`unassigned` to `none`. -/
 theorem carriedIn_missing_propagates (items : List BudgetItem) (b : BudgetItem)
-    (hmem : b ∈ items) (hmiss : b.pooledRolloverMissing = true) :
+    (hmem : b ∈ items) (hspend : b.isSaving = false) (htrk : b.trackingOnly = false)
+    (hmiss : b.pooledRolloverMissing = true) :
     (carriedInTotal items).missing = true := by
   unfold carriedInTotal
   simp only [List.any_eq_true]
-  exact ⟨b, hmem, hmiss⟩
+  exact ⟨b, hmem, by simp [hspend, htrk, hmiss]⟩
 
 /-! ### Scaling a monthly plan across calendar segments (`ScaleMonthlyIncome` and `WindowPlan`) -/
 
