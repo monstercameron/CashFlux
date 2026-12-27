@@ -63,7 +63,7 @@ type Use struct {
 // SeenBy reports whether a member may see the record. Without a member everything is seen.
 func (u Use) SeenBy(memberID string) bool {
 	if u.hasAccount {
-		return ShownAccount(u.account, memberID)
+		return u.account.InViewOf(memberID)
 	}
 	return Shown(u.OwnerID, memberID)
 }
@@ -71,12 +71,6 @@ func (u Use) SeenBy(memberID string) bool {
 // Shown reports whether a member may see what belongs to an owner.
 func Shown(ownerID, memberID string) bool {
 	return domain.InViewOf(ownerID, memberID)
-}
-
-// ShownAccount reports whether a member may see an account or a file attached to it. An account
-// without an owner counts as the household's, as with other records.
-func ShownAccount(a domain.Account, memberID string) bool {
-	return a.OwnerID == "" || a.InViewOf(memberID)
 }
 
 // NameOf returns what a transaction is called.

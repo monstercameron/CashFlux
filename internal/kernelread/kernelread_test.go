@@ -32,7 +32,7 @@ func seeded(t *testing.T) *kerneltest.Fixture {
 	f.Store.Write(t, "settings", "app", settings.Settings{BaseCurrency: "EUR", FXRates: currency.Quotes(map[string]float64{"USD": 0.5}), FreshnessOverrides: map[string]int{"checking": 3}})
 	f.Store.Write(t, "settingskv", kernelread.PreferencesKey, `{"weekStart":"monday","payCycleAnchor":"2026-03-06"}`)
 	kerneltest.Seed(t, f, kernel.Budgets, domain.Budget{ID: "food", Name: "Food", CategoryID: "food", Period: domain.PeriodWeekly, Limit: money.New(1000, "EUR")})
-	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "euro", Name: "Euro", Currency: "EUR"}, domain.Account{ID: "dollar", Name: "Dollar", Currency: "USD"})
+	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "euro", OwnerID: "bob", Name: "Euro", Currency: "EUR"}, domain.Account{ID: "dollar", OwnerID: "bob", Name: "Dollar", Currency: "USD"})
 	kerneltest.Seed(t, f, kernel.Transactions,
 		domain.Transaction{ID: "sunday", AccountID: "euro", CategoryID: "food", Date: day(15), Amount: money.New(-900, "EUR")},
 		domain.Transaction{ID: "tuesday", AccountID: "dollar", CategoryID: "food", Date: day(17), Amount: money.New(-800, "USD")},

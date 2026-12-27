@@ -190,7 +190,7 @@ func (b *book) onTarget(tx *kernel.Tx, target Target, transaction func(*domain.T
 		if err != nil {
 			return err
 		}
-		if ok && !fileuse.ShownAccount(of, b.memberID) {
+		if ok && !of.InViewOf(b.memberID) {
 			return hidden
 		}
 		transaction(&t)
@@ -200,7 +200,7 @@ func (b *book) onTarget(tx *kernel.Tx, target Target, transaction func(*domain.T
 		if err != nil {
 			return err
 		}
-		if !fileuse.ShownAccount(a, b.memberID) {
+		if !a.InViewOf(b.memberID) {
 			return hidden
 		}
 		account(&a)

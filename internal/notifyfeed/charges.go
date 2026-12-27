@@ -133,7 +133,7 @@ func (f *finder) lowBalances() {
 			severity, title, body = notify.SeverityCritical, "notify.overdrawnTitle", say("notify.overdrawnBody")
 		}
 		f.add(notify.Candidate{
-			RuleID: notify.RuleLowBalance, Severity: severity, MemberID: owner(a.OwnerID), Amount: &balance,
+			RuleID: notify.RuleLowBalance, Severity: severity, MemberID: a.SoloOwner(), Amount: &balance,
 			Occurrence: "lowbal:" + a.ID + "@" + notify.WeekKey(f.Now), Subject: a.ID,
 			Title: say(title, a.Name), Body: body,
 			Reason: notify.Reason{

@@ -221,7 +221,7 @@ func (f *finder) staleBalances() {
 		}
 		f.add(notify.Candidate{
 			RuleID: notify.RuleStale, Severity: notify.SeverityWarning,
-			Occurrence: a.ID + "@" + notify.WeekKey(f.Now), Subject: a.ID, MemberID: owner(a.OwnerID),
+			Occurrence: a.ID + "@" + notify.WeekKey(f.Now), Subject: a.ID, MemberID: a.SoloOwner(),
 			Title: say("notify.oldBalanceTitle", a.Name), Body: body,
 			Reason: notify.Reason{
 				Trigger: say("why.stale"), Observed: observed,
@@ -231,7 +231,7 @@ func (f *finder) staleBalances() {
 	}
 }
 
-// owner returns the member an account or a budget belongs to, or "" for one that is everyone's.
+// owner returns the member a budget belongs to, or "" for one that is everyone's.
 func owner(id string) string {
 	if id == domain.GroupOwnerID {
 		return ""

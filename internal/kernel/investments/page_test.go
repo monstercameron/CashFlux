@@ -272,6 +272,23 @@ func TestScopes(t *testing.T) {
 	}
 }
 
+func TestAnAccountInPartsIsInTheViewOfEverybodyWithAPart(t *testing.T) {
+	f, api := invested(t)
+	kerneltest.Seed(t, f, kernel.Members, domain.Member{ID: "m1", Name: "Ada"}, domain.Member{ID: "m2", Name: "Bo"}, domain.Member{ID: "m3", Name: "Cy"})
+	parts := account("parts", domain.TypeInvestment, usd(1000), on(2026, 1, 1))
+	parts.OwnerID, parts.OwnershipShares = "m1", map[string]int{"m1": 60, "m2": 40}
+	kerneltest.Seed(t, f, kernel.Accounts, parts)
+	for member, want := range map[string]int{"m1": 1, "m2": 1, "m3": 0, investments.Household: 3} {
+		got := page(t, api, investments.View{MemberID: member})
+		if len(got.Accounts) != want {
+			t.Errorf("in the view of %s there are %d accounts, want %d", member, len(got.Accounts), want)
+		}
+		if n := len(got.Scopes.Members); n != 3 {
+			t.Errorf("%d members to choose from, want Ada, Bo and the household: %+v", n, got.Scopes.Members)
+		}
+	}
+}
+
 // held has holdings of every sort. The euro ones say what they are in.
 func held(t testing.TB) (*kerneltest.Fixture, investments.API) {
 	f, api := invested(t)

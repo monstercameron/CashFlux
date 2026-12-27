@@ -29,7 +29,7 @@ func usd(amount int64) money.Money { return money.New(amount, "USD") }
 
 func account(id, currency string, opening int64) domain.Account {
 	return domain.Account{
-		ID: id, Name: id, Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: currency,
+		ID: id, Name: id, OwnerID: "somebody", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: currency,
 		OpeningBalance: money.New(opening, currency), BalanceAsOf: on(3, 17), Institution: "Bank",
 	}
 }

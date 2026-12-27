@@ -313,13 +313,7 @@ func (w whose) account(a domain.Account) bool {
 	if !w.only {
 		return a.InViewOf(w.memberID)
 	}
-	if w.memberID == "" {
-		return true
-	}
-	if len(a.OwnershipShares) > 0 {
-		return a.OwnershipShares[w.memberID] > 0
-	}
-	return a.OwnerID == w.memberID
+	return w.memberID == "" || a.OwnedBy(w.memberID)
 }
 
 func (m *moment) accounts() map[string]domain.Account {

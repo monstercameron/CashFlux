@@ -89,17 +89,8 @@ func (b *books) ownersOf(accountID string) map[string]bool {
 	account := b.account[accountID]
 	owns := make(map[string]bool, len(b.member))
 	for id := range b.member {
-		switch {
-		case len(account.OwnershipShares) > 0:
-			if account.OwnershipShares[id] > 0 {
-				owns[id] = true
-			}
-		case account.IsShared():
+		if account.OwnedBy(id) || len(account.OwnershipShares) == 0 && account.InViewOf(id) {
 			owns[id] = true
-		default:
-			if id == account.OwnerID {
-				owns[id] = true
-			}
 		}
 	}
 	b.owners[accountID] = owns

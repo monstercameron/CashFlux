@@ -9,22 +9,24 @@ func InViewOf(ownerID, memberID string) bool {
 	return memberID == "" || ownerID == memberID || ownerID == "" || ownerID == GroupOwnerID
 }
 
+// OwnedBy reports whether the account is a member's own, or a part of it is. With shares they alone say whose it is.
+func (a Account) OwnedBy(memberID string) bool {
+	if len(a.OwnershipShares) > 0 {
+		return a.OwnershipShares[memberID] > 0
+	}
+	return memberID != "" && a.OwnerID == memberID
+}
+
 // InViewOf reports whether a member's view holds the account: it is theirs, they own a part of it,
-// it is the household's, or it was shared by the member who added it. "none" selects only shared
-// and household accounts.
+// it is the household's (which includes one without an owner), or it was shared by the member who added
+// it. "none" selects only what belongs to more than one person or to nobody.
 func (a Account) InViewOf(memberID string) bool {
-	switch memberID {
-	case "":
+	switch {
+	case memberID == "" || a.OwnerID == "" && len(a.OwnershipShares) == 0:
 		return true
-	case "none":
+	case memberID == "none":
 		return a.IsShared()
 	default:
-		if a.OwnerID == GroupOwnerID || a.Scope == ScopeShared {
-			return true
-		}
-		if len(a.OwnershipShares) > 0 {
-			return a.OwnershipShares[memberID] > 0
-		}
-		return a.OwnerID == memberID
+		return a.OwnerID == GroupOwnerID || a.Scope == ScopeShared || a.OwnedBy(memberID)
 	}
 }

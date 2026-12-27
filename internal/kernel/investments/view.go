@@ -27,18 +27,19 @@ func (v View) check() error {
 	return problems.Err()
 }
 
-// owner returns the member an account belongs to, or Household.
-func owner(account domain.Account) string {
-	if account.OwnerID == "" || account.OwnerID == domain.GroupOwnerID {
-		return Household
+// belongs reports whether an account is in the view of a member, who owns it or a part of it, or of the
+// Household, which has what is shared.
+func belongs(account domain.Account, memberID string) bool {
+	if memberID == Household {
+		return account.InViewOf(Household)
 	}
-	return account.OwnerID
+	return account.OwnedBy(memberID)
 }
 
 // shown returns the active investment accounts of a view, all accounts matching the view's filter
 // (including archived ones, for past sales), and the name of its filter.
 func (b *books) shown(view View) (active, history []domain.Account, name string, err error) {
-	belongs := func(domain.Account) bool { return true }
+	inView := func(domain.Account) bool { return true }
 	switch {
 	case view.AccountID != "":
 		account, ok := b.account(view.AccountID)
@@ -46,14 +47,14 @@ func (b *books) shown(view View) (active, history []domain.Account, name string,
 			return nil, nil, "", notFound(kernel.Accounts, view.AccountID)
 		}
 		name = account.Name
-		belongs = func(a domain.Account) bool { return a.ID == view.AccountID }
+		inView = func(a domain.Account) bool { return a.ID == view.AccountID }
 	case view.GroupID != "":
 		group, err := kernel.Require(b.r, kernel.AccountGroups, view.GroupID)
 		if err != nil {
 			return nil, nil, "", err
 		}
 		name = group.Name
-		belongs = func(a domain.Account) bool { return slices.Contains(group.AccountIDs, a.ID) }
+		inView = func(a domain.Account) bool { return slices.Contains(group.AccountIDs, a.ID) }
 	case view.MemberID != "":
 		if view.MemberID != Household {
 			member, err := kernel.Require(b.r, kernel.Members, view.MemberID)
@@ -62,10 +63,10 @@ func (b *books) shown(view View) (active, history []domain.Account, name string,
 			}
 			name = member.Name
 		}
-		belongs = func(a domain.Account) bool { return owner(a) == view.MemberID }
+		inView = func(a domain.Account) bool { return belongs(a, view.MemberID) }
 	}
-	active = slices.DeleteFunc(slices.Clone(b.accounts), func(a domain.Account) bool { return !belongs(a) })
-	history = slices.DeleteFunc(slices.Clone(b.allAccounts), func(a domain.Account) bool { return !belongs(a) })
+	active = slices.DeleteFunc(slices.Clone(b.accounts), func(a domain.Account) bool { return !inView(a) })
+	history = slices.DeleteFunc(slices.Clone(b.allAccounts), func(a domain.Account) bool { return !inView(a) })
 	return active, history, name, nil
 }
 
@@ -88,7 +89,7 @@ func (b *books) scopes() (Scopes, error) {
 		return !invested(a) && !hasSales[a.ID]
 	})
 	owns := func(id string) bool {
-		return slices.ContainsFunc(relevant, func(a domain.Account) bool { return owner(a) == id })
+		return slices.ContainsFunc(relevant, func(a domain.Account) bool { return belongs(a, id) })
 	}
 	slices.SortStableFunc(members, func(x, y domain.Member) int { return compareNames(x.Name, y.Name) })
 	for _, member := range members {

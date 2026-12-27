@@ -303,7 +303,7 @@ func (s *service) Targets(ctx context.Context, fileID string) (Targets, error) {
 		byID := map[string]domain.Account{}
 		for _, account := range accounts {
 			byID[account.ID] = account
-			if !account.Archived && fileuse.ShownAccount(account, b.memberID) && !attached[Target{ForAccount, account.ID}] {
+			if !account.Archived && account.InViewOf(b.memberID) && !attached[Target{ForAccount, account.ID}] {
 				out.Accounts = append(out.Accounts, Choice{ID: account.ID, Name: account.Name})
 			}
 		}
@@ -312,7 +312,7 @@ func (s *service) Targets(ctx context.Context, fileID string) (Targets, error) {
 			day := dateutil.RecordedDay(t.Date, b.now)
 			arrives := t.IsTransfer() && !t.Amount.IsNegative()
 			account, hasAcct := byID[t.AccountID]
-			if !day.After(first) || arrives || attached[Target{ForTransaction, t.ID}] || (hasAcct && !fileuse.ShownAccount(account, b.memberID)) {
+			if !day.After(first) || arrives || attached[Target{ForTransaction, t.ID}] || (hasAcct && !account.InViewOf(b.memberID)) {
 				return nil
 			}
 			amount := t.Amount

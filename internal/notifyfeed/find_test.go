@@ -398,3 +398,30 @@ func TestABillPaidByTransferCountsForItsBudget(t *testing.T) {
 		}
 	}
 }
+
+func TestAnAlertAboutASharedAccountIsForEveryone(t *testing.T) {
+	for name, c := range map[string]struct {
+		change func(*domain.Account)
+		want   string
+	}{
+		"of one member": {func(a *domain.Account) { a.OwnerID = "ana" }, "ana"},
+		"in parts":      {func(a *domain.Account) { a.OwnerID, a.OwnershipShares = "ana", map[string]int{"ana": 60, "ben": 40} }, ""},
+		"shared":        {func(a *domain.Account) { a.OwnerID, a.Scope = "ana", domain.ScopeShared }, ""},
+	} {
+		found := Find(input(func(in *Input) {
+			low := checking(usd(-5000), c.change)
+			low.BalanceAsOf = day(time.January, 1)
+			in.Accounts = []domain.Account{low}
+		}))
+		seen := map[string]bool{}
+		for _, one := range found.Candidates {
+			seen[one.RuleID] = true
+			if one.MemberID != c.want {
+				t.Errorf("%s: %s is for %q, want %q", name, one.RuleID, one.MemberID, c.want)
+			}
+		}
+		if !seen[notify.RuleLowBalance] || !seen[notify.RuleStale] {
+			t.Errorf("%s: want a low and an old balance, got %v", name, seen)
+		}
+	}
+}
