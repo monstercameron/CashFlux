@@ -422,3 +422,44 @@ func TestDebtGoalOutcomeWithExtraAboveBills(t *testing.T) {
 		t.Errorf("after SetPlan Extra = %v, want $107.33", after.Extra)
 	}
 }
+
+// Report Part A L1: Goals and Debt must name the same payoff month for a loan whose
+// monthly payment for this month has already gone out (Marcus's car loan on Dec 27, 2026:
+// +$400 May 2029, +$500 Feb 2029, +$1,000 Jun 2028, +$2,000 Nov 2027).
+func TestDebtGoalAndDebtPageNameSamePayoffMonth(t *testing.T) {
+	apr := 7.4
+	// Balance after the Dec 15 payment of $620: $26,220 owed on Dec 27, 2026.
+	car := loan("car", "Marcus's Car Loan", 2684000)
+	car.InterestRateAPR, car.DueDayOfMonth, car.MinPayment = &apr, 15, usd(62000)
+	goal := wish("payoff", time.Time{})
+	goal.AccountID, goal.CreatedAt = "car", on(2025, 1, 10)
+	goal.TargetAmount = usd(3800000)
+	f := kerneltest.New(t)
+	f.Clock.Set(on(2026, 12, 27))
+	kerneltest.Seed(t, f, kernel.Accounts,
+		domain.Account{ID: "checking", Name: "Checking", Type: domain.TypeChecking, Currency: "USD", OpeningBalance: usd(500000)},
+		car,
+	)
+	kerneltest.Seed(t, f, kernel.Goals, goal)
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{
+		ID: "dec-pay", AccountID: "car", Date: on(2026, 12, 15), Amount: usd(62000),
+	})
+	area := New(f.Kernel)
+	for _, tc := range []struct {
+		extra int64
+		want  time.Time
+	}{
+		{0, on(2031, 2, 1)},
+		{40000, on(2029, 5, 1)},
+		{50000, on(2029, 2, 1)},
+		{100000, on(2028, 6, 1)},
+		{200000, on(2027, 11, 1)},
+	} {
+		extra := usd(tc.extra)
+		out, err := area.Outcome(t.Context(), OutcomeAsk{GoalID: "payoff", Extra: &extra})
+		ok(t, err)
+		if !out.Finish.Equal(tc.want) {
+			t.Errorf("+$%d: Goals finish = %s, want %s (matching Debt)", tc.extra/100, out.Finish.Format("Jan 2006"), tc.want.Format("Jan 2006"))
+		}
+	}
+}

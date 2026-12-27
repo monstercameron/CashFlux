@@ -269,6 +269,11 @@ func (g Goal) Saver(monthly int64) (Saver, error) {
 		// What was set aside this month is part of the first amount already.
 		first = max(monthly-g.Aside.Amount, 0)
 	}
+	if g.DebtID != "" && g.Bills.IsPositive() && g.Due.IsZero() {
+		// This month's scheduled debt payment has already gone out, so any extra
+		// monthly payment begins with the next scheduled payment, matching Debt.
+		first = 0
+	}
 	if g.Later != nil && g.Part != nil && monthly == g.Part.Amount {
 		monthly = g.Later.Amount
 	}
