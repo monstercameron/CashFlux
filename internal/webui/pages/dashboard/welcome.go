@@ -56,12 +56,12 @@ func (p *home) starting(t *rx.Track) bool { s, _ := p.data.Get(t); return s.star
 // waysIn are the two buttons, and what somebody wants to know before pressing one.
 func (p *home) waysIn(ctx context.Context) h.Node {
 	buttons := []func(context.Context) h.Node{func(ctx context.Context) h.Node {
-		return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "first"}, Label: kit.Msg("web.dashboard.empty.start"), Href: setupPage})
+		return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "first"}, Label: kit.Msg("web.dashboard.empty.start"), Href: setupPage})
 	}}
 	known := "web.dashboard.empty.data"
 	if start := p.others.Start; start != nil {
 		buttons = append(buttons, func(ctx context.Context) h.Node {
-			return kit.Button(ctx, kit.ButtonOpts{
+			return design.Button(ctx, kit.ButtonOpts{
 				Common: kit.Common{ID: "example"}, Label: kit.Msg("web.dashboard.empty.example"), Variant: kit.Outline, Busy: p.do.IsBusy,
 				OnClick: func() { p.do.Run(design.RunOpts{Done: kit.Msg("web.dashboard.done.example"), Do: start.OpenExample}) },
 			})

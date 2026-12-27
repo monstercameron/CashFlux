@@ -138,3 +138,14 @@ func TestExampleNoticeLoadsWithHomeData(t *testing.T) {
 		return strings.Contains(s.Text(), "You are looking at a sample household.") && len(s.QueryAll("[data-showpiece]")) > 0
 	})
 }
+
+// Empty Home's primary and secondary entry buttons carry their leading signs like every other button.
+func TestWelcomeButtonsHaveSigns(t *testing.T) {
+	s := empty(t).with(t, &start{example: household(t).api})
+	s.WaitFor("the invitation", has(s, "See what you can spend, after your bills and goals."))
+	for _, id := range []string{"#first", "#example"} {
+		if len(s.QueryAll(id+" svg")) == 0 {
+			t.Errorf("%s button is missing its leading sign", id)
+		}
+	}
+}
