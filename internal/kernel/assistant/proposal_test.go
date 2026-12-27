@@ -235,7 +235,7 @@ func TestChangesThatWereOvertaken(t *testing.T) {
 		call("move_money", `{"from":"a1","to":"a2","amount":"5","day":"2026-03-18"}`),
 		call("set_balance", `{"account":"a3","amount":"-250.00"}`),
 		call("set_balance", `{"account":"a1","amount":"1"}`),
-		call("set_category", `{"payment":"p5","category":"Fun"}`))
+		call("set_category", `{"payment":"p6","category":"Fun"}`)) // the shop in February; p5 is the salary, which is never filed under spending
 	h.do(t, func(tx *kernel.Tx) error {
 		done, err := kernel.Require(tx, kernel.Transactions, got.Changes[0].transaction(t, h, got.ID, 0))
 		done.CategoryID = "fun"
@@ -461,5 +461,31 @@ func TestObstacleHandlesEmptyCategoryTransactionIDs(t *testing.T) {
 	prob, err := b.obstacle(domain.AIChange{Says: storedFact(Fact{Kind: ChangeCategory})})
 	if err != nil || prob == nil || prob.Code != ProblemGone {
 		t.Errorf("obstacle = (%+v, %v), want %s", prob, err, ProblemGone)
+	}
+}
+
+// Transactions refuses a category for the other direction, and with it everything that was ticked beside
+// it. Such a change is not proposed.
+func TestACategoryForTheOtherDirectionIsNotProposed(t *testing.T) {
+	h := household(t)
+	h.do(t, func(tx *kernel.Tx) error {
+		return errors.Join(kernel.Put(tx, kernel.Transactions, pay("spent", day(3, 18), "Baker", "", -700)),
+			kernel.Put(tx, kernel.Transactions, pay("came", day(3, 17), "Aunt", "", 900)))
+	})
+	got := h.propose(t, "q", Detail,
+		call("set_category", `{"payment":"p1","category":"Salary"}`), call("set_category", `{"payment":"p1","category":"Fun"}`),
+		call("set_category", `{"payment":"p2","category":"Fun"}`), call("set_category", `{"payment":"p2","category":"Salary"}`))
+	var says []string
+	for _, change := range got.Changes {
+		says = append(says, change.Says.Name+": "+change.Says.Other)
+	}
+	if want := []string{"Baker: Fun", "Aunt: Salary"}; !slices.Equal(says, want) {
+		t.Errorf("%q, want %q", says, want)
+	}
+	h.do(t, func(tx *kernel.Tx) error { // The payment turns out to be money that came in.
+		return kernel.Put(tx, kernel.Transactions, pay("came", day(3, 17), "Aunt", "", -900))
+	})
+	if p := must(h.Proposal(t.Context(), got.ID))(t).Changes[1].Problem; p == nil || p.Code != ProblemChanged {
+		t.Errorf("%+v", p)
 	}
 }

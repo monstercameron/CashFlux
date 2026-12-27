@@ -237,12 +237,24 @@ func (b *books) planEntry(kind FactKind, d draft, w wish) (domain.AIChange, bool
 func (b *books) planCategory(d draft, w wish) (domain.AIChange, bool, error) {
 	t, found := b.paymentOf(d, w.Payment)
 	category, known := b.categoryOf(w.Category)
-	if !found || !known || t.IsTransfer() || len(t.Splits) > 0 || t.CategoryID == category.ID {
+	if !found || !known || t.IsTransfer() || len(t.Splits) > 0 || t.CategoryID == category.ID || b.wrongWay(t, category) {
 		return domain.AIChange{}, false, nil
 	}
 	amount, err := t.Amount.AbsChecked()
 	return domain.AIChange{TransactionIDs: []string{t.ID}, CategoryID: category.ID, Says: storedFact(Fact{Kind: ChangeCategory, Name: shop(t),
 		Other: category.Name, Was: b.names[t.CategoryID], Amount: amount, Day: dateutil.CalendarDayUTC(t.Date)})}, err == nil, nil
+}
+
+// wrongWay says that a category is for money that goes the other way, which Transactions refuses: income
+// for a payment or for money back, and spending for what came in and is no refund.
+func (b *books) wrongWay(t domain.Transaction, category domain.Category) bool {
+	if !t.Amount.IsPositive() || t.IsMoneyBack() {
+		return category.Kind == domain.KindIncome
+	}
+	refund := slices.ContainsFunc(b.links, func(l domain.TxnLink) bool {
+		return l.Kind == domain.TxnLinkRefundPair && len(l.TxnIDs) == 2 && l.TxnIDs[1] == t.ID
+	})
+	return category.Kind == domain.KindExpense && !refund
 }
 
 // planMerge only takes entries that Duplicates has as copies of each other.
