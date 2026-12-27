@@ -159,7 +159,6 @@ func titleInBar() []css.GlobalRule {
 		css.Global(css.LayerWhen, head, css.Decls("align-items: flex-start; border-block-end: none; padding-block-end: 0")),
 		// Align the actions with the first line of the opening answer and wrap before overflowing.
 		css.Global(css.LayerWhen, head+`[data-opening-head="true"] > [data-actions]`, css.Decls("flex-wrap: wrap; justify-content: flex-end; min-width: 0")),
-		css.Global(css.LayerWhen, head+`[data-opening-head="true"]:has([data-lead]) > [data-actions]`, css.Decls("padding-block-start: "+leadControlOffset)),
 		// Without an answer, links, filters or buttons nothing is left of the head.
 		css.Global(css.LayerWhen, head+`:not(:has([data-lead], [data-links], [data-scope], [data-actions] > *))`, css.Decls("min-block-size: 0; margin-block-end: calc(-1 * var(--fw-space-lg))")),
 		// Tabs share their line with the filters and buttons, which stand at its end. So the tabs stay where they

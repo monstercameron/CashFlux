@@ -132,3 +132,14 @@ func TestNarrow200WordWrapRules(t *testing.T) {
 		}
 	}
 }
+
+// The actions beside an opening answer stand level with its first line before the answer has come. An
+// offset that waits for [data-lead] would add to the one of actionsStyle and move them 3 px down then.
+func TestOpeningHeadActionsDoNotWaitForTheAnswer(t *testing.T) {
+	for _, rule := range strings.Split(css.RenderGlobalCSS(titleInBar()), "}") {
+		selector, declarations, _ := strings.Cut(rule, "{")
+		if strings.Contains(selector, "[data-actions]") && strings.Contains(selector, ":has([data-lead])") && strings.Contains(declarations, "padding-block-start") {
+			t.Errorf("the actions move when the answer comes: %s}", rule)
+		}
+	}
+}
