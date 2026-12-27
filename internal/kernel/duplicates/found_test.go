@@ -24,7 +24,7 @@ func keptAsFound(t *testing.T, f *kerneltest.Fixture, when string) []dedupe.Copi
 			if want, err = kernelread.Copies(r); err != nil {
 				return nil, err
 			}
-			return duplicates.CopiesOf(r)
+			return kernelread.KeptCopies(r)
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -34,7 +34,7 @@ func keptAsFound(t *testing.T, f *kerneltest.Fixture, when string) []dedupe.Copi
 		}
 		seenCopies := false
 		for _, call := range calls {
-			if call.Name == "duplicates.copies" {
+			if call.Name == "kernelread.copies" {
 				seenCopies = true
 			}
 			if len(call.Missing) > 0 {
@@ -42,7 +42,7 @@ func keptAsFound(t *testing.T, f *kerneltest.Fixture, when string) []dedupe.Copi
 			}
 		}
 		if !seenCopies {
-			t.Fatalf("%s: duplicates.copies was not checked: %+v", when, calls)
+			t.Fatalf("%s: kernelread.copies was not checked: %+v", when, calls)
 		}
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("%s: kept are %d groups, found %d, or they differ", when, len(got), len(want))

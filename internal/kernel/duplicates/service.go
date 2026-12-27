@@ -10,6 +10,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/dedupe"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 )
 
 type service struct{ k *kernel.Kernel }
@@ -97,7 +98,7 @@ func (m Merge) check(ticked []dedupe.Entry) error {
 
 // groupOf returns the group a transaction is in.
 func groupOf(r kernel.Reader, transactionID string) (dedupe.Copies, error) {
-	all, err := copiesOf(r)
+	all, err := kernelread.KeptCopies(r)
 	if err != nil {
 		return dedupe.Copies{}, err
 	}

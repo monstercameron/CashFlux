@@ -193,7 +193,7 @@ func (b *books) mark(out *Row, h hit, f *filter) error {
 func (b *books) twice() (int, error) {
 	if b.double == nil {
 		got, err := kernel.Cached(b.r, "transactions.twice", "", twiceDeps, cloneTwice, func() (twiceCached, error) {
-			copies, err := kernelread.Copies(b.r)
+			copies, err := kernelread.KeptCopies(b.r)
 			if err != nil {
 				return twiceCached{}, err
 			}

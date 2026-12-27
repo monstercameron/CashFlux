@@ -4,12 +4,14 @@ package dashboard
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -79,5 +81,38 @@ func TestForecastReusesBalancesAndHandlesFutureEntries(t *testing.T) {
 		return struct{}{}, nil
 	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestHomeSharesTheSearchForCopies checks that Home counts copies from the answer that another page has
+// already asked for, instead of comparing the whole ledger again on every visit.
+func TestHomeSharesTheSearchForCopies(t *testing.T) {
+	f := kerneltest.New(t)
+	today := time.Date(2026, time.December, 20, 12, 0, 0, 0, time.UTC)
+	f.Clock.Set(today)
+	kerneltest.Seed(t, f, kernel.Accounts,
+		domain.Account{ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD"})
+	entry := domain.Transaction{ID: "typed", AccountID: "chk", Payee: "Cafe", Date: today, Amount: money.New(-550, "USD"), Source: domain.TxnSourceManual}
+	filed := entry
+	filed.ID, filed.Source = "filed", domain.TxnSourceImported
+	kerneltest.Seed(t, f, kernel.Transactions, entry, filed)
+	if _, err := kernel.Query(t.Context(), f.Kernel, kernelread.KeptCopies); err != nil {
+		t.Fatal(err)
+	}
+	needs, calls, err := kernel.CheckCachedDeps(t.Context(), f.Kernel, func(r kernel.Reader) ([]Need, error) {
+		facts, err := read(r, f.Clock.Now(), f.Today(), "")
+		if err != nil {
+			return nil, err
+		}
+		return facts.unfinished()
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(needs, func(n Need) bool { return n.Kind == NeedCopies && n.Count == 1 }) {
+		t.Errorf("Home does not say that one payment is there twice: %+v", needs)
+	}
+	if !slices.ContainsFunc(calls, func(c kernel.CheckedCall) bool { return c.Name == "kernelread.copies" && c.Hit }) {
+		t.Errorf("Home searched for copies by itself: %+v", calls)
 	}
 }

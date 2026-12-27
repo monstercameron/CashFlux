@@ -242,3 +242,57 @@ func TestCopiesAvoidsPerBucketSliceAllocs(t *testing.T) {
 		t.Fatalf("kernelread.Copies allocated %.0f objects (want <= 400; per-bucket slice regression)", allocs)
 	}
 }
+
+// TestKeptCopiesServeEveryPage checks that pages which mention copies share one search, that an answer
+// is searched again after each table it depends on changed, and that nobody can change what is kept.
+func TestKeptCopiesServeEveryPage(t *testing.T) {
+	f := kerneltest.New(t)
+	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD"})
+	entry := func(id string, source domain.TxnSource) domain.Transaction {
+		return domain.Transaction{ID: id, AccountID: "chk", Payee: "Cafe", Date: day(10), Amount: money.New(-550, "USD"), Source: source}
+	}
+	kerneltest.Seed(t, f, kernel.Transactions, entry("typed", domain.TxnSourceManual), entry("filed", domain.TxnSourceImported))
+	ask := func() (searches int) {
+		t.Helper()
+		for range 3 {
+			got, calls, err := kernel.CheckCachedDeps(t.Context(), f.Kernel, kernelread.KeptCopies)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := read(t, f, kernelread.Copies); !reflect.DeepEqual(got, want) || len(want) != 1 {
+				t.Fatalf("kept %+v, found %+v", got, want)
+			}
+			got[0].Entries[0].From.ID, got[0].Likely = "changed", false
+			for _, call := range calls {
+				if call.Name == "kernelread.copies" && !call.Hit {
+					searches++
+				}
+			}
+		}
+		return searches
+	}
+	if n := ask(); n != 1 {
+		t.Fatalf("searched %d times for three pages, want once", n)
+	}
+	changes := map[string]func(){
+		"transactions": func() { kerneltest.Seed(t, f, kernel.Transactions, entry("other", domain.TxnSourceManual)) },
+		"accounts": func() {
+			kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "sav", Name: "Savings", Class: domain.ClassAsset, Type: domain.TypeSavings, Currency: "USD"})
+		},
+		"links": func() {
+			kerneltest.Seed(t, f, kernel.TxnLinks, domain.TxnLink{ID: "l", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"typed", "x"}})
+		},
+		"recurring": func() {
+			kerneltest.Seed(t, f, kernel.Recurring, domain.Recurring{ID: "bill", Label: "Cafe", Amount: money.New(-550, "USD"), Cadence: domain.CadenceMonthly, NextDue: day(10)})
+		},
+		"aliases": func() {
+			kerneltest.Seed(t, f, kernel.PayeeAliases, domain.PayeeAlias{ID: "a", RawPayee: "Cafe", Display: "The Cafe"})
+		},
+	}
+	for name, change := range changes {
+		change()
+		if n := ask(); n != 1 {
+			t.Errorf("searched %d times after a change to %s, want once", n, name)
+		}
+	}
+}

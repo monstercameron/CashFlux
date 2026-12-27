@@ -15,8 +15,34 @@ import (
 	"github.com/monstercameron/CashFlux/internal/payeealias"
 )
 
-// Copies returns the entries of the household that may be there more than once, with what somebody kept
-// apart. Those that are still a question are Open of it.
+// copiesDeps are the tables that decide which entries may be there more than once.
+var copiesDeps = []string{
+	kernel.Transactions.Table(), kernel.Accounts.Table(), kernel.TxnLinks.Table(), kernel.Recurring.Table(),
+	kernel.PayeeAliases.Table(), kernel.SettingsTable, kernel.Values.Table(),
+}
+
+// KeptCopies is Copies, kept until something it depends on changes. Every page that mentions copies asks
+// this, so one search serves them all and they never disagree.
+func KeptCopies(r kernel.Reader) ([]dedupe.Copies, error) {
+	return kernel.Cached(r, "kernelread.copies", "", copiesDeps, cloneCopies, func() ([]dedupe.Copies, error) { return Copies(r) })
+}
+
+func cloneCopies(in []dedupe.Copies) []dedupe.Copies {
+	out := slices.Clone(in)
+	for i := range out {
+		out[i].Names, out[i].Entries = slices.Clone(out[i].Names), slices.Clone(out[i].Entries)
+		for j, e := range out[i].Entries {
+			if e.To != nil {
+				to := *e.To
+				out[i].Entries[j].To = &to
+			}
+		}
+	}
+	return out
+}
+
+// Copies searches for the entries of the household that may be there more than once, with what somebody
+// kept apart. Those that are still a question are Open of it.
 func Copies(r kernel.Reader) ([]dedupe.Copies, error) {
 	household, err := kernel.Settings(r)
 	if err != nil {
@@ -179,15 +205,6 @@ func CopiesFrom(r kernel.Reader, transactions []domain.Transaction, accounts []d
 		Recurring:    recurring,
 		Rates:        rates,
 		Name:         resolve,
-	}
-	return copiesReady(r, books)
-}
-
-// CopiesWith runs dedupe.Find on already-loaded books, reading Recurring, Apart and ApartNames from r.
-func CopiesWith(r kernel.Reader, books dedupe.Books) ([]dedupe.Copies, error) {
-	var err error
-	if books.Recurring, err = kernel.List(r, kernel.Recurring); err != nil {
-		return nil, err
 	}
 	return copiesReady(r, books)
 }

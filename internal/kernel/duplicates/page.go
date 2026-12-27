@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dedupe"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 )
 
 func (s service) Page(ctx context.Context, view View) (Page, error) {
@@ -21,7 +22,7 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 			return Page{}, err
 		}
 		page := Page{Today: b.today, CanEdit: s.k.Allows(kernel.EditRecords), File: b.files[view.DocumentID]}
-		all, err := copiesOf(r)
+		all, err := kernelread.KeptCopies(r)
 		if err != nil {
 			return Page{}, err
 		}

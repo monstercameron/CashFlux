@@ -266,7 +266,7 @@ func (b *books) planMerge(d draft, w wish) (domain.AIChange, bool, error) {
 
 // copies says whether entries are one open group of Duplicates, and returns its first entry.
 func (b *books) copies(ids []string) (domain.Transaction, bool, error) {
-	all, err := kernelread.Copies(b.r)
+	all, err := kernelread.KeptCopies(b.r)
 	if err != nil {
 		return domain.Transaction{}, false, err
 	}

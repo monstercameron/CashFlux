@@ -203,7 +203,7 @@ func grouped(list []Finding) []Finding {
 }
 
 func (b *books) duplicates() ([]Finding, error) {
-	copies, err := kernelread.CopiesFrom(b.r, b.Transactions, b.Accounts, b.links, b.Items, b.Rates)
+	copies, err := kernelread.KeptCopies(b.r)
 	if err != nil {
 		return nil, err
 	}
