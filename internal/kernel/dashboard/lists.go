@@ -163,6 +163,20 @@ func overspent(status budgeting.Status) int {
 // being worked out, checking both budget limits and counted transactions.
 func (f *facts) budgetsWithoutRate() []string {
 	missing := map[string]bool{}
+	// Nearly always every currency has a rate, and then no budget has to go through the transactions.
+	var unrated []*domain.Transaction
+	rated := map[string]bool{"": true}
+	for i := range f.everything {
+		code := f.everything[i].Amount.Currency
+		has, asked := rated[code]
+		if !asked {
+			has = f.rates.Has(code)
+			rated[code] = has
+		}
+		if !has {
+			unrated = append(unrated, &f.everything[i])
+		}
+	}
 	period := budgeting.ResolveViewPeriod(f.today, f.end, f.now, f.prefs.WeekStartWeekday(), f.prefs.PayAnchor())
 	after := monthAfter(f.end)
 	for _, budget := range f.budgets {
@@ -173,18 +187,19 @@ func (f *facts) budgetsWithoutRate() []string {
 		if code := budget.Limit.Currency; code != "" && !f.rates.Has(code) {
 			missing[code] = true
 		}
+		if len(unrated) == 0 {
+			continue
+		}
 		covers := categorytree.DescendantsOfAll(f.categories, budget.TrackedCategoryIDs())
 		start, end := budgeting.PeriodRangeAnchored(budget.Period, own.Anchor, own.WeekStart, own.PayCycleAnchor)
-		for _, txn := range f.everything {
+		for _, txn := range unrated {
 			if txn.Date.Before(start) || !txn.Date.Before(end) {
 				continue
 			}
 			if !budget.TracksCategory(txn.CategoryID) && !covers[txn.CategoryID] {
 				continue
 			}
-			if code := txn.Amount.Currency; code != "" && !f.rates.Has(code) {
-				missing[code] = true
-			}
+			missing[txn.Amount.Currency] = true
 		}
 	}
 	return slices.Sorted(maps.Keys(missing))

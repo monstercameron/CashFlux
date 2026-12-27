@@ -28,7 +28,7 @@ func (f *facts) month() (*Month, error) {
 		return nil, err
 	}
 	// As on Reports, a month that the records do not have from its first day on is no measure.
-	if began, ok := f.book.First(); !ok || began.After(out.Before) || before.IncomeCount+before.SpendingCount == 0 ||
+	if began, ok := f.began(); !ok || began.After(out.Before) || before.IncomeCount+before.SpendingCount == 0 ||
 		!before.Spending.Complete() || !flow.Spending.Complete() {
 		return out, nil
 	}
@@ -81,14 +81,11 @@ func (f *facts) lastMonths() (*CashFlow, error) {
 
 // worth returns net worth now and at the start of the last months.
 func (f *facts) worth(months int) (*Worth, error) {
-	now, err := f.position(f.accounts)
+	points, last, missing, err := f.course(f.start, months)
 	if err != nil {
 		return nil, err
 	}
-	points, _, err := f.history(f.start, months)
-	if err != nil {
-		return nil, err
-	}
+	now := f.positionAt(f.accounts, last, missing)
 	out := &Worth{Own: now.Assets, Owe: now.Debts, Net: now.Net, NoRate: now.NoRate, Since: f.start, Points: points}
 	out.Difference = money.Zero(f.rates.Base)
 	if n := len(points); n > 1 && points[n-2].Day.Equal(f.start) {

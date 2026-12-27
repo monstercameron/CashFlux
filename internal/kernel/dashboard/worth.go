@@ -21,10 +21,15 @@ func (f *facts) position(accounts []domain.Account) (OldWorth, error) {
 	if err != nil {
 		return OldWorth{}, err
 	}
+	return f.positionAt(accounts, points[0], missing), nil
+}
+
+// positionAt words the balances of accounts at the end of today. missing are the currencies of those
+// that have no exchange rate and are not in it.
+func (f *facts) positionAt(accounts []domain.Account, now balancesheet.Point, missing []string) OldWorth {
 	total := func(amount int64) kernel.Total {
 		return kernel.Total{Amount: money.New(amount, f.rates.Base), Missing: missing}
 	}
-	now := points[0]
 	out := OldWorth{Assets: total(now.AssetsMinor), Debts: total(now.LiabilitiesMinor), Net: total(now.NetMinor)}
 	for _, account := range accounts {
 		switch {
@@ -37,13 +42,20 @@ func (f *facts) position(accounts []domain.Account) (OldWorth, error) {
 			out.Converted = true
 		}
 	}
-	return out, nil
+	return out
 }
 
 // history returns net worth at the start of months up to and including last, then now. It begins where
 // the page of net worth does: not before the first record, and with nothing but now for a household that
 // began today. Accounts without an exchange rate are left out and their currencies listed.
 func (f *facts) history(last time.Time, months int) ([]Point, []string, error) {
+	points, _, missing, err := f.course(last, months)
+	return points, missing, err
+}
+
+// course is history with the whole balance sheet of now, so that whoever shows both goes through the
+// transactions once.
+func (f *facts) course(last time.Time, months int) ([]Point, balancesheet.Point, []string, error) {
 	accounts, missing := ledger.Convertible(f.accounts, f.rates)
 	var days []time.Time
 	if first := ledger.Begins(accounts, f.all, f.now); first.Before(f.today) {
@@ -55,7 +67,7 @@ func (f *facts) history(last time.Time, months int) ([]Point, []string, error) {
 	days = append(days, f.tomorrow())
 	sheets, err := balancesheet.Series(accounts, f.all, days, f.rates)
 	if err != nil {
-		return nil, nil, err
+		return nil, balancesheet.Point{}, nil, err
 	}
 	points := make([]Point, len(days))
 	for i, day := range days {
@@ -63,5 +75,5 @@ func (f *facts) history(last time.Time, months int) ([]Point, []string, error) {
 	}
 	now := &points[len(points)-1]
 	now.Day, now.Now = f.today, true
-	return points, missing, nil
+	return points, sheets[len(sheets)-1], missing, nil
 }

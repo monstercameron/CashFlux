@@ -48,8 +48,11 @@ type facts struct {
 	links             []domain.TxnLink
 	// everything is every transaction and ledger those in view, both after refunds.
 	everything, ledger budgeting.NettedLedger
-	// book says what was spent, earned and kept in the accounts in view.
+	// book says what was spent, earned and kept in the accounts in view. On Home it holds only the
+	// months that Home looks at, so ask began for the first record.
 	book *lookback.Book
+	// asked is what book was asked for.
+	asked lookback.Asked
 
 	categories []domain.Category
 	budgets    []domain.Budget
@@ -61,13 +64,37 @@ type facts struct {
 	// saved is what savings read and spend what toSpend returned, once somebody asked.
 	saved *saving.Book
 	spend *saving.ToSpend
-	// balances memoizes BalancesThrough / ClearedBalancesThrough without copying f.all per account.
+	// balances memoizes BalancesThrough / ClearedBalancesThrough without copying f.all per account. bals can
+	// also hold accounts that are not looked at.
 	balDone, clearedBalDone bool
 	bals, clearedBals       map[string]money.Money
 	// todayBudgets memoizes budgetStatuses(f.today, f.end) shared by budgetNeeds and budgetList.
 	todayBudgetsDone bool
 	todayBudgets     []budgeting.Status
 	todayUnavailable []string
+}
+
+// began returns the day of the oldest transaction that book is about, also when that lies before the
+// months it holds. It is false when there is none up to today.
+func (f *facts) began() (time.Time, bool) {
+	if f.asked.Line != nil || f.asked.From.IsZero() {
+		return f.book.First()
+	}
+	var first, near time.Time
+	for i := range f.all {
+		t := &f.all[i]
+		if f.asked.Account != nil && !f.asked.Account(t.AccountID) {
+			continue
+		}
+		// No clock on earth is two days from another, so only a date before near can be on an earlier day.
+		if !near.IsZero() && !t.Date.Before(near) {
+			continue
+		}
+		if day := dateutil.CalendarDayUTC(t.Date); near.IsZero() || day.Before(first) {
+			first, near = day, day.AddDate(0, 0, 2)
+		}
+	}
+	return first, !near.IsZero() && !first.After(f.today)
 }
 
 func (f *facts) balances(cleared bool) (map[string]money.Money, error) {
@@ -116,7 +143,8 @@ func read(r kernel.Reader, now, today time.Time, memberID string) (*facts, error
 		}
 		view.Owners = []string{memberID}
 	}
-	f, err := readScopeFor(r, now, today, view, dateutil.MonthStart(today), today.AddDate(0, 0, 1), memberID)
+	start := dateutil.MonthStart(today)
+	f, err := readScopeFor(r, now, today, view, start, today.AddDate(0, 0, 1), memberID, dateutil.AddMonths(start, 1-cashFlowMonths))
 	if err != nil || memberID == "" {
 		return f, err
 	}
@@ -131,10 +159,12 @@ func read(r kernel.Reader, now, today time.Time, memberID string) (*facts, error
 
 // readScope loads the figures of a period for some of the accounts.
 func readScope(r kernel.Reader, now, today time.Time, view scope.ReportScope, start, end time.Time) (*facts, error) {
-	return readScopeFor(r, now, today, view, start, end, "")
+	return readScopeFor(r, now, today, view, start, end, "", time.Time{})
 }
 
-func readScopeFor(r kernel.Reader, now, today time.Time, view scope.ReportScope, start, end time.Time, memberID string) (*facts, error) {
+// readScopeFor loads the figures of a period. since is the first day that they look back to, or zero
+// when that can be any day: what was spent and earned is not worked out for transactions before it.
+func readScopeFor(r kernel.Reader, now, today time.Time, view scope.ReportScope, start, end time.Time, memberID string, since time.Time) (*facts, error) {
 	f := &facts{r: r, now: now, today: today, start: start, end: end, limited: !view.IsAll()}
 	settings, err := kernel.Settings(r)
 	if err != nil {
@@ -145,6 +175,9 @@ func readScopeFor(r kernel.Reader, now, today time.Time, view scope.ReportScope,
 	}
 	f.rates, f.method, f.windows = kernelread.Rates(settings), settings.BudgetMethod(), kernelread.FreshnessWindows(settings)
 	if err := f.records(); err != nil {
+		return nil, err
+	}
+	if err := f.payDebts(); err != nil {
 		return nil, err
 	}
 	if f.setup, err = f.setupSteps(); err != nil {
@@ -166,8 +199,12 @@ func readScopeFor(r kernel.Reader, now, today time.Time, view scope.ReportScope,
 		f.transactions = scope.ApplyScopeToTxns(f.all, ids)
 		f.ledger = budgeting.NettedLedger(scope.ApplyScopeToTxns(f.everything, ids))
 	}
-	asked := buildAsked(f, ids, memberID)
-	f.book, err = lookback.New(f.all, links, f.rates, f.today, asked)
+	f.asked = buildAsked(f, ids, memberID)
+	if f.asked.Line == nil && !since.IsZero() {
+		// The day of a member's first transaction depends on who owns its lines, so theirs are all read.
+		f.asked.From, f.asked.To = since, end.AddDate(0, 0, -1)
+	}
+	f.book, err = lookback.New(f.all, links, f.rates, f.today, f.asked)
 	return f, err
 }
 
@@ -226,10 +263,17 @@ func (f *facts) records() (err error) {
 	if f.goals, err = kernel.List(f.r, kernel.Goals); err != nil {
 		return err
 	}
-	if f.goals, err = goalplan.WithDebts(f.goals, f.household, nil, f.all, f.rates, f.today); err != nil {
-		return err
-	}
 	f.tasks, err = kernel.List(f.r, kernel.Tasks)
+	return err
+}
+
+// payDebts works out the goals that pay off a debt, with the balances that others ask for too. When not
+// all of those can be worked out, they are left to whoever needs one, who says then what is wrong.
+func (f *facts) payDebts() (err error) {
+	if whole, wrong := ledger.BalancesThrough(f.household, f.all, f.today); wrong == nil {
+		f.bals, f.balDone = whole, true
+	}
+	f.goals, err = goalplan.WithDebts(f.goals, f.household, f.bals, f.all, f.rates, f.today)
 	return err
 }
 

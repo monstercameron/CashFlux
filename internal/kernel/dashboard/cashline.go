@@ -93,40 +93,42 @@ func (f *facts) cashBefore() ([]CashDay, error) {
 	for i, a := range accounts {
 		want[a.ID] = i
 	}
-	counts := make([]int, len(accounts))
-	for i := range f.all {
-		if idx, ok := want[f.all[i].AccountID]; ok {
-			counts[idx]++
-		}
-	}
-	type dayDelta struct {
-		day    time.Time
-		amount money.Money
-	}
-	byAcct := make([][]dayDelta, len(accounts))
-	for i, n := range counts {
-		if n > 0 {
-			byAcct[i] = make([]dayDelta, 0, n)
-		}
-	}
-	for i := range f.all {
-		t := &f.all[i]
-		if idx, ok := want[t.AccountID]; ok {
-			byAcct[idx] = append(byAcct[idx], dayDelta{day: dateutil.CalendarDayUTC(t.Date), amount: t.Amount})
-		}
-	}
 	running := make([]money.Money, len(accounts))
 	conventions := make([]reconcile.Convention, len(accounts))
 	pos := make([]int, len(accounts))
 	var err error
 	for i, account := range accounts {
-		slices.SortStableFunc(byAcct[i], func(a, b dayDelta) int {
-			return a.day.Compare(b.day)
-		})
 		conventions[i] = reconcile.ConventionFor(account)
 		if running[i], err = ledger.BalanceThrough(account, nil, days[0]); err != nil {
 			return nil, err
 		}
+	}
+	// Only what is dated within the line has to be put in order. What came before it is in the balance
+	// that it starts with, and what comes after it is not on it.
+	type dayDelta struct {
+		day    time.Time
+		amount money.Money
+	}
+	byAcct := make([][]dayDelta, len(accounts))
+	first, last := days[0], days[len(days)-1]
+	for i := range f.all {
+		t := &f.all[i]
+		idx, ok := want[t.AccountID]
+		if !ok {
+			continue
+		}
+		switch day := dateutil.CalendarDayUTC(t.Date); {
+		case day.After(last):
+		case day.After(first):
+			byAcct[idx] = append(byAcct[idx], dayDelta{day: day, amount: t.Amount})
+		default:
+			if running[idx], err = running[idx].Add(t.Amount); err != nil {
+				return nil, err
+			}
+		}
+	}
+	for i := range byAcct {
+		slices.SortStableFunc(byAcct[i], func(a, b dayDelta) int { return a.day.Compare(b.day) })
 	}
 	stated := make([]money.Money, len(accounts))
 	out := make([]CashDay, 0, len(days))

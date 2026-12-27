@@ -70,7 +70,7 @@ func union(a, b []string) []string {
 // is counted.
 func (f *facts) cashFlow(end time.Time) ([]Flow, error) {
 	last := dateutil.MonthStart(f.anchor())
-	began, ok := f.book.First()
+	began, ok := f.began()
 	if !ok {
 		began = f.today
 	}
