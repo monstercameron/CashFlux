@@ -10,6 +10,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/txnlinks"
 )
 
 // Part is a piece of the payments of a loan that is booked as an entry of its own.
@@ -106,9 +107,12 @@ func (b *Book) Restate(part Part, month string) (before, after *domain.Transacti
 		b.Rows = without.Rows
 		return &entry, nil, nil
 	}
-	updated := entry
-	updated.Date, updated.Amount = payment.Date, b.Stored(-amount)
-	if entry.Amount == updated.Amount && entry.Date.Equal(updated.Date) {
+	updated, err := txnlinks.WithAmount(entry, b.Stored(-amount))
+	if err != nil {
+		return nil, nil, err
+	}
+	updated.Date = payment.Date
+	if entry.Amount == updated.Amount && entry.Date.Equal(updated.Date) && entry.SplitsReconcile() {
 		return nil, nil, nil
 	}
 	b.Rows[i] = updated

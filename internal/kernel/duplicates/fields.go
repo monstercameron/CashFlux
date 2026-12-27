@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/dedupe"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/txnlinks"
 )
 
 // parts are what a transaction says in one field, in a form that can be compared. A field with nothing in
@@ -166,6 +167,9 @@ func categoryField(n namesOf) field {
 		}
 		if from.row.HasSplits() {
 			to.row.SetSplits(slices.Clone(from.row.Splits))
+			if shared, err := txnlinks.WithAmount(to.row, to.row.Amount); err == nil { // the amounts can differ
+				to.row = shared
+			}
 		} else {
 			to.row.SetCategory(from.row.CategoryID)
 		}

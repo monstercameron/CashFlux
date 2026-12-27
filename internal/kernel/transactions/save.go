@@ -246,7 +246,10 @@ func (s service) Edit(ctx context.Context, edit Edit) (kernel.Receipt, error) {
 		if err := b.check(edit.Draft, &prior); err != nil {
 			return err
 		}
-		next := b.edited(tx, prior, edit.Draft)
+		next, err := b.edited(tx, prior, edit.Draft)
+		if err != nil {
+			return err
+		}
 		if prior.IsTransfer() {
 			err = b.editTransfer(tx, prior, next, edit.Draft)
 		} else {
@@ -260,7 +263,7 @@ func (s service) Edit(ctx context.Context, edit Edit) (kernel.Receipt, error) {
 }
 
 // edited is a transaction with the details of a draft.
-func (b *books) edited(tx *kernel.Tx, prior domain.Transaction, d Draft) domain.Transaction {
+func (b *books) edited(tx *kernel.Tx, prior domain.Transaction, d Draft) (domain.Transaction, error) {
 	next := prior
 	next.Date, next.Note, next.Tags = dateutil.CalendarDayUTC(d.Day), strings.TrimSpace(d.Note), cleanTags(d.Tags)
 	next.ExcludeFromReports = d.LeftOut
@@ -269,22 +272,27 @@ func (b *books) edited(tx *kernel.Tx, prior domain.Transaction, d Draft) domain.
 	next = cleared(next, d.Cleared, tx.Now())
 	if prior.IsTransfer() {
 		next.ClearTransferExtras()
-		return next
+		return next, nil
 	}
 	next.AccountID, next.Amount = d.AccountID, d.signed()
 	if prior.IsBalanceCheckpoint() {
 		next.ExcludeFromReports = prior.ExcludeFromReports
 		next.MoneyBack = false
-		return next
+		return next, nil
 	}
 	next.MoneyBack = d.ComesIn && d.MoneyBack
 	if prior.HasSplits() {
-		next.SetSplits(txnlinks.ScaleSplits(prior.Splits, prior.Amount.Amount, next.Amount.Amount))
+		if next.CategoryID = ""; next.Amount != prior.Amount {
+			var err error
+			if next, err = txnlinks.WithAmount(next, next.Amount); err != nil {
+				return next, err
+			}
+		}
 	} else {
 		next.CategoryID = d.CategoryID
 		next.Reviewed = prior.Reviewed || byPerson(tx.Context()) && txnprov.ConfirmsCategory(prior, next)
 	}
-	return b.renamed(next, d.Payee)
+	return b.renamed(next, d.Payee), nil
 }
 
 // cleared ticks a transaction off, or takes the tick away. One that is ticked off already keeps when

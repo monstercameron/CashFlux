@@ -16,8 +16,10 @@
 package txnlinks
 
 import (
+	"fmt"
 	"math"
 	"math/big"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -270,6 +272,34 @@ func NetTransactionsAsOf(txns []domain.Transaction, links []domain.TxnLink, toda
 		}
 	}
 	return out
+}
+
+// WithAmount returns an entry with another amount. A split stays, and its lines share the new amount in the
+// proportions that they had, to the cent, as money.Allocate does it. Whatever gives an entry that is stored a new
+// amount goes by this. When the lines came to nothing, nobody knows their proportions any more, and they get equal
+// parts.
+func WithAmount(t domain.Transaction, amount money.Money) (domain.Transaction, error) {
+	t.Amount = amount
+	if !t.HasSplits() {
+		return t, nil
+	}
+	total, err := domain.SplitsTotalChecked(t.Splits)
+	if err != nil {
+		return t, fmt.Errorf("txnlinks: the lines of a split: %w", err)
+	}
+	if total.Amount != 0 || amount.Amount == 0 {
+		t.Splits = scaleSplits(t.Splits, total.Amount, amount.Amount)
+		return t, nil
+	}
+	parts, err := money.Allocate(amount.Amount, slices.Repeat([]int64{1}, len(t.Splits)))
+	if err != nil {
+		return t, fmt.Errorf("txnlinks: divide a split: %w", err)
+	}
+	t.Splits = slices.Clone(t.Splits)
+	for i, part := range parts {
+		t.Splits[i].Amount = money.New(part, amount.Currency)
+	}
+	return t, nil
 }
 
 // ScaleSplits scales a transaction's split lines proportionally from oldTotal to

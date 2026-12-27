@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
+	"github.com/monstercameron/CashFlux/internal/txnlinks"
 )
 
 // NoticeNotCompared says that the balances of a statement were not compared, because it is in another
@@ -345,6 +346,9 @@ func unjoin(tx *kernel.Tx, was *joined) error {
 		if t.CategoryID == "" && !t.HasSplits() {
 			if len(was.Splits) > 0 {
 				t.SetSplits(slices.Clone(was.Splits))
+				if t, err = txnlinks.WithAmount(t, t.Amount); err != nil { // the amount may have changed since
+					return err
+				}
 			} else {
 				t.SetCategory(was.CategoryID)
 			}
