@@ -298,6 +298,23 @@ func (h Household) Settled(billID string, due time.Time) (bool, error) {
 	return h.Done(account, ofDebt(account, due))
 }
 
+// PaidWith returns the day of the last payment that was found for a due date of the bill of a debt. It is zero
+// without one, and when somebody dealt with the due date otherwise.
+func (h Household) PaidWith(billID string, due time.Time) (time.Time, error) {
+	if done, err := h.Dealt(billID, due); err != nil || done {
+		return time.Time{}, err
+	}
+	account, ok := h.Debt(billID)
+	if !ok {
+		return time.Time{}, nil
+	}
+	payments, err := h.Payments(account)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return payments.lastPaid(ofDebt(account, due))
+}
+
 // Rest returns what is still to be paid of a bill that is not Settled. It is less than its amount when a
 // part of the payment of a debt came in already, or when no more than that is owed: the first payment
 // from today on is not above what pays everything off. It is a bills.Rest.

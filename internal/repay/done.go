@@ -14,6 +14,7 @@ import (
 type paymentShare struct {
 	paid   int64
 	paidOn time.Time
+	last   time.Time // the day of the last payment that was given to it
 }
 
 // Done reports whether nothing is left to pay for a due date: somebody marked it as paid, or at least what
@@ -69,6 +70,12 @@ func (p *Payments) given(due time.Time) (int64, error) {
 // next is the due date after another one.
 func (p *Payments) next(due time.Time) time.Time {
 	return bills.NextDue(dayOf(p.account), due.AddDate(0, 0, 1))
+}
+
+// lastPaid returns the day of the last payment that was given to a due date, or zero.
+func (p *Payments) lastPaid(due time.Time) (time.Time, error) {
+	alloc, err := p.allocate()
+	return alloc[dateutil.CalendarDayUTC(due)].last, err
 }
 
 // PaidOn returns the day on which the money given to a due date reached the one saved for the debt,
@@ -150,7 +157,7 @@ func (p *Payments) allocate() (map[time.Time]paymentShare, error) {
 	inIdx := 0
 
 	var curTotal, curInWin int64
-	var curPaidOn time.Time
+	var curPaidOn, curLast time.Time
 
 	// alone reports whether a move is a payment that says nothing about its due date.
 	alone := func(m move) bool {
@@ -168,6 +175,7 @@ func (p *Payments) allocate() (map[time.Time]paymentShare, error) {
 			if curTotal, err = money.Add(curTotal, m.pay); err != nil {
 				return nil, err
 			}
+			curLast = later(curLast, m.day)
 			if m.day.Before(p.opens(d)) || m.day.After(graceEnd) {
 				continue
 			}
@@ -187,6 +195,7 @@ func (p *Payments) allocate() (map[time.Time]paymentShare, error) {
 				continue
 			}
 			var err error
+			curLast = later(curLast, m.day)
 			if curTotal, err = money.Add(curTotal, m.pay); err != nil {
 				return nil, err
 			}
@@ -206,6 +215,7 @@ func (p *Payments) allocate() (map[time.Time]paymentShare, error) {
 				continue
 			}
 			var err error
+			curLast = later(curLast, m.day)
 			if curTotal, err = money.Add(curTotal, m.pay); err != nil {
 				return nil, err
 			}
@@ -213,7 +223,7 @@ func (p *Payments) allocate() (map[time.Time]paymentShare, error) {
 
 		// Band 3: [opens(nextDue), nextDue - 1] — overlap zone of nextDue.
 		var nextTotal, nextInWin int64
-		var nextPaidOn time.Time
+		var nextPaidOn, nextLast time.Time
 		zEnd := payIdx
 		hasZonePay := false
 		for zEnd < len(moves) && moves[zEnd].day.Before(nextDue) {
@@ -244,11 +254,13 @@ func (p *Payments) allocate() (map[time.Time]paymentShare, error) {
 				}
 				forNext := m.pay - forPrev
 				if forPrev > 0 {
+					curLast = later(curLast, m.day)
 					if curTotal, err = money.Add(curTotal, forPrev); err != nil {
 						return nil, err
 					}
 				}
 				if forNext > 0 {
+					nextLast = m.day
 					if nextTotal, err = money.Add(nextTotal, forNext); err != nil {
 						return nil, err
 					}
@@ -275,17 +287,18 @@ func (p *Payments) allocate() (map[time.Time]paymentShare, error) {
 				part := min(m.pay, p.comesTo()-curTotal)
 				m.pay -= part
 				curTotal += part // at most what the due date asks for
+				curLast = later(curLast, on)
 			}
 		}
 
 		if curTotal > 0 || !curPaidOn.IsZero() {
-			out[d] = paymentShare{paid: curTotal, paidOn: curPaidOn}
+			out[d] = paymentShare{paid: curTotal, paidOn: curPaidOn, last: curLast}
 		}
-		curTotal, curInWin, curPaidOn = nextTotal, nextInWin, nextPaidOn
+		curTotal, curInWin, curPaidOn, curLast = nextTotal, nextInWin, nextPaidOn, nextLast
 		d = nextDue
 	}
 	if curTotal > 0 || !curPaidOn.IsZero() {
-		out[d] = paymentShare{paid: curTotal, paidOn: curPaidOn}
+		out[d] = paymentShare{paid: curTotal, paidOn: curPaidOn, last: curLast}
 	}
 	p.alloc = out
 	p.allocReady = true
@@ -297,9 +310,15 @@ func (p *Payments) allocate() (map[time.Time]paymentShare, error) {
 // because records start too late, or nothing was owed when its window opened. One that was marked as paid
 // with a payment, by the app or by a person on the day of one, gets the money up to that day, because that is
 // what paid it: without it a late payment paid its own due date and the next one, and so did the parts before
-// the last one. It asks for what the bill comes to now, since nobody knows what it came to then. When there was no payment on that day it was paid otherwise. All money is free for the next due
-// date then, so that marking one ends a shift. One before the bill of the household begins, or that it passed
-// over, is listed nowhere, so money for it would be lost from sight.
+// the last one. It asks for what the bill comes to now, since nobody knows what it came to then. When there was
+// no payment on that day it was paid otherwise. All money is free for the next due date then, so that marking one
+// ends a shift.
+//
+// One before the bill of the household begins, or that it passed over, is listed nowhere. A payment from before
+// the bill was added is for it when it got none, because somebody who adds a bill says from which day on it is
+// open, and did not pay that day already. What is paid from then on is ahead for the first day of the bill.
+//
+// formal/recurring/Rest.tla specifies what is left of a bill that is paid in parts, late or ahead.
 func (p *Payments) wantsLate(due time.Time, given, target int64, moves []move, suffixIn []int64, inIdx *int) (upTo int64, wants bool, until time.Time, err error) {
 	from := p.opens(due)
 	marked := false
@@ -317,17 +336,21 @@ func (p *Payments) wantsLate(due time.Time, given, target int64, moves []move, s
 		}
 	}
 	before := p.bill != nil && Months(p.bill.from, due) < 0
-	switch {
-	case before && !marked:
-		return 0, false, until, nil
-	case before:
+	if before && marked {
 		target = p.comesTo()
 	}
 	if target == 0 && given > 0 || target > 0 && given >= target {
 		return 0, false, until, nil
 	}
+	unlisted := before && !marked
+	if unlisted {
+		target = p.comesTo()
+		if !p.bill.added.IsZero() {
+			until = p.bill.added.AddDate(0, 0, -1)
+		}
+	}
 	hasKnownDue := !p.knownFrom.IsZero() && !due.Before(p.knownFrom)
-	if given == 0 && !hasKnownDue && !marked && (p.first.IsZero() || !p.first.Before(from)) {
+	if given == 0 && !hasKnownDue && !marked && !unlisted && (p.first.IsZero() || !p.first.Before(from)) {
 		return 0, false, until, nil
 	}
 	for *inIdx < len(moves) && moves[*inIdx].day.Before(from) {
@@ -343,6 +366,13 @@ func (p *Payments) wantsLate(due time.Time, given, target int64, moves []move, s
 		}
 	}
 	return target, true, until, nil
+}
+
+func later(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
 }
 
 // longBehind is how many due dates before the first payment are looked at for one that it settled.

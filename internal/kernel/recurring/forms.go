@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -83,8 +84,46 @@ func (s service) Edit(ctx context.Context, form Form) (kernel.Receipt, error) {
 				return err
 			}
 		}
+		if err := keepPaid(tx, before, item); err != nil {
+			return err
+		}
 		return kernel.Put(tx, kernel.Recurring, item)
 	})
+}
+
+// keepPaid marks due dates of a bill that changes as paid when a payment was found for them: those before its new
+// first one, because they are listed no more and a payment that came late would count for the next one, and with
+// a new amount all until today, because they would ask for the difference.
+func keepPaid(tx *kernel.Tx, item, after domain.Recurring) error {
+	first := after.NextDue
+	if after.Amount != item.Amount && first.Before(tx.Today()) {
+		first = tx.Today()
+	}
+	if !item.Amount.IsNegative() || item.NextDue.IsZero() || !item.NextDue.Before(first) {
+		return nil
+	}
+	payable, err := kernelread.Payable(tx, tx.Now())
+	if err != nil {
+		return err
+	}
+	billID := bills.RecurringBill(item.ID)
+	for item = kernelread.ByDay(item); item.NextDue.Before(first); item = item.Advance() {
+		paid, err := payable.PaidWith(billID, item.NextDue)
+		if err != nil {
+			return err
+		}
+		if done, err := payable.Settled(billID, item.NextDue); err != nil {
+			return err
+		} else if done && !paid.IsZero() {
+			if err := mark(tx, billID, item.DayOf(item.NextDue), bills.PaidAt(tx.Now(), paid)); err != nil {
+				return err
+			}
+		}
+		if !item.Advance().NextDue.After(item.NextDue) {
+			return nil
+		}
+	}
+	return nil
 }
 
 // stillOpen returns the first due date of a bill that is not paid with the amount that it has now, or that is

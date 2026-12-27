@@ -91,6 +91,8 @@ type billed struct {
 	amount money.Money
 	from   time.Time
 	least  int64
+	// added is the day on which the household added the bill, or zero when that is not known.
+	added time.Time
 	// moves are those of the debt with every payment in that currency.
 	moves []move
 }

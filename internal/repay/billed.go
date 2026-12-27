@@ -28,6 +28,9 @@ func (h Household) billed(account domain.Account, moves []move, rows []domain.Tr
 		return nil, err
 	}
 	out := &billed{amount: size, from: dateutil.CalendarDayUTC(item.NextDue), least: least(account), moves: moves}
+	if !item.CreatedAt.IsZero() {
+		out.added = dateutil.CalendarDayUTC(item.CreatedAt)
+	}
 	if size.Currency == account.Currency {
 		return out, nil
 	}

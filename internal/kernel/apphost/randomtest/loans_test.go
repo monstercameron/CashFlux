@@ -83,6 +83,8 @@ type loanHome struct {
 	paid        []loanPaid
 	// marked has the due dates that are dealt with, and the day on which that was.
 	marked map[time.Time]time.Time
+	// lastOn has the day of the last payment for each due date, as left found it.
+	lastOn map[time.Time]time.Time
 	made   int
 	last   string
 }
@@ -157,15 +159,32 @@ func (h *loanHome) must(err error) {
 // the due date that it names, else for the one that is late when it comes before the next one, and what is
 // left of it for the due date in whose days it falls. Those begin when the days of grace after the one before end.
 // A due date that is dealt with takes late money up to the payment that did it, also when the next one was due by
-// then, and none without such a payment.
+// then, and none without such a payment. One from before the bill began takes late money from before it was added,
+// when the smallest payment of the lender did not come in time.
 func (h *loanHome) left(to time.Time) map[time.Time]int64 {
-	dues := h.dueDates(to.AddDate(0, 2, 0))
+	const unlisted = 4
+	var dues []time.Time
+	for back := time.Month(unlisted); back > 0; back-- {
+		dues = append(dues, dueIn(2026, h.first.Month()-back, h.day))
+	}
+	dues = append(dues, h.dueDates(to.AddDate(0, 2, 0))...)
+	least := h.least.Amount
+	if h.asks.Currency == "EUR" {
+		least = least * 100 / h.rate
+	}
+	wants := map[time.Time]bool{} // an unlisted one that was open when its late money began to come
 	given := map[time.Time]int64{}
+	h.lastOn = map[time.Time]time.Time{}
+	give := func(due, day time.Time, amount int64) {
+		if given[due] += amount; amount > 0 && day.After(h.lastOn[due]) {
+			h.lastOn[due] = day
+		}
+	}
 	list := slices.Clone(h.paid)
 	slices.SortStableFunc(list, func(a, b loanPaid) int { return a.day.Compare(b.day) })
 	for _, p := range list {
 		if !p.due.IsZero() {
-			given[p.due] += p.counts
+			give(p.due, p.day, p.counts)
 		}
 	}
 	plain := func(day time.Time) bool {
@@ -174,8 +193,8 @@ func (h *loanHome) left(to time.Time) map[time.Time]int64 {
 	finished := 0
 	for at := range list {
 		p := list[at]
-		if !p.due.IsZero() || !p.day.After(dueIn(2026, h.first.Month()-1, h.day).AddDate(0, 0, repay.GraceDays)) {
-			continue // the second is for a bill before the first one
+		if !p.due.IsZero() {
+			continue
 		}
 		// A due date that was settled after the next one was due takes the money of that day.
 		for ; finished+1 < len(dues) && !p.day.Before(dues[finished+1]); finished++ {
@@ -184,7 +203,8 @@ func (h *loanHome) left(to time.Time) map[time.Time]int64 {
 			for i := at; i < len(list) && !on.Before(dues[finished+1]); i++ {
 				if list[i].due.IsZero() && list[i].day.Equal(on) {
 					part := min(list[i].counts, max(0, h.asks.Amount-given[due]))
-					given[due], list[i].counts = given[due]+part, list[i].counts-part
+					give(due, on, part)
+					list[i].counts -= part
 				}
 			}
 		}
@@ -200,15 +220,22 @@ func (h *loanHome) left(to time.Time) map[time.Time]int64 {
 				dealt = time.Time{} // it was only marked
 			}
 		}
-		if i > 0 && p.day.Before(dues[i]) && (!isDealt || !p.day.After(dealt)) {
+		takes := !isDealt || !p.day.After(dealt)
+		if i > 0 && i <= unlisted && p.day.Before(dues[i]) {
+			if _, asked := wants[dues[i-1]]; !asked {
+				wants[dues[i-1]] = given[dues[i-1]] < least
+			}
+			takes = wants[dues[i-1]] && p.day.Before(in2026(time.March, 1))
+		}
+		if i > 0 && p.day.Before(dues[i]) && takes {
 			late := min(rest, max(0, h.asks.Amount-given[dues[i-1]]))
-			given[dues[i-1]] += late
+			give(dues[i-1], p.day, late)
 			rest -= late
 		}
-		given[dues[i]] += rest
+		give(dues[i], p.day, rest)
 	}
 	out := map[time.Time]int64{}
-	for _, due := range dues {
+	for _, due := range dues[unlisted:] {
 		if rest := h.asks.Amount - given[due]; rest > 0 && !due.After(to) {
 			if _, isDealt := h.marked[due]; !isDealt {
 				out[due] = rest
@@ -244,9 +271,14 @@ func (h *loanHome) charged() (interest map[string]int64, owed int64) {
 }
 
 func (h *loanHome) run(steps int) {
+	for i := range h.random.IntN(4) { // paid before anybody added the bill on March 1
+		h.transfer(accounts.Transfer{ID: fmt.Sprintf("o%02d", i), FromAccountID: "dollars", ToAccountID: "loan",
+			Day: in2026(time.January, 1).AddDate(0, 0, h.random.IntN(59)), Amount: h.sum("dollars", h.asks)}, time.Time{})
+		h.check()
+	}
 	for h.made < steps && !h.t.Failed() {
 		h.now = h.now.AddDate(0, 0, 1+h.random.IntN(14))
-		before, paid, marked := h.dump(), slices.Clone(h.paid), maps.Clone(h.marked)
+		before, paid, marked, asks := h.dump(), slices.Clone(h.paid), maps.Clone(h.marked), h.asks
 		receipt := h.step()
 		h.made++
 		h.check()
@@ -260,7 +292,7 @@ func (h *loanHome) run(steps int) {
 			h.t.Fatalf("seed %d: Undo of %s leaves other records", h.seed, h.last)
 		}
 		if h.random.IntN(6) == 0 { // some are undone for good
-			h.paid, h.marked = paid, marked
+			h.paid, h.marked, h.asks = paid, marked, asks
 			h.last += ", undone"
 			h.check()
 			continue
@@ -287,7 +319,9 @@ func (h *loanHome) step() kernel.Receipt {
 	today := h.now.Truncate(24 * time.Hour)
 	open := slices.SortedFunc(maps.Keys(h.left(today.AddDate(0, 0, 40))), time.Time.Compare)
 	id := fmt.Sprintf("p%02d", h.made)
-	switch kind := h.random.IntN(10); {
+	switch kind := h.random.IntN(11); {
+	case kind == 10:
+		return h.newAmount(today)
 	case kind < 2 && len(open) > 0: // Pay in Bills, all that is left or a part of the next bill or the one after
 		due := open[h.random.IntN(min(2, len(open)))]
 		rest := h.left(due)[due]
@@ -331,6 +365,29 @@ func (h *loanHome) step() kernel.Receipt {
 		on = today.AddDate(0, 0, -h.random.IntN(12))
 	}
 	return h.transfer(accounts.Transfer{ID: id, FromAccountID: from, ToAccountID: "loan", Day: on, Amount: h.sum(from, h.asks)}, time.Time{})
+}
+
+// newAmount changes what the bill asks for, never to less than the lender does. What was paid until today stays paid.
+func (h *loanHome) newAmount(today time.Time) kernel.Receipt {
+	h.t.Helper()
+	left := h.left(today)
+	for _, due := range h.dueDates(today.AddDate(0, 0, -1)) {
+		if _, isDealt := h.marked[due]; !isDealt && left[due] == 0 {
+			h.marked[due] = h.lastOn[due]
+		}
+	}
+	euros := 500_00 + h.random.Int64N(200)*100
+	h.asks.Amount = euros
+	if h.asks.Currency == "USD" {
+		h.asks.Amount = euros * h.rate / 100
+	}
+	h.last = fmt.Sprintf("the new amount %v", h.asks)
+	form, err := h.h.Recurring.Form(h.t.Context(), "bill")
+	h.must(err)
+	form.Amount = h.asks.Neg()
+	receipt, err := h.h.Recurring.Edit(h.t.Context(), form)
+	h.must(err)
+	return receipt
 }
 
 // sum is what is sent: all of an amount, a part of it, or more. Dollars come in steps of $1.25, a whole euro.
