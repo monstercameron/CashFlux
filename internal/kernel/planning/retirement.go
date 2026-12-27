@@ -46,68 +46,72 @@ type assumed struct {
 
 func (s service) Retirement(ctx context.Context, try *Assumptions) (Retirement, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Retirement, error) {
-		out := Retirement{Today: s.k.Today(), CanEdit: s.k.Allows(kernel.EditRecords), State: RetirementNoAccount}
-		household, err := kernel.Settings(r)
-		if err != nil {
-			return out, err
-		}
-		accounts, err := kernel.List(r, kernel.Accounts)
-		if err != nil {
-			return out, err
-		}
-		kept := make([]domain.Account, 0, len(accounts))
-		for _, a := range accounts {
-			if a.Type == domain.TypeRetirement && accountkind.Counts(a) {
-				kept = append(kept, a)
-			}
-		}
-		if len(kept) == 0 {
-			return out, nil
-		}
-		transactions, err := kernel.List(r, kernel.Transactions)
-		if err != nil {
-			return out, err
-		}
-		balances, err := ledger.BalancesThrough(kept, transactions, out.Today)
-		if err != nil {
-			return out, err
-		}
-		sum, err := kernel.NewSummer(r)
-		if err != nil {
-			return out, err
-		}
-		for _, a := range kept {
-			if err := sum.Add(balances[a.ID]); err != nil {
-				return out, err
-			}
-		}
-		out.Now = sum.Total()
-		stored, err := readAssumptions(r)
-		if err != nil {
-			return out, err
-		}
-		base := kernelread.Rates(household).Base
-		with, err := out.assume(stored, try, base)
-		if err != nil {
-			return out, err
-		}
-		if out.KeptYear, err = keptYear(r, transactions, accounts, out.Today); err != nil {
-			return out, err
-		}
-		if err := out.work(with, base); err != nil {
-			return out, tooLarge("spent", err)
-		}
-		out.Step = stepFor(out.Now.Amount, household.TwoDecimals)
-		if out.Then != nil {
-			out.Step = stepFor(out.End, household.TwoDecimals)
-			if *out.Used.Return > lowerReturn {
-				if err := out.lower(with, base); err != nil {
-					return out, tooLarge("spent", err)
-				}
-			}
-		}
-		return out, tooLarge("spent", out.round())
+		return s.retirement(r, try)
 	})
+}
+
+func (s service) retirement(r kernel.Reader, try *Assumptions) (Retirement, error) {
+	out := Retirement{Today: s.k.Today(), CanEdit: s.k.Allows(kernel.EditRecords), State: RetirementNoAccount}
+	household, err := kernel.Settings(r)
+	if err != nil {
+		return out, err
+	}
+	accounts, err := kernel.List(r, kernel.Accounts)
+	if err != nil {
+		return out, err
+	}
+	kept := make([]domain.Account, 0, len(accounts))
+	for _, a := range accounts {
+		if a.Type == domain.TypeRetirement && accountkind.Counts(a) {
+			kept = append(kept, a)
+		}
+	}
+	if len(kept) == 0 {
+		return out, nil
+	}
+	transactions, err := kernel.List(r, kernel.Transactions)
+	if err != nil {
+		return out, err
+	}
+	balances, err := ledger.BalancesThrough(kept, transactions, out.Today)
+	if err != nil {
+		return out, err
+	}
+	sum, err := kernel.NewSummer(r)
+	if err != nil {
+		return out, err
+	}
+	for _, a := range kept {
+		if err := sum.Add(balances[a.ID]); err != nil {
+			return out, err
+		}
+	}
+	out.Now = sum.Total()
+	stored, err := readAssumptions(r)
+	if err != nil {
+		return out, err
+	}
+	base := kernelread.Rates(household).Base
+	with, err := out.assume(stored, try, base)
+	if err != nil {
+		return out, err
+	}
+	if out.KeptYear, err = keptYear(r, transactions, accounts, out.Today); err != nil {
+		return out, err
+	}
+	if err := out.work(with, base); err != nil {
+		return out, tooLarge("spent", err)
+	}
+	out.Step = stepFor(out.Now.Amount, household.TwoDecimals)
+	if out.Then != nil {
+		out.Step = stepFor(out.End, household.TwoDecimals)
+		if *out.Used.Return > lowerReturn {
+			if err := out.lower(with, base); err != nil {
+				return out, tooLarge("spent", err)
+			}
+		}
+	}
+	return out, tooLarge("spent", out.round())
 }
 
 // lower works the same out with a lower return.
@@ -248,6 +252,9 @@ func (s service) SetRetirement(ctx context.Context, wanted Assumptions) (kernel.
 			return err
 		}
 		if err := wanted.check(tx.Today(), household.BaseCurrency, stored); err != nil {
+			return err
+		}
+		if _, err := s.retirement(tx, &wanted); err != nil {
 			return err
 		}
 		plan := retirement.Plan{}

@@ -117,3 +117,21 @@ func TestAPlanFromAnAccountKeepsItsReturn(t *testing.T) {
 		t.Errorf("it starts with %q %v, want the balance of the account as an amount", form.StartsWith, form.Amount)
 	}
 }
+
+// Retirement assumptions within MaxMinor can still grow past what can be counted over a long
+// horizon. SetRetirement must refuse them so the saved plan never breaks Retirement().
+func TestSetRetirementRefusesPlanThatGrowsPastWhatCanBeCounted(t *testing.T) {
+	_, api := setup(t, pension(10000000), account("chk", domain.TypeChecking, usd(50000)))
+	ret := must(api.Retirement(t.Context(), nil))(t)
+	year := 2106
+	growth := 2500 // 25%
+	huge := Assumptions{Stamp: ret.Saved.Stamp, Year: &year, Added: some(usd(money.MaxMinor)), Return: &growth}
+	_, err := api.SetRetirement(t.Context(), huge)
+	var invalid *kernel.InvalidError
+	if !errors.As(err, &invalid) || invalid.Problems[0].Code != ProblemTooLarge {
+		t.Fatalf("SetRetirement overflowing plan = %v, want %s", err, ProblemTooLarge)
+	}
+	if _, err := api.Retirement(t.Context(), nil); err != nil {
+		t.Errorf("Retirement broken after refused save: %v", err)
+	}
+}
