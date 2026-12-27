@@ -90,11 +90,19 @@ func (p *plan) monthly(t *rx.Track) []widgets.MenuEntry {
 }
 
 func (p *plan) opening(ctx context.Context, t *rx.Track) *design.Opening {
+	// The months to step through stand below the answer of a wide page, and stay there while it is read.
+	waiting := &design.Opening{Pending: true, Notes: 2}
 	if p.yearly(t) {
-		year, _ := p.whole.Get(t)
+		year, ok := p.whole.Get(t)
+		if !ok && p.whole.Err(t) == nil {
+			return waiting
+		}
 		return yearAnswer(ctx, year)
 	}
-	page, _ := p.data.Get(t)
+	page, ok := p.data.Get(t)
+	if !ok && p.data.Err(t) == nil {
+		return waiting
+	}
 	return p.answer(ctx, page)
 }
 

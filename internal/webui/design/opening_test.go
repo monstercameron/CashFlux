@@ -12,7 +12,9 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
@@ -84,6 +86,25 @@ func TestOpeningGetterEvaluatesOncePerUpdate(t *testing.T) {
 	s.WaitFor("second answer", func() bool { return strings.Contains(s.Text(), "Second answer") })
 	if got := calls.Load(); got != 1 {
 		t.Fatalf("Opening getter ran %d times for one update, want 1", got)
+	}
+}
+
+// On a wide page the filters stand below the answer. A page that knows its answer has smaller text below
+// the first sentence keeps room for that too, or the filters would move down when it comes.
+func TestPendingOpeningKeepsRoomForItsNotes(t *testing.T) {
+	window := observers.NewMocks()
+	window.SetMediaQuery("(min-width: "+ds.Value("--fw-bp-split")+")", true)
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Page(observers.WithMocks(ctx, window), design.PageOpts{
+			Title: kit.Msg("t.title"), Opening: rx.Const(&design.Opening{Pending: true, Notes: 2}),
+		})
+	})
+	lead := s.QueryAll(`header [data-lead][data-pending="true"]`)
+	if len(lead) != 1 {
+		t.Fatalf("%d waiting answers in the head, want 1", len(lead))
+	}
+	if room, _ := lead[0].CSSVar("--notes"); !strings.Contains(room, "2 * var(--fw-text-lg)") {
+		t.Errorf("--notes = %q keeps no room for two lines", room)
 	}
 }
 

@@ -43,6 +43,9 @@ type Opening struct {
 	// Pending marks an answer still being worked out so opening temporarily reserves space for a
 	// typical settled answer. Once false, the reservation is removed so short answers leave no hole.
 	Pending bool
+	// Notes is how many lines of smaller text usually follow the first sentence. Pending keeps room for
+	// them as well, so that the filters below the answer of a wide page stay where they are.
+	Notes int
 }
 
 const (
@@ -67,7 +70,7 @@ var (
 	// leadGroupStyle holds the opening answer and its quiet links as one top-left block on desktop.
 	leadGroupStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--fw-space-sm); align-content: start"),
-			css.AttrSel(`[data-pending="true"]`, css.Decls("min-block-size: "+leadHeadPendingHeight)))
+			css.AttrSel(`[data-pending="true"]`, css.Decls("min-block-size: calc("+leadHeadPendingHeight+" + var(--notes, 0px))")))
 	}}
 	answerStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: grid; gap: var(--fw-space-sm); border-radius: var(--fw-radius-sm)"), ds.FocusRing)
@@ -120,6 +123,16 @@ func pendingAttr(now rx.Getter[Opening]) h.Item {
 	return h.BindAttr("data-pending", func(t *rx.Track) string { return strconv.FormatBool(now(t).Pending) })
 }
 
+// notesRoom is the height of the smaller text below the first sentence, with the gap above it.
+func notesRoom(now rx.Getter[Opening]) h.Item {
+	return css.BindProp("--notes", func(t *rx.Track) string {
+		if lines := now(t).Notes; lines > 0 {
+			return fmt.Sprintf("calc(var(--fw-space-sm) + %d * var(--fw-text-lg) * var(--fw-leading-normal))", lines)
+		}
+		return "0px"
+	})
+}
+
 func openingAnswer(ctx context.Context, now rx.Getter[Opening]) h.Node {
 	return h.If(func(t *rx.Track) bool { return len(now(t).Answer) > 0 }, func(ctx context.Context) h.Node {
 		return answer(ctx, func(t *rx.Track) []Sentence { return now(t).Answer })
@@ -136,7 +149,7 @@ func openingLinks(ctx context.Context, now rx.Getter[Opening]) h.Node {
 // unified desktop header; links sit in the sub-row beside the scope filter.
 func openingHeadLead(ctx context.Context, now rx.Getter[Opening], extra ...h.Item) h.Node {
 	return h.If(func(t *rx.Track) bool { return len(now(t).Answer) > 0 || now(t).Pending }, func(ctx context.Context) h.Node {
-		items := append([]h.Item{leadGroupStyle.Sheet(), h.Data("lead", ""), pendingAttr(now)}, extra...)
+		items := append([]h.Item{leadGroupStyle.Sheet(), h.Data("lead", ""), pendingAttr(now), notesRoom(now)}, extra...)
 		return h.Div(append(items, openingAnswer(ctx, now))...)
 	})
 }

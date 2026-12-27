@@ -6,6 +6,7 @@ package budgets_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -406,5 +407,52 @@ func TestUntrackedRowActionsHaveDistinctAccessibleNames(t *testing.T) {
 		if !seen[want] {
 			t.Errorf("missing accessible name %q among %v", want, seen)
 		}
+	}
+}
+
+// slow answers only once it may, and with err when that is set.
+type slow struct {
+	budgets.API
+	gate chan struct{}
+	err  error
+}
+
+func (s slow) Page(ctx context.Context, view budgets.View) (budgets.Page, error) {
+	select {
+	case <-s.gate:
+	case <-ctx.Done():
+		return budgets.Page{}, ctx.Err()
+	}
+	if s.err != nil {
+		return budgets.Page{}, s.err
+	}
+	return s.API.Page(ctx, view)
+}
+
+// The months to step through stand below the answer of a wide page. They stay where they are when it
+// comes, because its room is kept from the beginning.
+func TestTheAnswerHasItsRoomBeforeItComes(t *testing.T) {
+	app, api := household(t)
+	gate := make(chan struct{})
+	s := open(t, app, slow{API: api, gate: gate}, "/budgets")
+	if got := len(s.QueryAll(`[data-pending="true"]`)); got != 1 {
+		t.Errorf("%d answers keep their room while the page is read, want 1", got)
+	}
+	close(gate)
+	s.WaitFor("the answer", has(s, "You have $428 left to spend until"))
+	if got := len(s.QueryAll(`[data-pending="true"]`)); got != 0 {
+		t.Errorf("%d answers still keep their room", got)
+	}
+}
+
+// The room goes when no answer will come, or the reason would stand below a hole.
+func TestAFailedPlanKeepsNoRoomForAnAnswer(t *testing.T) {
+	app, api := household(t)
+	gate := make(chan struct{})
+	close(gate)
+	s := open(t, app, slow{API: api, gate: gate, err: errors.New("disk")}, "/budgets")
+	s.WaitFor("the reason", has(s, "Try again"))
+	if got := len(s.QueryAll(`[data-pending="true"]`)); got != 0 {
+		t.Errorf("%d answers still keep their room", got)
 	}
 }
