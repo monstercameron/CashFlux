@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
-	"github.com/monstercameron/CashFlux/internal/artifacts"
 	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
@@ -232,7 +231,7 @@ func (d *Device) Window(ctx context.Context) (settings.File, error) {
 	}
 	out := settings.File{ID: newID(), Name: "cashflux-window-" + d.today() + ".json", Type: jsonType, Data: bare}
 	for _, file := range ds.Artifacts {
-		if artifacts.IsBinaryKind(file.Kind) && len(file.Bytes) == 0 {
+		if outside(file) {
 			out.Left = append(out.Left, file.Name)
 		}
 	}
@@ -244,15 +243,15 @@ func (d *Device) Window(ctx context.Context) (settings.File, error) {
 		left []string
 	}
 	full := make(chan filled, 1)
+	ctx, cancel := context.WithTimeout(ctx, filesWait)
+	defer cancel()
 	go func() {
 		ds.Artifacts = slices.Clone(ds.Artifacts)
-		left := d.fill(ds.Artifacts)
+		left := d.fill(ctx, ds.Artifacts)
 		if raw, err := store.Export(ds); err == nil {
 			full <- filled{raw, left}
 		}
 	}()
-	ctx, cancel := context.WithTimeout(ctx, filesWait)
-	defer cancel()
 	select {
 	case with := <-full:
 		out.Data, out.Left = with.raw, with.left

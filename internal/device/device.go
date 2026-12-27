@@ -60,6 +60,9 @@ type Options struct {
 	Observers []kernel.Observer
 	Sync      settings.Sync
 	Lock      settings.Lock
+	// Files keeps the contents of files outside the records. Backups and exports take them from here. Nil
+	// means that nothing is kept outside.
+	Files kernel.Files
 	// AI reaches the AI service.
 	AI AIService
 	// Outside asks for messages outside CashFlux. Nil means that the device cannot show any.

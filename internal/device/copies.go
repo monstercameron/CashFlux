@@ -405,13 +405,13 @@ func (d *Device) GoBack(ctx context.Context, copyID string) (settings.Copy, erro
 }
 
 // CopyFile is that of settings.Files.
-func (d *Device) CopyFile(_ context.Context, copyID string) (settings.File, error) {
+func (d *Device) CopyFile(ctx context.Context, copyID string) (settings.File, error) {
 	return ask(d, func() (settings.File, error) {
 		from, ds, err := d.kept(copyID)
 		if err != nil {
 			return settings.File{}, err
 		}
-		left := d.fill(ds.Artifacts)
+		left := d.fill(ctx, ds.Artifacts)
 		data, err := store.Export(portable(ds))
 		return settings.File{ID: newID(), Name: "cashflux-copy-" + from.At.Format(time.DateOnly) + ".json", Type: jsonType, Data: data, Left: left}, err
 	})

@@ -245,7 +245,7 @@ func run() error {
 			CanDeviceUnlock: passcode.CanDeviceUnlock, DeviceUnlock: passcode.UnlockWithDevice,
 		}
 	}
-	devices.Observers = observers
+	devices.Observers, devices.Files = observers, files
 	here = device.New(state, devices)
 	service.Follow(here) // before anything else is made, so that nothing can ask while no answer says "off"
 	web.Copies = here

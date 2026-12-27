@@ -131,7 +131,7 @@ func (d *Device) openSize() contents {
 }
 
 // Backup is that of settings.Files.
-func (d *Device) Backup(_ context.Context, passphrase string) (settings.File, error) {
+func (d *Device) Backup(ctx context.Context, passphrase string) (settings.File, error) {
 	passphrase = strings.TrimSpace(passphrase)
 	if passphrase != "" && utf8.RuneCountInString(passphrase) < leastPassphrase {
 		return settings.File{}, invalid("passphrase", settings.ProblemPassphrase, leastPassphrase)
@@ -144,7 +144,7 @@ func (d *Device) Backup(_ context.Context, passphrase string) (settings.File, er
 		out := settings.File{ID: newID(), Type: jsonType, Name: "cashflux-backup-" + d.today() + ".json"}
 		envelope := backup.Envelope{WorkspaceRegistry: encode(books)}
 		for _, book := range books.Workspaces {
-			ds, left, err := d.complete(book.ID, book.ID == books.ActiveID)
+			ds, left, err := d.complete(ctx, book.ID, book.ID == books.ActiveID)
 			if err != nil {
 				return settings.File{}, fmt.Errorf("back up: %w", err)
 			}
@@ -223,14 +223,14 @@ func (d *Device) Export(ctx context.Context, kind settings.ExportKind) (settings
 		case settings.ExportLog:
 			return file("log.md", "text/markdown", []byte(d.log()), nil)
 		case settings.ExportJSON, settings.ExportSQLite:
-			return d.exportAll(kind, file)
+			return d.exportAll(ctx, kind, file)
 		}
 		return settings.File{}, invalid("kind", settings.ProblemUnknown)
 	})
 }
 
-func (d *Device) exportAll(kind settings.ExportKind, file func(name, kind string, data []byte, err error) (settings.File, error)) (settings.File, error) {
-	ds, left, err := d.complete("", true)
+func (d *Device) exportAll(ctx context.Context, kind settings.ExportKind, file func(name, kind string, data []byte, err error) (settings.File, error)) (settings.File, error) {
+	ds, left, err := d.complete(ctx, "", true)
 	if err != nil {
 		return settings.File{}, err
 	}
@@ -311,10 +311,16 @@ func (d *Device) log() string {
 }
 
 // Checks is that of settings.Files. The kernel adds the records.
-func (d *Device) Checks(context.Context) ([]settings.Finding, error) {
+func (d *Device) Checks(ctx context.Context) ([]settings.Finding, error) {
 	return ask(d, func() ([]settings.Finding, error) {
 		var out []settings.Finding
-		for _, file := range d.app.UnavailableArtifacts() {
+		for _, file := range d.app.Artifacts() {
+			if !outside(file) {
+				continue
+			}
+			if _, ok := d.contents(ctx, file); ok {
+				continue
+			}
 			out = append(out, settings.Finding{ID: "file:" + file.ID, Kind: settings.FindingNoFile, Name: file.Name, Count: 1, Href: "/artifacts?open=" + url.QueryEscape(file.ID)})
 		}
 		return out, nil

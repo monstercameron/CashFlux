@@ -205,7 +205,7 @@ func (d *Device) RenameBook(ctx context.Context, bookID, name string) error {
 }
 
 // BookFile is that of settings.Workspaces.
-func (d *Device) BookFile(_ context.Context, bookID string) (settings.File, error) {
+func (d *Device) BookFile(ctx context.Context, bookID string) (settings.File, error) {
 	return ask(d, func() (settings.File, error) {
 		books, err := d.books()
 		if err != nil {
@@ -215,7 +215,7 @@ func (d *Device) BookFile(_ context.Context, bookID string) (settings.File, erro
 		if !ok {
 			return settings.File{}, kernel.ErrNotFound
 		}
-		ds, left, err := d.complete(bookID, bookID == books.ActiveID)
+		ds, left, err := d.complete(ctx, bookID, bookID == books.ActiveID)
 		if err != nil {
 			return settings.File{}, err
 		}

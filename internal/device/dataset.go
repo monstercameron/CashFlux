@@ -3,6 +3,7 @@
 package device
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"reflect"
@@ -114,56 +115,47 @@ func (d *Device) open() (store.Dataset, error) {
 
 // complete returns the workspace with this id with its files in it, and the names of files that are
 // not on the device.
-func (d *Device) complete(bookID string, open bool) (store.Dataset, []string, error) {
-	var raw []byte
-	if open {
-		ds, err := d.open()
-		if err != nil {
-			return ds, nil, err
-		}
-		if raw, err = store.Export(ds); err != nil {
-			return ds, nil, err
-		}
-	} else {
-		text, err := d.closed(bookID)
-		if err != nil {
-			return store.Dataset{}, nil, err
-		}
-		raw = []byte(text)
-	}
-	full, failed := d.app.CompleteArtifactSnapshot(raw)
-	if failed == nil {
-		raw = full
-	}
-	ds, err := store.Import(raw)
-	if err != nil || failed == nil {
+func (d *Device) complete(ctx context.Context, bookID string, open bool) (store.Dataset, []string, error) {
+	ds, err := d.dataset(bookID, open)
+	if err != nil {
 		return ds, nil, err
 	}
-	return ds, d.fill(ds.Artifacts), nil
+	return ds, d.fill(ctx, ds.Artifacts), nil
 }
 
-// fill adds what can be found of the files one by one, and names the others.
-func (d *Device) fill(files []domain.Artifact) []string {
+// fill puts the contents that the device keeps outside the records into files, and names those that it
+// cannot hand out.
+func (d *Device) fill(ctx context.Context, files []domain.Artifact) []string {
 	var left []string
 	for i, file := range files {
-		if !artifacts.IsBinaryKind(file.Kind) || len(file.Bytes) > 0 || file.Size == 0 && file.BlobRef == nil {
+		if !outside(file) {
 			continue
 		}
-		raw, err := store.Export(store.Dataset{Artifacts: []domain.Artifact{file}})
-		if err == nil {
-			raw, err = d.app.CompleteArtifactSnapshot(raw)
-		}
-		var one store.Dataset
-		if err == nil {
-			one, err = store.Import(raw)
-		}
-		if err != nil || len(one.Artifacts) != 1 {
+		data, ok := d.contents(ctx, file)
+		if !ok {
 			left = append(left, file.Name)
 			continue
 		}
-		files[i] = one.Artifacts[0]
+		files[i].Bytes = data
 	}
 	return left
+}
+
+// outside reports whether the contents of a file are not in its record.
+func outside(file domain.Artifact) bool {
+	return artifacts.KeepsFile(file) && len(file.Bytes) == 0 && (file.Size > 0 || file.BlobRef != nil)
+}
+
+// contents returns what the device keeps of a file, and false when it is missing, damaged or another one.
+func (d *Device) contents(ctx context.Context, file domain.Artifact) ([]byte, bool) {
+	if d.options.Files == nil {
+		return nil, false
+	}
+	kept, err := d.options.Files.Get(ctx, file.ID)
+	if err != nil || len(kept.Data) == 0 || file.Size > 0 && len(kept.Data) != file.Size {
+		return nil, false
+	}
+	return kept.Data, true
 }
 
 // closed returns the saved dataset of a workspace that is not open.
