@@ -166,15 +166,28 @@ func entryTouchesSavedList(e auditlog.Entry) bool {
 type commandIndex struct {
 	buckets map[[32]byte][]auditlog.Entry
 	trans   map[string]map[RecordKey][2]string
+	report  bool
 }
 
 func newCommandIndex(entries []auditlog.Entry, trans map[string]map[RecordKey][2]string) commandIndex {
+	return indexCommands(entries, trans, false)
+}
+
+// newReportIndex is an index for telling a person what is lost. A command whose values were cleared no
+// longer says which dates it marked as paid, but when another one of the same kind left every record
+// exactly the same, its work is still there and is not named as lost. Merging never relies on this.
+func newReportIndex(entries []auditlog.Entry, trans map[string]map[RecordKey][2]string) commandIndex {
+	return indexCommands(entries, trans, true)
+}
+
+func indexCommands(entries []auditlog.Entry, trans map[string]map[RecordKey][2]string, report bool) commandIndex {
 	idx := commandIndex{
 		buckets: make(map[[32]byte][]auditlog.Entry, len(entries)),
 		trans:   trans,
+		report:  report,
 	}
 	for _, e := range entries {
-		sig := entrySignature(e, trans[e.ID])
+		sig := entrySignature(e, trans[e.ID], report)
 		idx.buckets[sig] = append(idx.buckets[sig], e)
 	}
 	return idx
@@ -189,9 +202,9 @@ func (idx commandIndex) findMatchID(e auditlog.Entry, eTrans map[RecordKey][2]st
 	if len(idx.buckets) == 0 {
 		return "", false
 	}
-	sig := entrySignature(e, eTrans)
+	sig := entrySignature(e, eTrans, idx.report)
 	for _, cand := range idx.buckets[sig] {
-		if sameCommandChanges(cand, e, idx.trans[cand.ID], eTrans) {
+		if sameCommandChanges(cand, e, idx.trans[cand.ID], eTrans, idx.report) {
 			return cand.ID, true
 		}
 	}
@@ -200,7 +213,8 @@ func (idx commandIndex) findMatchID(e auditlog.Entry, eTrans map[RecordKey][2]st
 
 // entrySignature returns a deterministic SHA-256 digest of an entry's command, action, undone
 // targets, and sorted record changes (normalizing timestamp-valued saved lists to their key delta).
-func entrySignature(e auditlog.Entry, trans map[RecordKey][2]string) [32]byte {
+// For a report it leaves out what such a list became, see newReportIndex.
+func entrySignature(e auditlog.Entry, trans map[RecordKey][2]string, report bool) [32]byte {
 	h := sha256.New()
 	writeStr := func(s string) {
 		var n [8]byte
@@ -233,7 +247,9 @@ func entrySignature(e auditlog.Entry, trans map[RecordKey][2]string) [32]byte {
 		}
 		h.Write([]byte{0xff})
 		if isTimestampSavedList(c.Table, c.ID) {
-			writeTimestampListSig(c, trans, writeStr)
+			if !report {
+				writeTimestampListSig(c, trans, writeStr)
+			}
 			continue
 		}
 		// Before/After are SHA-256 digests of the full record JSON, so omitting Fields lets a
@@ -359,21 +375,26 @@ func isTimestampSavedList(table, id string) bool {
 // sameCommandChanges reports whether two diverged audit entries represent the exact same command
 // making the exact same changes (ignoring audit entry IDs, timestamps, and timestamp-valued list
 // entries).
-func sameCommandChanges(a, b auditlog.Entry, aTrans, bTrans map[RecordKey][2]string) bool {
+func sameCommandChanges(a, b auditlog.Entry, aTrans, bTrans map[RecordKey][2]string, report bool) bool {
 	if !slices.Equal(a.Undoes, b.Undoes) {
 		return false
 	}
-	return sameCommandBody(a, b, aTrans, bTrans)
+	return sameCommandBody(a, b, aTrans, bTrans, report)
 }
 
-func sameUndoChanges(a, b auditlog.Entry, aTrans, bTrans map[RecordKey][2]string) bool {
+func sameUndoChanges(a, b auditlog.Entry, aTrans, bTrans map[RecordKey][2]string, report bool) bool {
 	if len(a.Undoes) != 1 || len(b.Undoes) != 1 {
 		return false
 	}
-	return sameCommandBody(a, b, aTrans, bTrans)
+	return sameCommandBody(a, b, aTrans, bTrans, report)
 }
 
-func sameCommandBody(a, b auditlog.Entry, aTrans, bTrans map[RecordKey][2]string) bool {
+// changesRecords reports whether e changed anything besides lists of time stamps.
+func changesRecords(e auditlog.Entry) bool {
+	return slices.ContainsFunc(e.Changes, func(c auditlog.RecordChange) bool { return !isTimestampSavedList(c.Table, c.ID) })
+}
+
+func sameCommandBody(a, b auditlog.Entry, aTrans, bTrans map[RecordKey][2]string, report bool) bool {
 	if a.Command != b.Command || a.Action != b.Action || a.Whole != b.Whole || len(a.Changes) != len(b.Changes) {
 		return false
 	}
@@ -391,6 +412,9 @@ func sameCommandBody(a, b auditlog.Entry, aTrans, bTrans map[RecordKey][2]string
 				if !sameListKeyDelta(da[0], da[1], db[0], db[1]) {
 					return false
 				}
+				continue
+			}
+			if report && (!okA && a.Dropped || !okB && b.Dropped) && changesRecords(a) {
 				continue
 			}
 			if !sameListKeyDelta(xa.Before, xa.After, xb.Before, xb.After) {
@@ -485,7 +509,7 @@ func filterIdenticalCommands(localInfo, serverInfo *divergedInfo, localTrans, se
 	undoneServer, undoOfServer := undoneEntryMap(serverInfo.coupled)
 	serverBuckets := make(map[[32]byte][]int, len(serverInfo.coupled))
 	for j, se := range serverInfo.coupled {
-		sig := entrySignature(se, serverTrans[se.ID])
+		sig := entrySignature(se, serverTrans[se.ID], false)
 		serverBuckets[sig] = append(serverBuckets[sig], j)
 	}
 	matchedServer := make([]bool, len(serverInfo.coupled))
@@ -495,13 +519,13 @@ func filterIdenticalCommands(localInfo, serverInfo *divergedInfo, localTrans, se
 			continue
 		}
 		leUndone := undoneLocal[le.ID]
-		sig := entrySignature(le, localTrans[le.ID])
+		sig := entrySignature(le, localTrans[le.ID], false)
 		for _, j := range serverBuckets[sig] {
 			if matchedServer[j] || leUndone != undoneServer[serverInfo.coupled[j].ID] {
 				continue
 			}
 			se := serverInfo.coupled[j]
-			if !sameCommandChanges(le, se, localTrans[le.ID], serverTrans[se.ID]) {
+			if !sameCommandChanges(le, se, localTrans[le.ID], serverTrans[se.ID], false) {
 				continue
 			}
 			if !leUndone {
@@ -515,7 +539,7 @@ func filterIdenticalCommands(localInfo, serverInfo *divergedInfo, localTrans, se
 				continue
 			}
 			lu, su := localInfo.coupled[luIdx], serverInfo.coupled[suIdx]
-			if !sameUndoChanges(lu, su, localTrans[lu.ID], serverTrans[su.ID]) {
+			if !sameUndoChanges(lu, su, localTrans[lu.ID], serverTrans[su.ID], false) {
 				continue
 			}
 			matchedLocal[i], matchedServer[j] = true, true

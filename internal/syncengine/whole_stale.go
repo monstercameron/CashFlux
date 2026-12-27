@@ -282,12 +282,16 @@ func filterUnmatchedEntries(
 			}
 		}
 	}
-	liveIdx := newCommandIndex(liveDst, dstTrans)
+	index := newReportIndex
+	if strictUndone {
+		index = newCommandIndex
+	}
+	liveIdx := index(liveDst, dstTrans)
 	undoneIdx := liveIdx
 	if strictUndone {
-		undoneIdx = newCommandIndex(undoneDstOnly, dstTrans)
+		undoneIdx = index(undoneDstOnly, dstTrans)
 	} else if len(undoneSrc) > 0 && len(undoneDst) > 0 {
-		undoneIdx = newCommandIndex(dstCandidates, dstTrans)
+		undoneIdx = index(dstCandidates, dstTrans)
 	}
 	matchedTargets := map[string]string{}
 	recordMatch := func(dstID string) {
@@ -328,7 +332,7 @@ func filterUnmatchedEntries(
 			}
 			if uIdx, ok := undoOfDst[target]; ok {
 				dstUndo := dstAll[uIdx]
-				if sameUndoChanges(e, dstUndo, srcTrans[e.ID], dstTrans[dstUndo.ID]) {
+				if sameUndoChanges(e, dstUndo, srcTrans[e.ID], dstTrans[dstUndo.ID], !strictUndone) {
 					recordMatch(dstUndo.ID)
 					continue
 				}
@@ -442,5 +446,5 @@ func liveWinningIndexes(
 			liveServerWinners = append(liveServerWinners, e)
 		}
 	}
-	return undoneLocal, undoneServer, newCommandIndex(liveLocalWinners, localTrans), newCommandIndex(liveServerWinners, serverTrans)
+	return undoneLocal, undoneServer, newReportIndex(liveLocalWinners, localTrans), newReportIndex(liveServerWinners, serverTrans)
 }

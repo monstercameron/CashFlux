@@ -97,6 +97,8 @@ func describeDroppedEntry(e auditlog.Entry, datasets ...store.Dataset) settings.
 		nonKV++
 	}
 	switch {
+	case len(e.Undoes) > 0:
+		return settings.DroppedChange{Kind: cmp.Or(e.Action, "undone"), Name: name}
 	case e.Command == "recurring.pay":
 		return settings.DroppedChange{Kind: "paid", Name: cmp.Or(findRecurringName(e, datasets...), name)}
 	case e.Command == "recurring.postDue":

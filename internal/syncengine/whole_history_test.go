@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/auditlog"
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/store"
@@ -218,5 +219,33 @@ func TestDroppedAuditEntriesNeverMatchesSharedEarlierRepeat(t *testing.T) {
 	dropped, _ := DroppedAuditEntries(beforeDS, afterDS, now)
 	if len(dropped) != 1 || dropped[0].ID != "move-2" {
 		t.Fatalf("DroppedAuditEntries = %+v, want [move-2] (shared move-1 must not mask dropped repeat)", dropped)
+	}
+}
+
+// Two devices posted the same bill, and one of them has cleared the values of that command. The bill is
+// still there, so nobody is told that it is lost. Merging does not take the two for the same command,
+// because the paid marks of the cleared one are not known.
+func TestAClearedPostingIsNotNamedAsLostWhenItsBillsAreThere(t *testing.T) {
+	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	posting := func(id, payment, stamp string) auditlog.Entry {
+		quoted := func(s string) json.RawMessage { raw, _ := json.Marshal(s); return raw }
+		return auditlog.Entry{ID: id, At: now.AddDate(0, -4, 0), Command: "recurring.postDue", Action: "added", Changes: auditlog.Changes{
+			{Table: transactionTable, ID: payment, After: "the payment"},
+			{Table: valueTable, ID: bills.PaidKey, Before: "none", After: stamp, Fields: []auditlog.FieldValues{
+				{Before: quoted("{}"), After: quoted(`{"recurring:rent|2026-08-27":` + stamp + `}`)}}},
+		}}
+	}
+	with := func(entries ...auditlog.Entry) store.Dataset { return store.Dataset{AuditEntries: entries} }
+	mine := posting("mine", "rent-aug", "1").WithoutValues()
+	theirs := with(posting("theirs", "rent-aug", "2"))
+	if lost, _ := DroppedAuditEntries(with(mine), theirs, now); len(lost) != 0 {
+		t.Errorf("named as lost: %+v", lost)
+	}
+	if stale := droppedElsewhere([]auditlog.Entry{mine}, nil, theirs.AuditEntries, nil, true, with(mine), theirs, now); len(stale) != 1 {
+		t.Errorf("merging takes the cleared command for the other one: %+v", stale)
+	}
+	other := with(posting("theirs", "rent-sep", "2"))
+	if lost, _ := DroppedAuditEntries(with(mine), other, now); len(lost) != 1 {
+		t.Errorf("another payment stands for the lost one: %+v", lost)
 	}
 }
