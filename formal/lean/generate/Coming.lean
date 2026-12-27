@@ -193,7 +193,7 @@ private def datesVectors : List String :=
     let r : Schedule := ⟨c, nd, dd⟩
     let a1 := r.advance
     let a2 := a1.advance
-    let ds := dueDates r 200 lo hi
+    let ds := dueDates r maxDueDates lo hi
     let dsStr := ",".intercalate (ds.map fmtDate)
     s!"3\t{cadenceStr c}\t{fmtDate nd}\t{dd}\t{fmtDate lo}\t{fmtDate mid}\t{fmtDate hi}\t{fmtDate a1.nextDue}\t{a1.dueDay}\t{fmtDate a2.nextDue}\t{dsStr}"
   let edges : List String :=

@@ -603,7 +603,7 @@ def freeForGoals (cash overdrawn bills aside goals planned keep : Int) : Int × 
   bills, aside, or goals.
 - When `GoalsShort`, `goals - free` equals `SafeSpend.lacking` to the cent (when `planned = 0`). -/
 theorem freeForGoals_spec (cash overdrawn bills aside goals planned keep : Int)
-    (hg : 0 ≤ goals) (hk : 0 ≤ keep) (_ha : 0 ≤ aside) (hp : 0 ≤ planned) :
+    (hg : 0 ≤ goals) (hk : 0 ≤ keep) :
     let w : SafeSpend.Wants := ⟨overdrawn, bills, aside, goals + planned, keep⟩
     let (free, spendable) := freeForGoals cash overdrawn bills aside goals planned keep
     0 ≤ spendable ∧ spendable ≤ free ∧
@@ -1171,6 +1171,14 @@ def walkFwd (r : Schedule) (fromDate untilDate : CalDate) : Nat → CalDate → 
       let rest := walkFwd r fromDate untilDate n (r.dueAfter cur)
       if calLe fromDate cur then cur :: rest else rest
 
+/-- Maximum steps walked in each direction by `domain.Recurring.DueDates` (`maxDueDates = 2000`). -/
+def maxDueDates : Nat := 2000
+
+/-- A schedule is valid when its `nextDue` is a valid Gregorian calendar date.
+(`dueDay` may be any `Nat`: `dayOfMonth` clamps it into `[1, 31]`, matching Go.) -/
+def Schedule.valid (r : Schedule) : Prop :=
+  r.nextDue.valid
+
 /-- Mirrors `domain.Recurring.DueDates(from, until)` with step bound `fuel`. -/
 def dueDates (r : Schedule) (fuel : Nat) (fromDate untilDate : CalDate) : List CalDate :=
   walkBack r fromDate untilDate fuel (r.dueBefore r.nextDue) [] ++
@@ -1251,9 +1259,7 @@ private theorem calLe_iff_not_lt (a b : CalDate) : calLe a b = true ↔ calLt b 
     · exact h1
     · rw [h] at h2; cases h2
 
-/-- **Two halves of a period give the same due dates as the whole** for any sorted list of valid
-schedule dates split between `mid` and `nextDay mid`. -/
-theorem sorted_filter_split (xs : List CalDate) (fromDate mid untilDate : CalDate)
+private theorem sorted_filter_split (xs : List CalDate) (fromDate mid untilDate : CalDate)
     (hvalid : ∀ d ∈ xs, d.valid) (hmidV : mid.valid)
     (h1 : calLe fromDate mid = true) (h2 : calLe (nextDay mid) untilDate = true)
     (hsorted : strictlySorted xs) :
@@ -1349,31 +1355,307 @@ theorem sorted_filter_split (xs : List CalDate) (fromDate mid untilDate : CalDat
       · simp [hrest_empty] at hrec; exact hrec
       · simp [hrest_empty] at hrec; simp [hrec]
 
-private theorem walkBack_eq_filter (r : Schedule) (fromDate untilDate : CalDate)
-    (hstep : ∀ d, calLt (r.dueBefore d) d = true) :
-    ∀ n cur acc,
+private theorem calLt_nextDay (d : CalDate) (hv : d.valid) : calLt d (nextDay d) = true := by
+  rw [← calLt_nextDay_iff (nextDay d) d (nextDay_valid d hv) hv]
+  simp [calLe]
+
+private theorem calLt_prevDay (d : CalDate) (hv : d.valid) : calLt (prevDay d) d = true := by
+  have h := calLt_nextDay (prevDay d) (prevDay_valid d hv)
+  rwa [nextDay_prevDay d hv] at h
+
+private theorem addDaysNat_valid (d : CalDate) (hv : d.valid) (n : Nat) : (addDaysNat d n).valid := by
+  induction n generalizing d with
+  | zero => exact hv
+  | succ k ih => exact ih (nextDay d) (nextDay_valid d hv)
+
+private theorem addDaysNat_gt (d : CalDate) (hv : d.valid) (n : Nat) (hn : 0 < n) :
+    calLt d (addDaysNat d n) = true := by
+  induction n generalizing d with
+  | zero => omega
+  | succ k ih =>
+    cases k with
+    | zero => exact calLt_nextDay d hv
+    | succ m =>
+      exact calLt_trans (calLt_nextDay d hv) (ih (nextDay d) (nextDay_valid d hv) (by omega))
+
+private theorem subDaysNat_valid (d : CalDate) (hv : d.valid) (n : Nat) : (subDaysNat d n).valid := by
+  induction n generalizing d with
+  | zero => exact hv
+  | succ k ih => exact ih (prevDay d) (prevDay_valid d hv)
+
+private theorem subDaysNat_lt (d : CalDate) (hv : d.valid) (n : Nat) (hn : 0 < n) :
+    calLt (subDaysNat d n) d = true := by
+  induction n generalizing d with
+  | zero => omega
+  | succ k ih =>
+    cases k with
+    | zero => exact calLt_prevDay d hv
+    | succ m =>
+      exact calLt_trans (ih (prevDay d) (prevDay_valid d hv) (by omega)) (calLt_prevDay d hv)
+
+private theorem dayOfMonth_bounds (r : Schedule) (hr : r.valid) :
+    1 ≤ r.dayOfMonth ∧ r.dayOfMonth ≤ 31 := by
+  obtain ⟨_, _, hd1, hdm⟩ := hr
+  have hdim := (daysInMonth_pos r.nextDue.year r.nextDue.month).2
+  unfold Schedule.dayOfMonth
+  by_cases h : (r.dueDay > r.nextDue.day && r.nextDue.day == daysInMonth r.nextDue.year r.nextDue.month) = true
+  · rw [ite_eq_left h]
+    simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
+    omega
+  · rw [ite_eq_right h]
+    omega
+
+private theorem monthDate_valid (start : CalDate) (delta : Int) (anchor : Nat) (ha : 1 ≤ anchor) :
+    (monthDate start delta anchor).valid := by
+  unfold monthDate CalDate.valid
+  dsimp only
+  have hdim := daysInMonth_pos
+    ((start.year * 12 + ((start.month - 1 : Nat) : Int) + delta) / 12)
+    (((start.year * 12 + ((start.month - 1 : Nat) : Int) + delta) % 12).toNat + 1)
+  refine ⟨by omega, by omega, by omega, by omega⟩
+
+private theorem monthDate_monthIndex (start : CalDate) (delta : Int) (anchor : Nat) :
+    (monthDate start delta anchor).year * 12 + (((monthDate start delta anchor).month - 1 : Nat) : Int) =
+      start.year * 12 + ((start.month - 1 : Nat) : Int) + delta := by
+  unfold monthDate
+  dsimp only
+  omega
+
+private theorem calLt_of_monthIndex_lt (a b : CalDate)
+    (ha : 1 ≤ a.month ∧ a.month ≤ 12) (hb : 1 ≤ b.month ∧ b.month ≤ 12)
+    (hlt : a.year * 12 + ((a.month - 1 : Nat) : Int) < b.year * 12 + ((b.month - 1 : Nat) : Int)) :
+    calLt a b = true := by
+  unfold calLt
+  simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq]
+  by_cases hy : a.year < b.year
+  · exact Or.inl hy
+  · right
+    exact ⟨by omega, Or.inl (by omega)⟩
+
+private theorem monthDate_gt (start : CalDate) (delta : Int) (anchor : Nat)
+    (hs : start.valid) (hd : 0 < delta) (ha : 1 ≤ anchor) :
+    calLt start (monthDate start delta anchor) = true := by
+  have hv := monthDate_valid start delta anchor ha
+  have hidx := monthDate_monthIndex start delta anchor
+  exact calLt_of_monthIndex_lt start (monthDate start delta anchor)
+    ⟨hs.1, hs.2.1⟩ ⟨hv.1, hv.2.1⟩ (by omega)
+
+private theorem monthDate_lt (start : CalDate) (delta : Int) (anchor : Nat)
+    (hs : start.valid) (hd : delta < 0) (ha : 1 ≤ anchor) :
+    calLt (monthDate start delta anchor) start = true := by
+  have hv := monthDate_valid start delta anchor ha
+  have hidx := monthDate_monthIndex start delta anchor
+  exact calLt_of_monthIndex_lt (monthDate start delta anchor) start
+    ⟨hv.1, hv.2.1⟩ ⟨hs.1, hs.2.1⟩ (by omega)
+
+private theorem cadence_days_months_disjoint (c : Cadence) :
+    (c.days > 0 → c.months = 0) ∧ (c.months > 0 → c.days = 0) := by
+  cases c <;> simp [Cadence.days, Cadence.months]
+
+/-- **Going forward keeps dates valid**, for every cadence and every valid schedule and date. -/
+theorem dueAfter_valid (r : Schedule) (d : CalDate) (hr : r.valid) (hd : d.valid) :
+    (r.dueAfter d).valid := by
+  unfold Schedule.dueAfter Schedule.step cadenceNext
+  by_cases hdays : r.cadence.days > 0
+  · have hm0 : r.cadence.months = 0 := (cadence_days_months_disjoint r.cadence).1 hdays
+    simp only [hdays, hm0, ↓reduceIte]
+    exact addDaysNat_valid d hd r.cadence.days
+  · by_cases hmonths : r.cadence.months > 0
+    · have hne : r.cadence.months ≠ 0 := by omega
+      simp only [hdays, hmonths, hne, ↓reduceIte]
+      exact monthDate_valid _ 0 r.dayOfMonth (dayOfMonth_bounds r hr).1
+    · have hm0 : r.cadence.months = 0 := by omega
+      simp only [hdays, hm0, Nat.not_lt_zero, ↓reduceIte]
+      by_cases h15 : d.day < 15
+      · simp only [h15, ↓reduceIte]
+        have hdim := (daysInMonth_pos d.year d.month).1
+        exact ⟨hd.1, hd.2.1, by dsimp only; decide, by dsimp only; omega⟩
+      · simp only [h15, ↓reduceIte]
+        exact monthDate_valid d 1 1 (by omega)
+
+/-- **Going forward is strictly later**, for every cadence and every valid schedule and date. -/
+theorem dueAfter_gt (r : Schedule) (d : CalDate) (hr : r.valid) (hd : d.valid) :
+    calLt d (r.dueAfter d) = true := by
+  unfold Schedule.dueAfter Schedule.step cadenceNext
+  by_cases hdays : r.cadence.days > 0
+  · have hm0 : r.cadence.months = 0 := (cadence_days_months_disjoint r.cadence).1 hdays
+    simp only [hdays, hm0, ↓reduceIte]
+    exact addDaysNat_gt d hd r.cadence.days hdays
+  · by_cases hmonths : r.cadence.months > 0
+    · have hne : r.cadence.months ≠ 0 := by omega
+      simp only [hdays, hmonths, hne, ↓reduceIte]
+      let to := monthDate d (r.cadence.months : Int) d.day
+      let res := monthDate ⟨to.year, to.month, 1⟩ 0 r.dayOfMonth
+      have hv : res.valid := monthDate_valid ⟨to.year, to.month, 1⟩ 0 r.dayOfMonth (dayOfMonth_bounds r hr).1
+      have hidx1 := monthDate_monthIndex d (r.cadence.months : Int) d.day
+      have hidx2 := monthDate_monthIndex ⟨to.year, to.month, 1⟩ 0 r.dayOfMonth
+      exact calLt_of_monthIndex_lt d res ⟨hd.1, hd.2.1⟩ ⟨hv.1, hv.2.1⟩ (by dsimp only [res, to] at hidx1 hidx2 ⊢; omega)
+    · have hm0 : r.cadence.months = 0 := by omega
+      simp only [hdays, hm0, Nat.not_lt_zero, ↓reduceIte]
+      by_cases h15 : d.day < 15
+      · simp only [h15, ↓reduceIte, calLt]
+        simp
+      · simp only [h15, ↓reduceIte]
+        exact monthDate_gt d 1 1 hd (by omega) (by omega)
+
+/-- **Going back keeps dates valid**, for every cadence and every valid schedule and date. -/
+theorem dueBefore_valid (r : Schedule) (d : CalDate) (hr : r.valid) (hd : d.valid) :
+    (r.dueBefore d).valid := by
+  unfold Schedule.dueBefore Schedule.step cadencePrev
+  by_cases hdays : r.cadence.days > 0
+  · have hm0 : r.cadence.months = 0 := (cadence_days_months_disjoint r.cadence).1 hdays
+    simp only [hdays, hm0, ↓reduceIte]
+    exact subDaysNat_valid d hd r.cadence.days
+  · by_cases hmonths : r.cadence.months > 0
+    · have hne : r.cadence.months ≠ 0 := by omega
+      simp only [hdays, hmonths, hne, ↓reduceIte]
+      exact monthDate_valid _ 0 r.dayOfMonth (dayOfMonth_bounds r hr).1
+    · have hm0 : r.cadence.months = 0 := by omega
+      simp only [hdays, hm0, Nat.not_lt_zero, ↓reduceIte]
+      by_cases h15 : d.day ≥ 15
+      · simp only [h15, ↓reduceIte]
+        have hdim := (daysInMonth_pos d.year d.month).1
+        exact ⟨hd.1, hd.2.1, by dsimp only; decide, by dsimp only; omega⟩
+      · simp only [h15, ↓reduceIte]
+        exact monthDate_valid d (-1) 15 (by omega)
+
+/-- **Going back is strictly earlier**, for every cadence and every valid schedule and date. -/
+theorem dueBefore_lt (r : Schedule) (d : CalDate) (hr : r.valid) (hd : d.valid) :
+    calLt (r.dueBefore d) d = true := by
+  unfold Schedule.dueBefore Schedule.step cadencePrev
+  by_cases hdays : r.cadence.days > 0
+  · have hm0 : r.cadence.months = 0 := (cadence_days_months_disjoint r.cadence).1 hdays
+    simp only [hdays, hm0, ↓reduceIte]
+    exact subDaysNat_lt d hd r.cadence.days hdays
+  · by_cases hmonths : r.cadence.months > 0
+    · have hne : r.cadence.months ≠ 0 := by omega
+      simp only [hdays, hmonths, hne, ↓reduceIte]
+      let to := monthDate d (-(r.cadence.months : Int)) d.day
+      let res := monthDate ⟨to.year, to.month, 1⟩ 0 r.dayOfMonth
+      have hv : res.valid := monthDate_valid ⟨to.year, to.month, 1⟩ 0 r.dayOfMonth (dayOfMonth_bounds r hr).1
+      have hidx1 := monthDate_monthIndex d (-(r.cadence.months : Int)) d.day
+      have hidx2 := monthDate_monthIndex ⟨to.year, to.month, 1⟩ 0 r.dayOfMonth
+      exact calLt_of_monthIndex_lt res d ⟨hv.1, hv.2.1⟩ ⟨hd.1, hd.2.1⟩ (by dsimp only [res, to] at hidx1 hidx2 ⊢; omega)
+    · have hm0 : r.cadence.months = 0 := by omega
+      simp only [hdays, hm0, Nat.not_lt_zero, ↓reduceIte]
+      by_cases h15 : d.day ≥ 15
+      · simp only [h15, ↓reduceIte, calLt]
+        simp [show 1 < d.day by omega]
+      · simp only [h15, ↓reduceIte]
+        exact monthDate_lt d (-1) 15 hd (by omega) (by omega)
+
+private theorem backChain_append (r : Schedule) (n : Nat) :
+    ∀ cur acc ys, backChain r n cur (acc ++ ys) = backChain r n cur acc ++ ys := by
+  induction n with
+  | zero => intro _ _ _; rfl
+  | succ k ih =>
+    intro cur acc ys
+    exact ih (r.dueBefore cur) (cur :: acc) ys
+
+private theorem backChain_valid (r : Schedule) (hr : r.valid) :
+    ∀ n cur acc, cur.valid → (∀ d ∈ acc, d.valid) →
+      ∀ d ∈ backChain r n cur acc, d.valid := by
+  intro n
+  induction n with
+  | zero => intro _ _ _ hacc d hd; exact hacc d hd
+  | succ k ih =>
+    intro cur acc hcur hacc d hd
+    apply ih (r.dueBefore cur) (cur :: acc) (dueBefore_valid r cur hr hcur) _ d hd
+    intro x hx
+    rcases List.mem_cons.mp hx with rfl | hx'
+    · exact hcur
+    · exact hacc x hx'
+
+private theorem fwdChain_valid (r : Schedule) (hr : r.valid) :
+    ∀ n cur, cur.valid → ∀ d ∈ fwdChain r n cur, d.valid := by
+  intro n
+  induction n with
+  | zero => intro _ _ d hd; cases hd
+  | succ k ih =>
+    intro cur hcur d hd
+    rcases List.mem_cons.mp hd with rfl | hd'
+    · exact hcur
+    · exact ih (r.dueAfter cur) (dueAfter_valid r cur hr hcur) d hd'
+
+/-- **Every date in the full backward-and-forward chain of a valid schedule is valid.** -/
+theorem dueChain_valid (r : Schedule) (fuel : Nat) (hr : r.valid) :
+    ∀ d ∈ backChain r fuel (r.dueBefore r.nextDue) [] ++ fwdChain r fuel r.nextDue, d.valid := by
+  intro d hd
+  rcases List.mem_append.mp hd with hb | hf
+  · exact backChain_valid r hr fuel (r.dueBefore r.nextDue) [] (dueBefore_valid r r.nextDue hr hr)
+      (fun _ h => by cases h) d hb
+  · exact fwdChain_valid r hr fuel r.nextDue hr d hf
+
+private theorem fwdChain_sorted (r : Schedule) (hr : r.valid) :
+    ∀ n cur, cur.valid → strictlySorted (fwdChain r n cur) := by
+  intro n
+  induction n with
+  | zero => intro _ _; trivial
+  | succ k ih =>
+    intro cur hcur
+    cases k with
+    | zero => trivial
+    | succ m =>
+      exact ⟨dueAfter_gt r cur hr hcur, ih (r.dueAfter cur) (dueAfter_valid r cur hr hcur)⟩
+
+private theorem backChain_sorted (r : Schedule) (hr : r.valid) :
+    ∀ n cur acc, cur.valid → strictlySorted acc →
+      (∀ x, acc.head? = some x → calLt cur x = true) →
+      strictlySorted (backChain r n cur acc) := by
+  intro n
+  induction n with
+  | zero => intro _ _ _ hacc _; exact hacc
+  | succ k ih =>
+    intro cur acc hcur hacc hhead
+    apply ih (r.dueBefore cur) (cur :: acc) (dueBefore_valid r cur hr hcur)
+    · cases acc with
+      | nil => trivial
+      | cons x xs => exact ⟨hhead x rfl, hacc⟩
+    · intro x hx
+      simp only [List.head?_cons, Option.some.injEq] at hx
+      subst hx
+      exact dueBefore_lt r cur hr hcur
+
+/-- **The full backward-and-forward chain of any valid schedule is strictly sorted.** -/
+theorem dueChain_strictlySorted (r : Schedule) (fuel : Nat) (hr : r.valid) :
+    strictlySorted (backChain r fuel (r.dueBefore r.nextDue) [] ++ fwdChain r fuel r.nextDue) := by
+  rw [← backChain_append r fuel (r.dueBefore r.nextDue) [] (fwdChain r fuel r.nextDue)]
+  simp only [List.nil_append]
+  apply backChain_sorted r hr fuel (r.dueBefore r.nextDue) (fwdChain r fuel r.nextDue)
+    (dueBefore_valid r r.nextDue hr hr) (fwdChain_sorted r hr fuel r.nextDue hr)
+  intro x hx
+  cases fuel with
+  | zero => simp [fwdChain] at hx
+  | succ k =>
+    simp only [fwdChain, List.head?_cons, Option.some.injEq] at hx
+    subst hx
+    exact dueBefore_lt r r.nextDue hr hr
+
+private theorem walkBack_eq_filter (r : Schedule) (fromDate untilDate : CalDate) (hr : r.valid) :
+    ∀ n cur acc, cur.valid →
       walkBack r fromDate untilDate n cur (acc.filter (inRange fromDate untilDate)) =
         (backChain r n cur acc).filter (inRange fromDate untilDate) := by
   intro n
   induction n with
-  | zero => intro cur acc; rfl
+  | zero => intro cur acc _; rfl
   | succ k ih =>
-    intro cur acc
+    intro cur acc hcur
     unfold walkBack backChain
     by_cases hlt : calLt cur fromDate = true
     · rw [ite_eq_left hlt]
-      -- Every element added by `backChain` from `cur` onward is `< fromDate`, so all get filtered out!
-      have hdrop : ∀ m c a, calLt c fromDate = true →
+      have hdrop : ∀ m c a, c.valid → calLt c fromDate = true →
           (backChain r m c a).filter (inRange fromDate untilDate) =
           a.filter (inRange fromDate untilDate) := by
         intro m
         induction m with
-        | zero => intro _ _ _; rfl
+        | zero => intro _ _ _ _; rfl
         | succ j ihj =>
-          intro c a hc
+          intro c a hcV hc
           unfold backChain
-          have hprev : calLt (r.dueBefore c) fromDate = true := calLt_trans (hstep c) hc
-          rw [ihj (r.dueBefore c) (c :: a) hprev]
+          have hprevV : (r.dueBefore c).valid := dueBefore_valid r c hr hcV
+          have hprev : calLt (r.dueBefore c) fromDate = true :=
+            calLt_trans (dueBefore_lt r c hr hcV) hc
+          rw [ihj (r.dueBefore c) (c :: a) hprevV hprev]
           have hnf : inRange fromDate untilDate c = false := by
             unfold inRange
             have hle_f : calLe fromDate c = false := by
@@ -1382,7 +1664,8 @@ private theorem walkBack_eq_filter (r : Schedule) (fromDate untilDate : CalDate)
               · have := (calLe_iff_not_lt fromDate c).mp h; rw [hc] at this; cases this
             simp [hle_f]
           simp [hnf]
-      rw [hdrop k (r.dueBefore cur) (cur :: acc) (calLt_trans (hstep cur) hlt)]
+      rw [hdrop k (r.dueBefore cur) (cur :: acc) (dueBefore_valid r cur hr hcur)
+        (calLt_trans (dueBefore_lt r cur hr hcur) hlt)]
       have hnf : inRange fromDate untilDate cur = false := by
         unfold inRange
         have hle_f : calLe fromDate cur = false := by
@@ -1409,28 +1692,27 @@ private theorem walkBack_eq_filter (r : Schedule) (fromDate untilDate : CalDate)
             · exact absurd h hu
           simp [hge, huf]
       rw [hcons]
-      exact ih (r.dueBefore cur) (cur :: acc)
+      exact ih (r.dueBefore cur) (cur :: acc) (dueBefore_valid r cur hr hcur)
 
-private theorem walkFwd_eq_filter (r : Schedule) (fromDate untilDate : CalDate)
-    (hstep : ∀ d, calLt d (r.dueAfter d) = true) :
-    ∀ n cur,
+private theorem walkFwd_eq_filter (r : Schedule) (fromDate untilDate : CalDate) (hr : r.valid) :
+    ∀ n cur, cur.valid →
       walkFwd r fromDate untilDate n cur =
         (fwdChain r n cur).filter (inRange fromDate untilDate) := by
   intro n
   induction n with
-  | zero => intro _; rfl
+  | zero => intro _ _; rfl
   | succ k ih =>
-    intro cur
+    intro cur hcur
     unfold walkFwd fwdChain
     by_cases hgt : calLt untilDate cur = true
     · rw [ite_eq_left hgt]
-      have hdrop : ∀ m c, calLt untilDate c = true →
+      have hdrop : ∀ m c, c.valid → calLt untilDate c = true →
           (fwdChain r m c).filter (inRange fromDate untilDate) = [] := by
         intro m
         induction m with
-        | zero => intro _ _; rfl
+        | zero => intro _ _ _; rfl
         | succ j ihj =>
-          intro c hc
+          intro c hcV hc
           unfold fwdChain
           have hnf : inRange fromDate untilDate c = false := by
             unfold inRange
@@ -1439,7 +1721,8 @@ private theorem walkFwd_eq_filter (r : Schedule) (fromDate untilDate : CalDate)
               · rfl
               · have := (calLe_iff_not_lt c untilDate).mp h; rw [hc] at this; cases this
             simp [hle_f]
-          simp [hnf, ihj (r.dueAfter c) (calLt_trans hc (hstep c))]
+          simp [hnf, ihj (r.dueAfter c) (dueAfter_valid r c hr hcV)
+            (calLt_trans hc (dueAfter_gt r c hr hcV))]
       have hnf : inRange fromDate untilDate cur = false := by
         unfold inRange
         have hle_f : calLe cur untilDate = false := by
@@ -1447,13 +1730,14 @@ private theorem walkFwd_eq_filter (r : Schedule) (fromDate untilDate : CalDate)
           · rfl
           · have := (calLe_iff_not_lt cur untilDate).mp h; rw [hgt] at this; cases this
         simp [hle_f]
-      simp [hnf, hdrop k (r.dueAfter cur) (calLt_trans hgt (hstep cur))]
+      simp [hnf, hdrop k (r.dueAfter cur) (dueAfter_valid r cur hr hcur)
+        (calLt_trans hgt (dueAfter_gt r cur hr hcur))]
     · have hle : calLe cur untilDate = true := by
         rw [calLe_iff_not_lt]
         cases hc : calLt untilDate cur
         · rfl
         · exact absurd hc hgt
-      rw [ite_eq_right hgt, ih (r.dueAfter cur)]
+      rw [ite_eq_right hgt, ih (r.dueAfter cur) (dueAfter_valid r cur hr hcur)]
       unfold inRange
       by_cases hf : calLe fromDate cur = true
       · simp [hf, hle]
@@ -1463,28 +1747,40 @@ private theorem walkFwd_eq_filter (r : Schedule) (fromDate untilDate : CalDate)
           · exact absurd h hf
         simp [hff, hle]
 
-/-- **Two halves of a period give the same due dates as the whole (`domain.Recurring.DueDates`).** -/
-theorem dueDates_split (r : Schedule) (fuel : Nat) (fromDate mid untilDate : CalDate)
-    (hbefore : ∀ d, calLt (r.dueBefore d) d = true)
-    (hafter : ∀ d, calLt d (r.dueAfter d) = true)
-    (hvalid : ∀ d ∈ backChain r fuel (r.dueBefore r.nextDue) [] ++ fwdChain r fuel r.nextDue, d.valid)
-    (hsorted : strictlySorted (backChain r fuel (r.dueBefore r.nextDue) [] ++ fwdChain r fuel r.nextDue))
-    (hmidV : mid.valid)
+private theorem dueDates_split_fuel (r : Schedule) (fuel : Nat) (fromDate mid untilDate : CalDate)
+    (hr : r.valid) (hmidV : mid.valid)
     (h1 : calLe fromDate mid = true)
     (h2 : calLe (nextDay mid) untilDate = true) :
     dueDates r fuel fromDate mid ++ dueDates r fuel (nextDay mid) untilDate =
       dueDates r fuel fromDate untilDate := by
   have heq : ∀ lo hi, dueDates r fuel lo hi =
-      (backChain r fuel (r.dueBefore r.nextDue) [] ++ fwdChain r fuel r.nextDue).filter (inRange lo hi) := by
+      (backChain r fuel (r.dueBefore r.nextDue) [] ++
+        fwdChain r fuel r.nextDue).filter (inRange lo hi) := by
     intro lo hi
     unfold dueDates
     rw [List.filter_append]
-    have hb := walkBack_eq_filter r lo hi hbefore fuel (r.dueBefore r.nextDue) []
-    have hf := walkFwd_eq_filter r lo hi hafter fuel r.nextDue
+    have hb := walkBack_eq_filter r lo hi hr fuel (r.dueBefore r.nextDue) []
+      (dueBefore_valid r r.nextDue hr hr)
+    have hf := walkFwd_eq_filter r lo hi hr fuel r.nextDue hr
     simp only [List.filter_nil] at hb
     rw [hb, hf]
   rw [heq fromDate mid, heq (nextDay mid) untilDate, heq fromDate untilDate]
-  exact sorted_filter_split _ fromDate mid untilDate hvalid hmidV h1 h2 hsorted
+  exact sorted_filter_split _ fromDate mid untilDate
+    (dueChain_valid r fuel hr) hmidV h1 h2 (dueChain_strictlySorted r fuel hr)
+
+/-- **Two halves of a period give the same due dates as the whole (`domain.Recurring.DueDates`).**
+Proved from the definitions for every cadence and every valid schedule (any valid `nextDue` and any
+`dueDay`), using Go's step bound `maxDueDates = 2000`. If a window stretches more than `maxDueDates`
+cadence steps before or after `nextDue`, dates beyond the 2000th step in that direction are omitted
+from both the half and the whole (so split equality still holds); every vector in `coming.tsv`
+stays well below `maxDueDates`. -/
+theorem dueDates_split (r : Schedule) (fromDate mid untilDate : CalDate)
+    (hr : r.valid) (hmidV : mid.valid)
+    (h1 : calLe fromDate mid = true)
+    (h2 : calLe (nextDay mid) untilDate = true) :
+    dueDates r maxDueDates fromDate mid ++ dueDates r maxDueDates (nextDay mid) untilDate =
+      dueDates r maxDueDates fromDate untilDate :=
+  dueDates_split_fuel r maxDueDates fromDate mid untilDate hr hmidV h1 h2
 
 /-! ### 5. Emergency fund (`emergencyfund.Derive`, `withoutBookings`, `Size`) -/
 
