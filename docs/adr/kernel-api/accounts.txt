@@ -322,6 +322,10 @@ type DayBalance struct {
 Daytime.Time
 Amountmoney.Money
 }
+type DebtFull struct {
+Aftermoney.Money
+Shown, Typed*money.Money
+}
 type DebtQuery struct {
 ScopeDebtScope
 // Unsynced is set while sync is on and has not brought what other devices sent since the app was
@@ -335,8 +339,8 @@ type DebtRepair struct {
 // without one.
 Copystring
 ReadingDebtReading
-// Expected is the balance the person was shown for their choice. The command is refused when the
-// account would have another one by now. Nil skips the check.
+// Expected is the balance of DebtRepairRow.Full for the choice that the person made. The command is
+// refused when the account would have another one by now. Nil skips the check.
 Expected*money.Money
 // Unsynced is DebtQuery.Unsynced as it was for the row that is converted.
 Unsyncedbool
@@ -352,11 +356,15 @@ type DebtRepairRow struct {
 AccountIDstring
 Accountstring
 StateDebtState
-// Before is the balance of all entries as it was, After the one they lead to. While the debt asks,
-// both are the balance it shows now. On a debt that is done and gets an entry from a device that
-// had not converted yet, they are about that entry until it is converted too.
+// Before is the balance at the end of today as it was, as the account shows it, and After the one that
+// the entries lead to. While the debt asks, both are the balance it shows now. On a debt that is done
+// they are those of its report, of all entries there were. When it gets an entry from a device that had
+// not converted yet, they are about that entry until it is converted too.
 Beforemoney.Money
 Aftermoney.Money
+// Full has what After, Shown and Typed are with the entries that are dated ahead, for
+// DebtRepair.Expected. No page shows it.
+FullDebtFull
 // Question says why a person has to choose. Open are the entries that do not show how they were
 // booked, and Shown and Typed the balance each reading leads to. One of them is nil when it would
 // change a balance that was checked. Both are nil when no reading helps and the question says what

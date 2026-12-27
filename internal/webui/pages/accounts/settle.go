@@ -115,14 +115,14 @@ func (q debtQuestion) ways() []way {
 			// The entry came after the correction, or is doubted since. By now it counts the other way.
 			word = "before"
 		}
-		out = append(out, way{word, accounts.DebtAsShown, *q.Shown, *q.Whole.Shown})
+		out = append(out, way{word, accounts.DebtAsShown, *q.Shown, *q.Full.Shown})
 	}
 	if q.Typed != nil {
 		word := "typed"
 		if q.State == accounts.DebtWaits {
 			word = "alone"
 		}
-		out = append(out, way{word, accounts.DebtAsTyped, *q.Typed, *q.Whole.Typed})
+		out = append(out, way{word, accounts.DebtAsTyped, *q.Typed, *q.Full.Typed})
 	}
 	return out
 }

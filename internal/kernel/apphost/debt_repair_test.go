@@ -263,7 +263,7 @@ func TestAFileOnAnOldCardAsks(t *testing.T) {
 		if err != nil || found.Rows[0].AccountID != "old" || found.Rows[0].State != accounts.DebtAsks || len(found.Rows[0].Open) != 1 {
 			t.Fatalf("%+v, %v", found, err)
 		}
-		choice := map[accounts.DebtReading]*money.Money{accounts.DebtAsShown: found.Rows[0].Shown, accounts.DebtAsTyped: found.Rows[0].Typed}[reading]
+		choice := map[accounts.DebtReading]*money.Money{accounts.DebtAsShown: found.Rows[0].Full.Shown, accounts.DebtAsTyped: found.Rows[0].Full.Typed}[reading]
 		before := look(t, app)
 		if _, err := host.Accounts.RepairDebt(t.Context(), "old", accounts.DebtRepair{Copy: "copy", Reading: reading, Expected: choice}); err != nil {
 			t.Fatal(err)

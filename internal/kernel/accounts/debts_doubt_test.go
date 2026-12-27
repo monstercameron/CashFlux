@@ -383,16 +383,16 @@ func TestTheQuestionShowsTheBalanceOfToday(t *testing.T) {
 	if shows.Now != usd(-795_00) || row.Before != shows.Now || row.After != shows.Now || *row.Shown != usd(-805_00) || *row.Typed != usd(-1205_00) {
 		t.Errorf("the account shows %v, and the question %v with %v or %v", shows.Now, row.Before, row.Shown, row.Typed)
 	}
-	if *row.Whole.Shown != usd(-905_00) || *row.Whole.Typed != usd(-1305_00) {
-		t.Errorf("with the later purchase it is %v or %v", row.Whole.Shown, row.Whole.Typed)
+	if *row.Full.Shown != usd(-905_00) || *row.Full.Typed != usd(-1305_00) {
+		t.Errorf("with the later purchase it is %v or %v", row.Full.Shown, row.Full.Typed)
 	}
-	repair := accounts.DebtRepair{Copy: "c", Reading: accounts.DebtAsTyped, Expected: row.Whole.Typed}
+	repair := accounts.DebtRepair{Copy: "c", Reading: accounts.DebtAsTyped, Expected: row.Full.Typed}
 	kerneltest.Seed(t, f, kernel.Transactions, expense("other device", 28, 1_00))
 	if _, err := api.RepairDebt(t.Context(), "card", repair); !errors.Is(err, kernel.ErrConflict) {
 		t.Fatalf("an entry of a later day came in, and it says %v", err)
 	}
 	row = repairs(t, api)["card"]
-	repair.Expected = row.Whole.Typed
+	repair.Expected = row.Full.Typed
 	if _, err := api.RepairDebt(t.Context(), "card", repair); err != nil {
 		t.Fatal(err)
 	}
