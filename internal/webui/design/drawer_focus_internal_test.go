@@ -7,6 +7,7 @@ package design
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/app"
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -95,4 +96,97 @@ func TestFocusRowMatchesQueryOpenKey(t *testing.T) {
 			t.Fatalf("focusRow(%q) focused %q, want Checking", key, id)
 		}
 	}
+}
+
+// TestNonDeferredRecordDrawerDoesNotStayOnInvisibleHolder pins R7B-6-2: when a non-deferred drawer
+// (such as ?open=close or an async ?open=new picker) mounts a [data-record] or non-field body,
+// focus must leave the invisible [data-drawer-hold] container for the drawer's Close button.
+func TestNonDeferredRecordDrawerDoesNotStayOnInvisibleHolder(t *testing.T) {
+	run := func(t *testing.T, key string, async bool) {
+		t.Helper()
+		openKey := rx.New("")
+		release := make(chan struct{})
+		started := rx.New(false)
+		mux := router.New()
+		mux.Layout(func(ctx context.Context, _ *router.Context, outlet h.Node) h.Node {
+			return h.Div(
+				h.If(started.Get, func(context.Context) h.Node { return outlet }),
+				h.Div(h.ID("modal-root")),
+			)
+		}, func(mux *router.Mux) {
+			mux.Handle("/t", func(ctx context.Context, _ *router.Context) h.Node {
+				return h.Div(
+					Drawer(ctx, DrawerOpts{
+						Key:   openKey.Get,
+						Close: func() { openKey.Set("") },
+						Title: func(string) kit.Text { return kit.Lit("Close month") },
+						Body: func(ctx context.Context, _ string, _ func()) h.Node {
+							if !async {
+								return h.Div(h.Data("record", ""), h.P(h.T("All set.")), h.Button(h.ID("act"), h.Type("button"), h.T("Move")))
+							}
+							data := Read(ctx, func(ctx context.Context) (string, error) {
+								select {
+								case <-release:
+									return "done", nil
+								case <-ctx.Done():
+									return "", ctx.Err()
+								}
+							})
+							return Load(ctx, LoadOpts[string]{
+								Data:  data,
+								Lines: 4,
+								View: func(ctx context.Context, _ rx.Getter[string]) h.Node {
+									return h.Div(h.Data("record", ""), h.P(h.T("Loaded.")))
+								},
+							})
+						},
+					}),
+				)
+			})
+		})
+		ui := app.New(mux, app.WithSetup(func(ctx context.Context) context.Context {
+			return Provide(ctx, &Runtime{Commits: rx.New(uint64(0))})
+		}))
+		env := testkit.New(t, testkit.WithApp(ui))
+		dom := env.HydrateSSR("/t")
+		inToast := false
+		wireTestFocus(t, dom, &inToast)
+		started.Set(true)
+		dom.Flush()
+
+		openKey.Set(key)
+		dom.Flush()
+		holderEls := dom.QueryAll(`[data-drawer-hold]`)
+		handles := dom.QueryAllHandles(`[data-drawer-hold]`)
+		if len(holderEls) != 1 || len(handles) != 1 {
+			t.Fatalf("expected [data-drawer-hold] for %q, got %d", key, len(holderEls))
+		}
+		holderID, _ := holderEls[0].Attr("id")
+		if holderID == "" {
+			t.Fatal("expected [data-drawer-hold] to have an id")
+		}
+		// Simulate FocusTrap landing on holder (focus + focus event as browsers dispatch).
+		handles[0].Focus()
+		holderEls[0].DispatchEventData("focus", testkit.EventData{})
+		dom.Flush()
+		if async {
+			// While loading, focus stays on holder so early keys are buffered.
+			if got := dom.FocusedID(); got != holderID {
+				t.Fatalf("while loading, focused %q, want holder %q", got, holderID)
+			}
+			close(release)
+		}
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			dom.Flush()
+			if dom.FocusedID() != holderID {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatalf("focus stayed stranded on invisible holder %q after opening %q (async=%v)", holderID, key, async)
+	}
+
+	t.Run("immediate record drawer", func(t *testing.T) { run(t, "open=close", false) })
+	t.Run("async load resolving to record", func(t *testing.T) { run(t, "open=new", true) })
 }

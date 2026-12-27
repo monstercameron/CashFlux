@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/monstercameron/GoWebFrameWerks/a11y"
 	"github.com/monstercameron/GoWebFrameWerks/anim"
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
@@ -223,6 +224,7 @@ func drawerBody(ctx context.Context, o DrawerOpts, rt *Runtime, shown *rx.Signal
 		hold.waitHolder.Store(false)
 		if holder.Find("[data-record]") != nil {
 			rt.keys.disarm()
+			focusDrawerClose(holder)
 			return
 		}
 		if holder.Find("input, select, textarea") == nil && holder.Find(`[aria-busy="true"]`) != nil {
@@ -230,16 +232,32 @@ func drawerBody(ctx context.Context, o DrawerOpts, rt *Runtime, shown *rx.Signal
 		}
 		if field := firstField(holder); field != nil && field.IsConnected() {
 			rt.keys.deliver(field)
+			return
 		}
+		rt.keys.disarm()
+		focusDrawerClose(holder)
 	}
 	return h.Div(
 		drawerHoldStyle.Sheet(),
+		h.ID(a11y.UseID(ctx, "drawer-hold")),
 		h.Ref(holder),
 		h.TabIndex(-1),
 		h.Data("drawer-hold", ""),
 		h.OnFocus(func(h.Event) { forward() }),
 		content,
 	)
+}
+
+// focusDrawerClose moves focus off the invisible holder to the drawer's Close button when a
+// non-deferred drawer opens a read-only record or a body without fields.
+func focusDrawerClose(from *h.ElRef) {
+	drawer := from.Closest(`[role="dialog"]`)
+	if drawer == nil || !drawer.IsConnected() {
+		return
+	}
+	if btn := drawer.Find("button"); btn != nil && btn.IsConnected() {
+		btn.Focus()
+	}
 }
 
 // restoreDrawerFocus moves focus to the closed record's row when the drawer's opener belonged to
@@ -364,6 +382,13 @@ func startInForm(ctx context.Context) h.Item {
 				}
 				field := firstField(body)
 				if field == nil || !field.IsConnected() {
+					if hold != nil && hold.holder != nil && hasFocus(hold.holder) {
+						hold.waitHolder.Store(false)
+						if keys != nil {
+							keys.disarm()
+						}
+						focusDrawerClose(body)
+					}
 					return
 				}
 				if hold != nil {
@@ -384,6 +409,11 @@ func startInForm(ctx context.Context) h.Item {
 			focusMu.Unlock()
 			if keys != nil {
 				keys.disarm()
+			}
+			if hold != nil && hold.holder != nil && hasFocus(hold.holder) {
+				hold.waitHolder.Store(false)
+				focusDrawerClose(body)
+				return
 			}
 			// A swapped read-only record view (e.g. closing an in-drawer edit/remove/rename view)
 			// must not leave focus stranded on body while the drawer stays open.
