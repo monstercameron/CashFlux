@@ -59,8 +59,21 @@ func PlanLimitSpans(b domain.Budget, monthStart, coveredStart, coveredEnd time.T
 	out := make([]PlanSpan, 0, len(cuts)+1)
 	cur := coveredStart
 	for _, cut := range cuts {
+		if sameAmount(b, cur, cut) {
+			continue // A note of the same amount splits nothing, or the parts would round to another cent.
+		}
 		out = append(out, PlanSpan{Start: cur, End: cut, LimitAt: cur})
 		cur = cut
 	}
 	return append(out, PlanSpan{Start: cur, End: coveredEnd, LimitAt: cur})
+}
+
+// sameAmount reports that a budget allows the same amount on both days.
+func sameAmount(b domain.Budget, one, other time.Time) bool {
+	first, err := BudgetBaseAt(b, one)
+	if err != nil {
+		return false
+	}
+	second, err := BudgetBaseAt(b, other)
+	return err == nil && first == second
 }
