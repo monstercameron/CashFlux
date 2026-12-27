@@ -4,6 +4,19 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: the look of rows, menus and pictures
+
+The audit's list of look faults is done: rows on a phone, menus under headings, words broken inside
+pictures, empty pages at different heights, buttons without a sign. The lane checked 340 screenshots, from
+320 px with double letters up to a desktop, without anything running out of the window.
+
+A minus sign is now joined to its number by an invisible character, so that a line never breaks between
+them. In review I found that our own amount fields refused that character: whoever copied "−$1,234.50" from
+the app could not paste it. Both readers of amounts now drop it, with tests.
+
+The serif numbers on sliders and meters come from the widget; we override them until
+monstercameron/GoWebFrameWidgets#358 is fixed.
+
 ## 2026-12-27: what two devices keep
 
 An independent review of sync found ten ways to lose or split a change, among them a bill that said paid
