@@ -7,6 +7,8 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- Budget proofs are also compared with households in yen and in dinars.
+- Specifications for kept answers (never older than what they are made from) and for what budgets carry into the next month.
 - Proofs for "You can spend", the forecast, bills, subscriptions, due dates and the emergency fund.
 - Proofs for the Debt page: taxes and insurance never count as paid ahead, one more cent paid never lowers what other debts get, a debt in another currency ends at zero, and a missing exchange rate is always named.
 - The opening screen, and what it says when the app cannot start, use the chosen language or that of the browser.
@@ -33,6 +35,7 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- The proof gate refuses a broken configuration that does not say which rule must fail, and test numbers that are pasted instead of read.
 - Assistant opens in less than a second with 3,000 transactions, and Studio and Transactions answer faster.
 - A record that takes long to open shows placeholder lines instead of an empty drawer.
 - Pages, tabs and drawers no longer move while they load.
@@ -194,6 +197,7 @@ and every commit updates this file under `Unreleased`.
 - Guarded `cmd/cashflux-web/updates.go` `ask()` against missing host-page JS globals (`hasStarted`/`canAsk`) so `fw dev` no longer crashes the WASM runtime on startup (`cmd/cashflux-web/updates.go`).
 
 ### Removed
+- The specification of a key change that the app does not have.
 - Proofs of calculations that the new app does not use.
 - Removed legacy `GoWebComponents/v8` and `GoGRPCBridge` dependencies (along with `gorilla/websocket`, `fxamacker/cbor/v2`, and `x448/float16`) and everything depending on them: the legacy v1 UI (`main.go`, `cmd/cashflux-admin`, `cmd/cashflux-portal`, `internal/{app,screens,ui,uistate,accountpicker,widgetrender}`, `.deferred/L29`) and the legacy `/grpc` WebSocket tunnel (`cmd/cashflux-services`, `cmd/cashflux-loadgen`, `internal/{syncbridge,loadgen}`, `pkg/embed`, `internal/server/grpcbridge.go`). Real-server tests in `internal/server`, `internal/serverlink`, `internal/adminclient`, and `internal/websync` now run purely over `GoWebFrameWire`.
 

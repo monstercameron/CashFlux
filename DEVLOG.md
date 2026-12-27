@@ -4,6 +4,16 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: proofs that protect what they seem to
+
+Six tests compared the Go code with a pasted copy of the proved numbers, so a changed model would not have been
+noticed. They read the files now, and the gate refuses pasted tables. All 219 broken configurations name the rule
+that must fail; 177 did not before, and each fails for the reason in its name.
+
+`KernelCommit.tla` now covers kept answers: after a commit during the calculation, an undo or a failed save, an
+answer is never older than its tables. `Budgets.tla` covers the leftover. Neither showed a fault in the code. The
+whole proof run on GitHub is green: 56 specifications, 219 broken configurations, 1,444 theorems.
+
 ## 2026-12-27: what is coming, proved, and Assistant in under a second
 
 `formal/lean/CashFlux/Coming.lean` proves what "You can spend" promises: spending that much every day never takes a
