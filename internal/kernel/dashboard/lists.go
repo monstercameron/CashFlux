@@ -59,7 +59,7 @@ func (f *facts) budgetStatuses(start, end time.Time) (statuses []budgeting.Statu
 	input := budgeting.ViewInput{
 		Ledger:       &f.everything,
 		Period:       budgeting.ResolveViewPeriod(start, end, f.now, f.prefs.WeekStartWeekday(), f.prefs.PayAnchor()),
-		Transactions: f.everything, Categories: f.categories, Recurring: f.recurring,
+		Transactions: f.everything, Accounts: f.household, Categories: f.categories, Recurring: f.recurring,
 		Rates: f.rates, Base: f.rates.Base, PoolRollover: f.prefs.BudgetRolloverLeftover, HouseholdMethod: f.method,
 	}
 	for _, budget := range f.budgets {
@@ -75,12 +75,39 @@ func (f *facts) budgetStatuses(start, end time.Time) (statuses []budgeting.Statu
 			unavailable = append(unavailable, view.Status.Budget.Name)
 			continue
 		}
-		statuses = append(statuses, view.Status)
+		status := withTransferPaid(view)
+		statuses = append(statuses, status)
 	}
 	if isToday {
 		f.todayBudgets, f.todayUnavailable, f.todayBudgetsDone = slices.Clone(statuses), slices.Clone(unavailable), true
 	}
 	return statuses, unavailable
+}
+
+// withTransferPaid includes recurring bills of this budget that were already paid by outgoing
+// transfer so Home agrees with the Budgets page on what is over or near its limit.
+func withTransferPaid(view budgeting.ViewBudget) budgeting.Status {
+	st := view.Status
+	if st.Budget.IsSaving() || st.Budget.TrackingOnly || view.CommitmentError != nil || !view.Committed.PaidByTransfer.IsPositive() {
+		return st
+	}
+	spent, err := st.Spent.Add(view.Committed.PaidByTransfer)
+	if err != nil {
+		return st
+	}
+	rem, err := budgeting.PeriodLeft(st.Remaining, view.Committed.PaidByTransfer)
+	if err != nil {
+		return st
+	}
+	st.Spent, st.Remaining = spent, rem
+	st.Percent = budgeting.PercentSpent(st.Spent, st.Limit)
+	switch {
+	case st.Remaining.IsNegative():
+		st.State = budgeting.StateOver
+	case st.State == budgeting.StateOK && st.Percent >= 80:
+		st.State = budgeting.StateNear
+	}
+	return st
 }
 
 // monthAfter returns the first day after the month of the last day before end.
