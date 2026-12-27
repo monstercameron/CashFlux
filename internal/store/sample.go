@@ -1407,7 +1407,7 @@ func SampleDatasetAt(now time.Time) Dataset {
 			}, CreatedAt: date(2026, time.June, 1)},
 		},
 		Workflows: []workflow.Workflow{
-			{ID: "wf-flag-big", Name: "Flag large purchases", Enabled: true, Trigger: workflow.Trigger{Kind: workflow.TriggerTxnAdded}, Condition: "txn_abs > 200", Actions: []workflow.Action{{Kind: workflow.ActionFlagReview}}},
+			{ID: "wf-flag-big", Name: "Flag large purchases", Enabled: true, Trigger: workflow.Trigger{Kind: workflow.TriggerTxnAdded}, Condition: "txn_amount < -200", Actions: []workflow.Action{{Kind: workflow.ActionFlagReview}}},
 			{ID: "wf-coffee", Name: "Categorize coffee runs", Enabled: true, Trigger: workflow.Trigger{Kind: workflow.TriggerTxnAdded}, Condition: `contains(txn_payee, "coffee")`, Actions: []workflow.Action{{Kind: workflow.ActionSetCategory, CategoryID: catDining}, {Kind: workflow.ActionAddTag, Tag: "coffee"}}},
 			{ID: "wf-baby", Name: "Tag baby expenses", Enabled: true, Trigger: workflow.Trigger{Kind: workflow.TriggerTxnAdded}, Condition: `contains(txn_payee, "babylist")`, Actions: []workflow.Action{{Kind: workflow.ActionAddTag, Tag: "baby"}}},
 			{ID: "wf-review", Name: "Monthly budget review", Enabled: false, Trigger: workflow.Trigger{Kind: workflow.TriggerManual}, Actions: []workflow.Action{{Kind: workflow.ActionApplyRules}, {Kind: workflow.ActionCreateTask, Title: "Review last month's budgets", Notes: "Check overspent categories (dining!) and adjust."}, {Kind: workflow.ActionNotify, Message: "Monthly review complete."}}},
