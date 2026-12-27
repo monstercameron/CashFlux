@@ -35,7 +35,7 @@ func ExceedsThreshold(previous, current, thresholdBps int64) bool {
 	if previous <= 0 || thresholdBps < 0 || current <= previous {
 		return false
 	}
-	delta := uint64(current) - uint64(previous)
+	delta := uint64(current) - uint64(previous) // #nosec G115 -- current > previous > 0 was checked above.
 	lhsHi, lhsLo := bits.Mul64(delta, 10000)
 	rhsHi, rhsLo := bits.Mul64(uint64(previous), uint64(thresholdBps))
 	return lhsHi > rhsHi || (lhsHi == rhsHi && lhsLo > rhsLo)

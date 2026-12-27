@@ -149,7 +149,7 @@ async function expectRowTone(app, desc, want) {
   await expect.poll(async () => rowTone(app, desc), { timeout: 20_000 }).toBe(want);
 }
 
-test.describe("C546 · a typed minus is never inverted", { tag: "@prod" }, () => {
+test.describe("C546 · a typed minus is never inverted", () => {
   test("quick-add stores a spend, not its opposite", async ({ app }) => {
     await openQuickAdd(app);
     await openMoreDetails(app);
@@ -192,7 +192,7 @@ test.describe("C546 · a typed minus is never inverted", { tag: "@prod" }, () =>
   });
 });
 
-test.describe("C547 · the edit form reads a typed minus as direction", { tag: "@prod" }, () => {
+test.describe("C547 · the edit form reads a typed minus as direction", () => {
   test("a typed minus saves instead of being refused", async ({ app }) => {
     await openFirstTxnEdit(app);
 

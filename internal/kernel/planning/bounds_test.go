@@ -79,3 +79,41 @@ func TestPlanningRefusesAmountsAboveMax(t *testing.T) {
 	_, err = apiUsual.Year(t.Context(), "1000000000000.01")
 	wantTooLarge(t, "Year less > MaxMinor", err, "less")
 }
+
+// A plan can start within the limit and still grow past what can be counted. It is refused when it is
+// saved, because no page could show it later.
+func TestAPlanThatGrowsPastWhatCanBeCountedIsRefused(t *testing.T) {
+	_, api := setup(t, account("chk", domain.TypeChecking, usd(50000)))
+	draft := PlanDraft{
+		ID: "grows", Name: "Fifty years", StartsWith: StartAmount, Amount: some(usd(money.MaxMinor)),
+		From: day(4, 1), To: day(3, 31).AddDate(50, 0, 0), Monthly: some(usd(100_00)), Return: some(10000),
+	}
+	_, err := api.AddPlan(t.Context(), draft)
+	var invalid *kernel.InvalidError
+	if !errors.As(err, &invalid) || invalid.Problems[0].Code != ProblemTooLarge {
+		t.Fatalf("got %v, want %s", err, ProblemTooLarge)
+	}
+	if _, err := api.PlanForm(t.Context(), draft.ID); !errors.Is(err, kernel.ErrNotFound) {
+		t.Errorf("the refused plan was saved: %v", err)
+	}
+}
+
+// What was typed comes back when the plan is opened again, and the same request twice makes one plan.
+func TestAPlanFromAnAccountKeepsItsReturn(t *testing.T) {
+	_, api := setup(t, account("chk", domain.TypeChecking, usd(50000)))
+	draft := PlanDraft{
+		ID: "grows", Name: "A year", StartsWith: "chk", From: day(4, 1), To: day(12, 31), Monthly: some(usd(100_00)), Return: some(450),
+	}
+	for range 2 {
+		if _, err := api.AddPlan(t.Context(), draft); err != nil {
+			t.Fatal(err)
+		}
+	}
+	form := must(api.PlanForm(t.Context(), draft.ID))(t)
+	if form.Return == nil || *form.Return != 450 {
+		t.Errorf("the return is %v, want 450", form.Return)
+	}
+	if form.StartsWith != StartAmount || form.Amount == nil || *form.Amount != usd(50000) {
+		t.Errorf("it starts with %q %v, want the balance of the account as an amount", form.StartsWith, form.Amount)
+	}
+}

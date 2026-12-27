@@ -97,7 +97,11 @@ func Frame(areas Areas) router.LayoutFunc {
 				return menuOf(ctx, mine, own, look, column, func() { side.Set(false) })
 			}
 		}
-		return h.Fragment(lookNode(look), h.Div(rootStyle.Sheet(), h.BindHTMLAttr("data-theme", mode.Mode()), design.OnTheWay(ctx),
+		return h.Fragment(lookNode(look), h.Div(rootStyle.Sheet(),
+			h.Attr("data-app-ready", "true"),
+			h.BindHTMLAttr("data-app-ready", rx.Const("true")),
+			h.BindHTMLAttr("data-route", func(t *rx.Track) string { return rc.Location(t).Path }),
+			h.BindHTMLAttr("data-theme", mode.Mode()), design.OnTheWay(ctx),
 			h.BindAttr("data-area", func(t *rx.Track) string { return string(design.AreaOf(rc.Location(t).Path)) }),
 			h.BindAttr("data-large-text", func(t *rx.Track) string {
 				c, _ := look.Get(t)

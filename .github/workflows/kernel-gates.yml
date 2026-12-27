@@ -6,7 +6,7 @@ name: Kernel gates
 # walk the models and check the proof numbers still run here every time.
 on:
   push:
-    branches: ["feature/v2", "feature/close-issues", "test/compile-*"]
+    branches: ["main", "feature/v2", "feature/close-issues", "test/compile-*"]
     paths-ignore: ["docs/port/**", "docs/**/*.md", "*.md"]
   pull_request:
   workflow_call:

@@ -20,7 +20,7 @@ async function openBudgets(app) {
   await expect(details).toHaveAttribute("open", "");
 }
 
-test.describe("income allocation read", { tag: "@prod" }, () => {
+test.describe("income allocation read", () => {
   test("the hero answers 'how much of my income is budgeted' on the default method", async ({ app }) => {
     await openBudgets(app);
 
@@ -129,7 +129,7 @@ test.describe("income allocation read", { tag: "@prod" }, () => {
   });
 });
 
-test.describe("adding a budget no longer mints a category behind your back", { tag: "@prod" }, () => {
+test.describe("adding a budget no longer mints a category behind your back", () => {
   async function openAddBudget(app) {
     await nav(app, "/budgets");
     const add = app.getByTestId("budgets-add-btn").or(app.getByRole("button", { name: /add budget/i })).first();

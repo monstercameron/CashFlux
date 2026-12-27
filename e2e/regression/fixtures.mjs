@@ -17,50 +17,40 @@ export const FIXED_NOW = "2026-07-01T12:00:00.000Z";
 // with a case-insensitive anchor that MUST appear when its real body rendered
 // (innerText honors text-transform, hence case-insensitive).
 export const ROUTES = [
-  ["/", /net worth|dashboard|good (morning|afternoon|evening)/i],
-  ["/transactions", /transaction|payee|amount/i],
+  ["/", /home|net worth|spend|cash|bills|dashboard/i],
+  ["/transactions", /transaction|payee|amount|payment/i],
   ["/accounts", /account|balance/i],
+  ["/recurring", /bill|recurring|upcoming|subscription/i],
+  ["/todo", /to-?do|task/i],
   ["/budgets", /budget/i],
   ["/goals", /goal/i],
-  ["/todo", /to-?do|task/i],
-  ["/notifications", /notification|alert|nothing/i],
+  ["/allocate", /allocate|put to work|surplus|left to/i],
   ["/debt", /debt|payoff|owed/i],
-  ["/investments", /portfolio|securities|holding|investment/i],
-  ["/allocate", /allocate|put to work|surplus/i],
   ["/planning", /plan|scenario|forecast/i],
-  ["/recurring", /recurring|schedule|upcoming/i],
+  ["/events", /event/i],
   ["/reports", /report|spending|income/i],
-  ["/networth", /net worth|assets|liabilities/i],
+  ["/networth", /net worth|asset|liabilit/i],
+  ["/investments", /investment|holding|portfolio|securit/i],
   ["/health", /health|score/i],
-  ["/assistant", /assistant|ask|chat/i],
-  ["/studio", /studio|design|widget|formula/i],
-  ["/household", /household|member|people/i],
+  ["/plan", /fix my finances|plan|step/i],
+  ["/assistant", /assistant|ask|insight|automation/i],
   ["/categories", /categor/i],
-  ["/rules", /rule|auto-?fil|match/i],
-  ["/artifacts", /file|artifact|vault|storage/i],
-  ["/activity", /activity|change|record|history/i],
-  ["/settings", /household|preferences|appearance/i],
-  ["/help", /help|getting set up|set up/i],
+  ["/rules", /rule|match|categor/i],
+  ["/documents", /import|document|csv|statement/i],
+  ["/artifacts", /file|artifact|storage/i],
+  ["/household", /household|member|people/i],
+  ["/studio", /studio|figure|workflow|page/i],
+  ["/activity", /activity|history|change|record/i],
+  ["/settings", /setting|currenc|appearance|household/i],
+  ["/help", /help|keyboard|shortcut|start/i],
   ["/about", /about|privacy|version/i],
-  ["/customize", /formula|metric|calculat/i],
-  ["/fields", /field|custom/i],
-  ["/workflows", /workflow|automation|trigger/i],
-  ["/appearance", /appearance|theme|mode|motion/i],
-  ["/setup", /set up|currency|income|account/i],
-  ["/credit", /credit|card|utiliz/i],
-  ["/loans", /loan|balance|owed/i],
-  ["/bills", /bill|due|upcoming/i],
-  ["/subscriptions", /subscription|monthly|recurring/i],
-  ["/insights", /insight|spending|highlight/i],
-  ["/smart", /smart|ai|feature/i],
-  ["/members", /member|people|person/i],
-  ["/split", /split|share|settle/i],
-  ["/widget-builder", /widget|build|card|canvas/i],
-  ["/widget-manager", /widget|manage|dashboard/i],
-  ["/documents", /document|import|csv|upload/i],
-  ["/duplicates", /duplicate|possible|match/i],
-  ["/plans", /plan|free|cloud|price/i],
-  ["/p/side-hustle", /side|surplus|project/i],
+  ["/notifications", /notification|alert|nothing/i],
+  ["/duplicates", /duplicate|match|nothing/i],
+  ["/setup", /set up|currency|account|household/i],
+  ["/plans", /plan|free|cloud/i],
+  ["/admin", /server admin|server/i],
+  ["/subscriptions", /bill|recurring|subscription/i],
+  ["/p/side-hustle", /side|hustle|project|surplus/i],
   ["/p/priya-business", /shop|business|revenue|priya/i],
   ["/p/marcus-hobbies", /hobb|stonks|brokerage|marcus/i],
 ];
@@ -104,6 +94,11 @@ export async function bootAt(page, isoNow) {
   await page.clock.setFixedTime(new Date(isoNow));
   await page.goto("/");
   await expect(page.locator("#app")).toBeAttached();
+  await appReady(page);
+}
+
+// appReady waits until the app has drawn its frame.
+async function appReady(page) {
   await page.waitForFunction(
     () => document.documentElement.getAttribute("data-app-ready") === "true",
     null,
@@ -113,50 +108,59 @@ export async function bootAt(page, isoNow) {
 
 // nav SPA-navigates to a route (the static server has a history fallback, so a
 // real goto would also work, but pushState keeps app state warm and is faster)
-// and waits until the NEW route is actually mounted — `#main[data-route=…]`
-// flips only once the target screen has rendered, so this never reads stale
-// content from the previous page.
+// and waits until the NEW route is mounted — `html[data-route=…]` updates only
+// once the GoWebFrameWerks router has switched to the target page.
 export async function nav(page, route) {
-  await page.evaluate((r) => {
-    history.pushState({}, "", r);
-    dispatchEvent(new PopStateEvent("popstate"));
-  }, route);
-  const alias = ROUTE_ALIASES[route];
-  // An alias mounts the same hub as its owner, so data-route alone cannot show
-  // the switch happened. The app rewrites the URL to the canonical tab path once
-  // the alias has mounted; wait for that first.
-  if (alias) await page.waitForFunction((p) => location.pathname === p, alias.canonical, { timeout: 15_000 });
-  const mounted = alias ? alias.dataRoute : route;
-  const sel = `#main[data-route="${mounted}"]`;
-  await expect(page.locator(sel).first()).toBeVisible();
+  const pathname = route.split("?")[0];
+  const alias = ROUTE_ALIASES[pathname];
+  if (alias) {
+    // Nobody presses Back to an address that has moved: it comes from a bookmark or a typed address, so
+    // it is opened for real. That is also when the app writes the new address over the old one.
+    await page.goto(route);
+    await appReady(page);
+    await page.waitForFunction((p) => location.pathname === p, alias.canonical, { timeout: 15_000 });
+  } else {
+    await page.evaluate((r) => {
+      history.pushState({}, "", r);
+      dispatchEvent(new PopStateEvent("popstate"));
+    }, route);
+  }
+  const mounted = alias ? alias.dataRoute : pathname;
+  await page.waitForFunction(
+    (expected) =>
+      document.documentElement.getAttribute("data-route") === expected ||
+      !!document.querySelector(`#main[data-route="${expected}"]`),
+    mounted,
+    { timeout: 15_000 },
+  );
+  await expect(page.locator("main, #main").first()).toBeVisible();
   await navSettled(page, mounted);
 }
 
-// ROUTE_ALIASES are legacy URLs that open a tab of a hub: the hub owns
-// data-route and the address bar moves to the tab's canonical path.
+// ROUTE_ALIASES are legacy URLs redirected by internal/webui/pages.go (moved).
 const ROUTE_ALIASES = {
-  "/insights": { dataRoute: "/assistant", canonical: "/assistant/insights" },
-  "/smart": { dataRoute: "/assistant", canonical: "/assistant/automations" },
+  "/appearance": { dataRoute: "/settings", canonical: "/settings" },
+  "/bills": { dataRoute: "/recurring", canonical: "/recurring" },
+  "/credit": { dataRoute: "/debt", canonical: "/debt" },
+  "/customize": { dataRoute: "/studio", canonical: "/studio" },
+  "/fields": { dataRoute: "/settings", canonical: "/settings" },
+  "/insights": { dataRoute: "/assistant", canonical: "/assistant" },
+  "/loans": { dataRoute: "/debt", canonical: "/debt" },
+  "/members": { dataRoute: "/household", canonical: "/household" },
+  "/smart": { dataRoute: "/assistant", canonical: "/assistant" },
+  "/split": { dataRoute: "/household", canonical: "/household" },
+  "/subscriptions": { dataRoute: "/recurring", canonical: "/recurring" },
+  "/widget-builder": { dataRoute: "/studio", canonical: "/studio" },
+  "/widget-manager": { dataRoute: "/", canonical: "/" },
+  "/workflows": { dataRoute: "/studio", canonical: "/studio" },
 };
 
-// navSettled waits for a screen that defers below-the-fold sections past its first
-// paint (useAfterSettle) to have finished filling them in. Such a screen advertises
-// the state on its root as data-settled, and "mounted" is then not the same as
-// "readable": Bills & recurring, for instance, deliberately paints its hero, overdue
-// strip and agenda first and mounts the review strip and roster ~300ms later.
-//
-// It is deliberately generic — keyed off the attribute, not off a list of routes —
-// so a page adopting the pattern is covered without every spec learning about it,
-// and screens that do not defer (no attribute) fall straight through.
-//
-// The signal is an explicit flag rather than "the deferred content is present"
-// because a deferred section may legitimately render nothing (no candidates, no
-// commitments). A content-based wait cannot tell "nothing to show" apart from "not
-// here yet": it would hang on the empty case and pass early on the full one.
 async function navSettled(page, route) {
   await page.waitForFunction(
     (r) => {
-      const el = document.querySelector(`#main[data-route="${r}"] [data-settled]`);
+      const el =
+        document.querySelector(`#main[data-route="${r}"] [data-settled]`) ||
+        document.querySelector("main [data-settled]");
       return !el || el.getAttribute("data-settled") === "true";
     },
     route,
@@ -174,17 +178,12 @@ export async function startEmpty(page) {
   await page.getByRole("button", { name: "Erase everything" }).click();
   await expect(page.getByRole("heading", { name: "This device has been erased" })).toBeVisible({ timeout: 45_000 });
   await page.getByRole("link", { name: "Open CashFlux" }).click();
-  await page.waitForFunction(
-    () => document.documentElement.getAttribute("data-app-ready") === "true",
-    null,
-    { timeout: 45_000 },
-  );
+  await appReady(page);
 }
 
-// mainText returns the main pane's innerText. `.first()` because repeated
-// synthetic pushState can transiently leave more than one #main mounted.
+// mainText returns the main pane's innerText.
 export async function mainText(page) {
-  return page.locator("#main").first().innerText();
+  return page.locator("main, #main").first().innerText();
 }
 
 // settle waits for the page to reach a stable render state — fonts loaded, all
@@ -281,11 +280,7 @@ export async function afterSaved(page, action) {
 // returns before the wasm app has mounted, so navigating straight after it races.
 export async function reloadApp(page) {
   await page.reload();
-  await page.waitForFunction(
-    () => document.documentElement.getAttribute("data-app-ready") === "true",
-    null,
-    { timeout: 45_000 },
-  );
+  await appReady(page);
 }
 
 // openAddAccount opens the new-account form. "Add" on Accounts is a menu that
@@ -296,18 +291,16 @@ export async function openAddAccount(page) {
   await item.click();
 }
 
-// setTheme flips light/dark via the real /settings → Appearance control (the
+// setTheme flips light/dark via the real /settings?view=appearance control (the
 // honest path), waiting on the documentElement theme attribute to flip.
 export async function setTheme(page, mode) {
   const cur = await page.evaluate(() => document.documentElement.getAttribute("data-theme"));
   if (cur === mode) return;
-  await nav(page, "/settings");
-  // Auto-waiting locator clicks (not raw evaluate) so each step waits for the
-  // control to be present + actionable before acting.
-  await page.locator(".settings-page .set-tab-strip button", { hasText: "Appearance" }).first().click();
-  const seg = page.locator("#sec-appearance-mode");
-  await expect(seg).toBeVisible();
-  await seg.locator("button", { hasText: mode === "light" ? "Light" : "Dark" }).first().click();
+  await nav(page, "/settings?view=appearance");
+  const label = mode === "light" ? /^Light$/ : /^Dark$/;
+  const group = page.locator('[aria-label="Light or dark"]').first();
+  await expect(group).toBeVisible();
+  await group.locator('button, [role="radio"]', { hasText: label }).first().click();
   await expect
     .poll(() => page.evaluate(() => document.documentElement.getAttribute("data-theme")))
     .toBe(mode);

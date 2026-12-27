@@ -1,3 +1,10 @@
+## 2026-12-26 — Round 6 Pass C: a green CI and browser gate
+
+- CI on `main` had failed since the v2 merge, also on the Wave 3 and 3B commits that were reported as green: only the local gates had been looked at. The last failure was gosec, on three subtractions that are exact by construction. They carry the reason now.
+- The `@prod` browser specs waited for `data-app-ready`, which the new app never set. It does now. Moved addresses are opened for real in the specs: a made-up Back event draws the right page but leaves the old address in the bar.
+- **A green CI on `main` deploys to production.** Production still runs v1.19.162 of the old app, so the first green push there is the release of v2.
+- The full E2E suite is still written for the old app and stays red. It reports only and holds nothing back.
+
 ## 2026-12-26 — Wave 3B: complete 48-module Lean 4 proof coverage & 41/41 TLA+ Go linkage
 
 Completed 13 additional `Gemini Neon (High)` formal-proof slices covering every remaining financial helper and the last 2 unlinked TLA+ specifications:

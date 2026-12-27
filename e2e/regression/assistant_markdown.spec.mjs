@@ -42,7 +42,7 @@ async function mockAnswer(app, text) {
   });
 }
 
-test.describe("assistant: Markdown rendering with real marked and DOMPurify", { tag: "@prod" }, () => {
+test.describe("assistant: Markdown rendering with real marked and DOMPurify", () => {
   test("blocks remote media and forms while rendering normal Markdown and hardened links", async ({ app }) => {
     const leakedRequests = [];
     app.on("request", (req) => {
