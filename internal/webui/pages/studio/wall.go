@@ -163,13 +163,19 @@ func (p *page) wallBatch(ctx context.Context, found rx.Getter[studio.TileList]) 
 	}
 }
 
+// tileFrameLines is what a tile takes besides its body: its head, its padding and the gap below it.
+const tileFrameLines = 4
+
 // boardRoomLines estimates a deferred secondary board's height in line-height units for both a
 // two-column desktop grid and a single-column phone layout without measuring layout before paint.
 func boardRoomLines(tiles []studio.TileRow) (wide, narrow int) {
 	var col [2]int
 	for _, tile := range tiles {
-		lines := roomFor(tile.Kind) + 6
+		lines := roomFor(tile.Kind) + tileFrameLines
 		narrow += lines
+		if sizeOnWall(tile) == design.TileSmall {
+			lines = (lines + 1) / 2 // two of them share a column
+		}
 		if col[0] <= col[1] {
 			col[0] += lines
 		} else {
@@ -242,12 +248,15 @@ func sizeOnWall(tile studio.TileRow) design.TileSize {
 	return design.TileHalf
 }
 
-// roomFor is about how many lines a tile of this kind will take, so that little moves when it is drawn.
+// roomFor is about how many lines a tile of this kind takes with its sentence, measured at 360 and 1280 px, so
+// that little moves when it is drawn.
 func roomFor(kind studio.Kind) int {
 	switch kind {
 	case studio.Figure:
 		return 2
 	case studio.Chart, studio.Picture:
+		return 11
+	case studio.Records, studio.Table:
 		return 10
 	}
 	return 7
