@@ -49,7 +49,7 @@ func TestCashflowMatchesTheProvedModel(t *testing.T) {
 				{Income: money.New(m2, "USD"), Spending: money.New(m2, "USD"), Cost: money.New(m2, "USD")},
 				{Income: money.New(m3, "USD"), Spending: money.New(m3, "USD"), Cost: money.New(m3, "USD")},
 			}
-			avg, err := AverageMonths(flows, nil, "USD")
+			avg, err := AverageMonths(flows, nil, PaidOff{Total: money.Zero("USD")}, "USD")
 			if err != nil || avg.Income.Amount != wantAvg || avg.Spending.Amount != wantAvg || avg.Cost.Amount != wantAvg {
 				t.Fatalf("AverageMonths([%d,%d,%d]) = (%+v, %v), want %d", m1, m2, m3, avg, err, wantAvg)
 			}

@@ -1,0 +1,94 @@
+/-
+SPDX-License-Identifier: MIT
+
+What a usual month pays to a card beyond what was bought with it.
+Go: internal/cashflow/cards.go (`BeyondBought`).
+
+What was bought is spending on the day it was bought. Paying for it later is none, so it adds nothing. The
+rest pays off what was owed before, and counts as something that a month takes out of the accounts.
+-/
+namespace CashFlux.CardPayoff
+
+/-- The two largest payments, the largest first. A payment is what was paid on one day. -/
+def top : List Nat → Nat × Nat
+  | [] => (0, 0)
+  | p :: rest =>
+    let t := top rest
+    if p > t.1 then (p, t.1) else if p > t.2 then (t.1, p) else t
+
+/-- What a single payoff has more than the next largest payment: one that is more than twice as large as
+every other payment is no pace. -/
+def once (payments : List Nat) : Nat :=
+  let t := top payments
+  if t.1 - t.2 > t.2 then t.1 - t.2 else 0
+
+/-- What goes on: what was paid, less what was bought, or less the single payoff when that is more, and no
+more than what was owed before. -/
+def beyond (owed paid bought : Int) (payments : List Nat) : Int :=
+  max (min (paid - max bought (once payments)) owed) 0
+
+/-- **It is never below zero.** -/
+theorem beyond_nonneg (owed paid bought : Int) (ps : List Nat) : 0 ≤ beyond owed paid bought ps := by
+  unfold beyond; omega
+
+/-- **A card that is paid in full adds nothing**: what was bought is spending already. -/
+theorem paid_in_full (owed paid bought : Int) (ps : List Nat) (h : paid ≤ bought) :
+    beyond owed paid bought ps = 0 := by
+  unfold beyond; omega
+
+/-- **No money counts twice**: what was bought and what goes on are together no more than what was paid,
+when more was paid than bought. -/
+theorem counts_once (owed paid bought : Int) (ps : List Nat) (h : bought ≤ paid) :
+    bought + beyond owed paid bought ps ≤ paid := by
+  unfold beyond; omega
+
+/-- **What is overpaid does not count**, because it pays for what will be bought and counts then. -/
+theorem at_most_owed (owed paid bought : Int) (ps : List Nat) (h : 0 ≤ owed) :
+    beyond owed paid bought ps ≤ owed := by
+  unfold beyond; omega
+
+/-- **A single payment is no pace**, however large. -/
+theorem one_payment (owed bought : Int) (p : Nat) :
+    beyond owed p bought [p] = 0 := by
+  have ho : once [p] = p := by
+    unfold once top top
+    by_cases hp : p > 0
+    · simp [hp]
+    · simp [show p = 0 by omega]
+  unfold beyond
+  rw [ho]
+  omega
+
+/-- The two largest of equal payments are that payment. -/
+theorem top_same (p n : Nat) : top (List.replicate (n + 2) p) = (p, p) := by
+  induction n with
+  | zero =>
+    show top [p, p] = (p, p)
+    unfold top top top
+    by_cases hp : p > 0
+    · simp [hp]
+    · simp [show p = 0 by omega]
+  | succ k ih =>
+    rw [show k + 1 + 2 = (k + 2) + 1 by omega, List.replicate_succ]
+    unfold top
+    rw [ih]
+    simp
+
+/-- **The same payment every month counts in full** on a card with which nothing is bought, while that much
+is owed. -/
+theorem same_payments (owed : Int) (p n : Nat) (h : ((n + 2) * p : Nat) ≤ owed) :
+    beyond owed ((n + 2) * p : Nat) 0 (List.replicate (n + 2) p) = ((n + 2) * p : Nat) := by
+  have ho : once (List.replicate (n + 2) p) = 0 := by
+    unfold once
+    rw [top_same]
+    simp
+  unfold beyond
+  rw [ho]
+  omega
+
+/-- **More purchases never make a month cost more here**: they are in the spending. -/
+theorem less_when_more_bought (owed paid bought more : Int) (ps : List Nat) (h : 0 ≤ more) :
+    beyond owed paid (bought + more) ps ≤ beyond owed paid bought ps := by
+  unfold beyond; omega
+
+end CashFlux.CardPayoff

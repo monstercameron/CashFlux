@@ -150,7 +150,7 @@ var laterCopy = map[string]string{
 	"web.planning.basis.even":          "You usually have {amount} coming in a month. Nothing is left when you spend that much.",
 	"web.planning.basis.goals":         "Your goals ask for {amount} a month, which comes out of what you keep.",
 	"web.planning.basis.debts.title":   "Payments to debts",
-	"web.planning.basis.debts.spent":   "They count as spent, because you cannot spend that money again.",
+	"web.planning.basis.debts.spent":   "They count as spent, because you cannot spend that money again. Of a card, only what you pay beyond what you bought with it counts.",
 	"web.planning.basis.debts.worth":   "They do not count as spent, because you owe less afterwards.",
 	"web.planning.basis.leaves":        "What it leaves out",
 	"web.planning.basis.flat":          "It assumes that every month stays like that and that prices and investments do not move.",

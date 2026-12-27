@@ -22,7 +22,7 @@ func keptKey(prefix string) keyed {
 
 // keptSays names the loan payments that are transfers, because they are not in what is kept.
 func keptSays(p health.Page) string {
-	if k := have(p.Kept); k.Case == health.Keeps && k.Loans != nil {
+	if k := have(p.Kept); k.Case == health.Keeps && k.Debts != nil {
 		return "web.health.kept.says.keeps.loans"
 	}
 	return keptKey("web.health.kept.says.")(p)
@@ -34,8 +34,8 @@ func keptWords(ctx context.Context, p health.Page) []design.Part {
 		design.Figure("amount", whole(k.Left), design.Plain), design.Figure("percent", design.Percent(k.Percent), design.Plain), design.Figure("out", whole(k.Out), design.Plain),
 		design.Word("period", period(ctx, p)),
 	}
-	if k.Loans != nil {
-		out = append(out, design.Figure("loans", whole(*k.Loans), design.Plain))
+	if k.Debts != nil {
+		out = append(out, design.Figure("loans", whole(*k.Debts), design.Plain))
 	}
 	return out
 }
@@ -46,15 +46,15 @@ func keptWorked(ctx context.Context, p health.Page) []line {
 		left = "web.health.kept.over"
 	}
 	out := []line{amountLine(ctx, "web.health.kept.in", k.In), amountLine(ctx, "web.health.kept.out", k.Out), amountLine(ctx, left, k.Left)}
-	if k.Loans != nil {
-		out = append(out, amountLine(ctx, "web.health.kept.loans", *k.Loans))
+	if k.Debts != nil {
+		out = append(out, amountLine(ctx, "web.health.kept.loans", *k.Debts))
 	}
 	return out
 }
 
 func keptNotes(ctx context.Context, p health.Page) []string {
 	out := []string{average(ctx, p)}
-	if have(p.Kept).Loans != nil {
+	if have(p.Kept).Debts != nil {
 		out = append(out, i18n.T(ctx, "web.health.kept.transfers"))
 	}
 	if bills := have(p.Kept).Bills.Amount; !bills.IsZero() {

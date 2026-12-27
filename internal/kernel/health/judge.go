@@ -156,13 +156,13 @@ func (h *household) explain(page *Page) error {
 func (h *household) kept() (*Kept, error) {
 	month := h.now.Typical
 	out := &Kept{Case: Keeps, In: month.Income, Out: month.Spending, Left: h.now.Left, Short: short(h.now.Kept)}
-	// The payments of loans are the only thing that Cost has and Spending has not.
-	loans, err := month.Cost.Sub(month.Spending)
+	// What pays off debts is the only thing that Cost has and Spending has not.
+	debts, err := month.Cost.Sub(month.Spending)
 	if err != nil {
 		return nil, err
 	}
-	if loans.IsPositive() {
-		out.Loans = &loans
+	if debts.IsPositive() {
+		out.Debts = &debts
 	}
 	switch {
 	case month.Income.IsZero():

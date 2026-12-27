@@ -279,7 +279,8 @@ type Reserve struct {
 // Cash is what can be spent now.
 Cashmoney.Money
 // Spending is what an average month costs, taken from the last Months whole months, up to three.
-// Loan payments booked as transfers are in it, for they have to be paid without income too.
+// Loan payments booked as transfers are in it, and what is paid to cards beyond what was bought with
+// them: that money leaves the accounts too.
 Spendingkernel.Total
 Monthsint
 // Tenths is how long the cash lasts, in tenths of a month. Known is false without spending to

@@ -244,7 +244,8 @@ type Pace struct {
 Before, Incomemoney.Money
 // Debts is what payments to debts take out of Before in the pace of a purchase, because that money
 // cannot be spent. Interest that was booked as spending is off Before already and not in it, so it can
-// be below zero when nobody paid. Nil when it is nothing, and for net worth, which payments to debts
+// be below zero when nobody paid. Of a card, only what was paid beyond what was bought with it is in it.
+// Nil when it is nothing, and for net worth, which payments to debts
 // do not change.
 Debts*money.Money
 // Kept is Before less Debts.

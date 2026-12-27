@@ -191,7 +191,14 @@ func TestMeasureSeriesMatchesMeasureOnRandomHouseholds(t *testing.T) {
 					miss = append(miss, ms...)
 				}
 			}
-			gotTyp, err := cashflow.AverageMonths(flows, miss, rates.Base)
+			off, err := cashflow.PaidOffCards(netted, accts, rates, start, end)
+			if err != nil {
+				t.Fatalf("seed %d PaidOffCards: %v", seed, err)
+			}
+			if len(flows) == 0 {
+				off = cashflow.PaidOff{}
+			}
+			gotTyp, err := cashflow.AverageMonths(flows, miss, off, rates.Base)
 			if err != nil || !reflect.DeepEqual(gotTyp, wantTyp) {
 				t.Errorf("seed %d Typical mismatch: got %+v (%v) want %+v", seed, gotTyp, err, wantTyp)
 			}

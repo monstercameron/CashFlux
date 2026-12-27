@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/balancesheet"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/cashflow"
@@ -415,6 +416,7 @@ type seriesCache struct {
 	firstWhole  time.Time
 	haveFirst   bool
 	typical     map[time.Time]monthSummary
+	cardRows    []domain.Transaction // see onCards
 	periodCache map[periodWindow][]domain.Transaction
 	budgets     *seriesBudgets
 	worthByDay  map[time.Time]worthPair
@@ -455,7 +457,29 @@ func (c *seriesCache) typicalFor(records Records, through time.Time) (cashflow.T
 		flows = append(flows, part.flow)
 		missing = append(missing, part.missing...)
 	}
-	return cashflow.AverageMonths(flows, missing, c.rates.Base)
+	off, err := cashflow.PaidOffCards(c.onCards(), c.inUse, c.rates, start, end)
+	if err != nil {
+		return cashflow.TypicalMonth{}, err
+	}
+	return cashflow.AverageMonths(flows, missing, off, c.rates.Base)
+}
+
+// onCards returns the entries of the cards, which are looked for once for all months.
+func (c *seriesCache) onCards() []domain.Transaction {
+	if c.cardRows != nil {
+		return c.cardRows
+	}
+	cards := map[string]bool{}
+	for _, a := range c.inUse {
+		cards[a.ID] = accountkind.OfType(a.Type) == accountkind.Cards
+	}
+	c.cardRows = []domain.Transaction{}
+	for i := range c.refunded {
+		if cards[c.refunded[i].AccountID] {
+			c.cardRows = append(c.cardRows, c.refunded[i])
+		}
+	}
+	return c.cardRows
 }
 
 func buildWorthCache(inUse []domain.Account, txns []domain.Transaction, rates currency.Rates, points []DayPoint) map[time.Time]worthPair {

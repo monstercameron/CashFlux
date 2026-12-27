@@ -17,9 +17,13 @@ import (
 // TypicalMonth is what an average month looked like lately. Its amounts are rounded once.
 type TypicalMonth struct {
 	Income, Spending money.Money
-	// Cost is what has to be paid in a month when nothing comes in: the spending and the loan payments
-	// booked as transfers. Interest added to a loan is not in it, for the payments cover it.
+	// Cost is what a month takes out of the accounts: the spending, the loan payments booked as
+	// transfers, and what is paid to cards beyond what was bought with them. Interest added to a loan is not
+	// in it, for the payments cover it.
 	Cost money.Money
+	// PaidOff is the part of the cards in all Months together. It is known for the months as a whole only,
+	// so it is in no Flow.
+	PaidOff PaidOff
 	// Months is how many whole months the averages are made of. With none, they say nothing.
 	Months int
 	// Flows are those months, oldest first.
@@ -33,7 +37,7 @@ type TypicalMonth struct {
 type MonthFlow struct {
 	From, To         time.Time
 	Income, Spending money.Money
-	// Cost is the month's part of TypicalMonth.Cost.
+	// Cost is the month's part of TypicalMonth.Cost, without PaidOff.
 	Cost money.Money
 }
 
@@ -63,7 +67,11 @@ func Typical(transactions []domain.Transaction, accounts []domain.Account, rates
 		}
 		flows = append(flows, flow)
 	}
-	return AverageMonths(flows, append(missing, unpaid...), rates.Base)
+	off, err := PaidOffCards(transactions, accounts, rates, start, end)
+	if err != nil {
+		return TypicalMonth{}, err
+	}
+	return AverageMonths(flows, append(missing, unpaid...), off, rates.Base)
 }
 
 // MonthSummary returns one whole calendar month's income, spending, loan-inclusive cost, and missing
@@ -82,10 +90,11 @@ func MonthSummary(transactions []domain.Transaction, accounts []domain.Account, 
 }
 
 // AverageMonths averages whole-month flows and deduplicates missing currency codes using the same
-// rounding rule as Typical.
-func AverageMonths(flows []MonthFlow, missing []string, base string) (TypicalMonth, error) {
+// rounding rule as Typical. off is what PaidOffCards says about the same months.
+func AverageMonths(flows []MonthFlow, missing []string, off PaidOff, base string) (TypicalMonth, error) {
 	zero := money.Zero(base)
-	out := TypicalMonth{Income: zero, Spending: zero, Cost: zero, Flows: flows, Months: len(flows)}
+	out := TypicalMonth{Income: zero, Spending: zero, Cost: zero, PaidOff: off, Flows: flows, Months: len(flows)}
+	missing = append(missing, off.Missing...)
 	if len(missing) > 0 {
 		out.Missing = slices.Compact(slices.Sorted(slices.Values(missing)))
 	}
@@ -101,6 +110,12 @@ func AverageMonths(flows []MonthFlow, missing []string, base string) (TypicalMon
 			if *sum.to, err = sum.to.Add(sum.add); err != nil {
 				return TypicalMonth{}, err
 			}
+		}
+	}
+	if !off.Total.IsZero() {
+		var err error
+		if out.Cost, err = out.Cost.Add(off.Total); err != nil {
+			return TypicalMonth{}, err
 		}
 	}
 	for _, sum := range []*money.Money{&out.Income, &out.Spending, &out.Cost} {
@@ -163,7 +178,8 @@ func MonthsCovered(cash, cost money.Money) (tenths int64, known bool, err error)
 
 // paymentsBetween returns the transactions in [start, end) that are paid from the household's own
 // money: those that are not on a loan, with the payments to a loan as the spending they are. A
-// transfer to a card is no payment here, for what was bought with the card is spending already.
+// transfer to a card is no payment here, for what was bought with the card is spending already. What it pays
+// beyond that is in PaidOffCards.
 func paymentsBetween(transactions []domain.Transaction, accounts []domain.Account, start, end time.Time) []domain.Transaction {
 	var loans map[string]bool
 	for _, account := range accounts {

@@ -87,7 +87,7 @@ func cloneKept(in *Kept) *Kept {
 		return nil
 	}
 	out := *in
-	out.Loans = clonePtr(in.Loans)
+	out.Debts = clonePtr(in.Debts)
 	out.Short = clonePtr(in.Short)
 	out.Higher = slices.Clone(in.Higher)
 	out.Bills.Missing = slices.Clone(in.Bills.Missing)

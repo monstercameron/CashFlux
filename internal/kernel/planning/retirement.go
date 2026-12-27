@@ -147,6 +147,9 @@ func keptYear(r kernel.Reader, transactions []domain.Transaction, accounts []dom
 			return nil, err
 		}
 	}
+	if kept, err = kept.Sub(year.PaidOff.Total); err != nil { // and what paid off cards
+		return nil, err
+	}
 	if !kept.IsPositive() {
 		return nil, nil
 	}

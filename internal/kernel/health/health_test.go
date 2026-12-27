@@ -161,7 +161,7 @@ func TestTheWholePage(t *testing.T) {
 	if len(page.Months) != 3 || !page.Months[0].From.Equal(on(0, 1)) || !page.Months[2].To.Equal(on(2, 28)) || page.Months[1].Kept != usd(1000) {
 		t.Errorf("months %+v", page.Months)
 	}
-	if k := page.Kept; k.Case != health.Keeps || k.In != usd(5000) || k.Out != usd(4000) || k.Left != usd(1000) || k.Percent != 2000 || k.Short != nil || k.Higher != nil || k.Loans != nil {
+	if k := page.Kept; k.Case != health.Keeps || k.In != usd(5000) || k.Out != usd(4000) || k.Left != usd(1000) || k.Percent != 2000 || k.Short != nil || k.Higher != nil || k.Debts != nil {
 		t.Errorf("kept %+v", k)
 	}
 	// 3,000 at the start and 3,000 kept, less what March cost.
@@ -213,7 +213,7 @@ func TestPaymentsOfLoansAreNamed(t *testing.T) {
 		list = append(list, out, in)
 	}
 	page := household(t, []domain.Account{holds("checking", domain.TypeChecking, usd(12000)), owes("home", domain.TypeMortgage, 300000, 1500, 0)}, list...).page(t)
-	if k := page.Kept; k.Loans == nil || *k.Loans != usd(1500) || k.Out != usd(2500) || k.Left != usd(1500) || page.Reserve.Month != usd(4000) {
+	if k := page.Kept; k.Debts == nil || *k.Debts != usd(1500) || k.Out != usd(2500) || k.Left != usd(1500) || page.Reserve.Month != usd(4000) {
 		t.Errorf("%+v", page.Kept)
 	}
 }

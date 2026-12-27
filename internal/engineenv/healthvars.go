@@ -33,7 +33,7 @@ var HealthVarNames = []string{
 	"health_penalty",          // flat deduction when spending exceeds income (else 0)
 	"typical_income",          // what comes in in an average month: the last three finished ones
 	"typical_spending",        // what is spent in one, less refunds
-	"typical_cost",            // that and the payments to loans
+	"typical_cost",            // that, the payments to loans and what is paid to cards beyond what was bought
 	"health_emergency_months", // liquid cash ÷ typical_cost
 	"health_obligation_pct",   // Σ liability minimum payments ÷ monthly income (%)
 }

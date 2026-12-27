@@ -208,7 +208,7 @@ func TestDrawers(t *testing.T) {
 	for word, want := range map[string][]string{
 		"score":    {"Six things together make 100 points.", "80 to 100", "It is not a credit score."},
 		"kept":     {"You kept $480 a month, 12% of what came in, Sep to Nov.", "November 2026", "$640 a month lately, usually $480", "Bills and subscriptions take $1,480", "last 3 whole months"},
-		"reserve":  {"Your cash and savings would last 2.3 months without income.", "To reach 3 months", "$2,464", "Rainy day savings", "Loan payments are included."},
+		"reserve":  {"Your cash and savings would last 2.3 months without income.", "To reach 3 months", "$2,464", "Rainy day savings", "Loan payments are included, and what you pay to a card beyond what you bought with it."},
 		"payments": {"$560 a month goes to debts, 14% of average income, Sep to Nov.", "No payment entered", "20 of 20"},
 		"budgets":  {"You kept 8 of 10 budgets.", "$38 over", "In the time that runs now."},
 		"cards":    {"You owe $2,100 on cards, 42% of your limits.", "$1,780 of $3,000", "No limit entered, so it is not counted"},
@@ -325,8 +325,8 @@ func TestTryingAChange(t *testing.T) {
 
 // Loan payments that are transfers are not in what goes out, so the drawer names them.
 func TestLoanPaymentsAreNamed(t *testing.T) {
-	s := open(t, changed(t, func(p *health.Page) { loans := usd(2_900_00); p.Kept.Loans = &loans }), "/health?open=kept")
-	sees(t, s, "You kept $480 a month, 12% of what came in, Sep to Nov. That is before $2,900 of loan payments.", "Loan payments, not in this", "does not count as going out")
+	s := open(t, changed(t, func(p *health.Page) { loans := usd(2_900_00); p.Kept.Debts = &loans }), "/health?open=kept")
+	sees(t, s, "You kept $480 a month, 12% of what came in, Sep to Nov. That is before $2,900 that paid off debts.", "Paid to debts, not in this", "does not count as going out")
 }
 
 // Money without an exchange rate is not in what a shock starts from, and both places say so.
