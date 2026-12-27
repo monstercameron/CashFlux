@@ -212,7 +212,7 @@ func TestTheCurrencyComesWithTheFirstAmount(t *testing.T) {
 	s.Fill("How much do you get?", "2500")
 	s.Fill("When is the next one?", app.Today().AddDate(0, 0, 2).Format(time.DateOnly))
 	s.Press("button", "Add pay")
-	s.WaitFor("the pay", func() bool { return len(e.pay) == 1 })
+	s.WaitFor("the pay", func() bool { return e.has(1, 0) })
 	if e.currency != "CHF" || !e.pay[0].Amount.Equal(money.New(250000, "CHF")) {
 		t.Errorf("%s, %+v", e.currency, e.pay)
 	}
@@ -227,7 +227,7 @@ func TestTheCurrencyComesWithTheFirstAmount(t *testing.T) {
 	s.WaitFor("the currency is asked for", func() bool { return len(s.QueryAll(`[aria-invalid="true"]`)) == 1 })
 	s.Field("Currency").Change("JPY")
 	s.Press("button", "Add bill")
-	s.WaitFor("the bill", func() bool { return len(e.bills) == 1 })
+	s.WaitFor("the bill", func() bool { return e.has(0, 1) })
 	if e.currency != "JPY" || !e.bills[0].Amount.Equal(money.New(1400, "JPY")) {
 		t.Errorf("%s, %+v", e.currency, e.bills)
 	}

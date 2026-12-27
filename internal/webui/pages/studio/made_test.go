@@ -8,6 +8,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -19,10 +20,28 @@ import (
 )
 
 // somePages remembers what was asked of it. It has two pages.
+// noted is what a page did, which it writes in one goroutine and a test reads in another.
+type noted[T any] struct {
+	mu  sync.Mutex
+	all []T
+}
+
+func (n *noted[T]) add(one T) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.all = append(n.all, one)
+}
+
+func (n *noted[T]) list() []T {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return slices.Clone(n.all)
+}
+
 type somePages struct {
 	pages.API
-	moved, removed, changed []string
-	added                   []pages.Draft
+	moved, removed, changed noted[string]
+	added                   noted[pages.Draft]
 }
 
 func (s *somePages) List(context.Context) (pages.List, error) {
@@ -37,26 +56,26 @@ func (s *somePages) Address(_ context.Context, name, _ string) (string, error) {
 }
 
 func (s *somePages) Add(_ context.Context, draft pages.Draft) (kernel.Receipt, error) {
-	s.added = append(s.added, draft)
+	s.added.add(draft)
 	return kernel.Receipt{Changes: []kernel.Change{{ID: draft.ID, After: []byte("{}")}}}, nil
 }
 
 func (s *somePages) Edit(_ context.Context, edit pages.Edit) (kernel.Receipt, error) {
 	if edit.Hidden {
-		s.changed = append(s.changed, "hide "+edit.ID)
+		s.changed.add("hide " + edit.ID)
 	} else {
-		s.changed = append(s.changed, "show "+edit.ID)
+		s.changed.add("show " + edit.ID)
 	}
 	return kernel.Receipt{}, nil
 }
 
 func (s *somePages) Move(_ context.Context, id, neighbour string) (kernel.Receipt, error) {
-	s.moved = append(s.moved, id+" to "+neighbour)
+	s.moved.add(id + " to " + neighbour)
 	return kernel.Receipt{}, nil
 }
 
 func (s *somePages) Remove(_ context.Context, id string) (kernel.Receipt, error) {
-	s.removed = append(s.removed, id)
+	s.removed.add(id)
 	return kernel.Receipt{}, nil
 }
 
@@ -118,11 +137,11 @@ func TestPages(t *testing.T) {
 		s.User.Click(s.Find("menuitem", entry))
 	}
 	choose(0, "Move down")
-	s.WaitFor("the move", func() bool { return slices.Equal(made.moved, []string{"side to trip"}) })
+	s.WaitFor("the move", func() bool { return slices.Equal(made.moved.list(), []string{"side to trip"}) })
 	choose(1, "Put in the menu")
-	s.WaitFor("the menu", func() bool { return slices.Equal(made.changed, []string{"show trip"}) })
+	s.WaitFor("the menu", func() bool { return slices.Equal(made.changed.list(), []string{"show trip"}) })
 	choose(1, "Delete")
-	s.WaitFor("the removal", func() bool { return slices.Equal(made.removed, []string{"trip"}) })
+	s.WaitFor("the removal", func() bool { return slices.Equal(made.removed.list(), []string{"trip"}) })
 }
 
 func TestAddPage(t *testing.T) {
@@ -132,8 +151,8 @@ func TestAddPage(t *testing.T) {
 	s.Press("button", "Save and add tiles")
 	// The message comes after the form has led to the new page, so nothing runs any more when the test ends.
 	s.WaitFor("the message", has(s, "Page added"))
-	if len(made.added) != 1 || made.added[0].Name != "Garden" || made.added[0].ID == "" {
-		t.Errorf("added %+v", made.added)
+	if len(made.added.list()) != 1 || made.added.list()[0].Name != "Garden" || made.added.list()[0].ID == "" {
+		t.Errorf("added %+v", made.added.list())
 	}
 }
 

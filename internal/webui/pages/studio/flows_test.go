@@ -23,8 +23,8 @@ func onDay(day int) time.Time { return time.Date(2026, time.July, day, 0, 0, 0, 
 // someFlows remembers what was asked of it. It has one workflow that is on and one that is off.
 type someFlows struct {
 	workflows.API
-	did   []string
-	added []workflows.Draft
+	did   noted[string]
+	added noted[workflows.Draft]
 	none  bool
 }
 
@@ -111,24 +111,24 @@ func (s *someFlows) Try(_ context.Context, draft workflows.Draft) (workflows.Run
 }
 
 func (s *someFlows) Add(_ context.Context, draft workflows.Draft) (kernel.Receipt, error) {
-	s.added = append(s.added, draft)
+	s.added.add(draft)
 	return kernel.Receipt{}, nil
 }
 
 func (s *someFlows) SetOn(_ context.Context, id string, on bool) (kernel.Receipt, error) {
 	if on {
-		s.did = append(s.did, "on "+id)
+		s.did.add("on " + id)
 	} else {
-		s.did = append(s.did, "off "+id)
+		s.did.add("off " + id)
 	}
 	return kernel.Receipt{}, nil
 }
 
 func (s *someFlows) Run(_ context.Context, id, press string) (workflows.Ran, error) {
 	if press == "" {
-		s.did = append(s.did, "no press")
+		s.did.add("no press")
 	}
-	s.did = append(s.did, "run "+id)
+	s.did.add("run " + id)
 	return workflows.Ran{Run: s.run(workflows.Done)}, nil
 }
 
@@ -159,7 +159,7 @@ func TestWorkflows(t *testing.T) {
 	}
 	leadsTo(t, s, "/studio?open=round-up&view=workflows")
 	s.User.Click(switches[0])
-	s.WaitFor("the switch", func() bool { return slices.Equal(flows.did, []string{"off tidy"}) })
+	s.WaitFor("the switch", func() bool { return slices.Equal(flows.did.list(), []string{"off tidy"}) })
 }
 
 // Somebody without a workflow sees a finished one, with what it would do on their own records.
@@ -182,7 +182,7 @@ func TestWorkflow(t *testing.T) {
 	s.WaitFor("what it does", has(s, "Add the to-do “Compare the accounts”"))
 	says(t, s, "Tidy up is on.", "What it did last")
 	s.Press("button", "Run now")
-	s.WaitFor("the run", func() bool { return slices.Equal(flows.did, []string{"run tidy"}) })
+	s.WaitFor("the run", func() bool { return slices.Equal(flows.did.list(), []string{"run tidy"}) })
 	s = openFlows(t, flows, "/studio?view=workflows&open=gone")
 	s.WaitFor("the lost one", func() bool { return !strings.Contains(s.Text(), "What it did last") && s.Text() != "" })
 }
@@ -200,13 +200,15 @@ func TestAddWorkflow(t *testing.T) {
 	s.WaitFor("what it would do", has(s, "it would do this now: Add the to-do “Water the plants”."))
 	s.Press("button", "Save workflow")
 	s.WaitFor("the workflow", func() bool {
-		return len(flows.added) == 1 && flows.added[0].Name == "Plants" && len(flows.added[0].Actions) == 1 && flows.added[0].Actions[0].Title == "Water the plants"
+		return len(flows.added.list()) == 1 && flows.added.list()[0].Name == "Plants" && len(flows.added.list()[0].Actions) == 1 && flows.added.list()[0].Actions[0].Title == "Water the plants"
 	})
 	s = openFlows(t, flows, "/studio?view=workflows&open=new&from=big-charge-review")
 	s.WaitFor("a ready one", has(s, "it would do this now: Mark the transaction for review."))
 	s.Press("button", "Save workflow")
-	s.WaitFor("its name", func() bool { return len(flows.added) == 2 && flows.added[1].Name == "Look at large payments" })
-	if only := flows.added[1].Only; only == nil || only.Amount == nil || only.Amount.Amount != 50000 {
+	s.WaitFor("its name", func() bool {
+		return len(flows.added.list()) == 2 && flows.added.list()[1].Name == "Look at large payments"
+	})
+	if only := flows.added.list()[1].Only; only == nil || only.Amount == nil || only.Amount.Amount != 50000 {
 		t.Errorf("the condition changed to %+v", only)
 	}
 }

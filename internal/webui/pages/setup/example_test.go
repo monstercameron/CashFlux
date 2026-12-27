@@ -309,6 +309,13 @@ func (e *example) AddFirstAccount(ctx context.Context, week setup.WeekStart, dra
 	return e.AddAccount(ctx, draft)
 }
 
+// has reports whether so many pays and bills were added. A page adds them in another goroutine.
+func (e *example) has(pays, bills int) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return len(e.pay) == pays && len(e.bills) == bills
+}
+
 func (e *example) AddPay(_ context.Context, draft recurring.Draft) (kernel.Receipt, error) {
 	return e.do(regularProblems(draft), func() { e.settle(draft); e.pay = append(e.pay, draft) })
 }

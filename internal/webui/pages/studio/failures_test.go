@@ -56,8 +56,8 @@ func TestFailingSavesSaySo(t *testing.T) {
 		if got := s.Field("Name").Value(); got != "Garden" {
 			t.Errorf("typed name was %q, want Garden", got)
 		}
-		if len(made.added) != 0 {
-			t.Errorf("unexpected added pages: %+v", made.added)
+		if len(made.added.list()) != 0 {
+			t.Errorf("unexpected added pages: %+v", made.added.list())
 		}
 	})
 
