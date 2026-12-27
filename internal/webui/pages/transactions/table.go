@@ -81,7 +81,9 @@ func tableColumns(now shape) []design.RecordColumn {
 	}
 	payee, category, amount := column(transactions.SortPayee, 0), column(transactions.SortCategory, categoryFact), column(transactions.SortAmount, 0)
 	payee.Part, category.Buttons, amount.Part = design.NamePart, true, design.FigurePart
-	out := []design.RecordColumn{column(transactions.SortDay, dayFact), payee, category}
+	day := column(transactions.SortDay, dayFact)
+	day.Short = true
+	out := []design.RecordColumn{day, payee, category}
 	if !now.oneAccount {
 		out = append(out, column(transactions.SortAccount, accountFact))
 	}

@@ -43,6 +43,8 @@ type RecordColumn struct {
 	Buttons bool
 	// Numeric lines figures up at the right edge.
 	Numeric bool
+	// Short says that its facts are never long, such as days. They stay on one line in a wide table.
+	Short bool
 }
 
 // RecordTableOpts parameterises RecordTable.
@@ -176,7 +178,7 @@ func (r *recordTable) cell(ctx context.Context, id string, column RecordColumn) 
 	if column.Part == NamePart {
 		r.focus.watchRowShape(ctx, id, shape)
 	}
-	return h.Div(r.place(item), h.Data("short", boolText(column.Part != NamePart)), h.Key(shape, func(ctx context.Context, _ string) h.Node {
+	return h.Div(r.place(item), h.Data("short", boolText(column.short())), h.Key(shape, func(ctx context.Context, _ string) h.Node {
 		switch column.Part {
 		case NamePart:
 			return r.name(ctx, item, id)
@@ -219,6 +221,9 @@ func (r *recordTable) name(ctx context.Context, item liveRow, id string) h.Node 
 	}
 	return h.Fragment(parts...)
 }
+
+// short reports whether a column holds nothing long: an amount, a number or a day.
+func (c RecordColumn) short() bool { return c.Part == FigurePart || c.Numeric || c.Short }
 
 func (r *recordTable) buttonsHere(row Row, column RecordColumn) bool {
 	return column.Buttons && len(row.Actions) > 0 && at(row.Facts, column.Fact).Text == ""
@@ -281,6 +286,8 @@ func recordTableRules() []css.GlobalRule {
 		css.Global(css.LayerWhen, framed+" thead tr", css.Decls("background: none")),
 		css.Global(css.LayerWhen, framed+" thead th", css.Decls("position: sticky; inset-block-start: "+barHeight+"; z-index: 2; box-shadow: inset 0 calc(-1 * var(--fw-border-width)) var(--fw-border-strong)"), css.Container("not "+abreastList, css.Decls("position: static; white-space: normal; overflow-wrap: normal; word-break: normal"))),
 		css.Global(css.LayerWhen, framed+` tbody td[data-nowrap="true"]`, css.Container("not "+abreastList, css.Decls("white-space: normal"))),
+		// A button names a category or an account here, whose name can be long.
+		css.Global(css.LayerWhen, framed+` tbody td [data-short="false"] :is(button, button *)`, css.Decls("white-space: normal; overflow-wrap: break-word; text-align: start")),
 		// More room to press than the word has, without a taller heading.
 		css.Global(css.LayerWhen, framed+" thead button", css.Decls("padding-block: var(--fw-space-2xs); margin-block: calc(-1 * var(--fw-space-2xs))")),
 		css.Global(css.LayerWhen, framed+" thead th:first-child", css.Decls("border-start-start-radius: var(--fw-radius-md)")),
@@ -311,8 +318,8 @@ var (
 	tableRoom = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Container("not "+abreastList, css.Decls("--fw-space-sm: var(--fw-space-xs)")))
 	}}
-	// Under a finger the link of the title covers the cell it is in. In a wide table only the names take
-	// more than one line, so that the rows are of the same height.
+	// Under a finger the link of the title covers the cell it is in. In a wide table an amount, a number or a day
+	// stays on one line. Other words may take more, or a very long name would make the table wider than the page.
 	tableCell = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("position: relative; min-width: 0"), css.AttrSel(`[data-short="true"]`, css.Container(abreastList, css.Decls("white-space: nowrap"))))
 	}}

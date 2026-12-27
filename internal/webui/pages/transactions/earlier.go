@@ -71,7 +71,7 @@ func earlierColumns(byShop bool) []design.RecordColumn {
 	if !byShop {
 		return []design.RecordColumn{
 			{ID: "payee", Title: kit.Msg("web.transactions.head.payee"), Part: design.NamePart},
-			{ID: "day", Title: kit.Msg("web.transactions.head.day"), Part: design.FactPart, Fact: 0},
+			{ID: "day", Title: kit.Msg("web.transactions.head.day"), Part: design.FactPart, Fact: 0, Short: true},
 			{ID: "amount", Title: kit.Msg("web.transactions.head.amount"), Part: design.FigurePart},
 		}
 	}

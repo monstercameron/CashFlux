@@ -64,7 +64,9 @@ func reviewColumns(now shape) []design.RecordColumn {
 	}
 	payee, category, amount := column(transactions.SortPayee, 0), column(transactions.SortCategory, reviewCategoryFact), column(transactions.SortAmount, 0)
 	payee.Part, category.Buttons, amount.Part = design.NamePart, true, design.FigurePart
-	out := []design.RecordColumn{column(transactions.SortDay, reviewDayFact), payee, category}
+	day := column(transactions.SortDay, reviewDayFact)
+	day.Short = true
+	out := []design.RecordColumn{day, payee, category}
 	if now.severalPayments {
 		out = append(out, design.RecordColumn{ID: "payments", Title: kit.Msg("web.transactions.head.payments"), Fact: reviewCountFact, Numeric: true})
 	}
