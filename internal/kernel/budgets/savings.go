@@ -184,7 +184,12 @@ func (s service) SpreadSavings(ctx context.Context, spread Spread) (kernel.Recei
 		}
 		var accounts []domain.Account
 		var refused string
+		seenIDs := make(map[string]bool, len(spread.Accounts))
 		for _, seen := range spread.Accounts {
+			if seenIDs[seen.AccountID] {
+				return kernel.ErrInvalid
+			}
+			seenIDs[seen.AccountID] = true
 			account, err := savingsAccount(tx, seen.AccountID)
 			if err != nil {
 				return err

@@ -153,6 +153,12 @@ func TestSpreadSavingsValidationAndSplit(t *testing.T) {
 	}); err == nil {
 		t.Fatal("expected unrated-only SpreadSavings to fail")
 	}
+	if _, err := api.SpreadSavings(t.Context(), budgets.Spread{
+		Amount:   usd(1000),
+		Accounts: []budgets.MonthlySavings{{AccountID: "sav1", Amount: usd(500)}, {AccountID: "sav1", Amount: usd(500)}},
+	}); err == nil {
+		t.Fatal("expected duplicate account in SpreadSavings to fail instead of losing half the spread")
+	}
 	kerneltest.Seed(t, f, kernel.Goals,
 		domain.Goal{ID: "g-fin", Name: "Car", OwnerID: budgets.Shared, Scope: domain.ScopeShared, TargetAmount: usd(50000)},
 		domain.Goal{ID: "g-habit", Name: "Run", OwnerID: budgets.Shared, Scope: domain.ScopeShared, Kind: domain.GoalKindHabit, HabitTarget: 10},
