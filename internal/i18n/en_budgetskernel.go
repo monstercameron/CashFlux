@@ -9,6 +9,8 @@ var budgetsKernelKeys = Catalog{
 	"budgets.problem.counts":    "Choose at least one category or tag for the budget to count.",
 	"budgets.problem.category":  "Choose a spending category that still exists.",
 	"budgets.problem.duplicate": "There is already a budget for this category with the same owner and period.",
+	// %[1]s = budget name, %[2]s = start date.
+	"budgets.problem.startsLater": "“%s” already has a budget starting %s. Open it or start your budgets now.",
 	// %s = the name of the other budget.
 	"budgets.problem.formulaName": "Formulas already use this name for “%s”. Choose another formula name.",
 	"budgets.problem.period":      "Choose how often the budget starts again.",

@@ -123,18 +123,23 @@ func (in saved) record(tx *kernel.Tx, d Draft, before domain.Budget) (domain.Bud
 	if b.Name == "" {
 		b.Name = in.categoryName(b.CategoryID, category)
 	}
-	if b.Name == "" && (b.CategoryID != "" || len(b.TrackedTags) > 0) {
-		problems.Add("name", ProblemName)
-	} else if b.Name != "" {
-		if other, taken := in.formulaNameTaken(b); taken && !in.lenient {
-			problems.Add("formulaName", ProblemFormulaName, other)
-		}
-	}
 	if err := setOwner(tx, &problems, &b, d.OwnerID); err != nil {
 		return b, nil, err
 	}
 	if !domain.Period(d.Period).Valid() {
 		problems.Add("period", ProblemPeriod)
+	}
+	b.Period = domain.Period(d.Period)
+	_, dupConflict := in.duplicateBudget(b)
+	if before.ID != "" || b.CategoryID == "" {
+		dupConflict = false
+	}
+	if b.Name == "" && (b.CategoryID != "" || len(b.TrackedTags) > 0) {
+		problems.Add("name", ProblemName)
+	} else if b.Name != "" && !dupConflict {
+		if other, taken := in.formulaNameTaken(b); taken && !in.lenient {
+			problems.Add("formulaName", ProblemFormulaName, other)
+		}
 	}
 	if string(d.Method) != before.Methodology && d.Method != "" && (d.Method == Flex || !budgeting.Methodology(d.Method).Valid()) {
 		problems.Add("method", ProblemMethod)
@@ -166,6 +171,18 @@ func (in saved) categoryName(id string, created *domain.Category) string {
 		}
 	}
 	return ""
+}
+
+func (in saved) duplicateBudget(b domain.Budget) (domain.Budget, bool) {
+	for _, other := range in.budgets {
+		if other.ID == b.ID {
+			continue
+		}
+		if budgeting.IsDuplicateBudget([]domain.Budget{other}, b.CategoryID, string(b.Period), b.OwnerID, b.ID) {
+			return other, true
+		}
+	}
+	return domain.Budget{}, false
 }
 
 func (in saved) formulaNameTaken(b domain.Budget) (string, bool) {

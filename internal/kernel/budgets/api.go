@@ -53,6 +53,9 @@ type API interface {
 	// SavePlan creates and changes several budgets at once, all or none: a plan for next month,
 	// budgets built from past spending, a starter plan.
 	SavePlan(ctx context.Context, plan Plan) (kernel.Receipt, error)
+	// StartNow moves budgets whose start date lies after Day so they begin in Day's period instead.
+	// It changes nothing when no budget starts later, all in one commit that can be undone.
+	StartNow(ctx context.Context, day time.Time) (kernel.Receipt, error)
 	// AdjustPreview returns what AdjustAll would do.
 	AdjustPreview(ctx context.Context, adjustment Adjustment) (AdjustPreview, error)
 	// AdjustAll changes every budget of a member by a percentage.
@@ -425,6 +428,7 @@ const (
 	ProblemCounts       = "budgets.problem.counts"
 	ProblemCategory     = "budgets.problem.category"
 	ProblemDuplicate    = "budgets.problem.duplicate"
+	ProblemStartsLater  = "budgets.problem.startsLater"
 	ProblemFormulaName  = "budgets.problem.formulaName"
 	ProblemPeriod       = "budgets.problem.period"
 	ProblemMethod       = "budgets.problem.method"

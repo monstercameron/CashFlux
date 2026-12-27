@@ -16,6 +16,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
@@ -42,8 +43,40 @@ func (p *plan) evidence(_ context.Context, page rx.Getter[budgets.Page]) h.Node 
 
 // empty is the page of somebody who has no budgets, or of a member who has none.
 func (p *plan) empty(ctx context.Context) h.Node {
+	page := p.data.Peek()
+	if !page.StartsOn.IsZero() {
+		day := i18n.Str("day", design.DayAlone(ctx, page.StartsOn, page.Today))
+		month := i18n.Str("month", design.Month(page.StartsOn))
+		actions := []widgets.Action{{
+			ID:      "open-starts-month",
+			Label:   kit.Msg("web.budgets.empty.openMonth", month),
+			Variant: kit.Primary,
+			Href:    p.elsewhere("month", page.StartsOn.Format("2006-01")),
+		}}
+		if p.canEdit() {
+			from := page.From
+			actions = append(actions, widgets.Action{
+				ID:      "start-budgets-now",
+				Label:   kit.Msg("web.budgets.empty.startNow"),
+				Variant: kit.Outline,
+				Busy:    p.do.IsBusy,
+				OnClick: func() {
+					p.do.Run(design.RunOpts{
+						Do:   func(ctx context.Context) (kernel.Receipt, error) { return p.area.StartNow(ctx, from) },
+						Done: kit.Msg("web.budgets.empty.started"),
+					})
+				},
+			})
+		}
+		return design.EmptyState(ctx, widgets.EmptyOpts{
+			HeadingLevel: 2,
+			Title:        kit.Msg("web.budgets.empty.startsTitle", day),
+			Text:         kit.Msg("web.budgets.empty.startsText", month),
+			Actions:      actions,
+		})
+	}
 	member := p.view(rx.Untracked()).MemberID
-	for _, choice := range p.data.Peek().Members {
+	for _, choice := range page.Members {
 		if choice.ID == member {
 			return design.EmptyState(ctx, widgets.EmptyOpts{
 				HeadingLevel: 2, Title: kit.Msg("web.budgets.empty.member", i18n.Str("name", choice.Name)),

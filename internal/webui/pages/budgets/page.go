@@ -102,7 +102,7 @@ func (p *plan) opening(ctx context.Context, t *rx.Track) *design.Opening {
 // member can be empty as well, but then there is a way back to need.
 func (p *plan) bare(t *rx.Track) bool {
 	page, _ := p.data.Get(t)
-	return page.Phase == budgets.Current && len(page.Budgets) == 0 && page.Pool == nil && !p.yearly(t) && p.view(t).MemberID == ""
+	return page.Phase == budgets.Current && len(page.Budgets) == 0 && page.StartsOn.IsZero() && page.Pool == nil && !p.yearly(t) && p.view(t).MemberID == ""
 }
 
 // scope steps through the months or years and chooses whose budgets to see. Without budgets there is

@@ -58,6 +58,9 @@ type Page struct {
 	// Budgets are sorted by standing: what needs a look first and the worst of it on top, then what
 	// is on track, saving up, and without figures, each by name.
 	Budgets []Line
+	// StartsOn is the earliest start date of budgets that begin after this view when Budgets is
+	// empty, or zero when no later budgets exist.
+	StartsOn time.Time
 
 	// Planned is what the spending budgets allow for the days in view, without raises and carried
 	// money. Budgeted is Planned together with the saving budgets, without savings accounts. Spent

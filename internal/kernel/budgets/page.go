@@ -67,6 +67,9 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 			page.Budgets = append(page.Budgets, line)
 		}
 		sortLines(page.Budgets)
+		if len(page.Budgets) == 0 {
+			page.StartsOn = p.startsOn()
+		}
 		if err := p.totals(r, &page); err != nil {
 			return Page{}, err
 		}
@@ -155,6 +158,22 @@ func (s service) picture(r kernel.Reader, view View) (picture, error) {
 func (p picture) started(b domain.Budget) bool {
 	_, ok := p.figures.Period.For(b, p.to)
 	return ok
+}
+
+// startsOn returns the earliest start date among budgets visible to this member that begin after
+// the current view, or zero if none do.
+func (p picture) startsOn() time.Time {
+	var first time.Time
+	for _, b := range budgeting.ViewBudgets(p.all, p.member) {
+		if p.started(b) || b.EffectiveFrom.IsZero() {
+			continue
+		}
+		day := dateutil.DayStart(b.EffectiveFrom)
+		if first.IsZero() || day.Before(first) {
+			first = day
+		}
+	}
+	return first
 }
 
 // lastDay returns the last day of a period that ends before a day.

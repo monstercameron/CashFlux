@@ -39,6 +39,13 @@ func (s service) Why(ctx context.Context, id string, day time.Time) (Why, error)
 			return Why{}, err
 		}
 		in.day = in.day.UTC()
+		// When opened from an earlier month before the budget starts, show its opening period
+		// instead of a synthetic $0 limit that reports spending as over limit.
+		if !b.EffectiveFrom.IsZero() {
+			if starts := dateutil.DayStart(b.EffectiveFrom); starts.After(in.day) {
+				in.day = starts
+			}
+		}
 		// The page's own picture of the budget, so that the two never disagree.
 		p, err := s.picture(r, View{From: in.day, To: in.day})
 		if err != nil {

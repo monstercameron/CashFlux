@@ -91,6 +91,7 @@ const ProblemPeriod
 const ProblemRate
 const ProblemSource
 const ProblemSourceShort
+const ProblemStartsLater
 const ProblemTarget
 const ProblemTargetAmount
 const ProblemTargetDate
@@ -157,6 +158,9 @@ Proposal(ctx context.Context, ask PlanAsk) (Proposal, error)
 // SavePlan creates and changes several budgets at once, all or none: a plan for next month,
 // budgets built from past spending, a starter plan.
 SavePlan(ctx context.Context, plan Plan) (kernel.Receipt, error)
+// StartNow moves budgets whose start date lies after Day so they begin in Day's period instead.
+// It changes nothing when no budget starts later, all in one commit that can be undone.
+StartNow(ctx context.Context, day time.Time) (kernel.Receipt, error)
 // AdjustPreview returns what AdjustAll would do.
 AdjustPreview(ctx context.Context, adjustment Adjustment) (AdjustPreview, error)
 // AdjustAll changes every budget of a member by a percentage.
@@ -581,6 +585,9 @@ Concerns[]Concern
 // Budgets are sorted by standing: what needs a look first and the worst of it on top, then what
 // is on track, saving up, and without figures, each by name.
 Budgets[]Line
+// StartsOn is the earliest start date of budgets that begin after this view when Budgets is
+// empty, or zero when no later budgets exist.
+StartsOntime.Time
 
 // Planned is what the spending budgets allow for the days in view, without raises and carried
 // money. Budgeted is Planned together with the saving budgets, without savings accounts. Spent

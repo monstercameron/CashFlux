@@ -4,6 +4,7 @@ package budgets
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"time"
 
@@ -56,8 +57,14 @@ func (in *saved) add(tx *kernel.Tx, draft Draft) (string, error) {
 		problems.Add("amount", ProblemTooLarge)
 	}
 	b.Period = domain.Period(draft.Period)
-	if b.CategoryID != "" && budgeting.IsDuplicateBudget(in.budgets, b.CategoryID, string(b.Period), b.OwnerID, b.ID) {
-		problems.Add("categories", ProblemDuplicate)
+	if b.CategoryID != "" {
+		if other, ok := in.duplicateBudget(b); ok {
+			if !other.EffectiveFrom.IsZero() && dateutil.DayStart(other.EffectiveFrom).After(in.day) {
+				problems.Add("categories", ProblemStartsLater, other.Name, dateutil.DayStart(other.EffectiveFrom).Format("2006-01-02"))
+			} else {
+				problems.Add("categories", ProblemDuplicate)
+			}
+		}
 	}
 	if err := problems.Err(); err != nil {
 		return "", err
@@ -73,6 +80,39 @@ func (in *saved) add(tx *kernel.Tx, draft Draft) (string, error) {
 	}
 	in.categories = append(in.categories, *category)
 	return category.Name, kernel.Create(tx, kernel.Categories, *category)
+}
+
+func (s service) StartNow(ctx context.Context, day time.Time) (kernel.Receipt, error) {
+	return s.do(ctx, "budgets.startNow", func(tx *kernel.Tx) error {
+		in, err := s.saved(tx, day)
+		if err != nil {
+			return err
+		}
+		for _, b := range in.budgets {
+			if b.EffectiveFrom.IsZero() {
+				continue
+			}
+			oldStart := dateutil.DayStart(b.EffectiveFrom)
+			if !oldStart.After(in.day) {
+				continue
+			}
+			start := in.start(b.Period)
+			b.EffectiveFrom = start
+			b.RolloverStart = start
+			if oldKey := oldStart.Format("2006-01-02"); len(b.LimitHistory) > 0 {
+				if amt, ok := b.LimitHistory[oldKey]; ok {
+					hist := maps.Clone(b.LimitHistory)
+					delete(hist, oldKey)
+					hist[start.Format("2006-01-02")] = amt
+					b.LimitHistory = hist
+				}
+			}
+			if err := kernel.Put(tx, kernel.Budgets, b); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func (s service) Edit(ctx context.Context, edit Edit) (kernel.Receipt, error) {
