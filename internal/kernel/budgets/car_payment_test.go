@@ -361,3 +361,49 @@ func TestTransferPaidBillStandingNeverBlamesBills(t *testing.T) {
 		}
 	})
 }
+
+// Report R7-squad-2-6: "What you usually spend" (Usual and Proposal StartUsual)
+// must include recurring bills paid by transfer.
+func TestUsualIncludesTransferPaidBills(t *testing.T) {
+	f := kerneltest.New(t)
+	f.Clock.Set(time.Date(2026, time.December, 27, 12, 0, 0, 0, time.UTC))
+	api := budgets.New(f.Kernel)
+	kerneltest.Seed(t, f, kernel.Categories,
+		domain.Category{ID: "cat-transport", Name: "Transportation", Kind: domain.KindExpense},
+		domain.Category{ID: "cat-autoloan", Name: "Auto loans", Kind: domain.KindExpense, ParentID: "cat-transport"},
+	)
+	kerneltest.Seed(t, f, kernel.Accounts,
+		domain.Account{ID: "chk", Name: "Checking", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD", OwnerID: budgets.Shared},
+		domain.Account{ID: "loan", Name: "Car Loan", Type: domain.TypeLoan, Class: domain.ClassLiability, Currency: "USD", OwnerID: budgets.Shared},
+	)
+	kerneltest.Seed(t, f, kernel.Budgets,
+		domain.Budget{ID: "bud-transport", Name: "Transportation", Scope: domain.ScopeShared, OwnerID: budgets.Shared, CategoryID: "cat-transport", Period: domain.PeriodMonthly, Limit: usd(40000)},
+	)
+	kerneltest.Seed(t, f, kernel.Recurring,
+		domain.Recurring{ID: "rec-car", Label: "Car payment", Amount: usd(-30000), Cadence: domain.CadenceMonthly, NextDue: time.Date(2026, time.December, 15, 0, 0, 0, 0, time.UTC), AccountID: "chk", CategoryID: "cat-autoloan", Autopost: true},
+	)
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{ID: "tx-oct-gas", AccountID: "chk", CategoryID: "cat-transport", Date: time.Date(2026, time.October, 8, 0, 0, 0, 0, time.UTC), Amount: usd(-5000)},
+		domain.Transaction{ID: "tx-oct-out", AccountID: "chk", TransferAccountID: "loan", Date: time.Date(2026, time.October, 15, 0, 0, 0, 0, time.UTC), Desc: "Car payment", Amount: usd(-30000), Source: domain.TxnSourceRecurring},
+		domain.Transaction{ID: "tx-oct-in", AccountID: "loan", TransferAccountID: "chk", Date: time.Date(2026, time.October, 15, 0, 0, 0, 0, time.UTC), Desc: "Car payment", Amount: usd(30000), Source: domain.TxnSourceRecurring},
+		domain.Transaction{ID: "tx-nov-gas", AccountID: "chk", CategoryID: "cat-transport", Date: time.Date(2026, time.November, 8, 0, 0, 0, 0, time.UTC), Amount: usd(-5000)},
+		domain.Transaction{ID: "tx-nov-out", AccountID: "chk", TransferAccountID: "loan", Date: time.Date(2026, time.November, 15, 0, 0, 0, 0, time.UTC), Desc: "Car payment", Amount: usd(-30000), Source: domain.TxnSourceRecurring},
+		domain.Transaction{ID: "tx-nov-in", AccountID: "loan", TransferAccountID: "chk", Date: time.Date(2026, time.November, 15, 0, 0, 0, 0, time.UTC), Desc: "Car payment", Amount: usd(30000), Source: domain.TxnSourceRecurring},
+	)
+
+	got, err := api.Usual(t.Context(), budgets.UsualAsk{CategoryIDs: []string{"cat-transport"}, Period: budgets.Monthly})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got == nil || *got != usd(35000) {
+		t.Errorf("Usual = %v, want $350.00 ($50 gas + $300 transfer-paid car payment)", got)
+	}
+
+	prop, err := api.Proposal(t.Context(), budgets.PlanAsk{Day: time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC), Start: budgets.StartUsual})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(prop.Rows) != 1 || prop.Rows[0].Amount != usd(35000) {
+		t.Errorf("StartUsual row = %+v, want Amount $350.00", prop.Rows)
+	}
+}

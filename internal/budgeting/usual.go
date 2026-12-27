@@ -24,12 +24,26 @@ const (
 func UsualSpend(budget domain.Budget, all NettedLedger, in QuickFillInput) (money.Money, error) {
 	limit := normalizedLimit(budget, in.Rates)
 	var spends []int64
+	commitBudget := budget
+	commitBudget.CategoryIDs = ScopeOf(budget, in.Covers).CategoryIDs
 	end, _ := PeriodRangeAnchored(budget.Period, in.Now, in.WeekStart, in.PayAnchor)
 	for range usualPeriods {
 		start, _ := PeriodRangeAnchored(budget.Period, end.AddDate(0, 0, -1), in.WeekStart, in.PayAnchor)
 		spent, err := SpentRollup(budget, all, start, end, in.Rates, in.Covers)
 		if err != nil {
 			return money.Money{}, err
+		}
+		if !budget.IsSaving() && len(in.Recurring) > 0 {
+			paid, err := PaidByTransferWithAccounts(commitBudget, in.Recurring, transactionsInPeriod(all, start, end), in.Accounts, start, end, limit.Currency, in.Rates)
+			if err != nil {
+				return money.Money{}, err
+			}
+			if paid.IsPositive() {
+				spent, err = spent.Add(paid)
+				if err != nil {
+					return money.Money{}, err
+				}
+			}
 		}
 		spends, end = append(spends, max(0, spent.Amount)), start
 	}

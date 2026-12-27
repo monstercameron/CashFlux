@@ -71,6 +71,8 @@ type QuickFillInput struct {
 	// sits in sub-categories was offered ~$0 of history beside a card reading
 	// four figures (C667).
 	Covers         map[string]bool
+	Recurring      []domain.Recurring
+	Accounts       []domain.Account
 	Underfunded    money.Money
 	HasUnderfunded bool
 }
