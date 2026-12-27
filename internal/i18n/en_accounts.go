@@ -17,6 +17,7 @@ var accountsProblemKeys = Catalog{
 	"accounts.problem.shares":           "The shares add up to %d%%. They have to add up to 100%%.",
 	"accounts.problem.handleTaken":      "The account %s already uses this formula name. Pick another one.",
 	"accounts.problem.custom":           "Check the value of %s.",
+	"accounts.problem.rateKind":         "Choose whether the old rate was wrong or the rate changed.",
 	"accounts.problem.currencyFixed":    "The currency cannot change any more, because there are amounts recorded in it.",
 	"accounts.problem.kindFixed":        "This account has transactions, so it cannot change between something you own and something you owe.",
 	"accounts.problem.archived":         "%s is archived. Restore it first.",

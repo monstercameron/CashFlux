@@ -73,7 +73,7 @@ func TestDetailsFastPathMatchesReference(t *testing.T) {
 					}
 				}
 				want.Row.Past = nil
-				if want.Form, err = form(r, id, true); err != nil {
+				if want.Form, err = form(r, id, true, full.today); err != nil {
 					return struct{}{}, err
 				}
 				if !reflect.DeepEqual(got.Row, want.Row) {

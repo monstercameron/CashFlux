@@ -16,6 +16,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
+	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
@@ -174,17 +175,53 @@ func growth(m *validate.TypedForm[draft], field widgets.Field, at func(*draft) *
 	})
 }
 
+func aprDiffers(a, b *float64) bool { // float: accounts.Draft stores rate percentages as float64
+	if a == nil || b == nil {
+		return a != b
+	}
+	return *a != *b
+}
+
 // debtFields are what a debt has to say to be planned with.
 func (f accountForm) debtFields(m *validate.TypedForm[draft]) []widgets.FormField[draft] {
 	field := func(name, key string, when func(draft) bool) widgets.Field {
 		return widgets.Field{Name: name, Label: kit.Msg("web.accounts.form." + key), Hidden: only(m, when)}
 	}
-	return []widgets.FormField[draft]{
+	out := []widgets.FormField[draft]{
 		limit(m, field("credit-limit", "limit", ofKind("cards")), func(d *draft) *money.Money { return &d.CreditLimit }),
 		rate(m, field("apr", "rate", draft.owed), func(d draft) *float64 { return d.APR }, func(d *draft, v *float64) { d.APR = v }),
+	}
+	if !f.adds && f.HasBookedInterest {
+		changedRate := func(t *rx.Track, _ func(string) string) bool {
+			d := m.Value(t)
+			return !d.owed() || !aprDiffers(d.APR, f.APR)
+		}
+		needsDay := func(t *rx.Track, _ func(string) string) bool {
+			d := m.Value(t)
+			return !d.owed() || !aprDiffers(d.APR, f.APR) || d.RateKind != accounts.RateChanged
+		}
+		out = append(out,
+			design.ChoiceInput(m, widgets.Field{Name: "rateKind", Label: kit.Msg("web.loans.form.rateKind"), Hidden: changedRate},
+				func(d draft) string { return string(d.RateKind) },
+				func(d *draft, v string) {
+					d.RateKind = accounts.RateKind(v)
+					if d.RateKind == accounts.RateChanged && d.RateFrom.IsZero() {
+						d.RateFrom = f.Today
+					}
+				},
+				[]kit.Option{
+					{Value: string(accounts.RateWasWrong), Label: kit.Msg("web.loans.form.rateKind.wrong")},
+					{Value: string(accounts.RateChanged), Label: kit.Msg("web.loans.form.rateKind.changed")},
+				}),
+			design.DayInput(m, widgets.Field{Name: "rateFrom", Label: kit.Msg("web.loans.form.rateFrom"), Help: kit.Msg("web.loans.form.rateFrom.help"), Hidden: needsDay},
+				func(d draft) time.Time { return d.RateFrom },
+				func(d *draft, v time.Time) { d.RateFrom = v }),
+		)
+	}
+	return append(out,
 		limit(m, field("min-payment", "minimum", draft.owed), func(d *draft) *money.Money { return &d.MinPayment }),
 		count(m, field("due-day", "due", draft.owed), func(d *draft) *int { return &d.DueDay }),
-	}
+	)
 }
 
 // rare are the fields few people need.

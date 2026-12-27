@@ -6,14 +6,17 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/accountedit"
 	"github.com/monstercameron/CashFlux/internal/customfields"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
+	"github.com/monstercameron/CashFlux/internal/repay"
 	"github.com/monstercameron/CashFlux/internal/validate"
 )
 
@@ -45,21 +48,47 @@ func (s service) Add(ctx context.Context, draft Draft) (kernel.Receipt, error) {
 	})
 }
 
+func (s service) PreviewEdit(ctx context.Context, edit Edit) (EditPreview, error) {
+	return kernel.Query(ctx, s.k, func(r kernel.Reader) (EditPreview, error) {
+		prior, err := kernel.Require(r, kernel.Accounts, edit.ID)
+		if err != nil {
+			return EditPreview{}, err
+		}
+		all, err := kernel.List(r, kernel.Transactions)
+		if err != nil {
+			return EditPreview{}, err
+		}
+		today := s.k.Today()
+		hasBooked := prior.IsInstallment() && repay.HasBookedInterest(prior.ID, all)
+		if !hasBooked {
+			return EditPreview{OwedChange: money.Zero(prior.Currency)}, nil
+		}
+		if edit.RateKind == RateUnchosen && repay.RateDiffers(prior, edit.APR, today) {
+			return EditPreview{NeedsRateChoice: true, OwedChange: money.Zero(prior.Currency)}, nil
+		}
+		updated, err := edit.prepare(r, prior, all, today, hasBooked)
+		if err != nil {
+			return EditPreview{OwedChange: money.Zero(prior.Currency)}, err
+		}
+		months, delta, err := repay.PreviewTermsChange(prior, updated, all, s.k.Now())
+		return EditPreview{Months: months, OwedChange: money.New(delta, prior.Currency)}, err
+	})
+}
+
 func (s service) Edit(ctx context.Context, edit Edit) (kernel.Receipt, error) {
 	return s.do(ctx, "accounts.edit", func(tx *kernel.Tx) error {
 		prior, err := kernel.RequireStamp(tx, kernel.Accounts, edit.ID, edit.Stamp)
 		if err != nil {
 			return err
 		}
-		account, err := edit.account(tx, prior)
+		all, err := kernel.List(tx, kernel.Transactions)
 		if err != nil {
 			return err
 		}
-		account = accountedit.KeepSign(prior, account)
-		if edit.Start != nil {
-			if account, err = edit.Start.on(account.WithLiabilitySign()); err != nil {
-				return err
-			}
+		hasBooked := prior.IsInstallment() && repay.HasBookedInterest(prior.ID, all)
+		account, err := edit.prepare(tx, prior, all, dateutil.CalendarDayUTC(tx.Now()), hasBooked)
+		if err != nil {
+			return err
 		}
 		if err := changeCurrency(tx, prior, account); err != nil {
 			return err
@@ -77,19 +106,70 @@ func (s service) Edit(ctx context.Context, edit Edit) (kernel.Receipt, error) {
 	})
 }
 
-// account writes the draft onto base and checks the result.
-func (d Draft) account(tx *kernel.Tx, base domain.Account) (domain.Account, error) {
-	members, err := kernel.List(tx, kernel.Members)
+// prepare applies edit onto prior, including dated rate-history rules and opening sign, and checks
+// the result without writing anything.
+func (e Edit) prepare(r kernel.Reader, prior domain.Account, _ []domain.Transaction, today time.Time, hasBooked bool) (domain.Account, error) {
+	account, problems, aprBad, err := e.Draft.build(r, prior)
 	if err != nil {
 		return domain.Account{}, err
+	}
+	if !aprBad {
+		_, needChoice, needRate := repay.ApplyRate(prior, &account, e.APR, repay.RateKind(e.RateKind), e.RateFrom, today, hasBooked)
+		if needChoice {
+			problems.Add("rateKind", ProblemRateKind)
+		}
+		if needRate {
+			problems.Add(string(accountedit.FieldAPR), ProblemMissing)
+		}
+	}
+	if err := problems.Err(); err != nil {
+		return domain.Account{}, err
+	}
+	for _, issue := range validate.ValidateAccount(account) {
+		problems.Add(issue.Field, ProblemUnusable)
+	}
+	if err := problems.Err(); err != nil {
+		return domain.Account{}, err
+	}
+	account = accountedit.KeepSign(prior, account)
+	if e.Start != nil {
+		return e.Start.on(account.WithLiabilitySign())
+	}
+	return account, nil
+}
+
+// account writes the draft onto base and checks the result.
+func (d Draft) account(r kernel.Reader, base domain.Account) (domain.Account, error) {
+	account, problems, _, err := d.build(r, base)
+	if err != nil {
+		return domain.Account{}, err
+	}
+	if err := problems.Err(); err != nil {
+		return domain.Account{}, err
+	}
+	for _, issue := range validate.ValidateAccount(account) {
+		problems.Add(issue.Field, ProblemUnusable)
+	}
+	return account, problems.Err()
+}
+
+// build writes the draft onto base and collects field problems without checking the final account.
+func (d Draft) build(r kernel.Reader, base domain.Account) (domain.Account, kernel.Problems, bool, error) {
+	members, err := kernel.List(r, kernel.Members)
+	if err != nil {
+		return domain.Account{}, kernel.Problems{}, false, err
 	}
 	ids := make([]string, len(members))
 	for i, m := range members {
 		ids[i] = m.ID
 	}
 	var problems kernel.Problems
+	aprBad := false
 	account, issues := d.Details.Account(base, ids)
 	for _, issue := range issues {
+		if issue.Field == accountedit.FieldAPR {
+			aprBad = true
+		}
 		reject(&problems, issue)
 	}
 	if d.Start != nil && d.Start.Amount.Currency != "" && d.Start.Amount.Currency != account.Currency {
@@ -105,20 +185,14 @@ func (d Draft) account(tx *kernel.Tx, base domain.Account) (domain.Account, erro
 	if account.MinPayment.ExceedsMax() {
 		problems.Add(string(accountedit.FieldMinPayment), ProblemUnusable)
 	}
-	if err := d.checkHandle(tx, base, &problems); err != nil {
-		return domain.Account{}, err
+	if err := d.checkHandle(r, base, &problems); err != nil {
+		return domain.Account{}, kernel.Problems{}, false, err
 	}
-	if err := d.checkCustom(tx, &problems); err != nil {
-		return domain.Account{}, err
+	if err := d.checkCustom(r, &problems); err != nil {
+		return domain.Account{}, kernel.Problems{}, false, err
 	}
 	account.Custom = d.Custom
-	if err := problems.Err(); err != nil {
-		return domain.Account{}, err
-	}
-	for _, issue := range validate.ValidateAccount(account) {
-		problems.Add(issue.Field, ProblemUnusable)
-	}
-	return account, problems.Err()
+	return account, problems, aprBad, nil
 }
 
 // newDebt gives a debt its sign: what is owed is negative and a charge is negative, as on every other
@@ -193,7 +267,7 @@ func reject(problems *kernel.Problems, issue accountedit.Issue) {
 
 // checkHandle refuses a name that formulas could not tell from another account's. A name the
 // account already had is left alone.
-func (d Draft) checkHandle(tx *kernel.Tx, base domain.Account, problems *kernel.Problems) error {
+func (d Draft) checkHandle(r kernel.Reader, base domain.Account, problems *kernel.Problems) error {
 	name, handle := strings.TrimSpace(d.Name), strings.TrimSpace(d.VarName)
 	if name == strings.TrimSpace(base.Name) && handle == strings.TrimSpace(base.VarName) {
 		return nil
@@ -201,7 +275,7 @@ func (d Draft) checkHandle(tx *kernel.Tx, base domain.Account, problems *kernel.
 	if handle == "" {
 		handle = name
 	}
-	accounts, err := kernel.List(tx, kernel.Accounts)
+	accounts, err := kernel.List(r, kernel.Accounts)
 	if err != nil {
 		return err
 	}
@@ -220,8 +294,8 @@ func (d Draft) checkHandle(tx *kernel.Tx, base domain.Account, problems *kernel.
 }
 
 // checkCustom checks the values of the household's own fields.
-func (d Draft) checkCustom(tx *kernel.Tx, problems *kernel.Problems) error {
-	fields, err := ownFields(tx)
+func (d Draft) checkCustom(r kernel.Reader, problems *kernel.Problems) error {
+	fields, err := ownFields(r)
 	for _, field := range fields {
 		if len(customfields.Validate([]customfields.Def{field}, d.Custom)) > 0 {
 			problems.Add("custom."+field.Key, ProblemCustom, field.Label)

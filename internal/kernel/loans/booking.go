@@ -6,7 +6,6 @@ import (
 	"maps"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/debtsign"
@@ -75,7 +74,7 @@ func bookShares(tx *kernel.Tx) error {
 	scopes := map[string]recalcScope{}
 	for _, d := range acctDeltas {
 		if d.After != nil && d.After.IsInstallment() {
-			if all, from, ok := termsScope(d.Before, *d.After); ok {
+			if all, from, ok := repay.TermsScope(d.Before, *d.After); ok {
 				scopes[d.After.ID] = recalcScope{all: all, from: from}
 				if _, seen := touched[d.After.ID]; !seen {
 					touched[d.After.ID] = nil
@@ -105,32 +104,6 @@ func bookShares(tx *kernel.Tx) error {
 		}
 	}
 	return nil
-}
-
-// termsScope reports whether an account edit affects booked interest or taxes-and-insurance shares,
-// and from which month recalculation should start (all booked months when all is true, or from
-// earliestMonth forward for a dated rate change).
-func termsScope(before *domain.Account, after domain.Account) (all bool, earliestMonth string, ok bool) {
-	if before == nil {
-		return false, "", false
-	}
-	if !before.IsInstallment() ||
-		before.OpeningBalance != after.OpeningBalance ||
-		before.LiabilitySign != after.LiabilitySign ||
-		!equal(before.PaymentIncludes, after.PaymentIncludes) ||
-		before.MinPayment != after.MinPayment ||
-		!before.BalanceAsOf.Equal(after.BalanceAsOf) ||
-		!slices.Equal(before.Reconciliations, after.Reconciliations) {
-		return true, "", true
-	}
-	diffDay, fromStart, changed := domain.FirstRateDiffDay(*before, after)
-	if !changed {
-		return false, "", false
-	}
-	if fromStart {
-		return true, "", true
-	}
-	return false, repay.MonthOf(diffDay), true
 }
 
 // update brings included shares and interest up to date for one loan. Included shares run first so
@@ -359,66 +332,6 @@ func (b book) recalc(tx *kernel.Tx, s share, month string, i int, skip map[strin
 	}
 	b.Rows[i] = updated
 	return nil
-}
-
-// previewTermsChange simulates the recalculation that changing before to after would perform,
-// returning how many booked months change (or are removed) and how much what is owed changes
-// (positive = more owed, negative = less owed).
-func previewTermsChange(before, after domain.Account, all []domain.Transaction, now time.Time) (int, int64, error) {
-	recalcAll, recalcFrom, ok := termsScope(&before, after)
-	if !ok {
-		return 0, 0, nil
-	}
-	b := book{repay.NewBook(after, all, now)}
-	orig := map[string]int64{}
-	for _, row := range b.Rows {
-		if strings.HasPrefix(row.ID, repay.InterestPrefix+after.ID+"-") ||
-			strings.HasPrefix(row.ID, repay.IncludedPrefix+after.ID+"-") {
-			orig[row.ID] = b.Stated(row)
-		}
-	}
-	for _, s := range []share{includedShare, interestShare} {
-		prefix := s.prefix + after.ID + "-"
-		for _, month := range b.monthsToProcess(prefix, recalcFrom, recalcAll, nil) {
-			if i := b.Find(prefix + month); i >= 0 {
-				if err := b.recalc(nil, s, month, i, nil); err != nil {
-					return 0, 0, err
-				}
-			}
-		}
-	}
-	changedMonths := map[string]bool{}
-	owedDelta := int64(0)
-	for id, oldStated := range orig {
-		var newStated int64
-		if i := b.Find(id); i >= 0 {
-			newStated = b.Stated(b.Rows[i])
-		}
-		if newStated == oldStated {
-			continue
-		}
-		month, ok := strings.CutPrefix(id, repay.InterestPrefix+after.ID+"-")
-		if !ok {
-			month, _ = strings.CutPrefix(id, repay.IncludedPrefix+after.ID+"-")
-		}
-		changedMonths[month] = true
-		diff, err := money.Sub(oldStated, newStated)
-		if err != nil {
-			return 0, 0, err
-		}
-		if owedDelta, err = money.Add(owedDelta, diff); err != nil {
-			return 0, 0, err
-		}
-	}
-	return len(changedMonths), owedDelta, nil
-}
-
-// hasBookedInterest reports whether accountID already has any booked interest entries.
-func hasBookedInterest(accountID string, all []domain.Transaction) bool {
-	prefix := repay.InterestPrefix + accountID + "-"
-	return slices.ContainsFunc(all, func(row domain.Transaction) bool {
-		return row.AccountID == accountID && strings.HasPrefix(row.ID, prefix)
-	})
 }
 
 // representative returns the payment of month that anchors s: the earliest payment for interest, and the

@@ -53,7 +53,11 @@ type Details struct {
 }
 
 // DetailsOf returns what the form for an account starts with.
-func DetailsOf(a domain.Account) Details {
+func DetailsOf(a domain.Account) Details { return DetailsOfOn(a, time.Time{}) }
+
+// DetailsOfOn returns what the form for an account starts with on today, reading the effective
+// interest rate on today rather than a future dated rate change.
+func DetailsOfOn(a domain.Account, today time.Time) Details {
 	d := Details{
 		Name: a.Name, Type: a.Type, OwnerID: a.OwnerID, Currency: a.Currency, Opening: a.OpeningBalance,
 		CountsAsDebt: CountsAsDebt(a.Type, a.Class), Institution: a.Institution, InstitutionID: a.InstitutionID,
@@ -66,7 +70,7 @@ func DetailsOf(a domain.Account) Details {
 	if len(a.OwnershipShares) > 0 {
 		d.Shares = sharesOf(a.OwnershipShares, nil)
 	}
-	if rate, known := a.RateAPR(); known {
+	if rate, known := a.RateAPROn(today); known {
 		d.APR = &rate
 	}
 	return d
@@ -239,7 +243,7 @@ func (d Details) writeInstitution(a *domain.Account) {
 
 // writeDebt writes the figures of a debt, or clears them on an asset.
 func (d Details) writeDebt(a *domain.Account, add func(Field, Reason)) {
-	*a = a.WithoutRateAPR()
+	*a = a.WithCorrectedRate(nil)
 	a.CreditLimit, a.MinPayment = money.Money{}, money.Money{}
 	a.DueDayOfMonth, a.StatementDay, a.Lender = 0, 0, ""
 	if a.Class != domain.ClassLiability {
@@ -261,7 +265,7 @@ func (d Details) writeDebt(a *domain.Account, add func(Field, Reason)) {
 	a.MinPayment = positive(FieldMinPayment, d.MinPayment)
 	if d.APR != nil {
 		if within(*d.APR, 0, maxRatePercent) {
-			*a = a.WithRateAPR(*d.APR)
+			*a = a.WithCorrectedRate(d.APR)
 		} else {
 			add(FieldAPR, Range)
 		}

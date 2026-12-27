@@ -54,7 +54,7 @@ func (s service) Form(ctx context.Context, accountID string) (Form, error) {
 		today := s.k.Today()
 		out := Form{
 			Name: account.Name, Currency: account.Currency, Today: today,
-			HasBookedInterest: hasBookedInterest(account.ID, all),
+			HasBookedInterest: repay.HasBookedInterest(account.ID, all),
 			Mortgage:          account.Type == domain.TypeMortgage,
 			CanEdit:           s.k.Allows(kernel.EditRecords),
 		}
@@ -95,7 +95,7 @@ func (s service) PreviewTerms(ctx context.Context, terms Terms) (TermsPreview, e
 			return TermsPreview{}, err
 		}
 		today := s.k.Today()
-		hasBooked := hasBookedInterest(account.ID, all)
+		hasBooked := repay.HasBookedInterest(account.ID, all)
 		if hasBooked && terms.RateKind == RateUnchosen && terms.rateDiffers(account, today) {
 			return TermsPreview{NeedsRateChoice: true, OwedChange: money.Zero(account.Currency)}, nil
 		}
@@ -104,7 +104,7 @@ func (s service) PreviewTerms(ctx context.Context, terms Terms) (TermsPreview, e
 		if err != nil || !changed {
 			return TermsPreview{OwedChange: money.Zero(account.Currency)}, err
 		}
-		months, delta, err := previewTermsChange(account, updated, all, s.k.Now())
+		months, delta, err := repay.PreviewTermsChange(account, updated, all, s.k.Now())
 		return TermsPreview{Months: months, OwedChange: money.New(delta, account.Currency)}, err
 	})
 }
@@ -119,7 +119,7 @@ func (s service) SetTerms(ctx context.Context, edit Edit) (kernel.Receipt, error
 		if err != nil {
 			return err
 		}
-		changed, err := edit.apply(&account, dateutil.CalendarDayUTC(tx.Now()), hasBookedInterest(account.ID, all))
+		changed, err := edit.apply(&account, dateutil.CalendarDayUTC(tx.Now()), repay.HasBookedInterest(account.ID, all))
 		if err != nil || !changed {
 			return err
 		}
@@ -217,31 +217,26 @@ func (t Terms) apply(account *domain.Account, today time.Time, hasBooked bool) (
 		return true
 	}
 	var rate *float64 // float: the form in which an account stores a rate
+	rateValid := true
 	if t.Rate != nil {
 		apr, ok := repay.Percent(*t.Rate, mostPercent)
 		if !ok {
 			problems.Add("rate", ProblemRate)
+			rateValid = false
 		}
 		rate = &apr
 	}
-	oldAPR, hasOld := account.RateAPROn(today)
-	rateChanged := (rate == nil) != !hasOld || (rate != nil && hasOld && *rate != oldAPR)
-	if !rateChanged && len(account.RateHistory) > 0 {
-		if t.RateKind == RateChanged && rate != nil && !t.RateFrom.IsZero() {
-			_, _, rateChanged = domain.FirstRateDiffDay(*account, account.WithRateChange(*rate, day(t.RateFrom)))
-		} else if t.RateKind == RateWasWrong {
-			_, _, rateChanged = domain.FirstRateDiffDay(*account, account.WithCorrectedRate(rate))
-		}
-	}
-	if rateChanged && hasBooked {
-		switch t.RateKind {
-		case RateWasWrong:
-		case RateChanged:
-			if rate == nil {
-				problems.Add("rate", ProblemRate)
-			}
-		default:
+	prior := *account
+	next := *account
+	rateChanged := false
+	if rateValid {
+		var needChoice, needRate bool
+		rateChanged, needChoice, needRate = repay.ApplyRate(prior, &next, rate, repay.RateKind(t.RateKind), t.RateFrom, today, hasBooked)
+		if needChoice {
 			problems.Add("rateKind", ProblemRateKind)
+		}
+		if needRate {
+			problems.Add("rate", ProblemRate)
 		}
 	}
 	payment := money.Money{}
@@ -269,23 +264,11 @@ func (t Terms) apply(account *domain.Account, today time.Time, hasBooked bool) (
 	if err := problems.Err(); err != nil {
 		return false, err
 	}
-	return t.writeTo(account, rate, rateChanged, today, payment, due, count), nil
+	*account = next
+	return t.writeRest(account, rateChanged, payment, due, count), nil
 }
 
-func (t Terms) writeTo(account *domain.Account, rate *float64, rateChanged bool, today time.Time, payment money.Money, due, count int) bool { // float: account rate storage
-	changed := false
-	if rateChanged {
-		if t.RateKind == RateChanged && rate != nil {
-			from := day(t.RateFrom)
-			if from.IsZero() {
-				from = today
-			}
-			*account = account.WithRateChange(*rate, from)
-		} else {
-			*account = account.WithCorrectedRate(rate)
-		}
-		changed = true
-	}
+func (t Terms) writeRest(account *domain.Account, changed bool, payment money.Money, due, count int) bool {
 	if payment != account.MinPayment && !(payment.IsZero() && account.MinPayment.IsZero()) {
 		account.MinPayment, changed = payment, true
 	}

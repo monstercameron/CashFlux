@@ -26,9 +26,14 @@ type API interface {
 
 	// Form returns what the form for an account shows. An empty id is a new account.
 	Form(ctx context.Context, accountID string) (Form, error)
+	// PreviewEdit says how many already-booked loan months Edit would change and by how much what
+	// is owed would change. It saves nothing.
+	PreviewEdit(ctx context.Context, edit Edit) (EditPreview, error)
 	// Add creates an account.
 	Add(ctx context.Context, draft Draft) (kernel.Receipt, error)
-	// Edit changes an account, and corrects its balance in the same step when asked to.
+	// Edit changes an account, and corrects its balance in the same step when asked to. When a
+	// loan has booked interest and the rate changes, RateKind must say whether the old rate was
+	// wrong or the rate changed on RateFrom.
 	Edit(ctx context.Context, edit Edit) (kernel.Receipt, error)
 	// SetInstitution says where an account is held. A name from the directory links its entry, any
 	// other text is kept as it is, and no text clears it.
@@ -234,6 +239,9 @@ const (
 	ProblemShares      = "accounts.problem.shares"
 	ProblemHandleTaken = "accounts.problem.handleTaken"
 	ProblemCustom      = "accounts.problem.custom"
+	// ProblemRateKind means booked interest exists and the rate changed without saying whether the
+	// old rate was wrong or the rate changed on a day.
+	ProblemRateKind = "accounts.problem.rateKind"
 
 	ProblemCurrencyFixed = "accounts.problem.currencyFixed"
 	ProblemKindFixed     = "accounts.problem.kindFixed"

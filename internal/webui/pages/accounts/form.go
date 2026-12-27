@@ -6,6 +6,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -33,6 +34,9 @@ type draft struct {
 	// For a debt, Way says on which side of zero it is.
 	Amount *money.Money
 	Way    string
+	// RateKind and RateFrom are asked when changing the rate of a loan that has booked interest.
+	RateKind accounts.RateKind
+	RateFrom time.Time
 }
 
 // owed reports a debt.
@@ -66,11 +70,11 @@ func (p *page) editing(ctx context.Context, form accounts.Form) h.Node {
 	f := accountForm{Form: form}
 	save := func(f accountForm) func(context.Context, draft) (kernel.Receipt, error) {
 		return func(ctx context.Context, d draft) (kernel.Receipt, error) {
-			return p.area.Edit(ctx, accounts.Edit{Draft: f.filledIn(d), Stamp: f.Stamp})
+			return p.area.Edit(ctx, accounts.Edit{Draft: f.filledIn(d), Stamp: f.Stamp, RateKind: d.RateKind, RateFrom: d.RateFrom})
 		}
 	}
 	return design.Editor(ctx, design.EditorOpts[draft]{
-		Initial: f.draft(), Fields: f.fields(ctx), Save: save(f),
+		Initial: f.draft(), Fields: f.fields(ctx), Save: save(f), Says: p.previewEdit(f),
 		Reload: func(ctx context.Context) (draft, func(context.Context, draft) (kernel.Receipt, error), error) {
 			newest, err := p.area.Form(ctx, form.ID)
 			f := accountForm{Form: newest}
@@ -79,6 +83,36 @@ func (p *page) editing(ctx context.Context, form accounts.Form) h.Node {
 		SaveLabel: kit.Msg("web.accounts.form.save"), Saved: kit.Msg("web.accounts.saved"),
 		Close: p.back(form.ID),
 	})
+}
+
+func (p *page) previewEdit(f accountForm) func(context.Context, draft) ([]design.Sentence, error) {
+	if !f.HasBookedInterest {
+		return nil
+	}
+	return func(ctx context.Context, d draft) ([]design.Sentence, error) {
+		prev, err := p.area.PreviewEdit(ctx, accounts.Edit{Draft: f.filledIn(d), Stamp: f.Stamp, RateKind: d.RateKind, RateFrom: d.RateFrom})
+		if err != nil || prev.NeedsRateChoice {
+			return nil, err
+		}
+		if prev.Months == 0 && !aprDiffers(d.APR, f.APR) {
+			return nil, nil
+		}
+		return ratePreviewSentences(prev), nil
+	}
+}
+
+func ratePreviewSentences(prev accounts.EditPreview) []design.Sentence {
+	if prev.Months == 0 {
+		return []design.Sentence{design.Say("web.loans.form.preview.none")}
+	}
+	switch {
+	case prev.OwedChange.IsPositive():
+		return []design.Sentence{design.SayCount("web.loans.form.preview.more", prev.Months, design.Word("amount", design.FullAmount(prev.OwedChange)))}
+	case prev.OwedChange.IsNegative():
+		return []design.Sentence{design.SayCount("web.loans.form.preview.less", prev.Months, design.Word("amount", design.FullAmount(prev.OwedChange.Neg())))}
+	default:
+		return []design.Sentence{design.SayCount("web.loans.form.preview.same", prev.Months)}
+	}
 }
 
 // draft is the account as its form opens.

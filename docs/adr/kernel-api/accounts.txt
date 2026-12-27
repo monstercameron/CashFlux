@@ -67,10 +67,14 @@ const ProblemNotPositive
 const ProblemNotSpendable
 const ProblemOtherCurrency
 const ProblemRange
+const ProblemRateKind
 const ProblemReservedUnknown
 const ProblemSameAccount
 const ProblemShares
 const ProblemUnusable
+const RateChanged
+const RateUnchosen
+const RateWasWrong
 const Spare
 const Unfinished
 const WillRunShort
@@ -94,9 +98,14 @@ SetGrouping(ctx context.Context, by Grouping) (kernel.Receipt, error)
 
 // Form returns what the form for an account shows. An empty id is a new account.
 Form(ctx context.Context, accountID string) (Form, error)
+// PreviewEdit says how many already-booked loan months Edit would change and by how much what
+// is owed would change. It saves nothing.
+PreviewEdit(ctx context.Context, edit Edit) (EditPreview, error)
 // Add creates an account.
 Add(ctx context.Context, draft Draft) (kernel.Receipt, error)
-// Edit changes an account, and corrects its balance in the same step when asked to.
+// Edit changes an account, and corrects its balance in the same step when asked to. When a
+// loan has booked interest and the rate changes, RateKind must say whether the old rate was
+// wrong or the rate changed on RateFrom.
 Edit(ctx context.Context, edit Edit) (kernel.Receipt, error)
 // SetInstitution says where an account is held. A name from the directory links its entry, any
 // other text is kept as it is, and no text clears it.
@@ -461,8 +470,24 @@ Start*Start
 type Edit struct {
 Draft
 Stampkernel.Stamp
+// RateKind says whether a changed rate replaces a mistaken one or took effect on RateFrom.
+// Required when the account is a loan with booked interest and APR differs from today's rate.
+RateKindRateKind
+// RateFrom is the first day of the new rate when RateKind is RateChanged. Zero defaults to
+// today.
+RateFromtime.Time
 // Balance corrects the balance in the same step. Nil leaves it as it is.
 Balance*BalanceUpdate
+}
+type EditPreview struct {
+// NeedsRateChoice is true when the loan has booked interest and the rate changed, so the
+// person must choose whether the old rate was wrong or the rate changed on a day.
+NeedsRateChoicebool
+// Months is how many already-booked months would change or be removed.
+Monthsint
+// OwedChange is how much what is owed would change, in the loan's currency: positive means
+// more is owed, negative means less is owed, zero means what is owed stays the same.
+OwedChangemoney.Money
 }
 type Finish struct {
 StatementStatement
@@ -478,6 +503,11 @@ Replacedint
 }
 type Form struct {
 Edit
+// Today is the household's day, used as the starting day when a rate changes.
+Todaytime.Time
+// HasBookedInterest is true when the account is a loan that already has booked interest
+// entries, so changing the rate asks whether the old rate was wrong or the rate changed.
+HasBookedInterestbool
 // Opened is the starting balance on record, to send back as Draft.Start.
 OpenedStart
 // CurrencyFixed is set once something is recorded in the currency of the account.
@@ -623,6 +653,7 @@ Concerns[]Concern
 Sides[]Side
 Archived[]Row
 }
+type RateKind string
 type Reconciled struct {
 Daytime.Time
 Balancemoney.Money

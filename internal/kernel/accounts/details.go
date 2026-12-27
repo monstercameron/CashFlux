@@ -216,11 +216,12 @@ func detailsForm(r kernel.Reader, b *books, account domain.Account, canEdit bool
 		return Form{}, err
 	}
 	out := Form{
+		Today:   b.today,
 		CanEdit: canEdit,
 		Owners:  make([]Owner, 0, len(b.members)+1),
 		Edit: Edit{
 			Stamp: stamp,
-			Draft: Draft{ID: account.ID, Details: accountedit.DetailsOf(account), Custom: account.Custom},
+			Draft: Draft{ID: account.ID, Details: accountedit.DetailsOfOn(account, b.today), Custom: account.Custom},
 		},
 		Opened: opened,
 	}

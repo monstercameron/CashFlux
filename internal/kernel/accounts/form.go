@@ -7,6 +7,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/accountedit"
 	"github.com/monstercameron/CashFlux/internal/currency"
@@ -14,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/repay"
 )
 
 // Draft is a new account as filled in on a form.
@@ -35,10 +37,44 @@ type Start struct {
 	Owed bool
 }
 
+// RateKind says why a loan's interest rate is being changed when interest has already been booked.
+type RateKind string
+
+// The reasons a loan's rate can change.
+const (
+	// RateUnchosen means nobody has said whether the old rate was wrong or the rate changed.
+	RateUnchosen RateKind = RateKind(repay.RateUnchosen)
+	// RateWasWrong means the recorded rate was a mistake, so every booked month that a person did
+	// not correct or clear is recalculated at the new rate.
+	RateWasWrong RateKind = RateKind(repay.RateWasWrong)
+	// RateChanged means the lender changed the rate starting on RateFrom, leaving booked interest
+	// before that day as it is.
+	RateChanged RateKind = RateKind(repay.RateChanged)
+)
+
+// EditPreview says what saving account edits would change in already-booked loan interest and
+// escrow entries.
+type EditPreview struct {
+	// NeedsRateChoice is true when the loan has booked interest and the rate changed, so the
+	// person must choose whether the old rate was wrong or the rate changed on a day.
+	NeedsRateChoice bool
+	// Months is how many already-booked months would change or be removed.
+	Months int
+	// OwedChange is how much what is owed would change, in the loan's currency: positive means
+	// more is owed, negative means less is owed, zero means what is owed stays the same.
+	OwedChange money.Money
+}
+
 // Edit is a changed account. Stamp is the one the form was opened with.
 type Edit struct {
 	Draft
 	Stamp kernel.Stamp
+	// RateKind says whether a changed rate replaces a mistaken one or took effect on RateFrom.
+	// Required when the account is a loan with booked interest and APR differs from today's rate.
+	RateKind RateKind
+	// RateFrom is the first day of the new rate when RateKind is RateChanged. Zero defaults to
+	// today.
+	RateFrom time.Time
 	// Balance corrects the balance in the same step. Nil leaves it as it is.
 	Balance *BalanceUpdate
 }
@@ -46,6 +82,11 @@ type Edit struct {
 // Form is what the form for an account shows.
 type Form struct {
 	Edit
+	// Today is the household's day, used as the starting day when a rate changes.
+	Today time.Time
+	// HasBookedInterest is true when the account is a loan that already has booked interest
+	// entries, so changing the rate asks whether the old rate was wrong or the rate changed.
+	HasBookedInterest bool
 	// Opened is the starting balance on record, to send back as Draft.Start.
 	Opened Start
 	// CurrencyFixed is set once something is recorded in the currency of the account.
@@ -71,12 +112,12 @@ type Owner struct {
 
 func (s service) Form(ctx context.Context, accountID string) (Form, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Form, error) {
-		return form(r, accountID, s.k.Allows(kernel.EditRecords))
+		return form(r, accountID, s.k.Allows(kernel.EditRecords), s.k.Today())
 	})
 }
 
-func form(r kernel.Reader, accountID string, canEdit bool) (Form, error) {
-	out := Form{CanEdit: canEdit, Owners: []Owner{{ID: domain.GroupOwnerID}}}
+func form(r kernel.Reader, accountID string, canEdit bool, today time.Time) (Form, error) {
+	out := Form{Today: today, CanEdit: canEdit, Owners: []Owner{{ID: domain.GroupOwnerID}}}
 	settings, err := kernel.Settings(r)
 	if err != nil {
 		return Form{}, err
@@ -92,7 +133,7 @@ func form(r kernel.Reader, accountID string, canEdit bool) (Form, error) {
 		if out.Stamp, err = kernel.StampOf(r, kernel.Accounts, accountID); err != nil {
 			return Form{}, err
 		}
-		out.ID, out.Details, out.Custom = account.ID, accountedit.DetailsOf(account), account.Custom
+		out.ID, out.Details, out.Custom = account.ID, accountedit.DetailsOfOn(account, today), account.Custom
 		out.Opened, err = startOf(account)
 		if err != nil {
 			return Form{}, err
@@ -105,6 +146,7 @@ func form(r kernel.Reader, accountID string, canEdit bool) (Form, error) {
 			return Form{}, err
 		}
 		out.CurrencyFixed, out.KindFixed = recorded.Hold(accountID), recorded.Booked(accountID)
+		out.HasBookedInterest = account.IsInstallment() && repay.HasBookedInterest(accountID, recorded.Transactions)
 	}
 	out.Currencies = currencyChoices(base, settings.FXRates, out.Currency)
 
