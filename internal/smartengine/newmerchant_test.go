@@ -4,11 +4,17 @@ package smartengine
 
 import (
 	"fmt"
+	"math/rand/v2"
+	"reflect"
+	"slices"
+	"sort"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/smart"
 )
 
 // mtxn builds an expense transaction with a payee and date.
@@ -170,5 +176,95 @@ func TestNewSubscriptionsLargeHouseholdLowAllocs(t *testing.T) {
 	})
 	if allocs > 250 {
 		t.Fatalf("NewSubscriptions allocated %.0f objects on 3,000 txns, want <= 250", allocs)
+	}
+}
+
+type refCharge struct {
+	id    string
+	date  time.Time
+	paid  money.Money
+	shown money.Money
+}
+
+func refResolvedCharges(in Input) (map[string][]refCharge, map[string]string) {
+	r := in.payeeResolver()
+	by, lbl := map[string][]refCharge{}, map[string]string{}
+	for _, tx := range in.Transactions {
+		if tx.IsTransfer() || !tx.Amount.IsNegative() {
+			continue
+		}
+		disp := strings.TrimSpace(r.Resolve(txnLabel(tx)))
+		if disp == "" {
+			continue
+		}
+		key := strings.ToLower(disp)
+		ch := refCharge{id: tx.ID, date: tx.Date, paid: mny(abs64(tx.Amount.Amount), tx.Amount.Currency)}
+		ch.shown = ch.paid
+		if base, ok := in.inBase(ch.paid.Amount, ch.paid.Currency); ok {
+			ch.shown = in.baseMoney(base)
+		}
+		by[key] = append(by[key], ch)
+		lbl[key] = disp
+	}
+	for k := range by {
+		sort.SliceStable(by[k], func(i, j int) bool { return by[k][i].date.Before(by[k][j].date) })
+	}
+	return by, lbl
+}
+
+func TestNewMerchantAndSubscriptionsFixedSeedParity(t *testing.T) {
+	rng := rand.New(rand.NewPCG(20261227, 42))
+	payees := []string{"", " ", "Streamly", "STREAMLY", "AMZN Mktp US*111", "Blue Bottle", "Cafe", "Gym"}
+	for h := range 100 {
+		in := baseInput()
+		in.Aliases = []domain.PayeeAlias{{ID: "a1", RawPayee: "STREAMLY", Display: "Streamly"}}
+		if rng.IntN(2) == 0 {
+			in.Recurring = []domain.Recurring{{ID: "r1", Label: "Gym", Amount: usd(-4000), Cadence: domain.CadenceMonthly}}
+		}
+		for i := range rng.IntN(30) {
+			p := payees[rng.IntN(len(payees))]
+			amt := -int64(500 + rng.IntN(10)*500)
+			if rng.IntN(5) == 0 {
+				amt = -amt
+			}
+			tx := mtxn(fmt.Sprintf("h%d-%d", h, i), p, in.Now.AddDate(0, 0, -rng.IntN(90)), amt)
+			if rng.IntN(8) == 0 {
+				tx.TransferAccountID = "b"
+			}
+			in.Transactions = append(in.Transactions, tx)
+		}
+		charges, labels := refResolvedCharges(in)
+		tracked := trackedRecurringLabels(in.Recurring)
+		subCut := in.Now.AddDate(0, 0, -newSubRecentDays)
+		var wantSubs []NewSubscription
+		for k, cs := range charges {
+			if len(cs) == 2 && !tracked[k] && !cs[1].date.Before(subCut) && !cs[1].date.After(in.Now) {
+				gap := int(cs[1].date.Sub(cs[0].date).Hours() / 24)
+				if gap >= newSubMinGap && gap <= newSubMaxGap && cs[0].shown.Currency == cs[1].shown.Currency && similarAmount(cs[0].shown.Amount, cs[1].shown.Amount) {
+					wantSubs = append(wantSubs, NewSubscription{Key: k, Name: labels[k], First: cs[0].date, Second: cs[1].date, Paid: cs[1].paid, Shown: cs[1].shown, LastTxnID: cs[1].id})
+				}
+			}
+		}
+		sort.Slice(wantSubs, func(i, j int) bool { return wantSubs[i].Key < wantSubs[j].Key })
+		if gotSubs := NewSubscriptions(in); !reflect.DeepEqual(gotSubs, wantSubs) {
+			t.Fatalf("seed %d NewSubscriptions mismatch:\n got=%+v\nwant=%+v", h, gotSubs, wantSubs)
+		}
+		t19Cut := in.Now.AddDate(0, 0, -newMerchantRecentDays)
+		var wantKeys []string
+		for k, cs := range charges {
+			if !cs[0].date.Before(t19Cut) && !cs[0].date.After(in.Now) {
+				wantKeys = append(wantKeys, "SMART-T19:"+k)
+			}
+		}
+		sort.Strings(wantKeys)
+		var gotT19 []smart.Insight = t19NewMerchant(in)
+		gotKeys := make([]string, len(gotT19))
+		for i, ins := range gotT19 {
+			gotKeys[i] = ins.Key
+		}
+		sort.Strings(gotKeys)
+		if !slices.Equal(gotKeys, wantKeys) {
+			t.Fatalf("seed %d t19NewMerchant keys mismatch: got=%v want=%v", h, gotKeys, wantKeys)
+		}
 	}
 }

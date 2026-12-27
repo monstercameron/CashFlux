@@ -6,13 +6,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/figures"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/made"
-	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/tiles"
 )
 
@@ -79,8 +78,8 @@ func (m *moment) pageWithShown() (Page, map[string]Shown, error) {
 // earliestLookback returns the earliest date needed across all saved tiles and own-figure checks
 // so pageWithShown does not build a 10-year lookback.Book when every tile only reads recent months.
 func (m *moment) earliestLookback() (time.Time, bool) {
-	// Keep at least two full months before this month for LastMonth, Compare, and report_prev_*.
-	earliest := dateutil.AddMonths(dateutil.MonthStart(m.today), -2)
+	// Keep at least the current page period and its DaysBefore (used by ownTroubles / present()).
+	earliest := m.period(OnPage, View{}).DaysBefore().From
 	extend := func(day time.Time) {
 		if !day.IsZero() && day.Before(earliest) {
 			earliest = day
@@ -91,18 +90,19 @@ func (m *moment) earliestLookback() (time.Time, bool) {
 		if d.Time == AnyTime {
 			return time.Time{}, false
 		}
-		if d.Time == ThisYear {
-			// Include the year before too in case a line compares with the previous period.
-			extend(lookback.Year(m.today.Year() - 1).From)
+		p := m.period(d.Time, View{})
+		extend(p.DaysBefore().From)
+		if slices.ContainsFunc(d.Lines, func(l Line) bool { return l.Compare }) {
+			extend(before(p).DaysBefore().From)
 		}
 		if d.Kind == Chart && d.Chart.Over != Shares {
 			months := m.months(d.Chart.fitting().Months)
 			if len(months) > 0 {
-				from := months[0].From
 				if d.Chart.Over == OfFigure {
-					from = dateutil.AddMonths(from, -1)
+					extend(months[0].DaysBefore().From)
+				} else {
+					extend(months[0].From)
 				}
-				extend(from)
 			}
 		}
 	}

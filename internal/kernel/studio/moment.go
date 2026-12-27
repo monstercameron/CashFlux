@@ -198,6 +198,10 @@ func readLightRecords(r kernel.Reader) (figures.Records, error) {
 // figures returns every figure over a stretch of time. A balance is the one at its end, or today's when
 // the end is still to come.
 func (m *moment) figures(p lookback.Period) (*figures.Household, error) {
+	if m.linesBounded && p.DaysBefore().From.Before(m.linesFrom) {
+		m.allLines, m.linesBounded, m.source = nil, false, nil
+		clear(m.worked)
+	}
 	w := figures.Window{Today: m.today, From: p.From, To: p.To}
 	if p.To.Before(m.today) {
 		w.Today = p.To

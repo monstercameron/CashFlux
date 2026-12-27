@@ -94,6 +94,72 @@ func TestOpenWallSkipsWorkflowsAndReady(t *testing.T) {
 	}
 }
 
+// TestBoundedLookbackCompareAndPrevParity pins two lookback bound regressions found by 2,000-household
+// differential testing: Compare + report_prev_spend on ThisYear/LastMonth, OfFigure starting in a
+// 31-day month (March -> Jan 29), and calling overMonths on a wider window after pageWithShown.
+func TestBoundedLookbackCompareAndPrevParity(t *testing.T) {
+	f := kerneltest.New(t, func(c *kernel.Config) { c.VerifyReads = false })
+	today := time.Date(2026, time.December, 31, 12, 0, 0, 0, time.UTC)
+	f.Clock.Set(today)
+	f.Store.Write(t, "settings", "app", settings.Settings{BaseCurrency: "USD"})
+	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{
+		ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD",
+	})
+	kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: "food", Name: "Food", Kind: domain.KindExpense})
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{ID: "y2024", AccountID: "chk", CategoryID: "food", Date: time.Date(2024, time.June, 15, 12, 0, 0, 0, time.UTC), Amount: money.New(-4_000, "USD")},
+		domain.Transaction{ID: "y2025", AccountID: "chk", CategoryID: "food", Date: time.Date(2025, time.June, 15, 12, 0, 0, 0, time.UTC), Amount: money.New(-6_000, "USD")},
+		domain.Transaction{ID: "jan29", AccountID: "chk", CategoryID: "food", Date: time.Date(2026, time.January, 29, 12, 0, 0, 0, time.UTC), Amount: money.New(-2_500, "USD")},
+		domain.Transaction{ID: "sep26", AccountID: "chk", CategoryID: "food", Date: time.Date(2026, time.September, 15, 12, 0, 0, 0, time.UTC), Amount: money.New(-3_500, "USD")},
+		domain.Transaction{ID: "dec26", AccountID: "chk", CategoryID: "food", Date: time.Date(2026, time.December, 10, 12, 0, 0, 0, time.UTC), Amount: money.New(-8_000, "USD")},
+	)
+	svc := New(f.Kernel, Deeds{}).(service)
+	for _, d := range []Draft{
+		{ID: "us:yr-prev", Title: "Year prev", Kind: Figure, Width: Half, Time: ThisYear, Lines: []Line{{Formula: "report_prev_spend", Compare: true}}},
+		{ID: "us:lm-prev", Title: "Last prev", Kind: Figure, Width: Half, Time: LastMonth, Lines: []Line{{Formula: "report_prev_spend", Compare: true}}},
+		{ID: "us:mar-chart", Title: "10m prev", Kind: Chart, Width: Full, Time: ThisMonth, Chart: ChartOf{Over: OfFigure, Formula: "report_prev_spend", Months: 10}},
+	} {
+		if _, err := svc.AddTile(t.Context(), d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (int, error) {
+		mBound, err := read(r, today, "")
+		if err != nil {
+			return 0, err
+		}
+		mFull, err := read(r, today, "")
+		if err != nil {
+			return 0, err
+		}
+		if _, err := mFull.lines(lookback.Asked{}); err != nil {
+			return 0, err
+		}
+		bp, bs, err := mBound.pageWithShown()
+		if err != nil {
+			return 0, err
+		}
+		fp, fs, err := mFull.pageWithShown()
+		if err != nil {
+			return 0, err
+		}
+		if !reflect.DeepEqual(bp, fp) || !reflect.DeepEqual(bs, fs) {
+			t.Errorf("bounded pageWithShown mismatch against unbounded")
+		}
+		// Asking overMonths for 36 months after bounded pageWithShown must widen and match unbounded.
+		wide := mFull.months(36)
+		bd, bm, be := mBound.overMonths("report_prev_spend", wide)
+		fd, fm, fe := mFull.overMonths("report_prev_spend", wide)
+		if (be != nil) != (fe != nil) || !reflect.DeepEqual(bd, fd) || !reflect.DeepEqual(bm, fm) {
+			t.Errorf("widened overMonths mismatch: err=(%v,%v)", be, fe)
+		}
+		return 0, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func seedStudio3000(tb testing.TB) *kerneltest.Fixture {
 	tb.Helper()
 	f := kerneltest.New(tb, func(c *kernel.Config) { c.VerifyReads = false })
