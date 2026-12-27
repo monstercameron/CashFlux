@@ -211,6 +211,22 @@ func TestPayingMore(t *testing.T) {
 	says(t, s, "See what paying a little more would save.")
 }
 
+func TestPayingMoreRefusesNegativeAmount(t *testing.T) {
+	s := open(t, page.Example(), "&account=car&extra=51.67")
+	says(t, s, "With $51.67 more a month")
+	for _, bad := range []string{"-50", "99999999999999"} {
+		field := s.Field("Another amount a month ($)")
+		field.Input(bad)
+		field.Change(bad)
+		says(t, s, "Enter an amount such as 75 or 51.67.", "With $51.67 more a month")
+		s.WaitFor("the invalid field", func() bool {
+			invalid, _ := s.Field("Another amount a month ($)").Attr("aria-invalid")
+			return invalid == "true"
+		})
+		s.WaitFor("the previous amount in the address", at(s, "account=car&extra=51.67&view=loans"))
+	}
+}
+
 func TestYearsOpenToMonths(t *testing.T) {
 	s := open(t, page.Example(), "&account=car")
 	says(t, s, "$982.70", "$9,742.70 left at the end", "$520.10 off the loan", "$15,679.90 left", "Paid off in May 2029")

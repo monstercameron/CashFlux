@@ -117,7 +117,11 @@ func (v *view) amount(ctx context.Context, loan rx.Getter[loans.Loan]) h.Node {
 		// asked is the amount the field asked for last. When that comes back, the field stays as it is,
 		// because somebody may be typing on.
 		minor, draft, asked := rx.New(int64(0)), rx.New(""), money.Zero(code)
-		wrong, read := rx.New(false), design.EvaluateAmount(code) // the field alone would take "0,125" for 125
+		wrong, eval := rx.New(false), design.EvaluateAmount(code) // the field alone would take "0,125" for 125
+		read := func(text string) (int64, bool) {
+			typed, ok := eval(text)
+			return typed, ok && typed >= 0 && !money.New(typed, code).ExceedsMax()
+		}
 		ask := func(extra money.Money) {
 			asked = extra
 			v.try(addressAmount(extra))
