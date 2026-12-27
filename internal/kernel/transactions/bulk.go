@@ -108,7 +108,11 @@ func (s service) PreviewChange(ctx context.Context, change Change) (ChangePrevie
 		}
 		if change.Cleared != nil && !*change.Cleared {
 			others := Change{Cleared: change.Cleared}
-			for _, one := range b.apply(others, b.withSides(rows)[len(rows):], b.now) {
+			all, err := b.withSides(rows)
+			if err != nil {
+				return ChangePreview{}, err
+			}
+			for _, one := range b.apply(others, all[len(rows):], b.now) {
 				if one.before.Cleared && !one.after.Cleared && b.matched(one.before) {
 					out.Matched++
 				}
@@ -144,7 +148,11 @@ func (s service) Change(ctx context.Context, change Change) (kernel.Receipt, err
 			}
 		}
 		others := Change{MemberIDs: change.MemberIDs, Cleared: change.Cleared, LeftOut: change.LeftOut}
-		for _, one := range b.apply(others, b.withSides(rows)[len(rows):], tx.Now()) {
+		all, err := b.withSides(rows)
+		if err != nil {
+			return err
+		}
+		for _, one := range b.apply(others, all[len(rows):], tx.Now()) {
 			if err := kernel.Put(tx, kernel.Transactions, one.after); err != nil {
 				return err
 			}
@@ -176,7 +184,11 @@ func (s service) SetLeftOut(ctx context.Context, transaction Ref, leftOut bool) 
 		if err != nil {
 			return err
 		}
-		for _, one := range b.apply(Change{LeftOut: &leftOut}, b.withSides(rows), tx.Now()) {
+		all, err := b.withSides(rows)
+		if err != nil {
+			return err
+		}
+		for _, one := range b.apply(Change{LeftOut: &leftOut}, all, tx.Now()) {
 			if err := kernel.Put(tx, kernel.Transactions, one.after); err != nil {
 				return err
 			}

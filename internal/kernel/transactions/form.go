@@ -114,7 +114,10 @@ func (b *books) formOf(id string) (Form, error) {
 	if err != nil {
 		return Form{}, err
 	}
-	other, paired := b.otherSide(id)
+	other, paired, err := b.otherSide(id)
+	if err != nil {
+		return Form{}, err
+	}
 	if paired && b.arrives(t) && !b.arrives(other) {
 		t, other = other, t
 	}
@@ -130,7 +133,11 @@ func (b *books) formOf(id string) (Form, error) {
 	if err != nil {
 		return Form{}, err
 	}
-	out.Stamp, out.Split, out.IsRefund, out.MatchedOn = ref.Stamp, t.HasSplits(), b.isRefund(t.ID), b.matchedOn(t)
+	matchedOn, err := b.matchedOn(t)
+	if err != nil {
+		return Form{}, err
+	}
+	out.Stamp, out.Split, out.IsRefund, out.MatchedOn = ref.Stamp, t.HasSplits(), b.isRefund(t.ID), matchedOn
 	if t.IsTransfer() {
 		out.Transfer, out.OtherAccount = true, b.account[t.TransferAccountID].Name
 	}

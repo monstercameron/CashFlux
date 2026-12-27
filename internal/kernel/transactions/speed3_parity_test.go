@@ -82,7 +82,10 @@ func sidesAsBefore(t *testing.T, b *books) int {
 	sides, linked := transferpair.NewSides(b.all, b.rates, b.accounts...), 0
 	for _, tx := range b.all {
 		want, wantOK := sides.Of(tx.ID)
-		got, ok := b.otherSide(tx.ID)
+		got, ok, err := b.otherSide(tx.ID)
+		if err != nil {
+			t.Fatalf("other side of %s: %v", tx.ID, err)
+		}
 		if ok != wantOK || got.ID != want.ID || got.Amount != want.Amount {
 			t.Fatalf("other side of %s = %q %v, want %q %v", tx.ID, got.ID, ok, want.ID, wantOK)
 		}
@@ -128,7 +131,9 @@ func TestOtherSideAsTheIndexSays(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if _, ok := b.otherSide("new-out"); ok { // a command sees its own changes
+		if _, ok, err := b.otherSide("new-out"); err != nil {
+			return err
+		} else if ok { // a command sees its own changes
 			t.Error("the removed transfer still has a side")
 		}
 		return nil

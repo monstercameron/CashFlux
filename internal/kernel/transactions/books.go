@@ -208,28 +208,31 @@ func (b *books) counterOf() (counted.Counter, error) {
 }
 
 // otherSideID returns the id of the linked other side of a transfer, or false.
-func (b *books) otherSideID(id string) (string, bool) {
+func (b *books) otherSideID(id string) (string, bool, error) {
 	if b.other == nil {
 		found, err := kernel.Cached(b.r, "transactions.sides", "", sidesDeps, maps.Clone[map[string]string], func() (map[string]string, error) {
 			return linkedSidesFrom(b.r)
 		})
 		if err != nil {
-			found, _ = linkedSidesFrom(b.r)
+			return "", false, err
+		}
+		if found == nil {
+			found = map[string]string{}
 		}
 		b.other = found
 	}
 	other, ok := b.other[id]
-	return other, ok
+	return other, ok, nil
 }
 
 // otherSide returns the linked other side of a transfer, or false. Which sides belong together is kept as
 // ids, so that nothing but those is copied for each query.
-func (b *books) otherSide(id string) (domain.Transaction, bool) {
-	other, ok := b.otherSideID(id)
-	if !ok {
-		return domain.Transaction{}, false
+func (b *books) otherSide(id string) (domain.Transaction, bool, error) {
+	other, ok, err := b.otherSideID(id)
+	if err != nil || !ok {
+		return domain.Transaction{}, false, err
 	}
-	return b.txnByID(other)
+	return b.txnByIDChecked(other)
 }
 
 func (b *books) transferSides() (transferpair.Sides, error) {
@@ -313,15 +316,19 @@ func (s *summer) total() kernel.Total {
 	return kernel.Total{Amount: s.sum, Missing: slices.Sorted(maps.Keys(s.missing))}
 }
 
-func (b *books) txnByID(id string) (domain.Transaction, bool) {
+func (b *books) txnByIDChecked(id string) (domain.Transaction, bool, error) {
 	if b.allLoaded {
 		i, ok := slices.BinarySearchFunc(b.all, id, func(t domain.Transaction, id string) int { return strings.Compare(t.ID, id) })
 		if !ok {
-			return domain.Transaction{}, false
+			return domain.Transaction{}, false, nil
 		}
-		return b.all[i], true
+		return b.all[i], true, nil
 	}
-	t, ok, err := kernel.Get(b.r, kernel.Transactions, id)
+	return kernel.Get(b.r, kernel.Transactions, id)
+}
+
+func (b *books) txnByID(id string) (domain.Transaction, bool) {
+	t, ok, err := b.txnByIDChecked(id)
 	if err != nil {
 		return domain.Transaction{}, false
 	}

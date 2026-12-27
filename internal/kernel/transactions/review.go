@@ -94,7 +94,11 @@ func (b *books) pileOf(tier TierKind, t domain.Transaction) (pile, error) {
 		}
 		key = append(key, p.suggested.CategoryID)
 	case TierTransfer:
-		other := b.unlinked().Maybe[t.ID]
+		unlinked, err := b.unlinked()
+		if err != nil {
+			return pile{}, err
+		}
+		other := unlinked.Maybe[t.ID]
 		p.account = b.account[other.AccountID].Name
 		key = append(key, other.AccountID)
 	case TierBroken:

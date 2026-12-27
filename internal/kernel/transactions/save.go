@@ -326,7 +326,10 @@ func withCustom(before, values map[string]any) map[string]any {
 // editTransfer changes both sides of a transfer.
 func (b *books) editTransfer(tx *kernel.Tx, prior, next domain.Transaction, d Draft) error {
 	next.Amount = b.alike(prior, *d.Amount)
-	other, paired := b.otherSide(prior.ID)
+	other, paired, err := b.otherSide(prior.ID)
+	if err != nil {
+		return err
+	}
 	if d.AccountID != prior.AccountID {
 		otherID := prior.TransferAccountID
 		if paired {

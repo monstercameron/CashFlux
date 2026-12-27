@@ -65,10 +65,22 @@ func (b *books) details(id string, canEdit bool) (Details, error) {
 	if _, err := b.twice(); err != nil {
 		return Details{}, err
 	}
-	out := Details{Today: b.today, CanEdit: canEdit, Twice: b.double[id], Unpaired: b.unpaired(t), BankText: b.bankText(t),
-		Note: t.Note, Tags: slices.Clone(t.Tags), AccountOwnerID: b.soleOwner(t.AccountID), Source: t.Source, Custom: maps.Clone(t.Custom), MatchedOn: b.matchedOn(t)}
+	unpaired, err := b.unpaired(t)
+	if err != nil {
+		return Details{}, err
+	}
+	matchedOn, err := b.matchedOn(t)
+	if err != nil {
+		return Details{}, err
+	}
+	canPair, err := b.canPair(t)
+	if err != nil {
+		return Details{}, err
+	}
+	out := Details{Today: b.today, CanEdit: canEdit, Twice: b.double[id], Unpaired: unpaired, BankText: b.bankText(t),
+		Note: t.Note, Tags: slices.Clone(t.Tags), AccountOwnerID: b.soleOwner(t.AccountID), Source: t.Source, Custom: maps.Clone(t.Custom), MatchedOn: matchedOn}
 	out.CanSplit = !t.IsTransfer() && !t.IsBalanceCheckpoint()
-	out.CanTransfer = b.canPair(t) && b.hasOtherTransferAccount(t)
+	out.CanTransfer = canPair && b.hasOtherTransferAccount(t)
 	if out.Row, err = b.rowOf(t); err != nil {
 		return Details{}, err
 	}
@@ -78,7 +90,11 @@ func (b *books) details(id string, canEdit bool) (Details, error) {
 			out.MemberIDs = append(out.MemberIDs, id)
 		}
 	}
-	if other, ok := b.otherSide(id); ok {
+	other, ok, err := b.otherSide(id)
+	if err != nil {
+		return Details{}, err
+	}
+	if ok {
 		row, err := b.rowOf(other)
 		if err != nil {
 			return Details{}, err
@@ -174,19 +190,23 @@ func lineID(at int) string { return strconv.Itoa(at + 1) }
 
 // matchedOn returns the day of the statement a transaction was matched with, or zero. For a transfer
 // it is enough that one side was matched.
-func (b *books) matchedOn(t domain.Transaction) time.Time {
+func (b *books) matchedOn(t domain.Transaction) (time.Time, error) {
 	sides := []domain.Transaction{t}
-	if other, ok := b.otherSide(t.ID); ok {
+	other, ok, err := b.otherSide(t.ID)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if ok {
 		sides = append(sides, other)
 	}
 	for _, side := range sides {
 		for _, match := range b.account[side.AccountID].Reconciliations { // the oldest first
 			if reconcile.Covers(match, side) && !side.ClearedAt.After(match.At) {
-				return dateutil.CalendarDayUTC(match.Through())
+				return dateutil.CalendarDayUTC(match.Through()), nil
 			}
 		}
 	}
-	return time.Time{}
+	return time.Time{}, nil
 }
 
 // ownFields returns the household's own fields for transactions.

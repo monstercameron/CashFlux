@@ -189,7 +189,14 @@ func (f *filter) findBuckets(first, second, countOnly func(time.Time) bool) ([]h
 		in1 := first != nil && first(t.Date)
 		in2 := second != nil && second(t.Date)
 		in3 := countOnly != nil && countOnly(t.Date)
-		if !in1 && !in2 && !in3 || !f.fits(t) {
+		if !in1 && !in2 && !in3 {
+			return nil
+		}
+		fits, err := f.fits(t)
+		if err != nil {
+			return err
+		}
+		if !fits {
 			return nil
 		}
 		var h hit
@@ -255,30 +262,50 @@ func (f *filter) findBuckets(first, second, countOnly func(time.Time) bool) ([]h
 		return nil, nil, 0, err
 	}
 	for _, id := range transferIDs3 {
-		if otherID, ok := f.b.otherSideID(id); ok {
+		otherID, ok, err := f.b.otherSideID(id)
+		if err != nil {
+			return nil, nil, 0, err
+		}
+		if ok {
 			if otherArrives, inFound := arrives3[otherID]; inFound && !otherArrives {
 				count3--
 			}
 		}
 	}
-	return f.finishHits(out1, arrives1), f.finishHits(out2, arrives2), count3, nil
+	res1, err := f.finishHits(out1, arrives1)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	res2, err := f.finishHits(out2, arrives2)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	return res1, res2, count3, nil
 }
 
-func (f *filter) finishHits(out []hit, transferArrives map[string]bool) []hit {
+func (f *filter) finishHits(out []hit, transferArrives map[string]bool) ([]hit, error) {
 	if len(transferArrives) > 0 {
+		var firstErr error
 		out = slices.DeleteFunc(out, func(h hit) bool {
-			if !h.IsTransfer() || !transferArrives[h.ID] {
+			if firstErr != nil || !h.IsTransfer() || !transferArrives[h.ID] {
 				return false
 			}
-			otherID, ok := f.b.otherSideID(h.ID)
+			otherID, ok, err := f.b.otherSideID(h.ID)
+			if err != nil {
+				firstErr = err
+				return false
+			}
 			if !ok {
 				return false
 			}
 			otherArrives, inFound := transferArrives[otherID]
 			return inFound && !otherArrives
 		})
+		if firstErr != nil {
+			return nil, firstErr
+		}
 	}
-	return sortHitsNewestFirst(out)
+	return sortHitsNewestFirst(out), nil
 }
 
 func sortHitsNewestFirst(out []hit) []hit {
@@ -352,7 +379,7 @@ func (f *filter) forMember(t domain.Transaction, split domain.CategorySplit) boo
 }
 
 // fits checks everything that is the same for all of a transaction, but for its amount.
-func (f *filter) fits(t domain.Transaction) bool {
+func (f *filter) fits(t domain.Transaction) (bool, error) {
 	v, account := f.view, f.b.account[t.AccountID]
 	switch {
 	case f.accounts != nil && !f.accounts[t.AccountID] && !f.debts[t.ID] && (t.BillAccountID == "" || !f.accounts[t.BillAccountID]),
@@ -366,44 +393,52 @@ func (f *filter) fits(t domain.Transaction) bool {
 		f.budget != nil && !f.budget.rows[t.ID],
 		f.categories != nil && (t.IsTransfer() || t.IsBalanceCheckpoint()),
 		v.Shop != "" && (t.IsTransfer() || !strings.EqualFold(f.b.payee(t), strings.TrimSpace(v.Shop))):
-		return false
+		return false, nil
 	}
 	if f.tags != nil && !slices.ContainsFunc(t.Tags, func(tag string) bool { return f.tags[strings.ToLower(strings.TrimSpace(tag))] }) {
-		return false
+		return false, nil
 	}
-	return f.state(t) && (f.text == "" || f.says(t) || f.inNote(t))
+	ok, err := f.state(t)
+	if err != nil || !ok {
+		return false, err
+	}
+	return f.text == "" || f.says(t) || f.inNote(t), nil
 }
 
-func (f *filter) state(t domain.Transaction) bool {
+func (f *filter) state(t domain.Transaction) (bool, error) {
 	switch f.view.State {
 	case Uncleared:
-		return !t.Cleared
+		return !t.Cleared, nil
 	case Cleared:
-		return t.Cleared
+		return t.Cleared, nil
 	case LeftOut:
-		return t.ExcludeFromReports && !t.IsBalanceCheckpoint()
+		return t.ExcludeFromReports && !t.IsBalanceCheckpoint(), nil
 	case WithReceipt:
-		return len(t.Attachments) > 0
+		return len(t.Attachments) > 0, nil
 	case Unpaired:
 		return f.b.unpaired(t)
 	case Uneven:
-		return uneven(t)
+		return uneven(t), nil
 	default:
-		return true
+		return true, nil
 	}
 }
 
 // unpaired reports whether a transfer has no other side among all transactions of the household,
 // whatever a page lists (#641). Sides that are not linked belong together when they are the only ones
 // that fit within a few days.
-func (b *books) unpaired(t domain.Transaction) bool {
+func (b *books) unpaired(t domain.Transaction) (bool, error) {
 	if !t.IsTransfer() {
-		return false
+		return false, nil
 	}
-	if _, ok := b.otherSideID(t.ID); ok {
-		return false
+	if _, ok, err := b.otherSideID(t.ID); err != nil || ok {
+		return false, err
 	}
-	return b.unlinked().Orphans[t.ID]
+	unlinked, err := b.unlinked()
+	if err != nil {
+		return false, err
+	}
+	return unlinked.Orphans[t.ID], nil
 }
 
 // says reports whether the search is in what a list shows of a transaction.

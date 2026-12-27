@@ -222,7 +222,10 @@ func TestUnlinkedStreamMatchesFullFindUnlinked(t *testing.T) {
 			if err != nil {
 				return 0, err
 			}
-			got := b.unlinked()
+			got, err := b.unlinked()
+			if err != nil {
+				return 0, err
+			}
 			all, err := kernel.List(r, kernel.Transactions)
 			if err != nil {
 				return 0, err

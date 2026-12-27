@@ -37,19 +37,23 @@ func choose(tx *kernel.Tx, refs []Ref) ([]domain.Transaction, error) {
 }
 
 // withSides adds the other side of each transfer.
-func (b *books) withSides(rows []domain.Transaction) []domain.Transaction {
+func (b *books) withSides(rows []domain.Transaction) ([]domain.Transaction, error) {
 	seen := map[string]bool{}
 	for _, t := range rows {
 		seen[t.ID] = true
 	}
 	out := slices.Clone(rows)
 	for _, t := range rows {
-		if other, ok := b.otherSide(t.ID); ok && !seen[other.ID] {
+		other, ok, err := b.otherSide(t.ID)
+		if err != nil {
+			return nil, err
+		}
+		if ok && !seen[other.ID] {
 			seen[other.ID] = true
 			out = append(out, other)
 		}
 	}
-	return out
+	return out, nil
 }
 
 func (s service) Refs(ctx context.Context, transactionIDs []string) ([]Ref, error) {
@@ -74,7 +78,11 @@ func (s service) Remove(ctx context.Context, transactions []Ref) (kernel.Receipt
 		if err != nil {
 			return err
 		}
-		for _, t := range b.withSides(rows) {
+		all, err := b.withSides(rows)
+		if err != nil {
+			return err
+		}
+		for _, t := range all {
 			if _, err := kernel.Delete(tx, kernel.Transactions, t.ID); err != nil {
 				return err
 			}

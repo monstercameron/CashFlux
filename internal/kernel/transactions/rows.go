@@ -156,6 +156,10 @@ func (b *books) mark(out *Row, h hit, f *filter) error {
 	if _, err := b.twice(); err != nil {
 		return err
 	}
+	unpaired, err := b.unpaired(h.Transaction)
+	if err != nil {
+		return err
+	}
 	switch {
 	case b.later(h.Transaction):
 		out.Mark = MarkLater
@@ -167,7 +171,7 @@ func (b *books) mark(out *Row, h hit, f *filter) error {
 		out.Mark = MarkBack
 	case b.double[h.ID]:
 		out.Mark = MarkTwice
-	case b.unpaired(h.Transaction):
+	case unpaired:
 		out.Mark = MarkUnpaired
 	case times >= 2:
 		out.Mark, out.Times = MarkHigh, times
@@ -222,7 +226,7 @@ const enoughPayments = 3
 
 // spentAt returns what was paid at a payee in the twelve months up to today, the smallest first. One
 // payment can be left out, so that it is not compared with itself.
-func (b *books) spentAt(shop, currency, except string) []int64 {
+func (b *books) spentAt(shop, currency, except string) ([]int64, error) {
 	if b.paid == nil {
 		paid, err := kernel.Cached(b.r, "transactions.paid", b.today.Format(time.DateOnly), paidDeps, nil, func() (paidLookup, error) {
 			if err := b.touchPayeeAliases(); err != nil {
@@ -270,14 +274,12 @@ func (b *books) spentAt(shop, currency, except string) []int64 {
 				return out
 			}, nil
 		})
-		if err == nil {
-			b.paid = paid
+		if err != nil {
+			return nil, err
 		}
+		b.paid = paid
 	}
-	if b.paid == nil {
-		return nil
-	}
-	return b.paid(shop, currency, except)
+	return b.paid(shop, currency, except), nil
 }
 
 // times returns how many times the usual amount a payment is, rounded down. It is 0 when nothing is
@@ -286,7 +288,10 @@ func (b *books) times(t domain.Transaction) (int, error) {
 	if flowOf(t) != Out || t.Date.Before(b.today.AddDate(-1, 0, 0)) || b.shop(t) == "" {
 		return 0, nil
 	}
-	others := b.spentAt(b.shop(t), t.Amount.Currency, t.ID)
+	others, err := b.spentAt(b.shop(t), t.Amount.Currency, t.ID)
+	if err != nil {
+		return 0, err
+	}
 	if len(others) < enoughPayments {
 		return 0, nil
 	}
@@ -304,7 +309,10 @@ func (b *books) usual(t domain.Transaction) (*Usual, error) {
 		return nil, nil
 	}
 	code := t.Amount.Currency
-	paid := b.spentAt(b.shop(t), code, "")
+	paid, err := b.spentAt(b.shop(t), code, "")
+	if err != nil {
+		return nil, err
+	}
 	if len(paid) < enoughPayments {
 		return nil, nil
 	}

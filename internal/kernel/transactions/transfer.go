@@ -22,9 +22,12 @@ import (
 const closeRate = 3
 
 // canPair reports whether a transaction can become a side of a transfer.
-func (b *books) canPair(t domain.Transaction) bool {
-	_, paired := b.otherSideID(t.ID)
-	return !paired && !t.IsBalanceCheckpoint() && !t.Amount.IsZero()
+func (b *books) canPair(t domain.Transaction) (bool, error) {
+	_, paired, err := b.otherSideID(t.ID)
+	if err != nil {
+		return false, err
+	}
+	return !paired && !t.IsBalanceCheckpoint() && !t.Amount.IsZero(), nil
 }
 
 // hasOtherTransferAccount reports whether another active account can take the other side of a transfer.
@@ -45,7 +48,11 @@ func (s service) Counterparts(ctx context.Context, transactionID string) (Counte
 		}
 		out := Counterparts{CanEdit: s.canEdit(), ComesIn: b.arrives(t),
 			Accounts: b.accountChoices(func(a domain.Account) bool { return a.ID != t.AccountID && transfer.CanReceive(a) })}
-		if out.Row, err = b.rowOf(t); err != nil || !b.canPair(t) {
+		if out.Row, err = b.rowOf(t); err != nil {
+			return out, err
+		}
+		pairable, err := b.canPair(t)
+		if err != nil || !pairable {
 			return out, err
 		}
 		out.Likely, err = b.likely(t)
@@ -62,7 +69,14 @@ func (b *books) likely(t domain.Transaction) ([]Likely, error) {
 	}
 	var all []found
 	if err := b.eachTxn(func(other domain.Transaction) error {
-		if other.AccountID == t.AccountID || !b.canPair(other) || b.arrives(other) == b.arrives(t) {
+		if other.AccountID == t.AccountID || b.arrives(other) == b.arrives(t) {
+			return nil
+		}
+		pairable, err := b.canPair(other)
+		if err != nil {
+			return err
+		}
+		if !pairable {
 			return nil
 		}
 		if other.IsTransfer() && other.TransferAccountID != t.AccountID {
@@ -147,7 +161,11 @@ func (s service) MakeTransfer(ctx context.Context, pairing Pairing) (kernel.Rece
 		if err != nil {
 			return err
 		}
-		if !b.canPair(t) {
+		pairable, err := b.canPair(t)
+		if err != nil {
+			return err
+		}
+		if !pairable {
 			return problem("transaction", ProblemPairTaken)
 		}
 		var other domain.Transaction
@@ -183,10 +201,14 @@ func (b *books) found(tx *kernel.Tx, t domain.Transaction, ref Ref) (domain.Tran
 	if err != nil {
 		return other, err
 	}
+	pairable, err := b.canPair(other)
+	if err != nil {
+		return other, err
+	}
 	switch {
 	case other.AccountID == t.AccountID:
 		return other, problem("other", ProblemPairSame)
-	case !b.canPair(other):
+	case !pairable:
 		return other, problem("other", ProblemPairTaken)
 	case b.arrives(other) == b.arrives(t):
 		return other, problem("other", ProblemPairWay)
@@ -239,7 +261,11 @@ func (s service) EndTransfer(ctx context.Context, transaction Ref) (kernel.Recei
 		if err != nil {
 			return err
 		}
-		for _, t := range b.withSides(rows) {
+		all, err := b.withSides(rows)
+		if err != nil {
+			return err
+		}
+		for _, t := range all {
 			if !t.IsTransfer() {
 				continue // it is a payment already, and keeps its category
 			}

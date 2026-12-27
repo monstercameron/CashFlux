@@ -373,7 +373,14 @@ func (b *books) whyWaiting(review *filter) (Concern, error) {
 	}
 	count := map[TierKind]int{}
 	if err := b.eachTxn(func(t domain.Transaction) error {
-		if b.settled(&t) || !review.fits(t) || !review.anyLine(t) {
+		if b.settled(&t) || !review.anyLine(t) {
+			return nil
+		}
+		fits, err := review.fits(t)
+		if err != nil {
+			return err
+		}
+		if !fits {
 			return nil
 		}
 		tier, err := b.tier(t)

@@ -114,16 +114,16 @@ func scanUnlinked(r kernel.Reader) (transferpair.Unlinked, error) {
 }
 
 // unlinked returns what the transactions without a linked other side look like, found once.
-func (b *books) unlinked() transferpair.Unlinked {
+func (b *books) unlinked() (transferpair.Unlinked, error) {
 	if b.pairs == nil {
 		compare := func() (transferpair.Unlinked, error) { return scanUnlinked(b.r) }
 		found, err := kernel.Cached(b.r, "transactions.pairs", "", pairsDeps, cloneUnlinked, compare)
 		if err != nil {
-			found, _ = compare()
+			return transferpair.Unlinked{}, err
 		}
 		b.pairs = &found
 	}
-	return *b.pairs
+	return *b.pairs, nil
 }
 
 func missingRate(err error) bool {

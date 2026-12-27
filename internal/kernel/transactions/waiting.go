@@ -88,10 +88,18 @@ func (b *books) tierWithSuggestion(t domain.Transaction) (TierKind, *Suggestion,
 	}
 	waits := kernelread.Waiting{Exists: exists, Asides: b.asides, Now: b.now}
 	if t.IsTransfer() {
-		if _, paired := b.otherSideID(t.ID); paired {
+		_, paired, err := b.otherSideID(t.ID)
+		if err != nil {
+			return "", nil, err
+		}
+		if paired {
 			return "", nil, nil
 		}
-		waits.Orphans = b.unlinked().Orphans
+		unlinked, err := b.unlinked()
+		if err != nil {
+			return "", nil, err
+		}
+		waits.Orphans = unlinked.Orphans
 		if !waits.Has(t) {
 			return "", nil, nil
 		}
@@ -104,7 +112,11 @@ func (b *books) tierWithSuggestion(t domain.Transaction) (TierKind, *Suggestion,
 		return TierBroken, nil, nil
 	}
 	if b.unfiled(t) && !t.Reviewed && t.CountsInReports() {
-		if _, ok := b.unlinked().Maybe[t.ID]; ok {
+		unlinked, err := b.unlinked()
+		if err != nil {
+			return "", nil, err
+		}
+		if _, ok := unlinked.Maybe[t.ID]; ok {
 			return TierTransfer, nil, nil
 		}
 	}
