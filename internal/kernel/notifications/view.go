@@ -316,7 +316,7 @@ func alertOf(r kernel.Reader, now time.Time, item notifyfeed.Item, txns []domain
 				return Alert{}, err
 			}
 		}
-		if found {
+		if found && alert.Amount == nil {
 			amount, err := txn.Amount.AbsChecked()
 			if err != nil {
 				return Alert{}, err

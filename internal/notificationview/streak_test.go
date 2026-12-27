@@ -31,6 +31,9 @@ func TestNoSpendStreak(t *testing.T) {
 		{"yesterday expense", []domain.Transaction{expense(-1)}, 90, 0},
 		{"today excluded", []domain.Transaction{expense(0), expense(-3)}, 90, 2},
 		{"transfers and income excluded", []domain.Transaction{transfer, income, expense(-3)}, 90, 2},
+		{"balance checkpoint excluded", []domain.Transaction{{Date: now.AddDate(0, 0, -1), Amount: money.New(-500, "USD"), BalanceCheckpointAt: now}, expense(-5)}, 90, 4},
+		{"report excluded entry excluded", []domain.Transaction{{Date: now.AddDate(0, 0, -1), Amount: money.New(-500, "USD"), ExcludeFromReports: true}, expense(-5)}, 90, 4},
+		{"future expense excluded", []domain.Transaction{expense(2), expense(-5)}, 90, 4},
 		{"zero bound", nil, 0, 0},
 		{"negative bound", nil, -1, 0},
 	} {

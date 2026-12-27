@@ -31,9 +31,10 @@ func (f *finder) base(m money.Money) (money.Money, bool) {
 func (f *finder) largeCharges() {
 	limit := f.threshold(notify.RuleLarge)
 	body := say("notify.paymentBody", f.amount(money.New(limit, f.Rates.Base)))
-	for i := range f.Transactions {
-		txn := &f.Transactions[i]
-		if limit <= 0 || !txn.IsExpense() || !f.recent(*txn, recentDays) {
+	txns := f.activity()
+	for i := range txns {
+		txn := &txns[i]
+		if limit <= 0 || !txn.CountsInReports() || txn.IsBalanceCheckpoint() || !txn.IsExpense() || !f.recent(*txn, recentDays) {
 			continue
 		}
 		charge, ok := f.base(txn.Amount.Abs())
@@ -54,11 +55,15 @@ func (f *finder) largeCharges() {
 // unusualCharges reports charges far above what the same merchant normally bills.
 func (f *finder) unusualCharges() {
 	known := func(txn *domain.Transaction) bool {
+		if !txn.CountsInReports() || txn.IsBalanceCheckpoint() {
+			return false
+		}
 		_, ok := f.base(txn.Amount)
 		return ok && !dateutil.DayStart(txn.Date).After(f.today)
 	}
-	job := unusual.NewMerchantJob(f.Transactions, known, f.threshold(notify.RuleUnusual), f.today.AddDate(0, 0, -recentDays), f.Rates)
-	for !job.Step(len(f.Transactions) + 1) {
+	txns := f.activity()
+	job := unusual.NewMerchantJob(txns, known, f.threshold(notify.RuleUnusual), f.today.AddDate(0, 0, -recentDays), f.Rates)
+	for !job.Step(len(txns) + 1) {
 	}
 	for _, finding := range job.Findings() {
 		txn := finding.Transaction
@@ -78,9 +83,10 @@ func (f *finder) unusualCharges() {
 
 func (f *finder) paychecks() {
 	least := f.threshold(notify.RulePaycheck)
-	for i := range f.Transactions {
-		txn := &f.Transactions[i]
-		if least <= 0 || !txn.IsIncome() || txn.IsMoneyBack() || !f.recent(*txn, paycheckDays) {
+	txns := f.activity()
+	for i := range txns {
+		txn := &txns[i]
+		if least <= 0 || !txn.CountsInReports() || txn.IsBalanceCheckpoint() || !txn.IsIncome() || txn.IsMoneyBack() || f.refunds[txn.ID] || !f.recent(*txn, paycheckDays) {
 			continue
 		}
 		pay, ok := f.base(txn.Amount)

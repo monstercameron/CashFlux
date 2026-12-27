@@ -38,9 +38,11 @@ type Input struct {
 	Accounts     []domain.Account
 	Transactions []domain.Transaction
 	// Activity is Transactions with each refund counted where its purchase was made. The summary
-	// of a week or a month adds it up.
+	// of a week or a month, large/unusual charges, and paychecks read from it.
 	Activity budgeting.NettedLedger
-	Tasks    []domain.Task
+	// Links holds transaction links so linked refunds are never treated as paychecks.
+	Links   []domain.TxnLink
+	Tasks   []domain.Task
 	Budgets  []budgeting.ViewBudget
 	// Bills is what has to be paid, by day: each bill that is behind once, by its first open due date,
 	// and what is due up to BillLead days from today.
@@ -108,8 +110,24 @@ func (f Found) holds(id string, current map[string]notify.Candidate) bool {
 // they raised earlier still has to be followed.
 func Find(in Input) Found {
 	f := finder{Input: in, today: dateutil.DayStart(in.Now)}
-	f.found.transactions = make(map[string]bool, len(in.Transactions))
-	for _, txn := range in.Transactions {
+	for _, link := range in.Links {
+		if link.Kind == domain.TxnLinkRefundPair && len(link.TxnIDs) == 2 {
+			if f.refunds == nil {
+				f.refunds = make(map[string]bool)
+			}
+			f.refunds[link.TxnIDs[1]] = true
+		}
+	}
+	txns := f.activity()
+	f.found.transactions = make(map[string]bool, len(txns))
+	for i := range txns {
+		txn := &txns[i]
+		if !txn.CountsInReports() || txn.IsBalanceCheckpoint() || txn.Amount.IsZero() {
+			continue
+		}
+		if txn.IsIncome() && (txn.IsMoneyBack() || f.refunds[txn.ID]) {
+			continue
+		}
 		f.found.transactions[txn.ID] = true
 	}
 	f.found.Missing = f.missing()
@@ -124,8 +142,16 @@ func Find(in Input) Found {
 
 type finder struct {
 	Input
-	today time.Time
-	found Found
+	today   time.Time
+	refunds map[string]bool
+	found   Found
+}
+
+func (f *finder) activity() []domain.Transaction {
+	if f.Activity != nil {
+		return f.Activity
+	}
+	return f.Transactions
 }
 
 func (f *finder) add(c notify.Candidate) {
