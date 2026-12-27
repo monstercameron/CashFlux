@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/fixstep"
@@ -32,6 +33,57 @@ type book struct {
 	cash, left int64
 	missing    []string
 	stored     stored
+	cached     *allocBase
+}
+
+func (b *book) Account(id string) (domain.Account, bool) {
+	if b.cached != nil {
+		a, ok := b.cached.accountByID[id]
+		return a, ok
+	}
+	return b.Book.Account(id)
+}
+
+func (b *book) Goal(id string) (goalplan.Goal, bool) {
+	if b.cached != nil {
+		g, ok := b.cached.goalByID[id]
+		return g, ok
+	}
+	return b.Book.Goal(id)
+}
+
+func (b *book) Holder(id string) (saving.Account, bool) {
+	if b.cached != nil {
+		h, ok := b.cached.holders[id]
+		return h, ok
+	}
+	return b.Book.Holder(id)
+}
+
+func (b *book) Owed(a domain.Account) (money.Money, error) {
+	if b.cached != nil {
+		if err := b.cached.owedErr[a.ID]; err != nil {
+			return money.Money{}, err
+		}
+		return b.cached.owed[a.ID], nil
+	}
+	return b.Book.Owed(a)
+}
+
+func (b *book) Debt(g domain.Goal) (domain.Account, bool) {
+	if b.cached != nil {
+		d, ok := b.cached.debtOf[g.ID]
+		return d, ok
+	}
+	return b.Book.Debt(g)
+}
+
+func (b *book) AsksFor(g domain.Goal) (domain.Account, bool) {
+	if b.cached != nil {
+		d, ok := b.cached.asksFor[g.ID]
+		return d, ok
+	}
+	return b.Book.AsksFor(g)
 }
 
 func read(r kernel.Reader, now time.Time) (*book, error) {
@@ -133,6 +185,9 @@ func (b *book) sources(memberID string) ([]Source, error) {
 
 // next returns the step of Fix my finances that money goes to first.
 func (b *book) next(now time.Time) (*fixstep.Step, error) {
+	if b.cached != nil && b.cached.stepDone {
+		return b.cached.step, b.cached.stepErr
+	}
 	typical := b.Month
 	plan, err := fixstep.ReadFrom(b.r, now, fixstep.Shared{
 		HasLists:     true,

@@ -40,9 +40,16 @@ func (b *book) places(from *Source, code, memberID string) ([]candidate, []LeftO
 	var in []candidate
 	var out []LeftOut
 	add := func(c candidate, why LeftOut) error {
-		if kept, err := b.stored.leftOut(b.r, c.ID); err != nil {
-			return err
-		} else if kept {
+		var kept bool
+		if b.cached != nil {
+			kept = b.cached.leftOut[c.ID]
+		} else {
+			var err error
+			if kept, err = b.stored.leftOut(b.r, c.ID); err != nil {
+				return err
+			}
+		}
+		if kept {
 			why = LeftOut{Why: Chosen}
 		}
 		if why.Why != "" && c.idle {

@@ -46,7 +46,7 @@ func (s service) seen(d *draft) Plan {
 func query[T any](ctx context.Context, s service, answer func(*book, time.Time) (T, error)) (T, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (T, error) {
 		now := s.k.Now()
-		b, err := read(r, now)
+		b, err := cachedBook(r, now)
 		if err != nil {
 			var none T
 			return none, err
@@ -111,14 +111,19 @@ func (b *book) ready(now time.Time, ask Ask) (*draft, error) {
 	if i := slices.IndexFunc(b.stored.own, func(m domain.AllocationProfile) bool { return m.ID == b.stored.rules.Mix }); i >= 0 {
 		p.MixName = b.stored.own[i].Name
 	}
-	members, err := kernel.List(b.r, kernel.Members)
-	if err != nil {
-		return nil, err
+	var err error
+	if b.cached != nil {
+		p.Members = slices.Clone(b.cached.members)
+	} else {
+		members, mErr := kernel.List(b.r, kernel.Members)
+		if mErr != nil {
+			return nil, mErr
+		}
+		for _, m := range members {
+			p.Members = append(p.Members, Choice{ID: m.ID, Name: m.Name})
+		}
+		slices.SortFunc(p.Members, byName)
 	}
-	for _, m := range members {
-		p.Members = append(p.Members, Choice{ID: m.ID, Name: m.Name})
-	}
-	slices.SortFunc(p.Members, byName)
 	sources, err := b.sources(ask.MemberID)
 	if err != nil {
 		return nil, err
@@ -464,9 +469,13 @@ func (b *book) list(memberID string) ([]Waiting, error) {
 				w.Arrives = comes
 			}
 		}
-		var err error
-		if w.Stamp, err = kernel.StampOf(b.r, kernel.Earmarks, e.ID); err != nil {
-			return nil, err
+		if b.cached != nil {
+			w.Stamp = b.cached.waitingStamps[e.ID]
+		} else {
+			var err error
+			if w.Stamp, err = kernel.StampOf(b.r, kernel.Earmarks, e.ID); err != nil {
+				return nil, err
+			}
 		}
 		out = append(out, w)
 	}
