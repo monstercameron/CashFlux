@@ -19,7 +19,7 @@ import (
 var steps = []Step{Currency, Accounts, Bills, Pay, Categories, People}
 
 func page(r kernel.Reader, view View, today time.Time, canEdit, canManage bool) (Page, error) {
-	f, err := read(r)
+	f, err := readShown(r)
 	if err != nil {
 		return Page{}, err
 	}

@@ -3,6 +3,7 @@
 package setup
 
 import (
+	"errors"
 	"slices"
 	"strings"
 
@@ -51,7 +52,15 @@ type facts struct {
 	records map[string]int
 }
 
-func read(r kernel.Reader) (facts, error) {
+// read loads the facts for a command. It looks at every kind of record, so nothing is changed in a
+// household with one that cannot be read.
+func read(r kernel.Reader) (facts, error) { return readWith(r, recordCounts) }
+
+// readShown loads them for the page, which Home asks for on every visit. It looks only at the records
+// that the page tells something about.
+func readShown(r kernel.Reader) (facts, error) { return readWith(r, shownCounts) }
+
+func readWith(r kernel.Reader, count func(kernel.Reader) (map[string]int, error)) (facts, error) {
 	var f facts
 	var err error
 	if f.settings, err = kernel.Settings(r); err != nil {
@@ -77,7 +86,7 @@ func read(r kernel.Reader) (facts, error) {
 			f.skipped = append(f.skipped, step)
 		}
 	}
-	f.records, err = recordCounts(r)
+	f.records, err = count(r)
 	if err != nil {
 		return f, err
 	}
@@ -119,6 +128,56 @@ func recordCounts(r kernel.Reader) (map[string]int, error) {
 		}
 	}
 	return out, nil
+}
+
+// shownCounts is recordCounts for the page: the kinds that it names, and of the others only as many as
+// it takes to know whether an amount is recorded and whether the household is in use. Those that it
+// does not need are missing.
+func shownCounts(r kernel.Reader) (map[string]int, error) {
+	out := make(map[string]int, len(household))
+	categories, err := kernel.List(r, kernel.Categories)
+	if err != nil {
+		return nil, err
+	}
+	out[kernel.Categories.Table()] = len(categories)
+	for _, look := range []func(kernel.Reader, map[string]int) error{
+		lookAt(kernel.Accounts), lookAt(kernel.Recurring), lookAt(kernel.Transactions), lookAt(kernel.Budgets), lookAt(kernel.Goals),
+	} {
+		if err := look(r, out); err != nil {
+			return nil, err
+		}
+	}
+	for _, tables := range [][]string{withAmounts, carriers} {
+		for _, table := range tables {
+			if slices.ContainsFunc(tables, func(table string) bool { return out[table] > 0 }) {
+				break
+			}
+			at := slices.IndexFunc(household, func(kind recordKind) bool { return kind.table == table })
+			any, err := household[at].hasAny(r)
+			if err != nil {
+				return nil, err
+			}
+			if any {
+				out[table] = 1
+			}
+		}
+	}
+	return out, nil
+}
+
+// errThere ends the look at a table with its first record.
+var errThere = errors.New("setup: there is one")
+
+// lookAt notes whether there is a record of a kind. Other pages list these kinds as well, and what is
+// decoded here is kept for them, which kernel.HasAny does not do.
+func lookAt[T any](c kernel.Collection[T]) func(kernel.Reader, map[string]int) error {
+	return func(r kernel.Reader, out map[string]int) error {
+		err := kernel.Each(r, c, func(T) error { return errThere })
+		if errors.Is(err, errThere) {
+			out[c.Table()], err = 1, nil
+		}
+		return err
+	}
 }
 
 // withAmounts are the kinds of record that hold an amount in a currency, whatever the amount is.
