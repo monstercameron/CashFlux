@@ -64,7 +64,13 @@ func Needed(budget domain.Budget, status Status, from time.Time, linkedMonthly m
 		cur = budget.TargetAmount.Currency
 	}
 	target := money.New(budget.TargetAmount.Amount, cur)
-	funded := clampNonNeg(money.New(status.Remaining.Amount, cur))
+	fundedAmt := status.Remaining
+	if status.CommitmentError == nil {
+		if left, err := PeriodLeft(status.Remaining, status.Committed.PaidByTransfer); err == nil {
+			fundedAmt = left
+		}
+	}
+	funded := clampNonNeg(money.New(fundedAmt.Amount, cur))
 
 	need := TargetNeed{Kind: budget.TargetKind, Target: target, Funded: funded, Needed: money.Zero(cur)}
 	if !budget.HasTarget() {

@@ -66,7 +66,13 @@ func (s service) Why(ctx context.Context, id string, day time.Time) (Why, error)
 		}
 		out.Earlier = p.earlier(view)
 		out.EarlierAverage = averageSpent(out.Earlier)
-		out.CanRelease = s.k.Allows(kernel.EditRecords) && !line.Saving && line.Left.IsPositive() && dateutil.DayStart(in.now).Before(view.End)
+		releaseLeft := line.Left
+		if view.Valid {
+			if left, err := budgeting.StatusLeft(view.Status); err == nil {
+				releaseLeft = left
+			}
+		}
+		out.CanRelease = s.k.Allows(kernel.EditRecords) && !line.Saving && releaseLeft.IsPositive() && dateutil.DayStart(in.now).Before(view.End)
 		return out, p.around(r, b, &out)
 	})
 }
@@ -95,7 +101,11 @@ func (p picture) earlier(v budgeting.ViewBudget) []PastPeriod {
 			break
 		}
 		st := before.Status
-		out = append(out, PastPeriod{From: before.Start, To: lastDay(before.End), Limit: st.Limit, Spent: st.Spent, Left: st.Remaining})
+		left, err := budgeting.StatusLeft(st)
+		if err != nil {
+			left = st.Remaining
+		}
+		out = append(out, PastPeriod{From: before.Start, To: lastDay(before.End), Limit: st.Limit, Spent: st.Spent, Left: left})
 		start = before.Start
 	}
 	return out

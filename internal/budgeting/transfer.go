@@ -40,13 +40,9 @@ func CoverSourceFunds(b domain.Budget, in ViewInput) (SourceFunds, error) {
 	if v.CommitmentError != nil {
 		return SourceFunds{}, v.CommitmentError
 	}
-	remaining := v.Status.Remaining
-	if v.Committed.PaidByTransfer.IsPositive() {
-		var err error
-		remaining, err = remaining.Sub(v.Committed.PaidByTransfer)
-		if err != nil {
-			return SourceFunds{}, fmt.Errorf("deduct transfer-paid bills for cover source %q: %w", b.ID, err)
-		}
+	remaining, err := StatusLeft(v.Status)
+	if err != nil {
+		return SourceFunds{}, fmt.Errorf("deduct transfer-paid bills for cover source %q: %w", b.ID, err)
 	}
 	return SourceFundsOf(v.Status.Limit, remaining, v.Committed.Required), nil
 }

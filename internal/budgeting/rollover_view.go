@@ -76,6 +76,7 @@ func EvaluateRolloverView(b domain.Budget, in ViewInput, covers map[string]bool)
 	// Bucket the immutable netted ledger once, instead of scanning it per period.
 	spends := make(map[time.Time]money.Money)
 	postedByPeriod := make(map[time.Time][]domain.Transaction)
+	txnsByPeriod := make(map[time.Time][]domain.Transaction)
 	for _, t := range ledger {
 		if t.Date.Before(first) {
 			continue
@@ -84,6 +85,7 @@ func EvaluateRolloverView(b domain.Budget, in ViewInput, covers map[string]bool)
 		if ps.After(current) {
 			continue
 		}
+		txnsByPeriod[ps] = append(txnsByPeriod[ps], t)
 		amount, ok, err := ContributionChecked(b, WholeIn(t, in.Rates, b.Limit.Currency), func(id string) bool { return covers[id] })
 		if err != nil {
 			return RolloverView{}, err
@@ -141,7 +143,16 @@ func EvaluateRolloverView(b domain.Budget, in ViewInput, covers map[string]bool)
 				return RolloverView{}, fmt.Errorf("rollover smoothed spend: %w", err)
 			}
 		}
-		inputs = append(inputs, RolloverPeriod{Start: start, Base: base, Spend: spend})
+		paidByTransfer := money.Zero(b.Limit.Currency)
+		if !b.IsSaving() {
+			commitBudget := b
+			commitBudget.CategoryIDs = ScopeOf(b, covers).CategoryIDs
+			paidByTransfer, err = PaidByTransferWithAccounts(commitBudget, in.Recurring, txnsByPeriod[start], in.Accounts, start, end, b.Limit.Currency, in.Rates)
+			if err != nil {
+				return RolloverView{}, fmt.Errorf("rollover transfer-paid bills: %w", err)
+			}
+		}
+		inputs = append(inputs, RolloverPeriod{Start: start, Base: base, Spend: spend, PaidByTransfer: paidByTransfer})
 		start = end
 	}
 	chain, err := BuildRolloverChain(inputs, b.RolloverCapPeriods)

@@ -11,9 +11,10 @@ import (
 
 // RolloverPeriod is one chronological input period for a rollover calculation.
 type RolloverPeriod struct {
-	Start time.Time
-	Base  money.Money
-	Spend money.Money
+	Start          time.Time
+	Base           money.Money
+	Spend          money.Money
+	PaidByTransfer money.Money
 }
 
 // RolloverPeriodState exposes every amount needed to explain one link in a
@@ -60,7 +61,11 @@ func BuildRolloverChain(periods []RolloverPeriod, capPeriods int) ([]RolloverPer
 		if err != nil {
 			return nil, fmt.Errorf("rollover period %s effective cap: %w", period.Start.Format("2006-01-02"), err)
 		}
-		carryOut, err := effective.Sub(period.Spend)
+		remaining, err := effective.Sub(period.Spend)
+		if err != nil {
+			return nil, fmt.Errorf("rollover period %s carry-out: %w", period.Start.Format("2006-01-02"), err)
+		}
+		carryOut, err := PeriodLeft(remaining, period.PaidByTransfer)
 		if err != nil {
 			return nil, fmt.Errorf("rollover period %s carry-out: %w", period.Start.Format("2006-01-02"), err)
 		}

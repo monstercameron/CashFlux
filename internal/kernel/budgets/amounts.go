@@ -251,16 +251,23 @@ func (s service) Release(ctx context.Context, id string, stamp kernel.Stamp, day
 		}
 		var problems kernel.Problems
 		view := budgeting.EvaluateViewBudget(b, figures)
+		var left money.Money
+		if view.Valid {
+			left, err = budgeting.StatusLeft(view.Status)
+			if err != nil {
+				return err
+			}
+		}
 		switch {
 		case !view.Valid:
 			problems.Add("", ProblemUnavailable, b.Name)
-		case b.IsSaving() || !view.Status.Remaining.IsPositive() || !dateutil.DayStart(in.now).Before(view.End):
+		case b.IsSaving() || !left.IsPositive() || !dateutil.DayStart(in.now).Before(view.End):
 			problems.Add("", ProblemNothingLeft)
 		}
 		if err := problems.Err(); err != nil {
 			return err
 		}
-		b, err = b.WithPeriodBoostChecked(in.start(b.Period), -view.Status.Remaining.Amount)
+		b, err = b.WithPeriodBoostChecked(in.start(b.Period), -left.Amount)
 		if err != nil {
 			return err
 		}

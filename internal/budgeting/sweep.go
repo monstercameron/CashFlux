@@ -130,10 +130,14 @@ func ComputeSweepWithRates(statuses []Status, cfg SweepConfig, rates currency.Ra
 		if s.State == StateUnavailable {
 			return fail(fmt.Errorf("sweep budget %q is unavailable", b.ID))
 		}
-		if s.Remaining.Amount <= 0 {
+		left, err := StatusLeft(s)
+		if err != nil {
+			return fail(fmt.Errorf("sweep budget %q: %w", b.ID, err))
+		}
+		if left.Amount <= 0 {
 			continue
 		}
-		amount, err := rates.Convert(s.Remaining, rates.Base)
+		amount, err := rates.Convert(left, rates.Base)
 		if err != nil {
 			return fail(fmt.Errorf("sweep budget %q: %w", b.ID, err))
 		}

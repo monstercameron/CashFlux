@@ -130,30 +130,100 @@ func CommittedWithAccounts(budget domain.Budget, recurrings []domain.Recurring, 
 		}
 		items = append(items, CommittedItem{RecurringID: r.ID, Label: r.Label, Amount: money.New(amount, cur), Due: days[postedCount]})
 	}
-	afterTransfer, err := money.Sub(remaining.Amount, paidByTransferRaw)
+	afterTransfer, err := PeriodLeft(remaining, money.New(paidByTransferRaw, cur))
 	if err != nil {
 		return CommittedResult{}, fmt.Errorf("deduct transfer-paid recurring amounts: %w", err)
 	}
-	if afterTransfer <= 0 {
+	if afterTransfer.Amount <= 0 {
 		return CommittedResult{
 			Required:       money.New(committedRaw, cur),
 			PaidByTransfer: money.New(paidByTransferRaw, cur),
 			Committed:      money.Zero(cur),
-			Free:           money.New(afterTransfer, cur),
+			Free:           afterTransfer,
 			Items:          items,
 		}, nil
 	}
 	committed := committedRaw
-	if committed > afterTransfer {
-		committed = afterTransfer
+	if committed > afterTransfer.Amount {
+		committed = afterTransfer.Amount
 	}
 	return CommittedResult{
 		Required:       money.New(committedRaw, cur),
 		PaidByTransfer: money.New(paidByTransferRaw, cur),
 		Committed:      money.New(committed, cur),
-		Free:           money.New(afterTransfer-committed, cur),
+		Free:           money.New(afterTransfer.Amount-committed, cur),
 		Items:          items,
 	}, nil
+}
+
+// PeriodLeft returns what a period truly left: its remaining amount less any
+// recurring bills of that period that were paid by transfer. A zero
+// paidByTransfer with an empty currency is treated as zero in remaining's
+// currency. Negative transfer-paid amounts are rejected.
+func PeriodLeft(remaining, paidByTransfer money.Money) (money.Money, error) {
+	if paidByTransfer.Amount < 0 {
+		return money.Money{}, fmt.Errorf("period leftover: transfer-paid bills must be non-negative")
+	}
+	if paidByTransfer.Amount == 0 && paidByTransfer.Currency == "" {
+		return remaining, nil
+	}
+	return remaining.Sub(paidByTransfer)
+}
+
+// StatusLeft returns what an evaluated budget status truly left: its remaining
+// amount less any recurring bills of that period that were paid by transfer.
+func StatusLeft(s Status) (money.Money, error) {
+	if s.Error != nil {
+		return money.Money{}, s.Error
+	}
+	if s.CommitmentError != nil {
+		return money.Money{}, s.CommitmentError
+	}
+	return PeriodLeft(s.Remaining, s.Committed.PaidByTransfer)
+}
+
+// PaidByTransferWithAccounts sums recurring bills of budget in [start, end)
+// that were settled by outgoing transfer legs, converted to targetCurrency.
+// Unlike CommittedWithAccounts, it ignores unpaid bills and set-asides so
+// ended periods still know what was paid by transfer while reporting nothing
+// still to come.
+func PaidByTransferWithAccounts(budget domain.Budget, recurrings []domain.Recurring, posted []domain.Transaction, accounts []domain.Account, start, end time.Time, targetCurrency string, rates currency.Rates) (money.Money, error) {
+	var paidRaw int64
+	claimed := make([]bool, len(posted))
+	var acctByID map[string]domain.Account
+	if len(accounts) > 0 {
+		acctByID = make(map[string]domain.Account, len(accounts))
+		for _, acct := range accounts {
+			acctByID[acct.ID] = acct
+		}
+	}
+	for _, r := range recurrings {
+		if !r.Active() || !r.Amount.IsNegative() || r.CategoryID == "" || !budget.TracksCategory(r.CategoryID) || r.Smooths() {
+			continue
+		}
+		mag, err := money.Abs(r.Amount.Amount)
+		if err != nil {
+			return money.Money{}, fmt.Errorf("recurring %q magnitude: %w", r.ID, err)
+		}
+		if mag == 0 {
+			continue
+		}
+		days := smoothing.OccurrencesIn(r, start, end)
+		if len(days) == 0 {
+			continue
+		}
+		_, transferPaid, err := claimPostedMatchesWithRates(budget, posted, claimed, acctByID, r, mag, len(days), start, end, targetCurrency, rates)
+		if err != nil {
+			return money.Money{}, err
+		}
+		if transferPaid > 0 {
+			paidRaw, err = money.Add(paidRaw, transferPaid)
+			if err != nil {
+				return money.Money{}, fmt.Errorf("sum transfer-paid recurring amounts: %w", err)
+			}
+		}
+	}
+	return money.New(paidRaw, targetCurrency), nil
 }
 
 // PartitionCommitted splits remaining money into the meter's committed segment,

@@ -210,7 +210,11 @@ func (p picture) openPast(r kernel.Reader, page *Page, unknown []string) error {
 				unknown = append(unknown, p.unratedIn(v)...)
 				break
 			}
-			left = append(left, v.Status.Remaining)
+			rem, err := budgeting.StatusLeft(v.Status)
+			if err != nil {
+				return err
+			}
+			left = append(left, rem)
 		}
 	}
 	total, err := p.sum(r, left)

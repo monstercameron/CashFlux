@@ -733,4 +733,30 @@ theorem coverFunds_transfer_never_increases_free (limit remaining : Int) (requir
     unfold afterTransfer
     omega
 
+/-- What a period truly left: its remaining amount less bills of that period paid by transfer.
+Mirrors `budgeting.PeriodLeft`. -/
+def periodLeft (remaining : Int) (paidByTransfer : Nat) : Int :=
+  afterTransfer remaining paidByTransfer
+
+/-- Positive leftover from a period: never negative and never more than what was truly left. -/
+def periodLeftover (remaining : Int) (paidByTransfer : Nat) : Int :=
+  max 0 (periodLeft remaining paidByTransfer)
+
+/-- **Leftover is never more than what was really left** (and never more than plain remaining). -/
+theorem periodLeftover_bounds (remaining : Int) (paidByTransfer : Nat) :
+    0 ≤ periodLeftover remaining paidByTransfer
+      ∧ periodLeftover remaining paidByTransfer ≤ max 0 (periodLeft remaining paidByTransfer)
+      ∧ periodLeftover remaining paidByTransfer ≤ max 0 remaining
+      ∧ (remaining ≤ (paidByTransfer : Int) → periodLeftover remaining paidByTransfer = 0) := by
+  unfold periodLeftover periodLeft afterTransfer
+  omega
+
+/-- **Period leftover treats a bill paid by transfer identically to an expense**, including
+when carried into the next period. -/
+theorem periodLeft_transfer_matches_expense (limit spent : Int) (bill : Nat) :
+    periodLeft (limit - spent) bill = periodLeft (limit - (spent + (bill : Int))) 0
+      ∧ periodLeft (left limit spent 0) bill = left limit (spent + (bill : Int)) 0 := by
+  unfold periodLeft afterTransfer left
+  omega
+
 end CashFlux.Budgets

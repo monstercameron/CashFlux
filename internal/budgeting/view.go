@@ -223,16 +223,33 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 	commitBudget := b
 	commitBudget.CategoryIDs = ScopeOf(b, v.Covers).CategoryIDs
 	if !b.IsSaving() {
-		upcoming := in.Recurring
-		if !p.Now.IsZero() && !p.Now.Before(end) {
-			upcoming = nil // a period that is over has no bills left to pay
-		}
-		v.Committed, err = CommittedWithAccounts(commitBudget, upcoming, periodTxns, in.Accounts, st.Remaining, start, end, in.Rates)
-		if err == nil {
-			var afterTransfer money.Money
-			afterTransfer, err = st.Remaining.Sub(v.Committed.PaidByTransfer)
+		ended := !p.Now.IsZero() && !p.Now.Before(end)
+		if ended {
+			// An ended period has no bills still to come, only what was already paid by transfer.
+			var paid money.Money
+			paid, err = PaidByTransferWithAccounts(commitBudget, in.Recurring, periodTxns, in.Accounts, start, end, st.Remaining.Currency, in.Rates)
 			if err == nil {
-				v.FreeAfterCommitted, err = afterTransfer.Sub(v.Committed.Required)
+				var free money.Money
+				free, err = PeriodLeft(st.Remaining, paid)
+				if err == nil {
+					cur := st.Remaining.Currency
+					v.Committed = CommittedResult{
+						Required:       money.Zero(cur),
+						PaidByTransfer: paid,
+						Committed:      money.Zero(cur),
+						Free:           free,
+					}
+					v.FreeAfterCommitted = free
+				}
+			}
+		} else {
+			v.Committed, err = CommittedWithAccounts(commitBudget, in.Recurring, periodTxns, in.Accounts, st.Remaining, start, end, in.Rates)
+			if err == nil {
+				var afterTransfer money.Money
+				afterTransfer, err = PeriodLeft(st.Remaining, v.Committed.PaidByTransfer)
+				if err == nil {
+					v.FreeAfterCommitted, err = afterTransfer.Sub(v.Committed.Required)
+				}
 			}
 		}
 		if err != nil {
@@ -284,13 +301,13 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 		v.PaceOver = pace.OverBy
 	}
 	remainingForDaily := st.Remaining.Amount
-	if !b.IsSaving() && v.CommitmentError == nil && v.Committed.PaidByTransfer.IsPositive() {
-		afterTransfer, subErr := money.Sub(remainingForDaily, v.Committed.PaidByTransfer.Amount)
+	if !b.IsSaving() && v.CommitmentError == nil {
+		afterTransfer, subErr := PeriodLeft(st.Remaining, v.Committed.PaidByTransfer)
 		if subErr != nil {
 			v.issue("calculate remaining budget per day", subErr)
 			remainingForDaily = 0
 		} else {
-			remainingForDaily = afterTransfer
+			remainingForDaily = afterTransfer.Amount
 		}
 	}
 	if remainingForDaily > 0 {
@@ -384,15 +401,27 @@ func (v *ViewBudget) effectiveBudget(in ViewInput) domain.Budget {
 			previous.Limit, err = previous.Limit.Add(money.New(previous.PeriodBoost(start), previous.Limit.Currency))
 		}
 		var prev Status
+		var prevLeft money.Money
 		if err == nil {
 			prevTxns := in.periodTxns(start, end)
 			prev, err = evaluateWith(previous, NettedLedger(prevTxns), start, end, in.Rates, DefaultNearThreshold, func(id string) bool { return previous.TracksCategory(id) || v.Covers[id] })
+			if err == nil {
+				var paid money.Money
+				if !b.IsSaving() {
+					commitBudget := b
+					commitBudget.CategoryIDs = ScopeOf(b, v.Covers).CategoryIDs
+					paid, err = PaidByTransferWithAccounts(commitBudget, in.Recurring, prevTxns, in.Accounts, start, end, prev.Remaining.Currency, in.Rates)
+				}
+				if err == nil {
+					prevLeft, err = PeriodLeft(prev.Remaining, paid)
+				}
+			}
 		}
 		switch {
 		case err != nil:
 			v.issue("evaluate pooled rollover", err)
-		case prev.Remaining.Amount > 0:
-			amount, err := currency.ConvertBetween(prev.Remaining.Amount, prev.Remaining.Currency, in.Base, in.Rates)
+		case prevLeft.Amount > 0:
+			amount, err := currency.ConvertBetween(prevLeft.Amount, prevLeft.Currency, in.Base, in.Rates)
 			if err != nil {
 				v.issue("convert pooled rollover", err)
 			} else {

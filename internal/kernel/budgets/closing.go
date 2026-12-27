@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -65,12 +66,18 @@ func (s service) Closing(ctx context.Context, day time.Time, memberID string) (C
 			case v.Budget.IsSaving():
 			case !v.Valid:
 				unknown = append(unknown, p.unratedIn(v)...)
-			case v.Status.Remaining.IsNegative():
-				amount := v.Status.Remaining.Abs()
-				out.Over = append(out.Over, BudgetAmount{ID: v.Budget.ID, Name: v.Budget.Name, Amount: amount})
-				over = append(over, amount)
 			default:
-				left = append(left, v.Status.Remaining)
+				rem, err := budgeting.StatusLeft(v.Status)
+				if err != nil {
+					return Closing{}, err
+				}
+				if rem.IsNegative() {
+					amount := rem.Abs()
+					out.Over = append(out.Over, BudgetAmount{ID: v.Budget.ID, Name: v.Budget.Name, Amount: amount})
+					over = append(over, amount)
+				} else {
+					left = append(left, rem)
+				}
 			}
 		}
 		if out.OverTotal, err = p.sum(r, over); err != nil {
