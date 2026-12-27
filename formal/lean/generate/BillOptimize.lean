@@ -11,9 +11,11 @@ Go tests:
   - internal/kernel/recurring/move_window_model_test.go (TestMoveWindowAndLaterMatchTheProvedModel)
 -/
 import CashFlux.BillOptimize
+import CashFlux.Coming
 import CashFlux.Testing
 
 open CashFlux.Testing CashFlux.BillOptimize
+open CashFlux.Coming (CalDate Cadence Schedule)
 
 private def boolNum (b : Bool) : String := if b then "1" else "0"
 
@@ -83,23 +85,39 @@ private def optimizeVectors : List String :=
     row start inc horizon minKeep paydays items
   edges ++ rand
 
-/-- Kind 1: recurring move window bounds (offsets relative to a base date).
+/-- Kind 1: the days a payment can be put on, for real rhythms and dates.
 Format (7 cols):
-1, todayOff, prevOff, nextOff, wantHasWindow(0/1), wantFromOff, wantToOff -/
+1, cadence, nextDue, today, wantHasWindow(0/1), wantFrom, wantTo -/
 private def moveWindowVectors : List String :=
-  let row (today prev next : Int) : String :=
-    match moveWindow today prev next with
-    | none => s!"1\t{today}\t{prev}\t{next}\t0\t0\t0"
-    | some (fr, to) => s!"1\t{today}\t{prev}\t{next}\t1\t{fr}\t{to}"
-  [
-    row 17 (-6) 55,    -- normal monthly bill (Mar 18 today, prev Feb 25, next Apr 25 -> Mar 18..Apr 24)
-    row 20 5 12,       -- nextDue already passed (to < from -> none)
-    row 10 9 11,       -- single-day window (day 10 only)
-    row 10 9 10,       -- adjacent nextDue = today -> none
-    row 0 5 20,        -- prevDue after today -> from = prevDue + 1
-    row 58 28 89,      -- leap year Feb 28/29 -> Mar 31 window
-    row 0 (-31) 31     -- month-end 31st window
-  ]
+  let base : CalDate := ⟨2024, 1, 1⟩
+  let two (n : Nat) : String := if n < 10 then s!"0{n}" else toString n
+  let date (d : CalDate) : String := s!"{d.year}-{two d.month}-{two d.day}"
+  -- days since the first of March of the year 0, and back
+  let number (d : CalDate) : Int :=
+    let y := if d.month ≤ 2 then d.year - 1 else d.year
+    let m : Int := if d.month ≤ 2 then d.month + 9 else d.month - 3
+    365 * y + y / 4 - y / 100 + y / 400 + (153 * m + 2) / 5 + d.day
+  let dayOf (n : Int) : CalDate := CashFlux.Coming.addDaysNat base (n - number base).toNat
+  let row (c : Cadence × String) (next today : CalDate) : String :=
+    let r : Schedule := ⟨c.1, next, 0⟩
+    match moveWindow (number today) (number (r.dueBefore next)) (number (r.dueAfter next)) with
+    | none => s!"1\t{c.2}\t{date next}\t{date today}\t0\t-\t-"
+    | some (fr, to) => s!"1\t{c.2}\t{date next}\t{date today}\t1\t{date (dayOf fr)}\t{date (dayOf to)}"
+  let monthly := (Cadence.monthly, "monthly")
+  let cadences := [(Cadence.daily, "daily"), (.weekly, "weekly"), (.biweekly, "biweekly"), (.fourWeeks, "every-4-weeks"),
+    (.semimonthly, "semimonthly"), monthly, (.quarterly, "quarterly"), (.twiceAYear, "twice-a-year"), (.yearly, "yearly")]
+  [ row monthly ⟨2026, 3, 25⟩ ⟨2026, 3, 18⟩,                 -- not before today
+    row monthly ⟨2026, 5, 25⟩ ⟨2026, 3, 18⟩,                 -- the payment before it is still to come
+    row monthly ⟨2026, 3, 1⟩ ⟨2026, 3, 31⟩,                  -- only today is left
+    row monthly ⟨2026, 3, 1⟩ ⟨2026, 4, 1⟩,                   -- the next one is due already
+    row monthly ⟨2026, 3, 31⟩ ⟨2026, 3, 1⟩,                  -- between two short months
+    row monthly ⟨2028, 1, 31⟩ ⟨2028, 1, 2⟩,                  -- up to the leap day
+    row (.daily, "daily") ⟨2026, 3, 18⟩ ⟨2026, 3, 18⟩ ]
+    ++ (randoms 1634 40).map fun s =>
+      let step (k : Nat) : Nat := next (s + 41 * k) / 2 ^ 16
+      let today := CashFlux.Coming.addDaysNat ⟨2026, 1, 1⟩ (step 1 % 800)
+      let next := CashFlux.Coming.subDaysNat (CashFlux.Coming.addDaysNat today (step 2 % 60)) (step 3 % 40)
+      row (cadences.getD (step 4 % 9) monthly) next today
 
 /-- Kind 2: recurring lowWithout (moving a bill past an income day).
 Format (7 cols):

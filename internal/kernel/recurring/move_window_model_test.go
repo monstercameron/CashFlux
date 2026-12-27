@@ -41,52 +41,23 @@ func mwInt64(t *testing.T, s string) int64 {
 // against formal/lean/CashFlux/BillOptimize.lean via formal/lean/vectors/bill-optimize.tsv.
 func TestMoveWindowAndLaterMatchTheProvedModel(t *testing.T) {
 	rows := leanvectors.Lines(t, "bill-optimize.tsv")
-	baseDay := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
 	k1, k2 := 0, 0
 	for i, line := range rows {
 		f := strings.Split(line, "\t")
 		switch f[0] {
 		case "1":
 			k1++
-			today := baseDay.AddDate(0, 0, mwInt(t, f[1]))
-			prevOff, nextOff := mwInt(t, f[2]), mwInt(t, f[3])
-			wantHas := f[4] == "1"
-			wantFrom := baseDay.AddDate(0, 0, mwInt(t, f[5]))
-			wantTo := baseDay.AddDate(0, 0, mwInt(t, f[6]))
-			// Build a weekly/monthly item whose DueBefore/DueAfter match prev/next offsets using
-			// records.window directly on an item whose step spans [prevOff, nextOff] when exact,
-			// or verify directly through recurring.API.Item / Move for monthly rhythm!
-			if nextOff-prevOff == 61 || nextOff-prevOff == 62 {
-				// Monthly rhythm where NextDue is midpoint
-				mid := baseDay.AddDate(0, 0, (prevOff+nextOff)/2)
-				// Construct a monthly item matching DueBefore/DueAfter
-				item := domain.Recurring{ID: "bill", Label: "Bill", Amount: money.New(-5000, "USD"), Cadence: domain.CadenceMonthly, NextDue: mid}
-				if item.DueBefore(mid).Equal(baseDay.AddDate(0, 0, prevOff)) && item.DueAfter(mid).Equal(baseDay.AddDate(0, 0, nextOff)) {
-					b := records{Book: dues.Book{Today: today}}
-					got := b.window(item)
-					if wantHas {
-						if got == nil || !got.From.Equal(wantFrom) || !got.To.Equal(wantTo) {
-							t.Fatalf("row %d: window=%+v, want [%s, %s]", i+1, got, wantFrom.Format(time.DateOnly), wantTo.Format(time.DateOnly))
-						}
-					} else if got != nil {
-						t.Fatalf("row %d: window=%+v, want nil", i+1, got)
-					}
+			next, today := modelDate(t, f[2]), modelDate(t, f[3])
+			item := domain.Recurring{ID: "bill", Label: "Bill", Amount: money.New(-5000, "USD"), Cadence: domain.RecurringCadence(f[1]), NextDue: next}
+			got := records{Book: dues.Book{Today: today}}.window(item)
+			if f[4] == "0" {
+				if got != nil {
+					t.Errorf("row %d: %s, next on %s, today %s: window %+v, want none", i+1, f[1], f[2], f[3], got)
 				}
+				continue
 			}
-			// Always check exact boundary invariants for weekly/daily items matching any window via Move API
-			if prevOff == 9 && nextOff == 11 {
-				fix := kerneltest.New(t)
-				fix.Clock.Set(today.Add(12 * time.Hour))
-				kerneltest.Seed(t, fix, kernel.Recurring, domain.Recurring{
-					ID: "daily", Label: "Daily", Amount: money.New(-100, "USD"), Cadence: domain.CadenceDaily, NextDue: baseDay.AddDate(0, 0, 10),
-				})
-				detail, err := New(fix.Kernel).Item(t.Context(), "daily")
-				if err != nil {
-					t.Fatalf("row %d: Item: %v", i+1, err)
-				}
-				if detail.Movable == nil || !detail.Movable.From.Equal(wantFrom) || !detail.Movable.To.Equal(wantTo) {
-					t.Fatalf("row %d: Item.Movable=%+v, want [%s, %s]", i+1, detail.Movable, wantFrom.Format(time.DateOnly), wantTo.Format(time.DateOnly))
-				}
+			if got == nil || !got.From.Equal(modelDate(t, f[5])) || !got.To.Equal(modelDate(t, f[6])) || !got.Due.Equal(next) {
+				t.Errorf("row %d: %s, next on %s, today %s: window %+v, want %s to %s", i+1, f[1], f[2], f[3], got, f[5], f[6])
 			}
 		case "2":
 			k2++
@@ -157,7 +128,7 @@ func TestMoveWindowAndLaterMatchTheProvedModel(t *testing.T) {
 			}
 		}
 	}
-	if k1 < 5 || k2 < 5 {
+	if k1 < 40 || k2 < 5 {
 		t.Fatalf("too few rows checked: k1=%d k2=%d", k1, k2)
 	}
 }
