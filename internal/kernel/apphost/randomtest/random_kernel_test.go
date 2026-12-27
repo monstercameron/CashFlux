@@ -117,7 +117,7 @@ func envInt(key string, fallback int) int {
 }
 
 type failureReport struct {
-	category string // "refused", "viewer", "undo", "balances", "conservation", "pages", "save-load", "setup"
+	category string // "refused", "viewer", "undo", "balances", "conservation", "money-back", "pages", "save-load", "setup"
 	step     int
 	op       randomOp
 	detail   string
@@ -522,6 +522,11 @@ func execAndVerifyStep(
 	}
 	if err := checkMoneyConservation(balBefore, balAfter, out.expect, out.receipt, out.fromAcct, out.toAcct, out.explicitFee); err != nil {
 		return &failureReport{category: "conservation", step: stepIdx, op: op, detail: err.Error()}
+	}
+
+	// No payment is money back under a category for income (every step).
+	if err := checkMoneyBack(ctx, st.host.Kernel); err != nil {
+		return &failureReport{category: "money-back", step: stepIdx, op: op, detail: err.Error()}
 	}
 
 	// 6. Cross-page agreement check.

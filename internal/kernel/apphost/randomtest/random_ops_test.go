@@ -63,6 +63,8 @@ const (
 	opTxnAccept       opKind = "transactions.Accept"
 	opTxnSnooze       opKind = "transactions.Snooze"
 	opTxnSplit        opKind = "transactions.Split"
+	opTxnMoneyBack    opKind = "transactions.SetMoneyBack"
+	opTxnChange       opKind = "transactions.Change"
 	opTxnMakeTransfer opKind = "transactions.MakeTransfer"
 	opTxnEndTransfer  opKind = "transactions.EndTransfer"
 	opTxnSetLeftOut   opKind = "transactions.SetLeftOut"
@@ -171,12 +173,13 @@ const (
 )
 
 // allOpKinds enumerates every command op in the whole-kernel random suite so sweeps can report
-// exact acceptance vs refusal counts for all 97 commands.
+// exact acceptance vs refusal counts for all of them.
 var allOpKinds = []opKind{
 	opAccountAdd, opAccountEdit, opAccountSetBalance, opAccountSetArchived, opAccountRemove,
 	opAccountConfirm, opAccountTransfer, opAccountSetCleared, opAccountReconcile, opAccountAddGroup,
 	opTxnAdd, opTxnAddLine, opTxnEdit, opTxnRemove, opTxnCategorize, opTxnAccept, opTxnSnooze,
 	opTxnSplit, opTxnMakeTransfer, opTxnEndTransfer, opTxnSetLeftOut, opTxnLinkRefund, opTxnGroup,
+	opTxnMoneyBack, opTxnChange,
 	opCatAdd, opCatEdit, opCatMerge, opCatRemove,
 	opBudgetAdd, opBudgetEdit, opBudgetRaise, opBudgetRelease, opBudgetCover, opBudgetMethod, opBudgetRemove,
 	opGoalAdd, opGoalEdit, opGoalSetAside, opGoalTakeOut, opGoalProposalAll, opGoalPause, opGoalResume,
@@ -765,6 +768,24 @@ func (s *execState) execOp(ctx context.Context, op randomOp) execOutcome {
 			}
 			out.receipt, out.err = s.host.Transactions.SetLeftOut(ctx, refs[0], op.flag)
 
+		case opTxnMoneyBack:
+			out.expect = moneyNone
+			refs, err := s.host.Transactions.Refs(ctx, []string{op.id})
+			if err != nil || len(refs) == 0 {
+				out.err = cmp.Or(err, kernel.ErrNotFound)
+				return out.err
+			}
+			out.receipt, out.err = s.host.Transactions.SetMoneyBack(ctx, refs[0], op.flag)
+
+		case opTxnChange:
+			out.expect = moneyNone
+			refs, err := s.host.Transactions.Refs(ctx, []string{op.id, op.id3})
+			if err != nil || len(refs) == 0 {
+				out.err = cmp.Or(err, kernel.ErrNotFound)
+				return out.err
+			}
+			out.receipt, out.err = s.host.Transactions.Change(ctx, transactions.Change{Transactions: refs, CategoryID: &op.id2})
+
 		case opTxnLinkRefund:
 			out.expect = moneyNone
 			refs, err := s.host.Transactions.Refs(ctx, []string{op.id})
@@ -817,6 +838,9 @@ func (s *execState) execOp(ctx context.Context, op randomOp) execOutcome {
 				draft.Stamp = kernel.Stamp("stale-stamp")
 			}
 			draft.Name = op.name
+			if op.flag { // from spending to income, or back
+				draft.Kind = map[categories.Kind]categories.Kind{categories.Spending: categories.Income, categories.Income: categories.Spending}[draft.Kind]
+			}
 			out.receipt, out.err = s.host.Categories.Edit(ctx, draft)
 
 		case opCatMerge:
@@ -1443,10 +1467,11 @@ func (s *execState) execOp(ctx context.Context, op randomOp) execOutcome {
 
 		case opRuleFilePast:
 			out.expect = moneyNone
-			out.receipt, out.err = s.host.Rules.FilePast(ctx, rules.Past{
-				Since: rules.LastTwelveMonths,
-				How:   rules.Fill,
-			})
+			how := rules.Fill
+			if op.flag {
+				how = rules.Change
+			}
+			out.receipt, out.err = s.host.Rules.FilePast(ctx, rules.Past{Since: rules.LastTwelveMonths, How: how})
 
 		case opRuleRemove:
 			out.expect = moneyNone
@@ -1967,11 +1992,15 @@ func (s *execState) nextRandomOp(ctx context.Context, rng *rand.Rand) randomOp {
 
 	// --- TRANSACTIONS (24%) ---
 	case bucket < 40:
-		switch rng.IntN(11) {
+		switch rng.IntN(13) {
 		case 0, 1, 2: // Add transaction
 			if len(activeAccts) > 0 {
 				a := activeAccts[rng.IntN(len(activeAccts))]
 				comesIn := rng.IntN(4) == 0
+				if none := !comesIn && len(spendCats) == 0 || comesIn && len(incomeCats) == 0; none && rng.IntN(4) != 0 {
+					// A payment needs a category, so a household without one gets it first.
+					return randomOp{kind: opCatAdd, id: id("cat"), name: fmt.Sprintf("Cat %d", seq), flag: comesIn, asViewer: asViewer, invalid: invalid}
+				}
 				var catID string
 				if comesIn && len(incomeCats) > 0 {
 					catID = incomeCats[rng.IntN(len(incomeCats))].ID
@@ -2118,6 +2147,19 @@ func (s *execState) nextRandomOp(ctx context.Context, rng *rand.Rand) randomOp {
 				tx := w.txns[rng.IntN(len(w.txns))]
 				return randomOp{kind: opTxnRemove, id: tx.ID, asViewer: asViewer, stale: stale}
 			}
+		case 11: // Mark as money back, or take the mark off
+			came := slices.DeleteFunc(slices.Clone(nonXferTxns), func(t domain.Transaction) bool { return !t.Amount.IsPositive() })
+			if len(came) > 0 {
+				tx := came[rng.IntN(len(came))]
+				return randomOp{kind: opTxnMoneyBack, id: tx.ID, flag: !tx.MoneyBack, asViewer: asViewer}
+			}
+		case 12: // File two at once, under a category for spending or for income
+			if len(nonXferTxns) > 0 && len(w.categories) > 0 {
+				return randomOp{
+					kind: opTxnChange, id: nonXferTxns[rng.IntN(len(nonXferTxns))].ID, id3: nonXferTxns[rng.IntN(len(nonXferTxns))].ID,
+					id2: w.categories[rng.IntN(len(w.categories))].ID, asViewer: asViewer,
+				}
+			}
 		}
 
 	// --- CATEGORIES (5%) ---
@@ -2137,7 +2179,7 @@ func (s *execState) nextRandomOp(ctx context.Context, rng *rand.Rand) randomOp {
 		case 1:
 			if len(w.categories) > 0 {
 				c := w.categories[rng.IntN(len(w.categories))]
-				return randomOp{kind: opCatEdit, id: c.ID, name: fmt.Sprintf("CatRenamed %d", seq), asViewer: asViewer, stale: stale}
+				return randomOp{kind: opCatEdit, id: c.ID, name: fmt.Sprintf("CatRenamed %d", seq), flag: rng.IntN(2) == 0, asViewer: asViewer, stale: stale}
 			}
 		case 2:
 			if len(spendCats) >= 2 {
@@ -2489,16 +2531,17 @@ func (s *execState) nextRandomOp(ctx context.Context, rng *rand.Rand) randomOp {
 				return randomOp{kind: opEventRemove, id: ev.ID, asViewer: asViewer}
 			}
 		case 4:
-			if len(spendCats) > 0 {
-				c := spendCats[rng.IntN(len(spendCats))]
-				return randomOp{kind: opRuleAdd, id: id("rule"), id2: c.ID, name: "Coffee", asViewer: asViewer}
+			if len(w.categories) > 0 {
+				c := w.categories[rng.IntN(len(w.categories))]
+				payee := []string{"Coffee", "Salary", "Merchant"}[rng.IntN(3)]
+				return randomOp{kind: opRuleAdd, id: id("rule"), id2: c.ID, name: payee, asViewer: asViewer}
 			}
 		case 5:
 			if len(w.rules) > 0 && rng.IntN(3) == 0 {
 				rl := w.rules[rng.IntN(len(w.rules))]
 				return randomOp{kind: opRuleRemove, id: rl.ID, asViewer: asViewer}
 			}
-			return randomOp{kind: opRuleFilePast, asViewer: asViewer}
+			return randomOp{kind: opRuleFilePast, flag: rng.IntN(2) == 0, asViewer: asViewer}
 		case 6:
 			op := randomOp{kind: opWorkflowAdd, id: id("wf"), name: fmt.Sprintf("WF %d", seq), asViewer: asViewer}
 			if len(spendAccts) >= 2 && rng.IntN(2) == 0 {

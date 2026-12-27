@@ -683,6 +683,35 @@ func canonicalJSON(raw []byte) string {
 	return string(b)
 }
 
+// checkMoneyBack reports a payment that is money back and has a category for income, whole or in its split.
+func checkMoneyBack(ctx context.Context, k *kernel.Kernel) error {
+	_, err := kernel.Query(ctx, k, func(r kernel.Reader) (struct{}, error) {
+		list, err := kernel.List(r, kernel.Categories)
+		if err != nil {
+			return struct{}{}, err
+		}
+		income := map[string]bool{}
+		for _, c := range list {
+			income[c.ID] = c.Kind == domain.KindIncome
+		}
+		payments, err := kernel.List(r, kernel.Transactions)
+		if err != nil {
+			return struct{}{}, err
+		}
+		for _, t := range payments {
+			filed := []string{t.CategoryID}
+			for _, line := range t.Splits {
+				filed = append(filed, line.CategoryID)
+			}
+			if t.IsMoneyBack() && slices.ContainsFunc(filed, func(id string) bool { return income[id] }) {
+				return struct{}{}, fmt.Errorf("%s is money back under a category for income: %q", t.ID, filed)
+			}
+		}
+		return struct{}{}, nil
+	})
+	return err
+}
+
 // checkCrossPageAgreement verifies that every page that displays the same figure agrees with Home
 // and with each other, extending agree_test.go, agree_spendable_test.go, agree_debt_test.go, and
 // agree_needs_test.go across arbitrary live states.
@@ -890,6 +919,18 @@ func checkCrossPageAgreement(ctx context.Context, h *apphost.Host, today time.Ti
 						}
 					}
 				}
+			}
+		}
+
+		// Transactions says the same of this month as Reports.
+		month, err := h.Transactions.Page(ctx, transactions.View{Time: transactions.Time{Kind: transactions.ThisMonth}})
+		if err != nil {
+			return fmt.Errorf("cross-page: Transactions.Page this month: %w", err)
+		}
+		if !repPage.Empty {
+			spent := month.Answer.Spent.Amount.Amount - month.Answer.Back.Amount.Amount
+			if month.Answer.In.Amount.Amount != repPage.In.Amount.Amount || spent != repPage.Out.Amount.Amount {
+				return fmt.Errorf("cross-page: this month Transactions=(in %v, spent %d), Reports=(in %v, out %v)", month.Answer.In.Amount, spent, repPage.In.Amount, repPage.Out.Amount)
 			}
 		}
 
