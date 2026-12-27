@@ -924,9 +924,9 @@ func TestOpeningInsideActiveTabPanel(t *testing.T) {
 
 type gatedSecondaryAPI struct {
 	assistant.API
-	insightsGate chan struct{}
-	runsGate     chan struct{}
-	mu           sync.Mutex
+	insightsGate  chan struct{}
+	runsGate      chan struct{}
+	mu            sync.Mutex
 	insightsCalls int
 	runsCalls     int
 }

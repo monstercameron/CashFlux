@@ -242,8 +242,18 @@ func TestPlansOrderRunsOutSoonestFirst(t *testing.T) {
 	_, api := setup(t, account("chk", domain.TypeChecking, usd(100000)))
 	for _, d := range []PlanDraft{
 		draft("safe", func(d *PlanDraft) { d.Name = "A-Safe plan"; d.Amount = some(usd(500000)); d.Spends = false }),
-		draft("later", func(d *PlanDraft) { d.Name = "B-Runs out later"; d.Amount = some(usd(600000)); d.Monthly = some(usd(100000)); d.Spends = true }),
-		draft("soon", func(d *PlanDraft) { d.Name = "Z-Runs out soonest"; d.Amount = some(usd(200000)); d.Monthly = some(usd(150000)); d.Spends = true }),
+		draft("later", func(d *PlanDraft) {
+			d.Name = "B-Runs out later"
+			d.Amount = some(usd(600000))
+			d.Monthly = some(usd(100000))
+			d.Spends = true
+		}),
+		draft("soon", func(d *PlanDraft) {
+			d.Name = "Z-Runs out soonest"
+			d.Amount = some(usd(200000))
+			d.Monthly = some(usd(150000))
+			d.Spends = true
+		}),
 	} {
 		if _, err := api.AddPlan(t.Context(), d); err != nil {
 			t.Fatal(err)
