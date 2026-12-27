@@ -123,9 +123,20 @@ func (s *Sync) Resolve(ctx context.Context, conflictID string, how settings.Reso
 	var settled *settings.SyncSettled
 	switch how {
 	case settings.ResolveCombine:
+		now := s.o.Now()
+		shown, shownErr := combinePreviewOfStored(*stored, now)
 		renewed, renewErr := eng.RenewConflict(ctx)
 		if renewErr != nil {
 			return s.classifySyncError(renewErr)
+		}
+		current, curErr := combinePreviewOfStored(*renewed, now)
+		if shownErr != nil || curErr != nil || !sameCombinePreviewState(shown, current) {
+			// What Combine both would drop changed since the drawer was shown (including
+			// "keeps everything" changing to dropping something): keep the renewed conflict
+			// open without modifying data and tell the caller something changed.
+			s.afterSyncRun(eng)
+			s.notify(ctx, "sync.conflict")
+			return kernel.ErrConflict
 		}
 		localJSONForSummary = renewed.LocalJSON
 		serverJSONForSummary = renewed.ServerJSON

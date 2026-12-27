@@ -530,6 +530,11 @@ func (e *Engine) syncOnceLocked(ctx context.Context) error {
 		if e.cfg.PreserveConflict != nil && !e.resolvingClient && !existingConflict.RequiresReview && !isOffline && e.cipher.Ready() == nil {
 			return e.resolveClientConflictLocked(ctx, *existingConflict)
 		}
+		if !isOffline && e.cipher.Ready() == nil {
+			if renewed, renewErr := e.renewConflictLocked(ctx, existingConflict, true); renewErr == nil && renewed != nil {
+				existingConflict = renewed
+			}
+		}
 		message := "Your changes conflict with another device. Review copies to choose what to keep."
 		if existingConflict.RequiresReview {
 			message = "Another device keeps changing the server copy. Review the preserved copies and choose which device should win."
@@ -1940,6 +1945,10 @@ func (e *Engine) RenewConflict(ctx context.Context) (*StoredConflict, error) {
 	if conflict == nil {
 		return nil, ErrNoActiveConflict
 	}
+	return e.renewConflictLocked(ctx, conflict, true)
+}
+
+func (e *Engine) renewConflictLocked(ctx context.Context, conflict *StoredConflict, rotateID bool) (*StoredConflict, error) {
 	if store.Newer(conflict.ServerJSON) {
 		cursor, _ := e.state.LoadCursor(e.cfg.Scope)
 		return nil, e.recordNewerAppLocked(cursor)
@@ -2161,6 +2170,14 @@ func (e *Engine) RenewConflict(ctx context.Context) (*StoredConflict, error) {
 		counts = map[string]int{}
 	}
 	updated := *conflict
+	changed := conflict.ServerHeadSeq != serverHead ||
+		conflict.ServerHeadHash != serverHeadHash ||
+		!sameJSONCopy(conflict.LocalJSON, localJSON) ||
+		!sameJSONCopy(conflict.ServerJSON, serverJSON)
+	if changed && rotateID {
+		e.deviceCounter++
+		updated.Checkpoint.ID = e.nextID()
+	}
 	updated.Checkpoint.RecordCounts = counts
 	updated.LocalJSON = append(json.RawMessage(nil), localJSON...)
 	updated.ServerJSON = append(json.RawMessage(nil), serverJSON...)

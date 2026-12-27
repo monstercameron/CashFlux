@@ -5,11 +5,19 @@
 package settings_test
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
+
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	page "github.com/monstercameron/CashFlux/internal/webui/pages/settings"
+	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
 
 func TestConflictDrawerPreviewDropsExpandAndNewOnOtherDevice(t *testing.T) {
@@ -147,4 +155,43 @@ func TestM2CombineBlockedHidesCombineButtonAndExplainsWhy(t *testing.T) {
 	}
 	s.Find("button", "Keep the server's")
 	s.Find("button", "Keep this device's")
+}
+
+func TestM4ConflictDrawerUpdatesCalmlyOnRefresh(t *testing.T) {
+	today := time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC)
+	f := &fake{API: page.WholeExample()}
+	f.setStatus(&settings.SyncStatus{Today: today, State: settings.SyncConflict})
+	f.conflict = &settings.Conflict{
+		ID:           "c-1",
+		Differences:  []settings.Difference{{Record: "transaction", Name: "Rent"}},
+		CombineDrops: []settings.DroppedChange{{Kind: "paid", Name: "Rent"}},
+	}
+	window := observers.NewMocks()
+	window.SetMediaQuery(ds.BelowMD, false)
+	draw := page.Page(f)
+	app := webuitest.New(t)
+	s := app.Open(t, "/settings", "/settings?view=cloud", func(ctx context.Context, rc *router.Context) h.Node {
+		return draw(observers.WithMocks(ctx, window), rc)
+	}, page.Copy)
+
+	s.Find("button", "Choose").Click()
+	s.WaitFor("initial drop", has(s, "Paid bill: Rent"))
+
+	// Simulate a background sync renewing the open conflict with a second colliding change.
+	f.mu.Lock()
+	f.conflict = &settings.Conflict{
+		ID: "c-2",
+		Differences: []settings.Difference{
+			{Record: "transaction", Name: "Rent"},
+			{Record: "transaction", Name: "Electric"},
+		},
+		CombineDrops: []settings.DroppedChange{
+			{Kind: "paid", Name: "Rent"},
+			{Kind: "updated", Name: "Electric"},
+		},
+	}
+	f.mu.Unlock()
+	app.Tell(t.Context(), "sync.auto")
+	s.WaitFor("updated drop list", has(s, "Changed: Electric"))
+	s.Find("button", "Combine both")
 }

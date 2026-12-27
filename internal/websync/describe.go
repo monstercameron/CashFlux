@@ -391,6 +391,40 @@ func unauditedValueDrops(
 	return out
 }
 
+type combinePreviewState struct {
+	drops    []settings.DroppedChange
+	entryIDs []string
+	blocked  bool
+}
+
+func combinePreviewOfStored(stored syncengine.StoredConflict, now time.Time) (combinePreviewState, error) {
+	localDS, err := store.Import(stored.LocalJSON)
+	if err != nil {
+		return combinePreviewState{}, err
+	}
+	serverDS, err := store.Import(stored.ServerJSON)
+	if err != nil {
+		return combinePreviewState{}, err
+	}
+	preview := syncengine.PreviewCombineDatasetsAt(localDS, serverDS, stored.PendingChanges, stored.CollidingKeys, syncengine.PreferLocal, now)
+	if preview.Blocked {
+		return combinePreviewState{blocked: true}, nil
+	}
+	drops := describeDroppedEntries(preview.Dropped, serverDS, localDS)
+	drops = append(drops, unauditedValueDrops(stored.CollidingKeys, stored.PendingChanges, localDS, serverDS, preview.Dropped)...)
+	ids := make([]string, len(preview.Dropped))
+	for i, e := range preview.Dropped {
+		ids[i] = e.ID
+	}
+	return combinePreviewState{drops: drops, entryIDs: ids}, nil
+}
+
+func sameCombinePreviewState(a, b combinePreviewState) bool {
+	return a.blocked == b.blocked &&
+		slices.Equal(a.drops, b.drops) &&
+		slices.Equal(a.entryIDs, b.entryIDs)
+}
+
 func combineDropsPreview(stored syncengine.StoredConflict, localDS, serverDS store.Dataset, now time.Time) ([]settings.DroppedChange, bool) {
 	preview := syncengine.PreviewCombineDatasetsAt(localDS, serverDS, stored.PendingChanges, stored.CollidingKeys, syncengine.PreferLocal, now)
 	if preview.Blocked {

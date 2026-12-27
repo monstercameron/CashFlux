@@ -660,3 +660,130 @@ func TestM3DestructiveGuardEntersConflictAndRecovers(t *testing.T) {
 		})
 	})
 }
+
+// M4: While a conflict is open, syncing renews it with new remote changes; tapping Combine both
+// compares the renewed drop list against what was shown (including "keeps everything") and refuses
+// with kernel.ErrConflict if the list changed, saving the updated conflict without touching data.
+func TestM4ConflictRenewsWhileOpenAndRefusesWhenDropListChanges(t *testing.T) {
+	t.Run("open-conflict-renews-when-new-server-changes-arrive", func(t *testing.T) {
+		r2WithTimeout(t, 90*time.Second, func(ctx context.Context) {
+			devs := reviewCluster(t, ctx, "m4-open", seedReviewHouseholdWithSpare(t))
+			a, b := devs[0], devs[1]
+
+			a.editNote(ctx, "x00001", "a-1")
+			a.sync(ctx)
+			b.editNote(ctx, "x00001", "b-1")
+			b.editNote(ctx, "x00002", "b-2")
+			if st := b.sync(ctx); st != settings.SyncConflict {
+				t.Fatalf("expected conflict on B, got %s", st)
+			}
+			c1, err := b.syncer.Conflict(ctx)
+			b.must("conflict 1", err)
+			if len(c1.CombineDrops) != 1 {
+				t.Fatalf("expected 1 drop initially, got %+v", c1.CombineDrops)
+			}
+
+			// A makes a second colliding edit while B's conflict is open.
+			a.editNote(ctx, "x00002", "a-2")
+			a.sync(ctx)
+
+			// Syncing B while the conflict is open must renew the stored conflict.
+			if st := b.sync(ctx); st != settings.SyncConflict {
+				t.Fatalf("expected conflict on B after renewal sync, got %s", st)
+			}
+			c2, err := b.syncer.Conflict(ctx)
+			b.must("conflict 2", err)
+			if len(c2.CombineDrops) != 2 {
+				t.Fatalf("expected renewed conflict to show 2 drops, got %+v", c2.CombineDrops)
+			}
+			if c2.ID == c1.ID {
+				t.Fatalf("expected renewed conflict to get a fresh ID, still %q", c1.ID)
+			}
+			if err := b.syncer.Resolve(ctx, c1.ID, settings.ResolveCombine); err != kernel.ErrConflict {
+				t.Fatalf("Resolve with stale ID = %v, want kernel.ErrConflict", err)
+			}
+			if err := b.syncer.Resolve(ctx, c2.ID, settings.ResolveCombine); err != nil {
+				t.Fatalf("Resolve with renewed ID: %v", err)
+			}
+			reviewSettleAll(ctx, a, b)
+			assertReviewSame(t, a, b)
+		})
+	})
+
+	t.Run("combine-tap-without-prior-sync-refuses-when-drop-list-grew", func(t *testing.T) {
+		r2WithTimeout(t, 90*time.Second, func(ctx context.Context) {
+			devs := reviewCluster(t, ctx, "m4-tap", seedReviewHouseholdWithSpare(t))
+			a, b := devs[0], devs[1]
+
+			a.editNote(ctx, "x00001", "a-1")
+			a.sync(ctx)
+			b.editNote(ctx, "x00001", "b-1")
+			b.editNote(ctx, "x00002", "b-2")
+			if st := b.sync(ctx); st != settings.SyncConflict {
+				t.Fatalf("expected conflict on B, got %s", st)
+			}
+			c1, err := b.syncer.Conflict(ctx)
+			b.must("conflict 1", err)
+			if len(c1.CombineDrops) != 1 {
+				t.Fatalf("expected 1 drop initially, got %+v", c1.CombineDrops)
+			}
+
+			// A collides on x00002; user taps Combine both immediately with c1.ID.
+			a.editNote(ctx, "x00002", "a-2")
+			a.sync(ctx)
+
+			if err := b.syncer.Resolve(ctx, c1.ID, settings.ResolveCombine); err != kernel.ErrConflict {
+				t.Fatalf("expected kernel.ErrConflict when drop list changed before tap, got %v", err)
+			}
+			c2, err := b.syncer.Conflict(ctx)
+			b.must("conflict 2", err)
+			if c2.ID == "" || len(c2.CombineDrops) != 2 {
+				t.Fatalf("expected open renewed conflict with 2 drops after refusal, got %+v", c2)
+			}
+			if err := b.syncer.Resolve(ctx, c2.ID, settings.ResolveCombine); err != nil {
+				t.Fatalf("Resolve with updated list: %v", err)
+			}
+			reviewSettleAll(ctx, a, b)
+			assertReviewSame(t, a, b)
+		})
+	})
+
+	t.Run("combine-tap-refuses-when-keeps-everything-now-drops-something", func(t *testing.T) {
+		r2WithTimeout(t, 90*time.Second, func(ctx context.Context) {
+			devs := reviewCluster(t, ctx, "m4-keepall", seedReviewHouseholdWithSpare(t))
+			a, b := devs[0], devs[1]
+
+			// Identical edit on x00001 creates a conflict whose Combine preview says "keeps everything" (0 drops).
+			a.editNote(ctx, "x00001", "same-note")
+			a.sync(ctx)
+			b.editNote(ctx, "x00001", "same-note")
+			b.editNote(ctx, "x00002", "b-2")
+			if st := b.sync(ctx); st != settings.SyncConflict {
+				t.Fatalf("expected conflict on B, got %s", st)
+			}
+			c1, err := b.syncer.Conflict(ctx)
+			b.must("conflict 1", err)
+			if len(c1.CombineDrops) != 0 {
+				t.Fatalf("expected 0 drops ('keeps everything') initially, got %+v", c1.CombineDrops)
+			}
+
+			// A now collides on x00002 before B taps Combine both.
+			a.editNote(ctx, "x00002", "a-2")
+			a.sync(ctx)
+
+			if err := b.syncer.Resolve(ctx, c1.ID, settings.ResolveCombine); err != kernel.ErrConflict {
+				t.Fatalf("expected kernel.ErrConflict when 'keeps everything' changed to dropping x00002, got %v", err)
+			}
+			c2, err := b.syncer.Conflict(ctx)
+			b.must("conflict 2", err)
+			if len(c2.CombineDrops) != 1 {
+				t.Fatalf("expected 1 drop after refusal, got %+v", c2.CombineDrops)
+			}
+			if err := b.syncer.Resolve(ctx, c2.ID, settings.ResolveCombine); err != nil {
+				t.Fatalf("Resolve with updated list: %v", err)
+			}
+			reviewSettleAll(ctx, a, b)
+			assertReviewSame(t, a, b)
+		})
+	})
+}

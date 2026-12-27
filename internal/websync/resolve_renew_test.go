@@ -137,7 +137,18 @@ func TestCombineBothRenewsAfterLaterChangesAndReportsRemainingConflict(t *testin
 			if err != nil || c1.ID == "" {
 				t.Fatalf("Conflict: (%+v, %v)", c1, err)
 			}
-			// First try is overtaken by New on A on the server: Resolve must report ErrConflict, not nil.
+			// A pushes another change after B read c1 so B's ResolveHere is overtaken on the server.
+			if err := a.app.PutAccount(edgeAccount("na2", "Newer on A", 150)); err != nil {
+				t.Fatal(err)
+			}
+			a.keeper.Committed(ctx, kernel.Receipt{Command: "accounts.add"})
+			if err := a.keeper.Save(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err := a.syncer.SyncNow(ctx); err != nil {
+				t.Fatal(err)
+			}
+			// First try is overtaken by Newer on A on the server: Resolve must report ErrConflict, not nil.
 			err = b.syncer.Resolve(ctx, c1.ID, settings.ResolveHere)
 			if !errors.Is(err, kernel.ErrConflict) {
 				t.Fatalf("first Resolve(ResolveHere) while server moved ahead = %v, want kernel.ErrConflict", err)
