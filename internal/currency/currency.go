@@ -154,7 +154,14 @@ func Symbol(code string) string {
 	return normalize(code)
 }
 
-func normalize(code string) string { return strings.ToUpper(strings.TrimSpace(code)) }
+func normalize(code string) string {
+	if len(code) == 3 && code[0] >= 'A' && code[0] <= 'Z' && code[1] >= 'A' && code[1] <= 'Z' && code[2] >= 'A' && code[2] <= 'Z' {
+		return code
+	}
+	return strings.ToUpper(strings.TrimSpace(code))
+}
+
+var unitRate, _ = money.NewRate(1, 1)
 
 // Rates is a manually maintained exchange-rate table. Each entry is the value of
 // one major unit of that currency expressed in major units of Base (e.g. with
@@ -171,7 +178,7 @@ type Rates struct {
 func (r Rates) rateToBase(code string) (money.Rate, error) {
 	code = normalize(code)
 	if code == normalize(r.Base) {
-		return money.NewRate(1, 1)
+		return unitRate, nil
 	}
 	rate, ok := r.Rates[code]
 	if !ok {
@@ -208,18 +215,24 @@ func (r Rates) Convert(m money.Money, toCurrency string) (money.Money, error) {
 	if err != nil {
 		return money.Money{}, err
 	}
-	toRate, err := r.rateToBase(to)
-	if err != nil {
-		return money.Money{}, err
+	if to != normalize(r.Base) {
+		toRate, err := r.rateToBase(to)
+		if err != nil {
+			return money.Money{}, err
+		}
+		if rate, err = rate.Div(toRate); err != nil {
+			return money.Money{}, err
+		}
 	}
-	if rate, err = rate.Div(toRate); err != nil {
-		return money.Money{}, err
+	toWhole, fromWhole := r.TwoDecimals.Whole(to), r.TwoDecimals.Whole(m.Currency)
+	if toWhole != fromWhole {
+		units, err := money.NewRate(toWhole, fromWhole)
+		if err != nil {
+			return money.Money{}, err
+		}
+		rate = rate.Mul(units)
 	}
-	units, err := money.NewRate(r.TwoDecimals.Whole(to), r.TwoDecimals.Whole(m.Currency))
-	if err != nil {
-		return money.Money{}, err
-	}
-	amount, err := rate.Mul(units).Of(m.Amount, money.RoundHalfAwayFromZero)
+	amount, err := rate.Of(m.Amount, money.RoundHalfAwayFromZero)
 	if err != nil {
 		return money.Money{}, fmt.Errorf("currency: convert %s to %s: %w", m, to, err)
 	}
