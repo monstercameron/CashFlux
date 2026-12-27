@@ -4,6 +4,14 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: every page opens in under a second
+
+The last three slow pages are done. On GitHub, with a simulated phone and 3,000 transactions, Transactions opens in 0.95 s (it was 1.35 s), Studio in 0.76 s (1.2 s on the same kind of machine) and Assistant in 0.82 s. No page is above one second. Transactions draws only the rows near the window at first and the rest a moment later, when nobody waits; going back, printing and searching in the page find all rows, and nothing on screen moves. Studio works out its first board first.
+
+Making things faster is a good way to break them, so the old and the new code were compared on 2,000 random households for each of six areas. Studio differed in 36 answers: some tiles did not reach back far enough. Those are fixed and tested. The check that switches the language on every page found one more: Studio's first board lacked the names of categories until the rest was loaded.
+
+Transactions misses its own goal of 0.9 s by 51 ms. What is left is mostly drawing what is on the screen and looking for doubles in 3,000 transactions, and showing those notes later than the rest would make the page jump.
+
 ## 2026-12-27: a payment pays one due date
 
 A card is due on December 10, the $220 come on December 18. The app counted them for December and for January, because the days on which a payment is late for one date are also days on which it is early for the next. Bills, Cards, Loans, Debt, Coming, Planning and "Safe to spend" all went by that answer.
