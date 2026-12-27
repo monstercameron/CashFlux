@@ -68,3 +68,31 @@ func TestFocusRowMatchesOpenQueryWhenRowKeyIsComposite(t *testing.T) {
 		t.Fatalf("focused %q, want Paycheck (net)", id)
 	}
 }
+
+func TestFocusRowMatchesQueryOpenKey(t *testing.T) {
+	root := &h.ElRef{}
+	mux := router.New()
+	mux.Handle("/t", func(ctx context.Context, _ *router.Context) h.Node {
+		return h.Div(h.Ref(root), Rows(ctx, RowsOpts{
+			Label: kit.Lit("Accounts"),
+			Rows: rx.Const([]Row{
+				{ID: "acct-savings", Title: "Savings", Href: "?open=acct-savings"},
+				{ID: "acct-checking", Title: "Checking", Href: "?open=acct-checking"},
+			}),
+		}))
+	})
+	ui := app.New(mux, app.WithSetup(func(ctx context.Context) context.Context {
+		return Provide(ctx, &Runtime{Commits: rx.New(uint64(0))})
+	}))
+	env := testkit.New(t, testkit.WithApp(ui))
+	dom := env.HydrateSSR("/t")
+	env.Flush()
+	for _, key := range []string{"open=acct-checking", "view=all&open=acct-checking"} {
+		focusRow(root, key)
+		env.Flush()
+		id := dom.FocusedID()
+		if id == "" || dom.QueryAll("#" + id)[0].Text() != "Checking" {
+			t.Fatalf("focusRow(%q) focused %q, want Checking", key, id)
+		}
+	}
+}

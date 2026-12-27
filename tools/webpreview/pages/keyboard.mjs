@@ -308,6 +308,40 @@ const worker = async () => {
 };
 await Promise.all([1, 2].map(worker));
 console.log(said.join("\n"));
+
+// A drawer reached directly via ?open=<id> (as from another page) must return focus to that row on Escape (R7-specialist-6-4).
+if (!onlyArg || pages.includes("/accounts")) {
+  const page = await context.newPage();
+  const wrong = [];
+  try {
+    await visit(page, "/accounts");
+    const first = await page.evaluate(() => {
+      const row = document.querySelector('main [data-row]');
+      const title = row?.querySelector('[data-control="title"]');
+      return row && title ? { id: row.dataset.row, title: title.innerText.trim().slice(0, 50) } : null;
+    });
+    if (first) {
+      await visit(page, `/accounts?open=${encodeURIComponent(first.id)}`);
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(900);
+      const back = await page.evaluate(() => {
+        const e = document.activeElement;
+        return {
+          row: e?.closest("[data-row]")?.dataset.row ?? "",
+          says: e === document.body ? "nothing" : (e?.innerText || e?.id || "").trim().slice(0, 50),
+        };
+      });
+      if (back.row !== first.id) {
+        wrong.push(`after Escape on /accounts?open=${first.id}, focus landed on "${back.says}" (row "${back.row}"), want "${first.title}" (row "${first.id}")`);
+      }
+    }
+  } catch (e) { wrong.push(String(e).split("\n")[0]); }
+  failed += wrong.length;
+  console.log(`${wrong.length ? "FAIL" : "ok  "} /accounts?open=<id> returns focus to row on Escape`);
+  for (const msg of wrong) console.log(`       ${msg}`);
+  await page.close();
+}
+
 await context.close();
 await browser.close();
 process.exit(failed ? 1 : 0);

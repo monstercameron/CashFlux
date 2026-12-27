@@ -4,6 +4,7 @@ package design
 
 import (
 	"context"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -245,6 +246,11 @@ func focusRow(root *h.ElRef, key string) {
 	keys := []string{key}
 	if _, rest, ok := strings.Cut(key, " "); ok && rest != "" {
 		keys = append(keys, rest)
+	}
+	if q, err := url.ParseQuery(strings.TrimPrefix(key, "?")); err == nil {
+		if id := q.Get(OpenKey); id != "" {
+			keys = append(keys, id)
+		}
 	}
 	var partial *h.ElRef
 	for _, row := range root.FindAll("[data-row]") {
