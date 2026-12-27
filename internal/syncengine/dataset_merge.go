@@ -225,6 +225,7 @@ func DatasetToCheckpointSnapshot(rawJSON []byte) (conflictcheckpoint.Snapshot, m
 				"transfer_group":       tx.TransferGroupID,
 				"exclude_from_reports": fmt.Sprintf("%t", tx.ExcludeFromReports),
 				"reviewed":             fmt.Sprintf("%t", tx.Reviewed),
+				"money_back":           fmt.Sprintf("%t", tx.MoneyBack),
 			},
 		})
 	}

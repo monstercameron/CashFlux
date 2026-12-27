@@ -67,4 +67,30 @@ func TestCompareDatasetSnapshotsCoversOpeningBalanceEquivalentAndUnshown(t *test
 			t.Fatalf("got changes=%d equiv=%v unshown=%v, want 0/false/true", len(cmp.Changes), cmp.SnapshotsEquivalent, cmp.HasUnshownDifferences)
 		}
 	})
+
+	t.Run("transaction moneyBack difference is surfaced in record diff", func(t *testing.T) {
+		a := base
+		a.Transactions = []domain.Transaction{{
+			ID: "tx1", AccountID: "a1", Payee: "Refund", Amount: money.New(3500, "USD"), MoneyBack: false,
+		}}
+		b := base
+		b.Transactions = []domain.Transaction{{
+			ID: "tx1", AccountID: "a1", Payee: "Refund", Amount: money.New(3500, "USD"), MoneyBack: true,
+		}}
+		rawA, err := store.Export(a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rawB, err := store.Export(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmp, err := CompareDatasetSnapshots(rawA, rawB)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(cmp.Changes) != 1 || cmp.Changes[0].Entity != "transaction" || cmp.Changes[0].ID != "tx1" {
+			t.Fatalf("expected transaction moneyBack change to be reported, got %+v", cmp.Changes)
+		}
+	})
 }

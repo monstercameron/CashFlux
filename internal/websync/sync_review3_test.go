@@ -1053,3 +1053,102 @@ func TestS2IdenticalBillPostingAtDifferentTimesProducesNoConflict(t *testing.T) 
 		})
 	})
 }
+
+// #922: Transactions carry MoneyBack. Verify that sync propagates SetMoneyBack, surfaces a
+// MoneyBack-only difference in Conflict.Differences, merges it cleanly, and lets either device
+// undo the SetMoneyBack entry from Activity.
+func TestMoneyBackSyncConflictDiffAndUndo(t *testing.T) {
+	r2WithTimeout(t, 90*time.Second, func(ctx context.Context) {
+		devs := reviewCluster(t, ctx, "mb922", seedReviewHouseholdWithSpare(t))
+		a, b := devs[0], devs[1]
+
+		// Add an incoming $35 MoneyBack transaction on A (in spending category c1) and sync to B.
+		amt := money.New(3500, "USD")
+		_, err := a.host.Transactions.Add(ctx, transactions.Draft{
+			ID: "mb-tx", AccountID: "chk", CategoryID: "c1", Payee: "Store Refund",
+			Day: reviewDay(0), Amount: &amt, ComesIn: true, MoneyBack: true,
+		})
+		a.must("add incoming moneyBack tx", err)
+		reviewSettleAll(ctx, a, b)
+
+		detB, err := b.host.Transactions.Form(ctx, "mb-tx", transactions.Seed{})
+		b.must("form B initial", err)
+		if !detB.MoneyBack {
+			t.Fatal("B did not receive MoneyBack=true after initial sync")
+		}
+
+		// A turns MoneyBack off, syncs to B; B sees MoneyBack=false and can undo it from Activity.
+		refsA, err := a.host.Transactions.Refs(ctx, []string{"mb-tx"})
+		a.must("refs A", err)
+		recMB, err := a.host.Transactions.SetMoneyBack(ctx, refsA[0], false)
+		a.must("unset moneyBack on A", err)
+		reviewSettleAll(ctx, a, b)
+
+		detB, err = b.host.Transactions.Form(ctx, "mb-tx", transactions.Seed{})
+		b.must("form B", err)
+		if detB.MoneyBack {
+			t.Fatal("B did not receive MoneyBack=false after sync")
+		}
+		planB, err := b.host.Activity.Plan(ctx, recMB.EntryID)
+		b.must("plan undo B", err)
+		if _, err := b.host.Activity.Undo(ctx, recMB.EntryID, planB.Stamp); err != nil {
+			t.Fatalf("B Activity.Undo(SetMoneyBack) failed: %v", err)
+		}
+		reviewSettleAll(ctx, a, b)
+		detA, err := a.host.Transactions.Form(ctx, "mb-tx", transactions.Seed{})
+		a.must("form A after undo", err)
+		if !detA.MoneyBack {
+			t.Fatal("A did not restore MoneyBack=true after B undid SetMoneyBack(false) in Activity")
+		}
+
+		// Conflict where A turns MoneyBack off and B edits the note (leaving MoneyBack=true).
+		refsA, err = a.host.Transactions.Refs(ctx, []string{"mb-tx"})
+		a.must("refs A 2", err)
+		_, err = a.host.Transactions.SetMoneyBack(ctx, refsA[0], false)
+		a.must("unset moneyBack A", err)
+
+		b.editNote(ctx, "mb-tx", "kept-on-b")
+		recBEdit := b.rec.list[len(b.rec.list)-1]
+
+		a.sync(ctx)
+		if st := b.sync(ctx); st != settings.SyncConflict {
+			t.Fatalf("expected conflict on B for diverging MoneyBack, got %s", st)
+		}
+		c, err := b.syncer.Conflict(ctx)
+		b.must("conflict B", err)
+		foundDiff := false
+		for _, d := range c.Differences {
+			if d.Record == "transaction" && strings.Contains(d.Name, "Store Refund") {
+				foundDiff = true
+				break
+			}
+		}
+		if !foundDiff {
+			t.Fatalf("Conflict.Differences missing Store Refund for MoneyBack diff: %+v", c.Differences)
+		}
+		if err := b.syncer.Resolve(ctx, c.ID, settings.ResolveCombine); err != nil {
+			t.Fatalf("ResolveCombine: %v", err)
+		}
+		reviewSettleAll(ctx, a, b)
+		assertReviewSame(t, a, b)
+
+		// B won (MoneyBack=true, Note="kept-on-b"); A can undo B's edit cleanly via Activity.
+		detA, err = a.host.Transactions.Form(ctx, "mb-tx", transactions.Seed{})
+		a.must("form A merged", err)
+		if !detA.MoneyBack || detA.Note != "kept-on-b" {
+			t.Fatalf("after Combine both: MoneyBack=%v Note=%q, want true / kept-on-b", detA.MoneyBack, detA.Note)
+		}
+		planA, err := a.host.Activity.Plan(ctx, recBEdit.EntryID)
+		a.must("plan undo A", err)
+		if _, err := a.host.Activity.Undo(ctx, recBEdit.EntryID, planA.Stamp); err != nil {
+			t.Fatalf("A Activity.Undo(B's edit) failed: %v", err)
+		}
+		reviewSettleAll(ctx, a, b)
+		assertReviewSame(t, a, b)
+		detB, err = b.host.Transactions.Form(ctx, "mb-tx", transactions.Seed{})
+		b.must("form B after undo", err)
+		if !detB.MoneyBack || detB.Note != "" {
+			t.Fatalf("after undo on A: MoneyBack=%v Note=%q, want true / empty", detB.MoneyBack, detB.Note)
+		}
+	})
+}
