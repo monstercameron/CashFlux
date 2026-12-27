@@ -27,7 +27,7 @@ func (p picture) whole(r kernel.Reader, page Page) (*Whole, error) {
 		switch {
 		case v.Budget.IsSaving() || v.Budget.TrackingOnly:
 		case !v.Valid:
-			unknown = append(unknown, p.unratedIn(v)...)
+			unknown = append(unknown, p.figures.Unrated(v)...)
 		default:
 			plans = append(plans, budgeting.Status{Budget: v.Budget})
 			bills = append(bills, p.missingBills(p.views[i])...)

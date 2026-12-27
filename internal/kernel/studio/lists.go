@@ -13,7 +13,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dashboardview"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/figures"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
@@ -353,10 +352,7 @@ func (m *moment) budgetRows(who whose, limits List) ([]record, []string, error) 
 		}
 		view := budgeting.EvaluateViewBudget(budget, own)
 		if view.Error != nil {
-			lacks, err := m.lackingIn(budget.ID)
-			if err != nil {
-				return nil, nil, err
-			}
+			lacks := own.Unrated(view)
 			if len(lacks) == 0 {
 				return nil, nil, view.Error
 			}
@@ -376,26 +372,6 @@ func (m *moment) budgetRows(who whose, limits List) ([]record, []string, error) 
 	}
 	slices.SortStableFunc(rows, func(a, b record) int { return b.Used - a.Used })
 	return rows, union(missing), nil
-}
-
-// lackingIn returns the currencies without an exchange rate that a budget has to do with.
-func (m *moment) lackingIn(budgetID string) ([]string, error) {
-	all, err := m.figures(lookback.Month(m.today))
-	if err != nil {
-		return nil, err
-	}
-	var out []string
-	for _, base := range engineenv.BudgetVarBases(m.records.Data.Budgets) {
-		if base.Budget.ID != budgetID {
-			continue
-		}
-		for _, field := range []string{"spent", "limit"} {
-			if v, err := all.Value(base.Prefix + field); err == nil {
-				out = union(out, v.Missing)
-			}
-		}
-	}
-	return out, nil
 }
 
 func (m *moment) goalRows(who whose) ([]record, []string, error) {

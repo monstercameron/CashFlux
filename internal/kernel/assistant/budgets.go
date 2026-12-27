@@ -4,12 +4,10 @@ package assistant
 
 import (
 	"cmp"
-	"errors"
 	"slices"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -71,11 +69,11 @@ func (b *books) budgetsAt(day, moment time.Time) (measured, error) {
 			continue // It had not begun, so that it has no limit for these days.
 		}
 		if view.Error != nil {
-			code := b.unrated(view)
-			if code == "" {
+			codes := own.Unrated(view)
+			if len(codes) == 0 {
 				return out, view.Error
 			}
-			out.noRate[budget.ID] = code
+			out.noRate[budget.ID] = codes[0]
 			continue
 		}
 		status := view.Status.Stands()
@@ -84,25 +82,6 @@ func (b *books) budgetsAt(day, moment time.Time) (measured, error) {
 	}
 	budgeting.SortViewStatuses(out.statuses, nil)
 	return out, nil
-}
-
-// unrated returns the currency without an exchange rate that is in the way of a budget: its own, or that
-// of a payment it counts. It is empty when something else is wrong.
-func (b *books) unrated(view budgeting.ViewBudget) string {
-	if !errors.Is(view.Error, currency.ErrUnknownRate) && !errors.Is(view.Error, currency.ErrInvalidRate) {
-		return ""
-	}
-	if own := view.Budget.Limit.Currency; !b.Rates.Has(own) {
-		return own
-	}
-	covers := func(id string) bool { return view.Budget.TracksCategory(id) || view.Covers[id] }
-	for _, payment := range b.Transactions {
-		counts := covers(payment.CategoryID) || slices.ContainsFunc(payment.Splits, func(s domain.CategorySplit) bool { return covers(s.CategoryID) })
-		if counts && !b.Rates.Has(payment.Amount.Currency) {
-			return payment.Amount.Currency
-		}
-	}
-	return view.Budget.Limit.Currency
 }
 
 func (b *books) budgetName(budget domain.Budget) string {

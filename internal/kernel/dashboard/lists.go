@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
-	"github.com/monstercameron/CashFlux/internal/categorytree"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -70,6 +69,7 @@ func (f *facts) budgetStatuses(start, end time.Time) (statuses []budgeting.Statu
 			unavailable = append(unavailable, budgeting.EverydayID)
 		}
 	}
+	var noRate []string
 	for _, budget := range budgeting.OneByOne(f.budgets, f.method) {
 		own, begun := input, false
 		if own.Period, begun = input.Period.For(budget, monthAfter(end)); !begun {
@@ -80,7 +80,7 @@ func (f *facts) budgetStatuses(start, end time.Time) (statuses []budgeting.Statu
 			view.Status.Budget.Name = f.categoryName(budget.CategoryID)
 		}
 		if view.Error != nil {
-			unavailable = append(unavailable, view.Status.Budget.Name)
+			unavailable, noRate = append(unavailable, view.Status.Budget.Name), union(noRate, own.Unrated(view))
 			continue
 		}
 		status := view.Status.Stands()
@@ -88,6 +88,7 @@ func (f *facts) budgetStatuses(start, end time.Time) (statuses []budgeting.Statu
 	}
 	if isToday {
 		f.todayBudgets, f.todayUnavailable, f.todayBudgetsDone = slices.Clone(statuses), slices.Clone(unavailable), true
+		f.todayNoRate = noRate
 	}
 	return statuses, unavailable
 }
@@ -168,53 +169,14 @@ func overspent(status budgeting.Status) int {
 	return 0
 }
 
-// budgetsWithoutRate lists the currencies without an exchange rate that keep begun budgets from
-// being worked out, checking both budget limits and counted transactions.
+// budgetsWithoutRate lists the currencies without an exchange rate that keep the budgets of today from being
+// worked out.
 func (f *facts) budgetsWithoutRate() []string {
+	f.budgetStatuses(f.today, f.end)
 	if f.method == budgeting.MethodFlex {
 		return f.everydayNoRate
 	}
-	missing := map[string]bool{}
-	// Nearly always every currency has a rate, and then no budget has to go through the transactions.
-	var unrated []*domain.Transaction
-	rated := map[string]bool{"": true}
-	for i := range f.everything {
-		code := f.everything[i].Amount.Currency
-		has, asked := rated[code]
-		if !asked {
-			has = f.rates.Has(code)
-			rated[code] = has
-		}
-		if !has {
-			unrated = append(unrated, &f.everything[i])
-		}
-	}
-	period := budgeting.ResolveViewPeriod(f.today, f.end, f.now, f.prefs.WeekStartWeekday(), f.prefs.PayAnchor())
-	after := monthAfter(f.end)
-	for _, budget := range f.budgets {
-		own, begun := period.For(budget, after)
-		if !begun {
-			continue
-		}
-		if code := budget.Limit.Currency; code != "" && !f.rates.Has(code) {
-			missing[code] = true
-		}
-		if len(unrated) == 0 {
-			continue
-		}
-		covers := categorytree.DescendantsOfAll(f.categories, budget.TrackedCategoryIDs())
-		start, end := budgeting.PeriodRangeAnchored(budget.Period, own.Anchor, own.WeekStart, own.PayCycleAnchor)
-		for _, txn := range unrated {
-			if txn.Date.Before(start) || !txn.Date.Before(end) {
-				continue
-			}
-			if !budget.TracksCategory(txn.CategoryID) && !covers[txn.CategoryID] {
-				continue
-			}
-			missing[txn.Amount.Currency] = true
-		}
-	}
-	return slices.Sorted(maps.Keys(missing))
+	return f.todayNoRate
 }
 
 // recent returns the latest transactions up to today, newest first.

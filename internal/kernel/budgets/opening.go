@@ -211,7 +211,7 @@ func (p picture) openPast(r kernel.Reader, page *Page, unknown []string) error {
 		hasLast := false
 		for ; !v.End.After(p.to); v = p.after(v) {
 			if !v.Valid {
-				unknown = append(unknown, p.unratedIn(v)...)
+				unknown = append(unknown, p.figures.Unrated(v)...)
 				hasLast = false
 				break
 			}
@@ -335,7 +335,7 @@ func (p picture) allowed(v budgeting.ViewBudget) (amounts []money.Money, missing
 	free := v.FreeAfterCommitted
 	for {
 		if !v.Valid {
-			return amounts, append(missing, p.unratedIn(v)...), nil
+			return amounts, append(missing, p.figures.Unrated(v)...), nil
 		}
 		part, err := p.shareInView(free, v.Start, v.End)
 		if err != nil {

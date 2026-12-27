@@ -250,6 +250,7 @@ func TestChangesNameWhatIsBehindThem(t *testing.T) {
 	})
 }
 
+// eachWithoutRate asks for every budget on its own which of its payments of today's period have no rate.
 func eachWithoutRate(f *facts) []string {
 	missing := map[string]bool{}
 	period := budgeting.ResolveViewPeriod(f.today, f.end, f.now, f.prefs.WeekStartWeekday(), f.prefs.PayAnchor())
@@ -262,9 +263,9 @@ func eachWithoutRate(f *facts) []string {
 			missing[budget.Limit.Currency] = true
 		}
 		covers := categorytree.DescendantsOfAll(f.categories, budget.TrackedCategoryIDs())
-		start, end := budgeting.PeriodRangeAnchored(budget.Period, own.Anchor, own.WeekStart, own.PayCycleAnchor)
-		for _, txn := range f.everything {
-			if !txn.Date.Before(start) && txn.Date.Before(end) && (budget.TracksCategory(txn.CategoryID) || covers[txn.CategoryID]) && !f.rates.Has(txn.Amount.Currency) {
+		start, _ := budgeting.PeriodRangeAnchored(budget.Period, own.Anchor, own.WeekStart, own.PayCycleAnchor)
+		for _, txn := range budgeting.Contributing(budget, budgeting.WithAccountOwners(f.everything, f.household), start, f.tomorrow(), func(id string) bool { return covers[id] }) {
+			if !f.rates.Has(txn.Amount.Currency) {
 				missing[txn.Amount.Currency] = true
 			}
 		}

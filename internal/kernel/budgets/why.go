@@ -369,12 +369,13 @@ func (c calendar) year(year int, budgets []domain.Budget, figures budgeting.View
 		}
 		return Month{Planned: cell.Plan, Spent: cell.Actual, Expected: money.New(expected, c.base), Over: cell.Over, By: by}
 	}
+	first := time.Date(year, time.January, 1, 0, 0, 0, 0, time.UTC)
 	for i, row := range grid.Rows {
 		line := YearLine{ID: row.BudgetID, Name: row.Name, Saving: row.Saving, Planned: row.PlanTotal, Spent: row.ActualTotal}
 		if row.Error != nil {
 			line = YearLine{ID: row.BudgetID, Name: row.Name, Saving: row.Saving}
 			covers := budgeting.ViewBudget{Budget: budgets[i], Covers: built.Covers[row.BudgetID]}
-			line.Missing = picture{calendar: c, figures: figures}.unratedIn(covers)
+			line.Missing = figures.UnratedBetween(covers, first, budgeting.CountedUntil(first, first.AddDate(1, 0, 0), dateutil.WallClockUTC(c.now)))
 			out.LeftOut = append(out.LeftOut, row.Name)
 			out.Budgets = append(out.Budgets, line)
 			continue

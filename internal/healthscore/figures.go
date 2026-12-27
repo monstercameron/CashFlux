@@ -329,7 +329,9 @@ func (g *gauge) measureBudgetsWith(records Records, closed bool, periodCache map
 		case !budget.EffectiveFrom.IsZero() && kept.Start.Before(budget.EffectiveFrom):
 			return
 		case kept.Error != nil && isRate(kept.Error):
-			g.unrated(kept.Budget, view.Transactions, missing)
+			for _, code := range in.Unrated(kept) {
+				missing[code] = true
+			}
 			return
 		case kept.Error != nil:
 			out.fail(kept.Error)
@@ -399,19 +401,6 @@ func (g *gauge) measureEveryday(view budgeting.ViewInput, missing map[string]boo
 		g.Over = append(g.Over, Amount{ID: budgeting.EverydayID, Amount: by, Known: true})
 	case len(everyday.NoRate) == 0:
 		g.Limited, g.Held = g.Limited+1, g.Held+1
-	}
-}
-
-// unrated names what a budget cannot be compared for: its own currency, or those it was spent in.
-func (g *gauge) unrated(budget domain.Budget, transactions []domain.Transaction, missing map[string]bool) {
-	if !g.rates.Has(budget.Limit.Currency) {
-		missing[budget.Limit.Currency] = true
-		return
-	}
-	for i := range transactions {
-		if code := transactions[i].Amount.Currency; !g.rates.Has(code) {
-			missing[code] = true
-		}
 	}
 }
 

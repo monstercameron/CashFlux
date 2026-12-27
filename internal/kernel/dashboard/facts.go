@@ -75,6 +75,8 @@ type facts struct {
 	todayBudgetsDone bool
 	todayBudgets     []budgeting.Status
 	todayUnavailable []string
+	// todayNoRate names the currencies that keep budgets of today without figures.
+	todayNoRate []string
 	// everyday is what the flex method allows, and everydayNoRate names the currencies without a rate in what
 	// was spent of it by today.
 	everyday       budgeting.FlexPlan

@@ -306,7 +306,7 @@ func (p picture) figuresOf(v budgeting.ViewBudget) Line {
 		State:     Unavailable, JustStarted: v.Early, Covered: v.Covered, CarryStartAssumed: v.Rollover.StartAssumed,
 	}
 	if !v.Valid {
-		line.Missing = p.unratedIn(v)
+		line.Missing = p.figures.Unrated(v)
 		return line
 	}
 	none := money.Zero(st.Limit.Currency)
@@ -362,23 +362,6 @@ func (p picture) addUnratedBills(line *Line, v budgeting.ViewBudget) {
 		codes = append(codes, bill.Amount.Currency)
 	}
 	line.BillsDue.Missing = p.missing(codes)
-}
-
-// unratedIn lists the currencies without a rate among a budget's amount and what it counts.
-func (p picture) unratedIn(v budgeting.ViewBudget) []string {
-	codes := []string{v.Budget.Limit.Currency}
-	for _, t := range *p.figures.Ledger {
-		if counts(v, t) {
-			codes = append(codes, t.Amount.Currency)
-		}
-	}
-	if v.Error != nil {
-		codes = append(codes, noRateIn(v.Error)...)
-	}
-	for _, issue := range v.Issues {
-		codes = append(codes, noRateIn(issue.Err)...)
-	}
-	return p.missing(codes)
 }
 
 // noRateIn names the currency of a transfer that paid a bill and cannot be converted.

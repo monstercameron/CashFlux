@@ -132,7 +132,7 @@ func (p picture) closeBudget(v budgeting.ViewBudget, month, next time.Time) (bud
 	}
 	for ; !cur.End.After(next); cur = p.after(cur) {
 		if !cur.Valid {
-			unknown = append(unknown, p.unratedIn(cur)...)
+			unknown = append(unknown, p.figures.Unrated(cur)...)
 			hasLast = false
 			break
 		}

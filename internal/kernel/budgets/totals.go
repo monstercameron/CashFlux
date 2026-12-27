@@ -250,13 +250,13 @@ func (p picture) savings(r kernel.Reader, page *Page) error {
 	for _, v := range p.views {
 		carried = append(carried, money.New(v.PooledRollover, p.base))
 		if hasPooledRolloverRateIssue(v.Issues) {
-			carriedMissing = append(carriedMissing, p.unratedIn(v)...)
+			carriedMissing = append(carriedMissing, p.own(v.Budget).UnratedLeftover(v)...)
 		}
 		if !v.Budget.IsSaving() {
 			continue
 		}
 		if !v.Valid {
-			savedMissing = append(savedMissing, p.unratedIn(v)...)
+			savedMissing = append(savedMissing, p.figures.Unrated(v)...)
 			continue
 		}
 		if !v.Budget.TrackingOnly && v.Status.Base.Currency != "" {
