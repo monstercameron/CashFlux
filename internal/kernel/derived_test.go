@@ -5,6 +5,7 @@ package kernel_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -25,6 +26,7 @@ type sameVersionStore struct {
 	ver     kernel.Version
 	tables  map[string]map[string]json.RawMessage
 	pinNext bool
+	failErr error
 }
 
 func newSameVersionStore() *sameVersionStore {
@@ -65,6 +67,11 @@ func (s *sameVersionStore) Commit(_ context.Context, base kernel.Version, change
 	defer s.mu.Unlock()
 	if base != s.ver {
 		return 0, kernel.ErrStale
+	}
+	if s.failErr != nil {
+		err := s.failErr
+		s.failErr = nil
+		return 0, err
 	}
 	for _, ch := range changes {
 		if s.tables[ch.Table] == nil {
@@ -478,6 +485,57 @@ func TestDerivedCachePromise(t *testing.T) {
 		}
 		if got := readFlag(true); got != "hidden" {
 			t.Fatalf("after turning hide-amounts on via key: got %q, want hidden", got)
+		}
+	})
+
+	// Mirrors SaveFail + CheckDerivedSave in formal/kernel/KernelCommit.tla: a failed
+	// storage.Commit never writes uncommitted staged values into kernel.Cached or drops
+	// the honest cached answer.
+	t.Run("failed save leaves kept answer honest", func(t *testing.T) {
+		store := newSameVersionStore()
+		actor := &kerneltest.Identity{}
+		actor.Become(domain.RoleOwner)
+		clock := &kerneltest.Clock{}
+		k, err := kernel.New(kernel.Config{Storage: store, Clock: clock, Identity: actor})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := k.Do(ctx, kernel.Command{Name: "seed", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+			return kernel.Put(tx, kernel.Tasks, domain.Task{ID: "t1", Title: "committed"})
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		read := func() string {
+			t.Helper()
+			got, err := kernel.Query(ctx, k, func(r kernel.Reader) (string, error) {
+				return kernel.Cached(r, "promise.savefail", "k", []string{kernel.Tasks.Table()}, nil, func() (string, error) {
+					list, err := kernel.List(r, kernel.Tasks)
+					if err != nil || len(list) == 0 {
+						return "empty", err
+					}
+					return list[0].Title, nil
+				})
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return got
+		}
+		if got := read(); got != "committed" {
+			t.Fatalf("before failed save: got %q, want committed", got)
+		}
+		diskErr := errors.New("disk full")
+		store.mu.Lock()
+		store.failErr = diskErr
+		store.mu.Unlock()
+		_, err = k.Do(ctx, kernel.Command{Name: "test.fail", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+			return kernel.Put(tx, kernel.Tasks, domain.Task{ID: "t1", Title: "uncommitted"})
+		}})
+		if !errors.Is(err, diskErr) {
+			t.Fatalf("expected disk error, got %v", err)
+		}
+		if got := read(); got != "committed" {
+			t.Fatalf("after failed save: got %q, want committed", got)
 		}
 	})
 }
