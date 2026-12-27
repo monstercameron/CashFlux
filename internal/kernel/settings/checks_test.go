@@ -65,12 +65,13 @@ func TestChecksNameWhatIsWrong(t *testing.T) {
 	f, api, _ := household(t)
 	f.Broken("the checks are about such records", integrity.CheckOrphanAccount, integrity.CheckTransferOrphan)
 	usd := func(minor int64) money.Money { return money.New(minor, "USD") }
+	earlier := day(time.January, 12)
 	kerneltest.Seed(t, f, kernel.Transactions,
-		domain.Transaction{ID: "t1", AccountID: "dollars", Date: today, Payee: " Corner shop ", CategoryID: "old", Amount: usd(-500), MemberID: "sam"},
+		domain.Transaction{ID: "t1", AccountID: "dollars", Date: earlier, Payee: " Corner shop ", CategoryID: "old", Amount: usd(-500), MemberID: "sam"},
 		domain.Transaction{ID: "t2", AccountID: "dollars", Date: today, Desc: "Bakery", CategoryID: "old", Amount: usd(-300), MemberIDs: []string{"sam", "kim"}},
 		domain.Transaction{ID: "t3", AccountID: "closed", Date: today, Desc: "Cinema", Amount: usd(-900), MemberID: domain.GroupOwnerID,
 			Splits: []domain.CategorySplit{{CategoryID: "food", Amount: usd(-400)}, {CategoryID: "old", Amount: usd(-500)}}},
-		domain.Transaction{ID: "t4", AccountID: "dollars", TransferAccountID: "euros", Date: today, Desc: "To savings", Amount: usd(-2500)})
+		domain.Transaction{ID: "t4", AccountID: "dollars", TransferAccountID: "euros", Date: earlier, Desc: "To savings", Amount: usd(-2500)})
 	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{
 		ID: "nameless", Name: " ", Currency: "USD", Class: domain.ClassAsset, Type: domain.TypeCash, OwnerID: "kim", OpeningBalance: usd(0),
 	})
@@ -93,14 +94,14 @@ func TestChecksNameWhatIsWrong(t *testing.T) {
 		count      int
 		href       string
 	}{
-		{settings.FindingNoCategory, "old", "Corner shop", 3, "/transactions"},
-		{settings.FindingNoMember, "kim", "Bakery", 2, "/transactions"},
-		{settings.FindingNoAccount, "closed", "Cinema", 1, "/transactions"},
-		{settings.FindingHalf, "t4", "To savings", 1, "/transactions"},
-		{settings.FindingEmptyBudget, "empty", "Hobbies", 1, "/budgets"},
-		{settings.FindingUnnamed, "nameless", "", 1, "/accounts"},
-		{settings.FindingUnnamed, "goal", "", 1, "/goals"},
-		{settings.FindingUnnamed, "blank", "", 1, "/categories"},
+		{settings.FindingNoCategory, "old", "Corner shop", 3, "/transactions?month=2026-01&open=t1"},
+		{settings.FindingNoMember, "kim", "Bakery", 2, "/transactions?month=2026-03&open=t2"},
+		{settings.FindingNoAccount, "closed", "Cinema", 1, "/transactions?month=2026-03&open=t3"},
+		{settings.FindingHalf, "t4", "To savings", 1, "/transactions?month=2026-01&open=t4"},
+		{settings.FindingEmptyBudget, "empty", "Hobbies", 1, "/budgets?open=empty"},
+		{settings.FindingUnnamed, "nameless", "", 1, "/accounts?open=nameless"},
+		{settings.FindingUnnamed, "goal", "", 1, "/goals?open=goal"},
+		{settings.FindingUnnamed, "blank", "", 1, "/categories?open=blank"},
 	} {
 		id := string(finding.kind) + ":" + finding.what
 		want[id] = settings.Finding{ID: id, Kind: finding.kind, Name: finding.name, Count: finding.count, Href: finding.href}
@@ -156,8 +157,8 @@ func TestChecksFindDueDatesPaidTwice(t *testing.T) {
 	}
 	delete(got, missingFile.ID)
 	want := map[string]settings.Finding{
-		"paidTwice:gym":  {ID: "paidTwice:gym", Kind: settings.FindingPaidTwice, Name: "Gym", Count: 2, Href: "/recurring"},
-		"paidTwice:rent": {ID: "paidTwice:rent", Kind: settings.FindingPaidTwice, Name: "Rent", Count: 1, Href: "/recurring"},
+		"paidTwice:gym":  {ID: "paidTwice:gym", Kind: settings.FindingPaidTwice, Name: "Gym", Count: 2, Href: "/recurring?open=gym"},
+		"paidTwice:rent": {ID: "paidTwice:rent", Kind: settings.FindingPaidTwice, Name: "Rent", Count: 1, Href: "/recurring?open=rent"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("checks: %+v, want %+v", got, want)

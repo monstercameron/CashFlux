@@ -111,6 +111,7 @@ var fileCopy = i18n.Catalog{
 		"web.settings.check.noMember":    {One: "{count} record of somebody who is gone", Other: "{count} records of somebody who is gone"},
 		"web.settings.check.unnamed":     {One: "A record without a name", Other: "{count} records without a name"},
 		"web.settings.check.emptyBudget": {One: "A budget without a category", Other: "{count} budgets without a category"},
+		"web.settings.check.paidTwice":   {One: "A due date paid more than once", Other: "{count} due dates paid more than once"},
 	},
 }
 

@@ -885,3 +885,40 @@ func TestOpeningPendingWhileLoading(t *testing.T) {
 		return len(s.QueryAll(`[data-pending="true"]`)) == 0 && len(s.QueryAll("[data-answer]")) == 1
 	})
 }
+
+type checksAPI struct {
+	settings.API
+	findings []settings.Finding
+}
+
+func (c checksAPI) Checks(context.Context) ([]settings.Finding, error) { return c.findings, nil }
+
+func TestChecksRenderEveryFindingKind(t *testing.T) {
+	all := []settings.Finding{
+		{ID: "noAccount:a", Kind: settings.FindingNoAccount, Name: "Cinema", Count: 1, Href: "/transactions?month=2026-03&open=t3"},
+		{ID: "noCategory:c", Kind: settings.FindingNoCategory, Name: "Corner shop", Count: 3, Href: "/transactions?month=2026-03&open=t1"},
+		{ID: "half:t4", Kind: settings.FindingHalf, Name: "To savings", Count: 1, Href: "/transactions?month=2026-03&open=t4"},
+		{ID: "noFile:f1", Kind: settings.FindingNoFile, Name: "Lease", Count: 1, Href: "/artifacts"},
+		{ID: "noMember:m1", Kind: settings.FindingNoMember, Name: "Bakery", Count: 2, Href: "/transactions?month=2026-03&open=t2"},
+		{ID: "unnamed:g1", Kind: settings.FindingUnnamed, Name: "", Count: 1, Href: "/goals?open=g1"},
+		{ID: "emptyBudget:b1", Kind: settings.FindingEmptyBudget, Name: "Hobbies", Count: 1, Href: "/budgets?open=b1"},
+		{ID: "paidTwice:rent", Kind: settings.FindingPaidTwice, Name: "Rent", Count: 1, Href: "/recurring?open=rent"},
+		{ID: "paidTwice:gym", Kind: settings.FindingPaidTwice, Name: "Gym", Count: 2, Href: "/recurring?open=gym"},
+	}
+	s := webuitest.New(t).Open(t, "/settings", "/settings?view=data&open=check", page.Page(checksAPI{API: page.WholeExample(), findings: all}), page.Copy)
+	s.WaitFor("findings loaded", has(s, "Gym"))
+	text := s.Text()
+	if strings.Contains(text, "web.settings.check.") {
+		t.Fatalf("raw copy key rendered in Check the records drawer:\n%s", text)
+	}
+	for _, want := range []string{"A due date paid more than once", "2 due dates paid more than once"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q in drawer:\n%s", want, text)
+		}
+	}
+	for _, want := range all {
+		if len(s.QueryAll(`a[href="`+want.Href+`"]`)) == 0 {
+			t.Errorf("missing link to %s for %s", want.Href, want.ID)
+		}
+	}
+}

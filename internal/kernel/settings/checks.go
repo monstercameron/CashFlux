@@ -5,6 +5,7 @@ package settings
 import (
 	"cmp"
 	"context"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -107,64 +108,95 @@ func check(r kernel.Reader, today time.Time) ([]Finding, error) {
 	account, category, member := ids(books.Accounts, func(v domain.Account) string { return v.ID }),
 		ids(categories, func(v domain.Category) string { return v.ID }), ids(members, func(v domain.Member) string { return v.ID })
 	found := findings{all: make(map[string]*Finding)}
-	for _, t := range books.Transactions {
-		name := cmp.Or(strings.TrimSpace(t.Payee), t.Desc)
-		if !account[t.AccountID] {
-			found.add(FindingNoAccount, t.AccountID, name, "/transactions")
-		}
-		if t.CategoryID != "" && !category[t.CategoryID] {
-			found.add(FindingNoCategory, t.CategoryID, name, "/transactions")
-		}
-		if len(t.Splits) > 0 {
-			for _, id := range categoriesOf(t) {
-				if id != t.CategoryID && !category[id] {
-					found.add(FindingNoCategory, id, name, "/transactions")
-				}
-			}
-		}
-		if len(t.MemberIDs) == 0 {
-			if belongs(t.MemberID) && !member[t.MemberID] {
-				found.add(FindingNoMember, t.MemberID, name, "/transactions")
-			}
-		} else {
-			for _, id := range slices.Compact(slices.Sorted(slices.Values(append([]string{t.MemberID}, t.MemberIDs...)))) {
-				if belongs(id) && !member[id] {
-					found.add(FindingNoMember, id, name, "/transactions")
-				}
-			}
-		}
-	}
+	txnByID := checkTransactions(&found, books.Transactions, account, category, member)
 	for _, each := range integrity.Run(books) {
 		switch each.Check {
 		case integrity.CheckTransferOrphan:
-			found.add(FindingHalf, each.EntityID, each.Name, "/transactions")
+			href := recordHref("/transactions", each.EntityID)
+			if t, ok := txnByID[each.EntityID]; ok {
+				href = txnHref(t)
+			}
+			found.add(FindingHalf, each.EntityID, each.Name, href)
 		case integrity.CheckPaidTwice:
-			found.add(FindingPaidTwice, occurrenceItem(each.EntityID), each.Name, "/recurring")
+			itemID := occurrenceItem(each.EntityID)
+			found.add(FindingPaidTwice, itemID, each.Name, recordHref("/recurring", itemID))
 		}
 	}
 	for _, a := range books.Accounts {
+		href := recordHref("/accounts", a.ID)
 		if belongs(a.OwnerID) && !member[a.OwnerID] {
-			found.add(FindingNoMember, a.OwnerID, a.Name, "/accounts")
+			found.add(FindingNoMember, a.OwnerID, a.Name, href)
 		}
-		unnamed(&found, a.ID, a.Name, "/accounts")
+		unnamed(&found, a.ID, a.Name, href)
 	}
 	for _, b := range books.Budgets {
+		href := recordHref("/budgets", b.ID)
 		if !b.IsSaving() && len(b.TrackedTags) == 0 && !category[b.CategoryID] && !slices.ContainsFunc(b.CategoryIDs, func(id string) bool { return category[id] }) {
-			found.add(FindingEmptyBudget, b.ID, b.Name, "/budgets")
+			found.add(FindingEmptyBudget, b.ID, b.Name, href)
 		}
-		unnamed(&found, b.ID, b.Name, "/budgets")
+		unnamed(&found, b.ID, b.Name, href)
 	}
 	for _, g := range books.Goals {
-		unnamed(&found, g.ID, g.Name, "/goals")
+		unnamed(&found, g.ID, g.Name, recordHref("/goals", g.ID))
 	}
 	for _, c := range categories {
-		unnamed(&found, c.ID, c.Name, "/categories")
+		unnamed(&found, c.ID, c.Name, recordHref("/categories", c.ID))
 	}
 	var out []Finding
 	for _, id := range found.order {
 		out = append(out, *found.all[id])
 	}
 	return out, nil
+}
+
+func checkTransactions(found *findings, txns []domain.Transaction, account, category, member map[string]bool) map[string]domain.Transaction {
+	byID := make(map[string]domain.Transaction, len(txns))
+	for _, t := range txns {
+		byID[t.ID] = t
+		name, href := cmp.Or(strings.TrimSpace(t.Payee), t.Desc), txnHref(t)
+		if !account[t.AccountID] {
+			found.add(FindingNoAccount, t.AccountID, name, href)
+		}
+		if t.CategoryID != "" && !category[t.CategoryID] {
+			found.add(FindingNoCategory, t.CategoryID, name, href)
+		}
+		if len(t.Splits) > 0 {
+			for _, id := range categoriesOf(t) {
+				if id != t.CategoryID && !category[id] {
+					found.add(FindingNoCategory, id, name, href)
+				}
+			}
+		}
+		if len(t.MemberIDs) == 0 {
+			if belongs(t.MemberID) && !member[t.MemberID] {
+				found.add(FindingNoMember, t.MemberID, name, href)
+			}
+		} else {
+			for _, id := range slices.Compact(slices.Sorted(slices.Values(append([]string{t.MemberID}, t.MemberIDs...)))) {
+				if belongs(id) && !member[id] {
+					found.add(FindingNoMember, id, name, href)
+				}
+			}
+		}
+	}
+	return byID
+}
+
+func recordHref(path, id string) string {
+	if id == "" {
+		return path
+	}
+	return path + "?open=" + url.QueryEscape(id)
+}
+
+func txnHref(t domain.Transaction) string {
+	if t.ID == "" {
+		return "/transactions"
+	}
+	if t.Date.IsZero() {
+		return recordHref("/transactions", t.ID)
+	}
+	return "/transactions?month=" + t.Date.Format("2006-01") + "&open=" + url.QueryEscape(t.ID)
 }
 
 // occurrenceItem returns the recurring item id of an occurrence key ("id|yyyy-mm-dd").

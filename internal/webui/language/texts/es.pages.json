@@ -10737,6 +10737,10 @@
 			"one": "{count} registro de alguien que ya no está",
 			"other": "{count} registros de alguien que ya no está"
 		},
+		"web.settings.check.paidTwice": {
+			"one": "Un vencimiento pagado más de una vez",
+			"other": "{count} vencimientos pagados más de una vez"
+		},
 		"web.settings.check.unnamed": {
 			"one": "Un registro sin nombre",
 			"other": "{count} registros sin nombre"
