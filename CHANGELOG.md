@@ -7,6 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- A test that lets three devices change the same household at random and checks every total after each step, and rules in the model of syncing for the faults it found.
 - Proofs for investments, net worth, accounts and Home: money you pay in never shows as growth, what you own less what you owe is your net worth, and every currency without an exchange rate is named.
 - Proofs for splits, shared costs, settling up, receipts, report lists and the estimated tax: parts always add up to the whole, everybody is even after settling up, and a report never leaves out an amount without naming its currency.
 - Proofs for loan schedules, payment days, booked interest, the credit page and matching with a statement.
@@ -40,6 +41,7 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- Combining two devices with a long history is much faster.
 - The proof that two halves of a period have the same due dates as the whole holds for every rhythm, without assumptions about the calendar.
 - The proof gate refuses a broken configuration that does not say which rule must fail, and test numbers that are pasted instead of read.
 - Assistant opens in less than a second with 3,000 transactions, and Studio and Transactions answer faster.
@@ -82,6 +84,10 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- A copy of your data that the screen points to is no longer pushed out by newer copies, and what a choice did is still shown when you made it offline.
+- After two devices made the same change, it can still be undone, and an account that stays because the other device used it says so.
+- Before you combine two devices, the app names exactly what would be left out, and the other device names the same afterwards. It no longer warns about changes that were not lost.
+- "Combine both" keeps every change whole, also when the same change was made, undone and made again, when a third device still holds a change that was left out, and when a bill was marked as paid without a payment.
 - The loan page no longer says that a balance looks wrong after an extra payment in a month whose balance was already confirmed.
 - When nothing is free for goals, the app no longer proposes a small amount for a goal in a currency such as the Vietnamese dong.
 - An exchange rate typed as "1,234" is no longer read as 1.234 without a word. The comma could mean either, so the app asks for the rate again.

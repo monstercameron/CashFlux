@@ -4,6 +4,14 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: second round on combining two devices
+
+An independent review had found that "Combine both" could still leave budgets that add up to $4,010 instead of $4,000: when a move was made, undone and made again, and when a third device brought back half of a change that had been left out. Both came from comparing the histories of two devices entry by entry. A change is now compared, kept and left out as a whole, and a later repeat never hides behind an earlier one that looks the same.
+
+The random test with three devices is part of the project now. It checks budgets, marks of paid bills, transfers, bulk changes and what was named as left out. Its first run over 400 households found four more faults, among them an undone change on one device that was taken for a live one on the other. All 400 pass now; twelve run with every test.
+
+Comparing long histories took 3.4 seconds with 5,000 old entries and takes 11 ms. An independent review looks at syncing a third time before v2 goes live.
+
 ## 2026-12-27: proofs for investments, net worth and Home
 
 `InvestmentPages.lean` covers the two returns of an investment account, how far a mix is from its targets, the next round amount of net worth and when it comes, the shares of the accounts, and net worth over several currencies. No fault was found.
