@@ -32,6 +32,9 @@ func (m *moment) pageWithShown() (Page, map[string]Shown, error) {
 	out := Page{OwnFigures: len(m.own)}
 	shownMap := make(map[string]Shown, len(m.made.Tiles)+len(m.made.Unread))
 	for _, tile := range m.made.Tiles {
+		if err := kernel.Turn(m.r); err != nil {
+			return Page{}, nil, err
+		}
 		shown, err := m.listed(tile)
 		if err != nil {
 			return Page{}, nil, err
@@ -56,21 +59,14 @@ func (m *moment) pageWithShown() (Page, map[string]Shown, error) {
 		out.Tiles, out.Troubles = append(out.Tiles, row), append(out.Troubles, *row.Trouble)
 		shownMap[unread.ID] = Shown{ID: unread.ID, Title: unread.Title, Width: Half, Today: m.today, Trouble: damaged(unread)}
 	}
-	rows, err := m.ownRows()
+	if err := kernel.Turn(m.r); err != nil {
+		return Page{}, nil, err
+	}
+	troubles, err := m.ownTroubles()
 	if err != nil {
 		return Page{}, nil, err
 	}
-	for _, row := range rows {
-		trouble := &Trouble{Kind: NoRate, Currencies: row.Missing}
-		switch {
-		case row.Problem != nil:
-			trouble = troubleFrom(row.Problem)
-		case len(row.Missing) == 0:
-			continue
-		}
-		trouble.ID, trouble.Title, trouble.Figure = row.Name, row.Title.Text, true
-		out.Troubles = append(out.Troubles, *trouble)
-	}
+	out.Troubles = append(out.Troubles, troubles...)
 	return out, shownMap, nil
 }
 

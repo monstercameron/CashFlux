@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/figures"
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/lookback"
 )
@@ -186,6 +187,9 @@ func (m *moment) overMonths(source string, months []lookback.Period) (out []dot,
 	var failed error
 	worked := false
 	for _, month := range months {
+		if err := kernel.Turn(m.r); err != nil {
+			return nil, nil, err
+		}
 		book, err := m.figures(month)
 		if err != nil {
 			return nil, nil, err

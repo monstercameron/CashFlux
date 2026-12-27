@@ -133,18 +133,38 @@ func (m *moment) valueOf(name string) (*Value, []string, error) {
 	return value, v.Missing, err
 }
 
-// ownRows returns the household's own figures by title.
-func (m *moment) ownRows() ([]FigureRow, error) {
-	var out []FigureRow
-	for _, name := range m.byTitle() {
-		if _, own := m.own[name]; !own {
+// ownTroubles returns troubles on the household's own figures in title order without sorting all
+// built-in figures or scanning workflows and tiles for Uses counts.
+func (m *moment) ownTroubles() ([]Trouble, error) {
+	if len(m.own) == 0 {
+		return nil, nil
+	}
+	names := slices.Collect(maps.Keys(m.own))
+	titles := make(map[string]string, len(names))
+	for _, name := range names {
+		titles[name] = strings.ToLower(m.label(name).text())
+	}
+	slices.SortFunc(names, func(a, b string) int { return cmp.Or(strings.Compare(titles[a], titles[b]), strings.Compare(a, b)) })
+	var out []Trouble
+	for _, name := range names {
+		_, missing, err := m.valueOf(name)
+		var prob *kernel.Problem
+		if err != nil {
+			if prob, _, _ = problemOf(err); prob == nil {
+				prob = &kernel.Problem{Code: ProblemFailed}
+			}
+		}
+		var trouble *Trouble
+		switch {
+		case prob != nil:
+			trouble = troubleFrom(prob)
+		case len(missing) > 0:
+			trouble = &Trouble{Kind: NoRate, Currencies: missing}
+		default:
 			continue
 		}
-		row, err := m.row(name)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, row)
+		trouble.ID, trouble.Title, trouble.Figure = name, m.label(name).Text, true
+		out = append(out, *trouble)
 	}
 	return out, nil
 }

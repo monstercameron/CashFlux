@@ -104,4 +104,19 @@ func TestPageWithShownCacheDepsAllTileKinds(t *testing.T) {
 	if outer != 1 {
 		t.Fatalf("expected 1 cold studio.pageWithShown call, got %+v", calls)
 	}
+	// Also verify studio.ready declares every table read by cachedReady.
+	readyItems, readyCalls, err := kernel.CheckCachedDeps(ctx, f.Kernel, func(r kernel.Reader) ([]Ready, error) {
+		return cachedReady(r, f.Kernel.Now())
+	})
+	if err != nil {
+		t.Fatalf("CheckCachedDeps(ready) failed: %v (calls=%+v)", err, readyCalls)
+	}
+	if len(readyItems) == 0 {
+		t.Fatal("expected ready tiles")
+	}
+	for _, call := range readyCalls {
+		if len(call.Missing) > 0 {
+			t.Fatalf("ready cache call %s missing deps: %+v", call.Name, call)
+		}
+	}
 }

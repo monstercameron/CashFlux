@@ -59,19 +59,7 @@ func (m *moment) readyTile(id string) (tile Draft, ok bool, err error) {
 
 func (s service) Ready(ctx context.Context) ([]Ready, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) ([]Ready, error) {
-		now := s.k.Now()
-		// The page that offers these tiles has just been worked out from the same records.
-		opened, m, err := cachedPageWithShown(r, now)
-		if err == nil && opened.ready != nil {
-			return opened.ready, nil
-		}
-		// Whatever is in the way of the page says nothing about these tiles, and the other way round.
-		if m == nil {
-			if m, err = read(r, now, ""); err != nil {
-				return nil, err
-			}
-		}
-		return m.ready()
+		return cachedReady(r, s.k.Now())
 	})
 }
 

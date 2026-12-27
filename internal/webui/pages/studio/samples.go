@@ -39,7 +39,7 @@ func (p *page) tileView(ctx context.Context) h.Node {
 var shownSamples = []string{"daily", "flow", "largest", "kept"}
 
 // samplesDeferred loads Ready immediately when it stands at the top of an empty Studio, and waits
-// until after the first paint (or first interaction) when it sits below the household's tiles.
+// until it scrolls near the window (or receives interaction) when it sits below the household's tiles.
 func (p *page) samplesDeferred(ctx context.Context, deferLoad bool) h.Node {
 	if !deferLoad {
 		return p.samples(ctx)
@@ -50,11 +50,18 @@ func (p *page) samplesDeferred(ctx context.Context, deferLoad bool) h.Node {
 			load.Set(true)
 		}
 	}
-	stopgap.AfterFirstPaint(ctx, start)
 	return h.Div(
 		h.On("pointerdown", func(h.Event) { start() }),
 		h.On("focusin", func(h.Event) { start() }),
 		h.On("keydown", func(h.Event) { start() }),
+		h.OnMount(func(ctx context.Context, el *h.ElRef) {
+			near := stopgap.NearWindow(ctx, el, stopgap.NearMargin)
+			rx.WatchSync(ctx, func(t *rx.Track) {
+				if near(t) {
+					start()
+				}
+			})
+		}),
 		h.IfElse(load.Get, p.samples, func(ctx context.Context) h.Node {
 			return design.Panel(ctx, widgets.PanelOpts{
 				Title: kit.Msg("web.studio.samples"), HeadingLevel: 2,

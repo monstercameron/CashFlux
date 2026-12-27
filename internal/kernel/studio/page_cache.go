@@ -13,8 +13,6 @@ import (
 type pageWithShownResult struct {
 	page  Page
 	shown map[string]Shown
-	// ready are the ready tiles, or nil when they could not be worked out.
-	ready []Ready
 }
 
 // pageWithShownDeps lists every storage table that made.Read, kernelread.RecordsWithOwn,
@@ -63,13 +61,34 @@ func cachedPageWithShown(r kernel.Reader, now time.Time) (pageWithShownResult, *
 		if err != nil {
 			return pageWithShownResult{}, err
 		}
-		out := pageWithShownResult{page: page, shown: shown}
-		if ready, err := m.ready(); err == nil {
-			out.ready = ready
-		}
-		return out, nil
+		return pageWithShownResult{page: page, shown: shown}, nil
 	})
 	return res, built, err
+}
+
+// cachedReady returns the ready starter tiles from the kernel's derived cache so opening a Studio
+// wall that already has tiles does not compute them before somebody scrolls to the starter panel.
+func cachedReady(r kernel.Reader, now time.Time) ([]Ready, error) {
+	key := dateutil.CalendarDayUTC(now).Format(time.DateOnly)
+	return kernel.Cached(r, "studio.ready", key, pageWithShownDeps, cloneReadyList, func() ([]Ready, error) {
+		m, err := read(r, now, "")
+		if err != nil {
+			return nil, err
+		}
+		return m.ready()
+	})
+}
+
+func cloneReadyList(in []Ready) []Ready {
+	if in == nil {
+		return nil
+	}
+	out := make([]Ready, len(in))
+	for i, one := range in {
+		one.Value, one.Missing, one.Shown = clonePtr(one.Value), slices.Clone(one.Missing), cloneShown(one.Shown)
+		out[i] = one
+	}
+	return out
 }
 
 func clonePtr[T any](p *T) *T {
@@ -257,10 +276,6 @@ func clonePageWithShown(in pageWithShownResult) pageWithShownResult {
 		for i, t := range in.page.Troubles {
 			out.page.Troubles[i] = *cloneTrouble(&t)
 		}
-	}
-	for _, one := range in.ready {
-		one.Value, one.Missing, one.Shown = clonePtr(one.Value), slices.Clone(one.Missing), cloneShown(one.Shown)
-		out.ready = append(out.ready, one)
 	}
 	if in.shown != nil {
 		out.shown = make(map[string]Shown, len(in.shown))
