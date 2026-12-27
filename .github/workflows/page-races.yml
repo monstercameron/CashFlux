@@ -12,6 +12,11 @@ on:
   push:
     branches: ["speed-pages"]
 
+# Many pushes in a row leave one run waiting, not one for each of them.
+concurrency:
+  group: page-races-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
   actions: read
