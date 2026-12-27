@@ -10,7 +10,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/prefs"
 )
 
-// mendBudgetStarts puts the first day of budgets that an older app saved back in step with their periods.
+// mendBudgetStarts puts the first day of every budget on that of a period, see budgeting.MendFirstDay. Every way
+// into the app goes through it: opening the household, a restored copy, and a copy from another device.
 // Which days periods begin on is a setting. When it cannot be read, nothing is known and nothing changes.
 func mendBudgetStarts(ds Dataset) Dataset {
 	p := prefs.Default()

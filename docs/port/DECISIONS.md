@@ -22,7 +22,7 @@ A figure that stands on two pages comes from one function. The owner writes it, 
 | Contents of files | One `kernel.Files` for every page. | Kernel L |
 | First steps | Home's four. Help and Setup read the same list. | Kernel L |
 | Which possible copies are still open | In `internal/dedupe`, for every page that mentions them. | Kernel J |
-| Budgets starting mid-period | The period in which a budget starts (`EffectiveFrom`) counts with the part of its base limit for the days from `EffectiveFrom` through the end of the period (`round(base * activeDays / periodDays)` half away from zero), and only spending from `EffectiveFrom` onward counts against it (earlier spending stays unbudgeted). `budgeting.ActivePeriod` / `ActiveRange` / `ActiveOn` is the single definition called by Budgets (page, totals, year plan, MonthPlan / "Plan everything", covering, closing, why over), Home, Reports, and Assistant. | Kernel E |
+| Budgets starting mid-period | A saved budget always begins on the first day of one of its periods. One that does not, from an older app, a restored copy or another device, is moved to the start of its period when it is read or received (`budgeting.MendFirstDay`): the whole amount it had on that day and all spending of that period then count. The one exception is a budget whose recorded amounts all belong to later periods, which begins with the next period. Counting a period in part (`budgeting.ActivePeriod` / `ActiveRange` / `ActiveOn`, the one definition for every page) stays only as the safe reading until a budget has been moved. | Kernel E |
 
 ## 2. Saved data
 

@@ -1151,7 +1151,10 @@ func (e *Engine) repairAfterReceiveLocked(applied []store.RecordChange, units cu
 	if err != nil {
 		return nil, fmt.Errorf("import dataset for post-receive repair: %w", err)
 	}
-	var repaired []store.RecordChange
+	repaired, err := repairBudgetStarts(raw, ds, applied)
+	if err != nil {
+		return nil, err
+	}
 	if changesTouchTransfer(applied) {
 		if touched := touchedLoanMonths(applied, ds.Accounts); len(touched) > 0 {
 			loanCh, err := repairLoanShares(&ds, touched, e.cfg.Now())
