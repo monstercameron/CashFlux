@@ -37,7 +37,7 @@
 		"web.about.sync.control": "Puedes desactivar la sincronización cuando quieras y borrar la copia de tu servidor sin la app.",
 		"web.about.sync.link": "Configurar o desactivar la sincronización",
 		"web.about.sync.off": "Mientras la sincronización está desactivada, solo las funciones de IA pueden enviar datos financieros.",
-		"web.about.sync.on": "Con la sincronización activada (en Ajustes, en Sincronización), CashFlux envía por HTTPS una copia cifrada de tu presupuesto al servidor que elegiste. El servidor no puede leer tus registros. Sí ve los nombres de tus hogares, tus dispositivos y cuándo sincronizas. Los archivos que añades no se envían. Las filas de un archivo de tabla sí, porque los recuadros las muestran.",
+		"web.about.sync.on": "Con la sincronización activada (en Ajustes, en Sincronización), CashFlux envía por HTTPS una copia cifrada de tu presupuesto al servidor que elegiste. El servidor no puede leer tus registros. Sí ve tus dispositivos, cuánto se envía y cuándo sincronizas. Los archivos que añades no se envían. Las filas de un archivo de tabla sí, porque los recuadros las muestran.",
 		"web.about.title": "Acerca de",
 		"web.accounts.about": "unos {amount}",
 		"web.accounts.account": "Cuenta",
