@@ -101,6 +101,12 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Correcting a rate of 0% brings the booked interest back.
+- The date on which a loan or a debt goal ends counts with an interest rate that begins later, and the pages say when it begins.
+- A form that could not be saved after its drawer was closed says so.
+- Turning a payment that is already on a loan into a transfer books its interest.
+- Paying a loan's bill with another amount, or from an account in another currency, lowers the loan.
+- The preview of a payment to a loan includes the interest and escrow that saving books.
 - Buttons on Workflows, in the goal photo drawer, when sending a document and when settling a debt show their signs.
 - "Only once? See Allocate" on Debt is a link in words, in line with its field.
 - Reports keeps "Filters" on the line of the time.

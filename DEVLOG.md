@@ -4,6 +4,16 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: loans, second pass over the proofs
+
+Preview and save of a loan payment go by one function, `repay.Book.Follow`; Lean proves that replaying its writes gives
+the preview. A model of the drawer that closes during a slow save showed two failures that nobody was told about.
+Schedules, plans and debt goals take rates that begin later. The specification of loan interest had no rate of zero,
+which hid that 0% deleted booked interest: those entries now stay at $0.00 and come back with the rate.
+
+Next: a saved link between a bill and the debt that it pays. Until now a bill counts as a loan's payment only when its
+amount equals the minimum payment.
+
 ## 2026-12-27: clear and beautiful pages, second pass
 
 Shared filters grow into the whole line, so Reports holds them in a box of their own. A household with very long names
