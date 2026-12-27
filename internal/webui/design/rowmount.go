@@ -99,9 +99,11 @@ type rowMount struct {
 
 	pacer pacer
 
-	nearMu    sync.Mutex
-	nearCount int
-	idleMode  bool
+	nearMu      sync.Mutex
+	nearCount   int
+	idleMode    bool
+	painted     bool
+	paintQueued bool
 }
 
 func newRowMount(ctx context.Context, limit *rowLimit) *rowMount {
@@ -147,12 +149,40 @@ func newRowMount(ctx context.Context, limit *rowLimit) *rowMount {
 			rx.AfterCommit(ctx, tryRestoreScroll)
 			return
 		}
-		if m.rowPx.Peek() == 0 {
-			stopgap.AfterFirstPaint(ctx, m.measure)
-		}
-		m.schedule()
+		m.scheduleAfterPaint()
 	})
 	return m
+}
+
+func (m *rowMount) scheduleAfterPaint() {
+	m.nearMu.Lock()
+	painted := m.painted
+	queued := m.paintQueued
+	if !painted && !queued {
+		m.paintQueued = true
+	}
+	m.nearMu.Unlock()
+	if painted {
+		m.schedule()
+		return
+	}
+	if queued {
+		return
+	}
+	stopgap.AfterFirstPaint(m.ctx, func() {
+		if m.ctx.Err() != nil {
+			return
+		}
+		m.nearMu.Lock()
+		m.painted = true
+		m.nearMu.Unlock()
+		if m.rowPx.Peek() == 0 {
+			m.measure()
+		}
+		if !m.all.Peek() && m.budget.Peek() < m.totalShown(rx.Untracked()) {
+			m.schedule()
+		}
+	})
 }
 
 var measureRowHeightFn = defaultMeasureRowHeight
