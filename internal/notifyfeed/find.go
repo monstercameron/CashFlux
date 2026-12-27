@@ -79,12 +79,14 @@ type Found struct {
 	Missing []string
 
 	transactions map[string]bool
+	// unjudged holds the ids of the budgets that could not be worked out, or only in part.
+	unjudged map[string]bool
 }
 
 // needsRates reports whether a rule may have missed something because a rate is missing.
 func needsRates(ruleID string) bool {
 	switch ruleID {
-	case notify.RuleBudget, notify.RuleLowBalance, notify.RuleLarge, notify.RuleUnusual, notify.RulePaycheck, notify.RuleDigest:
+	case notify.RuleLowBalance, notify.RuleLarge, notify.RuleUnusual, notify.RulePaycheck, notify.RuleDigest:
 		return true
 	}
 	return false
@@ -98,6 +100,9 @@ func (f Found) holds(id string, current map[string]notify.Candidate) bool {
 	rule, _, _ := strings.Cut(id, "@")
 	if len(f.Missing) > 0 && needsRates(rule) {
 		return true
+	}
+	if rule == notify.RuleBudget {
+		return f.unjudged[aboutBudget(id)]
 	}
 	if !notify.Lasting(rule) {
 		return false
@@ -272,7 +277,11 @@ func (f *finder) billsDue() {
 // budgets reports budgets the way the Budgets page shows them: a bill of the budget that was paid by
 // transfer is spent too. Reaching a savings budget is good news, so those are left out.
 func (f *finder) budgets() {
+	f.found.unjudged = make(map[string]bool)
 	for _, b := range f.Budgets {
+		if !b.Valid || len(b.NoRate) > 0 {
+			f.found.unjudged[b.Budget.ID] = true
+		}
 		status := b.Status.Stands()
 		over := status.State == budgeting.StateOver
 		if !b.Valid || b.Budget.IsSaving() || (!over && status.State != budgeting.StateNear) {
@@ -285,7 +294,7 @@ func (f *finder) budgets() {
 		left := status.Remaining.Abs()
 		c := notify.Candidate{
 			RuleID: notify.RuleBudget, Severity: notify.SeverityWarning, MemberID: owner(b.Budget.OwnerID), Amount: &left,
-			Occurrence: b.Budget.ID + ":" + string(status.State) + "@" + period, Subject: b.Budget.ID,
+			Occurrence: budgetAlert(b.Budget.ID, status.State, period), Subject: b.Budget.ID,
 			Title: say("notify.budgetNearTitle", b.Budget.Name), Body: say("notify.spentOf", f.amount(status.Spent), f.amount(status.Limit)),
 			Reason: notify.Reason{
 				Trigger: say("why.budget"), Threshold: say("why.budgetLimit", f.amount(status.Limit)),
@@ -304,6 +313,17 @@ func (f *finder) budgets() {
 		}
 		f.add(c)
 	}
+}
+
+// budgetAlert is the occurrence of an alert about a budget, and aboutBudget reads the budget from the id of the
+// alert.
+func budgetAlert(budgetID string, state budgeting.State, period string) string {
+	return budgetID + ":" + string(state) + "@" + period
+}
+
+func aboutBudget(alertID string) string {
+	_, occurrence, _ := strings.Cut(alertID, "@")
+	return occurrence[:max(strings.LastIndex(occurrence, ":"), 0)]
 }
 
 func (f *finder) taskReminders() {

@@ -425,3 +425,32 @@ func TestAnAlertAboutASharedAccountIsForEveryone(t *testing.T) {
 		}
 	}
 }
+
+// An alert about a budget goes when the budget is in order again, also while a currency without a rate leaves
+// something else open. That of a budget which cannot be worked out stays until it can.
+func TestABudgetAlertGoesWhileARateIsMissing(t *testing.T) {
+	budget := func(id string, valid bool, noRate ...string) budgeting.ViewBudget {
+		return budgeting.ViewBudget{Valid: valid, NoRate: noRate, Budget: domain.Budget{ID: id, Name: id, Period: domain.PeriodMonthly, Limit: usd(1000)}, Start: day(time.March, 1),
+			Status: budgeting.Status{State: budgeting.StateOK, Limit: usd(1000), Spent: usd(200), Remaining: usd(800), Percent: 20}}
+	}
+	found := Find(input(func(in *Input) {
+		in.Accounts = []domain.Account{checking(money.New(100, "CHF"))}
+		in.Budgets = []budgeting.ViewBudget{budget("settled", true), budget("francs", false), budget("partly", true, "CHF")}
+	}))
+	if len(found.Missing) == 0 {
+		t.Fatal("no rate is missing")
+	}
+	var items []Item
+	for _, id := range []string{"settled", "francs", "partly", "removed"} {
+		items = append(items, Item{ID: notify.DedupeKey(notify.RuleBudget, budgetAlert(id, budgeting.StateOver, "2026-03")), At: 1, Subject: id})
+	}
+	var kept []string
+	for _, item := range Reconcile(items, notify.NewDeliveredLog(), found, everyRule, now).Items {
+		if item.Rule() == notify.RuleBudget {
+			kept = append(kept, item.Subject)
+		}
+	}
+	if !slices.Equal(kept, []string{"francs", "partly"}) {
+		t.Errorf("kept the alerts of %v", kept)
+	}
+}
