@@ -264,6 +264,8 @@ type Edit struct {
 HoldingIDstring
 // AccountID is where the holding belongs, "account". Empty leaves it where it is.
 AccountIDstring
+// Currency is the currency of the holding's amounts, filled in by Form. Edit ignores it.
+Currencystring
 Details
 SharesDecimal
 Paid*money.Money
@@ -652,6 +654,8 @@ Yearlybool
 type Row struct {
 ID, Name, Tickerstring
 AccountID, Accountstring
+// Currency is the currency of the holding's amounts, empty when Unclear.
+Currencystring
 SharesDecimal
 // Unit is what Shares counts. Price is for one of them, so for an option it is that of a contract.
 UnitUnit

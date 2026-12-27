@@ -77,10 +77,11 @@ func explained(ctx context.Context, about design.Sentence, form func(context.Con
 	}})
 }
 
-// moneyOf is the currency a holding is in, which can be another one than that of its account. Without a
-// cost or a price nothing says so, and it is that of the account.
+// moneyOf is the currency a holding is in, which can be another one than that of its account.
 func moneyOf(held investments.Holding) string {
 	switch {
+	case held.Currency != "":
+		return held.Currency
 	case held.Cost != nil:
 		return held.Cost.Currency
 	case held.Price != nil:

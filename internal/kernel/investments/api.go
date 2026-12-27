@@ -356,7 +356,9 @@ type Account struct {
 type Row struct {
 	ID, Name, Ticker   string
 	AccountID, Account string
-	Shares             Decimal
+	// Currency is the currency of the holding's amounts, empty when Unclear.
+	Currency string
+	Shares   Decimal
 	// Unit is what Shares counts. Price is for one of them, so for an option it is that of a contract.
 	Unit Unit
 	// Expires is the last day of an option, zero when nobody has said it. Expired is true from the day

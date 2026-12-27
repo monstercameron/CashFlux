@@ -61,6 +61,8 @@ type Edit struct {
 	HoldingID string
 	// AccountID is where the holding belongs, "account". Empty leaves it where it is.
 	AccountID string
+	// Currency is the currency of the holding's amounts, filled in by Form. Edit ignores it.
+	Currency string
 	Details
 	Shares Decimal
 	Paid   *money.Money

@@ -408,3 +408,41 @@ func TestPricesDateValidationAttachesToDateField(t *testing.T) {
 	s.Press("button", "Save the price of Vanguard Total Market")
 	sees(t, s, "Enter today or an earlier date.")
 }
+
+func TestForeignCurrencyHoldingUsesHoldingCurrency(t *testing.T) {
+	app := webuitest.New(t)
+	app.Clock.Set(time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC))
+	f := app.Fixture
+	kerneltest.Seed(t, f, kernel.Accounts,
+		domain.Account{ID: "broker", Name: "Brokerage", OwnerID: domain.GroupOwnerID, Class: domain.ClassAsset, Type: domain.TypeInvestment, Currency: "USD", OpeningBalance: usd(500000), BalanceAsOf: day(2026, 1, 1)},
+	)
+	kerneltest.Seed(t, f, kernel.Holdings,
+		domain.Holding{ID: "euro-nocost", AccountID: "broker", Name: "Euro Priced", Currency: "EUR", Shares: 10, CurrentPriceMinorPerShare: 2500},
+		domain.Holding{ID: "euro-bare", AccountID: "broker", Name: "Euro Bare", Currency: "EUR", Shares: 10},
+	)
+	api := investments.New(app.Kernel)
+
+	// Editing a foreign-currency holding without a recorded cost must enter Paid in the holding's currency.
+	s := app.Open(t, "/investments", "/investments?edit=euro-nocost", page.Page(api), page.Copy)
+	s.Fill("What you paid in all", "200")
+	press(s, inDrawer, "Save holding")
+	sees(t, s, "Euro Priced", "€200.00")
+	if h, err := api.Holding(t.Context(), "euro-nocost"); err != nil || h.Cost == nil || h.Cost.Currency != "EUR" || h.Cost.Amount != 20000 {
+		t.Fatalf("after edit: cost=%+v, err=%v", h.Cost, err)
+	}
+
+	// Buying and selling a foreign-currency holding without cost or price must use the holding's currency.
+	s = app.Open(t, "/investments", "/investments?buy=euro-bare", page.Page(api), page.Copy)
+	s.Fill("How many", "5")
+	s.Fill("What you paid in all", "500")
+	sees(t, s, "You will hold 15.")
+	press(s, inDrawer, "Add purchase")
+	sees(t, s, "5 bought", "€500.00")
+
+	s = app.Open(t, "/investments", "/investments?sell=euro-bare", page.Page(api), page.Copy)
+	s.Fill("How many", "4")
+	s.Fill("What you received", "400")
+	sees(t, s, "You keep 11.")
+	press(s, inDrawer, "Sell")
+	sees(t, s, "Update price", "11")
+}

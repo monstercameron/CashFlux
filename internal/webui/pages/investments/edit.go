@@ -61,10 +61,15 @@ func (d draft) details() investments.Details {
 	return out
 }
 
-// currencyIn is the currency of an account that the form offers.
+// currencyIn is the currency of an account that the form offers, or of the holding being edited.
 func currencyIn(form investments.Form, accountID string) string {
-	if form.Edit != nil && form.Edit.Paid != nil {
-		return form.Edit.Paid.Currency
+	if form.Edit != nil {
+		if form.Edit.Currency != "" {
+			return form.Edit.Currency
+		}
+		if form.Edit.Paid != nil {
+			return form.Edit.Paid.Currency
+		}
 	}
 	if form.Account != nil {
 		return form.Account.Currency

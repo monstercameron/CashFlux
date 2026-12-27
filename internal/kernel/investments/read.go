@@ -348,6 +348,9 @@ func (b *books) row(h held) (Row, error) {
 		Shares: Decimal(h.Position.Shares), Price: priceOf(h.Position), Old: b.old(h), Unclear: h.unclear, Value: h.value, Gain: h.gain,
 		Unit: units[h.SecurityType], Expired: h.expired,
 	}
+	if !h.unclear {
+		out.Currency = h.Position.Currency
+	}
 	if h.option() {
 		out.Expires = dayOf(h.Expires)
 	}
