@@ -35,7 +35,8 @@ type SQLiteStore struct {
 	auditIndexChecked    bool
 	setupMu              sync.Mutex // guards the three Ready fields after NewMemory
 	unitsFollower        atomic.Pointer[func(currency.Units)]
-	known                knownCursor // guarded by holding the connection, see reading
+	known                knownCursor   // guarded by holding the connection, see reading
+	page                 pageStatement // likewise
 
 	commitsMu sync.Mutex
 	commits   []commitRange // of CommitAt, oldest first, until PruneChanges
@@ -138,7 +139,9 @@ func NewMemory() (*SQLiteStore, error) {
 }
 
 // Close releases the database.
-func (s *SQLiteStore) Close() error { return s.db.Close() }
+func (s *SQLiteStore) Close() error {
+	return errors.Join(s.forgetPage(), s.db.Close())
+}
 
 // CheckReady performs a minimal database read so revision-cached callers can
 // distinguish a live but unchanged store from a closed or otherwise unavailable

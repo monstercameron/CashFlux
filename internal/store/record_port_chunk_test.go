@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ncruces/go-sqlite3"
+
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -56,5 +58,87 @@ func TestListRecordsPageMatchesListRecords(t *testing.T) {
 		if got[i].ID != want[i].ID || string(got[i].Data) != string(want[i].Data) {
 			t.Fatalf("row %d mismatch: got=%q want=%q", i, got[i].ID, want[i].ID)
 		}
+	}
+}
+
+// Working out a question takes SQLite longer than answering it for a small page, so the pages of a long
+// table are one question.
+func TestTheNextPagesAreOneStatement(t *testing.T) {
+	s := newStore(t)
+	ds := SampleDataset()
+	if err := s.Load(ds); err != nil {
+		t.Fatal(err)
+	}
+	after, more, pages := "", true, 0
+	var kept *sqlite3.Stmt
+	for more {
+		page, _, further, err := s.ListRecordsPage(t.Context(), "transactions", after, 50)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if after, more = page[len(page)-1].ID, further; !more {
+			break
+		}
+		if pages++; pages == 2 {
+			kept = s.page.Stmt
+		}
+		if pages < 2 {
+			continue
+		}
+		if s.page.Stmt != kept || kept == nil {
+			t.Fatalf("page %d has a statement of its own", pages)
+		}
+		if again := kept.Status(sqlite3.STMTSTATUS_REPREPARE, false); again != 0 {
+			t.Fatalf("until page %d the statement was prepared again %d times", pages, again)
+		}
+	}
+	if pages < 5 {
+		t.Fatalf("only %d pages were read", pages)
+	}
+	if s.page.Stmt != nil {
+		t.Error("the statement is kept after the last page")
+	}
+}
+
+// A reader may stop in the middle, and somebody may write between two pages.
+func TestAPageLeftOpenIsClosedWithTheStore(t *testing.T) {
+	s, err := NewMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ds := SampleDataset()
+	if err := s.Load(ds); err != nil {
+		t.Fatal(err)
+	}
+	first, _, _, err := s.ListRecordsPage(t.Context(), "transactions", "", 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after := first[4].ID
+	next, _, _, err := s.ListRecordsPage(t.Context(), "transactions", after, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DeleteTransaction(next[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	again, _, _, err := s.ListRecordsPage(t.Context(), "transactions", after, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again[0].ID != next[1].ID || string(again[0].Data) != string(next[1].Data) {
+		t.Errorf("after the change the page begins with %s, want %s", again[0].ID, next[1].ID)
+	}
+	if other, _, _, err := s.ListRecordsPage(t.Context(), "categories", "a", 2); err != nil || len(other) != 2 {
+		t.Errorf("a page of another table has %d records, %v", len(other), err)
+	}
+	if s.page.Stmt == nil {
+		t.Fatal("nothing is left open")
+	}
+	if err := s.Close(); err != nil {
+		t.Errorf("Close = %v", err)
+	}
+	if err := s.Close(); err != nil {
+		t.Errorf("a second Close = %v", err)
 	}
 }

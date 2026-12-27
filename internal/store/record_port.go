@@ -75,11 +75,17 @@ func (s *SQLiteStore) ListRecordsPage(ctx context.Context, name, afterID string,
 	if err != nil {
 		return nil, 0, false, err
 	}
-	query, args := "SELECT "+table.key+","+table.value+" FROM "+table.name, []any{limit + 1}
-	if afterID != "" {
-		query, args = query+" WHERE "+table.key+" > ?", []any{afterID, limit + 1}
+	out := make([]RawRecord, 0, limit+1)
+	var cursor uint64
+	if afterID == "" {
+		out, cursor, err = s.readRecords(ctx, name, out, pageQuery(table, true, limit+1))
+	} else {
+		err = s.reading(ctx, func(conn *sql.Conn, at uint64) (err error) {
+			cursor = at
+			out, err = s.nextPage(ctx, conn, table, afterID, limit+1, out)
+			return err
+		})
 	}
-	out, cursor, err := s.readRecords(ctx, name, make([]RawRecord, 0, limit+1), query+" ORDER BY "+table.key+" LIMIT ?", args...)
 	if err != nil {
 		return nil, 0, false, err
 	}
@@ -195,15 +201,7 @@ func scanRecord(table string, row interface{ Scan(...any) error }) (RawRecord, e
 	if err := row.Scan(&id, &data); err != nil {
 		return RawRecord{}, fmt.Errorf("store: read %s record: %w", table, err)
 	}
-	record := RawRecord{ID: id, Data: json.RawMessage(data)}
-	if table == "settings" {
-		redacted, err := redactRecordSettings(record.Data)
-		if err != nil {
-			return RawRecord{}, err
-		}
-		record.Data = redacted
-	}
-	return record, nil
+	return rawRecord(table, id, json.RawMessage(data))
 }
 
 // RecordTables returns the names of the tables that hold records and named values.
