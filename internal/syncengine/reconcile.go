@@ -371,7 +371,7 @@ func mergeDatasetsWithChangesAt(localJSON, serverJSON []byte, localPending []sto
 		mergedDS.Settings.TwoDecimals = units
 		addRates(&mergedDS.Settings, serverDS.Settings)
 		addRates(&mergedDS.Settings, localDS.Settings)
-		if err := keepLists(&mergedDS, localPending, plan.adjLocal, plan.adjServer, plan.adjustedLists, prefer); err != nil {
+		if err := keepLists(&mergedDS, localPending, plan.adjLocal, plan.adjServer, plan.adjustedLists, plan.takenBack, prefer); err != nil {
 			return nil, summary, nil, err
 		}
 		if err := keepAlerts(&mergedDS, localPending, localDS.KV, serverDS.KV); err != nil {
@@ -416,7 +416,7 @@ func mergeDatasetsWithChangesAt(localJSON, serverJSON []byte, localPending []sto
 	mergedDS := mergeTypedDatasetsFull(base, overlay)
 	mergedDS.Settings.TwoDecimals = units
 	addRates(&mergedDS.Settings, base.Settings)
-	if err := keepLists(&mergedDS, nil, localDS, serverDS, nil, prefer); err != nil {
+	if err := keepLists(&mergedDS, nil, localDS, serverDS, nil, nil, prefer); err != nil {
 		return nil, summary, nil, err
 	}
 	if err := keepAlerts(&mergedDS, nil, localDS.KV, serverDS.KV); err != nil {
@@ -454,7 +454,7 @@ func mergeDatasetsWithChangesAt(localJSON, serverJSON []byte, localPending []sto
 		}
 		mergedDS.Settings.TwoDecimals = units
 		addRates(&mergedDS.Settings, base.Settings)
-		if err := keepLists(&mergedDS, nil, snapPlan.adjLocal, snapPlan.adjServer, snapPlan.adjustedLists, prefer); err != nil {
+		if err := keepLists(&mergedDS, nil, snapPlan.adjLocal, snapPlan.adjServer, snapPlan.adjustedLists, nil, prefer); err != nil {
 			return nil, summary, nil, err
 		}
 		if err := keepAlerts(&mergedDS, nil, localDS.KV, serverDS.KV); err != nil {

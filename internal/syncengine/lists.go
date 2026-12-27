@@ -133,8 +133,9 @@ func allAutoMergeableKeySlice(keys []RecordKey) bool {
 // pending are the changes of this device since both had the same; without any, nobody knows what was taken off.
 // adjusted marks lists whose inputs were rolled back because a losing command touched them, so they are
 // always rewritten into merged even when the two sides now match or localPending did not touch the list.
-func keepLists(merged *store.Dataset, pending []store.RecordChange, local, server store.Dataset, adjusted map[RecordKey]bool, prefer MergePreference) error {
+func keepLists(merged *store.Dataset, pending []store.RecordChange, local, server store.Dataset, adjusted map[RecordKey]bool, takenBack []map[RecordKey][2]string, prefer MergePreference) error {
 	before := listsBefore(pending)
+	takeBackFromBefore(before, takenBack)
 	hasBefore := len(pending) > 0
 	var joined []joinedList
 	for _, spec := range savedListSpecs {
@@ -199,6 +200,25 @@ func keepLists(merged *store.Dataset, pending []store.RecordChange, local, serve
 		}
 	}
 	return nil
+}
+
+// takeBackFromBefore takes the losing commands of the server out of the lists that the waiting changes
+// start from. A waiting change that was sent again after a sync starts from the list of the server,
+// which has those commands. Without this, what was taken back would look like something the server
+// removed, and the same mark of this device would go with it.
+func takeBackFromBefore(before map[RecordKey]string, takenBack []map[RecordKey][2]string) {
+	for _, byKey := range takenBack {
+		for rk, delta := range byKey {
+			spec, ok := findSavedListSpec(rk.Table, rk.ID)
+			was, waiting := before[rk]
+			if !ok || !waiting {
+				continue
+			}
+			if back, ok := rollbackSavedListDelta(spec, was, delta[0], delta[1]); ok {
+				before[rk] = back
+			}
+		}
+	}
 }
 
 func deleteDatasetValue(ds *store.Dataset, table, key string) {
@@ -426,11 +446,11 @@ func adjustListsForLosingCommands(
 	localDS, serverDS store.Dataset,
 	losingLocal, losingServer []auditlog.Entry,
 	localTrans, serverTrans map[string]map[RecordKey][2]string,
-) (adjLocal, adjServer store.Dataset, adjusted map[RecordKey]bool) {
+) (adjLocal, adjServer store.Dataset, adjusted map[RecordKey]bool, takenBack []map[RecordKey][2]string) {
 	adjLocal, adjServer = localDS, serverDS
-	rollbackSide := func(ds *store.Dataset, losing []auditlog.Entry, trans map[string]map[RecordKey][2]string) {
+	rollbackSide := func(ds *store.Dataset, losing []auditlog.Entry, trans map[string]map[RecordKey][2]string) (back []map[RecordKey][2]string) {
 		if len(losing) == 0 || len(trans) == 0 {
-			return
+			return nil
 		}
 		ordered := slices.Clone(losing)
 		slices.SortStableFunc(ordered, func(a, b auditlog.Entry) int {
@@ -449,6 +469,7 @@ func adjustListsForLosingCommands(
 			if len(byKey) == 0 {
 				continue
 			}
+			back = append(back, byKey)
 			for _, spec := range savedListSpecs {
 				rk := RecordKey{Table: spec.table, ID: spec.key}
 				delta, ok := byKey[rk]
@@ -479,10 +500,11 @@ func adjustListsForLosingCommands(
 				adjusted[rk] = true
 			}
 		}
+		return back
 	}
 	rollbackSide(&adjLocal, losingLocal, localTrans)
-	rollbackSide(&adjServer, losingServer, serverTrans)
-	return adjLocal, adjServer, adjusted
+	takenBack = rollbackSide(&adjServer, losingServer, serverTrans)
+	return adjLocal, adjServer, adjusted, takenBack
 }
 
 func rollbackSavedListDelta(spec savedListSpec, current, before, after string) (string, bool) {

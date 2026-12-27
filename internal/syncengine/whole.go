@@ -62,6 +62,7 @@ type wholePlan struct {
 	adjLocal      store.Dataset              // localDS with losing commands' saved-list changes rolled back
 	adjServer     store.Dataset              // serverDS with losing commands' saved-list changes rolled back
 	adjustedLists map[RecordKey]bool         // saved lists touched by at least one losing command
+	takenBack     []map[RecordKey][2]string  // what losing commands of the server did to saved lists, newest first
 	kept          int                        // diverged commands kept by this plan
 	dropped       []auditlog.Entry           // diverged commands dropped by this plan, newest first
 	blocked       bool                       // true when colliding commands on both sides cannot be taken back cleanly
@@ -138,7 +139,7 @@ func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.Record
 	resolveIdenticalPairs(choice, identicalPairs, localIdenticalOnlyKeys, serverIdenticalOnlyKeys, localDS, serverDS, prefer)
 	resolveSavedListItemConflicts(choice, localDS, serverDS, localPending, localInfo, serverInfo, localTrans, serverTrans, prefer)
 
-	adjLocal, adjServer, adjustedLists := rollbackLosingCommandLists(localDS, serverDS, localInfo.coupled, serverInfo.coupled, choice, localTrans, serverTrans)
+	adjLocal, adjServer, adjustedLists, takenBack := rollbackLosingCommandLists(localDS, serverDS, localInfo.coupled, serverInfo.coupled, choice, localTrans, serverTrans)
 	reapplyWinningStaleLists(stale, staleTrans, choice, &adjServer, &adjustedLists)
 	plan := wholePlan{
 		choice:        choice,
@@ -147,6 +148,7 @@ func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.Record
 		adjLocal:      adjLocal,
 		adjServer:     adjServer,
 		adjustedLists: adjustedLists,
+		takenBack:     takenBack,
 		blocked:       blocked,
 	}
 	applyDescriptivePlan(&plan, localSide, serverSide, localInfo, serverInfo, prefer)
@@ -333,7 +335,7 @@ func rollbackLosingCommandLists(
 	localCoupled, serverCoupled []auditlog.Entry,
 	choice map[RecordKey]MergePreference,
 	localTrans, serverTrans map[string]map[RecordKey][2]string,
-) (store.Dataset, store.Dataset, map[RecordKey]bool) {
+) (store.Dataset, store.Dataset, map[RecordKey]bool, []map[RecordKey][2]string) {
 	var losingLocal, losingServer []auditlog.Entry
 	for _, e := range localCoupled {
 		if choice[RecordKey{Table: auditLogTable, ID: e.ID}] == PreferServer {

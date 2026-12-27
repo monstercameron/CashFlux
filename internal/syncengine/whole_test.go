@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/auditlog"
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/integrity"
@@ -281,5 +282,67 @@ func TestMergeDoesNotPinCollidingTransactionAheadOfUnrecoverableLock(t *testing.
 	}
 	if len(summary.Dropped) != 1 || summary.Dropped[0].ID != localEntry.ID {
 		t.Fatalf("dropped = %+v, want [%s]", summary.Dropped, localEntry.ID)
+	}
+}
+
+// Both devices posted a bill, the laptop later and so for one more date. The phone's waiting paid list
+// was sent again after a sync and starts from the laptop's list. When the phone's posting wins, its
+// payment keeps its paid mark.
+func TestAWinningBillKeepsItsMarkWhenTheListWasSentAgain(t *testing.T) {
+	at := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
+	quoted := func(s string) json.RawMessage {
+		raw, err := json.Marshal(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	payment := func(id string) domain.Transaction {
+		return domain.Transaction{ID: id, AccountID: "checking", Date: at, Amount: money.New(-1200, "USD"), Payee: "Rent"}
+	}
+	posting := func(id, list string, payments ...string) auditlog.Entry {
+		e := auditlog.Entry{ID: id, At: at, Action: "added", Command: "recurring.postDue", Changes: auditlog.Changes{{
+			Table: valueTable, ID: bills.PaidKey, Before: "none", After: id,
+			Fields: []auditlog.FieldValues{{Before: quoted("{}"), After: quoted(list)}},
+		}}}
+		for _, p := range payments {
+			e.Changes = append(e.Changes, auditlog.RecordChange{Table: transactionTable, ID: p, After: p})
+		}
+		return e
+	}
+	const phoneList, laptopList = `{"recurring:rent|2026-06-01":1}`, `{"recurring:rent|2026-06-01":2,"recurring:rent|2026-06-08":2}`
+	phone, laptop := household(payment("june1")), household(payment("june1"), payment("june8"))
+	phone.KV = map[string]string{bills.PaidKey: phoneList}
+	laptop.KV = map[string]string{bills.PaidKey: laptopList}
+	phone.AuditEntries = []auditlog.Entry{posting("by-phone", phoneList, "june1")}
+	laptop.AuditEntries = []auditlog.Entry{posting("by-laptop", laptopList, "june1", "june8")}
+
+	entry, err := json.Marshal(phone.AuditEntries[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	waiting := append(changesBetween(t, household(), phone),
+		store.RecordChange{Table: auditLogTable, ID: "by-phone", After: entry},
+		store.RecordChange{Table: valueTable, ID: bills.PaidKey, Before: quoted(laptopList), After: quoted(phoneList)})
+	export := func(ds store.Dataset) []byte {
+		raw, err := store.Export(ds)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	raw, _, err := MergeDatasets(export(phone), export(laptop), waiting, []RecordKey{{Table: transactionTable, ID: "june1"}}, PreferLocal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	merged, err := store.Import(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := amountsOf(merged); !reflect.DeepEqual(got, map[string]int64{"june1": -1200}) {
+		t.Fatalf("payments = %v, want only the one of June 1", got)
+	}
+	if got := merged.KV[bills.PaidKey]; got != phoneList {
+		t.Errorf("paid list = %s, want %s", got, phoneList)
 	}
 }
