@@ -128,7 +128,7 @@ func Merge(target, source []byte, policy Policy) ([]byte, Report, error) {
 			// A collection only the source has: take it wholesale, and count it
 			// so the report explains where the records came from.
 			merged[key] = sourceRaw
-			if recs, ok := decodeRecords(sourceRaw); ok {
+			if recs, ok := decodeRecords(key, sourceRaw); ok {
 				report.Collections = append(report.Collections, CollectionChange{
 					Name: key, Added: len(recs), Total: len(recs),
 				})
@@ -136,8 +136,8 @@ func Merge(target, source []byte, policy Policy) ([]byte, Report, error) {
 			}
 			continue
 		}
-		targetRecs, targetOK := decodeRecords(targetRaw)
-		sourceRecs, sourceOK := decodeRecords(sourceRaw)
+		targetRecs, targetOK := decodeRecords(key, targetRaw)
+		sourceRecs, sourceOK := decodeRecords(key, sourceRaw)
 		if !targetOK || !sourceOK {
 			// Not a record collection (settings, appState, schemaVersion, a
 			// scalar). Keep the target's, and say so when the two differ.
@@ -179,22 +179,46 @@ type record struct {
 // decodeRecords reads a JSON array of objects. ok is false for anything that is
 // not an array — the caller then treats the key as non-mergeable rather than
 // mangling it.
-func decodeRecords(raw json.RawMessage) ([]record, bool) {
+func decodeRecords(collection string, raw json.RawMessage) ([]record, bool) {
 	var items []json.RawMessage
 	if err := json.Unmarshal(raw, &items); err != nil {
 		return nil, false
 	}
 	out := make([]record, 0, len(items))
 	for _, item := range items {
+		out = append(out, record{id: recordKey(collection, item), raw: item})
+	}
+	return out, true
+}
+
+// recordKey extracts the identity key for one record in collection. Most
+// collections are keyed by "id"; molecules are keyed by "name" and placements
+// by "surface/id" (matching internal/kernel/collection.go).
+func recordKey(collection string, raw json.RawMessage) string {
+	switch collection {
+	case "molecules":
+		var probe struct {
+			Name string `json:"name"`
+		}
+		_ = json.Unmarshal(raw, &probe)
+		return probe.Name
+	case "placements":
+		var probe struct {
+			Surface string `json:"surface"`
+			ID      string `json:"id"`
+		}
+		_ = json.Unmarshal(raw, &probe)
+		if probe.Surface != "" && probe.ID != "" {
+			return probe.Surface + "/" + probe.ID
+		}
+		return probe.ID
+	default:
 		var probe struct {
 			ID string `json:"id"`
 		}
-		// An element that is not an object (or has no id) leaves probe.ID empty;
-		// mergeCollection decides what that means for the collection as a whole.
-		_ = json.Unmarshal(item, &probe)
-		out = append(out, record{id: probe.ID, raw: item})
+		_ = json.Unmarshal(raw, &probe)
+		return probe.ID
 	}
-	return out, true
 }
 
 // mergeCollection unions two record lists by id.

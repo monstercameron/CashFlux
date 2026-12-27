@@ -217,3 +217,35 @@ func TestMergeDefaultsToTheConservativePolicy(t *testing.T) {
 		t.Errorf("name = %q, want the target's record kept under the default", got)
 	}
 }
+
+func TestMergeKeepsMoleculesByNameAndPlacementsBySurfaceAndID(t *testing.T) {
+	target := []byte(`{
+		"molecules":[{"name":"mol_a","title":"A","formula":"1 + 1"},{"name":"shared","title":"Target","formula":"10"}],
+		"placements":[{"surface":"dashboard","id":"tile-1","order":1}]
+	}`)
+	source := []byte(`{
+		"molecules":[{"name":"mol_b","title":"B","formula":"2 + 2"},{"name":"shared","title":"Source","formula":"20"}],
+		"placements":[{"surface":"page:p1","id":"tile-1","order":1}]
+	}`)
+	merged, report, err := Merge(target, source, PreferTarget)
+	if err != nil {
+		t.Fatalf("Merge: %v", err)
+	}
+	if len(report.UnmergeableCollections) != 0 {
+		t.Fatalf("UnmergeableCollections = %v, want empty", report.UnmergeableCollections)
+	}
+	mols := collections(t, merged, "molecules")
+	if len(mols) != 3 {
+		t.Fatalf("merged molecules = %d (%v), want 3", len(mols), mols)
+	}
+	byName := map[string]any{}
+	for _, m := range mols {
+		byName[m["name"].(string)] = m["formula"]
+	}
+	if byName["mol_a"] != "1 + 1" || byName["mol_b"] != "2 + 2" || byName["shared"] != "10" {
+		t.Errorf("molecules mismatch: %v", byName)
+	}
+	if got := collections(t, merged, "placements"); len(got) != 2 {
+		t.Errorf("placements with same id on different surfaces collapsed: %v", got)
+	}
+}
