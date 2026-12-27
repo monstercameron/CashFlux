@@ -152,6 +152,13 @@ var commands = map[string]func(context.Context, *device.Device, things) error{
 		}
 		return d.KeepSyncCopies(ctx, raw, raw)
 	},
+	"KeepSyncConflictCopies": func(ctx context.Context, d *device.Device, _ things) error {
+		raw, err := store.Export(store.EmptyDataset())
+		if err != nil {
+			return err
+		}
+		return d.KeepSyncConflictCopies(ctx, "conflict", raw, raw)
+	},
 	"KeepSample": func(ctx context.Context, d *device.Device, _ things) error {
 		sample := store.EmptyDataset() // with nothing in it there is nothing to keep
 		sample.Tasks = []domain.Task{{ID: "own", Title: "Mow the lawn"}}
