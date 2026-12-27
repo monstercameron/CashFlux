@@ -21,6 +21,7 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- An account can keep its rates by day. Interest, payoff plans, Debt, Allocate, Home, the health score and forecasts use the rate that applies on the day. Older files load unchanged.
 - Matching payments to bills looks only at the days around the open bills.
 - The "Transactions" button of a bill opens the payments joined to it, whatever the bank calls the payee, and is left out when there are none.
 - Looking for alerts copies far less of the payments.
@@ -41,6 +42,9 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Two devices that each turn down the card offered for a bill both keep their answer, and the history records it.
+- A new interest rate on a loan no longer rewrites the months that are already booked. The app asks whether the old rate was wrong or the rate changed, and from which day, and shows before saving how many booked months change and what that does to what you owe.
+- Interest on a loan that you corrected from a statement stays as you wrote it. Before, saving the correction, a later payment or any edit of a payment put the app's estimate back, and Undo then failed. You can still ask for the estimate again.
 - "left after these 3" on Bills counts only the bills that come off.
 - Bills says first when an account it pays from is overdrawn or runs short, also when three payments are late.
 - **Back after "Record payment" shows the bill,** not the same form for next month, where one more press booked a second payment.

@@ -4,6 +4,18 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: loan interest that a person corrected, and rates by day
+
+The first cause was outside the loans area. After every kernel command and undo, the host still ran the old app's `settleLoans`, which wrote its estimate over the correction in the same second and left Undo in conflict. The kernel settles loans inside each command, so the host now only tells its listeners (`f0a57df6c`).
+
+The second was that nothing recorded who set an amount. `Transaction.ShareSource` says so now, and recalculation passes over what a person set (`83378f5d7`). The third was one rate for all time. `Account.RateHistory` holds rates by day, `RateAPROn` reads them, and `SetTerms` refuses a changed rate on a loan with booked interest until somebody says whether the old one was wrong (`8b8ccc535`). On the $300,000 loan at 6%, calling 7% a correction changes 11 months and adds $2,817.41 to what is owed; calling it a change from today alters nothing booked.
+
+`LoanInterest.tla` has the corrections and the dated rates with a broken configuration for each guard, and `Loans.lean` has the recalculation with a rate per month, with 1,003 vectors for the Go code. The loans lane ran both; the coordinator read the code but did not run the proofs again.
+
+Known and open: the edit drawer on Accounts still sets the rate without the question, and on a loan with rates by day its new rate would not be used. The lane that owns that page has it.
+
+The list of declined card offers (`cashflux:bills:card-declined`) was on no list of stored values, so the history did not record it and it was one choice for sync. It is on both lists now.
+
 ## 2026-12-27: bills on a credit card
 
 The bill form only offered cash accounts. A card payment made into a bill lost its card, and a bill without an account counts as cash, so it came off "You can spend" now and again with the card's own payment. Saving, matching and the forecast could handle cards all along. A bill without an account whose payments were all made with one card in its currency now offers that card once; "Leave as is" is remembered.
