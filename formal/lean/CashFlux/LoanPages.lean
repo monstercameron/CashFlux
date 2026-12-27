@@ -2,8 +2,8 @@
 SPDX-License-Identifier: MIT
 
 Calculations of Loans, Payments, Credit, and Reconciliation:
-1. Loan schedules, summaries, passed interest, term remainder, Later, and calendar-year rollups
-   (`repay.Terms.With`, `repay.Terms.Summary`, `repay.Terms.LeftAtTerm`, `repay.Later`,
+1. Loan schedules, summaries, passed interest, term remainder, a payment ahead, and calendar-year rollups
+   (`repay.Terms.With`, `repay.Terms.Summary`, `repay.Terms.LeftAtTerm`, `repay.PassedPlan`,
    `loans.loan.years`);
 2. Payment windows and due dates (`repay.Payments.On`, `repay.Payments.Done`,
    `repay.Payments.PaidOn`, `repay.purchases.refunds`, `repay.Due.DaysAfter`), including Gregorian
@@ -440,7 +440,7 @@ theorem leftAtTerm_eq_schedule (leftTerm owed : Nat) (rows : List TermRow)
   rw [List.getElem?_eq_getElem (by omega)]
   rfl
 
-/-- Exact model of `repay.Later` (`internal/repay/done.go:90-116`): advances by 1 month, charging
+/-- Exact model of `repay.PassedPlan` (`internal/repay/passed.go`) for one month: advances by 1 month, charging
 one month's interest `passed` on `owed` before starting the schedule on `owed + passed`. -/
 def laterWith (p q owed want : Nat) (settle : Bool) (n : Nat) : List TermRow :=
   termsWith p q owed (Amortize.interest p q owed) want settle n
@@ -448,7 +448,7 @@ def laterWith (p q owed want : Nat) (settle : Bool) (n : Nat) : List TermRow :=
 def laterSummary (p q owed want : Nat) (settle : Bool) (n leftTerm : Nat) : TermSummary :=
   termsSummary p q owed (Amortize.interest p q owed) want settle n leftTerm
 
-/-- **`LaterSummary` agrees with `LaterPlan`**, and when it clears, its principal sums to `owed`. -/
+/-- **`PassedSummary` agrees with `PassedPlan`**, and when it clears, its principal sums to `owed`. -/
 theorem later_summary_eq_plan (p q owed want : Nat) (settle : Bool) (n leftTerm : Nat) :
     let rows := laterWith p q owed want settle n
     let sum := laterSummary p q owed want settle n leftTerm
@@ -901,7 +901,15 @@ structure DueSlot where
   marked : Bool
   recordsCover : Bool
   owedPositive : Bool
+  /-- The day of the payment with which a marked one was paid, or none when it was only marked. -/
+  paidWith : Option Nat := none
   deriving DecidableEq, Repr
+
+/-- Whether a day is after the payment that settled a due date. -/
+def tooLate (settledOn : Option Nat) (day : Nat) : Bool :=
+  match settledOn with
+  | some on => decide (on < day)
+  | none => false
 
 /-- Assigned total and in-window `PaidOn` day for one due date. -/
 structure AssignedShare where
@@ -909,13 +917,13 @@ structure AssignedShare where
   paidOn : Option Nat
   deriving DecidableEq, Repr, Inhabited
 
-/-- Exact model of `Payments.wantsLate` (`repay/done.go`). -/
+/-- Exact model of `Payments.wantsLate` (`repay/done.go`) for one amount all the time. -/
 def wantsLate (slot : DueSlot) (paidSoFar target : Nat) : Bool :=
   if target = 0 && 0 < paidSoFar then false
   else if 0 < target && target ≤ paidSoFar then false
   else if paidSoFar = 0 && !slot.recordsCover then false
   else if !slot.owedPositive then false
-  else !slot.marked
+  else !slot.marked || slot.paidWith.isSome
 
 /-- Processes Bands 1 and 2 (`[due, nextOpens - 1]`): exclusively for `due`. -/
 def assignExclusive (due graceEnd nextOpens target : Nat) :
@@ -932,16 +940,17 @@ def assignExclusive (due graceEnd nextOpens target : Nat) :
     else
       assignExclusive due graceEnd nextOpens target (curTot + amt) curInW curPOn rest
 
-/-- Processes Band 3 overlap zone `[nextOpens, nextDue - 1]`: fills `due` first, remainder to `nextDue`. -/
-def assignZone (nextOpens nextDue target : Nat) (wantsPrev : Bool) :
+/-- Processes Band 3 overlap zone `[nextOpens, nextDue - 1]`: fills `due` first, remainder to `nextDue`.
+Nothing from after the payment that settled `due` is for it. -/
+def assignZone (nextOpens nextDue target : Nat) (wantsPrev : Bool) (settledOn : Option Nat) :
     Nat → Nat → Nat → Option Nat → List (Nat × Nat) → Nat × Nat × Nat × Option Nat
   | cTot, nTot, nInW, nPOn, [] => (cTot, nTot, nInW, nPOn)
   | cTot, nTot, nInW, nPOn, (day, amt) :: rest =>
     if amt = 0 ∨ day < nextOpens ∨ nextDue ≤ day then
-      assignZone nextOpens nextDue target wantsPrev cTot nTot nInW nPOn rest
+      assignZone nextOpens nextDue target wantsPrev settledOn cTot nTot nInW nPOn rest
     else
       let forPrev :=
-        if !wantsPrev then 0
+        if !wantsPrev || tooLate settledOn day then 0
         else if target = 0 then (if cTot = 0 then amt else 0)
         else if cTot < target then min amt (target - cTot)
         else 0
@@ -954,7 +963,7 @@ def assignZone (nextOpens nextDue target : Nat) (wantsPrev : Bool) :
         else match nPOn with
           | some _ => nPOn
           | none => if target ≤ nInW' then some day else none
-      assignZone nextOpens nextDue target wantsPrev cTot' nTot' nInW' nPOn' rest
+      assignZone nextOpens nextDue target wantsPrev settledOn cTot' nTot' nInW' nPOn' rest
 
 /-- Sum of payment amounts whose calendar day lies in `[lo, hi)`. -/
 def inflowIn (lo hi : Nat) : List (Nat × Nat) → Nat
@@ -988,12 +997,12 @@ private theorem assignExclusive_conserves (due graceEnd nextOpens target : Nat)
         have h := ih (curTot + amt) curInW curPOn
         rw [h]; omega
 
-private theorem assignZone_conserves (nextOpens nextDue target : Nat) (wantsPrev : Bool)
+private theorem assignZone_conserves (nextOpens nextDue target : Nat) (wantsPrev : Bool) (settledOn : Option Nat)
     (pays : List (Nat × Nat)) :
     ∀ cTot nTot nInW nPOn,
-      let res := assignZone nextOpens nextDue target wantsPrev cTot nTot nInW nPOn pays
+      let res := assignZone nextOpens nextDue target wantsPrev settledOn cTot nTot nInW nPOn pays
       res.1 + res.2.1 = cTot + nTot + inflowIn nextOpens nextDue pays ∧
-      (wantsPrev = false → res.1 = cTot ∧ res.2.1 = nTot + inflowIn nextOpens nextDue pays) := by
+      ((wantsPrev = false ∨ ∀ p ∈ pays, tooLate settledOn p.1 = true) → res.1 = cTot ∧ res.2.1 = nTot + inflowIn nextOpens nextDue pays) := by
   induction pays with
   | nil => intro cTot nTot nInW nPOn; simp [assignZone, inflowIn]
   | cons p rest ih =>
@@ -1003,11 +1012,12 @@ private theorem assignZone_conserves (nextOpens nextDue target : Nat) (wantsPrev
     by_cases hskip : amt = 0 ∨ day < nextOpens ∨ nextDue ≤ day
     · have hcond : ¬(0 < amt ∧ nextOpens ≤ day ∧ day < nextDue) := by omega
       rw [ite_eq_left hskip, ite_eq_right hcond, Nat.zero_add]
-      exact ih cTot nTot nInW nPOn
+      have h := ih cTot nTot nInW nPOn
+      exact ⟨h.1, fun hw => h.2 (hw.imp id fun h p hp => h p (List.mem_cons_of_mem _ hp))⟩
     · have hcond : 0 < amt ∧ nextOpens ≤ day ∧ day < nextDue := by omega
       rw [ite_eq_right hskip, ite_eq_left hcond]
       let forPrev :=
-        if !wantsPrev then 0
+        if !wantsPrev || tooLate settledOn day then 0
         else if target = 0 then (if cTot = 0 then amt else 0)
         else if cTot < target then min amt (target - cTot)
         else 0
@@ -1026,9 +1036,13 @@ private theorem assignZone_conserves (nextOpens nextDue target : Nat) (wantsPrev
         dsimp only [forPrev] at h1 ⊢
         omega
       · intro hwf
-        have ⟨h2a, h2b⟩ := hrec.2 hwf
+        have ⟨h2a, h2b⟩ := hrec.2 (hwf.imp id fun h p hp => h p (List.mem_cons_of_mem _ hp))
+        have hskipPrev : (!wantsPrev || tooLate settledOn day) = true := by
+          rcases hwf with h | h
+          · simp [h]
+          · simp [h (day, amt) (List.mem_cons_self ..)]
         dsimp only [forPrev] at h2a h2b ⊢
-        simp only [hwf, Bool.not_false, ↓reduceIte, Nat.add_zero, Nat.sub_zero] at h2a h2b ⊢
+        simp only [hskipPrev, ↓reduceIte, Nat.add_zero, Nat.sub_zero] at h2a h2b ⊢
         exact ⟨h2a, by omega⟩
 
 private theorem inflowIn_split (lo mid hi : Nat) (h1 : lo ≤ mid) (h2 : mid ≤ hi)
@@ -1069,7 +1083,7 @@ def assignLoop (target : Nat) (pays : List (Nat × Nat)) :
   | curTot, curInW, curPOn, slot :: rest =>
     let (t1, _, pOn1) := assignExclusive slot.due slot.graceEnd slot.nextOpens target curTot curInW curPOn pays
     let wl := wantsLate slot t1 target
-    let (tFinal, nTot, nInW, nPOn) := assignZone slot.nextOpens slot.nextDue target wl t1 0 0 none pays
+    let (tFinal, nTot, nInW, nPOn) := assignZone slot.nextOpens slot.nextDue target wl slot.paidWith t1 0 0 none pays
     let (tailShares, lastCarry) := assignLoop target pays nTot nInW nPOn rest
     (⟨tFinal, pOn1⟩ :: tailShares, lastCarry)
 
@@ -1104,8 +1118,8 @@ private theorem assignLoop_sum_eq (target : Nat) (pays : List (Nat × Nat)) :
     rcases hexEq : assignExclusive s.due s.graceEnd s.nextOpens target curTot curInW curPOn pays with ⟨t1, inW1, pOn1⟩
     rw [hexEq] at hex
     let wl := wantsLate s t1 target
-    have hzn := (assignZone_conserves s.nextOpens s.nextDue target wl pays t1 0 0 none).1
-    rcases hznEq : assignZone s.nextOpens s.nextDue target wl t1 0 0 none pays with ⟨tFinal, nTot, nInW, nPOn⟩
+    have hzn := (assignZone_conserves s.nextOpens s.nextDue target wl s.paidWith pays t1 0 0 none).1
+    rcases hznEq : assignZone s.nextOpens s.nextDue target wl s.paidWith t1 0 0 none pays with ⟨tFinal, nTot, nInW, nPOn⟩
     rw [hznEq] at hzn
     have hrec := ih s.nextDue nTot nInW nPOn hrest
     dsimp only [wl] at hex hzn hznEq hrec ⊢
@@ -1155,12 +1169,12 @@ theorem assignSchedule_sum_le_inflow (target : Nat) (pays : List (Nat × Nat))
     (match slots.getLast? with | some s => s.nextDue | none => start) pays
   omega
 
-/-- **Self-healing (mark paid):** marking `d(k)` as paid makes nothing missing for `d(k)`, so every
+/-- **Self-healing (mark paid):** marking `d(k)` as paid, when no payment came on that day, makes nothing missing for `d(k)`, so every
 cent in the overlap zone `[opens(d(k+1)), d(k+1))` goes directly to `d(k+1)`. -/
 theorem mark_ends_shift (slot : DueSlot) (curTot target : Nat) (pays : List (Nat × Nat))
-    (hmarked : slot.marked = true) :
+    (hmarked : slot.marked = true) (hno : slot.paidWith = none) :
     wantsLate slot curTot target = false ∧
-    let res := assignZone slot.nextOpens slot.nextDue target (wantsLate slot curTot target) curTot 0 0 none pays
+    let res := assignZone slot.nextOpens slot.nextDue target (wantsLate slot curTot target) slot.paidWith curTot 0 0 none pays
     res.1 = curTot ∧ res.2.1 = inflowIn slot.nextOpens slot.nextDue pays := by
   have hwl : wantsLate slot curTot target = false := by
     unfold wantsLate
@@ -1172,11 +1186,36 @@ theorem mark_ends_shift (slot : DueSlot) (curTot target : Nat) (pays : List (Nat
         · rfl
         · split
           · rfl
-          · simp [hmarked]
-  have hzn := (assignZone_conserves slot.nextOpens slot.nextDue target false pays curTot 0 0 none).2 rfl
+          · simp [hmarked, hno]
+  have hzn := (assignZone_conserves slot.nextOpens slot.nextDue target false slot.paidWith pays curTot 0 0 none).2 (.inl rfl)
   refine ⟨hwl, ?_⟩
   rw [hwl]
   simpa using hzn
+
+/-- **Money from after the payment that settled a due date is for the next one:** all of it. -/
+theorem after_the_payment_is_free (slot : DueSlot) (on curTot target : Nat) (pays : List (Nat × Nat))
+    (hon : slot.paidWith = some on) (hafter : ∀ p ∈ pays, on < p.1) :
+    let res := assignZone slot.nextOpens slot.nextDue target (wantsLate slot curTot target) slot.paidWith curTot 0 0 none pays
+    res.1 = curTot ∧ res.2.1 = inflowIn slot.nextOpens slot.nextDue pays := by
+  have h := (assignZone_conserves slot.nextOpens slot.nextDue target (wantsLate slot curTot target) slot.paidWith pays curTot 0 0 none).2
+    (.inr fun p hp => by simp [tooLate, hon, hafter p hp])
+  simpa using h
+
+/-- **A late payment that settled a due date does not pay the next one as well:** what it still asked for stays
+with it, whether it was marked or not, and only the rest moves on. -/
+theorem a_late_payment_stays (slot : DueSlot) (curTot target day amt : Nat)
+    (hon : slot.paidWith = some day) (howed : slot.owedPositive = true) (hrec : slot.recordsCover = true)
+    (hleft : curTot < target) (hamt : 0 < amt) (hlo : slot.nextOpens ≤ day) (hhi : day < slot.nextDue) :
+    let res := assignZone slot.nextOpens slot.nextDue target (wantsLate slot curTot target) slot.paidWith curTot 0 0 none [(day, amt)]
+    res.1 = min target (curTot + amt) ∧ res.2.1 = curTot + amt - min target (curTot + amt) := by
+  have hwl : wantsLate slot curTot target = true := by
+    unfold wantsLate
+    simp [hon, howed, hrec, show ¬(target = 0) by omega, show ¬(target ≤ curTot) by omega]
+  have hkeep : ¬(amt = 0 ∨ day < slot.nextOpens ∨ slot.nextDue ≤ day) := by omega
+  rw [hwl]
+  simp only [assignZone, ite_eq_right hkeep, tooLate, hon, Nat.lt_irrefl, decide_false, Bool.not_true, Bool.or_false,
+    Bool.false_eq_true, ↓reduceIte, show ¬(target = 0) by omega, hleft]
+  omega
 
 /-- **Self-healing (payment on or after due date):** receiving at least `max 1 target` in
 `[due, opens(nextDue))` makes nothing missing for `d(k)`, so every cent in the overlap zone goes
@@ -1187,7 +1226,7 @@ theorem on_or_after_due_ends_shift (slot : DueSlot) (curTot curInW target : Nat)
       target ≤ curTot + inflowIn slot.due slot.nextOpens pays) :
     let ex := assignExclusive slot.due slot.graceEnd slot.nextOpens target curTot curInW curPOn pays
     wantsLate slot ex.1 target = false ∧
-    let res := assignZone slot.nextOpens slot.nextDue target (wantsLate slot ex.1 target) ex.1 0 0 none pays
+    let res := assignZone slot.nextOpens slot.nextDue target (wantsLate slot ex.1 target) slot.paidWith ex.1 0 0 none pays
     res.1 = ex.1 ∧ res.2.1 = inflowIn slot.nextOpens slot.nextDue pays := by
   have hex := assignExclusive_conserves slot.due slot.graceEnd slot.nextOpens target pays curTot curInW curPOn
   let ex := assignExclusive slot.due slot.graceEnd slot.nextOpens target curTot curInW curPOn pays
@@ -1203,7 +1242,7 @@ theorem on_or_after_due_ends_shift (slot : DueSlot) (curTot curInW target : Nat)
       have hc2 : (decide (0 < target) && decide (target ≤ curTot + inflowIn slot.due slot.nextOpens pays)) = true := by
         simp; omega
       simp [hc1, hc2]
-  have hzn := (assignZone_conserves slot.nextOpens slot.nextDue target false pays ex.1 0 0 none).2 rfl
+  have hzn := (assignZone_conserves slot.nextOpens slot.nextDue target false slot.paidWith pays ex.1 0 0 none).2 (.inl rfl)
   refine ⟨hwl, ?_⟩
   rw [hwl]
   simpa using hzn
@@ -1218,7 +1257,7 @@ theorem late_single_payment_pays_one_due_only (dueDay ym least : Nat)
     let dNext := dueSerial dueDay (ym + 1)
     let opNext := opensDay dCurr none
     let payDay := dCurr + graceDays + 1
-    let slot : DueSlot := ⟨dCurr, dCurr + graceDays, opNext, dNext, false, true, true⟩
+    let slot : DueSlot := ⟨dCurr, dCurr + graceDays, opNext, dNext, false, true, true, none⟩
     let shares := assignSchedule least [(payDay, least)] [slot]
     shares.length = 2 ∧
     (shares[0]!).paid = least ∧
@@ -1244,17 +1283,17 @@ theorem late_single_payment_pays_one_due_only (dueDay ym least : Nat)
     rw [ite_eq_left hskipEx]
     rfl
   have hwl : wantsLate ⟨dueSerial dueDay ym, dueSerial dueDay ym + graceDays,
-      opensDay (dueSerial dueDay ym) none, dueSerial dueDay (ym + 1), false, true, true⟩ 0 least = true := by
+      opensDay (dueSerial dueDay ym) none, dueSerial dueDay (ym + 1), false, true, true, none⟩ 0 least = true := by
     unfold wantsLate
     simp [show ¬(least = 0) by omega, show ¬(least ≤ 0) by omega]
-  have hzn : assignZone (opensDay (dueSerial dueDay ym) none) (dueSerial dueDay (ym + 1)) least true
+  have hzn : assignZone (opensDay (dueSerial dueDay ym) none) (dueSerial dueDay (ym + 1)) least true none
       0 0 0 none [(dueSerial dueDay ym + graceDays + 1, least)] = (least, 0, 0, none) := by
     unfold assignZone
     rw [ite_eq_right hkeepZn]
-    simp [show ¬(least = 0) by omega, hl, assignZone]
+    simp [show ¬(least = 0) by omega, hl, assignZone, tooLate]
   have hsh : assignSchedule least [(dueSerial dueDay ym + graceDays + 1, least)]
       [⟨dueSerial dueDay ym, dueSerial dueDay ym + graceDays, opensDay (dueSerial dueDay ym) none,
-        dueSerial dueDay (ym + 1), false, true, true⟩] =
+        dueSerial dueDay (ym + 1), false, true, true, none⟩] =
       [⟨least, none⟩, ⟨0, none⟩] := by
     unfold assignSchedule assignLoop
     rw [hex]
@@ -1268,11 +1307,11 @@ theorem late_single_payment_pays_one_due_only (dueDay ym least : Nat)
 
 /-- **Whenever `PaidOn` returns a day from `assignZone` or `assignExclusive`, it lies inside the
 due date's `[From, To]` window.** -/
-theorem assignZone_paidOn_in_window (nextOpens nextDue target : Nat) (wantsPrev : Bool)
+theorem assignZone_paidOn_in_window (nextOpens nextDue target : Nat) (wantsPrev : Bool) (settledOn : Option Nat)
     (pays : List (Nat × Nat)) :
     ∀ cTot nTot nInW nPOn d,
       (∀ d0, nPOn = some d0 → nextOpens ≤ d0 ∧ d0 < nextDue) →
-      (assignZone nextOpens nextDue target wantsPrev cTot nTot nInW nPOn pays).2.2.2 = some d →
+      (assignZone nextOpens nextDue target wantsPrev settledOn cTot nTot nInW nPOn pays).2.2.2 = some d →
       nextOpens ≤ d ∧ d < nextDue := by
   induction pays with
   | nil => intro _ _ _ nPOn d h0 h; exact h0 d h
@@ -1291,7 +1330,7 @@ theorem assignZone_paidOn_in_window (nextOpens nextDue target : Nat) (wantsPrev 
         rw [hnp] at hd0
         have hxeq : x = d0 := by
           dsimp only at hd0
-          by_cases hz : (amt - (if (!wantsPrev) = true then 0 else if target = 0 then if cTot = 0 then amt else 0 else if cTot < target then min amt (target - cTot) else 0)) = 0
+          by_cases hz : (amt - (if (!wantsPrev || tooLate settledOn day) = true then 0 else if target = 0 then if cTot = 0 then amt else 0 else if cTot < target then min amt (target - cTot) else 0)) = 0
           · rw [ite_eq_left hz] at hd0; exact Option.some.inj hd0
           · rw [ite_eq_right hz] at hd0; exact Option.some.inj hd0
         subst hxeq
@@ -1299,10 +1338,10 @@ theorem assignZone_paidOn_in_window (nextOpens nextDue target : Nat) (wantsPrev 
       | none =>
         rw [hnp] at hd0
         dsimp only at hd0
-        by_cases hz : (amt - (if (!wantsPrev) = true then 0 else if target = 0 then if cTot = 0 then amt else 0 else if cTot < target then min amt (target - cTot) else 0)) = 0
+        by_cases hz : (amt - (if (!wantsPrev || tooLate settledOn day) = true then 0 else if target = 0 then if cTot = 0 then amt else 0 else if cTot < target then min amt (target - cTot) else 0)) = 0
         · rw [ite_eq_left hz] at hd0; cases hd0
         · rw [ite_eq_right hz] at hd0
-          by_cases ht : target ≤ nInW + (amt - (if (!wantsPrev) = true then 0 else if target = 0 then if cTot = 0 then amt else 0 else if cTot < target then min amt (target - cTot) else 0))
+          by_cases ht : target ≤ nInW + (amt - (if (!wantsPrev || tooLate settledOn day) = true then 0 else if target = 0 then if cTot = 0 then amt else 0 else if cTot < target then min amt (target - cTot) else 0))
           · rw [ite_eq_left ht] at hd0
             have hdeq : day = d0 := Option.some.inj hd0
             subst hdeq

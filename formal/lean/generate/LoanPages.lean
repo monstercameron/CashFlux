@@ -169,16 +169,18 @@ def verdictCode : Verdict → Nat
   | .unsure => 3
   | .unjudged => 4
 
-/-- Kind 0 (28 fields): `Payments.On`, `Payments.PaidFor`, `Payments.Done`, `Payments.PaidOn`,
+/-- Kind 0 (29 fields): `Payments.On`, `Payments.PaidFor`, `Payments.Done`, `Payments.PaidOn`,
 `Due.DaysAfter`, `On` disjointness with `ym+1`, and once-per-cent oldest-first assignment for
 both `ym` and `ym+1`.
 0, dueDay, stmtDay, ym, todayOff, minPay, known, statedToday, marked,
 firstOff (-1=none), p1Off, p1Amt, p2Off, p2Amt, u1Off, u1Amt,
 wantFromOff, wantToOff, wantOnAmt, wantDaysAfter, wantVerdict,
 wantPaidCurr, wantDoneCurr, wantPaidOnCurr (-1=none),
-wantNextFromOff, wantPaidNext, wantDoneNext, wantPaidOnNext (-1=none) -/
+wantNextFromOff, wantPaidNext, wantDoneNext, wantPaidOnNext (-1=none),
+settledOff: the day for which it was marked (-1=none) -/
 def paymentRow (dueDay stmtDay ym todayOff minPay : Nat) (known : Bool) (statedToday : Int)
-    (marked : Bool) (firstOff : Int) (p1Off p1Amt p2Off p2Amt u1Off u1Amt : Nat) : String :=
+    (marked : Bool) (firstOff : Int) (p1Off p1Amt p2Off p2Amt u1Off u1Amt : Nat)
+    (settledOff : Int := -1) : String :=
   let prev2Due := dueSerial dueDay (ym - 2)
   let prevDue := dueSerial dueDay (ym - 1)
   let due := dueSerial dueDay ym
@@ -219,6 +221,8 @@ def paymentRow (dueDay stmtDay ym todayOff minPay : Nat) (known : Bool) (statedT
   let sortedPays := match payList with
     | [a, b] => if b.1 < a.1 then [b, a] else [a, b]
     | xs => xs
+  let settledOn := if settledOff ≥ 0 && payList.any (fun m => m.1 = epoch2025 + settledOff.toNat)
+    then some (epoch2025 + settledOff.toNat) else none
   let mkSlot (d nextOp nextD : Nat) (fromD : Nat) (isMarked : Bool) : DueSlot :=
     { due := d
       graceEnd := d + graceDays
@@ -226,7 +230,8 @@ def paymentRow (dueDay stmtDay ym todayOff minPay : Nat) (known : Bool) (statedT
       nextDue := nextD
       marked := isMarked
       recordsCover := hasRecords && decide (firstDay < fromD)
-      owedPositive := !known || decide (0 < owedAt fromD) }
+      owedPositive := !known || decide (0 < owedAt fromD)
+      paidWith := if isMarked then settledOn else none }
   let slots : List DueSlot := [
     mkSlot prevDue fromDay due prevFromDay false,
     mkSlot due nextFromDay nextDue fromDay marked,
@@ -238,7 +243,7 @@ def paymentRow (dueDay stmtDay ym todayOff minPay : Nat) (known : Bool) (statedT
   let doneCurr := isDone marked known (-statedToday) due today shCurr.paid minPay
   let doneNext := isDone false known (-statedToday) nextDue today shNext.paid minPay
   let pOnOff (opt : Option Nat) : Int := match opt with | some d => Int.ofNat (d - epoch2025) | none => -1
-  s!"0\t{dueDay}\t{stmtDay}\t{ym}\t{todayOff}\t{minPay}\t{bool01 known}\t{statedToday}\t{bool01 marked}\t{firstOff}\t{p1Off}\t{p1Amt}\t{p2Off}\t{p2Amt}\t{u1Off}\t{u1Amt}\t{fromDay - epoch2025}\t{toDay - epoch2025}\t{paidAmt}\t{dAfter}\t{verdictCode verdict}\t{shCurr.paid}\t{bool01 doneCurr}\t{pOnOff shCurr.paidOn}\t{nextFromDay - epoch2025}\t{shNext.paid}\t{bool01 doneNext}\t{pOnOff shNext.paidOn}"
+  s!"0\t{dueDay}\t{stmtDay}\t{ym}\t{todayOff}\t{minPay}\t{bool01 known}\t{statedToday}\t{bool01 marked}\t{firstOff}\t{p1Off}\t{p1Amt}\t{p2Off}\t{p2Amt}\t{u1Off}\t{u1Amt}\t{fromDay - epoch2025}\t{toDay - epoch2025}\t{paidAmt}\t{dAfter}\t{verdictCode verdict}\t{shCurr.paid}\t{bool01 doneCurr}\t{pOnOff shCurr.paidOn}\t{nextFromDay - epoch2025}\t{shNext.paid}\t{bool01 doneNext}\t{pOnOff shNext.paidOn}\t{settledOff}"
 
 /-- Kind 1 (8 fields): `purchases.refunds` (`isRefund`).
 1, b1Day, b1Amt, b2Day, b2Amt, creditDay, creditAmt, wantIsRefund -/
@@ -326,6 +331,20 @@ def paymentsVectors : List String :=
     let u1Off := if hasU1 then dueOff - 8 + (part 17 % 16) else 0
     let u1Amt := if hasU1 then ((part 18 % 25) + 1) * 1000 else 0
     (dueDay, stmtDay, ym, todayOff, minPay, known, statedToday, marked, firstOff, p1Off, p1Amt, p2Off, p2Amt, u1Off, u1Amt)
+  -- Marked with a payment: the parts up to that day stay with it, and later money is for the next one.
+  let settled := (randoms 30304 60).map fun seed =>
+    let part (k : Nat) := next (seed + 19 * k) / 2 ^ 20
+    let duePool : List Nat := [1, 10, 15, 28, 30, 31]
+    let dueDay := duePool[part 1 % duePool.length]!
+    let ym := 2026 * 12 + (part 2 % 28)
+    let dueOff := dueSerial dueDay ym - epoch2025
+    let minPay := ((part 3 % 40) + 5) * 1000
+    let p1Off := dueOff + (part 4 % 24)
+    let p2Off := dueOff + (part 5 % 24)
+    let p1Amt := if part 6 % 3 = 0 then minPay else ((part 6 % 60) + 1) * 1000
+    let p2Amt := if part 7 % 4 = 0 then 0 else ((part 7 % 60) + 1) * 1000
+    let settledOff : Int := if part 8 % 5 = 0 then Int.ofNat (dueOff + 2) else Int.ofNat p1Off
+    paymentRow dueDay 0 ym (dueOff + 24) minPay true (-900000) true (Int.ofNat (dueOff - 60)) p1Off p1Amt p2Off p2Amt 0 0 settledOff
   let fixed1 : List (Nat × Nat × Nat × Nat × Nat × Nat) := [
     (10, 5000, 0,  0,     10, 5000),  -- same day, exact amount -> refund
     (10, 5000, 0,  0,     15, 2500),  -- later day, smaller -> refund
@@ -336,7 +355,7 @@ def paymentsVectors : List String :=
     (0,  0,    0,  0,     15, 1000)   -- no purchases -> NOT refund
   ]
   (fixed0 ++ rands0).map (fun (dd, sd, ym, td, mp, kn, st, mk, fo, p1o, p1a, p2o, p2a, u1o, u1a) =>
-    paymentRow dd sd ym td mp kn st mk fo p1o p1a p2o p2a u1o u1a) ++
+    paymentRow dd sd ym td mp kn st mk fo p1o p1a p2o p2a u1o u1a) ++ settled ++
   fixed1.map (fun (b1d, b1a, b2d, b2a, cd, ca) => refundRow b1d b1a b2d b2a cd ca)
 
 /-! ### 3. `loan-pages-booking.tsv` -/

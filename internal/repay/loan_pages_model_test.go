@@ -201,13 +201,13 @@ func TestPaymentsMatchTheProvedModel(t *testing.T) {
 		}
 	}
 
-	var kind0, kind1 int
+	var kind0, kind1, withPayment int
 	var sawNoDoubleCount bool
 	for idx, line := range lines {
 		switch {
 		case strings.HasPrefix(line, "0\t"):
 			kind0++
-			f := parseInt64Fields(t, line, 28)
+			f := parseInt64Fields(t, line, 29)
 			dueDay, stmtDay, ym := int(f[1]), int(f[2]), int(f[3])
 			today := epoch2025.AddDate(0, 0, int(f[4]))
 			minPay := f[5]
@@ -223,6 +223,7 @@ func TestPaymentsMatchTheProvedModel(t *testing.T) {
 			wantPaidCurr, wantDoneCurr, wantPaidOnCurr := f[21], f[22] == 1, f[23]
 			wantNextFrom := epoch2025.AddDate(0, 0, int(f[24]))
 			wantPaidNext, wantDoneNext, wantPaidOnNext := f[25], f[26] == 1, f[27]
+			settledOff := int(f[28])
 
 			acct := domain.Account{
 				ID:            "card-1",
@@ -279,6 +280,19 @@ func TestPaymentsMatchTheProvedModel(t *testing.T) {
 			p, err := repay.NewPayments(acct, rows, nil, statedToday, known, today, settled)
 			if err != nil {
 				t.Fatalf("line %d: NewPayments: %v", idx+1, err)
+			}
+			if settledOff >= 0 {
+				withPayment++
+				p, err = repay.Household{Accounts: []domain.Account{acct}, Today: today,
+					Rows:   func(string) []domain.Transaction { return rows },
+					Stated: func(domain.Account) (int64, bool) { return statedToday, known },
+					Dealt:  func(_ string, d time.Time) (bool, error) { return settled(d) },
+					DealtOn: func(string, time.Time) (time.Time, error) {
+						return epoch2025.AddDate(0, 0, settledOff), nil
+					}}.Payments(acct)
+				if err != nil {
+					t.Fatalf("line %d: Household.Payments: %v", idx+1, err)
+				}
 			}
 			got, err := p.On(due)
 			if err != nil {
@@ -417,7 +431,7 @@ func TestPaymentsMatchTheProvedModel(t *testing.T) {
 			t.Fatalf("line %d: unexpected kind in %q", idx+1, line)
 		}
 	}
-	if kind0 < 100 || kind1 < 5 {
+	if kind0 < 100 || kind1 < 5 || withPayment < 50 {
 		t.Fatalf("unexpectedly few vectors: kind0=%d kind1=%d", kind0, kind1)
 	}
 	if !sawNoDoubleCount {
