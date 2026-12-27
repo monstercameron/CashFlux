@@ -26,14 +26,34 @@ type buttons struct {
 	id                                           string
 	edit, archived, match, transfer, remove, own bool
 	checks, debt, invested                       bool
+	alertPay, alertTransfer, alertTransactions   bool
 }
 
 func (p *page) buttons(t *rx.Track, d accounts.Details) buttons {
 	_, checks := p.check(t, d.AccountID)
-	return buttons{
+	out := buttons{
 		id: d.AccountID, edit: d.Form.CanEdit, archived: d.Archived, match: d.CanMatch, transfer: d.CanTransfer, remove: d.CanRemove,
 		own: d.Form.CanEdit && !d.Archived, checks: checks && !d.Archived, debt: d.Debt, invested: string(d.Kind) == "invested",
 	}
+	shown := 0
+	for _, c := range d.Concerns {
+		if c.Kind == accounts.NoRate && !out.edit {
+			continue
+		}
+		if shown++; shown > 3 {
+			break
+		}
+		covers := c.Kind == accounts.Overdrawn || c.Kind == accounts.OverLimit || c.Kind == accounts.WillRunShort
+		switch {
+		case !out.edit || covers && !out.transfer:
+			out.alertTransactions = true
+		case c.Kind == accounts.Overdrawn || c.Kind == accounts.WillRunShort:
+			out.alertTransfer = true
+		case c.Kind == accounts.OverLimit:
+			out.alertPay = true
+		}
+	}
+	return out
 }
 
 // account is one account to read: what it holds, what can be done with it, and what is known about it.
@@ -162,18 +182,26 @@ func (p *page) standingOf(ctx context.Context, d accounts.Details) []design.Sent
 	return append(out, design.Say("web.accounts.last", design.Word("day", design.Day(ctx, d.Checked, p.today()))))
 }
 
-// accountActions are the buttons beside the main one.
+// accountActions are the buttons beside the main one. An action already offered by an alert in the
+// drawer is left out so the same button is not shown twice.
 func (p *page) accountActions(can buttons) []widgets.Action {
 	var out []widgets.Action
 	switch {
 	case can.invested:
 		out = append(out, widgets.Action{ID: "holdings", Label: kit.Msg("web.accounts.holdings"), Href: pageOf("/investments", accountKey, can.id)})
 	case can.transfer && can.debt:
-		out = append(out, p.inPlace(panel{verb: openVerb, id: transferID, to: can.id}, widgets.Action{ID: "pay", Label: kit.Msg("web.accounts.pay")}))
+		if !can.alertPay {
+			out = append(out, p.inPlace(panel{verb: openVerb, id: transferID, to: can.id}, widgets.Action{ID: "pay", Label: kit.Msg("web.accounts.pay")}))
+		}
 	case can.transfer:
-		out = append(out, p.inPlace(panel{verb: openVerb, id: transferID, from: can.id}, widgets.Action{ID: "transfer", Label: kit.Msg("web.accounts.transfer")}))
+		if !can.alertTransfer {
+			out = append(out, p.inPlace(panel{verb: openVerb, id: transferID, from: can.id}, widgets.Action{ID: "transfer", Label: kit.Msg("web.accounts.transfer")}))
+		}
 	}
-	return append(out, widgets.Action{ID: "transactions", Label: kit.Msg("web.accounts.transactions"), Href: pageOf("/transactions", accountKey, can.id)})
+	if !can.alertTransactions {
+		out = append(out, widgets.Action{ID: "transactions", Label: kit.Msg("web.accounts.transactions"), Href: pageOf("/transactions", accountKey, can.id)})
+	}
+	return out
 }
 
 // accountMenu is what people do with an account once in a while.

@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
 
 func TestUpdateOneClearsStalePreviewOnInvalidInput(t *testing.T) {
@@ -144,5 +145,61 @@ func TestOversizedAmountsSayTooLarge(t *testing.T) {
 		enter(s, "Priya's Student Loan", huge)
 		s.Press("button", "Save Priya's Student Loan")
 		s.WaitFor("too large message", has(s, want))
+	})
+}
+
+func TestAccountDrawerDoesNotRepeatAlertButtons(t *testing.T) {
+	countLabel := func(s *webuitest.Screen, label string) int {
+		n := 0
+		for _, el := range s.QueryAll(`[role="dialog"] button, [role="dialog"] a`) {
+			if strings.TrimSpace(el.Text()) == label {
+				n++
+			}
+		}
+		return n
+	}
+
+	t.Run("overdrawn checking has one Move money", func(t *testing.T) {
+		over := checking()
+		over.OpeningBalance = usd(-1_820_00)
+		app, api := household(t, over, savings())
+		s := open(t, app, api, "/accounts?open=checking")
+		s.WaitFor("overdrawn alert", has(s, "Everyday Checking is overdrawn by $1,820."))
+		if got := countLabel(s, "Move money"); got != 1 {
+			t.Errorf("drawer has %d 'Move money' actions, want 1", got)
+		}
+		if got := countLabel(s, "Update balance"); got != 1 {
+			t.Errorf("drawer has %d 'Update balance' actions, want 1", got)
+		}
+		if got := countLabel(s, "Transactions"); got != 1 {
+			t.Errorf("drawer has %d 'Transactions' actions, want 1", got)
+		}
+	})
+
+	t.Run("over-limit card has one Pay", func(t *testing.T) {
+		over := sapphire()
+		over.OpeningBalance = usd(-12_000_00)
+		over.CreditLimit = usd(10_000_00)
+		app, api := household(t, checking(), over)
+		s := open(t, app, api, "/accounts?open=sapphire")
+		s.WaitFor("over-limit alert", has(s, "over its limit of $10,000"))
+		if got := countLabel(s, "Pay"); got != 1 {
+			t.Errorf("drawer has %d 'Pay' actions, want 1", got)
+		}
+		if got := countLabel(s, "Update balance"); got != 1 {
+			t.Errorf("drawer has %d 'Update balance' actions, want 1", got)
+		}
+		if got := countLabel(s, "Transactions"); got != 1 {
+			t.Errorf("drawer has %d 'Transactions' actions, want 1", got)
+		}
+	})
+
+	t.Run("normal checking keeps Move money in bar", func(t *testing.T) {
+		app, api := household(t, checking(), savings())
+		s := open(t, app, api, "/accounts?open=checking")
+		s.WaitFor("drawer loaded", has(s, "Balance over time"))
+		if got := countLabel(s, "Move money"); got != 1 {
+			t.Errorf("drawer has %d 'Move money' actions, want 1", got)
+		}
 	})
 }
