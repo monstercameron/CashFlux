@@ -29,6 +29,8 @@ func Reactions() []kernel.Hook
 type API interface {
 // Page returns the steps and what the forms of the setup offer. Anybody may read it.
 Page(ctx context.Context, view View) (Page, error)
+// IsSample is Page.Sample for whoever needs nothing else of it.
+IsSample(ctx context.Context) (bool, error)
 // SetCurrency saves the household's currency together with the first day of its week, in one
 // commit, and records that somebody has chosen them. Saving what is chosen already changes nothing.
 // What budgets have saved for single weeks moves with the day.

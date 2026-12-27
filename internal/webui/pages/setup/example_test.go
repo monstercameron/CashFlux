@@ -61,6 +61,12 @@ var (
 	}
 )
 
+func (e *example) IsSample(context.Context) (bool, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.sample, nil
+}
+
 func (e *example) Page(ctx context.Context, view setup.View) (setup.Page, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()

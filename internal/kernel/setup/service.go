@@ -23,6 +23,13 @@ type Sample func(tx *kernel.Tx) (settings.Settings, error)
 // New returns the setup area on k. sample is the household to look around in.
 func New(k *kernel.Kernel, sample Sample) API { return service{k, sample} }
 
+func (s service) IsSample(ctx context.Context) (bool, error) {
+	return kernel.Query(ctx, s.k, func(r kernel.Reader) (bool, error) {
+		active, _, err := kernel.Value(r, kernel.Values, keySample)
+		return active == set, err
+	})
+}
+
 func (s service) Page(ctx context.Context, view View) (Page, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Page, error) {
 		return page(r, view, s.k.Today(), s.k.Allows(kernel.EditRecords), s.k.Allows(kernel.ManageMembers))
