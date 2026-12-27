@@ -69,16 +69,15 @@ func (h Household) Saving(owed Owed) ([]goalplan.Goal, error) {
 			until := dateutil.CalendarDayUTC(g.PausedUntil)
 			g.Wait = (until.Year()-h.Today.Year())*12 + int(until.Month()-h.Today.Month())
 		}
-		others := money.Zero(debt.Currency)
 		for _, part := range []struct {
 			to   *money.Money
 			from money.Money
-		}{{&g.Due, due}, {&others, paid[debt.ID]}, {&g.Bills, money.New(owed.Each[debt.ID].Amount, debt.Currency)}, {&g.Others, monthly[debt.ID]}} {
+		}{{&g.Due, due}, {&g.OthersDue, paid[debt.ID]}, {&g.Bills, money.New(owed.Each[debt.ID].Amount, debt.Currency)}, {&g.Others, monthly[debt.ID]}} {
 			if *part.to, err = h.Rates.Convert(part.from, g.Needs.Currency); err != nil {
 				return nil, fmt.Errorf("safespend: payments to debt %s: %w", debt.ID, err)
 			}
 		}
-		g.Needs.Amount = goalplan.StillAsks(goalplan.StillAsks(g.Needs.Amount, g.Due.Amount), others.Amount)
+		g.Needs.Amount = goalplan.StillAsks(goalplan.StillAsks(g.Needs.Amount, g.Due.Amount), g.OthersDue.Amount)
 		if err := h.also(paid, debt, g.Needs); err != nil {
 			return nil, err
 		}

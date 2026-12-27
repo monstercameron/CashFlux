@@ -68,6 +68,9 @@ type Goal struct {
 	DebtLater          []DebtRate
 	DebtBalance        money.Money
 	Bills, Due, Others money.Money
+	// OthersDue is what the goals for the same debt that come before this one still set aside this month.
+	// Needs leaves it out already.
+	OthersDue money.Money
 	// Wait is how many months, this one counted, pass before a pause of such a goal ends. The bills go on
 	// in them. Zero for one that is not paused.
 	Wait int
@@ -90,7 +93,7 @@ func Of(goal domain.Goal, rates currency.Rates, today time.Time) (Goal, error) {
 	code := goal.TargetAmount.Currency
 	today = dateutil.CalendarDayUTC(today)
 	zero := money.Zero(code)
-	g := Goal{Goal: goal, Have: zero, ToGo: zero, Aside: zero, Used: zero, Needs: zero, DebtBalance: zero, Bills: zero, Due: zero, Others: zero,
+	g := Goal{Goal: goal, Have: zero, ToGo: zero, Aside: zero, Used: zero, Needs: zero, DebtBalance: zero, Bills: zero, Due: zero, Others: zero, OthersDue: zero,
 		Paused: dateutil.CalendarDayUTC(goal.PausedUntil).After(today) && !goal.PausedUntil.IsZero()}
 
 	var err error
@@ -223,7 +226,7 @@ func (g Goal) Rest() (money.Money, error) {
 	if err != nil {
 		return rest, err
 	}
-	rest.Amount = StillAsks(rest.Amount, g.Due.Amount)
+	rest.Amount = StillAsks(StillAsks(rest.Amount, g.Due.Amount), g.OthersDue.Amount)
 	if !g.Bills.IsPositive() && !g.Others.IsPositive() {
 		return rest, nil
 	}
