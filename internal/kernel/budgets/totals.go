@@ -439,7 +439,7 @@ func (p picture) pool(r kernel.Reader, page *Page) error {
 	if err != nil {
 		return err
 	}
-	flex, err := budgeting.EvaluateFlex(p.figures.Categories, p.ratedMonth, p.figures.Recurring, allowed.Target.Amount, p.rates, p.from, p.to)
+	flex, err := budgeting.EvaluateFlexWithAccounts(p.figures.Categories, p.ratedMonth, p.figures.Recurring, p.figures.Accounts, allowed.Target.Amount, p.rates, p.from, p.to)
 	if err != nil {
 		return err
 	}

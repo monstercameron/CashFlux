@@ -111,6 +111,12 @@ type FlexView struct {
 // recurring occurrences, and non-monthly categories show their smoothed accrual.
 // flexTarget is the single flex number (minor units) in the base currency.
 func EvaluateFlex(cats []domain.Category, ledger NettedLedger, recurrings []domain.Recurring, flexTarget int64, rates currency.Rates, start, end time.Time) (FlexView, error) {
+	return EvaluateFlexWithAccounts(cats, ledger, recurrings, nil, flexTarget, rates, start, end)
+}
+
+// EvaluateFlexWithAccounts is EvaluateFlex with account metadata so fixed bills paid by outgoing
+// transfer (such as loan payments) count toward their category's Actual and Paid checkoff.
+func EvaluateFlexWithAccounts(cats []domain.Category, ledger NettedLedger, recurrings []domain.Recurring, accounts []domain.Account, flexTarget int64, rates currency.Rates, start, end time.Time) (FlexView, error) {
 	if rates.Base == "" {
 		return FlexView{}, fmt.Errorf("evaluate flex: base currency is empty")
 	}
@@ -119,11 +125,11 @@ func EvaluateFlex(cats []domain.Category, ledger NettedLedger, recurrings []doma
 	if err != nil {
 		return FlexView{}, err
 	}
-	spentByCat, err := flexCategorySpending(categories, ledger, rates, start, end)
+	recurring, err := flexRecurringAmounts(categories, recurrings, rates, start, end)
 	if err != nil {
 		return FlexView{}, err
 	}
-	recurring, err := flexRecurringAmounts(categories, recurrings, rates, start, end)
+	spentByCat, err := flexCategorySpending(categories, ledger, recurrings, accounts, rates, start, end)
 	if err != nil {
 		return FlexView{}, err
 	}
@@ -198,25 +204,30 @@ func flexPoolSpending(categories flexCategoryIndex, ledger NettedLedger, rates c
 }
 
 // flexCategorySpending keeps the checkoff ledgers separate from the pooled total.
-func flexCategorySpending(categories flexCategoryIndex, ledger NettedLedger, rates currency.Rates, start, end time.Time) (map[string]int64, error) {
+func flexCategorySpending(categories flexCategoryIndex, ledger NettedLedger, recurrings []domain.Recurring, accounts []domain.Account, rates currency.Rates, start, end time.Time) (map[string]int64, error) {
 	base := rates.Base
 	// Posted expense per category over the window for the checkoff ledgers.
 	spentByCat := map[string]int64{}
+	var periodTxns []domain.Transaction
+	for _, t := range ledger {
+		if dateutil.InRange(t.Date, start, end) {
+			periodTxns = append(periodTxns, t)
+		}
+	}
 	for catID := range categories.classByCat {
 		if categories.ownerByCat[catID].id != catID {
 			continue
 		}
 		budget := domain.Budget{CategoryID: catID}
 		covers := make(map[string]bool)
+		var ownedIDs []string
 		for id, owner := range categories.ownerByCat {
 			if owner.id == catID {
 				covers[id] = true
+				ownedIDs = append(ownedIDs, id)
 			}
 		}
-		for _, t := range ledger {
-			if !dateutil.InRange(t.Date, start, end) {
-				continue
-			}
+		for _, t := range periodTxns {
 			t = WholeIn(t, rates, base)
 			contribution, ok, err := ContributionChecked(budget, t, func(id string) bool { return covers[id] })
 			if err != nil {
@@ -232,6 +243,19 @@ func flexCategorySpending(categories flexCategoryIndex, ledger NettedLedger, rat
 			spentByCat[catID], err = money.Add(spentByCat[catID], converted.Amount)
 			if err != nil {
 				return nil, fmt.Errorf("sum flex category %q spending: %w", catID, err)
+			}
+		}
+		if categories.classByCat[catID] == domain.ClassFixed && len(recurrings) > 0 {
+			commitBudget := domain.Budget{CategoryIDs: ownedIDs}
+			paid, err := PaidByTransferWithAccounts(commitBudget, recurrings, periodTxns, accounts, start, end, base, rates)
+			if err != nil {
+				return nil, fmt.Errorf("evaluate flex category %q transfer bills: %w", catID, err)
+			}
+			if paid.IsPositive() {
+				spentByCat[catID], err = money.Add(spentByCat[catID], paid.Amount)
+				if err != nil {
+					return nil, fmt.Errorf("sum flex category %q transfer bills: %w", catID, err)
+				}
 			}
 		}
 	}
