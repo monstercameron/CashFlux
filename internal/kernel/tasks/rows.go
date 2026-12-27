@@ -294,14 +294,16 @@ func (r rows) board(tasks []domain.Task, group Group) []Column {
 	return out
 }
 
-func (r rows) calendar(tasks []domain.Task, month time.Time) (time.Time, []Day) {
+func (r rows) calendar(tasks []domain.Task, month time.Time, weekStart time.Weekday) (time.Time, []Day) {
 	if month.IsZero() {
 		month = r.today
 	}
 	month = dateutil.MonthStart(month)
 	due := taskview.ByDueDay(tasks)
+	gridStart := dateutil.WeekStart(month, weekStart)
 	var out []Day
-	for day := month; day.Month() == month.Month(); day = day.AddDate(0, 0, 1) {
+	for i := range 42 {
+		day := gridStart.AddDate(0, 0, i)
 		if tasks := due[dateutil.FormatDate(day)]; len(tasks) > 0 {
 			out = append(out, Day{Date: day, Rows: r.all(tasks)})
 		}

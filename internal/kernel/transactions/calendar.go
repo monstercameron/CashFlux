@@ -68,16 +68,18 @@ func (b *books) calendar(view View) (Calendar, error) {
 }
 
 func (b *books) calendarMonth(f *filter, month days) (Calendar, error) {
-	hits, err := f.find(month.has)
-	if err != nil {
-		return Calendar{}, err
-	}
 	prefs, err := kernelread.Preferences(b.r)
 	if err != nil {
 		return Calendar{}, err
 	}
 	starts := prefs.WeekStartWeekday()
-	out := Calendar{Month: month.from, Monday: starts == time.Monday}
+	gridStart := dateutil.WeekStart(month.from, starts)
+	grid := days{from: gridStart, to: gridStart.AddDate(0, 0, 41)}
+	hits, err := f.find(grid.has)
+	if err != nil {
+		return Calendar{}, err
+	}
+	out := Calendar{Month: month.from, WeekStart: starts}
 	if out.Days, err = b.daySums(hits, func(t time.Time) time.Time { return t }); err != nil {
 		return Calendar{}, err
 	}

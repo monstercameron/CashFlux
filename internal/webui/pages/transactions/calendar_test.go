@@ -393,3 +393,84 @@ func TestStripInkedShowsMissingIncomeRates(t *testing.T) {
 		t.Errorf("different missing currencies on spent and in: open=%q note=%q", got[3].Open, got[3].Note)
 	}
 }
+
+type satCalendarAPI struct {
+	transactions.API
+	weekStart time.Weekday
+	days      []transactions.DaySum
+	weeks     []transactions.DaySum
+	month     time.Time
+}
+
+func (a satCalendarAPI) Calendar(ctx context.Context, view transactions.View) (transactions.Calendar, error) {
+	c, err := a.API.Calendar(ctx, view)
+	if err != nil {
+		return c, err
+	}
+	c.WeekStart = a.weekStart
+	if !a.month.IsZero() {
+		c.Month = a.month
+	}
+	if a.days != nil {
+		c.Days = a.days
+	}
+	if a.weeks != nil {
+		c.Weeks = a.weeks
+	}
+	return c, nil
+}
+
+func TestCalendarSaturdayWeekStartShowsTotalsAndFirstColumn(t *testing.T) {
+	api := satCalendarAPI{
+		API:       Example(),
+		weekStart: time.Saturday,
+		month:     dec(1),
+		days: []transactions.DaySum{
+			{Day: dec(5), Count: 2, Total: kernel.Total{Amount: money.New(-120_00, "USD")}, Spent: kernel.Total{Amount: money.New(120_00, "USD")}, In: kernel.Total{Amount: money.Zero("USD")}},
+			{Day: dec(12), Count: 1, Total: kernel.Total{Amount: money.New(344_00, "USD")}, Spent: kernel.Total{Amount: money.Zero("USD")}, In: kernel.Total{Amount: money.New(344_00, "USD")}},
+		},
+		weeks: []transactions.DaySum{
+			{Day: dec(5), Count: 2, Total: kernel.Total{Amount: money.New(-120_00, "USD")}},
+			{Day: dec(12), Count: 1, Total: kernel.Total{Amount: money.New(344_00, "USD")}},
+		},
+	}
+	s := webuitest.New(t).Open(t, "/transactions", "/transactions?view=calendar", Page(api), Copy)
+	s.WaitFor("saturday calendar", func() bool { return len(s.QueryAll("th")) > 0 })
+	firstHead := strings.TrimSpace(s.QueryAll("th")[0].Text())
+	if !strings.HasPrefix(firstHead, "Sa") {
+		t.Errorf("first column header = %q, want Saturday (Sat/Sa)", firstHead)
+	}
+	if !strings.Contains(s.Text(), "−$120") || !strings.Contains(s.Text(), "$344") {
+		t.Errorf("expected Saturday week totals -$120 and $344, got:\n%s", s.Text())
+	}
+}
+
+func TestCalendarEdgeDayAndMonthStripFilter(t *testing.T) {
+	oct1 := time.Date(2026, time.October, 1, 0, 0, 0, 0, time.UTC)
+	nov1 := time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC)
+	cal := transactions.Calendar{
+		Month:     oct1,
+		WeekStart: time.Sunday,
+		Days: []transactions.DaySum{
+			{Day: time.Date(2026, time.October, 15, 0, 0, 0, 0, time.UTC), Count: 1, Total: kernel.Total{Amount: money.New(-250_00, "USD")}, Spent: kernel.Total{Amount: money.New(250_00, "USD")}, In: kernel.Total{Amount: money.Zero("USD")}},
+			{Day: nov1, Count: 4, Total: kernel.Total{Amount: money.New(5520_00, "USD")}, Spent: kernel.Total{Amount: money.Zero("USD")}, In: kernel.Total{Amount: money.New(5520_00, "USD")}},
+		},
+		Weeks: []transactions.DaySum{
+			{Day: nov1, Count: 5, Total: kernel.Total{Amount: money.New(4542_00, "USD")}},
+		},
+	}
+	// Day strip filters out Nov 1 so October's strip only shows October days.
+	if got := monthDays(cal); len(got) != 1 || got[0].Day.Month() != time.October {
+		t.Fatalf("monthDays leaked edge day: %+v", got)
+	}
+	api := satCalendarAPI{API: Example(), weekStart: time.Sunday, month: oct1, days: cal.Days, weeks: cal.Weeks}
+	s := webuitest.New(t).Open(t, "/transactions", "/transactions?view=calendar&month=2026-10", Page(api), Copy)
+	cell := cellOf(t, s, "2026-11-01")
+	label, _ := cell.Attr("aria-label")
+	if !strings.Contains(label, "4 transactions") || !strings.Contains(label, "$5,520.00") {
+		t.Errorf("Nov 1 cell label on October calendar = %q, want 4 transactions and $5,520.00", label)
+	}
+	if !strings.Contains(s.Text(), "$4,542") {
+		t.Errorf("Nov 1 week total on October calendar missing $4,542:\n%s", s.Text())
+	}
+}

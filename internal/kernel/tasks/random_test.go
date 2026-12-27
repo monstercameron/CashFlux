@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel/tasks"
 )
@@ -142,12 +143,17 @@ func TestAnyTasksShowTheSameDays(t *testing.T) {
 			}
 		}
 		for month := time.February; month <= time.June; month++ {
-			for _, d := range show(t, api, tasks.View{Layout: tasks.Calendar, Month: day(month, 15)}).Days {
+			cal := show(t, api, tasks.View{Layout: tasks.Calendar, Month: day(month, 15)})
+			gridStart := dateutil.WeekStart(cal.Month, cal.WeekStart)
+			gridEnd := gridStart.AddDate(0, 0, 41)
+			for _, d := range cal.Days {
 				for _, row := range d.Rows {
-					dated--
 					same("the calendar", row)
-					if !row.Due.Equal(d.Date) || d.Date.Month() != month {
-						t.Errorf("seed %d: %s is due %v and stands on %v in %v", seed, row.ID, row.Due, d.Date, month)
+					if !row.Due.Equal(d.Date) || d.Date.Before(gridStart) || d.Date.After(gridEnd) {
+						t.Errorf("seed %d: %s is due %v and stands on %v outside 6-week grid [%v, %v] for %v", seed, row.ID, row.Due, d.Date, gridStart, gridEnd, month)
+					}
+					if d.Date.Month() == month {
+						dated--
 					}
 				}
 			}

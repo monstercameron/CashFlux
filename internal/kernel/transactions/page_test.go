@@ -275,7 +275,7 @@ func TestCalendar(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	same(t, "month", []any{c.Month, len(c.Days), c.Monday}, []any{day(1), 15, false})
+	same(t, "month", []any{c.Month, len(c.Days), c.WeekStart}, []any{day(1), 15, time.Sunday})
 	same(t, "chosen", []any{len(c.Chosen), c.Chosen[0].ID, c.ChosenTotal.Amount.Amount, len(c.ChosenDays)}, []any{1, "out", int64(0), 1})
 	sum, weeks := int64(0), int64(0)
 	for _, d := range c.Days {

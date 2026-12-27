@@ -454,10 +454,11 @@ type Merchant struct {
 
 // Calendar is a month by days.
 type Calendar struct {
-	// Month is its first day. Days and Weeks are those of the month with transactions; a week starts
-	// on the household's first day of the week and has only days of the month in it.
+	// Month is its first day. WeekStart is the household's first day of the week. Days and Weeks
+	// cover the six drawn weeks starting on the week of Month; days outside the month carry their
+	// own payments and each week total adds up all seven of its days.
 	Month       time.Time
-	Monday      bool
+	WeekStart   time.Weekday
 	Days, Weeks []DaySum
 	// Chosen are the transactions of View.Days, newest day first.
 	Chosen []Row

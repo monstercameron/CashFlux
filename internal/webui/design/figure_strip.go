@@ -47,8 +47,10 @@ type StripOpts struct {
 	// Today is the last day before those that are still to come.
 	Today rx.Getter[time.Time]
 	// Monday says that weeks begin on Monday and not on Sunday. On a phone the strip has two weeks
-	// to a line, one weekday below the other.
+	// to a line, one weekday below the other. WeekStart overrides Monday when non-nil.
 	Monday bool
+	// WeekStart is the first day of the week, such as time.Saturday. Nil follows Monday.
+	WeekStart *time.Weekday
 	// Chosen is the day the page shows by itself, or zero.
 	Chosen rx.Getter[time.Time]
 }
@@ -226,11 +228,13 @@ func shareOf(day StripDay, most float64) float64 {
 // before is the weekday offset of the first day of the strip (0..6).
 func (s *stripPicture) before(t *rx.Track) int {
 	first, _ := s.span(t)
-	offset := int(first.Weekday())
-	if s.Monday {
-		offset = (offset + 6) % 7
+	start := time.Sunday
+	if s.WeekStart != nil {
+		start = *s.WeekStart
+	} else if s.Monday {
+		start = time.Monday
 	}
-	return offset
+	return (int(first.Weekday()) - int(start) + 7) % 7
 }
 
 func (s *stripPicture) draw(ctx context.Context, on *stage) h.Node {

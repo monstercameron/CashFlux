@@ -119,7 +119,7 @@ func (p *ledger) stripOf(ctx context.Context, s rx.Getter[sheet]) h.Node {
 			return false
 		}
 		cal, ok := p.stripData.Get(t)
-		return ok && len(cal.Days) > 0
+		return ok && len(monthDays(cal)) > 0
 	}
 	again := func(t *rx.Track) bool {
 		day, at := chosen(t), p.pointed.Get(t)
@@ -128,12 +128,13 @@ func (p *ledger) stripOf(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	return h.If(there, func(ctx context.Context) h.Node {
 		days := rx.NewMemoEqual(ctx, slices.Equal[[]design.StripDay], func(t *rx.Track) []design.StripDay {
 			c, _ := p.stripData.Get(t)
-			return inked(ctx, c.Days)
+			return inked(ctx, monthDays(c))
 		}).Get
+		ws := p.stripData.Peek().WeekStart
 		return design.Showpiece(ctx, design.ShowpieceOpts{
 			ID: "days", Title: kit.Msg("web.transactions.strip"), Pointed: p.pointed, Slim: true,
 			Picture: design.StripPicture(design.StripOpts{
-				Month: func(t *rx.Track) time.Time { c, _ := p.stripData.Get(t); return c.Month }, Monday: p.stripData.Peek().Monday,
+				Month: func(t *rx.Track) time.Time { c, _ := p.stripData.Get(t); return c.Month }, WeekStart: &ws,
 				Days: days, Today: p.today, Chosen: chosen,
 			}),
 			Choose: func(id string) {
@@ -157,6 +158,19 @@ func (p *ledger) stripOf(ctx context.Context, s rx.Getter[sheet]) h.Node {
 			}),
 		})
 	})
+}
+
+func monthDays(c transactions.Calendar) []transactions.DaySum {
+	if c.Month.IsZero() {
+		return c.Days
+	}
+	var out []transactions.DaySum
+	for _, d := range c.Days {
+		if d.Day.Year() == c.Month.Year() && d.Day.Month() == c.Month.Month() {
+			out = append(out, d)
+		}
+	}
+	return out
 }
 
 func stripTargetDay(pointed string, days []design.StripDay) time.Time {

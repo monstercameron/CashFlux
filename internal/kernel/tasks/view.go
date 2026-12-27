@@ -55,7 +55,7 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 		case Board:
 			page.Columns = rows.board(shown, view.Group)
 		case Calendar:
-			page.Month, page.Days = rows.calendar(shown, view.Month)
+			page.Month, page.Days = rows.calendar(shown, view.Month, page.WeekStart)
 		default:
 			page.list(rows, shown, view)
 		}

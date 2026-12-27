@@ -78,9 +78,10 @@ func (p *ledger) month(ctx context.Context, s rx.Getter[sheet], sel *daySelectio
 	note := func(e h.Event) {
 		sel.setModifiers(pressModifiers{ctrl: e.CtrlKey() || e.MetaKey(), shift: e.ShiftKey()})
 	}
+	ws := now.calendar.WeekStart
 	cal := widgets.Calendar(ctx, widgets.CalendarOpts{
 		Common: kit.Common{ID: "month", AriaLabel: kit.Msg("web.transactions.cal.label")}, Value: chosen, Month: shown, Today: &today,
-		Monday: now.calendar.Monday,
+		WeekStart: &ws,
 		OnChange: func(iso string) {
 			day, err := time.Parse(time.DateOnly, iso)
 			if err != nil {

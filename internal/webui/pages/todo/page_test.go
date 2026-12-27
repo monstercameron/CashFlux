@@ -5,6 +5,7 @@
 package todo_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -14,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/tasks"
+	"github.com/monstercameron/CashFlux/internal/prefs"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/todo"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
@@ -223,5 +225,37 @@ func TestViewersOnlyLook(t *testing.T) {
 	s.Find("menuitem", "Go to Everyday checking")
 	if entries := s.QueryAll("menuitem"); len(entries) != 1 {
 		t.Errorf("a viewer is offered %d entries, want the link alone", len(entries))
+	}
+}
+
+func TestCalendarSaturdayWeekStartAndEdgeDays(t *testing.T) {
+	// Today is March 18, 2026. Add one March task and one April 2 task (in March's 6-week grid).
+	app, api := household(t,
+		task("March chore", due(0)),
+		task("April chore", func(t *domain.Task) { t.Due = time.Date(2026, time.April, 2, 0, 0, 0, 0, time.UTC) }),
+	)
+	raw, err := json.Marshal(prefs.Prefs{WeekStart: prefs.WeekSaturday})
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.Store.Write(t, kernel.SettingValues.Table(), prefs.StorageKey, string(raw))
+
+	s := open(t, app, api, "/todo?view=calendar")
+	s.WaitFor("saturday calendar", func() bool { return len(s.QueryAll("th")) > 0 && strings.Contains(s.Text(), "March chore") })
+	firstHead := strings.TrimSpace(s.QueryAll("th")[0].Text())
+	if !strings.HasPrefix(firstHead, "Sa") {
+		t.Errorf("todo calendar first header = %q, want Saturday", firstHead)
+	}
+	// Edge day April 2 has a badge / accessible count on March's calendar, while the month agenda
+	// beside it shows only March tasks.
+	apr2 := s.QueryAll(`td[data-date="2026-04-02"]`)
+	if len(apr2) != 1 {
+		t.Fatalf("expected 1 cell for 2026-04-02 on March calendar, got %d", len(apr2))
+	}
+	if label, _ := apr2[0].Attr("aria-label"); !strings.Contains(label, "1 to-do") {
+		t.Errorf("April 2 edge cell label = %q, want 1 to-do", label)
+	}
+	if strings.Contains(s.Text(), "April chore") {
+		t.Errorf("March agenda leaked edge-day task April chore:\n%s", s.Text())
 	}
 }

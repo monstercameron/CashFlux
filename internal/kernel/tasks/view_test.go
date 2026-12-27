@@ -146,7 +146,7 @@ func TestLayoutsAgree(t *testing.T) {
 			t.Errorf("the calendar disagrees about %s", d.Rows[0].ID)
 		}
 	}
-	if want := []string{"03-10 van", "03-17 late", "03-18 app", "03-20 move"}; !calendar.Month.Equal(day(time.March, 1)) || !slices.Equal(days, want) {
+	if want := []string{"03-10 van", "03-17 late", "03-18 app", "03-20 move", "04-02 next month"}; !calendar.Month.Equal(day(time.March, 1)) || !slices.Equal(days, want) {
 		t.Errorf("%v shows %v, want %v", calendar.Month, days, want)
 	}
 	if april := show(t, api, tasks.View{Layout: tasks.Calendar, Month: day(time.April, 30)}); len(april.Days) != 1 || april.Days[0].Rows[0].ID != "next month" {

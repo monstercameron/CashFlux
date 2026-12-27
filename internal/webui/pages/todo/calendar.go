@@ -76,9 +76,10 @@ func (p *todo) month(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	count := func(t *rx.Track, date a11y.CalendarDate) int {
 		return (*countsByDay.Get(t))[date.ISO()]
 	}
+	ws := now.WeekStart
 	return widgets.Calendar(ctx, widgets.CalendarOpts{
 		Common: kit.Common{ID: "month", AriaLabel: kit.Msg("web.todo.calendar.label")}, Value: chosen, Month: shown, Today: &today,
-		Monday: now.WeekStart == time.Monday,
+		WeekStart: &ws,
 		OnChange: func(day string) {
 			month := ""
 			if len(day) >= len(monthLayout) {
@@ -121,7 +122,11 @@ func (p *todo) agenda(ctx context.Context, s rx.Getter[sheet]) h.Node {
 		oneDay := p.oneDay(t, shown)
 		var out []design.Group
 		for _, day := range shown.Days {
-			if oneDay && !day.Date.Equal(p.chosenDay(t)) {
+			if oneDay {
+				if !day.Date.Equal(p.chosenDay(t)) {
+					continue
+				}
+			} else if day.Date.Year() != shown.Month.Year() || day.Date.Month() != shown.Month.Month() {
 				continue
 			}
 			group := design.Group{

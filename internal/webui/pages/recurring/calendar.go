@@ -87,9 +87,29 @@ func (p *page) month(ctx context.Context, s rx.Getter[sheet]) h.Node {
 		}
 	})
 	now := s(rx.Untracked())
+	ws := now.WeekStart
+	grid := design.ReadBy(ctx, func(t *rx.Track) recurring.View {
+		cur := s(t)
+		v := cur.look.view()
+		from := cur.Agenda.From
+		if from.IsZero() {
+			from = cur.look.days.From
+		}
+		if !from.IsZero() {
+			offset := (int(from.Weekday()) - int(cur.WeekStart) + 7) % 7
+			v.From = from.AddDate(0, 0, -offset)
+			v.To = v.From.AddDate(0, 0, 41)
+		}
+		v.SkipGroups = true
+		v.SkipReview = true
+		return v
+	}, func(ctx context.Context, v recurring.View) (recurring.Agenda, error) {
+		out, err := p.area.Page(ctx, v)
+		return out.Agenda, err
+	})
 	today, _ := a11y.ParseISO(now.Today.Format(time.DateOnly))
 	return widgets.Calendar(ctx, widgets.CalendarOpts{
-		Common: kit.Common{ID: "month", AriaLabel: kit.Msg("web.recurring.view.calendar")}, Value: chosen, Month: shown, Today: &today, Monday: now.WeekStart == time.Monday,
+		Common: kit.Common{ID: "month", AriaLabel: kit.Msg("web.recurring.view.calendar")}, Value: chosen, Month: shown, Today: &today, WeekStart: &ws,
 		OnChange: func(day string) {
 			month := ""
 			if len(day) >= len(monthLayout) {
@@ -112,6 +132,9 @@ func (p *page) month(ctx context.Context, s rx.Getter[sheet]) h.Node {
 		DayContent: func(ctx context.Context, date a11y.CalendarDate) h.Node {
 			count := func(t *rx.Track) int {
 				day, _ := time.Parse(time.DateOnly, date.ISO())
+				if g, ok := grid.Get(t); ok && len(g.ByDay) > 0 {
+					return len(agendaDuesOn(g, day))
+				}
 				return len(duesOn(s(t), day))
 			}
 			return h.If(func(t *rx.Track) bool { return count(t) > 0 }, func(ctx context.Context) h.Node {
@@ -125,8 +148,10 @@ func (p *page) month(ctx context.Context, s rx.Getter[sheet]) h.Node {
 }
 
 // duesOn are the due dates of one day.
-func duesOn(s sheet, day time.Time) []recurring.Due {
-	for _, d := range s.Agenda.ByDay {
+func duesOn(s sheet, day time.Time) []recurring.Due { return agendaDuesOn(s.Agenda, day) }
+
+func agendaDuesOn(a recurring.Agenda, day time.Time) []recurring.Due {
+	for _, d := range a.ByDay {
 		if d.Day.Equal(day) {
 			return d.Dues
 		}
