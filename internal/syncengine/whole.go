@@ -144,7 +144,7 @@ func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.Record
 		adjustedLists: adjustedLists,
 	}
 	applyDescriptivePlan(&plan, localSide, serverSide, localInfo, serverInfo, prefer)
-	summarizeWholePlan(&plan, localInfo, serverInfo, len(identicalPairs))
+	summarizeWholePlan(&plan, localInfo, serverInfo, stale, len(identicalPairs))
 	return plan
 }
 
@@ -358,7 +358,7 @@ func rollbackLosingCommandLists(
 	return adjustListsForLosingCommands(localDS, serverDS, losingLocal, losingServer, localTrans, serverTrans)
 }
 
-func summarizeWholePlan(plan *wholePlan, localInfo, serverInfo divergedInfo, identicalCount int) {
+func summarizeWholePlan(plan *wholePlan, localInfo, serverInfo divergedInfo, stale []auditlog.Entry, identicalCount int) {
 	kept := identicalCount
 	var dropped []auditlog.Entry
 	classify := func(entries []auditlog.Entry, losing MergePreference) {
@@ -374,6 +374,13 @@ func summarizeWholePlan(plan *wholePlan, localInfo, serverInfo divergedInfo, ide
 	classify(localInfo.descriptive, PreferServer)
 	classify(serverInfo.coupled, PreferLocal)
 	classify(serverInfo.descriptive, PreferLocal)
+	// Stale entries on local (already dropped on the server by another device's choice) are lost
+	// unless keepWhole explicitly brings them back with PreferLocal.
+	for _, e := range stale {
+		if plan.choice[RecordKey{Table: auditLogTable, ID: e.ID}] != PreferLocal {
+			dropped = append(dropped, e)
+		}
+	}
 	auditlog.Sort(dropped)
 	plan.kept = kept
 	plan.dropped = dropped

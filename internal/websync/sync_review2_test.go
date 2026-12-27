@@ -297,3 +297,49 @@ func TestPaidMarkRemovedWhenPaymentDroppedFromJoinedList(t *testing.T) {
 		}
 	})
 }
+
+// N4: When B's conflict choice drops A's earlier edit and A then hits a conflict of its own
+// before hearing from B, A's conflict preview and settled summary must both name A's dropped edit.
+func TestDroppedElsewhereNamedInOwnConflict(t *testing.T) {
+	r2WithTimeout(t, 60*time.Second, func(ctx context.Context) {
+		devs := reviewCluster(t, ctx, "n4told", seedReviewHousehold(t, 60, 0))
+		a, b := devs[0], devs[1]
+
+		a.editNote(ctx, "x00001", "first of A")
+		b.editNote(ctx, "x00001", "B")
+		a.sync(ctx)
+		if st := b.sync(ctx); st != settings.SyncConflict {
+			t.Fatalf("expected conflict on B, got %s", st)
+		}
+		if err := b.combine(ctx); err != nil {
+			t.Fatal(err)
+		}
+
+		// Before hearing of B's choice, A makes another edit and gets its own conflict.
+		a.editNote(ctx, "x00002", "second of A")
+		if st := a.sync(ctx); st != settings.SyncConflict {
+			t.Fatalf("expected conflict on A, got %s", st)
+		}
+		c, err := a.syncer.Conflict(ctx)
+		a.must("conflict A", err)
+		if len(c.CombineDrops) != 1 || c.CombineDrops[0].Name != "Shop 1" {
+			t.Errorf("A promised CombineDrops = %+v, want 1 item naming Shop 1", c.CombineDrops)
+		}
+		if err := a.syncer.Resolve(ctx, c.ID, settings.ResolveCombine); err != nil {
+			t.Fatal(err)
+		}
+		stA, err := a.syncer.SyncStatus(ctx)
+		a.must("status A", err)
+		if stA.Settled == nil || len(stA.Settled.Dropped) != 1 || stA.Settled.Dropped[0].Name != "Shop 1" {
+			t.Errorf("A Settled = %+v, want 1 dropped item naming Shop 1", stA.Settled)
+		}
+		reviewSettleAll(ctx, a, b)
+		assertReviewSame(t, a, b)
+		if got := txnNote(a.data(), "x00001"); got != "B" {
+			t.Errorf("x00001 = %q, want B", got)
+		}
+		if got := txnNote(a.data(), "x00002"); got != "second of A" {
+			t.Errorf("x00002 = %q, want second of A", got)
+		}
+	})
+}

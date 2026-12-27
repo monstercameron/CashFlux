@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
@@ -48,7 +49,7 @@ func (s *Sync) Conflict(ctx context.Context) (settings.Conflict, error) {
 	if err != nil || stored == nil {
 		return settings.Conflict{}, err
 	}
-	return buildConflict(*stored)
+	return buildConflict(*stored, s.o.Now())
 }
 
 func (s *Sync) Resolve(ctx context.Context, conflictID string, how settings.Resolution) error {
@@ -136,7 +137,7 @@ func (s *Sync) Resolve(ctx context.Context, conflictID string, how settings.Reso
 		var summary syncengine.MergeSummary
 		summary, err = eng.ResolveMerge(ctx, syncengine.PreferLocal)
 		if err == nil {
-			settled = settledSummaryCombine(summary, serverJSONForSummary)
+			settled = settledSummaryCombine(summary, localJSONForSummary, serverJSONForSummary)
 		}
 	case settings.ResolveServer:
 		err = eng.ResolveUseServer(ctx)
@@ -758,7 +759,7 @@ type keyedDiff struct {
 	d  settings.Difference
 }
 
-func buildConflict(stored syncengine.StoredConflict) (settings.Conflict, error) {
+func buildConflict(stored syncengine.StoredConflict, now time.Time) (settings.Conflict, error) {
 	out := settings.Conflict{ID: stored.Checkpoint.ID}
 	localDS, err := store.Import(stored.LocalJSON)
 	if err != nil {
@@ -944,7 +945,7 @@ func buildConflict(stored syncengine.StoredConflict) (settings.Conflict, error) 
 	for i, k := range diffs {
 		out.Differences[i] = k.d
 	}
-	out.CombineDrops = combineDropsPreview(stored, localDS, serverDS)
+	out.CombineDrops = combineDropsPreview(stored, localDS, serverDS, now)
 	return out, nil
 }
 

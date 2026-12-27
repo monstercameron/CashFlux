@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/auditlog"
@@ -63,7 +64,7 @@ func (o conflictOrigin) addedHere(table, id string) bool {
 	return o.addedLocal[syncengine.RecordKey{Table: table, ID: id}]
 }
 
-func describeDroppedEntries(entries []auditlog.Entry, ds store.Dataset) []settings.DroppedChange {
+func describeDroppedEntries(entries []auditlog.Entry, datasets ...store.Dataset) []settings.DroppedChange {
 	if len(entries) == 0 {
 		return nil
 	}
@@ -71,7 +72,7 @@ func describeDroppedEntries(entries []auditlog.Entry, ds store.Dataset) []settin
 	auditlog.Sort(sorted)
 	out := make([]settings.DroppedChange, 0, len(sorted))
 	for _, e := range sorted {
-		dc := describeDroppedEntry(e, ds)
+		dc := describeDroppedEntry(e, datasets...)
 		if dc.Kind == "" && dc.Name == "" {
 			continue
 		}
@@ -80,8 +81,8 @@ func describeDroppedEntries(entries []auditlog.Entry, ds store.Dataset) []settin
 	return out
 }
 
-func describeDroppedEntry(e auditlog.Entry, ds store.Dataset) settings.DroppedChange {
-	name := primaryEntryName(e, ds)
+func describeDroppedEntry(e auditlog.Entry, datasets ...store.Dataset) settings.DroppedChange {
+	name := primaryEntryName(e, datasets...)
 	nonKV := 0
 	var kvKey string
 	allKV := len(e.Changes) > 0
@@ -97,7 +98,7 @@ func describeDroppedEntry(e auditlog.Entry, ds store.Dataset) settings.DroppedCh
 	}
 	switch {
 	case e.Command == "recurring.pay":
-		return settings.DroppedChange{Kind: "paid", Name: cmp.Or(findRecurringName(e, ds), name)}
+		return settings.DroppedChange{Kind: "paid", Name: cmp.Or(findRecurringName(e, datasets...), name)}
 	case e.Command == "budgets.cover" || e.Command == "budgets.move":
 		return settings.DroppedChange{Kind: "moved", Name: name}
 	case strings.Contains(strings.ToLower(e.Command), "bulk") || nonKV > 3:
@@ -110,17 +111,17 @@ func describeDroppedEntry(e auditlog.Entry, ds store.Dataset) settings.DroppedCh
 	}
 }
 
-func primaryEntryName(e auditlog.Entry, ds store.Dataset) string {
+func primaryEntryName(e auditlog.Entry, datasets ...store.Dataset) string {
 	for _, c := range e.Changes {
 		if c.Table == "recurring" {
-			if n := lookupRecordName(c.Table, c.ID, ds); n != "" {
+			if n := lookupRecordName(c.Table, c.ID, datasets...); n != "" {
 				return n
 			}
 		}
 		if c.Name != "" {
 			return c.Name
 		}
-		if n := lookupRecordName(c.Table, c.ID, ds); n != "" {
+		if n := lookupRecordName(c.Table, c.ID, datasets...); n != "" {
 			return n
 		}
 	}
@@ -128,17 +129,17 @@ func primaryEntryName(e auditlog.Entry, ds store.Dataset) string {
 		return e.Summary
 	}
 	if e.EntityType != "" && e.EntityID != "" {
-		if n := lookupRecordName(e.EntityType, e.EntityID, ds); n != "" {
+		if n := lookupRecordName(e.EntityType, e.EntityID, datasets...); n != "" {
 			return n
 		}
 	}
 	return e.EntityType
 }
 
-func findRecurringName(e auditlog.Entry, ds store.Dataset) string {
+func findRecurringName(e auditlog.Entry, datasets ...store.Dataset) string {
 	for _, c := range e.Changes {
 		if c.Table == "recurring" {
-			if n := lookupRecordName("recurring", c.ID, ds); n != "" {
+			if n := lookupRecordName("recurring", c.ID, datasets...); n != "" {
 				return n
 			}
 			if c.Name != "" {
@@ -149,7 +150,16 @@ func findRecurringName(e auditlog.Entry, ds store.Dataset) string {
 	return ""
 }
 
-func lookupRecordName(table, id string, ds store.Dataset) string {
+func lookupRecordName(table, id string, datasets ...store.Dataset) string {
+	for _, ds := range datasets {
+		if n := lookupRecordNameIn(table, id, ds); n != "" {
+			return n
+		}
+	}
+	return ""
+}
+
+func lookupRecordNameIn(table, id string, ds store.Dataset) string {
 	switch table {
 	case "recurring", "recurring item":
 		for _, r := range ds.Recurring {
@@ -255,10 +265,10 @@ func replacedValueKindDrops(beforeDS, afterDS store.Dataset) []settings.DroppedC
 	return out
 }
 
-func combineDropsPreview(stored syncengine.StoredConflict, localDS, serverDS store.Dataset) []settings.DroppedChange {
-	preview := syncengine.PreviewCombineDatasets(localDS, serverDS, stored.PendingChanges, stored.CollidingKeys, syncengine.PreferLocal)
+func combineDropsPreview(stored syncengine.StoredConflict, localDS, serverDS store.Dataset, now time.Time) []settings.DroppedChange {
+	preview := syncengine.PreviewCombineDatasetsAt(localDS, serverDS, stored.PendingChanges, stored.CollidingKeys, syncengine.PreferLocal, now)
 	if len(preview.Dropped) > 0 {
-		return describeDroppedEntries(preview.Dropped, serverDS)
+		return describeDroppedEntries(preview.Dropped, serverDS, localDS)
 	}
 	// Fallback when colliding household values changed without audit entries.
 	if len(stored.CollidingKeys) == 0 {
@@ -292,14 +302,15 @@ func combineDropsPreview(stored syncengine.StoredConflict, localDS, serverDS sto
 	return out
 }
 
-func settledSummaryCombine(summary syncengine.MergeSummary, serverJSON []byte) *settings.SyncSettled {
+func settledSummaryCombine(summary syncengine.MergeSummary, localJSON, serverJSON []byte) *settings.SyncSettled {
 	var dropped []settings.DroppedChange
 	if len(summary.Dropped) > 0 {
-		var serverDS store.Dataset
+		var localDS, serverDS store.Dataset
 		if needsDatasetLookup(summary.Dropped) {
 			serverDS, _ = store.Import(serverJSON)
+			localDS, _ = store.Import(localJSON)
 		}
-		dropped = describeDroppedEntries(summary.Dropped, serverDS)
+		dropped = describeDroppedEntries(summary.Dropped, serverDS, localDS)
 	}
 	return &settings.SyncSettled{
 		How:     settings.ResolveCombine,
