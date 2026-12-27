@@ -34,26 +34,7 @@ func buildPage(r kernel.Reader, today time.Time) (Page, error) {
 	if _, err := kernel.HasAny(r, kernel.PayeeAliases); err != nil {
 		return Page{}, err
 	}
-	statusRank := func(s Status) int {
-		switch s {
-		case Current:
-			return 0
-		case Upcoming:
-			return 1
-		default:
-			return 2
-		}
-	}
-	slices.SortStableFunc(events, func(a, b domain.Event) int {
-		sa, sb := statusOf(a, today), statusOf(b, today)
-		if c := cmp.Compare(statusRank(sa), statusRank(sb)); c != 0 {
-			return c
-		}
-		if sa == Upcoming {
-			return cmp.Or(a.Start.Compare(b.Start), strings.Compare(a.Name, b.Name))
-		}
-		return cmp.Or(b.Start.Compare(a.Start), strings.Compare(a.Name, b.Name))
-	})
+	sortEvents(events, today)
 	base, err := kernel.NewSummer(r)
 	if err != nil {
 		return Page{}, err
@@ -136,6 +117,29 @@ func tallyEvents(events []domain.Event, transactions []domain.Transaction, categ
 		}
 	}
 	return matched, proposed
+}
+
+func sortEvents(events []domain.Event, today time.Time) {
+	statusRank := func(s Status) int {
+		switch s {
+		case Current:
+			return 0
+		case Upcoming:
+			return 1
+		default:
+			return 2
+		}
+	}
+	slices.SortStableFunc(events, func(a, b domain.Event) int {
+		sa, sb := statusOf(a, today), statusOf(b, today)
+		if c := cmp.Compare(statusRank(sa), statusRank(sb)); c != 0 {
+			return c
+		}
+		if sa == Upcoming {
+			return cmp.Or(a.Start.Compare(b.Start), strings.Compare(a.Name, b.Name))
+		}
+		return cmp.Or(b.Start.Compare(a.Start), strings.Compare(a.Name, b.Name))
+	})
 }
 
 func statusOf(event domain.Event, today time.Time) Status {
