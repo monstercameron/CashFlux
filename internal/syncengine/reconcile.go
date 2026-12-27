@@ -279,7 +279,7 @@ func MergeDatasets(localJSON, serverJSON []byte, localPending []store.RecordChan
 		if err != nil {
 			return nil, summary, fmt.Errorf("syncengine: merge the copies: %w", err)
 		}
-		toReplay, err = keepWhole(sideOf(localDS), sideOf(serverDS), toReplay, prefer)
+		toReplay, err = keepWhole(localDS, serverDS, localPending, toReplay, colliding, prefer)
 		if err != nil {
 			return nil, summary, err
 		}
@@ -332,7 +332,8 @@ func MergeDatasets(localJSON, serverJSON []byte, localPending []store.RecordChan
 	if err != nil {
 		return nil, summary, fmt.Errorf("syncengine: export merged snapshot: %w", err)
 	}
-	// Validate via SQLite round-trip so foreign/schema invariants hold.
+	// Validate via SQLite round-trip so foreign/schema invariants hold, and apply
+	// whole-batch overrides so diverged multi-record commands stay atomic here too.
 	db, err := store.NewMemory()
 	if err != nil {
 		return nil, summary, fmt.Errorf("syncengine: open validation store: %w", err)
@@ -340,6 +341,29 @@ func MergeDatasets(localJSON, serverJSON []byte, localPending []store.RecordChan
 	defer db.Close()
 	if err := loadJSONIntoStore(db, raw); err != nil {
 		return nil, summary, fmt.Errorf("syncengine: validate merged snapshot: %w", err)
+	}
+	overrides, err := keepWholeSnapshot(localDS, serverDS, prefer)
+	if err != nil {
+		return nil, summary, err
+	}
+	if len(overrides) > 0 {
+		if err := db.ReplayFrom(overrides, units); err != nil {
+			return nil, summary, fmt.Errorf("syncengine: keep whole snapshot records: %w", err)
+		}
+		mergedDS, err = db.Snapshot()
+		if err != nil {
+			return nil, summary, fmt.Errorf("syncengine: read merged snapshot: %w", err)
+		}
+		mergedDS.Settings.TwoDecimals = units
+		addRates(&mergedDS.Settings, base.Settings)
+		if err := keepLists(&mergedDS, nil, localDS.KV, serverDS.KV, prefer); err != nil {
+			return nil, summary, err
+		}
+		out, err := store.Export(mergedDS)
+		if err != nil {
+			return nil, summary, fmt.Errorf("syncengine: export validated merge: %w", err)
+		}
+		return out, summary, nil
 	}
 	out, err := exportJSONFromStore(db)
 	if err != nil {

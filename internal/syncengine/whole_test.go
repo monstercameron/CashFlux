@@ -201,3 +201,26 @@ func TestAMergeKeepsAnUnreadableRateUntilThereIsABetterOne(t *testing.T) {
 		t.Errorf("got %s and %v", got.UnreadRates, got.FXRates)
 	}
 }
+
+func TestExportAndImportTablesRoundTrip(t *testing.T) {
+	base := household(transfer("out", "checking", "savings", -10000), transfer("in", "savings", "checking", 10000))
+	raw, err := store.Export(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tables, err := ImportTables(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	back, err := ExportTables(tables)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ds, err := store.Import(back)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := amountsOf(ds); !reflect.DeepEqual(got, map[string]int64{"out": -10000, "in": 10000}) {
+		t.Fatalf("round-trip amounts = %v, want out=-10000 in=10000", got)
+	}
+}

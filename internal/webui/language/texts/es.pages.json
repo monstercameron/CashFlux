@@ -7159,7 +7159,7 @@
 		"web.settings.sync.conflict.do": "Elegir",
 		"web.settings.sync.conflict.over": "Ya no hay nada que resolver",
 		"web.settings.sync.conflict.over.text": "Este dispositivo y el servidor vuelven a coincidir.",
-		"web.settings.sync.conflict.text": "Los dos cambiaron desde la última sincronización. Se guardan copias de ambos, elijas lo que elijas.",
+		"web.settings.sync.conflict.text": "Los dos cambiaron desde la última sincronización. Combinar ambos conserva los cambios separados de ambos dispositivos; donde los cambios coinciden, queda la versión de este dispositivo junto con los registros cambiados en el mismo paso (como un movimiento entre presupuestos). Se guardan copias de ambos, elijas lo que elijas.",
 		"web.settings.sync.conflict.title": "Resolver las diferencias",
 		"web.settings.sync.connect.title": "Configurar la sincronización",
 		"web.settings.sync.connected": "La sincronización está activada.",

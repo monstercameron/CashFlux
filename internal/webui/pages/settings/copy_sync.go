@@ -103,7 +103,7 @@ var syncCopy = i18n.Catalog{
 		"web.settings.sync.started":            "Sync is on",
 
 		"web.settings.sync.conflict.title":     "Settle the differences",
-		"web.settings.sync.conflict.text":      "Both changed since the last sync. Copies of both are kept, whatever you choose.",
+		"web.settings.sync.conflict.text":      "Both changed since the last sync. Combine both keeps separate changes from both devices; where changes overlap, this device's version stays, along with any records changed together in the same step (such as a move between budgets). Copies of both are kept, whatever you choose.",
 		"web.settings.sync.conflict.over":      "Nothing to settle any more",
 		"web.settings.sync.conflict.over.text": "This device and the server agree again.",
 		"web.settings.sync.differs":            "What differs",

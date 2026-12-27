@@ -3,23 +3,63 @@
 package syncengine
 
 import (
+	"bytes"
+	"cmp"
+	"context"
 	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
+	"sync"
 
+	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/store"
 )
 
 // Two devices change records, but some records only make sense together. The sides of a transfer have
-// the same amount, and a transaction needs its account. A merge that takes one side of a transfer from
-// one device and the other side from the other invents money, so such records are taken as a whole.
+// the same amount, a transaction needs its account, and commands such as budget moves, saved plans,
+// allocations, loan payments with interest, and batch undos change several records in one commit to
+// keep a sum or invariant intact. A merge that takes part of such a commit from one device and part
+// from the other invents or drops money, so connected diverged commits are taken as a whole from one
+// device. Purely descriptive budget edits (such as renaming a budget) are preserved alongside money
+// moves when the other device did not change the same descriptive field.
 
 const (
 	accountTable     = "accounts"
 	transactionTable = "transactions"
+	budgetTable      = "budgets"
+	auditLogTable    = "audit_log"
 )
+
+// budgetDescriptiveFields are budget fields that carry labels or notes only and cannot affect any
+// money limit, boost, total, period boundary, or accounting invariant.
+var budgetDescriptiveFields = map[string]bool{
+	"name":               true,
+	"notes":              true,
+	"periodNotes":        true,
+	"varName":            true,
+	"targetSnoozedUntil": true,
+}
+
+// nonCoupledCommand reports commands whose records are independent convenience additions rather than
+// an atomic sum or referential unit (for example, adding the starter category set on two devices).
+func nonCoupledCommand(cmd string) bool {
+	return cmd == "setup.addCategories"
+}
+
+var knownRecordTables = sync.OnceValue(func() map[string]bool {
+	names := store.RecordTables()
+	out := make(map[string]bool, len(names))
+	for _, n := range names {
+		out[n] = true
+	}
+	return out
+})
+
+func isSavedListKey(table, id string) bool {
+	return table == valueTable && slices.Contains(savedLists, id)
+}
 
 // touched is what a record of an account or a transaction refers to.
 type touched struct {
@@ -58,11 +98,17 @@ func lostAccounts(a, b []store.RecordChange) []RecordKey {
 type side struct {
 	accounts     map[string]domain.Account
 	transactions map[string]domain.Transaction
+	budgets      map[string]domain.Budget
 	groups       map[string][]string // the transactions of a transfer
 }
 
 func sideOf(ds store.Dataset) side {
-	s := side{accounts: map[string]domain.Account{}, transactions: map[string]domain.Transaction{}, groups: map[string][]string{}}
+	s := side{
+		accounts:     map[string]domain.Account{},
+		transactions: map[string]domain.Transaction{},
+		budgets:      map[string]domain.Budget{},
+		groups:       map[string][]string{},
+	}
 	for _, a := range ds.Accounts {
 		s.accounts[a.ID] = a
 	}
@@ -72,16 +118,361 @@ func sideOf(ds store.Dataset) side {
 			s.groups[t.TransferGroupID] = append(s.groups[t.TransferGroupID], t.ID)
 		}
 	}
+	for _, b := range ds.Budgets {
+		s.budgets[b.ID] = b
+	}
 	return s
 }
 
-// keepWhole returns the changes to replay on the server's records so that transfers and accounts stay
-// whole. pending are the changes of this device that the merge would replay.
-//
-//   - A transfer that both devices changed is taken from the preferred one, with every side of it.
-//   - An account that one device deleted and that the other still used stays, as the other has it.
-func keepWhole(local, server side, pending []store.RecordChange, prefer MergePreference) ([]store.RecordChange, error) {
-	from := map[string]MergePreference{} // where a transaction is taken from
+// recordReader lazily loads a Dataset into an in-memory SQLiteStore so any table's record can be
+// fetched in the exact canonical JSON format expected by ReplayFrom.
+type recordReader struct {
+	ds store.Dataset
+	db *store.SQLiteStore
+}
+
+func (r *recordReader) get(key RecordKey) (json.RawMessage, error) {
+	if r.db == nil {
+		db, err := store.NewMemory()
+		if err != nil {
+			return nil, fmt.Errorf("syncengine: open record store: %w", err)
+		}
+		if err := db.Load(r.ds); err != nil {
+			_ = db.Close()
+			return nil, fmt.Errorf("syncengine: load record store: %w", err)
+		}
+		r.db = db
+	}
+	raw, _, err := r.db.GetRecord(context.Background(), key.Table, key.ID)
+	if err != nil {
+		return nil, fmt.Errorf("syncengine: read %s: %w", key, err)
+	}
+	return raw.Data, nil
+}
+
+func (r *recordReader) close() {
+	if r.db != nil {
+		_ = r.db.Close()
+	}
+}
+
+type disjointSet struct {
+	parent map[RecordKey]RecordKey
+}
+
+func newDisjointSet() *disjointSet {
+	return &disjointSet{parent: map[RecordKey]RecordKey{}}
+}
+
+func (d *disjointSet) add(k RecordKey) {
+	if _, ok := d.parent[k]; !ok {
+		d.parent[k] = k
+	}
+}
+
+func (d *disjointSet) find(k RecordKey) RecordKey {
+	p, ok := d.parent[k]
+	if !ok {
+		return k
+	}
+	for p != d.parent[p] {
+		d.parent[p] = d.parent[d.parent[p]]
+		p = d.parent[p]
+	}
+	d.parent[k] = p
+	return p
+}
+
+func (d *disjointSet) union(a, b RecordKey) {
+	d.add(a)
+	d.add(b)
+	ra, rb := d.find(a), d.find(b)
+	if ra != rb {
+		d.parent[rb] = ra
+	}
+}
+
+// divergedInfo summarizes the diverged kernel commands of one device since the common ancestor.
+type divergedInfo struct {
+	coupled        []auditlog.Entry
+	descriptive    []auditlog.Entry
+	coupledKeys    map[RecordKey]bool
+	descKeys       map[RecordKey]bool
+	budgetFields   map[string]map[string]bool // budget ID -> field keys touched by any diverged entry
+	budgetDescOnly map[string]bool            // budget ID touched ONLY by purely descriptive diverged entries
+}
+
+func analyzeDiverged(own, other []auditlog.Entry) divergedInfo {
+	otherIDs := make(map[string]bool, len(other))
+	for _, e := range other {
+		otherIDs[e.ID] = true
+	}
+	info := divergedInfo{
+		coupledKeys:    map[RecordKey]bool{},
+		descKeys:       map[RecordKey]bool{},
+		budgetFields:   map[string]map[string]bool{},
+		budgetDescOnly: map[string]bool{},
+	}
+	known := knownRecordTables()
+	for _, e := range own {
+		if otherIDs[e.ID] || e.Whole || len(e.Changes) == 0 || nonCoupledCommand(e.Command) {
+			continue
+		}
+		for _, c := range e.Changes {
+			if c.Table == budgetTable {
+				recordBudgetFields(info.budgetFields, c)
+			}
+		}
+		if isDescriptiveBudgetEntry(e) {
+			info.descriptive = append(info.descriptive, e)
+			for _, c := range e.Changes {
+				info.descKeys[RecordKey{Table: c.Table, ID: c.ID}] = true
+			}
+			continue
+		}
+		info.coupled = append(info.coupled, e)
+		info.coupledKeys[RecordKey{Table: auditLogTable, ID: e.ID}] = true
+		for _, c := range e.Changes {
+			if known[c.Table] && !isSavedListKey(c.Table, c.ID) {
+				info.coupledKeys[RecordKey{Table: c.Table, ID: c.ID}] = true
+			}
+		}
+	}
+	for k := range info.descKeys {
+		if k.Table == budgetTable && !info.coupledKeys[k] {
+			info.budgetDescOnly[k.ID] = true
+		}
+	}
+	return info
+}
+
+func recordBudgetFields(byID map[string]map[string]bool, c auditlog.RecordChange) {
+	fields := byID[c.ID]
+	if fields == nil {
+		fields = map[string]bool{}
+		byID[c.ID] = fields
+	}
+	if c.Added() || c.Removed() || len(c.Fields) == 0 || len(c.Hidden) > 0 {
+		for k := range budgetDescriptiveFields {
+			fields[k] = true
+		}
+		return
+	}
+	for _, f := range c.Fields {
+		fields[f.Key] = true
+	}
+}
+
+func isDescriptiveBudgetEntry(e auditlog.Entry) bool {
+	if len(e.Changes) == 0 {
+		return false
+	}
+	for _, c := range e.Changes {
+		if c.Table != budgetTable || c.Added() || c.Removed() || len(c.Fields) == 0 || len(c.Hidden) > 0 {
+			return false
+		}
+		for _, f := range c.Fields {
+			if !budgetDescriptiveFields[f.Key] {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// wholePlan holds the whole-unit decisions computed from both datasets and diverged commands.
+type wholePlan struct {
+	choice      map[RecordKey]MergePreference
+	budgetPatch map[string]map[string]bool // budget ID -> descriptive fields to copy from the other side
+	patchSource map[string]MergePreference // which side provides budgetPatch[id]
+}
+
+func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.RecordChange, colliding []RecordKey, prefer MergePreference) wholePlan {
+	localSide, serverSide := sideOf(localDS), sideOf(serverDS)
+	forced := forcedAccountAndTransfers(localSide, serverSide, localPending, prefer)
+	localInfo := analyzeDiverged(localDS.AuditEntries, serverDS.AuditEntries)
+	serverInfo := analyzeDiverged(serverDS.AuditEntries, localDS.AuditEntries)
+
+	uf := newDisjointSet()
+	known := knownRecordTables()
+	unionEntry := func(e auditlog.Entry) {
+		root := RecordKey{Table: auditLogTable, ID: e.ID}
+		uf.add(root)
+		for _, c := range e.Changes {
+			if known[c.Table] && !isSavedListKey(c.Table, c.ID) {
+				uf.union(root, RecordKey{Table: c.Table, ID: c.ID})
+			}
+		}
+	}
+	for _, e := range localInfo.coupled {
+		unionEntry(e)
+	}
+	for _, e := range serverInfo.coupled {
+		unionEntry(e)
+	}
+	for _, s := range []side{localSide, serverSide} {
+		for _, ids := range s.groups {
+			if len(ids) < 2 {
+				continue
+			}
+			first := RecordKey{Table: transactionTable, ID: ids[0]}
+			for _, other := range ids[1:] {
+				uf.union(first, RecordKey{Table: transactionTable, ID: other})
+			}
+		}
+	}
+
+	pendingByKey := make(map[RecordKey]store.RecordChange, len(localPending))
+	for _, c := range flatten(localPending) {
+		pendingByKey[RecordKey{Table: c.Table, ID: c.ID}] = c
+	}
+	collidingSet := make(map[RecordKey]bool, len(colliding))
+	for _, k := range colliding {
+		collidingSet[k] = true
+	}
+
+	components := map[RecordKey][]RecordKey{}
+	for k := range uf.parent {
+		root := uf.find(k)
+		components[root] = append(components[root], k)
+	}
+
+	choice := maps.Clone(forced)
+	for _, root := range sortedKeys(components) {
+		keys := components[root]
+		localTouches, serverTouches := false, false
+		for _, k := range keys {
+			if localInfo.coupledKeys[k] {
+				localTouches = true
+			} else if c, ok := pendingByKey[k]; ok && !(k.Table == budgetTable && localInfo.budgetDescOnly[k.ID]) {
+				localTouches = true
+				if k.Table == transactionTable {
+					if t, there := serverSide.transactions[k.ID]; there == (c.Before == nil) || there && !sameRecord(c.Before, t) {
+						serverTouches = true
+					}
+				}
+			}
+			if serverInfo.coupledKeys[k] {
+				serverTouches = true
+			} else if collidingSet[k] && !(k.Table == budgetTable && serverInfo.budgetDescOnly[k.ID]) {
+				serverTouches = true
+			}
+		}
+		var winner MergePreference
+		switch {
+		case localTouches && serverTouches:
+			winner = prefer
+		case localTouches:
+			winner = PreferLocal
+		case serverTouches:
+			winner = PreferServer
+		default:
+			continue
+		}
+		for _, k := range keys {
+			if _, isForced := forced[k]; !isForced {
+				choice[k] = winner
+			}
+		}
+	}
+
+	plan := wholePlan{
+		choice:      choice,
+		budgetPatch: map[string]map[string]bool{},
+		patchSource: map[string]MergePreference{},
+	}
+	applyDescriptivePlan(&plan, localSide, serverSide, localInfo, serverInfo, prefer)
+	return plan
+}
+
+// applyDescriptivePlan preserves purely descriptive budget edits (such as renames or notes) when
+// they do not collide with the winning side's edits to the same fields, and drops audit entries of
+// losing descriptive edits.
+func applyDescriptivePlan(plan *wholePlan, localSide, serverSide side, localInfo, serverInfo divergedInfo, prefer MergePreference) {
+	descBudgetIDs := map[string]bool{}
+	for k := range localInfo.descKeys {
+		if k.Table == budgetTable {
+			descBudgetIDs[k.ID] = true
+		}
+	}
+	for k := range serverInfo.descKeys {
+		if k.Table == budgetTable {
+			descBudgetIDs[k.ID] = true
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(descBudgetIDs)) {
+		key := RecordKey{Table: budgetTable, ID: id}
+		winner, decided := plan.choice[key]
+		if !decided {
+			winner = prefer
+			plan.choice[key] = winner
+		}
+		_, inLocal := localSide.budgets[id]
+		_, inServer := serverSide.budgets[id]
+		if !inLocal || !inServer {
+			continue
+		}
+		other := PreferServer
+		otherFields, winnerFields := serverInfo.budgetFields[id], localInfo.budgetFields[id]
+		if winner == PreferServer {
+			other = PreferLocal
+			otherFields, winnerFields = localInfo.budgetFields[id], serverInfo.budgetFields[id]
+		}
+		// Copy descriptive fields touched only on the non-winning side onto the winning budget.
+		for field := range otherFields {
+			if !budgetDescriptiveFields[field] || winnerFields[field] {
+				continue
+			}
+			if plan.budgetPatch[id] == nil {
+				plan.budgetPatch[id] = map[string]bool{}
+			}
+			plan.budgetPatch[id][field] = true
+			plan.patchSource[id] = other
+		}
+	}
+
+	resolveDescAudit := func(entries []auditlog.Entry, sidePref MergePreference, otherFieldsByBudget map[string]map[string]bool, otherBudgets map[string]domain.Budget) {
+		for _, e := range entries {
+			key := RecordKey{Table: auditLogTable, ID: e.ID}
+			kept := false
+			for _, c := range e.Changes {
+				bKey := RecordKey{Table: budgetTable, ID: c.ID}
+				winner, decided := plan.choice[bKey]
+				if !decided {
+					winner = prefer
+				}
+				if winner == sidePref {
+					kept = true
+					break
+				}
+				if _, exists := otherBudgets[c.ID]; !exists {
+					continue
+				}
+				for _, f := range c.Fields {
+					if !otherFieldsByBudget[c.ID][f.Key] {
+						kept = true
+						break
+					}
+				}
+			}
+			if kept {
+				plan.choice[key] = sidePref
+			} else if sidePref == PreferLocal {
+				plan.choice[key] = PreferServer
+			} else {
+				plan.choice[key] = PreferLocal
+			}
+		}
+	}
+	resolveDescAudit(localInfo.descriptive, PreferLocal, serverInfo.budgetFields, serverSide.budgets)
+	resolveDescAudit(serverInfo.descriptive, PreferServer, localInfo.budgetFields, localSide.budgets)
+}
+
+// forcedAccountAndTransfers computes the existing structural protection:
+//   - An account that one device deleted and the other still used stays, with its transactions.
+//   - A transfer whose legs were modified on both sides (even without audit entries) stays whole.
+func forcedAccountAndTransfers(local, server side, pending []store.RecordChange, prefer MergePreference) map[RecordKey]MergePreference {
+	from := map[string]MergePreference{}
 	account := map[string]MergePreference{}
 	take := func(id string, whole MergePreference) {
 		if _, done := from[id]; done {
@@ -96,7 +487,6 @@ func keepWhole(local, server side, pending []store.RecordChange, prefer MergePre
 			}
 		}
 	}
-
 	for id := range unionOfKeys(local.accounts, server.accounts) {
 		_, here := local.accounts[id]
 		_, there := server.accounts[id]
@@ -106,10 +496,10 @@ func keepWhole(local, server side, pending []store.RecordChange, prefer MergePre
 		change, changed := find(pending, accountTable, id)
 		switch {
 		case here && (!changed && uses(pending, id) || changed && change.Before != nil):
-			account[id] = PreferLocal // the server deleted it, and this device used or changed it since
+			account[id] = PreferLocal
 		case there && changed && change.After == nil && usedSince(server, pending, id),
 			there && !changed && empties(pending, id):
-			account[id] = PreferServer // this device deleted it, and the server used or changed it since
+			account[id] = PreferServer
 		}
 	}
 	for id := range unionOfKeys(local.transactions, server.transactions) {
@@ -130,45 +520,138 @@ func keepWhole(local, server side, pending []store.RecordChange, prefer MergePre
 			take(c.ID, prefer)
 		}
 	}
-
-	out := slices.DeleteFunc(slices.Clone(pending), func(c store.RecordChange) bool {
-		_, whole := from[c.ID]
-		_, kept := account[c.ID]
-		return c.Table == transactionTable && whole || c.Table == accountTable && kept
-	})
-	for _, id := range slices.Sorted(maps.Keys(account)) {
-		if account[id] == PreferLocal {
-			change, err := put(accountTable, id, local.accounts[id])
-			if err != nil {
-				return nil, err
-			}
-			out = append(out, change)
-		}
+	out := make(map[RecordKey]MergePreference, len(account)+len(from))
+	for id, pref := range account {
+		out[RecordKey{Table: accountTable, ID: id}] = pref
 	}
-	for _, id := range slices.Sorted(maps.Keys(from)) {
-		if from[id] != PreferLocal {
-			continue
+	for id, pref := range from {
+		out[RecordKey{Table: transactionTable, ID: id}] = pref
+	}
+	return out
+}
+
+// keepWhole returns the changes to replay on the server's records so that transfers, accounts, and
+// multi-record commands stay whole. pending are the local changes the merge would replay.
+func keepWhole(localDS, serverDS store.Dataset, localPending, toReplay []store.RecordChange, colliding []RecordKey, prefer MergePreference) ([]store.RecordChange, error) {
+	plan := buildWholePlan(localDS, serverDS, localPending, colliding, prefer)
+	localReader := &recordReader{ds: localDS}
+	defer localReader.close()
+	serverReader := &recordReader{ds: serverDS}
+	defer serverReader.close()
+
+	out := slices.DeleteFunc(slices.Clone(toReplay), func(c store.RecordChange) bool {
+		_, decided := plan.choice[RecordKey{Table: c.Table, ID: c.ID}]
+		return decided
+	})
+
+	for _, k := range sortedKeys(plan.choice) {
+		winner := plan.choice[k]
+		patch := plan.budgetPatch[k.ID]
+		if k.Table != budgetTable {
+			patch = nil
 		}
-		t, ok := local.transactions[id]
-		if !ok {
-			out = append(out, store.RecordChange{Table: transactionTable, ID: id})
-			continue
+		if winner == PreferServer && len(patch) == 0 {
+			continue // serverDB already holds the server's record
 		}
-		change, err := put(transactionTable, id, t)
+		src := localReader
+		if winner == PreferServer {
+			src = serverReader
+		}
+		raw, err := src.get(k)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, change)
+		if len(patch) > 0 && raw != nil {
+			raw, err = patchBudgetJSON(raw, localDS, serverDS, k.ID, plan.patchSource[k.ID], patch)
+			if err != nil {
+				return nil, err
+			}
+		}
+		out = append(out, store.RecordChange{Table: k.Table, ID: k.ID, After: raw})
 	}
 	return out, nil
 }
 
-func put(table, id string, record any) (store.RecordChange, error) {
-	raw, err := json.Marshal(record)
-	if err != nil {
-		return store.RecordChange{}, fmt.Errorf("syncengine: encode %s/%s: %w", table, id, err)
+// keepWholeSnapshot returns the exact record overrides to apply onto a snapshot-vs-snapshot merged
+// SQLiteStore so that coupled diverged commands and descriptive budget edits follow the same rules as
+// incremental conflict merges.
+func keepWholeSnapshot(localDS, serverDS store.Dataset, prefer MergePreference) ([]store.RecordChange, error) {
+	plan := buildWholePlan(localDS, serverDS, nil, nil, prefer)
+	if len(plan.choice) == 0 {
+		return nil, nil
 	}
-	return store.RecordChange{Table: table, ID: id, After: raw}, nil
+	localReader := &recordReader{ds: localDS}
+	defer localReader.close()
+	serverReader := &recordReader{ds: serverDS}
+	defer serverReader.close()
+
+	out := make([]store.RecordChange, 0, len(plan.choice))
+	for _, k := range sortedKeys(plan.choice) {
+		winner := plan.choice[k]
+		src := localReader
+		if winner == PreferServer {
+			src = serverReader
+		}
+		raw, err := src.get(k)
+		if err != nil {
+			return nil, err
+		}
+		if k.Table == budgetTable && len(plan.budgetPatch[k.ID]) > 0 && raw != nil {
+			raw, err = patchBudgetJSON(raw, localDS, serverDS, k.ID, plan.patchSource[k.ID], plan.budgetPatch[k.ID])
+			if err != nil {
+				return nil, err
+			}
+		}
+		out = append(out, store.RecordChange{Table: k.Table, ID: k.ID, After: raw})
+	}
+	return out, nil
+}
+
+func patchBudgetJSON(targetRaw json.RawMessage, localDS, serverDS store.Dataset, id string, from MergePreference, fields map[string]bool) (json.RawMessage, error) {
+	var dst domain.Budget
+	if err := json.Unmarshal(targetRaw, &dst); err != nil {
+		return nil, fmt.Errorf("syncengine: decode budget %s: %w", id, err)
+	}
+	srcList := localDS.Budgets
+	if from == PreferServer {
+		srcList = serverDS.Budgets
+	}
+	i := slices.IndexFunc(srcList, func(b domain.Budget) bool { return b.ID == id })
+	if i < 0 {
+		return targetRaw, nil
+	}
+	src := srcList[i]
+	if fields["name"] {
+		dst.Name = src.Name
+	}
+	if fields["notes"] {
+		dst.Notes = src.Notes
+	}
+	if fields["periodNotes"] {
+		dst.PeriodNotes = maps.Clone(src.PeriodNotes)
+	}
+	if fields["varName"] {
+		dst.VarName = src.VarName
+	}
+	if fields["targetSnoozedUntil"] {
+		dst.TargetSnoozedUntil = src.TargetSnoozedUntil
+	}
+	raw, err := json.Marshal(dst)
+	if err != nil {
+		return nil, fmt.Errorf("syncengine: encode budget %s: %w", id, err)
+	}
+	return raw, nil
+}
+
+func sortedKeys[V any](m map[RecordKey]V) []RecordKey {
+	keys := make([]RecordKey, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	slices.SortFunc(keys, func(a, b RecordKey) int {
+		return cmp.Or(cmp.Compare(a.Table, b.Table), cmp.Compare(a.ID, b.ID))
+	})
+	return keys
 }
 
 func find(changes []store.RecordChange, table, id string) (store.RecordChange, bool) {
@@ -218,7 +701,7 @@ func sameRecord(raw json.RawMessage, t domain.Transaction) bool {
 	}
 	a, errA := json.Marshal(before)
 	b, errB := json.Marshal(t)
-	return errA == nil && errB == nil && string(a) == string(b)
+	return errA == nil && errB == nil && bytes.Equal(a, b)
 }
 
 // joined returns the values of both, and first those of b.
