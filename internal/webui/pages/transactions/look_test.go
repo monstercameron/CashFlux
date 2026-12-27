@@ -4,6 +4,7 @@ package transactions
 
 import (
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
@@ -33,6 +34,51 @@ func TestLookReadsTheWordsOnce(t *testing.T) {
 			view := got.view()
 			if view.By != got.by || view.Table && (view.Sort != by || view.Down != down) {
 				t.Errorf("%q: the kernel is asked for %q %q %v", address, view.By, view.Sort, view.Down)
+			}
+			gotDay, gotStrip := got.hasStrip()
+			_, wantDay, wantStrip := got.strip()
+			if gotStrip != wantStrip || !gotDay.Equal(wantDay) {
+				t.Errorf("%q: hasStrip = (%v, %v), want (%v, %v)", address, gotDay, gotStrip, wantDay, wantStrip)
+			}
+		}
+	}
+}
+
+func TestLinkerForMatchesQueryEncode(t *testing.T) {
+	queries := []string{
+		"",
+		"open=old",
+		"account=checking",
+		"q=coffee",
+		"account=checking&q=coffee&tag=a,b",
+		"account=checking&edit=old&amount=12&q=coffee",
+	}
+	for _, raw := range queries {
+		base, err := url.ParseQuery(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, k := range seedKeys {
+			base.Del(k)
+		}
+		for _, k := range verbs {
+			base.Del(k)
+		}
+		for _, verb := range []string{openVerb, fileVerb, splitVerb} {
+			linker := linkerFor("/transactions", base, verb)
+			for _, id := range []string{"n0010", "a/b c+d&e=f"} {
+				wantQ, _ := url.ParseQuery(raw)
+				for _, k := range seedKeys {
+					wantQ.Del(k)
+				}
+				for _, k := range verbs {
+					wantQ.Del(k)
+				}
+				wantQ.Set(verb, id)
+				want := strings.TrimSuffix("/transactions?"+wantQ.Encode(), "?")
+				if got := linker.of(id); got != want {
+					t.Errorf("raw=%q verb=%q id=%q: got %q, want %q", raw, verb, id, got, want)
+				}
 			}
 		}
 	}

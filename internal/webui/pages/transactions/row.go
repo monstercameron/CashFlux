@@ -18,17 +18,21 @@ import (
 )
 
 func (p *ledger) rows(ctx context.Context, s sheet, rows []transactions.Row) []design.Row {
+	return p.rowsWith(ctx, s, rows, p.rowLinkers(s.look.table()))
+}
+
+func (p *ledger) rowsWith(ctx context.Context, s sheet, rows []transactions.Row, links rowLinkers) []design.Row {
 	out := make([]design.Row, len(rows))
 	for i, row := range rows {
-		out[i] = p.row(ctx, s, row)
+		out[i] = p.row(ctx, s, row, links)
 	}
 	return out
 }
 
-func (p *ledger) row(ctx context.Context, s sheet, row transactions.Row) design.Row {
+func (p *ledger) row(ctx context.Context, s sheet, row transactions.Row, links rowLinkers) design.Row {
 	out := design.Row{
-		ID: row.ID, Part: design.PartOfDay(row.Day), Title: titleOf(ctx, row), Href: p.addressWith(panel{openVerb, row.ID}),
-		Facts: p.facts(ctx, s, row), Note: note(ctx, s, row), Total: &kernel.Total{Amount: row.Amount},
+		ID: row.ID, Part: design.PartOfDay(row.Day), Title: titleOf(ctx, row), Href: links.open.of(row.ID),
+		Facts: p.facts(ctx, s, row, links), Note: note(ctx, s, row), Total: &kernel.Total{Amount: row.Amount},
 	}
 	out.Signed = row.Flow != transactions.Moved || s.aboutAccount()
 	if row.Flow == transactions.In {
@@ -92,7 +96,7 @@ func titleOf(ctx context.Context, row transactions.Row) string {
 //
 // A transfer names both accounts in its title and is spent on nothing and for nobody. It leaves those
 // columns to its title, which is a long one.
-func (p *ledger) facts(ctx context.Context, s sheet, row transactions.Row) []design.Fact {
+func (p *ledger) facts(ctx context.Context, s sheet, row transactions.Row, links rowLinkers) []design.Fact {
 	var out []design.Fact
 	add := func(says bool, text func() string) {
 		fact := design.Fact{}
@@ -102,7 +106,7 @@ func (p *ledger) facts(ctx context.Context, s sheet, row transactions.Row) []des
 		out = append(out, fact)
 	}
 	if s.look.table() {
-		return p.tableFacts(ctx, s, row)
+		return p.tableFacts(ctx, s, row, links)
 	}
 	by, transfer := s.look.by, row.Flow == transactions.Moved && row.Other != ""
 	if by != transactions.ByDay || s.look.flat() {

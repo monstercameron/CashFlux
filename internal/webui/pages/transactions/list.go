@@ -134,9 +134,10 @@ func grouped(by transactions.By) bool {
 // groups are the days, or the categories, shops or accounts.
 func (p *ledger) groups(ctx context.Context, s sheet, unfolded []string) []design.Group {
 	by := s.look.by
+	links := p.rowLinkers(false)
 	out := make([]design.Group, len(s.Groups))
 	for i, group := range s.Groups {
-		shown := design.Group{ID: group.ID, Title: groupTitle(ctx, group, s), Rows: p.rows(ctx, s, group.Rows)}
+		shown := design.Group{ID: group.ID, Title: groupTitle(ctx, group, s), Rows: p.rowsWith(ctx, s, group.Rows, links)}
 		if grouped(by) {
 			shown.Count = group.Count
 			if apart[group.ID] == "" { // transfers and corrections count as nothing
@@ -231,7 +232,11 @@ func (p *ledger) pager(ctx context.Context, s rx.Getter[sheet], top *h.ElRef) h.
 // is not what somebody asked for.
 func (p *ledger) fromTheFirstPage(ctx context.Context) {
 	list := func(t *rx.Track) (rest, page string) {
-		words := p.look(t).values()
+		now := p.look(t)
+		if !strings.Contains(now.words, pageKey+"=") {
+			return now.words, ""
+		}
+		words := now.values()
 		page = words.Get(pageKey)
 		words.Del(pageKey)
 		return words.Encode(), page

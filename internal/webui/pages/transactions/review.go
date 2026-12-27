@@ -64,6 +64,7 @@ func (p *ledger) waiting(ctx context.Context, now shape, s rx.Getter[sheet]) h.N
 			Label: kit.Msg("web.transactions.review.label"), Selection: p.reviewChosen, Keys: p.reviewKeys(ctx),
 			Groups: func(t *rx.Track) []design.Group {
 				s := s(t)
+				openLink := p.rowLinkers(false).open
 				out := make([]design.Group, len(s.review.Tiers))
 				for i, tier := range s.review.Tiers {
 					out[i] = design.Group{ID: string(tier.Kind), Title: i18n.T(ctx, "web.transactions.review."+string(tier.Kind)), Count: tier.Count}
@@ -71,7 +72,7 @@ func (p *ledger) waiting(ctx context.Context, now shape, s rx.Getter[sheet]) h.N
 						out[i].Action = p.useAll(ctx, s.review, "all", "web.transactions.review.all")
 					}
 					for _, merchant := range tier.Merchants {
-						out[i].Rows = append(out[i].Rows, p.merchant(ctx, s, tier.Kind, merchant, false))
+						out[i].Rows = append(out[i].Rows, p.merchant(ctx, s, tier.Kind, merchant, false, openLink))
 					}
 				}
 				return out
@@ -95,9 +96,9 @@ func (p *ledger) useAll(ctx context.Context, review transactions.Review, id, lab
 	}}
 }
 
-func (p *ledger) merchant(ctx context.Context, s sheet, tier transactions.TierKind, m transactions.Merchant, table bool) design.Row {
+func (p *ledger) merchant(ctx context.Context, s sheet, tier transactions.TierKind, m transactions.Merchant, table bool, openLink verbLinker) design.Row {
 	first := m.Transactions[0].ID
-	out := design.Row{ID: m.ID, Title: m.Payee, Href: p.addressWith(panel{openVerb, first}), Total: &m.Total, Signed: true, Note: why(ctx, m)}
+	out := design.Row{ID: m.ID, Title: m.Payee, Href: openLink.of(first), Total: &m.Total, Signed: true, Note: why(ctx, m)}
 	if m.Payee == "" {
 		out.Title = i18n.T(ctx, "web.transactions.unnamed")
 	}

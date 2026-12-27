@@ -187,18 +187,80 @@ func (p *ledger) close() { p.open(panel{}) }
 // addressWith is the address of the page with another drawer, or with none. more are words for that
 // drawer, each followed by its value.
 func (p *ledger) addressWith(open panel, more ...string) string {
-	at := p.rc.Location(rx.Untracked())
-	query, _ := url.ParseQuery(at.RawQuery)
-	for _, key := range append(seedKeys, verbs...) {
-		query.Del(key)
-	}
+	path, query := p.baseQuery()
 	if open.id != "" {
 		query.Set(open.verb, open.id)
 	}
 	for i := 0; i+1 < len(more); i += 2 {
 		query.Set(more[i], more[i+1])
 	}
-	return strings.TrimSuffix(at.Path+"?"+query.Encode(), "?")
+	return strings.TrimSuffix(path+"?"+query.Encode(), "?")
+}
+
+// baseQuery parses the current address once and removes drawer verbs and seed keys.
+func (p *ledger) baseQuery() (string, url.Values) {
+	at := p.rc.Location(rx.Untracked())
+	query, _ := url.ParseQuery(at.RawQuery)
+	for _, key := range seedKeys {
+		query.Del(key)
+	}
+	for _, key := range verbs {
+		query.Del(key)
+	}
+	return at.Path, query
+}
+
+// verbLinker builds addresses for one drawer verb without reparsing the query string per row.
+type verbLinker struct {
+	prefix, suffix string
+}
+
+func (v verbLinker) of(id string) string {
+	if id == "" {
+		return ""
+	}
+	return v.prefix + url.QueryEscape(id) + v.suffix
+}
+
+func linkerFor(path string, base url.Values, verb string) verbLinker {
+	var before, after url.Values
+	for k, vals := range base {
+		if k < verb {
+			if before == nil {
+				before = url.Values{}
+			}
+			before[k] = vals
+		} else if k > verb {
+			if after == nil {
+				after = url.Values{}
+			}
+			after[k] = vals
+		}
+	}
+	prefix := path + "?"
+	if len(before) > 0 {
+		prefix += before.Encode() + "&"
+	}
+	prefix += url.QueryEscape(verb) + "="
+	suffix := ""
+	if len(after) > 0 {
+		suffix = "&" + after.Encode()
+	}
+	return verbLinker{prefix: prefix, suffix: suffix}
+}
+
+type rowLinkers struct {
+	open, file, split verbLinker
+}
+
+func (p *ledger) rowLinkers(withRefile bool) rowLinkers {
+	path, base := p.baseQuery()
+	out := rowLinkers{open: linkerFor(path, base, openVerb)}
+	if withRefile {
+		out.file = linkerFor(path, base, fileVerb)
+		out.split = linkerFor(path, base, splitVerb)
+	}
+	return out
 }
 
 // drawer shows a transaction or a form. When one follows another, the first stays until the second

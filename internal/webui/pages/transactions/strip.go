@@ -39,10 +39,29 @@ func (l look) strip() (view transactions.View, chosen time.Time, there bool) {
 	return view, time.Time{}, false
 }
 
+// hasStrip reports whether the strip is shown for l and which single day is chosen, without parsing
+// the query string in the default unfiltered month view.
+func (l look) hasStrip() (chosen time.Time, there bool) {
+	if l.layout != listing {
+		return time.Time{}, false
+	}
+	if l.words == "" {
+		return time.Time{}, true
+	}
+	_, day, ok := l.strip()
+	return day, ok
+}
+
 // stripAsked returns a stable cache key for the month strip (independent of which single day is
 // chosen inside that month), or "" when no strip is shown.
 func (p *ledger) stripAsked(t *rx.Track) string {
 	asked := p.look(t)
+	if asked.layout != listing {
+		return ""
+	}
+	if asked.words == "" {
+		return "0001-01|"
+	}
 	month, _, there := asked.strip()
 	if !there {
 		return ""
@@ -93,9 +112,9 @@ func (p *ledger) readStrip(ctx context.Context, key string) (transactions.Calend
 // again the whole month.
 func (p *ledger) stripOf(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	// Each cell of the strip asks which day is chosen.
-	chosen := rx.NewMemo(ctx, func(t *rx.Track) time.Time { _, day, _ := s(t).look.strip(); return day }).Get
+	chosen := rx.NewMemo(ctx, func(t *rx.Track) time.Time { day, _ := s(t).look.hasStrip(); return day }).Get
 	there := func(t *rx.Track) bool {
-		_, _, there := s(t).look.strip()
+		_, there := s(t).look.hasStrip()
 		if !there {
 			return false
 		}

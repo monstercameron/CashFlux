@@ -23,7 +23,13 @@ type summed struct {
 // sumOf says what the chosen rows come to. While the next sum is worked out it says nothing, because the
 // last one no longer fits the count beside it.
 func (p *ledger) sumOf(ctx context.Context, chosen *design.Selection) rx.Getter[string] {
-	asked := func(t *rx.Track) summed { return summed{p.look(t), strings.Join(chosen.IDs(t), "\n")} }
+	asked := func(t *rx.Track) summed {
+		ids := chosen.IDs(t)
+		if len(ids) == 0 {
+			return summed{}
+		}
+		return summed{p.look(t), strings.Join(ids, "\n")}
+	}
 	type answered struct {
 		summed
 		transactions.Answer
@@ -36,8 +42,12 @@ func (p *ledger) sumOf(ctx context.Context, chosen *design.Selection) rx.Getter[
 		return answered{by, sum}, err
 	})
 	return func(t *rx.Track) string {
+		now := asked(t)
+		if now.ids == "" {
+			return ""
+		}
 		got, ok := data.Get(t)
-		if !ok || got.summed != asked(t) {
+		if !ok || got.summed != now {
 			return ""
 		}
 		return sumText(ctx, got.Answer)

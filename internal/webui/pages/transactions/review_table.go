@@ -32,9 +32,10 @@ const (
 func (p *ledger) reviewTable(ctx context.Context, now shape, s rx.Getter[sheet]) h.Node {
 	rows := func(t *rx.Track) []design.Row {
 		s := s(t)
+		openLink := p.rowLinkers(false).open
 		out := make([]design.Row, len(s.review.Rows))
 		for i, r := range s.review.Rows {
-			out[i] = p.merchant(ctx, s, r.Tier, r.Merchant, true)
+			out[i] = p.merchant(ctx, s, r.Tier, r.Merchant, true, openLink)
 		}
 		return out
 	}
@@ -199,8 +200,12 @@ func (p *ledger) reviewRefs(_ context.Context, shopIDs []string) ([]transactions
 // reviewSumOf reports the honest transaction count and sum for the chosen shops.
 func (p *ledger) reviewSumOf(ctx context.Context, chosen *design.Selection) rx.Getter[string] {
 	asked := func(t *rx.Track) summed {
+		ids := chosen.IDs(t)
+		if len(ids) == 0 {
+			return summed{}
+		}
 		s, _ := p.data.Get(t)
-		return summed{p.look(t), strings.Join(reviewTxnIDsFor(s, chosen.IDs(t)), "\n")}
+		return summed{p.look(t), strings.Join(reviewTxnIDsFor(s, ids), "\n")}
 	}
 	type answered struct {
 		summed

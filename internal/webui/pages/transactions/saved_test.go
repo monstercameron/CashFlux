@@ -5,12 +5,15 @@
 package transactions_test
 
 import (
+	"context"
+	"sync/atomic"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
+	page "github.com/monstercameron/CashFlux/internal/webui/pages/transactions"
 )
 
 // Another page leads to a saved view by its id. The page is then as if it was chosen here: its search
@@ -54,4 +57,37 @@ func TestASavedViewWithMembersOfItsOwn(t *testing.T) {
 func TestUnknownTagFilterShowsName(t *testing.T) {
 	s := real(t, household(t), "/transactions?tag=nothing")
 	s.WaitFor("unknown tag chip", has(s, "nothing"))
+}
+
+type spyHome struct {
+	pinned []string
+	reads  atomic.Int32
+}
+
+func (h *spyHome) PinnedViews(context.Context) ([]string, error) {
+	h.reads.Add(1)
+	return h.pinned, nil
+}
+func (*spyHome) PinView(context.Context, string, string, string) (kernel.Receipt, error) {
+	return kernel.Receipt{}, nil
+}
+func (*spyHome) UnpinView(context.Context, string) (kernel.Receipt, error) {
+	return kernel.Receipt{}, nil
+}
+
+// Home.PinnedViews is only queried when an active saved view can be pinned or unpinned.
+func TestPinnedViewsDeferredUntilSavedViewActive(t *testing.T) {
+	app := overLimit(t)
+	h := &spyHome{pinned: []string{"v"}}
+	area := transactions.New(app.Kernel)
+	s := app.Open(t, "/transactions", "/transactions", page.New(area, page.Receipts{}, h), page.Copy)
+	s.WaitFor("the list", has(s, "Corner Market"))
+	if n := h.reads.Load(); n != 0 {
+		t.Fatalf("PinnedViews called %d times on default /transactions open, want 0", n)
+	}
+	s = app.Open(t, "/transactions", "/transactions?saved=v&open=filters", page.New(area, page.Receipts{}, h), page.Copy)
+	s.WaitFor("take off Home button", has(s, "Take off Home"))
+	if n := h.reads.Load(); n == 0 {
+		t.Fatalf("PinnedViews not called when saved view is active")
+	}
 }

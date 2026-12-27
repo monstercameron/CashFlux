@@ -43,7 +43,7 @@ type ledger struct {
 	stripData *design.Data[transactions.Calendar]
 	opened    *design.Data[record]
 	// pinned are the saved views that show on Home.
-	pinned *design.Data[map[string]bool]
+	pinned *design.Data[pinnedState]
 	do     *design.Command
 	phone  rx.Getter[bool]
 	// wide says that the list has room for a table.
@@ -96,7 +96,7 @@ func WithImporter(area transactions.API, files Receipts, home Home, importer Imp
 			made.commits = design.Use(ctx).Commits
 		}
 		wide := observers.MatchMedia(ctx, ds.AtLG)
-		p := &ledger{area: area, files: files, home: home, importer: importer, rc: rc, wide: wide, look: lookAt(rc, wide), do: design.NewCommand(ctx), first: design.Use(ctx).Kernel.Today(), unfolded: rx.NewEqual(nil, sameIDs), pointed: rx.New("")}
+		p := &ledger{area: area, files: files, home: home, importer: importer, rc: rc, wide: wide, look: rx.NewMemo(ctx, lookAt(rc, wide)).Get, do: design.NewCommand(ctx), first: design.Use(ctx).Kernel.Today(), unfolded: rx.NewEqual(nil, sameIDs), pointed: rx.New("")}
 		p.data = design.ReadBy(ctx, p.look, p.read)
 		p.stripData = design.ReadBy(ctx, p.stripAsked, p.readStrip)
 		p.opened = design.ReadBy(ctx, p.asked, p.record)
