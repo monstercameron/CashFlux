@@ -140,3 +140,25 @@ func TestProblemStartsLaterEnglishAndSpanish(t *testing.T) {
 		t.Fatalf("Spanish sentence = %q, want Groceries and %q", es, "empieza "+wantEsDay)
 	}
 }
+
+// A month that put more aside than it had left says so, in both languages.
+func TestWhyCauseSetAsideEnglishAndSpanish(t *testing.T) {
+	why := budgets.Why{Line: budgets.Line{SetAside: money.New(10000, "USD")}, Reason: budgets.SetAsideForLater, By: money.New(5000, "USD")}
+	said := (&plan{}).cause(t.Context(), why)
+	if len(said) != 1 || said[0].Key != "web.budgets.why.set-aside" {
+		t.Fatalf("the sentence is %+v", said)
+	}
+	texts, err := language.Read("es")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for locale, want := range map[string]string{"en": "It includes $100 set aside for later bills.", "es": "Incluye $100 reservados para facturas futuras."} {
+		bundle := i18n.NewBundle(locale)
+		bundle.AddCatalog("en", Copy)
+		bundle.AddCatalog("es", texts.Catalog())
+		ctx := i18n.WithLocale(i18n.WithBundle(t.Context(), bundle), locale)
+		if got := i18n.T(ctx, said[0].Key, i18n.Str("amount", "$100")); got != want {
+			t.Errorf("%s: %q, want %q", locale, got, want)
+		}
+	}
+}
