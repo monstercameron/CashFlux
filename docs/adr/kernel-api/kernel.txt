@@ -41,6 +41,7 @@ func (ks Keyspace) Table() string
 func (p *Problems) Add(field, code string, args ...any)
 func (p *Problems) Err() error
 func (r Receipt) Changed() bool
+func (r Receipt) MayFollowUp() bool
 func (r Reversal) After() Reader
 func (s *Summer) Add(amount money.Money) error
 func (s *Summer) Total() Total
@@ -52,6 +53,7 @@ func (tx *Tx) Now() time.Time
 func (tx *Tx) Today() time.Time
 func (tx *Tx) Version() Version
 func AccessOf(entry auditlog.Entry, who Actor) Access
+func AfterEdit(observer Observer) Observer
 func ByID[T any](r Reader, c Collection[T]) (map[string]T, error)
 func Cached[T any](r Reader, name, key string, deps []string, copyVal func(T) T, build func() (T, error)) (T, error)
 func CauseOf(ctx context.Context) (Cause, bool)

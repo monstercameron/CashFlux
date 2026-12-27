@@ -158,7 +158,7 @@ func New(app *appstate.App, options Options) (*Host, error) {
 		Log:        app.Log(),
 		Reactions:  reactions(),
 		Invariants: invariants(),
-		Observers:  append([]kernel.Observer{follower{app}, courier{app, host}}, options.Observers...),
+		Observers:  append([]kernel.Observer{follower{app}, kernel.AfterEdit(courier{app, host})}, options.Observers...),
 	})
 	if err != nil {
 		return nil, err
@@ -299,7 +299,7 @@ type follower struct{ app *appstate.App }
 
 func (f follower) Committed(ctx context.Context, receipt kernel.Receipt) {
 	follow := func() error { return f.app.AfterKernelCommit(recordChanges(receipt.Changes)) }
-	if receipt.Reverses || receipt.Whole { // nothing of what is in another household has just happened
+	if !receipt.MayFollowUp() { // nothing of what is in another household has just happened
 		follow = f.app.AfterReversal
 	}
 	if err := follow(); err != nil {

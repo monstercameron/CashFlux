@@ -101,6 +101,22 @@ type Receipt struct {
 // Changed reports whether anything was written.
 func (r Receipt) Changed() bool { return len(r.Changes) > 0 }
 
+// MayFollowUp reports whether post-commit follow-up work may write records in response to this
+// commit. It is false for Undo, Redo, and whole-household replacements.
+func (r Receipt) MayFollowUp() bool { return !r.Reverses && !r.Whole }
+
+// AfterEdit wraps an Observer so it only receives ordinary commits where receipt.MayFollowUp() is
+// true, never an Undo, a Redo, or a whole-household replacement.
+func AfterEdit(observer Observer) Observer { return afterEdit{observer} }
+
+type afterEdit struct{ observer Observer }
+
+func (a afterEdit) Committed(ctx context.Context, receipt Receipt) {
+	if a.observer != nil && receipt.MayFollowUp() {
+		a.observer.Committed(ctx, receipt)
+	}
+}
+
 // Kernel runs queries and commands. It is safe for concurrent use; commands run one at a time.
 type Kernel struct {
 	storage    Storage
@@ -172,10 +188,17 @@ func (k *Kernel) Allows(needs Access) bool { return k.identity.Actor().may(needs
 // insideKey marks the context of a running plan.
 type insideKey struct{}
 
+// noFollowUpKey marks the context delivered to observers of an Undo, a Redo, or a whole-household
+// replacement so no observer can write records back to the kernel.
+type noFollowUpKey struct{}
+
 // Do runs a command and returns what it changed. On any error nothing was written. A command that
 // ends up changing nothing succeeds with an empty Receipt. With the context of a Together the command
 // becomes a part of it.
 func (k *Kernel) Do(ctx context.Context, cmd Command) (Receipt, error) {
+	if after, ok := ctx.Value(noFollowUpKey{}).(string); ok {
+		return Receipt{}, fmt.Errorf("%w: follow-up %s is refused after %s", ErrForbidden, cmd.Name, after)
+	}
 	if s := seriesOf(ctx, k); s != nil {
 		return s.run(cmd)
 	}
@@ -346,9 +369,13 @@ func (k *Kernel) notify(ctx context.Context) {
 		receipt := k.pending[0]
 		k.pending = k.pending[1:]
 		k.notifyMu.Unlock()
+		obsCtx := ctx
+		if !receipt.MayFollowUp() {
+			obsCtx = context.WithValue(ctx, noFollowUpKey{}, receipt.Command)
+		}
 		for _, observer := range k.observers {
 			_, _ = guard(k, "observer of "+receipt.Command, func() (struct{}, error) {
-				observer.Committed(ctx, receipt)
+				observer.Committed(obsCtx, receipt)
 				return struct{}{}, nil
 			})
 		}

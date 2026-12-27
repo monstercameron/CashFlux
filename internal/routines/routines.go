@@ -12,6 +12,7 @@ import (
 	"context"
 	"log/slog"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -89,6 +90,7 @@ type Routines struct {
 	host           *apphost.Host
 	wanted         wanted
 	planned        bool
+	planGen        uint64
 	waiting        bool      // there is a timer for the debts that wait for sync
 	billsWaitUntil time.Time // deadline for waiting on opening sync before posting due bills
 	day            string    // on which it last looked for everything
@@ -194,7 +196,14 @@ func (r *Routines) Look() { r.want(wanted{alerts: true, all: true}) }
 
 // Committed implements kernel.Observer. Records that came from elsewhere, another household and another
 // person can all mean that something is due. Viewing or settling alerts never changes alert inputs.
+// Undo, Redo, and whole-household kernel commands cancel pending follow-up work and schedule none.
 func (r *Routines) Committed(_ context.Context, receipt kernel.Receipt) {
+	if !receipt.MayFollowUp() {
+		if receipt.Reverses || !strings.HasPrefix(receipt.Command, "device.") {
+			r.clearPending()
+			return
+		}
+	}
 	switch receipt.Command {
 	case commandCheck,
 		"notifications.visit", "notifications.set-read", "notifications.snooze", "notifications.wake",
@@ -214,7 +223,27 @@ func (r *Routines) want(w wanted) {
 		return
 	}
 	r.planned = true
-	r.o.After(settle, r.run)
+	gen := r.planGen
+	r.o.After(settle, func() { r.runPlanned(gen) })
+}
+
+func (r *Routines) clearPending() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.wanted = wanted{}
+	r.planned = false
+	r.planGen++
+}
+
+func (r *Routines) runPlanned(gen uint64) {
+	r.mu.Lock()
+	if r.planGen != gen {
+		r.mu.Unlock()
+		return
+	}
+	r.planned = false
+	r.mu.Unlock()
+	r.run()
 }
 
 // watch notices a new day and tries again what could not run.
