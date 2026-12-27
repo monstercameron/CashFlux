@@ -215,9 +215,8 @@ func winsInput(r kernel.Reader, now time.Time) (notificationview.WinsInput, erro
 		return in, err
 	}
 	in.Transactions, in.BudgetLedger, in.Rates, in.WeekStart = view.Transactions, *view.Ledger, view.Rates, view.Period.WeekStart
-	if in.Accounts, err = kernel.List(r, kernel.Accounts); err != nil {
-		return in, err
-	}
+	in.Accounts, in.Categories, in.Recurring, in.PayCycleAnchor = view.Accounts, view.Categories, view.Recurring, view.Period.PayCycleAnchor
+	in.PoolRollover, in.HouseholdMethod = view.PoolRollover, view.HouseholdMethod
 	if in.Tasks, err = kernel.List(r, kernel.Tasks); err != nil {
 		return in, err
 	}

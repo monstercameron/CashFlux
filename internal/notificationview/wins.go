@@ -23,10 +23,17 @@ type WinsInput struct {
 	Goals        []domain.Goal
 	Budgets      []domain.Budget
 	BudgetLedger budgeting.NettedLedger
-	Rates        currency.Rates
-	Now          time.Time
-	WeekStart    time.Weekday
-	NoSpendLimit int
+	// Categories, Recurring, PoolRollover, HouseholdMethod and PayCycleAnchor let last month's budgets be
+	// judged as the Budgets page judges them.
+	Categories      []domain.Category
+	Recurring       []domain.Recurring
+	PoolRollover    bool
+	HouseholdMethod budgeting.Methodology
+	PayCycleAnchor  time.Time
+	Rates           currency.Rates
+	Now             time.Time
+	WeekStart       time.Weekday
+	NoSpendLimit    int
 	// NetWorth optionally reuses an already-computed availability-aware snapshot.
 	// Nil computes it here. Partial or unavailable totals cannot establish a win.
 	NetWorth *networthview.Snapshot
@@ -34,7 +41,8 @@ type WinsInput struct {
 
 // PrepareWins computes the primitives consumed by milestones.Detect. It keeps
 // goal order, counts only monthly budgets with positive spend at or below their
-// limit in the previous completed month, and skips individual budget errors.
+// limit in the previous completed month, where a bill paid by transfer is spent
+// too, and skips individual budget errors.
 // Goal completion uses the canonical rate-aware evaluation; an unknown coverage
 // result never becomes a celebrated win. No input data is modified; localization
 // and seen-state stay with the caller.
@@ -58,7 +66,11 @@ func PrepareWins(in WinsInput) milestones.Input {
 	}
 	lastMonth := in.Now.AddDate(0, 0, -in.Now.Day())
 	start, end := budgeting.PeriodRange(domain.PeriodMonthly, lastMonth, in.WeekStart)
-	kept := keptMonthlyBudgetWins(in.Budgets, in.BudgetLedger, start, end, in.Rates)
+	kept := keptMonthlyBudgetWins(in.Budgets, budgeting.ViewInput{
+		Ledger: &in.BudgetLedger, Transactions: in.BudgetLedger, Accounts: in.Accounts, Categories: in.Categories, Recurring: in.Recurring,
+		Rates: in.Rates, Base: in.Rates.Base, PoolRollover: in.PoolRollover, HouseholdMethod: in.HouseholdMethod,
+		Period: budgeting.ViewPeriod{Anchor: start, Now: in.Now, WeekStart: in.WeekStart, PayCycleAnchor: in.PayCycleAnchor},
+	}, start, end)
 	return milestones.Input{
 		ReachedGoals: reached, NetWorthMinor: netWorth,
 		NoSpendDays: NoSpendStreak(in.Transactions, in.Now, in.NoSpendLimit),

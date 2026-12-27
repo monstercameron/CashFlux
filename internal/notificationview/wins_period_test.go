@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"math"
-	"reflect"
 	"testing"
 	"time"
 
@@ -32,30 +31,9 @@ func frozenMonthlyBudgetWins(budgets []domain.Budget, all budgeting.NettedLedger
 	return kept
 }
 
-func TestBudgetWinMonthPreservesBoundsNettedTypeAndSourceOrder(t *testing.T) {
-	start := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
-	end := start.AddDate(0, 1, 0)
-	all := budgeting.NettedLedger{
-		{ID: "end", Date: end, Amount: money.New(math.MinInt64, "USD")},
-		{ID: "later", Date: start.AddDate(0, 0, 20), Tags: []string{"trip"}, Splits: []domain.CategorySplit{{CategoryID: "food", MemberID: "A", Amount: money.New(-10, "USD")}}},
-		{ID: "start", Date: start},
-		{ID: "before", Date: start.Add(-time.Nanosecond)},
-		{ID: "earlier", Date: start.AddDate(0, 0, 3)},
-		{ID: "last", Date: end.Add(-time.Nanosecond)},
-	}
-	before, _ := json.Marshal(all)
-	got := budgetWinMonth(all, start, end)
-	if reflect.TypeOf(got) != reflect.TypeOf(budgeting.NettedLedger{}) {
-		t.Fatal("projection lost netted type")
-	}
-	want := budgeting.NettedLedger{all[1], all[2], all[4], all[5]}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("projection reordered or changed rows: %+v", got)
-	}
-	after, _ := json.Marshal(all)
-	if !bytes.Equal(before, after) {
-		t.Fatal("projection mutated nested source records")
-	}
+// lastMonth is what the wins judge the budgets of a completed month with.
+func lastMonth(all budgeting.NettedLedger, start, end time.Time, rates currency.Rates) budgeting.ViewInput {
+	return budgeting.ViewInput{Ledger: &all, Transactions: all, Rates: rates, Base: rates.Base, Period: budgeting.ViewPeriod{Anchor: start, Now: end}}
 }
 
 func TestMonthlyBudgetWinProjectionMatchesCanonicalSpent(t *testing.T) {
@@ -142,7 +120,7 @@ func TestMonthlyBudgetWinProjectionMatchesCanonicalSpent(t *testing.T) {
 				Ledger  budgeting.NettedLedger
 			}{tc.budgets, tc.ledger})
 			ref := frozenMonthlyBudgetWins(tc.budgets, tc.ledger, start, end, tc.rates)
-			got := keptMonthlyBudgetWins(tc.budgets, tc.ledger, start, end, tc.rates)
+			got := keptMonthlyBudgetWins(tc.budgets, lastMonth(tc.ledger, start, end, tc.rates), start, end)
 			if ref != tc.want || got != ref {
 				t.Fatalf("new=%d reference=%d want=%d", got, ref, tc.want)
 			}
@@ -167,19 +145,37 @@ func TestMonthlyBudgetWinProjectionKeepsAlreadyNettedRefundAcrossMonth(t *testin
 	raw := []domain.Transaction{{ID: "buy", Date: start.AddDate(0, 0, 5), CategoryID: "food", Amount: money.New(-10000, "USD")}, {ID: "refund", Date: end.AddDate(0, 0, 2), CategoryID: "food", Amount: money.New(4000, "USD")}}
 	links := []domain.TxnLink{{ID: "refund-pair", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"buy", "refund"}, Amount: money.New(4000, "USD")}}
 	all := budgeting.NewNettedLedger(raw, links)
-	month := budgetWinMonth(all, start, end)
-	if len(month) != 1 || month[0].Amount.Amount != -6000 {
-		t.Fatalf("net refund changed during projection: %+v", month)
-	}
-	idempotent := budgeting.NewNettedLedger(month, links)
-	if &idempotent[0] != &month[0] || idempotent[0].Amount.Amount != -6000 {
-		t.Fatal("projection lost netted identity")
-	}
 	budgets := []domain.Budget{{CategoryID: "food", Period: domain.PeriodMonthly, Limit: money.New(6000, "USD")}}
-	if got := keptMonthlyBudgetWins(budgets, all, start, end, currency.Rates{Base: "USD"}); got != 1 {
+	if got := keptMonthlyBudgetWins(budgets, lastMonth(all, start, end, currency.Rates{Base: "USD"}), start, end); got != 1 {
 		t.Fatalf("refund-adjusted budget not kept: %d", got)
 	}
 	if raw[0].Amount.Amount != -10000 {
 		t.Fatal("raw refund source changed")
+	}
+}
+
+// TestABudgetOverThroughATransferIsNotKept judges last month's budget with its car loan, which was paid by
+// transfer and so is in no category: 200.00 of gas and washing and 1,100.00 for the loan are over 1,250.00.
+func TestABudgetOverThroughATransferIsNotKept(t *testing.T) {
+	usd := func(minor int64) money.Money { return money.New(minor, "USD") }
+	on := func(day int) time.Time { return time.Date(2026, 2, day, 0, 0, 0, 0, time.UTC) }
+	for limit, want := range map[int64]int{125_000: 0, 129_999: 0, 130_000: 1} {
+		got := PrepareWins(WinsInput{
+			Now: time.Date(2026, 3, 18, 12, 0, 0, 0, time.UTC), Rates: currency.Rates{Base: "USD"},
+			Accounts: []domain.Account{{ID: "bank", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD"},
+				{ID: "loan", Type: domain.TypeLoan, Class: domain.ClassLiability, Currency: "USD"}},
+			Categories: []domain.Category{{ID: "car", Kind: domain.KindExpense}, {ID: "gas", ParentID: "car", Kind: domain.KindExpense}},
+			Budgets:    []domain.Budget{{ID: "car", Name: "Car", CategoryID: "car", Period: domain.PeriodMonthly, Limit: usd(limit)}},
+			Recurring:  []domain.Recurring{{ID: "loan", Label: "Car loan", Amount: usd(-110_000), Cadence: domain.CadenceMonthly, NextDue: on(15), AccountID: "bank", CategoryID: "car"}},
+			BudgetLedger: budgeting.NettedLedger{
+				{ID: "wash", AccountID: "bank", CategoryID: "car", Date: on(2), Amount: usd(-5_000)},
+				{ID: "gas", AccountID: "bank", CategoryID: "gas", Date: on(3), Amount: usd(-15_000)},
+				{ID: "out", AccountID: "bank", TransferAccountID: "loan", Desc: "Car loan", Date: on(15), Amount: usd(-110_000)},
+				{ID: "in", AccountID: "loan", TransferAccountID: "bank", Desc: "Car loan", Date: on(15), Amount: usd(110_000)},
+			},
+		}).KeptBudgets
+		if got != want {
+			t.Errorf("with a limit of %d, %d budgets were kept, want %d", limit, got, want)
+		}
 	}
 }
