@@ -70,8 +70,8 @@ var answerCopy = i18n.Catalog{
 		"web.goals.answer.lacking.member": "{member}'s goals need {amount} more this month than the {free} that is left after bills.",
 		"web.goals.answer.noPlan":         "You have set aside {amount} of the {target} your goals need.",
 		"web.goals.answer.noPlan.member":  "{member} has set aside {amount} of {target}.",
-		"web.goals.answer.paused":         "All your goals are paused.",
-		"web.goals.answer.paused.member":  "All of {member}'s goals are paused.",
+		"web.goals.answer.paused":         "All your goals that are not reached yet are paused.",
+		"web.goals.answer.paused.member":  "All of {member}'s goals that are not reached yet are paused.",
 		"web.goals.answer.reached":        "All your goals are reached.",
 		"web.goals.answer.reached.member": "All of {member}'s goals are reached.",
 
