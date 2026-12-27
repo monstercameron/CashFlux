@@ -42,7 +42,7 @@ func (h Household) Saving(owed Owed) ([]goalplan.Goal, error) {
 		if !ok {
 			continue
 		}
-		if debt.Archived {
+		if goalplan.DebtArchived(g.Goal, h.Accounts) {
 			g.Needs = money.Zero(g.TargetAmount.Currency)
 			g.Part, g.ByDay, g.Flat, g.Later = nil, nil, nil, nil
 			g.Missing = nil

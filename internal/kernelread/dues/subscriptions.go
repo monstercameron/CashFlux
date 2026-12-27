@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/subscriptions"
+	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
 
 // ConfirmedKey is where the names of the charges that somebody confirmed as subscriptions are
@@ -59,7 +60,7 @@ func (b Book) Subscriptions(categoryNames map[string]string) ([]domain.Recurring
 	}
 	debts := b.DebtAnchors()
 	return slices.DeleteFunc(slices.Clone(b.Items), func(item domain.Recurring) bool {
-		return !item.Active() || !IsSubscription(item, categoryNames[item.CategoryID], debts, confirmed)
+		return !item.Active() || txnclassify.PaysArchived(item, b.Accounts) || !IsSubscription(item, categoryNames[item.CategoryID], debts, confirmed)
 	}), nil
 }
 

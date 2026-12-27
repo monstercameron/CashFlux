@@ -19,6 +19,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/settings"
 	"github.com/monstercameron/CashFlux/internal/smoothing"
+	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
 
 // picture is what the page shows, worked out from one snapshot of the records.
@@ -345,7 +346,7 @@ func (p picture) addUnratedBills(line *Line, v budgeting.ViewBudget) {
 	}
 	var codes []string
 	for _, bill := range p.unratedBills {
-		if !bill.Active() || !bill.Amount.IsNegative() || !v.Covers[bill.CategoryID] {
+		if !bill.Active() || !bill.Amount.IsNegative() || !v.Covers[bill.CategoryID] || txnclassify.PaysArchived(bill, p.figures.Accounts) {
 			continue
 		}
 		amount, due := bill.Amount.Abs(), smoothing.NextFrom(bill, v.Start)

@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reports"
+	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
 
 // TrailingMonths is how many whole months of spending the essential month rests on.
@@ -21,7 +22,9 @@ const TrailingMonths = 3
 
 // Records are the household's records an essential month is worked out from.
 type Records struct {
-	Recurring  []domain.Recurring
+	Recurring []domain.Recurring
+	// Accounts say which debts are archived: the bills of those wait.
+	Accounts   []domain.Account
 	Categories []domain.Category
 	// Ledger is every transaction, with refunds taken off their purchases.
 	Ledger budgeting.NettedLedger
@@ -70,7 +73,7 @@ func Derive(r Records) (Basis, error) {
 	fixedAllYearly := true
 	var bills []bill
 	for _, item := range r.Recurring {
-		if !item.Amount.IsNegative() || !item.Active() {
+		if !item.Amount.IsNegative() || !item.Active() || txnclassify.PaysArchived(item, r.Accounts) {
 			continue
 		}
 		var monthly, yearly int64

@@ -214,6 +214,24 @@ func TestBookingsThatDoNotStartAWorkflow(t *testing.T) {
 	}
 }
 
+// The bill of an archived debt waits, so it starts nothing until the debt is back.
+func TestABillOfAnArchivedDebtStartsNothing(t *testing.T) {
+	f, api := members(t, flow("bill", workflow.TriggerBillDue, todo("Pay the bill")))
+	loan := domain.Account{ID: "loan", Name: "Loan", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD", Archived: true}
+	rate := bill("rate", day(time.March, 18))
+	rate.PaysAccountID = loan.ID
+	kerneltest.Seed(t, f, kernel.Accounts, loan)
+	kerneltest.Seed(t, f, kernel.Recurring, rate)
+	if runs := open(t, api).Runs; len(runs) != 0 {
+		t.Errorf("it counted: %+v", runs)
+	}
+	loan.Archived = false
+	put(t, f, kernel.Accounts, loan)
+	if runs := open(t, api).Runs; len(runs) != 1 {
+		t.Errorf("it did not come back with its debt: %+v", runs)
+	}
+}
+
 // The day a payment was moved to counts, not the one in its rhythm.
 func TestABillThatWasMovedCountsOnItsNewDay(t *testing.T) {
 	f, api := members(t, flow("bill", workflow.TriggerBillDue, todo("Pay the bill")))

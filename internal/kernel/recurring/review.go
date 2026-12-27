@@ -25,6 +25,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/recurdiscover"
 	"github.com/monstercameron/CashFlux/internal/recurringreview"
 	"github.com/monstercameron/CashFlux/internal/smartengine"
+	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
 
 // lateDays is how late a payment may be before it counts as missed.
@@ -308,7 +309,7 @@ func (b records) stopped(cycles []recurdiscover.CommitmentCycle) []Stopped {
 	for _, id := range order {
 		cycle := latest[id]
 		item, ok := b.Item(id)
-		if !ok || !item.Active() {
+		if !ok || !item.Active() || txnclassify.PaysArchived(item, b.Accounts) {
 			continue
 		}
 		if stop, ok := recurdiscover.DetectStopped(item.ID, cycle.Evidence.Cadence, cycle.Evidence.LastSeen, b.now, lateDays); ok {
@@ -330,7 +331,7 @@ func (b records) prices(r kernel.Reader, categories []domain.Category) ([]PriceR
 		return nil, err
 	}
 	var out []PriceRise
-	active := slices.DeleteFunc(slices.Clone(b.Items), func(item domain.Recurring) bool { return !item.Active() })
+	active := slices.DeleteFunc(slices.Clone(b.Items), func(item domain.Recurring) bool { return !item.Active() || txnclassify.PaysArchived(item, b.Accounts) })
 	for _, c := range smartengine.CreepInOwnCurrency(smartengine.Input{Now: b.now, Rates: b.Rates, Transactions: b.Transactions, Recurring: active}) {
 		item, _ := b.Item(c.RecurringID)
 		rise := PriceRise{ItemID: item.ID, Name: item.Label, Old: money.New(c.ExpectedMinor, c.Currency), New: money.New(c.NewMinor, c.Currency), Times: c.Cycles}

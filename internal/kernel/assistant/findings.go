@@ -23,6 +23,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/notifyfeed"
 	"github.com/monstercameron/CashFlux/internal/smart"
 	"github.com/monstercameron/CashFlux/internal/smartengine"
+	"github.com/monstercameron/CashFlux/internal/txnclassify"
 	"github.com/monstercameron/CashFlux/internal/unusual"
 )
 
@@ -281,7 +282,7 @@ func (b *books) dearerWith(get func() (smartengine.Input, error)) ([]Finding, er
 	if err != nil {
 		return nil, err
 	}
-	in.Recurring = slices.DeleteFunc(slices.Clone(b.Items), func(item domain.Recurring) bool { return !item.Active() })
+	in.Recurring = slices.DeleteFunc(slices.Clone(b.Items), func(item domain.Recurring) bool { return !item.Active() || txnclassify.PaysArchived(item, b.Accounts) })
 	var out []Finding
 	for _, c := range smartengine.CreepInOwnCurrency(in) {
 		out = append(out, Finding{ID: "SMART-BL16:" + c.RecurringID + ":" + strconv.FormatInt(c.NewMinor, 10), Fix: FixBill, RecordID: c.RecurringID,

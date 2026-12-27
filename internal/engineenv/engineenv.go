@@ -46,6 +46,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/planning"
 	"github.com/monstercameron/CashFlux/internal/safespend"
+	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
 
 // Data is everything Vars needs. It is the raw dataset slices (pre-scoped by the
@@ -705,9 +706,9 @@ func addRecurringVars(out map[string]float64, d Data, major func(int64) float64,
 	allYearlyIn, allYearlyOut := true, true
 	inErr, outErr := error(nil), error(nil)
 	active := 0
-	_, view := d.household()
+	household, view := d.household()
 	for _, r := range d.Recurring {
-		if !r.Active() || !view.Item(r.ID) {
+		if !r.Active() || !view.Item(r.ID) || txnclassify.PaysArchived(r, household) {
 			continue // nothing comes in or goes out while it is paused, or after it was cancelled
 		}
 		active++
@@ -851,8 +852,9 @@ func owedOn(a domain.Account, balance money.Money) (money.Money, error) {
 // emergency-fund sizing figure. The Goals page, the reports and the SMART-G21 re-suggest show the
 // same one.
 func essentialMonthlyChecked(d Data, rates currency.Rates) (int64, error) {
+	household, _ := d.household()
 	basis, err := emergencyfund.Derive(emergencyfund.Records{
-		Recurring: d.Recurring, Categories: d.Categories, Ledger: d.budgetLedger(), Rates: rates, Now: d.Now,
+		Recurring: d.Recurring, Accounts: household, Categories: d.Categories, Ledger: d.budgetLedger(), Rates: rates, Now: d.Now,
 	})
 	if err != nil {
 		return 0, err

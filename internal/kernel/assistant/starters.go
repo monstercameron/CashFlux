@@ -19,6 +19,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
 	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/repay"
+	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
 
 // readPageStart loads only what PageWithoutFindings needs (empty check, service, starters) without
@@ -139,7 +140,7 @@ func hasStarterBills(r kernel.Reader, now, today time.Time, accounts []domain.Ac
 	}
 	nonDebt := make([]domain.Recurring, 0, len(items))
 	for _, item := range items {
-		if !debtItems[item.ID] {
+		if !debtItems[item.ID] && !txnclassify.PaysArchived(item, accounts) {
 			nonDebt = append(nonDebt, item)
 		}
 	}

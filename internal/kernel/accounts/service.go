@@ -8,6 +8,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
 
 type service struct{ k *kernel.Kernel }
@@ -32,9 +33,43 @@ func (s service) SetArchived(ctx context.Context, accountID string, archived boo
 		if err != nil || account.Archived == archived {
 			return err
 		}
+		if archived {
+			if err := holdBills(tx, account); err != nil {
+				return err
+			}
+		}
 		account.Archived = archived
 		return kernel.Put(tx, kernel.Accounts, account)
 	})
+}
+
+// holdBills links the bills to a debt that are only known by their name and amount to pay it. The bills of an
+// archived debt wait, and nothing recognizes those once it is archived.
+func holdBills(tx *kernel.Tx, debt domain.Account) error {
+	if !debt.IsLiability() {
+		return nil
+	}
+	items, err := kernel.List(tx, kernel.Recurring)
+	if err != nil {
+		return err
+	}
+	accounts, err := kernel.List(tx, kernel.Accounts)
+	if err != nil {
+		return err
+	}
+	for _, item := range items {
+		if item.PaysAccountID != "" {
+			continue
+		}
+		if pays, ok := txnclassify.DebtPaidBy(item, accounts); !ok || pays.ID != debt.ID {
+			continue
+		}
+		item.PaysAccountID = debt.ID
+		if err := kernel.Put(tx, kernel.Recurring, item); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s service) ConfirmBalances(ctx context.Context, accountIDs ...string) (kernel.Receipt, error) {

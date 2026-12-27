@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/txnclassify"
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
 
@@ -238,13 +239,17 @@ func dueBills(r kernel.Reader, since, today time.Time) ([]dueBill, error) {
 	if err != nil {
 		return nil, err
 	}
+	accounts, err := kernel.List(r, kernel.Accounts)
+	if err != nil {
+		return nil, err
+	}
 	settled, err := kernelread.Settled(r)
 	if err != nil {
 		return nil, err
 	}
 	var out []dueBill
 	for _, item := range items {
-		if !item.Active() || item.NextDue.IsZero() || !item.Amount.IsNegative() {
+		if !item.Active() || txnclassify.PaysArchived(item, accounts) || item.NextDue.IsZero() || !item.Amount.IsNegative() {
 			continue
 		}
 		booked, err := bookedBills(r, item, since, today)

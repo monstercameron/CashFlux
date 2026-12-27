@@ -14,10 +14,12 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/caticon"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/payeealias"
+	"github.com/monstercameron/CashFlux/internal/txnclassify"
 	"github.com/monstercameron/CashFlux/internal/whyover"
 )
 
@@ -342,7 +344,10 @@ func (c calendar) year(year int, budgets []domain.Budget, figures budgeting.View
 		return Year{}, built.Err
 	}
 	grid := built.Grid
-	ahead := budgetview.ProjectAnnual(grid, built.Covers, figures.Recurring, goals, c.now, c.rates)
+	// An archived debt is asked for nothing. What went to it before stays in the months that are over.
+	bills, _ := split(figures.Recurring, func(bill domain.Recurring) bool { return !txnclassify.PaysArchived(bill, figures.Accounts) })
+	asking, _ := split(goals, func(goal domain.Goal) bool { return !goalplan.DebtArchived(goal, figures.Accounts) })
+	ahead := budgetview.ProjectAnnual(grid, built.Covers, bills, asking, c.now, c.rates)
 	unknown, err := c.addAlsoGone(&grid, budgets, built.Covers, figures)
 	if err != nil {
 		return Year{}, err
@@ -352,7 +357,7 @@ func (c calendar) year(year int, budgets []domain.Budget, figures budgeting.View
 	}
 	out := Year{Year: year, Base: c.base, Ahead: ahead.FromMonth, Planned: grid.GrandPlan, Spent: grid.GrandActual}
 	if ahead.FromMonth < 12 {
-		out.Missing = c.unratedAhead(figures.Recurring, goals)
+		out.Missing = c.unratedAhead(bills, asking)
 	}
 	if ahead.Err != nil && !errors.Is(ahead.Err, currency.ErrUnknownRate) && !errors.Is(ahead.Err, currency.ErrInvalidRate) {
 		return Year{}, ahead.Err
