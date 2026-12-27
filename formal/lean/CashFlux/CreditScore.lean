@@ -96,7 +96,7 @@ theorem unjudged_changes_nothing (v : Verdict) (rest : List Verdict) (h : v ≠ 
   unfold onTime
   have h1 : (v == Verdict.paid) = false := by simpa using h.1
   have h2 : (v == Verdict.missed) = false := by simpa using h.2
-  simp [List.countP_cons, h1, h2]
+  simp [h1, h2]
 
 /-- **A card on which nothing was owed misses nothing.** -/
 theorem nothing_owed_misses_nothing (today : Nat) (c : Card) (month : Nat) (ho : signed c ≤ 0) (hp : c.pays = []) :

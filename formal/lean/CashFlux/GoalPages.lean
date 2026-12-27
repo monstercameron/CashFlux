@@ -260,7 +260,7 @@ theorem past_moves_by_the_month (g : Goal) (month : Int)
         simp [h1, h2, h3]; omega
       · by_cases h3 : m.month = month
         · have h2 : month - 1 < m.month := by omega
-          simp [h1, h2, h3]; omega
+          simp [h3]; omega
         · have h2 : ¬ month - 1 < m.month := by omega
           simp only [h1, h2, h3, decide_false, Bool.false_eq_true, ite_false]; omega
   unfold hadAfter

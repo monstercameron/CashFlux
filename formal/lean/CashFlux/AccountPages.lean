@@ -224,7 +224,7 @@ theorem total_filter_not (p q : Row → Bool) (rows : List Row) :
     total p (rows.filter fun r => !q r) = total (fun r => p r && !q r) rows := by
   induction rows with
   | nil => simp [total]
-  | cons r rest ih => cases hq : q r <;> simp [List.filter_cons, hq, total_cons, ih]
+  | cons r rest ih => cases hq : q r <;> simp [hq, total_cons, ih]
 
 /-- **A match that was finished with nothing open leaves the account at the balance of the
 statement**, on the day of the statement, whatever corrections stood in for it before. -/
