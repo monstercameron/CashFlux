@@ -4,6 +4,7 @@ package recurring
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/a11y"
@@ -79,7 +80,8 @@ func (p *page) month(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	})
 	rx.Effect(ctx, func(_ context.Context, t *rx.Track) {
 		month := shown.Get(t)[:len(monthLayout)]
-		if month == s(rx.Untracked()).Today.Format(monthLayout) {
+		day := p.rc.PeekQuery(dayKey)
+		if month == s(rx.Untracked()).Today.Format(monthLayout) && (day == "" || strings.HasPrefix(day, month)) {
 			month = ""
 		}
 		if month != p.rc.PeekQuery(monthKey) && p.rc.PeekQuery(viewKey) == calendarView {

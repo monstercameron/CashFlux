@@ -73,6 +73,12 @@ func lookAt(rc *router.Context, today func() time.Time) rx.Getter[look] {
 		switch rc.Query(t, viewKey) {
 		case calendarView:
 			out.layout, out.days = calendarView, month(t)
+			if rc.Query(t, monthKey) == "" {
+				if day, err := time.Parse(time.DateOnly, rc.Query(t, dayKey)); err == nil {
+					first := time.Date(day.Year(), day.Month(), 1, 0, 0, 0, 0, time.UTC)
+					out.days = design.Days{From: first, To: first.AddDate(0, 1, -1)}
+				}
+			}
 		case allView:
 			out.layout = allView
 		}

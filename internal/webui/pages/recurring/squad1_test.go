@@ -152,3 +152,13 @@ func TestLateBillsSurfacedAboveCashChartWithPayButton(t *testing.T) {
 		t.Fatalf("expected immediate pay action button in opening for late bill")
 	}
 }
+
+func TestCalendarDayLinkOpensItsMonth(t *testing.T) {
+	app := household(t, 2_380_00, bills()...)
+	s := open(t, app, "/recurring?view=calendar&day=2026-04-01")
+	s.WaitFor("april calendar heading", has(s, "April 2026"))
+	s.WaitFor("rent on Apr 1", has(s, "Due Apr 1", "Rent"))
+	if strings.Contains(s.Text(), "March 2026") || strings.Contains(s.Text(), "Due Mar 1") {
+		t.Errorf("calendar for day=2026-04-01 showed March 2026:\n%s", s.Text())
+	}
+}
