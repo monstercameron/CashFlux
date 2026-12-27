@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/counted"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
 )
 
 // find returns the matches within the days given, the newest first. A transfer whose sides both match
@@ -66,7 +67,13 @@ func (b *bucket) side(id string, arrives bool) {
 // window (used for Page.Elsewhere) in a single pass over the transactions table.
 func (f *filter) findBuckets(first, second, countOnly func(time.Time) bool) ([]hit, []hit, int, error) {
 	one, two, rest := bucket{within: first}, bucket{within: second}, bucket{within: countOnly}
+	seen := 0
 	if err := f.b.eachTxn(func(t domain.Transaction) error {
+		if seen++; seen&511 == 0 {
+			if err := kernel.Turn(f.b.r); err != nil {
+				return err
+			}
+		}
 		in1, in2, in3 := one.has(t.Date), two.has(t.Date), rest.has(t.Date)
 		if !in1 && !in2 && !in3 {
 			return nil
@@ -110,6 +117,9 @@ func (f *filter) findBuckets(first, second, countOnly func(time.Time) bool) ([]h
 		}
 	}
 	for _, b := range []*bucket{&one, &two} {
+		if err := kernel.Turn(f.b.r); err != nil {
+			return nil, nil, 0, err
+		}
 		if err := f.finishHits(b); err != nil {
 			return nil, nil, 0, err
 		}

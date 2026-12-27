@@ -151,6 +151,9 @@ func scanUnlinked(r kernel.Reader) (transferpair.Unlinked, error) {
 	}); err != nil {
 		return transferpair.Unlinked{}, err
 	}
+	if err := kernel.Turn(r); err != nil {
+		return transferpair.Unlinked{}, err
+	}
 	sides := transferpair.NewSides(transfers, kernelread.Rates(settings), accounts...)
 	keep, nearCount := markUnlinkedCandidates(first, next, rows, idx, len(accIDs))
 	if nearCount == 0 && groupCount == 0 {

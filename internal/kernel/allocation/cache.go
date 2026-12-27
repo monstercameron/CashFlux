@@ -78,6 +78,9 @@ func buildBase(r kernel.Reader, now time.Time) (allocBase, error) {
 	if err != nil {
 		return allocBase{}, err
 	}
+	if err := kernel.Turn(r); err != nil {
+		return allocBase{}, err
+	}
 	out := allocBase{
 		today:         b.Today,
 		rates:         b.Rates,
@@ -104,6 +107,9 @@ func buildBase(r kernel.Reader, now time.Time) (allocBase, error) {
 		return allocBase{}, err
 	}
 	if err := fillBaseGoalsAndMeta(r, b, &out); err != nil {
+		return allocBase{}, err
+	}
+	if err := kernel.Turn(r); err != nil {
 		return allocBase{}, err
 	}
 	if b.stored.rules.Mix == MixPlan {

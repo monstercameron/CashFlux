@@ -88,9 +88,12 @@ func Budgets(r kernel.Reader, now time.Time) (budgeting.ViewInput, error) {
 	if in.Recurring, err = Recurring(r); err != nil {
 		return in, err
 	}
+	if err := kernel.Turn(r); err != nil {
+		return in, err
+	}
 	ledger := budgeting.NewNettedLedger(in.Transactions, links)
 	in.Ledger = &ledger
-	return in, nil
+	return in, kernel.Turn(r)
 }
 
 // Conditions returns everything a condition may refer to at now, apart from a transaction's own

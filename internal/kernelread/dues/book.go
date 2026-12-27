@@ -105,6 +105,9 @@ func ReadFromDebts(r kernel.Reader, now time.Time, debts *kernelread.Debts) (Boo
 	if err != nil {
 		return b, err
 	}
+	if err := kernel.Turn(r); err != nil {
+		return b, err
+	}
 	b.behind = make(map[string]bills.Bill, len(behind))
 	for _, bill := range behind {
 		b.behind[bill.AccountID] = bill
@@ -120,7 +123,7 @@ func ReadFromDebts(r kernel.Reader, now time.Time, debts *kernelread.Debts) (Boo
 			b.future = append(b.future, i)
 		}
 	}
-	return b, nil
+	return b, kernel.Turn(r)
 }
 
 // Keep reads the cash that the household wants to have at all times, in its currency.

@@ -91,6 +91,9 @@ func read(r kernel.Reader, now time.Time) (*book, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := kernel.Turn(r); err != nil {
+		return nil, err
+	}
 	b := &book{Book: saved, r: r}
 	if b.stored, err = readStored(r, b.Rates.Base); err != nil {
 		return nil, err

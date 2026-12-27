@@ -24,6 +24,9 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 		if err := b.readStamps(); err != nil {
 			return Page{}, err
 		}
+		if err := kernel.Turn(b.r); err != nil {
+			return Page{}, err
+		}
 		v, err := b.view(view)
 		if err != nil {
 			return Page{}, err
@@ -33,6 +36,9 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 			Standing: b.standing(), Count: len(b.all), Matching: len(v.found), Twins: b.twins(),
 		}
 		if out.Spending, err = v.side(Spending); err != nil {
+			return Page{}, err
+		}
+		if err := kernel.Turn(b.r); err != nil {
 			return Page{}, err
 		}
 		if out.Income, err = v.side(Income); err != nil {

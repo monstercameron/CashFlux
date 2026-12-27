@@ -10,6 +10,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/freshness"
 	"github.com/monstercameron/CashFlux/internal/holdings"
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -45,6 +46,9 @@ func (b *books) page(view View) (Page, error) {
 	s := b.sceneOf(view, counting(shown))
 	s.shown = shown
 	for _, step := range []func(*Page) error{s.lists, s.development, s.opening, s.mix, s.fees, s.soldByYear} {
+		if err := kernel.Turn(b.r); err != nil {
+			return Page{}, err
+		}
 		if err := step(&out); err != nil {
 			return Page{}, err
 		}

@@ -67,6 +67,9 @@ func (s service) Ready(ctx context.Context) ([]Ready, error) {
 func (m *moment) ready() ([]Ready, error) {
 	var out []Ready
 	for _, tile := range readyTiles() {
+		if err := kernel.Turn(m.r); err != nil {
+			return nil, err
+		}
 		draft, _, err := m.readyTile(tile.ID)
 		if err != nil {
 			return nil, err

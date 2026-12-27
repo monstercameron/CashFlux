@@ -73,6 +73,9 @@ func read(r kernel.Reader, now time.Time, memberID string) (*facts, error) {
 			return nil, err
 		}
 	}
+	if err := kernel.Turn(r); err != nil {
+		return nil, err
+	}
 	f.aliases = payeealias.NewResolver(aliases)
 	f.accounts = byName(f.accounts, func(a domain.Account) (string, string) { return a.Name, a.ID })
 	f.banks = byName(f.banks, func(b domain.Institution) (string, string) { return b.Name, b.ID })

@@ -43,6 +43,9 @@ func (f *facts) summary(view View, canEdit bool) (*report, Page, error) {
 	if err != nil {
 		return nil, Page{}, err
 	}
+	if err := kernel.Turn(f.r); err != nil {
+		return nil, Page{}, err
+	}
 	flow, err := r.book.Flow(r.span.period())
 	if err != nil {
 		return nil, Page{}, err
@@ -68,6 +71,9 @@ func (f *facts) summary(view View, canEdit bool) (*report, Page, error) {
 		func(p *Page) (err error) { return r.answer(p, flow, categories.Lines) },
 		r.checks, r.basis, r.choices, r.saved,
 	} {
+		if err := kernel.Turn(f.r); err != nil {
+			return nil, Page{}, err
+		}
 		if err := fill(&out); err != nil {
 			return nil, Page{}, err
 		}

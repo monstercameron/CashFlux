@@ -51,6 +51,10 @@ func query[T any](ctx context.Context, s service, answer func(*book, time.Time) 
 			var none T
 			return none, err
 		}
+		if err := kernel.Turn(r); err != nil {
+			var none T
+			return none, err
+		}
 		return answer(b, now)
 	})
 }
@@ -97,6 +101,9 @@ func (d *draft) movesSomething() bool {
 func (b *book) draft(now time.Time, ask Ask) (*draft, error) {
 	d, err := b.ready(now, ask)
 	if err != nil {
+		return nil, err
+	}
+	if err := kernel.Turn(b.r); err != nil {
 		return nil, err
 	}
 	if ask.UseAvailable && (ask.Amount == nil || !ask.Amount.IsPositive()) && d.plan.Available.IsPositive() {

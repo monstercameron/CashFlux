@@ -96,8 +96,14 @@ func (b records) reviewUncached(r kernel.Reader) (Review, error) {
 	if err != nil {
 		return out, err
 	}
+	if err := kernel.Turn(r); err != nil {
+		return out, err
+	}
 	found, err := recurringreview.Discover(household)
 	if err != nil {
+		return out, err
+	}
+	if err := kernel.Turn(r); err != nil {
 		return out, err
 	}
 	out.Missing, out.Dismissed = found.Missing, household.Decisions.Dismissed()
@@ -119,9 +125,15 @@ func (b records) reviewUncached(r kernel.Reader) (Review, error) {
 	if out.Charging, err = b.charging(cancelled); err != nil {
 		return out, err
 	}
+	if err := kernel.Turn(r); err != nil {
+		return out, err
+	}
 	out.Stopped = b.stopped(found.CycleMatches)
 	out.Prices, err = b.prices(r, household.Categories)
 	if err != nil {
+		return out, err
+	}
+	if err := kernel.Turn(r); err != nil {
 		return out, err
 	}
 	out.CardOffers, err = b.cardOffers(r, household.Payee)

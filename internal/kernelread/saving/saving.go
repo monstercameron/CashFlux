@@ -100,7 +100,7 @@ func readFrom(r kernel.Reader, now time.Time, debts *kernelread.Debts) (Book, er
 	if err != nil {
 		return b, err
 	}
-	return b, b.work(links, debts)
+	return b, b.work(r, links, debts)
 }
 
 // With returns the book as it would be with other goals. Accounts and the usual month stay.
@@ -144,7 +144,7 @@ func (b Book) WithContribution(goalID string, monthly money.Money) (Book, bool, 
 	return b, true, nil
 }
 
-func (b *Book) work(links []domain.TxnLink, debts *kernelread.Debts) error {
+func (b *Book) work(r kernel.Reader, links []domain.TxnLink, debts *kernelread.Debts) error {
 	var err error
 	b.netted = budgeting.NewNettedLedger(b.Transactions, links)
 	if b.Month, err = cashflow.Typical(b.netted, b.Accounts, b.Rates, b.Today, usualMonths); err != nil {
@@ -154,7 +154,13 @@ func (b *Book) work(links []domain.TxnLink, debts *kernelread.Debts) error {
 		b.usual = b.computeUsuallyRows()
 		b.usualRead = true
 	}
+	if err := kernel.Turn(r); err != nil {
+		return err
+	}
 	if b.leaving, err = b.going(); err != nil {
+		return err
+	}
+	if err := kernel.Turn(r); err != nil {
 		return err
 	}
 	if b.balances, err = debts.Balances(); err != nil {

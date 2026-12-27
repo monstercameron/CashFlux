@@ -54,6 +54,9 @@ func (s scene) development(out *Page) error {
 	if err != nil {
 		return err
 	}
+	if err := kernel.Turn(s.r); err != nil {
+		return err
+	}
 	start := h[0].worth
 	for _, day := range days {
 		state := h.at(day)
@@ -68,6 +71,9 @@ func (s scene) development(out *Page) error {
 		out.Points = append(out.Points, point)
 	}
 	if out.Result, err = s.result(h); err != nil || !compared {
+		return err
+	}
+	if err := kernel.Turn(s.r); err != nil {
 		return err
 	}
 	out.Index, err = s.compare(h.until(last), *index, days)

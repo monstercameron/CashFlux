@@ -21,15 +21,24 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 		if err != nil {
 			return Page{}, err
 		}
+		if err := kernel.Turn(r); err != nil {
+			return Page{}, err
+		}
 		page := Page{Today: h.today, Since: h.since, CanEdit: canEdit, Count: len(h.Rules)}
 		if canEdit {
 			if page.Suggestions, err = suggestions(r, h, now); err != nil {
 				return Page{}, err
 			}
 		}
+		if err := kernel.Turn(r); err != nil {
+			return Page{}, err
+		}
 		standing, decided := h.tally()
 		standing.Ready = len(page.Suggestions)
 		page.Standing = standing
+		if err := kernel.Turn(r); err != nil {
+			return Page{}, err
+		}
 		in := categorytree.Descendants(h.Categories, view.CategoryID)
 		allLimits := make([]rules.Limits, len(h.Rules))
 		for i, r := range h.filer.Rules() {

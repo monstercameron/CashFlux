@@ -52,6 +52,9 @@ func Copies(r kernel.Reader) ([]dedupe.Copies, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := kernel.Turn(r); err != nil {
+		return nil, err
+	}
 	accounts, err := kernel.List(r, kernel.Accounts)
 	if err != nil {
 		return nil, err

@@ -86,6 +86,9 @@ func readDebts(r kernel.Reader, now time.Time, accounts []domain.Account, all []
 			return nil, err
 		}
 	}
+	if err := kernel.Turn(r); err != nil {
+		return nil, err
+	}
 	d.transactions = all
 	// The error is about the first account that could not be worked out; all of those are missing.
 	d.balances, d.balancesErr = ledger.BalancesThrough(accounts, all, d.Today)
@@ -116,7 +119,7 @@ func readDebts(r kernel.Reader, now time.Time, accounts []domain.Account, all []
 	}
 	d.bills.Dealt = d.dueDates.Settled
 	d.bills = d.bills.Remembering()
-	return d, err
+	return d, kernel.Turn(r)
 }
 
 // Payable returns the household bill tracker built during ReadDebts.
