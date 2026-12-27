@@ -4,6 +4,14 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: what trouble looks like on Home
+
+An auditor made a household with an overdrawn account, late bills and a card over its limit. The headline left the overdraft out, the chart beside it did not, and the difference was named nowhere. The overdraft is now a part of the sum like bills and goals (`safespend.Parts.Overdrawn`), and `CashFlux.SafeSpend` proves that the parts add up and that chart and headline agree. "Cash and savings" stays as it is: an overdrawn account is not in it.
+
+The period of "You can spend" still ends with the month. What is due in the seven days after that is named when the money that is left does not cover it, or when no income comes before it.
+
+The signs that Besley and Libre Franklin lack come from Merriweather and Inter, both under the SIL Open Font License, cut down to those signs. `tools/genicons` makes every icon from `web/favicon.svg`. Two gaps in GoWebFrameWidgets are reported there as #355 and #356.
+
 ## 2026-12-27: a false alarm about saving
 
 Two auditors saw "Your latest changes are not saved. Another window has saved something" on a very busy computer, with one window and no edits. Neither could make it come back, so which read failed is not known. What the code did then is: any read that fails while a window looks whether another one has saved something gave the alarm, also with nothing unsaved. And the retry only saved, so it cleared the alarm without ever reading what the other window had saved. Now a window with nothing unsaved looks again later (2 seconds, then longer, up to a minute) and tells nobody. A window with unsaved changes still says so at once.

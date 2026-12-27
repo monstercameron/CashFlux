@@ -20,6 +20,8 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- Looking for alerts copies far less of the payments.
+- The browser tab, the installed app and the home screen show the dial with the red needle, like the app itself, in place of the old green "C".
 - The daily check for data races keeps one waiting run on GitHub instead of one for every push.
 - Transactions opens with less work: the month above the list is kept until a record it depends on changes, the menu of a payment is built when it is opened, and rows, filters and small charts draw only what they show. Bills & recurring looks up the names for its filters only when the filters are opened or used (`kernel/{transactions,recurring}`, `webui/design`, `webui/pages/{transactions,recurring}`).
 - A drawer shows itself and its title at once and its contents right after, on every page. A form looks up its hints and a file loads its picture only then, too (`webui/design`).
@@ -36,6 +38,12 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Notifications outside the app carry its icon, and a one-colour badge on Android.
+- The signs of every currency (₹ ₩ ₪ ₫ ₦ ₱ ₺ ₴ ฿) and the app's own arrows come from the app's fonts. The two small files are only loaded when a sign is needed.
+- Notifications lists an overdrawn account and late bills before late to-dos.
+- Home shows what needs you now above the chart at every width, late payments as one entry in their place, and no longer says that your bills are covered while some are late.
+- Home names what is due in the week after the month ends ("Rent of $900 is due Friday") when nothing is certain to pay for it before.
+- **"You can spend" takes an overdrawn account off.** It has a line of its own, "Overdrawn accounts", because that money has to be found first. Home's answer and the chart beside it now agree, and Goals, Allocate, Planning, the assistant and `safe_to_spend` follow.
 - **"Your latest changes are not saved" is only said when that is so.** When the browser did not hand out what is saved for a moment, a window with nothing unsaved gave this alarm, and then went on without looking again at what another window had saved. Now it looks again by itself until it knows, and says nothing meanwhile.
 - **Taxes in January.** Until the last payment for a year is due on January 15, the Taxes page and its downloads open on that year instead of the new one, and the page says which year it shows and when its last payment is due. A year that somebody chose stays chosen.
 - **Home gives the browser its turns while it works itself out.** Two long reads at once used to take turns without ever letting the browser in, so the page could stand still until both were done.
