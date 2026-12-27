@@ -13,11 +13,12 @@ import (
 // unlinked returns what the transactions without a linked other side look like, found once.
 func (b *books) unlinked() transferpair.Unlinked {
 	if b.pairs == nil {
-		found, err := kernel.Cached(b.r, "transactions.pairs", "", pairsDeps, cloneUnlinked, func() (transferpair.Unlinked, error) {
-			return transferpair.FindUnlinked(b.all, b.transferSides(), b.accounts), nil
-		})
+		compare := func() (transferpair.Unlinked, error) {
+			return transferpair.FindUnlinked(b.all, transferpair.NewSides(b.all, b.rates, b.accounts...), b.accounts), nil
+		}
+		found, err := kernel.Cached(b.r, "transactions.pairs", "", pairsDeps, cloneUnlinked, compare)
 		if err != nil {
-			found = transferpair.FindUnlinked(b.all, b.transferSides(), b.accounts)
+			found, _ = compare()
 		}
 		b.pairs = &found
 	}

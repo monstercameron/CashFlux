@@ -110,7 +110,7 @@ func (b *books) formOf(id string) (Form, error) {
 	if err != nil {
 		return Form{}, err
 	}
-	other, paired := b.transferSides().Of(id)
+	other, paired := b.otherSide(id)
 	if paired && b.arrives(t) && !b.arrives(other) {
 		t, other = other, t
 	}
@@ -228,8 +228,8 @@ func (b *books) payeeAsIn(t domain.Transaction) Payee {
 // tags returns the tags the household uses, each once, in the way it was written first.
 func (b *books) tags() []string {
 	written := map[string]string{}
-	for _, t := range b.all {
-		for _, tag := range t.Tags {
+	for i := range b.all {
+		for _, tag := range b.all[i].Tags {
 			tag = strings.TrimSpace(tag)
 			if key := strings.ToLower(tag); key != "" && written[key] == "" {
 				written[key] = tag

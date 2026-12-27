@@ -356,11 +356,15 @@ func (f *filter) bySize(hits []hit) []hit {
 
 // whyWaiting counts what Review has for a filter, by its tiers.
 func (b *books) whyWaiting(review *filter) (Concern, error) {
+	if err := b.readPutOff(); err != nil {
+		return Concern{}, err
+	}
 	count := map[TierKind]int{}
-	for _, t := range b.all {
-		if !review.fits(t) || !review.anyLine(t) {
+	for i := range b.all {
+		if b.settled(&b.all[i]) || !review.fits(b.all[i]) || !review.anyLine(b.all[i]) {
 			continue
 		}
+		t := b.all[i]
 		tier, err := b.tier(t)
 		if err != nil {
 			return Concern{}, err
@@ -386,10 +390,8 @@ func (f *filter) concerns(hits []hit, views []SavedView) ([]Concern, error) {
 	}
 	var waiting Concern
 	if len(f.view.AccountIDs) == 0 && len(f.view.MemberIDs) == 0 {
-		if b.asides == nil {
-			if b.asides, err = readAsides(b.r); err != nil {
-				return nil, err
-			}
+		if err := b.readPutOff(); err != nil {
+			return nil, err
 		}
 		if len(b.asides) == 0 {
 			waiting, err = kernel.Cached(b.r, "transactions.waiting", b.today.Format(time.DateOnly), waitingDeps, cloneConcern, func() (Concern, error) {
@@ -485,7 +487,8 @@ func (b *books) choicesUncached() (Choices, error) {
 	var out Choices
 	used, banks, kinds := map[string]bool{}, map[string]bool{}, map[domain.AccountType]bool{}
 	categories, sources := map[string]bool{}, map[domain.TxnSource]bool{}
-	for _, t := range b.all {
+	for i := range b.all {
+		t := &b.all[i]
 		used[t.AccountID] = true
 		for _, line := range t.Splits {
 			categories[line.CategoryID] = true
@@ -496,7 +499,7 @@ func (b *books) choicesUncached() (Choices, error) {
 		if t.Source != "" {
 			sources[t.Source] = true
 		}
-		out.Uneven = out.Uneven || uneven(t)
+		out.Uneven = out.Uneven || len(t.Splits) > 0 && uneven(*t)
 	}
 	for _, a := range b.accounts {
 		if used[a.ID] {

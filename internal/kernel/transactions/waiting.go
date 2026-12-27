@@ -46,13 +46,26 @@ func (b *books) waiting(t domain.Transaction) (bool, error) {
 	return tier != "", err
 }
 
+// readPutOff reads once what somebody put off.
+func (b *books) readPutOff() error {
+	if b.asides != nil {
+		return nil
+	}
+	var err error
+	b.asides, err = readAsides(b.r)
+	return err
+}
+
+// settled reports whether it is plain that nobody has to look at a transaction: a payment as a whole in a
+// category that exists, without a tag. That is most of them. tier says it of any other.
+func (b *books) settled(t *domain.Transaction) bool {
+	return t.TransferAccountID == "" && len(t.Splits) == 0 && len(t.Tags) == 0 && t.CategoryID != "" && b.categoryInUse(t.CategoryID) != ""
+}
+
 // tier says where in the review a transaction stands, or nowhere.
 func (b *books) tier(t domain.Transaction) (TierKind, error) {
-	if b.asides == nil {
-		var err error
-		if b.asides, err = readAsides(b.r); err != nil {
-			return "", err
-		}
+	if err := b.readPutOff(); err != nil {
+		return "", err
 	}
 	waits := kernelread.Waiting{Exists: func(id string) bool { return b.categoryInUse(id) != "" }, Asides: b.asides, Now: b.now}
 	if t.IsTransfer() {

@@ -40,8 +40,7 @@ type twiceCached struct {
 	double map[string]bool
 }
 
-func cloneCounter(in counted.Counter) counted.Counter     { return in.Clone() }
-func cloneSides(in transferpair.Sides) transferpair.Sides { return in.Clone() }
+func cloneCounter(in counted.Counter) counted.Counter { return in.Clone() }
 func cloneUnlinked(in transferpair.Unlinked) transferpair.Unlinked {
 	return transferpair.Unlinked{
 		Orphans: maps.Clone(in.Orphans),

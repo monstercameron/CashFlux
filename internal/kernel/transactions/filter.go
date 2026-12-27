@@ -21,9 +21,16 @@ import (
 type days struct{ from, to time.Time }
 
 func (d days) has(t time.Time) bool {
+	if !d.from.IsZero() && d.from.Sub(t) > farAway || !d.to.IsZero() && t.Sub(d.to) > farAway {
+		return false
+	}
 	day := dateutil.CalendarDayUTC(t)
 	return (d.from.IsZero() || !day.Before(d.from)) && (d.to.IsZero() || !day.After(d.to))
 }
+
+// farAway is how far a moment has to be from the beginning of a day in UTC to be on another day on any
+// clock: the day itself, and less than one for the clock. The calendar need not be asked then.
+const farAway = 72 * time.Hour
 
 // daysOf returns which days a time covers, seen from today.
 func daysOf(at Time, today time.Time) days {
@@ -151,10 +158,11 @@ func set(ids []string) map[string]bool {
 func (f *filter) find(within func(time.Time) bool) ([]hit, error) {
 	var out []hit
 	found := make(map[string]bool)
-	for _, t := range f.b.all {
-		if !within(t.Date) || !f.fits(t) {
+	for i := range f.b.all { // copied only when it is near the days: there are thousands
+		if !within(f.b.all[i].Date) || !f.fits(f.b.all[i]) {
 			continue
 		}
+		t := f.b.all[i]
 		entry, err := f.b.count(t)
 		if err != nil {
 			return nil, err
@@ -182,7 +190,7 @@ func (f *filter) find(within func(time.Time) bool) ([]hit, error) {
 		if !h.IsTransfer() {
 			return false
 		}
-		other, ok := f.b.transferSides().Of(h.ID)
+		other, ok := f.b.otherSide(h.ID)
 		return ok && found[other.ID] && f.b.arrives(h.Transaction) && !f.b.arrives(other)
 	})
 	return sortHitsNewestFirst(out), nil
@@ -306,7 +314,7 @@ func (b *books) unpaired(t domain.Transaction) bool {
 	if !t.IsTransfer() {
 		return false
 	}
-	if _, ok := b.transferSides().Of(t.ID); ok {
+	if _, ok := b.otherSide(t.ID); ok {
 		return false
 	}
 	return b.unlinked().Orphans[t.ID]

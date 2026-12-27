@@ -30,8 +30,7 @@ type books struct {
 	today time.Time // as transactions store a day
 	rates currency.Rates
 
-	all  []domain.Transaction
-	byID map[string]int
+	all []domain.Transaction // by id
 
 	accounts   []domain.Account // by name
 	account    map[string]domain.Account
@@ -42,7 +41,7 @@ type books struct {
 	links      []domain.TxnLink
 
 	counter counted.Counter
-	sides   *transferpair.Sides
+	other   map[string]string // see otherSide
 	names   *payeealias.Resolver
 	pairs   *transferpair.Unlinked // see unlinked
 
@@ -55,8 +54,10 @@ type books struct {
 	twiceCount int
 	double     map[string]bool
 
-	// shown keeps the names that were worked out, by what the transaction says.
-	shown map[string]string
+	// shown keeps the names that were worked out, by what the transaction says, and lower the same without
+	// regard to case.
+	shown map[written]string
+	lower map[string]string
 	// entries keeps what was counted.
 	entries map[string]counted.Entry
 	// stamps keeps prefetched transaction stamps for the current query.
@@ -64,7 +65,7 @@ type books struct {
 }
 
 func readBooks(r kernel.Reader, now time.Time) (*books, error) {
-	b := &books{r: r, now: now, today: dateutil.CalendarDayUTC(now), shown: map[string]string{}, entries: map[string]counted.Entry{}}
+	b := &books{r: r, now: now, today: dateutil.CalendarDayUTC(now), entries: map[string]counted.Entry{}}
 	household, err := kernel.Settings(r)
 	if err != nil {
 		return nil, err
@@ -92,10 +93,6 @@ func readBooks(r kernel.Reader, now time.Time) (*books, error) {
 	b.names = payeealias.NewResolver(aliases)
 	b.accounts = byName(b.accounts, func(a domain.Account) (string, string) { return a.Name, a.ID })
 	b.members = byName(b.members, func(m domain.Member) (string, string) { return m.Name, m.ID })
-	b.byID = make(map[string]int, len(b.all))
-	for i := range b.all {
-		b.byID[b.all[i].ID] = i
-	}
 	b.account = index(b.accounts, func(a domain.Account) string { return a.ID })
 	b.category = index(b.categories, func(c domain.Category) string { return c.ID })
 	b.member = index(b.members, func(m domain.Member) string { return m.ID })
@@ -108,18 +105,37 @@ func readBooks(r kernel.Reader, now time.Time) (*books, error) {
 	return b, nil
 }
 
-// transferSides builds the transfer-pair index on first use so queries like Calendar skip it.
-func (b *books) transferSides() transferpair.Sides {
-	if b.sides == nil {
-		s, err := kernel.Cached(b.r, "transactions.sides", "", sidesDeps, cloneSides, func() (transferpair.Sides, error) {
-			return transferpair.NewSides(b.all, b.rates, b.accounts...), nil
+// otherSide returns the linked other side of a transfer, or false. Which sides belong together is kept as
+// ids, so that nothing but those is copied for each query.
+func (b *books) otherSide(id string) (domain.Transaction, bool) {
+	if b.other == nil {
+		found, err := kernel.Cached(b.r, "transactions.sides", "", sidesDeps, maps.Clone[map[string]string], func() (map[string]string, error) {
+			return b.linkedSides(), nil
 		})
 		if err != nil {
-			s = transferpair.NewSides(b.all, b.rates, b.accounts...)
+			found = b.linkedSides()
 		}
-		b.sides = &s
+		b.other = found
 	}
-	return *b.sides
+	other, ok := b.other[id]
+	if !ok {
+		return domain.Transaction{}, false
+	}
+	return b.txnByID(other)
+}
+
+// linkedSides says for each side of a transfer which one is the other.
+func (b *books) linkedSides() map[string]string {
+	sides, out := transferpair.NewSides(b.all, b.rates, b.accounts...), map[string]string{}
+	for i := range b.all {
+		if !b.all[i].IsTransfer() {
+			continue
+		}
+		if other, ok := sides.Of(b.all[i].ID); ok {
+			out[b.all[i].ID] = other.ID
+		}
+	}
+	return out
 }
 
 // summer mirrors kernel.Summer using the rates already loaded on books, avoiding repeated
@@ -161,7 +177,7 @@ func (s *summer) total() kernel.Total {
 }
 
 func (b *books) txnByID(id string) (domain.Transaction, bool) {
-	i, ok := b.byID[id]
+	i, ok := slices.BinarySearchFunc(b.all, id, func(t domain.Transaction, id string) int { return strings.Compare(t.ID, id) })
 	if !ok {
 		return domain.Transaction{}, false
 	}
@@ -187,24 +203,50 @@ func byName[T any](values []T, key func(T) (name, id string)) []T {
 	return out
 }
 
+// written is what a transaction says about its payee, and whether a person wrote it.
+type written struct {
+	text   string
+	byHand bool
+}
+
 // payee returns who was paid or paid, as the household names it. Bank files have no payee of their
 // own, only a text.
 func (b *books) payee(t domain.Transaction) string {
-	raw := cmp.Or(strings.TrimSpace(t.Payee), strings.TrimSpace(t.Desc))
-	if t.Source == domain.TxnSourceManual && strings.TrimSpace(t.Payee) != "" && !b.names.HasLearned(raw) &&
-		raw != strings.ToUpper(raw) && raw != strings.ToLower(raw) {
-		return raw
-	}
+	payee := strings.TrimSpace(t.Payee)
+	raw := written{cmp.Or(payee, strings.TrimSpace(t.Desc)), t.Source == domain.TxnSourceManual && payee != ""}
 	name, ok := b.shown[raw]
 	if !ok {
-		name = b.names.Resolve(raw)
+		name = b.nameOf(raw)
+		if b.shown == nil {
+			b.shown = make(map[written]string)
+		}
 		b.shown[raw] = name
 	}
 	return name
 }
 
+// nameOf works out what a payee is called. What a person wrote in capitals and small letters stays as it
+// is, unless the household has a name for it.
+func (b *books) nameOf(raw written) string {
+	if raw.byHand && !b.names.HasLearned(raw.text) && raw.text != strings.ToUpper(raw.text) && raw.text != strings.ToLower(raw.text) {
+		return raw.text
+	}
+	return b.names.Resolve(raw.text)
+}
+
 // shop is what tells payees apart: their name without regard to case.
-func (b *books) shop(t domain.Transaction) string { return strings.ToLower(b.payee(t)) }
+func (b *books) shop(t domain.Transaction) string {
+	name := b.payee(t)
+	shop, ok := b.lower[name]
+	if !ok {
+		shop = strings.ToLower(name)
+		if b.lower == nil {
+			b.lower = make(map[string]string)
+		}
+		b.lower[name] = shop
+	}
+	return shop
+}
 
 // bankText returns what the bank wrote, when it says something else than the payee.
 func (b *books) bankText(t domain.Transaction) string {
