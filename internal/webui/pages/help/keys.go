@@ -4,8 +4,10 @@ package help
 
 import (
 	"context"
+	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
@@ -36,6 +38,20 @@ type shortcut struct {
 var spoken = map[string]string{
 	"/": "slash", "?": "question", "Esc": "escape", "[": "before", "]": "after", "\u2191": "up", "\u2193": "down", "\u2190": "left",
 	"\u2192": "right", "Shift+\u2191": "shiftUp", "Shift+\u2193": "shiftDown", "Alt+\u2191": "altUp", "Alt+\u2193": "altDown",
+}
+
+// caps are the keys with a word on them that is another one on the keyboards of other countries: "Espacio".
+var caps = map[string]string{"Space": "space", "Shift": "shift"}
+
+// asPrinted returns the sign with the words that are on the keys where the language of the page is spoken.
+func asPrinted(ctx context.Context, sign string) string {
+	parts := strings.Split(sign, "+")
+	for i, part := range parts {
+		if name := caps[part]; name != "" {
+			parts[i] = i18n.T(ctx, "web.help.cap."+name)
+		}
+	}
+	return strings.Join(parts, "+")
 }
 
 // keys lists the shortcuts, a panel for each place where they work, with headings of the given level.
@@ -71,7 +87,7 @@ func drawn(signs ...string) func(context.Context) h.Node {
 	return func(ctx context.Context) h.Node {
 		signsDrawn := make([]func(context.Context) h.Node, len(signs))
 		for i, sign := range signs {
-			o := kit.KbdOpts{Keys: sign}
+			o := kit.KbdOpts{Keys: asPrinted(ctx, sign)}
 			if name := spoken[sign]; name != "" {
 				o.Label = kit.Msg("web.help.name." + name)
 			}

@@ -4123,6 +4123,8 @@
 		"web.help.bug.a": "Cuéntanoslo en GitHub. Necesitas una cuenta allí y conexión, y todo el mundo puede leerlo, así que no pongas nombres ni importes.",
 		"web.help.bug.q": "Algo no funciona, o tengo una idea.",
 		"web.help.bug.words": "contacto, soporte, opinión, función, error",
+		"web.help.cap.shift": "Mayús",
+		"web.help.cap.space": "Espacio",
 		"web.help.currency.a": "Un importe en otra moneda necesita un tipo de cambio antes de poder sumarse. La página nombra lo que no incluyó. Añade el tipo una vez y cuenta en todas partes.",
 		"web.help.currency.q": "¿Por qué un total no incluye algo?",
 		"web.help.currency.words": "tipo de cambio, extranjera, falta",

@@ -78,6 +78,8 @@ var copyPage = map[string]string{
 	"web.help.key.merge":         "Merge into one",
 	"web.help.key.keep":          "Keep both",
 	"web.help.key.later":         "Decide later",
+	"web.help.cap.space":         "Space",
+	"web.help.cap.shift":         "Shift",
 	"web.help.name.slash":        "Slash",
 	"web.help.name.question":     "Question mark",
 	"web.help.name.escape":       "Escape",
