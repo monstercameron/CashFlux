@@ -4,6 +4,7 @@ package apphost
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 
@@ -40,27 +41,58 @@ func (c courier) Follow(ctx context.Context, event workflow.TriggerKind, transac
 }
 
 func (c courier) Committed(ctx context.Context, receipt kernel.Receipt) {
-	ran := slices.ContainsFunc(receipt.Changes, func(change kernel.Change) bool {
-		return change.Table == kernel.WorkflowRuns.Table() && change.After != nil
-	})
-	if !ran || c.app.AutomationsPaused() {
+	if c.app.AutomationsPaused() {
 		return
 	}
-	err := c.app.AsFollowUp(func() error { return c.DoErrands(context.WithoutCancel(ctx)) })
+	runs := waitingRunIDs(receipt.Changes)
+	if len(runs) == 0 {
+		return
+	}
+	err := c.app.AsFollowUp(func() error { return c.doErrands(context.WithoutCancel(ctx), runs) })
 	if err != nil {
 		c.app.Log().ErrorContext(ctx, "work a workflow asked for failed", "command", receipt.Command, "err", err)
 	}
 }
 
+// waitingRunIDs returns the IDs of workflow runs written by changes that actually have at least
+// one waiting errand. Runs without waiting errands must not trigger unrelated pre-existing errands.
+func waitingRunIDs(changes []kernel.Change) map[string]bool {
+	var out map[string]bool
+	table := kernel.WorkflowRuns.Table()
+	for _, change := range changes {
+		if change.Table != table || len(change.After) == 0 {
+			continue
+		}
+		var run workflow.Run
+		if err := json.Unmarshal(change.After, &run); err != nil {
+			continue
+		}
+		if slices.ContainsFunc(run.Effects, func(e workflow.Effect) bool { return e.State == workflow.EffectWaiting }) {
+			if out == nil {
+				out = map[string]bool{}
+			}
+			out[change.ID] = true
+		}
+	}
+	return out
+}
+
 // DoErrands takes on each errand before doing it. One that another device or an earlier start of
 // the app took on is left alone.
 func (c courier) DoErrands(ctx context.Context) error {
+	return c.doErrands(ctx, nil)
+}
+
+func (c courier) doErrands(ctx context.Context, onlyRuns map[string]bool) error {
 	errands, err := c.host.OldWorkflows.Errands(ctx)
 	if err != nil {
 		return err
 	}
 	var failures []error
 	for _, errand := range errands {
+		if onlyRuns != nil && !onlyRuns[errand.RunID] {
+			continue
+		}
 		_, err := c.host.OldWorkflows.Begin(ctx, errand)
 		switch {
 		case errors.Is(err, kernel.ErrForbidden):
