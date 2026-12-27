@@ -48,7 +48,10 @@ type FiltersOpts struct {
 	Filters    []Filter
 	// Matches says what the page shows by now: "Show 14 to-dos".
 	Matches rx.Getter[string]
-	Views   *ViewsOpts
+	// Ready holds the filter drawer closed until deferred filter options have loaded so options
+	// never appear mid-open and push controls down. Nil opens immediately.
+	Ready rx.Getter[bool]
+	Views *ViewsOpts
 }
 
 // ViewsOpts are the combinations of filters a person has saved under a name.
@@ -134,7 +137,7 @@ func Filters(ctx context.Context, rc *router.Context, o FiltersOpts) h.Node {
 		),
 		f.chips(ctx),
 		Drawer(ctx, DrawerOpts{
-			id: filtersID, Key: rx.At(rc.Query, OpenKey), Title: func(string) kit.Text { return f.name(ctx) }, Body: f.drawer,
+			id: filtersID, Key: rx.At(rc.Query, OpenKey), Ready: o.Ready, Title: func(string) kit.Text { return f.name(ctx) }, Body: f.drawer,
 			Close: func() { setWord(rc, OpenKey, "") },
 		}),
 	)

@@ -16,31 +16,56 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
+// choicesResult distinguishes loaded deferred FilterChoices from the initial inactive zero value
+// so the filter drawer waits until choices arrive before sliding open.
+type choicesResult struct {
+	choices transactions.Choices
+	loaded  bool
+}
+
 // filterChoices loads filter dropdown options lazily when the filter drawer opens or a filter is
-// active, keeping unfiltered page opens free of the Choices table scan.
-func (p *ledger) filterChoices(ctx context.Context) *design.Data[transactions.Choices] {
+// active, keeping unfiltered page opens free of the Choices table scan. Once loaded it stays
+// latched so reopening the drawer never re-queries or flashes empty options.
+func (p *ledger) filterChoices(ctx context.Context) *design.Data[choicesResult] {
 	if p.opener == nil {
 		return nil
 	}
-	need := func(t *rx.Track) bool {
+	wants := func(t *rx.Track) bool {
 		if p.rc.Query(t, design.OpenKey) == "filters" {
 			return true
 		}
 		asked := p.look(t)
 		return asked.filtered() || strings.Contains(asked.words, savedKey+"=")
 	}
-	return design.ReadBy(ctx, need, func(ctx context.Context, needed bool) (transactions.Choices, error) {
-		if !needed {
-			return transactions.Choices{}, nil
+	seen := rx.New(wants(rx.Untracked()))
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		if wants(t) && !seen.Peek() {
+			seen.Set(true)
 		}
-		return p.opener.FilterChoices(ctx)
 	})
+	return design.ReadBy(ctx, seen.Get, func(ctx context.Context, needed bool) (choicesResult, error) {
+		if !needed {
+			return choicesResult{}, nil
+		}
+		got, err := p.opener.FilterChoices(ctx)
+		return choicesResult{choices: got, loaded: err == nil}, err
+	})
+}
+
+func (p *ledger) choicesReady(t *rx.Track) bool {
+	if p.choices == nil {
+		return true
+	}
+	if res, ok := p.choices.Get(t); ok && res.loaded {
+		return true
+	}
+	return p.choices.Err(t) != nil
 }
 
 func (p *ledger) choicesNow(t *rx.Track) transactions.Choices {
 	if p.choices != nil {
-		if c, ok := p.choices.Get(t); ok {
-			return c
+		if res, ok := p.choices.Get(t); ok && res.loaded {
+			return res.choices
 		}
 	}
 	s, _ := p.data.Get(t)

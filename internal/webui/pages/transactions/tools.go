@@ -67,7 +67,7 @@ func (p *ledger) tools(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapSM, AlignItems: widgets.AlignItemsStart, Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {
 			return design.Filters(ctx, p.rc, design.FiltersOpts{
-				Search: kit.Msg("web.transactions.search"), KeepSearch: true, Filters: p.filters(), Views: p.saved(ctx),
+				Search: kit.Msg("web.transactions.search"), KeepSearch: true, Filters: p.filters(), Ready: p.choicesReady, Views: p.saved(ctx),
 				Matches: design.Field(p.data, func(s sheet) string { return plural(ctx, "web.transactions.matches", s.Count) }),
 			})
 		},

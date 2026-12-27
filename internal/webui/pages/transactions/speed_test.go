@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
@@ -93,7 +94,9 @@ type fastTxnService interface {
 
 type spyFastTxnAPI struct {
 	spyTxnAPI
-	fast fastTxnService
+	fast          fastTxnService
+	choicesCalled chan struct{}
+	choicesGate   chan struct{}
 }
 
 func (s *spyFastTxnAPI) PageWithStrip(ctx context.Context, view transactions.View, withStrip, skipChoices bool) (transactions.Page, transactions.Calendar, error) {
@@ -103,6 +106,20 @@ func (s *spyFastTxnAPI) PageWithStrip(ctx context.Context, view transactions.Vie
 
 func (s *spyFastTxnAPI) FilterChoices(ctx context.Context) (transactions.Choices, error) {
 	s.record("FilterChoices()")
+	if s.choicesCalled != nil {
+		select {
+		case <-s.choicesCalled:
+		default:
+			close(s.choicesCalled)
+		}
+	}
+	if s.choicesGate != nil {
+		select {
+		case <-s.choicesGate:
+		case <-ctx.Done():
+			return transactions.Choices{}, ctx.Err()
+		}
+	}
 	return s.fast.FilterChoices(ctx)
 }
 
@@ -147,6 +164,47 @@ func TestOpenUsesCombinedMonthQueryAndDefersChoices(t *testing.T) {
 	if !foundChoices {
 		t.Fatalf("opening Filters did not call FilterChoices: %v", calls)
 	}
+}
+
+// TestFilterDrawerWaitsForDeferredChoices verifies the Filters drawer stays closed until deferred
+// FilterChoices resolve so Account and Member options never appear mid-open and push Amount down.
+func TestFilterDrawerWaitsForDeferredChoices(t *testing.T) {
+	app := household(t)
+	k, err := kernel.New(kernel.Config{Storage: app.Store, Clock: app.Clock, Identity: app.Identity})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := transactions.New(k).(fastTxnService)
+	spy := &spyFastTxnAPI{
+		spyTxnAPI:     spyTxnAPI{API: raw},
+		fast:          raw,
+		choicesCalled: make(chan struct{}),
+		choicesGate:   make(chan struct{}),
+	}
+	defer func() {
+		select {
+		case <-spy.choicesGate:
+		default:
+			close(spy.choicesGate)
+		}
+	}()
+	s := app.Open(t, "/transactions", "/transactions", onPhone(spy), page.Copy)
+	s.WaitFor("transactions loaded", has(s, "What you spent on each day"))
+
+	s.Press("button", "Filters")
+	select {
+	case <-spy.choicesCalled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("FilterChoices was not called when opening Filters")
+	}
+	s.Flush()
+	if len(s.QueryAll(`[role="dialog"]`)) != 0 {
+		t.Fatal("Filters drawer opened before FilterChoices finished, which shifts controls down when options arrive")
+	}
+	close(spy.choicesGate)
+	s.WaitFor("drawer opens with choices ready", func() bool {
+		return len(s.QueryAll(`[role="dialog"]`)) == 1 && has(s, "Groceries", "Everyday Checking")()
+	})
 }
 
 // tenYears adds 3,000 payments of ten years to the household, 36 of them in the first half of March.

@@ -49,7 +49,7 @@ type ledger struct {
 	look      rx.Getter[look]
 	data      *design.Data[sheet]
 	stripData *design.Data[transactions.Calendar]
-	choices   *design.Data[transactions.Choices]
+	choices   *design.Data[choicesResult]
 	opened    *design.Data[record]
 	// pinned are the saved views that show on Home.
 	pinned *design.Data[pinnedState]

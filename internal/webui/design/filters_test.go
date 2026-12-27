@@ -158,3 +158,25 @@ func TestMultiFilterOpensOnClick(t *testing.T) {
 	s.Press("button", "Remove Beta")
 	s.WaitFor("removed", func() bool { return address(s) == "open=filters" })
 }
+
+func TestFiltersReadyHoldsDrawerUntilLoaded(t *testing.T) {
+	ready := rx.New(false)
+	opts := rx.NewEqual([]kit.Option{{Label: kit.Lit("Any")}}, nil)
+	s := open(t, "", func(ctx context.Context, rc *router.Context) h.Node {
+		return design.Filters(ctx, rc, design.FiltersOpts{
+			Filters: []design.Filter{{ID: "account", Label: kit.Lit("Account"), Options: opts.Get}},
+			Ready:   ready.Get,
+			Matches: rx.Const("Done"),
+		})
+	})
+	s.Press("button", "Filters")
+	s.WaitFor("open query set", func() bool { return address(s) == "open=filters" })
+	if len(s.QueryAll(`[role="dialog"]`)) != 0 {
+		t.Fatal("filter drawer opened before Ready became true")
+	}
+	opts.Set([]kit.Option{{Label: kit.Lit("Any")}, {Value: "checking", Label: kit.Lit("Checking")}})
+	ready.Set(true)
+	s.WaitFor("drawer opens with loaded options", func() bool {
+		return len(s.QueryAll(`[role="dialog"]`)) == 1 && strings.Contains(s.Text(), "Checking")
+	})
+}
