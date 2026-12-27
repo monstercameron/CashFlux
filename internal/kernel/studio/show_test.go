@@ -265,3 +265,24 @@ func TestGoalsListWorksOutDebtGoalFromLoan(t *testing.T) {
 		t.Errorf("goals list = %q, want Pay off car 250.00 of 1000.00 25%%", got)
 	}
 }
+
+// The list of budgets and their figures count a car loan that was paid by transfer, as the Budgets page does.
+func TestBudgetsCountBillsPaidByTransfer(t *testing.T) {
+	h := household(t)
+	kerneltest.Seed(t, h.Fixture, kernel.Accounts, domain.Account{ID: "loan", Name: "Loan", OwnerID: "ann", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD", LiabilitySign: domain.LiabilityNegativeOwed, OpeningBalance: usd(-900_000)})
+	kerneltest.Seed(t, h.Fixture, kernel.Recurring, domain.Recurring{ID: "loan", Label: "Car loan", Amount: usd(-110_000), Cadence: domain.CadenceMonthly, NextDue: day(time.March, 15), AccountID: "bank", CategoryID: "house"})
+	kerneltest.Seed(t, h.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "out", AccountID: "bank", TransferAccountID: "loan", Desc: "Car loan", Date: day(time.March, 15), Amount: usd(-110_000)},
+		domain.Transaction{ID: "in", AccountID: "loan", TransferAccountID: "bank", Desc: "Car loan", Date: day(time.March, 15), Amount: usd(110_000)})
+	for _, c := range []struct {
+		draft studio.Draft
+		want  string
+	}{
+		{list(studio.List{Of: studio.Budgets, CategoryID: "house"}), "House 2160.00 of 2000.00 108%"},
+		{figure("budget_house_over"), "160.00"},
+	} {
+		if got := text(h.show(t, c.draft)); got != c.want {
+			t.Errorf("%+v\n shows %s\nwant %s", c.draft, got, c.want)
+		}
+	}
+}
