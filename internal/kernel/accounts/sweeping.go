@@ -248,7 +248,10 @@ type holdings struct {
 	goals        []domain.Goal
 	earmarks     []domain.Earmark
 	through      time.Time
-	known        map[string]holding
+	// stored are the balances through that day as they are booked, of the accounts for which they were
+	// worked out. One whose balance cannot be worked out is missing.
+	stored map[string]money.Money
+	known  map[string]holding
 }
 
 type holding struct{ balance, reserved int64 }
@@ -281,7 +284,11 @@ func (h holdings) of(account domain.Account) (holding, *kernel.Problem) {
 	if held, ok := h.known[account.ID]; ok {
 		return held, nil
 	}
-	balance, err := ledger.BalanceThrough(account, h.transactions, h.through)
+	balance, ok := h.stored[account.ID]
+	var err error
+	if !ok {
+		balance, err = ledger.BalanceThrough(account, h.transactions, h.through)
+	}
 	if err != nil {
 		return holding{}, &kernel.Problem{Field: "from", Code: ProblemBalanceUnknown, Args: []any{account.Name}}
 	}

@@ -160,7 +160,7 @@ func (s service) TransferForm(ctx context.Context, fromID, toID string) (Transfe
 			return TransferForm{}, err
 		}
 		out := TransferForm{Rated: true, CanEdit: s.k.Allows(kernel.EditRecords)}
-		rows := b.rows(b.inUse, nil)
+		rows := b.checkRows(b.inUse)
 		slices.SortStableFunc(rows, func(x, y Row) int {
 			return cmp.Compare(slices.Index(accountkind.All(), x.Kind), slices.Index(accountkind.All(), y.Kind))
 		})

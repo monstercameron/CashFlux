@@ -29,13 +29,10 @@ type books struct {
 	now, today time.Time
 	// inUse are the accounts that are not archived, away the others, in the order of their names.
 	inUse, away []domain.Account
-	// stored are the balances of today as they are booked. An account whose balance cannot be
-	// worked out is missing.
-	stored  map[string]money.Money
-	groups  []domain.AccountGroup
-	banks   map[string]domain.Institution
-	members []domain.Member
-	windows freshness.Windows
+	groups      []domain.AccountGroup
+	banks       map[string]domain.Institution
+	members     []domain.Member
+	windows     freshness.Windows
 	// dues is everything that is to come.
 	dues   dues.Book
 	sweeps Sweeps
@@ -126,7 +123,7 @@ func readBooks(r kernel.Reader, now, today time.Time) (*books, error) {
 		return cmp.Or(cmp.Compare(x.Order, y.Order), cmp.Compare(x.Name, y.Name), cmp.Compare(x.ID, y.ID))
 	})
 	b.banks = domain.InstitutionByID(banks)
-	if b.dues, err = dues.Read(r, now); err != nil {
+	if b.dues, err = readDues(r, now, b.transactions); err != nil {
 		return nil, err
 	}
 	rules, err := kernel.List(r, kernel.SweepRules)
@@ -134,6 +131,23 @@ func readBooks(r kernel.Reader, now, today time.Time) (*books, error) {
 		b.sweeps = suggest(rules, b.holdings, b.today)
 	}
 	return b, err
+}
+
+// readDues is dues.Read for somebody who has the transactions already.
+func readDues(r kernel.Reader, now time.Time, transactions []domain.Transaction) (dues.Book, error) {
+	accounts, err := kernel.List(r, kernel.Accounts)
+	if err != nil {
+		return dues.Book{}, err
+	}
+	items, err := kernelread.Recurring(r)
+	if err != nil {
+		return dues.Book{}, err
+	}
+	debts, err := kernelread.ReadDebtsShared(r, now, accounts, transactions, items)
+	if err != nil {
+		return dues.Book{}, err
+	}
+	return dues.ReadFromDebts(r, now, debts)
 }
 
 // stated returns what an account holds today as a person reads it: money owed is negative.

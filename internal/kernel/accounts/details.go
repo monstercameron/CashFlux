@@ -16,7 +16,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
-	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
@@ -134,7 +133,7 @@ func (s service) Details(ctx context.Context, accountID string, days int) (Detai
 // all-account balances, full institution listings, dues for non-cash accounts, and sweep
 // suggestions when no rule targets this account.
 func readDetailsBooks(r kernel.Reader, now, today time.Time, account domain.Account) (*books, []domain.Transaction, error) {
-	b := &books{r: r, now: now, today: today, stored: map[string]money.Money{}, banks: map[string]domain.Institution{}}
+	b := &books{r: r, now: now, today: today, banks: map[string]domain.Institution{}}
 	settings, err := kernel.Settings(r)
 	if err != nil {
 		return nil, nil, err
@@ -143,6 +142,7 @@ func readDetailsBooks(r kernel.Reader, now, today time.Time, account domain.Acco
 	if b.holdings, err = readHoldings(r, b.today); err != nil {
 		return nil, nil, err
 	}
+	b.stored = map[string]money.Money{}
 	count := 0
 	for i := range b.transactions {
 		if b.transactions[i].AccountID == account.ID {
@@ -182,19 +182,7 @@ func readDetailsBooks(r kernel.Reader, now, today time.Time, account domain.Acco
 		}
 	}
 	if !account.Archived && transfer.CanSend(account) {
-		accounts, err := kernel.List(r, kernel.Accounts)
-		if err != nil {
-			return nil, nil, err
-		}
-		items, err := kernelread.Recurring(r)
-		if err != nil {
-			return nil, nil, err
-		}
-		debts, err := kernelread.ReadDebtsShared(r, now, accounts, b.transactions, items)
-		if err != nil {
-			return nil, nil, err
-		}
-		if b.dues, err = dues.ReadFromDebts(r, now, debts); err != nil {
+		if b.dues, err = readDues(r, now, b.transactions); err != nil {
 			return nil, nil, err
 		}
 	}

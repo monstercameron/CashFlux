@@ -11,7 +11,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/balancesheet"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -96,30 +95,21 @@ func portion(side []Share) error {
 // pasts returns how the balances of accounts moved, as a person reads them. The transactions are
 // put in order once, not for each day.
 func (b *books) pasts(list []domain.Account) map[string][]DayBalance {
-	booked := make(map[string][]domain.Transaction, len(list))
-	for _, account := range list {
-		booked[account.ID] = nil
-	}
-	for _, t := range b.transactions {
-		if _, asked := booked[t.AccountID]; asked {
-			booked[t.AccountID] = append(booked[t.AccountID], t)
-		}
-	}
 	out := make(map[string][]DayBalance, len(list))
-	for _, account := range list {
-		out[account.ID] = b.past(account, booked[account.ID])
+	for i, history := range accountview.PrepareHistories(list, b.transactions) {
+		out[list[i].ID] = b.past(list[i], history)
 	}
 	return out
 }
 
 // past is nil unless it ends at what the account holds today. Transactions in another currency, for
 // one, are in the balance only at their rate.
-func (b *books) past(account domain.Account, booked []domain.Transaction) []DayBalance {
+func (b *books) past(account domain.Account, history *accountview.History) []DayBalance {
 	now, known := b.stated(account)
-	dated := account
-	dated.BalanceAsOf = dateutil.RecordedDay(account.BalanceAsOf, b.now)
-	first, begun := ledger.FirstDay([]domain.Account{dated}, booked)
-	history := accountview.PrepareHistory(account, booked)
+	first, begun := history.FirstDay()
+	if confirmed := dateutil.CalendarDayUTC(b.checked(account)); !confirmed.IsZero() && (!begun || confirmed.Before(first)) {
+		first, begun = confirmed, true
+	}
 	if !known || !begun || history.Overflowed() {
 		return nil
 	}
