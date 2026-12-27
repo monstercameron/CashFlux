@@ -948,7 +948,8 @@ structure DueSlot where
   paidWith : Option Nat := none
   /-- The same for `nextDue`. -/
   nextPaidWith : Option Nat := none
-  /-- The day on which the statement before `nextDue` is closed, and the one after it. None without one. -/
+  /-- The day on which the statement before `nextDue` is closed, and the one after it. None for a debt without
+  statements, and a day that never comes when nobody knows it. -/
   closed : Option Nat := none
   nextClosed : Option Nat := none
   deriving DecidableEq, Repr
@@ -975,9 +976,9 @@ def AssignedShare.add (s : AssignedShare) (target day amt : Nat) (inDays : Bool)
     | none => if inDays && decide (target ≤ s.inDays + amt) then some day else none
 
 /-- Exact model of `assigning.full` (`repay/assign.go`) for one amount all the time: a due date was paid before
-a day. -/
+a day. Without an amount nobody knows whether it was paid in full. -/
 def paidBefore (target : Nat) (settledOn : Option Nat) (s : AssignedShare) (day : Nat) : Bool :=
-  decide (0 < s.paid) && (decide (target ≤ s.paid) || tooLate settledOn day)
+  decide (0 < s.paid) && (decide (0 < target ∧ target ≤ s.paid) || tooLate settledOn day)
 
 /-- Whether the statement before a due date was closed before a day (`Payments.closed`). -/
 def closedBefore (statement : Option Nat) (day : Nat) : Bool :=
@@ -1270,12 +1271,24 @@ theorem paid_in_its_days_ends_shift (slot : DueSlot) (target : Nat) (g : Given) 
 /-- **Once a due date is paid, what comes next in its days belongs to the next one**, all of it, when nothing
 has a statement that is still open. -/
 theorem after_paid_is_for_the_next (slot : DueSlot) (target : Nat) (g : Given) (day amt : Nat)
-    (hpaid : 0 < g.cur.paid ∧ target ≤ g.cur.paid) (hopen : slot.closed = none)
+    (hpaid : 0 < target ∧ target ≤ g.cur.paid) (hopen : slot.closed = none)
     (hamt : 0 < amt) (hlo : slot.due ≤ day) (hhi : day < slot.nextOpens) (hgrace : day ≤ slot.graceEnd) :
     let res := stepOwn slot target g (day, amt)
     res.cur = g.cur ∧ res.nxt.paid = g.nxt.paid + amt ∧ res.aft = g.aft := by
   have hin : isIn slot.due slot.nextOpens (day, amt) = true := by simp [isIn, hamt, hlo, hhi]
-  simp [stepOwn, hin, Nat.not_lt.mpr hgrace, closedBefore, hopen, paidBefore, hpaid.1, hpaid.2, AssignedShare.add]
+  simp [stepOwn, hin, Nat.not_lt.mpr hgrace, closedBefore, hopen, paidBefore, hpaid.1, hpaid.2,
+    show 0 < g.cur.paid by omega, AssignedShare.add]
+
+/-- **Without an amount nothing moves on:** nobody knows then whether a second payment is for the next due date,
+so that one stays open, and is missed when nothing comes in its days. -/
+theorem without_an_amount_nothing_moves_on (slot : DueSlot) (g : Given) (day amt : Nat) (hno : slot.paidWith = none) :
+    (stepOwn slot 0 g (day, amt)).nxt = g.nxt := by
+  unfold stepOwn
+  split
+  · split
+    · rfl
+    · simp [paidBefore, tooLate, hno]
+  · rfl
 
 /-- **It never goes further ahead than that:** in its own days nothing reaches the due date after the next. -/
 theorem own_days_reach_only_the_next (slot : DueSlot) (target : Nat) (pays : List (Nat × Nat)) :

@@ -67,7 +67,7 @@ type assigning struct {
 //     not eligible for PaidOn), and only the remainder goes to d(k+1) (eligible for PaidOn).
 //
 // Once a due date is paid, what comes next in its days is for the one after it, unless the statement of that one
-// is not closed yet. No payment goes further ahead. What the payment that completes a due date is too much stays
+// is not closed yet, or nobody knows what the due date asks for. No payment goes further ahead. What the payment that completes a due date is too much stays
 // with it, and so does what comes when the one after it is paid as well: that is something extra on the debt. A
 // payment that the app booked for a due date is given to that one, whenever it was made.
 func (p *Payments) allocate() (map[time.Time]paymentShare, error) {
@@ -309,7 +309,7 @@ func (a *assigning) full(d time.Time, got paymentShare, day time.Time) (bool, er
 	if p.unlisted(d) {
 		asks = p.comesTo(d)
 	}
-	if p.pays(d, got, asks) {
+	if asks.Amount > 0 && p.pays(d, got, asks) { // without an amount nobody knows whether more is for the next one
 		return true, nil
 	}
 	if got.own == 0 || p.settled == nil || p.dealtOn == nil {

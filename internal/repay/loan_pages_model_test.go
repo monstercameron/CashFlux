@@ -235,6 +235,9 @@ func TestPaymentsMatchTheProvedModel(t *testing.T) {
 				StatementDay:  stmtDay,
 				MinPayment:    money.New(minPay, "USD"),
 			}
+			if stmtDay == 0 {
+				acct.Type = domain.TypeLoan // a loan has no statement to wait for
+			}
 			var rows []domain.Transaction
 			var inflow int64
 			if firstOff >= 0 {

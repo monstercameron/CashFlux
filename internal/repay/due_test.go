@@ -224,3 +224,37 @@ func TestPaymentsThatCannotBeRead(t *testing.T) {
 		t.Error("payments that do not fit were added up")
 	}
 }
+
+// A second payment for one due date is only for the next one when it is known that the first was enough and that the
+// next one asks for something already. Otherwise a month in which nothing came would look paid.
+func TestASecondPaymentIsNotForTheNextDueDateOfACard(t *testing.T) {
+	pay := func(id string, month time.Month, day int) domain.Transaction {
+		return domain.Transaction{ID: id, AccountID: "c", TransferAccountID: "chk", Date: time.Date(2026, month, day, 0, 0, 0, 0, time.UTC), Amount: money.New(5000, "USD")}
+	}
+	rows := []domain.Transaction{pay("a", 3, 16), pay("b", 4, 5)}
+	may := time.Date(2026, 5, 8, 0, 0, 0, 0, time.UTC)
+	for name, c := range map[string]struct {
+		kind       domain.AccountType
+		statement  int
+		least      int64
+		wantPassed bool
+	}{
+		"a card without a smallest payment":           {domain.TypeCreditCard, 0, 0, false},
+		"a card without the day of its statement":     {domain.TypeCreditCard, 0, 5000, false},
+		"a card with a statement that is not closed":  {domain.TypeCreditCard, 14, 5000, false},
+		"a loan without a payment":                    {domain.TypeLoan, 0, 0, false},
+		"a loan of which the first payment is enough": {domain.TypeLoan, 0, 5000, true},
+	} {
+		account := domain.Account{ID: "c", Class: domain.ClassLiability, Type: c.kind, Currency: "USD", LiabilitySign: domain.LiabilityNegativeOwed, DueDayOfMonth: 8, StatementDay: c.statement, MinPayment: money.New(c.least, "USD")}
+		p, err := NewPayments(account, rows, nil, -100000, true, time.Date(2026, 6, 20, 0, 0, 0, 0, time.UTC), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := p.Done(may); err != nil || got != c.wantPassed {
+			t.Errorf("%s: May is paid: %t, %v", name, got, err)
+		}
+		if on, err := p.On(may); err != nil || (on.Verdict == Missed) != !c.wantPassed {
+			t.Errorf("%s: May is %s, %v", name, on.Verdict, err)
+		}
+	}
+}

@@ -173,9 +173,12 @@ func (p *Payments) pays(due time.Time, got paymentShare, asks money.Money) bool 
 }
 
 // closed reports whether the statement before a due date was closed before a day, so that it is known what the
-// due date asks for. It is always known without one.
+// due date asks for. A loan has no statement. Nobody knows it of a card without the day of its statement.
 func (p *Payments) closed(due, day time.Time) bool {
-	return p.account.StatementDay <= 0 || previous(p.account.StatementDay, due).Before(day)
+	if p.account.StatementDay <= 0 {
+		return !p.account.Type.IsRevolving()
+	}
+	return previous(p.account.StatementDay, due).Before(day)
 }
 
 type move struct {
