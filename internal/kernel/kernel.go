@@ -40,6 +40,10 @@ type Config struct {
 	// Save writes what commands have changed so far to the disk, and returns when it is there. Without it
 	// a commit counts as saved.
 	Save func(ctx context.Context) error
+	// GiveTurn returns after the browser had time to draw and to answer a tap. Long reads call it between
+	// their pieces. Without it they stop for a moment, in which the browser may not get its turn, because
+	// Go collects its garbage then.
+	GiveTurn func(ctx context.Context) error
 	// VerifyReads makes every command and query check that no record was changed in place. It is
 	// meant for tests.
 	VerifyReads bool
@@ -110,6 +114,7 @@ type Kernel struct {
 	cache      cache
 	files      Files
 	save       func(ctx context.Context) error
+	giveTurn   func(ctx context.Context) error
 
 	// filesMu is held from the contents of a file until the record that names them is saved, and while
 	// contents are deleted. It is taken before commands.
@@ -150,6 +155,7 @@ func New(cfg Config) (*Kernel, error) {
 		cache:      cache{tables: make(map[string]cached), raw: make(map[string]cachedRaw)},
 		files:      cfg.Files,
 		save:       cfg.Save,
+		giveTurn:   cfg.GiveTurn,
 	}, nil
 }
 

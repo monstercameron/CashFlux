@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/web/scheduler"
 
 	"github.com/monstercameron/CashFlux/internal/aiservice"
 	"github.com/monstercameron/CashFlux/internal/appstate"
@@ -252,6 +253,7 @@ func run() error {
 		Observers: observers,
 		Files:     files,
 		Save:      save,
+		GiveTurn:  scheduler.Yield,
 		Settings:  here,
 		Device:    device.NewPeople(devices.Drawer),
 		Server:    adminServer(signIn),

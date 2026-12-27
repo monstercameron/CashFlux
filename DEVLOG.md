@@ -4,6 +4,12 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: long reads stop together
+
+Home reads several long things at once. Each of them stopped for a millisecond after 30 ms of work, but while one stopped the other went on, and Go goes back to the browser only when nothing is left to do. So the pauses were there and the browser never got one. Now everybody who does long work stops together, and `kernel.Config.GiveTurn` says when the browser really had its turn: the app hands in `scheduler.Yield` of GoWebFrameWerks, because a timer alone can run out while Go collects its garbage. `kernel.Turn` puts the same stop between the parts of one long answer, and Home uses it between its tiles. The kernel keeps its timer for tests and tools without a browser.
+
+Measured locally on a busy computer, the longest pause of Home went from 943 to 865 ms and from 1,083 to 1,076 ms. That is little: the longest one that is left is the first drawing of the page with its first layout, and no read is in it.
+
 ## 2026-12-27 — Opening Transactions and Bills with less work
 
 The month above the payments is the same for everybody who opens the page without a filter, so it is kept for the month and the day until a payment, an account, a link or a setting changes; a test changes every kind of record and checks that no kept answer is old. A row carries the names of its menu entries instead of building all of them, and the names in the filters of Bills & recurring are only read when somebody filters. The review found no place that can show old data. What this gains is measured on GitHub.

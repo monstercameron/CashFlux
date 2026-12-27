@@ -134,6 +134,8 @@ type Options struct {
 	// Save writes the dataset to the disk and returns when it is there. Without it a commit counts as
 	// saved.
 	Save func(ctx context.Context) error
+	// GiveTurn returns after the browser had time to draw and to answer a tap; see kernel.Config.
+	GiveTurn func(ctx context.Context) error
 }
 
 // New returns a Host over app.
@@ -150,6 +152,7 @@ func New(app *appstate.App, options Options) (*Host, error) {
 		Storage:    storage{app.Store()},
 		Files:      options.Files,
 		Save:       options.Save,
+		GiveTurn:   options.GiveTurn,
 		Clock:      clock{app},
 		Identity:   identity{app: app, device: device},
 		Log:        app.Log(),

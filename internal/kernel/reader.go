@@ -346,7 +346,7 @@ func decodedTable[T any](r Reader, c Collection[T]) (*tableData, []T, error) {
 	values := make([]T, len(raw))
 	for i, record := range raw {
 		if chunkReadsEnabled && view != nil && c.table == Transactions.table && i > 0 && i%listChunkSize == 0 {
-			if err := yieldChunk(view.ctx); err != nil {
+			if err := view.yield(view.ctx); err != nil {
 				return nil, nil, err
 			}
 		}

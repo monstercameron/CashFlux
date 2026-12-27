@@ -76,6 +76,19 @@ var smallRecordTables = map[string]bool{
 
 const maxRawCacheBytes = 256 << 10
 
+// Turn lets the browser draw and answer a tap when it has waited for a while. A query that works out
+// several long things calls it between them, or the page stands still until all of them are done. When
+// a record changes meanwhile, the query starts over as after every read. In a command it does nothing,
+// because everything else waits for a command. The error is that of a reader who left.
+func Turn(r Reader) error {
+	if v, ok := r.(*View); ok && !v.noChunk {
+		return v.yield(v.ctx)
+	}
+	return nil
+}
+
+func (v *View) yield(ctx context.Context) error { return yieldChunk(ctx, v.k.giveTurn) }
+
 // SnapshotVersion returns the dataset version that r reads from. Callers that load a page in
 // stages compare this value so sections loaded later can never mix figures from two versions.
 func SnapshotVersion(r Reader) Version {
@@ -166,7 +179,7 @@ func (v *View) listTable(name string) ([]Record, error) {
 	if !ok {
 		return v.k.storage.List(v.ctx, v.base, name)
 	}
-	return readChunked(v.ctx, chunker, v.base, name, listChunkSize, yieldChunk)
+	return readChunked(v.ctx, chunker, v.base, name, listChunkSize, v.yield)
 }
 
 // readChunked fetches a table in bounded pages pinned to a single Version.

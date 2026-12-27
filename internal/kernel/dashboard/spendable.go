@@ -146,6 +146,9 @@ func (f *facts) spendable() (Spendable, error) {
 	}
 	out.BillsTotal, out.SpokenFor = billsTotal, spokenFor
 	out.State, out.Lacking = states[spend.Verdict], spend.Lacking
+	if err := kernel.Turn(f.r); err != nil {
+		return Spendable{}, err
+	}
 	if out.Daily, err = f.daily(); err != nil {
 		return Spendable{}, err
 	}
@@ -201,6 +204,9 @@ func (f *facts) savings() (*saving.Book, error) {
 			return nil, err
 		}
 		f.saved = &book
+		if err := kernel.Turn(f.r); err != nil {
+			return nil, err
+		}
 	}
 	return f.saved, nil
 }

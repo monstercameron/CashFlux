@@ -85,6 +85,7 @@ func StampOf[T any](r Reader, c Collection[T], id string) (Stamp, error)
 func StampsOf[T any](r Reader, c Collection[T], ids []string) (map[string]Stamp, error)
 func StandingOf(r Reader) (func(entryID string) (undone, known bool), error)
 func Through(ctx context.Context, cause Cause) context.Context
+func Turn(r Reader) error
 func Value(r Reader, space Keyspace, name string) (string, bool, error)
 type Access uint8
 type Actor struct {
@@ -154,6 +155,10 @@ FilesFiles
 // Save writes what commands have changed so far to the disk, and returns when it is there. Without it
 // a commit counts as saved.
 Savefunc(ctx context.Context) error
+// GiveTurn returns after the browser had time to draw and to answer a tap. Long reads call it between
+// their pieces. Without it they stop for a moment, in which the browser may not get its turn, because
+// Go collects its garbage then.
+GiveTurnfunc(ctx context.Context) error
 // VerifyReads makes every command and query check that no record was changed in place. It is
 // meant for tests.
 VerifyReadsbool
@@ -227,6 +232,7 @@ verifybool
 cachecache
 filesFiles
 savefunc(ctx context.Context) error
+giveTurnfunc(ctx context.Context) error
 
 // filesMu is held from the contents of a file until the record that names them is saved, and while
 // contents are deleted. It is taken before commands.

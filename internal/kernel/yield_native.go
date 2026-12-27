@@ -6,6 +6,6 @@ package kernel
 
 import "context"
 
-func yieldChunk(ctx context.Context) error { return ctx.Err() }
+func yieldChunk(ctx context.Context, _ func(context.Context) error) error { return ctx.Err() }
 
 const chunkReadsEnabled = false
