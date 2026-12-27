@@ -13,7 +13,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
-	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -155,25 +154,20 @@ func keepsPaid(tx *kernel.Tx, goal domain.Goal) (domain.Goal, error) {
 	return goal, nil
 }
 
-// debtStart records what is owed on debt at the moment a goal begins paying it off,
-// so payments made afterwards count even on the same calendar day.
+// debtStart records that a goal begins now to pay off a debt, so that payments made after this count also on
+// the same day.
 func debtStart(r kernel.Reader, k today, debt domain.Account) (*domain.GoalDebtStart, error) {
-	txns, err := kernel.List(r, kernel.Transactions)
+	all, err := kernel.List(r, kernel.Transactions)
 	if err != nil {
 		return nil, err
 	}
-	bal, err := ledger.BalanceThrough(debt, txns, k.Today())
-	if err != nil {
-		return nil, err
+	out := &domain.GoalDebtStart{At: k.Today()}
+	for _, t := range all {
+		if t.AccountID == debt.ID && dateutil.CalendarDayUTC(t.Date).Equal(out.At) {
+			out.Before = append(out.Before, t.ID)
+		}
 	}
-	owed, err := goalplan.Owed(debt, bal)
-	if err != nil {
-		return nil, err
-	}
-	if owed.IsNegative() {
-		owed = money.Zero(owed.Currency)
-	}
-	return &domain.GoalDebtStart{At: k.Today(), Owed: owed}, nil
+	return out, nil
 }
 
 // leaves writes down what a goal has that no longer pays off the debt it did. What was paid off is spent,

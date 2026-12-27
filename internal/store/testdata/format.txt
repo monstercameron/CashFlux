@@ -442,8 +442,7 @@
 2 goals[].currentAmount.Currency string
 2 goals[].custom{} interface
 3 goals[].debtStart.at time.Time
-3 goals[].debtStart.owed.Amount int64
-3 goals[].debtStart.owed.Currency string
+3 goals[].debtStart.before[] string
 2 goals[].doneAt time.Time
 2 goals[].essentialBasisMinor int64
 2 goals[].expectedReturnBips int
