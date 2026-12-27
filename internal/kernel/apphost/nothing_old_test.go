@@ -16,7 +16,7 @@ import (
 
 // TestNothingOldIsEverShown asks the same host again after everything that can change an answer: an edit,
 // its undo, one that fails, a write that does not go through the kernel, as sync does, another member, a
-// change of a role, a restore and a wipe. What the host remembers of its reads must never show.
+// change of a role or a passcode, a restore and a wipe. What the host remembers of its reads must never show.
 func TestNothingOldIsEverShown(t *testing.T) {
 	device := new(household.Memory)
 	app, h := newHost(t, Options{Device: device})
@@ -103,6 +103,16 @@ func TestNothingOldIsEverShown(t *testing.T) {
 	shows("a change of member", "true %d p=100 sync=700", "ben", domain.RoleOwner)
 	must(app.PutMember(domain.Member{ID: "ben", Name: "Ben", Role: domain.RoleViewer}))
 	shows("a change of role", "true %d p=100 sync=700", "ben", domain.RoleViewer)
+
+	must(app.PutMember(domain.Member{ID: "ben", Name: "Ben", Role: domain.RoleOwner}))
+	shows("the role came back", "true %d p=100 sync=700", "ben", domain.RoleOwner)
+	must(device.KeepPINs(map[string]household.PIN{"ana": {}}))
+	must(device.Choose(""))
+	shows("a passcode for one and nobody chosen", "true %d p=100 sync=700", "", domain.RoleViewer)
+	must(device.KeepPINs(nil))
+	must(device.Choose("ben"))
+	shows("no passcode any more", "true %d p=100 sync=700", "ben", domain.RoleOwner)
+	must(app.PutMember(domain.Member{ID: "ben", Name: "Ben", Role: domain.RoleViewer}))
 
 	must(app.ImportJSON(backup))
 	shows("a restore", "true %d p=100", "ben", domain.RoleOwner)
