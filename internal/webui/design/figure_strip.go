@@ -73,10 +73,16 @@ func DayOfPart(id string) time.Time {
 	return day
 }
 
+type stripCellRef struct {
+	cell *h.ElRef
+	well *h.ElRef
+	day  time.Time
+}
+
 type stripPicture struct {
 	StripOpts
 	allDays rx.Getter[[]StripDay]
-	// cells are the days on the screen, an *h.ElRef by its id. Where they lie depends on the width. A
+	// cells are the days on the screen, a stripCellRef by its id. Where they lie depends on the width. A
 	// native build draws and drops days in goroutines of their own.
 	cells sync.Map
 }
@@ -102,10 +108,15 @@ var (
 			css.Container("(max-width: 39.99rem)", css.Decls("grid-template-columns: repeat(14, minmax(0, 1fr))")))
 	}}
 	stripCell = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: grid; min-width: 0; text-align: center; font-size: var(--fw-text-xs); font-variant-numeric: tabular-nums lining-nums; line-height: 1.5; color: var(--fw-muted)"),
-			css.Container("(max-width: 39.99rem)", css.Decls("grid-column-start: var(--place)")),
+		rules := []css.Rule{
+			css.Decls("display: grid; min-width: 0; text-align: center; font-size: var(--fw-text-xs); font-variant-numeric: tabular-nums lining-nums; line-height: 1.5; color: var(--fw-muted)"),
 			css.AttrSel(`[data-on="true"]`, css.Decls("color: var(--fw-fg); font-weight: var(--fw-weight-semibold); background: var(--fw-surface-alt)")),
-			css.AttrSel(`[data-chosen="true"]`, css.Decls("color: var(--fw-blue); font-weight: var(--fw-weight-semibold); box-shadow: inset 0 calc(-1 * var(--fw-border-width-strong)) 0 var(--fw-blue)")))
+			css.AttrSel(`[data-chosen="true"]`, css.Decls("color: var(--fw-blue); font-weight: var(--fw-weight-semibold); box-shadow: inset 0 calc(-1 * var(--fw-border-width-strong)) 0 var(--fw-blue)")),
+		}
+		for _, p := range stripPlaces {
+			rules = append(rules, css.Container("(max-width: 39.99rem)", css.AttrSel(`[data-place="`+p+`"]`, css.Decls("grid-column-start: "+p))))
+		}
+		return css.Style(rules...)
 	}}
 	stripWell = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("position: relative; height: var(--strip-height, clamp(6rem, 16cqi, 9rem)); border-block-end: var(--fw-border-width) solid var(--fw-border-strong); overflow: clip"),
@@ -252,28 +263,104 @@ func (s *stripPicture) draw(ctx context.Context, on *stage) h.Node {
 	chosen := rx.NewMemo(ctx, s.chosen).Get
 	before := rx.NewMemo(ctx, s.before).Get
 	today := rx.NewMemoEqual(ctx, time.Time.Equal, s.Today).Get
-	days := h.ForSlice(allDays, func(d StripDay) string { return dayID(d.Day) }, func(a, b StripDay) bool { return a == b },
-		func(ctx context.Context, item rx.Read[StripDay], at rx.Read[int]) h.Node {
-			return s.cell(ctx, on, item, at, most, chosen, before, today)
-		})
+	anyOpen := rx.NewMemo(ctx, func(t *rx.Track) bool {
+		for _, d := range allDays(t) {
+			if d.Open != "" {
+				return true
+			}
+		}
+		return false
+	}).Get
+	s.watchCellStates(ctx, on, chosen, today)
+	days := h.Key(anyOpen, func(ctx context.Context, hasOpen bool) h.Node {
+		return h.ForSlice(allDays, func(d StripDay) string { return dayID(d.Day) }, func(a, b StripDay) bool { return a == b },
+			func(ctx context.Context, item rx.Read[StripDay], at rx.Read[int]) h.Node {
+				return s.cell(ctx, on, item, at, most, chosen, before, today, hasOpen)
+			})
+	})
 	grid := h.Div(stripGrid.Sheet(), css.BindProp("--count", func(t *rx.Track) string { return strconv.Itoa(len(allDays(t))) }), days)
 	return h.Div(stripStyle.Sheet(), h.Div(h.Aria("hidden", "true"), opened(ctx, on.name+" ink", grid)), on.readerBy(s.find))
 }
 
-func (s *stripPicture) cell(ctx context.Context, on *stage, item rx.Read[StripDay], at rx.Read[int], most rx.Getter[float64], chosen rx.Getter[string], before rx.Getter[int], today rx.Getter[time.Time]) h.Node {
-	id, el := dayID(item.Peek().Day), &h.ElRef{}
-	s.cells.Store(id, el)
-	rx.OnCleanup(ctx, func() { s.cells.CompareAndDelete(id, el) })
-	pointed := func(t *rx.Track) bool { now, there := on.active(t); return there && now.ID == id }
-	return h.Div(stripCell.Sheet(), h.Ref(el), h.Data("day", id),
-		h.BindAttr("data-on", func(t *rx.Track) string { return boolText(pointed(t)) }),
-		h.BindAttr("data-chosen", func(t *rx.Track) string { return boolText(chosen(t) == id) }),
-		css.BindProp("--place", func(t *rx.Track) string { return stripPlaces[(before(t)+at.Get(t))%stripRow] }),
-		h.Div(stripWell.Sheet(), h.BindAttr("data-later", func(t *rx.Track) string { return boolText(item.Get(t).Day.After(today(t))) }),
-			h.IfElse(func(t *rx.Track) bool { return item.Get(t).Open != "" }, func(context.Context) h.Node { return h.Div(stripOpen.Sheet(), h.Data("open", "")) }, func(context.Context) h.Node {
-				return h.Div(stripInk.Sheet(), css.BindPercent("--share", func(t *rx.Track) float64 { return 100 * shareOf(item.Get(t), most(t)) }))
-			})),
-		h.Span(h.Text(func(t *rx.Track) string { return s.under(item.Get(t).Day) })))
+func (s *stripPicture) watchCellStates(ctx context.Context, on *stage, chosen rx.Getter[string], today rx.Getter[time.Time]) {
+	prevOn := ""
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		next := ""
+		if now, there := on.active(t); there {
+			next = now.ID
+		}
+		if prevOn != next {
+			s.setCellData(prevOn, "on", "false")
+			s.setCellData(next, "on", "true")
+			prevOn = next
+		}
+	})
+	prevChosen := ""
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		next := chosen(t)
+		if prevChosen != next {
+			s.setCellData(prevChosen, "chosen", "false")
+			s.setCellData(next, "chosen", "true")
+			prevChosen = next
+		}
+	})
+	var prevToday time.Time
+	hasToday := false
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		now := today(t)
+		if hasToday && !now.Equal(prevToday) {
+			s.cells.Range(func(_, v any) bool {
+				if ref, ok := v.(stripCellRef); ok {
+					ref.well.SetData("later", boolText(ref.day.After(now)))
+				}
+				return true
+			})
+		}
+		prevToday, hasToday = now, true
+	})
+}
+
+func (s *stripPicture) setCellData(id, key, value string) {
+	if id == "" {
+		return
+	}
+	if held, ok := s.cells.Load(id); ok {
+		if ref, ok := held.(stripCellRef); ok {
+			ref.cell.SetData(key, value)
+		}
+	}
+}
+
+func (s *stripPicture) cell(ctx context.Context, on *stage, item rx.Read[StripDay], at rx.Read[int], most rx.Getter[float64], chosen rx.Getter[string], before rx.Getter[int], today rx.Getter[time.Time], hasOpen bool) h.Node {
+	first := item.Peek()
+	id := dayID(first.Day)
+	ref := stripCellRef{cell: &h.ElRef{}, well: &h.ElRef{}, day: first.Day}
+	s.cells.Store(id, ref)
+	rx.OnCleanup(ctx, func() { s.cells.CompareAndDelete(id, ref) })
+	initOn := false
+	if now, there := on.active(rx.Untracked()); there && now.ID == id {
+		initOn = true
+	}
+	var place h.Item
+	if s.From != nil {
+		place = h.BindAttr("data-place", func(t *rx.Track) string { return stripPlaces[(before(t)+at.Get(t))%stripRow] })
+	} else {
+		place = h.Data("place", stripPlaces[(before(rx.Untracked())+at.Peek())%stripRow])
+	}
+	var bar h.Node
+	if hasOpen {
+		bar = h.IfElse(func(t *rx.Track) bool { return item.Get(t).Open != "" }, func(context.Context) h.Node { return h.Div(stripOpen.Sheet(), h.Data("open", "")) }, func(context.Context) h.Node {
+			return h.Div(stripInk.Sheet(), css.BindPercent("--share", func(t *rx.Track) float64 { return 100 * shareOf(item.Get(t), most(t)) }))
+		})
+	} else {
+		bar = h.Div(stripInk.Sheet(), css.BindPercent("--share", func(t *rx.Track) float64 { return 100 * shareOf(item.Get(t), most(t)) }))
+	}
+	return h.Div(stripCell.Sheet(), h.Ref(ref.cell), h.Data("day", id),
+		h.Data("on", boolText(initOn)),
+		h.Data("chosen", boolText(chosen(rx.Untracked()) == id)),
+		place,
+		h.Div(stripWell.Sheet(), h.Ref(ref.well), h.Data("later", boolText(first.Day.After(today(rx.Untracked())))), bar),
+		h.Span(h.T(s.under(first.Day))))
 }
 
 // under is what stands below a day: its number, or in a stretch the name of a month that begins.
@@ -295,11 +382,11 @@ func (s *stripPicture) find(e h.Event, surface h.Rect) string {
 	for _, d := range s.daysNow(rx.Untracked()) {
 		id := dayID(d.Day)
 		held, _ := s.cells.Load(id)
-		cell, there := held.(*h.ElRef)
+		ref, there := held.(stripCellRef)
 		if !there {
 			continue
 		}
-		r := cell.BoundingRect()
+		r := ref.cell.BoundingRect()
 		if far := math.Hypot(outside(x, r.Left, r.Width), outside(y, r.Top, r.Height)); far < least {
 			best, least = id, far
 		}
