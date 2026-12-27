@@ -460,3 +460,11 @@ func TestRateChangeQuestionAndPreview(t *testing.T) {
 		})
 	}
 }
+
+func TestEditDrawerOpensImmediatelyAsForm(t *testing.T) {
+	s := open(t, page.Example(), "&account=car&edit=car")
+	s.WaitFor("form drawer", has(s, "Save details"))
+	if len(s.QueryAll("[data-drawer-hold]")) != 1 {
+		t.Fatal("loan edit drawer opened as a deferred record drawer (missing [data-drawer-hold]); Space can hit Close and early keys are lost")
+	}
+}

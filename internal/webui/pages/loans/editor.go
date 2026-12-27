@@ -48,7 +48,7 @@ func (v *view) editor(ctx context.Context) h.Node {
 		Key: func(t *rx.Track) string {
 			if id := asked(t); id != "" {
 				if now, _ := loaded.Get(t); now.id == id {
-					return id
+					return editKey + " " + id
 				}
 			}
 			return ""
