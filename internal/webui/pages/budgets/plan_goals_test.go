@@ -43,3 +43,29 @@ func TestFullPlanNamesWhatGoalsAskFor(t *testing.T) {
 	s := open(t, app, api, "/budgets")
 	s.WaitFor("full plan with goals line", has(s, "All your income is planned", "Your goals ask for $76.93 more"))
 }
+
+// Report R7-S8-9: on a future month with money left to plan, "Decide what gets it"
+// opens that month's plan instead of /allocate.
+func TestFutureMonthLinkOpensMonthsPlanNotAllocate(t *testing.T) {
+	app, api := household(t)
+	s := open(t, app, api, "/budgets?month=2026-04")
+	s.WaitFor("future month decide link", has(s, "Decide what gets it"))
+	href, _ := s.Find("link", "Decide what gets it").Attr("href")
+	if href == "/allocate" || href != "/budgets?month=2026-04&open=plan" {
+		t.Errorf("Simple future month Decide what gets it href = %q, want /budgets?month=2026-04&open=plan", href)
+	}
+
+	if _, err := api.SetMethod(t.Context(), budgets.ZeroBased); err != nil {
+		t.Fatal(err)
+	}
+	s2 := open(t, app, api, "/budgets?month=2026-04")
+	s2.WaitFor("zero-based future month plan link", has(s2, "Plan April 2026"))
+	if href2, _ := s2.Find("link", "Plan April 2026").Attr("href"); href2 != "/budgets?month=2026-04&open=plan" {
+		t.Errorf("ZeroBased future month Plan April 2026 href = %q, want /budgets?month=2026-04&open=plan", href2)
+	}
+	for _, a := range s2.QueryAll("a") {
+		if h, _ := a.Attr("href"); h == "/allocate" {
+			t.Errorf("ZeroBased future month still links to /allocate")
+		}
+	}
+}

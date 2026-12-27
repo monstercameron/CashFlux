@@ -42,6 +42,9 @@ func (p *plan) answer(ctx context.Context, page budgets.Page) *design.Opening {
 // needs to know first.
 func (p *plan) nextSteps(page budgets.Page) []widgets.Action {
 	allocate := widgets.Action{ID: "allocate", Label: kit.Msg("web.budgets.plan.allocate"), Href: "/allocate"}
+	if page.Phase == budgets.Future {
+		allocate.Href = p.elsewhere("month", page.From.Format("2006-01"), openVerb, planID)
+	}
 	switch {
 	case page.Opening.Case == budgets.FlexUnset:
 		return []widgets.Action{{ID: "change", Label: kit.Msg("web.budgets.flex.set"), Href: panel{verb: openVerb, id: everydayID}.href()}}
@@ -50,7 +53,10 @@ func (p *plan) nextSteps(page budgets.Page) []widgets.Action {
 	case !spare(page):
 		return nil
 	case page.Method == budgets.ZeroBased:
-		plan := widgets.Action{ID: "plan", Label: kit.Msg("web.budgets.next.title", i18n.Str("month", design.Month(page.From))), Href: panel{verb: openVerb, id: planID}.href()}
+		plan := widgets.Action{ID: "plan", Label: kit.Msg("web.budgets.next.title", i18n.Str("month", design.Month(page.From))), Href: p.elsewhere("month", page.From.Format("2006-01"), openVerb, planID)}
+		if page.Phase == budgets.Future {
+			return []widgets.Action{plan}
+		}
 		return []widgets.Action{plan, allocate}
 	}
 	return []widgets.Action{allocate}
