@@ -232,10 +232,11 @@ func (d *disjointSet) union(a, b RecordKey) {
 	}
 }
 
-// forcedAccountAndTransfers computes structural protection:
-//   - An account that one device deleted and the other still used stays, with its transactions.
-//   - A transfer whose legs were modified on both sides (even without audit entries) stays whole.
-func forcedAccountAndTransfers(local, server side, pending []store.RecordChange, skipKeys map[RecordKey]bool, prefer MergePreference) map[RecordKey]MergePreference {
+// forcedAccounts computes structural account protection: an account that one device deleted and the
+// other still used stays, together with its transactions and any linked transfer legs. Transfers
+// and multi-record commands are coupled via buildConflictGraph so resolveComponentChoices can
+// honor unrecoverable-command locks (M2c) alongside preference.
+func forcedAccounts(local, server side, pending []store.RecordChange) map[RecordKey]MergePreference {
 	from := map[string]MergePreference{}
 	account := map[string]MergePreference{}
 	take := func(id string, whole MergePreference) {
@@ -273,15 +274,6 @@ func forcedAccountAndTransfers(local, server side, pending []store.RecordChange,
 					take(id, whole)
 				}
 			}
-		}
-	}
-	for _, c := range pending {
-		if c.Table != transactionTable || skipKeys[RecordKey{Table: c.Table, ID: c.ID}] {
-			continue
-		}
-		t, there := server.transactions[c.ID]
-		if there == (c.Before == nil) || there && !sameRecord(c.Before, t) {
-			take(c.ID, prefer)
 		}
 	}
 	out := make(map[RecordKey]MergePreference, len(account)+len(from))

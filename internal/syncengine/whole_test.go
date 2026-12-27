@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/integrity"
@@ -223,5 +224,62 @@ func TestExportAndImportTablesRoundTrip(t *testing.T) {
 	}
 	if got := amountsOf(ds); !reflect.DeepEqual(got, map[string]int64{"out": -10000, "in": 10000}) {
 		t.Fatalf("round-trip amounts = %v, want out=-10000 in=10000", got)
+	}
+}
+
+func TestMergeDoesNotPinCollidingTransactionAheadOfUnrecoverableLock(t *testing.T) {
+	t0 := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
+	baseTx := domain.Transaction{
+		ID: "tx1", AccountID: "checking", Date: t0, Amount: money.New(-2500, "USD"), Payee: "Market",
+	}
+	serverTx := baseTx
+	serverTx.Note = "pruned-on-server"
+	localTx := baseTx
+	localTx.Note = "recoverable-on-local"
+
+	serverEntry := auditlog.Entry{
+		ID: "e-srv-pruned", At: t0.AddDate(0, -4, 0), Actor: "user", Action: "updated", Command: "transactions.edit",
+		Changes: auditlog.Changes{{Table: "transactions", ID: "tx1", Before: "h0", After: "hs"}},
+		Dropped: true,
+	}
+	localEntry := auditlog.Entry{
+		ID: "e-loc-full", At: t0, Actor: "user", Action: "updated", Command: "transactions.edit",
+		Changes: auditlog.Changes{{Table: "transactions", ID: "tx1", Before: "h0", After: "hl",
+			Fields: []auditlog.FieldValues{{Key: "note", Before: json.RawMessage(`""`), After: json.RawMessage(`"recoverable-on-local"`)}}}},
+	}
+	baseDS := household(baseTx)
+	serverDS := household(serverTx)
+	serverDS.AuditEntries = []auditlog.Entry{serverEntry}
+	localDS := household(localTx)
+	localDS.AuditEntries = []auditlog.Entry{localEntry}
+
+	localRaw, err := store.Export(localDS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	serverRaw, err := store.Export(serverDS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending := changesBetween(t, baseDS, localDS)
+	entryRaw, err := json.Marshal(localEntry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending = append(pending, store.RecordChange{Table: auditLogTable, ID: localEntry.ID, After: entryRaw})
+
+	mergedRaw, summary, err := MergeDatasets(localRaw, serverRaw, pending, []RecordKey{{Table: transactionTable, ID: "tx1"}}, PreferLocal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mergedDS, err := store.Import(mergedRaw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(mergedDS.Transactions) != 1 || mergedDS.Transactions[0].Note != "pruned-on-server" {
+		t.Fatalf("merged tx = %+v, want note=%q so unrecoverable server edit is not dropped", mergedDS.Transactions, "pruned-on-server")
+	}
+	if len(summary.Dropped) != 1 || summary.Dropped[0].ID != localEntry.ID {
+		t.Fatalf("dropped = %+v, want [%s]", summary.Dropped, localEntry.ID)
 	}
 }

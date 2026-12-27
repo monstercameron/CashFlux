@@ -125,7 +125,7 @@ func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.Record
 	}
 
 	identicalPairs, localIdenticalOnlyKeys, serverIdenticalOnlyKeys := filterIdenticalCommands(&localInfo, &serverInfo, localTrans, serverTrans)
-	forced := forcedAccountAndTransfers(localSide, serverSide, localPending, localIdenticalOnlyKeys, prefer)
+	forced := forcedAccounts(localSide, serverSide, localPending)
 
 	// Commands another device's choice dropped while this device was offline still live in local's
 	// records; couple them so they either return whole or go whole.
