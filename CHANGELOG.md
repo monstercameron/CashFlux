@@ -88,6 +88,13 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Links from Files to Studio tiles, from Investments to a new account, from Help to Settings, and from debt alerts to Move money open the right place.
+- A link to a day opens the calendar on that day's month, and the assistant's budget links open the month they speak of.
+- Links that open a bill payment carry its due date, so going Back cannot pay the next one by mistake.
+- Transactions offers "Make it a transfer" only when there is another account to transfer to, and a missing account is marked on its own field.
+- Saving a month's plan counts each changed budget once.
+- Budgets shows how much of a budget was paid by transfer, on its bar and in its details.
+- Setup names bills that are due in the seven days after the period ends, as Home does.
 - Spanish names for a backup, for "Copias y archivos" and for "Combinar los dos" are the same everywhere, and open currency drawers change with the language.
 - Settling a sync conflict says "1 change" and "2 changes" correctly in English and Spanish.
 - A budget that starts in a later month says so with a proper date in Spanish, does not say "on tomorrow" on 31 December, and changes with the language.

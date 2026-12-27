@@ -4,6 +4,14 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: ease of use and links, second pass
+
+All serious findings of the morning are fixed in both areas. The new faults came from following a task to its end: a
+budget 5 dollars over with 1,100 dollars paid by transfer and no word about it, a transfer form with nothing to choose
+in a household with one account, and a payment link without a due date, which could pay the next bill after Back.
+Twelve fixes landed, each with a test. Left as choices about the product: where "$0 left in a typical future month"
+should lead, whether Transactions says that the app sorted payments by itself, and the scores on Allocate.
+
 ## 2026-12-27: languages, second pass
 
 No English was left on any of the 33 pages opened in Spanish, and all findings of the morning are fixed. The faults of
