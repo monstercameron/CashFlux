@@ -174,27 +174,28 @@ func (b *books) counterOf() (counted.Counter, error) {
 			if err != nil {
 				return counted.Counter{}, err
 			}
-			var linked []domain.Transaction
-			var seen map[string]bool
+			var need map[string]bool
 			for _, link := range links {
 				if link.Kind != domain.TxnLinkRefundPair {
 					continue
 				}
 				for _, id := range link.TxnIDs {
-					if seen[id] {
-						continue
+					if need == nil {
+						need = make(map[string]bool, 16)
 					}
-					if seen == nil {
-						seen = map[string]bool{}
-					}
-					seen[id] = true
-					t, ok, err := kernel.Get(b.r, kernel.Transactions, id)
-					if err != nil {
-						return counted.Counter{}, err
-					}
-					if ok {
+					need[id] = true
+				}
+			}
+			var linked []domain.Transaction
+			if len(need) > 0 {
+				linked = make([]domain.Transaction, 0, len(need))
+				if err := kernel.Each(b.r, kernel.Transactions, func(t domain.Transaction) error {
+					if need[t.ID] {
 						linked = append(linked, t)
 					}
+					return nil
+				}); err != nil {
+					return counted.Counter{}, err
 				}
 			}
 			return counted.New(linked, links, kernelread.Rates(settings)), nil
