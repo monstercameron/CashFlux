@@ -215,6 +215,68 @@ func TestProgressiveMountUsesMeasuredAverageRowHeight(t *testing.T) {
 	if h2, _ := g2Room[0].CSSVar("--row-room"); h2 != "243.0px" {
 		t.Errorf("g2 --row-room after step = %q, want 243.0px", h2)
 	}
+	if hn, _ := g2Room[0].CSSVar("--row-room-narrow"); hn != "243.0px" {
+		t.Errorf("g2 --row-room-narrow after measure = %q, want 243.0px", hn)
+	}
+}
+
+// TestProgressiveMountEstimatesNarrowAndBriefSpacerHeights verifies frame-1 spacers use
+// narrow-container phone estimates and 1-line brief desktop estimates before AfterFirstPaint
+// measurement runs, preventing 940-1431 px scrollHeight jumps (F-6 / R7-13-5).
+func TestProgressiveMountEstimatesNarrowAndBriefSpacerHeights(t *testing.T) {
+	t.Cleanup(design.SetRowMountPaceForTest(2, 2))
+	briefRows := testRows(4, "v1", func(string, string) {})
+	for i := range briefRows {
+		briefRows[i].Brief = true
+	}
+	cases := []struct {
+		name       string
+		opts       design.RowsOpts
+		wantWide   string
+		wantNarrow string
+	}{
+		{
+			name:       "normal",
+			opts:       design.RowsOpts{Label: kit.Lit("Tasks"), Rows: rx.Const(testRows(4, "v1", func(string, string) {}))},
+			wantWide:   "8.00rem",
+			wantNarrow: "13.50rem",
+		},
+		{
+			name:       "abreast",
+			opts:       design.RowsOpts{Label: kit.Lit("Transactions"), Abreast: true, Rows: rx.Const(testRows(4, "v1", func(string, string) {}))},
+			wantWide:   "5.50rem",
+			wantNarrow: "11.00rem",
+		},
+		{
+			name:       "brief",
+			opts:       design.RowsOpts{Label: kit.Lit("Activity"), Rows: rx.Const(briefRows)},
+			wantWide:   "5.50rem",
+			wantNarrow: "13.50rem",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+				return design.Rows(ctx, tc.opts)
+			})
+			room := s.QueryAll(`[data-row-room]`)
+			if len(room) != 1 {
+				t.Fatalf("got %d spacers, want 1", len(room))
+			}
+			if got, _ := room[0].CSSVar("--row-room"); got != tc.wantWide {
+				t.Errorf("--row-room = %q, want %q", got, tc.wantWide)
+			}
+			if got, _ := room[0].CSSVar("--row-room-narrow"); got != tc.wantNarrow {
+				t.Errorf("--row-room-narrow = %q, want %q", got, tc.wantNarrow)
+			}
+		})
+	}
+	rules := rulesOf(t, func(ctx context.Context) h.Node {
+		return design.Rows(ctx, design.RowsOpts{Label: kit.Lit("Tasks"), Rows: rx.Const(testRows(4, "v1", func(string, string) {}))})
+	})
+	if got := rules(`<div[^>]*data-row-room[^>]*>`, "@container (max-width: 36.99rem)"); !strings.Contains(got, "var(--row-room-narrow,var(--row-room))") {
+		t.Fatalf("narrow container rule for spacer missing: %q", got)
+	}
 }
 
 func TestProgressiveMountSkipsEmptyGroupListsMeasuresOnceAndExpandsOnFocus(t *testing.T) {

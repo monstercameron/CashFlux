@@ -23,7 +23,10 @@ import (
 const rowNearWindow = "200px 0px"
 
 var rowRoomStyle = ds.Lazy{Build: func() css.Sheet {
-	return css.Style(css.Decls("height: var(--row-room); pointer-events: none"))
+	return css.Style(
+		css.Decls("height: var(--row-room); pointer-events: none"),
+		css.Container("(max-width: 36.99rem)", css.Decls("height: var(--row-room-narrow, var(--row-room))")),
+	)
 }}
 
 // mountPace configures progressive row mounting for a list.
@@ -520,13 +523,28 @@ func (m *rowMount) pendingSpacer(o RowsOpts, pending rx.Getter[int]) h.Node {
 	return m.pendingSpacerWith(o, pending, rx.Const(true))
 }
 
+func (m *rowMount) isBrief(t *rx.Track) bool {
+	if m.limit.Groups == nil {
+		rows := m.rows(t)
+		return len(rows) > 0 && rows[0].Brief
+	}
+	for _, span := range m.plan.Get(t).list {
+		if len(span.rows) > 0 {
+			return span.rows[0].Brief
+		}
+	}
+	return false
+}
+
 func (m *rowMount) pendingSpacerWith(o RowsOpts, pending rx.Getter[int], shouldWatch rx.Getter[bool]) h.Node {
 	if m.pace.initial <= 0 {
 		return h.Fragment()
 	}
-	unit := 4.0
-	if o.Abreast || o.Plain {
-		unit = 2.75
+	narrowUnit := 6.75
+	if o.Plain {
+		narrowUnit = 2.75
+	} else if o.Abreast {
+		narrowUnit = 5.5
 	}
 	return h.If(func(t *rx.Track) bool { return pending(t) > 0 }, func(context.Context) h.Node {
 		watchNear := h.Group()
@@ -567,7 +585,18 @@ func (m *rowMount) pendingSpacerWith(o RowsOpts, pending rx.Getter[int], shouldW
 				if px := m.rowPx.Get(t); px > 0 {
 					return fmt.Sprintf("%.1fpx", n*px)
 				}
+				unit := 4.0
+				if o.Abreast || o.Plain || m.isBrief(t) {
+					unit = 2.75
+				}
 				return fmt.Sprintf("%.2frem", n*unit)
+			}),
+			css.BindProp("--row-room-narrow", func(t *rx.Track) string {
+				n := float64(max(0, pending(t)))
+				if px := m.rowPx.Get(t); px > 0 {
+					return fmt.Sprintf("%.1fpx", n*px)
+				}
+				return fmt.Sprintf("%.2frem", n*narrowUnit)
 			}))
 	})
 }
