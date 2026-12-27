@@ -474,6 +474,9 @@ Similar*Similar
 // can be asked about. CanCategorize is on the embedded Row. HasBill says that an existing bill
 // is linked to, booked, or matches this payment.
 CanSplit, CanTransfer, HasBillbool
+// NextBillDay is the suggested first due date strictly after Today when turning this payment
+// into a recurring bill, advancing by whole months with month-end clamping.
+NextBillDaytime.Time
 }
 type Draft struct {
 // ID comes from kernel.NewID when the form opens.

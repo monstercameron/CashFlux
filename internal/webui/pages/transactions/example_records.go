@@ -180,7 +180,7 @@ func (e *example) Refs(_ context.Context, ids []string) ([]transactions.Ref, err
 func (e *example) Transaction(_ context.Context, id string) (transactions.Details, error) {
 	r, err := e.find(id)
 	r = needing(r)
-	out := transactions.Details{Row: r, Today: e.today, CanEdit: true, Source: transactions.SourceImported, ImportID: "june", ImportName: "December.csv", ImportForm: transactions.FormTable, BankText: strings.ToUpper(r.Payee) + " 0412"}
+	out := transactions.Details{Row: r, Today: e.today, NextBillDay: e.today.AddDate(0, 1, 0), CanEdit: true, Source: transactions.SourceImported, ImportID: "june", ImportName: "December.csv", ImportForm: transactions.FormTable, BankText: strings.ToUpper(r.Payee) + " 0412"}
 	out.CanSplit, out.CanTransfer = payment(r), payment(r)
 	out.Twice, out.Unpaired = r.Mark == transactions.MarkTwice, r.Mark == transactions.MarkUnpaired
 	switch id {

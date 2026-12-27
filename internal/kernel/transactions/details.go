@@ -72,6 +72,7 @@ func (b *books) details(id string, canEdit bool) (Details, error) {
 	if out.Row, err = b.rowOf(t); err != nil {
 		return Details{}, err
 	}
+	out.NextBillDay = nextBillDay(out.Row.Day, b.today)
 	for _, id := range t.Owners() {
 		if _, ok := b.member[id]; ok {
 			out.MemberIDs = append(out.MemberIDs, id)
@@ -114,6 +115,22 @@ func (b *books) details(id string, canEdit bool) (Details, error) {
 		return Details{}, err
 	}
 	return out, nil
+}
+
+// nextBillDay advances a payment day by whole months (clamping to month end via
+// dateutil.AddMonthsClamped) until it is strictly after today, so turning a past charge
+// into a bill never starts with an already-late due date.
+func nextBillDay(day, today time.Time) time.Time {
+	today = dateutil.CalendarDayUTC(today)
+	if day.IsZero() {
+		return today.AddDate(0, 0, 1)
+	}
+	day = dateutil.CalendarDayUTC(day)
+	next := day
+	for months := 1; !next.After(today); months++ {
+		next = dateutil.AddMonthsClamped(day, months)
+	}
+	return next
 }
 
 // origin says which import a transaction came with and which rule gives it its category.

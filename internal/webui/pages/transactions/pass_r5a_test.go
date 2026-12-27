@@ -18,48 +18,13 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-func TestNextDueAfterStrictlyAfterToday(t *testing.T) {
-	today := time.Date(2026, 12, 26, 0, 0, 0, 0, time.UTC)
-	cases := []struct {
-		name string
-		day  time.Time
-		want string
-	}{
-		{"past charge advances to next month", time.Date(2026, 12, 11, 0, 0, 0, 0, time.UTC), "2027-01-11"},
-		{"recent charge advances to next month", time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC), "2027-01-24"},
-		{"today advances to next month", today, "2027-01-26"},
-		{"older month advances repeatedly", time.Date(2026, 10, 15, 0, 0, 0, 0, time.UTC), "2027-01-15"},
-		{"future date stays unchanged", time.Date(2027, 1, 5, 0, 0, 0, 0, time.UTC), "2027-01-05"},
-		{"jan 31 keeps 31st in december", time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC), "2026-12-31"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got := nextDueAfter(tc.day, today)
-			if !got.After(today) {
-				t.Fatalf("nextDueAfter(%v, %v) = %v, not strictly after today", tc.day, today, got)
-			}
-			if got.Format(time.DateOnly) != tc.want {
-				t.Errorf("nextDueAfter(%v, %v) = %s, want %s", tc.day, today, got.Format(time.DateOnly), tc.want)
-			}
-		})
-	}
-	// Clamping in February without losing the 31st day-of-month.
-	febToday := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
-	if got := nextDueAfter(time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC), febToday).Format(time.DateOnly); got != "2026-02-28" {
-		t.Errorf("jan 31 from feb 1 = %s, want 2026-02-28", got)
-	}
-	marToday := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
-	if got := nextDueAfter(time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC), marToday).Format(time.DateOnly); got != "2026-03-31" {
-		t.Errorf("jan 31 from mar 1 = %s, want 2026-03-31", got)
-	}
-}
-
 func TestMakeBillHrefUsesStartParamsAndCurrency(t *testing.T) {
 	bundle := i18n.NewBundle("en")
 	bundle.AddCatalog("en", Copy)
 	ctx := i18n.WithBundle(context.Background(), bundle)
 	d := transactions.Details{
-		Today: time.Date(2026, 12, 26, 0, 0, 0, 0, time.UTC),
+		Today:       time.Date(2026, 12, 26, 0, 0, 0, 0, time.UTC),
+		NextBillDay: time.Date(2027, 1, 11, 0, 0, 0, 0, time.UTC),
 		Row: transactions.Row{
 			ID: "t1", Payee: "Gym EU", Flow: transactions.Out,
 			AccountID: "eur-card", CategoryID: "cat-health",

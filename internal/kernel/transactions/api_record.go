@@ -54,6 +54,9 @@ type Details struct {
 	// can be asked about. CanCategorize is on the embedded Row. HasBill says that an existing bill
 	// is linked to, booked, or matches this payment.
 	CanSplit, CanTransfer, HasBill bool
+	// NextBillDay is the suggested first due date strictly after Today when turning this payment
+	// into a recurring bill, advancing by whole months with month-end clamping.
+	NextBillDay time.Time
 }
 
 // FileForm is a kind of file that transactions come from.

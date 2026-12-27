@@ -260,23 +260,6 @@ func hasBillLink(d transactions.Details) bool {
 	return false
 }
 
-// nextDueAfter advances a payment day by whole months (clamping to month end) until it is strictly
-// after today, so turning a past charge into a bill never creates a late bill.
-func nextDueAfter(day, today time.Time) time.Time {
-	today = time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, time.UTC)
-	if day.IsZero() {
-		return today.AddDate(0, 0, 1)
-	}
-	day = time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, time.UTC)
-	next := day
-	for months := 1; !next.After(today); months++ {
-		first := time.Date(day.Year(), day.Month()+time.Month(months), 1, 0, 0, 0, 0, time.UTC)
-		last := first.AddDate(0, 1, -1).Day()
-		next = first.AddDate(0, 0, min(day.Day(), last)-1)
-	}
-	return next
-}
-
 func makeBillHref(ctx context.Context, d transactions.Details) string {
 	abs := d.Amount.Abs()
 	way := "out"
@@ -288,9 +271,11 @@ func makeBillHref(ctx context.Context, d transactions.Details) string {
 		"startTitle":    {titleOf(ctx, d.Row)},
 		"startAmount":   {money.FormatMinor(abs.Amount, currency.Decimals(abs.Currency))},
 		"startCurrency": {abs.Currency},
-		"startDay":      {nextDueAfter(d.Day, d.Today).Format(time.DateOnly)},
 		"startWay":      {way},
 		"startPaidWith": {d.ID},
+	}
+	if !d.NextBillDay.IsZero() {
+		values.Set("startDay", d.NextBillDay.Format(time.DateOnly))
 	}
 	if d.AccountID != "" {
 		values.Set("startAccount", d.AccountID)
