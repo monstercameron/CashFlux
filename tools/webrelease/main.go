@@ -100,6 +100,7 @@ var shared = []string{
 	"/fonts/ledger/libre-franklin-latin.woff2",
 	"/fonts/ledger/libre-franklin-latin-ext.woff2",
 	"/fonts/ledger/libre-franklin-symbols.woff2",
+	"/favicon.ico",
 	"/favicon.svg",
 	"/apple-touch-icon.png",
 	"/icon-192.png",
@@ -114,6 +115,7 @@ var shared = []string{
 
 // links are the lines that only a release has: a preview has none of these files.
 const links = `<link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     `
