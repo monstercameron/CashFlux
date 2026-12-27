@@ -86,25 +86,27 @@ func StatementPeriod(acct domain.Account, now time.Time) Period {
 		return Period{Start: start, End: dateutil.AddMonths(start, 1)}
 	}
 	// Anchor a monthly window on `day`. The period containing `now` starts on `day` of the
-	// current month if now is on/after it, else `day` of the previous month.
+	// current month if now is on/after it, else `day` of the previous month. Compute the
+	// adjacent boundary from the original `day` so short months (e.g. Feb 28 for day 31)
+	// never shift the next boundary or skip early days of the following month (ADR 0002 #8).
 	anchor := clampedDay(now.Year(), now.Month(), day, loc)
 	if now.Before(anchor) {
-		prev := dateutil.AddMonths(anchor, -1)
+		prev := clampedDay(now.Year(), now.Month()-1, day, loc)
 		return Period{Start: prev, End: anchor}
 	}
-	return Period{Start: anchor, End: dateutil.AddMonths(anchor, 1)}
+	next := clampedDay(now.Year(), now.Month()+1, day, loc)
+	return Period{Start: anchor, End: next}
 }
 
 // clampedDay builds the date for `day` of the given month, clamping to the month's last day
-// (so a statement day of 31 lands on Feb 28/29). AddMonths on the first-of-month keeps the
-// window boundaries stable across short months.
+// (so a statement day of 31 lands on Feb 28/29).
 func clampedDay(year int, month time.Month, day int, loc *time.Location) time.Time {
 	first := time.Date(year, month, 1, 0, 0, 0, 0, loc)
 	lastDay := first.AddDate(0, 1, -1).Day()
 	if day > lastDay {
 		day = lastDay
 	}
-	return time.Date(year, month, day, 0, 0, 0, 0, loc)
+	return time.Date(first.Year(), first.Month(), day, 0, 0, 0, 0, loc)
 }
 
 type envelopePool struct {
