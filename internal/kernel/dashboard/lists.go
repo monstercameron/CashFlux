@@ -384,19 +384,16 @@ func yesLast(a, b bool) int {
 	return 1
 }
 
-// forecast adds up the cash that is free to use, now and after planned payments. Transactions that
-// are already entered for a later day count from that day.
+// forecast adds up the counting cash accounts in view (including overdrawn ones), now and after
+// planned payments. Transactions that are already entered for a later day count from that day.
 func (f *facts) forecast() (*Forecast, error) {
 	planned := accountview.PrepareProjectionInputs(f.recurring)
-	spend, err := f.toSpend()
-	if err != nil {
-		return nil, err
-	}
-	want := make(map[string]int, len(spend.Accounts))
-	for i, a := range spend.Accounts {
+	accounts := f.cashAccounts()
+	want := make(map[string]int, len(accounts))
+	for i, a := range accounts {
 		want[a.ID] = i
 	}
-	byAcct := make([][]domain.Transaction, len(spend.Accounts))
+	byAcct := make([][]domain.Transaction, len(accounts))
 	for _, t := range f.all {
 		if i, ok := want[t.AccountID]; ok {
 			byAcct[i] = append(byAcct[i], t)
@@ -407,7 +404,7 @@ func (f *facts) forecast() (*Forecast, error) {
 		if err != nil {
 			return kernel.Total{}, err
 		}
-		for i, account := range spend.Accounts {
+		for i, account := range accounts {
 			balance, err := ledger.BalanceThrough(account, byAcct[i], f.today.AddDate(0, 0, days))
 			if err != nil {
 				return kernel.Total{}, err
@@ -422,7 +419,7 @@ func (f *facts) forecast() (*Forecast, error) {
 		}
 		return sum.Total(), nil
 	}
-	out := &Forecast{Accounts: len(spend.Accounts)}
+	out := &Forecast{Accounts: len(accounts)}
 	for _, step := range []struct {
 		days  int
 		total *kernel.Total

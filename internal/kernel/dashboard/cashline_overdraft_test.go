@@ -10,8 +10,10 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
+	"github.com/monstercameron/CashFlux/internal/widgetcfg"
 )
 
 // Squad 1 Round 6 M2: cashBefore must include overdrawn cash accounts so the historical
@@ -274,4 +276,63 @@ func TestCashLineMatchesLeanVectors(t *testing.T) {
 			t.Fatalf("case %d: Low=%d < 0 but Tight=%v, want RunsOut", i, tc.wantLow, page.Cash.Tight)
 		}
 	}
+}
+
+// TestForecastTileIncludesOverdrawnCashAccounts verifies that the Home Forecast tile
+// includes overdrawn counting cash accounts and their recurring paychecks/bills,
+// matching CashLine.Start rather than silently dropping overdrawn accounts.
+func TestForecastTileIncludesOverdrawnCashAccounts(t *testing.T) {
+	t.Run("mixed overdrawn and positive cash accounts", func(t *testing.T) {
+		f, api := fresh(t)
+		chk := account("checking", "USD", -500_00)
+		chk.BalanceAsOf = on(3, 1)
+		sav := account("savings", "USD", 1000_00)
+		sav.Type = domain.TypeSavings
+		sav.BalanceAsOf = on(3, 1)
+		kerneltest.Seed(t, f, kernel.Accounts, chk, sav)
+		kerneltest.Seed(t, f, kernel.Recurring,
+			domain.Recurring{ID: "pay", Label: "Paycheck", Amount: usd(3000_00), Cadence: domain.CadenceMonthly, NextDue: on(3, 25), AccountID: "checking"},
+			domain.Recurring{ID: "rent", Label: "Rent", Amount: usd(-1200_00), Cadence: domain.CadenceMonthly, NextDue: on(4, 1), AccountID: "checking"},
+		)
+		page, err := api.Page(t.Context(), dashboard.View{Tiles: map[string]widgetcfg.Config{dashboard.TileForecast: {}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if page.Tiles.Forecast == nil {
+			t.Fatal("expected Forecast tile")
+		}
+		fc := page.Tiles.Forecast
+		if fc.Accounts != 2 {
+			t.Fatalf("Forecast.Accounts = %d, want 2", fc.Accounts)
+		}
+		if fc.Today.Amount != page.Cash.Start.Amount || fc.Today.Amount != usd(500_00) {
+			t.Fatalf("Forecast.Today = %v, Cash.Start = %v, want $500.00", fc.Today.Amount, page.Cash.Start.Amount)
+		}
+		// 30 days from Mar 18 -> Apr 17 includes +$3,000 (Mar 25) and -$1,200 (Apr 1): $500 + $1,800 = $2,300.
+		if fc.In30.Amount != usd(2300_00) {
+			t.Fatalf("Forecast.In30 = %v, want $2,300.00", fc.In30.Amount)
+		}
+	})
+
+	t.Run("all cash accounts overdrawn", func(t *testing.T) {
+		f, api := fresh(t)
+		chk := account("checking", "USD", -500_00)
+		chk.BalanceAsOf = on(3, 1)
+		kerneltest.Seed(t, f, kernel.Accounts, chk)
+		bill := repeating("electric", 100_00, on(3, 20))
+		bill.AccountID = "checking"
+		kerneltest.Seed(t, f, kernel.Recurring, bill)
+
+		page, err := api.Page(t.Context(), dashboard.View{Tiles: map[string]widgetcfg.Config{dashboard.TileForecast: {}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		fc := page.Tiles.Forecast
+		if fc == nil || fc.Accounts != 1 || fc.Today.Amount != usd(-500_00) {
+			t.Fatalf("Forecast = %+v, want Accounts=1 Today=-$500.00", fc)
+		}
+		if fc.In30.Amount != usd(-600_00) {
+			t.Fatalf("Forecast.In30 = %v, want -$600.00", fc.In30.Amount)
+		}
+	})
 }
