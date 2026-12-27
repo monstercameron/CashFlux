@@ -269,7 +269,7 @@ func (p picture) figuresOf(v budgeting.ViewBudget) Line {
 	b, st := v.Budget, v.Status
 	line := Line{
 		ID: b.ID, Name: b.Name, OwnerID: b.OwnerID, CategoryIDs: b.TrackedCategoryIDs(), Tags: b.TrackedTags,
-		Period: Period(b.Period), From: v.Start, To: lastDay(v.End), Saving: b.IsSaving(), Method: Method(p.methodOf(b)),
+		Period: Period(b.Period), From: v.Start, To: lastDay(v.End), Saving: b.IsSaving(), TrackingOnly: b.TrackingOnly, Method: Method(p.methodOf(b)),
 		OnlyOwner: b.Scope == domain.ScopeIndividual,
 		State:     Unavailable, JustStarted: v.Early, Covered: v.Covered, CarryStartAssumed: v.Rollover.StartAssumed,
 	}

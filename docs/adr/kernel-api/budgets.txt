@@ -478,6 +478,8 @@ Stampkernel.Stamp
 CategoryIDs[]string
 Tags[]string
 Savingbool
+// TrackingOnly reports that the budget tracks spending without a limit.
+TrackingOnlybool
 MethodMethod
 // From and To are the first and the last day of the budget's own period, which may be shorter
 // or longer than the view.

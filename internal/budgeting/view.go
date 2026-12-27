@@ -222,7 +222,7 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 	v.Status.Budget = b
 	commitBudget := b
 	commitBudget.CategoryIDs = ScopeOf(b, v.Covers).CategoryIDs
-	if !b.IsSaving() {
+	if !b.IsSaving() && !b.TrackingOnly {
 		ended := !p.Now.IsZero() && !p.Now.Before(end)
 		if ended {
 			// An ended period has no bills still to come, only what was already paid by transfer.
@@ -268,7 +268,7 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 	}
 	postedRecurring := money.Zero(st.Spent.Currency)
 	var matchErr error
-	if !b.IsSaving() {
+	if !b.IsSaving() && !b.TrackingOnly {
 		postedRecurring, matchErr = PostedRecurring(commitBudget, in.Recurring, periodTxns, start, end, st.Spent.Currency, in.Rates)
 		if matchErr != nil {
 			v.issue("match posted recurring spending", matchErr)
@@ -279,11 +279,13 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 		scheduledRecurring = money.Zero(st.Spent.Currency)
 	}
 	var pacePrepErr error
-	if !b.IsSaving() && v.CommitmentError == nil && v.Committed.PaidByTransfer.IsPositive() {
+	if !b.IsSaving() && !b.TrackingOnly && v.CommitmentError == nil && v.Committed.PaidByTransfer.IsPositive() {
 		scheduledRecurring, pacePrepErr = scheduledRecurring.Add(v.Committed.PaidByTransfer)
 	}
 	var pace Pace
 	switch {
+	case b.TrackingOnly:
+		// Tracking-only budgets have no cap, so they have no pace projection or overage.
 	case matchErr != nil:
 		pace = Pace{Error: matchErr}
 	case v.CommitmentError != nil:
@@ -297,7 +299,7 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 	if pace.Error != nil {
 		v.issue("project budget pace", pace.Error)
 	}
-	if !b.IsSaving() && !pace.PeriodEnded && !pace.OnTrack && pace.Elapsed > 0 && pace.Elapsed < 1 && st.State != StateOver {
+	if !b.IsSaving() && !b.TrackingOnly && !pace.PeriodEnded && !pace.OnTrack && pace.Elapsed > 0 && pace.Elapsed < 1 && st.State != StateOver {
 		v.PaceOver = pace.OverBy
 	}
 	remainingForDaily := st.Remaining.Amount

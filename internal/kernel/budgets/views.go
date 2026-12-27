@@ -144,7 +144,9 @@ type Line struct {
 	CategoryIDs []string
 	Tags        []string
 	Saving      bool
-	Method      Method
+	// TrackingOnly reports that the budget tracks spending without a limit.
+	TrackingOnly bool
+	Method       Method
 	// From and To are the first and the last day of the budget's own period, which may be shorter
 	// or longer than the view.
 	Period   Period

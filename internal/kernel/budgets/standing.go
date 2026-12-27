@@ -105,6 +105,8 @@ func (p picture) stand(line *Line) {
 		line.Standing = Planned
 	case ended:
 		line.Standing = Ended
+	case line.TrackingOnly:
+		line.Standing = Fine
 	case line.Free.IsNegative() && billsDue:
 		line.Standing, line.By = ShortForBills, line.Free.Abs()
 	case line.ProjectedOver.IsPositive():

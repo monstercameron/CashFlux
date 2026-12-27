@@ -247,7 +247,7 @@ func (p picture) openCurrent(r kernel.Reader, page *Page, unknown []string) erro
 	}
 	for _, line := range page.Budgets {
 		switch {
-		case line.Saving || line.Standing == Unknown:
+		case line.Saving || line.TrackingOnly || line.Standing == Unknown:
 		case line.Standing == OverLimit:
 			if len(over) == 0 {
 				worst = line

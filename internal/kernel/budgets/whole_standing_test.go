@@ -257,3 +257,32 @@ func TestWholeStandingAndBy(t *testing.T) {
 		})
 	}
 }
+
+// Report R7-squad-2-7: A budget that only tracks has no limit, so it must have
+// no pace overage, no concern, and standing "fine".
+func TestTrackingOnlyBudgetHasNoPaceOrAlert(t *testing.T) {
+	watch := limit("gym", 10000)
+	watch.Name = "Watch gym"
+	watch.TrackingOnly = true
+	f, api := small(t, watch)
+	kerneltest.Seed(t, f, kernel.Transactions, spend("g1", "gym", date(time.March, 10), 5000))
+	p := page(t, api, monthView(time.March, ""))
+	if len(p.Budgets) != 1 {
+		t.Fatalf("got %d budgets, want 1", len(p.Budgets))
+	}
+	line := p.Budgets[0]
+	if line.Standing != budgets.Fine {
+		t.Errorf("Watch gym standing = %q, want %q", line.Standing, budgets.Fine)
+	}
+	if !line.ProjectedOver.IsZero() {
+		t.Errorf("Watch gym ProjectedOver = %v, want $0", line.ProjectedOver)
+	}
+	if line.Group() == budgets.NeedsLook {
+		t.Errorf("Watch gym Group = %q, must not need a look", line.Group())
+	}
+	for _, c := range p.Concerns {
+		if c.BudgetID == "gym" {
+			t.Errorf("Watch gym produced concern %+v, want none", c)
+		}
+	}
+}
