@@ -51,6 +51,47 @@ func TestABillKeepsThePaymentItWasMadeFrom(t *testing.T) {
 	}
 }
 
+// The payment belongs to the closest due date of the rhythm. It used to be the latest one within four days,
+// counted back without the day of the month: a weekly bill lost its next payment, and one of the 31st got
+// its payment on a 28th that is no due date of it.
+func TestANewBillGivesItsPaymentToTheClosestDueDate(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		cadence domain.RecurringCadence
+		paid    time.Time
+		next    time.Time
+		want    string
+	}{
+		{"weekly, paid four days before the next one", domain.CadenceWeekly, day(3, 16), day(3, 20), "gym|2026-03-13"},
+		{"weekly, paid a day early", domain.CadenceWeekly, day(3, 19), day(3, 20), "gym|2026-03-20"},
+		{"daily", domain.CadenceDaily, day(3, 18), day(3, 19), "gym|2026-03-18"},
+		{"the 31st, after a short month", domain.CadenceMonthly, day(1, 31), day(3, 31), "gym|2026-01-31"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f, api := setup(t)
+			arrive(t, f, "paid", tt.paid, "IRONWORKS", -3000)
+			if _, err := api.Add(t.Context(), Draft{ID: "gym", Name: "Gym", Amount: usd(-3000), Cadence: tt.cadence,
+				NextDue: tt.next, AccountID: "chk", PaidWith: "paid"}); err != nil {
+				t.Fatal(err)
+			}
+			if got := links(t, f); len(got) != 1 || got[tt.want] != "paid" {
+				t.Errorf("links = %v, want %q", got, tt.want)
+			}
+			page, err := api.Page(t.Context(), View{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := tt.next
+			if tt.want == "gym|"+tt.next.Format("2006-01-02") {
+				want = want.AddDate(0, 0, 7)
+			}
+			if got := page.Items[0].NextDue; !got.Equal(want) {
+				t.Errorf("the page says the next one is due on %v, want %v", got, want)
+			}
+		})
+	}
+}
+
 // A payment that is gone or taken does not stand in the way of the bill.
 func TestABillIsAddedWithoutAPaymentItCannotHave(t *testing.T) {
 	f, api := setup(t, bill("old", day(3, 15)))

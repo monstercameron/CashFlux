@@ -135,22 +135,7 @@ func madeFrom(tx *kernel.Tx, item domain.Recurring, transactionID string) error 
 			return nil
 		}
 	}
-	return kernel.Put(tx, kernel.TxnLinks, matched(item.ID, paidDate(item, payment.Date), transactionID, tx.Now()))
-}
-
-// paidDate returns the due date that a payment on a day was for: the one of the item's rhythm within
-// reach of matching, or else the day itself.
-func paidDate(item domain.Recurring, paid time.Time) time.Time {
-	paid = dateutil.CalendarDayUTC(paid)
-	reach := paid.AddDate(0, 0, billmatch.DateWindowDays)
-	due := item.NextDue
-	for due.After(reach) {
-		due = item.Cadence.Prev(due)
-	}
-	if due.Before(paid.AddDate(0, 0, -billmatch.DateWindowDays)) {
-		return paid
-	}
-	return due
+	return kernel.Put(tx, kernel.TxnLinks, matched(item.ID, nearestDue(item, dateutil.CalendarDayUTC(payment.Date)), transactionID, tx.Now()))
 }
 
 // openDates returns the due dates of bills around today that the app has not booked.
