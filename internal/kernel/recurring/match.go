@@ -77,9 +77,10 @@ func match(tx *kernel.Tx) error {
 	if err != nil {
 		return err
 	}
+	from, to := reach(open)
 	var payments []billmatch.Txn
 	for _, t := range transactions {
-		if canPay(t) {
+		if canPay(t) && !t.Date.Before(from) && !t.Date.After(to) {
 			payments = append(payments, billmatch.Txn{ID: t.ID, Date: t.Date, Payee: names.Resolve(cmp.Or(t.Payee, t.Desc)),
 				CategoryID: t.CategoryID, AmountMinor: t.Amount.Amount, Currency: t.Amount.Currency})
 		}
@@ -90,6 +91,25 @@ func match(tx *kernel.Tx) error {
 		}
 	}
 	return nil
+}
+
+// reach returns the earliest and latest instants on which a payment can fall within
+// billmatch.DateWindowDays of any open occurrence, with margin for time-of-day and timezones.
+func reach(open []billmatch.Occurrence) (from, to time.Time) {
+	for _, o := range open {
+		for _, day := range []time.Time{o.DueDate, o.Day} {
+			if day.IsZero() {
+				continue
+			}
+			if early := day.AddDate(0, 0, -billmatch.DateWindowDays-1); from.IsZero() || early.Before(from) {
+				from = early
+			}
+			if late := day.AddDate(0, 0, billmatch.DateWindowDays+2); late.After(to) {
+				to = late
+			}
+		}
+	}
+	return from, to
 }
 
 // matched is the record that a transaction pays a due date. Its id follows from the due date, so
