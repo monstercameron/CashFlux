@@ -122,10 +122,12 @@ func paying(goal domain.Goal, debt domain.Account, owed money.Money, transaction
 
 	// The payments after the day it began, the latest first, take what is owed back to that day.
 	var paid []domain.Transaction
-	for _, t := range transactions {
-		day := dateutil.CalendarDayUTC(t.Date)
-		if t.AccountID == debt.ID && !day.After(today) && (!known || day.After(first)) {
-			paid = append(paid, t)
+	for i := range transactions {
+		if transactions[i].AccountID != debt.ID {
+			continue
+		}
+		if day := dateutil.CalendarDayUTC(transactions[i].Date); !day.After(today) && (!known || day.After(first)) {
+			paid = append(paid, transactions[i])
 		}
 	}
 	slices.SortStableFunc(paid, func(a, b domain.Transaction) int { return b.Date.Compare(a.Date) })
