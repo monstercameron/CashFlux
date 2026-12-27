@@ -43,6 +43,7 @@ const whoseUnit = 600
 //
 // CASHFLUX_WHOSE_SEED runs one seed. CASHFLUX_WHOSE_SEEDS says how many to run, and CASHFLUX_WHOSE_FIRST from which on.
 func TestRandomHouseholdsShowWhoseEverythingIs(t *testing.T) {
+	t.Parallel()
 	number := func(name string, otherwise int) int {
 		if n, err := strconv.Atoi(os.Getenv(name)); err == nil {
 			return n

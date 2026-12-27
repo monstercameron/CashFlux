@@ -36,6 +36,7 @@ import (
 // figure across Home, Reports, Transactions, Categories, Accounts, Net Worth, Budgets,
 // and Studio — both for the whole household and for each member.
 func TestRandomHouseholds_PagesAndStudioFiguresAgree(t *testing.T) {
+	t.Parallel()
 	seeds := []uint64{20261227, 42, 1337, 99991, 777777, 314159}
 	for _, seed := range seeds {
 		t.Run(fmt.Sprintf("seed_%d", seed), func(t *testing.T) {

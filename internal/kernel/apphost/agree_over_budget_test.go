@@ -399,6 +399,7 @@ func TestEveryPageJudgesABudgetAlike(t *testing.T) {
 // March and in the last days of December, when most budgets have been used, and takes the two car payments
 // of the month away and brings them back.
 func TestEveryPageJudgesTheBudgetsOfTheSampleAlike(t *testing.T) {
+	t.Parallel()
 	for _, now := range []time.Time{kerneltest.Now, time.Date(2026, time.December, 27, 12, 0, 0, 0, time.UTC)} {
 		t.Run(now.Format(time.DateOnly), func(t *testing.T) {
 			db := answered(store.NewMemory())(t)

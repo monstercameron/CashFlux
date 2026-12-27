@@ -454,6 +454,7 @@ func TestALoanBillPaidWithAnotherAmountLowersTheLoan(t *testing.T) {
 // preview and the command of the accounts page: both have to say what the model says, down to each
 // booked entry of interest and escrow.
 func TestLoanPaymentsMatchTheProvedModel(t *testing.T) {
+	t.Parallel()
 	start := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
 	for i, line := range leanvectors.Lines(t, "loan-pages-transfer.tsv") {
 		var f []int64

@@ -12,6 +12,7 @@ import (
 
 // Setup takes the proposals away with the example, and does not load the example beside a conversation.
 func TestSetupLeavesNoProposal(t *testing.T) {
+	t.Parallel()
 	calls := []aidesk.Call{toolCall("add_task", `{"title":"Call the bank"}`)}
 	t.Run("start with your own", func(t *testing.T) {
 		app, h := assistedHost(t, false, &aiService{state: assistant.Ready, calls: calls})

@@ -49,6 +49,7 @@ func rateAt(said []saidRate, day time.Time) int64 {
 // a day before, between or after the payments. After each change every booked month has to be what a plain list
 // of rates gives, and the preview has to be what was saved, also after Undo, Redo and a reload.
 func TestLoanRateSequencesRandom(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	for seed := range uint64(40) {
 		rng := rand.New(rand.NewPCG(4242, seed))
@@ -217,6 +218,7 @@ func (m *slowBudget) month(at int) (carried, limit, left int64) {
 // plans, percentages or other weeks, for this month or for good, in months that are over as well. After each one
 // every month has to be what a plain calculation gives, also after Undo, Redo and a reload.
 func TestBudgetCommandSequencesRandom(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	for seed := range uint64(80) {
 		rng := rand.New(rand.NewPCG(777, seed))
@@ -342,6 +344,7 @@ func TestBudgetCommandSequencesRandom(t *testing.T) {
 // TestBudgetsBeginOnPeriodsRandom changes periods, weeks and paydays at random. A budget has to begin on the first
 // day of one of its periods all the time: loading a household moves any other first day, and with it the limits.
 func TestBudgetsBeginOnPeriodsRandom(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	periods := []budgets.Period{budgets.Weekly, budgets.EveryTwoWeeks, budgets.TwiceAMonth, budgets.Monthly, budgets.Quarterly, budgets.Yearly}
 	for seed := range uint64(40) {

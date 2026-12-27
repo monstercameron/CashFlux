@@ -181,6 +181,7 @@ func BenchmarkNotificationCheck3300AfterEdit(b *testing.B) {
 // optimizations produce identical alerts and pages to a cold uncached kernel across random
 // households and external edits.
 func TestRandomHouseholdCheckMatchesFreshKernel(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for seed := range uint64(15) {
 		rng := rand.New(rand.NewPCG(seed+1, 746))

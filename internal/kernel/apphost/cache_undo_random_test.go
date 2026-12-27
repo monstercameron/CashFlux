@@ -361,6 +361,7 @@ func compareAllCachedQueries(t *testing.T, ctx context.Context, host *Host, app 
 //   - every Undo restores every non-history table byte-for-byte,
 //   - cross-page NetWorth / SafeToSpend parity and integrity.Run hold throughout.
 func TestCachedVsFreshAndUndoRandom(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	rng := rand.New(rand.NewPCG(20261227, 777001))
 

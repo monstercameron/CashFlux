@@ -70,6 +70,7 @@ func (a *anyone) not(says bool, what string, about any) {
 // days ago or in the month before (#729). Every balance can be worked out for earlier days too, and every
 // sum of no payments is nothing, but no page may show or compare with either.
 func TestNoPageSaysAnythingAboutDaysBeforeTheRecords(t *testing.T) {
+	t.Parallel()
 	seen := map[string]int{}
 	today := dateutil.CalendarDayUTC(kerneltest.Now)
 	month := dateutil.MonthStart(today)

@@ -18,6 +18,7 @@ import (
 // Home's Goals tile and the Goals page must show the same amount and percentage for every money
 // goal, including money set aside in accounts (#867).
 func TestHomeAndGoalsAgreeOnSetAsideMoney(t *testing.T) {
+	t.Parallel()
 	allGoalsTile := dashboard.View{
 		Tiles: map[string]widgetcfg.Config{
 			dashboard.TileGoals: dashboard.Options{Rows: 20}.Settings(),

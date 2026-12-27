@@ -216,6 +216,7 @@ func TestConcurrentBudgetCoversConserveTotal(t *testing.T) {
 // Tests a permanent move (ForGood: true) and a one-time cover (ForGood: false) that collide in
 // one budget, in all budgets, and in none, with all resolution choices, Undo, and a third sync.
 func TestBudgetMoveAndCoverCollisionMatrix(t *testing.T) {
+	t.Parallel()
 	t.Run("collide in one budget", func(t *testing.T) {
 		raw := budgetHousehold(t, "a", "b", "c")
 		here, there := newDevice(t, raw), newDevice(t, raw)

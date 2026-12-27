@@ -348,6 +348,7 @@ func TestLoansRateHistoryPreviewAndUndoRandom(t *testing.T) {
 // (exact depletion threshold to the minor unit) and 50 random Planning.Retirement kernel API
 // trials across USD/JPY/KWD.
 func TestRetirementNeededAndPlanningRandom(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	rng := rand.New(rand.NewPCG(20261227, 4004))
 

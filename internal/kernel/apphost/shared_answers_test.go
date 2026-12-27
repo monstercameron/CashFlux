@@ -20,6 +20,7 @@ import (
 // nothing chosen, or with the id of a record, twice. A list, a map or a pointer that is the same one in both answers
 // is kept by the kernel: a page that changes its answer would change what every other page reads.
 func TestAnswersShareNoDataWithTheKernel(t *testing.T) {
+	t.Parallel()
 	app, host := newHost(t, Options{})
 	now := time.Now()
 	app.SetClock(func() time.Time { return now })

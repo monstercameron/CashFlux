@@ -125,6 +125,7 @@ func (q questioned) says(what, question string, want kernel.Total) {
 // household is as it was: a question changes nothing, whatever it is, and one in a conversation keeps only
 // the conversation (#394).
 func TestTheAssistantSaysWhatThePagesSay(t *testing.T) {
+	t.Parallel()
 	seen := map[string]int{}
 	for seed := range uint64(40) {
 		a := &anyone{t: t, state: seed + 101, seen: seen, about: fmt.Sprintf("seed %d", seed), Fixture: kerneltest.New(t, func(c *kernel.Config) {

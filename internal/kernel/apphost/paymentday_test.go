@@ -251,6 +251,7 @@ func TestTheFreeMoneyOfTheExample(t *testing.T) {
 // Every page says the same about the payment days of the sample's debts, on whichever day of the month
 // they are due.
 func TestThePaymentDaysOfTheSample(t *testing.T) {
+	t.Parallel()
 	app, host := emptyHost(t)
 	if _, err := host.Setup.LoadSample(t.Context()); err != nil {
 		t.Fatal(err)
@@ -338,6 +339,7 @@ func TestTheBillComesBackWithoutItsPayment(t *testing.T) {
 // the statement, a purchase or a refund for the same amount, bills marked as paid or skipped, items that
 // stand for a debt and post themselves or not, and debts that are alike.
 func TestThePaymentDaysOfRandomHouseholds(t *testing.T) {
+	t.Parallel()
 	done, open, late, waiting := 0, 0, 0, 0
 	for seed := range uint64(60) {
 		app, host := emptyHost(t)
@@ -358,6 +360,7 @@ func TestThePaymentDaysOfRandomHouseholds(t *testing.T) {
 // And for households whose bills say which loan they pay: with more than it asks for, and a name that says
 // nothing. Without the link such a bill would be listed next to the payment of its loan.
 func TestThePaymentDaysOfRandomLinkedBills(t *testing.T) {
+	t.Parallel()
 	linked, done, open := 0, 0, 0
 	for seed := range uint64(60) {
 		app, host := emptyHost(t)

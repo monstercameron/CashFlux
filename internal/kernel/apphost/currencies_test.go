@@ -144,6 +144,7 @@ func openThreeCurrencies(t *testing.T, now func() time.Time, onlyMoved bool) *Ho
 // household with everything in three currencies, one of them without an exchange rate. What cannot be added up is
 // left out and named. No page may refuse to open because of it.
 func TestEveryPageOpensWithThreeCurrencies(t *testing.T) {
+	t.Parallel()
 	for name, onlyMoved := range map[string]bool{"everything": false, "francs are only moved": true} {
 		t.Run(name, func(t *testing.T) { everyPageOpens(t, onlyMoved) })
 	}

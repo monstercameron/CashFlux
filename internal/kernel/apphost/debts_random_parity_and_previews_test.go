@@ -30,6 +30,7 @@ import (
 )
 
 func TestRandomHouseholdsDebtParityAcrossDueWindowAndCommandPreviews(t *testing.T) {
+	t.Parallel()
 	seeds := []uint64{20261227, 42, 1337, 9001, 77777, 314159}
 	for _, seed := range seeds {
 		t.Run(fmt.Sprintf("seed_%d", seed), func(t *testing.T) {

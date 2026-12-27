@@ -41,6 +41,7 @@ import (
 // an account. It compares every tile, need, alert, win, health factor, and planning view against
 // its source page today and again after days pass with no change saved.
 func TestRandomHouseholdsCrossPageParityTodayAndLater(t *testing.T) {
+	t.Parallel()
 	const baseSeed uint64 = 2026122704
 	t.Logf("random parity baseSeed=%d", baseSeed)
 

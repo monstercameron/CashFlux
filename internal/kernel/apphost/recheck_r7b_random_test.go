@@ -94,6 +94,7 @@ func mustRate(n, d int64) money.Rate {
 // Accounts.PreviewEdit == Accounts.Edit (including balance confirmation, past balance day,
 // repeated balance, Undo, Redo, and JSON reload).
 func TestLoansRateStartAndPreviewEditRandom(t *testing.T) {
+	t.Parallel()
 	rng := rand.New(rand.NewPCG(20261227, 8101))
 	ctx := t.Context()
 	currencies := []string{"USD", "JPY", "KWD"}
@@ -428,6 +429,7 @@ func TestTimezoneCachesAndAccountsPageBaseRandom(t *testing.T) {
 // in Why over & Home (7a42087c3, 394963aad), SpreadSavings FX floor conservation (5aa9c4dda), and
 // mid-period EffectiveFrom across cadences, currencies, leap days, and readers (019d3bc28).
 func TestBudgetsCarryCapSpreadAndMidPeriodRandom(t *testing.T) {
+	t.Parallel()
 	rng := rand.New(rand.NewPCG(20261227, 8103))
 	ctx := t.Context()
 
@@ -879,6 +881,7 @@ func TestBudgetsCarryCapSpreadAndMidPeriodRandom(t *testing.T) {
 // and days, split MoneyBack, cross-month linked refund pairs, transfers, excluded rows, and future
 // rows, comparing 8 live kernel surfaces against a slow independent oracle plus Undo/Redo/Reload/CSV.
 func TestMoneyBackCrossSurfaceAndUndoRandom(t *testing.T) {
+	t.Parallel()
 	rng := rand.New(rand.NewPCG(20261227, 8104))
 	ctx := t.Context()
 
@@ -1212,6 +1215,7 @@ func TestMoneyBackCrossSurfaceAndUndoRandom(t *testing.T) {
 // all-overdrawn cash accounts on Allocation & Home Forecast (98ca84e9c, 8b72efcf8), comingAfter with
 // missing rate (99025f1eb), Reports.EditTax MaxMinor guard (8cffa425c), and NextBillDay (59d80dd9c).
 func TestTypedQuotesGoalsBulkCreditAndDashboardRandom(t *testing.T) {
+	t.Parallel()
 	rng := rand.New(rand.NewPCG(20261227, 8105))
 	ctx := t.Context()
 

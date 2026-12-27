@@ -72,6 +72,7 @@ func tables(t *testing.T, app *appstate.App) map[string]map[string]map[string]an
 // when a task was done, that somebody has looked at a category, the import itself, and the events with
 // the payments that belong to them.
 func TestTheHistoryOfTheSampleLeavesItAsItWas(t *testing.T) {
+	t.Parallel()
 	stays := map[string][]string{
 		"tasks": {"doneAt"}, "transactions": {"reviewed"}, "goals": {"lastReviewedAt"}, "recurring": {"pastAmounts"},
 	}
@@ -149,6 +150,7 @@ func onlyTheImport(row map[string]any) bool {
 // wedding. The sums are added up here from the plain sample, payment by payment, and are the same on
 // every day: only what belongs to an event is in it, and not what was paid on the same days.
 func TestTheHistoryOfTheSampleGivesTheEventsTheirPayments(t *testing.T) {
+	t.Parallel()
 	for _, day := range sampleDays {
 		t.Run(day, func(t *testing.T) {
 			now, err := time.Parse(time.DateTime, day+" 14:30:00")
@@ -209,6 +211,7 @@ func TestTheHistoryOfTheSampleGivesTheEventsTheirPayments(t *testing.T) {
 // The history is worth looking at: many days have something, both adults appear, everything can be taken
 // back or says why not, and one change is already undone.
 func TestTheHistoryOfTheSampleCanBeRead(t *testing.T) {
+	t.Parallel()
 	app, err := appstate.New(io.Discard, true)
 	if err != nil {
 		t.Fatal(err)
@@ -261,6 +264,7 @@ func TestTheHistoryOfTheSampleCanBeRead(t *testing.T) {
 // A household that lacks a record of the sample is not the sample. The history stops there and says
 // which step missed it, instead of telling half of a story.
 func TestTheHistoryOfTheSampleNeedsItsRecords(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 12, 22, 14, 30, 0, 0, time.UTC)
 	for _, missing := range []struct {
 		id, step string

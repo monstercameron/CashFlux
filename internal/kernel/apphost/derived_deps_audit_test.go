@@ -19,6 +19,7 @@ import (
 // internal/kernel calls kernel.Cached without a *_test.go that calls kernel.CheckCachedDeps
 // and names every kept answer the package caches.
 func TestEveryCachedCallerHasDepsCheck(t *testing.T) {
+	t.Parallel()
 	const kernelImport = "github.com/monstercameron/CashFlux/internal/kernel"
 	root := filepath.Clean(filepath.Join("..", ".."))
 	kernelDir := filepath.Clean(filepath.Join(".."))
