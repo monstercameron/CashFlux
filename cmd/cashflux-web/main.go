@@ -27,6 +27,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/cryptobox/webbox"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/device"
+	"github.com/monstercameron/CashFlux/internal/heaproom"
 	"github.com/monstercameron/CashFlux/internal/i18n"
 	"github.com/monstercameron/CashFlux/internal/keep"
 	"github.com/monstercameron/CashFlux/internal/keep/browserdisk"
@@ -50,6 +51,7 @@ import (
 )
 
 func main() {
+	heaproom.Give()
 	if err := run(); err != nil {
 		os.Stderr.WriteString("cashflux-web: " + err.Error() + "\n")
 		os.Exit(1)

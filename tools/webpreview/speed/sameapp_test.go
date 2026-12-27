@@ -17,8 +17,12 @@ func TestMeasuredAppGivesTurnsLikeTheRealOne(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(strings.Join(strings.Fields(string(source)), " "), "GiveTurn: scheduler.Yield,") {
+		program := strings.Join(strings.Fields(string(source)), " ")
+		if !strings.Contains(program, "GiveTurn: scheduler.Yield,") {
 			t.Errorf("%s does not hand long work over with scheduler.Yield", path)
+		}
+		if !strings.Contains(program, "func main() { heaproom.Give()") {
+			t.Errorf("%s does not give the memory its room first", path)
 		}
 	}
 }

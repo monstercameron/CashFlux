@@ -25,6 +25,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/device"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/heaproom"
 	"github.com/monstercameron/CashFlux/internal/i18n"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
@@ -41,6 +42,7 @@ const (
 )
 
 func main() {
+	heaproom.Give() // as in cmd/cashflux-web
 	if err := run(); err != nil {
 		os.Stderr.WriteString("speed: " + err.Error() + "\n")
 		os.Exit(1)
