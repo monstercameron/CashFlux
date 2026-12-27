@@ -5,10 +5,12 @@ package recurring
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
 
@@ -76,8 +78,35 @@ func (s service) Edit(ctx context.Context, form Form) (kernel.Receipt, error) {
 		if err != nil {
 			return err
 		}
+		if item.Amount != before.Amount && item.NextDue.Equal(before.NextDue) {
+			if item.NextDue, err = stillOpen(tx, before); err != nil {
+				return err
+			}
+		}
 		return kernel.Put(tx, kernel.Recurring, item)
 	})
+}
+
+// stillOpen returns the first due date of a bill that is not paid with the amount that it has now, or that is
+// not over. A new amount is for those: what was paid before would look like a part of it.
+func stillOpen(tx *kernel.Tx, item domain.Recurring) (time.Time, error) {
+	if !item.Amount.IsNegative() {
+		return item.NextDue, nil
+	}
+	payable, err := kernelread.Payable(tx, tx.Now())
+	if err != nil {
+		return item.NextDue, err
+	}
+	next, err := kernelread.Next(kernelread.ByDay(item), func(billID string, due time.Time) (bool, error) {
+		if !item.DayOf(due).Before(tx.Today()) {
+			return false, nil
+		}
+		return payable.Settled(billID, due)
+	})
+	if err != nil || next.NextDue.Equal(dateutil.CalendarDayUTC(item.NextDue)) {
+		return item.NextDue, err
+	}
+	return next.NextDue, nil
 }
 
 // record checks a draft and lays it over before. A reference that has gone stale is only refused
