@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -191,11 +192,7 @@ func (in look) reading(g goalplan.Goal, standing Standing) Reading {
 
 // percent is how much of a target there is, cut off, from 0 to 100.
 func percent(have, target int64) (int, error) {
-	if target <= 0 || have >= target {
-		return 100, nil
-	}
-	p, err := money.MulDiv(max(have, 0), 100, target, money.RoundTowardZero)
-	return int(p), err
+	return saving.GoalPercent(have, target)
 }
 
 // expected is where equal steps from the day a goal was added to its day would be today.

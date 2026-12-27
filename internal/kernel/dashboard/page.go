@@ -102,7 +102,7 @@ func (f *facts) tile(out *Tiles, id string, o Options) (err error) {
 	case TileForecast:
 		out.Forecast, err = f.forecast()
 	case TileGoals:
-		out.Goals = f.goalList(o.Rows)
+		out.Goals, err = f.goalList(o.Rows)
 	case TileMonth:
 		out.Month, err = f.month()
 	case TileRecent:

@@ -652,7 +652,7 @@ func TestTiles(t *testing.T) {
 	f, api := sample(t)
 	kerneltest.Seed(t, f, kernel.Recurring, repeating("rent", 40000, on(3, 31)), repeating("gym", 100, on(3, 20)), repeating("april", 1, on(4, 1)))
 	f.Store.Write(t, "appkv", bills.PaidKey, `{"recurring:gym|2026-03-20":1}`)
-	behind, reached, chores := saving("behind", 1000, on(3, 25)), saving("reached", 1000, on(5, 1)), saving("someday", 1000, time.Time{})
+	behind, reached, chores := saving("behind", 1000, on(3, 10)), saving("reached", 1000, on(5, 1)), saving("someday", 1000, time.Time{})
 	reached.CurrentAmount = usd(1000)
 	kerneltest.Seed(t, f, kernel.Goals, reached, chores, behind, saving("trip", 1000, on(12, 1)))
 	kerneltest.Seed(t, f, kernel.Tasks,

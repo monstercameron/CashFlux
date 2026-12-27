@@ -12,10 +12,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/copytext"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/goalplan"
-	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
 	"github.com/monstercameron/CashFlux/internal/milestones"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/notificationview"
@@ -221,14 +220,19 @@ func winsInput(r kernel.Reader, now time.Time) (notificationview.WinsInput, erro
 	if in.Tasks, err = kernel.List(r, kernel.Tasks); err != nil {
 		return in, err
 	}
-	if in.Goals, err = kernel.List(r, kernel.Goals); err != nil {
+	book, err := saving.ReadShared(r, now, in.Accounts, in.Transactions, in.Recurring)
+	if err != nil {
 		return in, err
 	}
-	if in.Goals, err = goals.Effective(in.Goals, in.Transactions, in.Accounts, in.Rates, dateutil.CalendarDayUTC(now)); err != nil {
+	statuses, err := book.GoalStatuses(in.Tasks)
+	if err != nil {
 		return in, err
 	}
-	if in.Goals, err = goalplan.WithDebts(in.Goals, in.Accounts, nil, in.Transactions, in.Rates, now); err != nil {
-		return in, err
+	in.Goals, in.ReachedGoalsSet = book.All, true
+	for _, st := range statuses {
+		if st.Reached {
+			in.ReachedGoals = append(in.ReachedGoals, milestones.Goal{ID: st.Goal.ID, Name: st.Goal.Name})
+		}
 	}
 	in.Budgets, err = kernel.List(r, kernel.Budgets)
 	return in, err

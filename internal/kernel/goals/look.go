@@ -11,7 +11,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goalplan"
-	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -118,64 +117,16 @@ func (in look) late(goal domain.Goal) bool {
 	return !goal.TargetDate.IsZero() && dateutil.CalendarDayUTC(goal.TargetDate).Before(in.Today)
 }
 
-// standing is the one definition of where a goal stands.
+// standing is the one definition of where a goal stands, shared via saving.Book.StandingOf.
 func (in look) standing(goal domain.Goal) (Standing, error) {
-	if goal.Archived {
-		return Finished, nil
-	}
-	if !goal.IsFinancial() {
-		switch progress := goals.EvaluateProgress(goal, in.tasks, in.Today); {
-		case progress.Complete:
-			return Reached, nil
-		case !goal.PausedUntil.IsZero() && dateutil.CalendarDayUTC(goal.PausedUntil).After(in.Today):
-			return Paused, nil
-		case in.late(goal):
-			return Late, nil
-		}
-		return onDay(goal), nil
-	}
-	g, _ := in.Goal(goal.ID)
-	switch {
-	case !g.Known():
-		return Unknown, nil
-	case g.Reached():
-		return Reached, nil
-	case g.Paused:
-		return Paused, nil
-	case in.late(goal):
-		return Late, nil
-	}
-	behind, err := in.behind(g)
-	if err != nil {
-		return "", err
-	}
-	if behind {
-		return Behind, nil
-	}
-	return onDay(goal), nil
-}
-
-func onDay(goal domain.Goal) Standing {
-	if goal.TargetDate.IsZero() {
-		return NoDay
-	}
-	return OnTrack
+	s, err := in.Book.StandingOf(goal, in.tasks, in.gets, in.next, in.judged)
+	return Standing(s), err
 }
 
 // behind reports whether what is left in a month does not reach the part of an active goal, now or in
 // the months after this one, or whether the part a person set does not reach the target by its day.
 func (in look) behind(g goalplan.Goal) (bool, error) {
-	if g.Part == nil {
-		return false, nil
-	}
-	if in.short(g.ID) || in.shortLater(g) || in.spentLast(g) {
-		return true, nil
-	}
-	if g.ByDay == nil || g.Asks().Amount >= g.Own(*g.ByDay).Amount {
-		return false, nil
-	}
-	path, err := in.pathOf(g, g.Part.Amount)
-	return path.reached && int64(len(path.balances)) > goalplan.MonthsLeft(in.Today, g.TargetDate) || !path.reached, err
+	return in.Book.GoalBehind(g, in.gets, in.next, in.judged)
 }
 
 // shortLater reports whether what is left in the months after this one does not reach what an active goal

@@ -8,6 +8,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/milestones"
 	"github.com/monstercameron/CashFlux/internal/networthview"
@@ -21,7 +22,11 @@ type WinsInput struct {
 	Transactions []domain.Transaction
 	Tasks        []domain.Task
 	Goals        []domain.Goal
-	Budgets      []domain.Budget
+	// ReachedGoals optionally reuses the reached goals computed by saving.Book.GoalStatuses
+	// (the Goals page's own evaluator) when ReachedGoalsSet is true.
+	ReachedGoals    []milestones.Goal
+	ReachedGoalsSet bool
+	Budgets         []domain.Budget
 	BudgetLedger budgeting.NettedLedger
 	// Categories, Recurring, PoolRollover, HouseholdMethod and PayCycleAnchor let last month's budgets be
 	// judged as the Budgets page judges them.
@@ -47,12 +52,19 @@ type WinsInput struct {
 // result never becomes a celebrated win. No input data is modified; localization
 // and seen-state stay with the caller.
 func PrepareWins(in WinsInput) milestones.Input {
-	var reached []milestones.Goal
-	taskIndex := goals.BuildTaskIndex(in.Tasks)
-	for _, goal := range in.Goals {
-		evaluation := goals.EvaluateGoal(goal, taskIndex[goal.ID], in.Rates, in.Now)
-		if evaluation.Err == nil && evaluation.Complete {
-			reached = append(reached, milestones.Goal{ID: goal.ID, Name: goal.Name})
+	reached := in.ReachedGoals
+	if !in.ReachedGoalsSet {
+		reached = nil
+		for _, goal := range in.Goals {
+			if !goal.IsFinancial() {
+				if goals.EvaluateProgress(goal, in.Tasks, in.Now).Complete {
+					reached = append(reached, milestones.Goal{ID: goal.ID, Name: goal.Name})
+				}
+				continue
+			}
+			if plan, err := goalplan.Of(goal, in.Rates, in.Now); err == nil && plan.Reached() {
+				reached = append(reached, milestones.Goal{ID: goal.ID, Name: goal.Name})
+			}
 		}
 	}
 	var netWorth int64

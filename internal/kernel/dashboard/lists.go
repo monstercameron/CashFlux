@@ -10,11 +10,10 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/categorytree"
-	"github.com/monstercameron/CashFlux/internal/dashboardview"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/tasksort"
@@ -305,33 +304,44 @@ func (f *facts) taskList(limit int) *Tasks {
 }
 
 // goalList returns the goals in use, soonest first, then those without a day, then reached ones.
-func (f *facts) goalList(limit int) *Goals {
+// Pace, standing, reached, percent and missing currencies come from saving.Book.GoalStatuses, the
+// same function the Goals page uses.
+func (f *facts) goalList(limit int) (*Goals, error) {
+	book, err := f.savings()
+	if err != nil {
+		return nil, err
+	}
+	statuses, err := book.GoalStatuses(f.tasks)
+	if err != nil {
+		return nil, err
+	}
+	want := make(map[string]bool, len(f.goals))
+	for _, g := range f.goals {
+		if !g.Archived {
+			want[g.ID] = true
+		}
+	}
 	out := &Goals{}
 	missingCodes := map[string]bool{}
-	for _, goal := range dashboardview.DeriveGoals(f.goals, f.tasks, f.rates, f.today).Rows {
-		e := goal.Evaluation
-		saved, pct := e.Coverage.Saved, e.Progress.Percent
-		if goal.Goal.IsFinancial() {
-			saved, pct = e.Coverage.Covered, e.Coverage.CoveragePercent
+	for _, st := range statuses {
+		if !want[st.Goal.ID] {
+			continue
 		}
 		row := GoalRow{
-			ID: goal.Goal.ID, Name: goal.Goal.Name, Financial: goal.Goal.IsFinancial(),
-			Saved: saved, Target: goal.Goal.TargetAmount, Percent: pct,
-			Month: goal.Goal.TargetDate, Reached: e.State == goals.StateCompleted, Unknown: e.Err != nil,
+			ID: st.Goal.ID, Name: st.Goal.Name, Financial: st.Goal.IsFinancial(),
+			Saved: st.Have, Target: st.Target, Percent: st.Percent,
+			Month: st.Goal.TargetDate,
+			Reached: st.Standing == saving.StandingReached,
+			Unknown: st.Standing == saving.StandingUnknown,
 		}
 		if row.Unknown {
 			out.Unknown = append(out.Unknown, row.Name)
-			if code := goal.Goal.TargetAmount.Currency; code != "" && !f.rates.Has(code) {
+			for _, code := range st.Missing {
 				missingCodes[code] = true
-			}
-			for _, alloc := range goal.Goal.Allocations {
-				if code := alloc.Amount.Currency; code != "" && !f.rates.Has(code) {
-					missingCodes[code] = true
-				}
 			}
 		} else {
 			out.Counted++
-			row.OnTrack = e.State != goals.StateMissed && e.Pace != goals.PaceDueSoon
+			row.OnTrack = st.Standing != saving.StandingLate && st.Standing != saving.StandingBehind
 			if row.OnTrack {
 				out.OnTrack++
 			}
@@ -343,7 +353,7 @@ func (f *facts) goalList(limit int) *Goals {
 		return cmp.Or(yesLast(a.Reached, b.Reached), yesLast(a.Month.IsZero(), b.Month.IsZero()), a.Month.Compare(b.Month))
 	})
 	out.Total, out.Rows = len(out.Rows), firstOf(out.Rows, limit)
-	return out
+	return out, nil
 }
 
 // yesLast orders false before true.
