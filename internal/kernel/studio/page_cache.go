@@ -32,6 +32,7 @@ var pageWithShownDeps = []string{
 	kernel.Earmarks.Table(),
 	kernel.Tasks.Table(),
 	kernel.Categories.Table(),
+	kernel.PayeeAliases.Table(),
 	kernel.CustomFields.Table(),
 	kernel.Molecules.Table(),
 	kernel.Formulas.Table(),

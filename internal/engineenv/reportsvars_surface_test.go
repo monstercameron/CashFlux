@@ -56,12 +56,12 @@ func TestAddReportsVars(t *testing.T) {
 	if v["report_spend_delta_pct"] != 100 {
 		t.Errorf("report_spend_delta_pct = %v, want 100", v["report_spend_delta_pct"])
 	}
-	// Spending stats over July: two expenses $100 + $300 → avg $200, median $200.
+	// Spending stats over July: two expenses $100 + $300 → avg $200, lower-middle $100 (matching lookback.Book.Habits).
 	if v["report_avg_expense"] != 200 {
 		t.Errorf("report_avg_expense = %v, want 200", v["report_avg_expense"])
 	}
-	if v["report_median_expense"] != 200 {
-		t.Errorf("report_median_expense = %v, want 200", v["report_median_expense"])
+	if v["report_median_expense"] != 100 {
+		t.Errorf("report_median_expense = %v, want 100", v["report_median_expense"])
 	}
 	// 14 elapsed days (Jul 1–14 complete before "now" Jul 15 midday) minus 2 spend days ≥ 10.
 	if v["report_no_spend_days"] < 10 {

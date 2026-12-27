@@ -86,6 +86,7 @@ func RecordsWithOwn(r kernel.Reader, now time.Time) (figures.Records, map[string
 		into(r, kernel.Earmarks, &data.Earmarks),
 		into(r, kernel.Tasks, &data.Tasks),
 		into(r, kernel.Categories, &data.Categories),
+		into(r, kernel.PayeeAliases, &data.PayeeAliases),
 		into(r, kernel.CustomFields, &data.CustomDefs),
 		into(r, kernel.Molecules, &data.Molecules),
 		into(r, kernel.Plans, &data.Plans),

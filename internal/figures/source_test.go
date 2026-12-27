@@ -104,7 +104,8 @@ func TestOnlyWhatIsAskedForIsRead(t *testing.T) {
 		{"idle_cash", 9},
 		{"cash_runway_days", 1},
 		{engineenv.BillsSmartVarNames[0], len(engineenv.BillsSmartVarNames)},
-		{engineenv.ReportsVarNames[len(engineenv.ReportsVarNames)-1], 6},     // the others are of what came in and was spent
+		{"report_avg_expense", len(reportNames)},
+		{engineenv.ReportsVarNames[len(engineenv.ReportsVarNames)-1], 2},     // burn and runway; the rest come from lookback
 		{engineenv.NetWorthVarNames[0], len(engineenv.NetWorthVarNames) - 1}, // debt_to_asset_pct is read with net_worth
 		{engineenv.CreditVarNames[0], len(engineenv.CreditVarNames) + 1},     // and the estimate of the score
 		{engineenv.AssistantVarNames[0], len(engineenv.AssistantVarNames)},

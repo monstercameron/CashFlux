@@ -79,12 +79,13 @@ type Data struct {
 	Behind bills.Behind
 	// Categories are the household's category tree — needed by variables that
 	// evaluate budgets with sub-category rollup (the health_* factor atoms).
-	Categories  []domain.Category
-	Rates       currency.Rates
-	Now         time.Time
-	PeriodStart time.Time
-	PeriodEnd   time.Time
-	WeekStart   time.Weekday // week anchor for per-budget period windows (default Sunday)
+	Categories   []domain.Category
+	PayeeAliases []domain.PayeeAlias
+	Rates        currency.Rates
+	Now          time.Time
+	PeriodStart  time.Time
+	PeriodEnd    time.Time
+	WeekStart    time.Weekday // week anchor for per-budget period windows (default Sunday)
 	// PayCycleAnchor, PoolRollover and HouseholdMethod are the household's budget settings, so that a budget here is
 	// judged as on the budgets page.
 	PayCycleAnchor  time.Time

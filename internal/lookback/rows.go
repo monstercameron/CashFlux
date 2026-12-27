@@ -42,6 +42,17 @@ func ByTransaction() By {
 	return Whole(func(t domain.Transaction, _ counted.Line) string { return t.ID })
 }
 
+// ByShop gives every payee a row, resolved by resolve (or raw when nil), lower-cased.
+func ByShop(resolve func(string) string) By {
+	return Whole(func(t domain.Transaction, _ counted.Line) string {
+		raw := cmp.Or(strings.TrimSpace(t.Payee), strings.TrimSpace(t.Desc))
+		if resolve != nil {
+			raw = resolve(raw)
+		}
+		return strings.ToLower(strings.TrimSpace(raw))
+	})
+}
+
 // SeveralTags is the key of transactions with more than one tag. They would count twice under each
 // of their tags. A tag cannot contain a line break.
 const SeveralTags = "\n"

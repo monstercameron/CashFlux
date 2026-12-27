@@ -86,11 +86,7 @@ func read(r kernel.Reader, now time.Time, memberID string) (*facts, error) {
 	f.category = index(f.categories, func(c domain.Category) string { return c.ID })
 	f.member = index(f.members, func(m domain.Member) string { return m.ID })
 	f.roots = categorytree.Roots(f.categories)
-	for _, t := range f.all {
-		if on := day(t); !on.After(f.today) && (f.first.IsZero() || on.Before(f.first)) {
-			f.first = on
-		}
-	}
+	f.first = lookback.FirstDay(f.all, f.today)
 	return f, nil
 }
 

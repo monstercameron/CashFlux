@@ -393,3 +393,68 @@ func TestFigures_MoneyBackReportsRhythm(t *testing.T) {
 		}
 	}
 }
+
+// TestFigures_StudioReportVarsMatchReports verifies that Studio's report_* figures
+// come from lookback and agree with Reports (including first-record anchor, lower-middle
+// median, half-away-from-zero average, and payee resolution).
+func TestFigures_StudioReportVarsMatchReports(t *testing.T) {
+	now := time.Date(2026, time.March, 20, 12, 0, 0, 0, time.UTC)
+	e := newFigEnv(t, now)
+	e.addAccount("a-chk", "Checking", domain.TypeChecking, "USD", 1000_00, "")
+	e.addCategory("c-shop", "Shopping", categories.Spending, "")
+
+	e.addTxn(transactions.Draft{
+		ID: "t-1", AccountID: "a-chk", Day: figDay(2026, time.March, 10),
+		Payee: "Acme Mart", CategoryID: "c-shop", Amount: figUSD(100_00),
+	})
+	e.addTxn(transactions.Draft{
+		ID: "t-2", AccountID: "a-chk", Day: figDay(2026, time.March, 15),
+		Payee: "Corner Shop", CategoryID: "c-shop", Amount: figUSD(50_01),
+	})
+
+	rep, err := e.host.Reports.Page(e.ctx, reports.View{Time: reports.Time{Kind: reports.Month, From: figDay(2026, time.March, 1)}})
+	if err != nil {
+		t.Fatalf("Reports.Page: %v", err)
+	}
+	repShop, err := e.host.Reports.Page(e.ctx, reports.View{
+		Time: reports.Time{Kind: reports.Month, From: figDay(2026, time.March, 1)},
+		By:   reports.ByShop,
+	})
+	if err != nil {
+		t.Fatalf("Reports.Page(ByShop): %v", err)
+	}
+
+	noSpend, err := e.host.Studio.Figure(e.ctx, "report_no_spend_days")
+	if err != nil {
+		t.Fatalf("Studio.Figure(report_no_spend_days): %v", err)
+	}
+	medFig, err := e.host.Studio.Figure(e.ctx, "report_median_expense")
+	if err != nil {
+		t.Fatalf("Studio.Figure(report_median_expense): %v", err)
+	}
+	avgFig, err := e.host.Studio.Figure(e.ctx, "report_avg_expense")
+	if err != nil {
+		t.Fatalf("Studio.Figure(report_avg_expense): %v", err)
+	}
+	topFig, err := e.host.Studio.Figure(e.ctx, "report_top_payee_spend")
+	if err != nil {
+		t.Fatalf("Studio.Figure(report_top_payee_spend): %v", err)
+	}
+
+	if int(noSpend.Value.Hundredths/100) != rep.Rhythm.FreeDays {
+		t.Errorf("Studio report_no_spend_days = %d, want Reports Rhythm.FreeDays = %d",
+			noSpend.Value.Hundredths/100, rep.Rhythm.FreeDays)
+	}
+	if medFig.Value.Money != rep.Rhythm.Middle {
+		t.Errorf("Studio report_median_expense = %v, want Reports Rhythm.Middle = %v",
+			medFig.Value.Money, rep.Rhythm.Middle)
+	}
+	if avgFig.Value.Money != rep.Rhythm.Average {
+		t.Errorf("Studio report_avg_expense = %v, want Reports Rhythm.Average = %v",
+			avgFig.Value.Money, rep.Rhythm.Average)
+	}
+	if topFig.Value.Money != repShop.Went.Lines[0].Amount {
+		t.Errorf("Studio report_top_payee_spend = %v, want Reports top shop = %v",
+			topFig.Value.Money, repShop.Went.Lines[0].Amount)
+	}
+}

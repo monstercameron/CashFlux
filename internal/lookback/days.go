@@ -9,8 +9,22 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
+
+// FirstDay returns the calendar day of the oldest transaction on or before today, or zero when
+// there is none. Reports and Studio share this anchor for spend-free days.
+func FirstDay(all []domain.Transaction, today time.Time) time.Time {
+	today = dateutil.CalendarDayUTC(today)
+	var first time.Time
+	for i := range all {
+		if on := dateutil.CalendarDayUTC(all[i].Date); !on.After(today) && (first.IsZero() || on.Before(first)) {
+			first = on
+		}
+	}
+	return first
+}
 
 // Habits is on which days a household spends, and how much at a time.
 type Habits struct {

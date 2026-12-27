@@ -105,7 +105,11 @@ func (s *Source) In(w Window) (*Household, error) {
 	at := sync.OnceValue(func() *versions { return s.at(w) })
 	for i, about := range s.groups.about {
 		if len(about) > 0 {
-			out.unread.read[i] = func() { out.take(about, s.reads(i, w, at)) }
+			if i == inReports {
+				out.unread.read[i] = func() { out.takeValues(about, s.reportStats(w)) }
+			} else {
+				out.unread.read[i] = func() { out.take(about, s.reads(i, w, at)) }
+			}
 		}
 	}
 	if s.sumsInterest() {
@@ -137,6 +141,7 @@ type groups struct {
 // The groups after the parts of engineenv.
 const (
 	inBalances = int(engineenv.Assistance) + 1 + iota
+	inReports
 	inHealth
 	inTypical
 	inBudgets
@@ -164,6 +169,8 @@ func groupOf(a About) int {
 	switch {
 	case balanceNames[a.Name]:
 		return inBalances
+	case reportNames[a.Name]:
+		return inReports
 	case slices.Contains(engineenv.TypicalVarNames, a.Name):
 		return inTypical
 	case healthNames[a.Name]:
@@ -189,6 +196,17 @@ func (s *Source) reads(group int, w Window, at func() *versions) reading {
 		return s.measure(w, budgeted)
 	}
 	return at().measure(func(v *version) map[string]float64 { return v.atoms(engineenv.Part(group)) })
+}
+
+// takeValues fills in figures already computed as exact Values.
+func (h *Household) takeValues(figures []About, from map[string]Value) {
+	for _, a := range figures {
+		if v, ok := from[a.Name]; ok {
+			h.values[a.Name] = v
+		} else {
+			h.Without(a.Name, a.Unit)
+		}
+	}
 }
 
 // take fills in figures that were read.
