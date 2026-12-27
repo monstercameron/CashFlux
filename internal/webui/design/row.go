@@ -4,7 +4,6 @@ package design
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -175,7 +174,7 @@ func missingText(ctx context.Context, total *kernel.Total) string {
 func rowEnd(ctx context.Context, item rx.Read[Row]) h.Node {
 	return h.Key(func(t *rx.Track) string {
 		r := item.Get(t)
-		return fmt.Sprint(r.Reading, r.Tone, r.Signed, FullAmount(newest(r.Total).Amount))
+		return strings.Join([]string{r.Reading, string(r.Tone), boolText(r.Signed), FullAmount(newest(r.Total).Amount)}, "\x00")
 	}, func(ctx context.Context, _ string) h.Node {
 		row := item.Peek()
 		if row.Reading != "" {
@@ -287,18 +286,37 @@ func nameText(ctx context.Context, item rx.Read[Row], key string) kit.Text {
 	return kit.Fn(func(t *rx.Track) string { return i18n.T(ctx, key, i18n.Str("name", item.Get(t).Title)) })
 }
 
-// shapeOf says which parts a row has. A row is drawn again when it changes.
+// shapeOf says which parts a row has. A row is drawn again when it changes. It is asked for every row
+// after every change of the list, so it is put together without fmt.
 func shapeOf(r Row) string {
 	missing := r.Total != nil && len(r.Total.Missing) > 0
-	shape := fmt.Sprint(r.Brief, r.Href != "", r.Tick != nil, r.Picture != nil, r.Detail != "", len(r.Facts), missing, r.Note != "", r.Total != nil, r.Reading != "", r.Meter != nil, len(r.Shares) > 0, r.hasCourse(), r.Switch != nil, len(r.Rows) > 0, len(r.ActionLabels))
-	for _, a := range r.Actions {
-		shape += " " + actionShape(a)
+	shape := make([]byte, 0, 128)
+	for _, there := range [...]bool{r.Brief, r.Href != "", r.Tick != nil, r.Picture != nil, r.Detail != "", missing, r.Note != "", r.Total != nil,
+		r.Reading != "", r.Meter != nil, len(r.Shares) > 0, r.hasCourse(), r.Switch != nil, len(r.Rows) > 0} {
+		shape = appendBit(shape, there)
 	}
-	return shape + entriesShape(r.Menu)
+	shape = strconv.AppendInt(append(shape, ' '), int64(len(r.Facts)), 10)
+	shape = strconv.AppendInt(append(shape, ' '), int64(len(r.ActionLabels)), 10)
+	for _, a := range r.Actions {
+		shape = appendAction(append(shape, ' '), a)
+	}
+	return string(appendEntries(shape, r.Menu))
 }
 
-func actionShape(a widgets.Action) string {
-	return fmt.Sprintf("%s %s %d %t %t", a.ID, a.Href, a.Variant, a.Disabled != nil, a.Busy != nil)
+func appendBit(to []byte, on bool) []byte {
+	if on {
+		return append(to, '1')
+	}
+	return append(to, '0')
+}
+
+func actionShape(a widgets.Action) string { return string(appendAction(nil, a)) }
+
+func appendAction(to []byte, a widgets.Action) []byte {
+	to = strconv.AppendQuote(to, a.ID)
+	to = strconv.AppendQuote(to, a.Href)
+	to = strconv.AppendInt(to, int64(a.Variant), 10)
+	return appendBit(appendBit(append(to, ' '), a.Disabled != nil), a.Busy != nil)
 }
 
 // newest reads a part that may be gone: its texts follow the data until the row is drawn again.

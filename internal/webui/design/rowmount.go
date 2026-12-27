@@ -66,6 +66,7 @@ type rowMount struct {
 
 	rowsMemo   *rx.Memo[*versioned[[]Row]]
 	groupsMemo *rx.Memo[*versioned[[]Group]]
+	flat       *rx.Memo[[]rowEntry] // flatEntries, nil in a list with groups
 
 	mu    sync.Mutex
 	timer *time.Timer
@@ -86,13 +87,14 @@ func newRowMount(ctx context.Context, limit *rowLimit) *rowMount {
 			return &versioned[[]Group]{value: limit.Groups(t), rev: rev}
 		})
 	}
-	if m.pace.initial <= 0 || hasURLHash() {
-		m.all = rx.New(true)
-		m.budget = rx.New(0)
+	atOnce := m.pace.initial <= 0 || hasURLHash()
+	m.all, m.budget = rx.New(atOnce), rx.New(m.pace.initial)
+	if limit.Groups == nil {
+		m.flat = memoEntries(ctx, m.flatEntries)
+	}
+	if atOnce {
 		return m
 	}
-	m.all = rx.New(false)
-	m.budget = rx.New(m.pace.initial)
 	recordLastRowMount(m)
 	if m.pace.delay > 0 {
 		context.AfterFunc(ctx, m.stop)
@@ -217,22 +219,21 @@ func (m *rowMount) totalShown(t *rx.Track) int {
 	return total
 }
 
-func (m *rowMount) flatIDs(t *rx.Track) []string {
-	entries := m.flatEntries(t)
-	ids := make([]string, len(entries))
-	for i, e := range entries {
-		ids[i] = e.row.ID
-	}
-	return ids
+// memoEntries keeps the entries of a list for its rows, their ids and the places of the focus. A list
+// that was worked out again counts as changed: its rows are compared one by one afterwards.
+func memoEntries(ctx context.Context, entries rx.Getter[[]rowEntry]) *rx.Memo[[]rowEntry] {
+	return rx.NewMemoEqual(ctx, func(a, b []rowEntry) bool { return len(a) == 0 && len(b) == 0 }, entries)
 }
 
-func (m *rowMount) groupIDs(t *rx.Track, groupID string) []string {
-	entries := m.groupEntries(t, groupID)
-	ids := make([]string, len(entries))
-	for i, e := range entries {
-		ids[i] = e.row.ID
+func entryIDs(entries rx.Getter[[]rowEntry]) rx.Getter[[]string] {
+	return func(t *rx.Track) []string {
+		list := entries(t)
+		ids := make([]string, len(list))
+		for i, e := range list {
+			ids[i] = e.row.ID
+		}
+		return ids
 	}
-	return ids
 }
 
 // expandAll mounts all remaining rows immediately and reports whether any were still pending.

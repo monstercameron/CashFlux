@@ -53,11 +53,10 @@ func groupItems(limit *rowLimit) h.Node {
 				groupHead(ctx, o, group, id),
 				h.Div(h.ID(id+"-rows"), groupRowsStyle.Sheet(), h.If(open, func(ctx context.Context) h.Node {
 					rows := func(t *rx.Track) []Row { return group.Get(t).Rows }
-					entries := func(t *rx.Track) []rowEntry { return limit.mount.groupEntries(t, groupID) }
-					ids := func(t *rx.Track) []string { return limit.mount.groupIDs(t, groupID) }
+					entries := memoEntries(ctx, func(t *rx.Track) []rowEntry { return limit.mount.groupEntries(t, groupID) }).Get
 					full := func(t *rx.Track) int { return limit.mount.groupFull(t, groupID) }
 					return h.Fragment(
-						h.Ul(rowsStyle.Sheet(), Glide(ctx, ids), h.Aria("labelledby", id), rowItems(o, entries, full)),
+						h.Ul(rowsStyle.Sheet(), Glide(ctx, entryIDs(entries)), h.Aria("labelledby", id), rowItems(ctx, o, entries, full)),
 						limit.mount.pendingSpacer(o, func(t *rx.Track) int { return limit.mount.groupPending(t, groupID) }),
 						limit.button(groupID, rows),
 						optionalAction(func(t *rx.Track) *widgets.Action { return group.Get(t).More }, nil, groupMoreStyle.Sheet()))

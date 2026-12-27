@@ -172,9 +172,9 @@ func list(ctx context.Context, o RowsOpts, id string) h.Node {
 	if o.Groups != nil {
 		grid = append(grid, groupItems(limit))
 	} else {
-		entries := limit.mount.flatEntries
+		entries := limit.mount.flat.Get
 		full := func(t *rx.Track) int { return len(limit.mount.rows(t)) }
-		grid = append(grid, h.Ul(rowsStyle.Sheet(), Glide(ctx, limit.mount.flatIDs), o.Label.Attr(ctx, "aria-label"), rowItems(o, entries, full)),
+		grid = append(grid, h.Ul(rowsStyle.Sheet(), Glide(ctx, entryIDs(entries)), o.Label.Attr(ctx, "aria-label"), rowItems(ctx, o, entries, full)),
 			limit.mount.pendingSpacer(o, limit.mount.flatPending),
 			limit.button("", limit.mount.rows))
 	}
@@ -208,7 +208,7 @@ func places(o *rowLimit) rx.Getter[[]place] {
 			}
 		}
 		if o.Groups == nil {
-			for _, e := range o.mount.flatEntries(t) {
+			for _, e := range o.mount.flat.Get(t) {
 				add("", []Row{e.row})
 			}
 			return out
@@ -265,14 +265,13 @@ func totalKey(total *kernel.Total) string {
 	return FullAmount(total.Amount) + " " + strings.Join(total.Missing, " ")
 }
 
-func rowItems(o RowsOpts, entries rx.Getter[[]rowEntry], full rx.Getter[int]) h.Node {
-	tree := func(t *rx.Track) bool {
-		list := entries(t)
-		rows := make([]Row, len(list))
-		for i, e := range list {
-			rows[i] = e.row
-		}
-		return branches(o, rows)
+// rowItems draws rows. entries is read by several of its parts, so it has to be a memo or as cheap.
+func rowItems(ctx context.Context, o RowsOpts, entries rx.Getter[[]rowEntry], full rx.Getter[int]) h.Node {
+	tree := rx.Const(false)
+	if o.OnFold != nil { // every row asks whether one of them has rows of its own
+		tree = rx.NewMemo(ctx, func(t *rx.Track) bool {
+			return slices.ContainsFunc(entries(t), func(e rowEntry) bool { return len(e.row.Rows) > 0 })
+		}).Get
 	}
 	return h.ForSlice(entries, func(e rowEntry) string { return e.row.ID }, sameRowEntry,
 		func(rowCtx context.Context, raw rx.Read[rowEntry], index rx.Read[int]) h.Node {

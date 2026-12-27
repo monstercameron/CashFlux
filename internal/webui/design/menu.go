@@ -4,9 +4,8 @@ package design
 
 import (
 	"context"
-	"fmt"
 	"slices"
-	"strings"
+	"strconv"
 
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
@@ -82,10 +81,16 @@ func sameEntry(newest, drawn []widgets.MenuEntry, i int) widgets.MenuEntry {
 	return drawn[i]
 }
 
-func entriesShape(entries []widgets.MenuEntry) string {
-	var shape strings.Builder
+func entriesShape(entries []widgets.MenuEntry) string { return string(appendEntries(nil, entries)) }
+
+func appendEntries(to []byte, entries []widgets.MenuEntry) []byte {
 	for _, e := range entries {
-		fmt.Fprintf(&shape, " %s %s %t %t %t %t %t(%s)", e.ID, e.Tone, e.Heading, e.Separator, e.Radio, e.Checked != nil, e.Disabled != nil, entriesShape(e.Children))
+		to = strconv.AppendQuote(append(to, ' '), e.ID)
+		to = strconv.AppendQuote(to, string(e.Tone))
+		for _, on := range [...]bool{e.Heading, e.Separator, e.Radio, e.Checked != nil, e.Disabled != nil} {
+			to = appendBit(to, on)
+		}
+		to = append(appendEntries(append(to, '('), e.Children), ')')
 	}
-	return shape.String()
+	return to
 }
