@@ -1099,14 +1099,39 @@ func (e *Engine) pullAndReconcileLocked(ctx context.Context, cursor *WorkspaceCu
 			return 0, fmt.Errorf("apply remote v2 changes: %w", err)
 		}
 	}
+	var loanRepaired []store.RecordChange
+	if len(rec.ApplyRecords) > 0 && changesTouchTransfer(rec.ApplyRecords) {
+		var repErr error
+		loanRepaired, repErr = e.repairLoansAfterReceiveLocked(rec.ApplyRecords, rec.Units)
+		if repErr != nil {
+			return 0, repErr
+		}
+	}
 	if len(rec.RewritePending) > 0 {
 		outbox = e.applyOutboxRewrites(outbox, rec.RewritePending, head)
+	}
+	if len(loanRepaired) > 0 {
+		outbox = EnqueueOutbox(outbox, OutboxEntry{
+			ChangeID:    e.nextID(),
+			ServerID:    e.cfg.Scope.ServerID,
+			AccountID:   e.cfg.Scope.AccountID,
+			WorkspaceID: e.cfg.Scope.WorkspaceID,
+			DeviceID:    e.cfg.DeviceID,
+			BaseSeq:     head,
+			Kind:        BatchKindRecords,
+			Changes:     loanRepaired,
+			TwoDecimals: rec.Units,
+			Version:     BatchFormatVersion,
+			QueuedAt:    e.cfg.Now(),
+		})
+	}
+	if len(rec.RewritePending) > 0 || len(loanRepaired) > 0 {
 		if err := e.state.SaveOutbox(outbox); err != nil {
 			return 0, err
 		}
 	}
 	cursor.reachedWithHash(head, headHash)
-	if len(localPending) == 0 && len(rec.RewritePending) == 0 {
+	if len(localPending) == 0 && len(rec.RewritePending) == 0 && len(loanRepaired) == 0 {
 		if exported, err := e.local.ExportRedactedJSON(); err == nil {
 			cursor.LastSyncedHash = HashBytes(exported)
 		}
@@ -1115,6 +1140,29 @@ func (e *Engine) pullAndReconcileLocked(ctx context.Context, cursor *WorkspaceCu
 		return 0, err
 	}
 	return len(rec.ApplyRecords), nil
+}
+
+func (e *Engine) repairLoansAfterReceiveLocked(applied []store.RecordChange, units currency.Units) ([]store.RecordChange, error) {
+	raw, err := e.local.ExportRedactedJSON()
+	if err != nil {
+		return nil, fmt.Errorf("export dataset for loan interest repair: %w", err)
+	}
+	ds, err := store.Import(raw)
+	if err != nil {
+		return nil, fmt.Errorf("import dataset for loan interest repair: %w", err)
+	}
+	touched := touchedLoanMonths(applied, ds.Accounts)
+	if len(touched) == 0 {
+		return nil, nil
+	}
+	repaired, err := repairLoanShares(&ds, touched, e.cfg.Now())
+	if err != nil || len(repaired) == 0 {
+		return nil, err
+	}
+	if err := e.local.ApplyRemoteChanges(repaired, units); err != nil {
+		return nil, fmt.Errorf("apply repaired loan interest: %w", err)
+	}
+	return repaired, nil
 }
 
 func logHasSnapshot(log []logEntry) bool {

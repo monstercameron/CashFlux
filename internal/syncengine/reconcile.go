@@ -377,7 +377,11 @@ func mergeDatasetsWithChangesAt(localJSON, serverJSON []byte, localPending []sto
 		if err := keepAlerts(&mergedDS, localPending, localDS.KV, serverDS.KV); err != nil {
 			return nil, summary, nil, err
 		}
-		resolvedChanges, err := collectResolvedChanges(db, beforeCur, prePostprocess, mergedDS, units)
+		loanRepairs, err := repairLoanShares(&mergedDS, touchedLoanMonthsFromDatasets(localDS, serverDS, mergedDS, localPending), refTime)
+		if err != nil {
+			return nil, summary, nil, err
+		}
+		resolvedChanges, err := collectResolvedChanges(db, beforeCur, prePostprocess, mergedDS, units, loanRepairs...)
 		if err != nil {
 			return nil, summary, nil, err
 		}
@@ -456,13 +460,23 @@ func mergeDatasetsWithChangesAt(localJSON, serverJSON []byte, localPending []sto
 		if err := keepAlerts(&mergedDS, nil, localDS.KV, serverDS.KV); err != nil {
 			return nil, summary, nil, err
 		}
+		if _, err := repairLoanShares(&mergedDS, touchedLoanMonthsFromDatasets(localDS, serverDS, mergedDS, nil), refTime); err != nil {
+			return nil, summary, nil, err
+		}
 		out, err := store.Export(mergedDS)
 		if err != nil {
 			return nil, summary, nil, fmt.Errorf("syncengine: export validated merge: %w", err)
 		}
 		return out, summary, nil, nil
 	}
-	out, err := exportJSONFromStore(db)
+	mergedDS, err = db.Snapshot()
+	if err != nil {
+		return nil, summary, nil, fmt.Errorf("syncengine: read validated snapshot: %w", err)
+	}
+	if _, err := repairLoanShares(&mergedDS, touchedLoanMonthsFromDatasets(localDS, serverDS, mergedDS, nil), refTime); err != nil {
+		return nil, summary, nil, err
+	}
+	out, err := store.Export(mergedDS)
 	if err != nil {
 		return nil, summary, nil, fmt.Errorf("syncengine: export validated merge: %w", err)
 	}
@@ -485,11 +499,13 @@ func collectResolvedChanges(
 	beforeCur uint64,
 	prePostprocess, mergedDS store.Dataset,
 	units currency.Units,
+	extraChanges ...store.RecordChange,
 ) ([]store.RecordChange, error) {
 	postChanges, err := postprocessRecordChanges(prePostprocess, mergedDS)
 	if err != nil {
 		return nil, fmt.Errorf("syncengine: collect post-merge changes: %w", err)
 	}
+	postChanges = append(postChanges, extraChanges...)
 	if len(postChanges) > 0 {
 		if err := db.ReplayFrom(postChanges, units); err != nil {
 			return nil, fmt.Errorf("syncengine: replay post-merge changes: %w", err)

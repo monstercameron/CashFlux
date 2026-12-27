@@ -22,6 +22,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/kernel/documents"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
@@ -1150,5 +1151,137 @@ func TestMoneyBackSyncConflictDiffAndUndo(t *testing.T) {
 		if !detB.MoneyBack || detB.Note != "" {
 			t.Fatalf("after undo on A: MoneyBack=%v Note=%q, want true / empty", detB.MoneyBack, detB.Note)
 		}
+	})
+}
+
+func seedReviewHouseholdWithLoan(t *testing.T) []byte {
+	t.Helper()
+	ds, err := store.Import(seedReviewHouseholdWithSpare(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	apr := 6.0
+	loan := domain.Account{
+		ID: "loan", Name: "Car loan", Class: domain.ClassLiability, Type: domain.TypeLoan,
+		Currency: "USD", OpeningBalance: money.New(-20_000_00, "USD"),
+		InterestRateAPR: &apr, MinPayment: money.New(400_00, "USD"), TermMonths: 60,
+		OriginationDate: reviewDay(400), BalanceAsOf: reviewDay(120),
+	}
+	ds.Accounts = append(ds.Accounts, loan)
+	raw, err := store.Export(ds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+// S3: After receiving changes or combining, a month with a loan payment and no interest entry gets
+// its interest booked deterministically (same ID per loan+month on all devices), while an
+// intentional hand deletion of an interest entry without any payment change is not resurrected.
+func TestS3LoanInterestRepairedAfterSyncAndCombine(t *testing.T) {
+	payLoan := func(ctx context.Context, d *reviewDevice, id string) kernel.Receipt {
+		r, err := d.host.Accounts.Transfer(ctx, accounts.Transfer{
+			ID: id, FromAccountID: "chk", ToAccountID: "loan",
+			Amount: money.New(400_00, "USD"), Description: "loan", Day: reviewDay(40),
+		})
+		d.must("loan transfer "+id, err)
+		return r.Receipt
+	}
+	wantID := "loan-interest-loan-" + reviewDay(40).UTC().Format("2006-01")
+	findInterest := func(ds store.Dataset) (domain.Transaction, bool) {
+		for _, tx := range ds.Transactions {
+			if tx.ID == wantID {
+				return tx, true
+			}
+		}
+		return domain.Transaction{}, false
+	}
+
+	for _, bFirst := range []bool{false, true} {
+		name := "undo-here-another-payment-there-a-first"
+		if bFirst {
+			name = "undo-here-another-payment-there-b-first"
+		}
+		t.Run(name, func(t *testing.T) {
+			r2WithTimeout(t, 90*time.Second, func(ctx context.Context) {
+				devs := reviewCluster(t, ctx, fmt.Sprintf("s3-undo-%v", bFirst), seedReviewHouseholdWithLoan(t))
+				a, b := devs[0], devs[1]
+
+				rec1 := payLoan(ctx, a, "l1")
+				reviewSettleAll(ctx, a, b)
+				origInt, ok := findInterest(a.data())
+				if !ok {
+					t.Fatalf("expected initial interest %s after l1", wantID)
+				}
+
+				// A undoes l1 (removing l1 + interest); offline B adds l2 in the same month.
+				if _, err := a.host.Kernel.Undo(ctx, rec1); err != nil {
+					t.Fatalf("undo l1: %v", err)
+				}
+				payLoan(ctx, b, "l2")
+
+				if bFirst {
+					b.sync(ctx)
+					a.sync(ctx)
+				} else {
+					a.sync(ctx)
+					b.sync(ctx)
+				}
+				reviewSettleAll(ctx, a, b)
+				assertReviewSame(t, a, b)
+
+				gotA, okA := findInterest(a.data())
+				gotB, okB := findInterest(b.data())
+				if !okA || !okB {
+					t.Fatalf("missing loan interest %s after sync: onA=%v onB=%v", wantID, okA, okB)
+				}
+				if gotA.Amount != origInt.Amount || gotB.Amount != origInt.Amount {
+					t.Fatalf("repaired interest amount = A:%v B:%v, want %v", gotA.Amount, gotB.Amount, origInt.Amount)
+				}
+			})
+		})
+	}
+
+	t.Run("both-pay-in-same-month-offline-combine-keeps-interest", func(t *testing.T) {
+		r2WithTimeout(t, 90*time.Second, func(ctx context.Context) {
+			devs := reviewCluster(t, ctx, "s3-both", seedReviewHouseholdWithLoan(t))
+			a, b := devs[0], devs[1]
+
+			payLoan(ctx, a, "l1")
+			payLoan(ctx, b, "l2")
+			a.sync(ctx)
+			if st := b.sync(ctx); st == settings.SyncConflict {
+				c, err := b.syncer.Conflict(ctx)
+				b.must("conflict B", err)
+				if err := b.syncer.Resolve(ctx, c.ID, settings.ResolveCombine); err != nil {
+					t.Fatalf("ResolveCombine: %v", err)
+				}
+			}
+			reviewSettleAll(ctx, a, b)
+			assertReviewSame(t, a, b)
+			if _, ok := findInterest(a.data()); !ok {
+				t.Fatalf("missing loan interest %s after combine", wantID)
+			}
+		})
+	})
+
+	t.Run("hand-deleted-interest-without-payment-change-stays-deleted", func(t *testing.T) {
+		r2WithTimeout(t, 90*time.Second, func(ctx context.Context) {
+			devs := reviewCluster(t, ctx, "s3-del", seedReviewHouseholdWithLoan(t))
+			a, b := devs[0], devs[1]
+
+			payLoan(ctx, a, "l1")
+			reviewSettleAll(ctx, a, b)
+			refs, err := a.host.Transactions.Refs(ctx, []string{wantID})
+			a.must("refs interest", err)
+			if _, err := a.host.Transactions.Remove(ctx, refs); err != nil {
+				t.Fatalf("delete interest: %v", err)
+			}
+			reviewSettleAll(ctx, a, b)
+			assertReviewSame(t, a, b)
+			if _, ok := findInterest(b.data()); ok {
+				t.Fatalf("intentionally deleted interest %s was resurrected on B", wantID)
+			}
+		})
 	})
 }
