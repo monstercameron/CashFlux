@@ -244,7 +244,7 @@ func (r Records) ledger() budgeting.NettedLedger {
 func (r Records) ledgerAsOf(today time.Time) budgeting.NettedLedger {
 	ledger := r.Data.Ledger
 	if ledger == nil {
-		ledger = budgeting.NewNettedLedgerAsOf(r.everything(), today, r.Links)
+		ledger = budgeting.WithAccountOwners(budgeting.NewNettedLedgerAsOf(r.everything(), today, r.Links), r.allAccounts())
 	}
 	if r.All == nil {
 		return ledger

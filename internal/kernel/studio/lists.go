@@ -232,17 +232,17 @@ func (m *moment) transactionRows(who whose, limits List, p lookback.Period) ([]r
 }
 
 // fits returns which lines of transactions the limits of a list ask for: those in a category or below
-// it, and those of a member. A line that says whose it is belongs to that member.
+// it, and those of a member under the shared payment-ownership rule.
 func (m *moment) fits(who whose, limits List) func(domain.Transaction, counted.Line) bool {
 	accounts, categories := m.accounts(), m.below(limits.CategoryID)
 	return func(t domain.Transaction, line counted.Line) bool {
-		switch {
-		case categories != nil && !categories[line.CategoryID]:
+		if categories != nil && !categories[line.CategoryID] {
 			return false
-		case limits.MemberID != "" && line.Split.MemberID != "":
-			return line.Split.MemberID == limits.MemberID
 		}
-		return who.transaction(t, accounts)
+		if who.memberID == "" {
+			return true
+		}
+		return t.LineBelongsTo(line.Split, accounts[t.AccountID], who.memberID)
 	}
 }
 
@@ -475,7 +475,7 @@ func (m *moment) categoryRows(limits List, p lookback.Period) ([]record, []strin
 
 // spending returns what was spent by main category, the largest first.
 func (m *moment) spending(limits List, p lookback.Period) ([]lookback.Row, []string, error) {
-	asked := lookback.Asked{Account: m.inView()}
+	asked := m.flowAsked()
 	if limits.MemberID != "" {
 		asked = lookback.Asked{Line: m.fits(m.whose(limits.MemberID), limits)}
 	}

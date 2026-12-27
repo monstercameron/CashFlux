@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"time"
 
+	countedpkg "github.com/monstercameron/CashFlux/internal/counted"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -24,6 +25,11 @@ type Records struct {
 	// refund and its purchase can lie in different accounts. Nil means that Data holds all.
 	All   []domain.Transaction
 	Links []domain.TxnLink
+	// AllAccounts holds every account of the household (including archived accounts) when Data.Accounts
+	// is narrowed to a member, so payment ownership resolves solo accounts the same way on every page.
+	AllAccounts []domain.Account
+	// MemberID is set by of when reading figures for one member.
+	MemberID string
 	// Lines are all transactions of the whole household with what each counts for, when somebody has
 	// worked that out already with the rates of Data. Nil means that it is still to be done.
 	Lines *lookback.Book
@@ -102,6 +108,8 @@ func (r Records) of(memberID string) Records {
 	}
 	d := r.Data
 	r.All = r.everything()
+	r.AllAccounts = r.allAccounts()
+	r.MemberID = memberID
 	d.Accounts = slices.DeleteFunc(slices.Clone(d.Accounts), func(a domain.Account) bool {
 		return a.OwnerID != memberID && a.OwnerID != domain.GroupOwnerID && a.Scope != domain.ScopeShared
 	})
@@ -175,7 +183,13 @@ func (s *Source) flows(w Window) (map[string]Value, error) {
 // book returns the transactions in view with what each counts for.
 func (r Records) book(rates currency.Rates, today time.Time) (*lookback.Book, error) {
 	asked := lookback.Asked{}
-	if r.All != nil {
+	if r.MemberID != "" {
+		accts := r.accountIndex()
+		memberID := r.MemberID
+		asked.Line = func(t domain.Transaction, line countedpkg.Line) bool {
+			return t.LineBelongsTo(line.Split, accts[t.AccountID], memberID)
+		}
+	} else if r.All != nil {
 		mine := r.inView()
 		asked.Account = func(id string) bool { return mine[id] }
 	}
@@ -190,6 +204,23 @@ func (r Records) book(rates currency.Rates, today time.Time) (*lookback.Book, er
 		return nil, fmt.Errorf("figures: %w", err)
 	}
 	return book, nil
+}
+
+// allAccounts returns every account of the household, including archived ones.
+func (r Records) allAccounts() []domain.Account {
+	if r.AllAccounts != nil {
+		return r.AllAccounts
+	}
+	return r.Data.Accounts
+}
+
+func (r Records) accountIndex() map[string]domain.Account {
+	all := r.allAccounts()
+	out := make(map[string]domain.Account, len(all))
+	for _, a := range all {
+		out[a.ID] = a
+	}
+	return out
 }
 
 // everything is every transaction of the household.

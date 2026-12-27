@@ -193,7 +193,7 @@ func readScopeFor(r kernel.Reader, now, today time.Time, view scope.ReportScope,
 	f.links = links
 	ids := scope.ResolveScope(f.household, view, func(a domain.Account) string { return a.Institution })
 	f.accounts = scope.ApplyScopeToAccounts(f.household, ids)
-	f.everything = budgeting.NewNettedLedgerAsOf(f.all, f.today, links)
+	f.everything = budgeting.WithAccountOwners(budgeting.NewNettedLedgerAsOf(f.all, f.today, links), f.household)
 	f.transactions, f.ledger = f.all, f.everything
 	// Archived accounts stay out of f.accounts (active list, net worth, spendable cash),
 	// while an unscoped household view keeps their historical transactions in f.book and f.ledger
@@ -216,25 +216,13 @@ func readScopeFor(r kernel.Reader, now, today time.Time, view scope.ReportScope,
 
 func buildAsked(f *facts, ids []string, memberID string) lookback.Asked {
 	if memberID != "" {
-		accountSet := make(map[string]bool, len(f.accounts))
-		for _, a := range f.accounts {
-			accountSet[a.ID] = true
-		}
 		householdByID := make(map[string]domain.Account, len(f.household))
 		for _, a := range f.household {
 			householdByID[a.ID] = a
 		}
 		return lookback.Asked{
-			Account: func(id string) bool { return accountSet[id] },
 			Line: func(t domain.Transaction, line counted.Line) bool {
-				if t.SplitLineHasOwner(line.Split, memberID) {
-					return true
-				}
-				if t.SplitLineIsUnassigned(line.Split) {
-					a, ok := householdByID[t.AccountID]
-					return ok && a.OwnerID == memberID && len(a.OwnershipShares) == 0
-				}
-				return false
+				return t.LineBelongsTo(line.Split, householdByID[t.AccountID], memberID)
 			},
 		}
 	}

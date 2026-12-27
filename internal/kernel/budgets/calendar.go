@@ -109,7 +109,7 @@ func (c calendar) figures(r kernel.Reader) (budgeting.ViewInput, error) {
 	if err != nil {
 		return budgeting.ViewInput{}, err
 	}
-	ledger := budgeting.NewNettedLedgerAsOf(transactions, c.now, links)
+	ledger := budgeting.WithAccountOwners(budgeting.NewNettedLedgerAsOf(transactions, c.now, links), accounts)
 	return budgeting.ViewInput{
 		Ledger: &ledger, Transactions: transactions, Accounts: accounts, Categories: categories, Recurring: recurring,
 		Rates: c.rates, Base: c.base, PoolRollover: c.pooled, HouseholdMethod: c.method,

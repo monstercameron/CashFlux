@@ -34,6 +34,15 @@ func (a Account) IsShared() bool {
 	return a.Scope == ScopeShared || a.OwnerID == GroupOwnerID || len(a.OwnershipShares) > 0
 }
 
+// SoloOwner returns the member id when the account belongs to one person alone
+// (not shared and with no ownership shares), or "" otherwise.
+func (a Account) SoloOwner() string {
+	if a.OwnerID == "" || a.IsShared() {
+		return ""
+	}
+	return a.OwnerID
+}
+
 // OwnerName resolves the display name of the member identified by ownerID, or ""
 // when the id is empty, group-owned or not a known member.
 func OwnerName(members []Member, ownerID string) string {

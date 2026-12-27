@@ -114,7 +114,7 @@ func RecordsWithOwn(r kernel.Reader, now time.Time) (figures.Records, map[string
 	for _, event := range events {
 		data.Events = append(data.Events, engineenv.EventDef{Name: event.Name, TxnIDs: tagged(out.Links, event.ID)})
 	}
-	data.Ledger = budgeting.NewNettedLedgerAsOf(data.Transactions, now, out.Links)
+	data.Ledger = budgeting.WithAccountOwners(budgeting.NewNettedLedgerAsOf(data.Transactions, now, out.Links), data.Accounts)
 	out.Data = data
 	if err := kernel.Turn(r); err != nil {
 		return out, nil, nil, err

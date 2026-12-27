@@ -96,7 +96,7 @@ func (f *facts) byTag() splitter {
 }
 
 func (f *facts) byMember() splitter {
-	person := lookback.ByPerson(nil)
+	person := lookback.ByPersonIn(f.account, nil)
 	return splitter{
 		by: func(t domain.Transaction, line counted.Line) []lookback.Part {
 			parts := person(t, line)

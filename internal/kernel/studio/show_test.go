@@ -187,10 +187,10 @@ func TestWhoIsLooking(t *testing.T) {
 		want  string
 		link  studio.Link
 	}{
-		{figure("expense"), "25.00", reports},
-		{list(studio.List{Of: studio.Transactions}), "Cafe -25.00", records},
-		{chart(studio.ChartOf{Over: studio.Shares}), "Food 25.00 10000; leads Food100.00%", reports},
-		{chart(studio.ChartOf{Over: studio.Flow, Months: 2}), "02-28 0.00/0.00; 03-18 0.00/25.00; overspent 25.00; without CHF", months},
+		{figure("expense"), "85.00", reports},
+		{list(studio.List{Of: studio.Transactions}), "Cafe -25.00; Market -100.00", records},
+		{chart(studio.ChartOf{Over: studio.Shares}), "House 60.00 7059; Food 25.00 2941; leads House70.59%", reports},
+		{chart(studio.ChartOf{Over: studio.Flow, Months: 2}), "02-28 0.00/0.00; 03-18 0.00/85.00; overspent 85.00; without CHF", months},
 		{chart(studio.ChartOf{Over: studio.NetWorth, Months: 2}), "03-18 -25.00; without CHF", studio.Link{Worth: true, MemberID: "ben"}},
 	} {
 		shown, err := h.Preview(t.Context(), c.draft, view)

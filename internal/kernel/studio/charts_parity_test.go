@@ -58,9 +58,9 @@ func TestLimitedChartBoundedMatchesUnbounded(t *testing.T) {
 		gotDots, gotMiss, gotErr := m.limited(c, months)
 		cats := m.below(c.CategoryID)
 		book, err := lookback.New(txns, links, rates, today, lookback.Asked{
-			Account: m.inView(),
 			Line: func(tx domain.Transaction, line counted.Line) bool {
-				return (cats == nil || cats[line.CategoryID]) && (c.Tag == "" || hasTag(tx, c.Tag)) &&
+				return (m.memberID == "" || tx.LineBelongsTo(line.Split, m.accounts()[tx.AccountID], m.memberID)) &&
+					(cats == nil || cats[line.CategoryID]) && (c.Tag == "" || hasTag(tx, c.Tag)) &&
 					(c.FieldKey == "" || strings.EqualFold(fieldValue(tx, c.FieldKey), c.FieldValue))
 			},
 		})

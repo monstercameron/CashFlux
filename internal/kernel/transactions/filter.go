@@ -194,10 +194,11 @@ func (f *filter) line(t domain.Transaction, l counted.Line) bool {
 }
 
 func (f *filter) forMember(t domain.Transaction, split domain.CategorySplit) bool {
-	if f.members[None] && t.SplitLineIsUnassigned(split) {
+	acct := f.b.account[t.AccountID]
+	if f.members[None] && t.LineBelongsToHousehold(split, acct) {
 		return true
 	}
-	return slices.ContainsFunc(f.view.MemberIDs, func(id string) bool { return id != None && t.SplitLineHasOwner(split, id) })
+	return slices.ContainsFunc(f.view.MemberIDs, func(id string) bool { return id != None && t.LineBelongsTo(split, acct, id) })
 }
 
 // fits checks everything that is the same for all of a transaction, but for its amount.
@@ -435,9 +436,10 @@ func listed(h hit) (money.Money, error) {
 // budgetScope is what counts toward a budget.
 type budgetScope struct {
 	domain.Budget
-	covers map[string]bool
-	ledger budgeting.NettedLedger
-	rows   map[string]bool
+	accounts map[string]domain.Account
+	covers   map[string]bool
+	ledger   budgeting.NettedLedger
+	rows     map[string]bool
 }
 
 // budgetScope returns nil when the budget is gone, so that the view is about everything.
@@ -446,7 +448,7 @@ func (b *books) budgetScope(id string, within days) (*budgetScope, error) {
 	if err != nil {
 		return nil, err
 	}
-	scope := &budgetScope{Budget: budget, rows: map[string]bool{}}
+	scope := &budgetScope{Budget: budget, accounts: b.account, rows: map[string]bool{}}
 	if !ok {
 		return scope, nil
 	}
@@ -455,7 +457,7 @@ func (b *books) budgetScope(id string, within days) (*budgetScope, error) {
 	if err != nil {
 		return nil, err
 	}
-	scope.ledger = budgeting.NewNettedLedgerAsOf(all, b.today, b.links)
+	scope.ledger = budgeting.WithAccountOwners(budgeting.NewNettedLedgerAsOf(all, b.today, b.links), b.accounts)
 	start, end := within.from, within.to
 	if end.IsZero() {
 		end = time.Date(9999, time.December, 31, 0, 0, 0, 0, time.UTC)
@@ -471,9 +473,10 @@ func (s *budgetScope) tracks(categoryID string) bool {
 }
 
 func (s *budgetScope) line(t domain.Transaction, l counted.Line) bool {
-	own := s.Scope != domain.ScopeIndividual || t.SplitLineHasOwner(l.Split, s.OwnerID)
+	acct := s.accounts[t.AccountID]
+	own := s.Scope != domain.ScopeIndividual || t.LineBelongsTo(l.Split, acct, s.OwnerID)
 	if s.TracksAnyTag(t.Tags) {
-		return s.Scope != domain.ScopeIndividual || t.HasOwner(s.OwnerID)
+		return s.Scope != domain.ScopeIndividual || t.LineBelongsTo(domain.CategorySplit{}, acct, s.OwnerID)
 	}
 	return own && s.tracks(l.CategoryID)
 }

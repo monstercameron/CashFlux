@@ -19,6 +19,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/household"
 	"github.com/monstercameron/CashFlux/internal/kernel/reports"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/kernel/studio"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/widgetcfg"
@@ -221,4 +222,135 @@ func TestFigures_FutureAndExcludedLinkedRefund(t *testing.T) {
 		}
 		checkAll(t, e, 100_00)
 	})
+}
+
+// TestFigures_MemberFilterCrossPageParity verifies the single payment-ownership rule
+// across Home, Reports (filter + ByMember), Transactions (filter + None), Studio
+// (figure + chart + records), and individual budgets.
+func TestFigures_MemberFilterCrossPageParity(t *testing.T) {
+	now := time.Date(2026, time.March, 20, 12, 0, 0, 0, time.UTC)
+	e := newFigEnv(t, now)
+	for _, m := range []household.PersonDraft{
+		{ID: "m-alice", Name: "Alice", Role: domain.RoleOwner},
+		{ID: "m-bob", Name: "Bob", Role: domain.RoleAdmin},
+	} {
+		if _, err := e.host.Household.AddPerson(e.ctx, m); err != nil {
+			t.Fatalf("AddPerson: %v", err)
+		}
+	}
+	e.addAccount("a-alice", "Alice Checking", domain.TypeChecking, "USD", 2000_00, "m-alice")
+	e.addAccount("a-shared", "Joint Checking", domain.TypeChecking, "USD", 3000_00, domain.GroupOwnerID)
+	e.addAccount("a-alice-old", "Alice Old Card", domain.TypeCreditCard, "USD", 0, "m-alice")
+	e.addCategory("c-food", "Food", categories.Spending, "")
+
+	// 1. Unassigned on Alice's solo account -> belongs to Alice ($200).
+	e.addTxn(transactions.Draft{
+		ID: "t-alice-personal", AccountID: "a-alice", Day: figDay(2026, time.March, 5),
+		Payee: "Market", CategoryID: "c-food", Amount: figUSD(200_00),
+	})
+	// 2. Assigned to Bob on Joint Checking -> belongs to Bob ($300), NOT Alice.
+	e.addTxn(transactions.Draft{
+		ID: "t-bob-on-joint", AccountID: "a-shared", Day: figDay(2026, time.March, 6),
+		Payee: "Hardware", CategoryID: "c-food", Amount: figUSD(300_00), MemberIDs: []string{"m-bob"},
+	})
+	// 3. Assigned to Alice on Alice's card, then archived -> still belongs to Alice ($150).
+	e.addTxn(transactions.Draft{
+		ID: "t-alice-archived", AccountID: "a-alice-old", Day: figDay(2026, time.March, 7),
+		Payee: "Cafe", CategoryID: "c-food", Amount: figUSD(150_00), MemberIDs: []string{"m-alice"},
+	})
+	// 4. Unassigned on Joint Checking -> belongs to nobody / household ($50).
+	e.addTxn(transactions.Draft{
+		ID: "t-joint-unassigned", AccountID: "a-shared", Day: figDay(2026, time.March, 8),
+		Payee: "Utilities", CategoryID: "c-food", Amount: figUSD(50_00),
+	})
+	if _, err := e.host.Accounts.SetArchived(e.ctx, "a-alice-old", true); err != nil {
+		t.Fatalf("SetArchived: %v", err)
+	}
+
+	if _, err := e.host.Budgets.Add(e.ctx, budgets.Draft{
+		ID: "b-alice-food", Name: "Alice Food", OwnerID: "m-alice", CategoryIDs: []string{"c-food"},
+		Amount: *figUSD(500_00), Period: budgets.Monthly,
+	}); err != nil {
+		t.Fatalf("Budgets.Add: %v", err)
+	}
+
+	if _, err := e.host.Studio.AddTile(e.ctx, studio.Draft{
+		ID: "custom:exp", Title: "Spent", Kind: studio.Figure, Time: studio.OnPage, Width: studio.Half,
+		Lines: []studio.Line{{Formula: "expense"}},
+	}); err != nil {
+		t.Fatalf("Studio.AddTile: %v", err)
+	}
+
+	const wantAlice int64 = 350_00 // $200 unassigned on Alice Checking + $150 on archived Alice Old Card
+
+	dash, err := e.host.Dashboard.Page(e.ctx, dashboard.View{MemberID: "m-alice", Tiles: map[string]widgetcfg.Config{dashboard.TileMonth: {}}})
+	if err != nil {
+		t.Fatalf("Dashboard.Page: %v", err)
+	}
+	rep, err := e.host.Reports.Page(e.ctx, reports.View{
+		Time:      reports.Time{Kind: reports.Month, From: figDay(2026, time.March, 1)},
+		MemberIDs: []string{"m-alice"},
+	})
+	if err != nil {
+		t.Fatalf("Reports.Page: %v", err)
+	}
+	repByMember, err := e.host.Reports.Page(e.ctx, reports.View{
+		Time: reports.Time{Kind: reports.Month, From: figDay(2026, time.March, 1)},
+		By:   reports.ByMember,
+	})
+	if err != nil {
+		t.Fatalf("Reports.Page(ByMember): %v", err)
+	}
+	txp, err := e.host.Transactions.Page(e.ctx, transactions.View{
+		Time:      transactions.Time{Kind: transactions.ThisMonth},
+		MemberIDs: []string{"m-alice"},
+	})
+	if err != nil {
+		t.Fatalf("Transactions.Page: %v", err)
+	}
+	txNone, err := e.host.Transactions.Page(e.ctx, transactions.View{
+		Time:      transactions.Time{Kind: transactions.ThisMonth},
+		MemberIDs: []string{transactions.None},
+	})
+	if err != nil {
+		t.Fatalf("Transactions.Page(None): %v", err)
+	}
+	tile, err := e.host.Studio.Tile(e.ctx, "custom:exp", studio.View{
+		From: figDay(2026, time.March, 1), To: figDay(2026, time.March, 31), MemberID: "m-alice",
+	})
+	if err != nil {
+		t.Fatalf("Studio.Tile: %v", err)
+	}
+	bp, err := e.host.Budgets.Page(e.ctx, budgets.View{MemberID: "m-alice"})
+	if err != nil {
+		t.Fatalf("Budgets.Page: %v", err)
+	}
+
+	if dash.Tiles.Month.Spending.Amount.Amount != wantAlice {
+		t.Errorf("Home Alice spending = %v, want $350.00", dash.Tiles.Month.Spending.Amount)
+	}
+	if rep.Out.Amount.Amount != wantAlice {
+		t.Errorf("Reports Alice spending = %v, want $350.00", rep.Out.Amount)
+	}
+	if txp.Answer.Spent.Amount.Amount != wantAlice {
+		t.Errorf("Transactions Alice spending = %v, want $350.00", txp.Answer.Spent.Amount)
+	}
+	if tile.Lines[0].Value.Money.Amount != wantAlice {
+		t.Errorf("Studio Alice expense = %v, want $350.00", tile.Lines[0].Value.Money)
+	}
+	if bp.Spent.Amount.Amount != wantAlice {
+		t.Errorf("Alice individual budget Spent = %v, want $350.00", bp.Spent.Amount)
+	}
+	// "No one" filter should find ONLY the $50 unassigned payment on Joint Checking (not Alice's solo account).
+	if txNone.Answer.Spent.Amount.Amount != 50_00 {
+		t.Errorf("Transactions None spending = %v, want $50.00", txNone.Answer.Spent.Amount)
+	}
+	// Reports ByMember breakdown must attribute $350 to Alice, $300 to Bob, and $50 to No one.
+	gotByMember := map[string]int64{}
+	for _, line := range repByMember.Went.Lines {
+		gotByMember[line.Name] = line.Amount.Amount
+	}
+	if gotByMember["Alice"] != wantAlice || gotByMember["Bob"] != 300_00 || gotByMember[""] != 50_00 {
+		t.Errorf("Reports ByMember = %v, want Alice=%d Bob=30000 household=5000", gotByMember, wantAlice)
+	}
 }

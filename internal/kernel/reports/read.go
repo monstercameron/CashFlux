@@ -164,11 +164,12 @@ func (f *facts) books(view View, from, to time.Time) (*lookback.Book, error) {
 	}
 	if len(view.MemberIDs) > 0 {
 		asked.Line = func(t domain.Transaction, line counted.Line) bool {
+			acct := f.account[t.AccountID]
 			return slices.ContainsFunc(view.MemberIDs, func(id string) bool {
 				if id == None {
-					return t.SplitLineIsUnassigned(line.Split)
+					return t.LineBelongsToHousehold(line.Split, acct)
 				}
-				return t.SplitLineHasOwner(line.Split, id)
+				return t.LineBelongsTo(line.Split, acct, id)
 			})
 		}
 	}

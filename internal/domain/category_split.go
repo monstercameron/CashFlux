@@ -103,6 +103,44 @@ func (t Transaction) SplitLineIsUnassigned(s CategorySplit) bool {
 	return s.MemberID == "" && t.IsUnassigned()
 }
 
+// EffectiveLineOwners returns who a payment line belongs to:
+//  1. the member named on the split line, if any;
+//  2. else the members named on the payment, if any;
+//  3. else, when the account belongs to one person alone (no shares), that person;
+//  4. else nil, meaning nobody (the household).
+func (t Transaction) EffectiveLineOwners(s CategorySplit, acct Account) []string {
+	if s.MemberID != "" {
+		return []string{s.MemberID}
+	}
+	if owners := t.Owners(); len(owners) > 0 {
+		return owners
+	}
+	if solo := acct.SoloOwner(); solo != "" {
+		return []string{solo}
+	}
+	return nil
+}
+
+// LineBelongsTo reports whether a payment line belongs to memberID under EffectiveLineOwners.
+func (t Transaction) LineBelongsTo(s CategorySplit, acct Account, memberID string) bool {
+	if memberID == "" {
+		return false
+	}
+	if s.MemberID != "" {
+		return s.MemberID == memberID
+	}
+	if !t.IsUnassigned() {
+		return t.HasOwner(memberID)
+	}
+	return acct.SoloOwner() == memberID
+}
+
+// LineBelongsToHousehold reports whether a payment line belongs to nobody ("No one" / household)
+// under EffectiveLineOwners: no split member, no payment members, and no solo account owner.
+func (t Transaction) LineBelongsToHousehold(s CategorySplit, acct Account) bool {
+	return s.MemberID == "" && t.IsUnassigned() && acct.SoloOwner() == ""
+}
+
 // MatchesMember reports whether the transaction belongs to member id, checking
 // per-line owners when the transaction is split.
 func (t Transaction) MatchesMember(id string) bool {

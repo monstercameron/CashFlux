@@ -215,7 +215,7 @@ func TestOfMember(t *testing.T) {
 		t.Fatal(err)
 	}
 	is(t, h, map[string]string{
-		"accounts": "3", "assets": "239/2", "liabilities": "120", "income": "0", "expense": "25/2", "budgets": "0", "goals": "0", "tasks": "0",
+		"accounts": "3", "assets": "239/2", "liabilities": "120", "income": "0", "expense": "0", "budgets": "0", "goals": "0", "tasks": "0",
 		"account_checking_balance": "388999/100", "account_checking_2_balance": "7", "both": "389699/100",
 		"interest_drag_monthly": "1", "debt_visa_2_carry": "1", "budget_food_limit": "300", "goal_trip_saved": "1000",
 	})

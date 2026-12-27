@@ -91,7 +91,7 @@ func Budgets(r kernel.Reader, now time.Time) (budgeting.ViewInput, error) {
 	if err := kernel.Turn(r); err != nil {
 		return in, err
 	}
-	ledger := budgeting.NewNettedLedgerAsOf(in.Transactions, now, links)
+	ledger := budgeting.WithAccountOwners(budgeting.NewNettedLedgerAsOf(in.Transactions, now, links), in.Accounts)
 	in.Ledger = &ledger
 	return in, kernel.Turn(r)
 }

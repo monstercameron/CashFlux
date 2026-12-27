@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/counted"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -312,15 +313,6 @@ func (w whose) account(a domain.Account) bool {
 	return w.memberID == "" || a.OwnerID == w.memberID || !w.only && (a.OwnerID == domain.GroupOwnerID || a.Scope == domain.ScopeShared)
 }
 
-// transaction reports whether a transaction counts. One without a person belongs to who has the
-// account.
-func (w whose) transaction(t domain.Transaction, accounts map[string]domain.Account) bool {
-	if w.only && !t.IsUnassigned() {
-		return t.HasOwner(w.memberID)
-	}
-	return w.account(accounts[t.AccountID])
-}
-
 func (m *moment) accounts() map[string]domain.Account {
 	if m.acctMap != nil {
 		return m.acctMap
@@ -363,13 +355,17 @@ func (m *moment) lines(asked lookback.Asked) (*lookback.Book, error) {
 	return m.allLines.Of(asked)
 }
 
-// inView limits a question to the accounts of whom somebody is looking at.
-func (m *moment) inView() func(accountID string) bool {
+// flowAsked limits flow queries to the member in view under the shared payment-ownership rule.
+func (m *moment) flowAsked() lookback.Asked {
 	if m.memberID == "" {
-		return nil
+		return lookback.Asked{}
 	}
-	accounts, mine := m.accounts(), m.whose("")
-	return func(id string) bool { return mine.account(accounts[id]) }
+	accounts, memberID := m.accounts(), m.memberID
+	return lookback.Asked{
+		Line: func(t domain.Transaction, line counted.Line) bool {
+			return t.LineBelongsTo(line.Split, accounts[t.AccountID], memberID)
+		},
+	}
 }
 
 // union joins lists of currencies: sorted, without repeats, and nil for none.

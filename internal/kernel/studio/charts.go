@@ -123,7 +123,7 @@ func (m *moment) worth(months []lookback.Period) ([]dot, []string, error) {
 }
 
 func (m *moment) flow(months []lookback.Period) (out []dot, missing []string, err error) {
-	book, err := m.lines(lookback.Asked{Account: m.inView()})
+	book, err := m.lines(m.flowAsked())
 	if err != nil {
 		return nil, nil, err
 	}
@@ -145,9 +145,10 @@ func (m *moment) limited(c ChartOf, months []lookback.Period) (out []dot, missin
 	if c.FieldKey != "" && c.FieldValue == "" {
 		return nil, nil, errWaiting
 	}
-	categories := m.below(c.CategoryID)
-	asked := lookback.Asked{Account: m.inView(), Line: func(t domain.Transaction, line counted.Line) bool {
-		return (categories == nil || categories[line.CategoryID]) && (c.Tag == "" || hasTag(t, c.Tag)) &&
+	categories, accounts := m.below(c.CategoryID), m.accounts()
+	asked := lookback.Asked{Line: func(t domain.Transaction, line counted.Line) bool {
+		return (m.memberID == "" || t.LineBelongsTo(line.Split, accounts[t.AccountID], m.memberID)) &&
+			(categories == nil || categories[line.CategoryID]) && (c.Tag == "" || hasTag(t, c.Tag)) &&
 			(c.FieldKey == "" || strings.EqualFold(fieldValue(t, c.FieldKey), c.FieldValue))
 	}}
 	if len(months) > 0 {

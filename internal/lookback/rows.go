@@ -66,18 +66,25 @@ func ByTag() By {
 
 // ByPerson gives every person a row. A line belongs to the person named on it, else to the people
 // of the transaction. weights says how several people share, nil means in equal parts. Without a
-// person the key is empty.
+// person the key is empty. Call ByPersonIn when accounts are known so unassigned payments on a
+// solo account belong to that account's owner.
 func ByPerson(weights func(domain.Transaction) map[string]int64) By {
+	return ByPersonIn(nil, weights)
+}
+
+// ByPersonIn is ByPerson with the household's accounts so unassigned lines on a solo account
+// belong to that account's owner, matching domain.Transaction.EffectiveLineOwners.
+func ByPersonIn(accounts map[string]domain.Account, weights func(domain.Transaction) map[string]int64) By {
 	return func(t domain.Transaction, line counted.Line) []Part {
-		if line.Split.MemberID != "" {
-			return []Part{{Key: line.Split.MemberID, Weight: 1}}
-		}
-		owners := slices.Sorted(slices.Values(t.Owners()))
+		owners := slices.Sorted(slices.Values(t.EffectiveLineOwners(line.Split, accounts[t.AccountID])))
 		if len(owners) == 0 {
 			return []Part{{Weight: 1}}
 		}
+		if len(owners) == 1 {
+			return []Part{{Key: owners[0], Weight: 1}}
+		}
 		var agreed map[string]int64
-		if weights != nil && len(owners) > 1 {
+		if weights != nil {
 			agreed = weights(t)
 		}
 		out := make([]Part, 0, len(owners))

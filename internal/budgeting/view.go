@@ -173,6 +173,7 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 	} else {
 		ledger = NewNettedLedger(in.Transactions)
 	}
+	ledger = WithAccountOwners(ledger, in.Accounts)
 	in.Ledger = &ledger
 	in.Transactions = ledger
 	b = b.WithBaseCurrency(in.Base)

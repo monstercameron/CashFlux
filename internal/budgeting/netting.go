@@ -100,3 +100,37 @@ func settled(all []domain.Transaction, copied bool) NettedLedger {
 // Keep its NettedLedger type when passing it to another budgeting evaluator so
 // reconstructing the read model remains idempotent. Never mutate this view.
 func (l NettedLedger) Transactions() NettedLedger { return l }
+
+// WithAccountOwners resolves the effective owner of unassigned transactions on solo accounts
+// (accounts belonging to one person alone, with no shares) so individual budgets follow the same
+// payment-ownership rule as Home, Reports, Transactions, and Studio. Archived accounts still
+// resolve their solo owner for historical flow. The input slice is copied only when needed.
+func WithAccountOwners(all NettedLedger, accounts []domain.Account) NettedLedger {
+	if len(accounts) == 0 || len(all) == 0 {
+		return all
+	}
+	solo := make(map[string]string, len(accounts))
+	for _, a := range accounts {
+		if owner := a.SoloOwner(); owner != "" {
+			solo[a.ID] = owner
+		}
+	}
+	if len(solo) == 0 {
+		return all
+	}
+	copied := false
+	for i := range all {
+		if !all[i].IsUnassigned() {
+			continue
+		}
+		owner := solo[all[i].AccountID]
+		if owner == "" {
+			continue
+		}
+		if !copied {
+			all, copied = slices.Clone(all), true
+		}
+		all[i].MemberIDs = []string{owner}
+	}
+	return all
+}
