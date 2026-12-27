@@ -45,7 +45,7 @@ func (p *paperDevice) do(id, command string, at time.Time, undoes string, change
 	}
 	for _, c := range changes {
 		r := auditlog.RecordChange{Table: c.Table, ID: c.ID, Before: string(c.Before), After: string(c.After)}
-		if c.Table == valueTable {
+		if c.Table == valueTable && c.Before != nil { // the app writes no values for what is new
 			r.Fields = []auditlog.FieldValues{{Before: c.Before, After: c.After}}
 		}
 		entry.Changes = append(entry.Changes, r)
@@ -221,5 +221,19 @@ func TestACommandFromBeforeALongAbsenceIsStillWhole(t *testing.T) {
 	}
 	if want := []string{"both"}; !slices.Equal(dropped, want) {
 		t.Errorf("named as lost: %v, want %v", dropped, want)
+	}
+}
+
+// Both devices paid the same bill, and theirs are the first paid marks ever. The marks were written at
+// other moments, but the payment is there, so it is not named as lost.
+func TestTheFirstPaidBillIsNotNamedAsLostWhenTheOtherDeviceHasIt(t *testing.T) {
+	phone, laptop := &paperDevice{t, household()}, &paperDevice{t, household()}
+	phone.do("by-phone", "recurring.pay", paperDay, "", payRent(1200))
+	laptop.do("by-laptop", "recurring.pay", paperDay.Add(time.Hour), "", func(ds *store.Dataset) {
+		payRent(1200)(ds)
+		ds.KV = map[string]string{bills.PaidKey: noMarks}
+	})
+	if dropped, _ := DroppedAuditEntries(phone.ds, laptop.ds, paperDay); len(dropped) != 0 {
+		t.Errorf("named as lost: %v", dropped)
 	}
 }

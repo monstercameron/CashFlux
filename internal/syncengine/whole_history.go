@@ -181,9 +181,10 @@ func newCommandIndex(entries []auditlog.Entry, trans map[string]map[RecordKey][2
 	return indexCommands(entries, trans, false)
 }
 
-// newReportIndex is an index for telling a person what is lost. A command whose values were cleared no
-// longer says which dates it marked as paid, but when another one of the same kind left every record
-// exactly the same, its work is still there and is not named as lost. Merging never relies on this.
+// newReportIndex is an index for telling a person what is lost. A command whose values were cleared, or
+// that wrote the first marks ever, does not always say which dates it marked as paid. But when another
+// one of the same kind left every record exactly the same, its work is still there and is not named as
+// lost. Merging never relies on this.
 func newReportIndex(entries []auditlog.Entry, trans map[string]map[RecordKey][2]string) commandIndex {
 	return indexCommands(entries, trans, true)
 }
@@ -422,7 +423,7 @@ func sameCommandBody(a, b auditlog.Entry, aTrans, bTrans map[RecordKey][2]string
 				}
 				continue
 			}
-			if report && (!okA && a.Dropped || !okB && b.Dropped) && changesRecords(a) {
+			if report && (!okA || !okB) && changesRecords(a) {
 				continue
 			}
 			if !sameListKeyDelta(xa.Before, xa.After, xb.Before, xb.After) {
