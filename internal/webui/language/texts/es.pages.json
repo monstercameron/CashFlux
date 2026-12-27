@@ -6470,6 +6470,7 @@
 		"web.saving.newer.text": "Recarga esta página para abrirlo con la versión más nueva. No se eliminó ni se cambió nada.",
 		"web.saving.open.failed": "No funcionó. No se cambió nada.",
 		"web.saving.reload": "Recargar",
+		"web.saving.rescue.note": "La copia descargada contiene todo tal como está guardado en este dispositivo, incluidos los datos de conexión, y es solo para ti.",
 		"web.saving.server": "Este hogar está en un servidor",
 		"web.saving.server.text": "Esta versión de CashFlux todavía no puede guardar allí. Abre el hogar en el CashFlux que usabas hasta ahora. No se eliminó ni se cambió nada.",
 		"web.saving.stopped": "CashFlux también está abierto en otra ventana, y esa ha guardado",

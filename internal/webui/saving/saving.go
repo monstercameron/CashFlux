@@ -344,18 +344,21 @@ func (s *saving) unopened(ctx context.Context, trouble settings.Trouble) h.Node 
 	if trouble == settings.TroubleNewer || trouble == settings.TroubleServer {
 		about := never(trouble)
 		return design.Notice(ctx, widgets.AlertOpts{
-			Common: kit.Common{ID: "saving"}, Tone: widgets.ToneWarning, Live: true, Title: kit.Msg(about), Text: kit.Msg(about + ".text"),
+			Common: kit.Common{ID: "saving"}, Tone: widgets.ToneWarning, Live: true, Title: kit.Msg(about),
+			Text:    kit.Lit(i18n.T(ctx, about+".text") + " " + i18n.T(ctx, "web.saving.rescue.note")),
 			Actions: append(s.reload(trouble), s.action("file", "web.saving.newer.file", kit.Secondary, s.rescue)),
 		})
 	}
 	why, actions := "web.saving.unopened.unread", []widgets.Action{s.action("try", "web.saving.try", kit.Primary, s.try)}
+	hasRescue := false
 	switch trouble {
 	case settings.TroubleDamaged:
-		why = "web.saving.unopened.damaged"
+		why, hasRescue = "web.saving.unopened.damaged", true
 		again := s.action("new", "web.saving.unopened.new", kit.Secondary, s.startOver)
 		again.OnClick = func() { s.asking.Set(true) }
 		actions = append(actions, s.action("file", "web.saving.unopened.file", kit.Secondary, s.rescue), again)
 	case settings.TroubleUnusable, settings.TroubleOwner:
+		hasRescue = true
 		if why = "web.saving.unopened.unusable"; trouble == settings.TroubleOwner {
 			why = "web.saving.unopened.owner"
 		}
@@ -365,10 +368,14 @@ func (s *saving) unopened(ctx context.Context, trouble settings.Trouble) h.Node 
 	case settings.TroublePending:
 		why = "web.saving.unopened.pending"
 	}
+	text := i18n.T(ctx, why) + " " + i18n.T(ctx, "web.saving.unopened.kept")
+	if hasRescue {
+		text += " " + i18n.T(ctx, "web.saving.rescue.note")
+	}
 	return h.Fragment(
 		design.Notice(ctx, widgets.AlertOpts{
 			Common: kit.Common{ID: "saving"}, Tone: widgets.ToneDanger, Live: true, Title: kit.Msg("web.saving.unopened"),
-			Text:    kit.Lit(i18n.T(ctx, why) + " " + i18n.T(ctx, "web.saving.unopened.kept")),
+			Text:    kit.Lit(text),
 			Actions: actions,
 		}),
 		widgets.Dialog(ctx, widgets.DialogOpts{Alert: true, SurfaceOpts: widgets.SurfaceOpts{

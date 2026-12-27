@@ -369,6 +369,35 @@ func TestADamagedHousehold(t *testing.T) {
 	s.says(t, "The page")
 }
 
+func TestRescueDownloadNotesWhatItContains(t *testing.T) {
+	const note = "everything as saved on this device, including connection details, and is meant for you only"
+	for _, trouble := range []settings.Trouble{
+		settings.TroubleDamaged,
+		settings.TroubleNewer,
+		settings.TroubleServer,
+		settings.TroubleUnusable,
+		settings.TroubleOwner,
+	} {
+		t.Run("shown_"+string(trouble), func(t *testing.T) {
+			s := open(t, settings.SavingStatus{State: settings.SavingUnopened, Trouble: trouble})
+			s.says(t, note)
+		})
+	}
+	for _, trouble := range []settings.Trouble{
+		settings.TroubleUnread,
+		settings.TroubleLocked,
+		settings.TroublePasscode,
+		settings.TroublePending,
+	} {
+		t.Run("absent_"+string(trouble), func(t *testing.T) {
+			s := open(t, settings.SavingStatus{State: settings.SavingUnopened, Trouble: trouble})
+			if strings.Contains(s.Text(), note) {
+				t.Errorf("unexpected rescue note for %s: %q", trouble, s.Text())
+			}
+		})
+	}
+}
+
 func TestTheBrowserIsAskedOnce(t *testing.T) {
 	for name, c := range map[string]struct {
 		press  string
