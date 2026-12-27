@@ -201,6 +201,11 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 			periodTxns = transactionsInPeriod(periodTxns, spendStart, end)
 		}
 	}
+	// A payment dated after today is not spent yet, so it has not paid its bill either: until its day the bill is
+	// still to be paid.
+	if spendEnd.Before(end) {
+		periodTxns = transactionsInPeriod(periodTxns, spendStart, spendEnd)
+	}
 	periodLedger := NettedLedger(periodTxns)
 	st, err := evaluateWith(eval, periodLedger, spendStart, spendEnd, in.Rates, DefaultNearThreshold, func(id string) bool { return eval.TracksCategory(id) || v.Covers[id] })
 	if err != nil {
