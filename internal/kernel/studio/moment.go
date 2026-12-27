@@ -102,6 +102,12 @@ func readTile(r kernel.Reader, now time.Time, memberID, tileID string) (*moment,
 				return nil, err
 			}
 			if flowOnly {
+				if records.Data.Categories, err = kernel.List(r, kernel.Categories); err != nil {
+					return nil, err
+				}
+				if records.Data.Members, err = kernel.List(r, kernel.Members); err != nil {
+					return nil, err
+				}
 				m.records = records
 				m.rates = m.records.Data.Rates
 				m.decimals = m.rates.TwoDecimals.Decimals(m.rates.Base)

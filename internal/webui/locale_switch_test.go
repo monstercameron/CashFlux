@@ -119,11 +119,17 @@ func TestLiveLanguageSwitchMatchesFreshRender(t *testing.T) {
 	enWords := words.DefaultBundle()
 	translate := translated(func(key string, args ...any) string { return enWords.T(words.English, key, args...) })
 
-	openAt := func(t *testing.T, p page, address, locale string) (*testkit.TestDOM, context.Context) {
+	openAt := func(t *testing.T, p page, address, locale string) (*testkit.TestDOM, context.Context, *design.Runtime) {
 		t.Helper()
 		design.SetLanguage(locale)
 		started := rx.New(false)
 		var capturedCtx context.Context
+		rt := &design.Runtime{
+			Kernel:  host.Kernel,
+			Commits: commits.Version(),
+			Problem: func(err error) string { return kernelcopy.Problem(err, translate, saidDays) },
+			Notices: func(notices []kernel.Notice) string { return kernelcopy.Notices(notices, translate, saidDays) },
+		}
 		mux := router.New()
 		mux.Layout(func(ctx context.Context, _ *router.Context, outlet h.Node) h.Node {
 			capturedCtx = ctx
@@ -134,12 +140,7 @@ func TestLiveLanguageSwitchMatchesFreshRender(t *testing.T) {
 		ui := app.New(mux,
 			app.WithI18n(i18n.Config{DefaultLocale: locale, Supported: append([]string{language.English}, language.Tags()...), Bundle: bundle}),
 			app.WithSetup(func(ctx context.Context) context.Context {
-				return design.Provide(shell.WithMotion(ctx), &design.Runtime{
-					Kernel:  host.Kernel,
-					Commits: commits.Version(),
-					Problem: func(err error) string { return kernelcopy.Problem(err, translate, saidDays) },
-					Notices: func(notices []kernel.Notice) string { return kernelcopy.Notices(notices, translate, saidDays) },
-				})
+				return design.Provide(shell.WithMotion(ctx), rt)
 			}),
 		)
 		env := testkit.New(t, testkit.WithApp(ui))
@@ -148,8 +149,8 @@ func TestLiveLanguageSwitchMatchesFreshRender(t *testing.T) {
 		i18n.SetLocale(capturedCtx, locale)
 		started.Set(true)
 		dom.Flush()
-		settle(t, dom)
-		return dom, capturedCtx
+		settle(t, dom, rt)
+		return dom, capturedCtx, rt
 	}
 
 	for _, p := range allPages {
@@ -162,27 +163,27 @@ func TestLiveLanguageSwitchMatchesFreshRender(t *testing.T) {
 		}
 		t.Run(p.id, func(t *testing.T) {
 			// Fresh ES and fresh EN references.
-			domES, _ := openAt(t, p, address, "es")
+			domES, _, _ := openAt(t, p, address, "es")
 			wantES := snapshotPage(domES)
-			domEN, _ := openAt(t, p, address, "en")
+			domEN, _, _ := openAt(t, p, address, "en")
 			wantEN := snapshotPage(domEN)
 
 			// Switch live EN -> ES on the open EN page.
-			domSwitchES, ctxES := openAt(t, p, address, "en")
+			domSwitchES, ctxES, rtES := openAt(t, p, address, "en")
 			design.SetLanguage("es")
 			i18n.SetLocale(ctxES, "es")
 			commits.Version().Update(func(n uint64) uint64 { return n + 1 })
-			settle(t, domSwitchES)
+			settle(t, domSwitchES, rtES)
 			if diff := diffSnapshots(wantES, snapshotPage(domSwitchES)); diff != "" {
 				t.Errorf("EN -> ES mismatch on %s:\n%s", address, diff)
 			}
 
 			// Switch live ES -> EN on the open ES page.
-			domSwitchEN, ctxEN := openAt(t, p, address, "es")
+			domSwitchEN, ctxEN, rtEN := openAt(t, p, address, "es")
 			design.SetLanguage("en")
 			i18n.SetLocale(ctxEN, "en")
 			commits.Version().Update(func(n uint64) uint64 { return n + 1 })
-			settle(t, domSwitchEN)
+			settle(t, domSwitchEN, rtEN)
 			if diff := diffSnapshots(wantEN, snapshotPage(domSwitchEN)); diff != "" {
 				t.Errorf("ES -> EN mismatch on %s:\n%s", address, diff)
 			}
@@ -197,7 +198,7 @@ func TestLiveLanguageSwitchMatchesFreshRender(t *testing.T) {
 				break
 			}
 		}
-		dom, ctx := openAt(t, txPage, "/transactions?open=new", "en")
+		dom, ctx, rt := openAt(t, txPage, "/transactions?open=new", "en")
 		// Wait for form inputs to mount.
 		deadline := time.Now().Add(3 * time.Second)
 		for time.Now().Before(deadline) {
@@ -225,7 +226,7 @@ func TestLiveLanguageSwitchMatchesFreshRender(t *testing.T) {
 		design.SetLanguage("es")
 		i18n.SetLocale(ctx, "es")
 		commits.Version().Update(func(n uint64) uint64 { return n + 1 })
-		settle(t, dom)
+		settle(t, dom, rt)
 
 		if got := typed.Value(); got != "125.50" {
 			t.Errorf("typed value lost after live language switch: got %q", got)
@@ -236,26 +237,27 @@ func TestLiveLanguageSwitchMatchesFreshRender(t *testing.T) {
 	})
 }
 
-func settle(t *testing.T, dom *testkit.TestDOM) {
+func settle(t *testing.T, dom *testkit.TestDOM, rt *design.Runtime) {
 	t.Helper()
-	// Wait until all async reads clear aria-busy and DOM text stops changing for a brief window.
-	deadline := time.Now().Add(5 * time.Second)
-	var last string
-	stable := 0
+	// Wait on definite completion signs: zero in-flight Read/ReadBy queries (including refetches
+	// triggered by commits and deferred stage reads), zero aria-busy elements, zero pending row
+	// spacers, and no DOM change across a full reactive flush.
+	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		dom.Flush()
-		busy := len(dom.QueryAll(`[aria-busy="true"]`))
-		cur := dom.Text()
-		if busy == 0 && cur == last {
-			stable++
-			if stable >= 6 {
-				return
-			}
-		} else {
-			last = cur
-			stable = 0
+		if rt.ReadsPending() || len(dom.QueryAll(`[aria-busy="true"]`)) > 0 || len(dom.QueryAll(`[data-row-room]`)) > 0 {
+			runtime.Gosched()
+			time.Sleep(time.Millisecond)
+			continue
 		}
-		time.Sleep(5 * time.Millisecond)
+		before := dom.Text()
+		dom.Flush()
+		if !rt.ReadsPending() && len(dom.QueryAll(`[aria-busy="true"]`)) == 0 && len(dom.QueryAll(`[data-row-room]`)) == 0 && dom.Text() == before {
+			return
+		}
+		runtime.Gosched()
 	}
 	dom.Flush()
+	t.Fatalf("page did not settle within timeout (readsPending=%v busy=%d rowRooms=%d)",
+		rt.ReadsPending(), len(dom.QueryAll(`[aria-busy="true"]`)), len(dom.QueryAll(`[data-row-room]`)))
 }

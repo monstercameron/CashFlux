@@ -53,9 +53,11 @@ type rawData struct {
 const longRead = 30 * time.Millisecond
 
 func newRawData(ctx context.Context, by func(*rx.Track) any, query func(context.Context, any) (any, error)) *rawData {
-	commits := Use(ctx).refresh.version
+	rt := Use(ctx)
+	commits := rt.refresh.version
 	source := func(t *rx.Track) rawKey { return rawKey{commits.Get(t), by(t)} }
 	r := &rawData{last: rx.New[*rawBox](nil)}
+	rt.reads.Store(r, struct{}{})
 	r.resource = rx.NewResourceSource(ctx, source, func(ctx context.Context, k rawKey) (*rawBox, error) {
 		long := time.NewTimer(longRead)
 		defer long.Stop()
@@ -83,10 +85,25 @@ func newRawData(ctx context.Context, by func(*rx.Track) any, query func(context.
 	// Drop retained page answers when the owning page is left (fixes /allocate and /recurring leak).
 	rx.OnCleanup(ctx, func() {
 		r.closed.Store(true)
+		rt.reads.Delete(r)
 		r.last.Set(nil)
 		r.resource.Mutate(nil)
 	})
 	return r
+}
+
+// ReadsPending reports whether any active Read or ReadBy on this Runtime is currently loading or
+// refetching in the background.
+func (r *Runtime) ReadsPending() bool {
+	pending := false
+	r.reads.Range(func(key, _ any) bool {
+		if rd, ok := key.(*rawData); ok && !rd.closed.Load() && rd.resource.IsLoading(rx.Untracked()) {
+			pending = true
+			return false
+		}
+		return true
+	})
+	return pending
 }
 
 func (r *rawData) ready(t *rx.Track) bool { return r.last.Get(t) != nil }
