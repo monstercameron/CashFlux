@@ -12,6 +12,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
+// Report R7-squad-2-9: oversized planned amounts must return ProblemTooLarge
+// instead of ProblemPlanned so the field explains that the amount is too large.
 func TestEventsRefusePlannedAmountsAboveMax(t *testing.T) {
 	_, api := household(t)
 	over := money.MaxMinor + 1
@@ -29,8 +31,8 @@ func TestEventsRefusePlannedAmountsAboveMax(t *testing.T) {
 		_, err := api.Add(t.Context(), d)
 		var invalid *kernel.InvalidError
 		if !errors.As(err, &invalid) || len(invalid.Problems) == 0 ||
-			invalid.Problems[0].Field != "planned" || invalid.Problems[0].Code != events.ProblemPlanned {
-			t.Errorf("Add %s: got %v, want planned=%s", name, err, events.ProblemPlanned)
+			invalid.Problems[0].Field != "planned" || invalid.Problems[0].Code != events.ProblemTooLarge {
+			t.Errorf("Add %s: got %v, want planned=%s", name, err, events.ProblemTooLarge)
 		}
 	}
 
@@ -48,7 +50,7 @@ func TestEventsRefusePlannedAmountsAboveMax(t *testing.T) {
 	_, err := api.Edit(t.Context(), edit)
 	var invalid *kernel.InvalidError
 	if !errors.As(err, &invalid) || len(invalid.Problems) == 0 ||
-		invalid.Problems[0].Field != "planned" || invalid.Problems[0].Code != events.ProblemPlanned {
-		t.Fatalf("Edit > MaxMinor: got %v, want planned=%s", err, events.ProblemPlanned)
+		invalid.Problems[0].Field != "planned" || invalid.Problems[0].Code != events.ProblemTooLarge {
+		t.Fatalf("Edit > MaxMinor: got %v, want planned=%s", err, events.ProblemTooLarge)
 	}
 }

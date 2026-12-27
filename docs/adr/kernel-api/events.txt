@@ -8,6 +8,7 @@ const ProblemLastDay
 const ProblemName
 const ProblemPlanned
 const ProblemPlannedCurrency
+const ProblemTooLarge
 const Proposed
 const Taken
 const Upcoming

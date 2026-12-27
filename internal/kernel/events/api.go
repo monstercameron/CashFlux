@@ -221,7 +221,8 @@ const (
 	ProblemFirstDay = "events.problem.firstDay"
 	ProblemLastDay  = "events.problem.lastDay"
 	// ProblemPlanned means a planned amount below zero, ProblemPlannedCurrency one in a currency without
-	// an exchange rate.
+	// an exchange rate, and ProblemTooLarge one above the largest amount CashFlux can hold.
 	ProblemPlanned         = "events.problem.planned"
 	ProblemPlannedCurrency = "events.problem.plannedCurrency"
+	ProblemTooLarge        = "events.problem.tooLarge"
 )

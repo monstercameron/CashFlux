@@ -192,7 +192,8 @@ func TestMoneyThatCannotBeCountedIsRefused(t *testing.T) {
 		goal domain.Goal
 		want string
 	}{
-		"more than can be counted": {full, "amount " + ProblemEmpty},
+		// Report R7-squad-2-9: oversized totals report ProblemTooLarge instead of ProblemEmpty.
+		"more than can be counted": {full, "amount " + ProblemTooLarge},
 		"no rate for the goal":     {foreign, "amount " + ProblemRate},
 	} {
 		for way, fromID := range map[string]string{"moved": "checking", "already there": ""} {

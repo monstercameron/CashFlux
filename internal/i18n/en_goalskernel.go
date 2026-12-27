@@ -14,7 +14,8 @@ var goalsKernelKeys = Catalog{
 	"goals.problem.currency": "The amount has to be in the currency of the account.",
 	"goals.problem.future":   "Choose today or an earlier day.",
 	// %s = name of the account, %s = amount.
-	"goals.problem.tooMuch": "“%s” can give at most %s. The rest of its money is set aside already.",
+	"goals.problem.tooMuch":  "“%s” can give at most %s. The rest of its money is set aside already.",
+	"goals.problem.tooLarge": "That amount is too large. Enter a smaller amount.",
 	// %s = amount.
 	"goals.problem.hasLess": "The goal only has %s there.",
 	"goals.problem.used":    "Only %s of this is still set aside, so it cannot be taken back.",

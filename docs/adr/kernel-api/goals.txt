@@ -86,6 +86,7 @@ const ProblemRoundUpGoal
 const ProblemRoundUpTwice
 const ProblemSame
 const ProblemTarget
+const ProblemTooLarge
 const ProblemTooMuch
 const ProblemUsed
 const ProposalFree

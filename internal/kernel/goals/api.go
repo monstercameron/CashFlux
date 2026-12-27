@@ -565,6 +565,8 @@ const (
 	// ProblemTooMuch means that an account does not hold that much beyond what is set aside there.
 	// The arguments are its name and what it could give.
 	ProblemTooMuch = "goals.problem.tooMuch"
+	// ProblemTooLarge means that an amount is larger than CashFlux can hold.
+	ProblemTooLarge = "goals.problem.tooLarge"
 	// ProblemHasLess means that the goal has less than that in the place. The argument is what it has.
 	ProblemHasLess = "goals.problem.hasLess"
 	// ProblemUsed means that part of an entry is no longer set aside. The argument is what is left.

@@ -41,6 +41,7 @@ var eventsKeys = Catalog{
 	"events.problem.lastDay":         "The last day can't be before %s.",
 	"events.problem.planned":         "Enter what the event may cost, or leave it blank.",
 	"events.problem.plannedCurrency": "Add an exchange rate for this currency first.",
+	"events.problem.tooLarge":        "That amount is too large. Enter a smaller amount.",
 	"events.problem.unreadable":      "Choose a last day, or leave it blank.",
 	"events.openEnded":               "open-ended",
 	"events.chipTitle":               "Part of the \"%s\" event",

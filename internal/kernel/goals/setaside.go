@@ -146,11 +146,11 @@ func counts(tx *kernel.Tx, goal domain.Goal, amount money.Money, rates currency.
 		return err
 	}
 	if converted.ExceedsMax() || goal.CurrentAmount.ExceedsMax() {
-		return problem("amount", ProblemEmpty)
+		return problem("amount", ProblemTooLarge)
 	}
 	for _, part := range goal.Allocations {
 		if part.Amount.ExceedsMax() {
-			return problem("amount", ProblemEmpty)
+			return problem("amount", ProblemTooLarge)
 		}
 	}
 	if _, err := goalplan.Of(goal, rates, tx.Today()); err != nil {
@@ -181,7 +181,7 @@ func addAside(tx *kernel.Tx, goal domain.Goal, aside SetAside, roundUp bool, rat
 			return goal, unusable(err)
 		}
 		if total.ExceedsMax() {
-			return goal, problem("amount", ProblemEmpty)
+			return goal, problem("amount", ProblemTooLarge)
 		}
 		goal.CurrentAmount = total
 	} else {
@@ -234,8 +234,11 @@ func bring(tx *kernel.Tx, goal domain.Goal, to domain.Account, aside SetAside, d
 	if err != nil {
 		return "", err
 	}
-	if !leaving.IsPositive() || leaving.ExceedsMax() {
+	if !leaving.IsPositive() {
 		return "", problem("amount", ProblemEmpty)
+	}
+	if leaving.ExceedsMax() {
+		return "", problem("amount", ProblemTooLarge)
 	}
 	most, err := unclaimed(tx, from, tx.Today(), rates)
 	if err != nil {
@@ -352,8 +355,10 @@ func usable(id string, goal domain.Goal, amount *money.Money, code string) error
 	} else if goal.Archived {
 		problems.Add("goal", ProblemFinished, goal.Name)
 	}
-	if amount == nil || !amount.IsPositive() || amount.ExceedsMax() {
+	if amount == nil || !amount.IsPositive() {
 		problems.Add("amount", ProblemEmpty)
+	} else if amount.ExceedsMax() {
+		problems.Add("amount", ProblemTooLarge)
 	} else if code != "" && amount.Currency != code {
 		problems.Add("amount", ProblemCurrency)
 	}
