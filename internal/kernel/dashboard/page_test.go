@@ -1066,6 +1066,24 @@ func TestGoalsExcludeUnratedFromCounted(t *testing.T) {
 	}
 }
 
+// A paused goal is neither on track nor behind, so it is in neither of the two numbers.
+func TestAPausedGoalIsNeitherOnTrackNorBehind(t *testing.T) {
+	f, api := sample(t)
+	late, paused, habit := saving("late", 70000, on(1, 5)), saving("paused", 70000, on(1, 5)), saving("habit", 0, time.Time{})
+	paused.PausedUntil = on(12, 1)
+	habit.Kind, habit.TargetAmount, habit.PausedUntil = domain.GoalKindHabit, money.Money{}, on(12, 1)
+	kerneltest.Seed(t, f, kernel.Goals, saving("fine", 70000, time.Time{}), late, paused, habit)
+	g := home(t, api, "", dashboard.TileGoals).Tiles.Goals
+	if g.Total != 4 || g.Counted != 2 || g.OnTrack != 1 || g.Paused != 2 {
+		t.Errorf("of %d goals %d of %d are on track and %d paused, want 1 of 2, and 2 paused", g.Total, g.OnTrack, g.Counted, g.Paused)
+	}
+	for _, row := range g.Rows {
+		if want := row.ID == "paused" || row.ID == "habit"; row.Paused != want || want && row.OnTrack {
+			t.Errorf("%s: %+v", row.ID, row)
+		}
+	}
+}
+
 func TestBudgetsWithoutRateIncludesTransactionCurrencies(t *testing.T) {
 	f, api := sample(t)
 	yen := domain.Account{ID: "yen", Name: "Yen Cash", Type: domain.TypeCash, Class: domain.ClassAsset, Currency: "JPY", OpeningBalance: money.New(50000, "JPY")}

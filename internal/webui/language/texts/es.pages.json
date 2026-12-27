@@ -2407,6 +2407,7 @@
 		"web.dashboard.goals.by": "para {month}",
 		"web.dashboard.goals.none": "Ahorra para algo y mira aquí lo cerca que estás.",
 		"web.dashboard.goals.of": "{saved} de {target}",
+		"web.dashboard.goals.paused": "En pausa",
 		"web.dashboard.goals.reached": "Alcanzado",
 		"web.dashboard.goals.title": "Metas",
 		"web.dashboard.goals.unknown": "No se puede calcular sin un tipo de cambio.",
@@ -9641,6 +9642,10 @@
 		"web.dashboard.budgets.over": {
 			"one": "{number} presupuesto se ha pasado.",
 			"other": "{number} presupuestos se han pasado."
+		},
+		"web.dashboard.goals.allPaused": {
+			"one": "{count} meta está en pausa.",
+			"other": "{count} metas están en pausa."
 		},
 		"web.dashboard.goals.excluded": {
 			"one": "Sin contar: {goals}, que necesita un tipo de cambio para {currencies}.",

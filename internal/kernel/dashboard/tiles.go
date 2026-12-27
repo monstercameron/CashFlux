@@ -186,12 +186,12 @@ type Forecast struct {
 // Goals is how the goals are doing, soonest first and reached ones last.
 type Goals struct {
 	Rows []GoalRow
-	// Total is how many goals there are, shown or not. Counted is how many could be worked out, and
-	// OnTrack how many of those are on track. Unknown names the goals left out of Counted (for
-	// example for lack of an exchange rate), and UnknownCurrencies lists their missing currencies.
-	Total, Counted, OnTrack int
-	Unknown                 []string
-	UnknownCurrencies       []string
+	// Total is how many goals there are, shown or not. Counted is how many are on track or behind, and
+	// OnTrack how many of those are on track. Neither counts the Paused goals, nor the ones that Unknown
+	// names, which cannot be worked out. UnknownCurrencies lists the currencies those lack.
+	Total, Counted, OnTrack, Paused int
+	Unknown                         []string
+	UnknownCurrencies               []string
 }
 
 // GoalRow is one goal.
@@ -203,9 +203,9 @@ type GoalRow struct {
 	Percent       int
 	// Month is the target day, zero without one.
 	Month time.Time
-	// OnTrack means reached, or neither past its day nor behind. A goal that lacks an exchange rate
-	// is Unknown and not on track.
-	OnTrack, Reached, Unknown bool
+	// OnTrack means reached, or neither past its day nor behind. A Paused goal is neither on track nor
+	// behind, and one that lacks an exchange rate is Unknown.
+	OnTrack, Reached, Unknown, Paused bool
 }
 
 // RecentRow is one of the latest transactions.

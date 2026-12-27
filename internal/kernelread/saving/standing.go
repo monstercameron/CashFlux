@@ -24,6 +24,18 @@ const (
 	StandingOnTrack  Standing = "track"
 )
 
+// Pace says whether a goal counts among those that can be on track, and whether it is. A paused goal is
+// neither on track nor behind, one that lacks an exchange rate cannot be judged, and a finished one is over.
+func (s Standing) Pace() (counts, onTrack bool) {
+	switch s {
+	case StandingReached, StandingNoDay, StandingOnTrack:
+		return true, true
+	case StandingLate, StandingBehind:
+		return true, false
+	}
+	return false, false
+}
+
 // GoalStatus is where one goal stands and how much of it there is, as the Goals page says it.
 type GoalStatus struct {
 	Goal     domain.Goal

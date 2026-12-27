@@ -157,6 +157,22 @@ func TestGoalsTileExcludesUnratedFromDenominator(t *testing.T) {
 	s.WaitFor("excluded note", has(s, "Not counted: Trip to Kyoto, which needs an exchange rate for JPY."))
 }
 
+func TestGoalsTileLeavesPausedGoalsOut(t *testing.T) {
+	h := household(t)
+	if _, err := h.api.SetHidden(t.Context(), []string{dashboard.TileGoals}, false); err != nil {
+		t.Fatal(err)
+	}
+	paused := trip(70000)
+	paused.PausedUntil = on(12, 1)
+	kerneltest.Seed(t, h.Fixture, kernel.Goals, paused)
+	s := h.open(t, "/")
+	s.WaitFor("a paused goal is not on track", has(s, "1 goal is paused."))
+	s.WaitFor("its row says so", has(s, "Paused"))
+	if has(s, "of 1 goal is on track.")() {
+		t.Error("a paused goal is counted as on track")
+	}
+}
+
 func TestBudgetsTilePartialOnTrackAndMissingTxnCurrency(t *testing.T) {
 	h := household(t)
 	yen := domain.Account{ID: "yen", Name: "Yen Cash", Type: domain.TypeCash, Class: domain.ClassAsset, Currency: "JPY", OpeningBalance: money.New(50000, "JPY")}

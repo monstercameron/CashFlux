@@ -315,17 +315,22 @@ func (f *facts) goalList(limit int) (*Goals, error) {
 			Month:   st.Goal.TargetDate,
 			Reached: st.Standing == saving.StandingReached,
 			Unknown: st.Standing == saving.StandingUnknown,
+			Paused:  st.Standing == saving.StandingPaused,
+		}
+		var counts bool
+		if counts, row.OnTrack = st.Standing.Pace(); counts {
+			out.Counted++
+		}
+		if row.OnTrack {
+			out.OnTrack++
+		}
+		if row.Paused {
+			out.Paused++
 		}
 		if row.Unknown {
 			out.Unknown = append(out.Unknown, row.Name)
 			for _, code := range st.Missing {
 				missingCodes[code] = true
-			}
-		} else {
-			out.Counted++
-			row.OnTrack = st.Standing != saving.StandingLate && st.Standing != saving.StandingBehind
-			if row.OnTrack {
-				out.OnTrack++
 			}
 		}
 		out.Rows = append(out.Rows, row)

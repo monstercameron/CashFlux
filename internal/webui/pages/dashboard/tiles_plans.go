@@ -79,6 +79,10 @@ func (p *home) goalsTile(ctx context.Context) design.Tile {
 				says := design.SayCount("web.dashboard.goals.noneCounted", len(g.Unknown))
 				return &says
 			}
+			if g.Counted == 0 && g.Paused > 0 {
+				says := design.SayCount("web.dashboard.goals.allPaused", g.Paused)
+				return &says
+			}
 			says := design.SayCount("web.dashboard.goals.says", g.Counted, design.Figure("good", design.CountText(g.OnTrack), design.Plain))
 			return &says
 		},
@@ -117,6 +121,9 @@ func goalRows(ctx context.Context, s sheet) []design.Row {
 		row.Meter, row.Reading = &design.Meter{Percent: goal.Percent}, i18n.T(ctx, "web.dashboard.percent", i18n.Int("percent", goal.Percent))
 		if goal.Reached {
 			row.Reading, row.Tone, row.Meter.Tone = i18n.T(ctx, "web.dashboard.goals.reached"), design.Good, design.Good
+		}
+		if goal.Paused {
+			row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.dashboard.goals.paused")})
 		}
 		if goal.Financial {
 			row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.dashboard.goals.of",
