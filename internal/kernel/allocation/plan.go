@@ -153,12 +153,12 @@ func (b *book) ready(now time.Time, ask Ask) (*draft, error) {
 	// Asked before a step moves its places to the front: the rules share what the step leaves.
 	leads := len(d.places) > 0 && d.places[0].Does == Stay
 	if b.stored.rules.Mix == MixPlan {
-		step, err := b.next(now)
+		step, openQ, err := b.next(now)
 		if err != nil {
 			return nil, err
 		}
 		if step != nil {
-			p.Step = &Step{Kind: string(step.Kind), Ask: step.State != fixstep.ToDo}
+			p.Step = &Step{Kind: string(step.Kind), Ask: step.State != fixstep.ToDo, OpenQuestion: openQ}
 			if err := b.serve(d.places, *step, code); err != nil {
 				return nil, err
 			}

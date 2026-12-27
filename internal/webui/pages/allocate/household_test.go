@@ -135,3 +135,21 @@ func TestStayOnlyHidesShareButton(t *testing.T) {
 		t.Errorf("Add a savings goal href = %q, want /goals?open=new", href)
 	}
 }
+
+func TestPlaceReasonNamesStepAndOpenQuestion(t *testing.T) {
+	app, api := household(t, true)
+	s := open(t, app, api, "/allocate?open=account:card")
+	s.WaitFor("reason names debt step", has(s, "Fix my finances pays off expensive debt with spare money."))
+	s.WaitFor("reason mentions open question", has(s, "The insurance deductibles question in Fix my finances is still open and could change this."))
+
+	// After answering No to deductibles, Checking serves the deductibles step and names it.
+	if _, err := app.Do(t.Context(), kernel.Command{Name: "test.answer", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		return kernel.SetValue(tx, kernel.Values, fixstep.AnswerKey(fixstep.Deductibles), string(fixstep.No))
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	s2 := open(t, app, api, "/allocate?open=account:checking")
+	s2.WaitFor("reason names deductibles step", has(s2,
+		"Fix my finances keeps spare money for your insurance deductibles first.",
+	))
+}

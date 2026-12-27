@@ -58,6 +58,7 @@ type allocBase struct {
 	stored        stored
 	leftOut       map[string]bool
 	step          *fixstep.Step
+	openQuestion  string
 	stepDone      bool
 	stepErr       error
 }
@@ -107,7 +108,7 @@ func buildBase(r kernel.Reader, now time.Time) (allocBase, error) {
 		return allocBase{}, err
 	}
 	if b.stored.rules.Mix == MixPlan {
-		out.step, out.stepErr = b.next(now)
+		out.step, out.openQuestion, out.stepErr = b.next(now)
 		out.stepDone = true
 	}
 	return out, nil

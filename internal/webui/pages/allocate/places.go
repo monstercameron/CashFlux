@@ -178,7 +178,26 @@ func about(ctx context.Context, s sheet, place allocation.Place) string {
 		}
 	}
 	if place.InPlan {
-		out += " " + i18n.T(ctx, "web.allocate.place.inPlan")
+		out += " " + inPlanReason(ctx, s.Step)
+	}
+	return out
+}
+
+func inPlanReason(ctx context.Context, step *allocation.Step) string {
+	key := "web.allocate.place.inPlan"
+	if step != nil {
+		switch step.Kind {
+		case "debt", "debts", "cheap", "home", "deductibles", "starter", "reserve":
+			key = "web.allocate.place.inPlan." + step.Kind
+		}
+	}
+	out := i18n.T(ctx, key)
+	if step != nil && step.OpenQuestion != "" {
+		qKey := "web.allocate.place.openQuestion"
+		if step.OpenQuestion == "deductibles" {
+			qKey = "web.allocate.place.openQuestion.deductibles"
+		}
+		out += " " + i18n.T(ctx, qKey)
 	}
 	return out
 }

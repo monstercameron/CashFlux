@@ -210,6 +210,9 @@ type Step struct {
 	// Ask says that nobody knows yet whether the step is done, because its question has no answer. No
 	// place is InPlan then, and the page can offer to answer it.
 	Ask bool
+	// OpenQuestion is the fixplan.StepKind of an earlier open question in Fix my finances that
+	// could still come before Kind (such as deductibles while unanswered), empty when none does.
+	OpenQuestion string
 }
 
 // Choice is somebody to filter by.

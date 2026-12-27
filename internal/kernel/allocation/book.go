@@ -183,10 +183,11 @@ func (b *book) sources(memberID string) ([]Source, error) {
 	return out, nil
 }
 
-// next returns the step of Fix my finances that money goes to first.
-func (b *book) next(now time.Time) (*fixstep.Step, error) {
+// next returns the step of Fix my finances that money goes to first, along with the Kind of any
+// earlier open question that could still come before it (such as deductibles while unanswered).
+func (b *book) next(now time.Time) (*fixstep.Step, string, error) {
 	if b.cached != nil && b.cached.stepDone {
-		return b.cached.step, b.cached.stepErr
+		return b.cached.step, b.cached.openQuestion, b.cached.stepErr
 	}
 	typical := b.Month
 	plan, err := fixstep.ReadFrom(b.r, now, fixstep.Shared{
@@ -197,13 +198,23 @@ func (b *book) next(now time.Time) (*fixstep.Step, error) {
 		Typical:      &typical,
 	})
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	step, ok := plan.ToDo()
 	if !ok {
-		return nil, nil
+		return nil, "", nil
 	}
-	return &step, nil
+	var openQ string
+	for _, earlier := range plan.Steps[plan.Now:] {
+		if earlier.Kind == step.Kind {
+			break
+		}
+		if earlier.Kind == fixstep.Deductibles && (earlier.State == fixstep.Ask || earlier.State == fixstep.FindOut) {
+			openQ = string(earlier.Kind)
+			break
+		}
+	}
+	return &step, openQ, nil
 }
 
 func noRate(err error) bool {

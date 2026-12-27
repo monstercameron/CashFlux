@@ -427,7 +427,7 @@ func TestTheStepOfFixMyFinancesComesFirst(t *testing.T) {
 	small, large := owes("small", usd(-1000), 8), owes("large", usd(-5000), 24)
 	h := household(t, []domain.Account{holds("checking", domain.TypeChecking, usd(500000)), holds("saver", domain.TypeSavings, usd(0), earns(30)), small, large}, wish("trip", usd(5000)))
 	p := h.plan(t, Ask{Amount: some(7000)})
-	same(t, "step", p.Step, &Step{Kind: "debt"})
+	same(t, "step", p.Step, &Step{Kind: "debt", OpenQuestion: "deductibles"})
 	same(t, "rules", p.Rules.MixID, MixPlan)
 	same(t, "the dearest debt first, then the other", order(p)[:2], []string{"account:large", "account:small"})
 	got := parts(p)

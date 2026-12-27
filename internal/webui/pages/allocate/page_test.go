@@ -464,7 +464,7 @@ func TestOnePlace(t *testing.T) {
 	api := newFake(app)
 	s := open(t, app, api, "/allocate?amount=500.00&open=account:sapphire")
 	s.WaitFor("the reason", has(s, "It costs you 22% a year, more than any other place earns."))
-	s.WaitFor("the plan", has(s, "It comes first because it is your next step in Fix my finances."))
+	s.WaitFor("the plan", has(s, "Fix my finances puts this step first for spare money."))
 	s.WaitFor("the points", has(s, "What decides: 60 of 100"))
 	s.WaitFor("the comparison", has(s, "If all $500 went there"))
 	s.WaitFor("a year", has(s, "$110 a year"))
