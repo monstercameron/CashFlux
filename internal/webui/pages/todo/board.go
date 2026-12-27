@@ -9,9 +9,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
-	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 
-	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
@@ -22,7 +20,7 @@ import (
 // board shows the open to-dos by priority: side by side where there is room, and otherwise one
 // priority at a time.
 func (p *todo) board(ctx context.Context, s rx.Getter[sheet]) h.Node {
-	return h.IfElse(observers.MatchMedia(ctx, "(min-width: "+ds.Value("--fw-bp-split")+")"),
+	return h.IfElse(p.wide,
 		func(ctx context.Context) h.Node { return p.lanes(ctx, s) },
 		func(ctx context.Context) h.Node { return p.oneLane(ctx, s) })
 }
