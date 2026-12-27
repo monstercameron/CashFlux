@@ -4,6 +4,11 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: clear and beautiful pages, second pass
+
+Shared filters grow into the whole line, so Reports holds them in a box of their own. A household with very long names
+finds what the sample cannot: a cell that never wraps has no upper limit, and one such cell pushes a whole page sideways.
+
 ## 2026-12-27: proofs that start at the stored records
 
 Eleven new Lean modules with 124 theorems. The two worst faults they found were second copies of a rule: which due date a
