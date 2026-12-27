@@ -8,7 +8,6 @@ import (
 	"sort"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/payeebase"
@@ -67,39 +66,84 @@ func DetectCreep(in Input) []Creep {
 	if len(in.Recurring) == 0 {
 		return nil
 	}
-	type creepTxn struct {
-		txn    domain.Transaction
-		absAmt int64
-		posted bool
-		linked string
-		isLink bool
+	return newCreepCharges(in).detect(in)
+}
+
+// creepCharge is one charge that a recurring may have made, with what every recurring asks about it.
+type creepCharge struct {
+	txn    *domain.Transaction
+	amount int64
+	linked string
+	isLink bool
+	// label is its txnLabel and key its payeebase.Key, once somebody asked for them.
+	label, key string
+}
+
+func (c *creepCharge) labelled() string {
+	if c.label == "" {
+		c.label = txnLabel(*c.txn)
 	}
-	hasNow := !in.Now.IsZero()
-	var today time.Time
-	if hasNow {
-		today = dateutil.CalendarDayUTC(in.Now)
+	return c.label
+}
+
+func (c *creepCharge) keyed() string {
+	if c.key == "" {
+		c.key = payeebase.Key(*c.txn)
 	}
-	expenses := make([]creepTxn, 0, len(in.Transactions)/2)
-	byCategory := map[string][]int{}
-	for _, t := range in.Transactions {
-		if t.IsTransfer() || !t.Amount.IsNegative() {
+	return c.key
+}
+
+// creepCharges are the charges of a household in the shape the search reads.
+type creepCharges struct {
+	all []creepCharge
+	// posted are the positions in all of those that were charged by now, by category.
+	posted map[string][]int
+	// strict is set when a charge without a currency has no known value in the currency of a recurring.
+	strict bool
+}
+
+// worth returns the size of a charge in the currency of in, and whether that is known.
+func (c creepCharges) worth(in Input, charge *creepCharge) (int64, bool) {
+	from := charge.txn.Amount.Currency
+	if c.strict && from == "" && in.Base != "" {
+		return 0, false
+	}
+	return in.inBase(charge.amount, from)
+}
+
+func newCreepCharges(in Input) creepCharges {
+	c := creepCharges{posted: map[string][]int{}}
+	// Only what shares a category with a recurring is asked for by category.
+	wanted := make(map[string]bool, len(in.Recurring))
+	for i := range in.Recurring {
+		wanted[in.Recurring[i].CategoryID] = in.Recurring[i].CategoryID != ""
+	}
+	charged := func(t *domain.Transaction) bool { return !t.IsTransfer() && t.Amount.IsNegative() }
+	count := 0
+	for i := range in.Transactions {
+		if charged(&in.Transactions[i]) {
+			count++
+		}
+	}
+	c.all = make([]creepCharge, 0, count)
+	today := dateutil.CalendarDayUTC(in.Now)
+	for i := range in.Transactions {
+		t := &in.Transactions[i]
+		if !charged(t) {
 			continue
 		}
-		posted := !hasNow || !dateutil.CalendarDayUTC(t.Date).After(today)
-		linked, isLink := linkedItem(t)
-		idx := len(expenses)
-		expenses = append(expenses, creepTxn{
-			txn:    t,
-			absAmt: abs64(t.Amount.Amount),
-			posted: posted,
-			linked: linked,
-			isLink: isLink,
-		})
-		if posted && t.CategoryID != "" {
-			byCategory[t.CategoryID] = append(byCategory[t.CategoryID], idx)
+		linked, isLink := linkedItem(*t)
+		if wanted[t.CategoryID] && (in.Now.IsZero() || !dateutil.CalendarDayUTC(t.Date).After(today)) {
+			c.posted[t.CategoryID] = append(c.posted[t.CategoryID], len(c.all))
 		}
+		c.all = append(c.all, creepCharge{txn: t, amount: abs64(t.Amount.Amount), linked: linked, isLink: isLink})
 	}
+	return c
+}
 
+// detect is DetectCreep over charges that are read already. It takes nothing else from the
+// transactions of in.
+func (c creepCharges) detect(in Input) []Creep {
 	var out []Creep
 	for _, r := range in.Recurring {
 		if !r.Amount.IsNegative() {
@@ -117,23 +161,18 @@ func DetectCreep(in Input) []Creep {
 		if threshold <= expected {
 			threshold = expected + 1
 		}
-		var known map[string]bool
-		if catIdxs := byCategory[r.CategoryID]; r.CategoryID != "" && len(catIdxs) > 0 {
-			for _, idx := range catIdxs {
-				ct := &expenses[idx]
-				if ct.isLink && ct.linked != r.ID {
-					continue
-				}
-				if base, ok := in.inBase(ct.absAmt, ct.txn.Amount.Currency); ok && base <= threshold && expected-base <= threshold-expected {
-					if key := payeebase.Key(ct.txn); key != "" {
-						if known == nil {
-							known = map[string]bool{}
-						}
-						known[key] = true
-					}
-				}
+		known := map[string]bool{}
+		for _, idx := range c.posted[r.CategoryID] {
+			ct := &c.all[idx]
+			if ct.isLink && ct.linked != r.ID {
+				continue
+			}
+			if base, ok := c.worth(in, ct); ok && base <= threshold && expected-base <= threshold-expected {
+				known[ct.keyed()] = true
 			}
 		}
+		delete(known, "")
+		named := map[string]bool{} // whether a label has the name of the recurring in it
 
 		// Bucket matching charges across all lookback cycles in a single pass.
 		numCycles := len(bounds) - 1
@@ -144,8 +183,8 @@ func DetectCreep(in Input) []Creep {
 		for i := range bestDist {
 			bestDist[i] = -1
 		}
-		for i := range expenses {
-			ct := &expenses[i]
+		for i := range c.all {
+			ct := &c.all[i]
 			t := ct.txn
 			if t.Date.Before(oldest) || !t.Date.Before(newest) {
 				continue
@@ -155,20 +194,29 @@ func DetectCreep(in Input) []Creep {
 			}
 			// Find cycle k in [1, numCycles] where bounds[k] <= t.Date < bounds[k-1].
 			k := 0
-			for c := 1; c <= numCycles; c++ {
-				if !t.Date.Before(bounds[c]) {
-					k = c
+			for cycle := 1; cycle <= numCycles; cycle++ {
+				if !t.Date.Before(bounds[cycle]) {
+					k = cycle
 					break
 				}
 			}
 			if k == 0 {
 				continue
 			}
-			byLabel := ct.isLink || textutil.Names(txnLabel(t), r.Label)
-			if !byLabel && (t.CategoryID != r.CategoryID || !known[payeebase.Key(t)]) {
+			byLabel := ct.isLink
+			if !byLabel {
+				label := ct.labelled()
+				names, asked := named[label]
+				if !asked {
+					names = textutil.Names(label, r.Label)
+					named[label] = names
+				}
+				byLabel = names
+			}
+			if !byLabel && (t.CategoryID != r.CategoryID || !known[ct.keyed()]) {
 				continue
 			}
-			base, ok := in.inBase(ct.absAmt, t.Amount.Currency)
+			base, ok := c.worth(in, ct)
 			if !ok {
 				continue
 			}
@@ -222,37 +270,14 @@ func CreepInOwnCurrency(in Input) []Creep {
 	if len(byCurrency) == 0 {
 		return nil
 	}
-	// Only negative non-transfer transactions affect DetectCreep.
-	expenses := make([]domain.Transaction, 0, len(in.Transactions)/2)
-	for _, t := range in.Transactions {
-		if !t.IsTransfer() && t.Amount.IsNegative() {
-			expenses = append(expenses, t)
-		}
-	}
+	// A charge without an exchange rate into the currency of a recurring is passed over by detect.
+	charges := newCreepCharges(in)
+	charges.strict = true
 	var out []Creep
 	for _, code := range slices.Sorted(maps.Keys(byCurrency)) {
 		own := in
-		own.Base, own.Recurring, own.Transactions = code, byCurrency[code], nil
-		allSame := true
-		for _, t := range expenses {
-			if t.Amount.Currency != code {
-				allSame = false
-				break
-			}
-		}
-		if allSame {
-			own.Transactions = expenses
-		} else {
-			own.Transactions = make([]domain.Transaction, 0, len(expenses))
-			for _, t := range expenses {
-				if t.Amount.Currency == code {
-					own.Transactions = append(own.Transactions, t)
-				} else if _, err := currency.ConvertBetween(t.Amount.Amount, t.Amount.Currency, code, in.Rates); err == nil {
-					own.Transactions = append(own.Transactions, t)
-				}
-			}
-		}
-		out = append(out, DetectCreep(own)...)
+		own.Base, own.Recurring = code, byCurrency[code]
+		out = append(out, charges.detect(own)...)
 	}
 	return out
 }
