@@ -47,37 +47,16 @@ func (s service) Pay(ctx context.Context, payment Payment) (Paid, error) {
 			note = ""
 		}
 		if payment.Amount.Currency == "" && payment.Amount.Amount == 0 && item.Amount.IsNegative() {
-			whole, err := item.Amount.NegChecked()
-			if err != nil {
-				return problem("amount", ProblemAmount)
-			}
-			payable, err := kernelread.Payable(tx, tx.Now())
-			if err != nil {
+			if item.Amount, err = remainingDue(tx, item, due); err != nil {
 				return err
 			}
-			rest, err := payable.Rest(bills.Bill{AccountID: bills.RecurringBill(item.ID), Amount: whole, DueDate: due})
-			if err != nil {
-				return err
-			}
-			neg, err := rest.NegChecked()
-			if err != nil {
-				return problem("amount", ProblemAmount)
-			}
-			item.Amount = neg
 		}
 		paid, err := payment.of(item)
 		if err != nil {
 			return err
 		}
-		if payment.UseAmount {
-			switch {
-			case payment.Amount.Currency == "" && payment.Amount.Amount == 0:
-				return problem("amount", ProblemAmount)
-			case payment.Amount.ExceedsMax():
-				return problem("amount", ProblemTooLarge)
-			case payment.Amount.Currency != item.Amount.Currency:
-				return problem("amount", ProblemItemCurrency, item.Amount.Currency)
-			}
+		if err := payment.checkUseAmount(item); err != nil {
+			return err
 		}
 		if err := book(tx, paid, due, on, note); err != nil {
 			return err
@@ -103,6 +82,43 @@ func (s service) Pay(ctx context.Context, payment Payment) (Paid, error) {
 	}
 	out.Receipt = receipt
 	return out, nil
+}
+
+// remainingDue returns the still-unpaid negative amount for an open due date of a bill.
+func remainingDue(tx *kernel.Tx, item domain.Recurring, due time.Time) (money.Money, error) {
+	whole, err := item.Amount.NegChecked()
+	if err != nil {
+		return money.Money{}, problem("amount", ProblemAmount)
+	}
+	payable, err := kernelread.Payable(tx, tx.Now())
+	if err != nil {
+		return money.Money{}, err
+	}
+	rest, err := payable.Rest(bills.Bill{AccountID: bills.RecurringBill(item.ID), Amount: whole, DueDate: due})
+	if err != nil {
+		return money.Money{}, err
+	}
+	neg, err := rest.NegChecked()
+	if err != nil {
+		return money.Money{}, problem("amount", ProblemAmount)
+	}
+	return neg, nil
+}
+
+// checkUseAmount verifies that UseAmount carries a valid amount in the item's own currency.
+func (p Payment) checkUseAmount(item domain.Recurring) error {
+	if !p.UseAmount {
+		return nil
+	}
+	switch {
+	case p.Amount.Currency == "" && p.Amount.Amount == 0:
+		return problem("amount", ProblemAmount)
+	case p.Amount.ExceedsMax():
+		return problem("amount", ProblemTooLarge)
+	case p.Amount.Currency != item.Amount.Currency:
+		return problem("amount", ProblemItemCurrency, item.Amount.Currency)
+	}
+	return nil
 }
 
 // of returns the item as it was paid this time.
