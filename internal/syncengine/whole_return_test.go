@@ -306,3 +306,29 @@ func TestADroppedPaymentThatWasUndoneAndPutBackComesBackWhole(t *testing.T) {
 		t.Errorf("payments %v, marks %s, Activity %v, named as lost %v", amountsOf(got), got.KV[bills.PaidKey], activityOf(got), dropped)
 	}
 }
+
+// The phone was away for long and has no list of its changes. It still has a tag from more than a year
+// ago, which another choice took off on the laptop, and which the laptop gave again. The phone's own edit
+// of one of these payments wins, so the laptop's command goes. The phone has the same tags, so nothing is
+// lost.
+func TestWorkThatThePhoneHasFromLongAgoIsNotNamedAsLost(t *testing.T) {
+	phone, laptop := paperPair(t)
+	two := []domain.Transaction{paperPayment("one", "checking", 100), paperPayment("two", "checking", 200)}
+	phone.ds.Transactions, laptop.ds.Transactions = two, two
+	tag := func(ds *store.Dataset) {
+		ds.Transactions[0].Tags, ds.Transactions[1].Tags = []string{"trip"}, []string{"trip"}
+	}
+	phone.do("long-ago", "transactions.change", paperDay, "", tag)
+	phone.do("edit", "transactions.edit", paperDay.AddDate(1, 1, 0), "", func(ds *store.Dataset) { ds.Transactions[0].Note = "mine" })
+	laptop.do("again", "transactions.change", paperDay.AddDate(1, 0, 0), "", tag)
+
+	got, dropped := phone.combine(laptop, nil, paperDay.AddDate(1, 2, 0))
+	for _, x := range got.Transactions {
+		if !slices.Equal(x.Tags, []string{"trip"}) {
+			t.Errorf("payment %s has the tags %v", x.ID, x.Tags)
+		}
+	}
+	if len(dropped) != 0 {
+		t.Errorf("named as lost: %v", dropped)
+	}
+}

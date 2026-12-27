@@ -163,7 +163,12 @@ func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.Record
 		blocked:       blocked,
 	}
 	applyDescriptivePlan(&plan, localSide, serverSide, localInfo, serverInfo, stale, prefer)
-	summarizeWholePlan(&plan, localInfo, serverInfo, stale, identicalPairs, localTrans, serverTrans, staleTrans)
+	var oldLocal, oldServer []auditlog.Entry
+	if len(localPending) == 0 {
+		oldLocal = oldButThere(localDS.AuditEntries, localEntries, serverDS.AuditEntries)
+		oldServer = oldButThere(serverDS.AuditEntries, serverEntries, localDS.AuditEntries)
+	}
+	summarizeWholePlan(&plan, localInfo, serverInfo, stale, oldLocal, oldServer, identicalPairs, localTrans, serverTrans, staleTrans)
 	return plan
 }
 
@@ -384,7 +389,7 @@ func rollbackLosingCommandLists(
 func summarizeWholePlan(
 	plan *wholePlan,
 	localInfo, serverInfo divergedInfo,
-	stale []auditlog.Entry,
+	stale, oldLocal, oldServer []auditlog.Entry,
 	identicalPairs []identicalPair,
 	localTrans, serverTrans, staleTrans map[string]map[RecordKey][2]string,
 ) {
@@ -396,7 +401,7 @@ func summarizeWholePlan(
 		}
 	}
 	_, _, localWinIdx, serverWinIdx := liveWinningIndexes(
-		plan.choice, localInfo.coupled, serverInfo.coupled, stale, identicalPairs, localTrans, serverTrans,
+		plan.choice, localInfo.coupled, serverInfo.coupled, stale, oldLocal, oldServer, identicalPairs, localTrans, serverTrans,
 	)
 
 	var dropped []auditlog.Entry

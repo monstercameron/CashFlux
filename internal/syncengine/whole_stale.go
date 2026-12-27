@@ -479,9 +479,27 @@ func reapplyWinningStaleLists(
 	return broughtBack
 }
 
+// oldButThere returns the live commands of all that are no new work, because the other device cleared
+// them by age. Their work is still there. When another device did the same again and that loses, nothing
+// is lost.
+func oldButThere(all, isNew, other []auditlog.Entry) []auditlog.Entry {
+	have := make(map[string]bool, len(isNew)+len(other))
+	for _, e := range slices.Concat(isNew, other) {
+		have[e.ID] = true
+	}
+	undone, _ := netUndoneMap(all)
+	var out []auditlog.Entry
+	for _, e := range all {
+		if !have[e.ID] && !undone[e.ID] && len(e.Undoes) == 0 && !e.Whole {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
 func liveWinningIndexes(
 	choice map[RecordKey]MergePreference,
-	localCoupled, serverCoupled, stale []auditlog.Entry,
+	localCoupled, serverCoupled, stale, oldLocal, oldServer []auditlog.Entry,
 	identicalPairs []identicalPair,
 	localTrans, serverTrans map[string]map[RecordKey][2]string,
 ) (undoneLocal, undoneServer map[string]bool, localWinIdx, serverWinIdx commandIndex) {
@@ -491,7 +509,7 @@ func liveWinningIndexes(
 	}
 	undoneLocal, _ = netUndoneMap(allLocalDiverged)
 	undoneServer, _ = netUndoneMap(serverCoupled)
-	var liveLocalWinners, liveServerWinners []auditlog.Entry
+	liveLocalWinners, liveServerWinners := oldLocal, oldServer
 	for _, p := range identicalPairs {
 		if p.undo == nil {
 			liveLocalWinners = append(liveLocalWinners, p.local)
