@@ -6,19 +6,21 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
-	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/transfer"
 )
 
 // Regression tests for squad-1 L2, specialist-8 L-1, and specialist-8 L-3.
 func TestDetailsBillPresenceAndBookedSource(t *testing.T) {
 	ctx := t.Context()
 	f := kerneltest.New(t)
-	f.Clock.Set(time.Date(2026, time.December, 27, 12, 0, 0, 0, time.UTC))
+	now := time.Date(2026, time.December, 27, 12, 0, 0, 0, time.UTC)
+	f.Clock.Set(now)
 
 	kerneltest.Seed(t, f, kernel.Accounts,
 		domain.Account{ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD"},
@@ -41,7 +43,18 @@ func TestDetailsBillPresenceAndBookedSource(t *testing.T) {
 	)
 
 	api := transactions.New(f.Kernel)
-	recAPI := recurring.New(f.Kernel)
+	deleteBill := func(id string) {
+		t.Helper()
+		if _, err := f.Do(ctx, kernel.Command{
+			Name: "test.deleteBill", Needs: kernel.EditRecords,
+			Plan: func(tx *kernel.Tx) error {
+				_, err := kernel.Delete(tx, kernel.Recurring, id)
+				return err
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	// L-1 & L-3: Netflix has SourceRecurring but no bill exists -> HasBill is false and Source is cleared.
 	netflix, err := api.Transaction(ctx, "tx-netflix")
@@ -63,13 +76,11 @@ func TestDetailsBillPresenceAndBookedSource(t *testing.T) {
 	if before.HasBill {
 		t.Errorf("Chevron HasBill before bill = true, want false")
 	}
-	if _, err := recAPI.Add(ctx, recurring.Draft{
-		ID: "rec-chevron", Name: "Chevron", Amount: money.New(-5200, "USD"),
+	kerneltest.Seed(t, f, kernel.Recurring, domain.Recurring{
+		ID: "rec-chevron", Label: "Chevron", Amount: money.New(-5200, "USD"),
 		Cadence: domain.CadenceMonthly, NextDue: time.Date(2027, time.January, 12, 0, 0, 0, 0, time.UTC),
 		AccountID: "chk", CategoryID: "gas",
-	}); err != nil {
-		t.Fatal(err)
-	}
+	})
 	afterAdd, err := api.Transaction(ctx, "tx-chevron")
 	if err != nil {
 		t.Fatal(err)
@@ -77,9 +88,7 @@ func TestDetailsBillPresenceAndBookedSource(t *testing.T) {
 	if !afterAdd.HasBill {
 		t.Errorf("Chevron HasBill after creating bill = false, want true")
 	}
-	if _, err := recAPI.Remove(ctx, "rec-chevron"); err != nil {
-		t.Fatal(err)
-	}
+	deleteBill("rec-chevron")
 	afterDel, err := api.Transaction(ctx, "tx-chevron")
 	if err != nil {
 		t.Fatal(err)
@@ -90,23 +99,21 @@ func TestDetailsBillPresenceAndBookedSource(t *testing.T) {
 
 	// Booked payment keeps SourceRecurring and LinkBill while bill exists, and drops both when deleted.
 	due := time.Date(2026, time.December, 15, 0, 0, 0, 0, time.UTC)
-	if _, err := recAPI.Add(ctx, recurring.Draft{
-		ID: "rec-gym", Name: "Gym", Amount: money.New(-5000, "USD"),
+	bookedID := transfer.RowID(bills.BookingID("rec-gym", due), "transaction")
+	kerneltest.Seed(t, f, kernel.Recurring, domain.Recurring{
+		ID: "rec-gym", Label: "Gym", Amount: money.New(-5000, "USD"),
 		Cadence: domain.CadenceMonthly, NextDue: due, AccountID: "chk", CategoryID: "subs",
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := recAPI.Pay(ctx, recurring.Payment{ID: "rec-gym", Due: due}); err != nil {
-		t.Fatal(err)
-	}
-	bookedPage, err := api.Page(ctx, transactions.View{
-		Time:   transactions.Time{Kind: transactions.AllDays},
-		BillID: "rec-gym",
 	})
-	if err != nil || len(bookedPage.IDs) != 1 {
-		t.Fatalf("booked payment lookup = %v, err=%v", bookedPage.IDs, err)
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{
+		ID: bookedID, AccountID: "chk", CategoryID: "subs", Desc: "Gym",
+		Date: due, Amount: money.New(-5000, "USD"), Source: domain.TxnSourceRecurring,
+	})
+	paidRaw, err := bills.MarkPaid("", bills.RecurringBill("rec-gym"), due, now)
+	if err != nil {
+		t.Fatal(err)
 	}
-	bookedID := bookedPage.IDs[0]
+	f.Store.Write(t, "appkv", bills.PaidKey, paidRaw)
+
 	booked, err := api.Transaction(ctx, bookedID)
 	if err != nil {
 		t.Fatal(err)
@@ -114,9 +121,7 @@ func TestDetailsBillPresenceAndBookedSource(t *testing.T) {
 	if !booked.HasBill || booked.Source != transactions.SourceRecurring {
 		t.Fatalf("booked payment HasBill=%v Source=%q, want true and recurring", booked.HasBill, booked.Source)
 	}
-	if _, err := recAPI.Remove(ctx, "rec-gym"); err != nil {
-		t.Fatal(err)
-	}
+	deleteBill("rec-gym")
 	bookedAfterDel, err := api.Transaction(ctx, bookedID)
 	if err != nil {
 		t.Fatal(err)

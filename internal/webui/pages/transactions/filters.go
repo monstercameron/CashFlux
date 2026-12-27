@@ -76,22 +76,7 @@ func (p *ledger) filters() []design.Filter {
 			return tags
 		}),
 		choices(false, budgetKey, "", func(c transactions.Choices) []transactions.Choice { return c.Budgets }),
-		{ID: billKey, Label: kit.Msg("web.transactions.bill"), Options: func(t *rx.Track) []kit.Option {
-			s, _ := p.data.Get(t)
-			out := []kit.Option{{Label: kit.Msg("web.transactions.any")}}
-			asked := p.rc.Query(t, billKey)
-			seen := false
-			for _, choice := range s.Choices.Bills {
-				if choice.ID == asked {
-					seen = true
-				}
-				out = append(out, kit.Option{Value: choice.ID, Label: kit.Lit(choice.Name)})
-			}
-			if asked != "" && !seen {
-				out = append(out, kit.Option{Value: asked, Label: kit.Msg("web.transactions.bill.one")})
-			}
-			return out
-		}},
+		p.billFilter(),
 		choices(false, eventKey, "", func(c transactions.Choices) []transactions.Choice { return c.Events }),
 		choices(false, bankKey, "", func(c transactions.Choices) []transactions.Choice { return c.Banks }),
 		words(kindKey, "web.kind.", func(c transactions.Choices) []string { return textsOf(c.Kinds) }),
@@ -107,6 +92,25 @@ func (p *ledger) filters() []design.Filter {
 		}
 	}
 	return slices.Clip(out)
+}
+
+func (p *ledger) billFilter() design.Filter {
+	return design.Filter{ID: billKey, Label: kit.Msg("web.transactions.bill"), Options: func(t *rx.Track) []kit.Option {
+		s, _ := p.data.Get(t)
+		out := []kit.Option{{Label: kit.Msg("web.transactions.any")}}
+		asked := p.rc.Query(t, billKey)
+		seen := false
+		for _, choice := range s.Choices.Bills {
+			if choice.ID == asked {
+				seen = true
+			}
+			out = append(out, kit.Option{Value: choice.ID, Label: kit.Lit(choice.Name)})
+		}
+		if asked != "" && !seen {
+			out = append(out, kit.Option{Value: asked, Label: kit.Msg("web.transactions.bill.one")})
+		}
+		return out
+	}}
 }
 
 func textsOf[T ~string](values []T) []string {

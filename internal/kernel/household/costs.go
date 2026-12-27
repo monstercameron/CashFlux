@@ -154,16 +154,8 @@ func (f *facts) check(draft CostDraft, before *domain.SharedExpense) (checked, e
 	}
 	known := func(id string) bool { return f.has(id) || was[id] }
 	out := checked{payer: draft.PayerID, day: dateutil.DayStart(draft.Day), what: strings.TrimSpace(draft.What), transactionID: strings.TrimSpace(draft.TransactionID)}
-	if before != nil {
-		out.transactionID = before.TransactionID
-	} else if out.transactionID != "" {
-		if _, ok, err := kernel.Get(f.r, kernel.Transactions, out.transactionID); err != nil {
-			return checked{}, err
-		} else if !ok {
-			problems.Add("transactionId", ProblemTransactionGone)
-		} else if f.alreadySplit(out.transactionID, draft.ID) {
-			problems.Add("transactionId", ProblemAlreadySplit)
-		}
+	if err := f.checkTransaction(&out, draft.ID, before, &problems); err != nil {
+		return checked{}, err
 	}
 	form, err := f.costForm(nil, "", "")
 	if err != nil {
@@ -224,6 +216,26 @@ func (f *facts) check(draft CostDraft, before *domain.SharedExpense) (checked, e
 		}
 	}
 	return out, problems.Err()
+}
+
+func (f *facts) checkTransaction(out *checked, draftID string, before *domain.SharedExpense, problems *kernel.Problems) error {
+	if before != nil {
+		out.transactionID = before.TransactionID
+		return nil
+	}
+	if out.transactionID == "" {
+		return nil
+	}
+	_, ok, err := kernel.Get(f.r, kernel.Transactions, out.transactionID)
+	switch {
+	case err != nil:
+		return err
+	case !ok:
+		problems.Add("transactionId", ProblemTransactionGone)
+	case f.alreadySplit(out.transactionID, draftID):
+		problems.Add("transactionId", ProblemAlreadySplit)
+	}
+	return nil
 }
 
 // weights returns how many parts everybody has, and keeps them for a cost that is divided by parts.

@@ -11,9 +11,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
-	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/transfer"
 )
 
 // Regression test for R7-specialist-9-3: filtering by BillID returns payments joined to a bill
@@ -45,10 +45,15 @@ func TestBillFilterMatchesLinkedBookedAndMatchedPayments(t *testing.T) {
 			Cadence: domain.CadenceMonthly, NextDue: dec15, AccountID: "chk", CategoryID: "subs",
 		},
 	)
+	bookedID := transfer.RowID(bills.BookingID("rec-stream", dec15), "transaction")
 	kerneltest.Seed(t, f, kernel.Transactions,
 		domain.Transaction{
 			ID: "tx-tax-linked", AccountID: "chk", CategoryID: "tax", Date: oct12,
 			Payee: "County Tax Collector", Desc: "County Tax Collector", Amount: money.New(-150000, "USD"),
+		},
+		domain.Transaction{
+			ID: bookedID, AccountID: "chk", CategoryID: "subs", Date: dec15,
+			Desc: "Streaming & apps", Amount: money.New(-2500, "USD"), Source: domain.TxnSourceRecurring,
 		},
 		domain.Transaction{
 			ID: "tx-unrelated", AccountID: "chk", CategoryID: "tax", Date: nov12,
@@ -57,12 +62,12 @@ func TestBillFilterMatchesLinkedBookedAndMatchedPayments(t *testing.T) {
 	)
 	// Join tx-tax-linked to rec-proptax-fall via TxnLinkBillMatch (link/match).
 	kerneltest.Seed(t, f, kernel.TxnLinks, domain.BillLink("rec-proptax-fall", oct12, "tx-tax-linked", oct12))
-
-	// Book a payment for rec-stream via recurring.Pay.
-	recAPI := recurring.New(f.Kernel)
-	if _, err := recAPI.Pay(ctx, recurring.Payment{ID: "rec-stream", Due: dec15}); err != nil {
+	// Record booking mark in bills.PaidKey for rec-stream on dec15.
+	paidRaw, err := bills.MarkPaid("", bills.RecurringBill("rec-stream"), dec15, now)
+	if err != nil {
 		t.Fatal(err)
 	}
+	f.Store.Write(t, "appkv", bills.PaidKey, paidRaw)
 
 	api := transactions.New(f.Kernel)
 
@@ -92,8 +97,8 @@ func TestBillFilterMatchesLinkedBookedAndMatchedPayments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(streamPage.IDs) != 1 {
-		t.Fatalf("stream IDs = %v, want 1 booked payment", streamPage.IDs)
+	if !slices.Equal(streamPage.IDs, []string{bookedID}) {
+		t.Fatalf("stream IDs = %v, want [%s]", streamPage.IDs, bookedID)
 	}
 	if streamPage.About == nil || streamPage.About.Kind != transactions.AboutBill || streamPage.About.ID != "rec-stream" {
 		t.Fatalf("stream About = %+v", streamPage.About)
