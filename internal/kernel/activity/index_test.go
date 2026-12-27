@@ -27,7 +27,7 @@ func (f *fakeHistoryIndex) Step(context.Context, time.Duration) (activity.IndexS
 	return f.status, nil
 }
 
-func (f *fakeHistoryIndex) Page(_ context.Context, before *activity.Cursor, limit int) ([]auditlog.Entry, *activity.Cursor, bool, error) {
+func (f *fakeHistoryIndex) Page(_ context.Context, _ *time.Location, before *activity.Cursor, limit int) ([]auditlog.Entry, *activity.Cursor, bool, error) {
 	start := 0
 	if before != nil {
 		for i, e := range f.entries {

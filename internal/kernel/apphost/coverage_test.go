@@ -54,11 +54,11 @@ func TestStoreHistoryIndexCoverage(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 
-	page1, next, hasMore, err := idx.Page(t.Context(), nil, 1)
+	page1, next, hasMore, err := idx.Page(t.Context(), time.UTC, nil, 1)
 	if err != nil || len(page1) != 1 || !hasMore || next == nil {
 		t.Fatalf("Page 1 = len %d, next=%v, hasMore=%v, err=%v", len(page1), next, hasMore, err)
 	}
-	page2, _, _, err := idx.Page(t.Context(), next, 1)
+	page2, _, _, err := idx.Page(t.Context(), time.UTC, next, 1)
 	if err != nil || len(page2) != 1 {
 		t.Fatalf("Page 2 = len %d, err=%v", len(page2), err)
 	}

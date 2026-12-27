@@ -185,6 +185,8 @@ Count, Mineint
 type DayRange struct {
 StartSecint64
 EndSecint64
+DateSecint64
+HasDatebool
 }
 type Details struct {
 ChangeChange
@@ -214,7 +216,7 @@ type Group string
 type HistoryIndex interface {
 Status(ctx context.Context) (IndexStatus, error)
 Step(ctx context.Context, budget time.Duration) (IndexStatus, error)
-Page(ctx context.Context, before *Cursor, limit int) ([]auditlog.Entry, *Cursor, bool, error)
+Page(ctx context.Context, loc *time.Location, before *Cursor, limit int) ([]auditlog.Entry, *Cursor, bool, error)
 Trail(ctx context.Context, entries []auditlog.Entry) ([]auditlog.Entry, error)
 Counts(ctx context.Context, days []DayRange) (IndexCounts, error)
 }
@@ -230,9 +232,12 @@ IDstring
 AtSecint64
 AtNsecint64
 MemberIDstring
+MemberNamestring
 Actorstring
 Commandstring
 Actionstring
+Causestring
+Needsstring
 HasUndoesbool
 EntityTypestring
 EntityIDstring

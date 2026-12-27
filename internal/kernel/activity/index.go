@@ -30,10 +30,13 @@ type IndexStatus struct {
 	Indexed int64
 }
 
-// DayRange is a half-open UTC unix-second interval [StartSec, EndSec) for one local calendar day.
+// DayRange is a half-open UTC unix-second interval [StartSec, EndSec) for one local calendar day,
+// plus DateSec (midnight UTC of that calendar day) for legacy date-only entries.
 type DayRange struct {
 	StartSec int64
 	EndSec   int64
+	DateSec  int64
+	HasDate  bool
 }
 
 // IndexRow holds the metadata needed to compute exact Opening and Lately counts without loading
@@ -43,9 +46,12 @@ type IndexRow struct {
 	AtSec      int64
 	AtNsec     int64
 	MemberID   string
+	MemberName string
 	Actor      string
 	Command    string
 	Action     string
+	Cause      string
+	Needs      string
 	HasUndoes  bool
 	EntityType string
 	EntityID   string
@@ -67,7 +73,7 @@ type IndexCounts struct {
 type HistoryIndex interface {
 	Status(ctx context.Context) (IndexStatus, error)
 	Step(ctx context.Context, budget time.Duration) (IndexStatus, error)
-	Page(ctx context.Context, before *Cursor, limit int) ([]auditlog.Entry, *Cursor, bool, error)
+	Page(ctx context.Context, loc *time.Location, before *Cursor, limit int) ([]auditlog.Entry, *Cursor, bool, error)
 	Trail(ctx context.Context, entries []auditlog.Entry) ([]auditlog.Entry, error)
 	Counts(ctx context.Context, days []DayRange) (IndexCounts, error)
 }
@@ -104,7 +110,7 @@ func (s service) pageFromIndex(ctx context.Context, view View) (Page, bool, erro
 	now := s.k.Now()
 	limit := cmp.Or(view.Limit, usualLimit)
 	dayClock := &household{now: now, today: dateutil.CalendarDayUTC(now)}
-	entries, next, hasMore, err := s.index.Page(ctx, view.Before, limit)
+	entries, next, hasMore, err := s.index.Page(ctx, now.Location(), view.Before, limit)
 	if err != nil {
 		return Page{}, true, err
 	}
@@ -204,8 +210,9 @@ func (s service) completeLastDay(ctx context.Context, h *household, entries []en
 		return entries, next, hasMore, nil
 	}
 	lastDay := h.day(entries[len(entries)-1])
+	loc := h.now.Location()
 	for hasMore {
-		more, moreNext, moreHas, err := s.index.Page(ctx, next, 25)
+		more, moreNext, moreHas, err := s.index.Page(ctx, loc, next, 25)
 		if err != nil {
 			return nil, nil, false, err
 		}
@@ -219,7 +226,7 @@ func (s service) completeLastDay(ctx context.Context, h *household, entries []en
 				break
 			}
 			entries = append(entries, e)
-			next = &Cursor{AtSec: e.At.UTC().Unix(), AtNsec: int64(e.At.UTC().Nanosecond()), ID: e.ID}
+			next = entryCursor(e, h)
 			if i == len(more)-1 {
 				next = moreNext
 			}
@@ -232,14 +239,29 @@ func (s service) completeLastDay(ctx context.Context, h *household, entries []en
 	return entries, next, hasMore, nil
 }
 
+func entryCursor(e entry, h *household) *Cursor {
+	if e.Command == "" && !e.At.IsZero() && e.At.UTC().Equal(dateutil.CalendarDayUTC(e.At.UTC())) {
+		d := e.At.UTC()
+		begins := dateutil.DayBegins(time.Date(d.Year(), d.Month(), d.Day(), 12, 0, 0, 0, h.now.Location()), 0)
+		return &Cursor{AtSec: begins.UTC().Unix(), AtNsec: -1, ID: e.ID}
+	}
+	utc := e.At.UTC()
+	return &Cursor{AtSec: utc.Unix(), AtNsec: int64(utc.Nanosecond()), ID: e.ID}
+}
+
 func (s service) fillIndexCounts(ctx context.Context, h *household, now time.Time, view View, entries []entry, out *Page) error {
-	loc := now.Location()
 	ranges := make([]DayRange, latelyDays)
 	for i := range latelyDays {
-		d := h.today.AddDate(0, 0, i+1-latelyDays)
-		start := time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, loc)
-		end := start.AddDate(0, 0, 1)
-		ranges[i] = DayRange{StartSec: start.UTC().Unix(), EndSec: end.UTC().Unix()}
+		offset := i + 1 - latelyDays
+		d := h.today.AddDate(0, 0, offset)
+		start := dateutil.DayBegins(now, offset)
+		end := dateutil.DayBegins(now, offset+1)
+		ranges[i] = DayRange{
+			StartSec: start.UTC().Unix(),
+			EndSec:   end.UTC().Unix(),
+			DateSec:  d.UTC().Unix(),
+			HasDate:  true,
+		}
 	}
 	counts, err := s.index.Counts(ctx, ranges)
 	if err != nil {
@@ -252,7 +274,7 @@ func (s service) fillIndexCounts(ctx context.Context, h *household, now time.Tim
 		opening.all = counts.Total
 		if len(entries) > 0 && view.Before == nil {
 			opening.lastDay = h.day(entries[0])
-		} else if top, _, _, err := s.index.Page(ctx, nil, 1); err == nil && len(top) > 0 {
+		} else if top, _, _, err := s.index.Page(ctx, now.Location(), nil, 1); err == nil && len(top) > 0 {
 			opening.lastDay = h.day(top[0])
 		}
 	}
@@ -264,9 +286,12 @@ func (s service) fillIndexCounts(ctx context.Context, h *household, now time.Tim
 				ID:         r.ID,
 				At:         time.Unix(r.AtSec, r.AtNsec).UTC(),
 				MemberID:   r.MemberID,
+				MemberName: r.MemberName,
 				Actor:      r.Actor,
 				Command:    r.Command,
 				Action:     r.Action,
+				Cause:      r.Cause,
+				Needs:      r.Needs,
 				EntityType: r.EntityType,
 				EntityID:   r.EntityID,
 			}
