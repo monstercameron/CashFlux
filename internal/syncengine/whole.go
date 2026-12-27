@@ -127,7 +127,7 @@ func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.Record
 
 	// Commands another device's choice dropped while this device was offline still live in local's
 	// records; couple them so they either return whole or go whole.
-	stale := droppedElsewhere(localDS.AuditEntries, localEntries, serverDS.AuditEntries, len(localPending) > 0, localDS, serverDS, refTime)
+	stale := droppedElsewhere(localDS.AuditEntries, localEntries, serverDS.AuditEntries, serverInfo.coupled, len(localPending) > 0, localDS, serverDS, refTime)
 	uf := buildConflictGraph(localSide, serverSide, localInfo.coupled, serverInfo.coupled, stale)
 	choice := resolveComponentChoices(uf, forced, localInfo, serverInfo, serverSide, localPending, colliding, localIdenticalOnlyKeys, serverIdenticalOnlyKeys, prefer)
 	dropForcedAccountDeletions(choice, forced, localInfo, serverInfo)
@@ -145,53 +145,8 @@ func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.Record
 		adjustedLists: adjustedLists,
 	}
 	applyDescriptivePlan(&plan, localSide, serverSide, localInfo, serverInfo, prefer)
-	summarizeWholePlan(&plan, localInfo, serverInfo, stale, identicalPairs, localTrans, serverTrans)
+	summarizeWholePlan(&plan, localDS, localInfo, serverInfo, stale, identicalPairs, localTrans, serverTrans)
 	return plan
-}
-
-func reapplyWinningStaleLists(
-	stale []auditlog.Entry,
-	localDS store.Dataset,
-	choice map[RecordKey]MergePreference,
-	adjServer *store.Dataset,
-	adjustedLists *map[RecordKey]bool,
-) {
-	if len(stale) == 0 {
-		return
-	}
-	var winning []auditlog.Entry
-	for _, e := range stale {
-		if choice[RecordKey{Table: auditLogTable, ID: e.ID}] == PreferLocal && entryTouchesSavedList(e) {
-			winning = append(winning, e)
-		}
-	}
-	if len(winning) == 0 {
-		return
-	}
-	staleTrans := reconstructSideListTransitions(stale, localDS)
-	clonedLists := false
-	for _, e := range winning {
-		for rk, delta := range staleTrans[e.ID] {
-			spec, okSpec := findSavedListSpec(rk.Table, rk.ID)
-			if !okSpec {
-				continue
-			}
-			cur := datasetValue(*adjServer, rk.Table, rk.ID)
-			next, ok := reapplySavedListDelta(spec, cur, delta[0], delta[1])
-			if !ok || next == cur {
-				continue
-			}
-			if !clonedLists {
-				adjServer.KV, adjServer.SettingsKV = maps.Clone(adjServer.KV), maps.Clone(adjServer.SettingsKV)
-				clonedLists = true
-			}
-			setDatasetValue(adjServer, rk.Table, rk.ID, next)
-			if *adjustedLists == nil {
-				*adjustedLists = map[RecordKey]bool{}
-			}
-			(*adjustedLists)[rk] = true
-		}
-	}
 }
 
 func priorLocalListTransitions(localDS store.Dataset, serverTrans map[string]map[RecordKey][2]string) map[string]map[RecordKey][2]string {
@@ -362,6 +317,7 @@ func rollbackLosingCommandLists(
 
 func summarizeWholePlan(
 	plan *wholePlan,
+	localDS store.Dataset,
 	localInfo, serverInfo divergedInfo,
 	stale []auditlog.Entry,
 	identicalPairs []identicalPair,
@@ -374,29 +330,14 @@ func summarizeWholePlan(
 			kept++
 		}
 	}
-	undoneLocal, _ := undoneEntryMap(localInfo.coupled)
-	undoneServer, _ := undoneEntryMap(serverInfo.coupled)
-	var liveLocalWinners, liveServerWinners []auditlog.Entry
-	for _, e := range localInfo.coupled {
-		if plan.choice[RecordKey{Table: auditLogTable, ID: e.ID}] != PreferServer && !undoneLocal[e.ID] {
-			liveLocalWinners = append(liveLocalWinners, e)
-		}
-	}
-	for _, e := range serverInfo.coupled {
-		if plan.choice[RecordKey{Table: auditLogTable, ID: e.ID}] != PreferLocal && !undoneServer[e.ID] {
-			liveServerWinners = append(liveServerWinners, e)
-		}
-	}
-	localWinIdx := newCommandIndex(liveLocalWinners, localTrans)
-	serverWinIdx := newCommandIndex(liveServerWinners, serverTrans)
+	undoneLocal, undoneServer, localWinIdx, serverWinIdx := liveWinningIndexes(
+		plan.choice, localInfo.coupled, serverInfo.coupled, stale, identicalPairs, localTrans, serverTrans,
+	)
 
 	var dropped []auditlog.Entry
 	classify := func(entries []auditlog.Entry, losing MergePreference, undone map[string]bool, ownTrans map[string]map[RecordKey][2]string, otherWinIdx commandIndex) {
 		for _, e := range entries {
 			if plan.choice[RecordKey{Table: auditLogTable, ID: e.ID}] == losing {
-				// If a losing entry was already undone on its own side and an identical live
-				// command survived on the winning side, only the undo was lost; the command itself
-				// is still present in the merged books.
 				if undone[e.ID] && otherWinIdx.hasMatch(e, ownTrans[e.ID]) {
 					continue
 				}
@@ -411,15 +352,62 @@ func summarizeWholePlan(
 	classify(serverInfo.coupled, PreferLocal, undoneServer, serverTrans, localWinIdx)
 	classify(serverInfo.descriptive, PreferLocal, nil, nil, commandIndex{})
 	// Stale entries on local (already dropped on the server by another device's choice) are lost
-	// unless keepWhole explicitly brings them back with PreferLocal.
+	// unless keepWhole explicitly brings them back with PreferLocal or an identical live server
+	// command replaces an already-undone stale entry.
+	var staleTrans map[string]map[RecordKey][2]string
 	for _, e := range stale {
 		if plan.choice[RecordKey{Table: auditLogTable, ID: e.ID}] != PreferLocal {
+			if undoneLocal[e.ID] {
+				if staleTrans == nil && entryTouchesSavedList(e) {
+					staleTrans = reconstructSideListTransitions(stale, localDS)
+				}
+				if serverWinIdx.hasMatch(e, staleTrans[e.ID]) {
+					continue
+				}
+			}
 			dropped = append(dropped, e)
 		}
 	}
 	auditlog.Sort(dropped)
 	plan.kept = kept
 	plan.dropped = dropped
+}
+
+func liveWinningIndexes(
+	choice map[RecordKey]MergePreference,
+	localCoupled, serverCoupled, stale []auditlog.Entry,
+	identicalPairs []identicalPair,
+	localTrans, serverTrans map[string]map[RecordKey][2]string,
+) (undoneLocal, undoneServer map[string]bool, localWinIdx, serverWinIdx commandIndex) {
+	allLocalDiverged := localCoupled
+	if len(stale) > 0 {
+		allLocalDiverged = append(slices.Clone(localCoupled), stale...)
+	}
+	undoneLocal, _ = undoneEntryMap(allLocalDiverged)
+	undoneServer, _ = undoneEntryMap(serverCoupled)
+	var liveLocalWinners, liveServerWinners []auditlog.Entry
+	for _, p := range identicalPairs {
+		if p.undo == nil {
+			liveLocalWinners = append(liveLocalWinners, p.local)
+			liveServerWinners = append(liveServerWinners, p.server)
+		}
+	}
+	for _, e := range localCoupled {
+		if choice[RecordKey{Table: auditLogTable, ID: e.ID}] != PreferServer && !undoneLocal[e.ID] {
+			liveLocalWinners = append(liveLocalWinners, e)
+		}
+	}
+	for _, e := range stale {
+		if choice[RecordKey{Table: auditLogTable, ID: e.ID}] == PreferLocal && !undoneLocal[e.ID] {
+			liveLocalWinners = append(liveLocalWinners, e)
+		}
+	}
+	for _, e := range serverCoupled {
+		if choice[RecordKey{Table: auditLogTable, ID: e.ID}] != PreferLocal && !undoneServer[e.ID] {
+			liveServerWinners = append(liveServerWinners, e)
+		}
+	}
+	return undoneLocal, undoneServer, newCommandIndex(liveLocalWinners, localTrans), newCommandIndex(liveServerWinners, serverTrans)
 }
 
 // applyDescriptivePlan preserves purely descriptive budget edits (such as renames or notes) when

@@ -4,6 +4,7 @@ package syncengine
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"time"
 
@@ -79,7 +80,7 @@ func ClearedByAge(e auditlog.Entry, otherEntries []auditlog.Entry, refTime time.
 // entries belong to commands that another device's conflict choice dropped while this device was
 // offline; coupling them keeps those commands whole (either brought back whole or dropped whole).
 func droppedElsewhere(
-	allLocal, localPendingEntries, serverAll []auditlog.Entry,
+	allLocal, localPendingEntries, serverAll, serverCoupled []auditlog.Entry,
 	hasPending bool,
 	localDS, serverDS store.Dataset,
 	refTime time.Time,
@@ -113,9 +114,19 @@ func droppedElsewhere(
 		return nil
 	}
 
+	localIDs := make(map[string]bool, len(allLocal))
+	for _, e := range allLocal {
+		localIDs[e.ID] = true
+	}
+	// Entries still in serverCoupled are active diverged server commands that may themselves lose;
+	// they must not keep an old local entry out of stale coupling.
+	serverCoupledIDs := make(map[string]bool, len(serverCoupled))
+	for _, e := range serverCoupled {
+		serverCoupledIDs[e.ID] = true
+	}
 	var serverCandidates []auditlog.Entry
 	for _, s := range serverAll {
-		if !s.Whole && len(s.Changes) > 0 && wantCmds[s.Command] {
+		if !localIDs[s.ID] && !serverCoupledIDs[s.ID] && !s.Whole && len(s.Changes) > 0 && wantCmds[s.Command] {
 			serverCandidates = append(serverCandidates, s)
 		}
 	}
@@ -124,7 +135,7 @@ func droppedElsewhere(
 		localTrans = reconstructSideListTransitions(allLocal, localDS)
 		serverTrans = reconstructSideListTransitions(serverAll, serverDS)
 	}
-	out, _ := filterUnmatchedEntries(candidates, allLocal, serverCandidates, serverAll, localTrans, serverTrans)
+	out, _ := filterUnmatchedEntries(candidates, allLocal, serverCandidates, serverAll, localTrans, serverTrans, true)
 	slices.SortStableFunc(out, func(a, b auditlog.Entry) int {
 		if a.Later(b) {
 			return 1
@@ -166,9 +177,13 @@ func DroppedAuditEntries(beforeDS, afterDS store.Dataset, refTime time.Time) (dr
 		return nil, nil
 	}
 
+	beforeIDs := make(map[string]bool, len(beforeDS.AuditEntries))
+	for _, e := range beforeDS.AuditEntries {
+		beforeIDs[e.ID] = true
+	}
 	var afterCandidates []auditlog.Entry
 	for _, a := range afterDS.AuditEntries {
-		if !a.Whole && len(a.Changes) > 0 && wantCmds[a.Command] {
+		if !beforeIDs[a.ID] && !a.Whole && len(a.Changes) > 0 && wantCmds[a.Command] {
 			afterCandidates = append(afterCandidates, a)
 		}
 	}
@@ -177,7 +192,7 @@ func DroppedAuditEntries(beforeDS, afterDS store.Dataset, refTime time.Time) (dr
 		beforeTrans = reconstructSideListTransitions(beforeDS.AuditEntries, beforeDS)
 		afterTrans = reconstructSideListTransitions(afterDS.AuditEntries, afterDS)
 	}
-	return filterUnmatchedEntries(candidates, beforeDS.AuditEntries, afterCandidates, afterDS.AuditEntries, beforeTrans, afterTrans)
+	return filterUnmatchedEntries(candidates, beforeDS.AuditEntries, afterCandidates, afterDS.AuditEntries, beforeTrans, afterTrans, false)
 }
 
 // undoneEntryMap returns the set of entry IDs targeted by any undo in entries, and maps each
@@ -205,27 +220,34 @@ func undoneEntryMap(entries []auditlog.Entry) (undone map[string]bool, undoOf ma
 
 // filterUnmatchedEntries returns candidates from srcAll that do not have an equivalent command in
 // dstAll. A live entry only matches a live entry in dstAll (so a live command replaced by a
-// command+undo is reported as dropped), while an undone entry matches either a live or undone
-// counterpart and a matching undo pairs with the undo of its matched target.
+// command+undo is reported as dropped). When strictUndone is true (stale-entry detection), an
+// undone source entry also requires an undone counterpart in dstAll so a pending local Undo never
+// loses its target entry.
 func filterUnmatchedEntries(
 	candidates, srcAll, dstCandidates, dstAll []auditlog.Entry,
 	srcTrans, dstTrans map[string]map[RecordKey][2]string,
+	strictUndone bool,
 ) (unmatched []auditlog.Entry, matchedDstIDs map[string]bool) {
 	undoneSrc, _ := undoneEntryMap(srcAll)
 	undoneDst, undoOfDst := undoneEntryMap(dstAll)
 	liveDst := dstCandidates
+	var undoneDstOnly []auditlog.Entry
 	if len(undoneDst) > 0 {
 		liveDst = make([]auditlog.Entry, 0, len(dstCandidates))
 		for _, d := range dstCandidates {
-			if !undoneDst[d.ID] {
+			if undoneDst[d.ID] {
+				undoneDstOnly = append(undoneDstOnly, d)
+			} else {
 				liveDst = append(liveDst, d)
 			}
 		}
 	}
 	liveIdx := newCommandIndex(liveDst, dstTrans)
-	allIdx := liveIdx
-	if len(undoneSrc) > 0 && len(undoneDst) > 0 {
-		allIdx = newCommandIndex(dstCandidates, dstTrans)
+	undoneIdx := liveIdx
+	if strictUndone {
+		undoneIdx = newCommandIndex(undoneDstOnly, dstTrans)
+	} else if len(undoneSrc) > 0 && len(undoneDst) > 0 {
+		undoneIdx = newCommandIndex(dstCandidates, dstTrans)
 	}
 	matchedTargets := map[string]string{}
 	recordMatch := func(dstID string) {
@@ -240,7 +262,7 @@ func filterUnmatchedEntries(
 		}
 		idx := liveIdx
 		if undoneSrc[e.ID] {
-			idx = allIdx
+			idx = undoneIdx
 		}
 		if dstID, ok := idx.findMatchID(e, srcTrans[e.ID]); ok {
 			matchedTargets[e.ID] = dstID
@@ -275,4 +297,49 @@ func filterUnmatchedEntries(
 		unmatched = append(unmatched, e)
 	}
 	return unmatched, matchedDstIDs
+}
+
+func reapplyWinningStaleLists(
+	stale []auditlog.Entry,
+	localDS store.Dataset,
+	choice map[RecordKey]MergePreference,
+	adjServer *store.Dataset,
+	adjustedLists *map[RecordKey]bool,
+) {
+	if len(stale) == 0 {
+		return
+	}
+	var winning []auditlog.Entry
+	for _, e := range stale {
+		if choice[RecordKey{Table: auditLogTable, ID: e.ID}] == PreferLocal && entryTouchesSavedList(e) {
+			winning = append(winning, e)
+		}
+	}
+	if len(winning) == 0 {
+		return
+	}
+	staleTrans := reconstructSideListTransitions(stale, localDS)
+	clonedLists := false
+	for _, e := range winning {
+		for rk, delta := range staleTrans[e.ID] {
+			spec, okSpec := findSavedListSpec(rk.Table, rk.ID)
+			if !okSpec {
+				continue
+			}
+			cur := datasetValue(*adjServer, rk.Table, rk.ID)
+			next, ok := reapplySavedListDelta(spec, cur, delta[0], delta[1])
+			if !ok || next == cur {
+				continue
+			}
+			if !clonedLists {
+				adjServer.KV, adjServer.SettingsKV = maps.Clone(adjServer.KV), maps.Clone(adjServer.SettingsKV)
+				clonedLists = true
+			}
+			setDatasetValue(adjServer, rk.Table, rk.ID, next)
+			if *adjustedLists == nil {
+				*adjustedLists = map[RecordKey]bool{}
+			}
+			(*adjustedLists)[rk] = true
+		}
+	}
 }

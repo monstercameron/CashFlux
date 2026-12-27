@@ -63,12 +63,15 @@ func TestClearedByAgeMatchesTrimHistoryBoundary(t *testing.T) {
 		t.Fatalf("entry newer than oldest server entry wrongly marked as cleared by age")
 	}
 
-	// Identical command on server (different entry ID, same changes) must also be excluded.
-	identicalOnServer := entry("local-same-as-srv", "x1", now.AddDate(0, 0, -20))
+	// Identical command on server (different entry ID, server-only) must be excluded, while a
+	// shared entry already on both devices must not mask a distinct repeated command.
+	identicalOnServer := entry("local-same-as-srv", "x-ident", now.AddDate(0, 0, -20))
+	serverIdent := entry("srv-ident", "x-ident", now.AddDate(0, 0, -19))
+	serverEntries := append(append([]auditlog.Entry(nil), serverRecent...), serverIdent)
 
 	// droppedElsewhere must exclude the 12m+1d trimmed entry and identical command, keeping only recentDrop.
 	localAll := []auditlog.Entry{justTrimmed, recentDrop, identicalOnServer, serverRecent[0]}
-	stale := droppedElsewhere(localAll, nil, serverRecent, true, store.Dataset{}, store.Dataset{}, now)
+	stale := droppedElsewhere(localAll, nil, serverEntries, nil, true, store.Dataset{}, store.Dataset{}, now)
 	if len(stale) != 1 || stale[0].ID != recentDrop.ID {
 		t.Fatalf("droppedElsewhere = %+v, want only [%s]", stale, recentDrop.ID)
 	}
@@ -190,5 +193,30 @@ func TestIdenticalCommandsMatchAcrossIndentedAndCompactJSON(t *testing.T) {
 	}
 	if !ident["e-server"] {
 		t.Fatalf("expected e-server to be recorded as identical match, got %v", ident)
+	}
+}
+
+func TestDroppedAuditEntriesNeverMatchesSharedEarlierRepeat(t *testing.T) {
+	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	mkMove := func(id string, at time.Time) auditlog.Entry {
+		return auditlog.Entry{
+			ID:      id,
+			At:      at,
+			Command: "budgets.cover",
+			Action:  "updated",
+			Changes: auditlog.Changes{
+				{Table: "budgets", ID: "bc6", Before: "h1", After: "h2"},
+				{Table: "budgets", ID: "bc7", Before: "h3", After: "h4"},
+			},
+		}
+	}
+	shared := mkMove("move-1", now.Add(-10*time.Minute))
+	repeated := mkMove("move-2", now)
+	beforeDS := store.Dataset{AuditEntries: []auditlog.Entry{shared, repeated}}
+	afterDS := store.Dataset{AuditEntries: []auditlog.Entry{shared}}
+
+	dropped, _ := DroppedAuditEntries(beforeDS, afterDS, now)
+	if len(dropped) != 1 || dropped[0].ID != "move-2" {
+		t.Fatalf("DroppedAuditEntries = %+v, want [move-2] (shared move-1 must not mask dropped repeat)", dropped)
 	}
 }
