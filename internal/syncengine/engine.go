@@ -1155,6 +1155,9 @@ func (e *Engine) repairAfterReceiveLocked(applied []store.RecordChange, units cu
 	if err != nil {
 		return nil, err
 	}
+	if err := moneyBackAsStored(raw, &ds); err != nil {
+		return nil, err
+	}
 	if changesTouchTransfer(applied) {
 		if touched := touchedLoanMonths(applied, ds.Accounts); len(touched) > 0 {
 			loanCh, err := repairLoanShares(&ds, touched, e.cfg.Now())
@@ -1178,6 +1181,11 @@ func (e *Engine) repairAfterReceiveLocked(applied []store.RecordChange, units cu
 		}
 		repaired = append(repaired, billCh...)
 	}
+	moneyBack, err := repairMoneyBack(&ds)
+	if err != nil {
+		return nil, err
+	}
+	repaired = append(repaired, moneyBack...)
 	if len(repaired) == 0 {
 		return nil, nil
 	}
