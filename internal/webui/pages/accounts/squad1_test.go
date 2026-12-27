@@ -88,7 +88,7 @@ func TestMemberAnswerNamesSharedAccounts(t *testing.T) {
 	shared := checking()
 	shared.ID, shared.Name, shared.OwnerID, shared.OpeningBalance = "joint", "Joint Checking", domain.GroupOwnerID, usd(35_723_34)
 	own := checking()
-	own.ID, own.Name, own.OwnerID, own.OpeningBalance = "marcus-cash", "Marcus Checking", "m-marcus", usd(4_350_00)
+	own.ID, own.Name, own.OwnerID, own.Scope, own.OpeningBalance = "marcus-cash", "Marcus Checking", "m-marcus", domain.ScopeIndividual, usd(4_350_00)
 
 	t.Run("with shared accounts", func(t *testing.T) {
 		app, api := household(t, shared, own)
