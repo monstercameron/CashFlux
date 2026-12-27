@@ -74,7 +74,7 @@ func BuildAnnualGrid(budgets []domain.Budget, all NettedLedger, year int, rates 
 	grid.GrandPlan = money.Zero(cur)
 	grid.GrandActual = money.Zero(cur)
 
-	months := byMonth(all, year)
+	months := byMonth(all, year, now)
 	for _, b := range budgets {
 		row := buildAnnualRow(b, months, year, cur, rates, covers[b.ID])
 		if row.Error == nil && !b.IsSaving() {
@@ -99,11 +99,13 @@ func BuildAnnualGrid(budgets []domain.Budget, all NettedLedger, year int, rates 
 	return grid, nil
 }
 
-// byMonth buckets transactions into the twelve UTC calendar months of year, preserving order.
-func byMonth(all NettedLedger, year int) (out [12]NettedLedger) {
+// byMonth buckets transactions into the twelve UTC calendar months of year, preserving order. One that is
+// dated after today is not spent yet and is in none, as on the page of its month (#144).
+func byMonth(all NettedLedger, year int, now time.Time) (out [12]NettedLedger) {
+	today := dateutil.CalendarDayUTC(now)
 	for i := range all {
 		utc := all[i].Date.UTC()
-		if utc.Year() != year {
+		if utc.Year() != year || !now.IsZero() && dateutil.CalendarDayUTC(all[i].Date).After(today) {
 			continue
 		}
 		out[int(utc.Month())-1] = append(out[int(utc.Month())-1], all[i])

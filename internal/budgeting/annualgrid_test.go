@@ -18,7 +18,7 @@ func TestBuildAnnualGrid(t *testing.T) {
 	all := []domain.Transaction{
 		expense(15000, "USD", "food", "", "2026-01-12"), // Jan $150 (under)
 		expense(25000, "USD", "food", "", "2026-02-08"), // Feb $250 (over)
-		expense(5000, "USD", "food", "", "2026-06-20"),  // Jun $50
+		expense(5000, "USD", "food", "", "2026-06-20"),  // Jun $50, dated after today
 		expense(9999, "USD", "rent", "", "2026-02-01"),  // unrelated
 	}
 
@@ -43,19 +43,19 @@ func TestBuildAnnualGrid(t *testing.T) {
 	if row.Cells[1].Actual.Amount != 25000 || !row.Cells[1].Over {
 		t.Errorf("Feb cell = %d over=%v, want 25000/true", row.Cells[1].Actual.Amount, row.Cells[1].Over)
 	}
-	// Row totals: plan $200×12 = $2400; actual = 150+250+50 = $450.
+	// Row totals: plan $200×12 = $2400; actual = 150+250 = $400; the $50 of June is not spent yet.
 	if row.PlanTotal.Amount != 240000 {
 		t.Errorf("plan total = %d, want 240000", row.PlanTotal.Amount)
 	}
-	if row.ActualTotal.Amount != 45000 {
-		t.Errorf("actual total = %d, want 45000", row.ActualTotal.Amount)
+	if row.ActualTotal.Amount != 40000 {
+		t.Errorf("actual total = %d, want 40000", row.ActualTotal.Amount)
 	}
 	// Column totals.
 	if grid.MonthActualTotals[1].Amount != 25000 {
 		t.Errorf("Feb column = %d, want 25000", grid.MonthActualTotals[1].Amount)
 	}
-	if grid.GrandActual.Amount != 45000 || grid.GrandPlan.Amount != 240000 {
-		t.Errorf("grand = %d/%d, want 45000/240000", grid.GrandActual.Amount, grid.GrandPlan.Amount)
+	if grid.GrandActual.Amount != 40000 || grid.GrandPlan.Amount != 240000 {
+		t.Errorf("grand = %d/%d, want 40000/240000", grid.GrandActual.Amount, grid.GrandPlan.Amount)
 	}
 	// March is the current month for a 2026 grid (0-based → 2).
 	if grid.CurrentMonth != 2 {
@@ -105,7 +105,7 @@ func TestAnnualGridSavingRowsDoNotCountAsSpendingOrOver(t *testing.T) {
 	transaction.TransferAccountID = "acct-savings"
 	budget.CategoryID = "savings"
 	grid, err := BuildAnnualGrid([]domain.Budget{budget}, []domain.Transaction{transaction}, 2026, currency.Rates{Base: "USD"}, time.Monday,
-		time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC), nil)
+		time.Date(2026, time.January, 31, 0, 0, 0, 0, time.UTC), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

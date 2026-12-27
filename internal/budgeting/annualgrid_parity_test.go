@@ -230,7 +230,7 @@ func TestBuildAnnualGridBucketedParity(t *testing.T) {
 			all[i] = tx
 		}
 
-		got, err := BuildAnnualGrid(budgets, all, year, rates, time.Monday, time.Date(year, 6, 15, 0, 0, 0, 0, time.UTC), covers)
+		got, err := BuildAnnualGrid(budgets, all, year, rates, time.Monday, time.Date(year+2, 6, 15, 0, 0, 0, 0, time.UTC), covers)
 		want, wantErr := refBuildAnnualGrid(budgets, all, year, rates, covers)
 		if (err != nil) != (wantErr != nil) {
 			t.Fatalf("trial %d: err = %v, wantErr = %v", trial, err, wantErr)
