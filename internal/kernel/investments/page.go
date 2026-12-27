@@ -22,17 +22,17 @@ const mostBehind = 3
 type scene struct {
 	*books
 	view View
-	// shown are its accounts, and counted those of them that are part of the totals. missing are the
-	// currencies of counted accounts without a rate.
-	shown, counted []domain.Account
-	missing        []string
+	// shown are its active investment accounts, counted those of them that are part of the totals,
+	// and historyAccounts are all accounts matching the view (including archived ones) for past sales.
+	shown, counted, historyAccounts []domain.Account
+	missing                         []string
 	// held are the holdings of the counted accounts.
 	held []held
 }
 
 func (b *books) page(view View) (Page, error) {
-	out := Page{Today: b.today, Empty: len(b.accounts) == 0}
-	shown, name, err := b.shown(view)
+	out := Page{Today: b.today, Empty: len(b.accounts) == 0 && len(b.sales) == 0}
+	shown, historyAccounts, name, err := b.shown(view)
 	if err != nil {
 		return Page{}, err
 	}
@@ -44,7 +44,7 @@ func (b *books) page(view View) (Page, error) {
 		return Page{}, err
 	}
 	s := b.sceneOf(view, counting(shown))
-	s.shown = shown
+	s.shown, s.historyAccounts = shown, historyAccounts
 	for _, step := range []func(*Page) error{s.lists, s.development, s.opening, s.mix, s.fees, s.soldByYear} {
 		if err := kernel.Turn(b.r); err != nil {
 			return Page{}, err
@@ -293,13 +293,19 @@ func (s scene) fees(out *Page) error {
 	return nil
 }
 
-// soldByYear lists the sales of the accounts shown.
+// soldByYear lists the sales of the accounts in the view, including archived accounts unless a
+// single account is chosen.
 func (s scene) soldByYear(out *Page) error {
-	shown := map[string]bool{}
-	for _, account := range s.shown {
-		shown[account.ID] = true
+	var list []domain.RealizedSale
+	if s.view.AccountID == "" && s.view.GroupID == "" && s.view.MemberID == "" {
+		list = slices.Clone(s.sales)
+	} else {
+		in := make(map[string]bool, len(s.historyAccounts))
+		for _, account := range s.historyAccounts {
+			in[account.ID] = true
+		}
+		list = slices.DeleteFunc(slices.Clone(s.sales), func(sale domain.RealizedSale) bool { return !in[sale.AccountID] })
 	}
-	list := slices.DeleteFunc(slices.Clone(s.sales), func(sale domain.RealizedSale) bool { return !shown[sale.AccountID] })
 	latestFirst(list)
 	for len(list) > 0 {
 		year := dayOf(list[0].Date).Year()

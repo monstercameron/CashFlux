@@ -208,7 +208,8 @@ type Page struct {
 	Today time.Time
 	// CanEdit is false for a member who may only look.
 	CanEdit bool
-	// Empty means the household has no investment account. Then only Today and CanEdit are filled in.
+	// Empty means the household has no investment account and no recorded sales. Then only Today and
+	// CanEdit are filled in.
 	Empty bool
 	// Scopes are the filters to offer.
 	Scopes Scopes
@@ -250,8 +251,8 @@ type Page struct {
 
 	Mix  Mix
 	Fees Fees
-	// Sales are all sales in the accounts shown, also in accounts that do not count, by calendar year,
-	// the latest first.
+	// Sales are all sales in the accounts of the view, including archived accounts and accounts that do
+	// not count (unless a single account is chosen), by calendar year, the latest first.
 	Sales []SaleYear
 }
 

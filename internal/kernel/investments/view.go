@@ -35,22 +35,22 @@ func owner(account domain.Account) string {
 	return account.OwnerID
 }
 
-// shown returns the accounts of a view, and the name of its filter.
-func (b *books) shown(view View) ([]domain.Account, string, error) {
-	name := ""
+// shown returns the active investment accounts of a view, all accounts matching the view's filter
+// (including archived ones, for past sales), and the name of its filter.
+func (b *books) shown(view View) (active, history []domain.Account, name string, err error) {
 	belongs := func(domain.Account) bool { return true }
 	switch {
 	case view.AccountID != "":
 		account, ok := b.account(view.AccountID)
 		if !ok {
-			return nil, "", notFound(kernel.Accounts, view.AccountID)
+			return nil, nil, "", notFound(kernel.Accounts, view.AccountID)
 		}
 		name = account.Name
 		belongs = func(a domain.Account) bool { return a.ID == view.AccountID }
 	case view.GroupID != "":
 		group, err := kernel.Require(b.r, kernel.AccountGroups, view.GroupID)
 		if err != nil {
-			return nil, "", err
+			return nil, nil, "", err
 		}
 		name = group.Name
 		belongs = func(a domain.Account) bool { return slices.Contains(group.AccountIDs, a.ID) }
@@ -58,13 +58,15 @@ func (b *books) shown(view View) ([]domain.Account, string, error) {
 		if view.MemberID != Household {
 			member, err := kernel.Require(b.r, kernel.Members, view.MemberID)
 			if err != nil {
-				return nil, "", err
+				return nil, nil, "", err
 			}
 			name = member.Name
 		}
 		belongs = func(a domain.Account) bool { return owner(a) == view.MemberID }
 	}
-	return slices.DeleteFunc(slices.Clone(b.accounts), func(a domain.Account) bool { return !belongs(a) }), name, nil
+	active = slices.DeleteFunc(slices.Clone(b.accounts), func(a domain.Account) bool { return !belongs(a) })
+	history = slices.DeleteFunc(slices.Clone(b.allAccounts), func(a domain.Account) bool { return !belongs(a) })
+	return active, history, name, nil
 }
 
 // scopes are the filters that make sense for this household.
@@ -78,8 +80,15 @@ func (b *books) scopes() (Scopes, error) {
 	if err != nil {
 		return out, err
 	}
+	hasSales := make(map[string]bool, len(b.sales))
+	for _, sale := range b.sales {
+		hasSales[sale.AccountID] = true
+	}
+	relevant := slices.DeleteFunc(slices.Clone(b.allAccounts), func(a domain.Account) bool {
+		return !invested(a) && !hasSales[a.ID]
+	})
 	owns := func(id string) bool {
-		return slices.ContainsFunc(b.accounts, func(a domain.Account) bool { return owner(a) == id })
+		return slices.ContainsFunc(relevant, func(a domain.Account) bool { return owner(a) == id })
 	}
 	slices.SortStableFunc(members, func(x, y domain.Member) int { return compareNames(x.Name, y.Name) })
 	for _, member := range members {
@@ -97,7 +106,7 @@ func (b *books) scopes() (Scopes, error) {
 		return cmp.Or(cmp.Compare(x.Order, y.Order), cmp.Compare(x.Name, y.Name), cmp.Compare(x.ID, y.ID))
 	})
 	for _, group := range groups {
-		if slices.ContainsFunc(b.accounts, func(a domain.Account) bool { return slices.Contains(group.AccountIDs, a.ID) }) {
+		if slices.ContainsFunc(relevant, func(a domain.Account) bool { return slices.Contains(group.AccountIDs, a.ID) }) {
 			out.Groups = append(out.Groups, Choice{group.ID, group.Name})
 		}
 	}

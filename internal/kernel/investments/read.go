@@ -31,9 +31,11 @@ type books struct {
 	now, today time.Time
 	rates      currency.Rates
 	windows    freshness.Windows
-	// accounts are the investment accounts in use, by name.
-	accounts []domain.Account
-	balances map[string]money.Money
+	// accounts are the investment accounts in use, by name. allAccounts holds every account,
+	// including archived ones, so past sales and income stay visible after an account is archived.
+	accounts    []domain.Account
+	allAccounts []domain.Account
+	balances    map[string]money.Money
 	// held are their holdings by name, each with its exact numbers.
 	held         []held
 	transactions []domain.Transaction
@@ -82,6 +84,7 @@ func readBooksOpts(r kernel.Reader, now time.Time, full bool) (*books, error) {
 	if err != nil {
 		return nil, err
 	}
+	b.allAccounts = all
 	for _, account := range all {
 		b.names[account.ID], b.currencies[account.ID] = account.Name, account.Currency
 		if invested(account) {

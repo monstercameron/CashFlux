@@ -96,7 +96,7 @@ func (b *books) oldPage(view View) (OldPage, error) {
 	if err != nil || page.Empty {
 		return out, err
 	}
-	shown, _, err := b.shown(view)
+	shown, _, _, err := b.shown(view)
 	if err != nil {
 		return OldPage{}, err
 	}
