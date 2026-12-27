@@ -118,6 +118,8 @@ func (on shelf) state(file domain.Artifact) (State, int64) {
 	held, ok := on.held[file.ID]
 	seen, read := on.read[file.ID]
 	switch {
+	case artifacts.Carries(file):
+		return Here, int64(len(file.Bytes))
 	case on.closed:
 		return Unknown, min(int64(max(file.Size, len(file.Bytes))), largest)
 	case ok && read && seen.damaged:
@@ -145,8 +147,12 @@ func inRecord(file domain.Artifact) ([]byte, bool) {
 	return nil, false
 }
 
-// contents reads what is in a file. Missing and damaged contents are a refusal.
+// contents reads what is in a file. Missing and damaged contents are a refusal. What the record carries
+// after a restore comes first: the store can have other contents under the same ID, or damaged ones.
 func (s *service) contents(ctx context.Context, on shelf, file domain.Artifact) (kernel.FileContents, error) {
+	if artifacts.Carries(file) {
+		return kernel.FileContents{ID: file.ID, MIME: file.MIME, Data: file.Bytes}, nil
+	}
 	if _, held := on.held[file.ID]; !held {
 		data, ok := inRecord(file)
 		switch {

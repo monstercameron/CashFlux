@@ -9,6 +9,7 @@ import (
 	"maps"
 	"math/rand/v2"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -518,4 +519,69 @@ func TestFilesTidiedInRandomOrders(t *testing.T) {
 			}
 		}
 	}
+}
+
+// The contents of a household that was restored are in its records. Soon after the restore, or after the
+// app is opened with a household that was restored earlier, they are beside it and saved like that, and
+// tidying up leaves them alone. While the app is locked, nothing moves.
+func TestFilesOfARestoredHouseholdMove(t *testing.T) {
+	c := newComputer()
+	files := newSharedFiles(c.disk)
+	c.files = files
+	w := c.window(t)
+	w.household(t)
+	addTestFile(t, w, "lease", "important contract")
+	ok(t, w.keeper.Save(t.Context()))
+	backup, err := w.home.Backup(t.Context(), "")
+	ok(t, err)
+	inRecords := func() bool { return strings.Contains(fmt.Sprint(c.disk.values), `"bytes"`) }
+	whole := func(when string) {
+		t.Helper()
+		got, err := w.host.Artifacts.Contents(t.Context(), "lease")
+		if err != nil || string(got.Data) != "important contract" {
+			t.Fatalf("%s the file opens as %q, %v", when, got.Data, err)
+		}
+	}
+	restore := func() {
+		t.Helper()
+		files.Lose("lease") // as on a new device
+		in, err := w.home.Read(t.Context(), "backup.json", backup.Data, "")
+		ok(t, err)
+		_, err = w.home.Accept(t.Context(), in.ID)
+		ok(t, err)
+		whole("right after the restore")
+	}
+
+	restore()
+	c.pass(time.Minute)
+	if !hasID(files, "lease") || len(w.app.Artifacts()[0].Bytes) > 0 {
+		t.Error("a minute after the restore the contents are still in the record")
+	}
+	whole("a minute after the restore")
+
+	w.locked = true
+	restore()
+	c.pass(time.Minute)
+	if hasID(files, "lease") {
+		t.Error("contents move while the app is locked")
+	}
+	w.locked = false
+	ok(t, w.keeper.Save(t.Context()))
+	if !inRecords() {
+		t.Fatal("this household was not saved as a restore leaves it")
+	}
+	c.close()
+	c.now = c.now.Add(day)
+	w = c.window(t)
+	whole("on opening")
+	c.pass(5 * time.Minute)
+	if !hasID(files, "lease") || len(w.app.Artifacts()[0].Bytes) > 0 {
+		t.Error("the household that was restored earlier still has them in the record")
+	}
+	whole("after it was opened")
+	c.close()
+	c.now = c.now.Add(40 * day)
+	w = c.window(t)
+	c.pass(5 * time.Minute)
+	whole("much later")
 }

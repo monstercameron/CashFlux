@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -82,7 +83,11 @@ func (d *Device) saveChanges(ctx context.Context) (done, wrote bool, err error) 
 	if err != nil {
 		return false, false, fmt.Errorf("save the household: %w", err)
 	}
-	if changes = store.CoalesceChanges(changes); len(changes) > 0 {
+	changes = store.CoalesceChanges(changes)
+	if slices.ContainsFunc(changes, tookContentsOut) {
+		return false, false, nil // beside the household, the change would hold the contents once more
+	}
+	if len(changes) > 0 {
 		values := map[string]string{}
 		if d.options.KeepUnsent != nil {
 			if outbound := appstate.ChangesForOthers(changes); len(outbound) > 0 {
@@ -200,7 +205,7 @@ func (d *Device) ExportForSync(expectedBookID string) ([]byte, error) {
 	if expectedBookID != "" && books.ActiveID != expectedBookID {
 		return nil, ErrBookChanged
 	}
-	return d.app.ExportJSON()
+	return d.app.ExportJSONForOthers()
 }
 
 // ApplySync applies received remote changes to expectedBookID and saves the resulting household

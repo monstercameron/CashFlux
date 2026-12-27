@@ -138,6 +138,9 @@ func (d *Device) onlyOwnWork(through uint64) bool {
 }
 
 func ownWork(changes []store.RecordChange) bool {
+	if len(changes) > 0 && !slices.ContainsFunc(changes, func(c store.RecordChange) bool { return !tookContentsOut(c) }) {
+		return true // MoveFiles does it again
+	}
 	history := func(c store.RecordChange) bool { return c.Table == kernel.History.Table() }
 	at := slices.IndexFunc(changes, func(c store.RecordChange) bool { return history(c) && c.Before == nil && c.After != nil })
 	if at < 0 {

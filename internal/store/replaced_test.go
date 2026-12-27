@@ -147,3 +147,32 @@ func TestReplacedRecordCount(t *testing.T) {
 		t.Fatalf("dropped list + alert state = (%d, %v), want (2, nil)", n, err)
 	}
 }
+
+// Contents that a restore left in the record of a file are of this device. A copy without them replaces
+// nothing, and one with another name for the file does.
+func TestReplacedRecordCountIgnoresContentsOfFiles(t *testing.T) {
+	ds := EmptyDataset()
+	ds.Artifacts = []domain.Artifact{{ID: "photo", Name: "Roof", Kind: "image", File: "roof.png", MIME: "image/png", Size: 7, Bytes: []byte("picture")}}
+	count := func(name string) int {
+		t.Helper()
+		other := ds
+		other.Artifacts = []domain.Artifact{ds.Artifacts[0]}
+		other.Artifacts[0].Bytes, other.Artifacts[0].Name = nil, name
+		here, err := Export(ds)
+		if err != nil {
+			t.Fatal(err)
+		}
+		there, err := Export(other)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n, err := ReplacedRecordCount(here, there)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if same, renamed := count("Roof"), count("New roof"); same != 0 || renamed != 1 {
+		t.Errorf("without the contents it replaces %d, with another name %d", same, renamed)
+	}
+}

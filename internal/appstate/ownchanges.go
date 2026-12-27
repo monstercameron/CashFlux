@@ -21,6 +21,7 @@ const (
 	valuesTable        = "appkv"
 	settingValuesTable = "settingskv"
 	settingsTable      = "settings"
+	filesTable         = "artifacts"
 	auditLogTable      = "audit_log"
 )
 
@@ -58,6 +59,8 @@ func ChangesForOthers(changes []store.RecordChange) []store.RecordChange {
 			}
 		case c.Table == settingsTable:
 			clean = func(saved json.RawMessage) (json.RawMessage, bool) { return withAIOf(saved, store.Settings{}) }
+		case c.Table == filesTable:
+			clean = withoutContents
 		default:
 			out = append(out, c)
 			continue
@@ -88,6 +91,7 @@ func (a *App) ChangesForHere(changes []store.RecordChange) ([]store.RecordChange
 		valuesTable:        here.KV[prefs.StorageKey],
 		settingValuesTable: cmp.Or(here.SettingsKV[prefs.StorageKey], here.KV[prefs.StorageKey]),
 	}
+	files := carriedBy(here.Artifacts)
 	out := make([]store.RecordChange, 0, len(changes))
 	for _, c := range changes {
 		ok := true
@@ -111,6 +115,8 @@ func (a *App) ChangesForHere(changes []store.RecordChange) ([]store.RecordChange
 			}
 		case c.Table == settingsTable:
 			c.After, ok = withAIOf(c.After, here.Settings)
+		case c.Table == filesTable:
+			c.After = withContentsOf(c.After, files[c.ID])
 		}
 		if ok {
 			out = append(out, c)

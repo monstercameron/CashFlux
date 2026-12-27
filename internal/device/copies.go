@@ -11,6 +11,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/checkpoint"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
@@ -82,6 +83,9 @@ func (k *keeping) add(book workspace.Workspace, ds store.Dataset, open bool) err
 }
 
 func (k *keeping) addSide(book workspace.Workspace, ds store.Dataset, why settings.CopyWhy, open bool) error {
+	// A household that sync hands over comes without the contents of files. Those that are only in the
+	// records here have to be in the copy, because nothing else has them.
+	appstate.KeepContents(&ds, k.d.app.Artifacts())
 	raw, err := store.Export(ds)
 	if err != nil {
 		return fmt.Errorf("keep a copy: %w", err)

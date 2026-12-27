@@ -76,6 +76,7 @@ func KeepOwn(ds *store.Dataset, here store.Dataset) {
 	ds.SettingsKV = withPreferences(ds.SettingsKV, prefs.WithConnectionOf(ds.SettingsKV[prefs.StorageKey], own))
 	theme.CheckSaved(ds.KV)
 	theme.CheckSaved(ds.SettingsKV)
+	KeepContents(ds, here.Artifacts)
 }
 
 // withOwn returns values with those of the device as they are in here, in place of what values has.

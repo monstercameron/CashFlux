@@ -198,7 +198,8 @@ func (c *computer) closed(t *testing.T) *window {
 	place := keep.NewPlace(c.disk, nil)
 	w.keeper = keep.New(place, keep.Options{After: c.after, Now: now, Again: func(context.Context) { w.own.Look() }})
 	w.own = routines.New(routines.Options{
-		Saving: w.keeper, Locked: func() bool { return w.locked },
+		MoveFiles: func(ctx context.Context) (int, error) { return w.home.MoveFiles(ctx) },
+		Saving:    w.keeper, Locked: func() bool { return w.locked },
 		Translate: func(key string, args ...any) string { return words.T(i18n.English, key, args...) },
 		Errands: func(ctx context.Context) error {
 			if errand := w.errand; errand != nil {
@@ -225,7 +226,11 @@ func (c *computer) closed(t *testing.T) *window {
 		After:    func(wait time.Duration, do func()) { c.after(wait, do) },
 	})
 	observers := []kernel.Observer{w.keeper, w.own}
-	w.home = device.New(app, device.Options{Drawer: place, Observers: observers})
+	kept := device.Options{Drawer: place, Observers: observers}
+	if c.files != nil {
+		kept.Files = c.files
+	}
+	w.home = device.New(app, kept)
 	w.copies.home = w.home
 	opts := apphost.Options{Observers: observers, Settings: w.home, AI: c.service, Keep: w.keep}
 	if c.files != nil {

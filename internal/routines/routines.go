@@ -55,6 +55,9 @@ type Options struct {
 	Alone func(ctx context.Context, name string, do func()) error
 	// Copies keeps the household as it was before debts are corrected. Without it none are.
 	Copies Copies
+	// MoveFiles moves the contents of files that a restore left in the records to where files are kept, and
+	// says how many. Nil means that they stay there.
+	MoveFiles func(ctx context.Context) (int, error)
 	// Unsynced says whether other devices can have sent something that is not here yet, and how long to wait
 	// for it. Whoever sets it calls Look when everything has come in, also when that changed nothing. Nil means
 	// that there is no sync.
@@ -84,10 +87,10 @@ type Routines struct {
 	waiting        bool      // there is a timer for the debts that wait for sync
 	billsWaitUntil time.Time // deadline for waiting on opening sync before posting due bills
 	day            string    // on which it last looked for everything
-	cleared     string // the day on which the history was last cleared up
-	filesTidied string // the day on which unused stored files were last tidied up
-	asking      bool
-	asked       time.Time // when the helpers were last let do what is due
+	cleared        string    // the day on which the history was last cleared up
+	filesTidied    string    // the day on which unused stored files were last tidied up
+	asking         bool
+	asked          time.Time // when the helpers were last let do what is due
 }
 
 // wanted is what has to be looked at.
@@ -287,6 +290,9 @@ func (r *Routines) work(ctx context.Context) {
 	saved := r.o.Saving.Save(ctx) == nil
 	if saved && len(raised.New) > 0 && r.o.Raised != nil {
 		r.o.Raised(ctx, raised)
+	}
+	if saved && now.all && may && r.free() {
+		r.moveFiles(ctx)
 	}
 	// Delete unused file contents only after every change (including TrimHistory) is saved to disk.
 	if saved && tidyFiles && may && r.free() {

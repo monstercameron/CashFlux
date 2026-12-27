@@ -8,7 +8,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/monstercameron/CashFlux/internal/artifacts"
 	"github.com/monstercameron/CashFlux/internal/atrest"
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 )
 
@@ -44,6 +46,15 @@ func SameRecords(a, b []byte) bool {
 	}
 	first := records(a)
 	return first != nil && bytes.Equal(first, records(b))
+}
+
+// lightArtifacts returns files without the contents that they carry, which are of this device.
+func lightArtifacts(files []domain.Artifact) []domain.Artifact {
+	files = slices.Clone(files)
+	for i, file := range files {
+		files[i] = artifacts.Light(file)
+	}
+	return files
 }
 
 // ReplacedRecordCount returns how many records, settings, or household saved values in before
@@ -87,6 +98,7 @@ func canonicalDatasetObject(data []byte) (Dataset, map[string]json.RawMessage, e
 	stripped := ds
 	stripped.AuditEntries, stripped.KV, stripped.SettingsKV, stripped.TransferOperations = nil, nil, nil, nil
 	stripped.Settings.OpenAIKey, stripped.Settings.OpenAIBaseURL = "", ""
+	stripped.Artifacts = lightArtifacts(ds.Artifacts)
 	raw, err := Export(stripped)
 	if err != nil {
 		return Dataset{}, nil, err

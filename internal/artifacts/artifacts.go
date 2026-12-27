@@ -39,6 +39,18 @@ func IsBinaryKind(kind string) bool {
 // or a paper always, those of a table when it was added by a version that keeps the original.
 func KeepsFile(a domain.Artifact) bool { return IsBinaryKind(a.Kind) || a.Digest != "" }
 
+// Carries reports whether a record holds contents that belong outside it. A backup has them in there, so
+// they are there after a restore until device.MoveFiles has moved them.
+func Carries(a domain.Artifact) bool { return KeepsFile(a) && len(a.Bytes) > 0 }
+
+// Light returns a record without the contents that it carries. It says how large they are.
+func Light(a domain.Artifact) domain.Artifact {
+	if Carries(a) {
+		a.Size, a.Bytes = len(a.Bytes), nil
+	}
+	return a
+}
+
 // DataURL builds a `data:` URL for raw bytes with the given MIME type, suitable
 // for an <img src>. An empty MIME defaults to application/octet-stream.
 func DataURL(mime string, data []byte) string {

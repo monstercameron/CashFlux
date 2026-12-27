@@ -924,3 +924,28 @@ func TestFileSkipsRereadForCheckedPicture(t *testing.T) {
 	}
 	files.Fail("Get", nil)
 }
+
+// After a restore the contents are in the record for a while. They are what the file has, whatever the
+// store has under the same ID.
+func TestContentsInTheRecordComeFirst(t *testing.T) {
+	for name, set := range map[string]func(*kerneltest.Files){
+		"nothing": func(*kerneltest.Files) {},
+		"others":  func(files *kerneltest.Files) { files.KeepEarlier("a", "application/pdf", []byte("%PDF-1.7 another")) },
+		"damaged": func(files *kerneltest.Files) {
+			files.KeepEarlier("a", "application/pdf", []byte(pdfText))
+			files.Damage(t, "a")
+		},
+	} {
+		f, files, api := start(t)
+		kerneltest.Seed(t, f, kernel.Artifacts, domain.Artifact{ID: "a", Name: "Lease", Kind: "pdf", File: "lease.pdf", MIME: "application/pdf", Bytes: []byte(pdfText)})
+		set(files)
+		for range 2 { // the first reading tells the shelf what the store has
+			if got, err := api.Contents(t.Context(), "a"); err != nil || string(got.Data) != pdfText {
+				t.Errorf("%s in the store: it opens as %q, %v", name, got.Data, err)
+			}
+			if got := file(t, api, "a"); got.State != artifacts.Here || got.Bytes != int64(len(pdfText)) {
+				t.Errorf("%s in the store: %+v", name, got)
+			}
+		}
+	}
+}
