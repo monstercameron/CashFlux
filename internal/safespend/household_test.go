@@ -287,17 +287,20 @@ func TestWhatCannotBeWorkedOutIsAnError(t *testing.T) {
 	}
 }
 
-// Two bills that pay one debt can be more than fits, and money for a debt in another currency pays none
-// of them.
+// Two bills that pay one debt convert into the waiting transfer's arrival currency via Rates;
+// unrated currencies are skipped and sums that do not fit are refused.
 func TestBillsThatPayTheSameDebt(t *testing.T) {
 	owed := Owed{Late: []bills.Bill{{AccountID: "recurring:a", TransferAccountID: "visa", Amount: usd(500)}, {AccountID: "recurring:b", AnchorAccountID: "visa", Amount: usd(20)}},
-		Open: []bills.Bill{{AccountID: "visa", Amount: usd(7)}, {AccountID: "visa", Amount: in("EUR", 9)}, {AccountID: "loan", Amount: usd(11)}}}
+		Open: []bills.Bill{{AccountID: "visa", Amount: usd(7)}, {AccountID: "visa", Amount: in("EUR", 8)}, {AccountID: "visa", Amount: in("CHF", 9)}, {AccountID: "loan", Amount: usd(11)}}}
 	shared := []domain.Earmark{entry("a", "checking", "visa", 5)}
-	if got, err := paidInto("visa", shared, owed); err != nil || got != usd(527) {
-		t.Errorf("%v, %v", got, err)
+	h := household()
+	if got, err := h.paidInto("visa", shared, owed); err != nil || got != usd(537) {
+		t.Errorf("with EUR rate: got %v, %v; want 537 USD", got, err)
+	}
+	if got, err := (Household{}).paidInto("visa", shared, owed); err != nil || got != usd(527) {
+		t.Errorf("without rates: got %v, %v; want 527 USD", got, err)
 	}
 	owed.Open[0].Amount = usd(math.MaxInt64)
-	h := household()
 	h.Earmarks = shared
 	if _, err := h.Planned(owed); err == nil {
 		t.Error("a sum that does not fit was not refused")

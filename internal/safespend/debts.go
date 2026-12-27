@@ -107,31 +107,40 @@ func (h Household) also(goes map[string]money.Money, debt domain.Account, amount
 	return nil
 }
 
+// billsFor adds up the bills in owed that pay place, converted into code via h.Rates.
+// Bills without an exchange rate to code are skipped so nothing invents a rate.
+func (h Household) billsFor(place, code string, owed Owed) (money.Money, error) {
+	total := money.Zero(code)
+	if code == "" {
+		return total, nil
+	}
+	for _, bill := range owed.All() {
+		if pays(bill) != place {
+			continue
+		}
+		there, err := h.Rates.Convert(bill.Amount, code)
+		if noRate(err) {
+			continue
+		}
+		if err == nil {
+			total, err = total.Add(there)
+		}
+		if err != nil {
+			return total, fmt.Errorf("safespend: payments to debt %s: %w", place, err)
+		}
+	}
+	return total, nil
+}
+
 // paidAnyway adds up what goes to a debt until the end of the month without its goals: the bills for it,
 // or the transfers that were decided on Allocate when they come to more, because those pay the bills too.
 // What has no exchange rate is left out, so that a goal rather asks for too much than for too little.
 func (h Household) paidAnyway(debt domain.Account, owed Owed) (money.Money, error) {
-	due, decided := money.Zero(debt.Currency), money.Zero(debt.Currency)
-	add := func(to *money.Money, amount money.Money) error {
-		there, err := h.Rates.Convert(amount, debt.Currency)
-		if noRate(err) {
-			return nil
-		}
-		if err == nil {
-			*to, err = to.Add(there)
-		}
-		if err != nil {
-			return fmt.Errorf("safespend: payments to debt %s: %w", debt.ID, err)
-		}
-		return nil
+	due, err := h.billsFor(debt.ID, debt.Currency, owed)
+	if err != nil {
+		return due, err
 	}
-	for _, bill := range owed.All() {
-		if pays(bill) == debt.ID {
-			if err := add(&due, bill.Amount); err != nil {
-				return due, err
-			}
-		}
-	}
+	decided := money.Zero(debt.Currency)
 	open, err := h.openEarmarks()
 	if err != nil {
 		return due, fmt.Errorf("safespend: payments to debt %s: %w", debt.ID, err)
@@ -144,8 +153,15 @@ func (h Household) paidAnyway(debt domain.Account, owed Owed) (money.Money, erro
 		if entry.Arrives != nil {
 			amount = *entry.Arrives
 		}
-		if err := add(&decided, amount); err != nil {
-			return due, err
+		there, err := h.Rates.Convert(amount, debt.Currency)
+		if noRate(err) {
+			continue
+		}
+		if err == nil {
+			decided, err = decided.Add(there)
+		}
+		if err != nil {
+			return due, fmt.Errorf("safespend: payments to debt %s: %w", debt.ID, err)
 		}
 	}
 	return money.New(max(due.Amount, decided.Amount), debt.Currency), nil

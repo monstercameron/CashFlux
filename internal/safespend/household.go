@@ -219,7 +219,7 @@ func (h Household) Planned(owed Owed) (Part, error) {
 	}
 	var failed error
 	due := func(place string) money.Money {
-		total, err := paidInto(place, active, owed)
+		total, err := h.paidInto(place, active, owed)
 		if err != nil {
 			failed = err
 		}
@@ -237,26 +237,17 @@ func (h Household) Planned(owed Owed) (Part, error) {
 
 // paidInto adds up the bills that pay the debt of an account, in the currency in which the money that
 // was shared out arrives there.
-func paidInto(place string, shared []domain.Earmark, owed Owed) (money.Money, error) {
-	var total money.Money
+func (h Household) paidInto(place string, shared []domain.Earmark, owed Owed) (money.Money, error) {
+	var code string
 	for _, entry := range shared {
 		if entry.FromID != "" && entry.DestinationID == place {
-			total = money.Zero(waiting.Amount(entry).Currency)
+			code = waiting.Amount(entry).Currency
 			if entry.Arrives != nil {
-				total = money.Zero(entry.Arrives.Currency)
+				code = entry.Arrives.Currency
 			}
 		}
 	}
-	for _, bill := range owed.All() {
-		if pays(bill) != place || bill.Amount.Currency != total.Currency {
-			continue
-		}
-		var err error
-		if total, err = total.Add(bill.Amount); err != nil {
-			return total, err
-		}
-	}
-	return total, nil
+	return h.billsFor(place, code, owed)
 }
 
 // pays is the account of the debt that a bill pays off, or that of the bill.
