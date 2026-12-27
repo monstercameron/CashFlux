@@ -16,6 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/lookback"
@@ -265,6 +266,10 @@ func (p picture) savings(r kernel.Reader, page *Page) error {
 	if err != nil {
 		return err
 	}
+	goalParts, goalsMissing, err := p.goalNeeds(allGoals, page.Savings)
+	if err != nil {
+		return err
+	}
 	if page.Saved, err = p.sum(r, saved); err != nil {
 		return err
 	}
@@ -273,6 +278,10 @@ func (p picture) savings(r kernel.Reader, page *Page) error {
 		return err
 	}
 	page.Funds.Missing = p.missing(append(page.Funds.Missing, fundsMissing...))
+	if page.Goals, err = p.sum(r, goalParts); err != nil {
+		return err
+	}
+	page.Goals.Missing = p.missing(append(page.Goals.Missing, goalsMissing...))
 	if page.CarriedIn, err = p.sum(r, carried); err != nil {
 		return err
 	}
@@ -293,6 +302,9 @@ func (p picture) savings(r kernel.Reader, page *Page) error {
 		planned.Amount = money.Zero(p.base)
 	}
 	if page.Budgeted, err = join(planned, savingTotal); err != nil {
+		return err
+	}
+	if page.Goals.Amount, err = p.scaled(page.Goals.Amount); err != nil {
 		return err
 	}
 	page.Funds.Amount, err = p.scaled(page.Funds.Amount)
@@ -330,6 +342,73 @@ func (p picture) sinkingFundNeeds(allGoals []domain.Goal) (funds []money.Money, 
 		}
 	}
 	return funds, missing, nil
+}
+
+// goalNeeds returns what active financial goals ask for each month beyond what linked savings
+// accounts and saving budgets already set aside for them.
+func (p picture) goalNeeds(allGoals []domain.Goal, savings []SavingsAccount) (asks []money.Money, missing []string, err error) {
+	covered := make(map[string]int64)
+	addCovered := func(goalID string, amt money.Money) error {
+		if goalID == "" || !amt.IsPositive() {
+			return nil
+		}
+		conv, err := p.rates.Convert(amt, p.base)
+		if isRateErr(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		covered[goalID], err = money.Add(covered[goalID], conv.Amount)
+		return err
+	}
+	for _, sa := range savings {
+		if err := addCovered(sa.GoalID, sa.Monthly); err != nil {
+			return nil, nil, err
+		}
+	}
+	for _, v := range p.views {
+		if v.Budget.IsSaving() && v.Valid && !v.Budget.TrackingOnly && v.Budget.LinkedGoalID != "" && v.Status.Base.Currency != "" {
+			monthly, err := budgeting.PeriodEquivalent(v.Status.Base, v.Budget.Period, domain.PeriodMonthly)
+			if err != nil {
+				return nil, nil, err
+			}
+			if err := addCovered(v.Budget.LinkedGoalID, monthly); err != nil {
+				return nil, nil, err
+			}
+		}
+	}
+	planned, err := goalplan.All(allGoals, p.rates, dateutil.CalendarDayUTC(p.now))
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, g := range planned {
+		if !g.Active() {
+			continue
+		}
+		if p.member != "" && g.OwnerID != "" && g.OwnerID != Shared && g.OwnerID != p.member {
+			continue
+		}
+		if !g.Known() {
+			missing = append(missing, g.Missing...)
+			continue
+		}
+		if g.Part == nil || !g.Part.IsPositive() {
+			continue
+		}
+		inBase, err := p.rates.Convert(*g.Part, p.base)
+		if isRateErr(err) {
+			missing = append(missing, g.Part.Currency)
+			continue
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		if extra := inBase.Amount - covered[g.ID]; extra > 0 {
+			asks = append(asks, money.New(extra, p.base))
+		}
+	}
+	return asks, missing, nil
 }
 
 // sum adds amounts up, naming the currencies it could not convert.

@@ -71,6 +71,14 @@ func (p *plan) planRows(ctx context.Context, page budgets.Page) []design.Row {
 		}
 		rows = append(rows, rest)
 	}
+	if page.Goals.Amount.IsPositive() || !page.Goals.Complete() {
+		goalsRow := row("goals", page.Goals)
+		goalsRow.Href = "/goals"
+		if page.Goals.Amount.IsPositive() {
+			goalsRow.Detail = i18n.T(ctx, "web.budgets.plan.goalsMore", i18n.Str("amount", design.AmountText(page.Goals.Amount)))
+		}
+		rows = append(rows, goalsRow)
+	}
 	if page.Phase != budgets.Future {
 		rows = append(rows, row("received", page.Received))
 	}

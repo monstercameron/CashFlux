@@ -86,9 +86,10 @@ type Page struct {
 	// CarriedIn is last period's leftover when the household adds it to the income.
 	CarriedIn kernel.Total
 	// Savings are the savings accounts. Saved is what they and the savings budgets get in the
-	// days in view, Funds what the sinking funds ask for.
-	Savings      []SavingsAccount
-	Saved, Funds kernel.Total
+	// days in view, Funds what the sinking funds ask for, and Goals what active financial goals
+	// ask for beyond what Saved already covers.
+	Savings             []SavingsAccount
+	Saved, Funds, Goals kernel.Total
 	// Unassigned is income without a job: Income and CarriedIn less Planned and Saved. Negative
 	// means that more was given out than comes in. It is nil when there is no income or when a
 	// part of it is missing.

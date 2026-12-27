@@ -108,6 +108,8 @@ var pageCopy = i18n.Catalog{
 		"web.budgets.plan.title":     "Your plan",
 		"web.budgets.plan.free":      "{amount} was not planned",
 		"web.budgets.plan.full":      "All your income is planned",
+		"web.budgets.plan.goals":     "Goals",
+		"web.budgets.plan.goalsMore": "Your goals ask for {amount} more",
 		"web.budgets.plan.over":      "The plan is {amount} more than your income",
 		"web.budgets.plan.noIncome":  "Say what you earn to see if the plan fits",
 		"web.budgets.plan.budgets":   "Budgets",
