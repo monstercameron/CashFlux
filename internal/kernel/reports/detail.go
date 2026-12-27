@@ -131,7 +131,11 @@ func (r *report) payments(a asked, most int) ([]Payment, int, error) {
 		if err != nil {
 			return nil, 0, fmt.Errorf("reports: payment: %w", err)
 		}
-		if paid != amount {
+		countedAbs, err := amount.AbsChecked()
+		if err != nil {
+			return nil, 0, fmt.Errorf("reports: payment: %w", err)
+		}
+		if paid != countedAbs {
 			next.Whole = &paid
 		}
 		out = append(out, next)

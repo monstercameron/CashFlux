@@ -290,3 +290,36 @@ func TestFilesSayWhatTheyAreComparedWith(t *testing.T) {
 		t.Errorf("the page is compared with %s", got)
 	}
 }
+
+func TestUnlinkedMoneyBackIsNotMarkedAsPartial(t *testing.T) {
+	f, api := household(t)
+	fullBack := paid("full-back", on(3, 17), 10000, "food")
+	fullBack.MoneyBack = true
+	splitBack := paid("split-back", on(3, 16), 5000, "")
+	splitBack.MoneyBack = true
+	splitBack.Splits = []domain.CategorySplit{
+		{CategoryID: "food", Amount: usd(2000)},
+		{CategoryID: "office", Amount: usd(3000)},
+	}
+	kerneltest.Seed(t, f, kernel.Transactions, fullBack, splitBack)
+
+	d := detail(t, api, march, "food")
+	byID := map[string]reports.Payment{}
+	for _, p := range d.Payments {
+		byID[p.TransactionID] = p
+	}
+	gotFull, ok := byID["full-back"]
+	if !ok {
+		t.Fatalf("full-back missing from food payments: %+v", d.Payments)
+	}
+	if gotFull.Counted != usd(-10000) || gotFull.Whole != nil || gotFull.Returned != nil {
+		t.Errorf("full unlinked money-back: got %+v, want Counted=-$100 and Whole=nil", gotFull)
+	}
+	gotSplit, ok := byID["split-back"]
+	if !ok {
+		t.Fatalf("split-back missing from food payments: %+v", d.Payments)
+	}
+	if gotSplit.Counted != usd(-2000) || gotSplit.Whole == nil || *gotSplit.Whole != usd(5000) {
+		t.Errorf("split unlinked money-back: got %+v, want Counted=-$20 and Whole=$50", gotSplit)
+	}
+}
