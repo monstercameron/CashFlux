@@ -4885,7 +4885,7 @@
 		"web.loans.more.do": "Pagar extra",
 		"web.loans.more.ends": "Con {extra} más al mes queda pagado en {month}.",
 		"web.loans.more.extra": "+ {extra}",
-		"web.loans.more.other": "Otro importe ({currency})",
+		"web.loans.more.other": "Otro importe al mes ({currency})",
 		"web.loans.more.pay": "Pagas {new} al mes en vez de {old}.",
 		"web.loans.more.same": "Con {extra} más al mes queda pagado en el mismo mes.",
 		"web.loans.more.slider": "Además de {payment}",

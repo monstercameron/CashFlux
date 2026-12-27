@@ -195,15 +195,15 @@ func TestPayingMore(t *testing.T) {
 		t.Errorf("Pay extra leads to %q", href)
 	}
 
-	field := s.Field("Another amount ($)")
+	field := s.Field("Another amount a month ($)")
 	field.Input("51.67")
 	field.Change("51.67")
 	s.WaitFor("the typed amount in the address", at(s, "account=car&extra=51.67&view=loans"))
 	says(t, s, "With $51.67 more a month it is paid off in March 2029, 2 months sooner, and costs $126 less interest.", "+ $51.67")
-	field = s.Field("Another amount ($)")
+	field = s.Field("Another amount a month ($)")
 	field.Input("")
 	s.WaitFor("nothing extra", at(s, "account=car&view=loans"))
-	s.WaitFor("an empty field", func() bool { return s.Field("Another amount ($)").Value() == "" })
+	s.WaitFor("an empty field", func() bool { return s.Field("Another amount a month ($)").Value() == "" })
 	says(t, s, "See what paying a little more would save.")
 }
 
