@@ -17,7 +17,10 @@ import (
 	"github.com/monstercameron/CashFlux/internal/repay"
 )
 
-const pastMonths = 12
+const (
+	pastMonths = 12
+	sharedOnly = "none" // the member of a view that shows only what is shared
+)
 
 type service struct{ k *kernel.Kernel }
 
@@ -34,7 +37,7 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 		}
 		out := Page{Today: debts.Today, CanEdit: s.k.Allows(kernel.EditRecords)}
 		out.CanPay = out.CanEdit
-		if view.MemberID != "" {
+		if view.MemberID != "" && view.MemberID != sharedOnly {
 			member, err := kernel.Require(r, kernel.Members, view.MemberID)
 			if err != nil {
 				return Page{}, err
@@ -79,7 +82,7 @@ type card struct {
 func read(debts *kernelread.Debts, memberID string) ([]card, error) {
 	var out []card
 	for _, account := range debts.InUse {
-		if account.Type != domain.TypeCreditCard || memberID != "" && account.OwnerID != memberID && !account.IsShared() {
+		if account.Type != domain.TypeCreditCard || !account.InViewOf(memberID) {
 			continue
 		}
 		c, err := one(debts, account)

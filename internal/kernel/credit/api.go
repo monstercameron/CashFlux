@@ -25,8 +25,8 @@ type API interface {
 
 // View says whose cards to look at.
 type View struct {
-	// MemberID is a member, whose own cards count together with the shared ones. Empty is the whole
-	// household.
+	// MemberID is a member, whose own cards count together with the shared ones, or "none" for
+	// shared cards only. Empty is the whole household.
 	MemberID string
 }
 
