@@ -84,6 +84,8 @@ func TestEmptyPageLookAndGaugeReadoutFont(t *testing.T) {
 		`[data-page]>div:not(:has([role="tablist"],section,article))[data-align=""][data-layout]:not([data-compact="true"])`,
 		`>div>label+span`,
 		`font-family:var(--fw-font-body);font-variant-numeric:tabular-numslining-nums;letter-spacing:normal`,
+		`@media(max-width:20rem)`,
+		`padding-inline:min(var(--fw-space-md),4vw)`,
 	} {
 		if !strings.Contains(rendered, want) {
 			t.Errorf("oneLook() CSS missing %s in:\n%s", want, rendered)

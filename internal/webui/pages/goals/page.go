@@ -62,7 +62,7 @@ func build(area goals.API, photos ReadPhoto) router.PageFunc {
 				Keys:     map[string]func(){design.KeyAdd: func() { p.start() }},
 				Title:    kit.Msg("web.goals.title"),
 				Scope:    p.members,
-				Main:     &widgets.Action{ID: "aside", Label: kit.Msg("web.goals.aside"), Href: aside.href()},
+				Main:     &widgets.Action{ID: "aside", Label: kit.Msg("web.goals.aside"), Href: aside.href(), Attrs: []h.Item{kit.Msg("web.goals.title.aside").Attr(ctx, "aria-label")}},
 				MainWhen: p.canSetAside,
 				MoreFn:   p.more,
 				ViewOnly: func(t *rx.Track) bool { s, ok := p.data.Get(t); return ok && !s.CanEdit },

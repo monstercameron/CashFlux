@@ -305,3 +305,20 @@ func TestNewGoalPrefillsByMonth(t *testing.T) {
 		t.Errorf("By when? = %q, want 2027-04-01", got)
 	}
 }
+
+// R6-6: the header "Set aside" link and the chosen goal's "Set aside" button have distinct accessible
+// names saying what each does.
+func TestSetAsideControlsHaveDistinctAccessibleNames(t *testing.T) {
+	s := open(t, "/goals")
+	s.WaitFor("set aside controls", func() bool {
+		return len(s.QueryAll("#aside")) == 1 && len(s.QueryAll("#trial-aside")) == 1
+	})
+	headLabel, _ := s.QueryAll("#aside")[0].Attr("aria-label")
+	trialLabel, _ := s.QueryAll("#trial-aside")[0].Attr("aria-label")
+	if headLabel != "Set aside this month" {
+		t.Errorf("#aside aria-label = %q, want %q", headLabel, "Set aside this month")
+	}
+	if trialLabel != "Set aside for New laptop" {
+		t.Errorf("#trial-aside aria-label = %q, want %q", trialLabel, "Set aside for New laptop")
+	}
+}

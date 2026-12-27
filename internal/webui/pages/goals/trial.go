@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -373,7 +374,18 @@ func (p *page) trialActions(ctx context.Context, id string, goal rx.Getter[goals
 		},
 		func(context.Context) h.Node {
 			return h.If(func(t *rx.Track) bool { return canEdit(t) && goal(t).Pays == nil },
-				button("aside", "aside", kit.Ghost, func() { p.show(panel{verb: asideVerb, id: id}) }))
+				func(ctx context.Context) h.Node {
+					return design.Button(ctx, kit.ButtonOpts{
+						Common: kit.Common{
+							ID:        "trial-aside",
+							Size:      kit.SizeSm,
+							AriaLabel: kit.Fn(func(t *rx.Track) string { return i18n.T(ctx, "web.goals.aside.title", with("goal", goal(t).Name)) }),
+						},
+						Label:   kit.Msg("web.goals.aside"),
+						Variant: kit.Ghost,
+						OnClick: func() { p.show(panel{verb: asideVerb, id: id}) },
+					})
+				})
 		},
 		func(context.Context) h.Node {
 			debt := func(t *rx.Track) string {
