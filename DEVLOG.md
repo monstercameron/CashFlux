@@ -4,6 +4,12 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: the order of a page, second pass
+
+All seven findings of the morning hold at 1280 and 360 pixels, in calm, troubled, empty and very large households. Six
+more places now put first what matters first. Left as they are, because the design says so: the order of two parts of
+Budgets on a phone, and the over-limit card that Debt shows on its Cards tab only.
+
 ## 2026-12-27: loans, previews and time zones after the independent check
 
 An independent check found what the round had missed. A loan of 10,000 dollars without a rate got 7 percent from June,

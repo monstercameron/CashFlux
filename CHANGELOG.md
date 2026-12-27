@@ -45,6 +45,9 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- Plans for the year ahead start with the one that runs out first, and Events starts with what is going on now.
+- An account's details put a warning, such as an overdrawn account, above the buttons.
+- Home shows the forecast before "How this adds up" on a phone too, as on a computer.
 - The day a bill is next due after a payment is worked out in one place, also at the end of a month.
 - A budget that starts in the middle of a period counts that period in part: the amount from its first day on, and only what was spent from that day. Budgets, Home, Reports, the year plan, closing a month and the assistant all show the same figures.
 - Transactions and Studio open faster on a phone. With 3,000 transactions every page now opens in under a second on the phone that we measure with.
@@ -91,6 +94,7 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Urgent alerts come first in the history of notifications when several arrived at the same moment.
 - A typed number with a space in the wrong place, such as "1,2 34", is refused instead of being read as another number.
 - Pages show the right days at once after the clock's time zone changes, for example when you travel.
 - When you change a loan's rate and its balance together, the preview shows exactly what saving will do.
