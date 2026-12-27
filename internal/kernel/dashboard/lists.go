@@ -206,21 +206,25 @@ func (f *facts) budgetsWithoutRate() []string {
 
 // recent returns the latest transactions up to today, newest first.
 func (f *facts) recent(limit int) []RecentRow {
-	accounts := map[string]string{}
+	accounts := make(map[string]domain.Account, len(f.household))
 	for _, account := range f.household {
-		accounts[account.ID] = account.Name
+		accounts[account.ID] = account
 	}
 	rows := []RecentRow{}
 	for _, txn := range f.latest(limit) {
+		acct := accounts[txn.AccountID]
 		category := txn.CategoryID
 		var largest int64
 		for _, split := range txn.Splits {
+			if f.memberID != "" && !txn.LineBelongsTo(split, acct, f.memberID) {
+				continue
+			}
 			if size := split.Amount.Abs().Amount; size > largest {
 				category, largest = split.CategoryID, size
 			}
 		}
 		row := RecentRow{
-			ID: txn.ID, Name: txn.Payee, Category: f.categoryName(category), Account: accounts[txn.AccountID],
+			ID: txn.ID, Name: txn.Payee, Category: f.categoryName(category), Account: acct.Name,
 			Day: txn.Date, Amount: txn.Amount, Transfer: txn.IsTransfer(),
 		}
 		if row.Name == "" {

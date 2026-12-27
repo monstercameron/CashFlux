@@ -5,6 +5,7 @@ package apphost_test
 import (
 	"context"
 	"io"
+	"slices"
 	"testing"
 	"time"
 
@@ -328,5 +329,119 @@ func TestCoOwnedAndSharedScopeAccountsAppearInMemberView(t *testing.T) {
 	}
 	if apCleo2.Accounts != 1 {
 		t.Errorf("Cleo should see the ScopeShared account only: Accounts=%d, want 1", apCleo2.Accounts)
+	}
+}
+
+func TestDashboardRecentAndReviewMatchMemberOwnership(t *testing.T) {
+	now := c52Day(2026, 10, 15)
+	env := newC52Env(t, now)
+
+	env.addMember("m-alice", "Alice")
+	env.addMember("m-bob", "Bob")
+	env.addAccount("a-alice-old", "Alice Old", domain.TypeChecking, "USD", 500_00, "m-alice", false)
+	env.addAccount("a-bob", "Bob Checking", domain.TypeChecking, "USD", 1000_00, "m-bob", false)
+	env.addAccount("a-shared", "Joint Checking", domain.TypeChecking, "USD", 1000_00, domain.GroupOwnerID, false)
+	env.addCategory("c-groc", "Groceries", categories.Spending)
+	env.addCategory("c-coffee", "Coffee", categories.Spending)
+
+	// 1. $80 on Joint Checking explicitly assigned to Bob (imported, uncategorized -> waits for review for Bob, not Alice).
+	// 2. $50 on Bob's personal Checking explicitly assigned to Alice (imported, uncategorized -> waits for review for Alice).
+	if _, err := env.host.Kernel.Do(env.ctx, kernel.Command{
+		Name: "test.seedImported", Needs: kernel.EditRecords,
+		Plan: func(tx *kernel.Tx) error {
+			for _, row := range []domain.Transaction{
+				{
+					ID: "t-bob-on-joint", AccountID: "a-shared", Date: c52Day(2026, 10, 10),
+					Payee: "Bob Lunch", Amount: money.New(-80_00, "USD"), MemberIDs: []string{"m-bob"}, Source: domain.TxnSourceImported,
+				},
+				{
+					ID: "t-alice-on-bob", AccountID: "a-bob", Date: c52Day(2026, 10, 11),
+					Payee: "Alice Coffee", Amount: money.New(-50_00, "USD"), MemberIDs: []string{"m-alice"}, Source: domain.TxnSourceImported,
+				},
+			} {
+				if err := kernel.Put(tx, kernel.Transactions, row); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	}); err != nil {
+		t.Fatalf("seed imported txns: %v", err)
+	}
+	// 3. $30 unassigned on Alice's archived solo account (counts as Alice's).
+	env.addTxn(transactions.Draft{
+		ID: "t-alice-arch", AccountID: "a-alice-old", Day: c52Day(2026, 10, 9),
+		Payee: "Old Bakery", Amount: c52Money(30_00, "USD"), CategoryID: "c-groc",
+	})
+	if _, err := env.host.Accounts.SetArchived(env.ctx, "a-alice-old", true); err != nil {
+		t.Fatalf("SetArchived: %v", err)
+	}
+	// 4. Split on Joint Checking: $60 Bob (Groceries), $20 Alice (Coffee).
+	env.addTxn(transactions.Draft{
+		ID: "t-split", AccountID: "a-shared", Day: c52Day(2026, 10, 12),
+		Payee: "Mixed Store", Amount: c52Money(80_00, "USD"), CategoryID: "c-groc",
+	})
+	refs, err := env.host.Transactions.Refs(env.ctx, []string{"t-split"})
+	if err != nil || len(refs) != 1 {
+		t.Fatalf("Refs(t-split): refs=%v err=%v", refs, err)
+	}
+	if _, err := env.host.Transactions.Split(env.ctx, transactions.Split{
+		Ref: refs[0],
+		Lines: []transactions.SplitLine{
+			{ID: "l1", CategoryID: "c-groc", Amount: c52Money(60_00, "USD"), MemberID: "m-bob"},
+			{ID: "l2", CategoryID: "c-coffee", Amount: c52Money(20_00, "USD"), MemberID: "m-alice"},
+		},
+	}); err != nil {
+		t.Fatalf("Transactions.Split: %v", err)
+	}
+
+	txPage, err := env.host.Transactions.Page(env.ctx, transactions.View{MemberIDs: []string{"m-alice"}})
+	if err != nil {
+		t.Fatalf("Transactions.Page(m-alice): %v", err)
+	}
+	wantIDs := []string{"t-split", "t-alice-on-bob", "t-alice-arch"}
+	if !slices.Equal(txPage.IDs, wantIDs) {
+		t.Fatalf("Transactions.Page(m-alice) IDs = %v, want %v", txPage.IDs, wantIDs)
+	}
+
+	home, err := env.host.Dashboard.Page(env.ctx, dashboard.View{
+		MemberID: "m-alice",
+		Tiles: map[string]widgetcfg.Config{
+			dashboard.TileMonth:  {},
+			dashboard.TileRecent: {"rows": "10"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Dashboard.Page(m-alice): %v", err)
+	}
+	if home.Tiles.Month.Spending.Amount != money.New(100_00, "USD") {
+		t.Fatalf("Home(m-alice) Month spending = %v, want $100.00", home.Tiles.Month.Spending.Amount)
+	}
+	gotIDs := make([]string, 0, len(home.Tiles.Recent))
+	for _, r := range home.Tiles.Recent {
+		gotIDs = append(gotIDs, r.ID)
+	}
+	if !slices.Equal(gotIDs, wantIDs) {
+		t.Errorf("Dashboard.Page(m-alice).Tiles.Recent = %v, want %v", gotIDs, wantIDs)
+	}
+	if home.Tiles.Recent[0].Category != "Coffee" {
+		t.Errorf("split row category for Alice = %q, want Coffee", home.Tiles.Recent[0].Category)
+	}
+
+	// NeedReview for Alice must match Transactions.Page(m-alice) ConcernWaiting (only t-alice-on-bob, not t-bob-on-joint).
+	var txWaiting int
+	for _, c := range txPage.Concerns {
+		if c.Kind == transactions.ConcernWaiting {
+			txWaiting = c.Count
+		}
+	}
+	var homeReview int
+	for _, n := range home.Needs {
+		if n.Kind == dashboard.NeedReview {
+			homeReview = n.Count
+		}
+	}
+	if txWaiting != 1 || homeReview != txWaiting {
+		t.Errorf("Review count mismatch for Alice: Home NeedReview=%d, Transactions ConcernWaiting=%d (want 1)", homeReview, txWaiting)
 	}
 }

@@ -79,4 +79,22 @@ func TestEffectiveLineOwners(t *testing.T) {
 			}
 		})
 	}
+
+	splitTxn := Transaction{
+		AccountID: "a-joint",
+		MemberIDs: []string{"bob"},
+		Splits: []CategorySplit{
+			{CategoryID: "food"},
+			{CategoryID: "hobby", MemberID: "alice"},
+		},
+	}
+	if !splitTxn.BelongsTo(shared, "alice") || !splitTxn.BelongsTo(shared, "bob") || splitTxn.BelongsTo(shared, "cleo") {
+		t.Errorf("BelongsTo on mixed split: alice=%v bob=%v cleo=%v",
+			splitTxn.BelongsTo(shared, "alice"), splitTxn.BelongsTo(shared, "bob"), splitTxn.BelongsTo(shared, "cleo"))
+	}
+	unassignedSolo := Transaction{AccountID: "a-alice"}
+	if !unassignedSolo.BelongsTo(solo, "alice") || unassignedSolo.BelongsTo(solo, "bob") {
+		t.Errorf("BelongsTo on unassigned solo: alice=%v bob=%v",
+			unassignedSolo.BelongsTo(solo, "alice"), unassignedSolo.BelongsTo(solo, "bob"))
+	}
 }

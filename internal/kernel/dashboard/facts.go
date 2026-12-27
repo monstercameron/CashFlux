@@ -33,6 +33,8 @@ type facts struct {
 	start, end time.Time
 	// limited is true when not every account of the household is in view.
 	limited bool
+	// memberID is non-empty when the page is viewed for one member.
+	memberID string
 
 	now    time.Time
 	today  time.Time
@@ -164,7 +166,7 @@ func readScope(r kernel.Reader, now, today time.Time, view scope.ReportScope, st
 // readScopeFor loads the figures of a period. since is the first day that they look back to, or zero
 // when that can be any day: what was spent and earned is not worked out for transactions before it.
 func readScopeFor(r kernel.Reader, now, today time.Time, view scope.ReportScope, start, end time.Time, memberID string, since time.Time) (*facts, error) {
-	f := &facts{r: r, now: now, today: today, start: start, end: end, limited: !view.IsAll()}
+	f := &facts{r: r, now: now, today: today, start: start, end: end, limited: !view.IsAll(), memberID: memberID}
 	settings, err := kernel.Settings(r)
 	if err != nil {
 		return nil, err
@@ -196,15 +198,26 @@ func readScopeFor(r kernel.Reader, now, today time.Time, view scope.ReportScope,
 	f.transactions, f.ledger = f.all, f.everything
 	// Archived accounts stay out of f.accounts (active list, net worth, spendable cash),
 	// while an unscoped household view keeps their historical transactions in f.book and f.ledger
-	// so Home agrees with Reports and Budgets (#865).
-	if f.limited {
+	// so Home agrees with Reports and Budgets (#865). In a member's view, payments follow the
+	// shared payment-ownership rule (Transaction.BelongsTo) across all accounts, matching
+	// Transactions.Page(MemberIDs: [memberID]) and f.book.
+	var householdByID map[string]domain.Account
+	switch {
+	case memberID != "":
+		householdByID = make(map[string]domain.Account, len(f.household))
+		for _, a := range f.household {
+			householdByID[a.ID] = a
+		}
+		f.transactions = txnsBelongingTo(f.all, householdByID, memberID)
+		f.ledger = budgeting.NettedLedger(txnsBelongingTo(f.everything, householdByID, memberID))
+	case f.limited:
 		f.transactions = scope.ApplyScopeToTxns(f.all, ids)
 		f.ledger = budgeting.NettedLedger(scope.ApplyScopeToTxns(f.everything, ids))
 	}
 	if err := kernel.Turn(r); err != nil {
 		return nil, err
 	}
-	f.asked = buildAsked(f, ids, memberID)
+	f.asked = buildAsked(f, ids, householdByID, memberID)
 	if f.asked.Line == nil && !since.IsZero() {
 		// The day of a member's first transaction depends on who owns its lines, so theirs are all read.
 		f.asked.From, f.asked.To = since, end.AddDate(0, 0, -1)
@@ -213,12 +226,18 @@ func readScopeFor(r kernel.Reader, now, today time.Time, view scope.ReportScope,
 	return f, err
 }
 
-func buildAsked(f *facts, ids []string, memberID string) lookback.Asked {
-	if memberID != "" {
-		householdByID := make(map[string]domain.Account, len(f.household))
-		for _, a := range f.household {
-			householdByID[a.ID] = a
+func txnsBelongingTo(all []domain.Transaction, byID map[string]domain.Account, memberID string) []domain.Transaction {
+	out := make([]domain.Transaction, 0, len(all))
+	for i := range all {
+		if all[i].BelongsTo(byID[all[i].AccountID], memberID) {
+			out = append(out, all[i])
 		}
+	}
+	return out
+}
+
+func buildAsked(f *facts, ids []string, householdByID map[string]domain.Account, memberID string) lookback.Asked {
+	if memberID != "" {
 		return lookback.Asked{
 			Line: func(t domain.Transaction, line counted.Line) bool {
 				return t.LineBelongsTo(line.Split, householdByID[t.AccountID], memberID)

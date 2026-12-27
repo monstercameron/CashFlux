@@ -141,6 +141,19 @@ func (t Transaction) LineBelongsToHousehold(s CategorySplit, acct Account) bool 
 	return s.MemberID == "" && t.IsUnassigned() && acct.SoloOwner() == ""
 }
 
+// BelongsTo reports whether any line of the transaction belongs to memberID under EffectiveLineOwners.
+func (t Transaction) BelongsTo(acct Account, memberID string) bool {
+	if !t.HasSplits() {
+		return t.LineBelongsTo(CategorySplit{}, acct, memberID)
+	}
+	for _, s := range t.Splits {
+		if t.LineBelongsTo(s, acct, memberID) {
+			return true
+		}
+	}
+	return false
+}
+
 // MatchesMember reports whether the transaction belongs to member id, checking
 // per-line owners when the transaction is split.
 func (t Transaction) MatchesMember(id string) bool {
