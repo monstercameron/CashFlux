@@ -294,6 +294,12 @@ func (p *person) personRow(ctx context.Context, entry rx.Read[personRowData]) h.
 	}
 	active := func(t *rx.Track) bool { return entry.Get(t).active }
 	name := func(t *rx.Track) string { return entry.Get(t).user.Name }
+	language := i18n.Locale(ctx)
+	// The row stays when the person is renamed, so what it is called has to follow the name.
+	use := kit.Fn(func(t *rx.Track) string {
+		language(t)
+		return i18n.T(ctx, "web.person.use.of", i18n.Str("name", name(t)))
+	})
 	return h.Li(personRowStyle.Sheet(), h.Data("person", entry.Peek().user.ID), h.BindAttr("data-first", first),
 		h.Span(personNameStyle.Sheet(), h.Text(name)),
 		h.Div(personEndStyle.Sheet(), h.IfElse(active,
@@ -302,7 +308,7 @@ func (p *person) personRow(ctx context.Context, entry rx.Read[personRowData]) h.
 			},
 			func(ctx context.Context) h.Node {
 				return design.Button(ctx, kit.ButtonOpts{
-					Common:  kit.Common{Size: kit.SizeSm, AriaLabel: kit.Msg("web.person.use.of", i18n.Str("name", entry.Peek().user.Name))},
+					Common:  kit.Common{Size: kit.SizeSm, AriaLabel: use},
 					Label:   kit.Msg("web.person.use"),
 					Variant: kit.Outline,
 					Busy:    p.command.IsBusy,

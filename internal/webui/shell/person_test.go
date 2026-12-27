@@ -74,6 +74,27 @@ func TestSomebodyElseTakesOver(t *testing.T) {
 	}
 }
 
+// A row keeps standing when its person gets another name, so its button has to say the new one.
+func TestARenamedPersonIsCalledByTheNewName(t *testing.T) {
+	s, area := frame(t, nil, ana, ben)
+	if err := area.Use(t.Context(), "ana", ""); err != nil {
+		t.Fatal(err)
+	}
+	s.Press("button", "Ana is using CashFlux")
+	s.WaitFor("the people", has(s, "Using it now"))
+	s.Find("button", "This is me: Ben")
+	form, err := area.PersonForm(t.Context(), "ben")
+	if err != nil {
+		t.Fatal(err)
+	}
+	form.Edit.Name = "Benjamin"
+	if _, err := area.EditPerson(t.Context(), form.Edit); err != nil {
+		t.Fatal(err)
+	}
+	s.WaitFor("the new name", has(s, "Benjamin"))
+	s.Find("button", "This is me: Benjamin")
+}
+
 func TestAPINIsAskedFor(t *testing.T) {
 	s, area := frame(t, nil, ana, ben)
 	for _, err := range []error{area.Use(t.Context(), "ana", ""), area.SetPIN(t.Context(), "ana", "", "2580"), area.Use(t.Context(), "ben", "")} {
