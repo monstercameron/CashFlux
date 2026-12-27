@@ -5,6 +5,12 @@ on:
     branches: [main]
   pull_request:
 
+# One run and one waiting for each pull request: a newer push takes the place of the one that waits. Every
+# push to main keeps its own run, because a release rests on it.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
