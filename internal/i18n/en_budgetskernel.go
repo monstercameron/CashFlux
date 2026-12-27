@@ -18,6 +18,7 @@ var budgetsKernelKeys = Catalog{
 	"budgets.problem.class":       "Choose flexible, fixed or non-monthly for every category.",
 	"budgets.problem.amount":      "Enter an amount above zero.",
 	"budgets.problem.tooLarge":    "That amount is too large. Enter a smaller amount.",
+	"budgets.problem.tooSmall":    "That amount is too small to add anything in the account's currency.",
 	// %s = currency code.
 	"budgets.problem.currency":     "Enter the amount in %s.",
 	"budgets.problem.carryPeriods": "The number of periods to carry over cannot be negative.",
@@ -50,6 +51,8 @@ var budgetsKernelKeys = Catalog{
 	"budgets.notice.standingCover": "The repeating cover for “%s” could not be done. It will be tried again.",
 	// %s = account name, %s = currency code.
 	"budgets.notice.leftOut": "%s got nothing because there is no exchange rate for %s.",
+	// %s = account name, %s = currency code.
+	"budgets.notice.tooSmall": "%s got nothing because its share is less than the smallest unit of %s.",
 }
 
 func init() {

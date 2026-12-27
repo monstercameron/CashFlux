@@ -136,7 +136,7 @@ func checkSpreadSavingsVector(t *testing.T, row int, v []int64) {
 	t.Helper()
 	amt := v[1]
 	c0, p0, c1, p1, c2, p2 := modelCurrency(t, v[2]), v[3], modelCurrency(t, v[4]), v[5], modelCurrency(t, v[6]), v[7]
-	wantA0, wantA1, wantA2 := v[8], v[9], v[10]
+	wantOK, wantDropped, wantA0, wantA1, wantA2 := v[8] == 1, int(v[9]), v[10], v[11], v[12]
 
 	f := kerneltest.New(t)
 	seedModelRates(t, f)
@@ -154,8 +154,17 @@ func checkSpreadSavingsVector(t *testing.T, row int, v []int64) {
 			{AccountID: "a2", Amount: money.New(p2, c2)},
 		},
 	})
+	if !wantOK {
+		if err == nil {
+			t.Fatalf("row %d: SpreadSavings expected refusal, succeeded", row)
+		}
+		return
+	}
 	if err != nil {
 		t.Fatalf("row %d: SpreadSavings err: %v", row, err)
+	}
+	if len(rec.Notices) != wantDropped {
+		t.Fatalf("row %d: notices=%d (%+v), want %d", row, len(rec.Notices), rec.Notices, wantDropped)
 	}
 	got := map[string]int64{}
 	for _, a := range kerneltest.All(t, f, kernel.Accounts) {

@@ -5,10 +5,13 @@ package budgets
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -218,18 +221,44 @@ func (s service) SpreadSavings(ctx context.Context, spread Spread) (kernel.Recei
 }
 
 func (in calendar) spread(tx *kernel.Tx, amount money.Money, accounts []domain.Account) error {
-	shares, err := money.Allocate(amount.Amount, slices.Repeat([]int64{1}, len(accounts)))
-	if err != nil {
-		return err
-	}
-	for i, account := range accounts {
-		share, err := in.rates.Convert(money.New(shares[i], amount.Currency), account.Currency)
+	for len(accounts) > 0 {
+		shares, err := money.Allocate(amount.Amount, slices.Repeat([]int64{1}, len(accounts)))
 		if err != nil {
-			if errors.Is(err, money.ErrOverflow) {
-				return tooLarge()
-			}
 			return err
 		}
+		converted := make([]money.Money, len(accounts))
+		var kept, dropped []domain.Account
+		for i, account := range accounts {
+			share, err := convertFloor(in.rates, money.New(shares[i], amount.Currency), account.Currency)
+			if err != nil {
+				if errors.Is(err, money.ErrOverflow) {
+					return tooLarge()
+				}
+				return err
+			}
+			if !share.IsPositive() {
+				dropped = append(dropped, account)
+				continue
+			}
+			converted[i] = share
+			kept = append(kept, account)
+		}
+		if len(dropped) == 0 {
+			return writeSpread(tx, accounts, converted)
+		}
+		for _, account := range dropped {
+			tx.Notify(NoticeTooSmall, account.Name, account.Currency)
+		}
+		accounts = kept
+	}
+	var problems kernel.Problems
+	problems.Add("amount", ProblemTooSmall)
+	return problems.Err()
+}
+
+func writeSpread(tx *kernel.Tx, accounts []domain.Account, shares []money.Money) error {
+	for i, account := range accounts {
+		share := shares[i]
 		total, err := money.Add(account.MonthlySavings.Amount, share.Amount)
 		if err != nil {
 			return tooLarge()
@@ -244,6 +273,44 @@ func (in calendar) spread(tx *kernel.Tx, amount money.Money, accounts []domain.A
 		}
 	}
 	return nil
+}
+
+// convertFloor converts amount (in rates.Base) to toCurrency, rounding toward zero so
+// the converted share is never worth more than the base share requested.
+func convertFloor(rates currency.Rates, amount money.Money, toCurrency string) (money.Money, error) {
+	to := strings.ToUpper(strings.TrimSpace(toCurrency))
+	from := strings.ToUpper(strings.TrimSpace(amount.Currency))
+	if from == to {
+		return money.New(amount.Amount, to), nil
+	}
+	toRate, ok := rates.Rates[to]
+	if !ok {
+		return money.Money{}, fmt.Errorf("%w: %s", currency.ErrUnknownRate, to)
+	}
+	if toRate.Sign() <= 0 {
+		return money.Money{}, fmt.Errorf("%w: %s", currency.ErrInvalidRate, to)
+	}
+	one, err := money.NewRate(1, 1)
+	if err != nil {
+		return money.Money{}, err
+	}
+	rate, err := one.Div(toRate)
+	if err != nil {
+		return money.Money{}, err
+	}
+	toWhole, fromWhole := rates.TwoDecimals.Whole(to), rates.TwoDecimals.Whole(from)
+	if toWhole != fromWhole {
+		units, err := money.NewRate(toWhole, fromWhole)
+		if err != nil {
+			return money.Money{}, err
+		}
+		rate = rate.Mul(units)
+	}
+	converted, err := rate.Of(amount.Amount, money.RoundTowardZero)
+	if err != nil {
+		return money.Money{}, err
+	}
+	return money.New(converted, to), nil
 }
 
 func (s service) MatchGoal(ctx context.Context, goalID string, amount money.Money) (kernel.Receipt, error) {

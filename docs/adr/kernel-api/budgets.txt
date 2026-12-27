@@ -53,6 +53,7 @@ const NonMonthly
 const NothingLeft
 const NoticeLeftOut
 const NoticeStandingCover
+const NoticeTooSmall
 const OnTrack
 const OneOver
 const OneShop
@@ -97,6 +98,7 @@ const ProblemTarget
 const ProblemTargetAmount
 const ProblemTargetDate
 const ProblemTooLarge
+const ProblemTooSmall
 const ProblemUnavailable
 const Quarterly
 const RateMissing

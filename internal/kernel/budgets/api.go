@@ -435,6 +435,7 @@ const (
 	ProblemClass        = "budgets.problem.class"
 	ProblemAmount       = "budgets.problem.amount"
 	ProblemTooLarge     = "budgets.problem.tooLarge"
+	ProblemTooSmall     = "budgets.problem.tooSmall"
 	ProblemCurrency     = "budgets.problem.currency"
 	ProblemCarryPeriods = "budgets.problem.carryPeriods"
 	ProblemTarget       = "budgets.problem.target"
@@ -462,4 +463,6 @@ const (
 	NoticeStandingCover = "budgets.notice.standingCover"
 	// NoticeLeftOut names an account that got nothing for want of an exchange rate.
 	NoticeLeftOut = "budgets.notice.leftOut"
+	// NoticeTooSmall names an account that got nothing because its share was smaller than its currency's smallest unit.
+	NoticeTooSmall = "budgets.notice.tooSmall"
 )

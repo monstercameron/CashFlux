@@ -186,17 +186,18 @@ def adjustRow (h : Int) (forGood : Bool) (p0 c0 : Nat) (base0 ov0 : Int) (trk0 :
       toString p1, toString c1, toString base1, toString ov1, toString (b01 trk1),
       "1", toString lines.length, toString hasT, toString tb, toString ta]
 
-/-- Kind 1 (11 fields): SpreadSavings across 3 accounts in currencies `(c0, c1, c2)`. -/
+/-- Kind 1 (13 fields): SpreadSavings across 3 accounts in currencies `(c0, c1, c2)`, with
+exact floor conversion, dropped zero-share count, and refusal when all shares are zero. -/
 def spreadRow (amt c0 p0 c1 p1 c2 p2 : Nat) : String :=
-  let shares := spreadShares amt 3
-  let convAcct (cId share : Nat) : Nat :=
-    let k := curOf cId
-    let (p, q) := fromBaseRatio k
-    convNat p q share
-  let a0 := convAcct c0 (shares[0]?.getD 0)
-  let a1 := convAcct c1 (shares[1]?.getD 0)
-  let a2 := convAcct c2 (shares[2]?.getD 0)
-  "\t".intercalate ([1, amt, c0, p0, c1, p1, c2, p2, a0, a1, a2].map toString)
+  let ratios := [toBaseRatio (curOf c0), toBaseRatio (curOf c1), toBaseRatio (curOf c2)]
+  match spreadFXModel amt ratios with
+  | none =>
+    "\t".intercalate ([1, amt, c0, p0, c1, p1, c2, p2, 0, 3, 0, 0, 0].map toString)
+  | some (adds, dropped) =>
+    let a0 := adds[0]?.getD 0
+    let a1 := adds[1]?.getD 0
+    let a2 := adds[2]?.getD 0
+    "\t".intercalate ([1, amt, c0, p0, c1, p1, c2, p2, 1, dropped, a0, a1, a2].map toString)
 
 /-- Kind 2 (9 fields): Raise. -/
 def raiseRow (base boost topup byAmt : Int) (forGood : Bool) : String :=
@@ -253,8 +254,10 @@ def adjustVectors : List String :=
     (h, fg, p0, c0, b0, o0, t0, p1, c1, b1, o1, t1)
   let fixedSpread : List (Nat × Nat × Nat × Nat × Nat × Nat × Nat) := [
     (1000, 0, 0, 0, 0, 0, 0),       -- $10 across 3 USD -> 334, 333, 333
-    (1,    0, 500, 0, 500, 0, 500), -- 1 cent across 3 USD -> 1, 0, 0
-    (1000, 1, 0, 1, 0, 1, 0),       -- $10 across 3 EUR
+    (1,    0, 500, 0, 500, 0, 500), -- 1 cent across 3 USD -> 1, 0, 0 (2 dropped)
+    (1000, 1, 0, 1, 0, 1, 0),       -- Fault 4: $10 across 3 EUR at 1.13 -> 295, 294, 294 (8.83 EUR <= $10.00!)
+    (1,    1, 0, 1, 0, 1, 0),       -- 1 cent across 3 EUR at 1.13 -> all 0 -> refused!
+    (2,    0, 0, 1, 0, 1, 0),       -- 2 cents across USD, EUR, EUR -> EURs drop, USD gets 2!
     (1000, 2, 0, 3, 0, 4, 0),       -- $10 across JPY, KWD, VND
     (100000000, 0, 1000, 2, 5000, 3, 1000) -- $1,000,000 across USD, JPY, KWD
   ]

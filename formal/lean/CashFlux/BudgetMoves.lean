@@ -585,10 +585,180 @@ theorem adjustAllModel_invariants (h : Int) (forGood : Bool) (budgets : List Adj
         simpa [List.map_map, Function.comp_def] using hc
 
 /-- Exact model of `calendar.spread` (`internal/kernel/budgets/savings.go:215`):
-splits `amount` evenly across `n` accounts using `money.Allocate`, converts each share to the
-account's currency `(p_i, q_i)`, and adds it to each account's prior monthly savings. -/
+splits `amount` evenly across active accounts using `money.Allocate`, converts each share to
+the account's currency using exact floor (`convFloorNat`) so the added value never exceeds
+what was asked, leaves out accounts whose share would be 0 (notifying the user and redistributing
+among remaining accounts), and refuses when no account receives a positive share. -/
+def convFloorNat (p q a : Nat) : Nat := (a * p) / q
+
+/-- **Floor-converting a base share `a` at `fromBase = q / p` never produces an amount worth
+more than `a`**, either in exact rational value (`out * p ≤ a * q`) or when rounded back to
+base (`convNat p q out ≤ a`). -/
+theorem convFloorNat_never_exceeds (p q a : Nat) (_hp : 0 < p) (hq : 0 < q) :
+    convFloorNat q p a * p ≤ a * q ∧ convNat p q (convFloorNat q p a) ≤ a := by
+  have hexact : convFloorNat q p a * p ≤ a * q := by
+    unfold convFloorNat
+    rw [Nat.mul_comm]
+    exact Nat.mul_div_le (a * q) p
+  refine ⟨hexact, ?_⟩
+  unfold convNat
+  rw [Nat.mul_comm a q] at hexact
+  exact Budgets.roundNat_le (convFloorNat q p a * p) q a hq hexact
+
 def spreadShares (amount n : Nat) : List Nat :=
   if n = 0 then [] else Allocation.allocate amount (List.replicate n 1)
+
+/-- Convert each `(index, baseShare, toBaseP, toBaseQ)` using `convFloorNat q p baseShare`.
+Returns `(kept, droppedCount)`. -/
+def spreadFXPass (amount : Nat) (accts : List (Nat × Nat × Nat)) :
+    List (Nat × Nat × Nat × Nat) × Nat :=
+  let shares := spreadShares amount accts.length
+  let paired := accts.zip shares
+  let rec go : List ((Nat × Nat × Nat) × Nat) → List (Nat × Nat × Nat × Nat) × Nat
+    | [] => ([], 0)
+    | ((idx, p, q), s) :: rest =>
+      let (kept, dropped) := go rest
+      let own := convFloorNat q p s
+      if own = 0 then (kept, dropped + 1)
+      else ((idx, p, q, own) :: kept, dropped)
+  go paired
+
+/-- Iterate `spreadFXPass` until every kept account receives a positive share (or none remain). -/
+def spreadFXLoop (amount : Nat) : Nat → List (Nat × Nat × Nat) → Nat → Option (List (Nat × Nat × Nat × Nat) × Nat)
+  | 0, _, _ => none
+  | fuel + 1, accts, droppedSoFar =>
+    if accts.isEmpty then none
+    else
+      let (kept, droppedNow) := spreadFXPass amount accts
+      if droppedNow = 0 then some (kept, droppedSoFar)
+      else spreadFXLoop amount fuel (kept.map fun x => (x.1, x.2.1, x.2.2.1)) (droppedSoFar + droppedNow)
+
+/-- Full multi-currency `SpreadSavings` model: given `amount` in base currency and per-account
+`toBase` ratios `(p_i, q_i)`, returns `none` when refused (`ProblemTooSmall`) or
+`some (addedPerAccount, droppedCount)`. -/
+def spreadFXModel (amount : Nat) (ratios : List (Nat × Nat)) : Option (List Nat × Nat) :=
+  let indexed := (List.range ratios.length).zip ratios |>.map fun (i, (p, q)) => (i, p, q)
+  match spreadFXLoop amount (ratios.length + 1) indexed 0 with
+  | none => none
+  | some (kept, dropped) =>
+    let adds := (List.range ratios.length).map fun i =>
+      match kept.find? (fun x => x.1 == i) with
+      | some (_, _, _, own) => own
+      | none => 0
+    some (adds, dropped)
+
+private theorem spreadFXPass_base_sum_le (amount : Nat) (accts : List (Nat × Nat × Nat))
+    (hpos : ∀ a ∈ accts, 0 < a.2.1 ∧ 0 < a.2.2) :
+    let kept := (spreadFXPass amount accts).1
+    (kept.map fun x => convNat x.2.1 x.2.2.1 x.2.2.2).sum ≤ amount ∧
+    ∀ x ∈ kept, 0 < x.2.2.2 := by
+  unfold spreadFXPass
+  dsimp only
+  have hsumLe : (spreadShares amount accts.length).sum ≤ amount := by
+    unfold spreadShares
+    split
+    · simp
+    · rename_i hne
+      have hlenPos : 0 < (List.replicate accts.length 1).sum := by
+        have : (List.replicate accts.length 1).sum = accts.length := by
+          clear hpos hne
+          induction accts.length with
+          | zero => rfl
+          | succ k ih => simp [List.replicate_succ, ih]; omega
+        omega
+      rw [Allocation.allocate_total amount (List.replicate accts.length 1) hlenPos]
+      exact Nat.le_refl _
+  have hgo : ∀ (pairs : List ((Nat × Nat × Nat) × Nat)),
+      (∀ pr ∈ pairs, 0 < pr.1.2.1 ∧ 0 < pr.1.2.2) →
+      let kept := (spreadFXPass.go pairs).1
+      (kept.map fun x => convNat x.2.1 x.2.2.1 x.2.2.2).sum ≤ (pairs.map Prod.snd).sum ∧
+      ∀ x ∈ kept, 0 < x.2.2.2 := by
+    intro pairs
+    induction pairs with
+    | nil => intro _; simp [spreadFXPass.go]
+    | cons pr rest ih =>
+      rcases pr with ⟨⟨idx, p, q⟩, s⟩
+      intro hp
+      obtain ⟨hprP, hprQ⟩ := hp ((idx, p, q), s) List.mem_cons_self
+      obtain ⟨ihSum, ihPos⟩ := ih (fun x hx => hp x (List.mem_cons_of_mem _ hx))
+      simp only [spreadFXPass.go]
+      by_cases hz : convFloorNat q p s = 0
+      · simp only [hz, ↓reduceIte, List.map_cons, List.sum_cons]
+        exact ⟨Nat.le_trans ihSum (Nat.le_add_left _ _), ihPos⟩
+      · simp only [hz, ↓reduceIte, List.map_cons, List.sum_cons]
+        have hle := (convFloorNat_never_exceeds p q s hprP hprQ).2
+        refine ⟨by omega, ?_⟩
+        intro x hx
+        rcases List.mem_cons.mp hx with rfl | htail
+        · simp only; omega
+        · exact ihPos x htail
+  have hpairPos : ∀ pr ∈ accts.zip (spreadShares amount accts.length), 0 < pr.1.2.1 ∧ 0 < pr.1.2.2 := by
+    intro pr hpr
+    exact hpos pr.1 (List.of_mem_zip hpr).1
+  have hzipSndLe : ((accts.zip (spreadShares amount accts.length)).map Prod.snd).sum ≤
+      (spreadShares amount accts.length).sum := by
+    have hsub : ∀ (xs : List (Nat × Nat × Nat)) (ys : List Nat),
+        ((xs.zip ys).map Prod.snd).sum ≤ ys.sum := by
+      intro xs
+      induction xs with
+      | nil => intro ys; simp
+      | cons _ xt ixs =>
+        intro ys
+        cases ys with
+        | nil => simp
+        | cons y yt =>
+          simp only [List.zip_cons_cons, List.map_cons, List.sum_cons]
+          have := ixs yt
+          omega
+    exact hsub accts _
+  obtain ⟨hs1, hs2⟩ := hgo _ hpairPos
+  exact ⟨Nat.le_trans hs1 (Nat.le_trans hzipSndLe hsumLe), hs2⟩
+
+/-- **Multi-currency `SpreadSavings` never adds more base-currency value than was asked**,
+and every account that is written receives a strictly positive share in its own currency. -/
+theorem spreadFXLoop_never_exceeds (amount : Nat) :
+    ∀ (fuel : Nat) (accts : List (Nat × Nat × Nat)) (d0 : Nat)
+      (kept : List (Nat × Nat × Nat × Nat)) (d : Nat),
+      (∀ a ∈ accts, 0 < a.2.1 ∧ 0 < a.2.2) →
+      spreadFXLoop amount fuel accts d0 = some (kept, d) →
+      (kept.map fun x => convNat x.2.1 x.2.2.1 x.2.2.2).sum ≤ amount ∧
+      ∀ x ∈ kept, 0 < x.2.2.2 := by
+  intro fuel
+  induction fuel with
+  | zero => intro _ _ _ _ _ h; simp [spreadFXLoop] at h
+  | succ k ih =>
+    intro accts d0 kept d hpos hloop
+    unfold spreadFXLoop at hloop
+    split at hloop
+    · contradiction
+    · dsimp only at hloop
+      split at hloop
+      · cases hloop
+        exact spreadFXPass_base_sum_le amount accts hpos
+      · have hkeptPos : ∀ a ∈ (spreadFXPass amount accts).1.map (fun x => (x.1, x.2.1, x.2.2.1)),
+            0 < a.2.1 ∧ 0 < a.2.2 := by
+          intro a ha
+          rw [List.mem_map] at ha
+          obtain ⟨x, hx, rfl⟩ := ha
+          have hmem : ∀ (pairs : List ((Nat × Nat × Nat) × Nat)) (y : Nat × Nat × Nat × Nat),
+              y ∈ (spreadFXPass.go pairs).1 → ∃ s, ((y.1, y.2.1, y.2.2.1), s) ∈ pairs := by
+            intro pairs
+            induction pairs with
+            | nil => intro y hy; simp [spreadFXPass.go] at hy
+            | cons pr rest ihp =>
+              rcases pr with ⟨⟨idx, p, q⟩, s⟩
+              intro y hy
+              simp only [spreadFXPass.go] at hy
+              split at hy
+              · obtain ⟨s', hs'⟩ := ihp y hy
+                exact ⟨s', List.mem_cons_of_mem _ hs'⟩
+              · rcases List.mem_cons.mp hy with rfl | htail
+                · exact ⟨s, List.mem_cons_self⟩
+                · obtain ⟨s', hs'⟩ := ihp y htail
+                  exact ⟨s', List.mem_cons_of_mem _ hs'⟩
+          obtain ⟨s, hs⟩ := hmem _ x hx
+          exact hpos (x.1, x.2.1, x.2.2.1) (List.of_mem_zip hs).1
+        exact ih _ _ kept d hkeptPos hloop
 
 def spreadApplyBase (amount : Nat) (priors : List Nat) : List Nat :=
   List.zipWith (· + ·) priors (spreadShares amount priors.length)
