@@ -92,6 +92,33 @@ func TestTheDrawerArrangesTheMenu(t *testing.T) {
 	s.WaitFor("it to come back", func() bool { m, err := area.Menu(t.Context()); return err == nil && m.Hidden == 0 })
 	s.Press("button", "New group")
 	s.WaitFor("the form", has(s, "Links of your own"))
+	s.WaitFor("the caret in the name", focusOn(s, "Name"))
+	s.Press("button", "Cancel")
+	s.WaitFor("the list", has(s, "This is only your menu."))
+	s.WaitFor("the focus on the button of before", focusOn(s, "New group"))
+}
+
+// focusOn reports whether the keyboard is on the field or the button of this name.
+func focusOn(s *webuitest.Screen, name string) func() bool {
+	return func() bool {
+		id := s.FocusedID()
+		if id == "" {
+			return false
+		}
+		for _, el := range s.QueryAll("button, input") {
+			if got, _ := el.Attr("id"); got != id {
+				continue
+			}
+			says, _ := el.Attr("aria-label")
+			for _, label := range s.QueryAll("label") {
+				if of, _ := label.Attr("for"); of == id {
+					says += label.Text()
+				}
+			}
+			return strings.Contains(says+el.Text(), name)
+		}
+		return false
+	}
 }
 
 func TestAltShortcutsJumpAndMoveFavourites(t *testing.T) {

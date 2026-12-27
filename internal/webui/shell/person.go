@@ -6,6 +6,7 @@ import (
 	"context"
 	"sync"
 
+	"github.com/monstercameron/GoWebFrameWerks/a11y"
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -64,6 +65,7 @@ type person struct {
 	open        *rx.Signal[bool]
 	confirmLock *rx.Signal[bool]
 	command     *design.Command
+	back        wayBack
 }
 
 func newPerson(ctx context.Context, area household.API, prefs settings.API, gate settings.Gate) *person {
@@ -208,7 +210,7 @@ func (p *person) drawer(ctx context.Context) h.Node {
 						if what.asked != "" {
 							return h.Div(design.StartInForm(ctx), p.pin(ctx, find(p.data.Peek(), what.asked)))
 						}
-						return p.people(ctx)
+						return h.Div(p.back.leads(ctx, "[data-person] button"), p.people(ctx))
 					})
 				},
 			}}),
@@ -308,7 +310,7 @@ func (p *person) personRow(ctx context.Context, entry rx.Read[personRowData]) h.
 			},
 			func(ctx context.Context) h.Node {
 				return design.Button(ctx, kit.ButtonOpts{
-					Common:  kit.Common{Size: kit.SizeSm, AriaLabel: use},
+					Common:  kit.Common{ID: a11y.UseID(ctx, "person"), Size: kit.SizeSm, AriaLabel: use},
 					Label:   kit.Msg("web.person.use"),
 					Variant: kit.Outline,
 					Busy:    p.command.IsBusy,
@@ -386,6 +388,6 @@ func (p *person) pin(ctx context.Context, user household.User) h.Node {
 			return kernel.Receipt{}, p.area.Use(ctx, user.ID, pin)
 		},
 		SaveLabel: kit.Msg("web.person.use"), Saved: kit.Msg("web.person.now", i18n.Str("name", user.Name)), Final: true,
-		Close: p.close, GiveUp: func() { p.ask(choosing{open: true}) }, GiveUpLabel: kit.Msg("web.person.back"),
+		Close: p.close, GiveUp: func() { p.back.asked.Store(true); p.ask(choosing{open: true}) }, GiveUpLabel: kit.Msg("web.person.back"),
 	})
 }

@@ -57,7 +57,10 @@ func formOf(g menu.Group) groupForm {
 
 // form makes a group, or changes the one with the ID view. It leads back to the list.
 func (a *arranged) form(ctx context.Context, view string) h.Node {
-	back := func() { a.view.Set(listing) }
+	back := func() {
+		a.back.asked.Store(true)
+		a.view.Set(listing)
+	}
 	m, _ := a.now(rx.Untracked())
 	o := design.EditorOpts[groupForm]{
 		Initial: groupForm{ID: kernel.NewID()}, Fields: groupFields(ctx, m.Pages), Close: back,
