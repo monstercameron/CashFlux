@@ -229,7 +229,7 @@ func (f *finder) enter() {
 			moves = append(moves, *t)
 		}
 	}
-	keep := make([]bool, n)
+	keep, kept := make([]bool, n), 0
 	var bucket []dayIdx
 	for _, head := range first {
 		if next[head-1] == 0 {
@@ -244,17 +244,22 @@ func (f *finder) enter() {
 		for j := range bucket {
 			if (j > 0 && bucket[j].day-bucket[j-1].day <= Near) || (j+1 < len(bucket) && bucket[j+1].day-bucket[j].day <= Near) {
 				keep[bucket[j].idx] = true
+				kept++
 			}
 		}
 	}
+	f.entries = make([]Entry, 0, kept)
 	var paired []bool
 	if len(moves) > 0 {
 		paired = make([]bool, n)
-		for _, p := range transferpair.NewSides(moves, f.Rates, f.Books.Accounts...).Pairs() {
+		pairs := transferpair.NewSides(moves, f.Rates, f.Books.Accounts...).Pairs()
+		for i := range pairs {
+			p := &pairs[i]
 			fi, ti := idxByID[p.From.ID], idxByID[p.To.ID]
 			paired[fi], paired[ti] = true, true
 			if keep[fi] || keep[ti] {
-				f.entries = append(f.entries, Entry{From: p.From, To: &p.To})
+				to := p.To // most pairs are left out, so only these are copied
+				f.entries = append(f.entries, Entry{From: p.From, To: &to})
 			}
 		}
 	}
