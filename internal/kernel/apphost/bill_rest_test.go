@@ -330,3 +330,30 @@ func TestPayingTheNextBillLeavesTheLateOneOpen(t *testing.T) {
 		t.Errorf("Bills lists %v", got)
 	}
 }
+
+// A late bill that was paid in parts, the last one with Pay, had let go of the parts before it: they counted for
+// the next bill as well, so $620.00 paid $932.50.
+func TestTheLastPartOfALateBillKeepsTheOthers(t *testing.T) {
+	for name, least := range map[string]int64{"the lender asks for the same": 620_00, "the lender asks for less": 200_00} {
+		t.Run(name, func(t *testing.T) {
+			now := utcOn(2026, 3, 20).Add(12 * time.Hour)
+			h := carHousehold(t, &now, least, 12, 620_00)
+			if form, err := h.Recurring.Form(t.Context(), "bill"); err != nil {
+				t.Fatal(err)
+			} else {
+				form.PaysAccountID = "car"
+				if _, err := h.Recurring.Edit(t.Context(), form); err != nil {
+					t.Fatal(err)
+				}
+			}
+			sendToCar(t, h, "part", now, 312_50)
+			now = utcOn(2026, 3, 25).Add(12 * time.Hour)
+			if _, err := h.Recurring.Pay(t.Context(), recurring.Payment{ID: "bill", Due: utcOn(2026, 3, 12)}); err != nil {
+				t.Fatal(err)
+			}
+			if got := openBills(t, h); !got["03-12"].IsZero() || got["04-12"] != money.New(-620_00, "USD") {
+				t.Errorf("Bills lists %v, want all of April's", got)
+			}
+		})
+	}
+}

@@ -218,7 +218,7 @@ func (p *Payments) allocate() (map[time.Time]paymentShare, error) {
 			zEnd++
 		}
 		if hasZonePay {
-			wantsPrev, only, err := p.wantsLate(d, curTotal, target, moves, suffixIn, &inIdx)
+			upTo, wantsPrev, until, err := p.wantsLate(d, curTotal, target, moves, suffixIn, &inIdx)
 			if err != nil {
 				return nil, err
 			}
@@ -228,13 +228,13 @@ func (p *Payments) allocate() (map[time.Time]paymentShare, error) {
 					continue
 				}
 				var forPrev int64
-				if wantsPrev && (only.IsZero() || m.day.Equal(only)) {
-					if target == 0 {
+				if wantsPrev && (until.IsZero() || !m.day.After(until)) {
+					if upTo == 0 {
 						if curTotal == 0 {
 							forPrev = m.pay
 						}
-					} else if curTotal < target {
-						forPrev = min(m.pay, target-curTotal)
+					} else if curTotal < upTo {
+						forPrev = min(m.pay, upTo-curTotal)
 					}
 				}
 				forNext := m.pay - forPrev
@@ -274,34 +274,42 @@ func (p *Payments) allocate() (map[time.Time]paymentShare, error) {
 }
 
 // wantsLate reports whether due still needs late money from the overlap zone before the next due
-// date, and from which day only when that is limited. Nothing is missing when it is already met, unjudged
+// date, and up to which day when that is limited. Nothing is missing when it is already met, unjudged
 // because records start too late, or nothing was owed when its window opened. One that was marked as paid
-// gets the money that came in on the day for which it was marked, because that is the payment that was
-// meant: without it a late payment paid its own due date and the next one. Money of other days is free for
-// the next due date, so that marking one that was paid otherwise ends a shift.
-func (p *Payments) wantsLate(due time.Time, given, target int64, moves []move, suffixIn []int64, inIdx *int) (bool, time.Time, error) {
-	if target == 0 && given > 0 || target > 0 && given >= target {
-		return false, time.Time{}, nil
-	}
+// with a payment, by the app or by a person on the day of one, gets the money up to that day, because that is
+// what paid it: without it a late payment paid its own due date and the next one, and so did the parts before
+// the last one. It asks for what the bill comes to now, since nobody knows what it came to then. When there was no payment on that day it was paid otherwise. All money is free for the next due
+// date then, so that marking one ends a shift. One before the bill of the household begins, or that it passed
+// over, is listed nowhere, so money for it would be lost from sight.
+func (p *Payments) wantsLate(due time.Time, given, target int64, moves []move, suffixIn []int64, inIdx *int) (upTo int64, wants bool, until time.Time, err error) {
 	from := p.opens(due)
-	marked, only := false, time.Time{}
+	marked := false
 	if p.settled != nil {
-		var err error
 		if marked, err = p.settled(due); err != nil {
-			return false, only, err
+			return 0, false, until, err
 		}
 		if marked && p.dealtOn != nil {
-			if only, err = p.dealtOn(due); err != nil {
-				return false, only, err
+			if until, err = p.dealtOn(due); err != nil {
+				return 0, false, until, err
 			}
 		}
-		if marked && only.IsZero() {
-			return false, only, nil
+		if marked && !p.paidOnDay(due, until) {
+			return 0, false, until, nil
 		}
+	}
+	before := p.bill != nil && Months(p.bill.from, due) < 0
+	switch {
+	case before && !marked:
+		return 0, false, until, nil
+	case before:
+		target = p.bill.amount.Amount
+	}
+	if target == 0 && given > 0 || target > 0 && given >= target {
+		return 0, false, until, nil
 	}
 	hasKnownDue := !p.knownFrom.IsZero() && !due.Before(p.knownFrom)
 	if given == 0 && !hasKnownDue && !marked && (p.first.IsZero() || !p.first.Before(from)) {
-		return false, only, nil
+		return 0, false, until, nil
 	}
 	for *inIdx < len(moves) && moves[*inIdx].day.Before(from) {
 		*inIdx++
@@ -309,13 +317,21 @@ func (p *Payments) wantsLate(due time.Time, given, target int64, moves []move, s
 	if p.known {
 		owedThen, err := money.Add(p.owed, suffixIn[*inIdx])
 		if err != nil {
-			return false, only, err
+			return 0, false, until, err
 		}
 		if owedThen <= 0 {
-			return false, only, nil
+			return 0, false, until, nil
 		}
 	}
-	return true, only, nil
+	return target, true, until, nil
+}
+
+// paidOnDay reports whether there is a payment of a day, or one that the app booked for a due date.
+func (p *Payments) paidOnDay(due, day time.Time) bool {
+	return !day.IsZero() && slices.ContainsFunc(p.counted(), func(m move) bool {
+		named, isNamed := p.names[m.id]
+		return m.pay > 0 && (m.day.Equal(day) && !isNamed || isNamed && named.Equal(due))
+	})
 }
 
 // LaterPlan is Later, also returning the schedule without an extra payment.
