@@ -61,29 +61,33 @@ func loadFrom(r kernel.Reader, now, today, from time.Time) (*household, error) {
 	for _, m := range in.Members {
 		h.members[m.ID] = m.Name
 	}
-	type indexed struct {
-		t   domain.Transaction
-		day time.Time
+	// Only their places are sorted: a transaction is about a kilobyte.
+	type place struct {
+		day, date time.Time
+		id        string
+		at        int
 	}
-	var pending []indexed
+	var found []domain.Transaction
+	var order []place
 	if err := kernel.Each(r, kernel.Transactions, func(t domain.Transaction) error {
 		if !ruleapply.Concerns(t) {
 			return nil
 		}
 		day := h.day(t)
 		if !day.After(today) && !day.Before(from) {
-			pending = append(pending, indexed{t: t, day: day})
+			order = append(order, place{day, t.Date, t.ID, len(found)})
+			found = append(found, t)
 		}
 		return nil
 	}); err != nil {
 		return nil, err
 	}
-	slices.SortFunc(pending, func(a, b indexed) int {
-		return cmp.Or(b.day.Compare(a.day), b.t.Date.Compare(a.t.Date), strings.Compare(b.t.ID, a.t.ID))
+	slices.SortFunc(order, func(a, b place) int {
+		return cmp.Or(b.day.Compare(a.day), b.date.Compare(a.date), strings.Compare(b.id, a.id))
 	})
-	h.transactions = make([]domain.Transaction, len(pending))
-	for i := range pending {
-		h.transactions[i] = pending[i].t
+	h.transactions = make([]domain.Transaction, len(order))
+	for i, next := range order {
+		h.transactions[i] = found[next.at]
 	}
 	return h, nil
 }
