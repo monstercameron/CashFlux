@@ -328,7 +328,7 @@ func (a *adding) read(files []chosen) {
 		var last documents.Outcome
 		for i, file := range files {
 			if i > 0 {
-				timer := time.NewTimer(0)
+				timer := time.NewTimer(time.Millisecond) // with 0 the browser would get no turn
 				select {
 				case <-readCtx.Done():
 					timer.Stop()
