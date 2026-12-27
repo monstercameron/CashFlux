@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/monstercameron/CashFlux/internal/accountview"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -64,7 +63,7 @@ func TestPersonDetailsCountsMatchOpenedRows(t *testing.T) {
 	// Verify exact parity with the filters used by Accounts and Budgets pages.
 	openAccounts := 0
 	for _, a := range accts {
-		if !a.Archived && accountview.Visible(a.OwnerID, "ana") {
+		if !a.Archived && a.InViewOf("ana") {
 			openAccounts++
 		}
 	}

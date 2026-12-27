@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/accountkind"
-	"github.com/monstercameron/CashFlux/internal/accountview"
 	"github.com/monstercameron/CashFlux/internal/balancesheet"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -24,7 +23,7 @@ const (
 
 func (b *books) page(view View, canEdit bool) (Page, error) {
 	seen := func(list []domain.Account) []domain.Account {
-		return slices.DeleteFunc(slices.Clone(list), func(a domain.Account) bool { return !accountview.Visible(a.OwnerID, view.MemberID) })
+		return slices.DeleteFunc(slices.Clone(list), func(a domain.Account) bool { return !a.InViewOf(view.MemberID) })
 	}
 	inUse, away := seen(b.inUse), seen(b.away)
 	page := Page{
@@ -342,7 +341,7 @@ func (b *books) opening(inUse []domain.Account, concerns []Concern, forMember bo
 			out.Unknown = append(out.Unknown, account.Name)
 			continue
 		}
-		shared := forMember && account.OwnerID == domain.GroupOwnerID && b.anyRate(tally{amount})
+		shared := forMember && account.IsShared() && b.anyRate(tally{amount})
 		if mine, _ := balancesheet.SideOf(account, amount.Amount); mine {
 			owned = append(owned, amount)
 			ownedShared = ownedShared || shared

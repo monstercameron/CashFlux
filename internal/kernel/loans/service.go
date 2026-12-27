@@ -330,7 +330,7 @@ func (b *books) lender(account domain.Account) string {
 
 // shows reports whether a view that is limited to a member has a loan in its list.
 func shows(memberID string, account domain.Account) bool {
-	return memberID == "" || account.IsShared() || memberID != sharedOnly && account.OwnerID == memberID
+	return account.InViewOf(memberID)
 }
 
 func (b *books) find(accountID string) (domain.Account, bool) {

@@ -300,10 +300,10 @@ func (s *service) Targets(ctx context.Context, fileID string) (Targets, error) {
 		if err != nil {
 			return out, err
 		}
-		owners := map[string]string{}
+		byID := map[string]domain.Account{}
 		for _, account := range accounts {
-			owners[account.ID] = account.OwnerID
-			if !account.Archived && fileuse.Shown(account.OwnerID, b.memberID) && !attached[Target{ForAccount, account.ID}] {
+			byID[account.ID] = account
+			if !account.Archived && fileuse.ShownAccount(account, b.memberID) && !attached[Target{ForAccount, account.ID}] {
 				out.Accounts = append(out.Accounts, Choice{ID: account.ID, Name: account.Name})
 			}
 		}
@@ -311,7 +311,8 @@ func (s *service) Targets(ctx context.Context, fileID string) (Targets, error) {
 		if err := kernel.Each(r, kernel.Transactions, func(t domain.Transaction) error {
 			day := dateutil.RecordedDay(t.Date, b.now)
 			arrives := t.IsTransfer() && !t.Amount.IsNegative()
-			if !day.After(first) || arrives || attached[Target{ForTransaction, t.ID}] || !fileuse.Shown(owners[t.AccountID], b.memberID) {
+			account, hasAcct := byID[t.AccountID]
+			if !day.After(first) || arrives || attached[Target{ForTransaction, t.ID}] || (hasAcct && !fileuse.ShownAccount(account, b.memberID)) {
 				return nil
 			}
 			amount := t.Amount

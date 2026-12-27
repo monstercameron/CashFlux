@@ -77,7 +77,7 @@ type ListView struct {
 func List(in ListInput) ListView {
 	var v ListView
 	for _, a := range in.Accounts {
-		if a.Archived || !Visible(a.OwnerID, in.MemberID) {
+		if a.Archived || !a.InViewOf(in.MemberID) {
 			continue
 		}
 		v.Active = append(v.Active, a)
@@ -115,7 +115,7 @@ func List(in ListInput) ListView {
 func Archived(accounts []domain.Account, memberID string) []domain.Account {
 	var out []domain.Account
 	for _, a := range accounts {
-		if a.Archived && Visible(a.OwnerID, memberID) {
+		if a.Archived && a.InViewOf(memberID) {
 			out = append(out, a)
 		}
 	}
@@ -143,7 +143,7 @@ func FilterOptions(accounts []domain.Account, memberID, base string, windows fre
 	var out FilterChoices
 	var shown []domain.Account
 	for _, a := range accounts {
-		if a.Archived || !Visible(a.OwnerID, memberID) {
+		if a.Archived || !a.InViewOf(memberID) {
 			continue
 		}
 		shown = append(shown, a)

@@ -206,9 +206,9 @@ func TestSearchLeavesWhatWasAskedFor(t *testing.T) {
 func TestPageOfOneMember(t *testing.T) {
 	f, api := household(t)
 	hers := asset("hers", "Hers", domain.TypeChecking)
-	hers.OwnerID = "ana"
+	hers.OwnerID, hers.Scope = "ana", domain.ScopeIndividual
 	his := asset("his", "His", domain.TypeChecking)
-	his.OwnerID = "ben"
+	his.OwnerID, his.Scope = "ben", domain.ScopeIndividual
 	kerneltest.Seed(t, f, kernel.Members, domain.Member{ID: "ben", Name: "Ben"})
 	kerneltest.Seed(t, f, kernel.Accounts, hers, his)
 	got := page(t, api, accounts.View{MemberID: "ana"})

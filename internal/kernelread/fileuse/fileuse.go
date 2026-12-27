@@ -54,14 +54,29 @@ type Use struct {
 	Day time.Time
 	// Until is the day the paper runs out, as set with the account, or zero.
 	Until time.Time
+	// account holds the associated account when the use belongs to an account, transaction, or import,
+	// so SeenBy follows Account.InViewOf (including ScopeShared and OwnershipShares).
+	account    domain.Account
+	hasAccount bool
 }
 
 // SeenBy reports whether a member may see the record. Without a member everything is seen.
-func (u Use) SeenBy(memberID string) bool { return Shown(u.OwnerID, memberID) }
+func (u Use) SeenBy(memberID string) bool {
+	if u.hasAccount {
+		return ShownAccount(u.account, memberID)
+	}
+	return Shown(u.OwnerID, memberID)
+}
 
 // Shown reports whether a member may see what belongs to an owner.
 func Shown(ownerID, memberID string) bool {
 	return domain.InViewOf(ownerID, memberID)
+}
+
+// ShownAccount reports whether a member may see an account or a file attached to it. An account
+// without an owner counts as the household's, as with other records.
+func ShownAccount(a domain.Account, memberID string) bool {
+	return a.OwnerID == "" || a.InViewOf(memberID)
 }
 
 // NameOf returns what a transaction is called.
@@ -124,10 +139,11 @@ func (c *collector) transactions(r kernel.Reader) error {
 			return nil
 		}
 		for _, attached := range t.Attachments {
-			account, amount := c.accounts[t.AccountID], t.Amount
+			account, hasAcct := c.accounts[t.AccountID]
+			amount := t.Amount
 			c.add(attached.ArtifactID, Use{
 				Kind: Transaction, RecordID: t.ID, OwnerID: account.OwnerID, Name: NameOf(t), Account: account.Name,
-				Amount: &amount, Day: dateutil.RecordedDay(t.Date, c.now),
+				Amount: &amount, Day: dateutil.RecordedDay(t.Date, c.now), account: account, hasAccount: hasAcct,
 			})
 		}
 		return nil
@@ -140,6 +156,7 @@ func (c *collector) filed(kernel.Reader) error {
 			c.add(ref.ArtifactID, Use{
 				Kind: Account, RecordID: account.ID, OwnerID: account.OwnerID, Name: account.Name,
 				Day: dateutil.RecordedDay(ref.AttachedAt, c.now), Until: dateutil.RecordedDay(ref.ExpiresAt, c.now),
+				account: account, hasAccount: true,
 			})
 		}
 	}
@@ -229,7 +246,8 @@ func (c *collector) imports(r kernel.Reader) error {
 		if day.IsZero() {
 			day = one.Begun
 		}
-		c.add(one.FileID, Use{Kind: Import, RecordID: id, OwnerID: c.accounts[one.AccountID].OwnerID, Day: dateutil.RecordedDay(day, c.now)})
+		account, hasAcct := c.accounts[one.AccountID]
+		c.add(one.FileID, Use{Kind: Import, RecordID: id, OwnerID: account.OwnerID, Day: dateutil.RecordedDay(day, c.now), account: account, hasAccount: hasAcct})
 	}
 	return nil
 }

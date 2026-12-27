@@ -11,13 +11,16 @@ import (
 	"github.com/monstercameron/CashFlux/internal/accountedit"
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
+	"github.com/monstercameron/CashFlux/internal/kernel/allocation"
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
 	"github.com/monstercameron/CashFlux/internal/kernel/categories"
 	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
 	"github.com/monstercameron/CashFlux/internal/kernel/household"
 	"github.com/monstercameron/CashFlux/internal/kernel/reports"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/kernel/studio"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/widgetcfg"
@@ -196,5 +199,134 @@ func TestHouseholdPageUsesSoloAccountOwnershipForFlows(t *testing.T) {
 	}
 	if det.Person == nil || det.Person.Month.Spent == nil || det.Person.Month.Spent.Amount != wantAlice {
 		t.Errorf("Household.Open(m-alice) Month.Spent = %+v, want %v", det.Person, wantAlice)
+	}
+}
+
+func TestCoOwnedAndSharedScopeAccountsAppearInMemberView(t *testing.T) {
+	now := c52Day(2026, 10, 15)
+	env := newC52Env(t, now)
+
+	env.addMember("m-alice", "Alice")
+	env.addMember("m-bob", "Bob")
+	env.addMember("m-cleo", "Cleo")
+
+	// (a) Co-owned savings account: OwnerID="m-alice", Shares 60% Alice / 40% Bob.
+	start := money.New(10000_00, "USD")
+	if _, err := env.host.Accounts.Add(env.ctx, accounts.Draft{
+		ID: "a-co",
+		Details: accountedit.Details{
+			Name: "Co-owned Savings", Type: domain.TypeSavings, Currency: "USD",
+			OwnerID: "m-alice", Shares: map[string]int{"m-alice": 60, "m-bob": 40},
+		},
+		Start: &accounts.Start{Amount: start},
+	}); err != nil {
+		t.Fatalf("Accounts.Add co-owned: %v", err)
+	}
+
+	// Household still divides by shares: Bob gets $4,000, Alice gets $6,000, Cleo gets $0.
+	hh, err := env.host.Household.Page(env.ctx, household.View{})
+	if err != nil {
+		t.Fatalf("Household.Page: %v", err)
+	}
+	worthBy := map[string]money.Money{}
+	for _, p := range hh.People {
+		worthBy[p.ID] = p.Worth.Amount
+	}
+	if worthBy["m-alice"] != money.New(6000_00, "USD") || worthBy["m-bob"] != money.New(4000_00, "USD") || worthBy["m-cleo"] != money.New(0, "USD") {
+		t.Fatalf("Household.Page worths = %v, want alice=$6000 bob=$4000 cleo=$0", worthBy)
+	}
+
+	// Bob sees the whole $10,000 account on Accounts, Home, Studio, Allocate, and Household.Open.
+	apBob, err := env.host.Accounts.Page(env.ctx, accounts.View{MemberID: "m-bob"})
+	if err != nil {
+		t.Fatalf("Accounts.Page(m-bob): %v", err)
+	}
+	if apBob.Accounts != 1 || apBob.Opening.Owned.Amount != start {
+		t.Errorf("Accounts.Page(m-bob): Accounts=%d Owned=%v, want 1 and %v", apBob.Accounts, apBob.Opening.Owned.Amount, start)
+	}
+	homeBob, err := env.host.Dashboard.Page(env.ctx, dashboard.View{
+		MemberID: "m-bob",
+		Tiles:    map[string]widgetcfg.Config{dashboard.TileAccounts: {}, dashboard.TileWorth: {}},
+	})
+	if err != nil {
+		t.Fatalf("Dashboard.Page(m-bob): %v", err)
+	}
+	if homeBob.Tiles.Accounts.Total != 1 || homeBob.Tiles.Worth.Net.Amount != start {
+		t.Errorf("Dashboard(m-bob): Accounts=%d Net=%v, want 1 and %v", homeBob.Tiles.Accounts.Total, homeBob.Tiles.Worth.Net.Amount, start)
+	}
+	stBob, err := env.host.Studio.Preview(env.ctx, studio.Draft{
+		ID: "tile-bob-nw", Title: "Bob Net Worth", Kind: studio.Figure, Lines: []studio.Line{{Formula: "net_worth"}},
+	}, studio.View{MemberID: "m-bob"})
+	if err != nil {
+		t.Fatalf("Studio.Preview(m-bob): %v", err)
+	}
+	if len(stBob.Lines) == 0 || stBob.Lines[0].Value.Money != start {
+		t.Errorf("Studio(m-bob) net_worth = %+v, want %v", stBob.Lines, start)
+	}
+	allocBob, err := env.host.Allocation.Plan(env.ctx, allocation.Ask{MemberID: "m-bob"})
+	if err != nil {
+		t.Fatalf("Allocation.Plan(m-bob): %v", err)
+	}
+	if len(allocBob.Sources) != 1 || allocBob.Sources[0].AccountID != "a-co" {
+		t.Errorf("Allocation.Plan(m-bob).Sources = %+v, want [a-co]", allocBob.Sources)
+	}
+	hhBob, err := env.host.Household.Open(env.ctx, "m-bob")
+	if err != nil {
+		t.Fatalf("Household.Open(m-bob): %v", err)
+	}
+	if hhBob.Person.Accounts+hhBob.Person.SharedAccounts != apBob.Accounts {
+		t.Errorf("Household.Open(m-bob) Accounts(%d)+SharedAccounts(%d) != Accounts.Page(%d)",
+			hhBob.Person.Accounts, hhBob.Person.SharedAccounts, apBob.Accounts)
+	}
+
+	// Cleo owns no part of a-co, so Cleo sees 0 accounts.
+	apCleo, err := env.host.Accounts.Page(env.ctx, accounts.View{MemberID: "m-cleo"})
+	if err != nil {
+		t.Fatalf("Accounts.Page(m-cleo): %v", err)
+	}
+	homeCleo, err := env.host.Dashboard.Page(env.ctx, dashboard.View{
+		MemberID: "m-cleo",
+		Tiles:    map[string]widgetcfg.Config{dashboard.TileAccounts: {}},
+	})
+	if err != nil {
+		t.Fatalf("Dashboard.Page(m-cleo): %v", err)
+	}
+	if apCleo.Accounts != 0 || homeCleo.Tiles.Accounts.Total != 0 {
+		t.Errorf("Cleo should not see Alice+Bob co-owned account: Accounts=%d Dashboard=%d", apCleo.Accounts, homeCleo.Tiles.Accounts.Total)
+	}
+
+	// (b) Legacy/shared account with OwnerID="m-alice" and Scope=ScopeShared appears for everyone.
+	if _, err := env.host.Kernel.Do(env.ctx, kernel.Command{
+		Name:  "test.putLegacySharedAccount",
+		Needs: kernel.EditRecords,
+		Plan: func(tx *kernel.Tx) error {
+			return kernel.Put(tx, kernel.Accounts, domain.Account{
+				ID: "a-legacy-shared", Name: "Alice Shared", Type: domain.TypeChecking, Class: domain.ClassAsset,
+				Currency: "USD", OpeningBalance: money.New(500_00, "USD"), OwnerID: "m-alice", Scope: domain.ScopeShared,
+			})
+		},
+	}); err != nil {
+		t.Fatalf("Put legacy shared account: %v", err)
+	}
+	apBob2, err := env.host.Accounts.Page(env.ctx, accounts.View{MemberID: "m-bob"})
+	if err != nil {
+		t.Fatalf("Accounts.Page(m-bob) with ScopeShared: %v", err)
+	}
+	homeBob2, err := env.host.Dashboard.Page(env.ctx, dashboard.View{
+		MemberID: "m-bob",
+		Tiles:    map[string]widgetcfg.Config{dashboard.TileAccounts: {}},
+	})
+	if err != nil {
+		t.Fatalf("Dashboard.Page(m-bob) with ScopeShared: %v", err)
+	}
+	if apBob2.Accounts != 2 || homeBob2.Tiles.Accounts.Total != 2 {
+		t.Errorf("Bob should see both co-owned and ScopeShared accounts: Accounts=%d Dashboard=%d", apBob2.Accounts, homeBob2.Tiles.Accounts.Total)
+	}
+	apCleo2, err := env.host.Accounts.Page(env.ctx, accounts.View{MemberID: "m-cleo"})
+	if err != nil {
+		t.Fatalf("Accounts.Page(m-cleo) with ScopeShared: %v", err)
+	}
+	if apCleo2.Accounts != 1 {
+		t.Errorf("Cleo should see the ScopeShared account only: Accounts=%d, want 1", apCleo2.Accounts)
 	}
 }

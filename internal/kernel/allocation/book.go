@@ -171,7 +171,7 @@ func (b *book) sources(memberID string) ([]Source, error) {
 	var out []Source
 	worth := map[string]int64{}
 	for _, a := range b.Accounts {
-		if !b.holds(a) || !sees(memberID, a.OwnerID) || slices.Contains(b.stored.never(), a.ID) || !b.Rates.Has(a.Currency) {
+		if !b.holds(a) || !a.InViewOf(memberID) || slices.Contains(b.stored.never(), a.ID) || !b.Rates.Has(a.Currency) {
 			continue
 		}
 		holder, ok := b.Holder(a.ID)

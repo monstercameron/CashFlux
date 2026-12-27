@@ -106,7 +106,7 @@ func (t theirs) openTasks() int {
 // pages open for them, apart from shared accounts and budgets counted by sharedInUse).
 func (t theirs) inUse() (accounts, budgets, goals, tasks int) {
 	for _, a := range t.accounts {
-		if !a.Archived && a.OwnerID == t.personID {
+		if !a.Archived && a.SoloOwner() == t.personID {
 			accounts++
 		}
 	}
@@ -118,15 +118,15 @@ func (t theirs) inUse() (accounts, budgets, goals, tasks int) {
 	return accounts, len(t.budgets), goals, t.openTasks()
 }
 
-// sharedInUse counts the household's shared non-archived accounts and shared budgets that also
-// appear when opening /accounts?member=<id> and /budgets?member=<id>.
-func (f *facts) sharedInUse() (accounts, budgets int, err error) {
-	allAccounts, err := kernel.List(f.r, kernel.Accounts)
+// sharedInUse counts the household's shared and co-owned non-archived accounts and shared budgets
+// that also appear when opening /accounts?member=<id> and /budgets?member=<id>.
+func (f *facts) sharedInUse(personID string) (accounts, budgets int, err error) {
+	allAccounts, err := f.accounts()
 	if err != nil {
 		return 0, 0, err
 	}
 	for _, a := range allAccounts {
-		if !a.Archived && a.OwnerID == domain.GroupOwnerID {
+		if !a.Archived && a.IsShared() && a.InViewOf(personID) {
 			accounts++
 		}
 	}
@@ -135,7 +135,7 @@ func (f *facts) sharedInUse() (accounts, budgets int, err error) {
 		return 0, 0, err
 	}
 	for _, b := range allBudgets {
-		if b.OwnerID == domain.GroupOwnerID {
+		if b.OwnerID == "" || b.OwnerID == domain.GroupOwnerID {
 			budgets++
 		}
 	}

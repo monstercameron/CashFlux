@@ -156,6 +156,22 @@ func TestResolveScope_OwnerFilter_SharedScopeAccounts(t *testing.T) {
 	}
 }
 
+func TestResolveScope_OwnerFilter_CoOwnedAccounts(t *testing.T) {
+	co := acct("co", "alice", domain.TypeSavings, false, "")
+	co.Scope = domain.ScopeIndividual
+	co.OwnershipShares = map[string]int{"alice": 60, "bob": 40}
+	solo := acct("solo", "alice", domain.TypeChecking, false, "")
+	solo.Scope = domain.ScopeIndividual
+
+	accounts := []domain.Account{co, solo}
+	if got := scope.ResolveScope(accounts, scope.ReportScope{Owners: []string{"bob"}}, noInstitution); !reflect.DeepEqual(got, []string{"co"}) {
+		t.Errorf("bob scope = %v, want [co]", got)
+	}
+	if got := scope.ResolveScope(accounts, scope.ReportScope{Owners: []string{"cleo"}}, noInstitution); len(got) != 0 {
+		t.Errorf("cleo scope = %v, want empty", got)
+	}
+}
+
 func TestResolveScope_OwnerFilter_GroupOwner(t *testing.T) {
 	accounts := []domain.Account{
 		acct("a1", "alice", domain.TypeChecking, false, ""),

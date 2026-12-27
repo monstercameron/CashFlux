@@ -22,4 +22,10 @@ func TestAMembersViewHoldsTheirsAndTheHouseholds(t *testing.T) {
 			t.Errorf("a shared account that %q added is not in the view of %q", c.owner, c.member)
 		}
 	}
+	co := Account{OwnerID: "ana", Scope: ScopeIndividual, OwnershipShares: map[string]int{"ana": 60, "ben": 40, "zero": 0}}
+	for member, want := range map[string]bool{"": true, "ana": true, "ben": true, "cleo": false, "zero": false} {
+		if got := co.InViewOf(member); got != want {
+			t.Errorf("co-owned account in view of %q: got %v, want %v", member, got, want)
+		}
+	}
 }

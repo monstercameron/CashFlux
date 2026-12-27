@@ -67,7 +67,7 @@ func (b *book) places(from *Source, code, memberID string) ([]candidate, []LeftO
 		return nil
 	}
 	for _, a := range b.Accounts {
-		if a.Archived || !sees(memberID, a.OwnerID) {
+		if a.Archived || !a.InViewOf(memberID) {
 			continue
 		}
 		c, why, ok, err := b.account(a, code)

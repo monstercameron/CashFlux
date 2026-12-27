@@ -9,7 +9,6 @@ import (
 	"sort"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/accountview"
 	"github.com/monstercameron/CashFlux/internal/cashflow"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -81,7 +80,7 @@ func Build(in Input) View {
 	tasks := goals.BuildTaskIndex(in.Tasks)
 	v.Rows = make(map[string]RowModel, len(in.Goals))
 	for _, g := range in.Goals {
-		if !accountview.Visible(g.OwnerID, in.MemberID) {
+		if !domain.InViewOf(g.OwnerID, in.MemberID) {
 			continue
 		}
 		v.All = append(v.All, g)

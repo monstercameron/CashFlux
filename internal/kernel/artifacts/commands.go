@@ -186,11 +186,11 @@ func (b *book) onTarget(tx *kernel.Tx, target Target, transaction func(*domain.T
 		if err != nil {
 			return err
 		}
-		of, _, err := kernel.Get(tx, kernel.Accounts, t.AccountID)
+		of, ok, err := kernel.Get(tx, kernel.Accounts, t.AccountID)
 		if err != nil {
 			return err
 		}
-		if !fileuse.Shown(of.OwnerID, b.memberID) {
+		if ok && !fileuse.ShownAccount(of, b.memberID) {
 			return hidden
 		}
 		transaction(&t)
@@ -200,7 +200,7 @@ func (b *book) onTarget(tx *kernel.Tx, target Target, transaction func(*domain.T
 		if err != nil {
 			return err
 		}
-		if !fileuse.Shown(a.OwnerID, b.memberID) {
+		if !fileuse.ShownAccount(a, b.memberID) {
 			return hidden
 		}
 		account(&a)

@@ -136,7 +136,7 @@ func (f *facts) details(m domain.Member) (PersonDetails, error) {
 		return PersonDetails{}, err
 	}
 	out.Accounts, out.Budgets, out.Goals, out.Tasks = theirs.inUse()
-	if out.SharedAccounts, out.SharedBudgets, err = f.sharedInUse(); err != nil {
+	if out.SharedAccounts, out.SharedBudgets, err = f.sharedInUse(m.ID); err != nil {
 		return PersonDetails{}, err
 	}
 	out.Fields, err = ownFields(f.r)
