@@ -303,11 +303,18 @@ func TestOpenFilesStorageGone(t *testing.T) {
 
 	t.Run("cleared artifacts store after reload shows Missing", func(t *testing.T) {
 		ensureFilesEnv(t)
-		_, _, kept1, host1 := openWebStack(t, true)
+		state1, keeper1, kept1, host1 := openWebStack(t, true)
 		if _, err := host1.Artifacts.Add(t.Context(), artifacts.Draft{
 			FileID: "file-evicted",
 			Upload: artifacts.Upload{Name: "tax.pdf", MIME: "application/pdf", Data: samplePDF("tax return")},
 		}); err != nil {
+			t.Fatal(err)
+		}
+		// The app's own work notes that the file is here, so that it counts as lost afterwards.
+		if noted, err := device.New(state1, device.Options{Files: kept1}).TendFiles(t.Context()); !noted || err != nil {
+			t.Fatalf("TendFiles = %v, %v", noted, err)
+		}
+		if err := keeper1.Save(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 		if bd, ok := kept1.Disk.(*artifactstore.BrowserDisk); ok {
