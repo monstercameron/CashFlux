@@ -134,7 +134,7 @@ export async function nav(page, route) {
     { timeout: 15_000 },
   );
   await expect(page.locator("main, #main").first()).toBeVisible();
-  await navSettled(page, mounted);
+  await navSettled(page);
 }
 
 // ROUTE_ALIASES are legacy URLs redirected by internal/webui/pages.go (moved).
@@ -155,15 +155,12 @@ const ROUTE_ALIASES = {
   "/workflows": { dataRoute: "/studio", canonical: "/studio" },
 };
 
-async function navSettled(page, route) {
+// navSettled waits until the page has its content. A page shows its heading at once and stands in for
+// the rest with parts marked aria-busy while it reads.
+async function navSettled(page) {
   await page.waitForFunction(
-    (r) => {
-      const el =
-        document.querySelector(`#main[data-route="${r}"] [data-settled]`) ||
-        document.querySelector("main [data-settled]");
-      return !el || el.getAttribute("data-settled") === "true";
-    },
-    route,
+    () => !document.querySelector('main [aria-busy="true"], #main [aria-busy="true"]'),
+    null,
     { timeout: 30_000 },
   );
 }
