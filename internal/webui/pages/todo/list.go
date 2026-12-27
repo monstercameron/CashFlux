@@ -5,6 +5,7 @@ package todo
 import (
 	"context"
 	"slices"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -93,9 +94,13 @@ func (p *todo) shown(ctx context.Context, now shape, s rx.Getter[sheet]) h.Node 
 	}
 	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {
+			base := rx.NewMemo(ctx, func(t *rx.Track) *[]design.Group {
+				g := p.baseGroups(ctx, s(t))
+				return &g
+			})
 			return design.Rows(ctx, design.RowsOpts{
 				Label: kit.Msg("web.todo.title"), OnFold: p.fold, Selection: p.chosen, Limit: atFirst,
-				Groups: func(t *rx.Track) []design.Group { return p.groups(ctx, s(t), p.folded.Get(t)) },
+				Groups: func(t *rx.Track) []design.Group { return applyFolded(*base.Get(t), p.folded.Get(t)) },
 			})
 		},
 		func(ctx context.Context) h.Node { return design.SelectionBar(ctx, p.chosen, p.bulk(ctx)) },
@@ -124,26 +129,41 @@ func (p *todo) nothing(ctx context.Context, search string) h.Node {
 	return design.EmptyState(ctx, o)
 }
 
-// groups are the sections that have something in them, under the words a person uses for them.
-func (p *todo) groups(ctx context.Context, s sheet, folded []string) []design.Group {
-	var out []design.Group
+// baseGroups builds the sections with their rows once per sheet so folding or unfolding a group
+// never rebuilds any rows.
+func (p *todo) baseGroups(ctx context.Context, s sheet) []design.Group {
+	out := make([]design.Group, 0, len(s.Sections))
+	days := make(map[time.Time]string)
 	for _, section := range s.Sections {
 		if section.Count == 0 {
 			continue
 		}
-		group := design.Group{ID: section.Key, Title: kit.Msg("web.todo.group." + section.Key).Resolve(ctx), Count: section.Count, Folded: slices.Contains(folded, section.Key)}
-		group.Rows = p.rows(ctx, spot{sheet: s, group: section.Key, dated: section.Key == tasks.SectionToday, rows: section.Rows})
-		ids := make([]string, len(section.Rows))
-		for i, task := range section.Rows {
-			ids[i] = task.ID
-		}
+		group := design.Group{ID: section.Key, Title: kit.Msg("web.todo.group." + section.Key).Resolve(ctx), Count: section.Count}
+		group.Rows = p.rows(ctx, spot{sheet: s, group: section.Key, dated: section.Key == tasks.SectionToday, rows: section.Rows, days: days})
 		switch {
-		case section.Key == tasks.SectionLate && len(ids) > 1 && s.CanEdit:
+		case section.Key == tasks.SectionLate && len(section.Rows) > 1 && s.CanEdit:
+			ids := make([]string, len(section.Rows))
+			for i, task := range section.Rows {
+				ids[i] = task.ID
+			}
 			group.Action = &widgets.Action{ID: "today", Label: kit.Msg("web.todo.group.allToday"), Variant: kit.Ghost, OnClick: func() { p.reschedule(ctx, tasks.Today, ids...) }}
 		case section.Key == tasks.SectionDone:
 			group.Folded = !s.look.done
 		}
 		out = append(out, group)
+	}
+	return out
+}
+
+func applyFolded(base []design.Group, folded []string) []design.Group {
+	if len(folded) == 0 {
+		return base
+	}
+	out := slices.Clone(base)
+	for i := range out {
+		if out[i].ID != tasks.SectionDone && slices.Contains(folded, out[i].ID) {
+			out[i].Folded = true
+		}
 	}
 	return out
 }

@@ -65,13 +65,16 @@ func (p *todo) month(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	})
 	now := s(rx.Untracked())
 	today, _ := a11y.ParseISO(now.Today.Format(time.DateOnly))
-	count := func(t *rx.Track, date a11y.CalendarDate) int {
-		for _, day := range s(t).Days {
-			if day.Date.Format(time.DateOnly) == date.ISO() {
-				return len(day.Rows)
-			}
+	countsByDay := rx.NewMemo(ctx, func(t *rx.Track) *map[string]int {
+		days := s(t).Days
+		out := make(map[string]int, len(days))
+		for _, day := range days {
+			out[day.Date.Format(time.DateOnly)] = len(day.Rows)
 		}
-		return 0
+		return &out
+	})
+	count := func(t *rx.Track, date a11y.CalendarDate) int {
+		return (*countsByDay.Get(t))[date.ISO()]
 	}
 	return widgets.Calendar(ctx, widgets.CalendarOpts{
 		Common: kit.Common{ID: "month", AriaLabel: kit.Msg("web.todo.calendar.label")}, Value: chosen, Month: shown, Today: &today,

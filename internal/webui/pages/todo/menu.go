@@ -24,30 +24,146 @@ type move struct {
 // days are the days a to-do can be moved to, by the last word of their message.
 var days = []move{{"today", tasks.Today}, {"tomorrow", tasks.Tomorrow}, {"week", tasks.NextWeek}, {"month", tasks.NextMonth}, {"none", tasks.NoDay}}
 
-// menu is what can be done with a row besides ticking and opening it. The first part changes
-// what the list is arranged by, so that the row goes where the person wants to see it.
-func (p *todo) menu(ctx context.Context, in spot) []widgets.MenuEntry {
-	task := in.rows[in.at]
-	goTo := p.goTo(ctx, task.Link)
-	if !in.CanEdit {
-		return goTo
+var (
+	doneMenuEntries = []widgets.MenuEntry{
+		{ID: "edit", Label: kit.Msg("web.todo.do.edit")},
+		{ID: "delete", Label: kit.Msg("web.todo.do.delete")},
 	}
-	var out []widgets.MenuEntry
+	dateMenuEntries = []widgets.MenuEntry{
+		{Label: kit.Msg("web.todo.move"), Heading: true},
+		{ID: "today", Label: kit.Msg("web.todo.move.today")},
+		{ID: "tomorrow", Label: kit.Msg("web.todo.move.tomorrow")},
+		{ID: "week", Label: kit.Msg("web.todo.move.week")},
+		{ID: "month", Label: kit.Msg("web.todo.move.month")},
+		{ID: "none", Label: kit.Msg("web.todo.move.none")},
+		{Separator: true},
+		{ID: "edit", Label: kit.Msg("web.todo.do.edit")},
+		{ID: "delete", Label: kit.Msg("web.todo.do.delete")},
+	}
+	levelMenuEntries = map[tasks.Priority][]widgets.MenuEntry{
+		tasks.High:   buildLevelMenu(tasks.High),
+		tasks.Medium: buildLevelMenu(tasks.Medium),
+		tasks.Low:    buildLevelMenu(tasks.Low),
+	}
+)
+
+func buildLevelMenu(current tasks.Priority) []widgets.MenuEntry {
+	out := make([]widgets.MenuEntry, 0, len(priorities)+4)
+	out = append(out, widgets.MenuEntry{Label: kit.Msg("web.todo.priority"), Heading: true})
+	for _, priority := range priorities {
+		out = append(out, widgets.MenuEntry{
+			ID: string(priority), Label: kit.Msg("web.todo.priority." + string(priority)),
+			Radio: true, Checked: rx.Const(current == priority),
+		})
+	}
+	return append(out,
+		widgets.MenuEntry{Separator: true},
+		widgets.MenuEntry{ID: "edit", Label: kit.Msg("web.todo.do.edit")},
+		widgets.MenuEntry{ID: "delete", Label: kit.Msg("web.todo.do.delete")},
+	)
+}
+
+// rowMenu returns the entries and dispatch handler for a row. Entries without a task-specific link
+// share static slices and dispatch through a single OnMenu closure per row.
+func (p *todo) rowMenu(ctx context.Context, in spot) ([]widgets.MenuEntry, func(string)) {
+	task := in.rows[in.at]
+	href := addressOf(task.Link)
+	if !in.CanEdit {
+		if href == "" {
+			return nil, nil
+		}
+		return []widgets.MenuEntry{{ID: "go", Label: kit.Msg("web.todo.goTo", i18n.Str("name", nameOf(ctx, task.Link)))}},
+			func(id string) {
+				if id == "go" {
+					p.rc.Navigate(href)
+				}
+			}
+	}
+	var base []widgets.MenuEntry
+	var topID, upID, downID string
 	switch {
 	case task.Done:
+		base = doneMenuEntries
 	case in.steps || in.group == tasks.SectionOpen:
-		out = p.places(in)
+		base, topID, upID, downID = placeMenu(in)
 	case in.look.by == tasks.ByLevel:
-		out = p.levels(ctx, task)
+		base = levelMenuEntries[task.Priority]
+		if base == nil {
+			base = levelMenuEntries[tasks.Medium]
+		}
 	default:
-		out = p.dates(ctx, task.ID)
+		base = dateMenuEntries
 	}
-	if len(out) > 0 {
-		out = append(out, widgets.MenuEntry{Separator: true})
+	entries := base
+	if href != "" {
+		entries = withGoEntry(ctx, base, task.Link)
 	}
-	out = append(out, widgets.MenuEntry{ID: "edit", Label: kit.Msg("web.todo.do.edit"), OnSelect: func() { p.open(panel{editVerb, task.ID}) }})
-	out = append(out, goTo...)
-	return append(out, widgets.MenuEntry{ID: "delete", Label: kit.Msg("web.todo.do.delete"), OnSelect: func() { p.remove(ctx, task.ID) }})
+	taskID := task.ID
+	return entries, func(id string) {
+		p.chooseRowAction(ctx, id, taskID, href, topID, upID, downID)
+	}
+}
+
+func withGoEntry(ctx context.Context, base []widgets.MenuEntry, link tasks.Link) []widgets.MenuEntry {
+	out := make([]widgets.MenuEntry, 0, len(base)+1)
+	out = append(out, base[:len(base)-1]...)
+	out = append(out, widgets.MenuEntry{ID: "go", Label: kit.Msg("web.todo.goTo", i18n.Str("name", nameOf(ctx, link)))})
+	return append(out, base[len(base)-1])
+}
+
+func placeMenu(in spot) (entries []widgets.MenuEntry, topID, upID, downID string) {
+	last := len(in.rows) - 1
+	if len(in.rows) > 0 {
+		topID = in.rows[0].ID
+	}
+	if in.at > 0 {
+		upID = in.rows[in.at-1].ID
+	}
+	if in.at < last {
+		downID = in.rows[in.at+1].ID
+	}
+	entries = []widgets.MenuEntry{
+		{ID: "top", Label: kit.Msg("web.todo.move.top"), Disabled: rx.Const(in.at == 0)},
+		{ID: "up", Label: kit.Msg("web.todo.move.up"), Disabled: rx.Const(in.at <= 0)},
+		{ID: "down", Label: kit.Msg("web.todo.move.down"), Disabled: rx.Const(in.at >= last)},
+		{Separator: true},
+		{ID: "edit", Label: kit.Msg("web.todo.do.edit")},
+		{ID: "delete", Label: kit.Msg("web.todo.do.delete")},
+	}
+	return entries, topID, upID, downID
+}
+
+func (p *todo) chooseRowAction(ctx context.Context, id, taskID, href, topID, upID, downID string) {
+	switch id {
+	case "today":
+		p.reschedule(ctx, tasks.Today, taskID)
+	case "tomorrow":
+		p.reschedule(ctx, tasks.Tomorrow, taskID)
+	case "week":
+		p.reschedule(ctx, tasks.NextWeek, taskID)
+	case "month":
+		p.reschedule(ctx, tasks.NextMonth, taskID)
+	case "none":
+		p.reschedule(ctx, tasks.NoDay, taskID)
+	case string(tasks.High):
+		p.prioritize(ctx, tasks.High, taskID)
+	case string(tasks.Medium):
+		p.prioritize(ctx, tasks.Medium, taskID)
+	case string(tasks.Low):
+		p.prioritize(ctx, tasks.Low, taskID)
+	case "top":
+		p.move(taskID, topID)
+	case "up":
+		p.move(taskID, upID)
+	case "down":
+		p.move(taskID, downID)
+	case "edit":
+		p.open(panel{editVerb, taskID})
+	case "go":
+		p.rc.Navigate(href)
+	case "delete":
+		p.remove(ctx, taskID)
+	}
 }
 
 func (p *todo) dates(ctx context.Context, id string) []widgets.MenuEntry {
@@ -58,48 +174,25 @@ func (p *todo) dates(ctx context.Context, id string) []widgets.MenuEntry {
 	return out
 }
 
-func (p *todo) levels(ctx context.Context, task tasks.Row) []widgets.MenuEntry {
-	out := []widgets.MenuEntry{{Label: kit.Msg("web.todo.priority"), Heading: true}}
-	for _, priority := range priorities {
-		out = append(out, widgets.MenuEntry{
-			ID: string(priority), Label: kit.Msg("web.todo.priority." + string(priority)), Radio: true, Checked: rx.Const(task.Priority == priority),
-			OnSelect: func() { p.prioritize(ctx, priority, task.ID) },
-		})
-	}
-	return out
-}
-
-// places moves a to-do within the household's own order. What has no effect at either end stays in
-// the menu, so that the others do not change their place under the pointer.
-func (p *todo) places(in spot) []widgets.MenuEntry {
-	last := len(in.rows) - 1
-	entry := func(id string, to int) widgets.MenuEntry {
-		return widgets.MenuEntry{
-			ID: id, Label: kit.Msg("web.todo.move." + id), Disabled: rx.Const(to < 0 || to > last || to == in.at),
-			OnSelect: func() { p.move(in.rows[in.at].ID, in.rows[to].ID) },
-		}
-	}
-	return []widgets.MenuEntry{entry("top", 0), entry("up", in.at-1), entry("down", in.at+1)}
-}
-
-// goTo leads to what a to-do is about, while that still exists.
-func (p *todo) goTo(ctx context.Context, link tasks.Link) []widgets.MenuEntry {
-	href := addressOf(link)
-	if href == "" {
-		return nil
-	}
-	return []widgets.MenuEntry{{ID: "go", Label: kit.Msg("web.todo.goTo", i18n.Str("name", nameOf(ctx, link))), OnSelect: func() { p.rc.Navigate(href) }}}
-}
-
 // addressOf is where a record is shown, or "".
 func addressOf(link tasks.Link) string {
-	page := map[tasks.LinkKind]string{
-		tasks.ToAccount: "/accounts", tasks.ToBudget: "/budgets", tasks.ToGoal: "/goals", tasks.ToTransaction: "/transactions",
-	}[link.Kind]
-	switch {
-	case link.Kind == tasks.ToReview:
+	if link.Kind == tasks.ToReview {
 		return "/transactions?review=waiting"
-	case page == "" || link.Missing:
+	}
+	if link.Missing {
+		return ""
+	}
+	var page string
+	switch link.Kind {
+	case tasks.ToAccount:
+		page = "/accounts"
+	case tasks.ToBudget:
+		page = "/budgets"
+	case tasks.ToGoal:
+		page = "/goals"
+	case tasks.ToTransaction:
+		page = "/transactions"
+	default:
 		return ""
 	}
 	return page + "?open=" + url.QueryEscape(link.ID)
