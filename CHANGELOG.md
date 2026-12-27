@@ -7,6 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- Proofs for loan schedules, payment days, booked interest, the credit page and matching with a statement.
 - Proofs for how money is shared between goals and in Allocate, and for the retirement estimate: nobody's share is more than its limit, nothing is lost or invented, and money is only left over when every place is full.
 - Proofs that every amount the app writes is read back as the same amount, in all currencies and up to the largest numbers, and that money in and money out never swap.
 - Budget proofs are also compared with households in yen and in dinars.
@@ -79,6 +80,7 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- The loan page no longer says that a balance looks wrong after an extra payment in a month whose balance was already confirmed.
 - When nothing is free for goals, the app no longer proposes a small amount for a goal in a currency such as the Vietnamese dong.
 - An exchange rate typed as "1,234" is no longer read as 1.234 without a word. The comma could mean either, so the app asks for the rate again.
 - "0,125" is no longer read as 125 in amount, percent, share and rate fields, on Debt, Loans and Allocate, or in imported lists of holdings. The app asks for the number again and shows how to write it.
@@ -205,6 +207,7 @@ and every commit updates this file under `Unreleased`.
 - Guarded `cmd/cashflux-web/updates.go` `ask()` against missing host-page JS globals (`hasStarted`/`canAsk`) so `fw dev` no longer crashes the WASM runtime on startup (`cmd/cashflux-web/updates.go`).
 
 ### Removed
+- The proof of an old way to share out debt payments that the new app does not use.
 - The proof of a payday calculation that the new app does not use.
 - The specification of a key change that the app does not have.
 - Proofs of calculations that the new app does not use.

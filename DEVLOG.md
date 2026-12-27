@@ -4,6 +4,12 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: proofs for loans and payments
+
+`LoanPages.lean` covers what the loan, card and credit pages work out: every schedule adds up to what was borrowed, interest is booked once per month, what a new rate would change in the preview is what saving it changes, and paid plus owed is always borrowed plus interest plus what else the payment covers. 448 rows link it to the Go code.
+
+Two properties did not hold. After an extra payment in a month whose balance had been confirmed, the page expected a second month of interest, $96.08 on the example car loan, and said the balance looked wrong. That is fixed. The other one is bigger: a card payment that comes eight days late counts for the missed day and for the next one as well, so nothing is set aside for the next one. From now on money is given to due dates once, the oldest first. That fix is under way.
+
 ## 2026-12-27: proofs for goals, Allocate and retirement
 
 `GoalSharing.lean` covers the sharing of money between goals, the split in Allocate and the retirement estimate, in 42 theorems with 608 rows that the Go code is tested against. Most of it held. One case did not: 100 dong are worth less than a cent, so they passed the check against the free money even when there was none, and the plan proposed them. Nothing free now means nothing proposed.
