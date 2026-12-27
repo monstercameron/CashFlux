@@ -95,7 +95,9 @@ func (g *guide) answer(ctx context.Context, t *rx.Track, page setup.Page, step s
 	due := design.SayCount("web.setup."+string(step)+".known", len(items), design.Word("name", next.Name),
 		design.Figure("amount", design.AmountText(next.Amount), design.Plain), design.Word("day", design.Day(ctx, next.Next, page.Today)))
 	if step == setup.Bills {
-		return append(g.spending(ctx, t, page), due)
+		s, _ := g.spend.Get(t)
+		showAfter := s.After != nil && (s.After.Count > 1 || s.After.First.Name != next.Name)
+		return append(g.spendingNote(ctx, t, page, showAfter), due)
 	}
 	return []design.Sentence{due}
 }
@@ -103,6 +105,10 @@ func (g *guide) answer(ctx context.Context, t *rx.Track, page setup.Page, step s
 // spending is the figure of Home with what it means here: while there are no bills it is more than
 // the truth, and says so. It is empty while no account holds money to spend.
 func (g *guide) spending(ctx context.Context, t *rx.Track, page setup.Page) []design.Sentence {
+	return g.spendingNote(ctx, t, page, true)
+}
+
+func (g *guide) spendingNote(ctx context.Context, t *rx.Track, page setup.Page, showAfter bool) []design.Sentence {
 	s, ok := g.spend.Get(t)
 	if !ok || s.State == dashboard.Unknown || s.Cash.Amount.IsZero() && len(s.Cash.Missing) > 0 {
 		return nil
@@ -118,7 +124,25 @@ func (g *guide) spending(ctx context.Context, t *rx.Track, page setup.Page) []de
 		tone = design.Bad
 	}
 	out := say(key, design.Figure("amount", design.AmountText(amount), tone), design.Word("day", lastDay(ctx, s.Until, page.Today)))
-	return append(out, leavesOut(ctx, s.Left.Missing)...)
+	if showAfter && s.After != nil {
+		out = append(out, afterPeriod(ctx, *s.After, page.Today))
+	}
+	missing := s.Left.Missing
+	if showAfter && s.After != nil && s.After.Count > 1 && len(s.After.Total.Missing) > 0 {
+		missing = slices.Concat(missing, s.After.Total.Missing)
+	}
+	return append(out, leavesOut(ctx, missing)...)
+}
+
+func afterPeriod(ctx context.Context, after dashboard.ComingAfter, today time.Time) design.Sentence {
+	day := design.Word("day", design.Day(ctx, after.First.Due, today))
+	name := design.Word("name", after.First.Name)
+	if after.Count == 1 {
+		return design.Say("web.setup.spend.after", name,
+			design.Word("amount", design.AmountText(after.First.Amount)), day)
+	}
+	return design.SayCount("web.setup.spend.afterMany", after.Count-1, name,
+		design.Word("amount", design.AmountText(after.Total.Amount)), day)
 }
 
 // lastDay writes the last day that counts, to follow the word "until".

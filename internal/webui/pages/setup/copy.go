@@ -47,6 +47,7 @@ var Copy = i18n.Catalog{
 		"web.setup.spend.asideShort":       "Your bills until {day} need {amount} of the money you set aside for goals.",
 		"web.setup.spend.short":            "You are {amount} short until {day}.",
 		"web.setup.spend.today":            "the end of today",
+		"web.setup.spend.after":            "{name} of {amount} is due {day}.",
 
 		"web.setup.accounts":              "Accounts",
 		"web.setup.accounts.ask":          "What is in the account you pay from? That is enough for a first answer.",
@@ -217,6 +218,7 @@ var Copy = i18n.Catalog{
 		"web.setup.sample.added":     {One: "You added {count} record.", Other: "You added {count} records."},
 		"web.setup.sample.changed":   {One: "You changed {count} of its records.", Other: "You changed {count} of its records."},
 		"web.setup.pay.known":        {One: "The next {amount} arrives {day}.", Other: "The next {amount} arrives {day}."},
+		"web.setup.spend.afterMany":  {One: "{name} and {count} more, {amount} in all, start {day}.", Other: "{name} and {count} more, {amount} in all, start {day}."},
 		"web.setup.bills.known":      {One: "You have added {count} bill. {name} is next: {amount}, due {day}.", Other: "You have added {count} bills. {name} is next: {amount}, due {day}."},
 		"web.setup.categories.save":  {One: "Add {count} category", Other: "Add {count} categories"},
 		"web.setup.categories.saved": {One: "{count} category added", Other: "{count} categories added"},

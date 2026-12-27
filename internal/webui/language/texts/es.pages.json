@@ -7500,6 +7500,7 @@
 		"web.setup.side.owe": "Debes",
 		"web.setup.side.own": "Tienes",
 		"web.setup.skip": "Omitir",
+		"web.setup.spend.after": "{name} de {amount} vence {day}.",
 		"web.setup.spend.asideShort": "Tus facturas hasta {day} necesitan {amount} del dinero que apartaste para metas.",
 		"web.setup.spend.fine": "Puedes gastar {amount} hasta {day}.",
 		"web.setup.spend.fine.beforeBills": "Antes de tus facturas, puedes gastar {amount} hasta {day}.",
@@ -10947,6 +10948,10 @@
 		"web.setup.all.people": {
 			"one": "{count} persona",
 			"other": "{count} personas"
+		},
+		"web.setup.spend.afterMany": {
+			"one": "{name} y {count} más ({amount} en total) empiezan {day}.",
+			"other": "{name} y {count} más ({amount} en total) empiezan {day}."
 		},
 		"web.setup.bills.known": {
 			"one": "Has añadido {count} factura. La próxima es {name}: {amount}, vence {day}.",

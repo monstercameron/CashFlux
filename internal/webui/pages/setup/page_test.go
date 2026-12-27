@@ -651,3 +651,41 @@ func TestAlwaysSelectedDropdownsHaveNoChooseOnePlaceholder(t *testing.T) {
 		}
 	}
 }
+
+// Report R7-S8-1: Setup overview and accounts steps must also name bills due in
+// the seven days after period end (matching Home) without repeating them on the
+// Bills step when the next-bill sentence already names the same bill.
+func TestSetupNamesBillsDueAfterPeriodEnd(t *testing.T) {
+	dec27 := time.Date(2026, time.December, 27, 12, 0, 0, 0, time.UTC)
+	dec31 := time.Date(2026, time.December, 31, 0, 0, 0, 0, time.UTC)
+	jan1 := time.Date(2027, time.January, 1, 0, 0, 0, 0, time.UTC)
+
+	app := webuitest.New(t)
+	app.Clock.Set(dec27)
+	e := started(app)
+	e.today = dec27
+	e.bills = []recurring.Draft{{ID: "rent", Name: "Rent", Amount: money.New(90000, "USD"), Cadence: "monthly", NextDue: jan1}}
+	e.spend = &dashboard.Spendable{
+		State: dashboard.Fine,
+		Until: dec31,
+		Cash:  kernel.Total{Amount: money.New(185000, "USD")},
+		Left:  kernel.Total{Amount: money.New(185000, "USD")},
+		After: &dashboard.ComingAfter{
+			First: dashboard.Bill{Name: "Rent", Amount: money.New(90000, "USD"), Due: jan1},
+			Count: 1,
+			Total: kernel.Total{Amount: money.New(90000, "USD")},
+		},
+	}
+
+	s := open(t, app, e, "/setup")
+	s.WaitFor("overview names upcoming rent", has(s, "Rent of $900 is due Friday."))
+
+	sAcc := open(t, app, e, "/setup?view=accounts")
+	sAcc.WaitFor("accounts step names upcoming rent", has(sAcc, "Rent of $900 is due Friday."))
+
+	sBills := open(t, app, e, "/setup?view=bills")
+	sBills.WaitFor("bills step shows next bill", has(sBills, "Rent is next: $900, due Friday."))
+	if strings.Contains(sBills.Text(), "Rent of $900 is due Friday.") {
+		t.Errorf("bills step repeated the same upcoming bill twice: %s", sBills.Text())
+	}
+}
