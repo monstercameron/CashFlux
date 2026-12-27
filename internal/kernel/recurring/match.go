@@ -119,6 +119,40 @@ func matched(itemID string, due time.Time, transactionID string, now time.Time) 
 		TxnIDs: []string{transactionID}, RecurringID: itemID, OccurrenceDate: due, CreatedAt: now}
 }
 
+// madeFrom links a new bill to the payment that it was made from. It leaves out a payment that is gone
+// by now, that cannot pay a bill or that already pays another one: the bill is right without it.
+func madeFrom(tx *kernel.Tx, item domain.Recurring, transactionID string) error {
+	payment, exists, err := kernel.Get(tx, kernel.Transactions, transactionID)
+	if err != nil || !exists || !canPay(payment) || !item.Amount.IsNegative() {
+		return err
+	}
+	known, err := readDates(tx)
+	if err != nil {
+		return err
+	}
+	for _, taken := range known.Matched {
+		if taken == transactionID {
+			return nil
+		}
+	}
+	return kernel.Put(tx, kernel.TxnLinks, matched(item.ID, paidDate(item, payment.Date), transactionID, tx.Now()))
+}
+
+// paidDate returns the due date that a payment on a day was for: the one of the item's rhythm within
+// reach of matching, or else the day itself.
+func paidDate(item domain.Recurring, paid time.Time) time.Time {
+	paid = dateutil.CalendarDayUTC(paid)
+	reach := paid.AddDate(0, 0, billmatch.DateWindowDays)
+	due := item.NextDue
+	for due.After(reach) {
+		due = item.Cadence.Prev(due)
+	}
+	if due.Before(paid.AddDate(0, 0, -billmatch.DateWindowDays)) {
+		return paid
+	}
+	return due
+}
+
 // openDates returns the due dates of bills around today that the app has not booked.
 func openDates(tx *kernel.Tx, known dates, names *payeealias.Resolver, items []domain.Recurring) ([]billmatch.Occurrence, error) {
 	refused, err := refusedPairs(tx)

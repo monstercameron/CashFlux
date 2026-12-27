@@ -76,7 +76,7 @@ func TestMakeBillHrefUsesStartParamsAndCurrency(t *testing.T) {
 	if q.Get("startCurrency") != "EUR" || q.Get("startAmount") != "85.00" || q.Get("startDay") != "2027-01-11" {
 		t.Errorf("unexpected makeBillHref query: %s", href)
 	}
-	if q.Get("startAccount") != "eur-card" || q.Get("startCategory") != "cat-health" || q.Get("startWay") != "out" {
+	if q.Get("startAccount") != "eur-card" || q.Get("startCategory") != "cat-health" || q.Get("startWay") != "out" || q.Get("startPaidWith") != "t1" {
 		t.Errorf("missing start* fields in makeBillHref: %s", href)
 	}
 	if q.Get("account") != "" || q.Get("category") != "" || q.Get("day") != "" || q.Get("amount") != "" {

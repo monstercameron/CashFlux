@@ -32,7 +32,10 @@ func (s service) Add(ctx context.Context, draft Draft) (kernel.Receipt, error) {
 		if err != nil {
 			return err
 		}
-		return create(tx, item)
+		if err := create(tx, item); err != nil {
+			return err
+		}
+		return madeFrom(tx, item, draft.PaidWith)
 	})
 }
 

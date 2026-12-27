@@ -140,6 +140,9 @@ type Draft struct {
 	// Service lists the item on the accounts page as a service of Provider.
 	Service  bool
 	Provider string
+	// PaidWith is the transaction that a new bill was made from, if any. It belongs to the bill from
+	// the start, whatever the bill is called.
+	PaidWith string
 }
 
 // Form is a saved item with the stamp that Edit checks.

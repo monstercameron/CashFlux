@@ -36,6 +36,8 @@ const (
 	startTitleKey    = "startTitle"
 	startAmountKey   = "startAmount"
 	startWayKey      = "startWay"
+	// startPaidWithKey is the transaction that the bill is made from.
+	startPaidWithKey = "startPaidWith"
 )
 
 // The three views. The first one is not in the address.
@@ -148,7 +150,7 @@ const (
 
 var drawerKeys = append(slices.Clone(verbs),
 	dueKey, wayKey, titleKey, amountKey,
-	startAccountKey, startCategoryKey, startDayKey, startCurrencyKey, startTitleKey, startAmountKey, startWayKey,
+	startAccountKey, startCategoryKey, startDayKey, startCurrencyKey, startTitleKey, startAmountKey, startWayKey, startPaidWithKey,
 )
 
 // The payment that is tried on another day: its bill, the day it is due and the day it is tried on.

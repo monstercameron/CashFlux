@@ -103,3 +103,21 @@ func TestCardOfferOnBillsAndThingsToCheckWithUndo(t *testing.T) {
 		t.Fatalf("AccountID after Leave as is = %q, want empty", got)
 	}
 }
+
+// The form keeps the payment that a bill is made from, also when the bill gets another name.
+func TestMakeBillUnderAnotherNameKeepsThePayment(t *testing.T) {
+	app := household(t, 2_380_00)
+	paid := time.Date(2026, time.December, 5, 0, 0, 0, 0, time.UTC)
+	app.Clock.Set(time.Date(2026, time.December, 27, 12, 0, 0, 0, time.UTC))
+	account := kerneltest.All(t, app.Fixture, kernel.Accounts)[0].ID
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions, domain.Transaction{ID: "iron", AccountID: account, Date: paid, Desc: "SQ *IRONWORKS", Amount: usd(-30_00)})
+	s := open(t, app, "/recurring?open=new&startTitle=SQ+IRONWORKS&startAmount=30.00&startCurrency=USD&startAccount="+account+"&startDay=2027-01-05&startWay=out&startPaidWith=iron")
+	s.WaitFor("form open", func() bool { return s.Field("Name").Value() == "SQ IRONWORKS" })
+	s.Field("Name").Input("Gym")
+	s.Press("button", "Save")
+	s.WaitFor("saved", has(s, "Gym"))
+	links := kerneltest.All(t, app.Fixture, kernel.TxnLinks)
+	if len(links) != 1 || links[0].Primary() != "iron" || !links[0].OccurrenceDate.Equal(paid) {
+		t.Errorf("links = %+v, want the payment of December 5", links)
+	}
+}

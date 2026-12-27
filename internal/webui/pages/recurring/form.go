@@ -129,7 +129,8 @@ func (p *page) form(ctx context.Context, open record) h.Node {
 // start is a new bill, with what the address fills in.
 func (p *page) start(known recurring.Choices) draft {
 	s := p.data.Peek()
-	out := draft{Way: goesOut, How: bySelf, Code: s.Base, Draft: recurring.Draft{ID: kernel.NewID(), Cadence: monthly, NextDue: s.Today}}
+	out := draft{Way: goesOut, How: bySelf, Code: s.Base, Draft: recurring.Draft{ID: kernel.NewID(), Cadence: monthly, NextDue: s.Today,
+		PaidWith: p.rc.PeekQuery(startPaidWithKey)}}
 	pick := func(startKey, legacyKey string) string {
 		return cmp.Or(p.rc.PeekQuery(startKey), p.rc.PeekQuery(legacyKey))
 	}

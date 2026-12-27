@@ -282,6 +282,7 @@ func makeBillHref(ctx context.Context, d transactions.Details) string {
 		"startCurrency": {abs.Currency},
 		"startDay":      {nextDueAfter(d.Day, d.Today).Format(time.DateOnly)},
 		"startWay":      {way},
+		"startPaidWith": {d.ID},
 	}
 	if d.AccountID != "" {
 		values.Set("startAccount", d.AccountID)
