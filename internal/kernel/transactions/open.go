@@ -47,6 +47,9 @@ func (s service) PageWithStrip(ctx context.Context, view View, withStrip, skipCh
 		if err != nil {
 			return combined{}, err
 		}
+		if err := kernel.Turn(b.r); err != nil {
+			return combined{}, err
+		}
 		cal := Calendar{Month: month.from, WeekStart: starts}
 		if cal.Days, err = b.daySums(gridHits, func(t time.Time) time.Time { return t }); err != nil {
 			return combined{}, err

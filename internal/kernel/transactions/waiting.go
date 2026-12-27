@@ -5,6 +5,7 @@ package transactions
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -56,10 +57,17 @@ func (b *books) readPutOff() error {
 	return err
 }
 
-// settled reports whether it is plain that nobody has to look at a transaction: a payment as a whole in a
-// category that exists, without a tag. That is most of them. tier says it of any other.
+// settled reports whether it is plain that nobody has to look at a transaction: a non-transfer
+// payment in a category that exists without the review tag, or a reconciled split whose lines all
+// have categories. That is most of them. tier says it of any other.
 func (b *books) settled(t *domain.Transaction) bool {
-	return t.TransferAccountID == "" && len(t.Splits) == 0 && len(t.Tags) == 0 && t.CategoryID != "" && b.categoryInUse(t.CategoryID) != ""
+	if t.TransferAccountID != "" {
+		return false
+	}
+	if len(t.Splits) > 0 {
+		return t.SplitsReconcile() && !b.lacksCategory(*t)
+	}
+	return t.CategoryID != "" && b.categoryInUse(t.CategoryID) != "" && !slices.Contains(t.Tags, reviewqueue.ReviewTag)
 }
 
 // tier says where in the review a transaction stands, or nowhere.

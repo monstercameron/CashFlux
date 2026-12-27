@@ -103,15 +103,15 @@ func (p *ledger) shown(ctx context.Context, now shape, s rx.Getter[sheet]) h.Nod
 	o := design.RowsOpts{
 		Label: kit.Msg("web.transactions.title"), Abreast: true, Selection: p.chosen, Keys: p.keys(), Pointed: p.pointed,
 	}
+	base := rx.NewMemo(ctx, func(t *rx.Track) *[]design.Group {
+		g := p.baseGroups(ctx, s(t))
+		return &g
+	})
 	if grouped(now.by) {
-		base := rx.NewMemo(ctx, func(t *rx.Track) *[]design.Group {
-			g := p.baseGroups(ctx, s(t))
-			return &g
-		})
 		o.OnFold = p.fold
 		o.Groups = func(t *rx.Track) []design.Group { return applyUnfolded(*base.Get(t), p.unfolded.Get(t)) }
 	} else {
-		o.Groups = func(t *rx.Track) []design.Group { return p.baseGroups(ctx, s(t)) }
+		o.Groups = func(t *rx.Track) []design.Group { return *base.Get(t) }
 	}
 	top := &h.ElRef{}
 	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{

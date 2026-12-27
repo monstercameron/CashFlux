@@ -149,6 +149,11 @@ func (b *books) mark(out *Row, h hit, f *filter) error {
 	if err != nil {
 		return err
 	}
+	if b.double == nil {
+		if err := kernel.Turn(b.r); err != nil {
+			return err
+		}
+	}
 	if _, err := b.twice(); err != nil {
 		return err
 	}

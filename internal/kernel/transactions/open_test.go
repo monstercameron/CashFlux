@@ -16,6 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/reviewqueue"
 	"github.com/monstercameron/CashFlux/internal/settings"
 	"github.com/monstercameron/CashFlux/internal/transferpair"
 )
@@ -251,6 +252,45 @@ func TestUnlinkedStreamMatchesFullFindUnlinked(t *testing.T) {
 		domain.Transaction{ID: "normal", AccountID: "a1", CategoryID: "food", Date: time.Date(2026, time.March, 3, 0, 0, 0, 0, time.UTC), Amount: money.New(-1_200, "USD")},
 	)
 	check(t, f2)
+}
+
+func TestSettledFastPathMatchesTier(t *testing.T) {
+	f := seedMixedHousehold(t)
+	_, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (int, error) {
+		b, err := readBooks(r, f.Kernel.Now())
+		if err != nil {
+			return 0, err
+		}
+		cases := []struct {
+			name        string
+			txn         domain.Transaction
+			wantSettled bool
+		}{
+			{"plain", domain.Transaction{ID: "p1", AccountID: "chk", CategoryID: "food", Amount: money.New(-100, "USD")}, true},
+			{"normal tag", domain.Transaction{ID: "p2", AccountID: "chk", CategoryID: "food", Tags: []string{"business"}, Amount: money.New(-100, "USD")}, true},
+			{"review tag", domain.Transaction{ID: "p3", AccountID: "chk", CategoryID: "food", Tags: []string{"business", reviewqueue.ReviewTag}, Amount: money.New(-100, "USD")}, false},
+			{"reconciled split", domain.Transaction{ID: "p4", AccountID: "chk", Amount: money.New(-300, "USD"), Splits: []domain.CategorySplit{{CategoryID: "food", Amount: money.New(-100, "USD")}, {CategoryID: "dine", Amount: money.New(-200, "USD")}}}, true},
+			{"unbalanced split", domain.Transaction{ID: "p5", AccountID: "chk", Amount: money.New(-300, "USD"), Splits: []domain.CategorySplit{{CategoryID: "food", Amount: money.New(-100, "USD")}}}, false},
+			{"uncategorized split", domain.Transaction{ID: "p6", AccountID: "chk", Amount: money.New(-300, "USD"), Splits: []domain.CategorySplit{{CategoryID: "", Amount: money.New(-300, "USD")}}}, false},
+			{"transfer", domain.Transaction{ID: "p7", AccountID: "chk", TransferAccountID: "sav", Amount: money.New(-100, "USD")}, false},
+		}
+		for _, tc := range cases {
+			got := b.settled(&tc.txn)
+			if got != tc.wantSettled {
+				t.Errorf("%s: settled=%v, want %v", tc.name, got, tc.wantSettled)
+			}
+			if got {
+				tier, err := b.tier(tc.txn)
+				if err != nil || tier != "" {
+					t.Errorf("%s: settled=true but tier=%q err=%v", tc.name, tier, err)
+				}
+			}
+		}
+		return 0, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 }
 
 func BenchmarkOpenCombinedCold(b *testing.B) {
