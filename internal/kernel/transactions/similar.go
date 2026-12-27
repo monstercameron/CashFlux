@@ -119,8 +119,8 @@ func (b *books) similar(t domain.Transaction) (*Similar, error) {
 		byShop = len(found) > 0
 	}
 	if !byShop && t.CategoryID != "" {
-		if err := b.eachTxn(func(other domain.Transaction) error {
-			if other.ID == t.ID || other.Date.After(t.Date) || flowOf(other) != flow || other.IsBalanceCheckpoint() ||
+		if err := b.eachTxn(func(other *domain.Transaction) error {
+			if other.ID == t.ID || other.Date.After(t.Date) || flowOf(*other) != flow || other.IsBalanceCheckpoint() ||
 				other.CategoryID != t.CategoryID || other.Amount.Currency != t.Amount.Currency || other.HasSplits() {
 				return nil
 			}

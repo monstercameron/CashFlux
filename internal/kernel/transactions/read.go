@@ -95,8 +95,8 @@ func (b *books) understand(line string, asTyped bool, memberID string) (Draft, e
 func (b *books) unambiguousCategory(name string, comesIn bool) string {
 	want, found := strings.ToLower(b.names.Resolve(name)), ""
 	conflict := false
-	_ = b.eachTxn(func(t domain.Transaction) error {
-		if conflict || b.shop(t) != want || t.IsTransfer() || t.IsBalanceCheckpoint() || t.HasSplits() || t.Amount.IsPositive() != comesIn {
+	_ = b.eachTxn(func(t *domain.Transaction) error {
+		if conflict || b.shopOf(t) != want || t.IsTransfer() || t.IsBalanceCheckpoint() || t.HasSplits() || t.Amount.IsPositive() != comesIn {
 			return nil
 		}
 		cat := b.categoryInUse(t.CategoryID)
@@ -120,9 +120,9 @@ func (b *books) unambiguousCategory(name string, comesIn bool) string {
 func (b *books) known(name string) (Payee, bool) {
 	want := strings.ToLower(b.names.Resolve(name))
 	var last domain.Transaction
-	_ = b.eachTxn(func(t domain.Transaction) error {
-		if b.shop(t) == want && !t.IsTransfer() && !t.IsBalanceCheckpoint() && (last.ID == "" || newestFirst(t, last) < 0) {
-			last = t
+	_ = b.eachTxn(func(t *domain.Transaction) error {
+		if b.shopOf(t) == want && !t.IsTransfer() && !t.IsBalanceCheckpoint() && (last.ID == "" || newestFirst(*t, last) < 0) {
+			last = *t
 		}
 		return nil
 	})

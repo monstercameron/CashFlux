@@ -68,7 +68,7 @@ func (b *bucket) side(id string, arrives bool) {
 func (f *filter) findBuckets(first, second, countOnly func(time.Time) bool) ([]hit, []hit, int, error) {
 	one, two, rest := bucket{within: first}, bucket{within: second}, bucket{within: countOnly}
 	seen := 0
-	if err := f.b.eachTxn(func(t domain.Transaction) error {
+	if err := f.b.eachTxn(func(t *domain.Transaction) error {
 		if seen++; seen&511 == 0 {
 			if err := kernel.Turn(f.b.r); err != nil {
 				return err
@@ -78,7 +78,7 @@ func (f *filter) findBuckets(first, second, countOnly func(time.Time) bool) ([]h
 		if !in1 && !in2 && !in3 {
 			return nil
 		}
-		h, ok, err := f.hitOf(t, in1 || in2)
+		h, ok, err := f.hitOf(*t, in1 || in2)
 		if err != nil || !ok {
 			return err
 		}
@@ -92,7 +92,7 @@ func (f *filter) findBuckets(first, second, countOnly func(time.Time) bool) ([]h
 			rest.count++
 		}
 		if t.IsTransfer() {
-			arrives := f.b.arrives(t)
+			arrives := f.b.arrives(*t)
 			if in1 {
 				one.side(t.ID, arrives)
 			}

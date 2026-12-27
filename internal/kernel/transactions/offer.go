@@ -212,8 +212,8 @@ func (o offer) debts() ([]LinkChoice, error) {
 			before[rule.DebtAccountID] = true
 		}
 	}
-	if err := o.b.eachTxn(func(past domain.Transaction) error {
-		if past.BillAccountID != "" && shop != "" && o.b.shop(past) == shop {
+	if err := o.b.eachTxn(func(past *domain.Transaction) error {
+		if past.BillAccountID != "" && shop != "" && o.b.shopOf(past) == shop {
 			before[past.BillAccountID] = true
 		}
 		return nil

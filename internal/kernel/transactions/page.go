@@ -374,24 +374,24 @@ func (b *books) whyWaiting(review *filter) (Concern, error) {
 	}
 	count := map[TierKind]int{}
 	seen := 0
-	if err := b.eachTxn(func(t domain.Transaction) error {
+	if err := b.eachTxn(func(t *domain.Transaction) error {
 		seen++
 		if seen&511 == 0 {
 			if err := kernel.Turn(b.r); err != nil {
 				return err
 			}
 		}
-		if b.settled(&t) || !review.anyLine(t) {
+		if b.settled(t) || !review.anyLine(*t) {
 			return nil
 		}
-		fits, err := review.fits(t)
+		fits, err := review.fits(*t)
 		if err != nil {
 			return err
 		}
 		if !fits {
 			return nil
 		}
-		tier, err := b.tier(t)
+		tier, err := b.tier(*t)
 		if err != nil {
 			return err
 		}

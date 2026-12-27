@@ -94,8 +94,8 @@ func List[T any](r Reader, c Collection[T]) ([]T, error) {
 		return slices.Clone(values), nil
 	}
 	out := make([]T, 0, len(values)+len(changes))
-	err = eachWithStaged(c, data.ids, values, changes, func(value T) error {
-		out = append(out, value)
+	err = eachWithStaged(c, data.ids, values, changes, func(value *T) error {
+		out = append(out, *value)
 		return nil
 	})
 	if err != nil {
@@ -107,7 +107,7 @@ func List[T any](r Reader, c Collection[T]) ([]T, error) {
 // eachWithStaged visits the records as they are with what a command has staged. Both are in the order of
 // their ids, so they are walked side by side: a command that stages one payment does not copy or sort all
 // others for it.
-func eachWithStaged[T any](c Collection[T], ids []string, values []T, changes []*staged, fn func(T) error) error {
+func eachWithStaged[T any](c Collection[T], ids []string, values []T, changes []*staged, fn func(*T) error) error {
 	byID(changes)
 	latest := make([]*T, len(changes)) // nil when the record is gone
 	for i, s := range changes {
@@ -127,7 +127,7 @@ func eachWithStaged[T any](c Collection[T], ids []string, values []T, changes []
 		if value == nil {
 			return nil
 		}
-		return fn(*value)
+		return fn(value)
 	}
 	for i, id := range ids {
 		for at < len(changes) && changes[at].id < id {
@@ -139,7 +139,7 @@ func eachWithStaged[T any](c Collection[T], ids []string, values []T, changes []
 		if at < len(changes) && changes[at].id == id {
 			err = staged()
 		} else {
-			err = fn(values[i])
+			err = fn(&values[i])
 		}
 		if err != nil {
 			return err
@@ -163,6 +163,12 @@ func byID(changes []*staged) {
 // slice. In a command it sees what was staged before it began. Callers must not mutate
 // reference fields inside the visited values.
 func Each[T any](r Reader, c Collection[T], fn func(T) error) error {
+	return EachRef(r, c, func(value *T) error { return fn(*value) })
+}
+
+// EachRef is Each without a copy of every record, for a walk over a long table that looks at most of them
+// only briefly. A record may be shared with other readers: do not change it, nor keep it beyond the query.
+func EachRef[T any](r Reader, c Collection[T], fn func(*T) error) error {
 	data, values, err := decodedTable(r, c)
 	if err != nil {
 		return err
@@ -171,7 +177,7 @@ func Each[T any](r Reader, c Collection[T], fn func(T) error) error {
 		return eachWithStaged(c, data.ids, values, changes, fn)
 	}
 	for i := range values {
-		if err := fn(values[i]); err != nil {
+		if err := fn(&values[i]); err != nil {
 			return err
 		}
 	}

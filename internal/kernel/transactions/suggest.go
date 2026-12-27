@@ -47,8 +47,8 @@ func (b *books) habitsOf() (*kernelread.HabitBook, error) {
 		if err := b.touchPayeeAliases(); err != nil {
 			return nil, err
 		}
-		builder := kernelread.NewHabitBuilder(categories, b.shop)
-		if err := kernel.Each(b.r, kernel.Transactions, func(t domain.Transaction) error {
+		builder := kernelread.NewHabitBuilder(categories, b.shopOf)
+		if err := kernel.EachRef(b.r, kernel.Transactions, func(t *domain.Transaction) error {
 			builder.Add(t)
 			return nil
 		}); err != nil {

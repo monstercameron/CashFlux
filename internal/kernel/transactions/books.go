@@ -149,18 +149,17 @@ func (b *books) touchPayeeAliases() error {
 	return nil
 }
 
-// eachTxn visits every transaction in id order without cloning the full slice when it has not been
-// loaded yet.
-func (b *books) eachTxn(fn func(domain.Transaction) error) error {
+// eachTxn visits every transaction in id order without copying them. They are shared: do not change them.
+func (b *books) eachTxn(fn func(*domain.Transaction) error) error {
 	if b.allLoaded {
 		for i := range b.all {
-			if err := fn(b.all[i]); err != nil {
+			if err := fn(&b.all[i]); err != nil {
 				return err
 			}
 		}
 		return nil
 	}
-	return kernel.Each(b.r, kernel.Transactions, fn)
+	return kernel.EachRef(b.r, kernel.Transactions, fn)
 }
 
 func (b *books) counterOf() (counted.Counter, error) {
@@ -252,10 +251,10 @@ func (b *books) transferSides() (transferpair.Sides, error) {
 // linkedSidesFrom says for each side of a transfer which one is the other, reading every
 // dependency directly from r so watched cache builds observe all tables they rely on.
 func linkedSidesFrom(r kernel.Reader) (map[string]string, error) {
-	var transfers []domain.Transaction
-	if err := kernel.Each(r, kernel.Transactions, func(t domain.Transaction) error {
+	var moves []*domain.Transaction
+	if err := kernel.EachRef(r, kernel.Transactions, func(t *domain.Transaction) error {
 		if t.IsTransfer() {
-			transfers = append(transfers, t)
+			moves = append(moves, t)
 		}
 		return nil
 	}); err != nil {
@@ -269,6 +268,7 @@ func linkedSidesFrom(r kernel.Reader) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	transfers := copied(moves)
 	sides := transferpair.NewSides(transfers, kernelread.Rates(settings), accounts...)
 	out := make(map[string]string, len(transfers))
 	for i := range transfers {
@@ -277,6 +277,16 @@ func linkedSidesFrom(r kernel.Reader) (map[string]string, error) {
 		}
 	}
 	return out, nil
+}
+
+// copied returns the records that a walk picked out, in one list of their size: a payment is about a
+// kilobyte, and a list of them that grows copies all of them again and again.
+func copied(picked []*domain.Transaction) []domain.Transaction {
+	out := make([]domain.Transaction, len(picked))
+	for i, t := range picked {
+		out[i] = *t
+	}
+	return out
 }
 
 // summer mirrors kernel.Summer using the rates already loaded on books, avoiding repeated
@@ -357,7 +367,10 @@ type written struct {
 
 // payee returns who was paid or paid, as the household names it. Bank files have no payee of their
 // own, only a text.
-func (b *books) payee(t domain.Transaction) string {
+func (b *books) payee(t domain.Transaction) string { return b.payeeOf(&t) }
+
+// payeeOf is payee without a copy of the transaction.
+func (b *books) payeeOf(t *domain.Transaction) string {
 	payee := strings.TrimSpace(t.Payee)
 	raw := written{cmp.Or(payee, strings.TrimSpace(t.Desc)), t.Source == domain.TxnSourceManual && payee != ""}
 	name, ok := b.shown[raw]
@@ -381,8 +394,11 @@ func (b *books) nameOf(raw written) string {
 }
 
 // shop is what tells payees apart: their name without regard to case.
-func (b *books) shop(t domain.Transaction) string {
-	name := b.payee(t)
+func (b *books) shop(t domain.Transaction) string { return b.shopOf(&t) }
+
+// shopOf is shop without a copy of the transaction.
+func (b *books) shopOf(t *domain.Transaction) string {
+	name := b.payeeOf(t)
 	shop, ok := b.lower[name]
 	if !ok {
 		shop = strings.ToLower(name)

@@ -68,7 +68,8 @@ func (b *books) likely(t domain.Transaction) ([]Likely, error) {
 		named, same bool
 	}
 	var all []found
-	if err := b.eachTxn(func(other domain.Transaction) error {
+	if err := b.eachTxn(func(row *domain.Transaction) error {
+		other := *row
 		if other.AccountID == t.AccountID || b.arrives(other) == b.arrives(t) {
 			return nil
 		}

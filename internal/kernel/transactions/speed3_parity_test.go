@@ -436,7 +436,7 @@ func TestACommandDecidesByWhatWasThere(t *testing.T) {
 		if got, ok, err := b.txnByID(changed.ID); err != nil || !ok || got.Payee != all[0].Payee {
 			t.Errorf("the books say %q, want %q", got.Payee, all[0].Payee)
 		}
-		return b.eachTxn(func(tx domain.Transaction) error {
+		return b.eachTxn(func(tx *domain.Transaction) error {
 			if tx.Payee == changed.Payee {
 				t.Error("the books went along with a change of the command")
 			}

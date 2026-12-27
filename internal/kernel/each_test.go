@@ -148,7 +148,11 @@ func TestStagedRecordsAreMerged(t *testing.T) {
 			if err := kernel.Each(tx, kernel.Transactions, func(v domain.Transaction) error { visited = append(visited, v); return nil }); err != nil {
 				return err
 			}
-			for name, got := range map[string][]domain.Transaction{"List": list, "Each": visited} {
+			var seen []domain.Transaction
+			if err := kernel.EachRef(tx, kernel.Transactions, func(v *domain.Transaction) error { seen = append(seen, *v); return nil }); err != nil {
+				return err
+			}
+			for name, got := range map[string][]domain.Transaction{"List": list, "Each": visited, "EachRef": seen} {
 				if len(got) != len(want) || !slices.IsSortedFunc(got, func(a, b domain.Transaction) int { return strings.Compare(a.ID, b.ID) }) {
 					t.Fatalf("round %d: %s has %d records or another order, want %d", round, name, len(got), len(want))
 				}

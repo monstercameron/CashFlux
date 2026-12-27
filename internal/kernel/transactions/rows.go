@@ -307,9 +307,9 @@ func (b *books) paidBook() (*paidBook, error) {
 			var items []paidItem
 			var next []int
 			since := b.today.AddDate(-1, 0, 0)
-			if err := kernel.Each(b.r, kernel.Transactions, func(t domain.Transaction) error {
-				if flowOf(t) == Out && t.Date.After(since) && !b.later(t) {
-					key := habit{b.shop(t), t.Amount.Currency}
+			if err := kernel.EachRef(b.r, kernel.Transactions, func(t *domain.Transaction) error {
+				if t.Date.After(since) && flowOf(*t) == Out && !b.later(*t) {
+					key := habit{b.shopOf(t), t.Amount.Currency}
 					pos := len(items)
 					items = append(items, paidItem{id: t.ID, abs: t.Amount.Abs().Amount})
 					next = append(next, head[key])

@@ -263,7 +263,7 @@ func (b *books) payeeAsIn(t domain.Transaction) Payee {
 // tags returns the tags the household uses, each once, in the way it was written first.
 func (b *books) tags() ([]string, error) {
 	written := map[string]string{}
-	if err := b.eachTxn(func(t domain.Transaction) error {
+	if err := b.eachTxn(func(t *domain.Transaction) error {
 		for _, tag := range t.Tags {
 			tag = strings.TrimSpace(tag)
 			if key := strings.ToLower(tag); key != "" && written[key] == "" {

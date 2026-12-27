@@ -140,20 +140,20 @@ func scanUnlinked(r kernel.Reader) (transferpair.Unlinked, error) {
 	for i := range accounts {
 		number(accounts[i].ID)
 	}
-	transfers := make([]domain.Transaction, 0, 64)
+	moves := make([]*domain.Transaction, 0, 64)
 	first := make(map[money.Money]int, 512)
 	var next []int
 	var rows []unlinkedRow
 	groupCount := 0
 	idx := 0
-	if err := kernel.Each(r, kernel.Transactions, func(t domain.Transaction) error {
+	if err := kernel.EachRef(r, kernel.Transactions, func(t *domain.Transaction) error {
 		cur := idx
 		idx++
 		if t.IsBalanceCheckpoint() || t.Amount.IsZero() {
 			return nil
 		}
 		if t.IsTransfer() {
-			transfers = append(transfers, t)
+			moves = append(moves, t)
 		} else if t.TransferGroupID != "" {
 			groupCount++
 		}
@@ -170,6 +170,7 @@ func scanUnlinked(r kernel.Reader) (transferpair.Unlinked, error) {
 	if err := kernel.Turn(r); err != nil {
 		return transferpair.Unlinked{}, err
 	}
+	transfers := copied(moves)
 	sides := transferpair.NewSides(transfers, kernelread.Rates(settings), accounts...)
 	keep, nearCount := markUnlinkedCandidates(first, next, rows, idx, len(accIDs))
 	if nearCount == 0 && groupCount == 0 {
@@ -177,14 +178,14 @@ func scanUnlinked(r kernel.Reader) (transferpair.Unlinked, error) {
 	}
 	candidates := make([]domain.Transaction, 0, len(transfers)+groupCount+nearCount)
 	i := 0
-	if err := kernel.Each(r, kernel.Transactions, func(t domain.Transaction) error {
+	if err := kernel.EachRef(r, kernel.Transactions, func(t *domain.Transaction) error {
 		cur := i
 		i++
 		if t.IsBalanceCheckpoint() || t.Amount.IsZero() {
 			return nil
 		}
 		if t.IsTransfer() || t.TransferGroupID != "" || (cur < len(keep) && keep[cur]) {
-			candidates = append(candidates, t)
+			candidates = append(candidates, *t)
 		}
 		return nil
 	}); err != nil {

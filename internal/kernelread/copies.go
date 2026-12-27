@@ -107,7 +107,7 @@ func copyCandidates(r kernel.Reader) ([]domain.Transaction, error) {
 	var days []int64
 	transferCount := 0
 	idx := 0
-	if err := kernel.Each(r, kernel.Transactions, func(t domain.Transaction) error {
+	if err := kernel.EachRef(r, kernel.Transactions, func(t *domain.Transaction) error {
 		cur := idx
 		idx++
 		next = append(next, 0)
@@ -132,14 +132,14 @@ func copyCandidates(r kernel.Reader) ([]domain.Transaction, error) {
 	}
 	candidates := make([]domain.Transaction, 0, transferCount+nearCount)
 	i := 0
-	if err := kernel.Each(r, kernel.Transactions, func(t domain.Transaction) error {
+	if err := kernel.EachRef(r, kernel.Transactions, func(t *domain.Transaction) error {
 		cur := i
 		i++
 		if t.IsBalanceCheckpoint() {
 			return nil
 		}
 		if t.IsTransfer() || (cur < len(keep) && keep[cur]) {
-			candidates = append(candidates, t)
+			candidates = append(candidates, *t)
 		}
 		return nil
 	}); err != nil {

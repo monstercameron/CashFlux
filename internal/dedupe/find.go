@@ -210,7 +210,7 @@ func (f *finder) enter() {
 	first := make(map[alike]int, n) // stores idx+1; 0 means empty
 	next := make([]int, n)          // stores next idx+1; 0 means end
 	days := make([]int64, n)
-	var moves []domain.Transaction
+	var moves []int // the transfers
 	var idxByID map[string]int
 	for i := range n {
 		t := &f.Transactions[i]
@@ -226,7 +226,7 @@ func (f *finder) enter() {
 				idxByID = make(map[string]int, 64)
 			}
 			idxByID[t.ID] = i
-			moves = append(moves, *t)
+			moves = append(moves, i)
 		}
 	}
 	keep, kept := make([]bool, n), 0
@@ -252,15 +252,17 @@ func (f *finder) enter() {
 	var paired []bool
 	if len(moves) > 0 {
 		paired = make([]bool, n)
-		pairs := transferpair.NewSides(moves, f.Rates, f.Books.Accounts...).Pairs()
+		rows := make([]domain.Transaction, len(moves))
+		for i, at := range moves {
+			rows[i] = f.Transactions[at]
+		}
+		near := func(id string) bool { return keep[idxByID[id]] }
+		pairs := transferpair.NewSides(rows, f.Rates, f.Books.Accounts...).PairsWith(near)
 		for i := range pairs {
 			p := &pairs[i]
 			fi, ti := idxByID[p.From.ID], idxByID[p.To.ID]
 			paired[fi], paired[ti] = true, true
-			if keep[fi] || keep[ti] {
-				to := p.To // most pairs are left out, so only these are copied
-				f.entries = append(f.entries, Entry{From: p.From, To: &to})
-			}
+			f.entries = append(f.entries, Entry{From: p.From, To: &p.To})
 		}
 	}
 	for i := range n {

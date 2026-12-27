@@ -23,7 +23,7 @@ type Habit struct {
 // Habits are the categories in which a household filed its payments.
 type Habits struct {
 	HabitBook
-	payee func(domain.Transaction) string
+	payee func(*domain.Transaction) string
 }
 
 // HabitBook is what Habits learned, by payee. It keeps none of the transactions and never changes, so it
@@ -54,22 +54,22 @@ type filedThere struct{ all, byPerson int }
 // NewHabits learns from transactions. Only these categories exist, and payee returns the same text for every
 // transaction of a payee.
 func NewHabits(transactions []domain.Transaction, categories []domain.Category, payee func(domain.Transaction) string) *Habits {
-	b := NewHabitBuilder(categories, payee)
+	b := NewHabitBuilder(categories, func(t *domain.Transaction) string { return payee(*t) })
 	for i := range transactions {
-		b.Add(transactions[i])
+		b.Add(&transactions[i])
 	}
 	return b.Build()
 }
 
 // HabitBuilder incrementally builds Habits one transaction at a time so callers streaming via
-// kernel.Each avoid cloning the full transactions table.
+// kernel.EachRef avoid cloning the full transactions table.
 type HabitBuilder struct {
 	habits *Habits
 	known  map[string]bool
 }
 
 // NewHabitBuilder prepares a streaming HabitBuilder for the given categories and payee resolver.
-func NewHabitBuilder(categories []domain.Category, payee func(domain.Transaction) string) *HabitBuilder {
+func NewHabitBuilder(categories []domain.Category, payee func(*domain.Transaction) string) *HabitBuilder {
 	known := make(map[string]bool, len(categories))
 	for _, c := range categories {
 		known[c.ID] = true
@@ -80,8 +80,8 @@ func NewHabitBuilder(categories []domain.Category, payee func(domain.Transaction
 	}
 }
 
-// Add incorporates one transaction into the learned habits.
-func (b *HabitBuilder) Add(t domain.Transaction) {
+// Add incorporates one transaction into the learned habits. It keeps nothing of it.
+func (b *HabitBuilder) Add(t *domain.Transaction) {
 	h := b.habits
 	if t.CategoryID == "" && t.Filing == domain.FilingRefused && !t.IsTransfer() {
 		if h.doubts == nil {
@@ -117,14 +117,14 @@ func (b *HabitBuilder) Add(t domain.Transaction) {
 // Build returns the completed Habits.
 func (b *HabitBuilder) Build() *Habits { return b.habits }
 
-func (h *Habits) wayOf(t domain.Transaction) payeeWay {
+func (h *Habits) wayOf(t *domain.Transaction) payeeWay {
 	return payeeWay{h.payee(t), !t.Amount.IsNegative()}
 }
 
 // Of returns the habit for the payee of a transaction. There is none for a payee without a name, a new one,
 // or one that no category has more than half of.
 func (h *Habits) Of(t domain.Transaction) (Habit, bool) {
-	return h.Named(h.payee(t), !t.Amount.IsNegative())
+	return h.Named(h.payee(&t), !t.Amount.IsNegative())
 }
 
 // Named is Of for a payee as the function given to NewHabits calls it. comesIn says that they pay.

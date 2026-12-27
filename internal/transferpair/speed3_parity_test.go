@@ -165,7 +165,7 @@ func TestPairableAsBefore(t *testing.T) {
 
 func TestBuildAsBefore(t *testing.T) {
 	kinds, verified := map[ItemKind]int{}, 0
-	for seed := range uint64(60) {
+	for seed := range uint64(500) {
 		all, accounts := equalAmounts(seed, 40+int(seed)*4)
 		got, want := Build(all, accounts), oldBuild(all, accounts)
 		if !reflect.DeepEqual(got, want) {
@@ -234,5 +234,30 @@ func TestUnlinkedOfIsAPartOfFindUnlinked(t *testing.T) {
 	}
 	if found == 0 {
 		t.Error("no likely transfer came up")
+	}
+}
+
+// The pairs of some rows are those among all pairs, and the others take no memory: a pair is two
+// kilobytes, and who looks for copies wants few of thousands.
+func TestPairsWithIsAPartOfPairs(t *testing.T) {
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.1})}
+	some := 0
+	for seed := range uint64(500) {
+		all, accounts := equalAmounts(seed, 160)
+		sides := NewSides(all, rates, accounts...)
+		wanted := func(id string) bool { return id[len(id)-1] < '5' }
+		var want []Pair
+		for _, p := range sides.Pairs() {
+			if wanted(p.From.ID) || wanted(p.To.ID) {
+				want = append(want, p)
+			}
+		}
+		some += len(want)
+		if got := sides.PairsWith(wanted); !reflect.DeepEqual(got, want) {
+			t.Fatalf("seed %d: %d pairs, want %d", seed, len(got), len(want))
+		}
+	}
+	if some < 30 {
+		t.Errorf("only %d pairs were compared", some)
 	}
 }
