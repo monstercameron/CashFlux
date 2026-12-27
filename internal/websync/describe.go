@@ -209,8 +209,9 @@ func lookupRecordNameIn(table, id string, ds store.Dataset) string {
 }
 
 // droppedBySnapshot identifies which commands and un-audited household values from beforeRaw were
-// dropped when afterRaw took effect on a device.
-func droppedBySnapshot(beforeRaw, afterRaw []byte) []settings.DroppedChange {
+// dropped when afterRaw took effect on a device, excluding age-trimmed history and commands that
+// survived under another device's identical entry ID.
+func droppedBySnapshot(beforeRaw, afterRaw []byte, now time.Time) []settings.DroppedChange {
 	beforeDS, err := store.Import(beforeRaw)
 	if err != nil {
 		return nil
@@ -219,19 +220,9 @@ func droppedBySnapshot(beforeRaw, afterRaw []byte) []settings.DroppedChange {
 	if err != nil {
 		return nil
 	}
-	afterIDs := make(map[string]bool, len(afterDS.AuditEntries))
-	for _, e := range afterDS.AuditEntries {
-		afterIDs[e.ID] = true
-	}
-	var missing []auditlog.Entry
-	for _, e := range beforeDS.AuditEntries {
-		if afterIDs[e.ID] || e.Whole || len(e.Changes) == 0 || e.Command == "history.trim" || e.Command == "sync.join" {
-			continue
-		}
-		missing = append(missing, e)
-	}
+	missing, identicalAfterIDs := syncengine.DroppedAuditEntries(beforeDS, afterDS, now)
 	out := describeDroppedEntries(missing, beforeDS)
-	out = append(out, replacedValueKindDrops(beforeDS, afterDS, missing)...)
+	out = append(out, replacedValueKindDrops(beforeDS, afterDS, missing, identicalAfterIDs)...)
 	return out
 }
 
@@ -247,16 +238,17 @@ func coveredKVKeys(entries []auditlog.Entry) map[syncengine.RecordKey]bool {
 	return covered
 }
 
-func replacedValueKindDrops(beforeDS, afterDS store.Dataset, droppedEntries []auditlog.Entry) []settings.DroppedChange {
+func replacedValueKindDrops(beforeDS, afterDS store.Dataset, droppedEntries []auditlog.Entry, identicalAfterIDs map[string]bool) []settings.DroppedChange {
 	covered := coveredKVKeys(droppedEntries)
 	beforeIDs := make(map[string]bool, len(beforeDS.AuditEntries))
 	for _, e := range beforeDS.AuditEntries {
 		beforeIDs[e.ID] = true
 	}
-	// Keys changed by a new normal audit entry in afterDS (when not lost on this device) were
-	// updated later rather than silently dropped.
+	// Keys changed by a new non-identical audit entry in afterDS were updated later rather than
+	// silently dropped; identical counterparts are skipped so an overwritten view field (e.g.
+	// theme inside prefs) is still reported.
 	for _, e := range afterDS.AuditEntries {
-		if beforeIDs[e.ID] || e.Whole {
+		if beforeIDs[e.ID] || identicalAfterIDs[e.ID] || e.Whole {
 			continue
 		}
 		for _, c := range e.Changes {
@@ -362,12 +354,18 @@ func settledSummaryCombine(summary syncengine.MergeSummary, stored syncengine.St
 		localDS, _ = store.Import(localJSON)
 	}
 	dropped := describeDroppedEntries(summary.Dropped, serverDS, localDS)
+	var extraDrops []settings.DroppedChange
 	if needDecode {
-		dropped = append(dropped, unauditedValueDrops(stored.CollidingKeys, stored.PendingChanges, localDS, serverDS, summary.Dropped)...)
+		extraDrops = unauditedValueDrops(stored.CollidingKeys, stored.PendingChanges, localDS, serverDS, summary.Dropped)
+		dropped = append(dropped, extraDrops...)
+	}
+	kept := summary.KeptCommands
+	if kept == 0 && len(extraDrops) > 0 {
+		kept = len(extraDrops)
 	}
 	return &settings.SyncSettled{
 		How:     settings.ResolveCombine,
-		Kept:    max(summary.KeptCommands, summary.LocalApplied),
+		Kept:    kept,
 		Dropped: dropped,
 	}
 }

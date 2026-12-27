@@ -144,3 +144,59 @@ func droppedElsewhere(
 	})
 	return out
 }
+
+// DroppedAuditEntries returns audit entries present in beforeDS that are missing from afterDS
+// because another device's choice dropped them — excluding entries cleared by TrimHistory
+// (ClearedByAge) and commands that still exist in afterDS under another device's entry ID.
+// It also returns the set of afterDS entry IDs that matched an identical entry in beforeDS so
+// callers do not treat an identical recorded entry as explaining away an overwritten view field.
+func DroppedAuditEntries(beforeDS, afterDS store.Dataset, refTime time.Time) (dropped []auditlog.Entry, identicalAfterIDs map[string]bool) {
+	afterIDs := make(map[string]bool, len(afterDS.AuditEntries))
+	for _, e := range afterDS.AuditEntries {
+		afterIDs[e.ID] = true
+	}
+	af := newAgeFilter(beforeDS.AuditEntries, afterDS.AuditEntries, refTime)
+
+	var candidates []auditlog.Entry
+	wantCmds := map[string]bool{}
+	needListTrans := false
+	for _, e := range beforeDS.AuditEntries {
+		if afterIDs[e.ID] || e.Whole || len(e.Changes) == 0 || e.Command == "history.trim" || e.Command == "sync.join" || af.cleared(e) {
+			continue
+		}
+		candidates = append(candidates, e)
+		wantCmds[e.Command] = true
+		if !needListTrans && entryTouchesSavedList(e) {
+			needListTrans = true
+		}
+	}
+	if len(candidates) == 0 {
+		return nil, nil
+	}
+
+	var afterCandidates []auditlog.Entry
+	for _, a := range afterDS.AuditEntries {
+		if !a.Whole && len(a.Changes) > 0 && wantCmds[a.Command] {
+			afterCandidates = append(afterCandidates, a)
+		}
+	}
+	var beforeTrans, afterTrans map[string]map[RecordKey][2]string
+	if needListTrans && len(afterCandidates) > 0 {
+		beforeTrans = reconstructSideListTransitions(beforeDS.AuditEntries, beforeDS)
+		afterTrans = reconstructSideListTransitions(afterDS.AuditEntries, afterDS)
+	}
+	afterIdx := newCommandIndex(afterCandidates, afterTrans)
+
+	dropped = make([]auditlog.Entry, 0, len(candidates))
+	for _, e := range candidates {
+		if matchedID, ok := afterIdx.findMatchID(e, beforeTrans[e.ID]); ok {
+			if identicalAfterIDs == nil {
+				identicalAfterIDs = map[string]bool{}
+			}
+			identicalAfterIDs[matchedID] = true
+			continue
+		}
+		dropped = append(dropped, e)
+	}
+	return dropped, identicalAfterIDs
+}

@@ -165,16 +165,21 @@ func newCommandIndex(entries []auditlog.Entry, trans map[string]map[RecordKey][2
 }
 
 func (idx commandIndex) hasMatch(e auditlog.Entry, eTrans map[RecordKey][2]string) bool {
+	_, ok := idx.findMatchID(e, eTrans)
+	return ok
+}
+
+func (idx commandIndex) findMatchID(e auditlog.Entry, eTrans map[RecordKey][2]string) (string, bool) {
 	if len(idx.buckets) == 0 {
-		return false
+		return "", false
 	}
 	sig := entrySignature(e, eTrans)
 	for _, cand := range idx.buckets[sig] {
 		if sameCommandChanges(cand, e, idx.trans[cand.ID], eTrans) {
-			return true
+			return cand.ID, true
 		}
 	}
-	return false
+	return "", false
 }
 
 // entrySignature returns a deterministic SHA-256 digest of an entry's command, action, undone

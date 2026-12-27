@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
@@ -421,4 +422,66 @@ func TestUnauditedHouseholdValuesNamedInAllCases(t *testing.T) {
 			})
 		})
 	}
+}
+
+// N6: Age-trimmed history entries and commands both devices performed identically must never be
+// named as dropped on the receiving device, and Settled.Kept must count commands rather than raw
+// record writes.
+func TestTrimmedHistoryAndIdenticalCommandsNotNamedAsLost(t *testing.T) {
+	r2WithTimeout(t, 60*time.Second, func(ctx context.Context) {
+		ds, err := store.Import(seedReviewHousehold(t, 60, 0))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range 40 {
+			ds.AuditEntries = append(ds.AuditEntries, auditlog.Entry{
+				ID: fmt.Sprintf("anc%d", i), At: time.Now().AddDate(0, -13, 0),
+				Actor: "user", Action: "updated", EntityType: "transaction", EntityID: "x00000",
+				Command: "transactions.edit", Needs: "records", Summary: fmt.Sprintf("Old %d", i),
+				Changes: auditlog.Changes{{Table: "transactions", ID: "x00040", Name: fmt.Sprintf("Old %d", i), Before: "aa", After: "bb"}},
+				Dropped: true,
+			})
+		}
+		raw, err := store.Export(ds)
+		if err != nil {
+			t.Fatal(err)
+		}
+		devs := reviewCluster(t, ctx, "n6names", raw)
+		a, b := devs[0], devs[1]
+
+		for _, d := range devs {
+			_, err := d.host.Recurring.Pay(ctx, recurring.Payment{ID: "r0", Due: reviewDay(-1)})
+			d.must("pay r0", err)
+		}
+		_, err = b.host.Kernel.TrimHistory(ctx)
+		b.must("trim", err)
+		a.editNote(ctx, "x00001", "A")
+		b.editNote(ctx, "x00001", "B")
+
+		a.sync(ctx)
+		if st := b.sync(ctx); st != settings.SyncConflict {
+			t.Fatalf("expected conflict on B, got %s", st)
+		}
+		c, err := b.syncer.Conflict(ctx)
+		b.must("conflict", err)
+		if len(c.CombineDrops) != 1 || c.CombineDrops[0].Name != "Shop 1" {
+			t.Errorf("promised CombineDrops = %+v, want 1 item (Shop 1)", c.CombineDrops)
+		}
+		if err := b.syncer.Resolve(ctx, c.ID, settings.ResolveCombine); err != nil {
+			t.Fatal(err)
+		}
+		stB, err := b.syncer.SyncStatus(ctx)
+		b.must("status B", err)
+		if stB.Settled == nil || stB.Settled.Kept != 2 || len(stB.Settled.Dropped) != 1 || stB.Settled.Dropped[0].Name != "Shop 1" {
+			t.Errorf("Settled = %+v, want Kept=2 (commands, not records) and 1 dropped (Shop 1)", stB.Settled)
+		}
+		reviewSettleAll(ctx, a, b)
+		assertReviewSame(t, a, b)
+
+		stA, err := a.syncer.SyncStatus(ctx)
+		a.must("status A", err)
+		if len(stA.ReplacedNames) != 1 || stA.ReplacedNames[0].Name != "Shop 1" {
+			t.Errorf("A ReplacedNames = %+v (count %d), want only Shop 1", stA.ReplacedNames, len(stA.ReplacedNames))
+		}
+	})
 }
