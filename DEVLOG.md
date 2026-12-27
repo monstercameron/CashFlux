@@ -4,6 +4,18 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: Files, Studio, Settings and the rate on Accounts
+
+A loan rate can be edited in two places, and only Loans knew that a rate has a history. Accounts showed a
+rate that starts next year as today's and overwrote the history. Both now use the rules in
+`internal/repay`. In review I found that the move had left two copies of the recalculation, one for
+saving and one for the preview. `Book.Restate` is now the only one, so a preview cannot promise something
+else than what is saved.
+
+The preset for large payments compared the size of an amount, so a salary was "a charge". New workflows
+look at money going out. Saved ones are left alone, because somebody may want both, and Studio offers the
+change with an undo.
+
 ## 2026-12-27: a bill made from a payment
 
 "Make this a bill" only passed the name, amount and day to the form, and the payment was found again by

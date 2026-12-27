@@ -7,6 +7,8 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- Studio offers "Count spending only" for a saved workflow that flags income as a large payment.
+- Changing the interest rate of a loan on Accounts asks whether the old rate was wrong or the rate changed, from which day, and shows what that does to what you owe, as on Loans.
 - Your plan asks for the money your goals need this month.
 - A budget page before your first budget says when your budgets start, and lets you open that month or start them now.
 - How you budget offers the pay you entered as your monthly income, and names a currency it leaves out for want of an exchange rate.
@@ -26,6 +28,11 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- The setup, testing and contributing guides describe the new app.
+- "Delete unused categories" starts with nothing ticked and asks you to pick at least one.
+- "Check the records" links to the record itself, and Accounts says when a member's total includes the accounts you share.
+- Amounts in the messages of workflows have their currency, as in "$1,234.50".
+- The "Look at large payments" workflow only looks at money going out.
 - Extra payments to a debt goal are planned above bills, and its payoff month agrees with the Debt page.
 - An empty plan offers "Add budget".
 - "Decide what gets it" opens the plan of the month it talks about, and to-do links from a budget keep the budget, month and member.
@@ -51,6 +58,11 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- The drawer of an account no longer offers the same button twice.
+- An amount on Accounts that is too large says so.
+- People who may only look are told so when they open the address of a form in Categories, Rules or Settings.
+- Studio no longer loads forever beside "This no longer exists", and its "Add rate" opens the currencies on a phone too.
+- Files says at once when a file is damaged, says when a missing file is back, and keeps the keyboard focus in the drawer after saving.
 - A bill you make from a payment keeps that payment, also when you give the bill another name.
 - People who may only look are not offered "Set aside".
 - Budgets that only track give no pace alerts.
