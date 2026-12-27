@@ -271,7 +271,7 @@ func (p picture) savings(r kernel.Reader, page *Page) error {
 	if err != nil {
 		return err
 	}
-	goalParts, goalsMissing, err := p.goalNeeds(r, page.Savings)
+	goalParts, waiting, goalsMissing, err := p.goalNeeds(r, page.Savings)
 	if err != nil {
 		return err
 	}
@@ -293,6 +293,9 @@ func (p picture) savings(r kernel.Reader, page *Page) error {
 		return err
 	}
 	page.Goals.Missing = p.missing(append(page.Goals.Missing, goalsMissing...))
+	if page.Waiting, err = p.sum(r, waiting); err != nil {
+		return err
+	}
 	if page.CarriedIn, err = p.sum(r, carried); err != nil {
 		return err
 	}
@@ -349,46 +352,21 @@ func (p picture) sinkingFundNeeds(allGoals []domain.Goal) (funds []money.Money, 
 	return funds, missing, nil
 }
 
-// goalNeeds returns what active financial goals still ask for this month beyond what linked
-// savings accounts and saving budgets already set aside for them, using the same saving.Read
-// goal calculation as Home, Goals, and Allocate.
-func (p picture) goalNeeds(r kernel.Reader, savings []SavingsAccount) (asks []money.Money, missing []string, err error) {
-	covered := make(map[string]int64)
-	addCovered := func(goalID string, amt money.Money) error {
-		if goalID == "" || !amt.IsPositive() {
-			return nil
-		}
-		conv, err := p.rates.Convert(amt, p.base)
-		if isRateErr(err) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		covered[goalID], err = money.Add(covered[goalID], conv.Amount)
-		return err
-	}
-	for _, sa := range savings {
-		if err := addCovered(sa.GoalID, sa.Monthly); err != nil {
-			return nil, nil, err
-		}
-	}
-	monthStart := dateutil.MonthStart(dateutil.DayStart(p.now))
-	monthEnd := dateutil.AddMonths(monthStart, 1)
-	for _, v := range p.views {
-		if v.Budget.IsSaving() && v.Valid && !v.Budget.TrackingOnly && v.Budget.LinkedGoalID != "" && v.Status.Base.Currency != "" {
-			amt, _, issues := budgetview.SavingWindowPlan([]budgeting.Status{{Budget: v.Budget}}, monthStart, monthEnd, p.rates)
-			if err := nonRateIssueErr(issues); err != nil {
-				return nil, nil, err
-			}
-			if err := addCovered(v.Budget.LinkedGoalID, money.New(amt, p.base)); err != nil {
-				return nil, nil, err
-			}
-		}
+// goalNeeds returns what active financial goals still ask for this month beyond the saving that is planned for
+// them and still to come, using the same saving.Read goal calculation as Home, Goals, and Allocate. What has
+// arrived lowers what a goal needs once it is set aside for it; until then it is waiting.
+func (p picture) goalNeeds(r kernel.Reader, plans []SavingsAccount) (asks, waiting []money.Money, missing []string, err error) {
+	fail := func(err error) ([]money.Money, []money.Money, []string, error) { return nil, nil, nil, err }
+	comes, arrived, err := p.stillComes(plans)
+	if err != nil {
+		return fail(err)
 	}
 	book, err := saving.Read(r, p.now)
 	if err != nil {
-		return nil, nil, err
+		return fail(err)
+	}
+	if waiting, err = p.waiting(book, arrived); err != nil {
+		return fail(err)
 	}
 	for _, g := range book.Goals {
 		if !g.Active() {
@@ -410,13 +388,13 @@ func (p picture) goalNeeds(r kernel.Reader, savings []SavingsAccount) (asks []mo
 			continue
 		}
 		if err != nil {
-			return nil, nil, err
+			return fail(err)
 		}
-		if extra := inBase.Amount - covered[g.ID]; extra > 0 {
+		if extra := inBase.Amount - max(comes[g.ID], 0); extra > 0 {
 			asks = append(asks, money.New(extra, p.base))
 		}
 	}
-	return asks, missing, nil
+	return asks, waiting, missing, nil
 }
 
 // sum adds amounts up, naming the currencies it could not convert.

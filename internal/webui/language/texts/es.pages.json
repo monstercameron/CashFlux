@@ -1807,6 +1807,7 @@
 		"web.budgets.plan.full": "Todos tus ingresos tienen un plan",
 		"web.budgets.plan.goals": "Metas",
 		"web.budgets.plan.goalsMore": "Tus metas piden {amount} más",
+		"web.budgets.plan.goalsWaiting": "Tus metas piden {amount} más. Del ahorro de este mes han llegado {waiting} que aún no están reservados para una meta.",
 		"web.budgets.plan.income": "Ingresos con los que cuentas",
 		"web.budgets.plan.noIncome": "Indica lo que ganas para ver si el plan encaja",
 		"web.budgets.plan.over": "El plan supera tus ingresos en {amount}",
