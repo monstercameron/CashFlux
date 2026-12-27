@@ -5,6 +5,7 @@ package repay
 import (
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -13,20 +14,31 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
 
-// secondSuffix ends the id of the second entry for taxes and insurance in a month. Two regular payments can
-// fall in one month, such as those of April 3 on March 30 and of March 3 on that day, and each contains them.
-// The first one keeps the id that it always had. Interest needs no second entry: it is charged for the months
-// since the payment before.
+// secondSuffix follows the month in the id of a second entry for taxes and insurance in it. Two regular payments
+// can fall in one month, such as those of April 3 on March 30 and of March 3 on that day, and each contains
+// them. A third one, as when the one of February was late, has a number after it. The first one keeps the id that
+// it always had. Interest needs no second entry: it is charged for the months since the payment before.
 const secondSuffix = "-next"
 
-// monthOfKey is the month of an entry, without the mark of a second one.
-func monthOfKey(key string) string { return strings.TrimSuffix(key, secondSuffix) }
+// secondKey is what follows the loan in the id of the second entry of a month, or of a later one.
+func secondKey(month string, n int) string {
+	if n <= 1 {
+		return month + secondSuffix
+	}
+	return month + secondSuffix + "-" + strconv.Itoa(n)
+}
 
-// seconds returns the payments that need a second entry in their month, by that month.
+// monthOfKey is the month of an entry, without the mark of a second one.
+func monthOfKey(key string) string {
+	month, _, _ := strings.Cut(key, secondSuffix)
+	return month
+}
+
+// seconds returns the payments that need a second entry in their month, by secondKey.
 //
 // Every payment that contains taxes and insurance is for a due date, in the order in which they were made: for
 // the one before the payment when that is still open, else for the one in whose days it falls (Payments.opens).
-// The first payment of a month always has an entry. The next one needs one when it is for a due date that
+// The first payment of a month always has an entry. The next ones need one when they are for a due date that
 // nothing was paid for, unless the first payment of a later month turns out to be for that one: the payment
 // in between was something extra then. One that is for a due date with the lender's own charge needs none.
 func (b *Book) seconds() map[string]domain.Transaction {
@@ -47,7 +59,12 @@ func (b *Book) seconds() map[string]domain.Transaction {
 	}
 	order := slices.Sorted(maps.Keys(months))
 	out := map[string]domain.Transaction{}
-	var last time.Time // the last due date that was paid
+	// last is the last due date that was paid. When the debt was confirmed before the first payment, those up to
+	// that day are done with, but nobody knows of one on the day itself.
+	var last time.Time
+	if first := months[order[0]][0]; !b.Confirmed.IsZero() && !b.confirmedAfter(first) {
+		last = previous(b.Account.DueDayOfMonth, b.Confirmed)
+	}
 	for i, month := range order {
 		rows := months[month]
 		if due, serves := b.serves(rows[0], last); serves {
@@ -55,6 +72,7 @@ func (b *Book) seconds() map[string]domain.Transaction {
 		} else {
 			last = b.dueAfter(last)
 		}
+		n := 0
 		for _, row := range rows[1:] {
 			due, serves := b.serves(row, last)
 			if !serves {
@@ -66,10 +84,10 @@ func (b *Book) seconds() map[string]domain.Transaction {
 				}
 			}
 			last = due
+			n++
 			if !b.confirmedAfter(row) && !b.chargedFor(row, due) {
-				out[month] = row
+				out[secondKey(month, n)] = row
 			}
-			break
 		}
 	}
 	return out
@@ -133,8 +151,7 @@ func (b *Book) releaseSeconds(part Part, needed map[string]domain.Transaction) [
 	}
 	var done []Booked
 	for _, key := range b.PartMonths(part, "", true) {
-		month := monthOfKey(key)
-		if _, ok := needed[month]; ok || month == key {
+		if _, ok := needed[key]; ok || monthOfKey(key) == key {
 			continue
 		}
 		i := b.Find(part.Prefix + b.Account.ID + "-" + key)
@@ -157,14 +174,14 @@ func (b *Book) bookSeconds(part Part, needed map[string]domain.Transaction, chan
 	}
 	were := b.before(changes).seconds()
 	var done []Booked
-	for _, month := range slices.Sorted(maps.Keys(needed)) {
-		payment := needed[month]
-		id := part.Prefix + b.Account.ID + "-" + month
+	for _, key := range slices.Sorted(maps.Keys(needed)) {
+		payment := needed[key]
+		id, first := part.Prefix+b.Account.ID+"-"+key, part.Prefix+b.Account.ID+"-"+monthOfKey(key)
 		isNew := slices.ContainsFunc(fresh, func(row domain.Transaction) bool { return row.ID == payment.ID })
-		if _, before := were[month]; before || b.Find(id+secondSuffix) >= 0 || b.Included(payment) == 0 || !isNew && b.Find(id) < 0 {
+		if _, before := were[key]; before || b.Find(id) >= 0 || b.Included(payment) == 0 || !isNew && b.Find(first) < 0 {
 			continue
 		}
-		entry := domain.Transaction{ID: id + secondSuffix, AccountID: b.Account.ID, Date: payment.Date, Amount: b.Stored(-b.Included(payment))}
+		entry := domain.Transaction{ID: id, AccountID: b.Account.ID, Date: payment.Date, Amount: b.Stored(-b.Included(payment))}
 		b.Rows = append(b.Rows, entry)
 		done = append(done, Booked{Change: Change{After: &entry}, Payment: &payment})
 	}

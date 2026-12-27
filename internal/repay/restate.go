@@ -85,9 +85,9 @@ func (b *Book) Restate(part Part, month string) (before, after *domain.Transacti
 	}
 	var payment domain.Transaction
 	ok := false
-	if first := monthOfKey(month); first == month {
+	if monthOfKey(month) == month {
 		payment, ok = b.Anchor(part, month)
-	} else if payment, ok = b.seconds()[first]; !ok && b.Account.PaymentIncludes == nil {
+	} else if payment, ok = b.seconds()[month]; !ok && b.Account.PaymentIncludes == nil {
 		payment, ok = entry, true // nothing is included any more, so it comes to nothing like the first one
 	}
 	if !ok || b.confirmedAfter(payment) {

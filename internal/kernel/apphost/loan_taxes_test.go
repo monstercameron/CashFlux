@@ -80,6 +80,8 @@ func TestTwoPaymentsInOneMonthBothContainTaxes(t *testing.T) {
 			map[string]string{"2026-03": "03-03", "2026-03-next": "03-30"}},
 		"the payment ahead is removed": {3, []step{pay("a", 3, 3), pay("b", 3, 30), {id: "b", day: utcOn(2026, 3, 30), remove: true}},
 			map[string]string{"2026-03": "03-03"}},
+		"late, ahead and further ahead": {30, []step{pay("a", 7, 30), pay("b", 9, 10), pay("c", 9, 16), pay("d", 9, 30), pay("e", 11, 30)},
+			map[string]string{"2026-07": "07-30", "2026-09": "09-10", "2026-09-next": "09-16", "2026-09-next-2": "09-30", "2026-11": "11-30"}},
 		"always at the end of the month before": {3, []step{pay("a", 2, 27), pay("b", 3, 31), pay("c", 4, 30)},
 			map[string]string{"2026-02": "02-27", "2026-03": "03-31", "2026-04": "04-30"}},
 	} {

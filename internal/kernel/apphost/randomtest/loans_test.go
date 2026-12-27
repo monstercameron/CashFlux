@@ -1,0 +1,518 @@
+// SPDX-License-Identifier: MIT
+
+package randomtest
+
+import (
+	"bytes"
+	"cmp"
+	"fmt"
+	"io"
+	"maps"
+	"math/rand/v2"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
+	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
+	"github.com/monstercameron/CashFlux/internal/kernel/debt"
+	"github.com/monstercameron/CashFlux/internal/kernel/loans"
+	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
+	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/repay"
+	"github.com/monstercameron/CashFlux/internal/store"
+)
+
+// TestRandomLoansAndBillsAddUp makes households with a loan in dollars and a bill for it in dollars or euros, and
+// pays it for months in every way there is: in parts, late, ahead, from both currencies, with Pay in Bills, with a
+// transfer for the bill, with a plain one, and dated back. The test keeps its own list of payments. After every
+// step it works out from it what is still due on each day, what the loan was charged and what is owed, and holds
+// Bills, Loans, Debt and the form for a transfer against that. Undo brings back every record, and so does Redo.
+//
+// CASHFLUX_LOANS_SEEDS says how many households there are, and CASHFLUX_LOANS_SEED with which seed they begin:
+//
+//	CASHFLUX_LOANS_SEEDS=500 go test -run RandomLoans ./internal/kernel/apphost/randomtest
+func TestRandomLoansAndBillsAddUp(t *testing.T) {
+	first, count := loanSeeds(24)
+	for seed := first; seed < first+count && !t.Failed(); seed++ {
+		t.Run(fmt.Sprint("seed=", seed), func(t *testing.T) { newLoanHome(t, seed).run(30) })
+	}
+}
+
+func loanSeeds(usual int) (first, count int) {
+	number := func(key string, usual int) int {
+		if n, err := strconv.Atoi(os.Getenv(key)); err == nil {
+			return n
+		}
+		return usual
+	}
+	return number("CASHFLUX_LOANS_SEED", 1), number("CASHFLUX_LOANS_SEEDS", usual)
+}
+
+// loanPaid is a payment in the test's own list.
+type loanPaid struct {
+	id  string
+	day time.Time
+	// arrives are the dollars that came to the loan, and counts what that is in the currency of the bill.
+	arrives, counts int64
+	// due is the due date that the payment names, or zero.
+	due time.Time
+}
+
+type loanHome struct {
+	t      *testing.T
+	app    *appstate.App
+	h      *apphost.Host
+	random *rand.Rand
+	seed   int
+	now    time.Time
+	// day is the day of the month on which the bill is due, asks what it asks for, and first its first due date.
+	day         int
+	asks, least money.Money
+	first       time.Time
+	apr, rate   int64 // in percent, and in hundredths of a dollar for a euro
+	opening     int64
+	taxes       int64 // part of every payment
+	paid        []loanPaid
+	// marked has the due dates that are dealt with, and the day on which that was.
+	marked map[time.Time]time.Time
+	made   int
+	last   string
+}
+
+func newLoanHome(t *testing.T, seed int) *loanHome {
+	h := &loanHome{t: t, random: rand.New(rand.NewPCG(uint64(seed), 15)), seed: seed, now: in2026(time.March, 1).Add(12 * time.Hour), rate: 125,
+		opening: 30_000_00, marked: map[time.Time]time.Time{}, last: "at the start"}
+	h.day, h.apr = 1+h.random.IntN(31), []int64{0, 6, 9}[h.random.IntN(3)]
+	h.first = dueIn(2026, time.March, h.day)
+	// $625.00 are €500.00. The lender may ask for less than the bill.
+	h.least, h.asks = money.New([]int64{625_00, 200_00}[h.random.IntN(2)], "USD"), money.New(625_00, "USD")
+	if h.random.IntN(2) == 0 {
+		h.asks = money.New(500_00, "EUR")
+	}
+	app, err := appstate.New(io.Discard, false)
+	h.must(err)
+	app.SetClock(func() time.Time { return h.now })
+	h.app = app
+	h.h, err = apphost.New(app, apphost.Options{})
+	h.must(err)
+	apr := float64(h.apr) // float: the rate as the account stores it
+	account := func(id, code string, amount int64) domain.Account {
+		return domain.Account{ID: id, Name: id, OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: code, OpeningBalance: money.New(amount, code)}
+	}
+	loan := account("loan", "USD", -h.opening)
+	loan.Class, loan.Type, loan.MinPayment, loan.DueDayOfMonth, loan.InterestRateAPR = domain.ClassLiability, domain.TypeLoan, h.least, h.day, &apr
+	from := map[string]string{"USD": "dollars", "EUR": "euros"}[h.asks.Currency]
+	_, err = h.h.Kernel.Do(t.Context(), kernel.Command{Name: "test.household", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		euro, err := money.NewRate(h.rate, 100)
+		if err == nil {
+			err = kernel.PutSettings(tx, store.Settings{BaseCurrency: "USD", FXRates: map[string]money.Rate{"EUR": euro}})
+		}
+		if err != nil {
+			return err
+		}
+		for _, a := range []domain.Account{account("dollars", "USD", 90_000_00), account("euros", "EUR", 90_000_00), loan} {
+			if err := kernel.Put(tx, kernel.Accounts, a); err != nil {
+				return err
+			}
+		}
+		return kernel.Put(tx, kernel.Recurring, domain.Recurring{ID: "bill", Label: "Loan payment", Amount: h.asks.Neg(), Cadence: domain.CadenceMonthly,
+			NextDue: h.first, AccountID: from, PaysAccountID: "loan", CreatedAt: h.now})
+	}})
+	h.must(err)
+	return h
+}
+
+func dueIn(year int, month time.Month, day int) time.Time {
+	return time.Date(year, month, min(day, time.Date(year, month+1, 0, 0, 0, 0, 0, time.UTC).Day()), 0, 0, 0, 0, time.UTC)
+}
+
+// dueDates are the due dates from the first one to a day.
+func (h *loanHome) dueDates(to time.Time) []time.Time {
+	var out []time.Time
+	for i := time.Month(0); ; i++ {
+		due := dueIn(2026, h.first.Month()+i, h.day)
+		if due.After(to) {
+			return out
+		}
+		out = append(out, due)
+	}
+}
+
+func (h *loanHome) must(err error) {
+	h.t.Helper()
+	if err != nil {
+		h.t.Fatalf("seed %d, step %d on %s, %s: %v", h.seed, h.made, h.now.Format(time.DateOnly), h.last, err)
+	}
+}
+
+// left is what is still due on each day up to another one, worked out from the list of payments: a payment is for
+// the due date that it names, else for the one that is late when it comes before the next one, and what is
+// left of it for the due date in whose days it falls. Those begin when the days of grace after the one before end.
+// A due date that is dealt with takes late money up to the payment that did it, and none without one.
+func (h *loanHome) left(to time.Time) map[time.Time]int64 {
+	dues := h.dueDates(to.AddDate(0, 2, 0))
+	given := map[time.Time]int64{}
+	list := slices.Clone(h.paid)
+	slices.SortStableFunc(list, func(a, b loanPaid) int { return a.day.Compare(b.day) })
+	for _, p := range list {
+		if !p.due.IsZero() {
+			given[p.due] += p.counts
+		}
+	}
+	for _, p := range list {
+		if !p.due.IsZero() || !p.day.After(dueIn(2026, h.first.Month()-1, h.day).AddDate(0, 0, repay.GraceDays)) {
+			continue // the second is for a bill before the first one
+		}
+		i := 0
+		for i+1 < len(dues) && p.day.After(dues[i].AddDate(0, 0, repay.GraceDays)) {
+			i++
+		}
+		rest := p.counts
+		dealt, isDealt := time.Time{}, false
+		if i > 0 {
+			dealt, isDealt = h.marked[dues[i-1]]
+			if !slices.ContainsFunc(h.paid, func(p loanPaid) bool { return p.day.Equal(dealt) && (p.due.IsZero() || p.due.Equal(dues[i-1])) }) {
+				dealt = time.Time{} // it was only marked
+			}
+		}
+		if i > 0 && p.day.Before(dues[i]) && (!isDealt || !p.day.After(dealt)) {
+			late := min(rest, max(0, h.asks.Amount-given[dues[i-1]]))
+			given[dues[i-1]] += late
+			rest -= late
+		}
+		given[dues[i]] += rest
+	}
+	out := map[time.Time]int64{}
+	for _, due := range dues {
+		if rest := h.asks.Amount - given[due]; rest > 0 && !due.After(to) {
+			if _, isDealt := h.marked[due]; !isDealt {
+				out[due] = rest
+			}
+		}
+	}
+	return out
+}
+
+// charged is the interest of each month with a payment, and what is owed after all of them.
+func (h *loanHome) charged() (interest map[string]int64, owed int64) {
+	list := slices.Clone(h.paid)
+	slices.SortStableFunc(list, func(a, b loanPaid) int { return cmp.Or(a.day.Compare(b.day), strings.Compare(a.id, b.id)) })
+	interest, owed = map[string]int64{}, h.opening
+	var before time.Time
+	for i, p := range list {
+		if month := p.day.Format("2006-01"); interest[month] == 0 {
+			months := int64(1)
+			if !before.IsZero() {
+				months = int64((p.day.Year()-before.Year())*12) + int64(p.day.Month()-before.Month())
+			}
+			// What was owed at the end of the day before; nothing of this day is off it yet.
+			if i == 0 || !list[i-1].day.Equal(p.day) {
+				interest[month] = (owed*h.apr*months + 600) / 1200
+				owed += interest[month]
+			}
+		}
+		owed -= p.arrives - h.taxes
+		before = p.day
+	}
+	maps.DeleteFunc(interest, func(_ string, amount int64) bool { return amount == 0 })
+	return interest, owed
+}
+
+func (h *loanHome) run(steps int) {
+	for h.made < steps && !h.t.Failed() {
+		h.now = h.now.AddDate(0, 0, 1+h.random.IntN(14))
+		before, paid, marked := h.dump(), slices.Clone(h.paid), maps.Clone(h.marked)
+		receipt := h.step()
+		h.made++
+		h.check()
+		after := h.dump()
+		if h.t.Failed() {
+			return
+		}
+		back, err := h.h.Kernel.Undo(h.t.Context(), receipt)
+		h.must(err)
+		if !bytes.Equal(before, h.dump()) {
+			h.t.Fatalf("seed %d: Undo of %s leaves other records", h.seed, h.last)
+		}
+		if h.random.IntN(6) == 0 { // some are undone for good
+			h.paid, h.marked = paid, marked
+			h.last += ", undone"
+			h.check()
+			continue
+		}
+		_, err = h.h.Kernel.Undo(h.t.Context(), back)
+		h.must(err)
+		if !bytes.Equal(after, h.dump()) {
+			h.t.Fatalf("seed %d: Redo of %s leaves other records", h.seed, h.last)
+		}
+	}
+}
+
+// dump is every record but the history, which keeps what was done.
+func (h *loanHome) dump() []byte {
+	h.t.Helper()
+	all, err := dumpStorage(h.t.Context(), h.app, false)
+	h.must(err)
+	return all.raw
+}
+
+// step pays or marks something, and writes it down.
+func (h *loanHome) step() kernel.Receipt {
+	h.t.Helper()
+	today := h.now.Truncate(24 * time.Hour)
+	open := slices.SortedFunc(maps.Keys(h.left(today.AddDate(0, 0, 40))), time.Time.Compare)
+	id := fmt.Sprintf("p%02d", h.made)
+	switch kind := h.random.IntN(10); {
+	case kind < 2 && len(open) > 0: // Pay in Bills, all that is left or a part of the next bill or the one after
+		due := open[h.random.IntN(min(2, len(open)))]
+		rest := h.left(due)[due]
+		h.last = fmt.Sprintf("Pay of %s", due.Format(time.DateOnly))
+		p := recurring.Payment{ID: "bill", Due: due}
+		done, err := h.h.Recurring.Pay(h.t.Context(), p)
+		h.must(err)
+		arrives := rest
+		if h.asks.Currency == "EUR" {
+			arrives = (rest*h.rate + 50) / 100
+		}
+		h.paid = append(h.paid, loanPaid{id: "bill", day: today, arrives: arrives, counts: rest, due: due})
+		h.marked[due] = today
+		return done.Receipt
+	case kind < 3 && len(open) > 0:
+		due := open[0]
+		h.last = fmt.Sprintf("MarkPaid of %s", due.Format(time.DateOnly))
+		receipt, err := h.h.Recurring.MarkPaid(h.t.Context(), "recurring:bill", due)
+		h.must(err)
+		h.marked[due] = today
+		return receipt
+	case kind < 6: // a transfer for the bill that the form offers
+		from := []string{"dollars", "euros"}[h.random.IntN(2)]
+		form, err := h.h.Accounts.TransferForm(h.t.Context(), from, "loan")
+		h.must(err)
+		if form.Bill != nil {
+			move := accounts.Transfer{ID: id, FromAccountID: from, ToAccountID: "loan", Day: today, Bill: &form.Bill.BillDue}
+			move.Amount = h.sum(from, form.Bill.Amount)
+			due := time.Time{}
+			seen, err := h.h.Accounts.PreviewTransfer(h.t.Context(), move)
+			h.must(err)
+			if form.Bill.LeftAfter(move.Amount, seen.Arrives).IsZero() {
+				due = form.Bill.Day
+			}
+			return h.transfer(move, due)
+		}
+	}
+	from := []string{"dollars", "euros"}[h.random.IntN(2)]
+	on := today
+	if h.random.IntN(4) == 0 { // entered later
+		on = today.AddDate(0, 0, -h.random.IntN(12))
+	}
+	return h.transfer(accounts.Transfer{ID: id, FromAccountID: from, ToAccountID: "loan", Day: on, Amount: h.sum(from, h.asks)}, time.Time{})
+}
+
+// sum is what is sent: all of an amount, a part of it, or more. Dollars come in steps of $1.25, a whole euro.
+func (h *loanHome) sum(from string, all money.Money) money.Money {
+	euros := all.Amount
+	if all.Currency == "USD" {
+		euros = (all.Amount*100 + h.rate - 1) / h.rate
+	}
+	euros = (euros + 99) / 100 * 100
+	switch h.random.IntN(4) {
+	case 0:
+		euros = max(100, euros/2/100*100)
+	case 1:
+		euros = max(100, h.random.Int64N(euros/100+1)*100)
+	case 2:
+		euros += h.random.Int64N(200) * 100
+	}
+	if from == "euros" {
+		return money.New(euros, "EUR")
+	}
+	return money.New(euros*h.rate/100, "USD")
+}
+
+func (h *loanHome) transfer(move accounts.Transfer, due time.Time) kernel.Receipt {
+	h.t.Helper()
+	arrives := move.Amount.Amount
+	if move.Amount.Currency == "EUR" {
+		arrives = arrives * h.rate / 100
+	}
+	counts := arrives
+	if h.asks.Currency == "EUR" {
+		counts = arrives * 100 / h.rate
+	}
+	h.last = fmt.Sprintf("transfer of %v dated %s", move.Amount, move.Day.Format(time.DateOnly))
+	if !due.IsZero() {
+		h.last += " for the bill of " + due.Format(time.DateOnly)
+	}
+	receipt, err := h.h.Accounts.Transfer(h.t.Context(), move)
+	h.must(err)
+	h.paid = append(h.paid, loanPaid{id: move.ID, day: move.Day, arrives: arrives, counts: counts})
+	if !due.IsZero() {
+		h.marked[due] = move.Day
+	}
+	return receipt.Receipt
+}
+
+// check holds the pages against the list.
+func (h *loanHome) check() {
+	h.t.Helper()
+	fail := func(format string, args ...any) {
+		h.t.Helper()
+		h.t.Errorf("seed %d, step %d on %s after %s: %s\npaid %s, marked %v, due on day %d", h.seed, h.made, h.now.Format(time.DateOnly), h.last, fmt.Sprintf(format, args...),
+			h.list(), slices.Collect(maps.Keys(h.marked)), h.day)
+	}
+	today := h.now.Truncate(24 * time.Hour)
+	to := today.AddDate(0, 0, 40)
+	want := map[string]int64{}
+	left, late := h.left(to), 0
+	for _, due := range slices.SortedFunc(maps.Keys(left), time.Time.Compare) {
+		if due.Before(today) {
+			if late++; late > 1 {
+				continue // a bill that is behind is listed once
+			}
+		}
+		want[due.Format(time.DateOnly)] = left[due]
+	}
+	ahead, err := kernel.Query(h.t.Context(), h.h.Kernel, func(r kernel.Reader) ([]dues.Due, error) {
+		book, err := dues.Read(r, h.now)
+		if err != nil {
+			return nil, err
+		}
+		return book.Ahead(to)
+	})
+	h.must(err)
+	got := map[string]int64{}
+	for _, due := range ahead {
+		if due.BillID != "" {
+			got[due.Day.Format(time.DateOnly)] = due.Amount.Abs().Amount
+			if due.Day.Before(today) && due.Missed != late-1 {
+				fail("%d more are missed, want %d", due.Missed, late-1)
+			}
+			if due.Amount.Currency != h.asks.Currency {
+				fail("a bill in %s", due.Amount.Currency)
+			}
+		}
+	}
+	if !maps.Equal(got, want) {
+		fail("Bills lists %v, want %v", got, want)
+	}
+
+	rows, err := kernel.Query(h.t.Context(), h.h.Kernel, func(r kernel.Reader) ([]domain.Transaction, error) { return kernel.List(r, kernel.Transactions) })
+	h.must(err)
+	interest, owed := h.charged()
+	booked := map[string]int64{}
+	for _, row := range rows {
+		if month, ok := strings.CutPrefix(row.ID, repay.InterestPrefix+"loan-"); ok {
+			booked[month] = -row.Amount.Amount
+		}
+	}
+	if !maps.Equal(booked, interest) {
+		fail("the interest is %v, want %v", booked, interest)
+	}
+	saved, err := kernel.Query(h.t.Context(), h.h.Kernel, func(r kernel.Reader) (domain.Recurring, error) { return kernel.Require(r, kernel.Recurring, "bill") })
+	h.must(err)
+	if saved.Amount != h.asks.Neg() {
+		fail("the bill was changed to %v", saved.Amount)
+	}
+	page, err := h.h.Loans.Page(h.t.Context(), loans.View{AccountID: "loan"})
+	h.must(err)
+	if page.Loan == nil || page.Loan.Owed == nil || page.Loan.Owed.Amount != owed {
+		fail("Loans says that %v is owed, want %d", page.Loan, owed)
+		return
+	}
+	detail, err := h.h.Debt.Detail(h.t.Context(), "loan", debt.View{})
+	h.must(err)
+	// Loans counts whole payments, and Debt what is left of the next one. They are the same when nothing is off it.
+	whole := page.Loan.Next != nil && want[page.Loan.Next.Day.Format(time.DateOnly)] == h.asks.Amount
+	if whole && page.Answer.Interest.Amount != detail.Interest && page.Loan.Next != nil && page.Loan.State == loans.Ends {
+		fail("%v of interest to go on Loans and %v on Debt", page.Answer.Interest.Amount, detail.Interest)
+	}
+}
+
+func (h *loanHome) list() string {
+	var out []string
+	for _, p := range h.paid {
+		text := fmt.Sprintf("%s %d", p.day.Format("01-02"), p.counts)
+		if !p.due.IsZero() {
+			text += " for " + p.due.Format("01-02")
+		}
+		out = append(out, text)
+	}
+	return strings.Join(out, ", ")
+}
+
+// TestRandomRegularPaymentsAreChargedOnce pays a mortgage once for every due date, on any day on which it counts for
+// that one: weeks ahead, late, twice in a month or not at all in one. Every payment contains taxes and insurance
+// once, every month is charged once, and no due date but the coming ones is left open.
+func TestRandomRegularPaymentsAreChargedOnce(t *testing.T) {
+	first, count := loanSeeds(24)
+	for seed := first; seed < first+count && !t.Failed(); seed++ {
+		h := newLoanHome(t, seed)
+		h.least, h.asks, h.taxes = usd(1_500_00), usd(1_500_00), 200_00
+		h.must(h.change(func(tx *kernel.Tx) error {
+			loan, err := kernel.Require(tx, kernel.Accounts, "loan")
+			if err != nil {
+				return err
+			}
+			part := usd(h.taxes)
+			loan.MinPayment, loan.PaymentIncludes, loan.BalanceAsOf = h.least, &part, in2026(time.March, 1)
+			if err := kernel.Put(tx, kernel.Accounts, loan); err != nil {
+				return err
+			}
+			bill, err := kernel.Require(tx, kernel.Recurring, "bill")
+			bill.Amount, bill.AccountID = h.asks.Neg(), "dollars"
+			if err != nil {
+				return err
+			}
+			return kernel.Put(tx, kernel.Recurring, bill)
+		}))
+		var on []time.Time
+		for i := range 8 {
+			due := dueIn(2026, h.first.Month()+time.Month(i), h.day)
+			from := dueIn(2026, h.first.Month()+time.Month(i)-1, h.day).AddDate(0, 0, repay.GraceDays+1)
+			if i > 0 && on[i-1].After(from) {
+				from = on[i-1]
+			} else if start := in2026(time.March, 2); i == 0 && from.Before(start) {
+				from = start // what is owed was confirmed the day before
+			}
+			to := due.AddDate(0, 0, 20)
+			day := from.AddDate(0, 0, h.random.IntN(int(to.Sub(from).Hours()/24)+1))
+			on, h.now = append(on, day), day.Add(12*time.Hour)
+			h.transfer(accounts.Transfer{ID: fmt.Sprint("p", i), FromAccountID: "dollars", ToAccountID: "loan", Day: day, Amount: h.asks}, time.Time{})
+			h.made++
+			if left := slices.SortedFunc(maps.Keys(h.left(due)), time.Time.Compare); len(left) > 0 {
+				t.Fatalf("seed %d: the test's own list leaves %v open", seed, left)
+			}
+		}
+		rows, err := kernel.Query(t.Context(), h.h.Kernel, func(r kernel.Reader) ([]domain.Transaction, error) { return kernel.List(r, kernel.Transactions) })
+		h.must(err)
+		taxes, owed, booked := 0, h.opening, map[string]int64{}
+		for _, row := range rows {
+			if row.AccountID == "loan" {
+				owed -= row.Amount.Amount
+			}
+			if strings.HasPrefix(row.ID, repay.IncludedPrefix) {
+				taxes++
+			}
+			if month, ok := strings.CutPrefix(row.ID, repay.InterestPrefix+"loan-"); ok {
+				booked[month] = -row.Amount.Amount
+			}
+		}
+		interest, wanted := h.charged()
+		if taxes != len(on) || owed != wanted || !maps.Equal(booked, interest) {
+			t.Errorf("seed %d: %d entries for taxes and insurance, interest %v and %d owed, want %d, %v and %d, with payments of day %d on %v", seed, taxes, booked, owed, len(on), interest, wanted, h.day, on)
+		}
+	}
+}
+
+func (h *loanHome) change(plan func(tx *kernel.Tx) error) error {
+	_, err := h.h.Kernel.Do(h.t.Context(), kernel.Command{Name: "test.change", Needs: kernel.EditRecords, Plan: plan})
+	return err
+}
