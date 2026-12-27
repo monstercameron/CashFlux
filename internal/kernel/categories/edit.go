@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/catname"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/caticon"
 	"github.com/monstercameron/CashFlux/internal/schedulec"
 )
@@ -225,7 +226,7 @@ func (b *books) countedBy(ids []string) (string, error) {
 // reliesOn returns the name of the first bill or goal that spends from one of the categories, and whether
 // the budgets or the tax estimate take one of them for income.
 func (b *books) reliesOn(ids []string) (spends string, source bool, err error) {
-	bills, err := kernel.List(b.r, kernel.Recurring)
+	bills, err := kernelread.Recurring(b.r)
 	if err != nil {
 		return "", false, err
 	}
