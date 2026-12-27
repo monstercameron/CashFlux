@@ -157,9 +157,9 @@ func For(leg domain.Transaction, txns []domain.Transaction, accounts []domain.Ac
 	}
 
 	var candidates []domain.Transaction
-	for _, c := range txns {
-		if physicallyPairable(leg, c, accounts) {
-			candidates = append(candidates, c)
+	for i := range txns {
+		if physicallyPairable(&leg, &txns[i], accounts) {
+			candidates = append(candidates, txns[i])
 		}
 	}
 	if len(candidates) == 0 {
@@ -235,7 +235,7 @@ func For(leg domain.Transaction, txns []domain.Transaction, accounts []domain.Ac
 // physicallyPairable reports whether c could be the far side of leg at all,
 // before any descriptor evidence is weighed. Honors each account's booking sign
 // convention so a positive-owed liability payment pairs two negative rows.
-func physicallyPairable(leg, c domain.Transaction, accounts []domain.Account) bool {
+func physicallyPairable(leg, c *domain.Transaction, accounts []domain.Account) bool {
 	if c.ID == leg.ID || c.AccountID == leg.AccountID {
 		return false
 	}
@@ -252,22 +252,25 @@ func physicallyPairable(leg, c domain.Transaction, accounts []domain.Account) bo
 	if err1 != nil || err2 != nil || legMag != cMag {
 		return false
 	}
-	if isIncoming(leg, accounts) == isIncoming(c, accounts) {
+	if !withinWindow(c.Date, leg.Date, Window) || isIncoming(leg, accounts) == isIncoming(c, accounts) {
 		return false
 	}
 	// A row already linked to somebody else is spoken for.
 	if c.IsTransfer() && c.TransferAccountID != leg.AccountID {
 		return false
 	}
-	if c.TransferGroupID != "" && c.TransferGroupID != leg.TransferGroupID {
-		return false
-	}
-	return withinWindow(c.Date, leg.Date, Window)
+	return c.TransferGroupID == "" || c.TransferGroupID == leg.TransferGroupID
 }
 
-func isIncoming(t domain.Transaction, accounts []domain.Account) bool {
-	acc, ok := domain.AccountByID(accounts, t.AccountID)
-	if ok && acc.IsLiability() && (acc.LiabilitySign == domain.LiabilityPositiveOwed || (acc.LiabilitySign == "" && acc.OpeningBalance.Amount > 0)) {
+func isIncoming(t *domain.Transaction, accounts []domain.Account) bool {
+	at := 0
+	for at < len(accounts) && accounts[at].ID != t.AccountID {
+		at++
+	}
+	if at == len(accounts) {
+		return t.Amount.Amount > 0
+	}
+	if acc := &accounts[at]; acc.Class == domain.ClassLiability && (acc.LiabilitySign == domain.LiabilityPositiveOwed || (acc.LiabilitySign == "" && acc.OpeningBalance.Amount > 0)) {
 		return t.Amount.Amount < 0
 	}
 	return t.Amount.Amount > 0

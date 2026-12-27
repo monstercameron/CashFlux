@@ -51,7 +51,7 @@ func (s Sides) Pairs() []Pair {
 		from, _ := s.lookup(id)
 		to, _ := s.lookup(other)
 		pair := Pair{From: from, To: to}
-		if isIncoming(pair.From, s.accounts) {
+		if isIncoming(&pair.From, s.accounts) {
 			pair.From, pair.To = pair.To, pair.From
 		}
 		out = append(out, pair)

@@ -102,7 +102,7 @@ func NewSides(all []domain.Transaction, rates currency.Rates, accounts ...domain
 		s.byID[t.ID] = i
 		if t.TransferGroupID != "" {
 			s.grouped[groupedSide{t.TransferGroupID, t.AccountID, t.TransferAccountID}] = t.ID
-		} else if side, ok := s.side(*t); ok {
+		} else if side, ok := s.side(t); ok {
 			s.alike[side] = append(s.alike[side], t.ID)
 		}
 	}
@@ -121,8 +121,18 @@ func (s Sides) lookup(id string) (domain.Transaction, bool) {
 	return domain.Transaction{}, false
 }
 
+// knows reports whether there is a row with this id to look up.
+func (s Sides) knows(id string) bool {
+	_, given := s.extra[id]
+	_, found := s.byID[id]
+	return given || found
+}
+
 // Of returns the row that books the same transfer as the given one in the other account.
 func (s Sides) Of(id string) (domain.Transaction, bool) {
+	if !s.knows(id) {
+		return domain.Transaction{}, false // as nearly every transaction, which is no transfer
+	}
 	other, ok := s.find(id, map[string]bool{id: true}, nil)
 	if !ok {
 		return domain.Transaction{}, false
@@ -142,7 +152,7 @@ func (s Sides) find(id string, seen, asked map[string]bool) (string, bool) {
 		other, ok := s.grouped[groupedSide{t.TransferGroupID, t.TransferAccountID, t.AccountID}]
 		return other, ok && !seen[other]
 	}
-	side, ok := s.side(t)
+	side, ok := s.side(&t)
 	if !ok {
 		return "", false
 	}
@@ -162,7 +172,7 @@ func (s Sides) find(id string, seen, asked map[string]bool) (string, bool) {
 	return first, first != ""
 }
 
-func (s Sides) side(t domain.Transaction) (alikeSide, bool) {
+func (s Sides) side(t *domain.Transaction) (alikeSide, bool) {
 	amount, err := t.Amount.AbsChecked()
 	if err != nil || t.TransferAccountID == "" {
 		return alikeSide{}, false
