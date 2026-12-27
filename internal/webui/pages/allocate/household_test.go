@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/allocation"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernelread/fixstep"
 	"github.com/monstercameron/CashFlux/internal/settings"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
@@ -107,5 +108,30 @@ func TestThePictureNamesWhatStays(t *testing.T) {
 		if !strings.Contains(all, end) {
 			t.Errorf("%q is not among\n%s", end, all)
 		}
+	}
+}
+
+func TestStayOnlyHidesShareButton(t *testing.T) {
+	app := webuitest.New(t)
+	if _, err := app.Do(t.Context(), kernel.Command{Name: "test.settings", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		if err := kernel.PutSettings(tx, settings.Settings{BaseCurrency: "USD"}); err != nil {
+			return err
+		}
+		return kernel.SetValue(tx, kernel.Values, fixstep.AnswerKey(fixstep.Deductibles), string(fixstep.No))
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts, domain.Account{
+		ID: "checking", Name: "Checking", Type: domain.TypeChecking, Class: domain.ClassAsset,
+		Currency: "USD", OpeningBalance: usd(2_300_00), OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, BalanceAsOf: kerneltest.Now,
+	})
+	api := allocation.New(app.Kernel)
+	s := open(t, app, api, "/allocate?amount=500.00")
+	s.WaitFor("nothing to move notice", has(s, "Nothing to move. Keep it for your insurance deductible."))
+	if has(s, "Share out $500")() {
+		t.Errorf("Share out button should not appear when everything stays: %s", s.Text())
+	}
+	if href, _ := s.Find("link", "Add a savings goal").Attr("href"); href != "/goals?open=new" {
+		t.Errorf("Add a savings goal href = %q, want /goals?open=new", href)
 	}
 }

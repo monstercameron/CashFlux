@@ -76,10 +76,20 @@ func (d *draft) refusal() error {
 		problems.Add("fixed", ProblemFixed)
 	case p.Amount.Amount > p.Source.Free.Amount:
 		problems.Add("amount", ProblemFree, p.Source.Name, p.Source.Free)
-	case !slices.ContainsFunc(d.gets, func(amount int64) bool { return amount > 0 }):
+	case !d.movesSomething():
 		problems.Add("amount", ProblemNothing)
 	}
 	return problems.Err()
+}
+
+// movesSomething reports whether at least one place gets money that actually moves or is set aside.
+func (d *draft) movesSomething() bool {
+	for i, c := range d.places {
+		if d.gets[i] > 0 && c.Does != Stay {
+			return true
+		}
+	}
+	return false
 }
 
 func (b *book) draft(now time.Time, ask Ask) (*draft, error) {

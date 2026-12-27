@@ -76,12 +76,10 @@ func carryOut(tx *kernel.Tx, b *book, d *draft, id string) error {
 	if err != nil {
 		return err
 	}
-	changed := false
 	for i, c := range d.places {
 		if d.gets[i] <= 0 || c.Does == Stay {
 			continue
 		}
-		changed = true
 		amount := money.New(d.gets[i], from.Currency)
 		if c.Does == SetAside {
 			err = setAside(tx, b, c.RecordID, from, amount, id)
@@ -91,9 +89,6 @@ func carryOut(tx *kernel.Tx, b *book, d *draft, id string) error {
 		if err != nil {
 			return err
 		}
-	}
-	if !changed {
-		return nil
 	}
 	return kernel.SetValue(tx, kernel.Values, sharedKey+id, tx.Today().Format("2006-01-02"))
 }

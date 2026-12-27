@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernelread/fixstep"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -172,12 +173,23 @@ func TestAChangedPlanIsNotCarriedOut(t *testing.T) {
 func TestWhatStaysChangesNothing(t *testing.T) {
 	h := household(t, []domain.Account{holds("checking", domain.TypeChecking, usd(50000), earns(1))})
 	p := h.plan(t, Ask{Amount: some(100)})
-	if !p.CanShare || p.Opening.Case != CaseOne || p.Opening.First.Does != Stay {
-		t.Errorf("got %+v", p.Opening)
+	if p.CanShare || p.Opening.Case != CaseOne || p.Opening.First.Does != Stay {
+		t.Errorf("stay-only plan: CanShare=%v opening=%+v, want CanShare=false", p.CanShare, p.Opening)
 	}
-	if receipt := h.share(t, "s", Ask{Amount: some(100)}); receipt.Changed() {
-		t.Errorf("it changed %+v", receipt)
+	_, err := h.Share(t.Context(), Share{ID: "s", Ask: Ask{Amount: some(100)}, Stamp: p.Stamp})
+	refused(t, err, "amount", ProblemNothing)
+
+	// Exact R7-S8-3 household: one checking account with $2,300, Deductibles answered "No", Ask $500.
+	h2 := household(t, []domain.Account{holds("checking", domain.TypeChecking, usd(230000))})
+	do(t, h2.Fixture, func(tx *kernel.Tx) error {
+		return kernel.SetValue(tx, kernel.Values, fixstep.AnswerKey(fixstep.Deductibles), string(fixstep.No))
+	})
+	p2 := h2.plan(t, Ask{Amount: some(50000)})
+	if p2.CanShare || p2.Opening.Case != CaseOne || p2.Opening.First.Does != Stay {
+		t.Errorf("deductibles stay-only: CanShare=%v opening=%+v, want CanShare=false", p2.CanShare, p2.Opening)
 	}
+	_, err = h2.Share(t.Context(), Share{ID: "s2", Ask: Ask{Amount: some(50000)}, Stamp: p2.Stamp})
+	refused(t, err, "amount", ProblemNothing)
 }
 
 func TestATransferThatIsMadeLeavesTheList(t *testing.T) {
