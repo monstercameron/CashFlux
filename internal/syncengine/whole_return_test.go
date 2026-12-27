@@ -550,3 +550,45 @@ func TestWorkThatTheLaptopHasFromLongAgoIsNotNamedAsLost(t *testing.T) {
 		t.Errorf("named as lost: %v", dropped)
 	}
 }
+
+// Both people deleted the same payment, the other one more than a year ago. The phone hears of that only
+// now, while its own removal still waits. The payment is gone as both wanted, so nothing is lost.
+func TestWhatBothRemovedIsNotNamedAsLostAfterAYear(t *testing.T) {
+	phone, laptop := paperPair(t)
+	one := []domain.Transaction{paperPayment("one", "checking", 100)}
+	phone.ds.Transactions, laptop.ds.Transactions = one, one
+	remove := func(ds *store.Dataset) { ds.Transactions = nil }
+	laptop.do("long-ago", "transactions.remove", paperDay, "", remove)
+	waiting := phone.do("now", "transactions.remove", paperDay.AddDate(1, 6, 0), "", remove)
+
+	got, dropped := phone.combine(laptop, waiting, paperDay.AddDate(1, 6, 0))
+	if len(got.Transactions) != 0 || len(dropped) != 0 {
+		t.Errorf("payments %v, named as lost %v, want neither", amountsOf(got), dropped)
+	}
+}
+
+// The laptop gave two payments a tag, undid that and gave it again. The phone gave the same tag later and
+// wrote a note. The tags stay, so the first try of the laptop and its undo are no loss.
+func TestWhatWasUndoneAndDoneAgainIsNotNamedAsLost(t *testing.T) {
+	phone, laptop := paperPair(t)
+	two := []domain.Transaction{paperPayment("one", "checking", 100), paperPayment("two", "checking", 200)}
+	phone.ds.Transactions, laptop.ds.Transactions = two, slices.Clone(two)
+	tags := func(names ...string) func(ds *store.Dataset) {
+		return func(ds *store.Dataset) { ds.Transactions[0].Tags, ds.Transactions[1].Tags = names, names }
+	}
+	laptop.do("first", "transactions.change", paperDay, "", tags("trip"))
+	laptop.do("undo", "transactions.change.undo", paperDay.Add(time.Hour), "first", tags())
+	laptop.do("again", "transactions.change", paperDay.Add(2*time.Hour), "", tags("trip"))
+	waiting := phone.do("same", "transactions.change", paperDay.Add(3*time.Hour), "", tags("trip"))
+	waiting = append(waiting, phone.do("note", "transactions.edit", paperDay.Add(4*time.Hour), "", func(ds *store.Dataset) { ds.Transactions[0].Note = "mine" })...)
+
+	got, dropped := phone.combine(laptop, waiting, paperDay)
+	for _, x := range got.Transactions {
+		if !slices.Equal(x.Tags, []string{"trip"}) {
+			t.Errorf("payment %s has the tags %v", x.ID, x.Tags)
+		}
+	}
+	if slices.Contains(activityOf(got), "undo") || len(dropped) != 0 {
+		t.Errorf("Activity %v, named as lost %v, want no undo and nothing lost", activityOf(got), dropped)
+	}
+}

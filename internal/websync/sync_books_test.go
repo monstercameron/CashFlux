@@ -711,6 +711,16 @@ func (b *books) lost(was, now store.Dataset, clock time.Time) (must, may []audit
 			put[id], put[of] = true, true
 		}
 	}
+	// Neither does a command with its undo when the device had done the same once more, and that stays.
+	for id, of := range undoes {
+		e := before[of]
+		if slices.ContainsFunc(now.AuditEntries, func(n auditlog.Entry) bool {
+			_, old := before[n.ID]
+			return old && !undoneWas[n.ID] && !undoneNow[n.ID] && randomSameWork(e, n)
+		}) && slices.ContainsFunc(may, func(x auditlog.Entry) bool { return x.ID == of }) {
+			put[id], put[of] = true, true
+		}
+	}
 	return slices.DeleteFunc(must, func(e auditlog.Entry) bool { return put[e.ID] }), may
 }
 

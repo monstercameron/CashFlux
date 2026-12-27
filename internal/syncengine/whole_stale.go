@@ -258,6 +258,27 @@ func withoutPutBack(dropped []auditlog.Entry) []auditlog.Entry {
 	return slices.DeleteFunc(dropped, func(e auditlog.Entry) bool { return left[e.ID] })
 }
 
+// undoneAndDoneAgain gives the losing commands that were undone, each with its undo, when the same device
+// did the same once more and that stays. Nothing of value is missing, so a person is told of neither.
+func undoneAndDoneAgain(entries []auditlog.Entry, choice map[RecordKey]MergePreference, losing MergePreference, trans map[string]map[RecordKey][2]string, stays commandIndex) map[string]bool {
+	lost := make(map[string]auditlog.Entry)
+	for _, e := range entries {
+		if choice[RecordKey{Table: auditLogTable, ID: e.ID}] == losing {
+			lost[e.ID] = e
+		}
+	}
+	out := map[string]bool{}
+	for _, undo := range lost {
+		if len(undo.Undoes) != 1 {
+			continue
+		}
+		if e, ok := lost[undo.Undoes[0]]; ok && len(e.Undoes) == 0 && stays.hasMatch(e, trans[e.ID]) {
+			out[e.ID], out[undo.ID] = true, true
+		}
+	}
+	return out
+}
+
 // undoneEntryMap returns the set of entry IDs targeted by any undo in entries, and maps each
 // single-target undone ID to the index of its live undo entry.
 func undoneEntryMap(entries []auditlog.Entry) (undone map[string]bool, undoOf map[string]int) {

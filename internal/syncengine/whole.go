@@ -166,10 +166,10 @@ func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.Record
 		blocked:       blocked,
 	}
 	applyDescriptivePlan(&plan, localSide, serverSide, localInfo, serverInfo, stale, prefer)
-	var oldLocal, oldServer []auditlog.Entry
-	if len(localPending) == 0 {
+	oldServer := oldButThere(serverDS.AuditEntries, serverEntries, localDS.AuditEntries)
+	var oldLocal []auditlog.Entry
+	if len(localPending) == 0 { // with a list of what waits, an old command that only this device has was taken away elsewhere
 		oldLocal = oldButThere(localDS.AuditEntries, localEntries, serverDS.AuditEntries)
-		oldServer = oldButThere(serverDS.AuditEntries, serverEntries, localDS.AuditEntries)
 	}
 	summarizeWholePlan(&plan, localInfo, serverInfo, stale, oldLocal, oldServer, identicalPairs, localTrans, serverTrans, staleTrans)
 	return plan
@@ -473,10 +473,11 @@ func summarizeWholePlan(
 	)
 
 	var dropped []auditlog.Entry
-	classify := func(entries []auditlog.Entry, losing MergePreference, ownTrans map[string]map[RecordKey][2]string, otherWinIdx commandIndex) {
+	classify := func(entries []auditlog.Entry, losing MergePreference, ownTrans map[string]map[RecordKey][2]string, ownWinIdx, otherWinIdx commandIndex) {
+		again := undoneAndDoneAgain(entries, plan.choice, losing, ownTrans, ownWinIdx)
 		for _, e := range entries {
 			if plan.choice[RecordKey{Table: auditLogTable, ID: e.ID}] == losing {
-				if otherWinIdx.hasMatch(e, ownTrans[e.ID]) {
+				if again[e.ID] || otherWinIdx.hasMatch(e, ownTrans[e.ID]) {
 					continue
 				}
 				dropped = append(dropped, e)
@@ -485,10 +486,10 @@ func summarizeWholePlan(
 			}
 		}
 	}
-	classify(localInfo.coupled, PreferServer, localTrans, serverWinIdx)
-	classify(localInfo.descriptive, PreferServer, nil, commandIndex{})
-	classify(serverInfo.coupled, PreferLocal, serverTrans, localWinIdx)
-	classify(serverInfo.descriptive, PreferLocal, nil, commandIndex{})
+	classify(localInfo.coupled, PreferServer, localTrans, localWinIdx, serverWinIdx)
+	classify(localInfo.descriptive, PreferServer, nil, commandIndex{}, commandIndex{})
+	classify(serverInfo.coupled, PreferLocal, serverTrans, serverWinIdx, localWinIdx)
+	classify(serverInfo.descriptive, PreferLocal, nil, commandIndex{}, commandIndex{})
 	// Stale entries on local (already dropped on the server by another device's choice) are lost
 	// unless keepWhole explicitly brings them back with PreferLocal or an identical live server
 	// command keeps their work in the merged dataset.
