@@ -423,9 +423,9 @@ func reapplyWinningStaleLists(
 	choice map[RecordKey]MergePreference,
 	adjServer *store.Dataset,
 	adjustedLists *map[RecordKey]bool,
-) {
+) (broughtBack []map[RecordKey][2]string) {
 	if len(stale) == 0 {
-		return
+		return nil
 	}
 	var winning []auditlog.Entry
 	for _, e := range stale {
@@ -434,11 +434,13 @@ func reapplyWinningStaleLists(
 		}
 	}
 	if len(winning) == 0 {
-		return
+		return nil
 	}
 	clonedLists := false
 	for _, e := range winning {
+		inverse := map[RecordKey][2]string{}
 		for rk, delta := range staleTrans[e.ID] {
+			inverse[rk] = [2]string{delta[1], delta[0]}
 			spec, okSpec := findSavedListSpec(rk.Table, rk.ID)
 			if !okSpec {
 				continue
@@ -458,7 +460,9 @@ func reapplyWinningStaleLists(
 			}
 			(*adjustedLists)[rk] = true
 		}
+		broughtBack = append(broughtBack, inverse)
 	}
+	return broughtBack
 }
 
 func liveWinningIndexes(

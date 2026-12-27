@@ -206,7 +206,8 @@ func keepLists(merged *store.Dataset, pending []store.RecordChange, local, serve
 // takeBackFromBefore takes the losing commands of the server out of the lists that the waiting changes
 // start from. A waiting change that was sent again after a sync starts from the list of the server,
 // which has those commands. Without this, what was taken back would look like something the server
-// removed, and the same mark of this device would go with it.
+// removed, and the same mark of this device would go with it. What a stale command that comes back did
+// is in takenBack the other way round, and so goes in here.
 func takeBackFromBefore(before map[RecordKey]string, takenBack []map[RecordKey][2]string) {
 	for _, byKey := range takenBack {
 		for rk, delta := range byKey {

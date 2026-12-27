@@ -126,6 +126,24 @@ func paperPair(t *testing.T) (phone, laptop *paperDevice) {
 	return &paperDevice{t, base}, &paperDevice{t, base}
 }
 
+// Another choice dropped the phone's payment of the rent. The phone undid that payment, which waits, and
+// the laptop paid the rent anew. When the phone's work wins, its payment comes back only to be undone:
+// neither the payment nor its paid mark is there.
+func TestAPaymentThatComesBackUndoneLeavesNoPaidMark(t *testing.T) {
+	phone, laptop := paperPair(t)
+	phone.do("dropped", "recurring.pay", paperDay, "", payRent(1200))
+	waiting := phone.do("undo", "recurring.pay.undo", paperDay.Add(2*time.Hour), "dropped", takeRentBack)
+	laptop.do("anew", "recurring.pay", paperDay.Add(time.Hour), "", payRent(1300))
+
+	got, dropped := phone.combine(laptop, waiting, paperDay, RecordKey{Table: transactionTable, ID: "rent-june"})
+	if len(got.Transactions) != 0 || strings.Contains(got.KV[bills.PaidKey], rentMark) {
+		t.Errorf("payments %v with the marks %s, want neither", amountsOf(got), got.KV[bills.PaidKey])
+	}
+	if want := []string{"anew"}; !slices.Equal(dropped, want) {
+		t.Errorf("named as lost: %v, want %v", dropped, want)
+	}
+}
+
 // An account that the laptop removed stays, because the phone still used it. An older payment on it,
 // which another choice had dropped, comes back with the account. Its command comes back too.
 func TestAPaymentThatComesBackWithItsAccountIsNotNamedAsLost(t *testing.T) {

@@ -62,7 +62,7 @@ type wholePlan struct {
 	adjLocal      store.Dataset              // localDS with losing commands' saved-list changes rolled back
 	adjServer     store.Dataset              // serverDS with losing commands' saved-list changes rolled back
 	adjustedLists map[RecordKey]bool         // saved lists touched by at least one losing command
-	takenBack     []map[RecordKey][2]string  // what losing commands of the server did to saved lists, newest first
+	takenBack     []map[RecordKey][2]string  // steps that the lists before the waiting changes go back by, in order
 	kept          int                        // diverged commands kept by this plan
 	dropped       []auditlog.Entry           // diverged commands dropped by this plan, newest first
 	blocked       bool                       // true when colliding commands on both sides cannot be taken back cleanly
@@ -145,7 +145,11 @@ func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.Record
 	keepRepairsWithRecords(choice, localInfo.repairs, serverInfo.repairs, staleRepairs)
 
 	adjLocal, adjServer, adjustedLists, takenBack := rollbackLosingCommandLists(localDS, serverDS, localInfo.coupled, serverInfo.coupled, choice, localTrans, serverTrans)
-	reapplyWinningStaleLists(stale, staleTrans, choice, &adjServer, &adjustedLists)
+	takenBack = append(takenBack, reapplyWinningStaleLists(stale, staleTrans, choice, &adjServer, &adjustedLists)...)
+	if len(localPending) == 0 {
+		takeOffRemoved(&adjLocal, adjServer, serverInfo.coupled, serverTrans, choice, PreferServer, &adjustedLists)
+		takeOffRemoved(&adjServer, adjLocal, localInfo.coupled, localTrans, choice, PreferLocal, &adjustedLists)
+	}
 	plan := wholePlan{
 		choice:        choice,
 		budgetPatch:   map[string]map[string]bool{},
