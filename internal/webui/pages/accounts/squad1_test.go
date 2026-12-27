@@ -203,3 +203,34 @@ func TestAccountDrawerDoesNotRepeatAlertButtons(t *testing.T) {
 		}
 	})
 }
+
+func TestAccountDrawerShowsUrgentAlertBeforeActionBar(t *testing.T) {
+	t.Run("overdrawn checking", func(t *testing.T) {
+		over := checking()
+		over.OpeningBalance = usd(-1_820_00)
+		app, api := household(t, over, savings())
+		s := open(t, app, api, "/accounts?open=checking")
+		s.WaitFor("overdrawn alert and update button", has(s, "Move at least $1,820 into Everyday Checking to cover it.", "Update balance"))
+		drawer := s.QueryAll(`[role="dialog"]`)[0].Text()
+		alertPos := strings.Index(drawer, "Move at least $1,820")
+		barPos := strings.Index(drawer, "Update balance")
+		if alertPos < 0 || barPos < 0 || alertPos > barPos {
+			t.Fatalf("urgent alert (pos %d) should appear before Update balance (pos %d):\n%s", alertPos, barPos, drawer)
+		}
+	})
+
+	t.Run("over-limit card", func(t *testing.T) {
+		over := sapphire()
+		over.OpeningBalance = usd(-12_000_00)
+		over.CreditLimit = usd(10_000_00)
+		app, api := household(t, checking(), over)
+		s := open(t, app, api, "/accounts?open=sapphire")
+		s.WaitFor("over-limit alert and update button", has(s, "over its limit of $10,000", "Update balance"))
+		drawer := s.QueryAll(`[role="dialog"]`)[0].Text()
+		alertPos := strings.Index(drawer, "over its limit of $10,000")
+		barPos := strings.Index(drawer, "Update balance")
+		if alertPos < 0 || barPos < 0 || alertPos > barPos {
+			t.Fatalf("over-limit alert (pos %d) should appear before Update balance (pos %d):\n%s", alertPos, barPos, drawer)
+		}
+	})
+}

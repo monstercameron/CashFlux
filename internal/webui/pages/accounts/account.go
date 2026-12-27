@@ -65,8 +65,8 @@ func (p *page) account(ctx context.Context) h.Node {
 			func(ctx context.Context) h.Node {
 				return h.P(ds.Prose, h.Text(func(t *rx.Track) string { return written(ctx, p.standingOf(ctx, now(t))) }))
 			},
-			func(ctx context.Context) h.Node { return p.accountBar(ctx, can, now) },
 			func(ctx context.Context) h.Node { return p.accountAlerts(ctx, can, now) },
+			func(ctx context.Context) h.Node { return p.accountBar(ctx, can, now) },
 			section("soon", func(t *rx.Track) bool { return len(now(t).Soon) > 0 }, func(ctx context.Context) h.Node { return p.soon(ctx, now) }),
 			section("course", func(*rx.Track) bool { return true }, func(ctx context.Context) h.Node { return p.course(ctx, now) }),
 			section("aside", func(t *rx.Track) bool { return len(now(t).Aside) > 0 }, func(ctx context.Context) h.Node { return p.aside(ctx, now) }),
@@ -115,7 +115,11 @@ func (p *page) accountBar(ctx context.Context, can buttons, now rx.Getter[accoun
 		})
 	}
 	if can.edit && can.checks {
-		add(p.inPlace(panel{verb: confirmVerb, id: can.id}, widgets.Action{ID: "update", Label: kit.Msg("web.accounts.update")}), kit.Primary)
+		variant := kit.Primary
+		if can.alertTransfer || can.alertPay {
+			variant = kit.Outline
+		}
+		add(p.inPlace(panel{verb: confirmVerb, id: can.id}, widgets.Action{ID: "update", Label: kit.Msg("web.accounts.update")}), variant)
 	}
 	for _, action := range p.accountActions(can) {
 		add(action, kit.Outline)
