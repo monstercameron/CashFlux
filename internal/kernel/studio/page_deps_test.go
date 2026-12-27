@@ -114,9 +114,16 @@ func TestPageWithShownCacheDepsAllTileKinds(t *testing.T) {
 	if len(readyItems) == 0 {
 		t.Fatal("expected ready tiles")
 	}
+	var ready int
 	for _, call := range readyCalls {
 		if len(call.Missing) > 0 {
 			t.Fatalf("ready cache call %s missing deps: %+v", call.Name, call)
 		}
+		if call.Name == "studio.ready" && !call.Hit {
+			ready++
+		}
+	}
+	if ready != 1 {
+		t.Fatalf("expected studio.ready to be worked out once, got %+v", readyCalls)
 	}
 }
