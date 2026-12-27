@@ -4,6 +4,14 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: seven more proofs, and what goes into a formula
+
+The faults were again in what goes into a formula, not in the formula: entries added up too early, a balance that already
+had the later payments in it, a goal that did not know about another one. Adding up old records to save space is only
+safe when nothing can still ask about them one by one.
+
+Still without a proof: reading dates from bank files, typed dates in To-do, and finding repeating payments.
+
 ## 2026-12-27: daily money, second pass
 
 The worst new fault came from paying less than was asked: $50 of a $200 loan payment counted as the whole, and $150

@@ -7,6 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- Proofs for a year of returns, the card score, the change of net worth, what goals pay on a debt, round-ups, who owes whom and the repair of old debts.
 - Proofs for the figures of Home, Transactions, moving bills, Planning, Investments, Accounts, Goals, Bills, Health and Allocate, each tied to the real functions by recorded numbers.
 - Random tests for loans with changing rates, budgets through months of changes, money back, time zones, and answers that must not share data.
 - Models of saving in several windows (a failed read is tried again quietly) and of undoing a transfer between currencies.
@@ -102,6 +103,10 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Allocate suggests an amount that raises no other warning, and no longer says that bills need money that stays in your savings.
+- Two goals that pay the same debt no longer plan for it twice.
+- A card that was overpaid no longer counts as debt in the credit figures, and a payment dated ahead no longer looks like a missed one.
+- A goal with more than 50 entries no longer asks again for money that is already set aside, and keeps entries in other currencies.
 - Move money says when a second account is missing.
 - "1 late bill" on Home always leads to the payment that is late.
 - A split payment marked as money back no longer lowers spending under Salary. Taking the mark off brings its categories back.
