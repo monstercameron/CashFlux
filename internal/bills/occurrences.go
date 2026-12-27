@@ -67,7 +67,7 @@ func occurrencesRaw(accounts []domain.Account, recurring []domain.Recurring, now
 			out = append(out, Bill{
 				AccountID: a.ID,
 				Name:      a.Name,
-				Amount:    a.MinPayment.Abs(),
+				Amount:    a.PaymentOn(due).Abs(),
 				DueDate:   due,
 				DaysUntil: daysBetween(now, due),
 			})

@@ -29,6 +29,10 @@ type Settings struct {
 	BaseCurrency     string                `json:"baseCurrency"`
 	FXRates          map[string]money.Rate `json:"fxRates,omitempty"`
 	FXUpdatedAt      map[string]time.Time  `json:"fxUpdatedAt,omitempty"` // when each FX rate was last set (L4 staleness)
+	// PastRates are the exchange rates that held before somebody changed one, each table until the day of the
+	// change. A payment in another currency is worth what it was worth on its day, so that what was paid stays
+	// paid.
+	PastRates []currency.Past `json:"pastRates,omitempty"`
 	// TwoDecimals are the currencies whose amounts this household keeps with two decimals, although they
 	// have none or three. A currency is never taken out: its saved amounts would be worth something else.
 	TwoDecimals           currency.Units  `json:"twoDecimals,omitempty"`

@@ -5,7 +5,6 @@ package recurring
 import (
 	"context"
 	"strings"
-	"time"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
@@ -79,13 +78,6 @@ func (s service) Edit(ctx context.Context, form Form) (kernel.Receipt, error) {
 		if err != nil {
 			return err
 		}
-		if item.Amount != before.Amount && item.NextDue.Equal(before.NextDue) {
-			first, err := stillOpen(tx, before)
-			if err != nil {
-				return err
-			}
-			item = nextOn(item, first)
-		}
 		if err := keepPaid(tx, before, item); err != nil {
 			return err
 		}
@@ -93,14 +85,10 @@ func (s service) Edit(ctx context.Context, form Form) (kernel.Receipt, error) {
 	})
 }
 
-// keepPaid marks due dates of a bill that changes as paid when a payment was found for them: those before its new
-// first one, because they are listed no more and a payment that came late would count for the next one, and with
-// a new amount all until today, because they would ask for the difference.
+// keepPaid marks the due dates of a bill before its new first one as paid when a payment was found for them:
+// they are listed no more, and a payment that came late would count for the next one.
 func keepPaid(tx *kernel.Tx, item, after domain.Recurring) error {
 	first := after.NextDue
-	if after.Amount != item.Amount && first.Before(tx.Today()) {
-		first = tx.Today()
-	}
 	if !item.Amount.IsNegative() || item.NextDue.IsZero() || !item.NextDue.Before(first) {
 		return nil
 	}
@@ -126,36 +114,6 @@ func keepPaid(tx *kernel.Tx, item, after domain.Recurring) error {
 		}
 	}
 	return nil
-}
-
-// nextOn returns a bill with its first due date moved on. One of the 31st stays one of the 31st when that is in April.
-func nextOn(item domain.Recurring, first time.Time) domain.Recurring {
-	if first.Equal(item.NextDue) {
-		return item
-	}
-	return item.DueOn(first)
-}
-
-// stillOpen returns the first due date of a bill that is not paid with the amount that it has now, or that is
-// not over. A new amount is for those: what was paid before would look like a part of it.
-func stillOpen(tx *kernel.Tx, item domain.Recurring) (time.Time, error) {
-	if !item.Amount.IsNegative() {
-		return item.NextDue, nil
-	}
-	payable, err := kernelread.Payable(tx, tx.Now())
-	if err != nil {
-		return item.NextDue, err
-	}
-	next, err := kernelread.Next(kernelread.ByDay(item), func(billID string, due time.Time) (bool, error) {
-		if !item.DayOf(due).Before(tx.Today()) {
-			return false, nil
-		}
-		return payable.Settled(billID, due)
-	})
-	if err != nil || next.NextDue.Equal(dateutil.CalendarDayUTC(item.NextDue)) {
-		return item.NextDue, err
-	}
-	return next.NextDue, nil
 }
 
 // record checks a draft and lays it over before. A reference that has gone stale is only refused

@@ -28,6 +28,7 @@ var currencyCopy = i18n.Catalog{
 		"web.settings.rate.in":        "In {base}, such as 1.08",
 		"web.settings.rate.inverse":   "1 {base} is then worth {worth} {code}.",
 		"web.settings.rate.day":       "Rate of",
+		"web.settings.rate.day.help":  "Bills that are paid stay paid.",
 		"web.settings.rate.save":      "Save rate",
 		"web.settings.rate.saved":     "Rate saved",
 		"web.settings.rate.remove":    "Remove rate",

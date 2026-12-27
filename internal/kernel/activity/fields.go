@@ -90,9 +90,10 @@ var details = map[string][]detail{
 }
 
 // silent are parts that only follow another one, so that they are no detail of their own.
-var silent = map[string]string{
-	kernel.Transactions.Table(): "clearedAt", kernel.Accounts.Table(): "balanceAsOf", kernel.Budgets.Table(): "limitHistory",
-	kernel.Tasks.Table(): "doneAt", settingsTable: "fxUpdatedAt",
+var silent = map[string][]string{
+	kernel.Transactions.Table(): {"clearedAt"}, kernel.Accounts.Table(): {"balanceAsOf", "pastPayments"},
+	kernel.Budgets.Table(): {"limitHistory"}, kernel.Tasks.Table(): {"doneAt"}, kernel.Recurring.Table(): {"pastAmounts"},
+	settingsTable: {"fxUpdatedAt", "pastRates"},
 }
 
 func read[T any](part json.RawMessage) (T, bool) {
@@ -378,7 +379,7 @@ func (h *household) whole(table string, of contents, field func(value any) Field
 func (h *household) differing(table string, parts []string, now, before contents) (named []Field, others int) {
 	left := make(map[string]bool, len(parts))
 	for _, part := range parts {
-		left[part] = part != silent[table]
+		left[part] = !slices.Contains(silent[table], part)
 	}
 	for _, d := range details[table] {
 		if !left[d.part] {

@@ -54,7 +54,7 @@ func (p *Payments) PaidAhead(book *Book, rows []domain.Transaction, open time.Ti
 		if err != nil {
 			return 0, false, err
 		}
-		if !done || paid == 0 {
+		if !done || paid.own == 0 {
 			continue
 		}
 		apr, _ := book.Account.RateAPROn(due)

@@ -30,7 +30,7 @@ func otherDecimals(codes []string) error {
 
 // noAmounts are the names under which currencies stand that say nothing of an amount: a rate is worth the
 // same however the amounts are counted.
-var noAmounts = map[string]bool{"fxRates": true, "fxUpdatedAt": true, "twoDecimals": true}
+var noAmounts = map[string]bool{"fxRates": true, "pastRates": true, "fxUpdatedAt": true, "twoDecimals": true}
 
 // OnceTwoIn returns the currencies in saved records that the app once kept with two decimals. It finds a
 // code that stands by itself as a value or as a name, also in a JSON text inside a text. It rather takes

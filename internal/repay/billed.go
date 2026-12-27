@@ -16,47 +16,52 @@ import (
 )
 
 // billed returns what the household pays on a debt each month by its bill, or nil when no bill stands for the
-// payment, or when the bill is in a currency without an exchange rate. formal/lean/CashFlux/BillDebt.lean has
-// the rules, with the two currencies.
-func (h Household) billed(account domain.Account, moves []move, rows []domain.Transaction) (*billed, error) {
-	item, ok := h.payers().StandIn(account.ID)
+// payment. formal/lean/CashFlux/BillDebt.lean has the rules, with the two currencies.
+//
+// A payment in another currency than the bill is worth what was sent, or else what the exchange rate of its day
+// makes of it. So a due date that was paid stays paid when the rate changes later.
+func (h Household) billed(account domain.Account, rows []domain.Transaction) (*billed, error) {
+	item, ok := h.payers().Only(account.ID)
 	if !ok {
 		return nil, nil
 	}
-	size, err := item.Amount.AbsChecked()
-	if err != nil {
+	if _, err := item.Amount.AbsChecked(); err != nil {
 		return nil, err
 	}
-	out := &billed{amount: size, from: dateutil.CalendarDayUTC(item.NextDue), least: least(account), moves: moves}
+	out := &billed{item: item, from: dateutil.CalendarDayUTC(item.NextDue), stands: func(due time.Time) bool {
+		_, ok := h.payers().In(due).StandIn(account.ID)
+		return ok
+	}}
 	if !item.CreatedAt.IsZero() {
 		out.added = dateutil.CalendarDayUTC(item.CreatedAt)
 	}
-	if size.Currency == account.Currency {
-		return out, nil
-	}
-	smallest, known, err := h.in(money.New(out.least, account.Currency), size.Currency)
-	if err != nil || !known {
-		return nil, err
-	}
-	out.least = smallest.Amount
-	byID := make(map[string]*domain.Transaction, len(rows))
-	for i := range rows {
-		byID[rows[i].ID] = &rows[i]
-	}
-	out.moves = make([]move, len(moves))
-	for i, m := range moves {
-		if m.pay > 0 {
-			paid, sent := h.sent(byID[m.id], size.Currency)
-			if !sent {
-				if paid, _, err = h.in(money.New(m.pay, account.Currency), size.Currency); err != nil {
-					return nil, err
-				}
-			}
-			m.pay = paid.Amount
+	type key struct{ id, code string }
+	worths := map[key]worth{}
+	byID := map[string]*domain.Transaction{}
+	out.worth = func(m move, code string) (worth, error) {
+		if value, ok := worths[key{m.id, code}]; ok {
+			return value, nil
 		}
-		out.moves[i] = m
+		if len(byID) == 0 {
+			for i := range rows {
+				byID[rows[i].ID] = &rows[i]
+			}
+		}
+		value, err := h.worth(account, byID[m.id], m, code)
+		if err == nil {
+			worths[key{m.id, code}] = value
+		}
+		return value, err
 	}
 	return out, nil
+}
+
+func (h Household) worth(account domain.Account, row *domain.Transaction, m move, code string) (worth, error) {
+	if paid, sent := h.sent(row, code); sent {
+		return worth{paid.Amount, true, true}, nil
+	}
+	converted, known, always, err := h.Rates.ConvertOn(money.New(m.pay, account.Currency), code, m.day)
+	return worth{converted.Amount, known, always}, err
 }
 
 // sent returns what left another account for a payment, when that was in a currency. A payment of a bill of
@@ -114,7 +119,7 @@ func (h Household) dealtOn(account domain.Account, due time.Time) (time.Time, er
 		}
 		return h.DealtOn(account.ID, due)
 	}
-	item, ok := h.Item(account)
+	item, ok := h.ItemIn(account, due)
 	if !ok {
 		return time.Time{}, nil
 	}

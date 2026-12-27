@@ -527,7 +527,7 @@ func TestUnreadableRecordsStopACommand(t *testing.T) {
 		"accounts":         {"pay", "price"},
 		"categories":       {"price"},
 		"budgets":          {"price"},
-		"txnlinks":         {"pay", "post", "match", "remove", "track", "plain price", "amount", "next date"},
+		"txnlinks":         {"pay", "post", "match", "remove", "track", "next date"},
 		"payeealiases":     {"match"},
 		"transactions":     {"match"},
 		"goals":            {"pay", "remove", "pause", "track"},

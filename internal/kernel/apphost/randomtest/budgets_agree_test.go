@@ -108,14 +108,11 @@ func newMixedHome(t *testing.T, seed int) *mixedHome {
 		kerneltest.Seed(t, h.f, kernel.Categories, domain.Category{ID: id, Name: id, Kind: domain.KindExpense})
 		kerneltest.Seed(t, h.f, kernel.Budgets, b)
 	}
-	// The bill of the car begins with the first month: money for a day before a bill begins counts for its next one.
+	// The bill of the car begins with the first month that is checked. No payment is older than the bill, so the first
+	// one counts for October, also when it comes late: money from before a bill counts for the due date it is nearest to.
 	kerneltest.Seed(t, h.f, kernel.Recurring,
 		domain.Recurring{ID: "car-bill", Label: "Car payment", Amount: usd(-h.loan), Cadence: domain.CadenceMonthly, NextDue: in2026(time.October, 15), AccountID: "checking", CategoryID: "car", PaysAccountID: "car loan"},
 		domain.Recurring{ID: "insurance-bill", Label: "Home insurance", Amount: usd(-yearlyInsurance), Cadence: domain.CadenceYearly, NextDue: in2026(time.November+12, 20), AccountID: "checking", CategoryID: "insurance", SmoothIntoBudgets: true})
-	// September was paid, before any budget. Without it a late first payment is taken as an early one for November.
-	kerneltest.Seed(t, h.f, kernel.Transactions,
-		domain.Transaction{ID: "september", AccountID: "checking", TransferAccountID: "car loan", TransferGroupID: "september", Desc: "Car payment", Payee: "Car payment", Date: in2026(time.September, 10), Amount: usd(-h.loan)},
-		domain.Transaction{ID: "september-in", AccountID: "car loan", TransferAccountID: "checking", TransferGroupID: "september", Desc: "Car payment", Payee: "Car payment", Date: in2026(time.September, 10), Amount: usd(h.loan)})
 	for month := range 4 {
 		h.pay(month)
 	}

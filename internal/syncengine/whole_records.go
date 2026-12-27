@@ -12,7 +12,9 @@ import (
 	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/auditlog"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/store"
 )
 
@@ -583,6 +585,7 @@ func unionOfKeys[V any](a, b map[string]V) map[string]bool {
 }
 
 func addRates(settings *store.Settings, other store.Settings) {
+	settings.PastRates = joinedPast(settings.PastRates, other.PastRates)
 	if settings.BaseCurrency != other.BaseCurrency {
 		return
 	}
@@ -592,4 +595,22 @@ func addRates(settings *store.Settings, other store.Settings) {
 		_, known := settings.FXRates[code]
 		return known
 	})
+}
+
+// joinedPast puts the exchange rates together that held before on two devices. A change of a rate that both
+// know is there once.
+func joinedPast(a, b []currency.Past) []currency.Past {
+	out := slices.Clone(a)
+	for _, past := range b {
+		if !slices.ContainsFunc(out, func(other currency.Past) bool { return samePast(past, other) }) {
+			out = append(out, past)
+		}
+	}
+	slices.SortStableFunc(out, func(x, y currency.Past) int { return x.Until.Compare(y.Until) })
+	return out
+}
+
+func samePast(a, b currency.Past) bool {
+	return a.Until.Equal(b.Until) && a.Base == b.Base &&
+		maps.EqualFunc(a.Rates, b.Rates, func(x, y money.Rate) bool { return x.Cmp(y) == 0 })
 }

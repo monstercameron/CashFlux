@@ -13,8 +13,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 )
 
-// A bill with a new amount begins with the first due date that is not paid, and remembers those before it as paid,
-// each on the day of its payment. One undo takes all of that back.
+// A new amount is for what is due from today on. What was due before keeps the amount of its day, so that a month
+// that was paid late stays paid. Another next date marks what was paid before it. One undo takes all of that back.
 func TestANewAmountKeepsWhatWasPaid(t *testing.T) {
 	price := func(api API) (kernel.Receipt, error) {
 		return api.AcceptPrice(t.Context(), PriceChange{ID: "car-bill", Price: usd(60000)})
@@ -33,12 +33,14 @@ func TestANewAmountKeepsWhatWasPaid(t *testing.T) {
 		do    func(api API) (kernel.Receipt, error)
 		next  time.Time
 		marks int
+		// january is what the first due date asks for.
+		january int64
 	}{
-		"a price that is accepted": {price, day(2, 28), 1},
-		"an amount in the form":    {edit(func(f *Form) { f.Amount = usd(-60000) }), day(2, 28), 1},
-		"another next date":        {edit(func(f *Form) { f.NextDue = day(2, 28) }), day(2, 28), 1},
-		"another name":             {edit(func(f *Form) { f.Name = "Honda" }), day(1, 31), 0},
-		"money that comes in":      {edit(func(f *Form) { f.Amount, f.PaysAccountID = usd(60000), "" }), day(2, 28), 1},
+		"a price that is accepted": {price, day(1, 31), 0, -48000},
+		"an amount in the form":    {edit(func(f *Form) { f.Amount = usd(-60000) }), day(1, 31), 0, -48000},
+		"another next date":        {edit(func(f *Form) { f.NextDue = day(2, 28) }), day(2, 28), 1, -48000},
+		"another name":             {edit(func(f *Form) { f.Name = "Honda" }), day(1, 31), 0, -48000},
+		"money that comes in":      {edit(func(f *Form) { f.Amount, f.PaysAccountID = usd(60000), "" }), day(1, 31), 0, 60000},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f, api := setup(t, carBill(func(b *domain.Recurring) { b.PaysAccountID, b.NextDue = "car", day(1, 31) }))
@@ -68,6 +70,9 @@ func TestANewAmountKeepsWhatWasPaid(t *testing.T) {
 			})
 			if err != nil || !got.NextDue.Equal(c.next) || got.Advance().NextDue.Before(got.NextDue) {
 				t.Errorf("it is due on %v, %v", got.NextDue, err)
+			}
+			if got.AmountOn(day(1, 31)) != usd(c.january) || got.AmountOn(day(4, 30)) != got.Amount {
+				t.Errorf("January asks for %v, and April for %v", got.AmountOn(day(1, 31)), got.AmountOn(day(4, 30)))
 			}
 			if name != "another next date" && got.DueOn(day(4, 30)).DueDay != 31 {
 				t.Error("it is not a bill of the 31st any more")
@@ -106,5 +111,45 @@ func TestANewAmountOfOtherItemsMovesNothing(t *testing.T) {
 		if err != nil || !got.NextDue.Equal(day(2, 15)) || max(got.Amount.Amount, -got.Amount.Amount) != 310000 {
 			t.Errorf("%s is %v on %v, %v", id, got.Amount, got.NextDue, err)
 		}
+	}
+}
+
+// Today both amounts held: a due date of today that is paid stays paid, and an open one has the new amount. An
+// amount that is corrected before anything was due leaves nothing behind.
+func TestANewAmountOnADueDate(t *testing.T) {
+	for name, c := range map[string]struct {
+		due, created time.Time
+		paid         bool
+		today        int64
+		past         int
+	}{
+		"paid today":          {day(3, 18), day(1, 1), true, -48000, 1},
+		"open today":          {day(3, 18), day(1, 1), false, -60000, 0},
+		"a new bill":          {day(3, 10), day(3, 15), false, -60000, 0},
+		"due later":           {day(3, 20), day(1, 1), false, -60000, 0},
+		"due before, and new": {day(3, 16), day(3, 15), false, -60000, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, api := setup(t, carBill(func(b *domain.Recurring) { b.PaysAccountID, b.NextDue, b.CreatedAt = "car", c.due, c.created }))
+			if c.paid {
+				if _, err := api.MarkPaid(t.Context(), bills.RecurringBill("car-bill"), c.due); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, price := range []int64{55000, 60000} { // the second one on the same day changes nothing about the past
+				if _, err := api.AcceptPrice(t.Context(), PriceChange{ID: "car-bill", Price: usd(price)}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (domain.Recurring, error) {
+				return kernel.Require(r, kernel.Recurring, "car-bill")
+			})
+			if err != nil || got.AmountOn(day(3, 18)) != usd(c.today) || len(got.PastAmounts) != c.past || got.AmountOn(day(4, 18)) != usd(-60000) {
+				t.Errorf("today it asks for %v after %v, %v", got.AmountOn(day(3, 18)), got.PastAmounts, err)
+			}
+			if c.past > 0 && got.PastAmounts[0].Amount != usd(-48000) {
+				t.Errorf("it was %v", got.PastAmounts)
+			}
+		})
 	}
 }

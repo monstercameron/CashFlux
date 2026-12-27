@@ -33,8 +33,10 @@ type debtBill struct {
 	payers []domain.Recurring
 }
 
-func payingDebt(r domain.Recurring, all []domain.Recurring, accounts []domain.Account, rates currency.Rates) debtBill {
-	debt, ok := debtOf(r, all, accounts, rates)
+// payingDebt returns the debt that a bill paid from start to before end, with all bills that paid it, each with
+// its amount of that time.
+func payingDebt(r domain.Recurring, all []domain.Recurring, accounts []domain.Account, start, end time.Time, rates currency.Rates) debtBill {
+	debt, ok := debtOf(asOf(r, start, end), all, accounts, start, end, rates)
 	if !ok {
 		return debtBill{}
 	}
@@ -43,7 +45,8 @@ func payingDebt(r domain.Recurring, all []domain.Recurring, accounts []domain.Ac
 		if !other.Active() || !other.Amount.IsNegative() || other.Smooths() {
 			continue // what is spread over months is paid from what was set aside
 		}
-		if to, ok := debtOf(other, all, accounts, rates); ok && to.ID == debt.ID {
+		other = asOf(other, start, end)
+		if to, ok := debtOf(other, all, accounts, start, end, rates); ok && to.ID == debt.ID {
 			out.payers = append(out.payers, other)
 		}
 	}
@@ -54,16 +57,21 @@ func payingDebt(r domain.Recurring, all []domain.Recurring, accounts []domain.Ac
 }
 
 // debtOf returns the debt that a bill pays: the one it is linked to or that its name tells, or else the one
-// whose own payment it is, on the same day and for the same amount, which Bills shows as one with it.
-func debtOf(r domain.Recurring, all []domain.Recurring, accounts []domain.Account, rates currency.Rates) (domain.Account, bool) {
+// whose own payment it was from start to before end, on the same day and for the same amount, which Bills shows
+// as one with it. r has the amount of that time.
+func debtOf(r domain.Recurring, all []domain.Recurring, accounts []domain.Account, start, end time.Time, rates currency.Rates) (domain.Account, bool) {
 	if debt, ok := txnclassify.DebtPaidBy(r, accounts); ok || r.PaysNoDebt || r.PaysAccountID != "" || r.Cadence != domain.CadenceMonthly {
 		return debt, ok
 	}
+	due := start
+	if days := smoothing.OccurrencesIn(r, start, end); len(days) > 0 {
+		due = days[0]
+	}
 	for _, account := range accounts {
-		if !account.IsLiability() || account.Archived || account.MinPayment.Abs() != r.Amount.Abs() {
+		if !account.IsLiability() || account.Archived || account.PaymentOn(due).Abs() != r.Amount.Abs() {
 			continue
 		}
-		if item, ok := (repay.Household{Accounts: accounts, Items: all, Rates: rates}).Item(account); ok && item.ID == r.ID {
+		if item, ok := (repay.Household{Accounts: accounts, Items: all, Rates: rates}).ItemIn(account, due); ok && item.ID == r.ID {
 			return account, true
 		}
 	}
@@ -82,12 +90,14 @@ func (d debtBill) paidTo(budget domain.Budget, bill domain.Recurring, owed int64
 	}
 	missing := make([]int64, len(d.payers))
 	for i, payer := range d.payers {
-		size, err := payer.Amount.AbsChecked()
-		if err == nil {
-			missing[i], err = money.Mul(size.Amount, int64(len(smoothing.OccurrencesIn(payer, start, end))))
-		}
-		if err != nil {
-			return 0, fmt.Errorf("recurring %q in a period: %w", payer.ID, err)
+		for _, at := range byAmount(payer, start, end) {
+			asked, err := at.asks(len(at.payments))
+			if err == nil {
+				missing[i], err = money.Add(missing[i], asked)
+			}
+			if err != nil {
+				return 0, err
+			}
 		}
 	}
 	var transfers []domain.Transaction
@@ -103,7 +113,7 @@ func (d debtBill) paidTo(budget domain.Budget, bill domain.Recurring, owed int64
 		if err != nil {
 			return 0, fmt.Errorf("transfer-paid recurring %q: %w", bill.ID, err)
 		}
-		to, err := d.payerOf(full, missing, rates)
+		to, err := d.payerOf(full, t.Date, missing, rates)
 		if err != nil {
 			return 0, err
 		}
@@ -125,7 +135,7 @@ func (d debtBill) paidTo(budget domain.Budget, bill domain.Recurring, owed int64
 }
 
 // payerOf returns the index of the bill that a transfer pays and takes it off what is missing for that one.
-func (d debtBill) payerOf(full money.Money, missing []int64, rates currency.Rates) (int, error) {
+func (d debtBill) payerOf(full money.Money, day time.Time, missing []int64, rates currency.Rates) (int, error) {
 	fits, open := -1, -1
 	for i, payer := range d.payers {
 		if missing[i] <= 0 {
@@ -135,7 +145,7 @@ func (d debtBill) payerOf(full money.Money, missing []int64, rates currency.Rate
 			open = i
 		}
 		size := payer.Amount.Abs().Amount
-		if fits < 0 && missing[i] >= size && withinBillTolerance(payer, full, size, amountTolerance(size), rates) {
+		if fits < 0 && missing[i] >= size && withinBillTolerance(payer, full, day, rates) {
 			fits = i
 		}
 	}
@@ -143,47 +153,80 @@ func (d debtBill) payerOf(full money.Money, missing []int64, rates currency.Rate
 	if fits >= 0 {
 		to = fits
 	}
-	paid, known, err := inCurrencyOf(d.payers[to], full, rates)
+	paid, known, _, err := rates.ConvertOn(full, d.payers[to].Amount.Currency, day)
 	if err == nil && known {
 		missing[to], err = money.Sub(missing[to], paid.Amount)
 	}
 	return to, err
 }
 
+// asks returns what a number of the payments ask for together, in the smallest unit of the bill's currency.
+func (t billTime) asks(count int) (int64, error) {
+	size, err := t.bill.Amount.AbsChecked()
+	if err == nil {
+		size.Amount, err = money.Mul(size.Amount, int64(count))
+	}
+	if err != nil {
+		return 0, fmt.Errorf("recurring %q in a period: %w", t.bill.ID, err)
+	}
+	return size.Amount, nil
+}
+
+// open returns what the payments that were not paid at once ask for, and one of them, in one currency.
+func (t billTime) open(code string, rates currency.Rates) (whole, one int64, err error) {
+	size, err := t.bill.Amount.AbsChecked()
+	if err == nil {
+		size, err = rates.Convert(size, code)
+	}
+	if err == nil {
+		whole, err = money.Mul(size.Amount, int64(len(t.payments)-t.paid))
+	}
+	if err != nil {
+		return 0, 0, fmt.Errorf("scale recurring %q commitment to %s: %w", t.bill.ID, code, err)
+	}
+	return whole, size.Amount, nil
+}
+
 // billPaid is what the payments from one day to before another did for a bill, and what it asks for.
 type billPaid struct {
-	debt     debtBill
+	debt debtBill
+	// payments are the payments that were due, and times the same ones by what they ask for.
 	payments []domain.Payment
-	// count is how many of payments were paid at once, and byTransfer what went out by transfer in all.
-	// towards is the part of it that went to the debt of the bill, in parts or at once.
-	count               int
+	times    []billTime
+	// byTransfer is what went out by transfer in all. towards is the part of it that went to the debt of the
+	// bill, in parts or at once.
 	byTransfer, towards int64
 	start               time.Time
 }
 
-// payBill finds what was paid for a bill from start to before end. mag is its amount without a sign, and code
-// the currency of the result.
+// payBill finds what was paid for a bill from start to before end, in the currency code.
 // It counts all the days it is given: the caller passes CountedUntil as the end.
-func payBill(budget domain.Budget, bills []domain.Recurring, posted []domain.Transaction, claimed []bool, accounts []domain.Account, byID map[string]domain.Account, r domain.Recurring, mag int64, start, end time.Time, code string, rates currency.Rates) (billPaid, error) {
-	out := billPaid{debt: payingDebt(r, bills, accounts, rates), start: start}
+func payBill(budget domain.Budget, bills []domain.Recurring, posted []domain.Transaction, claimed []bool, accounts []domain.Account, byID map[string]domain.Account, r domain.Recurring, start, end time.Time, code string, rates currency.Rates) (billPaid, error) {
+	out := billPaid{debt: payingDebt(r, bills, accounts, start, end, rates), times: byAmount(r, start, end), start: start}
 	if end.After(start) {
 		out.payments = r.Payments(start, end.Add(-1))
 	}
-	var err error
-	if out.count, out.byTransfer, err = claimPostedMatchesWithRates(budget, posted, claimed, byID, out.debt, r, mag, len(out.payments), start, end, code, rates); err != nil || out.debt.id == "" {
-		return out, err
-	}
-	owed, err := money.Mul(mag, int64(len(out.payments)-out.count))
-	if err != nil {
-		return out, fmt.Errorf("recurring %q in a period: %w", r.ID, err)
-	}
-	if out.debt.card {
-		var whole money.Money
-		if whole, err = rates.Convert(money.New(owed, r.Amount.Currency), code); err != nil {
-			return out, fmt.Errorf("convert recurring %q to %s: %w", r.ID, code, err)
+	for i := range out.times {
+		at, sent := &out.times[i], int64(0)
+		var err error
+		if at.paid, sent, err = claimPostedMatchesWithRates(budget, posted, claimed, byID, out.debt, at.bill, len(at.payments), start, end, code, rates); err == nil {
+			out.byTransfer, err = money.Add(out.byTransfer, sent)
 		}
-		owed = whole.Amount
+		if err != nil {
+			return out, err
+		}
 	}
+	if out.debt.id == "" {
+		return out, nil
+	}
+	owed := int64(0)
+	if out.debt.card {
+		var err error
+		if owed, _, err = out.unpaid(code, rates); err != nil {
+			return out, err
+		}
+	}
+	var err error
 	if out.towards, err = out.debt.paidTo(budget, r, owed, posted, start, end, code, rates); err != nil {
 		return out, err
 	}
@@ -191,6 +234,22 @@ func payBill(budget domain.Budget, bills []domain.Recurring, posted []domain.Tra
 		return out, fmt.Errorf("sum transfer-paid recurring %q: %w", r.ID, err)
 	}
 	return out, nil
+}
+
+// unpaid returns what the payments that were not paid at once ask for, and the largest of them, in one
+// currency.
+func (p billPaid) unpaid(code string, rates currency.Rates) (total, largest int64, err error) {
+	for _, at := range p.times {
+		whole, one, err := at.open(code, rates)
+		if err == nil {
+			total, err = money.Add(total, whole)
+		}
+		if err != nil {
+			return 0, 0, err
+		}
+		largest = max(largest, one)
+	}
+	return total, largest, nil
 }
 
 // item names the bill behind what was paid by transfer.
@@ -203,22 +262,27 @@ func (p billPaid) item(r domain.Recurring, code string) CommittedItem {
 }
 
 // open returns what is still to be paid of the bill in these days, and the first day on which something is.
-// size is one payment of it in the currency of the result. The answer of ask counts for the payment of a debt,
-// because it knows also what was paid early or late. For other bills it knows what somebody has marked, and the
-// payments that were found here say the rest.
-func (p billPaid) open(r domain.Recurring, bills []domain.Recurring, accounts []domain.Account, size int64, code string, rates currency.Rates, ask StillDue) (int64, time.Time, error) {
-	own, err := money.Mul(size, int64(len(p.payments)-p.count))
-	if err == nil {
-		own, err = money.Sub(own, p.towards)
+// The answer of ask counts for the payment of a debt, because it knows also what was paid early or late. For
+// other bills it knows what somebody has marked, and the payments that were found here say the rest.
+func (p billPaid) open(r domain.Recurring, bills []domain.Recurring, accounts []domain.Account, code string, rates currency.Rates, ask StillDue) (int64, time.Time, error) {
+	whole, one, err := p.unpaid(code, rates)
+	if err != nil {
+		return 0, time.Time{}, err
 	}
+	own, err := money.Sub(whole, p.towards)
 	if err != nil {
 		return 0, time.Time{}, fmt.Errorf("scale recurring %q commitment: %w", r.ID, err)
 	}
 	day := time.Time{}
-	if p.count < len(p.payments) {
-		day = p.payments[p.count].Day
+	for _, at := range p.times {
+		if at.paid == len(at.payments) {
+			continue
+		}
+		if first := at.payments[at.paid].Day; day.IsZero() || first.Before(day) {
+			day = first
+		}
 	}
-	if p.towards > 0 && own <= amountTolerance(size) {
+	if p.towards > 0 && own <= amountTolerance(one) {
 		own = 0
 	}
 	own = max(own, 0)
@@ -241,19 +305,19 @@ func (p billPaid) open(r domain.Recurring, bills []domain.Recurring, accounts []
 			first = payment.Day
 		}
 	}
-	if own < total && !p.debt.standsFor(r, bills, accounts, rates) {
+	if own < total && !p.debt.standsFor(r, bills, accounts, rates, p.payments[0].Scheduled) {
 		return own, day, nil
 	}
 	return total, first, nil
 }
 
-// standsFor reports whether Bills shows the bill as the payment of the debt, so that StillDue knows all that
-// was paid for it.
-func (d debtBill) standsFor(r domain.Recurring, bills []domain.Recurring, accounts []domain.Account, rates currency.Rates) bool {
+// standsFor reports whether Bills shows the bill as the payment of the debt in the month of a due date, so
+// that StillDue knows all that was paid for it.
+func (d debtBill) standsFor(r domain.Recurring, bills []domain.Recurring, accounts []domain.Account, rates currency.Rates, due time.Time) bool {
 	debt, ok := domain.AccountByID(accounts, d.id)
 	if d.id == "" || !ok {
 		return false
 	}
-	item, ok := (repay.Household{Accounts: accounts, Items: bills, Rates: rates}).Item(debt)
+	item, ok := (repay.Household{Accounts: accounts, Items: bills, Rates: rates}).ItemIn(debt, due)
 	return ok && item.ID == r.ID
 }

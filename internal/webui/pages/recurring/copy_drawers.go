@@ -95,6 +95,7 @@ var drawerWords = map[string]string{
 	"web.recurring.form.in":              "You get it",
 	"web.recurring.form.name":            "Name",
 	"web.recurring.form.amount":          "Amount",
+	"web.recurring.form.amount.help":     "Counts for what is due from today on.",
 	"web.recurring.form.often":           "How often",
 	"web.recurring.form.next":            "Next on",
 	"web.recurring.form.semimonthlyHelp": "Twice-a-month bills repeat on the 1st and 15th.",

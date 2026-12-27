@@ -146,12 +146,15 @@ func openDates(tx *kernel.Tx, known dates, names *payeealias.Resolver, items []d
 	today := tx.Today()
 	var out []billmatch.Occurrence
 	for _, item := range items {
-		size, err := item.Amount.AbsChecked()
-		if err != nil || !item.Amount.IsNegative() {
+		if !item.Amount.IsNegative() {
 			continue
 		}
 		for _, p := range kernelread.ByDay(item).Payments(today.AddDate(0, 0, -matchBefore), today.AddDate(0, 0, matchAhead)) {
 			due := p.Scheduled
+			size, err := item.AmountOn(due).AbsChecked()
+			if err != nil {
+				continue
+			}
 			booked, err := known.Booked(item.ID, due)
 			if err != nil {
 				return nil, err

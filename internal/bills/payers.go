@@ -31,6 +31,10 @@ type Payers struct {
 	debts map[string]domain.Account
 	// covers has the debts that their bills stand for.
 	covers map[string]cover
+	// linked has the bills that are linked to a debt and come at least once a month, by the id of the debt.
+	linked map[string][]domain.Recurring
+	// past works the same out for months from before an amount or an exchange rate changed. It is nil when none did.
+	past *pastPayers
 }
 
 type cover struct {
@@ -43,7 +47,17 @@ type cover struct {
 // PayersOf works that out for the accounts and bills of a household. What each bill pays is the answer of
 // txnclassify.DebtPaidBy. A bill in another currency than its debt is compared by rates; without a rate for
 // it, it is taken to reach the payment, because nobody would link it otherwise.
+//
+// It is about the amounts and exchange rates of now. In has those of another month.
 func PayersOf(accounts []domain.Account, items []domain.Recurring, rates currency.Rates) Payers {
+	p := payersOf(accounts, items, func(debt domain.Account, items []domain.Recurring) bool {
+		return reaches(items, debt.MinPayment, rates)
+	})
+	p.past = pastOf(p, accounts, items, rates)
+	return p
+}
+
+func payersOf(accounts []domain.Account, items []domain.Recurring, stand func(debt domain.Account, items []domain.Recurring) bool) Payers {
 	p := Payers{debts: map[string]domain.Account{}, covers: map[string]cover{}}
 	paying := map[string][]domain.Recurring{}
 	for _, item := range items {
@@ -56,8 +70,9 @@ func PayersOf(accounts []domain.Account, items []domain.Recurring, rates currenc
 			paying[debt.ID] = append(paying[debt.ID], item)
 		}
 	}
+	p.linked = paying
 	for id, items := range paying {
-		if !reaches(items, p.debts[items[0].ID].MinPayment, rates) {
+		if !stand(p.debts[items[0].ID], items) {
 			continue
 		}
 		slices.SortFunc(items, func(a, b domain.Recurring) int { return a.NextDue.Compare(b.NextDue) })
@@ -129,6 +144,19 @@ func (p Payers) EachMonth(accountID, code string, rates currency.Rates) (money.M
 	return year.MulDiv(1, 12, money.RoundTowardZero)
 }
 
+// Only returns the bill that is linked to a debt when there is one, and it comes once a month. It is the StandIn in
+// the months in which it reaches the payment of the debt.
+func (p Payers) Only(accountID string) (domain.Recurring, bool) {
+	item, found := domain.Recurring{}, false
+	for _, other := range p.linked[accountID] {
+		if found {
+			return domain.Recurring{}, false
+		}
+		item, found = other, true
+	}
+	return item, found && item.Cadence.Months() == 1
+}
+
 // StandIn returns the bill that is the payment of a debt by itself: the only one that covers it, once a
 // month. Its due dates are those of the debt, month by month.
 func (p Payers) StandIn(accountID string) (domain.Recurring, bool) {
@@ -153,6 +181,7 @@ func (p Payers) Merge(list []Bill) []Bill {
 	out := make([]Bill, 0, len(list))
 	for _, bill := range list {
 		if id, ok := RecurringIDFromAccount(bill.AccountID); ok {
+			p := p.In(bill.Named())
 			if debt, ok := p.debts[id]; ok {
 				bill.TransferAccountID, bill.TransferAccountName = debt.ID, debt.Name
 				if p.Covered(debt.ID) && slices.ContainsFunc(p.covers[debt.ID].items, func(r domain.Recurring) bool { return r.ID == id }) {
@@ -170,7 +199,7 @@ func (p Payers) Merge(list []Bill) []Bill {
 			return false
 		}
 		in := dateutil.MonthStart(bill.DueDate)
-		c, ok := p.covers[bill.AccountID]
+		c, ok := p.In(bill.DueDate).covers[bill.AccountID]
 		return ok && (!in.Before(c.from) || paid[month{bill.AccountID, in}])
 	})
 }

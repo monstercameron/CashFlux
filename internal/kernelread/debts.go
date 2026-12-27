@@ -266,7 +266,7 @@ func (d *Debts) Met(account domain.Account, due time.Time) (bool, error) {
 
 // Rest returns what is left to pay for a due date of a debt that is not done, of the payment that is saved.
 func (d *Debts) Rest(account domain.Account, due time.Time) (money.Money, error) {
-	return d.bills.Rest(bills.Bill{AccountID: account.ID, Amount: account.MinPayment, DueDate: due})
+	return d.bills.Rest(bills.Bill{AccountID: account.ID, Amount: account.PaymentOn(due), DueDate: due})
 }
 
 // HasBill reports whether a bill in use pays a debt.

@@ -5,10 +5,12 @@
 (* Pay; internal/kernel/accounts, the form for a transfer).                *)
 (*                                                                         *)
 (* Due date k is on day 4k. Day 4k+1 is its day of grace, and money of     *)
-(* those two days is for it alone. Money of days 4k+2 and 4k+3 makes up    *)
-(* what is missing for k first, and the rest is for k+1. Pay in Bills      *)
-(* names its due date; a transfer does not, but the one that covers what   *)
-(* is left of the bill in the form marks that bill as settled that day.    *)
+(* those two days is for it. Money of days 4k+2 and 4k+3 makes up what is  *)
+(* missing for k first, and the rest is for k+1. Once a due date is paid,  *)
+(* what comes next in its days is for the one after it, and never for one  *)
+(* that is further ahead. Pay in Bills names its due date; a transfer does *)
+(* not, but the one that covers what is left of the bill in the form marks *)
+(* that bill as settled that day.                                          *)
 (*                                                                         *)
 (* CheckSaved keeps the amount of the bill when only the rest was paid.    *)
 (* CheckArrives compares what arrives with what is left, and not what is   *)
@@ -16,13 +18,15 @@
 (* bill, and not for the smallest payment of the lender. CheckDay leaves   *)
 (* late money up to the payment that settled a bill with that bill, and    *)
 (* CheckLate also when the next bill was due by then: without them one     *)
-(* payment settles two. internal/kernel/apphost/randomtest holds random    *)
-(* households in two currencies against the same rules.                     *)
+(* payment settles two. CheckNext gives what comes after a due date was    *)
+(* paid to the next one: without it a part of the next bill is lost for    *)
+(* it. internal/kernel/apphost/randomtest holds random households in two   *)
+(* currencies against the same rules, also when the amount changes.        *)
 (***************************************************************************)
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANTS Dues, Most, Ask, Least, Interest, Sums,
-    CheckSaved, CheckArrives, CheckBill, CheckDay, CheckLate
+    CheckSaved, CheckArrives, CheckBill, CheckDay, CheckLate, CheckNext
 
 VARIABLES
     day,
@@ -41,36 +45,42 @@ Asked == IF CheckBill THEN amount ELSE Least
 RECURSIVE SumOf(_, _)
 SumOf(f, n) == IF n = 0 THEN 0 ELSE f[n] + SumOf(f, n - 1)
 
-\* Takes at most room from the payments of the days that pass a test, the oldest first.
-RECURSIVE Take(_, _, _, _, _)
-Take(p, left, days, room, i) ==
-    IF i > Len(p) THEN [left |-> left, got |-> 0]
-    ELSE LET part == IF p[i].for = 0 /\ p[i].day \in days THEN (IF left[i] < room THEN left[i] ELSE room) ELSE 0
-             next == Take(p, [left EXCEPT ![i] = @ - part], days, room - part, i + 1)
-         IN [left |-> next.left, got |-> part + next.got]
-
-Everything == 1000
-
 \* Whether a due date was settled with a payment and not only marked.
 WithPayment(p, s, k) == \E i \in DOMAIN p : p[i].for = k \/ (p[i].for = 0 /\ p[i].day = s[k])
 
-\* What each due date was given, one after the other. left is what is not given yet of every payment.
-RECURSIVE Give(_, _, _, _, _)
-Give(p, s, left, given, k) ==
-    IF k > Dues THEN given
-    ELSE LET named == SumOf([i \in DOMAIN p |-> IF p[i].for = k THEN p[i].sum ELSE 0], Len(p))
-             own == Take(p, left, {4 * k - 2, 4 * k - 1, 4 * k, 4 * k + 1}, Everything, 1)
-             first == named + own.got
-             open == IF first >= amount THEN 0 ELSE amount - first
-             zone == {4 * k + 2, 4 * k + 3}
-             days == IF s[k] = 0 THEN zone
-                     ELSE IF CheckDay /\ WithPayment(p, s, k) THEN {d \in zone : d <= s[k]} ELSE {}
-             late == Take(p, own.left, days, open, 1)
-             after == IF CheckLate /\ s[k] >= 4 * (k + 1) THEN {s[k]} ELSE {}
-             later == Take(p, late.left, after, open - late.got, 1)
-         IN Give(p, s, later.left, [given EXCEPT ![k] = first + late.got + later.got], k + 1)
+Lower(a, b) == IF a < b THEN a ELSE b
+Lacks(given, k) == IF given[k] >= amount THEN 0 ELSE amount - given[k]
 
-Given(p, s) == Give(p, s, [i \in DOMAIN p |-> p[i].sum], [k \in All |-> 0], 1)
+\* Whether money of a day still makes up what is missing for a due date before the one in whose days it came.
+LateFor(p, s, day0, k) ==
+    IF day0 < 4 * (k + 1)
+    THEN day0 >= 4 * k + 2 /\ (s[k] = 0 \/ (CheckDay /\ WithPayment(p, s, k) /\ day0 <= s[k]))
+    ELSE CheckLate /\ s[k] = day0 /\ WithPayment(p, s, k)
+
+\* Gives the due dates before a day what they lack of the money of that day, the oldest first.
+RECURSIVE Late(_, _, _, _, _, _)
+Late(p, s, given, day0, left, k) ==
+    IF k > Dues THEN [given |-> given, left |-> left]
+    ELSE LET part == IF LateFor(p, s, day0, k) THEN Lower(left, Lacks(given, k)) ELSE 0
+         IN Late(p, s, [given EXCEPT ![k] = @ + part], day0, left - part, k + 1)
+
+\* Whether a due date was paid before a day.
+PaidUp(p, s, given, day0, k) ==
+    /\ given[k] > 0
+    /\ given[k] >= amount \/ (s[k] # 0 /\ WithPayment(p, s, k) /\ day0 > s[k])
+
+\* What each due date was given, one payment after the other. Pay named its due date.
+RECURSIVE Give(_, _, _, _)
+Give(p, s, given, i) ==
+    IF i > Len(p) THEN given
+    ELSE IF p[i].for # 0 THEN Give(p, s, given, i + 1)
+    ELSE LET late == Late(p, s, given, p[i].day, p[i].sum, 1)
+             own == (p[i].day + 2) \div 4
+             to == IF CheckNext /\ own \in All /\ PaidUp(p, s, late.given, p[i].day, own) THEN own + 1 ELSE own
+         IN Give(p, s, IF to \in All THEN [late.given EXCEPT ![to] = @ + late.left] ELSE late.given, i + 1)
+
+Given(p, s) ==
+    Give(p, s, [k \in All |-> SumOf([i \in DOMAIN p |-> IF p[i].for = k THEN p[i].sum ELSE 0], Len(p))], 1)
 Done(p, s, k) == s[k] # 0 \/ Given(p, s)[k] >= Asked
 Rest(k) == IF Done(pays, settled, k) THEN 0 ELSE amount - Given(pays, settled)[k]
 Open == {k \in All : Rest(k) > 0}
@@ -136,4 +146,7 @@ AllOfItIsAllOfIt == ~short
 SettledIsPaid ==
     Ask * Cardinality({k \in All \ onlyMarked : Done(pays, settled, k)})
         <= SumOf([i \in DOMAIN pays |-> pays[i].sum], Len(pays))
+
+\* A paid due date keeps no more than what the payment that completed it was too much.
+NothingIsLost == Given(pays, settled)[1] < amount + (CHOOSE m \in Sums : \A n \in Sums : n <= m)
 ====

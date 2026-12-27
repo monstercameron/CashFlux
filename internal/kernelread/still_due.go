@@ -30,7 +30,7 @@ func StillDue(r kernel.Reader, now time.Time) budgeting.StillDue {
 // StillDueIn is StillDue for somebody who has the bills already.
 func StillDueIn(settled bills.Settled, rest bills.Rest) budgeting.StillDue {
 	return func(bill domain.Recurring, payment domain.Payment) (money.Money, error) {
-		whole, err := bill.Amount.AbsChecked()
+		whole, err := bill.AmountOn(payment.Scheduled).AbsChecked()
 		if err != nil {
 			return money.Money{}, err
 		}

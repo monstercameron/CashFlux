@@ -212,12 +212,19 @@ func inputs(ctx context.Context, known recurring.Choices) func(*validate.TypedFo
 			}
 			return i18n.T(ctx, "web.recurring.item.account")
 		})
+		before := m.Peek().Size
+		changed := kit.Fn(func(t *rx.Track) string {
+			if now := m.Value(t).Size; before == nil || now == nil || *now == *before {
+				return ""
+			}
+			return i18n.T(ctx, "web.recurring.form.amount.help")
+		})
 		out := []widgets.FormField[draft]{
 			design.ChoiceInput(m, widgets.Field{Name: "way", Label: kit.Msg("web.recurring.form.way")},
 				func(d draft) string { return d.Way }, func(d *draft, v string) { d.Way = v }, options("web.recurring.form.", goesOut, comesIn)),
 			design.TextInput(m, widgets.Field{Name: "name", Label: kit.Msg("web.recurring.form.name"), Required: true},
 				func(d draft) string { return d.Name }, func(d *draft, v string) { d.Name = v }),
-			design.AmountInput(m, widgets.Field{Name: "amount", Label: kit.Msg("web.recurring.form.amount"), Required: true},
+			design.AmountInput(m, widgets.Field{Name: "amount", Label: kit.Msg("web.recurring.form.amount"), Help: changed, Required: true},
 				func(d draft) *money.Money { return d.Size }, func(d *draft, v *money.Money) { d.Size = v }, func(d draft) string { return d.Code }),
 			selectInput(m, widgets.Field{Name: "cadence", Label: kit.Msg("web.recurring.form.often")},
 				func(d draft) string { return string(d.Cadence) }, func(d *draft, v string) { setText(&d.Cadence, v) }, options("web.recurring.every.", rhythms...)),

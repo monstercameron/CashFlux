@@ -26,14 +26,14 @@ func (h Household) Behind(accounts []domain.Account) ([]bills.Bill, error) {
 		if !hasBill(account) || bills.NextDue(account.DueDayOfMonth, today).Equal(today) {
 			continue
 		}
-		if _, ok := h.Item(account); ok || h.payers().Covered(account.ID) {
+		due := previous(account.DueDayOfMonth, today)
+		if _, ok := h.ItemIn(account, due); ok || h.payers().In(due).Covered(account.ID) {
 			continue
 		}
 		payments, err := h.Payments(account)
 		if err != nil {
 			return nil, err
 		}
-		due := previous(account.DueDayOfMonth, today)
 		rest, part, waiting, err := payments.open(due)
 		if err != nil {
 			return nil, err
@@ -72,7 +72,8 @@ func (p *Payments) open(due time.Time) (rest int64, part, waiting bool, err erro
 	if ever, err := p.ever(due); err != nil || !ever {
 		return 0, false, false, err
 	}
-	rest = p.asks(due) - paid
+	asks := p.asks(due)
+	rest = asks.Amount - paid.in(asks.Currency)
 	if p.known {
 		all, err := ending(p.account, p.owed, p.today)
 		if err != nil {
@@ -80,7 +81,7 @@ func (p *Payments) open(due time.Time) (rest int64, part, waiting bool, err erro
 		}
 		rest = min(rest, all)
 	}
-	return rest, paid > 0, paid > 0 || !found.To.Before(p.today), nil
+	return rest, paid.own > 0, paid.own > 0 || !found.To.Before(p.today), nil
 }
 
 // ever reports whether the app has heard of any payment of the debt: one was entered, or somebody marked a

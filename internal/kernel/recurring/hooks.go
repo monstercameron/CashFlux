@@ -7,6 +7,7 @@ import "github.com/monstercameron/CashFlux/internal/kernel"
 // Reactions returns the consequences this area adds to other areas' commands.
 func Reactions() []kernel.Hook {
 	return []kernel.Hook{
+		{Name: "recurring.keepAmounts", Tables: []string{kernel.Recurring.Table()}, Run: keepAmounts},
 		{Name: "recurring.forget", Tables: []string{kernel.Recurring.Table()}, Run: forget},
 		{Name: "recurring.reopen", Tables: []string{kernel.Transactions.Table(), kernel.TxnLinks.Table()}, Run: reopen},
 		{Name: "recurring.match", Tables: []string{kernel.Transactions.Table()}, Run: matchChanged},

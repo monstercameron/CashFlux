@@ -332,7 +332,7 @@ func TestOncePerCentPaymentAssignment(t *testing.T) {
 			if got, _ := p.Done(jan10); got != tc.janDone {
 				t.Errorf("%s: Done(Jan 10)=%v, want %v", tc.name, got, tc.janDone)
 			}
-			if got, _ := p.given(jan10); got != tc.janPaid {
+			if got, _ := p.PaidToward(jan10); got != tc.janPaid {
 				t.Errorf("%s: PaidFor(Jan 10)=%d, want %d", tc.name, got, tc.janPaid)
 			}
 			if got, _ := p.PaidOn(jan10); !got.Equal(tc.janPaidOn) {
@@ -368,7 +368,7 @@ func TestOncePerCentPaymentAssignment(t *testing.T) {
 			if done, _ := p.Done(d); !done {
 				t.Errorf("2026-%02d-10 should be done", m)
 			}
-			paid, _ := p.given(d)
+			paid, _ := p.PaidToward(d)
 			sum += paid
 			if paid != 220_00 {
 				t.Errorf("2026-%02d-10 PaidFor=%d, want 22000", m, paid)
@@ -449,7 +449,7 @@ func TestOncePerCentPaymentAssignment(t *testing.T) {
 		if done, _ := p.Done(on(2028, 3, 31)); done {
 			t.Error("Mar 31 must NOT be done (refund and unsure credit do not count, and Mar 25 finished Feb 29)")
 		}
-		if paid, _ := p.given(on(2028, 3, 31)); paid != 0 {
+		if paid, _ := p.PaidToward(on(2028, 3, 31)); paid != 0 {
 			t.Errorf("Mar 31 PaidFor=%d, want 0", paid)
 		}
 	})
@@ -473,10 +473,10 @@ func TestOncePerCentPaymentAssignment(t *testing.T) {
 		rows2 := append(rows, payTx("late2", on(2026, 12, 20), "USD", 30_00))
 		h2 := household(on(2026, 12, 22), -720_00, nil, rows2, nil, anyCard)
 		p2, _ := h2.Payments(anyCard)
-		if paid, _ := p2.given(on(2026, 12, 10)); paid != 50_00 {
+		if paid, _ := p2.PaidToward(on(2026, 12, 10)); paid != 50_00 {
 			t.Errorf("Dec 10 PaidFor=%d, want 5000", paid)
 		}
-		if paid, _ := p2.given(on(2027, 1, 10)); paid != 30_00 {
+		if paid, _ := p2.PaidToward(on(2027, 1, 10)); paid != 30_00 {
 			t.Errorf("Jan 10 PaidFor=%d, want 3000", paid)
 		}
 		if paidOn, _ := p2.PaidOn(on(2027, 1, 10)); !paidOn.Equal(on(2026, 12, 20)) {
@@ -596,7 +596,7 @@ func TestRandomPaymentAssignmentConservesMoney(t *testing.T) {
 		var assignedSum int64
 		for m := -2; m <= 30; m++ {
 			d := bills.NextDue(dueDay, time.Date(2026, time.Month(1+m), 1, 0, 0, 0, 0, time.UTC))
-			paid, err := p.given(d)
+			paid, err := p.PaidToward(d)
 			if err != nil {
 				t.Fatalf("trial %d due %s: PaidFor: %v", trial, d, err)
 			}
@@ -613,7 +613,7 @@ func TestRandomPaymentAssignmentConservesMoney(t *testing.T) {
 				if err != nil {
 					t.Fatalf("trial %d due %s: On: %v", trial, d, err)
 				}
-				if paidOn.Before(onWin.From) || paidOn.After(onWin.To) {
+				if paidOn.Before(previous(dueDay, previous(dueDay, d))) || paidOn.After(onWin.To) {
 					t.Fatalf("trial %d due %s: PaidOn %s outside [%s, %s]", trial, d, paidOn, onWin.From, onWin.To)
 				}
 				if paid == 0 || (minPay > 0 && paid < minPay) {

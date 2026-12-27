@@ -170,7 +170,10 @@ type Account struct {
 	// PaymentIncludes is the part of MinPayment that pays for something else than the loan, such as
 	// taxes and insurance. It never lowers the debt. Nil means that nobody said, zero that there is none.
 	PaymentIncludes *money.Money `json:"paymentIncludes,omitempty"`
-	DueDayOfMonth   int          `json:"dueDayOfMonth,omitempty"`
+	// PastPayments are the values that MinPayment and PaymentIncludes had before, by the day until which they
+	// held. PaymentOn and IncludesOn apply them.
+	PastPayments  []PastPayment `json:"pastPayments,omitempty"`
+	DueDayOfMonth int           `json:"dueDayOfMonth,omitempty"`
 	// TermMonths and OriginationDate are the two facts an INSTALLMENT loan needs
 	// that a revolving one does not (C204). A credit card has no term — it is
 	// paid down, not paid off on a schedule — which is why these sit beside the
@@ -720,6 +723,8 @@ type Recurring struct {
 	// none. A move stays until the schedule or a later move passes its payment, so that undoing the
 	// payment finds the day again. Payments applies them.
 	Moves []DueMove `json:"moves,omitempty"`
+	// PastAmounts are the values that Amount had before, by the day until which they held. AmountOn applies them.
+	PastAmounts []PastAmount `json:"pastAmounts,omitempty"`
 	// SmoothIntoBudgets opts an annual/quarterly bill into sinking-fund smoothing
 	// (XC3): instead of a single large hit landing in one budget period, the off
 	// periods accrue a virtual monthly set-aside and the landing period is offset so

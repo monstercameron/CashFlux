@@ -299,12 +299,17 @@ func (s service) SetRate(ctx context.Context, edit RateEdit) (kernel.Receipt, er
 		if err != nil {
 			return err
 		}
-		return b.save(tx, code, worth, dateutil.DayStart(edit.Day), edit.Stamp)
+		before := b.settings.RatesIn(b.base)
+		if err := b.save(code, worth, dateutil.DayStart(edit.Day), edit.Stamp); err != nil {
+			return err
+		}
+		b.keepRates(before)
+		return kernel.PutSettings(tx, b.settings)
 	})
 }
 
-// save stores a rate that the person saw with this stamp. The same one again changes nothing.
-func (b *book) save(tx *kernel.Tx, code string, worth money.Rate, day time.Time, stamp kernel.Stamp) error {
+// save changes a rate that the person saw with this stamp. The same one again changes nothing.
+func (b *book) save(code string, worth money.Rate, day time.Time, stamp kernel.Stamp) error {
 	now := b.rate(code)
 	if now != nil && now.Cmp(worth) == 0 && b.day(code).Equal(day) {
 		return nil
@@ -312,10 +317,12 @@ func (b *book) save(tx *kernel.Tx, code string, worth money.Rate, day time.Time,
 	if stamp != b.stamp(code) && (stamp != "" || now != nil) {
 		return conflict("rate", code)
 	}
-	if err := b.set(code, worth, day); err != nil {
-		return err
-	}
-	return kernel.PutSettings(tx, b.settings)
+	return b.set(code, worth, day)
+}
+
+// keepRates remembers the exchange rates that held before a change.
+func (b *book) keepRates(before currency.Rates) {
+	b.settings.PastRates = currency.Changed(b.settings.PastRates, before, b.settings.RatesIn(b.settings.BaseCurrency), b.now)
 }
 
 func (s service) RemoveRate(ctx context.Context, code string, stamp kernel.Stamp) (kernel.Receipt, error) {
@@ -331,10 +338,12 @@ func (s service) RemoveRate(ctx context.Context, code string, stamp kernel.Stamp
 		if stamp != b.stamp(code) {
 			return conflict("rate", code)
 		}
+		before := b.settings.RatesIn(b.base)
 		b.own()
 		delete(b.settings.UnreadRates, code)
 		delete(b.settings.FXRates, code)
 		delete(b.settings.FXUpdatedAt, code)
+		b.keepRates(before)
 		return kernel.PutSettings(tx, b.settings)
 	})
 }
@@ -492,7 +501,7 @@ func (s service) SaveProposals(ctx context.Context, proposals []Proposal) (kerne
 		if err != nil {
 			return err
 		}
-		today := tx.Today()
+		today, before := tx.Today(), b.settings.RatesIn(b.base)
 		for _, p := range proposals {
 			code := normalCode(p.Code)
 			if normalCode(p.Base) != b.base {
@@ -511,10 +520,11 @@ func (s service) SaveProposals(ctx context.Context, proposals []Proposal) (kerne
 			if err := problems.Err(); err != nil {
 				return err
 			}
-			if err := b.save(tx, code, p.Worth, dateutil.DayStart(p.Day), p.Stamp); err != nil {
+			if err := b.save(code, p.Worth, dateutil.DayStart(p.Day), p.Stamp); err != nil {
 				return err
 			}
 		}
-		return nil
+		b.keepRates(before)
+		return kernel.PutSettings(tx, b.settings)
 	})
 }

@@ -69,7 +69,7 @@ func (b Bill) Named() time.Time {
 
 // ofItem is one payment of a recurring item as a bill.
 func ofItem(r domain.Recurring, p domain.Payment, now time.Time) Bill {
-	b := Bill{AccountID: RecurringBill(r.ID), Name: r.Label, Amount: r.Amount.Abs(), DueDate: dateOnly(p.Day),
+	b := Bill{AccountID: RecurringBill(r.ID), Name: r.Label, Amount: r.AmountOn(p.Scheduled).Abs(), DueDate: dateOnly(p.Day),
 		DaysUntil: daysBetween(now, p.Day), Autopay: r.Autopay}
 	if !p.Day.Equal(p.Scheduled) {
 		b.Scheduled = dateOnly(p.Scheduled)
@@ -196,7 +196,7 @@ func Upcoming(accounts []domain.Account, now time.Time) []Bill {
 		out = append(out, Bill{
 			AccountID: a.ID,
 			Name:      a.Name,
-			Amount:    a.MinPayment.Abs(),
+			Amount:    a.PaymentOn(due).Abs(),
 			DueDate:   due,
 			DaysUntil: daysBetween(now, due),
 		})

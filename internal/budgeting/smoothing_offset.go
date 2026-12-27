@@ -22,11 +22,7 @@ func SmoothingLandingItemsWithRates(budget domain.Budget, recurrings []domain.Re
 		if !r.Active() || !r.Amount.IsNegative() || !r.Smooths() || !smoothing.LandsIn(r, start, end) {
 			continue
 		}
-		mag, err := money.Abs(r.Amount.Amount)
-		if err != nil {
-			return 0, nil, fmt.Errorf("smoothed recurring %q: %w", r.ID, err)
-		}
-		contributions, err := postedContributions(budget, posted, r, mag, start, end, rates)
+		contributions, err := postedContributions(budget, posted, r, start, end, rates)
 		if err != nil {
 			return 0, nil, err
 		}

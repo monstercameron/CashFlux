@@ -82,51 +82,100 @@ type Payments struct {
 	allocMu    sync.Mutex
 	allocReady bool
 	alloc      map[time.Time]paymentShare
+	passed     map[string]time.Time
 }
 
 // billed is the bill that a household has for the payments of a debt.
 type billed struct {
-	// amount is what it asks for from the month of a day on, and least the smallest payment of the lender in the
-	// same currency.
-	amount money.Money
-	from   time.Time
-	least  int64
+	item domain.Recurring
+	// from is the first due date that it lists: the months before it ask for the payment that is saved for the debt.
+	from time.Time
 	// added is the day on which the household added the bill, or zero when that is not known.
 	added time.Time
-	// moves are those of the debt with every payment in that currency.
-	moves []move
+	// stands reports whether it is the payment of the debt in the month of a due date. One that comes to less than
+	// the lender asks for is something extra.
+	stands func(due time.Time) bool
+	// worth returns what a payment on the debt is worth in another currency.
+	worth func(m move, code string) (worth, error)
 }
 
-// currency is the one in which what a due date asks for and what was given to it are compared.
-func (p *Payments) currency() string {
-	if p.bill != nil {
-		return p.bill.amount.Currency
-	}
-	return p.account.Currency
+// worth is what a payment comes to in a currency.
+type worth struct {
+	amount int64
+	// known says that it could be worked out, and always that it could on all of the day of the payment.
+	known, always bool
 }
 
-// counted are the moves in that currency.
-func (p *Payments) counted() []move {
-	if p.bill != nil {
-		return p.bill.moves
+// amount is what the bill comes to for a due date of the debt.
+func (b *billed) amount(due time.Time) money.Money {
+	size := b.item.Amount
+	if len(b.item.PastAmounts) > 0 {
+		size = b.item.AmountOn(inMonth(b.item, due))
 	}
-	return p.moves
+	if size.IsNegative() {
+		size.Amount = -size.Amount // Household.billed has checked it
+	}
+	return size
 }
 
-func (p *Payments) least() int64 {
-	if p.bill != nil {
-		return p.bill.least
+// least is the smallest payment of the lender, as it was on a due date.
+func (p *Payments) least(due time.Time) int64 { return leastOn(p.account, due) }
+
+// billed reports whether the bill of the household is what pays a due date.
+func (p *Payments) billed(due time.Time) bool { return p.bill != nil && p.bill.stands(due) }
+
+// unlisted reports whether a due date is from before the bill of the household begins.
+func (p *Payments) unlisted(due time.Time) bool { return p.billed(due) && Months(p.bill.from, due) < 0 }
+
+// asks is what a due date asks for: the bill of the household from the month on in which it is due next, and
+// before that the payment that is saved for the debt, because nobody knows whether there was a bill. Both are as
+// they were on that day: a new amount changes nothing about what was due before.
+func (p *Payments) asks(due time.Time) money.Money {
+	if p.unlisted(due) {
+		return money.New(p.least(due), p.account.Currency)
 	}
-	return least(p.account)
+	return p.comesTo(due)
 }
 
-// asks is what a due date asks for: the bill of the household from the month on in which it is due next,
-// and before that the payment that is saved for the debt. What the bill came to then is not known.
-func (p *Payments) asks(due time.Time) int64 {
-	if p.bill != nil && Months(p.bill.from, due) >= 0 {
-		return p.bill.amount.Amount
+// comesTo is asks, also of the bill for a due date from before it begins.
+func (p *Payments) comesTo(due time.Time) money.Money {
+	if p.billed(due) {
+		return p.bill.amount(due)
 	}
-	return p.least()
+	return money.New(p.least(due), p.account.Currency)
+}
+
+// nothing is a due date that got no payment yet.
+func (p *Payments) nothing(due time.Time) paymentShare {
+	return paymentShare{code: p.comesTo(due).Currency}
+}
+
+// worth returns what a piece of a payment comes to in a currency.
+func (p *Payments) worth(x piece, code string) (worth, error) {
+	if code == p.account.Currency || p.bill == nil {
+		return worth{x.own, true, true}, nil
+	}
+	whole, err := p.bill.worth(x.move, code)
+	switch {
+	case err != nil:
+	case code == x.code:
+		whole.amount = x.left
+	case x.own != x.pay:
+		whole.amount, err = money.MulDiv(whole.amount, x.own, x.pay, money.RoundHalfAwayFromZero)
+	}
+	return whole, err
+}
+
+// pays reports whether what a due date got is all that it asks for. As long as nobody knew an exchange rate, the
+// smallest payment of the lender was what a bill in another currency asked for, and it still pays it.
+func (p *Payments) pays(due time.Time, got paymentShare, asks money.Money) bool {
+	return got.own > 0 && (got.in(asks.Currency) >= asks.Amount || got.noRate && got.own >= p.least(due))
+}
+
+// closed reports whether the statement before a due date was closed before a day, so that it is known what the
+// due date asks for. It is always known without one.
+func (p *Payments) closed(due, day time.Time) bool {
+	return p.account.StatementDay <= 0 || previous(p.account.StatementDay, due).Before(day)
 }
 
 type move struct {
@@ -203,7 +252,7 @@ func buildMoves(account domain.Account, rows []domain.Transaction, refunds map[s
 				}
 			}
 		case row.BillAccountID == account.ID:
-			m.pay = inCurrencyOf(account, row.Amount, rates)
+			m.pay = inCurrencyOf(account, row.Amount, m.day, rates)
 		default:
 			continue
 		}
@@ -215,9 +264,10 @@ func buildMoves(account domain.Account, rows []domain.Transaction, refunds map[s
 	return moves, first
 }
 
-// inCurrencyOf is the size of an expense that was linked to the bill of a debt, in the currency of the debt.
-// Without an exchange rate it is the payment that is saved, because somebody said that it paid the bill.
-func inCurrencyOf(account domain.Account, amount money.Money, rates currency.Rates) int64 {
+// inCurrencyOf is the size of an expense that was linked to the bill of a debt, in the currency of the debt, at
+// the exchange rate of its day. Without one it is the payment that is saved, because somebody said that it paid the
+// bill.
+func inCurrencyOf(account domain.Account, amount money.Money, day time.Time, rates currency.Rates) int64 {
 	size, err := amount.AbsChecked()
 	if err != nil {
 		size.Amount = math.MaxInt64
@@ -225,26 +275,35 @@ func inCurrencyOf(account domain.Account, amount money.Money, rates currency.Rat
 	if size.Currency == account.Currency || size.Currency == "" {
 		return size.Amount
 	}
-	if size, err = rates.Convert(size, account.Currency); err != nil {
-		return max(1, least(account))
+	converted, _, always, err := rates.ConvertOn(size, account.Currency, day)
+	if err != nil || !always {
+		return max(1, leastOn(account, day), converted.Amount)
 	}
-	return size.Amount
+	return converted.Amount
 }
 
 // On returns what the records say about a due date of the debt. It judges the history of whether
 // money came in during this due date's own window [From, To] and stays as it is even when an early
 // payment in [From, due) went to cover a missed prior due date; Done, PaidFor, PaidOn, Rest and
-// Behind use the once-per-cent oldest-first assignment instead.
+// Behind use the once-per-cent oldest-first assignment instead. A payment in the days of a due date that was
+// paid already is for the next one, here as well.
 func (p *Payments) On(due time.Time) (Due, error) {
+	if _, err := p.allocate(); err != nil {
+		return Due{}, err
+	}
 	out := Due{Day: due, From: p.opens(due), To: due.AddDate(0, 0, GraceDays), Verdict: Unjudged}
 	later := int64(0)
 	for _, m := range p.moves {
-		if m.day.Before(out.From) {
+		to, passed := p.passed[m.id]
+		here := passed && to.Equal(due)
+		if m.day.Before(out.From) && !here {
 			continue
 		}
 		var err error
-		if later, err = money.Add(later, m.in); err != nil {
-			return Due{}, err
+		if !m.day.Before(out.From) {
+			if later, err = money.Add(later, m.in); err != nil {
+				return Due{}, err
+			}
 		}
 		if m.day.After(out.To) {
 			continue
@@ -252,7 +311,7 @@ func (p *Payments) On(due time.Time) (Due, error) {
 		if m.unsure != nil {
 			out.Unsure = append(out.Unsure, *m.unsure)
 		}
-		if m.pay <= 0 {
+		if m.pay <= 0 || passed && !here {
 			continue
 		}
 		if out.Amount, err = money.Add(out.Amount, m.pay); err != nil {

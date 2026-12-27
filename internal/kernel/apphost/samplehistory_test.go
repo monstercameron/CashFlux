@@ -73,7 +73,7 @@ func tables(t *testing.T, app *appstate.App) map[string]map[string]map[string]an
 // the payments that belong to them.
 func TestTheHistoryOfTheSampleLeavesItAsItWas(t *testing.T) {
 	stays := map[string][]string{
-		"tasks": {"doneAt"}, "transactions": {"reviewed"}, "goals": {"lastReviewedAt"},
+		"tasks": {"doneAt"}, "transactions": {"reviewed"}, "goals": {"lastReviewedAt"}, "recurring": {"pastAmounts"},
 	}
 	for _, day := range sampleDays {
 		t.Run(day, func(t *testing.T) {

@@ -31,7 +31,7 @@ var allView = parts{view: "*"}
 // recorded holds the parts of every kind of record, by table. The names are those of the stored form.
 var recorded = map[string]parts{
 	"members":            {name: "name", kept: "id color isDefault role prefs custom order"},
-	"accounts":           {name: "name", kept: "id ownerId ownershipShares scope class type institution mask institutionId docRefs beneficiaryNote currency openingBalance liabilitySign debtRepair balanceAsOf varName creditLimit interestRateApr rateHistory minPayment paymentIncludes dueDayOfMonth termMonths originationDate statementDay lender includeInPayoff apy expectedReturnApr liquidityScore stabilityScore lockUntil monthlySavings revalueDays reconciliations freshnessExempt freshnessSnoozeUntil excludeFromNetWorth archived custom notes"},
+	"accounts":           {name: "name", kept: "id ownerId ownershipShares scope class type institution mask institutionId docRefs beneficiaryNote currency openingBalance liabilitySign debtRepair balanceAsOf varName creditLimit interestRateApr rateHistory minPayment paymentIncludes pastPayments dueDayOfMonth termMonths originationDate statementDay lender includeInPayoff apy expectedReturnApr liquidityScore stabilityScore lockUntil monthlySavings revalueDays reconciliations freshnessExempt freshnessSnoozeUntil excludeFromNetWorth archived custom notes"},
 	"accountgroups":      {name: "name", kept: "id accountIds order varName"},
 	"institutions":       {name: "name", kept: "id color icon supportPhone supportUrl note"},
 	"balance_snapshots":  {kept: "id accountId balanceMinor currency asOf debtMark"},
@@ -41,7 +41,7 @@ var recorded = map[string]parts{
 	"payeealiases":       {name: "display", kept: "id rawPayee createdAt history"},
 	"rules":              {name: "RenameDesc Match", kept: "ID SetCategoryID SetTags SetBillAccountID SetMemberID SetReviewed SetExcludeFromReports Order Conditions HitCount LastRunAt"},
 	"documents":          {name: "filename", kept: "id kind uploadedAt accountId memberId status extracted rowCount skippedCount duplicateCount failedCount rowsLinked checkpointId readBy"},
-	"recurring":          {name: "label", kept: "id amount cadence nextDue dueDay moves accountId categoryId paysAccountId paysNoDebt autopost autopay smoothIntoBudgets paused service provider createdAt"},
+	"recurring":          {name: "label", kept: "id amount cadence nextDue dueDay moves pastAmounts accountId categoryId paysAccountId paysNoDebt autopost autopay smoothIntoBudgets paused service provider createdAt"},
 	"subcancellations":   {name: "subName", kept: "id cancelledOn"},
 	"subignores":         {name: "subName", kept: "id ignoredOn"},
 	"budgets":            {name: "name", kept: "id scope ownerId categoryId period limit trackingOnly rollover rolloverStart limitHistory effectiveFrom methodology custom varName recurringCover coveredAt categoryIds trackedTags notes periodBoosts periodTopups periodNotes targetKind targetAmount targetDate linkedGoalId direction rolloverCapPeriods targetSnoozedUntil"},
@@ -69,7 +69,7 @@ var recorded = map[string]parts{
 	"workflows":          {name: "name", kept: "id enabled trigger condition actions"},
 	"workflowruns":       {kept: "id workflowId at dryRun matched effects event causeIds problem problemArgs"},
 	settingsTable: {
-		kept:   "defaultAccountId baseCurrency fxRates fxUpdatedAt openAiModel openAiReasoningEffort freshnessOverrides budgetMethodology flexBudget payoffBaseline aiSpendCapUsd twoDecimals",
+		kept:   "defaultAccountId baseCurrency fxRates fxUpdatedAt pastRates openAiModel openAiReasoningEffort freshnessOverrides budgetMethodology flexBudget payoffBaseline aiSpendCapUsd twoDecimals",
 		hidden: "openAiKey openAiBaseUrl",
 		view:   "music aiSpend",
 	},

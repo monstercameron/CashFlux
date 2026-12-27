@@ -100,10 +100,6 @@ func (o offer) bills() ([]LinkChoice, error) {
 		if !item.Amount.IsNegative() {
 			continue
 		}
-		size, err := item.Amount.AbsChecked()
-		if err != nil {
-			return nil, err
-		}
 		var best LinkChoice
 		item.NextDue = day(item.NextDue, item.NextDue)
 		for _, p := range item.Payments(paid.AddDate(0, 0, -billReach), paid.AddDate(0, 0, billReach)) {
@@ -112,6 +108,10 @@ func (o offer) bills() ([]LinkChoice, error) {
 				return nil, err
 			} else if done || best.RecordID != "" && daysBetween(due, paid) >= daysBetween(best.Day, paid) {
 				continue
+			}
+			size, err := item.AmountOn(p.Scheduled).AbsChecked()
+			if err != nil {
+				return nil, err
 			}
 			expected := billmatch.Occurrence{RecurringID: item.ID, DueDate: p.Scheduled, Day: due, Payee: o.b.names.Resolve(item.Label),
 				CategoryID: item.CategoryID, AmountMinor: size.Amount, Currency: size.Currency}

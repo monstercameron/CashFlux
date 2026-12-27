@@ -104,7 +104,7 @@ func (s Settings) Unreadable() []string {
 // RatesIn returns the exchange rates of the household for amounts that end up in base, with the decimals
 // that it counts each currency in.
 func (s Settings) RatesIn(base string) currency.Rates {
-	return currency.Rates{Base: base, Rates: s.FXRates, TwoDecimals: s.TwoDecimals}
+	return currency.Rates{Base: base, Rates: s.FXRates, TwoDecimals: s.TwoDecimals, Past: s.PastRates}
 }
 
 // BudgetMethod returns how the household budgets.

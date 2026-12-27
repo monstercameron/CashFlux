@@ -229,8 +229,12 @@ func (f accountForm) debtFields(ctx context.Context, m *validate.TypedForm[draft
 				func(d *draft, v time.Time) { d.RateFrom = v }),
 		)
 	}
+	least := field("min-payment", "minimum", draft.owed)
+	if f.MinPayment.IsPositive() {
+		least.Help = kit.Msg("web.accounts.form.minimum.help")
+	}
 	return append(out,
-		limit(m, field("min-payment", "minimum", draft.owed), func(d *draft) *money.Money { return &d.MinPayment }),
+		limit(m, least, func(d *draft) *money.Money { return &d.MinPayment }),
 		count(m, field("due-day", "due", draft.owed), func(d *draft) *int { return &d.DueDay }),
 	)
 }

@@ -44,7 +44,7 @@ func TestANewAmountOfABillLeavesPaidMonthsAlone(t *testing.T) {
 	}
 }
 
-// A bill of the 31st that got a new amount in April was due on the 30th from then on.
+// A bill of the 31st that gets a new amount in April stays one of the 31st, and only what is due from then on has it.
 func TestANewAmountKeepsTheDayOfABill(t *testing.T) {
 	now := utcOn(2026, 4, 28).Add(12 * time.Hour)
 	h := carHousehold(t, &now, 620_00, 31, 620_00)
@@ -58,7 +58,10 @@ func TestANewAmountKeepsTheDayOfABill(t *testing.T) {
 	if _, err := h.Recurring.Edit(t.Context(), form); err != nil {
 		t.Fatal(err)
 	}
-	if got := savedBill(t, h, "bill"); !got.NextDue.Equal(utcOn(2026, 4, 30)) || !got.Advance().NextDue.Equal(utcOn(2026, 5, 31)) {
-		t.Errorf("it is due on %v and then on %v", got.NextDue, got.Advance().NextDue)
+	if got := savedBill(t, h, "bill"); !got.NextDue.Equal(utcOn(2026, 3, 31)) || got.AmountOn(utcOn(2026, 3, 31)).Amount != -620_00 || got.AmountOn(utcOn(2026, 4, 30)).Amount != -700_00 {
+		t.Errorf("it is due on %v, for %v and then %v", got.NextDue, got.AmountOn(utcOn(2026, 3, 31)), got.AmountOn(utcOn(2026, 4, 30)))
+	}
+	if got := openBills(t, h); len(got) != 2 || got["04-30"].Amount != -700_00 {
+		t.Errorf("Bills lists %v", got)
 	}
 }

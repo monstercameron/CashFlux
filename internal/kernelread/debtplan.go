@@ -141,16 +141,10 @@ func (d *Debts) ahead(account domain.Account, terms repay.Terms) (int64, error) 
 	if err != nil {
 		return 0, err
 	}
-	given, err := payments.PaidFor(terms.First)
+	paid, err := payments.PaidToward(terms.First)
 	if err != nil {
 		return 0, err
 	}
-	// There is a rate when they are in two currencies: without one the debt is counted in its own.
-	inDebt, err := d.Rates.Convert(given, account.Currency)
-	if err != nil {
-		return 0, err
-	}
-	paid := inDebt.Amount
 	done, err := d.Done(account, terms.First)
 	if err != nil {
 		return 0, err

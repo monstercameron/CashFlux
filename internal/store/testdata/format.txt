@@ -56,6 +56,11 @@
 2 accounts[].ownershipShares{} int
 3 accounts[].paymentIncludes.Amount int64
 3 accounts[].paymentIncludes.Currency string
+3 accounts[].pastPayments[].amount.Amount int64
+3 accounts[].pastPayments[].amount.Currency string
+3 accounts[].pastPayments[].includes.Amount int64
+3 accounts[].pastPayments[].includes.Currency string
+3 accounts[].pastPayments[].until time.Time
 3 accounts[].rateHistory[].apr float64
 3 accounts[].rateHistory[].from time.Time
 2 accounts[].reconciliations[].at time.Time
@@ -668,6 +673,9 @@
 3 recurring[].moves[].from time.Time
 3 recurring[].moves[].to time.Time
 2 recurring[].nextDue time.Time
+3 recurring[].pastAmounts[].amount.Amount int64
+3 recurring[].pastAmounts[].amount.Currency string
+3 recurring[].pastAmounts[].until time.Time
 2 recurring[].paused bool
 3 recurring[].paysAccountId string
 3 recurring[].paysNoDebt bool
@@ -716,6 +724,9 @@
 2 settings.openAiKey string
 2 settings.openAiModel string
 2 settings.openAiReasoningEffort string
+3 settings.pastRates[].base string
+3 settings.pastRates[].rates{} money.Rate
+3 settings.pastRates[].until time.Time
 2 settings.payoffBaseline.currency string
 2 settings.payoffBaseline.startedAt time.Time
 2 settings.payoffBaseline.totalOwed int64

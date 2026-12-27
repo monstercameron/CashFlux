@@ -3,7 +3,6 @@
 package budgeting
 
 import (
-	"fmt"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
@@ -223,11 +222,7 @@ func PaysBill(budget domain.Budget, recurrings []domain.Recurring, t domain.Tran
 		if !r.Active() || !r.Amount.IsNegative() || r.CategoryID == "" || !budget.TracksCategory(r.CategoryID) {
 			continue
 		}
-		whole, err := r.Amount.AbsChecked()
-		if err != nil {
-			return false, fmt.Errorf("recurring %q magnitude: %w", r.ID, err)
-		}
-		paid, err := postedContributions(budget, one, r, whole.Amount, t.Date, after, rates)
+		paid, err := postedContributions(budget, one, r, t.Date, after, rates)
 		if err != nil || len(paid) > 0 {
 			return len(paid) > 0, err
 		}

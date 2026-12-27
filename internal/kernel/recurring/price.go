@@ -36,16 +36,7 @@ func (s service) AcceptPrice(ctx context.Context, change PriceChange) (kernel.Re
 		if _, err := rememberDebt(tx, &item, item, item.AccountID); err != nil {
 			return err
 		}
-		before := item
-		first, err := stillOpen(tx, item)
-		if err != nil {
-			return err
-		}
-		item = nextOn(item, first)
 		item.Amount = price
-		if err := keepPaid(tx, before, item); err != nil {
-			return err
-		}
 		return kernel.Put(tx, kernel.Recurring, item)
 	})
 }

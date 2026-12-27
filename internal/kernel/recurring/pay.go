@@ -47,9 +47,9 @@ func (s service) Pay(ctx context.Context, payment Payment) (Paid, error) {
 			note = ""
 		}
 		// What is left to pay this time says nothing about the next one, so item keeps its amount.
-		open := item
+		open := item.For(due)
 		if payment.Amount.Currency == "" && payment.Amount.Amount == 0 && item.Amount.IsNegative() {
-			if open.Amount, err = remainingDue(tx, item, due); err != nil {
+			if open.Amount, err = remainingDue(tx, open, due); err != nil {
 				return err
 			}
 		}
@@ -306,7 +306,7 @@ func catchUp(tx *kernel.Tx, known dates, open unbooked, item domain.Recurring) (
 			held = held || known.marked(item.ID, item.NextDue)
 		} else {
 			day := item.DayOf(item.NextDue)
-			err := book(tx, item, item, item.NextDue, day, "")
+			err := book(tx, item, item.For(item.NextDue), item.NextDue, day, "")
 			if errors.Is(err, kernel.ErrInvalid) {
 				tx.Notify(NoticeNotPosted, item.Label, day)
 				break

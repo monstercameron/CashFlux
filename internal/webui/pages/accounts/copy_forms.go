@@ -18,6 +18,7 @@ var formCopy = i18n.Catalog{
 		"web.accounts.form.limit":         "Credit limit",
 		"web.accounts.form.rate":          "Interest per year (%)",
 		"web.accounts.form.minimum":       "Minimum payment",
+		"web.accounts.form.minimum.help":  "A new amount counts from the next payment on.",
 		"web.accounts.form.due":           "Payment day",
 		"web.accounts.form.more":          "More choices",
 		"web.accounts.form.closes":        "Statement day",

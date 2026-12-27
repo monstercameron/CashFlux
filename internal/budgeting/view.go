@@ -389,11 +389,7 @@ func PostedRecurring(budget domain.Budget, recurrings []domain.Recurring, posted
 		if !recurring.Active() || !recurring.Amount.IsNegative() || recurring.CategoryID == "" || !budget.TracksCategory(recurring.CategoryID) || recurring.Smooths() {
 			continue
 		}
-		magnitude, err := money.Abs(recurring.Amount.Amount)
-		if err != nil {
-			return money.Money{}, fmt.Errorf("recurring %q magnitude: %w", recurring.ID, err)
-		}
-		contributions, err := postedContributions(budget, posted, recurring, magnitude, start, end, rates)
+		contributions, err := postedContributions(budget, posted, recurring, start, end, rates)
 		if err != nil {
 			return money.Money{}, err
 		}

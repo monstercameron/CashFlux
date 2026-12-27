@@ -190,6 +190,7 @@ def paymentRow (dueDay stmtDay ym todayOff minPay : Nat) (known : Bool) (statedT
   let stmtOpt := if stmtDay = 0 then none else some (prevDayOfMonth stmtDay ym due)
   let nextStmtOpt := if stmtDay = 0 then none else some (prevDayOfMonth stmtDay (ym + 1) nextDue)
   let next2StmtOpt := if stmtDay = 0 then none else some (prevDayOfMonth stmtDay (ym + 2) next2Due)
+  let next3StmtOpt := if stmtDay = 0 then none else some (prevDayOfMonth stmtDay (ym + 3) (dueSerial dueDay (ym + 3)))
   let prevFromDay := opensDay prev2Due prevStmtOpt
   let (fromDay, toDay) := onWindow prevDue due stmtOpt
   let (nextFromDay, _) := onWindow due nextDue nextStmtOpt
@@ -206,24 +207,14 @@ def paymentRow (dueDay stmtDay ym todayOff minPay : Nat) (known : Bool) (statedT
   let owedAt (fromD : Nat) : Int :=
     (-statedToday) + rawMoves.foldl (fun acc m => if m.1 < fromD then acc else acc + m.2.1) 0
   let owedThen : Int := owedAt fromDay
-  let (paidAmt, booked, unsureCnt) := rawMoves.foldl (fun (pa, bk, uc) m =>
-    if m.1 < fromDay || toDay < m.1 then (pa, bk, uc)
-    else
-      let uc' := if m.2.2.2 then uc + 1 else uc
-      if m.2.2.1 = 0 then (pa, bk, uc')
-      else
-        let bk' := if bk = 0 || m.1 < bk then m.1 else bk
-        (pa + m.2.2.1, bk', uc')) (0, 0, 0)
-  let verdict := onVerdict marked paidAmt hasRecords firstDay fromDay due toDay today known owedThen unsureCnt
-  let dAfter := if booked = 0 then 0 else daysAfter due booked
   -- Once-per-cent oldest-first assignment across [prevDue, due, nextDue]:
   let payList := rawMoves.filterMap fun m => if m.2.2.1 > 0 then some (m.1, m.2.2.1) else none
   let sortedPays := match payList with
-    | [a, b] => if b.1 < a.1 then [b, a] else [a, b]
+    | [a, b] => if b.1 < a.1 || (b.1 = a.1 && a.2 < b.2) then [b, a] else [a, b]
     | xs => xs
   let settledOn := if settledOff ≥ 0 && payList.any (fun m => m.1 = epoch2025 + settledOff.toNat)
     then some (epoch2025 + settledOff.toNat) else none
-  let mkSlot (d nextOp nextD : Nat) (fromD : Nat) (isMarked : Bool) : DueSlot :=
+  let mkSlot (d nextOp nextD : Nat) (fromD : Nat) (isMarked nextMarked : Bool) (closed nextClosed : Option Nat) : DueSlot :=
     { due := d
       graceEnd := d + graceDays
       nextOpens := nextOp
@@ -231,13 +222,25 @@ def paymentRow (dueDay stmtDay ym todayOff minPay : Nat) (known : Bool) (statedT
       marked := isMarked
       recordsCover := hasRecords && decide (firstDay < fromD)
       owedPositive := !known || decide (0 < owedAt fromD)
-      paidWith := if isMarked then settledOn else none }
+      paidWith := if isMarked then settledOn else none
+      nextPaidWith := if nextMarked then settledOn else none
+      closed := closed
+      nextClosed := nextClosed }
   let slots : List DueSlot := [
-    mkSlot prevDue fromDay due prevFromDay false,
-    mkSlot due nextFromDay nextDue fromDay marked,
-    mkSlot nextDue next2FromDay next2Due nextFromDay false
+    mkSlot prevDue fromDay due prevFromDay false marked stmtOpt nextStmtOpt,
+    mkSlot due nextFromDay nextDue fromDay marked false nextStmtOpt next2StmtOpt,
+    mkSlot nextDue next2FromDay next2Due nextFromDay false false next2StmtOpt next3StmtOpt
   ]
-  let shares := assignSchedule minPay sortedPays slots
+  let (shares, passed) := assignLoop minPay sortedPays {} slots
+  -- What `On` counts: the payments of the window without those passed on, and those passed to it.
+  let passedFrom (d : Nat) := passed.filterMap fun m => if m.1 = d then some m.2 else none
+  let window := (passedFrom due).foldl List.erase (payList.filter fun m => fromDay ≤ m.1 && m.1 ≤ toDay)
+  let counted := window.filter (fun m => !(passedFrom prevDue).contains m) ++ passedFrom prevDue
+  let paidAmt := (counted.map Prod.snd).sum
+  let booked := counted.foldl (fun acc m => if acc = 0 || m.1 < acc then m.1 else acc) 0
+  let unsureCnt := (rawMoves.filter fun m => m.2.2.2 && fromDay ≤ m.1 && m.1 ≤ toDay).length
+  let verdict := onVerdict marked paidAmt hasRecords firstDay fromDay due toDay today known owedThen unsureCnt
+  let dAfter := if booked = 0 then 0 else daysAfter due booked
   let shCurr := shares[1]!
   let shNext := shares[2]!
   let doneCurr := isDone marked known (-statedToday) due today shCurr.paid minPay

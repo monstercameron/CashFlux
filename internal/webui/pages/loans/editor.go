@@ -173,7 +173,7 @@ func fields(ctx context.Context, model *validate.TypedForm[loans.Terms], form lo
 		)
 	}
 	out = append(out,
-		design.AmountInput(model, widgets.Field{Name: "payment", Label: label("payment")},
+		design.AmountInput(model, widgets.Field{Name: "payment", Label: label("payment"), Help: label("payment.help")},
 			func(d loans.Terms) *money.Money { return d.Payment }, func(d *loans.Terms, v *money.Money) { d.Payment = v }, inCurrency),
 	)
 	if form.Mortgage || form.Includes != nil {

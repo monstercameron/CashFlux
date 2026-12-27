@@ -172,6 +172,8 @@ type Rates struct {
 	Rates map[string]money.Rate
 	// TwoDecimals are the units of the household whose amounts are converted.
 	TwoDecimals Units
+	// Past are the tables that held before, by the day until which they did.
+	Past []Past
 }
 
 // rateToBase returns how many base units one unit of code is worth.

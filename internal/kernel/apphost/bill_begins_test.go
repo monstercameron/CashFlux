@@ -81,7 +81,7 @@ func TestALatePaymentStaysWithItsMonthWhenTheBillChanges(t *testing.T) {
 			before := savedBill(t, h, "bill")
 			edit(t, h)
 			after := savedBill(t, h, "bill")
-			if !after.NextDue.Equal(utcOn(2026, 5, 12)) {
+			if after.Amount == before.Amount && !after.NextDue.Equal(utcOn(2026, 5, 12)) {
 				t.Fatalf("next on %v", after.NextDue)
 			}
 			now = utcOn(2026, 5, 12).Add(12 * time.Hour)

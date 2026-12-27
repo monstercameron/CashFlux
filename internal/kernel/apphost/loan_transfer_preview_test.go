@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/device"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
@@ -46,7 +47,7 @@ func openLoanApp(t *testing.T, clock func() time.Time, accts []domain.Account, t
 	if err := app.Store().PutTransactionsAtomic(txns); err != nil {
 		t.Fatal(err)
 	}
-	h, err := New(app, Options{})
+	h, err := New(app, Options{Settings: device.New(app, device.Options{})})
 	if err != nil {
 		t.Fatal(err)
 	}

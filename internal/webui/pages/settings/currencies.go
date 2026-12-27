@@ -210,10 +210,14 @@ func rateFields(model *validate.TypedForm[settings.RateDraft], now settings.Curr
 	if code == "" {
 		one = kit.Msg("web.settings.rate.worth.new")
 	}
+	day := widgets.Field{Name: "day", Label: kit.Msg("web.settings.rate.day"), Required: true}
+	if code != "" {
+		day.Help = kit.Msg("web.settings.rate.day.help")
+	}
 	return append(out,
 		design.TextInput(model, widgets.Field{Name: "worth", Label: one, Help: kit.Msg("web.settings.rate.in", i18n.Str("base", now.Base)), Required: true},
 			func(d settings.RateDraft) string { return d.Worth }, func(d *settings.RateDraft, v string) { d.Worth = v }),
-		design.DayInput(model, widgets.Field{Name: "day", Label: kit.Msg("web.settings.rate.day"), Required: true},
+		design.DayInput(model, day,
 			func(d settings.RateDraft) time.Time { return d.Day }, func(d *settings.RateDraft, v time.Time) { d.Day = v }),
 	)
 }

@@ -269,7 +269,7 @@ var preferenceOf = map[AmountKind]string{
 
 func (m baseMove) save(tx *kernel.Tx) error {
 	b := m.book
-	days := maps.Clone(b.settings.FXUpdatedAt)
+	before, days := b.settings.RatesIn(b.base), maps.Clone(b.settings.FXUpdatedAt)
 	b.settings.BaseCurrency = m.code
 	b.settings.FXRates, b.settings.FXUpdatedAt, b.settings.UnreadRates, b.rates = nil, nil, nil, make(map[string]money.Rate)
 	for _, rate := range m.Rates {
@@ -284,6 +284,7 @@ func (m baseMove) save(tx *kernel.Tx) error {
 			delete(b.settings.FXUpdatedAt, rate.Code)
 		}
 	}
+	b.keepRates(before)
 	preferences := make(map[string]any)
 	limits := false
 	for _, amount := range m.Amounts {

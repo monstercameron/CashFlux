@@ -72,6 +72,7 @@ type purchasesCache struct {
 	buys     map[purchasesKey]purchases
 	moves    map[purchasesKey]cachedMoves
 	payments map[paymentsKey]*Payments
+	months   map[time.Time]Household // asIn, by the first day of the month
 }
 
 // Remembering returns a copy of h that caches normalized purchase lookups, computed payment moves,
@@ -83,6 +84,7 @@ func (h Household) Remembering() Household {
 		buys:     make(map[purchasesKey]purchases),
 		moves:    make(map[purchasesKey]cachedMoves),
 		payments: make(map[paymentsKey]*Payments),
+		months:   make(map[time.Time]Household),
 	}
 	return h
 }
@@ -178,7 +180,7 @@ func (h Household) Payments(account domain.Account) (*Payments, error) {
 		p.dealtOn = func(due time.Time) (time.Time, error) { return h.dealtOn(account, due) }
 	}
 	p.names = h.booked(account, p.moves)
-	if p.bill, err = h.billed(account, p.moves, rows); err != nil {
+	if p.bill, err = h.billed(account, rows); err != nil {
 		return nil, err
 	}
 	if h.cache == nil {
@@ -206,7 +208,7 @@ func (h Household) dealt(account domain.Account, due time.Time) (bool, error) {
 	if done, err := h.Dealt(account.ID, due); err != nil || done {
 		return done, err
 	}
-	item, ok := h.Item(account)
+	item, ok := h.ItemIn(account, due)
 	if !ok {
 		return false, nil
 	}
@@ -271,7 +273,7 @@ func (h Household) Met(account domain.Account, due time.Time) (bool, error) {
 
 // booksItself reports whether the app is going to book a due date that is not dealt with.
 func (h Household) booksItself(account domain.Account, due time.Time) (bool, error) {
-	item, ok := h.Item(account)
+	item, ok := h.ItemIn(account, due)
 	if !ok || !item.Autopost || item.AccountID == "" {
 		return false, nil
 	}
@@ -291,7 +293,7 @@ func (h Household) Settled(billID string, due time.Time) (bool, error) {
 	if done, err := h.Dealt(billID, due); err != nil || done {
 		return done, err
 	}
-	account, ok := h.Debt(billID)
+	account, ok := h.DebtIn(billID, due)
 	if !ok {
 		return false, nil
 	}
@@ -304,7 +306,7 @@ func (h Household) PaidWith(billID string, due time.Time) (time.Time, error) {
 	if done, err := h.Dealt(billID, due); err != nil || done {
 		return time.Time{}, err
 	}
-	account, ok := h.Debt(billID)
+	account, ok := h.DebtIn(billID, due)
 	if !ok {
 		return time.Time{}, nil
 	}
@@ -319,7 +321,7 @@ func (h Household) PaidWith(billID string, due time.Time) (time.Time, error) {
 // part of the payment of a debt came in already, or when no more than that is owed: the first payment
 // from today on is not above what pays everything off. It is a bills.Rest.
 func (h Household) Rest(bill bills.Bill) (money.Money, error) {
-	account, ok := h.Debt(cmp.Or(bill.AnchorAccountID, bill.AccountID))
+	account, ok := h.DebtIn(cmp.Or(bill.AnchorAccountID, bill.AccountID), bill.Named())
 	if !ok {
 		return bill.Amount, nil
 	}
@@ -331,17 +333,13 @@ func (h Household) Rest(bill bills.Bill) (money.Money, error) {
 	if err != nil {
 		return money.Money{}, err
 	}
-	paid, err := payments.PaidFor(due)
+	given, err := payments.given(due)
 	if err != nil {
 		return money.Money{}, err
 	}
 	rest := bill.Amount
-	paid, known, err := h.in(paid, rest.Currency)
-	if err != nil {
-		return money.Money{}, err
-	}
-	if known && paid.IsPositive() && paid.Amount < rest.Amount {
-		rest.Amount -= paid.Amount
+	if paid := given.in(rest.Currency); paid > 0 && paid < rest.Amount && (rest.Currency == account.Currency || rest.Currency == given.code && !given.unknown) {
+		rest.Amount -= paid
 	}
 	if !payments.known || payments.owed <= 0 || !bills.NextDue(account.DueDayOfMonth, payments.today).Equal(due) {
 		return rest, nil
@@ -372,6 +370,50 @@ func ending(account domain.Account, owed int64, today time.Time) (int64, error) 
 		return owed, err
 	}
 	return money.Add(owed, max(0, account.PaymentIncludes.Amount))
+}
+
+// asIn returns the household with the amounts and exchange rates of the month of a day: what stood for a payment
+// then still does, whatever changed since.
+func (h Household) asIn(day time.Time) Household {
+	payers := h.payers()
+	then := payers.In(day)
+	if then.Same(payers) {
+		return h
+	}
+	month := dateutil.MonthStart(dateutil.CalendarDayUTC(day))
+	if h.cache != nil {
+		h.cache.mu.Lock()
+		defer h.cache.mu.Unlock()
+		if out, ok := h.cache.months[month]; ok {
+			return out
+		}
+	}
+	out := h
+	out.Accounts, out.Items = bills.AsIn(h.Accounts, h.Items, day)
+	out.cache = &purchasesCache{payers: then}
+	out.cache.once.Do(func() {})
+	if h.cache != nil {
+		h.cache.months[month] = out
+	}
+	return out
+}
+
+// ItemIn is Item for the due date of a month.
+func (h Household) ItemIn(account domain.Account, due time.Time) (domain.Recurring, bool) {
+	then := h.asIn(due)
+	if i := slices.IndexFunc(then.Accounts, func(other domain.Account) bool { return other.ID == account.ID }); i >= 0 {
+		account = then.Accounts[i]
+	}
+	return then.Item(account)
+}
+
+// DebtIn is Debt for the due date of a month.
+func (h Household) DebtIn(billID string, due time.Time) (domain.Account, bool) {
+	account, ok := h.asIn(due).Debt(billID)
+	if !ok {
+		return account, false
+	}
+	return domain.AccountByID(h.Accounts, account.ID)
 }
 
 // Debt returns the debt that a bill is the payment of.
@@ -458,8 +500,13 @@ func stands(item *domain.Recurring, account *domain.Account) bool {
 }
 
 // least is the size of the payment that is saved for a debt.
-func least(account domain.Account) int64 {
-	size, err := account.MinPayment.AbsChecked()
+func least(account domain.Account) int64 { return sizeOf(account.MinPayment) }
+
+// leastOn is least as it was on a day.
+func leastOn(account domain.Account, day time.Time) int64 { return sizeOf(account.PaymentOn(day)) }
+
+func sizeOf(payment money.Money) int64 {
+	size, err := payment.AbsChecked()
 	if err != nil {
 		return math.MaxInt64
 	}
