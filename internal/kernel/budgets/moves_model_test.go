@@ -273,7 +273,11 @@ func checkProposalWithinVector(t *testing.T, row int, v []int64) {
 	monthlyBase, wantOwn, wantBack := v[3], v[4], v[5]
 
 	f := kerneltest.New(t)
-	f.Clock.Set(date(time.January, 1))
+	day := date(time.January, 1)
+	if period == domain.PeriodWeekly || period == domain.PeriodBiweekly {
+		day = date(time.November, 1) // A period begins on it, so a new amount holds for the whole month, as in the model.
+	}
+	f.Clock.Set(day)
 	seedModelRates(t, f)
 	kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: "c1", Name: "C1", Kind: domain.KindExpense})
 	// Seed a very large budget so capping at Max=monthlyBase exercises planner.within directly.
@@ -285,7 +289,7 @@ func checkProposalWithinVector(t *testing.T, row int, v []int64) {
 	kerneltest.Seed(t, f, kernel.Budgets, b)
 	api := budgets.New(f.Kernel)
 	maxMoney := usd(monthlyBase)
-	prop := propose(t, api, budgets.PlanAsk{Day: date(time.January, 1), Start: budgets.StartNow, Max: &maxMoney})
+	prop := propose(t, api, budgets.PlanAsk{Day: day, Start: budgets.StartNow, Max: &maxMoney})
 	if len(prop.Rows) != 1 {
 		t.Fatalf("row %d: expected 1 proposal row, got %+v", row, prop.Rows)
 	}

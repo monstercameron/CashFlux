@@ -425,6 +425,9 @@ ForGoodbool
 type Form struct {
 Draft
 Stampkernel.Stamp
+// CountsFrom is the day from which another amount would count. It is Day, or later when the week with it
+// began in the month before, which keeps its figures.
+CountsFromtime.Time
 // CarriesFrom is the first day from which the budget takes money over; zero when it does not, or when
 // nobody said since when.
 CarriesFromtime.Time
@@ -714,7 +717,8 @@ SpentIntime.Time
 Rows[]ProposalRow
 // Total is what the plan gives out, saving accounts included, and Accounts their part of it.
 Total, Accountskernel.Total
-// Fixed is the part of Total that Max cannot change.
+// Fixed is the part of Total that Max cannot change. That includes the days of a week that began in the
+// month before.
 Fixedkernel.Total
 // NoRoom reports that Fixed is more than Max already. The other amounts are then not changed.
 NoRoombool

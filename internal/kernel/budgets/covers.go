@@ -44,19 +44,9 @@ func (s service) Cover(ctx context.Context, cover Cover) (kernel.Receipt, error)
 		for _, id := range slices.Sorted(maps.Keys(touched)) {
 			b, before := planned[id], stored[id].WithBaseCurrency(in.base)
 			if cover.ForGood {
-				own := in.of(before)
-				start, end := own.rangeOf(before.Period)
-				base, err := budgeting.BaseInPeriod(before, start, end)
-				if err != nil {
-					return err
-				}
 				covered := b.CoveredAt
-				if b.Limit != base {
-					if b, err = budgeting.LimitFrom(before, b.Limit.Amount, own.day, in.weekStart, in.payday); err != nil {
-						return err
-					}
-				} else {
-					b = before
+				if b, err = in.movedForGood(before, b.Limit); err != nil {
+					return err
 				}
 				b.CoveredAt = covered
 			}
@@ -66,6 +56,28 @@ func (s service) Cover(ctx context.Context, cover Cover) (kernel.Receipt, error)
 		}
 		return nil
 	})
+}
+
+// movedForGood changes a budget for good by what the moves changed the amount of its period on the day by. limit
+// is that amount after them.
+func (c calendar) movedForGood(b domain.Budget, limit money.Money) (domain.Budget, error) {
+	start, end := c.of(b).rangeOf(b.Period)
+	base, err := budgeting.BaseInPeriod(b, start, end)
+	if err != nil {
+		return b, err
+	}
+	more, err := limit.Sub(base)
+	if err != nil || more.IsZero() {
+		return b, err
+	}
+	amount, err := c.standing(b)
+	if err == nil {
+		amount, err = amount.Add(more)
+	}
+	if err != nil {
+		return b, err
+	}
+	return c.newAmount(b, amount.Amount)
 }
 
 // applyMove changes the budgets a move touches in planned. Each move sees the ones before it, so
@@ -126,8 +138,10 @@ func checkMove(planned map[string]domain.Budget, to domain.Budget, move Move, fo
 		free := funds.Free
 		if forGood {
 			fromStart, fromEnd := budgeting.PeriodRangeAnchored(from.Period, in.Period.Own(from).Anchor, in.Period.WeekStart, in.Period.PayCycleAnchor)
-			if base, err := budgeting.BaseInPeriod(from, fromStart, fromEnd); err == nil && base.Amount-1 < free.Amount {
-				free = money.New(max(base.Amount-1, 0), free.Currency)
+			base, err := budgeting.BaseInPeriod(from, fromStart, fromEnd)
+			standing, standingErr := budgeting.StandingAmount(from, in.Period.Own(from).Anchor, in.Period.WeekStart, in.Period.PayCycleAnchor)
+			if err == nil && standingErr == nil {
+				free.Amount = min(free.Amount, max(min(base.Amount, standing.Amount)-1, 0)) // Something has to stay in every later period.
 			}
 		}
 		if amount.Amount > free.Amount {

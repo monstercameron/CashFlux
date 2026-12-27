@@ -225,6 +225,9 @@ type Edit struct {
 type Form struct {
 	Draft
 	Stamp kernel.Stamp
+	// CountsFrom is the day from which another amount would count. It is Day, or later when the week with it
+	// began in the month before, which keeps its figures.
+	CountsFrom time.Time
 	// CarriesFrom is the first day from which the budget takes money over; zero when it does not, or when
 	// nobody said since when.
 	CarriesFrom time.Time

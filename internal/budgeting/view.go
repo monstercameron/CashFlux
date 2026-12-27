@@ -37,6 +37,7 @@ func ResolveViewPeriod(start, end, now time.Time, weekStart time.Weekday, payCyc
 // first day of the budget when it began later. ok is false for a budget that begins after the view. A
 // budget with a period shorter than a month can begin in the middle of one.
 func (p ViewPeriod) For(b domain.Budget, end time.Time) (at ViewPeriod, ok bool) {
+	p = p.ahead(b)
 	if b.EffectiveFrom.IsZero() {
 		return p, true
 	}
@@ -45,6 +46,15 @@ func (p ViewPeriod) For(b domain.Budget, end time.Time) (at ViewPeriod, ok bool)
 		p.Anchor = begins
 	}
 	return p, begins.Before(end)
+}
+
+// ahead looks at a month that has not begun in the first whole period of a budget, the one that a new amount
+// for that month starts with. The week before it may be running already.
+func (p ViewPeriod) ahead(b domain.Budget) ViewPeriod {
+	if p.Anchor.Day() == 1 && p.Anchor.After(p.Now) {
+		p.Anchor = AmountStart(b.Period, p.Anchor, p.WeekStart, p.PayCycleAnchor)
+	}
+	return p
 }
 
 // Begun reports whether a budget began by the day of the view. Until then it has no limit, so nothing can be
@@ -57,6 +67,7 @@ func (p ViewPeriod) Begun(b domain.Budget) bool {
 // first day. A month that is over is looked at from its first day, and until a budget began it has no limit.
 // For every other budget it is the view itself.
 func (p ViewPeriod) Own(b domain.Budget) ViewPeriod {
+	p = p.ahead(b)
 	at, within := p.For(b, dateutil.AddMonths(dateutil.MonthStart(p.Anchor), 1))
 	if !within || at.Anchor.After(p.Now) {
 		return p

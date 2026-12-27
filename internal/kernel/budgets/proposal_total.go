@@ -55,11 +55,15 @@ func (p *planner) propose(r kernel.Reader) (Proposal, error) {
 		if err != nil {
 			return fail(err)
 		}
-		to := &fixed
+		settled := monthly
 		if row.free() {
-			to, rows, weights = &free, append(rows, row), append(weights, monthly)
+			settled = row.settled
+			rows, weights = append(rows, row), append(weights, monthly-settled)
 		}
-		if *to, err = money.Add(*to, monthly); err != nil {
+		if fixed, err = money.Add(fixed, settled); err != nil {
+			return fail(err)
+		}
+		if free, err = money.Add(free, monthly-settled); err != nil {
 			return fail(err)
 		}
 	}
@@ -120,7 +124,7 @@ func (p *planner) applyMax(limit *money.Money, fixed, total int64, rows []*planR
 	return total, nil
 }
 
-// monthlyOf adds up what rows take in a month.
+// monthlyOf adds up what rows take in a month, besides what is settled.
 func (p *planner) monthlyOf(rows []*planRow) (int64, error) {
 	total := int64(0)
 	for _, row := range rows {
@@ -128,7 +132,7 @@ func (p *planner) monthlyOf(rows []*planRow) (int64, error) {
 		if err != nil {
 			return 0, err
 		}
-		if total, err = money.Add(total, monthly); err != nil {
+		if total, err = money.Add(total, monthly-row.settled); err != nil {
 			return 0, err
 		}
 	}

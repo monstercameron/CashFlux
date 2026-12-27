@@ -68,7 +68,11 @@ func (in *saved) add(tx *kernel.Tx, draft Draft) (string, error) {
 	if err := problems.Err(); err != nil {
 		return "", err
 	}
-	b = budgeting.StartBudget(b, in.day, in.weekStart, in.payday)
+	begins := in.day
+	if month := dateutil.MonthStart(in.day); month.After(in.now) {
+		begins = budgeting.AmountStart(b.Period, in.day, in.weekStart, in.payday) // Planned for a later month, it stays out of this one.
+	}
+	b = budgeting.StartBudget(b, begins, in.weekStart, in.payday)
 	b.EffectiveFrom = b.RolloverStart
 	if err := kernel.Create(tx, kernel.Budgets, b); err != nil {
 		return "", err
@@ -128,8 +132,7 @@ func (s service) Edit(ctx context.Context, edit Edit) (kernel.Receipt, error) {
 
 // withAmount gives b, whose history is still that of before, its period and amount.
 func (in calendar) withAmount(b, before domain.Budget, period domain.Period, amount money.Money) (domain.Budget, error) {
-	start, end := in.rangeOf(before.Period)
-	current, err := budgeting.BaseInPeriod(before, start, end)
+	current, err := in.standing(before)
 	if err != nil {
 		return b, err
 	}
@@ -151,7 +154,7 @@ func (in calendar) withAmount(b, before domain.Budget, period domain.Period, amo
 		return budgeting.ChangePeriod(b, period, amount.Amount, in.day, in.weekStart, in.payday)
 	}
 	if changed {
-		if b, err = budgeting.LimitFrom(b, amount.Amount, in.day, in.weekStart, in.payday); err != nil {
+		if b, err = in.newAmount(b, amount.Amount); err != nil {
 			return b, err
 		}
 	}

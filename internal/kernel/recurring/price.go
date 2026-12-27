@@ -93,12 +93,12 @@ func raise(tx *kernel.Tx, item domain.Recurring, change PriceChange) error {
 	}
 	budget = budget.WithBaseCurrency(household.BaseCurrency)
 	weekStart, payday := preferences.WeekStartWeekday(), preferences.PayAnchor()
-	start, _ := budgeting.PeriodRangeAnchored(budget.Period, tx.Today(), weekStart, payday)
+	start := budgeting.AmountStart(budget.Period, tx.Today(), weekStart, payday)
 	_, after, err := raised(budget, item, change.Price, start, kernelread.Rates(household))
 	if err != nil {
 		return problem("budget", ProblemBudget)
 	}
-	if budget, err = budgeting.LimitFrom(budget, after.Amount, tx.Today(), weekStart, payday); err != nil {
+	if budget, err = budgeting.NewAmount(budget, after.Amount, tx.Today(), tx.Today(), weekStart, payday); err != nil {
 		return problem("budget", ProblemBudget)
 	}
 	return kernel.Put(tx, kernel.Budgets, budget)

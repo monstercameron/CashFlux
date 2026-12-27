@@ -40,8 +40,16 @@ func (p *planner) budgetAsSaved(row planRow, amount money.Money) (domain.Budget,
 	}
 	own := p.calendar
 	own.day = p.month
-	own = own.of(row.budget)
-	return budgeting.LimitFrom(row.budget, amount.Amount, own.day, p.weekStart, p.payday)
+	return own.newAmount(row.budget, amount.Amount)
+}
+
+// settledOf returns the part of a budget's month that no new amount changes: the days of a week that began in
+// the month before, which keep the amount they have.
+func (p *planner) settledOf(row planRow) (int64, error) {
+	if row.New || !budgeting.AmountStart(row.budget.Period, p.month, p.weekStart, p.payday).After(p.month) {
+		return 0, nil
+	}
+	return p.rowMonthlyWith(row, money.Zero(row.budget.Limit.Currency))
 }
 
 // rowMonthly returns what row contributes to Page in the planned month with

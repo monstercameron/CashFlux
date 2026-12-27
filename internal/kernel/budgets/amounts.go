@@ -81,18 +81,16 @@ func (in saved) changeAmount(tx *kernel.Tx, change Change) error {
 	if err := problems.Err(); err != nil {
 		return err
 	}
-	own := in.of(b)
-	start, end := own.rangeOf(b.Period)
-	current, err := budgeting.BaseInPeriod(b, start, end)
+	current, err := in.standing(b)
 	if err != nil {
 		return err
 	}
-	latest, err := latestBaseInMonth(b, own.day, in.weekStart, in.payday)
+	latest, err := latestBaseInMonth(b, in.of(b).day, in.weekStart, in.payday)
 	if err != nil {
 		return err
 	}
 	if change.Amount != current || change.Amount != latest {
-		if b, err = budgeting.LimitFrom(b, change.Amount.Amount, own.day, in.weekStart, in.payday); err != nil {
+		if b, err = in.newAmount(b, change.Amount.Amount); err != nil {
 			return err
 		}
 	}
@@ -114,7 +112,7 @@ func (s service) AdjustAll(ctx context.Context, adjustment Adjustment) (Adjusted
 			}
 			b = b.WithBaseCurrency(in.base)
 			if adjustment.ForGood {
-				b, err = budgeting.LimitFrom(b, line.After, in.of(b).day, in.weekStart, in.payday)
+				b, err = in.newAmount(b, line.After)
 			} else {
 				b, err = b.WithPeriodBoostChecked(in.of(b).start(b.Period), line.Delta())
 			}
@@ -187,15 +185,15 @@ func (c calendar) adjustable(all []domain.Budget, figures budgeting.ViewInput, f
 	}
 	overlays := budgeting.AdjustOverlaysAt(budgets, figures)
 	for i, b := range budgets {
-		start, end := c.of(b).rangeOf(b.Period)
 		if forGood {
-			base, err := budgeting.BaseInPeriod(b, start, end)
+			base, err := c.standing(b)
 			if err != nil {
 				return nil, nil, err
 			}
 			budgets[i].Limit = base
 			continue
 		}
+		start, end := c.of(b).rangeOf(b.Period)
 		win, err := budgeting.ActivePeriod(b, start, end)
 		if err != nil {
 			return nil, nil, err
@@ -260,8 +258,7 @@ func (in calendar) raisedThisPeriod(b domain.Budget, by int64) (domain.Budget, e
 }
 
 func (in calendar) raisedForGood(b domain.Budget, by int64) (domain.Budget, error) {
-	start, end := in.rangeOf(b.Period)
-	base, err := budgeting.BaseInPeriod(b, start, end)
+	base, err := in.standing(b)
 	if err != nil {
 		return b, err
 	}
@@ -269,13 +266,13 @@ func (in calendar) raisedForGood(b domain.Budget, by int64) (domain.Budget, erro
 	if err != nil || money.New(amount, b.Limit.Currency).ExceedsMax() {
 		return b, tooLarge()
 	}
-	if boost := b.PeriodBoosts[start.Format(time.DateOnly)]; boost > 0 {
+	if boost := b.PeriodBoost(in.start(b.Period)); boost > 0 {
 		effective, err := money.Add(amount, boost)
 		if err != nil || money.New(effective, b.Limit.Currency).ExceedsMax() {
 			return b, tooLarge()
 		}
 	}
-	return budgeting.LimitFrom(b, amount, in.day, in.weekStart, in.payday)
+	return in.newAmount(b, amount)
 }
 
 func tooLarge() error {

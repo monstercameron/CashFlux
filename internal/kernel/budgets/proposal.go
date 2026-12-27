@@ -74,7 +74,8 @@ type Proposal struct {
 	Rows []ProposalRow
 	// Total is what the plan gives out, saving accounts included, and Accounts their part of it.
 	Total, Accounts kernel.Total
-	// Fixed is the part of Total that Max cannot change.
+	// Fixed is the part of Total that Max cannot change. That includes the days of a week that began in the
+	// month before.
 	Fixed kernel.Total
 	// NoRoom reports that Fixed is more than Max already. The other amounts are then not changed.
 	NoRoom bool
@@ -127,6 +128,7 @@ type planRow struct {
 	stamp     kernel.Stamp
 	usual     *money.Money
 	savedBase money.Money
+	settled   int64 // see planner.settledOf
 	basePart  PlanPart
 }
 
@@ -306,6 +308,9 @@ func (p *planner) add(row planRow, needs needInfo, covers map[string]bool, probl
 		}
 		row.Kept, row.Amount = true, kept
 	}
+	if row.settled, err = p.settledOf(row); err != nil {
+		return err
+	}
 	row.CanTakeRest = !row.Running && len(row.Missing) == 0 && row.Period == Monthly && code == p.base && budgeting.ActiveOn(row.budget, p.month)
 	p.rows = append(p.rows, row)
 	return nil
@@ -314,8 +319,9 @@ func (p *planner) add(row planRow, needs needInfo, covers map[string]bool, probl
 // free reports whether a start and a maximum may change a row.
 func (r planRow) free() bool { return r.Included && !r.Kept && !r.Running && len(r.Missing) == 0 }
 
-// within returns the highest amount of a budget that is no more than a monthly one in the base
-// currency, accounting for cadence, exchange rate, and mid-month EffectiveFrom proration.
+// within returns the highest amount of a budget that adds no more than monthly, in the base currency, to what
+// is settled in the month. It accounts for cadence, exchange rate, and a budget or an amount that only begins
+// within the month.
 func (p *planner) within(row planRow, monthly int64) (money.Money, error) {
 	b := row.budget
 	out := money.Zero(b.Limit.Currency)
@@ -329,7 +335,11 @@ func (p *planner) within(row planRow, monthly int64) (money.Money, error) {
 	if own, err = budgeting.PeriodEquivalent(own, domain.PeriodMonthly, b.Period); err != nil {
 		return out, err
 	}
-	if activeStart, active := budgeting.ActiveRange(b, p.month, p.to); active && activeStart.After(p.month) {
+	activeStart, active := budgeting.ActiveRange(b, p.month, p.to)
+	if from := budgeting.AmountStart(b.Period, p.month, p.weekStart, p.payday); !row.New && from.After(activeStart) {
+		activeStart = from
+	}
+	if active && activeStart.After(p.month) {
 		monthDays := int64(dateutil.DaysBetween(p.month, p.to))
 		activeDays := int64(dateutil.DaysBetween(activeStart, p.to))
 		if activeDays > 0 && monthDays > activeDays {
@@ -340,14 +350,18 @@ func (p *planner) within(row planRow, monthly int64) (money.Money, error) {
 			}
 		}
 	}
+	most, err := money.Add(monthly, row.settled)
+	if err != nil {
+		return out, err
+	}
 	got, err := p.rowMonthlyWith(row, own)
 	if err != nil {
 		return out, err
 	}
-	if got <= monthly {
+	if got <= most {
 		return own, nil
 	}
-	// Binary search [0, own) for the largest amount whose monthly contribution is <= monthly.
+	// Binary search [0, own) for the largest amount whose monthly contribution is <= most.
 	lo, hi := int64(0), own.Amount
 	for lo+1 < hi {
 		mid := lo + (hi-lo)/2
@@ -355,7 +369,7 @@ func (p *planner) within(row planRow, monthly int64) (money.Money, error) {
 		if err != nil {
 			return out, err
 		}
-		if mGot <= monthly {
+		if mGot <= most {
 			lo = mid
 		} else {
 			hi = mid
@@ -387,7 +401,7 @@ func (p *planner) share(total int64, rows []*planRow, weights []int64, shrink bo
 		if err != nil {
 			return err
 		}
-		used += monthly
+		used += monthly - row.settled
 	}
 	switch {
 	case weight == 0:
@@ -463,6 +477,8 @@ func (p *planner) split(income int64) error {
 				target -= monthly
 				continue
 			}
+			target -= row.settled
+			monthly -= row.settled
 			rows, weights, even = append(rows, row), append(weights, monthly), even && monthly == 0
 		}
 		if len(rows) == 0 {

@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // calendar says which period of each budget is looked at.
@@ -70,6 +71,16 @@ func (c calendar) startCarry(b domain.Budget, before bool) (domain.Budget, error
 		day = dateutil.DayStart(b.EffectiveFrom)
 	}
 	return budgeting.StartCarry(b, day, c.weekStart, c.payday)
+}
+
+// standing returns the amount of a budget that a new one for the day replaces.
+func (c calendar) standing(b domain.Budget) (money.Money, error) {
+	return budgeting.StandingAmount(b, c.of(b).day, c.weekStart, c.payday)
+}
+
+// newAmount gives a budget another amount from the day on. It is the one way to change an amount for good.
+func (c calendar) newAmount(b domain.Budget, amount int64) (domain.Budget, error) {
+	return budgeting.NewAmount(b, amount, c.of(b).day, c.now, c.weekStart, c.payday)
 }
 
 func (c calendar) period() budgeting.ViewPeriod {

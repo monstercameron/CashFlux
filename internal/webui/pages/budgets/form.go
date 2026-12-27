@@ -3,6 +3,7 @@
 package budgets
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strings"
@@ -48,7 +49,7 @@ type budgetForm struct {
 }
 
 func (p *plan) form(ctx context.Context, open record) budgetForm {
-	return budgetForm{Choices: open.choices, plan: p, asked: open.asked, method: p.data.Peek().Method, from: design.Day(ctx, open.day, p.kernel.Today())}
+	return budgetForm{Choices: open.choices, plan: p, asked: open.asked, method: p.data.Peek().Method, from: design.Day(ctx, cmp.Or(open.why.Form.CountsFrom, open.day), p.kernel.Today())}
 }
 
 // draftOf is a budget as its form opens.

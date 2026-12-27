@@ -63,9 +63,10 @@ func StartCarry(b domain.Budget, day time.Time, weekStart time.Weekday, payAncho
 	return b, nil
 }
 
-// LimitFrom changes a budget's amount from the period that contains day onwards. Earlier periods
-// keep theirs, and changes recorded for later periods are replaced. Zero leaves the budget without
-// money from then on; its standing amount stays the last positive one, which other code relies on.
+// LimitFrom changes a budget's amount from AmountStart onwards: the period that contains day, or the next one
+// when that is a week or two weeks that began in the month before. Earlier periods keep theirs, and changes
+// recorded for later periods are replaced. Zero leaves the budget without money from then on; its standing
+// amount stays the last positive one, which other code relies on. A screen uses NewAmount.
 func LimitFrom(b domain.Budget, amount int64, day time.Time, weekStart time.Weekday, payAnchor time.Time) (domain.Budget, error) {
 	if day.IsZero() {
 		return domain.Budget{}, fmt.Errorf("budget effective date is required")
@@ -73,7 +74,7 @@ func LimitFrom(b domain.Budget, amount int64, day time.Time, weekStart time.Week
 	if amount < 0 {
 		return domain.Budget{}, fmt.Errorf("budget %q: a limit cannot be negative", b.ID)
 	}
-	start, _ := PeriodRangeAnchored(b.Period, day, weekStart, payAnchor)
+	start := AmountStart(b.Period, day, weekStart, payAnchor)
 	startKey := start.Format(time.DateOnly)
 	baseline, _ := PreviousPeriodRangeAnchored(b.Period, start, weekStart, payAnchor)
 	if !b.RolloverStart.IsZero() && b.RolloverStart.Before(baseline) {

@@ -58,8 +58,7 @@ func form(r kernel.Reader, b domain.Budget, in calendar) (Form, error) {
 		return Form{}, err
 	}
 	b = b.WithBaseCurrency(in.base)
-	start, end := in.of(b).rangeOf(b.Period)
-	amount, err := budgeting.BaseInPeriod(b, start, end)
+	amount, err := in.standing(b)
 	if err != nil {
 		return Form{}, err
 	}
@@ -71,7 +70,7 @@ func form(r kernel.Reader, b domain.Budget, in calendar) (Form, error) {
 			CarryOver: b.Rollover, CarryPeriods: b.RolloverCapPeriods, Note: b.Notes, Custom: cloneMap(b.Custom),
 			Target: Target{Kind: TargetKind(b.TargetKind), Amount: b.TargetAmount, Date: b.TargetDate, GoalID: b.LinkedGoalID},
 		},
-		Stamp: stamp, StandingCover: b.RecurringCover != nil,
+		Stamp: stamp, CountsFrom: budgeting.AmountCounts(b, in.of(b).day, in.now, in.weekStart, in.payday), StandingCover: b.RecurringCover != nil,
 	}
 	if in.carries(b) {
 		out.CarriesFrom = b.RolloverStart
