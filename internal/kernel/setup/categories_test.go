@@ -56,6 +56,22 @@ func TestAddCategories(t *testing.T) {
 			t.Errorf("%+v is not among %+v", s, all)
 		}
 	}
+	// Report R7-S8-2: essential starter categories carry Need without altering CategoryClass (Flex).
+	byID := map[string]domain.Category{}
+	for _, c := range all {
+		byID[c.ID] = c
+	}
+	for _, id := range []string{"starter-housing", "starter-utilities", "starter-groceries", "starter-transport", "starter-insurance", "starter-health"} {
+		if byID[id].Need != domain.NeedNeed {
+			t.Errorf("starter %s Need = %q, want need", id, byID[id].Need)
+		}
+		if byID[id].CategoryClass != "" {
+			t.Errorf("starter %s CategoryClass = %q, want empty so Flex is unchanged", id, byID[id].CategoryClass)
+		}
+	}
+	if byID["starter-eating-out"].Need != domain.NeedUnset {
+		t.Errorf("starter-eating-out Need = %q, want unset", byID["starter-eating-out"].Need)
+	}
 	page := read(t, area)
 	if page.Starters != nil || stepOf(page, setup.Categories) != (setup.StepState{Step: setup.Categories, Done: true, Count: 12}) {
 		t.Errorf("afterwards: %+v, %+v", page.Starters, page.Steps)

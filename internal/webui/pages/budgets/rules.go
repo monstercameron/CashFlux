@@ -130,7 +130,9 @@ func (p *plan) paySuggestion(ctx context.Context, now rx.Getter[budgets.Rules]) 
 		amt := *pay
 		use := widgets.Action{ID: "use-paycheck", Label: kit.Msg("web.budgets.income.usePay"), Variant: kit.Outline, Busy: p.do.IsBusy, OnClick: func() {
 			p.do.Run(design.RunOpts{
-				Do:   func(ctx context.Context) (kernel.Receipt, error) { return p.area.SetIncome(ctx, budgets.Income{Kind: budgets.FixedIncome, Fixed: amt}) },
+				Do: func(ctx context.Context) (kernel.Receipt, error) {
+					return p.area.SetIncome(ctx, budgets.Income{Kind: budgets.FixedIncome, Fixed: amt})
+				},
 				Done: kit.Msg("web.budgets.rules.saved"),
 			})
 		}}

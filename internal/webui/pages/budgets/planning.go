@@ -379,7 +379,9 @@ func detail(ctx context.Context, plan budgets.Proposal, row budgets.ProposalRow)
 
 // saveFooter keeps the total and Cancel + Save pinned at the bottom of the drawer.
 func (v *planner) saveFooter(ctx context.Context, now rx.Getter[proposed], summary h.Node) h.Node {
-	changes := func(plan budgets.Proposal) int { return len(plan.Plan.New) + len(plan.Plan.Changes) + len(plan.Plan.Needs) }
+	changes := func(plan budgets.Proposal) int {
+		return len(plan.Plan.New) + len(plan.Plan.Changes) + len(plan.Plan.Needs)
+	}
 	cancel := design.Button(ctx, kit.ButtonOpts{
 		Common: kit.Common{ID: "cancel-plan"}, Label: kit.Msg("web.cancel"), Variant: kit.Ghost,
 		OnClick: v.plan.close,

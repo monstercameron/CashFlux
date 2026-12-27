@@ -286,6 +286,11 @@ func (p picture) savings(r kernel.Reader, page *Page) error {
 		return err
 	}
 	page.CarriedIn.Missing = p.missing(append(page.CarriedIn.Missing, carriedMissing...))
+	return p.scaleSavings(r, page, savingBudgets, savedMissing)
+}
+
+func (p picture) scaleSavings(r kernel.Reader, page *Page, savingBudgets []money.Money, savedMissing []string) error {
+	var err error
 	if page.Saved.Amount, err = p.scaled(page.Saved.Amount); err != nil {
 		return err
 	}

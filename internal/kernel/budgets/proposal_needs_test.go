@@ -11,7 +11,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
-	"github.com/monstercameron/CashFlux/internal/kernel/setup"
 )
 
 // Report R7-S8-2: "Half for needs, 30% for wants, 20% for saving" must treat starter
@@ -21,32 +20,15 @@ import (
 func TestStartSplitUsesStarterNeedsAndInPlanToggle(t *testing.T) {
 	f := kerneltest.New(t)
 	f.Clock.Set(time.Date(2026, time.December, 27, 12, 0, 0, 0, time.UTC))
-	setupAPI := setup.New(f.Kernel, nil)
-	sp, err := setupAPI.Page(t.Context(), setup.View{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := setupAPI.AddCategories(t.Context(), sp.Starters); err != nil {
-		t.Fatal(err)
-	}
-
-	// Verify starter categories carry Need without changing CategoryClass (Flex untouched).
-	cats := kerneltest.All(t, f, kernel.Categories)
-	byID := map[string]domain.Category{}
-	for _, c := range cats {
-		byID[c.ID] = c
-	}
-	for _, id := range []string{"starter-housing", "starter-utilities", "starter-groceries", "starter-transport", "starter-insurance", "starter-health"} {
-		if byID[id].Need != domain.NeedNeed {
-			t.Errorf("starter %s Need = %q, want need", id, byID[id].Need)
-		}
-		if byID[id].CategoryClass != "" {
-			t.Errorf("starter %s CategoryClass = %q, want empty so Flex is unchanged", id, byID[id].CategoryClass)
-		}
-	}
-	if byID["starter-eating-out"].Need != domain.NeedUnset {
-		t.Errorf("starter-eating-out Need = %q, want unset", byID["starter-eating-out"].Need)
-	}
+	kerneltest.Seed(t, f, kernel.Categories,
+		domain.Category{ID: "starter-housing", Name: "Housing", Kind: domain.KindExpense, Need: domain.NeedNeed},
+		domain.Category{ID: "starter-utilities", Name: "Utilities", Kind: domain.KindExpense, Need: domain.NeedNeed},
+		domain.Category{ID: "starter-groceries", Name: "Groceries", Kind: domain.KindExpense, Need: domain.NeedNeed},
+		domain.Category{ID: "starter-transport", Name: "Transport", Kind: domain.KindExpense, Need: domain.NeedNeed},
+		domain.Category{ID: "starter-insurance", Name: "Insurance", Kind: domain.KindExpense, Need: domain.NeedNeed},
+		domain.Category{ID: "starter-health", Name: "Health", Kind: domain.KindExpense, Need: domain.NeedNeed},
+		domain.Category{ID: "starter-eating-out", Name: "Eating out", Kind: domain.KindExpense},
+	)
 
 	// Report numbers: income $2,400; Housing $900, Groceries $400, Eating out $150,
 	// Transport $200, Utilities $150; Plan January 2027 with StartSplit.

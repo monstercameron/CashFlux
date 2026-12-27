@@ -34,7 +34,7 @@ var pageCopy = i18n.Catalog{
 		"web.budgets.none.more":       {One: "Show {count} more", Other: "Show {count} more"},
 	},
 	Messages: map[string]string{
-		"web.budgets.title":        "Budgets",
+		"web.budgets.title":             "Budgets",
 		"web.budgets.empty.title":       "Decide where your money goes",
 		"web.budgets.empty.text":        "A budget says how much you want to spend, for example on groceries each month.",
 		"web.budgets.empty.member":      "{name} has no budgets",
@@ -43,10 +43,10 @@ var pageCopy = i18n.Catalog{
 		"web.budgets.empty.started":     "Budgets started now",
 		"web.budgets.empty.startsText":  "Open {month} to see them, or start them now.",
 		"web.budgets.empty.startsTitle": "Your budgets start on {day}",
-		"web.budgets.everyone":     "Show everyone",
-		"web.budgets.add":          "Add budget",
-		"web.budgets.budget":       "Budget",
-		"web.budgets.sep":          ", ",
+		"web.budgets.everyone":          "Show everyone",
+		"web.budgets.add":               "Add budget",
+		"web.budgets.budget":            "Budget",
+		"web.budgets.sep":               ", ",
 
 		"web.budgets.list":               "Budgets",
 		"web.budgets.group.saving":       "Saving up",
