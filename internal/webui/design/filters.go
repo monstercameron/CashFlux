@@ -66,8 +66,11 @@ type ViewsOpts struct {
 }
 
 var (
+	// In a horizontal toolbar row, flex: 1 1 0% with min-inline-size: min(12rem, 100%) keeps
+	// sibling controls like "Select" on the same line without inflating height to 12rem when
+	// Filters stands inside a vertical widgets.Stack.
 	filtersStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--fw-space-sm); flex: 1 1 12rem; min-width: 0"))
+		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--fw-space-sm); flex: 1 1 0%; min-inline-size: min(12rem, 100%)"))
 	}}
 	filterRowStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: flex; flex-wrap: wrap; align-items: center; gap: var(--fw-space-xs) var(--fw-space-sm)"))

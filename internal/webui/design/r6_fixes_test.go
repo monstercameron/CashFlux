@@ -318,14 +318,19 @@ func TestChosenWayAlignsUnderPanelAndBlendsEndLabel(t *testing.T) {
 	}
 }
 
-// R6-L7: Filters uses a bounded flex basis (12rem) so sibling toolbar buttons like "Select" stay on the
-// same line at 768 and 1024 px instead of wrapping alone onto a second row.
+// R6-L7 & R7: Filters uses a bounded inline minimum (min(12rem, 100%)) with flex: 1 1 0% so
+// sibling toolbar buttons like "Select" stay on the same line at 768 and 1024 px, while vertical
+// flex columns (widgets.Stack on Documents, Studio Figures, Rules, Activity) do not inherit a
+// 12rem (192px) vertical flex-basis that leaves an empty gap above the search bar.
 func TestFiltersUsesBoundedFlexBasis(t *testing.T) {
 	var all string
 	for _, entry := range filtersStyle.Sheet().StyleEntries() {
 		all += strings.ReplaceAll(entry.CSS, " ", "")
 	}
-	if !strings.Contains(all, "flex:1112rem") {
-		t.Errorf("filtersStyle should have flex: 1 1 12rem, got %q", all)
+	if strings.Contains(all, "flex:1112rem") {
+		t.Errorf("filtersStyle must not set a 12rem flex-basis (inflates height to 192px in column stacks), got %q", all)
+	}
+	if !strings.Contains(all, "flex:110%") || !strings.Contains(all, "min-inline-size:min(12rem,100%)") {
+		t.Errorf("filtersStyle should have flex: 1 1 0%% and min-inline-size: min(12rem, 100%%), got %q", all)
 	}
 }
