@@ -4,6 +4,13 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: accessibility and keyboard, second pass
+
+35 pages in light and dark: no violations in axe, no touch target below 44 px, no sideways scrolling at 400% zoom. The
+drawers that landed today had the faults: the loan form was treated as a record because of its key, and setting up sync
+forgot the keyboard between two steps. Still open are four things in the shared design files, among them a bar that
+covers a field when text is twice as large. A real screen reader has not been tried yet (#797).
+
 ## 2026-12-27: signs and icons, second pass
 
 All nine currency signs that were missing from headlines are there now, and no page draws an empty box in English or
