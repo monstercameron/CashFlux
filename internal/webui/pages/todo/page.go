@@ -31,11 +31,17 @@ type todo struct {
 	// folded holds the groups a person closed. They are open again on the next visit.
 	folded      *rx.Signal[[]string]
 	nearSuggest *rx.Signal[bool]
-	suggested   *design.Data[[]tasks.Suggestion]
+	suggested   *design.Data[suggestResult]
 	// fewer is whether a person folded the suggestions, once they did either.
 	fewer *rx.Signal[*bool]
 	// chosen are the rows a person selected. Each time the list opens it begins with none.
 	chosen *design.Selection
+}
+
+// suggestResult distinguishes suggestions not yet loaded from an empty answer.
+type suggestResult struct {
+	loaded bool
+	items  []tasks.Suggestion
 }
 
 // sheet is what the kernel returned, with what it was asked for. While another view loads, the
@@ -75,11 +81,15 @@ func Page(area tasks.API) router.PageFunc {
 			}
 			return p.wide(t) || p.nearSuggest.Get(t)
 		}
-		p.suggested = design.ReadBy(ctx, suggestAsked, func(ctx context.Context, asked bool) ([]tasks.Suggestion, error) {
+		p.suggested = design.ReadBy(ctx, suggestAsked, func(ctx context.Context, asked bool) (suggestResult, error) {
 			if !asked {
-				return nil, nil
+				return suggestResult{}, nil
 			}
-			return area.Suggestions(ctx)
+			items, err := area.Suggestions(ctx)
+			if err != nil {
+				return suggestResult{}, err
+			}
+			return suggestResult{loaded: true, items: items}, nil
 		})
 		p.opened = design.ReadBy(ctx, panelAt(rc), p.record)
 		return h.Fragment(
