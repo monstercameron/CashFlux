@@ -98,7 +98,7 @@ type home struct {
 	health Health
 }
 
-func household(t *testing.T, options ...func(*kernel.Config)) *home {
+func household(t testing.TB, options ...func(*kernel.Config)) *home {
 	t.Helper()
 	h := &home{Fixture: kerneltest.New(t, options...), service: &fakeService{answer: says("You spent $400.")}}
 	h.service.connection = aidesk.Connection{State: Ready, Name: "OpenAI", Address: "https://api.openai.com/v1", Model: "small", Price: &aidesk.Price{In: 100, Out: 1000}}
@@ -154,14 +154,14 @@ func household(t *testing.T, options ...func(*kernel.Config)) *home {
 	return h
 }
 
-func (h *home) do(t *testing.T, plan func(tx *kernel.Tx) error) {
+func (h *home) do(t testing.TB, plan func(tx *kernel.Tx) error) {
 	t.Helper()
 	if _, err := h.Do(t.Context(), kernel.Command{Name: "test.do", Needs: kernel.EditRecords, Plan: plan}); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func (h *home) set(t *testing.T, change func(*settings.Settings)) {
+func (h *home) set(t testing.TB, change func(*settings.Settings)) {
 	t.Helper()
 	h.do(t, func(tx *kernel.Tx) error {
 		now, err := kernel.Settings(tx)

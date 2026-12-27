@@ -97,6 +97,14 @@ func readStarterBooks(r kernel.Reader, now time.Time) (*books, error) {
 	return b, nil
 }
 
+// talkBooks are the books of a conversation: the moment and the reader, without the household's records.
+// Only what looks into those can be asked of them: a message, how its proposal stands, and the service.
+func talkBooks(r kernel.Reader, now time.Time) *books {
+	b := &books{r: r, now: now}
+	b.Today = dateutil.DayStart(now)
+	return b
+}
+
 func finishBooks(b *books, asked lookback.Asked) (*books, error) {
 	var err error
 	if b.links, err = kernel.List(b.r, kernel.TxnLinks); err != nil {

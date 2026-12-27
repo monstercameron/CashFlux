@@ -227,43 +227,44 @@ func around(text, words string) string {
 	return ""
 }
 
+// Conversation reads what was said and how each proposal stands. It needs none of the household's money
+// records, so it does not read them.
 func (s service) Conversation(ctx context.Context, id string) (Conversation, error) {
 	c, err := s.connection(ctx)
 	if err != nil {
 		return Conversation{}, err
 	}
-	now := s.k.Now()
-	fast, needBooks, err := s.conversationFast(ctx, id, c, now)
-	if err != nil || !needBooks {
-		return fast, err
+	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Conversation, error) {
+		return s.conversation(talkBooks(r, s.k.Now()), c, id)
+	})
+}
+
+func (s service) conversation(b *books, c aidesk.Connection, id string) (Conversation, error) {
+	stored, found, err := kernel.Get(b.r, kernel.Conversations, id)
+	if err != nil {
+		return Conversation{}, err
 	}
-	return ask(ctx, s, func(b *books) (Conversation, error) {
-		stored, found, err := kernel.Get(b.r, kernel.Conversations, id)
-		if err != nil {
+	if !found {
+		if kid, err := keptIDFor(b.r); err != nil {
 			return Conversation{}, err
+		} else if id == kid {
+			return s.keptConversation(b, c, kid)
 		}
-		if !found {
-			if kid, err := keptIDFor(b.r); err != nil {
-				return Conversation{}, err
-			} else if id == kid {
-				return s.keptConversation(b, c, kid)
-			}
-			return Conversation{}, notFound(kernel.Conversations, id)
-		}
-		out := Conversation{ID: stored.ID, Title: stored.Title, Helper: HelperKind(stored.Helper), Today: b.Today, Share: Share(stored.Share),
-			Moved: moved(stored, string(c.To())), CanEdit: s.owns(stored), Stamp: titleStamp(stored)}
-		if out.Service, err = b.service(c); err != nil {
+		return Conversation{}, notFound(kernel.Conversations, id)
+	}
+	out := Conversation{ID: stored.ID, Title: stored.Title, Helper: HelperKind(stored.Helper), Today: b.Today, Share: Share(stored.Share),
+		Moved: moved(stored, string(c.To())), CanEdit: s.owns(stored), Stamp: titleStamp(stored)}
+	if out.Service, err = b.service(c); err != nil {
+		return out, err
+	}
+	for _, m := range stored.Messages {
+		message, err := b.readMessage(m)
+		if err != nil {
 			return out, err
 		}
-		for _, m := range stored.Messages {
-			message, err := b.readMessage(m)
-			if err != nil {
-				return out, err
-			}
-			out.Messages = append(out.Messages, message)
-		}
-		return out, nil
-	})
+		out.Messages = append(out.Messages, message)
+	}
+	return out, nil
 }
 
 // owns says whether the member may rename a conversation, remove it and ask one of its questions anew.
