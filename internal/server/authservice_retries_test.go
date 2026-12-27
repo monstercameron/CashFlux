@@ -83,7 +83,8 @@ func TestRetriesAskAboutTheAccount(t *testing.T) {
 }
 
 // A retried password reset shows the recovery code of the first answer, whichever setting the server
-// signs with, and none when that code no longer works.
+// signs with, and none when that code no longer works. When the key was replaced and the previous one
+// was not kept, the session of the first answer is over and the retry has to sign in.
 func TestRetriedResetsShowTheSameRecoveryCode(t *testing.T) {
 	const one, two = "session-key-number-one-0123456789", "session-key-number-two-0123456789"
 	for _, test := range []struct {
@@ -91,12 +92,13 @@ func TestRetriedResetsShowTheSameRecoveryCode(t *testing.T) {
 		before, after Config
 		newer         bool
 		same          bool
+		over          bool
 	}{
-		{"a session key", Config{SessionKey: one}, Config{SessionKey: one}, false, true},
-		{"only a master key", Config{MasterKey: "0123456789abcdef0123456789abcdef"}, Config{MasterKey: "0123456789abcdef0123456789abcdef"}, false, true},
-		{"a new session key, the previous one kept", Config{SessionKey: one}, Config{SessionKey: two, SessionKeyPrevious: one}, false, true},
-		{"a new session key alone", Config{SessionKey: one}, Config{SessionKey: two}, false, false},
-		{"a newer recovery code", Config{SessionKey: one}, Config{SessionKey: one}, true, false},
+		{"a session key", Config{SessionKey: one}, Config{SessionKey: one}, false, true, false},
+		{"only a master key", Config{MasterKey: "0123456789abcdef0123456789abcdef"}, Config{MasterKey: "0123456789abcdef0123456789abcdef"}, false, true, false},
+		{"a new session key, the previous one kept", Config{SessionKey: one}, Config{SessionKey: two, SessionKeyPrevious: one}, false, true, false},
+		{"a new session key alone", Config{SessionKey: one}, Config{SessionKey: two}, false, false, true},
+		{"a newer recovery code", Config{SessionKey: one}, Config{SessionKey: one}, true, false, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			store := openTestStore(t)
@@ -116,6 +118,12 @@ func TestRetriedResetsShowTheSameRecoveryCode(t *testing.T) {
 				}
 			}
 			again, err := newAuthService(store, test.after).ResetPassword(context.Background(), request)
+			if test.over {
+				if status.Code(err) != codes.Unauthenticated || again != (backendrpc.TokenPairResponse{}) {
+					t.Fatalf("the retry got %v, want Unauthenticated", err)
+				}
+				return
+			}
 			if err != nil {
 				t.Fatal(err)
 			}
