@@ -736,6 +736,7 @@
 2 sharedExpenses[].shares[].amount.Amount int64
 2 sharedExpenses[].shares[].amount.Currency string
 2 sharedExpenses[].shares[].memberId string
+3 sharedExpenses[].transactionId string
 2 subscriptionCancellations[].cancelledOn time.Time
 2 subscriptionCancellations[].id string
 2 subscriptionCancellations[].subName string
