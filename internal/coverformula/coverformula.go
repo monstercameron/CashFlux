@@ -28,6 +28,7 @@ import (
 type Context struct {
 	Base           map[string]float64
 	Txns           budgeting.NettedLedger
+	Accounts       []domain.Account
 	Rates          currency.Rates
 	Now            time.Time
 	WeekStart      time.Weekday
@@ -42,7 +43,7 @@ type Context struct {
 
 // ViewInput returns the shared budget evaluator inputs for formulas and covers.
 func (c Context) ViewInput() budgeting.ViewInput {
-	return budgeting.ViewInput{Ledger: &c.Txns, Transactions: c.Txns,
+	return budgeting.ViewInput{Ledger: &c.Txns, Transactions: c.Txns, Accounts: c.Accounts,
 		Categories: c.Categories, Recurring: c.Recurring, Rates: c.Rates, Base: c.Rates.Base,
 		PoolRollover: c.PoolRollover, HouseholdMethod: c.HouseholdMethod,
 		Period: budgeting.ViewPeriod{Anchor: c.Now, Now: c.Now, WeekStart: c.WeekStart, PayCycleAnchor: c.PayCycleAnchor}}

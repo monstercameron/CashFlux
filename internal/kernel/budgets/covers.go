@@ -184,7 +184,7 @@ func (c calendar) formulas(r kernel.Reader) (coverformula.Context, error) {
 		}
 	}
 	return coverformula.Context{
-		Base: engineenv.Vars(data), Txns: *figures.Ledger, Rates: c.rates, Now: c.now, WeekStart: c.weekStart,
+		Base: engineenv.Vars(data), Txns: *figures.Ledger, Accounts: data.Accounts, Rates: c.rates, Now: c.now, WeekStart: c.weekStart,
 		PayCycleAnchor: c.payday, Defs: data.CustomDefs, Categories: data.Categories, Recurring: data.Recurring, PoolRollover: c.pooled, HouseholdMethod: c.method,
 	}, nil
 }

@@ -172,3 +172,32 @@ func TestStandingCoversWithAHistoryThatCannotBeRead(t *testing.T) {
 		t.Errorf("got %+v, %v", receipt, err)
 	}
 }
+
+// Standing covers must evaluate source room with household Accounts so an outgoing transfer
+// to a savings account that happens to share a bill label does not steal bill-match priority
+// from the real expense and double-deduct the bill.
+func TestStandingCoverPassesAccountsToIgnoreSavingsTransfers(t *testing.T) {
+	f, api := coveredHousehold(t, domain.RecurringCover{AmountMinor: 3000})
+	kerneltest.Seed(t, f, kernel.Accounts,
+		domain.Account{ID: "chk-sc", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OwnerID: budgets.Shared},
+		domain.Account{ID: "sav-sc", Name: "Savings", Class: domain.ClassAsset, Type: domain.TypeSavings, Currency: "USD", OwnerID: budgets.Shared},
+	)
+	kerneltest.Seed(t, f, kernel.Recurring,
+		domain.Recurring{ID: "rec-club", Label: "Club fee", Amount: usd(-6000), Cadence: domain.CadenceMonthly, NextDue: date(time.March, 28), AccountID: "chk-sc", CategoryID: "fun"},
+	)
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{ID: "tx-club-exp", AccountID: "chk-sc", CategoryID: "fun", Date: date(time.March, 10), Desc: "Card charge", Amount: usd(-6000)},
+		domain.Transaction{ID: "tx-club-sav-out", AccountID: "chk-sc", TransferAccountID: "sav-sc", Date: date(time.March, 12), Desc: "Club fee", Amount: usd(-6000)},
+		domain.Transaction{ID: "tx-club-sav-in", AccountID: "sav-sc", TransferAccountID: "chk-sc", Date: date(time.March, 12), Desc: "Club fee", Amount: usd(6000)},
+	)
+	// On the Budgets page, fun-budget has $100 limit - $60 expense = $40 free (the savings transfer is not a loan payment).
+	p := page(t, api, budgets.View{})
+	if fun := line(t, p, "fun-budget"); fun.Free.Amount != 4000 {
+		t.Fatalf("page fun-budget Free = %v, want $40", fun.Free)
+	}
+	// Standing cover for $30 from fun-budget must succeed, matching the page.
+	if !open(t, api).Changed() {
+		t.Fatal("standing cover failed despite $40 free on the page")
+	}
+	check(t, limits(t, f, time.March), map[string]int64{"groceries-budget": 40000, "dining-budget": 23000, "fun-budget": 7000})
+}
