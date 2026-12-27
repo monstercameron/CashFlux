@@ -243,7 +243,7 @@ type Row struct {
 	// MoneyBack says that this incoming entry is marked as money back without a linked purchase,
 	// so it lowers spending on its own day instead of counting as income.
 	MoneyBack bool
-	Flow Flow
+	Flow      Flow
 	// CategoryID and Category are empty without one and for a split; Parts then counts its lines.
 	CategoryID, Category string
 	// CategoryIcon is the name of the glyph for Category.

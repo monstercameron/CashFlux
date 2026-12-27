@@ -46,7 +46,7 @@ func TestMoneyBackFormSwitchAndNothingFitsOffer(t *testing.T) {
 		// Seed a positive incoming transaction with no matching purchase to link to.
 		kerneltest.Seed(t, app.Fixture, kernel.Transactions, domain.Transaction{
 			ID: "mystery-refund", AccountID: "checking", CategoryID: "food",
-			Date: time.Date(2026, time.December, 18, 0, 0, 0, 0, time.UTC),
+			Date:  time.Date(2026, time.December, 18, 0, 0, 0, 0, time.UTC),
 			Payee: "Warranty Rebate", Desc: "Warranty Rebate",
 			Amount: money.New(35_00, "USD"), Reviewed: true,
 		})
