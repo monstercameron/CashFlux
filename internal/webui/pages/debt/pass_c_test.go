@@ -32,10 +32,10 @@ func TestInvalidExtraMarksFieldAndDisablesKeep(t *testing.T) {
 	s := b.open(t, "/debt?extra=300")
 	says(t, s, triedResult)
 
-	field := s.Field("Another amount ($)")
+	field := s.Field("Another amount a month ($)")
 	field.Input("51,67")
 	s.WaitFor("invalid state and disabled keep button", func() bool {
-		invalid, _ := s.Field("Another amount ($)").Attr("aria-invalid")
+		invalid, _ := s.Field("Another amount a month ($)").Attr("aria-invalid")
 		keep := s.Find("button", "Keep this plan")
 		if keep == nil {
 			return false
@@ -46,9 +46,9 @@ func TestInvalidExtraMarksFieldAndDisablesKeep(t *testing.T) {
 	says(t, s, "Enter an amount of zero or more")
 
 	// Clearing invalid text back to a valid value re-enables Keep.
-	s.Field("Another amount ($)").Input("75")
+	s.Field("Another amount a month ($)").Input("75")
 	s.WaitFor("valid re-enables keep", func() bool {
-		invalid, _ := s.Field("Another amount ($)").Attr("aria-invalid")
+		invalid, _ := s.Field("Another amount a month ($)").Attr("aria-invalid")
 		keep := s.Find("button", "Keep this plan")
 		if keep == nil {
 			return false
@@ -112,7 +112,7 @@ func TestSliderRefreshesValueTextWhenStopsChange(t *testing.T) {
 		t.Fatal("slider not found")
 	}
 	before, _ := sliders[0].Attr("aria-valuetext")
-	s.Field("Another amount ($)").Input("300")
+	s.Field("Another amount a month ($)").Input("300")
 	s.WaitFor("slider aria-valuetext updates", func() bool {
 		sls := s.QueryAll(`input[type="range"]`)
 		if len(sls) == 0 {

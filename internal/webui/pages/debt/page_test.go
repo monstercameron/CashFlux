@@ -211,22 +211,22 @@ func TestTryAndKeep(t *testing.T) {
 func TestAnotherAmount(t *testing.T) {
 	s := household(t).open(t, "/debt?extra=300")
 	says(t, s, triedResult)
-	fill(s, "Another amount ($)", "51.67")
+	fill(s, "Another amount a month ($)", "51.67")
 	says(t, s, "With $51.67 extra a month")
-	field := s.Field("Another amount ($)")
+	field := s.Field("Another amount a month ($)")
 	field.Input("-20")
 	field.Change("-20")
 	s.WaitFor("invalid error stays visible on blur", func() bool {
-		invalid, _ := s.Field("Another amount ($)").Attr("aria-invalid")
+		invalid, _ := s.Field("Another amount a month ($)").Attr("aria-invalid")
 		return invalid == "true" && strings.Contains(s.Text(), "Enter an amount of zero or more")
 	})
 	s.Press("button", "Back to your plan")
 	says(t, s, savedResult, "Pay in this order")
-	fill(s, "Another amount ($)", "75")
+	fill(s, "Another amount a month ($)", "75")
 	says(t, s, "With $75 extra a month")
-	s.Field("Another amount ($)").Input("")
+	s.Field("Another amount a month ($)").Input("")
 	says(t, s, "Without anything extra you are done in")
-	s.WaitFor("an empty field", func() bool { return s.Field("Another amount ($)").Value() == "" })
+	s.WaitFor("an empty field", func() bool { return s.Field("Another amount a month ($)").Value() == "" })
 }
 
 func TestSomebodyElseChangedIt(t *testing.T) {

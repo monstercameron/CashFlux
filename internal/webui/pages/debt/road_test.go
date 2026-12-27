@@ -45,7 +45,7 @@ func TestAnotherAmountDebouncesAndSavesLatest(t *testing.T) {
 	says(t, s, triedResult)
 
 	asked := b.queries.Load()
-	field := s.Field("Another amount ($)")
+	field := s.Field("Another amount a month ($)")
 	field.Input("10")
 	field.Input("20")
 	field.Input("75")
@@ -59,7 +59,7 @@ func TestAnotherAmountDebouncesAndSavesLatest(t *testing.T) {
 	}
 
 	// Typing a new amount and saving before debounce completes must save the latest typed amount.
-	field = s.Field("Another amount ($)")
+	field = s.Field("Another amount a month ($)")
 	field.Input("95")
 	s.Press("button", "Keep this plan")
 	says(t, s, "Plan saved")
@@ -82,7 +82,7 @@ func TestAnotherAmountRejectsDecimalCommaAndAcceptsGrouped(t *testing.T) {
 	says(t, s, triedResult)
 
 	asked := b.queries.Load()
-	field := s.Field("Another amount ($)")
+	field := s.Field("Another amount a month ($)")
 	field.Input("51,67")
 	time.Sleep(450 * time.Millisecond)
 	if got := b.queries.Load() - asked; got != 0 {
@@ -92,7 +92,20 @@ func TestAnotherAmountRejectsDecimalCommaAndAcceptsGrouped(t *testing.T) {
 		return !strings.Contains(s.Text(), triedResult)
 	})
 
-	field = s.Field("Another amount ($)")
+	field = s.Field("Another amount a month ($)")
 	field.Input("1,234.50")
 	says(t, s, "With $1,234.50 extra a month")
+}
+
+func TestAnotherAmountSaysMonthlyAndLinksAllocate(t *testing.T) {
+	b := household(t)
+	s := b.open(t, "/debt")
+	says(t, s, "Another amount a month ($)")
+	link := s.Find("link", "Only once? See Allocate")
+	if link == nil {
+		t.Fatal("missing one-time link to Allocate")
+	}
+	if href, _ := link.Attr("href"); href != "/allocate" {
+		t.Errorf("one-time link goes to %q, want /allocate", href)
+	}
 }
