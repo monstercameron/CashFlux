@@ -921,3 +921,95 @@ func TestOpeningInsideActiveTabPanel(t *testing.T) {
 		t.Fatal("expected assistant opening answer inside active tabpanel")
 	}
 }
+
+type gatedSecondaryAPI struct {
+	assistant.API
+	insightsGate chan struct{}
+	runsGate     chan struct{}
+	mu           sync.Mutex
+	insightsCalls int
+	runsCalls     int
+}
+
+func (g *gatedSecondaryAPI) Insights(ctx context.Context) (assistant.Insights, error) {
+	g.mu.Lock()
+	g.insightsCalls++
+	g.mu.Unlock()
+	if g.insightsGate != nil {
+		select {
+		case <-g.insightsGate:
+		case <-ctx.Done():
+			return assistant.Insights{}, ctx.Err()
+		}
+	}
+	return g.API.Insights(ctx)
+}
+
+func (g *gatedSecondaryAPI) Automations(ctx context.Context) (assistant.Automations, error) {
+	g.mu.Lock()
+	g.runsCalls++
+	g.mu.Unlock()
+	if g.runsGate != nil {
+		select {
+		case <-g.runsGate:
+		case <-ctx.Done():
+			return assistant.Automations{}, ctx.Err()
+		}
+	}
+	return g.API.Automations(ctx)
+}
+
+// TestSecondaryTabsHoldSpaceWhileLoadingAndKeepDataOnRevisit ensures switching from Ask to
+// Insights or Automations reserves opening height (data-pending=true) and shows skeletons instead
+// of empty panels while loading, and retains loaded data when switching away and back.
+func TestSecondaryTabsHoldSpaceWhileLoadingAndKeepDataOnRevisit(t *testing.T) {
+	api := &gatedSecondaryAPI{
+		API:          page.Example(),
+		insightsGate: make(chan struct{}),
+		runsGate:     make(chan struct{}),
+	}
+	defer func() {
+		select {
+		case <-api.insightsGate:
+		default:
+			close(api.insightsGate)
+		}
+		select {
+		case <-api.runsGate:
+		default:
+			close(api.runsGate)
+		}
+	}()
+	s := open(t, api, "/assistant")
+	s.WaitFor("ask loaded", has(s, "7 things are worth a look"))
+
+	s.Press("tab", "Insights")
+	s.WaitFor("insights pending opening", func() bool {
+		return len(s.QueryAll(`[role="tabpanel"][data-active="true"] [data-pending="true"]`)) == 1
+	})
+	if strings.Contains(s.Text(), "Worth a look") {
+		t.Fatal("Insights flashed empty panels before loading finished")
+	}
+	close(api.insightsGate)
+	s.WaitFor("insights loaded", has(s, "Worth a look", "You have spent $2,310.47"))
+
+	s.Press("tab", "Automations")
+	s.WaitFor("automations pending opening", func() bool {
+		return len(s.QueryAll(`[role="tabpanel"][data-active="true"] [data-pending="true"]`)) == 1
+	})
+	if strings.Contains(s.Text(), "They do not run by themselves yet") {
+		t.Fatal("Automations flashed empty Helpers panel before loading finished")
+	}
+	close(api.runsGate)
+	s.WaitFor("automations loaded", has(s, "Nothing here sends anything by itself yet", "Look back at the week"))
+
+	// Revisiting Insights must not wipe loaded data or re-query Insights.
+	s.Press("tab", "Insights")
+	s.WaitFor("insights still loaded", has(s, "Worth a look", "You have spent $2,310.47"))
+	api.mu.Lock()
+	calls := api.insightsCalls
+	api.mu.Unlock()
+	if calls != 1 {
+		t.Fatalf("Insights was re-queried %d times on tab revisit, want 1", calls)
+	}
+}

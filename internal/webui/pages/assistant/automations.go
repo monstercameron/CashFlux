@@ -28,8 +28,12 @@ import (
 // "auto.none" in the copy, and costAnswer.
 func (p *page) byItself(ctx context.Context) h.Node {
 	return design.Load(ctx, design.LoadOpts[assistant.Automations]{Data: p.runs, Lines: 8, View: func(ctx context.Context, now rx.Getter[assistant.Automations]) h.Node {
-		return design.Beside(ctx, func(ctx context.Context) h.Node { return h.Fragment(p.senders(ctx, now), spent(ctx, now)) },
-			func(ctx context.Context) h.Node { return h.Fragment(p.checks(ctx, now), p.digest(ctx, now)) })
+		return h.IfElse(func(t *rx.Track) bool { return now(t).Digest != "" }, func(ctx context.Context) h.Node {
+			return design.Beside(ctx, func(ctx context.Context) h.Node { return h.Fragment(p.senders(ctx, now), spent(ctx, now)) },
+				func(ctx context.Context) h.Node { return h.Fragment(p.checks(ctx, now), p.digest(ctx, now)) })
+		}, func(ctx context.Context) h.Node {
+			return widgets.Skeleton(ctx, widgets.SkeletonOpts{Lines: 8})
+		})
 	}})
 }
 

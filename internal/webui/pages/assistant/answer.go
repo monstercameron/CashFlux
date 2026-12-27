@@ -30,12 +30,16 @@ func (p *page) opening(ctx context.Context, t *rx.Track) *design.Opening {
 	out := &design.Opening{Attention: attention(start.Service)}
 	switch p.view(t) {
 	case insightsView:
-		if now, _ := p.insights.Get(t); !now.Today.IsZero() {
+		if now, ok := p.insights.Get(t); ok && !now.Today.IsZero() {
 			out.Answer = monthAnswer(ctx, now)
+		} else if p.insights.Err(t) == nil {
+			out.Pending = true
 		}
 	case automationsView:
-		if now, _ := p.runs.Get(t); now.Digest != "" {
+		if now, ok := p.runs.Get(t); ok && now.Digest != "" {
 			out.Answer = costAnswer(now)
+		} else if p.runs.Err(t) == nil {
+			out.Pending = true
 		}
 	default:
 		if p.deferFindings && p.found != nil {

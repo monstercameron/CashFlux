@@ -23,26 +23,26 @@ func (p *page) noticed(ctx context.Context) h.Node {
 		Data: p.insights, Lines: 8,
 		Empty: func(v assistant.Insights) bool { return v.Empty }, EmptyView: emptyView(),
 		View: func(ctx context.Context, now rx.Getter[assistant.Insights]) h.Node {
-			pointed := rx.New("")
-			// Each has a list of its own, so that the amounts of one do not push in those of another.
-			list := func(label string, group func(context.Context, *rx.Track, assistant.Insights) design.Group) func(context.Context) h.Node {
-				return func(ctx context.Context) h.Node {
-					return design.Rows(ctx, design.RowsOpts{Label: kit.Msg(label), Limit: few, OnFold: p.fold, Pointed: pointed, Groups: func(t *rx.Track) []design.Group {
-						v := now(t)
-						if v.Today.IsZero() { // not asked for yet
-							return nil
-						}
-						return []design.Group{group(ctx, t, v)}
-					}})
+			return h.IfElse(func(t *rx.Track) bool { return !now(t).Today.IsZero() }, func(ctx context.Context) h.Node {
+				pointed := rx.New("")
+				// Each has a list of its own, so that the amounts of one do not push in those of another.
+				list := func(label string, group func(context.Context, *rx.Track, assistant.Insights) design.Group) func(context.Context) h.Node {
+					return func(ctx context.Context) h.Node {
+						return design.Rows(ctx, design.RowsOpts{Label: kit.Msg(label), Limit: few, OnFold: p.fold, Pointed: pointed, Groups: func(t *rx.Track) []design.Group {
+							return []design.Group{group(ctx, t, now(t))}
+						}})
+					}
 				}
-			}
-			return design.Stacked(ctx,
-				list("web.assistant.look", p.findings),
-				func(ctx context.Context) h.Node { return p.usualPicture(ctx, now, pointed) },
-				list("web.assistant.changed", p.shifts),
-				func(ctx context.Context) h.Node {
-					return h.If(func(t *rx.Track) bool { return len(now(t).Habits) > 0 }, list("web.assistant.habits", p.habits))
-				})
+				return design.Stacked(ctx,
+					list("web.assistant.look", p.findings),
+					func(ctx context.Context) h.Node { return p.usualPicture(ctx, now, pointed) },
+					list("web.assistant.changed", p.shifts),
+					func(ctx context.Context) h.Node {
+						return h.If(func(t *rx.Track) bool { return len(now(t).Habits) > 0 }, list("web.assistant.habits", p.habits))
+					})
+			}, func(ctx context.Context) h.Node {
+				return widgets.Skeleton(ctx, widgets.SkeletonOpts{Lines: 8})
+			})
 		},
 	})
 }

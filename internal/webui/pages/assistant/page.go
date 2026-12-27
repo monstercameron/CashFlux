@@ -130,13 +130,24 @@ func (p *page) load(ctx context.Context) {
 		})
 	}
 	p.talk = design.ReadBy(ctx, rx.At(p.rc.Query, design.OpenKey), p.conversation)
-	p.insights = design.ReadBy(ctx, p.shows(insightsView), func(ctx context.Context, shown bool) (out assistant.Insights, err error) {
+	// Latch each secondary tab once opened so switching away and back never wipes loaded data
+	// back to a zero value and flashes empty panels on revisit.
+	seenInsights, seenRuns := rx.New(p.shows(insightsView)(rx.Untracked())), rx.New(p.shows(automationsView)(rx.Untracked()))
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		if p.shows(insightsView)(t) && !seenInsights.Peek() {
+			seenInsights.Set(true)
+		}
+		if p.shows(automationsView)(t) && !seenRuns.Peek() {
+			seenRuns.Set(true)
+		}
+	})
+	p.insights = design.ReadBy(ctx, seenInsights.Get, func(ctx context.Context, shown bool) (out assistant.Insights, err error) {
 		if shown {
 			out, err = p.area.Insights(ctx)
 		}
 		return out, err
 	})
-	p.runs = design.ReadBy(ctx, p.shows(automationsView), func(ctx context.Context, shown bool) (out assistant.Automations, err error) {
+	p.runs = design.ReadBy(ctx, seenRuns.Get, func(ctx context.Context, shown bool) (out assistant.Automations, err error) {
 		if shown {
 			out, err = p.area.Automations(ctx)
 		}
