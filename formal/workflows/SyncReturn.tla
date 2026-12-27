@@ -23,7 +23,6 @@
 (*                                                                             *)
 (* Each guard has a *.broken.cfg that names the rule which breaks without it:  *)
 (*   StaysAwayWithoutMarks    unrestorable                                     *)
-(*   ReturnedMarksWereBefore  reapplyWinningStaleLists, takeBackFromBefore     *)
 (*   LosersLeaveTheBefore     rollbackLosingCommandLists, takeBackFromBefore   *)
 (*   PutBackListIsTheServers  keepLists                                        *)
 (*   HistoryTakesMarksOff     takeOffRemoved                                   *)
@@ -33,28 +32,33 @@
 (*   RepairsGiveWay           resolveComponentChoices, keepRepairsWithRecords  *)
 (*   StaleBudgetIsTheServers  applyDescriptivePlan                             *)
 (*   NoClearingWhileWaiting   ageFilter.notSince                               *)
+(*   WaitingUndoTakesMarksOff takeOffRemoved from the server's lists, with a   *)
+(*                            list of changes                                  *)
+(*   TheirUndoTakesMarksOff   takeOffRemoved from the phone's lists, the same  *)
+(*   OldMoneyStaysTogether    tieOldBudgetMoney                                *)
 EXTENDS Naturals, Sequences, FiniteSets
 
 CONSTANTS
-    StaysAwayWithoutMarks, ReturnedMarksWereBefore, LosersLeaveTheBefore,
+    StaysAwayWithoutMarks, LosersLeaveTheBefore,
     PutBackListIsTheServers, HistoryTakesMarksOff, ReturnsWithItsAccount,
     RemovalUndoGoesAlong, TakenAwayStaysAway, RepairsGiveWay, StaleBudgetIsTheServers,
-    NoClearingWhileWaiting,
+    NoClearingWhileWaiting, WaitingUndoTakesMarksOff, TheirUndoTakesMarksOff, OldMoneyStaysTogether,
     MaxPhone, MaxLaptop
 
 Bills == {"rent", "gas", "water"}
 OnAccount == {"water", "second", "used"}       \* payments on the spare account
-Keys == Bills \cup OnAccount \cup {"account", "coffee", "budget1", "budget2"}
+Keys == Bills \cup OnAccount \cup {"account", "coffee", "budget1", "budget2", "budget3"}
 
 OldCommands == {"old rent", "old water", "old move"}
 PhoneCommands == {"rent", "second", "remove", "rename", "repair"}
-LaptopCommands == {"laptop rent", "laptop bills", "laptop remove", "laptop uses", "laptop coffee"}
+LaptopCommands == {"laptop rent", "laptop bills", "laptop remove", "laptop uses", "laptop coffee", "laptop move"}
 
 KeysOf(c) ==
     CASE c \in {"rent", "old rent", "laptop rent"} -> {"rent"}
       [] c = "laptop bills" -> {"rent", "gas"}
       [] c = "old water" -> {"water"}
       [] c = "old move" -> {"budget1", "budget2"}
+      [] c = "laptop move" -> {"budget1", "budget3"}
       [] c = "second" -> {"second"}
       [] c = "laptop uses" -> {"used"}
       [] c \in {"remove", "laptop remove"} -> {"account"}
@@ -65,9 +69,9 @@ MarksOf(c) == KeysOf(c) \cap Bills
 
 VARIABLES
     old, phone, laptop,                       \* what was done, in order
-    shared, known, listed, sentAgain, longAway,
+    shared, known, listed, sentAgain, longAway, cameBack, forgotten,
     stage, winner, result, kept               \* the merge, step by step
-work == <<old, phone, laptop, shared, known, listed, sentAgain, longAway>>
+work == <<old, phone, laptop, shared, known, listed, sentAgain, longAway, cameBack, forgotten>>
 vars == <<work, stage, winner, result, kept>>
 
 -----------------------------------------------------------------------------
@@ -109,6 +113,10 @@ Init ==
     /\ listed \in BOOLEAN      \* the phone still has the list of its waiting changes
     /\ sentAgain \in BOOLEAN   \* the waiting paid list was sent again and starts from the server's
     /\ longAway \in BOOLEAN    \* more than a year passed; what waits is as old as the laptop's work
+    /\ cameBack \in BOOLEAN    \* the server had lost the old command when the waiting changes were sent again
+    /\ forgotten \in BOOLEAN   \* the old move is too old for the history of either device
+    /\ cameBack => old /= <<>> /\ shared /\ listed
+    /\ forgotten => old = <<Do("old move")>> /\ known /\ ~shared /\ ~listed
     /\ old = <<>> => known /\ ~shared
     /\ shared => known
     /\ sentAgain => old = <<>> /\ listed
@@ -118,25 +126,25 @@ Init ==
 Common == IF shared THEN old ELSE <<>>
 
 PhoneWorks == /\ stage = "working" /\ Len(phone) < MaxPhone
-    /\ \E e \in NextSteps(Replay(Nothing, old \o phone), old \o phone, PhoneCommands) : phone' = Append(phone, e)
-    /\ UNCHANGED <<old, laptop, shared, known, listed, sentAgain, longAway, stage, winner, result, kept>>
+    /\ \E e \in {n \in NextSteps(Replay(Nothing, old \o phone), old \o phone, PhoneCommands) : ~(forgotten /\ n.c = "old move")} : phone' = Append(phone, e)
+    /\ UNCHANGED <<old, laptop, shared, known, listed, sentAgain, longAway, cameBack, forgotten, stage, winner, result, kept>>
 
 LaptopWorks == /\ stage = "working" /\ Len(laptop) < MaxLaptop
     /\ \E e \in NextSteps(Replay(Nothing, Common \o laptop), Common \o laptop, LaptopCommands) : laptop' = Append(laptop, e)
-    /\ UNCHANGED <<old, phone, shared, known, listed, sentAgain, longAway, stage, winner, result, kept>>
+    /\ UNCHANGED <<old, phone, shared, known, listed, sentAgain, longAway, cameBack, forgotten, stage, winner, result, kept>>
 
 -----------------------------------------------------------------------------
 \* The merge. A step is <<side, number>>; side "o" is old, "p" is waiting on the phone, "l" the laptop.
 \* Without a list of changes nobody can tell old from waiting, and everything on the phone counts as new.
 Old == IF listed /\ ~shared THEN old ELSE <<>>
-Waiting == IF listed \/ shared THEN phone ELSE old \o phone
+Waiting == IF listed \/ shared \/ forgotten THEN phone ELSE old \o phone
 SeqOf(side) == CASE side = "o" -> Old [] side = "p" -> Waiting [] side = "l" -> laptop
 StepsOf(side) == {<<side, i>> : i \in DOMAIN SeqOf(side)}
 At(x) == SeqOf(x[1])[x[2]]
 KeysAt(x) == KeysOf(At(x).c)
 
 Base == Replay(Nothing, Common \o Old)
-Mine == Replay(Base, Waiting)
+Mine == Replay(IF forgotten THEN Replay(Base, old) ELSE Base, Waiting)
 Theirs == Replay(Nothing, Common \o laptop)
 
 IsRepair(x) == At(x).c = "repair"
@@ -146,9 +154,12 @@ OwnWork == {x \in StepsOf("p") : ~IsRename(x) /\ (IsRepair(x) => ~RepairsGiveWay
 TheirWork == IF longAway /\ ~NoClearingWhileWaiting THEN {} ELSE StepsOf("l")
 AllSteps == OwnWork \cup TheirWork \cup StepsOf("o") \cup {x \in StepsOf("p") : IsRepair(x)}
 
+\* Budgets whose money differs and no command says why.
+Tied == IF forgotten /\ OldMoneyStaysTogether THEN {"budget1", "budget2"} ELSE {}
+
 RECURSIVE Grow(_)
 Grow(ks) ==
-    LET more == ks \cup UNION {KeysAt(x) : x \in {y \in AllSteps : KeysAt(y) \cap ks /= {}}}
+    LET more == ks \cup (IF ks \cap Tied = {} THEN {} ELSE Tied) \cup UNION {KeysAt(x) : x \in {y \in AllSteps : KeysAt(y) \cap ks /= {}}}
     IN IF more = ks THEN ks ELSE Grow(more)
 StepsOn(ks) == {x \in AllSteps : KeysAt(x) \cap ks /= {}}
 
@@ -190,12 +201,14 @@ AccountSide ==
     ELSE IF KeptAccount /= "nobody" /\ listed THEN KeptAccount ELSE winner["account"]
 
 BudgetSide ==
-    IF winner["budget1"] /= "undecided" \/ ~\E x \in StepsOf("p") : IsRename(x) THEN winner["budget1"]
+    IF forgotten /\ winner["budget1"] = "undecided" THEN "mine"
+    ELSE IF winner["budget1"] /= "undecided" \/ ~\E x \in StepsOf("p") : IsRename(x) THEN winner["budget1"]
     ELSE IF StaleBudgetIsTheServers /\ \E x \in StepsOf("o") : "budget1" \in KeysAt(x) THEN "theirs" ELSE "mine"
 
 SideOf(k) == CASE k \in OnAccount -> PaymentSide(k)
                [] k = "account" -> AccountSide
                [] k = "budget1" -> BudgetSide
+               [] k = "budget2" /\ forgotten /\ winner[k] = "undecided" -> "mine"
                [] OTHER -> winner[k]
 BuildResult == [k \in Keys |-> IF SideOf(k) = "mine" THEN Mine[k] ELSE Theirs[k]]
 
@@ -242,14 +255,15 @@ ReturnedMarks == IF ~known THEN {} ELSE UNION {MarksOf(At(x).c) : x \in {y \in S
 Join(before, mine, theirs) ==     \* what one device took off goes, what one device added comes
     {b \in Bills : IF b \in before THEN b \in mine /\ b \in theirs ELSE b \in mine \/ b \in theirs}
 
-\* A list that waits and is sent again starts from the list on the server, with the laptop's marks.
-Before == IF sentAgain THEN Marks(Theirs) ELSE Marks(Base)
-ListChanged == \E b \in Bills : Mine[b] /= Base[b]
+\* A list that waits and is sent again starts from the list on the server, with the laptop's marks. When
+\* the old command was away then, it starts without the marks of that.
+ListBase == IF cameBack THEN Nothing ELSE Base
+Before == IF sentAgain THEN Marks(Theirs) ELSE Marks(ListBase)
+ListChanged == \E b \in Bills : Mine[b] /= ListBase[b]
 
 MineLeft == TakeBack(Marks(Mine), "p", Len(Waiting))
 TheirsLeft == TakeBack(Marks(Theirs), "l", Len(laptop)) \cup ReturnedMarks
-BeforeLeft == (IF LosersLeaveTheBefore THEN TakeBack(Before, "l", Len(laptop)) ELSE Before)
-              \cup (IF ReturnedMarksWereBefore THEN ReturnedMarks ELSE {})
+BeforeLeft == IF LosersLeaveTheBefore THEN TakeBack(Before, "l", Len(laptop)) ELSE Before
 
 \* Marks that the commands of one side took off and that are not there again.
 TakenOff(side, left) == IF ~HistoryTakesMarksOff THEN {} ELSE
@@ -257,8 +271,10 @@ TakenOff(side, left) == IF ~HistoryTakesMarksOff THEN {} ELSE
 
 ResultMarks ==
     IF ~listed THEN (MineLeft \ TakenOff("l", TheirsLeft)) \cup (TheirsLeft \ TakenOff("p", MineLeft))
-    ELSE IF ~ListChanged THEN (IF PutBackListIsTheServers THEN TheirsLeft ELSE MineLeft)
-    ELSE Join(BeforeLeft, MineLeft, TheirsLeft)
+    ELSE LET theirs == IF WaitingUndoTakesMarksOff THEN TheirsLeft \ TakenOff("p", MineLeft) ELSE TheirsLeft
+             mine == IF TheirUndoTakesMarksOff THEN MineLeft \ TakenOff("l", TheirsLeft) ELSE MineLeft
+         IN IF ~ListChanged THEN (IF PutBackListIsTheServers THEN theirs ELSE mine)
+            ELSE Join(BeforeLeft, mine, theirs)
 
 -----------------------------------------------------------------------------
 Steps == [c : OldCommands \cup PhoneCommands \cup LaptopCommands, undo : BOOLEAN]
@@ -266,6 +282,7 @@ TypeOK ==
     /\ old \in Seq(Steps) /\ phone \in Seq(Steps) /\ laptop \in Seq(Steps)
     /\ Len(phone) <= MaxPhone /\ Len(laptop) <= MaxLaptop
     /\ shared \in BOOLEAN /\ known \in BOOLEAN /\ listed \in BOOLEAN /\ sentAgain \in BOOLEAN /\ longAway \in BOOLEAN
+    /\ cameBack \in BOOLEAN /\ forgotten \in BOOLEAN
     /\ stage \in {"working", "decided", "built", "combined"}
 
 Combined == stage = "combined"
@@ -274,7 +291,10 @@ Combined == stage = "combined"
 MarksMatchPayments == Combined => ResultMarks = Marks(result)
 
 \* The records are what the commands in Activity make of them. No command is there in part.
-ActivityExplainsRecords == Combined => Replay(Nothing, Activity) = result
+ActivityExplainsRecords == Combined =>
+    \/ Replay(Nothing, Activity) = result
+    \* A move that is too old for Activity is there as a whole or not at all.
+    \/ forgotten /\ Replay(Replay(Nothing, old), Activity) = result
 
 \* Activity has no undo of something that is not in it.
 NoUndoOfNothing == Combined =>

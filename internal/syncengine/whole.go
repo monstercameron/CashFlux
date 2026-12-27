@@ -3,6 +3,7 @@
 package syncengine
 
 import (
+	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/store"
 )
 
@@ -135,6 +137,9 @@ func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.Record
 	staleTrans := staleListTransitions(stale, localInfo.coupled, localDS)
 	staleRepairs := repairsDroppedElsewhere(localDS.AuditEntries, localEntries, serverDS.AuditEntries, len(localPending) > 0, refTime)
 	uf := buildConflictGraph(localSide, serverSide, localInfo.coupled, serverInfo.coupled, stale, localInfo.repairs, serverInfo.repairs, staleRepairs)
+	if len(localPending) == 0 {
+		tieOldBudgetMoney(uf, localSide, serverSide, localInfo.coupled, serverInfo.coupled)
+	}
 	lostForGood := unrestorable(stale, staleTrans)
 	returning := returningWithAccounts(forced, stale, lostForGood)
 	choice, blocked := resolveComponentChoices(uf, forced, returning, localInfo, serverInfo, localTrans, serverTrans, stale, lostForGood, serverSide, localPending, colliding, localIdenticalOnlyKeys, serverIdenticalOnlyKeys, prefer)
@@ -146,12 +151,10 @@ func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.Record
 	keepRepairsWithRecords(choice, localInfo.repairs, serverInfo.repairs, staleRepairs)
 
 	adjLocal, adjServer, adjustedLists, takenBack := rollbackLosingCommandLists(localDS, serverDS, localInfo.coupled, serverInfo.coupled, choice, localTrans, serverTrans)
-	takenBack = append(takenBack, reapplyWinningStaleLists(stale, staleTrans, choice, &adjServer, &adjustedLists)...)
+	reapplyWinningStaleLists(stale, staleTrans, choice, &adjServer, &adjustedLists)
 	takenBack = append(takenBack, takenOffByBoth(identicalPairs, localTrans)...)
-	if len(localPending) == 0 {
-		takeOffRemoved(&adjLocal, adjServer, serverInfo.coupled, serverTrans, choice, PreferServer, &adjustedLists)
-		takeOffRemoved(&adjServer, adjLocal, localInfo.coupled, localTrans, choice, PreferLocal, &adjustedLists)
-	}
+	takeOffRemoved(&adjLocal, adjServer, serverInfo.coupled, serverTrans, choice, PreferServer, &adjustedLists)
+	takeOffRemoved(&adjServer, adjLocal, localInfo.coupled, localTrans, choice, PreferLocal, &adjustedLists)
 	plan := wholePlan{
 		choice:        choice,
 		budgetPatch:   map[string]map[string]bool{},
@@ -211,6 +214,71 @@ func buildConflictGraph(localSide, serverSide side, entryGroups ...[]auditlog.En
 		}
 	}
 	return uf
+}
+
+// tieOldBudgetMoney keeps the budgets together whose money differs without a command that says why. A
+// move of money that is no longer in the history of either device cannot be told from its two halves, so
+// all of these budgets come from one side. Otherwise one half would stay, and money would appear.
+func tieOldBudgetMoney(uf *disjointSet, local, server side, localCommands, serverCommands []auditlog.Entry) {
+	var first RecordKey
+	for _, id := range slices.Sorted(maps.Keys(local.budgets)) {
+		theirs, there := server.budgets[id]
+		if !there {
+			continue
+		}
+		mine, okM := moneyBefore(local.budgets[id], localCommands)
+		before, okT := moneyBefore(theirs, serverCommands)
+		if !okM || !okT || maps.Equal(mine, before) {
+			continue
+		}
+		key := RecordKey{Table: budgetTable, ID: id}
+		uf.add(key)
+		if first.ID == "" {
+			first = key
+		}
+		uf.union(first, key)
+	}
+}
+
+// moneyBefore is the money of a budget by period without what these commands did, with its limit under
+// an empty period. It is false when the history has no values of one of them any more.
+func moneyBefore(b domain.Budget, commands []auditlog.Entry) (map[string]int64, bool) {
+	out := map[string]int64{"": b.Limit.Amount}
+	for period, minor := range b.PeriodBoosts {
+		out[period] += minor
+	}
+	for _, e := range commands {
+		for _, c := range e.Changes {
+			if c.Table != budgetTable || c.ID != b.ID {
+				continue
+			}
+			if e.Dropped || e.Whole || len(c.Fields) == 0 {
+				return nil, false
+			}
+			for _, f := range c.Fields {
+				for sign, raw := range map[int64]json.RawMessage{1: f.Before, -1: f.After} {
+					switch f.Key {
+					case "limit":
+						var limit money.Money
+						if len(raw) > 0 && json.Unmarshal(raw, &limit) != nil {
+							return nil, false
+						}
+						out[""] += sign * limit.Amount
+					case "periodBoosts":
+						var boosts map[string]int64
+						if len(raw) > 0 && json.Unmarshal(raw, &boosts) != nil {
+							return nil, false
+						}
+						for period, minor := range boosts {
+							out[period] += sign * minor
+						}
+					}
+				}
+			}
+		}
+	}
+	maps.DeleteFunc(out, func(_ string, minor int64) bool { return minor == 0 })
+	return out, true
 }
 
 func resolveComponentChoices(

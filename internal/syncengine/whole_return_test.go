@@ -166,6 +166,141 @@ func TestAPaymentThatComesBackUndoneLeavesNoPaidMark(t *testing.T) {
 	}
 }
 
+// Another choice had dropped the payment of the rent that the phone made and undid. The phone sent its
+// work again, so what waits begins and ends without the payment and its mark. Then a third device brought
+// the payment back. The undo of the phone counts, and it takes the paid mark off as well.
+func TestAnUndoThatWasSentAgainTakesTheMarkOffThatCameBack(t *testing.T) {
+	phone, laptop := paperPair(t)
+	waiting := phone.do("pay", "recurring.pay", paperDay, "", payRent(1200))
+	waiting = append(waiting, phone.do("undo", "recurring.pay.undo", paperDay.Add(time.Hour), "pay", takeRentBack)...)
+	waiting = slices.DeleteFunc(waiting, func(c store.RecordChange) bool { return c.Table == transactionTable })
+	laptop.do("pay", "recurring.pay", paperDay, "", payRent(1200))
+
+	got, dropped := phone.combine(laptop, waiting, paperDay)
+	if len(got.Transactions) != 0 || strings.Contains(got.KV[bills.PaidKey], rentMark) || len(dropped) != 0 {
+		t.Errorf("payments %v with the marks %s, and named as lost %v, want nothing of these", amountsOf(got), got.KV[bills.PaidKey], dropped)
+	}
+}
+
+// The phone paid a bill, undid that and put it back. In the meantime another choice kept the same payment
+// of the laptop in place of the phone's. The bill was paid once, and Activity says so once.
+func TestAPaymentThatWasPutBackIsNotInActivityTwice(t *testing.T) {
+	phone, laptop := paperPair(t)
+	phone.do("by-phone", "recurring.pay", paperDay, "", payRent(1200))
+	laptop.do("by-laptop", "recurring.pay", paperDay.Add(time.Hour), "", payRent(1200))
+	waiting := phone.do("undo", "recurring.pay.undo", paperDay.Add(2*time.Hour), "by-phone", takeRentBack)
+	waiting = append(waiting, phone.do("again", "recurring.pay.undo.undo", paperDay.Add(3*time.Hour), "undo", payRent(1200))...)
+
+	got, dropped := phone.combine(laptop, waiting, paperDay)
+	paid := 0
+	for _, e := range got.AuditEntries {
+		if e.Command == "recurring.pay" {
+			paid++
+		}
+	}
+	if len(got.Transactions) != 1 || paid != 1 || len(dropped) != 0 {
+		t.Errorf("payments %v with Activity %v, and named as lost %v", amountsOf(got), activityOf(got), dropped)
+	}
+}
+
+// The phone was away for more than a year. It still has budget money that was moved before that and that
+// another choice took back, and neither device has the command any more. The laptop moved money of one of
+// these budgets since. Both halves of the old move stay or go, and what the laptop moved is whole.
+func TestAnOldBudgetMoveWithoutItsCommandDoesNotStayByHalf(t *testing.T) {
+	phone, laptop := paperPair(t)
+	boost := func(ds *store.Dataset, id, period string, minor int64) {
+		i := slices.IndexFunc(ds.Budgets, func(b domain.Budget) bool { return b.ID == id })
+		boosts := maps.Clone(ds.Budgets[i].PeriodBoosts)
+		if boosts == nil {
+			boosts = map[string]int64{}
+		}
+		boosts[period] += minor
+		ds.Budgets[i].PeriodBoosts = boosts
+	}
+	for _, device := range []*paperDevice{phone, laptop} {
+		device.ds.Budgets = nil
+		for _, id := range []string{"food", "fun", "home", "pets", "play"} {
+			device.ds.Budgets = append(device.ds.Budgets, domain.Budget{ID: id, Name: id, Limit: money.New(50000, "USD"), Period: domain.PeriodMonthly})
+		}
+	}
+	boost(&phone.ds, "food", "2025-01-01", -104)
+	boost(&phone.ds, "home", "2025-01-01", 104)
+	phone.do("by-phone", "budgets.cover", paperDay, "", func(ds *store.Dataset) {
+		boost(ds, "pets", "2026-06-01", -300)
+		boost(ds, "play", "2026-06-01", 300)
+	})
+	laptop.do("by-laptop", "budgets.cover", paperDay.Add(time.Hour), "", func(ds *store.Dataset) {
+		boost(ds, "food", "2026-06-01", -125)
+		boost(ds, "fun", "2026-06-01", 125)
+	})
+
+	got, dropped := phone.combine(laptop, nil, paperDay.Add(2*time.Hour))
+	perPeriod, moved := map[string]int64{}, map[string]int64{}
+	for _, b := range got.Budgets {
+		for period, minor := range b.PeriodBoosts {
+			perPeriod[period] += minor
+			moved[b.ID] += minor
+		}
+	}
+	for period, sum := range perPeriod {
+		if sum != 0 {
+			t.Errorf("%s has %d that nobody gave it: %v", period, sum, moved)
+		}
+	}
+	if moved["fun"] != 125 || moved["play"] != 300 || len(dropped) != 0 {
+		t.Errorf("the new moves are not whole: %v, and named as lost %v", moved, dropped)
+	}
+}
+
+// The other way round: the phone sent its payment again when the server had lost it. A third device brought
+// the payment back, and the laptop undid it. The mark that waits on the phone goes with the payment.
+func TestAnUndoOfTheOtherDeviceTakesTheMarkOffThatWaits(t *testing.T) {
+	phone, laptop := paperPair(t)
+	waiting := phone.do("pay", "recurring.pay", paperDay, "", payRent(1200))
+	laptop.do("pay", "recurring.pay", paperDay, "", payRent(1200))
+	laptop.do("undo", "recurring.pay.undo", paperDay.Add(time.Hour), "pay", takeRentBack)
+	waiting = slices.DeleteFunc(waiting, func(c store.RecordChange) bool { return c.Table == transactionTable })
+	waiting = append(waiting, phone.do("other", "transactions.add", paperDay.Add(2*time.Hour), "", func(ds *store.Dataset) {
+		ds.Transactions = append(ds.Transactions, paperPayment("other", "checking", 300))
+	})...)
+
+	got, _ := phone.combine(laptop, waiting, paperDay)
+	_, paid := amountsOf(got)["rent-june"]
+	if paid != strings.Contains(got.KV[bills.PaidKey], rentMark) {
+		t.Errorf("payments %v with the marks %s", amountsOf(got), got.KV[bills.PaidKey])
+	}
+}
+
+// Both devices did the same move and undid it, the phone twice and the laptop once more without undoing.
+// Another choice had dropped the first move of the phone, whose undo still waits. One undone move of the
+// laptop is the match of one of the phone's and not of both, so Activity has no undo without its move.
+func TestAWaitingUndoComesWithItsCommand(t *testing.T) {
+	phone, laptop := paperPair(t)
+	move := func(ds *store.Dataset) {
+		ds.Transactions = append(ds.Transactions, paperPayment("move", "checking", 500))
+	}
+	back := func(ds *store.Dataset) { ds.Transactions = nil }
+	phone.do("first", "accounts.transfer", paperDay, "", move)
+	waiting := phone.do("undo-first", "accounts.transfer.undo", paperDay.Add(time.Minute), "first", back)
+	waiting = append(waiting, phone.do("second", "accounts.transfer", paperDay.Add(2*time.Minute), "", move)...)
+	waiting = append(waiting, phone.do("undo-second", "accounts.transfer.undo", paperDay.Add(3*time.Minute), "second", back)...)
+	laptop.do("theirs", "accounts.transfer", paperDay.Add(time.Hour), "", move)
+	laptop.do("undo-theirs", "accounts.transfer.undo", paperDay.Add(2*time.Hour), "theirs", back)
+	laptop.do("again", "accounts.transfer", paperDay.Add(3*time.Hour), "", move)
+
+	got, dropped := phone.combine(laptop, waiting, paperDay)
+	for _, e := range got.AuditEntries {
+		for _, id := range e.Undoes {
+			if !slices.Contains(activityOf(got), id) {
+				t.Errorf("Activity %v has %s, but not the %s that it undid", activityOf(got), e.ID, id)
+			}
+		}
+	}
+	if there := len(got.Transactions) > 0; there != slices.Contains(activityOf(got), "again") || there == slices.Contains(dropped, "again") {
+		t.Errorf("payments %v with Activity %v, and named as lost %v", amountsOf(got), activityOf(got), dropped)
+	}
+}
+
 // The phone was away for more than a year and has no list of its changes any more. The laptop paid the
 // same bill and undid that. The payment goes, so its paid mark goes too.
 func TestAnUndoneBillLosesItsMarkWithoutAListOfChanges(t *testing.T) {

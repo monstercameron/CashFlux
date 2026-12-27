@@ -206,8 +206,7 @@ func keepLists(merged *store.Dataset, pending []store.RecordChange, local, serve
 // takeBackFromBefore takes the losing commands of the server out of the lists that the waiting changes
 // start from. A waiting change that was sent again after a sync starts from the list of the server,
 // which has those commands. Without this, what was taken back would look like something the server
-// removed, and the same mark of this device would go with it. What a stale command that comes back did
-// is in takenBack the other way round, and so goes in here.
+// removed, and the same mark of this device would go with it.
 func takeBackFromBefore(before map[RecordKey]string, takenBack []map[RecordKey][2]string) {
 	for _, byKey := range takenBack {
 		for rk, delta := range byKey {
@@ -464,6 +463,7 @@ func adjustListsForLosingCommands(
 			}
 			return cmp.Compare(a.ID, b.ID)
 		})
+		ordered = withoutUndonePairs(ordered)
 		clonedKV, clonedSettings := false, false
 		for i := len(ordered) - 1; i >= 0; i-- {
 			e := ordered[i]
@@ -507,6 +507,25 @@ func adjustListsForLosingCommands(
 	rollbackSide(&adjLocal, losingLocal, localTrans)
 	takenBack = rollbackSide(&adjServer, losingServer, serverTrans)
 	return adjLocal, adjServer, adjusted, takenBack
+}
+
+// withoutUndonePairs leaves out each command that is there with its undo, the latest first. The two
+// changed nothing. Rolling them back, or doing them again, would take off what a command that stays put
+// there later, such as the mark of a bill that was paid, undone and paid again. ordered has the oldest
+// command first.
+func withoutUndonePairs(ordered []auditlog.Entry) []auditlog.Entry {
+	there := make(map[string]bool, len(ordered))
+	for _, e := range ordered {
+		there[e.ID] = true
+	}
+	left := map[string]bool{}
+	for _, e := range slices.Backward(ordered) {
+		if left[e.ID] || len(e.Undoes) != 1 || !there[e.Undoes[0]] || left[e.Undoes[0]] {
+			continue
+		}
+		left[e.ID], left[e.Undoes[0]] = true, true
+	}
+	return slices.DeleteFunc(ordered, func(e auditlog.Entry) bool { return left[e.ID] })
 }
 
 func rollbackSavedListDelta(spec savedListSpec, current, before, after string) (string, bool) {

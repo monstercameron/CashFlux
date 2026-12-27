@@ -524,7 +524,8 @@ func SavedListLostAnyItem(table, key, before, after string) (isList, lost bool) 
 // takeOffRemoved takes out of the lists of one side what the commands of the other side that stay took
 // off theirs. Without the changes since both had the same, an item that only one side has could be new
 // there or gone here. The history of the other side tells when it is gone: the mark of a payment that
-// was undone goes together with the payment.
+// was undone goes together with the payment. Waiting changes that were sent again do not always tell:
+// they can begin at a server without a payment that another device brought back later.
 func takeOffRemoved(
 	ds *store.Dataset, other store.Dataset,
 	commands []auditlog.Entry, trans map[string]map[RecordKey][2]string,

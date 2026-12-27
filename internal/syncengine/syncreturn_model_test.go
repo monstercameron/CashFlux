@@ -21,7 +21,7 @@ import (
 // TestSyncReturnFollowsTheSpecification plays the histories of formal/workflows/SyncReturn.tla through
 // the real merge. The commands, what they need and the choices at the start are those of the
 // specification, and so are the rules that the result is held against. The specification works out what
-// the merge makes of a history; here the merge itself does. Every run plays a part of the 18,000
+// the merge makes of a history; here the merge itself does. Every run plays a part of the 31,000
 // histories; SYNC_RETURN_ALL=1 plays all of them.
 func TestSyncReturnFollowsTheSpecification(t *testing.T) {
 	const phoneSteps, laptopSteps = 2, 2
@@ -35,6 +35,9 @@ func TestSyncReturnFollowsTheSpecification(t *testing.T) {
 			n := 0
 			laptops := returnHistories(start.common(), start.common(), returnLaptop, laptopSteps)
 			for _, phone := range returnHistories(start.old, start.old, returnPhone, phoneSteps) {
+				if start.forgotten && slices.Contains(phone, returnStep{c: "old move", undo: true}) {
+					continue // nobody can undo what is not in Activity
+				}
 				for _, laptop := range laptops {
 					if start.listed && len(phone) == 0 || len(laptop) == 0 {
 						continue
@@ -91,6 +94,7 @@ type returnValues map[string][]string
 type returnStart struct {
 	old                                        []returnStep
 	shared, known, listed, sentAgain, longAway bool
+	cameBack, forgotten                        bool
 }
 
 func (s returnStart) common() []returnStep {
@@ -103,7 +107,7 @@ func (s returnStart) common() []returnStep {
 var (
 	returnOld    = []string{"old rent", "old water", "old move"}
 	returnPhone  = []string{"rent", "second", "remove", "rename", "repair"}
-	returnLaptop = []string{"laptop rent", "laptop bills", "laptop remove", "laptop uses", "laptop coffee"}
+	returnLaptop = []string{"laptop rent", "laptop bills", "laptop remove", "laptop uses", "laptop coffee", "laptop move"}
 
 	returnBills     = []string{"rent", "gas", "water"}
 	returnOnAccount = []string{"water", "second", "used"}
@@ -111,6 +115,7 @@ var (
 		"rent": {"rent"}, "old rent": {"rent"}, "laptop rent": {"rent"}, "laptop bills": {"rent", "gas"}, "old water": {"water"},
 		"old move": {"budget1", "budget2"}, "second": {"second"}, "laptop uses": {"used"}, "remove": {"account"}, "laptop remove": {"account"},
 		"repair": {"coffee"}, "laptop coffee": {"coffee"}, "rename": nil,
+		"laptop move": {"budget1", "budget3"},
 	}
 	returnNumber = func() map[string]int64 {
 		out := map[string]int64{}
@@ -135,6 +140,14 @@ func returnStarts() (out []returnStart) {
 				continue
 			}
 			out = append(out, s)
+			if len(old) > 0 && s.shared && s.listed {
+				s.cameBack = true
+				out = append(out, s)
+			}
+			if len(old) > 0 && old[0].c == "old move" && s.known && !s.shared && !s.listed {
+				s.forgotten = true
+				out = append(out, s)
+			}
 		}
 	}
 	return out
@@ -240,7 +253,7 @@ func (v returnValues) write(ds *store.Dataset, renamed bool) {
 	coffee.Note = fmt.Sprint(len(v["coffee"]))
 	ds.Transactions = append(ds.Transactions, coffee)
 	ds.Budgets = nil
-	for i, k := range []string{"budget1", "budget2"} {
+	for i, k := range []string{"budget1", "budget2", "budget3"} {
 		ds.Budgets = append(ds.Budgets, domain.Budget{ID: k, Name: k, Limit: money.New(1000+int64(1-2*i)*top(k), "USD"), Period: domain.PeriodMonthly})
 	}
 	if renamed {
@@ -310,7 +323,19 @@ func playReturn(t *testing.T, start returnStart, phoneDoes, laptopDoes []returnS
 			phone.ds.AuditEntries[i] = e.WithoutValues()
 		}
 	}
+	if start.forgotten {
+		phone.ds.AuditEntries = nil
+	}
 	waiting := play(phone, "p", start.old, phoneDoes, paperDay.Add(time.Hour))
+	if start.cameBack { // it was sent again when the server had nothing of the old command
+		waiting = changesBetween(t, base, phone.ds)
+		if phone.ds.KV[bills.PaidKey] != base.KV[bills.PaidKey] {
+			waiting = append(waiting, store.RecordChange{Table: valueTable, ID: bills.PaidKey, Before: phone.raw(base.KV[bills.PaidKey]), After: phone.raw(phone.ds.KV[bills.PaidKey])})
+		}
+		for _, e := range phone.ds.AuditEntries {
+			waiting = append(waiting, store.RecordChange{Table: auditLogTable, ID: e.ID, After: phone.raw(e)})
+		}
+	}
 	now := paperDay.AddDate(0, 0, 1)
 	if start.longAway {
 		now = paperDay.AddDate(1, 2, 0)
@@ -347,6 +372,13 @@ func playReturn(t *testing.T, start returnStart, phoneDoes, laptopDoes []returnS
 	slices.SortStableFunc(order, func(a, b string) int { return strings.Index("olp", a[:1]) - strings.Index("olp", b[:1]) })
 	var activity []returnStep
 	lost := map[string]int{}
+	putBack := map[string]bool{} // an undo and the step that put everything back are lost together, and nothing with them
+	for i, id := range order[:max(0, len(order)-1)] {
+		next := order[i+1]
+		if !stays[id] && !stays[next] && !putBack[id] && next[:1] == id[:1] && steps[id].undo && steps[next] == (returnStep{c: steps[id].c}) {
+			putBack[id], putBack[next] = true, true
+		}
+	}
 	for _, id := range order {
 		if stays[id] {
 			if steps[id].undo && !slices.Contains(activity, returnStep{c: steps[id].c}) {
@@ -356,13 +388,21 @@ func playReturn(t *testing.T, start returnStart, phoneDoes, laptopDoes []returnS
 			continue
 		}
 		both := slices.ContainsFunc(order, func(o string) bool { return o[:1] != id[:1] && steps[o] == steps[id] && stays[o] })
+		if putBack[id] {
+			continue
+		}
 		if steps[id].c != "repair" && !both { // what both devices did in the same way is there once
 			lost[steps[id].c]++
 		}
 	}
 	want := store.Dataset{}
 	replayReturn(activity).write(&want, slices.Contains(activity, returnStep{c: "rename"}))
-	if is, should := returnShape(got), returnShape(want); !maps.Equal(is, should) {
+	is, should := returnShape(got), returnShape(want)
+	if start.forgotten && !maps.Equal(is, should) { // it is there as a whole or not at all
+		replayReturn(slices.Concat(start.old, activity)).write(&want, slices.Contains(activity, returnStep{c: "rename"}))
+		should = returnShape(want)
+	}
+	if !maps.Equal(is, should) {
 		problem += fmt.Sprintf("ActivityExplainsRecords: %v makes %v, but there is %v; ", activity, should, is)
 	}
 	spare := slices.ContainsFunc(got.Accounts, func(a domain.Account) bool { return a.ID == "spare" })
@@ -384,6 +424,9 @@ func playReturn(t *testing.T, start returnStart, phoneDoes, laptopDoes []returnS
 			problem += fmt.Sprintf("%s is named as lost and is there; ", steps[id])
 		}
 		delete(lost, steps[id].c)
+	}
+	if start.forgotten {
+		delete(lost, "old move") // no device knows any more what it was
 	}
 	for c, n := range lost {
 		if n%2 == 1 {

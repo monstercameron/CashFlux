@@ -161,6 +161,19 @@ func droppedElsewhere(
 		}
 	}
 	out, _ := filterUnmatchedEntries(candidates, allLocal, serverCandidates, serverAll, localTrans, serverTrans, true)
+	// An undo that waits here needs the command that it undid, also when the server has the same command
+	// undone: that pair can be the match of another pair of this device. One that was put back counts again,
+	// and then the same command on the server stands for it.
+	undone, _ := netUndoneMap(allLocal)
+	taken := make(map[string]bool, len(out))
+	for _, e := range out {
+		taken[e.ID] = true
+	}
+	for _, e := range candidates {
+		if !taken[e.ID] && undone[e.ID] && slices.ContainsFunc(localPendingEntries, func(w auditlog.Entry) bool { return slices.Contains(w.Undoes, e.ID) }) {
+			out = append(out, e)
+		}
+	}
 	slices.SortStableFunc(out, func(a, b auditlog.Entry) int {
 		if a.Later(b) {
 			return 1
@@ -440,32 +453,23 @@ func returningWithAccounts(forced map[RecordKey]MergePreference, stale []auditlo
 }
 
 // reapplyWinningStaleLists puts back into the lists of the server what the stale commands did that this
-// choice brings back. It returns these steps turned round, oldest first, for takeBackFromBefore: what
-// comes back was there before the waiting changes, so a later undo that waits still takes it off.
+// choice brings back. A later undo of them that waits takes it off again (takeOffRemoved).
 func reapplyWinningStaleLists(
 	stale []auditlog.Entry,
 	staleTrans map[string]map[RecordKey][2]string,
 	choice map[RecordKey]MergePreference,
 	adjServer *store.Dataset,
 	adjustedLists *map[RecordKey]bool,
-) (broughtBack []map[RecordKey][2]string) {
-	if len(stale) == 0 {
-		return nil
-	}
+) {
 	var winning []auditlog.Entry
 	for _, e := range stale {
 		if choice[RecordKey{Table: auditLogTable, ID: e.ID}] == PreferLocal && entryTouchesSavedList(e) {
 			winning = append(winning, e)
 		}
 	}
-	if len(winning) == 0 {
-		return nil
-	}
 	clonedLists := false
-	for _, e := range winning {
-		inverse := map[RecordKey][2]string{}
+	for _, e := range withoutUndonePairs(winning) {
 		for rk, delta := range staleTrans[e.ID] {
-			inverse[rk] = [2]string{delta[1], delta[0]}
 			spec, okSpec := findSavedListSpec(rk.Table, rk.ID)
 			if !okSpec {
 				continue
@@ -485,9 +489,7 @@ func reapplyWinningStaleLists(
 			}
 			(*adjustedLists)[rk] = true
 		}
-		broughtBack = append(broughtBack, inverse)
 	}
-	return broughtBack
 }
 
 // oldButThere returns the live commands of all that are no new work, because the other device cleared
