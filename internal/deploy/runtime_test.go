@@ -842,3 +842,21 @@ func TestCIIncludesServerBuildAndSecurityScans(t *testing.T) {
 		}
 	}
 }
+
+func TestRemovedLegacyServicesWorkerLeftovers(t *testing.T) {
+	if _, err := os.Stat("../../web/services-worker.js"); !os.IsNotExist(err) {
+		t.Fatalf("web/services-worker.js should be removed, stat err = %v", err)
+	}
+	for _, rel := range []string{"../../web/sw.js", "../../.github/actions/e2e-build/action.yml"} {
+		data, err := os.ReadFile(rel)
+		if err != nil {
+			t.Fatalf("read %s: %v", rel, err)
+		}
+		text := string(data)
+		for _, stale := range []string{"services-worker.js", "services.wasm"} {
+			if strings.Contains(text, stale) {
+				t.Fatalf("%s still references removed %q", rel, stale)
+			}
+		}
+	}
+}

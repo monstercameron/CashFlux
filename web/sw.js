@@ -51,7 +51,7 @@ const CORE_WASM_ALTERNATIVES = ["./bin/main.wasm", "./bin/main.wasm.gz"];
 // same build cache, failures logged. A missing chart library degrades one
 // view offline; it must not block the whole update.
 const CORE_OPTIONAL = [
-  "./widget-canvas.js", "./services-worker.js", "./bin/services.wasm.gz", "./bin/services.wasm",
+  "./widget-canvas.js",
   "./icon-192.png", "./icon-512.png", "./icon-maskable-192.png",
   "./icon-maskable-512.png", "./apple-touch-icon.png", "./favicon-16.png",
   "./chart.js", "./muzak.js", "./wonder.js", "./countup.js", "./mermaid.min.js", "./mermaid.js",
