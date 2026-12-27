@@ -154,7 +154,7 @@ func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.Record
 		takenBack:     takenBack,
 		blocked:       blocked,
 	}
-	applyDescriptivePlan(&plan, localSide, serverSide, localInfo, serverInfo, prefer)
+	applyDescriptivePlan(&plan, localSide, serverSide, localInfo, serverInfo, stale, prefer)
 	summarizeWholePlan(&plan, localInfo, serverInfo, stale, identicalPairs, localTrans, serverTrans, staleTrans)
 	return plan
 }
@@ -417,8 +417,9 @@ func summarizeWholePlan(
 
 // applyDescriptivePlan preserves purely descriptive budget edits (such as renames or notes) when
 // they do not collide with the winning side's edits to the same fields, and drops audit entries of
-// losing descriptive edits.
-func applyDescriptivePlan(plan *wholePlan, localSide, serverSide side, localInfo, serverInfo divergedInfo, prefer MergePreference) {
+// losing descriptive edits. A budget that this device still has as a command left it that another device's
+// choice took away comes from the server, or that command would come back for this budget alone.
+func applyDescriptivePlan(plan *wholePlan, localSide, serverSide side, localInfo, serverInfo divergedInfo, stale []auditlog.Entry, prefer MergePreference) {
 	descBudgetIDs := map[string]bool{}
 	for k := range localInfo.descKeys {
 		if k.Table == budgetTable {
@@ -430,11 +431,22 @@ func applyDescriptivePlan(plan *wholePlan, localSide, serverSide side, localInfo
 			descBudgetIDs[k.ID] = true
 		}
 	}
+	outdated := map[string]bool{}
+	for _, e := range stale {
+		for _, c := range e.Changes {
+			if c.Table == budgetTable {
+				outdated[c.ID] = true
+			}
+		}
+	}
 	for _, id := range slices.Sorted(maps.Keys(descBudgetIDs)) {
 		key := RecordKey{Table: budgetTable, ID: id}
 		winner, decided := plan.choice[key]
 		if !decided {
 			winner = prefer
+			if outdated[id] {
+				winner = PreferServer
+			}
 			plan.choice[key] = winner
 		}
 		_, inLocal := localSide.budgets[id]

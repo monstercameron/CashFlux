@@ -1632,6 +1632,48 @@ func TestS5DroppedImportAndPostedBillsCarryRealNames(t *testing.T) {
 	})
 }
 
+// A move of budget money that another device's choice took away goes away with both of its budgets, also
+// when the other device renamed one of them. It used to come back for the renamed budget alone, and money
+// was gone from the plan.
+func TestARenamedBudgetDoesNotBringBackHalfOfADroppedMove(t *testing.T) {
+	r2WithTimeout(t, 60*time.Second, func(ctx context.Context) {
+		devs := reviewCluster(t, ctx, "halfmove", seedReviewHousehold(t, 60, 0))
+		a, b := devs[0], devs[1]
+		b.cover(ctx, "bc1", "bc3", 111)
+		if st := b.sync(ctx); st != settings.SyncDone {
+			t.Fatalf("B sends its move: %s", st)
+		}
+		form, err := a.host.Budgets.Form(ctx, "bc1", a.host.Kernel.Now())
+		a.must("form", err)
+		form.Name = "Transit"
+		_, err = a.host.Budgets.Edit(ctx, budgets.Edit{Draft: form.Draft, Stamp: form.Stamp})
+		a.must("rename", err)
+		a.editNote(ctx, "x00001", "from A")
+		if st := a.sync(ctx); st == settings.SyncConflict {
+			c, err := a.syncer.Conflict(ctx)
+			a.must("conflict", err)
+			a.must("keep what A has", a.syncer.Resolve(ctx, c.ID, settings.ResolveHere))
+		} else {
+			t.Fatalf("A renames what B moved money out of: %s, want a conflict", st)
+		}
+		b.editNote(ctx, "x00001", "from B")
+		if st := b.sync(ctx); st != settings.SyncConflict {
+			t.Fatalf("B changed the payment that A changed: %s, want a conflict", st)
+		}
+		b.must("combine", b.combine(ctx))
+		for _, d := range devs {
+			d.sync(ctx)
+		}
+		assertReviewSame(t, devs...)
+		if sum := reviewBudgetSum(b.data()); sum != 400000 {
+			t.Errorf("the plan has %d cents, want 400000", sum)
+		}
+		if i := slices.IndexFunc(b.data().Budgets, func(x domain.Budget) bool { return x.ID == "bc1" }); b.data().Budgets[i].Name != "Transit" {
+			t.Errorf("the budget is called %q, want the new name", b.data().Budgets[i].Name)
+		}
+	})
+}
+
 // The phone paid a bill and undid it while a conflict was open, so both steps wait on their own. The
 // paid list ends as it began. The laptop posted its bills in between, and they keep their paid marks.
 func TestAPaymentThatWasUndoneDoesNotHideTheMarksOfTheOtherDevice(t *testing.T) {
