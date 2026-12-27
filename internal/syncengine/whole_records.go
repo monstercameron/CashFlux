@@ -116,9 +116,11 @@ func sameRecordVal[T any](raw json.RawMessage, v T) bool {
 // cannotTakeBack reports whether e cannot be rolled back cleanly because its field values were
 // pruned (Dropped/Whole) or a saved-list transition inside e could not be reconstructed.
 func cannotTakeBack(e auditlog.Entry, trans map[RecordKey][2]string) bool {
-	if e.Dropped || e.Whole {
-		return true
-	}
+	return e.Dropped || e.Whole || missesListTransition(e, trans)
+}
+
+// missesListTransition reports whether e changed a saved list and trans does not say how.
+func missesListTransition(e auditlog.Entry, trans map[RecordKey][2]string) bool {
 	for _, c := range e.Changes {
 		if isSavedListKey(c.Table, c.ID) {
 			if _, ok := trans[RecordKey{Table: c.Table, ID: c.ID}]; !ok {

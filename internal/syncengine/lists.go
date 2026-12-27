@@ -248,6 +248,9 @@ func reconstructSideListTransitions(entries []auditlog.Entry, sideDS store.Datas
 			var nextCur string
 			switch {
 			case len(c.Fields) > 0 && c.Fields[0].Key == "":
+				if e.Dropped {
+					continue // the values were cleared; their empty places are not an empty list
+				}
 				bStr, okB := rawToString(c.Fields[0].Before)
 				aStr, okA := rawToString(c.Fields[0].After)
 				if !okB || !okA {

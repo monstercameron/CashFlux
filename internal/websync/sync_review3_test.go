@@ -249,8 +249,8 @@ func TestM1RefusedKeepLocalFollowedByCombineKeepsPendingChanges(t *testing.T) {
 
 			// Whole-copy merge with nil pending changes in both directions must keep spare.
 			for _, tc := range []struct {
-				name        string
-				local, srv  []byte
+				name       string
+				local, srv []byte
 			}{
 				{"user-local", bRaw, aRaw},
 				{"remover-local", aRaw, bRaw},
@@ -327,6 +327,96 @@ func assertReviewPaidMarksMatchPayments(t *testing.T, ds store.Dataset) {
 			t.Fatalf("bill %s due %s is marked paid without its payment transaction (paid=%s)", id, dayStr, ds.KV[bills.PaidKey])
 		}
 	}
+}
+
+// assertReviewPaymentsAreMarked is the other direction: every payment that a bill was booked with
+// marks its due date as paid.
+func assertReviewPaymentsAreMarked(t *testing.T, ds store.Dataset) {
+	t.Helper()
+	var paid map[string]json.RawMessage
+	_ = json.Unmarshal([]byte(ds.KV[bills.PaidKey]), &paid)
+	txs := make(map[string]bool, len(ds.Transactions))
+	for _, tx := range ds.Transactions {
+		txs[tx.ID] = true
+	}
+	for _, r := range ds.Recurring {
+		for back := -30; back <= 30; back++ {
+			due := reviewDay(back)
+			if !txs[transfer.RowID(bills.BookingID(r.ID, due), "transaction")] {
+				continue
+			}
+			if _, ok := paid["recurring:"+r.ID+"|"+due.Format("2006-01-02")]; !ok {
+				t.Errorf("bill %s due %s has a payment but is not marked as paid", r.ID, due.Format("2006-01-02"))
+			}
+		}
+	}
+}
+
+// Bills that another device's choice took away come back whole or not at all. When this device has
+// cleared the values of that command, nobody knows which paid marks belong to it, so Combine both may
+// not bring its payments back.
+func TestM2ClearedCommandDroppedElsewhereDoesNotReturnWithoutItsMarks(t *testing.T) {
+	r2WithTimeout(t, 90*time.Second, func(ctx context.Context) {
+		var jump atomic.Int64
+		clock := func() time.Time { return time.Now().Add(time.Duration(jump.Load())) }
+		srv := newR2ServerWay(t, false)
+		boot := func(name string) *r2Device {
+			d := bootR2Device(t, ctx, srv, "m2s-"+name, r2BootOpts{setPasscode: true})
+			d.app.SetClock(clock)
+			return d
+		}
+		aDev := boot("a")
+		if err := aDev.app.ImportJSON(seedReviewHouseholdWithAutopost(t)); err != nil {
+			t.Fatal(err)
+		}
+		aDev.signInAndStart(ctx, srv, "m2s", true, "")
+		wsID := r2ServerWorkspaceID(t, ctx, aDev)
+		bDev, cDev := boot("b"), boot("c")
+		bDev.signInAndStart(ctx, srv, "m2s", false, wsID)
+		cDev.signInAndStart(ctx, srv, "m2s", false, wsID)
+		a, b, c := wrapReviewDevice(t, aDev), wrapReviewDevice(t, bDev), wrapReviewDevice(t, cDev)
+		reviewSettleAll(ctx, a, b, c)
+
+		// A posts the bills, C receives them. B paid one by hand and posted the others while it was
+		// offline, and its whole copy replaces A's.
+		_, err := a.host.Recurring.PostDue(ctx)
+		a.must("post", err)
+		a.editNote(ctx, "x00005", "a")
+		a.sync(ctx)
+		c.sync(ctx)
+		_, err = b.host.Recurring.Pay(ctx, recurring.Payment{ID: "auto0", Due: reviewDay(9)})
+		b.must("pay", err)
+		_, err = b.host.Recurring.PostDue(ctx)
+		b.must("post", err)
+		if st := b.sync(ctx); st != settings.SyncConflict {
+			t.Fatalf("B = %s, want a conflict", st)
+		}
+		conf, err := b.syncer.Conflict(ctx)
+		b.must("conflict B", err)
+		b.must("keep B's copy", b.syncer.Resolve(ctx, conf.ID, settings.ResolveHere))
+
+		// C hears of it only after it has cleared old values, and after it renamed one of those bills.
+		jump.Add(int64(100 * 24 * time.Hour))
+		_, err = c.host.Kernel.TrimHistory(ctx)
+		c.must("trim", err)
+		form, err := c.host.Recurring.Form(ctx, "auto0")
+		c.must("form", err)
+		form.Name = "Auto, C"
+		_, err = c.host.Recurring.Edit(ctx, form)
+		c.must("rename the bill", err)
+		c.editNote(ctx, "x00007", "C only")
+		if st := c.sync(ctx); st != settings.SyncConflict {
+			t.Fatalf("C = %s, want a conflict", st)
+		}
+		c.must("combine C", c.combine(ctx))
+		reviewSettleAll(ctx, a, b, c)
+		assertReviewSame(t, a, b, c)
+		assertReviewPaidMarksMatchPayments(t, c.data())
+		assertReviewPaymentsAreMarked(t, c.data())
+		if got := txnNote(c.data(), "x00007"); got != "C only" {
+			t.Errorf("C's unrelated note = %q, want it kept", got)
+		}
+	})
 }
 
 // M2: History housekeeping (90d/20MB/12m) is device-local, never enters outbox or causes conflicts,

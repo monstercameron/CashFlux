@@ -339,9 +339,34 @@ func filterUnmatchedEntries(
 	return unmatched, matchedDstIDs
 }
 
+// staleListTransitions finds what each stale command did to the saved lists. The newer commands of
+// this device are walked back first, so that only what the stale ones added is left.
+func staleListTransitions(stale, newer []auditlog.Entry, localDS store.Dataset) map[string]map[RecordKey][2]string {
+	if !slices.ContainsFunc(stale, entryTouchesSavedList) {
+		return nil
+	}
+	return reconstructSideListTransitions(slices.Concat(stale, newer), localDS)
+}
+
+// unrestorable returns the stale commands that changed a saved list in a way that is not known any
+// more, because their values were cleared. Bringing one back would bring back only its records.
+func unrestorable(stale []auditlog.Entry, trans map[string]map[RecordKey][2]string) map[string]bool {
+	var out map[string]bool
+	for _, e := range stale {
+		if !missesListTransition(e, trans[e.ID]) {
+			continue
+		}
+		if out == nil {
+			out = map[string]bool{}
+		}
+		out[e.ID] = true
+	}
+	return out
+}
+
 func reapplyWinningStaleLists(
 	stale []auditlog.Entry,
-	localDS store.Dataset,
+	staleTrans map[string]map[RecordKey][2]string,
 	choice map[RecordKey]MergePreference,
 	adjServer *store.Dataset,
 	adjustedLists *map[RecordKey]bool,
@@ -358,7 +383,6 @@ func reapplyWinningStaleLists(
 	if len(winning) == 0 {
 		return
 	}
-	staleTrans := reconstructSideListTransitions(stale, localDS)
 	clonedLists := false
 	for _, e := range winning {
 		for rk, delta := range staleTrans[e.ID] {

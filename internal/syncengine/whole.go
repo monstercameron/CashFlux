@@ -130,15 +130,16 @@ func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.Record
 	// Commands another device's choice dropped while this device was offline still live in local's
 	// records; couple them so they either return whole or go whole.
 	stale := droppedElsewhere(localDS.AuditEntries, localEntries, serverDS.AuditEntries, serverInfo.coupled, len(localPending) > 0, localDS, serverDS, refTime)
+	staleTrans := staleListTransitions(stale, localInfo.coupled, localDS)
 	uf := buildConflictGraph(localSide, serverSide, localInfo.coupled, serverInfo.coupled, stale)
-	choice, blocked := resolveComponentChoices(uf, forced, localInfo, serverInfo, localTrans, serverTrans, serverSide, localPending, colliding, localIdenticalOnlyKeys, serverIdenticalOnlyKeys, prefer)
+	choice, blocked := resolveComponentChoices(uf, forced, localInfo, serverInfo, localTrans, serverTrans, unrestorable(stale, staleTrans), serverSide, localPending, colliding, localIdenticalOnlyKeys, serverIdenticalOnlyKeys, prefer)
 	keepUsedAccounts(choice, forced, localSide, serverSide, localDS, serverDS, localPending, prefer)
 	dropForcedAccountDeletions(choice, forced, localInfo, serverInfo)
 	resolveIdenticalPairs(choice, identicalPairs, localIdenticalOnlyKeys, serverIdenticalOnlyKeys, localDS, serverDS, prefer)
 	resolveSavedListItemConflicts(choice, localDS, serverDS, localPending, localInfo, serverInfo, localTrans, serverTrans, prefer)
 
 	adjLocal, adjServer, adjustedLists := rollbackLosingCommandLists(localDS, serverDS, localInfo.coupled, serverInfo.coupled, choice, localTrans, serverTrans)
-	reapplyWinningStaleLists(stale, localDS, choice, &adjServer, &adjustedLists)
+	reapplyWinningStaleLists(stale, staleTrans, choice, &adjServer, &adjustedLists)
 	plan := wholePlan{
 		choice:        choice,
 		budgetPatch:   map[string]map[string]bool{},
@@ -149,7 +150,7 @@ func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.Record
 		blocked:       blocked,
 	}
 	applyDescriptivePlan(&plan, localSide, serverSide, localInfo, serverInfo, prefer)
-	summarizeWholePlan(&plan, localDS, localInfo, serverInfo, stale, identicalPairs, localTrans, serverTrans)
+	summarizeWholePlan(&plan, localInfo, serverInfo, stale, identicalPairs, localTrans, serverTrans, staleTrans)
 	return plan
 }
 
@@ -199,6 +200,7 @@ func resolveComponentChoices(
 	forced map[RecordKey]MergePreference,
 	localInfo, serverInfo divergedInfo,
 	localTrans, serverTrans map[string]map[RecordKey][2]string,
+	lostForGood map[string]bool,
 	serverSide side,
 	localPending []store.RecordChange,
 	colliding []RecordKey,
@@ -247,10 +249,14 @@ func resolveComponentChoices(
 				serverTouches = true
 			}
 		}
+		// A command that another device's choice took away returns with this device's records. It stays
+		// away when its part of a saved list, such as the paid marks of its bills, is not known any more.
+		staysAway := slices.ContainsFunc(keys, func(k RecordKey) bool { return k.Table == auditLogTable && lostForGood[k.ID] })
 		var winner MergePreference
 		switch {
-		case localTouches && serverTouches:
-			localLocked, serverLocked := componentLocks(keys, localByID, serverByID, localTrans, serverTrans, len(localInfo.coupled) > 0, len(serverInfo.coupled) > 0)
+		case localTouches && (serverTouches || staysAway):
+			localLocked, serverLocked := componentLocks(keys, localByID, serverByID, localTrans, serverTrans, len(localInfo.coupled) > 0, serverTouches && len(serverInfo.coupled) > 0)
+			serverLocked = serverLocked || staysAway
 			switch {
 			case localLocked && serverLocked:
 				blocked = true
@@ -344,11 +350,10 @@ func rollbackLosingCommandLists(
 
 func summarizeWholePlan(
 	plan *wholePlan,
-	localDS store.Dataset,
 	localInfo, serverInfo divergedInfo,
 	stale []auditlog.Entry,
 	identicalPairs []identicalPair,
-	localTrans, serverTrans map[string]map[RecordKey][2]string,
+	localTrans, serverTrans, staleTrans map[string]map[RecordKey][2]string,
 ) {
 	kept := 0
 	for _, p := range identicalPairs {
@@ -381,12 +386,8 @@ func summarizeWholePlan(
 	// Stale entries on local (already dropped on the server by another device's choice) are lost
 	// unless keepWhole explicitly brings them back with PreferLocal or an identical live server
 	// command keeps their work in the merged dataset.
-	var staleTrans map[string]map[RecordKey][2]string
 	for _, e := range stale {
 		if plan.choice[RecordKey{Table: auditLogTable, ID: e.ID}] != PreferLocal {
-			if staleTrans == nil && entryTouchesSavedList(e) {
-				staleTrans = reconstructSideListTransitions(stale, localDS)
-			}
 			if serverWinIdx.hasMatch(e, staleTrans[e.ID]) {
 				continue
 			}
