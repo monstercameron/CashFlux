@@ -4,6 +4,12 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: bills on a credit card
+
+The bill form only offered cash accounts. A card payment made into a bill lost its card, and a bill without an account counts as cash, so it came off "You can spend" now and again with the card's own payment. Saving, matching and the forecast could handle cards all along. A bill without an account whose payments were all made with one card in its currency now offers that card once; "Leave as is" is remembered.
+
+An address with `due=` names one day. When that day is paid already, the drawer shows the bill and never the next open day, because Back, a bookmark or another window can lead there.
+
 ## 2026-12-27: what trouble looks like on Home
 
 An auditor made a household with an overdrawn account, late bills and a card over its limit. The headline left the overdraft out, the chart beside it did not, and the difference was named nowhere. The overdraft is now a part of the sum like bills and goals (`safespend.Parts.Overdrawn`), and `CashFlux.SafeSpend` proves that the parts add up and that chart and headline agree. "Cash and savings" stays as it is: an overdrawn account is not in it.

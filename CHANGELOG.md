@@ -7,6 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- After paying a different amount for a bill, "Use $62 from now on" changes what the bill expects, in one step that can be undone.
 - Added Lean proofs with test numbers for "Plan everything": what is left to plan (`BudgetsTotals`), all budgets as one (`BudgetsWhole`), the proposed plan (`BudgetsProposal`), and moving the leftover and closing a month with an exact undo (`BudgetsClosing`), with 655 test numbers in all.
 - Added Lean proofs with test numbers for the health score and credit standing (`HealthScoreModel`), interest that was really paid and cash that earns nothing (`YieldChecks`) and projections (`Projections`), and made three older proofs say more: what was kept, changing the main currency, and combining debts into a loan (`Kept`, `MainCurrency`, `Debt`).
 - Added Lean proofs with test numbers for budgets, above all for giving every dollar a job (`BudgetCore`), sharing a payday between goals (`Waterfall`), how old the money is that gets spent (`AgeOfMoney`) and splitting an amount between members (`MemberSplit`).
@@ -20,6 +21,8 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- Matching payments to bills looks only at the days around the open bills.
+- The "Transactions" button of a bill opens the payments joined to it, whatever the bank calls the payee, and is left out when there are none.
 - Looking for alerts copies far less of the payments.
 - The browser tab, the installed app and the home screen show the dial with the red needle, like the app itself, in place of the old green "C".
 - The daily check for data races keeps one waiting run on GitHub instead of one for every push.
@@ -38,6 +41,10 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- "left after these 3" on Bills counts only the bills that come off.
+- Bills says first when an account it pays from is overdrawn or runs short, also when three payments are late.
+- **Back after "Record payment" shows the bill,** not the same form for next month, where one more press booked a second payment.
+- **A bill paid by credit card keeps its card.** "Paid from" offers cards, so such a bill no longer comes off your cash a second time. For a bill that lost its card in this way, Bills offers the card its payments were made with, once, and changes nothing by itself.
 - Notifications outside the app carry its icon, and a one-colour badge on Android.
 - The signs of every currency (₹ ₩ ₪ ₫ ₦ ₱ ₺ ₴ ฿) and the app's own arrows come from the app's fonts. The two small files are only loaded when a sign is needed.
 - Notifications lists an overdrawn account and late bills before late to-dos.
