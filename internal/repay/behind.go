@@ -65,7 +65,7 @@ func (p *Payments) open(due time.Time) (rest int64, part, waiting bool, err erro
 	if slices.ContainsFunc(p.moves, func(m move) bool { return m.unsure != nil && m.day.After(found.To) }) {
 		return 0, false, false, nil
 	}
-	paid, err := p.paidFor(due)
+	paid, err := p.PaidFor(due)
 	if err != nil {
 		return 0, false, false, err
 	}
@@ -80,7 +80,7 @@ func (p *Payments) open(due time.Time) (rest int64, part, waiting bool, err erro
 		}
 		rest = min(rest, all)
 	}
-	return rest, paid > 0, paid > 0 || found.Verdict == Waiting, nil
+	return rest, paid > 0, paid > 0 || !found.To.Before(p.today), nil
 }
 
 // ever reports whether the app has heard of any payment of the debt: one was entered, or somebody marked a

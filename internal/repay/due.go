@@ -3,6 +3,7 @@
 package repay
 
 import (
+	"sync"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
@@ -60,13 +61,18 @@ func (d Due) DaysAfter() int {
 
 // Payments are the entries of one debt that say when it was paid.
 type Payments struct {
-	account domain.Account
-	today   time.Time
-	moves   []move
-	first   time.Time
-	owed    int64 // below zero when more was paid than was owed
-	known   bool
-	settled func(due time.Time) (bool, error)
+	account   domain.Account
+	today     time.Time
+	moves     []move
+	first     time.Time
+	knownFrom time.Time // earliest due date known to be open (e.g. from a linked recurring item)
+	owed      int64     // below zero when more was paid than was owed
+	known     bool
+	settled   func(due time.Time) (bool, error)
+
+	allocMu    sync.Mutex
+	allocReady bool
+	alloc      map[time.Time]paymentShare
 }
 
 type move struct {
@@ -154,7 +160,10 @@ func buildMoves(account domain.Account, rows []domain.Transaction, refunds map[s
 	return moves, first
 }
 
-// On returns what the records say about a due date of the debt.
+// On returns what the records say about a due date of the debt. It judges the history of whether
+// money came in during this due date's own window [From, To] and stays as it is even when an early
+// payment in [From, due) went to cover a missed prior due date; Done, PaidFor, PaidOn, Rest and
+// Behind use the once-per-cent oldest-first assignment instead.
 func (p *Payments) On(due time.Time) (Due, error) {
 	out := Due{Day: due, From: p.opens(due), To: due.AddDate(0, 0, GraceDays), Verdict: Unjudged}
 	later := int64(0)

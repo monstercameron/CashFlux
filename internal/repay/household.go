@@ -48,19 +48,31 @@ type cachedMoves struct {
 	first time.Time
 }
 
-type purchasesCache struct {
-	mu    sync.Mutex
-	buys  map[purchasesKey]purchases
-	moves map[purchasesKey]cachedMoves
+type paymentsKey struct {
+	accountID  string
+	convention reconcile.Convention
+	stated     int64
+	known      bool
+	hasDealt   bool
+	knownFrom  time.Time
 }
 
-// Remembering returns a copy of h that caches normalized purchase lookups and computed payment moves
-// per account and balance convention. Call it only when Refunds, Today, and the slices returned by
-// Rows will not change after the first Payments call.
+type purchasesCache struct {
+	mu       sync.Mutex
+	buys     map[purchasesKey]purchases
+	moves    map[purchasesKey]cachedMoves
+	payments map[paymentsKey]*Payments
+}
+
+// Remembering returns a copy of h that caches normalized purchase lookups, computed payment moves,
+// and Payments instances (with their cached once-per-cent assignments) per account and balance
+// convention. Call it only when Refunds, Today, Dealt, and the slices returned by Rows will not
+// change after the first Payments call.
 func (h Household) Remembering() Household {
 	h.cache = &purchasesCache{
-		buys:  make(map[purchasesKey]purchases),
-		moves: make(map[purchasesKey]cachedMoves),
+		buys:     make(map[purchasesKey]purchases),
+		moves:    make(map[purchasesKey]cachedMoves),
+		payments: make(map[paymentsKey]*Payments),
 	}
 	return h
 }
@@ -111,6 +123,27 @@ func (c *purchasesCache) movesOf(account domain.Account, convention reconcile.Co
 // of the debt itself and for the item that stands for it.
 func (h Household) Payments(account domain.Account) (*Payments, error) {
 	stated, known := h.Stated(account)
+	convention := reconcile.ConventionFor(account)
+	var knownFrom time.Time
+	if item, ok := h.Item(account); ok && !item.NextDue.IsZero() {
+		knownFrom = dateutil.CalendarDayUTC(item.NextDue)
+	}
+	if h.cache != nil {
+		key := paymentsKey{
+			accountID:  account.ID,
+			convention: convention,
+			stated:     stated,
+			known:      known,
+			hasDealt:   h.Dealt != nil,
+			knownFrom:  knownFrom,
+		}
+		h.cache.mu.Lock()
+		cached := h.cache.payments[key]
+		h.cache.mu.Unlock()
+		if cached != nil {
+			return cached, nil
+		}
+	}
 	var settled func(due time.Time) (bool, error)
 	if h.Dealt != nil {
 		settled = func(due time.Time) (bool, error) {
@@ -126,7 +159,30 @@ func (h Household) Payments(account domain.Account) (*Payments, error) {
 			return cache.movesOf(account, convention, rows, h.Refunds, today)
 		}
 	}
-	return newPaymentsCached(account, rows, h.Refunds, stated, known, h.Today, settled, nil, loadMoves)
+	p, err := newPaymentsCached(account, rows, h.Refunds, stated, known, h.Today, settled, nil, loadMoves)
+	if err != nil {
+		return nil, err
+	}
+	p.knownFrom = knownFrom
+	if h.cache == nil {
+		return p, nil
+	}
+	key := paymentsKey{
+		accountID:  account.ID,
+		convention: convention,
+		stated:     stated,
+		known:      known,
+		hasDealt:   h.Dealt != nil,
+		knownFrom:  knownFrom,
+	}
+	h.cache.mu.Lock()
+	if existing := h.cache.payments[key]; existing != nil {
+		p = existing
+	} else {
+		h.cache.payments[key] = p
+	}
+	h.cache.mu.Unlock()
+	return p, nil
 }
 
 func (h Household) dealt(account domain.Account, due time.Time) (bool, error) {
@@ -197,7 +253,7 @@ func (h Household) Rest(bill bills.Bill) (money.Money, error) {
 	if err != nil {
 		return money.Money{}, err
 	}
-	paid, err := payments.paidFor(bill.Named())
+	paid, err := payments.PaidFor(bill.Named())
 	if err != nil {
 		return money.Money{}, err
 	}

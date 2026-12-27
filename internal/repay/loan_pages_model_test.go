@@ -201,12 +201,12 @@ func TestPaymentsMatchTheProvedModel(t *testing.T) {
 	}
 
 	var kind0, kind1 int
-	var sawOverlapWitness bool
+	var sawNoDoubleCount bool
 	for idx, line := range lines {
 		switch {
 		case strings.HasPrefix(line, "0\t"):
 			kind0++
-			f := parseInt64Fields(t, line, 25)
+			f := parseInt64Fields(t, line, 28)
 			dueDay, stmtDay, ym := int(f[1]), int(f[2]), int(f[3])
 			today := epoch2025.AddDate(0, 0, int(f[4]))
 			minPay := f[5]
@@ -217,11 +217,11 @@ func TestPaymentsMatchTheProvedModel(t *testing.T) {
 			u1Off, u1Amt := int(f[14]), f[15]
 			wantFrom := epoch2025.AddDate(0, 0, int(f[16]))
 			wantTo := epoch2025.AddDate(0, 0, int(f[17]))
-			wantPaidAmt, wantDaysAfter := f[18], int(f[19])
+			wantOnAmt, wantDaysAfter := f[18], int(f[19])
 			wantVerdict := verdictOf(f[20])
-			wantDone, wantPaidOnOff := f[21] == 1, f[22]
-			wantNextFrom := epoch2025.AddDate(0, 0, int(f[23]))
-			wantNextDone := f[24] == 1
+			wantPaidCurr, wantDoneCurr, wantPaidOnCurr := f[21], f[22] == 1, f[23]
+			wantNextFrom := epoch2025.AddDate(0, 0, int(f[24]))
+			wantPaidNext, wantDoneNext, wantPaidOnNext := f[25], f[26] == 1, f[27]
 
 			acct := domain.Account{
 				ID:            "card-1",
@@ -234,6 +234,7 @@ func TestPaymentsMatchTheProvedModel(t *testing.T) {
 				MinPayment:    money.New(minPay, "USD"),
 			}
 			var rows []domain.Transaction
+			var inflow int64
 			if firstOff >= 0 {
 				rows = append(rows, domain.Transaction{
 					ID: "buy-0", AccountID: "card-1", Date: epoch2025.AddDate(0, 0, int(firstOff)),
@@ -241,14 +242,22 @@ func TestPaymentsMatchTheProvedModel(t *testing.T) {
 				})
 			}
 			if p1Amt > 0 {
+				d1 := epoch2025.AddDate(0, 0, p1Off)
+				if !d1.After(today) {
+					inflow += p1Amt
+				}
 				rows = append(rows, domain.Transaction{
-					ID: "pay-1", AccountID: "card-1", Date: epoch2025.AddDate(0, 0, p1Off),
+					ID: "pay-1", AccountID: "card-1", Date: d1,
 					Amount: money.New(p1Amt, "USD"), TransferAccountID: "chk", TransferGroupID: "g1",
 				})
 			}
 			if p2Amt > 0 {
+				d2 := epoch2025.AddDate(0, 0, p2Off)
+				if !d2.After(today) {
+					inflow += p2Amt
+				}
 				rows = append(rows, domain.Transaction{
-					ID: "pay-2", AccountID: "card-1", Date: epoch2025.AddDate(0, 0, p2Off),
+					ID: "pay-2", AccountID: "card-1", Date: d2,
 					Amount: money.New(p2Amt, "USD"), TransferAccountID: "chk", TransferGroupID: "g2",
 				})
 			}
@@ -278,6 +287,14 @@ func TestPaymentsMatchTheProvedModel(t *testing.T) {
 			if err != nil {
 				t.Fatalf("line %d: On(nextDue): %v", idx+1, err)
 			}
+			paidCurr, err := p.PaidFor(due)
+			if err != nil {
+				t.Fatalf("line %d: PaidFor(due): %v", idx+1, err)
+			}
+			paidNext, err := p.PaidFor(nextDue)
+			if err != nil {
+				t.Fatalf("line %d: PaidFor(nextDue): %v", idx+1, err)
+			}
 			done, err := p.Done(due)
 			if err != nil {
 				t.Fatalf("line %d: Done(due): %v", idx+1, err)
@@ -290,6 +307,10 @@ func TestPaymentsMatchTheProvedModel(t *testing.T) {
 			if err != nil {
 				t.Fatalf("line %d: PaidOn(due): %v", idx+1, err)
 			}
+			paidOnNext, err := p.PaidOn(nextDue)
+			if err != nil {
+				t.Fatalf("line %d: PaidOn(nextDue): %v", idx+1, err)
+			}
 
 			// 1. Payments.On window, amount, days after, and verdict match the proved model.
 			if !got.From.Equal(wantFrom) || !got.To.Equal(wantTo) {
@@ -297,36 +318,46 @@ func TestPaymentsMatchTheProvedModel(t *testing.T) {
 					idx+1, got.From.Format("2006-01-02"), got.To.Format("2006-01-02"),
 					wantFrom.Format("2006-01-02"), wantTo.Format("2006-01-02"))
 			}
-			if got.Amount != wantPaidAmt || got.DaysAfter() != wantDaysAfter || got.Verdict != wantVerdict {
+			if got.Amount != wantOnAmt || got.DaysAfter() != wantDaysAfter || got.Verdict != wantVerdict {
 				t.Fatalf("line %d: On=(amt=%d after=%d verdict=%s), want=(%d %d %s)",
-					idx+1, got.Amount, got.DaysAfter(), got.Verdict, wantPaidAmt, wantDaysAfter, wantVerdict)
+					idx+1, got.Amount, got.DaysAfter(), got.Verdict, wantOnAmt, wantDaysAfter, wantVerdict)
 			}
-			// 2. One payment counts for one due date only in Payments.On: consecutive On windows never overlap.
+			// 2. Consecutive On windows never overlap.
 			if !gotNext.From.Equal(wantNextFrom) || !got.To.Before(gotNext.From) {
 				t.Fatalf("line %d: On windows overlap or mismatch: curr.To=%s next.From=%s (want %s)",
 					idx+1, got.To.Format("2006-01-02"), gotNext.From.Format("2006-01-02"), wantNextFrom.Format("2006-01-02"))
 			}
-			// 3. Payments.Done matches the proved model (including the documented overlap witness!).
-			if done != wantDone || doneNext != wantNextDone {
-				t.Fatalf("line %d: Done=(curr=%v next=%v), want=(%v %v)", idx+1, done, doneNext, wantDone, wantNextDone)
+			// 3. Once-per-cent oldest-first PaidFor & Done match the proved model and conserve inflow.
+			if paidCurr != wantPaidCurr || paidNext != wantPaidNext {
+				t.Fatalf("line %d: PaidFor=(curr=%d next=%d), want=(%d %d)", idx+1, paidCurr, paidNext, wantPaidCurr, wantPaidNext)
 			}
-			if !marked && p1Amt > 0 && p2Amt == 0 && statedToday < 0 && done && doneNext && got.Verdict == repay.Missed {
-				sawOverlapWitness = true
+			if paidCurr+paidNext > inflow {
+				t.Fatalf("line %d: PaidFor conservation violated: %d + %d > inflow %d", idx+1, paidCurr, paidNext, inflow)
 			}
-			// 4. Payments.PaidOn matches the proved model and always lies inside [From, To].
-			if wantPaidOnOff < 0 {
-				if !paidOn.IsZero() {
-					t.Fatalf("line %d: PaidOn=%s, want zero", idx+1, paidOn.Format("2006-01-02"))
-				}
-			} else {
-				wantDay := epoch2025.AddDate(0, 0, int(wantPaidOnOff))
-				if !paidOn.Equal(wantDay) {
-					t.Fatalf("line %d: PaidOn=%s, want %s", idx+1, paidOn.Format("2006-01-02"), wantDay.Format("2006-01-02"))
-				}
-				if paidOn.Before(got.From) || paidOn.After(got.To) {
-					t.Fatalf("line %d: PaidOn=%s outside On window [%s, %s]", idx+1, paidOn, got.From, got.To)
+			if done != wantDoneCurr || doneNext != wantDoneNext {
+				t.Fatalf("line %d: Done=(curr=%v next=%v), want=(%v %v)", idx+1, done, doneNext, wantDoneCurr, wantDoneNext)
+			}
+			if !marked && p1Amt > 0 && p2Amt == 0 && statedToday < 0 && done && !doneNext && got.Verdict == repay.Missed {
+				sawNoDoubleCount = true
+			}
+			// 4. PaidOn for both due and nextDue matches the proved model and lies inside [From, To].
+			checkPaidOn := func(label string, gotDay time.Time, wantOff int64, win repay.Due) {
+				if wantOff < 0 {
+					if !gotDay.IsZero() {
+						t.Fatalf("line %d: PaidOn(%s)=%s, want zero", idx+1, label, gotDay.Format("2006-01-02"))
+					}
+				} else {
+					wantDay := epoch2025.AddDate(0, 0, int(wantOff))
+					if !gotDay.Equal(wantDay) {
+						t.Fatalf("line %d: PaidOn(%s)=%s, want %s", idx+1, label, gotDay.Format("2006-01-02"), wantDay.Format("2006-01-02"))
+					}
+					if gotDay.Before(win.From) || gotDay.After(win.To) {
+						t.Fatalf("line %d: PaidOn(%s)=%s outside On window [%s, %s]", idx+1, label, gotDay, win.From, win.To)
+					}
 				}
 			}
+			checkPaidOn("curr", paidOn, wantPaidOnCurr, got)
+			checkPaidOn("next", paidOnNext, wantPaidOnNext, gotNext)
 
 		case strings.HasPrefix(line, "1\t"):
 			kind1++
@@ -385,7 +416,7 @@ func TestPaymentsMatchTheProvedModel(t *testing.T) {
 	if kind0 < 100 || kind1 < 5 {
 		t.Fatalf("unexpectedly few vectors: kind0=%d kind1=%d", kind0, kind1)
 	}
-	if !sawOverlapWitness {
-		t.Fatal("expected at least one vector witnessing Payments.Done late-payment double-counting")
+	if !sawNoDoubleCount {
+		t.Fatal("expected at least one vector confirming a single late payment pays only one due date")
 	}
 }

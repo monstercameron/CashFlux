@@ -165,22 +165,29 @@ def verdictCode : Verdict → Nat
   | .unsure => 3
   | .unjudged => 4
 
-/-- Kind 0 (25 fields): `Payments.On`, `Payments.Done`, `Payments.PaidOn`, `Due.DaysAfter`,
-disjointness with `ym+1`, and `Done(ym+1)` (which exposes the `Done` overlap!).
+/-- Kind 0 (28 fields): `Payments.On`, `Payments.PaidFor`, `Payments.Done`, `Payments.PaidOn`,
+`Due.DaysAfter`, `On` disjointness with `ym+1`, and once-per-cent oldest-first assignment for
+both `ym` and `ym+1`.
 0, dueDay, stmtDay, ym, todayOff, minPay, known, statedToday, marked,
 firstOff (-1=none), p1Off, p1Amt, p2Off, p2Amt, u1Off, u1Amt,
-wantFromOff, wantToOff, wantPaidAmt, wantDaysAfter, wantVerdict,
-wantDone, wantPaidOnOff (-1=none), wantNextFromOff, wantNextDone -/
+wantFromOff, wantToOff, wantOnAmt, wantDaysAfter, wantVerdict,
+wantPaidCurr, wantDoneCurr, wantPaidOnCurr (-1=none),
+wantNextFromOff, wantPaidNext, wantDoneNext, wantPaidOnNext (-1=none) -/
 def paymentRow (dueDay stmtDay ym todayOff minPay : Nat) (known : Bool) (statedToday : Int)
     (marked : Bool) (firstOff : Int) (p1Off p1Amt p2Off p2Amt u1Off u1Amt : Nat) : String :=
-  let due := dueSerial dueDay ym
+  let prev2Due := dueSerial dueDay (ym - 2)
   let prevDue := dueSerial dueDay (ym - 1)
+  let due := dueSerial dueDay ym
   let nextDue := dueSerial dueDay (ym + 1)
   let next2Due := dueSerial dueDay (ym + 2)
+  let prevStmtOpt := if stmtDay = 0 then none else some (prevDayOfMonth stmtDay (ym - 1) prevDue)
   let stmtOpt := if stmtDay = 0 then none else some (prevDayOfMonth stmtDay ym due)
   let nextStmtOpt := if stmtDay = 0 then none else some (prevDayOfMonth stmtDay (ym + 1) nextDue)
+  let next2StmtOpt := if stmtDay = 0 then none else some (prevDayOfMonth stmtDay (ym + 2) next2Due)
+  let prevFromDay := opensDay prev2Due prevStmtOpt
   let (fromDay, toDay) := onWindow prevDue due stmtOpt
   let (nextFromDay, _) := onWindow due nextDue nextStmtOpt
+  let next2FromDay := opensDay nextDue next2StmtOpt
   let today := epoch2025 + todayOff
   -- Build moves up to today (matching repay/due.go:buildMoves):
   let rawMoves : List (Nat × Int × Nat × Bool) :=
@@ -190,8 +197,9 @@ def paymentRow (dueDay stmtDay ym todayOff minPay : Nat) (known : Bool) (statedT
     (if u1Amt > 0 ∧ u1Off ≤ todayOff then [(epoch2025 + u1Off, (u1Amt : Int), 0, true)] else [])
   let hasRecords := !rawMoves.isEmpty
   let firstDay := rawMoves.foldl (fun acc m => if acc = 0 || m.1 < acc then m.1 else acc) 0
-  let later : Int := rawMoves.foldl (fun acc m => if m.1 < fromDay then acc else acc + m.2.1) 0
-  let owedThen : Int := (-statedToday) + later
+  let owedAt (fromD : Nat) : Int :=
+    (-statedToday) + rawMoves.foldl (fun acc m => if m.1 < fromD then acc else acc + m.2.1) 0
+  let owedThen : Int := owedAt fromDay
   let (paidAmt, booked, unsureCnt) := rawMoves.foldl (fun (pa, bk, uc) m =>
     if m.1 < fromDay || toDay < m.1 then (pa, bk, uc)
     else
@@ -202,21 +210,31 @@ def paymentRow (dueDay stmtDay ym todayOff minPay : Nat) (known : Bool) (statedT
         (pa + m.2.2.1, bk', uc')) (0, 0, 0)
   let verdict := onVerdict marked paidAmt hasRecords firstDay fromDay due toDay today known owedThen unsureCnt
   let dAfter := if booked = 0 then 0 else daysAfter due booked
-  -- Done(due) and Done(nextDue):
-  let wCurr := paidForWindow prevDue nextDue stmtOpt
-  let wNext := paidForWindow due next2Due nextStmtOpt
-  let paidCurr := rawMoves.foldl (fun acc m => if inClosed wCurr m.1 then acc + m.2.2.1 else acc) 0
-  let paidNext := rawMoves.foldl (fun acc m => if inClosed wNext m.1 then acc + m.2.2.1 else acc) 0
-  let doneCurr := isDone marked known (-statedToday) due today paidCurr minPay
-  let doneNext := isDone false known (-statedToday) nextDue today paidNext minPay
-  -- PaidOn(due): sort payments by day
+  -- Once-per-cent oldest-first assignment across [prevDue, due, nextDue]:
   let payList := rawMoves.filterMap fun m => if m.2.2.1 > 0 then some (m.1, m.2.2.1) else none
   let sortedPays := match payList with
     | [a, b] => if b.1 < a.1 then [b, a] else [a, b]
     | xs => xs
-  let paidOnOpt := paidOnLoop fromDay toDay minPay 0 sortedPays
-  let paidOnOff : Int := match paidOnOpt with | some d => Int.ofNat (d - epoch2025) | none => -1
-  s!"0\t{dueDay}\t{stmtDay}\t{ym}\t{todayOff}\t{minPay}\t{bool01 known}\t{statedToday}\t{bool01 marked}\t{firstOff}\t{p1Off}\t{p1Amt}\t{p2Off}\t{p2Amt}\t{u1Off}\t{u1Amt}\t{fromDay - epoch2025}\t{toDay - epoch2025}\t{paidAmt}\t{dAfter}\t{verdictCode verdict}\t{bool01 doneCurr}\t{paidOnOff}\t{nextFromDay - epoch2025}\t{bool01 doneNext}"
+  let mkSlot (d nextOp nextD : Nat) (fromD : Nat) (isMarked : Bool) : DueSlot :=
+    { due := d
+      graceEnd := d + graceDays
+      nextOpens := nextOp
+      nextDue := nextD
+      marked := isMarked
+      recordsCover := hasRecords && decide (firstDay < fromD)
+      owedPositive := !known || decide (0 < owedAt fromD) }
+  let slots : List DueSlot := [
+    mkSlot prevDue fromDay due prevFromDay false,
+    mkSlot due nextFromDay nextDue fromDay marked,
+    mkSlot nextDue next2FromDay next2Due nextFromDay false
+  ]
+  let shares := assignSchedule minPay sortedPays slots
+  let shCurr := shares[1]!
+  let shNext := shares[2]!
+  let doneCurr := isDone marked known (-statedToday) due today shCurr.paid minPay
+  let doneNext := isDone false known (-statedToday) nextDue today shNext.paid minPay
+  let pOnOff (opt : Option Nat) : Int := match opt with | some d => Int.ofNat (d - epoch2025) | none => -1
+  s!"0\t{dueDay}\t{stmtDay}\t{ym}\t{todayOff}\t{minPay}\t{bool01 known}\t{statedToday}\t{bool01 marked}\t{firstOff}\t{p1Off}\t{p1Amt}\t{p2Off}\t{p2Amt}\t{u1Off}\t{u1Amt}\t{fromDay - epoch2025}\t{toDay - epoch2025}\t{paidAmt}\t{dAfter}\t{verdictCode verdict}\t{shCurr.paid}\t{bool01 doneCurr}\t{pOnOff shCurr.paidOn}\t{nextFromDay - epoch2025}\t{shNext.paid}\t{bool01 doneNext}\t{pOnOff shNext.paidOn}"
 
 /-- Kind 1 (8 fields): `purchases.refunds` (`isRefund`).
 1, b1Day, b1Amt, b2Day, b2Amt, creditDay, creditAmt, wantIsRefund -/
@@ -230,10 +248,18 @@ def paymentsVectors : List String :=
   let ym26 (m : Nat) : Nat := 2026 * 12 + (m - 1)
   let ym28 (m : Nat) : Nat := 2028 * 12 + (m - 1)
   let fixed0 : List (Nat × Nat × Nat × Nat × Nat × Bool × Int × Bool × Int × Nat × Nat × Nat × Nat × Nat × Nat) := [
-    -- Exact Done overlap witness: due 10th, no stmtDay, min $220, balance -$900, Dec 2026,
-    -- today Dec 22, late payment $220 on Dec 18 (due+8): On(Dec 10)=Missed, Done(Dec 10)=true AND Done(Jan 10)=true!
+    -- Case 1: due 10th, no stmtDay, min $220, balance -$900, Dec 2026, today Dec 22,
+    -- late $220 on Dec 18 (due+8): On(Dec 10)=Missed, Done(Dec 10)=true, Done(Jan 10)=false!
     (10, 0,  ym26 12, off 2026 12 22, 22000, true, -90000,  false, Int.ofNat (off 2026 11 1), off 2026 12 18, 22000, 0, 0, 0, 0),
-    -- Grace boundary: due+0 (Paid, 0d), due+3 (Paid, 3d), due+5 (Paid, 5d), due+6 (Missed in On, Done=true):
+    -- Case 3a: $440 on Dec 18 -> both Dec 10 and Jan 10 done, PaidOn(Jan 10)=Dec 18:
+    (10, 0,  ym26 12, off 2026 12 22, 22000, true, -90000,  false, Int.ofNat (off 2026 11 1), off 2026 12 18, 44000, 0, 0, 0, 0),
+    -- Case 3b: $300 on Dec 18 -> Dec 10 gets $220 (done), Jan 10 gets $80 (not done, $140 left):
+    (10, 0,  ym26 12, off 2026 12 22, 22000, true, -90000,  false, Int.ofNat (off 2026 11 1), off 2026 12 18, 30000, 0, 0, 0, 0),
+    -- Self-healing (marked): Dec 10 marked paid -> Dec 18 $220 counts for Jan 10, PaidOn(Jan 10)=Dec 18:
+    (10, 0,  ym26 12, off 2026 12 22, 22000, true, -90000,  true,  Int.ofNat (off 2026 11 1), off 2026 12 18, 22000, 0, 0, 0, 0),
+    -- Self-healing (on-time payment): $220 on Dec 10 + $220 early on Dec 20 -> Dec 10 & Jan 10 both done:
+    (10, 0,  ym26 12, off 2026 12 22, 22000, true, -90000,  false, Int.ofNat (off 2026 11 1), off 2026 12 10, 22000, off 2026 12 20, 22000, 0, 0),
+    -- Grace boundary: due+0 (Paid, 0d), due+3 (Paid, 3d), due+5 (Paid, 5d), due+6 (Missed in On, Done=true, next=false):
     (10, 0,  ym26 12, off 2026 12 22, 22000, true, -90000,  false, Int.ofNat (off 2026 11 1), off 2026 12 10, 22000, 0, 0, 0, 0),
     (10, 0,  ym26 12, off 2026 12 22, 22000, true, -90000,  false, Int.ofNat (off 2026 11 1), off 2026 12 13, 22000, 0, 0, 0, 0),
     (10, 0,  ym26 12, off 2026 12 22, 22000, true, -90000,  false, Int.ofNat (off 2026 11 1), off 2026 12 15, 22000, 0, 0, 0, 0),
@@ -244,13 +270,13 @@ def paymentsVectors : List String :=
     (31, 0,  ym28 2,  off 2028 3 15,  50000, true, -200000, false, Int.ofNat (off 2028 1 1),  off 2028 2 29,  50000, 0, 0, 0, 0),
     (31, 25, ym28 3,  off 2028 4 15,  50000, true, -200000, false, Int.ofNat (off 2028 1 1),  off 2028 3 31,  50000, 0, 0, 0, 0),
     -- StatementDay = 17, 25, 31:
-    (10, 17, ym26 6,  off 2026 6 20,  15000, true, -80000,  false, Int.ofNat (off 2026 4 1),  off 2026 6 5,   15000, 0, 0, 0, 0),
-    (10, 25, ym26 6,  off 2026 6 20,  15000, true, -80000,  false, Int.ofNat (off 2026 4 1),  off 2026 5 26,  15000, 0, 0, 0, 0),
-    (10, 31, ym26 3,  off 2026 3 20,  15000, true, -80000,  false, Int.ofNat (off 2026 1 1),  off 2026 3 1,   15000, 0, 0, 0, 0),
+    (10, 17, ym26 6,  off 2026 6 20,  15000, true, -80000,  false, Int.ofNat (off 2026 5 1),  off 2026 6 5,   15000, 0, 0, 0, 0),
+    (10, 25, ym26 6,  off 2026 6 20,  15000, true, -80000,  false, Int.ofNat (off 2026 5 1),  off 2026 5 26,  15000, 0, 0, 0, 0),
+    (10, 31, ym26 3,  off 2026 3 20,  15000, true, -80000,  false, Int.ofNat (off 2026 2 1),  off 2026 3 1,   15000, 0, 0, 0, 0),
     -- Two part payments (p2 earlier than p1 in input order; PaidOn returns second day, Booked returns first):
-    (15, 0,  ym26 6,  off 2026 6 25,  30000, true, -100000, false, Int.ofNat (off 2026 4 1),  off 2026 6 12,  18000, off 2026 6 8, 12000, 0, 0),
+    (15, 0,  ym26 6,  off 2026 6 25,  30000, true, -100000, false, Int.ofNat (off 2026 5 1),  off 2026 6 12,  18000, off 2026 6 8, 12000, 0, 0),
     -- Two part payments that still fall short of minPay (On=Paid, Done=false, PaidOn=none):
-    (15, 0,  ym26 6,  off 2026 6 25,  30000, true, -100000, false, Int.ofNat (off 2026 4 1),  off 2026 6 8,   10000, off 2026 6 12, 15000, 0, 0),
+    (15, 0,  ym26 6,  off 2026 6 25,  30000, true, -100000, false, Int.ofNat (off 2026 5 1),  off 2026 6 8,   10000, off 2026 6 12, 15000, 0, 0),
     -- Waiting (today inside grace window, no payment):
     (15, 0,  ym26 6,  off 2026 6 20,  30000, true, -100000, false, Int.ofNat (off 2026 4 1),  0, 0, 0, 0, 0, 0),
     -- Missed (today = due + 6, no payment):
@@ -267,8 +293,8 @@ def paymentsVectors : List String :=
     (15, 0,  ym26 6,  off 2026 6 25,  30000, false, 0,      false, Int.ofNat (off 2026 4 1),  0, 0, 0, 0, 0, 0),
     -- Records start inside window (first >= from -> Unjudged):
     (15, 0,  ym26 6,  off 2026 6 25,  30000, true, -100000, false, Int.ofNat (off 2026 5 25), 0, 0, 0, 0, 0, 0),
-    -- No minPay saved (minPay=0): any positive payment makes Done=true and PaidOn=first payment day:
-    (15, 0,  ym26 6,  off 2026 6 25,  0,     true, -100000, false, Int.ofNat (off 2026 4 1),  off 2026 6 14, 1, 0, 0, 0, 0)
+    -- No minPay saved (minPay=0): first late payment goes whole to Dec 10, second goes to Jan 10:
+    (10, 0,  ym26 12, off 2026 12 22, 0,     true, -100000, false, Int.ofNat (off 2026 11 1), off 2026 12 18, 5000, off 2026 12 20, 3000, 0, 0)
   ]
   let rands0 := (randoms 30303 95).map fun seed =>
     let part (k : Nat) := next (seed + 17 * k) / 2 ^ 20

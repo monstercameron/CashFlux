@@ -127,7 +127,7 @@ func (d *Debts) ahead(account domain.Account, terms repay.Terms) (int64, error) 
 	if err != nil {
 		return 0, err
 	}
-	found, err := payments.On(terms.First)
+	paid, err := payments.PaidFor(terms.First)
 	if err != nil {
 		return 0, err
 	}
@@ -136,7 +136,7 @@ func (d *Debts) ahead(account domain.Account, terms repay.Terms) (int64, error) 
 		return 0, err
 	}
 	includes := Includes(account)
-	toward := found.Amount - includes
+	toward := paid - includes
 	switch {
 	case done:
 		return max(toward, terms.Payment), nil

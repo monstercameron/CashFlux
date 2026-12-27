@@ -4,6 +4,8 @@ package repay
 
 import (
 	"errors"
+	"fmt"
+	"math/rand/v2"
 	"testing"
 	"time"
 
@@ -135,27 +137,33 @@ func TestTheItemOfADebt(t *testing.T) {
 }
 
 // A payment that came more than five days after the due date was late, and pays it all the same until the
-// next due date comes.
+// next due date comes — and does not also pay the next due date.
 func TestALatePaymentPaysItsDueDate(t *testing.T) {
 	due := time.Date(2026, 10, 22, 0, 0, 0, 0, time.UTC)
+	nextDue := time.Date(2026, 11, 22, 0, 0, 0, 0, time.UTC)
 	card := domain.Account{ID: "card", Class: domain.ClassLiability, Type: domain.TypeCreditCard, Currency: "USD", DueDayOfMonth: 22, MinPayment: money.New(220_00, "USD"), OpeningBalance: money.New(-900_00, "USD")}
+	prior := domain.Transaction{ID: "open", AccountID: "card", Date: due.AddDate(0, -1, -20), Amount: money.New(-900_00, "USD")}
 	in := func(days int, amount int64) domain.Transaction {
 		return domain.Transaction{ID: string(rune('a' + days)), AccountID: "card", TransferAccountID: "checking", Date: due.AddDate(0, 0, days), Amount: money.New(amount, "USD")}
 	}
 	for name, c := range map[string]struct {
-		rows []domain.Transaction
-		done bool
-		rest int64
+		rows     []domain.Transaction
+		done     bool
+		nextDone bool
+		rest     int64
 	}{
-		"six days after":                {[]domain.Transaction{in(6, 220_00)}, true, 0},
-		"the day before the next":       {[]domain.Transaction{in(30, 220_00)}, true, 0},
-		"on the next due date":          {[]domain.Transaction{in(31, 220_00)}, false, 220_00},
-		"a part on time, the rest late": {[]domain.Transaction{in(0, 100_00), in(12, 120_00)}, true, 0},
-		"a part, late":                  {[]domain.Transaction{in(12, 100_00)}, false, 120_00},
+		"six days after":                {[]domain.Transaction{prior, in(6, 220_00)}, true, false, 0},
+		"the day before the next":       {[]domain.Transaction{prior, in(30, 220_00)}, true, false, 0},
+		"on the next due date":          {[]domain.Transaction{prior, in(31, 220_00)}, false, true, 220_00},
+		"a part on time, the rest late": {[]domain.Transaction{prior, in(0, 100_00), in(12, 120_00)}, true, false, 0},
+		"a part, late":                  {[]domain.Transaction{prior, in(12, 100_00)}, false, false, 120_00},
 	} {
 		h := household(due.AddDate(0, 0, 45), -900_00, nil, c.rows, nil, card)
 		if done, err := h.Done(card, due); err != nil || done != c.done {
 			t.Errorf("%s: %v, %v", name, done, err)
+		}
+		if nextDone, err := h.Done(card, nextDue); err != nil || nextDone != c.nextDone {
+			t.Errorf("%s: nextDue done=%v, want %v, %v", name, nextDone, c.nextDone, err)
 		}
 		if c.done {
 			continue
@@ -271,5 +279,353 @@ func TestLater(t *testing.T) {
 	}
 	if none, err := Later(account, 0, 0, first, 31); err != nil || none.Standing != PaidOff {
 		t.Errorf("%+v, %v", none, err)
+	}
+}
+
+// Covers all once-per-cent oldest-first assignment cases: single late payment, late every month for
+// a year, $440/$300 split, early payers (complete history and starting in the middle), day 31,
+// StatementDay, yen, linked expense, refund & unsure credit in overlap zone, no saved minimum,
+// autopost items unchanged, and self-healing (mark paid / pay on due date).
+func TestOncePerCentPaymentAssignment(t *testing.T) {
+	on := func(y int, m time.Month, d int) time.Time { return time.Date(y, m, d, 0, 0, 0, 0, time.UTC) }
+	mkCard := func(cur string, dueDay, stmtDay int, minAmt int64) domain.Account {
+		return domain.Account{
+			ID: "card", Class: domain.ClassLiability, Type: domain.TypeCreditCard, Currency: cur,
+			DueDayOfMonth: dueDay, StatementDay: stmtDay,
+			MinPayment:     money.New(minAmt, cur),
+			OpeningBalance: money.New(-900_00, cur),
+		}
+	}
+	payTx := func(id string, when time.Time, cur string, amt int64) domain.Transaction {
+		return domain.Transaction{
+			ID: id, AccountID: "card", TransferAccountID: "checking", TransferGroupID: id,
+			Date: when, Amount: money.New(amt, cur),
+		}
+	}
+
+	t.Run("case 1: late $220 on Dec 18 pays Dec 10 only; $440 pays both; $300 leaves $140", func(t *testing.T) {
+		card := mkCard("USD", 10, 0, 220_00)
+		nov := payTx("nov", on(2026, 11, 8), "USD", 220_00)
+		dec10, jan10, today := on(2026, 12, 10), on(2027, 1, 10), on(2026, 12, 22)
+
+		for _, tc := range []struct {
+			name      string
+			amt       int64
+			decDone   bool
+			janDone   bool
+			janPaid   int64
+			janRest   int64
+			janPaidOn time.Time
+		}{
+			{"$220 late", 220_00, true, false, 0, 220_00, time.Time{}},
+			{"$440 late", 440_00, true, true, 220_00, 0, on(2026, 12, 18)},
+			{"$300 late", 300_00, true, false, 80_00, 140_00, time.Time{}},
+		} {
+			h := household(today, -900_00, nil, []domain.Transaction{nov, payTx("late", on(2026, 12, 18), "USD", tc.amt)}, nil, card)
+			p, err := h.Payments(card)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, _ := p.Done(dec10); got != tc.decDone {
+				t.Errorf("%s: Done(Dec 10)=%v, want %v", tc.name, got, tc.decDone)
+			}
+			if got, _ := p.Done(jan10); got != tc.janDone {
+				t.Errorf("%s: Done(Jan 10)=%v, want %v", tc.name, got, tc.janDone)
+			}
+			if got, _ := p.PaidFor(jan10); got != tc.janPaid {
+				t.Errorf("%s: PaidFor(Jan 10)=%d, want %d", tc.name, got, tc.janPaid)
+			}
+			if got, _ := p.PaidOn(jan10); !got.Equal(tc.janPaidOn) {
+				t.Errorf("%s: PaidOn(Jan 10)=%s, want %s", tc.name, got, tc.janPaidOn)
+			}
+			if !tc.janDone {
+				rest, err := h.Rest(bills.Bill{AccountID: "card", Amount: money.New(220_00, "USD"), DueDate: jan10})
+				if err != nil || rest.Amount != tc.janRest {
+					t.Errorf("%s: Rest(Jan 10)=%v, want %d, err=%v", tc.name, rest, tc.janRest, err)
+				}
+			}
+		}
+	})
+
+	t.Run("late every month for a year: each payment pays exactly one due date", func(t *testing.T) {
+		card := mkCard("USD", 10, 0, 220_00)
+		// Start records in Dec 2025, then pay 8 days late every month Jan..Dec 2026 (12 payments).
+		rows := []domain.Transaction{
+			{ID: "open", AccountID: "card", Date: on(2025, 12, 1), Amount: money.New(-5000_00, "USD")},
+		}
+		for m := time.January; m <= time.December; m++ {
+			rows = append(rows, payTx(fmt.Sprintf("p-%d", m), on(2026, m, 18), "USD", 220_00))
+		}
+		h := household(on(2026, 12, 22), -2000_00, nil, rows, nil, card)
+		p, err := h.Payments(card)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Jan 10 .. Dec 10 (12 due dates) are each paid by the 18th of their own month; Jan 2027 is NOT done!
+		var sum int64
+		for m := time.January; m <= time.December; m++ {
+			d := on(2026, m, 10)
+			if done, _ := p.Done(d); !done {
+				t.Errorf("2026-%02d-10 should be done", m)
+			}
+			paid, _ := p.PaidFor(d)
+			sum += paid
+			if paid != 220_00 {
+				t.Errorf("2026-%02d-10 PaidFor=%d, want 22000", m, paid)
+			}
+		}
+		if done, _ := p.Done(on(2027, 1, 10)); done {
+			t.Errorf("2027-01-10 must NOT be done from Dec 18's late payment")
+		}
+		if sum != 12*220_00 {
+			t.Errorf("total assigned=%d, want %d", sum, 12*220_00)
+		}
+	})
+
+	t.Run("early payer (20 days before): complete records and starting in the middle", func(t *testing.T) {
+		card := mkCard("USD", 10, 0, 220_00)
+		// Complete records: purchase Oct 1 (Oct 10 is Unjudged because Oct 1 >= opens(Oct 10)=Sep 16),
+		// pays 20 days early on Oct 20 (for Nov 10), Nov 20 (for Dec 10), Dec 20 (for Jan 10).
+		complete := []domain.Transaction{
+			{ID: "open", AccountID: "card", Date: on(2026, 10, 1), Amount: money.New(-2000_00, "USD")},
+			payTx("p1", on(2026, 10, 20), "USD", 220_00),
+			payTx("p2", on(2026, 11, 20), "USD", 220_00),
+			payTx("p3", on(2026, 12, 20), "USD", 220_00),
+		}
+		// Starting in the middle: no opening transaction, only Nov 20 & Dec 20 payments.
+		middle := []domain.Transaction{
+			payTx("p2", on(2026, 11, 20), "USD", 220_00),
+			payTx("p3", on(2026, 12, 20), "USD", 220_00),
+		}
+		for _, tc := range []struct {
+			name string
+			rows []domain.Transaction
+			dues []time.Time
+		}{
+			{"complete records", complete, []time.Time{on(2026, 11, 10), on(2026, 12, 10), on(2027, 1, 10)}},
+			{"records start in middle", middle, []time.Time{on(2026, 12, 10), on(2027, 1, 10)}},
+		} {
+			h := household(on(2026, 12, 22), -1200_00, nil, tc.rows, nil, card)
+			p, err := h.Payments(card)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, d := range tc.dues {
+				if done, _ := p.Done(d); !done {
+					t.Errorf("%s: %s should be done (nothing shifts)", tc.name, d.Format(time.DateOnly))
+				}
+				if paidOn, _ := p.PaidOn(d); paidOn.IsZero() {
+					t.Errorf("%s: %s should have PaidOn set", tc.name, d.Format(time.DateOnly))
+				}
+			}
+		}
+	})
+
+	t.Run("day 31, StatementDay, yen, linked expense, refund and unsure credit in overlap zone", func(t *testing.T) {
+		// Day 31 across leap Feb 29 (2028) + StatementDay = 20 + JPY (0 decimals).
+		yenCard := mkCard("JPY", 31, 20, 15000)
+		rows := []domain.Transaction{
+			{ID: "open", AccountID: "card", Date: on(2028, 1, 1), Amount: money.New(-200000, "JPY"), Payee: "Shop"},
+			// Jan 31 paid on time; Feb 29 missed; Mar 15 (before StatementDay=20, so Band 2 exclusively for Feb 29!) pays 5000;
+			// Mar 25 (in overlap zone [Mar 21, Mar 30]) pays 10000 via linked bill expense -> finishes Feb 29 (15000), 0 for Mar 31!
+			// Plus a refund (same payee Shop, 15000) and an unsure credit (15000) in the overlap zone: neither counts as payment!
+			payTx("jan", on(2028, 1, 31), "JPY", 15000),
+			payTx("feb-late-band2", on(2028, 3, 15), "JPY", 5000),
+			{ID: "feb-late-linked", AccountID: "checking", BillAccountID: "card", Date: on(2028, 3, 25), Amount: money.New(-10000, "JPY")},
+			{ID: "refund", AccountID: "card", Date: on(2028, 3, 26), Amount: money.New(15000, "JPY"), Payee: "Shop"},
+			{ID: "unsure", AccountID: "card", Date: on(2028, 3, 27), Amount: money.New(15000, "JPY"), Desc: "Mystery"},
+		}
+		h := household(on(2028, 3, 29), -140000, nil, rows, nil, yenCard)
+		p, err := h.Payments(yenCard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if done, _ := p.Done(on(2028, 1, 31)); !done {
+			t.Error("Jan 31 should be done")
+		}
+		if done, _ := p.Done(on(2028, 2, 29)); !done {
+			t.Error("Feb 29 (leap day) should be done from Mar 15 (5000) + Mar 25 linked expense (10000)")
+		}
+		if done, _ := p.Done(on(2028, 3, 31)); done {
+			t.Error("Mar 31 must NOT be done (refund and unsure credit do not count, and Mar 25 finished Feb 29)")
+		}
+		if paid, _ := p.PaidFor(on(2028, 3, 31)); paid != 0 {
+			t.Errorf("Mar 31 PaidFor=%d, want 0", paid)
+		}
+	})
+
+	t.Run("no saved payment (MinPayment=0): first late payment goes whole to unpaid d(k)", func(t *testing.T) {
+		anyCard := mkCard("USD", 10, 0, 0)
+		rows := []domain.Transaction{
+			{ID: "open", AccountID: "card", Date: on(2026, 10, 1), Amount: money.New(-900_00, "USD")},
+			payTx("nov", on(2026, 11, 10), "USD", 100_00),
+			payTx("late1", on(2026, 12, 18), "USD", 50_00),
+		}
+		h := household(on(2026, 12, 22), -750_00, nil, rows, nil, anyCard)
+		p, _ := h.Payments(anyCard)
+		if done, _ := p.Done(on(2026, 12, 10)); !done {
+			t.Error("Dec 10 should be done from first late payment")
+		}
+		if done, _ := p.Done(on(2027, 1, 10)); done {
+			t.Error("Jan 10 must NOT be done when only one late payment came in")
+		}
+		// A second payment in the same overlap zone goes whole to Jan 10.
+		rows2 := append(rows, payTx("late2", on(2026, 12, 20), "USD", 30_00))
+		h2 := household(on(2026, 12, 22), -720_00, nil, rows2, nil, anyCard)
+		p2, _ := h2.Payments(anyCard)
+		if paid, _ := p2.PaidFor(on(2026, 12, 10)); paid != 50_00 {
+			t.Errorf("Dec 10 PaidFor=%d, want 5000", paid)
+		}
+		if paid, _ := p2.PaidFor(on(2027, 1, 10)); paid != 30_00 {
+			t.Errorf("Jan 10 PaidFor=%d, want 3000", paid)
+		}
+		if paidOn, _ := p2.PaidOn(on(2027, 1, 10)); !paidOn.Equal(on(2026, 12, 20)) {
+			t.Errorf("Jan 10 PaidOn=%s, want 2026-12-20", paidOn)
+		}
+	})
+
+	t.Run("self-healing: marking a due date as paid or paying on/after due date ends shift", func(t *testing.T) {
+		card := mkCard("USD", 10, 0, 220_00)
+		baseRows := []domain.Transaction{
+			payTx("nov", on(2026, 11, 8), "USD", 220_00),
+			payTx("dec18", on(2026, 12, 18), "USD", 220_00),
+		}
+		// 1. Mark Dec 10 paid -> Dec 18 goes to Jan 10.
+		hMark := household(on(2026, 12, 22), -900_00, map[string]bool{"card 12-10": true}, baseRows, nil, card)
+		if done, _ := hMark.Done(card, on(2027, 1, 10)); !done {
+			t.Error("marking Dec 10 paid should free Dec 18 for Jan 10")
+		}
+		// 2. Pay Jan 10 on Jan 10 -> next early payment Jan 20 goes to Feb 10.
+		rowsHeal := append(baseRows,
+			payTx("jan10", on(2027, 1, 10), "USD", 220_00),
+			payTx("jan20", on(2027, 1, 20), "USD", 220_00),
+		)
+		hHeal := household(on(2027, 1, 25), -900_00, nil, rowsHeal, nil, card)
+		pHeal, _ := hHeal.Payments(card)
+		if done, _ := pHeal.Done(on(2027, 1, 10)); !done {
+			t.Error("Jan 10 should be done")
+		}
+		if done, _ := pHeal.Done(on(2027, 2, 10)); !done {
+			t.Error("Feb 10 should be done after Jan 10 healed the shift")
+		}
+		if paidOn, _ := pHeal.PaidOn(on(2027, 2, 10)); !paidOn.Equal(on(2027, 1, 20)) {
+			t.Errorf("Feb 10 PaidOn=%s, want 2027-01-20", paidOn)
+		}
+	})
+
+	t.Run("autopost item (booksItself) unchanged", func(t *testing.T) {
+		loan := mkCard("USD", 10, 0, 220_00)
+		loan.Type = domain.TypeLoan
+		jan10 := on(2027, 1, 10)
+		item := domain.Recurring{
+			ID: "auto", Label: "Loan", AccountID: "checking",
+			Amount: money.New(-220_00, "USD"), Cadence: domain.CadenceMonthly,
+			NextDue: jan10, Autopost: true,
+		}
+		rows := []domain.Transaction{
+			payTx("nov", on(2026, 11, 8), "USD", 220_00),
+			payTx("late", on(2026, 12, 18), "USD", 440_00),
+		}
+		h := household(on(2026, 12, 22), -900_00, nil, rows, []domain.Recurring{item}, loan)
+		if done, err := h.Done(loan, jan10); err != nil || done {
+			t.Errorf("autopost Jan 10 should stay not done before app books it: done=%v err=%v", done, err)
+		}
+		if rest, err := h.Rest(bills.Bill{AccountID: "recurring:auto", AnchorAccountID: "card", Amount: money.New(220_00, "USD"), DueDate: jan10}); err != nil || rest.Amount != 220_00 {
+			t.Errorf("autopost Jan 10 Rest=%v, want 22000, err=%v", rest, err)
+		}
+	})
+}
+
+// Fixed-seed random property test: across 250 random payment histories, the sum of money given to
+// all due dates never exceeds total payment inflow, and nothing is ever given twice.
+func TestRandomPaymentAssignmentConservesMoney(t *testing.T) {
+	rng := rand.New(rand.NewPCG(20261227, 991177))
+	dueDays := []int{1, 5, 10, 15, 22, 28, 29, 30, 31}
+	stmtDays := []int{0, 0, 1, 15, 20, 25, 31}
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+
+	for trial := range 250 {
+		dueDay := dueDays[rng.IntN(len(dueDays))]
+		stmtDay := stmtDays[rng.IntN(len(stmtDays))]
+		minPay := int64(0)
+		if rng.IntN(5) != 0 {
+			minPay = int64((rng.IntN(50) + 1) * 1000)
+		}
+		card := domain.Account{
+			ID: "card", Class: domain.ClassLiability, Type: domain.TypeCreditCard, Currency: "USD",
+			DueDayOfMonth: dueDay, StatementDay: stmtDay,
+			MinPayment: money.New(minPay, "USD"), OpeningBalance: money.New(-500000, "USD"),
+		}
+		today := start.AddDate(0, 0, 200+rng.IntN(400))
+		var rows []domain.Transaction
+		if rng.IntN(3) != 0 {
+			rows = append(rows, domain.Transaction{
+				ID: "open", AccountID: "card", Date: start.AddDate(0, 0, rng.IntN(20)),
+				Amount: money.New(-500000, "USD"),
+			})
+		}
+		var totalInflow int64
+		nPays := rng.IntN(25)
+		for i := range nPays {
+			day := start.AddDate(0, 0, rng.IntN(int(today.Sub(start)/(24*time.Hour))+1))
+			amt := int64((rng.IntN(80) + 1) * 500)
+			totalInflow += amt
+			rows = append(rows, domain.Transaction{
+				ID: fmt.Sprintf("p-%d", i), AccountID: "card", TransferAccountID: "chk",
+				TransferGroupID: fmt.Sprintf("g-%d", i), Date: day, Amount: money.New(amt, "USD"),
+			})
+		}
+		marked := map[time.Time]bool{}
+		for m := range 24 {
+			d := bills.NextDue(dueDay, time.Date(2026, time.Month(1+m), 1, 0, 0, 0, 0, time.UTC))
+			if rng.IntN(8) == 0 {
+				marked[d] = true
+			}
+		}
+		stated := int64(-200000)
+		if rng.IntN(7) == 0 {
+			stated = 0
+		}
+		known := rng.IntN(6) != 0
+		p, err := NewPayments(card, rows, nil, stated, known, today, func(d time.Time) (bool, error) {
+			return marked[d], nil
+		})
+		if err != nil {
+			t.Fatalf("trial %d: NewPayments: %v", trial, err)
+		}
+		var assignedSum int64
+		for m := -2; m <= 30; m++ {
+			d := bills.NextDue(dueDay, time.Date(2026, time.Month(1+m), 1, 0, 0, 0, 0, time.UTC))
+			paid, err := p.PaidFor(d)
+			if err != nil {
+				t.Fatalf("trial %d due %s: PaidFor: %v", trial, d, err)
+			}
+			if paid < 0 {
+				t.Fatalf("trial %d due %s: negative PaidFor %d", trial, d, paid)
+			}
+			assignedSum += paid
+			paidOn, err := p.PaidOn(d)
+			if err != nil {
+				t.Fatalf("trial %d due %s: PaidOn: %v", trial, d, err)
+			}
+			if !paidOn.IsZero() {
+				onWin, err := p.On(d)
+				if err != nil {
+					t.Fatalf("trial %d due %s: On: %v", trial, d, err)
+				}
+				if paidOn.Before(onWin.From) || paidOn.After(onWin.To) {
+					t.Fatalf("trial %d due %s: PaidOn %s outside [%s, %s]", trial, d, paidOn, onWin.From, onWin.To)
+				}
+				if paid == 0 || (minPay > 0 && paid < minPay) {
+					t.Fatalf("trial %d due %s: PaidOn=%s but PaidFor=%d < minPay=%d", trial, d, paidOn, paid, minPay)
+				}
+			}
+		}
+		if assignedSum > totalInflow {
+			t.Fatalf("trial %d: assignedSum(%d) > totalInflow(%d) — money was counted twice!", trial, assignedSum, totalInflow)
+		}
+		if assignedSum != totalInflow {
+			t.Fatalf("trial %d: assignedSum(%d) != totalInflow(%d) — money was lost!", trial, assignedSum, totalInflow)
+		}
 	}
 }

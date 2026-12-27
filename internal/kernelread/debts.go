@@ -95,7 +95,7 @@ func readDebts(r kernel.Reader, now time.Time, accounts []domain.Account, all []
 			d.stored[account.ID] = balance
 		}
 	}
-	d.bills = (repay.Household{Accounts: d.InUse, Rows: d.Rows, Stated: d.Stated, Today: d.Today}).Remembering()
+	d.bills = repay.Household{Accounts: d.InUse, Rows: d.Rows, Stated: d.Stated, Today: d.Today}
 	links, err := kernel.List(r, kernel.TxnLinks)
 	if err != nil {
 		return nil, err
@@ -115,6 +115,7 @@ func readDebts(r kernel.Reader, now time.Time, accounts []domain.Account, all []
 		return nil, err
 	}
 	d.bills.Dealt = d.dueDates.Settled
+	d.bills = d.bills.Remembering()
 	return d, err
 }
 
