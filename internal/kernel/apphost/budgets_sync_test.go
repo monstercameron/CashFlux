@@ -144,8 +144,8 @@ func TestConcurrentBudgetCoversConserveTotal(t *testing.T) {
 	recHere := coverBudget(t, here, "a", "b", 50_00, false)
 	recThere := coverBudget(t, there, "a", "c", 30_00, false)
 
-	mine := recordChangesOf(recHere)
-	theirs := recordChangesOf(recThere)
+	mine := recordChangesOf(here, recHere)
+	theirs := recordChangesOf(there, recThere)
 	rec := syncengine.ReconcileBatches(mine, false, []syncengine.ChangeBatch{{Kind: syncengine.BatchKindRecords, Changes: theirs}})
 	if !rec.HasConflict {
 		t.Fatalf("expected conflict on overlapping budget a, got %+v", rec)
@@ -222,7 +222,7 @@ func TestBudgetMoveAndCoverCollisionMatrix(t *testing.T) {
 		recHere := coverBudget(t, here, "a", "b", 50_00, true)    // permanent move A -> B
 		recThere := coverBudget(t, there, "a", "c", 30_00, false) // one-time cover A -> C
 
-		mine, theirs := recordChangesOf(recHere), recordChangesOf(recThere)
+		mine, theirs := recordChangesOf(here, recHere), recordChangesOf(there, recThere)
 		rec := syncengine.ReconcileBatches(mine, false, []syncengine.ChangeBatch{{Kind: syncengine.BatchKindRecords, Changes: theirs}})
 		if !rec.HasConflict || len(rec.CollidingKeys) != 1 || rec.CollidingKeys[0] != (syncengine.RecordKey{Table: "budgets", ID: "a"}) {
 			t.Fatalf("expected single collision on budgets/a, got %+v", rec)
@@ -266,7 +266,7 @@ func TestBudgetMoveAndCoverCollisionMatrix(t *testing.T) {
 		recHere := coverBudget(t, here, "a", "b", 40_00, true)    // permanent move A -> B
 		recThere := coverBudget(t, there, "a", "b", 25_00, false) // one-time cover A -> B
 
-		mine, theirs := recordChangesOf(recHere), recordChangesOf(recThere)
+		mine, theirs := recordChangesOf(here, recHere), recordChangesOf(there, recThere)
 		rec := syncengine.ReconcileBatches(mine, false, []syncengine.ChangeBatch{{Kind: syncengine.BatchKindRecords, Changes: theirs}})
 		if !rec.HasConflict || len(rec.CollidingKeys) != 2 {
 			t.Fatalf("expected collisions on both budgets, got %+v", rec)
@@ -310,7 +310,7 @@ func TestBudgetMoveAndCoverCollisionMatrix(t *testing.T) {
 		recHere := coverBudget(t, here, "a", "b", 50_00, true)    // permanent move A -> B
 		recThere := coverBudget(t, there, "c", "d", 30_00, false) // one-time cover C -> D
 
-		mine, theirs := recordChangesOf(recHere), recordChangesOf(recThere)
+		mine, theirs := recordChangesOf(here, recHere), recordChangesOf(there, recThere)
 		rec := syncengine.ReconcileBatches(mine, false, []syncengine.ChangeBatch{{Kind: syncengine.BatchKindRecords, Changes: theirs}})
 		if rec.HasConflict {
 			t.Fatalf("disjoint move and cover should not conflict: %+v", rec)
@@ -352,8 +352,8 @@ func TestChainedBudgetMovesKeepChainWholeAndKeepUnrelatedMove(t *testing.T) {
 	r3 := coverBudget(t, here, "e", "f", 20_00, false)
 	r4 := coverBudget(t, there, "a", "c", 30_00, false)
 
-	mine := recordChangesOf(r1, r2, r3)
-	theirs := recordChangesOf(r4)
+	mine := recordChangesOf(here, r1, r2, r3)
+	theirs := recordChangesOf(there, r4)
 	rec := syncengine.ReconcileBatches(mine, false, []syncengine.ChangeBatch{{Kind: syncengine.BatchKindRecords, Changes: theirs}})
 	if !rec.HasConflict {
 		t.Fatal("expected conflict on budgets/a")
@@ -397,7 +397,7 @@ func TestBudgetRenameSurvivesConcurrentMove(t *testing.T) {
 		recRename := renameBudget(t, here, "a", "Transit")
 		recMove := coverBudget(t, there, "a", "b", 50_00, false)
 
-		mine, theirs := recordChangesOf(recRename), recordChangesOf(recMove)
+		mine, theirs := recordChangesOf(here, recRename), recordChangesOf(there, recMove)
 		rec := syncengine.ReconcileBatches(mine, false, []syncengine.ChangeBatch{{Kind: syncengine.BatchKindRecords, Changes: theirs}})
 		if !rec.HasConflict {
 			t.Fatal("expected conflict on budgets/a")
@@ -422,7 +422,7 @@ func TestBudgetRenameSurvivesConcurrentMove(t *testing.T) {
 		recMove := coverBudget(t, here, "a", "b", 50_00, false)
 		recRename := renameBudget(t, there, "a", "Transit")
 
-		mine, theirs := recordChangesOf(recMove), recordChangesOf(recRename)
+		mine, theirs := recordChangesOf(here, recMove), recordChangesOf(there, recRename)
 		rec := syncengine.ReconcileBatches(mine, false, []syncengine.ChangeBatch{{Kind: syncengine.BatchKindRecords, Changes: theirs}})
 		if !rec.HasConflict {
 			t.Fatal("expected conflict on budgets/a")
@@ -448,8 +448,8 @@ func TestBudgetRenameSurvivesConcurrentMove(t *testing.T) {
 		rMoveHere := coverBudget(t, here, "a", "b", 50_00, false)
 		rMoveThere := coverBudget(t, there, "a", "c", 30_00, false)
 
-		mine := recordChangesOf(rRename, rMoveHere)
-		theirs := recordChangesOf(rMoveThere)
+		mine := recordChangesOf(here, rRename, rMoveHere)
+		theirs := recordChangesOf(there, rMoveThere)
 		rec := syncengine.ReconcileBatches(mine, false, []syncengine.ChangeBatch{{Kind: syncengine.BatchKindRecords, Changes: theirs}})
 		for _, prefer := range []syncengine.MergePreference{syncengine.PreferLocal, syncengine.PreferServer} {
 			for name, pending := range map[string][]store.RecordChange{"by change": mine, "as wholes": nil} {
@@ -505,7 +505,7 @@ func TestOtherMultiRecordCommandsStayWholeOnCombine(t *testing.T) {
 			t.Fatal(err)
 		}
 		coverRec := coverBudget(t, there, "a", "c", 30_00, false)
-		mine, theirs := recordChangesOf(planRec), recordChangesOf(coverRec)
+		mine, theirs := recordChangesOf(here, planRec), recordChangesOf(there, coverRec)
 		rec := syncengine.ReconcileBatches(mine, false, []syncengine.ChangeBatch{{Kind: syncengine.BatchKindRecords, Changes: theirs}})
 		for _, prefer := range []syncengine.MergePreference{syncengine.PreferLocal, syncengine.PreferServer} {
 			for name, pending := range map[string][]store.RecordChange{"by change": mine, "as wholes": nil} {
@@ -551,7 +551,7 @@ func TestOtherMultiRecordCommandsStayWholeOnCombine(t *testing.T) {
 			t.Fatal(err)
 		}
 		coverRec := coverBudget(t, there, "a", "c", 30_00, false)
-		mine, theirs := recordChangesOf(copyRec), recordChangesOf(coverRec)
+		mine, theirs := recordChangesOf(here, copyRec), recordChangesOf(there, coverRec)
 		rec := syncengine.ReconcileBatches(mine, false, []syncengine.ChangeBatch{{Kind: syncengine.BatchKindRecords, Changes: theirs}})
 		nextKey := month0.AddDate(0, 1, 0).Format(time.DateOnly)
 		for _, prefer := range []syncengine.MergePreference{syncengine.PreferLocal, syncengine.PreferServer} {
@@ -623,7 +623,7 @@ func TestOtherMultiRecordCommandsStayWholeOnCombine(t *testing.T) {
 			"goal:g2": money.New(100_00, "USD"),
 		})
 
-		mine, theirs := recordChangesOf(recHere), recordChangesOf(recThere)
+		mine, theirs := recordChangesOf(here, recHere), recordChangesOf(there, recThere)
 		rec := syncengine.ReconcileBatches(mine, false, []syncengine.ChangeBatch{{Kind: syncengine.BatchKindRecords, Changes: theirs}})
 		if !rec.HasConflict {
 			t.Fatal("expected conflict on goals/g1")
@@ -692,7 +692,7 @@ func TestOtherMultiRecordCommandsStayWholeOnCombine(t *testing.T) {
 		recHere := bookPayment(here, "pay-laptop", 620_00)
 		recThere := bookPayment(there, "pay-phone", 500_00)
 
-		mine, theirs := recordChangesOf(recHere), recordChangesOf(recThere)
+		mine, theirs := recordChangesOf(here, recHere), recordChangesOf(there, recThere)
 		rec := syncengine.ReconcileBatches(mine, false, []syncengine.ChangeBatch{{Kind: syncengine.BatchKindRecords, Changes: theirs}})
 		if !rec.HasConflict {
 			t.Fatal("expected conflict on auto-booked May interest entry")

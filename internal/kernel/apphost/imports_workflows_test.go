@@ -3,6 +3,7 @@
 package apphost
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"testing"
@@ -265,11 +266,16 @@ func TestRepeatingCoverOnAnImportIsNoChange(t *testing.T) {
 	}
 }
 
-func recordChangesOf(receipts ...kernel.Receipt) []store.RecordChange {
+func recordChangesOf(d *syncedDevice, receipts ...kernel.Receipt) []store.RecordChange {
 	var out []store.RecordChange
 	for _, r := range receipts {
 		for _, c := range r.Changes {
 			out = append(out, store.RecordChange{Table: c.Table, ID: c.ID, Before: c.Before, After: c.After})
+		}
+		if r.EntryID != "" && d != nil {
+			if row, _, err := d.app.Store().GetRecord(context.Background(), kernel.History.Table(), r.EntryID); err == nil && row.Data != nil {
+				out = append(out, store.RecordChange{Table: kernel.History.Table(), ID: r.EntryID, After: row.Data})
+			}
 		}
 	}
 	return out
@@ -294,7 +300,7 @@ func addDepositImport(t *testing.T, d *syncedDevice, id string) []store.RecordCh
 	if err != nil {
 		t.Fatal(err)
 	}
-	return recordChangesOf(readRec.Receipt, addRec)
+	return recordChangesOf(d, readRec.Receipt, addRec)
 }
 
 // Combining datasets on sync keeps the post-automation print next to its transaction, so an
@@ -333,7 +339,7 @@ func TestCombiningAnAutomationTouchedImportOnSyncIsNoChange(t *testing.T) {
 			t.Fatal(err)
 		}
 		reconciled := syncengine.ReconcileBatches(localPending, false, []syncengine.ChangeBatch{{
-			Kind: syncengine.BatchKindRecords, Changes: recordChangesOf(otherRec),
+			Kind: syncengine.BatchKindRecords, Changes: recordChangesOf(there, otherRec),
 		}})
 		for name, pending := range map[string][]store.RecordChange{"change by change": localPending, "as wholes": nil} {
 			merged, _, err := syncengine.MergeDatasets(deviceFile(t, here), deviceFile(t, there), pending, reconciled.CollidingKeys, syncengine.PreferLocal)
@@ -381,7 +387,7 @@ func TestCombiningAnAutomationTouchedImportOnSyncIsNoChange(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		remotePending := append(recordChangesOf(disableRec), addDepositImport(t, there, "first")...)
+		remotePending := append(recordChangesOf(there, disableRec), addDepositImport(t, there, "first")...)
 		reconciled := syncengine.ReconcileBatches(localPending, false, []syncengine.ChangeBatch{{
 			Kind: syncengine.BatchKindRecords, Changes: remotePending,
 		}})

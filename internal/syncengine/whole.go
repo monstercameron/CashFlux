@@ -283,11 +283,46 @@ type wholePlan struct {
 	patchSource map[string]MergePreference // which side provides budgetPatch[id]
 }
 
+// pendingAuditPartition narrows local and server audit histories when localPending is known:
+// only audit entries added by localPending count as new on this device, and entries deleted by
+// localPending (for example via TrimHistory) do not count as new work on the server.
+func pendingAuditPartition(localEntries, serverEntries []auditlog.Entry, localPending []store.RecordChange) (localNew, serverNew []auditlog.Entry) {
+	if len(localPending) == 0 {
+		return localEntries, serverEntries
+	}
+	added := make(map[string]bool)
+	cleared := make(map[string]bool)
+	for _, c := range flatten(localPending) {
+		if c.Table != auditLogTable {
+			continue
+		}
+		if c.Before == nil && c.After != nil {
+			added[c.ID] = true
+		} else if c.After == nil {
+			cleared[c.ID] = true
+		}
+	}
+	localNew = make([]auditlog.Entry, 0, len(added))
+	for _, e := range localEntries {
+		if added[e.ID] {
+			localNew = append(localNew, e)
+		}
+	}
+	serverNew = make([]auditlog.Entry, 0, len(serverEntries))
+	for _, e := range serverEntries {
+		if !cleared[e.ID] {
+			serverNew = append(serverNew, e)
+		}
+	}
+	return localNew, serverNew
+}
+
 func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.RecordChange, colliding []RecordKey, prefer MergePreference) wholePlan {
 	localSide, serverSide := sideOf(localDS), sideOf(serverDS)
 	forced := forcedAccountAndTransfers(localSide, serverSide, localPending, prefer)
-	localInfo := analyzeDiverged(localDS.AuditEntries, serverDS.AuditEntries)
-	serverInfo := analyzeDiverged(serverDS.AuditEntries, localDS.AuditEntries)
+	localEntries, serverEntries := pendingAuditPartition(localDS.AuditEntries, serverDS.AuditEntries, localPending)
+	localInfo := analyzeDiverged(localEntries, serverDS.AuditEntries)
+	serverInfo := analyzeDiverged(serverEntries, localDS.AuditEntries)
 
 	uf := newDisjointSet()
 	known := knownRecordTables()

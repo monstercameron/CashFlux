@@ -1,0 +1,408 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package websync_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"sort"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/auditlog"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
+	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
+	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/store"
+)
+
+// Forward the optional snapshot/copy interfaces so review tests exercise the same
+// *device.Device paths that the real web app wires into websync.
+func (h r2LateHousehold) ApplySyncSnapshotAt(ctx context.Context, book string, waiting func() bool, raw []byte, apply func(uint64) (uint64, error)) (int, error) {
+	return (*h.dev).ApplySyncSnapshotAt(ctx, book, waiting, raw, apply)
+}
+
+func (c r2LateCopies) KeepDailySyncCopy(ctx context.Context, raw []byte) error {
+	return (*c.dev).KeepDailySyncCopy(ctx, raw)
+}
+
+func (c r2LateCopies) KeepReplacedSyncCopy(ctx context.Context, raw []byte, n int) error {
+	return (*c.dev).KeepReplacedSyncCopy(ctx, raw, n)
+}
+
+func reviewDay(back int) time.Time {
+	n := time.Now().UTC()
+	return time.Date(n.Year(), n.Month(), n.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, -back)
+}
+
+func seedReviewHousehold(t testing.TB, n, audits int) []byte {
+	t.Helper()
+	ds := store.EmptyDataset()
+	ds.Settings.BaseCurrency = "USD"
+	ds.Accounts = append(ds.Accounts,
+		edgeAccount("chk", "Checking", 9_000_000_00),
+		edgeAccount("sav", "Savings", 50_000_00),
+		edgeAccount("bill", "Bills", 90_000_00),
+	)
+	for i := range 8 {
+		id := fmt.Sprintf("c%d", i)
+		ds.Categories = append(ds.Categories, domain.Category{ID: id, Name: "Cat " + id, Kind: domain.KindExpense})
+		ds.Budgets = append(ds.Budgets, domain.Budget{
+			ID: "b" + id, Name: "Budget " + id, CategoryID: id, OwnerID: domain.GroupOwnerID,
+			Scope: domain.ScopeShared, Period: domain.PeriodMonthly, Limit: money.New(500_00, "USD"),
+		})
+	}
+	for i := range 4 {
+		ds.Recurring = append(ds.Recurring, domain.Recurring{
+			ID: fmt.Sprintf("r%d", i), Label: fmt.Sprintf("Bill %d", i), AccountID: "bill", CategoryID: "c7",
+			Amount: money.New(-int64(77_31+i*1000), "USD"), Cadence: domain.CadenceMonthly, NextDue: reviewDay(-i - 1),
+		})
+	}
+	for i := range 2 {
+		ds.Goals = append(ds.Goals, domain.Goal{
+			ID: fmt.Sprintf("g%d", i), Name: fmt.Sprintf("Goal %d", i), OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared,
+			TargetAmount: money.New(9000_00, "USD"), CurrentAmount: money.New(0, "USD"), AccountID: "sav",
+		})
+	}
+	for i := range 6 {
+		ds.Tasks = append(ds.Tasks, domain.Task{ID: fmt.Sprintf("t%d", i), Title: fmt.Sprintf("Task %d", i), Status: domain.StatusOpen})
+	}
+	for i := range n {
+		ds.Transactions = append(ds.Transactions, domain.Transaction{
+			ID: fmt.Sprintf("x%05d", i), AccountID: "chk", Date: reviewDay(3 + i%300),
+			Payee: fmt.Sprintf("Shop %d", i%40), CategoryID: fmt.Sprintf("c%d", i%7),
+			Amount: money.New(-int64(1000+i%977), "USD"), Reviewed: true,
+		})
+	}
+	for i := range audits {
+		id := fmt.Sprintf("x%05d", i%max(n, 1))
+		ds.AuditEntries = append(ds.AuditEntries, auditlog.Entry{
+			ID: fmt.Sprintf("old-%05d", i), At: reviewDay(5 + i%80), Actor: "user", Action: "updated",
+			EntityType: "transaction", EntityID: id, Command: "transactions.edit", Needs: "records",
+			Changes: auditlog.Changes{{Table: "transactions", ID: id, Before: "aa", After: "bb"}},
+		})
+	}
+	raw, err := store.Export(ds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+type receiptCollector struct {
+	mu   sync.Mutex
+	list []kernel.Receipt
+}
+
+func (r *receiptCollector) Committed(_ context.Context, rec kernel.Receipt) {
+	r.mu.Lock()
+	r.list = append(r.list, rec)
+	r.mu.Unlock()
+}
+
+type reviewDevice struct {
+	*r2Device
+	host *apphost.Host
+	rec  *receiptCollector
+}
+
+func wrapReviewDevice(t testing.TB, d *r2Device) *reviewDevice {
+	t.Helper()
+	rec := &receiptCollector{}
+	h, err := apphost.New(d.app, apphost.Options{Observers: []kernel.Observer{d.keeper, d.syncer, rec}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &reviewDevice{r2Device: d, host: h, rec: rec}
+}
+
+func reviewCluster(t *testing.T, ctx context.Context, user string, raw []byte, extra ...string) []*reviewDevice {
+	t.Helper()
+	srv := newR2ServerWay(t, false)
+	a := bootR2Device(t, ctx, srv, user+"-a", r2BootOpts{setPasscode: true})
+	if err := a.app.ImportJSON(raw); err != nil {
+		t.Fatal(err)
+	}
+	a.signInAndStart(ctx, srv, user, true, "")
+	out := []*reviewDevice{wrapReviewDevice(t, a)}
+	for _, name := range append([]string{"b"}, extra...) {
+		b := bootR2Device(t, ctx, srv, user+"-"+name, r2BootOpts{setPasscode: true})
+		b.signInAndStart(ctx, srv, user, false, r2ServerWorkspaceID(t, ctx, a))
+		out = append(out, wrapReviewDevice(t, b))
+	}
+	for _, d := range out {
+		d.sync(ctx)
+	}
+	for _, d := range out {
+		d.rec.list = nil
+	}
+	return out
+}
+
+func (d *reviewDevice) sync(ctx context.Context) settings.SyncState {
+	d.t.Helper()
+	if err := d.keeper.Save(ctx); err != nil {
+		d.t.Fatal(err)
+	}
+	_ = d.syncer.SyncNow(ctx)
+	st, err := d.syncer.SyncStatus(ctx)
+	if err != nil {
+		d.t.Fatal(err)
+	}
+	return st.State
+}
+
+func (d *reviewDevice) data() store.Dataset {
+	d.t.Helper()
+	raw, err := d.app.ExportJSON()
+	if err != nil {
+		d.t.Fatal(err)
+	}
+	ds, err := store.Import(raw)
+	if err != nil {
+		d.t.Fatal(err)
+	}
+	return ds
+}
+
+func (d *reviewDevice) must(what string, err error) {
+	d.t.Helper()
+	if err != nil {
+		d.t.Fatalf("%s %s: %v", d.devID, what, err)
+	}
+}
+
+func (d *reviewDevice) pay(ctx context.Context, id, cat string, cents int64) {
+	amt := money.New(cents, "USD")
+	_, err := d.host.Transactions.Add(ctx, transactions.Draft{
+		ID: id, Amount: &amt, Payee: "New " + id, CategoryID: cat, AccountID: "chk", Day: reviewDay(0),
+	})
+	d.must("pay "+id, err)
+}
+
+func (d *reviewDevice) editNote(ctx context.Context, id, note string) {
+	f, err := d.host.Transactions.Form(ctx, id, transactions.Seed{})
+	d.must("form", err)
+	f.Note = note
+	_, err = d.host.Transactions.Edit(ctx, f.Edit)
+	d.must("edit "+id, err)
+}
+
+func (d *reviewDevice) cover(ctx context.Context, from, to string, cents int64) {
+	stamp, err := kernel.Query(ctx, d.host.Kernel, func(r kernel.Reader) (kernel.Stamp, error) {
+		return kernel.StampOf(r, kernel.Budgets, to)
+	})
+	d.must("stamp", err)
+	_, err = d.host.Budgets.Cover(ctx, budgets.Cover{
+		Day:   d.host.Kernel.Now(),
+		Moves: []budgets.Move{{ToID: to, Stamp: stamp, From: map[string]money.Money{from: money.New(cents, "USD")}}},
+	})
+	d.must("cover", err)
+}
+
+func (d *reviewDevice) bulkTag(ctx context.Context, from, n int, tag string) {
+	ids := make([]string, 0, n)
+	for i := range n {
+		ids = append(ids, fmt.Sprintf("x%05d", from+i))
+	}
+	refs, err := d.host.Transactions.Refs(ctx, ids)
+	d.must("refs", err)
+	_, err = d.host.Transactions.Change(ctx, transactions.Change{Transactions: refs, AddTags: []string{tag}})
+	d.must("bulkTag", err)
+}
+
+func (d *reviewDevice) combine(ctx context.Context) error {
+	d.t.Helper()
+	c, err := d.syncer.Conflict(ctx)
+	if err != nil || c.ID == "" {
+		d.t.Fatalf("expected conflict on %s: (%+v, %v)", d.devID, c, err)
+	}
+	return d.syncer.Resolve(ctx, c.ID, settings.ResolveCombine)
+}
+
+func (d *reviewDevice) survived(ds store.Dataset) (kept, all int, lost []string) {
+	have := make(map[string]bool, len(ds.AuditEntries))
+	for _, e := range ds.AuditEntries {
+		have[e.ID] = true
+	}
+	for _, r := range d.rec.list {
+		if r.EntryID == "" {
+			continue
+		}
+		all++
+		if have[r.EntryID] {
+			kept++
+		} else {
+			lost = append(lost, r.Command)
+		}
+	}
+	sort.Strings(lost)
+	return kept, all, lost
+}
+
+func txnNote(ds store.Dataset, id string) string {
+	for _, x := range ds.Transactions {
+		if x.ID == id {
+			return x.Note
+		}
+	}
+	return "(gone)"
+}
+
+func taggedCount(ds store.Dataset, tag string) int {
+	n := 0
+	for _, x := range ds.Transactions {
+		if slices.Contains(x.Tags, tag) {
+			n++
+		}
+	}
+	return n
+}
+
+func alertFeedSummary(d *reviewDevice) []string {
+	var items []struct {
+		ID   string `json:"id"`
+		Read bool   `json:"read"`
+	}
+	_ = json.Unmarshal([]byte(d.data().KV["cashflux:notify:feed"]), &items)
+	out := make([]string, 0, len(items))
+	for _, it := range items {
+		out = append(out, fmt.Sprintf("%s:%v", it.ID, it.Read))
+	}
+	slices.Sort(out)
+	return out
+}
+
+func (d *reviewDevice) assertBalancedTransfers() {
+	d.t.Helper()
+	ds := d.data()
+	groups := map[string]int64{}
+	counts := map[string]int{}
+	for _, tx := range ds.Transactions {
+		if tx.TransferGroupID != "" {
+			groups[tx.TransferGroupID] += tx.Amount.Amount
+			counts[tx.TransferGroupID]++
+		}
+	}
+	for g, sum := range groups {
+		if sum != 0 || counts[g] != 2 {
+			d.t.Errorf("%s: transfer %s sums to %d across %d legs", d.devID, g, sum, counts[g])
+		}
+	}
+}
+
+func (d *reviewDevice) assertHistoryMatchesRecords(ctx context.Context, devs ...*reviewDevice) {
+	d.t.Helper()
+	since := map[string]bool{}
+	for _, x := range devs {
+		for _, r := range x.rec.list {
+			if r.EntryID != "" {
+				since[r.EntryID] = true
+			}
+		}
+	}
+	ds := d.data()
+	last := map[[2]string]auditlog.Entry{}
+	after := map[[2]string]string{}
+	for _, e := range ds.AuditEntries {
+		if !since[e.ID] {
+			continue
+		}
+		for _, c := range e.Changes {
+			k := [2]string{c.Table, c.ID}
+			if was, ok := last[k]; !ok || e.Later(was) {
+				last[k], after[k] = e, c.After
+			}
+		}
+	}
+	var bad []string
+	for k, e := range last {
+		rec, _, err := d.app.Store().GetRecord(ctx, k[0], k[1])
+		now := ""
+		if err == nil && rec.Data != nil {
+			if desc := kernel.Describe([]kernel.Change{{Table: k[0], ID: k[1], After: rec.Data}}); len(desc) > 0 {
+				now = desc[0].After
+			}
+		}
+		if now != after[k] {
+			bad = append(bad, fmt.Sprintf("%s/%s (last: %s)", k[0], k[1], e.Command))
+		}
+	}
+	sort.Strings(bad)
+	if len(bad) > 0 {
+		d.t.Errorf("%s: %d records do not match Activity: %s", d.devID, len(bad), strings.Join(bad[:min(len(bad), 8)], "; "))
+	}
+}
+
+// Finding 3: old history cleared by TrimHistory on one device must never look like new work on
+// the other device during Combine both.
+func TestTrimmedHistoryDoesNotCoupleUnrelatedEdits(t *testing.T) {
+	for _, trimOn := range []string{"server", "local"} {
+		t.Run("trimmed-on-"+trimOn, func(t *testing.T) {
+			r2WithTimeout(t, 60*time.Second, func(ctx context.Context) {
+				ds, err := store.Import(seedReviewHousehold(t, 400, 0))
+				if err != nil {
+					t.Fatal(err)
+				}
+				var ch auditlog.Changes
+				for i := range 120 {
+					ch = append(ch, auditlog.RecordChange{Table: "transactions", ID: fmt.Sprintf("x%05d", i), Before: "aa", After: "bb"})
+				}
+				ds.AuditEntries = append(ds.AuditEntries, auditlog.Entry{
+					ID: "ancient", At: time.Now().AddDate(0, -13, 0), Actor: "user", Action: "updated",
+					EntityType: "transaction", EntityID: "x00000", Command: "transactions.change",
+					Needs: "records", Changes: ch, Dropped: true,
+				})
+				raw, err := store.Export(ds)
+				if err != nil {
+					t.Fatal(err)
+				}
+				devs := reviewCluster(t, ctx, "trim"+trimOn, raw)
+				a, b := devs[0], devs[1]
+				if trimOn == "server" {
+					if _, err := a.host.Kernel.TrimHistory(ctx); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					if _, err := b.host.Kernel.TrimHistory(ctx); err != nil {
+						t.Fatal(err)
+					}
+				}
+				a.editNote(ctx, "x00050", "A corrected this")
+				a.bulkTag(ctx, 0, 100, "a-trip")
+				a.editNote(ctx, "x00300", "from A")
+				b.editNote(ctx, "x00300", "from B")
+				a.sync(ctx)
+				b.sync(ctx)
+				if err := b.combine(ctx); err != nil {
+					t.Fatal(err)
+				}
+				a.sync(ctx)
+				b.sync(ctx)
+				for _, d := range devs {
+					f := d.data()
+					if got := txnNote(f, "x00050"); got != "A corrected this" {
+						t.Errorf("%s: x00050 note = %q, want %q", d.devID, got, "A corrected this")
+					}
+					if got := taggedCount(f, "a-trip"); got != 100 {
+						t.Errorf("%s: a-trip tagged = %d, want 100", d.devID, got)
+					}
+					if got := txnNote(f, "x00300"); got != "from B" {
+						t.Errorf("%s: x00300 note = %q, want %q", d.devID, got, "from B")
+					}
+				}
+				b.assertHistoryMatchesRecords(ctx, a, b)
+			})
+		})
+	}
+}

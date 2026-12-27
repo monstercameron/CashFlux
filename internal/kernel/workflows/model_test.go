@@ -3,6 +3,7 @@
 package workflows_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -638,6 +639,19 @@ func (d *workflowSyncDevice) noteReceipt(rec kernel.Receipt) {
 		d.pending = append(d.pending, syncengine.RecordChange{
 			Table: c.Table, ID: c.ID, Before: c.Before, After: c.After,
 		})
+	}
+	if rec.EntryID != "" {
+		if entry, err := kernel.Query(context.Background(), d.f.Kernel, func(r kernel.Reader) (json.RawMessage, error) {
+			e, ok, err := kernel.Get(r, kernel.History, rec.EntryID)
+			if err != nil || !ok {
+				return nil, err
+			}
+			return json.Marshal(e)
+		}); err == nil && len(entry) > 0 {
+			d.pending = append(d.pending, syncengine.RecordChange{
+				Table: kernel.History.Table(), ID: rec.EntryID, After: entry,
+			})
+		}
 	}
 }
 
