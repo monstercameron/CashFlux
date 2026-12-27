@@ -215,6 +215,7 @@ type HistoryIndex interface {
 Status(ctx context.Context) (IndexStatus, error)
 Step(ctx context.Context, budget time.Duration) (IndexStatus, error)
 Page(ctx context.Context, before *Cursor, limit int) ([]auditlog.Entry, *Cursor, bool, error)
+Trail(ctx context.Context, entries []auditlog.Entry) ([]auditlog.Entry, error)
 Counts(ctx context.Context, days []DayRange) (IndexCounts, error)
 }
 type IndexCounts struct {

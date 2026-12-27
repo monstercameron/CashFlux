@@ -50,6 +50,10 @@ func (f *fakeHistoryIndex) Page(_ context.Context, before *activity.Cursor, limi
 	return f.entries[start:end], next, hasMore, nil
 }
 
+func (f *fakeHistoryIndex) Trail(context.Context, []auditlog.Entry) ([]auditlog.Entry, error) {
+	return f.entries, nil
+}
+
 func (f *fakeHistoryIndex) Counts(context.Context, []activity.DayRange) (activity.IndexCounts, error) {
 	return f.counts, nil
 }

@@ -59,11 +59,13 @@ func linkOf(of contents) link {
 }
 
 // readLinks finds out what the links in the history held together, and what those records are called.
-func (h *household) readLinks() error {
+func (h *household) readLinks() error { return h.readLinksFor(h.entries) }
+
+func (h *household) readLinksFor(entries []entry) error {
 	payments, events := make(map[string]string), make(map[string]string)
 	h.links = make(map[string][]relinked)
 	h.names[kernel.Transactions.Table()], h.names[kernel.Events.Table()] = payments, events
-	for _, e := range h.entries {
+	for _, e := range entries {
 		for _, change := range e.Changes {
 			if !isLink(change.Table) {
 				continue

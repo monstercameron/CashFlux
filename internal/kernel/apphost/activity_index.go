@@ -71,6 +71,10 @@ func (i *storeHistoryIndex) Page(ctx context.Context, before *activity.Cursor, l
 	return entries, outNext, hasMore, err
 }
 
+func (i *storeHistoryIndex) Trail(ctx context.Context, entries []auditlog.Entry) ([]auditlog.Entry, error) {
+	return i.s.AuditIndexTrail(ctx, entries)
+}
+
 func (i *storeHistoryIndex) Counts(ctx context.Context, days []activity.DayRange) (activity.IndexCounts, error) {
 	ranges := make([]store.AuditDayRange, len(days))
 	for idx, d := range days {

@@ -5,6 +5,7 @@ package activity
 import (
 	"cmp"
 	"context"
+	"slices"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/auditlog"
@@ -67,6 +68,7 @@ type HistoryIndex interface {
 	Status(ctx context.Context) (IndexStatus, error)
 	Step(ctx context.Context, budget time.Duration) (IndexStatus, error)
 	Page(ctx context.Context, before *Cursor, limit int) ([]auditlog.Entry, *Cursor, bool, error)
+	Trail(ctx context.Context, entries []auditlog.Entry) ([]auditlog.Entry, error)
 	Counts(ctx context.Context, days []DayRange) (IndexCounts, error)
 }
 
@@ -101,40 +103,24 @@ func (s service) pageFromIndex(ctx context.Context, view View) (Page, bool, erro
 	}
 	now := s.k.Now()
 	limit := cmp.Or(view.Limit, usualLimit)
-	h, err := s.loadIndexHousehold(ctx, now)
-	if err != nil {
-		return Page{}, true, err
-	}
+	dayClock := &household{now: now, today: dateutil.CalendarDayUTC(now)}
 	entries, next, hasMore, err := s.index.Page(ctx, view.Before, limit)
 	if err != nil {
 		return Page{}, true, err
 	}
-	entries, next, hasMore, err = s.completeLastDay(ctx, h, entries, next, hasMore)
+	entries, next, hasMore, err = s.completeLastDay(ctx, dayClock, entries, next, hasMore)
 	if err != nil {
 		return Page{}, true, err
 	}
-	h.entries = entries
-	h.trail = auditlog.NewTrail(entries)
-
-	out := Page{
-		Today:    h.today,
-		CanEdit:  s.k.Allows(kernel.EditRecords),
-		Members:  h.members,
-		Next:     next,
-		HasOlder: hasMore || (!st.Ready && st.Indexed < st.Total),
-		Partial:  !st.Ready,
+	extra, err := s.index.Trail(ctx, entries)
+	if err != nil {
+		return Page{}, true, err
 	}
-	for _, e := range entries {
-		day, last := h.day(e), len(out.Days)-1
-		if last < 0 || !out.Days[last].Day.Equal(day) {
-			out.Days = append(out.Days, Day{Day: day})
-			last++
-		}
-		change, err := h.change(e)
-		if err != nil {
-			return Page{}, true, err
-		}
-		out.Days[last].Changes = append(out.Days[last].Changes, change)
+	trailEntries := append(slices.Clone(entries), extra...)
+	auditlog.Sort(trailEntries)
+	out, h, err := s.renderIndexPage(ctx, now, entries, trailEntries, next, hasMore, st)
+	if err != nil {
+		return Page{}, true, err
 	}
 	if err := s.fillIndexCounts(ctx, h, now, view, entries, &out); err != nil {
 		return Page{}, true, err
@@ -142,39 +128,74 @@ func (s service) pageFromIndex(ctx context.Context, view View) (Page, bool, erro
 	return out, true, nil
 }
 
-func (s service) loadIndexHousehold(ctx context.Context, now time.Time) (*household, error) {
-	// Load only small lookup tables (never kernel.History).
-	return kernel.Query(ctx, s.k, func(r kernel.Reader) (*household, error) {
-		hh := &household{
-			r: r, allows: s.k.Allows, who: s.k.Actor(), now: now, today: dateutil.CalendarDayUTC(now),
-			names: make(map[string]map[string]string),
-		}
-		members, err := kernel.List(r, kernel.Members)
+func (s service) renderIndexPage(ctx context.Context, now time.Time, entries, trailEntries []entry, next *Cursor, hasMore bool, st IndexStatus) (Page, *household, error) {
+	type result struct {
+		page Page
+		h    *household
+	}
+	got, err := kernel.Query(ctx, s.k, func(r kernel.Reader) (result, error) {
+		h, err := s.loadIndexHousehold(r, now, entries, trailEntries)
 		if err != nil {
-			return nil, err
+			return result{}, err
 		}
-		hh.names[kernel.Members.Table()] = make(map[string]string, len(members))
-		for _, member := range members {
-			hh.names[kernel.Members.Table()][member.ID] = member.Name
-			hh.members = append(hh.members, hh.person(member.ID, ""))
+		out := Page{
+			Today:    h.today,
+			CanEdit:  s.k.Allows(kernel.EditRecords),
+			Members:  h.members,
+			Next:     next,
+			HasOlder: hasMore || (!st.Ready && st.Indexed < st.Total),
+			Partial:  !st.Ready,
 		}
-		if hh.accounts, err = kernel.ByID(r, kernel.Accounts); err != nil {
-			return nil, err
+		for _, e := range entries {
+			day, last := h.day(e), len(out.Days)-1
+			if last < 0 || !out.Days[last].Day.Equal(day) {
+				out.Days = append(out.Days, Day{Day: day})
+				last++
+			}
+			change, err := h.change(e)
+			if err != nil {
+				return result{}, err
+			}
+			out.Days[last].Changes = append(out.Days[last].Changes, change)
 		}
-		hh.names[kernel.Accounts.Table()] = make(map[string]string, len(hh.accounts))
-		for id, account := range hh.accounts {
-			hh.names[kernel.Accounts.Table()][id] = account.Name
-		}
-		categories, err := kernel.List(r, kernel.Categories)
-		if err != nil {
-			return nil, err
-		}
-		hh.names[kernel.Categories.Table()] = make(map[string]string, len(categories))
-		for _, category := range categories {
-			hh.names[kernel.Categories.Table()][category.ID] = category.Name
-		}
-		return hh, hh.readLinks()
+		return result{page: out, h: h}, nil
 	})
+	return got.page, got.h, err
+}
+
+func (s service) loadIndexHousehold(r kernel.Reader, now time.Time, entries, trailEntries []entry) (*household, error) {
+	// Load only small lookup tables (never kernel.History).
+	hh := &household{
+		r: r, allows: s.k.Allows, who: s.k.Actor(), now: now, today: dateutil.CalendarDayUTC(now),
+		entries: trailEntries,
+		trail:   auditlog.NewTrail(trailEntries),
+		names:   make(map[string]map[string]string),
+	}
+	members, err := kernel.List(r, kernel.Members)
+	if err != nil {
+		return nil, err
+	}
+	hh.names[kernel.Members.Table()] = make(map[string]string, len(members))
+	for _, member := range members {
+		hh.names[kernel.Members.Table()][member.ID] = member.Name
+		hh.members = append(hh.members, hh.person(member.ID, ""))
+	}
+	if hh.accounts, err = kernel.ByID(r, kernel.Accounts); err != nil {
+		return nil, err
+	}
+	hh.names[kernel.Accounts.Table()] = make(map[string]string, len(hh.accounts))
+	for id, account := range hh.accounts {
+		hh.names[kernel.Accounts.Table()][id] = account.Name
+	}
+	categories, err := kernel.List(r, kernel.Categories)
+	if err != nil {
+		return nil, err
+	}
+	hh.names[kernel.Categories.Table()] = make(map[string]string, len(categories))
+	for _, category := range categories {
+		hh.names[kernel.Categories.Table()][category.ID] = category.Name
+	}
+	return hh, hh.readLinksFor(trailEntries)
 }
 
 // completeLastDay never cuts the last displayed day in half when more rows exist.

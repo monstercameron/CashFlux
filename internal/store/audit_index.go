@@ -16,7 +16,7 @@ import (
 const (
 	auditIndexTable      = "audit_log_index"
 	auditIndexMetaTable  = "audit_log_index_meta"
-	auditIndexVersion    = "1"
+	auditIndexVersion    = "2"
 	auditInlineThreshold = 1_000
 	auditDefaultBudget   = 15 * time.Millisecond
 	auditSubBatchSize    = 10
@@ -39,12 +39,16 @@ CREATE INDEX IF NOT EXISTS idx_audit_log_index_order
 	ON audit_log_index (at_sec DESC, at_nsec DESC, id ASC);
 CREATE INDEX IF NOT EXISTS idx_audit_log_index_time
 	ON audit_log_index (at_sec, at_nsec);
+CREATE INDEX IF NOT EXISTS idx_audit_log_index_reversals
+	ON audit_log_index (id) WHERE has_undoes = 1;
+CREATE INDEX IF NOT EXISTS idx_audit_log_index_entity
+	ON audit_log_index (entity_id) WHERE entity_id != '';
 CREATE TABLE IF NOT EXISTS audit_log_index_meta (
 	k TEXT PRIMARY KEY,
 	v TEXT NOT NULL
 );
 INSERT OR IGNORE INTO audit_log_index_meta(k, v) VALUES
-	('version', '1'),
+	('version', '2'),
 	('done', '1'),
 	('phase', 'done'),
 	('backfill_id', ''),
@@ -618,6 +622,156 @@ func (s *SQLiteStore) AuditIndexPage(ctx context.Context, before *AuditCursor, l
 		next = &last
 	}
 	return out, next, hasMore, nil
+}
+
+// AuditIndexTrail returns every reversal entry in the history together with any off-page entries
+// referenced by Undoes chains from page, so an indexed page has exact Standing and reversal origins.
+func (s *SQLiteStore) AuditIndexTrail(ctx context.Context, page []auditlog.Entry) ([]auditlog.Entry, error) {
+	if err := s.ensureAuditIndex(ctx); err != nil {
+		return nil, err
+	}
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT log.id, log.data
+		 FROM `+auditIndexTable+` idx
+		 JOIN audit_log log ON log.id = idx.id
+		 WHERE idx.has_undoes = 1`,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("store: read audit index reversals: %w", err)
+	}
+	defer rows.Close()
+	byID := make(map[string]auditlog.Entry, len(page))
+	for _, e := range page {
+		byID[e.ID] = e
+	}
+	var extra []auditlog.Entry
+	for rows.Next() {
+		var id, data string
+		if err := rows.Scan(&id, &data); err != nil {
+			return nil, err
+		}
+		var e auditlog.Entry
+		if err := json.Unmarshal([]byte(data), &e); err != nil {
+			return nil, fmt.Errorf("store: decode audit_log %q: %w", id, err)
+		}
+		if _, seen := byID[e.ID]; !seen {
+			extra = append(extra, e)
+		}
+		byID[e.ID] = e
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// Collect any off-page entries referenced by reversals on the current page.
+	var missing []string
+	queued := map[string]bool{}
+	walk := make([]auditlog.Entry, 0, len(page))
+	for _, e := range page {
+		if len(e.Undoes) > 0 {
+			walk = append(walk, e)
+		}
+	}
+	for len(walk) > 0 {
+		cur := walk[0]
+		walk = walk[1:]
+		for _, targetID := range cur.Undoes {
+			if target, ok := byID[targetID]; ok {
+				if len(target.Undoes) > 0 && !queued[targetID] {
+					queued[targetID] = true
+					walk = append(walk, target)
+				}
+				continue
+			}
+			if !queued[targetID] {
+				queued[targetID] = true
+				missing = append(missing, targetID)
+			}
+		}
+	}
+	if len(missing) > 0 {
+		loaded, _, err := s.GetRecords(ctx, "audit_log", missing)
+		if err != nil {
+			return nil, fmt.Errorf("store: read audit trail targets: %w", err)
+		}
+		for _, rec := range loaded {
+			var e auditlog.Entry
+			if err := json.Unmarshal(rec.Data, &e); err != nil {
+				return nil, fmt.Errorf("store: decode audit_log %q: %w", rec.ID, err)
+			}
+			if _, seen := byID[e.ID]; !seen {
+				extra = append(extra, e)
+				byID[e.ID] = e
+			}
+		}
+	}
+	// Also load any later entries on the same entities so field reconstruction matches full scan.
+	if err := s.appendLaterEntityEntries(ctx, page, byID, &extra); err != nil {
+		return nil, err
+	}
+	return extra, nil
+}
+
+func (s *SQLiteStore) appendLaterEntityEntries(ctx context.Context, page []auditlog.Entry, byID map[string]auditlog.Entry, extra *[]auditlog.Entry) error {
+	var ids []string
+	seenEntity := map[string]bool{}
+	for _, e := range page {
+		if e.EntityID != "" && !seenEntity[e.EntityID] {
+			seenEntity[e.EntityID] = true
+			ids = append(ids, e.EntityID)
+		}
+		for _, ch := range e.Changes {
+			if ch.ID != "" && !seenEntity[ch.ID] {
+				seenEntity[ch.ID] = true
+				ids = append(ids, ch.ID)
+			}
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	for start := 0; start < len(ids); start += 200 {
+		chunk := ids[start:min(start+200, len(ids))]
+		args := make([]any, len(chunk))
+		place := make([]byte, 0, len(chunk)*2)
+		for i, id := range chunk {
+			if i > 0 {
+				place = append(place, ',')
+			}
+			place = append(place, '?')
+			args[i] = id
+		}
+		rows, err := s.db.QueryContext(ctx,
+			`SELECT log.id, log.data FROM `+auditIndexTable+` idx
+			 JOIN audit_log log ON log.id = idx.id
+			 WHERE idx.entity_id IN (`+string(place)+`)`,
+			args...,
+		)
+		if err != nil {
+			return fmt.Errorf("store: read audit entity history: %w", err)
+		}
+		for rows.Next() {
+			var id, data string
+			if err := rows.Scan(&id, &data); err != nil {
+				_ = rows.Close()
+				return err
+			}
+			if _, seen := byID[id]; seen {
+				continue
+			}
+			var e auditlog.Entry
+			if err := json.Unmarshal([]byte(data), &e); err != nil {
+				_ = rows.Close()
+				return fmt.Errorf("store: decode audit_log %q: %w", id, err)
+			}
+			*extra = append(*extra, e)
+			byID[e.ID] = e
+		}
+		_ = rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // AuditIndexCounts computes exact total count and per-day metadata rows directly from
