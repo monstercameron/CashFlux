@@ -205,20 +205,8 @@ func waitingSays(row goals.Row, stops []money.Money, index int) []design.Sentenc
 	i := min(max(index, 0), len(stops)-1)
 	amt := stops[i]
 	if i == row.Now && (row.Monthly == nil || amt == *row.Monthly) {
-		key := "web.goals.trial."
-		parts := []design.Part{
-			design.Word("goal", row.Name),
-			design.Word("amount", design.AmountText(amt)),
-			design.Word("short", ""),
-			design.Figure("month", monthOf(row.Finish), design.Plain),
-		}
-		var out []design.Sentence
-		if row.Finish.IsZero() {
-			out = append(out, design.Say(key+"never", parts...))
-		} else {
-			out = append(out, design.Say(key+"month", parts...))
-		}
-		out = append(out, already(row)...)
+		stop := goals.Stop{Monthly: amt, Outcome: row.NowOutcome}
+		out := append(reached("web.goals.trial.", row.Name, stop, row.Finish), already(row)...)
 		if row.Flat != nil {
 			out = append(out, design.Say("web.goals.open.growth", design.Word("percent", design.Percent(row.Growth))))
 			out = append(out, flat(row.Flat)...)

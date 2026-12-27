@@ -97,3 +97,55 @@ func TestTrialFastPathMatchesReferenceStop(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRowNowOutcomeMatchesTrialNowStop(t *testing.T) {
+	f := kerneltest.New(t)
+	today := f.Today()
+	f.Store.Write(t, "settings", "app", settings.Settings{BaseCurrency: "USD"})
+	kerneltest.Seed(t, f, kernel.Accounts,
+		domain.Account{ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: money.New(500_000, "USD")},
+	)
+	// Seed 4 months leaving ~$200/mo free so the first goal ($700/mo) is short (TooMuch != nil).
+	for m := 1; m <= 4; m++ {
+		d := time.Date(today.Year(), today.Month(), 15, 0, 0, 0, 0, time.UTC).AddDate(0, -m, 0)
+		kerneltest.Seed(t, f, kernel.Transactions,
+			domain.Transaction{ID: "inc-" + d.Format("200601"), AccountID: "chk", Date: d, Amount: money.New(300_000, "USD"), Source: domain.TxnSourceManual},
+			domain.Transaction{ID: "exp-" + d.Format("200601"), AccountID: "chk", Date: d, Amount: money.New(-280_000, "USD"), Source: domain.TxnSourceManual},
+		)
+	}
+	kerneltest.Seed(t, f, kernel.Goals,
+		domain.Goal{ID: "g-short", Name: "Baby fund", Kind: domain.GoalKindFinancial, FundingOrder: 1, TargetAmount: money.New(1_200_000, "USD"), CurrentAmount: money.New(500_000, "USD"), MonthlyContribution: money.New(70_000, "USD"), TargetDate: today.AddDate(0, 10, 0)},
+		domain.Goal{ID: "g-noday", Name: "Someday", Kind: domain.GoalKindFinancial, FundingOrder: 2, TargetAmount: money.New(50_000, "USD"), CurrentAmount: money.New(5_000, "USD")},
+	)
+
+	api := New(f.Kernel)
+	page, err := api.Page(t.Context(), View{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkedShort := false
+	for _, group := range page.Groups {
+		for _, row := range group.Rows {
+			if len(row.Stops) == 0 {
+				continue
+			}
+			trial, err := api.Trial(t.Context(), row.ID)
+			if err != nil {
+				t.Fatalf("Trial(%s): %v", row.ID, err)
+			}
+			want := trial.Stops[trial.Now].Outcome
+			if !reflect.DeepEqual(row.NowOutcome, want) {
+				t.Fatalf("%s NowOutcome = %+v, want %+v", row.ID, row.NowOutcome, want)
+			}
+			if row.ID == "g-short" {
+				if row.NowOutcome.TooMuch == nil || !row.NowOutcome.TooMuch.IsPositive() {
+					t.Fatalf("g-short expected TooMuch > 0, got %+v", row.NowOutcome)
+				}
+				checkedShort = true
+			}
+		}
+	}
+	if !checkedShort {
+		t.Fatal("g-short row was not checked")
+	}
+}

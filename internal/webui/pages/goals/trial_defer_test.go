@@ -33,6 +33,9 @@ func (g gatedTrial) Page(ctx context.Context, view goals.View) (goals.Page, erro
 		}
 		out.Groups[0].Rows[0].Stops = amounts
 		out.Groups[0].Rows[0].Now = g.now
+		if g.now >= 0 && g.now < len(g.stops) {
+			out.Groups[0].Rows[0].NowOutcome = g.stops[g.now].Outcome
+		}
 	}
 	return out, err
 }
@@ -187,4 +190,35 @@ func TestDeferredTrialDoesNotBlockInitialOpen(t *testing.T) {
 	if !strings.Contains(s.way("boat"), "Aug 2027") {
 		t.Fatalf("unexpected boat way: %q", s.way("boat"))
 	}
+}
+
+func TestBehindGoalShowsSettledShortfallSentenceBeforeTrialArrives(t *testing.T) {
+	short := usd(40_00)
+	stops := []goals.Stop{
+		{Monthly: usd(0), Outcome: goals.Outcome{Kind: goals.Never}, Ends: map[string]time.Time{"roof": day(2027, 9, 1)}},
+		{
+			Monthly: usd(100_00),
+			Outcome: goals.Outcome{Kind: goals.Same, Finish: day(2027, 5, 1), Before: day(2027, 5, 1), TooMuch: &short},
+			Ends:    map[string]time.Time{"boat": day(2027, 8, 1), "roof": day(2027, 9, 1)},
+		},
+	}
+	gate := gatedTrial{
+		release:   make(chan struct{}),
+		called:    make(chan struct{}),
+		withStops: true,
+		stops:     stops,
+		now:       1,
+	}
+	s := open(t, "/goals", func(f *fake) {
+		gate.API = share{f.API, day(2027, 6, 1)}
+		f.API = gate
+	})
+	// Before Trial responds, waitingSays must already render the shortfall wording so Trial arrival
+	// does not add a second sentence and push the slider and goal rows down (F-9).
+	s.sees("With $100 a month, Boat would be reached in May 2027.")
+	s.sees("After bills, spending, and debt payments, future months come up $40 short, pushing it to August 2027.")
+	close(gate.release)
+	s.wayNamed("boat", "Aug 2027")
+	s.sees("With $100 a month, Boat would be reached in May 2027.")
+	s.sees("After bills, spending, and debt payments, future months come up $40 short, pushing it to August 2027.")
 }

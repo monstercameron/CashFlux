@@ -140,16 +140,9 @@ func (in look) rowView(goal domain.Goal, withCourse bool) (Row, error) {
 		row.Finish = way.month()
 	}
 	if g.Active() && g.Known() && billOf(g.Goal) == "" {
-		amounts, err := stops(g, in.Rates.TwoDecimals)
-		if err != nil {
+		var err error
+		if row.Stops, row.Now, row.NowOutcome, err = in.rowStops(g, row.Finish); err != nil {
 			return row, err
-		}
-		row.Stops = make([]money.Money, len(amounts))
-		for i, amount := range amounts {
-			row.Stops[i] = money.New(amount, g.TargetAmount.Currency)
-			if g.Part != nil && amount == g.Part.Amount {
-				row.Now = i
-			}
 		}
 	}
 	if g.Known() {

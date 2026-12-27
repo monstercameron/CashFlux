@@ -312,3 +312,60 @@ func stops(g goalplan.Goal, in currency.Units) ([]int64, error) {
 	slices.Sort(amounts)
 	return slices.Compact(amounts), nil
 }
+
+// rowStops computes the slider stops, current stop index, and baseline outcome for one active goal
+// row without simulating any other monthly amounts.
+func (in look) rowStops(g goalplan.Goal, finish time.Time) ([]money.Money, int, Outcome, error) {
+	amounts, err := stops(g, in.Rates.TwoDecimals)
+	if err != nil {
+		return nil, 0, Outcome{}, err
+	}
+	out := make([]money.Money, len(amounts))
+	now := 0
+	for i, amount := range amounts {
+		out[i] = money.New(amount, g.TargetAmount.Currency)
+		if g.Part != nil && amount == g.Part.Amount {
+			now = i
+		}
+	}
+	if g.Part == nil {
+		if g.Bills.IsPositive() {
+			return out, now, Outcome{}, nil
+		}
+		return out, now, Outcome{Kind: Never}, nil
+	}
+	outcome, err := in.nowOutcome(g, finish)
+	return out, now, outcome, err
+}
+
+// nowOutcome computes the Outcome of today's monthly amount (matching in.compare(in, goal))
+// using the row's already-computed Finish when the goal is not short of free money.
+func (in look) nowOutcome(g goalplan.Goal, finish time.Time) (Outcome, error) {
+	if !g.Known() || g.Archived || g.Reached() || !g.Goes() {
+		return Outcome{}, nil
+	}
+	out := Outcome{}
+	if !g.TargetDate.IsZero() {
+		out.Monthly, out.Flat = g.ByDay, g.Flat
+	}
+	if in.judged && g.Active() && g.Part != nil {
+		if over := g.Asks().Amount - in.gets[g.ID].Amount; over > 0 {
+			out.TooMuch = ptr(money.New(over, g.Part.Currency))
+		}
+	}
+	if g.Active() && out.TooMuch == nil {
+		out.Before, out.Finish = finish, finish
+	} else {
+		planned, err := in.planned(g)
+		if err != nil {
+			return out, err
+		}
+		out.Before, out.Finish = planned, planned
+	}
+	if out.Finish.IsZero() {
+		out.Kind = Never
+	} else {
+		out.Kind = Same
+	}
+	return out, nil
+}
