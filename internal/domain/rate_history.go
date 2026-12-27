@@ -18,7 +18,9 @@ type RateChange struct {
 }
 
 // RateAPROn returns the annual interest rate in effect on day (calendar day UTC), and whether a
-// rate is recorded. Without RateHistory, or when day is zero, it falls back to RateAPR.
+// rate is recorded. Without RateHistory, or when day is zero, it falls back to RateAPR. When
+// RateHistory is present and no entry applies on or before day (for example, a loan that had no
+// rate until a dated change), it returns (0, false).
 func (a Account) RateAPROn(day time.Time) (float64, bool) {
 	if len(a.RateHistory) == 0 || day.IsZero() {
 		return a.RateAPR()
@@ -28,16 +30,24 @@ func (a Account) RateAPROn(day time.Time) (float64, bool) {
 	}
 	d := dateutil.CalendarDayUTC(day)
 	found := false
+	var bestFrom time.Time
 	var apr float64
 	for _, rc := range a.RateHistory {
-		if rc.From.IsZero() || !dateutil.CalendarDayUTC(rc.From).After(d) {
-			apr, found = rc.APR, true
+		if rc.From.IsZero() {
+			if !found || bestFrom.IsZero() {
+				apr, found, bestFrom = rc.APR, true, time.Time{}
+			}
+			continue
+		}
+		from := dateutil.CalendarDayUTC(rc.From)
+		if !from.After(d) && (!found || bestFrom.IsZero() || !from.Before(bestFrom)) {
+			apr, found, bestFrom = rc.APR, true, from
 		}
 	}
 	if found {
 		return apr, true
 	}
-	return a.RateAPR()
+	return 0, false
 }
 
 // RateAPROnOrZero returns the annual interest rate in effect on day, or 0 when none is recorded.
@@ -49,18 +59,22 @@ func (a Account) RateAPROnOrZero(day time.Time) float64 {
 // WithRateChange returns a copy of the account recording that the interest rate changed to apr
 // starting on from (calendar day UTC). Dated entries strictly before from stay intact; entries on
 // or after from are replaced. When RateHistory was empty and an initial InterestRateAPR existed,
-// that rate is kept as the base rate for days before from.
+// that rate is kept as the base rate for days before from; when no rate existed before, days before
+// from stay unrated. A zero from replaces the rate everywhere via WithCorrectedRate.
 func (a Account) WithRateChange(apr float64, from time.Time) Account {
 	day := dateutil.CalendarDayUTC(from)
+	if day.IsZero() {
+		return a.WithCorrectedRate(&apr)
+	}
 	var history []RateChange
-	if len(a.RateHistory) == 0 {
-		if a.InterestRateAPR != nil {
+	if a.InterestRateAPR != nil {
+		if len(a.RateHistory) == 0 {
 			history = append(history, RateChange{APR: *a.InterestRateAPR})
-		}
-	} else {
-		for _, rc := range a.RateHistory {
-			if rc.From.IsZero() || dateutil.CalendarDayUTC(rc.From).Before(day) {
-				history = append(history, rc)
+		} else {
+			for _, rc := range a.RateHistory {
+				if rc.From.IsZero() || dateutil.CalendarDayUTC(rc.From).Before(day) {
+					history = append(history, rc)
+				}
 			}
 		}
 	}

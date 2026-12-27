@@ -371,6 +371,7 @@ func (a Account) WithRateAPR(v float64) Account {
 // nobody has told us, as opposed to a rate of zero.
 func (a Account) WithoutRateAPR() Account {
 	a.InterestRateAPR = nil
+	a.RateHistory = nil
 	return a
 }
 

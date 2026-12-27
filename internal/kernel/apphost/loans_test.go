@@ -15,8 +15,10 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
+	"github.com/monstercameron/CashFlux/internal/kernel/loans"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/repay"
 )
 
 // The old screens and imports save by themselves. The interest that is estimated for a loan payment
@@ -200,5 +202,122 @@ func TestCorrectedInterestSurvivesHostCommitAndUndo(t *testing.T) {
 	}
 	if !reflect.DeepEqual(afterTxns, beforeTxns) {
 		t.Errorf("transactions after full undo differ:\ngot:  %+v\nwant: %+v", afterTxns, beforeTxns)
+	}
+}
+
+// Setting "The rate changed" on a loan that currently has no APR must leave all dates before
+// RateFrom without a rate and must not book interest on earlier payments.
+func TestLoanNilRateToRateChangedDoesNotBleedBackwards(t *testing.T) {
+	ctx := t.Context()
+	app, host := emptyHost(t)
+	today := time.Date(2026, time.June, 20, 12, 0, 0, 0, time.UTC)
+	app.SetClock(func() time.Time { return today })
+
+	initAPR := 5.0
+	if err := app.PutAccount(domain.Account{
+		ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking,
+		Currency: "USD", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared,
+		OpeningBalance: money.New(100_000_00, "USD"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.PutAccount(domain.Account{
+		ID: "loan", Name: "Auto Loan", Class: domain.ClassLiability, Type: domain.TypeLoan,
+		Currency: "USD", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared,
+		OpeningBalance:  money.New(-10_000_00, "USD"),
+		LiabilitySign:   domain.LiabilityNegativeOwed,
+		MinPayment:      money.New(300_00, "USD"),
+		DueDayOfMonth:   10,
+		OriginationDate: time.Date(2025, time.January, 10, 0, 0, 0, 0, time.UTC),
+		TermMonths:      48,
+		InterestRateAPR: &initAPR,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range []time.Month{time.January, time.February, time.March} {
+		if _, err := host.Accounts.Transfer(ctx, accounts.Transfer{
+			ID: fmt.Sprintf("pay-%d", m), FromAccountID: "chk", ToAccountID: "loan",
+			Amount: money.New(300_00, "USD"), Day: time.Date(2026, m, 10, 0, 0, 0, 0, time.UTC),
+			Description: "Payment",
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Person corrects Feb interest so it stays on the books when the rate is cleared.
+	febID := repay.InterestPrefix + "loan-2026-02"
+	if _, err := host.Kernel.Do(ctx, kernel.Command{Name: "test.correct", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		row, ok, err := kernel.Get(tx, kernel.Transactions, febID)
+		if err != nil || !ok {
+			return fmt.Errorf("missing %s (%v)", febID, err)
+		}
+		row.Amount = money.New(-40_00, "USD")
+		return kernel.Put(tx, kernel.Transactions, row)
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	// Clear rate via Loans.SetTerms(Rate=nil, RateWasWrong): InterestRateAPR becomes nil, Feb ShareByPerson stays.
+	f1, err := host.Loans.Form(ctx, "loan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := host.Loans.SetTerms(ctx, loans.Edit{
+		Stamp: f1.Stamp,
+		Terms: loans.Terms{AccountID: "loan", Rate: nil, RateKind: loans.RateWasWrong, Payment: f1.Terms.Payment},
+	}); err != nil {
+		t.Fatalf("clear rate: %v", err)
+	}
+	aCleared, ok, err := app.Store().GetAccount("loan")
+	if err != nil || !ok || aCleared.InterestRateAPR != nil {
+		t.Fatalf("expected nil APR after clearing, got %+v (%v)", aCleared.InterestRateAPR, err)
+	}
+
+	// Set "The rate changed to 7.0% starting June 1, 2026".
+	f2, err := host.Loans.Form(ctx, "loan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rate7, err := money.NewRate(700, 10000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	june1 := time.Date(2026, time.June, 1, 0, 0, 0, 0, time.UTC)
+	if _, err := host.Loans.SetTerms(ctx, loans.Edit{
+		Stamp: f2.Stamp,
+		Terms: loans.Terms{
+			AccountID: "loan", Rate: &rate7, RateKind: loans.RateChanged, RateFrom: june1,
+			Payment: f2.Terms.Payment,
+		},
+	}); err != nil {
+		t.Fatalf("set rate changed from June 1: %v", err)
+	}
+	aAfter, _, err := app.Store().GetAccount("loan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if aprMar, hasMar := aAfter.RateAPROn(time.Date(2026, time.March, 10, 0, 0, 0, 0, time.UTC)); hasMar {
+		t.Errorf("RateAPROn(2026-03-10) = (%.2f, true), want (0, false); RateHistory=%+v", aprMar, aAfter.RateHistory)
+	}
+	// An April 10 payment (before June 1) must book NO interest.
+	if _, err := host.Accounts.Transfer(ctx, accounts.Transfer{
+		ID: "pay-apr", FromAccountID: "chk", ToAccountID: "loan",
+		Amount: money.New(300_00, "USD"), Day: time.Date(2026, time.April, 10, 0, 0, 0, 0, time.UTC),
+		Description: "April payment",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if aprInt, ok := app.TransactionByID(repay.InterestPrefix + "loan-2026-04"); ok {
+		t.Errorf("April 10 payment before RateFrom=2026-06-01 booked %v interest", aprInt.Amount)
+	}
+	// A June 10 payment (on/after June 1) must book 7% interest.
+	if _, err := host.Accounts.Transfer(ctx, accounts.Transfer{
+		ID: "pay-jun", FromAccountID: "chk", ToAccountID: "loan",
+		Amount: money.New(300_00, "USD"), Day: time.Date(2026, time.June, 10, 0, 0, 0, 0, time.UTC),
+		Description: "June payment",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	junInt, ok := app.TransactionByID(repay.InterestPrefix + "loan-2026-06")
+	if !ok || !junInt.Amount.IsNegative() {
+		t.Errorf("June 10 payment on/after RateFrom=2026-06-01 booked %v (ok=%v), want negative 7%% interest", junInt.Amount, ok)
 	}
 }

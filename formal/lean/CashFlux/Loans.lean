@@ -295,4 +295,308 @@ theorem two_weeks (payment : Nat) : payment ≤ moreAYear payment ∧ moreAYear 
 /-- That amount for each month, to the nearest minor unit. -/
 def weeksExtra (payment : Nat) : Nat := roundNat (moreAYear payment) 12
 
+/-! ### Dated interest-rate history (`domain.Account.WithRateChange` / `RateAPROn`) -/
+
+/-- One entry in an account's rate history: `fromDay = none` is the initial rate before the first
+dated change; `fromDay = some d` takes effect on calendar day `d`. `apr` is in hundredths of a
+percent (basis points, e.g. 700 = 7.00%). -/
+structure RateEntry where
+  fromDay : Option Nat
+  apr : Nat
+  deriving DecidableEq, Repr
+
+/-- The rate fields of an account: `current` (`InterestRateAPR`) and dated `history` (`RateHistory`). -/
+structure RateAccount where
+  current : Option Nat
+  history : List RateEntry
+  deriving DecidableEq, Repr
+
+/-- Order on optional start days: `none` (initial rate) precedes every dated change `some d`. -/
+def fromLe : Option Nat → Option Nat → Bool
+  | none, _ => true
+  | some _, none => false
+  | some a, some b => decide (a ≤ b)
+
+/-- Inserts an entry into a rate history in ascending `fromDay` order (stable on ties). -/
+def insertRateEntry (x : RateEntry) : List RateEntry → List RateEntry
+  | [] => [x]
+  | y :: ys => if fromLe y.fromDay x.fromDay then y :: insertRateEntry x ys else x :: y :: ys
+
+/-- Models `domain.Account.RateAPROn(day)`: picks the latest entry whose start day is `none` or
+`≤ day`. When `history` is non-empty and no entry applies on or before `day`, returns `none`
+(never falling back to `current`). -/
+def rateAPROn (a : RateAccount) (day : Nat) : Option Nat :=
+  match a.history with
+  | [] => a.current
+  | _ :: _ =>
+    match a.current with
+    | none => none
+    | some _ =>
+      let best := a.history.foldl (fun (acc : Option (Option Nat × Nat)) rc =>
+        match rc.fromDay with
+        | none =>
+          match acc with
+          | none => some (none, rc.apr)
+          | some (none, _) => some (none, rc.apr)
+          | some (some _, _) => acc
+        | some f =>
+          if f ≤ day then
+            match acc with
+            | none => some (some f, rc.apr)
+            | some (none, _) => some (some f, rc.apr)
+            | some (some bf, _) => if bf ≤ f then some (some f, rc.apr) else acc
+          else acc) none
+      best.map Prod.snd
+
+/-- Models `domain.Account.WithRateChange(apr, fromDay)`: keeps prior entries strictly before
+`fromDay` (or seeds the initial `none` entry when `history` was empty and `current = some r`),
+inserts `(some fromDay, apr)`, and sets `current := some apr`. When `current = none`, days before
+`fromDay` stay unrated. -/
+def withRateChange (a : RateAccount) (apr : Nat) (fromDay : Nat) : RateAccount :=
+  let kept : List RateEntry :=
+    match a.current with
+    | none => []
+    | some r =>
+      match a.history with
+      | [] => [⟨none, r⟩]
+      | _ :: _ => a.history.filter fun rc =>
+          match rc.fromDay with
+          | none => true
+          | some f => decide (f < fromDay)
+  ⟨some apr, insertRateEntry ⟨some fromDay, apr⟩ kept⟩
+
+/-- Models `domain.Account.WithCorrectedRate(apr)`: replaces the rate everywhere and clears
+history. -/
+def withCorrectedRate (apr : Option Nat) : RateAccount := ⟨apr, []⟩
+
+/-- Single step of the `rateAPROn` fold over `history`. -/
+def rateStep (day : Nat) (acc : Option (Option Nat × Nat)) (rc : RateEntry) :
+    Option (Option Nat × Nat) :=
+  match rc.fromDay with
+  | none =>
+    match acc with
+    | none => some (none, rc.apr)
+    | some (none, _) => some (none, rc.apr)
+    | some (some _, _) => acc
+  | some f =>
+    if f ≤ day then
+      match acc with
+      | none => some (some f, rc.apr)
+      | some (none, _) => some (some f, rc.apr)
+      | some (some bf, _) => if bf ≤ f then some (some f, rc.apr) else acc
+    else acc
+
+private theorem rateAPROn_nonempty (r : Nat) (h : RateEntry) (t : List RateEntry) (day : Nat) :
+    rateAPROn ⟨some r, h :: t⟩ day = ((h :: t).foldl (rateStep day) none).map Prod.snd := rfl
+
+private theorem foldl_rateStep_insert_gt (day fromDay apr : Nat) (hlt : day < fromDay) :
+    ∀ (xs : List RateEntry) (acc : Option (Option Nat × Nat)),
+      (insertRateEntry ⟨some fromDay, apr⟩ xs).foldl (rateStep day) acc =
+        xs.foldl (rateStep day) acc
+  | [], acc => by
+    simp only [insertRateEntry, List.foldl_cons, List.foldl_nil]
+    have hnot : ¬(fromDay ≤ day) := by omega
+    simp [rateStep, hnot]
+  | y :: ys, acc => by
+    unfold insertRateEntry
+    split
+    · simp only [List.foldl_cons]
+      exact foldl_rateStep_insert_gt day fromDay apr hlt ys (rateStep day acc y)
+    · simp only [List.foldl_cons]
+      have hnot : ¬(fromDay ≤ day) := by omega
+      have hskip : rateStep day acc ⟨some fromDay, apr⟩ = acc := by simp [rateStep, hnot]
+      rw [hskip]
+
+private theorem foldl_rateStep_filter_lt (day fromDay : Nat) (hlt : day < fromDay) :
+    ∀ (xs : List RateEntry) (acc : Option (Option Nat × Nat)),
+      (xs.filter fun rc => match rc.fromDay with | none => true | some f => decide (f < fromDay)).foldl
+          (rateStep day) acc =
+        xs.foldl (rateStep day) acc
+  | [], acc => rfl
+  | y :: ys, acc => by
+    cases hy : y.fromDay with
+    | none =>
+      simp only [List.filter_cons, hy, ↓reduceIte, List.foldl_cons]
+      exact foldl_rateStep_filter_lt day fromDay hlt ys (rateStep day acc y)
+    | some f =>
+      by_cases hltf : f < fromDay
+      · simp only [List.filter_cons, hy, decide_eq_true hltf, ↓reduceIte, List.foldl_cons]
+        exact foldl_rateStep_filter_lt day fromDay hlt ys (rateStep day acc y)
+      · have hnot : ¬(f ≤ day) := by omega
+        simp only [List.filter_cons, hy, decide_eq_false hltf, Bool.false_eq_true, ↓reduceIte,
+          List.foldl_cons, rateStep, hnot]
+        exact foldl_rateStep_filter_lt day fromDay hlt ys acc
+
+/-- **A loan without a rate whose rate changed on `fromDay` has NO rate before `fromDay`.** -/
+theorem withRateChange_nil_before_is_none (hist : List RateEntry) (apr fromDay day : Nat)
+    (hlt : day < fromDay) :
+    rateAPROn (withRateChange ⟨none, hist⟩ apr fromDay) day = none := by
+  have hnot : ¬(fromDay ≤ day) := by omega
+  simp [withRateChange, insertRateEntry, rateAPROn, hnot]
+
+/-- **A dated rate change never alters the effective rate on any day strictly before `fromDay`**,
+whether the account previously had no rate, a single rate, or an existing rate history. -/
+theorem withRateChange_preserves_before (a : RateAccount) (apr fromDay day : Nat)
+    (hlt : day < fromDay) :
+    rateAPROn (withRateChange a apr fromDay) day = rateAPROn a day := by
+  cases a with
+  | mk cur hist =>
+    cases cur with
+    | none =>
+      cases hist with
+      | nil =>
+        simpa [rateAPROn] using withRateChange_nil_before_is_none [] apr fromDay day hlt
+      | cons h t =>
+        simpa [rateAPROn] using withRateChange_nil_before_is_none (h :: t) apr fromDay day hlt
+    | some r =>
+      cases hist with
+      | nil =>
+        have hnot : ¬(fromDay ≤ day) := by omega
+        simp [withRateChange, insertRateEntry, fromLe, rateAPROn, hnot]
+      | cons h t =>
+        unfold withRateChange
+        dsimp only
+        cases hkeep : ((h :: t).filter fun rc =>
+            match rc.fromDay with | none => true | some f => decide (f < fromDay)) with
+        | nil =>
+          have hfl := foldl_rateStep_filter_lt day fromDay hlt (h :: t) none
+          rw [hkeep] at hfl
+          have hnot : ¬(fromDay ≤ day) := by omega
+          change ((insertRateEntry ⟨some fromDay, apr⟩ []).foldl (rateStep day) none).map Prod.snd =
+            ((h :: t).foldl (rateStep day) none).map Prod.snd
+          rw [← hfl]
+          simp [insertRateEntry, rateStep, hnot]
+        | cons k ks =>
+          have hfl := foldl_rateStep_filter_lt day fromDay hlt (h :: t) none
+          rw [hkeep] at hfl
+          have hins := foldl_rateStep_insert_gt day fromDay apr hlt (k :: ks) none
+          have hne : insertRateEntry ⟨some fromDay, apr⟩ (k :: ks) ≠ [] := by
+            unfold insertRateEntry; split <;> simp
+          cases hres : insertRateEntry ⟨some fromDay, apr⟩ (k :: ks) with
+          | nil => exact absurd hres hne
+          | cons x xs =>
+            rw [rateAPROn_nonempty, rateAPROn_nonempty, ← hres, hins, hfl]
+
+private def accBefore (fromDay : Nat) : Option (Option Nat × Nat) → Prop
+  | none => True
+  | some (none, _) => True
+  | some (some bf, _) => bf < fromDay
+
+private theorem rateStep_preserves_accBefore (day fromDay : Nat) (acc : Option (Option Nat × Nat))
+    (y : RateEntry) (hacc : accBefore fromDay acc)
+    (hy : match y.fromDay with | none => True | some f => f < fromDay) :
+    accBefore fromDay (rateStep day acc y) := by
+  cases y with
+  | mk fd apr =>
+    cases fd with
+    | none =>
+      cases acc with
+      | none => trivial
+      | some p =>
+        cases p with
+        | mk pfd papr =>
+          cases pfd with
+          | none => trivial
+          | some bf => simpa [rateStep, accBefore] using hacc
+    | some f =>
+      dsimp only at hy
+      by_cases hfd : f ≤ day
+      · cases acc with
+        | none => simpa [rateStep, hfd, accBefore] using hy
+        | some p =>
+          cases p with
+          | mk pfd papr =>
+            cases pfd with
+            | none => simpa [rateStep, hfd, accBefore] using hy
+            | some bf =>
+              by_cases hbf : bf ≤ f
+              · simpa [rateStep, hfd, hbf, accBefore] using hy
+              · simpa [rateStep, hfd, hbf, accBefore] using hacc
+      · simpa [rateStep, hfd] using hacc
+
+private theorem foldl_rateStep_at_least (day fromDay apr : Nat) (hle : fromDay ≤ day) :
+    ∀ (xs : List RateEntry) (acc : Option (Option Nat × Nat)),
+      (∀ rc ∈ xs, match rc.fromDay with | none => True | some f => f < fromDay) →
+      accBefore fromDay acc →
+      (insertRateEntry ⟨some fromDay, apr⟩ xs).foldl (rateStep day) acc = some (some fromDay, apr)
+  | [], acc, _, hacc => by
+    simp only [insertRateEntry, List.foldl_cons, List.foldl_nil, rateStep, hle, ↓reduceIte]
+    cases acc with
+    | none => rfl
+    | some p =>
+      cases p with
+      | mk pfd papr =>
+        cases pfd with
+        | none => rfl
+        | some bf =>
+          dsimp only [accBefore] at hacc
+          have hbf : bf ≤ fromDay := by omega
+          simp [hbf]
+  | y :: ys, acc, hxs, hacc => by
+    have hy : match y.fromDay with | none => True | some f => f < fromDay := hxs y (by simp)
+    have hleY : fromLe y.fromDay (some fromDay) = true := by
+      cases h : y.fromDay with
+      | none => rfl
+      | some f => rw [h] at hy; simp [fromLe]; omega
+    have hacc' := rateStep_preserves_accBefore day fromDay acc y hacc hy
+    simp only [insertRateEntry, hleY, ↓reduceIte, List.foldl_cons]
+    exact foldl_rateStep_at_least day fromDay apr hle ys (rateStep day acc y)
+      (fun rc hrc => hxs rc (by simp [hrc])) hacc'
+
+/-- **On or after `fromDay`, a dated rate change takes effect immediately.** -/
+theorem withRateChange_at_or_after (a : RateAccount) (apr fromDay day : Nat)
+    (hle : fromDay ≤ day) :
+    rateAPROn (withRateChange a apr fromDay) day = some apr := by
+  have hkeep : ∀ (kept : List RateEntry),
+      (∀ rc ∈ kept, match rc.fromDay with | none => True | some f => f < fromDay) →
+      rateAPROn ⟨some apr, insertRateEntry ⟨some fromDay, apr⟩ kept⟩ day = some apr := by
+    intro kept hkept
+    have hne : insertRateEntry ⟨some fromDay, apr⟩ kept ≠ [] := by
+      cases kept with
+      | nil => simp [insertRateEntry]
+      | cons y ys => unfold insertRateEntry; split <;> simp
+    cases hres : insertRateEntry ⟨some fromDay, apr⟩ kept with
+    | nil => exact absurd hres hne
+    | cons x xs =>
+      rw [rateAPROn_nonempty, ← hres, foldl_rateStep_at_least day fromDay apr hle kept none hkept trivial]
+      rfl
+  unfold withRateChange
+  cases hc : a.current with
+  | none =>
+    exact hkeep [] (fun _ h => nomatch h)
+  | some r =>
+    cases hh : a.history with
+    | nil =>
+      exact hkeep [⟨none, r⟩] (fun rc hrc => by simp at hrc; rw [hrc]; trivial)
+    | cons h t =>
+      apply hkeep
+      intro rc hrc
+      have hp := (List.mem_filter.mp hrc).2
+      cases hf : rc.fromDay with
+      | none => trivial
+      | some f => rw [hf] at hp; exact of_decide_eq_true hp
+
+/-- Interest booked for a payment on `day` on `a`: zero when `rateAPROn a day = none`, otherwise
+`since apr 120000 months owed`. -/
+def interestOn (a : RateAccount) (day months owed : Nat) : Nat :=
+  match rateAPROn a day with
+  | none => 0
+  | some apr => since apr 120000 months owed
+
+/-- **No interest is booked before `fromDay` when an unrated loan gains a rate on `fromDay`.** -/
+theorem withRateChange_nil_no_interest_before (hist : List RateEntry) (apr fromDay day months owed : Nat)
+    (hlt : day < fromDay) :
+    interestOn (withRateChange ⟨none, hist⟩ apr fromDay) day months owed = 0 := by
+  simp [interestOn, withRateChange_nil_before_is_none hist apr fromDay day hlt]
+
+/-- Concrete check of Finding 1: an unrated $10,000 loan whose rate changes to 7% on June 1
+(day 151 of 2026) has no rate on March 10 (day 68) and books $0 interest on April 10 (day 99),
+then books 7% on June 10 (day 160). -/
+theorem unrated_loan_june_rate_change_example :
+    let a := withRateChange ⟨none, []⟩ 700 151
+    rateAPROn a 68 = none ∧
+      interestOn a 99 1 914000 = 0 ∧
+      rateAPROn a 151 = some 700 ∧
+      rateAPROn a 160 = some 700 := by decide
+
 end CashFlux.Loans

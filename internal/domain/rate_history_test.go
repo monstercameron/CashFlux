@@ -81,3 +81,54 @@ func TestRateHistoryLookupAndRoundTrip(t *testing.T) {
 		t.Errorf("corrected diff: fromStart=%v changed=%v, want true/true", fromStart, hasDiff)
 	}
 }
+
+func TestRateHistoryWithoutInitialRateStaysUnratedBeforeChange(t *testing.T) {
+	day := func(y int, m time.Month, d int) time.Time { return time.Date(y, m, d, 0, 0, 0, 0, time.UTC) }
+
+	// A loan created without a rate whose rate "changed" on June 1 must have NO rate before June 1.
+	unrated := Account{ID: "loan-nil", Class: ClassLiability, Type: TypeLoan, Currency: "USD"}
+	june1 := day(2026, time.June, 1)
+	changed := unrated.WithRateChange(7.0, june1)
+
+	if r, ok := changed.RateAPROn(day(2026, time.March, 10)); ok || r != 0 {
+		t.Errorf("RateAPROn(2026-03-10) = (%v, %v), want (0, false)", r, ok)
+	}
+	if r, ok := changed.RateAPROn(day(2026, time.May, 31)); ok || r != 0 {
+		t.Errorf("RateAPROn(2026-05-31) = (%v, %v), want (0, false)", r, ok)
+	}
+	if r, ok := changed.RateAPROn(june1); !ok || r != 7.0 {
+		t.Errorf("RateAPROn(2026-06-01) = (%v, %v), want (7, true)", r, ok)
+	}
+	if r, ok := changed.RateAPROn(day(2026, time.July, 15)); !ok || r != 7.0 {
+		t.Errorf("RateAPROn(2026-07-15) = (%v, %v), want (7, true)", r, ok)
+	}
+
+	// FirstRateDiffDay must pinpoint June 1, not fromStart.
+	diffDay, fromStart, hasDiff := FirstRateDiffDay(unrated, changed)
+	if !hasDiff || fromStart || !diffDay.Equal(june1) {
+		t.Errorf("FirstRateDiffDay(unrated, changed) = (%s, fromStart=%v, changed=%v), want (2026-06-01, false, true)",
+			diffDay.Format(time.DateOnly), fromStart, hasDiff)
+	}
+
+	// Already-saved record loaded from JSON with a dated history and no initial zero-From entry.
+	var saved Account
+	if err := json.Unmarshal([]byte(`{"id":"saved","interestRateApr":7,"rateHistory":[{"from":"2026-06-01T00:00:00Z","apr":7}]}`), &saved); err != nil {
+		t.Fatal(err)
+	}
+	if r, ok := saved.RateAPROn(day(2026, time.April, 10)); ok || r != 0 {
+		t.Errorf("saved RateAPROn(2026-04-10) = (%v, %v), want (0, false)", r, ok)
+	}
+	if r, ok := saved.RateAPROn(june1); !ok || r != 7.0 {
+		t.Errorf("saved RateAPROn(2026-06-01) = (%v, %v), want (7, true)", r, ok)
+	}
+
+	// Clearing the rate with WithoutRateAPR and later adding a dated change does not resurrect old history.
+	cleared := Account{ID: "loan-clear"}.WithRateAPR(5.0).WithRateChange(6.0, day(2026, time.February, 1)).WithoutRateAPR()
+	restarted := cleared.WithRateChange(7.0, june1)
+	if r, ok := restarted.RateAPROn(day(2026, time.March, 10)); ok || r != 0 {
+		t.Errorf("restarted RateAPROn(2026-03-10) = (%v, %v), want (0, false)", r, ok)
+	}
+	if r, ok := restarted.RateAPROn(june1); !ok || r != 7.0 {
+		t.Errorf("restarted RateAPROn(2026-06-01) = (%v, %v), want (7, true)", r, ok)
+	}
+}

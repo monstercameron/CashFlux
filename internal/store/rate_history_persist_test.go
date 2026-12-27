@@ -125,3 +125,68 @@ func TestOlderFileWithoutRateHistoryLoadsSameFigures(t *testing.T) {
 		t.Fatalf("older file interest = %d, %v; want 150000", gotInt, err)
 	}
 }
+
+func TestSavedRateHistoryWithoutInitialEntryHasNoRateBeforeStart(t *testing.T) {
+	// A record saved with a dated rateHistory and no initial zero-From entry (created when an
+	// unrated loan gained a rate on a later day) must report no rate before that day after
+	// SQLite persistence, JSON export/import, and sync replay.
+	const savedJSON = `{
+		"version": 3,
+		"household": {"id": "hh", "name": "Home", "baseCurrency": "USD"},
+		"accounts": [{
+			"id": "loan", "name": "Auto Loan", "ownerId": "shared", "scope": "shared",
+			"class": "liability", "type": "loan", "currency": "USD",
+			"openingBalance": {"amount": -1000000, "currency": "USD"},
+			"interestRateApr": 7,
+			"rateHistory": [{"from": "2026-06-01T00:00:00Z", "apr": 7}]
+		}]
+	}`
+	loaded, err := Import([]byte(savedJSON))
+	if err != nil {
+		t.Fatalf("Import saved record: %v", err)
+	}
+	acct := loaded.Accounts[0]
+	aprBefore, okBefore := acct.RateAPROn(time.Date(2026, 4, 10, 0, 0, 0, 0, time.UTC))
+	if okBefore || aprBefore != 0 {
+		t.Fatalf("imported RateAPROn(2026-04-10) = (%v, %v), want (0, false)", aprBefore, okBefore)
+	}
+	if aprOn, okOn := acct.RateAPROn(time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)); !okOn || aprOn != 7 {
+		t.Fatalf("imported RateAPROn(2026-06-01) = (%v, %v), want (7, true)", aprOn, okOn)
+	}
+	if gotInt, err := repay.NewBook(acct, nil, time.Date(2026, 6, 20, 0, 0, 0, 0, time.UTC)).Interest(
+		domain.Transaction{Date: time.Date(2026, 4, 10, 0, 0, 0, 0, time.UTC)},
+	); err != nil || gotInt != 0 {
+		t.Fatalf("interest before RateFrom = (%d, %v), want (0, nil)", gotInt, err)
+	}
+
+	s, err := NewMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := s.PutAccount(acct); err != nil {
+		t.Fatal(err)
+	}
+	recs, _, err := s.ListRecords(context.Background(), "accounts")
+	if err != nil || len(recs) != 1 {
+		t.Fatalf("ListRecords: len=%d err=%v", len(recs), err)
+	}
+	peer, err := NewMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer peer.Close()
+	if err := peer.ReplayChanges([]RecordChange{{Table: "accounts", ID: recs[0].ID, After: recs[0].Data}}); err != nil {
+		t.Fatalf("ReplayChanges: %v", err)
+	}
+	synced, ok, err := peer.GetAccount("loan")
+	if err != nil || !ok {
+		t.Fatalf("GetAccount: ok=%v err=%v", ok, err)
+	}
+	if r, has := synced.RateAPROn(time.Date(2026, 4, 10, 0, 0, 0, 0, time.UTC)); has || r != 0 {
+		t.Fatalf("synced RateAPROn(2026-04-10) = (%v, %v), want (0, false)", r, has)
+	}
+	if r, has := synced.RateAPROn(time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)); !has || r != 7 {
+		t.Fatalf("synced RateAPROn(2026-06-01) = (%v, %v), want (7, true)", r, has)
+	}
+}

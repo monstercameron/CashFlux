@@ -75,7 +75,62 @@ def ratedRecalc : List String :=
     let c3 : Option Nat := if s4 % 11 = 0 then some (500 + (s3 / 2 ^ 24) % 20000) else none
     ratedRow opening ⟨m1, paid1, r1, c1⟩ ⟨m2, paid2, r2, c2⟩ ⟨m3, paid3, r3, c3⟩
 
+def optNatText : Option Nat → String
+  | none => "-1"
+  | some n => toString n
+
+/-- Formats one rate-history sequence:
+initial rate (-1 = none), first dated change (from1, apr1), optional second change (from2 >= 0, apr2),
+and four probe days (q1..q4) with their expected `rateAPROn` results (-1 = none). -/
+def rateHistoryRow (init : Option Nat) (from1 apr1 : Nat) (second : Option (Nat × Nat))
+    (q1 q2 q3 q4 : Nat) : String :=
+  let a0 : RateAccount := ⟨init, []⟩
+  let a1 := withRateChange a0 apr1 from1
+  let a2 := match second with
+    | none => a1
+    | some (from2, apr2) => withRateChange a1 apr2 from2
+  let (f2, r2) := match second with
+    | none => ("-1", "-1")
+    | some (from2, apr2) => (toString from2, toString apr2)
+  s!"{optNatText init}\t{from1}\t{apr1}\t{f2}\t{r2}\t{q1}\t{q2}\t{q3}\t{q4}\t{optNatText (rateAPROn a2 q1)}\t{optNatText (rateAPROn a2 q2)}\t{optNatText (rateAPROn a2 q3)}\t{optNatText (rateAPROn a2 q4)}"
+
+def fixedRateHistory : List String :=
+  [
+    -- Finding 1: nil initial rate + 7.00% from day 151 (June 1): before is none, on/after is 700.
+    rateHistoryRow none 151 700 none 68 99 151 160,
+    -- Nil initial rate + 0.00% from day 100: before is none, on/after is 0 (known 0%).
+    rateHistoryRow none 100 0 none 50 99 100 120,
+    -- Nil initial rate + 7% from day 151, then 8% from day 200: before 151 is none, 151..199 is 700, 200+ is 800.
+    rateHistoryRow none 151 700 (some (200, 800)) 100 151 199 200,
+    -- Nil initial rate + 7% from day 151, replaced earlier by 8% from day 120: before 120 is none, 120+ is 800.
+    rateHistoryRow none 151 700 (some (120, 800)) 119 120 151 200,
+    -- Existing 6% rate + 7% from day 334 (Dec 1): before is 600, on/after is 700.
+    rateHistoryRow (some 600) 334 700 none 5 333 334 360,
+    -- Existing 6% rate + 7% from day 100, replaced same day with 7.25%.
+    rateHistoryRow (some 600) 100 700 (some (100, 725)) 99 100 150 200
+  ]
+
+def rateHistory : List String :=
+  fixedRateHistory ++
+  (randoms 83 1000).map fun seed =>
+    let s1 := next seed
+    let s2 := next s1
+    let s3 := next s2
+    let s4 := next s3
+    let init : Option Nat := if s1 % 3 = 0 then none else some (rateOf s1)
+    let from1 := 10 + (s2 / 2 ^ 20) % 300
+    let apr1 := rateOf s2
+    let second : Option (Nat × Nat) :=
+      if s3 % 4 = 0 then none
+      else some (10 + (s3 / 2 ^ 20) % 300, rateOf s4)
+    let q1 := 1 + (s1 / 2 ^ 24) % 350
+    let q2 := from1 - 1
+    let q3 := from1
+    let q4 := 1 + (s4 / 2 ^ 24) % 350
+    rateHistoryRow init from1 apr1 second q1 q2 q3 q4
+
 def main (args : List String) : IO Unit := do
   write args "loan-weeks.tsv" weeks
   write args "loan-interest.tsv" booking
   write args "loan-rated-recalc.tsv" ratedRecalc
+  write args "loan-rate-history.tsv" rateHistory
