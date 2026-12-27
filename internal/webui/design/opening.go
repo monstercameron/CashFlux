@@ -46,10 +46,11 @@ type Opening struct {
 }
 
 const (
-	maxAttention      = 3
-	leadFontSize      = "clamp(1.5rem, 1.1rem + 1.8vw, 2.25rem)"
-	leadLineHeight    = "1.25"
-	leadPendingHeight = "calc(2 * " + leadLineHeight + " * " + leadFontSize + " + var(--fw-space-md) + var(--fw-space-lg))"
+	maxAttention          = 3
+	leadFontSize          = "clamp(1.5rem, 1.1rem + 1.8vw, 2.25rem)"
+	leadLineHeight        = "1.25"
+	leadHeadPendingHeight = "calc(2 * " + leadLineHeight + " * " + leadFontSize + ")"
+	leadPendingHeight     = "calc(2 * " + leadLineHeight + " * " + leadFontSize + " + var(--fw-space-md) + var(--fw-space-lg))"
 	// leadControlOffset centres one control-high tool against the first line of the opening answer.
 	leadControlOffset = "max(0px, (" + leadLineHeight + " * " + leadFontSize + " - var(--fw-control-icon)) / 2)"
 )
@@ -62,7 +63,7 @@ var (
 	// leadGroupStyle holds the opening answer and its quiet links as one top-left block on desktop.
 	leadGroupStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--fw-space-sm); align-content: start"),
-			css.AttrSel(`[data-pending="true"]`, css.Decls("min-block-size: "+leadPendingHeight)))
+			css.AttrSel(`[data-pending="true"]`, css.Decls("min-block-size: "+leadHeadPendingHeight)))
 	}}
 	answerStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: grid; gap: var(--fw-space-sm); border-radius: var(--fw-radius-sm)"), ds.FocusRing)

@@ -85,11 +85,13 @@ func Workbench(ctx context.Context, o WorkbenchOpts) h.Node {
 			if !o.Open(rx.Untracked()) {
 				return
 			}
-			rx.AfterCommit(ctx, func() {
+			move := func() {
 				if !holdsFocus(bench) {
 					focusOpen()
 				}
-			})
+			}
+			rx.AfterCommit(ctx, move)
+			rx.After(ctx, 0, move)
 		}),
 		h.If(alone, func(ctx context.Context) h.Node {
 			head := []h.Item{benchHeadStyle.Sheet(), Button(ctx, kit.ButtonOpts{Label: o.Back, Leading: IconBack.Draw, Variant: kit.Ghost, OnClick: o.Close})}

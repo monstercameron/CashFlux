@@ -151,7 +151,10 @@ func initScrollRestore() {
 			return origScrollTo.Invoke(callArgs...)
 		})
 		win.Set("scrollTo", scrollToWrap)
-		cancelListener = js.FuncOf(func(js.Value, []js.Value) any {
+		cancelListener = js.FuncOf(func(_ js.Value, args []js.Value) any {
+			if len(args) > 0 && args[0].Get("type").String() == "scroll" && win.Get("scrollY").Float() <= 0 {
+				return nil
+			}
 			winRestorer.onUserScroll()
 			return nil
 		})
