@@ -4,6 +4,15 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: proofs for the Debt page
+
+`formal/lean/CashFlux/DebtPages.lean` has 36 theorems, compared with the real functions on 450 rows of numbers. Both
+examples of the mortgage fault that the audit found are among them. Eight faults were put into the Go code on
+purpose, and a test caught each.
+
+One limit is known: a small foreign debt that is paid off in its first month can move the money for other debts by
+one cent of the main currency, because the balance and what was paid are rounded separately.
+
 ## 2026-12-27: things that moved, and the first keys of a form
 
 Everything that moved after a page, a tab or a drawer opened was measured frame by frame, at 390 and

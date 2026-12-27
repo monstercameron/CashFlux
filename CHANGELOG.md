@@ -7,6 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- Proofs for the Debt page: taxes and insurance never count as paid ahead, one more cent paid never lowers what other debts get, a debt in another currency ends at zero, and a missing exchange rate is always named.
 - The opening screen, and what it says when the app cannot start, use the chosen language or that of the browser.
 - Activity says when lists of two devices were combined.
 - Before "Combine both", the app lists what that would drop. Afterwards it says what was kept and dropped, and the other device names what it lost and where the copy is.
