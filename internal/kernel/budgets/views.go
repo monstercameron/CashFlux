@@ -60,8 +60,9 @@ type Page struct {
 	Budgets []Line
 
 	// Planned is what the spending budgets allow for the days in view, without raises and carried
-	// money. Spent counts every transaction in them once, whatever number of budgets track it.
-	Planned, Spent kernel.Total
+	// money. Budgeted is Planned together with the saving budgets, without savings accounts. Spent
+	// counts every transaction in them once, whatever number of budgets track it.
+	Planned, Budgeted, Spent kernel.Total
 	// Whole is all spending budgets together, and whether they last. It is nil when the view is not
 	// Current, under the flex method, where Pool has the answer, and without a spending budget that
 	// has figures.

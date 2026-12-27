@@ -325,6 +325,10 @@ func AdjustAllPreviewFor(budgets []domain.Budget, pct float64, scope AdjustScope
 func AdjustAllPreviewBPS(budgets []domain.Budget, basisPoints int64, scope AdjustScope, overlays AdjustOverlays) AdjustPreview {
 	var p AdjustPreview
 	for _, b := range budgets {
+		if b.TrackingOnly {
+			p.Skipped = append(p.Skipped, AdjustSkip{Budget: b, Reason: SkipNothingToScale})
+			continue
+		}
 		reject := func(err error) {
 			p.Error = errors.Join(p.Error, fmt.Errorf("adjust budget %q: %w", b.ID, err))
 			p.Skipped = append(p.Skipped, AdjustSkip{Budget: b, Reason: SkipInvalidArithmetic})

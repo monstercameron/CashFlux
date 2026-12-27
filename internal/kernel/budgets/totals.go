@@ -226,7 +226,7 @@ func (p picture) savings(r kernel.Reader, page *Page) error {
 	if err != nil {
 		return err
 	}
-	var saved, carried []money.Money
+	var saved, savingBudgets, carried []money.Money
 	var savedMissing, carriedMissing []string
 	for _, a := range budgetview.SavingsAccounts(accounts, allGoals, p.member, p.day, p.base, p.rates) {
 		row := SavingsAccount{
@@ -258,6 +258,7 @@ func (p picture) savings(r kernel.Reader, page *Page) error {
 				return err
 			}
 			saved = append(saved, monthly)
+			savingBudgets = append(savingBudgets, monthly)
 		}
 	}
 	funds, fundsMissing, err := p.sinkingFundNeeds(allGoals)
@@ -277,6 +278,21 @@ func (p picture) savings(r kernel.Reader, page *Page) error {
 	}
 	page.CarriedIn.Missing = p.missing(append(page.CarriedIn.Missing, carriedMissing...))
 	if page.Saved.Amount, err = p.scaled(page.Saved.Amount); err != nil {
+		return err
+	}
+	savingTotal, err := p.sum(r, savingBudgets)
+	if err != nil {
+		return err
+	}
+	savingTotal.Missing = p.missing(append(savingTotal.Missing, savedMissing...))
+	if savingTotal.Amount, err = p.scaled(savingTotal.Amount); err != nil {
+		return err
+	}
+	planned := page.Planned
+	if planned.Amount.Currency == "" {
+		planned.Amount = money.Zero(p.base)
+	}
+	if page.Budgeted, err = join(planned, savingTotal); err != nil {
 		return err
 	}
 	page.Funds.Amount, err = p.scaled(page.Funds.Amount)

@@ -72,14 +72,20 @@ func (a *adjuster) opening(t *rx.Track) []design.Sentence {
 		return []design.Sentence{design.SayCount("web.budgets.all.mixed", len(preview.Changes))}
 	}
 	page, _ := a.plan.data.Get(t)
-	if len(page.Budgets) == 0 {
+	count := 0
+	for _, line := range page.Budgets {
+		if !line.TrackingOnly && (line.Standing == budgets.Unknown || line.Limit.IsPositive()) {
+			count++
+		}
+	}
+	if count == 0 {
 		return nil
 	}
-	if page.Planned.Amount.IsPositive() && page.Planned.Complete() {
-		return []design.Sentence{design.SayCount("web.budgets.all.now", len(page.Budgets),
-			design.Figure("amount", design.AmountText(page.Planned.Amount), design.Plain))}
+	if page.Budgeted.Amount.IsPositive() && page.Budgeted.Complete() {
+		return []design.Sentence{design.SayCount("web.budgets.all.now", count,
+			design.Figure("amount", design.AmountText(page.Budgeted.Amount), design.Plain))}
 	}
-	return []design.Sentence{design.SayCount("web.budgets.all.nowMixed", len(page.Budgets))}
+	return []design.Sentence{design.SayCount("web.budgets.all.nowMixed", count)}
 }
 
 func (a *adjuster) fields(m *validate.TypedForm[adjustDraft]) []widgets.FormField[adjustDraft] {
