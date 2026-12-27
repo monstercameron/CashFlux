@@ -64,7 +64,7 @@ The wording above is kept as it is until the owner decides. #614 tracks this. "P
 | P1 "no account is required", "nothing is uploaded anywhere by default"; C1 "off by default" | True for a normal install (`prefs.go:250`). When a CashFlux server also serves the app, the app cannot be used without signing in, and its connection is switched on at every start (`hostedgate.go:59-69`) |
 | C1 "no financial data ever leaves your device" with sync off | AI features send some whether sync is on or off |
 | C2 "CashFlux runs no shared sync server" | Settings offers "CashFlux's own hosted, subscription-based service" (`sync.segmentCommercialHint`), and `docs/SELF_HOSTING.md` describes a public installation |
-| C2 "an encrypted copy" | Records and files are encrypted before they are sent, always. Household names, device ids, times and sizes are readable by the server (`docs/SYNC_PRIVACY_REVIEW.md`) |
+| C2 "an encrypted copy" | Records and household names are encrypted before they are sent, always. Files are not sent. Device ids, times and sizes are readable by the server (`docs/SYNC_PRIVACY_REVIEW.md`) |
 | P2 "nothing reaches the network unless you explicitly turn on a feature" | The app asks its own site every five minutes whether there is a new version (`swupdate.go:34`), and the background music comes from there. No personal data is sent |
 
 Borne out by the code: the backup in Settings; working offline; no analytics, crash reports or ads (none found in the app or its scripts, and fonts come from its own site); sync needs encryption; turning sync off, and deleting the server's copy; MIT licence.
