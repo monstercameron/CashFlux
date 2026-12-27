@@ -30,7 +30,9 @@ type books struct {
 	today time.Time // as transactions store a day
 	rates currency.Rates
 
-	all []domain.Transaction // by id
+	all       []domain.Transaction // by id, loaded lazily by txns
+	allLoaded bool
+	empty     bool
 
 	accounts   []domain.Account // by name
 	account    map[string]domain.Account
@@ -40,10 +42,11 @@ type books struct {
 	member     map[string]domain.Member
 	links      []domain.TxnLink
 
-	counter counted.Counter
-	other   map[string]string // see otherSide
-	names   *payeealias.Resolver
-	pairs   *transferpair.Unlinked // see unlinked
+	counter    counted.Counter
+	hasCounter bool
+	other      map[string]string // see otherSide
+	names      *payeealias.Resolver
+	pairs      *transferpair.Unlinked // see unlinked
 
 	filer   *ruleapply.Filer
 	habits  *kernelread.Habits
@@ -71,9 +74,11 @@ func readBooks(r kernel.Reader, now time.Time) (*books, error) {
 		return nil, err
 	}
 	b.rates = kernelread.Rates(household)
-	if b.all, err = kernel.List(r, kernel.Transactions); err != nil {
+	hasAny, err := kernel.HasAny(r, kernel.Transactions)
+	if err != nil {
 		return nil, err
 	}
+	b.empty = !hasAny
 	if b.accounts, err = kernel.List(r, kernel.Accounts); err != nil {
 		return nil, err
 	}
@@ -96,28 +101,71 @@ func readBooks(r kernel.Reader, now time.Time) (*books, error) {
 	b.account = index(b.accounts, func(a domain.Account) string { return a.ID })
 	b.category = index(b.categories, func(c domain.Category) string { return c.ID })
 	b.member = index(b.members, func(m domain.Member) string { return m.ID })
-	b.counter, err = kernel.Cached(r, "transactions.counter", "", counterDeps, cloneCounter, func() (counted.Counter, error) {
-		return counted.New(b.all, b.links, b.rates), nil
-	})
-	if err != nil {
-		return nil, err
-	}
 	return b, nil
+}
+
+// txns loads all transactions on demand for callers that need the full slice.
+func (b *books) txns() ([]domain.Transaction, error) {
+	if !b.allLoaded {
+		all, err := kernel.List(b.r, kernel.Transactions)
+		if err != nil {
+			return nil, err
+		}
+		b.all, b.allLoaded = all, true
+	}
+	return b.all, nil
+}
+
+// eachTxn visits every transaction in id order without cloning the full slice when it has not been
+// loaded yet.
+func (b *books) eachTxn(fn func(domain.Transaction) error) error {
+	if b.allLoaded {
+		for i := range b.all {
+			if err := fn(b.all[i]); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	return kernel.Each(b.r, kernel.Transactions, fn)
+}
+
+func (b *books) counterOf() (counted.Counter, error) {
+	if !b.hasCounter {
+		c, err := kernel.Cached(b.r, "transactions.counter", "", counterDeps, cloneCounter, func() (counted.Counter, error) {
+			all, err := b.txns()
+			if err != nil {
+				return counted.Counter{}, err
+			}
+			return counted.New(all, b.links, b.rates), nil
+		})
+		if err != nil {
+			return counted.Counter{}, err
+		}
+		b.counter, b.hasCounter = c, true
+	}
+	return b.counter, nil
+}
+
+// otherSideID returns the id of the linked other side of a transfer, or false.
+func (b *books) otherSideID(id string) (string, bool) {
+	if b.other == nil {
+		found, err := kernel.Cached(b.r, "transactions.sides", "", sidesDeps, maps.Clone[map[string]string], func() (map[string]string, error) {
+			return b.linkedSides()
+		})
+		if err != nil {
+			found, _ = b.linkedSides()
+		}
+		b.other = found
+	}
+	other, ok := b.other[id]
+	return other, ok
 }
 
 // otherSide returns the linked other side of a transfer, or false. Which sides belong together is kept as
 // ids, so that nothing but those is copied for each query.
 func (b *books) otherSide(id string) (domain.Transaction, bool) {
-	if b.other == nil {
-		found, err := kernel.Cached(b.r, "transactions.sides", "", sidesDeps, maps.Clone[map[string]string], func() (map[string]string, error) {
-			return b.linkedSides(), nil
-		})
-		if err != nil {
-			found = b.linkedSides()
-		}
-		b.other = found
-	}
-	other, ok := b.other[id]
+	other, ok := b.otherSideID(id)
 	if !ok {
 		return domain.Transaction{}, false
 	}
@@ -125,17 +173,21 @@ func (b *books) otherSide(id string) (domain.Transaction, bool) {
 }
 
 // linkedSides says for each side of a transfer which one is the other.
-func (b *books) linkedSides() map[string]string {
-	sides, out := transferpair.NewSides(b.all, b.rates, b.accounts...), map[string]string{}
-	for i := range b.all {
-		if !b.all[i].IsTransfer() {
+func (b *books) linkedSides() (map[string]string, error) {
+	all, err := b.txns()
+	if err != nil {
+		return nil, err
+	}
+	sides, out := transferpair.NewSides(all, b.rates, b.accounts...), map[string]string{}
+	for i := range all {
+		if !all[i].IsTransfer() {
 			continue
 		}
-		if other, ok := sides.Of(b.all[i].ID); ok {
-			out[b.all[i].ID] = other.ID
+		if other, ok := sides.Of(all[i].ID); ok {
+			out[all[i].ID] = other.ID
 		}
 	}
-	return out
+	return out, nil
 }
 
 // summer mirrors kernel.Summer using the rates already loaded on books, avoiding repeated
@@ -177,11 +229,18 @@ func (s *summer) total() kernel.Total {
 }
 
 func (b *books) txnByID(id string) (domain.Transaction, bool) {
-	i, ok := slices.BinarySearchFunc(b.all, id, func(t domain.Transaction, id string) int { return strings.Compare(t.ID, id) })
-	if !ok {
+	if b.allLoaded {
+		i, ok := slices.BinarySearchFunc(b.all, id, func(t domain.Transaction, id string) int { return strings.Compare(t.ID, id) })
+		if !ok {
+			return domain.Transaction{}, false
+		}
+		return b.all[i], true
+	}
+	t, ok, err := kernel.Get(b.r, kernel.Transactions, id)
+	if err != nil {
 		return domain.Transaction{}, false
 	}
-	return b.all[i], true
+	return t, ok
 }
 
 func index[T any](values []T, id func(T) string) map[string]T {
@@ -262,7 +321,11 @@ func (b *books) count(t domain.Transaction) (counted.Entry, error) {
 	if entry, ok := b.entries[t.ID]; ok {
 		return entry, nil
 	}
-	entry, err := b.counter.Count(t)
+	counter, err := b.counterOf()
+	if err != nil {
+		return counted.Entry{}, err
+	}
+	entry, err := counter.Count(t)
 	if err != nil {
 		return counted.Entry{}, err
 	}

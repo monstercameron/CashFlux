@@ -101,11 +101,15 @@ func BenchmarkSimilar(b *testing.B) {
 				if err != nil {
 					return struct{}{}, err
 				}
-				last := len(books.all) - 1
+				all, err := books.txns()
+				if err != nil {
+					return struct{}{}, err
+				}
+				last := len(all) - 1
 				b.ReportAllocs()
 				for i := 0; b.Loop(); i++ {
 					books.stamps = nil
-					if _, err := find(books, books.all[last-i%200]); err != nil {
+					if _, err := find(books, all[last-i%200]); err != nil {
 						return struct{}{}, err
 					}
 				}

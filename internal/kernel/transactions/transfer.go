@@ -51,22 +51,25 @@ func (b *books) likely(t domain.Transaction) ([]Likely, error) {
 		named, same bool
 	}
 	var all []found
-	for _, other := range b.all {
+	if err := b.eachTxn(func(other domain.Transaction) error {
 		if other.AccountID == t.AccountID || !b.canPair(other) || b.arrives(other) == b.arrives(t) {
-			continue
+			return nil
 		}
 		if other.IsTransfer() && other.TransferAccountID != t.AccountID {
-			continue // it is the side of a transfer to somewhere else
+			return nil // it is the side of a transfer to somewhere else
 		}
 		apart := daysBetween(t.Date, other.Date)
 		same, near, err := b.near(t.Amount, other.Amount)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if apart > int(transferpair.Window/(24*time.Hour)) || !near {
-			continue
+			return nil
 		}
 		all = append(all, found{other, apart, b.mentions(t, other) || b.mentions(other, t) || t.TransferAccountID == other.AccountID, same})
+		return nil
+	}); err != nil {
+		return nil, err
 	}
 	slices.SortStableFunc(all, func(x, y found) int {
 		if x.named != y.named {

@@ -30,8 +30,12 @@ func (s service) Form(ctx context.Context, transactionID string, seed Seed) (For
 
 // blank is a form with what it offers and nothing filled in.
 func (b *books) blank() (Form, error) {
+	tags, err := b.tags()
+	if err != nil {
+		return Form{}, err
+	}
 	out := Form{Payees: b.payees(), Spending: b.tree(domain.KindExpense), Income: b.tree(domain.KindIncome),
-		Members: b.memberChoices(), Tags: b.tags(), Accounts: b.accountChoices(func(domain.Account) bool { return true })}
+		Members: b.memberChoices(), Tags: tags, Accounts: b.accountChoices(func(domain.Account) bool { return true })}
 	templates, err := readTemplates(b.r)
 	if err != nil {
 		return Form{}, err
@@ -168,7 +172,11 @@ func (b *books) usualAccount(memberID string) (string, error) {
 			return id, nil
 		}
 	}
-	if id := accountselect.DefaultIDAt(b.accounts, b.all, "", b.today); id != "" {
+	all, err := b.txns()
+	if err != nil {
+		return "", err
+	}
+	if id := accountselect.DefaultIDAt(b.accounts, all, "", b.today); id != "" {
 		return id, nil
 	}
 	for _, a := range b.accounts {
@@ -191,7 +199,11 @@ func (b *books) accountChoices(fits func(domain.Account) bool) []AccountChoice {
 
 // newest returns all transactions, the newest first.
 func (b *books) newest() []domain.Transaction {
-	rows := slices.Clone(b.all)
+	all, err := b.txns()
+	if err != nil {
+		return nil
+	}
+	rows := slices.Clone(all)
 	slices.SortStableFunc(rows, newestFirst)
 	return rows
 }
@@ -226,21 +238,24 @@ func (b *books) payeeAsIn(t domain.Transaction) Payee {
 }
 
 // tags returns the tags the household uses, each once, in the way it was written first.
-func (b *books) tags() []string {
+func (b *books) tags() ([]string, error) {
 	written := map[string]string{}
-	for i := range b.all {
-		for _, tag := range b.all[i].Tags {
+	if err := b.eachTxn(func(t domain.Transaction) error {
+		for _, tag := range t.Tags {
 			tag = strings.TrimSpace(tag)
 			if key := strings.ToLower(tag); key != "" && written[key] == "" {
 				written[key] = tag
 			}
 		}
+		return nil
+	}); err != nil {
+		return nil, err
 	}
 	var out []string
 	for _, key := range slices.Sorted(maps.Keys(written)) {
 		out = append(out, written[key])
 	}
-	return out
+	return out, nil
 }
 
 // sized is an amount above zero, or nil.

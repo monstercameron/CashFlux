@@ -50,7 +50,11 @@ func (b *books) suggest(t domain.Transaction) (*Suggestion, error) {
 		return b.suggestion(rule.SetCategoryID, WhyRule, 0, ruleText(*rule), true), nil
 	}
 	if b.habits == nil {
-		b.habits = kernelread.NewHabits(b.all, b.categories, b.shop)
+		all, err := b.txns()
+		if err != nil {
+			return nil, err
+		}
+		b.habits = kernelread.NewHabits(all, b.categories, b.shop)
 	}
 	if habit, ok := b.habits.Of(t); ok {
 		return b.suggestion(habit.CategoryID, WhyBefore, habit.Count, "", habit.Sure), nil

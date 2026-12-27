@@ -91,7 +91,11 @@ func (b *books) linkRefund(tx *kernel.Tx, t domain.Transaction, otherID string) 
 		}
 	}
 	link := domain.RefundLink(purchase.ID, refund.ID, tx.Now())
-	_, left := txnlinks.RemainingRefundable(purchase, b.all, b.links)
+	all, err := b.txns()
+	if err != nil {
+		return err
+	}
+	_, left := txnlinks.RemainingRefundable(purchase, all, b.links)
 	switch {
 	case left == 0:
 		return problem("refund", ProblemLinkTaken)

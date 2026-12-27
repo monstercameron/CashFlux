@@ -14,7 +14,11 @@ import (
 func (b *books) unlinked() transferpair.Unlinked {
 	if b.pairs == nil {
 		compare := func() (transferpair.Unlinked, error) {
-			return transferpair.FindUnlinked(b.all, transferpair.NewSides(b.all, b.rates, b.accounts...), b.accounts), nil
+			all, err := b.txns()
+			if err != nil {
+				return transferpair.Unlinked{}, err
+			}
+			return transferpair.FindUnlinked(all, transferpair.NewSides(all, b.rates, b.accounts...), b.accounts), nil
 		}
 		found, err := kernel.Cached(b.r, "transactions.pairs", "", pairsDeps, cloneUnlinked, compare)
 		if err != nil {

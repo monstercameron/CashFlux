@@ -157,42 +157,55 @@ func set(ids []string) map[string]bool {
 // is there once, as the side the money left.
 func (f *filter) find(within func(time.Time) bool) ([]hit, error) {
 	var out []hit
-	found := make(map[string]bool)
-	for i := range f.b.all { // copied only when it is near the days: there are thousands
-		if !within(f.b.all[i].Date) || !f.fits(f.b.all[i]) {
-			continue
+	var transferArrives map[string]bool
+	if err := f.b.eachTxn(func(t domain.Transaction) error {
+		if !within(t.Date) || !f.fits(t) {
+			return nil
 		}
-		t := f.b.all[i]
 		entry, err := f.b.count(t)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		h := hit{Transaction: t, entry: entry}
 		if f.byLine() {
 			part, ok, err := entry.Of(func(l counted.Line) bool { return f.line(t, l) })
 			if err != nil {
-				return nil, err
+				return err
 			}
 			if !ok {
-				continue
+				return nil
 			}
 			h.entry, h.part = part, len(part.Lines) < len(entry.Lines)
 		}
 		if ok, err := f.amount(h); err != nil {
-			return nil, err
+			return err
 		} else if !ok {
-			continue
+			return nil
 		}
-		found[t.ID] = true
+		if t.IsTransfer() {
+			if transferArrives == nil {
+				transferArrives = make(map[string]bool)
+			}
+			transferArrives[t.ID] = f.b.arrives(t)
+		}
 		out = append(out, h)
+		return nil
+	}); err != nil {
+		return nil, err
 	}
-	out = slices.DeleteFunc(out, func(h hit) bool {
-		if !h.IsTransfer() {
-			return false
-		}
-		other, ok := f.b.otherSide(h.ID)
-		return ok && found[other.ID] && f.b.arrives(h.Transaction) && !f.b.arrives(other)
-	})
+	if len(transferArrives) > 0 {
+		out = slices.DeleteFunc(out, func(h hit) bool {
+			if !h.IsTransfer() || !transferArrives[h.ID] {
+				return false
+			}
+			otherID, ok := f.b.otherSideID(h.ID)
+			if !ok {
+				return false
+			}
+			otherArrives, inFound := transferArrives[otherID]
+			return inFound && !otherArrives
+		})
+	}
 	return sortHitsNewestFirst(out), nil
 }
 
@@ -314,7 +327,7 @@ func (b *books) unpaired(t domain.Transaction) bool {
 	if !t.IsTransfer() {
 		return false
 	}
-	if _, ok := b.otherSide(t.ID); ok {
+	if _, ok := b.otherSideID(t.ID); ok {
 		return false
 	}
 	return b.unlinked().Orphans[t.ID]
@@ -428,7 +441,11 @@ func (b *books) budgetScope(id string, within days) (*budgetScope, error) {
 		return scope, nil
 	}
 	scope.covers = categorytree.DescendantsOfAll(b.categories, budget.TrackedCategoryIDs())
-	scope.ledger = budgeting.NewNettedLedger(b.all, b.links)
+	all, err := b.txns()
+	if err != nil {
+		return nil, err
+	}
+	scope.ledger = budgeting.NewNettedLedger(all, b.links)
 	start, end := within.from, within.to
 	if end.IsZero() {
 		end = time.Date(9999, time.December, 31, 0, 0, 0, 0, time.UTC)

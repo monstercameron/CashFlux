@@ -50,7 +50,11 @@ func (b *books) row(h hit, f *filter) (Row, error) {
 	if out.Loose, out.Excess, err = unevenBy(h.Transaction); err != nil {
 		return Row{}, err
 	}
-	if back, ok := b.counter.Back(h.ID); ok {
+	counter, err := b.counterOf()
+	if err != nil {
+		return Row{}, err
+	}
+	if back, ok := counter.Back(h.ID); ok {
 		out.Back = &back
 	}
 	tier, err := b.tier(h.Transaction)
@@ -143,8 +147,12 @@ func (b *books) mark(out *Row, h hit, f *filter) error {
 func (b *books) twice() (int, error) {
 	if b.double == nil {
 		got, err := kernel.Cached(b.r, "transactions.twice", "", twiceDeps, cloneTwice, func() (twiceCached, error) {
+			all, err := b.txns()
+			if err != nil {
+				return twiceCached{}, err
+			}
 			copies, err := kernelread.CopiesWith(b.r, dedupe.Books{
-				Transactions: b.all, Accounts: b.accounts, Links: b.links,
+				Transactions: all, Accounts: b.accounts, Links: b.links,
 				Rates: b.rates, Name: b.names.Resolve,
 			})
 			if err != nil {
@@ -187,11 +195,14 @@ func (b *books) spentAt(shop, currency, except string) []int64 {
 		paid, err := kernel.Cached(b.r, "transactions.paid", b.today.Format(time.DateOnly), paidDeps, clonePaid, func() (map[habit][]paidItem, error) {
 			out := make(map[habit][]paidItem)
 			since := b.today.AddDate(-1, 0, 0)
-			for _, t := range b.all {
+			if err := b.eachTxn(func(t domain.Transaction) error {
 				if flowOf(t) == Out && t.Date.After(since) && !b.later(t) {
 					key := habit{b.shop(t), t.Amount.Currency}
 					out[key] = append(out[key], paidItem{id: t.ID, abs: t.Amount.Abs().Amount})
 				}
+				return nil
+			}); err != nil {
+				return nil, err
 			}
 			for _, rows := range out {
 				slices.SortStableFunc(rows, func(x, y paidItem) int {

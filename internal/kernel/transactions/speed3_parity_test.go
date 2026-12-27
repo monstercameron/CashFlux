@@ -4,6 +4,7 @@ package transactions
 
 import (
 	"cmp"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -61,6 +62,9 @@ func reading(t *testing.T, f *kerneltest.Fixture, check func(b *books)) {
 	t.Helper()
 	_, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (bool, error) {
 		b, err := readBooks(r, f.Kernel.Now())
+		if err == nil {
+			_, err = b.txns()
+		}
 		if err == nil {
 			check(b)
 		}
@@ -219,3 +223,95 @@ func TestDaysAsTheCalendarSays(t *testing.T) {
 		t.Error("a transaction without a day is in no days but all of them")
 	}
 }
+
+// TestLazyTxnsParity checks that reading without preloading b.all gives the exact same Page,
+// Calendar and Details as with b.all preloaded, on varied records (transfers, splits, refunds,
+// several currencies, missing rates, archived accounts).
+func TestLazyTxnsParity(t *testing.T) {
+	f := decade(t, 1500)
+	month := Time{Kind: Month, From: time.Date(2026, time.March, 1, 0, 0, 0, 0, time.UTC)}
+	views := []View{
+		{Time: month, Limit: 25},
+		{Time: month, By: ByCategory},
+		{Time: Time{Kind: AllDays}, AccountIDs: []string{"old"}, Limit: 25},
+		{Time: Time{Kind: AllDays}, CategoryIDs: []string{"groceries"}, Limit: 25},
+	}
+	_, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (struct{}, error) {
+		for _, v := range views {
+			lazy, err := readBooks(r, f.Kernel.Now())
+			if err != nil {
+				return struct{}{}, err
+			}
+			gotPage, err := lazy.page(v, true)
+			if err != nil {
+				return struct{}{}, err
+			}
+			eager, err := readBooks(r, f.Kernel.Now())
+			if err != nil {
+				return struct{}{}, err
+			}
+			if _, err := eager.txns(); err != nil {
+				return struct{}{}, err
+			}
+			wantPage, err := eager.page(v, true)
+			if err != nil {
+				return struct{}{}, err
+			}
+			if !pageEqual(gotPage, wantPage) {
+				t.Fatalf("view %+v page mismatch", v)
+			}
+		}
+		lazy, err := readBooks(r, f.Kernel.Now())
+		if err != nil {
+			return struct{}{}, err
+		}
+		gotCal, err := lazy.calendar(View{Time: month})
+		if err != nil {
+			return struct{}{}, err
+		}
+		if lazy.allLoaded {
+			t.Errorf("calendar loaded full transaction slice")
+		}
+		eager, err := readBooks(r, f.Kernel.Now())
+		if err != nil {
+			return struct{}{}, err
+		}
+		all, err := eager.txns()
+		if err != nil {
+			return struct{}{}, err
+		}
+		wantCal, err := eager.calendar(View{Time: month})
+		if err != nil {
+			return struct{}{}, err
+		}
+		if !calendarEqual(gotCal, wantCal) {
+			t.Fatalf("calendar mismatch")
+		}
+		for _, idx := range []int{0, 1, 2, len(all) / 2, len(all) - 1} {
+			id := all[idx].ID
+			lazyD, err := readBooks(r, f.Kernel.Now())
+			if err != nil {
+				return struct{}{}, err
+			}
+			gotD, err := lazyD.details(id, true)
+			if err != nil {
+				return struct{}{}, err
+			}
+			wantD, err := eager.details(id, true)
+			if err != nil {
+				return struct{}{}, err
+			}
+			if !detailsEqual(gotD, wantD) {
+				t.Fatalf("details(%s) mismatch", id)
+			}
+		}
+		return struct{}{}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func pageEqual(a, b Page) bool         { return reflect.DeepEqual(a, b) }
+func calendarEqual(a, b Calendar) bool { return reflect.DeepEqual(a, b) }
+func detailsEqual(a, b Details) bool   { return reflect.DeepEqual(a, b) }

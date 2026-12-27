@@ -21,6 +21,16 @@ import (
 
 // one returns a transaction of the household.
 func (b *books) one(id string) (domain.Transaction, error) {
+	if !b.allLoaded {
+		t, ok, err := kernel.Get(b.r, kernel.Transactions, id)
+		if err != nil {
+			return t, err
+		}
+		if !ok {
+			return t, fmt.Errorf("%w (transaction %q)", kernel.ErrNotFound, id)
+		}
+		return t, nil
+	}
 	t, ok := b.txnByID(id)
 	if !ok {
 		return t, fmt.Errorf("%w (transaction %q)", kernel.ErrNotFound, id)
@@ -106,12 +116,14 @@ func (b *books) origin(out *Details, t domain.Transaction) error {
 			out.ImportForm, out.ReadBy = formOf(document.Filename), document.ReadBy
 		}
 	}
-	filer, err := b.rulesOf()
-	if err != nil {
-		return err
-	}
-	if rule := filer.Decide(t).By(rules.SetsCategory); rule != nil && t.CategoryID != "" && rule.SetCategoryID == t.CategoryID {
-		out.RuleID = rule.ID
+	if t.CategoryID != "" {
+		filer, err := b.rulesOf()
+		if err != nil {
+			return err
+		}
+		if rule := filer.Decide(t).By(rules.SetsCategory); rule != nil && rule.SetCategoryID == t.CategoryID {
+			out.RuleID = rule.ID
+		}
 	}
 	return nil
 }
@@ -146,11 +158,14 @@ func (b *books) matchedOn(t domain.Transaction) time.Time {
 
 // ownFields returns the household's own fields for transactions.
 func ownFields(r kernel.Reader) ([]customfields.Def, error) {
-	defs, err := kernel.List(r, kernel.CustomFields)
-	if err != nil {
-		return nil, err
-	}
-	return slices.DeleteFunc(slices.Clone(defs), func(d customfields.Def) bool { return d.EntityType != "transaction" }), nil
+	var out []customfields.Def
+	err := kernel.Each(r, kernel.CustomFields, func(d customfields.Def) error {
+		if d.EntityType == "transaction" {
+			out = append(out, d)
+		}
+		return nil
+	})
+	return out, err
 }
 
 // belongs returns what a transaction is linked to.
@@ -169,13 +184,14 @@ func (b *books) belongs(t domain.Transaction) ([]Belongs, error) {
 		}
 	}
 	debtID := t.BillAccountID
-	payments, err := kernel.List(b.r, kernel.DebtPayments)
-	if err != nil {
-		return nil, err
-	}
-	for _, p := range payments {
-		if debtID == "" && slices.Contains(p.TransactionIDs, t.ID) {
-			debtID = p.DebtAccountID
+	if debtID == "" {
+		if err := kernel.Each(b.r, kernel.DebtPayments, func(p domain.DebtPaymentLink) error {
+			if debtID == "" && slices.Contains(p.TransactionIDs, t.ID) {
+				debtID = p.DebtAccountID
+			}
+			return nil
+		}); err != nil {
+			return nil, err
 		}
 	}
 	if debt, ok := b.account[debtID]; ok {
@@ -186,14 +202,13 @@ func (b *books) belongs(t domain.Transaction) ([]Belongs, error) {
 	} else if ok {
 		out = append(out, Belongs{Kind: LinkHolding, RecordID: holding.ID, Name: holding.Name})
 	}
-	goals, err := kernel.List(b.r, kernel.Goals)
-	if err != nil {
-		return nil, err
-	}
-	for _, goal := range goals {
+	if err := kernel.Each(b.r, kernel.Goals, func(goal domain.Goal) error {
 		if goal.ID == t.GoalID || slices.ContainsFunc(goal.Contributions, func(c domain.GoalContribution) bool { return c.TxnID == t.ID }) {
 			out = append(out, Belongs{Kind: LinkGoal, RecordID: goal.ID, Name: goal.Name})
 		}
+		return nil
+	}); err != nil {
+		return nil, err
 	}
 	slices.SortStableFunc(out, func(x, y Belongs) int { return slices.Index(linkOrder, x.Kind) - slices.Index(linkOrder, y.Kind) })
 	return out, nil

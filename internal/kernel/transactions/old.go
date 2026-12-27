@@ -22,8 +22,12 @@ func (s service) FileOld(ctx context.Context) (OldFiled, error) {
 			return err
 		}
 		b, err := readBooks(tx, tx.Now())
+		if err != nil {
+			return err
+		}
+		all, err := b.txns()
 		// A household without payments is not done yet: they can still come from another device.
-		if err != nil || len(b.all) == 0 {
+		if err != nil || len(all) == 0 {
 			return err
 		}
 		if out.Filed, out.Left, err = b.fileOld(tx); err != nil {
@@ -42,7 +46,11 @@ func (s service) FileOld(ctx context.Context) (OldFiled, error) {
 
 // fileOld decides about every payment by what was there before, so that the order does not matter.
 func (b *books) fileOld(tx *kernel.Tx) (filed, left int, err error) {
-	for _, t := range b.all {
+	all, err := b.txns()
+	if err != nil {
+		return 0, 0, err
+	}
+	for _, t := range all {
 		tier, err := b.tier(t)
 		if err != nil {
 			return 0, 0, err

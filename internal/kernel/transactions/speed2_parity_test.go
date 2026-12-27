@@ -46,7 +46,7 @@ func TestSpeed2SumMatchesLookback(t *testing.T) {
 	fx.Store.Write(t, "settings", "app", settings.Settings{BaseCurrency: "USD", FXRates: rates.Rates})
 	counter := counted.New(all, links, rates)
 	_, err := kernel.Query(t.Context(), fx.Kernel, func(r kernel.Reader) (struct{}, error) {
-		b := &books{r: r, today: today, rates: rates, all: all, links: links, counter: counter, entries: map[string]counted.Entry{}}
+		b := &books{r: r, today: today, rates: rates, all: all, allLoaded: true, links: links, counter: counter, hasCounter: true, entries: map[string]counted.Entry{}}
 		for _, catFilter := range []bool{false, true} {
 			f := &filter{b: b}
 			if catFilter {

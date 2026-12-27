@@ -154,8 +154,9 @@ func (o offer) refunds() []LinkChoice {
 // refundIndex precomputes how much of each original purchase has already been refunded and which
 // transaction IDs are already linked as refunds, in a single O(N + L) pass.
 func (b *books) refundIndex() (refundedByOrig map[string]int64, refundIDs map[string]bool) {
-	byID := make(map[string]domain.Transaction, len(b.all))
-	for _, t := range b.all {
+	all, _ := b.txns()
+	byID := make(map[string]domain.Transaction, len(all))
+	for _, t := range all {
 		byID[t.ID] = t
 	}
 	refundedByOrig = make(map[string]int64)
@@ -211,10 +212,13 @@ func (o offer) debts() ([]LinkChoice, error) {
 			before[rule.DebtAccountID] = true
 		}
 	}
-	for _, past := range o.b.all {
+	if err := o.b.eachTxn(func(past domain.Transaction) error {
 		if past.BillAccountID != "" && shop != "" && o.b.shop(past) == shop {
 			before[past.BillAccountID] = true
 		}
+		return nil
+	}); err != nil {
+		return nil, err
 	}
 	var out []LinkChoice
 	for _, a := range o.b.accounts {

@@ -49,7 +49,7 @@ func (b *books) page(view View, canEdit bool) (Page, error) {
 		return Page{}, err
 	}
 	out := Page{Today: b.today, From: f.days.from, To: f.days.to, Currency: b.rates.Base, CanEdit: canEdit,
-		Members: len(b.members) > 1, Empty: len(b.all) == 0, Count: len(hits)}
+		Members: len(b.members) > 1, Empty: b.empty, Count: len(hits)}
 	if out.Answer, err = f.answer(hits); err != nil {
 		return Page{}, err
 	}
@@ -360,16 +360,18 @@ func (b *books) whyWaiting(review *filter) (Concern, error) {
 		return Concern{}, err
 	}
 	count := map[TierKind]int{}
-	for i := range b.all {
-		if b.settled(&b.all[i]) || !review.fits(b.all[i]) || !review.anyLine(b.all[i]) {
-			continue
+	if err := b.eachTxn(func(t domain.Transaction) error {
+		if b.settled(&t) || !review.fits(t) || !review.anyLine(t) {
+			return nil
 		}
-		t := b.all[i]
 		tier, err := b.tier(t)
 		if err != nil {
-			return Concern{}, err
+			return err
 		}
 		count[tier]++
+		return nil
+	}); err != nil {
+		return Concern{}, err
 	}
 	out := Concern{Kind: ConcernWaiting}
 	for _, tier := range tiers {
@@ -487,8 +489,7 @@ func (b *books) choicesUncached() (Choices, error) {
 	var out Choices
 	used, banks, kinds := map[string]bool{}, map[string]bool{}, map[domain.AccountType]bool{}
 	categories, sources := map[string]bool{}, map[domain.TxnSource]bool{}
-	for i := range b.all {
-		t := &b.all[i]
+	if err := b.eachTxn(func(t domain.Transaction) error {
 		used[t.AccountID] = true
 		for _, line := range t.Splits {
 			categories[line.CategoryID] = true
@@ -499,7 +500,10 @@ func (b *books) choicesUncached() (Choices, error) {
 		if t.Source != "" {
 			sources[t.Source] = true
 		}
-		out.Uneven = out.Uneven || len(t.Splits) > 0 && uneven(*t)
+		out.Uneven = out.Uneven || len(t.Splits) > 0 && uneven(t)
+		return nil
+	}); err != nil {
+		return Choices{}, err
 	}
 	for _, a := range b.accounts {
 		if used[a.ID] {
@@ -513,7 +517,11 @@ func (b *books) choicesUncached() (Choices, error) {
 		}
 	}
 	out.Categories = slices.DeleteFunc(b.tree(), func(c Choice) bool { return !categories[c.ID] })
-	out.Members, out.Tags = b.memberChoices(), b.tags()
+	tags, err := b.tags()
+	if err != nil {
+		return Choices{}, err
+	}
+	out.Members, out.Tags = b.memberChoices(), tags
 	out.Kinds, out.Sources = slices.Sorted(maps.Keys(kinds)), slices.Sorted(maps.Keys(sources))
 	institutions, err := kernel.List(b.r, kernel.Institutions)
 	if err != nil {

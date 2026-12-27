@@ -225,7 +225,12 @@ func (f *filter) oneAccount(out *Answer, hits []hit, failed *error) bool {
 		}
 	}
 	out.In, out.Out = kernel.Total{Amount: in}, kernel.Total{Amount: gone}
-	stored, err := ledger.BalanceThrough(account, f.b.all, f.b.today)
+	all, err := f.b.txns()
+	if err != nil {
+		*failed = err
+		return true
+	}
+	stored, err := ledger.BalanceThrough(account, all, f.b.today)
 	if err != nil {
 		*failed = err
 		return true
@@ -323,7 +328,11 @@ func (b *books) balances(account domain.Account) (map[string]money.Money, error)
 	if err != nil {
 		return nil, err
 	}
-	rows := slices.DeleteFunc(slices.Clone(b.all), func(t domain.Transaction) bool { return t.AccountID != account.ID })
+	all, err := b.txns()
+	if err != nil {
+		return nil, err
+	}
+	rows := slices.DeleteFunc(slices.Clone(all), func(t domain.Transaction) bool { return t.AccountID != account.ID })
 	slices.SortStableFunc(rows, func(x, y domain.Transaction) int { return newestFirst(y, x) })
 	out := make(map[string]money.Money, len(rows))
 	for _, t := range rows {

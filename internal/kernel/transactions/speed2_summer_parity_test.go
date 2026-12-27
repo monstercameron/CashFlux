@@ -59,6 +59,9 @@ func TestLocalSummerAndDivideParity(t *testing.T) {
 		if err != nil {
 			return struct{}{}, err
 		}
+		if _, err := b.txns(); err != nil {
+			return struct{}{}, err
+		}
 		var hits []hit
 		for _, txn := range b.all {
 			entry, err := b.count(txn)

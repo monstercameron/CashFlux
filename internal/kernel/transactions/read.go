@@ -92,19 +92,24 @@ func (b *books) understand(line string, asTyped bool, memberID string) (Draft, e
 // direction, or empty when there is no history or conflicting categories.
 func (b *books) unambiguousCategory(name string, comesIn bool) string {
 	want, found := strings.ToLower(b.names.Resolve(name)), ""
-	for _, t := range b.all {
-		if b.shop(t) != want || t.IsTransfer() || t.IsBalanceCheckpoint() || t.HasSplits() || t.Amount.IsPositive() != comesIn {
-			continue
+	conflict := false
+	_ = b.eachTxn(func(t domain.Transaction) error {
+		if conflict || b.shop(t) != want || t.IsTransfer() || t.IsBalanceCheckpoint() || t.HasSplits() || t.Amount.IsPositive() != comesIn {
+			return nil
 		}
 		cat := b.categoryInUse(t.CategoryID)
 		if cat == "" {
-			continue
+			return nil
 		}
 		if found == "" {
 			found = cat
 		} else if found != cat {
-			return ""
+			conflict = true
 		}
+		return nil
+	})
+	if conflict {
+		return ""
 	}
 	return found
 }
@@ -113,11 +118,12 @@ func (b *books) unambiguousCategory(name string, comesIn bool) string {
 func (b *books) known(name string) (Payee, bool) {
 	want := strings.ToLower(b.names.Resolve(name))
 	var last domain.Transaction
-	for _, t := range b.all {
+	_ = b.eachTxn(func(t domain.Transaction) error {
 		if b.shop(t) == want && !t.IsTransfer() && !t.IsBalanceCheckpoint() && (last.ID == "" || newestFirst(t, last) < 0) {
 			last = t
 		}
-	}
+		return nil
+	})
 	return b.payeeAsIn(last), last.ID != ""
 }
 
