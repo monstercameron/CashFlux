@@ -80,6 +80,9 @@ func (b *books) tierWithSuggestion(t domain.Transaction) (TierKind, *Suggestion,
 	}
 	waits := kernelread.Waiting{Exists: exists, Asides: b.asides, Now: b.now}
 	if t.IsTransfer() {
+		if _, paired := b.otherSideID(t.ID); paired {
+			return "", nil, nil
+		}
 		waits.Orphans = b.unlinked().Orphans
 		if !waits.Has(t) {
 			return "", nil, nil

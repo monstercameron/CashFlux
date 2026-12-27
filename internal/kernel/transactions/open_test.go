@@ -12,10 +12,12 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/settings"
+	"github.com/monstercameron/CashFlux/internal/transferpair"
 )
 
 type tableCountingStore struct {
@@ -201,6 +203,54 @@ func TestPageWithStripSkipsChoicesTablesOnColdOpen(t *testing.T) {
 		t.Fatalf("cold unfiltered open read filter-only tables: institutions=%d budgets=%d events=%d",
 			counting.institutions.Load(), counting.budgets.Load(), counting.events.Load())
 	}
+}
+
+func TestUnlinkedStreamMatchesFullFindUnlinked(t *testing.T) {
+	// Case 1: mixed household with transfers, multi-account matches, and orphan transfer.
+	f := seedMixedHousehold(t)
+	f.Broken("intentionally seeds an orphan transfer to test unlinked matching", integrity.CheckTransferOrphan)
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{ID: "orp1", AccountID: "chk", TransferAccountID: "sav", Date: time.Date(2026, time.March, 11, 0, 0, 0, 0, time.UTC), Amount: money.New(-7_777, "USD"), Payee: "Orphan"},
+		domain.Transaction{ID: "uf-out", AccountID: "chk", Date: time.Date(2026, time.March, 12, 0, 0, 0, 0, time.UTC), Amount: money.New(-11_111, "USD"), Payee: "Bank move"},
+		domain.Transaction{ID: "uf-in", AccountID: "sav", Date: time.Date(2026, time.March, 12, 0, 0, 0, 0, time.UTC), Amount: money.New(11_111, "USD"), Payee: "Bank move"},
+	)
+	check := func(t *testing.T, f *kerneltest.Fixture) {
+		t.Helper()
+		_, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (int, error) {
+			b, err := readBooks(r, f.Kernel.Now())
+			if err != nil {
+				return 0, err
+			}
+			got := b.unlinked()
+			all, err := kernel.List(r, kernel.Transactions)
+			if err != nil {
+				return 0, err
+			}
+			sides := transferpair.NewSides(all, b.rates, b.accounts...)
+			want := transferpair.FindUnlinked(all, sides, b.accounts)
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("unlinked mismatch:\n got=%+v\nwant=%+v", got, want)
+			}
+			return 0, nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	check(t, f)
+
+	// Case 2: household with an orphan transfer and no multi-account duplicate amounts.
+	f2 := kerneltest.New(t, func(c *kernel.Config) { c.VerifyReads = false })
+	f2.Broken("intentionally seeds an orphan transfer to test unlinked matching", integrity.CheckTransferOrphan)
+	kerneltest.Seed(t, f2, kernel.Accounts,
+		domain.Account{ID: "a1", Name: "A1", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD"},
+		domain.Account{ID: "a2", Name: "A2", Class: domain.ClassAsset, Type: domain.TypeSavings, Currency: "USD"},
+	)
+	kerneltest.Seed(t, f2, kernel.Transactions,
+		domain.Transaction{ID: "orp-only", AccountID: "a1", TransferAccountID: "a2", Date: time.Date(2026, time.March, 2, 0, 0, 0, 0, time.UTC), Amount: money.New(-5_000, "USD")},
+		domain.Transaction{ID: "normal", AccountID: "a1", CategoryID: "food", Date: time.Date(2026, time.March, 3, 0, 0, 0, 0, time.UTC), Amount: money.New(-1_200, "USD")},
+	)
+	check(t, f2)
 }
 
 func BenchmarkOpenCombinedCold(b *testing.B) {
