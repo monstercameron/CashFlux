@@ -161,9 +161,16 @@ func changes(r kernel.Reader, view ChangesView, since, today time.Time) (OldChan
 	if err != nil {
 		return OldChanges{}, err
 	}
-	byID := make(map[string]domain.Transaction, len(transactions))
-	for _, txn := range transactions {
-		byID[txn.ID] = txn
+	byID := map[string]*domain.Transaction{} // those behind the changes
+	for _, item := range report.Items {
+		for _, id := range item.TxnIDs {
+			byID[id] = nil
+		}
+	}
+	for i := range transactions {
+		if _, asked := byID[transactions[i].ID]; asked {
+			byID[transactions[i].ID] = &transactions[i]
+		}
 	}
 	out := OldChanges{Since: since, Missing: missing}
 	for _, item := range report.Items {
@@ -192,12 +199,19 @@ func (f *facts) comparable() ([]domain.Account, []domain.Transaction, []string) 
 	for _, code := range missing {
 		without[code] = true
 	}
+	rated := map[string]bool{}
 	transactions := make([]domain.Transaction, 0, len(f.all))
-	for _, txn := range f.all {
-		if f.rates.Has(txn.Amount.Currency) {
-			transactions = append(transactions, txn)
+	for i := range f.all {
+		code := f.all[i].Amount.Currency
+		has, asked := rated[code]
+		if !asked {
+			has = f.rates.Has(code)
+			rated[code] = has
+		}
+		if has {
+			transactions = append(transactions, f.all[i])
 		} else {
-			without[txn.Amount.Currency] = true
+			without[code] = true
 		}
 	}
 	return accounts, transactions, slices.Sorted(maps.Keys(without))

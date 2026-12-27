@@ -3,6 +3,7 @@
 package dashboard
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"math/rand/v2"
@@ -195,6 +196,47 @@ func TestBalancesAreThoseOfTheAccountsLookedAt(t *testing.T) {
 			return nil
 		})
 	}
+}
+
+// What changed since the last visit leaves out what has no rate, and names the records behind a change.
+func TestChangesNameWhatIsBehindThem(t *testing.T) {
+	k := varied(t, 11, 400, 60)
+	ask(t, k, func(r kernel.Reader) error {
+		f, err := read(r, k.Now(), day(k.Now()), "")
+		if err != nil {
+			return err
+		}
+		_, got, missing := f.comparable()
+		want := slices.DeleteFunc(slices.Clone(f.all), func(txn domain.Transaction) bool { return !f.rates.Has(txn.Amount.Currency) })
+		if len(want) == len(f.all) || !reflect.DeepEqual(got, want) || !slices.Equal(missing, []string{"GBP"}) {
+			t.Errorf("%d transactions can be compared and %v cannot, want %d of %d", len(got), missing, len(want), len(f.all))
+		}
+		out, err := changes(r, ChangesView{}, k.Now().AddDate(0, 0, -30), day(k.Now()))
+		if err != nil {
+			return err
+		}
+		behind := 0
+		for _, change := range out.Items {
+			if len(change.Evidence) != len(change.Item.TxnIDs) {
+				t.Fatalf("%d records are named for %v", len(change.Evidence), change.Item.TxnIDs)
+			}
+			for i, id := range change.Item.TxnIDs {
+				behind++
+				txn := f.all[slices.IndexFunc(f.all, func(txn domain.Transaction) bool { return txn.ID == id })]
+				amount, err := f.rates.Convert(txn.Amount, f.rates.Base)
+				if err != nil {
+					return err
+				}
+				if want := (Evidence{Day: txn.Date, Label: cmp.Or(txn.Payee, txn.Desc), Amount: amount}); change.Evidence[i] != want {
+					t.Errorf("%s is named as %+v, want %+v", id, change.Evidence[i], want)
+				}
+			}
+		}
+		if behind == 0 {
+			t.Error("nothing changed, so nothing was compared")
+		}
+		return nil
+	})
 }
 
 func eachWithoutRate(f *facts) []string {
