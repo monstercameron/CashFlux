@@ -35,6 +35,11 @@ func (h *household) day(t domain.Transaction) time.Time {
 }
 
 func load(r kernel.Reader, now, today time.Time) (*household, error) {
+	return loadFrom(r, now, today, time.Time{})
+}
+
+// loadFrom leaves out the transactions before a day, for who does not ask about them.
+func loadFrom(r kernel.Reader, now, today, from time.Time) (*household, error) {
 	in, err := kernelread.Rules(r)
 	if err != nil {
 		return nil, err
@@ -71,7 +76,7 @@ func load(r kernel.Reader, now, today time.Time) (*household, error) {
 			continue
 		}
 		day := h.day(*t)
-		if !day.After(today) {
+		if !day.After(today) && !day.Before(from) {
 			pending = append(pending, indexed{idx: i, day: day})
 		}
 	}
@@ -101,11 +106,12 @@ func yearAgo(today time.Time) time.Time {
 func (h *household) lately() []domain.Transaction { return h.from(h.since) }
 
 func (h *household) from(day time.Time) []domain.Transaction {
-	end := slices.IndexFunc(h.transactions, func(t domain.Transaction) bool { return h.day(t).Before(day) })
-	if end < 0 {
-		return h.transactions
+	for i := range h.transactions {
+		if h.day(h.transactions[i]).Before(day) {
+			return h.transactions[:i]
+		}
 	}
-	return h.transactions[:end]
+	return h.transactions
 }
 
 func (h *household) find(id string) (rules.Rule, bool) {

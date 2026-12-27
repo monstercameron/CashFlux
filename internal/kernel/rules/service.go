@@ -135,7 +135,7 @@ func filePast(tx *kernel.Tx, past Past) error {
 	if past.How == Leave {
 		return nil
 	}
-	h, err := load(tx, tx.Now(), tx.Today())
+	h, err := loadFrom(tx, tx.Now(), tx.Today(), past.first(tx.Today()))
 	if err != nil {
 		return err
 	}
@@ -170,7 +170,7 @@ func (s service) TryPast(ctx context.Context, past Past) (PastTrial, error) {
 				return PastTrial{}, err
 			}
 		}
-		h, err := load(r, now, today)
+		h, err := loadFrom(r, now, today, past.first(today))
 		if err != nil {
 			return PastTrial{}, err
 		}
