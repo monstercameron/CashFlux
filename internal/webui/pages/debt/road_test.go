@@ -108,4 +108,9 @@ func TestAnotherAmountSaysMonthlyAndLinksAllocate(t *testing.T) {
 	if href, _ := link.Attr("href"); href != "/allocate" {
 		t.Errorf("one-time link goes to %q, want /allocate", href)
 	}
+	// It is a link in words like the others, not a button without a border beside the field. Only buttons
+	// have a size.
+	if _, button := link.Attr("data-size"); button {
+		t.Error("the one-time link looks like a button")
+	}
 }

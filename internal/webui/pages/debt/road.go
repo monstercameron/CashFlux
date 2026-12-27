@@ -247,12 +247,7 @@ func (p *plan) otherField(ctx context.Context, now rx.Getter[debt.Plan], code st
 			})
 		},
 		func(ctx context.Context) h.Node {
-			return design.Button(ctx, kit.ButtonOpts{
-				Common:  kit.Common{ID: "once"},
-				Label:   kit.Msg("web.debt.more.once"),
-				Variant: kit.Ghost,
-				Href:    "/allocate",
-			})
+			return design.TextLink(ctx, widgets.Action{ID: "once", Label: kit.Msg("web.debt.more.once"), Href: "/allocate"})
 		},
 	}})
 }
