@@ -668,6 +668,12 @@ PagePage
 TilesTileList
 Shownmap[string]Shown
 }
+type WallStart struct {
+PagePage
+TilesTileList
+Shownmap[string]Shown
+Completebool
+}
 type Width int
 type Words struct {
 Textstring
