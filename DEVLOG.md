@@ -4,6 +4,12 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: Check 5 of the records, and a category that changed sides
+
+The fifth check of the records found nine faults, all reproduced on the newest code. They are of the kind the brief named: one rule in two places. Two agents repair them. The twelve faults of the fourth check stay repaired.
+
+Random households with new seeds found one more. A category could be turned into one for income while a bill still spent from it, and the next payment of the bill was then spending filed as income. The rule of the direction was already in every form for payments; it was missing where the category changes, in the form of a bill, and where loan interest takes over a category. One of the finds was the test's own: a transfer out of a loan on an earlier day rightly changes the interest booked since.
+
 ## 2026-12-27: Check 4, the debts and the plans
 
 The debts part of the fourth check came back with sixteen faults, all reproduced. That makes 48 in all. The plans part has ten of its thirteen faults fixed by now, and the tests of the checker pass for them on the newest code.
