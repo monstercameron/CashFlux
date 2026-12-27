@@ -168,8 +168,8 @@ Due, From, Totime.Time
 Credits[]Credit
 }
 type View struct {
-// MemberID is a member, whose own cards count together with the shared ones. Empty is the whole
-// household.
+// MemberID is a member, whose own cards count together with the shared ones, or "none" for
+// shared cards only. Empty is the whole household.
 MemberID string
 }
 type Way string

@@ -35,6 +35,8 @@ const ProblemKey
 const ProblemKind
 const ProblemKindBudget
 const ProblemKindExpenses
+const ProblemKindIncome
+const ProblemKindUsed
 const ProblemLimit
 const ProblemName
 const ProblemNameTaken

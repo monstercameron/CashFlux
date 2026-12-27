@@ -36,6 +36,7 @@ const ProblemCannotMove
 const ProblemCategory
 const ProblemCurrency
 const ProblemDebt
+const ProblemDirection
 const ProblemItemCurrency
 const ProblemMatched
 const ProblemMoveDay
