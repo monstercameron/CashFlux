@@ -84,6 +84,9 @@ func NewStage(ctx context.Context, opts StageOptions) *Stage {
 // Enabled reports whether this stage defers items past Initial.
 func (s *Stage) Enabled() bool { return s.enabled }
 
+// MountsLate reports whether pages may mount what is out of sight later, as they do in a browser.
+func MountsLate() bool { return defaultStageEnabled }
+
 // Ready returns a reactive getter reporting whether the item at index should mount.
 // Registering index ensures the stage schedules macrotask yields until index is mounted.
 func (s *Stage) Ready(index int) rx.Getter[bool] {

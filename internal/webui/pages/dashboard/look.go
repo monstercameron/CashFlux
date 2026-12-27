@@ -30,7 +30,7 @@ func (p *home) look(ctx context.Context) h.Node {
 		},
 		func(ctx context.Context) h.Node {
 			mount := kit.DisclosureEager
-			if design.NewStage(ctx, design.StageOptions{}).Enabled() {
+			if design.MountsLate() {
 				mount = kit.DisclosureLazyOnce
 			}
 			return kit.Disclosure(ctx, kit.DisclosureOpts{Summary: kit.Msg("web.dashboard.look.choose"), Quiet: true, Mount: mount, Body: p.lookChoices})
