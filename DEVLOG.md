@@ -4,6 +4,15 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: daily money, second pass
+
+The worst new fault came from paying less than was asked: $50 of a $200 loan payment counted as the whole, and $150
+disappeared from the list of bills. A test had even pinned that. The kernel now compares what arrives with what is still
+due, in the same step that moves the money. Money back had looked only at the category of a whole payment, not at the
+parts of a split; one reaction now does both and remembers what it took off.
+
+Left as it is: a smaller payment settles an ordinary bill, such as the gym, because such a bill can be lower one month.
+
 ## 2026-12-27: the pages outside the money group, in a real browser
 
 Every page was walked at 360 and 1280 px, in English and Spanish. No lost data and no wrong money: a backup, an erase and
