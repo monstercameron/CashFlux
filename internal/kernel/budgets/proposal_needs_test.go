@@ -109,4 +109,57 @@ func TestStartSplitUsesStarterNeedsAndInPlanToggle(t *testing.T) {
 	if undone["starter-eating-out"].Need != domain.NeedUnset || undone["starter-transport"].Need != domain.NeedNeed {
 		t.Errorf("undone Need marks = eating:%q transport:%q, want unset / need", undone["starter-eating-out"].Need, undone["starter-transport"].Need)
 	}
+
+	// Explicit Want overrides a recurring bill; saving budgets stay Saving and ignore Parts overrides.
+	kerneltest.Seed(t, f, kernel.Categories,
+		domain.Category{ID: "cat-stream", Name: "Streaming", Kind: domain.KindExpense, Need: domain.NeedWant},
+		domain.Category{ID: "cat-save", Name: "Emergency", Kind: domain.KindExpense},
+	)
+	kerneltest.Seed(t, f, kernel.Recurring,
+		domain.Recurring{ID: "bill-stream", Label: "Stream", Amount: usd(-1500), Cadence: domain.CadenceMonthly, CategoryID: "cat-stream"},
+	)
+	kerneltest.Seed(t, f, kernel.Budgets,
+		domain.Budget{ID: "b-stream", Name: "Streaming", CategoryID: "cat-stream", OwnerID: budgets.Shared, Scope: domain.ScopeShared, Period: domain.PeriodMonthly, Limit: usd(1500)},
+		domain.Budget{ID: "b-save", Name: "Emergency", CategoryID: "cat-save", OwnerID: budgets.Shared, Scope: domain.ScopeShared, Period: domain.PeriodMonthly, Limit: usd(20000), Direction: domain.DirectionSave},
+	)
+	prop2, err := api.Proposal(t.Context(), budgets.PlanAsk{
+		Day: jan, Start: budgets.StartSplit,
+		Parts: map[string]budgets.PlanPart{"b-save": budgets.Needs, "b-housing": budgets.Needs},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := rowOf(prop2, "b-stream"); got.Part != budgets.Wants {
+		t.Errorf("explicit Want with bill = %s, want wants", got.Part)
+	}
+	if got := rowOf(prop2, "b-save"); got.Part != budgets.Saving {
+		t.Errorf("saving budget = %s, want saving", got.Part)
+	}
+	if len(prop2.Plan.Needs) != 0 {
+		t.Errorf("no-op Parts produced %+v, want empty", prop2.Plan.Needs)
+	}
+
+	// SavePlan rejects NeedChange with an invalid Part or stale category stamp.
+	badPlan := budgets.Plan{
+		Day: jan,
+		Needs: []budgets.NeedChange{{
+			CategoryID: "starter-eating-out",
+			Stamp:      toggled.Plan.Needs[0].Stamp,
+			Part:       budgets.Saving,
+		}},
+	}
+	if _, err := api.SavePlan(t.Context(), badPlan); err == nil {
+		t.Errorf("SavePlan accepted invalid NeedChange part Saving, want ProblemClass")
+	}
+	stalePlan := budgets.Plan{
+		Day: jan,
+		Needs: []budgets.NeedChange{{
+			CategoryID: "starter-eating-out",
+			Stamp:      "wrong-stamp",
+			Part:       budgets.Needs,
+		}},
+	}
+	if _, err := api.SavePlan(t.Context(), stalePlan); err == nil {
+		t.Errorf("SavePlan accepted stale category stamp on NeedChange, want error")
+	}
 }

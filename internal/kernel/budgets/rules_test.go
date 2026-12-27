@@ -191,9 +191,38 @@ func TestRulesSuggestsMonthlyIncomeFromRecurringPaychecks(t *testing.T) {
 		domain.Recurring{ID: "pay", Label: "Paycheck", Amount: usd(120000), Cadence: domain.CadenceBiweekly},
 		domain.Recurring{ID: "paused", Label: "Old job", Amount: usd(50000), Cadence: domain.CadenceMonthly, Paused: true},
 		domain.Recurring{ID: "rent", Label: "Rent", Amount: usd(-90000), Cadence: domain.CadenceMonthly},
+		domain.Recurring{ID: "unrated", Label: "Zloty gig", Amount: money.New(10000, "PLN"), Cadence: domain.CadenceMonthly},
 	)
 	got := rules(t, api).SuggestedPay
 	if got == nil || *got != usd(260000) {
 		t.Errorf("SuggestedPay = %v, want $2,600.00 (1200 * 26 / 12)", got)
+	}
+
+	// Cover every recurring paycheck cadence conversion to monthly.
+	cadences := []struct {
+		cadence domain.RecurringCadence
+		amt     int64
+		want    int64
+	}{
+		{domain.CadenceDaily, 1200, 36500},
+		{domain.CadenceWeekly, 1200, 5200},
+		{domain.CadenceFourWeeks, 1200, 1300},
+		{domain.CadenceSemimonthly, 50000, 100000},
+		{domain.CadenceMonthly, 50000, 50000},
+		{domain.CadenceQuarterly, 30000, 10000},
+		{domain.CadenceTwiceAYear, 60000, 10000},
+		{domain.CadenceYearly, 120000, 10000},
+	}
+	for _, tc := range cadences {
+		t.Run(string(tc.cadence), func(t *testing.T) {
+			f2, api2 := small(t)
+			kerneltest.Seed(t, f2, kernel.Recurring, domain.Recurring{
+				ID: "p", Label: "Pay", Amount: usd(tc.amt), Cadence: tc.cadence,
+			})
+			got := rules(t, api2).SuggestedPay
+			if got == nil || *got != usd(tc.want) {
+				t.Errorf("%s: SuggestedPay = %v, want %v", tc.cadence, got, usd(tc.want))
+			}
+		})
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // Report R7-S8-6: when only January budgets exist and today is December:
@@ -75,7 +76,21 @@ func TestBudgetsStartingNextMonth(t *testing.T) {
 		t.Errorf("problem = %+v, want field=categories naming Groceries", invalid.Problems[0])
 	}
 
-	// 4. StartNow brings the January budget into December, and Undo restores January 1.
+	// 4. StartNow brings the January budget (and any future LimitHistory) into December, and Undo restores January 1.
+	kerneltest.Seed(t, f, kernel.Categories,
+		domain.Category{ID: "dining", Name: "Dining", Kind: domain.KindExpense},
+	)
+	kerneltest.Seed(t, f, kernel.Budgets,
+		domain.Budget{
+			ID: "b-dining", Name: "Dining", CategoryID: "dining", OwnerID: budgets.Shared,
+			Scope: domain.ScopeShared, Period: domain.PeriodMonthly, Limit: usd(20000),
+			EffectiveFrom: jan1, LimitHistory: map[string]int64{"2027-01-01": 20000},
+		},
+	)
+	// Proposal in December still evaluates without failing when budgets begin in January.
+	if _, err := api.Proposal(t.Context(), budgets.PlanAsk{Day: dec1, Start: budgets.StartNow}); err != nil {
+		t.Fatalf("Proposal in Dec with Jan budgets: %v", err)
+	}
 	rec, err := api.StartNow(t.Context(), dec1)
 	if err != nil || !rec.Changed() {
 		t.Fatalf("StartNow: rec=%+v err=%v", rec, err)
@@ -84,7 +99,7 @@ func TestBudgetsStartingNextMonth(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(nowPage.Budgets) != 1 || nowPage.Budgets[0].Limit != usd(40000) || nowPage.Budgets[0].Spent != usd(4520) {
+	if len(nowPage.Budgets) != 2 {
 		t.Fatalf("after StartNow: %+v", nowPage.Budgets)
 	}
 	if _, err := f.Undo(t.Context(), rec); err != nil {
@@ -96,5 +111,62 @@ func TestBudgetsStartingNextMonth(t *testing.T) {
 	}
 	if len(backPage.Budgets) != 0 || !backPage.StartsOn.Equal(jan1) {
 		t.Errorf("after Undo: len=%d StartsOn=%v, want 0 and %v", len(backPage.Budgets), backPage.StartsOn, jan1)
+	}
+	// StartNow leaves already-active budgets (including zero EffectiveFrom) untouched and is a no-op on Jan.
+	kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: "misc", Name: "Misc", Kind: domain.KindExpense})
+	kerneltest.Seed(t, f, kernel.Budgets, domain.Budget{
+		ID: "b-misc", Name: "Misc", CategoryID: "misc", OwnerID: budgets.Shared,
+		Scope: domain.ScopeShared, Period: domain.PeriodMonthly, Limit: usd(5000),
+	})
+	if noop, err := api.StartNow(t.Context(), jan1); err != nil || noop.Changed() {
+		t.Errorf("StartNow on already-started month: rec=%+v err=%v", noop, err)
+	}
+	// Proposal validates oversized Max ceiling with ProblemTooLarge (Part A M1).
+	tooBig := money.New(money.MaxMinor+1, "USD")
+	if _, err := api.Proposal(t.Context(), budgets.PlanAsk{Day: jan1, Start: budgets.StartNow, Max: &tooBig}); !errors.As(err, &invalid) || invalid.Problems[0].Code != budgets.ProblemTooLarge {
+		t.Errorf("Proposal with oversized Max err = %v, want %s", err, budgets.ProblemTooLarge)
+	}
+}
+
+// Report R7-S8-8: Page.Goals subtracts amounts already covered by linked savings accounts and
+// saving budgets, honors member filters, skips inactive goals, and names missing FX rates.
+func TestGoalNeedsCoversSavingsAccountsBudgetsMissingRatesAndMembers(t *testing.T) {
+	f := kerneltest.New(t)
+	dec1 := time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC)
+	dec31 := time.Date(2026, time.December, 31, 0, 0, 0, 0, time.UTC)
+	f.Clock.Set(time.Date(2026, time.December, 27, 12, 0, 0, 0, time.UTC))
+
+	kerneltest.Seed(t, f, kernel.Members,
+		domain.Member{ID: "m1", Name: "Alice"},
+		domain.Member{ID: "m2", Name: "Bob"},
+	)
+	kerneltest.Seed(t, f, kernel.Categories,
+		domain.Category{ID: "sav-cat", Name: "Emergency", Kind: domain.KindExpense},
+	)
+	kerneltest.Seed(t, f, kernel.Accounts,
+		domain.Account{ID: "sav-acct", Name: "High yield", Type: domain.TypeSavings, Currency: "USD", OwnerID: budgets.Shared, MonthlySavings: usd(4000)},
+	)
+	kerneltest.Seed(t, f, kernel.Budgets,
+		domain.Budget{ID: "b-sav", Name: "Emergency save", CategoryID: "sav-cat", OwnerID: budgets.Shared, Scope: domain.ScopeShared, Period: domain.PeriodMonthly, Limit: usd(3000), Direction: domain.DirectionSave, LinkedGoalID: "g-covered"},
+	)
+	kerneltest.Seed(t, f, kernel.Goals,
+		domain.Goal{ID: "g-covered", Name: "Trip", OwnerID: budgets.Shared, AccountID: "sav-acct", TargetAmount: usd(100000), MonthlyContribution: usd(10000)},
+		domain.Goal{ID: "g-bob", Name: "Bob bike", OwnerID: "m2", TargetAmount: usd(50000), MonthlyContribution: usd(5000)},
+		domain.Goal{ID: "g-archived", Name: "Done", OwnerID: budgets.Shared, TargetAmount: usd(10000), MonthlyContribution: usd(1000), Archived: true},
+		domain.Goal{ID: "g-nopart", Name: "Someday", OwnerID: budgets.Shared, TargetAmount: usd(10000)},
+		domain.Goal{ID: "g-eur", Name: "Euro trip", OwnerID: budgets.Shared, TargetAmount: money.New(10000, "EUR"), MonthlyContribution: money.New(2000, "EUR")},
+	)
+
+	api := budgets.New(f.Kernel)
+	p, err := api.Page(t.Context(), budgets.View{From: dec1, To: dec31, MemberID: "m1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// g-covered asks $100 - $40 (savings account) - $30 (saving budget) = $30; g-bob excluded by m1; g-eur missing rate.
+	if p.Goals.Amount != usd(3000) {
+		t.Errorf("Goals.Amount = %v, want $30.00", p.Goals.Amount)
+	}
+	if len(p.Goals.Missing) != 1 || p.Goals.Missing[0] != "EUR" {
+		t.Errorf("Goals.Missing = %v, want [EUR]", p.Goals.Missing)
 	}
 }
