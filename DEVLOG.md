@@ -4,6 +4,17 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: speed, second pass
+
+The page speed check ran without the pauses in which the released app lets the browser work, so it blamed Home for a pause
+that people never had. With that corrected the real blocks became visible: nine pages never stopped to let the browser in.
+The other lesson is that a transaction is about a kilobyte. Sorting them, or keeping them in a growing list, costs far more
+than the calculation itself, so sort places instead.
+
+All 35 pages open within 1000 ms on GitHub. Two taps are still over 200 ms, on Transactions and on Home.
+
+CI keeps one run and one waiting for each pull request. With many pushes in an hour, more than thirty runs waited in line.
+
 ## 2026-12-27: organization, Studio and system, second pass
 
 Files moved to their own store, but backups went on reading them from the records (#925). The device now fills in the

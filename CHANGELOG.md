@@ -49,6 +49,10 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- Saving a payment and looking for alerts afterwards take about a third and half less memory.
+- Going back and forth between Home and other pages no longer works everything out again.
+- The form to add a payment opens faster, and so does "All days" in Transactions and Reports.
+- Pages stay responsive while they work out their figures, above all Allocate, Goals, Debt payoff, Health, Reports and Recurring.
 - A budget always begins on the first day of a period. Older ones are moved there.
 - Backups of the server can be read by their owner only.
 - Answers the server keeps for a repeated sign-in are stored sealed, and device names and retry keys have a longest length.
@@ -103,6 +107,7 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Home, Assistant, Transactions and Duplicates count possible duplicates the same way when a bill was cancelled.
 - Studio says in better words where a figure is still in use.
 - The sentence at the top of Settings no longer moves the page when it comes, and Settings shows no empty space when it cannot be read.
 - Merging two categories says beforehand when two budgets would then count the same spending, and when the tax mark changes.
