@@ -333,13 +333,16 @@ type fxReq struct {
 }
 
 type transferFXRun struct {
-	f       *kerneltest.Fixture
-	api     transactions.API
-	accts   map[string]domain.Account
-	fxRate  fxRateSpec
-	slots   map[string]fxSlot
-	req     fxReq
-	nextSeq int
+	f             *kerneltest.Fixture
+	api           transactions.API
+	accts         map[string]domain.Account
+	fxRate        fxRateSpec
+	slots         map[string]fxSlot
+	req           fxReq
+	createReceipt kernel.Receipt
+	hasReceipt    bool
+	createdVer    int
+	nextSeq       int
 }
 
 var (
@@ -510,8 +513,8 @@ func (run *transferFXRun) checkFX(t *testing.T) {
 
 // TestCrossCurrencyTransfersFollowTheSpecification walks the transitions of
 // formal/transactions/TransferFX.tla (Look, SetRate, CreateTransfer with FX rates/fees/explicit
-// received, MakeTransfer cross-currency create/pair, EditTransfer, EndTransfer, RemoveTransfer)
-// on two concurrent pages against the real transfer builder and kernel transactions API.
+// received, MakeTransfer cross-currency create/pair, EditTransfer, EndTransfer, RemoveTransfer,
+// UndoCreate) on two concurrent pages against the real transfer builder and kernel transactions API.
 func TestCrossCurrencyTransfersFollowTheSpecification(t *testing.T) {
 	r := rand.New(rand.NewPCG(304, 6))
 	happened := map[string]int{}
@@ -520,7 +523,7 @@ func TestCrossCurrencyTransfersFollowTheSpecification(t *testing.T) {
 		pages := []map[string]shown{run.look(t), run.look(t)}
 		for range 30 {
 			page := pages[r.IntN(len(pages))]
-			switch r.IntN(14) {
+			switch r.IntN(16) {
 			case 0, 1: // Look(p)
 				clear(page)
 				for k, v := range run.look(t) {
@@ -572,7 +575,24 @@ func TestCrossCurrencyTransfersFollowTheSpecification(t *testing.T) {
 				case err != nil:
 					t.Fatalf("unexpected Build error: %v", err)
 				default:
-					kerneltest.Seed(t, run.f, kernel.Transactions, rows.All()...)
+					receipt, doErr := run.f.Kernel.Do(t.Context(), kernel.Command{
+						Name:  "test.transfer.create",
+						Needs: kernel.EditRecords,
+						Plan: func(tx *kernel.Tx) error {
+							for _, row := range rows.All() {
+								if err := kernel.Create(tx, kernel.Transactions, row); err != nil {
+									return err
+								}
+							}
+							return nil
+						},
+					})
+					if doErr != nil {
+						t.Fatalf("create transfer rows: %v", doErr)
+					}
+					run.createReceipt = receipt
+					run.hasReceipt = true
+					run.createdVer = 1
 					inSize := amt
 					if !sameCurr {
 						if explicitRecv > 0 {
@@ -632,6 +652,7 @@ func TestCrossCurrencyTransfersFollowTheSpecification(t *testing.T) {
 					run.slots["in"] = fxSlot{id: dstID, kind: "transfer", acct: "euro", curr: "EUR", dir: 1, size: recv.Amount, other: "out", version: 1}
 					run.slots["fee"] = fxSlot{}
 					run.req = fxReq{active: true, from: "checking", to: "euro", amt: amt, rate: run.fxRate, explicit: true}
+					run.hasReceipt = false
 					happened["make fx"]++
 				}
 			case 8, 9, 10: // EditTransfer(p, s, newAmt, newRecv)
@@ -664,7 +685,7 @@ func TestCrossCurrencyTransfersFollowTheSpecification(t *testing.T) {
 					}
 				}
 				before := run.f.Store.Dump()
-				_, err := run.api.Edit(t.Context(), edit)
+				editRec, err := run.api.Edit(t.Context(), edit)
 				switch {
 				case why != nil:
 					if !errors.Is(err, why) {
@@ -687,6 +708,13 @@ func TestCrossCurrencyTransfersFollowTheSpecification(t *testing.T) {
 				default:
 					outS := run.slots["out"]
 					inS := run.slots["in"]
+					changed := newAmt != outS.size || (sameCurr && newAmt != inS.size) || (!sameCurr && newRecv != inS.size)
+					if editRec.Changed() != changed {
+						t.Fatalf("edit Changed()=%v, want %v (out %d->%d, in %d->%d, same=%v)", editRec.Changed(), changed, outS.size, newAmt, inS.size, newRecv, sameCurr)
+					}
+					if !changed {
+						continue
+					}
 					outS.size = newAmt
 					outS.version++
 					if sameCurr {
@@ -735,6 +763,33 @@ func TestCrossCurrencyTransfersFollowTheSpecification(t *testing.T) {
 					run.req = fxReq{}
 					happened["end"]++
 				}
+			case 12, 13: // UndoCreate (atomic undo of out, in, fee; refused with ErrConflict if stale)
+				if !run.hasReceipt {
+					continue
+				}
+				stale := run.slots["out"].version != run.createdVer ||
+					run.slots["in"].version != run.createdVer ||
+					(run.slots["fee"].version > 0 && run.slots["fee"].version != run.createdVer)
+				before := run.f.Store.Dump()
+				_, err := run.f.Kernel.Undo(t.Context(), run.createReceipt)
+				if stale {
+					if !errors.Is(err, kernel.ErrConflict) {
+						t.Fatalf("stale UndoCreate: got %v, want ErrConflict", err)
+					}
+					if !reflect.DeepEqual(run.f.Store.Dump(), before) {
+						t.Fatal("refused stale UndoCreate changed store")
+					}
+					happened["refused stale undo"]++
+				} else if err != nil {
+					t.Fatalf("fresh UndoCreate failed: %v", err)
+				} else {
+					for _, k := range []string{"out", "in", "fee"} {
+						run.slots[k] = fxSlot{id: run.slots[k].id}
+					}
+					run.req = fxReq{}
+					run.hasReceipt = false
+					happened["undo create"]++
+				}
 			default: // RemoveTransfer(p, s)
 				key := oneOf(r, "out", "in")
 				on, ok := page[key]
@@ -773,6 +828,7 @@ func TestCrossCurrencyTransfersFollowTheSpecification(t *testing.T) {
 		"look", "set rate", "create same", "create fx rate", "create fx explicit", "create with fee",
 		"refused missing rate", "refused zero converted", "make fx", "make missing received",
 		"edit same", "edit fx", "edit missing received", "end", "remove",
+		"undo create", "refused stale undo",
 		"unseen edit", "unseen end", "unseen remove",
 	} {
 		if happened[name] < 10 {
