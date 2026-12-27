@@ -162,6 +162,7 @@ var recordedValues = map[string]parts{
 	"cashflux:hidden-widgets":       allView,
 	"cashflux:widget-config":        allView,
 	"cashflux:freshness-dismissals": allView,
+	"cashflux:files:places":         allView, // what this device knows about where files are
 	"cashflux:visit:":               allView,
 	"cashflux:onboard-dismissed":    allView,
 	"cashflux:setup:":               allView, // which questions of the setup somebody has seen
