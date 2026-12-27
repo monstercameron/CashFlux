@@ -89,6 +89,9 @@ func Unsigned(text string, decimals int, sep Separators) (plain string, out bool
 // Plain returns a number without a sign in the form 1234.56. decimals is the precision of its
 // currency, which settles what zeros after the decimal mark mean: 1234.00 is a whole number of yen.
 func Plain(s string, decimals int, sep Separators) (string, error) {
+	if decimals < 0 || decimals > money.MaxDecimals {
+		return "", fmt.Errorf("%w: %w", money.ErrInvalidAmount, money.ErrInvalidPrecision)
+	}
 	mark := sep.Decimal
 	if mark == 0 {
 		mark = decimalMark(s, decimals)
@@ -133,7 +136,7 @@ func decimalMark(s string, decimals int) rune {
 	if strings.Count(s, string(mark)) > 1 {
 		return 0
 	}
-	thousands := mark == ',' && len(s)-at-1 == 3 && !(decimals == 3 && strings.Trim(s[:at], "0") == "")
+	thousands := mark == ',' && len(s)-at-1 == 3 && !strings.ContainsAny(s[:at], blanks) && !(decimals == 3 && strings.Trim(s[:at], "0") == "")
 	if thousands {
 		return 0
 	}

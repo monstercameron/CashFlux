@@ -536,9 +536,12 @@ func detectNumberFormat(records [][]string, columns Columns, override NumberForm
 // numberFormatClue returns the format a number proves, or whether it could be read in two ways. Only a
 // single separator before three digits can: 1,234 is a thousand or, with three decimals, a fraction.
 func numberFormatClue(raw string, decimals int) (NumberFormat, bool) {
-	t := strings.TrimSpace(raw)
-	t = strings.TrimSpace(strings.TrimSuffix(strings.TrimSuffix(t, "DR"), "CR"))
-	t = strings.Trim(t, "() +-£$€¥")
+	const blanks = " \u00a0\u2009\u202f'\u2019"
+	t := strings.TrimSpace(strings.NewReplacer("\u2212", "-", "\u2060", "").Replace(raw))
+	if upper := strings.ToUpper(t); strings.HasSuffix(upper, "DR") || strings.HasSuffix(upper, "CR") {
+		t = strings.TrimSpace(t[:len(t)-2])
+	}
+	t = strings.Trim(t, "() +-£$€¥\u00a0\u2009\u202f")
 	dot, comma := strings.LastIndexByte(t, '.'), strings.LastIndexByte(t, ',')
 	switch {
 	case dot >= 0 && comma >= 0:
@@ -555,15 +558,19 @@ func numberFormatClue(raw string, decimals int) (NumberFormat, bool) {
 		if len(parts) > 2 {
 			return NumberFormat{DecimalSep: map[byte]rune{'.': ',', ',': '.'}[sep], GroupSep: rune(sep)}, false
 		}
+		if strings.Trim(parts[0], "0123456789"+blanks) != "" || strings.Trim(parts[1], "0123456789") != "" {
+			return NumberFormat{}, false
+		}
 		digits := len(parts[1])
 		thousands := NumberFormat{DecimalSep: map[byte]rune{'.': ',', ',': '.'}[sep], GroupSep: rune(sep)}
-		if digits == 3 && decimals == 0 {
+		hasBlank := strings.ContainsAny(parts[0], blanks)
+		if !hasBlank && digits == 3 && decimals == 0 {
 			return thousands, false // There are no fractions in this currency.
 		}
-		if digits == 3 && strings.Trim(parts[0], "0") != "" {
+		if !hasBlank && digits == 3 && strings.Trim(parts[0], "0") != "" {
 			return NumberFormat{}, true
 		}
-		if digits > 0 && digits <= 3 {
+		if digits > 0 && digits <= 3 && (!hasBlank || decimals > 0 || digits != 3) {
 			return NumberFormat{DecimalSep: rune(sep), GroupSep: map[byte]rune{'.': ',', ',': '.'}[sep]}, false
 		}
 	}
