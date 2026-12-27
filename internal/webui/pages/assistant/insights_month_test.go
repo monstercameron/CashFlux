@@ -107,3 +107,20 @@ func TestUnsortedFindingFixHrefCarriesCountedDates(t *testing.T) {
 		t.Errorf("fixHref(unsorted) = %q, want /transactions?category=none&from=2025-12-27&to=2026-12-27", href)
 	}
 }
+
+func TestUnpaidFindingFixHrefCarriesDueDate(t *testing.T) {
+	due := time.Date(2026, time.December, 3, 0, 0, 0, 0, time.UTC)
+	href := fixHref(assistant.Finding{
+		ID:       "found.unpaid:recurring:rec-gym:2026-12-03",
+		Fix:      assistant.FixPay,
+		RecordID: "rec-gym",
+		Says:     assistant.Fact{Kind: assistant.FoundUnpaid, Name: "Gym membership", Day: due},
+	})
+	u, err := url.Parse(href)
+	if err != nil {
+		t.Fatalf("parse %q: %v", href, err)
+	}
+	if u.Path != "/recurring" || u.Query().Get("pay") != "rec-gym" || u.Query().Get("due") != "2026-12-03" {
+		t.Errorf("fixHref(unpaid) = %q, want /recurring?due=2026-12-03&pay=rec-gym", href)
+	}
+}

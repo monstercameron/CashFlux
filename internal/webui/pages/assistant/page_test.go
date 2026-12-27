@@ -432,7 +432,7 @@ func TestInsights(t *testing.T) {
 	s.WaitFor("the month", has(s, "You have spent $2,310.47 this month, $140.12 more than by Nov 22. Eating out rose most. That leaves out amounts in CHF"))
 	s.WaitFor("the habit", has(s, "You spend $31.50 more a day on weekends."))
 	if link := s.Find("link", "Mark as paid: Rent, $1,845, was due Dec 1 and has not come out of any account."); link != nil {
-		if href, _ := link.Attr("href"); href != "/recurring?pay=rent" {
+		if href, _ := link.Attr("href"); href != "/recurring?due=2026-12-01&pay=rent" {
 			t.Errorf("paying goes to %q", href)
 		}
 	}

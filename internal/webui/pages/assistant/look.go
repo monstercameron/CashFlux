@@ -105,6 +105,12 @@ func fixHref(f assistant.Finding) string {
 	switch {
 	case !known || len(f.Each) > 0:
 		return ""
+	case f.Fix == assistant.FixPay:
+		query := url.Values{fix.word: {f.RecordID}}
+		if !f.Says.Day.IsZero() {
+			query.Set("due", f.Says.Day.Format(time.DateOnly))
+		}
+		return fix.path + "?" + query.Encode()
 	case f.Fix == assistant.FixSort:
 		query := url.Values{fix.word: {"none"}}
 		if !f.Says.Day.IsZero() && !f.Says.Until.IsZero() {

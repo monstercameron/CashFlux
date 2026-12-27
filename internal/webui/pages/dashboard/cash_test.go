@@ -245,7 +245,7 @@ func TestLatePayments(t *testing.T) {
 	if strings.Contains(s.Text(), "Water of $40") {
 		t.Error("a late payment is on the page twice")
 	}
-	if links := s.QueryAll(`a[href="/recurring?pay=recurring%3Arent"]`); len(links) != 1 {
+	if links := s.QueryAll(`a[href="/recurring?pay=recurring%3Arent&due=2026-03-10"]`); len(links) != 1 {
 		t.Errorf("%d links record the rent", len(links))
 	}
 
@@ -276,7 +276,7 @@ func TestSumDeepLinks(t *testing.T) {
 	})
 	s := h.open(t, "/")
 	s.WaitFor("sum", has(s, "How this adds up"))
-	leads(t, s, "1 late bill", "/recurring?pay=recurring%3Arent")
+	leads(t, s, "1 late bill", "/recurring?pay=recurring%3Arent&due=2026-03-10")
 	leads(t, s, "Still to set aside this month", "/goals?open=aside")
 	if links := s.QueryAll(`a[href="/debt?view=credit"]`); len(links) != 1 {
 		t.Errorf("expected 1 credit card debt link, got %d", len(links))

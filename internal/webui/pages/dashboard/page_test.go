@@ -77,7 +77,7 @@ func TestOneMember(t *testing.T) {
 	kerneltest.Seed(t, h.Fixture, kernel.Accounts, own)
 	s := h.open(t, "/?member=ana")
 	s.WaitFor("the answer", has(s, "Ana can spend up to $2,366 until Mar 31, including shared accounts."))
-	leads(t, s, "Record payment", "/recurring?pay=recurring%3Apower&member=ana")
+	leads(t, s, "Record payment", "/recurring?pay=recurring%3Apower&due=2026-03-19&member=ana")
 	leads(t, s, "All budgets", "/budgets?member=ana")
 
 	s = h.open(t, "/?member=gone")
@@ -91,7 +91,7 @@ func TestWhatNeedsAttention(t *testing.T) {
 	s.WaitFor("the bill", has(s, "Electricity of $96 is due tomorrow."))
 	s.WaitFor("the to-do", has(s, "“Call the insurer” was due Mar 16."))
 	leads(t, s, "Move money", "/budgets?cover=groceries")
-	leads(t, s, "Record payment", "/recurring?pay=recurring%3Apower")
+	leads(t, s, "Record payment", "/recurring?pay=recurring%3Apower&due=2026-03-19")
 	s.Press("button", "Mark as done")
 	s.WaitFor("the to-do to go", lacks(s, "“Call the insurer”"))
 	s.WaitFor("the message", has(s, "To-do done"))
