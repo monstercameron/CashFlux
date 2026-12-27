@@ -124,3 +124,20 @@ func TestUnpaidFindingFixHrefCarriesDueDate(t *testing.T) {
 		t.Errorf("fixHref(unpaid) = %q, want /recurring?due=2026-12-03&pay=rec-gym", href)
 	}
 }
+
+func TestBudgetFigureHrefUsesMonth(t *testing.T) {
+	href := figureHref(assistant.Figure{
+		Owner: assistant.OfBudgets,
+		ID:    "bud-groceries",
+		From:  time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
+		To:    time.Date(2026, time.November, 30, 0, 0, 0, 0, time.UTC),
+		Says:  assistant.Fact{Kind: assistant.FigureBudget, Name: "Groceries"},
+	})
+	u, err := url.Parse(href)
+	if err != nil {
+		t.Fatalf("parse %q: %v", href, err)
+	}
+	if u.Path != "/budgets" || u.Query().Get("open") != "bud-groceries" || u.Query().Get("month") != "2026-11" || u.Query().Get("from") != "" || u.Query().Get("to") != "" {
+		t.Errorf("figureHref(budget) = %q, want /budgets?month=2026-11&open=bud-groceries", href)
+	}
+}

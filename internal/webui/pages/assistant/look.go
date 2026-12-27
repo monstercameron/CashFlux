@@ -146,8 +146,12 @@ func figureHref(f assistant.Figure) string {
 		query.Set(word, f.ID)
 	}
 	if !f.From.IsZero() && f.Says.Kind != assistant.FigurePayment { // the payment itself opens
-		query.Set("from", f.From.Format(time.DateOnly))
-		query.Set("to", f.To.Format(time.DateOnly))
+		if f.Owner == assistant.OfBudgets {
+			query.Set("month", f.From.Format("2006-01"))
+		} else {
+			query.Set("from", f.From.Format(time.DateOnly))
+			query.Set("to", f.To.Format(time.DateOnly))
+		}
 	}
 	if path := places[f.Owner].path; len(query) > 0 {
 		return path + "?" + query.Encode()
