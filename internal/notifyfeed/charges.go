@@ -31,8 +31,9 @@ func (f *finder) base(m money.Money) (money.Money, bool) {
 func (f *finder) largeCharges() {
 	limit := f.threshold(notify.RuleLarge)
 	body := say("notify.paymentBody", f.amount(money.New(limit, f.Rates.Base)))
-	for _, txn := range f.Transactions {
-		if limit <= 0 || !txn.IsExpense() || !f.recent(txn, recentDays) {
+	for i := range f.Transactions {
+		txn := &f.Transactions[i]
+		if limit <= 0 || !txn.IsExpense() || !f.recent(*txn, recentDays) {
 			continue
 		}
 		charge, ok := f.base(txn.Amount.Abs())
@@ -53,9 +54,10 @@ func (f *finder) largeCharges() {
 // unusualCharges reports charges far above what the same merchant normally bills.
 func (f *finder) unusualCharges() {
 	known := make([]domain.Transaction, 0, len(f.Transactions))
-	for _, txn := range f.Transactions {
+	for i := range f.Transactions {
+		txn := &f.Transactions[i]
 		if _, ok := f.base(txn.Amount); ok && !dateutil.DayStart(txn.Date).After(f.today) {
-			known = append(known, txn)
+			known = append(known, *txn)
 		}
 	}
 	job := unusual.NewMerchantJob(known, f.threshold(notify.RuleUnusual), f.today.AddDate(0, 0, -recentDays), f.Rates)
@@ -79,8 +81,9 @@ func (f *finder) unusualCharges() {
 
 func (f *finder) paychecks() {
 	least := f.threshold(notify.RulePaycheck)
-	for _, txn := range f.Transactions {
-		if least <= 0 || !txn.IsIncome() || !f.recent(txn, paycheckDays) {
+	for i := range f.Transactions {
+		txn := &f.Transactions[i]
+		if least <= 0 || !txn.IsIncome() || !f.recent(*txn, paycheckDays) {
 			continue
 		}
 		pay, ok := f.base(txn.Amount)
@@ -88,12 +91,13 @@ func (f *finder) paychecks() {
 			continue
 		}
 		var from copytext.Text
+		amount := txn.Amount
 		if name := described(txn.Payee, txn.Desc); name != "" {
 			from = say("notify.arrivedFrom", name)
 		}
 		f.add(notify.Candidate{
 			RuleID: notify.RulePaycheck, Severity: notify.SeverityInfo, Occurrence: "paycheck:" + txn.ID, At: txn.Date,
-			Title: say("notify.arrivedTitle"), Body: from, Amount: &txn.Amount,
+			Title: say("notify.arrivedTitle"), Body: from, Amount: &amount,
 		})
 	}
 }
@@ -106,17 +110,15 @@ func (f *finder) lowBalances() {
 	if floor <= 0 {
 		return
 	}
-	byAccount := make(map[string][]domain.Transaction)
-	for _, txn := range f.Transactions {
-		byAccount[txn.AccountID] = append(byAccount[txn.AccountID], txn)
-	}
+	// An account whose amounts cannot be added up is not in balances. The Accounts page reports it.
+	balances, _ := ledger.BalancesThrough(f.Accounts, f.Transactions, f.Now)
 	for _, a := range f.Accounts {
 		if a.Archived || a.IsLiability() {
 			continue
 		}
-		balance, err := ledger.BalanceThrough(a, byAccount[a.ID], f.Now)
-		if err != nil {
-			continue // the account itself holds two currencies, which the Accounts page reports
+		balance, ok := balances[a.ID]
+		if !ok {
+			continue
 		}
 		inBase, ok := f.base(balance)
 		if !balance.IsNegative() && (!ok || inBase.Amount >= floor) {

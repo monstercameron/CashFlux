@@ -106,3 +106,16 @@ func TestSOLP2MerchantNotificationSlices3300(t *testing.T) {
 		t.Fatal("ledger truncated")
 	}
 }
+
+// R7-specialist-11-3: pre-sizing MerchantJob slices keeps exact parity and avoids slice-growth copies.
+func TestMerchantJobPreSizesSlices(t *testing.T) {
+	in := jobFixture(200)
+	job := NewMerchantJob(in.Transactions, 10000, in.Now.AddDate(0, 0, -30), in.Rates)
+	if cap(job.items) < len(in.Transactions) || cap(job.itemKeys) < len(in.Transactions) || cap(job.ranks) < len(in.Transactions) {
+		t.Fatalf("expected pre-sized slices >= %d, got caps %d/%d/%d", len(in.Transactions), cap(job.items), cap(job.itemKeys), cap(job.ranks))
+	}
+	disabled := NewMerchantJob(in.Transactions, 0, in.Now, in.Rates)
+	if cap(disabled.items) != 0 || cap(disabled.itemKeys) != 0 || cap(disabled.ranks) != 0 {
+		t.Fatalf("disabled job allocated capacity %d/%d/%d", cap(disabled.items), cap(disabled.itemKeys), cap(disabled.ranks))
+	}
+}

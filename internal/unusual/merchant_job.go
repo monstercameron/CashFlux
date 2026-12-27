@@ -46,7 +46,17 @@ type MerchantJob struct {
 
 // NewMerchantJob creates the legacy notification job without scanning input.
 func NewMerchantJob(transactions []domain.Transaction, floor int64, since time.Time, rates currency.Rates) *MerchantJob {
-	return &MerchantJob{transactions: transactions, floor: floor, since: since, rates: rates, groups: map[string]*merchantHistory{}}
+	n := 0
+	if floor > 0 {
+		n = len(transactions)
+	}
+	return &MerchantJob{
+		transactions: transactions, floor: floor, since: since, rates: rates,
+		groups:   map[string]*merchantHistory{},
+		items:    make([]MerchantFinding, 0, n),
+		itemKeys: make([]string, 0, n),
+		ranks:    make([]int, 0, n),
+	}
 }
 
 // Step performs at most work input, merge, rank or candidate operations.
