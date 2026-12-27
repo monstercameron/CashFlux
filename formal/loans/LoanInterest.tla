@@ -67,7 +67,11 @@ Min(S) == CHOOSE x \in S : \A y \in S : x <= y
 Others(p, m) == {q \in Payments \ {p} : at[q] = m}
 InMonth(a, m) == {q \in Payments : a[q] = m}
 Before(a, m) == {k \in Months : k < m /\ InMonth(a, k) # {}}
-Gap(a, m) == IF Before(a, m) = {} THEN 1 ELSE m - Max(Before(a, m))
+\* The months that a payment in month m is charged for: since the payment before, without those that the
+\* lender charged. What payments ahead of their due date do with it is in PaidAhead.tla.
+Gap(a, ch, m) ==
+    IF Before(a, m) = {} THEN 1
+    ELSE Cardinality({k \in Months : k > Max(Before(a, m)) /\ k <= m /\ (k = m \/ k \notin ch)})
 
 RoundHalfUp(num, den) == IF num <= 0 THEN 0 ELSE (2 * num + den) \div (2 * den)
 Interest(owed, months, r) ==
@@ -92,7 +96,7 @@ RecalcFrom(a, b, ch, rOf, corr, amt, m) ==
     IF m \notin Months THEN amt
     ELSE LET val == IF b[m] = 0 THEN 0
                     ELSE IF CheckCorrected /\ corr[m] THEN amt[m]
-                    ELSE Interest(OwedBefore(a, ch, amt, m), Gap(a, m), rOf[m])
+                    ELSE Interest(OwedBefore(a, ch, amt, m), Gap(a, ch, m), rOf[m])
              next == [amt EXCEPT ![m] = val]
          IN RecalcFrom(a, b, ch, rOf, corr, next, m + 1)
 
@@ -102,7 +106,7 @@ TrueFrom(a, b, ch, rOf, corr, pAmt, amt, m) ==
     IF m \notin Months THEN amt
     ELSE LET val == IF b[m] = 0 THEN 0
                     ELSE IF corr[m] THEN pAmt[m]
-                    ELSE Interest(OwedBefore(a, ch, amt, m), Gap(a, m), rOf[m])
+                    ELSE Interest(OwedBefore(a, ch, amt, m), Gap(a, ch, m), rOf[m])
              next == [amt EXCEPT ![m] = val]
          IN TrueFrom(a, b, ch, rOf, corr, pAmt, next, m + 1)
 
@@ -141,7 +145,7 @@ Pay(p, m) ==
                THEN RecalcFrom(aNext, bNext, charged, rateOf, corrected, bookedAmt, m)
                ELSE [bookedAmt EXCEPT ![m] =
                        IF bNext[m] > booked[m]
-                       THEN Interest(OwedBefore(aNext, charged, bookedAmt, m), Gap(aNext, m), rateOf[m])
+                       THEN Interest(OwedBefore(aNext, charged, bookedAmt, m), Gap(aNext, charged, m), rateOf[m])
                        ELSE @]
     /\ counted' = counted \cup {p}
     /\ UNCHANGED <<corrected, personAmt, charged, rateOf, invented, lost, pastRewritten, forgotten>>
@@ -176,7 +180,7 @@ Move(p, m) ==
                THEN RecalcFrom(aNext, bNext, charged, rateOf, corrected, bookedAmt, earliest)
                ELSE [cleared EXCEPT ![m] =
                        IF bNext[m] > booked[m]
-                       THEN Interest(OwedBefore(aNext, charged, cleared, m), Gap(aNext, m), rateOf[m])
+                       THEN Interest(OwedBefore(aNext, charged, cleared, m), Gap(aNext, charged, m), rateOf[m])
                        ELSE @]
           /\ counted' = IF had THEN counted \cup {p} ELSE counted
           /\ invented' = (invented \/ (bNext[m] > booked[m] /\ p \notin counted'))
@@ -215,7 +219,7 @@ Import(ps, m, charge) ==
                ELSE [bookedAmt EXCEPT ![m] =
                        IF bNext[m] = 0 THEN 0
                        ELSE IF bNext[m] > booked[m]
-                       THEN Interest(OwedBefore(aNext, there, bookedAmt, m), Gap(aNext, m), rateOf[m])
+                       THEN Interest(OwedBefore(aNext, there, bookedAmt, m), Gap(aNext, there, m), rateOf[m])
                        ELSE @]
     /\ counted' = counted \cup ps
     /\ UNCHANGED <<corrected, personAmt, rateOf, invented, lost, pastRewritten, forgotten>>
@@ -251,7 +255,7 @@ UseEstimate(m) ==
                THEN RecalcFrom(at, bNext, charged, rateOf, cNext, bookedAmt, m)
                ELSE [bookedAmt EXCEPT ![m] =
                        IF stays
-                       THEN Interest(OwedBefore(at, charged, bookedAmt, m), Gap(at, m), rateOf[m])
+                       THEN Interest(OwedBefore(at, charged, bookedAmt, m), Gap(at, charged, m), rateOf[m])
                        ELSE 0]
     /\ UNCHANGED <<at, charged, rateOf, counted, invented, lost, pastRewritten, forgotten>>
 
