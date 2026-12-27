@@ -1681,7 +1681,7 @@ def activePeriodBase (base periodDays activeDays : Nat) : Nat :=
 def activePeriodSpend (startDay : Nat) (txns : List (Nat × Nat)) : Nat :=
   ((txns.filter fun t => decide (startDay ≤ t.1)).map Prod.snd).sum
 
-/-- Opening partial period carry-out and next full period effective limit under rollover
+/-- Opening shortened period carry-out and next full period effective limit under rollover
 (`EvaluateRolloverView` calling `ActivePeriod` and `ActiveOn`). -/
 def activePeriodRollover (base periodDays activeDays startDay : Nat) (txns : List (Nat × Nat)) :
     Int × Int :=
