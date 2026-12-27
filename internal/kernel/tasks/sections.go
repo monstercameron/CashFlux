@@ -37,18 +37,25 @@ func (r rows) sections(all, shown []domain.Task, view View) []Section {
 		return nil
 	}
 	shown = listed(all, shown, by, strings.TrimSpace(view.Search) != "")
-	open := make(map[string][]domain.Task)
+	keys := sectionKeys[by]
+	open := make(map[string][]domain.Task, len(keys))
+	wantDone := max(0, view.Done)
 	var done []domain.Task
-	for _, task := range shown {
+	doneCount := 0
+	for i := range shown {
+		task := shown[i]
 		if task.Status == domain.StatusDone {
-			done = append(done, task)
+			doneCount++
+			if wantDone > 0 {
+				done = append(done, task)
+			}
 			continue
 		}
 		key := r.section(task, by)
 		open[key] = append(open[key], task)
 	}
-	var out []Section
-	for _, key := range sectionKeys[by] {
+	out := make([]Section, 0, len(keys)+1)
+	for _, key := range keys {
 		tasks := open[key]
 		if by == InOrder {
 			tasks = tasksort.OrderBy(tasks, tasksort.ModeManual)
@@ -57,10 +64,14 @@ func (r rows) sections(all, shown []domain.Task, view View) []Section {
 		}
 		out = append(out, Section{Key: key, Count: len(tasks), Rows: r.all(tasks)})
 	}
-	slices.SortStableFunc(done, func(a, b domain.Task) int {
-		return cmp.Or(b.DoneAt.Compare(a.DoneAt), b.Due.Compare(a.Due), cmp.Compare(a.Title, b.Title))
-	})
-	return append(out, Section{Key: SectionDone, Count: len(done), Rows: r.all(done[:min(len(done), max(0, view.Done))])})
+	var doneRows []Row
+	if wantDone > 0 && len(done) > 0 {
+		slices.SortStableFunc(done, func(a, b domain.Task) int {
+			return cmp.Or(b.DoneAt.Compare(a.DoneAt), b.Due.Compare(a.Due), cmp.Compare(a.Title, b.Title))
+		})
+		doneRows = r.all(done[:min(len(done), wantDone)])
+	}
+	return append(out, Section{Key: SectionDone, Count: doneCount, Rows: doneRows})
 }
 
 var sectionKeys = map[Group][]string{
@@ -79,52 +90,66 @@ func (r rows) section(task domain.Task, by Group) string {
 		}
 		return string(Medium)
 	}
-	due := calendarDay(task.Due)
-	switch {
-	case due.IsZero():
+	if task.Due.IsZero() {
 		return SectionSomeday
-	case due.Before(r.today):
-		return SectionLate
-	case due.Equal(r.today):
-		return SectionToday
-	case !due.After(r.today.AddDate(0, 0, soonDays)):
-		return SectionSoon
-	default:
-		return SectionLater
 	}
+	switch compareDay(task.Due, r.today) {
+	case -1:
+		return SectionLate
+	case 0:
+		return SectionToday
+	}
+	if compareDay(task.Due, r.soonEnd) <= 0 {
+		return SectionSoon
+	}
+	return SectionLater
 }
 
 // listed leaves out the steps a person finds in the drawer of a task that is listed itself. A
 // step with a day of its own stays, except in the household's own order, and so does every step
 // a search found. A finished task does not hide a step that is still open.
 func listed(all, shown []domain.Task, by Group, searched bool) []domain.Task {
-	if searched {
+	if searched || !hasAnyParent(shown) {
 		return shown
 	}
-	in := make(map[string]domain.Task, len(shown))
-	for _, task := range shown {
-		in[task.ID] = task
+	in := make(map[string]int, len(shown))
+	for i := range shown {
+		in[shown[i].ID] = i
 	}
-	// above returns the listed task a step is reached through.
-	above := func(task domain.Task) (domain.Task, bool) {
-		if by != InOrder && !task.Due.IsZero() {
-			return domain.Task{}, false
+	// above returns the index in shown of the listed task a step is reached through.
+	above := func(idx int) (int, bool) {
+		task := shown[idx]
+		if task.ParentID == "" || (by != InOrder && !task.Due.IsZero()) {
+			return -1, false
 		}
-		parent, ok := in[task.ParentID]
-		return parent, ok && (parent.Status != domain.StatusDone || task.Status == domain.StatusDone)
+		parentIdx, ok := in[task.ParentID]
+		if !ok {
+			return -1, false
+		}
+		parent := shown[parentIdx]
+		return parentIdx, parent.Status != domain.StatusDone || task.Status == domain.StatusDone
 	}
-	return slices.DeleteFunc(slices.Clone(shown), func(task domain.Task) bool {
-		first, ok := above(task)
-		parent, more := first, ok
+	out := make([]domain.Task, 0, len(shown))
+	for i := range shown {
+		parent, ok := above(i)
+		if !ok {
+			out = append(out, shown[i])
+			continue
+		}
 		// Old data may hold tasks that are steps of each other. Those hide nothing.
-		for steps := 0; more; steps++ {
+		cycle := false
+		for steps, cur, more := 0, parent, true; more; steps++ {
 			if steps > len(all) {
-				return false
+				cycle = true
+				break
 			}
-			parent, more = above(parent)
+			cur, more = above(cur)
 		}
-		return ok
-	})
+		if cycle {
+			out = append(out, shown[i])
+		}
+	}
+	return out
 }
 
 // dueFirst orders open tasks by day, then by priority, then by title. No day comes last.
@@ -135,8 +160,12 @@ func dueFirst(a, b domain.Task) int {
 		}
 		return -1
 	}
-	return cmp.Or(calendarDay(a.Due).Compare(calendarDay(b.Due)),
-		cmp.Compare(level(a.Priority), level(b.Priority)), cmp.Compare(a.Title, b.Title), cmp.Compare(a.ID, b.ID))
+	if !a.Due.IsZero() {
+		if c := compareDay(a.Due, b.Due); c != 0 {
+			return c
+		}
+	}
+	return cmp.Or(cmp.Compare(level(a.Priority), level(b.Priority)), cmp.Compare(a.Title, b.Title), cmp.Compare(a.ID, b.ID))
 }
 
 func level(p Priority) int {
