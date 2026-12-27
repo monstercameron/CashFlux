@@ -32,6 +32,7 @@ const FreeDays
 const Fresh
 const FromSavings
 const Grew
+const InRetirement
 const IncomeFile
 const KeptMoney
 const Largest
@@ -438,7 +439,8 @@ type Sales struct {
 Long, Short[]Sale
 // LongGain and ShortGain are their sums, below zero for a loss.
 LongGain, ShortGainmoney.Money
-// LeftOut are the sales whose gain nobody can know yet. They are in no list and in no sum.
+// LeftOut are the sales whose gain nobody can know yet, and those in a retirement account. They are
+// in no list and in no sum.
 LeftOut[]LeftOut
 // Unknown is how many of LeftOut have no known cost, and Missing are the currencies without an
 // exchange rate, whose sales are in the lists but in no sum.

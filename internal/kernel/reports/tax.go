@@ -226,21 +226,41 @@ func noRate(err error) bool {
 
 // sales returns the investments that were sold in a time, the newest first. One that was partly held
 // for more than a year is in both lists, with the gain of each part. Without an exchange rate a sale is
-// only in the list, in its own currency.
+// only in the list, in its own currency. Sales inside a retirement account only are named.
 func (f *facts) sales(days lookback.Period) (*Sales, error) {
 	all, err := kernel.List(f.r, kernel.RealizedSales)
 	if err != nil {
 		return nil, err
 	}
-	books := capgains.Books{Rates: f.rates, Accounts: map[string]string{}}
+	books, sheltered := capgains.Books{Rates: f.rates, Accounts: map[string]string{}}, map[string]bool{}
 	for _, account := range f.accounts {
 		books.Accounts[account.ID] = account.Currency
+		sheltered[account.ID] = account.Type == domain.TypeRetirement
 	}
-	sold, err := capgains.Gather(all, books, days.From, days.To.AddDate(0, 0, 1))
+	var taxed, untaxed []domain.RealizedSale
+	for _, sale := range all {
+		if sheltered[sale.AccountID] {
+			untaxed = append(untaxed, sale)
+		} else {
+			taxed = append(taxed, sale)
+		}
+	}
+	gather := func(sales []domain.RealizedSale) (capgains.Summary, error) {
+		out, err := capgains.Gather(sales, books, days.From, days.To.AddDate(0, 0, 1))
+		if err != nil {
+			err = fmt.Errorf("reports: gains: %w", err)
+		}
+		return out, err
+	}
+	sold, err := gather(taxed)
 	if err != nil {
-		return nil, fmt.Errorf("reports: gains: %w", err)
+		return nil, err
 	}
-	if len(sold.Sales) == 0 {
+	within, err := gather(untaxed)
+	if err != nil {
+		return nil, err
+	}
+	if len(sold.Sales)+len(within.Sales) == 0 {
 		return nil, nil
 	}
 	amount := func(minor int64) money.Money { return money.New(minor, f.rates.Base) }
@@ -276,6 +296,9 @@ func (f *facts) sales(days lookback.Period) (*Sales, error) {
 			sale.Undated = one.UndatedGainMinor != 0 || hasUndatedLot
 			out.Short = append(out.Short, sale)
 		}
+	}
+	for _, one := range within.Sales {
+		out.LeftOut = append(out.LeftOut, LeftOut{ID: one.ID, Name: cmp.Or(one.Name, one.Ticker), Day: one.Date, Why: InRetirement})
 	}
 	if now, later, loss := sold.DeductibleLossMinor(f.rates.Base); loss {
 		nowOut, laterOut := amount(now), amount(later)

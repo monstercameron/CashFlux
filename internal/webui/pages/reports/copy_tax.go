@@ -27,6 +27,8 @@ var copyTaxes = map[string]string{
 	"web.reports.tax.leftOut.note":            "What they brought cannot be worked out yet.",
 	"web.reports.tax.leftOut.costUnknown":     "Cost not known",
 	"web.reports.tax.leftOut.currencyUnclear": "Currency not known",
+	"web.reports.tax.retirement":              "In a retirement account",
+	"web.reports.tax.retirement.note":         "Gains and losses inside it do not count for this tax.",
 	"web.reports.tax.loss":                    "{amount} of the loss counts this year.",
 	"web.reports.tax.later":                   "{amount} goes over to next year.",
 

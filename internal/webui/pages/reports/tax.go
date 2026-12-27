@@ -228,13 +228,21 @@ func sales(ctx context.Context, tax rx.Getter[reports.Tax]) h.Node {
 				}
 				add("long", now.Long, now.LongGain)
 				add("short", now.Short, now.ShortGain)
-				if len(now.LeftOut) > 0 {
-					group := design.Group{ID: "leftOut", Title: i18n.T(ctx, "web.reports.tax.leftOut"), Note: i18n.T(ctx, "web.reports.tax.leftOut.note")}
-					for _, sale := range now.LeftOut {
-						group.Rows = append(group.Rows, design.Row{ID: sale.ID, Title: sale.Name, Detail: design.DayAlone(ctx, sale.Day, today),
-							Href: investmentsPage + openAddress(sale.ID), Reading: i18n.T(ctx, "web.reports.tax.leftOut."+string(sale.Why))})
+				unknown := design.Group{ID: "leftOut", Title: i18n.T(ctx, "web.reports.tax.leftOut"), Note: i18n.T(ctx, "web.reports.tax.leftOut.note")}
+				within := design.Group{ID: "retirement", Title: i18n.T(ctx, "web.reports.tax.retirement"), Note: i18n.T(ctx, "web.reports.tax.retirement.note")}
+				for _, sale := range now.LeftOut {
+					row := design.Row{ID: sale.ID, Title: sale.Name, Detail: design.DayAlone(ctx, sale.Day, today), Href: investmentsPage + openAddress(sale.ID)}
+					if sale.Why == reports.InRetirement {
+						within.Rows = append(within.Rows, row)
+						continue
 					}
-					groups = append(groups, group)
+					row.Reading = i18n.T(ctx, "web.reports.tax.leftOut."+string(sale.Why))
+					unknown.Rows = append(unknown.Rows, row)
+				}
+				for _, group := range []design.Group{unknown, within} {
+					if len(group.Rows) > 0 {
+						groups = append(groups, group)
+					}
 				}
 				return groups
 			}}),

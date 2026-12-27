@@ -97,7 +97,8 @@ type Sales struct {
 	Long, Short []Sale
 	// LongGain and ShortGain are their sums, below zero for a loss.
 	LongGain, ShortGain money.Money
-	// LeftOut are the sales whose gain nobody can know yet. They are in no list and in no sum.
+	// LeftOut are the sales whose gain nobody can know yet, and those in a retirement account. They are
+	// in no list and in no sum.
 	LeftOut []LeftOut
 	// Unknown is how many of LeftOut have no known cost, and Missing are the currencies without an
 	// exchange rate, whose sales are in the lists but in no sum.
@@ -108,7 +109,7 @@ type Sales struct {
 	LossNow, LossLater *money.Money
 }
 
-// SaleGap says what is not known about a sale.
+// SaleGap says why a sale is in no sum.
 type SaleGap string
 
 const (
@@ -117,9 +118,12 @@ const (
 	// CurrencyUnclear means that an older version kept the sale without its currency, and that its
 	// account is not in the household's.
 	CurrencyUnclear SaleGap = "currencyUnclear"
+	// InRetirement means that it was sold inside a retirement account. Tax asks for what is taken out of
+	// such an account, not for its sales: a gain is not taxed and a loss cannot be deducted.
+	InRetirement SaleGap = "retirement"
 )
 
-// LeftOut is a sale without a gain.
+// LeftOut is a sale that is in no sum.
 type LeftOut struct {
 	ID, Name string
 	Day      time.Time

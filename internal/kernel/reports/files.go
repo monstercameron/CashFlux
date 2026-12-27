@@ -37,6 +37,7 @@ const (
 	columnLong         = "long"
 	columnShort        = "short"
 	columnShortUndated = "shortUndated"
+	columnRetirement   = "retirement"
 	columnGain         = "gain"
 	columnMissing      = "missing" // the currencies without an exchange rate, which are in no amount of the row
 	columnCurrency     = "currency"
@@ -330,8 +331,12 @@ func (f *facts) soldFile(s *sheet, days lookback.Period) error {
 			s.add(sale.Gain.Currency, keepDay(sale.Day), csvsafe.Guard(sale.Name), s.called(held), f.rates.TwoDecimals.Plain(sale.Gain))
 		}
 	}
-	for _, sale := range sold.LeftOut { // Nobody knows the gain, so its cells stay empty.
-		s.add("", keepDay(sale.Day), csvsafe.Guard(sale.Name), "", "")
+	for _, sale := range sold.LeftOut { // The gain is not known or does not count, so its cells stay empty.
+		held := ""
+		if sale.Why == InRetirement {
+			held = s.called(columnRetirement)
+		}
+		s.add("", keepDay(sale.Day), csvsafe.Guard(sale.Name), held, "")
 	}
 	return nil
 }

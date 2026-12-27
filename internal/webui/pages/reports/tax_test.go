@@ -306,3 +306,15 @@ func TestTaxSentFieldShowsInlineValidationError(t *testing.T) {
 		t.Errorf("Sent by Apr 15 aria-invalid = %q, want true", invalid)
 	}
 }
+
+// A loss inside a retirement account cannot be deducted, so the page names the sale and offers no loss.
+func TestASaleInARetirementAccountIsOnlyNamed(t *testing.T) {
+	app := household(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts, domain.Account{ID: "ira", Name: "IRA", Class: domain.ClassAsset, Type: domain.TypeRetirement, Currency: "USD"})
+	kerneltest.Seed(t, app.Fixture, kernel.RealizedSales, domain.RealizedSale{ID: "ira-1", AccountID: "ira", Name: "Halden Robotics", Date: on(8, 3), GainMinor: -5_340_00, ShortTermGainMinor: -5_340_00})
+	s := at(t, app, "/reports?view=tax")
+	sees(t, s, "Sold investments", "In a retirement account", "Gains and losses inside it do not count for this tax.", "Halden Robotics")
+	if text := s.Text(); strings.Contains(text, "5,340") || strings.Contains(text, "counts this year") || strings.Contains(text, "Held for a year or less") {
+		t.Errorf("the page counts it: %s", text)
+	}
+}
