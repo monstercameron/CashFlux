@@ -6,6 +6,7 @@ package household_test
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -468,5 +469,21 @@ func TestPersonMoneyTotalsUseStyledClientSideLinks(t *testing.T) {
 		if cls, ok := a.Attr("class"); !ok || strings.TrimSpace(cls) == "" {
 			t.Errorf("money total link %q is missing design link styling class", a.Text())
 		}
+	}
+}
+
+// broken cannot be read.
+type broken struct{ household.API }
+
+func (broken) Page(context.Context, household.View) (household.Page, error) {
+	return household.Page{}, errors.New("disk")
+}
+
+// The room for an answer goes when none will come, or the reason would stand below a hole.
+func TestAFailedLoadKeepsNoRoomForAnAnswer(t *testing.T) {
+	s := open(t, broken{page.Example()}, "/household")
+	s.WaitFor("the reason", has(s, "Try again"))
+	if got := len(s.QueryAll(`[data-pending="true"]`)); got != 0 {
+		t.Errorf("%d answers still keep their room", got)
 	}
 }

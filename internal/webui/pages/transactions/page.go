@@ -148,7 +148,7 @@ func WithImporter(area transactions.API, files Receipts, home Home, importer Imp
 				ViewOnly: func(t *rx.Track) bool { s, ok := p.data.Get(t); return ok && !s.CanEdit },
 				Opening: func(t *rx.Track) *design.Opening {
 					s, ok := p.data.Get(t)
-					if !ok {
+					if !ok && p.data.Err(t) == nil {
 						return &design.Opening{Pending: true}
 					}
 					return p.opening(ctx, s)

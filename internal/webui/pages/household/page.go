@@ -60,7 +60,7 @@ func Page(area household.API) router.PageFunc {
 				ViewOnly: func(t *rx.Track) bool { now, ok := p.data.Get(t); return ok && !now.CanEdit },
 				Opening: func(t *rx.Track) *design.Opening {
 					now, ok := p.data.Get(t)
-					if !ok {
+					if !ok && p.data.Err(t) == nil {
 						return &design.Opening{Pending: true}
 					}
 					return opening(ctx, now, rc.Query(t, viewKey) != splitView)

@@ -6,6 +6,7 @@ package transactions_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"testing"
@@ -97,6 +98,7 @@ type spyFastTxnAPI struct {
 	fast          fastTxnService
 	pageCalled    chan struct{}
 	pageGate      chan struct{}
+	pageErr       error
 	choicesCalled chan struct{}
 	choicesGate   chan struct{}
 }
@@ -116,6 +118,9 @@ func (s *spyFastTxnAPI) PageWithStrip(ctx context.Context, view transactions.Vie
 		case <-ctx.Done():
 			return transactions.Page{}, transactions.Calendar{}, ctx.Err()
 		}
+	}
+	if s.pageErr != nil {
+		return transactions.Page{}, transactions.Calendar{}, s.pageErr
 	}
 	return s.fast.PageWithStrip(ctx, view, withStrip, skipChoices)
 }
@@ -357,5 +362,20 @@ func BenchmarkTapRecord(b *testing.B) {
 		b.StopTimer()
 		closeDrawer()
 		b.StartTimer()
+	}
+}
+
+// The room for an answer goes when none will come, or the reason would stand below a hole.
+func TestAFailedLoadKeepsNoRoomForAnAnswer(t *testing.T) {
+	app := household(t)
+	k, err := kernel.New(kernel.Config{Storage: app.Store, Clock: app.Clock, Identity: app.Identity})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := transactions.New(k).(fastTxnService)
+	s := app.Open(t, "/transactions", "/transactions", page.Page(&spyFastTxnAPI{spyTxnAPI: spyTxnAPI{API: raw}, fast: raw, pageErr: errors.New("disk")}), page.Copy)
+	s.WaitFor("the reason", has(s, "Try again"))
+	if got := len(s.QueryAll(`[data-pending="true"]`)); got != 0 {
+		t.Errorf("%d answers still keep their room", got)
 	}
 }
