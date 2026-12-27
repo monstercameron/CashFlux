@@ -51,7 +51,7 @@ func (p *page) currencies(ctx context.Context) h.Node {
 			case lookupDrawer:
 				return kit.Msg("web.settings.lookup")
 			}
-			return kit.Lit(named(ctx, id))
+			return namedText(ctx, id)
 		}, func(ctx context.Context, id string, close func()) h.Node {
 			switch now := data.Peek(); {
 			case !now.CanEdit:
@@ -65,6 +65,14 @@ func (p *page) currencies(ctx context.Context) h.Node {
 			}
 		}),
 	)
+}
+
+// namedText is named as a reactive text that follows live language changes.
+func namedText(ctx context.Context, code string) kit.Text {
+	return kit.Fn(func(t *rx.Track) string {
+		i18n.Locale(ctx)(t)
+		return named(ctx, code)
+	})
 }
 
 // named is a currency as people know it: "Euro (EUR)".
@@ -213,7 +221,7 @@ func rateFields(model *validate.TypedForm[settings.RateDraft], now settings.Curr
 func currencyOptions(ctx context.Context, codes []string) []kit.Option {
 	out := make([]kit.Option, len(codes))
 	for i, code := range codes {
-		out[i] = kit.Option{Value: code, Label: kit.Lit(named(ctx, code))}
+		out[i] = kit.Option{Value: code, Label: namedText(ctx, code)}
 	}
 	return out
 }
