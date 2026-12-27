@@ -48,7 +48,7 @@ var syncCopy = i18n.Catalog{
 
 		"web.settings.sync.how":      "How it works",
 		"web.settings.sync.how.text": "Sync keeps a copy of your records on a server and on your other devices.",
-		"web.settings.sync.files":    "Files you add are not synced. Each one stays on the device where you added it.",
+		"web.settings.sync.files":    "Files you add are not synced. Each one stays on the device where you added it. The rows of a table file do go along, because tiles show them.",
 		"web.settings.sync.cloud":    "CashFlux Cloud is not available yet. You can use a server of your own.",
 
 		"web.settings.sync.account":            "Account",

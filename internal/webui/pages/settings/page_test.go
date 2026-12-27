@@ -360,7 +360,7 @@ func TestSync(t *testing.T) {
 // The contents of files are not synced (internal/appstate/ownfiles.go). The section says so before
 // somebody turns sync on and as long as it is on.
 func TestSyncSaysThatFilesAreNotSynced(t *testing.T) {
-	const want = "Files you add are not synced. Each one stays on the device where you added it."
+	const want = "Files you add are not synced. Each one stays on the device where you added it. The rows of a table file do go along, because tiles show them."
 	for name, status := range map[string]settings.SyncStatus{
 		"off": {State: settings.SyncOff},
 		"on":  {State: settings.SyncDone, Account: "ana", Server: "sync.example"},
