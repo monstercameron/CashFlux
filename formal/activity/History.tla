@@ -97,8 +97,10 @@ Close(S) ==
        ELSE IF links # {} THEN Close(S \cup {Newest(links)})
        ELSE {}
 
-\* Every record is still as the newest of S left it.
-Current(S) == \A r \in Recs : On(S, r) # {} => db[r] = After(Newest(On(S, r)), r)
+\* Every record is still as the newest of S left it, or as the last entry on it did. Those are the same
+\* here. They are not when an undo mended a record too, which HistoryMends has: then what was undone in
+\* between left it otherwise. Unbroken makes sure that nothing else did.
+Current(S) == \A r \in Recs : On(S, r) # {} => db[r] \in {After(Newest(On(S, r)), r), After(Newest(On(entries, r)), r)}
 
 \* By time, each entry on a record starts from what the one before it left. Where one does not, two
 \* devices changed the record at once or something wrote without an entry, and the order in which the

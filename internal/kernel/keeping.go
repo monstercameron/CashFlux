@@ -166,6 +166,19 @@ func (l Later) Changed(ref RecordRef) bool {
 	return l.unknown || l.records[recordKey{ref.Table, ref.ID}]
 }
 
+// ChangedAny reports whether one of them wrote a record of a table.
+func (l Later) ChangedAny(table string) bool {
+	if l.unknown {
+		return true
+	}
+	for key := range l.records {
+		if key.table == table {
+			return true
+		}
+	}
+	return false
+}
+
 // Since reads the history for what an Undo leaves of what came later. A change that was undone in the
 // meantime counts as none. Without an Undo there is nothing.
 func (tx *Tx) Since() (Later, error) {
@@ -264,11 +277,14 @@ func Earlier[T any](tx *Tx, c Collection[T], id string) (value T, ok bool, err e
 	return value, err == nil, err
 }
 
-// Refusal returns why the invariants would refuse a reversal, or nil. The page asks before anybody
-// presses Undo.
-func (k *Kernel) Refusal(reversal Reversal) error {
+// Settle adds what the reactions with Mends write to what a reversal leaves (After), and returns why the
+// invariants would refuse it, or nil. The page asks before anybody presses Undo.
+func (k *Kernel) Settle(reversal Reversal) error {
 	if reversal.after == nil {
 		return nil
+	}
+	if err := k.react(reversal.after); err != nil {
+		return err
 	}
 	return k.check(reversal.after)
 }

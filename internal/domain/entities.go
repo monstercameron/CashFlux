@@ -405,6 +405,11 @@ func (r Reconciliation) Through() time.Time {
 	return r.At
 }
 
+// Is reports whether two values are the same match with a statement.
+func (r Reconciliation) Is(other Reconciliation) bool {
+	return r.At.Equal(other.At) && r.Through().Equal(other.Through())
+}
+
 // Category classifies transactions as income or expense; categories may nest.
 type Category struct {
 	ID    string       `json:"id"`

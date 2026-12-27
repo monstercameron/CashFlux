@@ -57,7 +57,7 @@ func (s service) plan(r kernel.Reader, now time.Time, changeID string, known *ke
 		}
 	}
 	if out.Blocked == NotBlocked || out.Blocked == Books { // a rule says more than that the books do not add up
-		if err := s.k.Refusal(reversal); err != nil {
+		if err := h.settle(&out, s.k, reversal); err != nil {
 			var invalid *kernel.InvalidError
 			if !errors.As(err, &invalid) {
 				return Plan{}, err
@@ -234,42 +234,41 @@ func (h *household) books(out *Plan, e entry, reversal kernel.Reversal) error {
 	if err := h.balances(out, e, reversal, before, after); err != nil {
 		return err
 	}
-	h.reopens(out, movedAccounts(reversal.Changes), before, after)
 	return nil
 }
 
-// reopens adds the statements that were matched and no longer are.
-func (h *household) reopens(out *Plan, moved map[string]bool, before, after integrity.Input) {
-	for _, account := range inOrder(after.Accounts) {
-		if !moved[account.ID] {
-			continue
-		}
-		at := slices.IndexFunc(before.Accounts, func(a domain.Account) bool { return a.ID == account.ID })
-		if at < 0 {
-			continue
-		}
-		for _, match := range account.Reconciliations {
-			if matched(before, before.Accounts[at], match) && !matched(after, account, match) {
-				statement := Statement{AccountID: account.ID, Account: account.Name, Day: dateutil.CalendarDayUTC(match.StatementDate)}
-				if match.StatementDate.IsZero() {
-					statement.Day = dateutil.RecordedDay(match.At, h.now)
-				}
-				out.Reopens = append(out.Reopens, statement)
-			}
-		}
+// settle carries out what follows from the reversal, says which statements have to be matched again, and
+// returns why it is refused.
+func (h *household) settle(out *Plan, k *kernel.Kernel, reversal kernel.Reversal) error {
+	before, err := kernel.List(reversal.After(), kernel.Accounts)
+	if err != nil {
+		return err
 	}
+	if err := k.Settle(reversal); err != nil {
+		return err
+	}
+	after, err := kernel.ByID(reversal.After(), kernel.Accounts)
+	if err != nil {
+		return err
+	}
+	h.reopens(out, before, after)
+	return nil
 }
 
-// matched reports whether the ticked entries of an account still come to a statement.
-func matched(books integrity.Input, account domain.Account, match domain.Reconciliation) bool {
-	account.Reconciliations = []domain.Reconciliation{match}
-	one := integrity.Input{Rates: books.Rates, Today: books.Today, Accounts: []domain.Account{account}}
-	for _, t := range books.Transactions {
-		if t.AccountID == account.ID {
-			one.Transactions = append(one.Transactions, t)
+// reopens adds the statements that no longer count as matched.
+func (h *household) reopens(out *Plan, before []domain.Account, after map[string]domain.Account) {
+	for _, account := range inOrder(before) {
+		for _, match := range account.Reconciliations {
+			if slices.ContainsFunc(after[account.ID].Reconciliations, match.Is) {
+				continue
+			}
+			statement := Statement{AccountID: account.ID, Account: account.Name, Day: dateutil.CalendarDayUTC(match.StatementDate)}
+			if match.StatementDate.IsZero() {
+				statement.Day = dateutil.RecordedDay(match.At, h.now)
+			}
+			out.Reopens = append(out.Reopens, statement)
 		}
 	}
-	return !slices.ContainsFunc(integrity.Run(one), func(f integrity.Finding) bool { return f.Check == integrity.CheckReconcileDrift })
 }
 
 // findingKey says which finding it is, whatever its amounts are.

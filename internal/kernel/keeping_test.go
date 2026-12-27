@@ -58,7 +58,7 @@ func TestARuleIsKeptWhoeverWrites(t *testing.T) {
 	freed := do(t, f, rename("a", to("Groceries")))
 	taken := do(t, f, rename("b", to("Food")))
 	back := reversal(t, f, freed.EntryID)
-	if err := kernelRefusal(t, f, freed.EntryID); !broken(err) {
+	if err := refusal(t, f, freed.EntryID); !broken(err) {
 		t.Errorf("the preview of %+v says %v", back.Entries, err)
 	}
 	if _, err := f.Reverse(t.Context(), freed.EntryID, yes); !broken(err) {
@@ -75,14 +75,14 @@ func TestARuleIsKeptWhoeverWrites(t *testing.T) {
 	}
 }
 
-func kernelRefusal(t *testing.T, f *kerneltest.Fixture, id string) error {
+func refusal(t *testing.T, f *kerneltest.Fixture, id string) error {
 	t.Helper()
 	_, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (struct{}, error) {
 		back, err := kernel.ReversalOf(r, f.Now(), id)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return struct{}{}, f.Refusal(back)
+		return struct{}{}, f.Settle(back)
 	})
 	return err
 }

@@ -30,8 +30,8 @@ func (k *Kernel) DoWithFiles(ctx context.Context, contents []FileContents, cmd C
 func (k *Kernel) DropStray(ctx context.Context, files []HeldFile, named func(Reader) (map[string]bool, error)) error
 func (k *Kernel) Files() Files
 func (k *Kernel) Now() time.Time
-func (k *Kernel) Refusal(reversal Reversal) error
 func (k *Kernel) Reverse(ctx context.Context, entryID string, agree func(tx *Tx, reversal Reversal) error) (Receipt, error)
+func (k *Kernel) Settle(reversal Reversal) error
 func (k *Kernel) StrayFiles(ctx context.Context, named func(Reader) (map[string]bool, error)) ([]HeldFile, error)
 func (k *Kernel) TidyFiles(ctx context.Context, named func(Reader) (map[string]bool, error)) (int, error)
 func (k *Kernel) Today() time.Time
@@ -40,6 +40,7 @@ func (k *Kernel) TrimHistory(ctx context.Context) (Receipt, error)
 func (k *Kernel) Undo(ctx context.Context, receipt Receipt) (Receipt, error)
 func (ks Keyspace) Table() string
 func (l Later) Changed(ref RecordRef) bool
+func (l Later) ChangedAny(table string) bool
 func (p *Problems) Add(field, code string, args ...any)
 func (p *Problems) Err() error
 func (r Receipt) Changed() bool
@@ -245,6 +246,10 @@ Namestring
 Tables[]string
 // Run reads the staged changes with Deltas. An error abandons the whole command.
 Runfunc(tx *Tx) error
+// Mends makes a reaction run after an Undo and a Redo too, for what has to be true of the records that
+// come back together with those that stay. It writes nothing when an Undo just puts back what was there
+// before (Tx.Since). What it writes is part of the Undo, and putting that back takes it along.
+Mendsbool
 }
 type Identity interface {
 Actor() Actor

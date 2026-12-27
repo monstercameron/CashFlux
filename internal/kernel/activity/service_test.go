@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/kernel/activity"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -33,8 +34,8 @@ type fixture struct {
 	area activity.API
 }
 
-func newFixture(t *testing.T) fixture {
-	f := kerneltest.New(t)
+func newFixture(t *testing.T, options ...func(*kernel.Config)) fixture {
+	f := kerneltest.New(t, options...)
 	kerneltest.Seed(t, f, kernel.Members, domain.Member{ID: "member-owner", Name: "Priya", Role: domain.RoleOwner},
 		domain.Member{ID: "member-admin", Name: "Alex", Role: domain.RoleAdmin}, domain.Member{ID: "member-viewer", Name: "Mia", Role: domain.RoleViewer})
 	kerneltest.Seed(t, f, kernel.Accounts,
@@ -782,7 +783,7 @@ func TestBalanceTypedInSince(t *testing.T) {
 
 // The day of a statement is a date on paper, and is not moved by a time zone.
 func TestStatementsAreMatchedAgain(t *testing.T) {
-	f := newFixture(t)
+	f := newFixture(t, func(c *kernel.Config) { c.Reactions = accounts.Reactions() })
 	matched := shopping("t", "Whole Foods", -8420)
 	matched.Cleared, matched.ClearedAt = true, f.Now()
 	id := write(f, "transactions.add", kernel.Transactions, matched)

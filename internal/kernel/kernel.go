@@ -22,6 +22,10 @@ type Hook struct {
 	Tables []string
 	// Run reads the staged changes with Deltas. An error abandons the whole command.
 	Run func(tx *Tx) error
+	// Mends makes a reaction run after an Undo and a Redo too, for what has to be true of the records that
+	// come back together with those that stay. It writes nothing when an Undo just puts back what was there
+	// before (Tx.Since). What it writes is part of the Undo, and putting that back takes it along.
+	Mends bool
 }
 
 // Config is what a Kernel is made of. Storage, Clock and Identity are required.
@@ -316,17 +320,29 @@ func (k *Kernel) plan(tx *Tx, cmd Command) error {
 	if err := k.runStep(tx, cmd.Name, cmd.Plan); err != nil {
 		return err
 	}
-	if !tx.reversing && !cmd.Whole {
-		for _, hook := range k.reactions {
-			if err := k.runHook(tx, hook); err != nil {
-				return err
-			}
+	if err := k.react(tx); err != nil {
+		return err
+	}
+	return k.check(tx)
+}
+
+// react runs the reactions on what tx has staged.
+func (k *Kernel) react(tx *Tx) error {
+	if tx.whole {
+		return nil
+	}
+	for _, hook := range k.reactions {
+		if tx.reversing && !hook.Mends {
+			continue
 		}
-		if err := k.runHook(tx, lettingGo); err != nil {
+		if err := k.runHook(tx, hook); err != nil {
 			return err
 		}
 	}
-	return k.check(tx)
+	if tx.reversing {
+		return nil
+	}
+	return k.runHook(tx, lettingGo)
 }
 
 // check runs the invariants on what tx has staged.

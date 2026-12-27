@@ -19,7 +19,14 @@ const NoticeReopened = "accounts.notice.reopened"
 // itself made untrue, whichever area made the change. The newest of them is what the person is
 // asked to match again: a balance covers all entries before it, so when it is right, so are the
 // earlier ones.
+//
+// An Undo of an older change does the same to what was matched since, and also to a match that comes back
+// but no longer adds up. One that just puts back what was there before leaves it as it was.
 func reopen(tx *kernel.Tx) error {
+	since, err := tx.Since()
+	if err != nil {
+		return err
+	}
 	deltas, err := kernel.Deltas(tx, kernel.Transactions)
 	if err != nil {
 		return err
@@ -48,6 +55,9 @@ func reopen(tx *kernel.Tx) error {
 		if !found || (!accountTouched[id] && !concerned(account, deltas)) {
 			continue
 		}
+		if tx.Undoing() && !since.Changed(kernel.RefOf(kernel.Accounts, id)) && !since.ChangedAny(kernel.Transactions.Table()) {
+			continue
+		}
 		if after == nil {
 			if after, err = kernel.List(tx, kernel.Transactions); err != nil {
 				return err
@@ -59,6 +69,9 @@ func reopen(tx *kernel.Tx) error {
 			was = account
 		}
 		if err := reopenAccount(tx, account, func(match domain.Reconciliation) bool {
+			if tx.Undoing() && !slices.ContainsFunc(was.Reconciliations, match.Is) {
+				return !reconcile.Holds(account, after, match)
+			}
 			return (forced[id] || !reconcile.Holds(account, after, match)) && held(was, before, match)
 		}); err != nil {
 			return err
@@ -98,9 +111,7 @@ func reopenAccount(tx *kernel.Tx, account domain.Account, untrue func(domain.Rec
 
 // held reports whether a match was there and true before the change.
 func held(was domain.Account, before []domain.Transaction, match domain.Reconciliation) bool {
-	at := slices.IndexFunc(was.Reconciliations, func(r domain.Reconciliation) bool {
-		return r.At.Equal(match.At) && r.Through().Equal(match.Through())
-	})
+	at := slices.IndexFunc(was.Reconciliations, match.Is)
 	return at >= 0 && reconcile.Holds(was, before, was.Reconciliations[at])
 }
 
@@ -133,7 +144,13 @@ func accountChanges(tx *kernel.Tx) (before map[string]domain.Account, touched, f
 		} else {
 			before[d.ID] = domain.Account{} // new, so it had no match
 		}
-		if d.Before == nil || d.After == nil || len(d.After.Reconciliations) == 0 {
+		if d.After == nil || len(d.After.Reconciliations) == 0 {
+			continue
+		}
+		if tx.Undoing() {
+			touched[d.ID] = true // a match can come back with the account or on its own
+		}
+		if d.Before == nil {
 			continue
 		}
 		switch {

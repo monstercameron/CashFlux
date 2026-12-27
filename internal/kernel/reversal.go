@@ -58,10 +58,9 @@ type Reversal struct {
 	after *Tx
 }
 
-// After returns the dataset as the reversal leaves it, for example to work out balances. Nothing is
-// missing from it: reactions do not run when something is undone, and invariants write nothing, though
-// one can still refuse, which Kernel.Refusal says. It is nil when there is an Obstacle, and only valid as long as the Reader the
-// reversal came from.
+// After returns the dataset as the reversal leaves it, for example to work out balances. What the
+// reactions with Mends add is missing until Kernel.Settle. It is nil when there is an Obstacle, and only
+// valid as long as the Reader the reversal came from.
 func (r Reversal) After() Reader {
 	if r.after == nil {
 		return nil
@@ -109,6 +108,11 @@ func ReversalOf(r Reader, now time.Time, entryID string) (Reversal, error) {
 			p.touching[key] = append(p.touching[key], e)
 		}
 	}
+	if undone {
+		if target, err = p.putBack(target); err != nil {
+			return Reversal{}, err
+		}
+	}
 	p.out = Reversal{Entries: []auditlog.Entry{target}, PutsBack: undone}
 	if err := p.plan(); err != nil {
 		return Reversal{}, err
@@ -138,6 +142,7 @@ type planner struct {
 	touching map[recordKey][]auditlog.Entry // every entry on a record
 	whole    []auditlog.Entry               // entries that replaced the whole household
 	taken    map[string]bool                // the ids of out.Entries
+	already  recordKey                      // a record that the undo of something else has mended
 	out      Reversal
 }
 
@@ -163,6 +168,10 @@ func (p *planner) plan() error {
 		found = slices.DeleteFunc(found, func(l loose) bool { return l.absent && !p.removedSince(l.to) })
 		if len(found) == 0 {
 			p.out.Changes, p.out.after = tx.changes(), tx
+			if len(p.out.Changes) == 0 && p.already != (recordKey{}) {
+				p.block(obstacle{ChangedSince, p.already.table, p.already.id})
+				p.out.after = nil
+			}
 			return nil
 		}
 		if !p.addFor(found[0]) {
@@ -395,7 +404,13 @@ func (p *planner) disturbed() (obstacle, error) {
 				return obstacle{}, err
 			}
 			current := check(raw, recordedOf(key.table, key.id), key.table)
-			if current != change.After || !p.unbroken(key) {
+			if current != change.After {
+				if !p.mended(key, current) {
+					return obstacle{ChangedSince, key.table, key.id}, nil
+				}
+				p.already = key
+			}
+			if !p.unbroken(key) {
 				return obstacle{ChangedSince, key.table, key.id}, nil
 			}
 		}
@@ -403,7 +418,44 @@ func (p *planner) disturbed() (obstacle, error) {
 	return obstacle{}, nil
 }
 
-func (p *planner) unbroken(key recordKey) bool {
+// mends reports whether an undo wrote a record that nothing it took back had touched: a reaction with
+// Mends did, because of what came back. Such a change stays when an older one is taken back. It is no
+// change that somebody made and could undo, and the same reaction looks again.
+func (p *planner) mends(e auditlog.Entry, key recordKey) bool {
+	return e.IsUndo() && !slices.ContainsFunc(e.Undoes, func(id string) bool {
+		undone, known := p.trail.Entry(id)
+		return !known || touches(undone, key)
+	})
+}
+
+// mended reports whether a record is as the last entry on it left it. That is not how the newest of the
+// taken ones did when an undo in between mended the record. Everything in between was undone, or it would
+// have been taken along, and unbroken makes sure that nothing else is there.
+// formal/activity/HistoryMends.tla has the reasons.
+func (p *planner) mended(key recordKey, current string) bool {
+	chain := p.chain(key)
+	return len(chain) > 0 && changeOf(chain[len(chain)-1], key).After == current
+}
+
+// putBack returns an undo that is taken back, without what it mended when that has changed since: a
+// record that somebody has worked on in the meantime stays as it is.
+func (p *planner) putBack(undo auditlog.Entry) (auditlog.Entry, error) {
+	var failed error
+	undo.Changes = slices.DeleteFunc(slices.Clone(undo.Changes), func(change auditlog.RecordChange) bool {
+		key := recordKey{change.Table, change.ID}
+		if failed != nil || !p.mends(undo, key) {
+			return false
+		}
+		_, untouched, err := Recorded(p.r, change)
+		failed = err
+		chain := p.chain(key)
+		return !untouched || chain[len(chain)-1].ID != undo.ID
+	})
+	return undo, failed
+}
+
+// chain returns every entry on a record, oldest first.
+func (p *planner) chain(key recordKey) []auditlog.Entry {
 	chain := slices.Clone(p.touching[key])
 	slices.SortFunc(chain, func(a, b auditlog.Entry) int {
 		if a.Later(b) {
@@ -411,6 +463,11 @@ func (p *planner) unbroken(key recordKey) bool {
 		}
 		return -1
 	})
+	return chain
+}
+
+func (p *planner) unbroken(key recordKey) bool {
+	chain := p.chain(key)
 	since := false         // the oldest entry that is taken back, or anything after it
 	var lost, had []string // values that lost their place before it, and those the record has had since
 	for i, e := range chain {

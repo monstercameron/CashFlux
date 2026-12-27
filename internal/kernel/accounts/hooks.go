@@ -9,7 +9,7 @@ func Reactions() []kernel.Hook {
 	return []kernel.Hook{
 		{Name: "accounts.markEntries", Tables: []string{kernel.Transactions.Table(), kernel.BalanceSnapshots.Table()}, Run: markEntries},
 		{Name: "accounts.keepPayments", Tables: []string{kernel.Accounts.Table()}, Run: keepPayments},
-		{Name: "accounts.reopen", Tables: []string{kernel.Transactions.Table(), kernel.Accounts.Table()}, Run: reopen},
+		{Name: "accounts.reopen", Tables: []string{kernel.Transactions.Table(), kernel.Accounts.Table()}, Run: reopen, Mends: true},
 	}
 }
 
