@@ -231,7 +231,7 @@ var shortOf = map[safespend.Verdict]ShortKind{
 // short says what Home says is missing; nil when nothing is, and without an account that holds cash.
 func (b *book) short() *Short {
 	kind, missing := shortOf[b.spend.Verdict]
-	if !missing || len(b.spend.Accounts) == 0 {
+	if !missing || len(b.spend.Accounts) == 0 && len(b.spend.OverdrawnAccounts) == 0 {
 		return nil
 	}
 	return &Short{Kind: kind, Amount: b.spend.Lacking}
