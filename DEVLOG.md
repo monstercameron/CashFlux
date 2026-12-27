@@ -4,6 +4,15 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: proofs that start at the stored records
+
+Eleven new Lean modules with 124 theorems. The two worst faults they found were second copies of a rule: which due date a
+payment belongs to, and what is still to come. The formulas were right and proved; the choice of what goes into them was
+not modelled. The new proofs start at the stored records and go through the functions that the pages call.
+
+A test about the days a bill can be moved to quietly skipped most of its rows. Every line of the recorded numbers is
+counted now. 501 functions are still marked as gaps; most of them check forms, name things or sort lists.
+
 ## 2026-12-27: analysis, wealth and the assistant, second pass
 
 The assistant's built-in answers now look for the names of the household before they look for topics. A name made only of

@@ -7,6 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- Proofs for the figures of Home, Transactions, moving bills, Planning, Investments, Accounts, Goals, Bills, Health and Allocate, each tied to the real functions by recorded numbers.
 - Random tests for loans with changing rates, budgets through months of changes, money back, time zones, and answers that must not share data.
 - Models of saving in several windows (a failed read is tried again quietly) and of undoing a transfer between currencies.
 - Tests with random but repeatable data for kept answers, Undo, loans, bills and retirement.
@@ -100,6 +101,10 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Home warns about coming bills when an exchange rate is missing.
+- "Lowest cash in 60 days", which formulas can use, leaves out bills that are paid and counts those that are late.
+- A bill made from a payment keeps its next due date. Weekly and daily bills used to lose it.
+- Home no longer takes a bill off the coming months' cash twice when it was paid early, and a bill in another currency no longer empties that tile.
 - Planning: a retirement plan too large to work out is refused before it is saved, and the likely range leaves out what cannot be worked out.
 - Reports: the Deductions file names spending without an exchange rate, and a full payment of money back is not called a part.
 - Credit: the used share comes from exact amounts, and "pay $0.00" is gone.
