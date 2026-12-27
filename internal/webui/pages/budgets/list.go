@@ -263,7 +263,8 @@ func rowReading(ctx context.Context, line budgets.Line) (string, design.Tone) {
 }
 
 func readingWith(ctx context.Context, line budgets.Line, format func(money.Money) string) (string, design.Tone) {
-	key, amount, tone := "left", line.Left, design.Plain
+	left := line.LeftAfterTransfer()
+	key, amount, tone := "left", left, design.Plain
 	switch line.Standing {
 	case budgets.OverLimit:
 		key, amount, tone = "over", line.By, design.Bad
@@ -279,7 +280,7 @@ func readingWith(ctx context.Context, line budgets.Line, format func(money.Money
 			amount = line.BillsDue.Amount
 		}
 	case budgets.Ended:
-		if key = "ended"; line.Left.IsZero() {
+		if key = "ended"; left.IsZero() {
 			key = "used"
 		}
 	case budgets.Planned:

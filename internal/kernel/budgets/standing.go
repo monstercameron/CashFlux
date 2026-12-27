@@ -69,6 +69,18 @@ func (l Line) Group() Group {
 // needLook are the standings that need a look, the worst first.
 var needLook = []Standing{OverLimit, ShortForBills, HeadingOver, NearlyUsed}
 
+// LeftAfterTransfer returns what remains of the budget after direct spending and bills already
+// paid by outgoing transfer. Saving budgets are unchanged.
+func (l Line) LeftAfterTransfer() money.Money {
+	if l.Saving || !l.PaidByTransfer.IsPositive() {
+		return l.Left
+	}
+	if after, err := budgeting.PeriodLeft(l.Left, l.PaidByTransfer); err == nil {
+		return after
+	}
+	return l.Left
+}
+
 // stand works out the standing of a budget and where today is in its period.
 func (p picture) stand(line *Line) {
 	today := dateutil.DayStart(p.now)
@@ -83,12 +95,7 @@ func (p picture) stand(line *Line) {
 		return
 	}
 	line.By = money.Zero(line.Left.Currency)
-	trulyLeft := line.Left
-	if !line.Saving && line.PaidByTransfer.IsPositive() {
-		if after, err := budgeting.PeriodLeft(line.Left, line.PaidByTransfer); err == nil {
-			trulyLeft = after
-		}
-	}
+	trulyLeft := line.LeftAfterTransfer()
 	open := trulyLeft.IsPositive()
 	hasPaid := line.Spent.IsPositive() || (!line.Saving && line.PaidByTransfer.IsPositive())
 	billsDue := line.BillsDue.Amount.IsPositive()

@@ -159,3 +159,40 @@ func TestBudgetRowAndDrawerNameTransferPaidAmount(t *testing.T) {
 		}
 	}
 }
+
+func TestRowReadingDeductsPaidByTransferForEndedAndActiveBudgets(t *testing.T) {
+	usd := func(minor int64) money.Money { return money.New(minor, "USD") }
+	enBundle := i18n.NewBundle("en")
+	enBundle.AddCatalog("en", Copy)
+	enCtx := i18n.WithLocale(i18n.WithBundle(context.Background(), enBundle), "en")
+	prevLang := design.Language()
+	design.SetLanguage("en")
+	defer design.SetLanguage(prevLang)
+
+	// Ended period fully paid by transfer ($300 of $300) must read "All used", not "$300.00 left over".
+	endedCar := budgets.Line{
+		Limit: usd(30000), Spent: usd(0), Left: usd(30000), PaidByTransfer: usd(30000), Free: usd(0),
+		Standing: budgets.Ended,
+	}
+	if got, _ := rowReading(enCtx, endedCar); got != "All used" {
+		t.Errorf("ended transfer-paid Car reading = %q, want %q", got, "All used")
+	}
+
+	// Ended period partially paid by transfer ($1,300 limit, $117.97 spent, $1,100 transfer) must read "$82.03 left over".
+	endedTrans := budgets.Line{
+		Limit: usd(130000), Spent: usd(11797), Left: usd(118203), PaidByTransfer: usd(110000), Free: usd(8203),
+		Standing: budgets.Ended,
+	}
+	if got, _ := rowReading(enCtx, endedTrans); got != "$82.03 left over" {
+		t.Errorf("ended Transportation reading = %q, want %q", got, "$82.03 left over")
+	}
+
+	// Active period partially paid by transfer ($350 limit, $0 spent, $300 transfer) must read "$50.00 left".
+	activeCar := budgets.Line{
+		Limit: usd(35000), Spent: usd(0), Left: usd(35000), PaidByTransfer: usd(30000), Free: usd(5000),
+		Standing: budgets.Fine,
+	}
+	if got, _ := rowReading(enCtx, activeCar); got != "$50.00 left" {
+		t.Errorf("active Car reading = %q, want %q", got, "$50.00 left")
+	}
+}
