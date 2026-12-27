@@ -4,6 +4,17 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: files after a restore, and files in sync
+
+The restore stays one write, and the move of the files follows in small checked steps. The TLA+ model (`MoveOut.tla`)
+showed that comparing the contents before the write is not enough, so the write requires that nothing changed since the
+start. A file with a change that can still be undone waits, because an undo compares the whole record.
+
+A trial on two devices showed that only the records of files travel, never their contents. The app says so now. A sealed
+transfer of files is a decision for the owner: it needs new calls on the server, a limit and deletion.
+
+A handler for an answer of the browser must live until the answer comes, even when nobody waits for it any more.
+
 ## 2026-12-27: paying off an old card is money that leaves
 
 The usual month left out every payment to a card, because what is bought with a card counts as spending already. For
