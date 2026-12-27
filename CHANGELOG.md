@@ -44,6 +44,7 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- A budget that starts in the middle of a period counts that period in part: the amount from its first day on, and only what was spent from that day. Budgets, Home, Reports, the year plan, closing a month and the assistant all show the same figures.
 - Transactions and Studio open faster on a phone. With 3,000 transactions every page now opens in under a second on the phone that we measure with.
 - Combining two devices with a long history is much faster.
 - The proof that two halves of a period have the same due dates as the whole holds for every rhythm, without assumptions about the calendar.
@@ -88,6 +89,10 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Suggestions to adjust a budget use steps that fit the currency, such as whole yen.
+- Spreading savings over accounts in other currencies never adds more than was asked, and says so when a share is too small to add.
+- "Why is this over?" names bills paid by transfer when they are the reason.
+- Raising, lowering or covering a budget with a limit on what carries over gives the amount the preview showed, and leaves what carries into next month alone.
 - Links from Files to Studio tiles, from Investments to a new account, from Help to Settings, and from debt alerts to Move money open the right place.
 - A link to a day opens the calendar on that day's month, and the assistant's budget links open the month they speak of.
 - Links that open a bill payment carry its due date, so going Back cannot pay the next one by mistake.

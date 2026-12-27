@@ -4,6 +4,14 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: the rest of the budget faults the proofs found
+
+A budget of 100 dollars with a limit on what carries over offered 160 dollars after "20% less" and then saved 120: the
+limit moved along with the change. It now follows the ordinary amount of the budget, in the Lean model too. Nine places
+each had their own idea of a budget that starts in the middle of a month; they now share one rule, which is written in
+`docs/port/DECISIONS.md` and tested against all nine. More than 70 test cases compare the preview, the saved amount, the
+page and Undo for all four ways of budgeting, in currencies with zero, two and three decimals.
+
 ## 2026-12-27: ease of use and links, second pass
 
 All serious findings of the morning are fixed in both areas. The new faults came from following a task to its end: a
