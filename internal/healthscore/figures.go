@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/carduse"
 	"github.com/monstercameron/CashFlux/internal/cashflow"
+	"github.com/monstercameron/CashFlux/internal/categorytree"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -192,16 +193,11 @@ func (g *gauge) measureBudgetsWith(records Records, closed bool, periodCache map
 	}
 	g.Month = at
 	view.Period.Anchor, view.Period.Now, view.ShowPrior, view.PoolRollover = at, at.Add(noon), false, false
-	if sb != nil {
-		view.Recurring = sb.smoothed
-	} else {
-		var smoothed []domain.Recurring
-		for _, r := range view.Recurring {
-			if r.Active() && r.Amount.IsNegative() && r.Smooths() {
-				smoothed = append(smoothed, r)
-			}
-		}
-		view.Recurring = smoothed
+	if len(view.Accounts) == 0 {
+		view.Accounts = records.Accounts
+	}
+	if sb == nil {
+		view.Recurring = activeBills(view.Recurring)
 	}
 	// Use the pre-bucketed month index when available; otherwise fall back to filtering the
 	// already-refund-netted ledger slice so linked refunds are never dropped.
@@ -239,10 +235,19 @@ func (g *gauge) measureBudgetsWith(records Records, closed bool, periodCache map
 			return
 		}
 		in := view
+		var smoothedBills, allBills []domain.Recurring
+		var hasBills bool
+		if plan != nil {
+			in.Categories = plan.cats
+			smoothedBills, allBills, hasBills = plan.smoothed, plan.recurring, plan.hasBills
+		} else if len(view.Recurring) > 0 {
+			covers := categorytree.DescendantsOfAll(view.Categories, budget.TrackedCategoryIDs())
+			smoothedBills, allBills, hasBills = recurringFor(budget, covers, view.Recurring)
+		}
 		winStart, winEnd := start, end
 		if in.Carries(budget) {
 			winStart = rolloverWindowStart(budget, start, view.Period)
-		} else if len(view.Recurring) == 0 && view.Period.Now.After(start) && view.Period.Now.Before(end) {
+		} else if len(smoothedBills) == 0 && view.Period.Now.After(start) && view.Period.Now.Before(end) {
 			nowWall := dateutil.WallClockUTC(view.Period.Now)
 			cutoff := time.Date(nowWall.Year(), nowWall.Month(), nowWall.Day()+1, 0, 0, 0, 0, start.Location())
 			if isMonthStart(start) && !isMonthStart(cutoff) {
@@ -253,15 +258,16 @@ func (g *gauge) measureBudgetsWith(records Records, closed bool, periodCache map
 			}
 		}
 		var narrowed []domain.Transaction
-		if plan != nil {
-			in.Categories = plan.cats
-			if plan.byMonth != nil && (plan.byMonth.since.IsZero() || !winStart.Before(plan.byMonth.since)) {
-				narrowed = plan.byMonth.between(winStart, winEnd)
-			} else {
-				narrowed = sliceWindow(winStart, winEnd)
-			}
+		if plan != nil && plan.byMonth != nil && (plan.byMonth.since.IsZero() || !winStart.Before(plan.byMonth.since)) {
+			narrowed = plan.byMonth.between(winStart, winEnd)
 		} else {
 			narrowed = sliceWindow(winStart, winEnd)
+		}
+		in.Recurring = smoothedBills
+		if hasBills {
+			if has, known := sb.hasTransferIn(winStart, winEnd); (known && has) || (!known && hasOutgoingTransfer(narrowed)) {
+				in.Recurring = allBills
+			}
 		}
 		narrowedLedger := budgeting.NettedLedger(narrowed)
 		in.Transactions = narrowed
@@ -277,12 +283,16 @@ func (g *gauge) measureBudgetsWith(records Records, closed bool, periodCache map
 			out.fail(kept.Error)
 			return
 		}
+		status := kept.Status
+		if kept.CommitmentError == nil {
+			status = status.WithPaid(kept.Committed.PaidByTransfer)
+		}
 		g.Limited++
-		if kept.Status.State != budgeting.StateOver {
+		if status.State != budgeting.StateOver {
 			g.Held++
 			return
 		}
-		over, err := kept.Status.Remaining.NegChecked()
+		over, err := status.Remaining.NegChecked()
 		if err == nil {
 			over, err = view.Rates.Convert(over, view.Rates.Base)
 		}
