@@ -4,6 +4,7 @@ package goals
 
 import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/rounding"
 )
 
 // Reactions returns the consequences this area adds to other areas' commands.
@@ -18,5 +19,6 @@ func Reactions() []kernel.Hook {
 func Invariants() []kernel.Hook {
 	return []kernel.Hook{
 		kernel.Keep("goals.onePayer", []string{kernel.Goals.Table(), kernel.Accounts.Table()}, onePayer),
+		rounding.Once(),
 	}
 }

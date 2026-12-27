@@ -129,6 +129,56 @@ func TestRoundingUpIsOnInOnePlaceOnly(t *testing.T) {
 	b.refused(err, goals.ProblemRoundUpTwice)
 }
 
+// An Undo of an older change does not turn the second one on, and says why. The Undo right after a change works.
+func TestAnUndoTurnsRoundingUpOnInOnePlaceOnly(t *testing.T) {
+	u := newUndoing(t)
+	u.account("s", "Savings", domain.TypeSavings, 100_00)
+	u.done(u.goal("g", "s"))
+	inGoals := func(on bool) (kernel.Receipt, error) {
+		return u.h.Goals.SetRoundUps(u.ctx, goals.RoundUpRule{On: on, GoalID: "g"})
+	}
+	form, err := u.h.Workflows.Form(u.ctx, workflows.Seed{ReadyID: workflows.RoundUpID})
+	u.ok(err)
+	form.Draft.On, form.Draft.Name = false, "Coins"
+	form.Draft.Actions = []workflows.Action{{Kind: workflows.ActionRoundUp, FromAccountID: "a", ToAccountID: "s", Step: 1}}
+	u.done(u.h.Workflows.Add(u.ctx, form.Draft))
+	monthly := func(on bool) (kernel.Receipt, error) { return u.h.Workflows.SetOn(u.ctx, workflows.RoundUpID, on) }
+
+	u.done(inGoals(true))
+	u.thereAndBack(u.done(inGoals(false))) // which leaves it on
+	off := u.done(inGoals(false))
+	u.thereAndBack(u.done(monthly(true)))
+	u.done(monthly(true))
+	u.refused(off.EntryID, goals.RuleRoundUpOnce)
+
+	off = u.done(monthly(false))
+	u.done(inGoals(true))
+	u.refused(off.EntryID, goals.RuleRoundUpOnce)
+
+	freed, err := u.h.Goals.Remove(u.ctx, "g")
+	removed := u.done(freed.Receipt, err)
+	u.done(monthly(true))
+	u.refused(removed.EntryID, goals.RuleRoundUpOnce)
+	u.done(monthly(false))
+	if got := u.undo(removed.EntryID); got != "" {
+		t.Errorf("nothing stands in the way any more, and the goal does not come back: %s", got)
+	}
+}
+
+// Preferences that nobody can read keep nobody from saving something else.
+func TestDamagedPreferencesStopNoGoal(t *testing.T) {
+	b := newLeftBooks(t)
+	b.ok(kernel.Receipt{}, b.app.Store().SetSettingKV("cashflux:prefs", "{broken"))
+	b.ok(b.host.Kernel.Do(t.Context(), kernel.Command{Name: "test.rename", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		goal, err := kernel.Require(tx, kernel.Goals, "trip")
+		if err != nil {
+			return err
+		}
+		goal.Name = "Holiday"
+		return kernel.Put(tx, kernel.Goals, goal)
+	}}))
+}
+
 // Going from one place to the other rounds no purchase up twice.
 func TestThePlaceOfRoundingUpChangesInTheMiddleOfAMonth(t *testing.T) {
 	b := newLeftBooks(t)

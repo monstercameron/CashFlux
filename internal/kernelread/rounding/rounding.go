@@ -6,6 +6,8 @@
 package rounding
 
 import (
+	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
@@ -20,6 +22,8 @@ import (
 const (
 	ProblemInWorkflows = "goals.problem.roundUpTwice"
 	ProblemInGoals     = "workflows.problem.roundUpTwice"
+	// RuleOnce means that both would be on after a change that is no form, such as an Undo.
+	RuleOnce = "goals.rule.roundUpOnce"
 )
 
 // Places say where rounding up is on.
@@ -37,6 +41,33 @@ func On(r kernel.Reader) (Places, error) {
 	}
 	p, err := kernelread.Preferences(r)
 	return Places{Goals: rule.Enabled, Monthly: p.RoundUpEnabled}, err
+}
+
+// Once keeps every command from turning the second one on. Books with both on stay as they are.
+func Once() kernel.Hook {
+	tables := []string{kernel.Values.Table(), kernel.SettingValues.Table(), kernel.Goals.Table(), kernel.Accounts.Table()}
+	return kernel.Keep("goals.round-up-once", tables, func(r kernel.Reader, _ kernel.Touched) ([]kernel.Breach, error) {
+		on, err := On(r)
+		if damaged(err) {
+			return nil, nil // the pages that need them say so, and everything else can be saved
+		}
+		if err != nil || !on.Rests() {
+			return nil, err
+		}
+		return []kernel.Breach{{
+			Problem: kernel.Problem{Field: "on", Code: RuleOnce},
+			Records: []kernel.RecordRef{
+				{Table: kernel.Values.Table(), ID: roundups.RuleKey}, {Table: kernel.SettingValues.Table(), ID: kernelread.PreferencesKey},
+			},
+		}}, nil
+	})
+}
+
+// damaged reports whether preferences are there that nobody can read.
+func damaged(err error) bool {
+	var syntax *json.SyntaxError
+	var kind *json.UnmarshalTypeError
+	return errors.As(err, &syntax) || errors.As(err, &kind)
 }
 
 // readable is Rule for the other pages. A rule that nobody can read collects nothing, so it counts as off

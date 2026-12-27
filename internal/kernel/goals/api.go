@@ -593,4 +593,6 @@ const (
 	// RuleOnePayer means that two goals would pay off one debt, so that a payment counts for both. The
 	// arguments are the names of the goals and of the debt.
 	RuleOnePayer = "goals.rule.onePayer"
+	// RuleRoundUpOnce means that rounding up would be on here and in a workflow.
+	RuleRoundUpOnce = rounding.RuleOnce
 )

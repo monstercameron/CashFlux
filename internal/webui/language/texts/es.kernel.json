@@ -270,6 +270,7 @@
 		"goals.problem.currency": "El importe tiene que estar en la moneda de la cuenta.",
 		"goals.problem.custom": "«%s» no está bien rellenado.",
 		"goals.rule.onePayer": "Las metas «%s» y «%s» pagarían las dos «%s».",
+		"goals.rule.roundUpOnce": "El redondeo quedaría activado en Metas y en Automatizaciones, y cada compra se redondearía dos veces.",
 		"goals.problem.debtTaken": "La meta «%[2]s» ya paga «%[1]s».",
 		"goals.problem.empty": "Escribe un importe mayor que cero.",
 		"goals.problem.finished": "«%s» está terminada. Recupérala primero.",
