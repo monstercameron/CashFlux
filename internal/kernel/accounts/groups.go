@@ -107,9 +107,6 @@ func (s service) RemoveGroup(ctx context.Context, groupID string) (kernel.Receip
 		if _, err := kernel.Require(tx, kernel.AccountGroups, groupID); err != nil {
 			return err
 		}
-		if err := kernel.ClearValue(tx, kernel.SettingValues, domain.AccountGroupCollapsedKey(groupID)); err != nil {
-			return err
-		}
 		_, err := kernel.Delete(tx, kernel.AccountGroups, groupID)
 		return err
 	})

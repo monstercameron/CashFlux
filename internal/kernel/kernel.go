@@ -322,6 +322,9 @@ func (k *Kernel) plan(tx *Tx, cmd Command) error {
 				return err
 			}
 		}
+		if err := k.runHook(tx, lettingGo); err != nil {
+			return err
+		}
 	}
 	return k.check(tx)
 }

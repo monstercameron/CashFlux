@@ -39,15 +39,8 @@ const (
 	categoryTable     = "categories"
 	recurringTable    = "recurring"
 	categoryMergesKey = "cashflux:category-merges"
+	learnedKey        = "cashflux:learn-tally"
 )
-
-// namingValues start the names of the values that name records: saved views and filters, favourites, choices of categories and
-// what was learned. The others say how the app is used, and come with nearly every sync.
-var namingValues = []string{
-	categoryMergesKey, "cashflux:txntemplates", "cashflux:saved-txn-views", "cashflux:tx-filter", "regularSpendOverrides.v1",
-	"cashflux:budgets:sweepconfig", "cashflux:goals:roundupconfig", "cashflux:subs-detect-prefs", "cashflux:taxes", "cashflux:learn-tally", "cashflux:prefs",
-	"cashflux:reports", "cashflux:networth:choices", "cashflux:nav-menu:",
-}
 
 // mayNeedRepair reports whether something that arrived can leave records that no longer fit together.
 func mayNeedRepair(c store.RecordChange) bool {
@@ -55,7 +48,7 @@ func mayNeedRepair(c store.RecordChange) bool {
 	case auditLogTable:
 		return false
 	case valueTable, settingValueTable:
-		return slices.ContainsFunc(namingValues, func(prefix string) bool { return strings.HasPrefix(c.ID, prefix) })
+		return kernel.NamesRecords(c.Table, c.ID) || c.ID == categoryMergesKey || c.ID == learnedKey
 	}
 	return true
 }
@@ -411,6 +404,11 @@ func repairGone(ds *store.Dataset, gone map[RecordKey]goneRecord) ([]store.Recor
 			}
 			if err := step.forget(tx, here, merges); err != nil {
 				return fmt.Errorf("syncengine: take %s that are gone out of other records: %w", step.table, err)
+			}
+			for _, g := range here {
+				if err := kernel.LetGo(tx, step.table, g.key.ID, ""); err != nil {
+					return fmt.Errorf("syncengine: take %s that are gone out of settings: %w", step.table, err)
+				}
 			}
 		}
 		return nil

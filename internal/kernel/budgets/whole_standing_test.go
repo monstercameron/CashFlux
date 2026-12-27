@@ -13,12 +13,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-func TestBudgetsOnlyReactsToGoalsThatGoAway(t *testing.T) {
-	if got := budgets.Reactions(); len(got) != 1 || got[0].Name != "budgets.goal-gone" || len(budgets.Invariants()) != 0 {
-		t.Fatalf("reactions %v, invariants %v", got, budgets.Invariants())
-	}
-}
-
 func TestWholeWithSinkingFundsAndWeeklyCarry(t *testing.T) {
 	weekly := limit("week", 5000)
 	weekly.Period = domain.PeriodWeekly

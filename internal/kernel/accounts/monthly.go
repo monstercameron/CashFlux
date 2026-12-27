@@ -175,34 +175,3 @@ func withField(raw, field string, value any) (string, error) {
 	out, err := json.Marshal(fields)
 	return string(out), err
 }
-
-// stopAutomatic turns the monthly transfers off that use an account.
-func stopAutomatic(tx *kernel.Tx, accountID string) error {
-	raw, _, err := kernel.Value(tx, kernel.SettingValues, prefs.StorageKey)
-	if err != nil {
-		return err
-	}
-	p, err := prefs.Parse(raw)
-	if err != nil {
-		return err
-	}
-	for _, a := range []struct {
-		field    string
-		enabled  bool
-		from, to string
-	}{
-		{"sweepEnabled", p.SweepEnabled, p.SweepFromAccountID, p.SweepToAccountID},
-		{"roundUpEnabled", p.RoundUpEnabled, p.RoundUpFromAccountID, p.RoundUpToAccountID},
-	} {
-		if !a.enabled || (a.from != accountID && a.to != accountID) {
-			continue
-		}
-		if raw, err = withField(raw, a.field, false); err != nil {
-			return err
-		}
-		if err := kernel.SetValue(tx, kernel.SettingValues, prefs.StorageKey, raw); err != nil {
-			return err
-		}
-	}
-	return nil
-}

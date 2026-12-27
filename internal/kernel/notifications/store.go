@@ -38,7 +38,7 @@ const (
 // loadJSON reads a stored value into to. What cannot be read counts as nothing, because losing a
 // list of reminders is better than a page that no longer opens.
 func loadJSON(r kernel.Reader, name string, to any) error {
-	raw, ok, err := kernel.Value(r, kernel.Values, name)
+	raw, ok, err := kernel.Present(r, kernel.Values, name)
 	if err != nil || !ok || strings.TrimSpace(raw) == "" {
 		return err
 	}
@@ -292,7 +292,7 @@ func loadSeenWins(r kernel.Reader) ([]string, error) {
 }
 
 func ruleConfig(r kernel.Reader) (notify.RuleConfig, error) {
-	raw, _, err := kernel.Value(r, kernel.SettingValues, notify.RuleConfigKey())
+	raw, _, err := kernel.Present(r, kernel.SettingValues, notify.RuleConfigKey())
 	return notify.UnmarshalRuleConfig(raw), err
 }
 

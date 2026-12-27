@@ -23,6 +23,9 @@ func change(t *testing.T, f *kerneltest.Fixture, rule roundups.Rule, raw string,
 		if err := kernel.Put(tx, kernel.Goals, domain.Goal{ID: "trip", Name: "Trip", TargetAmount: money.New(1000_00, "USD"), CurrentAmount: money.New(0, "USD")}); err != nil {
 			return err
 		}
+		if err := kernel.Put(tx, kernel.Accounts, domain.Account{ID: "card", Name: "Card", Type: domain.TypeCreditCard, Currency: "USD"}); err != nil {
+			return err
+		}
 		if err := rounding.Save(tx, rule); err != nil {
 			return err
 		}

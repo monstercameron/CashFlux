@@ -308,14 +308,11 @@ func (p value) moves(b *books, from, to string) ([]write, error) {
 	if err != nil || raw == "" {
 		return nil, err
 	}
-	next, err := categoryids.Move([]byte(raw), from, to, b.resolve)
-	if err != nil {
-		return nil, fmt.Errorf("categories: %s: %w", p.name, err)
+	next, err := kernel.Passed(p.space, p.name, raw, kernel.Categories.Table(), from, to)
+	if err != nil || next == raw {
+		return nil, err
 	}
-	if string(next) == raw {
-		return nil, nil
-	}
-	return []write{func(tx *kernel.Tx) error { return kernel.SetValue(tx, p.space, p.name, string(next)) }}, nil
+	return []write{func(tx *kernel.Tx) error { return kernel.SetValue(tx, p.space, p.name, next) }}, nil
 }
 
 func favorites(b *books, raw string, add func([]string, Use)) error {

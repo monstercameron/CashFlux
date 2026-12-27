@@ -52,7 +52,7 @@ func asksOf(kind AlertKind) (Asks, error) {
 }
 
 func ruleConfig(r kernel.Reader) (notify.RuleConfig, error) {
-	raw, _, err := kernel.Value(r, kernel.SettingValues, notify.RuleConfigKey())
+	raw, _, err := kernel.Present(r, kernel.SettingValues, notify.RuleConfigKey())
 	return notify.UnmarshalRuleConfig(raw), err
 }
 
@@ -127,9 +127,6 @@ func (a alarm) rule(kind AlertKind, asks Asks) AlertRule {
 		if member.ID == out.MemberID {
 			out.Member = member.Name
 		}
-	}
-	if out.Member == "" {
-		out.MemberID = "" // gone, so it is everybody's
 	}
 	switch asks {
 	case AsksAmount:

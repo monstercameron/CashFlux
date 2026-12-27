@@ -56,7 +56,7 @@ func (s service) RemoveView(ctx context.Context, name string) (kernel.Receipt, e
 }
 
 func savedViews(r kernel.Reader) (todoview.Store, error) {
-	raw, _, err := kernel.Value(r, kernel.SettingValues, savedViewsKey)
+	raw, _, err := kernel.Present(r, kernel.SettingValues, savedViewsKey)
 	return todoview.Unmarshal(raw), err
 }
 

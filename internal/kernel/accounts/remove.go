@@ -11,9 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/fileuse"
-	"github.com/monstercameron/CashFlux/internal/reconcile"
 	"github.com/monstercameron/CashFlux/internal/rules"
-	"github.com/monstercameron/CashFlux/internal/txntemplate"
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
 
@@ -71,7 +69,7 @@ func soldFrom(r kernel.Reader, accountID string) (bool, error) {
 // other device added something for an account that this one removed.
 func Forget(tx *kernel.Tx, accountID string) error {
 	for _, step := range []func(*kernel.Tx, string) error{
-		forgetDefaults, removeOwnRecords, detachGoals, detachRecords, detachAutomation, stopAutomatic, forgetValues,
+		forgetDefaults, removeOwnRecords, detachGoals, detachRecords, detachAutomation,
 	} {
 		if err := step(tx, accountID); err != nil {
 			return err
@@ -255,31 +253,6 @@ func ruleWithout(r *rules.Rule, accountID string) outcome {
 		return remove
 	}
 	return result
-}
-
-// forgetValues removes the account's unfinished reconciliation and the quick-add favourites that
-// post to it.
-func forgetValues(tx *kernel.Tx, accountID string) error {
-	if err := kernel.ClearValue(tx, kernel.Values, reconcile.DraftKey(accountID)); err != nil {
-		return err
-	}
-	raw, ok, err := kernel.Value(tx, kernel.Values, txntemplate.Key)
-	if err != nil || !ok {
-		return err
-	}
-	favourites, err := txntemplate.Unmarshal(raw)
-	if err != nil {
-		return err
-	}
-	count := len(favourites.Items)
-	favourites.Items = slices.DeleteFunc(favourites.Items, func(t domain.TxnTemplate) bool { return t.AccountID == accountID })
-	if len(favourites.Items) == count {
-		return nil
-	}
-	if raw, err = txntemplate.Marshal(favourites); err != nil {
-		return err
-	}
-	return kernel.SetValue(tx, kernel.Values, txntemplate.Key, raw)
 }
 
 // removeFiles deletes the attached files nothing else uses.

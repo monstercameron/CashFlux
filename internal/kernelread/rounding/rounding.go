@@ -52,27 +52,14 @@ func readable(r kernel.Reader) (roundups.Rule, error) {
 	return Rule(r)
 }
 
-// Saved returns the rule on Goals as it was saved.
-func Saved(r kernel.Reader) (roundups.Rule, error) {
-	raw, _, err := kernel.Value(r, kernel.Values, roundups.RuleKey)
+// Rule returns the rule on Goals as it counts. Without its goal, or the last of its accounts, it is off, also
+// when another device or an earlier version removed them.
+func Rule(r kernel.Reader) (roundups.Rule, error) {
+	raw, _, err := kernel.Present(r, kernel.Values, roundups.RuleKey)
 	if err != nil {
 		return roundups.Rule{}, err
 	}
 	return roundups.ParseRule(raw)
-}
-
-// Rule returns the rule on Goals as it counts. Without its goal it is off, also when another device or an
-// earlier version removed the goal.
-func Rule(r kernel.Reader) (roundups.Rule, error) {
-	rule, err := Saved(r)
-	if err != nil || rule.TargetGoalID == "" {
-		return rule, err
-	}
-	_, found, err := kernel.Get(r, kernel.Goals, rule.TargetGoalID)
-	if !found {
-		rule.TargetGoalID, rule.Enabled = "", false
-	}
-	return rule, err
 }
 
 // Save stores the rule on Goals.

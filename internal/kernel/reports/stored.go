@@ -92,7 +92,7 @@ func keepView(viewID, name string, view View) keptView {
 // stored reads a value that is saved as JSON, and the zero value when there is none.
 func stored[T any](r kernel.Reader, space kernel.Keyspace, key string) (T, error) {
 	var out T
-	raw, ok, err := kernel.Value(r, space, key)
+	raw, ok, err := kernel.Present(r, space, key)
 	if err != nil || !ok || strings.TrimSpace(raw) == "" {
 		return out, err
 	}

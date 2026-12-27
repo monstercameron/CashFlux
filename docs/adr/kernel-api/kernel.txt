@@ -82,13 +82,17 @@ func Get[T any](r Reader, c Collection[T], id string) (T, bool, error)
 func HasAny[T any](r Reader, c Collection[T]) (bool, error)
 func Keep(name string, tables []string, rules ...func(r Reader, touched Touched) ([]Breach, error)) Hook
 func KeepOnUndo(name string, tables []string, rules ...func(r Reader, touched Touched) ([]Breach, error)) Hook
+func LetGo(tx *Tx, table, id, to string) error
 func List[T any](r Reader, c Collection[T]) ([]T, error)
 func Names(r Reader, space Keyspace) ([]string, error)
+func NamesRecords(table, name string) bool
 func New(cfg Config) (*Kernel, error)
 func NewID() string
 func NewSummer(r Reader) (*Summer, error)
 func NewSummerIn(rates currency.Rates) *Summer
 func ObstacleOf(e auditlog.Entry, now time.Time) Obstacle
+func Passed(space Keyspace, name, raw, table, from, to string) (string, error)
+func Present(r Reader, space Keyspace, name string) (string, bool, error)
 func PutSettings(tx *Tx, value settings.Settings) error
 func Put[T any](tx *Tx, c Collection[T], value T) error
 func Query[T any](ctx context.Context, k *Kernel, read func(Reader) (T, error)) (T, error)
