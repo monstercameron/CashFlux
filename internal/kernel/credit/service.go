@@ -246,7 +246,7 @@ func answer(debts *kernelread.Debts, cards []card) (Answer, error) {
 		}
 		owing = owing || c.Owed.IsPositive()
 		missing := c.Missing
-		if len(missing) == 0 && !debts.Rates.Has(c.account.Currency) {
+		if len(missing) == 0 && !debts.Rates.Has(c.account.Currency) && !(c.Owed.IsZero() && c.Limit.IsZero()) {
 			missing = []string{c.account.Currency}
 		}
 		out.Missing = append(out.Missing, missing...)

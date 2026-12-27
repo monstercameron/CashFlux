@@ -106,7 +106,7 @@ func (m *moment) months(count int) []lookback.Period {
 // worth is what is owned without what is owed at the end of each month. It asks the same function as
 // the net worth page.
 func (m *moment) worth(months []lookback.Period) ([]dot, []string, error) {
-	rated, missing := ledger.Convertible(m.accountsInView(), m.rates)
+	rated := ledger.Convertible(m.accountsInView(), m.rates)
 	ends := make([]time.Time, len(months))
 	for i, month := range months {
 		ends[i] = month.To.AddDate(0, 0, 1)
@@ -115,11 +115,15 @@ func (m *moment) worth(months []lookback.Period) ([]dot, []string, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	miss, err := balancesheet.MissingOver(m.accountsInView(), m.records.Data.Transactions, ends, m.rates)
+	if err != nil {
+		return nil, nil, err
+	}
 	out := make([]dot, len(months))
 	for i, month := range months {
 		out[i] = dot{day: month.To, first: m.amount(sheets[i].NetMinor), ok: true, nought: len(rated) == 0}
 	}
-	return out, missing, nil
+	return out, miss.Net, nil
 }
 
 func (m *moment) flow(months []lookback.Period) (out []dot, missing []string, err error) {

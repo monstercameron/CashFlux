@@ -33,36 +33,38 @@ type outlook struct {
 
 func outlookOf(b saving.Book) (outlook, error) {
 	out := outlook{Book: b}
-	out.counted, out.now.Missing = ledger.Convertible(b.Accounts, b.Rates)
-	worth, err := out.worth([]time.Time{b.Today})
+	out.counted = ledger.Convertible(b.Accounts, b.Rates)
+	worth, missing, err := out.worth([]time.Time{b.Today})
 	if err != nil {
 		return out, err
 	}
-	out.now.Amount = worth[0]
+	out.now = kernel.Total{Amount: worth[0], Missing: missing}
 	out.pace, err = worthPace(b)
 	return out, err
 }
 
 func (o outlook) base(amount int64) money.Money { return money.New(amount, o.Rates.Base) }
 
-// worth returns net worth at the end of some days.
-func (o outlook) worth(days []time.Time) ([]money.Money, error) {
-	if len(days) == 0 {
-		return nil, nil
-	}
+// worth returns net worth at the end of some days, and the currencies without a rate in which there was
+// money on one of them.
+func (o outlook) worth(days []time.Time) ([]money.Money, []string, error) {
 	cutoffs := make([]time.Time, len(days))
 	for i, day := range days {
 		cutoffs[i] = day.AddDate(0, 0, 1)
 	}
 	points, err := balancesheet.Series(o.counted, o.Transactions, cutoffs, o.Rates)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	missing, err := balancesheet.MissingOver(o.Accounts, o.Transactions, cutoffs, o.Rates)
+	if err != nil {
+		return nil, nil, err
 	}
 	out := make([]money.Money, len(points))
 	for i, point := range points {
 		out[i] = o.base(point.NetMinor)
 	}
-	return out, nil
+	return out, missing.Net, nil
 }
 
 func (s service) Year(ctx context.Context, less string) (Year, error) {
@@ -86,9 +88,11 @@ func (s service) Year(ctx context.Context, less string) (Year, error) {
 		if out.Plans, err = o.rows(plans); err != nil || len(o.counted) == 0 {
 			return out, err
 		}
-		if out.Past, err = o.past(); err != nil {
+		var missing []string
+		if out.Past, missing, err = o.past(); err != nil {
 			return out, err
 		}
+		out.Missing = together(out.Missing, missing)
 		if o.pace == nil {
 			out.State, out.Ready = YearNoPace, ready(b)
 			return out, nil
@@ -185,8 +189,8 @@ func (o outlook) monthly(first time.Time, balances []int64) []DayAmount {
 	return out
 }
 
-// past is net worth at the end of the last twelve months, and today.
-func (o outlook) past() ([]DayAmount, error) {
+// past is net worth at the end of the last twelve months, and today, with the currencies that it misses.
+func (o outlook) past() ([]DayAmount, []string, error) {
 	first, recorded := ledger.FirstDay(o.counted, o.Transactions)
 	var days []time.Time
 	for i := -yearMonths; i < 0; i++ {
@@ -195,15 +199,15 @@ func (o outlook) past() ([]DayAmount, error) {
 		}
 	}
 	days = append(days, o.Today)
-	amounts, err := o.worth(days)
+	amounts, missing, err := o.worth(days)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	out := make([]DayAmount, len(days))
 	for i, day := range days {
 		out[i] = DayAmount{Day: day, Amount: amounts[i]}
 	}
-	return out, nil
+	return out, missing, nil
 }
 
 // rows are the plans that run out soonest first, then unknown ones, then the rest by name.

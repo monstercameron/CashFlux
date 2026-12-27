@@ -68,7 +68,7 @@ type Change struct {
 	// Start and End are net worth at both ends. The amounts of Steps lead from one to the other, and
 	// so do the moves of Movers.
 	Start, End money.Money
-	// Missing are the currencies of accounts that count without an exchange rate.
+	// Missing are the currencies without an exchange rate in which there was money at one of the ends.
 	Missing []string
 	Steps   []Step
 	// Movers have the balances of both ends. Checked and Old are about today.
@@ -111,6 +111,9 @@ type Page struct {
 	Answer  Answer
 
 	Net kernel.Total
+	// Missing are the currencies without an exchange rate in which there was money at one of Points or is now.
+	// Start, Points and Steps leave it out. Net and both sides name only what is missing now.
+	Missing []string
 	// Start is net worth when the window opens. The amounts of Steps lead from there to Net, and so
 	// do the moves of Movers.
 	Start money.Money

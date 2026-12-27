@@ -42,7 +42,7 @@ func (s *Source) initBalances() *balanceBook {
 		base:  d.Rates.Base,
 		cache: map[time.Time]reading{},
 	}
-	rated, _ := ledger.Convertible(d.Accounts, d.Rates)
+	rated := ledger.Convertible(d.Accounts, d.Rates)
 	b.rated = rated
 	seen := make(map[string]bool, len(d.Accounts))
 	for _, a := range d.Accounts {

@@ -16,6 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/freshness"
 	"github.com/monstercameron/CashFlux/internal/i18n"
+	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/notify"
 	"github.com/monstercameron/CashFlux/internal/taskrecur"
@@ -178,31 +179,41 @@ func (f *finder) missing() []string {
 	return Missing(f.Now, f.Rates, f.Accounts, f.Transactions, budgets)
 }
 
-// Missing returns the currencies without an exchange rate that alerts need, by code. now is in the
-// household's time zone.
+// Missing returns the currencies without an exchange rate that a total or an alert needs, by code: those of
+// accounts with money or a debt in them, of recent income and spending, and of budgets. An account that is
+// left out of net worth still has an alert for a low balance, so what it holds needs a rate, and what is
+// owed on it does not. now is in the household's time zone.
 func Missing(now time.Time, rates currency.Rates, accounts []domain.Account, transactions []domain.Transaction, budgets []domain.Budget) []string {
 	used := make(map[string]bool)
-	for _, a := range accounts {
-		if !a.Archived {
-			used[a.Currency] = true
-		}
-	}
+	needs := func(code string) bool { return code != "" && !used[code] && !rates.Has(code) }
 	today := dateutil.DayStart(now)
 	since := today.AddDate(0, 0, -recentDays)
-	for _, txn := range transactions {
-		day := dateutil.DayStart(txn.Date)
-		if !day.Before(since) && !day.After(today) {
+	for i := range transactions {
+		txn := &transactions[i]
+		if txn.Amount.IsZero() || txn.IsTransfer() || !txn.CountsInReports() || !needs(txn.Amount.Currency) {
+			continue
+		}
+		if day := dateutil.DayStart(txn.Date); !day.Before(since) && !day.After(today) {
 			used[txn.Amount.Currency] = true
 		}
 	}
 	for _, b := range budgets {
-		used[b.Limit.Currency] = true
+		if !b.Limit.IsZero() && needs(b.Limit.Currency) {
+			used[b.Limit.Currency] = true
+		}
 	}
-	delete(used, "")
-	maps.DeleteFunc(used, func(code string, _ bool) bool {
-		_, err := rates.Convert(money.New(0, code), rates.Base)
-		return err == nil
+	unrated := slices.DeleteFunc(slices.Clone(accounts), func(a domain.Account) bool {
+		return a.Archived || !needs(a.Currency) || a.IsLiability() && !a.CountsInNetWorth()
 	})
+	if len(unrated) > 0 {
+		// An account whose amounts cannot be added up is not in balances. The Accounts page reports it.
+		balances, _ := ledger.BalancesThrough(unrated, transactions, now)
+		for _, a := range unrated {
+			if !balances[a.ID].IsZero() {
+				used[a.Currency] = true
+			}
+		}
+	}
 	return slices.Sorted(maps.Keys(used))
 }
 

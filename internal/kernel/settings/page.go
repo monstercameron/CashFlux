@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/neededrates"
 )
 
 const sampleKey = "cashflux:sampleActive"
@@ -23,6 +24,7 @@ type known struct {
 	sample     bool
 	records    bool // there are some that a backup would save
 	currencies Currencies
+	needed     []string // the currencies whose rate somebody has to say
 	backup     time.Time
 	due        bool // a reminder for a backup is on and its time is over
 	weekStart  WeekStart
@@ -46,6 +48,9 @@ func openKnown(r kernel.Reader, now time.Time) (known, error) {
 		return out, err
 	}
 	out.currencies = b.page(inUse)
+	if out.needed, err = neededrates.Of(r, now); err != nil {
+		return out, err
+	}
 	hasTxns, err := kernel.HasAny(r, kernel.Transactions)
 	if err != nil {
 		return out, err
@@ -163,7 +168,7 @@ func (n known) alerts(sync SyncState, now time.Time) []Alert {
 	for _, rate := range n.currencies.Rates {
 		switch {
 		case rate.Accounts == 0:
-		case rate.Worth == nil && missing.Currency == "":
+		case rate.Worth == nil && missing.Currency == "" && slices.Contains(n.needed, rate.Code):
 			missing.Currency, missing.Count = rate.Code, rate.Accounts
 		case rate.Old:
 			old++

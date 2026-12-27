@@ -214,7 +214,10 @@ func TestChangesNameWhatIsBehindThem(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		_, got, missing := f.comparable()
+		_, got, missing, err := f.comparable(f.today.AddDate(0, 0, -30), f.today)
+		if err != nil {
+			return err
+		}
 		want := slices.DeleteFunc(slices.Clone(f.all), func(txn domain.Transaction) bool { return !f.rates.Has(txn.Amount.Currency) })
 		if len(want) == len(f.all) || !reflect.DeepEqual(got, want) || !slices.Equal(missing, []string{"GBP"}) {
 			t.Errorf("%d transactions can be compared and %v cannot, want %d of %d", len(got), missing, len(want), len(f.all))

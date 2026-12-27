@@ -5,6 +5,7 @@ package apphost_test
 import (
 	"context"
 	"io"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -19,6 +20,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/categories"
 	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
 	"github.com/monstercameron/CashFlux/internal/kernel/household"
+	"github.com/monstercameron/CashFlux/internal/kernel/networth"
+	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
 	"github.com/monstercameron/CashFlux/internal/kernel/reports"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/kernel/studio"
@@ -443,5 +446,113 @@ func TestDashboardRecentAndReviewMatchMemberOwnership(t *testing.T) {
 	}
 	if txWaiting != 1 || homeReview != txWaiting {
 		t.Errorf("Review count mismatch for Alice: Home NeedReview=%d, Transactions ConcernWaiting=%d (want 1)", homeReview, txWaiting)
+	}
+}
+
+// ratesAsked is where the app asks for an exchange rate or says that one is missing in what a household is
+// worth, for a household without budgets, goals, bills or payments.
+func (e *c52Env) ratesAsked() map[string][]string {
+	e.t.Helper()
+	out := map[string][]string{}
+	must := func(what string, err error) {
+		e.t.Helper()
+		if err != nil {
+			e.t.Fatalf("%s: %v", what, err)
+		}
+	}
+	nw, err := e.host.NetWorth.Page(e.ctx, networth.View{Months: 6})
+	must("NetWorth.Page", err)
+	out["Net worth"], out["Net worth, the chart"], out["Reserve"] = nw.Net.Missing, nw.Missing, nw.Reserve.Missing
+	hh, err := e.host.Household.Page(e.ctx, household.View{})
+	must("Household.Page", err)
+	out["Household"] = hh.Worth.Missing
+	home, err := e.host.Dashboard.Page(e.ctx, dashboard.View{Tiles: map[string]widgetcfg.Config{dashboard.TileWorth: {"months": "6"}}})
+	must("Dashboard.Page", err)
+	out["Home"], out["Home, accounts left out"] = home.Tiles.Worth.Net.Missing, home.Tiles.Worth.NoRate
+	for _, need := range home.Needs {
+		if need.Kind == dashboard.NeedRate {
+			out["Home, needs"] = append(out["Home, needs"], need.Name)
+		}
+	}
+	ap, err := e.host.Accounts.Page(e.ctx, accounts.View{})
+	must("Accounts.Page", err)
+	out["Accounts"] = ap.Opening.Owned.Missing
+	for _, c := range ap.Concerns {
+		if c.Kind == accounts.NoRate {
+			out["Accounts, concerns"] = c.Missing
+		}
+	}
+	chart, err := e.host.Studio.Preview(e.ctx, studio.Draft{
+		ID: "worth", Title: "Worth", Kind: studio.Chart, Chart: studio.ChartOf{Over: studio.NetWorth, Months: 6},
+	}, studio.View{})
+	must("Studio.Preview(chart)", err)
+	out["Studio, chart"] = chart.Missing
+	year, err := e.host.Planning.Year(e.ctx, "")
+	must("Planning.Year", err)
+	out["Planning, now"], out["Planning, the year"] = year.Now.Missing, year.Missing
+	hp, err := e.host.Health.Page(e.ctx)
+	must("Health.Page", err)
+	out["Health"] = hp.Missing
+	board, err := e.host.Notifications.Alerts(e.ctx, notifications.View{})
+	must("Notifications.Alerts", err)
+	out["Notifications"] = board.Missing
+	set, err := e.host.Settings.Page(e.ctx)
+	must("Settings.Page", err)
+	for _, alert := range set.Alerts {
+		if alert.Kind == settings.AboutMissingRate {
+			out["Settings"] = []string{alert.Currency}
+		}
+	}
+	for place, codes := range out {
+		if len(codes) == 0 {
+			delete(out, place)
+		}
+	}
+	return out
+}
+
+// TestARateIsAskedForOnlyWhereItIsNeeded is about an empty account, one that is left out of net worth, and one
+// that was emptied some months ago. None has an exchange rate.
+func TestARateIsAskedForOnlyWhereItIsNeeded(t *testing.T) {
+	env := newC52Env(t, c52Day(2026, 10, 15))
+	env.addMember("m-ana", "Ana")
+	env.addAccount("a-usd", "Checking", domain.TypeChecking, "USD", 5000_00, "", false)
+	env.addAccount("a-bhd", "Empty", domain.TypeSavings, "BHD", 0, "", false)
+	if got := env.ratesAsked(); len(got) != 0 {
+		t.Errorf("an empty account: asked for %v", got)
+	}
+
+	// What is left out of net worth can still run low, so only the alerts need to know what it is worth.
+	if _, err := env.host.Accounts.Add(env.ctx, accounts.Draft{
+		ID:      "a-chf",
+		Details: accountedit.Details{Name: "Left out", Type: domain.TypeSavings, Currency: "CHF", OwnerID: domain.GroupOwnerID, ExcludeNetWorth: true},
+		Start:   &accounts.Start{Amount: money.New(500_00, "CHF")},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := env.ratesAsked(), map[string][]string{"Notifications": {"CHF"}, "Settings": {"CHF"}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("an account that is left out: asked for %v, want %v", got, want)
+	}
+}
+
+// TestAChartNamesTheRateOfMoneyThatIsGone has pounds from July to September. What is about today needs no rate
+// for them, and a chart over those months does, like the trend of net worth in Health.
+func TestAChartNamesTheRateOfMoneyThatIsGone(t *testing.T) {
+	env := newC52Env(t, c52Day(2026, 7, 1))
+	env.addMember("m-ana", "Ana")
+	env.addAccount("a-usd", "Checking", domain.TypeChecking, "USD", 5000_00, "", false)
+	env.addAccount("a-gbp", "Pounds", domain.TypeChecking, "GBP", 300_00, "", false)
+	env.now = c52Day(2026, 10, 15)
+	if _, err := env.host.Kernel.Do(env.ctx, kernel.Command{Name: "test.spend", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		return kernel.Put(tx, kernel.Transactions, domain.Transaction{
+			ID: "gone", AccountID: "a-gbp", Date: c52Day(2026, 9, 10), Payee: "Hotel", Amount: money.New(-300_00, "GBP"), ExcludeFromReports: true,
+		})
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	pounds := []string{"GBP"}
+	want := map[string][]string{"Health": pounds, "Net worth, the chart": pounds, "Planning, the year": pounds, "Studio, chart": pounds, "Home, accounts left out": {"Pounds"}}
+	if got := env.ratesAsked(); !reflect.DeepEqual(got, want) {
+		t.Errorf("asked for %v, want %v", got, want)
 	}
 }

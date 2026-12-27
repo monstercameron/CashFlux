@@ -483,15 +483,7 @@ func (c *seriesCache) onCards() []domain.Transaction {
 }
 
 func buildWorthCache(inUse []domain.Account, txns []domain.Transaction, rates currency.Rates, points []DayPoint) map[time.Time]worthPair {
-	counted, missing := ledger.Convertible(inUse, rates)
-	if len(counted) == 0 && len(missing) > 0 {
-		out := make(map[time.Time]worthPair, len(points))
-		for _, pt := range points {
-			day := dateutil.DayStart(pt.Day)
-			out[day] = worthPair{missing: missing, since: dateutil.AddMonths(dateutil.MonthStart(day), 1-worthMonths), noFX: true}
-		}
-		return out
-	}
+	counted := ledger.Convertible(inUse, rates)
 	first, ok := ledger.FirstDay(counted, txns)
 	var cutoffs []time.Time
 	seen := map[time.Time]bool{}
@@ -524,14 +516,18 @@ func buildWorthCache(inUse []domain.Account, txns []domain.Transaction, rates cu
 	for _, pt := range points {
 		day := dateutil.DayStart(pt.Day)
 		since := dateutil.AddMonths(dateutil.MonthStart(day), 1-worthMonths)
-		if !ok || first.After(since) {
-			out[day] = worthPair{missing: missing, since: since, short: true}
+		miss, err := balancesheet.MissingOver(inUse, txns, []time.Time{since, day.AddDate(0, 0, 1)}, rates)
+		if err != nil {
+			return nil // as above
+		}
+		if noFX := len(counted) == 0 && len(miss.Net) > 0; noFX || !ok || first.After(since) {
+			out[day] = worthPair{missing: miss.Net, since: since, noFX: noFX, short: !noFX}
 			continue
 		}
 		out[day] = worthPair{
 			before:  money.New(byCut[since], rates.Base),
 			net:     money.New(byCut[day.AddDate(0, 0, 1)], rates.Base),
-			missing: missing,
+			missing: miss.Net,
 			since:   since,
 		}
 	}
@@ -707,14 +703,7 @@ func buildBalancesCache(accounts []domain.Account, transactions []domain.Transac
 				return nil
 			}
 			running[ai] = next
-			h := holding{account: a, rated: rates.Has(a.Currency)}
-			if h.rated {
-				bal := money.New(next, a.Currency)
-				if h.stated, h.err = bal.Mul(a.InflowSign()); h.err == nil {
-					h.amount, h.err = rates.Convert(h.stated, rates.Base)
-				}
-			}
-			held[ai] = h
+			held[ai] = holdingOf(a, money.New(next, a.Currency), rates)
 		}
 		out[day] = held
 	}
@@ -726,18 +715,29 @@ func balancesOn(accounts []domain.Account, transactions []domain.Transaction, ra
 	balances, failed := ledger.BalancesThrough(accounts, transactions, day)
 	out := make([]holding, 0, len(accounts))
 	for _, account := range accounts {
-		h := holding{account: account, rated: rates.Has(account.Currency)}
 		balance, ok := balances[account.ID]
 		if !ok {
-			h.err = fmt.Errorf("balance of account %s: %w", account.ID, cmp.Or(failed, errNoBalance))
-		} else if h.rated {
-			if h.stated, h.err = balance.Mul(account.InflowSign()); h.err == nil {
-				h.amount, h.err = rates.Convert(h.stated, rates.Base)
-			}
+			out = append(out, holding{account: account, err: fmt.Errorf("balance of account %s: %w", account.ID, cmp.Or(failed, errNoBalance))})
+			continue
 		}
-		out = append(out, h)
+		out = append(out, holdingOf(account, balance, rates))
 	}
 	return out
+}
+
+// holdingOf values the balance of an account. Nothing is worth nothing, whatever the exchange rate.
+func holdingOf(account domain.Account, balance money.Money, rates currency.Rates) holding {
+	h := holding{account: account, rated: true, stated: money.Zero(account.Currency), amount: money.Zero(rates.Base)}
+	switch {
+	case balance.IsZero():
+	case !rates.Has(account.Currency):
+		h.rated = false
+	default:
+		if h.stated, h.err = balance.Mul(account.InflowSign()); h.err == nil {
+			h.amount, h.err = rates.Convert(h.stated, rates.Base)
+		}
+	}
+	return h
 }
 
 var errNoBalance = errors.New("it is not known")

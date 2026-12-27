@@ -236,12 +236,16 @@ func (b *books) worth() (kernel.Total, error) {
 
 // sheet is worth with what it is made of.
 func (b *books) sheet() (total kernel.Total, parts Fact, err error) {
-	rated, missing := ledger.Convertible(b.Accounts, b.Rates)
+	rated := ledger.Convertible(b.Accounts, b.Rates)
+	miss, err := balancesheet.MissingThrough(b.Accounts, b.Transactions, b.Today, b.Rates)
+	if err != nil {
+		return total, parts, err
+	}
 	points, err := balancesheet.Series(rated, b.Transactions, []time.Time{b.Today.AddDate(0, 0, 1)}, b.Rates)
 	if err != nil {
 		return total, parts, err
 	}
-	return kernel.Total{Amount: money.New(points[0].NetMinor, b.Rates.Base), Missing: missing},
+	return kernel.Total{Amount: money.New(points[0].NetMinor, b.Rates.Base), Missing: miss.Net},
 		Fact{Kind: SayMadeOf, Amount: money.New(points[0].AssetsMinor, b.Rates.Base), Than: money.New(points[0].LiabilitiesMinor, b.Rates.Base)}, nil
 }
 

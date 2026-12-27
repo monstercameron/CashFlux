@@ -112,9 +112,12 @@ func (o outlook) household(out *Plan, p domain.Plan, first time.Time) error {
 	for i := range past {
 		days = append(days, monthEnd(first, i))
 	}
-	was, err := o.worth(days)
+	was, missing, err := o.worth(days)
 	if err != nil {
 		return err
+	}
+	if over > 0 {
+		out.Missing = together(out.Missing, missing)
 	}
 	// Before a later first month there are only usual months.
 	lead := make([][]int64, max(-over-1, 0))

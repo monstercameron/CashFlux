@@ -15,6 +15,7 @@ import (
 type history struct {
 	now           balancesheet.Point
 	points        []Point
+	missing       []string // the currencies without a rate in which there was money at one of points
 	monthlyDays   []time.Time
 	monthlySheets []balancesheet.Point
 }
@@ -49,6 +50,10 @@ func (f *facts) buildHistory(w Window, first time.Time, accounts []domain.Accoun
 		out[len(days)] = byDay[endToday.UnixNano()]
 		return out
 	}
+	miss, err := balancesheet.MissingOver(f.accounts, f.transactions, append(slices.Clone(chartDays), endToday), f.rates)
+	if err != nil {
+		return history{}, err
+	}
 	chartSheets := pick(chartDays)
 	pts := make([]Point, len(chartSheets))
 	for i, sheet := range chartSheets {
@@ -60,6 +65,7 @@ func (f *facts) buildHistory(w Window, first time.Time, accounts []domain.Accoun
 	return history{
 		now:           byDay[endToday.UnixNano()],
 		points:        pts,
+		missing:       miss.Net,
 		monthlyDays:   monthlyDays,
 		monthlySheets: pick(monthlyDays),
 	}, nil

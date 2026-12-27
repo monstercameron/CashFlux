@@ -25,7 +25,6 @@ type scene struct {
 	// shown are its active investment accounts, counted those of them that are part of the totals,
 	// and historyAccounts are all accounts matching the view (including archived ones) for past sales.
 	shown, counted, historyAccounts []domain.Account
-	missing                         []string
 	// held are the holdings of the counted accounts.
 	held []held
 }
@@ -62,8 +61,7 @@ func counting(accounts []domain.Account) []domain.Account {
 
 // sceneOf is a scene in which the given accounts count, and are the ones shown.
 func (b *books) sceneOf(view View, counted []domain.Account) scene {
-	_, missing := ledger.Convertible(counted, b.rates)
-	return scene{books: b, view: view, shown: counted, counted: counted, missing: missing, held: b.heldIn(counted)}
+	return scene{books: b, view: view, shown: counted, counted: counted, held: b.heldIn(counted)}
 }
 
 func (b *books) heldIn(accounts []domain.Account) []held {
@@ -218,7 +216,7 @@ func (s scene) opening(out *Page) error {
 	switch {
 	case len(s.counted) == 0:
 		o.Way = NoneCounted
-	case len(s.missing) > 0 && !slices.ContainsFunc(s.counted, func(a domain.Account) bool { return s.rates.Has(a.Currency) }):
+	case !out.Total.Complete() && len(ledger.Convertible(s.counted, s.rates)) == 0:
 		o.Way = NoRates
 	case len(s.held) == 0:
 		o.Way = NoHoldings

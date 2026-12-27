@@ -58,6 +58,12 @@ func (f *facts) worths() (worths, error) {
 	all := &sum{amount: money.Zero(rates.Base), missing: map[string]bool{}}
 	for _, account := range accounts {
 		parts := f.owned(account)
+		if balances[account.ID].IsZero() {
+			for _, part := range parts {
+				of(part.Person)
+			}
+			continue
+		}
 		if !rates.Has(account.Currency) {
 			all.missing[account.Currency] = true
 			for _, part := range parts {

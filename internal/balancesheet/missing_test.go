@@ -49,4 +49,58 @@ func TestMissingThroughScopesBySideAndSkipsZeroAndExcluded(t *testing.T) {
 	if !slices.Equal(got.Net, []string{"CAD", "CHF", "GBP", "JPY"}) {
 		t.Errorf("Net = %v, want [CAD CHF GBP JPY]", got.Net)
 	}
+	if !slices.Equal(got.Accounts, []string{"chf-cash", "gbp-card", "jpy-over", "cad-overpaid"}) {
+		t.Errorf("Accounts = %v", got.Accounts)
+	}
+}
+
+// Francs were there until 10 March and pounds came on the 20th. Yen never moved, and there were none.
+func TestMissingOverATime(t *testing.T) {
+	day := func(d int) time.Time { return time.Date(2026, 3, d, 0, 0, 0, 0, time.UTC) }
+	account := func(id, code string, opening int64) domain.Account {
+		return domain.Account{ID: id, Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: code, OpeningBalance: money.New(opening, code)}
+	}
+	left := account("left out", "NZD", 100)
+	left.ExcludeFromNetWorth = true
+	accounts := []domain.Account{account("dollars", "USD", 100), account("francs", "CHF", 500), account("pounds", "GBP", 0), account("yen", "JPY", 0), left}
+	txns := []domain.Transaction{
+		{ID: "out", AccountID: "francs", Date: day(10), Amount: money.New(-500, "CHF")},
+		{ID: "in", AccountID: "pounds", Date: day(20), Amount: money.New(700, "GBP")},
+		{ID: "nothing", AccountID: "yen", Date: day(15), Amount: money.New(0, "JPY")},
+	}
+	rates := currency.Rates{Base: "USD"}
+	for _, c := range []struct {
+		name            string
+		cutoffs         []int
+		net, accountIDs []string
+		during          []string
+	}{
+		{"before anything", []int{5, 6}, []string{"CHF"}, []string{"francs"}, []string{"CHF"}},
+		{"between", []int{11, 16}, nil, nil, nil},
+		{"after", []int{21, 28}, []string{"GBP"}, []string{"pounds"}, []string{"GBP"}},
+		{"all of it", []int{9, 16, 28}, []string{"CHF", "GBP"}, []string{"francs", "pounds"}, []string{"CHF", "GBP"}},
+	} {
+		cutoffs := make([]time.Time, len(c.cutoffs))
+		for i, d := range c.cutoffs {
+			cutoffs[i] = day(d)
+		}
+		got, err := MissingOver(accounts, txns, cutoffs, rates)
+		if err != nil || !slices.Equal(got.Net, c.net) || !slices.Equal(got.Own, c.net) || len(got.Owe) != 0 || !slices.Equal(got.Accounts, c.accountIDs) {
+			t.Errorf("%s: %+v, %v, want %v of %v", c.name, got, err, c.net, c.accountIDs)
+		}
+		during, err := MissingDuring(accounts, txns, cutoffs[0], cutoffs[len(cutoffs)-1].AddDate(0, 0, -1), rates)
+		if err != nil || !slices.Equal(during, c.during) {
+			t.Errorf("%s: during it %v, %v, want %v", c.name, during, err, c.during)
+		}
+	}
+	if got, err := MissingDuring(accounts, txns, day(12), day(25), rates); err != nil || !slices.Equal(got, []string{"GBP"}) {
+		t.Errorf("pounds that came during the time: %v, %v", got, err)
+	}
+	rates.Rates = currency.Quotes(map[string]float64{"CHF": 1, "GBP": 1, "JPY": 1})
+	if got, err := MissingOver(accounts, txns, []time.Time{day(5)}, rates); err != nil || len(got.Net) != 0 {
+		t.Errorf("with every rate %v, %v", got, err)
+	}
+	if got, err := MissingDuring(accounts, txns, day(1), day(28), rates); err != nil || len(got) != 0 {
+		t.Errorf("with every rate %v, %v", got, err)
+	}
 }

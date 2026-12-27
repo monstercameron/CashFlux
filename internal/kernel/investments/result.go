@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/balancesheet"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/holdings"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -31,6 +32,12 @@ func (s scene) opens(months int) time.Time {
 	return first
 }
 
+// missingSince names the currencies without a rate in which the counted accounts held money since the end of a day. A
+// result needs them all, because it is about every movement.
+func (s scene) missingSince(from time.Time) ([]string, error) {
+	return balancesheet.MissingDuring(s.counted, s.transactions, from.AddDate(0, 0, 1), s.today, s.rates)
+}
+
 // development fills in what happened in the window.
 func (s scene) development(out *Page) error {
 	index, err := readIndex(s.r)
@@ -41,8 +48,8 @@ func (s scene) development(out *Page) error {
 		out.IndexName = index.Name
 	}
 	out.From = s.opens(s.view.Months)
-	if out.ResultMissing = s.missing; len(s.missing) > 0 || !out.From.Before(s.today) {
-		return nil
+	if out.ResultMissing, err = s.missingSince(out.From); err != nil || len(out.ResultMissing) > 0 || !out.From.Before(s.today) {
+		return err
 	}
 	days := s.days(out.From, s.view.Months)
 	last, compared := s.lastCompared(index, out.From)
@@ -50,7 +57,7 @@ func (s scene) development(out *Page) error {
 	if compared {
 		asked = append(append([]time.Time{}, days...), last)
 	}
-	h, err := s.history(window{accounts: s.counted, from: out.From, adjustment: s.view.Adjustment}, asked)
+	h, err := s.history(window{accounts: ledger.Convertible(s.counted, s.rates), from: out.From, adjustment: s.view.Adjustment}, asked)
 	if err != nil {
 		return err
 	}
@@ -146,10 +153,10 @@ func (s scene) lastYear() (*money.Money, int, error) {
 	for months < 12 && dateutil.AddMonthsClamped(s.today, -months).After(from) {
 		months++
 	}
-	if len(s.missing) > 0 || !from.Before(s.today) {
-		return nil, months, nil
+	if missing, err := s.missingSince(from); err != nil || len(missing) > 0 || !from.Before(s.today) {
+		return nil, months, err
 	}
-	h, err := s.history(window{accounts: s.counted, from: from, adjustment: s.view.Adjustment}, nil)
+	h, err := s.history(window{accounts: ledger.Convertible(s.counted, s.rates), from: from, adjustment: s.view.Adjustment}, nil)
 	if err != nil {
 		return nil, 0, err
 	}

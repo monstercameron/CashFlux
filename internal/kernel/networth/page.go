@@ -26,7 +26,7 @@ func (f *facts) page() (Page, error) {
 	if out.Empty {
 		return out, nil
 	}
-	counted, unrated := ledger.Convertible(f.accounts, f.rates)
+	counted := ledger.Convertible(f.accounts, f.rates)
 	first := ledger.Begins(counted, f.transactions, f.now)
 	out.Window = f.window(first)
 	bridge, listed, miss, err := f.compare(out.Window.From, f.today)
@@ -35,6 +35,7 @@ func (f *facts) page() (Page, error) {
 	}
 	out.Counted, out.Start = len(counted), f.base(bridge.StartMinor)
 	out.Net = kernel.Total{Amount: f.base(bridge.EndMinor), Missing: miss.Net}
+	out.Missing = miss.Net
 	out.Accounts = slices.SortedFunc(slices.Values(listed), func(a, b Account) int {
 		return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID))
 	})
@@ -47,11 +48,11 @@ func (f *facts) page() (Page, error) {
 		out.Own.Total = kernel.Total{Amount: f.base(0), Missing: miss.Own}
 		out.Owe.Total = kernel.Total{Amount: f.base(0), Missing: miss.Owe}
 		out.Reserve.Cash = f.base(0)
-		out.Answer, err = f.answer(out, unrated)
+		out.Answer, err = f.answer(out)
 		return out, err
 	}
 	out.Steps = f.steps(bridge)
-	if out.Answer, err = f.answer(out, unrated); err != nil {
+	if out.Answer, err = f.answer(out); err != nil {
 		return Page{}, err
 	}
 	hist, err := f.buildHistory(out.Window, first, counted)
@@ -63,7 +64,7 @@ func (f *facts) page() (Page, error) {
 	}
 	out.Movers = movers(listed)
 	f.trust(&out, counted, listed)
-	out.Points = hist.points
+	out.Points, out.Missing = hist.points, hist.missing
 	out.Course = course(out.Points, out.Window.step())
 	if out.Marks, err = f.marks(out.Points); err != nil {
 		return Page{}, err
@@ -174,10 +175,10 @@ func absMagnitude(v int64) uint64 {
 }
 
 // answer puts the outcome in a few facts.
-func (f *facts) answer(page Page, missing []string) (Answer, error) {
+func (f *facts) answer(page Page) (Answer, error) {
 	zero := f.base(0)
 	switch {
-	case page.Counted == 0 && len(missing) > 0:
+	case page.Counted == 0 && len(page.Net.Missing) > 0:
 		return Answer{Way: NoRates, Amount: zero, Change: zero}, nil
 	case page.Counted == 0:
 		return Answer{Way: NoneCounted, Amount: zero, Change: zero}, nil
@@ -380,7 +381,7 @@ func (f *facts) reserve(out *Page, listed []Account) error {
 		if row.Owed {
 			stated = -stated
 		}
-		if accountkind.Spendable(account, stated, f.today) {
+		if stated != 0 && accountkind.Spendable(account, stated, f.today) {
 			cashMissing = append(cashMissing, account.Currency)
 		}
 	}

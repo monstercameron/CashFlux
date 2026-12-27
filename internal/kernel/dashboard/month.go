@@ -3,6 +3,7 @@
 package dashboard
 
 import (
+	"slices"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/balancesheet"
@@ -82,7 +83,7 @@ func (f *facts) lastMonths() (*CashFlow, error) {
 
 // worth returns net worth now and at the start of the last months.
 func (f *facts) worth(months int) (*Worth, error) {
-	points, last, _, err := f.course(f.start, months)
+	points, last, over, err := f.course(f.start, months)
 	if err != nil {
 		return nil, err
 	}
@@ -91,7 +92,12 @@ func (f *facts) worth(months int) (*Worth, error) {
 		return nil, err
 	}
 	now := f.positionAt(f.accounts, last, miss)
-	out := &Worth{Own: now.Assets, Owe: now.Debts, Net: now.Net, NoRate: now.NoRate, Since: f.start, Points: points}
+	out := &Worth{Own: now.Assets, Owe: now.Debts, Net: now.Net, Since: f.start, Points: points}
+	for _, account := range f.accounts {
+		if slices.Contains(over.Accounts, account.ID) {
+			out.NoRate = append(out.NoRate, account.Name)
+		}
+	}
 	out.Difference = money.Zero(f.rates.Base)
 	if n := len(points); n > 1 && points[n-2].Day.Equal(f.start) {
 		if out.Compared, out.Difference, err = compare(points[n-2].Amount, points[n-1].Amount); err != nil {

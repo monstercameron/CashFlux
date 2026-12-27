@@ -54,22 +54,25 @@ private def fixed : List String := [
   row 300000 200000 [has 600000],                                          -- three months to the cent
   row 300000 200000 [has 599999],                                          -- 2.9 months, a cent short
   row 300000 200000 [has 0], row 300000 0 [has 5000], row 0 200000 [has 5000, loan (-9000) 100],
-  row 300000 200000 [has (-100)], row 300000 200000 [has (-100), ⟨.cash, 0, false, 0, 0, true⟩],
+  row 300000 200000 [has (-100)], row 300000 200000 [has (-100), ⟨.cash, 70, false, 0, 0, true⟩],
   row 300000 200000 [has 100, ⟨.cash, 9999, true, 0, 0, false⟩, ⟨.locked, 5000, true, 0, 0, true⟩, ⟨.invested, 7000, true, 0, 0, true⟩],
-  row 300000 200000 [has 100, ⟨.cash, 0, false, 0, 0, true⟩],
-  row 300000 200000 [has (-100), ⟨.cash, 0, false, 0, 0, false⟩],          -- left out, so its currency does not matter
+  row 300000 200000 [has 100, ⟨.cash, 70, false, 0, 0, true⟩],
+  row 300000 200000 [has (-100), ⟨.cash, 0, false, 0, 0, true⟩],           -- nothing needs no rate
+  row 300000 200000 [has (-100), ⟨.cash, 70, false, 0, 0, false⟩],         -- left out, so its currency does not matter
   row 300000 200000 [has 1, loan (-500000) 108000],                        -- 36% to the cent
   row 300000 200000 [has 1, loan (-500000) 108001],                        -- a cent more reads 37%
   row 300000 200000 [has 1, loan (-500000) 107900],                        -- 35.97% reads 35%
   row 300000 200000 [has 1, loan (-500000) 0], row 300000 200000 [has 1, loan (-500000) 0, card (-1) 1 0],
-  row 300000 200000 [has 1, loan 0 5000 false],                            -- a payment nobody can convert
-  row 300000 200000 [has 1, loan 0 5000 false, loan (-7) 300], row 300000 200000 [has 1, loan 0 5000],
+  row 300000 200000 [has 1, loan (-90) 5000 false],                        -- a payment nobody can convert
+  row 300000 200000 [has 1, loan 0 5000 false],                            -- nothing is owed, so there is none
+  row 300000 200000 [has 1, loan (-90) 5000 false, loan (-7) 300], row 300000 200000 [has 1, loan 0 5000],
   row 300000 200000 [has 1, card (-30000) 100 100000], row 300000 200000 [has 1, card (-30001) 100 100000],
   row 300000 200000 [has 1, card (-1) 1 100000], row 300000 200000 [has 1, card (-100001) 1 100000],
   row 300000 200000 [has 1, card (-99999) 1 100000],
   row 300000 200000 [has 1, card 5000 0 100000, card (-40000) 100 100000], -- an overpaid card lends nothing
   row 300000 200000 [has 1, card (-5000) 100 0], row 300000 200000 [has 1, card 0 0 90000 false],
   row 300000 200000 [has 1, card 0 0 90000 false, card (-5000) 100 0],
+  row 300000 200000 [has 1, card 0 0 0 false], row 300000 200000 [has 1, card (-50) 0 0 false],
   row 300000 200000 [has 1, ⟨.card, -5000, true, 100, 20000, false⟩],      -- left out of net worth, and still a debt
   row 7 3 [has 9], row 7 3 [has 8],
   row 40000000000 30000000000 [has 90000000001, loan (-90000000000) 14400000001]]

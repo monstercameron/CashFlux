@@ -237,7 +237,8 @@ type TaskRow struct {
 // Worth is net worth at the end of today and how it got there.
 type Worth struct {
 	Own, Owe, Net kernel.Total
-	// NoRate names the accounts left out because their currency has no exchange rate.
+	// NoRate names the accounts left out because their currency has no exchange rate, although there is money
+	// in them now or was at one of Points.
 	NoRate []string
 	// Since is the first day of this month. Compared says whether net worth is more or less than at
 	// its start, and Difference how much. There is no comparison when the records began later.

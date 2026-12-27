@@ -474,19 +474,25 @@ func (g *gauge) measureCards(held []holding) {
 // measureWorth: how much net worth changed in six months, the current one included.
 func (g *gauge) measureWorth(accounts []domain.Account, transactions []domain.Transaction) {
 	out := &g.Worth
-	counted, missing := ledger.Convertible(accounts, g.rates)
-	out.Missing = missing
+	counted := ledger.Convertible(accounts, g.rates)
 	g.Since = dateutil.AddMonths(dateutil.MonthStart(g.Day), 1-worthMonths)
+	ends := []time.Time{g.Since, g.Day.AddDate(0, 0, 1)}
+	miss, err := balancesheet.MissingOver(accounts, transactions, ends, g.rates)
+	if err != nil {
+		out.fail(err)
+		return
+	}
+	out.Missing = miss.Net
 	first, ok := ledger.FirstDay(counted, transactions)
 	switch {
-	case len(counted) == 0 && len(missing) > 0:
+	case len(counted) == 0 && len(out.Missing) > 0:
 		out.Why = NoRate
 		return
 	case !ok || first.After(g.Since):
 		out.Why = Short
 		return
 	}
-	points, err := balancesheet.Series(counted, transactions, []time.Time{g.Since, g.Day.AddDate(0, 0, 1)}, g.rates)
+	points, err := balancesheet.Series(counted, transactions, ends, g.rates)
 	if err != nil {
 		out.fail(err)
 		return

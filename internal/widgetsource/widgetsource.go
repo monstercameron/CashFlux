@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/balancesheet"
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/categorytree"
@@ -146,7 +147,7 @@ func AccountBalancesThrough(accounts []domain.Account, txns []domain.Transaction
 // and value (money minor units). Unconvertible accounts are excluded and named in
 // Frame.Missing. The renderer formats labels and builds the chart from these.
 func NetWorthSeries(accounts []domain.Account, txns []domain.Transaction, rates currency.Rates, cutoffs []time.Time) domain.Frame {
-	rated, missing := ledger.Convertible(accounts, rates)
+	rated := ledger.Convertible(accounts, rates)
 	var ts, values []any
 	if series, err := ledger.NetWorthSeries(rated, txns, cutoffs, rates); err == nil {
 		for i := range series {
@@ -162,7 +163,9 @@ func NetWorthSeries(accounts []domain.Account, txns []domain.Transaction, rates 
 		domain.Field{Name: "t", Type: domain.FieldNumber, Values: ts},
 		domain.Field{Name: "value", Type: domain.FieldMoney, Values: values},
 	)
-	fr.Missing = missing
+	if missing, err := balancesheet.MissingOver(accounts, txns, cutoffs, rates); err == nil {
+		fr.Missing = missing.Net
+	}
 	return fr
 }
 

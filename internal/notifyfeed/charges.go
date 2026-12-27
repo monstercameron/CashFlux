@@ -24,6 +24,9 @@ func (f *finder) recent(txn domain.Transaction, days int) bool {
 
 // base converts an amount and reports whether there is a rate for it.
 func (f *finder) base(m money.Money) (money.Money, bool) {
+	if m.IsZero() {
+		return money.Zero(f.Rates.Base), true
+	}
 	converted, err := f.Rates.Convert(m, f.Rates.Base)
 	return converted, err == nil
 }

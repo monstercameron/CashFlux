@@ -18,8 +18,8 @@ inductive Kind where
   | cash | locked | invested | card | loan
   deriving DecidableEq, Repr
 
-/-- An account in use. `amount` is as a person reads it, below zero for what is owed, and means nothing
-without a rate. `counts` is false when somebody left the account out of the totals. -/
+/-- An account in use. `amount` is as a person reads it, below zero for what is owed. Without a rate only
+whether it is nothing matters. `counts` is false when somebody left the account out of the totals. -/
 structure Account where
   kind : Kind
   amount : Int
@@ -28,6 +28,9 @@ structure Account where
   limit : Nat
   counts : Bool
   deriving DecidableEq, Repr
+
+/-- Nothing is worth nothing, whatever the exchange rate. -/
+def Account.valued (a : Account) : Bool := a.rated || a.amount == 0
 
 inductive Why where
   | counted | noRate | noSpending | noPayments | noCards | noLimits
@@ -41,8 +44,8 @@ theorem total_cons (f : Account → Nat) (p : Account → Bool) (a : Account) (r
 
 /-! ### 1. How long cash and savings last -/
 
-def isFund (a : Account) : Bool := a.counts && a.kind == .cash && a.rated && decide (0 ≤ a.amount)
-def isUnratedCash (a : Account) : Bool := a.counts && a.kind == .cash && !a.rated
+def isFund (a : Account) : Bool := a.counts && a.kind == .cash && a.valued && decide (0 ≤ a.amount)
+def isUnratedCash (a : Account) : Bool := a.counts && a.kind == .cash && !a.valued
 
 def cash (accounts : List Account) : Nat := total (fun a => a.amount.toNat) isFund accounts
 
@@ -67,7 +70,7 @@ theorem reserve_short (has cost more : Nat) (h : 0 < cost) :
 
 /-- **Locked, invested, overdrawn and left out accounts add nothing to cash, and take nothing off it.** -/
 theorem cash_leaves_out (a : Account) (rest : List Account)
-    (h : a.kind ≠ .cash ∨ a.counts = false ∨ a.amount < 0 ∨ a.rated = false) :
+    (h : a.kind ≠ .cash ∨ a.counts = false ∨ a.amount < 0 ∨ a.valued = false) :
     cash (a :: rest) = cash rest := by
   have : isFund a = false := by
     unfold isFund
@@ -81,7 +84,7 @@ theorem cash_leaves_out (a : Account) (rest : List Account)
 
 /-! ### 2. What debts take of the income -/
 
-def isDebt (a : Account) : Bool := (a.kind == .card || a.kind == .loan) && !(a.rated && decide (0 ≤ a.amount))
+def isDebt (a : Account) : Bool := (a.kind == .card || a.kind == .loan) && !(a.valued && decide (0 ≤ a.amount))
 
 /-- A debt whose payment cannot be converted. Its currency is named and it is in no sum. -/
 def isUnratedPayment (a : Account) : Bool := isDebt a && !a.rated && a.payment != 0
@@ -165,8 +168,14 @@ theorem payments_short (month income less : Nat) (hi : 0 < income) (hl : less �
 theorem payments_grow (a : Account) (rest : List Account) : payments rest ≤ payments (a :: rest) := by
   unfold payments; rw [total_cons]; omega
 
+/-- **An account with nothing in it asks for no exchange rate**, whatever its kind: it is neither cash nor a
+debt that cannot be converted. -/
+theorem nothing_asks_for_no_rate (a : Account) (h : a.amount = 0) :
+    isUnratedCash a = false ∧ isUnratedPayment a = false := by
+  simp [isUnratedCash, isUnratedPayment, isDebt, Account.valued, h]
+
 /-- **A card or a loan on which nothing is owed asks for nothing**, whatever payment was entered for it. -/
-theorem nothing_owed_asks_nothing (a : Account) (rest : List Account) (hr : a.rated = true) (h : 0 ≤ a.amount) :
+theorem nothing_owed_asks_nothing (a : Account) (rest : List Account) (hr : a.valued = true) (h : 0 ≤ a.amount) :
     payments (a :: rest) = payments rest := by
   unfold payments
   rw [total_cons]
@@ -184,10 +193,14 @@ def used (o l : Nat) : Nat :=
   let near := (2 * (o * 100) + l) / (2 * l)
   if near = 0 ∧ 0 < o ∨ near = 30 ∧ l * 30 / 100 < o ∨ near = 100 ∧ l < o then near + 1 else near
 
+/-- A card that says nothing about the use of limits for want of a rate: its limit needs one even when
+nothing is owed on it. -/
+def isUnratedCard (a : Account) : Bool := a.kind == .card && !a.rated && (!a.valued || a.limit != 0)
+
 def cardsWhy (accounts : List Account) : Why :=
   if !accounts.any (fun a => a.kind == .card) then .noCards
   else if limits accounts ≠ 0 then .counted
-  else if accounts.any (fun a => a.kind == .card && !a.rated) then .noRate else .noLimits
+  else if accounts.any isUnratedCard then .noRate else .noLimits
 
 /-- **The page calls it good exactly when at most 30% of the limits are in use.** -/
 theorem used_good_iff (o l : Nat) (h : 0 < l) : used o l ≤ 30 ↔ o * 100 ≤ 30 * l := by

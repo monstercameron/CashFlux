@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/attention"
+	"github.com/monstercameron/CashFlux/internal/balancesheet"
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/dashboardview"
@@ -168,7 +169,11 @@ func (f *facts) oldRecap() (*OldRecap, error) {
 	next := dateutil.AddMonths(month, 1)
 	typical, _ := f.between(f.ledger, dateutil.AddMonths(month, -recap.TypicalLookbackMonths), next)
 	_, noRate := f.between(f.ledger, dateutil.AddMonths(month, -1), next)
-	accounts, noBalance := ledger.Convertible(f.accounts, f.rates)
+	accounts := ledger.Convertible(f.accounts, f.rates)
+	noBalance, err := balancesheet.MissingThrough(f.accounts, f.all, day, f.rates)
+	if err != nil {
+		return nil, err
+	}
 	facts, err := recap.Compute(day, typical, f.transactions, accounts, f.rates)
 	if err != nil {
 		return nil, err
@@ -176,7 +181,7 @@ func (f *facts) oldRecap() (*OldRecap, error) {
 	return &OldRecap{
 		MonthRecap: facts, Day: day,
 		TopCategory: f.categoryName(facts.TopCategoryID), Mover: f.categoryName(facts.MoverID),
-		Missing: union(noRate, noBalance),
+		Missing: union(noRate, noBalance.Net),
 	}, nil
 }
 

@@ -9,12 +9,14 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/monstercameron/CashFlux/internal/balancesheet"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/dedupe"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
 	"github.com/monstercameron/CashFlux/internal/reviewqueue"
 	"github.com/monstercameron/CashFlux/internal/taskrecur"
@@ -88,21 +90,26 @@ func (f *facts) overdrawn() ([]Need, error) {
 
 // rateNeeds lists the currencies that keep something out of the figures on the page.
 func (f *facts) rateNeeds() ([]Need, error) {
-	missing := map[string]bool{}
-	for _, account := range f.accounts {
-		missing[account.Currency] = true
+	worth, err := balancesheet.MissingThrough(f.accounts, f.all, f.today, f.rates)
+	if err != nil {
+		return nil, err
 	}
-	for _, code := range f.budgetsWithoutRate() {
+	missing := map[string]bool{}
+	for _, code := range slices.Concat(worth.Net, f.budgetsWithoutRate()) {
 		missing[code] = true
 	}
 	for _, goal := range f.goals {
-		if goal.IsFinancial() && !goal.Archived {
-			missing[goal.TargetAmount.Currency] = true
-			missing[goal.CurrentAmount.Currency] = true
-			for _, a := range goal.Allocations {
-				if a.Amount.IsPositive() {
-					missing[a.Amount.Currency] = true
-				}
+		if !goal.IsFinancial() || goal.Archived {
+			continue
+		}
+		// Within one currency a goal needs no rate. What it asks for each month is in f.toSpend.
+		parts := []money.Money{goal.TargetAmount, goal.CurrentAmount}
+		for _, a := range goal.Allocations {
+			parts = append(parts, a.Amount)
+		}
+		for _, part := range parts {
+			if !part.IsZero() && part.Currency != goal.TargetAmount.Currency {
+				missing[part.Currency], missing[goal.TargetAmount.Currency] = true, true
 			}
 		}
 	}

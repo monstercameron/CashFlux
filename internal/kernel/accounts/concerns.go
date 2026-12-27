@@ -137,10 +137,13 @@ func (b *books) concernsOf(account domain.Account) ([]Concern, error) {
 	return out, nil
 }
 
-// withoutRate is about the accounts whose amount cannot be converted.
+// withoutRate is about the accounts whose amount cannot be converted and is missing in the totals.
 func (b *books) withoutRate(list []domain.Account) Concern {
 	out := Concern{Kind: NoRate}
 	for _, account := range list {
+		if !accountkind.Counts(account) {
+			continue
+		}
 		amount, ok := b.stated(account)
 		if !ok || amount.IsZero() {
 			continue

@@ -20,6 +20,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/notifyfeed"
 	"github.com/monstercameron/CashFlux/internal/smart"
 	"github.com/monstercameron/CashFlux/internal/smartengine"
 	"github.com/monstercameron/CashFlux/internal/unusual"
@@ -535,22 +536,15 @@ func (b *books) unsorted() ([]Finding, error) {
 		Says: Fact{Kind: FoundUnsorted, Count: n, Amount: sum.Total().Amount, Currencies: sum.Total().Missing, Day: since, Until: b.Today}}}, nil
 }
 
-// unchecked lists the currencies of accounts and recent payments that have no exchange rate.
+// unchecked lists the currencies without an exchange rate that findings need: those of recent payments, and
+// those that the household is asked for anyway.
 func (b *books) unchecked() ([]string, error) {
 	flow, err := b.spent.Flow(lookback.LastMonths(b.Today, movedMonths+1).Until(b.Today))
 	if err != nil {
 		return nil, err
 	}
-	missing := map[string]bool{}
-	for _, code := range slices.Concat(flow.Out.NoRate, flow.In.NoRate) {
-		missing[code] = true
-	}
-	for _, account := range b.Accounts {
-		if !account.Archived && account.Currency != "" && !b.Rates.Has(account.Currency) {
-			missing[account.Currency] = true
-		}
-	}
-	return slices.Sorted(maps.Keys(missing)), nil
+	needed := notifyfeed.Missing(b.now, b.Rates, b.Accounts, b.Transactions, nil)
+	return slices.Compact(slices.Sorted(slices.Values(slices.Concat(flow.Out.NoRate, flow.In.NoRate, needed)))), nil
 }
 
 // storedIn reads a named value. One that cannot be read counts as never set, so that a damaged

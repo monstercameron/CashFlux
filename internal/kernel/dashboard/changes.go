@@ -4,12 +4,11 @@ package dashboard
 
 import (
 	"context"
-	"maps"
-	"slices"
 	"strconv"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/attribution"
+	"github.com/monstercameron/CashFlux/internal/balancesheet"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -157,10 +156,14 @@ func changes(r kernel.Reader, view ChangesView, since, today time.Time) (OldChan
 	if err := f.records(); err != nil {
 		return OldChanges{}, err
 	}
-	accounts, transactions, missing := f.comparable()
+	from := dateutil.DayStart(since).AddDate(0, 0, 1)
+	accounts, transactions, missing, err := f.comparable(from, today)
+	if err != nil {
+		return OldChanges{}, err
+	}
 	report, err := attribution.Compute(attribution.Input{
 		Accounts: accounts, Txns: transactions, Rates: f.rates,
-		Since: dateutil.DayStart(since).AddDate(0, 0, 1), Until: today.AddDate(0, 0, 1),
+		Since: from, Until: today.AddDate(0, 0, 1),
 		IsAdjustment: ledger.StatedBalances(view.Adjustment),
 	})
 	if err != nil {
@@ -197,13 +200,14 @@ func changes(r kernel.Reader, view ChangesView, since, today time.Time) (OldChan
 	return out, nil
 }
 
-// comparable leaves out accounts and transactions without an exchange rate.
-func (f *facts) comparable() ([]domain.Account, []domain.Transaction, []string) {
-	accounts, missing := ledger.Convertible(f.household, f.rates)
-	without := map[string]bool{}
-	for _, code := range missing {
-		without[code] = true
+// comparable leaves out accounts and transactions without an exchange rate, and names the currencies in which
+// there was money, or which came in or went out, from one day to another.
+func (f *facts) comparable(from, to time.Time) ([]domain.Account, []domain.Transaction, []string, error) {
+	held, err := balancesheet.MissingDuring(f.household, f.all, from, to, f.rates)
+	if err != nil {
+		return nil, nil, nil, err
 	}
+	_, moved := ledger.ConvertibleBetween(f.all, f.rates, from, to.AddDate(0, 0, 1))
 	rated := map[string]bool{}
 	transactions := make([]domain.Transaction, 0, len(f.all))
 	for i := range f.all {
@@ -215,11 +219,9 @@ func (f *facts) comparable() ([]domain.Account, []domain.Transaction, []string) 
 		}
 		if has {
 			transactions = append(transactions, f.all[i])
-		} else {
-			without[code] = true
 		}
 	}
-	return accounts, transactions, slices.Sorted(maps.Keys(without))
+	return ledger.Convertible(f.household, f.rates), transactions, union(held, moved), nil
 }
 
 // moment reads a remembered moment, stored as seconds. It is zero when there is none.

@@ -74,7 +74,7 @@ func (w *worth) change(t *rx.Track) shownChange {
 		return shownChange{Change: *part, part: true}
 	}
 	return shownChange{Change: networth.Change{
-		From: page.Window.From, To: page.Window.To, LastDay: page.Window.To, Way: page.Answer.Way, Start: page.Start, End: page.Net.Amount, Missing: page.Net.Missing, Steps: page.Steps, Movers: page.Movers,
+		From: page.Window.From, To: page.Window.To, LastDay: page.Window.To, Way: page.Answer.Way, Start: page.Start, End: page.Net.Amount, Missing: page.Missing, Steps: page.Steps, Movers: page.Movers,
 	}}
 }
 

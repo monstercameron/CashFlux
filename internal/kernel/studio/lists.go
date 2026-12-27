@@ -110,8 +110,12 @@ func (m *moment) below(categoryID string) map[string]bool {
 	return out
 }
 
-// inMain returns an amount in the main currency, or nil without an exchange rate.
+// inMain returns an amount in the main currency, or nil without an exchange rate. Nothing needs none.
 func (m *moment) inMain(amount money.Money) (*money.Money, error) {
+	if amount.IsZero() {
+		none := money.Zero(m.rates.Base)
+		return &none, nil
+	}
 	if !m.rates.Has(amount.Currency) {
 		return nil, nil
 	}

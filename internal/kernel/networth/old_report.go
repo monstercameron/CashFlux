@@ -131,7 +131,7 @@ func (f *facts) totals(out *OldPage) error {
 		switch {
 		case !account.CountsInNetWorth():
 			out.ByChoice = append(out.ByChoice, account.Name)
-		case !f.rates.Has(account.Currency):
+		case slices.Contains(miss.Accounts, account.ID):
 			out.NoRate = append(out.NoRate, account.Name)
 		}
 	}
@@ -244,7 +244,7 @@ func (f *facts) assess(out *OldPage, now balancesheet.Point) error {
 	out.Cash = f.base(cash)
 	out.Health = balancesheet.Assess(now.AssetsMinor, now.LiabilitiesMinor, cash, spending.Cost.Amount)
 
-	counted, _ := ledger.Convertible(f.accounts, f.rates)
+	counted := ledger.Convertible(f.accounts, f.rates)
 	in := balancesheet.QualityInput{
 		Accounts: counted, Contributions: map[string]int64{}, Stated: map[string]bool{},
 		Base: f.rates.Base, Now: f.now,
