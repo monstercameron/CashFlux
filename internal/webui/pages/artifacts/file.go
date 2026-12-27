@@ -42,7 +42,10 @@ func (f *files) look(ctx context.Context, t *rx.Track) look {
 
 // record is one file to read: what it is for, then what can be done with it, then what is in it.
 func (f *files) record(ctx context.Context, close func()) h.Node {
+	var drawn bool
 	return h.Key(func(t *rx.Track) look { return f.look(ctx, t) }, func(ctx context.Context, l look) h.Node {
+		redrawn := drawn
+		drawn = true
 		file := f.open.Peek().file
 		now := func(t *rx.Track) artifacts.File { at, _ := f.open.Get(t); return at.file }
 		o := design.RecordOpts{
@@ -56,7 +59,31 @@ func (f *files) record(ctx context.Context, close func()) h.Node {
 			design.Section{Title: kit.Msg("web.artifacts.uses"), When: func(t *rx.Track) bool { return len(now(t).Uses)+now(t).HiddenUses > 0 },
 				Body: func(ctx context.Context) h.Node { return f.uses(ctx, now) }},
 			design.Section{Title: kit.Msg("web.artifacts.details"), Body: func(ctx context.Context) h.Node { return f.details(ctx, file) }})
-		return design.Record(ctx, o)
+		node := design.Record(ctx, o)
+		if !redrawn {
+			return node
+		}
+		return h.Div(focusRecord(ctx), node)
+	})
+}
+
+// focusRecord returns focus to the drawer when look redraws the record after Rename, Attach,
+// Detach or Choose again, replacing the previously focused button.
+func focusRecord(ctx context.Context) h.Item {
+	return h.OnMount(func(_ context.Context, el *h.ElRef) {
+		rx.After(ctx, 0, func() {
+			for _, sel := range []string{"[data-record] button", "[data-record] a[href]"} {
+				if target := el.Find(sel); target != nil && target.IsConnected() {
+					target.Focus()
+					return
+				}
+			}
+			if drawer := el.Closest(`[role="dialog"]`); drawer != nil && drawer.IsConnected() {
+				if target := drawer.Find("button, a[href]"); target != nil && target.IsConnected() {
+					target.Focus()
+				}
+			}
+		})
 	})
 }
 

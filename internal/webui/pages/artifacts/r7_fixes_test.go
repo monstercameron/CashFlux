@@ -5,6 +5,7 @@
 package artifacts_test
 
 import (
+	"context"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -14,11 +15,20 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
 
+type tellObserver func(context.Context, kernel.Receipt)
+
+func (fn tellObserver) Committed(ctx context.Context, r kernel.Receipt) { fn(ctx, r) }
+
 func realArtifacts(t *testing.T) (*webuitest.App, *kerneltest.Files, artifacts.API) {
 	t.Helper()
 	app := webuitest.New(t)
 	files := &kerneltest.Files{}
-	k, err := kernel.New(kernel.Config{Storage: app.Store, Clock: app.Clock, Identity: app.Identity, Files: files})
+	k, err := kernel.New(kernel.Config{
+		Storage: app.Store, Clock: app.Clock, Identity: app.Identity, Files: files,
+		Observers: []kernel.Observer{tellObserver(func(ctx context.Context, r kernel.Receipt) {
+			app.Tell(ctx, r.Command)
+		})},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,4 +58,28 @@ func TestDamagedFileAlertAppearsWithoutShowBroken(t *testing.T) {
 	s := app.Open(t, "/artifacts", "/artifacts", page.Page(artifacts.New(k)), page.Copy)
 	s.WaitFor("the damaged file alert", has(s, "r7-c is damaged"))
 	s.WaitFor("the broken count in the opening", has(s, "1 of your 2 files cannot be opened on this device."))
+}
+
+func TestRenameKeepsFocusInsideDrawer(t *testing.T) {
+	app, _, api := realArtifacts(t)
+	if _, err := api.Add(t.Context(), artifacts.Draft{
+		FileID: "photo",
+		Upload: artifacts.Upload{Name: "IMG_2231.csv", MIME: "text/csv", Data: []byte("Date,Amount\n2026-12-01,10\n")},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s := app.Open(t, "/artifacts", "/artifacts?open=photo", page.Page(api), page.Copy)
+	s.WaitFor("the file drawer", has(s, "IMG_2231"))
+	s.Press("button", "Rename")
+	s.WaitFor("the rename form", func() bool { return s.Find("button", "Save name") != nil })
+	s.Fill("Name", "Dentist")
+	s.Press("button", "Save name")
+	s.WaitFor("the renamed file", func() bool {
+		return drawers(s) == 1 && has(s, "Dentist")() && s.Find("button", "Rename") != nil
+	})
+	s.Flush()
+	focused := s.FocusedID()
+	if focused == "" || len(s.QueryAll(`[role="dialog"] #`+focused)) == 0 {
+		t.Fatalf("focus escaped the drawer after renaming: focusedID=%q", focused)
+	}
 }
