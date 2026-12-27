@@ -81,19 +81,31 @@ func (f *facts) only(fits func(categoryID string) bool, p lookback.Period) (*loo
 
 // deductible returns what was spent under deductible categories in a year, by line of the tax form.
 func (f *facts) deductible(year int) ([]TaxLine, kernel.Total, error) {
+	lines, sum, _, err := f.deductibleRows(year)
+	return lines, sum, err
+}
+
+// deductibleRows returns the deductible lines, their base-currency total, and any unrated rows in
+// their own currencies so exports never hide amounts without an exchange rate.
+func (f *facts) deductibleRows(year int) ([]TaxLine, kernel.Total, []lookback.Row, error) {
 	period := f.year(year).period()
 	book, err := f.only(func(id string) bool { return f.category[id].Deductible }, period)
 	if err != nil {
-		return nil, kernel.Total{}, err
+		return nil, kernel.Total{}, nil, err
 	}
 	rows, err := book.Rows(period, lookback.Out, lookback.ByCategory(func(id string) string { return id }))
 	if err != nil {
-		return nil, kernel.Total{}, err
+		return nil, kernel.Total{}, nil, err
 	}
 	sum := kernel.Total{Amount: f.zero(), Missing: lookback.Currencies(rows)}
 	byCode := map[string]*TaxLine{}
+	var unrated []lookback.Row
 	for _, row := range rows {
-		if row.NoRate != "" || row.Amount.IsZero() {
+		if row.Amount.IsZero() {
+			continue
+		}
+		if row.NoRate != "" {
+			unrated = append(unrated, row)
 			continue
 		}
 		on, _ := schedulec.LineOf(string(f.category[row.Key].TaxLine), year) // empty without a line
@@ -104,10 +116,10 @@ func (f *facts) deductible(year int) ([]TaxLine, kernel.Total, error) {
 		}
 		line.Categories = append(line.Categories, Line{ID: row.Key, Name: f.category[row.Key].Name, Amount: row.Amount})
 		if line.Total, err = line.Total.Add(row.Amount); err != nil {
-			return nil, kernel.Total{}, fmt.Errorf("reports: line %q of the tax form: %w", on.Code, err)
+			return nil, kernel.Total{}, nil, fmt.Errorf("reports: line %q of the tax form: %w", on.Code, err)
 		}
 		if sum.Amount, err = sum.Amount.Add(row.Amount); err != nil {
-			return nil, kernel.Total{}, fmt.Errorf("reports: deductible: %w", err)
+			return nil, kernel.Total{}, nil, fmt.Errorf("reports: deductible: %w", err)
 		}
 	}
 	var out []TaxLine
@@ -116,7 +128,7 @@ func (f *facts) deductible(year int) ([]TaxLine, kernel.Total, error) {
 			out = append(out, *line)
 		}
 	}
-	return out, sum, nil
+	return out, sum, unrated, nil
 }
 
 // estimate says how much tax to send, once the household has said what it rests on.

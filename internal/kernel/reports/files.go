@@ -293,7 +293,7 @@ func (f *facts) taxFile(request FileRequest) (File, error) {
 		}
 		return s.file()
 	}
-	lines, _, err := f.deductible(year)
+	lines, _, unrated, err := f.deductibleRows(year)
 	if err != nil {
 		return File{}, err
 	}
@@ -302,6 +302,9 @@ func (f *facts) taxFile(request FileRequest) (File, error) {
 		for _, category := range line.Categories {
 			s.add(category.Amount.Currency, csvsafe.Guard(line.Code), s.label(category), f.rates.TwoDecimals.Plain(category.Amount))
 		}
+	}
+	for _, row := range unrated {
+		s.add(row.Amount.Currency, "", s.label(Line{Kind: NoRate}), f.rates.TwoDecimals.Plain(row.Amount))
 	}
 	return s.file()
 }

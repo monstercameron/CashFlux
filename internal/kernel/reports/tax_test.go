@@ -48,8 +48,9 @@ func TestDeductible(t *testing.T) {
 	if got := tax(t, api, 2026); !slices.Equal(got.Deductible.Missing, []string{"JPY"}) {
 		t.Errorf("without a rate: %+v", got.Deductible)
 	}
+	// Unrated deductible spending (JPY) must appear in the CSV as a noRate row so the export never hides missing rates.
 	if got := file(t, api, march, reports.FileRequest{Kind: reports.DeductionsFile}); got !=
-		"line,category,amount,currency,days\n18,Office,80.00,USD,2026-01-01/2026-03-18\n,Food,130.00,USD,2026-01-01/2026-03-18\n,Gifts,5.00,USD,2026-01-01/2026-03-18\n" {
+		"line,category,amount,currency,days\n18,Office,80.00,USD,2026-01-01/2026-03-18\n,Food,130.00,USD,2026-01-01/2026-03-18\n,Gifts,5.00,USD,2026-01-01/2026-03-18\n,noRate,700,JPY,2026-01-01/2026-03-18\n" {
 		t.Errorf("file:\n%s", got)
 	}
 }
