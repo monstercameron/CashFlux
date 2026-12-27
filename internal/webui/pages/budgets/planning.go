@@ -4,6 +4,7 @@ package budgets
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"reflect"
 	"slices"
@@ -33,10 +34,11 @@ type planDraft struct {
 	Rest string
 }
 
-// proposed is a plan with what was asked for.
+// proposed is a plan with what was asked for, and any field problems when the kernel refused it.
 type proposed struct {
 	budgets.Proposal
-	of *budgets.PlanAsk
+	of       *budgets.PlanAsk
+	problems []kernel.Problem
 }
 
 // planner is the open plan of a month. The kernel works out every amount that nobody typed.
@@ -57,6 +59,7 @@ type planner struct {
 	// the plan goes on without it.
 	typed *rx.Signal[map[string]*money.Money]
 	ask   *rx.Signal[*budgets.PlanAsk]
+	last  budgets.Proposal
 	shown *design.Data[proposed]
 	do    *design.Command
 }
@@ -99,27 +102,37 @@ func (p *plan) planning(ctx context.Context, open record) h.Node {
 		return !v.saved.Get(t) && (len(v.typed.Get(t)) > 0 || !reflect.DeepEqual(v.draftSig.Get(t), v.startDraft))
 	})
 	v.ask = rx.New(v.wanted(nil))
-	v.shown = design.ReadBy(ctx, v.ask.Get, func(ctx context.Context, ask *budgets.PlanAsk) (proposed, error) {
-		found, err := p.area.Proposal(ctx, *ask)
-		return proposed{found, ask}, err
-	})
+	v.last = first
+	v.shown = design.ReadBy(ctx, v.ask.Get, v.propose)
 	return design.Load(ctx, design.LoadOpts[proposed]{Data: v.shown, Lines: 8, View: v.sheet})
+}
+
+func (v *planner) propose(ctx context.Context, ask *budgets.PlanAsk) (proposed, error) {
+	found, err := v.plan.area.Proposal(ctx, *ask)
+	var invalid *kernel.InvalidError
+	if errors.As(err, &invalid) {
+		return proposed{Proposal: v.last, of: ask, problems: invalid.Problems}, nil
+	}
+	if err == nil {
+		v.last = found
+	}
+	return proposed{Proposal: found, of: ask}, err
 }
 
 func (v *planner) sheet(ctx context.Context, now rx.Getter[proposed]) h.Node {
 	summary := h.Div(h.P(h.Text(func(t *rx.Track) string {
 		var parts []string
-		for _, s := range comesTo(ctx, now(t).Proposal) {
+		for _, s := range comesToProposed(ctx, now(t)) {
 			parts = append(parts, s.String(ctx))
 		}
 		return strings.Join(parts, " ")
 	})))
 	return stack(ctx,
 		func(ctx context.Context) h.Node {
-			return design.RecordAnswer(ctx, func(t *rx.Track) []design.Sentence { return comesTo(ctx, now(t).Proposal) })
+			return design.RecordAnswer(ctx, func(t *rx.Track) []design.Sentence { return comesToProposed(ctx, now(t)) })
 		},
 		func(ctx context.Context) h.Node {
-			return design.Worksheet(ctx, design.WorksheetOpts[planDraft]{Start: v.draft, Fields: v.fields, Tried: v.tried})
+			return design.Worksheet(ctx, design.WorksheetOpts[planDraft]{Start: v.draft, Fields: v.fields, Tried: v.tried, Result: v.checkDraft})
 		},
 		func(ctx context.Context) h.Node {
 			return design.AmountRows(ctx, design.AmountRowsOpts{
@@ -127,13 +140,38 @@ func (v *planner) sheet(ctx context.Context, now rx.Getter[proposed]) h.Node {
 				Header:       kit.Msg("web.budgets.next.colBudget"),
 				AmountHeader: kit.Msg("web.budgets.next.colAmount"),
 				OnChange:     v.typedIn,
-				Rows:         func(t *rx.Track) []design.AmountRow { return v.rows(ctx, t, now(t).Proposal) },
+				Rows:         func(t *rx.Track) []design.AmountRow { return v.rows(ctx, t, now(t)) },
 				Field: func(row design.AmountRow) kit.Text {
 					return kit.Msg("web.budgets.next.amountOf", i18n.Str("name", row.Title))
 				},
 			})
 		},
 		func(ctx context.Context) h.Node { return v.saveFooter(ctx, now, summary) })
+}
+
+// checkDraft validates the worksheet fields (such as Max) with the kernel so field errors sit right
+// at the field rather than failing the drawer load.
+func (v *planner) checkDraft(ctx context.Context, draft planDraft) ([]design.Sentence, error) {
+	if draft.Max == nil {
+		return nil, nil
+	}
+	ask := budgets.PlanAsk{Day: v.asked.day, MemberID: v.asked.member, Start: budgets.PlanStart(draft.Start), Max: draft.Max}
+	_, err := v.plan.area.Proposal(ctx, ask)
+	var invalid *kernel.InvalidError
+	if !errors.As(err, &invalid) {
+		return nil, nil
+	}
+	var mapped []kernel.Problem
+	for _, prob := range invalid.Problems {
+		if prob.Field == "amount" || prob.Field == "max" {
+			prob.Field = "max"
+			mapped = append(mapped, prob)
+		}
+	}
+	if len(mapped) == 0 {
+		return nil, nil
+	}
+	return nil, &kernel.InvalidError{Problems: mapped}
 }
 
 // wanted is what to ask the kernel for.
@@ -207,6 +245,15 @@ func restOptions(rows []budgets.ProposalRow) []kit.Option {
 	return out
 }
 
+// comesToProposed returns the plan summary sentences, or nil when the kernel refused the plan so
+// an outdated "all your income" summary never stands above invalid input.
+func comesToProposed(ctx context.Context, got proposed) []design.Sentence {
+	if len(got.problems) > 0 {
+		return nil
+	}
+	return comesTo(ctx, got.Proposal)
+}
+
 // comesTo says what a plan gives out, and whether that fits.
 func comesTo(ctx context.Context, plan budgets.Proposal) []design.Sentence {
 	say := func(key string, parts ...design.Part) design.Sentence {
@@ -234,8 +281,15 @@ func comesTo(ctx context.Context, plan budgets.Proposal) []design.Sentence {
 	return out
 }
 
-func (v *planner) rows(ctx context.Context, t *rx.Track, plan budgets.Proposal) []design.AmountRow {
+func (v *planner) rows(ctx context.Context, t *rx.Track, got proposed) []design.AmountRow {
+	plan := got.Proposal
 	typed := v.typed.Get(t)
+	rowErr := make(map[string]kernel.Problem, len(got.problems))
+	for _, prob := range got.problems {
+		if _, seen := rowErr[prob.Field]; !seen {
+			rowErr[prob.Field] = prob
+		}
+	}
 	var out []design.AmountRow
 	for _, row := range plan.Rows {
 		if !row.Included {
@@ -245,7 +299,10 @@ func (v *planner) rows(ctx context.Context, t *rx.Track, plan budgets.Proposal) 
 		if amount, own := typed[row.ID]; own && !row.TakesRest {
 			line.Amount = amount
 		}
-		switch {
+		switch prob, refused := rowErr[row.ID]; {
+		case refused:
+			line.Note = design.Use(ctx).Problem(&kernel.InvalidError{Problems: []kernel.Problem{prob}})
+			line.NoteTone = design.Bad
 		case len(row.Missing) > 0:
 			line.Note, line.NoteTone = i18n.T(ctx, "web.budgets.row.rate", i18n.Str("currencies", joinWords(ctx, row.Missing))), design.Watch
 		case row.TakesRest:
@@ -282,8 +339,11 @@ func (v *planner) saveFooter(ctx context.Context, now rx.Getter[proposed], summa
 		OnClick: v.plan.close,
 	})
 	save := design.Button(ctx, kit.ButtonOpts{
-		Common: kit.Common{ID: "save-plan", Disabled: func(t *rx.Track) bool { return now(t).of != v.ask.Get(t) || changes(now(t).Proposal) == 0 }},
-		Label:  kit.Msg("web.budgets.next.save"), Busy: v.do.IsBusy, Variant: kit.Primary,
+		Common: kit.Common{ID: "save-plan", Disabled: func(t *rx.Track) bool {
+			got := now(t)
+			return got.of != v.ask.Get(t) || len(got.problems) > 0 || changes(got.Proposal) == 0
+		}},
+		Label: kit.Msg("web.budgets.next.save"), Busy: v.do.IsBusy, Variant: kit.Primary,
 		OnClick: func() {
 			plan := now(rx.Untracked()).Proposal
 			count := changes(plan)
