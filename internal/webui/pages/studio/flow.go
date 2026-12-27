@@ -70,7 +70,9 @@ func (p *page) flowRecord(ctx context.Context, now workflows.Details) h.Node {
 					updated := now.Draft
 					updated.Only, updated.Formula = now.OnlyOutgoing, ""
 					p.do.Run(design.RunOpts{
-						Do:   func(ctx context.Context) (kernel.Receipt, error) { return p.Workflows.Edit(ctx, workflows.Edit{Draft: updated, Stamp: now.Stamp}) },
+						Do: func(ctx context.Context) (kernel.Receipt, error) {
+							return p.Workflows.Edit(ctx, workflows.Edit{Draft: updated, Stamp: now.Stamp})
+						},
 						Done: kit.Msg("web.studio.flow.saved"),
 					})
 				}},

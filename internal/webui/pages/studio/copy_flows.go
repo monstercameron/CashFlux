@@ -81,11 +81,11 @@ var flowCopy = map[string]string{
 	"web.studio.flow.start.goal-reached":    "When a goal is reached",
 	"web.studio.flow.start.manual":          "When you press Run now",
 
-	"web.studio.flow.only.formula":  "Only if {formula}",
-	"web.studio.flow.only.more":     "Only if {figure} is more than {value}",
-	"web.studio.flow.only.less":     "Only if {figure} is less than {value}",
-	"web.studio.flow.only.equal":    "Only if {figure} is {value}",
-	"web.studio.flow.only.contains": "Only if {figure} contains {value}",
+	"web.studio.flow.only.formula":     "Only if {formula}",
+	"web.studio.flow.only.more":        "Only if {figure} is more than {value}",
+	"web.studio.flow.only.less":        "Only if {figure} is less than {value}",
+	"web.studio.flow.only.equal":       "Only if {figure} is {value}",
+	"web.studio.flow.only.contains":    "Only if {figure} contains {value}",
 	"web.studio.flow.onlyOutgoing":     "This checks income as well as money going out.",
 	"web.studio.flow.onlyOutgoing.use": "Count spending only",
 
