@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/monstercameron/CashFlux/internal/notify"
 	"github.com/monstercameron/CashFlux/internal/notifyfeed"
 )
 
@@ -134,6 +135,33 @@ func TestSortForAttentionRanksSeverityThenUrgency(t *testing.T) {
 		if got[i] != want[i] {
 			t.Fatalf("order = %v, want %v", got, want)
 		}
+	}
+}
+
+// R7-14-3: among urgent (critical) alerts, kind comes before due day in Home's order:
+// overdrawn account, late bill, overspent budget, late to-do; then by due day.
+func TestSortForAttentionOrdersUrgentByKindThenDay(t *testing.T) {
+	const day = int64(86400)
+	now := int64(1_800_000_000)
+	items := []notifyfeed.Item{
+		{ID: notify.DedupeKey(notify.RuleTaskReminder, "faucet"), Severity: "critical", At: now, DueAt: now - 26*day},
+		{ID: notify.DedupeKey(notify.RuleBudget, "groceries:over@2026-12"), Severity: "critical", At: now},
+		{ID: notify.DedupeKey(notify.RuleBillDue, "gym@2026-12-20"), Severity: "critical", At: now, DueAt: now - 7*day},
+		{ID: notify.DedupeKey(notify.RuleTaskReminder, "filters"), Severity: "critical", At: now, DueAt: now - 40*day},
+		{ID: notify.DedupeKey(notify.RuleLowBalance, "lowbal:checking"), Severity: "critical", At: now},
+		{ID: notify.DedupeKey(notify.RuleBillDue, "rent@2026-12-10"), Severity: "critical", At: now, DueAt: now - 17*day},
+	}
+	SortForAttention(items)
+	want := []string{
+		notify.DedupeKey(notify.RuleLowBalance, "lowbal:checking"),
+		notify.DedupeKey(notify.RuleBillDue, "rent@2026-12-10"),
+		notify.DedupeKey(notify.RuleBillDue, "gym@2026-12-20"),
+		notify.DedupeKey(notify.RuleBudget, "groceries:over@2026-12"),
+		notify.DedupeKey(notify.RuleTaskReminder, "filters"),
+		notify.DedupeKey(notify.RuleTaskReminder, "faucet"),
+	}
+	if got := feedIDs(items); !reflect.DeepEqual(got, want) {
+		t.Fatalf("urgent order =\n%v\nwant:\n%v", got, want)
 	}
 }
 
