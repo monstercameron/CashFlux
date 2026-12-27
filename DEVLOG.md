@@ -4,6 +4,14 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: Whole books repaired, and the fifth check of the plans
+
+The seven faults of whole books are repaired; the tests of the checker pass on the newest code. One new test runs 329 commands with Undo and Redo and compares every record. It found two more by itself: a view change was not known as an Undo, and an errand of one workflow was run after the change of another.
+
+The fifth check of the plans found eleven faults. The heart of it is money set aside that a purchase uses on a later day. It is settled by some commands and forgotten by others, which is the same mistake as before in a new place. The repair has to be one place that no command can forget.
+
+The quota of the Gemini agents ran out for a day. Those that were at work went on as Opus in the same worktrees, so nothing was lost.
+
 ## 2026-12-27: Check 5 of the records, and a category that changed sides
 
 The fifth check of the records found nine faults, all reproduced on the newest code. They are of the kind the brief named: one rule in two places. Two agents repair them. The twelve faults of the fourth check stay repaired.
