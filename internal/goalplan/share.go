@@ -34,13 +34,14 @@ func Ordered(goals []domain.Goal) []domain.Goal {
 }
 
 // Give shares out what there is: each gets what it wants, the first ones first, until nothing is
-// left. Nothing is given when there is less than nothing. Wants are not below zero.
-func Give(there int64, wants []int64) []int64 {
+// left. Nothing is given when there is less than nothing. Wants are not below zero. What each gets is
+// added to gets, which can be nil.
+func Give(gets []int64, there int64, wants []int64) []int64 {
 	there = max(there, 0)
-	gets := make([]int64, len(wants))
-	for i, want := range wants {
-		gets[i] = min(there, want)
-		there -= gets[i]
+	for _, want := range wants {
+		part := min(there, want)
+		there -= part
+		gets = append(gets, part)
 	}
 	return gets
 }

@@ -5,7 +5,6 @@ package goalplan
 import (
 	"fmt"
 	"math"
-	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/goalinterest"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -217,7 +216,7 @@ func Paths(savers []Saver, left *Left) ([][]int64, error) {
 		if st.open == 0 {
 			break
 		}
-		gets, err := left.give(wants, month)
+		gets, err := left.give(wants, month, &st.sharing)
 		if err != nil {
 			return nil, err
 		}
@@ -248,7 +247,15 @@ type pathState struct {
 	reached   []bool
 	hopeless  []bool
 	open      int
+	// wants and sharing are used again every month: a path can take a hundred years, and a trial of a
+	// goal plays dozens of them.
+	wants   []int64
+	sharing sharing
 }
+
+// sharing holds the lists of one Left.Give: what is wanted and what is given, in the household's currency,
+// and what each gets.
+type sharing struct{ values, given, gets []int64 }
 
 func newPathState(savers []Saver) (*pathState, error) {
 	debtRates, err := debtRatesOf(savers)
@@ -267,6 +274,7 @@ func newPathState(savers []Saver) (*pathState, error) {
 		reached:   make([]bool, n),
 		hopeless:  make([]bool, n),
 		open:      n,
+		wants:     make([]int64, n),
 	}
 	for i, s := range savers {
 		if s.First < 0 || s.Monthly < 0 || s.Due < 0 || s.Bills < 0 || s.DebtBalance < 0 || s.Growth.Sign() < 0 {
@@ -286,8 +294,10 @@ func newPathState(savers []Saver) (*pathState, error) {
 	return st, nil
 }
 
+// prepare begins a month and returns what each saver wants in it, in a list that is good until the next.
 func (st *pathState) prepare(month int) (wants []int64, moves bool, err error) {
-	wants = make([]int64, len(st.savers))
+	wants = st.wants
+	clear(wants)
 	for i, s := range st.savers {
 		if st.done[i] {
 			continue
@@ -462,40 +472,44 @@ type Left struct {
 	Part  func(i int, value int64) (int64, error)
 }
 
-func (l *Left) give(wants []int64, month int) ([]int64, error) {
+func (l *Left) give(wants []int64, month int, in *sharing) ([]int64, error) {
 	if l == nil {
 		return wants, nil
 	}
 	if month == 0 {
-		return l.Give(l.First, wants)
+		return l.share(l.First, wants, in)
 	}
-	return l.Give(l.Amount, wants)
+	return l.share(l.Amount, wants, in)
 }
 
 // Give shares out what there is in the household's currency. Entry i is what saver i gets of what it
 // wants, both in its own currency.
 func (l *Left) Give(there int64, wants []int64) ([]int64, error) {
-	values := make([]int64, len(wants))
+	return l.share(there, wants, &sharing{})
+}
+
+// share is Give with lists to use. What it returns is good until they are used again.
+func (l *Left) share(there int64, wants []int64, in *sharing) ([]int64, error) {
+	in.values, in.gets = append(in.values[:0], wants...), append(in.gets[:0], wants...)
 	for i, want := range wants {
 		if want == 0 {
 			continue
 		}
 		var err error
-		if values[i], err = l.Value(i, want); err != nil {
+		if in.values[i], err = l.Value(i, want); err != nil {
 			return nil, err
 		}
 	}
-	given := Give(there, values)
-	gets := slices.Clone(wants)
-	for i := range gets {
-		if given[i] >= values[i] {
+	in.given = Give(in.given[:0], there, in.values)
+	for i, given := range in.given {
+		if given >= in.values[i] {
 			continue
 		}
-		part, err := l.Part(i, given[i])
+		part, err := l.Part(i, given)
 		if err != nil {
 			return nil, err
 		}
-		gets[i] = min(max(part, 0), wants[i])
+		in.gets[i] = min(max(part, 0), wants[i])
 	}
-	return gets, nil
+	return in.gets, nil
 }

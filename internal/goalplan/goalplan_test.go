@@ -90,11 +90,11 @@ func TestGiveMatchesTheProvedModel(t *testing.T) {
 	for _, line := range lines(t, "fund-spending.tsv") {
 		there := numbers(t, line[0])[0]
 		wants, want := numbers(t, strings.Split(line[1], ",")...), numbers(t, strings.Split(line[2], ",")...)
-		if got := Give(there, wants); !reflect.DeepEqual(got, want) {
+		if got := Give(nil, there, wants); !reflect.DeepEqual(got, want) {
 			t.Fatalf("%d for %v gives %v, want %v", there, wants, got, want)
 		}
 	}
-	if got := Give(-5, []int64{3}); got[0] != 0 {
+	if got := Give(nil, -5, []int64{3}); got[0] != 0 {
 		t.Errorf("less than nothing gave %d", got[0])
 	}
 }
