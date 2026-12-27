@@ -347,6 +347,69 @@ func pendingAuditPartition(localEntries, serverEntries []auditlog.Entry, localPe
 	return localNew, serverNew
 }
 
+func entryTouchesSavedList(e auditlog.Entry) bool {
+	for _, c := range e.Changes {
+		if isSavedListKey(c.Table, c.ID) {
+			return true
+		}
+	}
+	return false
+}
+
+// excludeAlreadyOnLocal drops server audit entries that are not new diverged work because an
+// identical command already existed in localDS prior to localPending (for example when another
+// device kept its own entry ID for an identical concurrent Pay or PostDue command).
+func excludeAlreadyOnLocal(
+	serverEntries, allLocalEntries, localPendingEntries []auditlog.Entry,
+	localTrans, serverTrans map[string]map[RecordKey][2]string,
+) []auditlog.Entry {
+	wantCmds := make(map[string]bool, len(serverEntries))
+	for _, se := range serverEntries {
+		if !se.Whole && len(se.Changes) > 0 {
+			wantCmds[se.Command] = true
+		}
+	}
+	if len(wantCmds) == 0 {
+		return serverEntries
+	}
+	pendingIDs := make(map[string]bool, len(localPendingEntries))
+	for _, e := range localPendingEntries {
+		pendingIDs[e.ID] = true
+	}
+	priorLocalByCmd := make(map[string][]auditlog.Entry)
+	priorLocalIDs := make(map[string]bool, len(allLocalEntries))
+	for _, e := range allLocalEntries {
+		if pendingIDs[e.ID] || e.Whole || len(e.Changes) == 0 {
+			continue
+		}
+		priorLocalIDs[e.ID] = true
+		if wantCmds[e.Command] {
+			priorLocalByCmd[e.Command] = append(priorLocalByCmd[e.Command], e)
+		}
+	}
+	if len(priorLocalByCmd) == 0 {
+		return serverEntries
+	}
+	out := make([]auditlog.Entry, 0, len(serverEntries))
+	for _, se := range serverEntries {
+		if priorLocalIDs[se.ID] || se.Whole || len(se.Changes) == 0 {
+			out = append(out, se)
+			continue
+		}
+		matched := false
+		for _, le := range priorLocalByCmd[se.Command] {
+			if sameCommandChanges(le, se, localTrans[le.ID], serverTrans[se.ID]) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			out = append(out, se)
+		}
+	}
+	return out
+}
+
 // isTimestampSavedList reports saved-list keys whose values carry per-device wall-clock timestamps
 // (so two devices performing the exact same command at slightly different seconds still have
 // identical added/removed keys).
@@ -502,6 +565,23 @@ func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.Record
 	serverInfo := analyzeDiverged(serverEntries, localDS.AuditEntries)
 	localTrans := reconstructSideListTransitions(localInfo.coupled, localDS)
 	serverTrans := reconstructSideListTransitions(serverInfo.coupled, serverDS)
+	if len(localPending) > 0 && len(serverInfo.coupled) > 0 {
+		var allLocalTrans map[string]map[RecordKey][2]string
+		if len(serverTrans) > 0 {
+			var listEntries []auditlog.Entry
+			for _, e := range localDS.AuditEntries {
+				if entryTouchesSavedList(e) {
+					listEntries = append(listEntries, e)
+				}
+			}
+			allLocalTrans = reconstructSideListTransitions(listEntries, localDS)
+		}
+		filteredServer := excludeAlreadyOnLocal(serverInfo.coupled, localDS.AuditEntries, localEntries, allLocalTrans, serverTrans)
+		if len(filteredServer) != len(serverInfo.coupled) {
+			serverEntries = excludeAlreadyOnLocal(serverEntries, localDS.AuditEntries, localEntries, allLocalTrans, serverTrans)
+			serverInfo = analyzeDiverged(serverEntries, localDS.AuditEntries)
+		}
+	}
 	identicalPairs, localIdenticalOnlyKeys, serverIdenticalOnlyKeys := filterIdenticalCommands(&localInfo, &serverInfo, localTrans, serverTrans)
 	forced := forcedAccountAndTransfers(localSide, serverSide, localPending, localIdenticalOnlyKeys, prefer)
 

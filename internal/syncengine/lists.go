@@ -119,6 +119,16 @@ func keepLists(merged *store.Dataset, pending []store.RecordChange, local, serve
 		if !wasAdjusted && (mine == theirs || hasBefore && !changed) {
 			continue
 		}
+		if hasBefore && !changed {
+			// Local pending changes did not touch this list; take the adjusted server value directly
+			// so stale pre-snapshot items on local cannot resurrect dropped server commands.
+			if theirs == "" {
+				deleteDatasetValue(merged, spec.table, spec.key)
+			} else {
+				setDatasetValue(merged, spec.table, spec.key, theirs)
+			}
+			continue
+		}
 		if wasAdjusted && mine == "" && theirs == "" {
 			deleteDatasetValue(merged, spec.table, spec.key)
 			continue
@@ -196,12 +206,17 @@ func reconstructSideListTransitions(entries []auditlog.Entry, sideDS store.Datas
 	out := make(map[string]map[RecordKey][2]string)
 	for i := len(ordered) - 1; i >= 0; i-- {
 		e := ordered[i]
+		if e.Command == "sync.join" {
+			continue
+		}
 		for _, c := range e.Changes {
-			if !isSavedListKey(c.Table, c.ID) {
+			spec, isList := findSavedListSpec(c.Table, c.ID)
+			if !isList {
 				continue
 			}
 			rk := RecordKey{Table: c.Table, ID: c.ID}
 			var beforeVal, afterVal string
+			var nextCur string
 			switch {
 			case len(c.Fields) > 0 && c.Fields[0].Key == "":
 				bStr, okB := rawToString(c.Fields[0].Before)
@@ -209,15 +224,19 @@ func reconstructSideListTransitions(entries []auditlog.Entry, sideDS store.Datas
 				if !okB || !okA {
 					continue
 				}
-				beforeVal, afterVal = bStr, aStr
+				beforeVal, afterVal, nextCur = bStr, aStr, bStr
 			case c.After == "" && len(c.Record) > 0:
 				bStr, okB := rawToString(c.Record)
 				if !okB {
 					continue
 				}
-				beforeVal, afterVal = bStr, ""
+				beforeVal, afterVal, nextCur = bStr, "", bStr
 			case c.Before == "" && c.After != "":
-				beforeVal, afterVal = "", cur[rk]
+				matched, remaining, ok := matchAddedSavedList(spec, cur[rk], c.After)
+				if !ok {
+					continue
+				}
+				beforeVal, afterVal, nextCur = "", matched, remaining
 			default:
 				continue
 			}
@@ -225,10 +244,108 @@ func reconstructSideListTransitions(entries []auditlog.Entry, sideDS store.Datas
 				out[e.ID] = make(map[RecordKey][2]string)
 			}
 			out[e.ID][rk] = [2]string{beforeVal, afterVal}
-			cur[rk] = beforeVal
+			cur[rk] = nextCur
 		}
 	}
 	return out
+}
+
+// matchAddedSavedList recovers the exact KV value written by an Added() audit change (where Before
+// was empty so Fields were not recorded), even when two devices independently added the first item
+// to the same saved list and their values were later joined together. It verifies candidates
+// against the exact plainRecordCheck hash stored in wantHash.
+func matchAddedSavedList(spec savedListSpec, current, wantHash string) (matched, remaining string, ok bool) {
+	if current == "" {
+		return "", "", false
+	}
+	hashOf := func(val string) string {
+		raw, err := marshalKVString(val)
+		if err != nil {
+			return ""
+		}
+		return plainRecordCheck(raw)
+	}
+	if hashOf(current) == wantHash {
+		return current, "", true
+	}
+	switch spec.kind {
+	case listKindFlat:
+		var curE entries
+		if !curE.read(current) {
+			return "", current, false
+		}
+		if curE.object {
+			return matchAddedObjectItem(current, wantHash, hashOf)
+		}
+		for i, k := range curE.keys {
+			cand, err := json.Marshal([]string{k})
+			if err != nil {
+				continue
+			}
+			if hashOf(string(cand)) == wantHash {
+				rest := append(slices.Clone(curE.keys[:i]), curE.keys[i+1:]...)
+				if len(rest) == 0 {
+					return string(cand), "", true
+				}
+				remRaw, _ := json.Marshal(rest)
+				return string(cand), string(remRaw), true
+			}
+		}
+	case listKindMapItems, listKindTimestamps:
+		return matchAddedObjectItem(current, wantHash, hashOf)
+	case listKindTemplates:
+		order, byID, parsed := parseTemplateItems(current)
+		if !parsed {
+			return "", current, false
+		}
+		for _, id := range order {
+			cand, err := json.Marshal(struct {
+				Items []json.RawMessage `json:"items"`
+			}{Items: []json.RawMessage{byID[id]}})
+			if err != nil {
+				continue
+			}
+			if hashOf(string(cand)) == wantHash {
+				var rest []json.RawMessage
+				for _, oid := range order {
+					if oid != id {
+						rest = append(rest, byID[oid])
+					}
+				}
+				if len(rest) == 0 {
+					return string(cand), "", true
+				}
+				remRaw, _ := json.Marshal(struct {
+					Items []json.RawMessage `json:"items"`
+				}{Items: rest})
+				return string(cand), string(remRaw), true
+			}
+		}
+	}
+	return "", current, false
+}
+
+func matchAddedObjectItem(current, wantHash string, hashOf func(string) string) (matched, remaining string, ok bool) {
+	curM, parsed := parseJSONObject(current)
+	if !parsed {
+		return "", current, false
+	}
+	for _, k := range slices.Sorted(maps.Keys(curM)) {
+		candRaw, err := json.Marshal(map[string]json.RawMessage{k: curM[k]})
+		if err != nil {
+			continue
+		}
+		if hashOf(string(candRaw)) == wantHash {
+			rest := maps.Clone(curM)
+			delete(rest, k)
+			if len(rest) == 0 {
+				return string(candRaw), "", true
+			}
+			remRaw, _ := json.Marshal(rest)
+			return string(candRaw), string(remRaw), true
+		}
+	}
+	return "", current, false
 }
 
 // adjustListsForLosingCommands rolls back saved-list additions, removals, and edits made by losing
