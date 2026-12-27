@@ -247,12 +247,28 @@ func changeOwner(c auditlog.RecordChange, datasets ...store.Dataset) string {
 func partsOwner(parts map[string]json.RawMessage, datasets ...store.Dataset) string {
 	for _, owner := range ownerParts {
 		for _, id := range idsIn(parts[owner.part]) {
-			if n := lookupRecordName(owner.table, id, datasets...); n != "" {
+			if n := cmp.Or(lookupRecordName(owner.table, id, datasets...), nameInHistory(owner.table, id, datasets...)); n != "" {
 				return n
 			}
 		}
 	}
 	return ""
+}
+
+// nameInHistory is what a record was called last that is gone on both devices.
+func nameInHistory(table, id string, datasets ...store.Dataset) string {
+	var name string
+	var at time.Time
+	for _, ds := range datasets {
+		for _, e := range ds.AuditEntries {
+			for _, c := range e.Changes {
+				if c.Table == table && c.ID == id && c.Name != "" && !e.At.Before(at) {
+					name, at = c.Name, e.At
+				}
+			}
+		}
+	}
+	return name
 }
 
 // idsIn reads one id or a list of them.

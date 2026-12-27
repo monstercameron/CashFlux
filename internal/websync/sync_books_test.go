@@ -845,8 +845,17 @@ func (b *books) told(what, when string, must, may []auditlog.Entry, lines []sett
 	if i := pair(len(must), len(lines), func(i, j int) bool { return b.calls(lines[j], must[i]) }); i >= 0 {
 		b.fail("loss that is not named", "%s, %s: %s (%s); gone %s, named %s", when, what, must[i].Command, must[i].ID, formatAuditCmds(must), formatDroppedList(lines))
 	}
+	unknown := 0 // links without their values, whose payment can be gone as well: nobody can say any more what they were
+	for _, e := range may {
+		if e.Dropped && !slices.ContainsFunc(e.Changes, func(c auditlog.RecordChange) bool { return c.Table != "txnlinks" }) {
+			unknown++
+		}
+	}
 	for _, l := range lines {
 		if l.Name == "" && slices.Contains([]string{"added", "updated", "deleted", "undone", "redone", "bulk"}, l.Kind) {
+			if unknown--; unknown >= 0 {
+				continue
+			}
 			b.fail("change without a name", "%s, %s: %s; gone %s, named %s", when, what, l.Kind, formatAuditCmds(may), formatDroppedList(lines))
 		}
 	}

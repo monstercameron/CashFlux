@@ -59,7 +59,7 @@ func TestALostChangeToANamelessRecordIsToldByWhatItBelongsTo(t *testing.T) {
 	ds.Transactions = []domain.Transaction{{ID: "t", Payee: "Hotel"}}
 	ds.TxnLinks = []domain.TxnLink{{ID: "still", TxnIDs: []string{"t"}, EventID: "e"}}
 	ds.SweepRules = []domain.SweepRule{{ID: "s", SourceAccountID: "a", KeepMinor: 100}}
-	ds.AuditEntries = []auditlog.Entry{{ID: "undo", Changes: auditlog.Changes{{Table: "txnlinks", ID: "undone", Before: "now", Record: []byte(`{"txnIds":["t"]}`)}}}}
+	ds.AuditEntries = []auditlog.Entry{{ID: "undo", Changes: auditlog.Changes{{Table: "txnlinks", ID: "undone", Before: "now", Record: []byte(`{"txnIds":["t"]}`)}}}, {ID: "removal", Changes: auditlog.Changes{{Table: "transactions", ID: "removed", Name: "Museum", Before: "was"}}}}
 	added := func(table, key, value string) auditlog.RecordChange {
 		return auditlog.RecordChange{Table: table, ID: "x", After: "now", Fields: []auditlog.FieldValues{{Key: key, After: []byte(value)}}}
 	}
@@ -72,7 +72,8 @@ func TestALostChangeToANamelessRecordIsToldByWhatItBelongsTo(t *testing.T) {
 		"a payment taken out of an event": {auditlog.RecordChange{Table: "txnlinks", ID: "x", Before: "was", Record: []byte(`{"txnIds":["t"]}`)}, "deleted", settings.DroppedChange{Kind: "updated", Name: "Hotel"}},
 		"a link whose values are gone":    {auditlog.RecordChange{Table: "txnlinks", ID: "still", After: "now"}, "added", settings.DroppedChange{Kind: "updated", Name: "Hotel"}},
 		"a link that was undone":          {auditlog.RecordChange{Table: "txnlinks", ID: "undone", After: "now"}, "added", settings.DroppedChange{Kind: "updated", Name: "Hotel"}},
-		"a payment that is gone too":      {added("txnlinks", "txnIds", `["gone"]`), "added", settings.DroppedChange{Kind: "added"}},
+		"a payment that was removed too":  {added("txnlinks", "txnIds", `["removed"]`), "added", settings.DroppedChange{Kind: "updated", Name: "Museum"}},
+		"a payment nobody knows":          {added("txnlinks", "txnIds", `["gone"]`), "added", settings.DroppedChange{Kind: "added"}},
 		"a saved balance":                 {added("balance_snapshots", "accountId", `"a"`), "added", settings.DroppedChange{Kind: "updated", Name: "Checking"}},
 		"another amount to keep":          {auditlog.RecordChange{Table: "sweeprules", ID: "s", Before: "was", After: "now", Fields: []auditlog.FieldValues{{Key: "keepMinor", Before: []byte("1"), After: []byte("100")}}}, "updated", settings.DroppedChange{Kind: "updated", Name: "Checking"}},
 		"money set aside":                 {added("earmarks", "destinationId", `"g"`), "added", settings.DroppedChange{Kind: "updated", Name: "Holiday"}},
