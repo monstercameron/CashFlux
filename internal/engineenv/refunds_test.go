@@ -23,7 +23,7 @@ func TestVariablesCountARefundWithItsPurchase(t *testing.T) {
 	}
 	links := []domain.TxnLink{{ID: "r", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"jacket", "back"}, Amount: money.New(12000, "USD")}}
 	got := Vars(Data{
-		Transactions: paid, Ledger: budgeting.NewNettedLedger(paid, links), Rates: currency.Rates{Base: "USD"}, Now: day(time.June, 15),
+		Transactions: paid, Ledger: budgeting.NewNettedLedgerWithLater(paid, links), Rates: currency.Rates{Base: "USD"}, Now: day(time.June, 15),
 	})
 	for name, want := range map[string]float64{
 		"report_prev_spend": 0, "report_top_payee_spend": 30, "report_avg_expense": 30, "report_burn": 0,
@@ -49,7 +49,7 @@ func TestCashRunwayTakesRefundsOffSpending(t *testing.T) {
 		return Vars(Data{Accounts: []domain.Account{account}, Transactions: transactions, Ledger: ledger, Rates: currency.Rates{Base: "USD"}, Now: day(time.June, 15)})["cash_runway_days"]
 	}
 	plain := []domain.Transaction{{ID: "sofa", AccountID: "a", CategoryID: "home", Date: day(time.April, 20), Amount: money.New(-60000, "USD")}}
-	got, want := of(paid, budgeting.NewNettedLedger(paid, links)), of(plain, budgeting.NewNettedLedger(plain))
+	got, want := of(paid, budgeting.NewNettedLedgerWithLater(paid, links)), of(plain, budgeting.NewNettedLedger(plain))
 	if got != want || got < 55 || got > 65 {
 		t.Errorf("400 dollars at 200 a month last %v days, want %v", got, want)
 	}

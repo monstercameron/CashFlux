@@ -22,7 +22,7 @@ func netIncomeGatherReference(in NetIncomeInput) (NetIncome, error) {
 	if err := validateRefunds(in.Transactions, in.Links, in.From, in.To); err != nil {
 		return NetIncome{}, err
 	}
-	all := budgeting.NewNettedLedger(in.Transactions, in.Links)
+	all := budgeting.NewNettedLedgerWithLater(in.Transactions, in.Links)
 	flows, err := reports.IncomeExpenseSeriesFromLedger(all, []time.Time{in.From, in.To}, in.Rates)
 	if err != nil {
 		return NetIncome{}, err

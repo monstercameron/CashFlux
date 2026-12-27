@@ -17,7 +17,7 @@ func TestNetTransactionsClearsMoneyBackWhenLinked(t *testing.T) {
 	unlinked := domain.Transaction{ID: "r2", AccountID: "a1", Date: day, CategoryID: "shop", Amount: money.New(1500, "USD"), MoneyBack: true}
 	link := domain.TxnLink{ID: "l1", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"p1", "r1"}}
 
-	net := NetTransactions([]domain.Transaction{purchase, linked, unlinked}, []domain.TxnLink{link})
+	net := NetTransactionsAsOf([]domain.Transaction{purchase, linked, unlinked}, []domain.TxnLink{link}, time.Time{})
 	byID := map[string]domain.Transaction{}
 	for _, tx := range net {
 		byID[tx.ID] = tx

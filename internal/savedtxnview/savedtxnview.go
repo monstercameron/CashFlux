@@ -189,7 +189,7 @@ func (v SavedTxnView) SummaryWithOptions(txns []domain.Transaction, opts Summary
 	var counter counted.Counter
 	useCounter := len(opts.Links) > 0 || useRates
 	if useCounter {
-		counter = counted.New(allRows, opts.Links, rates)
+		counter = counted.NewAsOf(allRows, opts.Links, rates, opts.Now)
 	}
 	catFilter, hasCat := criteriaCategorySet(criteria)
 	memberIDs, hasMember := criteriaMemberList(criteria)

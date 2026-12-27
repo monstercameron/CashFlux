@@ -19,11 +19,12 @@ import (
 type refunds struct {
 	links []domain.TxnLink
 	rows  []domain.Transaction
+	today time.Time
 }
 
 // readRefunds reads the linked refunds of the household. Without a debt to report on it reads nothing.
-func readRefunds(r kernel.Reader, needed bool) (refunds, error) {
-	var out refunds
+func readRefunds(r kernel.Reader, today time.Time, needed bool) (refunds, error) {
+	out := refunds{today: today}
 	if !needed {
 		return out, nil
 	}
@@ -122,7 +123,7 @@ type countedMonth struct {
 // monthsOf adds up what the rows count for by month. An entry in another currency came after the
 // conversion, or there would have been none, so it is left out.
 func (back refunds) monthsOf(rows []domain.Transaction, base string) map[time.Time]countedMonth {
-	counter := counted.New(rows, back.links, currency.Rates{Base: base})
+	counter := counted.NewAsOf(rows, back.links, currency.Rates{Base: base}, back.today)
 	out := map[time.Time]countedMonth{}
 	for _, row := range rows {
 		if !strings.EqualFold(row.Amount.Currency, base) {

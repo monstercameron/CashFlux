@@ -93,7 +93,7 @@ func (s storedRule) waiting(r kernel.Reader, k today) (kernel.Total, []string, e
 		return kernel.Total{}, nil, err
 	}
 	left := map[string]bool{}
-	for _, t := range budgeting.NewNettedLedger(transactions, links) {
+	for _, t := range budgeting.NewNettedLedgerAsOf(transactions, k.Today(), links) {
 		left[t.ID] = !t.Amount.IsZero()
 	}
 	units, err := kernelread.Units(r)

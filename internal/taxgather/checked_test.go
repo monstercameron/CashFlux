@@ -38,7 +38,7 @@ func TestGatherCheckedMatchesReportLinesRefundsExclusionsAndGapUnion(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	checked, err := reports.SpendingByCategoryChecked(budgeting.NewNettedLedger(txns, links), start, end, rates)
+	checked, err := reports.SpendingByCategoryChecked(budgeting.NewNettedLedgerWithLater(txns, links), start, end, rates)
 	if err != nil {
 		t.Fatal(err)
 	}

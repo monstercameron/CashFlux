@@ -149,10 +149,10 @@ func TestMoneyBackAllLiveReadersAgree(t *testing.T) {
 			ratedTxns = append(ratedTxns, tx)
 		}
 	}
-	ratedLedger := budgeting.NewNettedLedger(ratedTxns, links)
+	ratedLedger := budgeting.NewNettedLedgerWithLater(ratedTxns, links)
 
 	// 1. internal/counted
-	counter := counted.New(txns, links, rates)
+	counter := counted.NewWithLater(txns, links, rates)
 	var cIn, cOut int64
 	for _, tx := range txns {
 		if tx.Date.Before(aprFrom) || !tx.Date.Before(aprTo) {
@@ -282,7 +282,7 @@ func TestMoneyBackAllLiveReadersAgree(t *testing.T) {
 	if err != nil || irDed.Total != wantOffice {
 		t.Errorf("reports.DeductibleTotals = (%+v, %v), want %d", irDed, err, wantOffice)
 	}
-	irYT, err := reports.YearTax(budgeting.NewNettedLedger(txns, links), 2026, aprFrom, aprTo, rates)
+	irYT, err := reports.YearTax(budgeting.NewNettedLedgerWithLater(txns, links), 2026, aprFrom, aprTo, rates)
 	if err != nil || irYT.TotalIncome != wantIn || irYT.TotalExpense != wantOut || !slices.Equal(irYT.Missing, wantMissing) {
 		t.Errorf("reports.YearTax = (%+v, %v)", irYT, err)
 	}

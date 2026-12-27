@@ -4,6 +4,7 @@ package txnlinks
 
 import (
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -33,7 +34,7 @@ func TestTxnLinksHardening(t *testing.T) {
 		{ID: "l1", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"o", "r1"}},
 		{ID: "l2", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"o", "r2"}},
 	}
-	netted := NetTransactions([]domain.Transaction{orig, r1, r2}, links)
+	netted := NetTransactionsAsOf([]domain.Transaction{orig, r1, r2}, links, time.Time{})
 	if netted[0].Amount.Amount != 0 {
 		t.Fatalf("over-refunded original = %d, want 0 (never phantom income)", netted[0].Amount.Amount)
 	}
@@ -60,9 +61,9 @@ func TestTxnLinksHardening(t *testing.T) {
 		},
 	}
 	splitRef := txn("sr", "Mall", 2500, day(2026, 3, 15))
-	splitNet := NetTransactions([]domain.Transaction{splitOrig, splitRef}, []domain.TxnLink{
+	splitNet := NetTransactionsAsOf([]domain.Transaction{splitOrig, splitRef}, []domain.TxnLink{
 		{ID: "sl", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"so", "sr"}},
-	})
+	}, time.Time{})
 	if !splitNet[0].SplitsReconcile() {
 		t.Fatalf("netted splits do not reconcile: amt=%d splits=%+v", splitNet[0].Amount.Amount, splitNet[0].Splits)
 	}

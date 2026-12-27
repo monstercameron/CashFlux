@@ -51,7 +51,7 @@ func TestFutureMonthAndBuildAnnualMatchTheProvedModel(t *testing.T) {
 		if onlySpend0 > 0 {
 			txns = append(txns, domain.Transaction{ID: "t-o0", AccountID: "chk", CategoryID: "only0", Date: time.Date(gridYear, 2, 11, 0, 0, 0, 0, time.UTC), Amount: money.New(-onlySpend0, "USD")})
 		}
-		res := budgetview.BuildAnnual(bs, budgeting.NewNettedLedger(txns, nil), cats, gridYear, currency.Rates{Base: "USD"}, time.Sunday, now)
+		res := budgetview.BuildAnnual(bs, budgeting.NewNettedLedger(txns), cats, gridYear, currency.Rates{Base: "USD"}, time.Sunday, now)
 		if res.Err != nil {
 			t.Fatalf("row %d: BuildAnnual err: %v", idx+1, res.Err)
 		}

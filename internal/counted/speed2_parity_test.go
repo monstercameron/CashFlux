@@ -163,9 +163,9 @@ func TestCounterCountAndOfParity(t *testing.T) {
 		{"empty-base", nil, currency.Rates{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			c := New(txns, tc.links, tc.rates)
+			c := NewWithLater(txns, tc.links, tc.rates)
 			cloned := c.Clone()
-			back := txnlinks.NetAdjustments(txns, tc.links)
+			back := txnlinks.NetAdjustmentsAsOf(txns, tc.links, time.Time{})
 			for _, tx := range txns {
 				got, gotErr := c.Count(tx)
 				gotClone, gotCloneErr := cloned.Count(tx)
@@ -214,8 +214,8 @@ func BenchmarkCounter3000(b *testing.B) {
 		}
 		txns[i] = t
 	}
-	c := New(txns, nil, r)
-	back := txnlinks.NetAdjustments(txns, nil)
+	c := NewWithLater(txns, nil, r)
+	back := txnlinks.NetAdjustmentsAsOf(txns, nil, time.Time{})
 
 	b.Run("old/Count+Of", func(b *testing.B) {
 		b.ReportAllocs()

@@ -182,7 +182,7 @@ func TestEvaluateFlexUsesContributionRulesFXAndRefundNetting(t *testing.T) {
 	}
 	links := []domain.TxnLink{{ID: "pair", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"purchase", "refund"}, Amount: money.New(2000, "USD")}}
 	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"JPY": 0.01})}
-	view, err := EvaluateFlex(cats, NewNettedLedger(txns, links), nil, 50000, rates, start, end)
+	view, err := EvaluateFlex(cats, NewNettedLedgerWithLater(txns, links), nil, 50000, rates, start, end)
 	if err != nil {
 		t.Fatal(err)
 	}

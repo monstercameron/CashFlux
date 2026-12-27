@@ -351,7 +351,7 @@ func checkReportsAgree(t *testing.T, f *kerneltest.Fixture, b domain.Budget, tc 
 	}); err != nil {
 		t.Fatal(err)
 	}
-	ledger := budgeting.NewNettedLedger(txns, nil)
+	ledger := budgeting.NewNettedLedger(txns)
 	rates := currency.Rates{Base: "USD"}
 	mStart, mEnd := utcDay(2026, time.March, 1), utcDay(2026, time.April, 1)
 	bv := reportview.BuildBudgetVariance([]domain.Budget{b}, ledger, cats, mStart, mEnd, rates, "Uncategorized")

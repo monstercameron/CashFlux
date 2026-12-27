@@ -139,7 +139,7 @@ func TestMeasureSeriesMatchesMeasureOnRandomHouseholds(t *testing.T) {
 				ID: "bad-curr", AccountID: "chk", CategoryID: "food", Date: today.AddDate(0, -1, 0), Amount: money.New(-100, "GBP"),
 			})
 		}
-		netted := budgeting.NewNettedLedger(txns, links)
+		netted := budgeting.NewNettedLedgerWithLater(txns, links)
 		rec := healthscore.Records{
 			Accounts: accts,
 			Budgets:  budgets,
@@ -262,7 +262,7 @@ func TestMeasureSeriesBudgetsEdgeCasesParity(t *testing.T) {
 			links = append(links, domain.TxnLink{ID: fmt.Sprintf("lnk-%d", m+30), Kind: domain.TxnLinkRefundPair, TxnIDs: []string{buy.ID, back.ID}})
 		}
 	}
-	netted := budgeting.NewNettedLedger(txns, links)
+	netted := budgeting.NewNettedLedgerWithLater(txns, links)
 
 	for _, withSmoothing := range []bool{false, true} {
 		var recurring []domain.Recurring

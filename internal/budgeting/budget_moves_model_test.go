@@ -172,7 +172,7 @@ func checkAnnualMultiVector(t *testing.T, row int, v []int64) {
 		txns = append(txns, domain.Transaction{ID: "t2", AccountID: "chk", CategoryID: "only0", Date: time.Date(gridYear, 2, 11, 0, 0, 0, 0, time.UTC), Amount: money.New(-onlySpend0, "USD")})
 	}
 	now := time.Date(int(v[2]), time.Month(v[3]+1), 15, 0, 0, 0, 0, time.UTC)
-	grid, err := budgeting.BuildAnnualGrid(bs, budgeting.NewNettedLedger(txns, nil), gridYear, budgetMovesRates(), time.Sunday, now, covers)
+	grid, err := budgeting.BuildAnnualGrid(bs, budgeting.NewNettedLedger(txns), gridYear, budgetMovesRates(), time.Sunday, now, covers)
 	if err != nil {
 		t.Fatalf("row %d: BuildAnnualGrid err: %v", row, err)
 	}
@@ -355,7 +355,7 @@ func checkActivePeriodVector(t *testing.T, row int, v []int64) {
 			ID: "post", AccountID: "chk", CategoryID: "c1", Date: eff, Amount: money.New(-postSpend, "USD"),
 		})
 	}
-	ledger := budgeting.NewNettedLedger(txns, nil)
+	ledger := budgeting.NewNettedLedger(txns)
 	in := budgeting.ViewInput{
 		Ledger: &ledger, Transactions: txns, Rates: currency.Rates{Base: "USD"}, Base: "USD",
 		Period: budgeting.ViewPeriod{Anchor: start, Now: end, WeekStart: time.Sunday},
@@ -405,7 +405,7 @@ func checkTrueUpVector(t *testing.T, row int, v []int64) {
 		})
 	}
 	cats := []domain.Category{{ID: "c1", Name: "C1", Kind: domain.KindExpense}}
-	got, err := budgeting.SuggestTrueUps([]domain.Budget{b}, budgeting.NewNettedLedger(txns, nil), cats, now, budgetMovesRates())
+	got, err := budgeting.SuggestTrueUps([]domain.Budget{b}, budgeting.NewNettedLedger(txns), cats, now, budgetMovesRates())
 	if err != nil {
 		t.Fatalf("row %d: SuggestTrueUps err: %v", row, err)
 	}

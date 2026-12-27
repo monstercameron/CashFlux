@@ -42,7 +42,7 @@ func TestRefundNettingReducesOriginalMonthSpend(t *testing.T) {
 
 	// With netting: March nets to $80, April stays $0 (refund is not spend and is
 	// zeroed anyway — no phantom).
-	ledger = NewNettedLedger(all, links)
+	ledger = NewNettedLedgerWithLater(all, links)
 
 	march, err := Spent(budget, ledger, marchStart, marchEnd, rates)
 	if err != nil {

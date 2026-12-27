@@ -107,7 +107,7 @@ func SummarizeWithOptions(rows, categoryRows []domain.Transaction, opts Options)
 	if len(counterRows) == 0 {
 		counterRows = rows
 	}
-	counter := counted.New(counterRows, opts.Links, pairRates)
+	counter := counted.NewWithLater(counterRows, opts.Links, pairRates)
 	// Pair only non-excluded rows so an excluded leg never suppresses a
 	// non-excluded partner or inflates UnpairedRows.
 	includedRows := make([]domain.Transaction, 0, len(rows))
@@ -275,7 +275,7 @@ func SummarizeWithOptions(rows, categoryRows []domain.Transaction, opts Options)
 	view.Net = net
 	catCounter := counter
 	if len(opts.AllRows) == 0 && len(opts.Links) > 0 {
-		catCounter = counted.New(categoryRows, opts.Links, pairRates)
+		catCounter = counted.NewWithLater(categoryRows, opts.Links, pairRates)
 	}
 	view.Categories, err = categoryTotals(categoryRows, catCounter, scope.MemberMatch)
 	if err != nil {

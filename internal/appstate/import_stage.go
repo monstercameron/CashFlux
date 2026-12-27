@@ -551,7 +551,7 @@ func (a *App) newImportAutomationContext(txns []domain.Transaction) importAutoma
 	links := a.TxnLinks()
 	dealt := a.BillSettled()
 	c.vars = engineenv.Vars(engineenv.Data{
-		Ledger: budgeting.NewNettedLedger(all, links), Accounts: accounts,
+		Ledger: budgeting.NewNettedLedgerAsOf(all, a.clock(), links), Accounts: accounts,
 		Transactions: all, Members: a.Members(), Budgets: a.Budgets(), Goals: a.Goals(), Tasks: a.Tasks(),
 		Recurring: a.Recurring(), Earmarks: a.Earmarks(), Settled: dealt, Dealt: dealt, Refunds: repay.Refunds(links), Keep: a.AmountToKeep(), Categories: categories, CustomDefs: a.CustomFieldDefs(), Molecules: a.Molecules(),
 		Rates: settings.RatesIn(base), Now: a.clock(), HouseholdMethod: settings.BudgetMethod(),

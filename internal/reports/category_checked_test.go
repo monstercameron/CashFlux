@@ -29,7 +29,7 @@ func TestSpendingByCategoryCheckedUsesExplicitRefundsSplitsAndBounds(t *testing.
 		{ID: "transfer", Date: start, CategoryID: "food", TransferAccountID: "other", Amount: money.New(-999, "USD")},
 	}
 	links := []domain.TxnLink{{ID: "pair", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"buy", "refund"}}}
-	netted := budgeting.NewNettedLedger(rows, links)
+	netted := budgeting.NewNettedLedgerWithLater(rows, links)
 	got, err := SpendingByCategoryChecked(netted, start, end, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})})
 	if err != nil {
 		t.Fatal(err)

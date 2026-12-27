@@ -132,7 +132,7 @@ func TestRecordsLedgerReusesPrebuiltWithoutCopy(t *testing.T) {
 	w := MonthOf(on(time.December, 22))
 	for name, base := range map[string]Records{"plain": plain, "unrated": unrated} {
 		withLedger := base
-		withLedger.Data.Ledger = budgeting.NewNettedLedger(base.Data.Transactions, base.Links)
+		withLedger.Data.Ledger = budgeting.NewNettedLedgerWithLater(base.Data.Transactions, base.Links)
 		for _, member := range []string{"", "ann", "bob"} {
 			open := func(r Records) *Household {
 				var s *Source
@@ -163,7 +163,7 @@ func TestRecordsLedgerReusesPrebuiltWithoutCopy(t *testing.T) {
 	for i := range txns {
 		txns[i] = domain.Transaction{ID: fmt.Sprintf("t-%d", i), AccountID: "chk", Date: on(time.December, 1), Amount: money.New(-1000, "USD")}
 	}
-	prebuilt := Records{Data: engineenv.Data{Transactions: txns, Ledger: budgeting.NewNettedLedger(txns, nil)}}
+	prebuilt := Records{Data: engineenv.Data{Transactions: txns, Ledger: budgeting.NewNettedLedger(txns)}}
 	if allocs := testing.AllocsPerRun(5, func() {
 		got := prebuilt.ledger()
 		if len(got) != 3000 {

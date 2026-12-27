@@ -151,7 +151,7 @@ func RefundNet(link domain.TxnLink, original, refund domain.Transaction) money.M
 	return money.New(n, cur)
 }
 
-// NetAdjustments returns the per-transaction read-model adjustment for refund
+// NetAdjustmentsAsOf returns the per-transaction read-model adjustment for refund
 // pairs: a signed amount to ADD to a transaction's own amount so budgets and
 // reports see the refund netted in the ORIGINAL purchase's month, while the
 // ledger atoms stay untouched (single-source rule).
@@ -169,14 +169,10 @@ func RefundNet(link domain.TxnLink, original, refund domain.Transaction) money.M
 // purchase never swallows a counted refund.
 //
 // The map only contains transactions that are actually adjusted. Callers apply
-// it via NetTransactions (or read it directly for explainability).
-func NetAdjustments(txns []domain.Transaction, links []domain.TxnLink) map[string]money.Money {
-	return NetAdjustmentsAsOf(txns, links, time.Time{})
-}
-
-// NetAdjustmentsAsOf is NetAdjustments evaluated on a calendar day. When today
-// is non-zero, a linked refund dated after today does not lower its purchase
-// until the refund's own day.
+// it via NetTransactionsAsOf (or read it directly for explainability).
+//
+// It is evaluated on a calendar day: a linked refund dated after today does not
+// lower its purchase until the refund's own day. The zero day counts all of them.
 func NetAdjustmentsAsOf(txns []domain.Transaction, links []domain.TxnLink, today time.Time) map[string]money.Money {
 	byID := make(map[string]domain.Transaction, len(txns))
 	for _, t := range txns {
@@ -239,17 +235,13 @@ func refundPairCounts(original, refund domain.Transaction, todayDay time.Time) b
 	return todayDay.IsZero() || !dateutil.CalendarDayUTC(refund.Date).After(todayDay)
 }
 
-// NetTransactions returns a copy of txns with refund-pair netting folded into
+// NetTransactionsAsOf returns a copy of txns with refund-pair netting folded into
 // each affected transaction's amount (and proportionally into its Splits when
 // present so Σ(Splits) == Amount holds), for read-model consumers (budgets and
 // reports). The input slice and its transactions are never mutated. This is the
 // single adapter both budgeting/netting.go and reports/netting.go call.
-func NetTransactions(txns []domain.Transaction, links []domain.TxnLink) []domain.Transaction {
-	return NetTransactionsAsOf(txns, links, time.Time{})
-}
-
-// NetTransactionsAsOf is NetTransactions evaluated on a calendar day. When
-// today is non-zero, linked refunds dated after today are not folded in.
+//
+// Linked refunds dated after today are not folded in. The zero day counts all of them.
 func NetTransactionsAsOf(txns []domain.Transaction, links []domain.TxnLink, today time.Time) []domain.Transaction {
 	out := make([]domain.Transaction, len(txns))
 	copy(out, txns)

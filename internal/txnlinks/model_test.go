@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -140,11 +141,11 @@ func TestTxnLinksMatchTheProvedModel(t *testing.T) {
 			}
 
 			// 1. NetAdjustments + NetTransactions parity
-			adj := NetAdjustments(txns, links)
+			adj := NetAdjustmentsAsOf(txns, links, time.Time{})
 			if gotAdj := adj["orig"].Amount; gotAdj != wantRefunded {
 				t.Fatalf("line %d: NetAdjustments[orig] = %d, want %d", lineNo, gotAdj, wantRefunded)
 			}
-			netted := NetTransactions(txns, links)
+			netted := NetTransactionsAsOf(txns, links, time.Time{})
 			if gotNetOrig := netted[0].Amount.Amount; gotNetOrig != wantNetOriginal {
 				t.Fatalf("line %d: NetTransactions[orig] = %d, want %d", lineNo, gotNetOrig, wantNetOriginal)
 			}
@@ -166,7 +167,7 @@ func TestTxnLinksMatchTheProvedModel(t *testing.T) {
 			}
 
 			// 3. Unlinking all refund links restores exact original spend.
-			unlinked := NetTransactions(txns, nil)
+			unlinked := NetTransactionsAsOf(txns, nil, time.Time{})
 			if unlinked[0].Amount.Amount != origAmt {
 				t.Fatalf("line %d: unlinked original = %d, want %d", lineNo, unlinked[0].Amount.Amount, origAmt)
 			}
@@ -261,7 +262,7 @@ func TestRemainingRefundableAndCandidatesOverflowAndDirection(t *testing.T) {
 		{ID: "s2", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"o2", "sr"}},
 	}
 	r2, rem2 := RemainingRefundable(o2, []domain.Transaction{o1, o2, shared}, sharedLinks)
-	adj := NetAdjustments([]domain.Transaction{o1, o2, shared}, sharedLinks)
+	adj := NetAdjustmentsAsOf([]domain.Transaction{o1, o2, shared}, sharedLinks, time.Time{})
 	if r2 != adj["o2"].Amount || rem2 != 5000 {
 		t.Fatalf("RemainingRefundable(o2) = (%d, %d), adj[o2]=%d; want (0, 5000)", r2, rem2, adj["o2"].Amount)
 	}

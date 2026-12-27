@@ -16,30 +16,41 @@ import (
 // An ordinary transaction slice is assignable when no refund links apply.
 type NettedLedger []domain.Transaction
 
-// NewNettedLedger folds explicit refund links into a scope-local read model that counts what package
+// NewNettedLedgerAsOf folds explicit refund links into a scope-local read model that counts what package
 // counted does: a balance correction counts as nothing, and lines that do not add up to their
 // payment are left aside, so that the payment counts under its own category.
 //
 // Passing an existing NettedLedger is idempotent, even with the same links:
 // refunds are never applied a second time. Rebuild from raw transactions when
-// the data revision or links change. Omitting links means no refund netting.
-func NewNettedLedger[T ~[]domain.Transaction](all T, links ...[]domain.TxnLink) NettedLedger {
-	return NewNettedLedgerAsOf(all, time.Time{}, links...)
+// the data revision or links change.
+//
+// A refund lowers its purchase from its own day on, so the day is asked for. No figure that a person sees
+// may count what is still to come: that is what NewNettedLedgerWithLater says in its name.
+func NewNettedLedgerAsOf[T ~[]domain.Transaction](all T, today time.Time, links []domain.TxnLink) NettedLedger {
+	return netted(all, today, links)
 }
 
-// NewNettedLedgerAsOf is NewNettedLedger evaluated on a calendar day so linked
-// refunds dated after today do not lower their purchase before their own day.
-func NewNettedLedgerAsOf[T ~[]domain.Transaction](all T, today time.Time, links ...[]domain.TxnLink) NettedLedger {
+// NewNettedLedgerWithLater is NewNettedLedgerAsOf that counts every refund, also one dated ahead.
+func NewNettedLedgerWithLater[T ~[]domain.Transaction](all T, links []domain.TxnLink) NettedLedger {
+	return netted(all, time.Time{}, links)
+}
+
+// NewNettedLedger is NewNettedLedgerAsOf for transactions without refund links.
+func NewNettedLedger[T ~[]domain.Transaction](all T) NettedLedger {
+	return netted(all, time.Time{}, nil)
+}
+
+func netted[T ~[]domain.Transaction](all T, today time.Time, links []domain.TxnLink) NettedLedger {
 	if ledger, ok := any(all).(NettedLedger); ok {
 		return ledger
 	}
-	if len(links) == 0 || len(links[0]) == 0 {
+	if len(links) == 0 {
 		return settled(all, false)
 	}
 	// Only linked rows need the refund resolver's ID index. Indexing the entire
 	// ledger as Transaction values would copy hundreds of bytes per row again.
-	wanted := make(map[string]bool, 2*len(links[0]))
-	for _, link := range links[0] {
+	wanted := make(map[string]bool, 2*len(links))
+	for _, link := range links {
 		if link.Kind == domain.TxnLinkRefundPair && len(link.TxnIDs) == 2 {
 			wanted[link.TxnIDs[0]], wanted[link.TxnIDs[1]] = true, true
 		}
@@ -53,7 +64,7 @@ func NewNettedLedgerAsOf[T ~[]domain.Transaction](all T, today time.Time, links 
 			linked = append(linked, all[i])
 		}
 	}
-	adjustments := txnlinks.NetAdjustmentsAsOf(linked, links[0], today)
+	adjustments := txnlinks.NetAdjustmentsAsOf(linked, links, today)
 	if len(adjustments) == 0 {
 		return settled(all, false)
 	}

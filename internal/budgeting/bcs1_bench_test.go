@@ -34,7 +34,7 @@ func BenchmarkBCS1(b *testing.B) {
 	now := mustDate("2026-10-19")
 	run := func(b *testing.B, kind string) {
 		for i := 0; i < b.N; i++ {
-			ledger := NewNettedLedger(txns, links)
+			ledger := NewNettedLedgerWithLater(txns, links)
 			all := ledger.Transactions()
 			switch kind {
 			case "AnnualGrid":

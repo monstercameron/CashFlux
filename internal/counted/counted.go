@@ -75,15 +75,17 @@ type Counter struct {
 	back map[string]money.Money
 }
 
-// New returns a Counter. It needs all transactions and links, also those outside the period that is
-// asked about: a refund in March belongs to a purchase in February. Amounts are converted to
-// rates.Base. Call NewAsOf when a household's today is known so future-dated linked refunds do not
-// lower purchases before their own day.
-func New(all []domain.Transaction, links []domain.TxnLink, rates currency.Rates) Counter {
+// NewWithLater is NewAsOf that counts every linked refund, also one dated ahead. No figure that a person
+// sees may do that.
+func NewWithLater(all []domain.Transaction, links []domain.TxnLink, rates currency.Rates) Counter {
 	return NewAsOf(all, links, rates, time.Time{})
 }
 
-// NewAsOf returns a Counter as of a calendar day. Linked refunds dated after today do not lower
+// NewAsOf returns a Counter as of a calendar day. It needs all transactions and links, also those outside the period that is
+// asked about: a refund in March belongs to a purchase in February. Amounts are converted to
+// rates.Base.
+//
+// Linked refunds dated after today do not lower
 // their purchase until the refund's own day, and refunds left out of reports never lower anything.
 func NewAsOf(all []domain.Transaction, links []domain.TxnLink, rates currency.Rates, today time.Time) Counter {
 	var linked map[string]bool

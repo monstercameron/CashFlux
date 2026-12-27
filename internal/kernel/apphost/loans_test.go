@@ -41,7 +41,7 @@ func TestTheInterestOfAPaymentFollowsTheOldApp(t *testing.T) {
 	expect := func(why string, spent int64, want ...string) {
 		t.Helper()
 		all, sum, others := app.Transactions(), int64(0), []string{}
-		counter := counted.New(all, nil, currency.Rates{Base: "USD"})
+		counter := counted.NewWithLater(all, nil, currency.Rates{Base: "USD"})
 		for _, row := range all {
 			if row.AccountID == "car" && !row.IsTransfer() {
 				others = append(others, row.ID)

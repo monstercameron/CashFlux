@@ -33,7 +33,7 @@ func TestSummarySpendingUsesSelectedWindowAndNettedLedger(t *testing.T) {
 	}
 	buy := summarySpendingRow("purchase", -1000, in.Start.AddDate(0, 0, 3))
 	refund := summarySpendingRow("refund", 400, in.End.AddDate(0, 0, 3))
-	in.Ledger = budgeting.NewNettedLedger(append([]domain.Transaction(in.Ledger), buy, refund), []domain.TxnLink{{ID: "refund-pair", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"purchase", "refund"}, Amount: money.New(400, "USD")}})
+	in.Ledger = budgeting.NewNettedLedgerWithLater(append([]domain.Transaction(in.Ledger), buy, refund), []domain.TxnLink{{ID: "refund-pair", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"purchase", "refund"}, Amount: money.New(400, "USD")}})
 	in.Statuses = append(in.Statuses, in.Statuses[0]) // overlap never doubles spend
 	before := append([]domain.Transaction(nil), in.Ledger...)
 	for range 2 {

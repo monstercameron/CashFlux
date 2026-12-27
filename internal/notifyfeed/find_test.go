@@ -296,7 +296,7 @@ func TestDigestCountsARefundWithItsPurchase(t *testing.T) {
 			spent("pay", "Work", day(time.March, 10), usd(500)),
 			spent("back", "Shop", day(time.March, 11), usd(12000)),
 		}
-		in.Activity = budgeting.NewNettedLedger(in.Transactions, []domain.TxnLink{{ID: "r", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"jacket", "back"}, Amount: usd(12000)}})
+		in.Activity = budgeting.NewNettedLedgerWithLater(in.Transactions, []domain.TxnLink{{ID: "r", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"jacket", "back"}, Amount: usd(12000)}})
 	}))
 	want := []string{"digest@2026-W12: info: Your week in review / $5.00 came in, $0.00 went out"}
 	if got := told(found, notify.RuleDigest); !slices.Equal(got, want) {

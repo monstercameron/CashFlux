@@ -33,7 +33,7 @@ func GatherWithLinks(txns []domain.Transaction, cats []domain.Category, links []
 	if err := validateRefunds(txns, links, start, end); err != nil {
 		return Summary{}, err
 	}
-	return gatherLedger(budgeting.NewNettedLedger(txns, links), cats, year, start, end, rates)
+	return gatherLedger(budgeting.NewNettedLedgerWithLater(txns, links), cats, year, start, end, rates)
 }
 
 func validateRefunds(txns []domain.Transaction, links []domain.TxnLink, start, end time.Time) error {

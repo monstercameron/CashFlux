@@ -286,7 +286,7 @@ func (p *parityChecker) compareIncomeAndSpending() {
 	}
 
 	// Old app path B: netted ledger + reports.IncomeExpenseSeriesFromLedger (MUST match both Reports and Home!).
-	netted := budgeting.NewNettedLedger(txns, links)
+	netted := budgeting.NewNettedLedgerWithLater(txns, links)
 	oldFlows, oldFlowErr := reports.IncomeExpenseSeriesFromLedger(netted, []time.Time{monthStart, todayEnd}, p.rates)
 	if oldFlowErr == nil && len(oldFlows) == 1 {
 		p.cmpMoney("income-spending", "reports netted month income", money.New(oldFlows[0].Income, p.rates.Base), kRep.In.Amount, "")
@@ -408,7 +408,7 @@ func (p *parityChecker) compareBudgets() {
 	links := p.oldApp.TxnLinks()
 	cats := p.oldApp.Categories()
 	recs := p.oldApp.Recurring()
-	netted := budgeting.NewNettedLedger(txns, links)
+	netted := budgeting.NewNettedLedgerWithLater(txns, links)
 
 	monthStart := time.Date(p.today.Year(), p.today.Month(), 1, 0, 0, 0, 0, time.UTC)
 	monthEnd := monthStart.AddDate(0, 1, 0)
@@ -819,7 +819,7 @@ func (p *parityChecker) compareBillsDue() {
 func (p *parityChecker) compareReports() {
 	txns := p.oldApp.Transactions()
 	links := p.oldApp.TxnLinks()
-	netted := budgeting.NewNettedLedger(txns, links)
+	netted := budgeting.NewNettedLedgerWithLater(txns, links)
 
 	yearStart := time.Date(p.today.Year(), time.January, 1, 0, 0, 0, 0, time.UTC)
 	todayEnd := p.today.AddDate(0, 0, 1)

@@ -54,7 +54,7 @@ func TestStandingCoverShares(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			to := domain.Budget{ID: "to", Period: domain.PeriodMonthly, Limit: usd(10000), RecurringCover: test.cover}
-			ledger := budgeting.NewNettedLedger([]domain.Transaction(nil), nil)
+			ledger := budgeting.NewNettedLedger([]domain.Transaction(nil))
 			day := time.Date(2026, 10, 19, 0, 0, 0, 0, time.UTC)
 			in := budgeting.ViewInput{Ledger: &ledger, Rates: currency.Rates{Base: "USD"}, Base: "USD", Period: budgeting.ViewPeriod{Anchor: day, Now: day}}
 			got, err := budgeting.StandingCoverShares(to, append(budgets, to), in, test.formulas)

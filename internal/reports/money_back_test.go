@@ -32,7 +32,7 @@ func TestReportsMoneyBack(t *testing.T) {
 		{ID: "link-back", CategoryID: "shop", Date: day(9), Payee: "Online", Desc: "Online", Amount: money.New(60_00, "USD"), MoneyBack: true},
 	}
 	links := []domain.TxnLink{{ID: "l1", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"link-buy", "link-back"}}}
-	txns := budgeting.NewNettedLedger(raw, links)
+	txns := budgeting.NewNettedLedgerWithLater(raw, links)
 
 	flow, err := IncomeVsExpense(txns, start, end, rates)
 	if err != nil {

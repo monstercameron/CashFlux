@@ -147,7 +147,7 @@ func (s service) DebtRepairs(ctx context.Context, query DebtQuery) (DebtRepairs,
 		if err != nil {
 			return out, err
 		}
-		back, err := readRefunds(r, len(debts) > 0)
+		back, err := readRefunds(r, s.k.Now(), len(debts) > 0)
 		if err != nil {
 			return out, err
 		}

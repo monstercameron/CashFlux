@@ -32,7 +32,7 @@ func TestCountMoneyBack(t *testing.T) {
 	hidden := domain.Transaction{ID: "mb-ex", CategoryID: "shop", Amount: usd(35_00), MoneyBack: true, ExcludeFromReports: true}
 
 	t.Run("unlinked money back counts as Spent with positive value", func(t *testing.T) {
-		c := New([]domain.Transaction{purchase, unlinked}, nil, rates)
+		c := NewWithLater([]domain.Transaction{purchase, unlinked}, nil, rates)
 		got, err := c.Count(unlinked)
 		if err != nil {
 			t.Fatal(err)
@@ -43,7 +43,7 @@ func TestCountMoneyBack(t *testing.T) {
 	})
 
 	t.Run("split money back attributes positive lines to each category", func(t *testing.T) {
-		c := New([]domain.Transaction{splitMB}, nil, rates)
+		c := NewWithLater([]domain.Transaction{splitMB}, nil, rates)
 		got, err := c.Count(splitMB)
 		if err != nil {
 			t.Fatal(err)
@@ -59,7 +59,7 @@ func TestCountMoneyBack(t *testing.T) {
 
 	t.Run("linked money back uses linked-refund rule and never counts twice", func(t *testing.T) {
 		links := []domain.TxnLink{refund("p1", "mb-link", money.Money{})}
-		c := New([]domain.Transaction{purchase, linkedFull}, links, rates)
+		c := NewWithLater([]domain.Transaction{purchase, linkedFull}, links, rates)
 		p, err := c.Count(purchase)
 		if err != nil {
 			t.Fatal(err)
@@ -78,7 +78,7 @@ func TestCountMoneyBack(t *testing.T) {
 
 	t.Run("linked money back larger than purchase keeps excess as income under linked-refund rule", func(t *testing.T) {
 		links := []domain.TxnLink{refund("p1", "mb-over", money.Money{})}
-		c := New([]domain.Transaction{purchase, linkedOver}, links, rates)
+		c := NewWithLater([]domain.Transaction{purchase, linkedOver}, links, rates)
 		p, err := c.Count(purchase)
 		if err != nil {
 			t.Fatal(err)
@@ -96,7 +96,7 @@ func TestCountMoneyBack(t *testing.T) {
 	})
 
 	t.Run("foreign, missing rate, transfer, checkpoint, excluded", func(t *testing.T) {
-		c := New([]domain.Transaction{foreign, noRate, transfer, checkpoint, hidden}, nil, rates)
+		c := NewWithLater([]domain.Transaction{foreign, noRate, transfer, checkpoint, hidden}, nil, rates)
 		if got, err := c.Count(foreign); err != nil || got.Kind != Spent || got.Value != usd(10_85) {
 			t.Errorf("foreign = (%+v, %v), want Spent +$10.85", got, err)
 		}

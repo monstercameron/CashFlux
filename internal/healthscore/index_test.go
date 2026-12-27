@@ -79,7 +79,7 @@ func TestPrepareIndexMatchesUnindexedAcrossRandomMultiCurrencyRefundsAndFuture(t
 		{ID: "lnk-cross", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"exp-cross", "ref-cross"}},
 		{ID: "lnk-same", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"exp-same", "ref-same"}},
 	}
-	netted := budgeting.NewNettedLedger(txns, links)
+	netted := budgeting.NewNettedLedgerWithLater(txns, links)
 	base := healthscore.Records{
 		Accounts: accounts,
 		Budgets:  budgets,
@@ -109,7 +109,7 @@ func TestPrepareIndexMatchesUnindexedAcrossRandomMultiCurrencyRefundsAndFuture(t
 			Categories: []domain.Category{{ID: "fun", Name: "Fun"}},
 		},
 	}
-	refNetted := budgeting.NewNettedLedger(refundOnlyBase.View.Transactions, []domain.TxnLink{
+	refNetted := budgeting.NewNettedLedgerWithLater(refundOnlyBase.View.Transactions, []domain.TxnLink{
 		{ID: "lnk-cross", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"exp-cross", "ref-cross"}},
 	})
 	refundOnlyBase.View.Ledger = &refNetted

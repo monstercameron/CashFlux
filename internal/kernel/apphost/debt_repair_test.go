@@ -49,7 +49,7 @@ func look(t *testing.T, app *appstate.App) figures {
 		t.Fatal(err)
 	}
 	out.worth = net.Amount
-	counter := counted.New(rows, app.TxnLinks(), euroRates) // as every page counts
+	counter := counted.NewWithLater(rows, app.TxnLinks(), euroRates) // as every page counts
 	for _, row := range rows {
 		month := time.Date(row.Date.Year(), row.Date.Month(), 1, 0, 0, 0, 0, time.UTC)
 		entry, err := counter.Count(row)

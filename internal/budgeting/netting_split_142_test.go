@@ -29,7 +29,7 @@ func TestNettedLedgerScalesPartialRefundOnSplitPurchase142(t *testing.T) {
 		Amount: money.New(5000, "USD"),
 	}
 	links := []domain.TxnLink{{ID: "l1", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"orig", "ref"}}}
-	ledger := NewNettedLedger([]domain.Transaction{orig, ref}, links)
+	ledger := NewNettedLedgerWithLater([]domain.Transaction{orig, ref}, links)
 
 	bFood := domain.Budget{ID: "b-food", CategoryID: "food", Limit: money.New(10000, "USD")}
 	bHome := domain.Budget{ID: "b-home", CategoryID: "home", Limit: money.New(10000, "USD")}

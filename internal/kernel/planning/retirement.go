@@ -134,7 +134,7 @@ func keptYear(r kernel.Reader, transactions []domain.Transaction, accounts []dom
 	if err != nil {
 		return nil, err
 	}
-	year, err := cashflow.Typical(budgeting.NewNettedLedger(transactions, links), accounts, kernelread.Rates(household), today, yearMonths)
+	year, err := cashflow.Typical(budgeting.NewNettedLedgerAsOf(transactions, today, links), accounts, kernelread.Rates(household), today, yearMonths)
 	if err != nil || year.Months < yearMonths || len(year.Missing) > 0 {
 		return nil, err
 	}

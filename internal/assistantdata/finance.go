@@ -74,7 +74,7 @@ func BuildFinance(in FinanceInput) Finance {
 	ids := scope.ResolveScope(in.Accounts, in.Scope, func(a domain.Account) string { return a.Institution })
 	f.accounts = scope.ApplyScopeToAccounts(in.Accounts, ids)
 	f.transactions = scope.ApplyScopeToTxns(in.Transactions, ids)
-	f.netted = budgeting.NewNettedLedger(f.transactions, in.TxnLinks)
+	f.netted = budgeting.NewNettedLedgerAsOf(f.transactions, in.Now, in.TxnLinks)
 	return f
 }
 

@@ -106,7 +106,7 @@ func TestNetAdjustmentsAndTransactions(t *testing.T) {
 		{ID: "p", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"o", "r"}, Amount: usd(4000)},
 	}
 
-	adj := NetAdjustments(txns, links)
+	adj := NetAdjustmentsAsOf(txns, links, time.Time{})
 	if adj["o"].Amount != 4000 {
 		t.Errorf("adj[o] = %d, want +4000", adj["o"].Amount)
 	}
@@ -114,7 +114,7 @@ func TestNetAdjustmentsAndTransactions(t *testing.T) {
 		t.Errorf("adj[r] = %d, want -4000", adj["r"].Amount)
 	}
 
-	netted := NetTransactions(txns, links)
+	netted := NetTransactionsAsOf(txns, links, time.Time{})
 	if netted[0].Amount.Amount != -8000 {
 		t.Errorf("netted original = %d, want -8000 (net spend)", netted[0].Amount.Amount)
 	}
@@ -133,7 +133,7 @@ func TestNetAdjustmentsOrderGroupNoOp(t *testing.T) {
 		txn("b", "Store", -6000, day(2026, 3, 2)),
 	}
 	links := []domain.TxnLink{{ID: "g", Kind: domain.TxnLinkOrderGroup, TxnIDs: []string{"a", "b"}}}
-	if adj := NetAdjustments(txns, links); len(adj) != 0 {
+	if adj := NetAdjustmentsAsOf(txns, links, time.Time{}); len(adj) != 0 {
 		t.Errorf("order-group produced adjustments %+v, want none", adj)
 	}
 }

@@ -144,7 +144,7 @@ func TestMonthlyBudgetWinProjectionKeepsAlreadyNettedRefundAcrossMonth(t *testin
 	end := start.AddDate(0, 1, 0)
 	raw := []domain.Transaction{{ID: "buy", Date: start.AddDate(0, 0, 5), CategoryID: "food", Amount: money.New(-10000, "USD")}, {ID: "refund", Date: end.AddDate(0, 0, 2), CategoryID: "food", Amount: money.New(4000, "USD")}}
 	links := []domain.TxnLink{{ID: "refund-pair", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"buy", "refund"}, Amount: money.New(4000, "USD")}}
-	all := budgeting.NewNettedLedger(raw, links)
+	all := budgeting.NewNettedLedgerWithLater(raw, links)
 	budgets := []domain.Budget{{CategoryID: "food", Period: domain.PeriodMonthly, Limit: money.New(6000, "USD")}}
 	if got := keptMonthlyBudgetWins(budgets, lastMonth(all, start, end, currency.Rates{Base: "USD"}), start, end); got != 1 {
 		t.Fatalf("refund-adjusted budget not kept: %d", got)

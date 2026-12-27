@@ -1607,7 +1607,7 @@ func (a *App) engineVars() map[string]float64 {
 		base = "USD"
 	}
 	data := a.EngineRecords()
-	data.Ledger = budgeting.NewNettedLedger(data.Transactions, a.TxnLinks())
+	data.Ledger = budgeting.NewNettedLedgerAsOf(data.Transactions, a.clock(), a.TxnLinks())
 	data.Rates, data.Now = a.Settings().RatesIn(base), a.clock()
 	return engineenv.Vars(data)
 }

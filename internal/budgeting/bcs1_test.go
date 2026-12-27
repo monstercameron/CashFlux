@@ -19,8 +19,8 @@ func TestBCS1NettedLedgerIsIdempotentAndScopeLocal(t *testing.T) {
 		{ID: "refund", CategoryID: "food", Date: mustDate("2026-11-10"), Amount: usd(6000)},
 	}
 	links := []domain.TxnLink{{ID: "link", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"buy", "refund"}, Amount: usd(6000)}}
-	once := NewNettedLedger(raw, links)
-	twice := NewNettedLedger(once, links)
+	once := NewNettedLedgerWithLater(raw, links)
+	twice := NewNettedLedgerWithLater(once, links)
 	if !reflect.DeepEqual(once, twice) || &once[0] != &twice[0] {
 		t.Fatal("netting an existing ledger changed or copied it")
 	}
@@ -75,7 +75,7 @@ func TestBCS1NettedLedgerIsIdempotentAndScopeLocal(t *testing.T) {
 
 func TestBCS1EvaluationDoesNotCopyLedger(t *testing.T) {
 	budgets, _, txns, links := bcs1Fixture()
-	ledger := NewNettedLedger(txns, links)
+	ledger := NewNettedLedgerWithLater(txns, links)
 	start, end := mustDate("2026-01-01"), mustDate("2027-01-01")
 	allocs := testing.AllocsPerRun(3, func() {
 		if &ledger.Transactions()[0] != &ledger[0] {
@@ -105,7 +105,7 @@ func TestBCS1TrueUpsUseNettedHistoryAndCurrentBase(t *testing.T) {
 		{"spending net refund", func() domain.Budget { v := b; v.LimitHistory = nil; return v }(), 1},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			ups, err := SuggestTrueUps([]domain.Budget{tt.budget}, NewNettedLedger(raw, links), nil, mustDate("2026-10-19"), currency.Rates{Base: "USD"})
+			ups, err := SuggestTrueUps([]domain.Budget{tt.budget}, NewNettedLedgerWithLater(raw, links), nil, mustDate("2026-10-19"), currency.Rates{Base: "USD"})
 			if err != nil || len(ups) != tt.want {
 				t.Fatalf("true-ups=%+v err=%v want count %d", ups, err, tt.want)
 			}
@@ -131,8 +131,8 @@ func TestBCS1SparseNettingPreservesRefundResolver(t *testing.T) {
 		{"order group", []domain.TxnLink{{Kind: domain.TxnLinkOrderGroup, TxnIDs: []string{"buy", "refund"}}}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			got := NewNettedLedger(raw, tt.links)
-			want := txnlinks.NetTransactions(raw, tt.links)
+			got := NewNettedLedgerWithLater(raw, tt.links)
+			want := txnlinks.NetTransactionsAsOf(raw, tt.links, time.Time{})
 			if !reflect.DeepEqual([]domain.Transaction(got), want) {
 				t.Fatalf("sparse netting=%+v want=%+v", got, want)
 			}

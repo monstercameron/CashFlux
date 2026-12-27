@@ -72,7 +72,7 @@ func TestNetIncomeWithLinksUsesCanonicalSplitLinesAndExclusions(t *testing.T) {
 	if err != nil || got.DeductibleMinor != collection.Deductible.Total {
 		t.Fatalf("gather parity: %+v / %v", collection, err)
 	}
-	flows, err := reports.IncomeExpenseSeriesFromLedger(budgeting.NewNettedLedger(in.Transactions, in.Links), []time.Time{in.From, in.To}, in.Rates)
+	flows, err := reports.IncomeExpenseSeriesFromLedger(budgeting.NewNettedLedgerWithLater(in.Transactions, in.Links), []time.Time{in.From, in.To}, in.Rates)
 	if err != nil || got.IncomeMinor != flows[0].Income {
 		t.Fatalf("report parity: %+v / %v", flows, err)
 	}

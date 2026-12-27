@@ -85,7 +85,7 @@ func TestBudgetAdherenceUsesNettedLedgerAndSplitOwners(t *testing.T) {
 		{Date: day(time.March, 3), CategoryID: "food", Amount: money.New(-999999, "USD"), ExcludeFromReports: true},
 	}
 	links := []domain.TxnLink{{ID: "pair", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"purchase", "refund"}, Amount: money.New(4000, "USD")}}
-	got, err := BuildBudgetAdherence(budgets, budgeting.NewNettedLedger(txns, links), bounds, currency.Rates{Base: "USD"})
+	got, err := BuildBudgetAdherence(budgets, budgeting.NewNettedLedgerWithLater(txns, links), bounds, currency.Rates{Base: "USD"})
 	if err != nil {
 		t.Fatal(err)
 	}

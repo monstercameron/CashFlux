@@ -33,7 +33,7 @@ func TestCoverFormulaMatchesTheProvedModel(t *testing.T) {
 		num, den, scale, wantAmt, wantWeight := v[1], v[2], v[3], v[4], v[5]
 		cur := currencyForScale(t, scale)
 		ctx := coverformula.Context{
-			Txns:  budgeting.NewNettedLedger([]domain.Transaction(nil), nil),
+			Txns:  budgeting.NewNettedLedger([]domain.Transaction(nil)),
 			Rates: currency.Rates{Base: cur},
 			Now:   now,
 		}

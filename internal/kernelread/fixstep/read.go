@@ -212,7 +212,7 @@ func (h *household) readMonth(r kernel.Reader, accounts []domain.Account, transa
 		if err != nil {
 			return err
 		}
-		netted := budgeting.NewNettedLedger(transactions, links)
+		netted := budgeting.NewNettedLedgerAsOf(transactions, h.today, links)
 		view := budgeting.ViewInput{
 			Rates:        h.rates,
 			Base:         h.rates.Base,

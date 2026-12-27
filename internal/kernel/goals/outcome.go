@@ -207,7 +207,7 @@ func (in look) basics(code string) (*Basics, error) {
 		return nil, err
 	}
 	basis, err := emergencyfund.Derive(emergencyfund.Records{Recurring: recurring, Categories: categories,
-		Ledger: budgeting.NewNettedLedger(in.Transactions, links), Rates: in.Rates, Now: in.Today})
+		Ledger: budgeting.NewNettedLedgerAsOf(in.Transactions, in.Today, links), Rates: in.Rates, Now: in.Today})
 	if noRate(err) {
 		return nil, nil
 	}

@@ -36,7 +36,7 @@ func TestINT3ConsumersKeepExplicitRefundScope(t *testing.T) {
 				scopeLinks = links
 				want = 4000
 			}
-			ledger := budgeting.NewNettedLedger(txns, scopeLinks)
+			ledger := budgeting.NewNettedLedgerWithLater(txns, scopeLinks)
 			vars := engineenv.Vars(engineenv.Data{Transactions: txns, Ledger: ledger, Budgets: []domain.Budget{b}, Categories: cats, Rates: rates, Now: now})
 			if got := vars["budget_food_spent"]; got != float64(want)/100 {
 				t.Fatalf("engine spent=%v want %v", got, float64(want)/100)
