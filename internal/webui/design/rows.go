@@ -303,10 +303,11 @@ func rowItems(ctx context.Context, o RowsOpts, entries rx.Getter[[]rowEntry], fu
 			item := entryRead{raw}
 			first := func(t *rx.Track) string { return strconv.FormatBool(index.Get(t) == 0) }
 			figure := func(t *rx.Track) string { return strconv.FormatBool(item.Get(t).figureMoves()) }
+			words := func(t *rx.Track) string { return strconv.FormatBool(item.Get(t).Reading != "") }
 			setSize := func(t *rx.Track) string { return strconv.Itoa(full(t)) }
 			posInSet := func(t *rx.Track) string { return strconv.Itoa(index.Get(t) + 1) }
 			menu := holdShape(func(t *rx.Track) string { return shapeOf(item.Get(t)) })
-			return h.Li(rowStyle.Sheet(), layered(), h.Data("row", item.Peek().ID), h.Data("brief", strconv.FormatBool(item.Peek().Brief)), h.BindAttr("data-first", first), h.BindAttr("data-figure", figure),
+			return h.Li(rowStyle.Sheet(), layered(), h.Data("row", item.Peek().ID), h.Data("brief", strconv.FormatBool(item.Peek().Brief)), h.BindAttr("data-first", first), h.BindAttr("data-figure", figure), h.BindAttr("data-words", words),
 				h.BindAttr("aria-setsize", setSize), h.BindAttr("aria-posinset", posInSet),
 				o.Selection.mark(item.Peek().ID), o.pointedAt(item),
 				// Parts that come or go redraw the row; new texts do not.

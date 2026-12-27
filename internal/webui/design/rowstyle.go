@@ -38,7 +38,7 @@ const (
 	// still half as large again as usual. At its usual size it stays as it is.
 	slimTitle  = "font-size: min(%s, 8cqi)"
 	slimFact   = "font-size: min(var(--fw-text-md), 9cqi)"
-	rowColumns = "grid-template-columns: auto minmax(0, 1fr) auto fit-content(60%) auto auto"
+	rowColumns = "grid-template-columns: auto minmax(var(--name-room, 0px), 1fr) auto fit-content(60%) auto auto"
 	// In a wide list the name keeps room for a few words, whatever stands beside it.
 	wideColumns = "grid-template-columns: auto minmax(min(12rem, 26cqi), 1fr) auto fit-content(60%) auto auto"
 	// onFirstLine centres something taller than a line of text on the row's first line. It reaches
@@ -118,6 +118,8 @@ var (
 	rowStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("position: relative; display: grid; break-inside: avoid; "+rowColumns+"; align-items: baseline; row-gap: var(--fw-space-2xs); padding: var(--row-pad, var(--fw-space-sm)) var(--row-inset); border-block-start: var(--fw-line-subtle); font-size: var(--fw-text-base); line-height: var(--fw-leading-normal); color: var(--fw-fg)"),
 			css.AttrSel(`[data-figure="true"]`, css.Container(narrowList, css.Decls("--moved: 1"))),
+			// Words at the edge, such as "Moved $7,616,000.00", take two lines before they break a word of the title.
+			css.AttrSel(`[data-words="true"]`, css.Decls("--name-room: min(6.5rem, 36cqi)"), css.Container(narrowList, css.Decls("--name-room: 0px"))),
 			// Long words are divided where people divide them. Shorter ones go to the next line as a whole.
 			css.Container(slimList, css.Decls("--moved: 1; word-break: normal; overflow-wrap: break-word; hyphens: auto; "+fmt.Sprintf(slimTitle, "var(--fw-text-base)")), css.RawDecl("hyphenate-limit-chars", "12 5 4")),
 			// The line above a row does not open it, so it does not count.
@@ -240,9 +242,9 @@ var (
 		return css.Style(css.Decls("grid-column: 4; grid-row: 1; margin-inline-start: var(--fw-space-md); text-align: end; font-weight: var(--fw-weight-medium); font-variant-numeric: tabular-nums lining-nums"),
 			css.Container(wideList, css.Decls("grid-column: var(--figure-column, 4)")),
 			css.Container(narrowList, css.Decls("grid-column: 1 / 5; grid-row: 2; margin-inline-start: 0")),
+			css.AttrSel(`[data-moves="false"]`, css.Container(betweenLists, css.Decls("grid-column: 4; grid-row: 1; margin-inline-start: var(--fw-space-md)"))),
 			// The arrow and the menu are beside it, so it begins at the edge.
 			css.Container(slimList, css.Decls("grid-column: 1 / 5; grid-row: 2; margin-inline-start: 0")))
-			css.AttrSel(`[data-moves="false"]`, css.Container(betweenLists, css.Decls("grid-column: 4; grid-row: 1; margin-inline-start: var(--fw-space-md)"))),
 	}}
 	rowActionsStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("position: relative; z-index: 1; grid-column: 2 / -1; grid-row: calc(4 + var(--moved, 0)); justify-self: end; display: var(--resting-line, flex); visibility: var(--resting, visible); flex-wrap: wrap; justify-content: end; gap: var(--fw-space-2xs); margin-block-end: calc(-1 * var(--fw-space-xs))"), wordsAtEdge,
@@ -250,12 +252,12 @@ var (
 			css.AttrSel(`[data-compact="true"]`, css.Decls("grid-column: 5; grid-row: 1; flex-wrap: nowrap; margin-inline: var(--fw-space-sm) 0; "+onFirstLine), css.Media(ds.Coarse, css.Decls(onFirstLineTouch)), css.AttrSel(`[data-figure="true"]`, css.Container(narrowList, css.Decls("grid-row: 2"))), css.Container(slimList, css.Decls("grid-row: 2"))),
 			css.AttrSel(`[data-brief="true"]`, css.Decls("grid-column: 5 / -1; grid-row: calc(2 + var(--moved, 0)); flex-wrap: nowrap; margin-inline-start: var(--fw-space-sm); "+onFirstLine), css.Media(ds.Coarse, css.Decls(onFirstLineTouch))),
 			css.Container(wideList, css.Decls(wideActions),
+				css.AttrSel(`[data-under-title="true"]`, css.Decls("grid-row: 1 / 3")),
 				css.AttrSel(`[data-brief="true"]`, css.Decls(wideActions+"; grid-row: 1")),
 				css.AttrSel(`[data-compact="true"]`, css.Decls(wideActions)),
 				css.AttrSel(`[data-figure="true"]`, css.Decls(besideFigure)),
 				css.AttrSel(`[data-bare="true"]`, css.Decls("margin-inline-end: var(--words-edge, calc(-1 * var(--fw-space-sm)))"))),
 			css.AttrSel(`[data-abreast="true"]`,
-				css.AttrSel(`[data-under-title="true"]`, css.Decls("grid-row: 1 / 3")),
 				css.Container(wideList, css.Decls("height: auto")),
 				css.Container(abreastList, css.Decls("grid-column: var(--place); justify-self: start; "+besideFigure))))
 	}}
