@@ -82,7 +82,7 @@ func TestReadABudgetThatIsGone(t *testing.T) {
 func TestAddABudget(t *testing.T) {
 	app, api := household(t)
 	s := open(t, app, api, "/budgets")
-	s.Press("button", "Make a budget")
+	s.Press("button", "Make a budget: Haircuts")
 	s.WaitFor("the form", has(s, "What is it for?", "You usually spend about"))
 	enter(s, "Amount", "60")
 	inDrawer(s, "Save budget")
@@ -103,7 +103,7 @@ func TestTheKeyToAddABudget(t *testing.T) {
 func TestCountItInABudgetThatExists(t *testing.T) {
 	app, api := household(t)
 	s := open(t, app, api, "/budgets")
-	s.Press("button", "Make a budget")
+	s.Press("button", "Make a budget: Haircuts")
 	s.WaitFor("the form", has(s, "Count it in", "What is it for?"))
 	s.Press("radio", "Food")
 	s.WaitFor("what changes", has(s, "Food then counts ", " as well, in earlier periods too. Its amount stays $600"))

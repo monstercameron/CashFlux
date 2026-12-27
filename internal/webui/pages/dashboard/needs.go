@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
@@ -86,7 +87,14 @@ func (p *home) attention(ctx context.Context, s sheet, need dashboard.Need) desi
 	}
 	action := p.settle(s, need)
 	action.ID += "-" + needID(need) // It is the id of the button in the page.
-	return design.Attention{ID: needID(need), Tone: tone, Text: wordNeed(ctx, s, need), Action: action}
+	text := wordNeed(ctx, s, need)
+	item := text.String(ctx)
+	return design.Attention{
+		ID: needID(need), Tone: tone, Text: text, Action: action,
+		ActionLabel: kit.Fn(func(t *rx.Track) string {
+			return i18n.T(ctx, "web.dashboard.act.for", i18n.Str("action", action.Label.Getter(ctx)(t)), i18n.Str("item", item))
+		}),
+	}
 }
 
 // needRow is a need in the drawer that lists them all. With so many of them the buttons are quiet.
@@ -95,10 +103,12 @@ func (p *home) needRow(ctx context.Context, s sheet, need dashboard.Need) design
 	action.Variant = kit.Ghost
 	title := wordNeed(ctx, s, need).String(ctx)
 	row := design.Row{
-		ID:           needID(need),
-		Title:        title,
-		Actions:      []widgets.Action{action},
-		ActionLabels: []kit.Text{kit.Msg("web.dashboard.act.for", i18n.Str("action", action.Label.Resolve(ctx)), i18n.Str("item", title))},
+		ID:      needID(need),
+		Title:   title,
+		Actions: []widgets.Action{action},
+		ActionLabels: []kit.Text{kit.Fn(func(t *rx.Track) string {
+			return i18n.T(ctx, "web.dashboard.act.for", i18n.Str("action", action.Label.Getter(ctx)(t)), i18n.Str("item", title))
+		})},
 	}
 	if need.Kind == dashboard.NeedBalances {
 		row.Actions = append(row.Actions, widgets.Action{ID: "later", Label: kit.Msg("web.dashboard.act.later"), Variant: kit.Ghost,

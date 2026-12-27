@@ -83,7 +83,7 @@ func TestUseSuggestion(t *testing.T) {
 	f := examples()
 	s := open(t, f, "/transactions")
 	s.WaitFor("the suggestion", has(s, "Use Groceries"))
-	s.Press("button", "Use Groceries")
+	s.Press("button", "Use Groceries: Corner Market")
 	s.WaitFor("the category", func() bool { return len(told(f, &f.chosen)) == 1 })
 	if c := told(f, &f.chosen)[0]; c.CategoryID != "groceries" || c.Transactions[0].ID != "corner" || c.Transactions[0].Stamp == "" {
 		t.Errorf("filed %+v", c)

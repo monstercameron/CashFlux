@@ -383,3 +383,28 @@ func TestMissingRateIsNamed(t *testing.T) {
 	s.Press("button", "Saving accounts")
 	s.WaitFor("each account in its own currency", func() bool { return s.Find("textbox", "Swiss savings (CHF)").Value() == "100.00" })
 }
+
+// R7B-6-9: unbudgeted category rows give each "Make a budget" button a distinct accessible name
+// naming its category.
+func TestUntrackedRowActionsHaveDistinctAccessibleNames(t *testing.T) {
+	app, api := household(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "car-spend", Date: date(time.March, 6), CategoryID: "car", AccountID: "checking", Amount: usd(-4500)})
+	s := open(t, app, api, "/budgets")
+	s.WaitFor("untracked categories", has(s, "Haircuts", "Car"))
+	seen := map[string]bool{}
+	for _, el := range s.QueryAll("a, button") {
+		if strings.TrimSpace(el.Text()) == "Make a budget" {
+			label, _ := el.Attr("aria-label")
+			if label == "" {
+				t.Errorf("Make a budget control missing distinct aria-label")
+			}
+			seen[label] = true
+		}
+	}
+	for _, want := range []string{"Make a budget: Haircuts", "Make a budget: Car"} {
+		if !seen[want] {
+			t.Errorf("missing accessible name %q among %v", want, seen)
+		}
+	}
+}

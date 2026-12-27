@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
@@ -94,6 +95,9 @@ func (p *ledger) row(ctx context.Context, s sheet, row transactions.Row, links r
 	if s.CanEdit {
 		ref := row.Ref
 		out.Actions = p.filingActions(ctx, row)
+		if len(out.Actions) > 0 {
+			out.ActionLabels = p.filingActionLabels(ctx, out.Actions, out.Title)
+		}
 		out.Menu = txnRowMenu(row)
 		out.OnMenu = func(id string) { p.chooseRowMenu(ctx, ref, id) }
 	}
@@ -283,6 +287,19 @@ func (p *ledger) filingActions(ctx context.Context, row transactions.Row) []widg
 		return []widgets.Action{{ID: "choose", Label: kit.Msg("web.transactions.do.choose"), Variant: kit.Outline, OnClick: func() { p.open(panel{fileVerb, row.ID}) }}}
 	}
 	return []widgets.Action{p.using(ctx, *row.Suggested, row.Ref)}
+}
+
+func (p *ledger) filingActionLabels(ctx context.Context, actions []widgets.Action, payee string) []kit.Text {
+	labels := make([]kit.Text, len(actions))
+	for i, act := range actions {
+		action := act
+		labels[i] = kit.Fn(func(t *rx.Track) string {
+			return i18n.T(ctx, "web.transactions.do.for",
+				i18n.Str("action", action.Label.Getter(ctx)(t)),
+				i18n.Str("payee", payee))
+		})
+	}
+	return labels
 }
 
 // using is the button that files payments in a suggested category. One that a service suggested has a plus

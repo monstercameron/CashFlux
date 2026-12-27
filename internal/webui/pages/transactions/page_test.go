@@ -404,7 +404,7 @@ func TestPartWithoutACategory(t *testing.T) {
 	s.WaitFor("the record", has(s, "A part of it needs a category.", "Choose category"))
 	s = open(t, f, "/transactions?review=waiting")
 	s.WaitFor("the review", has(s, "A part of it needs a category", "Choose category"))
-	s.Press("button", "Choose category")
+	s.Press("button", "Choose category: Harbor Warehouse Club")
 	s.WaitFor("the parts", has(s, "$184.60 in all at Harbor Warehouse Club."))
 }
 
@@ -425,7 +425,7 @@ func TestPartsThatDoNotAddUp(t *testing.T) {
 	f.record = func(d *transactions.Details) { d.Excess = &short }
 	s := open(t, f, "/transactions")
 	s.WaitFor("the row", has(s, "Its parts are $50.00 short"))
-	s.Press("button", "File the rest")
+	s.Press("button", "File the rest: Harbor Warehouse Club")
 	s.WaitFor("the parts", has(s, "$184.60 in all at Harbor Warehouse Club."))
 	s = open(t, f, "/transactions?open=warehouse")
 	s.WaitFor("the record", has(s, "Its parts are $50.00 more than the payment.", "Correct the parts"))
@@ -519,4 +519,39 @@ func TestOnAPhone(t *testing.T) {
 	s.User.Click(s.QueryAll("header button[aria-haspopup=menu]")[0])
 	s.Press("menuitemradio", "By shop")
 	s.WaitFor("the shops", has(s, "$11.50"))
+}
+
+// R7B-6-9: transaction filing buttons give each row a distinct accessible name naming its payee.
+func TestFilingActionsHaveDistinctAccessibleNames(t *testing.T) {
+	f := examples()
+	f.page = func(p *transactions.Page) {
+		for i := range p.Groups {
+			for _, r := range p.Groups[i].Rows {
+				if r.ID == "corner" {
+					second := r
+					second.ID = "cafe"
+					second.Payee = "Blue Bottle Coffee"
+					p.Groups[i].Rows = append(p.Groups[i].Rows, second)
+					return
+				}
+			}
+		}
+	}
+	s := open(t, f, "/transactions")
+	s.WaitFor("both suggested rows", has(s, "Corner Market", "Blue Bottle Coffee"))
+	seen := map[string]bool{}
+	for _, el := range s.QueryAll("button") {
+		if strings.TrimSpace(el.Text()) == "Use Groceries" {
+			label, _ := el.Attr("aria-label")
+			if label == "" {
+				t.Errorf("Use Groceries button missing distinct aria-label")
+			}
+			seen[label] = true
+		}
+	}
+	for _, want := range []string{"Use Groceries: Corner Market", "Use Groceries: Blue Bottle Coffee"} {
+		if !seen[want] {
+			t.Errorf("missing accessible name %q among %v", want, seen)
+		}
+	}
 }

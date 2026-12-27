@@ -183,6 +183,7 @@ var rowCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.note.found":     "Found in the note: “{text}”",
 
 	"web.transactions.do.use":            "Use {category}",
+	"web.transactions.do.for":            "{action}: {payee}",
 	"web.transactions.do.other":          "Other category",
 	"web.transactions.do.choose":         "Choose category",
 	"web.transactions.do.category":       "Change category",

@@ -120,6 +120,9 @@ func (p *ledger) merchant(ctx context.Context, s sheet, tier transactions.TierKi
 	}
 	if s.CanEdit {
 		out.Actions, out.Menu = p.settle(ctx, tier, m, first)
+		if len(out.Actions) > 0 {
+			out.ActionLabels = p.filingActionLabels(ctx, out.Actions, out.Title)
+		}
 	}
 	return out
 }

@@ -99,6 +99,7 @@ var pageCopy = i18n.Catalog{
 		"web.budgets.none.category":     "Without a category",
 		"web.budgets.none.sort":         "Sort them",
 		"web.budgets.none.give":         "Make a budget",
+		"web.budgets.none.for":          "{action}: {category}",
 		"web.budgets.none.everyone":     "Count everyone’s spending",
 		"web.budgets.none.counted":      "{budget} counts what everyone spends",
 		"web.budgets.none.goals":        "{amount} of it was paid from goals",

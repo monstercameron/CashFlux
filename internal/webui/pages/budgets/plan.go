@@ -142,7 +142,13 @@ func (p *plan) spendingRow(ctx context.Context, page budgets.Page, member string
 			i18n.Str("owner", passed.OwnerName), i18n.Str("day", design.Day(ctx, passed.From, p.kernel.Today())))})
 	}
 	if p.canEdit() {
-		row.Actions = []widgets.Action{p.settles(spending)}
+		action := p.settles(spending)
+		row.Actions = []widgets.Action{action}
+		row.ActionLabels = []kit.Text{kit.Fn(func(t *rx.Track) string {
+			return i18n.T(ctx, "web.budgets.none.for",
+				i18n.Str("action", action.Label.Getter(ctx)(t)),
+				i18n.Str("category", spending.Name))
+		})}
 	}
 	return row
 }
