@@ -7,6 +7,10 @@ package accounts_test
 import (
 	"strings"
 	"testing"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 )
 
 func TestUpdateOneClearsStalePreviewOnInvalidInput(t *testing.T) {
@@ -77,4 +81,34 @@ func TestAccountDrawerShowsOverLimitAndLateBillBeforeChart(t *testing.T) {
 	if alertPos < 0 || chartPos < 0 || alertPos > chartPos {
 		t.Fatalf("over-limit alert (pos %d) should appear before Balance over time chart (pos %d)", alertPos, chartPos)
 	}
+}
+
+func TestMemberAnswerNamesSharedAccounts(t *testing.T) {
+	shared := checking()
+	shared.ID, shared.Name, shared.OwnerID, shared.OpeningBalance = "joint", "Joint Checking", domain.GroupOwnerID, usd(35_723_34)
+	own := checking()
+	own.ID, own.Name, own.OwnerID, own.OpeningBalance = "marcus-cash", "Marcus Checking", "m-marcus", usd(4_350_00)
+
+	t.Run("with shared accounts", func(t *testing.T) {
+		app, api := household(t, shared, own)
+		kerneltest.Seed(t, app.Fixture, kernel.Members, domain.Member{ID: "m-marcus", Name: "Marcus Hartley"})
+		s := open(t, app, api, "/accounts?member=m-marcus")
+		s.WaitFor("shared wording", has(s, "Marcus Hartley and the household have $40,073.34 in cash and savings."))
+	})
+
+	t.Run("only own accounts", func(t *testing.T) {
+		app, api := household(t, own)
+		kerneltest.Seed(t, app.Fixture, kernel.Members, domain.Member{ID: "m-marcus", Name: "Marcus Hartley"})
+		s := open(t, app, api, "/accounts?member=m-marcus")
+		s.WaitFor("own wording", has(s, "Marcus Hartley has $4,350 in cash and savings."))
+	})
+
+	t.Run("own cash with shared card", func(t *testing.T) {
+		card := sapphire()
+		card.OwnerID = domain.GroupOwnerID
+		app, api := household(t, own, card)
+		kerneltest.Seed(t, app.Fixture, kernel.Members, domain.Member{ID: "m-marcus", Name: "Marcus Hartley"})
+		s := open(t, app, api, "/accounts?member=m-marcus")
+		s.WaitFor("shared card wording", has(s, "Marcus Hartley and the household have $4,350 in cash and savings and owe $612.40 on cards."))
+	})
 }

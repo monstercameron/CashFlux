@@ -624,6 +624,9 @@ Countedint
 MostlyOldbool
 // Unknown are the names of the accounts whose balance cannot be worked out.
 Unknown[]string
+// IncludesShared is set when a member filter is active and at least one shared account is
+// counted in the opening figure.
+IncludesSharedbool
 }
 type Owner struct {
 IDstring

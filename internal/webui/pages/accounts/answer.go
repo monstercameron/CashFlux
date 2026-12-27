@@ -54,6 +54,9 @@ func standing(ctx context.Context, s sheet) (answer []design.Sentence, missing [
 	say := func(key string, parts ...design.Part) {
 		if s.look.member != "" {
 			key, parts = key+".member", append(parts, member)
+			if o.IncludesShared {
+				key += ".shared"
+			}
 		}
 		answer = append(answer, design.Say("web.accounts.answer."+key, parts...))
 	}

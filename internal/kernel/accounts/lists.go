@@ -41,7 +41,7 @@ func (b *books) page(view View, canEdit bool) (Page, error) {
 		return Page{}, err
 	}
 	page.Concerns = concerns[:min(len(concerns), mostConcerns)]
-	if page.Opening, err = b.opening(inUse, concerns); err != nil {
+	if page.Opening, err = b.opening(inUse, concerns, view.MemberID != ""); err != nil {
 		return Page{}, err
 	}
 	if page.Own, page.Owe, err = b.shares(inUse); err != nil {
@@ -322,9 +322,10 @@ func (b *books) byOwnGroup(rows []Row) []Group {
 }
 
 // opening picks what to say about the accounts.
-func (b *books) opening(inUse []domain.Account, concerns []Concern) (Opening, error) {
+func (b *books) opening(inUse []domain.Account, concerns []Concern, forMember bool) (Opening, error) {
 	var out Opening
 	var cash, cards, owned, owes tally
+	var cashShared, cardsShared, ownedShared, owesShared bool
 	for _, account := range inUse {
 		if accountkind.Confirmable(account) {
 			out.Counted++
@@ -341,10 +342,13 @@ func (b *books) opening(inUse []domain.Account, concerns []Concern) (Opening, er
 			out.Unknown = append(out.Unknown, account.Name)
 			continue
 		}
+		shared := forMember && account.OwnerID == domain.GroupOwnerID && b.anyRate(tally{amount})
 		if mine, _ := balancesheet.SideOf(account, amount.Amount); mine {
 			owned = append(owned, amount)
+			ownedShared = ownedShared || shared
 			if accountkind.Spendable(account, amount.Amount, b.today) {
 				cash = append(cash, amount)
+				cashShared = cashShared || shared
 			}
 		} else {
 			debt, err := amount.NegChecked()
@@ -352,8 +356,10 @@ func (b *books) opening(inUse []domain.Account, concerns []Concern) (Opening, er
 				return Opening{}, err
 			}
 			owes = append(owes, debt)
+			owesShared = owesShared || shared
 			if accountkind.Of(account, b.today) == accountkind.Cards {
 				cards = append(cards, debt)
+				cardsShared = cardsShared || shared
 			}
 		}
 	}
@@ -387,7 +393,22 @@ func (b *books) opening(inUse []domain.Account, concerns []Concern) (Opening, er
 	case out.Case == CashOnly && out.Cards.Amount.IsPositive():
 		out.Case = CashAndCards
 	}
+	out.IncludesShared = sharedInFigure(out.Case, cashShared, cardsShared, ownedShared, owesShared)
 	return out, nil
+}
+
+func sharedInFigure(c Case, cash, cards, owned, owes bool) bool {
+	switch c {
+	case CashOnly:
+		return cash
+	case CashAndCards:
+		return cash || cards
+	case OnlyOwned:
+		return owned
+	case OnlyOwed:
+		return owes
+	}
+	return false
 }
 
 type tally []money.Money

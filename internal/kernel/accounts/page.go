@@ -104,6 +104,9 @@ type Opening struct {
 	MostlyOld bool
 	// Unknown are the names of the accounts whose balance cannot be worked out.
 	Unknown []string
+	// IncludesShared is set when a member filter is active and at least one shared account is
+	// counted in the opening figure.
+	IncludesShared bool
 }
 
 // SideKind says what the accounts of a side have in common.
