@@ -30,12 +30,13 @@ import (
 // fake is the made-up household, with answers of the test in place of some of its own.
 type fake struct {
 	settings.API
-	mu       sync.Mutex
-	index    *settings.Page
-	status   *settings.SyncStatus
-	conflict *settings.Conflict
-	lock     *settings.LockStatus
-	forgot   bool
+	mu         sync.Mutex
+	index      *settings.Page
+	status     *settings.SyncStatus
+	conflict   *settings.Conflict
+	resolveErr error
+	lock       *settings.LockStatus
+	forgot     bool
 	// calls are the commands that arrived, in order.
 	calls []string
 }
@@ -99,7 +100,10 @@ func (f *fake) Conflict(ctx context.Context) (settings.Conflict, error) {
 
 func (f *fake) Resolve(_ context.Context, id string, how settings.Resolution) error {
 	f.called("resolve " + id + " " + string(how))
-	return nil
+	f.mu.Lock()
+	err := f.resolveErr
+	f.mu.Unlock()
+	return err
 }
 
 func (f *fake) SetBase(ctx context.Context, draft settings.BaseDraft, stamp kernel.Stamp) (kernel.Receipt, error) {
@@ -366,6 +370,19 @@ func TestConflictEmptyDifferencesShowsFallback(t *testing.T) {
 	})
 	s.WaitFor("the fallback row", has(s, "Other saved settings"))
 	s.WaitFor("the detail", has(s, "Changed here and on the server"))
+}
+
+func TestConflictResolveReturningErrConflictDoesNotSaySettled(t *testing.T) {
+	s, api := open(t, "/settings?view=cloud&open=conflict", func(f *fake) {
+		f.resolveErr = kernel.ErrConflict
+	})
+	s.WaitFor("the difference", has(s, "$400 here, $450 on the server"))
+	s.Press("button", "Keep this device's")
+	s.WaitFor("the command", api.has("resolve example here"))
+	s.WaitFor("the conflict stays open", has(s, "Settle the differences"))
+	if has(s, "Settled. Both copies are under Backup and files.")() {
+		t.Fatalf("page falsely said Settled when Resolve returned ErrConflict:\n%s", s.Text())
+	}
 }
 
 // Setting sync up goes through its steps, and says what will be sent before anything is.

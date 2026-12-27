@@ -1847,6 +1847,241 @@ func (e *Engine) ResolveUseServer(ctx context.Context) error {
 	return nil
 }
 
+// RenewConflict refreshes an active stored conflict from the live local data, current unsent
+// changes, and the newest server copy so "Combine both" can merge current data after later edits on
+// either device instead of refusing forever or merging an outdated snapshot.
+func (e *Engine) RenewConflict(ctx context.Context) (*StoredConflict, error) {
+	e.opMu.Lock()
+	defer e.opMu.Unlock()
+
+	conflict, err := e.state.LoadConflict(e.cfg.Scope)
+	if err != nil {
+		return nil, err
+	}
+	if conflict == nil {
+		return nil, ErrNoActiveConflict
+	}
+	if store.Newer(conflict.ServerJSON) {
+		cursor, _ := e.state.LoadCursor(e.cfg.Scope)
+		return nil, e.recordNewerAppLocked(cursor)
+	}
+	if err := e.cipher.Ready(); err != nil {
+		return nil, err
+	}
+	cursor, err := e.state.LoadCursor(e.cfg.Scope)
+	if err != nil {
+		return nil, err
+	}
+	if cursor.ServerID == "" {
+		cursor.ServerID = e.cfg.Scope.ServerID
+		cursor.AccountID = e.cfg.Scope.AccountID
+		cursor.WorkspaceID = e.cfg.Scope.WorkspaceID
+	}
+	outbox, err := e.state.LoadOutbox()
+	if err != nil {
+		return nil, err
+	}
+	localPending, localHasSnapshot := FlattenedPendingChanges(outbox, e.cfg.Scope)
+
+	localJSON, err := e.local.ExportRedactedJSON()
+	if err != nil {
+		return nil, fmt.Errorf("export current local dataset for conflict renewal: %w", err)
+	}
+
+	serverJSON := []byte(conflict.ServerJSON)
+	serverHead := conflict.ServerHeadSeq
+	serverHeadHash := conflict.ServerHeadHash
+	colliding := conflict.CollidingKeys
+	pendingChanges := conflict.PendingChanges
+	requiresReview := conflict.RequiresReview
+
+	firstPage, err := e.transport.ListChanges(ctx, backendrpc.ListChangesRequest{
+		Workspace: e.cfg.Scope.WorkspaceID,
+		Since:     cursor.AppliedSeq,
+		Limit:     e.cfg.PageLimit,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list v2 changes for conflict renewal: %w", err)
+	}
+
+	rollback := firstPage.Head < cursor.AppliedSeq ||
+		(cursor.AppliedSeq > 0 && cursor.AppliedHash != "" && firstPage.HeadHash != "" && !firstPage.SinceHashUnknown && firstPage.SinceHash != cursor.AppliedHash)
+	truncated := DetectLogTruncation(cursor.AppliedSeq, firstPage.Head, firstPage.Changes)
+
+	switch {
+	case rollback:
+		snap, sErr := e.transport.GetSnapshot(ctx, backendrpc.GetSnapshotRequest{Workspace: e.cfg.Scope.WorkspaceID})
+		if sErr != nil {
+			return nil, fmt.Errorf("get v2 snapshot for conflict renewal: %w", sErr)
+		}
+		switch {
+		case snap.Found:
+			plainSnap, dErr := e.cipher.Decrypt(ctx, snap.Blob)
+			if dErr != nil {
+				return nil, fmt.Errorf("decrypt v2 snapshot for conflict renewal: %w", dErr)
+			}
+			if store.Newer(plainSnap) {
+				return nil, e.recordNewerAppLocked(cursor)
+			}
+			tailBatches, head, headHash, fErr := e.fetchAndDecryptChangesLocked(ctx, snap.CoversSeq, snap.CoversHash, firstPage.Head, firstPage.HeadHash)
+			if fErr != nil {
+				return nil, fErr
+			}
+			serverJSON, err = materializeSnapshotWithBatches(plainSnap, tailBatches)
+			if err != nil {
+				return nil, err
+			}
+			serverHead, serverHeadHash = head, headHash
+		case firstPage.Head > 0:
+			batches, head, headHash, fErr := e.fetchAndDecryptChangesLocked(ctx, 0, "", firstPage.Head, firstPage.HeadHash)
+			if fErr != nil {
+				return nil, fErr
+			}
+			serverJSON, err = materializeSnapshotWithBatches(nil, batches)
+			if err != nil {
+				return nil, err
+			}
+			serverHead, serverHeadHash = head, headHash
+		default:
+			db, mErr := store.NewMemory()
+			if mErr != nil {
+				return nil, mErr
+			}
+			defer db.Close()
+			serverJSON, err = exportJSONFromStore(db)
+			if err != nil {
+				return nil, err
+			}
+			serverHead, serverHeadHash = 0, ""
+		}
+		colliding, pendingChanges, requiresReview = nil, nil, true
+
+	case firstPage.Head == cursor.AppliedSeq:
+		if !localHasSnapshot && !requiresReview && cursor.AppliedSeq > 0 && len(conflict.PendingChanges) > 0 {
+			pendingChanges = localPending
+		} else if localHasSnapshot || requiresReview || cursor.AppliedSeq == 0 {
+			pendingChanges = nil
+		}
+
+	case truncated || cursor.AppliedSeq == 0:
+		snap, sErr := e.transport.GetSnapshot(ctx, backendrpc.GetSnapshotRequest{Workspace: e.cfg.Scope.WorkspaceID})
+		if sErr != nil {
+			return nil, fmt.Errorf("get v2 snapshot for conflict renewal: %w", sErr)
+		}
+		if snap.Found {
+			plainSnap, dErr := e.cipher.Decrypt(ctx, snap.Blob)
+			if dErr != nil {
+				return nil, fmt.Errorf("decrypt v2 snapshot for conflict renewal: %w", dErr)
+			}
+			if store.Newer(plainSnap) {
+				return nil, e.recordNewerAppLocked(cursor)
+			}
+			tailBatches, head, headHash, fErr := e.fetchAndDecryptChangesLocked(ctx, snap.CoversSeq, snap.CoversHash, firstPage.Head, firstPage.HeadHash)
+			if fErr != nil {
+				return nil, fErr
+			}
+			serverJSON, err = materializeSnapshotWithBatches(plainSnap, tailBatches)
+			if err != nil {
+				return nil, err
+			}
+			serverHead, serverHeadHash = head, headHash
+			colliding, pendingChanges = nil, nil
+		} else if !truncated {
+			batches, head, headHash, fErr := e.fetchAndDecryptChangesLocked(ctx, 0, "", firstPage.Head, firstPage.HeadHash)
+			if fErr != nil {
+				return nil, fErr
+			}
+			serverJSON, err = materializeSnapshotWithBatches(nil, batches)
+			if err != nil {
+				return nil, err
+			}
+			serverHead, serverHeadHash = head, headHash
+			colliding, pendingChanges = nil, nil
+		} else {
+			return nil, errors.New("syncengine: remote change log was pruned and no snapshot is available")
+		}
+
+	default:
+		pendingIDs := make(map[string]bool)
+		for _, entry := range OutboxForScope(outbox, e.cfg.Scope) {
+			pendingIDs[entry.ChangeID] = true
+		}
+		log, taken, head, headHash, lErr := e.readLogLocked(ctx, firstPage, cursor, pendingIDs)
+		if lErr != nil {
+			return nil, lErr
+		}
+		if len(taken) > 0 {
+			for id := range taken {
+				cursor.sentAhead(id)
+			}
+			if err := e.state.SaveCursor(cursor); err != nil {
+				return nil, err
+			}
+			outbox = RemoveOutboxByIDs(outbox, taken)
+			if err := e.state.SaveOutbox(outbox); err != nil {
+				return nil, err
+			}
+			localPending, localHasSnapshot = FlattenedPendingChanges(outbox, e.cfg.Scope)
+		}
+		var all, remoteBatches []ChangeBatch
+		var filteredLog []logEntry
+		var sent []store.RecordChange
+		for _, entry := range log {
+			if e.cfg.ForOthers != nil && entry.batch.Kind == BatchKindRecords {
+				entry.batch.Changes = e.cfg.ForOthers(entry.batch.Changes)
+			}
+			filteredLog = append(filteredLog, entry)
+			all = append(all, entry.batch)
+			if entry.own {
+				sent = append(sent, entry.batch.Changes...)
+			} else if entry.batch.Kind == BatchKindSnapshot || len(entry.batch.Changes) > 0 {
+				remoteBatches = append(remoteBatches, entry.batch)
+			}
+		}
+		if len(remoteBatches) > 0 {
+			rec := ReconcileBatches(localPending, localHasSnapshot, remoteBatches)
+			if keys, both := crossed(filteredLog); both {
+				rec.CollidingKeys = append(rec.CollidingKeys, keys...)
+			}
+			var upTo int64
+			var upToHash string
+			serverJSON, upTo, upToHash, err = e.buildServerPreviewLocked(ctx, head, headHash, all)
+			if err != nil {
+				return nil, err
+			}
+			serverHead, serverHeadHash = upTo, upToHash
+			colliding = rec.CollidingKeys
+			if localHasSnapshot || requiresReview {
+				pendingChanges = nil
+			} else {
+				pendingChanges = flatten(append(sent, localPending...))
+			}
+		}
+	}
+
+	if store.Newer(serverJSON) {
+		return nil, e.recordNewerAppLocked(cursor)
+	}
+
+	_, counts, _ := DatasetToCheckpointSnapshot(localJSON)
+	if counts == nil {
+		counts = map[string]int{}
+	}
+	updated := *conflict
+	updated.Checkpoint.RecordCounts = counts
+	updated.LocalJSON = append(json.RawMessage(nil), localJSON...)
+	updated.ServerJSON = append(json.RawMessage(nil), serverJSON...)
+	updated.ServerHeadSeq = serverHead
+	updated.ServerHeadHash = serverHeadHash
+	updated.CollidingKeys = colliding
+	updated.PendingChanges = pendingChanges
+	updated.RequiresReview = requiresReview
+	if err := e.state.SaveConflict(updated); err != nil {
+		return nil, fmt.Errorf("save renewed conflict checkpoint: %w", err)
+	}
+	return &updated, nil
+}
+
 // ResolveMerge resolves an active conflict by performing a record-level merge
 // of local and server copies, live-applying the merged dataset in place, and
 // publishing it to v2 BlobSync.

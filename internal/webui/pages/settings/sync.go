@@ -234,7 +234,14 @@ func (p *page) conflict(ctx context.Context, close func()) h.Node {
 			end := func(how settings.Resolution, variant kit.Variant) widgets.Action {
 				return widgets.Action{ID: string(how), Label: kit.Msg("web.settings.sync.resolve." + string(how)), Variant: variant, Busy: p.run.IsBusy, OnClick: func() {
 					id := now(rx.Untracked()).ID
-					p.act(kit.Msg("web.settings.sync.resolved"), func(ctx context.Context) error { return p.area.Resolve(ctx, id, how) }, close)
+					p.act(kit.Msg("web.settings.sync.resolved"), func(ctx context.Context) error {
+						err := p.area.Resolve(ctx, id, how)
+						if err != nil {
+							data.Reload()
+							p.refresh()
+						}
+						return err
+					}, close)
 				}}
 			}
 			combine := end(settings.ResolveCombine, kit.Primary)

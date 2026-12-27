@@ -146,3 +146,39 @@ func TestSameDay(t *testing.T) {
 		})
 	}
 }
+
+func TestConflictCopiesReplaceInPlaceAndNeverPushOutEarlierCopies(t *testing.T) {
+	now := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
+	index := []Checkpoint{
+		{ID: "daily-1", At: now, Label: "sync", Size: 100},
+		{ID: "bulk-1", At: now, Label: "bulk", Size: 100},
+		{ID: "bulk-2", At: now, Label: "bulk", Size: 100},
+	}
+
+	for try := 1; try <= 5; try++ {
+		cID := "c-" + string(rune('0'+try))
+		sID := "s-" + string(rune('0'+try))
+		var droppedC, droppedS []Checkpoint
+		index, droppedC = Push(index, Checkpoint{ID: cID, At: now, Label: "conflict", Size: 120}, MaxEntries)
+		index, droppedS = Push(index, Checkpoint{ID: sID, At: now, Label: "server", Size: 130}, MaxEntries)
+		if try == 1 {
+			if len(droppedC) != 0 || len(droppedS) != 0 {
+				t.Fatalf("try 1 unexpectedly dropped %+v / %+v", droppedC, droppedS)
+			}
+		} else {
+			prevC := "c-" + string(rune('0'+try-1))
+			prevS := "s-" + string(rune('0'+try-1))
+			if !eq(ids(droppedC), []string{prevC}) || !eq(ids(droppedS), []string{prevS}) {
+				t.Fatalf("try %d dropped = (%v, %v), want ([%s], [%s])", try, ids(droppedC), ids(droppedS), prevC, prevS)
+			}
+		}
+		if len(index) != 5 {
+			t.Fatalf("try %d len(index) = %d, want 5", try, len(index))
+		}
+		for _, keep := range []string{"daily-1", "bulk-1", "bulk-2", cID, sID} {
+			if _, ok := Find(index, keep); !ok {
+				t.Fatalf("try %d missing %s in %v", try, keep, ids(index))
+			}
+		}
+	}
+}

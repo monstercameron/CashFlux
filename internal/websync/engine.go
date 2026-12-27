@@ -82,6 +82,12 @@ func (s *Sync) Resolve(ctx context.Context, conflictID string, how settings.Reso
 		return kernel.ErrConflict
 	}
 
+	switch how {
+	case settings.ResolveCombine, settings.ResolveServer, settings.ResolveHere:
+	default:
+		return invalid("how", settings.ProblemUnknown)
+	}
+
 	eng, _, err := s.ensureEngine()
 	if err != nil {
 		return err
@@ -94,8 +100,8 @@ func (s *Sync) Resolve(ctx context.Context, conflictID string, how settings.Reso
 	if err != nil {
 		return fmt.Errorf("export local conflict copy: %w", err)
 	}
-	// Always keep both sides BEFORE applying any resolution. If Copies is nil or saving fails,
-	// refuse without changing local or server data.
+	// Always keep both sides BEFORE applying any resolution or touching the server. If Copies is
+	// nil or saving fails, refuse without changing local or server data.
 	if err := s.preserveBothSides(ctx, *stored, localJSON); err != nil {
 		return err
 	}
@@ -105,19 +111,33 @@ func (s *Sync) Resolve(ctx context.Context, conflictID string, how settings.Reso
 
 	switch how {
 	case settings.ResolveCombine:
+		renewed, renewErr := eng.RenewConflict(ctx)
+		if renewErr != nil {
+			return s.classifySyncError(renewErr)
+		}
+		if !bytes.Equal(renewed.LocalJSON, localJSON) || !bytes.Equal(renewed.ServerJSON, stored.ServerJSON) {
+			if err := s.preserveBothSides(ctx, *renewed, renewed.LocalJSON); err != nil {
+				return err
+			}
+		}
 		_, err = eng.ResolveMerge(ctx, syncengine.PreferLocal)
 	case settings.ResolveServer:
 		err = eng.ResolveUseServer(ctx)
 	case settings.ResolveHere:
 		err = eng.ResolveKeepLocal(ctx)
-	default:
-		return invalid("how", settings.ProblemUnknown)
 	}
 	if err != nil {
 		return s.classifySyncError(err)
 	}
+	remaining, loadErr := (drawerStore{drawer: s.o.Drawer}).LoadConflict(scope)
+	if loadErr != nil {
+		return loadErr
+	}
 	s.afterSyncRun(eng)
 	s.notify(ctx, "sync.resolve")
+	if remaining != nil {
+		return kernel.ErrConflict
+	}
 	return nil
 }
 
@@ -834,9 +854,6 @@ func buildConflict(stored syncengine.StoredConflict) (settings.Conflict, error) 
 	diffs = append(diffs, diffGeneric("institution", localDS.Institutions, serverDS.Institutions)...)
 	diffs = append(diffs, diffGeneric("payee", localDS.PayeeAliases, serverDS.PayeeAliases)...)
 	diffs = append(diffs, diffGeneric("page", localDS.CustomPages, serverDS.CustomPages)...)
-	diffs = append(diffs, diffGeneric("link", localDS.TxnLinks, serverDS.TxnLinks)...)
-	diffs = append(diffs, diffGeneric("balance", localDS.BalanceSnapshots, serverDS.BalanceSnapshots)...)
-	diffs = append(diffs, diffGeneric("debt-link", localDS.DebtPaymentLinks, serverDS.DebtPaymentLinks)...)
 	diffs = append(diffs, diffGeneric("debt-rule", localDS.DebtPayeeRules, serverDS.DebtPayeeRules)...)
 	diffs = append(diffs, diffGeneric("subscription", localDS.SubscriptionCancellations, serverDS.SubscriptionCancellations)...)
 	diffs = append(diffs, diffGeneric("subscription", localDS.SubscriptionIgnores, serverDS.SubscriptionIgnores)...)

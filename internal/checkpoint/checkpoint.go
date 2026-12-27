@@ -35,17 +35,36 @@ type Checkpoint struct {
 // operations without letting whole-dataset blobs accumulate in browser storage.
 const MaxEntries = 5
 
+// replacesSameSlot reports checkpoint labels that represent one side of an active sync conflict.
+// Repeated or refused conflict resolution attempts replace the previous conflict copy in place so
+// they never evict earlier safety copies from the ring.
+func replacesSameSlot(label string) bool {
+	return label == "conflict" || label == "server"
+}
+
 // Push appends cp to the index (oldest-first order) and enforces the cap,
 // dropping the oldest entries beyond max. Originals of a repair are neither dropped nor
-// counted. It returns the kept index and the dropped entries so the caller can
-// delete their stored blobs. The input slice is never mutated; max values below 1
-// are treated as 1.
+// counted. Sync-conflict copies ("conflict" and "server") replace any earlier copy with the same
+// label instead of pushing out unrelated safety copies. It returns the kept index and the dropped
+// entries so the caller can delete their stored blobs. The input slice is never mutated; max values
+// below 1 are treated as 1.
 func Push(index []Checkpoint, cp Checkpoint, max int) (kept, dropped []Checkpoint) {
 	if max < 1 {
 		max = 1
 	}
 	kept = make([]Checkpoint, 0, len(index)+1)
-	kept = append(append(kept, index...), cp)
+	if cp.Repair == "" && replacesSameSlot(cp.Label) {
+		for _, c := range index {
+			if c.Repair == "" && c.Label == cp.Label {
+				dropped = append(dropped, c)
+				continue
+			}
+			kept = append(kept, c)
+		}
+	} else {
+		kept = append(kept, index...)
+	}
+	kept = append(kept, cp)
 	over := -max
 	for _, c := range kept {
 		if c.Repair == "" {
