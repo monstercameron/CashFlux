@@ -8,7 +8,7 @@ A figure that stands on two pages comes from one function. The owner writes it, 
 
 | Figure | Rule | Owner |
 |---|---|---|
-| Spent, income, kept (#549, #554) | Split lines count by their own category and tags. A linked refund lowers spending, it is never income. Transfers count as neither. Transactions dated after today are listed and never counted. | Kernel C |
+| Spent, income, kept (#549, #554, #922) | Split lines count by their own category and tags. A linked refund lowers spending on the purchase's day and is never income. Money back marked on an incoming transaction without a linked purchase lowers spending in its category on its own day and is never income; once linked to a purchase, the linked-refund rule applies and it is never counted twice. Transfers count as neither. Transactions dated after today are listed and never counted. | Kernel C |
 | Months covered (#557) | Cash today, divided by a usual month of what has to be paid. **Loan payments count, also when they are booked as transfers**, because they still fall due without income. A month that is not complete does not count as a month. | Kernel G |
 | The health score and its factors | One score in the app, on Health and Home. Credit has none. The points add up to the score. | Kernel G |
 | What falls due (#581) | One list of dues, without paid, paused and cancelled ones, for Bills, Accounts, Home and Planning. | Kernel B |

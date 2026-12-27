@@ -26,6 +26,12 @@ func (b *books) apply(c Change, rows []domain.Transaction, now time.Time) []chan
 	out := make([]changed, 0, len(rows))
 	for _, t := range rows {
 		one := changed{before: t}
+		if c.MoneyBack != nil && !t.IsTransfer() && !t.IsBalanceCheckpoint() && t.Amount.IsPositive() {
+			t.MoneyBack = *c.MoneyBack
+			if t.MoneyBack && b.category[t.CategoryID].Kind == domain.KindIncome {
+				t.CategoryID = ""
+			}
+		}
 		if c.CategoryID != nil {
 			t, one.skipped = b.refiled(t, *c.CategoryID)
 			one.lostParts = one.before.HasSplits() && !t.HasSplits()
@@ -56,7 +62,7 @@ func (b *books) refiled(t domain.Transaction, categoryID string) (domain.Transac
 	if b.categoryInUse(categoryID) == "" {
 		return t, ProblemCategory
 	}
-	if code := b.wrongBulkCategory(categoryID, t.Amount.IsPositive(), t); code != "" {
+	if code := b.wrongBulkCategory(categoryID, t.Amount.IsPositive(), t.IsMoneyBack(), t); code != "" {
 		return t, code
 	}
 	if t.CategoryID == categoryID && !t.HasSplits() {
@@ -69,7 +75,7 @@ func (b *books) refiled(t domain.Transaction, categoryID string) (domain.Transac
 func (c changed) differs() bool {
 	x, y := c.before, c.after
 	return x.CategoryID != y.CategoryID || c.lostParts || x.Cleared != y.Cleared || x.ExcludeFromReports != y.ExcludeFromReports ||
-		x.Reviewed != y.Reviewed || !slices.Equal(x.Owners(), y.Owners()) || !slices.Equal(x.Tags, y.Tags)
+		x.MoneyBack != y.MoneyBack || x.Reviewed != y.Reviewed || !slices.Equal(x.Owners(), y.Owners()) || !slices.Equal(x.Tags, y.Tags)
 }
 
 func (s service) PreviewChange(ctx context.Context, change Change) (ChangePreview, error) {
@@ -168,5 +174,23 @@ func (s service) SetLeftOut(ctx context.Context, transaction Ref, leftOut bool) 
 			}
 		}
 		return nil
+	})
+}
+
+func (s service) SetMoneyBack(ctx context.Context, transaction Ref, moneyBack bool) (kernel.Receipt, error) {
+	return s.change(ctx, "setMoneyBack", func(tx *kernel.Tx, b *books) error {
+		prior, err := kernel.RequireStamp(tx, kernel.Transactions, transaction.ID, transaction.Stamp)
+		if err != nil {
+			return err
+		}
+		if prior.IsTransfer() || prior.IsBalanceCheckpoint() || !prior.Amount.IsPositive() {
+			return problem("moneyBack", ProblemLinkWay)
+		}
+		next := prior
+		next.MoneyBack = moneyBack
+		if moneyBack && b.category[next.CategoryID].Kind == domain.KindIncome {
+			next.CategoryID = ""
+		}
+		return kernel.Put(tx, kernel.Transactions, next)
 	})
 }

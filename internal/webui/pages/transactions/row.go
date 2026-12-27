@@ -220,6 +220,9 @@ func note(ctx context.Context, s sheet, row transactions.Row) string {
 		return unevenBy(ctx, row.Loose, row.Excess)
 	case transactions.MarkBack:
 		if row.Back == nil {
+			if row.MoneyBack {
+				return i18n.T(ctx, "web.transactions.note.moneyBack")
+			}
 			return ""
 		}
 		if row.Flow == transactions.In {

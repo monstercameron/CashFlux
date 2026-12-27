@@ -70,7 +70,7 @@ func (b *books) filled(d Draft) (domain.Transaction, error) {
 	t := domain.Transaction{ID: d.ID, AccountID: d.AccountID, Date: dateutil.CalendarDayUTC(d.Day), Payee: name,
 		Desc: cmp.Or(name, b.category[d.CategoryID].Name), CategoryID: d.CategoryID, Amount: d.signed(), Note: strings.TrimSpace(d.Note),
 		Tags: cleanTags(d.Tags), Custom: maps.Clone(d.Custom), Reviewed: d.CategoryID != "",
-		ExcludeFromReports: d.LeftOut}
+		ExcludeFromReports: d.LeftOut, MoneyBack: d.ComesIn && d.MoneyBack}
 	t.SetOwners(d.MemberIDs)
 	filer, err := b.rulesOf()
 	if err != nil {
@@ -159,7 +159,7 @@ func (b *books) checkRest(problems *kernel.Problems, d Draft, prior domain.Trans
 		if strings.TrimSpace(d.Payee) == "" && d.CategoryID == "" && !prior.HasSplits() {
 			problems.Add("payee", ProblemPayee)
 		}
-		if code := b.wrongCategory(d.CategoryID, d.ComesIn, prior); code != "" {
+		if code := b.wrongCategory(d.CategoryID, d.ComesIn, d.ComesIn && d.MoneyBack, prior); code != "" {
 			problems.Add("category", code)
 		} else if prior.ID != "" && !prior.HasSplits() && !prior.CorrectsBalance() && b.categoryInUse(d.CategoryID) == "" {
 			problems.Add("category", ProblemCategory)
@@ -185,31 +185,32 @@ func (b *books) checkRest(problems *kernel.Problems, d Draft, prior domain.Trans
 }
 
 // wrongCategory says why a category does not go with a direction, or nothing. Money coming in may go
-// to a spending category (refund or reimbursement), and a transaction may keep the category it has.
-func (b *books) wrongCategory(id string, comesIn bool, prior domain.Transaction) string {
-	if id == "" || id == prior.CategoryID && comesIn == prior.Amount.IsPositive() {
+// to a spending category (refund or reimbursement), money back takes only a spending category, and
+// a transaction may keep the category it has when its direction and money-back mark do not change.
+func (b *books) wrongCategory(id string, comesIn, moneyBack bool, prior domain.Transaction) string {
+	if id == "" || id == prior.CategoryID && comesIn == prior.Amount.IsPositive() && moneyBack == prior.IsMoneyBack() {
 		return ""
 	}
 	category, ok := b.category[id]
 	switch {
 	case !ok:
 		return ProblemCategory
-	case !comesIn && category.Kind == domain.KindIncome:
+	case (!comesIn || moneyBack) && category.Kind == domain.KindIncome:
 		return ProblemDirection
 	}
 	return ""
 }
 
 // wrongBulkCategory enforces strict direction matching for bulk category changes so applying an
-// expense category to mixed rows still skips income transactions (except linked refunds).
-func (b *books) wrongBulkCategory(id string, comesIn bool, prior domain.Transaction) string {
-	if code := b.wrongCategory(id, comesIn, prior); code != "" {
+// expense category to mixed rows still skips income transactions (except linked refunds and money back).
+func (b *books) wrongBulkCategory(id string, comesIn, moneyBack bool, prior domain.Transaction) string {
+	if code := b.wrongCategory(id, comesIn, moneyBack, prior); code != "" {
 		return code
 	}
-	if id == "" || id == prior.CategoryID && comesIn == prior.Amount.IsPositive() {
+	if id == "" || id == prior.CategoryID && comesIn == prior.Amount.IsPositive() && moneyBack == prior.IsMoneyBack() {
 		return ""
 	}
-	if comesIn && b.category[id].Kind == domain.KindExpense && !b.isRefund(prior.ID) {
+	if comesIn && b.category[id].Kind == domain.KindExpense && !moneyBack && !b.isRefund(prior.ID) {
 		return ProblemDirection
 	}
 	return ""
@@ -260,13 +261,16 @@ func (b *books) edited(tx *kernel.Tx, prior domain.Transaction, d Draft) domain.
 	next.Custom = withCustom(prior.Custom, d.Custom)
 	next = cleared(next, d.Cleared, tx.Now())
 	if prior.IsTransfer() {
+		next.MoneyBack = false
 		return next
 	}
 	next.AccountID, next.Amount = d.AccountID, d.signed()
 	if prior.IsBalanceCheckpoint() {
 		next.ExcludeFromReports = prior.ExcludeFromReports
+		next.MoneyBack = false
 		return next
 	}
+	next.MoneyBack = d.ComesIn && d.MoneyBack
 	if prior.HasSplits() {
 		next.Splits = txnlinks.ScaleSplits(prior.Splits, prior.Amount.Amount, next.Amount.Amount)
 	} else {

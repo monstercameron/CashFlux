@@ -151,7 +151,7 @@ func (b *books) draftOf(t domain.Transaction) (Draft, error) {
 	if err != nil {
 		return Draft{}, err
 	}
-	out := Draft{ID: t.ID, Amount: &size, ComesIn: !t.Amount.IsNegative(), CategoryID: t.CategoryID, AccountID: t.AccountID,
+	out := Draft{ID: t.ID, Amount: &size, ComesIn: !t.Amount.IsNegative(), MoneyBack: t.IsMoneyBack(), CategoryID: t.CategoryID, AccountID: t.AccountID,
 		Day: dateutil.CalendarDayUTC(t.Date), Note: t.Note, Tags: slices.Clone(t.Tags), MemberIDs: t.Owners(), Cleared: t.Cleared,
 		LeftOut: t.ExcludeFromReports, Custom: maps.Clone(t.Custom)}
 	if !t.IsTransfer() {
@@ -280,7 +280,19 @@ func (f Form) Categories(comesIn bool) []Choice {
 // that direction, keeping a spending category when toggling to incoming money for a refund.
 func (f Form) SetDirection(d *Draft, comesIn bool) {
 	d.ComesIn = comesIn
+	if !comesIn {
+		d.MoneyBack = false
+	}
 	if d.CategoryID != "" && !slices.ContainsFunc(f.Categories(comesIn), func(c Choice) bool { return c.ID == d.CategoryID }) {
+		d.CategoryID = ""
+	}
+}
+
+// SetMoneyBack marks or unmarks an incoming draft as money back and clears an income category
+// when turning it on so a spending category can be chosen.
+func (f Form) SetMoneyBack(d *Draft, on bool) {
+	d.MoneyBack = d.ComesIn && on
+	if d.MoneyBack && d.CategoryID != "" && !slices.ContainsFunc(f.Spending, func(c Choice) bool { return c.ID == d.CategoryID }) {
 		d.CategoryID = ""
 	}
 }

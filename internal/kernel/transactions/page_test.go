@@ -309,14 +309,14 @@ func TestCalendar(t *testing.T) {
 		}
 		for _, sum := range c.Days {
 			if sum.Day.Equal(day(d)) {
-				return []int64{sum.Spent.Amount.Amount, sum.In.Amount.Amount, sum.Total.Amount.Amount}
+				return []int64{sum.Spent.Amount.Amount, sum.In.Amount.Amount, sum.Back.Amount.Amount, sum.Total.Amount.Amount}
 			}
 		}
 		return nil
 	}
-	same(t, "money back that belongs to no purchase is income", on(18, transactions.View{}), []int64{5_00, 20_00, 15_00})
-	same(t, "a purchase with something brought back", on(17, transactions.View{}), []int64{80_00, 0, -80_00})
-	same(t, "only what was brought back", on(17, transactions.View{CategoryIDs: []string{"groceries"}}), []int64{0, 20_00, 20_00})
+	same(t, "money back that belongs to no purchase is income", on(18, transactions.View{}), []int64{5_00, 20_00, 0, 15_00})
+	same(t, "a purchase with something brought back", on(17, transactions.View{}), []int64{80_00, 0, 0, -80_00})
+	same(t, "only what was brought back", on(17, transactions.View{CategoryIDs: []string{"groceries"}}), []int64{0, 0, 20_00, 20_00})
 	if c, err = api.Calendar(t.Context(), transactions.View{Time: allDays}); err != nil || !c.Month.Equal(day(1)) || c.Chosen != nil {
 		t.Errorf("%v %v", c, err)
 	}

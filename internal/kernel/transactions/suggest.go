@@ -77,7 +77,7 @@ func (b *books) suggest(t domain.Transaction) (*Suggestion, error) {
 	if err != nil {
 		return nil, err
 	}
-	if habit, ok := habits.Named(b.shop(t), !t.Amount.IsNegative()); ok {
+	if habit, ok := habits.Named(b.shop(t), t.Amount.IsPositive() && !t.IsMoneyBack()); ok {
 		return b.suggestion(habit.CategoryID, WhyBefore, habit.Count, "", habit.Sure), nil
 	}
 	if category, err := b.smart(t); err != nil {
@@ -113,7 +113,7 @@ func ruleText(r rules.Rule) string {
 }
 
 func kindFor(t domain.Transaction) domain.CategoryKind {
-	if t.Amount.IsPositive() {
+	if t.Amount.IsPositive() && !t.IsMoneyBack() {
 		return domain.KindIncome
 	}
 	return domain.KindExpense

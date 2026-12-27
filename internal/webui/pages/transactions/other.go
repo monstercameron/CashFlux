@@ -114,9 +114,23 @@ func (p *ledger) linking(ctx context.Context, open transactions.Details) h.Node 
 			})
 		},
 		func(ctx context.Context) h.Node {
+			emptyView := &widgets.EmptyOpts{Title: kit.Msg("web.transactions.link.none"), Compact: true, HeadingLevel: 3}
+			if open.CanEdit && open.Flow == transactions.In && open.Back == nil && !open.MoneyBack {
+				emptyView.Text = kit.Msg("web.transactions.link.none.moneyBackText")
+				emptyView.Actions = []widgets.Action{{
+					ID: "mark-money-back", Label: kit.Msg("web.transactions.link.none.moneyBack"), Variant: kit.Outline,
+					OnClick: func() {
+						p.do.Run(design.RunOpts{
+							Do:   func(ctx context.Context) (kernel.Receipt, error) { return p.area.SetMoneyBack(ctx, open.Ref, true) },
+							Done: kit.Msg("web.transactions.did.moneyBack"),
+							Then: func(kernel.Receipt) { p.open(panel{openVerb, open.ID}) },
+						})
+					},
+				}}
+			}
 			return design.Load(ctx, design.LoadOpts[[]transactions.LinkGroup]{
 				Data: offer, Empty: func(found []transactions.LinkGroup) bool { return len(found) == 0 },
-				EmptyView: &widgets.EmptyOpts{Title: kit.Msg("web.transactions.link.none"), Compact: true, HeadingLevel: 3},
+				EmptyView: emptyView,
 				View: func(ctx context.Context, _ rx.Getter[[]transactions.LinkGroup]) h.Node {
 					return design.Rows(ctx, design.RowsOpts{Plain: true, Label: kit.Msg("web.transactions.link.title"), Groups: groups})
 				},

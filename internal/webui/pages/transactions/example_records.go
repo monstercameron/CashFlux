@@ -241,7 +241,7 @@ func (e *example) Form(_ context.Context, id string, seed transactions.Seed) (tr
 	}
 	r, err := e.find(id)
 	amount := r.Amount.Abs()
-	out.Draft = transactions.Draft{ID: id, Amount: &amount, ComesIn: r.Flow == transactions.In, Payee: r.Payee, CategoryID: r.CategoryID, AccountID: r.AccountID, Day: r.Day, Cleared: r.Cleared, LeftOut: r.LeftOut}
+	out.Draft = transactions.Draft{ID: id, Amount: &amount, ComesIn: r.Flow == transactions.In, MoneyBack: r.MoneyBack, Payee: r.Payee, CategoryID: r.CategoryID, AccountID: r.AccountID, Day: r.Day, Cleared: r.Cleared, LeftOut: r.LeftOut}
 	out.Stamp, out.Transfer, out.OtherAccount, out.Split = r.Stamp, r.Flow == transactions.Moved, r.Other, r.Parts > 0
 	return out, err
 }

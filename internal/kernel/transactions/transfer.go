@@ -157,7 +157,7 @@ func (s service) MakeTransfer(ctx context.Context, pairing Pairing) (kernel.Rece
 		for _, side := range []struct{ t, other domain.Transaction }{{t, other}, {other, t}} {
 			row := lookedAt(side.t)
 			row.TransferAccountID, row.TransferGroupID = side.other.AccountID, group
-			row.CategoryID, row.Splits, row.BillAccountID, row.SubscriptionName = "", nil, "", ""
+			row.CategoryID, row.Splits, row.BillAccountID, row.SubscriptionName, row.MoneyBack = "", nil, "", "", false
 			if err := kernel.Put(tx, kernel.Transactions, row); err != nil {
 				return err
 			}

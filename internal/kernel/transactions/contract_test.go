@@ -204,6 +204,9 @@ func changes(t *testing.T) []change {
 		{"SetLeftOut", func(api transactions.API, ref transactions.Ref) (kernel.Receipt, error) {
 			return api.SetLeftOut(ctx, ref, true)
 		}},
+		{"SetMoneyBack", func(api transactions.API, ref transactions.Ref) (kernel.Receipt, error) {
+			return api.SetMoneyBack(ctx, ref, true)
+		}},
 	}
 }
 

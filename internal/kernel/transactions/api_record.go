@@ -166,6 +166,9 @@ type Draft struct {
 	// an empty field.
 	Amount  *money.Money
 	ComesIn bool
+	// MoneyBack marks an incoming payment as money back without a linked purchase so it takes a
+	// spending category and lowers spending on its own day instead of counting as income.
+	MoneyBack bool
 	// Received is what arrives on the other side of a transfer between two currencies.
 	Received   *money.Money
 	Payee      string
@@ -389,6 +392,7 @@ type Change struct {
 	AddTags   []string
 	Cleared   *bool
 	LeftOut   *bool
+	MoneyBack *bool
 }
 
 // ChangePreview is what a change would do. Of is how many transactions were chosen and Changed how

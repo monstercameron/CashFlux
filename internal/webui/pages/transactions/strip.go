@@ -233,6 +233,9 @@ func inked(ctx context.Context, days []transactions.DaySum) []design.StripDay {
 		if day.In.Amount.IsPositive() {
 			note = append(note, i18n.T(ctx, "web.transactions.strip.in", i18n.Str("amount", design.AmountText(day.In.Amount))))
 		}
+		if day.Back.Amount.IsPositive() {
+			note = append(note, i18n.T(ctx, "web.transactions.sum.back", i18n.Str("amount", design.AmountText(day.Back.Amount))))
+		}
 		out[i] = design.StripDay{Day: day.Day, Amount: day.Spent.Amount}
 		var missing []string
 		if !day.Spent.Complete() && day.Spent.Amount.IsZero() {

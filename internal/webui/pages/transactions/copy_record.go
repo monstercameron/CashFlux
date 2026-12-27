@@ -12,6 +12,7 @@ var recordCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.is.correction":  "The balance of {account} was corrected by {amount} {day}.",
 	"web.transactions.is.back.out":    "{back} of it came back.",
 	"web.transactions.is.back.in":     "{back} of it is money back for a purchase.",
+	"web.transactions.is.moneyBack":   "It counts as money back and lowers spending in its category.",
 	"web.transactions.is.left":        "It is left out of your reports.",
 	"web.transactions.is.waiting":     "It needs a category.",
 	"web.transactions.is.waiting.do":  "Choose category",

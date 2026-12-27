@@ -121,6 +121,8 @@ func (p *ledger) standing(ctx context.Context, d transactions.Details) []design.
 	}
 	if d.Back != nil {
 		out = append(out, design.Say("web.transactions.is.back."+string(d.Flow), design.Figure("back", design.AmountText(*d.Back), design.Good)))
+	} else if d.MoneyBack {
+		out = append(out, design.Say("web.transactions.is.moneyBack"))
 	}
 	if d.LeftOut {
 		out = append(out, design.Say("web.transactions.is.left"))
@@ -187,8 +189,14 @@ func (p *ledger) rarely(ctx context.Context, d transactions.Details, includeSpli
 			p.run(ctx, "web.transactions.did.payment", func(ctx context.Context) (kernel.Receipt, error) { return p.area.EndTransfer(ctx, d.Ref) })
 		}))
 	}
-	out = append(out, entry("link", func() { p.open(panel{linkVerb, d.ID}) }),
-		widgets.MenuEntry{ID: "leave", Label: kit.Msg("web.transactions.do.leave"), Checked: rx.Const(d.LeftOut), OnSelect: func() { p.leaveOut(ctx, d.Ref, !d.LeftOut) }})
+	out = append(out, entry("link", func() { p.open(panel{linkVerb, d.ID}) }))
+	if d.Flow == transactions.In && d.Back == nil {
+		out = append(out, widgets.MenuEntry{
+			ID: "money-back", Label: kit.Msg("web.transactions.do.moneyBack"), Checked: rx.Const(d.MoneyBack),
+			OnSelect: func() { p.setMoneyBack(ctx, d.Ref, !d.MoneyBack) },
+		})
+	}
+	out = append(out, widgets.MenuEntry{ID: "leave", Label: kit.Msg("web.transactions.do.leave"), Checked: rx.Const(d.LeftOut), OnSelect: func() { p.leaveOut(ctx, d.Ref, !d.LeftOut) }})
 	if d.CanCategorize {
 		out = append(out, leave("rule", "/rules?open=new&transaction="+at))
 	}

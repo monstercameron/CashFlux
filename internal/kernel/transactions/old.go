@@ -64,7 +64,7 @@ func (b *books) fileOld(tx *kernel.Tx) (filed, left int, err error) {
 				return 0, 0, err
 			}
 		}
-		if sure == nil || t.Filing == domain.FilingRefused || b.wrongCategory(sure.CategoryID, t.Amount.IsPositive(), t) != "" {
+		if sure == nil || t.Filing == domain.FilingRefused || b.wrongCategory(sure.CategoryID, t.Amount.IsPositive(), t.IsMoneyBack(), t) != "" {
 			left++
 			continue
 		}

@@ -88,6 +88,7 @@ func cloneDaySums(in []DaySum) []DaySum {
 		out[i].Total.Missing = slices.Clone(out[i].Total.Missing)
 		out[i].Spent.Missing = slices.Clone(out[i].Spent.Missing)
 		out[i].In.Missing = slices.Clone(out[i].In.Missing)
+		out[i].Back.Missing = slices.Clone(out[i].Back.Missing)
 	}
 	return out
 }

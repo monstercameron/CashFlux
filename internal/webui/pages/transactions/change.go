@@ -26,7 +26,7 @@ const (
 )
 
 // change is what to set on the selected transactions, as chosen in the form.
-type change struct{ category, member, tags, cleared, reports string }
+type change struct{ category, member, tags, cleared, reports, moneyBack string }
 
 func (c change) of(refs []transactions.Ref) transactions.Change {
 	out := transactions.Change{Transactions: refs, AddTags: tagsIn(c.tags)}
@@ -48,12 +48,16 @@ func (c change) of(refs []transactions.Ref) transactions.Change {
 		leftOut := c.reports == no
 		out.LeftOut = &leftOut
 	}
+	if c.moneyBack != keep {
+		moneyBack := c.moneyBack == yes
+		out.MoneyBack = &moneyBack
+	}
 	return out
 }
 
 // changing sets the same details on several transactions, and says beforehand how many change.
 func (p *ledger) changing(ctx context.Context, refs []transactions.Ref) h.Node {
-	start := change{category: keep, member: keep, cleared: keep, reports: keep}
+	start := change{category: keep, member: keep, cleared: keep, reports: keep, moneyBack: keep}
 	preview := func(ctx context.Context, c change) (transactions.ChangePreview, error) {
 		return p.area.PreviewChange(ctx, c.of(refs))
 	}
@@ -131,5 +135,6 @@ func changeFields(m *validate.TypedForm[change], offered transactions.ChangePrev
 		design.TextInput(m, widgets.Field{Name: "addTags", Label: kit.Msg("web.transactions.change.tags"), Help: kit.Msg("web.transactions.form.tags.help")},
 			func(c change) string { return c.tags }, func(c *change, v string) { c.tags = v }),
 		choice("cleared", "form.cleared", func(c *change) *string { return &c.cleared }, yesOrNo),
-		choice("leftOut", "change.reports", func(c *change) *string { return &c.reports }, yesOrNo))
+		choice("leftOut", "change.reports", func(c *change) *string { return &c.reports }, yesOrNo),
+		choice("moneyBack", "change.moneyBack", func(c *change) *string { return &c.moneyBack }, yesOrNo))
 }

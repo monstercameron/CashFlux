@@ -7,7 +7,9 @@
 //   - Money moved between the household's own accounts and balance corrections are neither spending
 //     nor income. A transaction that is left out of reports counts for nothing.
 //   - Money back that is linked to its purchase makes that purchase smaller, on the day of the
-//     purchase. It is no income. Money back without a purchase is income.
+//     purchase. It is no income. Money back marked on a transaction without a linked purchase
+//     lowers spending in its category on its own day and is no income; once linked to a purchase,
+//     the linked-refund rule applies and it is never counted twice. Other incoming money is income.
 //   - Of a split only the parts that match count, when a view asks for categories, tags or people.
 //   - An amount in another currency is converted and rounded once for the whole transaction. The
 //     parts of a split share the converted amount. So parts add up to their transaction, and
@@ -153,6 +155,11 @@ type API interface {
 	// SetLeftOut leaves a transaction out of budgets and reports, or counts it again. Balances do
 	// not change. Both sides of a transfer change.
 	SetLeftOut(ctx context.Context, transaction Ref, leftOut bool) (kernel.Receipt, error)
+	// SetMoneyBack marks an incoming payment as money back without a linked purchase (so it lowers
+	// spending in its category on its own day instead of counting as income), or clears that mark.
+	// Outgoing payments, transfers and balance corrections are refused with ProblemLinkWay. Turning
+	// it on clears an income category so a spending category can be chosen.
+	SetMoneyBack(ctx context.Context, transaction Ref, moneyBack bool) (kernel.Receipt, error)
 
 	// AttachReceipt adds a file that is kept already to a transaction. Twice the same is no error.
 	AttachReceipt(ctx context.Context, transactionID string, receipt Receipt) (kernel.Receipt, error)

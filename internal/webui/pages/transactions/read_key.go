@@ -59,6 +59,7 @@ func (w *keyWriter) writeRow(r transactions.Row) {
 	w.money(r.Amount)
 	w.optMoney(r.Of)
 	w.optMoney(r.Back)
+	w.flag(r.MoneyBack)
 	w.str(string(r.Flow))
 	w.str(r.CategoryID)
 	w.str(r.Category)

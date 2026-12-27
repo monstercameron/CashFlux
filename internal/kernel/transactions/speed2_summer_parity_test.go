@@ -124,15 +124,12 @@ func TestLocalSummerAndDivideParity(t *testing.T) {
 		if wantDay.In, err = sumHits(came); err != nil {
 			return struct{}{}, err
 		}
-		if wantDay.Spent.Amount, err = net.Amount.NegChecked(); err != nil {
-			return struct{}{}, err
-		}
-		wantDay.Spent.Missing = net.Missing
+		wantDay.Spent = kernel.Total{Amount: money.Zero(net.Amount.Currency), Missing: net.Missing}
+		wantDay.Back = wantDay.Spent
 		if net.Amount.IsPositive() {
-			wantDay.Spent.Amount = money.Zero(net.Amount.Currency)
-			if wantDay.In.Amount, err = wantDay.In.Amount.Add(net.Amount); err != nil {
-				return struct{}{}, err
-			}
+			wantDay.Back.Amount = net.Amount
+		} else if wantDay.Spent.Amount, err = net.Amount.NegChecked(); err != nil {
+			return struct{}{}, err
 		}
 		if !reflect.DeepEqual(gotDay, wantDay) {
 			t.Fatalf("divide differ:\ngot:  %+v\nwant: %+v", gotDay, wantDay)

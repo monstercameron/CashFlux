@@ -12,7 +12,7 @@ import (
 
 // put fills a made-up record in from a form.
 func (e *example) put(r *transactions.Row, d transactions.Draft) {
-	r.Payee, r.Day, r.Cleared, r.LeftOut = d.Payee, d.Day, d.Cleared, d.LeftOut
+	r.Payee, r.Day, r.Cleared, r.LeftOut, r.MoneyBack = d.Payee, d.Day, d.Cleared, d.LeftOut, d.ComesIn && d.MoneyBack
 	r.Amount = *d.Amount
 	if r.Flow != transactions.Moved {
 		r.Flow = transactions.In
@@ -104,7 +104,7 @@ func (e *example) EndTransfer(_ context.Context, ref transactions.Ref) (kernel.R
 
 func (e *example) PreviewChange(_ context.Context, change transactions.Change) (transactions.ChangePreview, error) {
 	out := transactions.ChangePreview{Of: len(change.Transactions), Categories: choicesOf(exampleCategories), Members: choicesOf(exampleMembers)}
-	if change.CategoryID != nil || change.Cleared != nil || change.LeftOut != nil || change.MemberIDs != nil || len(change.AddTags) > 0 {
+	if change.CategoryID != nil || change.Cleared != nil || change.LeftOut != nil || change.MoneyBack != nil || change.MemberIDs != nil || len(change.AddTags) > 0 {
 		out.Changed = out.Of
 	}
 	for _, ref := range change.Transactions {
@@ -123,11 +123,18 @@ func (e *example) Change(_ context.Context, change transactions.Change) (kernel.
 		if change.LeftOut != nil {
 			r.LeftOut = *change.LeftOut
 		}
+		if change.MoneyBack != nil && r.Flow == transactions.In {
+			r.MoneyBack = *change.MoneyBack
+		}
 	})
 }
 
 func (e *example) SetLeftOut(_ context.Context, ref transactions.Ref, leftOut bool) (kernel.Receipt, error) {
 	return e.change([]transactions.Ref{ref}, func(r *transactions.Row) { r.LeftOut = leftOut })
+}
+
+func (e *example) SetMoneyBack(_ context.Context, ref transactions.Ref, moneyBack bool) (kernel.Receipt, error) {
+	return e.change([]transactions.Ref{ref}, func(r *transactions.Row) { r.MoneyBack = moneyBack })
 }
 
 func (e *example) Templates(context.Context) ([]transactions.Template, error) {

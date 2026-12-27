@@ -63,6 +63,14 @@ func (p *ledger) leaveOut(ctx context.Context, ref transactions.Ref, leftOut boo
 	p.run(ctx, done, func(ctx context.Context) (kernel.Receipt, error) { return p.area.SetLeftOut(ctx, ref, leftOut) })
 }
 
+func (p *ledger) setMoneyBack(ctx context.Context, ref transactions.Ref, moneyBack bool) {
+	done := "web.transactions.did.notMoneyBack"
+	if moneyBack {
+		done = "web.transactions.did.moneyBack"
+	}
+	p.run(ctx, done, func(ctx context.Context) (kernel.Receipt, error) { return p.area.SetMoneyBack(ctx, ref, moneyBack) })
+}
+
 // refs are the transactions with these ids: as they are on screen, so that a change somebody else
 // made meanwhile is noticed, and as they are now when the list has not shown them yet.
 func (p *ledger) refs(ctx context.Context, ids []string) ([]transactions.Ref, error) {

@@ -211,7 +211,8 @@ const (
 	MarkPart  Mark = "part"
 	// MarkUneven is a split whose parts do not add up to it, by Row.Loose or Row.Excess.
 	MarkUneven Mark = "uneven"
-	// MarkBack means that Row.Back came back for this purchase, or that this is money back for one.
+	// MarkBack means that Row.Back came back for this purchase, that this is money back for one,
+	// or that this incoming entry is marked as money back without a linked purchase.
 	MarkBack Mark = "back"
 	// MarkTwice was probably entered more than once, and nobody said that it was not.
 	MarkTwice    Mark = "twice"
@@ -239,6 +240,9 @@ type Row struct {
 	// Back is how much came back for this purchase, or how much of this money back belongs to a
 	// purchase. It counts there and not here. Above zero.
 	Back *money.Money
+	// MoneyBack says that this incoming entry is marked as money back without a linked purchase,
+	// so it lowers spending on its own day instead of counting as income.
+	MoneyBack bool
 	Flow Flow
 	// CategoryID and Category are empty without one and for a split; Parts then counts its lines.
 	CategoryID, Category string
@@ -473,11 +477,11 @@ type Calendar struct {
 type DaySum struct {
 	Day   time.Time
 	Count int
-	// Total is In less Spent.
+	// Total is In less Spent plus Back.
 	Total kernel.Total
-	// Spent is what was spent less what came back of it, and never below zero. In is income, and when
-	// more came back than was spent, also the difference.
-	Spent, In kernel.Total
+	// Spent is what was spent less what came back of it, and never below zero. In is income.
+	// Back is by how much money back exceeded spending on that day or week.
+	Spent, In, Back kernel.Total
 }
 
 // File is a file to download.

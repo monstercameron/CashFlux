@@ -168,14 +168,13 @@ func (b *books) divide(sum *DaySum, hits []hit) error {
 	}
 	net := spent.total()
 	sum.In = came.total()
-	var err error
-	if sum.Spent.Amount, err = net.Amount.NegChecked(); err != nil {
-		return err
-	}
-	sum.Spent.Missing = net.Missing
+	sum.Spent = kernel.Total{Amount: money.Zero(net.Amount.Currency), Missing: net.Missing}
+	sum.Back = sum.Spent
 	if net.Amount.IsPositive() {
-		sum.Spent.Amount = money.Zero(net.Amount.Currency)
-		sum.In.Amount, err = sum.In.Amount.Add(net.Amount)
+		sum.Back.Amount = net.Amount
+		return nil
 	}
+	var err error
+	sum.Spent.Amount, err = net.Amount.NegChecked()
 	return err
 }

@@ -146,6 +146,7 @@ func (f Form) ApplyPayee(d *Draft, filled Payee, name string) Payee
 func (f Form) Categories(comesIn bool) []Choice
 func (f Form) MatchPayee(name string) (Payee, bool)
 func (f Form) SetDirection(d *Draft, comesIn bool)
+func (f Form) SetMoneyBack(d *Draft, on bool)
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
 func NewWithDesk(k *kernel.Kernel, desk *aidesk.Desk) API
@@ -271,6 +272,11 @@ Change(ctx context.Context, change Change) (kernel.Receipt, error)
 // SetLeftOut leaves a transaction out of budgets and reports, or counts it again. Balances do
 // not change. Both sides of a transfer change.
 SetLeftOut(ctx context.Context, transaction Ref, leftOut bool) (kernel.Receipt, error)
+// SetMoneyBack marks an incoming payment as money back without a linked purchase (so it lowers
+// spending in its category on its own day instead of counting as income), or clears that mark.
+// Outgoing payments, transfers and balance corrections are refused with ProblemLinkWay. Turning
+// it on clears an income category so a spending category can be chosen.
+SetMoneyBack(ctx context.Context, transaction Ref, moneyBack bool) (kernel.Receipt, error)
 
 // AttachReceipt adds a file that is kept already to a transaction. Twice the same is no error.
 AttachReceipt(ctx context.Context, transactionID string, receipt Receipt) (kernel.Receipt, error)
@@ -375,6 +381,7 @@ MemberIDs[]string
 AddTags[]string
 Cleared*bool
 LeftOut*bool
+MoneyBack*bool
 }
 type ChangePreview struct {
 Of, Changedint
@@ -420,11 +427,11 @@ Accounts[]AccountChoice
 type DaySum struct {
 Daytime.Time
 Countint
-// Total is In less Spent.
+// Total is In less Spent plus Back.
 Totalkernel.Total
-// Spent is what was spent less what came back of it, and never below zero. In is income, and when
-// more came back than was spent, also the difference.
-Spent, Inkernel.Total
+// Spent is what was spent less what came back of it, and never below zero. In is income.
+// Back is by how much money back exceeded spending on that day or week.
+Spent, In, Backkernel.Total
 }
 type Details struct {
 Row
@@ -475,6 +482,9 @@ IDstring
 // an empty field.
 Amount*money.Money
 ComesInbool
+// MoneyBack marks an incoming payment as money back without a linked purchase so it takes a
+// spending category and lowers spending on its own day instead of counting as income.
+MoneyBackbool
 // Received is what arrives on the other side of a transfer between two currencies.
 Received*money.Money
 Payeestring
@@ -728,6 +738,9 @@ Of*money.Money
 // Back is how much came back for this purchase, or how much of this money back belongs to a
 // purchase. It counts there and not here. Above zero.
 Back*money.Money
+// MoneyBack says that this incoming entry is marked as money back without a linked purchase,
+// so it lowers spending on its own day instead of counting as income.
+MoneyBackbool
 FlowFlow
 // CategoryID and Category are empty without one and for a split; Parts then counts its lines.
 CategoryID, Categorystring

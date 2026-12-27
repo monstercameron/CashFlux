@@ -112,7 +112,7 @@ func (p *ledger) form(ctx context.Context, open transactions.Form, existing bool
 		}),
 		Save: func(ctx context.Context, e entry) (kernel.Receipt, error) {
 			rec, err := p.area.Add(ctx, e.draft(eventID))
-			if err == nil && e.ComesIn && isSpendingCategory(open, e.CategoryID) {
+			if err == nil && e.ComesIn && !e.MoneyBack && isSpendingCategory(open, e.CategoryID) {
 				savedRefund.Set(true)
 			}
 			return rec, err
@@ -208,6 +208,14 @@ func (p *ledger) filingFields(ctx context.Context, m *validate.TypedForm[entry],
 			return out
 		}, func(e *entry, v string) { open.SetDirection(&e.Draft, v == in) },
 			[]kit.Option{{Value: out, Label: kit.Msg("web.transactions.form.out")}, {Value: in, Label: kit.Msg("web.transactions.form.in")}}),
+		design.SwitchInput(m, widgets.Field{
+			Name:  "moneyBack",
+			Label: kit.Msg("web.transactions.form.moneyBack"),
+			Help:  kit.Msg("web.transactions.form.moneyBack.help"),
+			Hidden: func(t *rx.Track, _ func(string) string) bool {
+				return !m.Value(t).ComesIn || open.IsRefund
+			},
+		}, func(e entry) bool { return e.MoneyBack }, func(e *entry, v bool) { open.SetMoneyBack(&e.Draft, v) }),
 		design.PickInput(m, widgets.Field{Name: "payee", Label: whoLabel(ctx, m)}, func(e entry) string { return e.Payee }, choose,
 			func(context.Context, entry) ([]kit.Option, error) {
 				names := make([]kit.Option, len(open.Payees))
@@ -221,7 +229,7 @@ func (p *ledger) filingFields(ctx context.Context, m *validate.TypedForm[entry],
 		fields = append(fields, design.PickInput(m, widgets.Field{Name: "category", Label: kit.Msg("web.transactions.form.category"), Required: true, Help: categoryHelp(ctx, m, open, existing)},
 			func(e entry) string { return e.CategoryID }, func(e *entry, v string) { e.CategoryID = v },
 			func(ctx context.Context, e entry) ([]kit.Option, error) {
-				if !e.ComesIn {
+				if !e.ComesIn || e.MoneyBack {
 					return optionsOf(open.Spending), nil
 				}
 				return incomingCategoryOptions(ctx, open), nil
@@ -248,6 +256,9 @@ func categoryHelp(ctx context.Context, m *validate.TypedForm[entry], open transa
 	return kit.Fn(func(t *rx.Track) string {
 		language(t)
 		now := m.Value(t)
+		if now.ComesIn && now.MoneyBack {
+			return i18n.T(ctx, "web.transactions.form.moneyBackHelp")
+		}
 		if now.ComesIn && isSpendingCategory(open, now.CategoryID) {
 			return i18n.T(ctx, "web.transactions.form.refundHelp")
 		}

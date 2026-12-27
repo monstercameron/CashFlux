@@ -27,7 +27,7 @@ func (b *books) row(h hit, f *filter) (Row, error) {
 	if err != nil {
 		return Row{}, err
 	}
-	out := Row{Ref: ref, Day: h.Date, Amount: amount, Flow: flowOf(h.Transaction), Parts: len(h.Splits),
+	out := Row{Ref: ref, Day: h.Date, Amount: amount, MoneyBack: h.IsMoneyBack(), Flow: flowOf(h.Transaction), Parts: len(h.Splits),
 		AccountID: h.AccountID, Account: b.account[h.AccountID].Name, Members: b.namesOf(h.Owners()), ForOthers: b.forOthers(h.Transaction),
 		NoCategory: b.lacksCategory(h.Transaction), ByItself: b.byItself(h.Transaction), Cleared: h.Cleared, LeftOut: h.ExcludeFromReports && !h.IsBalanceCheckpoint()}
 	if h.part {
@@ -163,7 +163,7 @@ func (b *books) mark(out *Row, h hit, f *filter) error {
 		out.Mark = MarkPart
 	case uneven(h.Transaction):
 		out.Mark = MarkUneven
-	case out.Back != nil:
+	case out.Back != nil || out.MoneyBack:
 		out.Mark = MarkBack
 	case b.double[h.ID]:
 		out.Mark = MarkTwice

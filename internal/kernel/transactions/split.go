@@ -280,7 +280,7 @@ func (b *books) checkLines(split Split, t domain.Transaction) error {
 		if b.categoryInUse(line.CategoryID) == "" {
 			problems.Add(field+"category", ProblemCategory)
 		} else if !kept[line.CategoryID] {
-			if code := b.wrongCategory(line.CategoryID, t.Amount.IsPositive(), domain.Transaction{ID: t.ID}); code != "" {
+			if code := b.wrongCategory(line.CategoryID, t.Amount.IsPositive(), t.IsMoneyBack(), domain.Transaction{ID: t.ID}); code != "" {
 				problems.Add(field+"category", code)
 			}
 		}

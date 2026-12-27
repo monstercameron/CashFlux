@@ -104,7 +104,7 @@ func (b *books) categorize(tx *kernel.Tx, choices []Categorized) error {
 			if t.IsTransfer() || t.IsBalanceCheckpoint() {
 				return problem("category", ProblemTransferCategory)
 			}
-			if code := b.wrongCategory(choice.CategoryID, t.Amount.IsPositive(), t); code != "" {
+			if code := b.wrongCategory(choice.CategoryID, t.Amount.IsPositive(), t.IsMoneyBack(), t); code != "" {
 				return problem("category", code)
 			}
 			t.CategoryID, t.Splits = choice.CategoryID, nil
