@@ -179,3 +179,54 @@ func TestABudgetOverThroughATransferIsNotKept(t *testing.T) {
 		}
 	}
 }
+
+func TestSavingBudgetWinRequiresReachingTarget(t *testing.T) {
+	now := time.Date(2026, 3, 20, 12, 0, 0, 0, time.UTC)
+	feb10 := time.Date(2026, 2, 10, 0, 0, 0, 0, time.UTC)
+	save := func(id string, target int64) domain.Budget {
+		return domain.Budget{
+			ID: id, Name: id, Period: domain.PeriodMonthly, Direction: domain.DirectionSave,
+			Limit: money.New(target, "USD"), TrackedTags: []string{id}, EffectiveFrom: time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC),
+		}
+	}
+	xfer := func(tag string, amt int64) domain.Transaction {
+		return domain.Transaction{ID: "t-" + tag, AccountID: "chk", TransferAccountID: "sav", Date: feb10, Amount: money.New(-amt, "USD"), Tags: []string{tag}}
+	}
+	for _, tc := range []struct {
+		name   string
+		saved  int64
+		target int64
+		want   int
+	}{
+		{"shortfall is not kept", 10_00, 500_00, 0},
+		{"exact target is kept", 500_00, 500_00, 1},
+		{"above target is kept", 600_00, 500_00, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := PrepareWins(WinsInput{
+				Now:          now,
+				Rates:        currency.Rates{Base: "USD"},
+				Budgets:      []domain.Budget{save("save", tc.target)},
+				BudgetLedger: budgeting.NettedLedger{xfer("save", tc.saved)},
+			})
+			if got.KeptBudgets != tc.want {
+				t.Errorf("saved=%d target=%d: KeptBudgets=%d, want %d", tc.saved, tc.target, got.KeptBudgets, tc.want)
+			}
+		})
+	}
+}
+
+func TestNetWorthWinIgnoresFutureTransactions(t *testing.T) {
+	now := time.Date(2026, 3, 20, 12, 0, 0, 0, time.UTC)
+	got := PrepareWins(WinsInput{
+		Now:      now,
+		Rates:    currency.Rates{Base: "USD"},
+		Accounts: []domain.Account{{ID: "chk", Currency: "USD", Class: domain.ClassAsset, OpeningBalance: money.New(1000_00, "USD")}},
+		Transactions: []domain.Transaction{
+			{ID: "fut", AccountID: "chk", Date: time.Date(2026, 3, 30, 0, 0, 0, 0, time.UTC), Amount: money.New(15000_00, "USD")},
+		},
+	})
+	if got.NetWorthMinor != 1000_00 {
+		t.Fatalf("NetWorthMinor=%d, want 100000 (future deposit counted early)", got.NetWorthMinor)
+	}
+}

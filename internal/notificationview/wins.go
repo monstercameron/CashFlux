@@ -70,7 +70,7 @@ func PrepareWins(in WinsInput) milestones.Input {
 	var netWorth int64
 	view := in.NetWorth
 	if view == nil {
-		computed := networthview.Build(in.Accounts, in.Transactions, in.Rates)
+		computed := networthview.BuildAsOf(in.Accounts, in.Transactions, in.Rates, in.Now)
 		view = &computed
 	}
 	if view.Complete() {

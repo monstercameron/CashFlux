@@ -168,11 +168,14 @@ func (f Finance) Totals(w reports.AskedWindow) periodview.Totals {
 	return periodview.BuildTotals(f.netted, w.Start, w.End, f.input.Rates)
 }
 
-// HouseholdNetWorth deliberately uses the entire raw household balance sheet.
+// HouseholdNetWorth deliberately uses the entire raw household balance sheet as of Now.
 // Missing FX is a disclosed subtotal, while fatal errors make all money unknown.
 func (f Finance) HouseholdNetWorth() networthview.Snapshot {
 	if f.err != nil {
 		return networthview.Snapshot{Err: f.err}
+	}
+	if !f.input.Now.IsZero() {
+		return networthview.BuildAsOf(f.input.Accounts, f.input.Transactions, f.input.Rates, f.input.Now)
 	}
 	return networthview.Build(f.input.Accounts, f.input.Transactions, f.input.Rates)
 }
