@@ -291,7 +291,7 @@ func forcedAccounts(local, server side, pending []store.RecordChange) map[Record
 }
 
 // keepUsedAccounts guarantees that an account present on one side only stays whenever any
-// surviving transaction or recurring bill in the merged result still references it — even when
+// surviving transaction, or record that lives in it (see livesIn), in the merged result still references it — even when
 // whole copies are compared without a pending change list (e.g. after a rollback or initial join).
 func keepUsedAccounts(
 	choice, forced map[RecordKey]MergePreference,
@@ -338,20 +338,43 @@ func keepUsedAccounts(
 			protect(tx.TransferAccountID)
 		}
 	}
-	localRec := make(map[string]domain.Recurring, len(localDS.Recurring))
-	for _, r := range localDS.Recurring {
-		localRec[r.ID] = r
-	}
-	serverRec := make(map[string]domain.Recurring, len(serverDS.Recurring))
-	for _, r := range serverDS.Recurring {
-		serverRec[r.ID] = r
-	}
-	for id := range unionOfKeys(localRec, serverRec) {
-		r, ok := survivingRecord("recurring", id, localRec, serverRec, choice, pendingMap, prefer)
-		if ok && r.AccountID != "" {
-			protect(r.AccountID)
+	here, there := livingIn(&localDS), livingIn(&serverDS)
+	for k := range unionOfKeys(here, there) {
+		ids, _ := survivingRecord(k, k, here, there, choice, pendingMap, prefer)
+		for _, id := range ids {
+			protect(id)
 		}
 	}
+}
+
+// livingIn returns the accounts that every record of accountFields is in.
+func livingIn(ds *store.Dataset) map[RecordKey][]string {
+	out := map[RecordKey][]string{}
+	in := func(table, id string, accounts ...string) {
+		out[RecordKey{Table: table, ID: id}] = slices.DeleteFunc(accounts, func(id string) bool { return id == "" })
+	}
+	for _, v := range ds.Recurring {
+		in(recurringTable, v.ID, v.AccountID)
+	}
+	for _, v := range ds.Holdings {
+		in("holdings", v.ID, v.AccountID)
+	}
+	for _, v := range ds.RealizedSales {
+		in("realizedsales", v.ID, v.AccountID)
+	}
+	for _, v := range ds.SweepRules {
+		in("sweeprules", v.ID, v.SourceAccountID, v.DestAccountID)
+	}
+	for _, v := range ds.DebtPaymentLinks {
+		in("debt_payment_links", v.ID, v.DebtAccountID)
+	}
+	for _, v := range ds.DebtPayeeRules {
+		in("debt_payee_rules", v.ID, v.DebtAccountID, v.SourceAccountID)
+	}
+	for _, v := range ds.Earmarks {
+		in("earmarks", v.ID, v.DestinationID, v.FromID)
+	}
+	return out
 }
 
 func survivingTransaction(
@@ -361,18 +384,17 @@ func survivingTransaction(
 	pending map[RecordKey]store.RecordChange,
 	prefer MergePreference,
 ) (domain.Transaction, bool) {
-	return survivingRecord(transactionTable, id, localSide.transactions, serverSide.transactions, choice, pending, prefer)
+	return survivingRecord(RecordKey{Table: transactionTable, ID: id}, id, localSide.transactions, serverSide.transactions, choice, pending, prefer)
 }
 
-func survivingRecord[T any](
-	table, id string,
-	localMap, serverMap map[string]T,
+func survivingRecord[K comparable, T any](
+	k RecordKey, id K,
+	localMap, serverMap map[K]T,
 	choice map[RecordKey]MergePreference,
 	pending map[RecordKey]store.RecordChange,
 	prefer MergePreference,
 ) (T, bool) {
 	var zero T
-	k := RecordKey{Table: table, ID: id}
 	if pref, decided := choice[k]; decided {
 		if pref == PreferLocal {
 			v, ok := localMap[id]
@@ -537,9 +559,41 @@ func empties(changes []store.RecordChange, account string) bool {
 }
 
 func refersTo(c store.RecordChange, record json.RawMessage, account string) bool {
+	if c.Table != transactionTable {
+		return c.After != nil && livesIn(c.Table, c.After, account) && !livesIn(c.Table, c.Before, account)
+	}
 	var t touched
-	return c.Table == transactionTable && record != nil && json.Unmarshal(record, &t) == nil &&
-		(t.AccountID == account || t.TransferAccountID == account)
+	return record != nil && json.Unmarshal(record, &t) == nil && (t.AccountID == account || t.TransferAccountID == account)
+}
+
+// livesIn reports whether a record means nothing without the account, so that removing the account deletes it:
+// a bill booked there, something held there, a rule that moves its money. When the other device has added one,
+// the account is in use and stays, as with a payment. What only mentions an account does without it.
+func livesIn(table string, record json.RawMessage, account string) bool {
+	fields, ok := accountFields[table]
+	if !ok || record == nil {
+		return false
+	}
+	var values map[string]json.RawMessage
+	if json.Unmarshal(record, &values) != nil {
+		return false
+	}
+	return slices.ContainsFunc(fields, func(field string) bool {
+		var id string
+		return json.Unmarshal(values[field], &id) == nil && id == account
+	})
+}
+
+// accountFields are the tables whose records go with an account, see accounts.Forget and the area of allocation, and the fields that name
+// it. Balances that the app notes by itself are not among them: they are no use of an account.
+var accountFields = map[string][]string{
+	recurringTable:       {"accountId"},
+	"holdings":           {"accountId"},
+	"realizedsales":      {"accountId"},
+	"sweeprules":         {"sourceAccountId", "destAccountId"},
+	"debt_payment_links": {"debtAccountId"},
+	"debt_payee_rules":   {"debtAccountId", "sourceAccountId"},
+	"earmarks":           {"destinationId", "fromId"},
 }
 
 func usedSince(server side, pending []store.RecordChange, account string) bool {
@@ -573,8 +627,8 @@ func joined[V any](a, b map[string]V) map[string]V {
 	return out
 }
 
-func unionOfKeys[V any](a, b map[string]V) map[string]bool {
-	out := make(map[string]bool, len(a)+len(b))
+func unionOfKeys[K comparable, V any](a, b map[K]V) map[K]bool {
+	out := make(map[K]bool, len(a)+len(b))
 	for id := range a {
 		out[id] = true
 	}

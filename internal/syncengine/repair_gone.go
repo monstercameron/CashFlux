@@ -1,0 +1,596 @@
+// SPDX-License-Identifier: MIT
+
+package syncengine
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/auditlog"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
+	"github.com/monstercameron/CashFlux/internal/kernel/artifacts"
+	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
+	"github.com/monstercameron/CashFlux/internal/kernel/categories"
+	"github.com/monstercameron/CashFlux/internal/kernel/events"
+	"github.com/monstercameron/CashFlux/internal/kernel/goals"
+	people "github.com/monstercameron/CashFlux/internal/kernel/household"
+	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
+	"github.com/monstercameron/CashFlux/internal/kernel/tasks"
+	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
+	"github.com/monstercameron/CashFlux/internal/store"
+)
+
+// This file keeps names from leading nowhere. One device removes a record while the other, which has not
+// heard of it, adds something that names it: a goal for a person who was removed, a budget for a category
+// that was merged. Neither command could see the other. After the two are put together, the household is as
+// if the removal had come last: what the removing command does to everything that names a record is done
+// once more, by the same code of the kernel.
+
+const (
+	categoryTable     = "categories"
+	recurringTable    = "recurring"
+	categoryMergesKey = "cashflux:category-merges"
+)
+
+// namingValues start the names of the values that name records: saved views and filters, favourites, choices of categories and
+// what was learned. The others say how the app is used, and come with nearly every sync.
+var namingValues = []string{
+	categoryMergesKey, "cashflux:txntemplates", "cashflux:saved-txn-views", "cashflux:tx-filter", "regularSpendOverrides.v1",
+	"cashflux:budgets:sweepconfig", "cashflux:goals:roundupconfig", "cashflux:subs-detect-prefs", "cashflux:taxes", "cashflux:learn-tally", "cashflux:prefs",
+	"cashflux:reports", "cashflux:networth:choices", "cashflux:nav-menu:",
+}
+
+// mayNeedRepair reports whether something that arrived can leave records that no longer fit together.
+func mayNeedRepair(c store.RecordChange) bool {
+	switch c.Table {
+	case auditLogTable:
+		return false
+	case valueTable, settingValueTable:
+		return slices.ContainsFunc(namingValues, func(prefix string) bool { return strings.HasPrefix(c.ID, prefix) })
+	}
+	return true
+}
+
+// goneRecord is a record that a command removed.
+type goneRecord struct {
+	key  RecordKey
+	at   time.Time
+	name string
+	// record is what it was, or nil when nobody knows any more.
+	record json.RawMessage
+}
+
+// forgetting takes records of one table out of everything that names them, in the order of the list: what
+// passes to somebody else comes before what is only taken out.
+var forgetting = []struct {
+	table  string
+	forget func(tx *kernel.Tx, gone []goneRecord, merges map[string]string) error
+}{
+	{kernel.Members.Table(), each(func(tx *kernel.Tx, g goneRecord) error {
+		heir, err := people.HeirOf(tx, g.key.ID)
+		if err != nil {
+			return err
+		}
+		return people.Forget(tx, g.key.ID, heir, g.name)
+	})},
+	{kernel.Categories.Table(), func(tx *kernel.Tx, gone []goneRecord, merges map[string]string) error {
+		for _, g := range gone {
+			into, err := mergedInto(tx, g.key.ID, merges)
+			if err != nil {
+				return err
+			}
+			var was domain.Category
+			if g.record != nil && json.Unmarshal(g.record, &was) != nil {
+				was = domain.Category{}
+			}
+			if err := categories.Forget(tx, g.key.ID, into, was.ParentID); err != nil {
+				return err
+			}
+		}
+		return nil
+	}},
+	{kernel.Institutions.Table(), each(func(tx *kernel.Tx, g goneRecord) error {
+		return accounts.ForgetInstitution(tx, g.key.ID, g.name)
+	})},
+	{kernel.Accounts.Table(), each(func(tx *kernel.Tx, g goneRecord) error { return accounts.Forget(tx, g.key.ID) })},
+	{kernel.Goals.Table(), each(func(tx *kernel.Tx, g goneRecord) error { return goals.Forget(tx, g.key.ID) })},
+	{kernel.Budgets.Table(), each(func(tx *kernel.Tx, g goneRecord) error { return budgets.Forget(tx, g.key.ID) })},
+	{kernel.Events.Table(), each(func(tx *kernel.Tx, g goneRecord) error { return events.Forget(tx, g.key.ID) })},
+	{kernel.Recurring.Table(), each(func(tx *kernel.Tx, g goneRecord) error {
+		return recurring.Forget(tx, map[string]string{g.key.ID: g.name})
+	})},
+	{kernel.Transactions.Table(), func(tx *kernel.Tx, gone []goneRecord, _ map[string]string) error {
+		ids, links := map[string]bool{}, map[tasks.Link]bool{}
+		for _, g := range gone {
+			ids[g.key.ID], links[tasks.Link{Kind: tasks.ToTransaction, ID: g.key.ID}] = true, true
+		}
+		if err := recurring.ForgetPayments(tx, ids); err != nil {
+			return err
+		}
+		if err := transactions.Forget(tx, ids); err != nil {
+			return err
+		}
+		if _, err := people.ForgetPayments(tx, ids); err != nil {
+			return err
+		}
+		return tasks.Forget(tx, links)
+	}},
+	{kernel.Artifacts.Table(), each(func(tx *kernel.Tx, g goneRecord) error { return artifacts.Forget(tx, g.key.ID) })},
+	{kernel.Tasks.Table(), func(tx *kernel.Tx, gone []goneRecord, _ map[string]string) error {
+		ids := map[string]bool{}
+		for _, g := range gone {
+			ids[g.key.ID] = true
+		}
+		return tasks.ForgetParents(tx, ids)
+	}},
+}
+
+func each(forget func(*kernel.Tx, goneRecord) error) func(*kernel.Tx, []goneRecord, map[string]string) error {
+	return func(tx *kernel.Tx, gone []goneRecord, _ map[string]string) error {
+		for _, g := range gone {
+			if err := forget(tx, g); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+}
+
+func canBeNamed(table string) bool {
+	return slices.IndexFunc(forgetting, func(f struct {
+		table  string
+		forget func(*kernel.Tx, []goneRecord, map[string]string) error
+	}) bool {
+		return f.table == table
+	}) >= 0
+}
+
+// mergedInto follows the merges of a category to one that is still there, or to "" when it was removed.
+func mergedInto(r kernel.Reader, id string, merges map[string]string) (string, error) {
+	seen := map[string]bool{"": true, id: true}
+	for next := merges[id]; !seen[next]; next = merges[next] {
+		if _, here, err := kernel.Get(r, kernel.Categories, next); err != nil || here {
+			return next, err
+		}
+		seen[next] = true
+	}
+	return "", nil
+}
+
+// goneFrom returns the records that history or the given removals took out of ds, by their key. A record
+// that is there again, such as after an undo, is not among them.
+func goneFrom(ds *store.Dataset, removals []store.RecordChange) map[RecordKey]goneRecord {
+	out := map[RecordKey]goneRecord{}
+	for _, c := range removals {
+		if c.After != nil || !canBeNamed(c.Table) {
+			continue
+		}
+		key := RecordKey{Table: c.Table, ID: c.ID}
+		out[key] = goneRecord{key: key, name: nameOfRecord(c), record: c.Before}
+	}
+	for _, e := range ds.AuditEntries {
+		if e.Whole {
+			continue
+		}
+		for _, c := range e.Changes {
+			if !c.Removed() || !canBeNamed(c.Table) {
+				continue
+			}
+			key := RecordKey{Table: c.Table, ID: c.ID}
+			g := out[key]
+			g.key, g.name = key, cmp.Or(g.name, c.Name)
+			if g.record == nil {
+				g.record = c.Record
+			}
+			if e.At.After(g.at) {
+				g.at = e.At
+			}
+			out[key] = g
+		}
+	}
+	for key := range idsOf(ds) {
+		delete(out, key)
+	}
+	return out
+}
+
+func nameOfRecord(c store.RecordChange) string {
+	if c.Before == nil {
+		return ""
+	}
+	if described := kernel.Describe([]kernel.Change{{Table: c.Table, ID: c.ID, Before: c.Before}}); len(described) > 0 {
+		return described[0].Name
+	}
+	return ""
+}
+
+// idsOf returns the records of ds that others can name.
+func idsOf(ds *store.Dataset) map[RecordKey]bool {
+	out := map[RecordKey]bool{}
+	here := func(table, id string) { out[RecordKey{Table: table, ID: id}] = true }
+	for i := range ds.Members {
+		here(kernel.Members.Table(), ds.Members[i].ID)
+	}
+	for i := range ds.Categories {
+		here(kernel.Categories.Table(), ds.Categories[i].ID)
+	}
+	for i := range ds.Institutions {
+		here(kernel.Institutions.Table(), ds.Institutions[i].ID)
+	}
+	for i := range ds.Accounts {
+		here(kernel.Accounts.Table(), ds.Accounts[i].ID)
+	}
+	for i := range ds.Goals {
+		here(kernel.Goals.Table(), ds.Goals[i].ID)
+	}
+	for i := range ds.Budgets {
+		here(kernel.Budgets.Table(), ds.Budgets[i].ID)
+	}
+	for i := range ds.Events {
+		here(kernel.Events.Table(), ds.Events[i].ID)
+	}
+	for i := range ds.Recurring {
+		here(kernel.Recurring.Table(), ds.Recurring[i].ID)
+	}
+	for i := range ds.Transactions {
+		here(kernel.Transactions.Table(), ds.Transactions[i].ID)
+	}
+	for i := range ds.Artifacts {
+		here(kernel.Artifacts.Table(), ds.Artifacts[i].ID)
+	}
+	for i := range ds.Tasks {
+		here(kernel.Tasks.Table(), ds.Tasks[i].ID)
+	}
+	return out
+}
+
+// removedBetween are the records that one of the copies has and the merged household has not.
+func removedBetween(copies []store.Dataset, merged *store.Dataset) []store.RecordChange {
+	here := idsOf(merged)
+	var out []store.RecordChange
+	for i := range copies {
+		for key := range idsOf(&copies[i]) {
+			if here[key] {
+				continue
+			}
+			here[key] = true
+			out = append(out, store.RecordChange{Table: key.Table, ID: key.ID, Before: recordOf(&copies[i], key)})
+		}
+	}
+	return out
+}
+
+// recordOf encodes the records whose name or place matters after they are gone.
+func recordOf(ds *store.Dataset, key RecordKey) json.RawMessage {
+	var value any
+	switch key.Table {
+	case kernel.Members.Table():
+		value = ds.Members[slices.IndexFunc(ds.Members, func(v domain.Member) bool { return v.ID == key.ID })]
+	case kernel.Categories.Table():
+		value = ds.Categories[slices.IndexFunc(ds.Categories, func(v domain.Category) bool { return v.ID == key.ID })]
+	case kernel.Institutions.Table():
+		value = ds.Institutions[slices.IndexFunc(ds.Institutions, func(v domain.Institution) bool { return v.ID == key.ID })]
+	case kernel.Recurring.Table():
+		value = ds.Recurring[slices.IndexFunc(ds.Recurring, func(v domain.Recurring) bool { return v.ID == key.ID })]
+	default:
+		return nil
+	}
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return nil
+	}
+	return raw
+}
+
+// namedIn calls found with every text of a record, also those in JSON that is stored as text, the parts of
+// lists that are joined with commas and what follows the last colon, as in the names of values.
+func namedIn(raw []byte, found func(string)) {
+	start, colon := 0, -1
+	for i, c := range raw {
+		switch c {
+		case ':':
+			colon = i
+		case '"', '\\', ',':
+			if i > start {
+				found(string(raw[start:i]))
+				if colon >= start && colon+1 < i {
+					found(string(raw[colon+1 : i]))
+				}
+			}
+			start = i + 1
+		}
+	}
+}
+
+// stillNamed returns the records of gone that something in ds names. It looks at everything a command of the
+// kernel could put in order, and leaves out what tells of the past: history, finished runs of workflows and
+// what was said to the assistant.
+func stillNamed(ds *store.Dataset, gone map[RecordKey]goneRecord) (map[RecordKey]goneRecord, error) {
+	if len(gone) == 0 {
+		return nil, nil
+	}
+	byID := make(map[string][]RecordKey, len(gone))
+	for key := range gone {
+		byID[key.ID] = append(byID[key.ID], key)
+	}
+	out := map[RecordKey]goneRecord{}
+	found := func(id string) {
+		for _, key := range byID[id] {
+			out[key] = gone[key]
+		}
+	}
+	for i := range ds.Transactions {
+		t := &ds.Transactions[i]
+		for _, id := range []string{t.AccountID, t.TransferAccountID, t.BillAccountID, t.CategoryID, t.GoalID, t.MemberID} {
+			found(id)
+		}
+		for _, id := range t.MemberIDs {
+			found(id)
+		}
+		for _, split := range t.Splits {
+			found(split.CategoryID)
+			found(split.MemberID)
+		}
+		for _, file := range t.Attachments {
+			found(file.ArtifactID)
+		}
+	}
+	rest := *ds
+	rest.Transactions, rest.AuditEntries, rest.TransferOperations = nil, nil, nil
+	rest.WorkflowRuns, rest.Conversations, rest.SavedInsights = nil, nil, nil
+	rest.KV = maps.Clone(ds.KV)
+	maps.DeleteFunc(rest.KV, func(key, _ string) bool { return tellsOfThePast(key) })
+	raw, err := json.Marshal(rest)
+	if err != nil {
+		return nil, fmt.Errorf("syncengine: look for records that are gone: %w", err)
+	}
+	namedIn(raw, found)
+	return out, nil
+}
+
+// tellsOfThePast reports whether a value keeps the ids of records that are gone on purpose.
+func tellsOfThePast(key string) bool {
+	return key == categoryMergesKey || slices.ContainsFunc([]string{
+		people.NameKey(""), "cashflux:gone:", "cashflux:import", "cashflux:notif", "cashflux:notify:", "workflow-",
+	}, func(prefix string) bool { return strings.HasPrefix(key, prefix) })
+}
+
+// newlyNamed keeps the records of gone that changes can have left behind a name for: those the changes
+// removed, and those that something in the changes names. All others were put in order when they were removed.
+func newlyNamed(gone map[RecordKey]goneRecord, changes []store.RecordChange) map[RecordKey]goneRecord {
+	if len(gone) == 0 {
+		return nil
+	}
+	named := map[string]bool{}
+	out := map[RecordKey]goneRecord{}
+	for _, c := range changes {
+		key := RecordKey{Table: c.Table, ID: c.ID}
+		if g, ok := gone[key]; ok && c.After == nil {
+			out[key] = g
+		}
+		if c.After != nil && c.Table != auditLogTable {
+			named[c.ID[strings.LastIndex(c.ID, ":")+1:]] = true
+			namedIn(c.After, func(id string) { named[id] = true })
+		}
+	}
+	for key, g := range gone {
+		if named[key.ID] {
+			out[key] = g
+		}
+	}
+	return out
+}
+
+// repairGone puts everything in order that names one of the records of gone, and records each repair in
+// Activity, so that every device ends with the same books and the same report.
+func repairGone(ds *store.Dataset, gone map[RecordKey]goneRecord) ([]store.RecordChange, error) {
+	gone, err := stillNamed(ds, gone)
+	if err != nil || len(gone) == 0 {
+		return nil, err
+	}
+	merges := mergesOf(ds)
+	repaired, changes, err := inKernel(*ds, func(tx *kernel.Tx) error {
+		for _, step := range forgetting {
+			var here []goneRecord
+			for _, key := range sortedKeys(gone) {
+				if key.Table == step.table {
+					here = append(here, gone[key])
+				}
+			}
+			if len(here) == 0 {
+				continue
+			}
+			if err := step.forget(tx, here, merges); err != nil {
+				return fmt.Errorf("syncengine: take %s that are gone out of other records: %w", step.table, err)
+			}
+		}
+		return nil
+	})
+	if err != nil || len(changes) == 0 {
+		return nil, err
+	}
+	repaired.AuditEntries = ds.AuditEntries
+	settings := ds.Settings
+	settings.DefaultAccountID = repaired.Settings.DefaultAccountID
+	repaired.Settings = settings
+	touched := recordTimes(ds.AuditEntries)
+	since := make(map[RecordKey]time.Time, len(changes))
+	for _, c := range changes {
+		key := RecordKey{Table: c.Table, ID: c.ID}
+		last := touched[key]
+		namedIn(c.Before, func(id string) {
+			for _, step := range forgetting {
+				if g, ok := gone[RecordKey{Table: step.table, ID: id}]; ok && g.at.After(last) {
+					last = g.at
+				}
+			}
+		})
+		since[key] = last
+	}
+	*ds = repaired
+	return addRepairEntries(ds, sortedChanges(changes), func(k RecordKey) time.Time { return since[k] })
+}
+
+// inKernel runs a plan of the kernel on a copy of ds and returns the copy with what changed.
+func inKernel(ds store.Dataset, plan func(*kernel.Tx) error) (store.Dataset, []store.RecordChange, error) {
+	db, err := store.NewMemory()
+	if err != nil {
+		return ds, nil, fmt.Errorf("syncengine: open a store for repairs: %w", err)
+	}
+	defer db.Close()
+	past := ds.AuditEntries
+	ds.AuditEntries = nil // no plan reads them, and there can be many
+	if err := db.Load(ds); err != nil {
+		return ds, nil, fmt.Errorf("syncengine: load the household for repairs: %w", err)
+	}
+	at := time.Time{}
+	for _, e := range past {
+		if e.At.After(at) {
+			at = e.At
+		}
+	}
+	host := upkeep{db: db, at: at}
+	k, err := kernel.New(kernel.Config{Storage: host, Clock: host, Identity: host})
+	if err != nil {
+		return ds, nil, err
+	}
+	receipt, err := k.Do(context.Background(), kernel.Command{Name: repairCommand, Needs: kernel.ManageMembers, Plan: plan})
+	if err != nil {
+		return ds, nil, err
+	}
+	var changes []store.RecordChange
+	for _, c := range receipt.Changes {
+		if c.Table != auditLogTable {
+			changes = append(changes, store.RecordChange{Table: c.Table, ID: c.ID, Before: c.Before, After: c.After})
+		}
+	}
+	out, err := db.Snapshot()
+	if err != nil {
+		return ds, nil, fmt.Errorf("syncengine: read the repaired household: %w", err)
+	}
+	return out, changes, nil
+}
+
+// upkeep is the host of a kernel that sync runs for a moment.
+type upkeep struct {
+	db *store.SQLiteStore
+	at time.Time
+}
+
+func (u upkeep) Now() time.Time      { return u.at }
+func (u upkeep) Actor() kernel.Actor { return kernel.Actor{Role: domain.RoleOwner} }
+
+func (u upkeep) Version(context.Context) (kernel.Version, error) {
+	cursor, err := u.db.ChangeCursor()
+	return kernel.Version(cursor), err
+}
+
+func (u upkeep) List(ctx context.Context, at kernel.Version, table string) ([]kernel.Record, error) {
+	rows, cursor, err := u.db.ListRecords(ctx, table)
+	if err != nil {
+		return nil, err
+	}
+	if kernel.Version(cursor) != at {
+		return nil, kernel.ErrStale
+	}
+	records := make([]kernel.Record, len(rows))
+	for i, row := range rows {
+		records[i] = kernel.Record(row)
+	}
+	return records, nil
+}
+
+func (u upkeep) Get(ctx context.Context, at kernel.Version, table, id string) (json.RawMessage, error) {
+	row, cursor, err := u.db.GetRecord(ctx, table, id)
+	if err == nil && kernel.Version(cursor) != at {
+		err = kernel.ErrStale
+	}
+	return row.Data, err
+}
+
+func (u upkeep) Commit(ctx context.Context, base kernel.Version, changes []kernel.Change) (kernel.Version, error) {
+	rows := make([]store.RecordChange, len(changes))
+	for i, c := range changes {
+		rows[i] = store.RecordChange(c)
+	}
+	next, err := u.db.CommitAt(ctx, uint64(base), rows)
+	if errors.Is(err, store.ErrStaleCommit) {
+		err = kernel.ErrStale
+	}
+	return kernel.Version(next), err
+}
+
+// mergesOf returns which category went into which, from the value that merging writes and, for merges of
+// earlier versions, from history.
+func mergesOf(ds *store.Dataset) map[string]string {
+	merges := map[string]string{}
+	if raw := ds.KV[categoryMergesKey]; raw != "" && json.Unmarshal([]byte(raw), &merges) != nil {
+		merges = map[string]string{}
+	}
+	for _, e := range ds.AuditEntries {
+		if e.Whole || e.Command != "categories.merge" {
+			continue
+		}
+		var from, into string
+		for _, c := range e.Changes {
+			switch {
+			case c.Table != categoryTable:
+			case c.Removed():
+				from = c.ID
+			case c.Added():
+				into = c.ID
+			}
+		}
+		if from == "" || merges[from] != "" {
+			continue
+		}
+		if into = cmp.Or(into, inferMergeTarget(e.Changes, from)); into != "" {
+			merges[from] = into
+		}
+	}
+	return merges
+}
+
+func inferMergeTarget(changes auditlog.Changes, from string) string {
+	for _, c := range changes {
+		for _, f := range c.Fields {
+			if f.Key != "categoryId" && f.Key != "SetCategoryID" && f.Key != "parentId" {
+				continue
+			}
+			var before, after string
+			if json.Unmarshal(f.Before, &before) == nil && before == from && json.Unmarshal(f.After, &after) == nil && after != "" && after != from {
+				return after
+			}
+		}
+	}
+	return ""
+}
+
+func repairPostMerge(mergedDS *store.Dataset, localDS, serverDS store.Dataset, localPending []store.RecordChange, refTime time.Time) ([]store.RecordChange, error) {
+	goneRepairs, err := repairGone(mergedDS, goneFrom(mergedDS, removedBetween([]store.Dataset{localDS, serverDS}, mergedDS)))
+	if err != nil {
+		return nil, err
+	}
+	loanRepairs, err := repairLoanShares(mergedDS, touchedLoanMonthsFromDatasets(localDS, serverDS, *mergedDS, localPending), refTime)
+	if err != nil {
+		return nil, err
+	}
+	billRepairs, err := repairBillDebts(mergedDS)
+	if err != nil {
+		return nil, err
+	}
+	moneyBackRepairs, err := repairMoneyBack(mergedDS)
+	if err != nil {
+		return nil, err
+	}
+	return slices.Concat(goneRepairs, loanRepairs, billRepairs, moneyBackRepairs), nil
+}

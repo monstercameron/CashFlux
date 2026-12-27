@@ -1100,7 +1100,7 @@ func (e *Engine) pullAndReconcileLocked(ctx context.Context, cursor *WorkspaceCu
 		}
 	}
 	var postRepaired []store.RecordChange
-	if len(rec.ApplyRecords) > 0 && (changesTouchTransfer(rec.ApplyRecords) || changesTouchCategoriesOrRefs(rec.ApplyRecords) || changesTouchBillDebts(rec.ApplyRecords)) {
+	if len(rec.ApplyRecords) > 0 && slices.ContainsFunc(rec.ApplyRecords, mayNeedRepair) {
 		var repErr error
 		postRepaired, repErr = e.repairAfterReceiveLocked(rec.ApplyRecords, rec.Units)
 		if repErr != nil {
@@ -1158,6 +1158,11 @@ func (e *Engine) repairAfterReceiveLocked(applied []store.RecordChange, units cu
 	if err := moneyBackAsStored(raw, &ds); err != nil {
 		return nil, err
 	}
+	goneCh, err := repairGone(&ds, newlyNamed(goneFrom(&ds, applied), applied))
+	if err != nil {
+		return nil, err
+	}
+	repaired = append(repaired, goneCh...)
 	if changesTouchTransfer(applied) {
 		if touched := touchedLoanMonths(applied, ds.Accounts); len(touched) > 0 {
 			loanCh, err := repairLoanShares(&ds, touched, e.cfg.Now())
@@ -1166,13 +1171,6 @@ func (e *Engine) repairAfterReceiveLocked(applied []store.RecordChange, units cu
 			}
 			repaired = append(repaired, loanCh...)
 		}
-	}
-	if changesTouchCategoriesOrRefs(applied) {
-		catCh, err := repairGoneCategories(&ds, deletedCategoriesInChanges(applied))
-		if err != nil {
-			return nil, err
-		}
-		repaired = append(repaired, catCh...)
 	}
 	if changesTouchBillDebts(applied) {
 		billCh, err := repairBillDebts(&ds)

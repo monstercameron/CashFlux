@@ -38,12 +38,12 @@ func TestARepairGivesWayToWhatSomebodyDid(t *testing.T) {
 		}
 		return auditlog.Entry{ID: id, At: at, Action: "updated", Command: name, Changes: kernel.Describe([]kernel.Change{change})}
 	}
-	removal := auditlog.Entry{ID: "removal", At: at, Action: "deleted", Command: "categories.remove", Changes: auditlog.Changes{{Table: categoryTable, ID: "gone", Before: "was"}}}
+	removal := auditlog.Entry{ID: "removal", At: at.Add(time.Hour), Action: "deleted", Command: "categories.remove", Changes: auditlog.Changes{{Table: categoryTable, ID: "gone", Before: "was"}}}
 	added := command("added", "transactions.add", nil, &before)
 
 	repairedDS := household(before)
 	repairedDS.AuditEntries = []auditlog.Entry{removal, added}
-	changes, err := repairGoneCategories(&repairedDS, nil)
+	changes, err := repairGone(&repairedDS, goneFrom(&repairedDS, nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,6 +51,9 @@ func TestARepairGivesWayToWhatSomebodyDid(t *testing.T) {
 		t.Fatalf("repair made %d changes: %+v", len(changes), repairedDS)
 	}
 	repair := repairedDS.AuditEntries[2]
+	if !repair.At.After(removal.At) {
+		t.Errorf("Activity has the repair at %s, before the removal at %s that made it necessary", repair.At, removal.At)
+	}
 	edited := before
 	edited.Note = "from a person"
 	editedDS := household(edited)
