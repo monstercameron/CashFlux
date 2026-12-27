@@ -154,30 +154,13 @@ func (s service) adjusted(r kernel.Reader, adjustment Adjustment) (budgeting.Adj
 	if err != nil {
 		return fail(err)
 	}
-	budgets := budgeting.ViewBudgets(all, adjustment.MemberID)
-	for i := range budgets {
-		budgets[i] = budgets[i].WithBaseCurrency(in.base)
+	budgets, overlays, err := in.adjustable(budgeting.ViewBudgets(all, adjustment.MemberID), figures, adjustment.ForGood)
+	if err != nil {
+		return fail(err)
 	}
-	overlays := budgeting.AdjustOverlaysAt(budgets, figures)
 	scope := budgeting.AdjustThisPeriod
 	if adjustment.ForGood {
 		scope = budgeting.AdjustEveryPeriod
-	}
-	for i, b := range budgets {
-		start, end := in.of(b).rangeOf(b.Period)
-		if adjustment.ForGood {
-			base, err := budgeting.BaseInPeriod(b, start, end)
-			if err != nil {
-				return fail(err)
-			}
-			budgets[i].Limit = base
-		} else {
-			win, err := budgeting.ActivePeriod(b, start, end)
-			if err != nil {
-				return fail(err)
-			}
-			budgets[i].Limit = win.Base
-		}
 	}
 	preview := budgeting.AdjustAllPreviewBPS(budgets, int64(adjustment.Hundredths), scope, overlays)
 	if preview.Error != nil {
@@ -193,6 +176,33 @@ func (s service) adjusted(r kernel.Reader, adjustment Adjustment) (budgeting.Adj
 		}
 	}
 	return preview, in, problems.Err()
+}
+
+// adjustable prepares budgets for a change by the same percentage: each with the amount it has in its period
+// on the day, and beside them what stands on top of it.
+func (c calendar) adjustable(all []domain.Budget, figures budgeting.ViewInput, forGood bool) ([]domain.Budget, budgeting.AdjustOverlays, error) {
+	budgets := make([]domain.Budget, len(all))
+	for i, b := range all {
+		budgets[i] = b.WithBaseCurrency(c.base)
+	}
+	overlays := budgeting.AdjustOverlaysAt(budgets, figures)
+	for i, b := range budgets {
+		start, end := c.of(b).rangeOf(b.Period)
+		if forGood {
+			base, err := budgeting.BaseInPeriod(b, start, end)
+			if err != nil {
+				return nil, nil, err
+			}
+			budgets[i].Limit = base
+			continue
+		}
+		win, err := budgeting.ActivePeriod(b, start, end)
+		if err != nil {
+			return nil, nil, err
+		}
+		budgets[i].Limit = win.Base
+	}
+	return budgets, overlays, nil
 }
 
 func (s service) Raise(ctx context.Context, raise Raise) (kernel.Receipt, error) {

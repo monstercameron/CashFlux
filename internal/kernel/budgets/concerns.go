@@ -6,8 +6,6 @@ import (
 	"errors"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/budgeting"
-	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -32,8 +30,8 @@ const (
 	// TooFastNow: Budget will be over by about Amount on Day. It is an estimate.
 	TooFastNow ConcernKind = "pace"
 	// IncomeLate: Amount of the income the plan counts on has not come in although half of the days
-	// are over. Hundredths is the change for AdjustAll that fits the plan to what came in, rounded
-	// down; zero when no change can.
+	// are over. Hundredths is the change for AdjustAll, for this period only, that fits what the budgets
+	// allow to what came in and so ends the concern; zero when no change can.
 	IncomeLate ConcernKind = "income"
 	// LeftoverWaits: the month of Day left Amount, and nobody has said where it goes.
 	LeftoverWaits ConcernKind = "leftover"
@@ -88,7 +86,7 @@ func (p picture) planConcerns(r kernel.Reader, about map[ConcernKind][]Concern, 
 	if page.Unassigned != nil && page.Unassigned.IsNegative() && page.Phase != Past {
 		about[PlanTooBig] = []Concern{{Amount: page.Unassigned.Abs()}}
 	}
-	if err := incomeConcern(about, page); err != nil {
+	if err := p.incomeConcern(r, about, page); err != nil {
 		return err
 	}
 	return fundsConcern(about, page)
@@ -144,44 +142,6 @@ func (p picture) budgetConcerns(r kernel.Reader, about map[ConcernKind][]Concern
 		}
 		about[SeveralOver] = []Concern{{Count: len(over), Amount: sum.Amount, Missing: sum.Missing}}
 	}
-	return nil
-}
-
-// incomeConcern compares what came in with what the plan counts on, once half of the days are over
-// and the plan gives out more than there is.
-func incomeConcern(about map[ConcernKind][]Concern, page *Page) error {
-	gone := dateutil.DaysBetween(page.From, page.Today) + 1
-	if page.Phase != Current || gone*2 < dateutil.DaysBetween(page.From, page.To)+1 || !page.Income.Complete() || !page.Received.Complete() ||
-		!page.CarriedIn.Complete() || !page.Planned.Complete() || !page.Saved.Complete() {
-		return nil
-	}
-	late, err := page.Income.Amount.Sub(page.Received.Amount)
-	if err != nil || !late.IsPositive() {
-		return err
-	}
-	has, err := page.Received.Amount.Add(page.CarriedIn.Amount)
-	if err != nil {
-		return err
-	}
-	forBudgets, err := has.Sub(page.Saved.Amount)
-	if err != nil || forBudgets.Amount >= page.Planned.Amount.Amount {
-		return err
-	}
-	c := Concern{Amount: late}
-	if forBudgets.IsPositive() {
-		change, err := forBudgets.Sub(page.Planned.Amount)
-		if err != nil {
-			return err
-		}
-		hundredths, err := money.MulDiv(change.Amount, 10000, page.Planned.Amount.Amount, money.RoundFloor)
-		if err != nil {
-			return err
-		}
-		if hundredths >= budgeting.AdjustMinPct*100 {
-			c.Hundredths = int(hundredths)
-		}
-	}
-	about[IncomeLate] = []Concern{c}
 	return nil
 }
 

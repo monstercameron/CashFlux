@@ -269,8 +269,8 @@ func TestConcerns(t *testing.T) {
 	t.Run("income", func(t *testing.T) {
 		f, api := small(t, limit("all", 400000), saving("s", 1000))
 		savePrefs(t, f, `{"budgetIncomeMode":"fixed","monthlyIncomeMinor":500000}`)
-		// 2,990.00 are left for 4,000.00: less by 25.25%.
-		expect(t, page(t, api, budgets.View{}), "income  200000 0 0 -2525 "+none+" []")
+		// 3,000.00 came in for 4,010.00, with what is saved up. AdjustAll lowers both: less by 25.19%.
+		expect(t, page(t, api, budgets.View{}), "income  200000 0 0 -2519 "+none+" []")
 		f.Clock.Set(date(3, 14))
 		expect(t, page(t, api, budgets.View{}))
 		f.Clock.Set(date(3, 18))
