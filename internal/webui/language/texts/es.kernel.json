@@ -31,6 +31,7 @@
 		"accounts.problem.futureBalance": "Elige hoy o un día anterior.",
 		"accounts.problem.groupName": "Pon un nombre al grupo.",
 		"accounts.problem.handleTaken": "La cuenta %s ya usa este nombre para fórmulas. Elige otro.",
+		"accounts.problem.hasSales": "En esta cuenta se vendieron inversiones, y tus impuestos necesitan esas ventas. Archívala para conservarlas, o deshaz antes las ventas.",
 		"accounts.problem.hasTransactions": "Esta cuenta todavía tiene movimientos. Archívala para conservar el historial, o mueve o elimina antes esos movimientos.",
 		"accounts.problem.institutionColor": "Elige el color otra vez. Tiene que ser un valor hexadecimal como #7c83ff.",
 		"accounts.problem.institutionName": "Pon un nombre a la entidad.",

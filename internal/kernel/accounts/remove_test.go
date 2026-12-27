@@ -30,6 +30,28 @@ func TestRemoveRefusesAnAccountInUse(t *testing.T) {
 	}
 }
 
+// A sale stays in the account where it took place, so deleting that account would change the taxes of
+// a past year. Once the sale is gone the account can go.
+func TestRemoveKeepsAnAccountInWhichSomethingWasSold(t *testing.T) {
+	f, api := household(t)
+	kerneltest.Seed(t, f, kernel.Accounts, asset("broker", "Broker", domain.TypeInvestment), asset("other", "Other", domain.TypeInvestment))
+	kerneltest.Seed(t, f, kernel.RealizedSales, domain.RealizedSale{ID: "sale", AccountID: "broker"})
+	before := f.Store.Dump()
+	_, err := api.Remove(t.Context(), "broker")
+	wantProblems(t, err, accounts.ProblemHasSales)
+	if !reflect.DeepEqual(before, f.Store.Dump()) {
+		t.Error("a refused removal changed the dataset")
+	}
+	if details(t, api, "broker", 1).CanRemove || !details(t, api, "other", 1).CanRemove {
+		t.Error("only the account without a sale can be removed")
+	}
+	if _, err := api.SetArchived(t.Context(), "broker", true); err != nil {
+		t.Fatal(err)
+	}
+	_, err = api.Remove(t.Context(), "broker")
+	wantProblems(t, err, accounts.ProblemHasSales)
+}
+
 // seedReferences adds one record of every kind that can point at an account, once for the unused
 // account and once for another one.
 func seedReferences(t *testing.T, f *kerneltest.Fixture) {
@@ -51,7 +73,6 @@ func seedReferences(t *testing.T, f *kerneltest.Fixture) {
 		kerneltest.Seed(t, f, kernel.SweepRules,
 			domain.SweepRule{ID: id, SourceAccountID: id}, domain.SweepRule{ID: id + "-to", DestAccountID: id})
 		kerneltest.Seed(t, f, kernel.Holdings, domain.Holding{ID: id, AccountID: id})
-		kerneltest.Seed(t, f, kernel.RealizedSales, domain.RealizedSale{ID: id, AccountID: id})
 		kerneltest.Seed(t, f, kernel.Recurring, domain.Recurring{ID: id, AccountID: id}, domain.Recurring{ID: "pays-" + id, AccountID: "checking", PaysAccountID: id})
 		kerneltest.Seed(t, f, kernel.BalanceSnapshots, domain.BalanceSnapshot{ID: id, AccountID: id})
 		kerneltest.Seed(t, f, kernel.Earmarks, domain.Earmark{ID: id, DestinationID: id})
@@ -92,8 +113,8 @@ func TestRemoveLeavesNothingPointingAtTheAccount(t *testing.T) {
 	for name, there := range map[string]bool{
 		"debt payment": exists(t, f, kernel.DebtPayments, "savings"), "payee rule": exists(t, f, kernel.DebtPayeeRules, "savings-from"),
 		"sweep": exists(t, f, kernel.SweepRules, "savings-to"), "holding": exists(t, f, kernel.Holdings, "savings"),
-		"sale": exists(t, f, kernel.RealizedSales, "savings"), "recurring": exists(t, f, kernel.Recurring, "savings"),
-		"history": exists(t, f, kernel.BalanceSnapshots, "savings"), "earmark": exists(t, f, kernel.Earmarks, "savings"),
+		"recurring": exists(t, f, kernel.Recurring, "savings"),
+		"history":   exists(t, f, kernel.BalanceSnapshots, "savings"), "earmark": exists(t, f, kernel.Earmarks, "savings"),
 		"document": exists(t, f, kernel.Documents, "spare"), "task": exists(t, f, kernel.Tasks, "spare"),
 		"other reminder": exists(t, f, kernel.Tasks, "savings-renew"), "shared file": exists(t, f, kernel.Artifacts, "shared-file"),
 	} {

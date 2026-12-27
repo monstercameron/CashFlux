@@ -121,7 +121,11 @@ func (s service) Details(ctx context.Context, accountID string, days int) (Detai
 		free := out.Form.CanEdit && !account.Archived
 		out.CanMatch = free && account.Type.IsReconcilable() && !account.Type.IsValuation()
 		out.CanTransfer = free && transfer.CanReceive(account) && b.canTransfer()
-		out.CanRemove = out.Form.CanEdit && !used(b.transactions, accountID)
+		sold, err := soldFrom(r, accountID)
+		if err != nil {
+			return Details{}, err
+		}
+		out.CanRemove = out.Form.CanEdit && !used(b.transactions, accountID) && !sold
 		for _, m := range b.members {
 			if m.ID == s.k.Actor().MemberID {
 				out.Mine = m.Prefs.DefaultAccountID == accountID

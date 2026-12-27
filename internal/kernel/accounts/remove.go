@@ -37,6 +37,15 @@ func (s service) Remove(ctx context.Context, accountID string) (kernel.Receipt, 
 			problems.Add("", ProblemHasTransactions, account.Name)
 			return problems.Err()
 		}
+		sold, err := soldFrom(tx, accountID)
+		if err != nil {
+			return err
+		}
+		if sold {
+			var problems kernel.Problems
+			problems.Add("", ProblemHasSales, account.Name)
+			return problems.Err()
+		}
 		if err := Forget(tx, accountID); err != nil {
 			return err
 		}
@@ -45,6 +54,17 @@ func (s service) Remove(ctx context.Context, accountID string) (kernel.Receipt, 
 		}
 		return removeFiles(tx, account.DocRefs)
 	})
+}
+
+// soldFrom reports whether investments were sold in the account. They stay in it when the rest of the
+// holding moves on, and the taxes of their year need them, so the account cannot go.
+func soldFrom(r kernel.Reader, accountID string) (bool, error) {
+	found := false
+	err := kernel.Each(r, kernel.RealizedSales, func(s domain.RealizedSale) error {
+		found = found || s.AccountID == accountID
+		return nil
+	})
+	return found, err
 }
 
 // Forget takes an account that is gone out of everything that names it. Remove uses it, and sync when the

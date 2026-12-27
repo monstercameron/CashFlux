@@ -49,7 +49,8 @@ type API interface {
 	// SetArchived puts an account away or brings it back. Its history and any default that names
 	// it stay, so restoring it restores those choices.
 	SetArchived(ctx context.Context, accountID string, archived bool) (kernel.Receipt, error)
-	// Remove deletes an account that no transaction uses, with everything that refers to it.
+	// Remove deletes an account that no transaction uses and in which nothing was sold, with everything
+	// that refers to it.
 	Remove(ctx context.Context, accountID string) (kernel.Receipt, error)
 	// ConfirmBalances records that the balances of the accounts are right as of now.
 	ConfirmBalances(ctx context.Context, accountIDs ...string) (kernel.Receipt, error)
@@ -223,6 +224,7 @@ type InstitutionRow struct {
 // The problems commands report.
 const (
 	ProblemHasTransactions  = "accounts.problem.hasTransactions"
+	ProblemHasSales         = "accounts.problem.hasSales" // investments that were sold in it
 	ProblemDefaultArchived  = "accounts.problem.defaultArchived"
 	ProblemGroupName        = "accounts.problem.groupName"
 	ProblemInstitutionName  = "accounts.problem.institutionName"
