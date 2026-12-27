@@ -1,3 +1,9 @@
+## 2026-12-27 — To-do: suggestions wait until somebody can see them
+
+The suggestions go through every payment, and on a phone they stand folded below the list. They are now asked for when the list is nearly scrolled to its end, and not at all on the board, in the calendar or for somebody who only looks. Beside the list, on a wide screen, they come right after the first paint as before. What was found is kept for the day until a record it depends on changes. Dismissing one, or changing a to-do, does not look through the payments again.
+
+The review found nothing to change. It looked at whether an answer kept for a whole day can become wrong within it: it cannot, because a balance goes stale at midnight, and the "too early to say" part of a period does not decide whether a budget is overspent.
+
 ## 2026-12-27 — Transactions: what the review of a faster page found
 
 The page and the drawer read what they need when they need it, and about 19 times less memory is used to read one payment again. Reviewing it before it was combined found four things, all fixed with a test:
