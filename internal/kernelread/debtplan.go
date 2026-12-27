@@ -135,14 +135,15 @@ func (d *Debts) ahead(account domain.Account, terms repay.Terms) (int64, error) 
 	if err != nil {
 		return 0, err
 	}
-	least := terms.Payment + Includes(account)
+	includes := Includes(account)
+	toward := found.Amount - includes
 	switch {
 	case done:
-		return max(found.Amount, terms.Payment), nil
-	case found.Amount >= least:
+		return max(toward, terms.Payment), nil
+	case toward >= terms.Payment:
 		return 0, nil
 	}
-	return max(0, terms.Payment-(least-found.Amount)), nil
+	return max(0, toward), nil
 }
 
 // DebtPlan is the money beyond the minimums and which debt it goes to.

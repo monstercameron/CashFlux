@@ -97,6 +97,46 @@ def combines : List String :=
         toString (if nextEnds then nextP.paid else 0) ]
     "\t".intercalate cols
 
+/-- Paid-ahead vectors for `Debts.ahead` in `internal/kernelread/debtplan.go`, covering taxes and
+insurance (`includes`), part payments, exact full payments, overpayments, manually marked due dates,
+and autopost items.
+Fields (5): payment, includes, found, done (0/1), ahead. -/
+def paidAheads : List String :=
+  let fixed : List (Nat × Nat × Nat × Bool) := [
+    (110000, 40000, 0, false),
+    (110000, 40000, 39999, false),
+    (110000, 40000, 40000, false),
+    (110000, 40000, 40001, false),
+    (110000, 40000, 149999, false),
+    (110000, 40000, 150000, true),
+    (110000, 40000, 150001, true),
+    (110000, 40000, 160000, true),
+    (110000, 40000, 0, true),
+    (110000, 40000, 50000, true),
+    (110000, 40000, 150000, false),
+    (10000, 5000, 14999, false),
+    (10000, 5000, 15000, true),
+    (5000, 0, 4999, false),
+    (5000, 0, 5000, true),
+    (5000, 0, 6500, true)
+  ]
+  let rand : List (Nat × Nat × Nat × Bool) := (randoms 97 200).map fun seed =>
+    let part (k : Nat) := next (seed + 7 * k) / 2 ^ 20
+    let payment := (part 1 % 200000) + 100
+    let includes := if part 2 % 5 = 0 then 0 else (part 3 % 80000) + 1
+    let least := payment + includes
+    match part 4 % 6 with
+    | 0 => (payment, includes, part 5 % least, false)
+    | 1 => (payment, includes, if includes = 0 then 0 else part 5 % (includes + 1), false)
+    | 2 => (payment, includes, least, true)
+    | 3 => (payment, includes, least + (part 5 % 50000) + 1, true)
+    | 4 => (payment, includes, part 5 % least, true)
+    | _ => (payment, includes, least + (part 5 % 10000), false)
+  (fixed ++ rand).map fun (payment, includes, found, done) =>
+    let out := paidAhead payment includes found done
+    s!"{payment}\t{includes}\t{found}\t{if done then 1 else 0}\t{out}"
+
 def main (args : List String) : IO Unit := do
   write args "debt-ahead.tsv" plans
   write args "debt-combine.tsv" combines
+  write args "debt-paid-ahead.tsv" paidAheads

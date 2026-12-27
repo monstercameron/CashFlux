@@ -216,4 +216,82 @@ theorem combined_runAhead_difference
   dsimp only
   omega
 
+/-! ### Taxes and insurance in what was paid ahead (`Debts.ahead` in `internal/kernelread/debtplan.go`) -/
+
+/-- What was paid ahead toward a debt's first payment in the plan: `payment` is the principal-and-interest
+part of the minimum, `includes` is taxes and insurance, `found` is what came in for that due date, and
+`done` says whether nothing is left to pay on it. Matches `Debts.ahead` in
+`internal/kernelread/debtplan.go`. -/
+def paidAhead (payment includes found : Nat) (done : Bool) : Nat :=
+  if done then
+    max (found - includes) payment
+  else if found ≥ payment + includes then
+    0
+  else
+    found - includes
+
+/-- **Taxes and insurance never count as paid ahead.** Adding `includes` to both the scheduled
+payment and what came in leaves the paid-ahead amount unchanged, whether the payment day is done
+or still open. -/
+theorem paidAhead_excludes_escrow (payment includes toward : Nat) (done : Bool) :
+    paidAhead payment includes (toward + includes) done = paidAhead payment 0 toward done := by
+  unfold paidAhead
+  cases done with
+  | true => simp
+  | false =>
+    simp only [Bool.false_eq_true, ↓reduceIte, Nat.add_sub_cancel, Nat.sub_zero, Nat.add_zero]
+    by_cases h : toward ≥ payment
+    · have h1 : toward + includes ≥ payment + includes := by omega
+      simp [h, h1]
+    · have h1 : ¬(toward + includes ≥ payment + includes) := by omega
+      simp [h, h1]
+
+/-- **Paying no more than taxes and insurance counts nothing as paid ahead** while the payment
+day is still open. -/
+theorem paidAhead_escrow_only_is_zero (payment includes found : Nat) (h : found ≤ includes) :
+    paidAhead payment includes found false = 0 := by
+  unfold paidAhead
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  split <;> omega
+
+/-- **Recording the full scheduled payment (including taxes and insurance) counts only the
+principal-and-interest minimum as paid ahead.** -/
+theorem paidAhead_full_payment_is_minimum (payment includes : Nat) :
+    paidAhead payment includes (payment + includes) true = payment := by
+  unfold paidAhead
+  simp
+
+/-- **Up to the full scheduled payment, what was paid ahead never exceeds the minimum**, so
+crossing from one cent short to the full payment never dips into money meant for other debts. -/
+theorem paidAhead_le_payment_until_full (payment includes found : Nat)
+    (h : found ≤ payment + includes) :
+    paidAhead payment includes found (decide (found ≥ payment + includes)) ≤ payment := by
+  unfold paidAhead
+  by_cases hge : found ≥ payment + includes
+  · simp [hge]; omega
+  · simp [hge]; omega
+
+private theorem sum_ahead_plus_remaining (ahead : Nat → Nat) (debts : List Debt)
+    (h : ∀ d ∈ debts, ahead d.id ≤ d.minimum) :
+    (debts.map fun d => ahead d.id).sum + (debts.map fun d => d.minimum - ahead d.id).sum =
+      (debts.map Debt.minimum).sum := by
+  induction debts with
+  | nil => simp
+  | cons d ds ih =>
+    have hd : ahead d.id ≤ d.minimum := h d (List.mem_cons_self ..)
+    have hds := ih (fun x hx => h x (List.mem_cons_of_mem d hx))
+    simp only [List.map_cons, List.sum_cons]
+    omega
+
+/-- **When no debt is paid past its minimum, `firstMoney` keeps the entire `extra` budget for
+other debts.** Paying one more cent toward a debt's minimum (up to the full payment) lowers the
+first-month budget and that debt's remaining minimum by the exact same amount. -/
+theorem firstMoney_keeps_extra (extra : Nat) (ahead : Nat → Nat) (debts : List Debt)
+    (h : ∀ d ∈ debts, ahead d.id ≤ d.minimum) :
+    firstMoney (extra + (debts.map Debt.minimum).sum) ahead debts =
+      extra + (debts.map fun d => d.minimum - ahead d.id).sum := by
+  unfold firstMoney
+  have hsum := sum_ahead_plus_remaining ahead debts h
+  omega
+
 end CashFlux.Debt
