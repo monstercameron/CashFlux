@@ -80,8 +80,9 @@ func TestClearedByAgeMatchesTrimHistoryBoundary(t *testing.T) {
 }
 
 // N11: Comparing 5,000 old 20-record audit entries against 500 fresh 20-record server entries
-// (both shared and unshared/stale cases) must stay linear via key-indexed lookup and finish well
-// under 500 ms native.
+// (both shared and unshared/stale cases) must stay linear via key-indexed lookup: four times the
+// history takes about four times as long, and sixteen times when every entry meets every other one.
+// It compares two runs on the same computer, because a fixed limit fails on a slow one.
 func TestHistoryComparisonStaysLinearWithLargeHistory(t *testing.T) {
 	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
 	ds := store.EmptyDataset()
@@ -112,22 +113,22 @@ func TestHistoryComparisonStaysLinearWithLargeHistory(t *testing.T) {
 		if unsharedOld {
 			label = "unshared-old"
 		}
-		t.Run(label, func(t *testing.T) {
+		measure := func(old int) time.Duration {
 			local := ds
-			local.AuditEntries = make([]auditlog.Entry, 0, 5001)
-			for i := range 5000 {
+			local.AuditEntries = make([]auditlog.Entry, 0, old+1)
+			for i := range old {
 				local.AuditEntries = append(local.AuditEntries, makeEntry("old", i, 20))
 			}
 			server := ds
-			server.AuditEntries = make([]auditlog.Entry, 0, 5500)
+			server.AuditEntries = make([]auditlog.Entry, 0, old+old/10)
 			if !unsharedOld {
 				server.AuditEntries = append(server.AuditEntries, local.AuditEntries...)
 			} else {
-				for i := range 5000 {
+				for i := range old {
 					server.AuditEntries = append(server.AuditEntries, makeEntry("srvold", i, 20))
 				}
 			}
-			for i := range 500 {
+			for i := range old / 10 {
 				server.AuditEntries = append(server.AuditEntries, makeEntry("srv", i, 20))
 			}
 			tx := ds.Transactions[0]
@@ -150,9 +151,13 @@ func TestHistoryComparisonStaysLinearWithLargeHistory(t *testing.T) {
 					best = d
 				}
 			}
-			t.Logf("%s: 5000 old x 20 + 500 fresh x 20 took %d ms", label, best.Milliseconds())
-			if best > 500*time.Millisecond {
-				t.Fatalf("%s took %v, want well under 500ms", label, best)
+			return best
+		}
+		t.Run(label, func(t *testing.T) {
+			small, large := measure(1250), measure(5000)
+			t.Logf("1,250 old entries took %v and 5,000 took %v", small, large)
+			if large > 10*small {
+				t.Fatalf("four times the history took %.1f times as long: %v and %v", float64(large)/float64(small), small, large)
 			}
 		})
 	}
