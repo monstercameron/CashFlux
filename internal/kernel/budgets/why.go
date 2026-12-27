@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/caticon"
+	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/payeealias"
 	"github.com/monstercameron/CashFlux/internal/txnclassify"
@@ -326,7 +327,7 @@ func (s service) Year(ctx context.Context, year int, memberID string) (Year, err
 		if err != nil {
 			return Year{}, err
 		}
-		goals, err := kernel.List(r, kernel.Goals)
+		book, err := saving.Read(r, in.now)
 		if err != nil {
 			return Year{}, err
 		}
@@ -334,11 +335,11 @@ func (s service) Year(ctx context.Context, year int, memberID string) (Year, err
 		for _, b := range budgeting.ViewBudgets(all, memberID) {
 			budgets = append(budgets, b.WithBaseCurrency(in.base))
 		}
-		return in.year(year, budgets, figures, goals)
+		return in.year(year, budgets, figures, book.Goals)
 	})
 }
 
-func (c calendar) year(year int, budgets []domain.Budget, figures budgeting.ViewInput, goals []domain.Goal) (Year, error) {
+func (c calendar) year(year int, budgets []domain.Budget, figures budgeting.ViewInput, goals []goalplan.Goal) (Year, error) {
 	built := budgetview.BuildAnnual(budgets, *figures.Ledger, figures.Categories, year, c.rates, c.weekStart, c.now)
 	if built.Err != nil {
 		return Year{}, built.Err
@@ -346,8 +347,7 @@ func (c calendar) year(year int, budgets []domain.Budget, figures budgeting.View
 	grid := built.Grid
 	// An archived debt is asked for nothing. What went to it before stays in the months that are over.
 	bills, _ := split(figures.Recurring, func(bill domain.Recurring) bool { return !txnclassify.PaysArchived(bill, figures.Accounts) })
-	asking, _ := split(goals, func(goal domain.Goal) bool { return !goalplan.DebtArchived(goal, figures.Accounts) })
-	ahead := budgetview.ProjectAnnual(grid, built.Covers, bills, asking, c.now, c.rates)
+	ahead := budgetview.ProjectAnnual(grid, built.Covers, bills, goals, c.now, c.rates)
 	unknown, err := c.addAlsoGone(&grid, budgets, built.Covers, figures)
 	if err != nil {
 		return Year{}, err
@@ -357,7 +357,7 @@ func (c calendar) year(year int, budgets []domain.Budget, figures budgeting.View
 	}
 	out := Year{Year: year, Base: c.base, Ahead: ahead.FromMonth, Planned: grid.GrandPlan, Spent: grid.GrandActual}
 	if ahead.FromMonth < 12 {
-		out.Missing = c.unratedAhead(bills, asking)
+		out.Missing = c.unratedAhead(bills, goals)
 	}
 	if ahead.Err != nil && !errors.Is(ahead.Err, currency.ErrUnknownRate) && !errors.Is(ahead.Err, currency.ErrInvalidRate) {
 		return Year{}, ahead.Err
@@ -393,7 +393,7 @@ func (c calendar) year(year int, budgets []domain.Budget, figures budgeting.View
 }
 
 // yearWithout is year with budgets that have no figures, by the currencies that they miss.
-func (c calendar) yearWithout(unknown map[string][]string, year int, budgets []domain.Budget, figures budgeting.ViewInput, goals []domain.Goal) (Year, error) {
+func (c calendar) yearWithout(unknown map[string][]string, year int, budgets []domain.Budget, figures budgeting.ViewInput, goals []goalplan.Goal) (Year, error) {
 	_, known := split(budgets, func(b domain.Budget) bool { return unknown[b.ID] != nil })
 	out, err := c.year(year, known, figures, goals)
 	if err != nil {
@@ -491,7 +491,7 @@ func (c calendar) byMonth(all []domain.Transaction, year int) (out [12][]domain.
 }
 
 // unratedAhead lists the currencies without a rate among bills and goals still to be paid.
-func (c calendar) unratedAhead(bills []domain.Recurring, goals []domain.Goal) []string {
+func (c calendar) unratedAhead(bills []domain.Recurring, goals []goalplan.Goal) []string {
 	var codes []string
 	for _, bill := range bills {
 		if bill.Active() && bill.Amount.IsNegative() && !bill.NextDue.IsZero() {
@@ -499,8 +499,8 @@ func (c calendar) unratedAhead(bills []domain.Recurring, goals []domain.Goal) []
 		}
 	}
 	for _, goal := range goals {
-		if !goal.Archived && goal.IsFinancial() {
-			codes = append(codes, goal.TargetAmount.Currency)
+		if !goal.Archived {
+			codes = append(codes, goal.Missing...)
 		}
 	}
 	return c.missing(codes)

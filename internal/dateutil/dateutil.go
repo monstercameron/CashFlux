@@ -82,6 +82,11 @@ func MonthStart(t time.Time) time.Time {
 	return time.Date(y, m, 1, 0, 0, 0, 0, time.UTC)
 }
 
+// MonthsBetween is how many months the month of to is after the one of from, and below zero when it is before.
+func MonthsBetween(from, to time.Time) int {
+	return (to.Year()-from.Year())*12 + int(to.Month()) - int(from.Month())
+}
+
 // AddMonths returns t shifted by n calendar months (n may be negative).
 func AddMonths(t time.Time, n int) time.Time { return t.AddDate(0, n, 0) }
 

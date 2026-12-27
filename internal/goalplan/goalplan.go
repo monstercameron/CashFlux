@@ -289,8 +289,12 @@ func (g Goal) Saver(monthly int64) (Saver, error) {
 // its Part. One that pays off a debt is among them without a part too, for others can pay it. Of goals for
 // the same debt a later one has what the ones before it get, converted with rates when currencies differ (#855).
 func Savers(goals []Goal, rates currency.Rates) (going []Goal, savers []Saver, err error) {
+	return saversOf(goals, rates, Goal.Active)
+}
+
+func saversOf(goals []Goal, rates currency.Rates, counts func(Goal) bool) (going []Goal, savers []Saver, err error) {
 	for _, g := range goals {
-		if !g.Active() || !g.Known() || g.Part == nil && g.DebtID == "" {
+		if !counts(g) || !g.Known() || g.Part == nil && g.DebtID == "" {
 			continue
 		}
 		saver, err := g.Saver(g.Takes())

@@ -8,6 +8,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"strconv"
 	"time"
@@ -70,7 +71,7 @@ type AnnualProjection struct {
 }
 
 // ProjectAnnual maps recurring bills and goals onto rows and unique column totals.
-func ProjectAnnual(grid budgeting.AnnualGrid, covers map[string]map[string]bool, recurrings []domain.Recurring, goals []domain.Goal, now time.Time, rates currency.Rates) AnnualProjection {
+func ProjectAnnual(grid budgeting.AnnualGrid, covers map[string]map[string]bool, recurrings []domain.Recurring, goals []goalplan.Goal, now time.Time, rates currency.Rates) AnnualProjection {
 	out := AnnualProjection{FromMonth: FutureMonth(grid, now)}
 	var all, spending []string
 	for _, r := range grid.Rows {
@@ -79,12 +80,11 @@ func ProjectAnnual(grid budgeting.AnnualGrid, covers map[string]map[string]bool,
 			spending = append(spending, r.BudgetID)
 		}
 	}
-	projection := budgetplan.ProjectWithGoalRates(recurrings, goals, grid.Year, out.FromMonth, grid.Currency, rates)
-	out.PerBudget, out.Err = projection.PerBudget(all, covers)
-	if out.Err != nil {
-		return out
+	projection := budgetplan.Project(recurrings, goals, grid.Year, out.FromMonth, grid.Currency, rates, now)
+	// What is not known is in neither, so the sum is that of the rows also then.
+	if out.PerBudget, out.Err = projection.PerBudget(all, covers); out.PerBudget != nil {
+		out.Totals, out.Err = projection.TotalUnique(spending, covers)
 	}
-	out.Totals, out.Err = projection.TotalUnique(spending, covers)
 	return out
 }
 

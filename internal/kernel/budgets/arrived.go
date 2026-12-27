@@ -119,11 +119,13 @@ func (p picture) putAside(v budgeting.ViewBudget, plans []SavingsAccount, other 
 	return total, nil
 }
 
-// stillComes returns how much of the saving that is planned for each goal is still to come this month, in the
-// main currency: what is planned less what has arrived, and never less than nothing. arrived is what came in,
-// by account.
-func (p picture) stillComes(plans []SavingsAccount) (comes map[string]int64, arrived *arrivals, err error) {
-	comes, arrived = map[string]int64{}, p.newArrivals()
+// plannedSaving is the saving that is planned for each goal in a month, in the main currency, and comes how much of it
+// is still to come this month: less what has arrived.
+type plannedSaving struct{ all, comes map[string]int64 }
+
+// stillComes returns the saving that is planned for each goal. arrived is what came in this month, by account.
+func (p picture) stillComes(plans []SavingsAccount) (saves plannedSaving, arrived *arrivals, err error) {
+	saves, arrived = plannedSaving{all: map[string]int64{}, comes: map[string]int64{}}, p.newArrivals()
 	add := func(goalID string, planned money.Money, came int64) error {
 		if goalID == "" || !planned.IsPositive() {
 			return nil
@@ -133,10 +135,10 @@ func (p picture) stillComes(plans []SavingsAccount) (comes map[string]int64, arr
 			return nil
 		}
 		if err == nil {
-			comes[goalID], err = money.Add(comes[goalID], there.Amount)
+			saves.all[goalID], err = money.Add(saves.all[goalID], there.Amount)
 		}
 		if err == nil {
-			comes[goalID], err = money.Sub(comes[goalID], came)
+			saves.comes[goalID], err = money.Add(saves.comes[goalID], there.Amount-came) // came is part of what fits
 		}
 		return err
 	}
@@ -146,16 +148,16 @@ func (p picture) stillComes(plans []SavingsAccount) (comes map[string]int64, arr
 		}
 		in, err := p.into(plan.ID, arrived)
 		if err != nil {
-			return nil, nil, err
+			return plannedSaving{}, nil, err
 		}
 		came := money.Zero(p.base)
 		if in.IsPositive() {
 			if came, err = p.rates.Convert(in, p.base); err != nil && !isRateErr(err) {
-				return nil, nil, err
+				return plannedSaving{}, nil, err
 			}
 		}
 		if err := add(plan.GoalID, plan.Monthly, came.Amount); err != nil {
-			return nil, nil, err
+			return plannedSaving{}, nil, err
 		}
 	}
 	first, _, next := p.month()
@@ -165,17 +167,17 @@ func (p picture) stillComes(plans []SavingsAccount) (comes map[string]int64, arr
 		}
 		planned, _, issues := budgetview.SavingWindowPlan([]budgeting.Status{{Budget: v.Budget}}, first, next, p.rates)
 		if err := nonRateIssueErr(issues); err != nil {
-			return nil, nil, err
+			return plannedSaving{}, nil, err
 		}
 		came, err := p.putAside(v, plans, arrived)
 		if err == nil {
 			err = add(v.Budget.LinkedGoalID, money.New(planned, p.base), came)
 		}
 		if err != nil {
-			return nil, nil, err
+			return plannedSaving{}, nil, err
 		}
 	}
-	return comes, arrived, nil
+	return saves, arrived, nil
 }
 
 // waiting lists what of the money that arrived is set aside for no goal: in each account what came in less

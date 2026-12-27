@@ -405,7 +405,8 @@ theorem scaleMonthlyIncome_split_month (monthly : Int) (d1 d2 M : Nat) (hM : 0 <
   show monthly - 1 ≤ r1 + r2 ∧ r1 + r2 ≤ monthly + 1
   omega
 
-/-- Goal monthly schedule over `n` remaining months (`goalMonths` in `internal/budgetplan/projection.go`):
+/-- Goal monthly schedule over `n` remaining months (`goalplan.Ahead` for a goal
+without growth and without bills):
 each month receives `min part lacks`, reducing `lacks` until the goal is reached. -/
 def goalMonthsSchedule (part : Nat) : Nat → Nat → List Nat
   | 0, _ => []

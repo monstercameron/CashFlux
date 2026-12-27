@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -33,14 +32,14 @@ func TestAGoalNeverGetsMoreThanItLacks(t *testing.T) {
 		"some of June is there": {goal(func(g *domain.Goal) {
 			g.CurrentAmount, g.MonthlyContribution = usd(100_00), usd(500_00)
 			g.Contributions = []domain.GoalContribution{{ID: "c", Amount: usd(100_00), At: time.Date(2026, time.June, 3, 0, 0, 0, 0, time.UTC)}}
-		}), MonthAmounts{5: 500_00, 500_00, 200_00}},
+		}), MonthAmounts{5: 400_00, 500_00, 200_00}}, // June asks for the rest of its $500
 		"paused until August 15th": {goal(func(g *domain.Goal) { g.PausedUntil = time.Date(2026, time.August, 15, 0, 0, 0, 0, time.UTC) }),
 			MonthAmounts{7: 240_00, 240_00, 240_00, 240_00, 240_00}},
-		"paused into the next year": {goal(func(g *domain.Goal) { g.PausedUntil = time.Date(2027, time.January, 1, 0, 0, 0, 0, time.UTC) }), MonthAmounts{}},
-		"its day has passed":        {goal(func(g *domain.Goal) { g.TargetDate = time.Date(2026, time.May, 1, 0, 0, 0, 0, time.UTC) }), MonthAmounts{5: 1200_00}},
-		"no end in sight":           {goal(func(g *domain.Goal) { g.TargetAmount, g.MonthlyContribution = usd(0), usd(10_00) }), MonthAmounts{5: 10_00, 10_00, 10_00, 10_00, 10_00, 10_00, 10_00}},
+		"paused into the next year":     {goal(func(g *domain.Goal) { g.PausedUntil = time.Date(2027, time.January, 1, 0, 0, 0, 0, time.UTC) }), MonthAmounts{}},
+		"without a target, as on Goals": {goal(func(g *domain.Goal) { g.TargetAmount, g.MonthlyContribution = usd(0), usd(10_00) }), MonthAmounts{}},
+		"its day has passed":            {goal(func(g *domain.Goal) { g.TargetDate = time.Date(2026, time.May, 1, 0, 0, 0, 0, time.UTC) }), MonthAmounts{5: 1200_00}},
 	} {
-		got := ProjectWithGoalRates(nil, []domain.Goal{c.goal}, 2026, 5, "USD", currency.Rates{Base: "USD"})
+		got := projectedOn(t, nil, []domain.Goal{c.goal}, 2026, 5, usdRates, time.Date(2026, time.June, 3, 0, 0, 0, 0, time.UTC))
 		if got.Error != nil || got.GoalsByCategory["food"] != c.want {
 			t.Errorf("%s: %v, %v; want %v", name, got.GoalsByCategory["food"], got.Error, c.want)
 		}
@@ -55,7 +54,7 @@ func TestWhatAYearBringsIsWhatIsLacking(t *testing.T) {
 		day := time.Date(2026, time.Month(1+random.IntN(12)), 1+random.IntN(28), 0, 0, 0, 0, time.UTC)
 		g := domain.Goal{ID: "g", CategoryID: "food", TargetAmount: usd(target), CurrentAmount: money.New(has, "USD"), TargetDate: day}
 		from := random.IntN(12)
-		got := ProjectWithGoalRates(nil, []domain.Goal{g}, 2026, from, "USD", currency.Rates{Base: "USD"})
+		got := projected(t, nil, []domain.Goal{g}, 2026, from, usdRates)
 		if got.Error != nil || sumMonths(got.GoalsByCategory["food"]) != target-has {
 			t.Fatalf("%d is lacking and the year from month %d brings %v (%v)", target-has, from, got.GoalsByCategory["food"], got.Error)
 		}

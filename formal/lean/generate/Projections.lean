@@ -104,7 +104,7 @@ def scaleVectors : List String :=
     fmt monthly year sm sd em ed
   edges ++ rand
 
-/-- Kind 3: budgetplan.Project + goalMonthsSchedule + splitGoal + PerBudget + TotalUnique.
+/-- Kind 3: budgetplan.Project with goalplan.Ahead (goalMonthsSchedule) + splitGoal + PerBudget + TotalUnique.
 16 cols: 3, fromMonth, recCat0, recCat1, goalPart, goalLacks, sharedGoalPart, overlap,
          wantB1Year, wantB2Year, wantUniqueYear, wantB1First, wantB2First, wantUniqueFirst, wantGoalSum, 0 -/
 def budgetPlanVectors : List String :=

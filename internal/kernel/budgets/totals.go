@@ -16,10 +16,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
-	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
 	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -268,11 +266,7 @@ func (p picture) savings(r kernel.Reader, page *Page) error {
 		return err
 	}
 	savingBudgetsTotal := kernel.Total{Amount: money.New(savingBudgetWindow, p.base), Missing: p.missing(savedMissing)}
-	funds, fundsMissing, err := p.sinkingFundNeeds(allGoals)
-	if err != nil {
-		return err
-	}
-	goalParts, waiting, goalsMissing, err := p.goalNeeds(r, page.Savings)
+	needs, err := p.goalNeeds(r, page.Savings)
 	if err != nil {
 		return err
 	}
@@ -286,15 +280,15 @@ func (p picture) savings(r kernel.Reader, page *Page) error {
 	if page.Saved, err = join(accountsTotal, savingBudgetsTotal); err != nil {
 		return err
 	}
-	if page.Funds, err = p.sum(r, funds); err != nil {
+	if page.Funds, err = p.sum(r, needs.funds); err != nil {
 		return err
 	}
-	page.Funds.Missing = p.missing(append(page.Funds.Missing, fundsMissing...))
-	if page.Goals, err = p.sum(r, goalParts); err != nil {
+	page.Funds.Missing = p.missing(append(page.Funds.Missing, needs.fundsMissing...))
+	if page.Goals, err = p.sum(r, needs.goals); err != nil {
 		return err
 	}
-	page.Goals.Missing = p.missing(append(page.Goals.Missing, goalsMissing...))
-	if page.Waiting, err = p.sumOf(r, waiting); err != nil {
+	page.Goals.Missing = p.missing(append(page.Goals.Missing, needs.goalsMissing...))
+	if page.Waiting, err = p.sumOf(r, needs.waiting); err != nil {
 		return err
 	}
 	if page.CarriedIn, err = p.sum(r, carried); err != nil {
@@ -329,31 +323,6 @@ func hasPooledRolloverRateIssue(issues []budgeting.ViewIssue) bool {
 	return false
 }
 
-// sinkingFundNeeds returns what the sinking funds in the view ask for in a month.
-func (p picture) sinkingFundNeeds(allGoals []domain.Goal) (funds []money.Money, missing []string, err error) {
-	for _, goal := range allGoals {
-		if !goal.IsSinkingFund || goal.Archived || !domain.InViewOf(goal.OwnerID, p.member) {
-			continue
-		}
-		need := goals.EvaluateGoal(goal, goals.TaskSummary{}, p.rates, p.now)
-		if need.Err != nil {
-			if !isRateErr(need.Err) {
-				return nil, nil, need.Err
-			}
-			if len(need.Coverage.UnavailableCurrencies) > 0 {
-				missing = append(missing, need.Coverage.UnavailableCurrencies...)
-			} else if goal.TargetAmount.Currency != "" {
-				missing = append(missing, goal.TargetAmount.Currency)
-			}
-			continue
-		}
-		if need.HasMonthlyNeeded {
-			funds = append(funds, need.MonthlyNeeded)
-		}
-	}
-	return funds, missing, nil
-}
-
 // unclaimed is what arrived and is set aside for no goal, and the currencies that keep something out of it.
 type unclaimed struct {
 	amounts []money.Money
@@ -364,51 +333,6 @@ func (p picture) sumOf(r kernel.Reader, waiting unclaimed) (kernel.Total, error)
 	total, err := p.sum(r, waiting.amounts)
 	total.Missing = p.missing(append(total.Missing, waiting.noRate...))
 	return total, err
-}
-
-// goalNeeds returns what active financial goals still ask for this month beyond the saving that is planned for
-// them and still to come, using the same saving.Read goal calculation as Home, Goals, and Allocate. What has
-// arrived lowers what a goal needs once it is set aside for it; until then it is waiting.
-func (p picture) goalNeeds(r kernel.Reader, plans []SavingsAccount) (asks []money.Money, waiting unclaimed, missing []string, err error) {
-	fail := func(err error) ([]money.Money, unclaimed, []string, error) { return nil, unclaimed{}, nil, err }
-	comes, arrived, err := p.stillComes(plans)
-	if err != nil {
-		return fail(err)
-	}
-	book, err := saving.Read(r, p.now)
-	if err != nil {
-		return fail(err)
-	}
-	if waiting.amounts, waiting.noRate, err = p.waiting(book, arrived); err != nil {
-		return fail(err)
-	}
-	for _, g := range book.Goals {
-		if !g.Active() {
-			continue
-		}
-		if !domain.InViewOf(g.OwnerID, p.member) {
-			continue
-		}
-		if !g.Known() {
-			missing = append(missing, g.Missing...)
-			continue
-		}
-		if !g.Needs.IsPositive() {
-			continue
-		}
-		inBase, err := p.rates.Convert(g.Needs, p.base)
-		if isRateErr(err) {
-			missing = append(missing, g.Needs.Currency)
-			continue
-		}
-		if err != nil {
-			return fail(err)
-		}
-		if extra := inBase.Amount - max(comes[g.ID], 0); extra > 0 {
-			asks = append(asks, money.New(extra, p.base))
-		}
-	}
-	return asks, waiting, missing, nil
 }
 
 // sum adds amounts up, naming the currencies it could not convert.

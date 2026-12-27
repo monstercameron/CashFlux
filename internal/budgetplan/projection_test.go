@@ -63,7 +63,7 @@ func TestProjectRecurring(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			p := Project([]domain.Recurring{tt.rec}, nil, tt.year, tt.fromMonth, "USD", usdRates)
+			p := projected(t, []domain.Recurring{tt.rec}, nil, tt.year, tt.fromMonth, usdRates)
 			got := p.Recurring[tt.wantCat]
 			for m, want := range tt.wantMonth {
 				if got[m] != want {
@@ -79,7 +79,7 @@ func TestProjectMonthEndRecurringKeepsTwelveOccurrences(t *testing.T) {
 		ID: "month-end", Amount: usd(-100), Cadence: domain.CadenceMonthly,
 		NextDue: time.Date(2026, time.January, 31, 0, 0, 0, 0, time.UTC), CategoryID: "bills",
 	}
-	p := Project([]domain.Recurring{r}, nil, 2026, 0, "USD", usdRates)
+	p := projected(t, []domain.Recurring{r}, nil, 2026, 0, usdRates)
 	for month, got := range p.Recurring["bills"] {
 		if got != 100 {
 			t.Errorf("month %d amount = %d, want 100", month, got)
@@ -95,18 +95,18 @@ func TestProjectIgnoresIncomeAndBlankDue(t *testing.T) {
 		{ID: "inc", Amount: usd(200000), Cadence: domain.CadenceMonthly, NextDue: time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC), CategoryID: "pay"}, // income, ignored
 		{ID: "blank", Amount: usd(-5000), Cadence: domain.CadenceMonthly, CategoryID: "x"},                                                                   // zero NextDue, skipped
 	}
-	p := Project(recs, nil, 2026, 0, "USD", usdRates)
+	p := projected(t, recs, nil, 2026, 0, usdRates)
 	if len(p.Recurring) != 0 {
 		t.Fatalf("expected no projected recurring outflow, got %v", p.Recurring)
 	}
 }
 
 func TestProjectGoals(t *testing.T) {
-	byCat := domain.Goal{ID: "g1", MonthlyContribution: usd(5000), CategoryID: "savings"}
-	byBudget := domain.Goal{ID: "g2", MonthlyContribution: usd(3000), BudgetIDs: []string{"b1", "b2"}}
-	archived := domain.Goal{ID: "g3", MonthlyContribution: usd(9999), CategoryID: "savings", Archived: true}
+	byCat := domain.Goal{ID: "g1", TargetAmount: usd(10_000_00), MonthlyContribution: usd(5000), CategoryID: "savings"}
+	byBudget := domain.Goal{ID: "g2", TargetAmount: usd(10_000_00), MonthlyContribution: usd(3000), BudgetIDs: []string{"b1", "b2"}}
+	archived := domain.Goal{ID: "g3", TargetAmount: usd(10_000_00), MonthlyContribution: usd(9999), CategoryID: "savings", Archived: true}
 
-	p := Project(nil, []domain.Goal{byCat, byBudget, archived}, 2026, 1, "USD", usdRates)
+	p := projected(t, nil, []domain.Goal{byCat, byBudget, archived}, 2026, 1, usdRates)
 
 	// 11 projected months (Feb..Dec), $50 each.
 	if got := p.GoalsByCategory["savings"]; sumMonths(got) != 11*5000 || got[0] != 0 || got[1] != 5000 {
@@ -126,10 +126,10 @@ func TestProjectManagedSmoothingGoalDoesNotDoubleCountProjectedBill(t *testing.T
 		CategoryID: "insurance", SmoothIntoBudgets: true,
 	}
 	goal := domain.Goal{
-		ID: "managed-insurance", CategoryID: "insurance", MonthlyContribution: usd(1000),
+		ID: "managed-insurance", CategoryID: "insurance", TargetAmount: usd(10_000_00), MonthlyContribution: usd(1000),
 		Custom: map[string]any{smoothing.GoalCustomKey: rec.ID},
 	}
-	p := Project([]domain.Recurring{rec}, []domain.Goal{goal}, 2026, 0, "USD", usdRates)
+	p := projected(t, []domain.Recurring{rec}, []domain.Goal{goal}, 2026, 0, usdRates)
 	if got := p.GoalsByCategory["insurance"]; got != (MonthAmounts{}) {
 		t.Fatalf("managed smoothing goal was projected with its bill: %v", got)
 	}
@@ -140,8 +140,8 @@ func TestProjectManagedSmoothingGoalDoesNotDoubleCountProjectedBill(t *testing.T
 }
 
 func TestProjectGoalBudgetSharesPreserveWholeAssignment(t *testing.T) {
-	goal := domain.Goal{ID: "shared", MonthlyContribution: usd(1001), BudgetIDs: []string{"b2", "b1", "b1"}}
-	p := Project(nil, []domain.Goal{goal}, 2026, 0, "USD", usdRates)
+	goal := domain.Goal{ID: "shared", TargetAmount: usd(10_000_00), MonthlyContribution: usd(1001), BudgetIDs: []string{"b2", "b1", "b1"}}
+	p := projected(t, nil, []domain.Goal{goal}, 2026, 0, usdRates)
 	if got := p.GoalsByBudget["b1"][0]; got != 501 {
 		t.Errorf("first budget share = %d, want 501 remainder assigned by ID", got)
 	}
@@ -162,10 +162,10 @@ func TestPerBudgetFold(t *testing.T) {
 		{ID: "r1", Amount: usd(-12000), Cadence: domain.CadenceMonthly, NextDue: time.Date(2026, time.February, 1, 0, 0, 0, 0, time.UTC), CategoryID: "rent"},
 	}
 	gs := []domain.Goal{
-		{ID: "g1", MonthlyContribution: usd(5000), CategoryID: "rent"},        // folds via covered category
-		{ID: "g2", MonthlyContribution: usd(2000), BudgetIDs: []string{"b1"}}, // folds directly onto the budget
+		{ID: "g1", TargetAmount: usd(10_000_00), MonthlyContribution: usd(5000), CategoryID: "rent"},        // folds via covered category
+		{ID: "g2", TargetAmount: usd(10_000_00), MonthlyContribution: usd(2000), BudgetIDs: []string{"b1"}}, // folds directly onto the budget
 	}
-	p := Project(recs, gs, 2026, 1, "USD", usdRates)
+	p := projected(t, recs, gs, 2026, 1, usdRates)
 
 	covers := map[string]map[string]bool{"b1": {"rent": true}}
 	per, err := p.PerBudget([]string{"b1"}, covers)
@@ -187,7 +187,7 @@ func TestProjectPastYearEmpty(t *testing.T) {
 	recs := []domain.Recurring{
 		{ID: "r1", Amount: usd(-12000), Cadence: domain.CadenceMonthly, NextDue: time.Date(2026, time.February, 1, 0, 0, 0, 0, time.UTC), CategoryID: "rent"},
 	}
-	p := Project(recs, nil, 2026, 12, "USD", usdRates) // fromMonth past the year end
+	p := projected(t, recs, nil, 2026, 12, usdRates) // fromMonth past the year end
 	if len(p.Recurring) != 0 {
 		t.Fatalf("expected empty projection when fromMonth > 11, got %v", p.Recurring)
 	}
@@ -196,7 +196,7 @@ func TestProjectPastYearEmpty(t *testing.T) {
 func TestProjectSkipsPausedRecurring(t *testing.T) {
 	r := domain.Recurring{ID: "paused", Amount: usd(-9000), Cadence: domain.CadenceMonthly,
 		NextDue: time.Date(2026, time.January, 5, 0, 0, 0, 0, time.UTC), CategoryID: "rent", Paused: true}
-	p := Project([]domain.Recurring{r}, nil, 2026, 0, "USD", usdRates)
+	p := projected(t, []domain.Recurring{r}, nil, 2026, 0, usdRates)
 	if got := sumMonths(p.Recurring["rent"]); got != 0 {
 		t.Fatalf("paused bill projection = %d, want 0", got)
 	}
@@ -240,7 +240,7 @@ func TestProjectReportsProjectionOverflow(t *testing.T) {
 		{ID: "a", Amount: money.New(-math.MaxInt64, "USD"), Cadence: domain.CadenceMonthly, NextDue: due, CategoryID: "rent"},
 		{ID: "b", Amount: money.New(-math.MaxInt64, "USD"), Cadence: domain.CadenceMonthly, NextDue: due, CategoryID: "rent"},
 	}
-	p := Project(recs, nil, 2026, 0, "USD", usdRates)
+	p := projected(t, recs, nil, 2026, 0, usdRates)
 	if p.Error == nil {
 		t.Fatal("overflowing recurring projection must be incomplete")
 	}

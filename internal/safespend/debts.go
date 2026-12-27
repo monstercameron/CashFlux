@@ -80,8 +80,7 @@ func (h Household) Saving(owed Owed) ([]goalplan.Goal, error) {
 			}
 		}
 		if g.Paused {
-			until := dateutil.CalendarDayUTC(g.PausedUntil)
-			g.Wait = (until.Year()-h.Today.Year())*12 + int(until.Month()-h.Today.Month())
+			g.Wait = dateutil.MonthsBetween(h.Today, dateutil.CalendarDayUTC(g.PausedUntil))
 		}
 		for _, part := range []struct {
 			to   *money.Money
