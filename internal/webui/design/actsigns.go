@@ -87,12 +87,12 @@ var actSigns = []labelSign{
 		"es": {"cosas que comprobar", "cosas por revisar", "cosas por comprobar", "mostrar", "ver", "mirar", "vista previa", "detalles", "ocultar", "leer", "qué", "revisar", "por qué", "de quién", "comprobar", "ordenarlos", "ordenarlas", "consultar"},
 	}},
 	{sign{picture: picHelp}, map[string][]string{
-		"en": {"how", "help"},
-		"es": {"cómo", "ayuda"},
+		"en": {"how", "help", "not sure"},
+		"es": {"cómo", "ayuda", "no lo sé"},
 	}},
 	{sign{glyph: glyph.ArrowRight}, map[string][]string{
-		"en": {"open", "go", "start", "continue", "next", "all", "full", "turn on", "resume", "try a payment", "decide", "more to"},
-		"es": {"abrir", "ir", "empezar", "continuar", "seguir", "siguiente", "toda", "activar", "reanudar", "probar un pago", "decidir", "todo", "todos", "todas", "más para empezar"},
+		"en": {"open", "go", "start", "continue", "next", "all", "full", "turn on", "resume", "try a payment", "decide", "more to", "debts"},
+		"es": {"abrir", "ir", "empezar", "continuar", "seguir", "siguiente", "toda", "activar", "reanudar", "probar un pago", "decidir", "todo", "todos", "todas", "más para empezar", "deudas"},
 	}},
 	{sign{glyph: glyph.Download}, map[string][]string{
 		"en": {"download", "export", "save a backup", "back up"},
@@ -292,6 +292,17 @@ func Panel(ctx context.Context, o widgets.PanelOpts) h.Node {
 func EmptyState(ctx context.Context, o widgets.EmptyOpts) h.Node {
 	o.Actions = WithSigns(ctx, o.Actions)
 	return widgets.EmptyState(ctx, o)
+}
+
+// Conversation is widgets.Conversation with a sign on its send and stop buttons.
+func Conversation(ctx context.Context, o widgets.ConversationOpts) h.Node {
+	if o.SendLeading == nil && !o.SendLabel.Zero() {
+		o.SendLeading = signFor(ctx, o.SendLabel)
+	}
+	if o.CancelLeading == nil && !o.CancelLabel.Zero() {
+		o.CancelLeading = signFor(ctx, o.CancelLabel)
+	}
+	return widgets.Conversation(ctx, o)
 }
 
 // formSigns are the signs of the buttons a form draws itself, which take none: a tick to save and a cross to

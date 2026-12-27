@@ -13,7 +13,10 @@ func TestAButtonHasTheSignOfItsWords(t *testing.T) {
 	for label, want := range map[string]sign{
 		"Add account":              {glyph: glyph.Plus},
 		"Not now":                  {glyph: glyph.Clock},
+		"Not sure":                 {picture: picHelp},
 		"Not this one":             {glyph: glyph.Close},
+		"Debts":                    {glyph: glyph.ArrowRight},
+		"Ask":                      {glyph: glyph.Chat},
 		"Save":                     {glyph: glyph.Check},
 		"Save a backup":            {glyph: glyph.Download},
 		"Show payments":            {glyph: glyph.Eye},
@@ -74,6 +77,7 @@ func TestSignsOfButtonsInSpanish(t *testing.T) {
 		"Otra categoría":               picCategories,
 		"Dejar fuera de los informes":  picHidden,
 		"Convertirlo en transferencia": picTransactions,
+		"No lo sé":                     picHelp,
 		"Página":                       nil,
 	} {
 		got := actSign(label)
@@ -87,6 +91,8 @@ func TestSignsOfButtonsInSpanish(t *testing.T) {
 	for label, want := range map[string]*glyph.Symbol{
 		"Añadir cuenta":            glyph.Plus,
 		"Abrirlo":                  glyph.ArrowRight,
+		"Deudas":                   glyph.ArrowRight,
+		"Preguntar":                glyph.Chat,
 		"Ahora no":                 glyph.Clock,
 		"No":                       glyph.Close,
 		"No era una transferencia": glyph.Close,

@@ -110,7 +110,7 @@ const searchPause = 300 * time.Millisecond
 
 // newQuestion is the box that begins a conversation, with the line that says what leaves the device.
 func (p *page) newQuestion(ctx context.Context) h.Node {
-	return widgets.Conversation(ctx, p.box(ctx, "web.assistant.ask"))
+	return design.Conversation(ctx, p.box(ctx, "web.assistant.ask"))
 }
 
 // box is the question box of the start and of a conversation.

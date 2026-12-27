@@ -67,7 +67,7 @@ func (p *page) liveTranscript(ctx context.Context) h.Node {
 	o.Messages, o.LatestLabel = p.messages(ctx), kit.Msg("web.assistant.ask.latest")
 	o.RetryLabel, o.OnRetry = kit.Msg("web.assistant.again"), func(id string) { p.again(ctx, p.questionBefore(id)) }
 	o.CancelLabel, o.OnCancel = kit.Msg("web.assistant.ask.stop"), p.halt
-	return widgets.Conversation(ctx, o)
+	return design.Conversation(ctx, o)
 }
 
 // keptTranscript shows legacy pinned answers without a composer or AI service attribution.

@@ -33,9 +33,10 @@ func oneLook() []css.GlobalRule {
 
 		// What says that there is nothing starts where everything else on the page starts. The widget
 		// centres it unless each place asks for something else.
-		css.Global(css.LayerWhen, `[data-align=""][data-layout]`, css.Decls("align-items: flex-start; text-align: start; padding-inline: 0")),
-		// Right below the head of a page it begins as high as the answer of every other page.
-		css.Global(css.LayerWhen, `[data-page] > [data-align=""][data-layout]`, css.Decls("justify-content: flex-start; min-height: 0; padding-block: 0")),
+		css.Global(css.LayerWhen, `[data-align=""][data-layout]`, css.Decls("--w-empty-justify: flex-start; align-items: flex-start; text-align: start; padding-inline: 0")),
+		// Right below the head of a page it begins as high as the answer of every other page,
+		// even when the page wraps it in a stack.
+		css.Global(css.LayerWhen, `[data-page] > [data-align=""][data-layout], [data-page] > div:not(:has([role="tablist"], section, article)) [data-align=""][data-layout]:not([data-compact="true"])`, css.Decls("justify-content: flex-start; min-height: 0; padding-block: 0")),
 		// A question box before the first message keeps no room for messages.
 		css.Global(css.LayerWhen, `[role="log"]:empty`, css.Decls("display: none")),
 
@@ -66,6 +67,10 @@ func oneLook() []css.GlobalRule {
 
 		// Beside large text two words at the stops of a slider do not fit on one line of a phone.
 		css.Global(css.LayerWhen, `span[style*="--c-mark:"] ~ span[style*="--c-mark:"]`, css.Container("(max-width: 15rem)", css.Decls("grid-row: 2"))),
+
+		// Slider, meter and progress readouts in Widgets use ds.TNum, which forces the display typeface
+		// with no option to choose the body font (monstercameron/GoWebFrameWidgets#358).
+		css.Global(css.LayerWhen, `div:has(> :is(meter, progress), > div > :is(input[type="range"], meter, progress)) > div > label + span, div:has(> :is(meter, progress), > div > :is(input[type="range"], meter, progress)) > :is(div, progress) + span`, css.Decls("font-family: var(--fw-font-body); font-variant-numeric: tabular-nums lining-nums; letter-spacing: normal")),
 	}...)
 }
 

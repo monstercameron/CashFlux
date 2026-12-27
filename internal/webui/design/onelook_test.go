@@ -74,3 +74,19 @@ func TestScrollLockPreservesStickyChrome(t *testing.T) {
 		t.Fatalf("missing scroll-lock sticky fix %s in:\n%s", want, rendered)
 	}
 }
+
+// R7-7-9, R7-7-10, R7-7-12: empty page buttons start on the left, stacked empty pages sit at the same
+// top offset as direct ones, and slider/meter/progress readouts use the body typeface.
+func TestEmptyPageLookAndGaugeReadoutFont(t *testing.T) {
+	rendered := strings.ReplaceAll(css.RenderGlobalCSS(oneLook()), " ", "")
+	for _, want := range []string{
+		`--w-empty-justify:flex-start`,
+		`[data-page]>div:not(:has([role="tablist"],section,article))[data-align=""][data-layout]:not([data-compact="true"])`,
+		`>div>label+span`,
+		`font-family:var(--fw-font-body);font-variant-numeric:tabular-numslining-nums;letter-spacing:normal`,
+	} {
+		if !strings.Contains(rendered, want) {
+			t.Errorf("oneLook() CSS missing %s in:\n%s", want, rendered)
+		}
+	}
+}
