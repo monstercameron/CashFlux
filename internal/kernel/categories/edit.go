@@ -35,6 +35,7 @@ func (s service) Form(ctx context.Context, id, partOfID string) (Form, error) {
 		out.Draft = Draft{
 			ID: id, Stamp: stamp, Name: c.Name, Kind: kindOf(c), PartOfID: b.parent[id],
 			Deductible: deducts(c), TaxLine: string(c.TaxLine), Icon: caticon.Clean(c.Icon),
+			Need: needOf(c),
 		}
 		return out, err
 	})
@@ -95,19 +96,31 @@ func (s service) Edit(ctx context.Context, draft Draft) (kernel.Receipt, error) 
 // deducts reports whether what is spent in a category is deductible.
 func deducts(c domain.Category) bool { return c.Deductible && kindOf(c) == Spending }
 
+// needOf returns the category's explicit need/want mark, or NeedAuto for income or unknown values.
+func needOf(c domain.Category) Need {
+	if kindOf(c) != Spending {
+		return NeedAuto
+	}
+	if c.Need == domain.NeedNeed || c.Need == domain.NeedWant {
+		return Need(c.Need)
+	}
+	return NeedAuto
+}
+
 // filled returns a category with what the form says. What the form does not show stays.
 func filled(c domain.Category, draft Draft) domain.Category {
 	c.Name, c.ParentID = strings.TrimSpace(draft.Name), draft.PartOfID
 	c.Deductible, c.TaxLine, c.Icon = draft.Deductible, domain.TaxLine(draft.TaxLine), draft.Icon
+	c.Need = domain.CategoryNeed(draft.Need)
 	return turned(c, draft.Kind)
 }
 
-// turned gives a category a kind. Income has no marks for taxes, and only deductible spending has a
-// line on the form.
+// turned gives a category a kind. Income has no marks for taxes or 50/30/20 needs, and only
+// deductible spending has a line on the form.
 func turned(c domain.Category, kind Kind) domain.Category {
 	c.Kind = domain.KindExpense
 	if kind == Income {
-		c.Kind, c.Deductible = domain.KindIncome, false
+		c.Kind, c.Deductible, c.Need = domain.KindIncome, false, domain.NeedUnset
 	}
 	if !c.Deductible {
 		c.TaxLine = ""
@@ -169,6 +182,9 @@ func (b *books) check(draft Draft, old *domain.Category) error {
 	}
 	if draft.Icon != "" && !caticon.Valid(draft.Icon) {
 		problems.Add("icon", ProblemIcon)
+	}
+	if !domain.CategoryNeed(draft.Need).Valid() {
+		problems.Add("need", ProblemKind)
 	}
 	return problems.Err()
 }

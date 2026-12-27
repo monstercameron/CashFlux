@@ -58,10 +58,26 @@ func (p *page) fields(form categories.Form) func(*validate.TypedForm[draft]) []w
 				func(ctx context.Context, d draft) ([]kit.Option, error) {
 					return p.choices(ctx, categories.Ask{For: categories.PartOf, Kind: d.Kind, ID: d.ID})
 				}),
+			needField(m),
 			p.glyphField(m, form),
 		}
 		return append(out, taxFields(m, form.TaxLines)...)
 	}
+}
+
+func needField(m *validate.TypedForm[draft]) widgets.FormField[draft] {
+	income := func(t *rx.Track, _ func(string) string) bool { return m.Value(t).Kind == categories.Income }
+	opts := []kit.Option{
+		{Value: string(categories.NeedAuto), Label: kit.Msg("web.categories.form.needAuto")},
+		{Value: string(categories.NeedNeed), Label: kit.Msg("web.categories.form.needYes")},
+		{Value: string(categories.NeedWant), Label: kit.Msg("web.categories.form.needNo")},
+	}
+	return design.ChoiceInput(m, widgets.Field{
+		Name:   "need",
+		Label:  kit.Msg("web.categories.form.need"),
+		Help:   kit.Msg("web.categories.form.needHelp"),
+		Hidden: income,
+	}, func(d draft) string { return string(d.Need) }, func(d *draft, v string) { d.Need = categories.Need(v) }, opts)
 }
 
 func (p *page) glyphField(m *validate.TypedForm[draft], form categories.Form) widgets.FormField[draft] {

@@ -58,6 +58,8 @@ type planner struct {
 	// typed are the amounts somebody typed, by row. An emptied field is nil: it stays empty, and
 	// the plan goes on without it.
 	typed *rx.Signal[map[string]*money.Money]
+	// parts are Need/Want overrides toggled right in the plan's rows, by row ID.
+	parts *rx.Signal[map[string]budgets.PlanPart]
 	ask   *rx.Signal[*budgets.PlanAsk]
 	last  budgets.Proposal
 	shown *design.Data[proposed]
@@ -81,6 +83,7 @@ func (p *plan) planning(ctx context.Context, open record) h.Node {
 		plan: p, asked: open.asked, base: first.Total.Amount.Currency, do: design.NewCommand(ctx),
 		draft: planDraft{Start: string(p.startOf()), Give: []string{}},
 		typed: rx.NewEqual(map[string]*money.Money{}, func(a, b map[string]*money.Money) bool { return reflect.DeepEqual(a, b) }),
+		parts: rx.NewEqual(map[string]budgets.PlanPart{}, func(a, b map[string]budgets.PlanPart) bool { return reflect.DeepEqual(a, b) }),
 	}
 	if first.Unassigned != nil {
 		v.rest = restOptions(first.Rows)
@@ -99,7 +102,7 @@ func (p *plan) planning(ctx context.Context, open record) h.Node {
 	v.draftSig = rx.NewEqual(v.draft, func(a, b planDraft) bool { return reflect.DeepEqual(a, b) })
 	v.saved = rx.New(false)
 	design.GuardDirty(ctx, func(t *rx.Track) bool {
-		return !v.saved.Get(t) && (len(v.typed.Get(t)) > 0 || !reflect.DeepEqual(v.draftSig.Get(t), v.startDraft))
+		return !v.saved.Get(t) && (len(v.typed.Get(t)) > 0 || len(v.parts.Get(t)) > 0 || !reflect.DeepEqual(v.draftSig.Get(t), v.startDraft))
 	})
 	v.ask = rx.New(v.wanted(nil))
 	v.last = first
@@ -140,6 +143,7 @@ func (v *planner) sheet(ctx context.Context, now rx.Getter[proposed]) h.Node {
 				Header:       kit.Msg("web.budgets.next.colBudget"),
 				AmountHeader: kit.Msg("web.budgets.next.colAmount"),
 				OnChange:     v.typedIn,
+				OnTag:        v.togglePart,
 				Rows:         func(t *rx.Track) []design.AmountRow { return v.rows(ctx, t, now(t)) },
 				Field: func(row design.AmountRow) kit.Text {
 					return kit.Msg("web.budgets.next.amountOf", i18n.Str("name", row.Title))
@@ -181,12 +185,41 @@ func (v *planner) wanted(typed map[string]*money.Money) *budgets.PlanAsk {
 		// Nil would let the kernel choose again.
 		IncludeIDs: append([]string{}, v.draft.Give...), Kept: map[string]money.Money{}, RestID: v.draft.Rest,
 	}
+	if v.parts != nil {
+		if parts := v.parts.Peek(); len(parts) > 0 {
+			ask.Parts = maps.Clone(parts)
+		}
+	}
 	for id, amount := range typed {
 		if amount != nil && id != v.draft.Rest {
 			ask.Kept[id] = *amount
 		}
 	}
 	return ask
+}
+
+func (v *planner) togglePart(id string) {
+	parts := maps.Clone(v.parts.Peek())
+	cur, ok := parts[id]
+	if !ok {
+		for _, row := range v.last.Rows {
+			if row.ID == id {
+				cur = row.Part
+				break
+			}
+		}
+	}
+	if cur == budgets.Saving {
+		return
+	}
+	if cur == budgets.Needs {
+		parts[id] = budgets.Wants
+	} else {
+		parts[id] = budgets.Needs
+	}
+	v.saved.Set(false)
+	v.parts.Set(parts)
+	v.ask.Set(v.wanted(v.typed.Peek()))
 }
 
 func (v *planner) tried(draft planDraft) {
@@ -296,6 +329,10 @@ func (v *planner) rows(ctx context.Context, t *rx.Track, got proposed) []design.
 			continue
 		}
 		line := design.AmountRow{ID: row.ID, Title: row.Name, Detail: detail(ctx, plan, row), Currency: row.Amount.Currency, Amount: &row.Amount}
+		if row.Part == budgets.Needs || row.Part == budgets.Wants {
+			line.Tag = i18n.T(ctx, "web.budgets.next.part."+string(row.Part))
+			line.TagLabel = i18n.T(ctx, "web.budgets.next.part."+string(row.Part)+".switch", i18n.Str("name", row.Name))
+		}
 		if amount, own := typed[row.ID]; own && !row.TakesRest {
 			line.Amount = amount
 		}
@@ -333,7 +370,7 @@ func detail(ctx context.Context, plan budgets.Proposal, row budgets.ProposalRow)
 
 // saveFooter keeps the total and Cancel + Save pinned at the bottom of the drawer.
 func (v *planner) saveFooter(ctx context.Context, now rx.Getter[proposed], summary h.Node) h.Node {
-	changes := func(plan budgets.Proposal) int { return len(plan.Plan.New) + len(plan.Plan.Changes) }
+	changes := func(plan budgets.Proposal) int { return len(plan.Plan.New) + len(plan.Plan.Changes) + len(plan.Plan.Needs) }
 	cancel := design.Button(ctx, kit.ButtonOpts{
 		Common: kit.Common{ID: "cancel-plan"}, Label: kit.Msg("web.cancel"), Variant: kit.Ghost,
 		OnClick: v.plan.close,

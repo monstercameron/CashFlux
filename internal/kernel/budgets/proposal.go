@@ -33,7 +33,8 @@ const (
 // PlanPart is what a budget is for in a split plan.
 type PlanPart string
 
-// The parts. A need has a bill, or a category that is Fixed or NonMonthly.
+// The parts. An explicit Need/Want mark on a category wins; otherwise a need has a bill, or a
+// category that is Fixed or NonMonthly.
 const (
 	Needs  PlanPart = "needs"
 	Wants  PlanPart = "wants"
@@ -48,6 +49,9 @@ type PlanAsk struct {
 	Start    PlanStart
 	// Kept are the amounts a person decided, by the ID of the row, in the budget's own period.
 	Kept map[string]money.Money
+	// Parts overrides whether spending rows are Needs or Wants in this proposal, by row ID.
+	// Saving the resulting Plan persists changed Need/Want marks onto the underlying categories.
+	Parts map[string]PlanPart
 	// IncludeIDs are the ids of the categories without a budget that get one. Nil lets the kernel
 	// choose: all of them when there is no budget yet, otherwise none.
 	IncludeIDs []string
@@ -123,6 +127,7 @@ type planRow struct {
 	stamp     kernel.Stamp
 	usual     *money.Money
 	savedBase money.Money
+	basePart  PlanPart
 }
 
 func (s service) Proposal(ctx context.Context, ask PlanAsk) (Proposal, error) {
@@ -171,17 +176,7 @@ func (p *planner) spentIn() time.Time {
 
 // load lists the budgets of the view and the categories without one.
 func (p *planner) load(r kernel.Reader) error {
-	bills := make(map[string]bool)
-	for _, bill := range p.figures.Recurring {
-		if bill.Active() && bill.Amount.IsNegative() {
-			bills[bill.CategoryID] = true
-		}
-	}
-	for _, c := range p.figures.Categories {
-		if c.CategoryClass == domain.ClassFixed || c.CategoryClass == domain.ClassNonMonthly {
-			bills[c.ID] = true
-		}
-	}
+	needs := p.needIndex()
 	var problems kernel.Problems
 	covered := make(map[string]bool)
 	for _, v := range p.views {
@@ -204,7 +199,7 @@ func (p *planner) load(r kernel.Reader) error {
 			return err
 		}
 		row.Running = start.Before(p.month) && end.After(p.to)
-		if err := p.add(row, bills, v.Covers, &problems); err != nil {
+		if err := p.add(row, needs, v.Covers, &problems); err != nil {
 			return err
 		}
 	}
@@ -223,7 +218,7 @@ func (p *planner) load(r kernel.Reader) error {
 		row.Included = c.ID == p.ask.RestID || slices.Contains(p.ask.IncludeIDs, c.ID) || p.ask.IncludeIDs == nil && budgets == 0
 		covers := categorytree.DescendantsOfAll(p.figures.Categories, []string{c.ID})
 		before := len(p.rows)
-		if err := p.add(row, bills, covers, &problems); err != nil {
+		if err := p.add(row, needs, covers, &problems); err != nil {
 			return err
 		}
 		if last := p.rows[before]; last.usual == nil && !last.Kept {
@@ -268,19 +263,15 @@ func (p *planner) withoutBudget(covered map[string]bool, all []domain.Budget) ([
 }
 
 // add completes a row and puts it on the list.
-func (p *planner) add(row planRow, bills, covers map[string]bool, problems *kernel.Problems) error {
+func (p *planner) add(row planRow, needs needInfo, covers map[string]bool, problems *kernel.Problems) error {
 	code := row.budget.Limit.Currency
 	if !p.rated(code) {
 		row.Missing = []string{code}
 	}
-	row.Part = Wants
-	if row.budget.IsSaving() {
-		row.Part = Saving
-	}
-	for id := range covers {
-		if row.Part == Wants && bills[id] {
-			row.Part = Needs
-		}
+	row.basePart = needs.basePart(row.budget, covers)
+	row.Part = row.basePart
+	if override, ok := p.ask.Parts[row.ID]; ok && row.Part != Saving && (override == Needs || override == Wants) {
+		row.Part = override
 	}
 	var err error
 	if row.usual, err = p.usual(row.budget, p.figures); err != nil {
@@ -540,6 +531,9 @@ func (p *planner) propose(r kernel.Reader) (Proposal, error) {
 		out.Unassigned = &rest
 	}
 	p.write(&out)
+	if err := p.writeNeeds(r, &out); err != nil {
+		return fail(err)
+	}
 	return out, nil
 }
 

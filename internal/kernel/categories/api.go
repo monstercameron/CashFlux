@@ -268,6 +268,17 @@ const (
 	Income   Kind = "income"
 )
 
+// Need says whether a spending category is a need or a want in a 50/30/20 plan.
+// NeedAuto lets CashFlux decide from bills and fixed/non-monthly categories.
+type Need string
+
+// The need/want choices.
+const (
+	NeedAuto Need = ""
+	NeedNeed Need = "need"
+	NeedWant Need = "want"
+)
+
 // Activity is how a category was used.
 type Activity string
 
@@ -378,6 +389,9 @@ type Draft struct {
 	TaxLine string
 	// Icon is the chosen glyph name from the fixed list, or empty to choose automatically.
 	Icon string
+	// Need marks a spending category as a need or a want for 50/30/20 planning, or NeedAuto to let
+	// bills and fixed/non-monthly classes decide. Saved as NeedAuto for income.
+	Need Need
 }
 
 // Form is what the form shows.

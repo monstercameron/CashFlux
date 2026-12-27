@@ -360,4 +360,45 @@ theorem splitTotal_over_when_fixed_exceeds_share :
     splitTotal 100000 0 0 30000 [10000] [10000] [10000] = 110000 := by
   decide
 
+/-! ### Category Need / Want classification (R7-S8-2) -/
+
+/-- Explicit Need/Want mark on a spending category, independent of Flex CategoryClass.
+Go: domain.CategoryNeed (`NeedUnset`, `NeedNeed`, `NeedWant`) and budgeting.CategoryIsNeed. -/
+inductive CategoryNeed where
+  | unset
+  | need
+  | want
+  deriving DecidableEq, Repr
+
+/-- Whether a spending category belongs to the 50% Needs bucket in `StartSplit`.
+An explicit mark overrides bills and Fixed/NonMonthly class; when unset, bills or
+Fixed/NonMonthly classify it as a need. -/
+def isNeed (mark : CategoryNeed) (hasBill isFixedOrNonMonthly : Bool) : Bool :=
+  match mark with
+  | .need => true
+  | .want => false
+  | .unset => hasBill || isFixedOrNonMonthly
+
+theorem isNeed_mark_overrides (hasBill isFixed : Bool) :
+    isNeed .need hasBill isFixed = true ∧ isNeed .want hasBill isFixed = false := by
+  exact ⟨rfl, rfl⟩
+
+theorem isNeed_unset_fallback (hasBill isFixed : Bool) :
+    isNeed .unset hasBill isFixed = (hasBill || isFixed) := rfl
+
+/-- Marking a flex category (`isFixedOrNonMonthly = false`, `hasBill = false`) as `.need`
+classifies it into Needs without changing its Flex class. -/
+theorem isNeed_independent_of_flex :
+    isNeed .need false false = true ∧ isNeed .unset false false = false := by
+  exact ⟨rfl, rfl⟩
+
+/-- Report R7-S8-2: with $2,400 income, starter needs Housing ($900), Groceries ($400),
+Transport ($200), Utilities ($150) share the 50% Needs target ($1,200) rather than being
+crammed into the 30% Wants target ($720) where Housing fell to $360. -/
+theorem split_report_starter_needs :
+    let ts := splitTargets 240000
+    Allocation.allocate (ts.getD 0 0) [90000, 40000, 20000, 15000] = [65455, 29091, 14545, 10909] ∧
+    Allocation.allocate (ts.getD 1 0) [15000] = [72000] := by
+  decide
+
 end CashFlux.BudgetsProposal

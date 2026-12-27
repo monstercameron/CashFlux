@@ -32,8 +32,31 @@ func (s service) SavePlan(ctx context.Context, plan Plan) (kernel.Receipt, error
 				return err
 			}
 		}
+		for _, nc := range plan.Needs {
+			if err := changeCategoryNeed(tx, nc); err != nil {
+				return err
+			}
+		}
 		return nil
 	})
+}
+
+func changeCategoryNeed(tx *kernel.Tx, nc NeedChange) error {
+	c, err := kernel.RequireStamp(tx, kernel.Categories, nc.CategoryID, nc.Stamp)
+	if err != nil {
+		return err
+	}
+	switch nc.Part {
+	case Needs:
+		c.Need = domain.NeedNeed
+	case Wants:
+		c.Need = domain.NeedWant
+	default:
+		var problems kernel.Problems
+		problems.Add("part", ProblemClass)
+		return problems.Err()
+	}
+	return kernel.Put(tx, kernel.Categories, c)
 }
 
 func (in saved) changeAmount(tx *kernel.Tx, change Change) error {

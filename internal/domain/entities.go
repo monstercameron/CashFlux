@@ -427,8 +427,11 @@ type Category struct {
 	TaxLine TaxLine `json:"taxLine,omitempty"`
 	// CategoryClass groups the category for flex budgeting (BG2): fixed,
 	// non-monthly, or flex. Empty reads as ClassFlex — see Category.ClassOf.
-	CategoryClass CategoryClass  `json:"categoryClass,omitempty"`
-	Custom        map[string]any `json:"custom,omitempty"`
+	CategoryClass CategoryClass `json:"categoryClass,omitempty"`
+	// Need marks whether spending in this category counts as a need or a want
+	// for 50/30/20 planning, independent of CategoryClass. Empty reads as unset.
+	Need   CategoryNeed   `json:"need,omitempty"`
+	Custom map[string]any `json:"custom,omitempty"`
 }
 
 // Transaction is a single money movement. A positive Amount is income, a

@@ -16,6 +16,9 @@ const Dormant
 const From
 const Income
 const Into
+const NeedAuto
+const NeedNeed
+const NeedWant
 const NoCategories
 const OwnKey
 const PartOf
@@ -230,6 +233,9 @@ Deductiblebool
 TaxLinestring
 // Icon is the chosen glyph name from the fixed list, or empty to choose automatically.
 Iconstring
+// Need marks a spending category as a need or a want for 50/30/20 planning, or NeedAuto to let
+// bills and fixed/non-monthly classes decide. Saved as NeedAuto for income.
+NeedNeed
 }
 type EditEffects struct {
 // Along are the names of the categories in it that get the new kind too.
@@ -311,6 +317,7 @@ type NameInUseError struct {
 // By is the category that has the name, to be offered instead.
 By Choice
 }
+type Need string
 type Offer struct {
 AgreedAgreed
 Servicestring

@@ -254,6 +254,15 @@ type Plan struct {
 	// New budgets take their day from the plan. Their formula names need not be unique.
 	New     []Draft
 	Changes []Change
+	// Needs records category need/want marks changed while planning the month.
+	Needs []NeedChange
+}
+
+// NeedChange updates whether a spending category is a need or a want in a 50/30/20 plan.
+type NeedChange struct {
+	CategoryID string
+	Stamp      kernel.Stamp
+	Part       PlanPart
 }
 
 // Change is a new amount for a budget, which may be zero for a period without money.

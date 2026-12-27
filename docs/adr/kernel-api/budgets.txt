@@ -544,6 +544,11 @@ MemberIDstring
 Monthtime.Time
 Amountmoney.Money
 }
+type NeedChange struct {
+CategoryIDstring
+Stampkernel.Stamp
+PartPlanPart
+}
 type Opening struct {
 CaseCase
 BudgetID, Budgetstring
@@ -631,6 +636,8 @@ Daytime.Time
 // New budgets take their day from the plan. Their formula names need not be unique.
 New[]Draft
 Changes[]Change
+// Needs records category need/want marks changed while planning the month.
+Needs[]NeedChange
 }
 type PlanAsk struct {
 Daytime.Time
@@ -639,6 +646,9 @@ MemberIDstring
 StartPlanStart
 // Kept are the amounts a person decided, by the ID of the row, in the budget's own period.
 Keptmap[string]money.Money
+// Parts overrides whether spending rows are Needs or Wants in this proposal, by row ID.
+// Saving the resulting Plan persists changed Need/Want marks onto the underlying categories.
+Partsmap[string]PlanPart
 // IncludeIDs are the ids of the categories without a budget that get one. Nil lets the kernel
 // choose: all of them when there is no budget yet, otherwise none.
 IncludeIDs[]string
