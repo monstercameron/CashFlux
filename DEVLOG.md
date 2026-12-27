@@ -4,6 +4,10 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: the tax page in January
+
+On January 5 the Taxes page opened on the new year, for which the app has no rules yet, while the fourth payment for the old one was still due. The year now changes the day after that payment (`esttax.YearOf`). 2027 stays unknown on purpose: the IRS has published its payment days up to September, but not Form 1040-ES for 2027 with the rules that avoid a penalty. The sources are beside the numbers in `internal/esttax`.
+
 ## 2026-12-27: long reads stop together
 
 Home reads several long things at once. Each of them stopped for a millisecond after 30 ms of work, but while one stopped the other went on, and Go goes back to the browser only when nothing is left to do. So the pauses were there and the browser never got one. Now everybody who does long work stops together, and `kernel.Config.GiveTurn` says when the browser really had its turn: the app hands in `scheduler.Yield` of GoWebFrameWerks, because a timer alone can run out while Go collects its garbage. `kernel.Turn` puts the same stop between the parts of one long answer, and Home uses it between its tiles. The kernel keeps its timer for tests and tools without a browser.
