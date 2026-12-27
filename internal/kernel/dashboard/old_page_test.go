@@ -265,8 +265,9 @@ func TestBillsPaidOnesAreNotCounted(t *testing.T) {
 		t.Errorf("got %+v", bills)
 	}
 	forecast := load(t, api, march(dashboard.TileForecast)).Tiles.Forecast
-	// Free cash today is 198000 and 10000 in euro. Entered for next week: 7000. Five bills of 1000 a month.
-	if forecast.Today.Amount != usd(208000) || forecast.In30.Amount != usd(196000) || forecast.Accounts != 2 {
+	// Free cash today is 198000 and 10000 in euro. Entered for next week: 7000. Four bills of 1000 are
+	// still to come in 30 days, for the first one is paid.
+	if forecast.Today.Amount != usd(208000) || forecast.In30.Amount != usd(197000) || forecast.Accounts != 2 {
 		t.Errorf("forecast %+v", forecast)
 	}
 }

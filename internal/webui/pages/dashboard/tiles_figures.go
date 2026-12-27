@@ -201,7 +201,7 @@ func (p *home) forecastTile(context.Context) design.Tile {
 		},
 		Body: func(ctx context.Context) h.Node {
 			return h.Fragment(p.rows(ctx, "web.dashboard.forecast.title", forecastRows),
-				line(ctx, func(t *rx.Track) *design.Sentence { return leftOut(ctx, forecast(t).Today.Missing) }))
+				line(ctx, func(t *rx.Track) *design.Sentence { return leftOut(ctx, forecast(t).In90.Missing) }))
 		},
 	}
 }

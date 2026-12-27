@@ -4,13 +4,14 @@ package dashboard
 
 import (
 	"cmp"
+	"errors"
 	"maps"
 	"slices"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/accountview"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/categorytree"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dashboardview"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -367,79 +368,59 @@ func yesLast(a, b bool) int {
 	return 1
 }
 
-// forecast adds up the counting cash accounts in view (including overdrawn ones), now and after
-// planned payments. Transactions that are already entered for a later day count from that day.
+// forecast adds up the counting cash accounts in view (including overdrawn ones), now and after all that is
+// known to move them: the dues of Bills and the pages of the accounts, so that a bill that was paid early or
+// is entered for a later day counts once. What cannot be converted is left out, and its currency named.
 func (f *facts) forecast() (*Forecast, error) {
-	planned := accountview.PrepareProjectionInputs(f.recurring)
 	accounts := f.cashAccounts()
-	base, baseErr := f.balances(false)
-	want := make(map[string]int, len(accounts))
-	for i, a := range accounts {
-		want[a.ID] = i
+	book, err := f.savings()
+	if err != nil {
+		return nil, err
 	}
-	// Only transactions dated strictly after today can change balances at +30/+60/+90 days;
-	// day-0 balances are already in base from f.balances(false).
-	var futureByAcct [][]domain.Transaction
-	if baseErr == nil {
-		for i := range f.all {
-			t := &f.all[i]
-			idx, ok := want[t.AccountID]
-			if !ok || !dateutil.CalendarDayUTC(t.Date).After(f.today) {
-				continue
-			}
-			if futureByAcct == nil {
-				futureByAcct = make([][]domain.Transaction, len(accounts))
-			}
-			futureByAcct[idx] = append(futureByAcct[idx], *t)
-		}
+	now, err := f.balances(false)
+	if err != nil {
+		return nil, err
 	}
-	after := func(days int) (kernel.Total, error) {
-		sum, err := kernel.NewSummer(f.r)
-		if err != nil {
-			return kernel.Total{}, err
-		}
-		cutoff := f.today.AddDate(0, 0, days)
-		for i, account := range accounts {
-			var balance money.Money
-			if baseErr != nil {
-				balance, err = ledger.BalanceThrough(account, f.all, cutoff)
-				if err != nil {
-					return kernel.Total{}, err
-				}
-			} else {
-				balance = base[account.ID]
-				if days > 0 && futureByAcct != nil {
-					for _, t := range futureByAcct[i] {
-						if dateutil.CalendarDayUTC(t.Date).After(cutoff) {
-							continue
-						}
-						balance, err = balance.Add(t.Amount)
-						if err != nil {
-							return kernel.Total{}, err
-						}
-					}
-				}
-			}
-			projection, err := planned.ProjectFor(account, balance, f.today, days)
-			if err != nil {
-				return kernel.Total{}, err
-			}
-			if err := sum.Add(money.New(projection.End, balance.Currency)); err != nil {
-				return kernel.Total{}, err
-			}
-		}
-		return sum.Total(), nil
+	held := make([]money.Money, len(accounts))
+	place := make(map[string]int, len(accounts))
+	for i, account := range accounts {
+		held[i], place[account.ID] = now[account.ID], i
 	}
 	out := &Forecast{Accounts: len(accounts)}
+	if out.Today, err = f.sum(held); err != nil {
+		return nil, err
+	}
+	coming, err := book.Ahead(f.today.AddDate(0, 0, 90))
+	if err != nil {
+		return nil, err
+	}
+	var missing []string
 	for _, step := range []struct {
 		days  int
 		total *kernel.Total
-	}{{0, &out.Today}, {30, &out.In30}, {60, &out.In60}, {90, &out.In90}} {
-		total, err := after(step.days)
-		if err != nil {
+	}{{30, &out.In30}, {60, &out.In60}, {90, &out.In90}} {
+		until := f.today.AddDate(0, 0, step.days)
+		for ; len(coming) > 0 && !coming[0].Day.After(until); coming = coming[1:] {
+			i, ours := place[coming[0].AccountID]
+			if !ours {
+				continue
+			}
+			amount, err := f.rates.Convert(coming[0].Amount, held[i].Currency)
+			if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+				missing = append(missing, coming[0].Amount.Currency)
+				continue
+			}
+			if err == nil {
+				held[i], err = held[i].Add(amount)
+			}
+			if err != nil {
+				return nil, err
+			}
+		}
+		if *step.total, err = f.sum(held); err != nil {
 			return nil, err
 		}
-		*step.total = total
+		step.total.Missing = union(step.total.Missing, missing)
 	}
 	return out, nil
 }
