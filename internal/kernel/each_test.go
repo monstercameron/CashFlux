@@ -3,6 +3,7 @@
 package kernel_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math/rand/v2"
@@ -197,5 +198,57 @@ func TestStagedRecordsAreMerged(t *testing.T) {
 	}
 	if spent > 64<<10 {
 		t.Errorf("one staged payment made a walk over 3,000 take %d KB, want under 64", spent>>10)
+	}
+}
+
+// TestAWalkStopsAtTheFirstError stops a walk over staged and stored records wherever the visitor fails,
+// and a question whose turn fails.
+func TestAWalkStopsAtTheFirstError(t *testing.T) {
+	wrong := errors.New("enough")
+	turns := 0
+	f := kerneltest.New(t, func(c *kernel.Config) {
+		c.GiveTurn = func(context.Context) error {
+			if turns++; turns > 1 {
+				return wrong
+			}
+			return nil
+		}
+	})
+	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "chk", Name: "Checking", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD"})
+	payment := func(id string) domain.Transaction {
+		return domain.Transaction{ID: id, AccountID: "chk", Date: time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC), Payee: "Shop", Amount: money.New(-100, "USD")}
+	}
+	kerneltest.Seed(t, f, kernel.Transactions, payment("b"), payment("d"))
+	_, err := f.Kernel.Do(t.Context(), kernel.Command{Name: "test.stop", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		for _, id := range []string{"a", "c", "d", "e"} {
+			if err := kernel.Put(tx, kernel.Transactions, payment(id)); err != nil {
+				return err
+			}
+		}
+		for at, last := range []string{"a", "b", "c", "d", "e"} {
+			seen := ""
+			err := kernel.Each(tx, kernel.Transactions, func(v domain.Transaction) error {
+				if seen += v.ID; v.ID == last {
+					return wrong
+				}
+				return nil
+			})
+			if !errors.Is(err, wrong) || seen != "abcde"[:at+1] {
+				t.Errorf("a walk that ends at %s saw %q: %v", last, seen, err)
+			}
+		}
+		return kernel.Turn(tx) // in a command nobody else gets a turn
+	}})
+	if err != nil || turns != 0 {
+		t.Fatalf("the command: %v, and it gave %d turns", err, turns)
+	}
+	_, err = kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (int, error) {
+		if err := kernel.Turn(r); err != nil {
+			t.Errorf("the first turn: %v", err)
+		}
+		return 0, kernel.Turn(r)
+	})
+	if !errors.Is(err, wrong) || turns != 2 {
+		t.Errorf("a question went on after a turn that failed: %v after %d turns", err, turns)
 	}
 }
