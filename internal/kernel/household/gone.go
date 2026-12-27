@@ -129,20 +129,9 @@ func passIn(raw, from, to string, parts bool) (string, error) {
 		}
 	}
 	swap := func(ids []string) []string {
-		if !slices.Contains(ids, from) {
-			return ids
-		}
-		changed = true
-		var out []string
-		for _, id := range ids {
-			if id == from {
-				id = to
-			}
-			if id != "" && !slices.Contains(out, id) {
-				out = append(out, id)
-			}
-		}
-		return out
+		next, found := swapped(ids, from, to)
+		changed = changed || found
+		return next
 	}
 	var walk func(value any, people bool) (any, error)
 	walk = func(value any, people bool) (any, error) {
@@ -195,6 +184,23 @@ func passIn(raw, from, to string, parts bool) (string, error) {
 		return "", err
 	}
 	return strings.TrimSuffix(out.String(), "\n"), nil
+}
+
+// swapped puts to in the place of from in a list of people, once, or leaves from out when to is empty. It says
+// whether from was in the list.
+func swapped(ids []string, from, to string) (out []string, found bool) {
+	if !slices.Contains(ids, from) {
+		return ids, false
+	}
+	for _, id := range ids {
+		if id == from {
+			id = to
+		}
+		if id != "" && !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	return out, true
 }
 
 // ForgetPayments takes payments that are gone off the costs that were split from them. The costs stay.
