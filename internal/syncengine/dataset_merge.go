@@ -46,6 +46,37 @@ func unionByID[T any](base, overlay []T, idOf func(T) string) []T {
 	return out
 }
 
+func mergeAuditEntries(base, overlay []auditlog.Entry) []auditlog.Entry {
+	if len(base) == 0 {
+		return overlay
+	}
+	if len(overlay) == 0 {
+		return base
+	}
+	index := make(map[string]int, len(base)+len(overlay))
+	out := make([]auditlog.Entry, 0, len(base)+len(overlay))
+	for _, item := range base {
+		if item.ID != "" {
+			index[item.ID] = len(out)
+		}
+		out = append(out, item)
+	}
+	for _, item := range overlay {
+		if item.ID != "" {
+			if pos, exists := index[item.ID]; exists {
+				if item.Command == "sync.join" && out[pos].Command == "sync.join" && out[pos].At.Before(item.At) {
+					continue
+				}
+				out[pos] = item
+				continue
+			}
+			index[item.ID] = len(out)
+		}
+		out = append(out, item)
+	}
+	return out
+}
+
 func mergeMap(base, overlay map[string]string) map[string]string {
 	if len(base) == 0 && len(overlay) == 0 {
 		return nil
@@ -103,7 +134,7 @@ func mergeTypedDatasetsFull(base, overlay store.Dataset) store.Dataset {
 	out.SubscriptionCancellations = unionByID(base.SubscriptionCancellations, overlay.SubscriptionCancellations, func(v domain.SubscriptionCancellation) string { return v.ID })
 	out.DebtPaymentLinks = unionByID(base.DebtPaymentLinks, overlay.DebtPaymentLinks, func(v domain.DebtPaymentLink) string { return v.ID })
 	out.DebtPayeeRules = unionByID(base.DebtPayeeRules, overlay.DebtPayeeRules, func(v domain.DebtPayeeRule) string { return v.ID })
-	out.AuditEntries = unionByID(base.AuditEntries, overlay.AuditEntries, func(v auditlog.Entry) string { return v.ID })
+	out.AuditEntries = mergeAuditEntries(base.AuditEntries, overlay.AuditEntries)
 	out.TransferOperations = unionByID(base.TransferOperations, overlay.TransferOperations, func(v store.TransferOperationReceipt) string { return v.ID })
 	out.KV = mergeMap(base.KV, overlay.KV)
 	out.SettingsKV = mergeMap(base.SettingsKV, overlay.SettingsKV)
@@ -141,15 +172,15 @@ func DatasetToCheckpointSnapshot(rawJSON []byte) (conflictcheckpoint.Snapshot, m
 			ID:     a.ID,
 			Label:  strings.TrimSpace(a.Name),
 			Values: map[string]string{
-				"name":                 a.Name,
-				"class":                string(a.Class),
-				"type":                 string(a.Type),
-				"currency":             a.Currency,
-				"archived":             fmt.Sprintf("%t", a.Archived),
-				"opening_balance":      fmt.Sprintf("%d:%s", a.OpeningBalance.Amount, a.OpeningBalance.Currency),
-				"liability_sign":       string(a.LiabilitySign),
+				"name":                   a.Name,
+				"class":                  string(a.Class),
+				"type":                   string(a.Type),
+				"currency":               a.Currency,
+				"archived":               fmt.Sprintf("%t", a.Archived),
+				"opening_balance":        fmt.Sprintf("%d:%s", a.OpeningBalance.Amount, a.OpeningBalance.Currency),
+				"liability_sign":         string(a.LiabilitySign),
 				"exclude_from_net_worth": fmt.Sprintf("%t", a.ExcludeFromNetWorth),
-				"notes":                a.Notes,
+				"notes":                  a.Notes,
 			},
 		})
 	}

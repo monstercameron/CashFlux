@@ -75,7 +75,7 @@ func isSavedListKey(table, id string) bool {
 }
 
 func isAutoMergeableKey(table, id string) bool {
-	return isAlertKey(table, id) || isSavedListKey(table, id)
+	return isAlertKey(table, id) || isSavedListKey(table, id) || isSyncJoinKey(table, id)
 }
 
 // IsAlertKey reports whether (table, id) is an alert value that sync always joins without loss.
@@ -191,8 +191,10 @@ func keepLists(merged *store.Dataset, pending []store.RecordChange, local, serve
 		if err != nil {
 			return err
 		}
-		if !slices.ContainsFunc(merged.AuditEntries, func(e auditlog.Entry) bool { return e.ID == entry.ID }) {
+		if idx := slices.IndexFunc(merged.AuditEntries, func(e auditlog.Entry) bool { return e.ID == entry.ID }); idx < 0 {
 			merged.AuditEntries = append(merged.AuditEntries, entry)
+		} else if entry.At.Before(merged.AuditEntries[idx].At) {
+			merged.AuditEntries[idx] = entry
 		}
 	}
 	return nil
@@ -613,6 +615,7 @@ func setDatasetValue(ds *store.Dataset, table, key, value string) {
 func reconcileAutoMergeableChanges(localPending, remoteChanges []store.RecordChange, colliding map[RecordKey]struct{}) (apply []store.RecordChange, rewrite map[RecordKey]*store.RecordChange, remaining []RecordKey, err error) {
 	var hasAlerts bool
 	listSpecs := make([]savedListSpec, 0, len(savedListSpecs))
+	var joinKeys []RecordKey
 	for k := range colliding {
 		if isAlertKey(k.Table, k.ID) {
 			hasAlerts = true
@@ -620,6 +623,10 @@ func reconcileAutoMergeableChanges(localPending, remoteChanges []store.RecordCha
 		}
 		if spec, ok := findSavedListSpec(k.Table, k.ID); ok {
 			listSpecs = append(listSpecs, spec)
+			continue
+		}
+		if isSyncJoinKey(k.Table, k.ID) {
+			joinKeys = append(joinKeys, k)
 			continue
 		}
 		remaining = append(remaining, k)
@@ -742,6 +749,17 @@ func reconcileAutoMergeableChanges(localPending, remoteChanges []store.RecordCha
 				beforeRaw = rc.Before
 			}
 			joined = append(joined, joinedList{table: spec.table, id: spec.key, beforeRaw: beforeRaw, afterRaw: afterRaw})
+		}
+	}
+
+	for _, rk := range sortedKeySlice(joinKeys) {
+		lc, hasL := localCoalesced[rk]
+		rc, hasR := remoteCoalesced[rk]
+		if !hasL || !hasR {
+			continue
+		}
+		if !reconcileSyncJoinKey(rk, lc, rc, handled, &apply, rewrite) {
+			remaining = append(remaining, rk)
 		}
 	}
 

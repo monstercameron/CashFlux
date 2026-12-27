@@ -3,7 +3,9 @@
 package syncengine
 
 import (
+	"bytes"
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/auditlog"
@@ -215,4 +217,49 @@ func touchesAnyItemID(spec savedListSpec, before, after string, targets map[stri
 		}
 	}
 	return false
+}
+
+func isSyncJoinKey(table, id string) bool {
+	return table == auditLogTable && strings.HasPrefix(id, "sync-join-")
+}
+
+// reconcileSyncJoinKey resolves two concurrent sync.join audit entries with the same ID and
+// identical joined-list changes (differing only in timestamp) by keeping the earlier timestamp.
+func reconcileSyncJoinKey(
+	rk RecordKey,
+	lc, rc store.RecordChange,
+	handled map[RecordKey]bool,
+	apply *[]store.RecordChange,
+	rewrite map[RecordKey]*store.RecordChange,
+) bool {
+	var le, re auditlog.Entry
+	if len(lc.After) == 0 || len(rc.After) == 0 || json.Unmarshal(lc.After, &le) != nil || json.Unmarshal(rc.After, &re) != nil {
+		return false
+	}
+	if le.Command != "sync.join" || re.Command != "sync.join" || le.ID != re.ID || !sameSyncJoinChanges(le.Changes, re.Changes) {
+		return false
+	}
+	handled[rk] = true
+	if bytes.Equal(lc.After, rc.After) {
+		rewrite[rk] = nil
+		return true
+	}
+	if re.At.Before(le.At) {
+		*apply = append(*apply, store.RecordChange{Table: rk.Table, ID: rk.ID, Before: lc.After, After: rc.After})
+		rewrite[rk] = nil
+		return true
+	}
+	ch := store.RecordChange{Table: rk.Table, ID: rk.ID, Before: rc.After, After: lc.After}
+	rewrite[rk] = &ch
+	return true
+}
+
+func sameSyncJoinChanges(a, b auditlog.Changes) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	sa, sb := sortedAuditChanges(a), sortedAuditChanges(b)
+	return slices.EqualFunc(sa, sb, func(x, y auditlog.RecordChange) bool {
+		return x.Table == y.Table && x.ID == y.ID && x.After == y.After
+	})
 }

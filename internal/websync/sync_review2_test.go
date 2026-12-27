@@ -6,11 +6,14 @@ package websync_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/auditlog"
+	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
@@ -632,4 +635,65 @@ func TestDeletedAccountUsedOnOtherDeviceStaysAndTellsRemover(t *testing.T) {
 			})
 		})
 	}
+}
+
+// N9: When two devices independently join a saved list to the same value at slightly different
+// timestamps, the matching sync.join audit entries must auto-merge keeping the earlier timestamp
+// rather than triggering a conflict.
+func TestSameSyncJoinOnTwoDevicesAutoMergesKeepingEarlierTime(t *testing.T) {
+	r2WithTimeout(t, 60*time.Second, func(ctx context.Context) {
+		devs := reviewCluster(t, ctx, "n9join", seedReviewHousehold(t, 30, 0), "c")
+		a, b, c := devs[0], devs[1], devs[2]
+		const key = "cashflux:billmatch:refused"
+
+		a.setValue(ctx, kernel.Values, key, `["a"]`)
+		b.setValue(ctx, kernel.Values, key, `["b"]`)
+		time.Sleep(10 * time.Millisecond)
+		c.setValue(ctx, kernel.Values, key, `["b"]`)
+
+		var off atomic.Bool
+		off.Store(true)
+		b.caller.setHook(func(_ context.Context, m string) error {
+			if off.Load() && m == backendrpc.MethodBlobSyncAppendChanges {
+				return errors.New("offline")
+			}
+			return nil
+		})
+		a.sync(ctx)
+		b.sync(ctx) // pulls A's ["a"], joins locally with earlier timestamp, cannot push yet
+		var bJoinAt time.Time
+		for _, e := range b.data().AuditEntries {
+			if e.Command == "sync.join" {
+				bJoinAt = e.At
+			}
+		}
+		if bJoinAt.IsZero() {
+			t.Fatal("expected B to create a sync.join entry")
+		}
+
+		c.sync(ctx) // pulls A's ["a"], joins with later timestamp and pushes
+		off.Store(false)
+
+		if st := b.sync(ctx); st != settings.SyncDone {
+			cf, _ := b.syncer.Conflict(ctx)
+			t.Fatalf("B state = %s (conflict=%+v), want SyncDone with no conflict", st, cf)
+		}
+		reviewSettleAll(ctx, a, b, c)
+		assertReviewSame(t, a, b, c)
+
+		joins := 0
+		var finalJoinAt time.Time
+		for _, e := range a.data().AuditEntries {
+			if e.Command == "sync.join" {
+				joins++
+				finalJoinAt = e.At
+			}
+		}
+		if joins != 1 {
+			t.Fatalf("got %d sync.join entries, want 1", joins)
+		}
+		if !finalJoinAt.Equal(bJoinAt) {
+			t.Errorf("kept sync.join time = %v, want earlier time %v", finalJoinAt, bJoinAt)
+		}
+	})
 }
