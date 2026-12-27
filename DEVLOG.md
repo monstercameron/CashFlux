@@ -1,3 +1,11 @@
+## 2026-12-27 — Proving budgets, paydays and the age of money
+
+What is assigned and what is left to assign add up to the income, a budget that is spent exactly is not over, and every day belongs to one budget period, also for periods of two weeks before the anchor day. A payday never gives a goal more than its account has. Go is tested against about 6,000 numbers from the models, and no wrong figure came out.
+
+The proofs point at two things that look odd and that no page shows. `ResolveAllocation` puts the percent lost to rounding on savings even without any savings, but nothing calls it any more. `ProjectBudgetPace` calls a period on track that has ended over its limit. Whoever reads `OnTrack` has to look at `PeriodEnded` first.
+
+The review also asked which of the proved functions the new app contains, by letting the linker list what it reaches (`go build -gcflags=all=-l -ldflags=-dumpdep ./cmd/cashflux-web`). About half are not in it: subscriptions, the payday waterfall, the age of money, forecasts, balances from statements and most of `internal/reports` serve the old app only. What the new app works out for a zero-based month is in `kernel/budgets/totals.go` and has no proof yet. That comes next, and from now on a function has to be on that list before somebody proves it.
+
 ## 2026-12-27 — Proving reports, sales and subscriptions
 
 The parts of a report add up to its totals, also with currencies that have no rate: those are named and never counted as zero. For sales in several currencies, short-term and long-term gains add up to the net gain to the cent, because one of the two is worked out from the converted total and not converted by itself. Go is tested against about 2,700 numbers from the models, and no mistake came out.
