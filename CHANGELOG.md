@@ -121,6 +121,13 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- The cash forecast shows what a transfer between two currencies costs, and names the rate that is missing.
+- Refunds dated ahead no longer change today's round-ups, savings for retirement and monthly costs.
+- An alert about a payment or a budget goes when its reason is gone.
+- A missing exchange rate is only asked for when a figure on the page needs it.
+- Home shows the payments of one person by the same rule as Transactions, and no bill for somebody else's debt.
+- A line that is opened in Reports shows the payments without an exchange rate as well.
+- The method with one everyday amount is judged by that amount on Home, Health and in alerts too.
 - An account that two people own in parts is in the view of both.
 - Household says whose spending it is by whose account it is, as Reports and Home do.
 - Sums in Studio's steps count money back as less spending instead of more.

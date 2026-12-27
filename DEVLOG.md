@@ -4,6 +4,12 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: The fifth check of whole books, and where the checks stand
+
+The fifth check of whole books found nine faults. Five have one root: Undo from Activity takes back an older change while later ones stay, and then only invariants are asked, not the rules that forms keep. So every such rule becomes an invariant or gets a reason why not. One fault came from a repair of the day before: a transfer of the same morning settled a decision of the afternoon.
+
+The tests of all checkers run together on the newest code now, in half a minute. All of them pass for plans, records and whole books of the fourth check and for records of the fifth. Four faults of the debts are left, seven of the plans and the nine new ones.
+
 ## 2026-12-27: Whole books repaired, and the fifth check of the plans
 
 The seven faults of whole books are repaired; the tests of the checker pass on the newest code. One new test runs 329 commands with Undo and Redo and compares every record. It found two more by itself: a view change was not known as an Undo, and an errand of one workflow was run after the change of another.
