@@ -14,6 +14,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/reports"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/settings"
+	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
 
 // taxed answers Tax with one year, for the states the examples do not have.
@@ -161,4 +163,110 @@ func TestFullReportTableRegionsHaveUniqueNames(t *testing.T) {
 	if seen["Every category over time"] > 0 {
 		t.Errorf("table region duplicates enclosing panel heading 'Every category over time'")
 	}
+}
+
+func TestTaxesYearAroundJanuaryDueDate(t *testing.T) {
+	day := func(y int, m time.Month, d int) time.Time { return time.Date(y, m, d, 0, 0, 0, 0, time.UTC) }
+	setup := func(t *testing.T, now time.Time) *webuitest.App {
+		t.Helper()
+		app := webuitest.New(t)
+		app.Clock.Set(day(2026, time.December, 22).Add(15 * time.Hour))
+		seed(t, app, func(tx *kernel.Tx) error {
+			return kernel.PutSettings(tx, settings.Settings{BaseCurrency: "USD"})
+		})
+		kerneltest.Seed(t, app.Fixture, kernel.Accounts, account("checking", "Checking", "", "USD", domain.TypeChecking))
+		kerneltest.Seed(t, app.Fixture, kernel.Categories,
+			category("office", "Office", domain.ClassFlex, "18"),
+			domain.Category{ID: "gigs", Name: "Gigs", Kind: domain.KindIncome},
+		)
+		// Household from R7-specialist-15-6: $10,010 income less $25 deductible = $9,985 net at 25%
+		// -> $2,496.25 tax, 90% = $2,246.63 due on Jan 15, 2027.
+		kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+			paid("gig-1", on(1, 15), "Client", "gigs", "checking", 1_000),
+			paid("gig-2", on(3, 9), "Client", "gigs", "checking", 1_000_000),
+			paid("ded-1", on(3, 10), "Paper", "office", "checking", -2_500),
+		)
+		area := reports.New(app.Kernel)
+		before, err := area.Tax(t.Context(), 2026)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rate := 2500
+		if _, err := area.EditTax(t.Context(), reports.TaxEdit{
+			Stamp:    before.Stamp,
+			TaxDraft: reports.TaxDraft{Year: 2026, IncomeCategoryIDs: []string{"gigs"}, Rate: &rate},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		app.Clock.Set(now.Add(15 * time.Hour))
+		return app
+	}
+
+	pickerText := func(t *testing.T, s *webuitest.Screen) string {
+		t.Helper()
+		return s.Find("group", "Year").Text()
+	}
+
+	t.Run("2026-12-31 opens 2026", func(t *testing.T) {
+		s := at(t, setup(t, day(2026, time.December, 31)), "/reports?view=tax")
+		sees(t, s, "You can deduct $25 in 2026 so far.", "Send $2,247 by Jan 15, 2027.",
+			"Tax to send for 2026", "The last payment for 2026 is due Jan 15, 2027.", "$2,246.63")
+		if got := pickerText(t, s); got != "2026" {
+			t.Errorf("year picker = %q, want 2026", got)
+		}
+	})
+
+	t.Run("2027-01-05 opens 2026 and lets user step to 2027 or 2025", func(t *testing.T) {
+		app := setup(t, day(2027, time.January, 5))
+		s := at(t, app, "/reports?view=tax")
+		sees(t, s, "You can deduct $25 in 2026.", "Send $2,247 by Jan 15.",
+			"Tax to send for 2026", "The last payment for 2026 is due Jan 15.", "$2,246.63")
+		if got := pickerText(t, s); got != "2026" {
+			t.Errorf("year picker = %q, want 2026", got)
+		}
+		// Stepping forward from 2026 moves to 2027 and stays there.
+		s.Press("button", "Next year")
+		sees(t, s, "Nothing is marked as deductible in 2027 so far.")
+		lacks(t, s, "Tax to send")
+		if got := pickerText(t, s); got != "2027" {
+			t.Errorf("year picker after Next year = %q, want 2027", got)
+		}
+		// Stepping back returns to 2026 with the estimate.
+		s.Press("button", "Previous year")
+		sees(t, s, "Tax to send for 2026", "$2,246.63")
+		if got := pickerText(t, s); got != "2026" {
+			t.Errorf("year picker after returning = %q, want 2026", got)
+		}
+		// Direct URL for a chosen year stays on that year.
+		chosen := at(t, app, "/reports?view=tax&year=2027")
+		sees(t, chosen, "Nothing is marked as deductible in 2027 so far.")
+		if got := pickerText(t, chosen); got != "2027" {
+			t.Errorf("chosen year picker = %q, want 2027", got)
+		}
+	})
+
+	t.Run("2027-01-15 last payment day still opens 2026", func(t *testing.T) {
+		s := at(t, setup(t, day(2027, time.January, 15)), "/reports?view=tax")
+		sees(t, s, "You can deduct $25 in 2026.", "Tax to send for 2026",
+			"The last payment for 2026 is due today.", "$2,246.63")
+		if got := pickerText(t, s); got != "2026" {
+			t.Errorf("year picker = %q, want 2026", got)
+		}
+	})
+
+	t.Run("2027-01-16 day after opens 2027 while chosen 2026 stays 2026", func(t *testing.T) {
+		app := setup(t, day(2027, time.January, 16))
+		s := at(t, app, "/reports?view=tax")
+		sees(t, s, "Nothing is marked as deductible in 2027 so far.")
+		lacks(t, s, "Tax to send")
+		if got := pickerText(t, s); got != "2027" {
+			t.Errorf("year picker = %q, want 2027", got)
+		}
+		chosen := at(t, app, "/reports?view=tax&year=2026")
+		sees(t, chosen, "You can deduct $25 in 2026.", "Tax to send for 2026",
+			"The last payment for 2026 was due yesterday.", "$2,246.63")
+		if got := pickerText(t, chosen); got != "2026" {
+			t.Errorf("chosen 2026 year picker = %q, want 2026", got)
+		}
+	})
 }

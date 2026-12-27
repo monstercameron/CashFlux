@@ -204,3 +204,89 @@ func TestSales(t *testing.T) {
 		t.Errorf("no sales:\n%s", got)
 	}
 }
+
+// TestTaxYearAroundJanuaryDueDate covers R7-specialist-15-6: until 2026's fourth payment day
+// (2027-01-15) has passed, Tax(0) opens on 2026 with its $2,246.63 estimate; the day after it
+// moves to 2027, and an explicitly chosen year always stays chosen.
+func TestTaxYearAroundJanuaryDueDate(t *testing.T) {
+	day := func(y int, m time.Month, d int) time.Time { return time.Date(y, m, d, 0, 0, 0, 0, time.UTC) }
+	setup := func(t *testing.T, now time.Time) (*kerneltest.Fixture, reports.API) {
+		t.Helper()
+		f, api := household(t)
+		// Household from R7-specialist-15-6: $10,010 gigs income less $25 deductible = $9,985 net at 25%,
+		// giving $2,496.25 annual tax and 90% = $2,246.63 due on Jan 15, 2027.
+		kerneltest.Seed(t, f, kernel.Transactions, paid("gig", on(3, 9), 1_000_000, "gigs"))
+		must[kernel.Receipt](t)(api.EditTax(t.Context(), reports.TaxEdit{
+			Stamp: tax(t, api, 2026).Stamp,
+			TaxDraft: reports.TaxDraft{
+				Year: 2026, IncomeCategoryIDs: []string{"gigs"}, Rate: some(2500),
+			},
+		}))
+		f.Clock.Set(now.Add(15 * time.Hour))
+		return f, api
+	}
+
+	due2026 := day(2027, time.January, 15)
+	for _, tc := range []struct {
+		name              string
+		now               time.Time
+		asked             int
+		wantYear          int
+		wantDefaultYear   int
+		wantNoRules       bool
+		wantLastDuePassed bool
+		wantEstimate      bool
+		wantDue           int64
+	}{
+		{"Dec 31 default opens 2026", day(2026, time.December, 31), 0, 2026, 2026, false, false, true, 224_663},
+		{"Jan 5 default opens 2026", day(2027, time.January, 5), 0, 2026, 2026, false, false, true, 224_663},
+		{"Jan 15 last payment day opens 2026", day(2027, time.January, 15), 0, 2026, 2026, false, false, true, 224_663},
+		{"Jan 16 day after opens 2027", day(2027, time.January, 16), 0, 2027, 2027, true, false, false, 0},
+		{"Jan 5 chosen 2027 stays 2027", day(2027, time.January, 5), 2027, 2027, 2026, true, false, false, 0},
+		{"Jan 5 chosen 2025 stays 2025", day(2027, time.January, 5), 2025, 2025, 2026, false, true, false, 0},
+		{"Jan 16 chosen 2026 stays 2026", day(2027, time.January, 16), 2026, 2026, 2027, false, true, true, 224_663},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, api := setup(t, tc.now)
+			got := tax(t, api, tc.asked)
+			if got.Span.From.Year() != tc.wantYear || got.Draft.Year != tc.wantYear {
+				t.Fatalf("year = span %d / draft %d, want %d", got.Span.From.Year(), got.Draft.Year, tc.wantYear)
+			}
+			if got.DefaultYear != tc.wantDefaultYear {
+				t.Errorf("DefaultYear = %d, want %d", got.DefaultYear, tc.wantDefaultYear)
+			}
+			if got.NoRules != tc.wantNoRules {
+				t.Fatalf("NoRules = %v, want %v", got.NoRules, tc.wantNoRules)
+			}
+			if got.LastDuePassed != tc.wantLastDuePassed {
+				t.Errorf("LastDuePassed = %v, want %v", got.LastDuePassed, tc.wantLastDuePassed)
+			}
+			if tc.wantEstimate {
+				if got.Estimate == nil {
+					t.Fatalf("expected estimate for %d on %s, got nil", tc.wantYear, tc.now.Format(time.DateOnly))
+				}
+				if got.Estimate.Due != usd(tc.wantDue) || !got.Estimate.DueDay.Equal(due2026) || got.Estimate.Payment != 4 {
+					t.Errorf("estimate = %+v, want Due=%v DueDay=%s Payment=4", got.Estimate, usd(tc.wantDue), due2026.Format(time.DateOnly))
+				}
+			} else if got.Estimate != nil {
+				t.Errorf("unexpected estimate: %+v", got.Estimate)
+			}
+		})
+	}
+
+	// Default tax CSV download on Jan 5 also uses 2026, matching Tax(0).
+	_, api := setup(t, day(2027, time.January, 5))
+	gotCSV := file(t, api, march, reports.FileRequest{Kind: reports.DeductionsFile})
+	if want := "line,category,amount,currency,days\n18,Office,20.00,USD,2026-01-01/2026-12-31\n,Gifts,5.00,USD,2026-01-01/2026-12-31\n"; gotCSV != want {
+		t.Errorf("default deductions file on 2027-01-05:\ngot:\n%s\nwant:\n%s", gotCSV, want)
+	}
+
+	// Legacy tax-plan fallback applies to 2026 when opened in early January 2027.
+	fOld, apiOld := household(t)
+	value(t, fOld, kernel.SettingValues, "cashflux:tax-plan", `{"effectiveRatePct":25,"priorYearTaxMinor":800}`)
+	fOld.Clock.Set(day(2027, time.January, 5).Add(15 * time.Hour))
+	gotOld := tax(t, apiOld, 0)
+	if gotOld.Draft.Year != 2026 || gotOld.Draft.Rate == nil || *gotOld.Draft.Rate != 2500 {
+		t.Errorf("legacy tax plan on 2027-01-05: %+v", gotOld.Draft)
+	}
+}

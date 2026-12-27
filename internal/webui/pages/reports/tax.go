@@ -51,7 +51,7 @@ func taxPage(ctx context.Context, rc *router.Context, area reports.API) h.Node {
 			Title: kit.Msg("web.reports.tax"),
 			Scope: func(ctx context.Context) h.Node {
 				return h.If(x.data.Ready, func(ctx context.Context) h.Node {
-					return design.Period(ctx, rc, design.PeriodOpts{Years: true, Today: design.Field(x.data, func(tax reports.Tax) time.Time { return tax.Today })})
+					return design.Period(ctx, rc, design.PeriodOpts{Years: true, Today: design.Field(x.data, defaultTaxDay)})
 				})
 			},
 			MoreFn:   x.menu(ctx),
@@ -78,12 +78,35 @@ func (x *taxes) menu(ctx context.Context) rx.Getter[[]widgets.MenuEntry] {
 	}
 }
 
-// yearOf is 0, the current year, for a word that is none.
+// yearOf is 0, the default tax year, for a word that is none.
 func yearOf(word string) int {
 	if day, err := time.Parse(yearLayout, word); err == nil {
 		return day.Year()
 	}
 	return 0
+}
+
+// defaultTaxDay gives design.Period the year Tax(0) opens on, so the year picker matches the page
+// before the last payment day of the prior year has passed.
+func defaultTaxDay(tax reports.Tax) time.Time {
+	if tax.DefaultYear > 0 {
+		return time.Date(tax.DefaultYear, time.January, 1, 0, 0, 0, 0, time.UTC)
+	}
+	if !tax.Span.From.IsZero() {
+		return tax.Span.From
+	}
+	return tax.Today
+}
+
+// shownYear returns the calendar year this Tax answer is about.
+func shownYear(tax reports.Tax) int {
+	if tax.Draft.Year > 0 {
+		return tax.Draft.Year
+	}
+	if !tax.Span.From.IsZero() {
+		return tax.Span.From.Year()
+	}
+	return tax.Today.Year()
 }
 
 func taxOpening(ctx context.Context, tax reports.Tax, loaded bool) *design.Opening {
@@ -245,13 +268,20 @@ func (x *taxes) estimated(ctx context.Context, tax rx.Getter[reports.Tax]) h.Nod
 		if known {
 			label, content = "web.reports.tax.edit", func(ctx context.Context) h.Node { return estimateFacts(ctx, tax) }
 		}
-		return design.Panel(ctx, widgets.PanelOpts{Common: kit.Common{ID: "estimate"}, Title: kit.Msg("web.reports.tax.estimate"), HeadingLevel: 2, Body: func(ctx context.Context) h.Node {
-			parts := []h.Item{content(ctx), says(func(t *rx.Track) []design.Sentence {
-				if e := tax(t).Estimate; e != nil && len(e.Missing) > 0 {
-					return []design.Sentence{design.Say("web.reports.because.missing", design.Word("currencies", currencies(ctx, e.Missing)))}
-				}
-				return nil
-			})}
+		title := kit.Fn(func(t *rx.Track) string {
+			return i18n.T(ctx, "web.reports.tax.estimate", i18n.Int("year", shownYear(tax(t))))
+		})
+		return design.Panel(ctx, widgets.PanelOpts{Common: kit.Common{ID: "estimate"}, Title: title, HeadingLevel: 2, Body: func(ctx context.Context) h.Node {
+			parts := []h.Item{
+				content(ctx),
+				says(func(t *rx.Track) []design.Sentence { return lastPaymentLine(ctx, tax(t)) }),
+				says(func(t *rx.Track) []design.Sentence {
+					if e := tax(t).Estimate; e != nil && len(e.Missing) > 0 {
+						return []design.Sentence{design.Say("web.reports.because.missing", design.Word("currencies", currencies(ctx, e.Missing)))}
+					}
+					return nil
+				}),
+			}
 			if canEdit {
 				parts = append(parts, h.Div(design.Button(ctx, kit.ButtonOpts{
 					Common: kit.Common{ID: "taxes"}, Label: kit.Msg(label), Variant: kit.Outline,
@@ -261,6 +291,21 @@ func (x *taxes) estimated(ctx context.Context, tax rx.Getter[reports.Tax]) h.Nod
 			return h.Fragment(append(parts, h.P(ds.Muted, kit.Msg("web.reports.tax.advice").Node(ctx)))...)
 		}})
 	})
+}
+
+func lastPaymentLine(ctx context.Context, tax reports.Tax) []design.Sentence {
+	if len(tax.DueDays) == 0 {
+		return nil
+	}
+	key := "web.reports.tax.lastDue"
+	if tax.LastDuePassed {
+		key = "web.reports.tax.lastDuePassed"
+	}
+	last := tax.DueDays[len(tax.DueDays)-1]
+	return []design.Sentence{design.Say(key,
+		design.Word("year", strconv.Itoa(shownYear(tax))),
+		design.Word("day", design.Day(ctx, last, tax.Today)),
+	)}
 }
 
 func estimateFacts(ctx context.Context, tax rx.Getter[reports.Tax]) h.Node {

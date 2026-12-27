@@ -53,9 +53,12 @@ type File struct {
 // Tax is what a household needs for the taxes of one calendar year. A year that still runs ends
 // today.
 type Tax struct {
-	Today   time.Time
-	CanEdit bool
-	Span    Span
+	Today time.Time
+	// DefaultYear is the year Tax(0) opens on: the year before until its last payment day has
+	// passed, then Today's year.
+	DefaultYear int
+	CanEdit     bool
+	Span        Span
 	// Deductible is what was spent under categories marked as deductible. Lines has it by line of the
 	// tax form, in the order of the form, and what has no line last. They add up to it.
 	Deductible kernel.Total
@@ -70,9 +73,11 @@ type Tax struct {
 	Draft   TaxDraft
 	Stamp   kernel.Stamp
 	// Income are the income categories to choose from, and DueDays the four days on which tax for
-	// this year has to be sent. The last one is in the next year.
-	Income  []Choice
-	DueDays []time.Time
+	// this year has to be sent. The last one is in the next year. LastDuePassed reports whether the
+	// last of DueDays is before Today.
+	Income        []Choice
+	DueDays       []time.Time
+	LastDuePassed bool
 }
 
 // TaxLine is a line of the form for income from a business.

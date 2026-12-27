@@ -63,8 +63,8 @@ type API interface {
 	// ForgetView deletes a saved view.
 	ForgetView(ctx context.Context, viewID string) (kernel.Receipt, error)
 
-	// Tax returns the figures for the taxes of a calendar year; 0 is the current one. They are
-	// always those of the whole household.
+	// Tax returns the taxes of a calendar year; 0 is the year whose next payment is due
+	// (the year before until its last payment day has passed). Always for the whole household.
 	Tax(ctx context.Context, year int) (Tax, error)
 	// EditTax replaces what the household entered for a year. It needs the right to edit records and
 	// is refused with ProblemRate, ProblemAmount or ProblemCategory.

@@ -32,7 +32,14 @@ const (
 	HighIncomeSeparate = 7_500_000
 
 	firstYear = 2003
-	// lastYear is the last year these rules were checked for.
+	// lastYear is the last year these rules were checked for against official IRS Form 1040-ES
+	// instructions. Checked on 2026-12-27:
+	//   - https://www.irs.gov/pub/irs-pdf/f1040es.pdf (still 2026 Form 1040-ES, Feb 12, 2026)
+	//   - https://www.irs.gov/forms-pubs/about-form-1040-es (last reviewed Dec 9, 2026; 2027 draft not published)
+	//   - https://www.irs.gov/pub/irs-pdf/p505.pdf (still 2026 Publication 505, Mar 31, 2026)
+	//   - https://www.irs.gov/pub/irs-pdf/p509.pdf (2027 Publication 509, Nov 24, 2026: lists Jan 15, 2027
+	//     as 2026's final payment and Apr 15, Jun 15, Sep 15, 2027 for 2027, without 2027's Jan 2028 date)
+	// 2027 stays unknown here until 2027 Form 1040-ES is published.
 	lastYear = 2026
 	payments = 4
 )

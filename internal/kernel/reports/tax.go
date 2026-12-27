@@ -26,10 +26,11 @@ import (
 const taxCurrency = "USD"
 
 func (f *facts) tax(year int, canEdit bool) (Tax, error) {
+	defaultYear := esttax.YearOf(f.today)
 	if year == 0 {
-		year = f.today.Year()
+		year = defaultYear
 	}
-	out := Tax{Today: f.today, CanEdit: canEdit, Span: f.year(year), NoRules: !f.rules(year)}
+	out := Tax{Today: f.today, DefaultYear: defaultYear, CanEdit: canEdit, Span: f.year(year), NoRules: !f.rules(year)}
 	var err error
 	if out.Lines, out.Deductible, err = f.deductible(year); err != nil {
 		return Tax{}, err
@@ -45,6 +46,7 @@ func (f *facts) tax(year int, canEdit bool) (Tax, error) {
 	}
 	dates := esttax.DueDates(year)
 	out.DueDays = dates[:]
+	out.LastDuePassed = f.today.After(dates[len(dates)-1])
 	for _, category := range byName(slices.Clone(f.categories), func(c domain.Category) (string, string) { return c.Name, c.ID }) {
 		if category.Kind == domain.KindIncome {
 			out.Income = append(out.Income, Choice{ID: category.ID, Name: category.Name})
@@ -273,7 +275,7 @@ func (f *facts) sales(days lookback.Period) (*Sales, error) {
 // taxDays returns the days of a year up to today, for a file.
 func (f *facts) taxDays(year int) (int, time.Time, time.Time) {
 	if year == 0 {
-		year = f.today.Year()
+		year = esttax.YearOf(f.today)
 	}
 	span := f.year(year)
 	return year, span.From, span.To

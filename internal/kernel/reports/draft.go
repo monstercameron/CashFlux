@@ -10,6 +10,7 @@ import (
 	"strconv"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/esttax"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -94,7 +95,7 @@ func (f *facts) draft(year int) (TaxDraft, kernel.Stamp, error) {
 		return TaxDraft{}, "", err
 	}
 	own, ok := all[strconv.Itoa(year)]
-	if !ok && year == f.today.Year() {
+	if !ok && year == esttax.YearOf(f.today) {
 		if own, err = f.oldPlan(); err != nil {
 			return TaxDraft{}, "", err
 		}
