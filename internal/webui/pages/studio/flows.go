@@ -127,7 +127,9 @@ func (p *page) readyFlow(ctx context.Context, id string, now tried) h.Node {
 func (p *page) flowList(ctx context.Context) h.Node {
 	return design.Load(ctx, design.LoadOpts[flowsResult]{
 		Data: p.flows, Lines: 4,
-		Empty:     func(res flowsResult) bool { return res.loaded && len(res.page.On)+len(res.page.Off)+len(res.page.Damaged) == 0 },
+		Empty: func(res flowsResult) bool {
+			return res.loaded && len(res.page.On)+len(res.page.Off)+len(res.page.Damaged) == 0
+		},
 		EmptyView: &widgets.EmptyOpts{Title: kit.Msg("web.studio.flow.empty"), Text: kit.Msg("web.studio.flow.empty.text"), HeadingLevel: 2, Compact: true},
 		View: func(ctx context.Context, res rx.Getter[flowsResult]) h.Node {
 			return h.IfElse(func(t *rx.Track) bool { return res(t).loaded }, func(ctx context.Context) h.Node {
