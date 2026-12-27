@@ -344,3 +344,20 @@ func TestMeterOverPercentDifferentiatesSeverity(t *testing.T) {
 		t.Errorf("expected asymptotic growth 10 < w224(%v) < w256(%v) < 20", w224, w256)
 	}
 }
+
+// A dock that rests in the page keeps no room for itself. At 320 px with text at 200% that room was more than
+// the screen had, and the browser put what took the focus behind the header.
+func TestARestingDockKeepsNoRoom(t *testing.T) {
+	rules := strings.ReplaceAll(css.RenderGlobalCSS(messageRules()), " ", "")
+	const room = `:is(a,button,input,select,textarea,summary,[tabindex]):not([data-dock]*){scroll-margin-bottom:var(--message-room,0px)}`
+	kept := strings.Index(rules, `[data-page]:has([data-dock][data-pinned="true"]):is(a,button,input,select,textarea,summary,[tabindex]):not([data-dock]*){scroll-margin-bottom:calc(var(--dock`)
+	for _, want := range []string{
+		`[data-page]:has([data-dock][data-pinned="true"][data-crowded="true"])` + room,
+		`@media(max-height:34rem){[data-page]:has([data-dock][data-pinned="true"])` + room,
+		`@media(max-width:20rem){[data-page]:has([data-dock][data-pinned="true"])` + room,
+	} {
+		if at := strings.Index(rules, want); kept < 0 || at < kept {
+			t.Errorf("missing after the room of a pinned dock: %s in:\n%s", want, rules)
+		}
+	}
+}

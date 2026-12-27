@@ -62,6 +62,8 @@ func messageRules() []css.GlobalRule {
 		viewer = openSurface + `:has(> [data-arrows])`
 		middle = `[data-top]:has(> ` + openSurface + `)`
 		pinned = `[data-dock][data-pinned="true"]`
+		beside = `:is(a, button, input, select, textarea, summary, [tabindex]):not([data-dock] *)`
+		rests  = "scroll-margin-bottom: var(--message-room, 0px)"
 		modal  = drawer + `, [data-top] > ` + openSurface + `, ` + openSurface + ` > [data-arrows]`
 		open   = `:root:has(` + modal + `) [data-toast-width]`
 		flow   = `[data-toast-width][data-flow="true"]`
@@ -88,7 +90,12 @@ func messageRules() []css.GlobalRule {
 		// Keep what takes the focus or is scrolled into view clear of a message.
 		css.Global(css.LayerWhen, ":is("+drawer+", "+viewer+", "+middle+")", css.Decls("scroll-padding-bottom: var(--message-room, 0px)")),
 		css.Global(css.LayerWhen, `:root:not(:has(`+pinned+`, `+flow+`))`, css.Decls("scroll-padding-bottom: calc("+bottomBarRoom+" + max(var(--fw-space-sm), var(--message-room, 0px)))")),
-		css.Global(css.LayerWhen, `[data-page]:has(`+pinned+`) :is(a, button, input, select, textarea, summary, [tabindex]):not([data-dock] *)`, css.Decls("scroll-margin-bottom: calc(var(--dock, 0px) + 3 * var(--fw-space-sm) + var(--fw-space-xs) + var(--message-room, 0px))")),
+		css.Global(css.LayerWhen, `[data-page]:has(`+pinned+`) `+beside, css.Decls("scroll-margin-bottom: calc(var(--dock, 0px) + 3 * var(--fw-space-sm) + var(--fw-space-xs) + var(--message-room, 0px))")),
+		// A dock that rests in the page covers nothing. Room for it would be more than a small screen with large
+		// text has, and the browser would put what takes the focus behind the header.
+		css.Global(css.LayerWhen, `[data-page]:has(`+pinned+`[data-crowded="true"]) `+beside, css.Decls(rests)),
+		css.GlobalMedia(css.LayerWhen, "(max-height: 34rem)", `[data-page]:has(`+pinned+`) `+beside, css.Decls(rests)),
+		css.GlobalMedia(css.LayerWhen, "(max-width: 20rem)", `[data-page]:has(`+pinned+`) `+beside, css.Decls(rests)),
 		css.Global(css.LayerWhen, `:root [data-page] > `+pinned+` :is(a, button)`, css.Decls("scroll-margin-bottom: 0")),
 		css.Global(css.LayerWhen, `:root:not(:has(`+modal+`, `+pinned+`)) `+flow, css.Decls("position: relative; inset: auto; width: auto; max-width: none; margin-block-start: calc(-1 * var(--w-bottom-bar-space, 0rem)); padding-inline: var(--fw-space-md); padding-block-end: calc(var(--w-bottom-bar-space, 0rem) + var(--fw-space-md)); box-sizing: border-box")),
 		css.GlobalMedia(css.LayerWhen, moving, ":is("+drawer+", "+viewer+", "+middle+", "+page+")", css.Decls("transition: padding-block-end"+how)),
