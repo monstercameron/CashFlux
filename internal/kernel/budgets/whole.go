@@ -48,17 +48,11 @@ func (p picture) whole(r kernel.Reader, page Page) (*Whole, error) {
 		return nil, err
 	}
 	out.Bills.Missing = p.missing(bills)
-	if out.EndsWith, err = out.Limit.Amount.Sub(pace.Projected); err != nil {
+	var free money.Money
+	if out.EndsWith, free, out.Lasts, err = wholeEndsAndFree(out.Limit.Amount, out.Left.Amount, out.Bills.Amount, open.PaidByTransfer, pace.Projected); err != nil {
 		return nil, err
 	}
-	out.Lasts, out.TooEarly = !out.EndsWith.IsNegative(), periodage.Of(p.from, p.to, p.now).Early()
-	free, err := out.Left.Amount.Sub(out.Bills.Amount)
-	if err == nil && open.PaidByTransfer.IsPositive() {
-		free, err = free.Sub(open.PaidByTransfer)
-	}
-	if err != nil {
-		return nil, err
-	}
+	out.TooEarly = periodage.Of(p.from, p.to, p.now).Early()
 	line := Line{
 		From: p.from, To: lastDay(p.to),
 		Limit: out.Limit.Amount, Spent: out.Spent.Amount, Left: out.Left.Amount,
@@ -76,12 +70,30 @@ func (p picture) whole(r kernel.Reader, page Page) (*Whole, error) {
 	p.stand(&line)
 	out.Day, out.Days, out.DaysLeft, out.Elapsed = line.Day, line.Days, line.DaysLeft, line.Elapsed
 	out.Standing, out.By = line.Standing, line.By
-	// Floor division so the daily guidance never exceeds what is actually left.
-	out.PerDay = money.New(max(free.Amount, 0)/int64(out.DaysLeft+1), p.base)
+	out.PerDay = wholePerDay(free, out.DaysLeft)
 	if !out.Lasts {
 		out.RunsOut, err = p.runsOutAfter(*out, pace, open.Items, open.PaidByTransfer)
 	}
 	return out, err
+}
+
+// wholeEndsAndFree computes EndsWith, free money after bills and transfer-paid bills, and Lasts.
+func wholeEndsAndFree(limit, left, bills, paidByTransfer, projected money.Money) (endsWith, free money.Money, lasts bool, err error) {
+	if endsWith, err = limit.Sub(projected); err != nil {
+		return money.Money{}, money.Money{}, false, err
+	}
+	lasts = !endsWith.IsNegative()
+	free, err = left.Sub(bills)
+	if err == nil && paidByTransfer.IsPositive() {
+		free, err = free.Sub(paidByTransfer)
+	}
+	return endsWith, free, lasts, err
+}
+
+// wholePerDay divides non-negative free money across the remaining days (today included) using floor
+// division so the daily guidance never exceeds what is actually left.
+func wholePerDay(free money.Money, daysLeft int) money.Money {
+	return money.New(max(free.Amount, 0)/int64(daysLeft+1), free.Currency)
 }
 
 // missingBills names the currencies of a budget's bills that have no exchange rate.
@@ -118,21 +130,7 @@ func (p picture) wholeLimit(r kernel.Reader, plans []budgeting.Status) (kernel.T
 				v = p.after(v)
 				continue // Its limit has a rate, or the budget would have no figures at all.
 			}
-			more := money.New(v.Boost, v.Status.Limit.Currency)
-			var err error
-			if first && v.HasCarry {
-				if more, err = more.Add(v.Carry); err != nil {
-					return kernel.Total{}, err
-				}
-			}
-			start, end := v.Start, v.End
-			if start.Before(p.from) {
-				start = p.from
-			}
-			if end.After(p.to) {
-				end = p.to
-			}
-			more, err = more.MulDiv(int64(dateutil.DaysBetween(start, end)), int64(dateutil.DaysBetween(v.Start, v.End)), money.RoundHalfAwayFromZero)
+			more, err := periodExtra(v.Boost, v.Status.Limit.Currency, v.Carry, v.HasCarry, first, v.Start, v.End, p.from, p.to)
 			if err != nil {
 				return kernel.Total{}, err
 			}
@@ -144,6 +142,25 @@ func (p picture) wholeLimit(r kernel.Reader, plans []budgeting.Status) (kernel.T
 		}
 	}
 	return p.sum(r, amounts)
+}
+
+// periodExtra returns one period's prorated boost (and carry-in on the first overlapping period).
+func periodExtra(boost int64, cur string, carry money.Money, hasCarry, first bool, periodStart, periodEnd, viewFrom, viewTo time.Time) (money.Money, error) {
+	more := money.New(boost, cur)
+	var err error
+	if first && hasCarry {
+		if more, err = more.Add(carry); err != nil {
+			return money.Money{}, err
+		}
+	}
+	start, end := periodStart, periodEnd
+	if start.Before(viewFrom) {
+		start = viewFrom
+	}
+	if end.After(viewTo) {
+		end = viewTo
+	}
+	return more.MulDiv(int64(dateutil.DaysBetween(start, end)), int64(dateutil.DaysBetween(periodStart, periodEnd)), money.RoundHalfAwayFromZero)
 }
 
 // asOne returns a budget that tracks everything the budgets track, the transactions up to today
