@@ -4,6 +4,12 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: commas that could mean two things
+
+The proof of reading amounts asked what the reader accepts, and "0,125" was among it: read as 125, because the comma was taken for one between thousands. Nobody writes thousands with a zero in front, so it is refused now, and Lean proves that no such text gets through whatever the currency. Exchange rates had the opposite fault: "1,234" became 1.234. That is refused as well, while "0,925" and "1,08" can only mean one thing and stay.
+
+Debt and Allocate had their own copies of the reader with the same fault, and imported holdings a third. The two pages use the shared one now. Loans had it from the field component of GoWebFrameWidgets, which takes "0,125" for 125 itself; the page checks the text again, and the gap is reported there. The new tests fail on the old code of all four places.
+
 ## 2026-12-27: reading amounts, proved
 
 `formal/lean/CashFlux/ReadNumbers.lean` covers writing and reading in money, imports, bank files, quantities, exchange rates
