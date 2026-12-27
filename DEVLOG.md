@@ -4,6 +4,14 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: what goals ask for, and random households in all four methods
+
+What a goal asks for in later months is worked out in one place now, `goalplan.Ahead`, by the same steps that give its
+finish month on Goals. The budget year had a formula of its own that knew neither the bills of a debt nor what was paid
+off. Random households that change step by step, in all four methods, found two faults that the written tests had missed:
+one cent in the month before, and alerts that stayed. The random test of the whole app did not know that the everyday
+amount is the only budget with Flex; it now holds that amount on Home against Budgets.
+
 ## 2026-12-27: sales, Studio sums and the opened lines of Reports
 
 Reports had two answers to "does this amount belong to this line", one for amounts with a rate and none for the rest.

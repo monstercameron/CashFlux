@@ -121,6 +121,14 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- A budget alert goes away once the budget is in order, also while a currency has no rate.
+- Removing a goal switches off the rule that moves leftover money to it.
+- "Why" compares a budget with the same earlier months as the page.
+- With Flex, a fixed bill that you paid a month early is ticked off.
+- "Your income is late" goes away once you have made the change it suggests.
+- A new amount for a weekly or two-weekly budget no longer changes the month before.
+- Budgets no longer asks again for money that a budget or your planned saving already sets aside for a goal, and a month ahead shows what goals ask for in that month.
+- Budgets counts a debt once in the year: a goal to pay it off adds only what it asks for beyond the bill.
 - An account no longer lists waiting transfers that are done.
 - Lists in Studio add up refunds as money back, not as spending.
 - Sales in an archived account stay in Investments.
