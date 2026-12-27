@@ -4,6 +4,19 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: every page within every limit
+
+All 35 pages open within 1000 ms, answer a tap within 200 ms (the slowest takes 136), pause for at most 303 ms and hold
+6.1 MB, measured on GitHub. The larger part of the slow taps was a payment that was looked up inside the tap: the browser
+now paints first. Transactions still opens close to the limit when the ledger is read for the first time, so more margin is
+being looked for.
+
+Older files: the store can replace an object in one step, but that alone does not show that the new form can be opened.
+So it is first written beside the old one and read back from the disk (`Older.tla`).
+
+Two tests failed on GitHub only: one needed a household with a name, and one judged a long history by a fixed half second.
+It now compares two runs on the same computer.
+
 ## 2026-12-27: where a file is
 
 A device cannot tell from a record alone whether contents were lost or never came, so it notes both events for itself.

@@ -50,6 +50,10 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- Settings, Help and About say that the rows of a table file are synced with its record, and About says what the server sees: devices, sizes and times, no names of households.
+- Files that an early version stored on a device are stored the way new ones are, soon after the app opens.
+- Open pages no longer load again when only an alert changed.
+- A tap on a payment, an account, a menu or "things to look at" is answered at once, also while a long list is still being drawn.
 - Files that are on another device are told in a calm line, in Files, in the record check and on the Settings card. Only files that were lost or damaged on this device are marked in red.
 - Settings, Plans, About, Help and the emergency document say that files stay on the device where they were added.
 - After a restore, files move out of the household's records into the store for files, one by one and checked. Households that were restored earlier get the same when they are opened.
@@ -111,6 +115,7 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Scrolling to the end of a long list right after opening it no longer shows empty room.
 - Sync no longer takes along the contents of files from a restore, or removes them on another device.
 - A file that is on another device says where it can be opened, instead of being called missing.
 - Leaving Documents while the browser still looked for shared files no longer causes an error in the console.
