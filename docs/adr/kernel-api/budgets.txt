@@ -516,6 +516,9 @@ Missing[]string
 Bills[]Bill
 BillsDuekernel.Total
 PaidByTransfermoney.Money
+// SetAside is what a period that is over put aside for bills of later periods, which nobody can give out
+// again. While a period runs it is in BillsDue, and SetAside is zero.
+SetAsidemoney.Money
 Freemoney.Money
 // PerDay is what can be spent each day until the period ends.
 PerDaymoney.Money

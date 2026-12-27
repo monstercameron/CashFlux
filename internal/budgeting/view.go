@@ -237,19 +237,27 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 			v.Committed = CommittedResult{Required: money.Zero(cur), PaidByTransfer: money.Zero(cur), Committed: money.Zero(cur), Free: st.Remaining}
 			v.FreeAfterCommitted = st.Remaining
 		case ended:
-			// An ended period has no bills still to come, only what was already paid by transfer.
+			// An ended period has no bills still to come, only what was already paid by transfer and what
+			// it put aside for later ones.
 			var paid money.Money
 			var transferItems []CommittedItem
 			paid, transferItems, err = paidByTransferWithAccounts(commitBudget, in.Recurring, periodTxns, in.Accounts, spendStart, end, st.Remaining.Currency, in.Rates)
+			var later money.Money
+			if err == nil {
+				later, err = SetAsideForLater(commitBudget, in.Recurring, spendStart, end, st.Remaining.Currency, in.Rates)
+			}
 			if err == nil {
 				var free money.Money
-				free, err = PeriodLeft(st.Remaining, paid)
+				if free, err = PeriodLeft(st.Remaining, paid); err == nil {
+					free, err = free.Sub(later)
+				}
 				if err == nil {
 					cur := st.Remaining.Currency
 					v.Committed = CommittedResult{
 						Required:            money.Zero(cur),
 						PaidByTransfer:      paid,
 						PaidByTransferItems: transferItems,
+						SetAside:            later,
 						Committed:           money.Zero(cur),
 						Free:                free,
 					}
@@ -492,11 +500,21 @@ func (v *ViewBudget) pooledPeriodLeftover(in ViewInput, start, end time.Time) (m
 	}
 	commitBudget := b
 	commitBudget.CategoryIDs = ScopeOf(b, v.Covers).CategoryIDs
-	paid, err := PaidByTransferWithAccounts(commitBudget, in.Recurring, prevTxns, in.Accounts, prevWin.ActiveStart, end, prev.Remaining.Currency, in.Rates)
+	offset, _, err := SmoothingLandingItemsWithRates(commitBudget, in.Recurring, prevTxns, prevWin.ActiveStart, end, in.Rates)
 	if err != nil {
 		return money.Money{}, err
 	}
-	return PeriodLeft(prev.Remaining, paid)
+	if prev, err = ApplySmoothingOffsetChecked(prev, offset, DefaultNearThreshold); err != nil {
+		return money.Money{}, err
+	}
+	cur := prev.Remaining.Currency
+	if prev.Committed.PaidByTransfer, err = PaidByTransferWithAccounts(commitBudget, in.Recurring, prevTxns, in.Accounts, prevWin.ActiveStart, end, cur, in.Rates); err != nil {
+		return money.Money{}, err
+	}
+	if prev.Committed.SetAside, err = SetAsideForLater(commitBudget, in.Recurring, prevWin.ActiveStart, end, cur, in.Rates); err != nil {
+		return money.Money{}, err
+	}
+	return StatusLeft(prev)
 }
 
 func (v *ViewBudget) previousPeriod(in ViewInput) {

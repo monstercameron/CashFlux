@@ -29,6 +29,7 @@ var budgetCopy = i18n.Catalog{
 		"web.budgets.open.raised":           "Added this period",
 		"web.budgets.open.fromGoals":        "Paid from goals",
 		"web.budgets.open.paidByTransfer":   "Paid by transfer",
+		"web.budgets.open.forLater":         "Set aside for later bills",
 		"web.budgets.open.shops":            "Where it went",
 		"web.budgets.open.nameless":         "Without a name",
 		"web.budgets.open.latest":           "Latest {day}",

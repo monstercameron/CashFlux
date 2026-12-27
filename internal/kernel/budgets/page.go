@@ -312,9 +312,12 @@ func (p picture) figuresOf(v budgeting.ViewBudget) Line {
 		line.ProjectedOver = v.PaceOver
 	}
 	line.PerDay = money.New(v.RestPerDay, none.Currency)
-	line.BillsDue, line.PaidByTransfer, line.Free = kernel.Total{Amount: none}, none, st.Remaining
+	line.BillsDue, line.PaidByTransfer, line.SetAside, line.Free = kernel.Total{Amount: none}, none, none, st.Remaining
 	if !b.IsSaving() {
 		line.BillsDue.Amount, line.PaidByTransfer, line.Free = v.Committed.Required, v.Committed.PaidByTransfer, v.FreeAfterCommitted
+		if v.Committed.SetAside.IsPositive() {
+			line.SetAside = v.Committed.SetAside
+		}
 		for _, bill := range v.Committed.Items {
 			line.Bills = append(line.Bills, Bill{RecurringID: bill.RecurringID, Name: bill.Label, Amount: bill.Amount, Due: bill.Due, SetAside: bill.Smoothed})
 		}

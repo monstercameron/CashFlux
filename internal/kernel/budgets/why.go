@@ -113,8 +113,11 @@ func (p picture) earlier(v budgeting.ViewBudget) []PastPeriod {
 		}
 		st := before.Status
 		spent := st.Spent
-		if !v.Budget.IsSaving() && before.CommitmentError == nil && st.Committed.PaidByTransfer.IsPositive() {
-			if total, err := spent.Add(st.Committed.PaidByTransfer); err == nil {
+		for _, gone := range []money.Money{st.Committed.PaidByTransfer, st.Committed.SetAside} {
+			if v.Budget.IsSaving() || before.CommitmentError != nil || !gone.IsPositive() {
+				continue
+			}
+			if total, err := spent.Add(gone); err == nil {
 				spent = total
 			}
 		}

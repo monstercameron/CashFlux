@@ -177,7 +177,8 @@ func PeriodLeft(remaining, paidByTransfer money.Money) (money.Money, error) {
 }
 
 // StatusLeft returns what an evaluated budget status truly left: its remaining
-// amount less any recurring bills of that period that were paid by transfer.
+// amount less any recurring bills of that period that were paid by transfer,
+// and less what a period that is over put aside for later bills.
 func StatusLeft(s Status) (money.Money, error) {
 	if s.Error != nil {
 		return money.Money{}, s.Error
@@ -185,7 +186,38 @@ func StatusLeft(s Status) (money.Money, error) {
 	if s.CommitmentError != nil {
 		return money.Money{}, s.CommitmentError
 	}
-	return PeriodLeft(s.Remaining, s.Committed.PaidByTransfer)
+	left, err := PeriodLeft(s.Remaining, s.Committed.PaidByTransfer)
+	if err != nil || s.Committed.SetAside.IsZero() {
+		return left, err
+	}
+	return left.Sub(s.Committed.SetAside)
+}
+
+// SetAsideForLater adds up what a budget put aside from start to before end for its bills that are spread
+// over months, in one currency. A period that is over does not have it left: the period in which such a bill
+// is paid does not count it as spent, because it is paid from this.
+func SetAsideForLater(budget domain.Budget, recurrings []domain.Recurring, start, end time.Time, code string, rates currency.Rates) (money.Money, error) {
+	total := money.Zero(code)
+	for _, r := range recurrings {
+		if !r.Active() || !r.Amount.IsNegative() || !r.Smooths() || r.CategoryID == "" || !budget.TracksCategory(r.CategoryID) {
+			continue
+		}
+		whole, err := r.Amount.AbsChecked()
+		if err == nil {
+			whole, err = rates.Convert(whole, code)
+		}
+		if err != nil {
+			return money.Money{}, fmt.Errorf("recurring %q set-aside: %w", r.ID, err)
+		}
+		part, err := smoothing.SetAside(whole, r.Cadence, start, end)
+		if err == nil {
+			total, err = total.Add(part)
+		}
+		if err != nil {
+			return money.Money{}, fmt.Errorf("recurring %q set-aside: %w", r.ID, err)
+		}
+	}
+	return total, nil
 }
 
 // PaidByTransferWithAccounts sums recurring bills of budget in [start, end)
@@ -276,7 +308,7 @@ func PartitionCommitted(remaining, required, paidByTransfer int64) (committed, f
 // CommittedResult splits a budget's remaining money into what is already
 // settled by outgoing bill transfers (PaidByTransfer), what is spoken for by
 // recurring commitments still due this period (Committed), and what is
-// genuinely free to spend (Free). Committed + PaidByTransfer + Free always
+// genuinely free to spend (Free). Committed + PaidByTransfer + SetAside + Free always
 // equals Remaining, so the meter segments and the "free" figure reconcile
 // exactly.
 type CommittedResult struct {
@@ -289,6 +321,9 @@ type CommittedResult struct {
 	// are excluded from spending totals, keeping this amount deducted prevents
 	// paying a bill by transfer from freeing its budget room again.
 	PaidByTransfer money.Money
+	// SetAside is what a period that is over put aside for bills of later periods. It is in Remaining and
+	// not in Free. A running period has it in Required and Committed, and no amount here.
+	SetAside money.Money
 	// Committed is remaining money (after PaidByTransfer) already claimed by
 	// recurring items expected this period but not yet posted, plus what is
 	// set aside for later bills.

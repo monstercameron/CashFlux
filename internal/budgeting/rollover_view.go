@@ -155,6 +155,15 @@ func EvaluateRolloverView(b domain.Budget, in ViewInput, covers map[string]bool)
 			if err != nil {
 				return RolloverView{}, fmt.Errorf("rollover transfer-paid bills: %w", err)
 			}
+			// What was put aside for later bills has left the budget as well: the period in which such a bill is
+			// paid does not count it as spent.
+			later, err := SetAsideForLater(commitBudget, in.Recurring, win.ActiveStart, end, b.Limit.Currency, in.Rates)
+			if err == nil {
+				paidByTransfer, err = paidByTransfer.Add(later)
+			}
+			if err != nil {
+				return RolloverView{}, fmt.Errorf("rollover set-aside: %w", err)
+			}
 		}
 		inputs = append(inputs, RolloverPeriod{Start: start, Base: base, Boost: boost, Spend: spend, PaidByTransfer: paidByTransfer})
 		start = end

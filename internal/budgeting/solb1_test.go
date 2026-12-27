@@ -261,7 +261,8 @@ func TestSOLB1RolloverUsesTheSameSmoothedSpendAsTheRow(t *testing.T) {
 	in.Recurring = []domain.Recurring{cmtRec("annual", -60000, domain.CadenceYearly, mustDate("2026-05-15"), true)}
 	in.Transactions = []domain.Transaction{cmtTxn(-60000, mustDate("2026-05-15"))}
 	got := EvaluateViewBudget(b, in)
-	if !got.Valid || got.Carry.Amount != 10000 || got.Status.Limit.Amount != 20000 || got.Prior.Spent.Amount != 0 || got.Rollover.Prior[0].Spend.Amount != 0 {
+	// $100 less the $50 of the $600 that May puts aside.
+	if !got.Valid || got.Carry.Amount != 5000 || got.Status.Limit.Amount != 15000 || got.Prior.Spent.Amount != 0 || got.Rollover.Prior[0].Spend.Amount != 0 {
 		t.Fatalf("smoothing/carry disagreement: %+v", got)
 	}
 }

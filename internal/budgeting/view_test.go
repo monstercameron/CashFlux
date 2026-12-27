@@ -140,7 +140,8 @@ func TestEvaluateViewBudgetSmoothingAndCarryCap(t *testing.T) {
 	in.Transactions = []domain.Transaction{cmtTxn(-60000, mustDate("2026-06-15"))}
 	in.Recurring = []domain.Recurring{cmtRec("annual", -60000, domain.CadenceYearly, mustDate("2026-06-15"), true)}
 	got := EvaluateViewBudget(b, in)
-	if got.Status.Limit.Amount != 20000 || got.Status.Spent.Amount != 0 || len(got.LandingItems) != 1 || len(got.Issues) != 0 {
+	// $100, and what May left: $100 less the $50 that it put aside.
+	if got.Status.Limit.Amount != 15000 || got.Status.Spent.Amount != 0 || len(got.LandingItems) != 1 || len(got.Issues) != 0 {
 		t.Fatalf("smoothed view = %+v", got)
 	}
 }

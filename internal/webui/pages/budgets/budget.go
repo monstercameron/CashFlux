@@ -249,6 +249,7 @@ func amounts(ctx context.Context, why budgets.Why) []design.FactItem {
 	add("open.raised", line.Raised)
 	add("open.fromGoals", line.FromGoals)
 	add("open.paidByTransfer", line.PaidByTransfer)
+	add("open.forLater", line.SetAside)
 	return out
 }
 

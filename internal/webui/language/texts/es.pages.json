@@ -1751,6 +1751,7 @@
 		"web.budgets.open.edit": "Editar",
 		"web.budgets.open.forget": "Olvidar lo que venía de antes",
 		"web.budgets.open.forgot": "No viene nada de antes. A partir de este periodo se pasa al siguiente.",
+		"web.budgets.open.forLater": "Reservado para facturas futuras",
 		"web.budgets.open.fromGoals": "Pagado desde metas",
 		"web.budgets.open.paidByTransfer": "Pagado por transferencia",
 		"web.budgets.open.goal": "Ahorra para",

@@ -179,7 +179,10 @@ type Line struct {
 	Bills          []Bill
 	BillsDue       kernel.Total
 	PaidByTransfer money.Money
-	Free           money.Money
+	// SetAside is what a period that is over put aside for bills of later periods, which nobody can give out
+	// again. While a period runs it is in BillsDue, and SetAside is zero.
+	SetAside money.Money
+	Free     money.Money
 	// PerDay is what can be spent each day until the period ends.
 	PerDay money.Money
 	// ProjectedOver is how far over the limit spending will go at this pace; zero when it will not.
