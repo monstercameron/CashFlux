@@ -4,6 +4,16 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: a bill knows which debt it pays
+
+Until now a bill counted as the payment of a loan only when its amount equalled the loan's minimum payment, so somebody who
+raised it for good had a bill that no longer lowered the loan. `domain.Recurring` holds the debt now. The link is saved
+when a person chooses it, or when a payment of the bill goes to the debt; between two debts that fit, the app never
+guesses. The rules are proved in Lean.
+
+Left as it is: when an old card had its balance set and an earlier purchase was typed afterwards, the repair keeps the
+balance that the person saw on that day.
+
 ## 2026-12-27: accessibility and keyboard, second pass
 
 Large text has to be tested with the browser's own setting. `rem` in a media query follows that setting, not the size of
