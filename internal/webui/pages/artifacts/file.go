@@ -222,7 +222,7 @@ func recordHref(use artifacts.Use) string {
 	case artifacts.ForPage:
 		return "/p/" + url.PathEscape(use.Slug)
 	case artifacts.ForTile:
-		return "/studio" + openHref(use.RecordID)
+		return "/studio?edit=" + url.QueryEscape(use.RecordID)
 	}
 	page := map[artifacts.UseKind]string{
 		artifacts.ForTransaction: "/transactions", artifacts.ForAccount: "/accounts", artifacts.ForGoal: "/goals", artifacts.ForImport: "/documents",

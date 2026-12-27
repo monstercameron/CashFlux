@@ -104,3 +104,33 @@ func TestRestoreSameContentsShowsMessage(t *testing.T) {
 	s.WaitFor("the file to be back", func() bool { return s.Find("button", "Download") != nil })
 	s.WaitFor("the restored message", has(s, "File is back"))
 }
+
+type tileUseAPI struct {
+	artifacts.API
+	tileID string
+}
+
+func (a tileUseAPI) File(ctx context.Context, id string) (artifacts.File, error) {
+	file, err := a.API.File(ctx, id)
+	if err != nil {
+		return file, err
+	}
+	file.Uses = append(file.Uses, artifacts.Use{Kind: artifacts.ForTile, RecordID: a.tileID, Name: "Monthly surplus"})
+	return file, nil
+}
+
+func TestTileUseLinksToStudioEdit(t *testing.T) {
+	app, _, api := realArtifacts(t)
+	if _, err := api.Add(t.Context(), artifacts.Draft{
+		FileID: "tile-pic",
+		Upload: artifacts.Upload{Name: "banner.csv", MIME: "text/csv", Data: []byte("Date,Amount\n2026-12-01,10\n")},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s := app.Open(t, "/artifacts", "/artifacts?open=tile-pic", page.Page(tileUseAPI{API: api, tileID: "pw:page-side-hustle:w-surplus"}), page.Copy)
+	s.WaitFor("tile use row", has(s, "Monthly surplus"))
+	want := "/studio?edit=pw%3Apage-side-hustle%3Aw-surplus"
+	if links := s.QueryAll(`[role="dialog"] a[href="` + want + `"]`); len(links) != 1 {
+		t.Fatalf("expected tile use link %q, got links %v", want, s.QueryAll(`[role="dialog"] a`))
+	}
+}
