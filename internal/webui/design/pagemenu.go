@@ -311,7 +311,7 @@ func (m *pageMenu) groups(ctx context.Context, slim bool) h.Node {
 
 func (m *pageMenu) group(ctx context.Context, group rx.Read[MenuGroup], slim bool) h.Node {
 	id := group.Peek().ID
-	name := group.Peek().Label
+	name := newestText(group.Peek().Label, func(t *rx.Track) kit.Text { return group.Get(t).Label })
 	lines := kit.Common{}.ElementID(ctx, "menu-"+id)
 	closed := rx.NewMemo(ctx, func(t *rx.Track) bool { return m.folded(t, id) })
 	fold := func(want bool) { m.fold(id, want) }
@@ -352,18 +352,30 @@ func (m *pageMenu) group(ctx context.Context, group rx.Read[MenuGroup], slim boo
 							return strconv.FormatBool(m.current(t, first.ID, first.Href))
 						}),
 						h.BindAttr("data-first", func(t *rx.Track) string { return strconv.FormatBool(m.firstSel.IsSelected(t, first.ID)) }),
-						h.Div(menuFoldStyle.Sheet(), m.entry(ctx, id, item, slim, group.Peek().Layout == MenuSigns), m.dots(ctx, id, first.ID, first.Label, slim || group.Peek().Layout == MenuSigns)))
+						h.Div(menuFoldStyle.Sheet(), m.entry(ctx, id, item, slim, group.Peek().Layout == MenuSigns), m.dots(ctx, id, first.ID, itemName(item), slim || group.Peek().Layout == MenuSigns)))
 				})))
+}
+
+// newestText is a name that the menu keeps on the screen. What a household wrote can be written anew while
+// the line stays, so it is asked for again. The app's own names only change with the language, and follow it.
+func newestText(first kit.Text, now rx.Getter[kit.Text]) kit.Text {
+	if _, written := first.Literal(); !written {
+		return first
+	}
+	return kit.Fn(func(t *rx.Track) string {
+		text, _ := now(t).Literal()
+		return text
+	})
+}
+
+func itemName(item rx.Read[MenuItem]) kit.Text {
+	return newestText(item.Peek().Label, func(t *rx.Track) kit.Text { return item.Get(t).Label })
 }
 
 // entry is the link to a page. In a narrow menu, and where a group has only signs, it is a sign that says
 // its name when one points at it.
 func (m *pageMenu) entry(ctx context.Context, groupID string, item rx.Read[MenuItem], slim, sign bool) h.Node {
-	first := item.Peek()
-	name := first.Label
-	if _, lit := first.Label.Literal(); lit {
-		name = kit.Fn(func(t *rx.Track) string { return item.Get(t).Label.Getter(ctx)(t) })
-	}
+	first, name := item.Peek(), itemName(item)
 	link := func(ctx context.Context, attrs []h.Item) h.Node {
 		words := []h.Item{menuNameStyle.Sheet(), name.Node(ctx)}
 		if slim || sign {

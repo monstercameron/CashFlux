@@ -11,6 +11,7 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/testkit"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
@@ -152,4 +153,38 @@ func TestUnchangedGroupsDoNotRebuildMenuEntries(t *testing.T) {
 	if len(s.QueryAll(`a[href="/p/market"]`)) != 1 {
 		t.Errorf("updated href not present: %q", s.Text())
 	}
+}
+
+// A household names its own groups and links. Another name shows at once, wherever the menu says it.
+func TestARenamedGroupAndLinkOfTheMenuShowTheNewName(t *testing.T) {
+	made := func(group, link string) []design.MenuGroup {
+		return []design.MenuGroup{{ID: "own", Label: kit.Lit(group), Items: []design.MenuItem{
+			{NavItem: widgets.NavItem{ID: "own.bank", Label: kit.Lit(link), Href: "https://bank.example", Leading: design.IconHome.Draw}},
+		}}}
+	}
+	groups := rx.NewEqual(made("Trips", "Old bank"), func(_, _ []design.MenuGroup) bool { return false })
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.PageMenu(ctx, design.PageMenuOpts{Label: kit.Lit("Pages"), Column: true, Groups: groups.Get,
+			More: func(string, string) []widgets.MenuEntry {
+				return []widgets.MenuEntry{{ID: "hide", Label: kit.Lit("Hide")}}
+			}})
+	})
+	groups.Set(made("Holidays", "New bank"))
+	s.Flush()
+	look := func(where string) {
+		t.Helper()
+		all := s.HTML()
+		if !strings.Contains(s.Text(), "Holidays") || !strings.Contains(s.Text(), "New bank") {
+			t.Errorf("%s: the new names are not in the menu: %s", where, s.Text())
+		}
+		for _, old := range []string{"Trips", "Old bank"} {
+			if strings.Contains(all, old) {
+				t.Errorf("%s: the menu still says %q", where, old)
+			}
+		}
+	}
+	look("the menu")
+	s.QueryAll("[data-rail] li")[0].DispatchEventData("pointerenter", testkit.EventData{PointerType: "mouse"})
+	s.Find("button", "More for New bank")
+	look("with a mouse on the link")
 }
