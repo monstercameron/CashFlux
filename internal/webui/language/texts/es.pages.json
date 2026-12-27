@@ -7262,7 +7262,6 @@
 		"web.settings.sync.connect.title": "Configurar la sincronización",
 		"web.settings.sync.connected": "La sincronización está activada.",
 		"web.settings.sync.copies": "Ver copias guardadas",
-		"web.settings.sync.count": "{count}",
 		"web.settings.sync.delete.do": "Eliminar copia",
 		"web.settings.sync.delete.done": "La copia del servidor ya no existe, y la sincronización está desactivada",
 		"web.settings.sync.delete.text": "Tus otros dispositivos conservan lo que tienen. Los datos de este dispositivo se quedan.",
@@ -7343,7 +7342,6 @@
 		"web.settings.sync.server": "Dirección del servidor",
 		"web.settings.sync.server.help": "Empieza por https:// (o http://localhost en este dispositivo).",
 		"web.settings.sync.server.text": "¿Dónde se guarda la copia?",
-		"web.settings.sync.settled.dropped": "Resuelto: se conservaron {kept} cambios, descartado: {dropped}. Las dos copias están en Copias y archivos.",
 		"web.settings.sync.settled.keptAll": "Resuelto: se conservó todo de los dos dispositivos. Las dos copias están en Copias y archivos.",
 		"web.settings.sync.setup": "La sincronización aún no está configurada del todo.",
 		"web.settings.sync.setup.do": "Continuar",
@@ -10924,6 +10922,10 @@
 		"web.settings.sync.running": {
 			"one": "Sincronizando {count} cambio.",
 			"other": "Sincronizando {count} cambios."
+		},
+		"web.settings.sync.settled.dropped": {
+			"one": "Resuelto: se conservó {count} cambio, descartado: {dropped}. Las dos copias están en Copias y archivos.",
+			"other": "Resuelto: se conservaron {count} cambios, descartado: {dropped}. Las dos copias están en Copias y archivos."
 		},
 		"web.settings.sync.settled.kept": {
 			"one": "Resuelto: se conservó {count} cambio sin descartar nada. Las dos copias están en Copias y archivos.",

@@ -381,8 +381,7 @@ func settledSentence(ctx context.Context, s settings.SyncSettled) design.Sentenc
 		}
 		return design.Say("web.settings.sync.settled.keptAll")
 	}
-	return design.Say("web.settings.sync.settled.dropped",
-		design.Word("kept", i18n.T(ctx, "web.settings.sync.count", i18n.Int("count", s.Kept))),
+	return design.SayCount("web.settings.sync.settled.dropped", s.Kept,
 		design.Word("dropped", droppedListText(ctx, s.Dropped)),
 	)
 }

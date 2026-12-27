@@ -11,11 +11,13 @@ import (
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
 
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/webui/language"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/settings"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
@@ -134,6 +136,40 @@ func TestSyncSettledAndLosingDeviceMessages(t *testing.T) {
 			})
 		})
 		s.WaitFor("kept account text", has(s, "Did not delete account Old account (used on the other device)"))
+	})
+
+	t.Run("singular kept change with drops uses proper singular grammar in English and Spanish", func(t *testing.T) {
+		s, _ := open(t, "/settings?view=cloud", func(f *fake) {
+			f.setStatus(&settings.SyncStatus{
+				Today: today,
+				State: settings.SyncDone,
+				Last:  today,
+				Settled: &settings.SyncSettled{
+					How:     settings.ResolveCombine,
+					Kept:    1,
+					Dropped: []settings.DroppedChange{{Kind: "paid", Name: "Rent"}},
+				},
+			})
+		})
+		s.WaitFor("settled summary", has(s, "Paid bill: Rent"))
+		if text := s.Text(); !strings.Contains(text, "Settled: kept 1 change, dropped:") {
+			t.Errorf("English singular settled.dropped = %q, want 'Settled: kept 1 change, dropped:'", text)
+		}
+		texts, err := language.Read("es")
+		if err != nil {
+			t.Fatal(err)
+		}
+		bundle := i18n.NewBundle("es")
+		bundle.AddCatalog("es", texts.Catalog())
+		ctx := i18n.WithLocale(i18n.WithBundle(t.Context(), bundle), "es")
+		gotOne := i18n.Plural(ctx, "web.settings.sync.settled.dropped", 1, i18n.Int("count", 1), i18n.Str("dropped", "Factura pagada: Rent"))
+		if !strings.Contains(gotOne, "se conservó 1 cambio") {
+			t.Errorf("Spanish singular settled.dropped = %q, want 'se conservó 1 cambio'", gotOne)
+		}
+		gotTwo := i18n.Plural(ctx, "web.settings.sync.settled.dropped", 2, i18n.Int("count", 2), i18n.Str("dropped", "Factura pagada: Rent"))
+		if !strings.Contains(gotTwo, "se conservaron 2 cambios") {
+			t.Errorf("Spanish plural settled.dropped = %q, want 'se conservaron 2 cambios'", gotTwo)
+		}
 	})
 }
 
