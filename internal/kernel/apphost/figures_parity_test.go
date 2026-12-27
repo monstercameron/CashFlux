@@ -354,3 +354,42 @@ func TestFigures_MemberFilterCrossPageParity(t *testing.T) {
 		t.Errorf("Reports ByMember = %v, want Alice=%d Bob=30000 household=5000", gotByMember, wantAlice)
 	}
 }
+
+// TestFigures_MoneyBackReportsRhythm verifies that unlinked money back lowers net
+// spending without counting as a payment in Rhythm or the Biggest-payment finding.
+func TestFigures_MoneyBackReportsRhythm(t *testing.T) {
+	now := time.Date(2026, time.March, 20, 12, 0, 0, 0, time.UTC)
+	e := newFigEnv(t, now)
+	e.addAccount("a-chk", "Checking", domain.TypeChecking, "USD", 1000_00, "")
+	e.addCategory("c-shop", "Shopping", categories.Spending, "")
+
+	e.addTxn(transactions.Draft{
+		ID: "t-1", AccountID: "a-chk", Day: figDay(2026, time.March, 10),
+		Payee: "Acme Mart", CategoryID: "c-shop", Amount: figUSD(100_00),
+	})
+	e.addTxn(transactions.Draft{
+		ID: "t-mb", AccountID: "a-chk", Day: figDay(2026, time.March, 12),
+		Payee: "Acme Mart", CategoryID: "c-shop", Amount: figUSD(40_00), ComesIn: true, MoneyBack: true,
+	})
+
+	rep, err := e.host.Reports.Page(e.ctx, reports.View{Time: reports.Time{Kind: reports.Month, From: figDay(2026, time.March, 1)}})
+	if err != nil {
+		t.Fatalf("Reports.Page: %v", err)
+	}
+	if rep.Out.Amount.Amount != 60_00 {
+		t.Errorf("Reports Out = %v, want $60.00", rep.Out.Amount)
+	}
+	if rep.Rhythm.Payments != 1 || rep.Rhythm.Average.Amount != 100_00 || rep.Rhythm.Middle.Amount != 100_00 || rep.Rhythm.FreeDays != 10 {
+		t.Errorf("Reports Rhythm = %+v, want Payments=1 Average=$100 Middle=$100 FreeDays=10", rep.Rhythm)
+	}
+	for _, wd := range rep.Rhythm.Weekdays {
+		if wd.Amount.IsNegative() {
+			t.Errorf("Reports Rhythm.Weekdays has negative day %+v", wd)
+		}
+	}
+	for _, f := range rep.Findings {
+		if f.Kind == reports.Biggest {
+			t.Errorf("Reports Findings should not include Biggest when only 1 payment + 1 money back exist: %+v", f)
+		}
+	}
+}

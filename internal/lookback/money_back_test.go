@@ -112,4 +112,25 @@ func TestLookbackMoneyBack(t *testing.T) {
 			t.Fatalf("noRate in=%v out=%v, want in=[] out=[CHF]", flow.In.NoRate, flow.Out.NoRate)
 		}
 	})
+
+	t.Run("unlinked money back is excluded from Habits payments, average, middle, weekdays and spend-free days", func(t *testing.T) {
+		txns := []domain.Transaction{
+			{ID: "buy", CategoryID: "shop", Date: day(time.March, 10), Amount: money.New(-100_00, "USD")},
+			{ID: "back", CategoryID: "shop", Date: day(time.March, 12), Amount: money.New(40_00, "USD"), MoneyBack: true},
+		}
+		book, err := New(txns, nil, rates, day(time.March, 20), Asked{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		habits, err := book.Habits(march, day(time.March, 10))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if habits.Count != 1 || habits.Average.Amount != 100_00 || habits.Middle.Amount != 100_00 || habits.Free != 10 {
+			t.Fatalf("Habits = %+v, want Count=1 Average=10000 Middle=10000 Free=10", habits)
+		}
+		if habits.Weekdays[day(time.March, 12).Weekday()].Amount != 0 {
+			t.Errorf("Weekday of money-back-only day = %v, want 0", habits.Weekdays[day(time.March, 12).Weekday()])
+		}
+	})
 }

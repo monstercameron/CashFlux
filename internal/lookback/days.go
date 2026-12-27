@@ -37,6 +37,9 @@ func (b *Book) Habits(p Period, first time.Time) (Habits, error) {
 	paid := map[time.Time]bool{}
 	var amounts []int64
 	err := b.Visit(p, Out, func(entry Entry) error {
+		if !entry.IsPayment() {
+			return nil
+		}
 		day := dateutil.CalendarDayUTC(entry.Transaction.Date)
 		paid[day] = true
 		if entry.NoRate {

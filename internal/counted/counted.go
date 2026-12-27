@@ -259,6 +259,13 @@ func (c Counter) kindOf(t domain.Transaction) Kind {
 	}
 }
 
+// IsPayment reports whether an entry is an outgoing payment rather than unlinked money back or
+// a fully refunded purchase. Unlinked money back is negative spending (Kind == Spent with a
+// positive Own amount) and is not a payment.
+func (e Entry) IsPayment() bool {
+	return e.Kind == Spent && e.Own.IsNegative()
+}
+
 // Of returns the part of an entry whose lines fit. It reports false when none does. A transaction
 // that is not split has one line, whose Split is empty.
 func (e Entry) Of(fits func(Line) bool) (Entry, bool, error) {

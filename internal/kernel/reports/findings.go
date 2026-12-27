@@ -127,17 +127,35 @@ func (r *report) findings(p *Page) error {
 
 // biggest finds the largest payment, when there are several to choose from.
 func (r *report) biggest(p *Page) error {
-	payments := r.byPayment()
-	rows, err := r.book.Rows(r.span.period(), lookback.Out, payments.by)
-	if err != nil {
+	var best lookback.Entry
+	var bestAmount int64
+	count := 0
+	err := r.book.Visit(r.span.period(), lookback.Out, func(entry lookback.Entry) error {
+		if !entry.IsPayment() {
+			return nil
+		}
+		count++
+		if entry.NoRate {
+			return nil
+		}
+		amount, err := entry.Amount()
+		if err != nil {
+			return err
+		}
+		if amount.IsPositive() && (bestAmount == 0 || amount.Amount > bestAmount ||
+			(amount.Amount == bestAmount && entry.Transaction.ID < best.Transaction.ID)) {
+			best, bestAmount = entry, amount.Amount
+		}
+		return nil
+	})
+	if err != nil || count < 2 || bestAmount == 0 {
 		return err
 	}
-	if len(rows) < 2 || rows[0].NoRate != "" || !rows[0].Amount.IsPositive() {
-		return nil
-	}
-	line := payments.line(rows[0].Key)
+	t := best.Transaction
+	amount := r.zero()
+	amount.Amount = bestAmount
 	p.Findings = append(p.Findings, Finding{
-		Kind: Biggest, Name: line.Name, Day: line.Day, Amount: &rows[0].Amount, TransactionID: line.TransactionID,
+		Kind: Biggest, Name: r.shop(t), Day: day(t), Amount: &amount, TransactionID: t.ID,
 	})
 	return nil
 }

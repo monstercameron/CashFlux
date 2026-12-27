@@ -91,7 +91,7 @@ func refRows(b *Book, p Period, side Side, by By) ([]Row, error) {
 }
 
 func refHabits(b *Book, p Period, first time.Time) (Habits, error) {
-	entries := refEntries(b, p, Out)
+	entries := slices.DeleteFunc(refEntries(b, p, Out), func(e Entry) bool { return !e.IsPayment() })
 	total, err := b.sum(counts(entries))
 	if err != nil {
 		return Habits{}, err
