@@ -6,33 +6,33 @@ import (
 	"math"
 	"runtime"
 	"runtime/debug"
+	"runtime/metrics"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/heaproom"
 )
 
-// With what the app has in use, half as many looks for garbage are enough for the same work.
-func TestThereAreHalfAsManyLooks(t *testing.T) {
+// With what the app has in use, twice as much may be new before Go looks for garbage, so it looks half as
+// often for the same work. How often it really looks depends on how busy the computer is, so the test asks
+// Go when it will look next.
+func TestThereIsRoomForTwiceAsMuch(t *testing.T) {
 	t.Cleanup(func() { debug.SetMemoryLimit(math.MaxInt64) })
 	t.Cleanup(func() { debug.SetGCPercent(100) })
 	used := pieces(26 << 20)
-	looks := func() uint32 {
-		var before, after runtime.MemStats
+	// room is how much may be new after a look.
+	room := func() uint64 {
+		read := []metrics.Sample{{Name: "/gc/heap/goal:bytes"}, {Name: "/gc/heap/live:bytes"}}
 		runtime.GC()
-		runtime.ReadMemStats(&before)
-		for range 40 { // as many pages of 10 MB
-			runtime.KeepAlive(pieces(10 << 20))
-		}
-		runtime.ReadMemStats(&after)
-		return after.NumGC - before.NumGC
+		metrics.Read(read)
+		return read[0].Value.Uint64() - read[1].Value.Uint64()
 	}
 	debug.SetGCPercent(100)
-	usual := looks()
+	usual := room()
 	heaproom.Give()
-	now := looks()
+	now := room()
 	runtime.KeepAlive(used)
-	if usual < 8 || now > usual*2/3 {
-		t.Errorf("Go looks %d times, and %d times without the package", now, usual)
+	if usual < 26<<20 || now < usual*19/10 {
+		t.Errorf("%d bytes may be new, and %d without the package", now, usual)
 	}
 }
 
