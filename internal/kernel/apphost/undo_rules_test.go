@@ -21,6 +21,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/kernel/categories"
 	"github.com/monstercameron/CashFlux/internal/kernel/household"
+	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -215,4 +216,41 @@ func TestUndoGivesNoNameToTwoCategories(t *testing.T) {
 	taken := named("c-2", "One")
 	u.refused(freed.EntryID, categories.RuleName)
 	u.thereAndBack(taken)
+}
+
+// A category was turned to spending, and something spends from it now.
+func TestUndoLeavesNoSpendingInAnIncomeCategory(t *testing.T) {
+	for _, test := range []struct {
+		name, code string
+		use        func(*undoing) kernel.Receipt
+	}{
+		{"a bill", categories.RuleSpends, func(u *undoing) kernel.Receipt {
+			return u.done(u.h.Recurring.Add(u.ctx, recurring.Draft{ID: "r", Name: "Gym", Amount: dollars(-45_00), Cadence: domain.CadenceMonthly, NextDue: aprilDay(20), AccountID: "a", CategoryID: "c-y"}))
+		}},
+		{"a payment", categories.RuleSpent, func(u *undoing) kernel.Receipt { return u.spend("t", "c-y", 45_00) }},
+		{"a budget", categories.RuleSpends, func(u *undoing) kernel.Receipt {
+			return u.budget("b", "Gym", "c-y")
+		}},
+		{"a category below it", categories.RuleKind, func(u *undoing) kernel.Receipt {
+			return u.done(u.h.Categories.Add(u.ctx, categories.Draft{ID: "c-z", Name: "Gym", Kind: categories.Spending, PartOfID: "c-y"}))
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			u := newUndoing(t)
+			u.category("c-y", "Other", categories.Income)
+			turned := u.done(u.editCategory("c-y", func(d *categories.Draft) { d.Kind = categories.Spending }))
+			used := test.use(u)
+			// The form would turn a category below it along with it.
+			if test.code != categories.RuleKind {
+				if _, err := u.editCategory("c-y", func(d *categories.Draft) { d.Kind = categories.Income }); err == nil {
+					t.Fatal("the form turns it back")
+				}
+			}
+			u.refused(turned.EntryID, test.code)
+			u.thereAndBack(used)
+			if got := u.undo(turned.EntryID); got != "" {
+				t.Errorf("nothing spends from it any more, and still %q", got)
+			}
+		})
+	}
 }

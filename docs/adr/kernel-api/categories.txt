@@ -48,8 +48,11 @@ const ProblemSettings
 const ProblemTaxLine
 const ProblemUsed
 const RuleCircle
+const RuleIncomes
 const RuleKind
 const RuleName
+const RuleSpends
+const RuleSpent
 const Server
 const SomeWithout
 const Spending

@@ -12,5 +12,9 @@ func Invariants() []kernel.Hook {
 	return []kernel.Hook{
 		kernel.Keep("categories.tree", []string{kernel.Categories.Table()}, tree),
 		kernel.KeepOnUndo("categories.names", []string{kernel.Categories.Table()}, names),
+		kernel.Keep("categories.kinds", []string{
+			kernel.Categories.Table(), kernel.Transactions.Table(), kernel.Recurring.Table(), kernel.Goals.Table(),
+			kernel.Budgets.Table(), kernel.SettingValues.Table(),
+		}, kinds),
 	}
 }
