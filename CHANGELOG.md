@@ -7,6 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- Random tests for loans with changing rates, budgets through months of changes, money back, time zones, and answers that must not share data.
 - Models of saving in several windows (a failed read is tried again quietly) and of undoing a transfer between currencies.
 - Tests with random but repeatable data for kept answers, Undo, loans, bills and retirement.
 - When no purchase fits money that came back, the drawer offers "Mark as money back", with Undo; several payments can be marked at once (#922).

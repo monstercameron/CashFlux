@@ -4,6 +4,13 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: a second independent check
+
+Somebody who had no part in the fixes checked them again. Most hold. One serious fault came out of an old corner: a budget
+that is edited before it begins and then started early had no money from the next month on. The check also showed that
+two of our rules about budgets that start in the middle of a month spoke against each other. The rule is now: a budget
+begins on the first day of a period, and an old one is moved there.
+
 ## 2026-12-27: proofs, and every money page in a browser
 
 Two agents came to the same budget from two sides. In the sample household two car payments go out as transfers, so
