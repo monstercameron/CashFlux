@@ -105,6 +105,18 @@ func TestPlansMatchTheProvedModel(t *testing.T) {
 			t.Errorf("%v: %d months, interest %d, ends %v, %v; the model says %d, %d", v[:14], plan.Months, plan.TotalInterest, ok, err, v[14], v[15])
 			return
 		}
+		if clears, cErr := ClearsChecked(debts, v[1], strategy); cErr != nil || clears != ok {
+			t.Errorf("%v: ClearsChecked=(%v,%v), want (%v,nil)", v[:14], clears, cErr, ok)
+		}
+		if sum, sOk, sErr := PlanSummaryChecked(debts, v[1], strategy); sErr != nil || sOk != ok || sum.Months != plan.Months || sum.TotalInterest != plan.TotalInterest || sum.TotalPaid != plan.TotalPaid {
+			t.Errorf("%v: PlanSummaryChecked=(%+v,%v,%v), want (%d,%d,%d,%v,nil)", v[:14], sum, sOk, sErr, plan.Months, plan.TotalInterest, plan.TotalPaid, ok)
+		} else if ok {
+			for i, d := range plan.Debts {
+				if sum.DebtMonths[i] != d.Month {
+					t.Errorf("%v: debt %d summary month %d != plan %d", v[:14], i, sum.DebtMonths[i], d.Month)
+				}
+			}
+		}
 		if !ok {
 			return
 		}
