@@ -171,11 +171,10 @@ func (b *Book) work(r kernel.Reader, links []domain.TxnLink, debts *kernelread.D
 		return err
 	}
 	b.SetBalances(b.balances)
-	bills := safespend.Household{Accounts: b.Accounts, Recurring: b.Items, Settled: b.Settled, Rest: b.Rest, Today: b.Today}
+	bills := safespend.Household{Accounts: b.Accounts, Recurring: b.Items, Settled: b.Settled, Rest: b.Rest, Behind: b.Behind, Rates: b.Rates, Today: b.Today}
 	if b.owed, err = bills.Owed(); err != nil {
 		return err
 	}
-	bills.Rates = b.Rates
 	if b.owed.Each, err = bills.EachMonth(); err != nil {
 		return err
 	}

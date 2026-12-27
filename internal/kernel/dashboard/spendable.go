@@ -223,6 +223,7 @@ func (f *facts) comingAfter(spend saving.ToSpend) (*ComingAfter, error) {
 		Recurring: f.recurring,
 		Settled:   payable.Settled,
 		Rest:      payable.Rest,
+		Rates:     f.rates,
 		Today:     f.today,
 	}).Next()
 	if err != nil {
