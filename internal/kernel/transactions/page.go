@@ -41,6 +41,10 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 }
 
 func (b *books) page(view View, canEdit bool) (Page, error) {
+	return b.pageOpts(view, canEdit, false)
+}
+
+func (b *books) pageOpts(view View, canEdit, skipChoices bool) (Page, error) {
 	f, err := b.filterOf(view)
 	if err != nil {
 		return Page{}, err
@@ -49,6 +53,11 @@ func (b *books) page(view View, canEdit bool) (Page, error) {
 	if err != nil {
 		return Page{}, err
 	}
+	return b.buildPage(f, hits, canEdit, skipChoices)
+}
+
+func (b *books) buildPage(f *filter, hits []hit, canEdit, skipChoices bool) (Page, error) {
+	var err error
 	out := Page{Today: b.today, From: f.days.from, To: f.days.to, Currency: b.rates.Base, CanEdit: canEdit,
 		Members: len(b.members) > 1, Empty: b.empty, Count: len(hits)}
 	if out.Answer, err = f.answer(hits); err != nil {
@@ -67,7 +76,12 @@ func (b *books) page(view View, canEdit bool) (Page, error) {
 	if out.About, err = f.about(); err != nil {
 		return Page{}, err
 	}
-	if out.Choices, err = b.choices(); err != nil {
+	if !skipChoices {
+		if out.Choices, err = b.choices(); err != nil {
+			return Page{}, err
+		}
+	}
+	if err := kernel.Turn(b.r); err != nil {
 		return Page{}, err
 	}
 	if out.Views, out.ActiveViewID, err = f.savedViews(); err != nil {
@@ -431,6 +445,9 @@ func (f *filter) concerns(hits []hit, views []SavedView) ([]Concern, error) {
 	}
 	if waiting.Count > 0 {
 		out = append(out, waiting)
+	}
+	if err := kernel.Turn(b.r); err != nil {
+		return nil, err
 	}
 	copies, err := b.twice()
 	if err != nil {

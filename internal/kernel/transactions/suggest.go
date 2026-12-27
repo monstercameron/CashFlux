@@ -41,10 +41,6 @@ func (b *books) habitsOf() (*kernelread.HabitBook, error) {
 		return b.habits, nil
 	}
 	learned, err := kernel.Cached(b.r, "transactions.habits", "", habitsDeps, nil, func() (*kernelread.HabitBook, error) {
-		all, err := kernel.List(b.r, kernel.Transactions)
-		if err != nil {
-			return nil, err
-		}
 		categories, err := kernel.List(b.r, kernel.Categories)
 		if err != nil {
 			return nil, err
@@ -54,7 +50,14 @@ func (b *books) habitsOf() (*kernelread.HabitBook, error) {
 			return nil, err
 		}
 		own := &books{r: b.r, now: b.now, today: b.today, names: payeealias.NewResolver(aliases)}
-		book := kernelread.NewHabits(all, categories, own.shop).HabitBook
+		builder := kernelread.NewHabitBuilder(categories, own.shop)
+		if err := kernel.Each(b.r, kernel.Transactions, func(t domain.Transaction) error {
+			builder.Add(t)
+			return nil
+		}); err != nil {
+			return nil, err
+		}
+		book := builder.Build().HabitBook
 		return &book, nil
 	})
 	if err != nil {

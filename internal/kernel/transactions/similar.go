@@ -4,6 +4,7 @@ package transactions
 
 import (
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -69,14 +70,19 @@ func (b *books) buildShops() (shopLookup, error) {
 	}); err != nil {
 		return nil, err
 	}
-	for _, list := range byShop {
-		slices.SortStableFunc(list, func(x, y similarCandidate) int { return y.date.Compare(x.date) })
-	}
+	var mu sync.Mutex
+	sorted := make(map[shopFlow]bool)
 	return func(key shopFlow, selfID string, upTo time.Time, limit int) []similarCandidate {
 		list := byShop[key]
 		if len(list) == 0 {
 			return nil
 		}
+		mu.Lock()
+		if !sorted[key] {
+			slices.SortStableFunc(list, func(x, y similarCandidate) int { return y.date.Compare(x.date) })
+			sorted[key] = true
+		}
+		mu.Unlock()
 		out := make([]similarCandidate, 0, min(len(list), limit))
 		for _, c := range list {
 			if c.id == selfID || c.date.After(upTo) {

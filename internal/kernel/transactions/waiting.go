@@ -68,11 +68,17 @@ func (b *books) tier(t domain.Transaction) (TierKind, error) {
 	return kind, err
 }
 
+func (b *books) hasCategory(id string) bool { return b.categoryInUse(id) != "" }
+
 func (b *books) tierWithSuggestion(t domain.Transaction) (TierKind, *Suggestion, error) {
 	if err := b.readPutOff(); err != nil {
 		return "", nil, err
 	}
-	waits := kernelread.Waiting{Exists: func(id string) bool { return b.categoryInUse(id) != "" }, Asides: b.asides, Now: b.now}
+	exists := b.hasCat
+	if exists == nil {
+		exists = b.hasCategory
+	}
+	waits := kernelread.Waiting{Exists: exists, Asides: b.asides, Now: b.now}
 	if t.IsTransfer() {
 		waits.Orphans = b.unlinked().Orphans
 		if !waits.Has(t) {

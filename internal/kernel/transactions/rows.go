@@ -5,6 +5,7 @@ package transactions
 import (
 	"maps"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/dedupe"
@@ -259,19 +260,28 @@ func (b *books) spentAt(shop, currency, except string) []int64 {
 			}); err != nil {
 				return nil, err
 			}
-			for _, rows := range byHabit {
-				slices.SortStableFunc(rows, func(x, y paidItem) int {
-					switch {
-					case x.abs < y.abs:
-						return -1
-					case x.abs > y.abs:
-						return 1
-					}
-					return 0
-				})
-			}
+			var mu sync.Mutex
+			sorted := make(map[habit]bool)
 			return func(shop, currency, except string) []int64 {
-				items := byHabit[habit{shop, currency}]
+				key := habit{shop, currency}
+				items := byHabit[key]
+				if len(items) == 0 {
+					return nil
+				}
+				mu.Lock()
+				if !sorted[key] {
+					slices.SortStableFunc(items, func(x, y paidItem) int {
+						switch {
+						case x.abs < y.abs:
+							return -1
+						case x.abs > y.abs:
+							return 1
+						}
+						return 0
+					})
+					sorted[key] = true
+				}
+				mu.Unlock()
 				out := make([]int64, 0, len(items))
 				for _, it := range items {
 					if it.id != except {

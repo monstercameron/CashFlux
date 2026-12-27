@@ -71,6 +71,9 @@ func (b *books) smart(t domain.Transaction) (categoryID string, err error) {
 		}
 		b.answers = &found
 	}
+	if len(b.answers.Texts) == 0 {
+		return "", nil
+	}
 	return b.named(b.answers.Texts[smartText(t)], t), nil
 }
 

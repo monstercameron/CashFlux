@@ -71,6 +71,8 @@ type books struct {
 	owners map[string]map[string]bool
 	// icons caches resolved category glyph names per category id for iconOf.
 	icons map[string]string
+	// hasCat caches the category-existence predicate so Waiting does not allocate a closure per row.
+	hasCat func(string) bool
 }
 
 func readBooks(r kernel.Reader, now time.Time) (*books, error) {
@@ -112,6 +114,7 @@ func readBooks(r kernel.Reader, now time.Time) (*books, error) {
 	b.members = byName(b.members, func(m domain.Member) (string, string) { return m.Name, m.ID })
 	b.account = index(b.accounts, func(a domain.Account) string { return a.ID })
 	b.category = index(b.categories, func(c domain.Category) string { return c.ID })
+	b.hasCat = func(id string) bool { _, ok := b.category[id]; return ok }
 	b.member = index(b.members, func(m domain.Member) string { return m.ID })
 	return b, nil
 }
@@ -145,10 +148,6 @@ func (b *books) eachTxn(fn func(domain.Transaction) error) error {
 func (b *books) counterOf() (counted.Counter, error) {
 	if !b.hasCounter {
 		c, err := kernel.Cached(b.r, "transactions.counter", "", counterDeps, cloneCounter, func() (counted.Counter, error) {
-			all, err := kernel.List(b.r, kernel.Transactions)
-			if err != nil {
-				return counted.Counter{}, err
-			}
 			links, err := kernel.List(b.r, kernel.TxnLinks)
 			if err != nil {
 				return counted.Counter{}, err
@@ -157,7 +156,30 @@ func (b *books) counterOf() (counted.Counter, error) {
 			if err != nil {
 				return counted.Counter{}, err
 			}
-			return counted.New(all, links, kernelread.Rates(settings)), nil
+			var linked []domain.Transaction
+			var seen map[string]bool
+			for _, link := range links {
+				if link.Kind != domain.TxnLinkRefundPair {
+					continue
+				}
+				for _, id := range link.TxnIDs {
+					if seen[id] {
+						continue
+					}
+					if seen == nil {
+						seen = map[string]bool{}
+					}
+					seen[id] = true
+					t, ok, err := kernel.Get(b.r, kernel.Transactions, id)
+					if err != nil {
+						return counted.Counter{}, err
+					}
+					if ok {
+						linked = append(linked, t)
+					}
+				}
+			}
+			return counted.New(linked, links, kernelread.Rates(settings)), nil
 		})
 		if err != nil {
 			return counted.Counter{}, err
@@ -208,8 +230,13 @@ func (b *books) transferSides() (transferpair.Sides, error) {
 // linkedSidesFrom says for each side of a transfer which one is the other, reading every
 // dependency directly from r so watched cache builds observe all tables they rely on.
 func linkedSidesFrom(r kernel.Reader) (map[string]string, error) {
-	all, err := kernel.List(r, kernel.Transactions)
-	if err != nil {
+	var transfers []domain.Transaction
+	if err := kernel.Each(r, kernel.Transactions, func(t domain.Transaction) error {
+		if t.IsTransfer() {
+			transfers = append(transfers, t)
+		}
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 	accounts, err := kernel.List(r, kernel.Accounts)
@@ -220,14 +247,11 @@ func linkedSidesFrom(r kernel.Reader) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	sides := transferpair.NewSides(all, kernelread.Rates(settings), accounts...)
-	out := map[string]string{}
-	for i := range all {
-		if !all[i].IsTransfer() {
-			continue
-		}
-		if other, ok := sides.Of(all[i].ID); ok {
-			out[all[i].ID] = other.ID
+	sides := transferpair.NewSides(transfers, kernelread.Rates(settings), accounts...)
+	out := make(map[string]string, len(transfers))
+	for i := range transfers {
+		if other, ok := sides.Of(transfers[i].ID); ok {
+			out[transfers[i].ID] = other.ID
 		}
 	}
 	return out, nil

@@ -85,6 +85,70 @@ func TestOpenCallsAndElements(t *testing.T) {
 		spy.snapshot(), len(s.QueryAll("*")), len(s.QueryAll("[data-row]")), len(s.QueryAll("[data-group]")))
 }
 
+type fastTxnService interface {
+	transactions.API
+	PageWithStrip(ctx context.Context, view transactions.View, withStrip, skipChoices bool) (transactions.Page, transactions.Calendar, error)
+	FilterChoices(ctx context.Context) (transactions.Choices, error)
+}
+
+type spyFastTxnAPI struct {
+	spyTxnAPI
+	fast fastTxnService
+}
+
+func (s *spyFastTxnAPI) PageWithStrip(ctx context.Context, view transactions.View, withStrip, skipChoices bool) (transactions.Page, transactions.Calendar, error) {
+	s.record(fmt.Sprintf("PageWithStrip(strip=%v,skipChoices=%v)", withStrip, skipChoices))
+	return s.fast.PageWithStrip(ctx, view, withStrip, skipChoices)
+}
+
+func (s *spyFastTxnAPI) FilterChoices(ctx context.Context) (transactions.Choices, error) {
+	s.record("FilterChoices()")
+	return s.fast.FilterChoices(ctx)
+}
+
+func TestOpenUsesCombinedMonthQueryAndDefersChoices(t *testing.T) {
+	app := household(t)
+	tenYears(t, app)
+	k, err := kernel.New(kernel.Config{Storage: app.Store, Clock: app.Clock, Identity: app.Identity})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := transactions.New(k).(fastTxnService)
+	spy := &spyFastTxnAPI{spyTxnAPI: spyTxnAPI{API: raw}, fast: raw}
+	s := app.Open(t, "/transactions", "/transactions", onPhone(spy), page.Copy)
+	s.WaitFor("the list and the strip", func() bool {
+		return len(s.QueryAll("[data-row=n0010]")) > 0 && has(s, "What you spent on each day")()
+	})
+	calls := spy.snapshot()
+	var combined, cal, choices int
+	for _, c := range calls {
+		switch c {
+		case "PageWithStrip(strip=true,skipChoices=true)":
+			combined++
+		case "Calendar()":
+			cal++
+		case "FilterChoices()":
+			choices++
+		}
+	}
+	if combined == 0 || cal != 0 || choices != 0 {
+		t.Fatalf("unexpected open calls: %v (combined=%d cal=%d choices=%d)", calls, combined, cal, choices)
+	}
+	// Opening the filter drawer loads FilterChoices lazily and populates options.
+	s.Press("button", "Filters")
+	s.WaitFor("filter choices loaded", has(s, "Groceries", "Everyday Checking"))
+	calls = spy.snapshot()
+	foundChoices := false
+	for _, c := range calls {
+		if c == "FilterChoices()" {
+			foundChoices = true
+		}
+	}
+	if !foundChoices {
+		t.Fatalf("opening Filters did not call FilterChoices: %v", calls)
+	}
+}
+
 // tenYears adds 3,000 payments of ten years to the household, 36 of them in the first half of March.
 func tenYears(tb testing.TB, app *webuitest.App) {
 	tb.Helper()

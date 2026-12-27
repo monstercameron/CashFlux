@@ -46,31 +46,55 @@ type filedThere struct{ all, byPerson int }
 // NewHabits learns from transactions. Only these categories exist, and payee returns the same text for every
 // transaction of a payee.
 func NewHabits(transactions []domain.Transaction, categories []domain.Category, payee func(domain.Transaction) string) *Habits {
-	h := &Habits{payee: payee, HabitBook: HabitBook{past: map[payeeWay]map[string]filedThere{}, doubts: map[payeeWay]bool{}}}
+	b := NewHabitBuilder(categories, payee)
+	for i := range transactions {
+		b.Add(transactions[i])
+	}
+	return b.Build()
+}
+
+// HabitBuilder incrementally builds Habits one transaction at a time so callers streaming via
+// kernel.Each avoid cloning the full transactions table.
+type HabitBuilder struct {
+	habits *Habits
+	known  map[string]bool
+}
+
+// NewHabitBuilder prepares a streaming HabitBuilder for the given categories and payee resolver.
+func NewHabitBuilder(categories []domain.Category, payee func(domain.Transaction) string) *HabitBuilder {
 	known := make(map[string]bool, len(categories))
 	for _, c := range categories {
 		known[c.ID] = true
 	}
-	for _, t := range transactions {
-		if t.CategoryID == "" && t.Filing == domain.FilingRefused && !t.IsTransfer() {
-			h.doubts[h.wayOf(t)] = true
-		}
-		if !known[t.CategoryID] || t.IsTransfer() || t.CorrectsBalance() || t.HasSplits() {
-			continue
-		}
-		way := h.wayOf(t)
-		if h.past[way] == nil {
-			h.past[way] = map[string]filedThere{}
-		}
-		n := h.past[way][t.CategoryID]
-		n.all++
-		if t.Reviewed {
-			n.byPerson++
-		}
-		h.past[way][t.CategoryID] = n
+	return &HabitBuilder{
+		habits: &Habits{payee: payee, HabitBook: HabitBook{past: map[payeeWay]map[string]filedThere{}, doubts: map[payeeWay]bool{}}},
+		known:  known,
 	}
-	return h
 }
+
+// Add incorporates one transaction into the learned habits.
+func (b *HabitBuilder) Add(t domain.Transaction) {
+	h := b.habits
+	if t.CategoryID == "" && t.Filing == domain.FilingRefused && !t.IsTransfer() {
+		h.doubts[h.wayOf(t)] = true
+	}
+	if !b.known[t.CategoryID] || t.IsTransfer() || t.CorrectsBalance() || t.HasSplits() {
+		return
+	}
+	way := h.wayOf(t)
+	if h.past[way] == nil {
+		h.past[way] = map[string]filedThere{}
+	}
+	n := h.past[way][t.CategoryID]
+	n.all++
+	if t.Reviewed {
+		n.byPerson++
+	}
+	h.past[way][t.CategoryID] = n
+}
+
+// Build returns the completed Habits.
+func (b *HabitBuilder) Build() *Habits { return b.habits }
 
 func (h *Habits) wayOf(t domain.Transaction) payeeWay {
 	return payeeWay{h.payee(t), !t.Amount.IsNegative()}

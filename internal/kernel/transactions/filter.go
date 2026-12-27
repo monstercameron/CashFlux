@@ -165,10 +165,19 @@ func set(ids []string) map[string]bool {
 // find returns the matches within the days given, the newest first. A transfer whose sides both match
 // is there once, as the side the money left.
 func (f *filter) find(within func(time.Time) bool) ([]hit, error) {
-	var out []hit
-	var transferArrives map[string]bool
+	hits, _, err := f.findTwo(within, nil)
+	return hits, err
+}
+
+// findTwo collects matches for two date windows in a single pass over the transactions table,
+// applying transfer-side deduplication and newest-first sorting independently to each window.
+func (f *filter) findTwo(first, second func(time.Time) bool) ([]hit, []hit, error) {
+	var out1, out2 []hit
+	var arrives1, arrives2 map[string]bool
 	if err := f.b.eachTxn(func(t domain.Transaction) error {
-		if !within(t.Date) || !f.fits(t) {
+		in1 := first != nil && first(t.Date)
+		in2 := second != nil && second(t.Date)
+		if !in1 && !in2 || !f.fits(t) {
 			return nil
 		}
 		entry, err := f.b.count(t)
@@ -191,17 +200,36 @@ func (f *filter) find(within func(time.Time) bool) ([]hit, error) {
 		} else if !ok {
 			return nil
 		}
+		var arrives bool
 		if t.IsTransfer() {
-			if transferArrives == nil {
-				transferArrives = make(map[string]bool)
-			}
-			transferArrives[t.ID] = f.b.arrives(t)
+			arrives = f.b.arrives(t)
 		}
-		out = append(out, h)
+		if in1 {
+			if t.IsTransfer() {
+				if arrives1 == nil {
+					arrives1 = make(map[string]bool)
+				}
+				arrives1[t.ID] = arrives
+			}
+			out1 = append(out1, h)
+		}
+		if in2 {
+			if t.IsTransfer() {
+				if arrives2 == nil {
+					arrives2 = make(map[string]bool)
+				}
+				arrives2[t.ID] = arrives
+			}
+			out2 = append(out2, h)
+		}
 		return nil
 	}); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	return f.finishHits(out1, arrives1), f.finishHits(out2, arrives2), nil
+}
+
+func (f *filter) finishHits(out []hit, transferArrives map[string]bool) []hit {
 	if len(transferArrives) > 0 {
 		out = slices.DeleteFunc(out, func(h hit) bool {
 			if !h.IsTransfer() || !transferArrives[h.ID] {
@@ -215,7 +243,7 @@ func (f *filter) find(within func(time.Time) bool) ([]hit, error) {
 			return inFound && !otherArrives
 		})
 	}
-	return sortHitsNewestFirst(out), nil
+	return sortHitsNewestFirst(out)
 }
 
 func sortHitsNewestFirst(out []hit) []hit {

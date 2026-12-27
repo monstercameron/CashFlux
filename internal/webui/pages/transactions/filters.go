@@ -3,7 +3,9 @@
 package transactions
 
 import (
+	"context"
 	"slices"
+	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
@@ -14,11 +16,42 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
+// filterChoices loads filter dropdown options lazily when the filter drawer opens or a filter is
+// active, keeping unfiltered page opens free of the Choices table scan.
+func (p *ledger) filterChoices(ctx context.Context) *design.Data[transactions.Choices] {
+	if p.opener == nil {
+		return nil
+	}
+	need := func(t *rx.Track) bool {
+		if p.rc.Query(t, design.OpenKey) == "filters" {
+			return true
+		}
+		asked := p.look(t)
+		return asked.filtered() || strings.Contains(asked.words, savedKey+"=")
+	}
+	return design.ReadBy(ctx, need, func(ctx context.Context, needed bool) (transactions.Choices, error) {
+		if !needed {
+			return transactions.Choices{}, nil
+		}
+		return p.opener.FilterChoices(ctx)
+	})
+}
+
+func (p *ledger) choicesNow(t *rx.Track) transactions.Choices {
+	if p.choices != nil {
+		if c, ok := p.choices.Get(t); ok {
+			return c
+		}
+	}
+	s, _ := p.data.Get(t)
+	return s.Choices
+}
+
 // filters are the choices of the filter drawer. What only a link asks for, such as one shop, is
 // among them while it is on, so that a person sees why the list is short and can take it off.
 func (p *ledger) filters() []design.Filter {
 	choices := func(several bool, id, extra string, pick func(transactions.Choices) []transactions.Choice) design.Filter {
-		return design.Filter{ID: id, Several: several, Label: kit.Msg("web.transactions." + id), Options: design.Field(p.data, func(s sheet) []kit.Option {
+		return design.Filter{ID: id, Several: several, Label: kit.Msg("web.transactions." + id), Options: func(t *rx.Track) []kit.Option {
 			var out []kit.Option
 			if !several {
 				out = append(out, kit.Option{Label: kit.Msg("web.transactions.any")})
@@ -26,20 +59,20 @@ func (p *ledger) filters() []design.Filter {
 			if extra != "" {
 				out = append(out, kit.Option{Value: transactions.None, Label: kit.Msg(extra)})
 			}
-			for _, choice := range pick(s.Choices) {
+			for _, choice := range pick(p.choicesNow(t)) {
 				out = append(out, kit.Option{Value: choice.ID, Label: kit.Lit(choice.Name)})
 			}
 			return out
-		})}
+		}}
 	}
 	words := func(id, prefix string, values func(transactions.Choices) []string) design.Filter {
-		return design.Filter{ID: id, Label: kit.Msg("web.transactions." + id), Options: design.Field(p.data, func(s sheet) []kit.Option {
+		return design.Filter{ID: id, Label: kit.Msg("web.transactions." + id), Options: func(t *rx.Track) []kit.Option {
 			out := []kit.Option{{Label: kit.Msg("web.transactions.any")}}
-			for _, value := range values(s.Choices) {
+			for _, value := range values(p.choicesNow(t)) {
 				out = append(out, kit.Option{Value: value, Label: kit.Msg(prefix + value)})
 			}
 			return out
-		})}
+		}}
 	}
 	out := []design.Filter{
 		{ID: monthsKey, Label: kit.Msg("web.transactions.time"), Options: rx.Const([]kit.Option{
@@ -96,11 +129,11 @@ func (p *ledger) filters() []design.Filter {
 
 func (p *ledger) billFilter() design.Filter {
 	return design.Filter{ID: billKey, Label: kit.Msg("web.transactions.bill"), Options: func(t *rx.Track) []kit.Option {
-		s, _ := p.data.Get(t)
+		choices := p.choicesNow(t)
 		out := []kit.Option{{Label: kit.Msg("web.transactions.any")}}
 		asked := p.rc.Query(t, billKey)
 		seen := false
-		for _, choice := range s.Choices.Bills {
+		for _, choice := range choices.Bills {
 			if choice.ID == asked {
 				seen = true
 			}

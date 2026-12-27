@@ -31,9 +31,17 @@ import (
 // navigates away to another page.
 type Importer func(ctx context.Context, smart bool, accountID string, onImported, close func()) h.Node
 
+// fastOpener is implemented by transactions.service so opening a month view reads Page and the
+// month strip Calendar in one query and loads filter Choices only when filtering.
+type fastOpener interface {
+	PageWithStrip(ctx context.Context, view transactions.View, withStrip, skipChoices bool) (transactions.Page, transactions.Calendar, error)
+	FilterChoices(ctx context.Context) (transactions.Choices, error)
+}
+
 // ledger is the page while it is open.
 type ledger struct {
 	area      transactions.API
+	opener    fastOpener
 	files     Receipts
 	home      Home
 	importer  Importer
@@ -41,6 +49,7 @@ type ledger struct {
 	look      rx.Getter[look]
 	data      *design.Data[sheet]
 	stripData *design.Data[transactions.Calendar]
+	choices   *design.Data[transactions.Choices]
 	opened    *design.Data[record]
 	// pinned are the saved views that show on Home.
 	pinned *design.Data[pinnedState]
@@ -70,6 +79,8 @@ type sheet struct {
 	transactions.Page
 	review   transactions.Review
 	calendar transactions.Calendar
+	// hasStrip reports that calendar already holds the month strip from the Page read.
+	hasStrip bool
 	// noAccount says that there is no account in use yet, which every transaction needs. It is looked up
 	// only while there is no transaction either.
 	noAccount bool
@@ -96,9 +107,11 @@ func WithImporter(area transactions.API, files Receipts, home Home, importer Imp
 			made.commits = design.Use(ctx).Commits
 		}
 		wide := observers.MatchMedia(ctx, ds.AtLG)
-		p := &ledger{area: area, files: files, home: home, importer: importer, rc: rc, wide: wide, look: rx.NewMemo(ctx, lookAt(rc, wide)).Get, do: design.NewCommand(ctx), first: design.Use(ctx).Kernel.Today(), unfolded: rx.NewEqual(nil, sameIDs), pointed: rx.New("")}
+		opener, _ := area.(fastOpener)
+		p := &ledger{area: area, opener: opener, files: files, home: home, importer: importer, rc: rc, wide: wide, look: rx.NewMemo(ctx, lookAt(rc, wide)).Get, do: design.NewCommand(ctx), first: design.Use(ctx).Kernel.Today(), unfolded: rx.NewEqual(nil, sameIDs), pointed: rx.New("")}
 		p.data = design.ReadBy(ctx, p.look, p.read)
 		p.stripData = design.ReadBy(ctx, p.stripAsked, p.readStrip)
+		p.choices = p.filterChoices(ctx)
 		p.opened = design.ReadBy(ctx, p.asked, p.record)
 		p.pinned = p.pinnedViews(ctx)
 		p.phone = observers.MatchMedia(ctx, ds.BelowMD)
@@ -166,7 +179,13 @@ func (p *ledger) read(ctx context.Context, asked look) (sheet, error) {
 		}
 		view.Min, view.Max = design.AmountRange{Min: minKey, Max: maxKey, Currency: rx.Const(code)}.Of(p.rc)(rx.Untracked())
 	}
-	if out.Page, err = p.area.Page(ctx, view); err != nil {
+	if p.opener != nil {
+		withStrip := p.stripInPage(asked)
+		if out.Page, out.calendar, err = p.opener.PageWithStrip(ctx, view, withStrip, true); err != nil {
+			return out, err
+		}
+		out.hasStrip = withStrip
+	} else if out.Page, err = p.area.Page(ctx, view); err != nil {
 		return out, err
 	}
 	p.currency.Store(out.Currency)
