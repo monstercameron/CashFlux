@@ -3,6 +3,7 @@
 package accounts_test
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"testing"
@@ -20,6 +21,7 @@ import (
 func oldCard(t *testing.T, rows ...domain.Transaction) (*kerneltest.Fixture, accounts.API) {
 	t.Helper()
 	f := kerneltest.New(t, func(c *kernel.Config) { c.Reactions, c.Invariants = accounts.Reactions(), accounts.Invariants() })
+	f.Clock.Set(day(31).Add(12 * time.Hour)) // after every entry
 	card := debt("card", "Old card", domain.TypeCreditCard, domain.LiabilityPositiveOwed)
 	card.OpeningBalance = usd(1000_00)
 	bank := domain.Account{ID: "bank", Name: "Bank", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: usd(5000_00)}
@@ -364,5 +366,37 @@ func TestAgreementsWithStatementsStay(t *testing.T) {
 				t.Error("a match without one of its entries still holds")
 			}
 		})
+	}
+}
+
+// A purchase of 100.00 is dated ahead. The question names the balance that the account shows, and what the
+// answers make of that. Saving still checks every entry, so one that comes in with a later day is not missed.
+func TestTheQuestionShowsTheBalanceOfToday(t *testing.T) {
+	f, api := oldCard(t, expense("pay", 10, 200_00, func(t *domain.Transaction) { t.Desc = "Payment, thank you" }), expense("shop", 12, 5_00),
+		expense("ahead", 25, 100_00))
+	f.Clock.Set(day(20).Add(12 * time.Hour))
+	shows, err := api.Balance(t.Context(), "card")
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := repairs(t, api)["card"]
+	if shows.Now != usd(-795_00) || row.Before != shows.Now || row.After != shows.Now || *row.Shown != usd(-805_00) || *row.Typed != usd(-1205_00) {
+		t.Errorf("the account shows %v, and the question %v with %v or %v", shows.Now, row.Before, row.Shown, row.Typed)
+	}
+	if *row.Whole.Shown != usd(-905_00) || *row.Whole.Typed != usd(-1305_00) {
+		t.Errorf("with the later purchase it is %v or %v", row.Whole.Shown, row.Whole.Typed)
+	}
+	repair := accounts.DebtRepair{Copy: "c", Reading: accounts.DebtAsTyped, Expected: row.Whole.Typed}
+	kerneltest.Seed(t, f, kernel.Transactions, expense("other device", 28, 1_00))
+	if _, err := api.RepairDebt(t.Context(), "card", repair); !errors.Is(err, kernel.ErrConflict) {
+		t.Fatalf("an entry of a later day came in, and it says %v", err)
+	}
+	row = repairs(t, api)["card"]
+	repair.Expected = row.Whole.Typed
+	if _, err := api.RepairDebt(t.Context(), "card", repair); err != nil {
+		t.Fatal(err)
+	}
+	if shows, err = api.Balance(t.Context(), "card"); err != nil || shows.Now != *row.Typed {
+		t.Errorf("the account shows %v, %v; the answer promised %v", shows.Now, err, row.Typed)
 	}
 }

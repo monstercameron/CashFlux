@@ -40,8 +40,8 @@ type DebtRepair struct {
 	// without one.
 	Copy    string
 	Reading DebtReading
-	// Expected is the balance the person was shown for their choice. The command is refused when the
-	// account would have another one by now. Nil skips the check.
+	// Expected is the balance of DebtRepairRow.Whole for the choice that the person made. The command is
+	// refused when the account would have another one by now. Nil skips the check.
 	Expected *money.Money
 	// Unsynced is DebtQuery.Unsynced as it was for the row that is converted.
 	Unsynced bool
@@ -92,11 +92,15 @@ type DebtRepairRow struct {
 	AccountID string
 	Account   string
 	State     DebtState
-	// Before is the balance of all entries as it was, After the one they lead to. While the debt asks,
-	// both are the balance it shows now. On a debt that is done and gets an entry from a device that
-	// had not converted yet, they are about that entry until it is converted too.
+	// Before is the balance at the end of today as it was, as the account shows it, and After the one that
+	// the entries lead to. While the debt asks, both are the balance it shows now. On a debt that is done
+	// they are those of its report, of all entries there were. When it gets an entry from a device that had
+	// not converted yet, they are about that entry until it is converted too.
 	Before money.Money
 	After  money.Money
+	// Whole has what After, Shown and Typed are with the entries that are dated ahead, for
+	// DebtRepair.Expected. No page shows it.
+	Whole DebtWhole
 	// Question says why a person has to choose. Open are the entries that do not show how they were
 	// booked, and Shown and Typed the balance each reading leads to. One of them is nil when it would
 	// change a balance that was checked. Both are nil when no reading helps and the question says what
@@ -121,6 +125,13 @@ type DebtRepairRow struct {
 	Chosen int
 }
 
+// DebtWhole are balances of all entries of a debt, also of those dated ahead: what it leads to without a
+// question, and with each answer. An answer that is not possible is nil.
+type DebtWhole struct {
+	After        money.Money
+	Shown, Typed *money.Money
+}
+
 // DebtRepairMonth is what one month of a debt counted before and counts now.
 type DebtRepairMonth struct {
 	Month        time.Time
@@ -142,7 +153,7 @@ func (s service) DebtRepairs(ctx context.Context, query DebtQuery) (DebtRepairs,
 			if query.Scope == OpenDebts && next.Outcome == debtsign.Unchanged {
 				continue
 			}
-			out.Rows = append(out.Rows, repairRow(records, next))
+			out.Rows = append(out.Rows, repairRow(records, next, s.k.Today()))
 		}
 		slices.SortFunc(out.Rows, func(a, b DebtRepairRow) int {
 			asks := func(row DebtRepairRow) int {
@@ -221,15 +232,18 @@ func readDebts(r kernel.Reader, unsynced bool) ([]debtsign.Records, error) {
 	return out, nil
 }
 
-func repairRow(in debtsign.Records, next debtsign.Result) DebtRepairRow {
+func repairRow(in debtsign.Records, next debtsign.Result, today time.Time) DebtRepairRow {
 	account := in.Account
 	row := DebtRepairRow{AccountID: account.ID, Account: account.Name, State: DebtDone}
-	row.Before, row.After = next.Before, next.After
+	row.Before, row.After, row.Whole.After = next.Before, next.After, next.After
+	if before, after, ok := next.Through(in, today); ok {
+		row.Before, row.After = before, after
+	}
 	was := in.Rows
 	if done := account.DebtRepair; done != nil {
 		row.On, row.Copy = done.At, done.Copy
 		if !next.Changed && next.Outcome != debtsign.Ask {
-			row.Before, row.After = money.New(done.Before, account.Currency), money.New(done.After, account.Currency)
+			row.Before, row.After, row.Whole = money.New(done.Before, account.Currency), money.New(done.After, account.Currency), DebtWhole{}
 			was = beforeConversion(in.Rows)
 		}
 	}
@@ -238,7 +252,9 @@ func repairRow(in debtsign.Records, next debtsign.Result) DebtRepairRow {
 		row.State = DebtReady
 	case next.Outcome == debtsign.Ask:
 		q := questionOf(in, next)
-		row.State, row.Question, row.Statement, row.Shown, row.Typed = DebtAsks, q.code, q.statement, q.shown, q.typed
+		row.State, row.Question, row.Statement = DebtAsks, q.code, q.statement
+		row.Shown, row.Whole.Shown = balancesOf(in, q.shown, today)
+		row.Typed, row.Whole.Typed = balancesOf(in, q.typed, today)
 		if q.code == ProblemDebtUnsynced {
 			row.State = DebtWaits
 		}
@@ -253,6 +269,17 @@ func repairRow(in debtsign.Records, next debtsign.Result) DebtRepairRow {
 	return row
 }
 
+// balancesOf returns what an answer leads to at the end of today, and with the entries dated ahead.
+func balancesOf(in debtsign.Records, answer *debtsign.Result, today time.Time) (now, whole *money.Money) {
+	if answer == nil {
+		return nil, nil
+	}
+	if _, after, ok := answer.Through(in, today); ok {
+		return &after, &answer.After
+	}
+	return &answer.After, &answer.After
+}
+
 // entriesOf returns the rows with these ids, which are in the order of the rows.
 func entriesOf(rows []domain.Transaction, ids []string) []StatementRow {
 	var out []StatementRow
@@ -265,12 +292,12 @@ func entriesOf(rows []domain.Transaction, ids []string) []StatementRow {
 	return out
 }
 
-// question is what a person has to decide or to do before a debt can be converted, with the balance
-// each answer leads to. An answer that is not possible is nil.
+// question is what a person has to decide or to do before a debt can be converted, with what each answer
+// leads to. An answer that is not possible is nil.
 type question struct {
 	code         string
 	statement    time.Time
-	shown, typed *money.Money
+	shown, typed *debtsign.Result
 }
 
 func (q question) add(problems *kernel.Problems, account domain.Account) {
@@ -296,10 +323,10 @@ func questionOf(in debtsign.Records, asked debtsign.Result) question {
 		q.code = ProblemDebtUnsynced
 	}
 	if shown.Outcome == debtsign.Converted {
-		q.shown = &shown.After
+		q.shown = &shown
 	}
 	if typed.Outcome == debtsign.Converted {
-		q.typed = &typed.After
+		q.typed = &typed
 	}
 	switch {
 	case asked.Reason != debtsign.Unsynced:

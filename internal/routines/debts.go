@@ -70,7 +70,7 @@ func (r *Routines) debts(ctx context.Context) ([]kernel.Notice, error) {
 	corrected := 0
 	for _, row := range ready {
 		// Each is a change of its own, so that a crash leaves every debt either corrected or as it was.
-		receipt, err := r.host.Accounts.RepairDebt(ctx, row.AccountID, accounts.DebtRepair{Copy: kept.ID, Expected: &row.After, Unsynced: unsynced})
+		receipt, err := r.host.Accounts.RepairDebt(ctx, row.AccountID, accounts.DebtRepair{Copy: kept.ID, Expected: &row.Whole.After, Unsynced: unsynced})
 		switch {
 		case errors.Is(err, kernel.ErrConflict):
 			r.Look() // it changed just now

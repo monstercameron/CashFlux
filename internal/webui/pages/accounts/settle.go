@@ -103,6 +103,8 @@ type way struct {
 	word    string
 	reading accounts.DebtReading
 	balance money.Money
+	// whole is the balance with the entries dated ahead, for the check before saving.
+	whole money.Money
 }
 
 func (q debtQuestion) ways() []way {
@@ -113,14 +115,14 @@ func (q debtQuestion) ways() []way {
 			// The entry came after the correction, or is doubted since. By now it counts the other way.
 			word = "before"
 		}
-		out = append(out, way{word, accounts.DebtAsShown, *q.Shown})
+		out = append(out, way{word, accounts.DebtAsShown, *q.Shown, *q.Whole.Shown})
 	}
 	if q.Typed != nil {
 		word := "typed"
 		if q.State == accounts.DebtWaits {
 			word = "alone"
 		}
-		out = append(out, way{word, accounts.DebtAsTyped, *q.Typed})
+		out = append(out, way{word, accounts.DebtAsTyped, *q.Typed, *q.Whole.Typed})
 	}
 	return out
 }
@@ -401,7 +403,7 @@ func (p *page) settle(ctx context.Context, c choice) (kernel.Receipt, error) {
 		slog.ErrorContext(ctx, "no copy, so the debt was not settled", "err", err)
 		return kernel.Receipt{}, noCopy
 	}
-	return p.area.RepairDebt(ctx, c.id, accounts.DebtRepair{Copy: kept.ID, Reading: c.reading, Expected: &c.balance, Unsynced: c.unsynced})
+	return p.area.RepairDebt(ctx, c.id, accounts.DebtRepair{Copy: kept.ID, Reading: c.reading, Expected: &c.whole, Unsynced: c.unsynced})
 }
 
 // settled is shown for a debt nobody has to decide about, such as one that was settled on another device.
