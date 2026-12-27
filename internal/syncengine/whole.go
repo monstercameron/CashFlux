@@ -57,10 +57,6 @@ var knownRecordTables = sync.OnceValue(func() map[string]bool {
 	return out
 })
 
-func isSavedListKey(table, id string) bool {
-	return table == valueTable && slices.Contains(savedLists, id)
-}
-
 // touched is what a record of an account or a transaction refers to.
 type touched struct {
 	AccountID         string `json:"accountId"`

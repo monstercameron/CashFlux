@@ -117,9 +117,9 @@ func ReconcileBatches(localPending []store.RecordChange, localHasSnapshot bool, 
 	}
 
 	if len(collidingSet) > 0 {
-		if allAlertKeys(collidingSet) {
-			apply, rewrite, ok, err := reconcileAlertChanges(localPending, toApply)
-			if err == nil && ok {
+		if allAutoMergeableKeys(collidingSet) {
+			apply, rewrite, remaining, err := reconcileAutoMergeableChanges(localPending, toApply, collidingSet)
+			if err == nil && len(remaining) == 0 {
 				var uErr error
 				if res.Units, uErr = unitsOf(remote[startIdx:]); uErr != nil {
 					res.HasConflict = true
@@ -127,6 +127,11 @@ func ReconcileBatches(localPending []store.RecordChange, localHasSnapshot bool, 
 				}
 				res.ApplyRecords = apply
 				res.RewritePending = rewrite
+				return res
+			}
+			if err == nil && len(remaining) > 0 {
+				res.HasConflict = true
+				res.CollidingKeys = remaining
 				return res
 			}
 		}
@@ -311,7 +316,7 @@ func MergeDatasets(localJSON, serverJSON []byte, localPending []store.RecordChan
 		mergedDS.Settings.TwoDecimals = units
 		addRates(&mergedDS.Settings, serverDS.Settings)
 		addRates(&mergedDS.Settings, localDS.Settings)
-		if err := keepLists(&mergedDS, localPending, localDS.KV, serverDS.KV, prefer); err != nil {
+		if err := keepLists(&mergedDS, localPending, localDS, serverDS, prefer); err != nil {
 			return nil, summary, err
 		}
 		if err := keepAlerts(&mergedDS, localPending, localDS.KV, serverDS.KV); err != nil {
@@ -346,7 +351,7 @@ func MergeDatasets(localJSON, serverJSON []byte, localPending []store.RecordChan
 	mergedDS := mergeTypedDatasetsFull(base, overlay)
 	mergedDS.Settings.TwoDecimals = units
 	addRates(&mergedDS.Settings, base.Settings)
-	if err := keepLists(&mergedDS, nil, localDS.KV, serverDS.KV, prefer); err != nil {
+	if err := keepLists(&mergedDS, nil, localDS, serverDS, prefer); err != nil {
 		return nil, summary, err
 	}
 	if err := keepAlerts(&mergedDS, nil, localDS.KV, serverDS.KV); err != nil {
@@ -380,7 +385,7 @@ func MergeDatasets(localJSON, serverJSON []byte, localPending []store.RecordChan
 		}
 		mergedDS.Settings.TwoDecimals = units
 		addRates(&mergedDS.Settings, base.Settings)
-		if err := keepLists(&mergedDS, nil, localDS.KV, serverDS.KV, prefer); err != nil {
+		if err := keepLists(&mergedDS, nil, localDS, serverDS, prefer); err != nil {
 			return nil, summary, err
 		}
 		if err := keepAlerts(&mergedDS, nil, localDS.KV, serverDS.KV); err != nil {

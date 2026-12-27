@@ -3,47 +3,625 @@
 package syncengine
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/billmatch"
 	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/savedtxnview"
 	"github.com/monstercameron/CashFlux/internal/store"
+	"github.com/monstercameron/CashFlux/internal/txntemplate"
 )
 
-// Most saved values are one choice, and a merge takes one device's version of it. These hold a list of
-// things that people decided one by one. With only one device's list a bill that was marked as paid on the
-// other one is due again, and is booked by itself when it is entered automatically.
-var savedLists = []string{bills.PaidKey, billmatch.RefusedKey}
+const (
+	valueTable        = "appkv"
+	settingValueTable = "settingskv"
 
-const valueTable = "appkv"
+	savedTxnViewsKey      = "cashflux:saved-txn-views"
+	taskSuggestDismissKey = "cashflux:tasksuggest:dismissed"
+	ruleSuggestDismissKey = "cashflux:rulesuggest:dismissed"
+)
+
+type listKind int
+
+const (
+	listKindFlat       listKind = iota // JSON array of strings or flat JSON object (paid bills, refused bill matches)
+	listKindMapItems                   // JSON object of id -> item JSON where same item edited differently is a conflict
+	listKindTemplates                  // JSON {"items": [{id: ...}, ...]} merged by id where same id edited differently is a conflict
+	listKindTimestamps                 // JSON map[string]int64 taking max timestamp on shared keys
+)
+
+type savedListSpec struct {
+	table string
+	key   string
+	kind  listKind
+}
+
+// Most saved values are one choice, and a merge takes one device's version of it. These hold a list of
+// things that people decided one by one (paid bills, refused matches, saved views, transaction templates,
+// and dismissed suggestions) and are merged item by item.
+var savedListSpecs = []savedListSpec{
+	{table: valueTable, key: bills.PaidKey, kind: listKindFlat},
+	{table: valueTable, key: billmatch.RefusedKey, kind: listKindFlat},
+	{table: settingValueTable, key: savedTxnViewsKey, kind: listKindMapItems},
+	{table: valueTable, key: txntemplate.Key, kind: listKindTemplates},
+	{table: valueTable, key: taskSuggestDismissKey, kind: listKindTimestamps},
+	{table: valueTable, key: ruleSuggestDismissKey, kind: listKindTimestamps},
+}
+
+func findSavedListSpec(table, id string) (savedListSpec, bool) {
+	for _, spec := range savedListSpecs {
+		if spec.table == table && spec.key == id {
+			return spec, true
+		}
+	}
+	return savedListSpec{}, false
+}
+
+func isSavedListKey(table, id string) bool {
+	_, ok := findSavedListSpec(table, id)
+	return ok
+}
+
+func isAutoMergeableKey(table, id string) bool {
+	return isAlertKey(table, id) || isSavedListKey(table, id)
+}
+
+func allAutoMergeableKeys(keys map[RecordKey]struct{}) bool {
+	if len(keys) == 0 {
+		return false
+	}
+	for k := range keys {
+		if !isAutoMergeableKey(k.Table, k.ID) {
+			return false
+		}
+	}
+	return true
+}
+
+func allAutoMergeableKeySlice(keys []RecordKey) bool {
+	if len(keys) == 0 {
+		return false
+	}
+	for _, k := range keys {
+		if !isAutoMergeableKey(k.Table, k.ID) {
+			return false
+		}
+	}
+	return true
+}
 
 // keepLists puts into merged what both devices added to these lists, without what one of them took off.
 // pending are the changes of this device since both had the same; without any, nobody knows what was taken off.
-func keepLists(merged *store.Dataset, pending []store.RecordChange, local, server map[string]string, prefer MergePreference) error {
+func keepLists(merged *store.Dataset, pending []store.RecordChange, local, server store.Dataset, prefer MergePreference) error {
 	before := listsBefore(pending)
-	for _, key := range savedLists {
-		mine, theirs := local[key], server[key]
-		if _, changed := before[key]; mine == theirs || len(pending) > 0 && !changed {
+	hasBefore := len(pending) > 0
+	for _, spec := range savedListSpecs {
+		rk := RecordKey{Table: spec.table, ID: spec.key}
+		mine := datasetValue(local, spec.table, spec.key)
+		theirs := datasetValue(server, spec.table, spec.key)
+		was, changed := before[rk]
+		if mine == theirs || hasBefore && !changed {
 			continue
 		}
-		if prefer != PreferLocal {
-			mine, theirs = theirs, mine
-		}
-		both, ok, err := mergeLists(before[key], mine, theirs)
+		both, _, ok, err := mergeSavedList(spec, was, mine, theirs, hasBefore, prefer)
 		if err != nil {
 			return err
 		}
 		if !ok {
 			continue // one that cannot be read is left as the merge has it
 		}
-		if merged.KV == nil {
-			merged.KV = make(map[string]string)
-		}
-		merged.KV[key] = both
+		setDatasetValue(merged, spec.table, spec.key, both)
 	}
 	return nil
+}
+
+func datasetValue(ds store.Dataset, table, key string) string {
+	if table == settingValueTable {
+		return ds.SettingsKV[key]
+	}
+	return ds.KV[key]
+}
+
+func setDatasetValue(ds *store.Dataset, table, key, value string) {
+	if table == settingValueTable {
+		if ds.SettingsKV == nil {
+			ds.SettingsKV = make(map[string]string)
+		}
+		ds.SettingsKV[key] = value
+		return
+	}
+	if ds.KV == nil {
+		ds.KV = make(map[string]string)
+	}
+	ds.KV[key] = value
+}
+
+// reconcileAutoMergeableChanges attempts to auto-merge colliding alert keys and saved lists.
+// Any saved list where the same item was changed differently on both devices (or any malformed
+// payload) is returned in remaining so the caller pauses in conflict.
+func reconcileAutoMergeableChanges(localPending, remoteChanges []store.RecordChange, colliding map[RecordKey]struct{}) (apply []store.RecordChange, rewrite map[RecordKey]*store.RecordChange, remaining []RecordKey, err error) {
+	var hasAlerts bool
+	listSpecs := make([]savedListSpec, 0, len(savedListSpecs))
+	for k := range colliding {
+		if isAlertKey(k.Table, k.ID) {
+			hasAlerts = true
+			continue
+		}
+		if spec, ok := findSavedListSpec(k.Table, k.ID); ok {
+			listSpecs = append(listSpecs, spec)
+			continue
+		}
+		remaining = append(remaining, k)
+	}
+	if len(remaining) > 0 {
+		return nil, nil, sortedKeySlice(remaining), nil
+	}
+
+	rewrite = make(map[RecordKey]*store.RecordChange)
+	handled := make(map[RecordKey]bool)
+
+	if hasAlerts {
+		alertApply, alertRewrite, ok, aErr := reconcileAlertChanges(localPending, remoteChanges)
+		if aErr != nil {
+			return nil, nil, nil, aErr
+		}
+		if !ok {
+			for k := range colliding {
+				if isAlertKey(k.Table, k.ID) {
+					remaining = append(remaining, k)
+				}
+			}
+			return nil, nil, sortedKeySlice(remaining), nil
+		}
+		for _, key := range alertKeys {
+			handled[RecordKey{Table: valueTable, ID: key}] = true
+		}
+		for _, c := range alertApply {
+			if isAlertKey(c.Table, c.ID) {
+				apply = append(apply, c)
+			}
+		}
+		for rk, ch := range alertRewrite {
+			rewrite[rk] = ch
+		}
+	}
+
+	localCoalesced := make(map[RecordKey]store.RecordChange)
+	for _, c := range store.CoalesceChanges(localPending) {
+		localCoalesced[RecordKey{Table: c.Table, ID: c.ID}] = c
+	}
+	remoteCoalesced := make(map[RecordKey]store.RecordChange)
+	for _, c := range store.CoalesceChanges(remoteChanges) {
+		remoteCoalesced[RecordKey{Table: c.Table, ID: c.ID}] = c
+	}
+
+	slices.SortFunc(listSpecs, func(a, b savedListSpec) int {
+		if a.table != b.table {
+			return strings.Compare(a.table, b.table)
+		}
+		return strings.Compare(a.key, b.key)
+	})
+
+	for _, spec := range listSpecs {
+		rk := RecordKey{Table: spec.table, ID: spec.key}
+		lc, hasL := localCoalesced[rk]
+		rc, hasR := remoteCoalesced[rk]
+		if !hasL || !hasR {
+			continue
+		}
+		var beforeStr string
+		hasBefore := false
+		if lc.Before != nil {
+			if s, ok := rawToString(lc.Before); ok {
+				beforeStr, hasBefore = s, true
+			}
+		} else if rc.Before != nil {
+			if s, ok := rawToString(rc.Before); ok {
+				beforeStr, hasBefore = s, true
+			}
+		} else {
+			// Both sides had nil Before (neither had the list before); empty string is the known before state.
+			beforeStr, hasBefore = "", true
+		}
+		localStr, okL := rawToString(lc.After)
+		remoteStr, okR := rawToString(rc.After)
+		if !okL || !okR {
+			remaining = append(remaining, rk)
+			continue
+		}
+		mergedStr, itemConflict, ok, mErr := mergeSavedList(spec, beforeStr, localStr, remoteStr, hasBefore, PreferLocal)
+		if mErr != nil {
+			return nil, nil, nil, mErr
+		}
+		if !ok || itemConflict {
+			remaining = append(remaining, rk)
+			continue
+		}
+		handled[rk] = true
+		if mergedStr != localStr {
+			afterRaw, mErr := marshalKVString(mergedStr)
+			if mErr != nil {
+				return nil, nil, nil, mErr
+			}
+			apply = append(apply, store.RecordChange{
+				Table:  spec.table,
+				ID:     spec.key,
+				Before: lc.After,
+				After:  afterRaw,
+			})
+		}
+		if mergedStr == remoteStr {
+			rewrite[rk] = nil
+		} else {
+			afterRaw, mErr := marshalKVString(mergedStr)
+			if mErr != nil {
+				return nil, nil, nil, mErr
+			}
+			ch := store.RecordChange{
+				Table:  spec.table,
+				ID:     spec.key,
+				Before: rc.After,
+				After:  afterRaw,
+			}
+			rewrite[rk] = &ch
+		}
+	}
+
+	if len(remaining) > 0 {
+		return nil, nil, sortedKeySlice(remaining), nil
+	}
+
+	// Preserve all non-handled remote records in their original order, followed by merged updates.
+	ordered := make([]store.RecordChange, 0, len(remoteChanges)+len(apply))
+	for _, c := range remoteChanges {
+		if !handled[RecordKey{Table: c.Table, ID: c.ID}] {
+			ordered = append(ordered, c)
+		}
+	}
+	ordered = append(ordered, apply...)
+	return ordered, rewrite, nil, nil
+}
+
+func sortedKeySlice(in []RecordKey) []RecordKey {
+	set := make(map[RecordKey]struct{}, len(in))
+	for _, k := range in {
+		set[k] = struct{}{}
+	}
+	return sortedRecordKeys(set)
+}
+
+func mergeSavedList(spec savedListSpec, before, local, remote string, hasBefore bool, prefer MergePreference) (string, bool, bool, error) {
+	switch spec.kind {
+	case listKindFlat:
+		first, second := local, remote
+		if prefer != PreferLocal {
+			first, second = remote, local
+		}
+		out, ok, err := mergeLists(before, first, second)
+		return out, false, ok, err
+	case listKindMapItems:
+		return mergeMapItems(spec.key == savedTxnViewsKey, before, local, remote, hasBefore, prefer)
+	case listKindTemplates:
+		return mergeTemplateList(before, local, remote, hasBefore, prefer)
+	case listKindTimestamps:
+		return mergeTimestampMap(before, local, remote, hasBefore)
+	default:
+		return "", false, false, nil
+	}
+}
+
+// mergeMapItems merges a JSON object (id -> value) item by item, detecting real same-item conflicts.
+// When checkViewNames is true (cashflux:saved-txn-views), two distinct IDs added concurrently with
+// the same case-insensitive view name and different definitions also count as a conflict.
+func mergeMapItems(checkViewNames bool, before, local, remote string, hasBefore bool, prefer MergePreference) (string, bool, bool, error) {
+	bMap, ok := parseJSONObject(before)
+	if !ok {
+		return "", false, false, nil
+	}
+	lMap, ok := parseJSONObject(local)
+	if !ok {
+		return "", false, false, nil
+	}
+	rMap, ok := parseJSONObject(remote)
+	if !ok {
+		return "", false, false, nil
+	}
+
+	keys := make(map[string]struct{}, len(bMap)+len(lMap)+len(rMap))
+	for k := range bMap {
+		keys[k] = struct{}{}
+	}
+	for k := range lMap {
+		keys[k] = struct{}{}
+	}
+	for k := range rMap {
+		keys[k] = struct{}{}
+	}
+
+	out := make(map[string]json.RawMessage, len(keys))
+	itemConflict := false
+	for k := range keys {
+		bv, inB := bMap[k]
+		lv, inL := lMap[k]
+		rv, inR := rMap[k]
+		switch {
+		case inL == inR && (!inL || sameJSONRaw(lv, rv)):
+			if inL {
+				out[k] = lv
+			}
+		case hasBefore && inL == inB && (!inL || sameJSONRaw(lv, bv)):
+			if inR {
+				out[k] = rv
+			}
+		case hasBefore && inR == inB && (!inR || sameJSONRaw(rv, bv)):
+			if inL {
+				out[k] = lv
+			}
+		case !hasBefore && inL && !inR:
+			out[k] = lv
+		case !hasBefore && inR && !inL:
+			out[k] = rv
+		default:
+			itemConflict = true
+			if prefer == PreferLocal {
+				if inL {
+					out[k] = lv
+				}
+			} else if inR {
+				out[k] = rv
+			}
+		}
+	}
+
+	if checkViewNames && !itemConflict {
+		// Detect concurrent creation of two different view IDs that claim the same name.
+		localAddedNames := map[string]string{}
+		for id, raw := range lMap {
+			if _, existed := bMap[id]; existed {
+				continue
+			}
+			if _, onR := rMap[id]; onR {
+				continue
+			}
+			if name := savedViewName(raw); name != "" {
+				localAddedNames[strings.ToLower(strings.TrimSpace(name))] = id
+			}
+		}
+		for id, raw := range rMap {
+			if _, existed := bMap[id]; existed {
+				continue
+			}
+			if _, onL := lMap[id]; onL {
+				continue
+			}
+			if name := savedViewName(raw); name != "" {
+				if _, clash := localAddedNames[strings.ToLower(strings.TrimSpace(name))]; clash {
+					itemConflict = true
+					break
+				}
+			}
+		}
+	}
+
+	raw, err := json.Marshal(out)
+	if err != nil {
+		return "", false, false, fmt.Errorf("syncengine: marshal merged map list: %w", err)
+	}
+	return string(raw), itemConflict, true, nil
+}
+
+func savedViewName(raw json.RawMessage) string {
+	var encoded string
+	if json.Unmarshal(raw, &encoded) != nil {
+		return ""
+	}
+	var v savedtxnview.SavedTxnView
+	if json.Unmarshal([]byte(encoded), &v) != nil {
+		return ""
+	}
+	return v.Name
+}
+
+// mergeTemplateList merges {"items": [domain.TxnTemplate, ...]} item by item by template ID.
+func mergeTemplateList(before, local, remote string, hasBefore bool, prefer MergePreference) (string, bool, bool, error) {
+	bOrder, bMap, ok := parseTemplateItems(before)
+	if !ok {
+		return "", false, false, nil
+	}
+	lOrder, lMap, ok := parseTemplateItems(local)
+	if !ok {
+		return "", false, false, nil
+	}
+	rOrder, rMap, ok := parseTemplateItems(remote)
+	if !ok {
+		return "", false, false, nil
+	}
+
+	seen := make(map[string]bool, len(bOrder)+len(lOrder)+len(rOrder))
+	order := make([]string, 0, len(bOrder)+len(lOrder)+len(rOrder))
+	firstOrder, secondOrder := lOrder, rOrder
+	if prefer != PreferLocal {
+		firstOrder, secondOrder = rOrder, lOrder
+	}
+	for _, list := range [][]string{firstOrder, secondOrder, bOrder} {
+		for _, id := range list {
+			if !seen[id] {
+				seen[id] = true
+				order = append(order, id)
+			}
+		}
+	}
+
+	outItems := make([]json.RawMessage, 0, len(order))
+	itemConflict := false
+	for _, id := range order {
+		bv, inB := bMap[id]
+		lv, inL := lMap[id]
+		rv, inR := rMap[id]
+		switch {
+		case inL == inR && (!inL || sameJSONRaw(lv, rv)):
+			if inL {
+				outItems = append(outItems, lv)
+			}
+		case hasBefore && inL == inB && (!inL || sameJSONRaw(lv, bv)):
+			if inR {
+				outItems = append(outItems, rv)
+			}
+		case hasBefore && inR == inB && (!inR || sameJSONRaw(rv, bv)):
+			if inL {
+				outItems = append(outItems, lv)
+			}
+		case !hasBefore && inL && !inR:
+			outItems = append(outItems, lv)
+		case !hasBefore && inR && !inL:
+			outItems = append(outItems, rv)
+		default:
+			itemConflict = true
+			if prefer == PreferLocal {
+				if inL {
+					outItems = append(outItems, lv)
+				}
+			} else if inR {
+				outItems = append(outItems, rv)
+			}
+		}
+	}
+
+	raw, err := json.Marshal(struct {
+		Items []json.RawMessage `json:"items"`
+	}{Items: outItems})
+	if err != nil {
+		return "", false, false, fmt.Errorf("syncengine: marshal merged templates: %w", err)
+	}
+	return string(raw), itemConflict, true, nil
+}
+
+func parseTemplateItems(raw string) ([]string, map[string]json.RawMessage, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || trimmed == "null" {
+		return nil, map[string]json.RawMessage{}, true
+	}
+	var doc struct {
+		Items []json.RawMessage `json:"items"`
+	}
+	if err := json.Unmarshal([]byte(trimmed), &doc); err != nil {
+		return nil, nil, false
+	}
+	order := make([]string, 0, len(doc.Items))
+	byID := make(map[string]json.RawMessage, len(doc.Items))
+	for _, item := range doc.Items {
+		var head struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal(item, &head); err != nil || strings.TrimSpace(head.ID) == "" {
+			return nil, nil, false
+		}
+		if _, dup := byID[head.ID]; !dup {
+			order = append(order, head.ID)
+		}
+		byID[head.ID] = item
+	}
+	return order, byID, true
+}
+
+// mergeTimestampMap merges map[string]int64 dismissed-suggestion maps item by item, keeping the
+// later dismissal time when both devices dismissed the same suggestion.
+func mergeTimestampMap(before, local, remote string, hasBefore bool) (string, bool, bool, error) {
+	bMap, ok := parseTimestampMap(before)
+	if !ok {
+		return "", false, false, nil
+	}
+	lMap, ok := parseTimestampMap(local)
+	if !ok {
+		return "", false, false, nil
+	}
+	rMap, ok := parseTimestampMap(remote)
+	if !ok {
+		return "", false, false, nil
+	}
+
+	keys := make(map[string]struct{}, len(bMap)+len(lMap)+len(rMap))
+	for k := range bMap {
+		keys[k] = struct{}{}
+	}
+	for k := range lMap {
+		keys[k] = struct{}{}
+	}
+	for k := range rMap {
+		keys[k] = struct{}{}
+	}
+
+	out := make(map[string]int64, len(keys))
+	for k := range keys {
+		bv, inB := bMap[k]
+		lv, inL := lMap[k]
+		rv, inR := rMap[k]
+		switch {
+		case inL && inR:
+			out[k] = max(lv, rv)
+		case inL && !inR:
+			if !hasBefore || !inB || lv > bv {
+				out[k] = lv
+			}
+		case inR && !inL:
+			if !hasBefore || !inB || rv > bv {
+				out[k] = rv
+			}
+		}
+	}
+
+	raw, err := json.Marshal(out)
+	if err != nil {
+		return "", false, false, fmt.Errorf("syncengine: marshal merged dismissed suggestions: %w", err)
+	}
+	return string(raw), false, true, nil
+}
+
+func parseJSONObject(raw string) (map[string]json.RawMessage, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || trimmed == "null" {
+		return map[string]json.RawMessage{}, true
+	}
+	var out map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(trimmed), &out); err != nil {
+		return nil, false
+	}
+	if out == nil {
+		out = map[string]json.RawMessage{}
+	}
+	return out, true
+}
+
+func parseTimestampMap(raw string) (map[string]int64, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || trimmed == "null" {
+		return map[string]int64{}, true
+	}
+	var out map[string]int64
+	if err := json.Unmarshal([]byte(trimmed), &out); err != nil {
+		return nil, false
+	}
+	if out == nil {
+		out = map[string]int64{}
+	}
+	return out, true
+}
+
+func sameJSONRaw(a, b json.RawMessage) bool {
+	if bytes.Equal(a, b) {
+		return true
+	}
+	var va, vb any
+	if json.Unmarshal(a, &va) != nil || json.Unmarshal(b, &vb) != nil {
+		return false
+	}
+	na, errA := json.Marshal(va)
+	nb, errB := json.Marshal(vb)
+	return errA == nil && errB == nil && bytes.Equal(na, nb)
 }
 
 // mergeLists merges two versions of a stored list, which is a JSON list of texts or a JSON object with one
@@ -112,15 +690,15 @@ func (e entries) write() (string, error) {
 }
 
 // listsBefore returns the lists that this device changed, as they were before.
-func listsBefore(pending []store.RecordChange) map[string]string {
-	out := map[string]string{}
+func listsBefore(pending []store.RecordChange) map[RecordKey]string {
+	out := map[RecordKey]string{}
 	for _, c := range store.CoalesceChanges(pending) {
-		if c.Table != valueTable || !slices.Contains(savedLists, c.ID) {
+		if !isSavedListKey(c.Table, c.ID) {
 			continue
 		}
 		var value string // stays empty when there was no list yet
 		if c.Before == nil || json.Unmarshal(c.Before, &value) == nil {
-			out[c.ID] = value
+			out[RecordKey{Table: c.Table, ID: c.ID}] = value
 		}
 	}
 	return out

@@ -25,10 +25,12 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/prefs"
+	"github.com/monstercameron/CashFlux/internal/savedtxnview"
 	"github.com/monstercameron/CashFlux/internal/serverlink"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/syncengine"
 	"github.com/monstercameron/CashFlux/internal/syncstate"
+	"github.com/monstercameron/CashFlux/internal/txntemplate"
 )
 
 const maxConflictDifferences = 6
@@ -850,7 +852,12 @@ func buildConflict(stored syncengine.StoredConflict) (settings.Conflict, error) 
 		diffs = append(diffs, keyedDiff{id: "settings", d: settings.Difference{Record: "setting", Name: "Household settings"}})
 	}
 
-	diffs = append(diffs, diffSavedValueKinds(localDS, serverDS)...)
+	viewDiffs, viewsParsed := diffSavedViews(localDS.SettingsKV["cashflux:saved-txn-views"], serverDS.SettingsKV["cashflux:saved-txn-views"])
+	diffs = append(diffs, viewDiffs...)
+	tmplDiffs, tmplsParsed := diffTxnTemplates(localDS.KV[txntemplate.Key], serverDS.KV[txntemplate.Key])
+	diffs = append(diffs, tmplDiffs...)
+
+	diffs = append(diffs, diffSavedValueKinds(localDS, serverDS, viewsParsed, tmplsParsed)...)
 	if len(diffs) == 0 {
 		diffs = fallbackDifferences(stored.CollidingKeys)
 	}
@@ -1029,7 +1036,83 @@ func classifySavedKey(key string) valueKind {
 	}
 }
 
-func diffSavedValueKinds(localDS, serverDS store.Dataset) []keyedDiff {
+func diffSavedViews(localRaw, serverRaw string) ([]keyedDiff, bool) {
+	if localRaw == serverRaw {
+		return nil, true
+	}
+	parse := func(raw string) (map[string]savedtxnview.SavedTxnView, bool) {
+		out := map[string]savedtxnview.SavedTxnView{}
+		if strings.TrimSpace(raw) == "" || strings.TrimSpace(raw) == "null" {
+			return out, true
+		}
+		var m map[string]string
+		if json.Unmarshal([]byte(raw), &m) != nil {
+			return nil, false
+		}
+		for id, enc := range m {
+			var v savedtxnview.SavedTxnView
+			if json.Unmarshal([]byte(enc), &v) != nil {
+				return nil, false
+			}
+			if v.ID == "" {
+				v.ID = id
+			}
+			out[id] = v
+		}
+		return out, true
+	}
+	lm, okL := parse(localRaw)
+	rm, okR := parse(serverRaw)
+	if !okL || !okR {
+		return nil, false
+	}
+	var out []keyedDiff
+	for id, lv := range lm {
+		rv, ok := rm[id]
+		if !ok {
+			out = append(out, keyedDiff{id: id, d: settings.Difference{Record: "view", Name: cmp.Or(lv.Name, id), GoneThere: true}})
+			continue
+		}
+		if !sameMarshaled(lv, rv) {
+			out = append(out, keyedDiff{id: id, d: settings.Difference{Record: "view", Name: cmp.Or(lv.Name, rv.Name, id)}})
+		}
+	}
+	for id, rv := range rm {
+		if _, ok := lm[id]; !ok {
+			out = append(out, keyedDiff{id: id, d: settings.Difference{Record: "view", Name: cmp.Or(rv.Name, id), GoneHere: true}})
+		}
+	}
+	return out, true
+}
+
+func diffTxnTemplates(localRaw, serverRaw string) ([]keyedDiff, bool) {
+	if localRaw == serverRaw {
+		return nil, true
+	}
+	parse := func(raw string) ([]domain.TxnTemplate, bool) {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" || trimmed == "null" {
+			return nil, true
+		}
+		var s txntemplate.Store
+		if json.Unmarshal([]byte(trimmed), &s) != nil {
+			return nil, false
+		}
+		return s.Items, true
+	}
+	li, okL := parse(localRaw)
+	ri, okR := parse(serverRaw)
+	if !okL || !okR {
+		return nil, false
+	}
+	return diffTyped("template", li, ri,
+		func(t domain.TxnTemplate) string { return t.ID },
+		func(t domain.TxnTemplate) string { return cmp.Or(t.Name, t.ID) },
+		nil,
+	), true
+}
+
+func diffSavedValueKinds(localDS, serverDS store.Dataset, skipViews, skipTemplates bool) []keyedDiff {
 	seen := make(map[string]valueKind)
 	addKind := func(k valueKind) {
 		seen[k.record] = k
@@ -1037,7 +1120,7 @@ func diffSavedValueKinds(localDS, serverDS store.Dataset) []keyedDiff {
 	if !sameMarshaled(localDS.Placements, serverDS.Placements) {
 		addKind(valueKind{record: "layout", label: "Page layout and display"})
 	}
-	compareMap := func(lm, rm map[string]string) {
+	compareMap := func(lm, rm map[string]string, isSettings bool) {
 		keys := make(map[string]struct{}, len(lm)+len(rm))
 		for k := range lm {
 			keys[k] = struct{}{}
@@ -1047,6 +1130,12 @@ func diffSavedValueKinds(localDS, serverDS store.Dataset) []keyedDiff {
 		}
 		for k := range keys {
 			if appstate.OfDevice(k) {
+				continue
+			}
+			if isSettings && skipViews && k == "cashflux:saved-txn-views" {
+				continue
+			}
+			if !isSettings && skipTemplates && k == txntemplate.Key {
 				continue
 			}
 			lv, rv := lm[k], rm[k]
@@ -1059,8 +1148,8 @@ func diffSavedValueKinds(localDS, serverDS store.Dataset) []keyedDiff {
 			}
 		}
 	}
-	compareMap(localDS.KV, serverDS.KV)
-	compareMap(localDS.SettingsKV, serverDS.SettingsKV)
+	compareMap(localDS.KV, serverDS.KV, false)
+	compareMap(localDS.SettingsKV, serverDS.SettingsKV, true)
 
 	out := make([]keyedDiff, 0, len(seen))
 	for _, k := range seen {

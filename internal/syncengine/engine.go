@@ -1012,8 +1012,12 @@ func (e *Engine) pullAndReconcileLocked(ctx context.Context, cursor *WorkspaceCu
 
 	rec := ReconcileBatches(localPending, localHasSnapshot, remoteBatches)
 	if keys, both := crossed(filteredLog); both {
-		if !rec.HasConflict && len(rec.ApplySnapshotJSON) == 0 && !logHasSnapshot(filteredLog) && allAlertKeySlice(keys) {
-			if apply, rewrite, ok, err := reconcileAlertChanges(unseen, allRemoteChanges(remoteBatches)); err == nil && ok {
+		if !rec.HasConflict && len(rec.ApplySnapshotJSON) == 0 && !logHasSnapshot(filteredLog) && allAutoMergeableKeySlice(keys) {
+			keySet := make(map[RecordKey]struct{}, len(keys))
+			for _, k := range keys {
+				keySet[k] = struct{}{}
+			}
+			if apply, rewrite, remaining, err := reconcileAutoMergeableChanges(unseen, allRemoteChanges(remoteBatches), keySet); err == nil && len(remaining) == 0 {
 				rec.ApplyRecords = apply
 				rec.RewritePending = rewrite
 			} else {
@@ -1135,13 +1139,21 @@ func (e *Engine) applyOutboxRewrites(outbox []OutboxEntry, rewrite map[RecordKey
 		out = append(out, entry)
 	}
 	var extra []store.RecordChange
-	for _, key := range alertKeys {
-		rk := RecordKey{Table: valueTable, ID: key}
-		repl, match := rewrite[rk]
-		if match && repl != nil && !written[rk] {
-			extra = append(extra, *repl)
-			written[rk] = true
+	extraKeys := make([]RecordKey, 0, len(rewrite))
+	for rk, repl := range rewrite {
+		if repl != nil && !written[rk] {
+			extraKeys = append(extraKeys, rk)
 		}
+	}
+	slices.SortFunc(extraKeys, func(a, b RecordKey) int {
+		if a.Table != b.Table {
+			return strings.Compare(a.Table, b.Table)
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	for _, rk := range extraKeys {
+		extra = append(extra, *rewrite[rk])
+		written[rk] = true
 	}
 	if len(extra) > 0 {
 		out = EnqueueOutbox(out, OutboxEntry{
