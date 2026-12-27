@@ -134,9 +134,6 @@ func (p plan) edit(edit Edit) error {
 	}
 	edit.fill(&h)
 	if to.ID != h.AccountID {
-		if err := p.moveSales(h, to); err != nil {
-			return err
-		}
 		h.AccountID, h.account = to.ID, to
 	}
 	return p.save(h)

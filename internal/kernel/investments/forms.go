@@ -70,11 +70,10 @@ type Edit struct {
 }
 
 // Move is what happens to two accounts when a holding goes from one to the other. The balances stay as they
-// are: when the shares really went to another broker, somebody has to enter new ones.
+// are: when the shares really went to another broker, somebody has to enter new ones. Past sales stay in the
+// account where they took place.
 type Move struct {
 	From, To MoveSide
-	// Sales is how many recorded sales of the holding move with it.
-	Sales int
 }
 
 // MoveSide is one of the two accounts.

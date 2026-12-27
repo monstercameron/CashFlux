@@ -49,6 +49,7 @@
 		"accounts.problem.reservedUnknown": "No está claro cuánto de %s está apartado para metas, así que no se propone nada. Revisa los tipos de cambio.",
 		"accounts.problem.sameAccount": "Elige dos cuentas distintas.",
 		"accounts.problem.shares": "Las partes suman %d %%. Tienen que sumar 100 %%.",
+		"accounts.problem.taxKindFixed": "Esta cuenta tiene ventas registradas, así que no puede pasar de una cuenta de jubilación a una cuenta sujeta a impuestos, ni al revés.",
 		"accounts.problem.tooLarge": "Ese importe es demasiado grande. Escribe un importe más pequeño.",
 		"accounts.problem.unusable": "Revisa este valor. No se puede usar tal como está.",
 		"accounts.renewalNotes": "Este documento caduca pronto. El pendiente se completa solo cuando archivas uno más reciente con el mismo nombre.",

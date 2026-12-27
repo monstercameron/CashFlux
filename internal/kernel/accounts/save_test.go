@@ -273,6 +273,24 @@ func TestEditKeepsRecordedAmountsMeaningful(t *testing.T) {
 	if got := record(t, f, kernel.Accounts, "card").LiabilitySign; got != domain.LiabilityPositiveOwed {
 		t.Fatalf("sign = %q, want it kept", got)
 	}
+
+	// An account with realized sales cannot change between taxed and tax-free (retirement).
+	kerneltest.Seed(t, f, kernel.Accounts,
+		asset("broker", "Broker", domain.TypeInvestment),
+		asset("roth", "Roth", domain.TypeRetirement),
+	)
+	kerneltest.Seed(t, f, kernel.RealizedSales,
+		domain.RealizedSale{ID: "s-broker", AccountID: "broker"},
+		domain.RealizedSale{ID: "s-roth", AccountID: "roth"},
+	)
+	for id, next := range map[string]domain.AccountType{"broker": domain.TypeRetirement, "roth": domain.TypeInvestment} {
+		ch := edit(t, api, id)
+		ch.Type = next
+		_, err := api.Edit(t.Context(), ch)
+		if got := problemCodes(t, err); !reflect.DeepEqual(got, []string{"type=accounts.problem.taxKindFixed"}) {
+			t.Fatalf("%s -> %s: problems = %v", id, next, got)
+		}
+	}
 }
 
 func TestSetBalanceReachesTheTargetHoweverADebtIsStored(t *testing.T) {

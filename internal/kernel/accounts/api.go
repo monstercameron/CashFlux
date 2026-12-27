@@ -246,6 +246,7 @@ const (
 
 	ProblemCurrencyFixed = "accounts.problem.currencyFixed"
 	ProblemKindFixed     = "accounts.problem.kindFixed"
+	ProblemTaxKindFixed  = "accounts.problem.taxKindFixed"
 	ProblemArchived      = "accounts.problem.archived"
 	ProblemFutureBalance = "accounts.problem.futureBalance"
 

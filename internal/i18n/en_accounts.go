@@ -21,6 +21,7 @@ var accountsProblemKeys = Catalog{
 	"accounts.problem.rateKind":         "Choose whether the old rate was wrong or the rate changed.",
 	"accounts.problem.currencyFixed":    "The currency cannot change any more, because there are amounts recorded in it.",
 	"accounts.problem.kindFixed":        "This account has transactions, so it cannot change between something you own and something you owe.",
+	"accounts.problem.taxKindFixed":     "This account has recorded sales, so it cannot change between a retirement account and a taxable account.",
 	"accounts.problem.archived":         "%s is archived. Restore it first.",
 	"accounts.problem.futureBalance":    "Pick today or an earlier day.",
 	"accounts.problem.notOnStatement":   "%s cannot be ticked here. It is not a transaction of this account.",

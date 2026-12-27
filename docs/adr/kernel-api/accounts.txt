@@ -71,6 +71,7 @@ const ProblemRateKind
 const ProblemReservedUnknown
 const ProblemSameAccount
 const ProblemShares
+const ProblemTaxKindFixed
 const ProblemTooLarge
 const ProblemUnusable
 const RateChanged

@@ -267,11 +267,10 @@ func TestMovingAHolding(t *testing.T) {
 			len(s.QueryAll(`[role="dialog"] [role="alert"]`)) > 0
 	})
 
-	// Choosing a same-currency account previews balances, sales, before/after worth and Behind.
+	// Choosing a same-currency account previews balances, before/after worth and Behind, and explains that past sales stay put.
 	s.Press("radio", "Fidelity 401(k)")
 	sees(t, s,
-		"Moving this changes no balances and books nothing. Past dividends stay in Brokerage.",
-		"1 recorded sale moves with it.",
+		"Moving this changes no balances and books nothing. Past sales and dividends stay in Brokerage.",
 		"Brokerage: holdings from $10,544.90 (1 without a value) to $5,379.30 (1 without a value). Balance $11,500.",
 		"Fidelity 401(k): holdings from $16,999.12 to $22,164.72. Balance $17,800.",
 		"Fidelity 401(k) says $17,800, but its holdings would be worth $22,164.72.",
@@ -279,8 +278,8 @@ func TestMovingAHolding(t *testing.T) {
 	press(s, inDrawer, "Save holding")
 	sees(t, s, "Vanguard Total Market", "Update price", "Fidelity 401(k)")
 
-	// Verify the sale moved too, account balances did not change, and Undo restores both holding and sale.
-	if sale, err := api.Sale(t.Context(), "sale-vti"); err != nil || sale.AccountID != "k401" {
+	// Verify the sale stayed in Brokerage, account balances did not change, and Undo restores the holding.
+	if sale, err := api.Sale(t.Context(), "sale-vti"); err != nil || sale.AccountID != "broker" {
 		t.Fatalf("sale after move: %+v, %v", sale, err)
 	}
 	if pg, err := api.Page(t.Context(), investments.View{Months: 12}); err != nil {

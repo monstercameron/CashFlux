@@ -4677,7 +4677,7 @@
 		"web.investments.move.behind": "{account} dice {balance}, pero sus inversiones valdrían {value}.",
 		"web.investments.move.noRate": "sin tipo de cambio para {currencies}",
 		"web.investments.move.side": "{account}: inversiones de {before} a {after}. Saldo {balance}.",
-		"web.investments.move.stays": "Mover esto no cambia ningún saldo ni registra nada. Los dividendos anteriores siguen en {account}.",
+		"web.investments.move.stays": "Mover esto no cambia ningún saldo ni registra nada. Las ventas y los dividendos anteriores siguen en {account}.",
 		"web.investments.one": "Inversión",
 		"web.investments.one.buy": "Comprar",
 		"web.investments.one.currency": "Moneda",
@@ -10247,10 +10247,6 @@
 		"web.investments.move.noValue": {
 			"one": "{count} sin valor",
 			"other": "{count} sin valor"
-		},
-		"web.investments.move.sales": {
-			"one": "{count} venta registrada se mueve con ella.",
-			"other": "{count} ventas registradas se mueven con ella."
 		},
 		"web.investments.old": {
 			"one": "Hay que mirar {count} de {total} precios",

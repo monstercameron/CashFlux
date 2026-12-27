@@ -229,16 +229,24 @@ func sentTwice(order Order, have domain.RealizedSale) error {
 }
 
 // takenBack returns the holding as it is without a sale. It is ProblemKeeps when that cannot be said.
+// A sale of a holding that has since moved can still be taken back, also when the old account is
+// archived: the shares come back to the holding where it is now.
 func (b *books) takenBack(sale domain.RealizedSale) (domain.Holding, error) {
 	keeps := problem("sale", ProblemKeeps)
-	if _, ok := b.account(sale.AccountID); !ok || len(sale.Used) == 0 {
+	if len(sale.Used) == 0 {
 		return domain.Holding{}, keeps
 	}
 	h, err := b.clear(sale.HoldingID)
 	switch {
 	case errors.Is(err, kernel.ErrNotFound) && sale.Closed != nil:
+		if _, ok := b.account(sale.Closed.AccountID); !ok {
+			return domain.Holding{}, keeps
+		}
 		return *sale.Closed, nil
 	case err != nil || sale.Closed != nil:
+		return domain.Holding{}, keeps
+	}
+	if code, known := b.currencyOf(sale); !known || code != h.Position.Currency {
 		return domain.Holding{}, keeps
 	}
 	used := holdings.UsedIn(sale)

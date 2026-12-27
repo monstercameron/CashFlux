@@ -43,11 +43,16 @@ func (h Holders) Booked(accountID string) bool {
 	return slices.ContainsFunc(h.Transactions, func(t domain.Transaction) bool { return t.AccountID == accountID })
 }
 
+// HasSales reports whether any realized sale is recorded on the account.
+func (h Holders) HasSales(accountID string) bool {
+	return slices.ContainsFunc(h.Sales, func(v domain.RealizedSale) bool { return v.AccountID == accountID })
+}
+
 // Hold reports whether any record would mean something else if the account changed its currency.
 func (h Holders) Hold(accountID string) bool {
 	return h.Booked(accountID) ||
 		slices.ContainsFunc(h.Holdings, func(v domain.Holding) bool { return v.AccountID == accountID }) ||
-		slices.ContainsFunc(h.Sales, func(v domain.RealizedSale) bool { return v.AccountID == accountID }) ||
+		h.HasSales(accountID) ||
 		slices.ContainsFunc(h.Recurring, func(v domain.Recurring) bool { return v.AccountID == accountID }) ||
 		slices.ContainsFunc(h.Earmarks, func(v domain.Earmark) bool { return v.DestinationID == accountID || v.FromID == accountID }) ||
 		slices.ContainsFunc(h.DebtPayments, func(v domain.DebtPaymentLink) bool { return v.DebtAccountID == accountID }) ||

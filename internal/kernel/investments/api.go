@@ -48,8 +48,8 @@ type API interface {
 	// theirs, so the difference goes to the shares without one. Fewer shares, or less money, than
 	// those purchases have is ProblemPurchases at "shares" or "paid".
 	//
-	// With another account it moves the holding there as it is, with its sales, and keeps its id. No
-	// balance changes and nothing is booked: dividends stay where the money arrived. The two accounts
+	// With another account it moves what is still held there as it is, leaving past sales and dividends
+	// in the old account, and keeps its id. No balance changes and nothing is booked. The two accounts
 	// need the same currency, else it is ProblemOtherAccount at "account". A holding of the same security
 	// that is there already stays beside it.
 	Edit(ctx context.Context, edit Edit) (kernel.Receipt, error)

@@ -157,9 +157,6 @@ func accountOptions(form investments.Form) []kit.Option {
 
 func wouldMove(ctx context.Context, move investments.Move) []design.Sentence {
 	out := []design.Sentence{design.Say("web.investments.move.stays", design.Word("account", move.From.Account))}
-	if move.Sales > 0 {
-		out = append(out, design.SayCount("web.investments.move.sales", move.Sales))
-	}
 	for _, side := range []investments.MoveSide{move.From, move.To} {
 		out = append(out, design.Say("web.investments.move.side",
 			design.Word("account", side.Account),
