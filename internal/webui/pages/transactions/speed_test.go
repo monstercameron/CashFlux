@@ -78,3 +78,42 @@ func BenchmarkOpenPage(b *testing.B) {
 		})
 	}
 }
+
+// BenchmarkTapRecord opens the page once on a phone with 3,000 transactions and measures tapping
+// a payment row to open its drawer, then closing it again.
+func BenchmarkTapRecord(b *testing.B) {
+	app := household(b)
+	tenYears(b, app)
+	k, err := kernel.New(kernel.Config{Storage: app.Store, Clock: app.Clock, Identity: app.Identity})
+	if err != nil {
+		b.Fatal(err)
+	}
+	area := transactions.New(k)
+	s := app.Open(b, "/transactions", "/transactions", onPhone(area), page.Copy)
+	s.WaitFor("the list and the strip", func() bool {
+		return len(s.QueryAll("[data-row=n0010]")) > 0 && has(s, "What you spent on each day")()
+	})
+	tap := func() {
+		link := s.QueryAll("[data-row=n0010] a")[0]
+		s.User.Click(link)
+		s.WaitFor("the drawer", func() bool {
+			return len(s.QueryAll("[role=dialog] dl")) > 0
+		})
+	}
+	closeDrawer := func() {
+		s.Press("button", "Close")
+		s.WaitFor("drawer closed", func() bool {
+			return len(s.QueryAll("[role=dialog] dl")) == 0
+		})
+	}
+	tap()
+	closeDrawer()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		tap()
+		b.StopTimer()
+		closeDrawer()
+		b.StartTimer()
+	}
+}

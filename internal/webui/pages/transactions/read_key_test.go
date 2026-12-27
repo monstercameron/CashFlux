@@ -54,4 +54,24 @@ func TestDetailsKeyIgnoresPointerAddresses(t *testing.T) {
 	if detailsKey(a) == detailsKey(noSug) {
 		t.Fatal("expected different key when Suggested changes between nil and non-nil")
 	}
+	withNote := a
+	withNote.Note = "memo"
+	if detailsKey(a) == detailsKey(withNote) {
+		t.Fatal("expected different key when Note changes")
+	}
+	withTags := a
+	withTags.Tags = []string{"tax"}
+	if detailsKey(a) == detailsKey(withTags) {
+		t.Fatal("expected different key when Tags change")
+	}
+	withReceipt := a
+	withReceipt.Receipts = []transactions.Receipt{{FileID: "f1", Name: "r.pdf", MIME: "application/pdf"}}
+	if detailsKey(a) == detailsKey(withReceipt) {
+		t.Fatal("expected different key when Receipts change")
+	}
+	withSimilar := a
+	withSimilar.Similar = &transactions.Similar{ByShop: true}
+	if detailsKey(a) == detailsKey(withSimilar) {
+		t.Fatal("expected different key when Similar.ByShop changes")
+	}
 }
