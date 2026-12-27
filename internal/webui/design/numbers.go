@@ -64,12 +64,12 @@ func writeAmount(amount int64, code string) string {
 }
 
 // readDecimal reads a number with a point before its decimals and commas, if any, between
-// thousands. "1,5" and "1.234,50" are refused: elsewhere the two signs trade places.
+// thousands. "1,5", "0,125" and "1.234,50" are refused: elsewhere the two signs trade places.
 func readDecimal(text string, decimals int) (int64, kit.Text) {
 	whole, fraction, _ := strings.Cut(text, ".")
 	groups := strings.Split(whole, ",")
 	first := strings.TrimLeft(groups[0], "+-")
-	misplaced := strings.Contains(fraction, ",") || len(groups) > 1 && (first == "" || len(first) > 3)
+	misplaced := strings.Contains(fraction, ",") || len(groups) > 1 && (first == "" || len(first) > 3 || first[0] == '0')
 	for _, group := range groups[1:] {
 		misplaced = misplaced || len(group) != 3
 	}

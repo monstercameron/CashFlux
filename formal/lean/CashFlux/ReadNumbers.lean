@@ -2487,14 +2487,14 @@ theorem statementDirection_payment :
 
 /-! ### 5. `webui/design`: readDecimal, readTerm, readAmount, writeAmount -/
 
-/-- Exact mirror of `design.readDecimal` (`internal/webui/design/numbers.go:65`). -/
+/-- Exact mirror of `design.readDecimal` (`internal/webui/design/numbers.go:68`). -/
 def readPageDecimalChars (cs : List Char) (decimals : Nat) : Option Int :=
   let (whole, frac, _) := splitFirst '.' cs
   let groups := splitAll ',' whole
   let first := dropWhileLeft isSignChar (groups.headD [])
   let misplaced :=
     frac.contains ',' ||
-    (groups.length > 1 && (first.isEmpty || first.length > 3)) ||
+    (groups.length > 1 && (first.isEmpty || first.length > 3 || first.head? == some '0')) ||
     (groups.drop 1).any (fun g => g.length != 3)
   if misplaced then none
   else
@@ -2550,7 +2550,7 @@ theorem readPageDecimalChars_writeAmount (amount : Int) (decimals : Nat)
     (hfmt : formatMinorChars amount decimals = some cs) :
     readPageDecimalChars (groupChars cs) decimals = some amount := by
   obtain ⟨body, intPart, fracPart, hcs_eq, hbody_eq, hgroup_eq, hint_all, hfrac_all, hint_pos,
-    _, _, hfrac_len⟩ := groupChars_of_formatMinor amount decimals hfit hd hfmt
+    _, hint_lead, hfrac_len⟩ := groupChars_of_formatMinor amount decimals hfit hd hfmt
   rw [hgroup_eq]
   let gInt := groupDigitChars intPart
   let signedG := if amount < 0 then '-' :: gInt else gInt
@@ -2580,27 +2580,31 @@ theorem readPageDecimalChars_writeAmount (amount : Int) (decimals : Nat)
       splitAll ',' gInt = first :: tail ∧
       allDigits first = true ∧
       0 < first.length ∧ first.length ≤ 3 ∧
+      (tail ≠ [] → first.head? ≠ some '0') ∧
       (∀ g ∈ tail, g.length = 3) ∧
       (first :: tail).flatten = intPart := by
     dsimp only [gInt]; simp only [groupDigitChars]
     by_cases hle : intPart.length ≤ 3
     · rw [ite_eq_left hle]
-      refine ⟨intPart, [], ?_, hint_all, hint_pos, hle, by simp, by simp⟩
+      refine ⟨intPart, [], ?_, hint_all, hint_pos, hle, fun h => absurd rfl h, by simp, by simp⟩
       unfold splitAll; simpa using splitAllGo_digits ',' [] intPart (allDigits_not_comma hint_all)
     · rw [ite_eq_right hle]
       by_cases hmod : intPart.length % 3 = 0
       · rw [ite_eq_left (by simp [hmod])]
         have hne : intPart ≠ [] := by cases intPart <;> simp_all
-        obtain ⟨hflat, hglen, _⟩ := splitAll_groupChunks hint_all hmod hne
+        obtain ⟨hflat, hglen, hhead⟩ := splitAll_groupChunks hint_all hmod hne
         cases hgs : splitAll ',' (groupChunks intPart) with
         | nil => rw [hgs] at hflat; simp at hflat; exact absurd hflat.symm (Ne.symm hne)
         | cons f ts =>
-          rw [hgs] at hflat hglen
+          rw [hgs] at hflat hglen hhead
           have hf_dig : allDigits f = true := by
             rw [allDigits, List.all_eq_true]; intro c hc; apply allDigits_mem hint_all
             rw [← hflat, List.mem_flatten]; exact ⟨f, by simp, hc⟩
           have hf3 : f.length = 3 := hglen f (by simp)
-          exact ⟨f, ts, rfl, hf_dig, by omega, by omega, fun g hg => hglen g (by simp [hg]), hflat⟩
+          have hf_hd : f.head? ≠ some '0' := by
+            simp only [List.head?_cons, Option.bind_some] at hhead
+            rw [hhead]; exact hint_lead (by omega)
+          exact ⟨f, ts, rfl, hf_dig, by omega, by omega, fun _ => hf_hd, fun g hg => hglen g (by simp [hg]), hflat⟩
       · rw [ite_eq_right (by simp [hmod])]
         let pre := intPart.length % 3
         let p := intPart.take pre
@@ -2616,9 +2620,15 @@ theorem readPageDecimalChars_writeAmount (amount : Int) (decimals : Nat)
         have hp_len : p.length = pre := by simp only [p, List.length_take]; omega
         have hpre_pos : 0 < pre := by dsimp only [pre]; omega
         have hpre_le3 : pre ≤ 3 := by dsimp only [pre]; omega
-        exact ⟨p, splitAll ',' (groupChunks q), hsp', hp_dig, by omega, by omega, hglen,
+        have hp_hd : p.head? ≠ some '0' := by
+          have hph : p.head? = intPart.head? := by
+            dsimp only [p]; cases hi : intPart with
+            | nil => rw [hi] at hint_pos; simp at hint_pos
+            | cons x xs => cases hpre : pre with | zero => omega | succ k => simp [List.take_succ_cons]
+          rw [hph]; exact hint_lead (by omega)
+        exact ⟨p, splitAll ',' (groupChunks q), hsp', hp_dig, by omega, by omega, fun _ => hp_hd, hglen,
           by simp only [List.flatten_cons, hflat, p, q, List.take_append_drop]⟩
-  obtain ⟨first, tail, hgs, hf_dig, hf_pos, hf_le3, htail3, hflat⟩ := hsp_gInt
+  obtain ⟨first, tail, hgs, hf_dig, hf_pos, hf_le3, hf_hd, htail3, hflat⟩ := hsp_gInt
   have hsp_signed : splitAll ',' signedG =
       (if amount < 0 then '-' :: first else first) :: tail := by
     dsimp only [signedG]; split
@@ -2652,6 +2662,13 @@ theorem readPageDecimalChars_writeAmount (amount : Int) (decimals : Nat)
     · exact hnot
   have hf_ne : first.isEmpty = false := by cases hf : first with | nil => rw [hf] at hf_pos; simp at hf_pos | cons _ _ => rfl
   have hf_le3_b : decide (first.length > 3) = false := by simp; omega
+  have hgrp_ok : (decide (((if amount < 0 then '-' :: first else first) :: tail).length > 1) &&
+      (first.isEmpty || decide (first.length > 3) || first.head? == some '0')) = false := by
+    cases ht : tail with
+    | nil => simp
+    | cons _ _ =>
+      have hhd_b : (first.head? == some '0') = false := beq_eq_false_iff_ne.mpr (hf_hd (by simp [ht]))
+      simp [hf_ne, hf_le3_b, hhd_b]
   have htail_ok : (tail.any (fun g => g.length != 3)) = false := by
     rw [List.any_eq_false]; intro g hg; simp [htail3 g hg]
   have hflat_signed : ((if amount < 0 then '-' :: first else first) :: tail).flatten =
@@ -2668,9 +2685,85 @@ theorem readPageDecimalChars_writeAmount (amount : Int) (decimals : Nat)
       simp [hdp, hfne]; split <;> simp
     · simp [hdp]
   simp +zetaHave only [readPageDecimalChars, hsp, hsp_signed, List.headD_cons, hfrac_no_comma, hdrop_first,
-    hf_ne, hf_le3_b, List.drop_succ_cons, List.drop_zero, htail_ok, Bool.or_self, Bool.and_false,
+    hgrp_ok, List.drop_succ_cons, List.drop_zero, htail_ok, Bool.or_self,
     Bool.false_eq_true, ↓reduceIte, hflat_signed, hplain_eq]
   exact parseMinorChars_formatMinorChars amount decimals hfit hd hfmt
+
+private theorem splitFirst_append_left (sep : Char) (a b : List Char) (ha : ∀ c ∈ a, c ≠ sep) :
+    let (w, f, found) := splitFirst sep b
+    splitFirst sep (a ++ b) = (a ++ w, f, found) := by
+  induction a with
+  | nil => simp
+  | cons x xs ih =>
+    have hx : (x == sep) = false := beq_eq_false_iff_ne.mpr (ha x (by simp))
+    have hih := ih (fun c hc => ha c (by simp [hc]))
+    dsimp only at hih ⊢
+    simp only [List.cons_append, splitFirst, hx, Bool.false_eq_true, ↓reduceIte, hih]
+
+private theorem splitAllGo_nonempty (sep : Char) (acc cs : List Char) :
+    0 < (splitAllGo sep acc cs).length := by
+  induction cs generalizing acc with
+  | nil => simp [splitAllGo]
+  | cons x xs ih =>
+    simp only [splitAllGo]; split
+    · simp
+    · exact ih (x :: acc)
+
+private theorem dropWhileLeft_append_true {p : Char → Bool} {a b : List Char}
+    (ha : ∀ c ∈ a, p c = true) :
+    dropWhileLeft p (a ++ b) = dropWhileLeft p b := by
+  induction a with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [List.cons_append, dropWhileLeft, ha x (by simp), ↓reduceIte]
+    exact ih (fun c hc => ha c (by simp [hc]))
+
+/-- **Leading zero before a comma is always refused by `design.readDecimal`, for every number
+of decimals (covers `"0,125"`, `"0,500"`, `"-0,125"`, `"01,234"`, and leading-zero terms in sums).** -/
+theorem readPageDecimalChars_refuses_leading_zero_comma (signs prefixRest rest : List Char)
+    (decimals : Nat)
+    (hsigns : ∀ c ∈ signs, isSignChar c = true)
+    (hpre : ∀ c ∈ prefixRest, c ≠ '.' ∧ c ≠ ',') :
+    readPageDecimalChars (signs ++ '0' :: prefixRest ++ ',' :: rest) decimals = none := by
+  have hsign_ne : ∀ c ∈ signs, c ≠ '.' ∧ c ≠ ',' := by
+    intro c hc; have hs := hsigns c hc
+    unfold isSignChar at hs; simp only [Bool.or_eq_true, beq_iff_eq] at hs
+    rcases hs with rfl | rfl <;> decide
+  have hleft_nodot : ∀ c ∈ signs ++ '0' :: prefixRest ++ [','], c ≠ '.' := by
+    intro c hc; simp only [List.mem_append, List.mem_cons, List.mem_nil_iff, or_false] at hc
+    rcases hc with (hs | rfl | hp) | rfl
+    · exact (hsign_ne c hs).1
+    · decide
+    · exact (hpre c hp).1
+    · decide
+  have hleft_nocomma : ∀ c ∈ signs ++ '0' :: prefixRest, c ≠ ',' := by
+    intro c hc; simp only [List.mem_append, List.mem_cons] at hc
+    rcases hc with hs | rfl | hp
+    · exact (hsign_ne c hs).2
+    · decide
+    · exact (hpre c hp).2
+  have hcat : signs ++ '0' :: prefixRest ++ ',' :: rest = (signs ++ '0' :: prefixRest ++ [',']) ++ rest := by
+    simp [List.append_assoc]
+  have hsf := splitFirst_append_left '.' (signs ++ '0' :: prefixRest ++ [',']) rest hleft_nodot
+  generalize hsb : splitFirst '.' rest = sf at hsf
+  rcases sf with ⟨rw_, rf_, found_⟩
+  dsimp only at hsf
+  have hsp_full : splitFirst '.' (signs ++ '0' :: prefixRest ++ ',' :: rest) =
+      (signs ++ '0' :: prefixRest ++ ',' :: rw_, rf_, found_) := by
+    rw [hcat, hsf]; simp [List.append_assoc]
+  have hgroups : splitAll ',' (signs ++ '0' :: prefixRest ++ ',' :: rw_) =
+      (signs ++ '0' :: prefixRest) :: splitAll ',' rw_ := by
+    unfold splitAll
+    simpa using splitAllGo_append_sep ',' [] (signs ++ '0' :: prefixRest) rw_ hleft_nocomma
+  have hgt1 : ((signs ++ '0' :: prefixRest) :: splitAll ',' rw_).length > 1 := by
+    have hpos : 0 < (splitAll ',' rw_).length := splitAllGo_nonempty ',' [] rw_
+    simp only [List.length_cons]; omega
+  have hdrop : dropWhileLeft isSignChar (signs ++ '0' :: prefixRest) = '0' :: prefixRest := by
+    rw [dropWhileLeft_append_true hsigns]
+    simp [dropWhileLeft, isSignChar]
+  simp +zetaHave only [readPageDecimalChars, hsp_full, hgroups, List.headD_cons, hdrop,
+    List.head?_cons, beq_self_eq_true, Bool.or_true, decide_eq_true hgt1, Bool.and_true,
+    Bool.true_or, ↓reduceIte]
 
 /-! ### 6. `quantity`: Parse, Nearest, Decimal.String, Decimal.Minor -/
 
@@ -3097,20 +3190,32 @@ theorem quantityMinor_neg (q : Int) (d : Nat) (hd : d ≤ qtyPlaces)
 
 /-! ### 7. `currency`: ParseQuote -/
 
+/-- Exact mirror of `currency.ambiguousQuoteComma` (`internal/currency/quote.go:53`). -/
+def ambiguousQuoteCommaChars (cs : List Char) : Bool :=
+  let (before, after, hasComma) := splitFirst ',' (trimSpaceChars cs)
+  if !hasComma then false
+  else
+    let w := trimSpaceChars before
+    let d := trimSpaceChars after
+    decide (1 ≤ w.length) && decide (w.length ≤ 3) && !(w.any isSpaceChar) &&
+      !(w.all (· == '0')) && (d.length == 3)
+
 /-- Exact mirror of `currency.ParseQuote` (`internal/currency/quote.go:24`).
 Returns `(num, den)` representing the exact positive fraction `num / den` (before GCD reduction). -/
 def parseQuoteChars (cs : List Char) : Option (Nat × Nat) :=
-  let typed := (cs.filter (fun c => !isSpaceChar c)).map (fun c => if c == ',' then '.' else c)
-  let (whole, decs, _) := splitFirst '.' typed
-  if (whole.isEmpty && decs.isEmpty) || !allDigits whole || !allDigits decs then none
+  if ambiguousQuoteCommaChars cs then none
   else
-    let sigWhole := dropWhileLeft (· == '0') whole
-    let sigDecs := dropWhileRight (· == '0') decs
-    if sigWhole.length > quoteDigits || sigDecs.length > quoteDigits then none
+    let typed := (cs.filter (fun c => !isSpaceChar c)).map (fun c => if c == ',' then '.' else c)
+    let (whole, decs, _) := splitFirst '.' typed
+    if (whole.isEmpty && decs.isEmpty) || !allDigits whole || !allDigits decs then none
     else
-      let num := digitsToNat sigWhole * 10 ^ sigDecs.length + digitsToNat sigDecs
-      let den := 10 ^ sigDecs.length
-      if num == 0 then none else some (num, den)
+      let sigWhole := dropWhileLeft (· == '0') whole
+      let sigDecs := dropWhileRight (· == '0') decs
+      if sigWhole.length > quoteDigits || sigDecs.length > quoteDigits then none
+      else
+        let num := digitsToNat sigWhole * 10 ^ sigDecs.length + digitsToNat sigDecs
+        let den := 10 ^ sigDecs.length
+        if num == 0 then none else some (num, den)
 
 def parseQuote (s : String) : Option (Nat × Nat) := parseQuoteChars s.toList
 
@@ -3118,6 +3223,7 @@ def parseQuote (s : String) : Option (Nat × Nat) := parseQuoteChars s.toList
 theorem parseQuote_positive {s : String} {num den : Nat} (h : parseQuote s = some (num, den)) :
     0 < num ∧ 0 < den := by
   simp +zetaHave only [parseQuote, parseQuoteChars] at h
+  split at h; · contradiction
   generalize hsp : splitFirst '.' ((s.toList.filter (fun c => !isSpaceChar c)).map (fun c => if c == ',' then '.' else c)) = wf at h
   rcases wf with ⟨whole, decs, _⟩
   dsimp only at h
@@ -3131,5 +3237,42 @@ theorem parseQuote_positive {s : String} {num den : Nat} (h : parseQuote s = som
     intro h0; rw [h0] at hnum; exact hnz (beq_iff_eq.mpr hnum)
   have hpow : 0 < 10 ^ (dropWhileRight (· == '0') decs).length := Nat.pow_pos (by omega)
   exact ⟨by omega, by rw [← hden]; exact hpow⟩
+
+/-- **Ambiguity refusal for `currency.ParseQuote`: a comma between 1–3 non-zero digits and
+exactly 3 digits (such as `"1,234"`, `"12,345"`, `"1,000"`, `"01,234"`) is always refused
+rather than read 1,000× too small.** -/
+theorem parseQuote_refuses_ambiguous_comma3 (w : List Char) (d1 d2 d3 : Char)
+    (hw_dig : allDigits w = true) (hw_lo : 1 ≤ w.length) (hw_hi : w.length ≤ 3)
+    (hw_nz : w.all (· == '0') = false)
+    (h1 : isAsciiDigit d1 = true) (h3 : isAsciiDigit d3 = true) :
+    parseQuoteChars (w ++ [',', d1, d2, d3]) = none := by
+  have hw_nosp : ∀ c ∈ w, isSpaceChar c = false := fun c hc => digitChar_not_space (allDigits_mem hw_dig hc)
+  have hw_trim : trimSpaceChars w = w :=
+    trimChars_id w (fun c hc => hw_nosp c (head?_mem hc)) (fun c hc => hw_nosp c (getLast?_mem hc))
+  have hd_trim : trimSpaceChars [d1, d2, d3] = [d1, d2, d3] :=
+    trimChars_id [d1, d2, d3]
+      (fun c hc => by simp only [List.head?_cons, Option.some.injEq] at hc; subst hc; exact digitChar_not_space h1)
+      (fun c hc => by simp only [List.getLast?_cons_cons, List.getLast?_singleton, Option.some.injEq] at hc; subst hc; exact digitChar_not_space h3)
+  have hfull_trim : trimSpaceChars (w ++ [',', d1, d2, d3]) = w ++ [',', d1, d2, d3] := by
+    apply trimChars_id
+    · intro c hc; cases hw : w with
+      | nil => rw [hw] at hw_lo; simp at hw_lo
+      | cons x xs =>
+        rw [hw] at hc hw_dig; simp only [List.cons_append, List.head?_cons, Option.some.injEq] at hc
+        subst hc; exact digitChar_not_space (allDigits_mem hw_dig (by simp))
+    · intro c hc
+      rw [getLast?_append_right _ (by simp)] at hc
+      simp only [List.getLast?_cons_cons, List.getLast?_singleton, Option.some.injEq] at hc
+      subst hc; exact digitChar_not_space h3
+  have hsp : splitFirst ',' (w ++ [',', d1, d2, d3]) = (w, [d1, d2, d3], true) :=
+    splitFirst_append_sep ',' w [d1, d2, d3] (allDigits_not_comma hw_dig)
+  have hno_sp_any : w.any isSpaceChar = false := by
+    rw [List.any_eq_false]; intro c hc; simp [hw_nosp c hc]
+  have hamb : ambiguousQuoteCommaChars (w ++ [',', d1, d2, d3]) = true := by
+    simp +zetaHave only [ambiguousQuoteCommaChars, hfull_trim, hsp, Bool.not_true, Bool.false_eq_true,
+      ↓reduceIte, hw_trim, hd_trim, decide_eq_true hw_lo, decide_eq_true hw_hi, hno_sp_any, hw_nz,
+      List.length_cons, List.length_nil]
+    decide
+  simp [parseQuoteChars, hamb]
 
 end CashFlux.ReadNumbers

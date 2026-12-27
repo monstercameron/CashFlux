@@ -19,9 +19,13 @@ const quoteDigits = 12
 var ErrNotAQuote = errors.New("currency: a rate is a number above zero with at most 12 digits before and 12 after the decimals")
 
 // ParseQuote reads a rate as a person types it, exactly: "1.08" and "1,08" are 108/100. Spaces are
-// ignored. Zero, a number below zero, one with two separators, whose meaning would be a guess, and
-// one that is longer than any real rate are refused.
+// ignored. Zero, a number below zero, one with two separators, an ambiguous comma before three
+// digits such as "1,234" or "1,000", and one that is longer than any real rate are refused.
 func ParseQuote(text string) (money.Rate, error) {
+	wrong := fmt.Errorf("%w: %.40q", ErrNotAQuote, text)
+	if ambiguousQuoteComma(text) {
+		return money.Rate{}, wrong
+	}
 	typed := strings.Map(func(r rune) rune {
 		switch {
 		case unicode.IsSpace(r):
@@ -31,7 +35,6 @@ func ParseQuote(text string) (money.Rate, error) {
 		}
 		return r
 	}, text)
-	wrong := fmt.Errorf("%w: %.40q", ErrNotAQuote, text)
 	whole, decimals, _ := strings.Cut(typed, ".")
 	if whole+decimals == "" || strings.Trim(whole+decimals, "0123456789") != "" {
 		return money.Rate{}, wrong
@@ -46,12 +49,25 @@ func ParseQuote(text string) (money.Rate, error) {
 	return rate, nil
 }
 
-// ReadQuote is ParseQuote that also says when the person may have meant another number: in "1,234" the
-// comma could stand between thousands. It is read as 1.234 all the same.
+// ambiguousQuoteComma reports whether text uses a single comma between 1–3 non-zero digits and
+// exactly 3 digits (such as "1,234" or "1,000"), where the comma could separate thousands instead
+// of decimals. Leading-zero forms like "0,125" and space-grouped forms like "1 234,567" are clear.
+func ambiguousQuoteComma(text string) bool {
+	whole, decimals, comma := strings.Cut(strings.TrimSpace(text), ",")
+	if !comma {
+		return false
+	}
+	whole, decimals = strings.TrimSpace(whole), strings.TrimSpace(decimals)
+	return len(whole) >= 1 && len(whole) <= 3 &&
+		!strings.ContainsFunc(whole, unicode.IsSpace) &&
+		strings.Trim(whole, "0") != "" && len(decimals) == 3
+}
+
+// ReadQuote is ParseQuote that also reports whether the comma was unclear. Since ParseQuote now
+// refuses ambiguous comma-before-three-digits forms such as "1,234", accepted rates are never unsure.
 func ReadQuote(text string) (rate money.Rate, unsure bool, err error) {
 	rate, err = ParseQuote(text)
-	whole, decimals, comma := strings.Cut(strings.TrimSpace(text), ",")
-	return rate, err == nil && comma && len(decimals) == 3 && strings.Trim(whole, "0") != "", err
+	return rate, err == nil && ambiguousQuoteComma(text), err
 }
 
 // Quotes reads a table of rates written as numbers in the source code, such as that of the example

@@ -41,6 +41,7 @@ func TestReadAmountRefuses(t *testing.T) {
 		{"1.2.3", "USD", number}, {"12.5", "JPY", whole}, {"abc", "USD", number}, {"1.abc", "USD", number}, {"€5", "USD", number},
 		{"--5", "USD", number}, {"-", "USD", number}, {"1e5", "USD", number}, {"$", "USD", number}, {"99999999999999999999", "USD", large},
 		{"92233720368547758.07+0.01", "USD", large}, {"12+", "USD", number}, {"++5", "USD", number}, {"2026-03-01", "USD", number}, {"1+1,5", "USD", commas},
+		{"0,125", "USD", commas}, {"0,500", "KWD", commas}, {"-0,125", "USD", commas}, {"01,234", "USD", commas}, {"10 + 0,125", "USD", commas}, {"10 - 0,125", "USD", commas},
 	} {
 		if _, wrong := readAmount(c.text, c.code); !reflect.DeepEqual(wrong, kit.Msg(c.want, argsOf(c.want, currency.Decimals(c.code))...)) {
 			t.Errorf("%q in %s: got %+v, want %s", c.text, c.code, wrong, c.want)
@@ -69,8 +70,14 @@ func TestPercentAndWhole(t *testing.T) {
 			t.Errorf("%d: got %q, want %q", number, got, want)
 		}
 	}
+	if _, wrong := readPercent("0,125%"); !reflect.DeepEqual(wrong, kit.Msg("web.form.commas", example(2))) {
+		t.Errorf("readPercent(0,125%%): got %+v, want web.form.commas", wrong)
+	}
 	if _, wrong := readWhole("1.5"); wrong.Zero() {
 		t.Error("1.5 is not a whole number")
+	}
+	if _, wrong := readWhole("0,125"); !reflect.DeepEqual(wrong, kit.Msg("web.form.commas", example(0))) {
+		t.Errorf("readWhole(0,125): got %+v, want web.form.commas", wrong)
 	}
 }
 

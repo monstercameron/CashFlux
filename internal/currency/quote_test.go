@@ -14,7 +14,8 @@ import (
 
 func TestParseQuote(t *testing.T) {
 	for text, want := range map[string]string{
-		"1.08": "1.08", "1,08": "1.08", " 1 234.5 ": "1234.5", "0.0066": "0.0066", ".5": "0.5", "3.": "3", "007": "7",
+		"1.08": "1.08", "1,08": "1.08", "0,125": "0.125", "0,925": "0.925", " 1 234.5 ": "1234.5", "1 234,567": "1234.567",
+		"1234,567": "1234.567", "0.0066": "0.0066", ".5": "0.5", "3.": "3", "007": "7",
 		"1.0800000000000000": "1.08", "0.000000000001": "0.000000000001", "999999999999.999999999999": "999999999999.999999999999",
 	} {
 		rate, err := ParseQuote(text)
@@ -25,6 +26,7 @@ func TestParseQuote(t *testing.T) {
 	for _, text := range []string{
 		"", " ", ".", ",", "0", "0.000", "-1", "-0", "+1", "one", "NaN", "Inf", "1e5", "0x10", "1_000", "127/108",
 		"1.234,50", "1.2.3", "1000000000000", "0.0000000000001", "1.08 EUR", "١",
+		"1,234", " 12,345 ", "123,456", "1,000", "01,234",
 	} {
 		if rate, err := ParseQuote(text); !errors.Is(err, ErrNotAQuote) || rate.Sign() != 0 {
 			t.Errorf("ParseQuote(%q) = %s, %v; want ErrNotAQuote", text, rate, err)
@@ -125,15 +127,17 @@ func rate(t *testing.T, text string) money.Rate {
 }
 
 func TestReadQuoteSaysWhenACommaIsUnclear(t *testing.T) {
-	for text, want := range map[string]bool{
-		"1,234": true, " 12,345 ": true, "1.234": false, "0,925": false, ",925": false, "1,08": false, "1,2345": false, "1234": false,
-	} {
-		rate, unsure, err := ReadQuote(text)
-		if plain, _ := ParseQuote(text); err != nil || unsure != want || rate.Cmp(plain) != 0 {
-			t.Errorf("%q: %s, %v, %v; want %v", text, rate, unsure, err, want)
+	// Ambiguous comma-before-three-digits texts ("1,234", "12,345") are refused by ParseQuote
+	// instead of silently reading a rate 1,000× too small.
+	for _, text := range []string{"1,234", " 12,345 ", "1,000", "one,two"} {
+		if _, unsure, err := ReadQuote(text); err == nil || unsure {
+			t.Errorf("%q: unsure=%v, err=%v; want error", text, unsure, err)
 		}
 	}
-	if _, unsure, err := ReadQuote("one,two"); err == nil || unsure {
-		t.Errorf("%v, %v", unsure, err)
+	for _, text := range []string{"1.234", "0,125", "0,925", ",925", "1,08", "1,2345", "1234", "1 234,567"} {
+		rate, unsure, err := ReadQuote(text)
+		if plain, _ := ParseQuote(text); err != nil || unsure || rate.Cmp(plain) != 0 {
+			t.Errorf("%q: %s, %v, %v; want %s, false", text, rate, unsure, err, plain)
+		}
 	}
 }
