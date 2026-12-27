@@ -39,18 +39,23 @@ type Checkpoint struct {
 // operations without letting whole-dataset blobs accumulate in browser storage.
 const MaxEntries = 5
 
-// replacesSameSlot reports legacy unslotted conflict labels that represent one side of an active
-// sync conflict.
+// replacesSameSlot reports conflict-side labels ("conflict" and "server").
 func replacesSameSlot(label string) bool {
 	return label == "conflict" || label == "server"
+}
+
+func isConflictCopy(c Checkpoint) bool {
+	return c.Slot != "" || replacesSameSlot(c.Label)
 }
 
 // Push appends cp to the index (oldest-first order) and enforces the cap,
 // dropping the oldest entries beyond max. Originals of a repair are neither dropped nor
 // counted. Entries with a Slot replace only an earlier entry with the same Slot; legacy
 // unslotted sync-conflict copies ("conflict" and "server") replace only an earlier unslotted copy
-// with the same label. It returns the kept index and the dropped entries so the caller can delete
-// their stored blobs. The input slice is never mutated; max values below 1 are treated as 1.
+// with the same label. When pushing a sync-conflict copy exceeds max, older conflict copies are
+// evicted before earlier non-conflict safety copies (such as replaced-copy or daily snapshots).
+// It returns the kept index and the dropped entries so the caller can delete their stored blobs.
+// The input slice is never mutated; max values below 1 are treated as 1.
 func Push(index []Checkpoint, cp Checkpoint, max int) (kept, dropped []Checkpoint) {
 	if max < 1 {
 		max = 1
@@ -83,12 +88,31 @@ func Push(index []Checkpoint, cp Checkpoint, max int) (kept, dropped []Checkpoin
 			over++
 		}
 	}
+	if over <= 0 {
+		return kept, dropped
+	}
+	evict := make([]bool, len(kept))
+	if cp.Repair == "" && isConflictCopy(cp) {
+		// Evict older conflict copies first (never evicting cp itself at the tail) so repeated
+		// conflicts never push out an earlier safety copy still referenced on screen.
+		for i := 0; i < len(kept)-1 && over > 0; i++ {
+			if kept[i].Repair == "" && isConflictCopy(kept[i]) {
+				evict[i] = true
+				over--
+			}
+		}
+	}
+	for i := 0; i < len(kept) && over > 0; i++ {
+		if !evict[i] && kept[i].Repair == "" {
+			evict[i] = true
+			over--
+		}
+	}
 	all := kept
 	kept = kept[:0:0]
-	for _, c := range all {
-		if over > 0 && c.Repair == "" {
+	for i, c := range all {
+		if evict[i] {
 			dropped = append(dropped, c)
-			over--
 			continue
 		}
 		kept = append(kept, c)

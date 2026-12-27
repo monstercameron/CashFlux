@@ -214,3 +214,23 @@ func TestConflictCopiesWithDistinctSlotsCoexist(t *testing.T) {
 		t.Fatalf("kept = %v, want [daily c1-b s1-b c2 s2]", ids(index))
 	}
 }
+
+func TestThirdConflictDoesNotEvictEarlierSafetyCopy(t *testing.T) {
+	now := time.Date(2026, 12, 27, 9, 0, 0, 0, time.UTC)
+	var index []Checkpoint
+	index, _ = Push(index, Checkpoint{ID: "replaced-1", At: now, Label: "replaced", Size: 100}, MaxEntries)
+
+	for i := range 6 {
+		slotC := "conflict:c" + string(rune('0'+i))
+		slotS := "server:c" + string(rune('0'+i))
+		index, _ = Push(index, Checkpoint{ID: slotC, At: now.Add(time.Duration(i+1) * time.Minute), Label: "conflict", Slot: slotC, Size: 100}, MaxEntries)
+		index, _ = Push(index, Checkpoint{ID: slotS, At: now.Add(time.Duration(i+1) * time.Minute), Label: "server", Slot: slotS, Size: 100}, MaxEntries)
+	}
+
+	if _, ok := Find(index, "replaced-1"); !ok {
+		t.Fatalf("earlier replaced safety copy was evicted after 6 conflicts: kept=%v", ids(index))
+	}
+	if len(index) != MaxEntries {
+		t.Fatalf("len(index) = %d, want %d (kept=%v)", len(index), MaxEntries, ids(index))
+	}
+}
