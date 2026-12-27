@@ -6,9 +6,11 @@ package i18n
 var categoriesKernelKeys = Catalog{
 	"categories.problem.name":        "Enter a name.",
 	"categories.problem.nameTooLong": "Keep the name to %d characters or fewer.",
-	// %s = the name of a category, or in kindBudget that of a budget.
+	// %s = the name of a category, in kindBudget that of a budget, in kindUsed that of a bill or a goal.
 	"categories.problem.nameTaken":     "There is already a category called %s in the same place.",
 	"categories.problem.kindBudget":    "The budget %s counts this category, so its kind cannot change.",
+	"categories.problem.kindUsed":      "“%s” spends from this category, so it cannot become an income category.",
+	"categories.problem.kindIncome":    "Your budgets or your tax estimate count this category as income, so it cannot become a spending category.",
 	"categories.problem.kindExpenses":  "This category has spending in it, so it cannot become an income category.",
 	"categories.problem.used":          "%s is in use now. Choose the category that takes over.",
 	"categories.problem.intoName":      "There is already a category called %s.",

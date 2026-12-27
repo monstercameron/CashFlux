@@ -161,10 +161,18 @@ func (b *books) check(draft Draft, old *domain.Category) error {
 		if err != nil {
 			return err
 		}
-		if budget != "" {
+		spends, source, err := b.reliesOn(ids)
+		switch {
+		case err != nil:
+			return err
+		case budget != "":
 			problems.Add("kind", ProblemKindBudget, budget)
-		} else if draft.Kind == Income && b.hasExpenses(ids) {
+		case draft.Kind == Income && b.hasExpenses(ids):
 			problems.Add("kind", ProblemKindExpenses)
+		case draft.Kind == Income && spends != "":
+			problems.Add("kind", ProblemKindUsed, spends)
+		case draft.Kind == Spending && source:
+			problems.Add("kind", ProblemKindIncome)
 		}
 	}
 	if draft.PartOfID != "" && (!there || draft.PartOfID == draft.ID || old != nil && slices.Contains(b.within(old.ID), draft.PartOfID)) {
@@ -214,15 +222,45 @@ func (b *books) countedBy(ids []string) (string, error) {
 	return "", nil
 }
 
-// hasExpenses reports whether any outgoing non-transfer transaction uses one of ids directly or
-// in a split line, which prevents turning those categories into income categories.
+// reliesOn returns the name of the first bill or goal that spends from one of the categories, and whether
+// the budgets or the tax estimate take one of them for income.
+func (b *books) reliesOn(ids []string) (spends string, source bool, err error) {
+	bills, err := kernel.List(b.r, kernel.Recurring)
+	if err != nil {
+		return "", false, err
+	}
+	for _, bill := range bills {
+		if slices.Contains(ids, bill.CategoryID) && !domain.CategoryFits(domain.KindIncome, bill.Amount.IsPositive(), false) {
+			return bill.Label, false, nil
+		}
+	}
+	uses, err := b.uses()
+	if err != nil {
+		return "", false, err
+	}
+	for _, id := range ids {
+		for _, use := range uses[id] {
+			switch use.Kind {
+			case UsedByGoal:
+				return use.Name, false, nil
+			case UsedByIncome, UsedByTaxes:
+				source = true
+			}
+		}
+	}
+	return "", source, nil
+}
+
+// hasExpenses reports whether any transaction that is no transfer and does not fit an income category
+// uses one of ids directly or in a split line, which prevents turning those categories into income
+// categories: money that went out, and money back.
 func (b *books) hasExpenses(ids []string) bool {
 	in := make(map[string]bool, len(ids))
 	for _, id := range ids {
 		in[id] = true
 	}
 	for _, t := range b.transactions {
-		if t.IsTransfer() || t.Amount.IsPositive() {
+		if t.IsTransfer() || t.CategoryFits(domain.KindIncome) {
 			continue
 		}
 		if in[t.CategoryID] || slices.ContainsFunc(t.Splits, func(s domain.CategorySplit) bool { return in[s.CategoryID] }) {

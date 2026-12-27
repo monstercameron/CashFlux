@@ -158,11 +158,12 @@ func (b book) keep(entry domain.Transaction) domain.Transaction {
 	return entry
 }
 
-// category is the one the household gave the latest of these entries that has one.
+// category is the one the household gave the latest of these entries that has one. An entry that was turned
+// into money coming in says nothing about what is charged.
 func (b book) category(s share) string {
 	latest := domain.Transaction{}
 	for _, row := range b.Rows {
-		if strings.HasPrefix(row.ID, s.Prefix) && row.CategoryID != "" && !row.Date.Before(latest.Date) {
+		if strings.HasPrefix(row.ID, s.Prefix) && row.CategoryID != "" && b.Stated(row) < 0 && !row.Date.Before(latest.Date) {
 			latest = row
 		}
 	}

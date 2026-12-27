@@ -166,12 +166,15 @@ func record(tx *kernel.Tx, d Draft, before domain.Recurring) (domain.Recurring, 
 	if err := paysDebt(tx, &problems, d, &item, before); err != nil {
 		return item, err
 	}
-	_, exists, err = kernel.Get(tx, kernel.Categories, d.CategoryID)
-	if err == nil && !exists && d.CategoryID != "" && d.CategoryID != before.CategoryID {
-		problems.Add("category", ProblemCategory)
-	}
-	if err != nil {
+	category, exists, err := kernel.Get(tx, kernel.Categories, d.CategoryID)
+	switch {
+	case err != nil:
 		return item, err
+	case !exists && d.CategoryID != "" && d.CategoryID != before.CategoryID:
+		problems.Add("category", ProblemCategory)
+	case exists && !domain.CategoryFits(category.Kind, d.Amount.IsPositive(), false) &&
+		(d.CategoryID != before.CategoryID || d.Amount.IsPositive() != before.Amount.IsPositive()):
+		problems.Add("category", ProblemDirection)
 	}
 	return item, problems.Err()
 }

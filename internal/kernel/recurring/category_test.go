@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/reviewqueue"
 )
 
@@ -66,5 +68,38 @@ func TestBookedPaymentCategory(t *testing.T) {
 	music := byDesc("Music")
 	if music.CategoryID != "tv" || !music.CountsInReports() || reviewqueue.Needs(music) || waiting() != 2 {
 		t.Fatalf("booked with category (PostDue): %+v, waiting=%d", music, waiting())
+	}
+}
+
+// Spending is never filed in a category for income, also not by a bill: the form refuses it, and a bill that
+// an older version left with one is booked without a category.
+func TestABillIsNotFiledAsIncome(t *testing.T) {
+	old := bill("old", day(3, 15))
+	old.Label, old.CategoryID = "Old", "job"
+	f, api := setup(t, old)
+	kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: "job", Name: "Job", Kind: domain.KindIncome})
+	draft := func(id, category string, amount int64) Draft {
+		return Draft{ID: id, Name: id, Amount: usd(amount), Cadence: domain.CadenceMonthly, NextDue: day(3, 20), AccountID: "chk", CategoryID: category}
+	}
+	_, err := api.Add(t.Context(), draft("rent", "job", -100_00))
+	refused(t, err, ProblemDirection)
+	for _, d := range []Draft{draft("pay", "job", 100_00), draft("share", "tv", 50_00), draft("rent", "tv", -100_00)} {
+		if _, err := api.Add(t.Context(), d); err != nil {
+			t.Fatal(d.Name, err)
+		}
+	}
+	form, err := api.Form(t.Context(), "old")
+	if err != nil {
+		t.Fatal(err)
+	}
+	form.Draft.Name = "Older"
+	if _, err := api.Edit(t.Context(), form); err != nil {
+		t.Errorf("its name can still be changed: %v", err)
+	}
+	if _, err := api.Pay(t.Context(), Payment{ID: "old", Due: day(3, 15)}); err != nil {
+		t.Fatal(err)
+	}
+	if rows := booked(t, f); len(rows) != 1 || rows[0].CategoryID != "" || rows[0].Amount != usd(-3000) {
+		t.Errorf("got %+v", rows)
 	}
 }

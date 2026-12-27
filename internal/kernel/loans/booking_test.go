@@ -1154,3 +1154,31 @@ func TestSecondRateChangeEarlierDayAndFutureDay(t *testing.T) {
 		t.Errorf("UseEstimate already app-booked: %+v, %v", rec, err)
 	}
 }
+
+// Interest that somebody turned into money coming in, with a category for income, gives the next interest
+// neither its category nor its direction.
+func TestInterestTurnedIntoIncomeSaysNothingAboutTheNext(t *testing.T) {
+	f := household(t, carLoan())
+	kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: "interest", Name: "Interest", Kind: domain.KindExpense}, domain.Category{ID: "job", Name: "Job", Kind: domain.KindIncome})
+	category := func(id, category string, amount int64) {
+		for _, row := range kerneltest.All(t, f, kernel.Transactions) {
+			if row.ID == id {
+				row.CategoryID, row.Amount = category, usd(amount)
+				change(t, f, []domain.Transaction{row})
+			}
+		}
+	}
+	change(t, f, pays("p0", "car", on(4, 5), 620_00))
+	category("loan-interest-car-2026-04", "interest", -99_90)
+	change(t, f, pays("p1", "car", on(5, 5), 620_00))
+	category(may, "job", 203_97)
+	change(t, f, pays("p2", "car", on(6, 5), 620_00))
+	for _, row := range kerneltest.All(t, f, kernel.Transactions) {
+		if row.ID == june && (row.CategoryID != "interest" || !row.Amount.IsNegative()) {
+			t.Errorf("got %+v", row)
+		}
+	}
+	if _, booked := extras(t, f, "car")[june]; !booked {
+		t.Error("no interest in June")
+	}
+}

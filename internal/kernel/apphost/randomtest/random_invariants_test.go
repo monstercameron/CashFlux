@@ -435,6 +435,9 @@ func checkMoneyConservation(
 		delta int64
 	}
 	var transferDeltas []txDelta
+	// A day before the last month of a loan changes the interest that was booked since. It is no part of
+	// the transfer, and what it does to the balance is compared with the receipt like all the rest.
+	interest := func(id string) bool { return strings.HasPrefix(id, "loan-interest-") }
 	for _, ch := range receipt.Changes {
 		switch ch.Table {
 		case "accounts":
@@ -460,7 +463,7 @@ func checkMoneyConservation(
 				expected[oldT.AccountID] -= oldT.Amount.Amount
 				if oldT.TransferGroupID != "" {
 					transferDeltas = append(transferDeltas, txDelta{group: oldT.TransferGroupID, cur: oldT.Amount.Currency, delta: -oldT.Amount.Amount})
-				} else {
+				} else if !interest(oldT.ID) {
 					nonTransferDelta[oldT.AccountID] -= oldT.Amount.Amount
 				}
 			}
@@ -471,7 +474,7 @@ func checkMoneyConservation(
 				expected[newT.AccountID] += newT.Amount.Amount
 				if newT.TransferGroupID != "" {
 					transferDeltas = append(transferDeltas, txDelta{group: newT.TransferGroupID, cur: newT.Amount.Currency, delta: newT.Amount.Amount})
-				} else {
+				} else if !interest(newT.ID) {
 					nonTransferDelta[newT.AccountID] += newT.Amount.Amount
 				}
 			}

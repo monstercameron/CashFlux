@@ -237,7 +237,8 @@ const (
 	ProblemCadence      = "recurring.problem.cadence"
 	ProblemAccount      = "recurring.problem.account"
 	ProblemCategory     = "recurring.problem.category"
-	ProblemDebt         = "recurring.problem.debt" // what a bill pays has to be a loan or card in use, and not where it is paid from
+	ProblemDirection    = "recurring.problem.direction" // a bill is not filed in a category for income
+	ProblemDebt         = "recurring.problem.debt"      // what a bill pays has to be a loan or card in use, and not where it is paid from
 	ProblemNeedsAccount = "recurring.problem.needsAccount"
 	ProblemPaused       = "recurring.problem.paused"     // args: name
 	ProblemNoDate       = "recurring.problem.noDate"     // args: name

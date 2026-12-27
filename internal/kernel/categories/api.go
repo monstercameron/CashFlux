@@ -551,6 +551,8 @@ const (
 	ProblemKind         = "categories.problem.kind"
 	ProblemKindBudget   = "categories.problem.kindBudget" // with the name of the budget
 	ProblemKindExpenses = "categories.problem.kindExpenses"
+	ProblemKindUsed     = "categories.problem.kindUsed" // with the name of the bill or goal that spends from it
+	ProblemKindIncome   = "categories.problem.kindIncome"
 	ProblemPart         = "categories.problem.part"
 	ProblemTaxLine      = "categories.problem.taxLine"
 	ProblemInto         = "categories.problem.into"

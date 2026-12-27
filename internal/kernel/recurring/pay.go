@@ -398,7 +398,15 @@ func payment(tx *kernel.Tx, expected, item domain.Recurring, due, when time.Time
 			return nil, problem("account", ProblemAccount)
 		}
 		row.ID, row.AccountID = transfer.RowID(id, "transaction"), item.AccountID
-		row.CategoryID, row.Amount = item.CategoryID, item.Amount
+		row.Amount = item.Amount
+		// An older version could turn the category of a bill into one for income. The payment then waits for one.
+		category, exists, err := kernel.Get(tx, kernel.Categories, item.CategoryID)
+		if err != nil {
+			return nil, err
+		}
+		if !exists || row.CategoryFits(category.Kind) {
+			row.CategoryID = item.CategoryID
+		}
 		return []domain.Transaction{row}, nil
 	}
 	household, err := kernel.Settings(tx)

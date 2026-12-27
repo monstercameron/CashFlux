@@ -374,3 +374,33 @@ func TestDamagedRecordsAreReported(t *testing.T) {
 		})
 	}
 }
+
+// A kind can only change when nothing relies on it: a bill or a goal that spends from the category, money
+// back in it, or budgets that take it for income.
+func TestAKindThatIsReliedOnStays(t *testing.T) {
+	f, api := empty(t)
+	kerneltest.Seed(t, f, kernel.Categories, spending("rent", "Rent", ""), spending("trip", "Trip", ""), spending("back", "Back", ""), spending("shared", "Shared", ""),
+		domain.Category{ID: "job", Name: "Job", Kind: domain.KindIncome}, domain.Category{ID: "tips", Name: "Tips", Kind: domain.KindIncome}, domain.Category{ID: "side", Name: "Side", Kind: domain.KindIncome})
+	kerneltest.Seed(t, f, kernel.Recurring,
+		domain.Recurring{ID: "r", Label: "Flat", Amount: money.New(-100_00, "USD"), Cadence: domain.CadenceMonthly, CategoryID: "rent"},
+		domain.Recurring{ID: "s", Label: "From Bo", Amount: money.New(50_00, "USD"), Cadence: domain.CadenceMonthly, CategoryID: "shared"})
+	kerneltest.Seed(t, f, kernel.Goals, domain.Goal{ID: "g", Name: "Japan", IsSinkingFund: true, CategoryID: "trip", TargetAmount: money.New(100_00, "USD")})
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "b", AccountID: "bank", Date: today, Amount: money.New(5_00, "USD"), CategoryID: "back", MoneyBack: true})
+	f.Store.Write(t, "settingskv", "cashflux:prefs", `{"budgetIncomeCategoryIds":["job"]}`)
+	f.Store.Write(t, "settingskv", "cashflux:taxes", `{"2025":{"incomeCategoryIds":["side"],"sent":[null,null,null,null]}}`)
+	for _, c := range []struct {
+		id   string
+		to   categories.Kind
+		want string
+	}{
+		{"rent", categories.Income, "kind kindUsed"}, {"trip", categories.Income, "kind kindUsed"}, {"back", categories.Income, "kind kindExpenses"},
+		{"job", categories.Spending, "kind kindIncome"}, {"side", categories.Spending, "kind kindIncome"}, {"shared", categories.Income, ""}, {"tips", categories.Spending, ""},
+	} {
+		d := draft(t, api, c.id)
+		d.Kind = c.to
+		_, err := api.Edit(t.Context(), d)
+		if c.want == "" && err != nil || c.want != "" && problems(err) != c.want {
+			t.Errorf("%s: %v, want %q", c.id, err, c.want)
+		}
+	}
+}
