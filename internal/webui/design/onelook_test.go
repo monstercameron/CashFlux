@@ -28,6 +28,21 @@ func TestOpeningHeadExcludedFromTabbedOverlapRule(t *testing.T) {
 	}
 }
 
+// Desktop bar page titles give Besley overhang room via padding + matching negative margin while
+// keeping text-overflow: ellipsis intact, and do not reset [data-title-text]'s margin-block.
+func TestDesktopBarTitleGivesGlyphOverhangRoom(t *testing.T) {
+	rendered := strings.ReplaceAll(css.RenderGlobalCSS(titleInBar()), " ", "")
+	for _, want := range []string{
+		`padding-inline-end:0.2em;border-block-end:`,
+		`>[data-title-text]{min-inline-size:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-inline-end:0.2em;margin-inline-end:-0.2em;padding-block:0.35em;margin-block:-0.35em}`,
+		`>span:not([data-title-text]){margin-block:0;translate:none}`,
+	} {
+		if !strings.Contains(rendered, want) {
+			t.Errorf("titleInBar() CSS missing %s in:\n%s", want, rendered)
+		}
+	}
+}
+
 func relativeLuminance(hex string) float64 {
 	hex = strings.TrimPrefix(hex, "#")
 	channel := func(i int) float64 {

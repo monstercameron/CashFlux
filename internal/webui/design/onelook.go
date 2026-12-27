@@ -164,12 +164,14 @@ func titleInBar() []css.GlobalRule {
 		css.Global(css.LayerWhen, tabbed+` > [data-scope]`, css.Decls("flex: none; margin-inline-start: auto")),
 		css.Global(css.LayerWhen, tabbed+` > [data-scope]:not(:empty) ~ [data-actions]`, css.Decls("margin-inline-start: 0")),
 		// It has no place of its own from the side, so it begins where the page does.
-		css.Global(css.LayerWhen, title, css.Decls("position: fixed; inset-block-start: 0; z-index: var(--fw-z-sticky); box-sizing: border-box; align-items: center; block-size: "+barHeight+"; max-inline-size: max(0px, calc(100vw - var(--fw-size-nav-rail) - var(--bar-end, var(--fw-size-table)) - var(--fw-space-lg) - var(--fw-gutter-site) - var(--fw-space-md) - var(--fw-space-sm))); min-inline-size: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-block: var(--fw-size-bar-thin) 0; border-block-end: "+titleLine)),
+		css.Global(css.LayerWhen, title, css.Decls("position: fixed; inset-block-start: 0; z-index: var(--fw-z-sticky); box-sizing: border-box; align-items: center; block-size: "+barHeight+"; max-inline-size: max(0px, calc(100vw - var(--fw-size-nav-rail) - var(--bar-end, var(--fw-size-table)) - var(--fw-space-lg) - var(--fw-gutter-site) - var(--fw-space-md) - var(--fw-space-sm))); min-inline-size: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-block: var(--fw-size-bar-thin) 0; padding-inline-end: 0.2em; border-block-end: "+titleLine)),
 		css.Global(css.LayerWhen, `:root:has([data-rail][data-slim="true"]):not(:has([data-large-text="true"])) [data-page] > header > h1`, css.Decls("max-inline-size: max(0px, calc(100vw - var(--fw-size-nav-rail-slim) - var(--bar-end, var(--fw-size-table)) - var(--fw-space-lg) - var(--fw-gutter-site) - var(--fw-space-md) - var(--fw-space-sm)))")),
-		css.Global(css.LayerWhen, title+` > [data-title-text]`, css.Decls("min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap")),
+		// Besley letters overhang their advance width and tight 24px line box; padding with matching negative
+		// margins keeps glyphs such as "g" in "Bills & recurring" unclipped while preserving ellipsis overflow.
+		css.Global(css.LayerWhen, title+` > [data-title-text]`, css.Decls("min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-inline-end: 0.2em; margin-inline-end: -0.2em; padding-block: 0.35em; margin-block: -0.35em")),
 		// The ring of the focus stays in sight below the edge of the window.
 		css.Global(css.LayerWhen, title+":focus-visible", css.Decls("outline-offset: calc(-1 * var(--fw-border-width-accent))")),
-		css.Global(css.LayerWhen, title+` > span`, css.Decls("margin-block: 0; translate: none")),
+		css.Global(css.LayerWhen, title+` > span:not([data-title-text])`, css.Decls("margin-block: 0; translate: none")),
 		// Above a narrow menu the mark stands alone, and the title takes the place of the name.
 		css.Global(css.LayerWhen, `:root:has([data-rail][data-slim="true"]) header[data-sticky="true"] a:first-child`, css.Decls("font-size: 0")),
 	}
