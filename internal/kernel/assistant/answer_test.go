@@ -458,3 +458,22 @@ func TestSubscriptionsAnswer(t *testing.T) {
 		})
 	})
 }
+
+// A household whose every account is overdrawn asks about its cash. It has none, and that is an answer.
+func TestCashWhenEveryAccountIsOverdrawn(t *testing.T) {
+	h := household(t)
+	for _, a := range kerneltest.All(t, h.Fixture, kernel.Accounts) {
+		if a.Class == domain.ClassAsset {
+			a.OpeningBalance = usd(-1_000_000_00)
+			kerneltest.Seed(t, h.Fixture, kernel.Accounts, a)
+		}
+	}
+	got, _ := h.put(t, "c-none", "q-none", "how much cash do we have")
+	if len(got.Says) == 0 || got.Says[0].Kind != SayCash || !got.Says[0].Amount.IsZero() {
+		t.Fatalf("got %+v, want no cash", got.Says)
+	}
+	figures := must(h.Explain(t.Context(), "q-none-a"))(t).Figures
+	if len(figures) != 2 || figures[1].Says.Kind != FigureOverdrawn || figures[1].Says.Count == 0 || !figures[1].Total.Amount.IsPositive() {
+		t.Errorf("the overdrawn accounts are not named: %+v", figures)
+	}
+}

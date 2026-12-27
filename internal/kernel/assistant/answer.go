@@ -363,12 +363,16 @@ func (b *books) sayAccounts(q asks) (answer, error) {
 	}
 	if len(q.words) == 0 {
 		spend, err := b.ToSpend(saving.View{})
-		if err != nil || len(spend.Accounts) == 0 {
+		if err != nil || len(spend.Accounts) == 0 && len(spend.OverdrawnAccounts) == 0 {
 			return cannot(Totals), err
 		}
 		var out answer
 		out.say(Fact{Kind: SayCash, Amount: spend.Cash.Amount}, spend.Cash)
 		out.figure(FigureCash, "", spend.Cash, OfAccounts, "", lookback.Period{})
+		if n := len(spend.OverdrawnAccounts); n > 0 {
+			out.figure(FigureOverdrawn, "", spend.Overdrawn, OfAccounts, "", lookback.Period{})
+			out.figures[1].Says.Count = n
+		}
 		return out, nil
 	}
 	open := slices.DeleteFunc(slices.Clone(b.Accounts), func(a domain.Account) bool { return a.Archived })
