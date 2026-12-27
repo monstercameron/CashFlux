@@ -43,6 +43,7 @@ func (b *books) budgetsAt(day, moment time.Time) (measured, error) {
 	if err != nil {
 		return out, err
 	}
+	input.Accounts = b.Accounts
 	for _, budget := range b.budgets {
 		view := budgeting.EvaluateViewBudget(budget, input)
 		if first := budget.EffectiveFrom; !first.IsZero() && dateutil.CalendarDayUTC(view.Start).Before(dateutil.CalendarDayUTC(first)) {
@@ -188,6 +189,11 @@ func budgetFact(status budgeting.Status) (Fact, kernel.Total, error) {
 	left, err := status.Limit.Sub(status.Spent)
 	if err != nil {
 		return Fact{}, kernel.Total{}, err
+	}
+	if !status.Budget.IsSaving() && status.Committed.PaidByTransfer.IsPositive() {
+		if left, err = budgeting.PeriodLeft(left, status.Committed.PaidByTransfer); err != nil {
+			return Fact{}, kernel.Total{}, err
+		}
 	}
 	fact := Fact{Kind: SayBudget, Name: status.Budget.Name, Amount: left, Until: dateutil.CalendarDayUTC(status.End.AddDate(0, 0, -1))}
 	if left.IsNegative() && !status.Budget.IsSaving() {

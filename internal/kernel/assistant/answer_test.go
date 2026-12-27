@@ -477,3 +477,35 @@ func TestCashWhenEveryAccountIsOverdrawn(t *testing.T) {
 		t.Errorf("the overdrawn accounts are not named: %+v", figures)
 	}
 }
+
+// A recurring bill settled by an outgoing loan transfer reduces what is left of its budget in the
+// assistant's answers and sheet, matching the Budgets page.
+func TestBudgetsDeductPaidByTransferLikeThePage(t *testing.T) {
+	h := household(t)
+	kerneltest.Seed(t, h.Fixture, kernel.Categories,
+		domain.Category{ID: "transport", Name: "Transportation", Kind: domain.KindExpense},
+	)
+	kerneltest.Seed(t, h.Fixture, kernel.Accounts,
+		domain.Account{ID: "car-loan", Name: "Car Loan", Class: domain.ClassLiability, Type: domain.TypeLoan, LiabilitySign: domain.LiabilityNegativeOwed, Currency: "USD", OwnerID: domain.GroupOwnerID},
+	)
+	kerneltest.Seed(t, h.Fixture, kernel.Budgets,
+		domain.Budget{ID: "b-transport", Name: "Transportation", CategoryID: "transport", Period: domain.PeriodMonthly, Limit: usd(130000), Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID},
+	)
+	kerneltest.Seed(t, h.Fixture, kernel.Recurring,
+		domain.Recurring{ID: "rec-car", Label: "Car payment", Amount: usd(-110000), Cadence: domain.CadenceMonthly, NextDue: day(3, 15), AccountID: "chk", CategoryID: "transport", Autopost: true},
+	)
+	kerneltest.Seed(t, h.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "tx-car-out", AccountID: "chk", TransferAccountID: "car-loan", Date: day(3, 15), Desc: "Car payment", Amount: usd(-110000), Source: domain.TxnSourceRecurring},
+		domain.Transaction{ID: "tx-car-in", AccountID: "car-loan", TransferAccountID: "chk", Date: day(3, 15), Desc: "Car payment", Amount: usd(110000), Source: domain.TxnSourceRecurring},
+	)
+	h.answers(t, map[string][]Fact{
+		"how is the transportation budget": {{Kind: SayBudget, Name: "Transportation", Amount: usd(20000), Until: day(3, 31)}},
+	})
+	// When transfer-paid bills plus expenses exceed the limit, the assistant reports it over.
+	kerneltest.Seed(t, h.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "tx-gas", AccountID: "chk", CategoryID: "transport", Date: day(3, 16), Desc: "Fuel", Amount: usd(-30000)},
+	)
+	h.answers(t, map[string][]Fact{
+		"how is the transportation budget": {{Kind: SayBudgetOver, Name: "Transportation", Amount: usd(10000), Until: day(3, 31)}},
+	})
+}
