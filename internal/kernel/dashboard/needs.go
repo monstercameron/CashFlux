@@ -92,12 +92,25 @@ func (f *facts) rateNeeds() ([]Need, error) {
 	for _, account := range f.accounts {
 		missing[account.Currency] = true
 	}
-	for _, budget := range f.budgets {
-		missing[budget.Limit.Currency] = true
+	for _, code := range f.budgetsWithoutRate() {
+		missing[code] = true
 	}
 	for _, goal := range f.goals {
 		if goal.IsFinancial() && !goal.Archived {
 			missing[goal.TargetAmount.Currency] = true
+			missing[goal.CurrentAmount.Currency] = true
+			for _, a := range goal.Allocations {
+				if a.Amount.IsPositive() {
+					missing[a.Amount.Currency] = true
+				}
+			}
+		}
+	}
+	if spend, err := f.toSpend(); err != nil {
+		return nil, err
+	} else {
+		for _, code := range spend.Left.Missing {
+			missing[code] = true
 		}
 	}
 	flow, err := f.flow(dateutil.AddMonths(f.start, 1-cashFlowMonths), f.end)

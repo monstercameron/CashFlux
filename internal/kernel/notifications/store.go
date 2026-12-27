@@ -354,7 +354,7 @@ func billsAhead(r kernel.Reader, now time.Time, view budgeting.ViewInput, lead i
 	}
 	var out []notifyfeed.Bill
 	for _, d := range ahead {
-		if d.BillID != "" {
+		if d.BillID != "" && d.State != dues.Waiting {
 			amount, err := d.Amount.AbsChecked()
 			if err != nil {
 				return nil, fmt.Errorf("bill %s amount: %w", d.BillID, err)

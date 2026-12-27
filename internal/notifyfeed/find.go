@@ -182,9 +182,11 @@ func Missing(now time.Time, rates currency.Rates, accounts []domain.Account, tra
 			used[a.Currency] = true
 		}
 	}
-	since := dateutil.DayStart(now).AddDate(0, 0, -recentDays)
+	today := dateutil.DayStart(now)
+	since := today.AddDate(0, 0, -recentDays)
 	for _, txn := range transactions {
-		if !dateutil.DayStart(txn.Date).Before(since) {
+		day := dateutil.DayStart(txn.Date)
+		if !day.Before(since) && !day.After(today) {
 			used[txn.Amount.Currency] = true
 		}
 	}

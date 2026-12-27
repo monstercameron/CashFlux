@@ -1084,3 +1084,23 @@ func TestBudgetsWithoutRateIncludesTransactionCurrencies(t *testing.T) {
 		t.Errorf("expected JPY in Missing, got %v", b.Missing)
 	}
 }
+
+func TestRateNeedsCoversGoalAllocationsAndUnratedBills(t *testing.T) {
+	f, api := sample(t)
+	g := saving("trip", 1000_00, on(12, 1))
+	g.Allocations = []domain.GoalAllocation{{AccountID: "checking", Amount: money.New(5000, "CHF")}}
+	bill := domain.Recurring{ID: "uk-rent", Label: "UK Rent", Amount: money.New(-500_00, "GBP"), Cadence: domain.CadenceMonthly, NextDue: on(3, 25)}
+	kerneltest.Seed(t, f, kernel.Goals, g)
+	kerneltest.Seed(t, f, kernel.Recurring, bill)
+
+	page := home(t, api, "")
+	var codes []string
+	for _, n := range page.Needs {
+		if n.Kind == dashboard.NeedRate {
+			codes = append(codes, n.Name)
+		}
+	}
+	if !slices.Contains(codes, "CHF") || !slices.Contains(codes, "GBP") {
+		t.Errorf("NeedRate codes = %v, want CHF and GBP", codes)
+	}
+}
