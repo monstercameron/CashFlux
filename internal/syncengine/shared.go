@@ -22,6 +22,8 @@ func (s sharedState) LoadOutbox() ([]OutboxEntry, error) {
 			if entry.Changes = s.forOthers(entry.Changes); len(entry.Changes) == 0 {
 				continue
 			}
+		} else if len(entry.ResolvedChanges) > 0 {
+			entry.ResolvedChanges = s.forOthers(entry.ResolvedChanges)
 		}
 		out = append(out, entry)
 	}

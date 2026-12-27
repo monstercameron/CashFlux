@@ -687,7 +687,7 @@ func (e *Engine) resolveClientConflictLocked(ctx context.Context, conflict Store
 	}
 	e.resolvingClient = true
 	defer func() { e.resolvingClient = false }()
-	return e.commitResolvedDatasetLocked(ctx, localJSON, conflict.ServerHeadSeq, conflict.ServerHeadHash, conflict.RequiresReview, true)
+	return e.commitResolvedDatasetLocked(ctx, localJSON, conflict.ServerHeadSeq, conflict.ServerHeadHash, conflict.RequiresReview, true, nil)
 }
 
 // Preserve the last known pending count when protected sync state cannot be
@@ -883,6 +883,7 @@ func (e *Engine) pullAndReconcileLocked(ctx context.Context, cursor *WorkspaceCu
 		return 0, err
 	}
 	localPending, localHasSnapshot := FlattenedPendingChanges(outbox, e.cfg.Scope)
+	resolvedPending, hasUnexplainedSnapshot := FlattenedPendingWithResolved(outbox, e.cfg.Scope)
 	localDirty := len(localPending) > 0 || localHasSnapshot || len(cursor.Ahead) > 0
 
 	truncated := DetectLogTruncation(cursor.AppliedSeq, firstPage.Head, firstPage.Changes)
@@ -988,7 +989,11 @@ func (e *Engine) pullAndReconcileLocked(ctx context.Context, cursor *WorkspaceCu
 		cursor.reachedWithHash(head, headHash)
 		return 0, e.state.SaveCursor(*cursor)
 	}
-	unseen := flatten(append(sent, localPending...))
+	resolvedPending, hasUnexplainedSnapshot = FlattenedPendingWithResolved(outbox, e.cfg.Scope)
+	var unseen []store.RecordChange
+	if !hasUnexplainedSnapshot {
+		unseen = flatten(append(sent, resolvedPending...))
+	}
 	// An established client is authoritative even when it has no pending
 	// edits. A server-only batch must be preserved before publishing that
 	// client, rather than silently changing the client's records.
@@ -1829,7 +1834,7 @@ func (e *Engine) ResolveKeepLocal(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("export current local dataset: %w", err)
 	}
-	return e.commitResolvedDatasetLocked(ctx, localJSON, conflict.ServerHeadSeq, conflict.ServerHeadHash, conflict.RequiresReview, false)
+	return e.commitResolvedDatasetLocked(ctx, localJSON, conflict.ServerHeadSeq, conflict.ServerHeadHash, conflict.RequiresReview, false, nil)
 }
 
 // ResolveUseServer resolves an active conflict by live-applying the server copy
@@ -1921,7 +1926,7 @@ func (e *Engine) RenewConflict(ctx context.Context) (*StoredConflict, error) {
 	if err != nil {
 		return nil, err
 	}
-	localPending, localHasSnapshot := FlattenedPendingChanges(outbox, e.cfg.Scope)
+	resolvedPending, hasUnexplainedSnapshot := FlattenedPendingWithResolved(outbox, e.cfg.Scope)
 
 	localJSON, err := e.local.ExportRedactedJSON()
 	if err != nil {
@@ -1997,10 +2002,10 @@ func (e *Engine) RenewConflict(ctx context.Context) (*StoredConflict, error) {
 		colliding, pendingChanges, requiresReview = nil, nil, true
 
 	case firstPage.Head == cursor.AppliedSeq:
-		if localHasSnapshot || requiresReview || cursor.AppliedSeq == 0 {
+		if hasUnexplainedSnapshot || requiresReview || cursor.AppliedSeq == 0 {
 			pendingChanges = nil
 		} else {
-			pendingChanges = localPending
+			pendingChanges = resolvedPending
 		}
 		colliding = nil
 
@@ -2062,7 +2067,7 @@ func (e *Engine) RenewConflict(ctx context.Context) (*StoredConflict, error) {
 			if err := e.state.SaveOutbox(outbox); err != nil {
 				return nil, err
 			}
-			localPending, localHasSnapshot = FlattenedPendingChanges(outbox, e.cfg.Scope)
+			resolvedPending, hasUnexplainedSnapshot = FlattenedPendingWithResolved(outbox, e.cfg.Scope)
 		}
 		var all, remoteBatches []ChangeBatch
 		var filteredLog []logEntry
@@ -2079,7 +2084,7 @@ func (e *Engine) RenewConflict(ctx context.Context) (*StoredConflict, error) {
 				remoteBatches = append(remoteBatches, entry.batch)
 			}
 		}
-		rec := ReconcileBatches(localPending, localHasSnapshot, remoteBatches)
+		rec := ReconcileBatches(resolvedPending, hasUnexplainedSnapshot, remoteBatches)
 		if keys, both := crossed(filteredLog); both {
 			rec.CollidingKeys = append(rec.CollidingKeys, keys...)
 		}
@@ -2091,10 +2096,10 @@ func (e *Engine) RenewConflict(ctx context.Context) (*StoredConflict, error) {
 		}
 		serverHead, serverHeadHash = upTo, upToHash
 		colliding = rec.CollidingKeys
-		if localHasSnapshot || requiresReview {
+		if hasUnexplainedSnapshot || requiresReview {
 			pendingChanges = nil
 		} else {
-			pendingChanges = flatten(append(sent, localPending...))
+			pendingChanges = flatten(append(sent, resolvedPending...))
 		}
 	}
 
@@ -2153,7 +2158,7 @@ func (e *Engine) ResolveMerge(ctx context.Context, prefer MergePreference) (Merg
 	if !sameJSONCopy(current, conflict.LocalJSON) {
 		return MergeSummary{}, ErrConflictCopyOutdated
 	}
-	mergedJSON, summary, err := MergeDatasets(conflict.LocalJSON, conflict.ServerJSON, conflict.PendingChanges, conflict.CollidingKeys, prefer)
+	mergedJSON, summary, resolvedChanges, err := mergeDatasetsWithChanges(conflict.LocalJSON, conflict.ServerJSON, conflict.PendingChanges, conflict.CollidingKeys, prefer)
 	if err != nil {
 		return MergeSummary{}, err
 	}
@@ -2163,7 +2168,7 @@ func (e *Engine) ResolveMerge(ctx context.Context, prefer MergePreference) (Merg
 	if err := e.local.ApplyRemoteSnapshot(mergedJSON); err != nil {
 		return summary, fmt.Errorf("apply merged dataset: %w", err)
 	}
-	if err := e.commitResolvedDatasetLocked(ctx, mergedJSON, conflict.ServerHeadSeq, conflict.ServerHeadHash, conflict.RequiresReview, false); err != nil {
+	if err := e.commitResolvedDatasetLocked(ctx, mergedJSON, conflict.ServerHeadSeq, conflict.ServerHeadHash, conflict.RequiresReview, false, resolvedChanges); err != nil {
 		return summary, err
 	}
 	return summary, nil
@@ -2177,7 +2182,7 @@ func sameJSONCopy(a, b []byte) bool {
 	return errA == nil && errB == nil && HashBytes(ca) == HashBytes(cb)
 }
 
-func (e *Engine) commitResolvedDatasetLocked(ctx context.Context, resolvedJSON []byte, serverHead int64, serverHeadHash string, requiresReview, automatic bool) error {
+func (e *Engine) commitResolvedDatasetLocked(ctx context.Context, resolvedJSON []byte, serverHead int64, serverHeadHash string, requiresReview, automatic bool, resolvedChanges []store.RecordChange) error {
 	cursor, err := e.state.LoadCursor(e.cfg.Scope)
 	if err != nil {
 		return err
@@ -2201,16 +2206,17 @@ func (e *Engine) commitResolvedDatasetLocked(ctx context.Context, resolvedJSON [
 	}
 	outbox = ClearOutboxForScope(outbox, e.cfg.Scope)
 	outbox = EnqueueOutbox(outbox, OutboxEntry{
-		ChangeID:     e.nextID(),
-		ServerID:     e.cfg.Scope.ServerID,
-		AccountID:    e.cfg.Scope.AccountID,
-		WorkspaceID:  e.cfg.Scope.WorkspaceID,
-		DeviceID:     e.cfg.DeviceID,
-		BaseSeq:      cursor.AppliedSeq,
-		Kind:         BatchKindSnapshot,
-		SnapshotJSON: append(json.RawMessage(nil), resolvedJSON...),
-		Version:      BatchFormatVersion,
-		QueuedAt:     e.cfg.Now(),
+		ChangeID:        e.nextID(),
+		ServerID:        e.cfg.Scope.ServerID,
+		AccountID:       e.cfg.Scope.AccountID,
+		WorkspaceID:     e.cfg.Scope.WorkspaceID,
+		DeviceID:        e.cfg.DeviceID,
+		BaseSeq:         cursor.AppliedSeq,
+		Kind:            BatchKindSnapshot,
+		SnapshotJSON:    append(json.RawMessage(nil), resolvedJSON...),
+		ResolvedChanges: resolvedChanges,
+		Version:         BatchFormatVersion,
+		QueuedAt:        e.cfg.Now(),
 	})
 	if err := e.state.SaveOutbox(outbox); err != nil {
 		return err

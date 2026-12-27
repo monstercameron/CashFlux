@@ -910,3 +910,90 @@ func TestOldVersionConflictPreservesAllLaterWork(t *testing.T) {
 		b.assertHistoryMatchesRecords(ctx, b)
 	})
 }
+
+// Finding 9: when Combine both is overtaken by another device's push (which deleted a view,
+// dismissed an alert, edited a payment, and deleted a payment), the second Combine both must still
+// know what each side deleted and never resurrect deleted views, alerts, or transactions.
+func TestOvertakenCombinePreservesDeletionsFromBothDevices(t *testing.T) {
+	r2WithTimeout(t, 60*time.Second, func(ctx context.Context) {
+		devs := reviewCluster(t, ctx, "over9", seedReviewHousehold(t, 50, 0))
+		a, b := devs[0], devs[1]
+
+		_, err := a.host.Transactions.SaveView(ctx, "vold", "Old view", transactions.View{Search: "q", Time: transactions.Time{Kind: transactions.ThisMonth}})
+		a.must("view", err)
+		_, err = a.host.Notifications.Post(ctx, notifications.Note{ID: "n1", Severity: notifications.Info, Title: copytext.Plain("n1")})
+		a.must("post", err)
+		_, err = a.host.Recurring.MarkPaid(ctx, "r0", reviewDay(-1))
+		a.must("mark", err)
+		a.sync(ctx)
+		b.sync(ctx)
+
+		a.editNote(ctx, "x00001", "aa")
+		b.editNote(ctx, "x00001", "bb")
+		b.editNote(ctx, "x00002", "only B")
+		refsB, err := b.host.Transactions.Refs(ctx, []string{"x00005"})
+		b.must("refsB", err)
+		_, err = b.host.Transactions.Remove(ctx, refsB)
+		b.must("removeB", err)
+		a.sync(ctx)
+		b.sync(ctx)
+
+		var once sync.Once
+		b.caller.setHook(func(_ context.Context, method string) error {
+			if method == backendrpc.MethodBlobSyncAppendChanges {
+				once.Do(func() {
+					_, err := a.host.Transactions.ForgetView(ctx, "vold")
+					a.must("forget", err)
+					_, err = a.host.Notifications.Dismiss(ctx, "n1")
+					a.must("dismiss", err)
+					a.editNote(ctx, "x00003", "A meanwhile")
+					refsA, err := a.host.Transactions.Refs(ctx, []string{"x00004"})
+					a.must("refsA", err)
+					_, err = a.host.Transactions.Remove(ctx, refsA)
+					a.must("removeA", err)
+					a.sync(ctx)
+				})
+			}
+			return nil
+		})
+
+		for range 5 {
+			c, _ := b.syncer.Conflict(ctx)
+			if c.ID == "" {
+				break
+			}
+			_ = b.syncer.Resolve(ctx, c.ID, settings.ResolveCombine)
+		}
+		b.caller.setHook(nil)
+		for range 2 {
+			b.sync(ctx)
+			a.sync(ctx)
+		}
+
+		for _, d := range devs {
+			f := d.data()
+			if got := txnNote(f, "x00001"); got != "bb" {
+				t.Errorf("%s: x00001 = %q, want bb", d.devID, got)
+			}
+			if got := txnNote(f, "x00002"); got != "only B" {
+				t.Errorf("%s: x00002 = %q, want only B", d.devID, got)
+			}
+			if got := txnNote(f, "x00003"); got != "A meanwhile" {
+				t.Errorf("%s: x00003 = %q, want A meanwhile", d.devID, got)
+			}
+			if got := txnNote(f, "x00004"); got != "(gone)" {
+				t.Errorf("%s: x00004 deleted by A came back: %q", d.devID, got)
+			}
+			if got := txnNote(f, "x00005"); got != "(gone)" {
+				t.Errorf("%s: x00005 deleted by B came back: %q", d.devID, got)
+			}
+			if strings.Contains(f.SettingsKV["cashflux:saved-txn-views"], `"vold"`) {
+				t.Errorf("%s: deleted view vold came back: %q", d.devID, f.SettingsKV["cashflux:saved-txn-views"])
+			}
+			if len(alertFeedSummary(d)) != 0 {
+				t.Errorf("%s: dismissed alert n1 came back: %v", d.devID, alertFeedSummary(d))
+			}
+		}
+		b.assertHistoryMatchesRecords(ctx, a, b)
+	})
+}

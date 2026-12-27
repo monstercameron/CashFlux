@@ -138,9 +138,13 @@ type OutboxEntry struct {
 	Kind         BatchKind            `json:"kind"`
 	Changes      []store.RecordChange `json:"changes,omitempty"`
 	SnapshotJSON json.RawMessage      `json:"snapshotJson,omitempty"`
-	QueuedAt     time.Time            `json:"queuedAt"`
-	Attempts     int                  `json:"attempts,omitempty"`
-	LastError    string               `json:"lastError,omitempty"`
+	// ResolvedChanges records the exact transitions from BaseSeq to SnapshotJSON for a
+	// conflict-resolving snapshot so a subsequent merge (if overtaken) still knows what was
+	// edited or deleted. It is local-only and never placed on the wire ChangeBatch.
+	ResolvedChanges []store.RecordChange `json:"resolvedChanges,omitempty"`
+	QueuedAt        time.Time            `json:"queuedAt"`
+	Attempts        int                  `json:"attempts,omitempty"`
+	LastError       string               `json:"lastError,omitempty"`
 	// Version is the BatchFormatVersion of the app that queued the entry. The apps with version 1 did not
 	// note it. TwoDecimals goes with it as in a ChangeBatch.
 	Version     int            `json:"v,omitempty"`
@@ -263,6 +267,25 @@ func FlattenedPendingChanges(entries []OutboxEntry, scope conflictcheckpoint.Sco
 		all = append(all, e.Changes...)
 	}
 	return flatten(all), hasFullSnapshot
+}
+
+// FlattenedPendingWithResolved behaves like FlattenedPendingChanges, except snapshot entries that
+// carry ResolvedChanges contribute their exact transitions instead of marking an unexplained snapshot.
+func FlattenedPendingWithResolved(entries []OutboxEntry, scope conflictcheckpoint.Scope) (changes []store.RecordChange, hasUnexplainedSnapshot bool) {
+	scoped := OutboxForScope(entries, scope)
+	var all []store.RecordChange
+	for _, e := range scoped {
+		if e.Kind == BatchKindSnapshot {
+			if len(e.ResolvedChanges) > 0 {
+				all = append(all, e.ResolvedChanges...)
+			} else {
+				hasUnexplainedSnapshot = true
+			}
+			continue
+		}
+		all = append(all, e.Changes...)
+	}
+	return flatten(all), hasUnexplainedSnapshot
 }
 
 // flatten makes one change of all the changes of a record. Unlike store.CoalesceChanges it keeps a
