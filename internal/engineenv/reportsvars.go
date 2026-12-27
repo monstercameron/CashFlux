@@ -75,16 +75,12 @@ func addReportsVars(out map[string]float64, d Data, major func(int64) float64, l
 			out["report_prev_net"] = major(f.Kept.Amount.Amount)
 		}
 	}
-	if curFlowOK && prevFlowOK {
-		if len(curFlow.In.NoRate) == 0 {
-			if pct, ok := reportDeltaPct(curFlow.In.Amount.Amount, prevFlow.In.Amount.Amount); ok {
-				out["report_income_delta_pct"] = pct
-			}
+	if curFlowOK && prevFlowOK && len(curFlow.In.NoRate) == 0 && len(curFlow.Out.NoRate) == 0 {
+		if pct, ok := reportDeltaPct(curFlow.In.Amount.Amount, prevFlow.In.Amount.Amount); ok {
+			out["report_income_delta_pct"] = pct
 		}
-		if len(curFlow.Out.NoRate) == 0 {
-			if pct, ok := reportDeltaPct(curFlow.Out.Amount.Amount, prevFlow.Out.Amount.Amount); ok {
-				out["report_spend_delta_pct"] = pct
-			}
+		if pct, ok := reportDeltaPct(curFlow.Out.Amount.Amount, prevFlow.Out.Amount.Amount); ok {
+			out["report_spend_delta_pct"] = pct
 		}
 	}
 
