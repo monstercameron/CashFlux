@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/smoothing"
+	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
 
 // CommittedItem is one recurring's contribution to a budget's committed total,
@@ -73,7 +74,7 @@ func CommittedWithAccounts(budget domain.Budget, recurrings []domain.Recurring, 
 		return converted.Amount, nil
 	}
 	for _, r := range recurrings {
-		if !r.Active() || !r.Amount.IsNegative() || r.CategoryID == "" || !budget.TracksCategory(r.CategoryID) {
+		if !r.Active() || !r.Amount.IsNegative() || r.CategoryID == "" || !budget.TracksCategory(r.CategoryID) || txnclassify.PaysArchived(r, accounts) {
 			continue
 		}
 		mag, err := money.Abs(r.Amount.Amount)

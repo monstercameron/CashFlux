@@ -29,6 +29,14 @@ func DebtOf(goal domain.Goal, accounts []domain.Account) (domain.Account, bool) 
 	return named(goal, accounts)
 }
 
+// DebtArchived reports whether goal pays off a debt whose account is currently archived.
+// While its debt is archived, the goal asks for nothing and takes nothing off "You can spend",
+// and comes back automatically when the debt is unarchived.
+func DebtArchived(goal domain.Goal, accounts []domain.Account) bool {
+	debt, ok := DebtOf(goal, accounts)
+	return ok && debt.Archived
+}
+
 // SeemsToPay returns the debt that a goal may be there to pay off, among some debts: the one whose account
 // it names, or else the one it looks like. It is a question to ask and never an answer.
 func SeemsToPay(goal domain.Goal, debts []domain.Account) (domain.Account, bool) {

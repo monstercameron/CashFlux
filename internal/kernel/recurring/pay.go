@@ -264,8 +264,12 @@ func (s service) PostDue(ctx context.Context) (Posted, error) {
 		if err != nil {
 			return err
 		}
+		accounts, err := kernel.List(tx, kernel.Accounts)
+		if err != nil {
+			return err
+		}
 		for _, item := range items {
-			if !booksItself(item) {
+			if !booksItself(item) || txnclassify.PaysArchived(item, accounts) {
 				continue
 			}
 			count, err := catchUp(tx, known, open, kernelread.ByDay(item))
@@ -390,6 +394,9 @@ func payment(tx *kernel.Tx, expected, item domain.Recurring, due, when time.Time
 	expected.AccountID = item.AccountID
 	to, isDebt := txnclassify.DebtPaidBy(expected, accounts)
 	if !isDebt {
+		if txnclassify.PaysArchived(expected, accounts) {
+			return nil, problem("account", ProblemAccount)
+		}
 		row.ID, row.AccountID = transfer.RowID(id, "transaction"), item.AccountID
 		row.CategoryID, row.Amount = item.CategoryID, item.Amount
 		return []domain.Transaction{row}, nil

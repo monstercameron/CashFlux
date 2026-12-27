@@ -10,6 +10,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
 
 // Settled reports whether nothing is left to do about one due date of a bill. The bill is
@@ -82,6 +83,9 @@ func Outstanding(accounts []domain.Account, recurring []domain.Recurring, settle
 	var late []Bill
 	yesterday := dateOnly(today).AddDate(0, 0, -1)
 	for _, item := range recurring {
+		if txnclassify.PaysArchived(item, accounts) {
+			continue
+		}
 		anchor := ""
 		if debt, ok := payers.Debt(item.ID); ok {
 			if standIn, ok := payers.StandIn(debt.ID); ok && standIn.ID == item.ID && asks(debt) {

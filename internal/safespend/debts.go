@@ -39,7 +39,16 @@ func (h Household) Saving(owed Owed) ([]goalplan.Goal, error) {
 	for i := range all {
 		g := &all[i]
 		debt, ok := goalplan.DebtOf(g.Goal, h.Accounts)
-		if !ok || !g.Known() || g.Reached() {
+		if !ok {
+			continue
+		}
+		if debt.Archived {
+			g.Needs = money.Zero(g.TargetAmount.Currency)
+			g.Part, g.ByDay, g.Flat, g.Later = nil, nil, nil, nil
+			g.Missing = nil
+			continue
+		}
+		if !g.Known() || g.Reached() {
 			continue
 		}
 		if balances == nil {

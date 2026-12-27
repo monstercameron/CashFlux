@@ -46,6 +46,17 @@ func CanBePaidBy(debt domain.Account, fromID string) bool {
 	return debt.IsLiability() && !debt.Archived && debt.ID != fromID
 }
 
+// PaysArchived reports whether bill is explicitly linked to an account that is archived.
+// While that account is archived the bill waits: it is not due, books nothing, and resumes
+// automatically when the account is unarchived.
+func PaysArchived(bill domain.Recurring, accounts []domain.Account) bool {
+	if bill.PaysAccountID == "" {
+		return false
+	}
+	a, ok := domain.AccountByID(accounts, bill.PaysAccountID)
+	return ok && a.Archived
+}
+
 // guessedDebt resolves a recurring payment to a liability
 // only when amount, currency and the label identify exactly one liability.
 // Account names and payment labels are compared by meaningful words, so a

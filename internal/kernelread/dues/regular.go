@@ -8,6 +8,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/recurringview"
+	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
 
 // Regular is an amount that comes back, by month and by year.
@@ -24,7 +25,7 @@ func (b Book) Regular() (in, out Regular, err error) {
 		return err
 	}
 	for _, item := range b.Items {
-		if !item.Active() {
+		if !item.Active() || txnclassify.PaysArchived(item, b.Accounts) {
 			continue
 		}
 		if err := add(item.Amount, item.Cadence); err != nil {

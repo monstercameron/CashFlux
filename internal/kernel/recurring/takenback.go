@@ -9,6 +9,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
 
 // unbooked are the open due dates up to today of the items that book themselves.
@@ -23,9 +24,13 @@ type unbooked struct {
 // away the mark that it was booked, while deleting the transaction leaves it. The history still says that
 // the mark was set.
 func readUnbooked(r kernel.Reader, items []domain.Recurring, settled bills.Settled, today time.Time) (unbooked, error) {
+	accounts, err := kernel.List(r, kernel.Accounts)
+	if err != nil {
+		return unbooked{}, err
+	}
 	var open []string
 	for _, item := range items {
-		if !booksItself(item) {
+		if !booksItself(item) || txnclassify.PaysArchived(item, accounts) {
 			continue
 		}
 		for _, p := range kernelread.ByDay(item).OpenPayments(time.Time{}, today) {

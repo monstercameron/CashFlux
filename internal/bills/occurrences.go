@@ -10,6 +10,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
 
 // OccurrencesWithin returns every bill occurrence due in [now, until] — unlike
@@ -75,7 +76,7 @@ func occurrencesRaw(accounts []domain.Account, recurring []domain.Recurring, now
 	}
 	start := dateOnly(now)
 	for _, r := range recurring {
-		if r.Paused || !r.Amount.IsNegative() || r.ID == "" || r.Label == "" {
+		if r.Paused || !r.Amount.IsNegative() || r.ID == "" || r.Label == "" || txnclassify.PaysArchived(r, accounts) {
 			continue
 		}
 		r = byDay(r)

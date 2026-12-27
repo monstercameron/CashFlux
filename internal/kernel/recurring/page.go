@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/pricecreep"
 	"github.com/monstercameron/CashFlux/internal/recurringview"
 	"github.com/monstercameron/CashFlux/internal/subscriptions"
+	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
 
 func (s service) Page(ctx context.Context, view View) (Page, error) {
@@ -217,9 +218,13 @@ func (b records) addUp(page *Page) error {
 	if page.In, page.Out, err = b.Regular(); err != nil {
 		return err
 	}
+	waits := func(id string) bool {
+		item, ok := b.Item(id)
+		return ok && txnclassify.PaysArchived(item, b.Accounts)
+	}
 	kinds, counts := map[Kind]*sums{}, map[Kind]int{}
 	for _, item := range page.Items {
-		if !item.InUse() {
+		if !item.InUse() || waits(item.ID) {
 			continue
 		}
 		if kinds[item.Kind] == nil {
@@ -240,7 +245,7 @@ func (b records) addUp(page *Page) error {
 		}
 	}
 	for i, item := range page.Items {
-		if !item.InUse() || item.Year == nil {
+		if !item.InUse() || waits(item.ID) || item.Year == nil {
 			continue
 		}
 		whole := page.Out.Year

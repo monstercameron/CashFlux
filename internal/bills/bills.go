@@ -20,6 +20,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
 
 // Bill is one upcoming payment derived from an account.
@@ -213,7 +214,7 @@ func Upcoming(accounts []domain.Account, now time.Time) []Bill {
 func UpcomingAll(accounts []domain.Account, recurring []domain.Recurring, now time.Time, rates currency.Rates) []Bill {
 	out := Upcoming(accounts, now)
 	for _, r := range recurring {
-		if r.Paused || !r.Amount.IsNegative() {
+		if r.Paused || !r.Amount.IsNegative() || txnclassify.PaysArchived(r, accounts) {
 			continue
 		}
 		if r.ID == "" || r.Label == "" {
