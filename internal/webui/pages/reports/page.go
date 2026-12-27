@@ -45,8 +45,10 @@ type report struct {
 	area reports.API
 	rc   *router.Context
 	// phone says that the screen is narrow.
-	phone       rx.Getter[bool]
-	data        *design.Data[reports.Page]
+	phone rx.Getter[bool]
+	data  *design.Data[reports.Page]
+	// answered says that the browser has shown the first answer.
+	answered    *rx.Signal[bool]
 	reasonsNear *rx.Signal[bool]
 	chartNear   *rx.Signal[bool]
 	reasonsData *design.Data[loadedSection]
@@ -122,22 +124,25 @@ func Page(area reports.API) router.PageFunc {
 func reportPage(ctx context.Context, rc *router.Context, area reports.API, phone rx.Getter[bool]) h.Node {
 	r := &report{
 		area: area, rc: rc, phone: phone, shown: rx.New(somePayments),
-		reasonsNear: rx.New(false), chartNear: rx.New(false),
+		answered: rx.New(false), reasonsNear: rx.New(false), chartNear: rx.New(false),
 		change: design.NewCommand(ctx), remember: design.NewCommand(ctx),
 	}
 	r.data = design.ReadBy(ctx, r.asked, func(ctx context.Context, a asked) (reports.Page, error) { return area.Summary(ctx, a.view()) })
 	r.reasonsData = r.readSection(ctx, reports.SectionReasons, r.reasonsNear)
 	r.chartData = r.readSection(ctx, reports.SectionChart, r.chartNear)
 	r.line = design.ReadBy(ctx, r.askedLine, r.readLine)
+	// The answer, its links and what needs attention each ask for the opening, also when only the address
+	// changes. It is put into words once for every report.
+	first := rx.NewMemo(ctx, func(t *rx.Track) *design.Opening { p, ok := r.data.Get(t); return opening(ctx, p, ok) })
 	return h.Fragment(
 		design.Page(ctx, design.PageOpts{
 			Title:    kit.Msg("web.reports.title"),
 			Scope:    r.scope,
 			MoreFn:   r.menu,
 			ViewOnly: func(t *rx.Track) bool { p, ok := r.data.Get(t); return ok && !p.CanEdit },
-			Opening:  func(t *rx.Track) *design.Opening { p, ok := r.data.Get(t); return opening(ctx, p, ok) },
+			Opening:  first.Get,
 			Body: func(ctx context.Context) h.Node {
-				return design.Load(ctx, design.LoadOpts[reports.Page]{Data: r.data, Lines: 10, View: r.body})
+				return design.Load(ctx, design.LoadOpts[reports.Page]{Data: r.data, Lines: bodyLines, View: r.body})
 			},
 		}),
 		r.drawer(ctx),
@@ -232,6 +237,20 @@ func (r *report) chartReady(t *rx.Track) bool {
 	return ok
 }
 
+// bodyLines is how many lines stand in for what is below the answer.
+const bodyLines = 10
+
+// afterAnswer draws the evidence once the browser has shown the answer above it. Until then the lines
+// that stood there while the report loaded stay in place. Another report replaces the one in sight at once.
+func (r *report) afterAnswer(ctx context.Context, draw func(context.Context) h.Node) h.Node {
+	if !r.answered.Peek() {
+		stopgap.AfterFirstPaint(ctx, func() { r.answered.Set(true) })
+	}
+	return h.IfElse(r.answered.Get, draw, func(ctx context.Context) h.Node {
+		return widgets.Skeleton(ctx, widgets.SkeletonOpts{Lines: bodyLines})
+	})
+}
+
 func nearSlot(ready rx.Getter[bool], onNear func(), lines int, draw func(context.Context) h.Node) h.Node {
 	return h.Div(
 		h.OnMount(func(ctx context.Context, el *h.ElRef) {
@@ -270,7 +289,7 @@ func (r *report) menu(t *rx.Track) []widgets.MenuEntry {
 // contents says which parts there are to draw.
 type contents struct{ empty, canEdit, quiet bool }
 
-// body draws the in-sight flow immediately from Summary and defers Reasons and Chart until they
+// body draws the flow from Summary right after the answer, and defers Reasons and Chart until they
 // come near the viewport, keeping every section pinned to the same dataset version.
 func (r *report) body(ctx context.Context, page rx.Getter[reports.Page]) h.Node {
 	return h.Key(func(t *rx.Track) contents {
@@ -297,7 +316,7 @@ func (r *report) body(ctx context.Context, page rx.Getter[reports.Page]) h.Node 
 				})
 			},
 		}
-		return design.Stacked(ctx, parts...)
+		return r.afterAnswer(ctx, func(ctx context.Context) h.Node { return design.Stacked(ctx, parts...) })
 	})
 }
 

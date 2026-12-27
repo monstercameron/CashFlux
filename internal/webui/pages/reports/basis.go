@@ -15,26 +15,30 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/reports"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/stopgap"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
 // basis says how the figures of the page are worked out: from what, without what, against what.
 func basis(ctx context.Context, page rx.Getter[reports.Page], close func()) h.Node {
+	// The drawer opens with the figures at its top. What is further down follows once they are in sight.
+	opened := rx.New(false)
+	stopgap.AfterFirstPaint(ctx, func() { opened.Set(true) })
 	return design.Record(ctx, design.RecordOpts{
 		Answer: func(t *rx.Track) []design.Sentence { return counted(ctx, page(t)) },
 		Sections: []design.Section{
 			{Title: kit.Msg("web.reports.inOut"), Body: func(ctx context.Context) h.Node { return balance(ctx, page) }},
 			{
-				Title: kit.Msg("web.reports.basis.parts"), When: func(t *rx.Track) bool { return dividesKept(ctx, page(t)) },
+				Title: kit.Msg("web.reports.basis.parts"), When: func(t *rx.Track) bool { return opened.Get(t) && dividesKept(ctx, page(t)) },
 				Body: func(ctx context.Context) h.Node { return whereKept(ctx, page) },
 			},
 			{
-				Title: kit.Msg("web.reports.basis.left"), When: func(t *rx.Track) bool { return len(notCounted(ctx, page(t))) > 0 },
+				Title: kit.Msg("web.reports.basis.left"), When: func(t *rx.Track) bool { return opened.Get(t) && len(notCounted(ctx, page(t))) > 0 },
 				Body: func(ctx context.Context) h.Node {
 					return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.reports.basis.left"), Plain: true, Rows: func(t *rx.Track) []design.Row { return notCounted(ctx, page(t)) }})
 				},
 			},
-			{Title: kit.Msg("web.reports.basis.how"), Body: func(ctx context.Context) h.Node {
+			{Title: kit.Msg("web.reports.basis.how"), When: opened.Get, Body: func(ctx context.Context) h.Node {
 				return says(func(t *rx.Track) []design.Sentence { return howCounted(ctx, page(t)) })
 			}},
 		},

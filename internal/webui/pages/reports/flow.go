@@ -5,6 +5,7 @@ package reports
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -46,6 +47,12 @@ type stream struct {
 	title    string
 }
 
+// same reports whether two streams draw the same picture. Only one that is within a line has no from.
+func (s stream) same(other stream) bool {
+	return s.title == other.title && s.through == other.through && (s.from == nil) == (other.from == nil) &&
+		slices.Equal(s.from, other.from) && slices.Equal(s.to, other.to)
+}
+
 // flow is the picture of the page: the money on its way from where it came to where it went.
 // Pressing a category follows the money further, and pressing on leads to the payments.
 func (r *report) flow(ctx context.Context, page rx.Getter[reports.Page]) h.Node {
@@ -65,14 +72,15 @@ func (r *report) flow(ctx context.Context, page rx.Getter[reports.Page]) h.Node 
 		}
 		return opened{id: a.id, detail: detail, err: err}, nil
 	})
-	// The picture stays as it is until what is asked for has come.
-	now := func(t *rx.Track) stream {
+	// The picture stays as it is until what is asked for has come. Each of its lines asks for all ends, so
+	// they are put into words once for all of them.
+	now := rx.NewMemoEqual(ctx, stream.same, func(t *rx.Track) stream {
 		line, _ := into.Get(t)
 		if line.id == "" || line.err != nil || len(line.detail.Parts) == 0 {
 			return everything(ctx, page(t), r.phone(t))
 		}
 		return within(ctx, line.detail)
-	}
+	}).Get
 	inside := func(t *rx.Track) bool { return now(t).from == nil }
 	return h.If(func(t *rx.Track) bool { return page(t).Flow != nil }, func(ctx context.Context) h.Node {
 		return design.Showpiece(ctx, design.ShowpieceOpts{
