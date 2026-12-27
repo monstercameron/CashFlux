@@ -6,10 +6,12 @@ import (
 	"context"
 	"slices"
 
+	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 )
 
@@ -18,6 +20,13 @@ const MemberKey = "member"
 
 // MemberChoice is a member of the household to choose.
 type MemberChoice struct{ ID, Name string }
+
+// inFormWidth keeps a field that stands on a page from taking a whole line of it. In a drawer it fills the line.
+func inFormWidth(field h.Node) h.Node { return h.Div(formWidth.Sheet(), field) }
+
+var formWidth = ds.Lazy{Build: func() css.Sheet {
+	return css.Style(css.Decls("min-width: 0"), css.Media(ds.AtMD, css.Decls("max-inline-size: var(--fw-size-col-form)")))
+}}
 
 // MemberFilter chooses whose records a page shows, everyone's to begin with. It shows nothing
 // until there are two members. The address holds ?member=<id>.
@@ -34,7 +43,7 @@ func MemberFilter(ctx context.Context, rc *router.Context, members rx.Getter[[]M
 	return h.If(several, func(ctx context.Context) h.Node {
 		chosen := rx.New("")
 		rx.WatchSync(ctx, func(t *rx.Track) { chosen.Set(rc.Query(t, MemberKey)) })
-		return kit.Select(ctx, kit.SelectOpts{
+		return inFormWidth(kit.Select(ctx, kit.SelectOpts{
 			Common: kit.Common{ID: "member", AriaLabel: kit.Msg("web.member")}, Value: chosen,
 			OptionsFn: func(t *rx.Track) []kit.Option {
 				options := []kit.Option{{Label: kit.Msg("web.member.everyone")}}
@@ -44,6 +53,6 @@ func MemberFilter(ctx context.Context, rc *router.Context, members rx.Getter[[]M
 				return options
 			},
 			OnChange: func(id string) { setWord(rc, MemberKey, id) },
-		})
+		}))
 	})
 }
