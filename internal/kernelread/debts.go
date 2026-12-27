@@ -247,6 +247,9 @@ func (d *Debts) ComingPlan(account domain.Account) (repay.Terms, payoff.Schedule
 		return d.TermsPlan(account)
 	}
 	stated, _ := d.Stated(account)
+	if booked, err := d.interestBooked(account, first); err != nil || booked {
+		return ofNextPlan(account, stated, first, day, err)
+	}
 	return repay.LaterPlan(account, stated, Includes(account), first, day)
 }
 
@@ -261,7 +264,44 @@ func (d *Debts) ComingSummary(account domain.Account) (repay.Terms, payoff.Summa
 		return d.TermsSummary(account)
 	}
 	stated, _ := d.Stated(account)
+	if booked, err := d.interestBooked(account, first); err != nil || booked {
+		return ofNextSummary(account, stated, first, day, err)
+	}
 	return repay.LaterSummary(account, stated, Includes(account), first, day)
+}
+
+// interestBooked reports whether the interest of a payment that was made before its day is an entry of its
+// own already. What is owed has it then, and the next payment owes no more than its own month.
+func (d *Debts) interestBooked(account domain.Account, due time.Time) (bool, error) {
+	if !account.IsInstallment() {
+		return false, nil
+	}
+	payments, err := d.Payments(account)
+	if err != nil {
+		return false, err
+	}
+	on, err := payments.PaidOn(due)
+	if err != nil || on.IsZero() {
+		return false, err
+	}
+	id := repay.ShareID(repay.InterestPrefix, account.ID, on)
+	return slices.ContainsFunc(d.Rows(account.ID), func(t domain.Transaction) bool { return t.ID == id }), nil
+}
+
+// ofNextPlan are the terms from the payment after first on.
+func ofNextPlan(account domain.Account, stated int64, first time.Time, day int, err error) (repay.Terms, payoff.Schedule, error) {
+	if err != nil {
+		return repay.Terms{}, payoff.Schedule{}, err
+	}
+	return repay.OfPlan(account, stated, Includes(account), bills.NextDue(day, first.AddDate(0, 0, 1)), day)
+}
+
+// ofNextSummary is ofNextPlan without the rows.
+func ofNextSummary(account domain.Account, stated int64, first time.Time, day int, err error) (repay.Terms, payoff.Summary, error) {
+	if err != nil {
+		return repay.Terms{}, payoff.Summary{}, err
+	}
+	return repay.OfSummary(account, stated, Includes(account), bills.NextDue(day, first.AddDate(0, 0, 1)), day)
 }
 
 func (d *Debts) next(account domain.Account) (time.Time, int, error) {

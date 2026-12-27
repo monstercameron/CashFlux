@@ -68,7 +68,16 @@ func (d *Debts) plan(account domain.Account, known bool) (PlannedDebt, error) {
 	debt := PlannedDebt{Account: account, Known: known}
 	if known {
 		var err error
-		if debt.Terms, err = d.Terms(account); err != nil {
+		if debt.Terms, err = d.Terms(account); err == nil && account.DueDayOfMonth > 0 {
+			var booked, done bool
+			if done, err = d.Done(account, debt.Terms.First); err == nil && done {
+				booked, err = d.interestBooked(account, debt.Terms.First)
+			}
+			if err == nil && booked {
+				debt.Terms, err = d.Coming(account)
+			}
+		}
+		if err != nil {
 			return PlannedDebt{}, fmt.Errorf("account %s: %w", account.ID, err)
 		}
 	}
