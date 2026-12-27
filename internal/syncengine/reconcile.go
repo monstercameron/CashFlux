@@ -5,6 +5,7 @@ package syncengine
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 
@@ -336,12 +337,9 @@ func mergeDatasetsWithChanges(localJSON, serverJSON []byte, localPending []store
 		if err := keepAlerts(&mergedDS, localPending, localDS.KV, serverDS.KV); err != nil {
 			return nil, summary, nil, err
 		}
-		if postChanges, pErr := postprocessRecordChanges(prePostprocess, mergedDS); pErr == nil && len(postChanges) > 0 {
-			_ = db.ReplayFrom(postChanges, units)
-		}
-		_, resolvedChanges, cErr := db.ChangesSince(beforeCur)
-		if cErr == nil {
-			resolvedChanges = store.CoalesceChanges(resolvedChanges)
+		resolvedChanges, err := collectResolvedChanges(db, beforeCur, prePostprocess, mergedDS, units)
+		if err != nil {
+			return nil, summary, nil, err
 		}
 		merged, err := store.Export(mergedDS)
 		if err != nil {
@@ -438,6 +436,33 @@ func copyStringMap(in map[string]string) map[string]string {
 	return out
 }
 
+func collectResolvedChanges(
+	db *store.SQLiteStore,
+	beforeCur uint64,
+	prePostprocess, mergedDS store.Dataset,
+	units currency.Units,
+) ([]store.RecordChange, error) {
+	postChanges, err := postprocessRecordChanges(prePostprocess, mergedDS)
+	if err != nil {
+		return nil, fmt.Errorf("syncengine: collect post-merge changes: %w", err)
+	}
+	if len(postChanges) > 0 {
+		if err := db.ReplayFrom(postChanges, units); err != nil {
+			return nil, fmt.Errorf("syncengine: replay post-merge changes: %w", err)
+		}
+	}
+	_, resolvedChanges, err := db.ChangesSince(beforeCur)
+	if errors.Is(err, store.ErrCaptureExpired) {
+		// Never return partial resolved changes; leave nil so a follow-up merge treats the
+		// snapshot as unexplained rather than missing deletions.
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("syncengine: read merged changes: %w", err)
+	}
+	return store.CoalesceChanges(resolvedChanges), nil
+}
+
 func postprocessRecordChanges(before, after store.Dataset) ([]store.RecordChange, error) {
 	var out []store.RecordChange
 	diffMap := func(table string, bm, am map[string]string) error {
@@ -476,10 +501,16 @@ func postprocessRecordChanges(before, after store.Dataset) ([]store.RecordChange
 	if err := diffMap(settingValueTable, before.SettingsKV, after.SettingsKV); err != nil {
 		return nil, err
 	}
-	bSet, errB := json.Marshal(before.Settings)
-	aSet, errA := json.Marshal(after.Settings)
-	if errB == nil && errA == nil && !bytes.Equal(bSet, aSet) {
-		out = append(out, store.RecordChange{Table: "settings", ID: "default", Before: bSet, After: aSet})
+	bSet, err := json.Marshal(before.Settings)
+	if err != nil {
+		return nil, fmt.Errorf("marshal settings before postprocess: %w", err)
+	}
+	aSet, err := json.Marshal(after.Settings)
+	if err != nil {
+		return nil, fmt.Errorf("marshal settings after postprocess: %w", err)
+	}
+	if !bytes.Equal(bSet, aSet) {
+		out = append(out, store.RecordChange{Table: "settings", ID: "app", Before: bSet, After: aSet})
 	}
 	return out, nil
 }
