@@ -184,17 +184,33 @@ func Drawer(ctx context.Context, o DrawerOpts) h.Node {
 	)
 }
 
+// slowDrawerDelay is how long a deferred record drawer stays blank before showing skeleton lines
+// (R7-7-8: "Nothing for 150 ms, then skeletons").
+const slowDrawerDelay = 150 * time.Millisecond
+
+var afterDrawerFirstPaint = stopgap.AfterFirstPaint
+
 func drawerBody(ctx context.Context, o DrawerOpts, rt *Runtime, shown *rx.Signal[string], hold *drawerHold, holder *h.ElRef, narrow rx.Getter[bool]) h.Node {
 	isRecord := deferRecordBody(o.id, shown.Peek())
 	hold.waitHolder.Store(!isRecord)
 	bodyReady := rx.New(!isRecord)
+	slow := rx.New(false)
 	if isRecord {
-		stopgap.AfterFirstPaint(ctx, func() { bodyReady.Set(true) })
+		afterDrawerFirstPaint(ctx, func() { bodyReady.Set(true) })
+		rx.After(ctx, slowDrawerDelay, func() {
+			if !bodyReady.Peek() {
+				slow.Set(true)
+			}
+		})
 	}
-	content := h.If(bodyReady.Get, func(ctx context.Context) h.Node {
+	content := h.IfElse(bodyReady.Get, func(ctx context.Context) h.Node {
 		return h.Key(shown.Get, func(ctx context.Context, key string) h.Node {
 			bodyCtx := context.WithValue(context.WithValue(ctx, drawerHoldKey{}, hold), drawerNarrowKey{}, narrow)
 			return h.Div(startInForm(bodyCtx), o.Body(bodyCtx, key, o.Close))
+		})
+	}, func(ctx context.Context) h.Node {
+		return h.If(slow.Get, func(ctx context.Context) h.Node {
+			return widgets.Skeleton(ctx, widgets.SkeletonOpts{Lines: 6})
 		})
 	})
 	if isRecord {
