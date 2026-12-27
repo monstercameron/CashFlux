@@ -47,7 +47,7 @@ const (
 type asks struct {
 	topic topic
 	// words are the ones that must name a category, a budget, a goal or an account.
-	words []string
+	words    []string
 	days     lookback.Period
 	timed    bool // the question says when
 	price    money.Money

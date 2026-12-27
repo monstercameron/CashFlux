@@ -191,23 +191,23 @@ const (
 
 // Figures behind an answer that no answer above says the same way.
 const (
-	FigureSpent   FactKind = "figure.spent"   // spending on Name, on everything without one
-	FigureIncome  FactKind = "figure.income"  // income
+	FigureSpent     FactKind = "figure.spent"     // spending on Name, on everything without one
+	FigureIncome    FactKind = "figure.income"    // income
 	FigureCash      FactKind = "figure.cash"      // cash and savings
 	FigureOverdrawn FactKind = "figure.overdrawn" // Count overdrawn accounts
 	FigureBills     FactKind = "figure.bills"     // Count bills
-	FigureLate    FactKind = "figure.late"    // Count bills that are late
-	FigureAside   FactKind = "figure.aside"   // what is set aside for goals
-	FigureGoals   FactKind = "figure.goals"   // what goals ask for this month
-	FigurePlanned FactKind = "figure.planned" // what was shared out and still has to be transferred
-	FigureKept    FactKind = "figure.kept"    // what the household wants to have at all times
-	FigureAfter   FactKind = "figure.after"   // what there is to spend after paying Amount
-	FigureWorth   FactKind = "figure.worth"   // net worth
-	FigureDebt    FactKind = "figure.debt"    // total debt owed
-	FigureAccount FactKind = "figure.account" // the balance of the account Name
-	FigureBudget  FactKind = "figure.budget"  // what is left of the budget Name
-	FigureGoal    FactKind = "figure.goal"    // what the goal or the savings budget Name has
-	FigurePayment FactKind = "figure.payment" // the payment to Name on Day
+	FigureLate      FactKind = "figure.late"      // Count bills that are late
+	FigureAside     FactKind = "figure.aside"     // what is set aside for goals
+	FigureGoals     FactKind = "figure.goals"     // what goals ask for this month
+	FigurePlanned   FactKind = "figure.planned"   // what was shared out and still has to be transferred
+	FigureKept      FactKind = "figure.kept"      // what the household wants to have at all times
+	FigureAfter     FactKind = "figure.after"     // what there is to spend after paying Amount
+	FigureWorth     FactKind = "figure.worth"     // net worth
+	FigureDebt      FactKind = "figure.debt"      // total debt owed
+	FigureAccount   FactKind = "figure.account"   // the balance of the account Name
+	FigureBudget    FactKind = "figure.budget"    // what is left of the budget Name
+	FigureGoal      FactKind = "figure.goal"      // what the goal or the savings budget Name has
+	FigurePayment   FactKind = "figure.payment"   // the payment to Name on Day
 	// FigureSubscriptions: what Count subscriptions cost a month.
 	FigureSubscriptions FactKind = "figure.subscriptions"
 )
