@@ -72,20 +72,11 @@ func NameOf(t domain.Transaction) string {
 // Of returns the uses of every file that is used, by the id of the file. A record that names a file twice
 // is one use. Those of a file are in the order of their kinds, then the latest day first, then by name.
 func Of(r kernel.Reader, now time.Time) (map[string][]Use, error) {
-	return collect(r, now, "")
+	return collect(r, now)
 }
 
-// OfFile returns the uses of one file, in the same order as Of.
-func OfFile(r kernel.Reader, now time.Time, fileID string) ([]Use, error) {
-	if fileID == "" {
-		return nil, nil
-	}
-	uses, err := collect(r, now, fileID)
-	return uses[fileID], err
-}
-
-func collect(r kernel.Reader, now time.Time, only string) (map[string][]Use, error) {
-	c := collector{now: now, only: only, uses: map[string][]Use{}}
+func collect(r kernel.Reader, now time.Time) (map[string][]Use, error) {
+	c := collector{now: now, uses: map[string][]Use{}}
 	accountList, err := kernel.List(r, kernel.Accounts)
 	if err != nil {
 		return nil, err
@@ -111,14 +102,13 @@ func collect(r kernel.Reader, now time.Time, only string) (map[string][]Use, err
 
 type collector struct {
 	now         time.Time
-	only        string
 	accountList []domain.Account
 	accounts    map[string]domain.Account
 	uses        map[string][]Use
 }
 
 func (c *collector) add(fileID string, use Use) {
-	if fileID == "" || c.only != "" && fileID != c.only {
+	if fileID == "" {
 		return
 	}
 	same := func(u Use) bool { return u.Kind == use.Kind && u.RecordID == use.RecordID }
@@ -134,9 +124,6 @@ func (c *collector) transactions(r kernel.Reader) error {
 			return nil
 		}
 		for _, attached := range t.Attachments {
-			if c.only != "" && attached.ArtifactID != c.only {
-				continue
-			}
 			account, amount := c.accounts[t.AccountID], t.Amount
 			c.add(attached.ArtifactID, Use{
 				Kind: Transaction, RecordID: t.ID, OwnerID: account.OwnerID, Name: NameOf(t), Account: account.Name,
