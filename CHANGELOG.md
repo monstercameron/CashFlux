@@ -19,6 +19,8 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- A drawer shows itself and its title at once and its contents right after, on every page. A form looks up its hints and a file loads its picture only then, too (`webui/design`).
+- Filing earlier payments in Rules, and opening a file in Artifacts, no longer read every payment again, and Home draws its chart and its tiles one after the other instead of all in one go (`kernel/{rules,artifacts,dashboard}`, `pages/{rules,dashboard}`).
 - Long lists are complete sooner: the rows below the first screenful come three at a time, with a turn of the browser between them instead of a fixed wait for every row (`webui/design`).
 - Financial health, Debt payoff and Allocate keep what they worked out until a record it depends on changes, so trying another amount or order no longer reads every payment again. Debts that can never be paid off are recognised at once instead of after 1,200 months (`kernel/health`, `kernel/debt`, `kernel/allocation`, `payoff`, `healthscore`, `kernelread/fixstep`).
 - To-do looks at the payments behind its suggestions only where the suggestions show, keeps them until the records change, and opening a to-do looks up only what that one refers to. Folding a group no longer builds its rows again (`kernel/tasks`, `pages/todo`).

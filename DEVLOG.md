@@ -1,3 +1,11 @@
+## 2026-12-27 — A drawer answers before it is full
+
+A tap counts until something is drawn, and a drawer drew nothing before all of its contents were there. It opens with its title now and fills right after the first paint. The first field of a form gets the focus as before, because that waits for the contents and not for the drawer.
+
+The review changed three things. Home made a whole stage only to ask whether it runs in a browser, and with an anchor in the address that also scrolled the page. Home had its own copy of how the kernel adds up amounts in several currencies; `kernel.NewSummerIn` takes rates that are read already, so there is one way again. `fileuse.OfFile` had no caller left.
+
+Still slow when Home opens, and not changed here: what can be saved is worked out from all payments a second time (`kernelread/saving`), and so is the search for copies (`kernelread.CopiesFrom`).
+
 ## 2026-12-27 — Proving that the health score adds up
 
 The points shown for each part of the health score always add up to the score. That is not true for any six weights: giving the last points to the largest remainders can fail when a part must not have less than it lost. For our weights Lean checks all 64 combinations of parts, and the tightest one just fits. Whoever changes a weight has to run the proofs. The model leaves out parts that somebody skips; the check of all combinations covers them.
