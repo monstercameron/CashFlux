@@ -1738,8 +1738,9 @@ def replaceShare (k : PartKind) (month : Nat) (updated : BookRow) : List BookRow
   | r :: rest =>
     if isShareRow k month r then updated :: rest else r :: replaceShare k month updated rest
 
-/-- Exact model of `Book.Restate` (`internal/repay/restate.go:72-104`).
-Returns `(changed, newBook)`. -/
+/-- Exact model of `Book.Restate` (`internal/repay/restate.go`). Returns `(changed, newBook)`. An entry
+that comes to nothing stays with an amount of zero, so that it comes back with the rate; only the charge
+of the lender takes its place. -/
 def restateMonth (confirmedMonth : Nat) (k : PartKind) (month : Nat) (b : LoanBook) : Bool × LoanBook :=
   match b.rows.find? (isShareRow k month) with
   | none => (false, b)
@@ -1754,7 +1755,7 @@ def restateMonth (confirmedMonth : Nat) (k : PartKind) (month : Nat) (b : LoanBo
         else
           let without : LoanBook := { b with rows := removeShare k month b.rows }
           let amt := partAmount confirmedMonth k without pay
-          if amt = 0 || bookCharged without month amt then
+          if 0 < amt && bookCharged without month amt then
             (true, without)
           else
             let updated : BookRow := { entry with day := pay.day, stated := -(amt : Int) }
@@ -1895,14 +1896,14 @@ theorem restate_idempotent (confirmedMonth : Nat) (k : PartKind) (month : Nat) (
         · simp only [hpc, ↓reduceIte]
           let without : LoanBook := { b with rows := removeShare k month b.rows }
           let amt := partAmount confirmedMonth k without pay
-          by_cases hdel : (decide (amt = 0) || bookCharged without month amt) = true
+          by_cases hdel : (decide (0 < amt) && bookCharged without month amt) = true
           · rw [ite_eq_left hdel]
             dsimp only
             have hnone : (removeShare k month b.rows).find? (isShareRow k month) = none :=
               find_removeShare_none k month b.rows huniq
             simp [hnone]
-          · have hdelF : (decide (amt = 0) || bookCharged without month amt) = false := by
-              cases h : (decide (amt = 0) || bookCharged without month amt) <;> simp_all
+          · have hdelF : (decide (0 < amt) && bookCharged without month amt) = false := by
+              cases h : (decide (0 < amt) && bookCharged without month amt) <;> simp_all
             rw [ite_eq_right hdel]
             let updated : BookRow := { entry with day := pay.day, stated := -(amt : Int) }
             by_cases hsame : (decide (entry.stated = updated.stated) && decide (entry.day = updated.day)) = true
@@ -2854,7 +2855,7 @@ def restateWrites (confirmedMonth : Nat) (k : PartKind) (month : Nat) (b : LoanB
         else
           let without : LoanBook := { b with rows := removeShare k month b.rows }
           let amt := partAmount confirmedMonth k without pay
-          if amt = 0 || bookCharged without month amt then [.drop k month]
+          if 0 < amt && bookCharged without month amt then [.drop k month]
           else if entry.stated = -(amt : Int) && entry.day = pay.day then []
           else [.put k month { entry with day := pay.day, stated := -(amt : Int) }]
 

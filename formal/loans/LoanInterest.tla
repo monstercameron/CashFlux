@@ -29,7 +29,10 @@
 (* books once for all payments of an imported statement, CheckRecalc       *)
 (* recalculates booked amounts from the earliest affected month forward,   *)
 (* CheckCorrected preserves person-corrected amounts, and CheckRateDay     *)
-(* leaves months before a rate change's first day untouched.               *)
+(* leaves months before a rate change's first day untouched. CheckZero      *)
+(* keeps an entry that comes to nothing, as at a rate of zero: without it  *)
+(* the month would count as one from before interest was booked, and get   *)
+(* nothing back when the rate was a mistake.                               *)
 (***************************************************************************)
 EXTENDS Integers, FiniteSets
 
@@ -37,7 +40,7 @@ CONSTANTS
     New, Saved, Months,
     Opening, Payment, ChargeAmt, CorrectedAmt, Rates, RateDen,
     CheckOthers, CheckLeft, CheckCharge, CheckHad, CheckBatch, CheckRecalc,
-    CheckCorrected, CheckRateDay
+    CheckCorrected, CheckRateDay, CheckZero
 
 Payments == New \cup Saved
 Nowhere == 0
@@ -53,9 +56,10 @@ VARIABLES
     counted,       \* ghost: the payments made since interest is booked
     invented,      \* ghost: interest was booked for a payment from before
     lost,          \* ghost: interest was taken back while a payment needed it
-    pastRewritten  \* ghost: a dated rate change altered a month before its first day
+    pastRewritten, \* ghost: a dated rate change altered a month before its first day
+    forgotten      \* ghost: a change of the rate took away an entry
 
-vars == <<at, booked, bookedAmt, corrected, personAmt, charged, rateOf, counted, invented, lost, pastRewritten>>
+vars == <<at, booked, bookedAmt, corrected, personAmt, charged, rateOf, counted, invented, lost, pastRewritten, forgotten>>
 
 Max(S) == CHOOSE x \in S : \A y \in S : y <= x
 Min(S) == CHOOSE x \in S : \A y \in S : x <= y
@@ -117,10 +121,12 @@ Init ==
     /\ invented = FALSE
     /\ lost = FALSE
     /\ pastRewritten = FALSE
+    /\ forgotten = FALSE
 
+\* A new payment gets no entry while there is no interest at all, as on a loan from the family.
 \* What a month has after p came to it, and after p left it.
 With(p, m, was) ==
-    IF (CheckCorrected /\ corrected[m]) \/ (CheckOthers /\ Others(p, m) # {}) \/ (CheckCharge /\ m \in charged) THEN was ELSE was + 1
+    IF (CheckCorrected /\ corrected[m]) \/ (CheckOthers /\ Others(p, m) # {}) \/ (CheckCharge /\ m \in charged) \/ rateOf[m] = 0 THEN was ELSE was + 1
 Without(p, m, was) ==
     IF (CheckCorrected /\ corrected[m]) \/ (CheckLeft /\ Others(p, m) # {}) THEN was ELSE 0
 
@@ -138,7 +144,7 @@ Pay(p, m) ==
                        THEN Interest(OwedBefore(aNext, charged, bookedAmt, m), Gap(aNext, m), rateOf[m])
                        ELSE @]
     /\ counted' = counted \cup {p}
-    /\ UNCHANGED <<corrected, personAmt, charged, rateOf, invented, lost, pastRewritten>>
+    /\ UNCHANGED <<corrected, personAmt, charged, rateOf, invented, lost, pastRewritten, forgotten>>
 
 Remove(p) ==
     /\ at[p] # Nowhere
@@ -152,7 +158,7 @@ Remove(p) ==
                THEN RecalcFrom(aNext, bNext, charged, rateOf, corrected, bookedAmt, from)
                ELSE [bookedAmt EXCEPT ![from] = IF bNext[from] = 0 THEN 0 ELSE @]
           /\ lost' = (lost \/ (booked[from] > 0 /\ bNext[from] = 0 /\ Others(p, from) # {}))
-    /\ UNCHANGED <<corrected, personAmt, charged, rateOf, counted, invented, pastRewritten>>
+    /\ UNCHANGED <<corrected, personAmt, charged, rateOf, counted, invented, pastRewritten, forgotten>>
 
 Move(p, m) ==
     /\ at[p] \notin {Nowhere, m}
@@ -175,7 +181,7 @@ Move(p, m) ==
           /\ counted' = IF had THEN counted \cup {p} ELSE counted
           /\ invented' = (invented \/ (bNext[m] > booked[m] /\ p \notin counted'))
           /\ lost' = (lost \/ (had /\ bNext[from] = 0 /\ Others(p, from) # {}))
-    /\ UNCHANGED <<corrected, personAmt, charged, rateOf, pastRewritten>>
+    /\ UNCHANGED <<corrected, personAmt, charged, rateOf, pastRewritten, forgotten>>
 
 Charge(m) ==
     /\ m \notin charged
@@ -187,7 +193,7 @@ Charge(m) ==
                IF CheckRecalc
                THEN RecalcFrom(at, bNext, cNext, rateOf, corrected, bookedAmt, m)
                ELSE [bookedAmt EXCEPT ![m] = IF bNext[m] = 0 THEN 0 ELSE @]
-    /\ UNCHANGED <<at, corrected, personAmt, rateOf, counted, invented, lost, pastRewritten>>
+    /\ UNCHANGED <<at, corrected, personAmt, rateOf, counted, invented, lost, pastRewritten, forgotten>>
 
 \* A statement with the payments ps of a month, and with the lender's charge or without.
 Import(ps, m, charge) ==
@@ -199,7 +205,7 @@ Import(ps, m, charge) ==
            was == IF charge /\ CheckCharge /\ ~keep THEN 0 ELSE booked[m]
            aNext == [p \in Payments |-> IF p \in ps THEN m ELSE at[p]]
            bNext == [booked EXCEPT ![m] =
-                       IF keep \/ (CheckOthers /\ had # {}) \/ (CheckCharge /\ m \in there) THEN was ELSE was + new]
+                       IF keep \/ (CheckOthers /\ had # {}) \/ (CheckCharge /\ m \in there) \/ rateOf[m] = 0 THEN was ELSE was + new]
        IN /\ at' = aNext
           /\ charged' = there
           /\ booked' = bNext
@@ -212,7 +218,7 @@ Import(ps, m, charge) ==
                        THEN Interest(OwedBefore(aNext, there, bookedAmt, m), Gap(aNext, m), rateOf[m])
                        ELSE @]
     /\ counted' = counted \cup ps
-    /\ UNCHANGED <<corrected, personAmt, rateOf, invented, lost, pastRewritten>>
+    /\ UNCHANGED <<corrected, personAmt, rateOf, invented, lost, pastRewritten, forgotten>>
 
 \* A person corrects a booked interest entry to the statement amount; later months follow from it.
 Correct(m) ==
@@ -227,7 +233,7 @@ Correct(m) ==
                IF CheckRecalc
                THEN RecalcFrom(at, booked, charged, rateOf, cNext, base, m + 1)
                ELSE base
-    /\ UNCHANGED <<at, booked, charged, rateOf, counted, invented, lost, pastRewritten>>
+    /\ UNCHANGED <<at, booked, charged, rateOf, counted, invented, lost, pastRewritten, forgotten>>
 
 \* A person asks for the app's estimate again on a corrected month.
 UseEstimate(m) ==
@@ -247,7 +253,7 @@ UseEstimate(m) ==
                        IF stays
                        THEN Interest(OwedBefore(at, charged, bookedAmt, m), Gap(at, m), rateOf[m])
                        ELSE 0]
-    /\ UNCHANGED <<at, charged, rateOf, counted, invented, lost, pastRewritten>>
+    /\ UNCHANGED <<at, charged, rateOf, counted, invented, lost, pastRewritten, forgotten>>
 
 \* A person deletes a corrected entry; later months follow and the app may book it again later.
 DeleteCorrected(m) ==
@@ -264,19 +270,24 @@ DeleteCorrected(m) ==
                IF CheckRecalc
                THEN RecalcFrom(at, bNext, charged, rateOf, cNext, base, m + 1)
                ELSE base
-    /\ UNCHANGED <<at, charged, rateOf, counted, invented, lost, pastRewritten>>
+    /\ UNCHANGED <<at, charged, rateOf, counted, invented, lost, pastRewritten, forgotten>>
+
+\* The months that keep their entry when the amounts become amt.
+Kept(amt) == [m \in Months |-> IF CheckZero \/ corrected[m] \/ amt[m] > 0 THEN booked[m] ELSE 0]
 
 \* The old rate was typed wrong: replace the rate everywhere and recalculate un-corrected months.
 FixRate(r) ==
     /\ r \in Rates
     /\ \E m \in Months : rateOf[m] # r
     /\ LET rNext == [m \in Months |-> r]
+           amtNext == IF CheckRecalc
+                      THEN RecalcFrom(at, booked, charged, rNext, corrected, bookedAmt, 1)
+                      ELSE bookedAmt
        IN /\ rateOf' = rNext
-          /\ bookedAmt' =
-               IF CheckRecalc
-               THEN RecalcFrom(at, booked, charged, rNext, corrected, bookedAmt, 1)
-               ELSE bookedAmt
-    /\ UNCHANGED <<at, booked, corrected, personAmt, charged, counted, invented, lost, pastRewritten>>
+          /\ bookedAmt' = amtNext
+          /\ booked' = Kept(amtNext)
+          /\ forgotten' = (forgotten \/ Kept(amtNext) # booked)
+    /\ UNCHANGED <<at, corrected, personAmt, charged, counted, invented, lost, pastRewritten>>
 
 \* The lender changes the rate starting on month from: earlier months stay as they are.
 ChangeRate(r, from) ==
@@ -295,9 +306,11 @@ ChangeRate(r, from) ==
                   ELSE bookedAmt
        IN /\ rateOf' = rNext
           /\ bookedAmt' = amtNext
+          /\ booked' = Kept(amtNext)
+          /\ forgotten' = (forgotten \/ Kept(amtNext) # booked)
           /\ pastRewritten' =
                (pastRewritten \/ (\E m \in Months : m < from /\ booked[m] > 0 /\ amtNext[m] # bookedAmt[m]))
-    /\ UNCHANGED <<at, booked, corrected, personAmt, charged, counted, invented, lost>>
+    /\ UNCHANGED <<at, corrected, personAmt, charged, counted, invented, lost>>
 
 Next ==
     \/ \E ps \in (SUBSET Payments) \ {{}}, m \in Months, charge \in BOOLEAN : Import(ps, m, charge)
@@ -315,5 +328,6 @@ SavedStayAsTheyAre == ~invented
 NothingLost == ~lost
 CorrectedStays == \A m \in Months : (booked[m] > 0 /\ corrected[m]) => bookedAmt[m] = personAmt[m]
 HistoryStays == ~pastRewritten
+RateTakesNothing == ~forgotten
 AmountsMatchBalance == bookedAmt = TrueAmounts(at, booked, charged, rateOf, corrected, personAmt)
 ====

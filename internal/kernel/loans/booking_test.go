@@ -478,7 +478,7 @@ func TestEditingEarlierPaymentRecalculatesLaterMonths(t *testing.T) {
 }
 
 // Changing loan terms via SetTerms with RateWasWrong recalculates un-cleared, un-corrected booked
-// interest, removes it at 0%, and leaves cleared (statement-matched) and person-corrected entries
+// interest, takes it to zero at 0%, and leaves cleared (statement-matched) and person-corrected entries
 // untouched. Leaving RateKind unchosen when interest is booked is refused.
 func TestChangingLoanTermsRecalculatesBookedInterest(t *testing.T) {
 	f := household(t, carLoan())
@@ -507,7 +507,7 @@ func TestChangingLoanTermsRecalculatesBookedInterest(t *testing.T) {
 	}
 	expect(t, f, "at 6.0%", map[string]int64{april: -81_00, may: -78_31})
 
-	// Clear April so statement-matched history stays fixed, then set rate to 0%: April stays, May goes.
+	// Clear April so statement-matched history stays fixed, then set rate to 0%: April stays, May is zero.
 	for _, row := range kerneltest.All(t, f, kernel.Transactions) {
 		if row.ID == april {
 			row.Cleared = true
@@ -527,7 +527,21 @@ func TestChangingLoanTermsRecalculatesBookedInterest(t *testing.T) {
 	if _, err := api.SetTerms(t.Context(), form.Edit); err != nil {
 		t.Fatal(err)
 	}
-	expect(t, f, "at 0% with cleared April", map[string]int64{april: -81_00})
+	expect(t, f, "at 0% with cleared April", map[string]int64{april: -81_00, may: 0})
+
+	// The rate was no mistake after all, so everything is as it was (R7, second check).
+	form, err = api.Form(t.Context(), "car")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !form.HasBookedInterest {
+		t.Fatal("the form does not ask what changed, as if nothing had been booked")
+	}
+	form.Edit.Rate, form.Edit.RateKind = &rate6, loans.RateWasWrong
+	if _, err := api.SetTerms(t.Context(), form.Edit); err != nil {
+		t.Fatal(err)
+	}
+	expect(t, f, "at 6% again", map[string]int64{april: -81_00, may: -78_31})
 }
 
 // A statement-matched (cleared) interest entry stays unchanged when an earlier payment changes.
@@ -565,14 +579,18 @@ func TestBatchImportMortgageMatchesSequential(t *testing.T) {
 	}
 }
 
-// If a backdated payment pays off the loan completely, later booked interest drops to zero and is removed.
-func TestEarlierPayoffRemovesLaterInterest(t *testing.T) {
+// If a backdated payment pays off the loan completely, later booked interest is zero, and it comes
+// back when that payment goes.
+func TestEarlierPayoffLeavesNoLaterInterest(t *testing.T) {
 	f := household(t, carLoan())
 	change(t, f, pays("pJun", "car", on(6, 5), 620_00))
 	expect(t, f, "June alone", map[string]int64{june: -99_90})
 
 	change(t, f, pays("pMay", "car", on(5, 5), 16500_00))
-	expect(t, f, "paid off in May", map[string]int64{may: -99_90})
+	expect(t, f, "paid off in May", map[string]int64{may: -99_90, june: 0})
+
+	change(t, f, nil, "pMay", "pMay-out")
+	expect(t, f, "June alone again", map[string]int64{june: -99_90})
 }
 
 // Every row of the R7-specialist-15-2 report table must keep the person's $98.00 statement

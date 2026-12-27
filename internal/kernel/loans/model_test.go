@@ -166,7 +166,7 @@ func (m *loanModel) check(t *testing.T, step string) {
 func TestLoanInterestFollowsTheSpecification(t *testing.T) {
 	r := rand.New(rand.NewPCG(561, 2026))
 	seen := map[string]int{}
-	rates := []float64{7.4, 6.0, 9.5}
+	rates := []float64{7.4, 6.0, 9.5, 0}
 	payAmounts := []int64{400_00, 620_00, 1200_00}
 
 	for range 160 {
@@ -183,7 +183,7 @@ func TestLoanInterestFollowsTheSpecification(t *testing.T) {
 				amt := payAmounts[r.IntN(len(payAmounts))]
 				m.paidAmt[p] = amt
 				change(t, m.f, pays(p, "car", on(time.Month(month), 5), amt))
-				if !m.booked[month] && !m.others(p, month) && m.charged[month] == 0 {
+				if !m.booked[month] && !m.others(p, month) && m.charged[month] == 0 && m.rateOf[month] > 0 {
 					m.booked[month] = true
 				}
 				m.at[p] = month
@@ -220,7 +220,7 @@ func TestLoanInterestFollowsTheSpecification(t *testing.T) {
 				if _, isCorr := m.corrected[from]; !isCorr && !m.others(p, from) {
 					delete(m.booked, from)
 				}
-				if had && !m.booked[to] && !m.others(p, to) && m.charged[to] == 0 {
+				if had && !m.booked[to] && !m.others(p, to) && m.charged[to] == 0 && m.rateOf[to] > 0 {
 					m.booked[to] = true
 				}
 				if had {
@@ -297,7 +297,7 @@ func TestLoanInterestFollowsTheSpecification(t *testing.T) {
 				n := 1 + r.IntN(len(free))
 				chosen := free[:n]
 				month := m.months[r.IntN(len(m.months))]
-				withCharge := r.IntN(3) == 0 && m.charged[month] == 0
+				withCharge := r.IntN(3) == 0 && m.charged[month] == 0 && m.rateOf[month] > 0
 				hadOthers, _ := m.inMonth(month)
 				var rows []domain.Transaction
 				for _, p := range chosen {
@@ -345,7 +345,7 @@ func TestLoanInterestFollowsTheSpecification(t *testing.T) {
 					if _, isCorr := m.corrected[month]; !isCorr {
 						delete(m.booked, month)
 					}
-				} else if !m.booked[month] && hadOthers == 0 && m.charged[month] == 0 {
+				} else if !m.booked[month] && hadOthers == 0 && m.charged[month] == 0 && m.rateOf[month] > 0 {
 					m.booked[month] = true
 				}
 				seen["import"]++

@@ -69,7 +69,9 @@ func ComparePayments(x, y domain.Transaction) int {
 
 // Restate works out the entry of a part in a month anew, from the payments and the balance as they
 // are in the book now, and changes the book accordingly. It returns the entry before and after, both
-// nil when it stays as it is, and only after nil when nothing is left of it. An entry stays when a
+// nil when it stays as it is, and only after nil when the charge of the lender takes its place. One that
+// comes to nothing, as with a rate of zero, stays with an amount of zero: a month without an entry counts as
+// one from before interest was booked, and would not get it back with the rate. An entry stays when a
 // person corrected it, when it was matched with a statement or turned into a transfer, and when the
 // debt was confirmed after it. Saving a change and previewing one both go by this.
 func (b *Book) Restate(part Part, month string) (before, after *domain.Transaction, err error) {
@@ -91,7 +93,7 @@ func (b *Book) Restate(part Part, month string) (before, after *domain.Transacti
 	if err != nil {
 		return nil, nil, err
 	}
-	if amount <= 0 || without.Charged(payment.Date, -amount) {
+	if amount > 0 && without.Charged(payment.Date, -amount) {
 		b.Rows = without.Rows
 		return &entry, nil, nil
 	}
