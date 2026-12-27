@@ -718,6 +718,9 @@ func testRealServerPoints1And2CombineConflictAndSafetyCopies(t *testing.T, useWi
 	if err := noCopySync.Resolve(ctx, conflict.ID, settings.ResolveCombine); err == nil {
 		t.Fatal("Resolve with Copies == nil succeeded, want error")
 	}
+	// It listens to the server with the storage of device B. Two of them on one device would send the
+	// same waiting changes and open a conflict with themselves.
+	noCopySync.Close()
 
 	// Point 1b: Resolve with real device.Device keeps CopyConflict (local $777) AND CopyServer (server $500).
 	if err := devB.syncer.Resolve(ctx, conflict.ID, settings.ResolveCombine); err != nil {
