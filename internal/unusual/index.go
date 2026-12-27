@@ -70,7 +70,7 @@ func (s seasonMin) hasTwoBefore(y int) bool {
 func rawMerchant(t *domain.Transaction) string {
 	p := t.Payee
 	if p != "" {
-		if p[0] > ' ' && p[len(p)-1] > ' ' {
+		if p[0] > ' ' && p[0] < 0x80 { // a letter: other blanks than a space start with a byte above 0x7f
 			return p
 		}
 		if strings.TrimSpace(p) != "" {

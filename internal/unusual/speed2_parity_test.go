@@ -155,3 +155,12 @@ func BenchmarkRecentJob3000(b *testing.B) {
 		_ = job.Findings()
 	}
 }
+
+func TestAPayeeOfBlanksFallsBackToTheDescription(t *testing.T) {
+	for _, blank := range []string{"", " ", "\t", "\u00a0", "\u2003\u00a0"} {
+		row := domain.Transaction{Payee: blank, Desc: "Corner Shop"}
+		if got := normalizeMerchant(rawMerchant(&row), map[string]normMerchant{}); got.base != payeebase.Key(row) {
+			t.Errorf("payee %q: got %q, want %q", blank, got.base, payeebase.Key(row))
+		}
+	}
+}

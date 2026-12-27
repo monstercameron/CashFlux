@@ -83,6 +83,20 @@ func RecurringIDFromAccount(accountID string) (string, bool) {
 	return strings.CutPrefix(accountID, recurringAccountPrefix)
 }
 
+// obligationKey is what an account bill and a recurring item share when they are the same bill.
+type obligationKey struct {
+	currency string
+	amount   int64
+	year     int
+	month    time.Month
+	day      int
+}
+
+func makeObligationKey(b Bill) obligationKey {
+	y, m, d := b.Named().Date()
+	return obligationKey{currency: b.Amount.Currency, amount: b.Amount.Amount, year: y, month: m, day: d}
+}
+
 // DedupeObligations collapses the DUAL BILL IDENTITY: a liability account's own
 // statement bill and the recurring flow the household created to pay it are the
 // SAME real payment, and listing both double-counts the money owed (a car loan
@@ -101,19 +115,6 @@ func RecurringIDFromAccount(accountID string) (string, bool) {
 // its posting mode, and the schedule that "mark paid" advances — and it records
 // the liability account in AnchorAccountID so the merged row keeps both
 // identities' capabilities. Input order is preserved.
-type obligationKey struct {
-	currency string
-	amount   int64
-	year     int
-	month    time.Month
-	day      int
-}
-
-func makeObligationKey(b Bill) obligationKey {
-	y, m, d := b.Named().Date()
-	return obligationKey{currency: b.Amount.Currency, amount: b.Amount.Amount, year: y, month: m, day: d}
-}
-
 func DedupeObligations(bs []Bill, recurring []domain.Recurring) []Bill {
 	if len(bs) < 2 || len(recurring) == 0 {
 		return slices.Clone(bs)

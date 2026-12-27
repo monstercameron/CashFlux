@@ -1,3 +1,7 @@
+## 2026-12-27 — Exact sums with less work
+
+Monthly growth rates have 100 bits, so every month of a goal went through `big.Int`. They fit into 128 bits, and a rate is applied there without allocating now: about 16 times faster in the benchmark, compared with the old way on 500,000 random cases in all six ways to round. The search for unusual spending wrote a text for every payment to find doubles, and sorted ten years to judge the last weeks. Reviewing it found one difference: a payee of nothing but non-breaking spaces no longer fell back to the description. It does again, with a test.
+
 ## 2026-12-27 — Proving more of the money code found two mistakes
 
 Five new Lean modules. Writing down what a statement period has to be, every day in exactly one period, showed that a card due on the 31st lost the first days of March: the next boundary was counted from 28 February and not from the 31st. And the exact quotient showed that the days cash lasts were cut one too low when the division came out even. The first is only reached through the old state package, the second by formulas in Studio (#921). What is still without a proof is listed by how much a mistake would cost, and code that the new app does not contain is left out.
