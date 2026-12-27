@@ -748,6 +748,9 @@ IncomeIncome
 PoolLeftoverbool
 // Sources are the categories income can come from.
 Sources[]Choice
+// SuggestedPay is the monthly total of active recurring paychecks in the household's base
+// currency, or nil when none are recorded or convertible.
+SuggestedPay*money.Money
 }
 type SavingsAccount struct {
 ID, Name, Typestring

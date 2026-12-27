@@ -179,3 +179,21 @@ func TestFixedMonthlyIncomeInYen(t *testing.T) {
 		t.Errorf("zero yen income: %v", err)
 	}
 }
+
+// Report specialist-8 L-3: active recurring paychecks entered during setup are summed to a monthly
+// SuggestedPay on Rules so Budgets can offer them as a starting income.
+func TestRulesSuggestsMonthlyIncomeFromRecurringPaychecks(t *testing.T) {
+	f, api := small(t)
+	if got := rules(t, api).SuggestedPay; got != nil {
+		t.Fatalf("empty household SuggestedPay = %v, want nil", got)
+	}
+	kerneltest.Seed(t, f, kernel.Recurring,
+		domain.Recurring{ID: "pay", Label: "Paycheck", Amount: usd(120000), Cadence: domain.CadenceBiweekly},
+		domain.Recurring{ID: "paused", Label: "Old job", Amount: usd(50000), Cadence: domain.CadenceMonthly, Paused: true},
+		domain.Recurring{ID: "rent", Label: "Rent", Amount: usd(-90000), Cadence: domain.CadenceMonthly},
+	)
+	got := rules(t, api).SuggestedPay
+	if got == nil || *got != usd(260000) {
+		t.Errorf("SuggestedPay = %v, want $2,600.00 (1200 * 26 / 12)", got)
+	}
+}

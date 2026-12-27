@@ -68,3 +68,19 @@ func TestEmptyPlanDrawerOffersAddBudget(t *testing.T) {
 	inDrawer(s, "Add budget")
 	s.WaitFor("add budget form opened", has(s, "What is it for?"))
 }
+
+// Report specialist-8 L-3: when setup already entered a paycheck, Rules offers it as a starting income.
+func TestRulesOffersPaycheckAsStartingIncome(t *testing.T) {
+	app := webuitest.New(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Recurring,
+		domain.Recurring{ID: "pay", Label: "Paycheck", Amount: usd(240000), Cadence: domain.CadenceMonthly},
+	)
+	api := budgets.New(app.Kernel)
+	s := open(t, app, api, "/budgets?open=rules")
+	s.WaitFor("paycheck offer", has(s, "From your paychecks", "$2,400.00", "Use this amount"))
+	inDrawer(s, "Use this amount")
+	s.WaitFor("fixed income saved", func() bool {
+		r, err := api.Rules(t.Context())
+		return err == nil && r.Income.Kind == budgets.FixedIncome && r.Income.Fixed == usd(240000)
+	})
+}

@@ -10,8 +10,10 @@ import (
 	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 )
@@ -27,6 +29,9 @@ type Rules struct {
 	PoolLeftover bool
 	// Sources are the categories income can come from.
 	Sources []Choice
+	// SuggestedPay is the monthly total of active recurring paychecks in the household's base
+	// currency, or nil when none are recorded or convertible.
+	SuggestedPay *money.Money
 }
 
 // Income says what income a plan counts on. Only what belongs to its Kind is used and saved; the
@@ -81,8 +86,65 @@ func (s service) Rules(ctx context.Context) (Rules, error) {
 			}
 		}
 		slices.SortFunc(out.Sources, byName)
-		return out, nil
+		out.SuggestedPay, err = suggestedPay(r, household.RatesIn(household.BaseCurrency))
+		return out, err
 	})
+}
+
+func suggestedPay(r kernel.Reader, rates currency.Rates) (*money.Money, error) {
+	items, err := kernelread.Recurring(r)
+	if err != nil {
+		return nil, err
+	}
+	total := money.Zero(rates.Base)
+	for _, item := range items {
+		if !item.Active() || !item.Amount.IsPositive() {
+			continue
+		}
+		inBase, err := rates.Convert(item.Amount, rates.Base)
+		if isRateErr(err) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		monthly, err := cadenceMonthly(inBase, item.Cadence)
+		if err != nil {
+			return nil, err
+		}
+		if total, err = total.Add(monthly); err != nil {
+			return nil, err
+		}
+	}
+	if !total.IsPositive() {
+		return nil, nil
+	}
+	return &total, nil
+}
+
+func cadenceMonthly(amount money.Money, cadence domain.RecurringCadence) (money.Money, error) {
+	var num, den int64 = 1, 1
+	switch cadence {
+	case domain.CadenceDaily:
+		num, den = 365, 12
+	case domain.CadenceWeekly:
+		num, den = 52, 12
+	case domain.CadenceBiweekly:
+		num, den = 26, 12
+	case domain.CadenceFourWeeks:
+		num, den = 13, 12
+	case domain.CadenceSemimonthly:
+		num, den = 2, 1
+	case domain.CadenceMonthly:
+		num, den = 1, 1
+	case domain.CadenceQuarterly:
+		num, den = 1, 3
+	case domain.CadenceTwiceAYear:
+		num, den = 1, 6
+	case domain.CadenceYearly:
+		num, den = 1, 12
+	}
+	return amount.MulDiv(num, den, money.RoundHalfAwayFromZero)
 }
 
 func byName(a, b Choice) int { return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID)) }
