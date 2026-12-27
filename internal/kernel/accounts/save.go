@@ -142,11 +142,25 @@ func (e Edit) prepare(r kernel.Reader, prior domain.Account, _ []domain.Transact
 	if err := problems.Err(); err != nil {
 		return domain.Account{}, err
 	}
-	account = accountedit.KeepSign(prior, account)
-	if e.Start != nil {
-		return e.Start.on(account.WithLiabilitySign())
+	if account, err = signAfter(prior, account); err != nil {
+		return domain.Account{}, err
 	}
-	return account, nil
+	return e.Start.on(account)
+}
+
+// signAfter gives an account the sign of its debt after an edit. A debt keeps its own. An account that
+// becomes a debt is a new one, whatever its opening amount was. A debt that becomes something owned
+// starts with what it said before: what was owed is still missing.
+func signAfter(prior, account domain.Account) (domain.Account, error) {
+	switch {
+	case account.IsLiability() && !prior.IsLiability():
+		return newDebt(account)
+	case !account.IsLiability() && prior.IsLiability():
+		account.OpeningBalance.Amount = reconcile.Stated(account.OpeningBalance.Amount, reconcile.ConventionFor(prior))
+		account.LiabilitySign = ""
+		return account, nil
+	}
+	return accountedit.KeepSign(prior, account), nil
 }
 
 // account writes the draft onto base and checks the result.

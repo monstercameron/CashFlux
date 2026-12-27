@@ -15,6 +15,7 @@ A figure that stands on two pages comes from one function. The owner writes it, 
 | The health score and its factors | One score in the app, on Health and Home. Credit has none. The points add up to the score. | Kernel G |
 | What falls due (#581) | One list of dues, without paid, paused and cancelled ones, for Bills, Accounts, Home and Planning. | Kernel B |
 | The cash forecast | From that list plus what is entered for later days (`dues.Book.Forecast` / `ForecastFor`), for Planning and Home alike, with debts' payments and bills without an account. | Kernel B |
+| An account that changes its kind | One that becomes a debt is stored like a new debt: what is owed is negative, whatever its opening amount was. One that is no debt after all starts with what was missing. An account with entries cannot change between the two. | Kernel F |
 | The order of debts, months left and interest | Fix my finances, Allocate and Loans call Debt. | Kernel F |
 | Free to share out, and the month's part of a goal (#570) | Goals gives each goal its part of the month, Allocate the money beyond it. | Kernel E |
 | Goals: standing, pace, reached, percent and missing rates | One definition (`saving.Book.GoalStatuses`, `StandingOf`, `GoalPercent`) for Goals, Home and Notifications alike. An unrated goal is unknown (never reached or on track) and names its missing currencies. | Kernel E |

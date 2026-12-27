@@ -441,3 +441,55 @@ func TestSetInstitutionLinksTheDirectoryOrKeepsTheText(t *testing.T) {
 		t.Errorf("viewer: %v", err)
 	}
 }
+
+// An account that is changed into a debt is stored like a new debt, so that a purchase raises what is owed
+// and money sent to it lowers it, with the two sides of a transfer in opposite directions. One that is no
+// debt after all starts with what was missing.
+func TestAnEditGivesADebtTheSignOfANewOne(t *testing.T) {
+	f, api := household(t)
+	kerneltest.Seed(t, f, kernel.Accounts,
+		domain.Account{ID: "was-cash", Name: "Was cash", OwnerID: "ana", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: usd(300_00)},
+		domain.Account{ID: "old-debt", Name: "Old debt", OwnerID: "ana", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD", OpeningBalance: usd(300_00), LiabilitySign: domain.LiabilityPositiveOwed})
+	turn := func(id string, kind domain.AccountType) domain.Account {
+		t.Helper()
+		before := f.Store.Dump()
+		change := edit(t, api, id)
+		change.Type = kind
+		receipt, err := api.Edit(t.Context(), change)
+		if err != nil {
+			t.Fatal(err)
+		}
+		changed := record(t, f, kernel.Accounts, id)
+		undone, err := f.Kernel.Undo(t.Context(), receipt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(f.Store.Dump(), before) {
+			t.Fatal("undo did not bring the account back")
+		}
+		if _, err := f.Kernel.Undo(t.Context(), undone); err != nil {
+			t.Fatal(err)
+		}
+		return changed
+	}
+	if got := turn("was-cash", domain.TypeLoan); got.LiabilitySign != domain.LiabilityNegativeOwed || got.OpeningBalance != usd(-300_00) {
+		t.Fatalf("a debt with %q and %v", got.LiabilitySign, got.OpeningBalance)
+	}
+	if got := turn("old-debt", domain.TypeChecking); got.LiabilitySign != "" || got.OpeningBalance != usd(-300_00) {
+		t.Fatalf("no debt with %q and %v", got.LiabilitySign, got.OpeningBalance)
+	}
+	receipt, err := api.Transfer(t.Context(), accounts.Transfer{ID: "pay", FromAccountID: "checking", ToAccountID: "was-cash", Amount: usd(50_00), Day: day(4)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sides := make(map[string]money.Money)
+	for _, change := range receipt.Changes {
+		if change.Table == kernel.Transactions.Table() {
+			row := record(t, f, kernel.Transactions, change.ID)
+			sides[row.AccountID] = row.Amount
+		}
+	}
+	if want := map[string]money.Money{"checking": usd(-50_00), "was-cash": usd(50_00)}; !reflect.DeepEqual(sides, want) {
+		t.Fatalf("the sides are %v, want %v", sides, want)
+	}
+}
