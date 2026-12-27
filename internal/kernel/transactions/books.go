@@ -45,6 +45,7 @@ type books struct {
 	counter    counted.Counter
 	hasCounter bool
 	other      map[string]string // see otherSide
+	sides      *transferpair.Sides
 	names      *payeealias.Resolver
 	pairs      *transferpair.Unlinked // see unlinked
 
@@ -66,6 +67,10 @@ type books struct {
 	entries map[string]counted.Entry
 	// stamps keeps prefetched transaction stamps for the current query.
 	stamps map[string]kernel.Stamp
+	// owners caches the resolved owner member-id set per account for forOthers.
+	owners map[string]map[string]bool
+	// icons caches resolved category glyph names per category id for iconOf.
+	icons map[string]string
 }
 
 func readBooks(r kernel.Reader, now time.Time) (*books, error) {
@@ -179,13 +184,30 @@ func (b *books) otherSide(id string) (domain.Transaction, bool) {
 	return b.txnByID(other)
 }
 
+func (b *books) transferSides() (transferpair.Sides, error) {
+	if b.sides != nil {
+		return *b.sides, nil
+	}
+	all, err := b.txns()
+	if err != nil {
+		return transferpair.Sides{}, err
+	}
+	sides := transferpair.NewSides(all, b.rates, b.accounts...)
+	b.sides = &sides
+	return sides, nil
+}
+
 // linkedSides says for each side of a transfer which one is the other.
 func (b *books) linkedSides() (map[string]string, error) {
 	all, err := b.txns()
 	if err != nil {
 		return nil, err
 	}
-	sides, out := transferpair.NewSides(all, b.rates, b.accounts...), map[string]string{}
+	sides, err := b.transferSides()
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
 	for i := range all {
 		if !all[i].IsTransfer() {
 			continue

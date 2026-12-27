@@ -64,37 +64,42 @@ func (b *books) settled(t *domain.Transaction) bool {
 
 // tier says where in the review a transaction stands, or nowhere.
 func (b *books) tier(t domain.Transaction) (TierKind, error) {
+	kind, _, err := b.tierWithSuggestion(t)
+	return kind, err
+}
+
+func (b *books) tierWithSuggestion(t domain.Transaction) (TierKind, *Suggestion, error) {
 	if err := b.readPutOff(); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	waits := kernelread.Waiting{Exists: func(id string) bool { return b.categoryInUse(id) != "" }, Asides: b.asides, Now: b.now}
 	if t.IsTransfer() {
 		waits.Orphans = b.unlinked().Orphans
 		if !waits.Has(t) {
-			return "", nil
+			return "", nil, nil
 		}
-		return TierBroken, nil
+		return TierBroken, nil, nil
 	}
 	if !waits.Has(t) {
-		return "", nil
+		return "", nil, nil
 	}
 	if t.HasSplits() && (!t.SplitsReconcile() || b.lacksCategory(t)) {
-		return TierBroken, nil
+		return TierBroken, nil, nil
 	}
 	if b.unfiled(t) && !t.Reviewed && t.CountsInReports() {
 		if _, ok := b.unlinked().Maybe[t.ID]; ok {
-			return TierTransfer, nil
+			return TierTransfer, nil, nil
 		}
 	}
 	suggested, err := b.suggest(t)
 	switch {
 	case err != nil:
-		return "", err
+		return "", nil, err
 	case suggested == nil:
-		return TierOpen, nil
+		return TierOpen, nil, nil
 	case suggested.Sure:
-		return TierSure, nil
+		return TierSure, suggested, nil
 	default:
-		return TierUnsure, nil
+		return TierUnsure, suggested, nil
 	}
 }

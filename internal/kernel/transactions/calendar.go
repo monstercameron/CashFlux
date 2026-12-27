@@ -9,6 +9,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/counted"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -27,27 +28,19 @@ func (b *books) calendar(view View) (Calendar, error) {
 	if err != nil {
 		return Calendar{}, err
 	}
-	hits, err := f.find(month.has)
-	if err != nil {
-		return Calendar{}, err
-	}
-	prefs, err := kernelread.Preferences(b.r)
-	if err != nil {
-		return Calendar{}, err
-	}
-	starts := prefs.WeekStartWeekday()
-	out := Calendar{Month: month.from, Monday: starts == time.Monday}
-	if out.Days, err = b.daySums(hits, func(t time.Time) time.Time { return t }); err != nil {
-		return Calendar{}, err
-	}
-	if out.Weeks, err = b.daySums(hits, func(t time.Time) time.Time { return dateutil.WeekStart(t, starts) }); err != nil {
-		return Calendar{}, err
-	}
 	chosen := chosenDaySet(view.Days)
-	if len(chosen) == 0 {
-		return out, nil
+	if !f.filtered() && len(chosen) == 0 {
+		key := month.from.Format(time.DateOnly) + "|" + b.today.Format(time.DateOnly)
+		return kernel.Cached(b.r, "transactions.calendar", key, calendarDeps, cloneCalendar, func() (Calendar, error) {
+			return b.calendarMonth(f, month)
+		})
 	}
-	if hits, err = f.find(func(t time.Time) bool { return chosen[dateutil.CalendarDayUTC(t)] }); err != nil {
+	out, err := b.calendarMonth(f, month)
+	if err != nil || len(chosen) == 0 {
+		return out, err
+	}
+	hits, err := f.find(func(t time.Time) bool { return chosen[dateutil.CalendarDayUTC(t)] })
+	if err != nil {
 		return Calendar{}, err
 	}
 	if out.ChosenTotal, err = b.summed(hits); err != nil {
@@ -72,6 +65,24 @@ func (b *books) calendar(view View) (Calendar, error) {
 		out.Chosen = append(out.Chosen, row)
 	}
 	return out, nil
+}
+
+func (b *books) calendarMonth(f *filter, month days) (Calendar, error) {
+	hits, err := f.find(month.has)
+	if err != nil {
+		return Calendar{}, err
+	}
+	prefs, err := kernelread.Preferences(b.r)
+	if err != nil {
+		return Calendar{}, err
+	}
+	starts := prefs.WeekStartWeekday()
+	out := Calendar{Month: month.from, Monday: starts == time.Monday}
+	if out.Days, err = b.daySums(hits, func(t time.Time) time.Time { return t }); err != nil {
+		return Calendar{}, err
+	}
+	out.Weeks, err = b.daySums(hits, func(t time.Time) time.Time { return dateutil.WeekStart(t, starts) })
+	return out, err
 }
 
 // chosenDaySet normalizes requested calendar days, ignoring zero values and duplicates and keeping at most MaxCalendarDays.

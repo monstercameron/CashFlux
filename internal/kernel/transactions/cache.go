@@ -39,6 +39,10 @@ var (
 		kernel.Rules.Table(), kernel.Recurring.Table(), kernel.SettingsTable,
 		kernel.SettingValues.Table(), kernel.Values.Table(),
 	}
+	calendarDeps = []string{
+		kernel.Transactions.Table(), kernel.Accounts.Table(), kernel.TxnLinks.Table(),
+		kernel.SettingsTable, kernel.SettingValues.Table(),
+	}
 )
 
 type twiceCached struct {
@@ -71,5 +75,25 @@ func cloneChoices(in Choices) Choices {
 	in.Sources = slices.Clone(in.Sources)
 	in.Budgets = slices.Clone(in.Budgets)
 	in.Events = slices.Clone(in.Events)
+	return in
+}
+func cloneDaySums(in []DaySum) []DaySum {
+	if len(in) == 0 {
+		return nil
+	}
+	out := slices.Clone(in)
+	for i := range out {
+		out[i].Total.Missing = slices.Clone(out[i].Total.Missing)
+		out[i].Spent.Missing = slices.Clone(out[i].Spent.Missing)
+		out[i].In.Missing = slices.Clone(out[i].In.Missing)
+	}
+	return out
+}
+func cloneCalendar(in Calendar) Calendar {
+	in.Days = cloneDaySums(in.Days)
+	in.Weeks = cloneDaySums(in.Weeks)
+	in.ChosenDays = cloneDaySums(in.ChosenDays)
+	in.ChosenTotal.Missing = slices.Clone(in.ChosenTotal.Missing)
+	in.Chosen = slices.Clone(in.Chosen)
 	return in
 }

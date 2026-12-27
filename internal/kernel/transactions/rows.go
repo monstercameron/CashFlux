@@ -57,7 +57,7 @@ func (b *books) row(h hit, f *filter) (Row, error) {
 	if back, ok := counter.Back(h.ID); ok {
 		out.Back = &back
 	}
-	tier, err := b.tier(h.Transaction)
+	tier, suggested, err := b.tierWithSuggestion(h.Transaction)
 	if err != nil {
 		return Row{}, err
 	}
@@ -68,11 +68,41 @@ func (b *books) row(h hit, f *filter) (Row, error) {
 	out.CanMakeTemplate = out.CanCategorize
 	out.CanAccept = out.ByItself || out.Waiting && (!b.lacksCategory(h.Transaction) || tier == TierTransfer)
 	if out.Waiting {
-		if out.Suggested, err = b.suggest(h.Transaction); err != nil {
+		if tier == TierSure || tier == TierUnsure || tier == TierOpen {
+			out.Suggested = suggested
+		} else if out.Suggested, err = b.suggest(h.Transaction); err != nil {
 			return Row{}, err
 		}
 	}
 	return out, b.mark(&out, h, f)
+}
+
+func (b *books) ownersOf(accountID string) map[string]bool {
+	if b.owners != nil {
+		if owns, ok := b.owners[accountID]; ok {
+			return owns
+		}
+	} else {
+		b.owners = make(map[string]map[string]bool, len(b.accounts))
+	}
+	account := b.account[accountID]
+	owns := make(map[string]bool, len(b.member))
+	for id := range b.member {
+		switch {
+		case len(account.OwnershipShares) > 0:
+			if account.OwnershipShares[id] > 0 {
+				owns[id] = true
+			}
+		case account.IsShared():
+			owns[id] = true
+		default:
+			if id == account.OwnerID {
+				owns[id] = true
+			}
+		}
+	}
+	b.owners[accountID] = owns
+	return owns
 }
 
 // forOthers reports whether a transaction names people who are not simply those its account belongs to.
@@ -80,23 +110,24 @@ func (b *books) forOthers(t domain.Transaction) bool {
 	if t.IsTransfer() {
 		return false
 	}
-	account, named, owns := b.account[t.AccountID], map[string]bool{}, map[string]bool{}
-	for _, id := range t.Owners() {
+	owners := t.Owners()
+	if len(owners) == 0 {
+		return false
+	}
+	owns := b.ownersOf(t.AccountID)
+	if len(owners) == 1 {
+		id := owners[0]
+		if _, ok := b.member[id]; !ok {
+			return false
+		}
+		return len(owns) != 1 || !owns[id]
+	}
+	named := make(map[string]bool, len(owners))
+	for _, id := range owners {
 		if _, ok := b.member[id]; ok {
 			named[id] = true
 		}
 	}
-	for id := range b.member {
-		switch {
-		case len(account.OwnershipShares) > 0:
-			owns[id] = account.OwnershipShares[id] > 0
-		case account.IsShared():
-			owns[id] = true
-		default:
-			owns[id] = id == account.OwnerID
-		}
-	}
-	maps.DeleteFunc(owns, func(_ string, yes bool) bool { return !yes })
 	return len(named) > 0 && !maps.Equal(named, owns)
 }
 
@@ -301,6 +332,13 @@ func (b *books) summed(hits []hit) (kernel.Total, error) {
 
 // iconOf names the glyph of a category: its own, or the one of a category above it.
 func (b *books) iconOf(category domain.Category) string {
+	if b.icons != nil {
+		if icon, ok := b.icons[category.ID]; ok {
+			return icon
+		}
+	} else {
+		b.icons = make(map[string]string, len(b.categories))
+	}
 	var above []domain.Category
 	for at := category; at.ParentID != "" && len(above) < len(b.category); {
 		parent, ok := b.category[at.ParentID]
@@ -309,5 +347,7 @@ func (b *books) iconOf(category domain.Category) string {
 		}
 		above, at = append(above, parent), parent
 	}
-	return caticon.ForChain(category, above)
+	icon := caticon.ForChain(category, above)
+	b.icons[category.ID] = icon
+	return icon
 }

@@ -488,7 +488,7 @@ func (b *books) choices() (Choices, error) {
 func (b *books) choicesUncached() (Choices, error) {
 	var out Choices
 	used, banks, kinds := map[string]bool{}, map[string]bool{}, map[domain.AccountType]bool{}
-	categories, sources := map[string]bool{}, map[domain.TxnSource]bool{}
+	categories, sources, writtenTags := map[string]bool{}, map[domain.TxnSource]bool{}, map[string]string{}
 	if err := b.eachTxn(func(t domain.Transaction) error {
 		used[t.AccountID] = true
 		for _, line := range t.Splits {
@@ -499,6 +499,12 @@ func (b *books) choicesUncached() (Choices, error) {
 		}
 		if t.Source != "" {
 			sources[t.Source] = true
+		}
+		for _, tag := range t.Tags {
+			tag = strings.TrimSpace(tag)
+			if key := strings.ToLower(tag); key != "" && writtenTags[key] == "" {
+				writtenTags[key] = tag
+			}
 		}
 		out.Uneven = out.Uneven || len(t.Splits) > 0 && uneven(t)
 		return nil
@@ -517,9 +523,12 @@ func (b *books) choicesUncached() (Choices, error) {
 		}
 	}
 	out.Categories = slices.DeleteFunc(b.tree(), func(c Choice) bool { return !categories[c.ID] })
-	tags, err := b.tags()
-	if err != nil {
-		return Choices{}, err
+	var tags []string
+	if len(writtenTags) > 0 {
+		tags = make([]string, 0, len(writtenTags))
+		for _, key := range slices.Sorted(maps.Keys(writtenTags)) {
+			tags = append(tags, writtenTags[key])
+		}
 	}
 	out.Members, out.Tags = b.memberChoices(), tags
 	out.Kinds, out.Sources = slices.Sorted(maps.Keys(kinds)), slices.Sorted(maps.Keys(sources))
