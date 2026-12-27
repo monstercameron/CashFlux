@@ -363,3 +363,35 @@ func TestDeclinedCardsOfTwoDevicesAreBothKept(t *testing.T) {
 		}
 	}
 }
+
+func TestRollbackSavedListDeltaHandlesArraysObjectsAndTemplates(t *testing.T) {
+	// Declined card offers & refused matches (JSON string arrays).
+	cardSpec, _ := findSavedListSpec(valueTable, bills.CardDeclinedKey)
+	got, ok := rollbackSavedListDelta(cardSpec, `["bill-a","bill-b"]`, `["bill-b"]`, `["bill-b","bill-a"]`)
+	if !ok || got != `["bill-b"]` {
+		t.Errorf("card declined rollback added: got (%q, %v), want ([\"bill-b\"], true)", got, ok)
+	}
+	got, ok = rollbackSavedListDelta(cardSpec, `[]`, `["bill-a"]`, `[]`)
+	if !ok || got != `["bill-a"]` {
+		t.Errorf("card declined rollback removed: got (%q, %v), want ([\"bill-a\"], true)", got, ok)
+	}
+
+	refusedSpec, _ := findSavedListSpec(valueTable, billmatch.RefusedKey)
+	got, ok = rollbackSavedListDelta(refusedSpec, `["m1","m2"]`, "", `["m1"]`)
+	if !ok || got != `["m2"]` {
+		t.Errorf("refused match rollback added: got (%q, %v), want ([\"m2\"], true)", got, ok)
+	}
+
+	// Templates ({"items":[...]}).
+	tmplSpec, _ := findSavedListSpec(valueTable, txntemplate.Key)
+	t1, _ := txntemplate.Marshal(txntemplate.Store{Items: []domain.TxnTemplate{{ID: "t1", Name: "One"}}})
+	t12, _ := txntemplate.Marshal(txntemplate.Store{Items: []domain.TxnTemplate{{ID: "t1", Name: "One"}, {ID: "t2", Name: "Two"}}})
+	got, ok = rollbackSavedListDelta(tmplSpec, t12, t1, t12)
+	if !ok {
+		t.Fatalf("template rollback failed")
+	}
+	parsed, _ := txntemplate.Unmarshal(got)
+	if len(parsed.Items) != 1 || parsed.Items[0].ID != "t1" {
+		t.Errorf("template rollback = %+v, want only t1", parsed.Items)
+	}
+}

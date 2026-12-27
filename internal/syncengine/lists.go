@@ -4,11 +4,14 @@ package syncengine
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
+	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/billmatch"
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/savedtxnview"
@@ -97,7 +100,9 @@ func allAutoMergeableKeySlice(keys []RecordKey) bool {
 
 // keepLists puts into merged what both devices added to these lists, without what one of them took off.
 // pending are the changes of this device since both had the same; without any, nobody knows what was taken off.
-func keepLists(merged *store.Dataset, pending []store.RecordChange, local, server store.Dataset, prefer MergePreference) error {
+// adjusted marks lists whose inputs were rolled back because a losing command touched them, so they are
+// always rewritten into merged even when the two sides now match or localPending did not touch the list.
+func keepLists(merged *store.Dataset, pending []store.RecordChange, local, server store.Dataset, adjusted map[RecordKey]bool, prefer MergePreference) error {
 	before := listsBefore(pending)
 	hasBefore := len(pending) > 0
 	for _, spec := range savedListSpecs {
@@ -105,19 +110,295 @@ func keepLists(merged *store.Dataset, pending []store.RecordChange, local, serve
 		mine := datasetValue(local, spec.table, spec.key)
 		theirs := datasetValue(server, spec.table, spec.key)
 		was, changed := before[rk]
-		if mine == theirs || hasBefore && !changed {
+		wasAdjusted := adjusted[rk]
+		if !wasAdjusted && (mine == theirs || hasBefore && !changed) {
 			continue
 		}
-		both, _, ok, err := mergeSavedList(spec, was, mine, theirs, hasBefore, prefer)
+		if wasAdjusted && mine == "" && theirs == "" {
+			deleteDatasetValue(merged, spec.table, spec.key)
+			continue
+		}
+		useBefore := hasBefore && changed
+		both, _, ok, err := mergeSavedList(spec, was, mine, theirs, useBefore, prefer)
 		if err != nil {
 			return err
 		}
 		if !ok {
 			continue // one that cannot be read is left as the merge has it
 		}
+		if both == "" {
+			deleteDatasetValue(merged, spec.table, spec.key)
+			continue
+		}
 		setDatasetValue(merged, spec.table, spec.key, both)
 	}
 	return nil
+}
+
+func deleteDatasetValue(ds *store.Dataset, table, key string) {
+	if table == settingValueTable {
+		delete(ds.SettingsKV, key)
+		return
+	}
+	delete(ds.KV, key)
+}
+
+// reconstructSideListTransitions recovers the exact (before, after) raw KV strings for every
+// saved-list change inside a device's audit entries by walking backwards from sideDS's final values.
+func reconstructSideListTransitions(entries []auditlog.Entry, sideDS store.Dataset) map[string]map[RecordKey][2]string {
+	if len(entries) == 0 {
+		return nil
+	}
+	ordered := slices.Clone(entries)
+	slices.SortStableFunc(ordered, func(a, b auditlog.Entry) int {
+		if a.Later(b) {
+			return 1
+		}
+		if b.Later(a) {
+			return -1
+		}
+		return cmp.Compare(a.ID, b.ID)
+	})
+
+	cur := make(map[RecordKey]string, len(savedListSpecs))
+	for _, spec := range savedListSpecs {
+		rk := RecordKey{Table: spec.table, ID: spec.key}
+		cur[rk] = datasetValue(sideDS, spec.table, spec.key)
+	}
+
+	out := make(map[string]map[RecordKey][2]string)
+	for i := len(ordered) - 1; i >= 0; i-- {
+		e := ordered[i]
+		for _, c := range e.Changes {
+			if !isSavedListKey(c.Table, c.ID) {
+				continue
+			}
+			rk := RecordKey{Table: c.Table, ID: c.ID}
+			var beforeVal, afterVal string
+			switch {
+			case len(c.Fields) > 0 && c.Fields[0].Key == "":
+				bStr, okB := rawToString(c.Fields[0].Before)
+				aStr, okA := rawToString(c.Fields[0].After)
+				if !okB || !okA {
+					continue
+				}
+				beforeVal, afterVal = bStr, aStr
+			case c.After == "" && len(c.Record) > 0:
+				bStr, okB := rawToString(c.Record)
+				if !okB {
+					continue
+				}
+				beforeVal, afterVal = bStr, ""
+			case c.Before == "" && c.After != "":
+				beforeVal, afterVal = "", cur[rk]
+			default:
+				continue
+			}
+			if out[e.ID] == nil {
+				out[e.ID] = make(map[RecordKey][2]string)
+			}
+			out[e.ID][rk] = [2]string{beforeVal, afterVal}
+			cur[rk] = beforeVal
+		}
+	}
+	return out
+}
+
+// adjustListsForLosingCommands rolls back saved-list additions, removals, and edits made by losing
+// commands on each side so no list item survives for a dropped record (or stays missing for a kept one).
+func adjustListsForLosingCommands(
+	localDS, serverDS store.Dataset,
+	losingLocal, losingServer []auditlog.Entry,
+	localTrans, serverTrans map[string]map[RecordKey][2]string,
+) (adjLocal, adjServer store.Dataset, adjusted map[RecordKey]bool) {
+	adjLocal, adjServer = localDS, serverDS
+	rollbackSide := func(ds *store.Dataset, losing []auditlog.Entry, trans map[string]map[RecordKey][2]string) {
+		if len(losing) == 0 || len(trans) == 0 {
+			return
+		}
+		ordered := slices.Clone(losing)
+		slices.SortStableFunc(ordered, func(a, b auditlog.Entry) int {
+			if a.Later(b) {
+				return 1
+			}
+			if b.Later(a) {
+				return -1
+			}
+			return cmp.Compare(a.ID, b.ID)
+		})
+		clonedKV, clonedSettings := false, false
+		for i := len(ordered) - 1; i >= 0; i-- {
+			e := ordered[i]
+			byKey := trans[e.ID]
+			if len(byKey) == 0 {
+				continue
+			}
+			for _, spec := range savedListSpecs {
+				rk := RecordKey{Table: spec.table, ID: spec.key}
+				delta, ok := byKey[rk]
+				if !ok {
+					continue
+				}
+				cur := datasetValue(*ds, spec.table, spec.key)
+				next, ok := rollbackSavedListDelta(spec, cur, delta[0], delta[1])
+				if !ok || next == cur {
+					continue
+				}
+				if spec.table == settingValueTable && !clonedSettings {
+					ds.SettingsKV = maps.Clone(ds.SettingsKV)
+					clonedSettings = true
+				}
+				if spec.table == valueTable && !clonedKV {
+					ds.KV = maps.Clone(ds.KV)
+					clonedKV = true
+				}
+				if next == "" {
+					deleteDatasetValue(ds, spec.table, spec.key)
+				} else {
+					setDatasetValue(ds, spec.table, spec.key, next)
+				}
+				if adjusted == nil {
+					adjusted = make(map[RecordKey]bool)
+				}
+				adjusted[rk] = true
+			}
+		}
+	}
+	rollbackSide(&adjLocal, losingLocal, localTrans)
+	rollbackSide(&adjServer, losingServer, serverTrans)
+	return adjLocal, adjServer, adjusted
+}
+
+func rollbackSavedListDelta(spec savedListSpec, current, before, after string) (string, bool) {
+	switch spec.kind {
+	case listKindFlat:
+		return rollbackFlatListDelta(current, before, after)
+	case listKindMapItems, listKindTimestamps:
+		return rollbackObjectListDelta(current, before, after)
+	case listKindTemplates:
+		return rollbackTemplateListDelta(current, before, after)
+	default:
+		return current, false
+	}
+}
+
+func rollbackFlatListDelta(current, before, after string) (string, bool) {
+	var curE, bE, aE entries
+	if !curE.read(current) || !bE.read(before) || !aE.read(after) {
+		return current, false
+	}
+	isObj := curE.object || bE.object || aE.object
+	if isObj {
+		return rollbackObjectListDelta(current, before, after)
+	}
+	added := make(map[string]bool)
+	for _, k := range aE.keys {
+		if _, had := bE.values[k]; !had {
+			added[k] = true
+		}
+	}
+	var out []string
+	seen := make(map[string]bool)
+	for _, k := range curE.keys {
+		if added[k] || seen[k] {
+			continue
+		}
+		seen[k] = true
+		out = append(out, k)
+	}
+	for _, k := range bE.keys {
+		if _, stayed := aE.values[k]; !stayed && !seen[k] {
+			seen[k] = true
+			out = append(out, k)
+		}
+	}
+	if len(out) == 0 && strings.TrimSpace(before) == "" {
+		return "", true
+	}
+	raw, err := json.Marshal(slices.Concat([]string{}, out))
+	return string(raw), err == nil
+}
+
+func rollbackObjectListDelta(current, before, after string) (string, bool) {
+	curM, okC := parseJSONObject(current)
+	bM, okB := parseJSONObject(before)
+	aM, okA := parseJSONObject(after)
+	if !okC || !okB || !okA {
+		return current, false
+	}
+	out := maps.Clone(curM)
+	for k := range aM {
+		if _, had := bM[k]; !had {
+			delete(out, k)
+		}
+	}
+	for k, bv := range bM {
+		av, stayed := aM[k]
+		if !stayed {
+			out[k] = bv
+			continue
+		}
+		if !sameJSONRaw(bv, av) {
+			if cv, exists := out[k]; exists && sameJSONRaw(cv, av) {
+				out[k] = bv
+			}
+		}
+	}
+	if len(out) == 0 && strings.TrimSpace(before) == "" {
+		return "", true
+	}
+	raw, err := json.Marshal(out)
+	return string(raw), err == nil
+}
+
+func rollbackTemplateListDelta(current, before, after string) (string, bool) {
+	curOrder, curM, okC := parseTemplateItems(current)
+	bOrder, bM, okB := parseTemplateItems(before)
+	_, aM, okA := parseTemplateItems(after)
+	if !okC || !okB || !okA {
+		return current, false
+	}
+	added := make(map[string]bool)
+	for id := range aM {
+		if _, had := bM[id]; !had {
+			added[id] = true
+		}
+	}
+	outMap := make(map[string]json.RawMessage, len(curM)+len(bM))
+	var order []string
+	seen := make(map[string]bool)
+	for _, id := range curOrder {
+		if added[id] {
+			continue
+		}
+		val := curM[id]
+		if bv, hadB := bM[id]; hadB {
+			if av, hadA := aM[id]; hadA && !sameJSONRaw(bv, av) && sameJSONRaw(val, av) {
+				val = bv
+			}
+		}
+		outMap[id] = val
+		seen[id] = true
+		order = append(order, id)
+	}
+	for _, id := range bOrder {
+		if _, stayed := aM[id]; !stayed && !seen[id] {
+			outMap[id] = bM[id]
+			seen[id] = true
+			order = append(order, id)
+		}
+	}
+	if len(order) == 0 && strings.TrimSpace(before) == "" {
+		return "", true
+	}
+	items := make([]json.RawMessage, 0, len(order))
+	for _, id := range order {
+		items = append(items, outMap[id])
+	}
+	raw, err := json.Marshal(struct {
+		Items []json.RawMessage `json:"items"`
+	}{Items: items})
+	return string(raw), err == nil
 }
 
 func datasetValue(ds store.Dataset, table, key string) string {

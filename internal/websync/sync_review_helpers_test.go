@@ -16,14 +16,17 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/auditlog"
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
+	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/store"
+	"github.com/monstercameron/CashFlux/internal/transfer"
 )
 
 // Forward the optional snapshot/copy interfaces so review tests exercise the same
@@ -528,6 +531,115 @@ func TestIdenticalAutomaticCommandsDoNotTieUnrelatedWork(t *testing.T) {
 				}
 			}
 			b.assertHistoryMatchesRecords(ctx, a, b)
+		})
+	})
+}
+
+// Finding 1: a paid mark (or any saved-list item) added or removed by a losing command must go or
+// come back with that command, while unrelated list items still merge.
+func TestLosingBillPaymentRemovesItsPaidMark(t *testing.T) {
+	assertPaidMatchesPayment := func(t *testing.T, d *reviewDevice, billID string, due time.Time, wantPaid bool) {
+		t.Helper()
+		ds := d.data()
+		isPaidFn, err := bills.IsPaid(ds.KV[bills.PaidKey])
+		if err != nil {
+			t.Fatalf("%s decode paid marks: %v", d.devID, err)
+		}
+		isMarked := isPaidFn(bills.RecurringBill(billID), due)
+		bookedTxnID := transfer.RowID(bills.BookingID(billID, due), "transaction")
+		hasPayment := false
+		for _, tx := range ds.Transactions {
+			if tx.ID == bookedTxnID {
+				hasPayment = true
+				break
+			}
+		}
+		if isMarked != hasPayment {
+			t.Errorf("%s: invariant broken for %s@%s: markedPaid=%v but hasPayment=%v (paidKV=%q)",
+				d.devID, billID, due.Format("2006-01-02"), isMarked, hasPayment, ds.KV[bills.PaidKey])
+		}
+		if isMarked != wantPaid {
+			t.Errorf("%s: %s@%s markedPaid=%v (hasPayment=%v), want %v",
+				d.devID, billID, due.Format("2006-01-02"), isMarked, hasPayment, wantPaid)
+		}
+	}
+
+	t.Run("losing-pay-drops-mark-while-unrelated-mark-survives", func(t *testing.T) {
+		r2WithTimeout(t, 60*time.Second, func(ctx context.Context) {
+			devs := reviewCluster(t, ctx, "paid1", seedReviewHousehold(t, 50, 0))
+			a, b := devs[0], devs[1]
+			due0, due1 := reviewDay(-1), reviewDay(-2)
+
+			// A pays r0 (will collide with B's rename of r0) AND marks r1 paid independently.
+			_, err := a.host.Recurring.Pay(ctx, recurring.Payment{ID: "r0", Due: due0})
+			a.must("pay r0", err)
+			_, err = a.host.Recurring.MarkPaid(ctx, "r1", due1)
+			a.must("mark r1", err)
+
+			// B renames r0.
+			f, err := b.host.Recurring.Form(ctx, "r0")
+			b.must("form", err)
+			f.Name = "Rent (renamed)"
+			_, err = b.host.Recurring.Edit(ctx, f)
+			b.must("edit r0", err)
+
+			a.sync(ctx)
+			b.sync(ctx)
+			if err := b.combine(ctx); err != nil {
+				t.Fatal(err)
+			}
+			for range 2 {
+				b.sync(ctx)
+				a.sync(ctx)
+			}
+
+			for _, d := range devs {
+				assertPaidMatchesPayment(t, d, "r0", due0, false)
+				isPaidFn, err := bills.IsPaid(d.data().KV[bills.PaidKey])
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !isPaidFn("r1", due1) {
+					t.Errorf("%s: unrelated paid mark for r1 was dropped: %q", d.devID, d.data().KV[bills.PaidKey])
+				}
+			}
+		})
+	})
+
+	t.Run("losing-undo-of-pay-restores-paid-mark", func(t *testing.T) {
+		r2WithTimeout(t, 60*time.Second, func(ctx context.Context) {
+			devs := reviewCluster(t, ctx, "paid2", seedReviewHousehold(t, 50, 0))
+			a, b := devs[0], devs[1]
+			due0 := reviewDay(-1)
+
+			// Seed: A pays r0 and syncs to both devices.
+			payRec, err := a.host.Recurring.Pay(ctx, recurring.Payment{ID: "r0", Due: due0})
+			a.must("pay r0", err)
+			a.sync(ctx)
+			b.sync(ctx)
+
+			// Offline: A undoes the payment (removes payment + removes paid mark); B renames r0.
+			_, err = a.host.Kernel.Undo(ctx, payRec.Receipt)
+			a.must("undo pay", err)
+			f, err := b.host.Recurring.Form(ctx, "r0")
+			b.must("form", err)
+			f.Name = "Rent kept"
+			_, err = b.host.Recurring.Edit(ctx, f)
+			b.must("edit r0", err)
+
+			a.sync(ctx)
+			b.sync(ctx)
+			if err := b.combine(ctx); err != nil {
+				t.Fatal(err)
+			}
+			for range 2 {
+				b.sync(ctx)
+				a.sync(ctx)
+			}
+
+			for _, d := range devs {
+				assertPaidMatchesPayment(t, d, "r0", due0, true)
+			}
 		})
 	})
 }

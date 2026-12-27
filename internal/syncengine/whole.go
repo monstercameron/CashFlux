@@ -279,9 +279,12 @@ func isDescriptiveBudgetEntry(e auditlog.Entry) bool {
 
 // wholePlan holds the whole-unit decisions computed from both datasets and diverged commands.
 type wholePlan struct {
-	choice      map[RecordKey]MergePreference
-	budgetPatch map[string]map[string]bool // budget ID -> descriptive fields to copy from the other side
-	patchSource map[string]MergePreference // which side provides budgetPatch[id]
+	choice        map[RecordKey]MergePreference
+	budgetPatch   map[string]map[string]bool // budget ID -> descriptive fields to copy from the other side
+	patchSource   map[string]MergePreference // which side provides budgetPatch[id]
+	adjLocal      store.Dataset              // localDS with losing commands' saved-list changes rolled back
+	adjServer     store.Dataset              // serverDS with losing commands' saved-list changes rolled back
+	adjustedLists map[RecordKey]bool         // saved lists touched by at least one losing command
 }
 
 // pendingAuditPartition narrows local and server audit histories when localPending is known:
@@ -331,7 +334,7 @@ func isTimestampSavedList(table, id string) bool {
 // sameCommandChanges reports whether two diverged audit entries represent the exact same command
 // making the exact same changes (ignoring audit entry IDs, timestamps, and timestamp-valued list
 // entries).
-func sameCommandChanges(a, b auditlog.Entry) bool {
+func sameCommandChanges(a, b auditlog.Entry, aTrans, bTrans map[RecordKey][2]string) bool {
 	if a.Command != b.Command || a.Action != b.Action || a.Whole != b.Whole ||
 		!slices.Equal(a.Undoes, b.Undoes) || len(a.Changes) != len(b.Changes) {
 		return false
@@ -350,6 +353,15 @@ func sameCommandChanges(a, b auditlog.Entry) bool {
 			return false
 		}
 		if isTimestampSavedList(xa.Table, xa.ID) {
+			rk := RecordKey{Table: xa.Table, ID: xa.ID}
+			da, okA := aTrans[rk]
+			db, okB := bTrans[rk]
+			if okA && okB {
+				if !sameListKeyDelta(da[0], da[1], db[0], db[1]) {
+					return false
+				}
+				continue
+			}
 			if !sameListKeyDelta(xa.Before, xa.After, xb.Before, xb.After) {
 				return false
 			}
@@ -399,7 +411,7 @@ func sameListKeyDelta(aBefore, aAfter, bBefore, bAfter string) bool {
 
 // filterIdenticalCommands removes pairs of diverged commands that both devices executed identically
 // so they do not act as collisions or hub nodes tying unrelated follow-up edits together.
-func filterIdenticalCommands(localInfo, serverInfo *divergedInfo) (pairs [][2]auditlog.Entry, localOnlyKeys, serverOnlyKeys map[RecordKey]bool) {
+func filterIdenticalCommands(localInfo, serverInfo *divergedInfo, localTrans, serverTrans map[string]map[RecordKey][2]string) (pairs [][2]auditlog.Entry, localOnlyKeys, serverOnlyKeys map[RecordKey]bool) {
 	if len(localInfo.coupled) == 0 || len(serverInfo.coupled) == 0 {
 		return nil, nil, nil
 	}
@@ -410,7 +422,7 @@ func filterIdenticalCommands(localInfo, serverInfo *divergedInfo) (pairs [][2]au
 			if matchedServer[j] {
 				continue
 			}
-			if sameCommandChanges(le, se) {
+			if sameCommandChanges(le, se, localTrans[le.ID], serverTrans[se.ID]) {
 				matchedLocal[i] = true
 				matchedServer[j] = true
 				pairs = append(pairs, [2]auditlog.Entry{le, se})
@@ -462,7 +474,9 @@ func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.Record
 	localEntries, serverEntries := pendingAuditPartition(localDS.AuditEntries, serverDS.AuditEntries, localPending)
 	localInfo := analyzeDiverged(localEntries, serverDS.AuditEntries)
 	serverInfo := analyzeDiverged(serverEntries, localDS.AuditEntries)
-	identicalPairs, localIdenticalOnlyKeys, serverIdenticalOnlyKeys := filterIdenticalCommands(&localInfo, &serverInfo)
+	localTrans := reconstructSideListTransitions(localInfo.coupled, localDS)
+	serverTrans := reconstructSideListTransitions(serverInfo.coupled, serverDS)
+	identicalPairs, localIdenticalOnlyKeys, serverIdenticalOnlyKeys := filterIdenticalCommands(&localInfo, &serverInfo, localTrans, serverTrans)
 	forced := forcedAccountAndTransfers(localSide, serverSide, localPending, localIdenticalOnlyKeys, prefer)
 
 	uf := newDisjointSet()
@@ -581,10 +595,26 @@ func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.Record
 		}
 	}
 
+	var losingLocal, losingServer []auditlog.Entry
+	for _, e := range localInfo.coupled {
+		if choice[RecordKey{Table: auditLogTable, ID: e.ID}] == PreferServer {
+			losingLocal = append(losingLocal, e)
+		}
+	}
+	for _, e := range serverInfo.coupled {
+		if choice[RecordKey{Table: auditLogTable, ID: e.ID}] == PreferLocal {
+			losingServer = append(losingServer, e)
+		}
+	}
+	adjLocal, adjServer, adjustedLists := adjustListsForLosingCommands(localDS, serverDS, losingLocal, losingServer, localTrans, serverTrans)
+
 	plan := wholePlan{
-		choice:      choice,
-		budgetPatch: map[string]map[string]bool{},
-		patchSource: map[string]MergePreference{},
+		choice:        choice,
+		budgetPatch:   map[string]map[string]bool{},
+		patchSource:   map[string]MergePreference{},
+		adjLocal:      adjLocal,
+		adjServer:     adjServer,
+		adjustedLists: adjustedLists,
 	}
 	applyDescriptivePlan(&plan, localSide, serverSide, localInfo, serverInfo, prefer)
 	return plan
@@ -736,8 +766,9 @@ func forcedAccountAndTransfers(local, server side, pending []store.RecordChange,
 }
 
 // keepWhole returns the changes to replay on the server's records so that transfers, accounts, and
-// multi-record commands stay whole. pending are the local changes the merge would replay.
-func keepWhole(localDS, serverDS store.Dataset, localPending, toReplay []store.RecordChange, colliding []RecordKey, prefer MergePreference) ([]store.RecordChange, error) {
+// multi-record commands stay whole, along with the wholePlan (including list adjustments for losing
+// commands). pending are the local changes the merge would replay.
+func keepWhole(localDS, serverDS store.Dataset, localPending, toReplay []store.RecordChange, colliding []RecordKey, prefer MergePreference) ([]store.RecordChange, wholePlan, error) {
 	plan := buildWholePlan(localDS, serverDS, localPending, colliding, prefer)
 	localReader := &recordReader{ds: localDS}
 	defer localReader.close()
@@ -764,26 +795,26 @@ func keepWhole(localDS, serverDS store.Dataset, localPending, toReplay []store.R
 		}
 		raw, err := src.get(k)
 		if err != nil {
-			return nil, err
+			return nil, plan, err
 		}
 		if len(patch) > 0 && raw != nil {
 			raw, err = patchBudgetJSON(raw, localDS, serverDS, k.ID, plan.patchSource[k.ID], patch)
 			if err != nil {
-				return nil, err
+				return nil, plan, err
 			}
 		}
 		out = append(out, store.RecordChange{Table: k.Table, ID: k.ID, After: raw})
 	}
-	return out, nil
+	return out, plan, nil
 }
 
 // keepWholeSnapshot returns the exact record overrides to apply onto a snapshot-vs-snapshot merged
 // SQLiteStore so that coupled diverged commands and descriptive budget edits follow the same rules as
 // incremental conflict merges.
-func keepWholeSnapshot(localDS, serverDS store.Dataset, prefer MergePreference) ([]store.RecordChange, error) {
+func keepWholeSnapshot(localDS, serverDS store.Dataset, prefer MergePreference) ([]store.RecordChange, wholePlan, error) {
 	plan := buildWholePlan(localDS, serverDS, nil, nil, prefer)
 	if len(plan.choice) == 0 {
-		return nil, nil
+		return nil, plan, nil
 	}
 	localReader := &recordReader{ds: localDS}
 	defer localReader.close()
@@ -799,17 +830,17 @@ func keepWholeSnapshot(localDS, serverDS store.Dataset, prefer MergePreference) 
 		}
 		raw, err := src.get(k)
 		if err != nil {
-			return nil, err
+			return nil, plan, err
 		}
 		if k.Table == budgetTable && len(plan.budgetPatch[k.ID]) > 0 && raw != nil {
 			raw, err = patchBudgetJSON(raw, localDS, serverDS, k.ID, plan.patchSource[k.ID], plan.budgetPatch[k.ID])
 			if err != nil {
-				return nil, err
+				return nil, plan, err
 			}
 		}
 		out = append(out, store.RecordChange{Table: k.Table, ID: k.ID, After: raw})
 	}
-	return out, nil
+	return out, plan, nil
 }
 
 func patchBudgetJSON(targetRaw json.RawMessage, localDS, serverDS store.Dataset, id string, from MergePreference, fields map[string]bool) (json.RawMessage, error) {

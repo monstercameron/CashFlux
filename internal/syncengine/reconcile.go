@@ -302,7 +302,8 @@ func MergeDatasets(localJSON, serverJSON []byte, localPending []store.RecordChan
 		if err != nil {
 			return nil, summary, fmt.Errorf("syncengine: merge the copies: %w", err)
 		}
-		toReplay, err = keepWhole(localDS, serverDS, localPending, toReplay, colliding, prefer)
+		var plan wholePlan
+		toReplay, plan, err = keepWhole(localDS, serverDS, localPending, toReplay, colliding, prefer)
 		if err != nil {
 			return nil, summary, err
 		}
@@ -316,7 +317,7 @@ func MergeDatasets(localJSON, serverJSON []byte, localPending []store.RecordChan
 		mergedDS.Settings.TwoDecimals = units
 		addRates(&mergedDS.Settings, serverDS.Settings)
 		addRates(&mergedDS.Settings, localDS.Settings)
-		if err := keepLists(&mergedDS, localPending, localDS, serverDS, prefer); err != nil {
+		if err := keepLists(&mergedDS, localPending, plan.adjLocal, plan.adjServer, plan.adjustedLists, prefer); err != nil {
 			return nil, summary, err
 		}
 		if err := keepAlerts(&mergedDS, localPending, localDS.KV, serverDS.KV); err != nil {
@@ -351,7 +352,7 @@ func MergeDatasets(localJSON, serverJSON []byte, localPending []store.RecordChan
 	mergedDS := mergeTypedDatasetsFull(base, overlay)
 	mergedDS.Settings.TwoDecimals = units
 	addRates(&mergedDS.Settings, base.Settings)
-	if err := keepLists(&mergedDS, nil, localDS, serverDS, prefer); err != nil {
+	if err := keepLists(&mergedDS, nil, localDS, serverDS, nil, prefer); err != nil {
 		return nil, summary, err
 	}
 	if err := keepAlerts(&mergedDS, nil, localDS.KV, serverDS.KV); err != nil {
@@ -371,13 +372,15 @@ func MergeDatasets(localJSON, serverJSON []byte, localPending []store.RecordChan
 	if err := loadJSONIntoStore(db, raw); err != nil {
 		return nil, summary, fmt.Errorf("syncengine: validate merged snapshot: %w", err)
 	}
-	overrides, err := keepWholeSnapshot(localDS, serverDS, prefer)
+	overrides, snapPlan, err := keepWholeSnapshot(localDS, serverDS, prefer)
 	if err != nil {
 		return nil, summary, err
 	}
-	if len(overrides) > 0 {
-		if err := db.ReplayFrom(overrides, units); err != nil {
-			return nil, summary, fmt.Errorf("syncengine: keep whole snapshot records: %w", err)
+	if len(overrides) > 0 || len(snapPlan.adjustedLists) > 0 {
+		if len(overrides) > 0 {
+			if err := db.ReplayFrom(overrides, units); err != nil {
+				return nil, summary, fmt.Errorf("syncengine: keep whole snapshot records: %w", err)
+			}
 		}
 		mergedDS, err = db.Snapshot()
 		if err != nil {
@@ -385,7 +388,7 @@ func MergeDatasets(localJSON, serverJSON []byte, localPending []store.RecordChan
 		}
 		mergedDS.Settings.TwoDecimals = units
 		addRates(&mergedDS.Settings, base.Settings)
-		if err := keepLists(&mergedDS, nil, localDS, serverDS, prefer); err != nil {
+		if err := keepLists(&mergedDS, nil, snapPlan.adjLocal, snapPlan.adjServer, snapPlan.adjustedLists, prefer); err != nil {
 			return nil, summary, err
 		}
 		if err := keepAlerts(&mergedDS, nil, localDS.KV, serverDS.KV); err != nil {
