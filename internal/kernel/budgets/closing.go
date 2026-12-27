@@ -96,7 +96,10 @@ func (s service) Closing(ctx context.Context, day time.Time, memberID string) (C
 }
 
 // closeBudget evaluates every period of v.Budget that ends within [month, next)
-// and splits what each period truly left into overages and leftovers.
+// and splits what each period truly left into overages and leftovers. For a
+// budget that carries over (rollover or envelope), each period's limit already
+// includes the prior period's ending balance, so only the last period ending in
+// the month counts instead of summing cumulative balances multiple times.
 func (p picture) closeBudget(v budgeting.ViewBudget, month, next time.Time) (budgetOver money.Money, over, left []money.Money, unknown []string, err error) {
 	cur := v
 	if cur.Start.After(month) {
@@ -106,25 +109,44 @@ func (p picture) closeBudget(v budgeting.ViewBudget, month, next time.Time) (bud
 			cur = budgeting.EvaluateViewBudget(v.Budget, in)
 		}
 	}
-	for ; !cur.End.After(next); cur = p.after(cur) {
-		if !cur.Valid {
-			unknown = append(unknown, p.unratedIn(cur)...)
-			break
-		}
-		rem, remErr := budgeting.StatusLeft(cur.Status)
+	carries := p.figures.Carries(v.Budget)
+	var last budgeting.ViewBudget
+	hasLast := false
+	addPeriod := func(pv budgeting.ViewBudget) error {
+		rem, remErr := budgeting.StatusLeft(pv.Status)
 		if remErr != nil {
-			return money.Money{}, nil, nil, nil, remErr
+			return remErr
 		}
 		if rem.IsNegative() {
 			amount := rem.Abs()
 			if budgetOver.Currency == "" {
 				budgetOver = amount
-			} else if budgetOver, err = budgetOver.Add(amount); err != nil {
-				return money.Money{}, nil, nil, nil, err
+			} else if budgetOver, remErr = budgetOver.Add(amount); remErr != nil {
+				return remErr
 			}
 			over = append(over, amount)
 		} else {
 			left = append(left, rem)
+		}
+		return nil
+	}
+	for ; !cur.End.After(next); cur = p.after(cur) {
+		if !cur.Valid {
+			unknown = append(unknown, p.unratedIn(cur)...)
+			hasLast = false
+			break
+		}
+		if carries {
+			last, hasLast = cur, true
+			continue
+		}
+		if err = addPeriod(cur); err != nil {
+			return money.Money{}, nil, nil, nil, err
+		}
+	}
+	if carries && hasLast {
+		if err = addPeriod(last); err != nil {
+			return money.Money{}, nil, nil, nil, err
 		}
 	}
 	return budgetOver, over, left, unknown, nil

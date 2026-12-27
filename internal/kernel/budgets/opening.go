@@ -205,12 +205,27 @@ func (p picture) openPast(r kernel.Reader, page *Page, unknown []string) error {
 		if v.Budget.IsSaving() || v.Budget.TrackingOnly || !v.Valid {
 			continue
 		}
+		carries := p.figures.Carries(v.Budget)
+		var last budgeting.ViewBudget
+		hasLast := false
 		for ; !v.End.After(p.to); v = p.after(v) {
 			if !v.Valid {
 				unknown = append(unknown, p.unratedIn(v)...)
+				hasLast = false
 				break
 			}
+			if carries {
+				last, hasLast = v, true
+				continue
+			}
 			rem, err := budgeting.StatusLeft(v.Status)
+			if err != nil {
+				return err
+			}
+			left = append(left, rem)
+		}
+		if carries && hasLast {
+			rem, err := budgeting.StatusLeft(last.Status)
 			if err != nil {
 				return err
 			}
