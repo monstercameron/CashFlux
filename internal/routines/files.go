@@ -31,6 +31,21 @@ func (r *Routines) tendFiles(ctx context.Context) {
 	}
 }
 
+// sealOlder stores one file of an early version anew. When there are more, the next one follows after a
+// pause, in which everything else goes on. Nobody's right is needed, because the household stays as it is.
+func (r *Routines) sealOlder(ctx context.Context) {
+	if r.o.SealOlder == nil {
+		return
+	}
+	more, err := r.o.SealOlder(ctx)
+	if err != nil {
+		r.o.Log.WarnContext(ctx, "a file of an early version stays as it is", "err", err)
+	}
+	if more {
+		r.want(wanted{older: true})
+	}
+}
+
 // tidyFiles deletes stored file contents that this version kept and that no record, no undo and
 // nothing else on the device names any more (#601). Contents from earlier versions stay until a
 // person deletes them from Files.

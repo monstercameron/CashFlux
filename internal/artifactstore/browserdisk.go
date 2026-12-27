@@ -21,7 +21,7 @@ const (
 	gateLock = "cashflux:files:gate"
 )
 
-// BrowserDisk is the Disk of the browser: the IndexedDB of earlier versions, with two more fields in
+// BrowserDisk is the Disk of the browser: the IndexedDB of earlier versions, with more fields in
 // each object that they do not look at. Its methods wait for the browser, so they must not be called
 // from an event callback.
 type BrowserDisk struct {
@@ -146,6 +146,18 @@ func (d *BrowserDisk) transaction(mode string, work func(store js.Value)) (err e
 	return <-ch
 }
 
+func bytesOf(array js.Value) []byte {
+	out := make([]byte, array.Get("byteLength").Int())
+	js.CopyBytesToGo(out, array)
+	return out
+}
+
+func arrayOf(data []byte) js.Value {
+	out := js.Global().Get("Uint8Array").New(len(data))
+	js.CopyBytesToJS(out, data)
+	return out
+}
+
 // toObject reads a stored value. Data is only copied when it is asked for.
 func toObject(value js.Value, withData bool) (Object, error) {
 	if value.Type() != js.TypeObject {
@@ -160,8 +172,10 @@ func toObject(value js.Value, withData bool) (Object, error) {
 		out.Written, out.Size = int64(written.Float()), int64(size.Float())
 	}
 	if withData {
-		out.Data = make([]byte, data.Get("byteLength").Int())
-		js.CopyBytesToGo(out.Data, data)
+		out.Data = bytesOf(data)
+		if beside := value.Get("sealed"); beside.InstanceOf(js.Global().Get("Uint8Array")) {
+			out.Sealed = bytesOf(beside)
+		}
 	}
 	return out, nil
 }
@@ -201,10 +215,12 @@ func (d *BrowserDisk) Swap(id string, old, next *Object) (bool, error) {
 			store.Call("delete", id)
 			return nil
 		}
-		value, data := js.Global().Get("Object").New(), js.Global().Get("Uint8Array").New(len(next.Data))
-		js.CopyBytesToJS(data, next.Data)
+		value := js.Global().Get("Object").New()
 		value.Set("mime", next.MIME)
-		value.Set("data", data)
+		value.Set("data", arrayOf(next.Data))
+		if next.Sealed != nil {
+			value.Set("sealed", arrayOf(next.Sealed))
+		}
 		value.Set("size", float64(next.Size))
 		value.Set("written", float64(next.Written))
 		store.Call("put", value, id)

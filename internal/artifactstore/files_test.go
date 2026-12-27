@@ -22,6 +22,7 @@ type memoryDisk struct {
 	lasting       bool
 	asked         int
 	before        func() // runs once before the next Swap
+	spoils        bool   // what Swap puts beside a file cannot be read back
 }
 
 func (d *memoryDisk) Read(id string) (*Object, error) {
@@ -51,7 +52,11 @@ func (d *memoryDisk) Swap(id string, old, next *Object) (bool, error) {
 		delete(d.objects, id)
 		return true, nil
 	}
-	d.objects[id] = *next
+	kept := *next
+	if d.spoils && kept.Sealed != nil {
+		kept.Sealed = append([]byte("x"), kept.Sealed...)
+	}
+	d.objects[id] = kept
 	return true, nil
 }
 
@@ -66,6 +71,13 @@ func (d *memoryDisk) Alone(work func() error) error { return work() }
 type lockable struct {
 	testArtifactCipher
 	locked bool
+}
+
+func (c *lockable) SealArtifact(id string, plaintext []byte) ([]byte, error) {
+	if c.locked {
+		return nil, atrest.ErrLocked
+	}
+	return c.testArtifactCipher.SealArtifact(id, plaintext)
 }
 
 func (c *lockable) OpenArtifact(id string, sealed []byte) ([]byte, error) {

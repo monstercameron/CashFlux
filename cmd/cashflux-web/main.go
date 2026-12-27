@@ -93,6 +93,7 @@ func run() error {
 	var own *routines.Routines
 	var errands func(context.Context) error
 	var files kernel.Files = artifactstore.NewMemoryFiles(state.ClockNow)
+	var sealOlder func(context.Context) (bool, error)
 	var save func(context.Context) error
 	var signIn connection.Tab = connection.NewTab(connection.Ports{})
 	var syncer *websync.Sync
@@ -107,7 +108,7 @@ func run() error {
 			state.Log().Warn("file storage is unavailable; files cannot be kept on this device", "err", err)
 		} else {
 			kept.Ready = start.Ready
-			files = kept
+			files, sealOlder = kept, kept.SealOlder
 		}
 		offer, switched := rx.New(false), rx.New(false)
 		var switchedChecked atomic.Bool
@@ -227,6 +228,7 @@ func run() error {
 			Unsynced:  func() (bool, time.Duration) { return syncer.Unsynced() },
 			Raised:    notifyOutside(&here, &passcode, web.Translate),
 			TendFiles: func(ctx context.Context) (bool, error) { return here.TendFiles(ctx) },
+			SealOlder: sealOlder,
 		})
 		// The page asks about old debts with the same knowledge that the routines correct them with.
 		web.Unsynced = func() bool { waits, _ := syncer.Unsynced(); return waits }

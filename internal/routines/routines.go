@@ -60,6 +60,9 @@ type Options struct {
 	// notes which files are on this device. It says whether the household has to be saved. Nil means that
 	// neither is done.
 	TendFiles func(ctx context.Context) (bool, error)
+	// SealOlder stores one file of an early version anew, and says whether there are more. It changes
+	// nothing in the household, so nothing has to be saved. Nil means that there are none.
+	SealOlder func(ctx context.Context) (more bool, err error)
 	// Unsynced says whether other devices can have sent something that is not here yet, and how long to wait
 	// for it. Whoever sets it calls Look when everything has come in, also when that changed nothing. Nil means
 	// that there is no sync.
@@ -99,6 +102,7 @@ type Routines struct {
 type wanted struct {
 	alerts bool
 	files  bool // where the contents of files are
+	older  bool // whether there are more files of an early version
 	all    bool // everything else as well
 }
 
@@ -204,7 +208,8 @@ func (r *Routines) Committed(_ context.Context, receipt kernel.Receipt) {
 func (r *Routines) want(w wanted) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.wanted.alerts, r.wanted.files, r.wanted.all = r.wanted.alerts || w.alerts, r.wanted.files || w.files, r.wanted.all || w.all
+	r.wanted.alerts, r.wanted.files = r.wanted.alerts || w.alerts, r.wanted.files || w.files
+	r.wanted.older, r.wanted.all = r.wanted.older || w.older, r.wanted.all || w.all
 	if r.host == nil || r.planned {
 		return
 	}
@@ -302,6 +307,9 @@ func (r *Routines) work(ctx context.Context) {
 	if saved && tidyFiles && may && r.free() {
 		r.tidyFiles(ctx, today)
 	}
+	if saved && (now.all || now.older) && r.free() {
+		r.sealOlder(ctx)
+	}
 }
 
 // take returns what is wanted and whether the history and unused stored files are to be cleared up.
@@ -314,7 +322,7 @@ func (r *Routines) take() (now wanted, tidy, tidyFiles bool, today string) {
 	hasFiles := r.host != nil && r.host.Kernel.Files() != nil
 	if now.all {
 		r.day = today
-	} else if r.day == today {
+	} else if r.day == today && now != (wanted{older: true}) {
 		if r.cleared != today {
 			r.cleared, tidy = today, true
 		}

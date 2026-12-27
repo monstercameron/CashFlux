@@ -19,6 +19,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/artifacts"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 )
 
 // sharedFiles wraps kerneltest.Files with device-backed NamedElsewhere (via artifactstore.NamedIn),
@@ -538,6 +539,41 @@ func TestAnAddedFileIsNoted(t *testing.T) {
 	ok(t, err)
 	if got.State != artifacts.Missing {
 		t.Errorf("the file is %s", got.State)
+	}
+}
+
+// Files of an early version are stored anew after the household is open and what is due is done and saved,
+// one at a time with a pause. While the app is locked this waits, and one that fails does not end it.
+func TestOlderFilesFollowTheOpening(t *testing.T) {
+	c := newComputer()
+	left, last, w := 3, time.Time{}, (*window)(nil)
+	c.older = func() (bool, error) {
+		if w == nil || w.locked || w.keeper.Status().State != settings.SavingQuiet {
+			t.Errorf("it begins at %s, while something else is under way", c.now)
+		}
+		if c.now.Sub(last) < time.Second {
+			t.Errorf("there is no pause before %s", c.now)
+		}
+		last = c.now
+		left--
+		if left == 1 {
+			return true, errors.New("no room")
+		}
+		return left > 0, nil
+	}
+	w = c.window(t)
+	if left != 3 {
+		t.Error("the opening waits for it")
+	}
+	w.locked = true
+	c.pass(time.Minute)
+	if left != 3 {
+		t.Error("it goes on while the app is locked")
+	}
+	w.locked = false
+	c.pass(2 * time.Minute)
+	if left != 0 {
+		t.Errorf("%d files are left", left)
 	}
 }
 

@@ -78,7 +78,8 @@ type computer struct {
 	timers  []*timer
 	taken   map[string]bool // what a window is at work on
 	service *service
-	files   kernel.Files // optional file store shared across windows
+	files   kernel.Files                  // optional file store shared across windows
+	older   func() (more bool, err error) // stores a file of an early version anew
 }
 
 // service is the AI service that the windows can reach.
@@ -199,7 +200,13 @@ func (c *computer) closed(t *testing.T) *window {
 	w.keeper = keep.New(place, keep.Options{After: c.after, Now: now, Again: func(context.Context) { w.own.Look() }})
 	w.own = routines.New(routines.Options{
 		TendFiles: func(ctx context.Context) (bool, error) { return w.home.TendFiles(ctx) },
-		Saving:    w.keeper, Locked: func() bool { return w.locked },
+		SealOlder: func(context.Context) (bool, error) {
+			if c.older == nil {
+				return false, nil
+			}
+			return c.older()
+		},
+		Saving: w.keeper, Locked: func() bool { return w.locked },
 		Translate: func(key string, args ...any) string { return words.T(i18n.English, key, args...) },
 		Errands: func(ctx context.Context) error {
 			if errand := w.errand; errand != nil {
