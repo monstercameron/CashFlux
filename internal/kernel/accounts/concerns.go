@@ -167,6 +167,10 @@ func (b *books) ahead(account domain.Account, days int) (dues.Forecast, bool, er
 
 // runsShort says when an account is expected to go below zero for the first time.
 func (b *books) runsShort(account domain.Account) (Concern, bool, error) {
+	if b.cachedShort != nil {
+		c, ok := b.cachedShort[account.ID]
+		return c, ok, nil
+	}
 	short, ok, err := b.dues.RunsShort(account.ID, b.today.AddDate(0, 0, warnDays))
 	if errors.Is(err, money.ErrOverflow) {
 		return Concern{}, false, nil

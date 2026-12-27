@@ -34,54 +34,13 @@ type books struct {
 	members     []domain.Member
 	windows     freshness.Windows
 	// dues is everything that is to come.
-	dues   dues.Book
-	sweeps Sweeps
+	dues        dues.Book
+	sweeps      Sweeps
+	cachedPasts map[string][]DayBalance
+	cachedShort map[string]Concern
 }
 
-// readCheckBooks loads only what Checks needs (no dues, no sweep suggestions, no sparklines).
-func readCheckBooks(r kernel.Reader, now, today time.Time) (*books, error) {
-	b := &books{r: r, now: now, today: today}
-	settings, err := kernel.Settings(r)
-	if err != nil {
-		return nil, err
-	}
-	b.windows = kernelread.FreshnessWindows(settings)
-	b.rates = kernelread.Rates(settings)
-	var accountsList []domain.Account
-	if err := load(r, kernel.Accounts, &accountsList); err != nil {
-		return nil, err
-	}
-	b.accounts = make(map[string]domain.Account, len(accountsList))
-	for _, a := range accountsList {
-		b.accounts[a.ID] = a
-	}
-	if err := load(r, kernel.Transactions, &b.transactions); err != nil {
-		return nil, err
-	}
-	slices.SortFunc(accountsList, func(x, y domain.Account) int {
-		return cmp.Or(cmp.Compare(strings.ToLower(x.Name), strings.ToLower(y.Name)), cmp.Compare(x.ID, y.ID))
-	})
-	b.stored, _ = ledger.BalancesThrough(accountsList, b.transactions, b.today)
-	for _, account := range accountsList {
-		if account.Archived {
-			b.away = append(b.away, account)
-		} else {
-			b.inUse = append(b.inUse, account)
-		}
-	}
-	var banks []domain.Institution
-	for _, read := range []func() error{
-		func() error { return load(r, kernel.Institutions, &banks) },
-		func() error { return load(r, kernel.Members, &b.members) },
-	} {
-		if err := read(); err != nil {
-			return nil, err
-		}
-	}
-	b.banks = domain.InstitutionByID(banks)
-	return b, nil
-}
-
+// readBooks loads every record needed by queries that inspect live transactions or dues directly.
 func readBooks(r kernel.Reader, now, today time.Time) (*books, error) {
 	b := &books{r: r, now: now, today: today}
 	settings, err := kernel.Settings(r)
@@ -139,6 +98,11 @@ func readDues(r kernel.Reader, now time.Time, transactions []domain.Transaction)
 	if err != nil {
 		return dues.Book{}, err
 	}
+	return readDuesWithAccounts(r, now, accounts, transactions)
+}
+
+// readDuesWithAccounts is dues.Read for somebody who has accounts and transactions already.
+func readDuesWithAccounts(r kernel.Reader, now time.Time, accounts []domain.Account, transactions []domain.Transaction) (dues.Book, error) {
 	items, err := kernelread.Recurring(r)
 	if err != nil {
 		return dues.Book{}, err

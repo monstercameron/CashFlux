@@ -250,39 +250,49 @@ type holdings struct {
 	through      time.Time
 	// stored are the balances through that day as they are booked, of the accounts for which they were
 	// worked out. One whose balance cannot be worked out is missing.
-	stored map[string]money.Money
-	known  map[string]holding
+	stored    map[string]money.Money
+	known     map[string]holding
+	knownOnly bool
 }
 
 type holding struct{ balance, reserved int64 }
 
 func readHoldings(r kernel.Reader, today time.Time) (holdings, error) {
-	h := holdings{accounts: map[string]domain.Account{}, known: map[string]holding{}, through: dateutil.CalendarDayUTC(today)}
+	var h holdings
+	_, err := loadHoldings(r, today, &h)
+	return h, err
+}
+
+func loadHoldings(r kernel.Reader, today time.Time, h *holdings) ([]domain.Account, error) {
+	*h = holdings{accounts: map[string]domain.Account{}, known: map[string]holding{}, through: dateutil.CalendarDayUTC(today)}
 	settings, err := kernel.Settings(r)
 	if err != nil {
-		return h, err
+		return nil, err
 	}
 	h.rates = settings.RatesIn(settings.BaseCurrency)
 	list, err := kernel.List(r, kernel.Accounts)
 	if err != nil {
-		return h, err
+		return nil, err
 	}
 	for _, account := range list {
 		h.accounts[account.ID] = account
 	}
 	if h.transactions, err = kernel.List(r, kernel.Transactions); err != nil {
-		return h, err
+		return nil, err
 	}
 	if h.goals, err = kernel.List(r, kernel.Goals); err != nil {
-		return h, err
+		return nil, err
 	}
 	h.earmarks, err = kernel.List(r, kernel.Earmarks)
-	return h, err
+	return list, err
 }
 
 func (h holdings) of(account domain.Account) (holding, *kernel.Problem) {
 	if held, ok := h.known[account.ID]; ok {
 		return held, nil
+	}
+	if h.knownOnly {
+		return holding{}, &kernel.Problem{Field: "from", Code: ProblemReservedUnknown, Args: []any{account.Name}}
 	}
 	balance, ok := h.stored[account.ID]
 	var err error

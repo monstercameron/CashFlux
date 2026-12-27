@@ -53,7 +53,7 @@ type Check struct {
 
 func (s service) Checks(ctx context.Context) (Checks, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Checks, error) {
-		b, err := readCheckBooks(r, s.k.Now(), s.k.Today())
+		b, err := readPageBooks(r, s.k.Now(), s.k.Today())
 		if err != nil {
 			return Checks{}, err
 		}

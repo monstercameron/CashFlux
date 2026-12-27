@@ -95,6 +95,9 @@ func portion(side []Share) error {
 // pasts returns how the balances of accounts moved, as a person reads them. The transactions are
 // put in order once, not for each day.
 func (b *books) pasts(list []domain.Account) map[string][]DayBalance {
+	if b.cachedPasts != nil {
+		return b.cachedPasts
+	}
 	out := make(map[string][]DayBalance, len(list))
 	for i, history := range accountview.PrepareHistories(list, b.transactions) {
 		out[list[i].ID] = b.past(list[i], history)

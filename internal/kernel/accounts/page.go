@@ -181,7 +181,7 @@ type Row struct {
 
 func (s service) Page(ctx context.Context, view View) (Page, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Page, error) {
-		b, err := readBooks(r, s.k.Now(), s.k.Today())
+		b, err := readPageBooks(r, s.k.Now(), s.k.Today())
 		if err != nil {
 			return Page{}, err
 		}
