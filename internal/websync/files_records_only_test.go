@@ -104,16 +104,21 @@ func TestOnlyTheRecordsOfFilesTravel(t *testing.T) {
 	}
 	check("after they came")
 
-	for id := range want {
-		file, _ := b.fileOf(ctx, id)
-		_, err := b.host.Artifacts.Rename(ctx, id, "New "+id, file.Stamp)
-		b.must("renames "+id, err)
-	}
-	both()
-	check("after the other device renamed them")
-	for id := range want {
-		if file, _ := a.fileOf(ctx, id); file.Name != "New "+id {
-			t.Errorf("the new name of %s has not come: %q", id, file.Name)
+	// The change of a record that carries its contents has them in it, before and after, on the device.
+	for _, d := range []*reviewDevice{b, a} {
+		for id := range want {
+			file, _ := d.fileOf(ctx, id)
+			_, err := d.host.Artifacts.Rename(ctx, id, id+" by "+d.devID, file.Stamp)
+			d.must("renames "+id, err)
+		}
+		both()
+		check("after " + d.devID + " renamed them")
+		for _, other := range devices {
+			for id := range want {
+				if file, _ := other.fileOf(ctx, id); file.Name != id+" by "+d.devID {
+					t.Errorf("on %s %s is still %q", other.devID, id, file.Name)
+				}
+			}
 		}
 	}
 }
