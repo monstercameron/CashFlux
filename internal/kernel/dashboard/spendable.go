@@ -6,6 +6,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/accountkind"
+	"github.com/monstercameron/CashFlux/internal/balancesheet"
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -169,14 +171,23 @@ func (f *facts) cardsOwed() (kernel.Total, error) {
 	}
 	var owed []money.Money
 	for _, a := range f.accounts {
-		if a.Archived || a.ExcludeFromNetWorth || a.Type != domain.TypeCreditCard {
+		if !accountkind.Counts(a) || accountkind.Of(a, f.today) != accountkind.Cards {
 			continue
 		}
-		if bal, ok := bals[a.ID]; ok {
-			amt := bal.Amount * -a.InflowSign()
-			if amt > 0 {
-				owed = append(owed, money.New(amt, bal.Currency))
+		bal, ok := bals[a.ID]
+		if !ok {
+			continue
+		}
+		stated, err := money.Mul(bal.Amount, a.InflowSign())
+		if err != nil {
+			return kernel.Total{}, err
+		}
+		if mine, _ := balancesheet.SideOf(a, stated); !mine {
+			debt, err := money.New(stated, bal.Currency).NegChecked()
+			if err != nil {
+				return kernel.Total{}, err
 			}
+			owed = append(owed, debt)
 		}
 	}
 	return f.sum(owed)

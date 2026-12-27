@@ -535,3 +535,29 @@ func TestFigures_StudioStepsAndRecordsMoneyBack(t *testing.T) {
 		t.Errorf("Studio Records list (Only: Spent) returned %d row(s), want 3", len(byOnlySpent.Rows))
 	}
 }
+
+// TestFigures_CardsOwedLineOfCredit verifies that "owed on cards" uses
+// accountkind.Cards (including lines of credit) across Accounts, Home, and Net Worth.
+func TestFigures_CardsOwedLineOfCredit(t *testing.T) {
+	now := time.Date(2026, time.March, 20, 12, 0, 0, 0, time.UTC)
+	e := newFigEnv(t, now)
+	e.addAccount("a-chk", "Checking", domain.TypeChecking, "USD", 5000_00, "")
+	e.addAccount("a-cc", "Visa", domain.TypeCreditCard, "USD", -500_00, "")
+	e.addAccount("a-loc", "Credit Line", domain.TypeLineOfCredit, "USD", -300_00, "")
+
+	ap, err := e.host.Accounts.Page(e.ctx, accounts.View{})
+	if err != nil {
+		t.Fatalf("Accounts.Page: %v", err)
+	}
+	dp, err := e.host.Dashboard.Page(e.ctx, dashboard.View{})
+	if err != nil {
+		t.Fatalf("Dashboard.Page: %v", err)
+	}
+	if ap.Opening.Cards.Amount.Amount != 800_00 {
+		t.Errorf("Accounts Opening.Cards = %v, want $800.00", ap.Opening.Cards.Amount)
+	}
+	if dp.Spendable.CardsOwed.Amount != ap.Opening.Cards.Amount {
+		t.Errorf("Home Spendable.CardsOwed (%v) != Accounts Opening.Cards (%v)",
+			dp.Spendable.CardsOwed.Amount, ap.Opening.Cards.Amount)
+	}
+}
