@@ -64,15 +64,14 @@ func Verify(claim Claim, txns []Txn, opts Options) Verification {
 		}
 	}
 
-	ev, ok := buildEvidence(matched, now, opts)
+	found, ok := analyze(matched, opts)
 	if !ok {
 		return Verification{
 			Reason: "the matching transactions have no coherent rhythm or amount locally",
 		}
 	}
-	rh := detectRhythm(datesOf(matched))
-	cost := analyzeCost(amountsOf(matched), datesOf(matched))
-	conf, _ := scoreConfidence(rh, cost, len(matched), floor, ev.LastSeen, now)
+	ev, rh := found.evidence, found.rhythm
+	conf, _ := scoreConfidence(rh, found.cost, len(matched), floor, ev.LastSeen, now)
 
 	cadenceOK := rh.cadence == claim.Cadence
 	amountOK := withinBand(ev.Amount.Typical, claim.AmountMinor, claim.BandMinor)

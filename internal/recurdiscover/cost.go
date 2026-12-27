@@ -3,7 +3,7 @@
 package recurdiscover
 
 import (
-	"sort"
+	"slices"
 	"time"
 )
 
@@ -164,8 +164,8 @@ func splitAmounts(txns []Txn, floor int) [][]int {
 	for i, t := range txns {
 		amounts[i] = t.AmountMinor
 	}
-	uniq := append([]int64(nil), amounts...)
-	sort.Slice(uniq, func(i, j int) bool { return uniq[i] < uniq[j] })
+	uniq := slices.Clone(amounts)
+	slices.Sort(uniq)
 
 	// Find the widest relative gap between consecutive distinct amounts.
 	bestGap := 0.0

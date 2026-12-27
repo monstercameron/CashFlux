@@ -3,6 +3,7 @@
 package recurdiscover
 
 import (
+	"slices"
 	"sort"
 	"time"
 )
@@ -24,8 +25,8 @@ func medianInt(xs []int) int {
 	if len(xs) == 0 {
 		return 0
 	}
-	s := append([]int(nil), xs...)
-	sort.Ints(s)
+	s := slices.Clone(xs)
+	slices.Sort(s)
 	n := len(s)
 	if n%2 == 1 {
 		return s[n/2]
@@ -38,8 +39,8 @@ func medianInt64(xs []int64) int64 {
 	if len(xs) == 0 {
 		return 0
 	}
-	s := append([]int64(nil), xs...)
-	sort.Slice(s, func(i, j int) bool { return s[i] < s[j] })
+	s := slices.Clone(xs)
+	slices.Sort(s)
 	n := len(s)
 	if n%2 == 1 {
 		return s[n/2]

@@ -36,7 +36,8 @@
 package recurdiscover
 
 import (
-	"sort"
+	"cmp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -104,28 +105,14 @@ type Pins struct {
 	ForceMerge [][2]string
 }
 
-// pairKey normalizes an unordered signature pair to a stable comparison key.
-func pairKey(a, b string) string {
-	if a > b {
-		a, b = b, a
-	}
-	return a + "\x00" + b
-}
+func (p Pins) neverMerge(a, b string) bool { return paired(p.NeverMerge, a, b) }
 
-func (p Pins) neverMerge(a, b string) bool {
-	k := pairKey(a, b)
-	for _, pr := range p.NeverMerge {
-		if pairKey(pr[0], pr[1]) == k {
-			return true
-		}
-	}
-	return false
-}
+func (p Pins) forceMerge(a, b string) bool { return paired(p.ForceMerge, a, b) }
 
-func (p Pins) forceMerge(a, b string) bool {
-	k := pairKey(a, b)
-	for _, pr := range p.ForceMerge {
-		if pairKey(pr[0], pr[1]) == k {
+// paired reports whether two signatures are one of the pairs, in either order.
+func paired(pairs [][2]string, a, b string) bool {
+	for _, pair := range pairs {
+		if pair[0] == a && pair[1] == b || pair[0] == b && pair[1] == a {
 			return true
 		}
 	}
@@ -218,157 +205,190 @@ func isHashToken(tok string) bool {
 // user's never-merge and force-merge pins. Each cluster keeps a canonical
 // signature (the most common member signature) that newcomers compare against.
 func Cluster(txns []Txn, pins Pins) []SignatureCluster {
-	ordered := append([]Txn(nil), txns...)
-	sort.SliceStable(ordered, func(i, j int) bool {
-		if !ordered[i].Date.Equal(ordered[j].Date) {
-			return ordered[i].Date.Before(ordered[j].Date)
-		}
-		return ordered[i].ID < ordered[j].ID
-	})
-
 	type clusterKey struct {
 		accountID string
 		direction Direction
 	}
 	type cluster struct {
-		accountID      string
-		direction      Direction
-		txns           []Txn
-		sigCounts      map[string]int
-		canonical      string
-		canonicalCount int
+		clusterKey
+		members   []int32
+		sigCounts map[int32]int
+		canonical int32
+		count     int // how many members have the canonical signature
 	}
-	type sigToken struct {
-		text  string
-		runes []rune
-	}
-	type sigPair struct{ a, b string }
-
 	var clusters []*cluster
 	byKey := map[clusterKey][]*cluster{}
-	sigOfPayee := map[string]string{}
-	tokensOf := map[string][]sigToken{}
-	simCache := map[sigPair]float64{}
-	var usedBuf []bool
+	known := newSignatures()
 
-	tokensFor := func(sig string) []sigToken {
-		if toks, ok := tokensOf[sig]; ok {
-			return toks
-		}
-		fields := strings.Fields(sig)
-		toks := make([]sigToken, len(fields))
-		for i, f := range fields {
-			toks[i] = sigToken{text: f, runes: []rune(f)}
-		}
-		tokensOf[sig] = toks
-		return toks
-	}
-	simFor := func(a, b string) float64 {
-		if a > b {
-			a, b = b, a
-		}
-		pair := sigPair{a, b}
-		if s, ok := simCache[pair]; ok {
-			return s
-		}
-		ta, tb := tokensFor(a), tokensFor(b)
-		if len(ta) == 0 || len(tb) == 0 {
-			simCache[pair] = 0
-			return 0
-		}
-		if len(ta) > len(tb) {
-			ta, tb = tb, ta
-		}
-		if cap(usedBuf) < len(tb) {
-			usedBuf = make([]bool, len(tb))
-		}
-		used := usedBuf[:len(tb)]
-		clear(used)
-		var sum float64
-		for _, x := range ta {
-			bestRatio := -1.0
-			bestIdx := -1
-			for i, y := range tb {
-				if used[i] {
-					continue
-				}
-				r := editRatioRunes(x.text, x.runes, y.text, y.runes)
-				if r > bestRatio {
-					bestRatio, bestIdx = r, i
-				}
-			}
-			if bestIdx >= 0 {
-				used[bestIdx] = true
-				sum += bestRatio
-			}
-		}
-		s := sum / float64(len(tb))
-		simCache[pair] = s
-		return s
-	}
-
-	for _, t := range ordered {
-		sig, ok := sigOfPayee[t.Payee]
-		if !ok {
-			sig = Signature(t.Payee)
-			sigOfPayee[t.Payee] = sig
-		}
+	for _, at := range chronological(txns) {
+		t := &txns[at]
+		id := known.of(t.Payee)
+		sig := known.text[id]
 		key := clusterKey{accountID: t.AccountID, direction: t.Direction}
 		var best *cluster
-		var bestScore float64
+		// An exact match always wins outright, so it is looked for before anything is compared.
 		for _, c := range byKey[key] {
-			if pins.neverMerge(sig, c.canonical) {
-				continue
-			}
-			// Exact match always wins outright.
-			if sig == c.canonical {
+			if c.canonical == id && !pins.neverMerge(sig, sig) {
 				best = c
-				bestScore = 1
 				break
-			}
-			// Forced merge joins regardless of fuzzy score.
-			if pins.forceMerge(sig, c.canonical) {
-				if 1.0 > bestScore || best == nil {
-					best, bestScore = c, 1
-				}
-				continue
-			}
-			// Fuzzy join, gated by the length floor on both signatures.
-			if len(sig) < minFuzzySignatureLen || len(c.canonical) < minFuzzySignatureLen {
-				continue
-			}
-			s := simFor(sig, c.canonical)
-			if s >= fuzzyJoinThreshold && s > bestScore {
-				best, bestScore = c, s
 			}
 		}
 		if best == nil {
-			best = &cluster{
-				accountID: t.AccountID,
-				direction: t.Direction,
-				sigCounts: map[string]int{},
+			var bestScore float64
+			for _, c := range byKey[key] {
+				canonical := known.text[c.canonical]
+				if pins.neverMerge(sig, canonical) || c.canonical == id {
+					continue
+				}
+				// Forced merge joins regardless of fuzzy score.
+				if pins.forceMerge(sig, canonical) {
+					if best == nil || bestScore < 1 {
+						best, bestScore = c, 1
+					}
+					continue
+				}
+				// Fuzzy join, gated by the length floor on both signatures.
+				if len(sig) < minFuzzySignatureLen || len(canonical) < minFuzzySignatureLen {
+					continue
+				}
+				if s := known.similarity(id, c.canonical); s >= fuzzyJoinThreshold && s > bestScore {
+					best, bestScore = c, s
+				}
 			}
+		}
+		if best == nil {
+			best = &cluster{clusterKey: key, sigCounts: map[int32]int{}}
 			clusters = append(clusters, best)
 			byKey[key] = append(byKey[key], best)
 		}
-		best.txns = append(best.txns, t)
-		n := best.sigCounts[sig] + 1
-		best.sigCounts[sig] = n
-		if n > best.canonicalCount || (n == best.canonicalCount && (best.canonical == "" || sig < best.canonical)) {
-			best.canonical, best.canonicalCount = sig, n
+		best.members = append(best.members, at)
+		n := best.sigCounts[id] + 1
+		best.sigCounts[id] = n
+		if canonical := known.text[best.canonical]; n > best.count || n == best.count && (canonical == "" || sig < canonical) {
+			best.canonical, best.count = id, n
 		}
 	}
 
 	out := make([]SignatureCluster, 0, len(clusters))
+	// The clusters share one array, each with no room to grow into the next.
+	all := make([]Txn, 0, len(txns))
 	for _, c := range clusters {
+		from := len(all)
+		for _, at := range c.members {
+			all = append(all, txns[at])
+		}
 		out = append(out, SignatureCluster{
-			Canonical: c.canonical,
+			Canonical: known.text[c.canonical],
 			AccountID: c.accountID,
 			Direction: c.direction,
-			Txns:      c.txns,
+			Txns:      all[from:len(all):len(all)],
 		})
 	}
 	return out
+}
+
+// chronological returns the positions of transactions by date, ties by ID. It sorts positions because
+// a transaction is large to move.
+func chronological(txns []Txn) []int32 {
+	out := make([]int32, len(txns))
+	for i := range out {
+		out[i] = int32(i) // #nosec G115 -- a household has far fewer transactions than fit.
+	}
+	slices.SortFunc(out, func(a, b int32) int {
+		x, y := &txns[a], &txns[b]
+		return cmp.Or(x.Date.Compare(y.Date), strings.Compare(x.ID, y.ID), cmp.Compare(a, b))
+	})
+	return out
+}
+
+// signatures numbers the signatures of payees and remembers how similar they are, so that a payee that
+// comes back a hundred times is read and compared once.
+type signatures struct {
+	text    []string
+	tokens  [][]sigToken
+	byPayee map[string]int32
+	byText  map[string]int32
+	similar map[[2]int32]float64
+}
+
+type sigToken struct {
+	text  string
+	runes []rune
+}
+
+func newSignatures() *signatures {
+	return &signatures{byPayee: map[string]int32{}, byText: map[string]int32{}, similar: map[[2]int32]float64{}}
+}
+
+// of returns the number of the signature of a payee.
+func (s *signatures) of(payee string) int32 {
+	if id, ok := s.byPayee[payee]; ok {
+		return id
+	}
+	text := Signature(payee)
+	id, ok := s.byText[text]
+	if !ok {
+		id = int32(len(s.text)) // #nosec G115 -- there are no more of them than transactions.
+		s.text, s.tokens, s.byText[text] = append(s.text, text), append(s.tokens, tokensOf(text)), id
+	}
+	s.byPayee[payee] = id
+	return id
+}
+
+// similarity is similarTokens of two signatures that are not the same.
+func (s *signatures) similarity(a, b int32) float64 {
+	if s.text[a] > s.text[b] {
+		a, b = b, a
+	}
+	pair := [2]int32{a, b}
+	if known, ok := s.similar[pair]; ok {
+		return known
+	}
+	out := similarTokens(s.tokens[a], s.tokens[b])
+	s.similar[pair] = out
+	return out
+}
+
+func tokensOf(signature string) []sigToken {
+	fields := strings.Fields(signature)
+	out := make([]sigToken, len(fields))
+	for i, f := range fields {
+		out[i] = sigToken{text: f, runes: []rune(f)}
+	}
+	return out
+}
+
+// similarTokens is tokenSetSimilarity of signatures that are split already, and zero when they cannot
+// reach fuzzyJoinThreshold because one of them has too many words more than the other.
+func similarTokens(ta, tb []sigToken) float64 {
+	if len(ta) > len(tb) {
+		ta, tb = tb, ta
+	}
+	if len(ta) == 0 || float64(len(ta))/float64(len(tb)) < fuzzyJoinThreshold {
+		return 0
+	}
+	var few [16]bool
+	used := few[:]
+	if len(tb) > len(few) {
+		used = make([]bool, len(tb))
+	}
+	var sum float64
+	for _, x := range ta {
+		bestRatio, bestIdx := -1.0, -1
+		for i, y := range tb {
+			if used[i] {
+				continue
+			}
+			if r := editRatioRunes(x.text, x.runes, y.text, y.runes); r > bestRatio {
+				bestRatio, bestIdx = r, i
+			}
+		}
+		if bestIdx >= 0 {
+			used[bestIdx] = true
+			sum += bestRatio
+		}
+	}
+	return sum / float64(len(tb))
 }
 
 func editRatioRunes(a string, ra []rune, b string, rb []rune) float64 {

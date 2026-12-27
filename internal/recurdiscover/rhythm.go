@@ -3,6 +3,7 @@
 package recurdiscover
 
 import (
+	"slices"
 	"sort"
 	"time"
 )
@@ -32,12 +33,17 @@ func detectRhythm(dates []time.Time) rhythm {
 	if len(dates) < 2 {
 		return rhythm{cadence: CadenceUnknown}
 	}
-	ds := append([]time.Time(nil), dates...)
-	sort.Slice(ds, func(i, j int) bool { return ds[i].Before(ds[j]) })
+	ds := dates
+	if !slices.IsSortedFunc(ds, time.Time.Compare) {
+		ds = append([]time.Time(nil), dates...)
+		sort.Slice(ds, func(i, j int) bool { return ds[i].Before(ds[j]) })
+	}
 
 	gaps := make([]int, 0, len(ds)-1)
-	for i := 1; i < len(ds); i++ {
-		gaps = append(gaps, daysBetween(ds[i-1], ds[i]))
+	for before, i := dayOf(ds[0]), 1; i < len(ds); i++ {
+		day := dayOf(ds[i])
+		gaps = append(gaps, int(day.Sub(before).Hours())/24)
+		before = day
 	}
 	med := medianInt(gaps)
 	mad := madInt(gaps, med)
