@@ -177,7 +177,7 @@ func (j *Job) Step(work int) bool {
 				key:    m.base,
 				date:   txn.Date,
 				unix:   txn.Date.Unix(),
-				nsec:   int32(txn.Date.Nanosecond()),
+				nsec:   int32(txn.Date.Nanosecond()), // #nosec G115 -- nanoseconds are below 1e9.
 				recent: isRecent,
 			}
 			j.charges = append(j.charges, c)

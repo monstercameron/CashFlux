@@ -199,7 +199,7 @@ func parseHexColor(s string) (color.NRGBA, error) {
 	if err != nil {
 		return color.NRGBA{}, err
 	}
-	return color.NRGBA{R: uint8(v >> 16), G: uint8(v >> 8), B: uint8(v), A: 255}, nil
+	return color.NRGBA{R: uint8(v >> 16), G: uint8(v >> 8), B: uint8(v), A: 255}, nil // #nosec G115 -- six hex digits; each part is one byte of them.
 }
 
 const (

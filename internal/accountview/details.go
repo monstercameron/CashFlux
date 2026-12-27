@@ -65,7 +65,7 @@ func PrepareHistories(accounts []domain.Account, transactions []domain.Transacti
 	for i := range transactions {
 		placeOf[i] = elsewhere
 		if place, ok := places[transactions[i].AccountID]; ok {
-			placeOf[i] = int32(place)
+			placeOf[i] = int32(place) // #nosec G115 -- no household has 2^31 accounts.
 			starts[place+1]++
 		}
 	}
@@ -77,7 +77,7 @@ func PrepareHistories(accounts []domain.Account, transactions []domain.Transacti
 	for i := range transactions {
 		if place := placeOf[i]; place != elsewhere {
 			date := transactions[i].Date
-			moments[next[place]] = moment{second: date.Unix(), nano: int32(date.Nanosecond()), at: int32(i)}
+			moments[next[place]] = moment{second: date.Unix(), nano: int32(date.Nanosecond()), at: int32(i)} // #nosec G115 -- nanoseconds are below 1e9, and no household has 2^31 transactions.
 			next[place]++
 		}
 	}

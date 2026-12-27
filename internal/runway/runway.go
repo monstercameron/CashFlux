@@ -165,7 +165,7 @@ func DaysAtBurn(liquidMinor, monthlyBurnMinor int64) (int, bool) {
 		return MaxBurnDays, true
 	}
 	days, _ := bits.Div64(hi, lo, uint64(monthlyBurnMinor))
-	return int(days), true
+	return int(days), true // #nosec G115 -- the check above proves days < MaxBurnDays.
 }
 
 // MonthsAtBurn is DaysAtBurn expressed in whole months, for a headline that
