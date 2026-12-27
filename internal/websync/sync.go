@@ -45,6 +45,7 @@ const (
 	cursorPrefix          = "cashflux:websync-cursor:"
 	outboxKey             = "cashflux:websync-outbox"
 	conflictPrefix        = "cashflux:websync-conflict:"
+	settledPrefix         = "cashflux:websync-settled:"
 	unsentPrefix          = "cashflux:websync-unsent:"
 	booksKey              = "cashflux:workspaces"
 	sampleKey             = "cashflux:sampleActive"
@@ -1588,6 +1589,10 @@ func (s *Sync) clearScopeQueue(scope conflictcheckpoint.Scope) error {
 	if raw != "" {
 		values[key] = ""
 	}
+	settledKey := settledPrefix + scopeHash(scope)
+	if rawSettled, sErr := s.o.Drawer.Get(settledKey); sErr == nil && rawSettled != "" {
+		values[settledKey] = ""
+	}
 	ds := drawerStore{drawer: s.o.Drawer}
 	entries, err := ds.LoadOutbox()
 	if err != nil {
@@ -2175,6 +2180,12 @@ func (s *Sync) hasUsablePasscode() bool {
 func (s *Sync) afterSyncRun(eng *syncengine.Engine) {
 	snap := eng.Status()
 	synced := snap.Phase == syncstate.PhaseSynced
+	var pendingSettled *settings.SyncSettled
+	if synced {
+		if scope, err := s.matchingScope(); err == nil {
+			pendingSettled = s.takePendingSettled(scope)
+		}
+	}
 	s.mu.Lock()
 	s.lastStatus = snap
 	if synced {
@@ -2187,6 +2198,11 @@ func (s *Sync) afterSyncRun(eng *syncengine.Engine) {
 		if snap.Arrived > 0 {
 			s.lastArrived = snap.Arrived
 		}
+		if pendingSettled != nil {
+			s.lastSettled = pendingSettled
+			s.lastReplaced = 0
+			s.lastReplacedNames = nil
+		}
 	} else {
 		s.caughtUp = false
 	}
@@ -2194,6 +2210,45 @@ func (s *Sync) afterSyncRun(eng *syncengine.Engine) {
 	if synced && s.o.OnSynced != nil {
 		s.o.OnSynced()
 	}
+}
+
+func (s *Sync) savePendingSettled(scope conflictcheckpoint.Scope, settled *settings.SyncSettled) {
+	if settled == nil || scope.Validate() != nil || s.o.Drawer == nil {
+		return
+	}
+	raw, err := json.Marshal(settled)
+	if err != nil {
+		return
+	}
+	_ = s.o.Drawer.Set(map[string]string{settledPrefix + scopeHash(scope): string(raw)})
+}
+
+func (s *Sync) clearPendingSettled(scope conflictcheckpoint.Scope) {
+	if scope.Validate() != nil || s.o.Drawer == nil {
+		return
+	}
+	key := settledPrefix + scopeHash(scope)
+	if raw, err := s.o.Drawer.Get(key); err == nil && raw != "" {
+		_ = s.o.Drawer.Set(map[string]string{key: ""})
+	}
+}
+
+func (s *Sync) takePendingSettled(scope conflictcheckpoint.Scope) *settings.SyncSettled {
+	if scope.Validate() != nil || s.o.Drawer == nil {
+		return nil
+	}
+	key := settledPrefix + scopeHash(scope)
+	raw, err := s.o.Drawer.Get(key)
+	if err != nil || strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	var out settings.SyncSettled
+	if json.Unmarshal([]byte(raw), &out) != nil {
+		_ = s.o.Drawer.Set(map[string]string{key: ""})
+		return nil
+	}
+	_ = s.o.Drawer.Set(map[string]string{key: ""})
+	return &out
 }
 
 func (s *Sync) isWorkspaceDeletedLocked() bool {

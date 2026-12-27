@@ -818,3 +818,59 @@ func TestUndoAfterIdenticalConcurrentMoveKeepsEarlierTime(t *testing.T) {
 		}
 	})
 }
+
+// Low 2: A conflict choice made when the push cannot reach the server must still show its
+// Settled summary once the device reconnects and finishes syncing (including after reopening).
+func TestOfflineConflictChoiceShowsSummaryOnceSettled(t *testing.T) {
+	r2WithTimeout(t, 60*time.Second, func(ctx context.Context) {
+		srv := newR2ServerWay(t, false)
+		aDev := bootR2Device(t, ctx, srv, "offsum-a", r2BootOpts{setPasscode: true})
+		if err := aDev.app.ImportJSON(seedReviewHousehold(t, 30, 0)); err != nil {
+			t.Fatal(err)
+		}
+		aDev.signInAndStart(ctx, srv, "offsum", true, "")
+		bDev := bootR2Device(t, ctx, srv, "offsum-b", r2BootOpts{setPasscode: true})
+		bDev.signInAndStart(ctx, srv, "offsum", false, r2ServerWorkspaceID(t, ctx, aDev))
+		a, b := wrapReviewDevice(t, aDev), wrapReviewDevice(t, bDev)
+		reviewSettleAll(ctx, a, b)
+
+		a.editNote(ctx, "x00001", "A")
+		b.editNote(ctx, "x00001", "B")
+		a.sync(ctx)
+		if st := b.sync(ctx); st != settings.SyncConflict {
+			t.Fatalf("expected conflict on B, got %s", st)
+		}
+		c, err := b.syncer.Conflict(ctx)
+		b.must("conflict B", err)
+
+		var off atomic.Bool
+		off.Store(true)
+		hook := func(_ context.Context, m string) error {
+			if off.Load() && (m == backendrpc.MethodBlobSyncAppendChanges || m == backendrpc.MethodBlobSyncPutSnapshot) {
+				return errors.New("offline")
+			}
+			return nil
+		}
+		b.caller.setHook(hook)
+		// Choice applies locally and queues the merged snapshot, but pushing fails while offline.
+		_ = b.syncer.Resolve(ctx, c.ID, settings.ResolveCombine)
+
+		// Close and reopen B from disk, restore connection, and finish syncing.
+		b.must("save B", b.keeper.Save(ctx))
+		b.syncer.Close()
+		bReopened := wrapReviewDevice(t, bootR2Device(t, ctx, srv, b.devID, r2BootOpts{disk: b.disk, ck: b.ck, jar: b.jar}))
+		bReopened.caller.setHook(hook)
+		off.Store(false)
+		bReopened.must("unlock B", bReopened.syncer.Unlock(ctx, r2Passcode))
+		bReopened.sync(ctx)
+
+		stB, err := bReopened.syncer.SyncStatus(ctx)
+		bReopened.must("status B", err)
+		if stB.State != settings.SyncDone {
+			t.Fatalf("B state = %s, want SyncDone", stB.State)
+		}
+		if stB.Settled == nil || len(stB.Settled.Dropped) != 1 || stB.Settled.Dropped[0].Name != "Shop 1" {
+			t.Fatalf("B Settled after offline choice = %+v, want 1 dropped item naming Shop 1", stB.Settled)
+		}
+	})
+}

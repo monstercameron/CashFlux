@@ -136,9 +136,7 @@ func (s *Sync) Resolve(ctx context.Context, conflictID string, how settings.Reso
 		}
 		var summary syncengine.MergeSummary
 		summary, err = eng.ResolveMerge(ctx, syncengine.PreferLocal)
-		if err == nil {
-			settled = settledSummaryCombine(summary, *renewed, localJSONForSummary, serverJSONForSummary)
-		}
+		settled = settledSummaryCombine(summary, *renewed, localJSONForSummary, serverJSONForSummary)
 	case settings.ResolveServer:
 		err = eng.ResolveUseServer(ctx)
 		if err == nil {
@@ -146,11 +144,14 @@ func (s *Sync) Resolve(ctx context.Context, conflictID string, how settings.Reso
 		}
 	case settings.ResolveHere:
 		err = eng.ResolveKeepLocal(ctx)
-		if err == nil {
-			settled = settledSummaryWholeSide(how, localJSONForSummary, serverJSONForSummary)
-		}
+		settled = settledSummaryWholeSide(how, localJSONForSummary, serverJSONForSummary)
 	}
 	if err != nil {
+		if remaining, loadErr := (drawerStore{drawer: s.o.Drawer}).LoadConflict(scope); loadErr == nil && remaining == nil && settled != nil {
+			// The choice applied locally and queued its snapshot, while pushing failed (e.g. offline);
+			// persist the summary so it appears as soon as sync completes.
+			s.savePendingSettled(scope, settled)
+		}
 		return s.classifySyncError(err)
 	}
 	remaining, loadErr := (drawerStore{drawer: s.o.Drawer}).LoadConflict(scope)
@@ -158,6 +159,7 @@ func (s *Sync) Resolve(ctx context.Context, conflictID string, how settings.Reso
 		return loadErr
 	}
 	if remaining == nil && settled != nil {
+		s.clearPendingSettled(scope)
 		s.mu.Lock()
 		s.lastSettled = settled
 		s.lastReplaced = 0
