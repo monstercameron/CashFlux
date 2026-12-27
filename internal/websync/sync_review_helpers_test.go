@@ -458,6 +458,7 @@ func TestIdenticalAutomaticCommandsDoNotTieUnrelatedWork(t *testing.T) {
 				if p.Count != 2 {
 					t.Fatalf("%s posted %d bills, want 2", d.devID, p.Count)
 				}
+				time.Sleep(2 * time.Millisecond) // Activity keeps the earlier of two that are the same, and this one counts by A's
 			}
 			var posted []string
 			for _, x := range a.data().Transactions {
