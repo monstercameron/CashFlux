@@ -341,16 +341,16 @@ type UseKind string
 // along or go with the category without a word. The history and the runs of a workflow stay as they
 // are, because they say what happened.
 const (
-	UsedByBudget     UseKind = "budget"
-	UsedByGoal       UseKind = "goal"
-	UsedByBill       UseKind = "bill"
-	UsedByRules      UseKind = "rules"
-	UsedByFavorite   UseKind = "favorite"
-	UsedByWorkflow   UseKind = "workflow"
-	UsedByFilter     UseKind = "filter"
-	UsedByTile       UseKind = "tile"
-	UsedByIncome     UseKind = "income"
-	UsedByTaxes      UseKind = "taxes" // the income of an estimate on Reports
+	UsedByBudget       UseKind = "budget"
+	UsedByGoal         UseKind = "goal"
+	UsedByBill         UseKind = "bill"
+	UsedByRules        UseKind = "rules"
+	UsedByFavorite     UseKind = "favorite"
+	UsedByWorkflow     UseKind = "workflow"
+	UsedByFilter       UseKind = "filter"
+	UsedByTile         UseKind = "tile"
+	UsedByIncome       UseKind = "income"
+	UsedByTaxes        UseKind = "taxes" // the income of an estimate on Reports
 	UsedByEssentials   UseKind = "essentials"
 	UsedByIgnored      UseKind = "ignored"
 	UsedByTransactions UseKind = "transactions"

@@ -250,7 +250,8 @@ func (s service) Visit(ctx context.Context) (kernel.Receipt, error) {
 		}
 		now := tx.Now()
 		since := now.Sub(last)
-		if !last.IsZero() && since >= 0 && since < sameVisit && dateutil.DayStart(last.In(now.Location())).Equal(dateutil.DayStart(now)) {
+		lastDay := dateutil.DayStart(last.In(now.Location())) // moment: a visit is a point in time, not a stored day
+		if !last.IsZero() && since >= 0 && since < sameVisit && lastDay.Equal(dateutil.DayStart(now)) {
 			return nil
 		}
 		if !last.IsZero() && since >= absence {
