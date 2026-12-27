@@ -43,7 +43,7 @@ func TestWholeWithSinkingFundsAndWeeklyCarry(t *testing.T) {
 	kerneltest.Seed(t, f, kernel.Transactions,
 		spend("w1", "week", date(2, 20), 2000),
 		spend("w2", "week", date(3, 17), 6000),
-		spend("f1", "food", date(3, 17), 18000),
+		spend("f1", "food", date(3, 16), 8000), spend("f2", "food", date(3, 17), 10000),
 	)
 	kerneltest.Seed(t, f, kernel.Recurring,
 		due("food", date(3, 25), 5000),
@@ -220,7 +220,7 @@ func TestWholeStandingAndBy(t *testing.T) {
 		{
 			name:         "projected over sets Whole.Standing to HeadingOver",
 			budgets:      []domain.Budget{limit("food", 10000)},
-			txns:         []domain.Transaction{spend("f1", "food", date(3, 17), 7000)},
+			txns:         []domain.Transaction{spend("f1", "food", date(3, 16), 3000), spend("f2", "food", date(3, 17), 4000)},
 			wantStanding: budgets.HeadingOver,
 			wantBy:       2098,
 		},

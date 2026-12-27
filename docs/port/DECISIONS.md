@@ -23,6 +23,7 @@ A figure that stands on two pages comes from one function. The owner writes it, 
 | First steps | Home's four. Help and Setup read the same list. | Kernel L |
 | Which possible copies are still open | In `internal/dedupe`, for every page that mentions them. | Kernel J |
 | Budgets starting mid-period | A saved budget always begins on the first day of one of its periods. One that does not, from an older app, a restored copy or another device, is moved to the start of its period when it is read or received (`budgeting.MendFirstDay`): the whole amount it had on that day and all spending of that period then count. The one exception is a budget whose recorded amounts all belong to later periods, which begins with the next period. Counting a period in part (`budgeting.ActivePeriod` / `ActiveRange` / `ActiveOn`, the one definition for every page) stays only as the safe reading until a budget has been moved. | Kernel E |
+| When a budget is expected to go over | One payment is no pace. What was spent besides bills only goes on when it was spent on two days or more of the period; several payments on one day count as one. Bills that are known still count, and what is over is over. `budgeting.ProjectBudgetPace` is the one rule for every page, and all budgets together expect no more of what a budget spent once. What a saving budget puts aside goes on after one payment. | Kernel E |
 
 ## 2. Saved data
 

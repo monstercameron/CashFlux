@@ -34,9 +34,9 @@ def dirNum : Direction → Nat | .spend => 0 | .save => 1
 def boolNum (b : Bool) : Nat := if b then 1 else 0
 
 /-- Pad a list of strings with `"0"` to 18 fields uniformly. -/
-def row18 (fields : List String) : String :=
-  let padded := fields ++ List.replicate (18 - fields.length) "0"
-  "\t".intercalate (padded.take 18)
+def row19 (fields : List String) : String :=
+  let padded := fields ++ List.replicate (19 - fields.length) "0"
+  "\t".intercalate (padded.take 19)
 
 /-- Kind 0: PercentSpent, reaches, classifyDirected, Evaluate.
 Fields: 0, dir, tracking, limit, spent, nearBps, wantRem, wantPct, wantState, wantReaches -/
@@ -79,7 +79,7 @@ def evalVectors : List String :=
   (edges ++ rand).map fun (dir, track, lim, sp, bps) =>
     let r := evalStatus dir track lim sp bps
     let rch := reaches sp lim bps
-    row18 ["0", toString (dirNum dir), toString (boolNum track), toString lim, toString sp,
+    row19 ["0", toString (dirNum dir), toString (boolNum track), toString lim, toString sp,
       toString bps, toString r.remaining, toString r.pct, toString (stateNum r.state),
       toString (boolNum rch)]
 
@@ -98,7 +98,7 @@ def rollupVectors : List String :=
     let r1 := mkRow s
     let r2 := mkRow (next (s + 7))
     let res := summarizeRollup [r1, r2]
-    row18 ["1", toString (boolNum r1.hasError), toString (dirNum r1.dir), toString r1.spent, toString r1.limit,
+    row19 ["1", toString (boolNum r1.hasError), toString (dirNum r1.dir), toString r1.spent, toString r1.limit,
       toString (boolNum r2.hasError), toString (dirNum r2.dir), toString r2.spent, toString r2.limit,
       toString res.excluded, toString res.overCount, toString res.nearCount,
       toString res.spentMinor, toString res.limitMinor, toString res.overMinor,
@@ -125,7 +125,7 @@ def dayPeriodVectors : List String :=
     (pk, ws, anc, ref)
   (weeklyEdges ++ biweeklyEdges ++ anchoredEdges ++ rand).map fun (pk, ws, anc, ref) =>
     let (st, en) := if pk = 0 then weeklyRange ws ref else biweeklyRange anc ref
-    row18 ["2", toString pk, toString ws, toString anc, toString ref, toString st, toString en]
+    row19 ["2", toString pk, toString ws, toString anc, toString ref, toString st, toString en]
 
 /-- Kind 3: Calendar PeriodRange (0=semimonthly, 1=monthly, 2=quarterly, 3=yearly).
 Fields: 3, pkind, y, m, d, sy, sm, sd, ey, em, ed -/
@@ -149,29 +149,35 @@ def calPeriodVectors : List String :=
       | 1 => monthlyRange dt
       | 2 => quarterlyRange dt
       | _ => yearlyRange dt
-    row18 ["3", toString pk, toString dt.year, toString dt.month, toString dt.day,
+    row19 ["3", toString pk, toString dt.year, toString dt.month, toString dt.day,
       toString s.year, toString s.month, toString s.day,
       toString e.year, toString e.month, toString e.day]
 
 /-- Kind 4: ProjectPace and ProjectBudgetPace (whole-day offsets from a base date).
 Fields: 4, dir, spent, limit, posted, sched, spanDays, nowOff,
         lpProj, lpOver, lpOnTrack,
-        bpProj, bpOver, bpOnTrack, bpCom, bpDom, bpEnded, bpEndedOver -/
+        bpProj, bpOver, bpOnTrack, bpCom, bpDom, bpEnded, bpEndedOver, days -/
 def paceVectors : List String :=
-  let edges : List (Direction × Int × Int × Int × Int × Int × Int) :=
-    [ (.spend, 30000, 100000, 0, 0, 30, 15),
-      (.spend, 70000, 100000, 0, 0, 30, 15),
-      (.spend, 5000, 100000, 0, 0, 30, 0),
-      (.spend, 5000, 100000, 2000, 10000, 30, -3),
-      (.spend, 120000, 100000, 40000, 10000, 30, 30),
-      (.spend, 120000, 100000, 40000, 10000, 30, 35),
-      (.spend, 50000, 100000, 40000, 10000, 30, 15),
-      (.spend, 30000, 100000, 40000, 10000, 30, 15), -- posted > spent clamps disc to 0
-      (.spend, 101, 200, 50, 1, 30, 15),             -- dominates boundary (odd)
-      (.spend, 100, 200, 50, 0, 30, 15),             -- dominates boundary (even)
-      (.save, 40000, 100000, 0, 0, 30, 15),
-      (.save, 60000, 100000, 0, 0, 30, 15),
-      (.save, 80000, 100000, 0, 0, 30, 30) ]
+  let edges : List (Direction × Int × Int × Int × Int × Int × Int × Nat) :=
+    [ (.spend, 30000, 100000, 0, 0, 30, 15, 2),
+      (.spend, 70000, 100000, 0, 0, 30, 15, 2),
+      (.spend, 5000, 100000, 0, 0, 30, 0, 2),
+      (.spend, 5000, 100000, 2000, 10000, 30, -3, 2),
+      (.spend, 120000, 100000, 40000, 10000, 30, 30, 2),
+      (.spend, 120000, 100000, 40000, 10000, 30, 35, 2),
+      (.spend, 50000, 100000, 40000, 10000, 30, 15, 2),
+      (.spend, 30000, 100000, 40000, 10000, 30, 15, 2), -- posted > spent clamps disc to 0
+      (.spend, 101, 200, 50, 1, 30, 15, 2),             -- dominates boundary (odd)
+      (.spend, 100, 200, 50, 0, 30, 15, 2),             -- dominates boundary (even)
+      (.save, 40000, 100000, 0, 0, 30, 15, 2),
+      (.save, 60000, 100000, 0, 0, 30, 15, 2),
+      (.save, 80000, 100000, 0, 0, 30, 30, 2),
+      (.save, 60000, 100000, 0, 0, 30, 15, 1),        -- what is put aside goes on after one day
+      (.spend, 150000, 150000, 0, 0, 31, 26, 1),      -- rent that was paid once is not over
+      (.spend, 150000, 150000, 0, 0, 31, 26, 2),
+      (.spend, 150000, 160000, 0, 20000, 31, 26, 1),  -- a bill still due takes it over
+      (.spend, 150001, 150000, 0, 0, 31, 26, 1),      -- over is over
+      (.spend, 90000, 150000, 30000, 0, 31, 26, 0) ]
   let rand := (randoms 805 250).map fun s =>
     let dir := dirOf s
     let span : Int := 1 + (s / 2) % 365
@@ -180,16 +186,17 @@ def paceVectors : List String :=
     let spent : Int := draw (next (s + 1)) 22
     let posted : Int := draw (next (s + 2)) 20
     let sched : Int := draw (next (s + 3)) 20
-    (dir, spent, limit, posted, sched, span, nowOff)
-  (edges ++ rand).map fun (dir, spent, limit, posted, sched, span, nowOff) =>
+    let days : Nat := draw (next (s + 4)) 2
+    (dir, spent, limit, posted, sched, span, nowOff, days)
+  (edges ++ rand).map fun (dir, spent, limit, posted, sched, span, nowOff, days) =>
     let lp := projectPace dir spent limit 0 span nowOff
-    let bp := projectBudgetPace dir spent limit posted sched 0 span nowOff
-    row18 ["4", toString (dirNum dir), toString spent, toString limit,
+    let bp := projectBudgetPace dir spent limit posted sched days 0 span nowOff
+    row19 ["4", toString (dirNum dir), toString spent, toString limit,
       toString posted, toString sched, toString span, toString nowOff,
       toString lp.projected, toString lp.overBy, toString (boolNum lp.onTrack),
       toString bp.projected, toString bp.overBy, toString (boolNum bp.onTrack),
       toString bp.committed, toString (boolNum bp.committedDominates),
-      toString (boolNum bp.periodEnded), toString bp.endedOverBy]
+      toString (boolNum bp.periodEnded), toString bp.endedOverBy, toString days]
 
 /-- Kind 5: Generate5030WithRatesAndOverrides (2 needs, 2 wants, 1 savings category).
 Fields: 5, income, nw1, nw2, ww1, ww2, sw1,
@@ -217,7 +224,7 @@ def split5030Vectors : List String :=
     let ns := if inc ≤ 0 then [0, 0] else distributeChecked nt.toNat [nw1, nw2]
     let ws := if inc ≤ 0 then [0, 0] else distributeChecked wt.toNat [ww1, ww2]
     let ss := if inc ≤ 0 then [0] else distributeChecked st.toNat [sw1]
-    row18 ["5", toString inc, toString nw1, toString nw2, toString ww1, toString ww2, toString sw1,
+    row19 ["5", toString inc, toString nw1, toString nw2, toString ww1, toString ww2, toString sw1,
       toString nt, toString wt, toString st,
       toString (ns.getD 0 0), toString (ns.getD 1 0),
       toString (ws.getD 0 0), toString (ws.getD 1 0),
@@ -249,7 +256,7 @@ def allocVectors : List String :=
     (inc, roll, bud, sav, sp)
   (edges ++ rand).map fun (inc, roll, bud, sav, sp) =>
     let r := resolveAllocation inc roll bud sav sp
-    row18 ["6", toString inc, toString roll, toString bud, toString sav, toString sp,
+    row19 ["6", toString inc, toString roll, toString bud, toString sav, toString sp,
       toString r.pool, toString r.unassigned, toString r.planPct, toString (allocStateNum r.state),
       toString r.budgetedPct, toString r.overPct, toString r.savingsPct, toString r.gapPct,
       toString r.markerPct, toString r.spentPct, toString r.axisMax]
@@ -277,7 +284,7 @@ def fundingVectors : List String :=
     let fix : Int := draw (next (s + 3)) 25
     (exp, rcvd, asgn, fix)
   (edges ++ rand).map fun (exp, rcvd, asgn, fix) =>
-    row18 ["7", toString exp, toString rcvd, toString asgn, toString fix,
+    row19 ["7", toString exp, toString rcvd, toString asgn, toString fix,
       toString (fundingAdjustable asgn fix), toString (fundingUnfunded asgn rcvd),
       toString (fundingShortfall exp rcvd), toString (fundingReceivedPct exp rcvd asgn),
       toString (reduceToFitTenths asgn fix rcvd)]
@@ -294,7 +301,7 @@ def splitIncomeVectors : List String :=
     let sel2 := (s / 4) % 2 == 1
     let selP := (s / 8) % 2 == 1
     let want := splitIncomeAttributed whole [(sel1, a1), (sel2, a2)] selP
-    row18 ["8", toString whole, toString (boolNum sel1), toString a1,
+    row19 ["8", toString whole, toString (boolNum sel1), toString a1,
       toString (boolNum sel2), toString a2, toString (boolNum selP), toString want]
 
 def main (args : List String) : IO Unit := do

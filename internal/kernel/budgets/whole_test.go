@@ -26,7 +26,8 @@ func wholeOf(t *testing.T, api budgets.API) budgets.Whole {
 	return w
 }
 
-// The rent is no pace: paid on the first, it does not come again, and what is over is gone for the rest.
+// The rent is no pace: paid on the first, it does not come again, and what is over is gone for the rest. Neither
+// are the $100 for food and the $120 for fun, each spent once.
 func TestAllBudgetsAsOne(t *testing.T) {
 	f, api := small(t, limit("rent", 100000), limit("food", 50000), limit("fun", 10000), saving("trip", 20000))
 	kerneltest.Seed(t, f, kernel.Recurring, due("rent", date(3, 1), 100000), due("food", date(3, 25), 5000))
@@ -36,15 +37,15 @@ func TestAllBudgetsAsOne(t *testing.T) {
 	if w.Limit.Amount != usd(160000) || w.Spent.Amount != usd(122000) || w.Bills.Amount != usd(5000) || w.PerDay != usd(33000/14) {
 		t.Errorf("%+v", w)
 	}
-	// $220 in 17 to 18 days comes to $379 to $402 in all.
-	if ends := w.EndsWith.Amount; !w.Lasts || !w.RunsOut.IsZero() || ends < 14000 || ends > 18000 {
+	if !w.Lasts || !w.RunsOut.IsZero() || w.EndsWith != usd(33000) {
 		t.Errorf("%+v", w)
 	}
 
 	kerneltest.Seed(t, f, kernel.Transactions, spend("5", "food", date(3, 18), 28000))
 	w = wholeOf(t, api)
-	// $500 so far is about $28 a day, so that $100 is used up on the fourth day from now.
-	if w.Lasts || w.Left.Amount != usd(10000) || w.PerDay != usd(5000/14) || !w.RunsOut.Equal(date(3, 22)) {
+	// $380 for food on two days is about $21 a day, so that $100 is used up on the fifth day from now. The fun
+	// has still been paid once.
+	if w.Lasts || w.Left.Amount != usd(10000) || w.PerDay != usd(5000/14) || !w.RunsOut.Equal(date(3, 23)) {
 		t.Errorf("%+v", w)
 	}
 	kerneltest.Seed(t, f, kernel.Transactions, spend("6", "food", date(3, 18), 10001))

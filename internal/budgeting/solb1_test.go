@@ -102,7 +102,7 @@ func TestSOLB1ProjectionCommitmentsAndFuture(t *testing.T) {
 			in.Period.Now = mustDate(tc.now)
 			b := cmtBudget(domain.PeriodMonthly, tc.limit)
 			if tc.spent > 0 {
-				in.Transactions = []domain.Transaction{cmtTxn(-tc.spent, in.Period.Anchor.AddDate(0, 0, 1))}
+				in.Transactions = []domain.Transaction{cmtTxn(-tc.spent/2, in.Period.Anchor.AddDate(0, 0, 1)), cmtTxn(-tc.spent/2, in.Period.Anchor.AddDate(0, 0, 2))}
 			}
 			if tc.charge > 0 {
 				in.Recurring = []domain.Recurring{cmtRec("streaming", -tc.charge, domain.CadenceMonthly, in.Period.Anchor.AddDate(0, 0, 20), false)}

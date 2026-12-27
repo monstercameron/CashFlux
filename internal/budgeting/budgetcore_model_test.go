@@ -73,10 +73,10 @@ func TestBudgetCoreMatchesTheProvedModel(t *testing.T) {
 	lines := 0
 	for scanner := bufio.NewScanner(file); scanner.Scan(); lines++ {
 		fields := strings.Split(strings.TrimRight(scanner.Text(), "\r"), "\t")
-		if len(fields) != 18 {
-			t.Fatalf("budget-core.tsv line %d has %d fields, want 18", lines+1, len(fields))
+		if len(fields) != 19 {
+			t.Fatalf("budget-core.tsv line %d has %d fields, want 19", lines+1, len(fields))
 		}
-		var v [18]int64
+		var v [19]int64
 		for i, f := range fields {
 			v[i], err = strconv.ParseInt(f, 10, 64)
 			if err != nil {
@@ -235,7 +235,7 @@ func TestBudgetCoreMatchesTheProvedModel(t *testing.T) {
 				t.Fatalf("line %d: ProjectPace = (proj=%d over=%d onTrack=%v), want (%d %d %v)",
 					lines+1, lp.Projected.Amount, lp.OverBy.Amount, lp.OnTrack, v[8], v[9], v[10] == 1)
 			}
-			bp := ProjectBudgetPace(st, money.New(posted, "USD"), money.New(sched, "USD"), start, end, now)
+			bp := ProjectBudgetPace(st, money.New(posted, "USD"), money.New(sched, "USD"), int(v[18]), start, end, now)
 			if bp.Error != nil {
 				t.Fatalf("line %d: ProjectBudgetPace err: %v", lines+1, bp.Error)
 			}

@@ -70,8 +70,8 @@ func total(amount int64) kernel.Total { return kernel.Total{Amount: usd(amount)}
 func TestStandings(t *testing.T) {
 	f, api := small(t, limit("over", 10000), limit("bills", 10000), limit("heading", 10000), limit("near", 10000), limit("fine", 10000), limit("empty", 10000),
 		limit("reserved", 10000), limit("untouched", 10000), saving("saving", 10000), saving("reached", 10000), domain.Budget{ID: "zloty", Limit: money.New(100, "PLN")})
-	kerneltest.Seed(t, f, kernel.Transactions, spend("1", "over", date(3, 2), 13800), spend("2", "bills", date(3, 2), 7000), spend("3", "heading", date(3, 17), 7000),
-		spend("4", "near", date(3, 2), 8000), spend("5", "fine", date(3, 2), 1000), spend("6", "empty", date(3, 2), 10000), spend("7", "reserved", date(3, 2), 4000),
+	kerneltest.Seed(t, f, kernel.Transactions, spend("1", "over", date(3, 2), 13800), spend("2", "bills", date(3, 2), 7000), spend("3", "heading", date(3, 16), 3000), spend("3b", "heading", date(3, 17), 4000),
+		spend("4", "near", date(3, 2), 8000), spend("5", "fine", date(3, 2), 1000), spend("6", "empty", date(3, 2), 10000), spend("7", "reserved", date(3, 2), 1000), spend("7b", "reserved", date(3, 3), 3000),
 		spend("10", "fine", date(2, 3), 4000), spend("11", "over", date(2, 3), 10500))
 	putAside(t, f, "saving", date(3, 2), 2500)
 	putAside(t, f, "reached", date(3, 2), 12000)
@@ -245,7 +245,9 @@ func TestConcerns(t *testing.T) {
 	})
 	t.Run("pace", func(t *testing.T) {
 		f, api := small(t, limit("fun", 10000))
-		kerneltest.Seed(t, f, kernel.Transactions, spend("2", "fun", date(3, 17), 7000))
+		kerneltest.Seed(t, f, kernel.Transactions, spend("2", "fun", date(3, 17), 3000), spend("2b", "fun", date(3, 17), 4000))
+		expect(t, page(t, api, budgets.View{})) // one day is no pace, however many payments it has
+		kerneltest.Seed(t, f, kernel.Transactions, spend("2b", "fun", date(3, 16), 4000))
 		expect(t, page(t, api, budgets.View{}), "pace fun 2098 0 13 0 03-31 []")
 	})
 	t.Run("future over", func(t *testing.T) {

@@ -290,8 +290,12 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 	}
 	postedRecurring := money.Zero(st.Spent.Currency)
 	var matchErr error
+	days := 0
 	if !b.IsSaving() && !b.TrackingOnly && active {
 		postedRecurring, matchErr = PostedRecurring(commitBudget, in.Recurring, periodTxns, spendStart, end, st.Spent.Currency, in.Rates)
+		if matchErr == nil {
+			days, matchErr = SpendingDays(commitBudget, in.Recurring, periodTxns, spendStart, spendEnd, in.Rates)
+		}
 		if matchErr != nil {
 			v.issue("match posted recurring spending", matchErr)
 		}
@@ -315,7 +319,7 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 	case pacePrepErr != nil:
 		pace = Pace{Error: pacePrepErr}
 	default:
-		pace = ProjectBudgetPace(st, postedRecurring, scheduledRecurring, spendStart, end, p.Now)
+		pace = ProjectBudgetPace(st, postedRecurring, scheduledRecurring, days, spendStart, end, p.Now)
 	}
 	v.Projection = pace
 	if pace.Error != nil {

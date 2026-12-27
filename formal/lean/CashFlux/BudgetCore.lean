@@ -1159,9 +1159,16 @@ structure BudgetPaceResult where
   endedOverBy : Int
   deriving DecidableEq, Repr
 
+/-- Whether what was spent besides bills goes on at its pace. `days` is on how many days it was spent:
+one payment, or several on one day, is no pace. What a saving budget puts aside always goes on. -/
+def goesOn (dir : Direction) (days : Nat) : Prop := dir = .save ∨ 2 ≤ days
+
+instance (dir : Direction) (days : Nat) : Decidable (goesOn dir days) := by
+  unfold goesOn; infer_instance
+
 /-- Recurring-aware pace projection. Mirrors `budgeting.ProjectBudgetPace`. -/
-def projectBudgetPace (dir : Direction) (spent limit posted sched start finish now : Int) :
-    BudgetPaceResult :=
+def projectBudgetPace (dir : Direction) (spent limit posted sched : Int) (days : Nat)
+    (start finish now : Int) : BudgetPaceResult :=
   let committed := if now < start then sched else posted + sched
   if finish ≤ now then
     let endedOver := if dir == .spend && decide (spent > limit) then spent - limit else 0
@@ -1170,7 +1177,7 @@ def projectBudgetPace (dir : Direction) (spent limit posted sched start finish n
   else
     let disc := max 0 (spent - posted)
     let projDisc :=
-      if start < finish ∧ start < now ∧ now < finish then
+      if goesOn dir days ∧ start < finish ∧ start < now ∧ now < finish then
         round (disc * (finish - start)) (now - start).toNat
       else
         disc
@@ -1192,18 +1199,23 @@ theorem dominates_exact_iff (committed proj : Int) :
     (committed ≥ proj / 2 + proj % 2) ↔ proj ≤ 2 * committed := by
   omega
 
-/-- **Reduction to `ProjectPace`.** With no recurring charges (`posted = 0, sched = 0`) and
-non-negative spend inside an unended period, `projectBudgetPace` matches `projectPace` exactly. -/
+/-- **Reduction to `ProjectPace`.** With no recurring charges (`posted = 0, sched = 0`), spending that
+goes on, and non-negative spend inside an unended period, `projectBudgetPace` matches `projectPace`
+exactly. -/
 theorem projectBudgetPace_matches_projectPace (dir : Direction)
-    (spent limit start finish now : Int) (hs : 0 ≤ spent) (hopen : now < finish) :
-    let bp := projectBudgetPace dir spent limit 0 0 start finish now
+    (spent limit : Int) (days : Nat) (start finish now : Int) (hd : goesOn dir days)
+    (hs : 0 ≤ spent) (hopen : now < finish) :
+    let bp := projectBudgetPace dir spent limit 0 0 days start finish now
     let lp := projectPace dir spent limit start finish now
     bp.projected = lp.projected ∧ bp.overBy = lp.overBy ∧ bp.onTrack = lp.onTrack := by
   have hnf : ¬(finish ≤ now) := by omega
   have hdisc : max 0 (spent - 0) = spent := by omega
   have hcom : (if now < start then (0 : Int) else 0 + 0) = 0 := by split <;> omega
+  have hgo : (goesOn dir days ∧ start < finish ∧ start < now ∧ now < finish) =
+      (start < finish ∧ start < now ∧ now < finish) := by simp [hd]
   unfold projectBudgetPace projectPace
   dsimp only
+  simp only [hgo]
   rw [ite_eq_right hnf, hcom, hdisc]
   generalize (if start < finish ∧ start < now ∧ now < finish then
       round (spent * (finish - start)) (now - start).toNat else spent) = proj
@@ -1227,12 +1239,12 @@ theorem projectBudgetPace_matches_projectPace (dir : Direction)
 `start < now < finish`, the projected spend is at least `spent + sched` (everything already spent
 plus recurring bills still due). -/
 theorem projectBudgetPace_lower_bound (dir : Direction)
-    (spent limit posted sched start finish now : Int)
+    (spent limit posted sched : Int) (days : Nat) (start finish now : Int)
     (h1 : start < now) (h2 : now < finish) (hp : posted ≤ spent) :
-    spent + sched ≤ (projectBudgetPace dir spent limit posted sched start finish now).projected := by
+    spent + sched ≤
+      (projectBudgetPace dir spent limit posted sched days start finish now).projected := by
   have hnf : ¬(finish ≤ now) := by omega
   have hns : ¬(now < start) := by omega
-  have hc : start < finish ∧ start < now ∧ now < finish := ⟨by omega, h1, h2⟩
   have hel : 0 < (now - start).toNat := by omega
   have hdisc : max 0 (spent - posted) = spent - posted := by omega
   have hmul : (spent - posted) * ((now - start).toNat : Int) ≤ (spent - posted) * (finish - start) := by
@@ -1242,15 +1254,62 @@ theorem projectBudgetPace_lower_bound (dir : Direction)
   rw [round_exact (spent - posted) (now - start).toNat hel] at hmono
   unfold projectBudgetPace
   dsimp only
-  rw [ite_eq_right hnf, ite_eq_right hns, hdisc, ite_eq_left hc]
+  rw [ite_eq_right hnf, ite_eq_right hns, hdisc]
   dsimp only
-  omega
+  split <;> omega
+
+/-- **One payment is no pace.** With spending besides bills on fewer than two days, nothing more is
+expected than what is spent and the bills still due. So a budget is only expected to go over when that
+alone is over the limit. -/
+theorem projectBudgetPace_once (spent limit posted sched : Int) (days : Nat)
+    (start finish now : Int) (hd : days < 2) (h1 : start ≤ now) (h2 : now < finish)
+    (hp : posted ≤ spent) :
+    let bp := projectBudgetPace .spend spent limit posted sched days start finish now
+    bp.projected = spent + sched ∧ bp.overBy = max 0 (spent + sched - limit) := by
+  have hnf : ¬(finish ≤ now) := by omega
+  have hns : ¬(now < start) := by omega
+  have hdisc : max 0 (spent - posted) = spent - posted := by omega
+  have hgo : ¬(goesOn .spend days ∧ start < finish ∧ start < now ∧ now < finish) := by
+    intro h
+    rcases h.1 with h | h
+    · exact Direction.noConfusion h
+    · omega
+  have hsum : posted + sched + (spent - posted) = spent + sched := by omega
+  unfold projectBudgetPace
+  dsimp only
+  rw [ite_eq_right hnf, ite_eq_right hns, hdisc, ite_eq_right hgo, hsum, ite_eq_right hns]
+  refine ⟨rfl, ?_⟩
+  by_cases hle : spent + sched ≤ limit
+  · rw [ite_eq_left hle]
+    dsimp only
+    omega
+  · rw [ite_eq_right hle]
+    dsimp only
+    omega
+
+/-- **More days never make a forecast lower**, so the rule only takes alarms away. -/
+theorem projectBudgetPace_once_le (dir : Direction) (spent limit posted sched : Int)
+    (one more : Nat) (start finish now : Int) (hd : one < 2) (h1 : start ≤ now)
+    (h2 : now < finish) (hp : posted ≤ spent) :
+    (projectBudgetPace .spend spent limit posted sched one start finish now).projected ≤
+      (projectBudgetPace dir spent limit posted sched more start finish now).projected := by
+  rw [(projectBudgetPace_once spent limit posted sched one start finish now hd h1 h2 hp).1]
+  by_cases h : start < now
+  · exact projectBudgetPace_lower_bound dir spent limit posted sched more start finish now h h2 hp
+  · have hnf : ¬(finish ≤ now) := by omega
+    have hns : ¬(now < start) := by omega
+    have hgo : ¬(goesOn dir more ∧ start < finish ∧ start < now ∧ now < finish) := by omega
+    unfold projectBudgetPace
+    dsimp only
+    rw [ite_eq_right hnf, ite_eq_right hns, ite_eq_right hgo]
+    dsimp only
+    omega
 
 /-- **Closed period behavior.** When `finish ≤ now`, `periodEnded = true`, `projected = 0`,
 `overBy = 0`, and for a spending budget `endedOverBy = max 0 (spent - limit)`. -/
-theorem projectBudgetPace_ended (spent limit posted sched start finish now : Int)
-    (h : finish ≤ now) :
-    let bp := projectBudgetPace .spend spent limit posted sched start finish now
+theorem projectBudgetPace_ended (spent limit posted sched : Int) (days : Nat)
+    (start finish now : Int) (h : finish ≤ now) :
+    let bp := projectBudgetPace .spend spent limit posted sched days start finish now
     bp.periodEnded = true ∧ bp.projected = 0 ∧ bp.overBy = 0 ∧
     bp.endedOverBy = max 0 (spent - limit) := by
   unfold projectBudgetPace

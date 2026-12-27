@@ -75,7 +75,7 @@ func TestCommittedRecognizesPaidTransferBills(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pace := ProjectBudgetPace(status, postedRec, scheduled, start, end, now)
+	pace := ProjectBudgetPace(status, postedRec, scheduled, 2, start, end, now)
 	if pace.Error != nil {
 		t.Fatal(pace.Error)
 	}

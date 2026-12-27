@@ -3,6 +3,7 @@
 package budgets_test
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 	"testing"
@@ -181,10 +182,12 @@ func seedSourceNearLimit(t *testing.T, f *kerneltest.Fixture, cur string, e0, e1
 		b := stored(t, f, spec.id)
 		b.Limit = money.New(spec.fre+extra, cur)
 		kerneltest.Seed(t, f, kernel.Budgets, b)
-		kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{
-			ID: "tx-" + spec.id, AccountID: "acct", CategoryID: spec.id,
-			Date: date(time.March, 2), Amount: money.New(-extra, cur),
-		})
+		for day := range 2 { // one payment would be no pace
+			kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{
+				ID: fmt.Sprint("tx-", spec.id, day), AccountID: "acct", CategoryID: spec.id,
+				Date: date(time.March, 2+day), Amount: money.New(-extra/2, cur),
+			})
+		}
 	}
 }
 

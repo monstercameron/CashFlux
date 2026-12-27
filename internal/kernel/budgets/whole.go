@@ -254,14 +254,60 @@ func (p picture) spendWhole(out *Whole, plans []budgeting.Status, all domain.Bud
 	if err != nil {
 		return none, budgeting.CommittedResult{}, err
 	}
+	once, days, err := p.spentOnce(plans, posted)
+	if err != nil {
+		return none, budgeting.CommittedResult{}, err
+	}
+	if paid, err = paid.Add(once); err != nil {
+		return none, budgeting.CommittedResult{}, err
+	}
 	scheduled := open.Required
 	if open.PaidByTransfer.IsPositive() {
 		if scheduled, err = scheduled.Add(open.PaidByTransfer); err != nil {
 			return none, budgeting.CommittedResult{}, err
 		}
 	}
-	pace := budgeting.ProjectBudgetPace(budgeting.Status{Budget: all, Spent: out.Spent.Amount, Remaining: out.Left.Amount}, paid, scheduled, p.from, p.to, p.now)
+	pace := budgeting.ProjectBudgetPace(budgeting.Status{Budget: all, Spent: out.Spent.Amount, Remaining: out.Left.Amount}, paid, scheduled, days, p.from, p.to, p.now)
 	return pace, open, pace.Error
+}
+
+// spentOnce adds up what the budgets without a pace of their own spent besides their bills: all of it on one
+// day of the days in view. All budgets together expect no more of that, as each of these budgets does. days is
+// on how many days the one that has the most of them spent something.
+func (p picture) spentOnce(plans []budgeting.Status, posted []domain.Transaction) (once money.Money, days int, err error) {
+	once = money.Zero(p.base)
+	list, scopes, own := make([]domain.Budget, len(plans)), map[string]domain.Budget{}, map[string]int{}
+	for i, plan := range plans {
+		list[i] = plan.Budget
+	}
+	for _, b := range p.spendingScopes() {
+		if own[b.ID], err = budgeting.SpendingDays(b, p.figures.Recurring, posted, p.from, p.to, p.rates); err != nil {
+			return once, 0, err
+		}
+		scopes[b.ID], days = b, max(days, own[b.ID])
+	}
+	union := budgeting.PrepareSpendUnion(p.figures.Categories, list)
+	for _, t := range posted {
+		parts, _, _ := union.AttributedContribution(budgeting.WholeIn(t, p.rates, p.base))
+		for id, part := range parts {
+			if own[id] > 1 {
+				continue
+			}
+			if bill, err := budgeting.PaysBill(scopes[id], p.figures.Recurring, t, p.rates); err != nil || bill {
+				if err != nil {
+					return once, 0, err
+				}
+				continue
+			}
+			if part, err = p.rates.Convert(part, p.base); err == nil {
+				once, err = once.Add(part)
+			}
+			if err != nil {
+				return once, 0, err
+			}
+		}
+	}
+	return once, days, nil
 }
 
 // runsOut is the first day that ends above the limit when bills are paid on their day and everything
