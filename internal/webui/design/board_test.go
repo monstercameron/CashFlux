@@ -206,3 +206,25 @@ func TestEmptyBoard(t *testing.T) {
 		t.Errorf("added %v, says %q", added, s.Text())
 	}
 }
+
+func TestBoardRoomReservesWideAndNarrowSpaceWithoutAriaBusy(t *testing.T) {
+	s := draw(t, webuitest.New(t), func(context.Context) h.Node {
+		return design.BoardRoom(96, 154)
+	})
+	room := s.QueryAll(`[data-board-room]`)
+	if len(room) != 1 {
+		t.Fatalf("got %d board rooms, want 1", len(room))
+	}
+	if got, _ := room[0].CSSVar("--room"); got != "96lh" {
+		t.Errorf("--room = %q, want 96lh", got)
+	}
+	if got, _ := room[0].CSSVar("--room-narrow"); got != "154lh" {
+		t.Errorf("--room-narrow = %q, want 154lh", got)
+	}
+	if got, _ := room[0].Attr("aria-hidden"); got != "true" {
+		t.Errorf("aria-hidden = %q, want true", got)
+	}
+	if got, ok := room[0].Attr("aria-busy"); ok || got != "" {
+		t.Errorf("board room must not set aria-busy, got %q", got)
+	}
+}

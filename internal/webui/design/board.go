@@ -19,6 +19,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
@@ -489,6 +490,25 @@ const BoardNearWindow = "120px 0px"
 // SecondaryBoardNearWindow keeps a second board sitting just below the viewport from mounting as
 // part of page opening; it mounts once it enters the viewport.
 const SecondaryBoardNearWindow = "0px 0px"
+
+var boardRoomStyle = ds.Lazy{Build: func() css.Sheet {
+	return css.Style(
+		css.Decls("height: var(--room-narrow, var(--room)); pointer-events: none"),
+		css.Media(atSplit, css.Decls("height: var(--room)")),
+	)
+}}
+
+// BoardRoom reserves approximate vertical space for a deferred secondary board until it enters
+// the viewport, using wideLines at split widths and narrowLines on single-column phones. It sets
+// aria-hidden="true" and no aria-busy so Back scroll restoration never waits on off-screen boards.
+func BoardRoom(wideLines, narrowLines int) h.Node {
+	wide := strconv.Itoa(max(wideLines, 1)) + "lh"
+	narrow := strconv.Itoa(max(narrowLines, 1)) + "lh"
+	return h.Div(boardRoomStyle.Sheet(), h.Data("board-room", ""),
+		css.BindProp("--room", rx.Const(wide)),
+		css.BindProp("--room-narrow", rx.Const(narrow)),
+		h.Aria("hidden", "true"))
+}
 
 // whenNear keeps the room of some lines until it comes near the window (or forceShow becomes true
 // for print, find-in-page, or fragment links), and builds then what belongs there.

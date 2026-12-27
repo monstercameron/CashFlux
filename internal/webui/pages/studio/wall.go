@@ -84,7 +84,8 @@ func (p *page) wall(ctx context.Context, found rx.Getter[studio.TileList]) h.Nod
 		if idx.Peek() == 0 {
 			return build(ctx)
 		}
-		return nearBoard(ctx, title, p.requestFull, build)
+		wide, narrow := boardRoomLines(board(rx.Untracked(), place).Tiles)
+		return nearBoard(ctx, title, wide, narrow, p.requestFull, build)
 	}))
 }
 
@@ -162,9 +163,26 @@ func (p *page) wallBatch(ctx context.Context, found rx.Getter[studio.TileList]) 
 	}
 }
 
+// boardRoomLines estimates a deferred secondary board's height in line-height units for both a
+// two-column desktop grid and a single-column phone layout without measuring layout before paint.
+func boardRoomLines(tiles []studio.TileRow) (wide, narrow int) {
+	var col [2]int
+	for _, tile := range tiles {
+		lines := roomFor(tile.Kind) + 6
+		narrow += lines
+		if col[0] <= col[1] {
+			col[0] += lines
+		} else {
+			col[1] += lines
+		}
+	}
+	wide = max(col[0], col[1])
+	return max(wide, 6), max(narrow, 6)
+}
+
 // nearBoard defers mounting secondary boards (their tile panels, menus, and resize observers)
 // until they enter the viewport, print, find-in-page, or receive focus.
-func nearBoard(ctx context.Context, title kit.Text, onExpand func(), build func(context.Context) h.Node) h.Node {
+func nearBoard(ctx context.Context, title kit.Text, wideLines, narrowLines int, onExpand func(), build func(context.Context) h.Node) h.Node {
 	show := rx.New(false)
 	expand := func() {
 		if !show.Peek() {
@@ -201,7 +219,7 @@ func nearBoard(ctx context.Context, title kit.Text, onExpand func(), build func(
 		h.IfElse(show.Get, build, func(ctx context.Context) h.Node {
 			return design.Panel(ctx, widgets.PanelOpts{
 				Title: title, HeadingLevel: 2,
-				Body: func(context.Context) h.Node { return h.Fragment() },
+				Body: func(context.Context) h.Node { return design.BoardRoom(wideLines, narrowLines) },
 			})
 		}),
 	)
