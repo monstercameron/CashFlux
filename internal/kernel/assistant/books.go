@@ -45,6 +45,11 @@ type books struct {
 	historyRead bool
 	history     []auditlog.Entry
 	trail       auditlog.Trail
+	firstLoaded bool
+	firstDay    time.Time
+	hasFirst    bool
+	spentFrom   time.Time
+	spentTo     time.Time
 }
 
 func readBooks(r kernel.Reader, now time.Time) (*books, error) {
@@ -127,6 +132,74 @@ func finishBooks(b *books, asked lookback.Asked) (*books, error) {
 	return b, err
 }
 
+// readInsightsBooks loads only what assistant.Insights needs (Settings, Transactions, TxnLinks,
+// Categories, and a 4-month lookback window plus the earliest transaction day), skipping
+// saving.Read's goals, earmarks, dues, balances, and full 10-year lookback construction.
+func readInsightsBooks(r kernel.Reader, now time.Time) (*books, bool, error) {
+	hasAccounts, err := kernel.HasAny(r, kernel.Accounts)
+	if err != nil {
+		return nil, false, err
+	}
+	settings, err := kernel.Settings(r)
+	if err != nil {
+		return nil, false, err
+	}
+	txns, err := kernel.List(r, kernel.Transactions)
+	if err != nil {
+		return nil, false, err
+	}
+	links, err := kernel.List(r, kernel.TxnLinks)
+	if err != nil {
+		return nil, false, err
+	}
+	categories, err := kernel.List(r, kernel.Categories)
+	if err != nil {
+		return nil, false, err
+	}
+	today := dateutil.DayStart(now)
+	b := &books{
+		r:          r,
+		now:        now,
+		links:      links,
+		categories: categories,
+		names:      make(map[string]string, len(categories)),
+	}
+	b.Today = today
+	b.Rates = kernelread.Rates(settings)
+	b.Transactions = txns
+	for _, c := range categories {
+		b.names[c.ID] = c.Name
+	}
+	b.firstDay, b.hasFirst, b.firstLoaded = earliestDay(txns, today)
+	from := dateutil.AddMonths(dateutil.MonthStart(today), -usualMonths).AddDate(0, 0, -paydayDays)
+	b.spentFrom, b.spentTo = from, today
+	if b.spent, err = lookback.New(txns, links, b.Rates, today, lookback.Asked{From: from, To: today}); err != nil {
+		return nil, false, err
+	}
+	return b, !hasAccounts, nil
+}
+
+func earliestDay(txns []domain.Transaction, today time.Time) (time.Time, bool, bool) {
+	var first, near time.Time
+	for i := range txns {
+		t := &txns[i]
+		if !near.IsZero() && !t.Date.Before(near) {
+			continue
+		}
+		if day := dateutil.CalendarDayUTC(t.Date); near.IsZero() || day.Before(first) {
+			first, near = day, day.AddDate(0, 0, 2)
+		}
+	}
+	return first, !near.IsZero() && !first.After(today), true
+}
+
+func (b *books) first() (time.Time, bool) {
+	if b.firstLoaded {
+		return b.firstDay, b.hasFirst
+	}
+	return b.spent.First()
+}
+
 // spentOn returns what was spent on a category and the ones below it, on everything without one.
 func (b *books) spentOn(categoryID string, days lookback.Period) (kernel.Total, int, error) {
 	if categoryID == "" {
@@ -135,7 +208,15 @@ func (b *books) spentOn(categoryID string, days lookback.Period) (kernel.Total, 
 	}
 	inside := categorytree.Descendants(b.categories, categoryID)
 	inside[categoryID] = true
-	asked, err := kernelread.Lookback(b.r, b.Today, lookback.Asked{Line: inCategories(inside)})
+	var (
+		asked *lookback.Book
+		err   error
+	)
+	if b.spentFrom.IsZero() || (!days.From.Before(b.spentFrom) && !days.To.After(b.spentTo)) {
+		asked, err = b.spent.Of(lookback.Asked{From: days.From, To: days.To, Line: inCategories(inside)})
+	} else {
+		asked, err = lookback.New(b.Transactions, b.links, b.Rates, b.Today, lookback.Asked{From: days.From, To: days.To, Line: inCategories(inside)})
+	}
 	if err != nil {
 		return kernel.Total{}, 0, err
 	}

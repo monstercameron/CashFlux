@@ -14,7 +14,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/flagverdict"
 	"github.com/monstercameron/CashFlux/internal/kernel"
-	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/spendpattern"
@@ -51,9 +50,12 @@ func (s service) do(ctx context.Context, name string, needs kernel.Access, plan 
 }
 
 func (s service) Insights(ctx context.Context) (Insights, error) {
-	return ask(ctx, s, func(b *books) (Insights, error) {
-		out := Insights{Today: b.Today, Empty: len(b.Accounts) == 0, CanEdit: s.k.Allows(kernel.EditRecords)}
-		var err error
+	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Insights, error) {
+		b, empty, err := readInsightsBooks(r, s.k.Now())
+		if err != nil {
+			return Insights{}, err
+		}
+		out := Insights{Today: b.Today, Empty: empty, CanEdit: s.k.Allows(kernel.EditRecords)}
 		if out.Month, err = b.month(); err != nil {
 			return out, err
 		}
@@ -173,7 +175,7 @@ func (b *books) judged(memory flagverdict.Memory, category domain.Category) (fro
 // shifts compares this month with the same days of the whole months before, by main category.
 func (b *books) shifts() ([]Shift, error) {
 	days, whole := b.sofar()
-	first, any := b.spent.First()
+	first, any := b.first()
 	memory, err := b.verdicts()
 	if err != nil || !any {
 		return nil, err
@@ -261,7 +263,7 @@ func verdictKey(categoryID string, month time.Time) string {
 func (b *books) purchases(categoryID string, of money.Money, days lookback.Period) (int, error) {
 	inside := categorytree.Descendants(b.categories, categoryID)
 	inside[categoryID] = true
-	book, err := kernelread.Lookback(b.r, b.Today, lookback.Asked{Line: inCategories(inside)})
+	book, err := b.spent.Of(lookback.Asked{From: days.From, To: days.To, Line: inCategories(inside)})
 	if err != nil {
 		return 0, err
 	}
@@ -288,7 +290,7 @@ func (b *books) purchases(categoryID string, of money.Money, days lookback.Perio
 func (b *books) habits() ([]Fact, error) {
 	month := dateutil.MonthStart(b.Today)
 	days := lookback.Period{From: dateutil.AddMonths(month, -usualMonths), To: month.AddDate(0, 0, -1)}
-	first, any := b.spent.First()
+	first, any := b.first()
 	if !any || first.After(days.From.AddDate(0, 0, paydayDays)) {
 		return nil, nil
 	}
