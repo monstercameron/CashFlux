@@ -154,7 +154,7 @@ func oldLowBalancesAndPaychecks(in Input) []notify.Candidate {
 	// Old paychecks:
 	least := f.threshold(notify.RulePaycheck)
 	for _, txn := range f.Transactions {
-		if least <= 0 || !txn.IsIncome() || !f.recent(txn, paycheckDays) {
+		if least <= 0 || !txn.IsIncome() || !f.recent(&txn, paycheckDays) {
 			continue
 		}
 		pay, ok := f.base(txn.Amount)

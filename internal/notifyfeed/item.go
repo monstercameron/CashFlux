@@ -74,7 +74,8 @@ type Outcome struct {
 //
 // A finding is raised once. While it holds, dismissing it is final. When it no longer holds, its
 // alert goes and it is forgotten, so it is raised again if it comes back. Alerts about something
-// that happened stay until the person removes them or the thing itself is deleted.
+// that happened stay until the person removes them or the thing itself is deleted; while it is recent they
+// say what holds now (see Found.holds).
 func Reconcile(items []Item, delivered notify.DeliveredLog, found Found, enabled func(ruleID string) bool, now time.Time) Outcome {
 	current := make(map[string]notify.Candidate, len(found.Candidates))
 	for _, c := range found.Candidates {
@@ -89,7 +90,7 @@ func Reconcile(items []Item, delivered notify.DeliveredLog, found Found, enabled
 	gone := make(map[string]Item)
 	for _, item := range items {
 		rule := item.Rule()
-		if rule != "" && known(rule) && !found.holds(item.ID, current) {
+		if rule != "" && known(rule) && !found.stands(item, current) {
 			if item.Subject != "" {
 				gone[rule+"@"+item.Subject] = item
 			}
@@ -202,10 +203,11 @@ func seconds(day time.Time) int64 {
 func follow(item *Item, c notify.Candidate, now time.Time) bool {
 	item.MemberID, item.Subject = c.MemberID, c.Subject
 	item.say(c)
+	item.Reason = c.Reason
 	worse := Rank(c.Severity.String()) > Rank(item.Severity)
 	item.Severity = c.Severity.String()
 	if worse {
-		item.Reason, item.Read, item.SnoozedUntil, item.At = c.Reason, false, 0, now.Unix()
+		item.Read, item.SnoozedUntil, item.At = false, 0, now.Unix()
 	}
 	return worse
 }

@@ -81,37 +81,56 @@ type Found struct {
 	// Missing holds the currencies without an exchange rate. Findings that need one are left out.
 	Missing []string
 
-	transactions map[string]bool
-	// unjudged holds the ids of the budgets that could not be worked out, or only in part.
+	// ages holds how many days ago each payment happened that counts for something, by its id. A payment
+	// of a later day has an age below zero.
+	ages map[string]int
+	// unjudged holds the alerts about which nobody can say whether they are still so, by rule and by what
+	// they are about: a budget that could not be worked out, or only in part, and whatever lacks an
+	// exchange rate.
 	unjudged map[string]bool
 }
 
-// needsRates reports whether a rule may have missed something because a rate is missing.
-func needsRates(ruleID string) bool {
-	switch ruleID {
-	case notify.RuleLowBalance, notify.RuleLarge, notify.RuleUnusual, notify.RulePaycheck, notify.RuleDigest:
-		return true
+func about(ruleID, subject string) string { return ruleID + "@" + subject }
+
+// window is how many days an alert about a payment follows what holds now.
+func window(ruleID string) int {
+	if ruleID == notify.RulePaycheck {
+		return paycheckDays
 	}
-	return false
+	return recentDays
 }
 
-// holds reports whether what an alert says is still so, or cannot be said not to be.
+// holds reports whether what an alert says is still so, or cannot be said not to be. An alert about a
+// payment says what holds now for as long as the payment is recent: a refund or a correction changes it or
+// ends it. After that it stays as it is, because it was right, until the payment is deleted or left out.
 func (f Found) holds(id string, current map[string]notify.Candidate) bool {
 	if _, ok := current[id]; ok {
 		return true
 	}
 	rule, _, _ := strings.Cut(id, "@")
-	if len(f.Missing) > 0 && needsRates(rule) {
-		return true
-	}
-	if rule == notify.RuleBudget {
-		return f.unjudged[aboutBudget(id)]
-	}
-	if !notify.Lasting(rule) {
-		return false
+	switch {
+	case rule == notify.RuleBudget:
+		return f.unjudged[about(rule, aboutBudget(id))]
+	case rule == notify.RuleDigest:
+		return f.unjudged[about(rule, "")]
+	case !notify.Lasting(rule):
+		return f.unjudged[about(rule, notify.ParseTarget(id).ID)]
 	}
 	target := notify.ParseTarget(id)
-	return target.Kind != notify.TargetTxn || f.transactions[target.ID]
+	if target.Kind != notify.TargetTxn {
+		return true
+	}
+	age, counts := f.ages[target.ID]
+	return counts && (age > window(rule) || age >= 0 && f.unjudged[about(rule, target.ID)])
+}
+
+// stands is holds for an alert that is on the page. That an account is overdrawn is found without an exchange
+// rate, so such an alert never waits for one.
+func (f Found) stands(item Item, current map[string]notify.Candidate) bool {
+	if _, ok := current[item.ID]; !ok && item.Rule() == notify.RuleLowBalance && item.Severity == notify.SeverityCritical.String() {
+		return false
+	}
+	return f.holds(item.ID, current)
 }
 
 // Find runs every rule over the data. Rules that are switched off are run too, because an alert
@@ -126,18 +145,8 @@ func Find(in Input) Found {
 			f.refunds[link.TxnIDs[1]] = true
 		}
 	}
-	txns := f.activity()
-	f.found.transactions = make(map[string]bool, len(txns))
-	for i := range txns {
-		txn := &txns[i]
-		if !txn.CountsInReports() || txn.IsBalanceCheckpoint() || txn.Amount.IsZero() {
-			continue
-		}
-		if txn.IsIncome() && (txn.IsMoneyBack() || f.refunds[txn.ID]) {
-			continue
-		}
-		f.found.transactions[txn.ID] = true
-	}
+	f.found.unjudged = make(map[string]bool)
+	f.age()
 	f.found.Missing = f.missing()
 	for _, rule := range []func(){
 		f.missingRates, f.staleBalances, f.billsDue, f.budgets, f.taskReminders, f.digest,
@@ -153,6 +162,33 @@ type finder struct {
 	today   time.Time
 	refunds map[string]bool
 	found   Found
+}
+
+// age notes how long ago every payment happened that an alert can be about. What is left out of reports, moves
+// money between accounts or only corrects a balance is none, and money back is no pay.
+func (f *finder) age() {
+	f.found.ages = make(map[string]int, len(f.Transactions))
+	for i := range f.Transactions {
+		txn := &f.Transactions[i]
+		if !txn.CountsInReports() || txn.IsBalanceCheckpoint() || txn.IsTransfer() || txn.Amount.IsZero() ||
+			txn.IsIncome() && (txn.IsMoneyBack() || f.refunds[txn.ID]) {
+			continue
+		}
+		f.found.ages[txn.ID] = f.daysAgo(txn)
+	}
+	// What is left of a payment after its refund is what needs a rate.
+	txns := f.activity()
+	for i := range txns {
+		if _, rated := f.base(txns[i].Amount); !rated {
+			for _, rule := range []string{notify.RuleLarge, notify.RuleUnusual, notify.RulePaycheck} {
+				f.found.unjudged[about(rule, txns[i].ID)] = true
+			}
+		}
+	}
+}
+
+func (f *finder) daysAgo(txn *domain.Transaction) int {
+	return dateutil.DaysBetween(dateutil.DayStart(txn.Date), f.today)
 }
 
 func (f *finder) activity() []domain.Transaction {
@@ -290,10 +326,9 @@ func (f *finder) billsDue() {
 // budgets reports budgets the way the Budgets page shows them: a bill of the budget that was paid by
 // transfer is spent too. Reaching a savings budget is good news, so those are left out.
 func (f *finder) budgets() {
-	f.found.unjudged = make(map[string]bool)
 	for _, b := range f.Budgets {
 		if !b.Valid || len(b.NoRate) > 0 {
-			f.found.unjudged[b.Budget.ID] = true
+			f.found.unjudged[about(notify.RuleBudget, b.Budget.ID)] = true
 		}
 		status := b.Status.Stands()
 		over := status.State == budgeting.StateOver

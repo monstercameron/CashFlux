@@ -11,14 +11,15 @@ import (
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/notify"
+	"github.com/monstercameron/CashFlux/internal/payeebase"
 	"github.com/monstercameron/CashFlux/internal/period"
 	"github.com/monstercameron/CashFlux/internal/reports"
 	"github.com/monstercameron/CashFlux/internal/unusual"
 )
 
 // recent reports whether a transaction happened today or in the days before.
-func (f *finder) recent(txn domain.Transaction, days int) bool {
-	age := dateutil.DaysBetween(dateutil.DayStart(txn.Date), f.today)
+func (f *finder) recent(txn *domain.Transaction, days int) bool {
+	age := f.daysAgo(txn)
 	return age >= 0 && age <= days
 }
 
@@ -37,7 +38,7 @@ func (f *finder) largeCharges() {
 	txns := f.activity()
 	for i := range txns {
 		txn := &txns[i]
-		if limit <= 0 || !txn.CountsInReports() || txn.IsBalanceCheckpoint() || !txn.IsExpense() || !f.recent(*txn, recentDays) {
+		if limit <= 0 || !txn.CountsInReports() || txn.IsBalanceCheckpoint() || !txn.IsExpense() || !f.recent(txn, recentDays) {
 			continue
 		}
 		charge, ok := f.base(txn.Amount.Abs())
@@ -57,19 +58,36 @@ func (f *finder) largeCharges() {
 
 // unusualCharges reports charges far above what the same merchant normally bills.
 func (f *finder) unusualCharges() {
+	floor := f.threshold(notify.RuleUnusual)
+	unrated := make(map[string]bool) // merchants with a payment that has no rate, so nobody knows what is usual
 	known := func(txn *domain.Transaction) bool {
-		if !txn.CountsInReports() || txn.IsBalanceCheckpoint() {
+		if !txn.CountsInReports() || txn.IsBalanceCheckpoint() || f.daysAgo(txn) < 0 {
 			return false
 		}
 		_, ok := f.base(txn.Amount)
-		return ok && !dateutil.DayStart(txn.Date).After(f.today)
+		if !ok && txn.IsExpense() {
+			unrated[merchant(txn)] = true
+		}
+		return ok
 	}
 	txns := f.activity()
-	job := unusual.NewMerchantJob(txns, known, f.threshold(notify.RuleUnusual), f.today.AddDate(0, 0, -recentDays), f.Rates)
+	// The job compares moments and the alerts go by days, so it starts a day early.
+	job := unusual.NewMerchantJob(txns, known, floor, f.today.AddDate(0, 0, -recentDays-1), f.Rates)
 	for !job.Step(len(txns) + 1) {
+	}
+	if len(unrated) > 0 {
+		for i := range txns {
+			txn := &txns[i]
+			if charge, ok := f.base(txn.Amount.Abs()); ok && charge.Amount >= floor && f.recent(txn, recentDays) && unrated[merchant(txn)] {
+				f.found.unjudged[about(notify.RuleUnusual, txn.ID)] = true
+			}
+		}
 	}
 	for _, finding := range job.Findings() {
 		txn := finding.Transaction
+		if !f.recent(&txn, recentDays) {
+			continue
+		}
 		charge := f.amount(money.New(finding.AmountMinor, f.Rates.Base))
 		typical := f.amount(money.New(finding.TypicalMinor, f.Rates.Base))
 		label, paid := described(txn.Payee, txn.Desc), txn.Amount.Abs()
@@ -84,12 +102,17 @@ func (f *finder) unusualCharges() {
 	}
 }
 
+// merchant returns the name by which the payments to somebody are put together.
+func merchant(txn *domain.Transaction) string {
+	return payeebase.Key(domain.Transaction{Payee: described(txn.Payee, txn.Desc)})
+}
+
 func (f *finder) paychecks() {
 	least := f.threshold(notify.RulePaycheck)
 	txns := f.activity()
 	for i := range txns {
 		txn := &txns[i]
-		if least <= 0 || !txn.CountsInReports() || txn.IsBalanceCheckpoint() || !txn.IsIncome() || txn.IsMoneyBack() || f.refunds[txn.ID] || !f.recent(*txn, paycheckDays) {
+		if least <= 0 || !txn.CountsInReports() || txn.IsBalanceCheckpoint() || !txn.IsIncome() || txn.IsMoneyBack() || f.refunds[txn.ID] || !f.recent(txn, paycheckDays) {
 			continue
 		}
 		pay, ok := f.base(txn.Amount)
@@ -127,6 +150,9 @@ func (f *finder) lowBalances() {
 			continue
 		}
 		inBase, ok := f.base(balance)
+		if !ok {
+			f.found.unjudged[about(notify.RuleLowBalance, a.ID)] = true
+		}
 		if !balance.IsNegative() && (!ok || inBase.Amount >= floor) {
 			continue
 		}
@@ -162,6 +188,9 @@ func (f *finder) digest() {
 	start, _ := current.Range()
 	from, to := current.Shift(-1).Range()
 	flow, err := reports.IncomeVsExpense(f.Activity, from, to, f.Rates)
+	if err != nil {
+		f.found.unjudged[about(notify.RuleDigest, "")] = true
+	}
 	if err != nil || (flow.Income == 0 && flow.Expense == 0) {
 		return
 	}

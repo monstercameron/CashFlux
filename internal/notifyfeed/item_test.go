@@ -5,6 +5,7 @@ package notifyfeed
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"testing"
 	"time"
@@ -32,13 +33,10 @@ type state struct {
 	delivered notify.DeliveredLog
 }
 
-func (s *state) check(t *testing.T, at time.Time, transactions []string, found ...notify.Candidate) []Item {
+// check reconciles with what a check found. ages is how many days ago each payment there is happened.
+func (s *state) check(t *testing.T, at time.Time, ages map[string]int, found ...notify.Candidate) []Item {
 	t.Helper()
-	f := Found{Candidates: found, transactions: map[string]bool{}}
-	for _, id := range transactions {
-		f.transactions[id] = true
-	}
-	out := Reconcile(s.items, s.delivered, f, everyRule, at)
+	out := Reconcile(s.items, s.delivered, Found{Candidates: found, ages: ages}, everyRule, at)
 	s.items, s.delivered = out.Items, out.Delivered
 	return out.Raised
 }
@@ -77,8 +75,8 @@ func TestDismissalLastsWhileItHolds(t *testing.T) {
 func TestWhatHappenedStaysUntilItIsUndone(t *testing.T) {
 	large := finding(notify.RuleLarge, "txn:sofa", "", notify.SeverityWarning)
 	var s state
-	s.check(t, now, []string{"sofa"}, large)
-	s.check(t, now.AddDate(0, 2, 0), []string{"sofa"})
+	s.check(t, now, map[string]int{"sofa": 0}, large)
+	s.check(t, now.AddDate(0, 2, 0), map[string]int{"sofa": 61})
 	if len(s.items) != 1 {
 		t.Fatal("the alert went although the charge is still there")
 	}
@@ -91,6 +89,131 @@ func TestWhatHappenedStaysUntilItIsUndone(t *testing.T) {
 	s.check(t, now, nil)
 	if !has(s.items, note.ID) {
 		t.Error("an alert from elsewhere was removed")
+	}
+}
+
+// While a payment is recent its alert says what holds now, or goes. After that it stays as it was.
+func TestAnAlertFollowsARecentPayment(t *testing.T) {
+	sofa := func(change func(*Input), at time.Time) Found {
+		return Find(input(func(in *Input) {
+			in.Now = at
+			in.Transactions = []domain.Transaction{
+				spent("sofa", "Sofas", day(time.March, 1), usd(-80000)),
+				{ID: "pay", AccountID: "a", Payee: "Acme", Date: day(time.March, 17), Amount: usd(300000)},
+			}
+			if change != nil {
+				change(in)
+			}
+		}))
+	}
+	refunded := func(minor int64) func(*Input) {
+		return func(in *Input) {
+			in.Activity = slices.Clone(in.Transactions)
+			in.Activity[0].Amount = usd(-80000 + minor)
+		}
+	}
+	first := Reconcile(nil, notify.NewDeliveredLog(), sofa(nil, now), everyRule, now)
+	late := now.AddDate(0, 0, 40)
+	for _, tc := range []struct {
+		name   string
+		at     time.Time
+		change func(*Input)
+		want   map[string]int64
+	}{
+		{"nothing happened", now, nil, map[string]int64{"sofa": 80000, "pay": 300000}},
+		{"part came back", now, refunded(20000), map[string]int64{"sofa": 60000, "pay": 300000}},
+		{"most came back", now, refunded(60000), map[string]int64{"pay": 300000}},
+		{"all came back", now, refunded(80000), map[string]int64{"pay": 300000}},
+		{"the pay was a typing mistake", now, func(in *Input) { in.Transactions[1].Amount = usd(5000) }, map[string]int64{"sofa": 80000}},
+		{"moved ahead", now, func(in *Input) { in.Transactions[0].Date = now.AddDate(0, 0, 5) }, map[string]int64{"pay": 300000}},
+		{"no rate any more", now, func(in *Input) { in.Transactions[0].Amount = money.New(-80000, "CHF") }, map[string]int64{"sofa": 80000, "pay": 300000}},
+		{"no rate and all came back", now, func(in *Input) {
+			in.Transactions[0].Amount = money.New(-80000, "CHF")
+			in.Activity = slices.Clone(in.Transactions)
+			in.Activity[0].Amount = money.Zero("CHF")
+		}, map[string]int64{"pay": 300000}},
+		{"a rate is missing elsewhere", now, func(in *Input) {
+			refunded(60000)(in)
+			in.Accounts = append(in.Accounts, checking(money.New(100, "CHF"), func(a *domain.Account) { a.ID = "swiss" }))
+		}, map[string]int64{"pay": 300000}},
+		{"long ago", late, nil, map[string]int64{"sofa": 80000, "pay": 300000}},
+		{"long ago and most came back", late, refunded(60000), map[string]int64{"sofa": 80000, "pay": 300000}},
+		{"long ago and left out", late, func(in *Input) { in.Transactions[0].ExcludeFromReports = true }, map[string]int64{"pay": 300000}},
+		{"long ago and deleted", late, func(in *Input) { in.Transactions = in.Transactions[1:] }, map[string]int64{"pay": 300000}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := map[string]int64{}
+			for _, item := range Reconcile(first.Items, first.Delivered, sofa(tc.change, tc.at), everyRule, tc.at).Items {
+				if notify.Lasting(item.Rule()) {
+					got[notify.ParseTarget(item.ID).ID] = item.Amount.Amount
+				}
+			}
+			if !maps.Equal(got, tc.want) {
+				t.Errorf("alerts about %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// An account in a currency without a rate can only be told to be overdrawn, and that ends with the deposit.
+func TestAnOverdraftEndsWithoutARate(t *testing.T) {
+	found := func(minor int64) Found {
+		return Find(input(func(in *Input) { in.Accounts = []domain.Account{checking(money.New(minor, "CHF"))} }))
+	}
+	low := func(out Outcome) int {
+		n := 0
+		for _, item := range out.Items {
+			if item.Rule() == notify.RuleLowBalance {
+				n++
+			}
+		}
+		return n
+	}
+	first := Reconcile(nil, notify.NewDeliveredLog(), found(-5000), everyRule, now)
+	if low(first) != 1 {
+		t.Fatalf("got %+v", first.Items)
+	}
+	if after := Reconcile(first.Items, first.Delivered, found(5000), everyRule, now); low(after) != 0 {
+		t.Errorf("still told to be overdrawn: %+v", after.Items)
+	}
+}
+
+// The usual charge changes with the payments, and so does what an alert says about it.
+func TestAnUnusualChargeStaysToldToItsLastDay(t *testing.T) {
+	found := func(at time.Time, minor int64, code string) Found {
+		return Find(input(func(in *Input) {
+			in.Now = at
+			for i := range 6 {
+				in.Transactions = append(in.Transactions, spent(fmt.Sprint("usual", i), "Power Co", day(time.January, 1+i), usd(-5000)))
+			}
+			in.Transactions[0].Amount.Currency = code
+			in.Transactions = append(in.Transactions, spent("high", "Power Co", day(time.March, 1), usd(minor)))
+		}))
+	}
+	start := day(time.March, 2)
+	first := Reconcile(nil, notify.NewDeliveredLog(), found(start, -40000, "USD"), everyRule, start)
+	for _, tc := range []struct {
+		name  string
+		at    time.Time
+		minor int64
+		code  string
+		want  bool
+	}{
+		{"now", start, -40000, "USD", true},
+		{"corrected", start, -5000, "USD", false},
+		{"nobody knows what is usual", start, -40000, "CHF", true},
+		{"corrected, whatever is usual", start, -500, "CHF", false},
+		{"last day", start.AddDate(0, 0, 29), -40000, "USD", true},
+		{"the day after", start.AddDate(0, 0, 30), -40000, "USD", true},
+		{"corrected after that", start.AddDate(0, 0, 30), -5000, "USD", true},
+	} {
+		for _, zone := range []*time.Location{time.UTC, time.FixedZone("west", -8*3600), time.FixedZone("east", 9*3600)} {
+			at := time.Date(tc.at.Year(), tc.at.Month(), tc.at.Day(), 12, 0, 0, 0, zone)
+			got := has(Reconcile(first.Items, first.Delivered, found(at, tc.minor, tc.code), everyRule, at).Items, notify.RuleUnusual+"@unusual:high")
+			if got != tc.want {
+				t.Errorf("%s, %s: told %v, want %v", tc.name, zone, got, tc.want)
+			}
+		}
 	}
 }
 
