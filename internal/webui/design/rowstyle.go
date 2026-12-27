@@ -115,7 +115,7 @@ var (
 	}}
 	rowStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("position: relative; display: grid; break-inside: avoid; "+rowColumns+"; align-items: baseline; row-gap: var(--fw-space-2xs); padding: var(--row-pad, var(--fw-space-sm)) var(--row-inset); border-block-start: var(--fw-line-subtle); font-size: var(--fw-text-base); line-height: var(--fw-leading-normal); color: var(--fw-fg)"),
-			css.Container(narrowList, css.Decls("--moved: 1")),
+			css.AttrSel(`[data-figure="true"]`, css.Container(narrowList, css.Decls("--moved: 1"))),
 			// Long words are divided where people divide them. Shorter ones go to the next line as a whole.
 			css.Container(slimList, css.Decls("--moved: 1; word-break: normal; overflow-wrap: break-word; hyphens: auto; "+fmt.Sprintf(slimTitle, "var(--fw-text-base)")), css.RawDecl("hyphenate-limit-chars", "12 5 4")),
 			// The line above a row does not open it, so it does not count.
@@ -146,7 +146,7 @@ var (
 
 	rowTitleStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("grid-column: 2; grid-row: 1; min-width: 0; word-break: normal; overflow-wrap: break-word"),
-			css.Container(narrowList, css.Decls("grid-column: 2 / -1")),
+			css.AttrSel(`[data-figure="true"]`, css.Container(narrowList, css.Decls("grid-column: 2 / -1"))),
 			// Only a word that is longer than the line is divided.
 			css.Container(slimList, css.Decls("grid-column: 2 / -1")),
 			css.Container(abreastList, css.Decls("grid-column: 2 / var(--title-end, 3)")))
@@ -241,7 +241,7 @@ var (
 	rowActionsStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("position: relative; z-index: 1; grid-column: 2 / -1; grid-row: calc(4 + var(--moved, 0)); justify-self: end; display: var(--resting-line, flex); visibility: var(--resting, visible); flex-wrap: wrap; justify-content: end; gap: var(--fw-space-2xs); margin-block-end: calc(-1 * var(--fw-space-xs))"), wordsAtEdge,
 			css.AttrSel(`[data-under-title="true"]`, css.Decls("grid-row: calc(2 + var(--moved, 0))")),
-			css.AttrSel(`[data-compact="true"]`, css.Decls("grid-column: 5; grid-row: 1; flex-wrap: nowrap; margin-inline: var(--fw-space-sm) 0; "+onFirstLine), css.Media(ds.Coarse, css.Decls(onFirstLineTouch)), css.Container(narrowList, css.Decls("grid-row: 2")), css.Container(slimList, css.Decls("grid-row: 2"))),
+			css.AttrSel(`[data-compact="true"]`, css.Decls("grid-column: 5; grid-row: 1; flex-wrap: nowrap; margin-inline: var(--fw-space-sm) 0; "+onFirstLine), css.Media(ds.Coarse, css.Decls(onFirstLineTouch)), css.AttrSel(`[data-figure="true"]`, css.Container(narrowList, css.Decls("grid-row: 2"))), css.Container(slimList, css.Decls("grid-row: 2"))),
 			css.AttrSel(`[data-brief="true"]`, css.Decls("grid-column: 5 / -1; grid-row: calc(2 + var(--moved, 0)); flex-wrap: nowrap; margin-inline-start: var(--fw-space-sm); "+onFirstLine), css.Media(ds.Coarse, css.Decls(onFirstLineTouch))),
 			css.Container(wideList, css.Decls(wideActions),
 				css.AttrSel(`[data-brief="true"]`, css.Decls(wideActions+"; grid-row: 1")),
@@ -256,7 +256,7 @@ var (
 	// sideways and cut off the first letters.
 	rowMenuStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("position: relative; z-index: 1; display: var(--resting-line, flex); visibility: var(--resting, visible); grid-column: 6; grid-row: 1; margin-inline: var(--fw-space-xs) calc(-1 * min(var(--fw-space-xs), var(--row-inset, 0px))); "+onFirstLine),
-			css.Container(narrowList, css.Decls("grid-row: 2")), css.Container(slimList, css.Decls("grid-row: 2")), css.Container(wideList, css.Decls("display: flex; grid-column: var(--menu-column, 6); "+inTheMiddle)), css.Media(ds.Coarse, css.Decls(onFirstLineTouch)),
+			css.AttrSel(`[data-figure="true"]`, css.Container(narrowList, css.Decls("grid-row: 2"))), css.Container(slimList, css.Decls("grid-row: 2")), css.Container(wideList, css.Decls("display: flex; grid-column: var(--menu-column, 6); "+inTheMiddle)), css.Media(ds.Coarse, css.Decls(onFirstLineTouch)),
 			css.AttrSel(`[data-figure="true"]`, css.Container(wideList, css.Decls(besideFigure))))
 	}}
 )

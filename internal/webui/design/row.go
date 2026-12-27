@@ -40,11 +40,13 @@ func drawRow(ctx context.Context, o RowsOpts, item rx.Read[Row], tree rx.Getter[
 	if o.Abreast {
 		titlePlace = css.BindProp("--title-end", func(t *rx.Track) string { return strconv.Itoa(titleEnd(item.Get(t))) })
 	}
+	figure := row.Reading != "" || row.Total != nil
+	besideIt := h.Data("figure", strconv.FormatBool(figure))
 	if selection == nil {
-		parts = append(parts, left(ctx), h.Div(rowTitleStyle.Sheet(), titlePlace, sign, title(ctx)))
+		parts = append(parts, left(ctx), h.Div(rowTitleStyle.Sheet(), titlePlace, besideIt, sign, title(ctx)))
 	} else {
 		parts = append(parts, h.IfElse(selection.active, func(ctx context.Context) h.Node { return selection.rowBox(ctx, item, id) }, left),
-			h.Div(rowTitleStyle.Sheet(), titlePlace, sign, h.IfElse(selection.active, func(context.Context) h.Node { return rowLabel(item, id) }, title)))
+			h.Div(rowTitleStyle.Sheet(), titlePlace, besideIt, sign, h.IfElse(selection.active, func(context.Context) h.Node { return rowLabel(item, id) }, title)))
 	}
 	details := rowDetails(ctx, item, o.Abreast)
 	lines, below := len(details), h.Fragment()
@@ -72,8 +74,6 @@ func drawRow(ctx context.Context, o RowsOpts, item rx.Read[Row], tree rx.Getter[
 	if row.hasCourse() {
 		parts = append(parts, courseLine(item))
 	}
-	figure := row.Reading != "" || row.Total != nil
-	besideIt := h.Data("figure", strconv.FormatBool(figure))
 	if figure {
 		parts = append(parts, h.Div(rowEndStyle.Sheet(), rowEnd(ctx, item)))
 	}

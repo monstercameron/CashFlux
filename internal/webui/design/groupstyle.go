@@ -29,6 +29,7 @@ var (
 	groupHeadStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: grid; "+rowColumns+"; align-items: baseline; padding: var(--head-pad, var(--fw-space-md)) var(--row-inset) var(--fw-space-2xs); font-size: var(--fw-text-base); line-height: var(--fw-leading-normal)"),
 			css.AttrSel(`[data-alone="true"]`, css.Decls("padding-block-end: var(--fw-space-md)")),
+			css.Container(narrowList, css.Decls("--moved: 1")),
 			css.Container(slimList, css.Decls("--moved: 1")),
 			css.Container(wideList, css.Decls("grid-column: 1 / -1; grid-template-columns: subgrid")))
 	}}

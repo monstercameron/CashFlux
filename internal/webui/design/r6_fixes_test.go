@@ -226,6 +226,39 @@ func TestEditorSummaryLinksAndDockAndCategorySignCSS(t *testing.T) {
 	}
 }
 
+func TestNarrowGroupHeadAndFigurelessRowMenuCSS(t *testing.T) {
+	mux := router.New()
+	mux.Handle("/t", func(ctx context.Context, _ *router.Context) h.Node {
+		return h.Div(
+			h.Div(groupHeadStyle.Sheet()),
+			h.Div(rowStyle.Sheet()),
+			h.Div(rowTitleStyle.Sheet()),
+			h.Div(rowMenuStyle.Sheet()),
+		)
+	})
+	sheetCSS := strings.ReplaceAll(testkit.RenderSSR(t, app.New(mux), "/t").CSS, " ", "")
+	// R7-7-2: groupHeadStyle must set --moved: 1 at 18rem so group notes drop below the moved total.
+	if !strings.Contains(sheetCSS, "@container(max-width:18rem){."+groupHeadStyle.Sheet().ClassName()+"{--moved:1}}") {
+		t.Errorf("groupHeadStyle missing --moved:1 in @container(max-width:18rem):\n%s", sheetCSS)
+	}
+	// R7-7-4: at 18rem, row menu, row title full-span, and --moved:1 only apply when data-figure="true".
+	menuClass := rowMenuStyle.Sheet().ClassName()
+	if strings.Contains(sheetCSS, "@container(max-width:18rem){."+menuClass+"{grid-row:2}}") {
+		t.Errorf("rowMenuStyle must not unconditionally move to grid-row:2 at 18rem without data-figure=\"true\":\n%s", sheetCSS)
+	}
+	if !strings.Contains(sheetCSS, "@container(max-width:18rem){."+menuClass+`[data-figure="true"]{grid-row:2}}`) {
+		t.Errorf("rowMenuStyle must move to grid-row:2 at 18rem when data-figure=\"true\":\n%s", sheetCSS)
+	}
+	titleClass := rowTitleStyle.Sheet().ClassName()
+	if !strings.Contains(sheetCSS, "@container(max-width:18rem){."+titleClass+`[data-figure="true"]{grid-column:2/-1}}`) {
+		t.Errorf("rowTitleStyle must span 2/-1 at 18rem only when data-figure=\"true\":\n%s", sheetCSS)
+	}
+	rowClass := rowStyle.Sheet().ClassName()
+	if !strings.Contains(sheetCSS, "@container(max-width:18rem){."+rowClass+`[data-figure="true"]{--moved:1}}`) {
+		t.Errorf("rowStyle must set --moved:1 at 18rem only when data-figure=\"true\":\n%s", sheetCSS)
+	}
+}
+
 func TestPeriodAndSmartTooltipReactToLocaleSignal(t *testing.T) {
 	bundle := Bundle()
 	AddLanguage(bundle, "es", i18n.Catalog{Messages: map[string]string{
