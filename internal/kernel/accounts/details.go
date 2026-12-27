@@ -160,7 +160,7 @@ func readDetailsBooks(r kernel.Reader, now, today time.Time, account domain.Acco
 	}
 	if bal, err := ledger.BalanceThrough(account, own, b.today); err == nil {
 		b.stored[account.ID] = bal
-		if reserved, rErr := sweep.Reserved(account, b.goals, b.earmarks, b.rates); rErr == nil {
+		if reserved, rErr := sweep.Reserved(account, b.goals, b.earmarks, b.holdings.accounts, b.rates); rErr == nil {
 			b.holdings.known[account.ID] = holding{balance: bal.Amount, reserved: reserved.Amount}
 		}
 	}

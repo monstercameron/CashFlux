@@ -96,6 +96,7 @@ func readFrom(r kernel.Reader, now time.Time, debts *kernelread.Debts) (Book, er
 	if b.decided, err = kernel.List(r, kernel.Earmarks); err != nil {
 		return b, err
 	}
+	b.decided = waiting.Active(b.decided, b.Accounts)
 	links, err := kernel.List(r, kernel.TxnLinks)
 	if err != nil {
 		return b, err

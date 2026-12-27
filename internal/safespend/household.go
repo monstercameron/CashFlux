@@ -194,19 +194,20 @@ func sorted(codes []string) []string { return slices.Compact(slices.Sorted(slice
 // cash, one amount for each place in its currency. What a bill in owed takes for the same place is not
 // in it: money shared out for a card also pays its minimum.
 func (h Household) Planned(owed Owed) (Part, error) {
+	active := waiting.Active(h.Earmarks, h.Accounts)
 	cash := map[string]bool{}
 	for _, account := range h.Accounts {
 		cash[account.ID] = h.holdsCash(account)
 	}
 	var failed error
 	due := func(place string) money.Money {
-		total, err := paidInto(place, h.Earmarks, owed)
+		total, err := paidInto(place, active, owed)
 		if err != nil {
 			failed = err
 		}
 		return total
 	}
-	amounts, err := waiting.TakenOff(h.Earmarks, func(id string) bool { return cash[id] }, due)
+	amounts, err := waiting.TakenOff(active, func(id string) bool { return cash[id] }, due)
 	if err == nil {
 		err = failed
 	}

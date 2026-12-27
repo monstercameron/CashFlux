@@ -19,6 +19,49 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
+// Counts reports whether a waiting transfer still counts: neither its source nor its destination is
+// an archived account. An account missing from lookup counts as not archived, so member-scoped views
+// and older entries whose account is unknown keep working.
+func Counts(e domain.Earmark, account func(id string) (domain.Account, bool)) bool {
+	if e.FromID != "" {
+		if from, ok := account(e.FromID); ok && from.Archived {
+			return false
+		}
+	}
+	if e.DestinationID != "" {
+		if to, ok := account(e.DestinationID); ok && to.Archived {
+			return false
+		}
+	}
+	return true
+}
+
+// Filter returns the waiting transfers for which Counts reports true.
+func Filter(all []domain.Earmark, account func(id string) (domain.Account, bool)) []domain.Earmark {
+	if len(all) == 0 {
+		return nil
+	}
+	var out []domain.Earmark
+	for _, e := range all {
+		if Counts(e, account) {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// Active returns the waiting transfers that still count for accounts (see Counts).
+func Active(all []domain.Earmark, accounts []domain.Account) []domain.Earmark {
+	if len(all) == 0 {
+		return nil
+	}
+	byID := make(map[string]domain.Account, len(accounts))
+	for _, a := range accounts {
+		byID[a.ID] = a
+	}
+	return Filter(all, func(id string) (domain.Account, bool) { a, ok := byID[id]; return a, ok })
+}
+
 // Since is the day a transfer was decided. A transfer from before does not make it.
 func Since(e domain.Earmark) time.Time { return dateutil.CalendarDayUTC(e.CreatedAt) }
 
@@ -146,7 +189,7 @@ func without(amount, due money.Money) (money.Money, error) {
 // that is just as much. Without one it counts for the oldest entries, as long as its money lasts:
 // somebody may pay two decisions in one go. formal/allocation/Share.tla shows why the order matters.
 func Made(all []domain.Earmark, added []domain.Transaction, account func(id string) (domain.Account, bool), rates currency.Rates) ([]string, error) {
-	open := slices.Clone(all)
+	open := Filter(all, account)
 	slices.SortFunc(open, func(a, b domain.Earmark) int {
 		return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), cmp.Compare(a.ID, b.ID))
 	})

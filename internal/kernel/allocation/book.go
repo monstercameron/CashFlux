@@ -19,6 +19,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/transfer"
+	"github.com/monstercameron/CashFlux/internal/waiting"
 )
 
 // book is everything a plan is made from, as it stands at one moment.
@@ -101,6 +102,7 @@ func read(r kernel.Reader, now time.Time) (*book, error) {
 	if b.waiting, err = kernel.List(r, kernel.Earmarks); err != nil {
 		return nil, err
 	}
+	b.waiting = waiting.Active(b.waiting, b.Accounts)
 	return b, b.readCash()
 }
 

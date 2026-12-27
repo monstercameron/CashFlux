@@ -200,7 +200,7 @@ func (e *engine) spare(h household, effect workflow.Effect) (int64, string, erro
 	if err != nil {
 		return 0, ProblemNoBalance, nil
 	}
-	aside, err := sweep.Reserved(from, goals, earmarks, h.rates)
+	aside, err := sweep.Reserved(from, goals, earmarks, h.accounts, h.rates)
 	if err != nil {
 		return 0, ProblemNoBalance, nil
 	}

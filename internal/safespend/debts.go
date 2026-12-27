@@ -127,7 +127,7 @@ func (h Household) paidAnyway(debt domain.Account, owed Owed) (money.Money, erro
 			}
 		}
 	}
-	for _, entry := range h.Earmarks {
+	for _, entry := range waiting.Active(h.Earmarks, h.Accounts) {
 		if entry.DestinationID != debt.ID || entry.FromID == "" {
 			continue
 		}

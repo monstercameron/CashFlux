@@ -302,7 +302,7 @@ func (h holdings) of(account domain.Account) (holding, *kernel.Problem) {
 	if err != nil {
 		return holding{}, &kernel.Problem{Field: "from", Code: ProblemBalanceUnknown, Args: []any{account.Name}}
 	}
-	reserved, err := sweep.Reserved(account, h.goals, h.earmarks, h.rates)
+	reserved, err := sweep.Reserved(account, h.goals, h.earmarks, h.accounts, h.rates)
 	if err != nil {
 		return holding{}, &kernel.Problem{Field: "from", Code: ProblemReservedUnknown, Args: []any{account.Name}}
 	}

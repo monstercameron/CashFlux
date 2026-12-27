@@ -157,3 +157,41 @@ func TestAmountsBeyondCountingAreAnError(t *testing.T) {
 		t.Error("an amount without an opposite was compared")
 	}
 }
+
+func TestCountsSkipsArchivedEndpointsAndReturnsWhenUnarchived(t *testing.T) {
+	accounts := []domain.Account{
+		{ID: "checking", Currency: "USD"},
+		{ID: "savings", Currency: "USD", Archived: true},
+		{ID: "card", Currency: "USD", Class: domain.ClassLiability, LiabilitySign: domain.LiabilityPositiveOwed},
+		{ID: "old", Currency: "USD", Archived: true},
+	}
+	byID := map[string]domain.Account{}
+	for _, a := range accounts {
+		byID[a.ID] = a
+	}
+	lookup := func(id string) (domain.Account, bool) { a, ok := byID[id]; return a, ok }
+
+	all := []domain.Earmark{
+		entry("active", "checking", "card", 5000, 1),
+		entry("to-archived", "checking", "savings", 2000, 1),
+		entry("from-archived", "old", "card", 3000, 1),
+		older("legacy-archived", "savings", 1000, 1),
+		older("legacy-unknown", "gone", 1000, 1),
+	}
+	got := waiting.Active(all, accounts)
+	want := []domain.Earmark{all[0], all[4]}
+	same(t, "active earmarks", got, want)
+
+	// A transfer into card must not consume the dormant earmark from the archived account.
+	made, err := waiting.Made([]domain.Earmark{entry("from-archived", "old", "card", 3000, 1)},
+		[]domain.Transaction{{AccountID: "card", TransferAccountID: "checking", Amount: usd(-3000), Date: on(2)}}, lookup, rates)
+	if err != nil || len(made) != 0 {
+		t.Errorf("Made matched archived source earmark: %v, %v", made, err)
+	}
+
+	// Unarchiving brings the transfer back.
+	accounts[1].Archived = false
+	gotBack := waiting.Active(all, accounts)
+	wantBack := []domain.Earmark{all[0], all[1], all[3], all[4]}
+	same(t, "after unarchive", gotBack, wantBack)
+}

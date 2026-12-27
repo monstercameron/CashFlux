@@ -48,17 +48,25 @@ func parseDay(text string) (time.Time, bool) {
 }
 
 // Reserved returns how much of an account is set aside for goals and other plans. A transfer that was
-// decided and not made yet counts where the money still is (#690). An entry of an older version does
-// not say where that is, and counts at the account it is for. It fails when a part of it cannot be
-// converted, because sweeping would then take money that is spoken for.
-func Reserved(account domain.Account, all []domain.Goal, earmarks []domain.Earmark, rates currency.Rates) (money.Money, error) {
+// decided and not made yet counts where the money still is (#690), unless either of its accounts is
+// archived. An entry of an older version does not say where that is, and counts at the account it is
+// for. It fails when a part of it cannot be converted, because sweeping would then take money that is
+// spoken for.
+func Reserved(account domain.Account, all []domain.Goal, earmarks []domain.Earmark, accounts map[string]domain.Account, rates currency.Rates) (money.Money, error) {
 	position := goals.BuildAccountReservations(all, []domain.Account{account}, nil, rates).ByAccount[account.ID]
 	if !position.ReservedKnown {
 		return money.Money{}, position.Err
 	}
+	lookup := func(id string) (domain.Account, bool) {
+		if id == account.ID {
+			return account, true
+		}
+		a, ok := accounts[id]
+		return a, ok
+	}
 	var aside []money.Money
 	var leaving []domain.Earmark
-	for _, earmark := range earmarks {
+	for _, earmark := range waiting.Filter(earmarks, lookup) {
 		switch {
 		case earmark.FromID == account.ID:
 			leaving = append(leaving, earmark)

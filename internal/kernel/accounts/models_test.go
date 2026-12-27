@@ -733,7 +733,11 @@ func TestSweepFollowsTheSpecification(t *testing.T) {
 			if sweep.Due(rule, today()) != due() {
 				t.Fatalf("%s: sweep.Due(%q, day %d) = %v, want %v (mark %d)", tag, rule.LastProposed, curDay, !due(), due(), mark)
 			}
-			gotRes, err := sweep.Reserved(checking, kerneltest.All(t, f, kernel.Goals), kerneltest.All(t, f, kernel.Earmarks), currency.Rates{Base: "USD"})
+			byID := map[string]domain.Account{}
+			for _, a := range kerneltest.All(t, f, kernel.Accounts) {
+				byID[a.ID] = a
+			}
+			gotRes, err := sweep.Reserved(checking, kerneltest.All(t, f, kernel.Goals), kerneltest.All(t, f, kernel.Earmarks), byID, currency.Rates{Base: "USD"})
 			if err != nil || gotRes != usd(reserved) {
 				t.Fatalf("%s: sweep.Reserved = %v (%v), want %d", tag, gotRes, err, reserved)
 			}
