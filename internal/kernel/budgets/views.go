@@ -360,7 +360,8 @@ type Shop struct {
 	Last   time.Time
 }
 
-// Year is twelve months of budgets, in the household's currency.
+// Year is twelve months of budgets, in the household's currency. What was spent, up to today, counts bills
+// that were paid by transfer.
 type Year struct {
 	Year int
 	Base string

@@ -349,6 +349,9 @@ func (c calendar) year(year int, budgets []domain.Budget, figures budgeting.View
 	}
 	grid := built.Grid
 	ahead := budgetview.ProjectAnnual(grid, built.Covers, figures.Recurring, goals, c.now, c.rates)
+	if err := c.addPaidByTransfer(&grid, budgets, built.Covers, figures); err != nil {
+		return Year{}, err
+	}
 	out := Year{Year: year, Base: c.base, Ahead: ahead.FromMonth, Planned: grid.GrandPlan, Spent: grid.GrandActual}
 	if ahead.FromMonth < 12 {
 		out.Missing = c.unratedAhead(figures.Recurring, goals)
@@ -383,6 +386,75 @@ func (c calendar) year(year int, budgets []domain.Budget, figures budgeting.View
 		out.Months[m] = month(budgeting.AnnualGridCell{Plan: plan, Actual: actual, Over: actual.Amount > plan.Amount}, ahead.Totals[m])
 	}
 	return out, nil
+}
+
+// addPaidByTransfer counts the bills that were paid by transfer as spent, in the budgets that track them and
+// once in the sums of all budgets, as a budget's own page does.
+func (c calendar) addPaidByTransfer(grid *budgeting.AnnualGrid, budgets []domain.Budget, covers map[string]map[string]bool, figures budgeting.ViewInput) error {
+	bills, _ := split(figures.Recurring, func(bill domain.Recurring) bool { return c.rated(bill.Amount.Currency) })
+	var scopes []domain.Budget
+	rows := make(map[string]*budgeting.AnnualGridRow)
+	for i, b := range budgets {
+		if b.IsSaving() || b.TrackingOnly || grid.Rows[i].Error != nil {
+			continue
+		}
+		b.CategoryIDs = budgeting.ScopeOf(b, covers[b.ID]).CategoryIDs
+		if slices.ContainsFunc(bills, func(bill domain.Recurring) bool { return bill.CategoryID != "" && b.TracksCategory(bill.CategoryID) }) {
+			scopes, rows[b.ID] = append(scopes, b), &grid.Rows[i]
+		}
+	}
+	if len(scopes) == 0 {
+		return nil
+	}
+	months := c.ratedByMonth(*figures.Ledger, grid.Year)
+	none := money.Zero(c.base)
+	add := func(to *money.Money, amount money.Money) (err error) {
+		*to, err = to.Add(amount)
+		return err
+	}
+	for m, booked := range months {
+		if len(booked) == 0 {
+			continue
+		}
+		start := time.Date(grid.Year, time.Month(m+1), 1, 0, 0, 0, 0, time.UTC)
+		end := dateutil.AddMonths(start, 1)
+		for _, b := range scopes {
+			from, active := budgeting.ActiveRange(b, start, end)
+			if !active {
+				continue
+			}
+			paid, err := budgeting.PaidByTransferWithAccounts(b, bills, booked, figures.Accounts, from, end, c.base, c.rates)
+			if err != nil {
+				return err
+			}
+			row := rows[b.ID]
+			cell := &row.Cells[m]
+			if err := errors.Join(add(&cell.Actual, paid), add(&row.ActualTotal, paid)); err != nil {
+				return err
+			}
+			cell.Over = cell.Actual.Amount > cell.Plan.Amount
+		}
+		all, err := budgeting.CommittedTogether(scopes, bills, booked, figures.Accounts, none, start, end, c.rates)
+		if err != nil {
+			return err
+		}
+		if err := errors.Join(add(&grid.MonthActualTotals[m], all.PaidByTransfer), add(&grid.GrandActual, all.PaidByTransfer)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ratedByMonth sorts the transactions of a year up to today that have an exchange rate into its months.
+func (c calendar) ratedByMonth(all []domain.Transaction, year int) (out [12][]domain.Transaction) {
+	tomorrow := dateutil.DayStart(c.now).AddDate(0, 0, 1)
+	for i := range all {
+		t := &all[i]
+		if t.Date.Year() == year && t.Date.Before(tomorrow) && c.rated(t.Amount.Currency) {
+			out[t.Date.Month()-1] = append(out[t.Date.Month()-1], *t)
+		}
+	}
+	return out
 }
 
 // unratedAhead lists the currencies without a rate among bills and goals still to be paid.

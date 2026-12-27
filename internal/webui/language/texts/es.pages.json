@@ -1873,7 +1873,7 @@
 		"web.budgets.why.too-fast": "A este ritmo se pasará en unos {amount} hasta {day}.",
 		"web.budgets.year.answer": "Tus presupuestos permiten {planned} en {year}, y se han gastado {spent}.",
 		"web.budgets.year.expected": "Lo que esperan facturas y metas",
-		"web.budgets.year.help": "Un mes muestra lo que se gastó y cuánto supera su plan. Lo que un mes traía o recibió de otros presupuestos no está en el plan. Los meses futuros muestran el plan.",
+		"web.budgets.year.help": "Un mes muestra lo que se gastó, con las facturas pagadas por transferencia, y cuánto supera su plan. Lo que un mes traía o recibió de otros presupuestos no está en el plan. Los meses futuros muestran el plan.",
 		"web.budgets.year.left": "No incluye {budgets}, por falta de tipo de cambio.",
 		"web.budgets.year.missing": "Lo que esperan facturas y metas no incluye los importes en {currencies}, que no tienen tipo de cambio.",
 		"web.budgets.year.month": "Mes",
