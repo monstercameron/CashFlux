@@ -905,32 +905,33 @@ func buildConflict(stored syncengine.StoredConflict, now time.Time) (settings.Co
 		nil,
 	)...)
 
-	diffs = append(diffs, diffGeneric("recurring", "recurring", origin, localDS.Recurring, serverDS.Recurring)...)
-	diffs = append(diffs, diffGeneric("rule", "rules", origin, localDS.Rules, serverDS.Rules)...)
-	diffs = append(diffs, diffGeneric("workflow", "workflows", origin, localDS.Workflows, serverDS.Workflows)...)
-	diffs = append(diffs, diffGeneric("task", "tasks", origin, localDS.Tasks, serverDS.Tasks)...)
-	diffs = append(diffs, diffGeneric("document", "documents", origin, localDS.Documents, serverDS.Documents)...)
-	diffs = append(diffs, diffGeneric("file", "artifacts", origin, localDS.Artifacts, serverDS.Artifacts)...)
-	diffs = append(diffs, diffGeneric("holding", "holdings", origin, localDS.Holdings, serverDS.Holdings)...)
-	diffs = append(diffs, diffGeneric("plan", "plans", origin, localDS.Plans, serverDS.Plans)...)
-	diffs = append(diffs, diffGeneric("field", "custom_fields", origin, localDS.CustomFields, serverDS.CustomFields)...)
-	diffs = append(diffs, diffGeneric("formula", "formulas", origin, localDS.Formulas, serverDS.Formulas)...)
-	diffs = append(diffs, diffGeneric("shared", "shared_expenses", origin, localDS.SharedExpenses, serverDS.SharedExpenses)...)
-	diffs = append(diffs, diffGeneric("settlement", "settlements", origin, localDS.Settlements, serverDS.Settlements)...)
-	diffs = append(diffs, diffGeneric("earmark", "earmarks", origin, localDS.Earmarks, serverDS.Earmarks)...)
-	diffs = append(diffs, diffGeneric("event", "events", origin, localDS.Events, serverDS.Events)...)
-	diffs = append(diffs, diffGeneric("group", "account_groups", origin, localDS.AccountGroups, serverDS.AccountGroups)...)
-	diffs = append(diffs, diffGeneric("sweep", "sweep_rules", origin, localDS.SweepRules, serverDS.SweepRules)...)
-	diffs = append(diffs, diffGeneric("institution", "institutions", origin, localDS.Institutions, serverDS.Institutions)...)
-	diffs = append(diffs, diffGeneric("payee", "payee_aliases", origin, localDS.PayeeAliases, serverDS.PayeeAliases)...)
-	diffs = append(diffs, diffGeneric("page", "custom_pages", origin, localDS.CustomPages, serverDS.CustomPages)...)
-	diffs = append(diffs, diffGeneric("debt-rule", "debt_payee_rules", origin, localDS.DebtPayeeRules, serverDS.DebtPayeeRules)...)
-	diffs = append(diffs, diffGeneric("subscription", "subscription_cancellations", origin, localDS.SubscriptionCancellations, serverDS.SubscriptionCancellations)...)
-	diffs = append(diffs, diffGeneric("subscription", "subscription_ignores", origin, localDS.SubscriptionIgnores, serverDS.SubscriptionIgnores)...)
-	diffs = append(diffs, diffGeneric("profile", "alloc_profiles", origin, localDS.AllocProfiles, serverDS.AllocProfiles)...)
-	diffs = append(diffs, diffGeneric("sale", "realized_sales", origin, localDS.RealizedSales, serverDS.RealizedSales)...)
-	diffs = append(diffs, diffGeneric("insight", "saved_insights", origin, localDS.SavedInsights, serverDS.SavedInsights)...)
-	diffs = append(diffs, diffGeneric("molecule", "molecules", origin, localDS.Molecules, serverDS.Molecules)...)
+	diffs = append(diffs, diffGeneric("recurring", kernel.Recurring, origin, localDS.Recurring, serverDS.Recurring, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("rule", kernel.Rules, origin, localDS.Rules, serverDS.Rules, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("workflow", kernel.Workflows, origin, localDS.Workflows, serverDS.Workflows, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("task", kernel.Tasks, origin, localDS.Tasks, serverDS.Tasks, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("document", kernel.Documents, origin, localDS.Documents, serverDS.Documents, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("file", kernel.Artifacts, origin, localDS.Artifacts, serverDS.Artifacts, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("holding", kernel.Holdings, origin, localDS.Holdings, serverDS.Holdings, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("plan", kernel.Plans, origin, localDS.Plans, serverDS.Plans, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("field", kernel.CustomFields, origin, localDS.CustomFields, serverDS.CustomFields, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("formula", kernel.Formulas, origin, localDS.Formulas, serverDS.Formulas, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("shared", kernel.SharedExpenses, origin, localDS.SharedExpenses, serverDS.SharedExpenses, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("settlement", kernel.Settlements, origin, localDS.Settlements, serverDS.Settlements, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("earmark", kernel.Earmarks, origin, localDS.Earmarks, serverDS.Earmarks, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("event", kernel.Events, origin, localDS.Events, serverDS.Events, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("group", kernel.AccountGroups, origin, localDS.AccountGroups, serverDS.AccountGroups, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("sweep", kernel.SweepRules, origin, localDS.SweepRules, serverDS.SweepRules, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("institution", kernel.Institutions, origin, localDS.Institutions, serverDS.Institutions, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("payee", kernel.PayeeAliases, origin, localDS.PayeeAliases, serverDS.PayeeAliases, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("page", kernel.CustomPages, origin, localDS.CustomPages, serverDS.CustomPages, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("debt-rule", kernel.DebtPayeeRules, origin, localDS.DebtPayeeRules, serverDS.DebtPayeeRules, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("subscription", kernel.Cancellations, origin, localDS.SubscriptionCancellations, serverDS.SubscriptionCancellations, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("subscription", kernel.Ignores, origin, localDS.SubscriptionIgnores, serverDS.SubscriptionIgnores, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("profile", kernel.AllocProfiles, origin, localDS.AllocProfiles, serverDS.AllocProfiles, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("sale", kernel.RealizedSales, origin, localDS.RealizedSales, serverDS.RealizedSales, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("insight", kernel.SavedInsights, origin, localDS.SavedInsights, serverDS.SavedInsights, localDS, serverDS)...)
+	diffs = append(diffs, diffGeneric("molecule", kernel.Molecules, origin, localDS.Molecules, serverDS.Molecules, localDS, serverDS)...)
+	diffs = append(diffs, diffLinks(localDS, serverDS)...)
 
 	ls, rs := localDS.Settings, serverDS.Settings
 	ls.OpenAIKey, ls.OpenAIBaseURL = "", ""
@@ -956,6 +957,7 @@ func buildConflict(stored syncengine.StoredConflict, now time.Time) (settings.Co
 			cmp.Compare(a.id, b.id),
 		)
 	})
+	diffs = slices.CompactFunc(diffs, func(a, b keyedDiff) bool { return a.d.Record == "other" && a.d == b.d })
 	if len(diffs) > maxConflictDifferences {
 		out.More = len(diffs) - maxConflictDifferences
 		diffs = diffs[:maxConflictDifferences]
@@ -1032,75 +1034,68 @@ func diffTyped[T any](
 	return out
 }
 
-func diffGeneric[T any](record, table string, origin conflictOrigin, localItems, serverItems []T) []keyedDiff {
-	if len(localItems) == 0 && len(serverItems) == 0 {
-		return nil
+// nameParts are the parts that hold what a person calls a record, the best one first.
+var nameParts = []string{"name", "title", "payee", "desc", "description", "filename", "label", "display", "subName", "RenameDesc", "Match", "ticker", "text", "note", "key"}
+
+// diffGeneric compares the records of one kind. One without a name of its own is told as a difference in
+// what it belongs to, and as another saved setting when nobody can say what that is.
+func diffGeneric[T any](record string, of kernel.Collection[T], origin conflictOrigin, localItems, serverItems []T, datasets ...store.Dataset) []keyedDiff {
+	type side struct {
+		name, owner string
+		raw         []byte
 	}
-	toMap := func(items []T) map[string]struct {
-		name string
-		raw  []byte
-	} {
-		m := make(map[string]struct {
-			name string
-			raw  []byte
-		}, len(items))
+	read := func(items []T) map[string]side {
+		out := make(map[string]side, len(items))
 		for _, item := range items {
 			raw, err := json.Marshal(item)
-			if err != nil {
+			if err != nil || of.ID(item) == "" {
 				continue
 			}
-			var fields map[string]any
-			if json.Unmarshal(raw, &fields) != nil {
-				continue
-			}
-			id, _ := fields["id"].(string)
-			if id == "" {
-				continue
-			}
-			name := id
-			for _, key := range []string{"name", "title", "payee", "desc", "description", "filename", "label", "key"} {
-				if v, ok := fields[key].(string); ok && v != "" {
-					name = v
+			parts, x := partsOf(raw), side{raw: raw}
+			for _, key := range nameParts {
+				if _ = json.Unmarshal(parts[key], &x.name); x.name != "" {
 					break
 				}
 			}
-			m[id] = struct {
-				name string
-				raw  []byte
-			}{name: name, raw: raw}
-		}
-		return m
-	}
-
-	lMap := toMap(localItems)
-	rMap := toMap(serverItems)
-	var out []keyedDiff
-	for id, li := range lMap {
-		ri, ok := rMap[id]
-		if !ok {
-			d := settings.Difference{Record: record, Name: li.name}
-			if origin.addedHere(table, id) {
-				d.NewHere = true
-			} else {
-				d.GoneThere = true
+			if x.name == "" {
+				x.owner = partsOwner(parts, datasets...)
 			}
-			out = append(out, keyedDiff{id: id, d: d})
+			out[of.ID(item)] = x
+		}
+		return out
+	}
+	local, server := read(localItems), read(serverItems)
+	var out []keyedDiff
+	for id := range allKeys(local, server) {
+		l, here := local[id]
+		r, there := server[id]
+		if here && there && bytes.Equal(l.raw, r.raw) {
 			continue
 		}
-		if !bytes.Equal(li.raw, ri.raw) {
-			out = append(out, keyedDiff{id: id, d: settings.Difference{Record: record, Name: cmp.Or(li.name, ri.name, id)}})
+		d := settings.Difference{Record: record, Name: cmp.Or(l.name, r.name)}
+		switch {
+		case d.Name != "":
+			d.NewHere = here && !there && origin.addedHere(of.Table(), id)
+			d.GoneThere = here && !there && !d.NewHere
+			d.GoneHere = there && !here && origin.deletedHere(of.Table(), id)
+			d.NewThere = there && !here && !d.GoneHere
+		case l.owner != "" || r.owner != "":
+			d.Name = cmp.Or(l.owner, r.owner)
+		default:
+			id, d.Record, d.Name = "kind:other", "other", "Other saved settings"
 		}
+		out = append(out, keyedDiff{id: id, d: d})
 	}
-	for id, ri := range rMap {
-		if _, ok := lMap[id]; !ok {
-			d := settings.Difference{Record: record, Name: ri.name}
-			if origin.deletedHere(table, id) {
-				d.GoneHere = true
-			} else {
-				d.NewThere = true
-			}
-			out = append(out, keyedDiff{id: id, d: d})
-		}
+	return out
+}
+
+func allKeys[V any](a, b map[string]V) map[string]bool {
+	out := make(map[string]bool, len(a)+len(b))
+	for id := range a {
+		out[id] = true
+	}
+	for id := range b {
+		out[id] = true
 	}
 	return out
 }
@@ -1108,6 +1103,43 @@ func diffGeneric[T any](record, table string, origin conflictOrigin, localItems,
 type valueKind struct {
 	record string
 	label  string
+}
+
+// diffLinks tells a link between payments, or to an event or a bill, as a difference in its payment. A
+// payment that is told already is not told again.
+func diffLinks(local, server store.Dataset) []keyedDiff {
+	theirs := make(map[string]domain.Transaction, len(server.Transactions))
+	for _, tx := range server.Transactions {
+		theirs[tx.ID] = tx
+	}
+	same := make(map[string]string, len(local.Transactions)) // payments that both have alike, by name
+	for _, tx := range local.Transactions {
+		if other, ok := theirs[tx.ID]; ok && sameMarshaled(tx, other) {
+			same[tx.ID] = cmp.Or(tx.Payee, tx.Desc)
+		}
+	}
+	byID := func(all []domain.TxnLink) map[string]domain.TxnLink {
+		out := make(map[string]domain.TxnLink, len(all))
+		for _, link := range all {
+			out[link.ID] = link
+		}
+		return out
+	}
+	here, there := byID(local.TxnLinks), byID(server.TxnLinks)
+	told := map[string]bool{}
+	var out []keyedDiff
+	for id := range allKeys(here, there) {
+		l, inHere := here[id]
+		r, inThere := there[id]
+		payment := cmp.Or(l.Primary(), r.Primary())
+		name := same[payment]
+		if inHere && inThere && sameMarshaled(l, r) || name == "" || told[payment] {
+			continue
+		}
+		told[payment] = true
+		out = append(out, keyedDiff{id: "link:" + payment, d: settings.Difference{Record: "transaction", Name: name}})
+	}
+	return out
 }
 
 func classifySavedKey(key string) valueKind {

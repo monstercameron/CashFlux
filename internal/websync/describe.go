@@ -4,12 +4,14 @@ package websync
 
 import (
 	"cmp"
+	"encoding/json"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/auditlog"
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/store"
@@ -83,6 +85,11 @@ func describeDroppedEntries(entries []auditlog.Entry, datasets ...store.Dataset)
 
 func describeDroppedEntry(e auditlog.Entry, datasets ...store.Dataset) settings.DroppedChange {
 	name := primaryEntryName(e, datasets...)
+	owner := ""
+	if name == "" { // told as a change without a name when nothing is found, never by the name of a table
+		owner = nameOfOwner(e.Changes, datasets...)
+		name = owner
+	}
 	nonKV := 0
 	var kvKey string
 	allKV := len(e.Changes) > 0
@@ -124,6 +131,9 @@ func describeDroppedEntry(e auditlog.Entry, datasets ...store.Dataset) settings.
 			return settings.DroppedChange{Kind: "kept-account", Name: cmp.Or(accName, name)}
 		}
 		kind := cmp.Or(e.Action, "updated")
+		if owner != "" {
+			kind = "updated" // to a person the payment or the account changed, and Activity says so of a payment too
+		}
 		return settings.DroppedChange{Kind: kind, Name: name}
 	}
 }
@@ -178,11 +188,121 @@ func primaryEntryName(e auditlog.Entry, datasets ...store.Dataset) string {
 		return e.Summary
 	}
 	if e.EntityType != "" && e.EntityID != "" {
-		if n := lookupRecordName(e.EntityType, e.EntityID, datasets...); n != "" {
+		return lookupRecordName(e.EntityType, e.EntityID, datasets...)
+	}
+	return ""
+}
+
+// ownerParts are the parts of a record without a name of its own that say what it belongs to, the one
+// that a person thinks of first.
+var ownerParts = []struct{ part, table string }{
+	{"txnIds", "transactions"}, {"transactionIds", "transactions"}, {"transactionId", "transactions"},
+	{"destinationId", "goals"}, {"destinationId", "budgets"}, {"destinationId", "accounts"},
+	{"accountId", "accounts"}, {"sourceAccountId", "accounts"}, {"debtAccountId", "accounts"},
+	{"toId", "members"},
+}
+
+// nameOfOwner names records without a name of their own by what they belong to: the link that puts a
+// payment into an event by the payment, a saved balance by its account.
+func nameOfOwner(changes []auditlog.RecordChange, datasets ...store.Dataset) string {
+	for _, c := range changes {
+		if n := changeOwner(c, datasets...); n != "" {
 			return n
 		}
 	}
-	return e.EntityType
+	return ""
+}
+
+func changeOwner(c auditlog.RecordChange, datasets ...store.Dataset) string {
+	recorded := map[string]json.RawMessage{}
+	for _, f := range c.Fields {
+		recorded[f.Key] = f.After
+		if len(f.After) == 0 {
+			recorded[f.Key] = f.Before
+		}
+	}
+	sources := []map[string]json.RawMessage{recorded, partsOf(c.Record)}
+	for _, ds := range datasets { // an edit records only the parts that it changed
+		if parts := namelessRecord(c.Table, c.ID, ds); parts != nil {
+			sources = append(sources, parts)
+		}
+	}
+	for _, ds := range datasets { // an entry that adds a record says nothing about it, the one that removed it does
+		for _, e := range ds.AuditEntries {
+			for _, later := range e.Changes {
+				if later.Table == c.Table && later.ID == c.ID && len(later.Record) > 0 {
+					sources = append(sources, partsOf(later.Record))
+				}
+			}
+		}
+	}
+	for _, parts := range sources {
+		if n := partsOwner(parts, datasets...); n != "" {
+			return n
+		}
+	}
+	return ""
+}
+
+func partsOwner(parts map[string]json.RawMessage, datasets ...store.Dataset) string {
+	for _, owner := range ownerParts {
+		for _, id := range idsIn(parts[owner.part]) {
+			if n := lookupRecordName(owner.table, id, datasets...); n != "" {
+				return n
+			}
+		}
+	}
+	return ""
+}
+
+// idsIn reads one id or a list of them.
+func idsIn(raw json.RawMessage) []string {
+	var one string
+	if json.Unmarshal(raw, &one) == nil {
+		return []string{one}
+	}
+	var many []string
+	_ = json.Unmarshal(raw, &many) // anything else names nothing
+	return many
+}
+
+func namelessRecord(table, id string, ds store.Dataset) map[string]json.RawMessage {
+	switch table {
+	case "txnlinks":
+		return partsWithID(ds.TxnLinks, id, func(v domain.TxnLink) string { return v.ID })
+	case "balance_snapshots":
+		return partsWithID(ds.BalanceSnapshots, id, func(v domain.BalanceSnapshot) string { return v.ID })
+	case "earmarks":
+		return partsWithID(ds.Earmarks, id, func(v domain.Earmark) string { return v.ID })
+	case "sweeprules":
+		return partsWithID(ds.SweepRules, id, func(v domain.SweepRule) string { return v.ID })
+	case "debt_payment_links":
+		return partsWithID(ds.DebtPaymentLinks, id, func(v domain.DebtPaymentLink) string { return v.ID })
+	case "sharedexpenses":
+		return partsWithID(ds.SharedExpenses, id, func(v domain.SharedExpense) string { return v.ID })
+	case "settlements":
+		return partsWithID(ds.Settlements, id, func(v domain.Settlement) string { return v.ID })
+	}
+	return nil
+}
+
+func partsWithID[T any](all []T, id string, idOf func(T) string) map[string]json.RawMessage {
+	at := slices.IndexFunc(all, func(v T) bool { return idOf(v) == id })
+	if at < 0 {
+		return nil
+	}
+	raw, err := json.Marshal(all[at])
+	if err != nil {
+		return nil
+	}
+	return partsOf(raw)
+}
+
+// partsOf reads the parts of a record. What is not one has none.
+func partsOf(raw json.RawMessage) map[string]json.RawMessage {
+	var parts map[string]json.RawMessage
+	_ = json.Unmarshal(raw, &parts)
+	return parts
 }
 
 func findRecurringName(e auditlog.Entry, datasets ...store.Dataset) string {
@@ -301,6 +421,12 @@ func lookupRecordNameIn(table, id string, ds store.Dataset) string {
 		for _, d := range ds.Documents {
 			if d.ID == id {
 				return d.Filename
+			}
+		}
+	case "members":
+		for _, m := range ds.Members {
+			if m.ID == id {
+				return m.Name
 			}
 		}
 	}
