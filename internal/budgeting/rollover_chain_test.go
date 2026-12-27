@@ -25,9 +25,9 @@ func TestRolloverChainUsesPriorEffectiveCap(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []RolloverPeriodState{
-		{Start: starts[0], Base: money.New(18564, "USD"), CarryIn: money.Zero("USD"), EffectiveCap: money.New(18564, "USD"), Spend: money.New(61608, "USD"), CarryOut: money.New(-43044, "USD")},
-		{Start: starts[1], Base: money.New(63564, "USD"), CarryIn: money.New(-43044, "USD"), EffectiveCap: money.New(20520, "USD"), Spend: money.New(24250, "USD"), CarryOut: money.New(-3730, "USD")},
-		{Start: starts[2], Base: money.New(45000, "USD"), CarryIn: money.New(-3730, "USD"), EffectiveCap: money.New(41270, "USD"), Spend: money.Zero("USD"), CarryOut: money.New(41270, "USD")},
+		{Start: starts[0], Base: money.New(18564, "USD"), Boost: money.Zero("USD"), CarryIn: money.Zero("USD"), EffectiveCap: money.New(18564, "USD"), Spend: money.New(61608, "USD"), CarryOut: money.New(-43044, "USD")},
+		{Start: starts[1], Base: money.New(63564, "USD"), Boost: money.Zero("USD"), CarryIn: money.New(-43044, "USD"), EffectiveCap: money.New(20520, "USD"), Spend: money.New(24250, "USD"), CarryOut: money.New(-3730, "USD")},
+		{Start: starts[2], Base: money.New(45000, "USD"), Boost: money.Zero("USD"), CarryIn: money.New(-3730, "USD"), EffectiveCap: money.New(41270, "USD"), Spend: money.Zero("USD"), CarryOut: money.New(41270, "USD")},
 	}
 	if len(chain) != len(want) {
 		t.Fatalf("chain length = %d, want %d", len(chain), len(want))

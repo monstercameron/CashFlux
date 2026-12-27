@@ -47,15 +47,39 @@ def deliveries : List String :=
     let gives := amounts (next (next s)) (s / 1024 % 5 + 1)
     s!"{row needs}\t{row gives}\t{row (deliver needs gives).flatten}"
 
-/-- how many plans may be carried (0: no limit), plans, spending, what is left after each period -/
+/-- how many plans may be carried (0: no limit), plans, boosts, spending, carry-ins, effective caps, carry-outs -/
 def carries : List String :=
-  (randoms 13 2000).map fun s =>
+  let formatChain (n : Nat) (periods : List (Int × Int × Int)) : String :=
+    let states := rollBoostedStates n 0 true periods
+    let bases := periods.map Prod.fst
+    let boosts := periods.map fun p => p.2.1
+    let spends := periods.map fun p => p.2.2
+    let cins := states.map Prod.fst
+    let effs := states.map fun st => st.2.1
+    let couts := states.map fun st => st.2.2
+    s!"{n}\t{signed bases}\t{signed boosts}\t{signed spends}\t{signed cins}\t{signed effs}\t{signed couts}"
+  let fixed : List (Nat × List (Int × Int × Int)) := [
+    -- Report Fault 1 exact numbers: base $100, cap 1, $150 left from prior, -20% / -50% / +20% this period
+    (1, [(10000, 0, 0), (10000, 0, 5000), (10000, -4000, 10000), (10000, 0, 0)]),
+    (1, [(10000, 0, 0), (10000, 0, 5000), (10000, -10000, 0), (10000, 0, 0)]),
+    (1, [(10000, 0, 0), (10000, 0, 5000), (10000, 4000, 0), (10000, 0, 0)]),
+    -- Release & Cover on capped rollover
+    (1, [(10000, 0, 0), (10000, 0, 5000), (10000, -8000, 12000), (10000, 0, 0)]),
+    (2, [(10000, 0, 0), (10000, 0, 0), (10000, 0, 0), (10000, -5000, 15000), (10000, 0, 0)])
+  ]
+  let rand := (randoms 13 2000).map fun s =>
     let count : Nat := s / 16 % 12 + 1
     let n : Nat := s / 1024 % 4
     let amounts (seed : Nat) := (randoms seed count).map fun a => (draw a 40 : Int)
-    let periods := (amounts (next s)).zip (amounts (next (next s)))
-    let after := (List.range count).map fun i => roll n 0 (periods.take (i + 1))
-    s!"{n}\t{signed (periods.map Prod.fst)}\t{signed (periods.map Prod.snd)}\t{signed after}"
+    let bases := amounts (next s)
+    let spends := amounts (next (next s))
+    let boosts := (randoms (next (next (next s))) count).map fun a =>
+      if a % 3 == 0 then 0
+      else if a % 2 == 0 then (draw a 38 : Int)
+      else -((draw a 38 : Int))
+    let periods := (bases.zip (boosts.zip spends)).map fun (b, (bo, sp)) => (b, bo, sp)
+    (n, periods)
+  (fixed ++ rand).map fun (n, periods) => formatChain n periods
 
 /-- amount, what each month of its cycle sets aside -/
 def setAsides : List String :=

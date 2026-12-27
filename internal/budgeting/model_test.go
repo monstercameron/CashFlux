@@ -87,12 +87,12 @@ func TestCoverSplitMatchesTheProvedModel(t *testing.T) {
 }
 
 func TestRolloverChainMatchesTheProvedModel(t *testing.T) {
-	for _, v := range vectors(t, "carry.tsv", 4) {
+	for _, v := range vectors(t, "carry.tsv", 7) {
 		periods := make([]RolloverPeriod, len(v[1]))
 		for i := range periods {
 			periods[i] = RolloverPeriod{
 				Start: time.Date(2026, time.Month(i+1), 1, 0, 0, 0, 0, time.UTC),
-				Base:  money.New(v[1][i], "USD"), Spend: money.New(v[2][i], "USD"),
+				Base:  money.New(v[1][i], "USD"), Boost: money.New(v[2][i], "USD"), Spend: money.New(v[3][i], "USD"),
 			}
 		}
 		chain, err := BuildRolloverChain(periods, int(v[0][0]))
@@ -100,8 +100,10 @@ func TestRolloverChainMatchesTheProvedModel(t *testing.T) {
 			t.Fatal(err)
 		}
 		for i, state := range chain {
-			if state.CarryOut.Amount != v[3][i] {
-				t.Fatalf("limit %d, plans %v, spending %v: period %d ends with %d; the model says %d", v[0][0], v[1], v[2], i, state.CarryOut.Amount, v[3][i])
+			if state.CarryIn.Amount != v[4][i] || state.EffectiveCap.Amount != v[5][i] || state.CarryOut.Amount != v[6][i] {
+				t.Fatalf("limit %d, plans %v, boosts %v, spending %v: period %d = (carryIn=%d, eff=%d, out=%d); model says (%d, %d, %d)",
+					v[0][0], v[1], v[2], v[3], i, state.CarryIn.Amount, state.EffectiveCap.Amount, state.CarryOut.Amount,
+					v[4][i], v[5][i], v[6][i])
 			}
 		}
 	}

@@ -10,9 +10,12 @@ import (
 )
 
 // RolloverPeriod is one chronological input period for a rollover calculation.
+// Base is the ordinary standing limit in force for the period; Boost is any
+// one-period adjustment (raise, cover, release, or bulk this-period change).
 type RolloverPeriod struct {
 	Start          time.Time
 	Base           money.Money
+	Boost          money.Money
 	Spend          money.Money
 	PaidByTransfer money.Money
 }
@@ -22,6 +25,7 @@ type RolloverPeriod struct {
 type RolloverPeriodState struct {
 	Start        time.Time
 	Base         money.Money
+	Boost        money.Money
 	CarryIn      money.Money
 	EffectiveCap money.Money
 	Spend        money.Money
@@ -30,7 +34,8 @@ type RolloverPeriodState struct {
 
 // BuildRolloverChain computes carry as prior effective cap minus prior spend.
 // Inputs must be in chronological order and use the same currency. A positive
-// capPeriods limits surplus carry-in to that many current base limits; debt is
+// capPeriods limits surplus carry-in to that many ordinary Base limits (one-off
+// Boosts adjust only their own period and never move the carry-in cap); debt is
 // retained. CarryOut always reports effective cap minus spend before next-period
 // clamping, so the chain remains auditable.
 func BuildRolloverChain(periods []RolloverPeriod, capPeriods int) ([]RolloverPeriodState, error) {
@@ -42,6 +47,15 @@ func BuildRolloverChain(periods []RolloverPeriod, capPeriods int) ([]RolloverPer
 		}
 		if period.Base.Currency != period.Spend.Currency {
 			return nil, fmt.Errorf("rollover period %s: %w", period.Start.Format("2006-01-02"), money.ErrCurrencyMismatch)
+		}
+		boost := period.Boost
+		if boost.Currency == "" {
+			if boost.Amount != 0 {
+				return nil, fmt.Errorf("rollover period %s boost: %w", period.Start.Format("2006-01-02"), money.ErrCurrencyMismatch)
+			}
+			boost = money.Zero(period.Base.Currency)
+		} else if boost.Currency != period.Base.Currency {
+			return nil, fmt.Errorf("rollover period %s boost: %w", period.Start.Format("2006-01-02"), money.ErrCurrencyMismatch)
 		}
 		if i == 0 {
 			carry = money.Zero(period.Base.Currency)
@@ -57,7 +71,11 @@ func BuildRolloverChain(periods []RolloverPeriod, capPeriods int) ([]RolloverPer
 				carry = ceiling
 			}
 		}
-		effective, err := period.Base.Add(carry)
+		effective, err := period.Base.Add(boost)
+		if err != nil {
+			return nil, fmt.Errorf("rollover period %s period boost: %w", period.Start.Format("2006-01-02"), err)
+		}
+		effective, err = effective.Add(carry)
 		if err != nil {
 			return nil, fmt.Errorf("rollover period %s effective cap: %w", period.Start.Format("2006-01-02"), err)
 		}
@@ -69,7 +87,7 @@ func BuildRolloverChain(periods []RolloverPeriod, capPeriods int) ([]RolloverPer
 		if err != nil {
 			return nil, fmt.Errorf("rollover period %s carry-out: %w", period.Start.Format("2006-01-02"), err)
 		}
-		out = append(out, RolloverPeriodState{Start: period.Start, Base: period.Base, CarryIn: carry, EffectiveCap: effective, Spend: period.Spend, CarryOut: carryOut})
+		out = append(out, RolloverPeriodState{Start: period.Start, Base: period.Base, Boost: boost, CarryIn: carry, EffectiveCap: effective, Spend: period.Spend, CarryOut: carryOut})
 		carry = carryOut
 	}
 	return out, nil

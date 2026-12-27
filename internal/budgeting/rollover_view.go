@@ -120,10 +120,7 @@ func EvaluateRolloverView(b domain.Budget, in ViewInput, covers map[string]bool)
 		if err != nil {
 			return RolloverView{}, err
 		}
-		base, err = base.Add(money.New(b.PeriodBoosts[PeriodKeyWithWeekStart(b.Period, start, p.PayCycleAnchor, p.WeekStart)], base.Currency))
-		if err != nil {
-			return RolloverView{}, fmt.Errorf("rollover period boost: %w", err)
-		}
+		boost := money.New(b.PeriodBoosts[PeriodKeyWithWeekStart(b.Period, start, p.PayCycleAnchor, p.WeekStart)], base.Currency)
 		spend := spends[start]
 		if spend.Currency == "" {
 			spend = money.Zero(b.Limit.Currency)
@@ -152,7 +149,7 @@ func EvaluateRolloverView(b domain.Budget, in ViewInput, covers map[string]bool)
 				return RolloverView{}, fmt.Errorf("rollover transfer-paid bills: %w", err)
 			}
 		}
-		inputs = append(inputs, RolloverPeriod{Start: start, Base: base, Spend: spend, PaidByTransfer: paidByTransfer})
+		inputs = append(inputs, RolloverPeriod{Start: start, Base: base, Boost: boost, Spend: spend, PaidByTransfer: paidByTransfer})
 		start = end
 	}
 	chain, err := BuildRolloverChain(inputs, b.RolloverCapPeriods)
