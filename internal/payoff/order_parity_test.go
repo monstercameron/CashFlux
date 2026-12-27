@@ -22,7 +22,7 @@ func refPayMonth(debts []owing, budget int64, strategy Strategy, month int) (int
 			d.Balance, err = money.Add(d.Balance, interest)
 		}
 		if err == nil {
-			d.row = DebtMonth{Interest: interest}
+			d.row = DebtMonth{Interest: interest, Least: d.minimum(month)}
 			d.outcome.Interest, err = money.Add(d.outcome.Interest, interest)
 		}
 		if err != nil {

@@ -31,11 +31,17 @@ import (
 
 func openLoanPreviewApp(t *testing.T, today time.Time, accts []domain.Account, txns []domain.Transaction, fx map[string]float64) (*Host, accounts.API, transactions.API) {
 	t.Helper()
+	return openLoanApp(t, func() time.Time { return today }, accts, txns, fx)
+}
+
+// openLoanApp is openLoanPreviewApp with a clock that can go on.
+func openLoanApp(t *testing.T, clock func() time.Time, accts []domain.Account, txns []domain.Transaction, fx map[string]float64) (*Host, accounts.API, transactions.API) {
+	t.Helper()
 	app, err := appstate.New(io.Discard, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	app.SetClock(func() time.Time { return today })
+	app.SetClock(clock)
 	// The entries go straight to the store, so that nothing is booked for them.
 	if err := app.Store().PutTransactionsAtomic(txns); err != nil {
 		t.Fatal(err)

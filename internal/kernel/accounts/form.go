@@ -87,6 +87,10 @@ type Form struct {
 	// HasBookedInterest is true when the account is a loan that already has booked interest
 	// entries, so changing the rate asks whether the old rate was wrong or the rate changed.
 	HasBookedInterest bool
+	// NextRate is a rate for a year that is saved and begins after today, on RateBegins. It is nil when
+	// there is none; APR is the rate until then.
+	NextRate   *money.Rate
+	RateBegins time.Time
 	// Opened is the starting balance on record, to send back as Draft.Start.
 	Opened Start
 	// CurrencyFixed is set once something is recorded in the currency of the account.
@@ -137,6 +141,13 @@ func form(r kernel.Reader, accountID string, canEdit bool, today time.Time) (For
 		out.Opened, err = startOf(account)
 		if err != nil {
 			return Form{}, err
+		}
+		if next, found := account.NextRateAfter(today); found {
+			rate, err := money.Percent(next.APR)
+			if err != nil {
+				return Form{}, err
+			}
+			out.NextRate, out.RateBegins = &rate, next.From
 		}
 		if out.Currency == "" {
 			out.Currency = base

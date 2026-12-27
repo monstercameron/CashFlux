@@ -294,7 +294,7 @@ func (b *books) own(d kernelread.PlannedDebt, rows []payoff.DebtMonth) ([]payoff
 	out := make([]payoff.DebtMonth, len(rows))
 	owed := d.Terms.Owed
 	for i, row := range rows {
-		interest, err := repay.Interest(owed, d.Terms.APR, 1)
+		interest, err := repay.Interest(owed, d.Terms.APRAt(i+1), 1)
 		if err != nil {
 			return nil, err
 		}
@@ -310,7 +310,7 @@ func (b *books) own(d kernelread.PlannedDebt, rows []payoff.DebtMonth) ([]payoff
 			pay = owed
 		}
 		owed -= pay
-		out[i] = payoff.DebtMonth{Interest: interest, Paid: pay, Left: owed}
+		out[i] = payoff.DebtMonth{Interest: interest, Paid: pay, Left: owed, Least: row.Least}
 	}
 	return out, nil
 }

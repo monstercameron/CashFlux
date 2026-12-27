@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/validate"
 
@@ -84,7 +85,7 @@ func (v *view) form(ctx context.Context, form loans.Form, close func()) h.Node {
 	return design.Editor(ctx, design.EditorOpts[loans.Terms]{
 		Initial: form.Terms, Close: close, Save: saveOn(form.Stamp),
 		Fields: func(model *validate.TypedForm[loans.Terms]) []widgets.FormField[loans.Terms] {
-			return fields(model, form)
+			return fields(ctx, model, form)
 		},
 		Says:      v.preview(form),
 		SaveLabel: kit.Msg("web.loans.form.save"), Saved: kit.Msg("web.loans.saved"),
@@ -134,11 +135,15 @@ func rateDiffers(a, b *money.Rate) bool {
 
 // fields are in the order of a letter from the lender. Nothing has to be filled in: the view says
 // what is missing for a date.
-func fields(model *validate.TypedForm[loans.Terms], form loans.Form) []widgets.FormField[loans.Terms] {
+func fields(ctx context.Context, model *validate.TypedForm[loans.Terms], form loans.Form) []widgets.FormField[loans.Terms] {
 	inCurrency := func(loans.Terms) string { return form.Currency }
 	label := func(name string) kit.Text { return kit.Msg("web.loans.form." + name) }
+	help := label("rate.help")
+	if next := form.Next; next != nil {
+		help = kit.Msg("web.loans.form.rateNext", i18n.Str("day", design.Day(ctx, next.From, form.Today)), i18n.Str("rate", design.RateText(next.Rate)))
+	}
 	out := []widgets.FormField[loans.Terms]{
-		design.RateInput(model, widgets.Field{Name: "rate", Label: label("rate"), Help: label("rate.help")},
+		design.RateInput(model, widgets.Field{Name: "rate", Label: label("rate"), Help: help},
 			func(d loans.Terms) *money.Rate { return d.Rate }, func(d *loans.Terms, v *money.Rate) { d.Rate = v }),
 	}
 	if form.HasBookedInterest {

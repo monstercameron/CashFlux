@@ -338,6 +338,9 @@ type Row struct {
 	// Rate is the yearly rate as a fraction: 0.2499 for 24.99%. Nil means that nobody entered one,
 	// which is not the same as zero.
 	Rate *money.Rate
+	// NextRate begins after today on RateFrom, and Done counts with it. It is nil when Rate stays.
+	NextRate *money.Rate
+	RateFrom time.Time
 	// Done is a day in the month of the last payment, or zero for a debt that is never paid off.
 	Done time.Time
 	// More is what a debt in the plan gets on top of its minimum once others are gone. It is nil when no

@@ -82,6 +82,9 @@ func planned(ctx context.Context, page debt.Page, r debt.Row) design.Row {
 	default:
 		out.Facts = append(out.Facts, design.Fact{Text: i18n.T(ctx, "web.debt.row.rate", i18n.Str("rate", design.RateText(*r.Rate)))})
 	}
+	if r.NextRate != nil {
+		out.Facts = append(out.Facts, design.Fact{Text: i18n.T(ctx, "web.debt.row.nextRate", i18n.Str("rate", design.RateText(*r.NextRate)), i18n.Str("day", design.DayAlone(ctx, r.RateFrom, page.Today)))})
+	}
 	return out
 }
 

@@ -100,7 +100,7 @@ func (d *Debts) plan(account domain.Account, known bool) (PlannedDebt, error) {
 			return PlannedDebt{}, err
 		}
 	}
-	debt.InBase = payoff.Debt{ID: account.ID, Name: account.Name, AprPercent: debt.Terms.APR, Term: debt.Terms.Term()}
+	debt.InBase = payoff.Debt{ID: account.ID, Name: account.Name, AprPercent: debt.Terms.APR, Term: debt.Terms.Term(), Later: debt.Terms.Later}
 	for _, amount := range []struct {
 		from int64
 		to   *int64

@@ -180,6 +180,9 @@ func figures(ctx context.Context, now rx.Getter[debt.Detail]) h.Node {
 		add(d.Next.AccountID != "" && d.NextInterest.IsPositive(), "interest", func() string { return design.FullAmount(d.NextInterest) })
 		add(d.Minimum != nil, "minimum", func() string { return design.FullAmount(*d.Minimum) })
 		add(d.Rate != nil, "rate", func() string { return design.RateText(*d.Rate) })
+		add(d.NextRate != nil, "nextRate", func() string {
+			return i18n.T(ctx, "web.debt.one.nextRate.value", i18n.Str("rate", design.RateText(*d.NextRate)), i18n.Str("day", design.DayAlone(ctx, d.RateFrom, d.Today)))
+		})
 		add(!d.Own.IsZero(), "own", func() string { return design.Month(d.Own) })
 		return out
 	}

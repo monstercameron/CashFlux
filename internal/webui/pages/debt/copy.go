@@ -117,6 +117,7 @@ var pageCopy = i18n.Catalog{
 		"web.debt.row.more":      "Gets more from {month}, when {debt} is gone",
 		"web.debt.row.more.two":  "Gets more from {month}, when {debt} and {other} are gone",
 		"web.debt.row.wrong":     "You owe about {amount} more than this",
+		"web.debt.row.nextRate":  "{rate} starting {day}",
 		"web.debt.row.rate":      "{rate} a year",
 		"web.debt.row.free":      "No interest",
 		"web.debt.why.mortgage":  "Mortgages start outside the plan",

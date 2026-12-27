@@ -42,6 +42,7 @@ var formCopy = i18n.Catalog{
 		"web.accounts.saved":              "Account saved",
 
 		// Shared with the Loans drawer so both edit paths ask the exact same rate-change question.
+		"web.loans.form.rateNext":         "Saved already: starting {day}, the rate is {rate}.",
 		"web.loans.form.rateKind":         "Was the old rate wrong, or did the rate change?",
 		"web.loans.form.rateKind.wrong":   "The old rate was wrong",
 		"web.loans.form.rateKind.changed": "The rate changed",

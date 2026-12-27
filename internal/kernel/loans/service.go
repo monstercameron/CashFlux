@@ -62,6 +62,9 @@ func (s service) Form(ctx context.Context, accountID string) (Form, error) {
 		if out.Rate, err = rateOf(account, today); err != nil {
 			return Form{}, err
 		}
+		if out.Next, err = nextRate(account, today); err != nil {
+			return Form{}, err
+		}
 		if !account.MinPayment.IsZero() {
 			payment := account.MinPayment
 			out.Payment = &payment

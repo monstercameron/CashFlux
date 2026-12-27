@@ -145,6 +145,35 @@ func TestAnswersTheExamplesDoNotHave(t *testing.T) {
 	}
 }
 
+// A rate that is saved and begins later is said with the answer, in the details and in the form.
+func TestARateThatBeginsLater(t *testing.T) {
+	july := time.Date(2027, 7, 1, 0, 0, 0, 0, time.UTC)
+	rate, err := money.Percent(6.5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := &loans.NextRate{Rate: rate, From: july}
+	area := &fake{API: page.Example(), form: func(f *loans.Form) { f.Next = next },
+		change: func(p *loans.Page) error {
+			p.Answer.Next = next
+			if p.Loan != nil {
+				p.Loan.Facts.Next = next
+			}
+			return nil
+		}}
+	says(t, open(t, area, "&account=car"), "Car loan is paid off in May 2029.", "Starting Jul 1, 2027, the rate is 6.5%.")
+	says(t, open(t, area, "&account=car&details=car"), "New rate", "6.5%, starting Jul 1, 2027")
+	says(t, open(t, area, "&account=car&edit=car"), "Saved already: starting Jul 1, 2027, the rate is 6.5%.")
+
+	never := changing(func(p *loans.Page) error {
+		p.Answer = loans.Answer{Case: loans.NeverEnds, Loan: "Home", Payment: money.New(1000_00, "USD"), MonthInterest: money.New(1078_00, "USD"), Short: july.AddDate(0, 0, 9),
+			Next: &loans.NextRate{Rate: rate, From: july, Payment: new(money.New(1100_00, "USD"))}}
+		return nil
+	})
+	says(t, open(t, never, ""), "At $1,000 a month, Home is never paid off. Starting July 2027, the interest alone is $1,078 a month.",
+		"Starting Jul 1, 2027, the rate is 6.5% and the payment $1,100.")
+}
+
 func TestConcernsAboutOneLoan(t *testing.T) {
 	for query, want := range map[string][3]string{
 		"&account=student": {"Student loan ends in January 2033, with about", "button", "See details"},

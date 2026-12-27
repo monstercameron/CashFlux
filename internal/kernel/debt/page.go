@@ -185,6 +185,13 @@ func (b *books) row(d kernelread.PlannedDebt, now shown) (Row, error) {
 		}
 		out.Rate = &rate
 	}
+	if next, found := d.Account.NextRateAfter(b.Today); found {
+		rate, err := money.Percent(next.APR)
+		if err != nil {
+			return Row{}, err
+		}
+		out.NextRate, out.RateFrom = &rate, next.From
+	}
 	if d.Outside == kernelread.NoExchange {
 		out.Currency = d.Account.Currency
 	}
@@ -294,14 +301,15 @@ func (b *books) first(saved shown) (Case, Next, error) {
 			if month >= len(rows) || rows[month].Paid == 0 {
 				continue
 			}
-			paid := rows[month].Paid
+			paid, least := rows[month].Paid, rows[month].Least
 			if month == 0 {
 				var err error
 				if paid, err = money.Add(paid, d.InBase.Ahead); err != nil {
 					return "", Next{}, err
 				}
+				least = d.InBase.MinPayment
 			}
-			if paid <= d.InBase.MinPayment {
+			if paid <= least {
 				continue
 			}
 			next, k := b.next(d, saved)

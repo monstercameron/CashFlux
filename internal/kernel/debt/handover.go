@@ -44,10 +44,6 @@ func beyond(d payoff.Debt) func(payoff.DebtMonth) bool {
 	month := 0
 	return func(row payoff.DebtMonth) bool {
 		month++
-		least := d.MinPayment
-		if month == 1 {
-			least = max(0, least-d.Ahead)
-		}
-		return month != d.Term && row.Paid > least
+		return month != d.Term && row.Paid > row.Least
 	}
 }

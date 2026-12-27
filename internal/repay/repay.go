@@ -7,6 +7,7 @@
 package repay
 
 import (
+	"slices"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
@@ -43,6 +44,9 @@ type Terms struct {
 	// APR is the yearly rate in percent as the account has it, and HasRate whether it has one.
 	APR     float64
 	HasRate bool
+	// Later are the rates that begin after First, by payment from First on. Each payment is charged the
+	// rate of its own day, as it is when it is booked.
+	Later []payoff.RateStep
 	// First is the next payment, and Day the day of the month to count the others from.
 	First time.Time
 	Day   int
@@ -81,6 +85,7 @@ func OfSummary(account domain.Account, stated, includes int64, first time.Time, 
 func of(account domain.Account, stated, includes int64, first time.Time, day int, keepRows bool) (Terms, payoff.Schedule, payoff.Summary, error) {
 	out := Terms{Standing: Ends, First: first, Day: day}
 	out.APR, out.HasRate = account.RateAPROn(first)
+	out.Later = laterRates(account, first, day)
 	out.Left, out.TermEnds = left(account, first, day)
 	out.Payment = max(0, account.MinPayment.Amount-includes)
 	switch {
@@ -129,6 +134,46 @@ func of(account domain.Account, stated, includes int64, first time.Time, day int
 	return out, payoff.Schedule{}, sum, nil
 }
 
+// laterRates returns the rates that begin after the first payment, by the payment that is the first to be
+// charged them. One that begins between two payments belongs to the second.
+func laterRates(account domain.Account, first time.Time, day int) []payoff.RateStep {
+	if first.IsZero() {
+		return nil
+	}
+	first = dateutil.CalendarDayUTC(first)
+	apr, _ := account.RateAPROn(first)
+	var from []time.Time
+	for _, change := range account.RateHistory {
+		if on := dateutil.CalendarDayUTC(change.From); on.After(first) {
+			from = append(from, on)
+		}
+	}
+	slices.SortFunc(from, time.Time.Compare)
+	var out []payoff.RateStep
+	for _, on := range from {
+		after := Months(first, on)
+		if payoff.PaymentDate(first, day, after).Before(on) {
+			after++
+		}
+		if next, known := account.RateAPROn(payoff.PaymentDate(first, day, after)); known && next != apr && after < payoff.MaxPaymentMonths {
+			apr = next
+			out = append(out, payoff.RateStep{Payment: after + 1, APRPercent: next})
+		}
+	}
+	return out
+}
+
+// APRAt is the rate of a payment, counted from 1 for First.
+func (t Terms) APRAt(payment int) float64 { // float: the rate as the account stores it
+	apr := t.APR
+	for _, step := range t.Later {
+		if step.Payment <= payment {
+			apr = step.APRPercent
+		}
+	}
+	return apr
+}
+
 // With returns every payment when that much is paid on top each month.
 func (t Terms) With(extra int64) (payoff.Schedule, error) {
 	balance, err := money.Add(t.Owed, t.Passed)
@@ -136,7 +181,7 @@ func (t Terms) With(extra int64) (payoff.Schedule, error) {
 		return payoff.Schedule{}, err
 	}
 	out, err := payoff.Amortize(payoff.Loan{
-		Balance: balance, APRPercent: t.APR, Term: t.Term(), Payment: t.Payment, Extra: extra, First: t.First, DueDay: t.Day,
+		Balance: balance, APRPercent: t.APR, Term: t.Term(), Payment: t.Payment, Extra: extra, First: t.First, DueDay: t.Day, Later: t.Later,
 	})
 	if err != nil || len(out.Rows) == 0 {
 		return out, err
@@ -155,7 +200,7 @@ func (t Terms) Summary(extra int64) (payoff.Summary, error) {
 		return payoff.Summary{}, err
 	}
 	out, err := payoff.Summarize(payoff.Loan{
-		Balance: balance, APRPercent: t.APR, Term: t.Term(), Payment: t.Payment, Extra: extra, First: t.First, DueDay: t.Day,
+		Balance: balance, APRPercent: t.APR, Term: t.Term(), Payment: t.Payment, Extra: extra, First: t.First, DueDay: t.Day, Later: t.Later,
 	}, t.Left)
 	if err != nil || out.Months == 0 {
 		return out, err
@@ -191,9 +236,20 @@ func (t Terms) Last(plan payoff.Schedule) (LastPayment, error) {
 	if len(plan.Rows) == 0 {
 		return SameAsOthers, nil
 	}
-	differs := plan.Rows[len(plan.Rows)-1].PaymentMinor - t.Payment
+	regular := t.Payment
+	if len(t.Later) > 0 && t.WorkedOut {
+		regular = plan.Final
+	}
+	differs := plan.Rows[len(plan.Rows)-1].PaymentMinor - regular
 	if t.WorkedOut {
-		most, err := payoff.RoundingAtMost(t.APR, t.Term())
+		// Only the payments since the last change of the rate were rounded together.
+		since := 1
+		for _, step := range t.Later {
+			if step.Payment <= t.Term() {
+				since = max(since, step.Payment)
+			}
+		}
+		most, err := payoff.RoundingAtMost(t.APRAt(since), t.Term()-since+1)
 		if err != nil {
 			return SameAsOthers, err
 		}

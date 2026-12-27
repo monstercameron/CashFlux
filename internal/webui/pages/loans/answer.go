@@ -6,6 +6,7 @@ import (
 	"context"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 
@@ -17,7 +18,7 @@ import (
 )
 
 func (v *view) opening(ctx context.Context, page loans.Page) *design.Opening {
-	o := &design.Opening{Answer: answer(ctx, page.Answer)}
+	o := &design.Opening{Answer: append(answer(ctx, page.Answer), nextRate(ctx, page.Answer.Next, page.Today)...)}
 	if page.Loan != nil && len(page.Loans)+len(page.PaidOff) > 1 {
 		o.Links = append(o.Links, widgets.Action{ID: "all", Label: kit.Msg("web.loans.all"), OnClick: v.leave})
 	}
@@ -61,6 +62,18 @@ func concerned(page loans.Page, kind loans.ConcernKind) []loans.Concern {
 	return out
 }
 
+// nextRate says that a new rate is known already, which the date above counts with.
+func nextRate(ctx context.Context, next *loans.NextRate, today time.Time) []design.Sentence {
+	if next == nil {
+		return nil
+	}
+	parts := []design.Part{design.Word("day", design.Day(ctx, next.From, today)), design.Word("rate", design.RateText(next.Rate))}
+	if next.Payment == nil {
+		return say("web.loans.answer.nextRate", parts...)
+	}
+	return say("web.loans.answer.nextBoth", append(parts, design.Word("payment", design.AmountText(*next.Payment)))...)
+}
+
 // answer is about one loan or about all of them; the kernel says which.
 func answer(ctx context.Context, a loans.Answer) []design.Sentence {
 	loan, last := design.Word("loan", a.Loan), design.Figure("month", design.Month(a.Last), design.Plain)
@@ -71,10 +84,11 @@ func answer(ctx context.Context, a loans.Answer) []design.Sentence {
 			design.Say("web.loans.answer.costs", interest(a)))
 	case loans.NeverEnds:
 		never := design.Figure("never", i18n.T(ctx, "web.loans.answer.never.word"), design.Bad)
-		return []design.Sentence{
-			design.Say("web.loans.answer.never", design.Word("payment", design.AmountText(a.Payment)), loan, never),
-			design.Say("web.loans.answer.neverWhy", design.Word("interest", design.AmountText(a.MonthInterest))),
+		why := design.Say("web.loans.answer.neverWhy", design.Word("interest", design.AmountText(a.MonthInterest)))
+		if !a.Short.IsZero() {
+			why = design.Say("web.loans.answer.neverLater", design.Word("month", design.Month(a.Short)), design.Word("interest", design.AmountText(a.MonthInterest)))
 		}
+		return []design.Sentence{design.Say("web.loans.answer.never", design.Word("payment", design.AmountText(a.Payment)), loan, never), why}
 	case loans.NeedsRate:
 		return say("web.loans.answer.needsRate", loan)
 	case loans.NeedsPayment:

@@ -200,7 +200,7 @@ func (f accountForm) inputs(ctx context.Context, m *validate.TypedForm[draft]) [
 			out = append(out, design.ChoiceInput(m, ownerField, func(d draft) string { return d.OwnerID }, func(d *draft, v string) { d.OwnerID = v }, f.owners()))
 		}
 	}
-	out = append(out, f.debtFields(m)...)
+	out = append(out, f.debtFields(ctx, m)...)
 	out = append(out, design.Fold(kit.Msg("web.accounts.form.more"), f.rare(ctx, m)...)...)
 	return out
 }

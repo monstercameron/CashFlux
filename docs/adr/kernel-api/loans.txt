@@ -77,8 +77,13 @@ Lasttime.Time
 Interestkernel.Total
 // Payment is what is paid each month, taxes and insurance included.
 Paymentmoney.Money
-// MonthInterest is the interest of the next month.
+// MonthInterest is the interest of the next month. When Payment covers that, and no longer the interest
+// at a rate that begins later, it is the interest of the payment on Short, which is zero otherwise.
 MonthInterestmoney.Money
+Shorttime.Time
+// Next is a new rate that is known already, for a loan that Ends or NeverEnds. Last and Interest count
+// with it.
+Next*NextRate
 // Favor is what was paid too much, above zero.
 Favormoney.Money
 // Known of Count loans have an end.
@@ -112,6 +117,8 @@ Lenderstring
 // Rate is the interest for a year: 74/1000 for 7.4 %. It is nil when nobody said, and zero when
 // there is no interest.
 Rate*money.Rate
+// Next is the rate that comes after it, or nil.
+Next*NextRate
 // Payment is what is paid each month, taxes and insurance included, or nil. WorkedOut says that
 // nobody entered it. It is then the payment that clears what is owed today, with interest, by the end
 // of the term, rounded to the nearest cent as a lender does it: with as many payments as TermCount
@@ -145,6 +152,8 @@ Todaytime.Time
 // HasBookedInterest is true when the loan already has booked interest entries, so changing the
 // rate asks whether the old rate was wrong or the rate changed.
 HasBookedInterestbool
+// Next is a rate that is saved and begins after today, or nil. Rate is the one that holds until then.
+Next*NextRate
 // Mortgage says that taxes and insurance are often part of the payment.
 Mortgagebool
 // CanEdit is false for a member who may only look.
@@ -180,6 +189,13 @@ Years[]Year
 type Month struct {
 Daytime.Time
 Payment, Interest, Principal, Leftmoney.Money
+}
+type NextRate struct {
+Ratemoney.Rate
+Fromtime.Time
+// Payment is what is paid each month from then on, taxes and insurance included. It is nil when the
+// payment stays as it is, because somebody entered it.
+Payment*money.Money
 }
 type OldAPI interface {
 // Settle brings the entries that belong to the payments of loans up to date after such a change:

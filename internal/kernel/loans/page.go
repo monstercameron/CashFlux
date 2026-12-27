@@ -153,7 +153,9 @@ func (b *books) page(view View) (Page, error) {
 	if out.Answer, err = one.answer(); err != nil {
 		return Page{}, err
 	}
-	out.Loan, err = b.full(*one, view.Extra)
+	if out.Loan, err = b.full(*one, view.Extra); err == nil && (one.State == Ends || one.State == NeverEnds) {
+		out.Answer.Next = out.Loan.Facts.Next
+	}
 	return out, err
 }
 
@@ -220,6 +222,9 @@ func (l loan) answer() (Answer, error) {
 		if err != nil {
 			return Answer{}, err
 		}
+		if short := l.plan.Short; short.Payment > 1 && l.terms.Payment > interest {
+			interest, out.Short = short.Interest, payoff.PaymentDate(l.terms.First, l.terms.Day, short.Payment-1)
+		}
 		out.Payment, out.MonthInterest = l.Payment, l.amount(interest)
 	case InFavor:
 		out.Favor = l.Favor
@@ -284,6 +289,34 @@ func rateOf(account domain.Account, today time.Time) (*money.Rate, error) {
 	return &rate, err
 }
 
+// nextRate is a rate of an account that begins after today.
+func nextRate(account domain.Account, today time.Time) (*NextRate, error) {
+	change, found := account.NextRateAfter(today)
+	if !found {
+		return nil, nil
+	}
+	rate, err := money.Percent(change.APR)
+	return &NextRate{Rate: rate, From: change.From}, err
+}
+
+// nextRate is nextRate with the payment that is worked out again when that rate begins.
+func (l loan) nextRate(today time.Time) (*NextRate, error) {
+	out, err := nextRate(l.account, today)
+	if err != nil || out == nil || !l.terms.WorkedOut || len(l.terms.Later) == 0 {
+		return out, err
+	}
+	if at := l.terms.Later[0].Payment; at < len(l.plan.Rows) {
+		payment, err := money.Add(l.plan.Rows[at-1].PaymentMinor, kernelread.Includes(l.account))
+		if err != nil {
+			return nil, err
+		}
+		if amount := l.amount(payment); amount != l.Payment {
+			out.Payment = &amount
+		}
+	}
+	return out, nil
+}
+
 func (b *books) facts(l loan) (Facts, error) {
 	a := l.account
 	out := Facts{
@@ -292,6 +325,9 @@ func (b *books) facts(l loan) (Facts, error) {
 	}
 	var err error
 	if out.Rate, err = rateOf(a, b.Today); err != nil {
+		return Facts{}, err
+	}
+	if out.Next, err = l.nextRate(b.Today); err != nil {
 		return Facts{}, err
 	}
 	if l.Payment.IsPositive() {

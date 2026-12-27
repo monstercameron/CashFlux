@@ -116,6 +116,9 @@ func facts(ctx context.Context, l loans.Loan, today time.Time) []fact {
 		return design.DayAlone(ctx, l.Checked, today)
 	})
 	add(f.Rate != nil, "rate", func() string { return design.RateText(*f.Rate) })
+	add(f.Next != nil, "nextRate", func() string {
+		return i18n.T(ctx, "web.loans.fact.nextRate.value", i18n.Str("rate", design.RateText(f.Next.Rate)), i18n.Str("day", design.DayAlone(ctx, f.Next.From, today)))
+	})
 	add(f.Payment != nil, "payment", func() string {
 		if amount := design.AmountText(*f.Payment); !f.WorkedOut {
 			return amount

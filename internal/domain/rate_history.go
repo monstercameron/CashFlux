@@ -56,6 +56,24 @@ func (a Account) RateAPROnOrZero(day time.Time) float64 {
 	return r
 }
 
+// NextRateAfter returns the first change of the interest rate after a day, and false when the rate of that
+// day stays. A saved change to the rate that holds already is none.
+func (a Account) NextRateAfter(day time.Time) (RateChange, bool) {
+	now, known := a.RateAPROn(day)
+	day = dateutil.CalendarDayUTC(day)
+	next, found := RateChange{}, false
+	for _, change := range a.RateHistory {
+		from := dateutil.CalendarDayUTC(change.From)
+		if !from.After(day) || found && !from.Before(next.From) {
+			continue
+		}
+		if apr, _ := a.RateAPROn(from); !known || apr != now {
+			next, found = RateChange{From: from, APR: apr}, true
+		}
+	}
+	return next, found
+}
+
 // WithRateChange returns a copy of the account recording that the interest rate changed to apr
 // starting on from (calendar day UTC). Dated entries strictly before from stay intact; entries on
 // or after from are replaced. When RateHistory was empty and an initial InterestRateAPR existed,

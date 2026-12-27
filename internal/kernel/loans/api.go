@@ -133,12 +133,26 @@ type Answer struct {
 	Interest kernel.Total
 	// Payment is what is paid each month, taxes and insurance included.
 	Payment money.Money
-	// MonthInterest is the interest of the next month.
+	// MonthInterest is the interest of the next month. When Payment covers that, and no longer the interest
+	// at a rate that begins later, it is the interest of the payment on Short, which is zero otherwise.
 	MonthInterest money.Money
+	Short         time.Time
+	// Next is a new rate that is known already, for a loan that Ends or NeverEnds. Last and Interest count
+	// with it.
+	Next *NextRate
 	// Favor is what was paid too much, above zero.
 	Favor money.Money
 	// Known of Count loans have an end.
 	Known, Count int
+}
+
+// NextRate is a rate for a year that begins after today, on From.
+type NextRate struct {
+	Rate money.Rate
+	From time.Time
+	// Payment is what is paid each month from then on, taxes and insurance included. It is nil when the
+	// payment stays as it is, because somebody entered it.
+	Payment *money.Money
 }
 
 // Row is one loan in the list.
@@ -319,6 +333,8 @@ type Facts struct {
 	// Rate is the interest for a year: 74/1000 for 7.4 %. It is nil when nobody said, and zero when
 	// there is no interest.
 	Rate *money.Rate
+	// Next is the rate that comes after it, or nil.
+	Next *NextRate
 	// Payment is what is paid each month, taxes and insurance included, or nil. WorkedOut says that
 	// nobody entered it. It is then the payment that clears what is owed today, with interest, by the end
 	// of the term, rounded to the nearest cent as a lender does it: with as many payments as TermCount
@@ -411,6 +427,8 @@ type Form struct {
 	// HasBookedInterest is true when the loan already has booked interest entries, so changing the
 	// rate asks whether the old rate was wrong or the rate changed.
 	HasBookedInterest bool
+	// Next is a rate that is saved and begins after today, or nil. Rate is the one that holds until then.
+	Next *NextRate
 	// Mortgage says that taxes and insurance are often part of the payment.
 	Mortgage bool
 	// CanEdit is false for a member who may only look.

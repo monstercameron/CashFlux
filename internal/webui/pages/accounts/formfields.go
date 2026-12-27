@@ -190,13 +190,17 @@ func aprDiffers(a, b *float64) bool { // float: accounts.Draft stores rate perce
 }
 
 // debtFields are what a debt has to say to be planned with.
-func (f accountForm) debtFields(m *validate.TypedForm[draft]) []widgets.FormField[draft] {
+func (f accountForm) debtFields(ctx context.Context, m *validate.TypedForm[draft]) []widgets.FormField[draft] {
 	field := func(name, key string, when func(draft) bool) widgets.Field {
 		return widgets.Field{Name: name, Label: kit.Msg("web.accounts.form." + key), Hidden: only(m, when)}
 	}
+	yearly := field("apr", "rate", draft.owed)
+	if f.NextRate != nil {
+		yearly.Help = kit.Msg("web.loans.form.rateNext", i18n.Str("day", design.Day(ctx, f.RateBegins, f.Today)), i18n.Str("rate", design.RateText(*f.NextRate)))
+	}
 	out := []widgets.FormField[draft]{
 		limit(m, field("credit-limit", "limit", ofKind("cards")), func(d *draft) *money.Money { return &d.CreditLimit }),
-		rate(m, field("apr", "rate", draft.owed), func(d draft) *float64 { return d.APR }, func(d *draft, v *float64) { d.APR = v }),
+		rate(m, yearly, func(d draft) *float64 { return d.APR }, func(d *draft, v *float64) { d.APR = v }),
 	}
 	if !f.adds && f.HasBookedInterest {
 		changedRate := func(t *rx.Track, _ func(string) string) bool {

@@ -26,6 +26,9 @@ type Debt struct {
 	// Term is the month in which the term of a loan ends, or zero. All that is still owed is due then,
 	// so rounding the monthly payment leaves nothing for a month after it.
 	Term int
+	// Later are the rates that take over from AprPercent, by month. As in Loan, one with a Term gets a new
+	// MinPayment with each of them, and the budget changes by the difference.
+	Later []RateStep
 }
 
 // Strategy chooses which debt receives the extra payment first.
@@ -62,8 +65,9 @@ type DebtOutcome struct {
 	Rows []DebtMonth
 }
 
-// DebtMonth is what a plan does with one debt in one month. Left is what is owed after it.
-type DebtMonth struct{ Interest, Paid, Left int64 }
+// DebtMonth is what a plan does with one debt in one month. Left is what is owed after it, and Least the
+// minimum of that month.
+type DebtMonth struct{ Interest, Paid, Left, Least int64 }
 
 // BuildPlan simulates clearing several debts together using the classic debt
 // snowball/avalanche method: every month each debt accrues interest and is paid
@@ -242,8 +246,9 @@ type run struct {
 	// budget is the money of each month, and first that of the first one.
 	budget, first int64
 	month         int
-	maxTerm       int
-	owed          int64
+	// settled is the month from which on no term ends and no rate changes any more.
+	settled int
+	owed    int64
 }
 
 func newRun(debts []Debt, extra int64, strategy Strategy) (*run, error) {
@@ -266,9 +271,7 @@ func newRun(debts []Debt, extra int64, strategy Strategy) (*run, error) {
 		if err != nil {
 			return nil, err
 		}
-		if d.Term > r.maxTerm {
-			r.maxTerm = d.Term
-		}
+		r.settled = max(r.settled, d.Term, lastStep(d.Later, MaxPaymentMonths))
 		r.active = append(r.active, owing{Debt: d, rate: rate, outcome: DebtOutcome{ID: d.ID, Name: d.Name}})
 	}
 	r.first = r.budget
@@ -285,11 +288,11 @@ func newRun(debts []Debt, extra int64, strategy Strategy) (*run, error) {
 }
 
 // neverClears reports when total balance is mathematically guaranteed never to decrease again:
-// once past month 1 and every balloon Term, future payments never exceed r.budget, and clearing any
+// once past month 1, every balloon Term and every change of a rate, future payments never exceed r.budget, and clearing any
 // debt can only raise the minimum active interest rate. If even floor(owed * minRate) - activeCount
 // is at least r.budget, every future month's interest is at least r.budget, so owed stays >= current.
 func (r *run) neverClears() bool {
-	if r.owed <= 0 || r.month < 1 || r.month < r.maxTerm {
+	if r.owed <= 0 || r.month < 1 || r.month < r.settled {
 		return false
 	}
 	minIdx := -1
@@ -313,12 +316,44 @@ func (r *run) neverClears() bool {
 	return floorInterest > activeCount && floorInterest-activeCount >= r.budget
 }
 
+// begin starts a month and returns its money. Debts whose rate changes with it get the new one, and those
+// with a term also the payment that ends them by then.
+func (r *run) begin() (int64, error) {
+	r.month++
+	for i := range r.active {
+		d := &r.active[i]
+		step, changes := stepAt(d.Later, r.month)
+		if !changes || d.Balance == 0 {
+			continue
+		}
+		var err error
+		if d.rate, err = monthlyRate(step.APRPercent); err != nil {
+			return 0, err
+		}
+		d.AprPercent = step.APRPercent
+		if d.Term < r.month {
+			continue
+		}
+		least, err := LevelPayment(d.Balance, step.APRPercent, d.Term-r.month+1)
+		if err != nil {
+			return 0, err
+		}
+		if r.budget, err = money.Add(r.budget, least-d.MinPayment); err != nil {
+			return 0, fmt.Errorf("monthly budget: %w", err)
+		}
+		d.MinPayment = least
+	}
+	if r.month == 1 {
+		return r.first, nil
+	}
+	return r.budget, nil
+}
+
 // stepSummary advances one month without recording per-month rows or cleared debt name lists.
 func (r *run) stepSummary() error {
-	r.month++
-	budget := r.budget
-	if r.month == 1 {
-		budget = r.first
+	budget, err := r.begin()
+	if err != nil {
+		return err
 	}
 	owed, err := payMonth(r.active, r.order, budget, r.strategy, r.month)
 	if err != nil {
@@ -336,10 +371,9 @@ func (r *run) stepSummary() error {
 
 // next pays a month and returns the names of the debts it paid off.
 func (r *run) next() ([]string, error) {
-	r.month++
-	budget := r.budget
-	if r.month == 1 {
-		budget = r.first
+	budget, err := r.begin()
+	if err != nil {
+		return nil, err
 	}
 	owed, err := payMonth(r.active, r.order, budget, r.strategy, r.month)
 	if err != nil {
@@ -411,7 +445,7 @@ func payMonth(debts []owing, order []int, budget int64, strategy Strategy, month
 			d.Balance, err = money.Add(d.Balance, interest)
 		}
 		if err == nil {
-			d.row = DebtMonth{Interest: interest}
+			d.row = DebtMonth{Interest: interest, Least: d.minimum(month)}
 			d.outcome.Interest, err = money.Add(d.outcome.Interest, interest)
 		}
 		if err != nil {
