@@ -1,3 +1,9 @@
+## 2026-12-27 — Health, Debt payoff and Allocate: work it out once
+
+- Health sorts the payments by budget once and reads twelve months from that, instead of going through all payments for every budget and month. A budget that carries over reads from its first period on, by the same rule as `budgeting.EvaluateRolloverView`.
+- Debt payoff looked for the amount that clears the debts by planning about forty times, month by month and row by row. `payoff.ClearsChecked` and `payoff.PlanSummaryChecked` answer without the rows. A plan also ends when the interest at the lowest rate already takes the whole payment: from then on what is owed can never fall.
+- All three keep their answer in `kernel.Cached`. What is kept for Debt payoff and Allocate has no payments in it, so a question that needs them has to be answered while it is built. The review went through every call on those two for this reason, and found none that asks for what is missing.
+
 ## 2026-12-27 — To-do: suggestions wait until somebody can see them
 
 The suggestions go through every payment, and on a phone they stand folded below the list. They are now asked for when the list is nearly scrolled to its end, and not at all on the board, in the calendar or for somebody who only looks. Beside the list, on a wide screen, they come right after the first paint as before. What was found is kept for the day until a record it depends on changes. Dismissing one, or changing a to-do, does not look through the payments again.
