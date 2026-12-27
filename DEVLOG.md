@@ -4,6 +4,12 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: Two failed checks on #924
+
+The kernel keeps a list of every named value and how a change of it is recorded. The note about where a device's files are was new and not on it; it is a value of the device, so it is listed as one that is not recorded.
+
+The deploy gate read Categories and Import when only their headings were there. The tests waited for `data-settled`, which the old app had and the new one does not, so they did not wait at all and passed by luck. Measured page by page, the heading comes at once with a part marked `aria-busy`, and the content about a tenth of a second later (Categories 0.4 s). The tests now wait for that sign; what they check is the same. All six tests of the deploy gate pass on this computer. The full browser suite of 537 tests was not run. The speed limits were never affected: their tool already waits for `aria-busy`.
+
 ## 2026-12-27: one rule for money back
 
 Money back under income was first fixed for the mark only, and three other commands brought it back. The rule now stands
