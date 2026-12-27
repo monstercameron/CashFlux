@@ -4,6 +4,13 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: one rule, one function
+
+Seven faults of the fifth check had one cause: a rule written down twice. Each rule is now one function, and the copies
+are gone: transfers between currencies, refunds, whose a bill is, how long an alert holds, how far a goal is, which cash
+counts and which rates are needed. Two rules changed what older whole-book tests expected. Each difference was looked at
+before its test was changed: paused goals, and low balance on investments.
+
 ## 2026-12-27: what goals ask for, and random households in all four methods
 
 What a goal asks for in later months is worked out in one place now, `goalplan.Ahead`, by the same steps that give its

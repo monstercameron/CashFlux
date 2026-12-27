@@ -121,6 +121,13 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Home counts a paused goal neither as on track nor as behind, and Goals no longer calls a goal paused that is reached.
+- Low balance alerts are only about cash that counts, and all pages ask for the same exchange rates.
+- Studio and the assistant say the same about a goal as Goals, also when an exchange rate is missing.
+- An alert goes away or changes when its payment is refunded, edited or deleted.
+- A bill for somebody's own debt shows only for that person and for the household.
+- A refund linked to a purchase counts from its own day on, not before.
+- The forecast counts what a transfer between currencies changes, and says when it lacks an exchange rate.
 - A budget alert goes away once the budget is in order, also while a currency has no rate.
 - Removing a goal switches off the rule that moves leftover money to it.
 - "Why" compares a budget with the same earlier months as the page.
@@ -455,6 +462,7 @@ and every commit updates this file under `Unreleased`.
 - Guarded `cmd/cashflux-web/updates.go` `ask()` against missing host-page JS globals (`hasStarted`/`canAsk`) so `fw dev` no longer crashes the WASM runtime on startup (`cmd/cashflux-web/updates.go`).
 
 ### Removed
+- The old assistant's figures and the old dashboard's goals tile, which nothing used.
 - The unused helper file `services-worker.js` of the old app.
 - The proof of a figure about how old your money is, which the new app does not show.
 - Proofs of report, round-up and tax calculations that the new app does not use.
