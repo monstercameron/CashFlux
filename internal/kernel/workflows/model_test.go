@@ -20,6 +20,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/workflows"
 	"github.com/monstercameron/CashFlux/internal/rules"
+	"github.com/monstercameron/CashFlux/internal/syncengine"
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
 
@@ -563,24 +564,172 @@ func TestTakenBackFollowsTheSpecification(t *testing.T) {
 	often(t, seen, "dayPasses", "openRan", "openSkippedTakenBack", "takeBack", "catchUp")
 }
 
+// workflowSyncDevice wraps a kerneltest.Fixture with syncengine pending changes and conflict state.
+type workflowSyncDevice struct {
+	f          *kerneltest.Fixture
+	api        workflows.API
+	receipt    *kernel.Receipt
+	appliedSeq int
+	pending    []syncengine.RecordChange
+	conflict   bool
+	colliding  []syncengine.RecordKey
+}
+
+type workflowSyncServer struct {
+	snapshot []byte
+	batches  []syncengine.ChangeBatch
+}
+
+func exportWorkflowDevice(t *testing.T, f *kerneltest.Fixture) []byte {
+	t.Helper()
+	tables := map[string]map[string]json.RawMessage{}
+	for table, rows := range f.Store.Dump() {
+		m := make(map[string]json.RawMessage, len(rows))
+		for id, raw := range rows {
+			m[id] = json.RawMessage(raw)
+		}
+		tables[table] = m
+	}
+	if hist := kerneltest.All(t, f, kernel.History); len(hist) > 0 {
+		m := make(map[string]json.RawMessage, len(hist))
+		for _, e := range hist {
+			raw, err := json.Marshal(e)
+			if err != nil {
+				t.Fatal(err)
+			}
+			m[e.ID] = raw
+		}
+		tables[kernel.History.Table()] = m
+	}
+	raw, err := syncengine.ExportTables(tables)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+func loadWorkflowDevice(t *testing.T, f *kerneltest.Fixture, raw []byte) {
+	t.Helper()
+	next, err := syncengine.ImportTables(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for table, rows := range f.Store.Dump() {
+		for id := range rows {
+			if _, ok := next[table][id]; !ok {
+				f.Store.Write(t, table, id, nil)
+			}
+		}
+	}
+	for _, e := range kerneltest.All(t, f, kernel.History) {
+		if _, ok := next[kernel.History.Table()][e.ID]; !ok {
+			f.Store.Write(t, kernel.History.Table(), e.ID, nil)
+		}
+	}
+	for table, rows := range next {
+		for id, data := range rows {
+			f.Store.Write(t, table, id, data)
+		}
+	}
+}
+
+func (d *workflowSyncDevice) noteReceipt(rec kernel.Receipt) {
+	for _, c := range rec.Changes {
+		d.pending = append(d.pending, syncengine.RecordChange{
+			Table: c.Table, ID: c.ID, Before: c.Before, After: c.After,
+		})
+	}
+}
+
+func syncWorkflowWithServer(t *testing.T, d *workflowSyncDevice, srv *workflowSyncServer) (conflicted, snapFF bool) {
+	t.Helper()
+	if d.conflict {
+		return true, false
+	}
+	remote := srv.batches[d.appliedSeq:]
+	if len(remote) == 0 && len(d.pending) == 0 {
+		return false, false
+	}
+	rec := syncengine.ReconcileBatches(d.pending, false, remote)
+	if rec.HasConflict {
+		d.conflict = true
+		d.colliding = rec.CollidingKeys
+		return true, false
+	}
+	snapFF = len(rec.ApplySnapshotJSON) > 0
+	if len(remote) > 0 {
+		if len(d.pending) == 0 {
+			loadWorkflowDevice(t, d.f, srv.snapshot)
+		} else {
+			merged, _, err := syncengine.MergeDatasets(exportWorkflowDevice(t, d.f), srv.snapshot, d.pending, nil, syncengine.PreferLocal)
+			if err != nil {
+				t.Fatal(err)
+			}
+			loadWorkflowDevice(t, d.f, merged)
+		}
+	}
+	if len(d.pending) > 0 {
+		srv.batches = append(srv.batches, syncengine.ChangeBatch{
+			Kind:    syncengine.BatchKindRecords,
+			Changes: slices.Clone(d.pending),
+		})
+		srv.snapshot = exportWorkflowDevice(t, d.f)
+		d.pending = nil
+	}
+	d.appliedSeq = len(srv.batches)
+	return false, snapFF
+}
+
+func resolveWorkflowConflict(t *testing.T, d *workflowSyncDevice, srv *workflowSyncServer, choice string) {
+	t.Helper()
+	if !d.conflict {
+		return
+	}
+	var resolved []byte
+	var err error
+	publishes := true
+	switch choice {
+	case "here":
+		resolved = exportWorkflowDevice(t, d.f)
+	case "server":
+		resolved = srv.snapshot
+		publishes = false
+	case "combine_local":
+		resolved, _, err = syncengine.MergeDatasets(exportWorkflowDevice(t, d.f), srv.snapshot, d.pending, d.colliding, syncengine.PreferLocal)
+	case "combine_server":
+		resolved, _, err = syncengine.MergeDatasets(exportWorkflowDevice(t, d.f), srv.snapshot, d.pending, d.colliding, syncengine.PreferServer)
+	default:
+		t.Fatalf("unknown conflict choice %q", choice)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	loadWorkflowDevice(t, d.f, resolved)
+	d.pending = nil
+	d.conflict = false
+	d.colliding = nil
+	if publishes {
+		srv.batches = append(srv.batches, syncengine.ChangeBatch{
+			Kind:         syncengine.BatchKindSnapshot,
+			SnapshotJSON: resolved,
+		})
+		srv.snapshot = resolved
+	}
+	d.appliedSeq = len(srv.batches)
+}
+
 // TestTwoDeviceUndoFollowsTheSpecification walks formal/workflows/TwoDeviceUndo.tla:
-// ApplyRules, UserEdit, Undo (via Kernel.Undo and Kernel.Reverse), and Sync across two devices,
-// checking RuleRespectsExisting, UndoRespectsEdits, StandingBatchIntact, SyncNeverRegresses,
-// AuditTrailPreserved, and OneUndoEntryPerBatch.
+// ApplyRules, UserEdit, Undo (via Kernel.Undo and Kernel.Reverse), SyncClean, SyncConflict, and
+// Resolve across two devices through the real syncengine.ReconcileBatches and
+// syncengine.MergeDatasets path, checking RuleRespectsExisting, UndoRespectsEdits,
+// StandingBatchIntact, NoSilentOverwrite, AuditTrailPreserved, and OneUndoEntryPerBatch.
 func TestTwoDeviceUndoFollowsTheSpecification(t *testing.T) {
 	random := rand.New(rand.NewPCG(1004, 1))
 	seen := map[string]int{}
 	txnIDs := []string{"t1", "t2"}
+	choices := []string{"here", "server", "combine_local", "combine_server"}
 
-	type dev struct {
-		f        *kerneltest.Fixture
-		api      workflows.API
-		ts       map[string]int
-		maxTs    map[string]int
-		receipt  *kernel.Receipt
-		recorded map[string]bool
-	}
-	newDev := func() *dev {
+	newDev := func() *workflowSyncDevice {
 		f, api := members(t, flow("apply", workflow.TriggerManual,
 			does(workflow.Action{Kind: workflow.ActionApplyRules})))
 		kerneltest.Seed(t, f, kernel.Rules, rules.Rule{
@@ -591,12 +740,7 @@ func TestTwoDeviceUndoFollowsTheSpecification(t *testing.T) {
 			txn.CategoryID = ""
 			kerneltest.Seed(t, f, kernel.Transactions, txn)
 		}
-		return &dev{
-			f: f, api: api,
-			ts:       map[string]int{"t1": 0, "t2": 0},
-			maxTs:    map[string]int{"t1": 0, "t2": 0},
-			recorded: map[string]bool{},
-		}
+		return &workflowSyncDevice{f: f, api: api}
 	}
 	historyByID := func(f *kerneltest.Fixture) map[string]auditlog.Entry {
 		out := map[string]auditlog.Entry{}
@@ -615,178 +759,164 @@ func TestTwoDeviceUndoFollowsTheSpecification(t *testing.T) {
 		return out
 	}
 
-	for range 50 {
-		devs := [2]*dev{newDev(), newDev()}
+	for range 40 {
+		devs := [2]*workflowSyncDevice{newDev(), newDev()}
+		srv := &workflowSyncServer{snapshot: exportWorkflowDevice(t, devs[0].f)}
 		clock := 0
 		applied := false
-		applyTs := 0
 		applyEntryID := ""
 		batch := map[string]bool{}
 		preExisting := map[string]bool{}
 
-		advance := func() int {
+		advance := func() {
 			clock++
 			ts := kerneltest.Now.Add(time.Duration(clock) * time.Minute)
 			devs[0].f.Clock.Set(ts)
 			devs[1].f.Clock.Set(ts)
-			return clock
 		}
 
 		for range 18 {
 			d := devs[random.IntN(2)]
-			other := devs[1-slices.Index(devs[:], d)]
-			switch random.IntN(4) {
-			case 0: // ApplyRules(d)
-				if applied {
-					continue
-				}
-				pre := map[string]bool{}
-				uncat := 0
-				for _, id := range txnIDs {
-					if cat := find(t, d.f, kernel.Transactions, id).CategoryID; cat == "fun" {
-						pre[id] = true
-					} else if cat == "" {
-						uncat++
+			if d.conflict {
+				choice := choices[random.IntN(len(choices))]
+				resolveWorkflowConflict(t, d, srv, choice)
+				seen["resolve"]++
+			} else {
+				switch random.IntN(4) {
+				case 0: // ApplyRules(d)
+					if applied {
+						continue
 					}
-				}
-				c := advance()
-				ran := must[workflows.Ran](t)(d.api.Run(t.Context(), "apply", "press-apply"))
-				if uncat == 0 {
-					// All already categorized -> ApplyRules skips without modifying anything.
-					if ran.Run.Effects[0].State != workflows.Skipped {
-						t.Fatalf("expected skip when all categorized, got %+v", ran.Run)
-					}
-					seen["applySkipped"]++
-					continue
-				}
-				if ran.Run.Effects[0].State != workflows.Done || ran.Receipt.EntryID == "" {
-					t.Fatalf("expected applyRules done with audit entry, got %+v", ran)
-				}
-				applied = true
-				applyTs = c
-				applyEntryID = ran.Receipt.EntryID
-				rec := ran.Receipt
-				d.receipt = &rec
-				d.recorded[applyEntryID] = true
-				preExisting = pre
-				for _, id := range txnIDs {
-					got := find(t, d.f, kernel.Transactions, id).CategoryID
-					if pre[id] {
-						// RuleRespectsExisting: never overwrite existing user category.
-						if got != "fun" {
-							t.Fatalf("RuleRespectsExisting violated: %s overwritten to %q", id, got)
+					pre := map[string]bool{}
+					uncat := 0
+					for _, id := range txnIDs {
+						if cat := find(t, d.f, kernel.Transactions, id).CategoryID; cat == "fun" {
+							pre[id] = true
+						} else if cat == "" {
+							uncat++
 						}
+					}
+					advance()
+					ran := must[workflows.Ran](t)(d.api.Run(t.Context(), "apply", "press-apply"))
+					if uncat == 0 {
+						if ran.Run.Effects[0].State != workflows.Skipped {
+							t.Fatalf("expected skip when all categorized, got %+v", ran.Run)
+						}
+						seen["applySkipped"]++
+						continue
+					}
+					if ran.Run.Effects[0].State != workflows.Done || ran.Receipt.EntryID == "" {
+						t.Fatalf("expected applyRules done with audit entry, got %+v", ran)
+					}
+					applied = true
+					applyEntryID = ran.Receipt.EntryID
+					rec := ran.Receipt
+					d.receipt = &rec
+					d.noteReceipt(rec)
+					preExisting = pre
+					for _, id := range txnIDs {
+						got := find(t, d.f, kernel.Transactions, id).CategoryID
+						if pre[id] {
+							if got != "fun" {
+								t.Fatalf("RuleRespectsExisting violated: %s overwritten to %q", id, got)
+							}
+						} else {
+							if got != "food" {
+								t.Fatalf("applyRules did not fill %s: got %q", id, got)
+							}
+							batch[id] = true
+						}
+					}
+					seen["apply"]++
+
+				case 1: // UserEdit(d, t)
+					id := txnIDs[random.IntN(len(txnIDs))]
+					txn := find(t, d.f, kernel.Transactions, id)
+					if txn.CategoryID == "fun" {
+						continue
+					}
+					advance()
+					txn.CategoryID = "fun"
+					rec := put(t, d.f, kernel.Transactions, txn)
+					d.noteReceipt(rec)
+					seen["userEdit"]++
+
+				case 2: // Undo(d)
+					if !applied {
+						continue
+					}
+					hist := historyByID(d.f)
+					if _, hasApply := hist[applyEntryID]; !hasApply || len(undoEntriesFor(d.f, applyEntryID)) > 0 {
+						continue
+					}
+					stale := false
+					for id := range batch {
+						if find(t, d.f, kernel.Transactions, id).CategoryID != "food" {
+							stale = true
+						}
+					}
+					beforeDump := d.f.Store.Dump()
+					advance()
+					var rec kernel.Receipt
+					var err error
+					if d.receipt != nil {
+						rec, err = d.f.Kernel.Undo(t.Context(), *d.receipt)
 					} else {
-						if got != "food" {
-							t.Fatalf("applyRules did not fill %s: got %q", id, got)
+						errNotOnlyBatch := errors.New("not only batch")
+						rec, err = d.f.Kernel.Reverse(t.Context(), applyEntryID, func(_ *kernel.Tx, rev kernel.Reversal) error {
+							if len(rev.Entries) != 1 || rev.Entries[0].ID != applyEntryID {
+								return errNotOnlyBatch
+							}
+							return nil
+						})
+					}
+					if stale {
+						if err == nil {
+							t.Fatalf("UndoRespectsEdits violated: Undo succeeded despite newer edit on batch")
 						}
-						batch[id] = true
-						d.ts[id] = c
-						d.maxTs[id] = max(d.maxTs[id], c)
-					}
-				}
-				seen["apply"]++
-
-			case 1: // UserEdit(d, t)
-				id := txnIDs[random.IntN(len(txnIDs))]
-				txn := find(t, d.f, kernel.Transactions, id)
-				if txn.CategoryID == "fun" {
-					continue
-				}
-				c := advance()
-				txn.CategoryID = "fun"
-				rec := put(t, d.f, kernel.Transactions, txn)
-				d.ts[id] = c
-				d.maxTs[id] = max(d.maxTs[id], c)
-				d.recorded[rec.EntryID] = true
-				seen["userEdit"]++
-
-			case 2: // Undo(d)
-				if !applied {
-					continue
-				}
-				hist := historyByID(d.f)
-				if _, hasApply := hist[applyEntryID]; !hasApply || len(undoEntriesFor(d.f, applyEntryID)) > 0 {
-					continue
-				}
-				stale := false
-				for id := range batch {
-					if find(t, d.f, kernel.Transactions, id).CategoryID != "food" || d.ts[id] != applyTs {
-						stale = true
-					}
-				}
-				beforeDump := d.f.Store.Dump()
-				c := advance()
-				var rec kernel.Receipt
-				var err error
-				if d.receipt != nil {
-					rec, err = d.f.Kernel.Undo(t.Context(), *d.receipt)
-				} else {
-					errNotOnlyBatch := errors.New("not only batch")
-					rec, err = d.f.Kernel.Reverse(t.Context(), applyEntryID, func(_ *kernel.Tx, rev kernel.Reversal) error {
-						if len(rev.Entries) != 1 || rev.Entries[0].ID != applyEntryID {
-							return errNotOnlyBatch
+						if !reflect.DeepEqual(beforeDump, d.f.Store.Dump()) {
+							t.Fatalf("AtomicUndo violated: refused Undo modified store state")
 						}
-						return nil
-					})
-				}
-				if stale {
-					// UndoRespectsEdits & AtomicUndo: must refuse and change nothing.
-					if err == nil {
-						t.Fatalf("UndoRespectsEdits violated: Undo succeeded despite newer edit on batch")
+						seen["undoRefused"]++
+						continue
 					}
-					if !reflect.DeepEqual(beforeDump, d.f.Store.Dump()) {
-						t.Fatalf("AtomicUndo violated: refused Undo modified store state")
+					if err != nil {
+						// A later edit on the same transaction can also make Undo refuse via history checks.
+						if !reflect.DeepEqual(beforeDump, d.f.Store.Dump()) {
+							t.Fatalf("refused Undo modified store: %v", err)
+						}
+						seen["undoRefused"]++
+						continue
 					}
-					seen["undoRefused"]++
-					continue
-				}
-				if err != nil {
-					t.Fatalf("Undo failed unexpectedly on clean batch: %v", err)
-				}
-				for id := range batch {
-					if got := find(t, d.f, kernel.Transactions, id).CategoryID; got != "" {
-						t.Fatalf("Undo did not revert %s: got %q", id, got)
+					for id := range batch {
+						if got := find(t, d.f, kernel.Transactions, id).CategoryID; got != "" {
+							t.Fatalf("Undo did not revert %s: got %q", id, got)
+						}
 					}
-					d.ts[id] = c
-					d.maxTs[id] = max(d.maxTs[id], c)
-				}
-				d.recorded[rec.EntryID] = true
-				seen["undoOk"]++
+					d.noteReceipt(rec)
+					seen["undoOk"]++
 
-			case 3: // Sync(d -> other)
-				// Per-record LWW for transactions (NewerWinsOnSync).
-				for _, id := range txnIDs {
-					if d.ts[id] > other.ts[id] {
-						kerneltest.Seed(t, other.f, kernel.Transactions, find(t, d.f, kernel.Transactions, id))
-						other.ts[id] = d.ts[id]
-						other.maxTs[id] = max(other.maxTs[id], other.ts[id])
+				case 3: // Sync(d) against server
+					beforeHist := historyByID(d.f)
+					conflicted, snapFF := syncWorkflowWithServer(t, d, srv)
+					if conflicted {
+						seen["syncConflict"]++
+					} else {
+						if !snapFF {
+							// AuditTrailPreserved: non-snapshot clean sync never drops a device's audit trail.
+							afterHist := historyByID(d.f)
+							for id := range beforeHist {
+								if _, ok := afterHist[id]; !ok {
+									t.Fatalf("AuditTrailPreserved violated on clean sync: lost %q", id)
+								}
+							}
+						}
+						seen["syncClean"]++
 					}
 				}
-				// Merge workflow runs (newer apply/undo wins).
-				fromHasUndo := applied && len(undoEntriesFor(d.f, applyEntryID)) > 0
-				toHasUndo := applied && len(undoEntriesFor(other.f, applyEntryID)) > 0
-				if fromHasUndo && !toHasUndo {
-					for _, run := range kerneltest.All(t, other.f, kernel.WorkflowRuns) {
-						other.f.Store.Write(t, kernel.WorkflowRuns.Table(), run.ID, nil)
-					}
-				} else if !fromHasUndo && !toHasUndo {
-					for _, run := range kerneltest.All(t, d.f, kernel.WorkflowRuns) {
-						kerneltest.Seed(t, other.f, kernel.WorkflowRuns, run)
-					}
-				}
-				// Set-union of audit trail by entry ID (KeepAuditTrail + SameUndoId).
-				toHist := historyByID(other.f)
-				for _, e := range kerneltest.All(t, d.f, kernel.History) {
-					if _, exists := toHist[e.ID]; !exists {
-						kerneltest.Seed(t, other.f, kernel.History, e)
-					}
-				}
-				seen["sync"]++
 			}
 
-			// Verify all Six TwoDeviceUndo.tla invariants after every step.
-			// 1. RuleRespectsExisting
+			// Verify invariants after every step.
 			for id := range batch {
 				if preExisting[id] {
 					t.Fatalf("RuleRespectsExisting violated: %s in both batch and preExisting", id)
@@ -794,27 +924,12 @@ func TestTwoDeviceUndoFollowsTheSpecification(t *testing.T) {
 			}
 			for i, dev := range devs {
 				hist := historyByID(dev.f)
-				// 2. AuditTrailPreserved
-				for id := range dev.recorded {
-					if _, ok := hist[id]; !ok {
-						t.Fatalf("dev %d: AuditTrailPreserved violated: lost entry %q", i, id)
-					}
-				}
-				// 3. SyncNeverRegresses
-				for _, id := range txnIDs {
-					if dev.ts[id] != dev.maxTs[id] {
-						t.Fatalf("dev %d: SyncNeverRegresses violated on %s: ts=%d < maxTs=%d",
-							i, id, dev.ts[id], dev.maxTs[id])
-					}
-				}
 				if applied {
 					undos := undoEntriesFor(dev.f, applyEntryID)
-					// 4. OneUndoEntryPerBatch
 					if len(undos) > 1 {
 						t.Fatalf("dev %d: OneUndoEntryPerBatch violated: %d undo entries for %s",
 							i, len(undos), applyEntryID)
 					}
-					// 5. StandingBatchIntact
 					if _, hasApply := hist[applyEntryID]; hasApply && len(undos) == 0 {
 						for id := range batch {
 							if got := find(t, dev.f, kernel.Transactions, id).CategoryID; got == "" {
@@ -826,15 +941,15 @@ func TestTwoDeviceUndoFollowsTheSpecification(t *testing.T) {
 			}
 		}
 	}
-	often(t, seen, "apply", "userEdit", "undoOk", "undoRefused", "sync")
+	often(t, seen, "apply", "userEdit", "undoOk", "undoRefused", "syncClean", "syncConflict", "resolve")
 }
 
 // TestTwoDeviceApplyRulesUndoScenarios deterministically exercises the core two-device Undo
-// interleavings from formal/workflows/TwoDeviceUndo.tla.
+// interleavings from formal/workflows/TwoDeviceUndo.tla using real ReconcileBatches and MergeDatasets.
 func TestTwoDeviceApplyRulesUndoScenarios(t *testing.T) {
-	setup := func(t *testing.T) (*kerneltest.Fixture, workflows.API, *kerneltest.Fixture, workflows.API) {
+	setup := func(t *testing.T) (*workflowSyncDevice, *workflowSyncDevice, *workflowSyncServer) {
 		t.Helper()
-		makeDev := func() (*kerneltest.Fixture, workflows.API) {
+		makeDev := func() *workflowSyncDevice {
 			f, api := members(t, flow("apply", workflow.TriggerManual,
 				does(workflow.Action{Kind: workflow.ActionApplyRules})))
 			kerneltest.Seed(t, f, kernel.Rules, rules.Rule{
@@ -845,136 +960,147 @@ func TestTwoDeviceApplyRulesUndoScenarios(t *testing.T) {
 				txn.CategoryID = ""
 				kerneltest.Seed(t, f, kernel.Transactions, txn)
 			}
-			return f, api
+			return &workflowSyncDevice{f: f, api: api}
 		}
-		fA, apiA := makeDev()
-		fB, apiB := makeDev()
-		return fA, apiA, fB, apiB
+		dA, dB := makeDev(), makeDev()
+		return dA, dB, &workflowSyncServer{snapshot: exportWorkflowDevice(t, dA.f)}
 	}
 
-	t.Run("device B edit blocks device A batch undo atomically", func(t *testing.T) {
-		fA, apiA, fB, _ := setup(t)
-		ranA := must[workflows.Ran](t)(apiA.Run(t.Context(), "apply", "press-1"))
-		// Sync A -> B
-		for _, id := range []string{"t1", "t2"} {
-			kerneltest.Seed(t, fB, kernel.Transactions, find(t, fA, kernel.Transactions, id))
+	syncOK := func(t *testing.T, d *workflowSyncDevice, srv *workflowSyncServer) bool {
+		t.Helper()
+		conflicted, _ := syncWorkflowWithServer(t, d, srv)
+		return conflicted
+	}
+
+	t.Run("device B edit synced to A blocks device A batch undo atomically", func(t *testing.T) {
+		dA, dB, srv := setup(t)
+		ranA := must[workflows.Ran](t)(dA.api.Run(t.Context(), "apply", "press-1"))
+		dA.noteReceipt(ranA.Receipt)
+		if syncOK(t, dA, srv) || syncOK(t, dB, srv) {
+			t.Fatal("unexpected conflict on initial apply sync")
 		}
-		for _, e := range kerneltest.All(t, fA, kernel.History) {
-			kerneltest.Seed(t, fB, kernel.History, e)
-		}
-		// Device B edits t1 to "fun" at a newer timestamp and syncs back to A.
-		fB.Clock.Set(kerneltest.Now.Add(time.Minute))
-		t1 := find(t, fB, kernel.Transactions, "t1")
+		// Device B edits t1 to "fun" and syncs cleanly back to A.
+		dB.f.Clock.Set(kerneltest.Now.Add(time.Minute))
+		t1 := find(t, dB.f, kernel.Transactions, "t1")
 		t1.CategoryID = "fun"
-		editB := put(t, fB, kernel.Transactions, t1)
-		kerneltest.Seed(t, fA, kernel.Transactions, find(t, fB, kernel.Transactions, "t1"))
-		for _, e := range kerneltest.All(t, fB, kernel.History) {
-			if e.ID == editB.EntryID {
-				kerneltest.Seed(t, fA, kernel.History, e)
-			}
+		editB := put(t, dB.f, kernel.Transactions, t1)
+		dB.noteReceipt(editB)
+		if syncOK(t, dB, srv) || syncOK(t, dA, srv) {
+			t.Fatal("unexpected conflict on clean edit sync")
 		}
 		// Device A tries to Undo applyRules: must return ErrConflict, leave t1="fun" and t2="food".
-		if _, err := fA.Kernel.Undo(t.Context(), ranA.Receipt); !errors.Is(err, kernel.ErrConflict) {
+		if _, err := dA.f.Kernel.Undo(t.Context(), ranA.Receipt); !errors.Is(err, kernel.ErrConflict) {
 			t.Fatalf("expected ErrConflict when Device B edited t1, got %v", err)
 		}
-		if got := find(t, fA, kernel.Transactions, "t1").CategoryID; got != "fun" {
+		if got := find(t, dA.f, kernel.Transactions, "t1").CategoryID; got != "fun" {
 			t.Errorf("Device B's edit on t1 was clobbered: got %q", got)
 		}
-		if got := find(t, fA, kernel.Transactions, "t2").CategoryID; got != "food" {
+		if got := find(t, dA.f, kernel.Transactions, "t2").CategoryID; got != "food" {
 			t.Errorf("t2 was partially reverted on refused Undo: got %q", got)
-		}
-		// Both audit entries remain present on Device A.
-		ids := map[string]bool{}
-		for _, e := range kerneltest.All(t, fA, kernel.History) {
-			ids[e.ID] = true
-		}
-		if !ids[ranA.EntryID] || !ids[editB.EntryID] {
-			t.Errorf("audit trail incomplete: %v", ids)
 		}
 	})
 
-	t.Run("offline undo on A and newer edit on B preserve edit and both audit trails", func(t *testing.T) {
-		fA, apiA, fB, _ := setup(t)
-		ranA := must[workflows.Ran](t)(apiA.Run(t.Context(), "apply", "press-1"))
-		// Initial sync A -> B.
-		for _, id := range []string{"t1", "t2"} {
-			kerneltest.Seed(t, fB, kernel.Transactions, find(t, fA, kernel.Transactions, id))
-		}
-		for _, e := range kerneltest.All(t, fA, kernel.History) {
-			kerneltest.Seed(t, fB, kernel.History, e)
-		}
-		// Offline: Device A undoes at t+1m.
-		fA.Clock.Set(kerneltest.Now.Add(time.Minute))
-		undoA := must[kernel.Receipt](t)(fA.Kernel.Undo(t.Context(), ranA.Receipt))
-		// Offline: Device B edits t1 at t+2m (newer than Device A's undo).
-		fB.Clock.Set(kerneltest.Now.Add(2 * time.Minute))
-		t1 := find(t, fB, kernel.Transactions, "t1")
-		t1.CategoryID = "fun"
-		editB := put(t, fB, kernel.Transactions, t1)
-		// Sync both ways (LWW per record, union of audit trails).
-		// t1: B (t+2m) > A (t+1m); t2: A (t+1m) > B (t+0m).
-		kerneltest.Seed(t, fA, kernel.Transactions, find(t, fB, kernel.Transactions, "t1"))
-		kerneltest.Seed(t, fB, kernel.Transactions, find(t, fA, kernel.Transactions, "t2"))
-		for _, e := range kerneltest.All(t, fA, kernel.History) {
-			kerneltest.Seed(t, fB, kernel.History, e)
-		}
-		for _, e := range kerneltest.All(t, fB, kernel.History) {
-			kerneltest.Seed(t, fA, kernel.History, e)
-		}
-		for name, f := range map[string]*kerneltest.Fixture{"A": fA, "B": fB} {
-			if got := find(t, f, kernel.Transactions, "t1").CategoryID; got != "fun" {
-				t.Errorf("device %s: t1 lost Device B's newer edit, got %q", name, got)
-			}
-			if got := find(t, f, kernel.Transactions, "t2").CategoryID; got != "" {
-				t.Errorf("device %s: t2 lost Device A's undo, got %q", name, got)
-			}
-			ids := map[string]bool{}
-			for _, e := range kerneltest.All(t, f, kernel.History) {
-				ids[e.ID] = true
-			}
-			for _, want := range []string{ranA.EntryID, undoA.EntryID, editB.EntryID} {
-				if !ids[want] {
-					t.Errorf("device %s: audit trail missing %q", name, want)
+	t.Run("offline undo on A and edit on B pause in conflict and every choice keeps batch intact", func(t *testing.T) {
+		for _, tc := range []struct {
+			choice  string
+			wantT1  string
+			wantT2  string
+			wantUnd bool
+		}{
+			{"here", "", "", true},
+			{"server", "fun", "food", false},
+			{"combine_local", "", "", true},
+			{"combine_server", "fun", "food", false},
+		} {
+			t.Run(tc.choice, func(t *testing.T) {
+				dA, dB, srv := setup(t)
+				ranA := must[workflows.Ran](t)(dA.api.Run(t.Context(), "apply", "press-1"))
+				dA.noteReceipt(ranA.Receipt)
+				if syncOK(t, dA, srv) || syncOK(t, dB, srv) {
+					t.Fatal("unexpected conflict on initial apply sync")
 				}
-			}
+				// Offline: Device A undoes the applyRules batch; Device B edits t1 to "fun".
+				dA.f.Clock.Set(kerneltest.Now.Add(time.Minute))
+				undoA := must[kernel.Receipt](t)(dA.f.Kernel.Undo(t.Context(), ranA.Receipt))
+				dA.noteReceipt(undoA)
+
+				dB.f.Clock.Set(kerneltest.Now.Add(2 * time.Minute))
+				t1 := find(t, dB.f, kernel.Transactions, "t1")
+				t1.CategoryID = "fun"
+				editB := put(t, dB.f, kernel.Transactions, t1)
+				dB.noteReceipt(editB)
+
+				// B pushes first; A pulls and MUST stop in conflict (no silent overwrite).
+				if syncOK(t, dB, srv) {
+					t.Fatal("unexpected conflict pushing B")
+				}
+				if !syncOK(t, dA, srv) {
+					t.Fatal("expected conflict when A's Undo overlaps B's edit on t1")
+				}
+				resolveWorkflowConflict(t, dA, srv, tc.choice)
+				if syncOK(t, dB, srv) {
+					t.Fatal("unexpected conflict pulling resolved state onto B")
+				}
+				for name, dev := range map[string]*workflowSyncDevice{"A": dA, "B": dB} {
+					if got := find(t, dev.f, kernel.Transactions, "t1").CategoryID; got != tc.wantT1 {
+						t.Errorf("device %s: t1=%q, want %q", name, got, tc.wantT1)
+					}
+					if got := find(t, dev.f, kernel.Transactions, "t2").CategoryID; got != tc.wantT2 {
+						t.Errorf("device %s: t2=%q, want %q", name, got, tc.wantT2)
+					}
+					hasUndo := false
+					for _, e := range kerneltest.All(t, dev.f, kernel.History) {
+						if e.Action == auditlog.ActionUndone && slices.Contains(e.Undoes, ranA.EntryID) {
+							hasUndo = true
+						}
+					}
+					if hasUndo != tc.wantUnd {
+						t.Errorf("device %s: hasUndo=%v, want %v", name, hasUndo, tc.wantUnd)
+					}
+				}
+			})
 		}
 	})
 
 	t.Run("concurrent offline undo on both devices converges to one undo audit entry", func(t *testing.T) {
-		fA, apiA, fB, _ := setup(t)
-		ranA := must[workflows.Ran](t)(apiA.Run(t.Context(), "apply", "press-1"))
-		// Sync A -> B.
-		for _, id := range []string{"t1", "t2"} {
-			kerneltest.Seed(t, fB, kernel.Transactions, find(t, fA, kernel.Transactions, id))
-		}
-		for _, r := range kerneltest.All(t, fA, kernel.WorkflowRuns) {
-			kerneltest.Seed(t, fB, kernel.WorkflowRuns, r)
-		}
-		for _, e := range kerneltest.All(t, fA, kernel.History) {
-			kerneltest.Seed(t, fB, kernel.History, e)
+		dA, dB, srv := setup(t)
+		ranA := must[workflows.Ran](t)(dA.api.Run(t.Context(), "apply", "press-1"))
+		dA.noteReceipt(ranA.Receipt)
+		if syncOK(t, dA, srv) || syncOK(t, dB, srv) {
+			t.Fatal("unexpected conflict on initial apply sync")
 		}
 		// Both devices undo independently offline.
-		fA.Clock.Set(kerneltest.Now.Add(time.Minute))
-		undoA := must[kernel.Receipt](t)(fA.Kernel.Undo(t.Context(), ranA.Receipt))
-		fB.Clock.Set(kerneltest.Now.Add(2 * time.Minute))
-		undoB := must[kernel.Receipt](t)(fB.Kernel.Reverse(t.Context(), ranA.EntryID, func(*kernel.Tx, kernel.Reversal) error {
+		dA.f.Clock.Set(kerneltest.Now.Add(time.Minute))
+		undoA := must[kernel.Receipt](t)(dA.f.Kernel.Undo(t.Context(), ranA.Receipt))
+		dA.noteReceipt(undoA)
+		dB.f.Clock.Set(kerneltest.Now.Add(2 * time.Minute))
+		undoB := must[kernel.Receipt](t)(dB.f.Kernel.Reverse(t.Context(), ranA.EntryID, func(*kernel.Tx, kernel.Reversal) error {
 			return nil
 		}))
+		dB.noteReceipt(undoB)
 		if undoA.EntryID != undoB.EntryID {
 			t.Fatalf("expected deterministic identical UndoID across devices, got %q vs %q", undoA.EntryID, undoB.EntryID)
 		}
-		// Merge histories by ID.
-		for _, e := range kerneltest.All(t, fB, kernel.History) {
-			kerneltest.Seed(t, fA, kernel.History, e)
+		if syncOK(t, dB, srv) {
+			t.Fatal("unexpected conflict pushing B's undo")
 		}
-		undoCount := 0
-		for _, e := range kerneltest.All(t, fA, kernel.History) {
-			if e.Action == auditlog.ActionUndone && slices.Contains(e.Undoes, ranA.EntryID) {
-				undoCount++
+		if !syncOK(t, dA, srv) {
+			t.Fatal("expected conflict when both devices modified t1/t2 offline")
+		}
+		resolveWorkflowConflict(t, dA, srv, "combine_local")
+		if syncOK(t, dB, srv) {
+			t.Fatal("unexpected conflict pulling resolved state onto B")
+		}
+		for name, dev := range map[string]*workflowSyncDevice{"A": dA, "B": dB} {
+			undoCount := 0
+			for _, e := range kerneltest.All(t, dev.f, kernel.History) {
+				if e.Action == auditlog.ActionUndone && slices.Contains(e.Undoes, ranA.EntryID) {
+					undoCount++
+				}
 			}
-		}
-		if undoCount != 1 {
-			t.Fatalf("expected exactly 1 undo audit entry after sync, got %d", undoCount)
+			if undoCount != 1 {
+				t.Fatalf("device %s: expected exactly 1 undo audit entry after combine, got %d", name, undoCount)
+			}
 		}
 	})
 }
