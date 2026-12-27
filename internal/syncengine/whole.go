@@ -145,7 +145,7 @@ func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.Record
 		adjustedLists: adjustedLists,
 	}
 	applyDescriptivePlan(&plan, localSide, serverSide, localInfo, serverInfo, prefer)
-	summarizeWholePlan(&plan, localInfo, serverInfo, stale, len(identicalPairs))
+	summarizeWholePlan(&plan, localInfo, serverInfo, stale, identicalPairs, localTrans, serverTrans)
 	return plan
 }
 
@@ -301,15 +301,16 @@ func resolveComponentChoices(
 
 func resolveIdenticalPairs(
 	choice map[RecordKey]MergePreference,
-	identicalPairs [][2]auditlog.Entry,
+	identicalPairs []identicalPair,
 	localIdenticalOnlyKeys, serverIdenticalOnlyKeys map[RecordKey]bool,
 	localDS, serverDS store.Dataset,
 	prefer MergePreference,
 ) {
 	// Keep the earlier of two identical commands so later follow-up edits on either device stay
-	// chronologically after it and remain undoable.
+	// chronologically after it and remain undoable. When both devices also undid the command, keep
+	// the undo from the same side so its Undoes target stays valid.
 	for _, pair := range identicalPairs {
-		le, se := pair[0], pair[1]
+		le, se := pair.local, pair.server
 		keepSide := prefer
 		switch {
 		case le.At.Before(se.At):
@@ -323,6 +324,10 @@ func resolveIdenticalPairs(
 		}
 		choice[RecordKey{Table: auditLogTable, ID: le.ID}] = keepSide
 		choice[RecordKey{Table: auditLogTable, ID: se.ID}] = keepSide
+		if pair.undo != nil {
+			choice[RecordKey{Table: auditLogTable, ID: pair.undo[0].ID}] = keepSide
+			choice[RecordKey{Table: auditLogTable, ID: pair.undo[1].ID}] = keepSide
+		}
 	}
 	for k := range localIdenticalOnlyKeys {
 		if _, decided := choice[k]; !decided && serverIdenticalOnlyKeys[k] {
@@ -355,22 +360,56 @@ func rollbackLosingCommandLists(
 	return adjustListsForLosingCommands(localDS, serverDS, losingLocal, losingServer, localTrans, serverTrans)
 }
 
-func summarizeWholePlan(plan *wholePlan, localInfo, serverInfo divergedInfo, stale []auditlog.Entry, identicalCount int) {
-	kept := identicalCount
+func summarizeWholePlan(
+	plan *wholePlan,
+	localInfo, serverInfo divergedInfo,
+	stale []auditlog.Entry,
+	identicalPairs []identicalPair,
+	localTrans, serverTrans map[string]map[RecordKey][2]string,
+) {
+	kept := 0
+	for _, p := range identicalPairs {
+		kept++
+		if p.undo != nil {
+			kept++
+		}
+	}
+	undoneLocal, _ := undoneEntryMap(localInfo.coupled)
+	undoneServer, _ := undoneEntryMap(serverInfo.coupled)
+	var liveLocalWinners, liveServerWinners []auditlog.Entry
+	for _, e := range localInfo.coupled {
+		if plan.choice[RecordKey{Table: auditLogTable, ID: e.ID}] != PreferServer && !undoneLocal[e.ID] {
+			liveLocalWinners = append(liveLocalWinners, e)
+		}
+	}
+	for _, e := range serverInfo.coupled {
+		if plan.choice[RecordKey{Table: auditLogTable, ID: e.ID}] != PreferLocal && !undoneServer[e.ID] {
+			liveServerWinners = append(liveServerWinners, e)
+		}
+	}
+	localWinIdx := newCommandIndex(liveLocalWinners, localTrans)
+	serverWinIdx := newCommandIndex(liveServerWinners, serverTrans)
+
 	var dropped []auditlog.Entry
-	classify := func(entries []auditlog.Entry, losing MergePreference) {
+	classify := func(entries []auditlog.Entry, losing MergePreference, undone map[string]bool, ownTrans map[string]map[RecordKey][2]string, otherWinIdx commandIndex) {
 		for _, e := range entries {
 			if plan.choice[RecordKey{Table: auditLogTable, ID: e.ID}] == losing {
+				// If a losing entry was already undone on its own side and an identical live
+				// command survived on the winning side, only the undo was lost; the command itself
+				// is still present in the merged books.
+				if undone[e.ID] && otherWinIdx.hasMatch(e, ownTrans[e.ID]) {
+					continue
+				}
 				dropped = append(dropped, e)
 			} else {
 				kept++
 			}
 		}
 	}
-	classify(localInfo.coupled, PreferServer)
-	classify(localInfo.descriptive, PreferServer)
-	classify(serverInfo.coupled, PreferLocal)
-	classify(serverInfo.descriptive, PreferLocal)
+	classify(localInfo.coupled, PreferServer, undoneLocal, localTrans, serverWinIdx)
+	classify(localInfo.descriptive, PreferServer, nil, nil, commandIndex{})
+	classify(serverInfo.coupled, PreferLocal, undoneServer, serverTrans, localWinIdx)
+	classify(serverInfo.descriptive, PreferLocal, nil, nil, commandIndex{})
 	// Stale entries on local (already dropped on the server by another device's choice) are lost
 	// unless keepWhole explicitly brings them back with PreferLocal.
 	for _, e := range stale {

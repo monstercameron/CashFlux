@@ -6,8 +6,10 @@ package websync_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -16,6 +18,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/copytext"
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
@@ -873,4 +876,81 @@ func TestOfflineConflictChoiceShowsSummaryOnceSettled(t *testing.T) {
 			t.Fatalf("B Settled after offline choice = %+v, want 1 dropped item naming Shop 1", stB.Settled)
 		}
 	})
+}
+
+// Regression for 400-seed findings (seeds 185/186/073/105/160): when one device runs a command
+// and undoes it while another runs the same command live alongside another conflict, the undone
+// entry must not be paired as identical to the live one (which would orphan the undo and leave a
+// bill marked paid without its payment). When both devices run and undo the same command, the
+// whole command+undo pair stays matched without false loss reports.
+func TestPayVersusPayAndUndoBesideConflictKeepsBooksAndNamesExact(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		undoerBuilds bool
+	}{
+		{"payer-combines", false},
+		{"undoer-combines", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r2WithTimeout(t, 60*time.Second, func(ctx context.Context) {
+				srv := newR2ServerWay(t, false)
+				user := "payundo-" + tc.name
+				aDev := bootR2Device(t, ctx, srv, user+"-a", r2BootOpts{setPasscode: true})
+				if err := aDev.app.ImportJSON(seedReviewHousehold(t, 30, 0)); err != nil {
+					t.Fatal(err)
+				}
+				aDev.signInAndStart(ctx, srv, user, true, "")
+				bDev := bootR2Device(t, ctx, srv, user+"-b", r2BootOpts{setPasscode: true})
+				bDev.signInAndStart(ctx, srv, user, false, r2ServerWorkspaceID(t, ctx, aDev))
+				payer, undoer := wrapReviewDevice(t, aDev), wrapReviewDevice(t, bDev)
+				reviewSettleAll(ctx, payer, undoer)
+
+				due := reviewDay(-1)
+				_, err := payer.host.Recurring.Pay(ctx, recurring.Payment{ID: "r0", Due: due})
+				payer.must("pay payer", err)
+				payer.editNote(ctx, "x00001", "payer")
+
+				_, err = undoer.host.Recurring.Pay(ctx, recurring.Payment{ID: "r0", Due: due})
+				undoer.must("pay undoer", err)
+				_, err = undoer.host.Kernel.Undo(ctx, undoer.rec.list[len(undoer.rec.list)-1])
+				undoer.must("undo undoer", err)
+				undoer.editNote(ctx, "x00001", "undoer")
+
+				first, combiner := undoer, payer
+				if tc.undoerBuilds {
+					first, combiner = payer, undoer
+				}
+				first.sync(ctx)
+				if st := combiner.sync(ctx); st != settings.SyncConflict {
+					t.Fatalf("expected conflict on combiner, got %s", st)
+				}
+				c, err := combiner.syncer.Conflict(ctx)
+				combiner.must("conflict", err)
+				if err := combiner.combine(ctx); err != nil {
+					t.Fatal(err)
+				}
+				stC, err := combiner.syncer.SyncStatus(ctx)
+				combiner.must("status combiner", err)
+				reviewSettleAll(ctx, payer, undoer)
+				assertReviewSame(t, payer, undoer)
+
+				ds := payer.data()
+				payTxID := transfer.RowID(bills.BookingID("r0", due), "transaction")
+				hasPay := slices.ContainsFunc(ds.Transactions, func(tx domain.Transaction) bool { return tx.ID == payTxID })
+				var paid map[string]json.RawMessage
+				_ = json.Unmarshal([]byte(ds.KV[bills.PaidKey]), &paid)
+				_, hasMark := paid["recurring:r0|"+due.Format("2006-01-02")]
+				if hasPay != hasMark {
+					t.Fatalf("bill r0 due %s payment=%v disagrees with mark=%v (paid=%s)", due.Format("2006-01-02"), hasPay, hasMark, ds.KV[bills.PaidKey])
+				}
+				if stC.Settled == nil || len(c.CombineDrops) != len(stC.Settled.Dropped) {
+					t.Fatalf("promised=%+v != settled=%+v", c.CombineDrops, stC.Settled)
+				}
+				// Payer's edit and undoer's undo (or payer's pay) are the exact 2 dropped changes.
+				if len(c.CombineDrops) != 2 {
+					t.Fatalf("expected 2 dropped changes (note + pay/undo), got %+v", c.CombineDrops)
+				}
+			})
+		})
+	}
 }

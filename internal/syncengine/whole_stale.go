@@ -124,15 +124,7 @@ func droppedElsewhere(
 		localTrans = reconstructSideListTransitions(allLocal, localDS)
 		serverTrans = reconstructSideListTransitions(serverAll, serverDS)
 	}
-	serverIdx := newCommandIndex(serverCandidates, serverTrans)
-
-	out := make([]auditlog.Entry, 0, len(candidates))
-	for _, e := range candidates {
-		if serverIdx.hasMatch(e, localTrans[e.ID]) {
-			continue
-		}
-		out = append(out, e)
-	}
+	out, _ := filterUnmatchedEntries(candidates, allLocal, serverCandidates, serverAll, localTrans, serverTrans)
 	slices.SortStableFunc(out, func(a, b auditlog.Entry) int {
 		if a.Later(b) {
 			return 1
@@ -185,18 +177,102 @@ func DroppedAuditEntries(beforeDS, afterDS store.Dataset, refTime time.Time) (dr
 		beforeTrans = reconstructSideListTransitions(beforeDS.AuditEntries, beforeDS)
 		afterTrans = reconstructSideListTransitions(afterDS.AuditEntries, afterDS)
 	}
-	afterIdx := newCommandIndex(afterCandidates, afterTrans)
+	return filterUnmatchedEntries(candidates, beforeDS.AuditEntries, afterCandidates, afterDS.AuditEntries, beforeTrans, afterTrans)
+}
 
-	dropped = make([]auditlog.Entry, 0, len(candidates))
-	for _, e := range candidates {
-		if matchedID, ok := afterIdx.findMatchID(e, beforeTrans[e.ID]); ok {
-			if identicalAfterIDs == nil {
-				identicalAfterIDs = map[string]bool{}
+// undoneEntryMap returns the set of entry IDs targeted by any undo in entries, and maps each
+// single-target undone ID to the index of its live undo entry.
+func undoneEntryMap(entries []auditlog.Entry) (undone map[string]bool, undoOf map[string]int) {
+	for _, e := range entries {
+		for _, target := range e.Undoes {
+			if undone == nil {
+				undone = make(map[string]bool)
 			}
-			identicalAfterIDs[matchedID] = true
+			undone[target] = true
+		}
+	}
+	if len(undone) == 0 {
+		return nil, nil
+	}
+	undoOf = make(map[string]int, len(undone))
+	for i, e := range entries {
+		if len(e.Undoes) == 1 && !undone[e.ID] {
+			undoOf[e.Undoes[0]] = i
+		}
+	}
+	return undone, undoOf
+}
+
+// filterUnmatchedEntries returns candidates from srcAll that do not have an equivalent command in
+// dstAll. A live entry only matches a live entry in dstAll (so a live command replaced by a
+// command+undo is reported as dropped), while an undone entry matches either a live or undone
+// counterpart and a matching undo pairs with the undo of its matched target.
+func filterUnmatchedEntries(
+	candidates, srcAll, dstCandidates, dstAll []auditlog.Entry,
+	srcTrans, dstTrans map[string]map[RecordKey][2]string,
+) (unmatched []auditlog.Entry, matchedDstIDs map[string]bool) {
+	undoneSrc, _ := undoneEntryMap(srcAll)
+	undoneDst, undoOfDst := undoneEntryMap(dstAll)
+	liveDst := dstCandidates
+	if len(undoneDst) > 0 {
+		liveDst = make([]auditlog.Entry, 0, len(dstCandidates))
+		for _, d := range dstCandidates {
+			if !undoneDst[d.ID] {
+				liveDst = append(liveDst, d)
+			}
+		}
+	}
+	liveIdx := newCommandIndex(liveDst, dstTrans)
+	allIdx := liveIdx
+	if len(undoneSrc) > 0 && len(undoneDst) > 0 {
+		allIdx = newCommandIndex(dstCandidates, dstTrans)
+	}
+	matchedTargets := map[string]string{}
+	recordMatch := func(dstID string) {
+		if matchedDstIDs == nil {
+			matchedDstIDs = map[string]bool{}
+		}
+		matchedDstIDs[dstID] = true
+	}
+	for _, e := range candidates {
+		if len(e.Undoes) > 0 {
 			continue
 		}
-		dropped = append(dropped, e)
+		idx := liveIdx
+		if undoneSrc[e.ID] {
+			idx = allIdx
+		}
+		if dstID, ok := idx.findMatchID(e, srcTrans[e.ID]); ok {
+			matchedTargets[e.ID] = dstID
+			recordMatch(dstID)
+		}
 	}
-	return dropped, identicalAfterIDs
+	unmatched = make([]auditlog.Entry, 0, len(candidates))
+	for _, e := range candidates {
+		if len(e.Undoes) == 0 {
+			if _, ok := matchedTargets[e.ID]; !ok {
+				unmatched = append(unmatched, e)
+			}
+			continue
+		}
+		if dstID, ok := liveIdx.findMatchID(e, srcTrans[e.ID]); ok {
+			recordMatch(dstID)
+			continue
+		}
+		if len(e.Undoes) == 1 {
+			target := e.Undoes[0]
+			if mapped, ok := matchedTargets[target]; ok {
+				target = mapped
+			}
+			if uIdx, ok := undoOfDst[target]; ok {
+				dstUndo := dstAll[uIdx]
+				if sameUndoChanges(e, dstUndo, srcTrans[e.ID], dstTrans[dstUndo.ID]) {
+					recordMatch(dstUndo.ID)
+					continue
+				}
+			}
+		}
+		unmatched = append(unmatched, e)
+	}
+	return unmatched, matchedDstIDs
 }

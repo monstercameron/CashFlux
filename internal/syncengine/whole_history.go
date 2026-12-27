@@ -306,6 +306,8 @@ func excludeAlreadyOnLocal(
 	for _, e := range localPendingEntries {
 		pendingIDs[e.ID] = true
 	}
+	undoneLocal, _ := undoneEntryMap(allLocalEntries)
+	undoneServer, _ := undoneEntryMap(serverEntries)
 	priorLocalIDs := make(map[string]bool, len(allLocalEntries))
 	var candidates []auditlog.Entry
 	for _, e := range allLocalEntries {
@@ -313,7 +315,7 @@ func excludeAlreadyOnLocal(
 			priorLocalIDs[e.ID] = true
 			continue
 		}
-		if pendingIDs[e.ID] || e.Whole || len(e.Changes) == 0 {
+		if pendingIDs[e.ID] || e.Whole || len(e.Changes) == 0 || undoneLocal[e.ID] {
 			continue
 		}
 		priorLocalIDs[e.ID] = true
@@ -327,7 +329,7 @@ func excludeAlreadyOnLocal(
 	idx := newCommandIndex(candidates, localTrans)
 	out := make([]auditlog.Entry, 0, len(serverEntries))
 	for _, se := range serverEntries {
-		if priorLocalIDs[se.ID] || se.Whole || len(se.Changes) == 0 {
+		if priorLocalIDs[se.ID] || se.Whole || len(se.Changes) == 0 || undoneServer[se.ID] {
 			out = append(out, se)
 			continue
 		}
@@ -352,8 +354,21 @@ func isTimestampSavedList(table, id string) bool {
 // making the exact same changes (ignoring audit entry IDs, timestamps, and timestamp-valued list
 // entries).
 func sameCommandChanges(a, b auditlog.Entry, aTrans, bTrans map[RecordKey][2]string) bool {
-	if a.Command != b.Command || a.Action != b.Action || a.Whole != b.Whole ||
-		!slices.Equal(a.Undoes, b.Undoes) || len(a.Changes) != len(b.Changes) {
+	if !slices.Equal(a.Undoes, b.Undoes) {
+		return false
+	}
+	return sameCommandBody(a, b, aTrans, bTrans)
+}
+
+func sameUndoChanges(a, b auditlog.Entry, aTrans, bTrans map[RecordKey][2]string) bool {
+	if len(a.Undoes) != 1 || len(b.Undoes) != 1 {
+		return false
+	}
+	return sameCommandBody(a, b, aTrans, bTrans)
+}
+
+func sameCommandBody(a, b auditlog.Entry, aTrans, bTrans map[RecordKey][2]string) bool {
+	if a.Command != b.Command || a.Action != b.Action || a.Whole != b.Whole || len(a.Changes) != len(b.Changes) {
 		return false
 	}
 	ca, cb := sortedAuditChanges(a.Changes), sortedAuditChanges(b.Changes)
@@ -382,6 +397,14 @@ func sameCommandChanges(a, b auditlog.Entry, aTrans, bTrans map[RecordKey][2]str
 		}
 	}
 	return true
+}
+
+// identicalPair records two devices' identical diverged command entries, plus their matching undo
+// entries when both devices executed and then undid the same command.
+type identicalPair struct {
+	local  auditlog.Entry
+	server auditlog.Entry
+	undo   *[2]auditlog.Entry
 }
 
 func sameFieldValues(a, b []auditlog.FieldValues) bool {
@@ -441,11 +464,16 @@ func sameListKeyDelta(aBefore, aAfter, bBefore, bAfter string) bool {
 }
 
 // filterIdenticalCommands removes pairs of diverged commands that both devices executed identically
-// so they do not act as collisions or hub nodes tying unrelated follow-up edits together.
-func filterIdenticalCommands(localInfo, serverInfo *divergedInfo, localTrans, serverTrans map[string]map[RecordKey][2]string) (pairs [][2]auditlog.Entry, localOnlyKeys, serverOnlyKeys map[RecordKey]bool) {
+// so they do not act as collisions or hub nodes tying unrelated follow-up edits together. An entry
+// undone on only one device is never paired with a live entry on the other (doing so would orphan
+// the undo); when both devices executed and undid the same command, the whole command+undo pair
+// is matched together.
+func filterIdenticalCommands(localInfo, serverInfo *divergedInfo, localTrans, serverTrans map[string]map[RecordKey][2]string) (pairs []identicalPair, localOnlyKeys, serverOnlyKeys map[RecordKey]bool) {
 	if len(localInfo.coupled) == 0 || len(serverInfo.coupled) == 0 {
 		return nil, nil, nil
 	}
+	undoneLocal, undoOfLocal := undoneEntryMap(localInfo.coupled)
+	undoneServer, undoOfServer := undoneEntryMap(serverInfo.coupled)
 	serverBuckets := make(map[[32]byte][]int, len(serverInfo.coupled))
 	for j, se := range serverInfo.coupled {
 		sig := entrySignature(se, serverTrans[se.ID])
@@ -454,18 +482,37 @@ func filterIdenticalCommands(localInfo, serverInfo *divergedInfo, localTrans, se
 	matchedServer := make([]bool, len(serverInfo.coupled))
 	matchedLocal := make([]bool, len(localInfo.coupled))
 	for i, le := range localInfo.coupled {
+		if matchedLocal[i] {
+			continue
+		}
+		leUndone := undoneLocal[le.ID]
 		sig := entrySignature(le, localTrans[le.ID])
 		for _, j := range serverBuckets[sig] {
-			if matchedServer[j] {
+			if matchedServer[j] || leUndone != undoneServer[serverInfo.coupled[j].ID] {
 				continue
 			}
 			se := serverInfo.coupled[j]
-			if sameCommandChanges(le, se, localTrans[le.ID], serverTrans[se.ID]) {
-				matchedLocal[i] = true
-				matchedServer[j] = true
-				pairs = append(pairs, [2]auditlog.Entry{le, se})
+			if !sameCommandChanges(le, se, localTrans[le.ID], serverTrans[se.ID]) {
+				continue
+			}
+			if !leUndone {
+				matchedLocal[i], matchedServer[j] = true, true
+				pairs = append(pairs, identicalPair{local: le, server: se})
 				break
 			}
+			luIdx, okL := undoOfLocal[le.ID]
+			suIdx, okS := undoOfServer[se.ID]
+			if !okL || !okS || matchedLocal[luIdx] || matchedServer[suIdx] {
+				continue
+			}
+			lu, su := localInfo.coupled[luIdx], serverInfo.coupled[suIdx]
+			if !sameUndoChanges(lu, su, localTrans[lu.ID], serverTrans[su.ID]) {
+				continue
+			}
+			matchedLocal[i], matchedServer[j] = true, true
+			matchedLocal[luIdx], matchedServer[suIdx] = true, true
+			pairs = append(pairs, identicalPair{local: le, server: se, undo: &[2]auditlog.Entry{lu, su}})
+			break
 		}
 	}
 	if len(pairs) == 0 {
