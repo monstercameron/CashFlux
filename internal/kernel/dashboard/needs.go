@@ -46,6 +46,9 @@ func (f *facts) needs(o NeedOptions) ([]Need, error) {
 		{o.Unfinished, f.unfinished},
 	} {
 		if source.on {
+			if err := kernel.Turn(f.r); err != nil {
+				return nil, err
+			}
 			found, err := source.list()
 			out, failed = append(out, found...), errors.Join(failed, err)
 		}

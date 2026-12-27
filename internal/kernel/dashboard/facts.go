@@ -180,6 +180,9 @@ func readScopeFor(r kernel.Reader, now, today time.Time, view scope.ReportScope,
 	if err := f.payDebts(); err != nil {
 		return nil, err
 	}
+	if err := kernel.Turn(r); err != nil {
+		return nil, err
+	}
 	if f.setup, err = f.setupSteps(); err != nil {
 		return nil, err
 	}
@@ -198,6 +201,9 @@ func readScopeFor(r kernel.Reader, now, today time.Time, view scope.ReportScope,
 	if f.limited {
 		f.transactions = scope.ApplyScopeToTxns(f.all, ids)
 		f.ledger = budgeting.NettedLedger(scope.ApplyScopeToTxns(f.everything, ids))
+	}
+	if err := kernel.Turn(r); err != nil {
+		return nil, err
 	}
 	f.asked = buildAsked(f, ids, memberID)
 	if f.asked.Line == nil && !since.IsZero() {

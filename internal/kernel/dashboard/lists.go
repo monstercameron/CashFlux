@@ -372,14 +372,25 @@ func yesLast(a, b bool) int {
 func (f *facts) forecast() (*Forecast, error) {
 	planned := accountview.PrepareProjectionInputs(f.recurring)
 	accounts := f.cashAccounts()
+	base, baseErr := f.balances(false)
 	want := make(map[string]int, len(accounts))
 	for i, a := range accounts {
 		want[a.ID] = i
 	}
-	byAcct := make([][]domain.Transaction, len(accounts))
-	for _, t := range f.all {
-		if i, ok := want[t.AccountID]; ok {
-			byAcct[i] = append(byAcct[i], t)
+	// Only transactions dated strictly after today can change balances at +30/+60/+90 days;
+	// day-0 balances are already in base from f.balances(false).
+	var futureByAcct [][]domain.Transaction
+	if baseErr == nil {
+		for i := range f.all {
+			t := &f.all[i]
+			idx, ok := want[t.AccountID]
+			if !ok || !dateutil.CalendarDayUTC(t.Date).After(f.today) {
+				continue
+			}
+			if futureByAcct == nil {
+				futureByAcct = make([][]domain.Transaction, len(accounts))
+			}
+			futureByAcct[idx] = append(futureByAcct[idx], *t)
 		}
 	}
 	after := func(days int) (kernel.Total, error) {
@@ -387,10 +398,27 @@ func (f *facts) forecast() (*Forecast, error) {
 		if err != nil {
 			return kernel.Total{}, err
 		}
+		cutoff := f.today.AddDate(0, 0, days)
 		for i, account := range accounts {
-			balance, err := ledger.BalanceThrough(account, byAcct[i], f.today.AddDate(0, 0, days))
-			if err != nil {
-				return kernel.Total{}, err
+			var balance money.Money
+			if baseErr != nil {
+				balance, err = ledger.BalanceThrough(account, f.all, cutoff)
+				if err != nil {
+					return kernel.Total{}, err
+				}
+			} else {
+				balance = base[account.ID]
+				if days > 0 && futureByAcct != nil {
+					for _, t := range futureByAcct[i] {
+						if dateutil.CalendarDayUTC(t.Date).After(cutoff) {
+							continue
+						}
+						balance, err = balance.Add(t.Amount)
+						if err != nil {
+							return kernel.Total{}, err
+						}
+					}
+				}
 			}
 			projection, err := planned.ProjectFor(account, balance, f.today, days)
 			if err != nil {
