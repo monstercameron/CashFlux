@@ -156,11 +156,20 @@ func (b *book) goalsOf(debt domain.Account, c *candidate) {
 		if len(c.Goals) == 0 {
 			c.percent = percentOf(g)
 			if !g.TargetDate.IsZero() {
-				c.Day, c.Monthly = dateutil.CalendarDayUTC(g.TargetDate), g.Part
+				c.Day, c.Monthly = dateutil.CalendarDayUTC(g.TargetDate), partOf(g)
 			}
 		}
 		c.Goals = append(c.Goals, Choice{ID: g.ID, Name: g.Name})
 	}
+}
+
+// partOf is a goal's part of a month as a copy: the goal itself is kept for the next answer.
+func partOf(g goalplan.Goal) *money.Money {
+	if g.Part == nil {
+		return nil
+	}
+	part := *g.Part
+	return &part
 }
 
 func (b *book) goal(g goalplan.Goal, code string) (candidate, LeftOut) {
@@ -172,7 +181,7 @@ func (b *book) goal(g goalplan.Goal, code string) (candidate, LeftOut) {
 	lacks := g.ToGo
 	c.Lacks = &lacks
 	if !g.TargetDate.IsZero() {
-		c.Day, c.Monthly = dateutil.CalendarDayUTC(g.TargetDate), g.Part
+		c.Day, c.Monthly = dateutil.CalendarDayUTC(g.TargetDate), partOf(g)
 	}
 	c.percent = percentOf(g)
 	if debt, looks := b.AsksFor(g.Goal); looks {

@@ -287,7 +287,7 @@ func (p picture) line(r kernel.Reader, v budgeting.ViewBudget) (Line, error) {
 func (p picture) figuresOf(v budgeting.ViewBudget) Line {
 	b, st := v.Budget, v.Status
 	line := Line{
-		ID: b.ID, Name: b.Name, OwnerID: b.OwnerID, CategoryIDs: b.TrackedCategoryIDs(), Tags: b.TrackedTags,
+		ID: b.ID, Name: b.Name, OwnerID: b.OwnerID, CategoryIDs: slices.Clone(b.TrackedCategoryIDs()), Tags: slices.Clone(b.TrackedTags),
 		Period: Period(b.Period), From: v.Start, To: lastDay(v.End), Saving: b.IsSaving(), TrackingOnly: b.TrackingOnly, Method: Method(p.methodOf(b)),
 		OnlyOwner: b.Scope == domain.ScopeIndividual,
 		State:     Unavailable, JustStarted: v.Early, Covered: v.Covered, CarryStartAssumed: v.Rollover.StartAssumed,

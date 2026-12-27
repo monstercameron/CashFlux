@@ -22,7 +22,7 @@ func dateStyles() []string {
 // ownFields returns the household's own fields for people.
 func ownFields(r kernel.Reader) ([]customfields.Def, error) {
 	defs, err := kernel.List(r, kernel.CustomFields)
-	return slices.DeleteFunc(slices.Clone(defs), func(d customfields.Def) bool { return d.EntityType != "member" }), err
+	return customfields.Of(defs, "member"), err
 }
 
 func (f *facts) personForm(personID string) (PersonForm, error) {

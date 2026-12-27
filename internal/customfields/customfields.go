@@ -42,6 +42,18 @@ type Def struct {
 	Order int `json:"order,omitempty"`
 }
 
+// Of returns the fields for one kind of record as copies, which the caller may change.
+func Of(defs []Def, entityType string) []Def {
+	out := []Def{}
+	for _, d := range defs {
+		if d.EntityType == entityType {
+			d.Options = slices.Clone(d.Options)
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
 // Sorted returns the fields in the order forms show them, without changing defs.
 func Sorted(defs []Def) []Def {
 	return slices.SortedStableFunc(slices.Values(defs), func(a, b Def) int {

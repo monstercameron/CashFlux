@@ -5,7 +5,6 @@ package goals
 import (
 	"context"
 	"maps"
-	"slices"
 	"strings"
 	"time"
 
@@ -253,7 +252,7 @@ func categoryOf(goal domain.Goal) string {
 
 func fieldsOf(r kernel.Reader) ([]customfields.Def, error) {
 	all, err := kernel.List(r, kernel.CustomFields)
-	return slices.DeleteFunc(all, func(d customfields.Def) bool { return d.EntityType != "goal" }), err
+	return customfields.Of(all, "goal"), err
 }
 
 // custom takes over the household's own fields. What else is kept there belongs to the app.

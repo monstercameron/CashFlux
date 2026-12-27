@@ -187,7 +187,7 @@ func ownFields(r kernel.Reader) ([]customfields.Def, error) {
 	if err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(slices.Clone(defs), func(d customfields.Def) bool { return d.EntityType != "account" }), nil
+	return customfields.Of(defs, "account"), nil
 }
 
 // holders reads the records that keep an account in its currency.

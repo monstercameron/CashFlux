@@ -16,16 +16,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 )
 
-// sharedAnyway are the answers known to hand out data that the kernel keeps. Take a line out when it is fixed.
-var sharedAnyway = []string{
-	"Accounts.Details.Form.Fields[].Options[]",
-	"Accounts.Form.Fields[].Options[]",
-	"Allocation.Plan.Places[].Monthly*",
-	"Budgets.Choices.Fields[].Options[]",
-	"Budgets.Page.Budgets[].Tags[]",
-	"Goals.Choices.Fields[].Options[]",
-}
-
 // TestAnswersShareNoDataWithTheKernel asks every area of the sample household everything that can be asked with
 // nothing chosen, or with the id of a record, twice. A list, a map or a pointer that is the same one in both answers
 // is kept by the kernel: a page that changes its answer would change what every other page reads.
@@ -34,13 +24,24 @@ func TestAnswersShareNoDataWithTheKernel(t *testing.T) {
 	now := time.Now()
 	app.SetClock(func() time.Time { return now })
 	if _, err := host.Kernel.Do(t.Context(), kernel.Command{Name: "test.fields", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
-		for _, of := range []string{"transaction", "account", "budget", "goal"} {
+		for _, of := range []string{"transaction", "account", "budget", "goal", "member"} {
 			if err := kernel.Put(tx, kernel.CustomFields, customfields.Def{
 				ID: "field-" + of, EntityType: of, Key: "choice" + of, Label: "Choice", Type: customfields.TypeSelect, Options: []string{"One", "Two"},
 			}); err != nil {
 				return err
 			}
 		}
+		budgets, err := kernel.List(tx, kernel.Budgets)
+		if err != nil {
+			return err
+		}
+		for _, b := range budgets { // one that counts several categories and tags keeps lists of them
+			if b.CategoryID != "" && len(b.CategoryIDs) == 0 {
+				b.CategoryIDs, b.TrackedTags = []string{b.CategoryID, "another"}, []string{"trip", "work"}
+				return kernel.Put(tx, kernel.Budgets, b)
+			}
+		}
+		t.Error("the sample household has no budget with one category")
 		return nil
 	}}); err != nil {
 		t.Fatal(err)
@@ -95,9 +96,7 @@ func TestAnswersShareNoDataWithTheKernel(t *testing.T) {
 		t.Errorf("only %d questions had an answer", answered)
 	}
 	for _, path := range slices.Sorted(maps.Keys(found)) {
-		if !slices.Contains(sharedAnyway, path) {
-			t.Errorf("%s belongs to the kernel, and a page can change it", path)
-		}
+		t.Errorf("%s belongs to the kernel, and a page can change it", path)
 	}
 }
 

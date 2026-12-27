@@ -104,8 +104,8 @@ func (s service) saved(tx kernel.Reader, day time.Time) (saved, error) {
 	if out.categories, err = kernel.List(tx, kernel.Categories); err != nil {
 		return saved{}, err
 	}
-	out.fields, err = kernel.List(tx, kernel.CustomFields)
-	out.fields = slices.DeleteFunc(out.fields, func(d customfields.Def) bool { return d.EntityType != "budget" })
+	fields, err := kernel.List(tx, kernel.CustomFields)
+	out.fields = customfields.Of(fields, "budget")
 	return out, err
 }
 
