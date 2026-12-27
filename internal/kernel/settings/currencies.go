@@ -19,6 +19,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/aibudget"
 	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/kernelread/neededrates"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -294,6 +295,15 @@ func convert(amount money.Money, to string, rate money.Rate, in currency.Units) 
 	return money.New(converted, to), err
 }
 
+// store saves the exchange rates. What has fallen due for goals happened at the rates of before, so that
+// is settled first.
+func (b *book) store(tx *kernel.Tx) error {
+	if err := goalbook.Settle(tx); err != nil {
+		return err
+	}
+	return kernel.PutSettings(tx, b.settings)
+}
+
 func (s service) SetRate(ctx context.Context, edit RateEdit) (kernel.Receipt, error) {
 	return s.change(ctx, "setRate", func(tx *kernel.Tx) error {
 		b, err := openBook(tx, tx.Now())
@@ -313,7 +323,7 @@ func (s service) SetRate(ctx context.Context, edit RateEdit) (kernel.Receipt, er
 			return err
 		}
 		b.keepRates(before)
-		return kernel.PutSettings(tx, b.settings)
+		return b.store(tx)
 	})
 }
 
@@ -353,7 +363,7 @@ func (s service) RemoveRate(ctx context.Context, code string, stamp kernel.Stamp
 		delete(b.settings.FXRates, code)
 		delete(b.settings.FXUpdatedAt, code)
 		b.keepRates(before)
-		return kernel.PutSettings(tx, b.settings)
+		return b.store(tx)
 	})
 }
 
@@ -534,6 +544,6 @@ func (s service) SaveProposals(ctx context.Context, proposals []Proposal) (kerne
 			}
 		}
 		b.keepRates(before)
-		return kernel.PutSettings(tx, b.settings)
+		return b.store(tx)
 	})
 }

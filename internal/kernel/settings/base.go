@@ -303,7 +303,7 @@ func (m baseMove) save(tx *kernel.Tx) error {
 			b.settings.FlexBudget = amount.After.Amount
 		}
 	}
-	if err := kernel.PutSettings(tx, b.settings); err != nil {
+	if err := b.store(tx); err != nil {
 		return err
 	}
 	for _, value := range m.values {

@@ -300,3 +300,26 @@ func TestALinkedRefundGivesBackToTheGoal(t *testing.T) {
 	e.ok(err)
 	e.holds("nothing was bought", "g", 500_00)
 }
+
+// What fell due before an exchange rate changed counts at the rate of before.
+func TestADuePurchaseKeepsTheRateOfBefore(t *testing.T) {
+	e := newFundEnv(t)
+	_, err := e.host.Settings.SetRate(e.ctx, settings.RateEdit{RateDraft: settings.RateDraft{Code: "EUR", Worth: "1.1", Day: march(15)}})
+	e.ok(err)
+	_, err = e.host.Accounts.Add(e.ctx, accounts.Draft{ID: "euro", Start: &accounts.Start{Amount: money.New(1000_00, "EUR")},
+		Details: accountedit.Details{Name: "Euro", Type: domain.TypeChecking, Currency: "EUR", OwnerID: domain.GroupOwnerID}})
+	e.ok(err)
+	e.fund("g", 500_00)
+	price := money.New(100_00, "EUR")
+	_, err = e.host.Transactions.Add(e.ctx, transactions.Draft{ID: "t", AccountID: "euro", CategoryID: "car", Day: march(20), Amount: &price, Payee: "Garage"})
+	e.ok(err)
+	e.now = march(21).Add(12 * time.Hour)
+	e.holds("at the rate of before", "g", 390_00)
+	currencies, err := e.host.Settings.Currencies(e.ctx)
+	e.ok(err)
+	at := slices.IndexFunc(currencies.Rates, func(r settings.Rate) bool { return r.Code == "EUR" })
+	e.backAndForth("a new rate", func() (kernel.Receipt, error) {
+		return e.host.Settings.SetRate(e.ctx, settings.RateEdit{RateDraft: settings.RateDraft{Code: "EUR", Worth: "2", Day: march(21)}, Stamp: currencies.Rates[at].Stamp})
+	})
+	e.holds("with a new rate", "g", 390_00)
+}
