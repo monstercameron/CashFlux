@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/billmatch"
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -218,12 +219,26 @@ func TestMergeSavedViewsTemplatesAndDismissalsItemByItem(t *testing.T) {
 			t.Fatalf("expected disjoint items to auto-merge, got conflict on %v", res.CollidingKeys)
 		}
 		applied := map[RecordKey]string{}
+		var sawJoin bool
 		for _, c := range res.ApplyRecords {
+			if c.Table == auditLogTable {
+				var e auditlog.Entry
+				if err := json.Unmarshal(c.After, &e); err != nil {
+					t.Fatalf("decode applied %s/%s failed: %v", c.Table, c.ID, err)
+				}
+				if e.Command == "sync.join" && len(e.Changes) == 4 {
+					sawJoin = true
+				}
+				continue
+			}
 			s, ok := rawToString(c.After)
 			if !ok {
 				t.Fatalf("decode applied %s/%s failed", c.Table, c.ID)
 			}
 			applied[RecordKey{Table: c.Table, ID: c.ID}] = s
+		}
+		if !sawJoin {
+			t.Fatalf("expected one sync.join audit entry covering all 4 joined lists")
 		}
 		var viewsMap map[string]string
 		if err := json.Unmarshal([]byte(applied[RecordKey{Table: settingValueTable, ID: savedTxnViewsKey}]), &viewsMap); err != nil {
