@@ -483,8 +483,9 @@ func tileContent(ctx context.Context, board BoardOpts, o Tile, lines int, forceS
 	return h.Fragment(parts...)
 }
 
-// boardNearWindow keeps compact tile skeletons from flipping near all at once far below the fold.
-const boardNearWindow = "120px 0px"
+// BoardNearWindow keeps compact tile skeletons and below-the-fold boards from flipping near all at
+// once far below the fold.
+const BoardNearWindow = "120px 0px"
 
 // whenNear keeps the room of some lines until it comes near the window (or forceShow becomes true
 // for print, find-in-page, or fragment links), and builds then what belongs there.
@@ -494,7 +495,7 @@ func whenNear(ctx context.Context, lines int, forceShow *rx.Signal[bool], build 
 	return h.IfElse(show, build, func(ctx context.Context) h.Node {
 		room := strconv.Itoa(max(lines, 1)) + "lh"
 		return h.Div(tileRoom.Sheet(), css.BindProp("--room", rx.Const(room)), h.Aria("hidden", "true"), h.OnMount(func(ctx context.Context, el *h.ElRef) {
-			seen := stopgap.NearWindow(ctx, el, boardNearWindow)
+			seen := stopgap.NearWindow(ctx, el, BoardNearWindow)
 			rx.WatchSync(ctx, func(t *rx.Track) {
 				if seen(t) {
 					near.Set(true)

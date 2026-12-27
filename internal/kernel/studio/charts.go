@@ -184,6 +184,10 @@ func (m *moment) overMonths(source string, months []lookback.Period) (out []dot,
 	if strings.TrimSpace(source) == "" {
 		return nil, nil, errWaiting
 	}
+	parsed, err := figures.Read(source)
+	if err != nil {
+		return nil, nil, err
+	}
 	var failed error
 	worked := false
 	for _, month := range months {
@@ -194,7 +198,7 @@ func (m *moment) overMonths(source string, months []lookback.Period) (out []dot,
 		if err != nil {
 			return nil, nil, err
 		}
-		v, err := work(source, book)
+		v, err := parsed.Work(book)
 		if err == nil && (v.Unit == figures.Words || v.Unit == figures.Month) {
 			err = &figures.Problem{Reason: figures.Unreadable}
 		}

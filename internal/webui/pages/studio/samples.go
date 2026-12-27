@@ -59,7 +59,7 @@ func (p *page) samplesDeferred(ctx context.Context, deferLoad bool) h.Node {
 				if ctx.Err() != nil || load.Peek() {
 					return
 				}
-				near := stopgap.NearWindow(ctx, el, boardNearMargin)
+				near := stopgap.NearWindow(ctx, el, design.BoardNearWindow)
 				rx.WatchSync(ctx, func(t *rx.Track) {
 					if near(t) {
 						start()

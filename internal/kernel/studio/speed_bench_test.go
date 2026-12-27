@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/settings"
 )
@@ -71,6 +72,25 @@ func TestOpenWallSkipsWorkflowsAndReady(t *testing.T) {
 	}
 	if !sawBroken || !sawNoRate {
 		t.Fatalf("expected broken and no-rate own-figure troubles, got %+v", opened.Page.Troubles)
+	}
+	// Verify bounded lookback in OpenWall matches unbounded lookback on the same 3,000-txn household.
+	unbounded, err := kernel.Query(t.Context(), k, func(r kernel.Reader) (pageWithShownResult, error) {
+		m, err := read(r, f.Clock.Now(), "")
+		if err != nil {
+			return pageWithShownResult{}, err
+		}
+		if _, err := m.lines(lookback.Asked{}); err != nil {
+			return pageWithShownResult{}, err
+		}
+		page, shown, err := m.pageWithShown()
+		return pageWithShownResult{page: page, shown: shown}, err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	unbounded.page.CanEdit = opened.Page.CanEdit
+	if !reflect.DeepEqual(opened.Page, unbounded.page) || !reflect.DeepEqual(opened.Shown, unbounded.shown) {
+		t.Fatalf("bounded lookback OpenWall mismatch against unbounded")
 	}
 }
 

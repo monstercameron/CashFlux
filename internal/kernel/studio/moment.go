@@ -34,14 +34,16 @@ type moment struct {
 	rates    currency.Rates
 	decimals int
 
-	source   *figures.Source // nil before somebody asks for a figure
-	worked   map[figures.Window]*figures.Household
-	used     map[string][]Use // filled in by uses
-	allLines *lookback.Book
-	acctMap  map[string]domain.Account
-	files    map[string]domain.Artifact
-	firstDay time.Time
-	hasFirst bool
+	source       *figures.Source // nil before somebody asks for a figure
+	worked       map[figures.Window]*figures.Household
+	used         map[string][]Use // filled in by uses
+	allLines     *lookback.Book
+	linesFrom    time.Time
+	linesBounded bool
+	acctMap      map[string]domain.Account
+	files        map[string]domain.Artifact
+	firstDay     time.Time
+	hasFirst     bool
 }
 
 func read(r kernel.Reader, now time.Time, memberID string) (*moment, error) {
@@ -333,8 +335,15 @@ func (m *moment) categoryName(id string) string {
 // lines returns the household's transactions with what each counts for, limited to some of them. All of
 // them are counted once, whatever the tiles ask for.
 func (m *moment) lines(asked lookback.Asked) (*lookback.Book, error) {
+	if m.allLines != nil && m.linesBounded && !asked.From.IsZero() && asked.From.Before(m.linesFrom) {
+		m.allLines, m.linesBounded = nil, false
+	}
 	if m.allLines == nil {
-		all, err := lookback.New(m.records.Data.Transactions, m.records.Links, m.rates, m.today, lookback.Asked{})
+		base := lookback.Asked{}
+		if m.linesBounded {
+			base.From, base.To = m.linesFrom, m.today
+		}
+		all, err := lookback.New(m.records.Data.Transactions, m.records.Links, m.rates, m.today, base)
 		if err != nil {
 			// The amount that is too large may not be among those that are asked for.
 			return lookback.New(m.records.Data.Transactions, m.records.Links, m.rates, m.today, asked)

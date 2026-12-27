@@ -21,10 +21,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// boardNearMargin matches design.Board's per-tile margin so below-the-fold boards stay unmounted on
-// phones until the user scrolls near them.
-const boardNearMargin = "120px 0px"
-
 // tileBatcher is implemented by studio.service so the wall evaluates all tiles in one kernel query.
 type tileBatcher interface {
 	ShowTiles(ctx context.Context, ids []string, view studio.View) (map[string]studio.Shown, error)
@@ -156,7 +152,7 @@ func nearBoard(ctx context.Context, title kit.Text, build func(context.Context) 
 				if ctx.Err() != nil || show.Peek() {
 					return
 				}
-				near := stopgap.NearWindow(ctx, el, boardNearMargin)
+				near := stopgap.NearWindow(ctx, el, design.BoardNearWindow)
 				rx.WatchSync(ctx, func(t *rx.Track) {
 					if near(t) {
 						expand()

@@ -6,10 +6,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/figures"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/made"
+	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/tiles"
 )
 
@@ -29,6 +32,9 @@ func (m *moment) page() (Page, error) {
 }
 
 func (m *moment) pageWithShown() (Page, map[string]Shown, error) {
+	if m.allLines == nil {
+		m.linesFrom, m.linesBounded = m.earliestLookback()
+	}
 	out := Page{OwnFigures: len(m.own)}
 	shownMap := make(map[string]Shown, len(m.made.Tiles)+len(m.made.Unread))
 	for _, tile := range m.made.Tiles {
@@ -68,6 +74,39 @@ func (m *moment) pageWithShown() (Page, map[string]Shown, error) {
 	}
 	out.Troubles = append(out.Troubles, troubles...)
 	return out, shownMap, nil
+}
+
+// earliestLookback returns the earliest date needed across all saved tiles and own-figure checks
+// so pageWithShown does not build a 10-year lookback.Book when every tile only reads recent months.
+func (m *moment) earliestLookback() (time.Time, bool) {
+	// Keep at least two full months before this month for LastMonth, Compare, and report_prev_*.
+	earliest := dateutil.AddMonths(dateutil.MonthStart(m.today), -2)
+	extend := func(day time.Time) {
+		if !day.IsZero() && day.Before(earliest) {
+			earliest = day
+		}
+	}
+	for _, tile := range m.made.Tiles {
+		d := fromTile(tile)
+		if d.Time == AnyTime {
+			return time.Time{}, false
+		}
+		if d.Time == ThisYear {
+			// Include the year before too in case a line compares with the previous period.
+			extend(lookback.Year(m.today.Year() - 1).From)
+		}
+		if d.Kind == Chart && d.Chart.Over != Shares {
+			months := m.months(d.Chart.fitting().Months)
+			if len(months) > 0 {
+				from := months[0].From
+				if d.Chart.Over == OfFigure {
+					from = dateutil.AddMonths(from, -1)
+				}
+				extend(from)
+			}
+		}
+	}
+	return earliest, true
 }
 
 // listed returns what a tile shows in a list of all. Whoever has one that cannot be read still has to
