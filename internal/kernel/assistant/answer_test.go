@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/integrity"
@@ -508,4 +509,20 @@ func TestBudgetsDeductPaidByTransferLikeThePage(t *testing.T) {
 	h.answers(t, map[string][]Fact{
 		"how is the transportation budget": {{Kind: SayBudgetOver, Name: "Transportation", Amount: usd(10000), Until: day(3, 31)}},
 	})
+	// What the assistant works with says so too: the budget is over, all that is gone is spent, and spent
+	// and left add up to the limit.
+	at, err := kernel.Query(t.Context(), h.Fixture.Kernel, func(r kernel.Reader) (budgeting.Status, error) {
+		b, err := readBooks(r, h.Fixture.Now())
+		if err != nil {
+			return budgeting.Status{}, err
+		}
+		now, err := b.budgetsNow()
+		if err != nil {
+			return budgeting.Status{}, err
+		}
+		return now.statuses[slices.IndexFunc(now.statuses, func(s budgeting.Status) bool { return s.Budget.ID == "b-transport" })], nil
+	})
+	if err != nil || at.State != budgeting.StateOver || at.Percent != 107 || at.Spent != usd(140000) || at.Remaining != usd(-10000) {
+		t.Errorf("the budget is %s at %d%%, %v spent and %v left, %v", at.State, at.Percent, at.Spent, at.Remaining, err)
+	}
 }

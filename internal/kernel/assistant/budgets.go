@@ -17,7 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/lookback"
 )
 
-// measured are the budgets as they stood at the end of a day.
+// measured are the budgets as they stood at the end of a day, with bills paid by transfer as spent.
 type measured struct {
 	day      time.Time
 	statuses []budgeting.Status // the worst first
@@ -63,8 +63,9 @@ func (b *books) budgetsAt(day, moment time.Time) (measured, error) {
 			out.noRate[budget.ID] = code
 			continue
 		}
-		view.Status.Budget.Name = b.budgetName(budget)
-		out.statuses = append(out.statuses, view.Status)
+		status := view.Status.WithPaid(view.Committed.PaidByTransfer)
+		status.Budget.Name = b.budgetName(budget)
+		out.statuses = append(out.statuses, status)
 	}
 	budgeting.SortViewStatuses(out.statuses, nil)
 	return out, nil
@@ -195,11 +196,6 @@ func budgetFact(status budgeting.Status) (Fact, kernel.Total, error) {
 	left, err := status.Limit.Sub(status.Spent)
 	if err != nil {
 		return Fact{}, kernel.Total{}, err
-	}
-	if !status.Budget.IsSaving() && status.Committed.PaidByTransfer.IsPositive() {
-		if left, err = budgeting.PeriodLeft(left, status.Committed.PaidByTransfer); err != nil {
-			return Fact{}, kernel.Total{}, err
-		}
 	}
 	fact := Fact{Kind: SayBudget, Name: status.Budget.Name, Amount: left, Until: dateutil.CalendarDayUTC(status.End.AddDate(0, 0, -1))}
 	if left.IsNegative() && !status.Budget.IsSaving() {
