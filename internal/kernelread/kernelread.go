@@ -79,6 +79,9 @@ func Budgets(r kernel.Reader, now time.Time) (budgeting.ViewInput, error) {
 	if in.Transactions, err = kernel.List(r, kernel.Transactions); err != nil {
 		return in, err
 	}
+	if in.Accounts, err = kernel.List(r, kernel.Accounts); err != nil {
+		return in, err
+	}
 	if in.Categories, err = kernel.List(r, kernel.Categories); err != nil {
 		return in, err
 	}

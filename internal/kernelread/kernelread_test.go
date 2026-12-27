@@ -82,3 +82,34 @@ func TestFreshnessWindows(t *testing.T) {
 		t.Errorf("the household's own window is ignored: %d days", got)
 	}
 }
+
+func TestBudgetsLoadsAccounts(t *testing.T) {
+	f := kerneltest.New(t)
+	kerneltest.Seed(t, f, kernel.Accounts,
+		domain.Account{ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD"},
+		domain.Account{ID: "sav", Name: "Savings", Class: domain.ClassAsset, Type: domain.TypeSavings, Currency: "USD"},
+		domain.Account{ID: "loan", Name: "Car Loan", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD"},
+	)
+	kerneltest.Seed(t, f, kernel.Budgets,
+		domain.Budget{ID: "b-car", Name: "Car", CategoryID: "cat-car", Period: domain.PeriodMonthly, Limit: money.New(50000, "USD")},
+	)
+	kerneltest.Seed(t, f, kernel.Recurring,
+		domain.Recurring{ID: "r-car", Label: "Car payment", AccountID: "chk", CategoryID: "cat-car", Amount: money.New(-40000, "USD"), Cadence: domain.CadenceMonthly, NextDue: day(15)},
+	)
+	// Transfer to savings (non-liability) with matching label must NOT count as PaidByTransfer when Accounts are loaded.
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{ID: "tx-sav-out", AccountID: "chk", TransferAccountID: "sav", Date: day(15), Desc: "Car payment", Amount: money.New(-40000, "USD")},
+		domain.Transaction{ID: "tx-sav-in", AccountID: "sav", TransferAccountID: "chk", Date: day(15), Desc: "Car payment", Amount: money.New(40000, "USD")},
+	)
+	in := read(t, f, func(r kernel.Reader) (budgeting.ViewInput, error) { return kernelread.Budgets(r, kerneltest.Now) })
+	if len(in.Accounts) != 3 {
+		t.Fatalf("len(in.Accounts) = %d, want 3", len(in.Accounts))
+	}
+	view := budgeting.EvaluateViewBudget(kerneltest.All(t, f, kernel.Budgets)[0], in)
+	if !view.Valid {
+		t.Fatalf("EvaluateViewBudget: %v", view.Error)
+	}
+	if view.Committed.PaidByTransfer.Amount != 0 {
+		t.Errorf("PaidByTransfer for checking->savings transfer = %v, want 0", view.Committed.PaidByTransfer)
+	}
+}
