@@ -1,3 +1,7 @@
+## 2026-12-27 — Bills & recurring: the answer first
+
+The search for new repeating payments looked at each group of charges three or four times and held up the page. It looks once now, and starts when the browser has nothing else to do. A drawer that needs its result does not wait for that. One thing differs on purpose: a transaction that is too large to convert and has nothing to do with a bill no longer stops the check for price rises, and with it the page.
+
 ## 2026-12-27 — The speed of pages, first wave
 
 Measured with 3,000 transactions on the preset of a slow phone. Five lanes looked for work that is done more than once or whose result is not shown.
