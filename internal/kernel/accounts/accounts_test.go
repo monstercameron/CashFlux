@@ -475,3 +475,54 @@ func TestStartOwedMinInt64RefusedWithoutPanic(t *testing.T) {
 		t.Fatal("expected error for MinInt64 owed start balance")
 	}
 }
+
+func TestDetailsAsideSkipsSettledAndArchivedWaitingTransfers(t *testing.T) {
+	f, api := household(t)
+	chk := asset("checking", "Checking", domain.TypeChecking)
+	chk.OpeningBalance = usd(2000_00)
+	sav := asset("savings", "Savings", domain.TypeSavings)
+	kerneltest.Seed(t, f, kernel.Accounts, chk, sav)
+	arrives := usd(200_00)
+	kerneltest.Seed(t, f, kernel.Earmarks, domain.Earmark{
+		ID: "wait-1", FromID: "checking", DestinationID: "savings",
+		DestinationKind: domain.EarmarkKindAccount, Amount: usd(200_00), Currency: "USD",
+		Arrives: &arrives, Note: "Move to Savings", CreatedAt: day(10),
+	})
+
+	// Open before any transfer settles it.
+	if got := details(t, api, "savings", 0); len(got.Aside) != 1 || got.Aside[0].Amount != usd(200_00) {
+		t.Fatalf("open aside = %+v, want 1 item of $200.00", got.Aside)
+	}
+
+	// Archiving the source hides it; unarchiving brings it back.
+	if _, err := api.SetArchived(t.Context(), "checking", true); err != nil {
+		t.Fatal(err)
+	}
+	if got := details(t, api, "savings", 0); len(got.Aside) != 0 {
+		t.Fatalf("aside with archived source = %+v, want empty", got.Aside)
+	}
+	if _, err := api.SetArchived(t.Context(), "checking", false); err != nil {
+		t.Fatal(err)
+	}
+	if got := details(t, api, "savings", 0); len(got.Aside) != 1 {
+		t.Fatalf("aside after unarchive = %+v, want 1 item", got.Aside)
+	}
+
+	// Booking a transfer settles the waiting transfer; undoing brings it back.
+	receipt, err := api.Transfer(t.Context(), accounts.Transfer{
+		ID: "t-settle", FromAccountID: "checking", ToAccountID: "savings",
+		Day: day(12), Description: "Move to Savings", Amount: usd(200_00),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := details(t, api, "savings", 0); len(got.Aside) != 0 {
+		t.Fatalf("aside after settling transfer = %+v, want empty", got.Aside)
+	}
+	if _, err := f.Kernel.Undo(t.Context(), receipt.Receipt); err != nil {
+		t.Fatal(err)
+	}
+	if got := details(t, api, "savings", 0); len(got.Aside) != 1 {
+		t.Fatalf("aside after undoing transfer = %+v, want 1 item", got.Aside)
+	}
+}

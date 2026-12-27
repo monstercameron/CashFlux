@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/sweep"
 	"github.com/monstercameron/CashFlux/internal/transfer"
+	"github.com/monstercameron/CashFlux/internal/waiting"
 )
 
 // Sweeps are the rules that keep an amount in an account and move the rest, with the transfers they
@@ -289,7 +290,11 @@ func loadHoldings(r kernel.Reader, today time.Time, h *holdings) ([]domain.Accou
 	if h.goals, err = goals.Effective(h.goals, h.transactions, list, h.rates, h.through); err != nil {
 		return nil, err
 	}
-	h.earmarks, err = kernel.List(r, kernel.Earmarks)
+	rawEarmarks, err := kernel.List(r, kernel.Earmarks)
+	if err != nil {
+		return nil, err
+	}
+	h.earmarks, err = waiting.Open(rawEarmarks, h.accountList, h.transactions, h.rates, h.through)
 	return list, err
 }
 

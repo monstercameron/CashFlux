@@ -22,6 +22,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/reconcile"
 	"github.com/monstercameron/CashFlux/internal/sweep"
 	"github.com/monstercameron/CashFlux/internal/transfer"
+	"github.com/monstercameron/CashFlux/internal/waiting"
 )
 
 // soonest is how many coming payments of an account are listed.
@@ -412,12 +413,15 @@ func (b *books) aside(account domain.Account) []Aside {
 		}
 	}
 	for _, e := range b.earmarks {
-		if e.DestinationID != account.ID || e.Amount.IsZero() {
+		if e.DestinationID != account.ID {
 			continue
 		}
-		amount := e.Amount
-		if amount.Currency == "" {
-			amount.Currency = e.Currency
+		amount := waiting.Amount(e)
+		if e.Arrives != nil {
+			amount = *e.Arrives
+		}
+		if amount.IsZero() {
+			continue
 		}
 		converted, noRate := here(amount)
 		out = append(out, Aside{Name: e.Note, Amount: converted, NoRate: noRate})
