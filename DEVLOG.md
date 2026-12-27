@@ -1,3 +1,7 @@
+## 2026-12-26 — Planning: a late answer brought a tried year back
+
+CI failed once on `TestRetirement`: after Undo the page stayed on 2056. The sheet that was already replaced still set the shared `tried` when its question was answered. It now looks at its context first. The new test holds the answer back until the person has gone back, and failed every time before the fix. No other worksheet waits for the kernel before it sets something.
+
 ## 2026-12-26 — Allocate: a tap that could be lost
 
 The race detector of CI found that a tap on "more" and the answer of the kernel touched the same two fields from different goroutines. A lock alone would have left a gap: the answer could arrive between the check and the note of the tap, and then nobody applied it. Now whichever of the two comes second takes the waiting taps, once (`pendingStep`).

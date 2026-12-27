@@ -129,7 +129,12 @@ func (r *retiring) sheet(ctx context.Context, value rx.Getter[planning.Retiremen
 				return nil, nil
 			}
 			asked := draft.stamped(saved.Stamp)
-			if _, err := r.area.Retirement(ctx, &asked); errors.Is(err, kernel.ErrInvalid) {
+			_, err := r.area.Retirement(ctx, &asked)
+			if ctx.Err() != nil {
+				// The person went back, saved or typed on in the meantime. What was asked is over.
+				return nil, ctx.Err()
+			}
+			if errors.Is(err, kernel.ErrInvalid) {
 				r.tried.Set(nil)
 				return nil, err
 			}

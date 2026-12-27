@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -463,6 +464,38 @@ func TestRetirement(t *testing.T) {
 	s.WaitFor("the sheet to hold what is saved", func() bool { return !strings.Contains(s.Text(), "Back to saved") })
 	s.Press("button", "Undo")
 	says(t, s, "after you stop working in 2051")
+}
+
+// Whoever goes back while the kernel still works on what was tried keeps what is saved: the late
+// answer belongs to a sheet that is gone.
+func TestALateAnswerDoesNotBringTheTriedYearBack(t *testing.T) {
+	b := household(t)
+	asked, answer := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	b.retirement = func(v *planning.Retirement) {
+		if v.Used.Year != nil && *v.Used.Year == 2056 {
+			once.Do(func() { close(asked) })
+			<-answer
+		}
+	}
+	s := b.open(t, "/planning?view=retirement")
+	says(t, s, "after you stop working in 2051.")
+	s.Fill("Stop working in", "2056")
+	select {
+	case <-asked:
+	case <-time.After(10 * time.Second):
+		t.Fatal("nobody asked about 2056")
+	}
+	s.Press("button", "Back to saved")
+	s.WaitFor("the saved year in the field", func() bool { return s.Field("Stop working in").Value() == "2051" })
+	close(answer)
+	for end := time.Now().Add(300 * time.Millisecond); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		s.Flush()
+		if strings.Contains(s.Text(), "after you stop working in 2056") {
+			t.Fatal("the year that was given up is back")
+		}
+	}
+	says(t, s, "after you stop working in 2051.")
 }
 
 func TestAddWhatWasKept(t *testing.T) {
