@@ -30,11 +30,15 @@ type payment struct {
 	books bool
 }
 
-// asked is the due date the address asks to pay: the one of its day, or else the one to act on.
-func (p *page) asked(d recurring.Detail) *recurring.Due {
-	day, err := time.Parse(time.DateOnly, p.rc.PeekQuery(dueKey))
-	if err != nil {
+// askedOn is the due date the address asks to pay: when the address names a day, only that open
+// due date (never falling back to a later one); without a day, the due date to act on.
+func (p *page) askedOn(d recurring.Detail, raw string) *recurring.Due {
+	if raw == "" {
 		return d.Bill
+	}
+	day, err := time.Parse(time.DateOnly, raw)
+	if err != nil {
+		return nil
 	}
 	if d.Bill != nil && d.Bill.Day.Equal(day) {
 		return d.Bill
@@ -42,16 +46,38 @@ func (p *page) asked(d recurring.Detail) *recurring.Due {
 	if i := slices.IndexFunc(d.Ahead, func(due recurring.Due) bool { return due.Day.Equal(day) }); i >= 0 {
 		return &d.Ahead[i]
 	}
-	return d.Bill
+	return nil
 }
 
 // payment asks what was paid. A minimum payment is a transfer to the debt, and what has nothing left
-// to pay is shown as it is.
+// to pay — including a day named in the address that is no longer open — is shown as it is.
 func (p *page) payment(ctx context.Context, loaded record) h.Node {
-	due := p.asked(loaded.detail)
-	if due == nil || due.Way == "" || due.Way == recurring.PayTransfer {
-		return p.subject(ctx, loaded.panel)
-	}
+	at := loaded.panel
+	return h.Key(func(t *rx.Track) string {
+		day := p.rc.Query(t, dueKey)
+		now, ok := p.opened.Get(t)
+		if !ok || now.panel != at {
+			return ""
+		}
+		due := p.askedOn(now.detail, day)
+		if due == nil || due.Way == "" || due.Way == recurring.PayTransfer {
+			return "bill"
+		}
+		return "pay:" + due.Day.Format(time.DateOnly) + ":" + string(due.Way)
+	}, func(ctx context.Context, key string) h.Node {
+		if key == "" {
+			return h.Fragment()
+		}
+		now := p.opened.Peek()
+		due := p.askedOn(now.detail, p.rc.PeekQuery(dueKey))
+		if due == nil || due.Way == "" || due.Way == recurring.PayTransfer {
+			return p.subject(ctx, at)
+		}
+		return p.payForm(ctx, now, *due)
+	})
+}
+
+func (p *page) payForm(ctx context.Context, loaded record, due recurring.Due) h.Node {
 	accounts := loaded.choices.Accounts
 	start := payment{on: p.data.Peek().Today, books: true}
 	if expected, err := due.Amount.AbsChecked(); err == nil {
@@ -61,7 +87,7 @@ func (p *page) payment(ctx context.Context, loaded record) h.Node {
 		start.paidFrom(accounts, due.AccountID)
 	}
 	saved := kit.Lit(i18n.T(ctx, "web.recurring.did.marked", i18n.Str("name", due.Name)))
-	if isIncome(*due) {
+	if isIncome(due) {
 		saved = kit.Lit(i18n.T(ctx, "web.recurring.did.received", i18n.Str("name", due.Name)))
 	}
 	today := p.data.Peek().Today
@@ -77,7 +103,7 @@ func (p *page) payment(ctx context.Context, loaded record) h.Node {
 		func(ctx context.Context) h.Node {
 			return design.Editor(ctx, design.EditorOpts[payment]{
 				Initial: start, Close: p.close, SaveLabel: kit.Msg("web.recurring.do.record"), Saved: saved,
-				Fields: func(m *validate.TypedForm[payment]) []widgets.FormField[payment] { return payFields(m, *due, accounts) },
+				Fields: func(m *validate.TypedForm[payment]) []widgets.FormField[payment] { return payFields(m, due, accounts) },
 				Save: func(ctx context.Context, pay payment) (kernel.Receipt, error) {
 					if !pay.books {
 						return p.area.MarkPaid(ctx, due.BillID, due.Day)
