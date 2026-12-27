@@ -4,6 +4,13 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: the last things that move
+
+Twelve places where a page jumped were left after the morning, most of them children of the speed work: what is built
+late needs its room kept from the start. The largest was Studio, which grew by more than 3,000 pixels while somebody
+scrolled. What is left moves by a line or less, and an exact answer would mean measuring before the first paint, which
+would cost the speed again.
+
 ## 2026-12-27: what the server can read
 
 Every way of writing to the server was gone through again with one question: what could it read of a household? For sync
