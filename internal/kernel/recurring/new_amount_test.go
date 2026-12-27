@@ -124,9 +124,10 @@ func TestANewAmountOnADueDate(t *testing.T) {
 		past         int
 	}{
 		"paid today":          {day(3, 18), day(1, 1), true, -48000, 1},
-		"open today":          {day(3, 18), day(1, 1), false, -60000, 0},
+		"open today":          {day(3, 18), day(3, 1), false, -60000, 0},
 		"a new bill":          {day(3, 10), day(3, 15), false, -60000, 0},
-		"due later":           {day(3, 20), day(1, 1), false, -60000, 0},
+		"due later":           {day(3, 20), day(3, 1), false, -60000, 0},
+		"dealt with before":   {day(3, 20), day(1, 1), false, -60000, 1},
 		"due before, and new": {day(3, 16), day(3, 15), false, -60000, 1},
 	} {
 		t.Run(name, func(t *testing.T) {

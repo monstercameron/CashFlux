@@ -174,7 +174,11 @@ func (h *loanHome) left(to time.Time) map[time.Time]int64 {
 	for back := time.Month(unlisted); back > 0; back-- {
 		dues = append(dues, dueIn(2026, h.first.Month()-back, h.day))
 	}
-	dues = append(dues, h.dueDates(to.AddDate(0, 3, 0))...)
+	horizon := to // a bill can be open for months
+	if h.now.After(horizon) {
+		horizon = h.now
+	}
+	dues = append(dues, h.dueDates(horizon.AddDate(0, 3, 0))...)
 	least := h.least.Amount
 	if h.asks.Currency == "EUR" {
 		least = least * 100 / h.rate

@@ -48,7 +48,8 @@ func (r Recurring) For(scheduled time.Time) Recurring {
 
 // KeepAmount returns the item with the amount that it had before added to the past ones. until is the last day
 // on which that one held. It adds nothing when no payment was due in that time, as when somebody corrects the
-// amount of a new bill, and forgets the past when a bill turns into income.
+// amount of a new bill, and forgets the past when a bill turns into income. The due dates that are dealt with
+// count as well: which one a payment was for is worked out from what each of them asked for.
 func (r Recurring) KeepAmount(before Recurring, until time.Time) Recurring {
 	r.PastAmounts = before.PastAmounts
 	if r.Amount == before.Amount || before.Amount.IsZero() {
@@ -59,9 +60,9 @@ func (r Recurring) KeepAmount(before Recurring, until time.Time) Recurring {
 		return r
 	}
 	until = dateutil.CalendarDayUTC(until)
-	from := dateutil.CalendarDayUTC(before.NextDue)
-	if created := dateutil.CalendarDayUTC(before.CreatedAt); !before.CreatedAt.IsZero() && created.After(from) {
-		from = created
+	from := dateutil.CalendarDayUTC(before.CreatedAt)
+	if before.CreatedAt.IsZero() { // from before the app kept that day
+		from = dateutil.CalendarDayUTC(before.NextDue)
 	}
 	if n := len(before.PastAmounts); n > 0 {
 		if next := dateutil.CalendarDayUTC(before.PastAmounts[n-1].Until).AddDate(0, 0, 1); next.After(from) {
