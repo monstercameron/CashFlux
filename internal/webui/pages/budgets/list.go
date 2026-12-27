@@ -45,34 +45,40 @@ func (p *plan) evidence(_ context.Context, page rx.Getter[budgets.Page]) h.Node 
 func (p *plan) empty(ctx context.Context) h.Node {
 	page := p.data.Peek()
 	if !page.StartsOn.IsZero() {
-		day := i18n.Str("day", design.DayAlone(ctx, page.StartsOn, page.Today))
-		month := i18n.Str("month", design.Month(page.StartsOn))
-		actions := []widgets.Action{{
-			ID:      "open-starts-month",
-			Label:   kit.Msg("web.budgets.empty.openMonth", month),
-			Variant: kit.Primary,
-			Href:    p.elsewhere("month", page.StartsOn.Format("2006-01")),
-		}}
-		if p.canEdit() {
-			from := page.From
-			actions = append(actions, widgets.Action{
-				ID:      "start-budgets-now",
-				Label:   kit.Msg("web.budgets.empty.startNow"),
-				Variant: kit.Outline,
-				Busy:    p.do.IsBusy,
-				OnClick: func() {
-					p.do.Run(design.RunOpts{
-						Do:   func(ctx context.Context) (kernel.Receipt, error) { return p.area.StartNow(ctx, from) },
-						Done: kit.Msg("web.budgets.empty.started"),
-					})
-				},
-			})
+		startsOn, today, from := page.StartsOn, page.Today, page.From
+		layout := design.DayFull
+		if startsOn.Year() == today.Year() {
+			layout = design.DayShort
 		}
-		return design.EmptyState(ctx, widgets.EmptyOpts{
-			HeadingLevel: 2,
-			Title:        kit.Msg("web.budgets.empty.startsTitle", day),
-			Text:         kit.Msg("web.budgets.empty.startsText", month),
-			Actions:      actions,
+		return h.Key(i18n.Locale(ctx), func(ctx context.Context, _ string) h.Node {
+			day := i18n.Str("day", design.DaySaid(startsOn, layout))
+			month := i18n.Str("month", design.Month(startsOn))
+			actions := []widgets.Action{{
+				ID:      "open-starts-month",
+				Label:   kit.Msg("web.budgets.empty.openMonth", month),
+				Variant: kit.Primary,
+				Href:    p.elsewhere("month", startsOn.Format("2006-01")),
+			}}
+			if p.canEdit() {
+				actions = append(actions, widgets.Action{
+					ID:      "start-budgets-now",
+					Label:   kit.Msg("web.budgets.empty.startNow"),
+					Variant: kit.Outline,
+					Busy:    p.do.IsBusy,
+					OnClick: func() {
+						p.do.Run(design.RunOpts{
+							Do:   func(ctx context.Context) (kernel.Receipt, error) { return p.area.StartNow(ctx, from) },
+							Done: kit.Msg("web.budgets.empty.started"),
+						})
+					},
+				})
+			}
+			return design.EmptyState(ctx, widgets.EmptyOpts{
+				HeadingLevel: 2,
+				Title:        kit.Msg("web.budgets.empty.startsTitle", day),
+				Text:         kit.Msg("web.budgets.empty.startsText", month),
+				Actions:      actions,
+			})
 		})
 	}
 	member := p.view(rx.Untracked()).MemberID
