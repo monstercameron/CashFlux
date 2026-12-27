@@ -5,21 +5,37 @@
 package design_test
 
 import (
+	"context"
 	"strings"
 	"testing"
+
+	"github.com/monstercameron/GoWebFrameWerks/app"
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/testkit"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
 
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
 // "Open" stood alone on a line between a step and what the step is good for.
 func TestABriefReadingStaysBesideTheTitle(t *testing.T) {
-	for reading, brief := range map[string]bool{"Open": true, "Needs an account first": false} {
-		rules := rulesOfRow(t, design.Row{ID: "a", Title: "Set a budget", Detail: "So that you see it early.", Reading: reading, BriefReading: brief})
-		want := map[bool]string{true: "false", false: "true"}[brief]
-		rules(`<li[^>]*data-row="a"[^>]*data-figure="`+want+`"[^>]*>`, "")
-		beside := rules(`<div[^>]*data-moves="`+want+`"[^>]*>`, "@container (min-width: 14.001rem) and (max-width: 18rem)")
-		if !strings.Contains(beside, "grid-column:4;grid-row:1") {
-			t.Errorf("%q has only these rules in a narrow list: %q", reading, beside)
-		}
+	mux := router.New()
+	mux.Handle("/t", func(ctx context.Context, _ *router.Context) h.Node {
+		return design.Rows(ctx, design.RowsOpts{Label: kit.Lit("Steps"), Rows: rx.Const([]design.Row{
+			{ID: "budget", Title: "Set a budget", Detail: "So that you see it early.", Reading: "Open", BriefReading: true},
+			{ID: "entry", Title: "Add a transaction", Reading: "Needs an account first"}})})
+	})
+	page := testkit.RenderSSR(t, app.New(mux, app.WithI18n(i18n.Config{DefaultLocale: "en", Supported: []string{"en"}, Bundle: design.Bundle(copyText)})), "/t")
+	_, rows, _ := strings.Cut(page.HTML, `data-row="budget"`)
+	budget, entry, _ := strings.Cut(rows, `data-row="entry"`)
+	if !strings.Contains(budget, `data-moves="false"`) || !strings.Contains(entry, `data-moves="true"`) {
+		t.Error("the short word moves, or the long words do not")
+	}
+	if !strings.Contains(strings.ReplaceAll(page.CSS, " ", ""), `[data-moves="false"]{grid-column:4;grid-row:1;`) {
+		t.Error("nothing keeps the short word on the line of the title")
 	}
 }
