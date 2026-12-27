@@ -360,3 +360,16 @@ func TestAlertDrawerMarksRecordView(t *testing.T) {
 		t.Fatal("alert drawer missing [data-record]; startInForm skips the alert text and focuses the bottom action button")
 	}
 }
+
+func TestDebtBillAlertLinksToTransferForm(t *testing.T) {
+	app, api := household(t)
+	today := app.Today()
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts, domain.Account{
+		ID: "acct-familyloan", Name: "Loan from Priya's parents", Type: domain.TypeLoan, Class: domain.ClassLiability,
+		OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Currency: "USD",
+		OpeningBalance: usd(-5000_00), MinPayment: usd(200_00), DueDayOfMonth: today.Day(),
+	})
+	s := open(t, app, api, "/notifications")
+	s.WaitFor("loan due alert", has(s, "Pay Loan from Priya's parents"))
+	leadsTo(t, s, "Move money: Pay Loan from Priya's parents", "/accounts?open=transfer&to=acct-familyloan&amount=200.00")
+}

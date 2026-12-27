@@ -4,6 +4,7 @@ package notifications
 
 import (
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -70,6 +71,12 @@ func (p *page) button(a notifications.Alert) (widgets.Action, bool) {
 	word, href := "open", a.Link
 	may := p.kernel.Allows(kernel.EditRecords)
 	switch kind := kindOf(a); {
+	case kind == bill && may && a.Action.ID != "" && !strings.HasPrefix(a.Action.ID, "recurring:"):
+		word, href = "move", "/accounts?open=transfer&to="+settles
+		if a.Amount != nil && !a.Amount.IsZero() {
+			abs := a.Amount.Abs()
+			href += "&amount=" + url.QueryEscape(money.FormatMinor(abs.Amount, currency.Decimals(abs.Currency)))
+		}
 	case kind == bill && may:
 		word, href = "pay", "/recurring?pay="+settles+"&due="+a.Action.Day.Format(time.DateOnly)
 	case kind == bill:
