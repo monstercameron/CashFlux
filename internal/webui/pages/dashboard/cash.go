@@ -20,18 +20,14 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// cash draws what needs somebody now above the picture of the cash and its sum, at every width.
-// On a phone the sum sits above the picture; on a wide screen they stand side by side.
+// cash draws what needs somebody now above the picture of the cash and its sum, in the same
+// order at every width. On a wide screen they stand side by side; on a phone Beside stacks them.
 func (p *home) cash(ctx context.Context, stage *design.Stage) h.Node {
 	picture := func(ctx context.Context) h.Node { return stage.Wrap(ctx, 1, 320, p.cashPicture) }
 	return h.Fragment(
 		p.needsNow(ctx),
 		h.If(design.Field(p.data, func(s sheet) bool { return s.Cash != nil }), func(ctx context.Context) h.Node {
-			return h.IfElse(p.phone, func(ctx context.Context) h.Node {
-				return design.Stacked(ctx, p.sum, picture)
-			}, func(ctx context.Context) h.Node {
-				return design.Beside(ctx, picture, p.sum)
-			})
+			return design.Beside(ctx, picture, p.sum)
 		}),
 	)
 }

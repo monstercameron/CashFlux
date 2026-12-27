@@ -72,6 +72,32 @@ func TestPhoneShowsNeedsFirstAndKeepsThingsToLookAtLink(t *testing.T) {
 	}
 }
 
+func TestPhoneAndDesktopKeepSameCashOrder(t *testing.T) {
+	for _, phone := range []bool{false, true} {
+		name := "desktop"
+		if phone {
+			name = "phone"
+		}
+		t.Run(name, func(t *testing.T) {
+			hld := household(t)
+			window := observers.NewMocks()
+			window.SetMediaQuery(ds.BelowMD, phone)
+			build := page.Page(hld.api)
+			s := hld.Open(t, "/", "/", func(ctx context.Context, rc *router.Context) h.Node {
+				return build(observers.WithMocks(ctx, window), rc)
+			}, page.Copy)
+			s.WaitFor("need, chart and sum", has(s, "Groceries is $38 over", "With every bill until Mar 31 paid", "How this adds up"))
+			text := s.Text()
+			needPos := strings.Index(text, "Groceries is $38 over")
+			chartPos := strings.Index(text, "With every bill until Mar 31 paid")
+			sumPos := strings.Index(text, "How this adds up")
+			if !(needPos >= 0 && needPos < chartPos && chartPos < sumPos) {
+				t.Fatalf("%s: expected urgent need < cash chart < How this adds up, got need=%d chart=%d sum=%d", name, needPos, chartPos, sumPos)
+			}
+		})
+	}
+}
+
 // R7-14-4: on a wide window with an overdraft, three late bills and two overspent budgets, the
 // urgent list stands above the chart in order (overdraft, collapsed late bills, budgets, chart),
 // and the headline never says "Your bills are covered" while bills are late.
