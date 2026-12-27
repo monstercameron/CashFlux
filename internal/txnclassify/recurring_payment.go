@@ -21,14 +21,36 @@ type PaymentSuggestion struct {
 	AccountName   string
 }
 
-// RecurringLiabilityDestination resolves a recurring payment to a liability
+// DebtPaidBy is the one answer to the question which debt a bill pays, and false when it pays none.
+//
+// The debt that the bill is linked to decides, whatever the amount, the currency and the name of the
+// bill, as long as it is a debt in use. A bill of which somebody said that it pays no debt pays none.
+// Without either it is guessed; see guessedDebt. formal/lean/CashFlux/BillDebt.lean has the rule.
+func DebtPaidBy(bill domain.Recurring, accounts []domain.Account) (domain.Account, bool) {
+	switch {
+	case bill.ID == "" || !bill.Amount.IsNegative() || bill.PaysNoDebt:
+		return domain.Account{}, false
+	case bill.PaysAccountID != "":
+		debt, known := domain.AccountByID(accounts, bill.PaysAccountID)
+		if !known || !CanBePaidBy(debt, bill.AccountID) {
+			return domain.Account{}, false
+		}
+		return debt, true
+	}
+	return guessedDebt(bill, accounts)
+}
+
+// CanBePaidBy reports whether a bill that is paid from an account can pay another one: a debt in use, and
+// not the card that it is charged to.
+func CanBePaidBy(debt domain.Account, fromID string) bool {
+	return debt.IsLiability() && !debt.Archived && debt.ID != fromID
+}
+
+// guessedDebt resolves a recurring payment to a liability
 // only when amount, currency and the label identify exactly one liability.
 // Account names and payment labels are compared by meaningful words, so a
 // generic label such as "Payment" cannot pick a destination by itself.
-func RecurringLiabilityDestination(r domain.Recurring, accounts []domain.Account) (domain.Account, bool) {
-	if r.ID == "" || !r.Amount.IsNegative() {
-		return domain.Account{}, false
-	}
+func guessedDebt(r domain.Recurring, accounts []domain.Account) (domain.Account, bool) {
 	paymentAmount, err := money.Abs(r.Amount.Amount)
 	if err != nil {
 		return domain.Account{}, false
@@ -60,7 +82,7 @@ func FindRecurringPaymentSuggestions(transactions []domain.Transaction, accounts
 	transfers := recurringTransferIndex(transactions)
 	rules := make([]recurringPaymentRule, 0, len(recurring))
 	for _, rule := range recurring {
-		destination, ok := RecurringLiabilityDestination(rule, accounts)
+		destination, ok := DebtPaidBy(rule, accounts)
 		if !ok {
 			continue
 		}

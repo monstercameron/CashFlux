@@ -705,7 +705,12 @@ type Recurring struct {
 	DueDay     int    `json:"dueDay,omitempty"`
 	AccountID  string `json:"accountId,omitempty"`
 	CategoryID string `json:"categoryId,omitempty"`
-	Autopost   bool   `json:"autopost,omitempty"`
+	// PaysAccountID is the loan or card that this bill pays, whatever its amount. PaysNoDebt says that
+	// it pays none, although it looks like it. With neither nobody has said, and the bill is only
+	// guessed to pay a debt: txnclassify.DebtPaidBy has the one answer for all three.
+	PaysAccountID string `json:"paysAccountId,omitempty"`
+	PaysNoDebt    bool   `json:"paysNoDebt,omitempty"`
+	Autopost      bool   `json:"autopost,omitempty"`
 	// Autopay marks a bill the biller charges automatically (the user doesn't pay it
 	// by hand). Distinct from Autopost (which posts the due occurrence into the
 	// ledger): Autopay is informational — it relaxes "you need to pay this" framing

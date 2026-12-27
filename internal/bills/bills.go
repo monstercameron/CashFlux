@@ -216,7 +216,7 @@ func UpcomingAll(accounts []domain.Account, recurring []domain.Recurring, now ti
 			continue
 		}
 		bill := ofItem(r, next, now)
-		if destination, ok := txnclassify.RecurringLiabilityDestination(r, accounts); ok {
+		if destination, ok := txnclassify.DebtPaidBy(r, accounts); ok {
 			bill.TransferAccountID = destination.ID
 			bill.TransferAccountName = destination.Name
 		}

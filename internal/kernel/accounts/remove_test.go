@@ -52,7 +52,7 @@ func seedReferences(t *testing.T, f *kerneltest.Fixture) {
 			domain.SweepRule{ID: id, SourceAccountID: id}, domain.SweepRule{ID: id + "-to", DestAccountID: id})
 		kerneltest.Seed(t, f, kernel.Holdings, domain.Holding{ID: id, AccountID: id})
 		kerneltest.Seed(t, f, kernel.RealizedSales, domain.RealizedSale{ID: id, AccountID: id})
-		kerneltest.Seed(t, f, kernel.Recurring, domain.Recurring{ID: id, AccountID: id})
+		kerneltest.Seed(t, f, kernel.Recurring, domain.Recurring{ID: id, AccountID: id}, domain.Recurring{ID: "pays-" + id, AccountID: "checking", PaysAccountID: id})
 		kerneltest.Seed(t, f, kernel.BalanceSnapshots, domain.BalanceSnapshot{ID: id, AccountID: id})
 		kerneltest.Seed(t, f, kernel.Earmarks, domain.Earmark{ID: id, DestinationID: id})
 		kerneltest.Seed(t, f, kernel.Documents, domain.Document{ID: id, AccountID: id})
@@ -104,12 +104,31 @@ func TestRemoveLeavesNothingPointingAtTheAccount(t *testing.T) {
 	if exists(t, f, kernel.Tasks, "spare-renew") || exists(t, f, kernel.Artifacts, "own-file") {
 		t.Error("the renewal reminder or the account's own file is still there")
 	}
+	if unlinked, linked := record(t, f, kernel.Recurring, "pays-spare"), record(t, f, kernel.Recurring, "pays-savings"); unlinked.PaysAccountID != "" || linked.PaysAccountID != "savings" {
+		t.Errorf("the bills pay %q and %q", unlinked.PaysAccountID, linked.PaysAccountID)
+	}
 	goal := record(t, f, kernel.Goals, "g")
 	if goal.AccountID != "" || !reflect.DeepEqual(goal.AccountIDs, []string{"savings"}) || len(goal.Allocations) != 1 {
 		t.Errorf("the goal became %+v", goal)
 	}
 	if got := record(t, f, kernel.Members, "ben").Prefs.DefaultAccountID; got != "savings" {
 		t.Errorf("another member's default became %q", got)
+	}
+}
+
+func TestUndoingARemovalGivesTheLinksBack(t *testing.T) {
+	f, api := household(t)
+	seedReferences(t, f)
+	before := f.Store.Dump()["recurring"]
+	receipt, err := api.Remove(t.Context(), "spare")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Kernel.Undo(t.Context(), receipt); err != nil {
+		t.Fatal(err)
+	}
+	if after := f.Store.Dump()["recurring"]; !reflect.DeepEqual(before, after) {
+		t.Errorf("the bills were %v and are %v", before, after)
 	}
 }
 

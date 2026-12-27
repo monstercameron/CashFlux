@@ -1100,7 +1100,7 @@ func (e *Engine) pullAndReconcileLocked(ctx context.Context, cursor *WorkspaceCu
 		}
 	}
 	var postRepaired []store.RecordChange
-	if len(rec.ApplyRecords) > 0 && (changesTouchTransfer(rec.ApplyRecords) || changesTouchCategoriesOrRefs(rec.ApplyRecords)) {
+	if len(rec.ApplyRecords) > 0 && (changesTouchTransfer(rec.ApplyRecords) || changesTouchCategoriesOrRefs(rec.ApplyRecords) || changesTouchBillDebts(rec.ApplyRecords)) {
 		var repErr error
 		postRepaired, repErr = e.repairAfterReceiveLocked(rec.ApplyRecords, rec.Units)
 		if repErr != nil {
@@ -1170,6 +1170,13 @@ func (e *Engine) repairAfterReceiveLocked(applied []store.RecordChange, units cu
 			return nil, err
 		}
 		repaired = append(repaired, catCh...)
+	}
+	if changesTouchBillDebts(applied) {
+		billCh, err := repairBillDebts(&ds)
+		if err != nil {
+			return nil, err
+		}
+		repaired = append(repaired, billCh...)
 	}
 	if len(repaired) == 0 {
 		return nil, nil

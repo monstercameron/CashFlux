@@ -160,6 +160,15 @@ func detachRecords(tx *kernel.Tx, accountID string) error {
 	}); err != nil {
 		return err
 	}
+	if err := rewrite(tx, kernel.Recurring, func(r *domain.Recurring) outcome {
+		if r.PaysAccountID != accountID {
+			return keep
+		}
+		r.PaysAccountID = ""
+		return change
+	}); err != nil {
+		return err
+	}
 	return rewrite(tx, kernel.Transactions, func(t *domain.Transaction) outcome {
 		if t.BillAccountID != accountID {
 			return keep

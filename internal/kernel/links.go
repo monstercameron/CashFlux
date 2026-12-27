@@ -80,7 +80,7 @@ var links = []link{
 	linked(Rules, Members, func(v rules.Rule) []string { return owner(v.SetMemberID) }),
 	linked(Documents, Accounts, func(v domain.Document) []string { return []string{v.AccountID} }),
 	linked(Documents, Members, func(v domain.Document) []string { return owner(v.MemberID) }),
-	linked(Recurring, Accounts, func(v domain.Recurring) []string { return []string{v.AccountID} }),
+	linked(Recurring, Accounts, func(v domain.Recurring) []string { return []string{v.AccountID, v.PaysAccountID} }),
 	linked(Recurring, Categories, func(v domain.Recurring) []string { return []string{v.CategoryID} }),
 	linked(Budgets, Categories, func(v domain.Budget) []string { return append([]string{v.CategoryID}, v.CategoryIDs...) }),
 	linked(Budgets, Members, func(v domain.Budget) []string { return owner(v.OwnerID) }),

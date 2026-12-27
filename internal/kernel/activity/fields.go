@@ -54,7 +54,7 @@ var details = map[string][]detail{
 	},
 	kernel.Recurring.Table(): {
 		{"amount", FieldAmount, amount}, {"label", FieldName, text}, {"cadence", FieldRepeats, text}, {"nextDue", FieldDue, day},
-		{"accountId", FieldAccount, named(kernel.Accounts.Table())}, {"categoryId", FieldCategory, named(kernel.Categories.Table())},
+		{"accountId", FieldAccount, named(kernel.Accounts.Table())}, {"paysAccountId", FieldToAccount, named(kernel.Accounts.Table())}, {"categoryId", FieldCategory, named(kernel.Categories.Table())},
 	},
 	kernel.Budgets.Table(): {
 		{"limit", FieldAmount, amount}, {"name", FieldName, text}, {"period", FieldPeriod, text},

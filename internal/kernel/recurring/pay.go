@@ -378,7 +378,7 @@ func payment(tx *kernel.Tx, expected, item domain.Recurring, due, when time.Time
 	row := domain.Transaction{Date: when, Desc: item.Label, Source: domain.TxnSourceRecurring}
 	id := bills.BookingID(item.ID, due)
 	expected.AccountID = item.AccountID
-	to, isDebt := txnclassify.RecurringLiabilityDestination(expected, accounts)
+	to, isDebt := txnclassify.DebtPaidBy(expected, accounts)
 	if !isDebt {
 		row.ID, row.AccountID = transfer.RowID(id, "transaction"), item.AccountID
 		row.CategoryID, row.Amount = item.CategoryID, item.Amount
