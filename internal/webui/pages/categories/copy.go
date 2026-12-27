@@ -178,9 +178,15 @@ var formCopy = i18n.Catalog{Messages: map[string]string{
 	"web.categories.merge.into":     "Move everything to",
 	"web.categories.merge.intoHelp": "Type a new name to add a category.",
 	"web.categories.merge.save":     "Merge",
+	"web.categories.merge.double":   "These budgets then count the same spending: {budgets}. Keep only one of them.",
+	"web.categories.merge.tax":      "This also changes your tax-deductible spending this year.",
+	"web.categories.merge.taxLess":  "Your tax-deductible spending this year goes down by {amount}.",
+	"web.categories.merge.taxMore":  "Your tax-deductible spending this year goes up by {amount}.",
 	"web.categories.unused.text":    "No transaction, budget, rule or anything else uses these.",
 	"web.categories.unused.list":    "Categories",
 	"web.categories.unused.save":    "Delete",
+}, Plurals: map[string]i18n.PluralForms{
+	"web.categories.merge.moves": {One: "{count} transaction moves.", Other: "{count} transactions move."},
 }}
 
 // taxCopy names the lines of Schedule C close to the wording of the form.

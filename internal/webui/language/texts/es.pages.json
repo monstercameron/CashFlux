@@ -2023,12 +2023,16 @@
 		"web.categories.line.30": "{line}: Uso comercial de tu vivienda",
 		"web.categories.line.8": "{line}: Publicidad",
 		"web.categories.line.9": "{line}: Gastos de automóvil y camión",
+		"web.categories.merge.double": "Estos presupuestos cuentan entonces los mismos gastos: {budgets}. Quédate solo con uno.",
 		"web.categories.merge.from": "Unir",
 		"web.categories.merge.instead": "Unir a {name}",
 		"web.categories.merge.into": "Mover todo a",
 		"web.categories.merge.intoHelp": "Escribe un nombre nuevo para añadir una categoría.",
 		"web.categories.merge.save": "Unir",
 		"web.categories.merge.taken": "Ya tienes {name}.",
+		"web.categories.merge.tax": "Esto también cambia tus gastos deducibles de este año.",
+		"web.categories.merge.taxLess": "Tus gastos deducibles de este año bajan en {amount}.",
+		"web.categories.merge.taxMore": "Tus gastos deducibles de este año suben en {amount}.",
 		"web.categories.merge.text": "Todo lo que hay en {name} pasa a la categoría que elijas, y {name} se elimina.",
 		"web.categories.merge.textAny": "Todo lo de la primera pasa a la segunda, y la primera se elimina.",
 		"web.categories.merge.title": "Unir {name}",
@@ -9470,6 +9474,10 @@
 		"web.categories.use.rules": {
 			"one": "{count} regla",
 			"other": "{count} reglas"
+		},
+		"web.categories.merge.moves": {
+			"one": "Se mueve {count} movimiento.",
+			"other": "Se mueven {count} movimientos."
 		},
 		"web.categories.use.transactions": {
 			"one": "{count} movimiento",

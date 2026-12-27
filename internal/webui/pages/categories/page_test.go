@@ -20,6 +20,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/categories"
+	"github.com/monstercameron/CashFlux/internal/money"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/categories"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
@@ -36,6 +37,7 @@ type fake struct {
 	merges  []categories.Merge
 	removed []string
 	refuse  error
+	effects *categories.Effects // what TryMerge says, instead of the examples
 	// taken is a category somebody else adds with the name of the first new one.
 	taken *categories.Choice
 }
@@ -84,6 +86,13 @@ func (f *fake) Merge(ctx context.Context, m categories.Merge) (categories.Merged
 		return categories.Merged{}, &categories.NameInUseError{By: *f.taken}
 	}
 	return f.API.Merge(ctx, m)
+}
+
+func (f *fake) TryMerge(ctx context.Context, m categories.Merge) (categories.Effects, error) {
+	if f.effects != nil {
+		return *f.effects, nil
+	}
+	return f.API.TryMerge(ctx, m)
 }
 
 func (f *fake) Remove(ctx context.Context, id string, stamp kernel.Stamp) (categories.Removed, error) {
@@ -430,6 +439,39 @@ func TestMerge(t *testing.T) {
 		t.Errorf("merged %+v", m)
 	}
 	s.WaitFor("the drawer to close", func() bool { return len(s.QueryAll("form")) == 0 })
+}
+
+// A merge says before it happens what else changes: how much moves, which budgets count the same spending
+// afterwards, and the deductible spending of the year.
+func TestMergeSaysWhatElseChanges(t *testing.T) {
+	drops := &kernel.Total{Amount: money.New(12345, "USD")}
+	partly := &kernel.Total{Amount: money.New(12345, "USD"), Missing: []string{"CHF"}}
+	for name, tt := range map[string]struct {
+		effects *categories.Effects
+		says    []string
+		not     string
+	}{
+		"two budgets": {&categories.Effects{Transactions: 168, Double: []string{"Groceries", "Baby"}},
+			[]string{"168 transactions move.", "These budgets then count the same spending: Groceries, Baby. Keep only one of them."}, "tax-deductible"},
+		"one transaction, less for the taxes": {&categories.Effects{Transactions: 1, Tax: categories.TaxShift{Drops: drops}},
+			[]string{"1 transaction moves.", "Your tax-deductible spending this year goes down by $123.45."}, "These budgets"},
+		"more for the taxes": {&categories.Effects{Tax: categories.TaxShift{Adds: drops}},
+			[]string{"Your tax-deductible spending this year goes up by $123.45."}, "move."},
+		"without a rate": {&categories.Effects{Tax: categories.TaxShift{Adds: partly}},
+			[]string{"This also changes your tax-deductible spending this year."}, "$123.45"},
+		"the examples": {nil, []string{"7 transactions move."}, "These budgets"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := examples()
+			f.effects = tt.effects
+			s := open(t, f, "/categories")
+			s.Press("button", "Merge them: Gas")
+			s.WaitFor("what else changes", has(s, tt.says...))
+			if strings.Contains(s.Text(), tt.not) {
+				t.Errorf("it says %q", tt.not)
+			}
+		})
+	}
 }
 
 func TestMergeOffersTheOneThereIs(t *testing.T) {

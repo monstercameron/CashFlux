@@ -395,6 +395,24 @@ func (e *example) Merge(_ context.Context, m categories.Merge) (categories.Merge
 	return out, nil
 }
 
+// TryMerge says how much moves, and which budgets then count the same spending.
+func (e *example) TryMerge(_ context.Context, m categories.Merge) (categories.Effects, error) {
+	defer e.lock()()
+	from, into := e.find(m.FromID), e.find(m.Into.ID)
+	if from < 0 || into < 0 || from == into {
+		return categories.Effects{}, nil
+	}
+	gone, stays := e.items[from], e.items[into]
+	out := categories.Effects{From: gone.name, Into: stays.name, Transactions: gone.count}
+	budget := func(i item) int {
+		return slices.IndexFunc(i.uses, func(u categories.Use) bool { return u.Kind == categories.UsedByBudget })
+	}
+	if one, other := budget(gone), budget(stays); one >= 0 && other >= 0 {
+		out.Double = []string{gone.uses[one].Name, stays.uses[other].Name}
+	}
+	return out, nil
+}
+
 // drop deletes a record and puts what is in it somewhere else.
 func (e *example) drop(id, moveTo string) (moved []string) {
 	for at := range e.items {

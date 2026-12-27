@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -62,7 +63,7 @@ func (p *page) merging(ctx context.Context, open record) h.Node {
 				}
 				return fields
 			},
-			Close: p.close, Save: save, SaveLabel: kit.Msg("web.categories.merge.save"), Saved: saved,
+			Says: p.saysMerge, Close: p.close, Save: save, SaveLabel: kit.Msg("web.categories.merge.save"), Saved: saved,
 		})
 	}
 	instead := func(ctx context.Context) h.Node {
@@ -90,6 +91,37 @@ func (p *page) merging(ctx context.Context, open record) h.Node {
 	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node { return explained(ctx, text, form) }, instead,
 	}})
+}
+
+// saysMerge is what a merge changes besides the two categories: how much moves, the budgets that count the
+// same spending from then on, and what it does to the deductible spending of this year.
+func (p *page) saysMerge(ctx context.Context, m merge) ([]design.Sentence, error) {
+	found, err := p.area.TryMerge(ctx, m)
+	if err != nil {
+		return nil, err
+	}
+	var out []design.Sentence
+	if found.Transactions > 0 {
+		out = append(out, design.SayCount("web.categories.merge.moves", found.Transactions))
+	}
+	if len(found.Double) > 0 {
+		out = append(out, design.Say("web.categories.merge.double", design.Word("budgets", strings.Join(found.Double, i18n.T(ctx, "web.categories.sep")))))
+	}
+	return append(out, saysTax(found.Tax)...), nil
+}
+
+func saysTax(shift categories.TaxShift) []design.Sentence {
+	key, by := "web.categories.merge.taxMore", shift.Adds
+	if by == nil {
+		key, by = "web.categories.merge.taxLess", shift.Drops
+	}
+	switch {
+	case by == nil:
+		return nil
+	case len(by.Missing) > 0: // the amount would be too low
+		return []design.Sentence{design.Say("web.categories.merge.tax")}
+	}
+	return []design.Sentence{design.Say(key, design.Word("amount", design.AmountText(by.Amount)))}
 }
 
 // offer is the way out when a new category would have the name of one there is.
