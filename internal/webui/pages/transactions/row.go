@@ -5,6 +5,7 @@ package transactions
 import (
 	"context"
 	"slices"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 
@@ -17,22 +18,57 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-func (p *ledger) rows(ctx context.Context, s sheet, rows []transactions.Row) []design.Row {
-	return p.rowsWith(ctx, s, rows, p.rowLinkers(s.look.table()))
+type dayCache struct {
+	parts  map[time.Time]string
+	labels map[time.Time]string
 }
 
-func (p *ledger) rowsWith(ctx context.Context, s sheet, rows []transactions.Row, links rowLinkers) []design.Row {
+func (c *dayCache) part(day time.Time) string {
+	if c == nil {
+		return design.PartOfDay(day)
+	}
+	if s, ok := c.parts[day]; ok {
+		return s
+	}
+	if c.parts == nil {
+		c.parts = make(map[time.Time]string, 16)
+	}
+	s := design.PartOfDay(day)
+	c.parts[day] = s
+	return s
+}
+
+func (c *dayCache) label(ctx context.Context, day, today time.Time) string {
+	if c == nil {
+		return capital(design.DayAlone(ctx, day, today))
+	}
+	if s, ok := c.labels[day]; ok {
+		return s
+	}
+	if c.labels == nil {
+		c.labels = make(map[time.Time]string, 16)
+	}
+	s := capital(design.DayAlone(ctx, day, today))
+	c.labels[day] = s
+	return s
+}
+
+func (p *ledger) rows(ctx context.Context, s sheet, rows []transactions.Row) []design.Row {
+	return p.rowsWith(ctx, s, rows, p.rowLinkers(s.look.table()), &dayCache{})
+}
+
+func (p *ledger) rowsWith(ctx context.Context, s sheet, rows []transactions.Row, links rowLinkers, days *dayCache) []design.Row {
 	out := make([]design.Row, len(rows))
 	for i, row := range rows {
-		out[i] = p.row(ctx, s, row, links)
+		out[i] = p.row(ctx, s, row, links, days)
 	}
 	return out
 }
 
-func (p *ledger) row(ctx context.Context, s sheet, row transactions.Row, links rowLinkers) design.Row {
+func (p *ledger) row(ctx context.Context, s sheet, row transactions.Row, links rowLinkers, days *dayCache) design.Row {
 	out := design.Row{
-		ID: row.ID, Part: design.PartOfDay(row.Day), Title: titleOf(ctx, row), Href: links.open.of(row.ID),
-		Facts: p.facts(ctx, s, row, links), Note: note(ctx, s, row), Total: &kernel.Total{Amount: row.Amount},
+		ID: row.ID, Part: days.part(row.Day), Title: titleOf(ctx, row), Href: links.open.of(row.ID),
+		Facts: p.facts(ctx, s, row, links, days), Note: note(ctx, s, row), Total: &kernel.Total{Amount: row.Amount},
 	}
 	out.Signed = row.Flow != transactions.Moved || s.aboutAccount()
 	if row.Flow == transactions.In {
@@ -56,7 +92,10 @@ func (p *ledger) row(ctx context.Context, s sheet, row transactions.Row, links r
 		out.Note, out.NoteTone = i18n.T(ctx, "web.transactions.note.category"), design.Watch
 	}
 	if s.CanEdit {
-		out.Actions, out.Menu = p.filingActions(ctx, row), p.menu(ctx, row)
+		ref := row.Ref
+		out.Actions = p.filingActions(ctx, row)
+		out.Menu = txnRowMenu(row)
+		out.OnMenu = func(id string) { p.chooseRowMenu(ctx, ref, id) }
 	}
 	return out
 }
@@ -96,36 +135,42 @@ func titleOf(ctx context.Context, row transactions.Row) string {
 //
 // A transfer names both accounts in its title and is spent on nothing and for nobody. It leaves those
 // columns to its title, which is a long one.
-func (p *ledger) facts(ctx context.Context, s sheet, row transactions.Row, links rowLinkers) []design.Fact {
-	var out []design.Fact
-	add := func(says bool, text func() string) {
-		fact := design.Fact{}
-		if says {
-			fact.Text = text()
-		}
-		out = append(out, fact)
-	}
+func (p *ledger) facts(ctx context.Context, s sheet, row transactions.Row, links rowLinkers, days *dayCache) []design.Fact {
 	if s.look.table() {
 		return p.tableFacts(ctx, s, row, links)
 	}
+	out := make([]design.Fact, 0, 5)
 	by, transfer := s.look.by, row.Flow == transactions.Moved && row.Other != ""
 	if by != transactions.ByDay || s.look.flat() {
-		add(true, func() string { return capital(design.DayAlone(ctx, row.Day, s.Today)) })
+		out = append(out, design.Fact{Text: days.label(ctx, row.Day, s.Today)})
 	}
 	if by != transactions.ByCategory {
-		add(!transfer, func() string { return categoryOf(ctx, row) })
-		out[len(out)-1].Sign = iconOf(row)
+		fact := design.Fact{Sign: iconOf(row)}
+		if !transfer {
+			fact.Text = categoryOf(ctx, row)
+		}
+		out = append(out, fact)
 	}
 	if by != transactions.ByAccount && !s.aboutAccount() {
-		add(!transfer, func() string { return row.Account })
+		fact := design.Fact{}
+		if !transfer {
+			fact.Text = row.Account
+		}
+		out = append(out, fact)
 	}
 	if s.forSome {
-		add(row.ForOthers && !transfer, func() string { return i18n.T(ctx, "web.transactions.for", i18n.Str("name", listOf(ctx, row.Members))) })
+		fact := design.Fact{}
+		if row.ForOthers && !transfer {
+			fact.Text = i18n.T(ctx, "web.transactions.for", i18n.Str("name", listOf(ctx, row.Members)))
+		}
+		out = append(out, fact)
 	}
 	if s.Balances {
-		add(row.Balance != nil, func() string {
-			return i18n.T(ctx, "web.transactions.after", i18n.Str("balance", design.AmountText(*row.Balance)))
-		})
+		fact := design.Fact{}
+		if row.Balance != nil {
+			fact.Text = i18n.T(ctx, "web.transactions.after", i18n.Str("balance", design.AmountText(*row.Balance)))
+		}
+		out = append(out, fact)
 	}
 	return out
 }
@@ -250,28 +295,66 @@ func (p *ledger) using(ctx context.Context, use transactions.Suggestion, refs ..
 	return out
 }
 
-// menu is what people do with a row without opening it.
-func (p *ledger) menu(ctx context.Context, row transactions.Row) []widgets.MenuEntry {
-	entry := func(id string, do func()) widgets.MenuEntry {
-		return widgets.MenuEntry{ID: id, Label: kit.Msg("web.transactions.do." + id), OnSelect: do}
+type txnMenuKey struct {
+	catWord   string
+	canSplit  bool
+	canAccept bool
+}
+
+var txnMenuTable = buildTxnMenuTable()
+
+func buildTxnMenuTable() map[txnMenuKey][]widgets.MenuEntry {
+	out := make(map[txnMenuKey][]widgets.MenuEntry, 16)
+	entry := func(id string) widgets.MenuEntry {
+		return widgets.MenuEntry{ID: id, Label: kit.Msg("web.transactions.do." + id)}
 	}
-	var out []widgets.MenuEntry
+	for _, word := range []string{"", "category", "choose", "other"} {
+		for _, canSplit := range []bool{false, true} {
+			for _, canAccept := range []bool{false, true} {
+				var entries []widgets.MenuEntry
+				if word != "" {
+					entries = append(entries, entry(word))
+				}
+				entries = append(entries, entry("edit"))
+				if canSplit {
+					entries = append(entries, entry("split"))
+				}
+				if canAccept {
+					entries = append(entries, entry("right"))
+				}
+				entries = append(entries, widgets.MenuEntry{Separator: true}, entry("delete"))
+				out[txnMenuKey{word, canSplit, canAccept}] = entries
+			}
+		}
+	}
+	return out
+}
+
+func txnRowMenu(row transactions.Row) []widgets.MenuEntry {
+	word := ""
 	if row.CanCategorize {
-		word := "category"
+		word = "category"
 		if needsCategory(row) {
 			word = "choose"
 			if row.Suggested != nil {
 				word = "other"
 			}
 		}
-		out = append(out, entry(word, func() { p.open(panel{fileVerb, row.ID}) }))
 	}
-	out = append(out, entry("edit", func() { p.open(panel{editVerb, row.ID}) }))
-	if row.Flow != transactions.Moved && row.CanCategorize {
-		out = append(out, entry("split", func() { p.open(panel{splitVerb, row.ID}) }))
+	return txnMenuTable[txnMenuKey{word, row.Flow != transactions.Moved && row.CanCategorize, row.CanAccept}]
+}
+
+func (p *ledger) chooseRowMenu(ctx context.Context, ref transactions.Ref, id string) {
+	switch id {
+	case "category", "choose", "other":
+		p.open(panel{fileVerb, ref.ID})
+	case "edit":
+		p.open(panel{editVerb, ref.ID})
+	case "split":
+		p.open(panel{splitVerb, ref.ID})
+	case "right":
+		p.accept(ctx, ref)
+	case "delete":
+		p.remove(ctx, ref)
 	}
-	if row.CanAccept {
-		out = append(out, entry("right", func() { p.accept(ctx, row.Ref) }))
-	}
-	return append(out, widgets.MenuEntry{Separator: true}, entry("delete", func() { p.remove(ctx, row.Ref) }))
 }

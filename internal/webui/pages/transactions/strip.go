@@ -174,6 +174,7 @@ func stripTargetDay(pointed string, days []design.StripDay) time.Time {
 func inked(ctx context.Context, days []transactions.DaySum) []design.StripDay {
 	out := make([]design.StripDay, len(days))
 	counts := make(map[int]string)
+	sep := ""
 	for i, day := range days {
 		countText, ok := counts[day.Count]
 		if !ok {
@@ -205,7 +206,14 @@ func inked(ctx context.Context, days []transactions.DaySum) []design.StripDay {
 			slices.Sort(missing)
 			note = append(note, i18n.T(ctx, "web.transactions.strip.without", i18n.Str("currencies", strings.Join(missing, ", "))))
 		}
-		out[i].Note = strings.Join(note, i18n.T(ctx, "web.transactions.sep"))
+		if len(note) == 1 {
+			out[i].Note = note[0]
+		} else {
+			if sep == "" {
+				sep = i18n.T(ctx, "web.transactions.sep")
+			}
+			out[i].Note = strings.Join(note, sep)
+		}
 	}
 	return out
 }

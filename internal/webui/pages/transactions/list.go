@@ -102,10 +102,16 @@ func (p *ledger) shown(ctx context.Context, now shape, s rx.Getter[sheet]) h.Nod
 	}
 	o := design.RowsOpts{
 		Label: kit.Msg("web.transactions.title"), Abreast: true, Selection: p.chosen, Keys: p.keys(), Pointed: p.pointed,
-		Groups: func(t *rx.Track) []design.Group { return p.groups(ctx, s(t), p.unfolded.Get(t)) },
 	}
 	if grouped(now.by) {
+		base := rx.NewMemo(ctx, func(t *rx.Track) *[]design.Group {
+			g := p.baseGroups(ctx, s(t))
+			return &g
+		})
 		o.OnFold = p.fold
+		o.Groups = func(t *rx.Track) []design.Group { return applyUnfolded(*base.Get(t), p.unfolded.Get(t)) }
+	} else {
+		o.Groups = func(t *rx.Track) []design.Group { return p.baseGroups(ctx, s(t)) }
 	}
 	top := &h.ElRef{}
 	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
@@ -131,25 +137,37 @@ func grouped(by transactions.By) bool {
 	return by == transactions.ByCategory || by == transactions.ByShop || by == transactions.ByAccount
 }
 
-// groups are the days, or the categories, shops or accounts.
-func (p *ledger) groups(ctx context.Context, s sheet, unfolded []string) []design.Group {
+// baseGroups are the days, or the categories, shops or accounts, built once per sheet.
+func (p *ledger) baseGroups(ctx context.Context, s sheet) []design.Group {
 	by := s.look.by
 	links := p.rowLinkers(s.look.table())
+	days := &dayCache{}
 	out := make([]design.Group, len(s.Groups))
 	for i, group := range s.Groups {
-		shown := design.Group{ID: group.ID, Title: groupTitle(ctx, group, s), Rows: p.rowsWith(ctx, s, group.Rows, links)}
+		shown := design.Group{ID: group.ID, Title: groupTitle(ctx, group, s), Rows: p.rowsWith(ctx, s, group.Rows, links, days)}
 		if grouped(by) {
 			shown.Count = group.Count
 			if apart[group.ID] == "" { // transfers and corrections count as nothing
 				shown.Total = &s.Groups[i].Total
 			}
 			// The largest stands open until a person chooses.
-			shown.Folded = !slices.Contains(unfolded, group.ID) && (unfolded != nil || i > 0)
+			shown.Folded = i > 0
 			if group.Left > 0 {
 				shown.More = p.whole(by, group)
 			}
 		}
 		out[i] = shown
+	}
+	return out
+}
+
+func applyUnfolded(base []design.Group, unfolded []string) []design.Group {
+	if unfolded == nil {
+		return base
+	}
+	out := slices.Clone(base)
+	for i := range out {
+		out[i].Folded = !slices.Contains(unfolded, out[i].ID)
 	}
 	return out
 }

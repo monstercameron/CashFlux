@@ -7,6 +7,7 @@ package transactions_test
 import (
 	"context"
 	"fmt"
+	"sync"
 	"testing"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -22,6 +23,67 @@ import (
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/transactions"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
+
+type spyTxnAPI struct {
+	transactions.API
+	mu    sync.Mutex
+	calls []string
+}
+
+func (s *spyTxnAPI) record(call string) {
+	s.mu.Lock()
+	s.calls = append(s.calls, call)
+	s.mu.Unlock()
+}
+
+func (s *spyTxnAPI) snapshot() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]string, len(s.calls))
+	copy(out, s.calls)
+	return out
+}
+
+func (s *spyTxnAPI) Page(ctx context.Context, view transactions.View) (transactions.Page, error) {
+	s.record(fmt.Sprintf("Page(limit=%d,by=%s)", view.Limit, view.By))
+	return s.API.Page(ctx, view)
+}
+
+func (s *spyTxnAPI) Calendar(ctx context.Context, view transactions.View) (transactions.Calendar, error) {
+	s.record("Calendar()")
+	return s.API.Calendar(ctx, view)
+}
+
+func (s *spyTxnAPI) Review(ctx context.Context, view transactions.View) (transactions.Review, error) {
+	s.record("Review()")
+	return s.API.Review(ctx, view)
+}
+
+func (s *spyTxnAPI) Transaction(ctx context.Context, id string) (transactions.Details, error) {
+	s.record("Transaction(" + id + ")")
+	return s.API.Transaction(ctx, id)
+}
+
+func (s *spyTxnAPI) Sum(ctx context.Context, view transactions.View, ids []string) (transactions.Answer, error) {
+	s.record(fmt.Sprintf("Sum(%d)", len(ids)))
+	return s.API.Sum(ctx, view, ids)
+}
+
+func TestOpenCallsAndElements(t *testing.T) {
+	app := household(t)
+	tenYears(t, app)
+	k, err := kernel.New(kernel.Config{Storage: app.Store, Clock: app.Clock, Identity: app.Identity})
+	if err != nil {
+		t.Fatal(err)
+	}
+	spy := &spyTxnAPI{API: transactions.New(k)}
+	s := app.Open(t, "/transactions", "/transactions", onPhone(spy), page.Copy)
+	s.WaitFor("the list and the strip", func() bool {
+		return len(s.QueryAll("[data-row=n0010]")) > 0 && has(s, "What you spent on each day")()
+	})
+	t.Logf("transactions open: calls=%v elements=%d rows=%d groups=%d",
+		spy.snapshot(), len(s.QueryAll("*")), len(s.QueryAll("[data-row]")), len(s.QueryAll("[data-group]")))
+}
 
 // tenYears adds 3,000 payments of ten years to the household, 36 of them in the first half of March.
 func tenYears(tb testing.TB, app *webuitest.App) {
