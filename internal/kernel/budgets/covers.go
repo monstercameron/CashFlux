@@ -7,12 +7,11 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/coverformula"
-	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -152,41 +151,26 @@ func coverProblem(err error, name string) error {
 	return problems.Err()
 }
 
-// formulas gives cover formulas the household's figures for the month of the day.
-func (c calendar) formulas(r kernel.Reader) (coverformula.Context, error) {
+// formulas gives the formulas of a cover the figures of the month of the day, by the names and with the values
+// that Studio and automations have.
+func (c calendar) formulas(r kernel.Reader, cover domain.RecurringCover) (coverformula.Context, error) {
 	figures, err := c.figures(r)
 	if err != nil {
 		return coverformula.Context{}, err
 	}
-	data := engineenv.Data{
-		Ledger: *figures.Ledger, Transactions: figures.Transactions, Recurring: figures.Recurring, Categories: figures.Categories,
-		Rates: c.rates, Now: c.now, WeekStart: c.weekStart, PayCycleAnchor: c.payday, PoolRollover: c.pooled, HouseholdMethod: c.method,
+	out := coverformula.Context{
+		Txns: *figures.Ledger, Accounts: figures.Accounts, Rates: c.rates, Now: c.now, WeekStart: c.weekStart, PayCycleAnchor: c.payday,
+		Categories: figures.Categories, Recurring: figures.Recurring, PoolRollover: c.pooled, HouseholdMethod: c.method,
 	}
-	data.PeriodStart, data.PeriodEnd = dateutil.MonthRange(c.day)
-	for _, load := range []func() error{
-		func() (err error) { data.Accounts, err = kernel.List(r, kernel.Accounts); return },
-		func() (err error) { data.Members, err = kernel.List(r, kernel.Members); return },
-		func() (err error) { data.Budgets, err = kernel.List(r, kernel.Budgets); return },
-		func() (err error) { data.Goals, err = kernel.List(r, kernel.Goals); return },
-		func() (err error) { data.Earmarks, err = kernel.List(r, kernel.Earmarks); return },
-		func() (err error) { data.Tasks, err = kernel.List(r, kernel.Tasks); return },
-		func() (err error) { data.CustomDefs, err = kernel.List(r, kernel.CustomFields); return },
-		func() (err error) { data.Molecules, err = kernel.List(r, kernel.Molecules); return },
-		func() error {
-			payable, err := kernelread.Payable(r, c.now)
-			data.Settled, data.Rest, data.Behind = payable.Settled, payable.Rest, payable.Behind
-			data.Dealt, data.Refunds = payable.Dealt, payable.Refunds
-			return err
-		},
-		func() (err error) { data.Keep, err = kernelread.AmountToKeep(r, c.rates); return },
-	} {
-		if err := load(); err != nil {
-			return coverformula.Context{}, err
-		}
+	written := strings.TrimSpace(cover.AmountFormula) != "" ||
+		slices.ContainsFunc(cover.Sources, func(s domain.CoverShare) bool { return strings.TrimSpace(s.WeightFormula) != "" })
+	if !written {
+		return out, nil
 	}
-	context := coverformula.Context{
-		Base: engineenv.Vars(data), Txns: *figures.Ledger, Accounts: data.Accounts, Rates: c.rates, Now: c.now, WeekStart: c.weekStart,
-		PayCycleAnchor: c.payday, Defs: data.CustomDefs, Categories: data.Categories, Recurring: data.Recurring, PoolRollover: c.pooled, HouseholdMethod: c.method,
+	if out.Defs, err = kernel.List(r, kernel.CustomFields); err != nil {
+		return coverformula.Context{}, err
 	}
-	return context.WithBudgets(data.Budgets), nil
+	names, err := kernelread.Conditions(r, c.now)
+	out.Base = names.Vars
+	return out, err
 }

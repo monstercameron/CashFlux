@@ -241,32 +241,42 @@ func timesTold(t *testing.T, k *kernel.Kernel) int {
 	return len(slices.DeleteFunc(runs, func(run workflow.Run) bool { return run.WorkflowID != toldOver }))
 }
 
-// inCoverFormulas holds what a repeating cover takes for each budget against what it is over by. A cover
-// settles the month that has ended, so it is read a month later and taken back.
+// inCoverFormulas holds what a repeating cover takes for each budget against what it is over by, and other
+// names against Studio. A cover settles the month that has ended, so it is read a month later and taken back.
 func inCoverFormulas(t *testing.T, f *kerneltest.Fixture, code string, want map[string]money.Money) {
 	t.Helper()
 	now := f.Kernel.Now()
-	f.Clock.Set(now.AddDate(0, 1, 0))
 	defer f.Clock.Set(now)
-	april := func(id string) domain.Budget {
+	big := func(id string) domain.Budget {
 		return domain.Budget{ID: id, Name: id, CategoryID: id, OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Period: domain.PeriodMonthly, Limit: money.New(5_000_000, code)}
 	}
-	for _, name := range []string{"car", "food", "boat"} {
-		takes := "taker for " + name // a cover that somebody took back is not done again in its period
+	for i, formula := range []string{"budget_car_over", "budget_food_over", "budget_boat_over", "remaining_discretionary - budget_giver_limit - budget_taker_limit", "daily_allowance - budget_giver_limit - budget_taker_limit"} {
+		f.Clock.Set(time.Date(2026, time.March, 31, 23, 59, 59, 0, time.UTC))
+		takes := fmt.Sprint("taker", i) // a cover that somebody took back is not done again in its period
 		setUp := edited(t, f.Kernel, func(tx *kernel.Tx) error {
 			for _, id := range []string{"giver", takes} {
 				if err := kernel.Put(tx, kernel.Categories, domain.Category{ID: id, Name: id, Kind: domain.KindExpense}); err != nil {
 					return err
 				}
 			}
-			taker := april(takes)
-			taker.RecurringCover = &domain.RecurringCover{AmountFormula: "budget_" + name + "_over", Sources: []domain.CoverShare{{BudgetID: "giver", Weight: 1}}}
-			return errors.Join(kernel.Put(tx, kernel.Budgets, april("giver")), kernel.Put(tx, kernel.Budgets, taker))
+			taker := big(takes)
+			taker.Name = "taker"
+			taker.RecurringCover = &domain.RecurringCover{AmountFormula: formula, Sources: []domain.CoverShare{{BudgetID: "giver", Weight: 1}}}
+			return errors.Join(kernel.Put(tx, kernel.Budgets, big("giver")), kernel.Put(tx, kernel.Budgets, taker))
 		})
+		checked := answered(studio.New(f.Kernel, studio.Deeds{}).Check(t.Context(), formula))(t)
+		if checked.Problem != nil || checked.Value == nil {
+			t.Fatalf("Studio does not know %s: %+v", formula, checked)
+		}
+		f.Clock.Set(time.Date(2026, time.April, 2, 12, 0, 0, 0, time.UTC))
 		covered := answered(budgets.New(f.Kernel).ApplyStandingCovers(t.Context()))(t)
 		taker := answered(kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (domain.Budget, error) { return kernel.Require(r, kernel.Budgets, takes) }))(t)
-		if got := taker.PeriodBoosts["2026-03-01"]; got != want[name].Amount || len(covered.Notices) != 0 {
-			t.Errorf("a cover formula says that %s is over by %d, want %v (%+v)", name, got, want[name], covered.Notices)
+		got := taker.PeriodBoosts["2026-03-01"]
+		if got != max(checked.Value.Money.Amount, 0) || len(covered.Notices) != 0 {
+			t.Errorf("%s is %d in a cover formula and %v in Studio (%+v)", formula, got, checked.Value.Money, covered.Notices)
+		}
+		if name, over := strings.CutSuffix(strings.TrimPrefix(formula, "budget_"), "_over"); over && got != want[name].Amount {
+			t.Errorf("a cover formula says that %s is over by %d, want %v", name, got, want[name])
 		}
 		answered(f.Undo(t.Context(), covered))(t)
 		answered(f.Undo(t.Context(), setUp))(t)

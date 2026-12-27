@@ -72,7 +72,7 @@ func (s service) standingCover(tx *kernel.Tx, id string, history func() ([]audit
 	if today.coverTakenBack(entries, b) {
 		return nil
 	}
-	formulas, err := in.formulas(tx)
+	formulas, err := in.formulas(tx, *b.RecurringCover)
 	if err != nil {
 		return err
 	}
