@@ -12,7 +12,7 @@ import (
 
 const (
 	defaultStageEnabled = true
-	defaultStageDelay   = 16 * time.Millisecond
+	defaultStageDelay   = time.Millisecond
 )
 
 func hasURLHash() bool { return stopgap.HasURLHash() }

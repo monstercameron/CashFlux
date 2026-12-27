@@ -1,3 +1,7 @@
+## 2026-12-27 — Lists waited for nothing
+
+With all lanes in, no page pauses for longer than half a second on a slow phone, but Transactions, To-do and Bills & recurring still took over a second until they stood still. A list added one row after another and waited 16 ms before each. That wait was there to let the browser draw. Since `pacer` gives the browser a real turn, it was only time lost. Rows come three at a time now, and the parts of a page that come later no longer wait either.
+
 ## 2026-12-27 — Health, Debt payoff and Allocate: work it out once
 
 - Health sorts the payments by budget once and reads twelve months from that, instead of going through all payments for every budget and month. A budget that carries over reads from its first period on, by the same rule as `budgeting.EvaluateRolloverView`.
