@@ -21,6 +21,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/documents"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
@@ -521,6 +523,140 @@ func TestM2HistoryHousekeepingAndOldHistoryCombineRules(t *testing.T) {
 					t.Fatalf("A's TrimHistory housekeeping leaked to B on entry %s", e.ID)
 				}
 			}
+		})
+	})
+}
+
+func importReviewCSV(t *testing.T, ctx context.Context, d *reviewDevice, docID, file string, rows int) kernel.Receipt {
+	t.Helper()
+	var b strings.Builder
+	b.WriteString("Date,Description,Amount\n")
+	for k := range rows {
+		fmt.Fprintf(&b, "%s,SHOP %s %d,-%d.13\n", reviewDay(k/3+1).Format("01/02/2006"), file, k, 11+k)
+	}
+	if _, err := d.host.Documents.Read(ctx, docID, documents.File{Name: file + ".csv", AccountID: "chk", Data: []byte(b.String())}); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = d.host.Documents.FileRest(ctx, docID, "c1")
+	rv, err := d.host.Documents.Review(ctx, docID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, err := d.host.Documents.Add(ctx, docID, rv.Stamp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rec
+}
+
+// M3: A remote snapshot that drops many records triggers a normal conflict (with question, diff
+// list, and safety copies) instead of leaving the receiving device stuck in SyncFailed forever.
+func TestM3DestructiveGuardEntersConflictAndRecovers(t *testing.T) {
+	t.Run("choice-dropping-large-import-gives-normal-conflict-not-stuck-error", func(t *testing.T) {
+		r2WithTimeout(t, 120*time.Second, func(ctx context.Context) {
+			devs := reviewCluster(t, ctx, "m3-drop", seedReviewHouseholdWithSpare(t), "c")
+			a, b, c := devs[0], devs[1], devs[2]
+
+			b.editNote(ctx, "x00001", "b")
+			a.editNote(ctx, "x00001", "a")
+			importReviewCSV(t, ctx, a, "bank", "bank", 200)
+			a.sync(ctx)
+			c.sync(ctx) // C now holds the 200 imported payments.
+
+			if st := b.sync(ctx); st != settings.SyncConflict {
+				t.Fatalf("expected conflict on B, got %s", st)
+			}
+			bConf, err := b.syncer.Conflict(ctx)
+			b.must("conflict B", err)
+			if err := b.syncer.Resolve(ctx, bConf.ID, settings.ResolveHere); err != nil {
+				t.Fatalf("resolve B here: %v", err)
+			}
+
+			// C receives B's snapshot dropping 200 payments: must enter SyncConflict, not SyncFailed.
+			if st := c.sync(ctx); st != settings.SyncConflict {
+				t.Fatalf("expected SyncConflict on C for destructive snapshot, got %s", st)
+			}
+			cConf, err := c.syncer.Conflict(ctx)
+			c.must("conflict C", err)
+			if cConf.ID == "" || len(cConf.Differences) == 0 {
+				t.Fatalf("expected conflict ID and differences on C, got %+v", cConf)
+			}
+			if err := c.syncer.Resolve(ctx, cConf.ID, settings.ResolveServer); err != nil {
+				t.Fatalf("resolve C server: %v", err)
+			}
+			// Safety copies of both sides must have been saved on C.
+			safety, err := c.dev.Safety(ctx)
+			c.must("safety C", err)
+			if len(safety.Copies) == 0 {
+				t.Fatalf("expected safety copies saved on C before resolving destructive conflict")
+			}
+			// A also settles cleanly (entering conflict or applying) and all 3 devices converge.
+			for range 3 {
+				for _, d := range []*reviewDevice{a, b, c} {
+					if d.sync(ctx) == settings.SyncConflict {
+						conf, err := d.syncer.Conflict(ctx)
+						d.must("conflict", err)
+						if err := d.syncer.Resolve(ctx, conf.ID, settings.ResolveServer); err != nil {
+							t.Fatalf("resolve %s: %v", d.devID, err)
+						}
+					}
+				}
+			}
+			assertReviewSame(t, a, b, c)
+		})
+	})
+
+	t.Run("undo-of-large-import-applies-cleanly-without-conflict", func(t *testing.T) {
+		r2WithTimeout(t, 90*time.Second, func(ctx context.Context) {
+			devs := reviewCluster(t, ctx, "m3-undo", seedReviewHouseholdWithSpare(t), "c")
+			a, b, c := devs[0], devs[1], devs[2]
+
+			rec := importReviewCSV(t, ctx, a, "bank", "bank", 200)
+			reviewSettleAll(ctx, a, b, c)
+			if _, err := a.host.Kernel.Undo(ctx, rec); err != nil {
+				t.Fatalf("undo import: %v", err)
+			}
+			reviewSettleAll(ctx, a, b, c)
+			assertReviewSame(t, a, b, c)
+		})
+	})
+
+	t.Run("device-edits-after-destructive-conflict-and-combines-cleanly", func(t *testing.T) {
+		r2WithTimeout(t, 120*time.Second, func(ctx context.Context) {
+			devs := reviewCluster(t, ctx, "m3-comb", seedReviewHouseholdWithSpare(t), "c")
+			a, b, c := devs[0], devs[1], devs[2]
+
+			b.editNote(ctx, "x00001", "b")
+			a.editNote(ctx, "x00001", "a")
+			importReviewCSV(t, ctx, a, "bank", "bank", 200)
+			a.sync(ctx)
+			c.sync(ctx)
+
+			if st := b.sync(ctx); st != settings.SyncConflict {
+				t.Fatalf("expected conflict on B, got %s", st)
+			}
+			bConf, err := b.syncer.Conflict(ctx)
+			b.must("conflict B", err)
+			if err := b.syncer.Resolve(ctx, bConf.ID, settings.ResolveHere); err != nil {
+				t.Fatalf("resolve B here: %v", err)
+			}
+			if st := c.sync(ctx); st != settings.SyncConflict {
+				t.Fatalf("expected SyncConflict on C, got %s", st)
+			}
+			c.editNote(ctx, "x00004", "c-goes-on")
+			if err := c.combine(ctx); err != nil {
+				t.Fatalf("combine C: %v", err)
+			}
+			for range 3 {
+				for _, d := range []*reviewDevice{a, b, c} {
+					if d.sync(ctx) == settings.SyncConflict {
+						if err := d.combine(ctx); err != nil {
+							t.Fatalf("combine %s: %v", d.devID, err)
+						}
+					}
+				}
+			}
+			assertReviewSame(t, a, b, c)
 		})
 	})
 }

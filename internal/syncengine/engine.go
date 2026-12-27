@@ -1269,7 +1269,10 @@ func (e *Engine) applyRemoteSnapshotLocked(cursor *WorkspaceCursor, serverJSON [
 	}
 	if cursor.AppliedSeq > 0 {
 		if err := CheckDestructiveGuard(prevJSON, serverJSON, false); err != nil {
-			return fmt.Errorf("destructive remote snapshot blocked: %w", err)
+			// Turn a large remote drop into a normal conflict with copies and the usual question
+			// instead of failing forever in PhaseError. Any device previously stuck on this error
+			// also enters conflict cleanly on its next sync.
+			return e.enterConflictLocked(*cursor, serverJSON, head, headHash, nil, nil)
 		}
 	}
 	if err := e.local.ApplyRemoteSnapshot(serverJSON); err != nil {
@@ -1551,6 +1554,9 @@ func (e *Engine) enterConflictWithReviewLocked(cursor WorkspaceCursor, serverJSO
 	if err := e.state.SaveConflict(stored); err != nil {
 		return fmt.Errorf("save conflict checkpoint: %w", err)
 	}
+	e.runMu.Lock()
+	e.consecutiveFailures = 0
+	e.runMu.Unlock()
 	pending := e.pendingCountLogged()
 	e.setStatus(StatusSnapshot{
 		Phase:      syncstate.PhaseConflict,
