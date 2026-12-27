@@ -132,6 +132,41 @@ func TestTaxRefusals(t *testing.T) {
 	}
 }
 
+func TestTaxRefusesAmountsAboveMaxMinor(t *testing.T) {
+	_, api := household(t)
+	stamp := tax(t, api, 0).Stamp
+	over := usd(money.MaxMinor + 1)
+	_, err := api.EditTax(t.Context(), reports.TaxEdit{Stamp: stamp, TaxDraft: reports.TaxDraft{
+		Year:       2026,
+		LastTax:    some(over),
+		LastIncome: some(over),
+		Sent:       [4]*money.Money{some(over), nil, nil, nil},
+	}})
+	var invalid *kernel.InvalidError
+	if !errors.As(err, &invalid) {
+		t.Fatalf("EditTax with >MaxMinor = %v, want InvalidError", err)
+	}
+	var problems []string
+	for _, p := range invalid.Problems {
+		problems = append(problems, p.Field+" "+p.Code)
+	}
+	want := []string{
+		"lastTax " + reports.ProblemTooLarge,
+		"lastIncome " + reports.ProblemTooLarge,
+		"sent.0 " + reports.ProblemTooLarge,
+	}
+	if !slices.Equal(problems, want) {
+		t.Errorf("problems = %q, want %q", problems, want)
+	}
+	// Boundary: MaxMinor itself is accepted.
+	atMax := usd(money.MaxMinor)
+	if _, err := api.EditTax(t.Context(), reports.TaxEdit{Stamp: stamp, TaxDraft: reports.TaxDraft{
+		Year: 2026, LastTax: some(atMax),
+	}}); err != nil {
+		t.Errorf("EditTax at MaxMinor: %v", err)
+	}
+}
+
 func TestEarlierTaxPlan(t *testing.T) {
 	f, api := household(t)
 	value(t, f, kernel.SettingValues, "cashflux:tax-plan", `{"effectiveRatePct":22.5,"priorYearTaxMinor":800,"priorYearIncomeMinor":0,"paidToDateMinor":50}`)

@@ -164,8 +164,14 @@ func (f *facts) checkDraft(d TaxDraft) error {
 		problems.Add("rate", ProblemRate)
 	}
 	check := func(field string, amount *money.Money) {
-		if amount != nil && (amount.IsNegative() || amount.Currency != f.rates.Base) {
+		if amount == nil {
+			return
+		}
+		switch {
+		case amount.IsNegative() || amount.Currency != f.rates.Base:
 			problems.Add(field, ProblemAmount)
+		case amount.ExceedsMax():
+			problems.Add(field, ProblemTooLarge)
 		}
 	}
 	check("lastTax", d.LastTax)

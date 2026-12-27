@@ -67,7 +67,7 @@ type API interface {
 	// (the year before until its last payment day has passed). Always for the whole household.
 	Tax(ctx context.Context, year int) (Tax, error)
 	// EditTax replaces what the household entered for a year. It needs the right to edit records and
-	// is refused with ProblemRate, ProblemAmount or ProblemCategory.
+	// is refused with ProblemRate, ProblemAmount, ProblemTooLarge or ProblemCategory.
 	EditTax(ctx context.Context, edit TaxEdit) (kernel.Receipt, error)
 
 	// Copies returns the snapshots that earlier versions of the app kept, newest first. No new ones
@@ -84,6 +84,8 @@ const (
 	ProblemRate = "reports.problem.rate"
 	// ProblemAmount is an amount below zero.
 	ProblemAmount = "reports.problem.amount"
+	// ProblemTooLarge is an amount above money.MaxMinor.
+	ProblemTooLarge = "reports.problem.tooLarge"
 	// ProblemCategory is a category that is gone or is not for income.
 	ProblemCategory = "reports.problem.category"
 )

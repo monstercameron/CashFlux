@@ -477,6 +477,7 @@
 		"reports.problem.category": "Elige categorías de ingresos de la lista.",
 		"reports.problem.name": "Escribe un nombre para el informe.",
 		"reports.problem.rate": "Escribe un tipo mayor que 0 % y menor que 100 %.",
+		"reports.problem.tooLarge": "Ese importe es demasiado grande. Escribe un importe más pequeño.",
 		"routines.bill": "No se pudo anotar un pago",
 		"routines.bill.text": "«%s», que vence %s, no se pudo anotar solo. Revisa su cuenta y su importe en Facturas y pagos fijos.",
 		"routines.cover": "No se hizo una cobertura periódica",

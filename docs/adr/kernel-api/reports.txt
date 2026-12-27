@@ -61,6 +61,7 @@ const ProblemAmount
 const ProblemCategory
 const ProblemName
 const ProblemRate
+const ProblemTooLarge
 const SalesFile
 const Same
 const SectionChart
@@ -116,7 +117,7 @@ ForgetView(ctx context.Context, viewID string) (kernel.Receipt, error)
 // (the year before until its last payment day has passed). Always for the whole household.
 Tax(ctx context.Context, year int) (Tax, error)
 // EditTax replaces what the household entered for a year. It needs the right to edit records and
-// is refused with ProblemRate, ProblemAmount or ProblemCategory.
+// is refused with ProblemRate, ProblemAmount, ProblemTooLarge or ProblemCategory.
 EditTax(ctx context.Context, edit TaxEdit) (kernel.Receipt, error)
 
 // Copies returns the snapshots that earlier versions of the app kept, newest first. No new ones
