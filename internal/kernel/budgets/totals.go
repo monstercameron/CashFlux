@@ -227,7 +227,7 @@ func (p picture) savings(r kernel.Reader, page *Page) error {
 		return err
 	}
 	var saved, carried []money.Money
-	var savedMissing []string
+	var savedMissing, carriedMissing []string
 	for _, a := range budgetview.SavingsAccounts(accounts, allGoals, p.member, p.day, p.base, p.rates) {
 		row := SavingsAccount{
 			ID: a.AccountID, Name: a.Name, Type: a.Type, Monthly: money.New(a.Monthly, a.Currency),
@@ -242,6 +242,9 @@ func (p picture) savings(r kernel.Reader, page *Page) error {
 	}
 	for _, v := range p.views {
 		carried = append(carried, money.New(v.PooledRollover, p.base))
+		if hasPooledRolloverRateIssue(v.Issues) {
+			carriedMissing = append(carriedMissing, p.unratedIn(v)...)
+		}
 		if !v.Budget.IsSaving() {
 			continue
 		}
@@ -249,7 +252,7 @@ func (p picture) savings(r kernel.Reader, page *Page) error {
 			savedMissing = append(savedMissing, p.unratedIn(v)...)
 			continue
 		}
-		if v.Status.Base.Currency != "" {
+		if !v.Budget.TrackingOnly && v.Status.Base.Currency != "" {
 			monthly, err := budgeting.PeriodEquivalent(v.Status.Base, v.Budget.Period, domain.PeriodMonthly)
 			if err != nil {
 				return err
@@ -272,11 +275,21 @@ func (p picture) savings(r kernel.Reader, page *Page) error {
 	if page.CarriedIn, err = p.sum(r, carried); err != nil {
 		return err
 	}
+	page.CarriedIn.Missing = p.missing(append(page.CarriedIn.Missing, carriedMissing...))
 	if page.Saved.Amount, err = p.scaled(page.Saved.Amount); err != nil {
 		return err
 	}
 	page.Funds.Amount, err = p.scaled(page.Funds.Amount)
 	return err
+}
+
+func hasPooledRolloverRateIssue(issues []budgeting.ViewIssue) bool {
+	for _, issue := range issues {
+		if (issue.Operation == "evaluate pooled rollover" || issue.Operation == "convert pooled rollover") && isRateErr(issue.Err) {
+			return true
+		}
+	}
+	return false
 }
 
 func (p picture) sinkingFundNeeds(allGoals []domain.Goal) (funds []money.Money, missing []string, err error) {
