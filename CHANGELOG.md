@@ -7,6 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- Proofs for investments, net worth, accounts and Home: money you pay in never shows as growth, what you own less what you owe is your net worth, and every currency without an exchange rate is named.
 - Proofs for splits, shared costs, settling up, receipts, report lists and the estimated tax: parts always add up to the whole, everybody is even after settling up, and a report never leaves out an amount without naming its currency.
 - Proofs for loan schedules, payment days, booked interest, the credit page and matching with a statement.
 - Proofs for how money is shared between goals and in Allocate, and for the retirement estimate: nobody's share is more than its limit, nothing is lost or invented, and money is only left over when every place is full.
@@ -208,6 +209,7 @@ and every commit updates this file under `Unreleased`.
 - Guarded `cmd/cashflux-web/updates.go` `ask()` against missing host-page JS globals (`hasStarted`/`canAsk`) so `fw dev` no longer crashes the WASM runtime on startup (`cmd/cashflux-web/updates.go`).
 
 ### Removed
+- The proof of a figure about how old your money is, which the new app does not show.
 - Proofs of report, round-up and tax calculations that the new app does not use.
 - The proof of an old way to share out debt payments that the new app does not use.
 - The proof of a payday calculation that the new app does not use.

@@ -4,6 +4,12 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: proofs for investments, net worth and Home
+
+`InvestmentPages.lean` covers the two returns of an investment account, how far a mix is from its targets, the next round amount of net worth and when it comes, the shares of the accounts, and net worth over several currencies. No fault was found.
+
+The return by amount and time is the one place that is not proved to the last digit. The app searches it with floating point numbers. Lean proves that there is exactly one answer when all that happened was paying in and taking out, that it is 0%, and narrow limits for the other cases, and the tests hold the app to them. It is a percentage for reading and never becomes an amount of money.
+
 ## 2026-12-27: proofs for shared costs, reports and tax
 
 `SharedCosts.lean` covers how a transaction is split, how a shared cost and what the household owns are divided between people, how they settle up, how a receipt becomes a split, how report lists add up and the estimated tax. Nothing was wrong here. Every statement held, also at the odd places: a receipt with discounts, somebody who is owed by everybody, and an income just above the limit from which last year's tax counts for 110%.
