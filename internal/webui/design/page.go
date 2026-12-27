@@ -88,8 +88,9 @@ var (
 	headStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(
 			css.Decls("display: flex; flex-wrap: wrap; align-items: center; gap: var(--fw-space-sm) var(--fw-space-md); box-sizing: content-box; min-block-size: var(--fw-control-icon); padding-block-end: var(--fw-space-sm); border-block-end: "+titleLine),
+			css.Media(ds.Coarse, css.Decls("min-block-size: max(var(--fw-control-icon), var(--fw-touch-target))")),
 			css.Media(ds.BelowMD, css.Decls("column-gap: var(--fw-space-sm)")),
-			css.AttrSel(`[data-opening-head="true"]`, css.Decls("box-sizing: border-box; max-inline-size: 100%; min-inline-size: 0; column-gap: var(--fw-space-lg)")),
+			css.AttrSel(`[data-opening-head="true"]`, css.Decls("box-sizing: border-box; align-items: start; max-inline-size: 100%; min-inline-size: 0; column-gap: var(--fw-space-lg)")),
 		)
 	}}
 	// headLeadStyle gives the opening answer enough width beside the actions before wrapping them below.
@@ -109,7 +110,10 @@ var (
 		return css.Style(css.Decls("flex: 0 1 auto; display: flex; flex-wrap: wrap; align-items: center; gap: var(--fw-space-xs) var(--fw-space-sm); min-width: 0"))
 	}}
 	actionsStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("flex: none; max-width: 100%; display: flex; align-items: center; gap: var(--fw-space-xs); margin-inline-start: auto"))
+		return css.Style(
+			css.Decls("flex: none; max-width: 100%; display: flex; align-items: center; gap: var(--fw-space-xs); margin-inline-start: auto"),
+			css.AttrSel(`[data-unified="true"]`, css.Decls("margin-block-start: "+leadControlOffset)),
+		)
 	}}
 	// A title asks for as much room as two lines of it take. On a phone the buttons go below it when they
 	// would leave it less. A line of its own is as high as one with buttons, so that every title is in the
@@ -311,7 +315,7 @@ func unifiedHeadParts(ctx context.Context, o PageOpts) h.Node {
 	now := func(t *rx.Track) Opening { return newest(o.Opening(t)) }
 	items := []h.Item{openingHeadLead(ctx, now, headLeadStyle.Sheet())}
 	if actions := pageActions(ctx, o); len(actions) > 0 {
-		items = append(items, h.Div(append(actions, actionsStyle.Sheet(), h.Data("actions", ""))...))
+		items = append(items, h.Div(append(actions, actionsStyle.Sheet(), h.Data("actions", ""), h.Data("unified", "true"))...))
 	}
 	if o.Scope != nil {
 		items = append(items, h.Div(headSubRowStyle.Sheet(), h.Data("subrow", ""),

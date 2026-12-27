@@ -518,3 +518,34 @@ func TestTabsWhenSwitchesBetweenTabsAndBody(t *testing.T) {
 		t.Fatalf("expected fallback body without tabs, got tabs=%d text=%q", len(s.QueryAll(`[role="tablist"]`)), s.Text())
 	}
 }
+
+// TestPageHeaderKeepsTouchHeightAndAlignedActions verifies F-8: coarse-pointer page headers
+// reserve the 44 px touch target height so mounting/unmounting a header button never shifts tabs
+// by 5 px, and desktop unified headers top-align actions with leadControlOffset so actions never
+// jump +4 px when the opening answer arrives.
+func TestPageHeaderKeepsTouchHeightAndAlignedActions(t *testing.T) {
+	window := observers.NewMocks()
+	window.SetMediaQuery("(min-width: "+ds.Value("--fw-bp-split")+")", true)
+	rules := rulesOf(t, func(ctx context.Context) h.Node {
+		ctx = design.Provide(ctx, &design.Runtime{Commits: design.NewCommits().Version()})
+		return design.Page(observers.WithMocks(ctx, window), design.PageOpts{
+			Title:   kit.Msg("t.title"),
+			Main:    &widgets.Action{ID: "add", Label: kit.Lit("Add"), Href: "?open=new"},
+			Opening: rx.Const(&design.Opening{Answer: []design.Sentence{overspent("Food")}}),
+		})
+	})
+	if got := rules(`<header[^>]*>`, "@media (pointer: coarse)"); !strings.Contains(got, "min-block-size:max(var(--fw-control-icon),var(--fw-touch-target))") {
+		t.Fatalf("touch header missing min-block-size touch target rule: %q", got)
+	}
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Page(observers.WithMocks(ctx, window), design.PageOpts{
+			Title:   kit.Msg("t.title"),
+			Main:    &widgets.Action{ID: "add", Label: kit.Lit("Add"), Href: "?open=new"},
+			Opening: rx.Const(&design.Opening{Answer: []design.Sentence{overspent("Food")}}),
+		})
+	})
+	actions := s.QueryAll(`header [data-actions][data-unified="true"]`)
+	if len(actions) != 1 {
+		t.Fatalf("expected data-unified=true on desktop unified actions container, got %d", len(actions))
+	}
+}
