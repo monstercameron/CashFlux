@@ -107,7 +107,11 @@ func (b *books) month() (Month, error) {
 	}
 	out.Spent = spent
 	before, n, err := b.spentOn("", earlier)
-	if err != nil || n == 0 || !before.Complete() || !spent.Complete() {
+	if err != nil {
+		return out, err
+	}
+	out.BeforeMissing = before.Missing
+	if n == 0 || !before.Complete() || !spent.Complete() {
 		return out, err
 	}
 	if out.Compared, out.Difference, err = compare(before.Amount, spent.Amount); err != nil {

@@ -101,9 +101,19 @@ func monthAnswer(ctx context.Context, now assistant.Insights) []design.Sentence 
 		assistant.More: "web.assistant.month.more", assistant.Less: "web.assistant.month.less", assistant.Same: "web.assistant.month.same",
 		assistant.NotCompared: "web.assistant.month.first",
 	}[m.Compared]
+	var beforeMissing string
+	if m.Compared == assistant.NotCompared {
+		switch {
+		case len(m.Spent.Missing) > 0:
+			key = "web.assistant.month.uncompared"
+		case len(m.BeforeMissing) > 0:
+			key = "web.assistant.month.uncompared.before"
+			beforeMissing = strings.Join(m.BeforeMissing, i18n.T(ctx, "web.assistant.sep"))
+		}
+	}
 	out := []design.Sentence{design.Say(key,
 		design.Figure("amount", design.AmountText(m.Spent.Amount), design.Plain), design.Figure("change", design.AmountText(m.Difference), design.Plain),
-		design.Word("before", design.Day(ctx, m.Before, now.Today)))}
+		design.Word("before", design.Day(ctx, m.Before, now.Today)), design.Word("currencies", beforeMissing))}
 	if mover := map[assistant.Comparison]string{assistant.More: "web.assistant.month.rose", assistant.Less: "web.assistant.month.fell"}[m.MoverCompared]; mover != "" {
 		out = append(out, design.Say(mover, design.Word("category", m.Mover)))
 	}

@@ -1276,6 +1276,8 @@
 		"web.assistant.month.none": "Este mes todavía no se ha gastado nada.",
 		"web.assistant.month.rose": "{category} es lo que más subió.",
 		"web.assistant.month.same": "Has gastado {amount} este mes, lo mismo que hasta {before}.",
+		"web.assistant.month.uncompared": "Has gastado {amount} este mes. No se pueden comparar meses hasta que haya un tipo de cambio.",
+		"web.assistant.month.uncompared.before": "Has gastado {amount} este mes. No se pueden comparar meses hasta que haya un tipo de cambio para {currencies}.",
 		"web.assistant.name": "Nombre",
 		"web.assistant.needs": "Para decir más tendría que ver pagos concretos.",
 		"web.assistant.needs.decide": "Decidir",

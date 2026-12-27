@@ -459,7 +459,8 @@ func TestMonthSentences(t *testing.T) {
 	for want, change := range map[string]func(*assistant.Month){
 		"$140.12 less than by Nov 22.":                      func(m *assistant.Month) { m.Compared = assistant.Less },
 		"the same as by Nov 22.":                            func(m *assistant.Month) { m.Compared = assistant.Same },
-		"There is no earlier month to compare it with yet.": func(m *assistant.Month) { m.Compared = assistant.NotCompared },
+		"There is no earlier month to compare it with yet.":           func(m *assistant.Month) { m.Compared = assistant.NotCompared; m.Spent.Missing = nil },
+		"Months cannot be compared until an exchange rate is set.":    func(m *assistant.Month) { m.Compared = assistant.NotCompared },
 		"Nothing is spent yet this month.":                  func(m *assistant.Month) { *m = assistant.Month{Spent: kernel.Total{Amount: money.Zero("USD")}} },
 	} {
 		s := open(t, &watched{API: page.Example(), month: func(v *assistant.Insights) { change(&v.Month) }}, "/assistant?view=insights")
