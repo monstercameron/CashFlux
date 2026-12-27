@@ -11,6 +11,7 @@ type fakeScrollEnv struct {
 	now          time.Time
 	key          string
 	maxY         float64
+	filling      bool
 	reads        int
 	frames       int
 	cancels      int
@@ -28,6 +29,7 @@ func newFakeScrollEnv() *fakeScrollEnv {
 			e.reads++
 			return e.maxY, true
 		},
+		isFilling:   func() bool { return e.filling },
 		applyScroll: func(x, y float64) { e.applied = append(e.applied, [2]float64{x, y}) },
 		scheduleFrame: func(fn func()) {
 			e.frames++
@@ -109,22 +111,101 @@ func TestScrollRestoreStopsAfterShortTime(t *testing.T) {
 	}
 }
 
-func TestScrollRestoreStopsAtMaxLooksOnHighRefresh(t *testing.T) {
+// TestScrollRestoreWorksSameOn120HzScreen pins R7-13-3: high-refresh displays must wait for the
+// same wall-clock duration as 60 Hz instead of giving up early after 60 frames.
+func TestScrollRestoreWorksSameOn120HzScreen(t *testing.T) {
 	e := newFakeScrollEnv()
 	e.maxY = 100
 	e.r.onScrollTo(0, 500)
+	// 80 frames at 120 Hz (~640 ms) is past the old 60-look cap, yet within 1 second.
+	for range 80 {
+		e.tick(8 * time.Millisecond)
+	}
+	if e.pendingFrame == nil {
+		t.Fatal("120 Hz screen gave up before maxRestoreDuration")
+	}
+	e.maxY = 600
+	e.tick(8 * time.Millisecond)
+	if len(e.applied) != 1 || e.applied[0] != [2]float64{0, 500} {
+		t.Fatalf("applied=%v, want [[0 500]]", e.applied)
+	}
+
+	// Still stops after maxRestoreDuration at 120 Hz when the page never grows.
+	e2 := newFakeScrollEnv()
+	e2.maxY = 100
+	e2.r.onScrollTo(0, 500)
 	for range 200 {
-		if e.pendingFrame == nil {
+		if e2.pendingFrame == nil {
 			break
 		}
-		e.tick(4 * time.Millisecond)
+		e2.tick(8 * time.Millisecond)
 	}
-	if e.pendingFrame != nil {
-		t.Fatal("expected restore loop to stop at maxRestoreLooks")
+	if e2.pendingFrame != nil {
+		t.Fatal("120 Hz screen did not stop after maxRestoreDuration")
 	}
-	// 1 initial capture read + maxRestoreLooks frame reads.
-	if e.reads != 1+maxRestoreLooks {
-		t.Fatalf("reads=%d, want %d", e.reads, 1+maxRestoreLooks)
+}
+
+// TestScrollRestoreWaitsWhilePageIsFilling pins R7-13-3: a page that is already tall enough via
+// placeholder spacers must not be scrolled until progressive mounting finishes.
+func TestScrollRestoreWaitsWhilePageIsFilling(t *testing.T) {
+	e := newFakeScrollEnv()
+	e.maxY = 3200
+	e.filling = true
+	if !e.r.onScrollTo(0, 2818) {
+		t.Fatal("expected scrollTo to be held while page is filling")
+	}
+	for range 10 {
+		e.tick(16 * time.Millisecond)
+	}
+	if len(e.applied) != 0 {
+		t.Fatalf("scrolled before filling finished: %v", e.applied)
+	}
+	e.filling = false
+	e.tick(16 * time.Millisecond)
+	if len(e.applied) != 1 || e.applied[0] != [2]float64{0, 2818} {
+		t.Fatalf("applied=%v, want [[0 2818]]", e.applied)
+	}
+}
+
+// TestScrollRestoreWaitsForSlowLoad pins R7-13-3 and R7-specialist-9-9: a page that takes over 2s
+// to load data still restores its scroll position once the data arrives.
+func TestScrollRestoreWaitsForSlowLoad(t *testing.T) {
+	e := newFakeScrollEnv()
+	e.maxY = 0
+	e.filling = true
+	e.r.onScrollTo(0, 1481)
+	// Stay loading for 2.5 seconds (156 frames at 60 Hz).
+	for range 156 {
+		e.tick(16 * time.Millisecond)
+	}
+	if e.pendingFrame == nil {
+		t.Fatal("gave up while page was still loading")
+	}
+	e.filling = false
+	e.maxY = 2400
+	e.tick(16 * time.Millisecond)
+	if len(e.applied) != 1 || e.applied[0] != [2]float64{0, 1481} {
+		t.Fatalf("applied=%v, want [[0 1481]]", e.applied)
+	}
+}
+
+// TestScrollRestoreGivesUpOnUserScrollWhileFilling pins that manual scrolling always cancels
+// immediately, even while the page is still loading.
+func TestScrollRestoreGivesUpOnUserScrollWhileFilling(t *testing.T) {
+	e := newFakeScrollEnv()
+	e.maxY = 0
+	e.filling = true
+	e.r.onScrollTo(0, 1481)
+	e.tick(16 * time.Millisecond)
+	e.r.onUserScroll()
+	if e.pendingFrame != nil || e.cancels != 1 {
+		t.Fatalf("user scroll while filling did not cancel: pending=%v cancels=%d", e.pendingFrame != nil, e.cancels)
+	}
+	e.filling = false
+	e.maxY = 2400
+	e.r.requestCheck()
+	if len(e.applied) != 0 {
+		t.Fatalf("scrolled after user cancelled: %v", e.applied)
 	}
 }
 

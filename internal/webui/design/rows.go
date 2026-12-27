@@ -174,7 +174,7 @@ func list(ctx context.Context, o RowsOpts, id string) h.Node {
 	} else {
 		entries := limit.mount.flat.Get
 		full := func(t *rx.Track) int { return len(limit.mount.rows(t)) }
-		grid = append(grid, h.Ul(rowsStyle.Sheet(), Glide(ctx, entryIDs(entries)), o.Label.Attr(ctx, "aria-label"), rowItems(ctx, o, entries, full)),
+		grid = append(grid, h.Ul(rowsStyle.Sheet(), h.Data("row-list", ""), Glide(ctx, entryIDs(entries)), o.Label.Attr(ctx, "aria-label"), rowItems(ctx, o, entries, full)),
 			limit.mount.pendingSpacer(o, limit.mount.flatPending),
 			limit.button("", limit.mount.rows))
 	}

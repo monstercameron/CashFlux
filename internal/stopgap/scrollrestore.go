@@ -8,19 +8,22 @@ import (
 )
 
 const (
-	// maxRestoreDuration bounds how long a clamped Back scroll waits for content to grow.
+	// maxRestoreDuration bounds how long a clamped Back scroll waits after the page stops filling.
 	maxRestoreDuration = time.Second
-	// maxRestoreLooks caps total layout checks even on high-refresh displays.
-	maxRestoreLooks = 60
+	// maxLoadingDuration bounds how long a clamped Back scroll waits while the page is still
+	// loading data or mounting progressive rows.
+	maxLoadingDuration = 30 * time.Second
 )
 
 // scrollRestorer coordinates clamped Back scroll replay with at most one layout check per
-// animation frame, a short timeout, immediate cancellation on user input/scroll or route change,
-// and zero work when nothing is pending.
+// animation frame, waiting while the page is still loading or mounting rows, using wall-clock
+// timeouts (so 60 Hz and 120 Hz+ screens behave identically), immediate cancellation on user
+// input/scroll or route change, and zero work when nothing is pending.
 type scrollRestorer struct {
 	now           func() time.Time
 	currentKey    func() string
 	readMaxY      func() (float64, bool)
+	isFilling     func() bool
 	applyScroll   func(x, y float64)
 	scheduleFrame func(func())
 	cancelFrame   func()
@@ -30,9 +33,13 @@ type scrollRestorer struct {
 	key            string
 	x, y           float64
 	started        time.Time
-	looks          int
+	readyAt        time.Time
 	frameScheduled bool
 	inSelfScroll   bool
+}
+
+func (r *scrollRestorer) filling() bool {
+	return r.isFilling != nil && r.isFilling()
 }
 
 func (r *scrollRestorer) onScrollTo(x, y float64) bool {
@@ -40,13 +47,18 @@ func (r *scrollRestorer) onScrollTo(x, y float64) bool {
 		r.cancel()
 		return false
 	}
+	filling := r.filling()
 	maxY, ok := r.readMaxY()
-	if !ok || maxY+4 >= y {
+	if !ok || (!filling && maxY+4 >= y) {
 		r.cancel()
 		return false
 	}
 	key := r.currentKey()
 	started := r.now()
+	var readyAt time.Time
+	if !filling {
+		readyAt = started
+	}
 
 	r.mu.Lock()
 	r.active = true
@@ -54,7 +66,7 @@ func (r *scrollRestorer) onScrollTo(x, y float64) bool {
 	r.x = x
 	r.y = y
 	r.started = started
-	r.looks = 0
+	r.readyAt = readyAt
 	needSchedule := !r.frameScheduled
 	if needSchedule {
 		r.frameScheduled = true
@@ -99,11 +111,24 @@ func (r *scrollRestorer) onFrame() {
 		return
 	}
 	key, x, y := r.key, r.x, r.y
-	started, looks := r.started, r.looks
+	started := r.started
 	r.mu.Unlock()
 
-	if r.currentKey() != key || r.now().Sub(started) >= maxRestoreDuration || looks >= maxRestoreLooks {
+	now := r.now()
+	if r.currentKey() != key || now.Sub(started) >= maxLoadingDuration {
 		r.cancel()
+		return
+	}
+
+	if r.filling() {
+		r.mu.Lock()
+		if !r.active {
+			r.mu.Unlock()
+			return
+		}
+		r.readyAt = time.Time{}
+		r.mu.Unlock()
+		r.requestCheck()
 		return
 	}
 
@@ -112,8 +137,10 @@ func (r *scrollRestorer) onFrame() {
 		r.mu.Unlock()
 		return
 	}
-	r.looks++
-	looks = r.looks
+	if r.readyAt.IsZero() {
+		r.readyAt = now
+	}
+	readyAt := r.readyAt
 	r.mu.Unlock()
 
 	maxY, ok := r.readMaxY()
@@ -129,7 +156,7 @@ func (r *scrollRestorer) onFrame() {
 		return
 	}
 
-	if looks >= maxRestoreLooks || r.now().Sub(started) >= maxRestoreDuration {
+	if now.Sub(readyAt) >= maxRestoreDuration {
 		r.cancel()
 		return
 	}

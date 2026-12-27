@@ -5,6 +5,7 @@ package design
 import (
 	"context"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
@@ -80,6 +81,8 @@ type rowMount struct {
 
 	budget *rx.Signal[int]
 	all    *rx.Signal[bool]
+	// rowPx is the average measured height in px of mounted rows; 0 uses the fallback rem estimate.
+	rowPx *rx.Signal[float64]
 
 	rowsMemo   *rx.Memo[*versioned[[]Row]]
 	groupsMemo *rx.Memo[*versioned[[]Group]]
@@ -106,7 +109,7 @@ func newRowMount(ctx context.Context, limit *rowLimit) *rowMount {
 		m.plan = rx.NewMemo(ctx, m.buildGroupPlan)
 	}
 	atOnce := m.pace.initial <= 0 || hasURLHash()
-	m.all, m.budget = rx.New(atOnce), rx.New(m.pace.initial)
+	m.all, m.budget, m.rowPx = rx.New(atOnce), rx.New(m.pace.initial), rx.New(0.0)
 	if limit.Groups == nil {
 		m.flat = memoEntries(ctx, m.flatEntries)
 	}
@@ -114,6 +117,7 @@ func newRowMount(ctx context.Context, limit *rowLimit) *rowMount {
 		return m
 	}
 	recordLastRowMount(m)
+	rx.AfterCommit(ctx, m.measure)
 	if m.pace.delay > 0 {
 		context.AfterFunc(ctx, m.stop)
 		rx.WatchSync(ctx, func(t *rx.Track) {
@@ -129,10 +133,45 @@ func newRowMount(ctx context.Context, limit *rowLimit) *rowMount {
 				rx.AfterCommit(ctx, tryRestoreScroll)
 				return
 			}
+			rx.AfterCommit(ctx, m.measure)
 			m.schedule()
 		})
 	}
 	return m
+}
+
+var measureRowHeightFn = defaultMeasureRowHeight
+
+// defaultMeasureRowHeight computes the average height of already-mounted top-level rows from their
+// parent row-list containers, costing one rect read per mounted group instead of per row.
+func defaultMeasureRowHeight(list *h.ElRef, mounted int) float64 {
+	if list == nil || mounted <= 0 || !list.IsConnected() {
+		return 0
+	}
+	var total float64
+	for _, ul := range list.FindAll("ul[data-row-list]") {
+		if height := ul.BoundingRect().Height; height > 0 {
+			total += height
+		}
+	}
+	if total <= 0 {
+		return 0
+	}
+	return total / float64(mounted)
+}
+
+func (m *rowMount) measure() {
+	if m.ctx.Err() != nil || m.all.Peek() {
+		return
+	}
+	total := m.totalShown(rx.Untracked())
+	mounted := min(max(0, m.budget.Peek()), total)
+	if mounted <= 0 {
+		return
+	}
+	if avg := measureRowHeightFn(m.limit.list, mounted); avg > 0 && math.Abs(avg-m.rowPx.Peek()) > 0.5 {
+		m.rowPx.Set(avg)
+	}
 }
 
 func (m *rowMount) buildGroupPlan(t *rx.Track) *groupPlan {
@@ -301,6 +340,7 @@ func (m *rowMount) step() {
 		return
 	}
 	m.budget.Set(next)
+	rx.AfterCommit(m.ctx, m.measure)
 }
 
 func (m *rowMount) schedule() { m.pacer.after(m.ctx, m.pace.delay, m.step) }
@@ -362,7 +402,11 @@ func (m *rowMount) pendingSpacer(o RowsOpts, pending rx.Getter[int]) h.Node {
 	return h.If(func(t *rx.Track) bool { return pending(t) > 0 }, func(context.Context) h.Node {
 		return h.Div(rowRoomStyle.Sheet(), h.Data("row-room", ""), h.Aria("hidden", "true"),
 			css.BindProp("--row-room", func(t *rx.Track) string {
-				return fmt.Sprintf("%.2frem", float64(max(0, pending(t)))*unit)
+				n := float64(max(0, pending(t)))
+				if px := m.rowPx.Get(t); px > 0 {
+					return fmt.Sprintf("%.1fpx", n*px)
+				}
+				return fmt.Sprintf("%.2frem", n*unit)
 			}))
 	})
 }

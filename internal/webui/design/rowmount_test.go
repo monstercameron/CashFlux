@@ -186,6 +186,37 @@ func TestProgressiveMountReservesPendingRowHeight(t *testing.T) {
 	}
 }
 
+// TestProgressiveMountUsesMeasuredAverageRowHeight pins R7-13-5: once mounted rows have a real
+// height (such as 81 px on a phone), pendingSpacer uses that average instead of a 4rem guess.
+func TestProgressiveMountUsesMeasuredAverageRowHeight(t *testing.T) {
+	t.Cleanup(design.SetRowMountPaceForTest(3, 2))
+	t.Cleanup(design.SetRowHeightMeasurerForTest(func(int) float64 { return 81 }))
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Rows(ctx, design.RowsOpts{Label: kit.Lit("Activity"), Groups: rx.Const([]design.Group{
+			{ID: "g1", Title: "First", Rows: testRows(4, "v1", func(string, string) {})},
+			{ID: "g2", Title: "Second", Rows: testRows(4, "v1", func(string, string) {})},
+		})})
+	})
+	s.Flush()
+	g1Room := s.QueryAll(`[data-group="g1"] [data-row-room]`)
+	g2Room := s.QueryAll(`[data-group="g2"] [data-row-room]`)
+	if len(g1Room) != 1 || len(g2Room) != 1 {
+		t.Fatalf("spacers: g1=%d g2=%d, want 1 and 1", len(g1Room), len(g2Room))
+	}
+	if h1, _ := g1Room[0].CSSVar("--row-room"); h1 != "81.0px" {
+		t.Errorf("g1 --row-room = %q, want 81.0px", h1)
+	}
+	if h2, _ := g2Room[0].CSSVar("--row-room"); h2 != "324.0px" {
+		t.Errorf("g2 --row-room = %q, want 324.0px", h2)
+	}
+	design.StepLastRowMountForTest()
+	s.Flush()
+	g2Room = s.QueryAll(`[data-group="g2"] [data-row-room]`)
+	if h2, _ := g2Room[0].CSSVar("--row-room"); h2 != "243.0px" {
+		t.Errorf("g2 --row-room after step = %q, want 243.0px", h2)
+	}
+}
+
 func TestDynamicRowAndFactSignsUpdateWhenAddedOrRemoved(t *testing.T) {
 	for _, abreast := range []bool{false, true} {
 		name := "plain"

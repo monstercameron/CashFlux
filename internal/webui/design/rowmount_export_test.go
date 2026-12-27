@@ -4,6 +4,8 @@
 
 package design
 
+import "github.com/monstercameron/GoWebFrameWerks/h"
+
 // SetRowMountPaceForTest overrides rowMountPace during a unit test and returns a restore function.
 func SetRowMountPaceForTest(initial, step int) func() {
 	prevPace := rowMountPace
@@ -20,6 +22,13 @@ func StepLastRowMountForTest() {
 	if lastRowMountForTest != nil {
 		lastRowMountForTest.step()
 	}
+}
+
+// SetRowHeightMeasurerForTest overrides how rowMount measures mounted row height during a unit test.
+func SetRowHeightMeasurerForTest(fn func(mounted int) float64) func() {
+	prev := measureRowHeightFn
+	measureRowHeightFn = func(_ *h.ElRef, mounted int) float64 { return fn(mounted) }
+	return func() { measureRowHeightFn = prev }
 }
 
 // ExpandLastRowMountForTest expands all remaining rows on the most recently created rowMount.

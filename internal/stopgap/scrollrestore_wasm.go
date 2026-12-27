@@ -48,6 +48,14 @@ func readMaxScrollY() (float64, bool) {
 	return el.Get("scrollHeight").Float() - win.Get("innerHeight").Float(), true
 }
 
+func isPageFilling() bool {
+	doc := js.Global().Get("document")
+	if doc.IsUndefined() || doc.IsNull() {
+		return false
+	}
+	return !doc.Call("querySelector", `[data-row-room], main [aria-busy="true"]`).IsNull()
+}
+
 func scheduleScrollFrame(fn func()) {
 	win := js.Global()
 	rafMu.Lock()
@@ -121,14 +129,15 @@ func initScrollRestore() {
 			now:           time.Now,
 			currentKey:    locationKey,
 			readMaxY:      readMaxScrollY,
+			isFilling:     isPageFilling,
 			applyScroll:   func(x, y float64) { origScrollTo.Invoke(x, y) },
 			scheduleFrame: scheduleScrollFrame,
 			cancelFrame:   cancelScrollFrame,
 		}
 		// Router restores its exact saved scroll position synchronously during popstate while the
-		// page is still a short skeleton or mid-stage, so Chromium clamps it to 0. Capture any
-		// scrollTo(x, y) whose target exceeds the current scrollHeight and replay it once the
-		// page finishes growing (at most one layout check per frame, bounded to 1s / 60 looks).
+		// page is still loading or mounting progressive rows, so Chromium clamps it or lands on
+		// placeholder-spaced rows. Capture any scrollTo(x, y) that is clamped or arrives while the
+		// page is still filling and replay it once loading/mounting finishes.
 		scrollToWrap = js.FuncOf(func(_ js.Value, args []js.Value) any {
 			if len(args) >= 2 && args[0].Type() == js.TypeNumber && args[1].Type() == js.TypeNumber {
 				if winRestorer.onScrollTo(args[0].Float(), args[1].Float()) {
