@@ -51,6 +51,9 @@ const (
 	leadLineHeight        = "1.25"
 	leadHeadPendingHeight = "calc(2 * " + leadLineHeight + " * " + leadFontSize + ")"
 	leadPendingHeight     = "calc(2 * " + leadLineHeight + " * " + leadFontSize + " + var(--fw-space-md) + var(--fw-space-lg))"
+	// On a phone the first sentence takes three lines and usually stands alone.
+	leadPhonePendingHeight = "calc(3 * " + leadLineHeight + " * " + leadFontSize + ")"
+	phoneLead              = "(max-width: 30rem)"
 	// leadControlOffset centres one control-high tool against the first line of the opening answer.
 	leadControlOffset = "max(0px, (" + leadLineHeight + " * " + leadFontSize + " - var(--fw-control-icon)) / 2)"
 )
@@ -58,7 +61,8 @@ const (
 var (
 	openingStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--fw-space-md)"),
-			css.AttrSel(`[data-pending="true"]`, css.Decls("min-block-size: "+leadPendingHeight+"; align-content: start")))
+			css.AttrSel(`[data-pending="true"]`, css.Decls("min-block-size: "+leadPendingHeight+"; align-content: start"),
+				css.Media(phoneLead, css.Decls("min-block-size: "+leadPhonePendingHeight))))
 	}}
 	// leadGroupStyle holds the opening answer and its quiet links as one top-left block on desktop.
 	leadGroupStyle = ds.Lazy{Build: func() css.Sheet {

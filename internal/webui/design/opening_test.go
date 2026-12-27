@@ -86,3 +86,14 @@ func TestOpeningGetterEvaluatesOncePerUpdate(t *testing.T) {
 		t.Fatalf("Opening getter ran %d times for one update, want 1", got)
 	}
 }
+
+// The first sentence takes three lines on a phone and has no text below it on most pages. More room than
+// that would pull everything below it up when the answer comes.
+func TestPendingOpeningOnAPhoneIsThreeLinesHigh(t *testing.T) {
+	rules := rulesOf(t, func(ctx context.Context) h.Node {
+		return design.OpeningPart(ctx, rx.Const(&design.Opening{Pending: true}))
+	})
+	if got := rules(`<div[^>]*data-pending="true"[^>]*>`, "@media (max-width: 30rem)"); !strings.Contains(got, "min-block-size:calc(3*1.25*") {
+		t.Errorf("no room of three lines on a phone: %q", got)
+	}
+}
