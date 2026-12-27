@@ -241,11 +241,11 @@ func (f *finder) billsDue() {
 	}
 }
 
-// budgets reports budgets the way the Budgets page shows them. Reaching a savings budget is good
-// news, so those are left out.
+// budgets reports budgets the way the Budgets page shows them: a bill of the budget that was paid by
+// transfer is spent too. Reaching a savings budget is good news, so those are left out.
 func (f *finder) budgets() {
 	for _, b := range f.Budgets {
-		status := b.Status
+		status := b.Status.WithPaid(b.Committed.PaidByTransfer)
 		over := status.State == budgeting.StateOver
 		if !b.Valid || b.Budget.IsSaving() || (!over && status.State != budgeting.StateNear) {
 			continue
