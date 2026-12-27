@@ -360,10 +360,11 @@ type Detail struct {
 	Ahead, Past []Due
 	// Movable says on which days its next payment can be put; nil when it cannot be moved.
 	Movable *Movable
-	// Price, Stopped and Charging are what the app noticed about it.
-	Price    *PriceRise
-	Stopped  *Stopped
-	Charging *StillCharging
+	// Price, Stopped, Charging and CardOffer are what the app noticed about it.
+	Price     *PriceRise
+	Stopped   *Stopped
+	Charging  *StillCharging
+	CardOffer *CardOffer
 	// Since is the day of the first payment known in the last four years, and Lowest the lowest of them.
 	Since  time.Time
 	Lowest *money.Money
@@ -423,6 +424,8 @@ type Review struct {
 	Charging []StillCharging
 	// Stopped are items without a payment for at least two periods.
 	Stopped []Stopped
+	// CardOffers are bills without an account whose payments were all made with one card.
+	CardOffers []CardOffer
 }
 
 // Certainty is how sure the app is that something repeats.
@@ -512,4 +515,11 @@ type Stopped struct {
 	Last         time.Time
 	// Missed is how many payments did not come.
 	Missed int
+}
+
+// CardOffer is a bill without an account whose payments were all made with one card.
+type CardOffer struct {
+	ItemID, Name string
+	CardID, Card string
+	Count        int
 }

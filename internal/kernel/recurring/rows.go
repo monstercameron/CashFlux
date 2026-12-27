@@ -114,7 +114,7 @@ func (b register) row(d dues.Due) (Due, error) {
 		switch {
 		case d.ItemID == "":
 			out.Way = PayTransfer
-		case known && account.Currency == d.Amount.Currency:
+		case known && !account.Archived && account.Currency == d.Amount.Currency:
 			out.Way = PayNow
 		default:
 			out.Way = PayAsk

@@ -70,6 +70,11 @@ func (s service) Item(ctx context.Context, id string) (Detail, error) {
 				out.Charging = &review.Charging[i]
 			}
 		}
+		for i, offer := range review.CardOffers {
+			if offer.ItemID == id {
+				out.CardOffer = &review.CardOffers[i]
+			}
+		}
 		return out, nil
 	})
 }

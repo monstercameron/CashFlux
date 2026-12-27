@@ -51,7 +51,19 @@ func (p *page) opening(ctx context.Context, s sheet, rev recurring.Review) *desi
 	for _, need := range s.Needs {
 		out.Attention = append(out.Attention, attention(ctx, s, need))
 	}
+	for _, offer := range rev.CardOffers {
+		out.Attention = append(out.Attention, cardOfferAttention(offer))
+	}
 	return out
+}
+
+func cardOfferAttention(offer recurring.CardOffer) design.Attention {
+	id := "card-offer-" + offer.ItemID
+	return design.Attention{
+		ID: id, Tone: design.Watch,
+		Text:   design.Say("web.recurring.need.cardOffer", design.Word("name", offer.Name), design.Word("card", offer.Card)),
+		Action: widgets.Action{ID: "do-" + id, Label: kit.Msg("web.recurring.act.review"), Href: panel{openVerb, checkID}.href()},
+	}
 }
 
 func (p *page) lateAttention(ctx context.Context, s sheet, due recurring.Due) design.Attention {

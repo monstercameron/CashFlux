@@ -34,10 +34,11 @@ var Copy = i18n.Catalog{Messages: messages(pageWords, drawerWords), Plurals: map
 		One: "{count} debt payment costs you {month} a month, {year} a year.", Other: "{count} debt payments cost you {month} a month, {year} a year."},
 	"web.recurring.month.income": {
 		One: "{count} income brings you {month} a month, {year} a year.", Other: "{count} incomes bring you {month} a month, {year} a year."},
-	"web.recurring.did.posted":    {One: "{count} payment booked", Other: "{count} payments booked"},
-	"web.recurring.check.charged": {One: "{amount} in {count} charge since {day}", Other: "{amount} in {count} charges since {day}"},
-	"web.recurring.check.missed":  {One: "No payment since {day}, {count} missed", Other: "No payment since {day}, {count} missed"},
-	"web.recurring.price.says":    {One: "{name} cost {new} instead of {old} the last time.", Other: "{name} cost {new} instead of {old}, {count} times in a row."},
+	"web.recurring.did.posted":       {One: "{count} payment booked", Other: "{count} payments booked"},
+	"web.recurring.check.charged":    {One: "{amount} in {count} charge since {day}", Other: "{amount} in {count} charges since {day}"},
+	"web.recurring.check.cardDetail": {One: "{count} payment, made with {card}. Without it, this bill is taken off your cash.", Other: "{count} payments, all made with {card}. Without it, this bill is taken off your cash."},
+	"web.recurring.check.missed":     {One: "No payment since {day}, {count} missed", Other: "No payment since {day}, {count} missed"},
+	"web.recurring.price.says":       {One: "{name} cost {new} instead of {old} the last time.", Other: "{name} cost {new} instead of {old}, {count} times in a row."},
 	"web.recurring.seen.monthDay": {
 		One: "{count} payment, {often} around day {day}, about {amount}. Last on {last}.", Other: "{count} payments, {often} around day {day}, about {amount}. Last on {last}."},
 	"web.recurring.seen.weekDay": {
@@ -83,6 +84,7 @@ var pageWords = map[string]string{
 	"web.recurring.link.pay":         "Add your pay",
 	"web.recurring.need.late":        "{name} of {amount} was due {day}.",
 	"web.recurring.need.charging":    "{name} has charged {amount} since you cancelled it {day}.",
+	"web.recurring.need.cardOffer":   "{name} was paid only with {card}. Mark it on {card} so it is not taken off your cash.",
 	"web.recurring.act.review":       "Review",
 	"web.recurring.act.move":         "Move money",
 	"web.recurring.need.short":       "{name} may be short by {amount} {day}.",

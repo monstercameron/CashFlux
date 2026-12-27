@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/csvsafe"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -19,6 +20,11 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/transfer"
 )
+
+// canPayFrom reports whether an account can pay a bill: an active cash account or card.
+func canPayFrom(a domain.Account) bool {
+	return !a.Archived && (transfer.CanSend(a) || accountkind.OfType(a.Type) == accountkind.Cards)
+}
 
 func (s service) Choices(ctx context.Context) (Choices, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Choices, error) {
@@ -35,7 +41,7 @@ func (s service) Choices(ctx context.Context) (Choices, error) {
 		}
 		out := Choices{Base: kernelread.Rates(household).Base}
 		for _, a := range accounts {
-			if !a.Archived && transfer.CanSend(a) {
+			if canPayFrom(a) {
 				out.Accounts = append(out.Accounts, Choice{ID: a.ID, Name: a.Name, Currency: a.Currency})
 			}
 		}

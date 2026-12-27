@@ -98,6 +98,9 @@ func (p *page) noticedOn(ctx context.Context, s sheet, d recurring.Detail) []des
 	if d.Stopped != nil {
 		add("stopped", design.Say("web.recurring.item.stopped", design.Word("day", design.Day(ctx, d.Stopped.Last, s.Today))), panel{openVerb, checkID}.href())
 	}
+	if d.CardOffer != nil {
+		add("card-offer", design.Say("web.recurring.item.cardOffer", design.Word("card", d.CardOffer.Card)), panel{openVerb, checkID}.href())
+	}
 	return out
 }
 

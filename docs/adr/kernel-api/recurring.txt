@@ -149,6 +149,11 @@ Uncancel(ctx context.Context, name string) (kernel.Receipt, error)
 Ignore(ctx context.Context, name string) (kernel.Receipt, error)
 // Unignore takes that back.
 Unignore(ctx context.Context, name string) (kernel.Receipt, error)
+
+// UseCard sets the account of a bill without one to the card that made its payments.
+UseCard(ctx context.Context, itemID, cardID string) (kernel.Receipt, error)
+// DismissCardOffer stops offering a card for a bill without an account.
+DismissCardOffer(ctx context.Context, itemID string) (kernel.Receipt, error)
 }
 type Agenda struct {
 // From and To are both included.
@@ -173,6 +178,11 @@ type Balance = dues.Balance
 type Bill struct {
 IDstring
 Duetime.Time
+}
+type CardOffer struct {
+ItemID, Namestring
+CardID, Cardstring
+Countint
 }
 type Case string
 type Certainty string
@@ -204,10 +214,11 @@ Bill*Due
 Ahead, Past[]Due
 // Movable says on which days its next payment can be put; nil when it cannot be moved.
 Movable*Movable
-// Price, Stopped and Charging are what the app noticed about it.
+// Price, Stopped, Charging and CardOffer are what the app noticed about it.
 Price*PriceRise
 Stopped*Stopped
 Charging*StillCharging
+CardOffer*CardOffer
 // Since is the day of the first payment known in the last four years, and Lowest the lowest of them.
 Sincetime.Time
 Lowest*money.Money
@@ -495,6 +506,8 @@ Prices[]PriceRise
 Charging[]StillCharging
 // Stopped are items without a payment for at least two periods.
 Stopped[]Stopped
+// CardOffers are bills without an account whose payments were all made with one card.
+CardOffers[]CardOffer
 }
 type Rhythm string
 type Seen struct {

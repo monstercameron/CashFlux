@@ -5589,6 +5589,13 @@
 		"web.recurring.check.added": "{name}: se ha añadido",
 		"web.recurring.check.again": "Mostrar otra vez",
 		"web.recurring.check.again.for": "Mostrar otra vez: {name}",
+		"web.recurring.check.cardKeep": "Dejar así",
+		"web.recurring.check.cardKeep.for": "Dejar {name} sin cuenta",
+		"web.recurring.check.cardKept": "{name} se queda sin cuenta",
+		"web.recurring.check.cardUse": "Usar {card}",
+		"web.recurring.check.cardUse.for": "Usar {card} para {name}",
+		"web.recurring.check.cardUsed": "{name} se paga ahora con {card}",
+		"web.recurring.check.cards": "Pagado con tarjeta",
 		"web.recurring.check.charging": "Sigue cobrando después de cancelarla",
 		"web.recurring.check.dismissed": "{name} no se volverá a proponer",
 		"web.recurring.check.found": "Se repite, pero no está en tu lista",
@@ -5737,6 +5744,7 @@
 		"web.recurring.item.ahead": "Próximamente",
 		"web.recurring.item.budget": "Presupuesto",
 		"web.recurring.item.cancelled": "La cancelaste {day}.",
+		"web.recurring.item.cardOffer": "Todos los pagos se hicieron con {card}. Ponla en {card} para que no se reste de tu efectivo.",
 		"web.recurring.item.category": "Categoría",
 		"web.recurring.item.comes": "Llega {day}.",
 		"web.recurring.item.company": "Empresa",
@@ -5790,6 +5798,7 @@
 		"web.recurring.move.save": "Mover pago",
 		"web.recurring.move.saved": "{name}: se ha movido",
 		"web.recurring.move.says": "El próximo pago vence {day}.",
+		"web.recurring.need.cardOffer": "{name} se pagó solo con {card}. Ponla en {card} para que no se reste de tu efectivo.",
 		"web.recurring.need.charging": "{name} ha cobrado {amount} desde que la cancelaste {day}.",
 		"web.recurring.need.late": "{name} de {amount} venció {day}.",
 		"web.recurring.need.short": "A {name} le pueden faltar {amount} {day}.",
@@ -10230,6 +10239,10 @@
 		"web.recurring.answer.lateSum": {
 			"one": "{count} factura va con retraso: {amount}.",
 			"other": "{count} facturas van con retraso, {amount} en total."
+		},
+		"web.recurring.check.cardDetail": {
+			"one": "{count} pago, hecho con {card}. Sin ella, esta factura se resta de tu efectivo.",
+			"other": "{count} pagos, todos hechos con {card}. Sin ella, esta factura se resta de tu efectivo."
 		},
 		"web.recurring.check.charged": {
 			"one": "{amount} en {count} cargo desde {day}",

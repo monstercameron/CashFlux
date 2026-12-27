@@ -87,6 +87,7 @@ func cloneReview(in Review) Review {
 		out.Charging[i].Total.Missing = slices.Clone(out.Charging[i].Total.Missing)
 	}
 	out.Stopped = slices.Clone(in.Stopped)
+	out.CardOffers = slices.Clone(in.CardOffers)
 	return out
 }
 
@@ -121,7 +122,11 @@ func (b records) reviewUncached(r kernel.Reader) (Review, error) {
 	}
 	out.Stopped = b.stopped(found.CycleMatches)
 	out.Prices, err = b.prices(r, household.Categories)
-	out.Count = len(out.Found) + len(out.Prices) + len(out.Charging) + len(out.Stopped)
+	if err != nil {
+		return out, err
+	}
+	out.CardOffers, err = b.cardOffers(r, household.Payee)
+	out.Count = len(out.Found) + len(out.Prices) + len(out.Charging) + len(out.Stopped) + len(out.CardOffers)
 	return out, err
 }
 

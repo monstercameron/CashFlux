@@ -209,3 +209,18 @@ func (p *page) dismiss(ctx context.Context, signature, name string, then func(ke
 		Done: kit.Lit(i18n.T(ctx, "web.recurring.check.dismissed", i18n.Str("name", name))), Then: then,
 	})
 }
+
+func (p *page) useCard(ctx context.Context, offer recurring.CardOffer) {
+	p.do.Queue(design.RunOpts{
+		Do: func(ctx context.Context) (kernel.Receipt, error) {
+			return p.area.UseCard(ctx, offer.ItemID, offer.CardID)
+		},
+		Done: kit.Lit(i18n.T(ctx, "web.recurring.check.cardUsed", i18n.Str("name", offer.Name), i18n.Str("card", offer.Card))),
+	})
+}
+
+func (p *page) dismissCard(ctx context.Context, offer recurring.CardOffer) {
+	p.run(ctx, "web.recurring.check.cardKept", offer.Name, func(ctx context.Context) (kernel.Receipt, error) {
+		return p.area.DismissCardOffer(ctx, offer.ItemID)
+	})
+}

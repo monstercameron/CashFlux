@@ -112,6 +112,11 @@ type API interface {
 	Ignore(ctx context.Context, name string) (kernel.Receipt, error)
 	// Unignore takes that back.
 	Unignore(ctx context.Context, name string) (kernel.Receipt, error)
+
+	// UseCard sets the account of a bill without one to the card that made its payments.
+	UseCard(ctx context.Context, itemID, cardID string) (kernel.Receipt, error)
+	// DismissCardOffer stops offering a card for a bill without an account.
+	DismissCardOffer(ctx context.Context, itemID string) (kernel.Receipt, error)
 }
 
 // Draft is an item as filled in on a form.

@@ -103,7 +103,7 @@ func record(tx *kernel.Tx, d Draft, before domain.Recurring) (domain.Recurring, 
 		if d.PostsItself {
 			problems.Add("account", ProblemNeedsAccount)
 		}
-	case !exists:
+	case !exists || account.Archived:
 		if d.AccountID != before.AccountID || d.PostsItself {
 			problems.Add("account", ProblemAccount)
 		}

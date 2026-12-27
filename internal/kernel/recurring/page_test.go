@@ -654,7 +654,7 @@ func TestQueriesReportBrokenRecords(t *testing.T) {
 			t.Errorf("%s: nothing was reported", table)
 		}
 	}
-	for key, space := range map[string]kernel.Keyspace{confirmedKey: kernel.Values, bills.PlanKey: kernel.Values, bills.PaidKey: kernel.Values, bills.KeepKey: kernel.Values, recurringreview.DecisionsKey: kernel.SettingValues} {
+	for key, space := range map[string]kernel.Keyspace{confirmedKey: kernel.Values, cardOfferDismissedKey: kernel.Values, bills.PlanKey: kernel.Values, bills.PaidKey: kernel.Values, bills.KeepKey: kernel.Values, recurringreview.DecisionsKey: kernel.SettingValues} {
 		f, api := lived(t)
 		f.Unreadable("a page names what it cannot read")
 		mustDo(t, f, func(tx *kernel.Tx) error { return kernel.SetValue(tx, space, key, "[") })

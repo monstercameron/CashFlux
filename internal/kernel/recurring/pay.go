@@ -329,7 +329,7 @@ func payment(tx *kernel.Tx, item domain.Recurring, due, when time.Time) ([]domai
 	from, ok := domain.AccountByID(accounts, item.AccountID)
 	size, err := item.Amount.AbsChecked()
 	switch {
-	case !ok:
+	case !ok || from.Archived:
 		return nil, problem("account", ProblemAccount)
 	case item.Label == "":
 		return nil, problem("name", ProblemName)

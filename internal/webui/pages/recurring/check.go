@@ -97,13 +97,16 @@ func (p *page) check(ctx context.Context) h.Node {
 }
 
 func (p *page) noticed(ctx context.Context, s sheet, rev recurring.Review, closed map[string]bool) []design.Group {
-	var charging, prices, stopped, found, weak, hidden []design.Row
+	var charging, prices, cards, stopped, found, weak, hidden []design.Row
 	day := func(when time.Time) string { return design.Day(ctx, when, s.Today) }
 	for _, c := range rev.Charging {
 		charging = append(charging, p.still(ctx, s, c))
 	}
 	for _, r := range rev.Prices {
 		prices = append(prices, priceRow(ctx, r))
+	}
+	for _, offer := range rev.CardOffers {
+		cards = append(cards, p.cardOfferRow(ctx, s, offer))
 	}
 	for _, gone := range rev.Stopped {
 		row := design.Row{ID: "stopped-" + gone.ItemID, Title: gone.Name, Href: panel{openVerb, gone.ItemID}.href(),
@@ -147,12 +150,30 @@ func (p *page) noticed(ctx context.Context, s sheet, rev recurring.Review, close
 	for _, part := range []struct {
 		id   string
 		rows []design.Row
-	}{{"charging", charging}, {"prices", prices}, {"stopped", stopped}, {"found", found}, {weakGroup, weak}, {hiddenGroup, hidden}} {
+	}{{"charging", charging}, {"prices", prices}, {"cards", cards}, {"stopped", stopped}, {"found", found}, {weakGroup, weak}, {hiddenGroup, hidden}} {
 		if len(part.rows) > 0 {
 			out = append(out, design.Group{ID: part.id, Title: i18n.T(ctx, "web.recurring.check."+part.id), Count: len(part.rows), Rows: part.rows, Folded: closed[part.id]})
 		}
 	}
 	return out
+}
+
+func (p *page) cardOfferRow(ctx context.Context, s sheet, offer recurring.CardOffer) design.Row {
+	row := design.Row{
+		ID: "card-" + offer.ItemID, Title: offer.Name, Href: panel{openVerb, offer.ItemID}.href(),
+		Detail: plural(ctx, "web.recurring.check.cardDetail", offer.Count, i18n.Str("card", offer.Card)),
+	}
+	if s.CanEdit {
+		row.Actions = []widgets.Action{
+			{ID: "use-card-" + offer.ItemID, Label: kit.Msg("web.recurring.check.cardUse", i18n.Str("card", offer.Card)), Variant: kit.Outline, OnClick: func() { p.useCard(ctx, offer) }},
+			{ID: "keep-card-" + offer.ItemID, Label: kit.Msg("web.recurring.check.cardKeep"), Variant: kit.Ghost, OnClick: func() { p.dismissCard(ctx, offer) }},
+		}
+		row.ActionLabels = []kit.Text{
+			kit.Msg("web.recurring.check.cardUse.for", i18n.Str("card", offer.Card), i18n.Str("name", offer.Name)),
+			kit.Msg("web.recurring.check.cardKeep.for", i18n.Str("name", offer.Name)),
+		}
+	}
+	return row
 }
 
 // priceRow is an item that costs more than expected.
