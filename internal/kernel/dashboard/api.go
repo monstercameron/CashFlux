@@ -234,8 +234,9 @@ type CashDay struct {
 // CashMove is one payment of a CashLine. RecordID names the bill, as in Need.
 type CashMove struct {
 	RecordID, Name string
-	// Day is the day it is taken off: today for one that was due before.
-	Day time.Time
+	// Day is the day it is taken off: today for one that was due before. Due is the day it is due, which
+	// a link to record the payment has to name.
+	Day, Due time.Time
 	// Amount is below zero, in the currency of the bill.
 	Amount money.Money
 	// Late is one that is missing. The minimum payment of a debt is not Late while it can still be

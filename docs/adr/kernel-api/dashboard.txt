@@ -233,8 +233,9 @@ Missing[]string
 }
 type CashMove struct {
 RecordID, Namestring
-// Day is the day it is taken off: today for one that was due before.
-Daytime.Time
+// Day is the day it is taken off: today for one that was due before. Due is the day it is due, which
+// a link to record the payment has to name.
+Day, Duetime.Time
 // Amount is below zero, in the currency of the bill.
 Amountmoney.Money
 // Late is one that is missing. The minimum payment of a debt is not Late while it can still be

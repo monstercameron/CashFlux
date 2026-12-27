@@ -282,3 +282,19 @@ func TestSumDeepLinks(t *testing.T) {
 		t.Errorf("expected 1 credit card debt link, got %d", len(links))
 	}
 }
+
+// The needs can be told to leave bills out. The link of the sum still has to name the day that is paid, or
+// going back after paying offers the payment of the next month.
+func TestLateBillLinkNamesItsDayWithoutBillNeeds(t *testing.T) {
+	h := household(t)
+	rent := bill(120050)
+	rent.ID, rent.Label, rent.NextDue = "rent", "Rent", on(3, 10)
+	kerneltest.Seed(t, h.Fixture, kernel.Recurring, rent)
+	options := dashboard.NeedOptions{Budgets: true, Balances: true, Tasks: true, Unfinished: true, BillDays: 7}
+	if _, err := h.api.Configure(t.Context(), dashboard.TileAttention, options.Settings()); err != nil {
+		t.Fatal(err)
+	}
+	s := h.open(t, "/")
+	s.WaitFor("sum", has(s, "How this adds up"))
+	leads(t, s, "1 late bill", "/recurring?pay=recurring%3Arent&due=2026-03-10")
+}

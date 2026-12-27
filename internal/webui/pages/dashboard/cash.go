@@ -225,14 +225,7 @@ func lateBillHref(s sheet) string {
 		return s.address("/recurring", "")
 	}
 	if strings.HasPrefix(found.RecordID, "recurring:") {
-		var due time.Time
-		for _, need := range s.Needs {
-			if need.Kind == dashboard.NeedBillLate && need.RecordID == found.RecordID {
-				due = need.Day
-				break
-			}
-		}
-		return payBillHref(s, found.RecordID, due)
+		return payBillHref(s, found.RecordID, found.Due)
 	}
 	return transferHref(s, found.RecordID, found.Amount)
 }
