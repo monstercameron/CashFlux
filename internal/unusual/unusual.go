@@ -108,9 +108,13 @@ type charge struct {
 	minor int64
 	key   string
 	date  time.Time
+	unix  int64
+	nsec  int32
 	// duplicate marks a canonical import duplicate. The job sets it once the
 	// duplicate scan is complete, before copying the charge into its indexes.
 	duplicate bool
+	// recent marks charges on or after Job.recentSince (always true when recentSince is zero).
+	recent bool
 }
 
 // Detect returns findings in date then transaction-ID order. No wall-clock
@@ -139,7 +143,7 @@ func baseMinor(amount money.Money, in Input) (int64, bool) {
 	if err != nil {
 		return 0, false
 	}
-	if in.Rates.Base == "" || strings.EqualFold(amount.Currency, in.Rates.Base) {
+	if in.Rates.Base == "" || amount.Currency == in.Rates.Base || strings.EqualFold(amount.Currency, in.Rates.Base) {
 		return abs.Amount, true
 	}
 	converted, err := in.Rates.ToBase(abs)
@@ -225,7 +229,7 @@ func latestIDs(history []charge, limit int) []string {
 type expectationIndex struct {
 	in            Input
 	goals         map[string]domain.Goal
-	seasonalYears map[string]map[time.Month]map[int]bool
+	seasonalYears map[seasonKey]seasonMin
 	sinkingFunds  map[string]bool
 	recurring     []expectedRecurring
 	envelopeNotes []string
@@ -234,13 +238,15 @@ type expectationIndex struct {
 	lowerNames map[string]string
 }
 
-// expectedRecurring is an active recurring entry with its comparison label.
+// expectedRecurring is an active recurring entry with its comparison label and precomputed base amount.
 type expectedRecurring struct {
-	recurring domain.Recurring
 	label     string
+	expected  int64
+	hasAmount bool
+	tolerance int64
 }
 
-func newExpectationIndex(in Input, goals map[string]domain.Goal, seasonalYears map[string]map[time.Month]map[int]bool) *expectationIndex {
+func newExpectationIndex(in Input, goals map[string]domain.Goal, seasonalYears map[seasonKey]seasonMin) *expectationIndex {
 	x := &expectationIndex{in: in, goals: goals, seasonalYears: seasonalYears, sinkingFunds: map[string]bool{}, lowerNames: map[string]string{}}
 	for _, goal := range in.Goals {
 		if goal.IsSinkingFund && goal.CategoryID != "" {
@@ -249,7 +255,14 @@ func newExpectationIndex(in Input, goals map[string]domain.Goal, seasonalYears m
 	}
 	for _, r := range in.Recurring {
 		if !r.Paused {
-			x.recurring = append(x.recurring, expectedRecurring{recurring: r, label: strings.ToLower(strings.TrimSpace(r.Label))})
+			exp, ok := baseMinor(r.Amount, in)
+			er := expectedRecurring{label: strings.ToLower(strings.TrimSpace(r.Label))}
+			if ok && exp != 0 {
+				er.hasAmount = true
+				er.expected = exp
+				er.tolerance = maxInt64(mulRatio(exp, 10, 100), 200)
+			}
+			x.recurring = append(x.recurring, er)
 		}
 	}
 	for _, budget := range in.Budgets {
@@ -282,8 +295,17 @@ func (x *expectationIndex) expected(c charge) bool {
 			x.lowerNames[raw] = name
 		}
 		for _, r := range x.recurring {
-			if labelMatches(name, r.label) && recurringAmountExpected(c, r.recurring, x.in) {
-				return true
+			if labelMatches(name, r.label) {
+				if !r.hasAmount {
+					return true
+				}
+				delta := c.minor - r.expected
+				if delta < 0 {
+					delta = -delta
+				}
+				if delta <= r.tolerance {
+					return true
+				}
 			}
 		}
 	}
@@ -295,13 +317,7 @@ func (x *expectationIndex) expected(c charge) bool {
 			}
 		}
 	}
-	priorSeasons := 0
-	for year := range x.seasonalYears[c.key][t.Date.Month()] {
-		if year < t.Date.Year() {
-			priorSeasons++
-		}
-	}
-	return priorSeasons >= 2
+	return x.seasonalYears[seasonKey{merchant: c.key, month: t.Date.Month()}].hasTwoBefore(t.Date.Year())
 }
 
 // recurrenceRawName is the trimmed name a transaction is matched to a

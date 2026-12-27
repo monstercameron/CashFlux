@@ -5,14 +5,11 @@ package unusual
 import (
 	"math"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
-	"github.com/monstercameron/CashFlux/internal/dedupe"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/payeebase"
 )
 
 // Job incrementally evaluates an immutable ledger without truncating history.
@@ -26,10 +23,11 @@ type Job struct {
 	byID                             map[string]charge
 	goals                            map[string]domain.Goal
 	merchants, categories            map[string][]charge
-	seasons                          map[string]map[time.Month]map[int]bool
+	seasons                          map[seasonKey]seasonMin
 	duplicates                       map[string]bool
 	refunds                          map[string]map[int64]int64
-	firstDuplicate                   map[string]string
+	firstDuplicate                   map[dupKey]string
+	merchantCache                    map[string]normMerchant
 	expected                         map[string]bool
 	expectations                     *expectationIndex
 	doubles                          map[doubleKey][]charge
@@ -37,6 +35,7 @@ type Job struct {
 	sortFindings                     *mergeJob[Finding]
 	findings                         []Finding
 	candidate                        charge
+	candidateRefund                  int64
 	merchantHistory, categoryHistory []charge
 	history                          []charge
 	historyPosition, historyKind     int
@@ -44,7 +43,12 @@ type Job struct {
 	doublePosition                   int
 	related                          []string
 	recentSince                      time.Time
+	historyCutoff                    time.Time
+	recentStart                      int
 	recentMerchants                  map[string]bool
+	recentCategories                 map[string]bool
+	thresholds                       cachedThresholds
+	valsScratch, diffsScratch        []int64
 }
 
 // SetRecentOnly restricts findings to Spike and FirstTimeMerchantLarge on or after since
@@ -52,8 +56,12 @@ type Job struct {
 // refunds, and seasonal expectations of those recent charges.
 func (j *Job) SetRecentOnly(since time.Time) {
 	j.recentSince = dateutil.CalendarDayUTC(since)
+	j.historyCutoff = j.recentSince.AddDate(0, -baselineMonths, -2)
 	if j.recentMerchants == nil {
 		j.recentMerchants = map[string]bool{}
+	}
+	if j.recentCategories == nil {
+		j.recentCategories = map[string]bool{}
 	}
 }
 
@@ -69,8 +77,10 @@ func NewJob(in Input) *Job {
 	}
 	n := len(in.Transactions)
 	return &Job{in: in, byID: make(map[string]charge, n), goals: make(map[string]domain.Goal, len(in.Goals)),
-		merchants: map[string][]charge{}, categories: map[string][]charge{}, seasons: map[string]map[time.Month]map[int]bool{},
-		duplicates: map[string]bool{}, refunds: map[string]map[int64]int64{}, firstDuplicate: make(map[string]string, n), expected: make(map[string]bool, n), doubles: map[doubleKey][]charge{}}
+		merchants: map[string][]charge{}, categories: map[string][]charge{}, seasons: map[seasonKey]seasonMin{},
+		duplicates: map[string]bool{}, refunds: map[string]map[int64]int64{}, firstDuplicate: make(map[dupKey]string, n),
+		merchantCache: map[string]normMerchant{}, expected: make(map[string]bool, n), doubles: map[doubleKey][]charge{},
+		thresholds: makeBaseThresholds(in)}
 }
 
 // NewRecentJob creates a detector job restricted to Spike and FirstTimeMerchantLarge
@@ -79,10 +89,25 @@ func NewRecentJob(in Input, since time.Time) *Job {
 	if in.Settings.FirstTimeMerchantFloorMinor <= 0 {
 		in.Settings.FirstTimeMerchantFloorMinor = 25000
 	}
+	day := dateutil.CalendarDayUTC(since)
 	return &Job{in: in, byID: map[string]charge{}, goals: make(map[string]domain.Goal, len(in.Goals)),
-		merchants: map[string][]charge{}, categories: map[string][]charge{}, seasons: map[string]map[time.Month]map[int]bool{},
-		duplicates: map[string]bool{}, refunds: map[string]map[int64]int64{}, firstDuplicate: make(map[string]string, len(in.Transactions)), expected: map[string]bool{}, doubles: map[doubleKey][]charge{},
-		recentSince: dateutil.CalendarDayUTC(since), recentMerchants: map[string]bool{}}
+		merchants: map[string][]charge{}, categories: map[string][]charge{}, seasons: map[seasonKey]seasonMin{},
+		duplicates: map[string]bool{}, refunds: map[string]map[int64]int64{}, firstDuplicate: map[dupKey]string{},
+		merchantCache: map[string]normMerchant{}, expected: map[string]bool{}, doubles: map[doubleKey][]charge{},
+		recentSince: day, historyCutoff: day.AddDate(0, -baselineMonths, -2),
+		recentMerchants: map[string]bool{}, recentCategories: map[string]bool{},
+		thresholds: makeBaseThresholds(in)}
+}
+
+func (j *Job) addSeason(merchant string, month time.Month, year int) {
+	k := seasonKey{merchant: merchant, month: month}
+	s := j.seasons[k]
+	s.add(year)
+	j.seasons[k] = s
+}
+
+func (j *Job) merchant(t *domain.Transaction) normMerchant {
+	return normalizeMerchant(rawMerchant(t), j.merchantCache)
 }
 
 // Step performs at most work index, history, pair or merge operations. A budget
@@ -106,14 +131,18 @@ func (j *Job) Step(work int) bool {
 				continue
 			}
 			if j.position == 0 && j.charges == nil {
-				j.charges = make([]charge, 0, len(j.in.Transactions))
+				capHint := len(j.in.Transactions)
+				if !j.recentSince.IsZero() && capHint > 512 {
+					capHint = 512
+				}
+				j.charges = make([]charge, 0, capHint)
 			}
 			txn := &j.in.Transactions[j.position]
 			j.position++
 			if txn.Amount.IsPositive() && txn.ID != "" && !txn.Date.IsZero() && !txn.IsTransfer() {
 				if j.recentSince.IsZero() || !dateutil.CalendarDayUTC(txn.Date).Before(j.recentSince) {
 					minor, ok := baseMinor(txn.Amount, j.in)
-					key := payeebase.Key(*txn)
+					key := j.merchant(txn).base
 					if ok && key != "" {
 						if j.refunds[key] == nil {
 							j.refunds[key] = map[int64]int64{}
@@ -134,16 +163,43 @@ func (j *Job) Step(work int) bool {
 			if !ok || minor <= 0 {
 				continue
 			}
-			c := charge{txn: txn, minor: minor, key: payeebase.Key(*txn), date: txn.Date}
-			j.charges = append(j.charges, c)
-			if !j.recentSince.IsZero() && c.key != "" && !dateutil.CalendarDayUTC(c.date).Before(j.recentSince) {
-				j.recentMerchants[c.key] = true
+			m := j.merchant(txn)
+			if !j.recentSince.IsZero() && txn.Date.Before(j.historyCutoff) {
+				if m.base != "" {
+					j.addSeason(m.base, txn.Date.Month(), txn.Date.Year())
+				}
+				continue
 			}
-			key := dedupe.Key(*txn)
-			if first := j.firstDuplicate[key]; first != "" {
+			isRecent := j.recentSince.IsZero() || !dateutil.CalendarDayUTC(txn.Date).Before(j.recentSince)
+			c := charge{
+				txn:    txn,
+				minor:  minor,
+				key:    m.base,
+				date:   txn.Date,
+				unix:   txn.Date.Unix(),
+				nsec:   int32(txn.Date.Nanosecond()),
+				recent: isRecent,
+			}
+			j.charges = append(j.charges, c)
+			if !j.recentSince.IsZero() && isRecent {
+				if c.key != "" {
+					j.recentMerchants[c.key] = true
+				}
+				if txn.CategoryID != "" {
+					j.recentCategories[txn.CategoryID] = true
+				}
+			}
+			dk := dupKey{
+				account:  txn.AccountID,
+				day:      civilDay(txn.Date),
+				amount:   txn.Amount.Amount,
+				currency: upperCurrency(txn.Amount.Currency),
+				payee:    m.dedupe,
+			}
+			if first := j.firstDuplicate[dk]; first != "" {
 				j.duplicates[first], j.duplicates[txn.ID] = true, true
 			} else {
-				j.firstDuplicate[key] = txn.ID
+				j.firstDuplicate[dk] = txn.ID
 			}
 		case 2:
 			if !j.sortCharges.step() {
@@ -151,32 +207,28 @@ func (j *Job) Step(work int) bool {
 			}
 			j.charges = j.sortCharges.values
 			j.sortCharges = nil
+			if !j.recentSince.IsZero() {
+				cutoff := j.recentSince.Add(-24 * time.Hour)
+				j.recentStart = sort.Search(len(j.charges), func(i int) bool { return !j.charges[i].date.Before(cutoff) })
+			}
 			j.phase = 3
 		case 3:
 			if j.position == len(j.charges) {
-				j.phase, j.position = 4, 0
+				j.phase, j.position = 4, j.recentStart
 				continue
 			}
 			c := j.charges[j.position]
 			c.duplicate = j.duplicates[c.txn.ID]
 			j.charges[j.position] = c
 			j.position++
-			if j.recentSince.IsZero() || !dateutil.CalendarDayUTC(c.date).Before(j.recentSince) {
+			if c.recent {
 				j.byID[c.txn.ID] = c
 			}
-			if c.key != "" {
+			if c.key != "" && (j.recentSince.IsZero() || j.recentMerchants[c.key]) {
 				j.merchants[c.key] = append(j.merchants[c.key], c)
-				if j.recentSince.IsZero() || j.recentMerchants[c.key] {
-					if j.seasons[c.key] == nil {
-						j.seasons[c.key] = map[time.Month]map[int]bool{}
-					}
-					if j.seasons[c.key][c.date.Month()] == nil {
-						j.seasons[c.key][c.date.Month()] = map[int]bool{}
-					}
-					j.seasons[c.key][c.date.Month()][c.date.Year()] = true
-				}
+				j.addSeason(c.key, c.date.Month(), c.date.Year())
 			}
-			if c.txn.CategoryID != "" {
+			if c.txn.CategoryID != "" && (j.recentSince.IsZero() || j.recentCategories[c.txn.CategoryID]) {
 				j.categories[c.txn.CategoryID] = append(j.categories[c.txn.CategoryID], c)
 			}
 			if j.recentSince.IsZero() {
@@ -185,7 +237,7 @@ func (j *Job) Step(work int) bool {
 			}
 		case 4:
 			if j.position == len(j.charges) {
-				j.phase, j.position = 5, 0
+				j.phase, j.position = 5, j.recentStart
 				continue
 			}
 			if j.expectations == nil {
@@ -193,7 +245,7 @@ func (j *Job) Step(work int) bool {
 			}
 			c := j.charges[j.position]
 			j.position++
-			if !j.recentSince.IsZero() && dateutil.CalendarDayUTC(c.date).Before(j.recentSince) {
+			if !c.recent {
 				continue
 			}
 			j.expected[c.txn.ID] = j.expectations.expected(c)
@@ -231,16 +283,18 @@ func (j *Job) Step(work int) bool {
 			}
 			c := j.charges[j.position]
 			j.position++
-			if !j.recentSince.IsZero() && dateutil.CalendarDayUTC(c.date).Before(j.recentSince) {
+			if !c.recent {
 				continue
 			}
 			if !withinWindow(c.date, j.in.Now, 24) || c.duplicate || j.expected[c.txn.ID] {
 				continue
 			}
-			if refund := refundWithin(c, j.refunds[c.key]); refund >= c.minor {
+			refund := refundWithin(c, j.refunds[c.key])
+			if refund >= c.minor {
 				continue
 			}
 			j.candidate = c
+			j.candidateRefund = refund
 			// Reuse the history buffers across candidates. priceJob may hold the
 			// merchant slice, but Job.Step drains priceJob completely before it
 			// reaches this candidate-selection branch again.
@@ -273,7 +327,8 @@ func (j *Job) Step(work int) bool {
 				continue
 			}
 			series := j.doubles[j.doubleKey(c)]
-			start := sort.Search(len(series), func(i int) bool { return !series[i].date.Before(c.date.Add(-72 * time.Hour)) })
+			cutoff := c.date.Add(-72 * time.Hour)
+			start := sort.Search(len(series), func(i int) bool { return !series[i].date.Before(cutoff) })
 			j.candidate, j.doubleSeries, j.doublePosition, j.related = c, series, start, nil
 		case 7:
 			if !j.sortFindings.step() {
@@ -295,8 +350,11 @@ func (j *Job) Findings() []Finding {
 }
 
 func chargeLess(a, b charge) bool {
-	if !a.date.Equal(b.date) {
-		return a.date.Before(b.date)
+	if a.unix != b.unix {
+		return a.unix < b.unix
+	}
+	if a.nsec != b.nsec {
+		return a.nsec < b.nsec
 	}
 	return a.txn.ID < b.txn.ID
 }
@@ -304,13 +362,14 @@ func chargeLess(a, b charge) bool {
 func (j *Job) doubleKey(c charge) doubleKey {
 	currency := ""
 	if j.in.Rates.Base == "" {
-		currency = strings.ToUpper(c.txn.Amount.Currency)
+		currency = upperCurrency(c.txn.Amount.Currency)
 	}
 	return doubleKey{merchant: c.key, currency: currency, minor: c.minor}
 }
 
 func (j *Job) setHistory(series []charge) {
-	start := sort.Search(len(series), func(i int) bool { return !series[i].date.Before(j.candidate.date.AddDate(0, -baselineMonths, 0)) })
+	cutoff := j.candidate.date.AddDate(0, -baselineMonths, 0)
+	start := sort.Search(len(series), func(i int) bool { return !series[i].date.Before(cutoff) })
 	end := sort.Search(len(series), func(i int) bool { return !series[i].date.Before(j.candidate.date) })
 	j.history, j.historyPosition = series[start:end], 0
 }
@@ -335,10 +394,10 @@ func (j *Job) stepHistory() {
 		return
 	}
 	candidate := j.candidate
-	if refund := refundWithin(candidate, j.refunds[candidate.key]); refund > 0 {
-		candidate.minor -= refund
+	if j.candidateRefund > 0 {
+		candidate.minor -= j.candidateRefund
 	}
-	j.findings = append(j.findings, evaluateCandidate(candidate, j.merchantHistory, j.categoryHistory, j.in)...)
+	j.findings = append(j.findings, evaluateCandidateWith(candidate, j.merchantHistory, j.categoryHistory, j.in, j.thresholds, &j.valsScratch, &j.diffsScratch)...)
 	if j.recentSince.IsZero() && len(j.merchantHistory) >= 3 {
 		j.price = newPriceJob(candidate, j.merchantHistory, j.merchants[j.candidate.key], j.in)
 	}
@@ -377,12 +436,26 @@ func refundWithin(candidate charge, refunds map[int64]int64) int64 {
 	}
 	first := civilDay(candidate.date)
 	var total int64
-	for offset := range int64(31) {
-		next, err := money.Add(total, refunds[first+offset])
-		if err != nil {
-			return candidate.minor
+	if len(refunds) <= 8 {
+		last := first + 30
+		for day, amt := range refunds {
+			if day < first || day > last {
+				continue
+			}
+			next, err := money.Add(total, amt)
+			if err != nil {
+				return candidate.minor
+			}
+			total = next
 		}
-		total = next
+	} else {
+		for offset := range int64(31) {
+			next, err := money.Add(total, refunds[first+offset])
+			if err != nil {
+				return candidate.minor
+			}
+			total = next
+		}
 	}
 	if total > candidate.minor {
 		return candidate.minor
@@ -394,6 +467,12 @@ func refundWithin(candidate charge, refunds map[int64]int64) int64 {
 // consecutive days differ by one. Refunds and charges are matched by these
 // local dates, exactly as their YYYY-MM-DD renderings would be.
 func civilDay(t time.Time) int64 {
+	if t.Location() == time.UTC && t.Nanosecond() == 0 {
+		sec := t.Unix()
+		if sec%86400 == 0 {
+			return sec / 86400
+		}
+	}
 	y, m, d := t.Date()
 	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC).Unix() / 86400
 }
@@ -443,59 +522,4 @@ func (m *mergeJob[T]) step() bool {
 	}
 	m.out++
 	return false
-}
-
-func evaluateCandidate(candidate charge, merchantHistory, categoryHistory []charge, in Input) []Finding {
-	var findings []Finding
-
-	baseline, source := merchantHistory, BaselineMerchant
-	if len(baseline) < merchantMinimum {
-		baseline, source = categoryHistory, BaselineCategory
-	}
-	floor := in.Settings.FirstTimeMerchantFloorMinor
-	floorAvailable := true
-	if floor == 25000 {
-		floor, floorAvailable = currencyThreshold(25000, comparisonCurrency(candidate.txn.Amount, in), in.Rates)
-	}
-	if floorAvailable && len(merchantHistory) == 0 && candidate.key != "" && candidate.minor >= floor {
-		findings = append(findings, Finding{TxnID: candidate.txn.ID, Signal: FirstTimeMerchantLarge, Confidence: ConfidenceLow,
-			Evidence: Evidence{AmountMinor: candidate.minor, CurrencyCode: baseCurrency(candidate.txn.Amount, in), Method: "first_merchant_charge", Window: "24 months"}})
-	}
-	if len(baseline) >= minHistory(source) {
-		vals := make([]int64, len(baseline))
-		for i, item := range baseline {
-			vals[i] = item.minor
-		}
-		// mad reads vals without regard to order, so the median may sort it.
-		median := sortedMedian(vals)
-		mad := mad(vals, median)
-		delta, err := money.Sub(candidate.minor, median)
-		if err != nil {
-			delta = math.MaxInt64
-		}
-		comparisonCode := comparisonCurrency(candidate.txn.Amount, in)
-		floor, floorAvailable := currencyThreshold(500, comparisonCode, in.Rates)
-		tolerance := mulRatio(median, 20, 100)
-		if floorAvailable {
-			tolerance = maxInt64(tolerance, floor)
-		}
-		if mad > 0 {
-			tolerance = mulRatio(mad, 3, 1)
-			if floorAvailable {
-				tolerance = maxInt64(tolerance, floor)
-			}
-		}
-		amountFloor, amountFloorAvailable := currencyThreshold(spikeFloor, comparisonCode, in.Rates)
-		deltaFloor, deltaFloorAvailable := currencyThreshold(spikeDeltaFloor, comparisonCode, in.Rates)
-		if amountFloorAvailable && deltaFloorAvailable && candidate.minor >= amountFloor && delta >= deltaFloor && candidate.minor >= mulRatio(median, 3, 1) && delta > tolerance {
-			confidence := ConfidenceMedium
-			if len(baseline) >= 8 && candidate.minor >= mulRatio(median, 5, 1) {
-				confidence = ConfidenceHigh
-			}
-			findings = append(findings, Finding{TxnID: candidate.txn.ID, Signal: Spike, Confidence: confidence, Evidence: Evidence{
-				AmountMinor: candidate.minor, CurrencyCode: baseCurrency(candidate.txn.Amount, in), TypicalMinor: median, DeltaMinor: delta, MADMinor: mad, Method: "median_mad", BaselineSource: source,
-				HistoryCount: len(baseline), Window: "24 months"}})
-		}
-	}
-	return findings
 }
