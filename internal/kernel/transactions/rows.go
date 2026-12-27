@@ -225,6 +225,9 @@ const enoughPayments = 3
 func (b *books) spentAt(shop, currency, except string) []int64 {
 	if b.paid == nil {
 		paid, err := kernel.Cached(b.r, "transactions.paid", b.today.Format(time.DateOnly), paidDeps, nil, func() (paidLookup, error) {
+			if err := b.touchPayeeAliases(); err != nil {
+				return nil, err
+			}
 			byHabit := make(map[habit][]paidItem)
 			since := b.today.AddDate(-1, 0, 0)
 			if err := kernel.Each(b.r, kernel.Transactions, func(t domain.Transaction) error {

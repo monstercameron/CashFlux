@@ -133,6 +133,22 @@ func (b *books) txns() ([]domain.Transaction, error) {
 	return b.all, nil
 }
 
+// touchPayeeAliases records a read of PayeeAliases on b.r inside watched kernel.Cached builds
+// while reusing the already-warm payee resolver and memoization maps on b.
+func (b *books) touchPayeeAliases() error {
+	if b.names != nil {
+		_, err := kernel.HasAny(b.r, kernel.PayeeAliases)
+		return err
+	}
+	aliases, err := kernel.List(b.r, kernel.PayeeAliases)
+	if err != nil {
+		return err
+	}
+	b.aliases = aliases
+	b.names = payeealias.NewResolver(aliases)
+	return nil
+}
+
 // eachTxn visits every transaction in id order without cloning the full slice when it has not been
 // loaded yet.
 func (b *books) eachTxn(fn func(domain.Transaction) error) error {

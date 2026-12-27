@@ -103,16 +103,24 @@ func TestTransactionsCachedDeps(t *testing.T) {
 			t.Errorf("expected cold CheckCachedDeps build for %q, saw %v", name, seen)
 		}
 	}
-	// Every kept answer that relies on TxnLinks must read it inside its watched build so losing
-	// kernel.TxnLinks from its dep list fails CheckCachedDeps (R7-specialist-10-5).
-	for _, name := range []string{
-		"transactions.counter",
-		"transactions.twice",
-		"transactions.waiting",
-		"transactions.calendar",
-	} {
-		if !slices.Contains(seen[name].Read, kernel.TxnLinks.Table()) {
-			t.Errorf("%s did not read %q inside watched build (read=%v)", name, kernel.TxnLinks.Table(), seen[name].Read)
+	// Every kept answer must read the tables it depends on inside its watched build so losing
+	// a dependency from its dep list fails CheckCachedDeps (R7-specialist-10-5).
+	requiredReads := map[string][]string{
+		"transactions.counter":  {kernel.TxnLinks.Table(), kernel.SettingsTable},
+		"transactions.sides":    {kernel.Transactions.Table(), kernel.Accounts.Table(), kernel.SettingsTable},
+		"transactions.pairs":    {kernel.Transactions.Table(), kernel.Accounts.Table(), kernel.SettingsTable},
+		"transactions.twice":    {kernel.TxnLinks.Table(), kernel.PayeeAliases.Table(), kernel.SettingsTable},
+		"transactions.paid":     {kernel.Transactions.Table(), kernel.PayeeAliases.Table()},
+		"transactions.habits":   {kernel.Transactions.Table(), kernel.Categories.Table(), kernel.PayeeAliases.Table()},
+		"transactions.shops":    {kernel.Transactions.Table(), kernel.PayeeAliases.Table()},
+		"transactions.waiting":  {kernel.TxnLinks.Table(), kernel.PayeeAliases.Table(), kernel.Rules.Table()},
+		"transactions.calendar": {kernel.TxnLinks.Table(), kernel.Accounts.Table(), kernel.SettingsTable, kernel.SettingValues.Table()},
+	}
+	for name, tables := range requiredReads {
+		for _, table := range tables {
+			if !slices.Contains(seen[name].Read, table) {
+				t.Errorf("%s did not read %q inside watched build (read=%v)", name, table, seen[name].Read)
+			}
 		}
 	}
 }

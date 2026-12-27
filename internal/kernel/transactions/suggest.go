@@ -40,7 +40,14 @@ func (b *books) habitsOf() (*kernelread.HabitBook, error) {
 		return b.habits, nil
 	}
 	learned, err := kernel.Cached(b.r, "transactions.habits", "", habitsDeps, nil, func() (*kernelread.HabitBook, error) {
-		builder := kernelread.NewHabitBuilder(b.categories, b.shop)
+		categories, err := kernel.List(b.r, kernel.Categories)
+		if err != nil {
+			return nil, err
+		}
+		if err := b.touchPayeeAliases(); err != nil {
+			return nil, err
+		}
+		builder := kernelread.NewHabitBuilder(categories, b.shop)
 		if err := kernel.Each(b.r, kernel.Transactions, func(t domain.Transaction) error {
 			builder.Add(t)
 			return nil
