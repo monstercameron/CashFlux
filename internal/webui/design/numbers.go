@@ -15,12 +15,17 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
+// writtenMinus undoes what the pages do to a minus sign, so that a copied amount can be pasted: a real
+// minus sign, and the joiner that keeps it on the line of its number.
+var writtenMinus = strings.NewReplacer("\u2212", "-", "\u2060", "")
+
 // readAmount reads an amount a person typed or pasted into minor units of a currency: "1,234.5",
 // "$1234.50", "−12" or a sum such as "12+8.50" or "20 - 3.50". What could mean two amounts is
 // refused with a reason, never guessed at. A minus sign without spaces is no sum, because a pasted
 // date has those too.
 func readAmount(text, code string) (int64, kit.Text) {
-	text = strings.ReplaceAll(strings.ReplaceAll(text, "\u2212", "-"), " - ", "+-")
+	text = writtenMinus.Replace(text)
+	text = strings.ReplaceAll(text, " - ", "+-")
 	terms := strings.Split(strings.TrimPrefix(strings.TrimSpace(text), "+"), "+")
 	var total int64
 	for _, term := range terms {

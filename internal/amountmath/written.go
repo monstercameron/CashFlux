@@ -32,6 +32,10 @@ const symbols = "$£€¥"
 // blanks separate thousands too: a space, the narrow and unbreakable ones, and apostrophes.
 const blanks = " \u00a0\u2009\u202f'\u2019"
 
+// minus turns a real minus sign into the typed one, without the joiner that keeps it on the line of
+// its number.
+var minus = strings.NewReplacer("\u2212", "-", "\u2060", "")
+
 // Read returns the minor units of an amount as people, banks and models write it: with a currency
 // sign, separators, a sign before or after it, parentheses or DR for money out, and CR for money in.
 // It never rounds. What cannot be read for certain is an error, not a different amount.
@@ -52,7 +56,7 @@ func Unsigned(text string, decimals int, sep Separators) (plain string, out bool
 	if len(text) > money.MaxAmountLength {
 		return "", false, fmt.Errorf("%w: the text is too long", money.ErrInvalidAmount)
 	}
-	s := strings.TrimSpace(strings.ReplaceAll(text, "\u2212", "-"))
+	s := strings.TrimSpace(minus.Replace(text))
 	in := false
 	switch end := strings.ToUpper(s); {
 	case strings.HasSuffix(end, "DR"):
