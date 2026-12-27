@@ -4,6 +4,7 @@ package store
 
 import (
 	"context"
+	"reflect"
 	"testing"
 	"time"
 
@@ -117,7 +118,7 @@ func TestOlderFileWithoutRateHistoryLoadsSameFigures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if gotTerms != wantTerms || gotSum != wantSum {
+	if !reflect.DeepEqual(gotTerms, wantTerms) || gotSum != wantSum {
 		t.Fatalf("older file payoff differs:\ngot:  %+v %+v\nwant: %+v %+v", gotTerms, gotSum, wantTerms, wantSum)
 	}
 	gotInt, err := repay.NewBook(acct, nil, first).Interest(domain.Transaction{Date: first})
