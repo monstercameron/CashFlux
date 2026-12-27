@@ -9,6 +9,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/carduse"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
@@ -279,8 +280,14 @@ func answer(debts *kernelread.Debts, cards []card) (Answer, error) {
 	if err != nil {
 		return Answer{}, err
 	}
-	if out.Percent, _, err = carduse.Percent(owed, limit); err != nil {
+	var ok bool
+	if out.Percent, ok, err = carduse.Percent(owed, limit); err != nil {
 		return Answer{}, err
+	}
+	if !ok {
+		if out.Percent, err = exactPercent(debts.Rates, cards); err != nil {
+			return Answer{}, err
+		}
 	}
 	if out.Above == 0 {
 		// Amounts that were rounded to the base currency may add up to a hair more than the target.
@@ -290,6 +297,41 @@ func answer(debts *kernelread.Debts, cards []card) (Answer, error) {
 	out.Case = High
 	out.Pay.Amount.Amount, err = sum(cards, func(c card) int64 { return c.pay })
 	return out, err
+}
+
+var (
+	oneRate, _    = money.NewRate(1, 1)
+	targetRate, _ = money.NewRate(carduse.Target, 100)
+)
+
+// exactPercent computes overall card utilization with exact rational rates when every counted card's
+// credit limit rounded to zero minor units in the household's base currency.
+func exactPercent(rates currency.Rates, cards []card) (int, error) {
+	var totalOwed, totalLimit money.Rate
+	for _, c := range cards {
+		if !c.counted {
+			continue
+		}
+		rate := rates.Rates[c.account.Currency]
+		whole := rates.TwoDecimals.Whole(c.account.Currency)
+		owedAmt, _ := money.NewRate(c.Owed.Amount, whole)
+		limitAmt, _ := money.NewRate(c.Limit.Amount, whole)
+		totalOwed = totalOwed.Add(rate.Mul(owedAmt))
+		totalLimit = totalLimit.Add(rate.Mul(limitAmt))
+	}
+	ratio, err := totalOwed.Div(totalLimit)
+	if err != nil {
+		return 0, err
+	}
+	pct, err := ratio.Of(100, money.RoundHalfAwayFromZero)
+	if err != nil {
+		return 0, err
+	}
+	switch {
+	case pct == 0 && totalOwed.Sign() > 0, pct == carduse.Target && ratio.Cmp(targetRate) > 0, pct == 100 && ratio.Cmp(oneRate) > 0:
+		pct++
+	}
+	return int(pct), nil
 }
 
 // overLimit are the cards above their limit, the furthest above first and those without an exchange
