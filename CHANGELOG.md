@@ -123,7 +123,7 @@ and every commit updates this file under `Unreleased`.
 ### Fixed
 - Undo and sync keep what was owed when a goal to pay off a debt began.
 - Interest on a loan no longer takes over a category for income from an entry somebody turned into money coming in.
-- A category that bills or goals spend from, or that has money back in it, can no longer become an income category, and a bill cannot be filed in one.
+- A category that bills or goals spend from can no longer become an income category, and a bill cannot be filed in one.
 - A bill that is overdue and pays a debt still says which debt.
 - Reports opens again when a category had more money back than spending and another came to nothing.
 - An account that becomes a debt keeps its balance with the sign of a debt.

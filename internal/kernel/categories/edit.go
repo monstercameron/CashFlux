@@ -251,16 +251,16 @@ func (b *books) reliesOn(ids []string) (spends string, source bool, err error) {
 	return "", source, nil
 }
 
-// hasExpenses reports whether any transaction that is no transfer and does not fit an income category
-// uses one of ids directly or in a split line, which prevents turning those categories into income
-// categories: money that went out, and money back.
+// hasExpenses reports whether any outgoing non-transfer transaction uses one of ids directly or
+// in a split line, which prevents turning those categories into income categories. Money back does not:
+// it loses its mark while its category is for income.
 func (b *books) hasExpenses(ids []string) bool {
 	in := make(map[string]bool, len(ids))
 	for _, id := range ids {
 		in[id] = true
 	}
 	for _, t := range b.transactions {
-		if t.IsTransfer() || t.CategoryFits(domain.KindIncome) {
+		if t.IsTransfer() || t.Amount.IsPositive() {
 			continue
 		}
 		if in[t.CategoryID] || slices.ContainsFunc(t.Splits, func(s domain.CategorySplit) bool { return in[s.CategoryID] }) {
