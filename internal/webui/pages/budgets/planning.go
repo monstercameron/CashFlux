@@ -77,7 +77,16 @@ func (p *plan) startOf() budgets.PlanStart {
 func (p *plan) planning(ctx context.Context, open record) h.Node {
 	first := open.proposal
 	if len(first.Rows) == 0 {
-		return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: kit.Msg("web.budgets.next.empty")})
+		o := widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: kit.Msg("web.budgets.next.empty")}
+		if p.canEdit() {
+			o.Actions = []widgets.Action{{
+				ID:      "plan-add-budget",
+				Label:   kit.Msg("web.budgets.add"),
+				Variant: kit.Primary,
+				OnClick: func() { p.open(panel{verb: openVerb, id: design.OpenNew}) },
+			}}
+		}
+		return design.EmptyState(ctx, o)
 	}
 	v := &planner{
 		plan: p, asked: open.asked, base: first.Total.Amount.Currency, do: design.NewCommand(ctx),

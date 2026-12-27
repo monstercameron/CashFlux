@@ -10,7 +10,9 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
 
 // Report R7-specialist-9-4: "5 open to-dos" in a budget drawer must link to
@@ -54,4 +56,15 @@ func TestSortThemCarriesMonthAndMember(t *testing.T) {
 	if href, _ := s2.Find("link", "Sort them").Attr("href"); href != "/transactions?category=none&member=ann&month=2026-02" {
 		t.Errorf("Feb+member Sort them href = %q, want /transactions?category=none&member=ann&month=2026-02", href)
 	}
+}
+
+// Report specialist-8 L-2: opening "Plan <month>" without any budgets or spending
+// offers an "Add budget" button right in the empty state.
+func TestEmptyPlanDrawerOffersAddBudget(t *testing.T) {
+	app := webuitest.New(t)
+	api := budgets.New(app.Kernel)
+	s := open(t, app, api, "/budgets?month=2027-01&open=plan")
+	s.WaitFor("empty plan drawer with Add budget", has(s, "There is no spending to plan from yet", "Add budget"))
+	inDrawer(s, "Add budget")
+	s.WaitFor("add budget form opened", has(s, "What is it for?"))
 }
