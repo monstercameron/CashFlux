@@ -117,10 +117,9 @@ type editor struct {
 }
 
 func (e editor) draw(ctx context.Context) h.Node {
-	saved := rx.New(false)
-	submitting := rx.New(false)
-	formErr := rx.New("")
-	holdDrawerClose(ctx, submitting.Get)
+	saved, submitting, slowSave, formErr := rx.New(false), rx.New(false), rx.New(false), rx.New("")
+	blocking := func(t *rx.Track) bool { return submitting.Get(t) && !slowSave.Get(t) }
+	holdDrawerClose(ctx, blocking)
 	GuardDirty(ctx, func(t *rx.Track) bool { return e.dirty(t) && !saved.Get(t) })
 	forgetRefusals(ctx, e.draft)
 	rx.WatchSync(ctx, func(t *rx.Track) {
@@ -131,12 +130,18 @@ func (e editor) draw(ctx context.Context) h.Node {
 		}
 	})
 	command := NewCommand(ctx)
-	done := func(kernel.Receipt) { saved.Set(true); formErr.Set(""); e.close() }
+	done := func(kernel.Receipt) {
+		saved.Set(true)
+		formErr.Set("")
+		if ctx.Err() == nil {
+			e.close()
+		}
+	}
 	leaving := func(t *rx.Track) bool { return e.closes && saved.Get(t) }
 	giveUp := e.giveUp
 	if giveUp != nil {
 		giveUp = func() {
-			if submitting.Peek() || leaving(rx.Untracked()) || command.IsBusy(rx.Untracked()) {
+			if blocking(rx.Untracked()) || leaving(rx.Untracked()) || command.IsBusy(rx.Untracked()) {
 				return
 			}
 			e.giveUp()
@@ -148,7 +153,7 @@ func (e editor) draw(ctx context.Context) h.Node {
 		Fields: fields, ErrorSummary: true, HeadingLevel: e.headingLevel, SubmitLabel: e.saveLabel, CancelLabel: e.giveUpLabel, OnCancel: giveUp,
 		StickyActions: e.closes,
 		Busy:          leaving, // until it is gone, or a second press would save twice
-		OnSubmit:      e.submitHandler(ctx, command, area, fields, submitting, formErr, undecidedText, done),
+		OnSubmit:      e.submitHandler(ctx, command, area, fields, submitting, slowSave, formErr, undecidedText, done),
 	}
 	if e.says != nil {
 		invalid := func(t *rx.Track) bool { return unreadDraft(fields, t) }
@@ -175,6 +180,9 @@ func (e editor) draw(ctx context.Context) h.Node {
 		h.If(func(t *rx.Track) bool { return formErr.Get(t) != "" }, func(context.Context) h.Node {
 			return h.P(formErrStyle.Sheet(), h.Role("alert"), h.Text(formErr.Get))
 		}),
+		h.If(slowSave.Get, func(context.Context) h.Node {
+			return h.P(slowSaveStyle.Sheet(), h.Role("status"), h.Text(kit.Msg("web.editor.savingSlow").Getter(ctx)))
+		}),
 		h.Div(buttonRoomStyle.Sheet(), h.Data("form-room", ""), plainForm(ctx, e.changed, opts)),
 		h.If(e.question.open.Get, e.question.dialog))
 	return h.Div(items...)
@@ -182,6 +190,10 @@ func (e editor) draw(ctx context.Context) h.Node {
 
 var formErrStyle = ds.Lazy{Build: func() css.Sheet {
 	return css.Style(css.Decls("margin: 0 0 var(--fw-space-sm); padding: var(--fw-space-sm) var(--fw-space-md); border-inline-start: var(--fw-border-width-strong) solid var(--fw-signal); border-radius: var(--fw-radius-sm); background: var(--fw-surface-alt); color: var(--fw-fg); font-size: var(--fw-text-sm)"))
+}}
+
+var slowSaveStyle = ds.Lazy{Build: func() css.Sheet {
+	return css.Style(css.Decls("margin: 0 0 var(--fw-space-sm); padding: var(--fw-space-sm) var(--fw-space-md); border-inline-start: var(--fw-border-width-strong) solid var(--fw-accent); border-radius: var(--fw-radius-sm); background: var(--fw-surface-alt); color: var(--fw-fg); font-size: var(--fw-text-sm)"))
 }}
 
 // editorRules keep "Fields to fix" error-summary links at least 24px tall (WCAG 2.5.8).
@@ -193,27 +205,41 @@ func editorRules() []css.GlobalRule {
 	}
 }
 
-func (e editor) submitHandler(ctx context.Context, command *Command, area *h.ElRef, fields []plainField, submitting *rx.Signal[bool], formErr *rx.Signal[string], undecidedText rx.Getter[string], done func(kernel.Receipt)) func(context.Context, turn) error {
+func (e editor) submitHandler(ctx context.Context, command *Command, area *h.ElRef, fields []plainField, submitting, slowSave *rx.Signal[bool], formErr *rx.Signal[string], undecidedText rx.Getter[string], done func(kernel.Receipt)) func(context.Context, turn) error {
 	return func(saving context.Context, _ turn) error {
 		submitting.Set(true)
+		slowSave.Set(false)
 		formErr.Set("")
-		defer submitting.Set(false)
-		receipt, refused := e.save(saving)
+		timer := time.AfterFunc(slowSaveAfter, func() {
+			if ctx.Err() == nil && submitting.Peek() {
+				slowSave.Set(true)
+			}
+		})
+		defer func() {
+			timer.Stop()
+			submitting.Set(false)
+			slowSave.Set(false)
+		}()
+		// Closing the drawer after slowSaveAfter must not abort an in-flight write.
+		saveCtx := context.WithoutCancel(saving)
+		receipt, refused := e.save(saveCtx)
 		switch {
 		case errors.Is(refused, errTheirs):
 			done(receipt)
 			return nil
 		case errors.Is(refused, errUndecided):
-			formErr.Set(undecidedText(rx.Untracked()))
-			leadToProblem(ctx, area, fields, refused)
+			if ctx.Err() == nil {
+				formErr.Set(undecidedText(rx.Untracked()))
+				leadToProblem(ctx, area, fields, refused)
+			}
 			return nil
 		}
-		err := command.Submit(saving, RunOpts{
+		err := command.Submit(saveCtx, RunOpts{
 			Do:   func(context.Context) (kernel.Receipt, error) { return receipt, refused },
 			Done: e.saved, Then: done, Final: e.final,
 		})
-		if err == nil {
-			return nil
+		if err == nil || ctx.Err() != nil {
+			return err
 		}
 		e.refuse(err) // opens a Fold with a refused field, or the form overlooks it
 		leadToProblem(ctx, area, fields, err)
@@ -352,6 +378,10 @@ func leadToProblem(ctx context.Context, area *h.ElRef, fields []plainField, err 
 
 // untilUnlocked is longer than a form takes to end, and to open again after a failed save.
 const untilUnlocked = 50 * time.Millisecond
+
+// slowSaveAfter is how long a pending save holds the drawer before showing a note and letting the
+// person close or cancel without stopping the write.
+var slowSaveAfter = 10 * time.Second
 
 // forgetRefusals drops what the kernel refused as soon as the record changes. A day can be refused
 // because of another day; correcting that other one has to be enough to save again.
