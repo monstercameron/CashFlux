@@ -146,6 +146,7 @@ func (m *pageMenu) dots(ctx context.Context, group, entry string, name kit.Text,
 		rx.OnCleanup(ctx, func() { m.holds = false })
 		return h.Div(menuDotsStyle.Sheet(), Menu(ctx, widgets.MenuOpts{
 			Common: kit.Common{Size: kit.SizeSm, AriaLabel: kit.Fn(func(t *rx.Track) string {
+				i18n.Locale(ctx)(t)
 				return i18n.T(ctx, "web.menu.more", i18n.Str("name", name.Getter(ctx)(t)))
 			}), Attrs: []h.Item{h.TabIndex(-1)}},
 			IconOnly: true, Variant: kit.Ghost, Leading: IconDots.Draw, Items: entries, Placement: a11y.BottomStart,
@@ -160,7 +161,7 @@ func (m *pageMenu) foot(ctx context.Context) h.Node {
 		return h.Fragment()
 	}
 	some := rx.NewMemo(ctx, func(t *rx.Track) bool { return m.hidden(t) > 0 })
-	says := kit.Fn(func(t *rx.Track) string { return i18n.Plural(ctx, "web.menu.hidden", float64(m.hidden(t))) })
+	says := kit.Fn(func(t *rx.Track) string { i18n.Locale(ctx)(t); return i18n.Plural(ctx, "web.menu.hidden", float64(m.hidden(t))) })
 	count := kit.Fn(func(t *rx.Track) string { return strconv.Itoa(m.hidden(t)) })
 	eye := func(ctx context.Context) h.Node {
 		return glyph.Glyph(ctx, glyph.Opts{Symbol: glyph.Eye, Decorative: true, Inline: true, Active: func(t *rx.Track) bool { return !m.bare.Get(t) }})

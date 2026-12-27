@@ -9,6 +9,7 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 
@@ -170,7 +171,7 @@ func (o DockOpts) draw(ctx context.Context, pinned rx.Getter[bool], height *rx.S
 			}
 		})
 		return h.Div(dockStyle.Sheet(), onScreen(), h.Data("dock", ""), h.BindAttr("data-pinned", said(pinned)), h.BindAttr("data-crowded", said(crowded)), heightOf(height),
-			h.Div(dockWords.Sheet(), h.BindAttr("data-crowded", said(crowded)), heightOf(words), o.words()),
+			h.Div(dockWords.Sheet(), h.BindAttr("data-crowded", said(crowded)), heightOf(words), o.words(ctx)),
 			h.Div(dockButton.Sheet(), h.BindAttr("data-crowded", said(crowded)), heightOf(button), mainButton(ctx, o.Main)))
 	}
 	if o.When == nil {
@@ -180,8 +181,9 @@ func (o DockOpts) draw(ctx context.Context, pinned rx.Getter[bool], height *rx.S
 }
 
 // words are not read out as they change: the answer of the page is.
-func (o DockOpts) words() h.Node {
-	return h.Key(func(t *rx.Track) string { return fmt.Sprint(o.Words(t)) }, func(ctx context.Context, _ string) h.Node {
+func (o DockOpts) words(ctx context.Context) h.Node {
+	language := i18n.Locale(ctx)
+	return h.Key(func(t *rx.Track) string { return language(t) + "\x00" + fmt.Sprint(o.Words(t)) }, func(ctx context.Context, _ string) h.Node {
 		var lines []h.Item
 		for _, sentence := range o.Words(rx.Untracked()) {
 			lines = append(lines, h.P(plainStyle.Sheet(), sentence.Nodes(ctx)))

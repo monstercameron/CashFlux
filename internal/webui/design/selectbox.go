@@ -60,7 +60,9 @@ func (s *Selection) groupBox(ctx context.Context, o RowsOpts, group rx.Read[Grou
 		}
 		return out
 	}
+	language := i18n.Locale(ctx)
 	label := kit.Fn(func(t *rx.Track) string {
+		language(t)
 		return i18n.T(ctx, "web.select.group", i18n.Str("group", group.Get(t).Title))
 	})
 	return h.If(func(t *rx.Track) bool { return s.active(t) && len(group.Get(t).Rows) > 0 }, func(ctx context.Context) h.Node {

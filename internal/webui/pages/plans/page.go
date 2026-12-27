@@ -130,7 +130,7 @@ func table(ctx context.Context, now facts) h.Node {
 			Common: kit.Common{AriaLabel: kit.Msg("web.plans.compare")}, Rows: rx.NewEqual(lines(now), nil), Ruled: true,
 			Key: func(l line) string { return l.id },
 			Columns: []widgets.Column[line]{
-				{ID: "what", Title: kit.Msg("web.plans.what"), RowHeader: true, Value: func(l line) string { return l.name.Resolve(ctx) }},
+				{ID: "what", Title: kit.Msg("web.plans.what"), RowHeader: true, Cell: func(ctx context.Context, l line) h.Node { return l.name.Node(ctx) }},
 				{ID: "free", Title: free, Cell: func(ctx context.Context, l line) h.Node { return l.free(ctx) }},
 				{ID: "cloud", Title: cloud, Cell: func(ctx context.Context, l line) h.Node { return l.cloud(ctx) }},
 			},

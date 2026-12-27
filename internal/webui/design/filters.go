@@ -144,6 +144,7 @@ func (f *filters) open() { f.rc.SetQuery(OpenKey, openFilters, router.WithScroll
 
 func (f *filters) name(ctx context.Context) kit.Text {
 	return kit.Fn(func(t *rx.Track) string {
+		i18n.Locale(ctx)(t)
 		if f.folded(t) {
 			return i18n.T(ctx, "web.filter.both")
 		}

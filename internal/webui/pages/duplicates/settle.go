@@ -120,7 +120,7 @@ func (d *deck) panel(ctx context.Context, common kit.Common, now rx.Getter[dupli
 				func(context.Context) h.Node { return d.buttons(now, c) },
 				func(ctx context.Context) h.Node { return d.outcome(ctx, now) },
 				func(ctx context.Context) h.Node { return d.tickList(ctx, now) },
-				func(context.Context) h.Node { return d.sideBySide(now, c) },
+				func(ctx context.Context) h.Node { return d.sideBySide(ctx, now, c) },
 			}})
 		},
 	})

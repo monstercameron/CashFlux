@@ -7,6 +7,7 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
@@ -58,18 +59,33 @@ var (
 // WhatIf is a slider to try something out with, and the sentence that says what it comes to. It is
 // the Control of a Showpiece, whose drawing follows the slider. Nothing is saved.
 func WhatIf(ctx context.Context, o WhatIfOpts) h.Node {
+	language := i18n.Locale(ctx)
 	heard := rx.New("")
 	first := true
+	lastLocale, lastText := "", ""
 	rx.WatchSync(ctx, func(t *rx.Track) {
+		loc := language(t)
 		text := spoken(ctx, o.Says(t))
 		if first {
 			first = false
+			lastLocale, lastText = loc, text
 			return
 		}
+		if loc != lastLocale {
+			lastLocale, lastText = loc, text
+			if heard.Peek() != "" {
+				heard.Set(text)
+			}
+			return
+		}
+		if text == lastText {
+			return
+		}
+		lastText = text
 		heard.Set(text)
 	})
 	return h.Div(whatIfStyle.Sheet(),
-		h.Div(whatIfSays.Sheet(), h.Key(func(t *rx.Track) string { return spoken(ctx, o.Says(t)) }, func(ctx context.Context, _ string) h.Node {
+		h.Div(whatIfSays.Sheet(), h.Key(func(t *rx.Track) string { return language(t) + spoken(ctx, o.Says(t)) }, func(ctx context.Context, _ string) h.Node {
 			var parts []h.Item
 			for _, s := range o.Says(rx.Untracked()) {
 				parts = append(parts, s.Nodes(ctx), h.T(" "))
@@ -78,15 +94,17 @@ func WhatIf(ctx context.Context, o WhatIfOpts) h.Node {
 		})),
 		// While it is dragged only the slider speaks. The sentence is read out when it rests.
 		h.Span(ds.SrOnly, h.Aria("live", "polite"), h.Text(heard.Get)),
-		h.Div(whatIfSlider.Sheet(), kit.Slider(ctx, kit.SliderOpts{
-			Common: kit.Common{ID: o.ID}, Label: o.Label, Value: o.Value, Max: float64(max(o.Stops-1, 1)), Step: 1, Marks: o.Marks,
-			Format: func(v float64) string { return o.Format(min(max(int(v), 0), o.Stops-1)) },
-			OnChange: func(v float64) {
-				heard.Set(spoken(ctx, o.Says(rx.Untracked())))
-				if o.Settled != nil {
-					o.Settled(int(v))
-				}
-			},
+		h.Div(whatIfSlider.Sheet(), h.Key(language, func(ctx context.Context, _ string) h.Node {
+			return kit.Slider(ctx, kit.SliderOpts{
+				Common: kit.Common{ID: o.ID}, Label: o.Label, Value: o.Value, Max: float64(max(o.Stops-1, 1)), Step: 1, Marks: o.Marks,
+				Format: func(v float64) string { return o.Format(min(max(int(v), 0), o.Stops-1)) },
+				OnChange: func(v float64) {
+					heard.Set(spoken(ctx, o.Says(rx.Untracked())))
+					if o.Settled != nil {
+						o.Settled(int(v))
+					}
+				},
+			})
 		})))
 }
 

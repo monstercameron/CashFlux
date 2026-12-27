@@ -84,7 +84,7 @@ func worksheet[T any](ctx context.Context, o WorksheetOpts[T], start T, again fu
 		items = append(items, h.H2(sectionTitleStyle.Sheet(), o.Title.Node(ctx)))
 	}
 	if o.Result != nil {
-		items = append(items, says(recordAnswerStyle.Sheet(), func(t *rx.Track) []Sentence {
+		items = append(items, says(ctx, recordAnswerStyle.Sheet(), func(t *rx.Track) []Sentence {
 			if unread(t) {
 				return nil
 			}

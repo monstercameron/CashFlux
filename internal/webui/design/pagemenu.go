@@ -99,6 +99,7 @@ func PageMenu(ctx context.Context, o PageMenuOpts) h.Node {
 		list,
 		h.On("pointerleave", func(h.Event) { m.point("") }),
 		h.P(menuNoneStyle.Sheet(), h.Aria("live", "polite"), h.Text(func(t *rx.Track) string {
+			i18n.Locale(ctx)(t)
 			if m.sought(t) == "" || m.firstVal.Get(t) != "" {
 				return ""
 			}
@@ -372,7 +373,7 @@ func (m *pageMenu) entry(ctx context.Context, groupID string, item rx.Read[MenuI
 		aItems = append(aItems, h.Href(first.Href))
 		if first.elsewhere() {
 			aItems = append(aItems, h.Attr("target", "_blank"), h.Attr("rel", "noopener noreferrer"))
-			words = append(words, h.Span(ds.SrOnly, h.T(" "+i18n.T(ctx, "web.menu.tab"))))
+			words = append(words, h.Span(ds.SrOnly, h.T(" "), kit.Msg("web.menu.tab").Node(ctx)))
 		} else if m.pathSel != nil {
 			aItems = append(aItems, h.BindAttr("aria-current", func(t *rx.Track) string {
 				if m.pathSel.IsSelected(t, first.Href) {

@@ -146,9 +146,10 @@ func dayOrNone(ctx context.Context, day, today time.Time) string {
 // sideBySide is the comparison. What is the same is quiet, what differs is lit, and where only one
 // value can stay, pressing one says which. A phone has no room for a column of names, so each name
 // stands above its values there.
-func (d *deck) sideBySide(now rx.Getter[duplicates.Comparison], c *choice) h.Node {
+func (d *deck) sideBySide(ctx context.Context, now rx.Getter[duplicates.Comparison], c *choice) h.Node {
+	language := i18n.Locale(ctx)
 	shape := func(t *rx.Track) string {
-		return comparisonKey(d.phone(t), now(t))
+		return language(t) + "\x00" + comparisonKey(d.phone(t), now(t))
 	}
 	return h.Key(shape, func(ctx context.Context, _ string) h.Node {
 		g := now(rx.Untracked())

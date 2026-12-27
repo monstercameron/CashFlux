@@ -254,7 +254,7 @@ func (e editor) complete() editor {
 func (e editor) above(ctx context.Context) []h.Item {
 	var items []h.Item
 	if e.answer != nil {
-		items = append(items, recordAnswer(e.answer))
+		items = append(items, recordAnswer(ctx, e.answer))
 	}
 	if len(e.links) > 0 {
 		items = append(items, h.Div(linksStyle.Sheet(), textLinks(rx.Const(e.links))))
@@ -315,8 +315,8 @@ func unreadDraft(fields []plainField, t *rx.Track) bool {
 
 // saysField puts sentences between the fields and the buttons of a form, which has no other place.
 func saysField(sentences rx.Getter[[]Sentence]) plainField {
-	return plainField{Field: widgets.Field{Name: "editor.says", Label: kit.Msg("web.editor.says"), Span: -1, Render: func(context.Context, widgets.FieldBinding) h.Node {
-		return says(saysStyle.Sheet(), sentences)
+	return plainField{Field: widgets.Field{Name: "editor.says", Label: kit.Msg("web.editor.says"), Span: -1, Render: func(ctx context.Context, _ widgets.FieldBinding) h.Node {
+		return says(ctx, saysStyle.Sheet(), sentences)
 	}}}
 }
 

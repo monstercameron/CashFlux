@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/validate"
@@ -54,7 +55,8 @@ func TimeShown(ctx context.Context, rc *router.Context, o RangeOpts) h.Node {
 			}
 		}, h.SkipEditable())
 	}
-	name := func(t *rx.Track) string { return o.Shown(t).name(ctx, o.Today(t)) }
+	language := i18n.Locale(ctx)
+	name := func(t *rx.Track) string { language(t); return o.Shown(t).name(ctx, o.Today(t)) }
 	title := kit.Msg("web.time")
 	return h.Div(key("[", -1), key("]", 1),
 		Button(ctx, kit.ButtonOpts{

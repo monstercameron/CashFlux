@@ -366,7 +366,7 @@ func (o ShowpieceOpts) under(ctx context.Context, s *stage, hold *leadHold) h.No
 		}))
 	}
 	if o.Note != nil {
-		items = append(items, h.If(func(t *rx.Track) bool { return len(o.Note(t)) > 0 }, func(context.Context) h.Node { return says(noteStyle.Sheet(), o.Note) }))
+		items = append(items, h.If(func(t *rx.Track) bool { return len(o.Note(t)) > 0 }, func(ctx context.Context) h.Node { return says(ctx, noteStyle.Sheet(), o.Note) }))
 	}
 	if o.Picture.parts != nil && !o.Picture.still {
 		items = append(items, kit.Disclosure(ctx, kit.DisclosureOpts{

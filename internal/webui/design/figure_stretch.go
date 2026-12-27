@@ -204,7 +204,7 @@ func (s *stretching) hint(ctx context.Context) h.Node {
 	return h.IfElse(s.chosen, func(ctx context.Context) h.Node {
 		return h.Div(textLinks(rx.Const([]widgets.Action{{ID: "whole", Label: kit.Msg("web.picture.whole"), OnClick: func() { s.clear() }}})))
 	}, func(ctx context.Context) h.Node {
-		return h.P(stretchHint.Sheet(), h.T(i18n.T(ctx, "web.picture.choose")))
+		return h.P(stretchHint.Sheet(), kit.Msg("web.picture.choose").Node(ctx))
 	})
 }
 

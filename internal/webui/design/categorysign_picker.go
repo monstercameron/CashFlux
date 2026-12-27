@@ -7,7 +7,6 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
@@ -81,7 +80,7 @@ func GlyphGrid(ctx context.Context, o GlyphGridOpts) h.Node {
 // on its border just like design.Smart.
 func GlyphProposalBadge(ctx context.Context, oldName, newName string) h.Node {
 	return h.Span(glyphProposalStyle.Sheet(), smartStyle.Sheet(),
-		h.Attr("title", i18n.T(ctx, "web.smart")), h.Data("smart", "true"),
+		kit.Msg("web.smart").Attr(ctx, "title"), h.Data("smart", "true"),
 		CategorySign(ctx, oldName),
 		h.Span(h.Aria("hidden", "true"), h.T("→")),
 		CategorySign(ctx, newName))

@@ -94,8 +94,11 @@ func (l *linePicture) draw(ctx context.Context, s *stage) h.Node {
 	// Without a line to compare with, another number of days is another picture: it is drawn anew
 	// instead of being bent.
 	parts = append(parts, h.Div(inkStyle.Sheet(), opened(ctx, s.name+" ink", ink...)), ruleAmounts(ctx, l.scale, l.money, l.figures), l.drops(), l.names(ctx), l.mark(ctx, s), s.veil(l.spot), s.pointer(l.spot), s.reader())
-	today := i18n.T(ctx, "web.picture.today")
-	return h.Div(h.Div(parts...), days(func(t *rx.Track) []dayLabel { return thinned(l.dayLabels(t, today)) }))
+	language := i18n.Locale(ctx)
+	return h.Div(h.Div(parts...), days(func(t *rx.Track) []dayLabel {
+		language(t)
+		return thinned(l.dayLabels(t, i18n.T(ctx, "web.picture.today")))
+	}))
 }
 
 // money writes an amount of the axis.

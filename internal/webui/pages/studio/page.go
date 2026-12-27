@@ -117,7 +117,7 @@ func Page(areas Areas) router.PageFunc {
 		}
 		making := func(t *rx.Track) bool { return p.at(t).making() }
 		add := widgets.Action{ID: "add", OnClick: p.add, Label: kit.Fn(func(t *rx.Track) string {
-			return kit.Msg("web.studio.add." + p.at(t).view).Resolve(ctx)
+			return kit.Msg("web.studio.add." + p.at(t).view).Getter(ctx)(t)
 		})}
 		return h.Fragment(
 			design.Page(ctx, design.PageOpts{

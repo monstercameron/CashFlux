@@ -125,7 +125,7 @@ func attention(ctx context.Context, p investments.Page) []design.Attention {
 			Action: widgets.Action{
 				ID: "update-" + b.AccountID, Label: kit.Msg("web.investments.behind.update"),
 				Href:  pageOf(accountsPage, "confirm", b.AccountID),
-				Attrs: []h.Item{h.Aria("label", i18n.T(ctx, "web.investments.behind.updateOf", i18n.Str("account", b.Account)))},
+				Attrs: []h.Item{kit.Msg("web.investments.behind.updateOf", i18n.Str("account", b.Account)).Attr(ctx, "aria-label")},
 			},
 		}
 	}

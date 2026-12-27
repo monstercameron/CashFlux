@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/web/graphics"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
 
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -240,9 +241,9 @@ func commonDay(bars []PaceBar) int {
 // today names the marks.
 func (p *pace) today(ctx context.Context) h.Node {
 	same := func(t *rx.Track) int { return commonDay(p.bars(t)) }
-	return h.If(func(t *rx.Track) bool { return same(t) > 0 }, func(context.Context) h.Node {
+	return h.If(func(t *rx.Track) bool { return same(t) > 0 }, func(ctx context.Context) h.Node {
 		return h.Div(paceHead.Sheet(), h.Aria("hidden", "true"), h.Div(paceHeadLane.Sheet(),
-			h.Span(paceTodayText.Sheet(), css.BindProp("--today", func(t *rx.Track) string { return percent(float64(same(t)) / 100 / p.full(t)) }), h.T(i18n.T(ctx, "web.picture.today")))))
+			h.Span(paceTodayText.Sheet(), css.BindProp("--today", func(t *rx.Track) string { return percent(float64(same(t)) / 100 / p.full(t)) }), kit.Msg("web.picture.today").Node(ctx))))
 	})
 }
 

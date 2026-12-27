@@ -244,7 +244,9 @@ func isSpendingCategory(open transactions.Form, id string) bool {
 // categoryHelp explains refund linking when incoming money uses a spending category, or notes
 // that the category was filled in from the last time this payee was paid.
 func categoryHelp(ctx context.Context, m *validate.TypedForm[entry], open transactions.Form, existing bool) kit.Text {
+	language := i18n.Locale(ctx)
 	return kit.Fn(func(t *rx.Track) string {
+		language(t)
 		now := m.Value(t)
 		if now.ComesIn && isSpendingCategory(open, now.CategoryID) {
 			return i18n.T(ctx, "web.transactions.form.refundHelp")
@@ -258,7 +260,9 @@ func categoryHelp(ctx context.Context, m *validate.TypedForm[entry], open transa
 
 // whoLabel asks who paid when the money comes in, and where it was spent when it goes out.
 func whoLabel(ctx context.Context, m *validate.TypedForm[entry]) kit.Text {
+	language := i18n.Locale(ctx)
 	return kit.Fn(func(t *rx.Track) string {
+		language(t)
 		if m.Value(t).ComesIn {
 			return i18n.T(ctx, "web.transactions.form.whom")
 		}

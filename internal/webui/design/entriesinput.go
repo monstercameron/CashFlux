@@ -255,7 +255,8 @@ func (l *entryList[E]) line(ctx context.Context, b widgets.FieldBinding, row *en
 	}), h.Div(controls...)}
 	removeLabel := kit.Msg("web.entries.remove")
 	if l.RemoveLabel != nil {
-		removeLabel = kit.Fn(func(t *rx.Track) string { return l.RemoveLabel(ctx, at.Get(t)+1) })
+		language := i18n.Locale(ctx)
+		removeLabel = kit.Fn(func(t *rx.Track) string { language(t); return l.RemoveLabel(ctx, at.Get(t)+1) })
 	}
 	remove := Button(ctx, kit.ButtonOpts{
 		Common: kit.Common{Disabled: eitherOf(b.Disabled, func(t *rx.Track) bool { return l.rows.Len(t) <= l.Min })},
@@ -288,10 +289,11 @@ func (l *entryList[E]) arrows(ctx context.Context, b widgets.FieldBinding, key i
 		}
 		rx.AfterCommit(ctx, button.Focus)
 	})
+	language := i18n.Locale(ctx)
 	arrow := func(el *h.ElRef, id, name string, icon Icon, by int, last func(*rx.Track) int) h.Node {
 		return Button(ctx, kit.ButtonOpts{
 			Common:   kit.Common{ID: b.ID + "-" + strconv.Itoa(key) + "-" + id, Attrs: []h.Item{h.Ref(el)}, Disabled: eitherOf(b.Disabled, func(t *rx.Track) bool { return at.Get(t) == last(t) })},
-			Label:    kit.Fn(func(t *rx.Track) string { return i18n.T(ctx, name, i18n.Int("place", at.Get(t)+1)) }),
+			Label:    kit.Fn(func(t *rx.Track) string { language(t); return i18n.T(ctx, name, i18n.Int("place", at.Get(t)+1)) }),
 			IconOnly: true, Leading: icon.Draw, Variant: kit.Ghost,
 			OnClick: func() {
 				pressed, l.moved = el, key

@@ -9,6 +9,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/a11y"
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
@@ -90,10 +91,11 @@ func KeyFigure(ctx context.Context, o KeyFigureOpts) h.Node {
 				items = append(items, h.P(keyAmount.Sheet(), toneAttr(tone), Counting(ctx, "key figure", func(t *rx.Track) string { return o.large(o.Figure(t).Amount) })))
 			}
 			items = append(items, h.If(func(t *rx.Track) bool { return len(o.Figure(t).Missing) > 0 }, func(ctx context.Context) h.Node {
-				return h.P(noteStyle.Sheet(), h.Text(func(t *rx.Track) string { now := o.Figure(t); return missingText(ctx, &now) }))
+				language := i18n.Locale(ctx)
+				return h.P(noteStyle.Sheet(), h.Text(func(t *rx.Track) string { language(t); now := o.Figure(t); return missingText(ctx, &now) }))
 			}))
 			if o.Note != nil {
-				items = append(items, h.If(func(t *rx.Track) bool { return len(o.Note(t)) > 0 }, func(context.Context) h.Node { return says(noteStyle.Sheet(), o.Note) }))
+				items = append(items, h.If(func(t *rx.Track) bool { return len(o.Note(t)) > 0 }, func(ctx context.Context) h.Node { return says(ctx, noteStyle.Sheet(), o.Note) }))
 			}
 			if o.Rows != nil {
 				items = append(items, o.sum(ctx))

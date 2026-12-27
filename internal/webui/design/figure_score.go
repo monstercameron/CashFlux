@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
 )
 
 // ScorePart is one thing a score is made of: "Cash to fall back on", "12 of 25", "Would last 2.3
@@ -319,9 +320,11 @@ func (o ScoreOpts) dial(ctx context.Context, s *stage) h.Node {
 		}),
 		h.Div(dialCentre.Sheet(),
 			h.Span(dialScore.Sheet(), Counting(ctx, s.name+" score", func(t *rx.Track) string { return strconv.Itoa(o.Score(t)) })),
-			h.Span(dialUnder.Sheet(), h.Data("tried", "false"), h.T(i18n.T(ctx, "web.picture.score.of"))),
+			h.Span(dialUnder.Sheet(), h.Data("tried", "false"), kit.Msg("web.picture.score.of").Node(ctx)),
 			h.If(tried, func(ctx context.Context) h.Node {
+				language := i18n.Locale(ctx)
 				return h.Span(dialUnder.Sheet(), h.Data("tried", "true"), h.Text(func(t *rx.Track) string {
+					language(t)
 					return i18n.T(ctx, "web.picture.score.today", i18n.Int("points", o.Today(t)))
 				}))
 			})),
@@ -418,7 +421,8 @@ func (o ScoreOpts) scoreScale(t *rx.Track) scale {
 func (o ScoreOpts) line(ctx context.Context, s *stage) h.Node {
 	plot := &h.ElRef{}
 	v := visitOf(ctx)
-	along := (&stage{name: s.name, parts: o.months, pointed: rx.New(""), label: rx.Const(i18n.T(ctx, "web.picture.score.months")),
+	language := i18n.Locale(ctx)
+	along := (&stage{name: s.name, parts: o.months, pointed: rx.New(""), label: func(t *rx.Track) string { language(t); return i18n.T(ctx, "web.picture.score.months") },
 		rest: func(t *rx.Track) string {
 			if all := o.months(t); len(all) > 0 {
 				return all[len(all)-1].ID
@@ -448,7 +452,7 @@ func (o ScoreOpts) line(ctx context.Context, s *stage) h.Node {
 		}
 		return 0, 0, false
 	}
-	head := h.Div(monthsHead.Sheet(), h.Span(monthsTitle.Sheet(), h.T(i18n.T(ctx, "web.picture.score.months"))), along.readout())
+	head := h.Div(monthsHead.Sheet(), h.Span(monthsTitle.Sheet(), kit.Msg("web.picture.score.months").Node(ctx)), along.readout())
 	return h.Div(h.Data("months", ""), head, h.Div(monthsStyle.Sheet(),
 		h.Div(monthsPlot.Sheet(), h.Ref(plot),
 			h.ForSlice(func(t *rx.Track) []float64 {
@@ -466,7 +470,7 @@ func (o ScoreOpts) line(ctx context.Context, s *stage) h.Node {
 			h.Div(layerQuick(), h.BindAttr("data-on", func(t *rx.Track) string { _, _, on := pointed(t); return boolText(on) }),
 				placed(func(t *rx.Track) float64 { x, _, _ := pointed(t); return x }, func(t *rx.Track) float64 { _, y, _ := pointed(t); return y }), h.Div(dotStyle.Sheet())),
 			along.reader()),
-		h.Div(daysStyle.Sheet(), h.Aria("hidden", "true"), h.ForSlice(func(t *rx.Track) []dayLabel { return thinned(o.monthLabels(t)) },
+		h.Div(daysStyle.Sheet(), h.Aria("hidden", "true"), h.ForSlice(func(t *rx.Track) []dayLabel { language(t); return thinned(o.monthLabels(t)) },
 			func(d dayLabel) string { return dayID(d.day) }, func(a, b dayLabel) bool { return a == b }, func(_ context.Context, item rx.Read[dayLabel], _ rx.Read[int]) h.Node {
 				return h.Span(dayStyle.Sheet(), css.BindProp("--at", func(t *rx.Track) string { return percent(item.Get(t).at) }), monthName.Sheet(),
 					h.BindAttr("data-end", func(t *rx.Track) string { return boolText(math.IsInf(item.Get(t).rank, 1)) }),

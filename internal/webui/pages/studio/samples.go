@@ -78,10 +78,12 @@ func (p *page) samples(ctx context.Context) h.Node {
 }
 
 func (p *page) sampler(ctx context.Context, all rx.Getter[[]studio.Ready]) h.Node {
+	language := i18n.Locale(ctx)
 	chosen := rx.New(shownSamples[0])
 	chips := make([]kit.Option, len(shownSamples))
 	for i, id := range shownSamples {
-		chips[i] = kit.Option{Value: id, Label: kit.Lit(readyTitle(ctx, id))}
+		id := id
+		chips[i] = kit.Option{Value: id, Label: kit.Fn(func(t *rx.Track) string { language(t); return readyTitle(ctx, id) })}
 	}
 	// The chosen one is drawn again when it, or what it shows, changes.
 	now := func(t *rx.Track) studio.Ready {
@@ -100,7 +102,7 @@ func (p *page) sampler(ctx context.Context, all rx.Getter[[]studio.Ready]) h.Nod
 				})
 		}},
 		{Body: func(ctx context.Context) h.Node {
-			return h.Div(h.Aria("live", "polite"), h.Key(func(t *rx.Track) string { one := now(t); return one.ID + shape(one.Shown) }, func(ctx context.Context, _ string) h.Node {
+			return h.Div(h.Aria("live", "polite"), h.Key(func(t *rx.Track) string { one := now(t); return language(t) + "\x00" + one.ID + shape(one.Shown) }, func(ctx context.Context, _ string) h.Node {
 				return p.finished(ctx, now(rx.Untracked()))
 			}))
 		}},

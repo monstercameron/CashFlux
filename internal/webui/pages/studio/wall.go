@@ -72,10 +72,11 @@ func (p *page) wall(ctx context.Context, found rx.Getter[studio.TileList]) h.Nod
 		}
 		return out
 	}
+	language := i18n.Locale(ctx)
 	return h.Div(ds.ColStack, h.ForSlice(places, func(id string) string { return id }, nil, func(ctx context.Context, item rx.Read[string], _ rx.Read[int]) h.Node {
 		place := item.Peek()
 		return design.Board(ctx, design.BoardOpts{
-			Title: kit.Fn(func(t *rx.Track) string { return boardTitle(ctx, board(t, place).Place) }),
+			Title: kit.Fn(func(t *rx.Track) string { language(t); return boardTitle(ctx, board(t, place).Place) }),
 			Count: func(t *rx.Track) int { return len(board(t, place).Tiles) },
 			Near:  true, Short: true,
 			Tiles: func(t *rx.Track) []design.Placed {
@@ -163,7 +164,8 @@ func (p *page) onWall(ctx context.Context, row rx.Getter[studio.TileRow], canEdi
 			return stacked(ctx,
 				content,
 				func(ctx context.Context) h.Node {
-					also := func(t *rx.Track) string { return alsoText(ctx, row(t).Places) }
+					language := i18n.Locale(ctx)
+					also := func(t *rx.Track) string { language(t); return alsoText(ctx, row(t).Places) }
 					return h.If(func(t *rx.Track) bool { return also(t) != "" }, func(context.Context) h.Node { return h.P(ds.Muted, h.Text(also)) })
 				})
 		},
@@ -179,7 +181,8 @@ func (p *page) onWall(ctx context.Context, row rx.Getter[studio.TileRow], canEdi
 
 // small is what a tile shows on the wall.
 func (p *page) small(ctx context.Context, now rx.Getter[studio.Shown]) h.Node {
-	return h.Key(func(t *rx.Track) string { return shape(now(t)) }, func(ctx context.Context, _ string) h.Node {
+	language := i18n.Locale(ctx)
+	return h.Key(func(t *rx.Track) string { return language(t) + "\x00" + shape(now(t)) }, func(ctx context.Context, _ string) h.Node {
 		shown := now(rx.Untracked())
 		// What fails says why in its own place.
 		if nothing := emptyText(ctx, shown, false); nothing != nil {

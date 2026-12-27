@@ -418,15 +418,19 @@ func tile(ctx context.Context, board BoardOpts, o Tile, place rx.Read[Placed], f
 		parts = append(parts, opensTile(ctx, o.Open))
 	}
 	if len(o.Menu) > 0 {
-		more := kit.Fn(func(t *rx.Track) string { return i18n.T(ctx, "web.row.more", i18n.Str("name", o.Title.Getter(ctx)(t))) })
+		more := kit.Fn(func(t *rx.Track) string {
+			i18n.Locale(ctx)(t)
+			return i18n.T(ctx, "web.row.more", i18n.Str("name", o.Title.Getter(ctx)(t)))
+		})
 		parts = append(parts, h.Div(tileMenu.Sheet(), dots(ctx, widgets.MenuOpts{Common: kit.Common{AriaLabel: more}, Items: o.Menu})))
 	}
+	language := i18n.Locale(ctx)
 	return tileFrame(ctx, id, o.Grows, append(parts, h.Key(state, func(ctx context.Context, now tileState) h.Node {
 		switch now {
 		case tileBroken:
 			return tileFailed(ctx, o.Failed(rx.Untracked()), o.Retry)
 		case tileEmpty:
-			return h.Key(func(t *rx.Track) string { return emptyShape(ctx, o.Empty(t)) }, func(ctx context.Context, _ string) h.Node {
+			return h.Key(func(t *rx.Track) string { return language(t) + emptyShape(ctx, o.Empty(t)) }, func(ctx context.Context, _ string) h.Node {
 				return emptyTile(ctx, newest(o.Empty(rx.Untracked())))
 			})
 		}
@@ -461,7 +465,8 @@ func tileFrame(ctx context.Context, titleID, grows string, parts ...h.Item) h.No
 func tileContent(ctx context.Context, board BoardOpts, o Tile, lines int, forceShow *rx.Signal[bool]) h.Node {
 	var parts []h.Item
 	if o.Says != nil {
-		parts = append(parts, h.Key(func(t *rx.Track) string { return fmt.Sprint(newest(o.Says(t))) }, func(ctx context.Context, _ string) h.Node {
+		language := i18n.Locale(ctx)
+		parts = append(parts, h.Key(func(t *rx.Track) string { return language(t) + fmt.Sprint(newest(o.Says(t))) }, func(ctx context.Context, _ string) h.Node {
 			if says := o.Says(rx.Untracked()); says != nil {
 				return h.P(tileSays.Sheet(), says.Nodes(ctx))
 			}

@@ -45,9 +45,10 @@ func (s Share) ink() string {
 	return "var(--fw-border-strong)"
 }
 
-// shareBar draws the shares of a row. It is drawn again when one of them changes.
-func shareBar(item rx.Read[Row]) h.Node {
-	return h.Key(func(t *rx.Track) string { return fmt.Sprint(item.Get(t).Shares) }, func(ctx context.Context, _ string) h.Node {
+// shareBar draws the shares of a row. It is drawn again when one of them or the language changes.
+func shareBar(ctx context.Context, item rx.Read[Row]) h.Node {
+	language := i18n.Locale(ctx)
+	return h.Key(func(t *rx.Track) string { return language(t) + fmt.Sprint(item.Get(t).Shares) }, func(ctx context.Context, _ string) h.Node {
 		var names []string
 		bar := []h.Item{meterStyle.Sheet(), sharesStyle.Sheet(), h.Role("img")}
 		for _, share := range item.Peek().Shares {

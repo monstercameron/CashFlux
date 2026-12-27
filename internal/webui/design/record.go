@@ -10,6 +10,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/a11y"
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
@@ -73,7 +74,7 @@ var (
 // Record is a record to read, inside a Drawer: its answer, what needs attention, what can be done
 // with it, then its sections. The drawer keeps its own button to close in sight.
 func Record(ctx context.Context, o RecordOpts) h.Node {
-	items := []h.Item{recordStyle.Sheet(), h.Data("record", ""), h.Div(openingStyle.Sheet(), recordAnswer(o.Answer), recordAttention(o.Attention), recordActions(ctx, o))}
+	items := []h.Item{recordStyle.Sheet(), h.Data("record", ""), h.Div(openingStyle.Sheet(), recordAnswer(ctx, o.Answer), recordAttention(ctx, o.Attention), recordActions(ctx, o))}
 	for _, section := range o.Sections {
 		items = append(items, recordSection(ctx, section))
 	}
@@ -81,17 +82,18 @@ func Record(ctx context.Context, o RecordOpts) h.Node {
 }
 
 // RecordAnswer draws the opening sentence of a drawer panel in the shared size and face.
-func RecordAnswer(_ context.Context, answer rx.Getter[[]Sentence]) h.Node {
-	return recordAnswer(answer)
+func RecordAnswer(ctx context.Context, answer rx.Getter[[]Sentence]) h.Node {
+	return recordAnswer(ctx, answer)
 }
 
 // recordAnswer is read out when it changes, for example after a payment.
-func recordAnswer(answer rx.Getter[[]Sentence]) h.Node {
+func recordAnswer(ctx context.Context, answer rx.Getter[[]Sentence]) h.Node {
 	if answer == nil {
 		return h.Fragment()
 	}
+	language := i18n.Locale(ctx)
 	return h.P(recordAnswerStyle.Sheet(), h.Data("answer", ""), h.Aria("live", "polite"), h.Aria("atomic", "true"),
-		h.Key(func(t *rx.Track) string { return fmt.Sprint(answer(t)) }, func(ctx context.Context, _ string) h.Node {
+		h.Key(func(t *rx.Track) string { return language(t) + fmt.Sprint(answer(t)) }, func(ctx context.Context, _ string) h.Node {
 			var parts []h.Item
 			for i, sentence := range answer(rx.Untracked()) {
 				if i > 0 {
@@ -103,15 +105,16 @@ func recordAnswer(answer rx.Getter[[]Sentence]) h.Node {
 		}))
 }
 
-func recordAttention(entries rx.Getter[[]Attention]) h.Node {
+func recordAttention(ctx context.Context, entries rx.Getter[[]Attention]) h.Node {
 	if entries == nil {
 		return h.Fragment()
 	}
+	language := i18n.Locale(ctx)
 	return h.If(func(t *rx.Track) bool { return len(entries(t)) > 0 }, func(ctx context.Context) h.Node {
 		return h.Ul(attentionStyle.Sheet(), kit.Msg("web.attention").Attr(ctx, "aria-label"),
 			h.ForSlice(entries, func(a Attention) string { return a.ID }, func(a, b Attention) bool { return reflect.DeepEqual(a, b) },
 				func(_ context.Context, item rx.Read[Attention], _ rx.Read[int]) h.Node {
-					return h.Li(h.Key(func(t *rx.Track) string { return fmt.Sprint(item.Get(t).Tone, item.Get(t).Text) }, func(ctx context.Context, _ string) h.Node {
+					return h.Li(h.Key(func(t *rx.Track) string { return language(t) + fmt.Sprint(item.Get(t).Tone, item.Get(t).Text) }, func(ctx context.Context, _ string) h.Node {
 						a := item.Peek()
 						tone := widgets.ToneWarning
 						if a.Tone == Bad {

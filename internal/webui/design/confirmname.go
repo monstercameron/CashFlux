@@ -38,7 +38,9 @@ func ConfirmName(ctx context.Context, o ConfirmNameOpts) h.Node {
 			typed.Set("")
 		}
 	})
+	language := i18n.Locale(ctx)
 	name := func(t *rx.Track) string {
+		language(t)
 		if name := strings.TrimSpace(o.Name(t)); name != "" {
 			return name
 		}
@@ -57,7 +59,10 @@ func ConfirmName(ctx context.Context, o ConfirmNameOpts) h.Node {
 		Body: func(ctx context.Context) h.Node {
 			return kit.TextField(ctx, kit.TextFieldOpts{
 				Common: kit.Common{Attrs: []h.Item{h.Ref(field)}}, Value: typed, Autocomplete: "off", NoSpellcheck: true,
-				Label: kit.Fn(func(t *rx.Track) string { return i18n.T(ctx, "web.confirm.type", i18n.Str("name", name(t))) }),
+				Label: kit.Fn(func(t *rx.Track) string {
+					language(t)
+					return i18n.T(ctx, "web.confirm.type", i18n.Str("name", name(t)))
+				}),
 			})
 		},
 	}})

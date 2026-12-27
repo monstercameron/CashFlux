@@ -67,7 +67,7 @@ func drawRow(ctx context.Context, o RowsOpts, item rx.Read[Row], tree rx.Getter[
 		parts = append(parts, h.Div(rowMeterStyle.Sheet(), meter(func(t *rx.Track) Meter { return newest(item.Get(t).Meter) }, id+"-meter", id)))
 	}
 	if row.Meter == nil && len(row.Shares) > 0 {
-		parts = append(parts, h.Div(rowMeterStyle.Sheet(), shareBar(item)))
+		parts = append(parts, h.Div(rowMeterStyle.Sheet(), shareBar(ctx, item)))
 	}
 	if row.hasCourse() {
 		parts = append(parts, courseLine(item))
@@ -278,6 +278,7 @@ func actionOpts(ctx context.Context, first widgets.Action, now rx.Getter[widgets
 
 func rowMenu(ctx context.Context, item rx.Read[Row], onOpen func(open bool)) h.Node {
 	label := kit.Fn(func(t *rx.Track) string {
+		i18n.Locale(ctx)(t)
 		if own := item.Get(t).MenuLabel; !own.Zero() {
 			return own.Getter(ctx)(t)
 		}
@@ -310,7 +311,10 @@ func dotsLazy(ctx context.Context, o widgets.MenuOpts, buildItems func(context.C
 
 // nameText is a message with the name of the record in it.
 func nameText(ctx context.Context, item rx.Read[Row], key string) kit.Text {
-	return kit.Fn(func(t *rx.Track) string { return i18n.T(ctx, key, i18n.Str("name", item.Get(t).Title)) })
+	return kit.Fn(func(t *rx.Track) string {
+		i18n.Locale(ctx)(t)
+		return i18n.T(ctx, key, i18n.Str("name", item.Get(t).Title))
+	})
 }
 
 // shapeOf says which parts a row has. A row is drawn again when it changes. It is asked for every row

@@ -301,13 +301,13 @@ func (o WaysOpts) draw(ctx context.Context, s *stage) h.Node {
 				return h.Li(reasonItem.Sheet(), h.Data("way", id), o.wayOf(ctx, s, item),
 					h.If(under, func(ctx context.Context) h.Node { return h.Div(wayUnder.Sheet(), o.Under(ctx, id)) }))
 			})),
-		o.years())
+		o.years(ctx))
 }
 
 // head names the line of today.
 func (o WaysOpts) head(ctx context.Context) h.Node {
 	return h.Div(wayHead.Sheet(), wayTodayRow.Sheet(), h.Aria("hidden", "true"), h.Div(paceHeadLane.Sheet(),
-		h.Span(paceTodayText.Sheet(), css.BindProp("--today", func(t *rx.Track) string { return percent(o.line(t).place(o.Today)) }), h.T(i18n.T(ctx, "web.picture.today")))))
+		h.Span(paceTodayText.Sheet(), css.BindProp("--today", func(t *rx.Track) string { return percent(o.line(t).place(o.Today)) }), kit.Msg("web.picture.today").Node(ctx))))
 }
 
 // slimYears are the labels with room for letters twice as large. Each stands in the middle of its place,
@@ -330,15 +330,17 @@ func slimYears(all []dayLabel) []dayLabel {
 }
 
 // years writes the time under the ways. Over more than a year the same month stands there twice.
-func (o WaysOpts) years() h.Node {
+func (o WaysOpts) years(ctx context.Context) h.Node {
+	language := i18n.Locale(ctx)
 	labels := func(t *rx.Track) []dayLabel {
+		language(t)
 		line := o.line(t)
 		return slices.DeleteFunc(thinned(calendar(line.first, line.last, line.place)), func(d dayLabel) bool { return d.at < 0.06 || d.at > 0.94 })
 	}
 	return h.Div(wayHead.Sheet(), wayYearRow.Sheet(), h.Aria("hidden", "true"), h.Div(wayYears.Sheet(), h.ForSlice(labels, func(d dayLabel) string { return d.text + percent(d.at) }, func(a, b dayLabel) bool { return a == b },
 		func(_ context.Context, item rx.Read[dayLabel], _ rx.Read[int]) h.Node {
 			stays := h.BindAttr("data-slim", func(t *rx.Track) string { return boolText(slices.Contains(slimYears(labels(t)), item.Get(t))) })
-			return h.Span(wayYear.Sheet(), stays, css.BindProp("--at", func(t *rx.Track) string { return percent(item.Get(t).at) }), h.T(item.Peek().text))
+			return h.Span(wayYear.Sheet(), stays, css.BindProp("--at", func(t *rx.Track) string { return percent(item.Get(t).at) }), h.Text(func(t *rx.Track) string { return item.Get(t).text }))
 		})))
 }
 
