@@ -72,6 +72,10 @@ func (b *Book) Follow(part Part, changes []Change, scope Scope) ([]Booked, error
 	for _, month := range slices.Sorted(maps.Keys(left)) {
 		done = append(done, b.Release(part, month)...)
 	}
+	needed := b.seconds()
+	if len(changes) > 0 {
+		done = append(done, b.releaseSeconds(part, needed)...)
+	}
 	slices.SortFunc(fresh, ComparePayments)
 	first := map[string]domain.Transaction{}
 	for _, payment := range fresh {
@@ -107,7 +111,7 @@ func (b *Book) Follow(part Part, changes []Change, scope Scope) ([]Booked, error
 			done = append(done, Booked{Change: Change{After: entry}, Payment: &payment})
 		}
 	}
-	return done, nil
+	return append(done, b.bookSeconds(part, needed, changes, fresh)...), nil
 }
 
 // Release takes back the entry of a month in which nothing is paid any more, or for which the
@@ -115,7 +119,7 @@ func (b *Book) Follow(part Part, changes []Change, scope Scope) ([]Booked, error
 // turned into a transfer stays.
 func (b *Book) Release(part Part, month string) []Booked {
 	i := b.Find(part.Prefix + b.Account.ID + "-" + month)
-	if i < 0 || b.Rows[i].Cleared || b.Rows[i].IsTransfer() || b.Rows[i].ShareSource == domain.ShareByPerson {
+	if i < 0 || b.protected(b.Rows[i]) {
 		return nil
 	}
 	entry := b.Rows[i]
@@ -124,6 +128,12 @@ func (b *Book) Release(part Part, month string) []Booked {
 	}
 	b.Rows = slices.Delete(slices.Clone(b.Rows), i, i+1)
 	return []Booked{{Change: Change{Before: &entry}}}
+}
+
+// protected reports whether an entry stays as it is: it was matched with a statement, corrected by a person, or
+// turned into a transfer.
+func (b *Book) protected(entry domain.Transaction) bool {
+	return entry.Cleared || entry.IsTransfer() || entry.ShareSource == domain.ShareByPerson
 }
 
 // bookFor books the part of a payment. It books nothing when the month has an earlier saved payment

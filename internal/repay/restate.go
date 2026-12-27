@@ -80,10 +80,16 @@ func (b *Book) Restate(part Part, month string) (before, after *domain.Transacti
 		return nil, nil, nil
 	}
 	entry := b.Rows[i]
-	if entry.Cleared || entry.IsTransfer() || entry.ShareSource == domain.ShareByPerson || b.confirmedAfter(entry) {
+	if b.protected(entry) || b.confirmedAfter(entry) {
 		return nil, nil, nil
 	}
-	payment, ok := b.Anchor(part, month)
+	var payment domain.Transaction
+	ok := false
+	if first := monthOfKey(month); first == month {
+		payment, ok = b.Anchor(part, month)
+	} else if payment, ok = b.seconds()[first]; !ok && b.Account.PaymentIncludes == nil {
+		payment, ok = entry, true // nothing is included any more, so it comes to nothing like the first one
+	}
 	if !ok || b.confirmedAfter(payment) {
 		return nil, nil, nil
 	}

@@ -156,7 +156,7 @@ func PreviewTermsChange(before, after domain.Account, all []domain.Transaction, 
 		if !ok {
 			month, _ = strings.CutPrefix(id, IncludedPrefix+after.ID+"-")
 		}
-		changedMonths[month] = true
+		changedMonths[monthOfKey(month)] = true
 		diff, err := money.Sub(oldStated, newStated)
 		if err != nil {
 			return 0, 0, err
