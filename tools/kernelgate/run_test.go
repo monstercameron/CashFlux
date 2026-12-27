@@ -322,10 +322,11 @@ CHECK_DEADLOCK FALSE
 
 func TestEvaluateTLC(t *testing.T) {
 	exitErr := errors.New("exit status 12")
-	cfgSingle := parseTLAConfig("SPECIFICATION Spec\nINVARIANT AskedOnce\nCHECK_DEADLOCK FALSE\n")
-	cfgMulti := parseTLAConfig("SPECIFICATION Spec\nINVARIANTS TypeOK NothingLeft BookedOnce\nCHECK_DEADLOCK FALSE\n")
-	cfgExpected := parseTLAConfig("\\* EXPECT: BookedOnce\nSPECIFICATION Spec\nINVARIANTS NothingLeft BookedOnce\nCHECK_DEADLOCK FALSE\n")
-	cfgProp := parseTLAConfig("SPECIFICATION Spec\nPROPERTY Shown\nCHECK_DEADLOCK FALSE\n")
+	cfgSingle := parseTLAConfig("\\* EXPECT: AskedOnce\nSPECIFICATION Spec\nINVARIANT AskedOnce\nCHECK_DEADLOCK FALSE\n")
+	cfgNoExpect := parseTLAConfig("SPECIFICATION Spec\nINVARIANT AskedOnce\nCHECK_DEADLOCK FALSE\n")
+	cfgUndeclaredExpect := parseTLAConfig("\\* EXPECT: MissingRule\nSPECIFICATION Spec\nINVARIANT AskedOnce\nCHECK_DEADLOCK FALSE\n")
+	cfgExpected := parseTLAConfig("\\* EXPECT: BookedOnce\nSPECIFICATION Spec\nINVARIANTS TypeOK NothingLeft BookedOnce\nCHECK_DEADLOCK FALSE\n")
+	cfgProp := parseTLAConfig("\\* EXPECT: Shown\nSPECIFICATION Spec\nPROPERTY Shown\nCHECK_DEADLOCK FALSE\n")
 	cfgExpectTypeOK := parseTLAConfig("\\* EXPECT: TypeOK\nSPECIFICATION Spec\nINVARIANTS TypeOK NothingLeft\nCHECK_DEADLOCK FALSE\n")
 
 	cases := []struct {
@@ -342,7 +343,7 @@ func TestEvaluateTLC(t *testing.T) {
 			name:       "normal config with over 999 states keeps full count",
 			cfgName:    "DebtRound.cfg",
 			spec:       "DebtRound",
-			cfg:        cfgSingle,
+			cfg:        cfgNoExpect,
 			out:        "5,432 states generated, 1,234 distinct states found, 0 states left on queue.\n",
 			wantResult: "DebtRound 1,234 states",
 		},
@@ -356,7 +357,7 @@ func TestEvaluateTLC(t *testing.T) {
 			wantProblem: "Temporal properties were violated",
 		},
 		{
-			name:    "broken config passes on declared invariant violation",
+			name:    "broken config passes on expected invariant violation",
 			cfgName: "DebtRound.no-note.broken.cfg",
 			spec:    "DebtRound",
 			cfg:     cfgSingle,
@@ -364,7 +365,7 @@ func TestEvaluateTLC(t *testing.T) {
 			runErr:  exitErr,
 		},
 		{
-			name:    "broken config passes on declared action property violation",
+			name:    "broken config passes on expected action property violation",
 			cfgName: "Proposal.no-seen-check.broken.cfg",
 			spec:    "Proposal",
 			cfg:     cfgProp,
@@ -372,7 +373,7 @@ func TestEvaluateTLC(t *testing.T) {
 			runErr:  exitErr,
 		},
 		{
-			name:    "broken config passes on temporal property violation when PROPERTY declared",
+			name:    "broken config passes on temporal property violation when PROPERTY expected",
 			cfgName: "SyncLog.no-sync.broken.cfg",
 			spec:    "SyncLog",
 			cfg:     cfgProp,
@@ -386,6 +387,24 @@ func TestEvaluateTLC(t *testing.T) {
 			cfg:     cfgExpected,
 			out:     "Error: Invariant BookedOnce is violated.\n",
 			runErr:  exitErr,
+		},
+		{
+			name:        "broken config fails without EXPECT annotation",
+			cfgName:     "DebtRound.no-note.broken.cfg",
+			spec:        "DebtRound",
+			cfg:         cfgNoExpect,
+			out:         "Error: Invariant AskedOnce is violated.\n",
+			runErr:      exitErr,
+			wantProblem: `broken config must declare '\* EXPECT: <Rule>'`,
+		},
+		{
+			name:        "broken config fails when EXPECT is not declared in config",
+			cfgName:     "DebtRound.no-note.broken.cfg",
+			spec:        "DebtRound",
+			cfg:         cfgUndeclaredExpect,
+			out:         "Error: Invariant AskedOnce is violated.\n",
+			runErr:      exitErr,
+			wantProblem: `EXPECT "MissingRule" is not declared`,
 		},
 		{
 			name:        "broken config fails when EXPECT mismatches violated invariant",
@@ -427,10 +446,10 @@ func TestEvaluateTLC(t *testing.T) {
 			name:        "broken config fails if unexpected TypeOK is violated",
 			cfgName:     "Schedule.no-guard.broken.cfg",
 			spec:        "Schedule",
-			cfg:         cfgMulti,
+			cfg:         cfgExpected,
 			out:         "Error: Invariant TypeOK is violated.\n",
 			runErr:      exitErr,
-			wantProblem: "violated TypeOK instead of a safety invariant",
+			wantProblem: `violated invariant "TypeOK", expected BookedOnce`,
 		},
 		{
 			name:    "broken config passes when TypeOK is explicitly expected",
@@ -470,6 +489,41 @@ func TestEvaluateTLC(t *testing.T) {
 				t.Errorf("problem = %q, want substring %q", prob, tc.wantProblem)
 			}
 		})
+	}
+}
+
+func TestBrokenConfigExpectProblems(t *testing.T) {
+	root := t.TempDir()
+	area := filepath.Join(root, "sample")
+	if err := os.MkdirAll(area, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeCfg := func(name, body string) {
+		if err := os.WriteFile(filepath.Join(area, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeCfg("Good.ok.broken.cfg", "\\* EXPECT: Safety\nSPECIFICATION Spec\nINVARIANT Safety\n")
+	writeCfg("GoodProp.ok.broken.cfg", "\\* EXPECT: Live\nSPECIFICATION Spec\nPROPERTY Live\n")
+	writeCfg("Normal.cfg", "SPECIFICATION Spec\nINVARIANT Safety\n")
+	writeCfg("Missing.bad.broken.cfg", "SPECIFICATION Spec\nINVARIANT Safety\n")
+	writeCfg("Typo.bad.broken.cfg", "\\* EXPECT: NotDeclared\nSPECIFICATION Spec\nINVARIANT Safety\n")
+
+	probs := brokenConfigExpectProblems(root, false)
+	if len(probs) != 2 {
+		t.Fatalf("got %d problems (%v), want 2", len(probs), probs)
+	}
+	if !strings.Contains(probs[0], "Missing.bad.broken.cfg") || !strings.Contains(probs[0], "must declare") {
+		t.Errorf("probs[0] = %q, want missing EXPECT error", probs[0])
+	}
+	if !strings.Contains(probs[1], "Typo.bad.broken.cfg") || !strings.Contains(probs[1], "not declared") {
+		t.Errorf("probs[1] = %q, want undeclared EXPECT error", probs[1])
+	}
+}
+
+func TestRepoBrokenConfigsHaveExpect(t *testing.T) {
+	if probs := brokenConfigExpectProblems(filepath.Join("..", "..", "formal"), false); len(probs) != 0 {
+		t.Errorf("broken configs missing or invalid EXPECT:\n%s", strings.Join(probs, "\n"))
 	}
 }
 

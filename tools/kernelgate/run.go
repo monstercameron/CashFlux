@@ -672,41 +672,59 @@ func parseTLAConfig(content string) tlaConfig {
 }
 
 func checkBrokenViolation(name string, cfg tlaConfig, v tlcViolation) string {
-	if len(cfg.expected) > 0 {
-		if v.name != "" {
-			if !slices.Contains(cfg.expected, v.name) {
-				return fmt.Sprintf("%s: violated %s %q, expected %s", name, v.kind, v.name, strings.Join(cfg.expected, " or "))
-			}
+	if len(cfg.expected) == 0 {
+		return name + `: broken config must declare '\* EXPECT: <Rule>'`
+	}
+	for _, want := range cfg.expected {
+		if !slices.Contains(cfg.invariants, want) && !slices.Contains(cfg.properties, want) {
+			return fmt.Sprintf("%s: EXPECT %q is not declared under INVARIANT or PROPERTY", name, want)
+		}
+	}
+	if v.name != "" {
+		if !slices.Contains(cfg.expected, v.name) {
+			return fmt.Sprintf("%s: violated %s %q, expected %s", name, v.kind, v.name, strings.Join(cfg.expected, " or "))
+		}
+		return ""
+	}
+	for _, want := range cfg.expected {
+		if slices.Contains(cfg.properties, want) {
 			return ""
 		}
+	}
+	return fmt.Sprintf("%s: violated temporal property, expected %s", name, strings.Join(cfg.expected, " or "))
+}
+
+// brokenConfigExpectProblems checks that every *.broken.cfg under formalDir declares at least
+// one \* EXPECT: <Rule> annotation naming an INVARIANT or PROPERTY declared in that config.
+func brokenConfigExpectProblems(formalDir string, honorArea bool) []string {
+	configs, err := filepath.Glob(filepath.Join(filepath.FromSlash(formalDir), "*", "*.broken.cfg"))
+	if err != nil {
+		return []string{err.Error()}
+	}
+	slices.Sort(configs)
+	var problems []string
+	for _, config := range configs {
+		if honorArea && left(filepath.ToSlash(filepath.Dir(config))) {
+			continue
+		}
+		raw, err := os.ReadFile(config)
+		if err != nil {
+			problems = append(problems, err.Error())
+			continue
+		}
+		cfg := parseTLAConfig(string(raw))
+		rel := filepath.ToSlash(config)
+		if len(cfg.expected) == 0 {
+			problems = append(problems, rel+`: broken config must declare '\* EXPECT: <Rule>'`)
+			continue
+		}
 		for _, want := range cfg.expected {
-			if slices.Contains(cfg.properties, want) {
-				return ""
+			if !slices.Contains(cfg.invariants, want) && !slices.Contains(cfg.properties, want) {
+				problems = append(problems, fmt.Sprintf("%s: EXPECT %q is not declared under INVARIANT or PROPERTY", rel, want))
 			}
 		}
-		return fmt.Sprintf("%s: violated temporal property, expected %s", name, strings.Join(cfg.expected, " or "))
 	}
-	if len(cfg.invariants) == 0 && len(cfg.properties) == 0 {
-		return name + ": broken config declares no INVARIANT or PROPERTY"
-	}
-	switch v.kind {
-	case "invariant":
-		if !slices.Contains(cfg.invariants, v.name) {
-			return fmt.Sprintf("%s: violated invariant %q, which is not declared in the config", name, v.name)
-		}
-		if v.name == "TypeOK" && len(cfg.invariants) > 1 {
-			return fmt.Sprintf("%s: violated TypeOK instead of a safety invariant (add '\\* EXPECT: TypeOK' if intentional)", name)
-		}
-	case "action property", "property":
-		if !slices.Contains(cfg.properties, v.name) {
-			return fmt.Sprintf("%s: violated %s %q, which is not declared in the config", name, v.kind, v.name)
-		}
-	case "temporal property":
-		if len(cfg.properties) == 0 {
-			return name + ": violated temporal property, but the config declares no PROPERTY"
-		}
-	}
-	return ""
+	return problems
 }
 
 func evaluateTLC(name, spec string, cfg tlaConfig, out string, runErr error) (result, problem string) {

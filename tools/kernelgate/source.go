@@ -272,9 +272,14 @@ func checkSource(bool) (string, []string) {
 		checked++
 		problems = append(problems, sourceProblems(f)...)
 	}
-	if !web && len(only) == 0 {
-		if _, err := os.Stat(leanDir + "/vectors"); err == nil {
-			problems = append(problems, orphanVectors(leanDir+"/generate", leanDir+"/vectors")...)
+	if !web {
+		if _, err := os.Stat("formal"); err == nil {
+			problems = append(problems, brokenConfigExpectProblems("formal", true)...)
+		}
+		if len(only) == 0 {
+			if _, err := os.Stat(leanDir + "/vectors"); err == nil {
+				problems = append(problems, orphanVectors(leanDir+"/generate", leanDir+"/vectors")...)
+			}
 		}
 	}
 	return fmt.Sprintf("%d files", checked), problems
