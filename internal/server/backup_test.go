@@ -125,7 +125,7 @@ func TestRunBackupRestrictsDatabaseAndTempFilePermissions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PutBlob: %v", err)
 	}
-	if err := store.PutWorkspace(Workspace{ID: "w1", UserID: "u1", Name: "", UpdatedAt: now}); err != nil {
+	if err := store.PutWorkspace(Workspace{ID: "w1", UserID: "u1", Name: "Home", UpdatedAt: now}); err != nil {
 		t.Fatalf("PutWorkspace: %v", err)
 	}
 	if err := store.LinkWorkspaceBlob("u1", "w1", blob.Hash); err != nil {
