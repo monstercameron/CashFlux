@@ -3,7 +3,10 @@
 package transactions
 
 import (
+	"cmp"
 	"errors"
+	"slices"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -13,16 +16,11 @@ import (
 	"github.com/monstercameron/CashFlux/internal/transferpair"
 )
 
-const (
-	unlinkedMultiAcc uint8 = 1 << iota
-	unlinkedHasIn
-	unlinkedHasOut
-	unlinkedHasTransfer
-)
-
-type unlinkedBucket struct {
-	firstAcc string
-	flags    uint8
+type unlinkedRow struct {
+	sec      int64
+	acc      uint32
+	incoming bool
+	idx      int
 }
 
 func negInflowAccounts(accounts []domain.Account) map[string]bool {
@@ -36,17 +34,75 @@ func negInflowAccounts(accounts []domain.Account) map[string]bool {
 	return out
 }
 
-func unlinkedKeepSizes(buckets map[money.Money]unlinkedBucket) map[money.Money]bool {
-	var keep map[money.Money]bool
-	for size, bk := range buckets {
-		if bk.flags&unlinkedMultiAcc != 0 && (bk.flags&unlinkedHasTransfer != 0 || (bk.flags&unlinkedHasIn != 0 && bk.flags&unlinkedHasOut != 0)) {
-			if keep == nil {
-				keep = make(map[money.Money]bool, 64)
+// markUnlinkedCandidates marks every row that has an opposite-direction counterpart on another
+// account with the same absolute amount within transferpair.Window. Uses intrusive per-amount
+// linked lists and a sliding window over one reusable scratch buffer so multi-year ledgers do
+// not copy unrelated transactions into transferpair.FindUnlinked.
+func markUnlinkedCandidates(first map[money.Money]int, next []int, rows []unlinkedRow, total, numAccounts int) ([]bool, int) {
+	const windowSec = int64(transferpair.Window/time.Second) + 1
+	var keep []bool
+	nearCount := 0
+	var bucket []unlinkedRow
+	winCount := make([]int, numAccounts*2)
+	for _, head := range first {
+		if next[head-1] == 0 {
+			continue
+		}
+		bucket = bucket[:0]
+		for p := head; p != 0; p = next[p-1] {
+			bucket = append(bucket, rows[p-1])
+		}
+		slices.SortFunc(bucket, func(a, b unlinkedRow) int {
+			return cmp.Compare(a.sec, b.sec)
+		})
+		var winTotal [2]int
+		lo, hi := 0, 0
+		for i := range bucket {
+			sec := bucket[i].sec
+			for hi < len(bucket) && bucket[hi].sec-sec <= windowSec {
+				r := bucket[hi]
+				d := 0
+				if r.incoming {
+					d = 1
+				}
+				winTotal[d]++
+				winCount[int(r.acc)*2+d]++
+				hi++
 			}
-			keep[size] = true
+			for lo < hi && sec-bucket[lo].sec > windowSec {
+				r := bucket[lo]
+				d := 0
+				if r.incoming {
+					d = 1
+				}
+				winTotal[d]--
+				winCount[int(r.acc)*2+d]--
+				lo++
+			}
+			opp := 1
+			if bucket[i].incoming {
+				opp = 0
+			}
+			if winTotal[opp] > winCount[int(bucket[i].acc)*2+opp] {
+				if keep == nil {
+					keep = make([]bool, total)
+				}
+				if !keep[bucket[i].idx] {
+					keep[bucket[i].idx] = true
+					nearCount++
+				}
+			}
+		}
+		for ; lo < hi; lo++ {
+			r := bucket[lo]
+			d := 0
+			if r.incoming {
+				d = 1
+			}
+			winCount[int(r.acc)*2+d]--
 		}
 	}
-	return keep
+	return keep, nearCount
 }
 
 func scanUnlinked(r kernel.Reader) (transferpair.Unlinked, error) {
@@ -59,40 +115,45 @@ func scanUnlinked(r kernel.Reader) (transferpair.Unlinked, error) {
 		return transferpair.Unlinked{}, err
 	}
 	negInflow := negInflowAccounts(accounts)
-	transfers := make([]domain.Transaction, 0, 256)
-	buckets := make(map[money.Money]unlinkedBucket, 512)
+	accIDs := make(map[string]uint32, len(accounts)+2)
+	for i := range accounts {
+		accIDs[accounts[i].ID] = uint32(i)
+	}
+	transfers := make([]domain.Transaction, 0, 64)
+	first := make(map[money.Money]int, 512)
+	var next []int
+	var rows []unlinkedRow
+	groupCount := 0
+	idx := 0
 	if err := kernel.Each(r, kernel.Transactions, func(t domain.Transaction) error {
+		cur := idx
+		idx++
 		if t.IsBalanceCheckpoint() || t.Amount.IsZero() {
 			return nil
 		}
-		var bit uint8
 		if t.IsTransfer() {
 			transfers = append(transfers, t)
-			bit |= unlinkedHasTransfer
+		} else if t.TransferGroupID != "" {
+			groupCount++
 		}
-		if incoming := t.Amount.Amount > 0; (negInflow[t.AccountID] && !incoming) || (!negInflow[t.AccountID] && incoming) {
-			bit |= unlinkedHasIn
-		} else {
-			bit |= unlinkedHasOut
-		}
-		size := t.Amount.Abs()
-		bk, ok := buckets[size]
+		acc, ok := accIDs[t.AccountID]
 		if !ok {
-			buckets[size] = unlinkedBucket{firstAcc: t.AccountID, flags: bit}
-			return nil
+			acc = uint32(len(accIDs))
+			accIDs[t.AccountID] = acc
 		}
-		if bk.firstAcc != t.AccountID {
-			bit |= unlinkedMultiAcc
-		}
-		bk.flags |= bit
-		buckets[size] = bk
+		incoming := (t.Amount.Amount > 0) != negInflow[t.AccountID]
+		pos := len(rows)
+		rows = append(rows, unlinkedRow{sec: t.Date.Unix(), acc: acc, incoming: incoming, idx: cur})
+		size := t.Amount.Abs()
+		next = append(next, first[size])
+		first[size] = pos + 1
 		return nil
 	}); err != nil {
 		return transferpair.Unlinked{}, err
 	}
 	sides := transferpair.NewSides(transfers, kernelread.Rates(settings), accounts...)
-	keep := unlinkedKeepSizes(buckets)
-	if len(keep) == 0 {
+	keep, nearCount := markUnlinkedCandidates(first, next, rows, idx, len(accIDs))
+	if nearCount == 0 && groupCount == 0 {
 		orphans := map[string]bool{}
 		for i := range transfers {
 			if _, linked := sides.Of(transfers[i].ID); !linked {
@@ -101,9 +162,15 @@ func scanUnlinked(r kernel.Reader) (transferpair.Unlinked, error) {
 		}
 		return transferpair.Unlinked{Orphans: orphans, Maybe: map[string]domain.Transaction{}}, nil
 	}
-	candidates := make([]domain.Transaction, 0, len(transfers)+len(keep)*2)
+	candidates := make([]domain.Transaction, 0, len(transfers)+groupCount+nearCount)
+	i := 0
 	if err := kernel.Each(r, kernel.Transactions, func(t domain.Transaction) error {
-		if !t.IsBalanceCheckpoint() && !t.Amount.IsZero() && (t.IsTransfer() || keep[t.Amount.Abs()]) {
+		cur := i
+		i++
+		if t.IsBalanceCheckpoint() || t.Amount.IsZero() {
+			return nil
+		}
+		if t.IsTransfer() || t.TransferGroupID != "" || (cur < len(keep) && keep[cur]) {
 			candidates = append(candidates, t)
 		}
 		return nil
