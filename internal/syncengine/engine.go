@@ -2156,7 +2156,7 @@ func (e *Engine) ResolveMerge(ctx context.Context, prefer MergePreference) (Merg
 	if !sameJSONCopy(current, conflict.LocalJSON) {
 		return MergeSummary{}, ErrConflictCopyOutdated
 	}
-	mergedJSON, summary, resolvedChanges, err := mergeDatasetsWithChanges(conflict.LocalJSON, conflict.ServerJSON, conflict.PendingChanges, conflict.CollidingKeys, prefer)
+	mergedJSON, summary, resolvedChanges, err := mergeDatasetsWithChangesAt(conflict.LocalJSON, conflict.ServerJSON, conflict.PendingChanges, conflict.CollidingKeys, prefer, e.cfg.Now())
 	if err != nil {
 		return MergeSummary{}, err
 	}

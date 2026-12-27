@@ -179,3 +179,49 @@ func TestRepeatedCommandAfterUndoStaysWhole(t *testing.T) {
 		}
 	}
 }
+
+// N2: When B's budget move and bulk tag reach C, A's Combine drops B's changes on the server,
+// and C then moves money and combines, B's dropped commands still on C must stay whole (either
+// coming back whole or going whole) so budgets never create money and bulk tags never split.
+func TestStaleDroppedCommandOnThirdDeviceStaysWhole(t *testing.T) {
+	r2WithTimeout(t, 60*time.Second, func(ctx context.Context) {
+		devs := reviewCluster(t, ctx, "n2stale", seedReviewHousehold(t, 60, 0), "c")
+		a, b, c := devs[0], devs[1], devs[2]
+
+		b.cover(ctx, "bc0", "bc3", 1000)
+		b.bulkTag(ctx, 0, 10, "b-trip")
+		b.sync(ctx)
+		c.sync(ctx)
+
+		a.cover(ctx, "bc1", "bc3", 200)
+		a.bulkTag(ctx, 5, 10, "a-trip")
+		if st := a.sync(ctx); st == settings.SyncConflict {
+			if err := a.combine(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		c.cover(ctx, "bc1", "bc4", 30)
+		c.editNote(ctx, "x00012", "C")
+		if st := c.sync(ctx); st == settings.SyncConflict {
+			if err := c.combine(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		reviewSettleAll(ctx, a, b, c)
+		assertReviewSame(t, a, b, c)
+
+		ds := c.data()
+		if sum := reviewBudgetSum(ds); sum != 400000 {
+			t.Errorf("budget sum = %d, want 400000", sum)
+		}
+		if n := taggedCount(ds, "b-trip"); n != 0 && n != 10 {
+			t.Errorf("b-trip tagged = %d of 10, want 0 or 10", n)
+		}
+		if n := taggedCount(ds, "a-trip"); n != 0 && n != 10 {
+			t.Errorf("a-trip tagged = %d of 10, want 0 or 10", n)
+		}
+		c.assertHistoryMatchesRecords(ctx, a, b, c)
+	})
+}

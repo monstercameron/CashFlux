@@ -426,6 +426,13 @@ func rollbackSavedListDelta(spec savedListSpec, current, before, after string) (
 	}
 }
 
+// reapplySavedListDelta applies the saved-list transition (before -> after) onto current, which
+// is the inverse of rolling back (after -> before). Used when a command dropped elsewhere comes
+// back whole on Combine both so its list additions/removals return with it.
+func reapplySavedListDelta(spec savedListSpec, current, before, after string) (string, bool) {
+	return rollbackSavedListDelta(spec, current, after, before)
+}
+
 func rollbackFlatListDelta(current, before, after string) (string, bool) {
 	var curE, bE, aE entries
 	if !curE.read(current) || !bE.read(before) || !aE.read(after) {

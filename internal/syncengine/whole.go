@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -88,14 +89,20 @@ func PreviewCombine(localJSON, serverJSON []byte, localPending []store.RecordCha
 // PreviewCombineDatasets computes what MergeDatasets will keep and drop from already-decoded
 // local and server datasets without re-decoding their JSON snapshots.
 func PreviewCombineDatasets(localDS, serverDS store.Dataset, localPending []store.RecordChange, colliding []RecordKey, prefer MergePreference) CombinePreview {
+	return PreviewCombineDatasetsAt(localDS, serverDS, localPending, colliding, prefer, time.Time{})
+}
+
+// PreviewCombineDatasetsAt computes what MergeDatasets will keep and drop using refTime as the
+// reference clock when checking whether missing audit entries were cleared by age.
+func PreviewCombineDatasetsAt(localDS, serverDS store.Dataset, localPending []store.RecordChange, colliding []RecordKey, prefer MergePreference, refTime time.Time) CombinePreview {
 	if prefer != PreferLocal && prefer != PreferServer {
 		prefer = PreferLocal
 	}
-	plan := buildWholePlan(localDS, serverDS, localPending, colliding, prefer)
+	plan := buildWholePlan(localDS, serverDS, localPending, colliding, prefer, refTime)
 	return CombinePreview{Kept: plan.kept, Dropped: plan.dropped}
 }
 
-func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.RecordChange, colliding []RecordKey, prefer MergePreference) wholePlan {
+func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.RecordChange, colliding []RecordKey, prefer MergePreference, refTime time.Time) wholePlan {
 	localSide, serverSide := sideOf(localDS), sideOf(serverDS)
 	localEntries, serverEntries := pendingAuditPartition(localDS.AuditEntries, serverDS.AuditEntries, localPending)
 	localInfo := analyzeDiverged(localEntries, serverDS.AuditEntries)
@@ -119,11 +126,15 @@ func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.Record
 	identicalPairs, localIdenticalOnlyKeys, serverIdenticalOnlyKeys := filterIdenticalCommands(&localInfo, &serverInfo, localTrans, serverTrans)
 	forced := forcedAccountAndTransfers(localSide, serverSide, localPending, localIdenticalOnlyKeys, prefer)
 
-	uf := buildConflictGraph(localSide, serverSide, localInfo.coupled, serverInfo.coupled)
+	// Commands another device's choice dropped while this device was offline still live in local's
+	// records; couple them so they either return whole or go whole.
+	stale := droppedElsewhere(localDS.AuditEntries, localEntries, serverDS.AuditEntries, len(localPending) > 0, localDS, serverDS, refTime)
+	uf := buildConflictGraph(localSide, serverSide, localInfo.coupled, serverInfo.coupled, stale)
 	choice := resolveComponentChoices(uf, forced, localInfo, serverInfo, serverSide, localPending, colliding, localIdenticalOnlyKeys, serverIdenticalOnlyKeys, prefer)
 	resolveIdenticalPairs(choice, identicalPairs, localInfo, serverInfo, localIdenticalOnlyKeys, serverIdenticalOnlyKeys, prefer)
 
 	adjLocal, adjServer, adjustedLists := rollbackLosingCommandLists(localDS, serverDS, localInfo.coupled, serverInfo.coupled, choice, localTrans, serverTrans)
+	reapplyWinningStaleLists(stale, localDS, choice, &adjServer, &adjustedLists)
 	plan := wholePlan{
 		choice:        choice,
 		budgetPatch:   map[string]map[string]bool{},
@@ -135,6 +146,51 @@ func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.Record
 	applyDescriptivePlan(&plan, localSide, serverSide, localInfo, serverInfo, prefer)
 	summarizeWholePlan(&plan, localInfo, serverInfo, len(identicalPairs))
 	return plan
+}
+
+func reapplyWinningStaleLists(
+	stale []auditlog.Entry,
+	localDS store.Dataset,
+	choice map[RecordKey]MergePreference,
+	adjServer *store.Dataset,
+	adjustedLists *map[RecordKey]bool,
+) {
+	if len(stale) == 0 {
+		return
+	}
+	var winning []auditlog.Entry
+	for _, e := range stale {
+		if choice[RecordKey{Table: auditLogTable, ID: e.ID}] == PreferLocal && entryTouchesSavedList(e) {
+			winning = append(winning, e)
+		}
+	}
+	if len(winning) == 0 {
+		return
+	}
+	staleTrans := reconstructSideListTransitions(stale, localDS)
+	clonedLists := false
+	for _, e := range winning {
+		for rk, delta := range staleTrans[e.ID] {
+			spec, okSpec := findSavedListSpec(rk.Table, rk.ID)
+			if !okSpec {
+				continue
+			}
+			cur := datasetValue(*adjServer, rk.Table, rk.ID)
+			next, ok := reapplySavedListDelta(spec, cur, delta[0], delta[1])
+			if !ok || next == cur {
+				continue
+			}
+			if !clonedLists {
+				adjServer.KV, adjServer.SettingsKV = maps.Clone(adjServer.KV), maps.Clone(adjServer.SettingsKV)
+				clonedLists = true
+			}
+			setDatasetValue(adjServer, rk.Table, rk.ID, next)
+			if *adjustedLists == nil {
+				*adjustedLists = map[RecordKey]bool{}
+			}
+			(*adjustedLists)[rk] = true
+		}
+	}
 }
 
 func priorLocalListTransitions(localDS store.Dataset, serverTrans map[string]map[RecordKey][2]string) map[string]map[RecordKey][2]string {
@@ -415,8 +471,8 @@ func resolveDescriptiveAudit(
 // keepWhole returns the changes to replay on the server's records so that transfers, accounts, and
 // multi-record commands stay whole, along with the wholePlan (including list adjustments for losing
 // commands). pending are the local changes the merge would replay.
-func keepWhole(localDS, serverDS store.Dataset, localPending, toReplay []store.RecordChange, colliding []RecordKey, prefer MergePreference) ([]store.RecordChange, wholePlan, error) {
-	plan := buildWholePlan(localDS, serverDS, localPending, colliding, prefer)
+func keepWhole(localDS, serverDS store.Dataset, localPending, toReplay []store.RecordChange, colliding []RecordKey, prefer MergePreference, refTime time.Time) ([]store.RecordChange, wholePlan, error) {
+	plan := buildWholePlan(localDS, serverDS, localPending, colliding, prefer, refTime)
 	localReader := &recordReader{ds: localDS}
 	defer localReader.close()
 	serverReader := &recordReader{ds: serverDS}
@@ -458,8 +514,8 @@ func keepWhole(localDS, serverDS store.Dataset, localPending, toReplay []store.R
 // keepWholeSnapshot returns the exact record overrides to apply onto a snapshot-vs-snapshot merged
 // SQLiteStore so that coupled diverged commands and descriptive budget edits follow the same rules as
 // incremental conflict merges.
-func keepWholeSnapshot(localDS, serverDS store.Dataset, prefer MergePreference) ([]store.RecordChange, wholePlan, error) {
-	plan := buildWholePlan(localDS, serverDS, nil, nil, prefer)
+func keepWholeSnapshot(localDS, serverDS store.Dataset, prefer MergePreference, refTime time.Time) ([]store.RecordChange, wholePlan, error) {
+	plan := buildWholePlan(localDS, serverDS, nil, nil, prefer, refTime)
 	if len(plan.choice) == 0 {
 		return nil, plan, nil
 	}

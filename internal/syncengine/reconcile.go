@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/currency"
@@ -268,11 +269,15 @@ func exportJSONFromStore(db *store.SQLiteStore) ([]byte, error) {
 // of things that people decided one by one keep what both sides added (see keepLists). When localPending is empty (e.g., two full snapshots
 // diverged across a truncated log), it merges entity collections cleanly by ID.
 func MergeDatasets(localJSON, serverJSON []byte, localPending []store.RecordChange, colliding []RecordKey, prefer MergePreference) ([]byte, MergeSummary, error) {
-	merged, summary, _, err := mergeDatasetsWithChanges(localJSON, serverJSON, localPending, colliding, prefer)
+	merged, summary, _, err := mergeDatasetsWithChangesAt(localJSON, serverJSON, localPending, colliding, prefer, time.Time{})
 	return merged, summary, err
 }
 
 func mergeDatasetsWithChanges(localJSON, serverJSON []byte, localPending []store.RecordChange, colliding []RecordKey, prefer MergePreference) ([]byte, MergeSummary, []store.RecordChange, error) {
+	return mergeDatasetsWithChangesAt(localJSON, serverJSON, localPending, colliding, prefer, time.Time{})
+}
+
+func mergeDatasetsWithChangesAt(localJSON, serverJSON []byte, localPending []store.RecordChange, colliding []RecordKey, prefer MergePreference, refTime time.Time) ([]byte, MergeSummary, []store.RecordChange, error) {
 	if prefer != PreferLocal && prefer != PreferServer {
 		prefer = PreferLocal
 	}
@@ -320,7 +325,7 @@ func mergeDatasetsWithChanges(localJSON, serverJSON []byte, localPending []store
 			return nil, summary, nil, fmt.Errorf("syncengine: merge the copies: %w", err)
 		}
 		var plan wholePlan
-		toReplay, plan, err = keepWhole(localDS, serverDS, localPending, toReplay, colliding, prefer)
+		toReplay, plan, err = keepWhole(localDS, serverDS, localPending, toReplay, colliding, prefer, refTime)
 		if err != nil {
 			return nil, summary, nil, err
 		}
@@ -399,7 +404,7 @@ func mergeDatasetsWithChanges(localJSON, serverJSON []byte, localPending []store
 	if err := loadJSONIntoStore(db, raw); err != nil {
 		return nil, summary, nil, fmt.Errorf("syncengine: validate merged snapshot: %w", err)
 	}
-	overrides, snapPlan, err := keepWholeSnapshot(localDS, serverDS, prefer)
+	overrides, snapPlan, err := keepWholeSnapshot(localDS, serverDS, prefer, refTime)
 	if err != nil {
 		return nil, summary, nil, err
 	}
