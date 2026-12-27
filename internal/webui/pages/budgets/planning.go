@@ -139,7 +139,7 @@ func (v *planner) sheet(ctx context.Context, now rx.Getter[proposed]) h.Node {
 		}
 		return strings.Join(parts, " ")
 	})))
-	return stack(ctx,
+	return h.Div(design.StartInForm(ctx), stack(ctx,
 		func(ctx context.Context) h.Node {
 			return design.RecordAnswer(ctx, func(t *rx.Track) []design.Sentence { return comesToProposed(ctx, now(t)) })
 		},
@@ -159,7 +159,7 @@ func (v *planner) sheet(ctx context.Context, now rx.Getter[proposed]) h.Node {
 				},
 			})
 		},
-		func(ctx context.Context) h.Node { return v.saveFooter(ctx, now, summary) })
+		func(ctx context.Context) h.Node { return v.saveFooter(ctx, now, summary) }))
 }
 
 // checkDraft validates the worksheet fields (such as Max) with the kernel so field errors sit right
