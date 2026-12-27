@@ -99,10 +99,13 @@ func read(r kernel.Reader, now time.Time) (*book, error) {
 	if b.stored, err = readStored(r, b.Rates.Base); err != nil {
 		return nil, err
 	}
-	if b.waiting, err = kernel.List(r, kernel.Earmarks); err != nil {
+	rawWaiting, err := kernel.List(r, kernel.Earmarks)
+	if err != nil {
 		return nil, err
 	}
-	b.waiting = waiting.Active(b.waiting, b.Accounts)
+	if b.waiting, err = waiting.Open(rawWaiting, b.Accounts, b.Transactions, b.Rates, b.Today); err != nil {
+		return nil, err
+	}
 	return b, b.readCash()
 }
 

@@ -678,8 +678,9 @@ func TestSweepFollowsTheSpecification(t *testing.T) {
 				ID: "trip", Name: "Trip", TargetAmount: usd(50_00), CurrentAmount: usd(1_00),
 				Allocations: []domain.GoalAllocation{{AccountID: "checking", Amount: usd(1_00)}},
 			})
+			kerneltest.Seed(t, f, kernel.Accounts, asset("reserve", "Reserve", domain.TypeSavings))
 			kerneltest.Seed(t, f, kernel.Earmarks, domain.Earmark{
-				ID: "plan", FromID: "checking", DestinationID: "savings",
+				ID: "plan", FromID: "checking", DestinationID: "reserve",
 				DestinationKind: domain.EarmarkKindAccount, Amount: usd(50), Currency: "USD",
 			})
 		}
@@ -733,11 +734,7 @@ func TestSweepFollowsTheSpecification(t *testing.T) {
 			if sweep.Due(rule, today()) != due() {
 				t.Fatalf("%s: sweep.Due(%q, day %d) = %v, want %v (mark %d)", tag, rule.LastProposed, curDay, !due(), due(), mark)
 			}
-			byID := map[string]domain.Account{}
-			for _, a := range kerneltest.All(t, f, kernel.Accounts) {
-				byID[a.ID] = a
-			}
-			gotRes, err := sweep.Reserved(checking, kerneltest.All(t, f, kernel.Goals), kerneltest.All(t, f, kernel.Earmarks), byID, currency.Rates{Base: "USD"})
+			gotRes, err := sweep.Reserved(checking, kerneltest.All(t, f, kernel.Goals), kerneltest.All(t, f, kernel.Earmarks), kerneltest.All(t, f, kernel.Accounts), kerneltest.All(t, f, kernel.Transactions), currency.Rates{Base: "USD"}, today())
 			if err != nil || gotRes != usd(reserved) {
 				t.Fatalf("%s: sweep.Reserved = %v (%v), want %d", tag, gotRes, err, reserved)
 			}

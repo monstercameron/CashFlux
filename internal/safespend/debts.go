@@ -127,7 +127,11 @@ func (h Household) paidAnyway(debt domain.Account, owed Owed) (money.Money, erro
 			}
 		}
 	}
-	for _, entry := range waiting.Active(h.Earmarks, h.Accounts) {
+	open, err := h.openEarmarks()
+	if err != nil {
+		return due, fmt.Errorf("safespend: payments to debt %s: %w", debt.ID, err)
+	}
+	for _, entry := range open {
 		if entry.DestinationID != debt.ID || entry.FromID == "" {
 			continue
 		}

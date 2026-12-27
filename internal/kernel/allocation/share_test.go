@@ -204,7 +204,7 @@ func TestATransferThatIsMadeLeavesTheList(t *testing.T) {
 		ok(t, err)
 		return receipt
 	}
-	left := func() int { return len(kerneltest.All(t, h.Fixture, kernel.Earmarks)) }
+	left := func() int { return len(h.plan(t, Ask{}).Waiting) }
 	if pay("half", 1000); left() != 1 {
 		t.Error("half of it made it true")
 	}
@@ -383,9 +383,6 @@ func TestDamagedRecordsStopEverything(t *testing.T) {
 		_, err := h.AddMix(t.Context(), Mix{ID: "m", Name: "M", Weights: Weights{Debt: 1}})
 		return err
 	}
-	book := func(tx *kernel.Tx) error {
-		return kernel.Create(tx, kernel.Transactions, domain.Transaction{ID: "n", AccountID: "visa", TransferAccountID: "checking", Amount: usd(2000), Date: on(3, 18)})
-	}
 	remove := func(tx *kernel.Tx) error { _, err := kernel.Delete(tx, kernel.Accounts, "visa"); return err }
 	cmd := func(plan func(*kernel.Tx) error) func(home) error {
 		return func(h home) error {
@@ -399,9 +396,9 @@ func TestDamagedRecordsStopEverything(t *testing.T) {
 	}{
 		{"accounts", "x", reads}, {"goals", "x", reads}, {"transactions", "x", reads}, {"earmarks", "x", reads}, {"allocprofiles", "x", reads}, {"settings", "app", reads},
 		{"members", "x", map[string]func(home) error{"plan": reads["plan"], "share": share}},
-		{"earmarks", "x", map[string]func(home) error{"share": share, "a transfer": cmd(book), "an account removed": cmd(remove)}},
-		{"settings", "app", map[string]func(home) error{"add": add, "a transfer": cmd(book)}},
-		{"accounts", "x", map[string]func(home) error{"add": add, "a transfer": cmd(book)}},
+		{"earmarks", "x", map[string]func(home) error{"share": share, "an account removed": cmd(remove)}},
+		{"settings", "app", map[string]func(home) error{"add": add}},
+		{"accounts", "x", map[string]func(home) error{"add": add}},
 		{"allocprofiles", "x", map[string]func(home) error{"add": add}},
 	} {
 		for name, run := range tt.run {

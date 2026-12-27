@@ -195,3 +195,37 @@ func TestCountsSkipsArchivedEndpointsAndReturnsWhenUnarchived(t *testing.T) {
 	wantBack := []domain.Earmark{all[0], all[1], all[3], all[4]}
 	same(t, "after unarchive", gotBack, wantBack)
 }
+
+func TestOpenSettlesFromTransferDayOnAndReturnsWhenRemoved(t *testing.T) {
+	accounts := []domain.Account{
+		{ID: "checking", Currency: "USD"},
+		{ID: "card", Currency: "USD", Class: domain.ClassLiability, LiabilitySign: domain.LiabilityNegativeOwed},
+	}
+	all := []domain.Earmark{entry("e1", "checking", "card", 500_00, 15)}
+	future := []domain.Transaction{
+		{ID: "t-in", AccountID: "card", TransferAccountID: "checking", Amount: usd(500_00), Date: on(25)},
+	}
+	// On March 15, the March 25 transfer has not arrived yet: earmark stays open.
+	open15, err := waiting.Open(all, accounts, future, rates, on(15))
+	if err != nil {
+		t.Fatal(err)
+	}
+	same(t, "before transfer day", open15, all)
+
+	// On March 25 (no write needed), the transfer settles the earmark.
+	open25, err := waiting.Open(all, accounts, future, rates, on(25))
+	if err != nil {
+		t.Fatal(err)
+	}
+	same(t, "on transfer day", open25, []domain.Earmark{})
+
+	// Ending or removing the transfer brings the earmark back.
+	ended := []domain.Transaction{
+		{ID: "t-in", AccountID: "card", TransferAccountID: "", Amount: usd(500_00), Date: on(25)},
+	}
+	openEnded, err := waiting.Open(all, accounts, ended, rates, on(25))
+	if err != nil {
+		t.Fatal(err)
+	}
+	same(t, "after transfer ended", openEnded, all)
+}

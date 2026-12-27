@@ -96,7 +96,6 @@ func readFrom(r kernel.Reader, now time.Time, debts *kernelread.Debts) (Book, er
 	if b.decided, err = kernel.List(r, kernel.Earmarks); err != nil {
 		return b, err
 	}
-	b.decided = waiting.Active(b.decided, b.Accounts)
 	links, err := kernel.List(r, kernel.TxnLinks)
 	if err != nil {
 		return b, err
@@ -262,7 +261,11 @@ func (b *Book) going() (map[string]money.Money, error) {
 			return nil, err
 		}
 	}
-	decided, err := waiting.Leaving(b.decided, func(fromID, toID string) money.Money { return forDebt[[2]string{fromID, toID}] })
+	open, err := waiting.Open(b.decided, b.Accounts, b.Transactions, b.Rates, b.Today)
+	if err != nil {
+		return nil, err
+	}
+	decided, err := waiting.Leaving(open, func(fromID, toID string) money.Money { return forDebt[[2]string{fromID, toID}] })
 	if err != nil {
 		return nil, err
 	}

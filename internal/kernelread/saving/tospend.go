@@ -70,6 +70,7 @@ func (b Book) ToSpend(view View) (ToSpend, error) {
 	inView := func(id string) bool { return view.Account == nil || view.Account(id) }
 	h := safespend.Household{
 		Accounts:     slices.DeleteFunc(slices.Clone(b.Accounts), func(a domain.Account) bool { return !inView(a.ID) }),
+		AllAccounts:  b.Accounts,
 		Transactions: b.Transactions,
 		Recurring:    b.Items,
 		Goals:        b.All, Asks: view.Goal, Earmarks: b.decided, Settled: b.Settled, Rest: b.Rest, Behind: b.Behind, Rates: b.Rates, Today: b.Today,

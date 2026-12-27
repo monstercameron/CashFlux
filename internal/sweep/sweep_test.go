@@ -155,7 +155,7 @@ func TestReserved(t *testing.T) {
 		return domain.Earmark{DestinationID: account, Amount: amount, Currency: "USD"}
 	}
 	got, err := Reserved(account, []domain.Goal{goal(money.New(10_00, "USD"), money.New(2_00, "EUR"))},
-		[]domain.Earmark{earmark("a", money.New(5_00, "")), earmark("b", money.New(9_00, "USD"))}, nil, rates)
+		[]domain.Earmark{earmark("a", money.New(5_00, "")), earmark("b", money.New(9_00, "USD"))}, nil, nil, rates, day(10))
 	if err != nil || got != money.New(18_00, "USD") {
 		t.Errorf("reserved = %v, %v, want 18.00", got, err)
 	}
@@ -166,18 +166,18 @@ func TestReserved(t *testing.T) {
 	}
 	// The money for the card is still here. What comes from elsewhere is not here yet.
 	// A waiting transfer to an archived destination counts nowhere.
-	accounts := map[string]domain.Account{
-		"a":        account,
-		"card":     {ID: "card", Currency: "USD", Class: domain.ClassLiability},
-		"b":        {ID: "b", Currency: "USD"},
-		"archived": {ID: "archived", Currency: "USD", Archived: true},
+	accounts := []domain.Account{
+		account,
+		{ID: "card", Currency: "USD", Class: domain.ClassLiability},
+		{ID: "b", Currency: "USD"},
+		{ID: "archived", Currency: "USD", Archived: true},
 	}
 	got, err = Reserved(account, nil, []domain.Earmark{
 		planned("a", "card", money.New(600_00, "USD")),
 		planned("a", "b", money.New(50_00, "USD")),
 		planned("a", "archived", money.New(200_00, "USD")),
 		planned("b", "a", money.New(9_00, "USD")),
-	}, accounts, rates)
+	}, accounts, nil, rates, day(10))
 	if err != nil || got != money.New(650_00, "USD") {
 		t.Errorf("with transfers that wait, reserved = %v, %v, want 650.00", got, err)
 	}
@@ -192,7 +192,7 @@ func TestReserved(t *testing.T) {
 		"more than there can be":              {[]domain.Goal{goal(most)}, []domain.Earmark{earmark("a", most)}},
 		"more than can leave":                 {nil, []domain.Earmark{planned("a", "b", most), planned("a", "c", most)}},
 	} {
-		if got, err := Reserved(account, c.goals, c.earmarks, nil, rates); err == nil {
+		if got, err := Reserved(account, c.goals, c.earmarks, nil, nil, rates, day(10)); err == nil {
 			t.Errorf("%s: %v without an error", name, got)
 		}
 	}

@@ -243,6 +243,7 @@ func sweepProblem(from, to domain.Account) *kernel.Problem {
 // holdings are the balances of accounts and what is reserved in them, worked out when asked for.
 type holdings struct {
 	accounts     map[string]domain.Account
+	accountList  []domain.Account
 	rates        currency.Rates
 	transactions []domain.Transaction
 	goals        []domain.Goal
@@ -274,6 +275,7 @@ func loadHoldings(r kernel.Reader, today time.Time, h *holdings) ([]domain.Accou
 	if err != nil {
 		return nil, err
 	}
+	h.accountList = list
 	for _, account := range list {
 		h.accounts[account.ID] = account
 	}
@@ -302,7 +304,7 @@ func (h holdings) of(account domain.Account) (holding, *kernel.Problem) {
 	if err != nil {
 		return holding{}, &kernel.Problem{Field: "from", Code: ProblemBalanceUnknown, Args: []any{account.Name}}
 	}
-	reserved, err := sweep.Reserved(account, h.goals, h.earmarks, h.accounts, h.rates)
+	reserved, err := sweep.Reserved(account, h.goals, h.earmarks, h.accountList, h.transactions, h.rates, h.through)
 	if err != nil {
 		return holding{}, &kernel.Problem{Field: "from", Code: ProblemReservedUnknown, Args: []any{account.Name}}
 	}

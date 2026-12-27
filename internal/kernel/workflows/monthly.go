@@ -4,6 +4,7 @@ package workflows
 
 import (
 	"errors"
+	"maps"
 	"slices"
 	"time"
 
@@ -200,7 +201,7 @@ func (e *engine) spare(h household, effect workflow.Effect) (int64, string, erro
 	if err != nil {
 		return 0, ProblemNoBalance, nil
 	}
-	aside, err := sweep.Reserved(from, goals, earmarks, h.accounts, h.rates)
+	aside, err := sweep.Reserved(from, goals, earmarks, slices.Collect(maps.Values(h.accounts)), all, h.rates, e.today)
 	if err != nil {
 		return 0, ProblemNoBalance, nil
 	}

@@ -22,7 +22,10 @@ import (
 // Household is what "You can spend" is worked out from.
 type Household struct {
 	// Accounts are the ones in view.
-	Accounts     []domain.Account
+	Accounts []domain.Account
+	// AllAccounts holds every account of the household when Accounts is narrowed to one view, so
+	// waiting transfers can still check archive status and arrival accounts outside the view.
+	AllAccounts  []domain.Account
 	Transactions []domain.Transaction
 	Recurring    []domain.Recurring
 	// Goals are those of everybody, because all of them can have money in the accounts in view. Asks
@@ -193,8 +196,19 @@ func sorted(codes []string) []string { return slices.Compact(slices.Sorted(slice
 // Planned returns what was shared out and still has to be transferred from cash to a place that is no
 // cash, one amount for each place in its currency. What a bill in owed takes for the same place is not
 // in it: money shared out for a card also pays its minimum.
+func (h Household) openEarmarks() ([]domain.Earmark, error) {
+	accts := h.AllAccounts
+	if accts == nil {
+		accts = h.Accounts
+	}
+	return waiting.Open(h.Earmarks, accts, h.Transactions, h.Rates, h.Today)
+}
+
 func (h Household) Planned(owed Owed) (Part, error) {
-	active := waiting.Active(h.Earmarks, h.Accounts)
+	active, err := h.openEarmarks()
+	if err != nil {
+		return Part{}, fmt.Errorf("safespend: planned transfers: %w", err)
+	}
 	cash := map[string]bool{}
 	for _, account := range h.Accounts {
 		cash[account.ID] = h.holdsCash(account)

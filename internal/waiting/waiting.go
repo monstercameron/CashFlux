@@ -62,6 +62,62 @@ func Active(all []domain.Earmark, accounts []domain.Account) []domain.Earmark {
 	return Filter(all, func(id string) (domain.Account, bool) { a, ok := byID[id]; return a, ok })
 }
 
+// Open returns the waiting transfers that are still open on today: neither endpoint account is
+// archived (see Counts), and no transfer booked on or before today (on or after Since(e)) has
+// settled it yet. Because settlement is derived on read, any transfer settles a waiting transfer
+// from its own day on however it arrived (made, paired, imported, edited, or synced), and undoing,
+// ending, or removing the transfer brings the waiting transfer back.
+func Open(all []domain.Earmark, accounts []domain.Account, transactions []domain.Transaction, rates currency.Rates, today time.Time) ([]domain.Earmark, error) {
+	if len(all) == 0 {
+		return nil, nil
+	}
+	byID := make(map[string]domain.Account, len(accounts))
+	for _, a := range accounts {
+		byID[a.ID] = a
+	}
+	lookup := func(id string) (domain.Account, bool) { a, ok := byID[id]; return a, ok }
+	active := Filter(all, lookup)
+	if len(active) == 0 || len(transactions) == 0 {
+		return active, nil
+	}
+	day := dateutil.CalendarDayUTC(today)
+	var transfers []domain.Transaction
+	for _, t := range transactions {
+		if t.TransferAccountID == "" {
+			continue
+		}
+		if !today.IsZero() && dateutil.CalendarDayUTC(t.Date).After(day) {
+			continue
+		}
+		transfers = append(transfers, t)
+	}
+	if len(transfers) == 0 {
+		return active, nil
+	}
+	slices.SortFunc(transfers, func(a, b domain.Transaction) int {
+		return cmp.Or(
+			dateutil.CalendarDayUTC(a.Date).Compare(dateutil.CalendarDayUTC(b.Date)),
+			a.Date.Compare(b.Date),
+			cmp.Compare(a.ID, b.ID),
+		)
+	})
+	made, err := Made(active, transfers, lookup, rates)
+	if err != nil || len(made) == 0 {
+		return active, err
+	}
+	done := make(map[string]bool, len(made))
+	for _, id := range made {
+		done[id] = true
+	}
+	out := make([]domain.Earmark, 0, len(active)-len(made))
+	for _, e := range active {
+		if !done[e.ID] {
+			out = append(out, e)
+		}
+	}
+	return out, nil
+}
+
 // Since is the day a transfer was decided. A transfer from before does not make it.
 func Since(e domain.Earmark) time.Time { return dateutil.CalendarDayUTC(e.CreatedAt) }
 
