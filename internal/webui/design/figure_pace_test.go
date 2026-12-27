@@ -80,3 +80,21 @@ func TestPaceTitleScalesAndHyphenatesInSlimList(t *testing.T) {
 		}
 	}
 }
+
+// R7-7-5: at 320 px (narrowList, 18rem) a budget bar stacks its name above its reading instead of
+// breaking ordinary words like "Transportation" mid-word.
+func TestPaceBarStacksAndAvoidsAnywhereWrapInNarrowList(t *testing.T) {
+	bars := []design.PaceBar{{ID: "transport", Name: "Transportation", Says: "$1,094.86 left", Spent: money.New(20514, "USD"), Limit: money.New(130000, "USD")}}
+	rules := rulesOf(t, func(ctx context.Context) h.Node {
+		return design.Showpiece(ctx, design.ShowpieceOpts{ID: "budgets", Picture: design.PacePicture(rx.Const(bars))})
+	})
+	rowNarrow := rules(`<div[^>]*data-whole="false"[^>]*>`, "@container (max-width: 18rem)")
+	if !strings.Contains(rowNarrow, "grid-template-columns:minmax(0,1fr)") {
+		t.Errorf("paceRow in narrowList has %q, want single column minmax(0,1fr)", rowNarrow)
+	}
+	// paceName must use break-word, never overflow-wrap: anywhere.
+	nameBase := rules(`<span[^>]*><span[^>]*>(?:<!--[^>]*-->)*<span[^>]*data-pace-title`, "@layer fw-base")
+	if strings.Contains(nameBase, "overflow-wrap:anywhere") {
+		t.Errorf("paceName must not use overflow-wrap: anywhere, got %q", nameBase)
+	}
+}

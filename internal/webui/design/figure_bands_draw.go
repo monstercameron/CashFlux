@@ -32,9 +32,10 @@ var (
 	}}
 	flagText = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(append(toneRules(), css.Decls("position: absolute; inset-block-end: calc(100% + var(--fw-space-sm) + var(--berth, 0) * 1.625rem); inset-inline-start: 0; translate: var(--back) 0; padding: 0.1em 0.35em; border-radius: var(--fw-radius-sm); background: color-mix(in srgb, var(--fw-surface-elev) 82%, transparent); font-size: var(--fw-text-sm); font-weight: var(--fw-weight-semibold); line-height: 1.2; white-space: nowrap"),
-			css.Container("(max-width: 39.99rem)", append(berthRules("small"), css.AttrSel(`[data-small="none"]`, css.Decls("display: none")))...),
+			css.Container(smallPlot, append(berthRules("small"), css.AttrSel(`[data-small="none"]`, css.Decls("display: none")))...),
 			css.Container(slimPicture, css.AttrSel(`[data-last="false"]`, css.Decls("display: none"))),
-			css.Container("(min-width: 40rem)", append(berthRules("wide"), css.AttrSel(`[data-wide="none"]`, css.Decls("display: none")))...))...)
+			css.Container(midPlot, append(berthRules("mid"), css.AttrSel(`[data-mid="none"]`, css.Decls("display: none")))...),
+			css.Container(widePlot, append(berthRules("wide"), css.AttrSel(`[data-wide="none"]`, css.Decls("display: none")))...))...)
 	}}
 	// With large text on a phone it would lie over the amounts of the axis.
 	lineTagStyle = ds.Lazy{Build: func() css.Sheet {
@@ -190,7 +191,9 @@ func (b *bandsPicture) flagged(ctx context.Context) h.Node {
 		return h.Div(layerPlace.Sheet(), h.Aria("hidden", "true"), appears(ctx, "flag "+dayID(item.Peek().mark.Day)),
 			placed(func(t *rx.Track) float64 { return item.Get(t).x }, func(t *rx.Track) float64 { return item.Get(t).y }),
 			h.Div(markPoint.Sheet(), h.Div(dotStyle.Sheet(), tone),
-				h.Span(flagText.Sheet(), tone, h.BindAttr("data-wide", func(t *rx.Track) string { return item.Get(t).wide.attr() }), h.BindAttr("data-small", func(t *rx.Track) string { return item.Get(t).small.attr() }),
+				h.Span(flagText.Sheet(), tone, h.BindAttr("data-wide", func(t *rx.Track) string { return item.Get(t).wide.attr() }),
+					h.BindAttr("data-mid", func(t *rx.Track) string { return item.Get(t).mid.attr() }),
+					h.BindAttr("data-small", func(t *rx.Track) string { return item.Get(t).small.attr() }),
 					h.BindAttr("data-last", func(t *rx.Track) string { return boolText(item.Get(t).last) }),
 					css.BindProp("--back", func(t *rx.Track) string { return "-" + percent(item.Get(t).x) }),
 					h.Text(func(t *rx.Track) string { return item.Get(t).mark.Text }))))

@@ -5,8 +5,11 @@
 package design_test
 
 import (
+	"context"
+	"strings"
 	"testing"
 
+	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/CashFlux/internal/webui/design"
@@ -36,5 +39,29 @@ func TestPathReadsOutTheStopsAndOpensOne(t *testing.T) {
 	s.Flush()
 	if n := len(s.QueryAll(`[data-here="true"]`)); n != 1 {
 		t.Errorf("%d present stops", n)
+	}
+}
+
+// R7-7-5: PathPicture shows stop names only once columns are wide enough for whole words (60rem),
+// without hyphens: auto or overflow-wrap: anywhere breaking ordinary words.
+func TestPathNamesShowFrom60RemWithoutHyphens(t *testing.T) {
+	stops := rx.Const([]design.PathStop{
+		{ID: "deductibles", Name: "Cover your insurance deductibles", State: design.StopOpen},
+		{ID: "debt", Name: "Pay off expensive debt", State: design.StopOpen},
+	})
+	rules := rulesOf(t, func(ctx context.Context) h.Node {
+		return design.Showpiece(ctx, design.ShowpieceOpts{ID: "plan", Picture: design.PathPicture(stops, rx.Const("deductibles"))})
+	})
+	base := rules(`<span[^>]*data-path-name[^>]*>`, "@layer fw-base")
+	if strings.Contains(base, "hyphens:auto") || strings.Contains(base, "overflow-wrap:anywhere") {
+		t.Errorf("pathName must not use hyphens:auto or overflow-wrap:anywhere, got %q", base)
+	}
+	at44 := rules(`<span[^>]*data-path-name[^>]*>`, "@container (min-width: 44rem)")
+	if strings.Contains(at44, "display:block") {
+		t.Errorf("pathName must not show at 44rem (words break at 768/1024px), got %q", at44)
+	}
+	at60 := rules(`<span[^>]*data-path-name[^>]*>`, "@container (min-width: 60rem)")
+	if !strings.Contains(at60, "display:block") {
+		t.Errorf("pathName must show from 60rem, got %q", at60)
 	}
 }

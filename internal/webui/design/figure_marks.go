@@ -19,9 +19,9 @@ import (
 
 // The widths a drawing places its words for, see widePrint.
 const (
-	smallPlot = "(max-width: 31.99rem)"
-	midPlot   = "(min-width: 32rem) and (max-width: 39.99rem)"
-	widePlot  = "(min-width: 40rem)"
+	smallPlot = "(max-width: 29.99rem)"
+	midPlot   = "(min-width: 30rem) and (max-width: 49.99rem)"
+	widePlot  = "(min-width: 50rem)"
 )
 
 // plotHeight is how high a drawing is when nothing makes it grow.

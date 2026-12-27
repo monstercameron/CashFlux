@@ -109,9 +109,10 @@ var (
 	pathTick = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("width: 60%; height: 60%; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round"))
 	}}
-	// On a phone only the marks fit. The line that reads out says their names.
+	// Below 60rem the nine stops do not leave enough width for whole words without breaking them.
+	// The line that reads out already says their names.
 	pathName = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: none; overflow-wrap: anywhere; hyphens: auto"), css.Container("(min-width: 44rem)", css.Decls("display: block")))
+		return css.Style(css.Decls("display: none; word-break: normal; overflow-wrap: break-word"), css.Container("(min-width: 60rem)", css.Decls("display: block")))
 	}}
 	// The present stop has a halo, which goes along to the next one.
 	pathHalo = ds.Lazy{Build: func() css.Sheet {
@@ -150,5 +151,5 @@ func (p *walk) stop(item rx.Read[PathStop]) h.Node {
 			}
 			return h.Fragment()
 		})),
-		h.Span(pathName.Sheet(), h.Text(func(t *rx.Track) string { return item.Get(t).Name })))
+		h.Span(pathName.Sheet(), h.Data("path-name", ""), h.Text(func(t *rx.Track) string { return item.Get(t).Name })))
 }

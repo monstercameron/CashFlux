@@ -339,12 +339,12 @@ func (b *bandsPicture) dayLabels(t *rx.Track) []dayLabel {
 	return thinned(calendar(line[0].Day, line[len(line)-1].Day, func(day time.Time) float64 { return place(day, 0) }))
 }
 
-// flag is a mark with its place, and where its words stand in a wide and in a narrow window.
+// flag is a mark with its place, and where its words stand in wide, mid and narrow windows.
 type flag struct {
-	mark        LineMark
-	x, y        float64
-	wide, small berth
-	last        bool // the only one with words in a slim picture
+	mark            LineMark
+	x, y            float64
+	wide, mid, small berth
+	last            bool // the only one with words in a slim picture
 }
 
 // berth is where the words of a mark stand: on which line above their point, and whether there is
@@ -358,12 +358,13 @@ type berth struct {
 // first line above its point.
 type print struct{ width, height, letter, line, first float64 }
 
-// A drawing is small below midWidth and wide from 40rem. One beside other panels is mid, and grows as
-// high as they are, see tall.
+// A drawing is small below 30rem, mid from 30rem to 50rem (768 and 1024 px tablets/split panes),
+// and wide from 50rem. One beside other panels is mid, and grows as high as they are, see tall.
 var (
-	widePrint  = print{width: 900, height: 300, letter: 7, line: 26, first: 34}
-	midPrint   = print{width: 512, height: 190, letter: 7, line: 26, first: 34}
-	smallPrint = print{width: 296, height: 190, letter: 7, line: 26, first: 34}
+	widePrint    = print{width: 900, height: 300, letter: 7, line: 26, first: 34}
+	midBandPrint = print{width: 660, height: 210, letter: 7, line: 26, first: 34}
+	midPrint     = print{width: 512, height: 190, letter: 7, line: 26, first: 34}
+	smallPrint   = print{width: 296, height: 190, letter: 7, line: 26, first: 34}
 )
 
 // tall is the same drawing where the panels beside it stretch it. On a phone nothing does.
@@ -462,10 +463,16 @@ func (b *bandsPicture) flags(t *rx.Track) []flag {
 		}
 	}
 	lines, names, s := b.strokes(t), b.tags(t), b.scaleOf(t)
-	settled := func(p print) []berth { return p.settle(out, append(p.tagged(names), p.ruled(s)...), lines) }
-	wide, small := settled(widePrint), settled(smallPrint)
+	settled := func(p print, withTags bool) []berth {
+		ground := p.ruled(s)
+		if withTags {
+			ground = append(p.tagged(names), ground...)
+		}
+		return p.settle(out, ground, lines)
+	}
+	wide, mid, small := settled(widePrint, true), settled(midBandPrint, true), settled(smallPrint, false)
 	for i := range out {
-		out[i].wide, out[i].small = wide[i], small[i]
+		out[i].wide, out[i].mid, out[i].small = wide[i], mid[i], small[i]
 	}
 	out = uncovered(out)
 	if len(out) > 0 {
@@ -483,7 +490,7 @@ func (b *bandsPicture) flags(t *rx.Track) []flag {
 // uncovered leaves out the points without words that lie on another one: two points on each other look
 // like a mistake, and the one with words says more.
 func uncovered(flags []flag) []flag {
-	quiet := func(f flag) bool { return !f.wide.there && !f.small.there }
+	quiet := func(f flag) bool { return !f.wide.there && !f.mid.there && !f.small.there }
 	var out []flag
 	for i, f := range flags {
 		covers := func(o flag) bool { return math.Hypot((f.x-o.x)*widePrint.width, (f.y-o.y)*widePrint.height) < 14 }
@@ -516,6 +523,7 @@ func (p print) taken(flags []flag, pick func(flag) berth) []box {
 }
 
 func wideBerth(f flag) berth  { return f.wide }
+func midBerth(f flag) berth   { return f.mid }
 func smallBerth(f flag) berth { return f.small }
 
 // money writes an amount of the axis.

@@ -150,10 +150,11 @@ var (
 				css.Media("(hover: hover)", css.Hover(css.Decls("background: var(--fw-surface-alt); box-shadow: 0 0 0 var(--fw-space-2xs) var(--fw-surface-alt)")))),
 			css.Container(wideBars, css.Decls(ofAllBars+"; align-items: center; padding-block: var(--fw-space-xs)"),
 				css.AttrSel(`[data-whole="true"]`, css.Decls("padding-block: 0 var(--fw-space-xs)"))),
+			css.Container(narrowList, css.Decls("grid-template-columns: minmax(0, 1fr)")),
 			css.Container(slimList, css.Decls("grid-template-columns: minmax(0, 1fr)")), ds.FocusRing)
 	}}
 	paceName = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: grid; gap: var(--fw-space-3xs, 0.125rem); min-width: 0; overflow-wrap: anywhere"))
+		return css.Style(css.Decls("display: grid; gap: var(--fw-space-3xs, 0.125rem); min-width: 0; word-break: normal; overflow-wrap: break-word"))
 	}}
 	// A name of two lines stays beside its glyph.
 	paceNamed = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("display: flex; align-items: start")) }}
@@ -170,6 +171,7 @@ var (
 	paceSays = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(append(toneRules(), css.Decls("font-variant-numeric: tabular-nums lining-nums; text-align: end; white-space: nowrap; color: var(--fw-fg-soft)"),
 			css.AttrSel(`[data-tone="bad"]`, css.Decls("font-weight: var(--fw-weight-semibold)")), css.Container(wideBars, css.Decls("order: 3")),
+			css.Container(narrowList, css.Decls("text-align: start; white-space: normal")),
 			css.Container(slimList, css.Decls("text-align: start; white-space: normal")))...)
 	}}
 	// The rows touch each other, so that the marks of today make one line down the picture.

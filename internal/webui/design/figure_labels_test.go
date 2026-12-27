@@ -322,3 +322,83 @@ func TestTheTableHasEveryPayment(t *testing.T) {
 		t.Errorf("%q was cut into %q, whole are %q", text, all, whole)
 	}
 }
+
+// R7-7-6 / R6-L2: on a mid-width Debt drawing (768 and 1024 px, ~660x210), no mark label overlaps an axis amount.
+func TestDebtBandsMidSizeAvoidsMarkAxisOverlap(t *testing.T) {
+	// 68 months from Dec 2026 to Aug 2032, starting at $79,111 down to $0, with marks at Feb 2031 (month 50) and Aug 2032 (month 68).
+	var owed []int64
+	for i := range 69 {
+		owed = append(owed, int64(79111*(68-i)/68))
+	}
+	line := owedOver(owed...)
+	marks := []LineMark{
+		{Day: line[50].Day, Text: "2 debts gone"},
+		{Day: line[68].Day, Text: "Done in August 2032"},
+	}
+	b := &bandsPicture{BandsOpts: BandsOpts{Line: rx.Const(line), LineName: kit.Lit("All together"), Marks: rx.Const(marks)}, words: context.Background()}
+	b.line = linePicture{LineOpts: LineOpts{Line: b.days}}
+	flags := b.flags(rx.Untracked())
+	figs := b.figures(rx.Untracked())
+	s := b.scaleOf(rx.Untracked())
+	// Check at actual 768/1024 px dimensions (675x240 and 660x210): mid placement must keep flags off axis amounts.
+	for _, p := range []print{{width: 660, height: 210, letter: 7, line: 26, first: 34}, {width: 675, height: 240, letter: 7, line: 26, first: 34}} {
+		flagBoxes := p.taken(flags, midBerth)
+		for value, place := range figs.mid {
+			if place.at == leftOut {
+				continue
+			}
+			amtBox := p.figure(b.money(value, rx.Untracked()), axisInset, s.down(value), place.at)
+			for _, fb := range flagBoxes {
+				if amtBox.meets(fb) {
+					t.Errorf("%gx%g: axis amount %s (%s: %+v) overlaps mark box %+v", p.width, p.height, b.money(value, rx.Untracked()), place.at, amtBox, fb)
+				}
+			}
+		}
+	}
+}
+
+// R6-L3: on a narrow Household drawing (1024 px side-by-side, ~316x192) where band tags are hidden,
+// invisible tags must not block clear axis spots and force $5,000 onto a band edge.
+func TestSmallBandsIgnoreHiddenTagsWhenPlacingAxisAmounts(t *testing.T) {
+	// Household shape: Marcus got $4,700 from day 1, Priya got $1,144 then $2,288 on day 18; total uppr crosses $5,000 on left and sits near $7,000 on right.
+	n := 27
+	var line []DayAmount
+	var marcusIn, priyaIn, marcusOut, priyaOut []money.Money
+	for i := range n {
+		pIn := int64(114400)
+		if i >= 17 {
+			pIn = 228800
+		}
+		mOut := int64(150000 + i*3000)
+		pOut := int64(100000 + i*8500)
+		marcusIn = append(marcusIn, money.New(470000, "USD"))
+		priyaIn = append(priyaIn, money.New(pIn, "USD"))
+		marcusOut = append(marcusOut, money.New(mOut, "USD"))
+		priyaOut = append(priyaOut, money.New(pOut, "USD"))
+		line = append(line, DayAmount{Day: time.Date(2026, time.December, 1+i, 0, 0, 0, 0, time.UTC), Amount: money.New(470000+pIn-mOut-pOut, "USD")})
+	}
+	b := &bandsPicture{BandsOpts: BandsOpts{
+		Line: rx.Const(line), LineName: kit.Lit("Left"),
+		Bands: rx.Const([]TimeBand{
+			{ID: "in-m", Name: "Marcus Hartley got", Amounts: marcusIn},
+			{ID: "in-p", Name: "Priya Hartley got", Amounts: priyaIn},
+		}),
+		Below: rx.Const([]TimeBand{
+			{ID: "out-m", Name: "Marcus Hartley spent", Amounts: marcusOut},
+			{ID: "out-p", Name: "Priya Hartley spent", Amounts: priyaOut},
+		}),
+	}, words: context.Background()}
+	b.line = linePicture{LineOpts: LineOpts{Line: b.days}}
+	figs := b.figures(rx.Untracked()).small
+	place, ok := figs[5000]
+	if !ok || place.at == leftOut {
+		t.Fatalf("$5,000 missing from small axis places: %+v", figs)
+	}
+	s := b.scaleOf(rx.Untracked())
+	own := smallPrint.figure("$5,000", axisInset, s.down(5000), place.at)
+	for _, stroke := range b.strokes(rx.Untracked()) {
+		if smallPrint.crosses(stroke, own) {
+			t.Errorf("small $5,000 placed at %q (%+v) is crossed by a band edge", place.at, own)
+		}
+	}
+}

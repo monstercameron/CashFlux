@@ -338,14 +338,80 @@ func (l *linePicture) keepWords(t *rx.Track) string {
 	return i18n.T(l.words, "web.picture.keep", i18n.Str("amount", AmountText(l.Keep(t))))
 }
 
+// freeAcross finds the first side clear across every size in prints, returning the box at prints[0].
+func freeAcross(prints []print, text string, inset, y float64, taken [][]box, lines [][]float64, sides []figureAt) (figureAt, box) {
+	for _, at := range sides {
+		clear := true
+		for i, p := range prints {
+			own := p.figure(text, inset, y, at)
+			crossed := func(line []float64) bool { return p.crosses(line, own) }
+			if own.top < 0 || slices.ContainsFunc(taken[i], own.meets) || slices.ContainsFunc(lines, crossed) {
+				clear = false
+				break
+			}
+		}
+		if clear {
+			return at, prints[0].figure(text, inset, y, at)
+		}
+	}
+	return leftOut, box{}
+}
+
+// amountsAcross is amounts checked against every size in prints so that an axis amount stays clear
+// across the whole width range of a container query (for example 768 and 1024 px in midPlot).
+func amountsAcross(prints []print, s scale, words func(value float64) string, taken [][]box, lines [][]float64) map[float64]amountPlace {
+	said := slices.DeleteFunc(rules(s), func(value float64) bool { return atFoot(s, value) })
+	for _, sides := range [][]figureAt{{aboveRule, underRule}, {aboveEnd, underEnd}} {
+		out := map[float64]amountPlace{}
+		for _, value := range said {
+			at, own := freeAcross(prints, words(value), axisInset, s.down(value), taken, lines, sides)
+			if at == leftOut {
+				break
+			}
+			out[value] = amountPlace{at, own}
+		}
+		if len(out) == len(said) {
+			return out
+		}
+	}
+	out := map[float64]amountPlace{}
+	for i, value := range said {
+		at, own := freeAcross(prints, words(value), axisInset, s.down(value), taken, lines, anySide)
+		if at == leftOut && (i == 0 || i == len(said)-1) {
+			at, own = freeAcross(prints, words(value), axisInset, s.down(value), taken, nil, anySide)
+		}
+		out[value] = amountPlace{at, own}
+	}
+	return out
+}
+
+// midBandPrints spans the real plot sizes inside midPlot (30rem..50rem): side-by-side panels (520x192)
+// and full-width 768/1024 px charts (675x240, 780x265).
+var midBandPrints = []print{
+	{width: 675, height: 240, letter: 7, line: 26, first: 34},
+	{width: 520, height: 192, letter: 7, line: 26, first: 34},
+	{width: 780, height: 265, letter: 7, line: 26, first: 34},
+}
+
 // figures keeps the amounts of the axis clear of the edges of the bands, and of the words on them.
 func (b *bandsPicture) figures(t *rx.Track) axisPlaces {
 	lines, flags, names, s := b.strokes(t), b.flags(t), b.tags(t), b.scaleOf(t)
-	in := func(p print, pick func(flag) berth) map[float64]amountPlace {
-		return p.amounts(s, func(value float64) string { return b.money(value, t) }, append(p.taken(flags, pick), p.tagged(names)...), lines)
+	takenFor := func(p print, pick func(flag) berth, withTags bool) []box {
+		taken := p.taken(flags, pick)
+		if withTags {
+			taken = append(taken, p.tagged(names)...)
+		}
+		return taken
 	}
-	small := in(smallPrint, smallBerth)
-	return axisPlaces{in(widePrint, wideBerth), small, small}
+	in := func(p print, pick func(flag) berth, withTags bool) map[float64]amountPlace {
+		return p.amounts(s, func(value float64) string { return b.money(value, t) }, takenFor(p, pick, withTags), lines)
+	}
+	midTaken := make([][]box, len(midBandPrints))
+	for i, p := range midBandPrints {
+		midTaken[i] = takenFor(p, midBerth, true)
+	}
+	mid := amountsAcross(midBandPrints, s, func(value float64) string { return b.money(value, t) }, midTaken, lines)
+	return axisPlaces{in(widePrint, wideBerth, true), mid, in(smallPrint, smallBerth, false)}
 }
 
 // strokes are the lines that are drawn: the outer edges of the bands, and the sum.
@@ -385,19 +451,22 @@ func (p print) withAmounts(taken []box, amounts map[float64]amountPlace) []box {
 }
 
 // inUse are the boxes of all words of a drawing but the name of the line.
-func (b *bandsPicture) inUse(t *rx.Track, p print, pick func(flag) berth) []box {
-	out := append(p.taken(b.flags(t), pick), p.tagged(b.tags(t))...)
+func (b *bandsPicture) inUse(t *rx.Track, p print, pick func(flag) berth, withTags bool) []box {
+	out := p.taken(b.flags(t), pick)
+	if withTags {
+		out = append(out, p.tagged(b.tags(t))...)
+	}
 	return p.withAmounts(out, p.amounts(b.scaleOf(t), func(value float64) string { return b.money(value, t) }, out, b.strokes(t)))
 }
 
-// named returns the place for the name of the line, where it is clear of all other words in a wide
-// and in a narrow window. Where there is none the line has no name: the marks say enough.
+// named returns the place for the name of the line, where it is clear of all other words in wide,
+// mid and narrow windows. Where there is none the line has no name: the marks say enough.
 func (b *bandsPicture) named(t *rx.Track) (x, y float64, found bool) {
 	line, name := b.days(t), b.LineName.Resolve(b.words)
 	if len(line) == 0 {
 		return 0, 0, false
 	}
-	wide, small := b.inUse(t, widePrint, wideBerth), b.inUse(t, smallPrint, smallBerth)
+	wide, mid, small := b.inUse(t, widePrint, wideBerth, true), b.inUse(t, midBandPrint, midBerth, true), b.inUse(t, smallPrint, smallBerth, false)
 	for _, share := range []float64{0.33, 0.42, 0.6, 0.5, 0.2, 0.75} {
 		x, y, _ = b.spot(t, dayID(line[int(share*float64(len(line)-1))].Day))
 		free := func(p print, taken []box) bool {
@@ -406,7 +475,7 @@ func (b *bandsPicture) named(t *rx.Track) (x, y float64, found bool) {
 			own.left, own.right = own.left+shift, own.right+shift
 			return own.top >= 0 && own.left >= 0 && own.right <= p.width && !slices.ContainsFunc(taken, own.meets)
 		}
-		if free(widePrint, wide) && free(smallPrint, small) {
+		if free(widePrint, wide) && free(midBandPrint, mid) && free(smallPrint, small) {
 			return x, y, true
 		}
 	}
