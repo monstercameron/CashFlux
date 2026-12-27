@@ -4,6 +4,17 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: whose money it is, and the gate that ran out of time
+
+A random household test now compares nine areas with books of its own, for the household and for each member. It found
+that five places had their own idea of which exchange rate a budget misses; they now share one function.
+
+The whole-app tests take about 140 seconds here one after the other, and more than 20 minutes on GitHub with the race
+detector and coverage, where the gate stops them. The slowest 33 of them each build their own household, so they now run
+side by side. The limit of 20 minutes stays. One test compared the allocations of two runs as a ratio; coverage adds the
+same amount to both and moved the ratio, so it now looks at what is saved. Agents that write to `/tmp` need a folder of
+their own there: two of them used the same file, and one read the other's gate result.
+
 ## 2026-12-27: The debts on other pages
 
 Nine of the sixteen faults of the debts are repaired by one agent, in two passes. The second pass was worth it: three of the first repairs held for the case of the test and not for its neighbors. The example is the goal for a debt, which saved the amount owed on its first day and so took a corrected opening amount for progress. It remembers now which entries were there already.
