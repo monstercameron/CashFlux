@@ -163,6 +163,8 @@ func titleInBar() []css.GlobalRule {
 		css.Global(css.LayerWhen, head+`[data-opening-head="true"] > [data-actions]`, css.Decls("flex-wrap: wrap; justify-content: flex-end; min-width: 0")),
 		// Without an answer, links, filters or buttons nothing is left of the head.
 		css.Global(css.LayerWhen, head+`:not(:has([data-lead], [data-links], [data-scope], [data-actions] > *))`, css.Decls("min-block-size: 0; margin-block-end: calc(-1 * var(--fw-space-lg))")),
+		// An opening keeps the place of its filter while that has nothing to choose from.
+		css.Global(css.LayerWhen, head+`[data-opening-head="true"]:not(:has([data-lead], [data-links], [data-scope]:not(:empty), [data-actions] > *))`, css.Decls("min-block-size: 0; margin-block-end: calc(-1 * var(--fw-space-lg))")),
 		// Tabs share their line with the filters and buttons, which stand at its end. So the tabs stay where they
 		// are when one of them has a button that another has not.
 		// The head keeps its place, because the title takes its own from it, and lets a press through to the tabs.
