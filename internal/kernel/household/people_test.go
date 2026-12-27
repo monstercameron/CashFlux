@@ -68,7 +68,7 @@ func TestWorth(t *testing.T) {
 func TestMonth(t *testing.T) {
 	h := open(t)
 	kerneltest.Seed(t, h.Fixture, kernel.Categories, domain.Category{ID: "food", Name: "Food", Kind: domain.KindExpense}, domain.Category{ID: "pay", Name: "Pay", Kind: domain.KindIncome})
-	kerneltest.Seed(t, h.Fixture, kernel.Accounts, asset("wallet", "ana", usd(0)), asset("francs", "ana", money.New(0, "CHF")))
+	kerneltest.Seed(t, h.Fixture, kernel.Accounts, asset("wallet", domain.GroupOwnerID, usd(0)), asset("francs", domain.GroupOwnerID, money.New(0, "CHF")))
 	split := spend("lines", day(time.March, 3), 300, "ana")
 	split.CategoryID = ""
 	split.Splits = []domain.CategorySplit{{CategoryID: "food", Amount: usd(-100)}, {CategoryID: "food", Amount: usd(-200), MemberID: "ben"}}
@@ -113,7 +113,7 @@ func TestTheCourseOfTheMonth(t *testing.T) {
 	h := open(t)
 	same(t, "nothing yet", h.page(t).Course, nil)
 	kerneltest.Seed(t, h.Fixture, kernel.Categories, domain.Category{ID: "food", Name: "Food", Kind: domain.KindExpense}, domain.Category{ID: "pay", Name: "Pay", Kind: domain.KindIncome})
-	kerneltest.Seed(t, h.Fixture, kernel.Accounts, asset("wallet", "ana", usd(0)), asset("francs", "ana", money.New(0, "CHF")))
+	kerneltest.Seed(t, h.Fixture, kernel.Accounts, asset("wallet", domain.GroupOwnerID, usd(0)), asset("francs", domain.GroupOwnerID, money.New(0, "CHF")))
 	pay := spend("salary", day(time.March, 5), 0, "ana")
 	pay.Amount, pay.CategoryID = usd(5000), "pay"
 	// A bill with a deposit for Ben on it: he got 2.00 more back than he spent.

@@ -203,7 +203,7 @@ func (e *engine) flagBudgets(effect *workflow.Effect, runID string) (step, error
 				in.Transactions[i] = changed
 			}
 		}
-		ledger := budgeting.NewNettedLedgerAsOf(in.Transactions, in.Period.Now, links)
+		ledger := budgeting.WithAccountOwners(budgeting.NewNettedLedgerAsOf(in.Transactions, in.Period.Now, links), in.Accounts)
 		in.Ledger = &ledger
 	}
 	budgets, err := kernel.List(e.r, kernel.Budgets)

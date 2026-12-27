@@ -34,7 +34,7 @@ func (w worths) of(personID string) kernel.Total {
 // worths converts every account once and then divides it, so that the parts add up to what the
 // account adds to the household's net worth.
 func (f *facts) worths() (worths, error) {
-	accounts, err := kernel.List(f.r, kernel.Accounts)
+	accounts, err := f.accounts()
 	if err != nil {
 		return worths{}, err
 	}
@@ -188,7 +188,11 @@ func (f *facts) countingIn(from, to time.Time) (*lookback.Book, lookback.By, err
 			f.bookFrom, f.bookTo = from, to
 		}
 	}
-	return f.book, lookback.ByPerson(nil), nil
+	accounts, err := f.accountsByID()
+	if err != nil {
+		return nil, nil, err
+	}
+	return f.book, lookback.ByPerson(accounts, nil), nil
 }
 
 // flows returns one result for each period. The figures are those of the reports.

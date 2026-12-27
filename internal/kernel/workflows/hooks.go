@@ -184,7 +184,7 @@ func newlyOver(tx *kernel.Tx) ([]string, error) {
 	if then.Transactions, err = asBefore(tx, kernel.Transactions, now.Transactions); err != nil {
 		return nil, err
 	}
-	ledger := budgeting.NewNettedLedgerAsOf(then.Transactions, then.Period.Now, links)
+	ledger := budgeting.WithAccountOwners(budgeting.NewNettedLedgerAsOf(then.Transactions, then.Period.Now, links), then.Accounts)
 	then.Ledger = &ledger
 	return budgeting.NewlyOver(budgetsThen, then, budgetsNow, now), nil
 }

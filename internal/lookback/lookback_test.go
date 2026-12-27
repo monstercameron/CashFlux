@@ -214,7 +214,7 @@ func TestOnlyTheLinesAskedFor(t *testing.T) {
 	shop.Splits = []domain.CategorySplit{{CategoryID: "food", Amount: usd(-15000)}, {CategoryID: "toys", Amount: usd(-6040), MemberID: "sam"}}
 	b := book(t, Asked{
 		Account: func(id string) bool { return id == "checking" },
-		Line:    func(t domain.Transaction, line counted.Line) bool { return t.SplitLineHasOwner(line.Split, "sam") },
+		Line:    func(t domain.Transaction, line counted.Line) bool { return t.LineBelongsTo(line.Split, domain.Account{}, "sam") },
 	}, nil, shop, payment("other", "2026-12-03", -100, "food"))
 	december := Month(on("2026-12-22"))
 	if flow := must[Flow](t)(b.Flow(december)); flow.Out.Amount != usd(6040) {
@@ -234,6 +234,12 @@ func TestTags(t *testing.T) {
 }
 
 func TestPeople(t *testing.T) {
+	accts := map[string]domain.Account{
+		"solo":     {ID: "solo", OwnerID: "sam", Scope: domain.ScopeIndividual},
+		"archived": {ID: "archived", OwnerID: "sam", Scope: domain.ScopeIndividual, Archived: true},
+		"shared":   {ID: "shared", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared},
+		"coowned":  {ID: "coowned", OwnerID: "sam", OwnershipShares: map[string]int{"sam": 60, "alex": 40}},
+	}
 	both := domain.Transaction{MemberIDs: []string{"sam", "alex"}}
 	agreed := func(domain.Transaction) map[string]int64 { return map[string]int64{"alex": 70, "sam": 30} }
 	for _, c := range []struct {
@@ -243,13 +249,17 @@ func TestPeople(t *testing.T) {
 		weights func(domain.Transaction) map[string]int64
 		want    []Part
 	}{
-		{"nobody", domain.Transaction{}, counted.Line{}, agreed, []Part{{"", 1}}},
+		{"nobody", domain.Transaction{AccountID: "shared"}, counted.Line{}, agreed, []Part{{"", 1}}},
+		{"co-owned unassigned", domain.Transaction{AccountID: "coowned"}, counted.Line{}, agreed, []Part{{"", 1}}},
+		{"solo account", domain.Transaction{AccountID: "solo"}, counted.Line{}, agreed, []Part{{"sam", 1}}},
+		{"archived solo account", domain.Transaction{AccountID: "archived"}, counted.Line{}, agreed, []Part{{"sam", 1}}},
+		{"explicit overrides solo", domain.Transaction{AccountID: "solo", MemberIDs: []string{"alex"}}, counted.Line{}, agreed, []Part{{"alex", 1}}},
 		{"equal", both, counted.Line{}, nil, []Part{{"alex", 1}, {"sam", 1}}},
 		{"agreed", both, counted.Line{}, agreed, []Part{{"alex", 70}, {"sam", 30}}},
 		{"nothing agreed", both, counted.Line{}, func(domain.Transaction) map[string]int64 { return nil }, []Part{{"alex", 1}, {"sam", 1}}},
 		{"named on the line", both, counted.Line{Split: domain.CategorySplit{MemberID: "kim"}}, agreed, []Part{{"kim", 1}}},
 	} {
-		if got := ByPerson(c.weights)(c.t, c.line); !slices.Equal(got, c.want) {
+		if got := ByPerson(accts, c.weights)(c.t, c.line); !slices.Equal(got, c.want) {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}
@@ -287,7 +297,7 @@ func TestRowsAddUp(t *testing.T) {
 			if side == In {
 				total = flow.In
 			}
-			for name, by := range map[string]By{"category": own, "transaction": ByTransaction(), "tag": ByTag(), "person": ByPerson(nil)} {
+			for name, by := range map[string]By{"category": own, "transaction": ByTransaction(), "tag": ByTag(), "person": ByPerson(nil, nil)} {
 				rows := must[[]Row](t)(b.Rows(p, side, by))
 				if !slices.Equal(Currencies(rows), total.NoRate) && len(total.NoRate) > 0 {
 					t.Fatalf("round %d, %s: without a rate %v, want %v", round, name, Currencies(rows), total.NoRate)

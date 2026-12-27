@@ -186,7 +186,7 @@ func TestVisitParityWithReference(t *testing.T) {
 		{"cat", ByCategory(func(id string) string { return id })},
 		{"txn", ByTransaction()},
 		{"tag", ByTag()},
-		{"person", ByPerson(nil)},
+		{"person", ByPerson(nil, nil)},
 	}
 	for _, tc := range periods {
 		t.Run(tc.name, func(t *testing.T) {

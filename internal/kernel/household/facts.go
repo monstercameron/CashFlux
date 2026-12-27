@@ -38,7 +38,10 @@ type facts struct {
 	left map[string]string
 	// deals are the costs and payments, newest first.
 	deals []deal
-	// txns and links are read once per request so worths, counting, and details share them.
+	// accounts, txns and links are read once per request so worths, counting, and details share them.
+	accts     []domain.Account
+	acctsRead bool
+	acctsByID map[string]domain.Account
 	txns      []domain.Transaction
 	txnsRead  bool
 	links     []domain.TxnLink
@@ -81,6 +84,31 @@ func (f *facts) setPeople(members []domain.Member) {
 	for i, m := range f.people {
 		f.place[m.ID] = i
 	}
+}
+
+func (f *facts) accounts() ([]domain.Account, error) {
+	if !f.acctsRead {
+		var err error
+		if f.accts, err = kernel.List(f.r, kernel.Accounts); err != nil {
+			return nil, err
+		}
+		f.acctsRead = true
+	}
+	return f.accts, nil
+}
+
+func (f *facts) accountsByID() (map[string]domain.Account, error) {
+	if f.acctsByID == nil {
+		list, err := f.accounts()
+		if err != nil {
+			return nil, err
+		}
+		f.acctsByID = make(map[string]domain.Account, len(list))
+		for _, a := range list {
+			f.acctsByID[a.ID] = a
+		}
+	}
+	return f.acctsByID, nil
 }
 
 func (f *facts) transactions() ([]domain.Transaction, error) {

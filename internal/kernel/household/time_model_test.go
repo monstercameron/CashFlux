@@ -66,7 +66,7 @@ func checkCourseVector(t *testing.T, f []string) {
 	t.Helper()
 	h := open(t)
 	kerneltest.Seed(t, h.Fixture, kernel.Categories, domain.Category{ID: "food", Name: "Food", Kind: domain.KindExpense}, domain.Category{ID: "pay", Name: "Pay", Kind: domain.KindIncome})
-	kerneltest.Seed(t, h.Fixture, kernel.Accounts, asset("wallet", "ana", usd(0)))
+	kerneltest.Seed(t, h.Fixture, kernel.Accounts, asset("wallet", domain.GroupOwnerID, usd(0)))
 	// Somebody who left counts for nobody, just like no name at all.
 	whose := func(person string, i int) string {
 		if n := scParseI64(t, person); n < 3 {
