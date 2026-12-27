@@ -14,22 +14,22 @@ import (
 	"github.com/monstercameron/CashFlux/internal/rules"
 )
 
-// readFiler returns what applies the household's rules to a transaction.
-func readFiler(r kernel.Reader) (*ruleapply.Filer, error) {
-	household, err := kernelread.Rules(r)
-	if err != nil {
-		return nil, err
-	}
-	return ruleapply.New(household), nil
-}
-
-// rulesOf returns what applies the household's rules, read once.
+// rulesOf returns what applies the household's rules, reusing the accounts, categories, members,
+// payee aliases, and base currency already loaded into b instead of re-reading them.
 func (b *books) rulesOf() (*ruleapply.Filer, error) {
 	if b.filer == nil {
-		var err error
-		if b.filer, err = readFiler(b.r); err != nil {
+		list, err := kernel.List(b.r, kernel.Rules)
+		if err != nil {
 			return nil, err
 		}
+		b.filer = ruleapply.New(ruleapply.Household{
+			Rules:      list,
+			Categories: b.categories,
+			Accounts:   b.accounts,
+			Members:    b.members,
+			Names:      b.aliases,
+			Currency:   b.rates.Base,
+		})
 	}
 	return b.filer, nil
 }

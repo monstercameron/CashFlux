@@ -46,6 +46,7 @@ type books struct {
 	hasCounter bool
 	other      map[string]string // see otherSide
 	sides      *transferpair.Sides
+	aliases    []domain.PayeeAlias
 	names      *payeealias.Resolver
 	pairs      *transferpair.Unlinked // see unlinked
 
@@ -109,6 +110,7 @@ func readBooks(r kernel.Reader, now time.Time) (*books, error) {
 	if err != nil {
 		return nil, err
 	}
+	b.aliases = aliases
 	b.names = payeealias.NewResolver(aliases)
 	b.accounts = byName(b.accounts, func(a domain.Account) (string, string) { return a.Name, a.ID })
 	b.members = byName(b.members, func(m domain.Member) (string, string) { return m.Name, m.ID })
