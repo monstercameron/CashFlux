@@ -95,6 +95,60 @@ func pruneServerChangeLog(t *testing.T, ctx context.Context, srvDir string, writ
 	}
 }
 
+// removeOffline removes a payment on a device that then changes a note as well, so that a question
+// about the note comes up while the removal still waits.
+func removeOffline(ctx context.Context, d *reviewDevice, id, note string) {
+	d.t.Helper()
+	form, err := d.host.Transactions.Form(ctx, id, transactions.Seed{})
+	d.must("form", err)
+	_, err = d.host.Transactions.Remove(ctx, []transactions.Ref{{ID: id, Stamp: form.Edit.Stamp}})
+	d.must("remove "+id, err)
+	d.editNote(ctx, note, d.devID)
+}
+
+// A payment that was removed on a device stays removed after Combine both, however the question came to
+// be asked.
+func TestM1ARemovedPaymentStaysRemoved(t *testing.T) {
+	for name, meanwhile := range map[string]func(ctx context.Context, srvDir string, a, b *reviewDevice){
+		"after the server cleared its log": func(ctx context.Context, srvDir string, a, b *reviewDevice) {
+			pruneServerChangeLog(a.t, ctx, srvDir, a)
+		},
+		"after a question that the server cleared its log behind": func(ctx context.Context, srvDir string, a, b *reviewDevice) {
+			b.sync(ctx)
+			pruneServerChangeLog(a.t, ctx, srvDir, a)
+		},
+		"after a refused choice for this device": func(ctx context.Context, _ string, a, b *reviewDevice) {
+			b.sync(ctx)
+			conflict, err := b.syncer.Conflict(ctx)
+			b.must("conflict", err)
+			a.editNote(ctx, "x00004", "a goes on")
+			a.sync(ctx)
+			_ = b.syncer.Resolve(ctx, conflict.ID, settings.ResolveHere)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r2WithTimeout(t, 120*time.Second, func(ctx context.Context) {
+				srvDir := filepath.Dir(t.TempDir())
+				devs := reviewCluster(t, ctx, "m1-removed", seedReviewHouseholdWithSpare(t))
+				a, b := devs[0], devs[1]
+				a.editNote(ctx, "x00003", "a")
+				a.sync(ctx)
+				removeOffline(ctx, b, "x00007", "x00003")
+				meanwhile(ctx, srvDir, a, b)
+				if st := b.sync(ctx); st != settings.SyncConflict {
+					t.Fatalf("expected a conflict on B, got %s", st)
+				}
+				b.must("combine", b.combine(ctx))
+				reviewSettleAll(ctx, a, b)
+				assertReviewSame(t, a, b)
+				if reviewHasTx(a.data(), "x00007") {
+					t.Error("the payment that was removed is back")
+				}
+			})
+		})
+	}
+}
+
 // M1(a): When a phone is offline past the server's 30-day log retention and the server trims its
 // change log, RenewConflict must keep this device's waiting changes so Combine both still protects
 // an account used offline and keeps a dropped bulk change whole.
@@ -1358,6 +1412,36 @@ func TestS3LoanInterestRepairedAfterSyncAndCombine(t *testing.T) {
 			assertReviewSame(t, a, b)
 			if _, ok := findInterest(a.data()); !ok {
 				t.Fatalf("missing loan interest %s after combine", wantID)
+			}
+		})
+	})
+
+	t.Run("combine-books-the-interest-at-once", func(t *testing.T) {
+		r2WithTimeout(t, 90*time.Second, func(ctx context.Context) {
+			devs := reviewCluster(t, ctx, "s3-combine", seedReviewHouseholdWithLoan(t))
+			a, b := devs[0], devs[1]
+			first := payLoan(ctx, a, "l1")
+			reviewSettleAll(ctx, a, b)
+
+			// A takes its payment back together with the interest. B, offline, adds another one in the
+			// same month, and both change one note, which asks a question.
+			_, err := a.host.Kernel.Undo(ctx, first)
+			a.must("undo l1", err)
+			a.editNote(ctx, "x00001", "a")
+			a.sync(ctx)
+			payLoan(ctx, b, "l2")
+			b.editNote(ctx, "x00001", "b")
+			if st := b.sync(ctx); st != settings.SyncConflict {
+				t.Fatalf("expected a conflict on B, got %s", st)
+			}
+			b.must("combine", b.combine(ctx))
+			if _, ok := findInterest(b.data()); !ok {
+				t.Errorf("no interest %s right after Combine both", wantID)
+			}
+			reviewSettleAll(ctx, a, b)
+			assertReviewSame(t, a, b)
+			if _, ok := findInterest(a.data()); !ok {
+				t.Errorf("no interest %s on the other device", wantID)
 			}
 		})
 	})

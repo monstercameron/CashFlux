@@ -353,3 +353,28 @@ func TestWorkThatThePhoneHasFromLongAgoIsNotNamedAsLost(t *testing.T) {
 		t.Errorf("named as lost: %v", dropped)
 	}
 }
+
+// The same the other way round: the laptop has the old command, and what it did since has lost its
+// values, so that the phone's gives way.
+func TestWorkThatTheLaptopHasFromLongAgoIsNotNamedAsLost(t *testing.T) {
+	phone, laptop := paperPair(t)
+	two := []domain.Transaction{paperPayment("one", "checking", 100), paperPayment("two", "checking", 200)}
+	phone.ds.Transactions, laptop.ds.Transactions = two, two
+	tag := func(ds *store.Dataset) {
+		ds.Transactions[0].Tags, ds.Transactions[1].Tags = []string{"trip"}, []string{"trip"}
+	}
+	laptop.do("long-ago", "transactions.change", paperDay, "", tag)
+	laptop.do("edit", "transactions.edit", paperDay.AddDate(1, 0, 0), "", func(ds *store.Dataset) { ds.Transactions[0].Note = "theirs" })
+	laptop.ds.AuditEntries[1] = laptop.ds.AuditEntries[1].WithoutValues()
+	phone.do("again", "transactions.change", paperDay.AddDate(1, 1, 0), "", tag)
+
+	got, dropped := phone.combine(laptop, nil, paperDay.AddDate(1, 2, 0))
+	for _, x := range got.Transactions {
+		if !slices.Equal(x.Tags, []string{"trip"}) {
+			t.Errorf("payment %s has the tags %v", x.ID, x.Tags)
+		}
+	}
+	if len(dropped) != 0 {
+		t.Errorf("named as lost: %v", dropped)
+	}
+}

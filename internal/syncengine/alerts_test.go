@@ -7,6 +7,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/conflictcheckpoint"
 	"github.com/monstercameron/CashFlux/internal/notifyfeed"
 	"github.com/monstercameron/CashFlux/internal/notifyhistory"
@@ -274,5 +275,31 @@ func TestAlertsThatWerePutBackKeepWhatTheOtherDeviceHas(t *testing.T) {
 	}
 	if again := rewrite[key]; again == nil || string(again.After) != string(added[0].After) {
 		t.Errorf("put back there: %+v is sent", again)
+	}
+}
+
+// Clearing old history belongs to each device. An outbox that an earlier version of the app filled can
+// still hold it, and it neither collides with the same clearing elsewhere nor counts as a change.
+func TestClearingOldHistoryIsNeverAConflict(t *testing.T) {
+	entry := auditlog.Entry{
+		ID: "old", At: paperDay, Command: "transactions.edit", Action: "updated",
+		Changes: auditlog.Changes{{Table: transactionTable, ID: "x", Fields: []auditlog.FieldValues{{Key: "note", Before: json.RawMessage(`"a"`), After: json.RawMessage(`"b"`)}}}},
+	}
+	raw := func(e auditlog.Entry) json.RawMessage {
+		out, err := json.Marshal(e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	cleared := store.RecordChange{Table: auditLogTable, ID: "old", Before: raw(entry), After: raw(entry.WithoutValues())}
+	gone := store.RecordChange{Table: auditLogTable, ID: "old", Before: raw(entry)}
+	for name, waiting := range map[string]store.RecordChange{"cleared": cleared, "gone": gone} {
+		for theirs, remote := range map[string]store.RecordChange{"cleared": cleared, "gone": gone} {
+			got := ReconcileBatches([]store.RecordChange{waiting}, false, []ChangeBatch{{Kind: BatchKindRecords, Changes: []store.RecordChange{remote}}})
+			if len(got.CollidingKeys) != 0 || got.HasConflict {
+				t.Errorf("%s here and %s there: %+v", name, theirs, got)
+			}
+		}
 	}
 }
