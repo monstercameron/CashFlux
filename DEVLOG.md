@@ -4,6 +4,12 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: the pages outside the money group, in a real browser
+
+Every page was walked at 360 and 1280 px, in English and Spanish. No lost data and no wrong money: a backup, an erase and
+a restore gave back an identical export. Most faults came from labels that are read once instead of each time the
+language or the name changes, and from focus lost when a drawer swaps its content.
+
 ## 2026-12-27: budgets, second pass
 
 What a month "has left" was worked out in several places, and each forgot something else: transfers, money set aside,
