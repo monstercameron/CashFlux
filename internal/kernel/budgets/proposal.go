@@ -278,8 +278,18 @@ func (p *planner) add(row planRow, needs needInfo, covers map[string]bool, probl
 		return err
 	}
 	from := p.spentIn()
-	spent, err := budgeting.SpentRollup(row.budget, *p.figures.Ledger, from, dateutil.AddMonths(from, 1), p.rates, covers)
+	to := dateutil.AddMonths(from, 1)
+	spent, err := budgeting.SpentRollup(row.budget, *p.figures.Ledger, from, to, p.rates, covers)
 	if err == nil {
+		if !row.budget.IsSaving() && !row.budget.TrackingOnly {
+			cb := row.budget
+			cb.CategoryIDs = budgeting.ScopeOf(row.budget, covers).CategoryIDs
+			if paid, pErr := budgeting.PaidByTransferWithAccounts(cb, p.figures.Recurring, *p.figures.Ledger, p.figures.Accounts, from, to, spent.Currency, p.rates); pErr == nil && paid.IsPositive() {
+				if sum, addErr := spent.Add(paid); addErr == nil {
+					spent = sum
+				}
+			}
+		}
 		row.Spent = &spent
 	} else if !isRateErr(err) {
 		return err

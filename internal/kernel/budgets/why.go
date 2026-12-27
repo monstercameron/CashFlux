@@ -95,8 +95,9 @@ func (p picture) earlier(v budgeting.ViewBudget) []PastPeriod {
 	first := v.Budget.EffectiveFrom
 	if first.IsZero() {
 		first = v.Start
+		hasBill := p.hasRecurringBill(v)
 		for _, t := range *p.figures.Ledger {
-			if t.Date.Before(first) && counts(v, t) {
+			if t.Date.Before(first) && (counts(v, t) || hasBill && t.IsTransfer() && t.Amount.IsNegative()) {
 				first = t.Date
 			}
 		}
@@ -111,14 +112,32 @@ func (p picture) earlier(v budgeting.ViewBudget) []PastPeriod {
 			break
 		}
 		st := before.Status
+		spent := st.Spent
+		if !v.Budget.IsSaving() && before.CommitmentError == nil && st.Committed.PaidByTransfer.IsPositive() {
+			if total, err := spent.Add(st.Committed.PaidByTransfer); err == nil {
+				spent = total
+			}
+		}
 		left, err := budgeting.StatusLeft(st)
 		if err != nil {
 			left = st.Remaining
 		}
-		out = append(out, PastPeriod{From: before.Start, To: lastDay(before.End), Limit: st.Limit, Spent: st.Spent, Left: left})
+		out = append(out, PastPeriod{From: before.Start, To: lastDay(before.End), Limit: st.Limit, Spent: spent, Left: left})
 		start = before.Start
 	}
 	return out
+}
+
+func (p picture) hasRecurringBill(v budgeting.ViewBudget) bool {
+	if v.Budget.IsSaving() || v.Budget.TrackingOnly {
+		return false
+	}
+	for _, r := range p.figures.Recurring {
+		if r.Active() && r.Amount.IsNegative() && r.CategoryID != "" && (v.Budget.TracksCategory(r.CategoryID) || v.Covers[r.CategoryID]) {
+			return true
+		}
+	}
+	return false
 }
 
 // averageSpent returns the exact average spent across earlier periods, rounded half away from zero,
