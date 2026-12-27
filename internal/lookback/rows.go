@@ -157,7 +157,7 @@ func (e Entry) share(by By, add func(rowID, money.Money) error) error {
 		return add(rowID{noRate: amount.Currency}, amount)
 	}
 	for _, line := range e.Lines {
-		amount, err := e.onSide(line.Value)
+		amount, err := onSide(e.Kind, line.Value)
 		if err != nil {
 			return err
 		}

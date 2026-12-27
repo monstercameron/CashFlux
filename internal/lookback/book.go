@@ -3,7 +3,6 @@
 package lookback
 
 import (
-	"cmp"
 	"fmt"
 	"maps"
 	"slices"
@@ -33,13 +32,14 @@ type Entry struct {
 
 // Amount returns what an entry adds to the total of its side, in the household's currency. It is
 // positive for money out as well.
-func (e Entry) Amount() (money.Money, error) { return e.onSide(e.Value) }
+func (e Entry) Amount() (money.Money, error) { return onSide(e.Kind, e.Value) }
 
 // OwnAmount returns the same in the currency of the transaction.
-func (e Entry) OwnAmount() (money.Money, error) { return e.onSide(e.Own) }
+func (e Entry) OwnAmount() (money.Money, error) { return onSide(e.Kind, e.Own) }
 
-func (e Entry) onSide(amount money.Money) (money.Money, error) {
-	if e.Kind == counted.Spent {
+// onSide makes an amount that was spent positive.
+func onSide(kind counted.Kind, amount money.Money) (money.Money, error) {
+	if kind == counted.Spent {
 		return amount.NegChecked()
 	}
 	return amount, nil
@@ -100,38 +100,84 @@ func (b *Book) AsOf(today time.Time) *Book {
 	return &out
 }
 
-// byDay returns the places of the transactions of the accounts that were asked for, the oldest day
-// first and those of one day as they are. It sorts the places because a transaction is large, and
-// moving it takes most of the time.
-func byDay(all []domain.Transaction, asked Asked) []int {
-	type place struct {
-		day time.Time
-		at  int
+// Of returns the transactions of b that were asked for, each with what it counted for already. It is
+// what New returns for the same question, without counting all of them again. b has to hold every
+// transaction, so it must not have been limited itself.
+func (b *Book) Of(asked Asked) (*Book, error) {
+	out := &Book{base: b.base, today: b.today, asked: asked, entries: b.entries}
+	if !asked.From.IsZero() && !asked.To.IsZero() {
+		out.entries = b.days(Period{From: dateutil.CalendarDayUTC(asked.From), To: dateutil.CalendarDayUTC(asked.To)})
 	}
+	if asked.Account == nil && asked.Line == nil {
+		return out, nil
+	}
+	among := out.entries
+	out.entries = make([]Entry, 0, len(among)/4)
+	for i := range among {
+		entry := &among[i]
+		if asked.Account != nil && !asked.Account(entry.Transaction.AccountID) {
+			continue
+		}
+		if asked.Line == nil {
+			out.entries = append(out.entries, *entry)
+			continue
+		}
+		part, fits, err := entry.Entry.Of(func(line counted.Line) bool { return asked.Line(entry.Transaction, line) })
+		if err != nil {
+			return nil, fmt.Errorf("lookback: %w", err)
+		}
+		if fits {
+			out.entries = append(out.entries, Entry{Transaction: entry.Transaction, Entry: part})
+		}
+	}
+	return out, nil
+}
+
+// byDay returns the places of the transactions of the accounts that were asked for, the oldest day
+// first and those of one day as they are. It sorts one number for each, the day before the place,
+// because a transaction is large and moving it takes most of the time.
+func byDay(all []domain.Transaction, asked Asked) []int {
+	const placeBits = 32
 	hasRange := !asked.From.IsZero() && !asked.To.IsZero()
-	var from, to time.Time
+	var from, to int64
 	capHint := len(all)
 	if hasRange {
-		from, to = dateutil.CalendarDayUTC(asked.From), dateutil.CalendarDayUTC(asked.To)
+		from, to = dayNumber(asked.From), dayNumber(asked.To)
 		capHint = 0
 	}
-	places := make([]place, 0, capHint)
+	keys := make([]int64, 0, capHint)
 	for i := range all {
 		if asked.Account != nil && !asked.Account(all[i].AccountID) {
 			continue
 		}
-		day := dateutil.CalendarDayUTC(all[i].Date)
-		if hasRange && (day.Before(from) || day.After(to)) {
+		day := dayNumber(all[i].Date)
+		if hasRange && (day < from || day > to) {
 			continue
 		}
-		places = append(places, place{day, i})
+		keys = append(keys, day<<placeBits|int64(i))
 	}
-	slices.SortFunc(places, func(a, b place) int { return cmp.Or(a.day.Compare(b.day), cmp.Compare(a.at, b.at)) })
-	out := make([]int, len(places))
-	for i, p := range places {
-		out[i] = p.at
+	slices.Sort(keys)
+	out := make([]int, len(keys))
+	for i, key := range keys {
+		out[i] = int(key & (1<<placeBits - 1))
 	}
 	return out
+}
+
+// dayNumber numbers the day that t has where it was written down. Two times have the same number when
+// dateutil.CalendarDayUTC returns the same day for them, and an earlier day has a lower one.
+func dayNumber(t time.Time) int64 {
+	const daySeconds = 24 * 60 * 60
+	seconds := t.Unix()
+	if t.Location() != time.UTC {
+		_, offset := t.Zone()
+		seconds += int64(offset)
+	}
+	day := seconds / daySeconds
+	if seconds%daySeconds < 0 {
+		day--
+	}
+	return day
 }
 
 // First returns the day of the oldest transaction, and false when there is none up to today.
@@ -226,7 +272,9 @@ func (b *Book) Flow(p Period) (Flow, error) {
 		Kept: Sum{Amount: money.Zero(b.base)},
 	}
 	var inNoRate, outNoRate map[string]bool
-	for _, entry := range b.days(p.Until(b.today)) {
+	days := b.days(p.Until(b.today))
+	for i := range days {
+		entry := &days[i] // an entry is large to copy
 		if entry.Own.IsZero() && entry.Value.IsZero() {
 			continue
 		}
@@ -248,7 +296,7 @@ func (b *Book) Flow(p Period) (Flow, error) {
 			(*without)[entry.Own.Currency] = true
 			continue
 		}
-		amount, err := entry.Amount()
+		amount, err := onSide(entry.Kind, entry.Value)
 		if err == nil {
 			sum.Amount, err = sum.Amount.Add(amount)
 		}
