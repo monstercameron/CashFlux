@@ -88,5 +88,5 @@ func occurrencesRaw(accounts []domain.Account, recurring []domain.Recurring, now
 	sort.Slice(out, func(i, j int) bool {
 		return billLess(out[i], out[j])
 	})
-	return out
+	return PayersOf(accounts, recurring).Merge(out)
 }

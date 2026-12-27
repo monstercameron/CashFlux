@@ -55,7 +55,7 @@ func guessedDebt(r domain.Recurring, accounts []domain.Account) (domain.Account,
 	if err != nil {
 		return domain.Account{}, false
 	}
-	labelWords := meaningfulWords(r.Label)
+	var labelWords map[string]struct{}
 	var match domain.Account
 	for _, account := range accounts {
 		if account.ID == r.AccountID || account.Class != domain.ClassLiability || account.Archived || account.MinPayment.Amount == 0 || account.Currency != r.Amount.Currency {
@@ -64,6 +64,9 @@ func guessedDebt(r domain.Recurring, accounts []domain.Account) (domain.Account,
 		minimum, err := money.Abs(account.MinPayment.Amount)
 		if err != nil || minimum != paymentAmount {
 			continue
+		}
+		if labelWords == nil {
+			labelWords = meaningfulWords(r.Label)
 		}
 		if !overlap(labelWords, meaningfulWords(account.Name)) {
 			continue

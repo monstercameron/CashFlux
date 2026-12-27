@@ -62,7 +62,10 @@ func (s service) Pay(ctx context.Context, payment Payment) (Paid, error) {
 		if err := book(tx, expected, paid, due, on, note); err != nil {
 			return err
 		}
-		changed := false
+		changed, err := rememberDebt(tx, &item, expected, paid.AccountID)
+		if err != nil {
+			return err
+		}
 		if payment.UseAmount && item.Amount != paid.Amount {
 			item.Amount = paid.Amount
 			changed = true
@@ -285,7 +288,7 @@ func (s service) PostDue(ctx context.Context) (Posted, error) {
 // due date stays for good at one whose booking somebody took back, which is for them to pay or to skip.
 func catchUp(tx *kernel.Tx, known dates, open unbooked, item domain.Recurring) (int, error) {
 	today, first, count, stays := tx.Today(), item.NextDue, 0, false
-	held, passed := false, item
+	held, passed, linked := false, item, item.PaysAccountID
 	for i := 0; i < maxDates && !item.DayOf(item.NextDue).After(today) && !item.Ended(item.NextDue); i++ {
 		done, err := known.dealtWith(item.ID, item.NextDue)
 		if err != nil {
@@ -307,13 +310,18 @@ func catchUp(tx *kernel.Tx, known dates, open unbooked, item domain.Recurring) (
 			}
 			count++
 			held = false
+			// passed is what is saved, also when the next due date stays.
+			if _, err := rememberDebt(tx, &passed, item, item.AccountID); err != nil {
+				return 0, err
+			}
+			item.PaysAccountID = passed.PaysAccountID
 		}
 		item = item.Advance()
 		if !held && !stays {
 			passed = item
 		}
 	}
-	if passed.NextDue.Equal(first) {
+	if passed.NextDue.Equal(first) && passed.PaysAccountID == linked {
 		return count, nil
 	}
 	return count, kernel.Put(tx, kernel.Recurring, passed)

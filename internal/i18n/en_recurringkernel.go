@@ -18,6 +18,7 @@ var recurringKernelKeys = Catalog{
 	"recurring.problem.cadence":      "Choose how often it repeats.",
 	"recurring.problem.account":      "Choose an account that still exists.",
 	"recurring.problem.category":     "Choose a category that still exists.",
+	"recurring.problem.debt":         "Choose a loan or card that you still use, and not the one this is paid from.",
 	"recurring.problem.needsAccount": "Choose the account it is paid from first.",
 	// %s = name.
 	"recurring.problem.paused": "“%s” is paused. Resume it before you pay it.",

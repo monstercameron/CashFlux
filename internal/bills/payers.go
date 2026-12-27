@@ -1,0 +1,155 @@
+// SPDX-License-Identifier: MIT
+
+package bills
+
+import (
+	"slices"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/txnclassify"
+)
+
+// Payers says which bills pay which debts, and which debts need no line of their own because of it.
+//
+// A loan or card asks for its minimum payment every month, and a bill of the household may be what pays
+// it. When the bills of a debt that come at least once a month add up to the minimum, they stand for that
+// payment: the debt is not listed on top of them, on whatever day and with whatever amount they pay it. Bills
+// that come to less, or that come less often, are extra, and the debt still asks for its own.
+//
+// A bill that is only guessed to pay a debt says which one, and replaces nothing here: DedupeObligations
+// takes it for the payment of the debt when day and amount are the same. Its link is saved with its first
+// payment.
+//
+// formal/lean/CashFlux/BillDebt.lean proves that such a debt is counted once, and that a bill never takes
+// the place of a debt that it does not pay.
+type Payers struct {
+	// debts are the debts by the id of the bill that pays them.
+	debts map[string]domain.Account
+	// covers has the debts that their bills stand for.
+	covers map[string]cover
+}
+
+type cover struct {
+	// from is the first month in which a bill of the debt is still to be paid.
+	from time.Time
+	// items are the bills, by id.
+	items []domain.Recurring
+}
+
+// PayersOf works that out for the accounts and bills of a household. What each bill pays is the answer of
+// txnclassify.DebtPaidBy.
+func PayersOf(accounts []domain.Account, items []domain.Recurring) Payers {
+	p := Payers{debts: map[string]domain.Account{}, covers: map[string]cover{}}
+	paying := map[string][]domain.Recurring{}
+	for _, item := range items {
+		debt, ok := txnclassify.DebtPaidBy(item, accounts)
+		if !ok {
+			continue
+		}
+		p.debts[item.ID] = debt
+		if item.PaysAccountID != "" && item.Active() && item.Label != "" && !item.NextDue.IsZero() && item.Cadence.Months() <= 1 {
+			paying[debt.ID] = append(paying[debt.ID], item)
+		}
+	}
+	for id, items := range paying {
+		if !reaches(items, p.debts[items[0].ID].MinPayment) {
+			continue
+		}
+		slices.SortFunc(items, func(a, b domain.Recurring) int { return a.NextDue.Compare(b.NextDue) })
+		p.covers[id] = cover{from: dateutil.MonthStart(dateOnly(items[0].NextDue)), items: items}
+	}
+	return p
+}
+
+// reaches reports whether bills come to a payment by month. One in another currency is taken to do so,
+// because nobody would link it otherwise and there is no rate here.
+func reaches(items []domain.Recurring, least money.Money) bool {
+	year := int64(0)
+	for _, item := range items {
+		if item.Amount.Currency != least.Currency {
+			return true
+		}
+		each, err := money.Abs(item.Amount.Amount)
+		if err == nil {
+			each, err = money.Mul(each, item.Cadence.TimesAYear())
+		}
+		if err == nil {
+			year, err = money.Add(year, each)
+		}
+		if err != nil {
+			return true // more than any minimum
+		}
+	}
+	size, err := money.Abs(least.Amount)
+	if err == nil {
+		size, err = money.Mul(size, 12)
+	}
+	return err == nil && year >= size
+}
+
+// Debt returns the debt that a bill pays.
+func (p Payers) Debt(itemID string) (domain.Account, bool) {
+	debt, ok := p.debts[itemID]
+	return debt, ok
+}
+
+// Covered reports whether bills stand for the payment of a debt at all.
+func (p Payers) Covered(accountID string) bool {
+	_, ok := p.covers[accountID]
+	return ok
+}
+
+// Covering returns the bills that stand for the payment of a debt, the next one first.
+func (p Payers) Covering(accountID string) []domain.Recurring { return p.covers[accountID].items }
+
+// StandIn returns the bill that is the payment of a debt by itself: the only one that covers it, once a
+// month. Its due dates are those of the debt, month by month.
+func (p Payers) StandIn(accountID string) (domain.Recurring, bool) {
+	c, ok := p.covers[accountID]
+	if !ok || len(c.items) != 1 || c.items[0].Cadence.Months() != 1 {
+		return domain.Recurring{}, false
+	}
+	return c.items[0], true
+}
+
+// Merge puts the lines of debts and bills together: a debt that its bills stand for loses its own line in
+// the months in which they pay it, and a bill says which debt it pays.
+func (p Payers) Merge(list []Bill) []Bill {
+	if len(p.debts) == 0 {
+		return list
+	}
+	type month struct {
+		debt string
+		from time.Time
+	}
+	paid := map[month]bool{}
+	out := make([]Bill, 0, len(list))
+	for _, bill := range list {
+		if id, ok := RecurringIDFromAccount(bill.AccountID); ok {
+			if debt, ok := p.debts[id]; ok {
+				bill.TransferAccountID, bill.TransferAccountName = debt.ID, debt.Name
+				if p.Covered(debt.ID) && slices.ContainsFunc(p.covers[debt.ID].items, func(r domain.Recurring) bool { return r.ID == id }) {
+					paid[month{debt.ID, dateutil.MonthStart(bill.Named())}] = true
+					if item, ok := p.StandIn(debt.ID); ok && item.ID == id && asks(debt) {
+						bill.AnchorAccountID = debt.ID
+					}
+				}
+			}
+		}
+		out = append(out, bill)
+	}
+	return slices.DeleteFunc(out, func(bill Bill) bool {
+		if _, isItem := RecurringIDFromAccount(bill.AccountID); isItem {
+			return false
+		}
+		in := dateutil.MonthStart(bill.DueDate)
+		c, ok := p.covers[bill.AccountID]
+		return ok && (!in.Before(c.from) || paid[month{bill.AccountID, in}])
+	})
+}
+
+// asks reports whether a debt has a payment of its own to list.
+func asks(debt domain.Account) bool { return debt.DueDayOfMonth > 0 && debt.MinPayment.Amount != 0 }

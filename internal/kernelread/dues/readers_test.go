@@ -21,6 +21,7 @@ var (
 	harmless = map[string]string{
 		"accounts/form.go":        "whether an account is used",
 		"accounts/remove.go":      "deletes those of an account",
+		"accounts/transfer.go":    "links the bill that a transfer pays to its debt",
 		"transactions/choices.go": "the names of bills to filter by, also cancelled ones",
 		"transactions/details.go": "the name of the bill a transaction pays",
 		"transactions/page.go":    "the name of the bill the list is filtered by",

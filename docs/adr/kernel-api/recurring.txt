@@ -35,6 +35,7 @@ const ProblemCadence
 const ProblemCannotMove
 const ProblemCategory
 const ProblemCurrency
+const ProblemDebt
 const ProblemItemCurrency
 const ProblemMatched
 const ProblemMoveDay
@@ -203,6 +204,8 @@ type Choice struct{ ID, Name, Currency string }
 type Choices struct {
 // Accounts are those that one can pay from.
 Accounts, Categories, Budgets[]Choice
+// Debts are the loans and cards that a bill can pay.
+Debts[]Choice
 // Companies are those of the items.
 Companies[]string
 Basestring
@@ -239,6 +242,11 @@ Cadencedomain.RecurringCadence
 NextDuetime.Time
 AccountIDstring
 CategoryIDstring
+// PaysAccountID is the loan or card that a bill pays, whatever its amount, and PaysNoDebt says that it
+// pays none. Form fills in the debt that the bill is taken to pay when nobody has said, and saving
+// keeps it. Income has neither.
+PaysAccountIDstring
+PaysNoDebtbool
 // PostsItself books the item on its due date. It needs an account.
 PostsItselfbool
 // PaidByBiller means that the biller collects the money, so nobody has to pay by hand.

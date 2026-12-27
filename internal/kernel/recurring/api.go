@@ -131,6 +131,11 @@ type Draft struct {
 	NextDue    time.Time
 	AccountID  string
 	CategoryID string
+	// PaysAccountID is the loan or card that a bill pays, whatever its amount, and PaysNoDebt says that it
+	// pays none. Form fills in the debt that the bill is taken to pay when nobody has said, and saving
+	// keeps it. Income has neither.
+	PaysAccountID string
+	PaysNoDebt    bool
 	// PostsItself books the item on its due date. It needs an account.
 	PostsItself bool
 	// PaidByBiller means that the biller collects the money, so nobody has to pay by hand.
@@ -232,6 +237,7 @@ const (
 	ProblemCadence      = "recurring.problem.cadence"
 	ProblemAccount      = "recurring.problem.account"
 	ProblemCategory     = "recurring.problem.category"
+	ProblemDebt         = "recurring.problem.debt" // what a bill pays has to be a loan or card in use, and not where it is paid from
 	ProblemNeedsAccount = "recurring.problem.needsAccount"
 	ProblemPaused       = "recurring.problem.paused"     // args: name
 	ProblemNoDate       = "recurring.problem.noDate"     // args: name

@@ -58,6 +58,8 @@ type paymentsKey struct {
 }
 
 type purchasesCache struct {
+	once     sync.Once
+	payers   bills.Payers
 	mu       sync.Mutex
 	buys     map[purchasesKey]purchases
 	moves    map[purchasesKey]cachedMoves
@@ -193,7 +195,31 @@ func (h Household) dealt(account domain.Account, due time.Time) (bool, error) {
 	if !ok {
 		return false, nil
 	}
-	return h.Dealt(bills.RecurringBill(item.ID), due)
+	return h.Dealt(bills.RecurringBill(item.ID), inMonth(item, due))
+}
+
+// inMonth is the due date of a monthly item that is the one of its debt: that of the same month.
+func inMonth(item domain.Recurring, due time.Time) time.Time {
+	at := dateutil.CalendarDayUTC(item.NextDue)
+	for months := Months(at, due); months != 0; months = Months(at, due) {
+		next := item.DueAfter(at)
+		if months < 0 {
+			next = item.DueBefore(at)
+		}
+		if abs(Months(next, due)) >= abs(months) {
+			return due // it does not come every month after all
+		}
+		at = next
+	}
+	return at
+}
+
+func abs(n int) int { return max(n, -n) }
+
+// ofDebt is the payment day of a debt in the month of a day. An item that stands for the debt can be due
+// on another day of it.
+func ofDebt(account domain.Account, day time.Time) time.Time {
+	return bills.NextDue(account.DueDayOfMonth, dateutil.MonthStart(dateutil.CalendarDayUTC(day)))
 }
 
 // Done reports whether nothing is left to pay for a due date of a debt. A payment that the app is going
@@ -215,7 +241,10 @@ func (h Household) Done(account domain.Account, due time.Time) (bool, error) {
 // booksItself reports whether the app is going to book a due date that is not dealt with.
 func (h Household) booksItself(account domain.Account, due time.Time) (bool, error) {
 	item, ok := h.Item(account)
-	if !ok || !item.Autopost || item.AccountID == "" || due.Before(dateutil.CalendarDayUTC(item.NextDue)) {
+	if !ok || !item.Autopost || item.AccountID == "" {
+		return false, nil
+	}
+	if due = inMonth(item, due); due.Before(dateutil.CalendarDayUTC(item.NextDue)) {
 		return false, nil
 	}
 	if h.TakenBack == nil {
@@ -235,7 +264,7 @@ func (h Household) Settled(billID string, due time.Time) (bool, error) {
 	if !ok {
 		return false, nil
 	}
-	return h.Done(account, due)
+	return h.Done(account, ofDebt(account, due))
 }
 
 // Rest returns what is still to be paid of a bill that is not Settled. It is less than its amount when a
@@ -246,14 +275,15 @@ func (h Household) Rest(bill bills.Bill) (money.Money, error) {
 	if !ok {
 		return bill.Amount, nil
 	}
-	if books, err := h.booksItself(account, bill.Named()); err != nil || books {
+	due := ofDebt(account, bill.Named())
+	if books, err := h.booksItself(account, due); err != nil || books {
 		return bill.Amount, err
 	}
 	payments, err := h.Payments(account)
 	if err != nil {
 		return money.Money{}, err
 	}
-	paid, err := payments.PaidFor(bill.Named())
+	paid, err := payments.PaidFor(due)
 	if err != nil {
 		return money.Money{}, err
 	}
@@ -261,10 +291,10 @@ func (h Household) Rest(bill bills.Bill) (money.Money, error) {
 	if paid > 0 && paid < rest.Amount {
 		rest.Amount -= paid
 	}
-	if !payments.known || payments.owed <= 0 || !bills.NextDue(account.DueDayOfMonth, payments.today).Equal(dateutil.CalendarDayUTC(bill.Named())) {
+	if !payments.known || payments.owed <= 0 || !bills.NextDue(account.DueDayOfMonth, payments.today).Equal(due) {
 		return rest, nil
 	}
-	all, err := ending(account, payments.owed, bill.Named())
+	all, err := ending(account, payments.owed, due)
 	rest.Amount = min(rest.Amount, all)
 	return rest, err
 }
@@ -306,17 +336,34 @@ func (h Household) debt(billID string) (domain.Account, bool) {
 	return domain.Account{}, false
 }
 
-// Item returns the monthly item that stands for the payments of a debt: the one for the same amount on
-// the same day, which Bills shows as one with it. When several debts and items are alike, the first item
+// Item returns the monthly item that stands for the payments of a debt: the one that pays it, or else one for
+// the same amount on the same day, which Bills shows as one with it. When several debts and items are alike, the first item
 // by id is that of the first debt by id, and so on, as in bills.DedupeObligations.
 func (h Household) Item(account domain.Account) (domain.Recurring, bool) {
 	if !hasBill(account) {
 		return domain.Recurring{}, false
 	}
+	payers := h.payers()
+	if payers.Covered(account.ID) {
+		return payers.StandIn(account.ID)
+	}
+	// named returns the item that says that it pays a debt.
+	named := func(debt *domain.Account) (domain.Recurring, bool) {
+		for i := range h.Items {
+			if to, ok := payers.Debt(h.Items[i].ID); ok && to.ID == debt.ID && stands(&h.Items[i], debt) {
+				return h.Items[i], true
+			}
+		}
+		return domain.Recurring{}, false
+	}
+	if item, ok := named(&account); ok {
+		return item, true
+	}
 	var alike []domain.Recurring
 	for i := range h.Items {
-		if stands(&h.Items[i], &account) {
-			alike = append(alike, h.Items[i])
+		item := &h.Items[i]
+		if _, says := payers.Debt(item.ID); !says && !item.PaysNoDebt && item.PaysAccountID == "" && stands(item, &account) {
+			alike = append(alike, *item)
 		}
 	}
 	if len(alike) == 0 {
@@ -325,8 +372,10 @@ func (h Household) Item(account domain.Account) (domain.Recurring, bool) {
 	before := 0
 	for i := range h.Accounts {
 		other := &h.Accounts[i]
-		if other.ID < account.ID && other.DueDayOfMonth == account.DueDayOfMonth && other.MinPayment.Currency == account.MinPayment.Currency && hasBill(*other) && least(*other) == least(account) {
-			before++
+		if other.ID < account.ID && other.DueDayOfMonth == account.DueDayOfMonth && other.MinPayment.Currency == account.MinPayment.Currency && hasBill(*other) && least(*other) == least(account) && !payers.Covered(other.ID) {
+			if _, ok := named(other); !ok {
+				before++
+			}
 		}
 	}
 	slices.SortFunc(alike, func(a, b domain.Recurring) int { return cmp.Compare(a.ID, b.ID) })
@@ -334,6 +383,15 @@ func (h Household) Item(account domain.Account) (domain.Recurring, bool) {
 		return domain.Recurring{}, false
 	}
 	return alike[before], true
+}
+
+// payers says which items pay which debts.
+func (h Household) payers() bills.Payers {
+	if h.cache == nil {
+		return bills.PayersOf(h.Accounts, h.Items)
+	}
+	h.cache.once.Do(func() { h.cache.payers = bills.PayersOf(h.Accounts, h.Items) })
+	return h.cache.payers
 }
 
 func stands(item *domain.Recurring, account *domain.Account) bool {

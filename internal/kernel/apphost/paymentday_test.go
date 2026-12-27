@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -352,6 +353,34 @@ func TestThePaymentDaysOfRandomHouseholds(t *testing.T) {
 		t.Errorf("%d are late and %d waited for: too few of one side", late, waiting)
 	}
 	t.Logf("%d are done and %d open; of the day before, %d are late and %d waited for", done, open, late, waiting)
+}
+
+// And for households whose bills say which loan they pay: with more than it asks for, and a name that says
+// nothing. Without the link such a bill would be listed next to the payment of its loan.
+func TestThePaymentDaysOfRandomLinkedBills(t *testing.T) {
+	linked, done, open := 0, 0, 0
+	for seed := range uint64(60) {
+		app, host := emptyHost(t)
+		randomDebts(t, app, host, rand.New(rand.NewPCG(seed, 7)))
+		for i, item := range app.Recurring() {
+			id, _ := strings.CutPrefix(item.Label, "Payment ")
+			if !strings.HasPrefix(id, "loan") {
+				continue
+			}
+			linked++
+			item.Label, item.PaysAccountID, item.Amount.Amount = "Bank", id, item.Amount.Amount-int64(i)*25_00
+			if err := app.PutRecurring(item); err != nil {
+				t.Fatal(err)
+			}
+		}
+		why := fmt.Sprint("linked household ", seed)
+		d, o := agree(t, app, host, why)
+		agreeOnMissed(t, app, host, why)
+		done, open = done+d, open+o
+	}
+	if linked < 20 || done < 20 || open < 20 {
+		t.Errorf("%d bills with a link, %d payments done and %d open: too few", linked, done, open)
+	}
 }
 
 func randomDebts(t *testing.T, app *appstate.App, host *Host, r *rand.Rand) {

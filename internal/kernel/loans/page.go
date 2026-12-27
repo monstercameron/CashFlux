@@ -24,6 +24,8 @@ type loan struct {
 	summary payoff.Summary
 	plan    payoff.Schedule
 	hasPlan bool
+	// bill is the bill that Payment comes from, when that is not the saved payment.
+	bill string
 }
 
 func (b *books) loan(account domain.Account) (loan, error) {
@@ -39,7 +41,8 @@ func (b *books) readLoan(account domain.Account, keepRows bool) (loan, error) {
 	out.AccountID, out.Name, out.LeftOut = account.ID, account.Name, account.ExcludeFromNetWorth
 	out.Checked, out.Old = b.Checked(account)
 	amount := func(minor int64) money.Money { return money.New(minor, account.Currency) }
-	out.Interest, out.Favor, out.Payment = amount(0), amount(0), amount(max(0, account.MinPayment.Amount))
+	each, bill := b.PaidEachMonth(account)
+	out.Interest, out.Favor, out.Payment, out.bill = amount(0), amount(0), amount(max(0, each.Amount)), bill
 	var err error
 	if keepRows {
 		out.terms, out.plan, err = b.ComingPlan(account)
@@ -320,7 +323,7 @@ func (l loan) nextRate(today time.Time) (*NextRate, error) {
 func (b *books) facts(l loan) (Facts, error) {
 	a := l.account
 	out := Facts{
-		Type: a.Type, Lender: b.lender(a), WorkedOut: l.terms.WorkedOut, DueDay: a.DueDayOfMonth, Left: len(l.plan.Rows),
+		Type: a.Type, Lender: b.lender(a), WorkedOut: l.terms.WorkedOut, Bill: l.bill, DueDay: a.DueDayOfMonth, Left: len(l.plan.Rows),
 		LastPayment: l.amount(0), Total: l.amount(l.plan.Paid), First: day(a.OriginationDate), TermCount: a.TermMonths, TermEnds: l.terms.TermEnds,
 	}
 	var err error

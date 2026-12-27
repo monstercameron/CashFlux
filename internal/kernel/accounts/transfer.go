@@ -18,6 +18,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/reconcile"
 	"github.com/monstercameron/CashFlux/internal/repay"
 	"github.com/monstercameron/CashFlux/internal/transfer"
+	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
 
 // Transfer moves money from one account to another.
@@ -126,7 +127,7 @@ func (s service) Transfer(ctx context.Context, t Transfer) (Transferred, error) 
 		if err := createRows(tx, plan.rows); err != nil || part {
 			return err
 		}
-		return payBill(tx, t.Bill)
+		return payBill(tx, t.Bill, t.ToAccountID)
 	})
 	if err != nil {
 		return Transferred{}, err
@@ -171,9 +172,12 @@ func (t Transfer) paysPart(tx *kernel.Tx, arrives money.Money) (bool, error) {
 }
 
 // payBill records that a due date of a bill has been paid.
-func payBill(tx *kernel.Tx, bill *BillDue) error {
+func payBill(tx *kernel.Tx, bill *BillDue, toID string) error {
 	if bill == nil {
 		return nil
+	}
+	if err := linkBill(tx, bill.ID, toID); err != nil {
+		return err
 	}
 	raw, _, err := kernel.Value(tx, kernel.Values, bills.PaidKey)
 	if err != nil {
@@ -187,6 +191,24 @@ func payBill(tx *kernel.Tx, bill *BillDue) error {
 		return err
 	}
 	return kernel.SetValue(tx, kernel.Values, bills.PaidKey, raw)
+}
+
+// linkBill saves which debt a bill pays, now that a payment of it went there and nobody had said.
+func linkBill(tx *kernel.Tx, billID, toID string) error {
+	itemID, repeats := bills.RecurringIDFromAccount(billID)
+	if !repeats {
+		return nil
+	}
+	item, there, err := kernel.Get(tx, kernel.Recurring, itemID)
+	if err != nil || !there || item.PaysAccountID != "" || item.PaysNoDebt {
+		return err
+	}
+	debt, err := kernel.Require(tx, kernel.Accounts, toID)
+	if err != nil || !txnclassify.CanBePaidBy(debt, item.AccountID) {
+		return err
+	}
+	item.PaysAccountID = debt.ID
+	return kernel.Put(tx, kernel.Recurring, item)
 }
 
 type transferPlan struct {

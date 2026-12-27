@@ -19,6 +19,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/transfer"
+	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
 
 // canPayFrom reports whether an account can pay a bill: an active cash account or card.
@@ -43,6 +44,9 @@ func (s service) Choices(ctx context.Context) (Choices, error) {
 		for _, a := range accounts {
 			if canPayFrom(a) {
 				out.Accounts = append(out.Accounts, Choice{ID: a.ID, Name: a.Name, Currency: a.Currency})
+			}
+			if txnclassify.CanBePaidBy(a, "") {
+				out.Debts = append(out.Debts, Choice{ID: a.ID, Name: a.Name, Currency: a.Currency})
 			}
 		}
 		categories, err := kernel.List(r, kernel.Categories)
@@ -70,7 +74,7 @@ func (s service) Choices(ctx context.Context) (Choices, error) {
 		}
 		slices.Sort(out.Companies)
 		out.Companies = slices.Compact(out.Companies)
-		for _, list := range [][]Choice{out.Accounts, out.Categories, out.Budgets} {
+		for _, list := range [][]Choice{out.Accounts, out.Debts, out.Categories, out.Budgets} {
 			slices.SortStableFunc(list, func(a, b Choice) int {
 				return cmp.Or(cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), cmp.Compare(a.ID, b.ID))
 			})

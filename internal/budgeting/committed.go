@@ -5,6 +5,7 @@ package budgeting
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -15,6 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/smoothing"
+	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
 
 // CommittedItem is one recurring's contribution to a budget's committed total,
@@ -103,7 +105,7 @@ func CommittedWithAccounts(budget domain.Budget, recurrings []domain.Recurring, 
 		if expected == 0 {
 			continue
 		}
-		postedCount, transferPaid, err := claimPostedMatchesWithRates(budget, posted, claimed, acctByID, r, mag, expected, start, end, cur, rates)
+		postedCount, transferPaid, err := claimPostedMatchesWithRates(budget, posted, claimed, acctByID, payingDebt(r, recurrings, accounts), r, mag, expected, start, end, cur, rates)
 		if err != nil {
 			return CommittedResult{}, err
 		}
@@ -256,7 +258,7 @@ func paidByTransferWithAccounts(budget domain.Budget, recurrings []domain.Recurr
 		if len(days) == 0 {
 			continue
 		}
-		_, transferPaid, err := claimPostedMatchesWithRates(budget, posted, claimed, acctByID, r, mag, len(days), start, end, targetCurrency, rates)
+		_, transferPaid, err := claimPostedMatchesWithRates(budget, posted, claimed, acctByID, payingDebt(r, recurrings, accounts), r, mag, len(days), start, end, targetCurrency, rates)
 		if err != nil {
 			return money.Money{}, nil, err
 		}
@@ -375,9 +377,10 @@ type postedMatch struct {
 // when their amount is within tolerance, they satisfy account/destination rules,
 // and they explicitly or strictly identify the bill; their converted total is
 // returned in transferPaid so the budget keeps that money deducted from Free.
+// A transfer to the debt that the bill pays settles it with any amount, once nothing else does.
 // Each matched transaction index is marked claimed so one posting never clears
 // two bills.
-func claimPostedMatchesWithRates(budget domain.Budget, posted []domain.Transaction, claimed []bool, accounts map[string]domain.Account, r domain.Recurring, mag int64, limit int, start, end time.Time, targetCurrency string, rates currency.Rates) (int, int64, error) {
+func claimPostedMatchesWithRates(budget domain.Budget, posted []domain.Transaction, claimed []bool, accounts map[string]domain.Account, debt debtBill, r domain.Recurring, mag int64, limit int, start, end time.Time, targetCurrency string, rates currency.Rates) (int, int64, error) {
 	if limit <= 0 {
 		return 0, 0, nil
 	}
@@ -387,6 +390,7 @@ func claimPostedMatchesWithRates(budget domain.Budget, posted []domain.Transacti
 	var transferLabelMatches []postedMatch
 	var expenseAmountMatches []postedMatch
 	var transferAmountMatches []postedMatch
+	var transferDebtMatches []postedMatch
 	for i, t := range posted {
 		if i < len(claimed) && claimed[i] {
 			continue
@@ -395,15 +399,18 @@ func claimPostedMatchesWithRates(budget domain.Budget, posted []domain.Transacti
 			continue
 		}
 		if t.IsTransfer() {
-			matched, byLabel := transferMatchesRecurring(budget, r, t, accounts, labelNorm)
-			if !matched {
-				continue
+			if r.PaysAccountID != "" && t.TransferAccountID != debt.id {
+				continue // it went to something else, whatever it is called
 			}
 			full, err := t.Amount.AbsChecked()
 			if err != nil {
 				return 0, 0, err
 			}
-			if !withinBillTolerance(r, full, mag, tol, rates) {
+			matched, byLabel := transferMatchesRecurring(budget, r, t, accounts, labelNorm)
+			if !matched || !withinBillTolerance(r, full, mag, tol, rates) {
+				if debt.settledBy(budget, t, full, rates) {
+					transferDebtMatches = append(transferDebtMatches, postedMatch{index: i, isTransfer: true, amount: full})
+				}
 				continue
 			}
 			m := postedMatch{index: i, isTransfer: true, amount: full}
@@ -442,11 +449,12 @@ func claimPostedMatchesWithRates(budget domain.Budget, posted []domain.Transacti
 			expenseAmountMatches = append(expenseAmountMatches, m)
 		}
 	}
-	candidates := make([]postedMatch, 0, len(expenseLabelMatches)+len(transferLabelMatches)+len(expenseAmountMatches)+len(transferAmountMatches))
+	candidates := make([]postedMatch, 0, len(expenseLabelMatches)+len(transferLabelMatches)+len(expenseAmountMatches)+len(transferAmountMatches)+len(transferDebtMatches))
 	candidates = append(candidates, expenseLabelMatches...)
 	candidates = append(candidates, transferLabelMatches...)
 	candidates = append(candidates, expenseAmountMatches...)
 	candidates = append(candidates, transferAmountMatches...)
+	candidates = append(candidates, transferDebtMatches...)
 	count := 0
 	var transferPaid int64
 	for _, m := range candidates {
@@ -469,6 +477,42 @@ func claimPostedMatchesWithRates(budget domain.Budget, posted []domain.Transacti
 		count++
 	}
 	return count, transferPaid, nil
+}
+
+// debtBill is a bill as the payment of a debt.
+type debtBill struct {
+	// id is the debt, or empty for a bill that pays none.
+	id string
+	// others are the other bills that pay it. What fits one of them is not taken for this one.
+	others []domain.Recurring
+}
+
+func payingDebt(r domain.Recurring, all []domain.Recurring, accounts []domain.Account) debtBill {
+	debt, ok := txnclassify.DebtPaidBy(r, accounts)
+	if !ok {
+		return debtBill{}
+	}
+	out := debtBill{id: debt.ID}
+	for _, other := range all {
+		if other.ID == r.ID {
+			continue
+		}
+		if to, ok := txnclassify.DebtPaidBy(other, accounts); ok && to.ID == debt.ID {
+			out.others = append(out.others, other)
+		}
+	}
+	return out
+}
+
+// settledBy reports whether a transfer is a payment to the debt of this bill, whatever its amount.
+func (d debtBill) settledBy(budget domain.Budget, t domain.Transaction, full money.Money, rates currency.Rates) bool {
+	if d.id == "" || t.TransferAccountID != d.id || !t.Amount.IsNegative() || !t.CountsInReports() || !ownsTransactionScope(budget, t) {
+		return false
+	}
+	return !slices.ContainsFunc(d.others, func(other domain.Recurring) bool {
+		size, err := money.Abs(other.Amount.Amount)
+		return err == nil && withinBillTolerance(other, full, size, amountTolerance(size), rates)
+	})
 }
 
 func withinBillTolerance(r domain.Recurring, full money.Money, mag, tol int64, rates currency.Rates) bool {

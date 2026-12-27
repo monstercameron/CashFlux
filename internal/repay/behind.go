@@ -17,7 +17,7 @@ const yearOfPayments = 12
 
 // Behind returns the last payment of each debt that was due before today and is open, with what is left of
 // it (#765). It is a bills.Behind. Only the last one is asked for, until the next payment day comes: what
-// was not paid is part of the next bill. A debt with an item that stands for its payment is left out,
+// was not paid is part of the next bill. A debt with items that stand for its payment is left out,
 // because bills.Outstanding knows when an item is behind.
 func (h Household) Behind(accounts []domain.Account) ([]bills.Bill, error) {
 	today := dateutil.CalendarDayUTC(h.Today)
@@ -26,7 +26,7 @@ func (h Household) Behind(accounts []domain.Account) ([]bills.Bill, error) {
 		if !hasBill(account) || bills.NextDue(account.DueDayOfMonth, today).Equal(today) {
 			continue
 		}
-		if _, ok := h.Item(account); ok {
+		if _, ok := h.Item(account); ok || h.payers().Covered(account.ID) {
 			continue
 		}
 		payments, err := h.Payments(account)

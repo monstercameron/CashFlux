@@ -358,7 +358,7 @@ func (b Book) Between(from, to time.Time) ([]Due, error) {
 			out = append(out, d)
 		}
 	}
-	for _, bill := range bills.Within(bills.DedupeObligations(all, b.Items), from, to) {
+	for _, bill := range bills.Within(bills.DedupeObligations(bills.PayersOf(b.Accounts, b.Items).Merge(all), b.Items), from, to) {
 		itemID, _ := bills.RecurringIDFromAccount(bill.AccountID)
 		state, err := b.state(bill, b.items[itemID], domain.Payment{Scheduled: bill.Named(), Day: bill.DueDate})
 		if err != nil {

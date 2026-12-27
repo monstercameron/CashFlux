@@ -207,7 +207,7 @@ func (d *Debts) Terms(account domain.Account) (repay.Terms, error) {
 	if err != nil {
 		return repay.Terms{}, err
 	}
-	return repay.Of(account, stated, Includes(account), first, day)
+	return repay.Of(d.asPaid(account), stated, Includes(account), first, day)
 }
 
 // TermsPlan is Terms, also returning the schedule without an extra payment when one was worked out.
@@ -217,7 +217,7 @@ func (d *Debts) TermsPlan(account domain.Account) (repay.Terms, payoff.Schedule,
 	if err != nil {
 		return repay.Terms{}, payoff.Schedule{}, err
 	}
-	return repay.OfPlan(account, stated, Includes(account), first, day)
+	return repay.OfPlan(d.asPaid(account), stated, Includes(account), first, day)
 }
 
 // TermsSummary is Terms, also returning the payoff summary without allocating per-month schedule rows.
@@ -227,7 +227,7 @@ func (d *Debts) TermsSummary(account domain.Account) (repay.Terms, payoff.Summar
 	if err != nil {
 		return repay.Terms{}, payoff.Summary{}, err
 	}
-	return repay.OfSummary(account, stated, Includes(account), first, day)
+	return repay.OfSummary(d.asPaid(account), stated, Includes(account), first, day)
 }
 
 // Coming is Terms from the first payment on that is not done.
@@ -248,9 +248,9 @@ func (d *Debts) ComingPlan(account domain.Account) (repay.Terms, payoff.Schedule
 	}
 	stated, _ := d.Stated(account)
 	if booked, err := d.interestBooked(account, first); err != nil || booked {
-		return ofNextPlan(account, stated, first, day, err)
+		return ofNextPlan(d.asPaid(account), stated, first, day, err)
 	}
-	return repay.LaterPlan(account, stated, Includes(account), first, day)
+	return repay.LaterPlan(d.asPaid(account), stated, Includes(account), first, day)
 }
 
 // ComingSummary is Coming, also returning the payoff summary without allocating per-month schedule rows.
@@ -265,9 +265,9 @@ func (d *Debts) ComingSummary(account domain.Account) (repay.Terms, payoff.Summa
 	}
 	stated, _ := d.Stated(account)
 	if booked, err := d.interestBooked(account, first); err != nil || booked {
-		return ofNextSummary(account, stated, first, day, err)
+		return ofNextSummary(d.asPaid(account), stated, first, day, err)
 	}
-	return repay.LaterSummary(account, stated, Includes(account), first, day)
+	return repay.LaterSummary(d.asPaid(account), stated, Includes(account), first, day)
 }
 
 // interestBooked reports whether the interest of a payment that was made before its day is an entry of its
@@ -302,6 +302,47 @@ func ofNextSummary(account domain.Account, stated int64, first time.Time, day in
 		return repay.Terms{}, payoff.Summary{}, err
 	}
 	return repay.OfSummary(account, stated, Includes(account), bills.NextDue(day, first.AddDate(0, 0, 1)), day)
+}
+
+// PaidEachMonth is what is paid on a debt each month, in its currency: what the bills that stand for its
+// payment come to, or else the payment that is saved. bill is the name of the first of them, and empty when
+// the saved payment is what is paid.
+func (d *Debts) PaidEachMonth(account domain.Account) (each money.Money, bill string) {
+	each = account.MinPayment
+	payers := bills.PayersOf(d.InUse, d.items)
+	if !payers.Covered(account.ID) {
+		return each, ""
+	}
+	year := money.Zero(account.Currency)
+	for _, item := range payers.Covering(account.ID) {
+		size, err := item.Amount.AbsChecked()
+		if err == nil {
+			size, err = d.Rates.Convert(size, account.Currency)
+		}
+		if err == nil {
+			size, err = size.MulDiv(item.Cadence.TimesAYear(), 1, money.RoundTowardZero)
+		}
+		if err == nil {
+			year, err = year.Add(size)
+		}
+		if err != nil {
+			return account.MinPayment, "" // without an exchange rate nobody can say what it comes to
+		}
+		if bill == "" {
+			bill = item.Label
+		}
+	}
+	month, err := year.MulDiv(1, 12, money.RoundTowardZero)
+	if err != nil || month.Amount <= account.MinPayment.Amount {
+		return account.MinPayment, ""
+	}
+	return month, bill
+}
+
+// asPaid is an account whose payment is what is really paid each month, for its schedule.
+func (d *Debts) asPaid(account domain.Account) domain.Account {
+	account.MinPayment, _ = d.PaidEachMonth(account)
+	return account
 }
 
 func (d *Debts) next(account domain.Account) (time.Time, int, error) {

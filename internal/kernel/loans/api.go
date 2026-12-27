@@ -342,6 +342,9 @@ type Facts struct {
 	// payments and a first payment, and at least one payment left.
 	Payment   *money.Money
 	WorkedOut bool
+	// Bill is the name of the bill that pays the loan, when Payment comes from it because it pays more than
+	// what is saved for the loan.
+	Bill string
 	// Includes is the part of Payment for taxes and insurance, or nil when nobody said.
 	Includes *money.Money
 	// DueDay is the payment day from 1 to 31, or 0.

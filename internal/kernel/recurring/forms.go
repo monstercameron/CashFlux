@@ -9,6 +9,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
 
 func (s service) Form(ctx context.Context, id string) (Form, error) {
@@ -18,11 +19,20 @@ func (s service) Form(ctx context.Context, id string) (Form, error) {
 			return Form{}, err
 		}
 		stamp, err := kernel.StampOf(r, kernel.Recurring, id)
-		return Form{Stamp: stamp, Paused: item.Paused, Draft: Draft{
+		out := Form{Stamp: stamp, Paused: item.Paused, Draft: Draft{
 			ID: item.ID, Name: item.Label, Amount: item.Amount, Cadence: item.Cadence, NextDue: item.NextDue,
 			AccountID: item.AccountID, CategoryID: item.CategoryID, PostsItself: item.Autopost,
 			PaidByBiller: item.Autopay, SetAside: item.SmoothIntoBudgets, Service: item.Service, Provider: item.Provider,
-		}}, err
+			PaysNoDebt: item.PaysNoDebt,
+		}}
+		if err != nil {
+			return out, err
+		}
+		accounts, err := kernel.List(r, kernel.Accounts)
+		if debt, ok := txnclassify.DebtPaidBy(item, accounts); ok {
+			out.PaysAccountID = debt.ID
+		}
+		return out, err
 	})
 }
 
@@ -30,6 +40,9 @@ func (s service) Add(ctx context.Context, draft Draft) (kernel.Receipt, error) {
 	return s.do(ctx, "add", func(tx *kernel.Tx) error {
 		item, err := record(tx, draft, domain.Recurring{ID: draft.ID, CreatedAt: tx.Today()})
 		if err != nil {
+			return err
+		}
+		if err := paidDebtWith(tx, &item, draft.PaidWith); err != nil {
 			return err
 		}
 		if err := create(tx, item); err != nil {
@@ -113,6 +126,9 @@ func record(tx *kernel.Tx, d Draft, before domain.Recurring) (domain.Recurring, 
 	case d.PostsItself && account.Currency != d.Amount.Currency:
 		// It could never be booked.
 		problems.Add("amount", ProblemCurrency, account.Name, account.Currency)
+	}
+	if err := paysDebt(tx, &problems, d, &item, before); err != nil {
+		return item, err
 	}
 	_, exists, err = kernel.Get(tx, kernel.Categories, d.CategoryID)
 	if err == nil && !exists && d.CategoryID != "" && d.CategoryID != before.CategoryID {

@@ -383,6 +383,8 @@ type Movable struct{ Due, From, To time.Time }
 type Choices struct {
 	// Accounts are those that one can pay from.
 	Accounts, Categories, Budgets []Choice
+	// Debts are the loans and cards that a bill can pay.
+	Debts []Choice
 	// Companies are those of the items.
 	Companies []string
 	Base      string

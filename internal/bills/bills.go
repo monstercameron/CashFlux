@@ -19,7 +19,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
 
 // Bill is one upcoming payment derived from an account.
@@ -115,13 +114,18 @@ func makeObligationKey(b Bill) obligationKey {
 // its posting mode, and the schedule that "mark paid" advances — and it records
 // the liability account in AnchorAccountID so the merged row keeps both
 // identities' capabilities. Input order is preserved.
+//
+// It is the last resort for a bill of which nobody knows which debt it pays. Payers.Merge comes first, and a
+// bill that it found a debt for only stands for that one here.
 func DedupeObligations(bs []Bill, recurring []domain.Recurring) []Bill {
 	if len(bs) < 2 || len(recurring) == 0 {
 		return slices.Clone(bs)
 	}
 	cadence := make(map[string]domain.RecurringCadence, len(recurring))
 	for _, r := range recurring {
-		cadence[r.ID] = r.Cadence
+		if !r.PaysNoDebt {
+			cadence[r.ID] = r.Cadence
+		}
 	}
 	// Index the account-derived (statement) bills by obligation.
 	var statement map[obligationKey][]int
@@ -140,21 +144,24 @@ func DedupeObligations(bs []Bill, recurring []domain.Recurring) []Bill {
 	}
 	dropped := make([]bool, len(bs))
 	var anchorOf []string
-	for i, b := range bs {
-		rid, isRecurring := RecurringIDFromAccount(b.AccountID)
-		if !isRecurring || cadence[rid] != domain.CadenceMonthly {
-			continue
-		}
-		for _, j := range statement[makeObligationKey(b)] {
-			if dropped[j] {
-				continue // already absorbed by an earlier occurrence
+	// Bills that say which debt they pay come first, so that no other one takes its place.
+	for _, says := range []bool{true, false} {
+		for i, b := range bs {
+			rid, isRecurring := RecurringIDFromAccount(b.AccountID)
+			if !isRecurring || cadence[rid] != domain.CadenceMonthly || says != (b.TransferAccountID != "") {
+				continue
 			}
-			dropped[j] = true
-			if anchorOf == nil {
-				anchorOf = make([]string, len(bs))
+			for _, j := range statement[makeObligationKey(b)] {
+				if dropped[j] || says && b.TransferAccountID != bs[j].AccountID {
+					continue // already absorbed by an earlier occurrence, or the bill pays another debt
+				}
+				dropped[j] = true
+				if anchorOf == nil {
+					anchorOf = make([]string, len(bs))
+				}
+				anchorOf[i] = bs[j].AccountID
+				break
 			}
-			anchorOf[i] = bs[j].AccountID
-			break
 		}
 	}
 	out := make([]Bill, 0, len(bs))
@@ -215,13 +222,9 @@ func UpcomingAll(accounts []domain.Account, recurring []domain.Recurring, now ti
 		if !ok {
 			continue
 		}
-		bill := ofItem(r, next, now)
-		if destination, ok := txnclassify.DebtPaidBy(r, accounts); ok {
-			bill.TransferAccountID = destination.ID
-			bill.TransferAccountName = destination.Name
-		}
-		out = append(out, bill)
+		out = append(out, ofItem(r, next, now))
 	}
+	out = PayersOf(accounts, recurring).Merge(out)
 	// One merge rule for the whole app (C340). This function used to run its own
 	// dedupe with the OPPOSITE survivor — it dropped the recurring flow and kept
 	// the liability's statement row — so /bills and the recurring agenda disagreed

@@ -28,12 +28,18 @@ import (
 // reading it as the anchor makes "account-tied" mean "exists".
 func LiabilityAnchors(accounts []domain.Account, recurring []domain.Recurring, now, until time.Time) map[string]string {
 	out := map[string]string{}
+	payers := PayersOf(accounts, recurring)
+	for _, item := range recurring {
+		if debt, ok := payers.Debt(item.ID); ok {
+			out[item.ID] = debt.ID
+		}
+	}
 	merged := OccurrencesWithin(accounts, recurring, now, until)
 	for _, b := range merged {
 		if b.AnchorAccountID == "" {
 			continue
 		}
-		if rid, ok := RecurringIDFromAccount(b.AccountID); ok {
+		if rid, ok := RecurringIDFromAccount(b.AccountID); ok && out[rid] == "" {
 			out[rid] = b.AnchorAccountID
 		}
 	}

@@ -32,6 +32,10 @@ func (s service) AcceptPrice(ctx context.Context, change PriceChange) (kernel.Re
 				return err
 			}
 		}
+		// The amount is what tells which debt a bill without a link pays.
+		if _, err := rememberDebt(tx, &item, item, item.AccountID); err != nil {
+			return err
+		}
 		item.Amount = price
 		return kernel.Put(tx, kernel.Recurring, item)
 	})
