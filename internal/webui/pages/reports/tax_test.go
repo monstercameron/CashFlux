@@ -119,13 +119,13 @@ func TestFullReportMovesFocusOnOpenAndClose(t *testing.T) {
 	s.Press("menuitem", "Full report")
 	sees(t, s, "Full report", "Print or save as PDF")
 	s.Flush()
-	if id := s.FocusedID(); id == "" || !strings.Contains(s.QueryAll("#"+id)[0].Text(), "Full report") {
+	if id := s.FocusedID(); id == "" || !strings.Contains(s.QueryAll("#" + id)[0].Text(), "Full report") {
 		t.Fatalf("after opening Full report, focused %q, want Full report h1", id)
 	}
 	s.Press("button", "Back to the report")
 	sees(t, s, "Worth knowing")
 	s.Flush()
-	if id := s.FocusedID(); id == "" || !strings.Contains(s.QueryAll("#"+id)[0].Text(), "Reports") {
+	if id := s.FocusedID(); id == "" || !strings.Contains(s.QueryAll("#" + id)[0].Text(), "Reports") {
 		t.Fatalf("after closing Full report, focused %q, want Reports h1", id)
 	}
 }

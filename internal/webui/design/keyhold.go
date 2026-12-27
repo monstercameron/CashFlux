@@ -37,14 +37,14 @@ var (
 // Space and Enter neutral until the first field receives focus, and honours Escape/Tab pressed in
 // that gap.
 type keyHold struct {
-	mu          sync.Mutex
-	active      bool
-	cancelled   bool
-	tabDir      int
-	buf         []rune
-	root        *h.ElRef
-	stopTimer   func()
-	stopCancel  func()
+	mu         sync.Mutex
+	active     bool
+	cancelled  bool
+	tabDir     int
+	buf        []rune
+	root       *h.ElRef
+	stopTimer  func()
+	stopCancel func()
 }
 
 func (k *keyHold) arm(ctx context.Context, holdEl *h.ElRef) {

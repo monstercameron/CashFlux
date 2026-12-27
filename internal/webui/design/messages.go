@@ -86,18 +86,18 @@ func newToaster(ctx context.Context) *Toaster {
 			rx.AfterCommit(m.app, m.leaveToast)
 		},
 		Common: kit.Common{Attrs: []h.Item{
-		h.OnMount(m.measure), h.Ref(m.region),
-		h.BindAttr("data-flow", said(m.flow.Get)),
-		h.OnDocument("keydown", m.tab, h.Capture()),
-		h.OnDocument("focusin", m.noteFocus, h.Capture()),
-		h.OnDocument("pointermove", m.notePointer, h.Capture()),
-		h.OnDocument("pointerdown", m.notePointerDown, h.Capture()),
-		h.OnDocument("touchstart", m.noteTouchStart, h.Capture()),
-		h.OnDocument("pointerup", m.notePointerUp, h.Capture()),
-		h.OnDocument("pointercancel", m.notePointerUp, h.Capture()),
-		h.OnFocusIn(m.focusEntered), h.OnFocusOut(m.focusLeft),
-		h.OnPointerEnter(m.pointerOver), h.OnPointerMove(m.pointerOver), h.OnPointerLeave(func(h.Event) { m.hold(&m.pointed, false) }),
-	}}})
+			h.OnMount(m.measure), h.Ref(m.region),
+			h.BindAttr("data-flow", said(m.flow.Get)),
+			h.OnDocument("keydown", m.tab, h.Capture()),
+			h.OnDocument("focusin", m.noteFocus, h.Capture()),
+			h.OnDocument("pointermove", m.notePointer, h.Capture()),
+			h.OnDocument("pointerdown", m.notePointerDown, h.Capture()),
+			h.OnDocument("touchstart", m.noteTouchStart, h.Capture()),
+			h.OnDocument("pointerup", m.notePointerUp, h.Capture()),
+			h.OnDocument("pointercancel", m.notePointerUp, h.Capture()),
+			h.OnFocusIn(m.focusEntered), h.OnFocusOut(m.focusLeft),
+			h.OnPointerEnter(m.pointerOver), h.OnPointerMove(m.pointerOver), h.OnPointerLeave(func(h.Event) { m.hold(&m.pointed, false) }),
+		}}})
 	return m
 }
 

@@ -161,7 +161,10 @@ func (m *pageMenu) foot(ctx context.Context) h.Node {
 		return h.Fragment()
 	}
 	some := rx.NewMemo(ctx, func(t *rx.Track) bool { return m.hidden(t) > 0 })
-	says := kit.Fn(func(t *rx.Track) string { i18n.Locale(ctx)(t); return i18n.Plural(ctx, "web.menu.hidden", float64(m.hidden(t))) })
+	says := kit.Fn(func(t *rx.Track) string {
+		i18n.Locale(ctx)(t)
+		return i18n.Plural(ctx, "web.menu.hidden", float64(m.hidden(t)))
+	})
 	count := kit.Fn(func(t *rx.Track) string { return strconv.Itoa(m.hidden(t)) })
 	eye := func(ctx context.Context) h.Node {
 		return glyph.Glyph(ctx, glyph.Opts{Symbol: glyph.Eye, Decorative: true, Inline: true, Active: func(t *rx.Track) bool { return !m.bare.Get(t) }})
