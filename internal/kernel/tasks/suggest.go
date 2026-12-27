@@ -7,12 +7,16 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/periodage"
 	"github.com/monstercameron/CashFlux/internal/tasksuggest"
 )
 
@@ -23,10 +27,22 @@ const dismissedKey = "cashflux:tasksuggest:dismissed"
 // quiet is how long a dismissed suggestion stays away. Its cause may still be there after that.
 const quiet = 30 * 24 * time.Hour
 
+var suggestScanDeps = []string{
+	kernel.SettingsTable,
+	kernel.SettingValues.Table(),
+	kernel.Accounts.Table(),
+	kernel.Budgets.Table(),
+	kernel.TxnLinks.Table(),
+	kernel.Transactions.Table(),
+	kernel.Categories.Table(),
+	kernel.Recurring.Table(),
+	kernel.Cancellations.Table(),
+}
+
 func (s service) Suggestions(ctx context.Context) ([]Suggestion, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) ([]Suggestion, error) {
 		now, today := s.k.Now(), s.k.Today()
-		found, err := scan(r, now)
+		found, err := scanCached(r, now)
 		if err != nil {
 			return nil, err
 		}
@@ -63,6 +79,33 @@ func (s service) Suggestions(ctx context.Context) ([]Suggestion, error) {
 	})
 }
 
+func scanCached(r kernel.Reader, now time.Time) ([]tasksuggest.Suggestion, error) {
+	return kernel.Cached(r, "tasks.suggestScan", suggestScanKey(now), suggestScanDeps, cloneScanned, func() ([]tasksuggest.Suggestion, error) {
+		return scan(r, now)
+	})
+}
+
+func suggestScanKey(now time.Time) string {
+	zone, off := now.Zone()
+	wall := dateutil.WallClockUTC(now)
+	midnight := wall.Hour() == 0 && wall.Minute() == 0 && wall.Second() == 0 && wall.Nanosecond() == 0
+	return fmt.Sprintf("%s %s %d %t", now.Format(time.DateOnly), zone, off, midnight)
+}
+
+func cloneScanned(in []tasksuggest.Suggestion) []tasksuggest.Suggestion {
+	if len(in) == 0 {
+		return nil
+	}
+	out := slices.Clone(in)
+	for i := range out {
+		if out[i].Resolve != nil {
+			res := *out[i].Resolve
+			out[i].Resolve = &res
+		}
+	}
+	return out
+}
+
 func scan(r kernel.Reader, now time.Time) ([]tasksuggest.Suggestion, error) {
 	settings, err := kernel.Settings(r)
 	if err != nil {
@@ -79,6 +122,22 @@ func scan(r kernel.Reader, now time.Time) ([]tasksuggest.Suggestion, error) {
 	in, err := kernelread.Budgets(r, now)
 	if err != nil {
 		return nil, err
+	}
+	if in.Ledger != nil {
+		pNow := dateutil.WallClockUTC(now)
+		spans := make([]budgeting.PeriodSpan, 0, len(budgets)*2)
+		for _, b := range budgets {
+			if b.IsSaving() || b.Limit.Amount <= 0 {
+				continue
+			}
+			start, end := budgeting.PeriodRangeAnchored(b.Period, in.Period.Anchor, in.Period.WeekStart, in.Period.PayCycleAnchor)
+			spans = append(spans, budgeting.PeriodSpan{Start: start, End: end})
+			if in.PoolRollover || periodage.Of(start, end, pNow).Early() {
+				prevStart, prevEnd := budgeting.PreviousPeriodRangeAnchored(b.Period, in.Period.Anchor, in.Period.WeekStart, in.Period.PayCycleAnchor)
+				spans = append(spans, budgeting.PeriodSpan{Start: prevStart, End: prevEnd})
+			}
+		}
+		in.PeriodIndex = budgeting.BuildPeriodIndex(*in.Ledger, spans)
 	}
 	return tasksuggest.Scan(accounts, budgets, kernelread.FreshnessWindows(settings), in), nil
 }
