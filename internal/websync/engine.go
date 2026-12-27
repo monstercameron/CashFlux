@@ -610,8 +610,8 @@ func (l localAdapter) ApplyRemoteSnapshot(snapshotJSON []byte) error {
 			return err
 		}
 		if !resolving && len(beforeRaw) > 0 {
-			names := droppedBySnapshot(beforeRaw, snapshotJSON, l.s.o.Now())
-			if replaced > 0 || len(names) > 0 {
+			names, explained := droppedBySnapshot(beforeRaw, snapshotJSON, l.s.o.Now())
+			if len(names) > 0 || (replaced > 0 && !explained) {
 				l.s.mu.Lock()
 				l.s.lastReplaced = max(replaced, len(names))
 				l.s.lastReplacedNames = names
@@ -643,8 +643,8 @@ func (l localAdapter) ApplyRemoteSnapshot(snapshotJSON []byte) error {
 		return err
 	}
 	if len(localJSON) > 0 {
-		names := droppedBySnapshot(localJSON, snapshotJSON, l.s.o.Now())
-		if replaced > 0 || len(names) > 0 {
+		names, explained := droppedBySnapshot(localJSON, snapshotJSON, l.s.o.Now())
+		if len(names) > 0 || (replaced > 0 && !explained) {
 			l.s.mu.Lock()
 			l.s.lastReplaced = max(replaced, len(names))
 			l.s.lastReplacedNames = names

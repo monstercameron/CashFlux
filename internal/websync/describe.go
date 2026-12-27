@@ -245,20 +245,34 @@ func lookupRecordNameIn(table, id string, ds store.Dataset) string {
 
 // droppedBySnapshot identifies which commands and un-audited household values from beforeRaw were
 // dropped when afterRaw took effect on a device, excluding age-trimmed history and commands that
-// survived under another device's identical entry ID.
-func droppedBySnapshot(beforeRaw, afterRaw []byte, now time.Time) []settings.DroppedChange {
+// survived under another device's identical entry ID. explainedByNewer is true when nothing was
+// dropped and afterRaw contains newer audit entries that explain why records changed (so normal
+// later edits arriving via a snapshot never trigger a false "another choice replaced" warning).
+func droppedBySnapshot(beforeRaw, afterRaw []byte, now time.Time) (dropped []settings.DroppedChange, explainedByNewer bool) {
 	beforeDS, err := store.Import(beforeRaw)
 	if err != nil {
-		return nil
+		return nil, false
 	}
 	afterDS, err := store.Import(afterRaw)
 	if err != nil {
-		return nil
+		return nil, false
 	}
 	missing, identicalAfterIDs := syncengine.DroppedAuditEntries(beforeDS, afterDS, now)
 	out := describeDroppedEntries(missing, beforeDS, afterDS)
 	out = append(out, replacedValueKindDrops(beforeDS, afterDS, missing, identicalAfterIDs)...)
-	return out
+	if len(out) > 0 {
+		return out, false
+	}
+	beforeIDs := make(map[string]bool, len(beforeDS.AuditEntries))
+	for _, e := range beforeDS.AuditEntries {
+		beforeIDs[e.ID] = true
+	}
+	for _, e := range afterDS.AuditEntries {
+		if !beforeIDs[e.ID] && !e.Whole && len(e.Changes) > 0 && e.Command != "history.trim" && e.Command != "sync.join" {
+			return nil, true
+		}
+	}
+	return nil, false
 }
 
 func coveredKVKeys(entries []auditlog.Entry) map[syncengine.RecordKey]bool {

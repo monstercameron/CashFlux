@@ -15,8 +15,10 @@ import (
 	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/copytext"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
+	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
@@ -695,5 +697,81 @@ func TestSameSyncJoinOnTwoDevicesAutoMergesKeepingEarlierTime(t *testing.T) {
 		if !finalJoinAt.Equal(bJoinAt) {
 			t.Errorf("kept sync.join time = %v, want earlier time %v", finalJoinAt, bJoinAt)
 		}
+	})
+}
+
+// N10: Combine preview must never warn about saved views, alerts, or bills that join without loss,
+// and a receiving device must never be told "another choice dropped" when another device simply
+// edited a record later and then published a snapshot.
+func TestNoFalseWarningsForJoinedListsOrLaterEdits(t *testing.T) {
+	t.Run("preview-does-not-warn-for-losslessly-joined-views-alerts-or-bills", func(t *testing.T) {
+		t.Parallel()
+		r2WithTimeout(t, 60*time.Second, func(ctx context.Context) {
+			devs := reviewCluster(t, ctx, "n10a", seedReviewHousehold(t, 30, 0))
+			a, b := devs[0], devs[1]
+
+			// Both post distinct alerts, save distinct views, pay distinct bills, and collide on x00001.
+			_, err := a.host.Notifications.Post(ctx, notifications.Note{ID: "al-a", Severity: notifications.Info, Title: copytext.Plain("A")})
+			a.must("post A", err)
+			_, err = b.host.Notifications.Post(ctx, notifications.Note{ID: "al-b", Severity: notifications.Info, Title: copytext.Plain("B")})
+			b.must("post B", err)
+			_, err = a.host.Transactions.SaveView(ctx, "va", "View A", transactions.View{Search: "a", Time: transactions.Time{Kind: transactions.ThisMonth}})
+			a.must("view A", err)
+			_, err = b.host.Transactions.SaveView(ctx, "vb", "View B", transactions.View{Search: "b", Time: transactions.Time{Kind: transactions.ThisMonth}})
+			b.must("view B", err)
+			_, err = a.host.Recurring.Pay(ctx, recurring.Payment{ID: "r0", Due: reviewDay(-1)})
+			a.must("pay A", err)
+			_, err = b.host.Recurring.Pay(ctx, recurring.Payment{ID: "r1", Due: reviewDay(-2)})
+			b.must("pay B", err)
+			a.editNote(ctx, "x00001", "A")
+			b.editNote(ctx, "x00001", "B")
+
+			a.sync(ctx)
+			if st := b.sync(ctx); st != settings.SyncConflict {
+				t.Fatalf("expected conflict on B, got %s", st)
+			}
+			c, err := b.syncer.Conflict(ctx)
+			b.must("conflict B", err)
+			if len(c.CombineDrops) != 1 || c.CombineDrops[0].Name != "Shop 1" {
+				t.Errorf("CombineDrops = %+v, want only Shop 1 (no false warnings for joined views/alerts/bills)", c.CombineDrops)
+			}
+		})
+	})
+
+	t.Run("receiving-device-not-warned-when-other-device-simply-edited-later", func(t *testing.T) {
+		t.Parallel()
+		r2WithTimeout(t, 60*time.Second, func(ctx context.Context) {
+			devs := reviewCluster(t, ctx, "n10b", seedReviewHousehold(t, 30, 0), "c")
+			a, b, c := devs[0], devs[1], devs[2]
+
+			// A makes normal changes and syncs to B and C.
+			a.editNote(ctx, "x00001", "v1")
+			_, err := a.host.Recurring.SetKeep(ctx, money.New(10000, "USD"))
+			a.must("keep A", err)
+			reviewSettleAll(ctx, a, b, c)
+
+			// B normally updates x00001 and keep (later edits, no loss to A), then resolves an
+			// unrelated conflict with C on x00002 so the server receives a snapshot.
+			b.editNote(ctx, "x00001", "v2")
+			_, err = b.host.Recurring.SetKeep(ctx, money.New(20000, "USD"))
+			b.must("keep B", err)
+			c.editNote(ctx, "x00002", "C")
+			b.editNote(ctx, "x00002", "B")
+			c.sync(ctx)
+			if st := b.sync(ctx); st != settings.SyncConflict {
+				t.Fatalf("expected conflict on B, got %s", st)
+			}
+			if err := b.combine(ctx); err != nil {
+				t.Fatal(err)
+			}
+
+			// A now syncs and receives B's snapshot: nothing of A's was dropped!
+			a.sync(ctx)
+			stA, err := a.syncer.SyncStatus(ctx)
+			a.must("status A", err)
+			if stA.Replaced != 0 || len(stA.ReplacedNames) != 0 {
+				t.Errorf("A falsely told Replaced=%d ReplacedNames=%+v when B only edited later", stA.Replaced, stA.ReplacedNames)
+			}
+		})
 	})
 }
