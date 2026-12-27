@@ -4,6 +4,13 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: every place judges a budget by the same rule
+
+A payment on a loan is a transfer, so it is not in the spending of a category. The Budgets page and Home already counted
+it, but the other places that say "over" or "near the limit" did not. All of them now use `budgeting.Status.WithPaid`, and
+`internal/kernel/apphost/agree_over_budget_test.go` compares nine places on the same household, so a new place that
+works it out by itself is noticed.
+
 ## 2026-12-27: the last things that move
 
 Twelve places where a page jumped were left after the morning, most of them children of the speed work: what is built
