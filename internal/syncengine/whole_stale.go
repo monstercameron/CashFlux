@@ -93,10 +93,16 @@ func ClearedByAge(e auditlog.Entry, otherEntries []auditlog.Entry, refTime time.
 // present on the server (by ID or as an identical command) and were not cleared by age. Such
 // entries belong to commands that another device's conflict choice dropped while this device was
 // offline; coupling them keeps those commands whole (either brought back whole or dropped whole).
+//
+// coupledTrans is what excludeAlreadyOnLocal knew about the server's lists. The whole history can
+// know less: when a bill was paid, undone and paid again under clocks that disagree, the mark goes to
+// the entry with the later date. Both comparisons must agree on what is the same command, or a
+// payment that the server has would count as dropped.
 func droppedElsewhere(
 	allLocal, localPendingEntries, serverAll, serverCoupled []auditlog.Entry,
 	hasPending bool,
 	localDS, serverDS store.Dataset,
+	coupledTrans map[string]map[RecordKey][2]string,
 	refTime time.Time,
 ) []auditlog.Entry {
 	if !hasPending {
@@ -148,6 +154,11 @@ func droppedElsewhere(
 	if needListTrans && len(serverCandidates) > 0 {
 		localTrans = reconstructSideListTransitions(allLocal, localDS)
 		serverTrans = reconstructSideListTransitions(serverAll, serverDS)
+		for _, e := range serverCandidates {
+			if known, ok := coupledTrans[e.ID]; ok && serverTrans[e.ID] == nil {
+				serverTrans[e.ID] = known
+			}
+		}
 	}
 	out, _ := filterUnmatchedEntries(candidates, allLocal, serverCandidates, serverAll, localTrans, serverTrans, true)
 	slices.SortStableFunc(out, func(a, b auditlog.Entry) int {

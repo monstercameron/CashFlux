@@ -131,7 +131,7 @@ func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.Record
 
 	// Commands another device's choice dropped while this device was offline still live in local's
 	// records; couple them so they either return whole or go whole.
-	stale := droppedElsewhere(localDS.AuditEntries, localEntries, serverDS.AuditEntries, serverInfo.coupled, len(localPending) > 0, localDS, serverDS, refTime)
+	stale := droppedElsewhere(localDS.AuditEntries, localEntries, serverDS.AuditEntries, serverInfo.coupled, len(localPending) > 0, localDS, serverDS, serverTrans, refTime)
 	staleTrans := staleListTransitions(stale, localInfo.coupled, localDS)
 	staleRepairs := repairsDroppedElsewhere(localDS.AuditEntries, localEntries, serverDS.AuditEntries, len(localPending) > 0, refTime)
 	uf := buildConflictGraph(localSide, serverSide, localInfo.coupled, serverInfo.coupled, stale, localInfo.repairs, serverInfo.repairs, staleRepairs)

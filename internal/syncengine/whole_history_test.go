@@ -73,7 +73,7 @@ func TestClearedByAgeMatchesTrimHistoryBoundary(t *testing.T) {
 
 	// droppedElsewhere must exclude the 12m+1d trimmed entry and identical command, keeping only recentDrop.
 	localAll := []auditlog.Entry{justTrimmed, recentDrop, identicalOnServer, serverRecent[0]}
-	stale := droppedElsewhere(localAll, nil, serverEntries, nil, true, store.Dataset{}, store.Dataset{}, now)
+	stale := droppedElsewhere(localAll, nil, serverEntries, nil, true, store.Dataset{}, store.Dataset{}, nil, now)
 	if len(stale) != 1 || stale[0].ID != recentDrop.ID {
 		t.Fatalf("droppedElsewhere = %+v, want only [%s]", stale, recentDrop.ID)
 	}
@@ -247,7 +247,7 @@ func TestAClearedPostingIsNotNamedAsLostWhenItsBillsAreThere(t *testing.T) {
 	if lost, _ := DroppedAuditEntries(with(mine), theirs, now); len(lost) != 0 {
 		t.Errorf("named as lost: %+v", lost)
 	}
-	if stale := droppedElsewhere([]auditlog.Entry{mine}, nil, theirs.AuditEntries, nil, true, with(mine), theirs, now); len(stale) != 1 {
+	if stale := droppedElsewhere([]auditlog.Entry{mine}, nil, theirs.AuditEntries, nil, true, with(mine), theirs, nil, now); len(stale) != 1 {
 		t.Errorf("merging takes the cleared command for the other one: %+v", stale)
 	}
 	other := with(posting("theirs", "rent-sep", "2"))

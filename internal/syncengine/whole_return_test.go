@@ -260,6 +260,43 @@ func TestTheFirstPaidBillIsNotNamedAsLostWhenTheOtherDeviceHasIt(t *testing.T) {
 	}
 }
 
+// The first bill ever was paid and the payment undone. Then both devices paid it again, the laptop with a
+// clock that was set back, and the phone's payment gave way to the laptop's while the phone was away. The
+// laptop's payment is the same work, so the phone's is not named as lost when it combines something else.
+func TestABillThatWasPaidAgainUnderAClockSetBackIsNotNamedAsLost(t *testing.T) {
+	pay := func(p *paperDevice, id string, at time.Time) {
+		p.do(id, "recurring.pay", at, "", func(ds *store.Dataset) {
+			ds.Transactions = append(ds.Transactions, paperPayment("rent-june", "checking", 1200))
+			ds.KV = map[string]string{bills.PaidKey: `{"recurring:rent|2026-06-01":2}`}
+		})
+		changes := p.ds.AuditEntries[len(p.ds.AuditEntries)-1].Changes
+		for i, c := range changes {
+			if c.Table == valueTable { // of what is new the app keeps only the check
+				changes[i].After = plainRecordCheck(json.RawMessage(c.After))
+			}
+		}
+	}
+	first := &paperDevice{t, household()}
+	pay(first, "first", paperDay)
+	first.do("first-undone", "recurring.pay.undo", paperDay.Add(time.Minute), "first", func(ds *store.Dataset) {
+		ds.Transactions, ds.KV = nil, nil
+	})
+	phone, laptop := &paperDevice{t, first.ds}, &paperDevice{t, first.ds}
+	pay(phone, "by-phone", paperDay.Add(time.Hour))
+	pay(laptop, "by-laptop", paperDay.Add(-5*time.Hour))
+
+	waiting := phone.do("savings", "accounts.edit", paperDay.Add(2*time.Hour), "", func(ds *store.Dataset) {
+		ds.Accounts[0].Name = "Everyday"
+	})
+	ds, dropped := phone.combine(laptop, waiting, paperDay.Add(3*time.Hour))
+	if len(dropped) != 0 {
+		t.Errorf("named as lost: %v, want nothing", dropped)
+	}
+	if len(ds.Transactions) != 1 || !strings.Contains(ds.KV[bills.PaidKey], rentMark) {
+		t.Errorf("the bill is not paid once: %v, marks %q", ds.Transactions, ds.KV[bills.PaidKey])
+	}
+}
+
 // The laptop undid the payment of a bill from an account and then removed the account, which the phone
 // still used. The account stays for what the phone did. The payment that the laptop undid stays away.
 func TestAnAccountThatStaysDoesNotBringBackWhatWasUndone(t *testing.T) {
