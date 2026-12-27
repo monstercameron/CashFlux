@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
+	"github.com/monstercameron/CashFlux/internal/repay"
 )
 
 // effects returns what the plan does to the balance of each account it touches.
@@ -35,9 +36,91 @@ func (p *plan) effects() ([]Effect, error) {
 	return out, nil
 }
 
-// changed returns what the plan adds to the balance of an account by the end of a day, as a person sees
-// it: the entries as they will be, without those that are there now.
-func (p *plan) changed(account domain.Account, counts func(domain.Transaction) bool) (money.Money, error) {
+// afterRows returns the entries of account after the merge (including loan interest and taxes
+// updated by repay.Book.Follow, matching loans.bookShares), along with the rows removed/changed
+// before and added/changed after.
+func (p *plan) afterRows(account domain.Account, rows []domain.Transaction) (afterRows, beforeDiff, afterDiff []domain.Transaction, err error) {
+	beforeOwn, afterOwn := ownRows(p.before, account.ID), ownRows(p.after, account.ID)
+	afterRows = slices.DeleteFunc(slices.Clone(rows), func(t domain.Transaction) bool {
+		return slices.ContainsFunc(beforeOwn, func(old domain.Transaction) bool { return old.ID == t.ID })
+	})
+	afterRows = append(afterRows, afterOwn...)
+	if !account.IsInstallment() {
+		return afterRows, beforeOwn, afterOwn, nil
+	}
+	changes := loanChanges(beforeOwn, afterOwn)
+	book := repay.NewBook(account, afterRows, p.b.now)
+	if _, err = book.Follow(repay.IncludedPart, changes, repay.Scope{}); err != nil {
+		return nil, nil, nil, err
+	}
+	if _, err = book.Follow(repay.InterestPart, changes, repay.Scope{}); err != nil {
+		return nil, nil, nil, err
+	}
+	beforeDiff, afterDiff = diffRows(account.ID, rows, book.Rows)
+	return book.Rows, beforeDiff, afterDiff, nil
+}
+
+func ownRows(rows []domain.Transaction, accountID string) []domain.Transaction {
+	var out []domain.Transaction
+	for _, t := range rows {
+		if t.AccountID == accountID {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+func loanChanges(before, after []domain.Transaction) []repay.Change {
+	var out []repay.Change
+	for i := range before {
+		if j := slices.IndexFunc(after, func(a domain.Transaction) bool { return a.ID == before[i].ID }); j >= 0 {
+			out = append(out, repay.Change{Before: &before[i], After: &after[j]})
+		} else {
+			out = append(out, repay.Change{Before: &before[i]})
+		}
+	}
+	for j := range after {
+		if !slices.ContainsFunc(before, func(b domain.Transaction) bool { return b.ID == after[j].ID }) {
+			out = append(out, repay.Change{After: &after[j]})
+		}
+	}
+	return out
+}
+
+func diffRows(accountID string, before, after []domain.Transaction) (removed, added []domain.Transaction) {
+	oldByID, newByID := map[string]domain.Transaction{}, map[string]domain.Transaction{}
+	for _, t := range before {
+		if t.AccountID == accountID {
+			oldByID[t.ID] = t
+		}
+	}
+	for _, t := range after {
+		if t.AccountID == accountID {
+			newByID[t.ID] = t
+		}
+	}
+	for _, t := range before {
+		if t.AccountID != accountID {
+			continue
+		}
+		if next, ok := newByID[t.ID]; !ok || next.Amount != t.Amount || !next.Date.Equal(t.Date) {
+			removed = append(removed, t)
+		}
+	}
+	for _, t := range after {
+		if t.AccountID != accountID {
+			continue
+		}
+		if prev, ok := oldByID[t.ID]; !ok || prev.Amount != t.Amount || !prev.Date.Equal(t.Date) {
+			added = append(added, t)
+		}
+	}
+	return removed, added
+}
+
+// changedBalance returns what the plan adds to the balance of an account by the end of a day, as a
+// person sees it: the entries as they will be, without those that are there now.
+func changedBalance(account domain.Account, before, after []domain.Transaction, counts func(domain.Transaction) bool) (money.Money, error) {
 	sum := money.Zero(account.Currency)
 	add := func(rows []domain.Transaction, sign int64) error {
 		for _, t := range rows {
@@ -55,28 +138,32 @@ func (p *plan) changed(account domain.Account, counts func(domain.Transaction) b
 		}
 		return nil
 	}
-	if err := add(p.after, 1); err != nil {
+	if err := add(after, 1); err != nil {
 		return sum, err
 	}
-	err := add(p.before, -1)
+	err := add(before, -1)
 	return sum, err
 }
 
 func (p *plan) effect(account domain.Account, rows []domain.Transaction) (Effect, bool, error) {
-	out := Effect{AccountID: account.ID, Account: account.Name, SetByHand: p.setByHand(account, rows), Reopens: p.reopens(account, rows)}
-	change, err := p.changed(account, func(t domain.Transaction) bool { return !p.later(t) })
+	afterRows, beforeDiff, afterDiff, err := p.afterRows(account, rows)
+	if err != nil {
+		return Effect{}, false, err
+	}
+	out := Effect{AccountID: account.ID, Account: account.Name, SetByHand: p.setByHand(account, rows), Reopens: p.reopensWith(account, rows, afterRows)}
+	change, err := changedBalance(account, beforeDiff, afterDiff, func(t domain.Transaction) bool { return !p.later(t) })
 	if err != nil {
 		return out, false, err
 	}
 	planned := change.IsZero()
 	if planned {
-		if change, err = p.changed(account, func(domain.Transaction) bool { return true }); err != nil {
+		if change, err = changedBalance(account, beforeDiff, afterDiff, func(domain.Transaction) bool { return true }); err != nil {
 			return out, false, err
 		}
 		if change.IsZero() {
 			return out, false, nil
 		}
-		out.From = p.firstDay(account)
+		out.From = p.firstDay(account, beforeDiff, afterDiff)
 	}
 	out.Higher = change.IsPositive()
 	if out.Change, err = change.AbsChecked(); err != nil {
@@ -122,16 +209,16 @@ func effectCase(before, after money.Money, planned bool) EffectCase {
 }
 
 // firstDay returns the first day after today on which the plan changes the balance of an account.
-func (p *plan) firstDay(account domain.Account) time.Time {
+func (p *plan) firstDay(account domain.Account, before, after []domain.Transaction) time.Time {
 	var days []time.Time
-	for _, t := range slices.Concat(p.before, p.after) {
+	for _, t := range slices.Concat(before, after) {
 		if t.AccountID == account.ID && p.later(t) {
 			days = append(days, dateutil.CalendarDayUTC(t.Date))
 		}
 	}
 	slices.SortFunc(days, time.Time.Compare)
 	for _, day := range days {
-		change, err := p.changed(account, func(t domain.Transaction) bool { return !dateutil.CalendarDayUTC(t.Date).After(day) })
+		change, err := changedBalance(account, before, after, func(t domain.Transaction) bool { return !dateutil.CalendarDayUTC(t.Date).After(day) })
 		if err == nil && !change.IsZero() {
 			return day
 		}
@@ -141,21 +228,28 @@ func (p *plan) firstDay(account domain.Account) time.Time {
 
 // reopens returns the day of the newest statement whose match is not true any more after the plan. The
 // accounts area opens it by the same rule when the change is written.
-func (p *plan) reopens(account domain.Account, before []domain.Transaction) time.Time {
-	opened, _ := p.matches(account, before)
+func (p *plan) reopensWith(account domain.Account, before, after []domain.Transaction) time.Time {
+	opened, _ := p.matchesWith(account, before, after)
 	return opened
 }
 
 // matches returns the day of the newest statement whose match the plan opens, and of the newest one that
 // the entry that stays is still part of. A day is zero when there is none.
 func (p *plan) matches(account domain.Account, before []domain.Transaction) (opened, stays time.Time) {
+	after, _, _, err := p.afterRows(account, before)
+	if err != nil {
+		after = slices.DeleteFunc(slices.Clone(before), func(t domain.Transaction) bool {
+			return slices.ContainsFunc(p.before, func(old domain.Transaction) bool { return old.ID == t.ID })
+		})
+		after = append(after, p.after...)
+	}
+	return p.matchesWith(account, before, after)
+}
+
+func (p *plan) matchesWith(account domain.Account, before, after []domain.Transaction) (opened, stays time.Time) {
 	if len(account.Reconciliations) == 0 {
 		return opened, stays
 	}
-	after := slices.DeleteFunc(slices.Clone(before), func(t domain.Transaction) bool {
-		return slices.ContainsFunc(p.before, func(old domain.Transaction) bool { return old.ID == t.ID })
-	})
-	after = append(after, p.after...)
 	for _, match := range account.Reconciliations {
 		day := match.Through()
 		switch {
