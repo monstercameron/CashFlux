@@ -76,7 +76,7 @@ func (p *page) photographing(ctx context.Context, open record) h.Node {
 		}),
 		h.P(ds.Muted, kit.Msg("web.goals.photo.kept").Node(ctx)),
 		h.If(func(t *rx.Track) bool { return now(t).PhotoID != "" }, func(ctx context.Context) h.Node { return p.describing(ctx, now) }),
-		h.Div(kit.Button(ctx, kit.ButtonOpts{Label: kit.Msg("web.goals.photo.done"), Variant: kit.Secondary, OnClick: p.done(open.panel)})))
+		h.Div(design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "photo-done"}, Label: kit.Msg("web.goals.photo.done"), Variant: kit.Secondary, OnClick: p.done(open.panel)})))
 }
 
 // describing takes the words for a photo. They are optional: without them it is the photo of the goal.

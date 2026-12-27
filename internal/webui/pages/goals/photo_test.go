@@ -90,6 +90,9 @@ func TestAddPhoto(t *testing.T) {
 	if got := given[goals.Photo](t, s.api); got.FileID == "" || got.Name != "IMG 7.jpg" || got.MIME != "image/jpeg" || string(got.Data) != jpeg {
 		t.Errorf("kept %+v", got)
 	}
+	if len(s.QueryAll("#photo-done svg")) == 0 {
+		t.Error("Done button in photo drawer is missing its leading sign")
+	}
 	s.inDrawer("Done")
 	s.drawerSays("Japan trip has $3,200 of $5,000.")
 }
