@@ -1631,3 +1631,39 @@ func TestS5DroppedImportAndPostedBillsCarryRealNames(t *testing.T) {
 		}
 	})
 }
+
+// The phone paid a bill and undid it while a conflict was open, so both steps wait on their own. The
+// paid list ends as it began. The laptop posted its bills in between, and they keep their paid marks.
+func TestAPaymentThatWasUndoneDoesNotHideTheMarksOfTheOtherDevice(t *testing.T) {
+	r2WithTimeout(t, 60*time.Second, func(ctx context.Context) {
+		devs := reviewCluster(t, ctx, "undonepay", seedReviewHouseholdWithAutopost(t))
+		laptop, phone := devs[0], devs[1]
+		_, err := laptop.host.Recurring.PostDue(ctx)
+		laptop.must("post", err)
+		laptop.editNote(ctx, "x00001", "a note")
+		if st := laptop.sync(ctx); st != settings.SyncDone {
+			t.Fatalf("the laptop: %s", st)
+		}
+		receipt, err := phone.host.Recurring.Pay(ctx, recurring.Payment{ID: "r3", Due: reviewDay(-4)})
+		phone.must("pay", err)
+		phone.editNote(ctx, "x00001", "another note")
+		if st := phone.sync(ctx); st != settings.SyncConflict {
+			t.Fatalf("the phone: %s, want a conflict", st)
+		}
+		_, err = phone.host.Kernel.Undo(ctx, receipt.Receipt)
+		phone.must("undo", err)
+		if st := phone.sync(ctx); st != settings.SyncConflict {
+			t.Fatalf("the phone after the undo: %s, want a conflict", st)
+		}
+		phone.must("combine", phone.combine(ctx))
+		for _, d := range devs {
+			d.sync(ctx)
+		}
+		assertReviewSame(t, devs...)
+		if n := len(phone.data().Transactions); n <= 60 {
+			t.Fatalf("the posted bills are gone: %d payments", n)
+		}
+		assertReviewPaymentsAreMarked(t, phone.data())
+		assertReviewPaidMarksMatchPayments(t, phone.data())
+	})
+}

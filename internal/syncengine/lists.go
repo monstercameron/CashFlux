@@ -144,12 +144,13 @@ func keepLists(merged *store.Dataset, pending []store.RecordChange, local, serve
 		theirs := datasetValue(server, spec.table, spec.key)
 		was, changed := before[rk]
 		wasAdjusted := adjusted[rk]
-		if !wasAdjusted && (mine == theirs || hasBefore && !changed) {
+		if !wasAdjusted && mine == theirs {
 			continue
 		}
 		if hasBefore && !changed {
-			// Local pending changes did not touch this list; take the adjusted server value directly
-			// so stale pre-snapshot items on local cannot resurrect dropped server commands.
+			// This device did not touch the list, or it put back what it changed. The replay writes a list
+			// that was put back over the one of the server, with everything that is new there. Take the
+			// server's, which also keeps old items of this device from bringing back dropped commands.
 			if theirs == "" {
 				deleteDatasetValue(merged, spec.table, spec.key)
 			} else {
