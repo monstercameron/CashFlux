@@ -4,6 +4,12 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: what retirement takes
+
+The amount needed for retirement is now the larger of two: a year's spending divided by 4%, and the smallest amount that lasts all 40 years with the person's own growth and price rise. With the usual 7% and 3% nothing changes. With 2% growth and 5% price rise, $40,000 a year takes about $2,976,000 and not $1,000,000. Lean proves that whoever stops in the year the page names has money for all 40 years, and 250 random households check it.
+
+The exact amount moves by a cent or two with the year in which work ends, because prices are rounded every year. The page shows the amount for today, so it does not jump when the year changes, and the year it names is checked against the exact one.
+
 ## 2026-12-27: second round on combining two devices
 
 An independent review had found that "Combine both" could still leave budgets that add up to $4,010 instead of $4,000: when a move was made, undone and made again, and when a third device brought back half of a change that had been left out. Both came from comparing the histories of two devices entry by entry. A change is now compared, kept and left out as a whole, and a later repeat never hides behind an earlier one that looks the same.
