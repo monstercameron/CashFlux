@@ -23,6 +23,8 @@ func TestAYearCountsBillsPaidByTransfer(t *testing.T) {
 	}
 	transactions := append(paid("m", "Car payment (Marcus)", "car-m", 62000), paid("p", "Car payment (Priya)", "car-p", 48000)...)
 	transactions = append(transactions, domain.Transaction{ID: "fuel", AccountID: "chk", CategoryID: "cat-transport", Date: day(time.November, 20), Amount: usd(-25000)})
+	// The records have November from its first day on.
+	transactions = append(transactions, domain.Transaction{ID: "pay", AccountID: "chk", Date: day(time.November, 1), Amount: usd(300000)})
 	f, api := seedCarPaymentHousehold(t, transactions)
 	// A second budget for the loans alone: the sum of all budgets counts the payments once.
 	kerneltest.Seed(t, f, kernel.Budgets, domain.Budget{ID: "bud-loans", Name: "Loans", Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID,

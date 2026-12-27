@@ -36,6 +36,8 @@ func TestEarlierPeriodsAndProposalSpentIncludeTransferPaidBills(t *testing.T) {
 		domain.Recurring{ID: "rec-c", Label: "Car payment", Amount: usd(-30000), Cadence: domain.CadenceMonthly, NextDue: time.Date(2026, time.December, 15, 0, 0, 0, 0, time.UTC), AccountID: "chk", CategoryID: "cat-car", Autopost: true},
 	)
 	kerneltest.Seed(t, f, kernel.Transactions,
+		// The records have October from its first day on.
+		domain.Transaction{ID: "tx-oct-pay", AccountID: "chk", Date: time.Date(2026, time.October, 1, 0, 0, 0, 0, time.UTC), Amount: usd(300000)},
 		domain.Transaction{ID: "tx-oct-gas", AccountID: "chk", CategoryID: "cat-transport", Date: time.Date(2026, time.October, 8, 0, 0, 0, 0, time.UTC), Amount: usd(-25000)},
 		domain.Transaction{ID: "tx-oct-t-out", AccountID: "chk", TransferAccountID: "loan", Date: time.Date(2026, time.October, 15, 0, 0, 0, 0, time.UTC), Desc: "Auto loan", Amount: usd(-110000), Source: domain.TxnSourceRecurring},
 		domain.Transaction{ID: "tx-oct-t-in", AccountID: "loan", TransferAccountID: "chk", Date: time.Date(2026, time.October, 15, 0, 0, 0, 0, time.UTC), Desc: "Auto loan", Amount: usd(110000), Source: domain.TxnSourceRecurring},

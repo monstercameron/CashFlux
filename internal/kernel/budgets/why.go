@@ -61,7 +61,7 @@ func (s service) Why(ctx context.Context, id string, day time.Time) (Why, error)
 		if _, err := p.people(r); err != nil {
 			return Why{}, err
 		}
-		view := budgeting.EvaluateViewBudget(b, p.figures)
+		view := p.measured(b, p.figures)
 		line, err := p.line(r, view)
 		if err != nil {
 			return Why{}, err
@@ -90,7 +90,8 @@ func (s service) Why(ctx context.Context, id string, day time.Time) (Why, error)
 // periodsShown is how many earlier periods Why lists.
 const periodsShown = 6
 
-// earlier looks back at the periods before one. A period without figures ends the list.
+// earlier looks back at the periods before one. A period without figures ends the list, and so does one that
+// the records have only a part of.
 func (p picture) earlier(v budgeting.ViewBudget) []PastPeriod {
 	first := v.Budget.EffectiveFrom
 	if first.IsZero() {
@@ -108,7 +109,7 @@ func (p picture) earlier(v budgeting.ViewBudget) []PastPeriod {
 	for start := v.Start; len(out) < periodsShown && start.After(first); {
 		in.Period.Anchor = lastDay(start)
 		before := budgeting.EvaluateViewBudget(v.Budget, in)
-		if !before.Valid {
+		if !before.Valid || !p.recorded(before.Start) {
 			break
 		}
 		st := before.Status.Stands()

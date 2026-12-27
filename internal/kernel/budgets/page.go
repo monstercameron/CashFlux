@@ -43,7 +43,10 @@ type picture struct {
 	unratedTxns []domain.Transaction
 	goalPaid    []domain.Transaction
 	hasGoalPaid bool
-	views       []budgeting.ViewBudget
+	// began is the first day of the records, and booked reports whether there is one.
+	began  time.Time
+	booked bool
+	views  []budgeting.ViewBudget
 	// inPlan are the budgets of everyone that were part of the plan, all of them also the others.
 	inPlan, all []domain.Budget
 }
@@ -128,7 +131,7 @@ func (s service) picture(r kernel.Reader, view View) (picture, error) {
 		return picture{}, err
 	}
 	p.inPlan, _ = split(p.all, p.started)
-	began, booked := cashflow.FirstDay(p.figures.Transactions)
+	p.began, p.booked = cashflow.FirstDay(p.figures.Transactions)
 	shown := budgeting.ViewBudgets(p.inPlan, view.MemberID)
 	periods := make([]budgeting.ViewPeriod, len(shown))
 	spans := make([]budgeting.PeriodSpan, 0, len(shown)*2)
@@ -145,14 +148,23 @@ func (s service) picture(r kernel.Reader, view View) (picture, error) {
 	for i, b := range shown {
 		own := p.figures
 		own.Period = periods[i]
-		v := budgeting.EvaluateViewBudget(b, own)
-		if start, _ := budgeting.PreviousPeriodRangeAnchored(b.Period, own.Period.Anchor, p.weekStart, p.payday); !booked || start.Before(began) {
-			v.HasPrior = false // the records do not have that period, or only a part of it
-		}
-		p.views = append(p.views, v)
+		p.views = append(p.views, p.measured(b, own))
 	}
 	return p, nil
 }
+
+// measured evaluates a budget for a page or a drawer. The period before counts only when the records have all
+// of it.
+func (p picture) measured(b domain.Budget, in budgeting.ViewInput) budgeting.ViewBudget {
+	v := budgeting.EvaluateViewBudget(b, in)
+	start, _ := budgeting.PreviousPeriodRangeAnchored(b.Period, in.Period.Anchor, p.weekStart, p.payday)
+	v.HasPrior = v.HasPrior && p.recorded(start)
+	return v
+}
+
+// recorded reports whether the records have a period that starts on a day from that day on. What was spent in
+// one they have only a part of, or nothing of, nobody can know.
+func (p picture) recorded(start time.Time) bool { return p.booked && !start.Before(p.began) }
 
 // started reports whether a budget is part of the plan of the view: it began before or during it.
 func (p picture) started(b domain.Budget) bool {
