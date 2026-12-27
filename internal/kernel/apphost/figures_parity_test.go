@@ -458,3 +458,80 @@ func TestFigures_StudioReportVarsMatchReports(t *testing.T) {
 			topFig.Value.Money, repShop.Went.Lines[0].Amount)
 	}
 }
+
+// TestFigures_StudioStepsAndRecordsMoneyBack verifies that unlinked money back
+// is negative spending in Studio Steps (including split money back) and is
+// included in Studio Records with Only: Spent.
+func TestFigures_StudioStepsAndRecordsMoneyBack(t *testing.T) {
+	now := time.Date(2026, time.March, 20, 12, 0, 0, 0, time.UTC)
+	e := newFigEnv(t, now)
+	e.addAccount("a-chk", "Checking", domain.TypeChecking, "USD", 1000_00, "")
+	e.addCategory("c-shop", "Shopping", categories.Spending, "")
+	e.addCategory("c-home", "Home", categories.Spending, "")
+
+	e.addTxn(transactions.Draft{
+		ID: "t-1", AccountID: "a-chk", Day: figDay(2026, time.March, 10),
+		Payee: "Acme Mart", CategoryID: "c-shop", Amount: figUSD(100_00),
+	})
+	e.addTxn(transactions.Draft{
+		ID: "t-mb", AccountID: "a-chk", Day: figDay(2026, time.March, 12),
+		Payee: "Acme Mart", CategoryID: "c-shop", Amount: figUSD(40_00), ComesIn: true, MoneyBack: true,
+	})
+	// Also split money back: +$25 Shopping + +$15 Home -> Shopping net = $35, total net = $20.
+	e.addTxn(transactions.Draft{
+		ID: "t-mb-split", AccountID: "a-chk", Day: figDay(2026, time.March, 13),
+		Payee: "Mega Mart", CategoryID: "c-shop", Amount: figUSD(40_00), ComesIn: true, MoneyBack: true,
+	})
+	if _, err := e.host.Transactions.Split(e.ctx, transactions.Split{
+		Ref: e.refOf("t-mb-split"),
+		Lines: []transactions.SplitLine{
+			{CategoryID: "c-shop", Amount: figUSD(25_00)},
+			{CategoryID: "c-home", Amount: figUSD(15_00)},
+		},
+	}); err != nil {
+		t.Fatalf("Split money back: %v", err)
+	}
+
+	byKind, err := e.host.Studio.Preview(e.ctx, studio.Draft{
+		ID: "custom:steps-kind", Title: "Spending sum", Kind: studio.Steps, Time: studio.ThisMonth, Width: studio.Half,
+		Steps: []studio.Step{
+			{ID: "s1", Kind: studio.Take, Of: studio.Transactions},
+			{ID: "s2", Kind: studio.Keep, Column: "kind", Test: studio.Is, Value: "spending"},
+			{ID: "s3", Kind: studio.AddUp, Column: "amount", Sum: studio.Added},
+			{ID: "s4", Kind: studio.Show, As: studio.Figure},
+		},
+	}, studio.View{})
+	if err != nil {
+		t.Fatalf("Studio.Preview(byKind): %v", err)
+	}
+	if len(byKind.Lines) != 1 || byKind.Lines[0].Value.Money.Amount != 20_00 {
+		t.Errorf("Studio Steps Keep(kind=spending)->AddUp(amount) = %+v, want $20.00", byKind.Lines)
+	}
+
+	byCat, err := e.host.Studio.Preview(e.ctx, studio.Draft{
+		ID: "custom:steps-cat", Title: "Shopping sum", Kind: studio.Steps, Time: studio.ThisMonth, Width: studio.Half,
+		Steps: []studio.Step{
+			{ID: "s1", Kind: studio.Take, Of: studio.Transactions},
+			{ID: "s2", Kind: studio.Keep, Column: "category", Test: studio.Is, Value: "Shopping"},
+			{ID: "s3", Kind: studio.AddUp, Column: "amount", Sum: studio.Added},
+			{ID: "s4", Kind: studio.Show, As: studio.Figure},
+		},
+	}, studio.View{})
+	if err != nil {
+		t.Fatalf("Studio.Preview(byCat): %v", err)
+	}
+	if len(byCat.Lines) != 1 || byCat.Lines[0].Value.Money.Amount != 35_00 {
+		t.Errorf("Studio Steps Keep(category=Shopping)->AddUp(amount) = %+v, want $35.00", byCat.Lines)
+	}
+
+	byOnlySpent, err := e.host.Studio.Preview(e.ctx, studio.Draft{
+		ID: "custom:list-spent", Title: "Spent only", Kind: studio.Records, Time: studio.ThisMonth, Width: studio.Half,
+		List: studio.List{Of: studio.Transactions, Only: studio.Spent, Rows: 10},
+	}, studio.View{})
+	if err != nil {
+		t.Fatalf("Studio.Preview(byOnlySpent): %v", err)
+	}
+	if len(byOnlySpent.Rows) != 3 {
+		t.Errorf("Studio Records list (Only: Spent) returned %d row(s), want 3", len(byOnlySpent.Rows))
+	}
+}

@@ -142,10 +142,10 @@ func (m *moment) valued(row *record) error {
 }
 
 // holds reports whether a transaction is on this side.
-func (s Side) holds(t domain.Transaction, kind counted.Kind) bool {
+func (s Side) holds(_ domain.Transaction, kind counted.Kind) bool {
 	switch s {
 	case Spent:
-		return kind == counted.Spent && t.Amount.IsNegative()
+		return kind == counted.Spent
 	case Earned:
 		return kind == counted.Income
 	}
@@ -256,20 +256,26 @@ func (m *moment) counts(row *record, entry counted.Entry, fits func(counted.Line
 		}
 		return nil
 	}
-	size, err := entry.Value.AbsChecked()
+	var size money.Money
+	var err error
+	if entry.Kind == counted.Spent {
+		size, err = entry.Value.NegChecked()
+	} else {
+		size, err = entry.Value.AbsChecked()
+	}
 	if err != nil {
 		return err
 	}
 	signed := entry.Value
 	row.size, row.signed, row.whole = &size, &signed, &size
 	for _, line := range entry.Lines {
-		size := line.Value
-		if signed.IsNegative() {
-			if size, err = size.NegChecked(); err != nil {
+		lineSize := line.Value
+		if entry.Kind == counted.Spent || signed.IsNegative() {
+			if lineSize, err = lineSize.NegChecked(); err != nil {
 				return err
 			}
 		}
-		row.parts = append(row.parts, part{category: m.categoryName(line.CategoryID), size: &size, signed: &line.Value, fits: fits(line)})
+		row.parts = append(row.parts, part{category: m.categoryName(line.CategoryID), size: &lineSize, signed: &line.Value, fits: fits(line)})
 	}
 	return nil
 }
