@@ -379,59 +379,17 @@ func startInForm(ctx context.Context) h.Item {
 			}
 			focusMu.Unlock()
 			if body.Find("[data-record]") == nil {
-				// If a form is still loading its fields via design.Load, keep focus on the neutral
-				// holder and keep buffering typed keys until the loaded sheet mounts.
-				if body.Find("input, select, textarea") == nil && body.Find(`[aria-busy="true"]`) != nil {
-					return
-				}
-				// On initial open of a form drawer, let the dialog's FocusTrap land on the neutral
-				// holder first (which forwards synchronously in OnFocus) so FocusTrap never steals
-				// focus back from the first field after keyHold is disarmed.
-				if !fromLoad && !fallback && hold != nil && hold.waitHolder.Load() && hold.holder != nil && !hasFocus(hold.holder) {
-					return
-				}
-				field := firstField(body)
-				if field == nil || !field.IsConnected() {
-					if hold != nil && hold.holder != nil && hasFocus(hold.holder) {
-						hold.waitHolder.Store(false)
-						if keys != nil {
-							keys.disarm()
-						}
-						focusDrawerClose(body)
-					}
-					return
-				}
-				if hold != nil {
-					hold.waitHolder.Store(false)
-				}
-				focusMu.Lock()
-				focusedOnce = true
-				focusMu.Unlock()
-				if keys != nil {
-					keys.deliver(field)
-				} else {
-					field.Focus()
+				if focusFormBody(body, hold, keys, fromLoad, fallback) {
+					focusMu.Lock()
+					focusedOnce = true
+					focusMu.Unlock()
 				}
 				return
 			}
 			focusMu.Lock()
 			focusedOnce = true
 			focusMu.Unlock()
-			if keys != nil {
-				keys.disarm()
-			}
-			if hold != nil && hold.holder != nil && hasFocus(hold.holder) {
-				hold.waitHolder.Store(false)
-				focusDrawerClose(body)
-				return
-			}
-			// A swapped read-only record view (e.g. closing an in-drawer edit/remove/rename view)
-			// must not leave focus stranded on body while the drawer stays open.
-			if root := body.Closest("body"); root != nil && root.IsConnected() && focusLost(root) {
-				if drawer := body.Closest(`[role="dialog"]`); drawer != nil && drawer.IsConnected() {
-					focusDrawerFallback(drawer, func() bool { return focusLost(root) })
-				}
-			}
+			focusRecordBody(body, hold, keys)
 		}
 		if hold != nil {
 			token := new(byte)
@@ -445,6 +403,62 @@ func startInForm(ctx context.Context) h.Item {
 			}
 		})
 	})
+}
+
+// focusFormBody moves focus from the neutral holder to the first field of a mounted form drawer
+// (or to the Close button if no field exists), returning true when focus landed on a field.
+func focusFormBody(body *h.ElRef, hold *drawerHold, keys *keyHold, fromLoad, fallback bool) bool {
+	// If a form is still loading its fields via design.Load, keep focus on the neutral holder and
+	// keep buffering typed keys until the loaded sheet mounts.
+	if body.Find("input, select, textarea") == nil && body.Find(`[aria-busy="true"]`) != nil {
+		return false
+	}
+	// On initial open of a form drawer, let the dialog's FocusTrap land on the neutral holder first
+	// (which forwards synchronously in OnFocus) so FocusTrap never steals focus back from the first
+	// field after keyHold is disarmed.
+	if !fromLoad && !fallback && hold != nil && hold.waitHolder.Load() && hold.holder != nil && !hasFocus(hold.holder) {
+		return false
+	}
+	field := firstField(body)
+	if field == nil || !field.IsConnected() {
+		if hold != nil && hold.holder != nil && hasFocus(hold.holder) {
+			hold.waitHolder.Store(false)
+			if keys != nil {
+				keys.disarm()
+			}
+			focusDrawerClose(body)
+		}
+		return false
+	}
+	if hold != nil {
+		hold.waitHolder.Store(false)
+	}
+	if keys != nil {
+		keys.deliver(field)
+	} else {
+		field.Focus()
+	}
+	return true
+}
+
+// focusRecordBody disarms key buffering for a read-only record drawer and keeps focus off the
+// invisible holder or body.
+func focusRecordBody(body *h.ElRef, hold *drawerHold, keys *keyHold) {
+	if keys != nil {
+		keys.disarm()
+	}
+	if hold != nil && hold.holder != nil && hasFocus(hold.holder) {
+		hold.waitHolder.Store(false)
+		focusDrawerClose(body)
+		return
+	}
+	// A swapped read-only record view (e.g. closing an in-drawer edit/remove/rename view) must not
+	// leave focus stranded on body while the drawer stays open.
+	if root := body.Closest("body"); root != nil && root.IsConnected() && focusLost(root) {
+		if drawer := body.Closest(`[role="dialog"]`); drawer != nil && drawer.IsConnected() {
+			focusDrawerFallback(drawer, func() bool { return focusLost(root) })
+		}
+	}
 }
 
 // focusDrawerFallback focuses the first genuinely focusable element inside a drawer when a swapped
