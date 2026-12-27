@@ -4,6 +4,12 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: Loans and bills, and seven faults in the whole books
+
+Five faults of the third check came from three gaps: amounts without currencies, a record that was changed for a calculation and then saved, and months where due dates were meant. The models had the same gaps, so the proofs could not see them; one proof even had the wrong rule for late payments. Currencies, part payments and two payments in one month are in the models now, and random households with their own bookkeeping found more within minutes. A payment from before a bill was added belongs to the due date it is nearest to.
+
+The part "whole books" of the fourth check found seven faults, all reproduced: a planned move to an archived account, an automation that ran right after Undo, names of a removed person after a sync, two in the index of Activity, two assistant changes to one payment, and Studio figures lost by the server owner's merge. The parts "debts" and "plans" are being checked.
+
 ## 2026-12-27: Budgets say one thing on every page
 
 What is gone of a budget had a separate sum on several pages. It is one function now, with a proof that a year has a yearly bill exactly once, and random households hold Budgets, Health and Notifications against books of their own; 1,200 passed. Putting the old faults back made the test fail for the two that were tried.
