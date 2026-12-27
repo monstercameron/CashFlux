@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -40,5 +41,24 @@ func TestANewAmountOfABillLeavesPaidMonthsAlone(t *testing.T) {
 	now = utcOn(2026, 7, 1).Add(12 * time.Hour)
 	if got := openBills(t, h); len(got) != 0 {
 		t.Errorf("in July Bills lists %v", got)
+	}
+}
+
+// A bill of the 31st that got a new amount in April was due on the 30th from then on.
+func TestANewAmountKeepsTheDayOfABill(t *testing.T) {
+	now := utcOn(2026, 4, 28).Add(12 * time.Hour)
+	h := carHousehold(t, &now, 620_00, 31, 620_00)
+	changeBill(t, h, "bill", func(item *domain.Recurring) { item.PaysAccountID, item.NextDue = "car", utcOn(2026, 3, 31) })
+	sendToCar(t, h, "03", utcOn(2026, 3, 31), 620_00)
+	form, err := h.Recurring.Form(t.Context(), "bill")
+	if err != nil {
+		t.Fatal(err)
+	}
+	form.Amount = money.New(-700_00, "USD")
+	if _, err := h.Recurring.Edit(t.Context(), form); err != nil {
+		t.Fatal(err)
+	}
+	if got := savedBill(t, h, "bill"); !got.NextDue.Equal(utcOn(2026, 4, 30)) || !got.Advance().NextDue.Equal(utcOn(2026, 5, 31)) {
+		t.Errorf("it is due on %v and then on %v", got.NextDue, got.Advance().NextDue)
 	}
 }

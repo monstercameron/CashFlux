@@ -80,9 +80,11 @@ func (s service) Edit(ctx context.Context, form Form) (kernel.Receipt, error) {
 			return err
 		}
 		if item.Amount != before.Amount && item.NextDue.Equal(before.NextDue) {
-			if item.NextDue, err = stillOpen(tx, before); err != nil {
+			first, err := stillOpen(tx, before)
+			if err != nil {
 				return err
 			}
+			item = nextOn(item, first)
 		}
 		if err := keepPaid(tx, before, item); err != nil {
 			return err
@@ -124,6 +126,14 @@ func keepPaid(tx *kernel.Tx, item, after domain.Recurring) error {
 		}
 	}
 	return nil
+}
+
+// nextOn returns a bill with its first due date moved on. One of the 31st stays one of the 31st when that is in April.
+func nextOn(item domain.Recurring, first time.Time) domain.Recurring {
+	if first.Equal(item.NextDue) {
+		return item
+	}
+	return item.DueOn(first)
 }
 
 // stillOpen returns the first due date of a bill that is not paid with the amount that it has now, or that is

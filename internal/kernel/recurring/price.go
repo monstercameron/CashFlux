@@ -37,9 +37,11 @@ func (s service) AcceptPrice(ctx context.Context, change PriceChange) (kernel.Re
 			return err
 		}
 		before := item
-		if item.NextDue, err = stillOpen(tx, item); err != nil {
+		first, err := stillOpen(tx, item)
+		if err != nil {
 			return err
 		}
+		item = nextOn(item, first)
 		item.Amount = price
 		if err := keepPaid(tx, before, item); err != nil {
 			return err
