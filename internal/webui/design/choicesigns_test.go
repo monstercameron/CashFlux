@@ -12,7 +12,7 @@ func TestChoicesHaveASignEachOrNone(t *testing.T) {
 		{"You owe", "In your favor"}, {"Month", "Year"}, {"Net worth", "What you own and owe"}, {"Now", "History"}, {"By account", "By gain"},
 		{"By month", "Table"}, {"Largest", "Changed most"}, {"Wall", "List"}, {"Important (2)", "Normal (4)", "Low (1)"}, {"Settings", "Preview"},
 		{"As your device", "Light", "Dark", "High contrast"}, {"Ask", "Insights", "Automations"}, {"Plan", "Loans", "Cards"}, {"People", "Shared costs"},
-		{"Cash", "Purchase", "Year ahead", "Retirement"}, {"Rules", "Merchant names"}, {"Tiles", "Figures", "Pages"},
+		{"Cash", "Purchase", "Year ahead", "Retirement"}, {"Rules", "Merchant names"}, {"Tiles", "Figures", "Pages"}, {"Tiles", "Figures", "Workflows", "Pages"},
 	} {
 		if got := choiceMarks(set); len(got) != len(set) {
 			t.Errorf("%q has no signs", set)

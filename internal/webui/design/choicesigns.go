@@ -66,7 +66,7 @@ var choiceSigns = []labelSign{
 	{sign{glyph: glyph.Contrast}, map[string][]string{"en": {"high contrast"}, "es": {"alto contraste"}}},
 	{sign{picture: picDevice}, map[string][]string{"en": {"as your device"}, "es": {"como tu dispositivo"}}},
 	{sign{picture: picLamp}, map[string][]string{"en": {"insights"}, "es": {"observaciones"}}},
-	{sign{glyph: glyph.Refresh}, map[string][]string{"en": {"automations"}, "es": {"automatizaciones"}}},
+	{sign{glyph: glyph.Refresh}, map[string][]string{"en": {"automations", "workflows"}, "es": {"automatizaciones"}}},
 	{sign{picture: picPlan}, map[string][]string{"en": {"plan"}, "es": {"plan"}}},
 	{sign{picture: picDebt}, map[string][]string{"en": {"cards"}, "es": {"tarjetas"}}},
 	{sign{picture: picHousehold}, map[string][]string{"en": {"people"}, "es": {"personas"}}},
