@@ -176,7 +176,7 @@ func ComputeUnbudgeted(budgets []domain.Budget, cats []domain.Category, all Nett
 
 	out := Unbudgeted{Total: money.Zero(rates.Base)}
 	for id, amount := range byCat {
-		if amount.Amount <= 0 {
+		if amount.Amount == 0 {
 			continue
 		}
 		out.Categories = append(out.Categories, UnbudgetedCategory{
