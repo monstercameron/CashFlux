@@ -67,6 +67,24 @@ func TestInvestmentReturnCategoryClassificationAndBalance(t *testing.T) {
 			lossName:     "Caídas XYZ",
 			interestName: "Cupón XYZ",
 		},
+		{
+			name:         "spanish plusvalias without flag",
+			gainID:       "cat-user-plusvalias",
+			lossID:       "cat-user-minusvalias",
+			interestID:   "cat-user-rendimientos",
+			gainName:     "Plusvalías",
+			lossName:     "Minusvalías",
+			interestName: "Rendimientos",
+		},
+		{
+			name:         "spanish singular plusvalia and rendimiento without flag",
+			gainID:       "cat-user-plusvalia",
+			lossID:       "cat-user-minusvalia",
+			interestID:   "cat-user-rendimiento",
+			gainName:     "Plusvalía",
+			lossName:     "Minusvalía",
+			interestName: "Rendimiento",
+		},
 	}
 
 	for _, tc := range cases {
