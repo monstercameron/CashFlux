@@ -172,6 +172,7 @@ func (b records) found(c recurdiscover.Candidate) (Found, error) {
 			out.Account = a.Name
 		}
 	}
+	out.Charges = slices.Grow(out.Charges, len(e.TxnIDs))
 	for _, id := range e.TxnIDs {
 		if t, ok := b.Payment(id); ok {
 			out.Charges = append(out.Charges, Seen{TransactionID: id, Payee: strings.TrimSpace(t.Payee), Day: t.Date, Amount: t.Amount})
@@ -223,7 +224,7 @@ func (b records) asCharged(f Found) (Found, error) {
 // charging lists what still charges after it was cancelled. One last charge soon after is expected.
 func (b records) charging(cancelled []domain.SubscriptionCancellation) ([]StillCharging, error) {
 	var out []StillCharging
-	for _, c := range cancelwatch.StillCharging(cancelwatch.Check(cancelled, b.Transactions, b.now)) {
+	for _, c := range cancelwatch.StillCharging(cancelwatch.Check(cancelled, b.expensesAfter(cancelled), b.now)) {
 		sum := total{sum: money.Zero(b.base())}
 		for _, charge := range c.Charges {
 			value, err := b.Value(charge)
@@ -237,6 +238,37 @@ func (b records) charging(cancelled []domain.SubscriptionCancellation) ([]StillC
 		out = append(out, StillCharging{Name: c.Name, CancelledOn: c.CancelledOn, Count: c.ChargesSince, Total: sum.total(), Last: c.LastChargeOn})
 	}
 	return out, nil
+}
+
+// expensesAfter returns the expenses after the first of the cancellations. Those before it say nothing
+// about whether one of them took effect, and are most of what a household has.
+func (b records) expensesAfter(cancelled []domain.SubscriptionCancellation) []domain.Transaction {
+	var first time.Time
+	for _, c := range cancelled {
+		if !c.CancelledOn.IsZero() && (first.IsZero() || c.CancelledOn.Before(first)) {
+			first = c.CancelledOn
+		}
+	}
+	if first.IsZero() {
+		return nil
+	}
+	return picked(b.Transactions, func(t *domain.Transaction) bool { return t.Date.After(first) && t.IsExpense() })
+}
+
+// picked returns the transactions that keep says yes to. It counts them first, because a list that
+// grows moves every record several times.
+func picked(all []domain.Transaction, keep func(*domain.Transaction) bool) []domain.Transaction {
+	var at []int
+	for i := range all {
+		if keep(&all[i]) {
+			at = append(at, i)
+		}
+	}
+	out := make([]domain.Transaction, len(at))
+	for i, from := range at {
+		out[i] = all[from]
+	}
+	return out
 }
 
 // stopped lists items in use whose payments no longer come. Where somebody cancelled the item that

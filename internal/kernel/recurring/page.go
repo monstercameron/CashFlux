@@ -110,7 +110,11 @@ func (b records) list(r kernel.Reader) ([]Item, error) {
 	if err != nil {
 		return nil, err
 	}
-	risen, err := b.risen()
+	names := make(map[string]bool, len(b.Items))
+	for _, item := range b.Items {
+		names[subscriptions.ConfirmKey(item.Label)] = true
+	}
+	risen, err := b.risen(names)
 	if err != nil {
 		return nil, err
 	}
@@ -242,17 +246,20 @@ func (b records) addUp(page *Page) error {
 const dearerMonths = 12
 
 // risen returns by how many percent the last price change raised a charge, by name, while that is less
-// than dearerMonths ago. What was entered for a later day has not been charged yet.
-func (b records) risen() (map[string]int, error) {
-	rated := make([]domain.Transaction, 0, len(b.Transactions)/2)
-	for _, t := range b.Transactions {
+// than dearerMonths ago. It looks at the charges with these names only, each a subscriptions.ConfirmKey.
+// What was entered for a later day has not been charged yet.
+func (b records) risen(names map[string]bool) (map[string]int, error) {
+	var failed error
+	rated := picked(b.Transactions, func(t *domain.Transaction) bool {
+		if failed != nil || !t.IsExpense() || !names[subscriptions.ConfirmKey(t.Desc)] || dateutil.CalendarDayUTC(t.Date).After(b.Today) {
+			return false
+		}
 		value, err := b.Value(t.Amount)
-		if err != nil {
-			return nil, err
-		}
-		if value != nil && t.IsExpense() && !dateutil.CalendarDayUTC(t.Date).After(b.Today) {
-			rated = append(rated, t)
-		}
+		failed = err
+		return value != nil
+	})
+	if failed != nil {
+		return nil, failed
 	}
 	changes, err := subscriptions.DetectPriceChanges(rated, b.Rates, 3)
 	if err != nil {
