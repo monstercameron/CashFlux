@@ -43,6 +43,7 @@ type judged struct {
 	Over map[string]money.Money // by how much, in the currency of the budget
 	Near map[string]money.Money // what is left
 	Used map[string]int         // in whole percent, of every one
+	Gone map[string]money.Money // what is spent and paid by transfer, of every one
 }
 
 // onEveryPage reads the budgets from Budgets and holds every other page against them.
@@ -50,12 +51,15 @@ func onEveryPage(t *testing.T, k *kernel.Kernel, about string) judged {
 	t.Helper()
 	ctx := t.Context()
 	page := answered(budgets.New(k).Page(ctx, budgets.View{}))(t)
-	want, names, saving := judged{map[string]money.Money{}, map[string]money.Money{}, map[string]int{}}, map[string]string{}, map[string]bool{}
+	want, names, saving := judged{map[string]money.Money{}, map[string]money.Money{}, map[string]int{}, map[string]money.Money{}}, map[string]string{}, map[string]bool{}
 	for _, line := range page.Budgets {
 		if saving[line.ID] = line.Saving || line.TrackingOnly; saving[line.ID] {
 			continue
 		}
-		names[line.ID], want.Used[line.ID] = line.Name, line.Percent
+		names[line.ID], want.Used[line.ID], want.Gone[line.ID] = line.Name, line.Percent, line.Gone()
+		if used := budgeting.PercentSpent(line.Gone(), line.Limit); used != line.Percent {
+			t.Errorf("%s, Budgets: %v of %v is gone from %s, which is %d%%, and it says %d%%", about, line.Gone(), line.Limit, line.Name, used, line.Percent)
+		}
 		switch line.State {
 		case budgets.Over:
 			want.Over[line.ID] = line.By
@@ -97,6 +101,7 @@ func onEveryPage(t *testing.T, k *kernel.Kernel, about string) judged {
 			continue
 		}
 		same("Home, percent of "+row.Name, row.Percent, want.Used[row.ID])
+		same("Home, gone from "+row.Name, row.Spent, want.Gone[row.ID])
 		if by, over := want.Over[row.ID]; over != (row.State == budgeting.StateOver) || over && row.Lacking != by {
 			t.Errorf("%s, Home: %s is %s by %v, want %v", about, row.Name, row.State, row.Lacking, by)
 		}
@@ -151,6 +156,7 @@ func onEveryPage(t *testing.T, k *kernel.Kernel, about string) judged {
 			continue
 		}
 		same("Studio, percent of "+row.Title, row.Used, want.Used[row.ID])
+		same("Studio, gone from "+row.Title, *row.Amount, want.Gone[row.ID])
 		if by, over := want.Over[row.ID]; over && answered(row.Amount.Sub(*row.Of))(t) != by {
 			t.Errorf("%s, Studio: %v of %v is spent from %s, and it is over by %v", about, row.Amount, row.Of, row.Title, by)
 		}

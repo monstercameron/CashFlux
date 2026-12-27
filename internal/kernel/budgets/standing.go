@@ -82,6 +82,38 @@ func (l Line) LeftAfterTransfer() money.Money {
 	return left
 }
 
+// Gone is what is gone of the budget: Spent, and bills paid by outgoing transfer. State and Percent judge it, so
+// a bar and the words beside it show it too.
+func (l Line) Gone() money.Money {
+	if l.Saving || l.TrackingOnly {
+		return l.Spent
+	}
+	return gone(l.Spent, l.PaidByTransfer)
+}
+
+// Gone is what is gone of all budgets together, like Line.Gone.
+func (w Whole) Gone() money.Money { return gone(w.Spent.Amount, w.PaidByTransfer) }
+
+// LeftAfterTransfer is Left without the bills that were paid by outgoing transfer.
+func (w Whole) LeftAfterTransfer() money.Money {
+	if left, err := budgeting.PeriodLeft(w.Left.Amount, w.PaidByTransfer); err == nil {
+		return left
+	}
+	return w.Left.Amount
+}
+
+// gone adds bills paid by transfer to what was spent. A sum that cannot be held leaves them out, as
+// budgeting.Status.WithPaid does.
+func gone(spent, paid money.Money) money.Money {
+	if !paid.IsPositive() {
+		return spent
+	}
+	if sum, err := spent.Add(paid); err == nil {
+		return sum
+	}
+	return spent
+}
+
 // stand works out the standing of a budget and where today is in its period.
 func (p picture) stand(line *Line) {
 	today := dateutil.DayStart(p.now)

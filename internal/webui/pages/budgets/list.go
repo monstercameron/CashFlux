@@ -133,7 +133,7 @@ func bars(ctx context.Context, page budgets.Page) []design.PaceBar {
 	for _, line := range page.Budgets {
 		if group := line.Group(); group == budgets.NeedsLook || group == budgets.InOrder {
 			says, tone := rowReading(ctx, line)
-			out = append(out, design.PaceBar{ID: line.ID, Name: line.Name, Sign: signOf(line), Says: says, Tone: tone, Note: note(ctx, line, page.Today), Spent: line.Spent, Limit: line.Limit, Elapsed: line.Elapsed})
+			out = append(out, design.PaceBar{ID: line.ID, Name: line.Name, Sign: signOf(line), Says: says, Tone: tone, Note: note(ctx, line, page.Today), Spent: line.Gone(), Limit: line.Limit, Elapsed: line.Elapsed})
 		}
 	}
 	if whole := page.Whole; whole != nil && len(out) > 1 {
@@ -146,10 +146,10 @@ func bars(ctx context.Context, page budgets.Page) []design.PaceBar {
 const wholeID = "all-budgets"
 
 func wholeBar(ctx context.Context, whole budgets.Whole) design.PaceBar {
-	line := budgets.Line{Standing: whole.Standing, By: whole.By, Left: whole.Left.Amount, Limit: whole.Limit.Amount}
+	line := budgets.Line{Standing: whole.Standing, By: whole.By, Left: whole.Left.Amount, Limit: whole.Limit.Amount, PaidByTransfer: whole.PaidByTransfer}
 	says, tone := rowReading(ctx, line)
 	return design.PaceBar{ID: wholeID, Whole: true, Name: i18n.T(ctx, "web.budgets.whole.name"), Says: says, Tone: tone,
-		Spent: whole.Spent.Amount, Limit: whole.Limit.Amount, Elapsed: whole.Elapsed}
+		Note: paidNote(ctx, whole.PaidByTransfer), Spent: whole.Gone(), Limit: whole.Limit.Amount, Elapsed: whole.Elapsed}
 }
 
 // signOf is the glyph before the name of a budget. One that counts tags has the tag, so that the names
@@ -169,13 +169,24 @@ func note(ctx context.Context, line budgets.Line, today time.Time) string {
 	if line.OnlyOwner {
 		out = append(out, i18n.T(ctx, "web.budgets.limit.owner", i18n.Str("name", line.OwnerName)))
 	}
-	if line.PaidByTransfer.IsPositive() {
-		out = append(out, i18n.T(ctx, "web.budgets.row.paidByTransfer", i18n.Str("amount", design.FullAmount(line.PaidByTransfer))))
+	if paid := paidNote(ctx, line.PaidByTransfer); paid != "" {
+		out = append(out, paid)
+	}
+	if line.SetAside.IsPositive() {
+		out = append(out, i18n.T(ctx, "web.budgets.row.setAside", i18n.Str("amount", design.FullAmount(line.SetAside))))
 	}
 	if why := allows(ctx, line, today); why != "" {
 		out = append(out, why)
 	}
 	return strings.Join(out, "\n")
+}
+
+// paidNote is how much of what is gone was paid by transfer, or nothing.
+func paidNote(ctx context.Context, paid money.Money) string {
+	if !paid.IsPositive() {
+		return ""
+	}
+	return i18n.T(ctx, "web.budgets.row.paidByTransfer", i18n.Str("amount", design.FullAmount(paid)))
 }
 
 // allows says why a budget allows another amount than was set: "$450.00, less $244.80 over in November".
@@ -241,7 +252,7 @@ func budgetRow(ctx context.Context, line budgets.Line) design.Row {
 // progress is how much of the amount is used: "$638.00 of $600.00".
 func progress(ctx context.Context, line budgets.Line) string {
 	return i18n.T(ctx, "web.budgets.row.of."+string(line.Period),
-		i18n.Str("spent", design.FullAmount(line.Spent)), i18n.Str("limit", design.FullAmount(line.Limit)))
+		i18n.Str("spent", design.FullAmount(line.Gone())), i18n.Str("limit", design.FullAmount(line.Limit)))
 }
 
 func meter(ctx context.Context, line budgets.Line, tone design.Tone) *design.Meter {

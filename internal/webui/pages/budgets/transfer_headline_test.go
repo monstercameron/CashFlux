@@ -196,3 +196,52 @@ func TestRowReadingDeductsPaidByTransferForEndedAndActiveBudgets(t *testing.T) {
 		t.Errorf("active Car reading = %q, want %q", got, "$50.00 left")
 	}
 }
+
+// The bar of Transportation said "$5.14 over" and was 16 percent full, because it left out the $1,100 paid by
+// transfer. The bar, its words, the drawer and the bar and the sentence about all budgets show one figure.
+func TestBarsShowWhatWasPaidByTransfer(t *testing.T) {
+	usd := func(minor int64) money.Money { return money.New(minor, "USD") }
+	total := func(minor int64) kernel.Total { return kernel.Total{Amount: usd(minor)} }
+	bundle := i18n.NewBundle("en")
+	bundle.AddCatalog("en", Copy)
+	ctx := i18n.WithLocale(i18n.WithBundle(context.Background(), bundle), "en")
+	before := design.Language()
+	design.SetLanguage("en")
+	defer design.SetLanguage(before)
+
+	december := func(day int) time.Time { return time.Date(2026, time.December, day, 0, 0, 0, 0, time.UTC) }
+	car := budgets.Line{ID: "car", Name: "Transportation", Period: budgets.Monthly, From: december(1), To: december(31), Base: usd(130000), Limit: usd(130000),
+		Spent: usd(20514), Left: usd(109486), PaidByTransfer: usd(110000), Standing: budgets.OverLimit, By: usd(514), Percent: 100}
+	food := budgets.Line{ID: "food", Name: "Food", Period: budgets.Monthly, From: december(1), To: december(31), Base: usd(60000), Limit: usd(60000),
+		Spent: usd(16500), Left: usd(43500), Standing: budgets.Fine, Percent: 27}
+	page := budgets.Page{Phase: budgets.Current, From: december(1), To: december(31), Today: december(27), Budgets: []budgets.Line{car, food}, Whole: &budgets.Whole{
+		Limit: total(190000), Spent: total(37014), Left: total(152986), PaidByTransfer: usd(110000), PerDay: usd(8597), Day: 27, Days: 31, DaysLeft: 4, Lasts: true, EndsWith: usd(1000), Standing: budgets.Fine}}
+
+	for i, want := range []struct {
+		id, says, note string
+		spent, limit   int64
+	}{
+		{wholeID, "$429.86 left", "$1,100.00 of it paid by transfer", 147014, 190000},
+		{"car", "$5.14 over", "$1,100.00 of it paid by transfer", 130514, 130000},
+		{"food", "$435.00 left", "", 16500, 60000},
+	} {
+		got := bars(ctx, page)[i]
+		if got.ID != want.id || got.Says != want.says || got.Note != want.note || got.Spent != usd(want.spent) || got.Limit != usd(want.limit) {
+			t.Errorf("bar %d: got %+v, want %+v", i, got, want)
+		}
+	}
+	if got := progress(ctx, car); got != "$1,305.14 of $1,300.00" {
+		t.Errorf("the drawer says %q", got)
+	}
+	var words []string
+	for _, sentence := range lasting(ctx, page) {
+		args := make([]i18n.Arg, len(sentence.Parts))
+		for i, part := range sentence.Parts {
+			args[i] = i18n.Str(part.Name, part.Text)
+		}
+		words = append(words, i18n.T(ctx, sentence.Key, args...))
+	}
+	if got := strings.Join(words, " "); !strings.Contains(got, "$429.86 left") || !strings.Contains(got, "$85.97 a day. It leaves out $1,100 already paid by transfer.") {
+		t.Errorf("the answer is %q", got)
+	}
+}

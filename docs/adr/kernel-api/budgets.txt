@@ -127,8 +127,11 @@ const Wants
 const Weekly
 const Yearly
 const ZeroBased
+func (l Line) Gone() money.Money
 func (l Line) Group() Group
 func (l Line) LeftAfterTransfer() money.Money
+func (w Whole) Gone() money.Money
+func (w Whole) LeftAfterTransfer() money.Money
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
 func Reactions() []kernel.Hook

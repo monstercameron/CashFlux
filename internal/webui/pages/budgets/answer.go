@@ -75,16 +75,17 @@ func sum(name string, total kernel.Total, tone design.Tone) design.Part {
 // stands below it, with what to do about it.
 func lasting(ctx context.Context, page budgets.Page) []design.Sentence {
 	whole, day := page.Whole, design.Word("day", design.Day(ctx, page.To, page.Today))
-	left := sum("amount", whole.Left, design.Plain)
+	after := whole.LeftAfterTransfer()
+	left := design.Figure("amount", design.AmountText(after), design.Plain)
 	paid := design.Word("paid", design.AmountText(whole.PaidByTransfer))
 	switch {
-	case whole.Left.Amount.IsNegative() || whole.Standing == budgets.OverLimit:
+	case after.IsNegative() || whole.Standing == budgets.OverLimit:
 		over := whole.By
 		if !over.IsPositive() {
-			over = whole.Left.Amount.Abs()
+			over = after.Abs()
 		}
 		return []design.Sentence{say("whole.over", design.Figure("amount", design.AmountText(over), design.Bad), design.Word("month", design.Month(page.From)))}
-	case whole.Left.Amount.IsZero():
+	case after.IsZero():
 		return []design.Sentence{say("spent", day)}
 	case whole.DaysLeft == 0:
 		out := []design.Sentence{say("whole.last", left)}
