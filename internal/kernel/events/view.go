@@ -34,7 +34,24 @@ func buildPage(r kernel.Reader, today time.Time) (Page, error) {
 	if _, err := kernel.HasAny(r, kernel.PayeeAliases); err != nil {
 		return Page{}, err
 	}
+	statusRank := func(s Status) int {
+		switch s {
+		case Current:
+			return 0
+		case Upcoming:
+			return 1
+		default:
+			return 2
+		}
+	}
 	slices.SortStableFunc(events, func(a, b domain.Event) int {
+		sa, sb := statusOf(a, today), statusOf(b, today)
+		if c := cmp.Compare(statusRank(sa), statusRank(sb)); c != 0 {
+			return c
+		}
+		if sa == Upcoming {
+			return cmp.Or(a.Start.Compare(b.Start), strings.Compare(a.Name, b.Name))
+		}
 		return cmp.Or(b.Start.Compare(a.Start), strings.Compare(a.Name, b.Name))
 	})
 	base, err := kernel.NewSummer(r)
@@ -131,22 +148,12 @@ func statusOf(event domain.Event, today time.Time) Status {
 	return Past
 }
 
-// focusOn picks from rows sorted latest first.
+// focusOn picks from rows sorted current first, then soonest upcoming, then latest past.
 func focusOn(rows []Row) (*Focus, error) {
 	if len(rows) == 0 {
 		return nil, nil
 	}
 	pick := rows[0]
-	for _, row := range rows {
-		if row.Status == Current {
-			pick = row
-			break
-		}
-		// Going backwards in time, the last upcoming event met is the next one to start.
-		if row.Status == Upcoming {
-			pick = row
-		}
-	}
 	focus := Focus{ID: pick.ID, Name: pick.Name, Status: pick.Status, FirstDay: pick.FirstDay, Amount: pick.Net, Gained: pick.Net.Amount.Amount > 0,
 		Planned: pick.Planned, Left: pick.Left}
 	if focus.Gained {

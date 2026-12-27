@@ -396,6 +396,31 @@ func TestFocus(t *testing.T) {
 	}
 }
 
+func TestEventsOrderCurrentThenUpcomingThenPast(t *testing.T) {
+	f, api := household(t)
+	f.Clock.Set(day(10).Add(15 * time.Hour))
+	for _, d := range []events.Draft{
+		{ID: "past-old", Name: "Past old", FirstDay: day(1), LastDay: day(3)},
+		{ID: "past-new", Name: "Past new", FirstDay: day(5), LastDay: day(7)},
+		{ID: "current", Name: "Current", FirstDay: day(2)},
+		{ID: "upcoming-later", Name: "Upcoming later", FirstDay: day(20), LastDay: day(21)},
+		{ID: "upcoming-soon", Name: "Upcoming soon", FirstDay: day(12), LastDay: day(13)},
+	} {
+		if _, err := api.Add(t.Context(), d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := page(t, api)
+	var got []string
+	for _, r := range p.Events {
+		got = append(got, r.ID)
+	}
+	want := []string{"current", "upcoming-soon", "upcoming-later", "past-new", "past-old"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("event order = %v, want %v", got, want)
+	}
+}
+
 func TestCostThatCannotBeWritten(t *testing.T) {
 	f, api := household(t)
 	f.Broken("an amount too large to turn around", integrity.CheckBalance)
