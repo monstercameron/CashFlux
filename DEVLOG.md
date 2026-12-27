@@ -1,3 +1,7 @@
+## 2026-12-27 — Proving more of the money code found two mistakes
+
+Five new Lean modules. Writing down what a statement period has to be, every day in exactly one period, showed that a card due on the 31st lost the first days of March: the next boundary was counted from 28 February and not from the 31st. And the exact quotient showed that the days cash lasts were cut one too low when the division came out even. The first is only reached through the old state package, the second by formulas in Studio (#921). What is still without a proof is listed by how much a mistake would cost, and code that the new app does not contain is left out.
+
 ## 2026-12-27 — Bills & recurring: the answer first
 
 The search for new repeating payments looked at each group of charges three or four times and held up the page. It looks once now, and starts when the browser has nothing else to do. A drawer that needs its result does not wait for that. One thing differs on purpose: a transaction that is too large to convert and has nothing to do with a bill no longer stops the check for price rises, and with it the page.
