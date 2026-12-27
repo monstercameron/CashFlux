@@ -244,7 +244,7 @@ func CarryTargetsAnchored(p domain.Period, ref time.Time, weekStart time.Weekday
 func CopyBoosts(budgets []domain.Budget, periodStarts func(domain.Budget) (last, this time.Time), exclude map[string]bool) map[string]int64 {
 	out := map[string]int64{}
 	for _, b := range budgets {
-		if exclude[b.ID] {
+		if exclude[b.ID] || b.TrackingOnly {
 			continue
 		}
 		lastStart, thisStart := periodStarts(b)

@@ -188,7 +188,9 @@ func (s service) Raise(ctx context.Context, raise Raise) (kernel.Receipt, error)
 			return err
 		}
 		var problems kernel.Problems
-		if raise.Amount.Currency != b.Limit.Currency {
+		if b.TrackingOnly {
+			problems.Add("", ProblemSource)
+		} else if raise.Amount.Currency != b.Limit.Currency {
 			problems.Add("amount", ProblemCurrency, b.Limit.Currency)
 		} else if !raise.Amount.IsPositive() {
 			problems.Add("amount", ProblemAmount)

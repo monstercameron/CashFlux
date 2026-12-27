@@ -149,7 +149,7 @@ func averageSpent(periods []PastPeriod) *money.Money {
 // budget's amount: either more than half of earlier periods went over limit, or the budget is
 // currently stressed and earlier spending averaged above its base limit.
 func usualWorthOffering(why Why) bool {
-	if why.Line.Saving || why.Line.Standing == Unknown {
+	if why.Line.Saving || why.Line.TrackingOnly || why.Line.Standing == Unknown {
 		return false
 	}
 	avg := why.EarlierAverage

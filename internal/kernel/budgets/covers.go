@@ -108,7 +108,7 @@ func checkMove(planned map[string]domain.Budget, to domain.Budget, move Move, fo
 		from, exists := planned[id]
 		from = from.WithBaseCurrency(in.Base)
 		switch {
-		case !exists || id == move.ToID || from.IsSaving():
+		case !exists || id == move.ToID || from.IsSaving() || from.TrackingOnly:
 			problems.Add("", ProblemSource)
 			continue
 		case amount.Currency != to.Limit.Currency || from.Limit.Currency != to.Limit.Currency:

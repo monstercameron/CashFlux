@@ -143,7 +143,7 @@ func (p picture) fromOthers(all []domain.Budget, needs []need, fromIDs []string,
 	}
 	for _, b := range all {
 		b = b.WithBaseCurrency(p.base)
-		if b.IsSaving() || byCode[b.Limit.Currency] == nil || slices.ContainsFunc(needs, func(n need) bool { return n.budget.ID == b.ID }) {
+		if b.IsSaving() || b.TrackingOnly || byCode[b.Limit.Currency] == nil || slices.ContainsFunc(needs, func(n need) bool { return n.budget.ID == b.ID }) {
 			continue
 		}
 		v := budgeting.EvaluateViewBudget(b, p.own(b))

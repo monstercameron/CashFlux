@@ -193,6 +193,45 @@ func TestRaiseAndCopyRaises(t *testing.T) {
 	}
 }
 
+func TestTrackingOnlyExcludedFromRaiseCopyRaisesAndCoverSource(t *testing.T) {
+	watch := limit("watch", 10000)
+	watch.TrackingOnly = true
+	watch, err := watch.WithPeriodBoostChecked(date(time.March, 1), 2500)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, api := small(t, limit("food", 40000), watch)
+	before := f.Store.Dump()
+
+	// Raise must refuse tracking-only budgets (they have no limit to raise).
+	st := stamps(t, api)
+	if _, err := api.Raise(t.Context(), budgets.Raise{ID: "watch", Stamp: st["watch"], Amount: usd(1000)}); !reflect.DeepEqual(codes(err), []string{budgets.ProblemSource}) {
+		t.Fatalf("Raise(tracking-only) = %v, want %s", err, budgets.ProblemSource)
+	}
+
+	// Closing must not offer to copy a top-up on a tracking-only budget, and CopyRaises must skip it.
+	closing, err := api.Closing(t.Context(), date(time.March, 20), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(closing.Raises) != 0 {
+		t.Fatalf("Closing.Raises included tracking-only budget: %+v", closing.Raises)
+	}
+	if receipt, err := api.CopyRaises(t.Context(), date(time.March, 20), []string{"watch"}); err != nil || receipt.Changed() {
+		t.Fatalf("CopyRaises(tracking-only) changed=%v err=%v, want false/nil", receipt.Changed(), err)
+	}
+
+	// Cover from a tracking-only source must refuse with ProblemSource.
+	if _, err := api.Cover(t.Context(), budgets.Cover{
+		Moves: []budgets.Move{{ToID: "food", Stamp: st["food"], From: map[string]money.Money{"watch": usd(1000)}}},
+	}); !reflect.DeepEqual(codes(err), []string{budgets.ProblemSource}) {
+		t.Fatalf("Cover(from tracking-only) = %v, want %s", err, budgets.ProblemSource)
+	}
+	if !reflect.DeepEqual(before, f.Store.Dump()) {
+		t.Fatal("refused tracking-only operations mutated store")
+	}
+}
+
 func TestRelease(t *testing.T) {
 	f, api := household(t)
 	seen := stamps(t, api)
