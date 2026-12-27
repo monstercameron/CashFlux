@@ -22,7 +22,7 @@ func (f *facts) between(s Stretch) (Change, error) {
 	if out.From.Before(ledger.Begins(counted, f.transactions, f.now)) || !out.From.Before(out.To) || out.To.After(f.today) {
 		return Change{}, &kernel.InvalidError{Problems: []kernel.Problem{{Field: "stretch", Code: ProblemStretch}}}
 	}
-	bridge, listed, err := f.compare(out.From, out.To)
+	bridge, listed, _, err := f.compare(out.From, out.To)
 	if err != nil {
 		return Change{}, err
 	}

@@ -271,10 +271,10 @@ func TestTheTwoSides(t *testing.T) {
 	f, api := household(t)
 	kerneltest.Seed(t, f, kernel.Accounts, owned("short", domain.TypeChecking, "USD", -8000), owned("spare", domain.TypeOther, "USD", 0))
 	p := show(t, api, 1)
-	if got := parts(p.Own); !slices.Equal(got, []string{"cash 130000 19%", "property 550000 81%", "cards 2000 0%"}) || p.Own.Total.Amount != usd(682000) {
+	if got := parts(p.Own); !slices.Equal(got, []string{"cash 130000 19%", "property 550000 81%", "cards 2000 0%"}) || p.Own.Total.Amount != usd(682000) || !slices.Equal(p.Own.Total.Missing, []string{"JPY"}) {
 		t.Errorf("owned: %v of %v", got, p.Own.Total)
 	}
-	if got := parts(p.Owe); !slices.Equal(got, []string{"cash 8000 4%", "loans 191000 96%"}) || p.Owe.Total.Amount != usd(199000) || !slices.Equal(p.Owe.Total.Missing, []string{"JPY"}) {
+	if got := parts(p.Owe); !slices.Equal(got, []string{"cash 8000 4%", "loans 191000 96%"}) || p.Owe.Total.Amount != usd(199000) || len(p.Owe.Total.Missing) != 0 {
 		t.Errorf("owed: %v of %v", got, p.Owe.Total)
 	}
 	if p.DebtPercent == nil || *p.DebtPercent != 29 {
@@ -473,8 +473,9 @@ func TestNothingToSay(t *testing.T) {
 	kerneltest.Seed(t, f, kernel.Accounts, owned("yen", domain.TypeSavings, "JPY", 300))
 	p := show(t, api, 6)
 	wantMissing := kernel.Total{Amount: usd(0), Missing: []string{"JPY"}}
+	wantZero := kernel.Total{Amount: usd(0)}
 	if p.Answer.Way != networth.NoRates || !reflect.DeepEqual(p.Net, wantMissing) ||
-		!reflect.DeepEqual(p.Own.Total, wantMissing) || !reflect.DeepEqual(p.Owe.Total, wantMissing) || p.Reserve.Cash != usd(0) ||
+		!reflect.DeepEqual(p.Own.Total, wantMissing) || !reflect.DeepEqual(p.Owe.Total, wantZero) || p.Reserve.Cash != usd(0) ||
 		len(p.LeftOut) != 2 || len(p.Points) != 0 || p.Next != nil {
 		t.Errorf("with nothing but yen: %+v", p)
 	}
@@ -527,7 +528,8 @@ func FuzzEveryFigureAgrees(f *testing.F) {
 			agree(t, p)
 			follow(t, api, p)
 			old := report(t, api, months)
-			if old.Net.Amount != p.Net.Amount || old.Assets.Amount != p.Own.Total.Amount || old.Debts.Amount != p.Owe.Total.Amount {
+			if old.Net.Amount != p.Net.Amount || old.Assets.Amount != p.Own.Total.Amount || old.Debts.Amount != p.Owe.Total.Amount ||
+				!slices.Equal(old.Net.Missing, p.Net.Missing) || !slices.Equal(old.Assets.Missing, p.Own.Total.Missing) || !slices.Equal(old.Debts.Missing, p.Owe.Total.Missing) {
 				t.Errorf("the old screen has %v, %v, %v and the new page %v, %v, %v", old.Net, old.Assets, old.Debts, p.Net, p.Own.Total, p.Owe.Total)
 			}
 		}

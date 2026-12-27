@@ -145,15 +145,15 @@ func TestNetWorthIsWhatPositionAndHistorySay(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			points, missing, err := f.history(f.start, historyMonths)
+			points, _, err := f.history(f.start, historyMonths)
 			if err != nil {
 				return err
 			}
 			if !reflect.DeepEqual(got.Own, now.Assets) || !reflect.DeepEqual(got.Owe, now.Debts) || !reflect.DeepEqual(got.Net, now.Net) || !slices.Equal(got.NoRate, now.NoRate) {
 				t.Errorf("%v: worth is %+v, the position is %+v", size, got, now)
 			}
-			if !reflect.DeepEqual(got.Points, points) || !slices.Equal(missing, got.Net.Missing) || points[len(points)-1].Amount != got.Net.Amount {
-				t.Errorf("%v: the line is %+v without %v, want %+v", size, got.Points, got.Net.Missing, points)
+			if !reflect.DeepEqual(got.Points, points) || points[len(points)-1].Amount != got.Net.Amount {
+				t.Errorf("%v: the line is %+v, want %+v", size, got.Points, points)
 			}
 			return nil
 		})

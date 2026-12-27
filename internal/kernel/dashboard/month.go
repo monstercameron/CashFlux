@@ -5,6 +5,7 @@ package dashboard
 import (
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/balancesheet"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/lookback"
@@ -81,11 +82,15 @@ func (f *facts) lastMonths() (*CashFlow, error) {
 
 // worth returns net worth now and at the start of the last months.
 func (f *facts) worth(months int) (*Worth, error) {
-	points, last, missing, err := f.course(f.start, months)
+	points, last, _, err := f.course(f.start, months)
 	if err != nil {
 		return nil, err
 	}
-	now := f.positionAt(f.accounts, last, missing)
+	miss, err := balancesheet.MissingThrough(f.accounts, f.all, f.today, f.rates)
+	if err != nil {
+		return nil, err
+	}
+	now := f.positionAt(f.accounts, last, miss)
 	out := &Worth{Own: now.Assets, Owe: now.Debts, Net: now.Net, NoRate: now.NoRate, Since: f.start, Points: points}
 	out.Difference = money.Zero(f.rates.Base)
 	if n := len(points); n > 1 && points[n-2].Day.Equal(f.start) {

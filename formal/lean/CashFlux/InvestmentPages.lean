@@ -1713,4 +1713,202 @@ theorem mcMissingNonZero_spec (baseScale : Nat) (accounts : List MCAccount) :
   obtain ⟨a, ha, h1, _, h3, h4⟩ := (hmem0 c).mp hc
   exact ((mcNetWorth_assets_sub_debts_and_missing baseScale accounts).2.2.2.2.2 c).mpr ⟨a, ha, h1, h3, h4⟩
 
+/-- Missing exchange-rate currencies split by balance-sheet side (`own`, `owe`, and their union
+`net`), skipping zero-balance and non-counting accounts. Matches `balancesheet.MissingFrom`,
+`kernel/accounts` `opening`, `kernel/networth` `Page`, and `kernel/dashboard` `Tiles.Worth`. -/
+structure MCMissing where
+  own : List Nat
+  owe : List Nat
+  net : List Nat
+  deriving DecidableEq, Repr
+
+/-- Fold one account into per-side missing currencies. -/
+def mcMissingStep (acc : MCMissing) (a : MCAccount) : MCMissing :=
+  let stated := flip a.owedStoredPos a.nativeBalance
+  if !a.counts || stated == 0 || a.rate.isSome then acc
+  else if isOwned (a.isLiability, stated) then
+    { acc with own := insertCurrency a.currency acc.own, net := insertCurrency a.currency acc.net }
+  else
+    { acc with owe := insertCurrency a.currency acc.owe, net := insertCurrency a.currency acc.net }
+
+/-- Per-side missing exchange rates across all accounts in a household. -/
+def mcMissingBySide (accounts : List MCAccount) : MCMissing :=
+  accounts.foldl mcMissingStep ⟨[], [], []⟩
+
+private theorem flip_eq_zero_iff (b : Bool) (n : Int) : Accounts.flip b n = 0 ↔ n = 0 := by
+  cases b <;> simp [Accounts.flip]
+
+/-- **Per-side missing exchange rates are strictly sorted, exact per side, and union to `net`.**
+1. `own`, `owe`, and `net` are each strictly sorted and deduplicated;
+2. `c ∈ own` iff some counting, non-zero, unrated account in currency `c` stands on the owned side;
+3. `c ∈ owe` iff some counting, non-zero, unrated account in currency `c` stands on the owed side;
+4. `c ∈ net ↔ c ∈ own ∨ c ∈ owe` (and `c ∈ net ↔ c ∈ mcMissingNonZero accounts`). -/
+theorem mcMissingBySide_spec (accounts : List MCAccount) :
+    let res := mcMissingBySide accounts
+    List.Pairwise (· < ·) res.own ∧
+    List.Pairwise (· < ·) res.owe ∧
+    List.Pairwise (· < ·) res.net ∧
+    (∀ c, c ∈ res.own ↔
+      ∃ a ∈ accounts, a.counts = true ∧ a.nativeBalance ≠ 0 ∧ a.rate = none ∧
+        isOwned (a.isLiability, flip a.owedStoredPos a.nativeBalance) = true ∧ a.currency = c) ∧
+    (∀ c, c ∈ res.owe ↔
+      ∃ a ∈ accounts, a.counts = true ∧ a.nativeBalance ≠ 0 ∧ a.rate = none ∧
+        isOwned (a.isLiability, flip a.owedStoredPos a.nativeBalance) = false ∧ a.currency = c) ∧
+    (∀ c, c ∈ res.net ↔ c ∈ res.own ∨ c ∈ res.owe) := by
+  have hfold : ∀ (l : List MCAccount) (acc : MCMissing),
+      List.Pairwise (· < ·) acc.own →
+      List.Pairwise (· < ·) acc.owe →
+      List.Pairwise (· < ·) acc.net →
+      let res := l.foldl mcMissingStep acc
+      List.Pairwise (· < ·) res.own ∧
+      List.Pairwise (· < ·) res.owe ∧
+      List.Pairwise (· < ·) res.net ∧
+      (∀ c, c ∈ res.own ↔ c ∈ acc.own ∨
+        ∃ a ∈ l, a.counts = true ∧ a.nativeBalance ≠ 0 ∧ a.rate = none ∧
+          isOwned (a.isLiability, flip a.owedStoredPos a.nativeBalance) = true ∧ a.currency = c) ∧
+      (∀ c, c ∈ res.owe ↔ c ∈ acc.owe ∨
+        ∃ a ∈ l, a.counts = true ∧ a.nativeBalance ≠ 0 ∧ a.rate = none ∧
+          isOwned (a.isLiability, flip a.owedStoredPos a.nativeBalance) = false ∧ a.currency = c) ∧
+      (∀ c, c ∈ res.net ↔ c ∈ acc.net ∨
+        ∃ a ∈ l, a.counts = true ∧ a.nativeBalance ≠ 0 ∧ a.rate = none ∧ a.currency = c) := by
+    intro l
+    induction l with
+    | nil =>
+      intro acc ho hd hn
+      exact ⟨ho, hd, hn, fun c => by simp, fun c => by simp, fun c => by simp⟩
+    | cons a rest ih =>
+      intro acc ho hd hn
+      rw [List.foldl_cons]
+      let stated := flip a.owedStoredPos a.nativeBalance
+      by_cases hskip : (!a.counts || stated == 0 || a.rate.isSome) = true
+      · have hstep : mcMissingStep acc a = acc := by unfold mcMissingStep; simp [stated, hskip]
+        rw [hstep]
+        obtain ⟨ho', hd', hn', hown, howe, hnet⟩ := ih acc ho hd hn
+        have hnot : ¬(a.counts = true ∧ a.nativeBalance ≠ 0 ∧ a.rate = none) := by
+          intro ⟨h1, h2, h3⟩
+          have hst : stated ≠ 0 := fun hz => h2 ((flip_eq_zero_iff a.owedStoredPos a.nativeBalance).mp hz)
+          simp [h1, h3, beq_iff_eq, hst] at hskip
+        refine ⟨ho', hd', hn', fun c => ?_, fun c => ?_, fun c => ?_⟩
+        · rw [hown c]; constructor
+          · rintro (hm | ⟨x, hx, h1, h2, h3, h4, h5⟩)
+            · exact Or.inl hm
+            · exact Or.inr ⟨x, List.mem_cons_of_mem _ hx, h1, h2, h3, h4, h5⟩
+          · rintro (hm | ⟨x, hx, h1, h2, h3, h4, h5⟩)
+            · exact Or.inl hm
+            · rcases List.mem_cons.mp hx with rfl | hx'
+              · exact absurd ⟨h1, h2, h3⟩ hnot
+              · exact Or.inr ⟨x, hx', h1, h2, h3, h4, h5⟩
+        · rw [howe c]; constructor
+          · rintro (hm | ⟨x, hx, h1, h2, h3, h4, h5⟩)
+            · exact Or.inl hm
+            · exact Or.inr ⟨x, List.mem_cons_of_mem _ hx, h1, h2, h3, h4, h5⟩
+          · rintro (hm | ⟨x, hx, h1, h2, h3, h4, h5⟩)
+            · exact Or.inl hm
+            · rcases List.mem_cons.mp hx with rfl | hx'
+              · exact absurd ⟨h1, h2, h3⟩ hnot
+              · exact Or.inr ⟨x, hx', h1, h2, h3, h4, h5⟩
+        · rw [hnet c]; constructor
+          · rintro (hm | ⟨x, hx, h1, h2, h3, h4⟩)
+            · exact Or.inl hm
+            · exact Or.inr ⟨x, List.mem_cons_of_mem _ hx, h1, h2, h3, h4⟩
+          · rintro (hm | ⟨x, hx, h1, h2, h3, h4⟩)
+            · exact Or.inl hm
+            · rcases List.mem_cons.mp hx with rfl | hx'
+              · exact absurd ⟨h1, h2, h3⟩ hnot
+              · exact Or.inr ⟨x, hx', h1, h2, h3, h4⟩
+      · have hact : a.counts = true ∧ a.nativeBalance ≠ 0 ∧ a.rate = none := by
+          have hfalse : (!a.counts || stated == 0 || a.rate.isSome) = false :=
+            Bool.eq_false_iff.mpr hskip
+          simp only [Bool.or_eq_false_iff, Bool.not_eq_false', beq_eq_false_iff_ne,
+            Option.isSome_eq_false_iff, Option.isNone_iff_eq_none] at hfalse
+          exact ⟨hfalse.1.1, fun hz => hfalse.1.2 ((flip_eq_zero_iff a.owedStoredPos a.nativeBalance).mpr hz), hfalse.2⟩
+        cases hside : isOwned (a.isLiability, stated)
+        · have hstep : mcMissingStep acc a =
+              { acc with owe := insertCurrency a.currency acc.owe, net := insertCurrency a.currency acc.net } := by
+            unfold mcMissingStep; simp [stated, hskip, hside]
+          rw [hstep]
+          obtain ⟨ho', hd', hn', hown, howe, hnet⟩ := ih
+            { acc with owe := insertCurrency a.currency acc.owe, net := insertCurrency a.currency acc.net }
+            ho (insertCurrency_pairwise_lt a.currency acc.owe hd) (insertCurrency_pairwise_lt a.currency acc.net hn)
+          refine ⟨ho', hd', hn', fun c => ?_, fun c => ?_, fun c => ?_⟩
+          · rw [hown c]; constructor
+            · rintro (hm | ⟨x, hx, h1, h2, h3, h4, h5⟩)
+              · exact Or.inl hm
+              · exact Or.inr ⟨x, List.mem_cons_of_mem _ hx, h1, h2, h3, h4, h5⟩
+            · rintro (hm | ⟨x, hx, h1, h2, h3, h4, h5⟩)
+              · exact Or.inl hm
+              · rcases List.mem_cons.mp hx with rfl | hx'
+                · dsimp only [stated] at hside; rw [hside] at h4; cases h4
+                · exact Or.inr ⟨x, hx', h1, h2, h3, h4, h5⟩
+          · rw [howe c, insertCurrency_mem_iff]; constructor
+            · rintro ((rfl | hm) | ⟨x, hx, h1, h2, h3, h4, h5⟩)
+              · exact Or.inr ⟨a, List.mem_cons_self, hact.1, hact.2.1, hact.2.2, hside, rfl⟩
+              · exact Or.inl hm
+              · exact Or.inr ⟨x, List.mem_cons_of_mem _ hx, h1, h2, h3, h4, h5⟩
+            · rintro (hm | ⟨x, hx, h1, h2, h3, h4, h5⟩)
+              · exact Or.inl (Or.inr hm)
+              · rcases List.mem_cons.mp hx with rfl | hx'
+                · exact Or.inl (Or.inl h5.symm)
+                · exact Or.inr ⟨x, hx', h1, h2, h3, h4, h5⟩
+          · rw [hnet c, insertCurrency_mem_iff]; constructor
+            · rintro ((rfl | hm) | ⟨x, hx, h1, h2, h3, h4⟩)
+              · exact Or.inr ⟨a, List.mem_cons_self, hact.1, hact.2.1, hact.2.2, rfl⟩
+              · exact Or.inl hm
+              · exact Or.inr ⟨x, List.mem_cons_of_mem _ hx, h1, h2, h3, h4⟩
+            · rintro (hm | ⟨x, hx, h1, h2, h3, h4⟩)
+              · exact Or.inl (Or.inr hm)
+              · rcases List.mem_cons.mp hx with rfl | hx'
+                · exact Or.inl (Or.inl h4.symm)
+                · exact Or.inr ⟨x, hx', h1, h2, h3, h4⟩
+        · have hstep : mcMissingStep acc a =
+              { acc with own := insertCurrency a.currency acc.own, net := insertCurrency a.currency acc.net } := by
+            unfold mcMissingStep; simp [stated, hskip, hside]
+          rw [hstep]
+          obtain ⟨ho', hd', hn', hown, howe, hnet⟩ := ih
+            { acc with own := insertCurrency a.currency acc.own, net := insertCurrency a.currency acc.net }
+            (insertCurrency_pairwise_lt a.currency acc.own ho) hd (insertCurrency_pairwise_lt a.currency acc.net hn)
+          refine ⟨ho', hd', hn', fun c => ?_, fun c => ?_, fun c => ?_⟩
+          · rw [hown c, insertCurrency_mem_iff]; constructor
+            · rintro ((rfl | hm) | ⟨x, hx, h1, h2, h3, h4, h5⟩)
+              · exact Or.inr ⟨a, List.mem_cons_self, hact.1, hact.2.1, hact.2.2, hside, rfl⟩
+              · exact Or.inl hm
+              · exact Or.inr ⟨x, List.mem_cons_of_mem _ hx, h1, h2, h3, h4, h5⟩
+            · rintro (hm | ⟨x, hx, h1, h2, h3, h4, h5⟩)
+              · exact Or.inl (Or.inr hm)
+              · rcases List.mem_cons.mp hx with rfl | hx'
+                · exact Or.inl (Or.inl h5.symm)
+                · exact Or.inr ⟨x, hx', h1, h2, h3, h4, h5⟩
+          · rw [howe c]; constructor
+            · rintro (hm | ⟨x, hx, h1, h2, h3, h4, h5⟩)
+              · exact Or.inl hm
+              · exact Or.inr ⟨x, List.mem_cons_of_mem _ hx, h1, h2, h3, h4, h5⟩
+            · rintro (hm | ⟨x, hx, h1, h2, h3, h4, h5⟩)
+              · exact Or.inl hm
+              · rcases List.mem_cons.mp hx with rfl | hx'
+                · dsimp only [stated] at hside; rw [hside] at h4; cases h4
+                · exact Or.inr ⟨x, hx', h1, h2, h3, h4, h5⟩
+          · rw [hnet c, insertCurrency_mem_iff]; constructor
+            · rintro ((rfl | hm) | ⟨x, hx, h1, h2, h3, h4⟩)
+              · exact Or.inr ⟨a, List.mem_cons_self, hact.1, hact.2.1, hact.2.2, rfl⟩
+              · exact Or.inl hm
+              · exact Or.inr ⟨x, List.mem_cons_of_mem _ hx, h1, h2, h3, h4⟩
+            · rintro (hm | ⟨x, hx, h1, h2, h3, h4⟩)
+              · exact Or.inl (Or.inr hm)
+              · rcases List.mem_cons.mp hx with rfl | hx'
+                · exact Or.inl (Or.inl h4.symm)
+                · exact Or.inr ⟨x, hx', h1, h2, h3, h4⟩
+  obtain ⟨ho, hd, hn, hown, howe, hnet⟩ := hfold accounts ⟨[], [], []⟩ List.Pairwise.nil List.Pairwise.nil List.Pairwise.nil
+  unfold mcMissingBySide
+  dsimp only at ho hd hn hown howe hnet ⊢
+  refine ⟨ho, hd, hn, fun c => by simpa using hown c, fun c => by simpa using howe c, fun c => ?_⟩
+  rw [hnet c, hown c, howe c]
+  simp only [List.not_mem_nil, false_or]
+  constructor
+  · rintro ⟨a, ha, h1, h2, h3, h4⟩
+    cases hs : isOwned (a.isLiability, flip a.owedStoredPos a.nativeBalance)
+    · exact Or.inr ⟨a, ha, h1, h2, h3, hs, h4⟩
+    · exact Or.inl ⟨a, ha, h1, h2, h3, hs, h4⟩
+  · rintro (⟨a, ha, h1, h2, h3, _, h4⟩ | ⟨a, ha, h1, h2, h3, _, h4⟩) <;>
+      exact ⟨a, ha, h1, h2, h3, h4⟩
+
 end CashFlux.InvestmentPages

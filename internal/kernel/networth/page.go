@@ -26,15 +26,15 @@ func (f *facts) page() (Page, error) {
 	if out.Empty {
 		return out, nil
 	}
-	counted, missing := ledger.Convertible(f.accounts, f.rates)
+	counted, unrated := ledger.Convertible(f.accounts, f.rates)
 	first := ledger.Begins(counted, f.transactions, f.now)
 	out.Window = f.window(first)
-	bridge, listed, err := f.compare(out.Window.From, f.today)
+	bridge, listed, miss, err := f.compare(out.Window.From, f.today)
 	if err != nil {
 		return Page{}, err
 	}
 	out.Counted, out.Start = len(counted), f.base(bridge.StartMinor)
-	out.Net = kernel.Total{Amount: f.base(bridge.EndMinor), Missing: missing}
+	out.Net = kernel.Total{Amount: f.base(bridge.EndMinor), Missing: miss.Net}
 	out.Accounts = slices.SortedFunc(slices.Values(listed), func(a, b Account) int {
 		return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID))
 	})
@@ -44,20 +44,21 @@ func (f *facts) page() (Page, error) {
 		}
 	}
 	if len(counted) == 0 {
-		zero := kernel.Total{Amount: f.base(0), Missing: missing}
-		out.Own.Total, out.Owe.Total, out.Reserve.Cash = zero, zero, f.base(0)
-		out.Answer, err = f.answer(out, missing)
+		out.Own.Total = kernel.Total{Amount: f.base(0), Missing: miss.Own}
+		out.Owe.Total = kernel.Total{Amount: f.base(0), Missing: miss.Owe}
+		out.Reserve.Cash = f.base(0)
+		out.Answer, err = f.answer(out, unrated)
 		return out, err
 	}
 	out.Steps = f.steps(bridge)
-	if out.Answer, err = f.answer(out, missing); err != nil {
+	if out.Answer, err = f.answer(out, unrated); err != nil {
 		return Page{}, err
 	}
 	hist, err := f.buildHistory(out.Window, first, counted)
 	if err != nil {
 		return Page{}, err
 	}
-	if err := f.balanceSheet(&out, listed, missing, hist.now); err != nil {
+	if err := f.balanceSheet(&out, listed, miss, hist.now); err != nil {
 		return Page{}, err
 	}
 	out.Movers = movers(listed)
@@ -81,21 +82,25 @@ func (f *facts) bridge(from, to time.Time) (attribution.Bridge, error) {
 
 // compare explains the change from the beginning of one day to the beginning of another, or to the
 // end of today, and describes every account in use at that time.
-func (f *facts) compare(from, to time.Time) (attribution.Bridge, []Account, error) {
+func (f *facts) compare(from, to time.Time) (attribution.Bridge, []Account, balancesheet.Missing, error) {
 	last := f.lastDay(to)
 	balances, err := f.balances(last)
 	if err != nil {
-		return attribution.Bridge{}, nil, err
+		return attribution.Bridge{}, nil, balancesheet.Missing{}, err
+	}
+	miss, err := balancesheet.MissingFrom(f.accounts, balances, f.rates)
+	if err != nil {
+		return attribution.Bridge{}, nil, balancesheet.Missing{}, err
 	}
 	bridge, err := f.bridge(from, to)
 	if err != nil {
-		return attribution.Bridge{}, nil, err
+		return attribution.Bridge{}, nil, balancesheet.Missing{}, err
 	}
 	listed, err := f.list(balances, bridge)
 	if err != nil {
-		return attribution.Bridge{}, nil, err
+		return attribution.Bridge{}, nil, balancesheet.Missing{}, err
 	}
-	return bridge, listed, share(listed)
+	return bridge, listed, miss, share(listed)
 }
 
 // lastDay is the last day of a time that ends when a day begins, or at the end of today.
@@ -304,13 +309,12 @@ func movers(listed []Account) []Account {
 }
 
 // balanceSheet fills in the two sides and what they say together from the shared history point.
-func (f *facts) balanceSheet(out *Page, listed []Account, missing []string, now balancesheet.Point) error {
-	total := func(amount int64) kernel.Total { return kernel.Total{Amount: f.base(amount), Missing: missing} }
+func (f *facts) balanceSheet(out *Page, listed []Account, miss balancesheet.Missing, now balancesheet.Point) error {
 	var err error
-	if out.Own, err = f.side(listed, false, total(now.AssetsMinor)); err != nil {
+	if out.Own, err = f.side(listed, false, kernel.Total{Amount: f.base(now.AssetsMinor), Missing: miss.Own}); err != nil {
 		return err
 	}
-	if out.Owe, err = f.side(listed, true, total(now.LiabilitiesMinor)); err != nil {
+	if out.Owe, err = f.side(listed, true, kernel.Total{Amount: f.base(now.LiabilitiesMinor), Missing: miss.Owe}); err != nil {
 		return err
 	}
 	if now.AssetsMinor > 0 {

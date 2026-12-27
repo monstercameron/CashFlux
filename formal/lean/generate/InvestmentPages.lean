@@ -413,11 +413,11 @@ def showMCAccount (a : MCAccount) : String :=
 
 def worthRow (accts : List MCAccount) : String :=
   let w := mcNetWorth 100 accts
-  let missNZ := mcMissingNonZero accts
+  let miss := mcMissingBySide accts
   let (ownSide, oweSide) := buildAccountSides 100 accts
   let ownPcts := portionSide ownSide
   let owePcts := portionSide oweSide
-  s!"{joinCSV (accts.map showMCAccount)}\t{w.assets}\t{w.debts}\t{w.net}\t{joinCSV (w.missing.map toString)}\t{joinCSV (missNZ.map toString)}\t{joinCSV (ownPcts.map toString)}\t{joinCSV (owePcts.map toString)}"
+  s!"{joinCSV (accts.map showMCAccount)}\t{w.assets}\t{w.debts}\t{w.net}\t{joinCSV (miss.own.map toString)}\t{joinCSV (miss.owe.map toString)}\t{joinCSV (miss.net.map toString)}\t{joinCSV (ownPcts.map toString)}\t{joinCSV (owePcts.map toString)}"
 
 def worthVectors : List String :=
   let a := mkMCAccount

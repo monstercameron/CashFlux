@@ -97,12 +97,12 @@ func TestNetWorthMatchesTheProvedModel(t *testing.T) {
 	}
 	for i, line := range rows {
 		f := strings.Split(line, "\t")
-		if len(f) != 8 {
-			t.Fatalf("row %d: got %d fields, want 8", i+1, len(f))
+		if len(f) != 9 {
+			t.Fatalf("row %d: got %d fields, want 9", i+1, len(f))
 		}
 		accts := nwParseAccounts(t, f[0])
 		wantAssets, wantDebts, wantNet := nwInt64(t, f[1]), nwInt64(t, f[2]), nwInt64(t, f[3])
-		wantMissing := nwMissing(t, f[4])
+		wantOwnMissing, wantOweMissing, wantNetMissing := nwMissing(t, f[4]), nwMissing(t, f[5]), nwMissing(t, f[6])
 
 		fix := kerneltest.New(t)
 		if _, err := fix.Do(t.Context(), kernel.Command{Name: "test.settings", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
@@ -122,11 +122,12 @@ func TestNetWorthMatchesTheProvedModel(t *testing.T) {
 				i+1, got.Own.Total.Amount.Amount, got.Owe.Total.Amount.Amount, got.Net.Amount.Amount,
 				wantAssets, wantDebts, wantNet)
 		}
-		if !slices.Equal(got.Net.Missing, wantMissing) ||
-			!slices.Equal(got.Own.Total.Missing, wantMissing) ||
-			!slices.Equal(got.Owe.Total.Missing, wantMissing) {
-			t.Errorf("row %d: missing net=%v own=%v owe=%v, want %v",
-				i+1, got.Net.Missing, got.Own.Total.Missing, got.Owe.Total.Missing, wantMissing)
+		if !slices.Equal(got.Net.Missing, wantNetMissing) ||
+			!slices.Equal(got.Own.Total.Missing, wantOwnMissing) ||
+			!slices.Equal(got.Owe.Total.Missing, wantOweMissing) {
+			t.Errorf("row %d: missing net=%v own=%v owe=%v, want net=%v own=%v owe=%v",
+				i+1, got.Net.Missing, got.Own.Total.Missing, got.Owe.Total.Missing,
+				wantNetMissing, wantOwnMissing, wantOweMissing)
 		}
 		if wantAssets > 0 {
 			var sum int64

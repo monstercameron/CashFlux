@@ -132,13 +132,13 @@ func TestSharesMatchTheProvedModel(t *testing.T) {
 	}
 	for i, line := range rows {
 		f := strings.Split(line, "\t")
-		if len(f) != 8 {
-			t.Fatalf("row %d: got %d fields, want 8", i+1, len(f))
+		if len(f) != 9 {
+			t.Fatalf("row %d: got %d fields, want 9", i+1, len(f))
 		}
 		accts := ipParseAccounts(t, f[0])
 		wantAssets, wantDebts, wantNet := ipInt64(t, f[1]), ipInt64(t, f[2]), ipInt64(t, f[3])
-		wantMissing := ipMissingCodes(t, f[5])
-		wantOwn, wantOwe := ipInts(t, f[6]), ipInts(t, f[7])
+		wantOwnMissing, wantOweMissing, wantNetMissing := ipMissingCodes(t, f[4]), ipMissingCodes(t, f[5]), ipMissingCodes(t, f[6])
+		wantOwn, wantOwe := ipInts(t, f[7]), ipInts(t, f[8])
 
 		fxFixture := kerneltest.New(t)
 		if _, err := fxFixture.Do(t.Context(), kernel.Command{Name: "test.settings", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
@@ -156,8 +156,11 @@ func TestSharesMatchTheProvedModel(t *testing.T) {
 		if net := got.Opening.Owned.Amount.Amount - got.Opening.Owed.Amount.Amount; net != wantNet {
 			t.Errorf("row %d: owned-owed=%d, want net %d", i+1, net, wantNet)
 		}
-		if gotMissing := ipUnion(got.Opening.Owned.Missing, got.Opening.Owed.Missing); !slices.Equal(gotMissing, wantMissing) {
-			t.Errorf("row %d: missing=%v, want %v", i+1, gotMissing, wantMissing)
+		if !slices.Equal(got.Opening.Owned.Missing, wantOwnMissing) ||
+			!slices.Equal(got.Opening.Owed.Missing, wantOweMissing) ||
+			!slices.Equal(ipUnion(got.Opening.Owned.Missing, got.Opening.Owed.Missing), wantNetMissing) {
+			t.Errorf("row %d: missing owned=%v owed=%v, want owned=%v owed=%v net=%v",
+				i+1, got.Opening.Owned.Missing, got.Opening.Owed.Missing, wantOwnMissing, wantOweMissing, wantNetMissing)
 		}
 		if gotOwn := ipSharePercents(got.Own); !slices.Equal(gotOwn, wantOwn) {
 			t.Errorf("row %d: Own percents=%v, want %v", i+1, gotOwn, wantOwn)

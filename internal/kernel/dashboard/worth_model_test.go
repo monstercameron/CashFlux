@@ -100,12 +100,12 @@ func TestDashboardWorthMatchesTheProvedModel(t *testing.T) {
 	view := dashboard.View{Tiles: map[string]widgetcfg.Config{dashboard.TileWorth: {}}}
 	for i, line := range rows {
 		f := strings.Split(line, "\t")
-		if len(f) != 8 {
-			t.Fatalf("row %d: got %d fields, want 8", i+1, len(f))
+		if len(f) != 9 {
+			t.Fatalf("row %d: got %d fields, want 9", i+1, len(f))
 		}
 		accts := dashParseAccounts(t, f[0])
 		wantAssets, wantDebts, wantNet := dashInt64(t, f[1]), dashInt64(t, f[2]), dashInt64(t, f[3])
-		wantMissing := dashMissing(t, f[4])
+		wantOwnMissing, wantOweMissing, wantNetMissing := dashMissing(t, f[4]), dashMissing(t, f[5]), dashMissing(t, f[6])
 
 		fix := kerneltest.New(t)
 		if _, err := fix.Do(t.Context(), kernel.Command{Name: "test.settings", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
@@ -126,11 +126,12 @@ func TestDashboardWorthMatchesTheProvedModel(t *testing.T) {
 			t.Errorf("row %d: own=%d owe=%d net=%d, want %d / %d / %d",
 				i+1, w.Own.Amount.Amount, w.Owe.Amount.Amount, w.Net.Amount.Amount, wantAssets, wantDebts, wantNet)
 		}
-		if !slices.Equal(w.Net.Missing, wantMissing) ||
-			!slices.Equal(w.Own.Missing, wantMissing) ||
-			!slices.Equal(w.Owe.Missing, wantMissing) {
-			t.Errorf("row %d: missing net=%v own=%v owe=%v, want %v",
-				i+1, w.Net.Missing, w.Own.Missing, w.Owe.Missing, wantMissing)
+		if !slices.Equal(w.Net.Missing, wantNetMissing) ||
+			!slices.Equal(w.Own.Missing, wantOwnMissing) ||
+			!slices.Equal(w.Owe.Missing, wantOweMissing) {
+			t.Errorf("row %d: missing net=%v own=%v owe=%v, want net=%v own=%v owe=%v",
+				i+1, w.Net.Missing, w.Own.Missing, w.Owe.Missing,
+				wantNetMissing, wantOwnMissing, wantOweMissing)
 		}
 	}
 }

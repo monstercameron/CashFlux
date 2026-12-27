@@ -16,21 +16,26 @@ const historyMonths = 6
 
 // position adds up balances at the end of today. It asks the same function as the net worth page.
 func (f *facts) position(accounts []domain.Account) (OldWorth, error) {
-	rated, missing := ledger.Convertible(accounts, f.rates)
+	rated, _ := ledger.Convertible(accounts, f.rates)
 	points, err := balancesheet.Series(rated, f.all, []time.Time{f.tomorrow()}, f.rates)
 	if err != nil {
 		return OldWorth{}, err
 	}
-	return f.positionAt(accounts, points[0], missing), nil
+	miss, err := balancesheet.MissingThrough(accounts, f.all, f.today, f.rates)
+	if err != nil {
+		return OldWorth{}, err
+	}
+	return f.positionAt(accounts, points[0], miss), nil
 }
 
-// positionAt words the balances of accounts at the end of today. missing are the currencies of those
-// that have no exchange rate and are not in it.
-func (f *facts) positionAt(accounts []domain.Account, now balancesheet.Point, missing []string) OldWorth {
-	total := func(amount int64) kernel.Total {
-		return kernel.Total{Amount: money.New(amount, f.rates.Base), Missing: missing}
+// positionAt words the balances of accounts at the end of today. missing names the currencies
+// without an exchange rate for each side of the balance sheet.
+func (f *facts) positionAt(accounts []domain.Account, now balancesheet.Point, missing balancesheet.Missing) OldWorth {
+	out := OldWorth{
+		Assets: kernel.Total{Amount: money.New(now.AssetsMinor, f.rates.Base), Missing: missing.Own},
+		Debts:  kernel.Total{Amount: money.New(now.LiabilitiesMinor, f.rates.Base), Missing: missing.Owe},
+		Net:    kernel.Total{Amount: money.New(now.NetMinor, f.rates.Base), Missing: missing.Net},
 	}
-	out := OldWorth{Assets: total(now.AssetsMinor), Debts: total(now.LiabilitiesMinor), Net: total(now.NetMinor)}
 	for _, account := range accounts {
 		switch {
 		case account.Archived:
