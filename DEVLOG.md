@@ -4,6 +4,12 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: proofs for goals, Allocate and retirement
+
+`GoalSharing.lean` covers the sharing of money between goals, the split in Allocate and the retirement estimate, in 42 theorems with 608 rows that the Go code is tested against. Most of it held. One case did not: 100 dong are worth less than a cent, so they passed the check against the free money even when there was none, and the plan proposed them. Nothing free now means nothing proposed.
+
+The proof also shows that two answers on the retirement page can disagree. What somebody needs comes from the rule of 4%, how long the money lasts from their own growth and price rise. With 2% growth and 5% price rise the page says that $1,000,000 is enough and that it runs out after 19 years. The amount needed will be the larger of the two answers; that work is under way.
+
 ## 2026-12-27: commas that could mean two things
 
 The proof of reading amounts asked what the reader accepts, and "0,125" was among it: read as 125, because the comma was taken for one between thousands. Nobody writes thousands with a zero in front, so it is refused now, and Lean proves that no such text gets through whatever the currency. Exchange rates had the opposite fault: "1,234" became 1.234. That is refused as well, while "0,925" and "1,08" can only mean one thing and stay.
