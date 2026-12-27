@@ -18,8 +18,9 @@ import (
 // This file keeps the room of the rows that a rowMount has not mounted yet.
 
 // rowNearWindow is how close a pending row spacer must come to the viewport before more rows
-// mount immediately.
-const rowNearWindow = "200px 0px"
+// mount immediately. One above the window always is: only the first list with waiting rows is watched, and
+// somebody who scrolled past it looks at the empty room of the ones below.
+const rowNearWindow = "1000000px 0px 200px"
 
 var rowRoomStyle = ds.Lazy{Build: func() css.Sheet {
 	return css.Style(
