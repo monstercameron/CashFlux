@@ -180,30 +180,7 @@ func (b *books) mark(out *Row, h hit, f *filter) error {
 func (b *books) twice() (int, error) {
 	if b.double == nil {
 		got, err := kernel.Cached(b.r, "transactions.twice", "", twiceDeps, cloneTwice, func() (twiceCached, error) {
-			all, err := kernel.List(b.r, kernel.Transactions)
-			if err != nil {
-				return twiceCached{}, err
-			}
-			accounts, err := kernel.List(b.r, kernel.Accounts)
-			if err != nil {
-				return twiceCached{}, err
-			}
-			links, err := kernel.List(b.r, kernel.TxnLinks)
-			if err != nil {
-				return twiceCached{}, err
-			}
-			aliases, err := kernel.List(b.r, kernel.PayeeAliases)
-			if err != nil {
-				return twiceCached{}, err
-			}
-			settings, err := kernel.Settings(b.r)
-			if err != nil {
-				return twiceCached{}, err
-			}
-			copies, err := kernelread.CopiesWith(b.r, dedupe.Books{
-				Transactions: all, Accounts: accounts, Links: links,
-				Rates: kernelread.Rates(settings), Name: payeealias.NewResolver(aliases).Resolve,
-			})
+			copies, err := kernelread.Copies(b.r)
 			if err != nil {
 				return twiceCached{}, err
 			}
