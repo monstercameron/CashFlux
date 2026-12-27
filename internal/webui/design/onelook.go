@@ -37,6 +37,8 @@ func oneLook() []css.GlobalRule {
 		// Right below the head of a page it begins as high as the answer of every other page,
 		// even when the page wraps it in a stack.
 		css.Global(css.LayerWhen, `[data-page] > [data-align=""][data-layout], [data-page] > div:not(:has([role="tablist"], section, article)) [data-align=""][data-layout]:not([data-compact="true"])`, css.Decls("justify-content: flex-start; min-height: 0; padding-block: 0")),
+		// Under tabs it begins as high as an answer does.
+		css.Global(css.LayerWhen, `[role="tabpanel"]:not(:has([data-answer], section, article)) [data-align=""][data-layout]:not([data-compact="true"])`, css.Decls("justify-content: flex-start; min-height: 0; padding-block: 0")),
 		// A question box before the first message keeps no room for messages.
 		css.Global(css.LayerWhen, `[role="log"]:empty`, css.Decls("display: none")),
 
