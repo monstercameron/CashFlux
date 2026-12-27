@@ -47,11 +47,18 @@ func (p *page) readCost(ctx context.Context, now rx.Getter[household.CostDetails
 			Body: again(func(t *rx.Track) []household.Part { return now(t).Parts }, parts),
 		}},
 	}
+	if first.TransactionID != "" {
+		o.Actions = append(o.Actions, widgets.Action{
+			ID:    "record-payment",
+			Label: kit.Msg("web.household.cost.payment"),
+			Href:  "/transactions?open=" + url.QueryEscape(first.TransactionID),
+		})
+	}
 	if p.data.Peek().CanEdit {
 		if !first.Unclear {
 			o.Main = p.editAction(first.ID)
 		}
-		o.Actions = []widgets.Action{p.removeAction(func() household.Entry { return first.Entry })}
+		o.Actions = append(o.Actions, p.removeAction(func() household.Entry { return first.Entry }))
 	}
 	return design.Record(ctx, o)
 }

@@ -86,7 +86,7 @@ func (f *facts) open(id string) (Details, error) {
 		case d.Kind == Payment:
 			return Details{Payment: &d.Entry}, nil
 		default:
-			return Details{Cost: &CostDetails{Entry: d.Entry, Unclear: d.unclear, Parts: f.everyones(d)}}, nil
+			return Details{Cost: &CostDetails{Entry: d.Entry, TransactionID: d.transactionID, Unclear: d.unclear, Parts: f.everyones(d)}}, nil
 		}
 	}
 	return Details{}, kernel.ErrNotFound

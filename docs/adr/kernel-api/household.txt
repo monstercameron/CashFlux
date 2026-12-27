@@ -14,11 +14,14 @@ const LinePart
 const Mixed
 const NoCosts
 const Nobody
+const NoticePaymentChanged
+const NoticePaymentDeleted
 const One
 const Owed
 const Owes
 const Payment
 const ProblemAccount
+const ProblemAlreadySplit
 const ProblemAmount
 const ProblemCurrency
 const ProblemCustom
@@ -46,6 +49,7 @@ const ProblemSharedBy
 const ProblemSplitTooSmall
 const ProblemTooLarge
 const ProblemTooMuch
+const ProblemTransactionGone
 const ProblemUnclear
 const Several
 const Unclear
@@ -139,6 +143,8 @@ type Case string
 type Choice struct{ ID, Name string }
 type CostDetails struct {
 Entry
+// TransactionID is the payment this cost was split from, or empty when it was entered on its own.
+TransactionIDstring
 Unclearbool
 Parts[]Part
 }
@@ -162,6 +168,9 @@ Partsmap[string]*int
 Daytime.Time
 // What it was for. It may be empty, and has at most 200 characters.
 Whatstring
+// TransactionID is the payment this cost was split from, if any. Splitting a payment that is
+// already split is refused with ProblemAlreadySplit.
+TransactionIDstring
 }
 type CostEdit struct {
 CostDraft

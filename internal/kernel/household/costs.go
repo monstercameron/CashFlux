@@ -56,7 +56,7 @@ func (f *facts) costForm(saved *domain.SharedExpense, stamp kernel.Stamp, actorI
 			out.People = append(out.People, f.who(id))
 		}
 	}
-	draft := CostDraft{ID: d.ID, Amount: &d.Amount, Currency: d.Amount.Currency, PayerID: d.From.ID, Day: d.Day, What: d.What}
+	draft := CostDraft{ID: d.ID, Amount: &d.Amount, Currency: d.Amount.Currency, PayerID: d.From.ID, Day: d.Day, What: d.What, TransactionID: saved.TransactionID}
 	for _, part := range f.everyones(d) {
 		draft.SharedBy = append(draft.SharedBy, part.Who.ID)
 	}
@@ -134,8 +134,9 @@ type checked struct {
 	people  []string
 	amounts []int64
 	parts   map[string]int
-	day     time.Time
-	what    string
+	day           time.Time
+	what          string
+	transactionID string
 }
 
 // check looks at a draft. before is the cost as it was, or nil for a new one.
@@ -152,7 +153,18 @@ func (f *facts) check(draft CostDraft, before *domain.SharedExpense) (checked, e
 		}
 	}
 	known := func(id string) bool { return f.has(id) || was[id] }
-	out := checked{payer: draft.PayerID, day: dateutil.DayStart(draft.Day), what: strings.TrimSpace(draft.What)}
+	out := checked{payer: draft.PayerID, day: dateutil.DayStart(draft.Day), what: strings.TrimSpace(draft.What), transactionID: strings.TrimSpace(draft.TransactionID)}
+	if before != nil {
+		out.transactionID = before.TransactionID
+	} else if out.transactionID != "" {
+		if _, ok, err := kernel.Get(f.r, kernel.Transactions, out.transactionID); err != nil {
+			return checked{}, err
+		} else if !ok {
+			problems.Add("transactionId", ProblemTransactionGone)
+		} else if f.alreadySplit(out.transactionID, draft.ID) {
+			problems.Add("transactionId", ProblemAlreadySplit)
+		}
+	}
 	form, err := f.costForm(nil, "", "")
 	if err != nil {
 		return checked{}, err
@@ -276,12 +288,18 @@ func (c *checked) divide(how Division, weights []int64, before *domain.SharedExp
 
 // record puts a draft into a cost, which keeps what a draft does not hold.
 func (c checked) record(into domain.SharedExpense) domain.SharedExpense {
-	into.Desc, into.Date, into.PayerID, into.Parts = c.what, c.day, c.payer, c.parts
+	into.Desc, into.Date, into.PayerID, into.Parts, into.TransactionID = c.what, c.day, c.payer, c.parts, c.transactionID
 	into.Shares = make([]domain.SharedExpenseShare, len(c.people))
 	for i, id := range c.people {
 		into.Shares[i] = domain.SharedExpenseShare{MemberID: id, Amount: money.New(c.amounts[i], c.amount.Currency)}
 	}
 	return into
+}
+
+func (f *facts) alreadySplit(transactionID, ignoreID string) bool {
+	return slices.ContainsFunc(f.deals, func(d deal) bool {
+		return d.Kind == Cost && d.transactionID == transactionID && d.ID != ignoreID
+	})
 }
 
 func (f *facts) partsOfDraft(draft CostDraft) ([]Part, error) {

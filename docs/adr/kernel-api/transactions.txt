@@ -49,6 +49,7 @@ const LinkGoal
 const LinkHolding
 const LinkOrder
 const LinkRefund
+const LinkShared
 const MarkBack
 const MarkFound
 const MarkHigh
@@ -436,6 +437,8 @@ Notestring
 Tags[]string
 // MemberIDs holds the ids of Row.Members in the same order.
 MemberIDs[]string
+// AccountOwnerID is the sole owner of the account, or empty for a shared or joint account.
+AccountOwnerIDstring
 // Source is empty when nobody noted it, which is not the same as SourceManual. AgreedBy is the
 // member who agreed to what the assistant added, or empty when the history does not say.
 SourceSource

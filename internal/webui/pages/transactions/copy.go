@@ -198,6 +198,7 @@ var rowCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.do.rename":         "Rename everywhere",
 	"web.transactions.do.todo":           "Add a to-do",
 	"web.transactions.do.splitHousehold": "Split with the household",
+	"web.transactions.do.viewShared":     "Show household split",
 	"web.transactions.do.makeBill":       "Make this a bill",
 	"web.transactions.do.template":       "Save as template",
 	"web.transactions.do.history":        "History",

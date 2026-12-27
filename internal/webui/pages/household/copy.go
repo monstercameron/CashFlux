@@ -83,6 +83,7 @@ var Copy = i18n.Catalog{
 		"web.household.payment":         "{from} paid {to}",
 		"web.household.more":            "Show older ones",
 		"web.household.cost.says":       "{name} paid {amount}, {day}.",
+		"web.household.cost.payment":    "Open payment",
 		"web.household.payment.says":    "{from} gave {to} {amount}, {day}.",
 		"web.household.parts":           "Everyone's part",
 		"web.household.edit":            "Edit",

@@ -65,6 +65,11 @@ func (p *page) filledIn(draft costDraft, people []household.Who, currencies []st
 	if day, err := time.Parse(time.DateOnly, p.rc.PeekQuery(dayKey)); err == nil {
 		draft.Day = day
 	}
+	if txnID := p.rc.PeekQuery(transactionKey); txnID != "" {
+		draft.TransactionID = txnID
+		// When splitting a payment, leave payer empty unless the payment's account has a single owner.
+		draft.PayerID = ""
+	}
 	if payer := p.rc.PeekQuery(payerKey); payer != "" && slices.ContainsFunc(people, func(w household.Who) bool { return w.ID == payer }) {
 		draft.PayerID = payer
 	}
@@ -94,7 +99,7 @@ func (p *page) costFields(ctx context.Context, form household.CostForm) func(cos
 		out := []costField{
 			design.AmountInput(m, widgets.Field{Name: "amount", Label: kit.Msg("web.household.form.amount"), Help: kit.Msg("web.household.form.amount.help"), Required: true},
 				func(d costDraft) *money.Money { return d.Amount }, func(d *costDraft, v *money.Money) { d.Amount = v }, func(d costDraft) string { return d.Currency }),
-			alwaysChoiceInput(m, widgets.Field{Name: "payerId", Label: kit.Msg("web.household.form.payer"), Required: true},
+			design.ChoiceInput(m, widgets.Field{Name: "payerId", Label: kit.Msg("web.household.form.payer"), Required: true},
 				func(d costDraft) string { return d.PayerID }, func(d *costDraft, v string) { d.PayerID = v }, people),
 			design.ListInput(m, widgets.Field{Name: "sharedBy", Label: kit.Msg("web.household.form.shared"), Required: true},
 				func(d costDraft) []string { return d.SharedBy }, func(d *costDraft, v []string) { d.SharedBy = v }, people),

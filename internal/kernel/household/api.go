@@ -327,8 +327,10 @@ type Details struct {
 // unclear has none and can only be removed.
 type CostDetails struct {
 	Entry
-	Unclear bool
-	Parts   []Part
+	// TransactionID is the payment this cost was split from, or empty when it was entered on its own.
+	TransactionID string
+	Unclear       bool
+	Parts         []Part
 }
 
 // Part is what one person bears of a cost. It can be zero.
@@ -382,6 +384,9 @@ type CostDraft struct {
 	Day time.Time
 	// What it was for. It may be empty, and has at most 200 characters.
 	What string
+	// TransactionID is the payment this cost was split from, if any. Splitting a payment that is
+	// already split is refused with ProblemAlreadySplit.
+	TransactionID string
 }
 
 // Division says how a cost is divided. What cannot be divided evenly goes out in the smallest unit of
@@ -537,6 +542,10 @@ const (
 	ProblemLong       = "household.problem.long" // the most characters allowed
 	// ProblemPersonGone is a person who is no longer in the household and was not part of the cost.
 	ProblemPersonGone = "household.problem.personGone"
+	// ProblemAlreadySplit means the payment was already split with the household.
+	ProblemAlreadySplit = "household.problem.alreadySplit"
+	// ProblemTransactionGone means the payment named by TransactionID does not exist.
+	ProblemTransactionGone = "household.problem.transactionGone"
 
 	ProblemPaid        = "household.problem.paid"
 	ProblemDebtChanged = "household.problem.debtChanged"
@@ -561,4 +570,12 @@ const (
 	ProblemPINSimple = "household.problem.pinSimple"
 	ProblemPINWrong  = "household.problem.pinWrong" // of "present"
 	ProblemPINWait   = "household.problem.pinWait"  // the minutes until the next try
+)
+
+// The notices commands give.
+const (
+	// NoticePaymentChanged says that a split payment changed and its shared cost was left as saved.
+	NoticePaymentChanged = "household.notice.paymentChanged"
+	// NoticePaymentDeleted says that a split payment was deleted and its shared cost stays unlinked.
+	NoticePaymentDeleted = "household.notice.paymentDeleted"
 )

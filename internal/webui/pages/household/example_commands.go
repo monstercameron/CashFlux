@@ -30,7 +30,7 @@ func (e *example) Open(_ context.Context, id string) (household.Details, error) 
 	if entry.Kind == household.Payment {
 		return household.Details{Payment: &entry}, nil
 	}
-	return household.Details{Cost: &household.CostDetails{Entry: entry, Parts: e.entries[i].parts}}, nil
+	return household.Details{Cost: &household.CostDetails{Entry: entry, TransactionID: e.entries[i].TransactionID, Parts: e.entries[i].parts}}, nil
 }
 
 // standing says how the debts of a person add up. Theirs all go one way within a currency.

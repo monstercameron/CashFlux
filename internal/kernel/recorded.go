@@ -55,7 +55,7 @@ var recorded = map[string]parts{
 	"debt_payee_rules":   {name: "payee", kept: "id workspaceId debtAccountId sourceAccountId createdAt"},
 	"holdings":           {name: "name ticker", kept: "id accountId shares costBasisMinor currentPriceMinorPerShare assetClass securityType sector region lots priceAsOf expenseRatioBps currency price costKnown yearlyFee expires"},
 	"realizedsales":      {name: "name ticker", kept: "id accountId holdingId date shares proceedsMinor basisMinor gainMinor shortTermGainMinor longTermGainMinor method currency costUnknown used undatedGainMinor closed securityType"},
-	"sharedexpenses":     {name: "desc", kept: "id date payerId shares parts createdAt custom"},
+	"sharedexpenses":     {name: "desc", kept: "id date payerId shares parts transactionId createdAt custom"},
 	"settlements":        {kept: "id fromId toId amount date createdAt"},
 	"tasks":              {name: "title", kept: "id notes due status priority parentId relatedType relatedId memberId source custom recurrence anchorDay doneAt reminderLeadDays order resolve"},
 	"customfielddefs":    {name: "label", kept: "id entityType key type options required order"},

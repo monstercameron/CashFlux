@@ -140,6 +140,7 @@ func detailsKey(d transactions.Details) string {
 	var w keyWriter
 	w.Grow(256)
 	w.writeRow(d.Row)
+	w.str(d.AccountOwnerID)
 	w.str(d.Note)
 	w.num(int64(len(d.Tags)))
 	for _, tag := range d.Tags {
@@ -326,7 +327,9 @@ func (p *ledger) rarely(ctx context.Context, d transactions.Details, includeSpli
 		out = append(out, entry("rename", func() { p.rc.Navigate("/rules?view=names&open=new&text=" + url.QueryEscape(d.BankText)) }))
 	}
 	out = append(out, leave("todo", "/todo?open=new&transaction="+at))
-	if d.Row.Amount.IsNegative() {
+	if shared := sharedCostID(d); shared != "" {
+		out = append(out, leave("viewShared", "/household?open="+url.QueryEscape(shared)))
+	} else if d.Row.Amount.IsNegative() {
 		out = append(out, entry("splitHousehold", func() { p.rc.Navigate(splitHouseholdHref(ctx, d)) }))
 	}
 	if payment(d.Row) && !hasBillLink(d) {
@@ -342,18 +345,28 @@ func (p *ledger) rarely(ctx context.Context, d transactions.Details, includeSpli
 		widgets.MenuEntry{Separator: true}, entry("delete", func() { p.removeOpen(ctx, d.Ref) }))
 }
 
+func sharedCostID(d transactions.Details) string {
+	for _, b := range d.Belongs {
+		if b.Kind == transactions.LinkShared && b.RecordID != "" {
+			return b.RecordID
+		}
+	}
+	return ""
+}
+
 func splitHouseholdHref(ctx context.Context, d transactions.Details) string {
 	abs := d.Amount.Abs()
 	values := url.Values{
-		"view":     {"split"},
-		"open":     {design.OpenNew},
-		"title":    {titleOf(ctx, d.Row)},
-		"amount":   {money.FormatMinor(abs.Amount, currency.Decimals(abs.Currency))},
-		"currency": {abs.Currency},
-		"day":      {d.Day.Format(time.DateOnly)},
+		"view":        {"split"},
+		"open":        {design.OpenNew},
+		"transaction": {d.ID},
+		"title":       {titleOf(ctx, d.Row)},
+		"amount":      {money.FormatMinor(abs.Amount, currency.Decimals(abs.Currency))},
+		"currency":    {abs.Currency},
+		"day":         {d.Day.Format(time.DateOnly)},
 	}
-	if len(d.MemberIDs) == 1 && d.MemberIDs[0] != "" {
-		values.Set("payer", d.MemberIDs[0])
+	if d.AccountOwnerID != "" {
+		values.Set("payer", d.AccountOwnerID)
 	}
 	return "/household?" + values.Encode()
 }

@@ -52,7 +52,8 @@ type facts struct {
 // deal is a cost or a payment as it is saved.
 type deal struct {
 	Entry
-	created time.Time
+	transactionID string
+	created       time.Time
 	// parts are what everyone bears, one for each person. A deal that is unclear has none.
 	parts   []settle.Part
 	unclear bool
@@ -176,7 +177,7 @@ func (f *facts) byPlace(a, b string) int {
 }
 
 func (f *facts) cost(c domain.SharedExpense) deal {
-	out := deal{created: c.CreatedAt, Entry: Entry{ID: c.ID, Kind: Cost, Day: dateutil.DayStart(c.Date), From: f.who(c.PayerID), What: c.Desc}}
+	out := deal{transactionID: c.TransactionID, created: c.CreatedAt, Entry: Entry{ID: c.ID, Kind: Cost, Day: dateutil.DayStart(c.Date), From: f.who(c.PayerID), What: c.Desc}}
 	if c.Date.IsZero() {
 		out.Day = time.Time{}
 	}

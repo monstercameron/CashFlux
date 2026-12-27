@@ -75,14 +75,18 @@ func (p *ledger) otherSide(ctx context.Context, d transactions.Details) h.Node {
 // belongingTo is where the records are that a transaction can belong to.
 var belongingTo = map[transactions.LinkKind]string{
 	transactions.LinkBill: "/recurring", transactions.LinkDebt: "/debt", transactions.LinkGoal: "/goals",
-	transactions.LinkEvent: "/events", transactions.LinkHolding: "/investments",
+	transactions.LinkEvent: "/events", transactions.LinkHolding: "/investments", transactions.LinkShared: "/household",
 }
 
 // belongs are the records this one is part of, each with the way there and the way out.
 func (p *ledger) belongs(ctx context.Context, d transactions.Details) h.Node {
 	rows := make([]design.Row, len(d.Belongs))
 	for i, to := range d.Belongs {
-		row := design.Row{ID: string(to.Kind) + to.RecordID, Title: to.Name, Facts: []design.Fact{{Text: i18n.T(ctx, "web.transactions.belongs."+string(to.Kind))}}}
+		title := to.Name
+		if to.Kind == transactions.LinkShared && title == "" {
+			title = i18n.T(ctx, "web.transactions.belongs.shared.unnamed")
+		}
+		row := design.Row{ID: string(to.Kind) + to.RecordID, Title: title, Facts: []design.Fact{{Text: i18n.T(ctx, "web.transactions.belongs."+string(to.Kind))}}}
 		if !to.Due.IsZero() {
 			row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.transactions.belongs.due", i18n.Str("day", design.Day(ctx, to.Due, d.Today)))})
 		}

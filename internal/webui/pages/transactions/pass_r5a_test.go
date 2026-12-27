@@ -94,6 +94,47 @@ func TestHasBillLink(t *testing.T) {
 	}
 }
 
+func TestSplitHouseholdHrefUsesAccountOwnerAndTransactionID(t *testing.T) {
+	bundle := i18n.NewBundle("en")
+	bundle.AddCatalog("en", Copy)
+	ctx := i18n.WithBundle(context.Background(), bundle)
+
+	// Joint account payment attributed to Marcus ("For: Marcus") must NOT prefill Marcus as payer.
+	joint := transactions.Details{
+		MemberIDs:      []string{"m-marcus"},
+		AccountOwnerID: "",
+		Row: transactions.Row{
+			Ref: transactions.Ref{ID: "tx-barbers"}, Payee: "Main Street Barbers", Flow: transactions.Out,
+			Day: time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC), Amount: money.New(-4471, "USD"),
+		},
+	}
+	u, err := url.Parse(splitHouseholdHref(ctx, joint))
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := u.Query()
+	if q.Get("transaction") != "tx-barbers" {
+		t.Errorf("joint splitHouseholdHref missing transaction id: %s", u)
+	}
+	if q.Get("payer") != "" {
+		t.Errorf("joint account split must not prefill payer, got %q", q.Get("payer"))
+	}
+
+	// Personal account owned by Priya (even if "For" is Marcus) prefills Priya as payer.
+	personal := joint
+	personal.AccountOwnerID = "m-priya"
+	u2, err := url.Parse(splitHouseholdHref(ctx, personal))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := u2.Query().Get("payer"); got != "m-priya" {
+		t.Errorf("personal account split payer = %q, want m-priya", got)
+	}
+	if got := u2.Query().Get("transaction"); got != "tx-barbers" {
+		t.Errorf("personal account split transaction = %q, want tx-barbers", got)
+	}
+}
+
 func TestAnswerEmptyCaseDoesNotRenderRawPrefix(t *testing.T) {
 	bundle := i18n.NewBundle("en")
 	bundle.AddCatalog("en", Copy)

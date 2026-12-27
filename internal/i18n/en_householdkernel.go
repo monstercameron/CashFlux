@@ -18,6 +18,10 @@ var householdKernelKeys = Catalog{
 	// %d = the most characters.
 	"household.problem.long":        "Use at most %d characters.",
 	"household.problem.personGone":  "This person is no longer in the household. Choose somebody else.",
+	"household.problem.alreadySplit":    "This payment is already split with the household.",
+	"household.problem.transactionGone": "This payment is gone. Split the cost on its own instead.",
+	"household.notice.paymentChanged":   "The shared cost on Household was left as you saved it. Edit it there if the split should change.",
+	"household.notice.paymentDeleted":   "The shared cost stays on Household, no longer linked to this payment.",
 	"household.problem.paid":        "This was already paid.",
 	"household.problem.debtChanged": "What is owed has changed since. Look at it again.",
 	// %s = what is owed.

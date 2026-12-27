@@ -199,3 +199,30 @@ func TestRecurringTransactionDoesNotOfferMakeBill(t *testing.T) {
 		t.Error("transaction booked by a bill must not offer Make this a bill")
 	}
 }
+
+func TestSplitPaymentShowsSplitAndOpensExisting(t *testing.T) {
+	total := money.New(4471, "USD")
+	f := examples()
+	f.record = func(d *transactions.Details) {
+		d.Belongs = []transactions.Belongs{{
+			Kind: transactions.LinkShared, RecordID: "cost-barbers", Name: "Main Street Barbers", Amount: &total,
+		}}
+	}
+	s := open(t, f, "/transactions?open=foods")
+	s.WaitFor("belongs shows split", has(s, "Split with the household", "Main Street Barbers"))
+	if links := s.QueryAll(`[role="dialog"] a[href="/household?open=cost-barbers"]`); len(links) != 1 {
+		t.Fatalf("expected 1 link to /household?open=cost-barbers, got %d", len(links))
+	}
+	menus := s.QueryAll(`[role="dialog"] button[aria-haspopup="menu"]`)
+	if len(menus) == 0 {
+		t.Fatal("no drawer menu button")
+	}
+	s.User.Click(menus[0])
+	s.WaitFor("menu shows Show household split", has(s, "Show household split"))
+	// Menu must not offer creating a second split.
+	for _, item := range s.QueryAll(`[role="menuitem"]`) {
+		if strings.TrimSpace(item.Text()) == "Split with the household" {
+			t.Error("split payment menu must not offer Split with the household")
+		}
+	}
+}

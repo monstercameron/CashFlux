@@ -29,6 +29,9 @@ type SharedExpense struct {
 	// Parts is how the cost was divided when it was divided by parts: how many each person has. It is
 	// empty when it was divided equally, or before CashFlux kept it.
 	Parts map[string]int `json:"parts,omitempty"`
+	// TransactionID is the payment this shared cost was split from, if any. Empty for standalone
+	// shared costs and costs from older files.
+	TransactionID string `json:"transactionId,omitempty"`
 	// CreatedAt is zero for costs from before CashFlux kept it.
 	CreatedAt time.Time `json:"createdAt,omitzero"`
 }

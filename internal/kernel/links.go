@@ -115,6 +115,7 @@ var links = []link{
 	linked(SharedExpenses, Members, func(v domain.SharedExpense) []string {
 		return append(each(v.Shares, func(s domain.SharedExpenseShare) []string { return owner(s.MemberID) }), v.PayerID)
 	}),
+	linked(SharedExpenses, Transactions, func(v domain.SharedExpense) []string { return []string{v.TransactionID} }),
 	linked(Settlements, Members, func(v domain.Settlement) []string { return []string{v.FromID, v.ToID} }),
 	linked(Tasks, Tasks, func(v domain.Task) []string { return []string{v.ParentID} }),
 	linked(Tasks, Members, func(v domain.Task) []string { return owner(v.MemberID) }),

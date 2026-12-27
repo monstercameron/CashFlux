@@ -60,7 +60,7 @@ func (b *books) details(id string, canEdit bool) (Details, error) {
 		return Details{}, err
 	}
 	out := Details{Today: b.today, CanEdit: canEdit, Twice: b.double[id], Unpaired: b.unpaired(t), BankText: b.bankText(t),
-		Note: t.Note, Tags: slices.Clone(t.Tags), Source: t.Source, Custom: t.Custom, MatchedOn: b.matchedOn(t)}
+		Note: t.Note, Tags: slices.Clone(t.Tags), AccountOwnerID: b.soleOwner(t.AccountID), Source: t.Source, Custom: t.Custom, MatchedOn: b.matchedOn(t)}
 	out.CanSplit = !t.IsTransfer() && !t.IsBalanceCheckpoint()
 	out.CanTransfer = b.canPair(t)
 	if out.Row, err = b.rowOf(t); err != nil {
@@ -210,11 +210,36 @@ func (b *books) belongs(t domain.Transaction) ([]Belongs, error) {
 	}); err != nil {
 		return nil, err
 	}
+	if err := kernel.Each(b.r, kernel.SharedExpenses, func(cost domain.SharedExpense) error {
+		if cost.TransactionID != t.ID {
+			return nil
+		}
+		var amount *money.Money
+		if total := cost.Total(); total.Currency != "" && !total.IsZero() {
+			amount = &total
+		}
+		out = append(out, Belongs{Kind: LinkShared, RecordID: cost.ID, Name: cost.Desc, Amount: amount})
+		return nil
+	}); err != nil {
+		return nil, err
+	}
 	slices.SortStableFunc(out, func(x, y Belongs) int { return slices.Index(linkOrder, x.Kind) - slices.Index(linkOrder, y.Kind) })
 	return out, nil
 }
 
-var linkOrder = []LinkKind{LinkBill, LinkRefund, LinkDebt, LinkOrder, LinkGoal, LinkEvent, LinkHolding}
+// soleOwner returns the single household member who owns an account, or empty for a shared/joint account.
+func (b *books) soleOwner(accountID string) string {
+	account, ok := b.account[accountID]
+	if !ok || account.IsShared() {
+		return ""
+	}
+	if _, known := b.member[account.OwnerID]; known {
+		return account.OwnerID
+	}
+	return ""
+}
+
+var linkOrder = []LinkKind{LinkBill, LinkRefund, LinkShared, LinkDebt, LinkOrder, LinkGoal, LinkEvent, LinkHolding}
 
 // linked describes one link. It reports false when the other end is gone.
 func (b *books) linked(t domain.Transaction, link domain.TxnLink) (Belongs, bool, error) {

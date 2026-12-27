@@ -35,11 +35,12 @@ var verbs = []string{editVerb, payVerb, pinVerb, removeVerb, openVerb}
 
 // Words that fill in a new cost.
 const (
-	amountKey   = "amount"
-	currencyKey = "currency"
-	titleKey    = "title"
-	dayKey      = "day"
-	payerKey    = "payer"
+	amountKey      = "amount"
+	currencyKey    = "currency"
+	titleKey       = "title"
+	dayKey         = "day"
+	payerKey       = "payer"
+	transactionKey = "transaction"
 )
 
 // panel says which drawer is open and for which record. split tells a new cost from a new person.
@@ -135,7 +136,7 @@ func (r *record) loadPerson(ctx context.Context, area household.API, id string) 
 func (p *page) open(to panel) {
 	at := p.rc.Location(rx.Untracked())
 	query, _ := url.ParseQuery(at.RawQuery)
-	for _, key := range append(slices.Clone(verbs), amountKey, currencyKey, titleKey, dayKey, payerKey) {
+	for _, key := range append(slices.Clone(verbs), amountKey, currencyKey, titleKey, dayKey, payerKey, transactionKey) {
 		query.Del(key)
 	}
 	switch {

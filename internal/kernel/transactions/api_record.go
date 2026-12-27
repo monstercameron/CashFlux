@@ -26,6 +26,8 @@ type Details struct {
 	Tags     []string
 	// MemberIDs holds the ids of Row.Members in the same order.
 	MemberIDs []string
+	// AccountOwnerID is the sole owner of the account, or empty for a shared or joint account.
+	AccountOwnerID string
 	// Source is empty when nobody noted it, which is not the same as SourceManual. AgreedBy is the
 	// member who agreed to what the assistant added, or empty when the history does not say.
 	Source   Source
@@ -108,6 +110,8 @@ const (
 	LinkGoal    LinkKind = "goal"
 	LinkEvent   LinkKind = "event"
 	LinkHolding LinkKind = "holding"
+	// LinkShared is a household shared cost split from this payment.
+	LinkShared LinkKind = "shared"
 )
 
 // Belongs is one thing a transaction belongs to.

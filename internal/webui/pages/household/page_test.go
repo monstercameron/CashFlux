@@ -333,6 +333,44 @@ func TestNewCostPrefillsPayer(t *testing.T) {
 	}
 }
 
+func TestNewCostFromJointTransactionLeavesPayerEmpty(t *testing.T) {
+	s := open(t, page.Example(), "/household?view=split&open=new&transaction=tx-barbers&title=Main+Street+Barbers&amount=44.71&currency=USD&day=2026-03-18")
+	s.WaitFor("cost form", has(s, "Paid by"))
+	for _, r := range s.QueryAll(`[role="dialog"] input[type="radio"]`) {
+		name, _ := r.Attr("name")
+		if name != "payerId" {
+			continue
+		}
+		if _, checked := r.Attr("checked"); checked {
+			v, _ := r.Attr("value")
+			t.Errorf("joint account split must leave payer empty, but %q is checked", v)
+		}
+	}
+}
+
+func TestCostDetailsLinksToPayment(t *testing.T) {
+	api := withLinkedCost{API: page.Example(), costID: "lake", txnID: "tx-barbers"}
+	s := open(t, api, "/household?open=lake")
+	s.WaitFor("cost details", has(s, "Open payment"))
+	links := s.QueryAll(`[role="dialog"] a[href="/transactions?open=tx-barbers"]`)
+	if len(links) == 0 {
+		t.Fatal("expected link to /transactions?open=tx-barbers in linked cost drawer")
+	}
+}
+
+type withLinkedCost struct {
+	household.API
+	costID, txnID string
+}
+
+func (w withLinkedCost) Open(ctx context.Context, id string) (household.Details, error) {
+	d, err := w.API.Open(ctx, id)
+	if err == nil && d.Cost != nil && id == w.costID {
+		d.Cost.TransactionID = w.txnID
+	}
+	return d, err
+}
+
 func TestViewerBlockedFromFormDrawers(t *testing.T) {
 	area := fixed{page.Example(), func(now *household.Page) { now.CanEdit, now.CanManage, now.CanSplit = false, false, false }}
 	for _, addr := range []string{"/household?view=split&open=new", "/household?edit=phone", "/household?open=new", "/household?remove=theo"} {
