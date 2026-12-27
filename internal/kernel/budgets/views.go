@@ -217,6 +217,9 @@ type Untracked struct {
 	// Icon is the glyph name of the category, or empty.
 	Icon  string
 	Spent money.Money
+	// Missing are the currencies without an exchange rate that keep a part out of Spent, in Pool.Everyday. For
+	// Page.Untracked, Page.Unbudgeted names them.
+	Missing []string
 	// FromGoals is the part of Spent that goals paid for.
 	FromGoals money.Money
 	// PassedOver are the budgets for this category, and why each does not count the spending. It is
@@ -261,6 +264,8 @@ type SavingsAccount struct {
 // money set aside for costs that do not come every month.
 type Pool struct {
 	Target, Spent, Left money.Money
+	// Missing are the currencies without an exchange rate that keep a part out of Spent and Left.
+	Missing []string
 	// Monthly is what is set for the month of the first day in view, and Usual the same without what was
 	// set for that month only. Target is the part of the days in view.
 	Monthly, Usual money.Money
@@ -287,6 +292,8 @@ type FixedCost struct {
 	Icon             string // the glyph name of the category, or empty
 	Expected, Paid   money.Money
 	Done             bool
+	// Missing are the currencies without an exchange rate among its bills and payments.
+	Missing []string
 }
 
 // Irregular is a category with costs that do not come every month.
@@ -294,6 +301,8 @@ type Irregular struct {
 	CategoryID, Name string
 	Icon             string // the glyph name of the category, or empty
 	Monthly, Spent   money.Money
+	// Missing are the currencies without an exchange rate among its costs.
+	Missing []string
 }
 
 // Reason is the main cause of a budget going over.

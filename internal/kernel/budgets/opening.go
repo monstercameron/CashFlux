@@ -131,7 +131,7 @@ func incomeBasis(p prefs.Prefs) (IncomeKind, int) {
 
 func (p picture) openFlex(page *Page) {
 	out, left := &page.Opening, page.Pool.Left
-	out.Amount = kernel.Total{Amount: left.Abs(), Missing: page.Spent.Missing}
+	out.Amount = kernel.Total{Amount: left.Abs(), Missing: page.Pool.Missing}
 	switch {
 	case !page.Pool.Target.IsPositive():
 		out.Case, out.Amount.Amount = FlexUnset, money.Zero(p.base)

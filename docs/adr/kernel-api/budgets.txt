@@ -413,6 +413,8 @@ CategoryID, Namestring
 Iconstring// the glyph name of the category, or empty
 Expected, Paidmoney.Money
 Donebool
+// Missing are the currencies without an exchange rate among its bills and payments.
+Missing[]string
 }
 type FlexAmount struct {
 // Day is any day of the month from which it counts. A zero day means today.
@@ -453,6 +455,8 @@ type Irregular struct {
 CategoryID, Namestring
 Iconstring// the glyph name of the category, or empty
 Monthly, Spentmoney.Money
+// Missing are the currencies without an exchange rate among its costs.
+Missing[]string
 }
 type Leftover struct {
 RuleLeftoverRule
@@ -689,6 +693,8 @@ type PlanPart string
 type PlanStart string
 type Pool struct {
 Target, Spent, Leftmoney.Money
+// Missing are the currencies without an exchange rate that keep a part out of Spent and Left.
+Missing[]string
 // Monthly is what is set for the month of the first day in view, and Usual the same without what was
 // set for that month only. Target is the part of the days in view.
 Monthly, Usualmoney.Money
@@ -812,6 +818,9 @@ CategoryID, Namestring
 // Icon is the glyph name of the category, or empty.
 Iconstring
 Spentmoney.Money
+// Missing are the currencies without an exchange rate that keep a part out of Spent, in Pool.Everyday. For
+// Page.Untracked, Page.Unbudgeted names them.
+Missing[]string
 // FromGoals is the part of Spent that goals paid for.
 FromGoalsmoney.Money
 // PassedOver are the budgets for this category, and why each does not count the spending. It is

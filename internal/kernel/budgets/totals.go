@@ -431,22 +431,22 @@ func (p picture) pool(r kernel.Reader, page *Page) error {
 		return err
 	}
 	until := budgeting.CountedUntil(p.from, p.to, p.now) // what is dated after today is not spent yet (#144)
-	booked, _ := split(p.ratedMonth, func(t domain.Transaction) bool { return t.Date.Before(until) })
-	flex, err := budgeting.EvaluateFlexWithAccounts(p.figures.Categories, booked, p.figures.Recurring, p.figures.Accounts, allowed.Target.Amount, p.rates, p.from, p.to)
+	booked, _ := split(*p.figures.Ledger, func(t domain.Transaction) bool { return dateutil.InRange(t.Date, p.from, until) })
+	flex, err := budgeting.EvaluateFlexWithAccounts(p.figures.Categories, booked, slices.Concat(p.figures.Recurring, p.unratedBills), p.figures.Accounts, allowed.Target.Amount, p.rates, p.from, p.to)
 	if err != nil {
 		return err
 	}
 	pool := allowed
-	pool.Target, pool.Spent, pool.Left = flex.Target, flex.Spent, flex.Remaining
+	pool.Target, pool.Spent, pool.Left, pool.Missing = flex.Target, flex.Spent, flex.Remaining, p.missing(flex.Missing)
 	icon := p.icons()
 	for _, row := range flex.Everyday {
-		pool.Everyday = append(pool.Everyday, Untracked{CategoryID: row.CategoryID, Name: row.CategoryName, Icon: icon(row.CategoryID), Spent: row.Spent})
+		pool.Everyday = append(pool.Everyday, Untracked{CategoryID: row.CategoryID, Name: row.CategoryName, Icon: icon(row.CategoryID), Spent: row.Spent, Missing: p.missing(row.Missing)})
 	}
 	for _, row := range flex.Fixed {
-		pool.Fixed = append(pool.Fixed, FixedCost{CategoryID: row.CategoryID, Name: row.CategoryName, Icon: icon(row.CategoryID), Expected: row.Expected, Paid: row.Actual, Done: row.Paid})
+		pool.Fixed = append(pool.Fixed, FixedCost{CategoryID: row.CategoryID, Name: row.CategoryName, Icon: icon(row.CategoryID), Expected: row.Expected, Paid: row.Actual, Done: row.Paid, Missing: p.missing(row.Missing)})
 	}
 	for _, row := range flex.NonMonthly {
-		pool.SetAside = append(pool.SetAside, Irregular{CategoryID: row.CategoryID, Name: row.CategoryName, Icon: icon(row.CategoryID), Monthly: row.Accrual, Spent: row.Spent})
+		pool.SetAside = append(pool.SetAside, Irregular{CategoryID: row.CategoryID, Name: row.CategoryName, Icon: icon(row.CategoryID), Monthly: row.Accrual, Spent: row.Spent, Missing: p.missing(row.Missing)})
 	}
 	p.standPool(&pool)
 	page.Pool = &pool

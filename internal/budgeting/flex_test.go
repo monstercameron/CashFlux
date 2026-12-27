@@ -220,14 +220,13 @@ func TestEvaluateFlexAttributesNestedCategoriesWithoutDoubleCounting(t *testing.
 	}
 }
 
-func TestEvaluateFlexReturnsErrorsForMissingFXAndOverflow(t *testing.T) {
+func TestEvaluateFlexReturnsErrorsForOverflow(t *testing.T) {
 	start, end := flexDate(2026, 6, 1), flexDate(2026, 7, 1)
 	tests := []struct {
 		name  string
 		txns  []domain.Transaction
 		rates currency.Rates
 	}{
-		{name: "missing rate", txns: []domain.Transaction{{ID: "eur", Date: start, CategoryID: "flex", Amount: money.New(-100, "EUR")}}, rates: currency.Rates{Base: "USD"}},
 		{name: "sum overflow", txns: []domain.Transaction{
 			{ID: "large1", Date: start, CategoryID: "flex", Amount: money.New(-math.MaxInt64, "USD")},
 			{ID: "large2", Date: start, CategoryID: "flex", Amount: money.New(-1, "USD")},
@@ -240,6 +239,54 @@ func TestEvaluateFlexReturnsErrorsForMissingFXAndOverflow(t *testing.T) {
 				t.Fatal("EvaluateFlex returned no error")
 			}
 		})
+	}
+}
+
+// What has no exchange rate is left out and named where it belongs: with the everyday amount, with a bill or
+// with a cost that comes now and then. Everything else keeps its figures.
+func TestEvaluateFlexNamesWhatHasNoRate(t *testing.T) {
+	start, end := flexDate(2026, 6, 1), flexDate(2026, 7, 1)
+	cats := []domain.Category{
+		flexCat("fun", "Fun", domain.ClassFlex), flexCat("food", "Food", domain.ClassFlex),
+		flexCat("rent", "Rent", domain.ClassFixed), flexCat("loan", "Loan", domain.ClassFixed), flexCat("tax", "Tax", domain.ClassNonMonthly),
+	}
+	foreign := func(category, code string, day time.Time) domain.Transaction {
+		out := flexTxn(category, -100, day)
+		out.Amount.Currency = code
+		return out
+	}
+	pays := foreign("", "SEK", flexDate(2026, 6, 9))
+	pays.ID, pays.AccountID, pays.TransferAccountID, pays.Payee, pays.Desc = "pays", "krona", "debt", "loan", "loan"
+	accounts := []domain.Account{{ID: "krona", Currency: "SEK"}, {ID: "debt", Currency: "USD", Class: domain.ClassLiability, Type: domain.TypeLoan}}
+	left, arrived := foreign("", "SEK", flexDate(2026, 6, 20)), flexTxn("", 40, flexDate(2026, 6, 20))
+	left.ID, left.AccountID, left.TransferAccountID, left.Desc = "left", "krona", "debt", "part of the loan"
+	arrived.ID, arrived.AccountID, arrived.TransferAccountID, arrived.Desc = "arrived", "debt", "krona", "part of the loan"
+	bill := func(id, category, code string, due time.Time, cadence domain.RecurringCadence) domain.Recurring {
+		return domain.Recurring{ID: id, Label: id, AccountID: "krona", CategoryID: category, Amount: money.New(-100, code), Cadence: cadence, NextDue: due, SmoothIntoBudgets: cadence == domain.CadenceYearly}
+	}
+	got, err := EvaluateFlexWithAccounts(cats, NettedLedger{
+		foreign("fun", "CHF", start), flexTxn("food", -500, start), flexTxn("rent", -700, start), pays, left, arrived,
+		foreign("fun", "NOK", end), foreign("elsewhere", "NOK", start),
+	}, []domain.Recurring{
+		{ID: "loan", Label: "Loan", AccountID: "krona", PaysAccountID: "debt", CategoryID: "loan", Amount: money.New(-100, "USD"), Cadence: domain.CadenceMonthly, NextDue: start},
+		bill("rent", "rent", "GBP", flexDate(2026, 6, 15), domain.CadenceMonthly), bill("tax", "tax", "DKK", flexDate(2027, 1, 5), domain.CadenceYearly),
+		bill("later", "rent", "NOK", flexDate(2027, 1, 5), domain.CadenceYearly), bill("fun", "fun", "NOK", start, domain.CadenceMonthly),
+	}, accounts, 1000, currency.Rates{Base: "USD"}, start, end)
+	if err != nil {
+		t.Fatal(err)
+	}
+	usd := func(n int64) money.Money { return money.New(n, "USD") }
+	want := FlexView{
+		Target: usd(1000), Spent: usd(500), Remaining: usd(500), Missing: []string{"CHF"},
+		Everyday: []EverydayRow{{CategoryID: "food", CategoryName: "Food", Spent: usd(500)}, {CategoryID: "fun", CategoryName: "Fun", Spent: usd(0), Missing: []string{"CHF"}}},
+		Fixed: []FixedRow{
+			{CategoryID: "loan", CategoryName: "Loan", Expected: usd(100), Actual: usd(40), Missing: []string{"SEK"}},
+			{CategoryID: "rent", CategoryName: "Rent", Expected: usd(0), Actual: usd(700), Missing: []string{"GBP"}},
+		},
+		NonMonthly: []NonMonthlyRow{{CategoryID: "tax", CategoryName: "Tax", Accrual: usd(0), Spent: usd(0), Missing: []string{"DKK"}}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got\n%+v\nwant\n%+v", got, want)
 	}
 }
 
@@ -357,10 +404,10 @@ func TestEvaluateFlexFailureContexts(t *testing.T) {
 	for _, class := range []domain.CategoryClass{domain.ClassFlex, domain.ClassFixed, domain.ClassNonMonthly} {
 		t.Run(string(class), func(t *testing.T) {
 			prefix := "evaluate flex transaction"
-			convertPrefix, sumPrefix := "convert flex transaction", "sum flex spending"
+			sumPrefix := "sum flex spending"
 			if class != domain.ClassFlex {
 				prefix = "evaluate flex category"
-				convertPrefix, sumPrefix = "convert flex category", "sum flex category"
+				sumPrefix = "sum flex category"
 			}
 			tests := []struct {
 				name  string
@@ -370,7 +417,6 @@ func TestEvaluateFlexFailureContexts(t *testing.T) {
 			}{
 				{"negation overflow", []domain.Transaction{flexTxn("c", math.MinInt64, start)}, prefix, money.ErrOverflow},
 				{"mixed split currencies", []domain.Transaction{badSplit}, prefix, money.ErrCurrencyMismatch},
-				{"missing FX", []domain.Transaction{{ID: "eur", Date: start, CategoryID: "c", Amount: money.New(-100, "EUR")}}, convertPrefix, currency.ErrUnknownRate},
 				{"sum overflow", []domain.Transaction{flexTxn("c", -math.MaxInt64, start), flexTxn("c", -1, start)}, sumPrefix, money.ErrOverflow},
 			}
 			for _, tt := range tests {
@@ -407,7 +453,6 @@ func TestEvaluateFlexRecurringFailures(t *testing.T) {
 		cause error
 	}{
 		{"minimum amount", domain.ClassFixed, []domain.Recurring{rec(math.MinInt64, "USD", domain.CadenceMonthly)}, "recurring \"r\" amount:", money.ErrOverflow},
-		{"missing rate", domain.ClassFlex, []domain.Recurring{rec(-1, "EUR", domain.CadenceMonthly)}, "convert recurring \"r\":", currency.ErrUnknownRate},
 		{"occurrence multiplication", domain.ClassFixed, []domain.Recurring{rec(-math.MaxInt64, "USD", domain.CadenceDaily)}, "calculate recurring \"r\" occurrences:", money.ErrOverflow},
 		{"expected sum", domain.ClassFixed, []domain.Recurring{rec(-math.MaxInt64, "USD", domain.CadenceMonthly), rec(-1, "USD", domain.CadenceMonthly)}, "sum expected recurring for \"c\":", money.ErrOverflow},
 		{"accrual sum", domain.ClassNonMonthly, []domain.Recurring{large, large, large, large}, "sum recurring accrual for \"c\":", money.ErrOverflow},
