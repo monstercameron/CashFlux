@@ -166,3 +166,56 @@ func TestSharesMatchTheProof(t *testing.T) {
 		}
 	}
 }
+
+// The numbers come from formal/lean/generate/Counted.lean.
+func TestKindOfMatchesTheProof(t *testing.T) {
+	raw, err := os.ReadFile("../../formal/lean/vectors/counted-kind.tsv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantKind := map[string]Kind{"N": Nothing, "S": Spent, "I": Income, "M": Moved}
+	for i, row := range strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n") {
+		if row == "" {
+			continue
+		}
+		fields := strings.Split(strings.TrimSuffix(row, "\r"), "\t")
+		if len(fields) != 8 {
+			t.Fatalf("line %d: got %d fields, want 8", i+1, len(fields))
+		}
+		amt, err := strconv.ParseInt(fields[0], 10, 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		adj, err := strconv.ParseInt(fields[5], 10, 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantOwn, err := strconv.ParseInt(fields[7], 10, 64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tx := domain.Transaction{
+			ID:                 "t",
+			Amount:             usd(amt),
+			ExcludeFromReports: fields[2] == "1",
+			MoneyBack:          fields[4] == "1",
+		}
+		if fields[1] == "1" {
+			tx.TransferAccountID = "sav"
+		}
+		if fields[3] == "1" {
+			tx.BalanceCheckpointAt = time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+		}
+		c := Counter{rates: rates, base: "USD"}
+		if adj != 0 {
+			c.back = map[string]money.Money{"t": usd(adj)}
+		}
+		got, err := c.Count(tx)
+		if err != nil {
+			t.Fatalf("line %d: Count error: %v", i+1, err)
+		}
+		if got.Kind != wantKind[fields[6]] || got.Own.Amount != wantOwn {
+			t.Fatalf("line %d: got (%v, %d), want (%v, %d)", i+1, got.Kind, got.Own.Amount, wantKind[fields[6]], wantOwn)
+		}
+	}
+}

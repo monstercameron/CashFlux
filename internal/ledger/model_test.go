@@ -109,6 +109,7 @@ func checkPeriodTotalsVector(t *testing.T, f []string, rates currency.Rates) {
 			Date:               modelDay(mustInt(t, f[base])),
 			Amount:             money.New(mustInt64(t, f[base+1]), modelCurrency(mustInt(t, f[base+2]))),
 			ExcludeFromReports: (flags/2)%2 == 1,
+			MoneyBack:          (flags/4)%2 == 1,
 		}
 		if flags%2 == 1 {
 			tx.TransferAccountID = "a2"

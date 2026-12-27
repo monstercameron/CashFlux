@@ -66,6 +66,9 @@ def deductibleRows : List String :=
     , (2025, [mkEntry .expense (-500) true 8 true "JPY", mkEntry .expense (-900) true 9 false "USD"])
     , (2026, [mkEntry .expense (-100000000000) true 11, mkEntry .expense (-200000000000) true 16,
               mkEntry .expense (-50000000000) true 0])
+    -- Unlinked money back (#922): lowers deductible line totals and flags missing rates.
+    , (2026, [mkEntry .expense (-20000) true 11, mkEntry .expense 3500 true 11])
+    , (2026, [mkEntry .expense (-2000) true 11, mkEntry .expense 5000 true 11, mkEntry .expense 1000 true 11 true "CHF"])
     ]
   let missingCurs := #["BHD", "JPY", "CHF"]
   let random : List (Nat × List Entry) :=
@@ -87,7 +90,7 @@ def deductibleRows : List String :=
           let amount : Int :=
             match kind with
             | .income => mag
-            | .expense => -mag
+            | .expense => if (s / 64) % 4 == 0 then mag else -mag
             | _ => if (s / 64) % 2 == 0 then -mag else mag
           let ded : Bool := (s / 128) % 4 != 0
           let lineKey : Nat :=

@@ -166,27 +166,25 @@ structure Entry where
   currency : String
   deriving DecidableEq, Repr
 
-/-- Positive spending magnitude (`0` for non-negative amounts). -/
-def spendMag (amount : Int) : Int :=
-  if amount < 0 then -amount else 0
+/-- Signed spending contribution of an `.expense` entry: negative outflows add their magnitude
+and positive unlinked money-back entries lower spending by their amount (#922). -/
+def spendDelta (amount : Int) : Int :=
+  -amount
 
-theorem spendMag_nonneg (amount : Int) : 0 ≤ spendMag amount := by
-  unfold spendMag
-  by_cases h : amount < 0
-  · rw [ite_eq_left h]; omega
-  · rw [ite_eq_right h]; omega
+theorem spendDelta_nonneg (amount : Int) (h : amount ≤ 0) : 0 ≤ spendDelta amount := by
+  unfold spendDelta; omega
 
 /-- Contribution of one entry to rated deductible expenses (`kernel/reports/tax.go:deductible`).
 Unrated entries never add to the base-currency total. -/
 def deductibleContribution (e : Entry) : Int :=
   match e.kind, e.deductible, e.noRate with
-  | .expense, true, false => spendMag e.amount
+  | .expense, true, false => spendDelta e.amount
   | _, _, _ => 0
 
 /-- Whether an entry produces a missing-rate currency warning on the deductible total. -/
 def isMissingRate (e : Entry) : Bool :=
   match e.kind, e.deductible, e.noRate with
-  | .expense, true, true => decide (e.amount < 0)
+  | .expense, true, true => decide (e.amount ≠ 0)
   | _, _, _ => false
 
 /-- Inserts a currency code into a sorted deduplicated list. -/
@@ -435,25 +433,54 @@ theorem vehicleLoan_splits_from_2026 (year : Nat) (hy : 2026 ≤ year) (es : Lis
     rw [ite_eq_right (by omega : ¬ (e.lineKey = 8 ∨ e.lineKey = 9))]
     omega
 
-/-- Non-negativity of every Schedule C line total and `Deductible.Amount`. -/
-theorem deductibleContribution_nonneg (e : Entry) : 0 ≤ deductibleContribution e := by
+/-- Non-negativity of Schedule C totals when no `.expense` entry is positive money back. -/
+theorem deductibleContribution_nonneg (e : Entry) (h : e.kind = .expense → e.amount ≤ 0) :
+    0 ≤ deductibleContribution e := by
   obtain ⟨k, a, d, _, nr, _⟩ := e
-  have hmag := spendMag_nonneg a
-  unfold deductibleContribution
-  cases k <;> cases d <;> cases nr <;> dsimp only <;> omega
+  unfold deductibleContribution spendDelta
+  cases k <;> cases d <;> cases nr <;> simp_all <;> omega
 
-theorem lineContribution_nonneg (year slot : Nat) (e : Entry) : 0 ≤ lineContribution year slot e := by
-  have hded := deductibleContribution_nonneg e
+theorem lineContribution_nonneg (year slot : Nat) (e : Entry) (h : e.kind = .expense → e.amount ≤ 0) :
+    0 ≤ lineContribution year slot e := by
+  have hded := deductibleContribution_nonneg e h
   unfold lineContribution
-  by_cases h : formSlot e.lineKey year = slot
-  · rw [ite_eq_left h]; exact hded
-  · rw [ite_eq_right h]; omega
+  by_cases hs : formSlot e.lineKey year = slot
+  · rw [ite_eq_left hs]; exact hded
+  · rw [ite_eq_right hs]; omega
 
-theorem lineTotal_nonneg (year slot : Nat) (es : List Entry) : 0 ≤ lineTotal year slot es :=
-  sum_map_nonneg es (lineContribution year slot) (lineContribution_nonneg year slot)
+theorem lineTotal_nonneg (year slot : Nat) (es : List Entry)
+    (h : ∀ e ∈ es, e.kind = .expense → e.amount ≤ 0) :
+    0 ≤ lineTotal year slot es := by
+  induction es with
+  | nil => simp [lineTotal]
+  | cons e rest ih =>
+    rw [lineTotal_cons]
+    have he := lineContribution_nonneg year slot e (h e List.mem_cons_self)
+    have hr := ih fun x hx => h x (List.mem_cons_of_mem _ hx)
+    omega
 
-theorem totalDeductions_nonneg (es : List Entry) : 0 ≤ totalDeductions es :=
-  sum_map_nonneg es deductibleContribution deductibleContribution_nonneg
+theorem totalDeductions_nonneg (es : List Entry)
+    (h : ∀ e ∈ es, e.kind = .expense → e.amount ≤ 0) :
+    0 ≤ totalDeductions es := by
+  induction es with
+  | nil => simp [totalDeductions]
+  | cons e rest ih =>
+    unfold totalDeductions
+    simp only [List.map_cons, List.sum_cons]
+    have he := deductibleContribution_nonneg e (h e List.mem_cons_self)
+    have hr := ih fun x hx => h x (List.mem_cons_of_mem _ hx)
+    unfold totalDeductions at hr
+    omega
+
+/-- **Unlinked money back lowers deductible expenses**: a positive rated deductible `.expense`
+entry reduces `totalDeductions` by its amount. -/
+theorem deductibleContribution_moneyBack (e : Entry)
+    (hk : e.kind = .expense) (hd : e.deductible = true) (hnr : e.noRate = false) :
+    deductibleContribution e = -e.amount := by
+  obtain ⟨k, a, d, l, nr, c⟩ := e
+  simp only at hk hd hnr
+  subst hk; subst hd; subst hnr
+  rfl
 
 /-- **Exclusion invariance**: transfers, excluded entries, checkpoints, and out-of-window entries
 never affect any Schedule C line total or `Deductible.Amount`. -/

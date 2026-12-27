@@ -222,6 +222,7 @@ structure ReportTxn where
   rateDen : Nat
   isTransfer : Bool
   countsInReports : Bool
+  moneyBack : Bool := false
   deriving DecidableEq, Repr
 
 /-- Whether `t` is eligible for `PeriodTotals` over `[start, finish)`. -/
@@ -232,8 +233,8 @@ def ReportTxn.eligible (start finish : Int) (t : ReportTxn) : Bool :=
 def ReportTxn.converted (t : ReportTxn) : Int :=
   convert (t.rateNum : Int) t.rateDen t.amount
 
-/-- Total income and total expense (both non-negative) over `[start, finish)`.
-Mirrors `ledger.PeriodTotals`. -/
+/-- Total income and total expense over `[start, finish)`. An eligible positive transaction
+marked `moneyBack` lowers expense instead of adding to income (#922). Mirrors `ledger.PeriodTotals`. -/
 def periodTotals (start finish : Int) : List ReportTxn → Int × Int
   | [] => (0, 0)
   | t :: rest =>
@@ -241,7 +242,8 @@ def periodTotals (start finish : Int) : List ReportTxn → Int × Int
     if !t.eligible start finish then (inc, exp)
     else
       let conv := t.converted
-      if 0 < t.amount then (inc + conv, exp)
+      if t.moneyBack && decide (0 < t.amount) then (inc, exp - conv)
+      else if 0 < t.amount then (inc + conv, exp)
       else if t.amount < 0 then (inc, exp + (conv.natAbs : Int))
       else (inc, exp)
 
@@ -272,12 +274,13 @@ private theorem convert_nonpos (num : Nat) (den : Nat) (amount : Int) (ha : amou
       rw [hdiv]
       omega
 
-/-- **Non-negativity and conservation of `PeriodTotals`.** Both income and expense are
-non-negative, and `income - expense` equals the exact sum of converted eligible transactions. -/
+/-- **Income non-negativity and conservation of `PeriodTotals`.** Income is always non-negative
+and `income - expense` equals the exact sum of converted eligible transactions, including
+unlinked `moneyBack` entries (which lower expense rather than raising income). -/
 theorem periodTotals_conservation (start finish : Int) (txns : List ReportTxn)
     (hden : ∀ t ∈ txns, 0 < t.rateDen) :
     let (inc, exp) := periodTotals start finish txns
-    0 ≤ inc ∧ 0 ≤ exp ∧ inc - exp = periodNet start finish txns := by
+    0 ≤ inc ∧ inc - exp = periodNet start finish txns := by
   induction txns with
   | nil => simp [periodTotals, periodNet]
   | cons t rest ih =>
@@ -288,20 +291,49 @@ theorem periodTotals_conservation (start finish : Int) (txns : List ReportTxn)
     · simpa [he, periodNet] using hrest
     · simp only [he, Bool.not_true, Bool.false_eq_true, ↓reduceIte, List.filter_cons,
         List.map_cons, List.sum_cons]
-      by_cases hpos : 0 < t.amount
-      · have hc : 0 ≤ t.converted := convert_nonneg t.rateNum t.rateDen t.amount (by omega)
-        simp only [hpos, ↓reduceIte]
+      by_cases hmb : t.moneyBack = true ∧ 0 < t.amount
+      · simp only [hmb.1, hmb.2, decide_true, Bool.and_self, ↓reduceIte]
         have := hrest; simp only [periodNet] at this; omega
+      · have hmbF : (t.moneyBack && decide (0 < t.amount)) = false := by
+          cases h1 : t.moneyBack
+          · simp
+          · have hnp : ¬(0 < t.amount) := fun hp => hmb ⟨h1, hp⟩
+            simp [hnp]
+        simp only [hmbF, Bool.false_eq_true, ↓reduceIte]
+        by_cases hpos : 0 < t.amount
+        · have hc : 0 ≤ t.converted := convert_nonneg t.rateNum t.rateDen t.amount (by omega)
+          simp only [hpos, ↓reduceIte]
+          have := hrest; simp only [periodNet] at this; omega
+        · by_cases hneg : t.amount < 0
+          · have hc : t.converted ≤ 0 := convert_nonpos t.rateNum t.rateDen t.amount (by omega)
+            have habs : (t.converted.natAbs : Int) = -t.converted := by omega
+            simp only [hpos, hneg, ↓reduceIte]
+            have := hrest; simp only [periodNet] at this; omega
+          · have hzero : t.amount = 0 := by omega
+            have hcz : t.converted = 0 := by
+              unfold ReportTxn.converted; rw [hzero]; exact convert_zero _ _ hdt
+            simp only [hpos, hneg, ↓reduceIte]
+            have := hrest; simp only [periodNet] at this; omega
+
+/-- **Expense non-negativity without money-back entries.** When no transaction is marked
+`moneyBack`, total expense is also non-negative. -/
+theorem periodTotals_exp_nonneg (start finish : Int) (txns : List ReportTxn)
+    (hnoMB : ∀ t ∈ txns, t.moneyBack = false) :
+    0 ≤ (periodTotals start finish txns).2 := by
+  induction txns with
+  | nil => simp [periodTotals]
+  | cons t rest ih =>
+    have hrest := ih fun r hr => hnoMB r (List.mem_cons_of_mem _ hr)
+    have ht := hnoMB t List.mem_cons_self
+    unfold periodTotals
+    cases he : t.eligible start finish
+    · simpa [he] using hrest
+    · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, ht, Bool.false_and]
+      by_cases hpos : 0 < t.amount
+      · simp only [hpos, ↓reduceIte]; exact hrest
       · by_cases hneg : t.amount < 0
-        · have hc : t.converted ≤ 0 := convert_nonpos t.rateNum t.rateDen t.amount (by omega)
-          have habs : (t.converted.natAbs : Int) = -t.converted := by omega
-          simp only [hpos, hneg, ↓reduceIte]
-          have := hrest; simp only [periodNet] at this; omega
-        · have hzero : t.amount = 0 := by omega
-          have hcz : t.converted = 0 := by
-            unfold ReportTxn.converted; rw [hzero]; exact convert_zero _ _ hdt
-          simp only [hpos, hneg, ↓reduceIte]
-          have := hrest; simp only [periodNet] at this; omega
+        · simp only [hpos, hneg, ↓reduceIte]; omega
+        · simp only [hpos, hneg, ↓reduceIte]; exact hrest
 
 /-- **Exclusions.** Transfers, excluded-from-reports entries, and out-of-range dates add nothing. -/
 theorem periodTotals_excludes (start finish : Int) (t : ReportTxn) (rest : List ReportTxn)
@@ -345,14 +377,14 @@ theorem periodTotals_split_range (start mid finish : Int)
             have e2 : t.eligible mid finish = false := by simp [ReportTxn.eligible, hnotm]
             have e3 : t.eligible start finish = true := by simp [ReportTxn.eligible, ht, hc, hs, hf]
             simp only [e1, e2, e3, Bool.not_true, Bool.not_false, Bool.false_eq_true, ↓reduceIte]
-            by_cases hp : 0 < t.amount <;> by_cases hn : t.amount < 0 <;> simp [hp, hn] <;> omega
+            cases t.moneyBack <;> by_cases hp : 0 < t.amount <;> by_cases hn : t.amount < 0 <;> simp [hp, hn] <;> omega
           · by_cases hf : t.day < finish
             · have hmge : mid ≤ t.day := by omega
               have e1 : t.eligible start mid = false := by simp [ReportTxn.eligible, hm]
               have e2 : t.eligible mid finish = true := by simp [ReportTxn.eligible, ht, hc, hmge, hf]
               have e3 : t.eligible start finish = true := by simp [ReportTxn.eligible, ht, hc, hs, hf]
               simp only [e1, e2, e3, Bool.not_true, Bool.not_false, Bool.false_eq_true, ↓reduceIte]
-              by_cases hp : 0 < t.amount <;> by_cases hn : t.amount < 0 <;> simp [hp, hn] <;> omega
+              cases t.moneyBack <;> by_cases hp : 0 < t.amount <;> by_cases hn : t.amount < 0 <;> simp [hp, hn] <;> omega
             · have e1 : t.eligible start mid = false := by simp [ReportTxn.eligible, hm]
               have e2 : t.eligible mid finish = false := by simp [ReportTxn.eligible, hf]
               have e3 : t.eligible start finish = false := by simp [ReportTxn.eligible, hf]

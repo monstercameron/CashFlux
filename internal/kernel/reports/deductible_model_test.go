@@ -73,7 +73,7 @@ func seedDeductibleEntries(t *testing.T, f *kerneltest.Fixture, year int, encode
 		acctID := strings.ToLower(p[5])
 		tx := domain.Transaction{
 			ID: fmt.Sprintf("t%d", i), AccountID: acctID, CategoryID: catID,
-			Date: inDay, Amount: money.New(amt, p[5]), Reviewed: true,
+			Date: inDay, Amount: money.New(amt, p[5]), MoneyBack: kind == 1 && amt > 0, Reviewed: true,
 		}
 		switch kind {
 		case 2:

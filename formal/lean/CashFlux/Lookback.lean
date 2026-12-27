@@ -303,14 +303,13 @@ theorem flow_noRate_mem (entries : List FlowEntry) (c : String) :
   simp only [flow, List.not_mem_nil, false_or] at h ⊢
   exact h
 
-/-- **Signs of flow**: when rated income values are non-negative and rated spent values are
-non-positive (guaranteed by `counted.kindOf`), `in.amount ≥ 0`, `out.amount ≥ 0`, and
-`kept.amount ≥ 0 ↔ out.amount ≤ in.amount`. -/
+/-- **Signs of flow**: when rated income values are non-negative, `in.amount ≥ 0` and
+`kept.amount ≥ 0 ↔ out.amount ≤ in.amount`, even when unlinked money back produces positive
+`.spent` entries (so `out.amount` can be negative when more money came back than was spent). -/
 theorem flow_signs (entries : List FlowEntry)
-    (hin : ∀ e ∈ entries, e.kind = .income → e.noRate = false → 0 ≤ e.value)
-    (hout : ∀ e ∈ entries, e.kind = .spent → e.noRate = false → e.value ≤ 0) :
+    (hin : ∀ e ∈ entries, e.kind = .income → e.noRate = false → 0 ≤ e.value) :
     let f := flow entries
-    0 ≤ f.inSum.amount ∧ 0 ≤ f.outSum.amount ∧
+    0 ≤ f.inSum.amount ∧
     (0 ≤ f.keptSum.amount ↔ f.outSum.amount ≤ f.inSum.amount) := by
   have sum_nonneg : ∀ (xs : List Int), (∀ x ∈ xs, 0 ≤ x) → 0 ≤ xs.sum := by
     intro xs hxs
@@ -320,7 +319,7 @@ theorem flow_signs (entries : List FlowEntry)
       have hx := hxs x List.mem_cons_self
       have hr := ih fun y hy => hxs y (List.mem_cons_of_mem _ hy)
       simp only [List.sum_cons]; omega
-  obtain ⟨hIn, hOut⟩ := flow_side_amounts entries
+  obtain ⟨hIn, _⟩ := flow_side_amounts entries
   have hInPos : 0 ≤ (flow entries).inSum.amount := by
     rw [hIn]
     apply sum_nonneg
@@ -331,18 +330,60 @@ theorem flow_signs (entries : List FlowEntry)
     have := hin e heMem hcond.1.2 hcond.2
     simp only [onSide, hcond.1.2, reduceCtorEq, ↓reduceIte, beq_iff_eq]
     omega
-  have hOutPos : 0 ≤ (flow entries).outSum.amount := by
-    rw [hOut]
-    apply sum_nonneg
-    intro x hx
-    obtain ⟨e, he, rfl⟩ := List.mem_map.mp hx
-    obtain ⟨heMem, hcond⟩ := List.mem_filter.mp he
-    simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at hcond
-    have := hout e heMem hcond.1.2 hcond.2
-    simp only [onSide, hcond.1.2, beq_self_eq_true, ↓reduceIte]
-    omega
   have hrec := (flow_kept_reconciles entries).1
-  exact ⟨hInPos, hOutPos, by omega⟩
+  exact ⟨hInPos, by omega⟩
+
+/-- **Non-negative spending without positive money-back entries**: when every rated `.spent` entry
+is non-positive, `out.amount ≥ 0`. -/
+theorem flow_out_nonneg_without_moneyBack (entries : List FlowEntry)
+    (hout : ∀ e ∈ entries, e.kind = .spent → e.noRate = false → e.value ≤ 0) :
+    0 ≤ (flow entries).outSum.amount := by
+  have sum_nonneg : ∀ (xs : List Int), (∀ x ∈ xs, 0 ≤ x) → 0 ≤ xs.sum := by
+    intro xs hxs
+    induction xs with
+    | nil => simp
+    | cons x rest ih =>
+      have hx := hxs x List.mem_cons_self
+      have hr := ih fun y hy => hxs y (List.mem_cons_of_mem _ hy)
+      simp only [List.sum_cons]; omega
+  obtain ⟨_, hOut⟩ := flow_side_amounts entries
+  rw [hOut]
+  apply sum_nonneg
+  intro x hx
+  obtain ⟨e, he, rfl⟩ := List.mem_map.mp hx
+  obtain ⟨heMem, hcond⟩ := List.mem_filter.mp he
+  simp only [Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at hcond
+  have := hout e heMem hcond.1.2 hcond.2
+  simp only [onSide, hcond.1.2, beq_self_eq_true, ↓reduceIte]
+  omega
+
+/-- **Unlinked money back lowers spending and never adds to income**: prepending a rated positive
+`.spent` entry leaves `in.amount` unchanged, lowers `out.amount` by `e.value`, and raises
+`kept.amount` by `e.value`. -/
+theorem flow_moneyBack_lowers_spending (e : FlowEntry) (rest : List FlowEntry)
+    (hkind : e.kind = .spent) (hrate : e.noRate = false) (hpos : 0 < e.value) :
+    let f0 := flow rest
+    let f1 := flow (e :: rest)
+    f1.inSum.amount = f0.inSum.amount ∧
+    f1.outSum.amount = f0.outSum.amount - e.value ∧
+    f1.keptSum.amount = f0.keptSum.amount + e.value := by
+  obtain ⟨hIn0, hOut0⟩ := flow_side_amounts rest
+  obtain ⟨hIn1, hOut1⟩ := flow_side_amounts (e :: rest)
+  have hact : activeEntry e.own e.value = true := by
+    unfold activeEntry
+    have hne : e.value ≠ 0 := by omega
+    simp [hne]
+  have hInEq : (flow (e :: rest)).inSum.amount = (flow rest).inSum.amount := by
+    rw [hIn1, hIn0]
+    simp [hact, hkind]
+  have hOutEq : (flow (e :: rest)).outSum.amount = (flow rest).outSum.amount - e.value := by
+    rw [hOut1, hOut0]
+    simp only [List.filter_cons, hact, hkind, beq_self_eq_true, hrate, Bool.not_false,
+      Bool.and_self, ↓reduceIte, List.map_cons, List.sum_cons, onSide]
+    omega
+  have hrec0 := (flow_kept_reconciles rest).1
+  have hrec1 := (flow_kept_reconciles (e :: rest)).1
+  exact ⟨hInEq, hOutEq, by omega⟩
 
 /-! ### Signed apportionment (`money.Allocate`) -/
 

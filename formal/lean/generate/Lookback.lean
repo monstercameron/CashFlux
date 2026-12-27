@@ -68,7 +68,15 @@ private def flowRowsVectors : List String :=
         (⟨.income, 500, 0, true, "JPY", [⟨0, [("gift", 1)]⟩]⟩, [500]),
         (⟨.moved, -50000, -50000, false, "USD", [⟨-50000, [("", 1)]⟩]⟩, [-50000]),
         (⟨.nothing, -1200, -1200, false, "USD", [⟨-1200, [("food", 1)]⟩]⟩, [-1200]),
-        (⟨.income, 0, 0, false, "USD", [⟨0, [("food", 1)]⟩]⟩, [0]) ] ]
+        (⟨.income, 0, 0, false, "USD", [⟨0, [("food", 1)]⟩]⟩, [0]) ],
+      -- Unlinked money back (#922): lowers spending on its own day and is never income.
+      [ (⟨.income, 500000, 500000, false, "USD", [⟨500000, [("salary", 1)]⟩]⟩, [500000]),
+        (⟨.spent, -10000, -10000, false, "USD", [⟨-10000, [("food", 1)]⟩]⟩, [-10000]),
+        (⟨.spent, 3500, 3500, false, "USD", [⟨3500, [("food", 1)]⟩]⟩, [3500]) ],
+      -- More money back than spent (negative outSum and negative category row) + unrated money back.
+      [ (⟨.spent, -2000, -2000, false, "USD", [⟨-2000, [("food", 1)]⟩]⟩, [-2000]),
+        (⟨.spent, 5000, 5000, false, "USD", [⟨3000, [("food", 1)]⟩, ⟨2000, [("travel", 1)]⟩]⟩, [3000, 2000]),
+        (⟨.spent, 1500, 0, true, "CHF", [⟨0, [("food", 1)]⟩]⟩, [1500]) ] ]
   let rand : List (List (SplitEntry × List Int)) := (randoms 1101 120).map fun s =>
     let n := s % 6 + 1
     (List.range n).map fun i =>
@@ -84,7 +92,9 @@ private def flowRowsVectors : List String :=
       let noRate := curIdx ≥ 2
       let mag : Int := (draw (next (si + 1)) 20 : Nat)
       let own := match kind with
-        | .spent => if mag == 0 then -1 else -mag
+        | .spent =>
+          let m := if mag == 0 then 1 else mag
+          if (si / 11) % 4 == 0 then m else -m
         | .income => mag
         | .moved => -mag
         | .nothing => -mag

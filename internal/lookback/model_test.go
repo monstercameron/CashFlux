@@ -183,6 +183,10 @@ func checkFlowAndRowsVector(t *testing.T, lineNo int, fields []string) {
 				txn.ExcludeFromReports = true
 			case "M":
 				txn.TransferAccountID = "savings"
+			case "S":
+				if ownAmt > 0 {
+					txn.MoneyBack = true
+				}
 			}
 			lineItems := strings.Split(p[5], "|")
 			if len(lineItems) == 1 {

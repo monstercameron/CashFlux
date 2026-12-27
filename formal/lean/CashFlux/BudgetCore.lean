@@ -297,6 +297,18 @@ theorem classify_spend_trichotomy (spent limit : Int) (nearBps : Nat)
       · constructor <;> intro h <;> first | contradiction | omega
       · constructor <;> intro h <;> first | contradiction | omega
 
+/-- **Over-refunded spending budget is always ok.** When more money came back than was spent
+(`spent < 0`) under a positive limit and positive near threshold, the budget is `.ok` (#922). -/
+theorem classify_spend_neg_ok (spent limit : Int) (nearBps : Nat)
+    (hl : 0 < limit) (hs : spent < 0) (hb : 0 < nearBps) :
+    classify spent limit nearBps = .ok := by
+  unfold classify reaches
+  have hnotover : ¬(spent > limit) := by omega
+  have hnl : ¬(limit ≤ 0) := by omega
+  have hle : spent ≤ 0 := by omega
+  have hnb : ¬(nearBps = 0) := by omega
+  simp [hnotover, hnl, hle, hnb]
+
 /-- **Spending monotonicity.** Spending more never improves a spending budget's health state. -/
 theorem classify_spend_mono {s1 s2 : Int} (limit : Int) (nearBps : Nat) (h : s1 ≤ s2) :
     (classify s1 limit nearBps).rank ≤ (classify s2 limit nearBps).rank := by
@@ -371,6 +383,18 @@ theorem evalStatus_conserves (dir : Direction) (limit spent : Int) (nearBps : Na
   simp only [evalStatus, Bool.false_eq_true, ↓reduceIte]
   omega
 
+/-- **Money back improves a spending budget.** Lowering `spent` by `back > 0` increases
+`remaining` by `back`, never raises `pct`, and never worsens the budget's state (#922). -/
+theorem evalStatus_moneyBack_lowers_spent (limit spent back : Int) (nearBps : Nat)
+    (hl : 0 < limit) (hb : 0 < back) :
+    let s1 := evalStatus .spend false limit spent nearBps
+    let s2 := evalStatus .spend false limit (spent - back) nearBps
+    s2.remaining = s1.remaining + back ∧
+    s2.pct ≤ s1.pct ∧
+    s2.state.rank ≤ s1.state.rank := by
+  simp only [evalStatus, classifyDirected, Bool.false_eq_true, ↓reduceIte]
+  refine ⟨by omega, percentSpent_mono limit hl (by omega), classify_spend_mono limit nearBps (by omega)⟩
+
 /-- **Tracking-only budgets never flag near or over** and expose zero cap/remaining/percent. -/
 theorem evalStatus_trackingOnly (dir : Direction) (limit spent : Int) (nearBps : Nat) :
     let s := evalStatus dir true limit spent nearBps
@@ -406,6 +430,18 @@ theorem spentCovered_empty_rollup (txns : List CoveredTxn) (base : Nat → Bool)
     spentCovered txns (fun id => base id || false) = spentCovered txns base := by
   have h : (fun id => base id || false) = base := by funext id; simp
   rw [h]
+
+/-- **Covered money back lowers rollup spending.** Adding a covered entry with negative
+contribution `-back` (unlinked money back) lowers `spentCovered` by `back` (#922). -/
+theorem spentCovered_add_moneyBack (catId : Nat) (back : Int) (rest : List CoveredTxn)
+    (covers : Nat → Bool) (hcov : covers catId = true) :
+    spentCovered (⟨catId, true, -back⟩ :: rest) covers = spentCovered rest covers - back := by
+  show (⟨catId, true, -back⟩ :: rest).foldl
+    (fun acc t => if t.eligible && covers t.catId then acc + t.amount else acc) 0 =
+    spentCovered rest covers - back
+  simp only [List.foldl_cons, Bool.true_and, hcov, ↓reduceIte]
+  rw [spentCovered_foldl_shift]
+  omega
 
 /-- **Rollup monotonicity.** Expanding category coverage (e.g. adding child sub-categories)
 never decreases covered spending when contributions are non-negative. -/

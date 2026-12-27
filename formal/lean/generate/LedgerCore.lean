@@ -73,8 +73,8 @@ def throughVectors : List String :=
     let b2n := fun b => if b then 1 else 0
     s!"0\t{opening}\t{hc}\t{cutoff}\t{r1.1}\t{r1.2.1}\t{b2n r1.2.2}\t{r2.1}\t{r2.2.1}\t{b2n r2.2.2}\t{r3.1}\t{r3.2.1}\t{b2n r3.2.2}\t{bal}\t{cleared}\t{runStr}"
 
-/-- Kind 2: PeriodTotals across USD/EUR/JPY/KWD with transfers, report exclusions, and range edges.
-flags bit 0 = isTransfer, bit 1 = excludeFromReports.
+/-- Kind 2: PeriodTotals across USD/EUR/JPY/KWD with transfers, report exclusions, moneyBack (#922), and range edges.
+flags bit 0 = isTransfer, bit 1 = excludeFromReports, bit 2 = moneyBack.
 Format (16 fields):
 2, start, finish, d1, a1, cur1, fl1, d2, a2, cur2, fl2, d3, a3, cur3, fl3, wantInc:wantExp -/
 def periodTotalsVectors : List String :=
@@ -82,7 +82,11 @@ def periodTotalsVectors : List String :=
     [ (10, 20, [(9, 1000, 0, 0), (10, 2000, 1, 0), (20, -3000, 0, 0)]),
       (10, 20, [(10, -1, 1, 0), (15, 1, 1, 0), (19, -50, 2, 0)]),
       (10, 20, [(12, 5000, 0, 1), (13, -4000, 0, 2), (14, 1000, 3, 0)]),
-      (10, 20, [(11, 0, 0, 0), (12, -100, 3, 0), (19, 100, 2, 0)]) ]
+      (10, 20, [(11, 0, 0, 0), (12, -100, 3, 0), (19, 100, 2, 0)]),
+      -- Money back lowers expense and never adds to income (including negative net expense and FX).
+      (10, 20, [(11, 50000, 0, 0), (12, -10000, 0, 0), (15, 3500, 0, 4)]),
+      (10, 20, [(11, -2000, 0, 0), (12, 5000, 0, 4), (15, 1000, 1, 4)]),
+      (10, 20, [(11, 3500, 0, 5), (12, 3500, 0, 6), (15, -1000, 0, 4)]) ]
   let randCases := (randoms 803 200).map fun (s : Nat) =>
     let start : Int := Int.ofNat ((s % 10) + 5)
     let finish : Int := start + Int.ofNat (((s / 10) % 15) + 1)
@@ -90,7 +94,7 @@ def periodTotalsVectors : List String :=
       let d : Int := start - 2 + Int.ofNat ((next (s + k) / 3) % 20)
       let a := signedDraw (s + 10 + k) 22
       let cur := (next (s + 20 + k) / 5) % 4
-      let fl := (next (s + 30 + k) / 7) % 4
+      let fl := (next (s + 30 + k) / 7) % 8
       (d, a, cur, fl)
     (start, finish, [mkRow 1, mkRow 2, mkRow 3])
   (edgeCases ++ randCases).map fun (start, finish, rows) =>
@@ -101,7 +105,8 @@ def periodTotalsVectors : List String :=
       let (rn, rd) := curRate r.2.2.1
       { day := r.1, amount := r.2.1, rateNum := rn, rateDen := rd,
         isTransfer := (r.2.2.2 % 2) = 1,
-        countsInReports := ((r.2.2.2 / 2) % 2) = 0 : ReportTxn }
+        countsInReports := ((r.2.2.2 / 2) % 2) = 0,
+        moneyBack := ((r.2.2.2 / 4) % 2) = 1 : ReportTxn }
     let (inc, exp) := periodTotals start finish [toTxn r1, toTxn r2, toTxn r3]
     s!"2\t{start}\t{finish}\t{r1.1}\t{r1.2.1}\t{r1.2.2.1}\t{r1.2.2.2}\t{r2.1}\t{r2.2.1}\t{r2.2.2.1}\t{r2.2.2.2}\t{r3.1}\t{r3.2.1}\t{r3.2.2.1}\t{r3.2.2.2}\t{inc}:{exp}"
 
