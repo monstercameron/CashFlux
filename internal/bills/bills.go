@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -209,7 +210,7 @@ func Upcoming(accounts []domain.Account, now time.Time) []Bill {
 // from Planning. Positive recurring items are income and are skipped. A recurring
 // item whose NextDue is in the past is advanced by cadence until it lands on or
 // after now, bounded to avoid bad imported schedules looping forever.
-func UpcomingAll(accounts []domain.Account, recurring []domain.Recurring, now time.Time) []Bill {
+func UpcomingAll(accounts []domain.Account, recurring []domain.Recurring, now time.Time, rates currency.Rates) []Bill {
 	out := Upcoming(accounts, now)
 	for _, r := range recurring {
 		if r.Paused || !r.Amount.IsNegative() {
@@ -224,7 +225,7 @@ func UpcomingAll(accounts []domain.Account, recurring []domain.Recurring, now ti
 		}
 		out = append(out, ofItem(r, next, now))
 	}
-	out = PayersOf(accounts, recurring).Merge(out)
+	out = PayersOf(accounts, recurring, rates).Merge(out)
 	// One merge rule for the whole app (C340). This function used to run its own
 	// dedupe with the OPPOSITE survivor — it dropped the recurring flow and kept
 	// the liability's statement row — so /bills and the recurring agenda disagreed

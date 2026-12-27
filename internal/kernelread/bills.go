@@ -86,6 +86,27 @@ func (d DueDates) Settled(billID string, due time.Time) (bool, error) {
 	return d.Booked(item, due)
 }
 
+// SettledOn returns the day on which a Settled due date was paid or marked as paid, as the calendar at now's
+// place has it. It is zero for one that was skipped, because then no payment is meant.
+func (d DueDates) SettledOn(billID string, due, now time.Time) (time.Time, error) {
+	at, marked := d.Marked[domain.OccurrenceKey(billID, due)]
+	if marked && (bills.Skipped(at) || at == 0) {
+		return time.Time{}, nil
+	}
+	if marked {
+		return dateutil.RecordedDay(time.Unix(at, 0), now), nil
+	}
+	item, repeats := bills.RecurringIDFromAccount(billID)
+	if !repeats {
+		return time.Time{}, nil
+	}
+	payment, there, err := kernel.Get(d.r, kernel.Transactions, d.Matched[billmatch.Key(item, due)])
+	if err != nil || !there {
+		return time.Time{}, err
+	}
+	return dateutil.CalendarDayUTC(payment.Date), nil
+}
+
 // longestCatchUp bounds how many due dates one item can move past at once.
 const longestCatchUp = 600
 

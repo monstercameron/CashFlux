@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -19,7 +20,7 @@ func TestUpcomingAllPropagatesAutopay(t *testing.T) {
 		{ID: "rent", Label: "Rent", Amount: money.New(-120000, "USD"), Cadence: domain.CadenceMonthly, NextDue: now.AddDate(0, 0, 5), Autopay: true},
 		{ID: "gym", Label: "Gym", Amount: money.New(-5000, "USD"), Cadence: domain.CadenceMonthly, NextDue: now.AddDate(0, 0, 6), Autopay: false},
 	}
-	out := UpcomingAll(nil, recs, now)
+	out := UpcomingAll(nil, recs, now, currency.Rates{})
 	got := map[string]bool{}
 	for _, b := range out {
 		got[b.Name] = b.Autopay

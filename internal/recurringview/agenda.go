@@ -99,7 +99,7 @@ func BuildAgendaSpan(in AgendaSpanInput) AgendaSpan {
 	span := AgendaSpan{Base: base}
 
 	// OccurrencesWithin owns recurring/liability merge and duplicate policy.
-	billOccurrences := bills.OccurrencesWithin(in.Accounts, rewound, start, in.Until)
+	billOccurrences := bills.OccurrencesWithin(in.Accounts, rewound, start, in.Until, rates)
 	span.Occurrences = make([]AgendaOccurrence, 0, len(billOccurrences)+len(in.Recurring))
 	for _, bill := range billOccurrences {
 		rid, hasSchedule := bills.RecurringIDFromAccount(bill.AccountID)

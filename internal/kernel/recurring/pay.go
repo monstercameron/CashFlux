@@ -149,7 +149,7 @@ func (p Payment) of(item domain.Recurring) (domain.Recurring, error) {
 func (s service) MarkAllPaid(ctx context.Context, bills ...Bill) (kernel.Receipt, error) {
 	return s.do(ctx, "markPaid", func(tx *kernel.Tx) error {
 		for _, bill := range bills {
-			if err := mark(tx, bill.ID, bill.Due); err != nil {
+			if err := mark(tx, bill.ID, bill.Due, tx.Now()); err != nil {
 				return err
 			}
 		}
@@ -179,10 +179,11 @@ func (s service) SetKeep(ctx context.Context, amount money.Money) (kernel.Receip
 }
 
 func (s service) MarkPaid(ctx context.Context, billID string, due time.Time) (kernel.Receipt, error) {
-	return s.do(ctx, "markPaid", func(tx *kernel.Tx) error { return mark(tx, billID, due) })
+	return s.do(ctx, "markPaid", func(tx *kernel.Tx) error { return mark(tx, billID, due, tx.Now()) })
 }
 
-func mark(tx *kernel.Tx, billID string, due time.Time) error {
+// mark remembers that a due date is paid. at is now, or bills.PaidAt for a payment that is entered with it.
+func mark(tx *kernel.Tx, billID string, due, at time.Time) error {
 	due, err := kernelread.NamedDay(tx, billID, due)
 	if err != nil {
 		return err
@@ -191,7 +192,7 @@ func mark(tx *kernel.Tx, billID string, due time.Time) error {
 	if err != nil {
 		return err
 	}
-	if raw, err = bills.MarkPaid(raw, billID, due, tx.Now()); err != nil {
+	if raw, err = bills.MarkPaid(raw, billID, due, at); err != nil {
 		return err
 	}
 	return kernel.SetValue(tx, kernel.Values, bills.PaidKey, raw)
@@ -359,7 +360,7 @@ func book(tx *kernel.Tx, expected, item domain.Recurring, due, when time.Time, n
 	if err := kernel.SetValue(tx, kernel.Values, bills.BookedKey(item.ID, due), string(receipt)); err != nil {
 		return err
 	}
-	return mark(tx, bills.RecurringBill(item.ID), due)
+	return mark(tx, bills.RecurringBill(item.ID), due, bills.PaidAt(tx.Now(), when))
 }
 
 // payment returns the transactions to book. A payment to a debt is a transfer to it, whatever was paid

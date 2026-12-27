@@ -100,7 +100,7 @@ func (h Household) holdsCash(account domain.Account) bool {
 
 // Owed lists the bills that have to come out of the cash; see Owe.
 func (h Household) Owed() (Owed, error) {
-	owed, err := Owe(h.Accounts, h.Recurring, h.Settled, h.Today)
+	owed, err := Owe(h.Accounts, h.Recurring, h.Settled, h.Today, h.Rates)
 	if err != nil {
 		return Owed{}, err
 	}

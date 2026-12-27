@@ -58,16 +58,31 @@ func TestPartOfABillLeavesTheRest(t *testing.T) {
 }
 
 func TestLeftAfter(t *testing.T) {
-	due := accounts.TransferBill{Amount: usd(200_00)}
-	for name, c := range map[string]struct{ arrives, want money.Money }{
-		"nothing":          {usd(0), usd(200_00)},
-		"a part":           {usd(50_00), usd(150_00)},
-		"a cent too few":   {usd(199_99), usd(1)},
-		"all of it":        {usd(200_00), usd(0)},
-		"more":             {usd(500_00), usd(0)},
-		"another currency": {money.New(50_00, "EUR"), usd(0)},
+	eur := func(minor int64) money.Money { return money.New(minor, "EUR") }
+	yen := func(minor int64) money.Money { return money.New(minor, "JPY") }
+	same := accounts.TransferBill{Amount: usd(200_00), InDebt: usd(200_00)}
+	// €160.00 is $200.00 at 1.25.
+	other := accounts.TransferBill{Amount: eur(160_00), InDebt: usd(200_00)}
+	noRate := accounts.TransferBill{Amount: eur(160_00)}
+	for name, c := range map[string]struct {
+		due                 accounts.TransferBill
+		sent, arrives, want money.Money
+	}{
+		"nothing":                               {same, usd(0), usd(0), usd(200_00)},
+		"a part":                                {same, usd(50_00), usd(50_00), usd(150_00)},
+		"a cent too few":                        {same, usd(199_99), usd(199_99), usd(1)},
+		"all of it":                             {same, usd(200_00), usd(200_00), usd(0)},
+		"more":                                  {same, usd(500_00), usd(500_00), usd(0)},
+		"a part of a bill in euros, in dollars": {other, usd(50_00), usd(50_00), usd(150_00)},
+		"a part of a bill in euros, in euros":   {other, eur(60_00), usd(75_00), eur(100_00)},
+		"all of a bill in euros, in dollars":    {other, usd(200_00), usd(200_00), usd(0)},
+		"all euros of the bill, and the bank gave too few":    {other, eur(160_00), usd(198_00), eur(0)},
+		"a part from an account in yen":                       {other, yen(7500), usd(50_00), usd(150_00)},
+		"a part from an account in yen, of a bill in dollars": {same, yen(7500), usd(50_00), usd(150_00)},
+		"without a rate the person decides":                   {noRate, usd(50_00), usd(50_00), money.Money{}},
+		"without a rate, in the currency of the bill":         {noRate, eur(60_00), usd(75_00), eur(100_00)},
 	} {
-		if got := due.LeftAfter(c.arrives); got != c.want {
+		if got := c.due.LeftAfter(c.sent, c.arrives); got != c.want {
 			t.Errorf("%s: %v is left, want %v", name, got, c.want)
 		}
 	}

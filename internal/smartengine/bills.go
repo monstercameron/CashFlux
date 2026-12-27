@@ -193,7 +193,7 @@ const bl10DueWindow = 5 // "due soon" window for the pay-all nudge
 func bl10PayAllDue(in Input) []smart.Insight {
 	var n int
 	var total int64
-	for _, b := range bills.UpcomingAll(in.Accounts, in.Recurring, in.Now) {
+	for _, b := range bills.UpcomingAll(in.Accounts, in.Recurring, in.Now, in.Rates) {
 		if b.DaysUntil < 0 || b.DaysUntil > bl10DueWindow {
 			continue
 		}
@@ -228,7 +228,7 @@ func bl5OptimalPayDate(in Input) []smart.Insight {
 	nextPay := dateutil.NextMonthlyDue(in.Now, payday)
 	var beforeN int
 	var beforeTotal int64
-	for _, b := range bills.UpcomingAll(in.Accounts, in.Recurring, in.Now) {
+	for _, b := range bills.UpcomingAll(in.Accounts, in.Recurring, in.Now, in.Rates) {
 		if b.DueDate.Before(in.Now) || !b.DueDate.Before(nextPay) {
 			continue
 		}
@@ -336,7 +336,7 @@ func bl8PaycheckGrouping(in Input) []smart.Insight {
 	nextPay := dateutil.NextMonthlyDue(in.Now, payday)
 	var n int
 	var total int64
-	for _, b := range bills.UpcomingAll(in.Accounts, in.Recurring, in.Now) {
+	for _, b := range bills.UpcomingAll(in.Accounts, in.Recurring, in.Now, in.Rates) {
 		if b.DueDate.Before(in.Now) || !b.DueDate.Before(nextPay) {
 			continue
 		}
@@ -505,11 +505,11 @@ func bl6LateFeeRisk(in Input) []smart.Insight {
 const (
 	billsHorizon      = 45                  // days to look ahead for bill coverage
 	missedGraceDays   = repay.GraceDays + 1 // open through day 5, missed from day 6 (ADR 0002 rule 14)
-	missedWindowDays  = 45     // ignore due dates older than this (stale)
-	priceMinCount     = 3      // occurrences before a price change is trusted
-	priceMinIncrease  = 5      // ignore < 5% wobble as noise
-	sinkingMinAnnual  = 200_00 // only nudge sinking funds for bills ≥ $200/yr
-	priceJumpMinDelta = 1_00   // ignore < $1 absolute change
+	missedWindowDays  = 45                  // ignore due dates older than this (stale)
+	priceMinCount     = 3                   // occurrences before a price change is trusted
+	priceMinIncrease  = 5                   // ignore < 5% wobble as noise
+	sinkingMinAnnual  = 200_00              // only nudge sinking funds for bills ≥ $200/yr
+	priceJumpMinDelta = 1_00                // ignore < $1 absolute change
 )
 
 // SMART-BL2 — Can-you-cover-it check. Projects total liquid cash over the
@@ -524,7 +524,7 @@ func bl2CanCover(in Input) []smart.Insight {
 	when := in.Now.AddDate(0, 0, proj.BreachDay)
 	detailKey, detailFmt := "smart.bl2.detail", "Projecting your recurring bills against liquid cash, the balance dips to about %s around %s."
 	detailArgs := []any{in.hmoney(proj.MinBalance), when.Format("Jan 2")}
-	if up := bills.UpcomingAll(in.Accounts, in.Recurring, in.Now); len(up) > 0 {
+	if up := bills.UpcomingAll(in.Accounts, in.Recurring, in.Now, in.Rates); len(up) > 0 {
 		soon := up[0]
 		detailKey, detailFmt = "smart.bl2.detailSoon", detailFmt+" %s (%s) is due %s."
 		detailArgs = append(detailArgs, soon.Name, in.amount(soon.Amount), soon.DueDate.Format("Jan 2"))
@@ -576,6 +576,7 @@ func bl3MissedBill(in Input) []smart.Insight {
 			Refunds:  in.Refunds,
 			Today:    today,
 			Dealt:    in.Dealt,
+			Rates:    in.Rates,
 		}
 		if of, err := h.Payments(a); err == nil {
 			if due, err := of.On(dateutil.CalendarDayUTC(prevDue)); err == nil {

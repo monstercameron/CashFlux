@@ -32,7 +32,7 @@ func PendingMonth(accounts []domain.Account, recurring []domain.Recurring, txns 
 	}
 	rates.Base = base
 	out := PendingMonthSummary{Total: money.Zero(base)}
-	all := UpcomingAll(accounts, recurring, now)
+	all := UpcomingAll(accounts, recurring, now, rates)
 	if len(all) == 0 {
 		return out
 	}

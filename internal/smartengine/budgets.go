@@ -271,7 +271,7 @@ func (in Input) trailingExpenseByCategory() map[string]int64 {
 func (in Input) billsRestOfMonthBase() int64 {
 	_, monthEnd := dateutil.MonthRange(in.Now)
 	var total int64
-	for _, b := range bills.UpcomingAll(in.Accounts, in.Recurring, in.Now) {
+	for _, b := range bills.UpcomingAll(in.Accounts, in.Recurring, in.Now, in.Rates) {
 		if b.DueDate.After(monthEnd) {
 			continue
 		}

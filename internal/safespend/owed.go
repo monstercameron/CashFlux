@@ -9,6 +9,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -32,14 +33,14 @@ func (o Owed) All() []bills.Bill { return slices.Concat(o.Late, o.Open) }
 // Owe lists what is owed. Whatever is charged to a card or to another account that holds no cash is
 // left out: it takes cash when the card is paid, and that payment is due by itself. An item that
 // names no account counts as paid from cash.
-func Owe(accounts []domain.Account, recurring []domain.Recurring, settled bills.Settled, today time.Time) (Owed, error) {
+func Owe(accounts []domain.Account, recurring []domain.Recurring, settled bills.Settled, today time.Time, rates currency.Rates) (Owed, error) {
 	if settled == nil {
 		settled = func(string, time.Time) (bool, error) { return false, nil }
 	}
 	if err := fits(accounts, recurring); err != nil {
 		return Owed{}, err
 	}
-	due, err := bills.Outstanding(accounts, recurring, settled, today, Until(today))
+	due, err := bills.Outstanding(accounts, recurring, settled, today, Until(today), rates)
 	if err != nil {
 		return Owed{}, err
 	}
@@ -72,7 +73,7 @@ func (h Household) Next() ([]bills.Bill, error) {
 	first := Until(h.Today).AddDate(0, 0, 1)
 	last := Until(h.Today).AddDate(0, 0, NextDays)
 	var out []bills.Bill
-	for _, bill := range bills.OccurrencesWithin(h.Accounts, h.Recurring, first, last) {
+	for _, bill := range bills.OccurrencesWithin(h.Accounts, h.Recurring, first, last, h.Rates) {
 		named := bill.Named()
 		done, err := settled(bill.AccountID, named)
 		if err != nil {
@@ -116,7 +117,7 @@ func fromCash(due []bills.Bill, accounts []domain.Account, recurring []domain.Re
 // full. What has no exchange rate is left out, as in Saving.
 func (h Household) EachMonth() (map[string]money.Money, error) {
 	first := Until(h.Today).AddDate(0, 0, 1)
-	due := bills.OccurrencesWithin(h.Accounts, h.Recurring, first, first.AddDate(1, 0, -1))
+	due := bills.OccurrencesWithin(h.Accounts, h.Recurring, first, first.AddDate(1, 0, -1), h.Rates)
 	out := map[string]money.Money{}
 	for _, bill := range fromCash(due, h.Accounts, h.Recurring, h.Today) {
 		i := slices.IndexFunc(h.Accounts, func(a domain.Account) bool { return a.ID == pays(bill) && a.IsLiability() })

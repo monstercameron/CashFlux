@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -75,7 +76,7 @@ const maxOverdue = 600
 // would turn a forgotten item into a large debt. A bill the biller collects is never behind,
 // because nobody has to act. The payment of a debt without an item is not in it either: see Behind. What was due
 // before an item was cancelled is still open.
-func Outstanding(accounts []domain.Account, recurring []domain.Recurring, settled Settled, today, until time.Time) ([]Bill, error) {
+func Outstanding(accounts []domain.Account, recurring []domain.Recurring, settled Settled, today, until time.Time, rates currency.Rates) ([]Bill, error) {
 	var out []Bill
 	yesterday := dateOnly(today).AddDate(0, 0, -1)
 	for _, item := range recurring {
@@ -87,7 +88,7 @@ func Outstanding(accounts []domain.Account, recurring []domain.Recurring, settle
 			out = append(out, bill)
 		}
 	}
-	for _, bill := range OccurrencesWithin(accounts, recurring, today, until) {
+	for _, bill := range OccurrencesWithin(accounts, recurring, today, until, rates) {
 		named := bill.Named()
 		done, err := settled(bill.AccountID, named)
 		if err != nil {

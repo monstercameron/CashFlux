@@ -257,7 +257,7 @@ func (b *books) stated(account domain.Account) (money.Money, error) {
 // hasBillsUntil reports whether any bill (open, overdue, or behind debt minimum) is due up to day,
 // without running dues.Book.Ahead's incomes, entered future transactions, or totals.
 func (b *books) hasBillsUntil(day time.Time) (bool, error) {
-	open, err := bills.Outstanding(b.Accounts, b.Items, b.Settled, b.Today, day)
+	open, err := bills.Outstanding(b.Accounts, b.Items, b.Settled, b.Today, day, b.Rates)
 	if err != nil {
 		return false, err
 	}

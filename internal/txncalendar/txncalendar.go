@@ -180,7 +180,7 @@ func MonthCashflowWithAccounts(anchor time.Time, weekStart time.Weekday, txns []
 	}
 	start := dateutil.MonthStart(anchor)
 	end := dateutil.AddMonths(start, 1).AddDate(0, 0, -1)
-	liabilityBills := bills.OccurrencesWithin(accounts, recurring, start, end)
+	liabilityBills := bills.OccurrencesWithin(accounts, recurring, start, end, rates)
 	byDay := make(map[string][]Ghost)
 	for _, bill := range liabilityBills {
 		if _, recurringBill := bills.RecurringIDFromAccount(bill.AccountID); recurringBill {
@@ -362,7 +362,7 @@ type Ghost struct {
 	// otherwise.
 	Scheduled time.Time
 	NotPosted bool
-	Liability   bool
+	Liability bool
 }
 
 func (g Ghost) named() time.Time {

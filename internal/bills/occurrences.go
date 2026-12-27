@@ -7,6 +7,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
@@ -31,8 +32,8 @@ import (
 // (V-sweep C340). Deduping here rather than at the call sites is the point:
 // three of the four callers had simply forgotten to, and a correctness rule a
 // caller can forget is not a rule.
-func OccurrencesWithin(accounts []domain.Account, recurring []domain.Recurring, now, until time.Time) []Bill {
-	return Within(DedupeObligations(occurrencesRaw(accounts, recurring, now, until), recurring), now, until)
+func OccurrencesWithin(accounts []domain.Account, recurring []domain.Recurring, now, until time.Time, rates currency.Rates) []Bill {
+	return Within(DedupeObligations(occurrencesRaw(accounts, recurring, now, until, rates), recurring), now, until)
 }
 
 // Within returns the bills that are due from from to until, both included. A payment that somebody
@@ -45,7 +46,7 @@ func Within(list []Bill, from, until time.Time) []Bill {
 // occurrencesRaw projects the schedules without collapsing the dual bill
 // identity. Only OccurrencesWithin calls it — the raw list is an intermediate,
 // never an answer.
-func occurrencesRaw(accounts []domain.Account, recurring []domain.Recurring, now, until time.Time) []Bill {
+func occurrencesRaw(accounts []domain.Account, recurring []domain.Recurring, now, until time.Time, rates currency.Rates) []Bill {
 	end := dateutil.CalendarDayUTC(until)
 	var out []Bill
 	for _, a := range accounts {
@@ -88,5 +89,5 @@ func occurrencesRaw(accounts []domain.Account, recurring []domain.Recurring, now
 	sort.Slice(out, func(i, j int) bool {
 		return billLess(out[i], out[j])
 	})
-	return PayersOf(accounts, recurring).Merge(out)
+	return PayersOf(accounts, recurring, rates).Merge(out)
 }

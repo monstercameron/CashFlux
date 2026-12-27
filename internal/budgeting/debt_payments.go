@@ -33,8 +33,8 @@ type debtBill struct {
 	payers []domain.Recurring
 }
 
-func payingDebt(r domain.Recurring, all []domain.Recurring, accounts []domain.Account) debtBill {
-	debt, ok := debtOf(r, all, accounts)
+func payingDebt(r domain.Recurring, all []domain.Recurring, accounts []domain.Account, rates currency.Rates) debtBill {
+	debt, ok := debtOf(r, all, accounts, rates)
 	if !ok {
 		return debtBill{}
 	}
@@ -43,7 +43,7 @@ func payingDebt(r domain.Recurring, all []domain.Recurring, accounts []domain.Ac
 		if !other.Active() || !other.Amount.IsNegative() || other.Smooths() {
 			continue // what is spread over months is paid from what was set aside
 		}
-		if to, ok := debtOf(other, all, accounts); ok && to.ID == debt.ID {
+		if to, ok := debtOf(other, all, accounts, rates); ok && to.ID == debt.ID {
 			out.payers = append(out.payers, other)
 		}
 	}
@@ -55,7 +55,7 @@ func payingDebt(r domain.Recurring, all []domain.Recurring, accounts []domain.Ac
 
 // debtOf returns the debt that a bill pays: the one it is linked to or that its name tells, or else the one
 // whose own payment it is, on the same day and for the same amount, which Bills shows as one with it.
-func debtOf(r domain.Recurring, all []domain.Recurring, accounts []domain.Account) (domain.Account, bool) {
+func debtOf(r domain.Recurring, all []domain.Recurring, accounts []domain.Account, rates currency.Rates) (domain.Account, bool) {
 	if debt, ok := txnclassify.DebtPaidBy(r, accounts); ok || r.PaysNoDebt || r.PaysAccountID != "" || r.Cadence != domain.CadenceMonthly {
 		return debt, ok
 	}
@@ -63,7 +63,7 @@ func debtOf(r domain.Recurring, all []domain.Recurring, accounts []domain.Accoun
 		if !account.IsLiability() || account.Archived || account.MinPayment.Abs() != r.Amount.Abs() {
 			continue
 		}
-		if item, ok := (repay.Household{Accounts: accounts, Items: all}).Item(account); ok && item.ID == r.ID {
+		if item, ok := (repay.Household{Accounts: accounts, Items: all, Rates: rates}).Item(account); ok && item.ID == r.ID {
 			return account, true
 		}
 	}
@@ -165,7 +165,7 @@ type billPaid struct {
 // the currency of the result.
 // It counts all the days it is given: the caller passes CountedUntil as the end.
 func payBill(budget domain.Budget, bills []domain.Recurring, posted []domain.Transaction, claimed []bool, accounts []domain.Account, byID map[string]domain.Account, r domain.Recurring, mag int64, start, end time.Time, code string, rates currency.Rates) (billPaid, error) {
-	out := billPaid{debt: payingDebt(r, bills, accounts), start: start}
+	out := billPaid{debt: payingDebt(r, bills, accounts, rates), start: start}
 	if end.After(start) {
 		out.payments = r.Payments(start, end.Add(-1))
 	}
@@ -241,7 +241,7 @@ func (p billPaid) open(r domain.Recurring, bills []domain.Recurring, accounts []
 			first = payment.Day
 		}
 	}
-	if own < total && !p.debt.standsFor(r, bills, accounts) {
+	if own < total && !p.debt.standsFor(r, bills, accounts, rates) {
 		return own, day, nil
 	}
 	return total, first, nil
@@ -249,11 +249,11 @@ func (p billPaid) open(r domain.Recurring, bills []domain.Recurring, accounts []
 
 // standsFor reports whether Bills shows the bill as the payment of the debt, so that StillDue knows all that
 // was paid for it.
-func (d debtBill) standsFor(r domain.Recurring, bills []domain.Recurring, accounts []domain.Account) bool {
+func (d debtBill) standsFor(r domain.Recurring, bills []domain.Recurring, accounts []domain.Account, rates currency.Rates) bool {
 	debt, ok := domain.AccountByID(accounts, d.id)
 	if d.id == "" || !ok {
 		return false
 	}
-	item, ok := (repay.Household{Accounts: accounts, Items: bills}).Item(debt)
+	item, ok := (repay.Household{Accounts: accounts, Items: bills, Rates: rates}).Item(debt)
 	return ok && item.ID == r.ID
 }

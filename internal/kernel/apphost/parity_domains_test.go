@@ -704,7 +704,7 @@ func (p *parityChecker) compareBillsDue() {
 	recs := p.oldApp.Recurring()
 	until := p.today.AddDate(0, 0, 30)
 
-	oldOcc := bills.DedupeObligations(bills.OccurrencesWithin(accts, recs, p.now, until), recs)
+	oldOcc := bills.DedupeObligations(bills.OccurrencesWithin(accts, recs, p.now, until, currency.Rates{}), recs)
 	var oldSum int64
 	oldMissing := map[string]bool{}
 	oldCount := 0

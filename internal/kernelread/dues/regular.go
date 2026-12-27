@@ -78,7 +78,7 @@ func (b Book) Minimums() ([]Due, error) {
 	if cached, ok := b.ahead[to]; ok {
 		list = cached
 	} else {
-		open, err := bills.Outstanding(b.Accounts, b.Items, b.Settled, b.Today, to)
+		open, err := bills.Outstanding(b.Accounts, b.Items, b.Settled, b.Today, to, b.Rates)
 		if err != nil {
 			return nil, err
 		}

@@ -65,14 +65,14 @@ func (p *Payments) open(due time.Time) (rest int64, part, waiting bool, err erro
 	if slices.ContainsFunc(p.moves, func(m move) bool { return m.unsure != nil && m.day.After(found.To) }) {
 		return 0, false, false, nil
 	}
-	paid, err := p.PaidFor(due)
+	paid, err := p.given(due)
 	if err != nil {
 		return 0, false, false, err
 	}
 	if ever, err := p.ever(due); err != nil || !ever {
 		return 0, false, false, err
 	}
-	rest = least(p.account) - paid
+	rest = p.asks(due) - paid
 	if p.known {
 		all, err := ending(p.account, p.owed, p.today)
 		if err != nil {

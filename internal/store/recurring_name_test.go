@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -61,7 +62,7 @@ func TestABillWithoutANameIsCounted(t *testing.T) {
 			t.Errorf("%s: names %q", way, names)
 		}
 		var sum int64
-		for _, b := range bills.OccurrencesWithin(nil, items, recurringToday, recurringToday.AddDate(0, 0, 7)) {
+		for _, b := range bills.OccurrencesWithin(nil, items, recurringToday, recurringToday.AddDate(0, 0, 7), currency.Rates{}) {
 			sum += b.Amount.Amount
 		}
 		if want := int64(1_400_00 + 50_00 + 7_00); sum != want {

@@ -295,6 +295,9 @@ func TestPaymentsMatchTheProvedModel(t *testing.T) {
 			if err != nil {
 				t.Fatalf("line %d: PaidFor(nextDue): %v", idx+1, err)
 			}
+			if paidCurr.Currency != acct.Currency || paidNext.Currency != acct.Currency {
+				t.Fatalf("line %d: PaidFor is in %s and %s, want %s", idx+1, paidCurr.Currency, paidNext.Currency, acct.Currency)
+			}
 			done, err := p.Done(due)
 			if err != nil {
 				t.Fatalf("line %d: Done(due): %v", idx+1, err)
@@ -328,11 +331,11 @@ func TestPaymentsMatchTheProvedModel(t *testing.T) {
 					idx+1, got.To.Format("2006-01-02"), gotNext.From.Format("2006-01-02"), wantNextFrom.Format("2006-01-02"))
 			}
 			// 3. Once-per-cent oldest-first PaidFor & Done match the proved model and conserve inflow.
-			if paidCurr != wantPaidCurr || paidNext != wantPaidNext {
-				t.Fatalf("line %d: PaidFor=(curr=%d next=%d), want=(%d %d)", idx+1, paidCurr, paidNext, wantPaidCurr, wantPaidNext)
+			if paidCurr.Amount != wantPaidCurr || paidNext.Amount != wantPaidNext {
+				t.Fatalf("line %d: PaidFor=(curr=%d next=%d), want=(%d %d)", idx+1, paidCurr.Amount, paidNext.Amount, wantPaidCurr, wantPaidNext)
 			}
-			if paidCurr+paidNext > inflow {
-				t.Fatalf("line %d: PaidFor conservation violated: %d + %d > inflow %d", idx+1, paidCurr, paidNext, inflow)
+			if paidCurr.Amount+paidNext.Amount > inflow {
+				t.Fatalf("line %d: PaidFor conservation violated: %d + %d > inflow %d", idx+1, paidCurr.Amount, paidNext.Amount, inflow)
 			}
 			if done != wantDoneCurr || doneNext != wantDoneNext {
 				t.Fatalf("line %d: Done=(curr=%v next=%v), want=(%v %v)", idx+1, done, doneNext, wantDoneCurr, wantDoneNext)

@@ -176,7 +176,7 @@ func (c *card) due(debts *kernelread.Debts) error {
 		return nil
 	}
 	next := bills.NextDue(c.account.DueDayOfMonth, debts.Today)
-	done, err := debts.Done(c.account, next)
+	done, err := debts.Met(c.account, next)
 	if err != nil {
 		return err
 	}

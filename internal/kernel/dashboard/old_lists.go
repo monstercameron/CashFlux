@@ -27,7 +27,7 @@ func (f *facts) unpaidBills() ([]bills.Bill, error) {
 	if err != nil {
 		return nil, err
 	}
-	coming := bills.UpcomingAll(f.household, f.recurring, f.today)
+	coming := bills.UpcomingAll(f.household, f.recurring, f.today, f.rates)
 	unpaid := bills.FilterPaid(coming, func(bill bills.Bill) bool {
 		return slices.ContainsFunc(bill.Identities(), func(id string) bool {
 			done, readErr := payable.Settled(id, bill.Named())

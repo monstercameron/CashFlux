@@ -98,7 +98,7 @@ func readDebts(r kernel.Reader, now time.Time, accounts []domain.Account, all []
 			d.stored[account.ID] = balance
 		}
 	}
-	d.bills = repay.Household{Accounts: d.InUse, Rows: d.Rows, Stated: d.Stated, Today: d.Today}
+	d.bills = repay.Household{Accounts: d.InUse, Rows: d.Rows, Stated: d.Stated, Today: d.Today, Rates: d.Rates}
 	links, err := kernel.List(r, kernel.TxnLinks)
 	if err != nil {
 		return nil, err
@@ -118,6 +118,7 @@ func readDebts(r kernel.Reader, now time.Time, accounts []domain.Account, all []
 		return nil, err
 	}
 	d.bills.Dealt = d.dueDates.Settled
+	d.bills.DealtOn = func(billID string, due time.Time) (time.Time, error) { return d.dueDates.SettledOn(billID, due, now) }
 	d.bills = d.bills.Remembering()
 	return d, kernel.Turn(r)
 }
@@ -309,7 +310,7 @@ func ofNextSummary(account domain.Account, stated int64, first time.Time, day in
 // the saved payment is what is paid.
 func (d *Debts) PaidEachMonth(account domain.Account) (each money.Money, bill string) {
 	each = account.MinPayment
-	payers := bills.PayersOf(d.InUse, d.items)
+	payers := bills.PayersOf(d.InUse, d.items, d.Rates)
 	if !payers.Covered(account.ID) {
 		return each, ""
 	}
@@ -384,6 +385,12 @@ func (d *Debts) Payments(account domain.Account) (*repay.Payments, error) {
 // of a debt or of a bill, goes by this answer.
 func (d *Debts) Done(account domain.Account, due time.Time) (bool, error) {
 	return d.bills.Done(account, due)
+}
+
+// Met reports whether a due date of a debt is Done or got at least the smallest payment that the lender asks
+// for. A bill of the household that asks for more is still open then.
+func (d *Debts) Met(account domain.Account, due time.Time) (bool, error) {
+	return d.bills.Met(account, due)
 }
 
 // Rest returns what is left to pay for a due date of a debt that is not done, of the payment that is saved.

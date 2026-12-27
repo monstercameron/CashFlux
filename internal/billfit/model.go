@@ -74,7 +74,7 @@ func Prepare(in Input) *Prepared {
 			desc:   categorytree.DescendantsOfAll(in.Categories, b.TrackedCategoryIDs()),
 		})
 	}
-	p.upcoming = bills.UpcomingAll(in.Accounts, in.Recurring, in.Now)
+	p.upcoming = bills.UpcomingAll(in.Accounts, in.Recurring, in.Now, in.Rates)
 	return p
 }
 

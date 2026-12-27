@@ -75,9 +75,9 @@ func TestRatedRecalcMatchesTheProvedModel(t *testing.T) {
 	vectors(t, "loan-rated-recalc.tsv", 17, func(v []int64) {
 		opening := v[0]
 		type step struct {
-			month          int
-			paid, rate     int64
-			corr, wantInt  int64
+			month         int
+			paid, rate    int64
+			corr, wantInt int64
 		}
 		steps := []step{
 			{int(v[1]), v[2], v[3], v[4], v[13]},

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -16,7 +17,7 @@ func TestOccurrencesWithinProjectsMonthlyLiability(t *testing.T) {
 		ID: "card", Name: "Card", Class: domain.ClassLiability,
 		DueDayOfMonth: 15, MinPayment: money.New(-5000, "USD"),
 	}}
-	got := OccurrencesWithin(accts, nil, now, now.AddDate(0, 0, 60))
+	got := OccurrencesWithin(accts, nil, now, now.AddDate(0, 0, 60), currency.Rates{})
 	if len(got) != 2 {
 		t.Fatalf("60-day window should hold 2 monthly occurrences, got %d", len(got))
 	}
@@ -39,7 +40,7 @@ func TestOccurrencesWithinClampsMonthEnd(t *testing.T) {
 		ID: "loan", Name: "Loan", Class: domain.ClassLiability,
 		DueDayOfMonth: 31, MinPayment: money.New(-10000, "USD"),
 	}}
-	got := OccurrencesWithin(accts, nil, now, time.Date(2026, 3, 31, 0, 0, 0, 0, time.UTC))
+	got := OccurrencesWithin(accts, nil, now, time.Date(2026, 3, 31, 0, 0, 0, 0, time.UTC), currency.Rates{})
 	want := []time.Time{
 		time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC),
 		time.Date(2026, 2, 28, 0, 0, 0, 0, time.UTC),
@@ -63,7 +64,7 @@ func TestOccurrencesWithinStepsRecurringCadence(t *testing.T) {
 		{ID: "pay", Label: "Paycheck", Amount: money.New(250000, "USD"), Cadence: domain.CadenceBiweekly,
 			NextDue: time.Date(2026, 7, 3, 0, 0, 0, 0, time.UTC)}, // income — skipped
 	}
-	got := OccurrencesWithin(nil, recs, now, now.AddDate(0, 0, 28))
+	got := OccurrencesWithin(nil, recs, now, now.AddDate(0, 0, 28), currency.Rates{})
 	if len(got) != 4 {
 		t.Fatalf("4 weekly occurrences fit in 28 days (Jul 6/13/20/27), got %d", len(got))
 	}
@@ -88,8 +89,8 @@ func TestOccurrencesWithinFirstMatchesUpcomingAll(t *testing.T) {
 		{ID: "rent", Label: "Rent", Amount: money.New(-90000, "USD"), Cadence: domain.CadenceMonthly,
 			NextDue: time.Date(2026, 7, 28, 0, 0, 0, 0, time.UTC), Autopay: true},
 	}
-	single := UpcomingAll(accts, recs, now)
-	multi := OccurrencesWithin(accts, recs, now, now.AddDate(0, 0, 60))
+	single := UpcomingAll(accts, recs, now, currency.Rates{})
+	multi := OccurrencesWithin(accts, recs, now, now.AddDate(0, 0, 60), currency.Rates{})
 	for _, s := range single {
 		found := false
 		for _, m := range multi {
@@ -117,7 +118,7 @@ func TestOccurrencesWithinRecurringBillDueTodayInNewYork(t *testing.T) {
 		Cadence: domain.CadenceMonthly, NextDue: due,
 	}}
 
-	got := OccurrencesWithin(nil, recurring, now, until)
+	got := OccurrencesWithin(nil, recurring, now, until, currency.Rates{})
 	if len(got) != 1 {
 		t.Fatalf("occurrences = %d, want today's recurring bill", len(got))
 	}
@@ -133,7 +134,7 @@ func TestOccurrencesWithinSkipsPausedRecurring(t *testing.T) {
 		Cadence: domain.CadenceMonthly, NextDue: now, Paused: true,
 	}}
 
-	if got := OccurrencesWithin(nil, recurring, now, now.AddDate(0, 0, 60)); len(got) != 0 {
+	if got := OccurrencesWithin(nil, recurring, now, now.AddDate(0, 0, 60), currency.Rates{}); len(got) != 0 {
 		t.Fatalf("occurrences = %+v, want no occurrences for paused recurring", got)
 	}
 }
@@ -151,7 +152,7 @@ func TestOccurrencesWithinSkipsLoanBeforeOriginationDate(t *testing.T) {
 		MinPayment:      money.New(45000, "USD"),
 		OriginationDate: time.Date(2026, time.May, 1, 0, 0, 0, 0, time.UTC),
 	}
-	got := OccurrencesWithin([]domain.Account{loan}, nil, now, until)
+	got := OccurrencesWithin([]domain.Account{loan}, nil, now, until, currency.Rates{})
 	if len(got) != 2 {
 		t.Fatalf("expected only May 15 and June 15 occurrences on/after origination, got %+v", got)
 	}

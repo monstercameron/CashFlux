@@ -85,10 +85,11 @@ func TestBillsPaymentsAndRepayRandom(t *testing.T) {
 		d := bills.NextDue(dueDay, startDay.AddDate(0, -1, 0))
 		end := today.AddDate(0, 3, 0)
 		for !d.After(end) {
-			got, err := p.PaidFor(d)
+			given, err := p.PaidFor(d)
 			if err != nil {
 				t.Fatalf("trial %d PaidFor(%v): %v", trial, d, err)
 			}
+			got := given.Amount
 			if got < 0 {
 				t.Fatalf("trial %d PaidFor(%v) negative: %d", trial, d, got)
 			}

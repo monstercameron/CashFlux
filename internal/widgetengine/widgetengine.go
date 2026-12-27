@@ -292,7 +292,7 @@ func resolveSource(s domain.Source, dc DataCtx) (domain.Frame, error) {
 		case "transactions-full":
 			return widgetsource.RichTransactions(dc.Transactions, dc.Accounts, dc.Categories), nil
 		case "bills":
-			return widgetsource.UpcomingBills(dc.Accounts, dc.Recurring, dc.Now), nil
+			return widgetsource.UpcomingBills(dc.Accounts, dc.Recurring, dc.Now, dc.Rates), nil
 		case "spending-breakdown":
 			return widgetsource.SpendingBreakdown(dc.Categories, dc.Transactions, dc.Rates, dc.Start, dc.End), nil
 		default:

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -23,7 +24,7 @@ func TestUpcomingAllClassifiesRecurringLiabilityPaymentAsTransfer(t *testing.T) 
 		ID: "mortgage-payment", Label: "Mortgage payment", Amount: money.New(-148000, "USD"),
 		Cadence: domain.CadenceMonthly, NextDue: d(2026, time.November, 1), AccountID: "checking",
 	}}
-	got := UpcomingAll(accounts, recurring, d(2026, time.October, 20))
+	got := UpcomingAll(accounts, recurring, d(2026, time.October, 20), currency.Rates{})
 	if len(got) != 1 {
 		t.Fatalf("upcoming bills = %d, want one", len(got))
 	}
@@ -119,7 +120,7 @@ func TestUpcomingAllIncludesRecurringOutflows(t *testing.T) {
 		},
 	}
 
-	got := UpcomingAll(accounts, recurring, now)
+	got := UpcomingAll(accounts, recurring, now, currency.Rates{})
 	if len(got) != 3 {
 		t.Fatalf("got %d bills, want account + 2 recurring outflows: %+v", len(got), got)
 	}
@@ -145,7 +146,7 @@ func TestUpcomingAllSkipsInvalidRecurring(t *testing.T) {
 		{ID: "", Label: "No ID", Amount: money.New(-100, "USD"), Cadence: domain.CadenceMonthly, NextDue: now},
 		{ID: "nolabel", Amount: money.New(-100, "USD"), Cadence: domain.CadenceMonthly, NextDue: now},
 		{ID: "nodue", Label: "No due", Amount: money.New(-100, "USD"), Cadence: domain.CadenceMonthly},
-	}, now)
+	}, now, currency.Rates{})
 	if len(got) != 0 {
 		t.Fatalf("invalid recurring produced bills: %+v", got)
 	}
@@ -158,7 +159,7 @@ func TestUpcomingAllSkipsPausedRecurring(t *testing.T) {
 		Cadence: domain.CadenceMonthly, NextDue: now, Paused: true,
 	}}
 
-	if got := UpcomingAll(nil, recurring, now); len(got) != 0 {
+	if got := UpcomingAll(nil, recurring, now, currency.Rates{}); len(got) != 0 {
 		t.Fatalf("upcoming bills = %+v, want no bills for paused recurring", got)
 	}
 }
@@ -175,7 +176,7 @@ func TestUpcomingAllRecurringBillDueTodayInNewYork(t *testing.T) {
 		Cadence: domain.CadenceMonthly, NextDue: due,
 	}}
 
-	got := UpcomingAll(nil, recurring, now)
+	got := UpcomingAll(nil, recurring, now, currency.Rates{})
 	if len(got) != 1 {
 		t.Fatalf("upcoming bills = %d, want today's recurring bill", len(got))
 	}

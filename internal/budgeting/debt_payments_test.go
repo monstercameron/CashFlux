@@ -39,7 +39,7 @@ func TestTransfersPayTheBillsThatTheModelSays(t *testing.T) {
 			posted = append(posted, domain.Transaction{ID: strconv.Itoa(j), AccountID: "checking", TransferAccountID: "loan", Date: on(1 + j), Amount: money.New(-paid, "USD")})
 		}
 		for j, bill := range bills {
-			got, err := payingDebt(bill, bills, accounts).paidTo(budget, bill, 0, posted, on(1), on(32), "USD", rates)
+			got, err := payingDebt(bill, bills, accounts, rates).paidTo(budget, bill, 0, posted, on(1), on(32), "USD", rates)
 			if want := v[j] - v[9+j]; err != nil || got != want {
 				t.Fatalf("line %d (%v): bill %s got %d, %v, want %d", i+1, v, bill.ID, got, err, want)
 			}

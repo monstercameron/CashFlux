@@ -3,10 +3,12 @@
 package repay
 
 import (
+	"math"
 	"sync"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -69,13 +71,64 @@ type Payments struct {
 	owed      int64     // below zero when more was paid than was owed
 	known     bool
 	settled   func(due time.Time) (bool, error)
+	// dealtOn is the day on which a due date that is settled was dealt with, or zero when no payment of
+	// this debt was meant.
+	dealtOn func(due time.Time) (time.Time, error)
+	// names has the due date that the app booked a payment for, by the id of its entry.
+	names map[string]time.Time
+	// bill is what the household pays each month when it has a bill for the debt.
+	bill *billed
 
 	allocMu    sync.Mutex
 	allocReady bool
 	alloc      map[time.Time]paymentShare
 }
 
+// billed is the bill that a household has for the payments of a debt.
+type billed struct {
+	// amount is what it asks for from the month of a day on, and least the smallest payment of the lender in the
+	// same currency.
+	amount money.Money
+	from   time.Time
+	least  int64
+	// moves are those of the debt with every payment in that currency.
+	moves []move
+}
+
+// currency is the one in which what a due date asks for and what was given to it are compared.
+func (p *Payments) currency() string {
+	if p.bill != nil {
+		return p.bill.amount.Currency
+	}
+	return p.account.Currency
+}
+
+// counted are the moves in that currency.
+func (p *Payments) counted() []move {
+	if p.bill != nil {
+		return p.bill.moves
+	}
+	return p.moves
+}
+
+func (p *Payments) least() int64 {
+	if p.bill != nil {
+		return p.bill.least
+	}
+	return least(p.account)
+}
+
+// asks is what a due date asks for: the bill of the household from the month on in which it is due next,
+// and before that the payment that is saved for the debt. What the bill came to then is not known.
+func (p *Payments) asks(due time.Time) int64 {
+	if p.bill != nil && Months(p.bill.from, due) >= 0 {
+		return p.bill.amount.Amount
+	}
+	return p.least()
+}
+
 type move struct {
+	id  string
 	day time.Time
 	in  int64 // what it does to the balance as a person reads it
 	pay int64 // the part of it that is a payment
@@ -96,10 +149,10 @@ func NewPayments(account domain.Account, rows []domain.Transaction, refunds map[
 }
 
 func newPayments(account domain.Account, rows []domain.Transaction, refunds map[string]bool, stated int64, known bool, today time.Time, settled func(due time.Time) (bool, error), loadBuys func(reconcile.Convention) purchases) (*Payments, error) {
-	return newPaymentsCached(account, rows, refunds, stated, known, today, settled, loadBuys, nil)
+	return newPaymentsCached(account, rows, refunds, stated, known, today, settled, loadBuys, nil, currency.Rates{})
 }
 
-func newPaymentsCached(account domain.Account, rows []domain.Transaction, refunds map[string]bool, stated int64, known bool, today time.Time, settled func(due time.Time) (bool, error), loadBuys func(reconcile.Convention) purchases, loadMoves func(reconcile.Convention) ([]move, time.Time)) (*Payments, error) {
+func newPaymentsCached(account domain.Account, rows []domain.Transaction, refunds map[string]bool, stated int64, known bool, today time.Time, settled func(due time.Time) (bool, error), loadBuys func(reconcile.Convention) purchases, loadMoves func(reconcile.Convention) ([]move, time.Time), rates currency.Rates) (*Payments, error) {
 	p := &Payments{account: account, today: dateutil.CalendarDayUTC(today), known: known, settled: settled}
 	if known {
 		var err error
@@ -112,11 +165,11 @@ func newPaymentsCached(account domain.Account, rows []domain.Transaction, refund
 		p.moves, p.first = loadMoves(convention)
 		return p, nil
 	}
-	p.moves, p.first = buildMoves(account, rows, refunds, p.today, convention, loadBuys)
+	p.moves, p.first = buildMoves(account, rows, refunds, p.today, convention, loadBuys, rates)
 	return p, nil
 }
 
-func buildMoves(account domain.Account, rows []domain.Transaction, refunds map[string]bool, today time.Time, convention reconcile.Convention, loadBuys func(reconcile.Convention) purchases) ([]move, time.Time) {
+func buildMoves(account domain.Account, rows []domain.Transaction, refunds map[string]bool, today time.Time, convention reconcile.Convention, loadBuys func(reconcile.Convention) purchases, rates currency.Rates) ([]move, time.Time) {
 	var (
 		moves []move
 		first time.Time
@@ -124,7 +177,7 @@ func buildMoves(account domain.Account, rows []domain.Transaction, refunds map[s
 	)
 	for i := range rows {
 		row := &rows[i]
-		m := move{day: dateutil.CalendarDayUTC(row.Date)}
+		m := move{id: row.ID, day: dateutil.CalendarDayUTC(row.Date)}
 		if m.day.After(today) {
 			continue
 		}
@@ -148,7 +201,7 @@ func buildMoves(account domain.Account, rows []domain.Transaction, refunds map[s
 				}
 			}
 		case row.BillAccountID == account.ID:
-			m.pay = row.Amount.Abs().Amount
+			m.pay = inCurrencyOf(account, row.Amount, rates)
 		default:
 			continue
 		}
@@ -158,6 +211,22 @@ func buildMoves(account domain.Account, rows []domain.Transaction, refunds map[s
 		}
 	}
 	return moves, first
+}
+
+// inCurrencyOf is the size of an expense that was linked to the bill of a debt, in the currency of the debt.
+// Without an exchange rate it is the payment that is saved, because somebody said that it paid the bill.
+func inCurrencyOf(account domain.Account, amount money.Money, rates currency.Rates) int64 {
+	size, err := amount.AbsChecked()
+	if err != nil {
+		size.Amount = math.MaxInt64
+	}
+	if size.Currency == account.Currency || size.Currency == "" {
+		return size.Amount
+	}
+	if size, err = rates.Convert(size, account.Currency); err != nil {
+		return max(1, least(account))
+	}
+	return size.Amount
 }
 
 // On returns what the records say about a due date of the debt. It judges the history of whether

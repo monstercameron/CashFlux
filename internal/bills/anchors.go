@@ -5,6 +5,7 @@ package bills
 import (
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
 
@@ -26,15 +27,15 @@ import (
 // Note this is deliberately NOT domain.Recurring.AccountID: that field names the
 // FUNDING account an occurrence posts from, which nearly every flow carries, and
 // reading it as the anchor makes "account-tied" mean "exists".
-func LiabilityAnchors(accounts []domain.Account, recurring []domain.Recurring, now, until time.Time) map[string]string {
+func LiabilityAnchors(accounts []domain.Account, recurring []domain.Recurring, now, until time.Time, rates currency.Rates) map[string]string {
 	out := map[string]string{}
-	payers := PayersOf(accounts, recurring)
+	payers := PayersOf(accounts, recurring, rates)
 	for _, item := range recurring {
 		if debt, ok := payers.Debt(item.ID); ok {
 			out[item.ID] = debt.ID
 		}
 	}
-	merged := OccurrencesWithin(accounts, recurring, now, until)
+	merged := OccurrencesWithin(accounts, recurring, now, until, rates)
 	for _, b := range merged {
 		if b.AnchorAccountID == "" {
 			continue

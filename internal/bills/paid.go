@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
 
@@ -14,10 +15,21 @@ import (
 // domain.OccurrenceKey to the second it was marked.
 const PaidKey = "cashflux:occurrences:paid"
 
-// MarkPaid returns the stored list with one more due date marked. Marking one again only refreshes
-// its time. raw is empty when nothing is stored yet.
+// MarkPaid returns the stored list with one more due date marked. at is when it was marked, or PaidAt for one
+// that is marked with its payment. Marking one again only refreshes its time. raw is empty when nothing is
+// stored yet.
 func MarkPaid(raw, billID string, due, at time.Time) (string, error) {
 	return deal(raw, billID, due, at.Unix())
+}
+
+// PaidAt is the time to mark a due date with that is paid on a day: now when that is today, and else noon of
+// that day. The money that came in on that day is the payment that was meant; see repay.Household.DealtOn.
+func PaidAt(now, day time.Time) time.Time {
+	noon := time.Date(day.Year(), day.Month(), day.Day(), 12, 0, 0, 0, now.Location())
+	if noon.Unix() <= 0 || dateutil.CalendarDayUTC(now).Equal(dateutil.CalendarDayUTC(noon)) {
+		return now
+	}
+	return noon
 }
 
 // MarkSkipped returns the stored list with one more due date that nobody pays. Its time is stored below

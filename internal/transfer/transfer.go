@@ -146,10 +146,13 @@ func CanReceive(account domain.Account) bool {
 	return !account.Archived && account.Type != domain.TypeProperty && account.Type != domain.TypeVehicle
 }
 
+// RowPrefix starts the id of every row that is made here.
+const RowPrefix = "transfer-"
+
 // RowID is the id of one of the transactions of a transfer: "out", "in" or "fee".
 func RowID(id, side string) string {
 	sum := sha256.Sum256([]byte(id))
-	return "transfer-" + hex.EncodeToString(sum[:16]) + "-" + side
+	return RowPrefix + hex.EncodeToString(sum[:16]) + "-" + side
 }
 
 // groupID also depends on what is moved, so that an id used for two different transfers is noticed.

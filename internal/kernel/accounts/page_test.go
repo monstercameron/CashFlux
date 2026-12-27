@@ -417,7 +417,7 @@ func TestTransferFormOffersTheOpenBill(t *testing.T) {
 		return got
 	}
 	got := form("checking", "card")
-	if want := (accounts.TransferBill{BillDue: accounts.BillDue{ID: "card", Day: day(28)}, Amount: usd(25_00)}); got.Bill == nil || *got.Bill != want {
+	if want := (accounts.TransferBill{BillDue: accounts.BillDue{ID: "card", Day: day(28)}, Amount: usd(25_00), InDebt: usd(25_00)}); got.Bill == nil || *got.Bill != want {
 		t.Fatalf("the bill is %+v", got.Bill)
 	}
 	if first := got.Accounts[0]; len(got.Accounts) != 11 || first.AccountID != "euro" || first.Kind != accountkind.Cash || !got.Rated || !got.CanEdit {
@@ -441,7 +441,7 @@ func TestTransferFormOffersTheOpenBill(t *testing.T) {
 		domain.Recurring{ID: "rate", Label: "Rate", Amount: usd(-50_00), Cadence: domain.CadenceMonthly, NextDue: day(21), AccountID: "checking"})
 	kerneltest.Seed(t, f, kernel.Cancellations, domain.SubscriptionCancellation{ID: "gone", SubName: "Old", CancelledOn: day(2)})
 	got = form("checking", "loan")
-	if want := (accounts.TransferBill{BillDue: accounts.BillDue{ID: "recurring:rate", Day: day(21)}, Amount: usd(50_00)}); got.Bill == nil || *got.Bill != want {
+	if want := (accounts.TransferBill{BillDue: accounts.BillDue{ID: "recurring:rate", Day: day(21)}, Amount: usd(50_00), InDebt: usd(50_00)}); got.Bill == nil || *got.Bill != want {
 		t.Fatalf("the bill of the loan is %+v", got.Bill)
 	}
 	pay.ID, pay.Bill, pay.Amount, pay.ToAccountID = "pay-loan", &got.Bill.BillDue, got.Bill.Amount, "loan"

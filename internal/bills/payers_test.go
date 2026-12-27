@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/leanvectors"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -61,15 +62,15 @@ func TestABillWithALinkReplacesTheLineOfItsDebt(t *testing.T) {
 		"it begins next month":             {[]domain.Recurring{later}, "boat 03-15 62000, car 03-15 62000"},
 		"two loans alike, and one is said": {[]domain.Recurring{billOf("a", 62000, on(3, 15), ""), billOf("b", 62000, on(3, 15), "boat")}, "recurring:a 03-15 62000, recurring:b 03-15 62000"},
 	} {
-		if got := listed(OccurrencesWithin([]domain.Account{car, boat}, c.bills, on(3, 1), on(3, 31))); got != c.want {
+		if got := listed(OccurrencesWithin([]domain.Account{car, boat}, c.bills, on(3, 1), on(3, 31), currency.Rates{})); got != c.want {
 			t.Errorf("%s:\n  %s\n  %s", name, got, c.want)
 		}
 	}
-	list := OccurrencesWithin([]domain.Account{car, boat}, []domain.Recurring{billOf("b", 70000, on(3, 12), "car")}, on(3, 1), on(3, 31))
+	list := OccurrencesWithin([]domain.Account{car, boat}, []domain.Recurring{billOf("b", 70000, on(3, 12), "car")}, on(3, 1), on(3, 31), currency.Rates{})
 	if b := list[0]; b.TransferAccountID != "car" || b.TransferAccountName != "Car loan" || b.AnchorAccountID != "car" {
 		t.Errorf("the bill says %+v", b)
 	}
-	if got := LiabilityAnchors([]domain.Account{car, boat}, []domain.Recurring{yearly}, on(3, 1), on(3, 31)); got["b"] != "car" {
+	if got := LiabilityAnchors([]domain.Account{car, boat}, []domain.Recurring{yearly}, on(3, 1), on(3, 31), currency.Rates{}); got["b"] != "car" {
 		t.Errorf("a yearly bill pays %q", got["b"])
 	}
 }
@@ -113,14 +114,14 @@ func TestWhichBillPaysWhichDebtMatchesTheProvedModel(t *testing.T) {
 			}
 			bills = append(bills, item)
 		}
-		payers := PayersOf(debts, bills)
+		payers := PayersOf(debts, bills, currency.Rates{})
 		for b, item := range bills {
 			debt, _ := payers.Debt(item.ID)
 			if want := v[22+b]; debt.ID != strings.TrimPrefix(strconv.FormatInt(want, 10), "0") {
 				t.Fatalf("line %d: bill %d pays %q, the model says %d: %v", i+1, b, debt.ID, want, v)
 			}
 		}
-		list := OccurrencesWithin(debts, bills, on(3, 1), on(3, 31))
+		list := OccurrencesWithin(debts, bills, on(3, 1), on(3, 31), currency.Rates{})
 		for d, debt := range debts {
 			if got := payers.Covered(debt.ID); got != (v[25+d] == 1) {
 				t.Fatalf("line %d: debt %s covered %v, the model says %d: %v", i+1, debt.ID, got, v[25+d], v)

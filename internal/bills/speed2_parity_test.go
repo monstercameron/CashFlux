@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -53,7 +54,7 @@ func TestOutstandingShortCircuitsMergedIdentities(t *testing.T) {
 		calls = append(calls, id)
 		return done[id], nil
 	}
-	got, err := Outstanding(accounts, recurring, settled, day(18), day(28))
+	got, err := Outstanding(accounts, recurring, settled, day(18), day(28), currency.Rates{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +87,7 @@ func BenchmarkBillsOutstanding(b *testing.B) {
 	b.Run("Outstanding", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			if _, err := Outstanding(accounts, recurring, settled, today, until); err != nil {
+			if _, err := Outstanding(accounts, recurring, settled, today, until, currency.Rates{}); err != nil {
 				b.Fatal(err)
 			}
 		}

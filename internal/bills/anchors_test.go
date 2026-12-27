@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -38,7 +39,7 @@ func TestLiabilityAnchors(t *testing.T) {
 			NextDue: onDay(2026, 8, 1), AccountID: funding},
 	}
 
-	got := LiabilityAnchors(accounts, recurring, now, until)
+	got := LiabilityAnchors(accounts, recurring, now, until, currency.Rates{})
 	want := map[string]string{
 		"rec-carpay":   "acct-carloan",
 		"rec-mortgage": "acct-mortgage",
@@ -61,7 +62,7 @@ func TestLiabilityAnchors(t *testing.T) {
 // TestLiabilityAnchorsEmpty keeps the helper honest on an empty household — no
 // accounts, no flows, no panic, no phantom anchors.
 func TestLiabilityAnchorsEmpty(t *testing.T) {
-	got := LiabilityAnchors(nil, nil, time.Now(), time.Now().AddDate(0, 0, 45))
+	got := LiabilityAnchors(nil, nil, time.Now(), time.Now().AddDate(0, 0, 45), currency.Rates{})
 	if len(got) != 0 {
 		t.Errorf("got %v, want empty", got)
 	}

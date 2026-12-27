@@ -547,7 +547,7 @@ func addBillsSmartVars(out map[string]float64, d Data, major func(int64) float64
 		settled = func(string, time.Time) (bool, error) { return false, nil }
 	}
 	today := dateutil.DayStart(d.Now)
-	occurrences, err := bills.Outstanding(d.Accounts, d.Recurring, settled, d.Now, d.Now.AddDate(0, 0, horizonDays))
+	occurrences, err := bills.Outstanding(d.Accounts, d.Recurring, settled, d.Now, d.Now.AddDate(0, 0, horizonDays), d.Rates)
 	if err != nil {
 		return
 	}

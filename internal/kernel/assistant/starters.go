@@ -52,7 +52,7 @@ func readPageStart(r kernel.Reader, now time.Time) (today time.Time, empty bool,
 		}
 		return *loadedDues, nil
 	}
-	hasBills, err := hasStarterBills(r, now, today, accounts, ensureDues)
+	hasBills, err := hasStarterBills(r, now, today, accounts, rates, ensureDues)
 	if err != nil {
 		return today, false, nil, err
 	}
@@ -101,7 +101,7 @@ func hasCashAccount(accounts []domain.Account, today time.Time) bool {
 
 // hasStarterBills reports whether any bill or debt minimum is due up to month end, checking
 // non-debt recurring bills directly from DueDates so ReadDebts is skipped when one is open.
-func hasStarterBills(r kernel.Reader, now, today time.Time, accounts []domain.Account, ensureDues func() (dues.Book, error)) (bool, error) {
+func hasStarterBills(r kernel.Reader, now, today time.Time, accounts []domain.Account, rates currency.Rates, ensureDues func() (dues.Book, error)) (bool, error) {
 	items, err := kernelread.Recurring(r)
 	if err != nil {
 		return false, err
@@ -130,7 +130,7 @@ func hasStarterBills(r kernel.Reader, now, today time.Time, accounts []domain.Ac
 	if err != nil {
 		return false, err
 	}
-	rep := repay.Household{Accounts: inUse, Items: items, Dealt: dueDates.Settled, Today: today}
+	rep := repay.Household{Accounts: inUse, Items: items, Dealt: dueDates.Settled, Today: today, Rates: rates}
 	debtItems := map[string]bool{}
 	for _, a := range inUse {
 		if item, ok := rep.Item(a); ok {
@@ -144,7 +144,7 @@ func hasStarterBills(r kernel.Reader, now, today time.Time, accounts []domain.Ac
 		}
 	}
 	if len(nonDebt) > 0 {
-		open, err := bills.Outstanding(nil, nonDebt, dueDates.Settled, today, monthEnd(today))
+		open, err := bills.Outstanding(nil, nonDebt, dueDates.Settled, today, monthEnd(today), rates)
 		if err != nil {
 			return false, err
 		}

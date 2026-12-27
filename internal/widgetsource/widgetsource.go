@@ -259,8 +259,8 @@ func RichTransactions(txns []domain.Transaction, accounts []domain.Account, cats
 // (via the same bills.UpcomingAll derivation the Bills screen uses), with columns
 // name (string), due (unix seconds as number), days (whole days until due, number)
 // and amount (money minor units, positive). The row cap is a limit transform.
-func UpcomingBills(accounts []domain.Account, recurring []domain.Recurring, now time.Time) domain.Frame {
-	upcoming := bills.UpcomingAll(accounts, recurring, now)
+func UpcomingBills(accounts []domain.Account, recurring []domain.Recurring, now time.Time, rates currency.Rates) domain.Frame {
+	upcoming := bills.UpcomingAll(accounts, recurring, now, rates)
 	var ids, names, dues, days, amounts, currencies []any
 	for _, b := range upcoming {
 		ids = append(ids, b.AccountID)

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -35,7 +36,14 @@ type Household struct {
 	// TakenBack says whether somebody undid the booking of a due date of an item. The app does not book it
 	// again (#779), so it is paid like one that it never books. Without it no booking was undone.
 	TakenBack func(itemID string, due time.Time) (bool, error)
-	cache     *purchasesCache
+	// DealtOn returns the day on which a due date that is Dealt was paid, or else marked as paid, and zero
+	// when it was skipped. Money that came in on that day belongs to it, also when it is late. Without it
+	// nothing that came in late belongs to a due date that was marked.
+	DealtOn func(billID string, due time.Time) (time.Time, error)
+	// Rates compare a debt with a bill in another currency. Without a rate the smallest payment of the lender
+	// is what the bill asks for.
+	Rates currency.Rates
+	cache *purchasesCache
 }
 
 type purchasesKey struct {
@@ -98,7 +106,7 @@ func (c *purchasesCache) bought(account domain.Account, convention reconcile.Con
 	return built
 }
 
-func (c *purchasesCache) movesOf(account domain.Account, convention reconcile.Convention, rows []domain.Transaction, refunds map[string]bool, today time.Time) ([]move, time.Time) {
+func (c *purchasesCache) movesOf(account domain.Account, convention reconcile.Convention, rows []domain.Transaction, refunds map[string]bool, today time.Time, rates currency.Rates) ([]move, time.Time) {
 	key := purchasesKey{accountID: account.ID, convention: convention}
 	c.mu.Lock()
 	got, ok := c.moves[key]
@@ -109,7 +117,7 @@ func (c *purchasesCache) movesOf(account domain.Account, convention reconcile.Co
 	loadBuys := func(conv reconcile.Convention) purchases {
 		return c.bought(account, conv, rows)
 	}
-	moves, first := buildMoves(account, rows, refunds, today, convention, loadBuys)
+	moves, first := buildMoves(account, rows, refunds, today, convention, loadBuys, rates)
 	c.mu.Lock()
 	if existing, exists := c.moves[key]; exists {
 		got = existing
@@ -158,14 +166,21 @@ func (h Household) Payments(account domain.Account) (*Payments, error) {
 	if h.cache != nil {
 		cache := h.cache
 		loadMoves = func(convention reconcile.Convention) ([]move, time.Time) {
-			return cache.movesOf(account, convention, rows, h.Refunds, today)
+			return cache.movesOf(account, convention, rows, h.Refunds, today, h.Rates)
 		}
 	}
-	p, err := newPaymentsCached(account, rows, h.Refunds, stated, known, h.Today, settled, nil, loadMoves)
+	p, err := newPaymentsCached(account, rows, h.Refunds, stated, known, h.Today, settled, nil, loadMoves, h.Rates)
 	if err != nil {
 		return nil, err
 	}
 	p.knownFrom = knownFrom
+	if h.DealtOn != nil {
+		p.dealtOn = func(due time.Time) (time.Time, error) { return h.dealtOn(account, due) }
+	}
+	p.names = h.booked(account, p.moves)
+	if p.bill, err = h.billed(account, p.moves, rows); err != nil {
+		return nil, err
+	}
 	if h.cache == nil {
 		return p, nil
 	}
@@ -238,6 +253,22 @@ func (h Household) Done(account domain.Account, due time.Time) (bool, error) {
 	return payments.Done(due)
 }
 
+// Met reports whether a due date of a debt is Done or got at least the payment that is saved for it, which is
+// all that the lender asks for.
+func (h Household) Met(account domain.Account, due time.Time) (bool, error) {
+	if done, err := h.dealt(account, due); err != nil || done {
+		return done, err
+	}
+	if books, err := h.booksItself(account, due); err != nil || books {
+		return false, err
+	}
+	payments, err := h.Payments(account)
+	if err != nil {
+		return false, err
+	}
+	return payments.Met(due)
+}
+
 // booksItself reports whether the app is going to book a due date that is not dealt with.
 func (h Household) booksItself(account domain.Account, due time.Time) (bool, error) {
 	item, ok := h.Item(account)
@@ -260,7 +291,7 @@ func (h Household) Settled(billID string, due time.Time) (bool, error) {
 	if done, err := h.Dealt(billID, due); err != nil || done {
 		return done, err
 	}
-	account, ok := h.debt(billID)
+	account, ok := h.Debt(billID)
 	if !ok {
 		return false, nil
 	}
@@ -271,7 +302,7 @@ func (h Household) Settled(billID string, due time.Time) (bool, error) {
 // part of the payment of a debt came in already, or when no more than that is owed: the first payment
 // from today on is not above what pays everything off. It is a bills.Rest.
 func (h Household) Rest(bill bills.Bill) (money.Money, error) {
-	account, ok := h.debt(cmp.Or(bill.AnchorAccountID, bill.AccountID))
+	account, ok := h.Debt(cmp.Or(bill.AnchorAccountID, bill.AccountID))
 	if !ok {
 		return bill.Amount, nil
 	}
@@ -288,14 +319,24 @@ func (h Household) Rest(bill bills.Bill) (money.Money, error) {
 		return money.Money{}, err
 	}
 	rest := bill.Amount
-	if paid > 0 && paid < rest.Amount {
-		rest.Amount -= paid
+	paid, known, err := h.in(paid, rest.Currency)
+	if err != nil {
+		return money.Money{}, err
+	}
+	if known && paid.IsPositive() && paid.Amount < rest.Amount {
+		rest.Amount -= paid.Amount
 	}
 	if !payments.known || payments.owed <= 0 || !bills.NextDue(account.DueDayOfMonth, payments.today).Equal(due) {
 		return rest, nil
 	}
-	all, err := ending(account, payments.owed, due)
-	rest.Amount = min(rest.Amount, all)
+	owed, err := ending(account, payments.owed, due)
+	if err != nil {
+		return money.Money{}, err
+	}
+	all, known, err := h.settling(money.New(owed, account.Currency), rest.Currency)
+	if err == nil && known {
+		rest.Amount = min(rest.Amount, all)
+	}
 	return rest, err
 }
 
@@ -316,8 +357,8 @@ func ending(account domain.Account, owed int64, today time.Time) (int64, error) 
 	return money.Add(owed, max(0, account.PaymentIncludes.Amount))
 }
 
-// debt returns the debt a bill pays.
-func (h Household) debt(billID string) (domain.Account, bool) {
+// Debt returns the debt that a bill is the payment of.
+func (h Household) Debt(billID string) (domain.Account, bool) {
 	id, repeats := bills.RecurringIDFromAccount(billID)
 	for _, account := range h.Accounts {
 		if !hasBill(account) {
@@ -388,9 +429,9 @@ func (h Household) Item(account domain.Account) (domain.Recurring, bool) {
 // payers says which items pay which debts.
 func (h Household) payers() bills.Payers {
 	if h.cache == nil {
-		return bills.PayersOf(h.Accounts, h.Items)
+		return bills.PayersOf(h.Accounts, h.Items, h.Rates)
 	}
-	h.cache.once.Do(func() { h.cache.payers = bills.PayersOf(h.Accounts, h.Items) })
+	h.cache.once.Do(func() { h.cache.payers = bills.PayersOf(h.Accounts, h.Items, h.Rates) })
 	return h.cache.payers
 }
 

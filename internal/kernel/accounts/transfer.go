@@ -127,7 +127,7 @@ func (s service) Transfer(ctx context.Context, t Transfer) (Transferred, error) 
 		if err := createRows(tx, plan.rows); err != nil || part {
 			return err
 		}
-		return payBill(tx, t.Bill, t.ToAccountID)
+		return payBill(tx, t.Bill, t.ToAccountID, plan.Day)
 	})
 	if err != nil {
 		return Transferred{}, err
@@ -164,15 +164,16 @@ func (t Transfer) paysPart(tx *kernel.Tx, arrives money.Money) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	next, err := b.nextBill(b.accounts[t.ToAccountID])
-	if err != nil || next == nil || next.BillDue != *t.Bill {
+	open, err := b.openBills(b.accounts[t.ToAccountID])
+	at := slices.IndexFunc(open, func(bill TransferBill) bool { return bill.BillDue == *t.Bill })
+	if err != nil || at < 0 {
 		return false, err
 	}
-	return !next.LeftAfter(arrives).IsZero(), nil
+	return !open[at].LeftAfter(t.Amount, arrives).IsZero(), nil
 }
 
-// payBill records that a due date of a bill has been paid.
-func payBill(tx *kernel.Tx, bill *BillDue, toID string) error {
+// payBill records that a due date of a bill is paid on a day.
+func payBill(tx *kernel.Tx, bill *BillDue, toID string, day time.Time) error {
 	if bill == nil {
 		return nil
 	}
@@ -187,7 +188,7 @@ func payBill(tx *kernel.Tx, bill *BillDue, toID string) error {
 	if err != nil {
 		return err
 	}
-	if raw, err = bills.MarkPaid(raw, bill.ID, due, tx.Now()); err != nil {
+	if raw, err = bills.MarkPaid(raw, bill.ID, due, bills.PaidAt(tx.Now(), day)); err != nil {
 		return err
 	}
 	return kernel.SetValue(tx, kernel.Values, bills.PaidKey, raw)

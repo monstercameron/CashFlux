@@ -54,7 +54,7 @@ func (f *facts) outstanding(until time.Time) ([]dueBill, error) {
 		return nil, err
 	}
 	payable := book.Payable()
-	unpaid, err := bills.Outstanding(f.accounts, f.recurring, payable.Settled, f.today, until)
+	unpaid, err := bills.Outstanding(f.accounts, f.recurring, payable.Settled, f.today, until, f.rates)
 	if err != nil {
 		return nil, err
 	}

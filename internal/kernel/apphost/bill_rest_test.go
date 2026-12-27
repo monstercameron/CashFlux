@@ -3,6 +3,7 @@
 package apphost
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
+	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -90,7 +92,7 @@ func TestAWholeLoanPaymentPaysTheBill(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if left := form.Bill.LeftAfter(preview.Arrives); left.Amount != c.left || preview.Arrives == preview.To.Change {
+		if left := form.Bill.LeftAfter(move.Amount, preview.Arrives); left.Amount != c.left || preview.Arrives == preview.To.Change {
 			t.Errorf("sending %d leaves %v, want %d; %v arrives and the debt changes by %v", c.send, left, c.left, preview.Arrives, preview.To.Change)
 		}
 		if _, err := h.Accounts.Transfer(t.Context(), move); err != nil {
@@ -103,12 +105,228 @@ func TestAWholeLoanPaymentPaysTheBill(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := accounts.TransferBill{BillDue: accounts.BillDue{ID: "recurring:bill", Day: utcOn(2026, 3, 12)}, Amount: money.New(c.left, "USD")}
+		want := accounts.TransferBill{BillDue: accounts.BillDue{ID: "recurring:bill", Day: utcOn(2026, 3, 12)}, Amount: money.New(c.left, "USD"), InDebt: money.New(c.left, "USD")}
 		if c.left == 0 {
-			want.Day, want.Amount = utcOn(2026, 4, 12), money.New(620_00, "USD")
+			want.Day, want.Amount, want.InDebt = utcOn(2026, 4, 12), money.New(620_00, "USD"), money.New(620_00, "USD")
 		}
 		if after.Bill == nil && c.left != 0 || after.Bill != nil && *after.Bill != want {
 			t.Errorf("after sending %d the form offers %+v, want %+v", c.send, after.Bill, want)
 		}
+	}
+}
+
+// openBills are the bills up to May that every page lists as still to be paid, by day.
+func openBills(t *testing.T, h *Host) map[string]money.Money {
+	t.Helper()
+	ahead, err := kernel.Query(t.Context(), h.Kernel, func(r kernel.Reader) ([]dues.Due, error) {
+		book, err := dues.Read(r, h.Kernel.Now())
+		if err != nil {
+			return nil, err
+		}
+		return book.Ahead(utcOn(2026, 5, 31))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]money.Money{}
+	for _, due := range ahead {
+		if due.BillID != "" {
+			out[due.Day.Format("01-02")] = due.Amount
+		}
+	}
+	return out
+}
+
+// euroHousehold has a loan in dollars and a bill of €500.00 for it, which is $625.00.
+func euroHousehold(t *testing.T, now *time.Time, owed, least int64, rates map[string]float64) *Host { // float: rates as people enter them
+	t.Helper()
+	account := func(id, code string, amount int64) domain.Account {
+		return domain.Account{ID: id, Name: id, OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: code, OpeningBalance: money.New(amount, code)}
+	}
+	car := account("car", "USD", -owed)
+	car.Class, car.Type, car.MinPayment, car.DueDayOfMonth = domain.ClassLiability, domain.TypeLoan, money.New(least, "USD"), 15
+	h, _, _ := openLoanApp(t, func() time.Time { return *now }, []domain.Account{account("euros", "EUR", 10_000_00), account("dollars", "USD", 10_000_00), car}, nil, rates)
+	if _, err := h.Kernel.Do(t.Context(), kernel.Command{Name: "test.bill", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		return kernel.Put(tx, kernel.Recurring, domain.Recurring{ID: "bill", Label: "Car payment", Amount: money.New(-500_00, "EUR"), Cadence: domain.CadenceMonthly,
+			NextDue: utcOn(2026, 3, 12), AccountID: "euros", PaysAccountID: "car", CreatedAt: utcOn(2026, 3, 1)})
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	return h
+}
+
+func TestTheRestOfABillInAnotherCurrency(t *testing.T) {
+	now := utcOn(2026, 3, 10).Add(12 * time.Hour)
+	eur, usd := func(minor int64) money.Money { return money.New(minor, "EUR") }, func(minor int64) money.Money { return money.New(minor, "USD") }
+	rate := map[string]float64{"EUR": 1.25}
+	for name, c := range map[string]struct {
+		owed, least int64
+		from        string
+		sent        money.Money
+		rates       map[string]float64
+		// march and april are what Bills asks for, and nothing when there is no such line.
+		march, april money.Money
+	}{
+		"$300.00 are left of the debt":              {400_00, 620_00, "dollars", usd(100_00), rate, eur(-240_00), money.Money{}},
+		"$100.00 of $625.00":                        {16_200_00, 620_00, "dollars", usd(100_00), rate, eur(-420_00), eur(-500_00)},
+		"€100.00 of €500.00":                        {16_200_00, 620_00, "euros", eur(100_00), rate, eur(-400_00), eur(-500_00)},
+		"all of it in dollars":                      {16_200_00, 620_00, "dollars", usd(625_00), rate, money.Money{}, eur(-500_00)},
+		"all of it in euros":                        {16_200_00, 620_00, "euros", eur(500_00), rate, money.Money{}, eur(-500_00)},
+		"the smallest payment of the lender":        {16_200_00, 200_00, "dollars", usd(200_00), rate, eur(-340_00), eur(-500_00)},
+		"in dollars without a rate, less than that": {16_200_00, 620_00, "dollars", usd(100_00), nil, eur(-500_00), eur(-500_00)},
+		"in dollars without a rate":                 {16_200_00, 620_00, "dollars", usd(620_00), nil, money.Money{}, eur(-500_00)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := euroHousehold(t, &now, c.owed, c.least, c.rates)
+			if _, err := h.Accounts.Transfer(t.Context(), accounts.Transfer{ID: "part", FromAccountID: c.from, ToAccountID: "car", Amount: c.sent, Day: now}); err != nil {
+				t.Fatal(err)
+			}
+			got := openBills(t, h)
+			if got["03-12"] != c.march || got["04-12"] != c.april && !c.april.IsZero() {
+				t.Errorf("Bills lists %v, want %v and %v", got, c.march, c.april)
+			}
+			if c.march.IsZero() {
+				return
+			}
+			form, err := h.Accounts.TransferForm(t.Context(), "euros", "car")
+			if err != nil || form.Bill == nil || form.Bill.Amount != c.march.Abs() {
+				t.Fatalf("the form offers %+v, %v", form.Bill, err)
+			}
+			if c.rates == nil {
+				return
+			}
+			// Paying exactly that is all of it.
+			move := accounts.Transfer{ID: "rest", FromAccountID: "euros", ToAccountID: "car", Amount: form.Bill.Amount, Day: now, Bill: &form.Bill.BillDue}
+			if _, err := h.Accounts.Transfer(t.Context(), move); err != nil {
+				t.Fatal(err)
+			}
+			if got := openBills(t, h); !got["03-12"].IsZero() || got["04-12"] != c.april {
+				t.Errorf("after the rest Bills lists %v", got)
+			}
+		})
+	}
+}
+
+// A bill of €100.00 is no payment of $620.00: the loan keeps its own line.
+func TestABillInAnotherCurrencyThatIsTooSmallIsExtra(t *testing.T) {
+	now := utcOn(2026, 3, 10).Add(12 * time.Hour)
+	for _, c := range []struct {
+		least int64
+		want  map[string]money.Money
+	}{
+		{620_00, map[string]money.Money{"03-12": money.New(-500_00, "EUR")}},
+		{625_01, map[string]money.Money{"03-12": money.New(-500_00, "EUR"), "03-15": money.New(-625_01, "USD")}},
+	} {
+		h := euroHousehold(t, &now, 16_200_00, c.least, map[string]float64{"EUR": 1.25})
+		got := openBills(t, h)
+		for _, day := range []string{"03-12", "03-15"} {
+			if got[day] != c.want[day] {
+				t.Errorf("with a smallest payment of %d Bills lists %v on %s, want %v", c.least, got[day], day, c.want[day])
+			}
+		}
+	}
+}
+
+// The lender asks for $200.00 and the household pays $700.00: the bill is open until those are paid.
+func TestTheSmallestPaymentDoesNotCloseAHigherBill(t *testing.T) {
+	now := utcOn(2026, 3, 10).Add(12 * time.Hour)
+	h := carHousehold(t, &now, 200_00, 15, 700_00)
+	form, err := h.Recurring.Form(t.Context(), "bill")
+	if err != nil {
+		t.Fatal(err)
+	}
+	form.PaysAccountID = "car"
+	if _, err := h.Recurring.Edit(t.Context(), form); err != nil {
+		t.Fatal(err)
+	}
+	for i, c := range []struct {
+		day         time.Time
+		sent        int64
+		march, next int64
+	}{
+		{utcOn(2026, 3, 10), 200_00, 500_00, 700_00},
+		{utcOn(2026, 3, 14), 100_00, 400_00, 700_00},
+		{utcOn(2026, 3, 25), 400_00, 0, 700_00},
+	} {
+		now = c.day.Add(12 * time.Hour)
+		offer, err := h.Accounts.TransferForm(t.Context(), "checking", "car")
+		if err != nil || offer.Bill == nil || !offer.Bill.Day.Equal(utcOn(2026, 3, 12)) {
+			t.Fatalf("on %s the form offers %+v, %v", c.day.Format(time.DateOnly), offer.Bill, err)
+		}
+		if _, err := h.Accounts.Transfer(t.Context(), accounts.Transfer{ID: fmt.Sprint("part", i), FromAccountID: "checking", ToAccountID: "car",
+			Amount: money.New(c.sent, "USD"), Day: c.day, Bill: &offer.Bill.BillDue}); err != nil {
+			t.Fatal(err)
+		}
+		if got := openBills(t, h); got["03-12"].Abs().Amount != c.march || got["04-12"].Abs().Amount != c.next {
+			t.Errorf("after %s Bills lists %v, want %d and %d", c.day.Format(time.DateOnly), got, c.march, c.next)
+		}
+	}
+}
+
+// A payment that is made late pays the bill that was late, however somebody enters it. It had paid the next
+// one as well: its due date was marked, so that nothing seemed to be missing there.
+func TestALatePaymentPaysOneBill(t *testing.T) {
+	for _, late := range []int{13, 17, 18, 20, 28, 31} {
+		now := utcOn(2026, 3, late).Add(12 * time.Hour)
+		for name, pay := range map[string]func(t *testing.T, h *Host, bill string){
+			"with Pay in Bills": func(t *testing.T, h *Host, bill string) {
+				if _, err := h.Recurring.Pay(t.Context(), recurring.Payment{ID: "bill", Due: utcOn(2026, 3, 12)}); err != nil {
+					t.Fatal(err)
+				}
+			},
+			"with a transfer for the bill": func(t *testing.T, h *Host, bill string) {
+				form, err := h.Accounts.TransferForm(t.Context(), "checking", "car")
+				if err != nil || form.Bill == nil || !form.Bill.Day.Equal(utcOn(2026, 3, 12)) {
+					t.Fatalf("the form offers %+v, %v", form.Bill, err)
+				}
+				if _, err := h.Accounts.Transfer(t.Context(), accounts.Transfer{ID: "x", FromAccountID: "checking", ToAccountID: "car", Amount: money.New(620_00, "USD"), Day: now, Bill: &form.Bill.BillDue}); err != nil {
+					t.Fatal(err)
+				}
+			},
+			"with a plain transfer": func(t *testing.T, h *Host, bill string) { sendToCar(t, h, "x", now, 620_00) },
+			"marked and entered": func(t *testing.T, h *Host, bill string) {
+				if _, err := h.Recurring.MarkPaid(t.Context(), bill, utcOn(2026, 3, 12)); err != nil {
+					t.Fatal(err)
+				}
+				sendToCar(t, h, "x", now, 620_00)
+			},
+		} {
+			for _, own := range []bool{false, true} {
+				if own && name == "with Pay in Bills" {
+					continue
+				}
+				t.Run(fmt.Sprintf("%s on March %d, the debt's own bill %t", name, late, own), func(t *testing.T) {
+					h := carHousehold(t, &now, 620_00, 12, 620_00)
+					for _, day := range []time.Time{utcOn(2026, 1, 12), utcOn(2026, 2, 12)} {
+						sendToCar(t, h, day.Format("01"), day, 620_00)
+					}
+					if own {
+						if _, err := h.Recurring.Remove(t.Context(), "bill"); err != nil {
+							t.Fatal(err)
+						}
+					}
+					bill := "recurring:bill"
+					if own {
+						bill = "car"
+					}
+					pay(t, h, bill)
+					if got := openBills(t, h); !got["03-12"].IsZero() || got["04-12"] != money.New(-620_00, "USD") {
+						t.Errorf("Bills lists %v", got)
+					}
+				})
+			}
+		}
+	}
+}
+
+// Paying April while March is open leaves March open.
+func TestPayingTheNextBillLeavesTheLateOneOpen(t *testing.T) {
+	now := utcOn(2026, 3, 20).Add(12 * time.Hour)
+	h := carHousehold(t, &now, 620_00, 12, 620_00)
+	if _, err := h.Recurring.Pay(t.Context(), recurring.Payment{ID: "bill", Due: utcOn(2026, 4, 12)}); err != nil {
+		t.Fatal(err)
+	}
+	if got := openBills(t, h); got["03-12"] != money.New(-620_00, "USD") || !got["04-12"].IsZero() {
+		t.Errorf("Bills lists %v", got)
 	}
 }

@@ -81,7 +81,7 @@ const Unfinished
 const WillRunShort
 const YouOwe
 const YouOwn
-func (b TransferBill) LeftAfter(arrives money.Money) money.Money
+func (b TransferBill) LeftAfter(sent, arrives money.Money) money.Money
 func (f TransferForm) DefaultFromID(toID, code string) string
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
@@ -866,6 +866,9 @@ type TransferBill struct {
 BillDue
 // Amount is what is still to be paid of it.
 Amountmoney.Money
+// InDebt is that in the currency of the debt, by the saved exchange rate. It is Amount when they have one
+// currency, and the zero Money without a rate.
+InDebtmoney.Money
 }
 type TransferChoice struct {
 AccountIDstring

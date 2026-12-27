@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
@@ -103,6 +104,7 @@ func TestCreditCardBillEndToEnd(t *testing.T) {
 		kerneltest.All(t, f, kernel.Recurring),
 		nil,
 		time.Date(2026, time.December, 27, 0, 0, 0, 0, time.UTC),
+		currency.Rates{},
 	)
 	if err != nil {
 		t.Fatal(err)

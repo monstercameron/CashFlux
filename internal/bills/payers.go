@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -40,8 +41,9 @@ type cover struct {
 }
 
 // PayersOf works that out for the accounts and bills of a household. What each bill pays is the answer of
-// txnclassify.DebtPaidBy.
-func PayersOf(accounts []domain.Account, items []domain.Recurring) Payers {
+// txnclassify.DebtPaidBy. A bill in another currency than its debt is compared by rates; without a rate for
+// it, it is taken to reach the payment, because nobody would link it otherwise.
+func PayersOf(accounts []domain.Account, items []domain.Recurring, rates currency.Rates) Payers {
 	p := Payers{debts: map[string]domain.Account{}, covers: map[string]cover{}}
 	paying := map[string][]domain.Recurring{}
 	for _, item := range items {
@@ -55,7 +57,7 @@ func PayersOf(accounts []domain.Account, items []domain.Recurring) Payers {
 		}
 	}
 	for id, items := range paying {
-		if !reaches(items, p.debts[items[0].ID].MinPayment) {
+		if !reaches(items, p.debts[items[0].ID].MinPayment, rates) {
 			continue
 		}
 		slices.SortFunc(items, func(a, b domain.Recurring) int { return a.NextDue.Compare(b.NextDue) })
@@ -64,15 +66,15 @@ func PayersOf(accounts []domain.Account, items []domain.Recurring) Payers {
 	return p
 }
 
-// reaches reports whether bills come to a payment by month. One in another currency is taken to do so,
-// because nobody would link it otherwise and there is no rate here.
-func reaches(items []domain.Recurring, least money.Money) bool {
+// reaches reports whether bills come to a payment by month, or one of them has no exchange rate.
+func reaches(items []domain.Recurring, least money.Money, rates currency.Rates) bool {
 	year := int64(0)
 	for _, item := range items {
-		if item.Amount.Currency != least.Currency {
-			return true
+		size, err := rates.Convert(item.Amount, least.Currency)
+		if err != nil {
+			return true // there is no rate, or it is more than any amount
 		}
-		each, err := money.Abs(item.Amount.Amount)
+		each, err := money.Abs(size.Amount)
 		if err == nil {
 			each, err = money.Mul(each, item.Cadence.TimesAYear())
 		}

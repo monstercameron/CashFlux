@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -40,7 +41,7 @@ func TestOutstanding(t *testing.T) {
 	settled := func(id string, due time.Time) (bool, error) {
 		return done[id+"|"+due.Format("2")], nil
 	}
-	got, err := Outstanding(accounts, recurring, settled, day(18), day(28))
+	got, err := Outstanding(accounts, recurring, settled, day(18), day(28), currency.Rates{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +62,7 @@ func TestOutstanding(t *testing.T) {
 	}
 	broken := errors.New("unreadable")
 	for _, from := range []int{18, 1} {
-		if _, err := Outstanding(accounts, recurring, func(string, time.Time) (bool, error) { return false, broken }, day(from), day(28)); !errors.Is(err, broken) {
+		if _, err := Outstanding(accounts, recurring, func(string, time.Time) (bool, error) { return false, broken }, day(from), day(28), currency.Rates{}); !errors.Is(err, broken) {
 			t.Errorf("from the %d: %v", from, err)
 		}
 	}

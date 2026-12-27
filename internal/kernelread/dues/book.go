@@ -225,6 +225,9 @@ func (b Book) bill(bill bills.Bill, state State) (Due, error) {
 		Amount: amount, Missed: bill.Missed, PaidByBiller: bill.Autopay}
 	if id, ok := bills.RecurringIDFromAccount(bill.AccountID); ok {
 		out.ItemID, out.PostsItself, out.AccountID = id, b.items[id].Autopost, b.items[id].AccountID
+		if debt, ok := b.payable.Debt(bill.AccountID); ok && out.DebtID == "" {
+			out.DebtID = debt.ID // a bill that is late is listed by itself
+		}
 	} else {
 		out.DebtID = bill.AccountID
 	}
@@ -324,7 +327,7 @@ func stateOf(bill bills.Bill) State {
 // with. Transactions entered for a later day are not among them.
 func (b Book) Between(from, to time.Time) ([]Due, error) {
 	var out []Due
-	all := bills.OccurrencesWithin(b.Accounts, nil, from, to)
+	all := bills.OccurrencesWithin(b.Accounts, nil, from, to, b.Rates)
 	for _, item := range b.Items {
 		if item.Paused {
 			continue
@@ -358,7 +361,7 @@ func (b Book) Between(from, to time.Time) ([]Due, error) {
 			out = append(out, d)
 		}
 	}
-	for _, bill := range bills.Within(bills.DedupeObligations(bills.PayersOf(b.Accounts, b.Items).Merge(all), b.Items), from, to) {
+	for _, bill := range bills.Within(bills.DedupeObligations(bills.PayersOf(b.Accounts, b.Items, b.Rates).Merge(all), b.Items), from, to) {
 		itemID, _ := bills.RecurringIDFromAccount(bill.AccountID)
 		state, err := b.state(bill, b.items[itemID], domain.Payment{Scheduled: bill.Named(), Day: bill.DueDate})
 		if err != nil {
@@ -419,7 +422,7 @@ func (b Book) Ahead(to time.Time) ([]Due, error) {
 			return out, nil
 		}
 	}
-	open, err := bills.Outstanding(b.Accounts, b.Items, b.Settled, b.Today, to)
+	open, err := bills.Outstanding(b.Accounts, b.Items, b.Settled, b.Today, to, b.Rates)
 	if err != nil {
 		return nil, err
 	}

@@ -22,7 +22,7 @@ func refNewPayments(account domain.Account, rows []domain.Transaction, refunds m
 	}
 	convention, buys := reconcile.ConventionFor(account), bought(account, rows)
 	for _, row := range rows {
-		m := move{day: time.Date(row.Date.Year(), row.Date.Month(), row.Date.Day(), 0, 0, 0, 0, time.UTC)}
+		m := move{id: row.ID, day: time.Date(row.Date.Year(), row.Date.Month(), row.Date.Day(), 0, 0, 0, 0, time.UTC)}
 		if m.day.After(p.today) {
 			continue
 		}
