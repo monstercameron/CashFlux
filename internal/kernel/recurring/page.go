@@ -25,6 +25,9 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 		if err != nil {
 			return Page{}, err
 		}
+		if err := kernel.Turn(r); err != nil {
+			return Page{}, err
+		}
 		page := Page{Today: b.Today, Base: b.base(), CanEdit: s.k.Allows(kernel.EditRecords), Items: items, CanSearch: len(items) >= searchFrom,
 			ToPost: b.unbooked.toPost()}
 		if err := b.addUp(&page); err != nil {
@@ -43,6 +46,9 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 			loads = append(loads, func() (err error) { page.Review, err = b.review(r); return err })
 		}
 		for _, load := range loads {
+			if err := kernel.Turn(r); err != nil {
+				return Page{}, err
+			}
 			if err := load(); err != nil {
 				return Page{}, err
 			}
@@ -58,6 +64,9 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 func (s service) register(r kernel.Reader, view View) (register, []Item, error) {
 	known, err := s.read(r)
 	if err != nil {
+		return register{}, nil, err
+	}
+	if err := kernel.Turn(r); err != nil {
 		return register{}, nil, err
 	}
 	b := register{records: known, view: view, items: map[string]Item{}}
@@ -78,6 +87,9 @@ func (b register) coming(r kernel.Reader, page *Page) error {
 	if err != nil {
 		return err
 	}
+	if err := kernel.Turn(r); err != nil {
+		return err
+	}
 	if page.Forecast, err = b.shown(f); err != nil {
 		return err
 	}
@@ -90,6 +102,9 @@ func (b register) coming(r kernel.Reader, page *Page) error {
 		return err
 	}
 	if page.Ahead, err = b.stretches(f); err != nil {
+		return err
+	}
+	if err := kernel.Turn(r); err != nil {
 		return err
 	}
 	page.Needs, err = b.needs(r)
@@ -249,9 +264,21 @@ const dearerMonths = 12
 // than dearerMonths ago. It looks at the charges with these names only, each a subscriptions.ConfirmKey.
 // What was entered for a later day has not been charged yet.
 func (b records) risen(names map[string]bool) (map[string]int, error) {
+	if len(names) == 0 {
+		return map[string]int{}, nil
+	}
 	var failed error
+	matched := make(map[string]bool, 64)
 	rated := picked(b.Transactions, func(t *domain.Transaction) bool {
-		if failed != nil || !t.IsExpense() || !names[subscriptions.ConfirmKey(t.Desc)] || dateutil.CalendarDayUTC(t.Date).After(b.Today) {
+		if failed != nil || !t.IsExpense() {
+			return false
+		}
+		want, seen := matched[t.Desc]
+		if !seen {
+			want = names[subscriptions.ConfirmKey(t.Desc)]
+			matched[t.Desc] = want
+		}
+		if !want || dateutil.CalendarDayUTC(t.Date).After(b.Today) {
 			return false
 		}
 		value, err := b.Value(t.Amount)

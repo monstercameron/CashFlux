@@ -52,6 +52,9 @@ func (b records) needs(r kernel.Reader) ([]Need, error) {
 	var overdrawn, short []Need
 	until := b.Today.AddDate(0, 0, warnDays)
 	for _, account := range b.CashAccounts() {
+		if err := kernel.Turn(r); err != nil {
+			return nil, err
+		}
 		forecast, known, err := b.AccountForecast(account.ID, until)
 		if err != nil {
 			return nil, err
