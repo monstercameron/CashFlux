@@ -406,3 +406,128 @@ func TestTrimmedHistoryDoesNotCoupleUnrelatedEdits(t *testing.T) {
 		})
 	}
 }
+
+// Finding 2: identical commands executed on both devices (such as automatic recurring.postDue)
+// are not collisions and must not pull down unrelated follow-up edits.
+func TestIdenticalAutomaticCommandsDoNotTieUnrelatedWork(t *testing.T) {
+	setupAutopost := func(t *testing.T) []byte {
+		t.Helper()
+		ds, err := store.Import(seedReviewHousehold(t, 400, 0))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range 2 {
+			ds.Recurring[i].Autopost = true
+			ds.Recurring[i].NextDue = reviewDay(1)
+			ds.Recurring[i].AccountID = "chk"
+		}
+		raw, err := store.Export(ds)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+
+	t.Run("only-A-works-after-both-autopost", func(t *testing.T) {
+		r2WithTimeout(t, 60*time.Second, func(ctx context.Context) {
+			devs := reviewCluster(t, ctx, "auto1", setupAutopost(t))
+			a, b := devs[0], devs[1]
+			for _, d := range devs {
+				p, err := d.host.Recurring.PostDue(ctx)
+				d.must("postdue", err)
+				if p.Count != 2 {
+					t.Fatalf("%s posted %d bills, want 2", d.devID, p.Count)
+				}
+			}
+			var posted []string
+			for _, x := range a.data().Transactions {
+				if !strings.HasPrefix(x.ID, "x") {
+					posted = append(posted, x.ID)
+				}
+			}
+			if len(posted) != 2 {
+				t.Fatalf("expected 2 autoposted transactions, got %v", posted)
+			}
+			ids := make([]string, 0, 100)
+			for i := range 98 {
+				ids = append(ids, fmt.Sprintf("x%05d", i))
+			}
+			refs, err := a.host.Transactions.Refs(ctx, append(ids, posted...))
+			a.must("refs", err)
+			_, err = a.host.Transactions.Change(ctx, transactions.Change{Transactions: refs, AddTags: []string{"a-trip"}})
+			a.must("bulk", err)
+			for i := range 10 {
+				a.editNote(ctx, fmt.Sprintf("x%05d", i), "A works")
+			}
+
+			a.sync(ctx)
+			if b.sync(ctx) == settings.SyncConflict {
+				if err := b.combine(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+			a.sync(ctx)
+			b.sync(ctx)
+
+			for _, d := range devs {
+				f := d.data()
+				kept, all, lost := a.survived(f)
+				if kept != all {
+					t.Errorf("%s: A kept %d of %d commands (lost %v)", d.devID, kept, all, lost)
+				}
+				if got := taggedCount(f, "a-trip"); got != 100 {
+					t.Errorf("%s: a-trip tagged = %d, want 100", d.devID, got)
+				}
+				if got := txnNote(f, "x00005"); got != "A works" {
+					t.Errorf("%s: x00005 note = %q, want %q", d.devID, got, "A works")
+				}
+			}
+			b.assertHistoryMatchesRecords(ctx, a, b)
+		})
+	})
+
+	t.Run("collision-on-one-autoposted-txn-does-not-drop-edit-on-the-other", func(t *testing.T) {
+		r2WithTimeout(t, 60*time.Second, func(ctx context.Context) {
+			devs := reviewCluster(t, ctx, "auto2", setupAutopost(t))
+			a, b := devs[0], devs[1]
+			for _, d := range devs {
+				if _, err := d.host.Recurring.PostDue(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var posted []string
+			for _, x := range a.data().Transactions {
+				if !strings.HasPrefix(x.ID, "x") {
+					posted = append(posted, x.ID)
+				}
+			}
+			slices.Sort(posted)
+			if len(posted) != 2 {
+				t.Fatalf("expected 2 autoposted transactions, got %v", posted)
+			}
+			// Both edit posted[0] (real collision), only A edits posted[1] (must survive!).
+			a.editNote(ctx, posted[0], "A on first")
+			a.editNote(ctx, posted[1], "A on second")
+			b.editNote(ctx, posted[0], "B on first")
+
+			a.sync(ctx)
+			b.sync(ctx)
+			if err := b.combine(ctx); err != nil {
+				t.Fatal(err)
+			}
+			a.sync(ctx)
+			b.sync(ctx)
+
+			for _, d := range devs {
+				f := d.data()
+				if got := txnNote(f, posted[0]); got != "B on first" {
+					t.Errorf("%s: %s note = %q, want %q", d.devID, posted[0], got, "B on first")
+				}
+				if got := txnNote(f, posted[1]); got != "A on second" {
+					t.Errorf("%s: %s note = %q, want %q (pulled down through identical PostDue)", d.devID, posted[1], got, "A on second")
+				}
+			}
+			b.assertHistoryMatchesRecords(ctx, a, b)
+		})
+	})
+}

@@ -13,6 +13,7 @@ import (
 	"sync"
 
 	"github.com/monstercameron/CashFlux/internal/auditlog"
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/store"
 )
@@ -317,12 +318,152 @@ func pendingAuditPartition(localEntries, serverEntries []auditlog.Entry, localPe
 	return localNew, serverNew
 }
 
+// isTimestampSavedList reports saved-list keys whose values carry per-device wall-clock timestamps
+// (so two devices performing the exact same command at slightly different seconds still have
+// identical added/removed keys).
+func isTimestampSavedList(table, id string) bool {
+	if table != valueTable {
+		return false
+	}
+	return id == bills.PaidKey || id == taskSuggestDismissKey || id == ruleSuggestDismissKey
+}
+
+// sameCommandChanges reports whether two diverged audit entries represent the exact same command
+// making the exact same changes (ignoring audit entry IDs, timestamps, and timestamp-valued list
+// entries).
+func sameCommandChanges(a, b auditlog.Entry) bool {
+	if a.Command != b.Command || a.Action != b.Action || a.Whole != b.Whole ||
+		!slices.Equal(a.Undoes, b.Undoes) || len(a.Changes) != len(b.Changes) {
+		return false
+	}
+	sortChanges := func(in auditlog.Changes) auditlog.Changes {
+		out := slices.Clone(in)
+		slices.SortFunc(out, func(x, y auditlog.RecordChange) int {
+			return cmp.Or(cmp.Compare(x.Table, y.Table), cmp.Compare(x.ID, y.ID))
+		})
+		return out
+	}
+	ca, cb := sortChanges(a.Changes), sortChanges(b.Changes)
+	for i := range ca {
+		xa, xb := ca[i], cb[i]
+		if xa.Table != xb.Table || xa.ID != xb.ID || !slices.Equal(xa.Hidden, xb.Hidden) {
+			return false
+		}
+		if isTimestampSavedList(xa.Table, xa.ID) {
+			if !sameListKeyDelta(xa.Before, xa.After, xb.Before, xb.After) {
+				return false
+			}
+			continue
+		}
+		if xa.Before != xb.Before || xa.After != xb.After || !sameFieldValues(xa.Fields, xb.Fields) {
+			return false
+		}
+	}
+	return true
+}
+
+func sameFieldValues(a, b []auditlog.FieldValues) bool {
+	return slices.EqualFunc(a, b, func(x, y auditlog.FieldValues) bool {
+		return x.Key == y.Key && bytes.Equal(x.Before, y.Before) && bytes.Equal(x.After, y.After)
+	})
+}
+
+func sameListKeyDelta(aBefore, aAfter, bBefore, bAfter string) bool {
+	delta := func(before, after string) (added, removed []string, ok bool) {
+		bm, okB := parseJSONObject(before)
+		am, okA := parseJSONObject(after)
+		if !okB || !okA {
+			return nil, nil, false
+		}
+		for k := range am {
+			if _, existed := bm[k]; !existed {
+				added = append(added, k)
+			}
+		}
+		for k := range bm {
+			if _, exists := am[k]; !exists {
+				removed = append(removed, k)
+			}
+		}
+		slices.Sort(added)
+		slices.Sort(removed)
+		return added, removed, true
+	}
+	aAdd, aRem, okA := delta(aBefore, aAfter)
+	bAdd, bRem, okB := delta(bBefore, bAfter)
+	if !okA || !okB {
+		return aBefore == bBefore && aAfter == bAfter
+	}
+	return slices.Equal(aAdd, bAdd) && slices.Equal(aRem, bRem)
+}
+
+// filterIdenticalCommands removes pairs of diverged commands that both devices executed identically
+// so they do not act as collisions or hub nodes tying unrelated follow-up edits together.
+func filterIdenticalCommands(localInfo, serverInfo *divergedInfo) (pairs [][2]auditlog.Entry, localOnlyKeys, serverOnlyKeys map[RecordKey]bool) {
+	if len(localInfo.coupled) == 0 || len(serverInfo.coupled) == 0 {
+		return nil, nil, nil
+	}
+	matchedServer := make([]bool, len(serverInfo.coupled))
+	matchedLocal := make([]bool, len(localInfo.coupled))
+	for i, le := range localInfo.coupled {
+		for j, se := range serverInfo.coupled {
+			if matchedServer[j] {
+				continue
+			}
+			if sameCommandChanges(le, se) {
+				matchedLocal[i] = true
+				matchedServer[j] = true
+				pairs = append(pairs, [2]auditlog.Entry{le, se})
+				break
+			}
+		}
+	}
+	if len(pairs) == 0 {
+		return nil, nil, nil
+	}
+	known := knownRecordTables()
+	rebuild := func(info *divergedInfo, matched []bool) map[RecordKey]bool {
+		kept := make([]auditlog.Entry, 0, len(info.coupled))
+		keys := make(map[RecordKey]bool, len(info.coupledKeys))
+		identKeys := make(map[RecordKey]bool)
+		for i, e := range info.coupled {
+			if matched[i] {
+				for _, c := range e.Changes {
+					if known[c.Table] && !isSavedListKey(c.Table, c.ID) {
+						identKeys[RecordKey{Table: c.Table, ID: c.ID}] = true
+					}
+				}
+				continue
+			}
+			kept = append(kept, e)
+			keys[RecordKey{Table: auditLogTable, ID: e.ID}] = true
+			for _, c := range e.Changes {
+				if known[c.Table] && !isSavedListKey(c.Table, c.ID) {
+					keys[RecordKey{Table: c.Table, ID: c.ID}] = true
+				}
+			}
+		}
+		info.coupled = kept
+		info.coupledKeys = keys
+		for k := range identKeys {
+			if keys[k] || info.descKeys[k] {
+				delete(identKeys, k)
+			}
+		}
+		return identKeys
+	}
+	localOnlyKeys = rebuild(localInfo, matchedLocal)
+	serverOnlyKeys = rebuild(serverInfo, matchedServer)
+	return pairs, localOnlyKeys, serverOnlyKeys
+}
+
 func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.RecordChange, colliding []RecordKey, prefer MergePreference) wholePlan {
 	localSide, serverSide := sideOf(localDS), sideOf(serverDS)
-	forced := forcedAccountAndTransfers(localSide, serverSide, localPending, prefer)
 	localEntries, serverEntries := pendingAuditPartition(localDS.AuditEntries, serverDS.AuditEntries, localPending)
 	localInfo := analyzeDiverged(localEntries, serverDS.AuditEntries)
 	serverInfo := analyzeDiverged(serverEntries, localDS.AuditEntries)
+	identicalPairs, localIdenticalOnlyKeys, serverIdenticalOnlyKeys := filterIdenticalCommands(&localInfo, &serverInfo)
+	forced := forcedAccountAndTransfers(localSide, serverSide, localPending, localIdenticalOnlyKeys, prefer)
 
 	uf := newDisjointSet()
 	known := knownRecordTables()
@@ -375,7 +516,7 @@ func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.Record
 		for _, k := range keys {
 			if localInfo.coupledKeys[k] {
 				localTouches = true
-			} else if c, ok := pendingByKey[k]; ok && !(k.Table == budgetTable && localInfo.budgetDescOnly[k.ID]) {
+			} else if c, ok := pendingByKey[k]; ok && !localIdenticalOnlyKeys[k] && !(k.Table == budgetTable && localInfo.budgetDescOnly[k.ID]) {
 				localTouches = true
 				if k.Table == transactionTable {
 					if t, there := serverSide.transactions[k.ID]; there == (c.Before == nil) || there && !sameRecord(c.Before, t) {
@@ -385,7 +526,7 @@ func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.Record
 			}
 			if serverInfo.coupledKeys[k] {
 				serverTouches = true
-			} else if collidingSet[k] && !(k.Table == budgetTable && serverInfo.budgetDescOnly[k.ID]) {
+			} else if collidingSet[k] && !serverIdenticalOnlyKeys[k] && !(k.Table == budgetTable && serverInfo.budgetDescOnly[k.ID]) {
 				serverTouches = true
 			}
 		}
@@ -404,6 +545,39 @@ func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.Record
 			if _, isForced := forced[k]; !isForced {
 				choice[k] = winner
 			}
+		}
+	}
+
+	// Keep exactly one audit entry for each identical command pair, preferring the side that built
+	// follow-up work on its records when only one side did.
+	for _, pair := range identicalPairs {
+		le, se := pair[0], pair[1]
+		localFollowup, serverFollowup := false, false
+		for _, c := range le.Changes {
+			if !known[c.Table] || isSavedListKey(c.Table, c.ID) {
+				continue
+			}
+			rk := RecordKey{Table: c.Table, ID: c.ID}
+			if localInfo.coupledKeys[rk] || localInfo.descKeys[rk] {
+				localFollowup = true
+			}
+			if serverInfo.coupledKeys[rk] || serverInfo.descKeys[rk] {
+				serverFollowup = true
+			}
+		}
+		keepSide := prefer
+		switch {
+		case serverFollowup && !localFollowup:
+			keepSide = PreferServer
+		case localFollowup && !serverFollowup:
+			keepSide = PreferLocal
+		}
+		choice[RecordKey{Table: auditLogTable, ID: le.ID}] = keepSide
+		choice[RecordKey{Table: auditLogTable, ID: se.ID}] = keepSide
+	}
+	for k := range localIdenticalOnlyKeys {
+		if _, decided := choice[k]; !decided && serverIdenticalOnlyKeys[k] {
+			choice[k] = PreferServer
 		}
 	}
 
@@ -502,7 +676,7 @@ func applyDescriptivePlan(plan *wholePlan, localSide, serverSide side, localInfo
 // forcedAccountAndTransfers computes the existing structural protection:
 //   - An account that one device deleted and the other still used stays, with its transactions.
 //   - A transfer whose legs were modified on both sides (even without audit entries) stays whole.
-func forcedAccountAndTransfers(local, server side, pending []store.RecordChange, prefer MergePreference) map[RecordKey]MergePreference {
+func forcedAccountAndTransfers(local, server side, pending []store.RecordChange, skipKeys map[RecordKey]bool, prefer MergePreference) map[RecordKey]MergePreference {
 	from := map[string]MergePreference{}
 	account := map[string]MergePreference{}
 	take := func(id string, whole MergePreference) {
@@ -543,7 +717,7 @@ func forcedAccountAndTransfers(local, server side, pending []store.RecordChange,
 		}
 	}
 	for _, c := range pending {
-		if c.Table != transactionTable {
+		if c.Table != transactionTable || skipKeys[RecordKey{Table: c.Table, ID: c.ID}] {
 			continue
 		}
 		t, there := server.transactions[c.ID]
