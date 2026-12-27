@@ -5,6 +5,7 @@ package apphost_test
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/kernel/categories"
 	"github.com/monstercameron/CashFlux/internal/kernel/goals"
+	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -223,6 +225,51 @@ func TestDuePurchasesTakeInTheOrderOfTheirDays(t *testing.T) {
 	e.ok(err)
 	e.holds("the first purchase took all of it", "g1", 0)
 	e.holds("the second one gave it back", "g2", 300_00)
+}
+
+// What Budgets says about sinking funds is what Goals says.
+func TestBudgetsAskForFundsWhatGoalsSays(t *testing.T) {
+	e := newFundEnv(t)
+	_, err := e.host.Budgets.SetMethod(e.ctx, budgets.ZeroBased)
+	e.ok(err)
+	_, err = e.host.Budgets.SetIncome(e.ctx, budgets.Income{Kind: budgets.FixedIncome, Fixed: money.New(1000_00, "USD")})
+	e.ok(err)
+	_, err = e.host.Budgets.Add(e.ctx, budgets.Draft{ID: "car", Name: "Car", OwnerID: budgets.Shared, CategoryIDs: []string{"car"}, Period: budgets.Monthly, Amount: money.New(900_00, "USD"), Day: march(1)})
+	e.ok(err)
+	e.fund("g", 500_00)
+	_, err = e.host.Goals.SetDay(e.ctx, "g", time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC))
+	e.ok(err)
+	e.buy("t", 500_00, march(25))
+	// A second fund, in a currency that loses its exchange rate.
+	_, err = e.host.Settings.SetRate(e.ctx, settings.RateEdit{RateDraft: settings.RateDraft{Code: "CHF", Worth: "1.1", Day: march(15)}})
+	e.ok(err)
+	target := money.New(1000_00, "CHF")
+	_, err = e.host.Goals.Add(e.ctx, goals.Draft{ID: "ski", Name: "Ski", Measure: goals.Money, Currency: "CHF", Target: &target, Day: time.Date(2026, 9, 30, 0, 0, 0, 0, time.UTC), OwnerID: goals.Shared, CategoryID: "car"})
+	e.ok(err)
+	currencies, err := e.host.Settings.Currencies(e.ctx)
+	e.ok(err)
+	for _, rate := range currencies.Rates {
+		if rate.Code == "CHF" {
+			_, err = e.host.Settings.RemoveRate(e.ctx, "CHF", rate.Stamp)
+			e.ok(err)
+		}
+	}
+	e.now = time.Date(2026, 4, 1, 12, 0, 0, 0, time.UTC)
+	page, err := e.host.Budgets.Page(e.ctx, budgets.View{From: time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC), To: time.Date(2026, 4, 30, 0, 0, 0, 0, time.UTC)})
+	e.ok(err)
+	goal, err := e.host.Goals.Goal(e.ctx, "g")
+	e.ok(err)
+	if want := money.New(166_67, "USD"); page.Funds.Amount != want || goal.Monthly == nil || *goal.Monthly != want {
+		t.Errorf("Budgets asks for %v, Goals for %v, want %v", page.Funds.Amount, goal.Monthly, want)
+	}
+	if !slices.Equal(page.Funds.Missing, []string{"CHF"}) {
+		t.Errorf("Budgets names %v without a rate", page.Funds.Missing)
+	}
+	if !slices.ContainsFunc(page.Concerns, func(c budgets.Concern) bool {
+		return c.Kind == budgets.FundsShort && c.Amount == money.New(66_67, "USD")
+	}) {
+		t.Errorf("Budgets does not say that 66.67 is missing: %+v", page.Concerns)
+	}
 }
 
 // A linked refund gives back what the purchase took, on its day and never more, and money back that is
