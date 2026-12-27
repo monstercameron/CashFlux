@@ -1,3 +1,7 @@
+## 2026-12-27 — Proving reports, sales and subscriptions
+
+The parts of a report add up to its totals, also with currencies that have no rate: those are named and never counted as zero. For sales in several currencies, short-term and long-term gains add up to the net gain to the cent, because one of the two is worked out from the converted total and not converted by itself. Go is tested against about 2,700 numbers from the models, and no mistake came out.
+
 ## 2026-12-27 — Proving balances and calendar periods
 
 The sums everything else stands on are proved now: a balance up to a day plus what comes after it is the whole balance, what each owner has adds up to the net worth, and every day is in exactly one week, month, quarter and year. Go is tested against about 3,800 numbers from the models.

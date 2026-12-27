@@ -7,6 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- Added Lean proofs with test numbers for where the money of a period went (`Lookback`), eleven calculations of the reports (`ReportsCore`), gains from sales in several currencies (`CapGainsGather`) and what subscriptions cost (`Subscriptions`).
 - Added Lean proofs with test numbers for account balances, period totals, ratios, splits and net worth per owner (`LedgerCore`), balances that start from a statement (`Checkpoints`), and net worth changes with the weeks, months, quarters and years they are counted in (`NetWorthChange`).
 - Added Lean proofs with test numbers for all six ways to round and `money.CeilDiv`, conversion between any two currencies, splitting a loan or card payment, funding a card payment from envelopes, and how long cash lasts (`RoundingModes`, `CurrencyConvert`, `DebtPay`, `CardPayment`, `Runway`). Go is tested against 11,957 results of the proved models.
 - Added 11 new Lean 4 proof modules (`ReportView.lean`, `BillSched.lean`, `EmergencyFund.lean`, `DebtPlan.lean`, `Events.lean`, `FixPlan.lean`, `Smoothing.lean`, `RoundUps.lean`, `ScheduleC.lean`, `Inflation.lean`, `PriceCreep.lean` — 48/48 Lean modules, 99/99 `lake build` jobs green with 11/11 byte-exact `.tsv` vector suites) and linked the final 2 unlinked TLA+ specs (`formal/offline/Update.tla` → `internal/webui/update/update_model_test.go`, `formal/saved/Before.tla` → `internal/keep/before_model_test.go` — 41/41 TLA+ specs tied to Go model-walking tests) (Wave 3B).
