@@ -244,19 +244,36 @@ func moneyRows(ctx context.Context, d household.PersonDetails, today time.Time) 
 	return out
 }
 
-// theirs links to the pages that show what belongs to a person.
+// theirs links to the pages that show what belongs to a person, including shared accounts and
+// budgets so the numbers in each link add up to the rows it opens.
 func theirs(ctx context.Context, d household.PersonDetails) []design.Row {
 	var out []design.Row
 	for _, kind := range []struct {
-		key, path string
-		count     int
-	}{{"accounts", "/accounts", d.Accounts}, {"budgets", "/budgets", d.Budgets}, {"goals", "/goals", d.Goals}, {"todos", "/todo", d.Tasks}} {
-		if kind.count > 0 {
-			out = append(out, design.Row{
-				ID: kind.key, Href: kind.path + "?member=" + url.QueryEscape(d.ID),
-				Title: i18n.Plural(ctx, "web.household.theirs."+kind.key, float64(kind.count), i18n.Int("count", kind.count)),
-			})
+		key, path     string
+		count, shared int
+	}{
+		{"accounts", "/accounts", d.Accounts, d.SharedAccounts},
+		{"budgets", "/budgets", d.Budgets, d.SharedBudgets},
+		{"goals", "/goals", d.Goals, 0},
+		{"todos", "/todo", d.Tasks, 0},
+	} {
+		if kind.count == 0 && kind.shared == 0 {
+			continue
 		}
+		var title string
+		switch {
+		case kind.count > 0 && kind.shared > 0:
+			own := i18n.Plural(ctx, "web.household.theirs."+kind.key, float64(kind.count), i18n.Int("count", kind.count))
+			title = i18n.Plural(ctx, "web.household.theirs."+kind.key+".withShared", float64(kind.shared), i18n.Str("own", own), i18n.Int("shared", kind.shared))
+		case kind.count > 0:
+			title = i18n.Plural(ctx, "web.household.theirs."+kind.key, float64(kind.count), i18n.Int("count", kind.count))
+		default:
+			title = i18n.Plural(ctx, "web.household.theirs."+kind.key+".sharedOnly", float64(kind.shared), i18n.Int("count", kind.shared))
+		}
+		out = append(out, design.Row{
+			ID: kind.key, Href: kind.path + "?member=" + url.QueryEscape(d.ID),
+			Title: title,
+		})
 	}
 	return out
 }

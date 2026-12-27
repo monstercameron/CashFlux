@@ -131,9 +131,9 @@ type checked struct {
 	amount money.Money
 	payer  string
 	// people share the cost, in the order of the form, and amounts are their parts.
-	people  []string
-	amounts []int64
-	parts   map[string]int
+	people        []string
+	amounts       []int64
+	parts         map[string]int
 	day           time.Time
 	what          string
 	transactionID string

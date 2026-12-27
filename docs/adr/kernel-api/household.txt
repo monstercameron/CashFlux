@@ -374,9 +374,11 @@ LastFromtime.Time
 Debts[]Debt
 StandingStanding
 Openmoney.Money
-// Accounts, Budgets and Goals count what is theirs or partly theirs and not archived, Tasks
-// their open to-dos.
+// Accounts, Budgets and Goals count what is theirs and not archived, Tasks their open to-dos.
+// SharedAccounts and SharedBudgets count the household's shared accounts (not archived) and
+// shared budgets that also open when following those links.
 Accounts, Budgets, Goals, Tasksint
+SharedAccounts, SharedBudgetsint
 // Fields are the household's own fields for people, and Custom this person's values by key.
 Fields[]customfields.Def
 Custommap[string]any

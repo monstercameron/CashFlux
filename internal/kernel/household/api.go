@@ -352,9 +352,11 @@ type PersonDetails struct {
 	Debts    []Debt
 	Standing Standing
 	Open     money.Money
-	// Accounts, Budgets and Goals count what is theirs or partly theirs and not archived, Tasks
-	// their open to-dos.
+	// Accounts, Budgets and Goals count what is theirs and not archived, Tasks their open to-dos.
+	// SharedAccounts and SharedBudgets count the household's shared accounts (not archived) and
+	// shared budgets that also open when following those links.
 	Accounts, Budgets, Goals, Tasks int
+	SharedAccounts, SharedBudgets   int
 	// Fields are the household's own fields for people, and Custom this person's values by key.
 	Fields []customfields.Def
 	Custom map[string]any

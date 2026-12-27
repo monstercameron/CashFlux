@@ -102,10 +102,11 @@ func (t theirs) openTasks() int {
 	return n
 }
 
-// inUse counts what is not archived.
+// inUse counts what is not archived and belongs directly to the person (matching what the linked
+// pages open for them, apart from shared accounts and budgets counted by sharedInUse).
 func (t theirs) inUse() (accounts, budgets, goals, tasks int) {
 	for _, a := range t.accounts {
-		if !a.Archived && t.percent(a) > 0 {
+		if !a.Archived && a.OwnerID == t.personID {
 			accounts++
 		}
 	}
@@ -115,6 +116,30 @@ func (t theirs) inUse() (accounts, budgets, goals, tasks int) {
 		}
 	}
 	return accounts, len(t.budgets), goals, t.openTasks()
+}
+
+// sharedInUse counts the household's shared non-archived accounts and shared budgets that also
+// appear when opening /accounts?member=<id> and /budgets?member=<id>.
+func (f *facts) sharedInUse() (accounts, budgets int, err error) {
+	allAccounts, err := kernel.List(f.r, kernel.Accounts)
+	if err != nil {
+		return 0, 0, err
+	}
+	for _, a := range allAccounts {
+		if !a.Archived && a.OwnerID == domain.GroupOwnerID {
+			accounts++
+		}
+	}
+	allBudgets, err := kernel.List(f.r, kernel.Budgets)
+	if err != nil {
+		return 0, 0, err
+	}
+	for _, b := range allBudgets {
+		if b.OwnerID == domain.GroupOwnerID {
+			budgets++
+		}
+	}
+	return accounts, budgets, nil
 }
 
 func (f *facts) leaving(personID string) (Leaving, error) {

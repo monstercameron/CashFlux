@@ -10005,9 +10005,25 @@
 			"one": "{count} cuenta",
 			"other": "{count} cuentas"
 		},
+		"web.household.theirs.accounts.sharedOnly": {
+			"one": "{count} cuenta compartida",
+			"other": "{count} cuentas compartidas"
+		},
+		"web.household.theirs.accounts.withShared": {
+			"one": "{own}, y {shared} compartida",
+			"other": "{own}, y {shared} compartidas"
+		},
 		"web.household.theirs.budgets": {
 			"one": "{count} presupuesto",
 			"other": "{count} presupuestos"
+		},
+		"web.household.theirs.budgets.sharedOnly": {
+			"one": "{count} presupuesto compartido",
+			"other": "{count} presupuestos compartidos"
+		},
+		"web.household.theirs.budgets.withShared": {
+			"one": "{own}, y {shared} compartido",
+			"other": "{own}, y {shared} compartidos"
 		},
 		"web.household.theirs.goals": {
 			"one": "{count} meta",
