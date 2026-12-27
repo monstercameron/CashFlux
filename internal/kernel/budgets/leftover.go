@@ -17,7 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel"
-	"github.com/monstercameron/CashFlux/internal/ledger"
+	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -220,40 +220,36 @@ func goalChoices(r kernel.Reader, all []domain.Goal) ([]Choice, error) {
 }
 
 // leftoverRoom returns how much can still be set aside for a goal, in the base currency. It is
-// nothing when the goal cannot take money.
+// nothing when the goal cannot take money. It reads through saving.Read so money already promised
+// to waiting Allocate transfers, due bills, or future-dated deposits is never promised twice.
 func leftoverRoom(r kernel.Reader, in calendar, goalID string, all []domain.Goal) (earmarking, money.Money, error) {
 	none := money.Zero(in.base)
 	i := slices.IndexFunc(all, func(g domain.Goal) bool { return g.ID == goalID && goals.AcceptsMoney(g) })
 	if i < 0 {
 		return earmarking{}, none, nil
 	}
-	accounts, err := kernel.List(r, kernel.Accounts)
+	book, err := saving.Read(r, in.now)
 	if err != nil {
 		return earmarking{}, none, err
 	}
-	if _, pays := goalplan.DebtOf(all[i], accounts); pays {
+	if _, pays := goalplan.DebtOf(all[i], book.Accounts); pays {
 		return earmarking{}, none, nil
 	}
-	account, err := goals.EarmarkAccount(all[i], accounts)
+	account, err := goals.EarmarkAccount(all[i], book.Accounts)
 	if errors.Is(err, goals.ErrNoAccount) {
 		return earmarking{}, none, nil
 	}
 	if err != nil {
 		return earmarking{}, none, err
 	}
-	transactions, err := kernel.List(r, kernel.Transactions)
-	if err != nil {
-		return earmarking{}, none, err
+	holder, ok := book.Holder(account.ID)
+	if !ok {
+		return earmarking{}, none, nil
 	}
-	balance, err := ledger.Balance(account, transactions)
-	if err != nil {
-		return earmarking{}, none, err
+	if len(holder.Room.Missing) > 0 {
+		return earmarking{}, none, leftoverProblem(currency.ErrUnknownRate)
 	}
-	room, err := goals.EarmarkRoom(account, balance, all, in.rates)
-	if err != nil {
-		return earmarking{}, none, leftoverProblem(err)
-	}
-	most, err := goals.MostWithin(room, in.base, in.rates)
+	most, err := goals.MostWithin(holder.Free, in.base, in.rates)
 	return earmarking{goal: all[i], account: account, rates: in.rates}, most, leftoverProblem(err)
 }
 
