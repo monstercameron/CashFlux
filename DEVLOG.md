@@ -4,6 +4,16 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: reading amounts, proved
+
+`formal/lean/CashFlux/ReadNumbers.lean` covers writing and reading in money, imports, bank files, quantities, exchange rates
+and the forms, with 1,667 rows of numbers for seven packages. Bank files were the part nobody had tried. In a
+file with three decimals, a line such as "-1 234,500" made the reader give up on the format, and the next line,
+"-50,250", then became a thousand times too large.
+
+The proof also showed that a form field takes "0,125" for 125.00. The same text is refused in an import. That is
+being fixed with its proof.
+
 ## 2026-12-27: due dates, proved to the end
 
 The first version of this proof took for granted that due dates go up strictly, which is the hard part. It is now

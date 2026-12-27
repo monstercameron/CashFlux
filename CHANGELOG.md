@@ -7,6 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- Proofs that every amount the app writes is read back as the same amount, in all currencies and up to the largest numbers, and that money in and money out never swap.
 - Budget proofs are also compared with households in yen and in dinars.
 - Specifications for kept answers (never older than what they are made from) and for what budgets carry into the next month.
 - Proofs for "You can spend", the forecast, bills, subscriptions, due dates and the emergency fund.
@@ -77,6 +78,8 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Amounts copied from the app are understood in imported files too, with the app's own minus sign.
+- Bank files in dinars and other currencies with three decimals are read right when they have spaces or apostrophes between thousands. "-50,250" could be read as fifty thousand instead of fifty.
 - The percentage of a price rise is rounded exactly: from $40.00 to $63.00 is 58%, not 57%.
 - Spanish says "movimientos" and "recuadros" everywhere.
 - Planning next month starts in its first field.
