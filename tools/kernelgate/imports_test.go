@@ -18,6 +18,8 @@ func TestMathRandV2AllowedOnlyInKernelTests(t *testing.T) {
 		{"area test still cannot import math/rand v1", "internal/kernel/goals/goals_test.go", "math/rand", false},
 		{"area test still cannot import os", "internal/kernel/goals/goals_test.go", "os", false},
 		{"area test still cannot import net/http", "internal/kernel/goals/goals_test.go", "net/http", false},
+		{"area test may import internal/leanvectors", "internal/kernel/budgets/totals_model_test.go", module + "internal/leanvectors", true},
+		{"area shipping code cannot import internal/leanvectors", "internal/kernel/budgets/service.go", module + "internal/leanvectors", false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

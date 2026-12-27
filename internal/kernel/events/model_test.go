@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/events"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/leanvectors"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -40,26 +41,6 @@ type modelVector struct {
 	remaining   int64
 	over        int64
 	usedPct     int
-}
-
-// leanEdgeVectors matches edgeCases in formal/lean/generate/Events.lean and lines 1-15 of
-// formal/lean/vectors/events.tsv (inlined here because internal/kernel forbids importing os).
-var leanEdgeVectors = []string{
-	"0\t\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0",
-	"5000\t\t0\t0\t0\t0\t0\t0\t0\t5000\t5000\t0\t0",
-	"5000\t-1000:1:0:1,-2000:1:0:1\t-3000\t3000\t3000\t0\t0\t0\t3000\t2000\t2000\t0\t60",
-	"3001\t-1000:1:0:1,-2000:1:0:1\t-3000\t3000\t3000\t0\t0\t0\t3000\t1\t1\t0\t99",
-	"3000\t-1000:1:0:1,-2000:1:0:1\t-3000\t3000\t3000\t0\t0\t0\t3000\t0\t0\t0\t100",
-	"2000\t-1000:1:0:1,-2000:1:0:1\t-3000\t3000\t3000\t0\t0\t0\t3000\t-1000\t0\t1000\t150",
-	"0\t-3000:1:0:1\t-3000\t3000\t3000\t0\t0\t0\t3000\t-3000\t0\t3000\t100",
-	"0\t3000:1:0:1\t3000\t-3000\t0\t3000\t0\t1\t3000\t3000\t3000\t0\t0",
-	"1000\t-1000:1:0:1,-2000:1:0:1,9000:1:0:1\t6000\t-6000\t0\t6000\t0\t1\t6000\t7000\t7000\t0\t0",
-	"5000\t-1000:1:0:1,1000:1:0:1\t0\t0\t0\t0\t0\t0\t0\t5000\t5000\t0\t0",
-	"5000\t-1000:1:0:1,-500:1:1:1,-700:0:0:1\t-1000\t1000\t1000\t0\t0\t0\t1000\t4000\t4000\t0\t20",
-	"5000\t-1000:1:0:1,-5000:1:0:0\t-1000\t1000\t1000\t0\t1\t0\t1000\t4000\t4000\t0\t20",
-	"5000\t-1000:1:0:1,0:1:0:0\t-1000\t1000\t1000\t0\t0\t0\t1000\t4000\t4000\t0\t20",
-	"5000\t-1000:1:0:1,-5000:1:1:0,-5000:0:0:0\t-1000\t1000\t1000\t0\t0\t0\t1000\t4000\t4000\t0\t20",
-	"1\t-30000000:1:0:1\t-30000000\t30000000\t30000000\t0\t0\t0\t30000000\t-29999999\t0\t29999999\t2147483647",
 }
 
 func parseVector(t *testing.T, line string) modelVector {
@@ -115,53 +96,6 @@ func parseVector(t *testing.T, line string) modelVector {
 		remaining:   mustInt(fields[10]),
 		over:        mustInt(fields[11]),
 		usedPct:     int(mustInt(fields[12])),
-	}
-}
-
-// evalModel computes the exact CashFlux.Events.lean formulas in Go for cross-checking generated cases.
-func evalModel(planned int64, entries []modelEntry) modelVector {
-	var net int64
-	incomplete := false
-	for _, e := range entries {
-		if e.taken && !e.transfer && e.knownRate {
-			net += e.amount
-		}
-		if e.taken && !e.transfer && !e.knownRate && e.amount != 0 {
-			incomplete = true
-		}
-	}
-	cost := -net
-	fg := net > 0
-	fa := cost
-	if fg {
-		fa = net
-	}
-	used := 0
-	if planned <= 0 {
-		if cost > planned {
-			used = 100
-		}
-	} else if cost > 0 {
-		u := (uint64(cost) * 100) / uint64(planned)
-		if u > math.MaxInt32 {
-			u = math.MaxInt32
-		}
-		used = int(u)
-	}
-	return modelVector{
-		planned:     planned,
-		entries:     entries,
-		net:         net,
-		cost:        cost,
-		spent:       max(cost, 0),
-		gained:      max(net, 0),
-		incomplete:  incomplete,
-		focusGained: fg,
-		focusAmount: fa,
-		left:        planned - cost,
-		remaining:   max(planned-cost, 0),
-		over:        max(cost-planned, 0),
-		usedPct:     used,
 	}
 }
 
@@ -268,73 +202,19 @@ func verifyAgainstKernel(t *testing.T, v modelVector) {
 	}
 }
 
-func leanNext(seed uint64) uint64 { return seed*6364136223846793005 + 1442695040888963407 }
-
-func leanDraw(seed, bits uint64) uint64 {
-	shift := (seed >> 56) % (bits + 1)
-	if shift == 0 {
-		return 0
-	}
-	return (seed >> 8) & ((uint64(1) << shift) - 1)
-}
-
-func leanRandoms(seed uint64, count int) []uint64 {
-	s := seed
-	out := make([]uint64, 0, count)
-	for range count {
-		s = leanNext(s)
-		out = append(out, s)
-	}
-	return out
-}
-
-// TestLeanEventsParity checks all committed edge vectors and deterministic Lean random vectors
+// TestLeanEventsParity checks every committed row of formal/lean/vectors/events.tsv
 // against internal/kernel/events (Page, Choosing, Course, Cost).
 func TestLeanEventsParity(t *testing.T) {
-	for i, line := range leanEdgeVectors {
+	lines := leanvectors.Lines(t, "events.tsv")
+	if len(lines) < 400 {
+		t.Fatalf("events.tsv has only %d lines, want >= 400", len(lines))
+	}
+	for i, line := range lines {
 		v := parseVector(t, line)
-		want := evalModel(v.planned, v.entries)
-		if v.net != want.net || v.cost != want.cost || v.spent != want.spent || v.gained != want.gained ||
-			v.incomplete != want.incomplete || v.focusGained != want.focusGained || v.focusAmount != want.focusAmount ||
-			v.left != want.left || v.remaining != want.remaining || v.over != want.over || v.usedPct != want.usedPct {
-			t.Fatalf("edge vector %d drifted from model: got %+v, want %+v", i, v, want)
+		if v.cost+v.left != v.planned || v.remaining-v.over != v.left || v.spent-v.gained != v.cost || v.focusAmount < 0 {
+			t.Fatalf("events.tsv line %d violated model invariants: %+v", i+1, v)
 		}
 		verifyAgainstKernel(t, v)
-	}
-
-	// Run the exact CashFlux.Testing LCG stream from generate/Events.lean (seed 73, 400 cases):
-	// verify the first 60 against the full kernel fixture and all 400 against conservation & monotonicity.
-	for i, seed := range leanRandoms(73, 400) {
-		bits := uint64(30)
-		if seed%3 == 0 {
-			bits = 10
-		}
-		var planned int64
-		if seed%7 != 0 {
-			planned = int64(leanDraw(leanNext(seed), bits))
-		}
-		count := int((seed/16)%8 + 1)
-		var entries []modelEntry
-		for _, s := range leanRandoms(leanNext(leanNext(seed)), count) {
-			mag := int64(leanDraw(leanNext(s), bits))
-			amt := -mag
-			if s%4 == 0 {
-				amt = mag
-			}
-			entries = append(entries, modelEntry{
-				amount:    amt,
-				taken:     (s/4)%5 != 0,
-				transfer:  (s/32)%6 == 0,
-				knownRate: (s/256)%5 != 0,
-			})
-		}
-		v := evalModel(planned, entries)
-		if v.cost+v.left != v.planned || v.remaining-v.over != v.left || v.spent-v.gained != v.cost || v.focusAmount < 0 {
-			t.Fatalf("random case %d violated model invariants: %+v", i, v)
-		}
-		if i < 60 {
-			verifyAgainstKernel(t, v)
-		}
 	}
 }
 
