@@ -215,7 +215,13 @@ func (e *engine) flagBudgets(effect *workflow.Effect, runID string) (step, error
 		return nil, err
 	}
 	var added []domain.Task
-	for _, budget := range budgets {
+	if everyday, ok := in.EverydayBudget(); ok && everyday.Valid && everyday.Status.State == budgeting.StateOver {
+		task := overEverydayTask(everyday.Status.Percent)
+		if task.ID = idOf("task", runID, budgeting.EverydayID); !flagged(tasks, task) {
+			added = append(added, task)
+		}
+	}
+	for _, budget := range budgeting.OneByOne(budgets, in.HouseholdMethod) {
 		if !in.Period.Begun(budget) {
 			continue
 		}
@@ -245,7 +251,7 @@ func (e *engine) flagBudgets(effect *workflow.Effect, runID string) (step, error
 
 func flagged(tasks []domain.Task, flag domain.Task) bool {
 	for _, task := range tasks {
-		same := task.RelatedType == flag.RelatedType && task.RelatedID == flag.RelatedID ||
+		same := flag.RelatedID != "" && task.RelatedType == flag.RelatedType && task.RelatedID == flag.RelatedID ||
 			task.RelatedID == "" && task.Title == flag.Title
 		if same && task.Status == domain.StatusOpen {
 			return true
@@ -267,6 +273,17 @@ func overBudgetTask(budget domain.Budget, percent int) domain.Task {
 		RelatedType: domain.RelatedBudget, RelatedID: budget.ID,
 		Custom: map[string]any{"titleKey": key, "titleArgs": []any{budget.Name},
 			"notesKey": "tasks.budgetOverNotes", "notesArgs": []any{budget.Name, percent}},
+	}
+}
+
+// overEverydayTask is the to-do when more than the everyday amount of the flex method was spent.
+func overEverydayTask(percent int) domain.Task {
+	return domain.Task{
+		Title: "More than the everyday amount was spent", Notes: fmt.Sprintf("Everyday spending is at %d%% of its amount.", percent),
+		Status: domain.StatusOpen, Priority: domain.PriorityMedium, Source: domain.SourceManual,
+		RelatedType: domain.RelatedNone, // it is the amount of a method and no record that a to-do can lead to
+		Custom: map[string]any{"titleKey": "tasks.everydayOverLimit", "titleArgs": []any{},
+			"notesKey": "tasks.everydayOverNotes", "notesArgs": []any{percent}},
 	}
 }
 

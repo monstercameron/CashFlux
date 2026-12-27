@@ -30,6 +30,7 @@ const quiet = 30 * 24 * time.Hour
 var suggestScanDeps = []string{
 	kernel.SettingsTable,
 	kernel.SettingValues.Table(),
+	kernel.Values.Table(), // the everyday amount of the flex method
 	kernel.Accounts.Table(),
 	kernel.Budgets.Table(),
 	kernel.TxnLinks.Table(),

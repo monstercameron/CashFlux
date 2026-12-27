@@ -91,6 +91,8 @@ type Data struct {
 	PayCycleAnchor  time.Time
 	PoolRollover    bool
 	HouseholdMethod budgeting.Methodology
+	// Everyday is what the flex method allows month by month.
+	Everyday budgeting.FlexPlan
 	CustomDefs      []customfields.Def
 	Molecules       []domain.Molecule
 	// Pools are user-defined groups of accounts (see the investments page); each becomes a

@@ -230,3 +230,26 @@ func TestNetWorthWinIgnoresFutureTransactions(t *testing.T) {
 		t.Fatalf("NetWorthMinor=%d, want 100000 (future deposit counted early)", got.NetWorthMinor)
 	}
 }
+
+// In the flex method last month is one win when the everyday amount held, whatever the budgets of the other
+// methods say.
+func TestTheEverydayAmountIsOneWin(t *testing.T) {
+	start, end := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	usd := func(cents int64) money.Money { return money.New(cents, "USD") }
+	all := budgeting.NettedLedger{{ID: "a", AccountID: "chk", Date: start.AddDate(0, 0, 9), CategoryID: "food", Amount: usd(-200_00)}}
+	budgets := []domain.Budget{
+		{ID: "kept", CategoryID: "food", OwnerID: domain.GroupOwnerID, Period: domain.PeriodMonthly, Limit: usd(500_00)},
+		{ID: "kept too", CategoryID: "food", OwnerID: domain.GroupOwnerID, Period: domain.PeriodMonthly, Limit: usd(600_00)},
+	}
+	for name, c := range map[string]struct {
+		amount int64
+		want   int
+	}{"kept": {300_00, 1}, "over": {150_00, 0}, "no amount": {0, 0}} {
+		in := lastMonth(all, start, end, currency.Rates{Base: "USD"})
+		in.HouseholdMethod, in.Categories = budgeting.MethodFlex, []domain.Category{{ID: "food", Kind: domain.KindExpense}}
+		in.Everyday, _ = budgeting.ReadFlexPlan("", usd(c.amount))
+		if got := keptMonthlyBudgetWins(budgets, in, start, end); got != c.want {
+			t.Errorf("%s: %d wins, want %d", name, got, c.want)
+		}
+	}
+}

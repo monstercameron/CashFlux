@@ -151,7 +151,7 @@ func budgetsOf(p health.Page, id string) string {
 func overRows(ctx context.Context, p health.Page) []design.Row {
 	var rows []design.Row
 	for _, b := range have(p.Budgets).Over {
-		rows = append(rows, design.Row{ID: b.ID, Title: b.Name, Href: budgetsOf(p, b.ID), Tone: design.Bad,
+		rows = append(rows, design.Row{ID: b.ID, Title: design.BudgetName(ctx, b.ID, b.Name), Href: budgetsOf(p, b.ID), Tone: design.Bad,
 			Reading: i18n.T(ctx, "web.health.budgets.overBy", i18n.Str("amount", design.AmountText(b.Amount)))})
 	}
 	return rows

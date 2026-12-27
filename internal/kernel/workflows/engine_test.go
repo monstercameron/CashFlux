@@ -10,7 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/i18n"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/workflows"
@@ -402,5 +404,40 @@ func TestWorkflowNeverSetsIncomeCategoryOnExpense(t *testing.T) {
 	runs := page(t, api).Runs
 	if len(runs) != 1 || runs[0].Effects[0].State != workflow.EffectSkipped {
 		t.Fatalf("expected skipped setCategory effect, got %+v", runs)
+	}
+}
+
+// In the flex method the everyday amount is the budget: going over it starts the workflow and leaves one to-do,
+// and the budget for food, which is over long before, does neither.
+func TestTheEverydayAmountGoingOverCountsOnce(t *testing.T) {
+	f, api := household(t, flow("over", workflow.TriggerBudgetExceeded, does(workflow.Action{Kind: workflow.ActionFlagBudgetOver})))
+	if _, err := f.Do(t.Context(), kernel.Command{Name: "flex", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		household, err := kernel.Settings(tx)
+		if err != nil {
+			return err
+		}
+		household.BudgetMethodology, household.FlexBudget = string(budgeting.MethodFlex), 200_00
+		return kernel.PutSettings(tx, household)
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	put(t, f, kernel.Transactions, purchase("1", "Shop", -150_00)) // over the 100 dollars for food
+	if n := len(page(t, api).Runs); n != 0 {
+		t.Fatalf("the budget for food started %d workflows", n)
+	}
+	put(t, f, kernel.Transactions, purchase("2", "Shop", -60_00))
+	put(t, f, kernel.Transactions, purchase("3", "Shop", -60_00))
+	tasks := kerneltest.All(t, f, kernel.Tasks)
+	if n := len(page(t, api).Runs); n != 1 || len(tasks) != 1 {
+		t.Fatalf("%d runs and %+v", n, tasks)
+	}
+	if got := i18n.Source(tasks[0].Custom["titleKey"].(string)); got != tasks[0].Title || tasks[0].RelatedID != "" {
+		t.Errorf("the to-do %+v", tasks[0])
+	}
+	if _, err := api.Run(t.Context(), "press", "over"); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(kerneltest.All(t, f, kernel.Tasks)); n != 1 {
+		t.Errorf("%d to-dos after the second run", n)
 	}
 }

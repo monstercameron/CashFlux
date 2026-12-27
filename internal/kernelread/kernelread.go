@@ -72,6 +72,9 @@ func Budgets(r kernel.Reader, now time.Time) (budgeting.ViewInput, error) {
 	}
 	in.Rates, in.Base, in.PoolRollover = Rates(household), household.BaseCurrency, p.BudgetRolloverLeftover
 	in.HouseholdMethod = budgeting.ParseMethodology(household.BudgetMethodology)
+	if in.Everyday, err = FlexPlan(r, household); err != nil {
+		return in, err
+	}
 	links, err := kernel.List(r, kernel.TxnLinks)
 	if err != nil {
 		return in, err
@@ -94,6 +97,15 @@ func Budgets(r kernel.Reader, now time.Time) (budgeting.ViewInput, error) {
 	ledger := budgeting.WithAccountOwners(budgeting.NewNettedLedgerAsOf(in.Transactions, now, links), in.Accounts)
 	in.Ledger = &ledger
 	return in, kernel.Turn(r)
+}
+
+// FlexPlan reads what the household allows for everyday spending in the flex method, month by month.
+func FlexPlan(r kernel.Reader, household settings.Settings) (budgeting.FlexPlan, error) {
+	raw, _, err := kernel.Value(r, kernel.Values, budgeting.FlexPlanKey)
+	if err != nil {
+		return budgeting.FlexPlan{}, err
+	}
+	return budgeting.ReadFlexPlan(raw, money.New(household.FlexBudget, household.BaseCurrency))
 }
 
 // Conditions returns everything a condition may refer to at now, apart from a transaction's own

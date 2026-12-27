@@ -69,6 +69,9 @@ func RecordsWithOwn(r kernel.Reader, now time.Time) (figures.Records, map[string
 	}
 	start, end := dateutil.MonthRange(now)
 	data := engineenv.Data{Now: now, HouseholdMethod: budgeting.ParseMethodology(household.BudgetMethodology), Rates: Rates(household), PeriodStart: start, PeriodEnd: end, IdleBenchmarkAPRPercent: p.IdleCashBenchmarkAPR}.WithPreferences(p)
+	if data.Everyday, err = FlexPlan(r, household); err != nil {
+		return out, nil, nil, err
+	}
 	debts, err := ReadDebts(r, now)
 	if err != nil {
 		return out, nil, nil, err
@@ -201,6 +204,9 @@ func FlowRecords(r kernel.Reader, now time.Time, exprs ...string) (records figur
 		Rates:           Rates(household),
 		PeriodStart:     start,
 		PeriodEnd:       end,
+	}
+	if records.Data.Everyday, err = FlexPlan(r, household); err != nil {
+		return records, false, err
 	}
 	if records.Data.Accounts, err = kernel.List(r, kernel.Accounts); err != nil {
 		return records, false, err

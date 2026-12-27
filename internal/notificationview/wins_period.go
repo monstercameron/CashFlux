@@ -15,6 +15,10 @@ import (
 // reached. It judges them as the Budgets page does: with the limit of that month, the categories
 // below, bills paid by transfer, and what it put aside for later bills.
 func keptMonthlyBudgetWins(budgets []domain.Budget, in budgeting.ViewInput, start, end time.Time) int {
+	if everyday, ok := in.EverydayBudget(); ok && everyday.Valid && len(everyday.NoRate) == 0 && budgetKept(everyday.Budget, everyday.Status) {
+		return 1
+	}
+	budgets = budgeting.OneByOne(budgets, in.HouseholdMethod)
 	if !slices.ContainsFunc(budgets, func(b domain.Budget) bool { return b.Period == domain.PeriodMonthly }) {
 		return 0
 	}

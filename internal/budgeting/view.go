@@ -96,6 +96,8 @@ type ViewInput struct {
 	StillDue StillDue
 	// HouseholdMethod is how the household budgets. A budget can have a method of its own.
 	HouseholdMethod Methodology
+	// Everyday is what the flex method allows month by month. See EverydayBudget.
+	Everyday FlexPlan
 }
 
 // periodTxns returns what counts from start to before end, as CountedUntil says.
@@ -159,6 +161,8 @@ type ViewBudget struct {
 	PaceOver                          money.Money
 	RestPerDay                        int64
 	Issues                            []ViewIssue
+	// NoRate names the currencies that keep a part out of the figures of EverydayBudget.
+	NoRate []string
 }
 
 func (v *ViewBudget) issue(operation string, err error) {

@@ -36,7 +36,7 @@ func (p *plan) flex(ctx context.Context, page rx.Getter[budgets.Page]) h.Node {
 
 // everydayGroup is the one amount and where it went.
 func (p *plan) everydayGroup(ctx context.Context, pool *budgets.Pool) design.Group {
-	group := design.Group{ID: "everyday", Title: i18n.T(ctx, "web.budgets.flex.everyday")}
+	group := design.Group{ID: everydayID, Title: design.BudgetName(ctx, everydayID, "")}
 	if p.canEdit() && pool.Target.IsPositive() { // Until there is an amount the answer above asks for it.
 		group.Action = &widgets.Action{ID: "change", Label: kit.Msg("web.budgets.flex.change"), Variant: kit.Ghost, Href: panel{verb: openVerb, id: everydayID}.href()}
 	}

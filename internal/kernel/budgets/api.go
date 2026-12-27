@@ -15,9 +15,13 @@ import (
 	"context"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
+
+// EverydayID is the id that every page and every address uses for the everyday amount of the flex method.
+const EverydayID = budgeting.EverydayID
 
 // API is everything a page can do with budgets.
 //

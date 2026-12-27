@@ -80,7 +80,7 @@ func healthRecords(d *Data) healthscore.Records {
 		Accounts: d.Accounts, Budgets: d.Budgets,
 		View: budgeting.ViewInput{
 			Ledger: &netted, Transactions: d.Transactions, Accounts: d.Accounts, Categories: d.Categories, Recurring: d.Recurring,
-			Rates: d.Rates, Base: d.Rates.Base, PoolRollover: d.PoolRollover, HouseholdMethod: d.HouseholdMethod,
+			Rates: d.Rates, Base: d.Rates.Base, PoolRollover: d.PoolRollover, HouseholdMethod: d.HouseholdMethod, Everyday: d.Everyday,
 			Period: budgeting.ViewPeriod{WeekStart: d.WeekStart, PayCycleAnchor: d.PayCycleAnchor},
 		},
 	}

@@ -311,7 +311,10 @@ func findInput(r kernel.Reader, now time.Time) (notifyfeed.Input, error) {
 	if err != nil {
 		return in, err
 	}
-	for _, b := range budgets {
+	if everyday, ok := view.EverydayBudget(); ok {
+		in.Budgets = append(in.Budgets, everyday)
+	}
+	for _, b := range budgeting.OneByOne(budgets, view.HouseholdMethod) {
 		if !view.Period.Begun(b) {
 			continue
 		}

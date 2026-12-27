@@ -75,6 +75,10 @@ type facts struct {
 	todayBudgetsDone bool
 	todayBudgets     []budgeting.Status
 	todayUnavailable []string
+	// everyday is what the flex method allows, and everydayNoRate names the currencies without a rate in what
+	// was spent of it by today.
+	everyday       budgeting.FlexPlan
+	everydayNoRate []string
 }
 
 // began returns the day of the oldest transaction that book is about, also when that lies before the
@@ -175,6 +179,9 @@ func readScopeFor(r kernel.Reader, now, today time.Time, view scope.ReportScope,
 		return nil, err
 	}
 	f.rates, f.method, f.windows = kernelread.Rates(settings), settings.BudgetMethod(), kernelread.FreshnessWindows(settings)
+	if f.everyday, err = kernelread.FlexPlan(r, settings); err != nil {
+		return nil, err
+	}
 	if err := f.records(); err != nil {
 		return nil, err
 	}
@@ -308,11 +315,19 @@ func (f *facts) categoryName(id string) string {
 	return ""
 }
 
+// everydayAmounts is 1 when the flex method has its amount, which is a budget too, and 0 otherwise.
+func (f *facts) everydayAmounts() int {
+	if f.method == budgeting.MethodFlex && f.everyday.In(f.today).IsPositive() { // moment: In is the amount of a month and no zone
+		return 1
+	}
+	return 0
+}
+
 // setupSteps tells which steps the household has taken, whoever is in view.
 func (f *facts) setupSteps() (Setup, error) {
 	dismissed, _, err := kernel.Value(f.r, kernel.SettingValues, keySetupDismissed)
 	done := make(map[setup.First]bool)
-	for _, step := range setup.FirstSteps(f.household, len(f.all), len(f.budgets), len(f.goals)) {
+	for _, step := range setup.FirstSteps(f.household, len(f.all), len(f.budgets)+f.everydayAmounts(), len(f.goals)) {
 		done[step.ID] = step.Done
 	}
 	return Setup{

@@ -58,9 +58,19 @@ func (f *facts) budgetStatuses(start, end time.Time) (statuses []budgeting.Statu
 		Ledger:       &f.everything,
 		Period:       budgeting.ResolveViewPeriod(start, end, f.now, f.prefs.WeekStartWeekday(), f.prefs.PayAnchor()),
 		Transactions: f.everything, Accounts: f.household, Categories: f.categories, Recurring: f.recurring,
-		Rates: f.rates, Base: f.rates.Base, PoolRollover: f.prefs.BudgetRolloverLeftover, HouseholdMethod: f.method,
+		Rates: f.rates, Base: f.rates.Base, PoolRollover: f.prefs.BudgetRolloverLeftover, HouseholdMethod: f.method, Everyday: f.everyday,
 	}
-	for _, budget := range f.budgets {
+	if everyday, ok := input.EverydayBudget(); ok {
+		if isToday {
+			f.everydayNoRate = everyday.NoRate
+		}
+		if everyday.Valid {
+			statuses = append(statuses, everyday.Status)
+		} else {
+			unavailable = append(unavailable, budgeting.EverydayID)
+		}
+	}
+	for _, budget := range budgeting.OneByOne(f.budgets, f.method) {
 		own, begun := input, false
 		if own.Period, begun = input.Period.For(budget, monthAfter(end)); !begun {
 			continue
@@ -113,7 +123,7 @@ func (f *facts) budgetList(atRisk bool, limit int) (*Budgets, error) {
 	budgeting.SortViewStatuses(statuses, nil)
 	// To save too little is not to spend too much, so what is overspent goes before it.
 	slices.SortStableFunc(statuses, func(a, b budgeting.Status) int { return overspent(b) - overspent(a) })
-	out := &Budgets{Total: len(statuses) + len(unavailable), Unavailable: unavailable, Missing: f.budgetsWithoutRate()}
+	out := &Budgets{Total: len(statuses) + len(unavailable), Unavailable: unavailable, Missing: f.budgetsWithoutRate(), Everyday: f.method == budgeting.MethodFlex}
 	members, err := kernel.List(f.r, kernel.Members)
 	if err != nil {
 		return nil, err
@@ -161,6 +171,9 @@ func overspent(status budgeting.Status) int {
 // budgetsWithoutRate lists the currencies without an exchange rate that keep begun budgets from
 // being worked out, checking both budget limits and counted transactions.
 func (f *facts) budgetsWithoutRate() []string {
+	if f.method == budgeting.MethodFlex {
+		return f.everydayNoRate
+	}
 	missing := map[string]bool{}
 	// Nearly always every currency has a rate, and then no budget has to go through the transactions.
 	var unrated []*domain.Transaction

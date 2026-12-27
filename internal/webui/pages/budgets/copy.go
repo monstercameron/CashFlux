@@ -142,7 +142,6 @@ var pageCopy = i18n.Catalog{
 		"web.budgets.save.goals":     "Goals",
 		"web.budgets.save.empty":     "Add a savings account to plan what it gets",
 
-		"web.budgets.flex.everyday":  "Everyday spending",
 		"web.budgets.flex.set":       "Set the amount",
 		"web.budgets.flex.change":    "Change the amount",
 		"web.budgets.flex.bills":     "Bills",

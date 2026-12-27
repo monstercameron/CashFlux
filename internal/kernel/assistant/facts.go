@@ -120,7 +120,8 @@ const (
 	SayBill    FactKind = "say.bill"
 	// SayLate: Count bills are late, Amount together. The oldest is Name, and was due on Day.
 	SayLate FactKind = "say.late"
-	// SayBudget: Amount is left of the budget Name until Until. SayBudgetOver: it is over by Amount.
+	// SayBudget: Amount is left of the budget Name until Until. The everyday amount of the flex method has no
+	// Name, and budgets.EverydayID as its Other, here and in FigureBudget and SayUnknown. SayBudgetOver: it is over by Amount.
 	SayBudget     FactKind = "say.budget"
 	SayBudgetOver FactKind = "say.budgetOver"
 	// SayBudgetShort: Amount is still to be set aside for the budget Name, which is one for saving, until

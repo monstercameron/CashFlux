@@ -28,12 +28,13 @@ type WinsInput struct {
 	ReachedGoalsSet bool
 	Budgets         []domain.Budget
 	BudgetLedger    budgeting.NettedLedger
-	// Categories, Recurring, PoolRollover, HouseholdMethod and PayCycleAnchor let last month's budgets be
+	// Categories, Recurring, PoolRollover, HouseholdMethod, Everyday and PayCycleAnchor let last month's budgets be
 	// judged as the Budgets page judges them.
 	Categories      []domain.Category
 	Recurring       []domain.Recurring
 	PoolRollover    bool
 	HouseholdMethod budgeting.Methodology
+	Everyday        budgeting.FlexPlan
 	PayCycleAnchor  time.Time
 	Rates           currency.Rates
 	Now             time.Time
@@ -80,7 +81,7 @@ func PrepareWins(in WinsInput) milestones.Input {
 	start, end := budgeting.PeriodRange(domain.PeriodMonthly, lastMonth, in.WeekStart)
 	kept := keptMonthlyBudgetWins(in.Budgets, budgeting.ViewInput{
 		Ledger: &in.BudgetLedger, Transactions: in.BudgetLedger, Accounts: in.Accounts, Categories: in.Categories, Recurring: in.Recurring,
-		Rates: in.Rates, Base: in.Rates.Base, PoolRollover: in.PoolRollover, HouseholdMethod: in.HouseholdMethod,
+		Rates: in.Rates, Base: in.Rates.Base, PoolRollover: in.PoolRollover, HouseholdMethod: in.HouseholdMethod, Everyday: in.Everyday,
 		Period: budgeting.ViewPeriod{Anchor: start, Now: in.Now, WeekStart: in.WeekStart, PayCycleAnchor: in.PayCycleAnchor},
 	}, start, end)
 	streakTxns := in.Transactions

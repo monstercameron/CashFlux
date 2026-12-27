@@ -60,6 +60,7 @@ func say(ctx context.Context, f assistant.Fact, today time.Time) design.Sentence
 		}
 		return design.Day(ctx, d, today)
 	}
+	f.Name = design.BudgetName(ctx, f.Other, f.Name)
 	key, plural := factCopy+string(f.Kind), slices.Contains(counted, f.Kind)
 	switch {
 	case strings.HasPrefix(string(f.Kind), "found.") && f.Name == "" && f.Kind != assistant.FoundUnsorted:

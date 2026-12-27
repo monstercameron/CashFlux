@@ -22,6 +22,7 @@ type measured struct {
 	day      time.Time
 	statuses []budgeting.Status // the worst first
 	noRate   map[string]string  // the budgets that cannot be worked out, with the currency that has no rate
+	flex     bool               // the everyday amount is the only budget
 }
 
 // budgetsNow measures the budgets today.
@@ -45,7 +46,17 @@ func (b *books) budgetsAt(day, moment time.Time) (measured, error) {
 	}
 	input.Accounts = b.Accounts
 	monthEnd := dateutil.AddMonths(dateutil.MonthStart(day), 1)
-	for _, budget := range b.budgets {
+	everyday := input
+	if day.Before(b.Today) && monthEnd.Equal(day.AddDate(0, 0, 1)) {
+		everyday.Period.Now = monthEnd // The month was over with that day.
+	}
+	if view, ok := everyday.EverydayBudget(); ok && view.Valid {
+		out.statuses = append(out.statuses, view.Status)
+	} else if ok && len(view.NoRate) > 0 {
+		out.noRate[budgeting.EverydayID] = view.NoRate[0]
+	}
+	out.flex = input.HouseholdMethod == budgeting.MethodFlex
+	for _, budget := range budgeting.OneByOne(b.budgets, input.HouseholdMethod) {
 		own := input
 		var begun bool
 		if own.Period, begun = input.Period.For(budget, monthEnd); !begun {
@@ -108,7 +119,11 @@ func (b *books) spendingLimits() ([]budgeting.Status, error) {
 // sayBudgets says how the budgets stand, or how they stood at the end of the month in the question. The
 // figures of one month are never the answer to a question about another (#179).
 func (b *books) sayBudgets(q asks) (answer, error) {
-	if len(b.budgets) == 0 {
+	now, err := b.budgetsNow()
+	if err != nil {
+		return answer{}, err
+	}
+	if none := len(now.statuses)+len(now.noRate) == 0; len(b.budgets) == 0 && !now.flex || now.flex && none && !q.timed {
 		return answer{says: []Fact{{Kind: SayNoBudgets}}}, nil
 	}
 	wanted := func(domain.Budget) bool { return true }
@@ -120,10 +135,6 @@ func (b *books) sayBudgets(q asks) (answer, error) {
 		wanted = func(other domain.Budget) bool { return other.ID == budget.ID }
 	}
 	if !q.timed || q.days == lookback.Month(b.Today) {
-		now, err := b.budgetsNow()
-		if err != nil {
-			return answer{}, err
-		}
 		return b.sayBudgetOf(now, wanted)
 	}
 	if q.days != lookback.Month(q.days.From) {
@@ -150,6 +161,9 @@ func (b *books) sayBudgetOf(at measured, wanted func(domain.Budget) bool) (answe
 		if err := out.budget(status, at.day, at.day.Before(b.Today)); err != nil {
 			return answer{}, err
 		}
+	}
+	if code, unknown := at.noRate[budgeting.EverydayID]; unknown && wanted(domain.Budget{ID: budgeting.EverydayID}) {
+		out.says = append(out.says, Fact{Kind: SayUnknown, Other: budgeting.EverydayID, Currencies: []string{code}})
 	}
 	for _, budget := range b.budgets {
 		if code, unknown := at.noRate[budget.ID]; unknown && wanted(budget) && len(out.says) < longestList {
@@ -192,6 +206,7 @@ func (a *answer) budget(status budgeting.Status, day time.Time, earlier bool) er
 	}
 	a.says = append(a.says, fact)
 	a.figure(kind, fact.Name, total, owner, id, days)
+	a.figures[len(a.figures)-1].Says.Other = fact.Other
 	return nil
 }
 
@@ -202,6 +217,9 @@ func budgetFact(status budgeting.Status) (Fact, kernel.Total, error) {
 		return Fact{}, kernel.Total{}, err
 	}
 	fact := Fact{Kind: SayBudget, Name: status.Budget.Name, Amount: left, Until: dateutil.CalendarDayUTC(status.End.AddDate(0, 0, -1))}
+	if status.Budget.ID == budgeting.EverydayID {
+		fact.Other = budgeting.EverydayID
+	}
 	if left.IsNegative() && !status.Budget.IsSaving() {
 		fact.Kind = SayBudgetOver
 		fact.Amount, err = left.NegChecked()

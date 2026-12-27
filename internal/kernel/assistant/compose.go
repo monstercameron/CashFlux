@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/agentmemory"
+	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -345,6 +346,9 @@ func (w *writer) plans() error {
 		fact, total, err := budgetFact(status)
 		if err != nil {
 			return err
+		}
+		if fact.Other == budgeting.EverydayID {
+			fact.Name = "everyday spending"
 		}
 		w.sheet.Budgets = append(w.sheet.Budgets, sheetPlan{Ref: w.ref("b", i, status.Budget.ID), Name: clean(fact.Name), Limit: w.amount(status.Limit),
 			Spent: w.amount(status.Spent), Left: w.amount(total.Amount), Currency: status.Limit.Currency, To: fact.Until.Format(time.DateOnly)})

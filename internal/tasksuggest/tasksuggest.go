@@ -105,7 +105,7 @@ func Scan(accounts []domain.Account, budgets []domain.Budget, windows freshness.
 	// Overspent budgets: one per budget (capped), resolving via the budget's own
 	// engine variable (budget_<slug>_over) the moment it stops being overspent.
 	over := 0
-	for _, base := range engineenv.BudgetVarBases(budgets) {
+	for _, base := range engineenv.BudgetVarBases(budgeting.OneByOne(budgets, in.HouseholdMethod)) {
 		if over >= maxPerKind {
 			break
 		}

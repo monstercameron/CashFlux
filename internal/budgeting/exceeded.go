@@ -14,21 +14,30 @@ func IsOver(budget domain.Budget, in ViewInput) bool {
 	return view.Valid && view.Status.Stands().State == StateOver
 }
 
+func everydayOver(in ViewInput) bool {
+	v, ok := in.EverydayBudget()
+	return ok && v.Status.State == StateOver
+}
+
 // NewlyOver returns the ids of the budgets that a change pushed over their limit: they are over it
-// with the budgets and transactions as they are now, and were not with those from before.
+// with the budgets and transactions as they are now, and were not with those from before. In the flex method
+// it is EverydayID when the everyday amount is.
 func NewlyOver(before []domain.Budget, then ViewInput, after []domain.Budget, now ViewInput) []string {
 	earlier := make(map[string]domain.Budget, len(before))
 	for _, budget := range before {
 		earlier[budget.ID] = budget
 	}
 	var out []string
-	for _, budget := range after {
+	for _, budget := range OneByOne(after, now.HouseholdMethod) {
 		if !IsOver(budget, now) {
 			continue
 		}
 		if old, ok := earlier[budget.ID]; !ok || !IsOver(old, then) {
 			out = append(out, budget.ID)
 		}
+	}
+	if everydayOver(now) && !everydayOver(then) {
+		out = append(out, EverydayID)
 	}
 	return out
 }

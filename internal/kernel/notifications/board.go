@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
@@ -104,7 +105,7 @@ func missing(r kernel.Reader, now time.Time) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return notifyfeed.Missing(now, kernelread.Rates(household), accounts, transactions, budgets), nil
+	return notifyfeed.Missing(now, kernelread.Rates(household), accounts, transactions, budgeting.OneByOne(budgets, household.BudgetMethod())), nil
 }
 
 // kindOf reads the kind of an alert from its id. An account that is low is overdrawn when that is

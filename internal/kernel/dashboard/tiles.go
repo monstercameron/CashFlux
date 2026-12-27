@@ -150,6 +150,9 @@ type Budgets struct {
 	// Unavailable names the budgets that cannot be worked out, and Missing the currencies without
 	// an exchange rate that keep them from it.
 	Unavailable, Missing []string
+	// Everyday tells that the flex method is used: the everyday amount is the only budget, with the id
+	// budgets.EverydayID and no name. Missing then also names what is left out of a row that is shown.
+	Everyday bool
 }
 
 // BudgetRow is one budget.

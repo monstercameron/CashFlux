@@ -329,7 +329,12 @@ func (g *gauge) measureBudgetsWith(records Records, closed bool, periodCache map
 		out.fail(err)
 		g.Over = append(g.Over, Amount{ID: budget.ID, Name: budget.Name, Amount: over, Known: true})
 	}
-	if sb != nil {
+	if view.HouseholdMethod == budgeting.MethodFlex {
+		start, end := budgeting.PeriodRange(domain.PeriodMonthly, at, view.Period.WeekStart)
+		month := budgeting.NettedLedger(sliceWindow(start, end))
+		view.Ledger, view.Transactions = &month, month
+		g.measureEveryday(view, missing)
+	} else if sb != nil {
 		for i := range sb.plans {
 			evalOne(sb.plans[i].budget, &sb.plans[i])
 		}
@@ -351,6 +356,30 @@ func (g *gauge) measureBudgetsWith(records Records, closed bool, periodCache map
 		out.Why = NoRate
 	default:
 		out.Why = NoBudgets
+	}
+}
+
+// measureEveryday judges the everyday amount of the flex method, which is its one budget. What was spent
+// without an exchange rate leaves open whether an amount that is not used up was kept.
+func (g *gauge) measureEveryday(view budgeting.ViewInput, missing map[string]bool) {
+	everyday, ok := view.EverydayBudget()
+	if !ok {
+		return
+	}
+	over := everyday.Status.State == budgeting.StateOver
+	for _, code := range everyday.NoRate {
+		missing[code] = true
+	}
+	switch {
+	case !everyday.Valid && len(everyday.NoRate) == 0:
+		g.Budgets.fail(everyday.Error)
+	case over:
+		g.Limited++
+		by, err := everyday.Status.Remaining.NegChecked()
+		g.Budgets.fail(err)
+		g.Over = append(g.Over, Amount{ID: budgeting.EverydayID, Amount: by, Known: true})
+	case len(everyday.NoRate) == 0:
+		g.Limited, g.Held = g.Limited+1, g.Held+1
 	}
 }
 

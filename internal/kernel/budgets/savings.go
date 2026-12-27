@@ -15,8 +15,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/settings"
 )
 
 func (s service) SetMethod(ctx context.Context, method Method) (kernel.Receipt, error) {
@@ -78,7 +78,7 @@ func (s service) SetFlexAmount(ctx context.Context, change FlexAmount) (kernel.R
 		if err != nil {
 			return err
 		}
-		plan, err := flexPlan(tx, household)
+		plan, err := kernelread.FlexPlan(tx, household)
 		if err != nil {
 			return err
 		}
@@ -98,14 +98,6 @@ func (s service) SetFlexAmount(ctx context.Context, change FlexAmount) (kernel.R
 		}
 		return kernel.SetValue(tx, kernel.Values, budgeting.FlexPlanKey, raw)
 	})
-}
-
-func flexPlan(r kernel.Reader, household settings.Settings) (budgeting.FlexPlan, error) {
-	raw, _, err := kernel.Value(r, kernel.Values, budgeting.FlexPlanKey)
-	if err != nil {
-		return budgeting.FlexPlan{}, err
-	}
-	return budgeting.ReadFlexPlan(raw, money.New(household.FlexBudget, household.BaseCurrency))
 }
 
 // checkAmount accepts zero and more in the given currency, up to money.MaxMinor.

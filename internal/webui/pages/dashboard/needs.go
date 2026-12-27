@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
@@ -57,6 +58,10 @@ func (p *home) settle(s sheet, need dashboard.Need) widgets.Action {
 			return widgets.Action{ID: "settle", Label: kit.Msg("web.dashboard.act.payDebt"), Href: transferHref(s, need.RecordID, need.Amount)}
 		}
 		return widgets.Action{ID: "settle", Label: kit.Msg(way.label), Href: payBillHref(s, need.RecordID, need.Day)}
+	}
+	if need.Kind == dashboard.NeedOver && need.RecordID == budgets.EverydayID {
+		// No other budget has money for the everyday amount: it is looked at, or changed.
+		return widgets.Action{ID: "settle", Label: kit.Msg("web.dashboard.act.open"), Href: s.address(way.read, need.RecordID)}
 	}
 	if need.Kind == dashboard.NeedOverdrawn {
 		return widgets.Action{ID: "settle", Label: kit.Msg(way.label), Href: transferHref(s, need.RecordID, need.Amount)}
@@ -128,7 +133,7 @@ func needID(need dashboard.Need) string {
 }
 
 func wordNeed(ctx context.Context, s sheet, need dashboard.Need) design.Sentence {
-	name, amount := design.Word("name", need.Name), design.Word("amount", design.AmountText(need.Amount))
+	name, amount := design.Word("name", design.BudgetName(ctx, need.RecordID, need.Name)), design.Word("amount", design.AmountText(need.Amount))
 	day := design.Word("day", "")
 	if !need.Day.IsZero() {
 		day.Text = design.Day(ctx, need.Day, s.Today)

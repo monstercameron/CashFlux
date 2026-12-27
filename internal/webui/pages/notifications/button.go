@@ -12,6 +12,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
@@ -93,7 +94,7 @@ func (p *page) button(a notifications.Alert) (widgets.Action, bool) {
 		}
 	case kind == low:
 		href = "/accounts?open=" + about
-	case kind == budget && may && a.Severity == notifications.Critical:
+	case kind == budget && may && a.Severity == notifications.Critical && about != budgets.EverydayID:
 		word, href = "move", "/budgets?cover="+about
 	case kind == budget:
 		word, href = "budget", "/budgets?open="+about

@@ -11,6 +11,7 @@ const EndedOver
 const EndsOver
 const Envelope
 const EveryTwoWeeks
+const EverydayID
 const ExcludedCarryOver
 const ExcludedEnvelope
 const ExcludedPeriod

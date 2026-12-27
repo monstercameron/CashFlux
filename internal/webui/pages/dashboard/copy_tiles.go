@@ -52,6 +52,7 @@ var tileMessages = map[string]string{
 	"web.dashboard.budgets.lost":      "{budgets} cannot be worked out without an exchange rate for {currencies}.",
 	"web.dashboard.budgets.lostNoCur": "{budgets} cannot be worked out.",
 	"web.dashboard.budgets.none":      "Decide what a month may cost, and see here how it goes.",
+	"web.dashboard.budgets.partial":   "What was spent in {currencies} is left out, because there is no exchange rate.",
 	"web.dashboard.budgets.add":       "Add budget",
 	"web.dashboard.budgets.all":       "All budgets",
 	"web.dashboard.budgets.all.count": "All {count} budgets",

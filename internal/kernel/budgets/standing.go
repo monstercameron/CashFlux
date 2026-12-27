@@ -39,7 +39,7 @@ const (
 // Unknown is the standing of a budget without figures.
 const Unknown Standing = "unknown"
 
-// nearPercent is from when on everyday spending is NearlyUsed, as for budgets.
+// nearPercent is from when on all budgets together are NearlyUsed, as each of them is.
 const nearPercent = int(budgeting.DefaultNearThreshold * 100)
 
 // Group is the part of the list a budget belongs to.
@@ -167,17 +167,19 @@ func (p picture) stand(line *Line) {
 }
 
 // standPool judges the amount for everyday spending like a budget for the days in view.
-func (p picture) standPool(pool *Pool) {
+func (p picture) standPool(pool *Pool) error {
 	line := Line{From: p.from, To: lastDay(p.to), Limit: pool.Target, Spent: pool.Spent, Left: pool.Left, Free: pool.Left, State: Unavailable}
 	if pool.Target.IsPositive() {
-		line.State, line.Percent = OnTrack, budgeting.PercentSpent(pool.Spent, pool.Target)
-		if line.Percent >= nearPercent {
-			line.State = Near
+		status, err := budgeting.EverydayStatus(pool.Spent, pool.Target)
+		if err != nil {
+			return err
 		}
+		line.State, line.Percent = states[status.State], status.Percent
 	}
 	p.stand(&line)
 	pool.Standing, pool.By, pool.Percent = line.Standing, line.By, line.Percent
 	pool.Day, pool.Days, pool.DaysLeft, pool.Elapsed = line.Day, line.Days, line.DaysLeft, line.Elapsed
+	return nil
 }
 
 // sortLines puts the groups in their order, what needs a look by how bad it is and the rest by name.

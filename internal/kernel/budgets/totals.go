@@ -18,6 +18,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
 	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -451,15 +452,14 @@ func (p picture) pool(r kernel.Reader, page *Page) error {
 	for _, row := range flex.NonMonthly {
 		pool.SetAside = append(pool.SetAside, Irregular{CategoryID: row.CategoryID, Name: row.CategoryName, Icon: icon(row.CategoryID), Monthly: row.Accrual, Spent: row.Spent, Missing: p.missing(row.Missing)})
 	}
-	p.standPool(&pool)
 	page.Pool = &pool
-	return nil
+	return p.standPool(&pool)
 }
 
 // everydayAmount reads what the flex method allows in the days in view.
 func (p picture) everydayAmount(r kernel.Reader) (Pool, error) {
 	none := money.Zero(p.base)
-	plan, err := flexPlan(r, p.household)
+	plan, err := kernelread.FlexPlan(r, p.household)
 	if err != nil {
 		return Pool{}, err
 	}

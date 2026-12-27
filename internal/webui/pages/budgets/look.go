@@ -28,7 +28,7 @@ var verbs = []string{coverVerb, editVerb, openVerb}
 // The words of ?open= that are not the id of a budget.
 const (
 	savingID   = "saving"
-	everydayID = "everyday"
+	everydayID = budgets.EverydayID
 	planID     = "plan"
 	closeID    = "close"
 	adjustID   = "adjust"

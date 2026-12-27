@@ -296,6 +296,12 @@ func (f *finder) budgets() {
 		if over {
 			c.Severity, c.Title = notify.SeverityCritical, say("notify.budgetOverTitle", b.Budget.Name)
 		}
+		if b.Budget.ID == budgeting.EverydayID {
+			c.Title, c.Reason.EntityLabel = say("notify.everydayNearTitle"), say("notify.everyday")
+			if over {
+				c.Title = say("notify.everydayOverTitle")
+			}
+		}
 		f.add(c)
 	}
 }
