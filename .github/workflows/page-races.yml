@@ -4,13 +4,13 @@ name: Page races
 # two threads, so once a day they run here on all processors. In that job only a data race fails. The
 # other jobs run the tests in another order and those for js/wasm. Nothing waits for this run.
 #
-# GitHub starts scheduled runs only from the default branch. Until the port is there, the first push
-# of a day to its branch starts the run.
+# A scheduled run tests the default branch. On the branch that is worked on, the first push
+# of a day starts a run.
 on:
   schedule:
     - cron: "17 3 * * *"
   push:
-    branches: ["feature/v2", "feature/close-issues"]
+    branches: ["speed-pages"]
 
 permissions:
   contents: read
