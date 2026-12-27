@@ -19,7 +19,7 @@ import (
 )
 
 // decade is a household with ten years of varied transactions.
-func decade(t *testing.T, count int) *kerneltest.Fixture {
+func decade(t testing.TB, count int) *kerneltest.Fixture {
 	t.Helper()
 	f := kerneltest.New(t)
 	f.Broken("a household has splits that miss a cent and transfers without their other side", integrity.CheckSplitSum, integrity.CheckTransferOrphan)

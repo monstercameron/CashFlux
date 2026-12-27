@@ -31,13 +31,16 @@ func (b *books) similar(t domain.Transaction) (*Similar, error) {
 	if err != nil {
 		return nil, err
 	}
-	var here, alike []domain.Transaction
-	for _, other := range b.all {
-		if other.ID == t.ID || flowOf(other) != flow || other.Date.After(t.Date) || other.IsBalanceCheckpoint() {
+	// Places in b.all: a payment is large, and most of these are only compared.
+	var here, alike []int
+	shop := b.shop(t)
+	for i := range b.all {
+		other := &b.all[i]
+		if other.ID == t.ID || other.Date.After(t.Date) || flowOf(*other) != flow || other.IsBalanceCheckpoint() {
 			continue
 		}
-		if shop := b.shop(t); shop != "" && b.shop(other) == shop {
-			here = append(here, other)
+		if shop != "" && b.shop(*other) == shop {
+			here = append(here, i)
 			continue
 		}
 		if t.CategoryID == "" || other.CategoryID != t.CategoryID || other.Amount.Currency != t.Amount.Currency || other.HasSplits() {
@@ -48,16 +51,24 @@ func (b *books) similar(t domain.Transaction) (*Similar, error) {
 			return nil, err
 		}
 		if apart := amount.Amount - size.Amount; max(apart, -apart) <= size.Amount/4 {
-			alike = append(alike, other)
+			alike = append(alike, i)
 		}
 	}
 	out, found := Similar{ByShop: len(here) > 0}, here
 	if !out.ByShop {
 		found = alike
 	}
-	slices.SortStableFunc(found, func(x, y domain.Transaction) int { return y.Date.Compare(x.Date) })
-	for _, other := range found[:min(len(found), mostSimilar)] {
-		row, err := b.rowOf(other)
+	slices.SortStableFunc(found, func(x, y int) int { return b.all[y].Date.Compare(b.all[x].Date) })
+	found = found[:min(len(found), mostSimilar)]
+	ids := make([]string, len(found))
+	for i, at := range found {
+		ids[i] = b.all[at].ID
+	}
+	if err := b.prefetchRefs(ids); err != nil {
+		return nil, err
+	}
+	for _, at := range found {
+		row, err := b.rowOf(b.all[at])
 		if err != nil {
 			return nil, err
 		}
