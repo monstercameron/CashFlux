@@ -285,6 +285,32 @@ type wholePlan struct {
 	adjLocal      store.Dataset              // localDS with losing commands' saved-list changes rolled back
 	adjServer     store.Dataset              // serverDS with losing commands' saved-list changes rolled back
 	adjustedLists map[RecordKey]bool         // saved lists touched by at least one losing command
+	kept          int                        // diverged commands kept by this plan
+	dropped       []auditlog.Entry           // diverged commands dropped by this plan, newest first
+}
+
+// CombinePreview summarizes which commands Combine both will keep and drop before a person chooses.
+type CombinePreview struct {
+	Kept    int
+	Dropped []auditlog.Entry
+}
+
+// PreviewCombine computes what MergeDatasets will keep and drop for the given conflict without
+// modifying any store.
+func PreviewCombine(localJSON, serverJSON []byte, localPending []store.RecordChange, colliding []RecordKey, prefer MergePreference) (CombinePreview, error) {
+	if prefer != PreferLocal && prefer != PreferServer {
+		prefer = PreferLocal
+	}
+	localDS, err := store.Import(localJSON)
+	if err != nil {
+		return CombinePreview{}, fmt.Errorf("syncengine: import local dataset for preview: %w", err)
+	}
+	serverDS, err := store.Import(serverJSON)
+	if err != nil {
+		return CombinePreview{}, fmt.Errorf("syncengine: import server dataset for preview: %w", err)
+	}
+	plan := buildWholePlan(localDS, serverDS, localPending, colliding, prefer)
+	return CombinePreview{Kept: plan.kept, Dropped: plan.dropped}, nil
 }
 
 // pendingAuditPartition narrows local and server audit histories when localPending is known:
@@ -617,7 +643,29 @@ func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.Record
 		adjustedLists: adjustedLists,
 	}
 	applyDescriptivePlan(&plan, localSide, serverSide, localInfo, serverInfo, prefer)
+	summarizeWholePlan(&plan, localInfo, serverInfo, len(identicalPairs))
 	return plan
+}
+
+func summarizeWholePlan(plan *wholePlan, localInfo, serverInfo divergedInfo, identicalCount int) {
+	kept := identicalCount
+	var dropped []auditlog.Entry
+	classify := func(entries []auditlog.Entry, losing MergePreference) {
+		for _, e := range entries {
+			if plan.choice[RecordKey{Table: auditLogTable, ID: e.ID}] == losing {
+				dropped = append(dropped, e)
+			} else {
+				kept++
+			}
+		}
+	}
+	classify(localInfo.coupled, PreferServer)
+	classify(localInfo.descriptive, PreferServer)
+	classify(serverInfo.coupled, PreferLocal)
+	classify(serverInfo.descriptive, PreferLocal)
+	auditlog.Sort(dropped)
+	plan.kept = kept
+	plan.dropped = dropped
 }
 
 // applyDescriptivePlan preserves purely descriptive budget edits (such as renames or notes) when

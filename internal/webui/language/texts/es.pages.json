@@ -7242,6 +7242,10 @@
 		"web.settings.sync.account.password": "Contraseña",
 		"web.settings.sync.activity": "Ver actividad",
 		"web.settings.sync.cloud": "CashFlux Cloud todavía no está disponible. Puedes usar un servidor propio.",
+		"web.settings.sync.combine.except": "Combinar los dos conserva todo excepto:",
+		"web.settings.sync.combine.fewer": "Mostrar menos",
+		"web.settings.sync.combine.keepsAll": "Combinar los dos conserva todo de los dos dispositivos.",
+		"web.settings.sync.combine.preview.title": "Qué descarta Combinar los dos",
 		"web.settings.sync.conflict": "Este dispositivo y el servidor tienen cambios distintos.",
 		"web.settings.sync.conflict.do": "Elegir",
 		"web.settings.sync.conflict.over": "Ya no hay nada que resolver",
@@ -7251,6 +7255,7 @@
 		"web.settings.sync.connect.title": "Configurar la sincronización",
 		"web.settings.sync.connected": "La sincronización está activada.",
 		"web.settings.sync.copies": "Ver copias guardadas",
+		"web.settings.sync.count": "{count}",
 		"web.settings.sync.delete.do": "Eliminar copia",
 		"web.settings.sync.delete.done": "La copia del servidor ya no existe, y la sincronización está desactivada",
 		"web.settings.sync.delete.text": "Tus otros dispositivos conservan lo que tienen. Los datos de este dispositivo se quedan.",
@@ -7277,8 +7282,18 @@
 		"web.settings.sync.differs.kind.setting": "Ajustes del hogar",
 		"web.settings.sync.differs.kind.suggestions": "Sugerencias descartadas",
 		"web.settings.sync.differs.kind.templates": "Plantillas de movimientos",
+		"web.settings.sync.differs.newHere": "Nuevo en este dispositivo",
+		"web.settings.sync.differs.newThere": "Nuevo en el otro dispositivo",
 		"web.settings.sync.done": "Todo está sincronizado.",
 		"web.settings.sync.done.do": "Sincronizar ahora",
+		"web.settings.sync.drop.added": "Añadido: {name}",
+		"web.settings.sync.drop.deleted": "Eliminado: {name}",
+		"web.settings.sync.drop.moved": "Movimiento de presupuesto: {name}",
+		"web.settings.sync.drop.paid": "Factura pagada: {name}",
+		"web.settings.sync.drop.redone": "Rehecho: {name}",
+		"web.settings.sync.drop.undone": "Deshecho: {name}",
+		"web.settings.sync.drop.unnamed": "Un cambio del otro dispositivo",
+		"web.settings.sync.drop.updated": "Cambiado: {name}",
 		"web.settings.sync.end": "Detener",
 		"web.settings.sync.failed": "La sincronización no funcionó. Tus cambios están a salvo en este dispositivo.",
 		"web.settings.sync.failed.because": "La sincronización no funcionó. Tus cambios están a salvo en este dispositivo. {reason}",
@@ -7291,6 +7306,7 @@
 		"web.settings.sync.how": "Cómo funciona",
 		"web.settings.sync.how.text": "La sincronización guarda una copia en un servidor y en tus otros dispositivos.",
 		"web.settings.sync.last": "Última vez: {at}.",
+		"web.settings.sync.list.andMore": "{shown} y {count} más",
 		"web.settings.sync.locked": "Escribe tu código para que la sincronización pueda seguir.",
 		"web.settings.sync.locked.do": "Desbloquear",
 		"web.settings.sync.next": "Siguiente",
@@ -7309,6 +7325,7 @@
 		"web.settings.sync.password.save": "Guardar contraseña",
 		"web.settings.sync.password.saved": "Contraseña cambiada",
 		"web.settings.sync.password.title": "Cambiar contraseña",
+		"web.settings.sync.replaced.named": "La elección de otro dispositivo descartó: {dropped}. Hay una copia de seguridad en Copias y archivos.",
 		"web.settings.sync.resolve.combine": "Combinar los dos",
 		"web.settings.sync.resolve.here": "Conservar lo de este dispositivo",
 		"web.settings.sync.resolve.server": "Conservar lo del servidor",
@@ -7318,6 +7335,8 @@
 		"web.settings.sync.server": "Dirección del servidor",
 		"web.settings.sync.server.help": "Empieza por https:// (o http://localhost en este dispositivo).",
 		"web.settings.sync.server.text": "¿Dónde se guarda la copia?",
+		"web.settings.sync.settled.dropped": "Resuelto: se conservaron {kept} cambios, descartado: {dropped}. Las dos copias están en Copias y archivos.",
+		"web.settings.sync.settled.keptAll": "Resuelto: se conservó todo de los dos dispositivos. Las dos copias están en Copias y archivos.",
 		"web.settings.sync.setup": "La sincronización aún no está configurada del todo.",
 		"web.settings.sync.setup.do": "Continuar",
 		"web.settings.sync.short.conflict": "Te necesita",
@@ -10869,13 +10888,21 @@
 			"one": "Y {count} más",
 			"other": "Y {count} más"
 		},
+		"web.settings.sync.drop.bulk": {
+			"one": "Cambio en lote a {count} elemento",
+			"other": "Cambio en lote a {count} elementos"
+		},
 		"web.settings.sync.replaced": {
-			"one": "Una copia anterior de otro dispositivo reemplazó {count} entrada. Se guardó una copia de seguridad en Copia de seguridad y archivos.",
-			"other": "Una copia anterior de otro dispositivo reemplazó {count} entradas. Se guardó una copia de seguridad en Copia de seguridad y archivos."
+			"one": "La elección de otro dispositivo sustituyó {count} registro. Hay una copia de seguridad en Copias y archivos.",
+			"other": "La elección de otro dispositivo sustituyó {count} registros. Hay una copia de seguridad en Copias y archivos."
 		},
 		"web.settings.sync.running": {
 			"one": "Sincronizando {count} cambio.",
 			"other": "Sincronizando {count} cambios."
+		},
+		"web.settings.sync.settled.kept": {
+			"one": "Resuelto: se conservó {count} cambio sin descartar nada. Las dos copias están en Copias y archivos.",
+			"other": "Resuelto: se conservaron {count} cambios sin descartar nada. Las dos copias están en Copias y archivos."
 		},
 		"web.setup.all.accounts": {
 			"one": "{count} cuenta",

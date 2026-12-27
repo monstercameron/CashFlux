@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package settings_test
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+)
+
+func TestConflictDrawerPreviewDropsExpandAndNewOnOtherDevice(t *testing.T) {
+	today := time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC)
+
+	t.Run("shows first three dropped commands and expands the rest plus New on the other device", func(t *testing.T) {
+		s, _ := open(t, "/settings?view=cloud", func(f *fake) {
+			f.setStatus(&settings.SyncStatus{Today: today, State: settings.SyncConflict})
+			f.conflict = &settings.Conflict{
+				ID: "c-preview",
+				Differences: []settings.Difference{
+					{Record: "transaction", Name: "Fresh Bakery", NewThere: true},
+					{Record: "transaction", Name: "Local Coffee", NewHere: true},
+				},
+				CombineDrops: []settings.DroppedChange{
+					{Kind: "paid", Name: "Rent"},
+					{Kind: "moved", Name: "Groceries"},
+					{Kind: "updated", Name: "Electric"},
+					{Kind: "deleted", Name: "Streaming"},
+					{Kind: "bulk", Name: "Gas", Count: 5},
+				},
+			}
+		})
+		s.Find("button", "Choose").Click()
+		s.WaitFor("drawer", has(s, "Combine both keeps everything except:"))
+		text := s.Text()
+		for _, want := range []string{
+			"New on the other device",
+			"New on this device",
+			"Paid bill: Rent",
+			"Moved budget money: Groceries",
+			"Changed: Electric",
+		} {
+			if !strings.Contains(text, want) {
+				t.Errorf("drawer text missing %q:\n%s", want, text)
+			}
+		}
+		if strings.Contains(text, "Deleted: Streaming") {
+			t.Errorf("4th dropped command shown before expanding:\n%s", text)
+		}
+		s.Find("button", "And 2 more").Click()
+		s.WaitFor("expanded drops", has(s, "Deleted: Streaming"))
+		if !strings.Contains(s.Text(), "Bulk change to 5 items") {
+			t.Errorf("5th dropped command missing after expanding:\n%s", s.Text())
+		}
+	})
+
+	t.Run("says keeps everything when Combine both drops nothing", func(t *testing.T) {
+		s, _ := open(t, "/settings?view=cloud", func(f *fake) {
+			f.setStatus(&settings.SyncStatus{Today: today, State: settings.SyncConflict})
+			f.conflict = &settings.Conflict{
+				ID:          "c-clean",
+				Differences: []settings.Difference{{Record: "budget", Name: "Groceries"}},
+			}
+		})
+		s.Find("button", "Choose").Click()
+		s.WaitFor("keeps all", has(s, "Combine both keeps everything from both devices."))
+	})
+}
+
+func TestSyncSettledAndLosingDeviceMessages(t *testing.T) {
+	today := time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC)
+
+	t.Run("deciding device reports kept and dropped commands", func(t *testing.T) {
+		s, _ := open(t, "/settings?view=cloud", func(f *fake) {
+			f.setStatus(&settings.SyncStatus{
+				Today: today,
+				State: settings.SyncDone,
+				Last:  today,
+				Settled: &settings.SyncSettled{
+					How:     settings.ResolveCombine,
+					Kept:    4,
+					Dropped: []settings.DroppedChange{{Kind: "paid", Name: "Rent"}},
+				},
+			})
+		})
+		s.WaitFor("settled summary", has(s, "Paid bill: Rent"))
+		text := s.Text()
+		if !strings.Contains(text, "4") || !strings.Contains(text, "Backup and files") {
+			t.Errorf("deciding device opening = %q, want kept count + Backup and files", text)
+		}
+		s.Find("link", "View saved copies")
+	})
+
+	t.Run("losing device names its dropped changes instead of older copy", func(t *testing.T) {
+		s, _ := open(t, "/settings?view=cloud", func(f *fake) {
+			f.setStatus(&settings.SyncStatus{
+				Today:         today,
+				State:         settings.SyncDone,
+				Last:          today,
+				Replaced:      2,
+				ReplacedNames: []settings.DroppedChange{{Kind: "paid", Name: "Rent"}},
+			})
+		})
+		s.WaitFor("dropped change", has(s, "Paid bill: Rent"))
+		text := s.Text()
+		if strings.Contains(text, "older copy") {
+			t.Errorf("losing device still mentions 'older copy':\n%s", text)
+		}
+		if !strings.Contains(text, "Backup and files") {
+			t.Errorf("losing device missing Backup and files:\n%s", text)
+		}
+		s.Find("link", "View saved copies")
+	})
+}

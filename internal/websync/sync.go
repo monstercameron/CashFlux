@@ -185,6 +185,8 @@ type Sync struct {
 	lastStatus           syncengine.StatusSnapshot
 	lastArrived          int
 	lastReplaced         int
+	lastReplacedNames    []settings.DroppedChange
+	lastSettled          *settings.SyncSettled
 	lastReason           string
 	devices              []settings.SyncDevice
 	devicesAt            time.Time
@@ -522,6 +524,13 @@ func (s *Sync) SyncStatus(ctx context.Context) (settings.SyncStatus, error) {
 	lastSnap := s.lastStatus
 	lastArrived := s.lastArrived
 	lastReplaced := s.lastReplaced
+	lastReplacedNames := slices.Clone(s.lastReplacedNames)
+	var lastSettled *settings.SyncSettled
+	if s.lastSettled != nil {
+		cp := *s.lastSettled
+		cp.Dropped = slices.Clone(cp.Dropped)
+		lastSettled = &cp
+	}
 	lastReason := s.lastReason
 	devices := append([]settings.SyncDevice(nil), s.devices...)
 	households := append([]settings.ServerHousehold(nil), s.households...)
@@ -649,6 +658,8 @@ func (s *Sync) SyncStatus(ctx context.Context) (settings.SyncStatus, error) {
 			if out.State == settings.SyncDone {
 				out.Arrived = lastArrived
 				out.Replaced = lastReplaced
+				out.ReplacedNames = lastReplacedNames
+				out.Settled = lastSettled
 			}
 			if out.State == settings.SyncFailed {
 				out.Reason = lastReason
@@ -753,6 +764,8 @@ func (s *Sync) FindServer(ctx context.Context, address string) error {
 		s.lastStatus = syncengine.StatusSnapshot{}
 		s.lastArrived = 0
 		s.lastReplaced = 0
+		s.lastReplacedNames = nil
+		s.lastSettled = nil
 		s.pendingNew = pendingCreate{}
 		s.passcode = ""
 		s.clearLabelCacheLocked()
@@ -837,6 +850,8 @@ func (s *Sync) SignIn(ctx context.Context, draft settings.SignInDraft) error {
 		s.lastStatus = syncengine.StatusSnapshot{}
 		s.lastArrived = 0
 		s.lastReplaced = 0
+		s.lastReplacedNames = nil
+		s.lastSettled = nil
 		s.pendingNew = pendingCreate{}
 		s.passcode = ""
 		s.clearLabelCacheLocked()
@@ -2028,6 +2043,8 @@ func (s *Sync) syncBook() error {
 		s.lastStatus = syncengine.StatusSnapshot{}
 		s.lastArrived = 0
 		s.lastReplaced = 0
+		s.lastReplacedNames = nil
+		s.lastSettled = nil
 	}
 	s.mu.Unlock()
 

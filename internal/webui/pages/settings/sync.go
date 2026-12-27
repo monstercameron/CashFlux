@@ -4,6 +4,7 @@ package settings
 
 import (
 	"context"
+	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -124,8 +125,11 @@ func (p *page) syncOpening(ctx context.Context, now settings.SyncStatus) *design
 			out.Answer = append(out.Answer, design.SayCount("web.settings.sync.arrived", now.Arrived))
 			out.Links = append(out.Links, widgets.Action{ID: "sync-activity", Label: kit.Msg("web.settings.sync.activity"), Href: "/activity"})
 		}
-		if now.Replaced > 0 {
-			out.Answer = append(out.Answer, design.SayCount("web.settings.sync.replaced", now.Replaced))
+		if now.Settled != nil {
+			out.Answer = append(out.Answer, settledSentence(ctx, *now.Settled))
+			out.Links = append(out.Links, widgets.Action{ID: "sync-copies", Label: kit.Msg("web.settings.sync.copies"), Href: at(files, "")})
+		} else if now.Replaced > 0 {
+			out.Answer = append(out.Answer, replacedSentence(ctx, now.Replaced, now.ReplacedNames))
 			out.Links = append(out.Links, widgets.Action{ID: "sync-copies", Label: kit.Msg("web.settings.sync.copies"), Href: at(files, "")})
 		}
 	case settings.SyncOff:
@@ -224,9 +228,10 @@ func (p *page) passwordForm(ctx context.Context, close func()) h.Node {
 	})
 }
 
-// conflict shows what differs and three ways out. The kernel keeps copies of both sides first.
+// conflict shows what differs, what Combine both will drop, and three ways out.
 func (p *page) conflict(ctx context.Context, close func()) h.Node {
 	data := design.Read(ctx, p.area.Conflict)
+	expanded := rx.New(false)
 	return design.Load(ctx, design.LoadOpts[settings.Conflict]{
 		Data: data, Lines: 4, Empty: func(c settings.Conflict) bool { return c.ID == "" },
 		EmptyView: &widgets.EmptyOpts{Title: kit.Msg("web.settings.sync.conflict.over"), Text: kit.Msg("web.settings.sync.conflict.over.text"), HeadingLevel: 3},
@@ -246,16 +251,127 @@ func (p *page) conflict(ctx context.Context, close func()) h.Node {
 			}
 			combine := end(settings.ResolveCombine, kit.Primary)
 			return design.Record(ctx, design.RecordOpts{
-				Answer: always([]design.Sentence{design.Say("web.settings.sync.conflict.text")}), Main: &combine,
+				Answer: func(t *rx.Track) []design.Sentence {
+					out := []design.Sentence{design.Say("web.settings.sync.conflict.text")}
+					if len(now(t).CombineDrops) == 0 {
+						out = append(out, design.Say("web.settings.sync.combine.keepsAll"))
+					} else {
+						out = append(out, design.Say("web.settings.sync.combine.except"))
+					}
+					return out
+				},
+				Main:    &combine,
 				Actions: []widgets.Action{end(settings.ResolveServer, kit.Ghost), end(settings.ResolveHere, kit.Ghost)},
-				Sections: []design.Section{{Title: kit.Msg("web.settings.sync.differs"), Body: func(ctx context.Context) h.Node {
-					return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.settings.sync.differs"), Plain: true, Rows: func(t *rx.Track) []design.Row {
-						return differenceRows(ctx, now(t))
-					}})
-				}}},
+				Sections: []design.Section{
+					{
+						Title: kit.Msg("web.settings.sync.combine.preview.title"),
+						Body:  func(ctx context.Context) h.Node { return combineDropsView(ctx, now, expanded) },
+					},
+					{
+						Title: kit.Msg("web.settings.sync.differs"),
+						Body: func(ctx context.Context) h.Node {
+							return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.settings.sync.differs"), Plain: true, Rows: func(t *rx.Track) []design.Row {
+								return differenceRows(ctx, now(t))
+							}})
+						},
+					},
+				},
 			})
 		},
 	})
+}
+
+const maxPreviewDrops = 3
+
+func combineDropsView(ctx context.Context, now rx.Getter[settings.Conflict], expanded *rx.Signal[bool]) h.Node {
+	return h.If(func(t *rx.Track) bool { return len(now(t).CombineDrops) > 0 }, func(ctx context.Context) h.Node {
+		return h.Fragment(
+			design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.settings.sync.combine.preview.title"), Plain: true, Rows: func(t *rx.Track) []design.Row {
+				drops := now(t).CombineDrops
+				limit := len(drops)
+				if !expanded.Get(t) && limit > maxPreviewDrops {
+					limit = maxPreviewDrops
+				}
+				rows := make([]design.Row, 0, limit)
+				for i := range limit {
+					dc := drops[i]
+					rows = append(rows, design.Row{
+						ID:    dc.Kind + "/" + dc.Name + "/" + string(rune('a'+i%26)),
+						Title: droppedChangeText(ctx, dc),
+					})
+				}
+				return rows
+			}}),
+			h.If(func(t *rx.Track) bool { return len(now(t).CombineDrops) > maxPreviewDrops }, func(ctx context.Context) h.Node {
+				return h.IfElse(func(t *rx.Track) bool { return expanded.Get(t) }, func(ctx context.Context) h.Node {
+					return kit.Button(ctx, kit.ButtonOpts{
+						Label:   kit.Msg("web.settings.sync.combine.fewer"),
+						Variant: kit.Ghost,
+						OnClick: func() { expanded.Set(false) },
+					})
+				}, func(ctx context.Context) h.Node {
+					more := len(now(rx.Untracked()).CombineDrops) - maxPreviewDrops
+					return kit.Button(ctx, kit.ButtonOpts{
+						Label:   kit.Lit(message(ctx, "sync.differs.more", more)),
+						Variant: kit.Ghost,
+						OnClick: func() { expanded.Set(true) },
+					})
+				})
+			}),
+		)
+	})
+}
+
+func droppedChangeText(ctx context.Context, dc settings.DroppedChange) string {
+	if genericDiffKinds[dc.Kind] {
+		return i18n.T(ctx, "web.settings.sync.differs.kind."+dc.Kind)
+	}
+	if dc.Kind == "bulk" && dc.Count > 0 {
+		return message(ctx, "sync.drop.bulk", dc.Count)
+	}
+	switch dc.Kind {
+	case "paid", "moved", "added", "updated", "deleted", "undone", "redone":
+		if dc.Name != "" {
+			return i18n.T(ctx, "web.settings.sync.drop."+dc.Kind, i18n.Str("name", dc.Name))
+		}
+	}
+	if dc.Name != "" {
+		return dc.Name
+	}
+	return i18n.T(ctx, "web.settings.sync.drop.unnamed")
+}
+
+func droppedListText(ctx context.Context, drops []settings.DroppedChange) string {
+	limit := min(len(drops), maxPreviewDrops)
+	parts := make([]string, limit)
+	for i := range limit {
+		parts[i] = droppedChangeText(ctx, drops[i])
+	}
+	shown := strings.Join(parts, ", ")
+	if len(drops) > limit {
+		return i18n.T(ctx, "web.settings.sync.list.andMore", i18n.Str("shown", shown), i18n.Int("count", len(drops)-limit))
+	}
+	return shown
+}
+
+func settledSentence(ctx context.Context, s settings.SyncSettled) design.Sentence {
+	if len(s.Dropped) == 0 {
+		if s.Kept > 0 {
+			return design.SayCount("web.settings.sync.settled.kept", s.Kept)
+		}
+		return design.Say("web.settings.sync.settled.keptAll")
+	}
+	return design.Say("web.settings.sync.settled.dropped",
+		design.Word("kept", i18n.T(ctx, "web.settings.sync.count", i18n.Int("count", s.Kept))),
+		design.Word("dropped", droppedListText(ctx, s.Dropped)),
+	)
+}
+
+func replacedSentence(ctx context.Context, count int, names []settings.DroppedChange) design.Sentence {
+	if len(names) > 0 {
+		return design.Say("web.settings.sync.replaced.named", design.Word("dropped", droppedListText(ctx, names)))
+	}
+	return design.SayCount("web.settings.sync.replaced", count)
 }
 
 var genericDiffKinds = map[string]bool{
@@ -283,6 +399,10 @@ func differenceRows(ctx context.Context, all settings.Conflict) []design.Row {
 		}
 		row := design.Row{ID: d.Record + "/" + d.Name, Title: title, Detail: i18n.T(ctx, "web.settings.sync.differs.both")}
 		switch {
+		case d.NewThere:
+			row.Detail = i18n.T(ctx, "web.settings.sync.differs.newThere")
+		case d.NewHere:
+			row.Detail = i18n.T(ctx, "web.settings.sync.differs.newHere")
 		case d.GoneHere:
 			row.Detail = i18n.T(ctx, "web.settings.sync.differs.goneHere")
 		case d.GoneThere:

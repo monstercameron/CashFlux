@@ -136,8 +136,12 @@ type SyncStatus struct {
 	Waiting int
 	// Arrived is how many changes from another device were added in the last sync cycle that brought any.
 	Arrived int
-	// Replaced is how many entries were removed or turned back when an older whole copy arrived.
+	// Replaced is how many entries were removed or turned back when another device's whole copy arrived.
 	Replaced int
+	// ReplacedNames names this device's changes that were dropped when another device's whole copy arrived.
+	ReplacedNames []DroppedChange
+	// Settled summarizes the outcome of the last conflict choice resolved on this device, or nil.
+	Settled *SyncSettled
 	// Reason is the code of a problem in SyncFailed, or empty when nobody knows more.
 	Reason string
 	// Steps are all that this device has to do before the first sync, in order. One that is settled
@@ -210,6 +214,30 @@ type Conflict struct {
 	// Differences are the first six, by kind and then by name, and More how many others there are.
 	Differences []Difference
 	More        int
+	// CombineDrops lists the commands that choosing Combine both will drop, newest first.
+	CombineDrops []DroppedChange
+}
+
+// DroppedChange describes one command or household change that was dropped (or would be dropped)
+// when settling a sync conflict.
+type DroppedChange struct {
+	// Kind is the command kind ("paid", "moved", "bulk", "added", "updated", "deleted", "undone",
+	// "redone") or a saved-value category key (such as "planning", "prefs", "saved-views").
+	Kind string
+	// Name is the human name of the primary affected record or setting, when known.
+	Name string
+	// Count is how many records a bulk command touched when more than one.
+	Count int
+}
+
+// SyncSettled summarizes the last conflict choice resolved on this device.
+type SyncSettled struct {
+	// How is the resolution the person chose.
+	How Resolution
+	// Kept is how many changes or commands were kept in the settled copy.
+	Kept int
+	// Dropped lists the commands dropped by the choice.
+	Dropped []DroppedChange
 }
 
 // Difference is one record with two versions.
@@ -218,8 +246,10 @@ type Difference struct {
 	Record, Name string
 	// Here and There are its amounts, when that is what differs. Both are nil otherwise.
 	Here, There *money.Money
-	// GoneHere and GoneThere: one side deleted it.
+	// GoneHere and GoneThere: one side deleted it while the other changed it.
 	GoneHere, GoneThere bool
+	// NewHere and NewThere: one side added it since the last sync.
+	NewHere, NewThere bool
 }
 
 // Resolution is how to end a conflict.

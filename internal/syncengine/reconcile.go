@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"sort"
 
+	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/datasetguard"
 	"github.com/monstercameron/CashFlux/internal/store"
@@ -234,6 +235,8 @@ type MergeSummary struct {
 	Collisions    int
 	Preference    MergePreference
 	MergedRecords int
+	KeptCommands  int
+	Dropped       []auditlog.Entry
 }
 
 func loadJSONIntoStore(db *store.SQLiteStore, raw []byte) error {
@@ -346,6 +349,8 @@ func mergeDatasetsWithChanges(localJSON, serverJSON []byte, localPending []store
 			return nil, summary, nil, fmt.Errorf("syncengine: export merged dataset: %w", err)
 		}
 		summary.MergedRecords = len(toReplay)
+		summary.KeptCommands = plan.kept
+		summary.Dropped = plan.dropped
 		return merged, summary, resolvedChanges, nil
 	}
 
@@ -394,6 +399,8 @@ func mergeDatasetsWithChanges(localJSON, serverJSON []byte, localPending []store
 	if err != nil {
 		return nil, summary, nil, err
 	}
+	summary.KeptCommands = snapPlan.kept
+	summary.Dropped = snapPlan.dropped
 	if len(overrides) > 0 || len(snapPlan.adjustedLists) > 0 {
 		if len(overrides) > 0 {
 			if err := db.ReplayFrom(overrides, units); err != nil {

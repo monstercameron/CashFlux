@@ -109,22 +109,37 @@ func (s *Sync) Resolve(ctx context.Context, conflictID string, how settings.Reso
 		return err
 	}
 
+	serverJSONForSummary := stored.ServerJSON
+	localJSONForSummary := localJSON
+	var settled *settings.SyncSettled
 	switch how {
 	case settings.ResolveCombine:
 		renewed, renewErr := eng.RenewConflict(ctx)
 		if renewErr != nil {
 			return s.classifySyncError(renewErr)
 		}
+		localJSONForSummary = renewed.LocalJSON
+		serverJSONForSummary = renewed.ServerJSON
 		if !bytes.Equal(renewed.LocalJSON, localJSON) || !bytes.Equal(renewed.ServerJSON, stored.ServerJSON) {
 			if err := s.preserveBothSides(ctx, *renewed, renewed.LocalJSON); err != nil {
 				return err
 			}
 		}
-		_, err = eng.ResolveMerge(ctx, syncengine.PreferLocal)
+		var summary syncengine.MergeSummary
+		summary, err = eng.ResolveMerge(ctx, syncengine.PreferLocal)
+		if err == nil {
+			settled = settledSummaryCombine(summary, serverJSONForSummary)
+		}
 	case settings.ResolveServer:
 		err = eng.ResolveUseServer(ctx)
+		if err == nil {
+			settled = settledSummaryWholeSide(how, serverJSONForSummary, localJSONForSummary)
+		}
 	case settings.ResolveHere:
 		err = eng.ResolveKeepLocal(ctx)
+		if err == nil {
+			settled = settledSummaryWholeSide(how, localJSONForSummary, serverJSONForSummary)
+		}
 	}
 	if err != nil {
 		return s.classifySyncError(err)
@@ -132,6 +147,13 @@ func (s *Sync) Resolve(ctx context.Context, conflictID string, how settings.Reso
 	remaining, loadErr := (drawerStore{drawer: s.o.Drawer}).LoadConflict(scope)
 	if loadErr != nil {
 		return loadErr
+	}
+	if remaining == nil && settled != nil {
+		s.mu.Lock()
+		s.lastSettled = settled
+		s.lastReplaced = 0
+		s.lastReplacedNames = nil
+		s.mu.Unlock()
 	}
 	s.afterSyncRun(eng)
 	s.notify(ctx, "sync.resolve")
@@ -548,6 +570,7 @@ func (l localAdapter) ApplyRemoteSnapshot(snapshotJSON []byte) error {
 		if l.s.o.App == nil {
 			return errors.New("websync: app state unavailable")
 		}
+		beforeRaw, _ := l.ExportRedactedJSON()
 		ctx := context.Background()
 		waiting := func() bool { return l.s.unsent.Waits(l.scope) }
 		var replaced int
@@ -572,8 +595,11 @@ func (l localAdapter) ApplyRemoteSnapshot(snapshotJSON []byte) error {
 			return err
 		}
 		if replaced > 0 {
+			names := droppedBySnapshot(beforeRaw, snapshotJSON)
 			l.s.mu.Lock()
 			l.s.lastReplaced = replaced
+			l.s.lastReplacedNames = names
+			l.s.lastSettled = nil
 			l.s.mu.Unlock()
 		}
 		return nil
@@ -600,8 +626,11 @@ func (l localAdapter) ApplyRemoteSnapshot(snapshotJSON []byte) error {
 		return err
 	}
 	if replaced > 0 {
+		names := droppedBySnapshot(localJSON, snapshotJSON)
 		l.s.mu.Lock()
 		l.s.lastReplaced = replaced
+		l.s.lastReplacedNames = names
+		l.s.lastSettled = nil
 		l.s.mu.Unlock()
 	}
 	return nil
@@ -755,8 +784,9 @@ func buildConflict(stored syncengine.StoredConflict) (settings.Conflict, error) 
 	sameDecimals := func(code string) bool {
 		return localDS.Settings.TwoDecimals.Decimals(code) == serverDS.Settings.TwoDecimals.Decimals(code)
 	}
+	origin := newConflictOrigin(stored.PendingChanges, localDS.AuditEntries, serverDS.AuditEntries)
 
-	diffs = append(diffs, diffTyped("account", localDS.Accounts, serverDS.Accounts,
+	diffs = append(diffs, diffTyped("account", "accounts", origin, localDS.Accounts, serverDS.Accounts,
 		func(a domain.Account) string { return a.ID },
 		func(a domain.Account) string { return cmp.Or(a.Name, a.ID) },
 		func(l, r domain.Account) (*money.Money, *money.Money) {
@@ -772,7 +802,7 @@ func buildConflict(stored syncengine.StoredConflict) (settings.Conflict, error) 
 		},
 	)...)
 
-	diffs = append(diffs, diffTyped("transaction", localDS.Transactions, serverDS.Transactions,
+	diffs = append(diffs, diffTyped("transaction", "transactions", origin, localDS.Transactions, serverDS.Transactions,
 		func(tx domain.Transaction) string { return tx.ID },
 		func(tx domain.Transaction) string { return cmp.Or(tx.Payee, tx.Desc, tx.ID) },
 		func(l, r domain.Transaction) (*money.Money, *money.Money) {
@@ -790,7 +820,7 @@ func buildConflict(stored syncengine.StoredConflict) (settings.Conflict, error) 
 		},
 	)...)
 
-	diffs = append(diffs, diffTyped("budget", localDS.Budgets, serverDS.Budgets,
+	diffs = append(diffs, diffTyped("budget", "budgets", origin, localDS.Budgets, serverDS.Budgets,
 		func(b domain.Budget) string { return b.ID },
 		func(b domain.Budget) string { return cmp.Or(b.Name, catName[b.CategoryID], b.ID) },
 		func(l, r domain.Budget) (*money.Money, *money.Money) {
@@ -806,7 +836,7 @@ func buildConflict(stored syncengine.StoredConflict) (settings.Conflict, error) 
 		},
 	)...)
 
-	diffs = append(diffs, diffTyped("goal", localDS.Goals, serverDS.Goals,
+	diffs = append(diffs, diffTyped("goal", "goals", origin, localDS.Goals, serverDS.Goals,
 		func(g domain.Goal) string { return g.ID },
 		func(g domain.Goal) string { return cmp.Or(g.Name, g.ID) },
 		func(l, r domain.Goal) (*money.Money, *money.Money) {
@@ -830,43 +860,43 @@ func buildConflict(stored syncengine.StoredConflict) (settings.Conflict, error) 
 		},
 	)...)
 
-	diffs = append(diffs, diffTyped("category", localDS.Categories, serverDS.Categories,
+	diffs = append(diffs, diffTyped("category", "categories", origin, localDS.Categories, serverDS.Categories,
 		func(c domain.Category) string { return c.ID },
 		func(c domain.Category) string { return cmp.Or(c.Name, c.ID) },
 		nil,
 	)...)
-	diffs = append(diffs, diffTyped("member", localDS.Members, serverDS.Members,
+	diffs = append(diffs, diffTyped("member", "members", origin, localDS.Members, serverDS.Members,
 		func(m domain.Member) string { return m.ID },
 		func(m domain.Member) string { return cmp.Or(m.Name, m.ID) },
 		nil,
 	)...)
 
-	diffs = append(diffs, diffGeneric("recurring", localDS.Recurring, serverDS.Recurring)...)
-	diffs = append(diffs, diffGeneric("rule", localDS.Rules, serverDS.Rules)...)
-	diffs = append(diffs, diffGeneric("workflow", localDS.Workflows, serverDS.Workflows)...)
-	diffs = append(diffs, diffGeneric("task", localDS.Tasks, serverDS.Tasks)...)
-	diffs = append(diffs, diffGeneric("document", localDS.Documents, serverDS.Documents)...)
-	diffs = append(diffs, diffGeneric("file", localDS.Artifacts, serverDS.Artifacts)...)
-	diffs = append(diffs, diffGeneric("holding", localDS.Holdings, serverDS.Holdings)...)
-	diffs = append(diffs, diffGeneric("plan", localDS.Plans, serverDS.Plans)...)
-	diffs = append(diffs, diffGeneric("field", localDS.CustomFields, serverDS.CustomFields)...)
-	diffs = append(diffs, diffGeneric("formula", localDS.Formulas, serverDS.Formulas)...)
-	diffs = append(diffs, diffGeneric("shared", localDS.SharedExpenses, serverDS.SharedExpenses)...)
-	diffs = append(diffs, diffGeneric("settlement", localDS.Settlements, serverDS.Settlements)...)
-	diffs = append(diffs, diffGeneric("earmark", localDS.Earmarks, serverDS.Earmarks)...)
-	diffs = append(diffs, diffGeneric("event", localDS.Events, serverDS.Events)...)
-	diffs = append(diffs, diffGeneric("group", localDS.AccountGroups, serverDS.AccountGroups)...)
-	diffs = append(diffs, diffGeneric("sweep", localDS.SweepRules, serverDS.SweepRules)...)
-	diffs = append(diffs, diffGeneric("institution", localDS.Institutions, serverDS.Institutions)...)
-	diffs = append(diffs, diffGeneric("payee", localDS.PayeeAliases, serverDS.PayeeAliases)...)
-	diffs = append(diffs, diffGeneric("page", localDS.CustomPages, serverDS.CustomPages)...)
-	diffs = append(diffs, diffGeneric("debt-rule", localDS.DebtPayeeRules, serverDS.DebtPayeeRules)...)
-	diffs = append(diffs, diffGeneric("subscription", localDS.SubscriptionCancellations, serverDS.SubscriptionCancellations)...)
-	diffs = append(diffs, diffGeneric("subscription", localDS.SubscriptionIgnores, serverDS.SubscriptionIgnores)...)
-	diffs = append(diffs, diffGeneric("profile", localDS.AllocProfiles, serverDS.AllocProfiles)...)
-	diffs = append(diffs, diffGeneric("sale", localDS.RealizedSales, serverDS.RealizedSales)...)
-	diffs = append(diffs, diffGeneric("insight", localDS.SavedInsights, serverDS.SavedInsights)...)
-	diffs = append(diffs, diffGeneric("molecule", localDS.Molecules, serverDS.Molecules)...)
+	diffs = append(diffs, diffGeneric("recurring", "recurring", origin, localDS.Recurring, serverDS.Recurring)...)
+	diffs = append(diffs, diffGeneric("rule", "rules", origin, localDS.Rules, serverDS.Rules)...)
+	diffs = append(diffs, diffGeneric("workflow", "workflows", origin, localDS.Workflows, serverDS.Workflows)...)
+	diffs = append(diffs, diffGeneric("task", "tasks", origin, localDS.Tasks, serverDS.Tasks)...)
+	diffs = append(diffs, diffGeneric("document", "documents", origin, localDS.Documents, serverDS.Documents)...)
+	diffs = append(diffs, diffGeneric("file", "artifacts", origin, localDS.Artifacts, serverDS.Artifacts)...)
+	diffs = append(diffs, diffGeneric("holding", "holdings", origin, localDS.Holdings, serverDS.Holdings)...)
+	diffs = append(diffs, diffGeneric("plan", "plans", origin, localDS.Plans, serverDS.Plans)...)
+	diffs = append(diffs, diffGeneric("field", "custom_fields", origin, localDS.CustomFields, serverDS.CustomFields)...)
+	diffs = append(diffs, diffGeneric("formula", "formulas", origin, localDS.Formulas, serverDS.Formulas)...)
+	diffs = append(diffs, diffGeneric("shared", "shared_expenses", origin, localDS.SharedExpenses, serverDS.SharedExpenses)...)
+	diffs = append(diffs, diffGeneric("settlement", "settlements", origin, localDS.Settlements, serverDS.Settlements)...)
+	diffs = append(diffs, diffGeneric("earmark", "earmarks", origin, localDS.Earmarks, serverDS.Earmarks)...)
+	diffs = append(diffs, diffGeneric("event", "events", origin, localDS.Events, serverDS.Events)...)
+	diffs = append(diffs, diffGeneric("group", "account_groups", origin, localDS.AccountGroups, serverDS.AccountGroups)...)
+	diffs = append(diffs, diffGeneric("sweep", "sweep_rules", origin, localDS.SweepRules, serverDS.SweepRules)...)
+	diffs = append(diffs, diffGeneric("institution", "institutions", origin, localDS.Institutions, serverDS.Institutions)...)
+	diffs = append(diffs, diffGeneric("payee", "payee_aliases", origin, localDS.PayeeAliases, serverDS.PayeeAliases)...)
+	diffs = append(diffs, diffGeneric("page", "custom_pages", origin, localDS.CustomPages, serverDS.CustomPages)...)
+	diffs = append(diffs, diffGeneric("debt-rule", "debt_payee_rules", origin, localDS.DebtPayeeRules, serverDS.DebtPayeeRules)...)
+	diffs = append(diffs, diffGeneric("subscription", "subscription_cancellations", origin, localDS.SubscriptionCancellations, serverDS.SubscriptionCancellations)...)
+	diffs = append(diffs, diffGeneric("subscription", "subscription_ignores", origin, localDS.SubscriptionIgnores, serverDS.SubscriptionIgnores)...)
+	diffs = append(diffs, diffGeneric("profile", "alloc_profiles", origin, localDS.AllocProfiles, serverDS.AllocProfiles)...)
+	diffs = append(diffs, diffGeneric("sale", "realized_sales", origin, localDS.RealizedSales, serverDS.RealizedSales)...)
+	diffs = append(diffs, diffGeneric("insight", "saved_insights", origin, localDS.SavedInsights, serverDS.SavedInsights)...)
+	diffs = append(diffs, diffGeneric("molecule", "molecules", origin, localDS.Molecules, serverDS.Molecules)...)
 
 	ls, rs := localDS.Settings, serverDS.Settings
 	ls.OpenAIKey, ls.OpenAIBaseURL = "", ""
@@ -900,6 +930,7 @@ func buildConflict(stored syncengine.StoredConflict) (settings.Conflict, error) 
 	for i, k := range diffs {
 		out.Differences[i] = k.d
 	}
+	out.CombineDrops = combineDropsPreview(stored, localDS, serverDS)
 	return out, nil
 }
 
@@ -917,7 +948,8 @@ func sameMarshaled(a, b any) bool {
 }
 
 func diffTyped[T any](
-	record string,
+	record, table string,
+	origin conflictOrigin,
 	localItems, serverItems []T,
 	getID func(T) string,
 	getName func(T) string,
@@ -935,7 +967,13 @@ func diffTyped[T any](
 	for id, li := range lMap {
 		ri, ok := rMap[id]
 		if !ok {
-			out = append(out, keyedDiff{id: id, d: settings.Difference{Record: record, Name: getName(li), GoneThere: true}})
+			d := settings.Difference{Record: record, Name: getName(li)}
+			if origin.addedHere(table, id) {
+				d.NewHere = true
+			} else {
+				d.GoneThere = true
+			}
+			out = append(out, keyedDiff{id: id, d: d})
 			continue
 		}
 		if !sameMarshaled(li, ri) {
@@ -948,13 +986,19 @@ func diffTyped[T any](
 	}
 	for id, ri := range rMap {
 		if _, ok := lMap[id]; !ok {
-			out = append(out, keyedDiff{id: id, d: settings.Difference{Record: record, Name: getName(ri), GoneHere: true}})
+			d := settings.Difference{Record: record, Name: getName(ri)}
+			if origin.deletedHere(table, id) {
+				d.GoneHere = true
+			} else {
+				d.NewThere = true
+			}
+			out = append(out, keyedDiff{id: id, d: d})
 		}
 	}
 	return out
 }
 
-func diffGeneric[T any](record string, localItems, serverItems []T) []keyedDiff {
+func diffGeneric[T any](record, table string, origin conflictOrigin, localItems, serverItems []T) []keyedDiff {
 	if len(localItems) == 0 && len(serverItems) == 0 {
 		return nil
 	}
@@ -1000,7 +1044,13 @@ func diffGeneric[T any](record string, localItems, serverItems []T) []keyedDiff 
 	for id, li := range lMap {
 		ri, ok := rMap[id]
 		if !ok {
-			out = append(out, keyedDiff{id: id, d: settings.Difference{Record: record, Name: li.name, GoneThere: true}})
+			d := settings.Difference{Record: record, Name: li.name}
+			if origin.addedHere(table, id) {
+				d.NewHere = true
+			} else {
+				d.GoneThere = true
+			}
+			out = append(out, keyedDiff{id: id, d: d})
 			continue
 		}
 		if !bytes.Equal(li.raw, ri.raw) {
@@ -1009,7 +1059,13 @@ func diffGeneric[T any](record string, localItems, serverItems []T) []keyedDiff 
 	}
 	for id, ri := range rMap {
 		if _, ok := lMap[id]; !ok {
-			out = append(out, keyedDiff{id: id, d: settings.Difference{Record: record, Name: ri.name, GoneHere: true}})
+			d := settings.Difference{Record: record, Name: ri.name}
+			if origin.deletedHere(table, id) {
+				d.GoneHere = true
+			} else {
+				d.NewThere = true
+			}
+			out = append(out, keyedDiff{id: id, d: d})
 		}
 	}
 	return out
@@ -1128,7 +1184,7 @@ func diffTxnTemplates(localRaw, serverRaw string) ([]keyedDiff, bool) {
 	if !okL || !okR {
 		return nil, false
 	}
-	return diffTyped("template", li, ri,
+	return diffTyped("template", "", conflictOrigin{}, li, ri,
 		func(t domain.TxnTemplate) string { return t.ID },
 		func(t domain.TxnTemplate) string { return cmp.Or(t.Name, t.ID) },
 		nil,

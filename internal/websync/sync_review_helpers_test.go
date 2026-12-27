@@ -1073,3 +1073,73 @@ func TestConflictCopiesOfOneHouseholdNeverRemoveAnotherHouseholdsCopies(t *testi
 		}
 	})
 }
+
+// Finding 8: before choosing Combine both, Conflict reports what Combine both will drop (commands,
+// not raw records) and labels newly added remote records as NewThere instead of GoneHere; after
+// resolving, the deciding device reports what was kept and dropped, and the losing device names
+// its dropped changes.
+func TestConflictPreviewDeciderSummaryAndLosingDeviceChanges(t *testing.T) {
+	r2WithTimeout(t, 60*time.Second, func(ctx context.Context) {
+		devs := reviewCluster(t, ctx, "tell8", seedReviewHousehold(t, 50, 0))
+		a, b := devs[0], devs[1]
+		due := reviewDay(-1)
+
+		// A adds a brand-new payment AND pays Rent (r0).
+		bakeryAmt := money.New(2500, "USD")
+		_, err := a.host.Transactions.Add(ctx, transactions.Draft{
+			ID: "tx-new-from-a", AccountID: "chk", CategoryID: "c0", Day: due,
+			Amount: &bakeryAmt, Payee: "Fresh Bakery",
+		})
+		a.must("add tx", err)
+		_, err = a.host.Recurring.Pay(ctx, recurring.Payment{ID: "r0", Due: due})
+		a.must("pay r0", err)
+
+		// B renames Rent (r0) so A's Pay command collides with B's Edit command.
+		f, err := b.host.Recurring.Form(ctx, "r0")
+		b.must("form", err)
+		f.Name = "Rent (renamed)"
+		_, err = b.host.Recurring.Edit(ctx, f)
+		b.must("edit r0", err)
+
+		a.sync(ctx)
+		if st := b.sync(ctx); st != settings.SyncConflict {
+			t.Fatalf("B state = %s, want conflict", st)
+		}
+
+		c, err := b.syncer.Conflict(ctx)
+		b.must("conflict", err)
+		if len(c.CombineDrops) == 0 {
+			t.Errorf("Conflict.CombineDrops is empty, want A's dropped Pay command")
+		}
+		var sawNewBakery bool
+		for _, d := range c.Differences {
+			if d.Name == "Fresh Bakery" {
+				if d.GoneHere {
+					t.Errorf("Fresh Bakery marked GoneHere=true, want NewThere=true")
+				}
+				if d.NewThere {
+					sawNewBakery = true
+				}
+			}
+		}
+		if !sawNewBakery {
+			t.Errorf("Fresh Bakery not marked NewThere in Differences: %+v", c.Differences)
+		}
+
+		if err := b.combine(ctx); err != nil {
+			t.Fatal(err)
+		}
+		stB, err := b.syncer.SyncStatus(ctx)
+		b.must("status B", err)
+		if stB.Settled == nil || len(stB.Settled.Dropped) == 0 {
+			t.Errorf("deciding device B SyncStatus.Settled = %+v, want dropped command summary", stB.Settled)
+		}
+
+		a.sync(ctx)
+		stA, err := a.syncer.SyncStatus(ctx)
+		a.must("status A", err)
+		if stA.Replaced == 0 || len(stA.ReplacedNames) == 0 {
+			t.Errorf("losing device A SyncStatus = (Replaced=%d, ReplacedNames=%+v), want dropped command names", stA.Replaced, stA.ReplacedNames)
+		}
+	})
+}
