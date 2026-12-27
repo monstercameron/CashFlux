@@ -86,4 +86,11 @@ var wantedDifferences = []wantedDifference{
 		Reason: "Old taxgather.NetIncomeWithLinks taxes all household income (including unrelated over-refunds and W-2 categories); kernel Reports.Tax taxes only income in the user-selected untaxed TaxDraft.IncomeCategoryIDs.",
 		Issue:  "#357, #554",
 	},
+	{
+		ID:     "W11",
+		Domain: "Budgets",
+		Figure: "Spent in the year of a budget with bills paid by transfer",
+		Reason: "The old year leaves out bills paid by an outgoing transfer, such as car payments, so a budget they pushed over looked nearly unused; the kernel counts them, as the page of the budget does.",
+		Issue:  "R7b squad 2",
+	},
 }

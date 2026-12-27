@@ -374,6 +374,30 @@ func abs64(v int64) int64 {
 	return v
 }
 
+// yearPaidByTransfer adds up what a spending budget's bills took by transfer, month by month up to today (W11).
+func (p *parityChecker) yearPaidByTransfer(id string, covers map[string]bool) int64 {
+	all := p.oldApp.Budgets()
+	b := all[slices.IndexFunc(all, func(b domain.Budget) bool { return b.ID == id })]
+	if b.IsSaving() || b.TrackingOnly {
+		return 0
+	}
+	b.CategoryIDs = budgeting.ScopeOf(b, covers).CategoryIDs
+	total := int64(0)
+	for m := time.January; m <= p.today.Month(); m++ {
+		start := time.Date(p.today.Year(), m, 1, 0, 0, 0, 0, time.UTC)
+		end := start.AddDate(0, 1, 0)
+		booked := slices.DeleteFunc(slices.Clone(p.oldApp.Transactions()), func(t domain.Transaction) bool {
+			return t.Date.Before(start) || !t.Date.Before(end) || t.Date.After(p.now)
+		})
+		paid, err := budgeting.PaidByTransferWithAccounts(b, p.oldApp.Recurring(), booked, p.oldApp.Accounts(), start, end, p.rates.Base, p.rates)
+		if err != nil {
+			return 0
+		}
+		total += paid.Amount
+	}
+	return total
+}
+
 // 4. Budgets with rollover, annual grid, and member scoping.
 func (p *parityChecker) compareBudgets() {
 	allBudgets := p.oldApp.Budgets()
@@ -447,7 +471,11 @@ func (p *parityChecker) compareBudgets() {
 				if !ok || len(kr.Missing) > 0 {
 					continue
 				}
-				p.cmpMoney("budgets", "annual "+r.BudgetID+" total spent", r.ActualTotal, kr.Spent, "")
+				wanted := ""
+				if paid := p.yearPaidByTransfer(r.BudgetID, covers[r.BudgetID]); paid > 0 && kr.Spent.Amount-r.ActualTotal.Amount == paid {
+					wanted = "W11"
+				}
+				p.cmpMoney("budgets", "annual "+r.BudgetID+" total spent", r.ActualTotal, kr.Spent, wanted)
 				p.cmpMoney("budgets", "annual "+r.BudgetID+" total limit", r.PlanTotal, kr.Planned, "")
 			}
 		}
