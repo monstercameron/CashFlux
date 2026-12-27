@@ -1,0 +1,483 @@
+// SPDX-License-Identifier: MIT
+
+package syncengine
+
+import (
+	"bytes"
+	"cmp"
+	"crypto/sha256"
+	"encoding/binary"
+	"slices"
+
+	"github.com/monstercameron/CashFlux/internal/auditlog"
+	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/store"
+)
+
+// divergedInfo summarizes the diverged kernel commands of one device since the common ancestor.
+type divergedInfo struct {
+	coupled        []auditlog.Entry
+	descriptive    []auditlog.Entry
+	coupledKeys    map[RecordKey]bool
+	descKeys       map[RecordKey]bool
+	budgetFields   map[string]map[string]bool // budget ID -> field keys touched by any diverged entry
+	budgetDescOnly map[string]bool            // budget ID touched ONLY by purely descriptive diverged entries
+}
+
+func analyzeDiverged(own, other []auditlog.Entry) divergedInfo {
+	otherIDs := make(map[string]bool, len(other))
+	for _, e := range other {
+		otherIDs[e.ID] = true
+	}
+	info := divergedInfo{
+		coupledKeys:    map[RecordKey]bool{},
+		descKeys:       map[RecordKey]bool{},
+		budgetFields:   map[string]map[string]bool{},
+		budgetDescOnly: map[string]bool{},
+	}
+	known := knownRecordTables()
+	for _, e := range own {
+		if otherIDs[e.ID] || e.Whole || len(e.Changes) == 0 || nonCoupledCommand(e.Command) {
+			continue
+		}
+		for _, c := range e.Changes {
+			if c.Table == budgetTable {
+				recordBudgetFields(info.budgetFields, c)
+			}
+		}
+		if isDescriptiveBudgetEntry(e) {
+			info.descriptive = append(info.descriptive, e)
+			for _, c := range e.Changes {
+				info.descKeys[RecordKey{Table: c.Table, ID: c.ID}] = true
+			}
+			continue
+		}
+		info.coupled = append(info.coupled, e)
+		info.coupledKeys[RecordKey{Table: auditLogTable, ID: e.ID}] = true
+		for _, c := range e.Changes {
+			if known[c.Table] && !isSavedListKey(c.Table, c.ID) {
+				info.coupledKeys[RecordKey{Table: c.Table, ID: c.ID}] = true
+			}
+		}
+	}
+	for k := range info.descKeys {
+		if k.Table == budgetTable && !info.coupledKeys[k] {
+			info.budgetDescOnly[k.ID] = true
+		}
+	}
+	return info
+}
+
+func recordBudgetFields(byID map[string]map[string]bool, c auditlog.RecordChange) {
+	fields := byID[c.ID]
+	if fields == nil {
+		fields = map[string]bool{}
+		byID[c.ID] = fields
+	}
+	if c.Added() || c.Removed() || len(c.Fields) == 0 || len(c.Hidden) > 0 {
+		for k := range budgetDescriptiveFields {
+			fields[k] = true
+		}
+		return
+	}
+	for _, f := range c.Fields {
+		fields[f.Key] = true
+	}
+}
+
+func isDescriptiveBudgetEntry(e auditlog.Entry) bool {
+	if len(e.Changes) == 0 {
+		return false
+	}
+	for _, c := range e.Changes {
+		if c.Table != budgetTable || c.Added() || c.Removed() || len(c.Fields) == 0 || len(c.Hidden) > 0 {
+			return false
+		}
+		for _, f := range c.Fields {
+			if !budgetDescriptiveFields[f.Key] {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// pendingAuditPartition narrows local and server audit histories when localPending is known:
+// only audit entries added by localPending count as new on this device, and entries deleted by
+// localPending (for example via TrimHistory) do not count as new work on the server.
+func pendingAuditPartition(localEntries, serverEntries []auditlog.Entry, localPending []store.RecordChange) (localNew, serverNew []auditlog.Entry) {
+	if len(localPending) == 0 {
+		return localEntries, serverEntries
+	}
+	added := make(map[string]bool)
+	cleared := make(map[string]bool)
+	for _, c := range flatten(localPending) {
+		if c.Table != auditLogTable {
+			continue
+		}
+		if c.Before == nil && c.After != nil {
+			added[c.ID] = true
+		} else if c.After == nil {
+			cleared[c.ID] = true
+		}
+	}
+	localNew = make([]auditlog.Entry, 0, len(added))
+	for _, e := range localEntries {
+		if added[e.ID] {
+			localNew = append(localNew, e)
+		}
+	}
+	serverNew = make([]auditlog.Entry, 0, len(serverEntries))
+	for _, e := range serverEntries {
+		if !cleared[e.ID] {
+			serverNew = append(serverNew, e)
+		}
+	}
+	return localNew, serverNew
+}
+
+func entryTouchesSavedList(e auditlog.Entry) bool {
+	for _, c := range e.Changes {
+		if isSavedListKey(c.Table, c.ID) {
+			return true
+		}
+	}
+	return false
+}
+
+// commandIndex indexes audit entries by a canonical digest of their command and changes so
+// matching identical commands across two devices runs in O(n) instead of O(n^2).
+type commandIndex struct {
+	buckets map[[32]byte][]auditlog.Entry
+	trans   map[string]map[RecordKey][2]string
+}
+
+func newCommandIndex(entries []auditlog.Entry, trans map[string]map[RecordKey][2]string) commandIndex {
+	idx := commandIndex{
+		buckets: make(map[[32]byte][]auditlog.Entry, len(entries)),
+		trans:   trans,
+	}
+	for _, e := range entries {
+		sig := entrySignature(e, trans[e.ID])
+		idx.buckets[sig] = append(idx.buckets[sig], e)
+	}
+	return idx
+}
+
+func (idx commandIndex) hasMatch(e auditlog.Entry, eTrans map[RecordKey][2]string) bool {
+	if len(idx.buckets) == 0 {
+		return false
+	}
+	sig := entrySignature(e, eTrans)
+	for _, cand := range idx.buckets[sig] {
+		if sameCommandChanges(cand, e, idx.trans[cand.ID], eTrans) {
+			return true
+		}
+	}
+	return false
+}
+
+// entrySignature returns a deterministic SHA-256 digest of an entry's command, action, undone
+// targets, and sorted record changes (normalizing timestamp-valued saved lists to their key delta).
+func entrySignature(e auditlog.Entry, trans map[RecordKey][2]string) [32]byte {
+	h := sha256.New()
+	writeStr := func(s string) {
+		var n [8]byte
+		binary.LittleEndian.PutUint64(n[:], uint64(len(s)))
+		h.Write(n[:])
+		h.Write([]byte(s))
+	}
+	writeBytes := func(b []byte) {
+		var n [8]byte
+		binary.LittleEndian.PutUint64(n[:], uint64(len(b)))
+		h.Write(n[:])
+		h.Write(b)
+	}
+	writeStr(e.Command)
+	writeStr(e.Action)
+	if e.Whole {
+		h.Write([]byte{1})
+	} else {
+		h.Write([]byte{0})
+	}
+	var undoesLen [8]byte
+	binary.LittleEndian.PutUint64(undoesLen[:], uint64(len(e.Undoes)))
+	h.Write(undoesLen[:])
+	for _, u := range e.Undoes {
+		writeStr(u)
+	}
+	sorted := sortedAuditChanges(e.Changes)
+	var chLen [8]byte
+	binary.LittleEndian.PutUint64(chLen[:], uint64(len(sorted)))
+	h.Write(chLen[:])
+	for _, c := range sorted {
+		writeStr(c.Table)
+		writeStr(c.ID)
+		for _, hid := range c.Hidden {
+			writeStr(hid)
+		}
+		h.Write([]byte{0xff})
+		if isTimestampSavedList(c.Table, c.ID) {
+			writeTimestampListSig(c, trans, writeStr)
+			continue
+		}
+		writeStr(c.Before)
+		writeStr(c.After)
+		for _, f := range c.Fields {
+			writeStr(f.Key)
+			writeBytes(f.Before)
+			writeBytes(f.After)
+		}
+	}
+	var out [32]byte
+	copy(out[:], h.Sum(nil))
+	return out
+}
+
+func writeTimestampListSig(c auditlog.RecordChange, trans map[RecordKey][2]string, writeStr func(string)) {
+	rk := RecordKey{Table: c.Table, ID: c.ID}
+	before, after := c.Before, c.After
+	if delta, ok := trans[rk]; ok {
+		before, after = delta[0], delta[1]
+	}
+	if added, removed, ok := listKeyDelta(before, after); ok {
+		writeStr("D")
+		for _, k := range added {
+			writeStr("+" + k)
+		}
+		for _, k := range removed {
+			writeStr("-" + k)
+		}
+		return
+	}
+	writeStr("R")
+	writeStr(c.Before)
+	writeStr(c.After)
+}
+
+func sortedAuditChanges(in auditlog.Changes) auditlog.Changes {
+	if len(in) < 2 {
+		return in
+	}
+	already := true
+	for i := 1; i < len(in); i++ {
+		if cmp.Or(cmp.Compare(in[i-1].Table, in[i].Table), cmp.Compare(in[i-1].ID, in[i].ID)) > 0 {
+			already = false
+			break
+		}
+	}
+	if already {
+		return in
+	}
+	out := slices.Clone(in)
+	slices.SortFunc(out, func(x, y auditlog.RecordChange) int {
+		return cmp.Or(cmp.Compare(x.Table, y.Table), cmp.Compare(x.ID, y.ID))
+	})
+	return out
+}
+
+// excludeAlreadyOnLocal drops server audit entries that are not new diverged work because an
+// identical command already existed on local prior to localPending under a different entry ID
+// (for example when another device kept its own ID for an identical concurrent Pay or PostDue).
+//
+// An entry that BOTH devices still hold under the same ID (present in onServerIDs) is shared
+// history and must never stand for a distinct repeated command made later.
+func excludeAlreadyOnLocal(
+	serverEntries, allLocalEntries, localPendingEntries []auditlog.Entry,
+	onServerIDs map[string]bool,
+	localTrans, serverTrans map[string]map[RecordKey][2]string,
+) []auditlog.Entry {
+	wantCmds := make(map[string]bool, len(serverEntries))
+	for _, se := range serverEntries {
+		if !se.Whole && len(se.Changes) > 0 {
+			wantCmds[se.Command] = true
+		}
+	}
+	if len(wantCmds) == 0 {
+		return serverEntries
+	}
+	pendingIDs := make(map[string]bool, len(localPendingEntries))
+	for _, e := range localPendingEntries {
+		pendingIDs[e.ID] = true
+	}
+	priorLocalIDs := make(map[string]bool, len(allLocalEntries))
+	var candidates []auditlog.Entry
+	for _, e := range allLocalEntries {
+		if onServerIDs[e.ID] {
+			priorLocalIDs[e.ID] = true
+			continue
+		}
+		if pendingIDs[e.ID] || e.Whole || len(e.Changes) == 0 {
+			continue
+		}
+		priorLocalIDs[e.ID] = true
+		if wantCmds[e.Command] {
+			candidates = append(candidates, e)
+		}
+	}
+	if len(candidates) == 0 {
+		return serverEntries
+	}
+	idx := newCommandIndex(candidates, localTrans)
+	out := make([]auditlog.Entry, 0, len(serverEntries))
+	for _, se := range serverEntries {
+		if priorLocalIDs[se.ID] || se.Whole || len(se.Changes) == 0 {
+			out = append(out, se)
+			continue
+		}
+		if !idx.hasMatch(se, serverTrans[se.ID]) {
+			out = append(out, se)
+		}
+	}
+	return out
+}
+
+// isTimestampSavedList reports saved-list keys whose values carry per-device wall-clock timestamps
+// (so two devices performing the exact same command at slightly different seconds still have
+// identical added/removed keys).
+func isTimestampSavedList(table, id string) bool {
+	if table != valueTable {
+		return false
+	}
+	return id == bills.PaidKey || id == taskSuggestDismissKey || id == ruleSuggestDismissKey
+}
+
+// sameCommandChanges reports whether two diverged audit entries represent the exact same command
+// making the exact same changes (ignoring audit entry IDs, timestamps, and timestamp-valued list
+// entries).
+func sameCommandChanges(a, b auditlog.Entry, aTrans, bTrans map[RecordKey][2]string) bool {
+	if a.Command != b.Command || a.Action != b.Action || a.Whole != b.Whole ||
+		!slices.Equal(a.Undoes, b.Undoes) || len(a.Changes) != len(b.Changes) {
+		return false
+	}
+	ca, cb := sortedAuditChanges(a.Changes), sortedAuditChanges(b.Changes)
+	for i := range ca {
+		xa, xb := ca[i], cb[i]
+		if xa.Table != xb.Table || xa.ID != xb.ID || !slices.Equal(xa.Hidden, xb.Hidden) {
+			return false
+		}
+		if isTimestampSavedList(xa.Table, xa.ID) {
+			rk := RecordKey{Table: xa.Table, ID: xa.ID}
+			da, okA := aTrans[rk]
+			db, okB := bTrans[rk]
+			if okA && okB {
+				if !sameListKeyDelta(da[0], da[1], db[0], db[1]) {
+					return false
+				}
+				continue
+			}
+			if !sameListKeyDelta(xa.Before, xa.After, xb.Before, xb.After) {
+				return false
+			}
+			continue
+		}
+		if xa.Before != xb.Before || xa.After != xb.After || !sameFieldValues(xa.Fields, xb.Fields) {
+			return false
+		}
+	}
+	return true
+}
+
+func sameFieldValues(a, b []auditlog.FieldValues) bool {
+	return slices.EqualFunc(a, b, func(x, y auditlog.FieldValues) bool {
+		return x.Key == y.Key && bytes.Equal(x.Before, y.Before) && bytes.Equal(x.After, y.After)
+	})
+}
+
+func listKeyDelta(before, after string) (added, removed []string, ok bool) {
+	bm, okB := parseJSONObject(before)
+	am, okA := parseJSONObject(after)
+	if !okB || !okA {
+		return nil, nil, false
+	}
+	for k := range am {
+		if _, existed := bm[k]; !existed {
+			added = append(added, k)
+		}
+	}
+	for k := range bm {
+		if _, exists := am[k]; !exists {
+			removed = append(removed, k)
+		}
+	}
+	slices.Sort(added)
+	slices.Sort(removed)
+	return added, removed, true
+}
+
+func sameListKeyDelta(aBefore, aAfter, bBefore, bAfter string) bool {
+	aAdd, aRem, okA := listKeyDelta(aBefore, aAfter)
+	bAdd, bRem, okB := listKeyDelta(bBefore, bAfter)
+	if !okA || !okB {
+		return aBefore == bBefore && aAfter == bAfter
+	}
+	return slices.Equal(aAdd, bAdd) && slices.Equal(aRem, bRem)
+}
+
+// filterIdenticalCommands removes pairs of diverged commands that both devices executed identically
+// so they do not act as collisions or hub nodes tying unrelated follow-up edits together.
+func filterIdenticalCommands(localInfo, serverInfo *divergedInfo, localTrans, serverTrans map[string]map[RecordKey][2]string) (pairs [][2]auditlog.Entry, localOnlyKeys, serverOnlyKeys map[RecordKey]bool) {
+	if len(localInfo.coupled) == 0 || len(serverInfo.coupled) == 0 {
+		return nil, nil, nil
+	}
+	serverBuckets := make(map[[32]byte][]int, len(serverInfo.coupled))
+	for j, se := range serverInfo.coupled {
+		sig := entrySignature(se, serverTrans[se.ID])
+		serverBuckets[sig] = append(serverBuckets[sig], j)
+	}
+	matchedServer := make([]bool, len(serverInfo.coupled))
+	matchedLocal := make([]bool, len(localInfo.coupled))
+	for i, le := range localInfo.coupled {
+		sig := entrySignature(le, localTrans[le.ID])
+		for _, j := range serverBuckets[sig] {
+			if matchedServer[j] {
+				continue
+			}
+			se := serverInfo.coupled[j]
+			if sameCommandChanges(le, se, localTrans[le.ID], serverTrans[se.ID]) {
+				matchedLocal[i] = true
+				matchedServer[j] = true
+				pairs = append(pairs, [2]auditlog.Entry{le, se})
+				break
+			}
+		}
+	}
+	if len(pairs) == 0 {
+		return nil, nil, nil
+	}
+	localOnlyKeys = rebuildUncoupledInfo(localInfo, matchedLocal)
+	serverOnlyKeys = rebuildUncoupledInfo(serverInfo, matchedServer)
+	return pairs, localOnlyKeys, serverOnlyKeys
+}
+
+func rebuildUncoupledInfo(info *divergedInfo, matched []bool) map[RecordKey]bool {
+	known := knownRecordTables()
+	kept := make([]auditlog.Entry, 0, len(info.coupled))
+	keys := make(map[RecordKey]bool, len(info.coupledKeys))
+	identKeys := make(map[RecordKey]bool)
+	for i, e := range info.coupled {
+		if matched[i] {
+			for _, c := range e.Changes {
+				if known[c.Table] && !isSavedListKey(c.Table, c.ID) {
+					identKeys[RecordKey{Table: c.Table, ID: c.ID}] = true
+				}
+			}
+			continue
+		}
+		kept = append(kept, e)
+		keys[RecordKey{Table: auditLogTable, ID: e.ID}] = true
+		for _, c := range e.Changes {
+			if known[c.Table] && !isSavedListKey(c.Table, c.ID) {
+				keys[RecordKey{Table: c.Table, ID: c.ID}] = true
+			}
+		}
+	}
+	info.coupled = kept
+	info.coupledKeys = keys
+	for k := range identKeys {
+		if keys[k] || info.descKeys[k] {
+			delete(identKeys, k)
+		}
+	}
+	return identKeys
+}

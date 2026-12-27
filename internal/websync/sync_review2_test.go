@@ -1,0 +1,181 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package websync_test
+
+import (
+	"context"
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
+	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/store"
+)
+
+func reviewBudgetSum(ds store.Dataset) int64 {
+	var sum int64
+	for _, b := range ds.Budgets {
+		sum += b.Limit.Amount
+		for _, boost := range b.PeriodBoosts {
+			sum += boost
+		}
+	}
+	return sum
+}
+
+func reviewSettleAll(ctx context.Context, devs ...*reviewDevice) {
+	for range 3 {
+		for _, d := range devs {
+			d.sync(ctx)
+		}
+	}
+}
+
+func assertReviewSame(t *testing.T, devs ...*reviewDevice) {
+	t.Helper()
+	raws := make([]string, len(devs))
+	for i, d := range devs {
+		raw, err := d.app.ExportJSON()
+		d.must("export", err)
+		raws[i] = string(raw)
+	}
+	for i := 1; i < len(raws); i++ {
+		if raws[0] != raws[i] {
+			t.Fatalf("%s and %s diverged after settle", devs[0].devID, devs[i].devID)
+		}
+	}
+}
+
+// N1: A command done, undone, synced, and done again on A while B edits an overlapping record
+// must stay whole on Combine both (never creating budget money or leaving a partial bulk tag)
+// and must be named as dropped when B's edit wins.
+func TestRepeatedCommandAfterUndoStaysWhole(t *testing.T) {
+	type step func(ctx context.Context, d *reviewDevice)
+	cases := []struct {
+		name               string
+		there, back, other step
+		check              func(t *testing.T, ds store.Dataset)
+	}{
+		{
+			name:  "budget",
+			there: func(ctx context.Context, d *reviewDevice) { d.cover(ctx, "bc0", "bc1", 1000) },
+			back: func(ctx context.Context, d *reviewDevice) {
+				_, err := d.host.Kernel.Undo(ctx, d.rec.list[len(d.rec.list)-1])
+				d.must("undo", err)
+			},
+			other: func(ctx context.Context, d *reviewDevice) { d.cover(ctx, "bc0", "bc2", 700) },
+			check: func(t *testing.T, ds store.Dataset) {
+				t.Helper()
+				if sum := reviewBudgetSum(ds); sum != 400000 {
+					t.Errorf("budget sum = %d, want 400000 (invented/lost money)", sum)
+				}
+			},
+		},
+		{
+			name:  "bulk",
+			there: func(ctx context.Context, d *reviewDevice) { d.bulkTag(ctx, 0, 20, "trip") },
+			back: func(ctx context.Context, d *reviewDevice) {
+				_, err := d.host.Kernel.Undo(ctx, d.rec.list[len(d.rec.list)-1])
+				d.must("undo", err)
+			},
+			other: func(ctx context.Context, d *reviewDevice) { d.editNote(ctx, "x00003", "B's note") },
+			check: func(t *testing.T, ds store.Dataset) {
+				t.Helper()
+				if n := taggedCount(ds, "trip"); n != 0 && n != 20 {
+					t.Errorf("bulk tag count = %d, want 0 or 20", n)
+				}
+			},
+		},
+		{
+			name: "transfer",
+			there: func(ctx context.Context, d *reviewDevice) {
+				_, err := d.host.Accounts.Transfer(ctx, accounts.Transfer{
+					ID: "tt", FromAccountID: "chk", ToAccountID: "sav",
+					Amount: money.New(5000, "USD"), Day: reviewDay(1), Description: "T",
+				})
+				d.must("transfer", err)
+			},
+			back: func(ctx context.Context, d *reviewDevice) {
+				_, err := d.host.Kernel.Undo(ctx, d.rec.list[len(d.rec.list)-1])
+				d.must("undo", err)
+			},
+			other: func(ctx context.Context, d *reviewDevice) { d.editNote(ctx, "x00003", "B's note") },
+			check: func(t *testing.T, ds store.Dataset) {
+				t.Helper()
+				sides, sum := 0, int64(0)
+				for _, tx := range ds.Transactions {
+					if tx.TransferGroupID != "" {
+						sides++
+						sum += tx.Amount.Amount
+					}
+				}
+				if sides != 2 || sum != 0 {
+					t.Errorf("transfer sides=%d sum=%d, want 2 and 0", sides, sum)
+				}
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		for _, first := range []int{0, 1} {
+			t.Run(fmt.Sprintf("%s-first-on-%d", tc.name, first), func(t *testing.T) {
+				t.Parallel()
+				r2WithTimeout(t, 60*time.Second, func(ctx context.Context) {
+					devs := reviewCluster(t, ctx, fmt.Sprintf("n1%s%d", tc.name[:3], first), seedReviewHousehold(t, 60, 0))
+					a, b := devs[0], devs[1]
+
+					// Perform the command, undo it, and sync both devices so the old pair is shared history.
+					tc.there(ctx, devs[first])
+					tc.back(ctx, devs[first])
+					reviewSettleAll(ctx, a, b)
+					a.rec.list, b.rec.list = nil, nil
+
+					// Now A repeats the command while B makes an overlapping edit; B combines.
+					tc.there(ctx, a)
+					if tc.name == "transfer" {
+						a.editNote(ctx, "x00003", "A's note")
+					}
+					tc.other(ctx, b)
+					a.sync(ctx)
+					if st := b.sync(ctx); st != settings.SyncConflict {
+						t.Fatalf("expected conflict on B, got %s", st)
+					}
+					c, err := b.syncer.Conflict(ctx)
+					b.must("conflict", err)
+					if len(c.CombineDrops) != 1 {
+						t.Errorf("promised CombineDrops = %+v, want 1 dropped command", c.CombineDrops)
+					}
+					if err := b.syncer.Resolve(ctx, c.ID, settings.ResolveCombine); err != nil {
+						t.Fatal(err)
+					}
+					stB, err := b.syncer.SyncStatus(ctx)
+					b.must("status B", err)
+					if stB.Settled == nil || len(stB.Settled.Dropped) != 1 {
+						t.Errorf("settled summary on B = %+v, want 1 dropped command", stB.Settled)
+					}
+					reviewSettleAll(ctx, a, b)
+					assertReviewSame(t, a, b)
+
+					ds := b.data()
+					tc.check(t, ds)
+					if tc.name != "transfer" {
+						keptA, allA, _ := a.survived(ds)
+						if keptA != 0 || allA != 1 {
+							t.Errorf("A Activity survived = %d/%d, want 0/1 (repeated command dropped)", keptA, allA)
+						}
+					}
+					stA, err := a.syncer.SyncStatus(ctx)
+					a.must("status A", err)
+					if len(stA.ReplacedNames) != 1 {
+						t.Errorf("A ReplacedNames = %+v, want 1 dropped command", stA.ReplacedNames)
+					}
+					b.assertHistoryMatchesRecords(ctx, a, b)
+				})
+			})
+		}
+	}
+}

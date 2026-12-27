@@ -1,0 +1,334 @@
+// SPDX-License-Identifier: MIT
+
+package syncengine
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"slices"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/store"
+)
+
+// touched is what a record of an account or a transaction refers to.
+type touched struct {
+	AccountID         string `json:"accountId"`
+	TransferAccountID string `json:"transferAccountId"`
+}
+
+// lostAccounts returns the accounts that one set of changes deletes while the other adds or changes a
+// transaction in them. Neither set alone says what should happen to that transaction.
+func lostAccounts(a, b []store.RecordChange) []RecordKey {
+	found := map[string]bool{}
+	for _, sides := range [2][2][]store.RecordChange{{a, b}, {b, a}} {
+		deleted := map[string]bool{}
+		for _, c := range flatten(sides[0]) {
+			if c.Table == accountTable && c.After == nil {
+				deleted[c.ID] = true
+			}
+		}
+		if len(deleted) == 0 {
+			continue
+		}
+		other := flatten(sides[1])
+		for id := range deleted {
+			found[id] = found[id] || uses(other, id)
+		}
+	}
+	maps.DeleteFunc(found, func(_ string, lost bool) bool { return !lost })
+	var out []RecordKey
+	for _, id := range slices.Sorted(maps.Keys(found)) {
+		out = append(out, RecordKey{Table: accountTable, ID: id})
+	}
+	return out
+}
+
+// side is what one device has.
+type side struct {
+	accounts     map[string]domain.Account
+	transactions map[string]domain.Transaction
+	budgets      map[string]domain.Budget
+	groups       map[string][]string // the transactions of a transfer
+}
+
+func sideOf(ds store.Dataset) side {
+	s := side{
+		accounts:     map[string]domain.Account{},
+		transactions: map[string]domain.Transaction{},
+		budgets:      map[string]domain.Budget{},
+		groups:       map[string][]string{},
+	}
+	for _, a := range ds.Accounts {
+		s.accounts[a.ID] = a
+	}
+	for _, t := range ds.Transactions {
+		s.transactions[t.ID] = t
+		if t.TransferGroupID != "" {
+			s.groups[t.TransferGroupID] = append(s.groups[t.TransferGroupID], t.ID)
+		}
+	}
+	for _, b := range ds.Budgets {
+		s.budgets[b.ID] = b
+	}
+	return s
+}
+
+// recordReader lazily loads a Dataset into an in-memory SQLiteStore so any table's record can be
+// fetched in the exact canonical JSON format expected by ReplayFrom.
+type recordReader struct {
+	ds store.Dataset
+	db *store.SQLiteStore
+}
+
+func (r *recordReader) get(key RecordKey) (json.RawMessage, error) {
+	if r.db == nil {
+		db, err := store.NewMemory()
+		if err != nil {
+			return nil, fmt.Errorf("syncengine: open record store: %w", err)
+		}
+		if err := db.Load(r.ds); err != nil {
+			_ = db.Close()
+			return nil, fmt.Errorf("syncengine: load record store: %w", err)
+		}
+		r.db = db
+	}
+	raw, _, err := r.db.GetRecord(context.Background(), key.Table, key.ID)
+	if err != nil {
+		return nil, fmt.Errorf("syncengine: read %s: %w", key, err)
+	}
+	return raw.Data, nil
+}
+
+func (r *recordReader) close() {
+	if r.db != nil {
+		_ = r.db.Close()
+	}
+}
+
+type disjointSet struct {
+	parent map[RecordKey]RecordKey
+}
+
+func newDisjointSet() *disjointSet {
+	return &disjointSet{parent: map[RecordKey]RecordKey{}}
+}
+
+func (d *disjointSet) add(k RecordKey) {
+	if _, ok := d.parent[k]; !ok {
+		d.parent[k] = k
+	}
+}
+
+func (d *disjointSet) find(k RecordKey) RecordKey {
+	p, ok := d.parent[k]
+	if !ok {
+		return k
+	}
+	for p != d.parent[p] {
+		d.parent[p] = d.parent[d.parent[p]]
+		p = d.parent[p]
+	}
+	d.parent[k] = p
+	return p
+}
+
+func (d *disjointSet) union(a, b RecordKey) {
+	d.add(a)
+	d.add(b)
+	ra, rb := d.find(a), d.find(b)
+	if ra != rb {
+		d.parent[rb] = ra
+	}
+}
+
+// forcedAccountAndTransfers computes structural protection:
+//   - An account that one device deleted and the other still used stays, with its transactions.
+//   - A transfer whose legs were modified on both sides (even without audit entries) stays whole.
+func forcedAccountAndTransfers(local, server side, pending []store.RecordChange, skipKeys map[RecordKey]bool, prefer MergePreference) map[RecordKey]MergePreference {
+	from := map[string]MergePreference{}
+	account := map[string]MergePreference{}
+	take := func(id string, whole MergePreference) {
+		if _, done := from[id]; done {
+			return
+		}
+		from[id] = whole
+		for _, group := range []string{local.transactions[id].TransferGroupID, server.transactions[id].TransferGroupID} {
+			if group != "" {
+				for _, other := range slices.Concat(local.groups[group], server.groups[group]) {
+					from[other] = whole
+				}
+			}
+		}
+	}
+	for id := range unionOfKeys(local.accounts, server.accounts) {
+		_, here := local.accounts[id]
+		_, there := server.accounts[id]
+		if here == there {
+			continue
+		}
+		change, changed := find(pending, accountTable, id)
+		switch {
+		case here && (!changed && uses(pending, id) || changed && change.Before != nil):
+			account[id] = PreferLocal
+		case there && changed && change.After == nil && usedSince(server, pending, id),
+			there && !changed && empties(pending, id):
+			account[id] = PreferServer
+		}
+	}
+	for id := range unionOfKeys(local.transactions, server.transactions) {
+		for _, t := range []domain.Transaction{local.transactions[id], server.transactions[id]} {
+			for _, a := range []string{t.AccountID, t.TransferAccountID} {
+				if whole, ok := account[a]; ok {
+					take(id, whole)
+				}
+			}
+		}
+	}
+	for _, c := range pending {
+		if c.Table != transactionTable || skipKeys[RecordKey{Table: c.Table, ID: c.ID}] {
+			continue
+		}
+		t, there := server.transactions[c.ID]
+		if there == (c.Before == nil) || there && !sameRecord(c.Before, t) {
+			take(c.ID, prefer)
+		}
+	}
+	out := make(map[RecordKey]MergePreference, len(account)+len(from))
+	for id, pref := range account {
+		out[RecordKey{Table: accountTable, ID: id}] = pref
+	}
+	for id, pref := range from {
+		out[RecordKey{Table: transactionTable, ID: id}] = pref
+	}
+	return out
+}
+
+func patchBudgetJSON(targetRaw json.RawMessage, localDS, serverDS store.Dataset, id string, from MergePreference, fields map[string]bool) (json.RawMessage, error) {
+	var dst domain.Budget
+	if err := json.Unmarshal(targetRaw, &dst); err != nil {
+		return nil, fmt.Errorf("syncengine: decode budget %s: %w", id, err)
+	}
+	srcList := localDS.Budgets
+	if from == PreferServer {
+		srcList = serverDS.Budgets
+	}
+	i := slices.IndexFunc(srcList, func(b domain.Budget) bool { return b.ID == id })
+	if i < 0 {
+		return targetRaw, nil
+	}
+	src := srcList[i]
+	if fields["name"] {
+		dst.Name = src.Name
+	}
+	if fields["notes"] {
+		dst.Notes = src.Notes
+	}
+	if fields["periodNotes"] {
+		dst.PeriodNotes = maps.Clone(src.PeriodNotes)
+	}
+	if fields["varName"] {
+		dst.VarName = src.VarName
+	}
+	if fields["targetSnoozedUntil"] {
+		dst.TargetSnoozedUntil = src.TargetSnoozedUntil
+	}
+	raw, err := json.Marshal(dst)
+	if err != nil {
+		return nil, fmt.Errorf("syncengine: encode budget %s: %w", id, err)
+	}
+	return raw, nil
+}
+
+func sortedKeys[V any](m map[RecordKey]V) []RecordKey {
+	keys := make([]RecordKey, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	slices.SortFunc(keys, func(a, b RecordKey) int {
+		return cmp.Or(cmp.Compare(a.Table, b.Table), cmp.Compare(a.ID, b.ID))
+	})
+	return keys
+}
+
+func find(changes []store.RecordChange, table, id string) (store.RecordChange, bool) {
+	i := slices.IndexFunc(changes, func(c store.RecordChange) bool { return c.Table == table && c.ID == id })
+	if i < 0 {
+		return store.RecordChange{}, false
+	}
+	return changes[i], true
+}
+
+func uses(changes []store.RecordChange, account string) bool {
+	return slices.ContainsFunc(changes, func(c store.RecordChange) bool { return refersTo(c, c.After, account) })
+}
+
+func empties(changes []store.RecordChange, account string) bool {
+	return slices.ContainsFunc(changes, func(c store.RecordChange) bool {
+		return c.After == nil && refersTo(c, c.Before, account)
+	})
+}
+
+func refersTo(c store.RecordChange, record json.RawMessage, account string) bool {
+	var t touched
+	return c.Table == transactionTable && record != nil && json.Unmarshal(record, &t) == nil &&
+		(t.AccountID == account || t.TransferAccountID == account)
+}
+
+func usedSince(server side, pending []store.RecordChange, account string) bool {
+	for id, t := range server.transactions {
+		if t.AccountID != account && t.TransferAccountID != account {
+			continue
+		}
+		if c, ok := find(pending, transactionTable, id); !ok || !sameRecord(c.Before, t) {
+			return true
+		}
+	}
+	return false
+}
+
+func sameRecord(raw json.RawMessage, t domain.Transaction) bool {
+	var before domain.Transaction
+	if raw == nil || json.Unmarshal(raw, &before) != nil {
+		return false
+	}
+	a, errA := json.Marshal(before)
+	b, errB := json.Marshal(t)
+	return errA == nil && errB == nil && bytes.Equal(a, b)
+}
+
+func joined[V any](a, b map[string]V) map[string]V {
+	if a == nil {
+		return maps.Clone(b)
+	}
+	out := maps.Clone(a)
+	maps.Copy(out, b)
+	return out
+}
+
+func unionOfKeys[V any](a, b map[string]V) map[string]bool {
+	out := make(map[string]bool, len(a)+len(b))
+	for id := range a {
+		out[id] = true
+	}
+	for id := range b {
+		out[id] = true
+	}
+	return out
+}
+
+func addRates(settings *store.Settings, other store.Settings) {
+	if settings.BaseCurrency != other.BaseCurrency {
+		return
+	}
+	settings.FXRates = joined(other.FXRates, settings.FXRates)
+	settings.UnreadRates = joined(other.UnreadRates, settings.UnreadRates)
+	maps.DeleteFunc(settings.UnreadRates, func(code string, _ json.RawMessage) bool {
+		_, known := settings.FXRates[code]
+		return known
+	})
+}
