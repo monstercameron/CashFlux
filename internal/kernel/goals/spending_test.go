@@ -232,4 +232,37 @@ func TestFutureAndExcludedPurchasesWaitAndSettleOnTheirDay(t *testing.T) {
 	if len(stored(t, f, "plain").Spent) != 1 || !stored(t, f, "plain").Spent[0].Pending {
 		t.Fatalf("expected pending entry after Edit, got %+v", stored(t, f, "plain").Spent)
 	}
+
+	// Multiple pending entries where one becomes due while another stays in the future:
+	// reading Page/Goal reflects the due entry immediately without saving, and editing
+	// the due transaction itself on its day settles it cleanly while keeping the later pending entry.
+	setTrip := usd(10000)
+	if _, err := api.SetAside(t.Context(), SetAside{ID: "sa-trip", GoalID: "trip", AccountID: "checking", Amount: &setTrip}); err != nil {
+		t.Fatalf("SetAside trip: %v", err)
+	}
+	futLater := purchase(f, "fut4", 2500)
+	futLater.CategoryID = "travel"
+	futLater.Date = f.Today().AddDate(0, 0, 20)
+	put(t, f, futLater)
+
+	// Advance past fut3 (+10d) while fut4 (+20d) is still in the future.
+	f.Clock.Set(f.Clock.Now().AddDate(0, 0, 12))
+	tripDetail, err := api.Goal(t.Context(), "trip")
+	if err != nil {
+		t.Fatalf("Goal trip after fut3 due: %v", err)
+	}
+	if tripDetail.Have == nil || *tripDetail.Have != usd(6000) {
+		t.Fatalf("Goal trip before save: Have = %v, want $60.00", tripDetail.Have)
+	}
+	// Editing fut3 directly on its day triggers collectDuePending with fut3 in skip and fut4 still kept.
+	fut3Edited := fut3
+	fut3Edited.Amount = usd(-4500)
+	put(t, f, fut3Edited)
+	tripStored := stored(t, f, "trip")
+	if tripStored.Allocations[0].Amount != usd(5500) {
+		t.Fatalf("after editing due fut3 to $45: fund holds %v, want $55.00", tripStored.Allocations[0].Amount)
+	}
+	if len(tripStored.Spent) != 2 {
+		t.Fatalf("expected settled fut3 + still-pending fut4, got %+v", tripStored.Spent)
+	}
 }
