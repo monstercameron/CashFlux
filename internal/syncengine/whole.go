@@ -106,7 +106,7 @@ func PreviewCombineDatasetsAt(localDS, serverDS store.Dataset, localPending []st
 
 func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.RecordChange, colliding []RecordKey, prefer MergePreference, refTime time.Time) wholePlan {
 	localSide, serverSide := sideOf(localDS), sideOf(serverDS)
-	localEntries, serverEntries := pendingAuditPartition(localDS.AuditEntries, serverDS.AuditEntries, localPending)
+	localEntries, serverEntries := pendingAuditPartition(localDS.AuditEntries, serverDS.AuditEntries, localPending, refTime)
 	localInfo := analyzeDiverged(localEntries, serverDS.AuditEntries)
 	serverInfo := analyzeDiverged(serverEntries, localDS.AuditEntries)
 	localTrans := reconstructSideListTransitions(localInfo.coupled, localDS)
@@ -237,7 +237,7 @@ func resolveComponentChoices(
 			}
 			if c, ok := pendingByKey[k]; ok && !localIdenticalOnlyKeys[k] && !(k.Table == budgetTable && localInfo.budgetDescOnly[k.ID]) {
 				localTouches = true
-				if serverChangedSince(serverSide, k, c.Before) {
+				if !(k.Table == budgetTable && serverInfo.budgetDescOnly[k.ID]) && serverChangedSince(serverSide, k, c.Before) {
 					serverTouches = true
 				}
 			}

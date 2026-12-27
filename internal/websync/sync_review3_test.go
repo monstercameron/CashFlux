@@ -758,10 +758,24 @@ func TestM4ConflictRenewsWhileOpenAndRefusesWhenDropListChanges(t *testing.T) {
 			devs := reviewCluster(t, ctx, "m4-keepall", seedReviewHouseholdWithSpare(t))
 			a, b := devs[0], devs[1]
 
-			// Identical edit on x00001 creates a conflict whose Combine preview says "keeps everything" (0 drops).
-			a.editNote(ctx, "x00001", "same-note")
+			// A renames budget bc1 while B moves money out of bc1: they collide on bc1,
+			// yet Combine both keeps both the rename and the move ("keeps everything", 0 drops).
+			formA, err := a.host.Budgets.Form(ctx, "bc1", a.host.Kernel.Now())
+			a.must("budget form A", err)
+			formA.Draft.Name = "Renamed bc1"
+			_, err = a.host.Budgets.Edit(ctx, budgets.Edit{Draft: formA.Draft, Stamp: formA.Stamp})
+			a.must("rename bc1", err)
 			a.sync(ctx)
-			b.editNote(ctx, "x00001", "same-note")
+
+			stampB, err := kernel.Query(ctx, b.host.Kernel, func(r kernel.Reader) (kernel.Stamp, error) {
+				return kernel.StampOf(r, kernel.Budgets, "bc4")
+			})
+			b.must("stamp bc4", err)
+			_, err = b.host.Budgets.Cover(ctx, budgets.Cover{
+				Day:   b.host.Kernel.Now(),
+				Moves: []budgets.Move{{ToID: "bc4", Stamp: stampB, From: map[string]money.Money{"bc1": money.New(300, "USD")}}},
+			})
+			b.must("move bc1->bc4", err)
 			b.editNote(ctx, "x00002", "b-2")
 			if st := b.sync(ctx); st != settings.SyncConflict {
 				t.Fatalf("expected conflict on B, got %s", st)

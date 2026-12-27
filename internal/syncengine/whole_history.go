@@ -9,6 +9,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"slices"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/bills"
@@ -105,10 +106,24 @@ func isDescriptiveBudgetEntry(e auditlog.Entry) bool {
 
 // pendingAuditPartition narrows local and server audit histories when localPending is known:
 // only audit entries added by localPending count as new on this device, and entries deleted by
-// localPending (for example via TrimHistory) do not count as new work on the server.
-func pendingAuditPartition(localEntries, serverEntries []auditlog.Entry, localPending []store.RecordChange) (localNew, serverNew []auditlog.Entry) {
+// localPending or cleared locally by age (TrimHistory) do not count as new work on the other side.
+func pendingAuditPartition(localEntries, serverEntries []auditlog.Entry, localPending []store.RecordChange, refTime time.Time) (localNew, serverNew []auditlog.Entry) {
+	serverAge := newAgeFilter(serverEntries, localEntries, refTime)
 	if len(localPending) == 0 {
-		return localEntries, serverEntries
+		localAge := newAgeFilter(localEntries, serverEntries, refTime)
+		localNew = make([]auditlog.Entry, 0, len(localEntries))
+		for _, e := range localEntries {
+			if !localAge.cleared(e) {
+				localNew = append(localNew, e)
+			}
+		}
+		serverNew = make([]auditlog.Entry, 0, len(serverEntries))
+		for _, e := range serverEntries {
+			if !serverAge.cleared(e) {
+				serverNew = append(serverNew, e)
+			}
+		}
+		return localNew, serverNew
 	}
 	added := make(map[string]bool)
 	cleared := make(map[string]bool)
@@ -130,7 +145,7 @@ func pendingAuditPartition(localEntries, serverEntries []auditlog.Entry, localPe
 	}
 	serverNew = make([]auditlog.Entry, 0, len(serverEntries))
 	for _, e := range serverEntries {
-		if !cleared[e.ID] {
+		if !cleared[e.ID] && !serverAge.cleared(e) {
 			serverNew = append(serverNew, e)
 		}
 	}

@@ -147,7 +147,7 @@ func (s *Sync) Resolve(ctx context.Context, conflictID string, how settings.Reso
 		}
 		var summary syncengine.MergeSummary
 		summary, err = eng.ResolveMerge(ctx, syncengine.PreferLocal)
-		if err == nil {
+		if err == nil || (!errors.Is(err, syncengine.ErrCombineUnavailable) && !errors.Is(err, syncengine.ErrConflictCopyOutdated)) {
 			settled = settledSummaryCombine(summary, *renewed, localJSONForSummary, serverJSONForSummary)
 		}
 	case settings.ResolveServer:
