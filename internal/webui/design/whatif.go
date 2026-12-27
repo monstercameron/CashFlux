@@ -42,16 +42,16 @@ var (
 	// In a triesStyle the sentence and the slider are cells of that.
 	triesStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("--what-if: contents; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--fw-space-sm) var(--fw-space-lg); align-items: end"),
-			css.Container("(min-width: 44rem)", css.Decls("--what-if-says: 0; --what-if-slider: 1 / -1; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr)")))
+			css.Container("(min-width: 44rem)", css.Decls("--what-if-says: 0; --what-if-slider: 1 / -1; --what-if-slider-order: 2; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr)")))
 	}}
 	whatIfSlider = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("grid-column: var(--what-if-slider, auto); min-width: 0"))
+		return css.Style(css.Decls("order: var(--what-if-slider-order, 0); grid-column: var(--what-if-slider, auto); min-width: 0"))
 	}}
-	// The sentence stands behind the slider, also on a phone: a longer one above it would push the slider
-	// away from under the finger. It has room for three lines there, and for two on a wide sheet, so that
-	// what follows does not move either.
+	// The sentence stands behind the slider in DOM and visually on a phone: a longer one above it would
+	// push the slider away from under the finger. It has room for three lines there, and for two on a wide
+	// sheet, so that what follows does not move either.
 	whatIfSays = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("order: var(--what-if-says, 2); min-height: 4.5em; margin: 0; text-wrap: pretty"),
+		return css.Style(css.Decls("order: var(--what-if-says, 0); min-height: 4.5em; margin: 0; text-wrap: pretty"),
 			css.Container("(min-width: 44rem)", css.Decls("min-height: 3em; align-content: center")))
 	}}
 )
@@ -85,15 +85,6 @@ func WhatIf(ctx context.Context, o WhatIfOpts) h.Node {
 		heard.Set(text)
 	})
 	return h.Div(whatIfStyle.Sheet(),
-		h.Div(whatIfSays.Sheet(), h.Key(func(t *rx.Track) string { return language(t) + spoken(ctx, o.Says(t)) }, func(ctx context.Context, _ string) h.Node {
-			var parts []h.Item
-			for _, s := range o.Says(rx.Untracked()) {
-				parts = append(parts, s.Nodes(ctx), h.T(" "))
-			}
-			return h.Fragment(parts...)
-		})),
-		// While it is dragged only the slider speaks. The sentence is read out when it rests.
-		h.Span(ds.SrOnly, h.Aria("live", "polite"), h.Text(heard.Get)),
 		h.Div(whatIfSlider.Sheet(), h.Key(language, func(ctx context.Context, _ string) h.Node {
 			return kit.Slider(ctx, kit.SliderOpts{
 				Common: kit.Common{ID: o.ID}, Label: o.Label, Value: o.Value, Max: float64(max(o.Stops-1, 1)), Step: 1, Marks: o.Marks,
@@ -105,7 +96,16 @@ func WhatIf(ctx context.Context, o WhatIfOpts) h.Node {
 					}
 				},
 			})
-		})))
+		})),
+		h.Div(whatIfSays.Sheet(), h.Key(func(t *rx.Track) string { return language(t) + spoken(ctx, o.Says(t)) }, func(ctx context.Context, _ string) h.Node {
+			var parts []h.Item
+			for _, s := range o.Says(rx.Untracked()) {
+				parts = append(parts, s.Nodes(ctx), h.T(" "))
+			}
+			return h.Fragment(parts...)
+		})),
+		// While it is dragged only the slider speaks. The sentence is read out when it rests.
+		h.Span(ds.SrOnly, h.Aria("live", "polite"), h.Text(heard.Get)))
 }
 
 // Tries is a choice of what to try out, such as which debt, with the WhatIf for it. On a wide sheet the

@@ -37,7 +37,9 @@ func TestWhatIfNamesItsStops(t *testing.T) {
 	}
 }
 
-// People come to the choice first, then hear what it comes to, and then move the slider, on every width.
+// R7-14-7: people come to the choice first, then the slider control, and then its result sentence.
+// (Previously pinned "the sentence" before "More each month", which made screen readers hear the result
+// before the slider control.)
 func TestTriesReadInOrder(t *testing.T) {
 	s := webuitest.New(t).Open(t, "/t", "/t", func(ctx context.Context, _ *router.Context) h.Node {
 		return design.Tries(ctx, func(context.Context) h.Node { return h.P(h.T("the choice")) }, func(ctx context.Context) h.Node {
@@ -49,11 +51,27 @@ func TestTriesReadInOrder(t *testing.T) {
 		})
 	}, copyText)
 	at := -1
-	for _, part := range []string{"the choice", "the sentence", "More each month"} {
+	for _, part := range []string{"the choice", "More each month", "the sentence"} {
 		next := strings.Index(s.Text(), part)
 		if next <= at {
 			t.Fatalf("%q is out of order in %q", part, s.Text())
 		}
 		at = next
+	}
+}
+
+// R7-14-7: standalone WhatIf puts the slider before its result in the markup too.
+func TestWhatIfSliderPrecedesResult(t *testing.T) {
+	s := webuitest.New(t).Open(t, "/t", "/t", func(ctx context.Context, _ *router.Context) h.Node {
+		return design.WhatIf(ctx, design.WhatIfOpts{
+			ID: "more", Label: kit.Lit("Amount a month"), Value: rx.New(0.0), Stops: 5,
+			Format: func(int) string { return "$760" },
+			Says:   func(*rx.Track) []design.Sentence { return []design.Sentence{design.Say("With $760 a month")} },
+		})
+	}, copyText)
+	sliderAt := strings.Index(s.Text(), "Amount a month")
+	resultAt := strings.Index(s.Text(), "With $760 a month")
+	if sliderAt < 0 || resultAt <= sliderAt {
+		t.Fatalf("slider (%d) must come before result (%d) in %q", sliderAt, resultAt, s.Text())
 	}
 }
