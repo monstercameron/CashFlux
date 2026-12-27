@@ -30,9 +30,27 @@ func (f *filter) findTwo(first, second func(time.Time) bool) ([]hit, []hit, erro
 // bucket is what one window of days finds.
 type bucket struct {
 	within  func(time.Time) bool
-	hits    []hit
+	found   hitList
+	hits    []hit // found, once finishHits has put it in order
 	count   int
 	arrives map[string]bool // the sides of transfers in it, and whether the money came in there
+}
+
+// hitList collects matches in pieces, because a hit is large and one growing list would copy all of them
+// over and over.
+type hitList struct {
+	pieces [][]hit
+	count  int
+}
+
+func (l *hitList) add(h hit) {
+	last := len(l.pieces) - 1
+	if last < 0 || len(l.pieces[last]) == cap(l.pieces[last]) {
+		l.pieces = append(l.pieces, make([]hit, 0, min(max(l.count, 16), 512)))
+		last++
+	}
+	l.pieces[last] = append(l.pieces[last], h)
+	l.count++
 }
 
 func (b *bucket) has(t time.Time) bool { return b.within != nil && b.within(t) }
@@ -58,10 +76,10 @@ func (f *filter) findBuckets(first, second, countOnly func(time.Time) bool) ([]h
 			return err
 		}
 		if in1 {
-			one.hits = append(one.hits, h)
+			one.found.add(h)
 		}
 		if in2 {
-			two.hits = append(two.hits, h)
+			two.found.add(h)
 		}
 		if in3 {
 			rest.count++
@@ -139,53 +157,33 @@ func (f *filter) shownAsOther(id string, arrives map[string]bool) (bool, error) 
 
 // finishHits leaves out the second sides of transfers and sorts the rest, the newest first.
 func (f *filter) finishHits(b *bucket) error {
-	if len(b.arrives) > 0 {
-		var failed error
-		b.hits = slices.DeleteFunc(b.hits, func(h hit) bool {
-			if failed != nil || !h.IsTransfer() {
-				return false
-			}
-			var twice bool
-			twice, failed = f.shownAsOther(h.ID, b.arrives)
-			return twice
-		})
-		if failed != nil {
-			return failed
-		}
-	}
-	b.hits = sortHitsNewestFirst(b.hits)
-	return nil
-}
-
-func sortHitsNewestFirst(out []hit) []hit {
-	if len(out) < 2 {
-		return out
-	}
 	type sortKey struct {
-		day   time.Time
-		id    string
-		index int
+		day time.Time
+		hit *hit
 	}
-	keys := make([]sortKey, len(out))
-	for i := range out {
-		keys[i] = sortKey{
-			day:   dateutil.CalendarDayUTC(out[i].Date),
-			id:    out[i].ID,
-			index: i,
+	keys := make([]sortKey, 0, b.found.count)
+	for _, piece := range b.found.pieces {
+		for i := range piece {
+			h := &piece[i]
+			if h.IsTransfer() {
+				if twice, err := f.shownAsOther(h.ID, b.arrives); err != nil {
+					return err
+				} else if twice {
+					continue
+				}
+			}
+			keys = append(keys, sortKey{day: dateutil.CalendarDayUTC(h.Date), hit: h})
 		}
 	}
-	slices.SortFunc(keys, func(a, b sortKey) int {
-		if c := b.day.Compare(a.day); c != 0 {
-			return c
-		}
-		if c := strings.Compare(a.id, b.id); c != 0 {
-			return c
-		}
-		return cmp.Compare(a.index, b.index)
+	slices.SortStableFunc(keys, func(a, b sortKey) int {
+		return cmp.Or(b.day.Compare(a.day), strings.Compare(a.hit.ID, b.hit.ID))
 	})
-	sorted := make([]hit, len(out))
-	for i, k := range keys {
-		sorted[i] = out[k.index]
+	if len(keys) == 0 {
+		return nil
 	}
-	return sorted
+	b.hits = make([]hit, len(keys))
+	for i, k := range keys {
+		b.hits[i] = *k.hit
+	}
+	return nil
 }

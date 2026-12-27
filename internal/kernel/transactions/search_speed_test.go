@@ -4,8 +4,10 @@ package transactions
 
 import (
 	"fmt"
+	"runtime"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -146,5 +148,41 @@ func TestSearchAllocationsAndParity(t *testing.T) {
 	t.Logf("3000-txn baseAllocs=%.0f searchAllocs=%.0f (ratio=%.2fx)", baseAllocs, searchAllocs, searchAllocs/max(baseAllocs, 1))
 	if searchAllocs > baseAllocs*1.25+500 {
 		t.Fatalf("search over %d transactions did %.0f allocations vs %.0f baseline (expected <= 1.25x)", total, searchAllocs, baseAllocs)
+	}
+}
+
+// TestAllDaysDoesNotCopyTheLedgerOverAndOver counts how much memory the whole ledger takes to list. It is
+// what a tap on "All days" costs: one list as it is read, one in order, and little more.
+func TestAllDaysDoesNotCopyTheLedgerOverAndOver(t *testing.T) {
+	f := kerneltest.New(t, func(c *kernel.Config) { c.VerifyReads = false })
+	today := time.Date(2026, time.December, 20, 12, 0, 0, 0, time.UTC)
+	f.Clock.Set(today)
+	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD"})
+	const total = 3000
+	rows := make([]domain.Transaction, total)
+	for i := range rows {
+		rows[i] = domain.Transaction{ID: fmt.Sprintf("tx-%05d", i), AccountID: "chk", Date: today.AddDate(0, 0, 3-i/4), Payee: "Shop", Amount: money.New(-int64(1000+i), "USD")}
+	}
+	kerneltest.Seed(t, f, kernel.Transactions, rows...)
+	api := New(f.Kernel)
+	view := View{Time: Time{Kind: AllDays}}
+	page, err := api.Page(t.Context(), view)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Count != total || page.Groups[0].ID != GroupLater || page.Groups[0].Count != 12 || page.Groups[1].Count != 4 {
+		t.Fatalf("%d payments, first groups %+v and %+v", page.Count, page.Groups[0], page.Groups[1])
+	}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	if _, err := api.Page(t.Context(), view); err != nil {
+		t.Fatal(err)
+	}
+	runtime.ReadMemStats(&after)
+	ledger := uint64(total) * uint64(unsafe.Sizeof(hit{}))
+	if got := after.TotalAlloc - before.TotalAlloc; got > 4*ledger {
+		t.Errorf("listing all days took %.1f times the ledger, want at most 4", float64(got)/float64(ledger))
+	} else {
+		t.Logf("%.1f times the ledger", float64(got)/float64(ledger))
 	}
 }

@@ -285,22 +285,23 @@ func (b *books) perCategory(h hit) []hit {
 	return out
 }
 
+// byDay makes a group of what is still to come and one of every other day. The hits have the newest first,
+// so each group is a stretch of them and nothing is copied.
 func (f *filter) byDay(hits []hit) []bunch {
-	var later []hit
 	var out []bunch
-	for _, h := range hits {
-		if f.b.later(h.Transaction) {
-			later = append(later, h)
-			continue
+	for start := 0; start < len(hits); {
+		group := bunch{id: GroupLater}
+		here, later := dateutil.CalendarDayUTC(hits[start].Date), f.b.later(hits[start].Transaction)
+		if !later {
+			group.id, group.day = dateutil.FormatDate(here), here
 		}
-		on := dateutil.CalendarDayUTC(h.Date)
-		if len(out) == 0 || !out[len(out)-1].day.Equal(on) {
-			out = append(out, bunch{id: dateutil.FormatDate(on), day: on})
+		end := start + 1
+		for end < len(hits) && f.b.later(hits[end].Transaction) == later && (later || dateutil.CalendarDayUTC(hits[end].Date).Equal(here)) {
+			end++
 		}
-		out[len(out)-1].hits = append(out[len(out)-1].hits, h)
-	}
-	if len(later) > 0 {
-		out = slices.Insert(out, 0, bunch{id: GroupLater, hits: later})
+		group.hits = hits[start:end:end]
+		out = append(out, group)
+		start = end
 	}
 	return out
 }
