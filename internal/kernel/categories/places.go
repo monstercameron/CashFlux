@@ -79,11 +79,41 @@ func (b *books) resolve(idOrName string) string {
 	return idOrName
 }
 
-// uses returns what names each category, in the order of places and then by name.
+// usesDeps are the tables with something that can name a category, and the categories themselves: some
+// places name one by its name.
+var usesDeps = []string{
+	kernel.Categories.Table(), kernel.Budgets.Table(), kernel.Goals.Table(), kernel.Recurring.Table(), kernel.Rules.Table(),
+	kernel.Workflows.Table(), kernel.Placements.Table(), kernel.CustomPages.Table(), kernel.Values.Table(), kernel.SettingValues.Table(),
+}
+
+// uses returns what names each category, in the order of places and then by name. The page and every
+// category that is opened ask for it, so it is kept until something it depends on changes.
 func (b *books) uses() (map[string][]Use, error) {
 	if b.known != nil {
 		return b.known, nil
 	}
+	var err error
+	b.known, err = kernel.Cached(b.r, "categories.uses", "", usesDeps, cloneUses, func() (map[string][]Use, error) {
+		own := &books{r: b.r}
+		all, err := kernel.List(b.r, kernel.Categories)
+		if err != nil {
+			return nil, err
+		}
+		own.nest(all)
+		return own.readUses()
+	})
+	return b.known, err
+}
+
+func cloneUses(in map[string][]Use) map[string][]Use {
+	out := make(map[string][]Use, len(in))
+	for id, list := range in {
+		out[id] = slices.Clone(list)
+	}
+	return out
+}
+
+func (b *books) readUses() (map[string][]Use, error) {
 	out := map[string][]Use{}
 	for _, p := range places {
 		here := map[string][]Use{}
@@ -102,7 +132,6 @@ func (b *books) uses() (map[string][]Use, error) {
 			out[id] = append(out[id], list...)
 		}
 	}
-	b.known = out
 	return out, nil
 }
 

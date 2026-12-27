@@ -41,11 +41,7 @@ func (s service) Missing(ctx context.Context) ([]MissingRef, error) {
 			if b.transactions, err = kernel.List(r, kernel.Transactions); err != nil {
 				return nil, err
 			}
-			for _, t := range b.transactions {
-				for _, id := range named(t) {
-					b.rows[id]++
-				}
-			}
+			b.countRows()
 		}
 		return b.missing()
 	})

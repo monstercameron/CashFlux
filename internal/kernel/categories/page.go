@@ -21,6 +21,9 @@ import (
 
 func (s service) Page(ctx context.Context, view View) (Page, error) {
 	out, err := query(ctx, s, func(b *books) (Page, error) {
+		if err := b.readStamps(); err != nil {
+			return Page{}, err
+		}
 		v, err := b.view(view)
 		if err != nil {
 			return Page{}, err
@@ -200,7 +203,7 @@ func (v *viewed) category(id string) (Category, error) {
 	icon, chosen := v.icon(id)
 	out := Category{ID: id, Name: c.Name, Kind: kindOf(c), Deductible: deducts(c), Color: v.color(id), Icon: icon, IconChosen: chosen, Twin: len(v.same[v.placed(id)]) > 0, InNames: v.names(v.in[id])}
 	var err error
-	if out.Stamp, err = kernel.StampOf(v.r, kernel.Categories, id); err != nil {
+	if out.Stamp, err = v.stampOf(id); err != nil {
 		return Category{}, err
 	}
 	if out.Used, err = v.used(id); err != nil {
@@ -353,7 +356,12 @@ func (b *books) taxWith(c domain.Category, book *lookback.Book, base string) (*T
 }
 
 func (s service) Choices(ctx context.Context, ask Ask) ([]Choice, error) {
-	return query(ctx, s, func(b *books) ([]Choice, error) { return b.choices(ask) })
+	return query(ctx, s, func(b *books) ([]Choice, error) {
+		if err := b.readStamps(); err != nil {
+			return nil, err
+		}
+		return b.choices(ask)
+	})
 }
 
 // shift says by how much the deductible spending of this year changes when it becomes that of others.

@@ -31,6 +31,8 @@ type books struct {
 	rows map[string]int
 	// known are the uses of all categories, once somebody asked.
 	known map[string][]Use
+	// stamps are those of all categories, once readStamps has run.
+	stamps map[string]kernel.Stamp
 }
 
 func load(r kernel.Reader, today time.Time) (*books, error) {
@@ -43,12 +45,41 @@ func load(r kernel.Reader, today time.Time) (*books, error) {
 	if b.transactions, err = kernel.List(r, kernel.Transactions); err != nil {
 		return nil, err
 	}
-	for _, t := range b.transactions {
-		for _, id := range named(t) {
+	b.countRows()
+	return b, nil
+}
+
+func (b *books) countRows() {
+	for i := range b.transactions {
+		t := &b.transactions[i]
+		if len(t.Splits) == 0 {
+			if t.CategoryID != "" {
+				b.rows[t.CategoryID]++
+			}
+			continue
+		}
+		for _, id := range named(*t) {
 			b.rows[id]++
 		}
 	}
-	return b, nil
+}
+
+// readStamps reads the stamps of all categories at once, for an answer with many of them.
+func (b *books) readStamps() error {
+	ids := make([]string, len(b.all))
+	for i := range b.all {
+		ids[i] = b.all[i].ID
+	}
+	var err error
+	b.stamps, err = kernel.StampsOf(b.r, kernel.Categories, ids)
+	return err
+}
+
+func (b *books) stampOf(id string) (kernel.Stamp, error) {
+	if stamp, ok := b.stamps[id]; ok {
+		return stamp, nil
+	}
+	return kernel.StampOf(b.r, kernel.Categories, id)
 }
 
 // nest puts every category where it is shown.
@@ -199,7 +230,7 @@ func (b *books) unused(id string) (bool, error) {
 
 func (b *books) choice(id string) (Choice, error) {
 	c := b.byID[id]
-	stamp, err := kernel.StampOf(b.r, kernel.Categories, id)
+	stamp, err := b.stampOf(id)
 	path := b.names(b.above(id))
 	slices.Reverse(path)
 	return Choice{ID: id, Name: c.Name, Kind: kindOf(c), Path: path, Stamp: stamp}, err
