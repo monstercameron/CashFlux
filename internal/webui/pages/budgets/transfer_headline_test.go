@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
@@ -96,6 +97,63 @@ func TestHeadlineNamesTransferPaidAmountInEnglishAndSpanish(t *testing.T) {
 		if _, ok := answerCopy.Messages[key]; !ok {
 			t.Errorf("missing EN key %s", key)
 		}
+		if _, ok := esTexts.Messages[key]; !ok {
+			t.Errorf("missing ES key %s", key)
+		}
+	}
+}
+
+// Report R7-S8-12: when a budget is over because of payments already made by
+// transfer (such as Transportation: $205.14 spent + $1,100.00 paid by transfer
+// against $1,300.00 = $5.14 over), both its bar note and its detail drawer must
+// show the transfer-paid amount so "$205.14 of $1,300.00" beside "$5.14 over"
+// does not contradict itself.
+func TestBudgetRowAndDrawerNameTransferPaidAmount(t *testing.T) {
+	usd := func(minor int64) money.Money { return money.New(minor, "USD") }
+	today := time.Date(2026, time.December, 27, 0, 0, 0, 0, time.UTC)
+	line := budgets.Line{
+		ID:             "b-trans",
+		Name:           "Transportation",
+		Period:         budgets.Monthly,
+		From:           time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC),
+		To:             time.Date(2026, time.December, 31, 0, 0, 0, 0, time.UTC),
+		Base:           usd(130000),
+		Limit:          usd(130000),
+		Spent:          usd(20514),
+		Left:           usd(109486),
+		PaidByTransfer: usd(110000),
+		Standing:       budgets.OverLimit,
+		By:             usd(514),
+	}
+
+	enBundle := i18n.NewBundle("en")
+	enBundle.AddCatalog("en", Copy)
+	enCtx := i18n.WithLocale(i18n.WithBundle(context.Background(), enBundle), "en")
+	prevLang := design.Language()
+	design.SetLanguage("en")
+	defer design.SetLanguage(prevLang)
+
+	gotNote := note(enCtx, line, today)
+	if !strings.Contains(gotNote, "$1,100.00") || !strings.Contains(gotNote, "transfer") {
+		t.Errorf("bar note = %q, want $1,100.00 paid by transfer", gotNote)
+	}
+
+	facts := amounts(enCtx, budgets.Why{Line: line})
+	found := false
+	for _, f := range facts {
+		if f.Value == "$1,100.00" && strings.Contains(strings.ToLower(f.Term.Getter(enCtx)(rx.Untracked())), "transfer") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("drawer facts %+v lack Paid by transfer = $1,100.00", facts)
+	}
+
+	esTexts, err := language.Read("es")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"web.budgets.row.paidByTransfer", "web.budgets.open.paidByTransfer"} {
 		if _, ok := esTexts.Messages[key]; !ok {
 			t.Errorf("missing ES key %s", key)
 		}

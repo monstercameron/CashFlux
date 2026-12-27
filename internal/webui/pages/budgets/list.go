@@ -169,6 +169,9 @@ func note(ctx context.Context, line budgets.Line, today time.Time) string {
 	if line.OnlyOwner {
 		out = append(out, i18n.T(ctx, "web.budgets.limit.owner", i18n.Str("name", line.OwnerName)))
 	}
+	if line.PaidByTransfer.IsPositive() {
+		out = append(out, i18n.T(ctx, "web.budgets.row.paidByTransfer", i18n.Str("amount", design.FullAmount(line.PaidByTransfer))))
+	}
 	if why := allows(ctx, line, today); why != "" {
 		out = append(out, why)
 	}
