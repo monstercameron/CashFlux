@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -77,17 +78,25 @@ const maxOverdue = 600
 // because nobody has to act. The payment of a debt without an item is not in it either: see Behind. What was due
 // before an item was cancelled is still open.
 func Outstanding(accounts []domain.Account, recurring []domain.Recurring, settled Settled, today, until time.Time, rates currency.Rates) ([]Bill, error) {
-	var out []Bill
+	payers := PayersOf(accounts, recurring, rates)
+	var late []Bill
 	yesterday := dateOnly(today).AddDate(0, 0, -1)
 	for _, item := range recurring {
-		bill, behind, err := overdue(item, settled, today, yesterday)
+		anchor := ""
+		if debt, ok := payers.Debt(item.ID); ok {
+			if standIn, ok := payers.StandIn(debt.ID); ok && standIn.ID == item.ID && asks(debt) {
+				anchor = debt.ID
+			}
+		}
+		bill, behind, err := overdue(item, anchor, settled, today, yesterday)
 		if err != nil {
 			return nil, err
 		}
 		if behind {
-			out = append(out, bill)
+			late = append(late, bill)
 		}
 	}
+	out := attachDebt(accounts, recurring, payers, late)
 	for _, bill := range OccurrencesWithin(accounts, recurring, today, until, rates) {
 		named := bill.Named()
 		done, err := settled(bill.AccountID, named)
@@ -107,8 +116,56 @@ func Outstanding(accounts []domain.Account, recurring []domain.Recurring, settle
 	return Sorted(out), nil
 }
 
+// attachDebt runs Payers.Merge and DedupeObligations on overdue recurring bills against matching
+// liability statements on the same scheduled dates, so an overdue bill of a debt keeps its
+// TransferAccountID, TransferAccountName, and AnchorAccountID.
+func attachDebt(accounts []domain.Account, recurring []domain.Recurring, payers Payers, late []Bill) []Bill {
+	if len(late) == 0 {
+		return nil
+	}
+	seen := map[time.Time]bool{}
+	var dates []time.Time
+	for _, bill := range late {
+		day := bill.Named()
+		if !seen[day] {
+			seen[day] = true
+			dates = append(dates, day)
+		}
+	}
+	combined := make([]Bill, 0, len(late))
+	for _, a := range accounts {
+		if a.Archived || a.Class != domain.ClassLiability || !asks(a) {
+			continue
+		}
+		var orig time.Time
+		if !a.OriginationDate.IsZero() {
+			orig = dateutil.CalendarDayUTC(a.OriginationDate)
+		}
+		for _, day := range dates {
+			if !orig.IsZero() && day.Before(orig) {
+				continue
+			}
+			if NextDue(a.DueDayOfMonth, dateutil.MonthStart(day)).Equal(day) {
+				combined = append(combined, Bill{
+					AccountID: a.ID,
+					Name:      a.Name,
+					Amount:    a.MinPayment.Abs(),
+					DueDate:   day,
+				})
+			}
+		}
+	}
+	combined = append(combined, late...)
+	combined = Sorted(combined)
+	combined = DedupeObligations(payers.Merge(combined), recurring)
+	return slices.DeleteFunc(combined, func(bill Bill) bool {
+		_, isRecurring := RecurringIDFromAccount(bill.AccountID)
+		return !isRecurring
+	})
+}
+
 // overdue returns the first open due date of an item before today, and how many follow it.
-func overdue(item domain.Recurring, settled Settled, today, yesterday time.Time) (Bill, bool, error) {
+func overdue(item domain.Recurring, anchor string, settled Settled, today, yesterday time.Time) (Bill, bool, error) {
 	if item.Paused || item.Autopay || !item.Amount.IsNegative() || item.ID == "" || item.Label == "" || item.NextDue.IsZero() {
 		return Bill{}, false, nil
 	}
@@ -121,6 +178,12 @@ func overdue(item domain.Recurring, settled Settled, today, yesterday time.Time)
 		done, err := settled(billID, p.Scheduled)
 		if err != nil {
 			return Bill{}, false, err
+		}
+		if !done && anchor != "" && anchor != billID {
+			done, err = settled(anchor, p.Scheduled)
+			if err != nil {
+				return Bill{}, false, err
+			}
 		}
 		if !done {
 			if open++; open == 1 {
