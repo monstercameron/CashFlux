@@ -19,6 +19,8 @@
 // syscall/js, unit-tested on native Go.
 package whyover
 
+import "math/big"
+
 // Reason is the dominant explanation for an overage.
 type Reason int
 
@@ -151,19 +153,13 @@ func Explain(in Input) (Result, bool) {
 		res.Reason = ReasonEarlyPace
 		res.ProjectedOverMinor = projOver
 		if in.SpentMinor > 0 {
-			res.TopDriverShareBP = int(in.TopDriverMinor * bpScale / in.SpentMinor)
+			res.TopDriverShareBP = scaledQuotientInt(in.TopDriverMinor, bpScale, in.SpentMinor)
 		}
 		return res, true
 	}
 
 	res.OverMinor = over
-	res.TopDriverShareBP = int(in.TopDriverMinor * bpScale / over)
-	// Capping keeps the share readable: a single merchant can easily exceed the
-	// overage itself (spend 300 over a 100 limit on one charge), and "412% of the
-	// overage" is a true statement nobody can use.
-	if res.TopDriverShareBP > bpScale {
-		res.TopDriverShareBP = bpScale
-	}
+	res.TopDriverShareBP = scaledQuotientCapped(in.TopDriverMinor, bpScale, over, bpScale)
 
 	// 1. One purchase did it. Checked first because when it is true, the count and
 	// price comparisons are describing the noise around it.
@@ -175,8 +171,8 @@ func Explain(in Input) (Result, bool) {
 	// 2 & 3 need something to compare against.
 	if in.PriorCount > 0 && in.Count > 0 {
 		countJump := res.CountDelta >= countJumpMin &&
-			int64(in.Count)*bpScale >= int64(in.PriorCount)*countJumpBP
-		avgJump := res.PriorAvgMinor > 0 && res.AvgMinor*bpScale >= res.PriorAvgMinor*avgJumpBP
+			geScaled(int64(in.Count), bpScale, int64(in.PriorCount), countJumpBP)
+		avgJump := res.PriorAvgMinor > 0 && geScaled(res.AvgMinor, bpScale, res.PriorAvgMinor, avgJumpBP)
 
 		// More often, without the price moving enough to claim otherwise. The test
 		// is deliberately NOT "and the average held steady": an average that drifted
@@ -194,9 +190,9 @@ func Explain(in Input) (Result, bool) {
 		// Both moved: lead with whichever moved further, so the sentence still
 		// names the bigger lever instead of falling through to "no single cause".
 		if countJump && avgJump {
-			countBP := int64(in.Count) * bpScale / int64(in.PriorCount)
-			avgBP := res.AvgMinor * bpScale / res.PriorAvgMinor
-			if countBP >= avgBP {
+			countBP := scaledQuotient(int64(in.Count), bpScale, int64(in.PriorCount))
+			avgBP := scaledQuotient(res.AvgMinor, bpScale, res.PriorAvgMinor)
+			if countBP.Cmp(avgBP) >= 0 {
 				res.Reason = ReasonMoreOften
 			} else {
 				res.Reason = ReasonPricier
@@ -207,4 +203,40 @@ func Explain(in Input) (Result, bool) {
 
 	res.Reason = ReasonSteady
 	return res, true
+}
+
+func scaledQuotient(num, scale, den int64) *big.Int {
+	p := new(big.Int).Mul(big.NewInt(num), big.NewInt(scale))
+	return p.Quo(p, big.NewInt(den))
+}
+
+func scaledQuotientInt(num, scale, den int64) int {
+	if den <= 0 {
+		return 0
+	}
+	q := scaledQuotient(num, scale, den)
+	if !q.IsInt64() {
+		if q.Sign() < 0 {
+			return 0
+		}
+		return bpScale
+	}
+	return int(q.Int64())
+}
+
+func scaledQuotientCapped(num, scale, den, capVal int64) int {
+	if den <= 0 {
+		return 0
+	}
+	q := scaledQuotient(num, scale, den)
+	if q.Cmp(big.NewInt(capVal)) > 0 {
+		return int(capVal)
+	}
+	return int(q.Int64())
+}
+
+func geScaled(a, scaleA, b, scaleB int64) bool {
+	lhs := new(big.Int).Mul(big.NewInt(a), big.NewInt(scaleA))
+	rhs := new(big.Int).Mul(big.NewInt(b), big.NewInt(scaleB))
+	return lhs.Cmp(rhs) >= 0
 }
