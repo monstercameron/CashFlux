@@ -94,7 +94,7 @@ func groupHead(ctx context.Context, o RowsOpts, group rx.Read[Group], id string)
 		heading = append(heading, h.ID(id), h.TabIndex(-1), h.Data(controlKey, headControl), name, count)
 	} else {
 		heading = append(heading, foldButton(o, group, id, append(control, h.Span(foldLabel.Sheet(),
-			h.Span(chevronStyle.Sheet(), h.Aria("hidden", "true"), IconChevron.Draw(ctx)), h.Span(h.ID(id), name, count)))))
+			h.Span(chevronStyle.Sheet(), h.Aria("hidden", "true"), IconChevron.Draw(ctx)), h.Span(foldWords.Sheet(), h.ID(id), name, count)))))
 	}
 	alone := func(t *rx.Track) string {
 		return strconv.FormatBool(folded(o, group.Get(t)) || len(group.Get(t).Rows) == 0)

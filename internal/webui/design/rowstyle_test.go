@@ -35,7 +35,8 @@ func rowRules(t *testing.T) func(element, condition string) string {
 }
 
 // rulesOf draws something and returns a function that finds the declarations of an element under a
-// condition, those for its attributes included. element is a pattern for its opening tag.
+// condition, those for its attributes included, or without any condition for an empty one. element is a
+// pattern for its opening tag.
 func rulesOf(t *testing.T, draw func(context.Context) h.Node) func(element, condition string) string {
 	t.Helper()
 	mux := router.New()
@@ -50,8 +51,13 @@ func rulesOf(t *testing.T, draw func(context.Context) h.Node) func(element, cond
 		}
 		var found []string
 		for _, name := range strings.Fields(class[1]) {
-			for _, rule := range strings.Split(page.CSS, condition+"{."+name)[1:] {
-				if _, declarations, ok := strings.Cut(rule[:strings.Index(rule, "}")], "{"); ok {
+			before := condition + "{."
+			if condition == "" {
+				before = "}."
+			}
+			for _, rule := range strings.Split(page.CSS, before+name)[1:] {
+				rule, _, _ = strings.Cut(rule, "}")
+				if _, declarations, ok := strings.Cut(rule, "{"); ok {
 					found = append(found, declarations)
 				}
 			}

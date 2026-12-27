@@ -50,6 +50,8 @@ var (
 	foldLabel = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: flex; align-items: start; gap: var(--fw-space-xs)"))
 	}}
+	// The sum of the group stands on the line of the words, not on the foot of the chevron.
+	foldWords = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("align-self: baseline")) }}
 	// It stands beside the first line of a title that wraps.
 	chevronStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: inline-flex; align-items: center; height: calc(var(--group-size, var(--fw-text-lg)) * var(--fw-leading-tight)); font-size: var(--fw-text-base); color: var(--fw-muted)"),
