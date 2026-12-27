@@ -63,8 +63,8 @@ func Active(all []domain.Earmark, accounts []domain.Account) []domain.Earmark {
 }
 
 // Open returns the waiting transfers that are still open on today: neither endpoint account is
-// archived (see Counts), and no transfer booked on or before today (on or after Since(e)) has
-// settled it yet. Because settlement is derived on read, any transfer settles a waiting transfer
+// archived (see Counts), and no transfer booked on or before today that came after the
+// decision (settles) has settled it yet. Because settlement is derived on read, any transfer settles a waiting transfer
 // from its own day on however it arrived (made, paired, imported, edited, or synced), and undoing,
 // ending, or removing the transfer brings the waiting transfer back.
 func Open(all []domain.Earmark, accounts []domain.Account, transactions []domain.Transaction, rates currency.Rates, today time.Time) ([]domain.Earmark, error) {
@@ -120,6 +120,38 @@ func Open(all []domain.Earmark, accounts []domain.Account, transactions []domain
 
 // Since is the day a transfer was decided. A transfer from before does not make it.
 func Since(e domain.Earmark) time.Time { return dateutil.CalendarDayUTC(e.CreatedAt) }
+
+// knownDays is how far back Known looks. An older one is only in the way of a decision once its date is
+// corrected by more than that.
+const knownDays = 31
+
+// Known returns the transactions that have brought money to an account by today, for a decision that is
+// made now. One of today would look like a transfer that carries the decision out, and so would one of
+// the days before once its date is corrected or its other side is found.
+func Known(place domain.Account, transactions []domain.Transaction, today time.Time) []string {
+	today = dateutil.CalendarDayUTC(today)
+	since := today.AddDate(0, 0, -knownDays)
+	var out []string
+	for _, t := range transactions {
+		day := dateutil.CalendarDayUTC(t.Date)
+		if t.AccountID == place.ID && !day.After(today) && !day.Before(since) && brings(t, place) {
+			out = append(out, t.ID)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// brings reports whether a transaction adds to what an account holds or takes from what is owed on it.
+func brings(t domain.Transaction, place domain.Account) bool {
+	return t.Amount.IsPositive() == (place.InflowSign() > 0) && !t.Amount.IsZero()
+}
+
+// settles reports whether a transfer can carry a decision out: it goes to the same place, is not from a
+// day before, and was not there yet when the decision was made.
+func settles(t domain.Transaction, e domain.Earmark) bool {
+	return e.DestinationID == t.AccountID && !dateutil.CalendarDayUTC(t.Date).Before(Since(e)) && !slices.Contains(e.KnownTxnIDs, t.ID)
+}
 
 // Amount is what leaves, in the currency of the account it comes from.
 func Amount(e domain.Earmark) money.Money {
@@ -241,8 +273,8 @@ func without(amount, due money.Money) (money.Money, error) {
 }
 
 // Made returns the ids of the entries that new transactions make true. A transaction does so when it
-// brings money into the place as a transfer, on the day of the entry or later. It counts for the entry
-// that is just as much. Without one it counts for the oldest entries, as long as its money lasts:
+// brings money into the place as a transfer, on the day of the entry or later, and was not there yet when
+// the entry was made (settles). It counts for the entry that is just as much. Without one it counts for the oldest entries, as long as its money lasts:
 // somebody may pay two decisions in one go. formal/allocation/Share.tla shows why the order matters.
 func Made(all []domain.Earmark, added []domain.Transaction, account func(id string) (domain.Account, bool), rates currency.Rates) ([]string, error) {
 	open := Filter(all, account)
@@ -274,7 +306,7 @@ func covered(open []domain.Earmark, t domain.Transaction, code string, comes int
 	var makes []string
 	left := comes
 	for _, e := range open {
-		if e.DestinationID != t.AccountID || dateutil.CalendarDayUTC(t.Date).Before(Since(e)) {
+		if !settles(t, e) {
 			continue
 		}
 		should, known, err := Arrives(e, code, rates)

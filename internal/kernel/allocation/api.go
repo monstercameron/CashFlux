@@ -42,8 +42,8 @@ type API interface {
 	// with ProblemAmount, ProblemFrom, ProblemFree, ProblemFixed or ProblemNothing.
 	Share(ctx context.Context, share Share) (kernel.Receipt, error)
 	// Transferred takes a transfer off the list because it was made. It adds no transaction. A
-	// transfer to the same place, dated on or after Waiting.Since, does the same by itself when it is
-	// added: for the one with exactly its amount in Waiting.Arrives, or else for the oldest ones as
+	// transfer to the same place that is added later, dated on or after Waiting.Since, does the same by
+	// itself: for the one with exactly its amount in Waiting.Arrives, or else for the oldest ones as
 	// long as its money lasts.
 	Transferred(ctx context.Context, id string, stamp kernel.Stamp) (kernel.Receipt, error)
 	// Forget takes a transfer off the list because it will not be made. The money is free again.

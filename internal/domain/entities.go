@@ -1751,6 +1751,9 @@ type Earmark struct {
 	// Arrives is Amount in the currency of the destination, at the rate of the day it was shared
 	// out. Nil for entries of older versions.
 	Arrives *money.Money `json:"arrives,omitempty"`
+	// KnownTxnIDs are the transactions that had brought money to the destination by the time of the decision.
+	// It was made with them in mind, so none of them makes it (waiting.Known).
+	KnownTxnIDs []string `json:"knownTxnIds,omitempty"`
 }
 
 // WidgetBinding declares where a custom widget gets its data, kept as plain,

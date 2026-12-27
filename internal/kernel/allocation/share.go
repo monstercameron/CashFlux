@@ -10,6 +10,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/waiting"
 )
 
 func (s service) do(ctx context.Context, name string, plan func(*kernel.Tx) error) (kernel.Receipt, error) {
@@ -84,7 +85,7 @@ func carryOut(tx *kernel.Tx, b *book, d *draft, id string) error {
 		if c.Does == SetAside {
 			err = setAside(tx, b, c.RecordID, from, amount, id)
 		} else {
-			err = plan(tx, c, from, amount, id)
+			err = plan(tx, b, c, from, amount, id)
 		}
 		if err != nil {
 			return err
@@ -109,13 +110,17 @@ func setAside(tx *kernel.Tx, b *book, goalID string, from domain.Account, amount
 }
 
 // plan writes a transfer down that somebody has to make.
-func plan(tx *kernel.Tx, c candidate, from domain.Account, amount money.Money, id string) error {
+func plan(tx *kernel.Tx, b *book, c candidate, from domain.Account, amount money.Money, id string) error {
+	to, err := kernel.Require(tx, kernel.Accounts, c.RecordID)
+	if err != nil {
+		return err
+	}
 	kind := domain.EarmarkKindAccount
 	if c.Kind == Debt {
 		kind = domain.EarmarkKindDebt
 	}
 	return kernel.Create(tx, kernel.Earmarks, domain.Earmark{ID: id + "/" + c.RecordID, FromID: from.ID, DestinationID: c.RecordID, DestinationKind: kind,
-		Amount: amount, Currency: amount.Currency, Arrives: c.Arrives, CreatedAt: tx.Now()})
+		Amount: amount, Currency: amount.Currency, Arrives: c.Arrives, CreatedAt: tx.Now(), KnownTxnIDs: waiting.Known(to, b.Transactions, b.Today)})
 }
 
 func (s service) Transferred(ctx context.Context, id string, stamp kernel.Stamp) (kernel.Receipt, error) {

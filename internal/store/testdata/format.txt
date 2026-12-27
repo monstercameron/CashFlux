@@ -401,6 +401,7 @@
 2 earmarks[].destinationKind string
 3 earmarks[].fromId string
 2 earmarks[].id string
+3 earmarks[].knownTxnIds[] string
 2 earmarks[].note string
 2 events[].createdAt time.Time
 2 events[].end time.Time

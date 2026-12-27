@@ -274,6 +274,7 @@ var loosePointers = map[string]string{
 	"accounts.debtRepair.id":                     "its own id",
 	"transactions.debtMark.id":                   "its own id",
 	"balance_snapshots.debtMark.id":              "its own id",
+	"earmarks.knownTxnIds":                       "says what was there already, also when that is gone",
 }
 
 var isID = regexp.MustCompile(`(ID|IDs|Id|Ids)$|^id$`)

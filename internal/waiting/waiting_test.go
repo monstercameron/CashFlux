@@ -229,3 +229,39 @@ func TestOpenSettlesFromTransferDayOnAndReturnsWhenRemoved(t *testing.T) {
 	}
 	same(t, "after transfer ended", openEnded, all)
 }
+
+func TestWhatWasThereAlreadyCarriesNothingOut(t *testing.T) {
+	place := domain.Account{ID: "card", Currency: "USD", Class: domain.ClassLiability, LiabilitySign: domain.LiabilityPositiveOwed}
+	pays := func(id string, amount int64, day int) domain.Transaction {
+		return domain.Transaction{ID: id, AccountID: "card", TransferAccountID: "checking", Amount: usd(amount), Date: on(day)}
+	}
+	alone, elsewhere := pays("alone", -100, 15), pays("elsewhere", -100, 15)
+	alone.TransferAccountID, elsewhere.AccountID = "", "loan"
+	known := waiting.Known(place, []domain.Transaction{pays("today", -200, 15), pays("before", -200, 1), pays("ahead", -200, 16),
+		pays("bought", 300, 15), pays("nothing", 0, 15), alone, elsewhere}, on(15).Add(20*time.Hour))
+	same(t, "known", known, []string{"alone", "before", "today"})
+	same(t, "known a month later", waiting.Known(place, []domain.Transaction{pays("long ago", -200, 1)}, on(1).AddDate(0, 0, 32)), []string(nil))
+
+	account := func(id string) (domain.Account, bool) {
+		return map[string]domain.Account{"card": place, "checking": {ID: "checking", Currency: "USD"}}[id], true
+	}
+	decided := entry("e", "checking", "card", 200, 15)
+	decided.KnownTxnIDs = known
+	moved := pays("before", -200, 17) // the date was corrected
+	for name, tt := range map[string]struct {
+		transfer domain.Transaction
+		want     []string
+	}{
+		"one that was there":          {pays("today", -200, 15), nil},
+		"one that was there, later":   {moved, nil},
+		"one that came the same day":  {pays("new", -200, 15), []string{"e"}},
+		"one that was dated ahead":    {pays("ahead", -200, 16), []string{"e"}},
+		"a new one of the day before": {pays("new", -200, 14), nil},
+	} {
+		got, err := waiting.Made([]domain.Earmark{decided}, []domain.Transaction{tt.transfer}, account, rates)
+		if err != nil {
+			t.Fatal(err)
+		}
+		same(t, name, got, tt.want)
+	}
+}

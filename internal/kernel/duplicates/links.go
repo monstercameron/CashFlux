@@ -24,7 +24,7 @@ func (p *plan) write(tx *kernel.Tx, copies dedupe.Copies) error {
 			return err
 		}
 	}
-	for _, move := range []func(*kernel.Tx) error{p.moveLinks, p.moveDebts, p.moveContributions, p.moveOneOffs, p.moveTasks, p.moveSplits, p.leaveTrail} {
+	for _, move := range []func(*kernel.Tx) error{p.moveLinks, p.moveDebts, p.moveContributions, p.moveOneOffs, p.moveDecisions, p.moveTasks, p.moveSplits, p.leaveTrail} {
 		if err := move(tx); err != nil {
 			return err
 		}
@@ -190,6 +190,25 @@ func (p *plan) moveOneOffs(tx *kernel.Tx) error {
 		return fmt.Errorf("duplicates: write what is left out of regular spending: %w", err)
 	}
 	return kernel.SetValue(tx, kernel.Values, oneOffKey, string(raw))
+}
+
+// moveDecisions keeps what a decision to transfer money knew of: the entry that stays was there already
+// when one of its copies was.
+func (p *plan) moveDecisions(tx *kernel.Tx) error {
+	all, err := kernel.List(tx, kernel.Earmarks)
+	if err != nil {
+		return err
+	}
+	for _, e := range all {
+		if !p.isGone(e.KnownTxnIDs) {
+			continue
+		}
+		e.KnownTxnIDs = p.moved(e.KnownTxnIDs)
+		if err := kernel.Put(tx, kernel.Earmarks, e); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (p *plan) moveTasks(tx *kernel.Tx) error {

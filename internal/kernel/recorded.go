@@ -46,7 +46,7 @@ var recorded = map[string]parts{
 	"subignores":         {name: "subName", kept: "id ignoredOn"},
 	"budgets":            {name: "name", kept: "id scope ownerId categoryId period limit trackingOnly rollover rolloverStart limitHistory effectiveFrom methodology custom varName recurringCover coveredAt categoryIds trackedTags notes periodBoosts periodTopups periodNotes targetKind targetAmount targetDate linkedGoalId direction rolloverCapPeriods targetSnoozedUntil"},
 	"goals":              {name: "name", kept: "id scope ownerId targetAmount currentAmount targetDate accountId createdAt kind doneAt habitCadence habitTarget checkIns archived priority fundingOrder isSinkingFund categoryId custom varName contributions contributionHistory monthlyContribution expectedReturnBips accountIds budgetIds allocations spent moves finishedOn idea reviewCadence lastReviewedAt goalImageArtifactId goalImageText notDebts pausedUntil pauses pledges essentialBasisMinor debtStart notes"},
-	"earmarks":           {name: "note", kept: "id destinationId destinationKind amount currency createdAt fromId arrives"},
+	"earmarks":           {name: "note", kept: "id destinationId destinationKind amount currency createdAt fromId arrives knownTxnIds"},
 	"allocprofiles":      {name: "name", kept: "id returns stability liquidity debtReduction goalProgress"},
 	"plans":              {name: "name", kept: "id horizonMonths startBalance items annualReturnPct from household"},
 	"events":             {name: "name", kept: "id start end note icon planned createdAt"},
