@@ -15,24 +15,35 @@ import (
 // way round its drawer would say that somebody else removed it.
 type refresh struct {
 	version *rx.Signal[uint64]
-	holds   *rx.Signal[int]
+	// alerts is version for the commits that changed only alerts.
+	alerts *rx.Signal[uint64]
+	holds  *rx.Signal[int]
 }
 
 // longestHold is for a command that goes on after its first commit, such as one that asks a service.
 const longestHold = time.Second
 
-func newRefresh(ctx context.Context, commits *rx.Signal[uint64]) *refresh {
-	r := &refresh{version: rx.New(commits.Peek()), holds: rx.New(0)}
+// newRefresh follows commits, and alerts unless that is nil.
+func newRefresh(ctx context.Context, commits, alerts *rx.Signal[uint64]) *refresh {
+	if alerts == nil {
+		alerts = rx.New(uint64(0))
+	}
+	r := &refresh{version: rx.New(commits.Peek()), alerts: rx.New(alerts.Peek()), holds: rx.New(0)}
+	r.follow(ctx, commits, r.version)
+	r.follow(ctx, alerts, r.alerts)
+	return r
+}
+
+func (r *refresh) follow(ctx context.Context, commits, version *rx.Signal[uint64]) {
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		now := commits.Get(t)
 		switch {
 		case r.holds.Get(t) == 0:
-			r.version.Set(now)
-		case r.version.Peek() != now:
-			rx.After(ctx, longestHold, func() { r.version.Set(commits.Peek()) })
+			version.Set(now)
+		case version.Peek() != now:
+			rx.After(ctx, longestHold, func() { version.Set(commits.Peek()) })
 		}
 	})
-	return r
 }
 
 // hold keeps what is loaded until release is called. Calling that again does nothing.

@@ -31,7 +31,7 @@ const (
 
 // history lists past alerts, newest first, with a search.
 func (p *page) history(ctx context.Context) h.Node {
-	data := design.ReadBy(ctx, func(t *rx.Track) notifications.Search {
+	data := design.ReadAlertsBy(ctx, func(t *rx.Track) notifications.Search {
 		return notifications.Search{Text: p.rc.Query(t, searchKey), Severity: notifications.Severity(p.rc.Query(t, levelKey))}
 	}, p.area.History)
 	return design.Load(ctx, design.LoadOpts[notifications.History]{

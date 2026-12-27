@@ -18,11 +18,25 @@ const visitMoment = "cashflux:visit:"
 // Commits tells the pages that the data changed. Add it to the observers of the kernel, or loaded
 // data will not refresh.
 type Commits struct {
-	version *rx.Signal[uint64]
+	version, alerts *rx.Signal[uint64]
+}
+
+// alertValues are the named values that hold only alerts and what somebody did with them. The app looks for
+// alerts a moment after every save, so a page that shows none must not load again for them.
+var alertValues = map[string]bool{
+	"cashflux:notify:feed": true, "cashflux:notify:delivered": true, "cashflux:notify:lastSeen": true,
+	"cashflux:notifhistory": true, "cashflux:wins-seen": true,
+}
+
+// onlyAlerts reports whether a command changed alerts and nothing else.
+func onlyAlerts(changes []kernel.Change) bool {
+	return len(changes) > 0 && !slices.ContainsFunc(changes, func(c kernel.Change) bool {
+		return c.Table != kernel.Values.Table() || !alertValues[c.ID]
+	})
 }
 
 // NewCommits returns a Commits that has seen nothing yet.
-func NewCommits() *Commits { return &Commits{version: rx.New(uint64(0))} }
+func NewCommits() *Commits { return &Commits{version: rx.New(uint64(0)), alerts: rx.New(uint64(0))} }
 
 // Committed implements kernel.Observer.
 func (c *Commits) Committed(_ context.Context, receipt kernel.Receipt) {
@@ -33,8 +47,15 @@ func (c *Commits) Committed(_ context.Context, receipt kernel.Receipt) {
 			return
 		}
 	}
+	if !receipt.Whole && onlyAlerts(receipt.Changes) {
+		c.alerts.Update(func(n uint64) uint64 { return n + 1 })
+		return
+	}
 	c.version.Update(func(n uint64) uint64 { return n + 1 })
 }
 
-// Version changes with every commit.
+// Version changes with every commit that a page can show something of, except those of Alerts.
 func (c *Commits) Version() *rx.Signal[uint64] { return c.version }
+
+// Alerts changes with every commit that changed only alerts. What shows alerts follows both.
+func (c *Commits) Alerts() *rx.Signal[uint64] { return c.alerts }

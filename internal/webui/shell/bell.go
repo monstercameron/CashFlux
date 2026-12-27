@@ -47,9 +47,20 @@ type bell struct {
 type bellCache struct {
 	mu      sync.Mutex
 	has     bool
-	version uint64
+	version bellVersion
 	at      time.Time
 	value   notifications.Bell
+}
+
+// bellVersion says which commits a bell has seen: those of the household and those of only alerts.
+type bellVersion struct{ commits, alerts uint64 }
+
+func bellVersionOf(rt *design.Runtime) bellVersion {
+	seen := bellVersion{commits: rt.Commits.Peek()}
+	if rt.Alerts != nil {
+		seen.alerts = rt.Alerts.Peek()
+	}
+	return seen
 }
 
 var bellCaches sync.Map // map[any]*bellCache, keyed by *kernel.Kernel (or *design.Runtime when Kernel is nil)
@@ -70,7 +81,9 @@ func newBell(ctx context.Context, area notifications.API) *bell {
 	rt := design.Use(ctx)
 	b := &bell{area: area, visit: rt.Visit, rc: router.From(ctx), open: rx.New(false)}
 	if area != nil {
-		b.data, b.seen = design.Read(ctx, looking(rt, area)), design.NewCommand(ctx)
+		look := looking(rt, area)
+		b.data = design.ReadAlertsBy(ctx, rx.Const(struct{}{}), func(ctx context.Context, _ struct{}) (notifications.Bell, error) { return look(ctx) })
+		b.seen = design.NewCommand(ctx)
 	}
 	return b
 }
@@ -89,7 +102,7 @@ func looking(rt *design.Runtime, area notifications.API) func(context.Context) (
 			return notifications.Bell{}, err
 		}
 		now := bellNow(rt)
-		ver := rt.Commits.Peek()
+		ver := bellVersionOf(rt)
 		if cache.has && cache.version == ver && sameBellWindow(cache.at, now) {
 			return cache.value, nil
 		}

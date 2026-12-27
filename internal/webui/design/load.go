@@ -136,6 +136,21 @@ func ReadBy[K comparable, T any](ctx context.Context, by rx.Getter[K], query fun
 	})}
 }
 
+// alertsKey is the value a query of ReadAlertsBy depends on, with the state of the alerts.
+type alertsKey struct {
+	alerts uint64
+	by     any
+}
+
+// ReadAlertsBy is ReadBy for what shows alerts. Other data is not read again for a commit that changed
+// only alerts.
+func ReadAlertsBy[K comparable, T any](ctx context.Context, by rx.Getter[K], query func(context.Context, K) (T, error)) *Data[T] {
+	alerts := Use(ctx).refresh.alerts
+	return &Data[T]{raw: newRawData(ctx, func(t *rx.Track) any { return alertsKey{alerts.Get(t), by(t)} }, func(ctx context.Context, k any) (any, error) {
+		return query(ctx, k.(alertsKey).by.(K))
+	})}
+}
+
 // Get returns the data, and whether there is any yet.
 func (d *Data[T]) Get(t *rx.Track) (T, bool) {
 	if last := d.raw.last.Get(t); last != nil {

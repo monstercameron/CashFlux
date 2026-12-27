@@ -18,6 +18,9 @@ type Runtime struct {
 	// Commits goes up after every commit, whoever made it. Loaded data is read again when
 	// it does, once the command that made it is through.
 	Commits *rx.Signal[uint64]
+	// Alerts goes up instead of Commits when a commit changed only alerts. ReadAlertsBy follows both. Nil
+	// when there are none.
+	Alerts *rx.Signal[uint64]
 	// Toasts shows what came of a command. Provide makes it.
 	Toasts *Toaster
 	// Problem returns the wording for an error from the kernel.
@@ -58,7 +61,7 @@ var runtimeKey = rx.NewKey[*Runtime]()
 
 // Provide makes a Runtime available to every part below ctx.
 func Provide(ctx context.Context, r *Runtime) context.Context {
-	r.refresh = newRefresh(ctx, r.Commits)
+	r.refresh = newRefresh(ctx, r.Commits, r.Alerts)
 	r.Toasts, r.dock, r.bar, r.barEnd, r.bottom = newToaster(ctx), rx.New(0.0), rx.New(0.0), rx.New(0.0), rx.New(0.0)
 	r.singleKey = storage.LocalSignal(ctx, "cashflux.singleKeys", true)
 	r.keys = &keyHold{}
