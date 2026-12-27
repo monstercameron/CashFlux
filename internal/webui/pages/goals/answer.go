@@ -23,16 +23,29 @@ func (p *page) opening(ctx context.Context, s sheet) *design.Opening {
 	if s.Opening == nil {
 		return nil
 	}
-	return &design.Opening{Answer: answer(ctx, *s.Opening), Attention: p.attention(ctx, s)}
+	out := &design.Opening{Answer: answer(ctx, *s.Opening), Attention: p.attention(ctx, s)}
+	if s.CanEdit && s.Opening.Case == goals.Done && s.Opening.Behind > 0 && s.Opening.Spendable.IsPositive() {
+		out.Links = []widgets.Action{{ID: "allocate", Label: kit.Msg("web.goals.act.allocate"), Href: "/allocate"}}
+	}
+	return out
 }
 
 func answer(ctx context.Context, o goals.Opening) []design.Sentence {
 	key := "web.goals.answer." + string(o.Case)
+	tone := tones[o.Case]
+	behindDone := o.Case == goals.Done && o.Behind > 0 && !o.Amount.Amount.IsZero()
+	if behindDone {
+		tone = design.Watch
+		key = "web.goals.answer.doneBehind"
+		if o.Spendable.IsPositive() {
+			key += ".free"
+		}
+	}
 	if o.Member != "" && o.Case != goals.NoRate && o.Case != goals.OtherKinds {
 		key += ".member"
 	}
 	owes := !o.Debts.Amount.IsZero()
-	if o.Case == goals.Done && owes {
+	if o.Case == goals.Done && owes && !behindDone {
 		key = strings.Replace(key, ".done", ".doneDebts", 1)
 		if o.Amount.Amount.IsZero() {
 			key = strings.Replace(key, ".doneDebts", ".onlyDebts", 1)
@@ -40,14 +53,18 @@ func answer(ctx context.Context, o goals.Opening) []design.Sentence {
 	}
 	missing := design.Word("currencies", strings.Join(o.Amount.Missing, i18n.T(ctx, "web.goals.sep")))
 	parts := []design.Part{
-		design.Figure("amount", design.AmountText(o.Amount.Amount), tones[o.Case]), design.Word("target", design.AmountText(o.Target.Amount)),
+		design.Figure("amount", design.AmountText(o.Amount.Amount), tone), design.Word("target", design.AmountText(o.Target.Amount)),
 		design.Word("free", design.AmountText(o.Free)), design.Word("balance", design.AmountText(o.Balance)),
 		design.Word("spendable", design.AmountText(o.Spendable)), design.Word("member", o.Member), design.Word("account", o.Account), missing, design.Figure("debts", design.AmountText(o.Debts.Amount), design.Plain),
 	}
 	if o.Case == goals.OtherKinds {
 		return []design.Sentence{{Key: key, Count: o.Count, Plural: true, Parts: []design.Part{count("done", o.Done)}}}
 	}
-	out := []design.Sentence{design.Say(key, parts...)}
+	first := design.Say(key, parts...)
+	if behindDone {
+		first = design.Sentence{Key: key, Count: o.Behind, Plural: true, Parts: parts}
+	}
+	out := []design.Sentence{first}
 	if owes && !strings.Contains(key, ".onlyDebts") {
 		out = append(out, debtsBeside(o))
 	}

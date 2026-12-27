@@ -334,6 +334,29 @@ func TestAGoalThatIsBehind(t *testing.T) {
 	if got, err = area.Goal(t.Context(), "first"); err != nil || got.Standing != OnTrack || got.Needed != nil {
 		t.Errorf("got %+v, %v", got, err)
 	}
+	page, err := area.Page(t.Context(), View{})
+	ok(t, err)
+	if page.Opening == nil || page.Opening.Behind != 1 {
+		t.Errorf("Opening.Behind = %+v, want 1", page.Opening)
+	}
+}
+
+func TestOpeningCountsBehindGoalsWhenDone(t *testing.T) {
+	june := on(2026, 6, 30)
+	funded := func(g domain.Goal, amount int64) domain.Goal {
+		g.Contributions = append(g.Contributions, domain.GoalContribution{ID: "e-" + g.ID, AccountID: "savings", Amount: usd(amount), At: on(2026, 3, 2)})
+		return g
+	}
+	first := funded(wish("first", june, at("savings", 80000)), 80000)
+	first.TargetAmount, first.FundingOrder = usd(320000), 1 // $800 a month, funded this month
+	second := funded(wish("second", june, at("savings", 30000)), 30000)
+	second.FundingOrder = 2 // $300 a month, funded this month, yet only $200 left in a usual month
+	_, area := household(t, first, second)
+	page, err := area.Page(t.Context(), View{})
+	ok(t, err)
+	if page.Opening == nil || page.Opening.Case != Done || page.Opening.Behind != 1 || !page.Opening.Spendable.IsPositive() {
+		t.Fatalf("got Opening %+v, want Case=Done Behind=1 Spendable>0", page.Opening)
+	}
 }
 
 func TestGoalsThatAreNotAboutMoney(t *testing.T) {

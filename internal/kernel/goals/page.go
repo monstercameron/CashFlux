@@ -36,7 +36,7 @@ func (in look) page(view View) (Page, error) {
 	}
 	byName(page.Members)
 
-	var active int
+	var active, behind int
 	var shown []domain.Goal
 	groups := map[GroupKind][]Row{}
 	for _, goal := range in.All {
@@ -61,6 +61,9 @@ func (in look) page(view View) (Page, error) {
 		if err != nil {
 			return page, err
 		}
+		if !goal.Archived && row.Measure == Money && (row.Standing == Late || row.Standing == Behind) {
+			behind++
+		}
 		kind := groupOf[row.Standing]
 		groups[kind] = append(groups[kind], row)
 	}
@@ -83,7 +86,7 @@ func (in look) page(view View) (Page, error) {
 		return page, err
 	}
 	if len(shown) > 0 {
-		page.Opening, err = in.opening(view, shown, members)
+		page.Opening, err = in.opening(view, shown, members, behind)
 	}
 	return page, err
 }
@@ -237,7 +240,7 @@ func addedOn(goal domain.Goal) time.Time {
 }
 
 // opening answers the page for the goals of a view that are not finished.
-func (in look) opening(view View, shown []domain.Goal, members []domain.Member) (*Opening, error) {
+func (in look) opening(view View, shown []domain.Goal, members []domain.Member, behind int) (*Opening, error) {
 	out := &Opening{}
 	for _, m := range members {
 		if m.ID == view.MemberID {
@@ -247,6 +250,7 @@ func (in look) opening(view View, shown []domain.Goal, members []domain.Member) 
 	if view.AccountID != "" {
 		return in.inAccount(view.AccountID, out)
 	}
+	out.Behind = behind
 	var about, active, unknown []goalplan.Goal
 	paused := false
 	for _, goal := range shown {

@@ -55,6 +55,36 @@ func TestAnswer(t *testing.T) {
 	}
 }
 
+func TestDoneWithBehindGoalsNamesBothAndFreeMoney(t *testing.T) {
+	// Report M-3: this month's part is set aside, yet 5 goals are behind, debts ask for $284.60,
+	// and $31,539.10 is free. The opening must not say "This month is done" alone; it states both
+	// honestly in one sentence and links to Allocate to use the free money.
+	opening := goals.Opening{
+		Case:      goals.Done,
+		Amount:    total(650_00),
+		Debts:     total(284_60),
+		Spendable: usd(31539_10),
+		Behind:    5,
+	}
+	s := open(t, "/goals", func(f *fake) { f.edit = func(p *goals.Page) { p.Opening = &opening } })
+	s.sees("This month's $650 is set aside, but 5 goals are still behind, and $31,539.10 is free.",
+		"Paying off debts takes another $284.60.")
+	s.lacks("This month is done")
+	link := s.Find("link", "Share out free money")
+	if link == nil {
+		t.Fatal("missing link to use free money")
+	}
+	if href, _ := link.Attr("href"); href != "/allocate" {
+		t.Errorf("free money link goes to %q, want /allocate", href)
+	}
+
+	// Without free money, no Allocate link is shown; singular phrasing is used for 1 goal behind.
+	oneBehind := goals.Opening{Case: goals.Done, Amount: total(650_00), Behind: 1, Member: "Maya"}
+	s2 := open(t, "/goals", func(f *fake) { f.edit = func(p *goals.Page) { p.Opening = &oneBehind } })
+	s2.sees("This month's $650 is set aside for Maya's goals, but 1 goal is still behind.")
+	s2.lacks("Share out free money")
+}
+
 func TestConcerns(t *testing.T) {
 	late := goals.Concern{Kind: goals.ConcernLate, GoalID: "laptop", Goal: "New laptop", Day: day(2026, 12, 15), NewDay: day(2027, 1, 31), Amount: usd(320_00)}
 	noPlan, bill := late, late

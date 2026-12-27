@@ -3491,6 +3491,7 @@
 		"web.gate.title": "CashFlux está bloqueado",
 		"web.gate.unsaved": "Algunos cambios todavía no están guardados",
 		"web.gate.unsaved.text": "Desbloquea para guardarlos. Si cierras esta ventana se pierden.",
+		"web.goals.act.allocate": "Repartir dinero libre",
 		"web.goals.act.bill": "Ver la factura",
 		"web.goals.act.change": "Cambiar meta",
 		"web.goals.act.day": "Elegir otro día",
@@ -9875,6 +9876,22 @@
 		"web.fixplan.rateless": {
 			"one": "{account} no tiene tipo de interés",
 			"other": "{count} deudas no tienen tipo de interés"
+		},
+		"web.goals.answer.doneBehind": {
+			"one": "Los {amount} de este mes están apartados, pero {count} meta sigue atrasada.",
+			"other": "Los {amount} de este mes están apartados, pero {count} metas siguen atrasadas."
+		},
+		"web.goals.answer.doneBehind.free": {
+			"one": "Los {amount} de este mes están apartados, pero {count} meta sigue atrasada y hay {spendable} libres.",
+			"other": "Los {amount} de este mes están apartados, pero {count} metas siguen atrasadas y hay {spendable} libres."
+		},
+		"web.goals.answer.doneBehind.free.member": {
+			"one": "Los {amount} de este mes están apartados para las metas de {member}, pero {count} meta sigue atrasada y hay {spendable} libres.",
+			"other": "Los {amount} de este mes están apartados para las metas de {member}, pero {count} metas siguen atrasadas y hay {spendable} libres."
+		},
+		"web.goals.answer.doneBehind.member": {
+			"one": "Los {amount} de este mes están apartados para las metas de {member}, pero {count} meta sigue atrasada.",
+			"other": "Los {amount} de este mes están apartados para las metas de {member}, pero {count} metas siguen atrasadas."
 		},
 		"web.goals.answer.others": {
 			"one": "{done} de {count} meta está hecha.",

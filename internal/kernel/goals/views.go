@@ -109,6 +109,8 @@ type Opening struct {
 	// Account is the name of the account of the view.
 	Account     string
 	Done, Count int
+	// Behind is how many money goals in the view are late or behind.
+	Behind int
 }
 
 // ConcernKind says what is wrong, worst first in the order of the constants.

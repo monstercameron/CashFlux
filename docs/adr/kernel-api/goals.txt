@@ -429,6 +429,8 @@ Memberstring
 // Account is the name of the account of the view.
 Accountstring
 Done, Countint
+// Behind is how many money goals in the view are late or behind.
+Behindint
 }
 type Ordered struct {
 GoalID, Goalstring

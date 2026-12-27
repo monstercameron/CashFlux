@@ -86,7 +86,8 @@ var answerCopy = i18n.Catalog{
 		"web.goals.need.overbooked": "Your goals have set aside {amount} in {account}, which holds {free}.",
 		"web.goals.need.behind":     "{goal} needs {amount} a month. After usual bills, spending, and debt payments, a typical future month only leaves {free}.",
 
-		"web.goals.act.move":   "Move to {day}",
+		"web.goals.act.allocate": "Share out free money",
+		"web.goals.act.move":     "Move to {day}",
 		"web.goals.act.moved":  "{goal} moved to {day}",
 		"web.goals.act.day":    "Choose a new day",
 		"web.goals.act.right":  "Put it right",
@@ -96,6 +97,22 @@ var answerCopy = i18n.Catalog{
 		"web.goals.act.bill":   "See the bill",
 	},
 	Plurals: map[string]i18n.PluralForms{
+		"web.goals.answer.doneBehind": {
+			One:   "This month's {amount} is set aside, but {count} goal is still behind.",
+			Other: "This month's {amount} is set aside, but {count} goals are still behind.",
+		},
+		"web.goals.answer.doneBehind.member": {
+			One:   "This month's {amount} is set aside for {member}'s goals, but {count} goal is still behind.",
+			Other: "This month's {amount} is set aside for {member}'s goals, but {count} goals are still behind.",
+		},
+		"web.goals.answer.doneBehind.free": {
+			One:   "This month's {amount} is set aside, but {count} goal is still behind, and {spendable} is free.",
+			Other: "This month's {amount} is set aside, but {count} goals are still behind, and {spendable} is free.",
+		},
+		"web.goals.answer.doneBehind.free.member": {
+			One:   "This month's {amount} is set aside for {member}'s goals, but {count} goal is still behind, and {spendable} is free.",
+			Other: "This month's {amount} is set aside for {member}'s goals, but {count} goals are still behind, and {spendable} is free.",
+		},
 		"web.goals.answer.others": {One: "{done} of {count} goal is done.", Other: "{done} of {count} goals are done."},
 		"web.goals.need.shared": {
 			One:   "{count} goal needs more than the {free} left in a typical future month after bills, spending, and debt payments.",
