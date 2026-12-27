@@ -661,7 +661,9 @@ func TestBudgetsCarryCapSpreadAndMidPeriodRandom(t *testing.T) {
 				Accounts: picks,
 			})
 			if err != nil {
-				// Only ProblemTooSmall is valid here; verify tables unchanged.
+				if !strings.Contains(err.Error(), budgets.ProblemTooSmall) {
+					t.Fatalf("spread trial %d of %d cents: %v, want it to say that this is too small", trial, amt, err)
+				}
 				assertTablesEqual(t, fmt.Sprintf("spread trial %d refused", trial), before, dumpNonHistoryTables(t, ctx, app))
 				continue
 			}
