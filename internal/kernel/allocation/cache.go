@@ -222,12 +222,31 @@ func cloneBase(in allocBase) allocBase {
 	return out
 }
 
+func cloneTotal(in kernel.Total) kernel.Total {
+	in.Missing = slices.Clone(in.Missing)
+	return in
+}
+
 func cloneToSpend(in saving.ToSpend) saving.ToSpend {
 	out := in
-	out.Cash.Missing = slices.Clone(in.Cash.Missing)
-	out.Left.Missing = slices.Clone(in.Left.Missing)
-	out.Loose.Missing = slices.Clone(in.Loose.Missing)
+	out.Cash = cloneTotal(in.Cash)
+	out.Overdrawn = cloneTotal(in.Overdrawn)
+	out.Late = cloneTotal(in.Late)
+	out.Bills = cloneTotal(in.Bills)
+	out.Aside = cloneTotal(in.Aside)
+	out.Goals = cloneTotal(in.Goals)
+	if in.GoalsFlat != nil {
+		flat := *in.GoalsFlat
+		out.GoalsFlat = &flat
+	}
+	out.Planned = cloneTotal(in.Planned)
+	out.Left = cloneTotal(in.Left)
 	out.Accounts = slices.Clone(in.Accounts)
+	out.OverdrawnAccounts = slices.Clone(in.OverdrawnAccounts)
+	out.Owed.Late = slices.Clone(in.Owed.Late)
+	out.Owed.Open = slices.Clone(in.Owed.Open)
+	out.Owed.Each = maps.Clone(in.Owed.Each)
+	out.Loose = cloneTotal(in.Loose)
 	return out
 }
 

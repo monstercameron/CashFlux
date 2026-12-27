@@ -10,6 +10,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/settings"
 )
@@ -122,5 +123,82 @@ func TestAllocationCacheDepsAndInvalidation(t *testing.T) {
 	}
 	if !clean.CanEdit {
 		t.Fatalf("owner should have CanEdit=true")
+	}
+}
+
+func TestCloneToSpendClonesEverySliceField(t *testing.T) {
+	var orig saving.ToSpend
+	populated := populateMutableFields(reflect.ValueOf(&orig).Elem(), "ToSpend")
+	if populated == 0 {
+		t.Fatal("expected mutable fields in saving.ToSpend")
+	}
+	cloned := cloneToSpend(orig)
+	if !reflect.DeepEqual(orig, cloned) {
+		t.Fatalf("cloneToSpend changed value:\ngot  %+v\nwant %+v", cloned, orig)
+	}
+	assertDetachedMutableFields(t, reflect.ValueOf(orig), reflect.ValueOf(cloned), "ToSpend")
+}
+
+func populateMutableFields(v reflect.Value, path string) int {
+	if !v.CanSet() {
+		return 0
+	}
+	switch v.Kind() {
+	case reflect.Struct:
+		if v.Type() == reflect.TypeOf(time.Time{}) {
+			return 0
+		}
+		n := 0
+		for i := range v.NumField() {
+			f := v.Type().Field(i)
+			if !f.IsExported() {
+				continue
+			}
+			n += populateMutableFields(v.Field(i), path+"."+f.Name)
+		}
+		return n
+	case reflect.Slice:
+		s := reflect.MakeSlice(v.Type(), 1, 1)
+		v.Set(s)
+		return 1
+	case reflect.Map:
+		m := reflect.MakeMap(v.Type())
+		m.SetMapIndex(reflect.Zero(v.Type().Key()), reflect.Zero(v.Type().Elem()))
+		v.Set(m)
+		return 1
+	case reflect.Pointer:
+		p := reflect.New(v.Type().Elem())
+		v.Set(p)
+		return 1
+	}
+	return 0
+}
+
+func assertDetachedMutableFields(t *testing.T, orig, cloned reflect.Value, path string) {
+	t.Helper()
+	switch orig.Kind() {
+	case reflect.Struct:
+		if orig.Type() == reflect.TypeOf(time.Time{}) {
+			return
+		}
+		for i := range orig.NumField() {
+			f := orig.Type().Field(i)
+			if !f.IsExported() {
+				continue
+			}
+			assertDetachedMutableFields(t, orig.Field(i), cloned.Field(i), path+"."+f.Name)
+		}
+	case reflect.Slice:
+		if orig.Len() > 0 && orig.Pointer() == cloned.Pointer() {
+			t.Errorf("cloneToSpend did not clone slice field %s", path)
+		}
+	case reflect.Map:
+		if orig.Len() > 0 && orig.Pointer() == cloned.Pointer() {
+			t.Errorf("cloneToSpend did not clone map field %s", path)
+		}
+	case reflect.Pointer:
+		if !orig.IsNil() && orig.Pointer() == cloned.Pointer() {
+			t.Errorf("cloneToSpend did not clone pointer field %s", path)
+		}
 	}
 }
