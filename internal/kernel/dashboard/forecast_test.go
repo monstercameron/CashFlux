@@ -60,3 +60,25 @@ func TestTheCashAheadConvertsABillAndNamesWhatItCannot(t *testing.T) {
 		t.Errorf("today %+v, in 30 days %+v", got.Today, got.In30)
 	}
 }
+
+// A member's forecast includes their own and shared cash accounts, debts and unassigned bills, and
+// leaves out another member's accounts and debts.
+func TestTheCashAheadForOneMember(t *testing.T) {
+	f, api := fresh(t)
+	kerneltest.Seed(t, f, kernel.Members, domain.Member{ID: "sam", Name: "Sam"}, domain.Member{ID: "kim", Name: "Kim"})
+	samChk, kimChk := account("sam-chk", "USD", 2000_00), account("kim-chk", "USD", 5000_00)
+	samChk.OwnerID, kimChk.OwnerID = "sam", "kim"
+	samCard, kimCard := account("sam-card", "USD", -1000_00), account("kim-card", "USD", -1000_00)
+	samCard.Class, samCard.Type, samCard.OwnerID, samCard.MinPayment, samCard.DueDayOfMonth = domain.ClassLiability, domain.TypeCreditCard, "sam", usd(150_00), 25
+	kimCard.Class, kimCard.Type, kimCard.OwnerID, kimCard.MinPayment, kimCard.DueDayOfMonth = domain.ClassLiability, domain.TypeCreditCard, "kim", usd(400_00), 25
+	kerneltest.Seed(t, f, kernel.Accounts, samChk, kimChk, samCard, kimCard)
+	unassigned := domain.Recurring{ID: "rent", Label: "Rent", Amount: usd(-500_00), Cadence: domain.CadenceMonthly, NextDue: on(3, 28)}
+	kimBill := domain.Recurring{ID: "kim-gym", Label: "Gym", Amount: usd(-80_00), Cadence: domain.CadenceMonthly, NextDue: on(3, 28), AccountID: "kim-chk"}
+	kerneltest.Seed(t, f, kernel.Recurring, unassigned, kimBill)
+
+	got := home(t, api, "sam", dashboard.TileForecast).Tiles.Forecast
+	// Sam starts with $2,000, pays -$150 card min (Mar 25) and -$500 unassigned rent (Mar 28) -> $1,350 in 30 days.
+	if got.Accounts != 1 || got.Today.Amount != usd(2000_00) || got.In30.Amount != usd(1350_00) {
+		t.Errorf("sam forecast: %+v", got)
+	}
+}

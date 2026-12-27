@@ -4,14 +4,12 @@ package dashboard
 
 import (
 	"cmp"
-	"errors"
 	"maps"
 	"slices"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/categorytree"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dashboardview"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -359,59 +357,58 @@ func yesLast(a, b bool) int {
 	return 1
 }
 
-// forecast adds up the counting cash accounts in view (including overdrawn ones), now and after all that is
-// known to move them: the dues of Bills and the pages of the accounts, so that a bill that was paid early or
-// is entered for a later day counts once. What cannot be converted is left out, and its currency named.
+// forecast returns the cash forecast now and in 30, 60 and 90 days from dues.Book.ForecastFor,
+// the same function Planning uses, so Home and Planning agree on bills without an account,
+// debt minimum payments, and missing exchange rates.
 func (f *facts) forecast() (*Forecast, error) {
 	accounts := f.cashAccounts()
+	out := &Forecast{
+		Accounts: len(accounts),
+		Today:    kernel.Total{Amount: money.Zero(f.rates.Base)},
+		In30:     kernel.Total{Amount: money.Zero(f.rates.Base)},
+		In60:     kernel.Total{Amount: money.Zero(f.rates.Base)},
+		In90:     kernel.Total{Amount: money.Zero(f.rates.Base)},
+	}
+	if len(accounts) == 0 {
+		return out, nil
+	}
 	book, err := f.savings()
 	if err != nil {
 		return nil, err
 	}
-	now, err := f.balances(false)
+	var inView func(string) bool
+	if f.limited {
+		allowed := make(map[string]bool, len(f.accounts))
+		for _, a := range f.accounts {
+			allowed[a.ID] = true
+		}
+		inView = func(id string) bool { return allowed[id] }
+	}
+	fc, err := book.ForecastFor(f.today.AddDate(0, 0, 90), inView)
 	if err != nil {
 		return nil, err
 	}
-	held := make([]money.Money, len(accounts))
-	place := make(map[string]int, len(accounts))
-	for i, account := range accounts {
-		held[i], place[account.ID] = now[account.ID], i
-	}
-	out := &Forecast{Accounts: len(accounts)}
-	if out.Today, err = f.sum(held); err != nil {
-		return nil, err
-	}
-	coming, err := book.Ahead(f.today.AddDate(0, 0, 90))
+	today, err := fc.Start.Amount.Sub(fc.Overdrawn.Amount)
 	if err != nil {
 		return nil, err
 	}
+	out.Today = kernel.Total{Amount: today, Missing: union(fc.Start.Missing, fc.Overdrawn.Missing)}
+	events := fc.Events
 	var missing []string
 	for _, step := range []struct {
 		days  int
 		total *kernel.Total
 	}{{30, &out.In30}, {60, &out.In60}, {90, &out.In90}} {
 		until := f.today.AddDate(0, 0, step.days)
-		for ; len(coming) > 0 && !coming[0].Day.After(until); coming = coming[1:] {
-			i, ours := place[coming[0].AccountID]
-			if !ours {
-				continue
-			}
-			amount, err := f.rates.Convert(coming[0].Amount, held[i].Currency)
-			if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
-				missing = append(missing, coming[0].Amount.Currency)
-				continue
-			}
-			if err == nil {
-				held[i], err = held[i].Add(amount)
-			}
-			if err != nil {
-				return nil, err
+		for ; len(events) > 0 && !events[0].Day.After(until); events = events[1:] {
+			if events[0].Value == nil {
+				missing = append(missing, events[0].Amount.Currency)
 			}
 		}
-		if *step.total, err = f.sum(held); err != nil {
-			return nil, err
+		*step.total = kernel.Total{
+			Amount:  fc.Days[step.days].Amount,
+			Missing: union(out.Today.Missing, missing),
 		}
-		step.total.Missing = union(step.total.Missing, missing)
 	}
 	return out, nil
 }

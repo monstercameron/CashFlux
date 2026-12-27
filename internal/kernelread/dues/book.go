@@ -469,12 +469,16 @@ func (b Book) Listed(to time.Time) ([]Due, error) {
 // accounts that make up the cash. A side whose other one has another day counts: until both are
 // there the money is on its way.
 func (b Book) staysCash(d Due) bool {
+	return b.staysInCash(d, func(id string) bool { return b.cash[id] })
+}
+
+func (b Book) staysInCash(d Due, inCash func(string) bool) bool {
 	idx, ok := b.payments[d.TransactionID]
 	if !ok || d.State != Entered {
 		return false
 	}
 	t := b.Transactions[idx]
-	return b.cash[t.AccountID] && b.cash[t.TransferAccountID] && slices.ContainsFunc(b.future, func(i int) bool {
+	return inCash(t.AccountID) && inCash(t.TransferAccountID) && slices.ContainsFunc(b.future, func(i int) bool {
 		other := b.Transactions[i]
 		return other.AccountID == t.TransferAccountID && other.TransferAccountID == t.AccountID && other.TransferGroupID == t.TransferGroupID &&
 			other.Amount.IsNegative() != t.Amount.IsNegative() && dateutil.CalendarDayUTC(other.Date).Equal(d.Day)

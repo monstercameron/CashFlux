@@ -18,16 +18,40 @@ import (
 // Forecast plays everything that is known to come up to a day against the household's cash and
 // savings, in the household's currency.
 func (b Book) Forecast(to time.Time) (Forecast, error) {
+	return b.ForecastFor(to, nil)
+}
+
+// ForecastFor plays everything that is known to come up to a day against the cash and savings in
+// view (all of the household's when inView is nil), in the household's currency.
+func (b Book) ForecastFor(to time.Time, inView func(id string) bool) (Forecast, error) {
 	out := Forecast{To: to}
+	inCash := func(id string) bool { return b.cash[id] && (inView == nil || inView(id)) }
 	var err error
-	if out.Start, out.Overdrawn, err = b.start(); err != nil {
+	if out.Start, out.Overdrawn, err = b.startFor(inCash); err != nil {
 		return out, err
 	}
-	all, err := b.Listed(to)
+	var all []Due
+	if inView == nil {
+		all, err = b.Listed(to)
+	} else {
+		all, err = b.Ahead(to)
+	}
 	if err != nil {
 		return out, err
 	}
 	for _, d := range all {
+		if inView != nil {
+			if b.staysInCash(d, inCash) {
+				continue
+			}
+			if d.AccountID != "" {
+				if !inView(d.AccountID) {
+					continue
+				}
+			} else if d.DebtID != "" && !inView(d.DebtID) {
+				continue
+			}
+		}
 		if d.OutsideCash {
 			out.OutsideCash = append(out.OutsideCash, d)
 		} else {
@@ -43,7 +67,11 @@ func (b Book) Forecast(to time.Time) (Forecast, error) {
 	if err := out.play(b.Today, b.Rates.Base); err != nil {
 		return out, err
 	}
-	out.Tight = TightnessOf(out.Start.Amount.Amount-out.Overdrawn.Amount.Amount, out.Low.Amount.Amount, b.Keep.Amount)
+	keep := b.Keep.Amount
+	if inView != nil {
+		keep = 0
+	}
+	out.Tight = TightnessOf(out.Start.Amount.Amount-out.Overdrawn.Amount.Amount, out.Low.Amount.Amount, keep)
 	return out, nil
 }
 
@@ -129,9 +157,9 @@ func (b Book) CashAccounts() []domain.Account {
 	return slices.DeleteFunc(slices.Clone(b.Accounts), func(a domain.Account) bool { return !b.cash[a.ID] })
 }
 
-// start adds up the cash and savings there are today, and by how much accounts are overdrawn. Pages
+// startFor adds up the cash and savings in view today, and by how much accounts are overdrawn. Pages
 // show the first as it is everywhere, but a forecast that forgot the second would be too hopeful.
-func (b Book) start() (have, overdrawn kernel.Total, err error) {
+func (b Book) startFor(inCash func(id string) bool) (have, overdrawn kernel.Total, err error) {
 	balances, err := b.today()
 	if err != nil {
 		return have, overdrawn, err
@@ -145,7 +173,7 @@ func (b Book) start() (have, overdrawn kernel.Total, err error) {
 		return have, overdrawn, err
 	}
 	for _, account := range b.Accounts {
-		if !b.cash[account.ID] {
+		if !inCash(account.ID) {
 			continue
 		}
 		balance := balances[account.ID]
