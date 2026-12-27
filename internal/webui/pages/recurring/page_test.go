@@ -783,3 +783,42 @@ func TestBillCategoryLinkAndNewBillPrefill(t *testing.T) {
 		t.Errorf("amount = %q, want 45.00", got)
 	}
 }
+
+// The form of a bill says which loan or card it pays, lets a person choose or clear it, and keeps it when
+// the amount changes. A household without a debt is not asked.
+func TestWhichDebtABillPays(t *testing.T) {
+	app := household(t, 2_380_00, item("card-bill", "Card", -60_00, day(3, 28), func(r *domain.Recurring) { r.PaysAccountID = "card" }), bills()[0])
+	s := open(t, app, "/recurring?edit=card-bill")
+	s.WaitFor("what it means", has(s, "Pays off", "Each payment lowers what you owe on Sapphire Card, whatever the amount."))
+	s.Fill("Amount", "75")
+	s.Press("button", "Save")
+	s.WaitFor("the new amount", func() bool { return saved(t, app, "card-bill").Amount == usd(-75_00) })
+	if got := saved(t, app, "card-bill"); got.PaysAccountID != "card" {
+		t.Errorf("it pays %q now", got.PaysAccountID)
+	}
+
+	s = open(t, app, "/recurring?edit=card-bill")
+	s.WaitFor("the choice", has(s, "Pays off"))
+	s.Field("Pays off").Change("none")
+	s.WaitFor("that it lowers nothing", lacks(s, "whatever the amount"))
+	s.Press("button", "Save")
+	s.WaitFor("the choice is saved", func() bool { return saved(t, app, "card-bill").PaysNoDebt })
+	if got := saved(t, app, "card-bill"); got.PaysAccountID != "" {
+		t.Errorf("it still pays %q", got.PaysAccountID)
+	}
+
+	s = open(t, app, "/recurring?edit=power")
+	s.WaitFor("the question", has(s, "Not chosen", "Choose the loan or card if this bill pays one."))
+	s.Field("Pays off").Change("card")
+	s.WaitFor("what it means", has(s, "what you owe on Sapphire Card"))
+	s.Press("button", "Save")
+	s.WaitFor("the link", func() bool { return saved(t, app, "power").PaysAccountID == "card" })
+
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts, domain.Account{ID: "card", Name: "Sapphire Card", Type: domain.TypeCreditCard, Class: domain.ClassLiability,
+		OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Currency: "USD", OpeningBalance: usd(0), Archived: true})
+	s = open(t, app, "/recurring?edit=power")
+	s.WaitFor("the form", has(s, "How is it paid?"))
+	if strings.Contains(s.Text(), "Pays off") {
+		t.Error("there is no debt, and the form asks for one")
+	}
+}

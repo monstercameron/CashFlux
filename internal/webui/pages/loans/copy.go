@@ -121,6 +121,7 @@ var Copy = i18n.Catalog{
 		"web.loans.fact.nextRate.value":   "{rate}, starting {day}",
 		"web.loans.fact.rate":             "Interest per year",
 		"web.loans.fact.payment":          "You pay each month",
+		"web.loans.fact.fromBill":         "{amount}, from your bill “{bill}”",
 		"web.loans.fact.worked":           "{amount}, worked out from the term",
 		"web.loans.fact.includes":         "Taxes and insurance in it",
 		"web.loans.fact.day":              "Payment day",

@@ -460,6 +460,7 @@
 		"recurring.problem.budget": "Esto cuenta ahora en otro presupuesto. Abre otra vez el cambio de precio.",
 		"recurring.problem.cadence": "Elige cada cuánto se repite.",
 		"recurring.problem.cannotMove": "«%s» va con retraso: el pago siguiente a este ya vence. Di primero si este se pagó.",
+		"recurring.problem.debt": "Elige un préstamo o una tarjeta que todavía uses, y no la que paga esto.",
 		"recurring.problem.category": "Elige una categoría que todavía exista.",
 		"recurring.problem.currency": "Para que se anote solo, el importe tiene que estar en la moneda de «%s»: %s.",
 		"recurring.problem.itemCurrency": "Escribe el precio en %s.",

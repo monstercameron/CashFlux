@@ -233,6 +233,7 @@ func inputs(ctx context.Context, known recurring.Choices) func(*validate.TypedFo
 				func(d draft) time.Time { return d.NextDue }, func(d *draft, v time.Time) { d.NextDue = v }),
 			design.PickInput(m, widgets.Field{Name: "account", Label: account}, func(d draft) string { return d.AccountID }, func(d *draft, v string) { d.paidFrom(known.Accounts, v) },
 				func(context.Context, draft) ([]kit.Option, error) { return optionsOf(known.Accounts), nil }),
+			pays(ctx, m, known),
 			design.ChoiceInput(m, widgets.Field{Name: "how", Label: kit.Msg("web.recurring.form.how"), Hidden: only(m, goesOut)},
 				func(d draft) string { return d.How }, func(d *draft, v string) { d.How = v }, options("web.recurring.form.", bySelf, byThem, byApp)),
 			design.SwitchInput(m, widgets.Field{Name: "books", Label: kit.Msg("web.recurring.form.app"), Hidden: only(m, comesIn)},
@@ -240,6 +241,42 @@ func inputs(ctx context.Context, known recurring.Choices) func(*validate.TypedFo
 		}
 		return append(out, design.Fold(kit.Msg("web.recurring.form.more"), rare(m, known)...)...)
 	}
+}
+
+// paysNone is the choice that a bill pays no debt. Nothing at all means that nobody has said.
+const paysNone = "none"
+
+// pays asks which loan or card a bill pays, and says in one line what that means. It is there when the
+// household has a debt.
+func pays(ctx context.Context, m *validate.TypedForm[draft], known recurring.Choices) widgets.FormField[draft] {
+	choices := append([]kit.Option{{Value: "", Label: kit.Msg("web.recurring.form.pays.unsaid")}, {Value: paysNone, Label: kit.Msg("web.recurring.form.pays.none")}},
+		optionsOf(known.Debts)...)
+	return selectInput(m, widgets.Field{
+		Name: "pays", Label: kit.Msg("web.recurring.item.debt"),
+		Hidden: func(t *rx.Track, values func(string) string) bool {
+			return len(known.Debts) == 0 || only(m, goesOut)(t, values)
+		},
+		Help: kit.Fn(func(t *rx.Track) string {
+			now := m.Value(t)
+			if i := slices.IndexFunc(known.Debts, func(c recurring.Choice) bool { return c.ID == now.PaysAccountID }); i >= 0 {
+				return i18n.T(ctx, "web.recurring.form.pays.help", i18n.Str("debt", known.Debts[i].Name))
+			}
+			if now.PaysNoDebt {
+				return ""
+			}
+			return i18n.T(ctx, "web.recurring.form.pays.ask")
+		}),
+	}, func(d draft) string {
+		if d.PaysNoDebt {
+			return paysNone
+		}
+		return d.PaysAccountID
+	}, func(d *draft, v string) {
+		d.PaysNoDebt = v == paysNone
+		if d.PaysAccountID = v; d.PaysNoDebt {
+			d.PaysAccountID = ""
+		}
+	}, choices)
 }
 
 // only hides a field from items that go the other way.
