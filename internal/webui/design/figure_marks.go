@@ -137,6 +137,14 @@ func placed(x, y rx.Getter[float64]) h.Item {
 
 var placedStyle = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("translate: var(--to)")) }}
 
+// The layers of a drawing that are moved to their place. Each is one sheet, because the sheets of an
+// element are put together again for every element that has several.
+var (
+	layerPlace = ds.Lazy{Build: func() css.Sheet { return css.Style(layerStyle.Sheet(), placedStyle.Sheet()) }}
+	quickPlace = ds.Lazy{Build: func() css.Sheet { return css.Style(layerStyle.Sheet(), quickStyle.Sheet(), placedStyle.Sheet()) }}
+	stillPlace = ds.Lazy{Build: func() css.Sheet { return css.Style(layerStill.Sheet(), placedStyle.Sheet()) }}
+)
+
 // across0 puts a layer at a height, over the whole width.
 func across0(y rx.Getter[float64]) h.Item {
 	return h.Group(placedStyle.Sheet(), placed(rx.Const(0.0), y))
@@ -175,7 +183,7 @@ func (l *linePicture) drops() h.Node {
 	return h.ForSlice(l.fallsOf, func(f fall) string { return f.id }, func(a, b fall) bool { return a == b }, func(ctx context.Context, item rx.Read[fall], _ rx.Read[int]) h.Node {
 		v := visitOf(ctx)
 		first := v.first("drop " + item.Peek().id)
-		return h.Div(layerStyle.Sheet(), placedStyle.Sheet(), h.Aria("hidden", "true"), h.Data("drop", item.Peek().id),
+		return h.Div(layerPlace.Sheet(), h.Aria("hidden", "true"), h.Data("drop", item.Peek().id),
 			placed(func(t *rx.Track) float64 { return item.Get(t).x }, func(t *rx.Track) float64 { return item.Get(t).to }),
 			h.OnMount(func(ctx context.Context, el *h.ElRef) {
 				if !first || !v.moves(el) {
@@ -254,7 +262,7 @@ func (l *linePicture) spot(t *rx.Track, day string) (x, y float64, found bool) {
 // todayRule parts what was from what comes.
 func (l *linePicture) todayRule() h.Node {
 	return h.If(func(t *rx.Track) bool { return len(l.before(t)) > 0 }, func(context.Context) h.Node {
-		return h.Div(layerStyle.Sheet(), placedStyle.Sheet(), h.Aria("hidden", "true"), placed(l.turn, rx.Const(0.0)), h.Div(hairStyle.Sheet()))
+		return h.Div(layerPlace.Sheet(), h.Aria("hidden", "true"), placed(l.turn, rx.Const(0.0)), h.Div(hairStyle.Sheet()))
 	})
 }
 
@@ -273,7 +281,7 @@ func (l *linePicture) mark(context.Context, *stage) h.Node {
 	y := func(t *rx.Track) float64 { _, y := at(t); return y }
 	tone := toneAttr(func(t *rx.Track) Tone { return newest(l.Mark(t)).Tone })
 	return h.If(func(t *rx.Track) bool { return l.Mark(t) != nil }, func(ctx context.Context) h.Node {
-		return h.Div(layerStyle.Sheet(), placedStyle.Sheet(), h.Aria("hidden", "true"), placed(x, y), appears(ctx, "mark"),
+		return h.Div(layerPlace.Sheet(), h.Aria("hidden", "true"), placed(x, y), appears(ctx, "mark"),
 			h.Div(markPoint.Sheet(), h.Div(dotStyle.Sheet(), tone),
 				h.Span(markText.Sheet(), tone, h.BindAttr("data-wide", func(t *rx.Track) string { side, _ := l.markAt(t, widePrint); return string(side) }),
 					h.BindAttr("data-mid", func(t *rx.Track) string { side, _ := l.markAt(t, midPrint); return string(side) }),
@@ -314,5 +322,5 @@ func (s *stage) pointer(spot spotter) h.Node {
 }
 
 func layerQuick() h.Item {
-	return h.Group(layerStyle.Sheet(), quickStyle.Sheet(), placedStyle.Sheet(), h.Aria("hidden", "true"))
+	return h.Group(quickPlace.Sheet(), h.Aria("hidden", "true"))
 }

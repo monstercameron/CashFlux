@@ -140,7 +140,7 @@ func (b *bandsPicture) names() h.Node {
 		return out
 	}
 	return h.ForSlice(named, func(g tag) string { return g.id }, func(a, z tag) bool { return a == z }, func(ctx context.Context, item rx.Read[tag], _ rx.Read[int]) h.Node {
-		return h.Div(layerStyle.Sheet(), placedStyle.Sheet(), h.Aria("hidden", "true"), appears(ctx, "tag "+item.Peek().id),
+		return h.Div(layerPlace.Sheet(), h.Aria("hidden", "true"), appears(ctx, "tag "+item.Peek().id),
 			placed(func(t *rx.Track) float64 { return item.Get(t).x }, func(t *rx.Track) float64 { return item.Get(t).y }),
 			// The further right it stands, the more of it lies to the left of its place: it stays inside.
 			h.Span(tagStyle.Sheet(), h.Data("tag", ""), css.BindProp("--back", func(t *rx.Track) string { return "-" + percent(item.Get(t).x) }), h.Text(func(t *rx.Track) string { return item.Get(t).text })))
@@ -153,7 +153,7 @@ func (b *bandsPicture) lineTag(ctx context.Context, s *stage) h.Node {
 		return h.Fragment()
 	}
 	return h.If(func(t *rx.Track) bool { _, _, found := b.named(t); return found && !s.stretched(t) }, func(ctx context.Context) h.Node {
-		return h.Div(layerStyle.Sheet(), placedStyle.Sheet(), h.Aria("hidden", "true"), appears(ctx, "line name"),
+		return h.Div(layerPlace.Sheet(), h.Aria("hidden", "true"), appears(ctx, "line name"),
 			placed(func(t *rx.Track) float64 { x, _, _ := b.named(t); return x }, func(t *rx.Track) float64 { _, y, _ := b.named(t); return y }),
 			h.Div(markPoint.Sheet(), h.Span(flagText.Sheet(), lineTagStyle.Sheet(), h.Data("line-name", ""), css.BindProp("--back", rx.Const("-50%")), b.LineName.Node(ctx))))
 	})
@@ -187,7 +187,7 @@ func (b *bandsPicture) key(ctx context.Context) h.Node {
 func (b *bandsPicture) flagged(ctx context.Context) h.Node {
 	return h.ForSlice(b.flags, func(f flag) string { return dayID(f.mark.Day) + f.mark.Text }, func(a, z flag) bool { return a == z }, func(ctx context.Context, item rx.Read[flag], _ rx.Read[int]) h.Node {
 		tone := toneAttr(func(t *rx.Track) Tone { return item.Get(t).mark.Tone })
-		return h.Div(layerStyle.Sheet(), placedStyle.Sheet(), h.Aria("hidden", "true"), appears(ctx, "flag "+dayID(item.Peek().mark.Day)),
+		return h.Div(layerPlace.Sheet(), h.Aria("hidden", "true"), appears(ctx, "flag "+dayID(item.Peek().mark.Day)),
 			placed(func(t *rx.Track) float64 { return item.Get(t).x }, func(t *rx.Track) float64 { return item.Get(t).y }),
 			h.Div(markPoint.Sheet(), h.Div(dotStyle.Sheet(), tone),
 				h.Span(flagText.Sheet(), tone, h.BindAttr("data-wide", func(t *rx.Track) string { return item.Get(t).wide.attr() }), h.BindAttr("data-small", func(t *rx.Track) string { return item.Get(t).small.attr() }),

@@ -236,8 +236,8 @@ func (s *stage) veil(spot spotter) h.Node {
 		return func(t *rx.Track) float64 { x, _ := at(t); return x }, func(t *rx.Track) float64 { _, y := at(t); return y }
 	}
 	edge := func(x, y rx.Getter[float64]) h.Node {
-		return h.Fragment(h.Div(layerStill.Sheet(), placedStyle.Sheet(), placed(x, rx.Const(0.0)), h.Div(edgeStyle.Sheet())),
-			h.Div(layerStill.Sheet(), placedStyle.Sheet(), placed(x, y), h.Div(dotStyle.Sheet(), h.Data("tone", "chosen"))))
+		return h.Fragment(h.Div(stillPlace.Sheet(), placed(x, rx.Const(0.0)), h.Div(edgeStyle.Sheet())),
+			h.Div(stillPlace.Sheet(), placed(x, y), h.Div(dotStyle.Sheet(), h.Data("tone", "chosen"))))
 	}
 	return h.If(func(t *rx.Track) bool { _, there := s.stretch.now(t); return there }, func(context.Context) h.Node {
 		fromX, fromY := end(func(e twoEnds) string { return e.from })

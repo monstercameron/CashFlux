@@ -406,7 +406,7 @@ func wayLaneOf(ctx context.Context, s *stage, item rx.Read[drawnWay]) h.Node {
 func wayMarks(item rx.Read[drawnWay]) h.Node {
 	when := func(show func(drawnWay) bool, at func(drawnWay) float64, items ...h.Item) h.Node {
 		return h.If(func(t *rx.Track) bool { return show(item.Get(t)) }, func(context.Context) h.Node {
-			return h.Span(append(items, layerStyle.Sheet(), placedStyle.Sheet(), placed(func(t *rx.Track) float64 { return min(at(item.Get(t)), 1) }, rx.Const(0.0)))...)
+			return h.Span(append(items, layerPlace.Sheet(), placed(func(t *rx.Track) float64 { return min(at(item.Get(t)), 1) }, rx.Const(0.0)))...)
 		})
 	}
 	// late is the tone of the end: red after the day.

@@ -276,7 +276,7 @@ func dots(ctx context.Context, o widgets.MenuOpts) h.Node {
 }
 
 func dotsLazy(ctx context.Context, o widgets.MenuOpts, buildItems func(context.Context) []widgets.MenuEntry) h.Node {
-	o.Size, o.Attrs = kit.SizeSm, []h.Item{rowMenuButton.Sheet()}
+	o.Size, o.Attrs = kit.SizeSm, []h.Item{wideForFingers()}
 	o.IconOnly, o.Leading, o.Variant, o.Placement = true, IconDots.Draw, kit.Ghost, a11y.BottomEnd
 	return lazyMenu(ctx, o, buildItems, stopgap.OpenMenuSupported)
 }

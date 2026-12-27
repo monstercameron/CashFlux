@@ -131,7 +131,7 @@ func (p *walk) draw(ctx context.Context, s *stage) h.Node {
 	return h.Div(pathStyle.Sheet(), h.Data("path", ""), css.BindProp("--stops", func(t *rx.Track) string { return strconv.Itoa(max(1, len(p.stops(t)))) }),
 		h.Div(h.Aria("hidden", "true"), h.Div(pathRoad.Sheet()), road,
 			h.If(func(t *rx.Track) bool { return p.at(t) > 0 }, func(context.Context) h.Node {
-				return h.Div(layerStyle.Sheet(), placedStyle.Sheet(), placed(p.at, rx.Const(0.0)), h.Div(pathHalo.Sheet()))
+				return h.Div(layerPlace.Sheet(), placed(p.at, rx.Const(0.0)), h.Div(pathHalo.Sheet()))
 			}),
 			h.Ol(pathStops.Sheet(), h.ForSlice(p.stops, func(stop PathStop) string { return stop.ID }, func(a, b PathStop) bool { return a == b }, func(_ context.Context, item rx.Read[PathStop], _ rx.Read[int]) h.Node {
 				return p.stop(item)

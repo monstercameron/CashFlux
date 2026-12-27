@@ -436,7 +436,7 @@ func (o ScoreOpts) line(ctx context.Context, s *stage) h.Node {
 	})
 	end := func(t *rx.Track) float64 { n := len(o.Months(t)); return column(n-1, n) }
 	dot := func(points rx.Getter[int], look ...h.Item) h.Node {
-		return h.Div(layerStyle.Sheet(), placedStyle.Sheet(), h.Aria("hidden", "true"), placed(end, func(t *rx.Track) float64 { return down(t, points(t)) }), h.Div(append(look, dotStyle.Sheet())...))
+		return h.Div(layerPlace.Sheet(), h.Aria("hidden", "true"), placed(end, func(t *rx.Track) float64 { return down(t, points(t)) }), h.Div(append(look, dotStyle.Sheet())...))
 	}
 	pointed := func(t *rx.Track) (x, y float64, on bool) {
 		now, pointed := along.active(t)

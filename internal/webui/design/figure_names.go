@@ -29,7 +29,7 @@ func (l *linePicture) names(ctx context.Context) h.Node {
 	other := func(t *rx.Track) string { _, other := l.called(t); return other }
 	name := func(text rx.Getter[string], quiet bool, place func(namePlaces) namePlace) h.Node {
 		at := func(t *rx.Track) namePlace { return place(l.named(t)) }
-		return h.Div(layerStyle.Sheet(), placedStyle.Sheet(), h.Aria("hidden", "true"),
+		return h.Div(layerPlace.Sheet(), h.Aria("hidden", "true"),
 			placed(func(t *rx.Track) float64 { return at(t).x }, func(t *rx.Track) float64 { return at(t).y }),
 			h.Div(markPoint.Sheet(), h.Span(endText.Sheet(), h.Data("other", boolText(quiet)), h.BindAttr("data-side", func(t *rx.Track) string { return string(at(t).at) }), h.Text(text))))
 	}

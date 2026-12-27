@@ -73,7 +73,19 @@ var wordsAtEdge = css.AttrSel(`[data-bare="true"]`, css.Decls("margin-inline-end
 // fingerWide makes a small button with only a picture as wide as a finger needs. Like onFirstLine it
 // reaches into the space around it. Stands in for
 // monstercameron/GoWebFrameWidgets#265.
-var fingerWide = css.Media(ds.Coarse, css.Decls("min-width: var(--fw-touch-target); margin-inline: calc((var(--fw-control-icon-sm) - var(--fw-touch-target)) / 2)"))
+var fingerWide = css.Media(ds.Coarse, css.Decls(fingerWidth))
+
+const fingerWidth = "min-width: var(--fw-touch-target); margin-inline: calc((var(--fw-control-icon-sm) - var(--fw-touch-target)) / 2)"
+
+// wideForFingers gives a button fingerWide with a rule for the whole page. A sheet of its own would be put
+// together with the one of the button again for every row of a list, which takes longer than the rest of
+// the row. The rule has the layer and the weight that fingerWide has on the button.
+// Stands in for a merge that GoWebFrameWerks remembers.
+func wideForFingers() h.Item { return h.Data("finger", "wide") }
+
+func fingerRules() []css.GlobalRule {
+	return []css.GlobalRule{css.GlobalMedia(css.LayerBaseState, ds.Coarse, `[data-finger="wide"]`, css.Decls(fingerWidth))}
+}
 
 // bare marks what ends with a button that shows no edge.
 func bare(last widgets.Action) h.Item {
@@ -209,7 +221,6 @@ var (
 	rowArrowStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("--turn: 0deg; color: var(--fw-muted)"), css.Transform("rotate(var(--turn))"), css.AttrSel(`[aria-expanded="true"]`, css.Decls("--turn: 90deg")), fingerWide)
 	}}
-	rowMenuButton = ds.Lazy{Build: func() css.Sheet { return css.Style(fingerWide) }}
 	// fingerTarget is as wide as a finger needs. What stands beside it moves over.
 	fingerTarget = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Media(ds.Coarse, css.Decls("min-width: var(--fw-touch-target)")))
