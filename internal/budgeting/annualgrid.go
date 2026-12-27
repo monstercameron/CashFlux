@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
-	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -137,15 +136,11 @@ func annualMonthPlan(b domain.Budget, m int, start, end, activeStart time.Time, 
 		return money.Money{}, fmt.Errorf("budget %q monthly plan: %w", b.ID, err)
 	}
 	planAmt := currCum - prevCum
-	if activeStart.After(start) {
-		monthDays := int64(dateutil.DaysBetween(start, end))
-		activeDays := int64(dateutil.DaysBetween(activeStart, end))
-		planAmt, err = money.MulDiv(planAmt, activeDays, monthDays, money.RoundHalfAwayFromZero)
-		if err != nil {
-			return money.Money{}, fmt.Errorf("budget %q partial-month plan: %w", b.ID, err)
-		}
+	planOwn, err := ProrateForRange(money.New(planAmt, yearly.Currency), start, end, activeStart)
+	if err != nil {
+		return money.Money{}, fmt.Errorf("budget %q partial-month plan: %w", b.ID, err)
 	}
-	planBase, err := rates.Convert(money.New(planAmt, yearly.Currency), cur)
+	planBase, err := rates.Convert(planOwn, cur)
 	if err != nil {
 		return money.Money{}, fmt.Errorf("budget %q plan currency: %w", b.ID, err)
 	}
@@ -154,20 +149,13 @@ func annualMonthPlan(b domain.Budget, m int, start, end, activeStart time.Time, 
 
 func buildAnnualRow(b domain.Budget, months [12]NettedLedger, year int, cur string, rates currency.Rates, cov map[string]bool) AnnualGridRow {
 	row := AnnualGridRow{BudgetID: b.ID, Name: b.Name, Saving: b.IsSaving(), PlanTotal: money.Zero(cur), ActualTotal: money.Zero(cur)}
-	var effDay time.Time
-	if !b.EffectiveFrom.IsZero() {
-		effDay = dateutil.CalendarDayUTC(b.EffectiveFrom)
-	}
 	for m := 0; m < 12; m++ {
 		start := time.Date(year, time.Month(m+1), 1, 0, 0, 0, 0, time.UTC)
 		end := time.Date(year, time.Month(m+2), 1, 0, 0, 0, 0, time.UTC)
-		if !effDay.IsZero() && !effDay.Before(end) {
+		activeStart, active := ActiveRange(b, start, end)
+		if !active {
 			row.Cells[m] = AnnualGridCell{Plan: money.Zero(cur), Actual: money.Zero(cur)}
 			continue
-		}
-		activeStart := start
-		if !effDay.IsZero() && effDay.After(start) {
-			activeStart = effDay
 		}
 		planBase, err := annualMonthPlan(b, m, start, end, activeStart, cur, rates)
 		if err != nil {
@@ -203,52 +191,16 @@ func buildAnnualRow(b domain.Budget, months [12]NettedLedger, year int, cur stri
 
 func addAnnualActuals(grid *AnnualGrid, budgets []domain.Budget, months [12]NettedLedger, cur string, rates currency.Rates, covers map[string]map[string]bool) error {
 	spendBudgets := make([]domain.Budget, 0, len(budgets))
-	hasEff := false
 	for i, b := range budgets {
 		if !b.IsSaving() && i < len(grid.Rows) && grid.Rows[i].Error == nil {
 			spendBudgets = append(spendBudgets, b)
-			if !b.EffectiveFrom.IsZero() {
-				hasEff = true
-			}
 		}
 	}
 	union := PrepareSpendUnionWithCovers(spendBudgets, covers)
 	for m := 0; m < 12; m++ {
 		monthActual := money.Zero(cur)
-		start := time.Date(grid.Year, time.Month(m+1), 1, 0, 0, 0, 0, time.UTC)
-		end := time.Date(grid.Year, time.Month(m+2), 1, 0, 0, 0, 0, time.UTC)
-		monthUnion := union
-		midMonth := false
-		if hasEff {
-			active := make([]domain.Budget, 0, len(spendBudgets))
-			for _, b := range spendBudgets {
-				if b.EffectiveFrom.IsZero() {
-					active = append(active, b)
-					continue
-				}
-				eff := dateutil.CalendarDayUTC(b.EffectiveFrom)
-				if eff.Before(end) {
-					active = append(active, b)
-					if eff.After(start) {
-						midMonth = true
-					}
-				}
-			}
-			monthUnion = PrepareSpendUnionWithCovers(active, covers)
-		}
 		for i := range months[m] {
-			activeUnion := monthUnion
-			if midMonth {
-				txDay := months[m][i].Date.UTC()
-				active := make([]domain.Budget, 0, len(spendBudgets))
-				for _, b := range spendBudgets {
-					if b.EffectiveFrom.IsZero() || !txDay.Before(dateutil.CalendarDayUTC(b.EffectiveFrom)) {
-						active = append(active, b)
-					}
-				}
-				activeUnion = PrepareSpendUnionWithCovers(active, covers)
-			}
-			contrib, matched, _ := activeUnion.Contribution(WholeIn(months[m][i], rates, cur))
+			contrib, matched, _ := union.Contribution(WholeIn(months[m][i], rates, cur))
 			if !matched {
 				continue
 			}

@@ -24,8 +24,8 @@ func StartBudget(b domain.Budget, day time.Time, weekStart time.Weekday, payAnch
 
 // StartCarry makes a budget carry money over from the period that contains day.
 func StartCarry(b domain.Budget, day time.Time, weekStart time.Weekday, payAnchor time.Time) (domain.Budget, error) {
-	start, _ := PeriodRangeAnchored(b.Period, day, weekStart, payAnchor)
-	base, err := BudgetBaseAt(b, start)
+	start, end := PeriodRangeAnchored(b.Period, day, weekStart, payAnchor)
+	base, err := BaseInPeriod(b, start, end)
 	if err != nil {
 		return domain.Budget{}, err
 	}

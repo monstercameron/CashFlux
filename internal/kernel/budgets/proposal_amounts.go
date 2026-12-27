@@ -23,8 +23,8 @@ func latestBaseInMonth(b domain.Budget, day time.Time, weekStart time.Weekday, p
 	if len(spans) > 0 {
 		return budgeting.BudgetBaseAt(b, spans[len(spans)-1].LimitAt)
 	}
-	start, _ := budgeting.PeriodRangeAnchored(b.Period, monthStart, weekStart, payday)
-	return budgeting.BudgetBaseAt(b, start)
+	start, end := budgeting.PeriodRangeAnchored(b.Period, monthStart, weekStart, payday)
+	return budgeting.BaseInPeriod(b, start, end)
 }
 
 // budgetAsSaved returns the budget record as SavePlan would leave it if saved
@@ -55,11 +55,17 @@ func (p *planner) rowMonthly(row planRow) (int64, error) {
 // mid-month starts and changes match the Budgets page to the cent.
 func (p *planner) rowMonthlyWith(row planRow, amount money.Money) (int64, error) {
 	if row.budget.IsSaving() {
-		base := amount
-		if !row.New && amount == row.Current && row.savedBase.Currency != "" {
-			base = row.savedBase
+		saved, err := p.budgetAsSaved(row, amount)
+		if err != nil {
+			return 0, err
 		}
-		return p.perMonth(row.budget, base)
+		own, _ := p.figures.Period.For(saved, p.to)
+		start, end := budgeting.PeriodRangeAnchored(saved.Period, own.Anchor, p.weekStart, p.payday)
+		win, err := budgeting.ActivePeriod(saved, start, end)
+		if err != nil {
+			return 0, err
+		}
+		return p.perMonth(saved, win.Base)
 	}
 	saved, err := p.budgetAsSaved(row, amount)
 	if err != nil {

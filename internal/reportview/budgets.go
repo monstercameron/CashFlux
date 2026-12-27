@@ -101,7 +101,11 @@ func buildBudgetAdherenceRow(b domain.Budget, all budgeting.NettedLedger, bounds
 		return row, nil
 	}
 	spentBase := func(start, end time.Time) (int64, error) {
-		spent, err := budgeting.Spent(b, all, start, end, rates)
+		activeStart, active := budgeting.ActiveRange(b, start, end)
+		if !active {
+			return 0, nil
+		}
+		spent, err := budgeting.Spent(b, all, activeStart, end, rates)
 		if err != nil {
 			return 0, err
 		}
@@ -109,12 +113,25 @@ func buildBudgetAdherenceRow(b domain.Budget, all budgeting.NettedLedger, bounds
 		return converted.Amount, err
 	}
 	if b.Period == domain.PeriodMonthly || b.Period == "" {
+		bWithBase := b.WithBaseCurrency(rates.Base)
 		for i := 0; i+1 < len(bounds) && i < 12; i++ {
-			spent, err := spentBase(bounds[i], bounds[i+1])
+			win, err := budgeting.ActivePeriod(bWithBase, bounds[i], bounds[i+1])
 			if err != nil {
 				return BudgetAdherenceRow{}, err
 			}
-			state := adherenceState(spent, row.Limit)
+			if !win.Active {
+				row.Months = append(row.Months, BudgetMonth{Start: bounds[i], Spent: 0, State: AdherenceQuiet})
+				continue
+			}
+			cellLimit, err := rates.Convert(win.Base, rates.Base)
+			if err != nil {
+				return BudgetAdherenceRow{}, err
+			}
+			spent, err := spentBase(win.ActiveStart, bounds[i+1])
+			if err != nil {
+				return BudgetAdherenceRow{}, err
+			}
+			state := adherenceState(spent, cellLimit.Amount)
 			row.Months = append(row.Months, BudgetMonth{Start: bounds[i], Spent: spent, State: state})
 			if state == AdherenceOver {
 				row.MonthsOver++
@@ -191,7 +208,11 @@ func BuildBudgetVariance(budgets []domain.Budget, all budgeting.NettedLedger, ca
 		if planned.Amount <= 0 {
 			continue
 		}
-		sp, err := budgeting.Spent(bg, all, from, to, rates)
+		activeStart, active := budgeting.ActiveRange(bg, from, to)
+		if !active {
+			continue
+		}
+		sp, err := budgeting.Spent(bg, all, activeStart, to, rates)
 		if err != nil {
 			leftOut = append(leftOut, label)
 			continue

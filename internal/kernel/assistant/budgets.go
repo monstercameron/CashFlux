@@ -44,9 +44,15 @@ func (b *books) budgetsAt(day, moment time.Time) (measured, error) {
 		return out, err
 	}
 	input.Accounts = b.Accounts
+	monthEnd := dateutil.AddMonths(dateutil.MonthStart(day), 1)
 	for _, budget := range b.budgets {
-		view := budgeting.EvaluateViewBudget(budget, input)
-		if first := budget.EffectiveFrom; !first.IsZero() && dateutil.CalendarDayUTC(view.Start).Before(dateutil.CalendarDayUTC(first)) {
+		own := input
+		var begun bool
+		if own.Period, begun = input.Period.For(budget, monthEnd); !begun {
+			continue
+		}
+		view := budgeting.EvaluateViewBudget(budget, own)
+		if _, active := budgeting.ActiveRange(budget, view.Start, view.End); !active {
 			continue // It had not begun, so that it has no limit for these days.
 		}
 		if view.Error != nil {

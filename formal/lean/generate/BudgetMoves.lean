@@ -466,6 +466,19 @@ def assistantParityRow (limit spent : Int) (pbt : Nat) : String :=
   "\t".intercalate ["6", toString limit, toString spent, toString pbt,
     toString r.trulyLeft, toString (b01 r.isOver), toString r.overBy]
 
+/-- Kind 7 (11 fields): ActivePeriod mid-period EffectiveFrom proration + pre-start spend exclusion + carry-over.
+Fields: `7, periodCode, base, periodDays, activeDays, preSpend, postSpend, wantBase, wantSpent, wantLeft, wantNextLimit`. -/
+def activePeriodRow (periodCode base periodDays activeDays preSpend postSpend : Nat) : String :=
+  let startDay := periodDays + 1 - activeDays
+  let txns := if activeDays = 0 then [(1, preSpend)] else [(0, preSpend), (startDay, postSpend)]
+  let effStart := if activeDays = 0 then periodDays + 2 else startDay
+  let wantBase := activePeriodBase base periodDays activeDays
+  let wantSpent := activePeriodSpend effStart txns
+  let (carry, nextLim) := activePeriodRollover base periodDays activeDays effStart txns
+  "\t".intercalate ["7", toString periodCode, toString base, toString periodDays, toString activeDays,
+    toString preSpend, toString postSpend, toString wantBase, toString wantSpent,
+    toString carry, toString nextLim]
+
 def explainVectors : List String :=
   let fixedWhy : List (Int × Int × Int × Int × Nat × Int × Nat × Nat × Int) := [
     (0, 10000, 0, 10000, 1, 0, 0, 5000, 20000),                       -- limit 0 -> none
@@ -563,13 +576,45 @@ def explainVectors : List String :=
     (40000,  40000,  0),      -- exact limit -> $0 left, not over
     (40000,  52000,  0)       -- ordinary over -> Over by $120
   ]
+  let fixedActivePeriod : List (Nat × Nat × Nat × Nat × Nat × Nat) := [
+    -- Exact Finding 3: monthly $500 starting Mar 15 (17/31 days) -> $274.19, $60 pre ignored, $100 post -> $174.19 left, $674.19 next
+    (0, 50000,  31, 17, 6000,  10000),
+    -- Monthly day 1 (31/31), last day (1/31), leap Feb mid-month (15/29), pre-start (0/31)
+    (0, 50000,  31, 31, 0,     10000),
+    (0, 50000,  31, 1,  6000,  1000),
+    (0, 50000,  31, 1,  6000,  5000),
+    (0, 50000,  31, 0,  6000,  0),
+    -- Weekly day 1 (7/7), mid-week Wed (4/7), last day Sat (1/7), Tue Mar 31 (5/7)
+    (1, 15000,  7,  7,  0,     3000),
+    (1, 15000,  7,  4,  4000,  3000),
+    (1, 15000,  7,  5,  4000,  12000),
+    (1, 15000,  7,  1,  4000,  1000),
+    -- Quarterly Q1 (90 days): day 1, Mar 15 (17/90), last day Mar 31 (1/90)
+    (4, 150000, 90, 90, 0,     20000),
+    (4, 150000, 90, 17, 6000,  10000),
+    (4, 150000, 90, 1,  6000,  1000),
+    -- Yearly 2026 (365 days): day 1, Mar 15 (292/365), last day Dec 31 (1/365)
+    (5, 600000, 365, 365, 0,    50000),
+    (5, 600000, 365, 292, 6000, 10000),
+    (5, 600000, 365, 1,   6000, 1000)
+  ]
+  let randActivePeriod := (randoms 7951 20).map fun seed =>
+    let p (k : Nat) := next (seed + 29 * k) / 2 ^ 20
+    let pc := match p 1 % 4 with | 0 => 0 | 1 => 1 | 2 => 4 | _ => 5
+    let pd := match pc with | 0 => 31 | 1 => 7 | 4 => 90 | _ => 365
+    let ad := (p 2 % pd) + 1
+    let base := (p 3 % 90000) + 1000
+    let pre := p 4 % 10000
+    let post := p 5 % 40000
+    (pc, base, pd, ad, pre, post)
   (fixedWhy ++ randWhy).map (fun (l, s, pb, td, c, ps, pc, el, pr) => whyOverRow l s pb td c ps pc el pr) ++
   fixedTrueUp.map (fun (c, m, sv, tr, mo, l, lr) => trueUpRow c m sv tr mo l lr) ++
   (fixedPace ++ randPace).map (fun (l, s, cm, el, sp, sv) => paceMarkerRow l s cm el sp sv) ++
   fixedAvg.map (fun (n, s0, s1, s2, s3) => avgSpentRow n s0 s1 s2 s3) ++
   fixedAI.map (fun (bk, op, hl, lm, am, pr, rc, tk, cs) => aiBudgetRow bk op hl lm am pr rc tk cs) ++
   fixedCF.map (fun (n, d, sc) => coverFormulaRow n d sc) ++
-  fixedParity.map (fun (l, s, pbt) => assistantParityRow l s pbt)
+  fixedParity.map (fun (l, s, pbt) => assistantParityRow l s pbt) ++
+  (fixedActivePeriod ++ randActivePeriod).map (fun (pc, b, pd, ad, pre, post) => activePeriodRow pc b pd ad pre post)
 
 def main (args : List String) : IO Unit := do
   write args "budget-moves-cover.tsv" coverVectors

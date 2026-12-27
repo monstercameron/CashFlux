@@ -22,6 +22,7 @@ A figure that stands on two pages comes from one function. The owner writes it, 
 | Contents of files | One `kernel.Files` for every page. | Kernel L |
 | First steps | Home's four. Help and Setup read the same list. | Kernel L |
 | Which possible copies are still open | In `internal/dedupe`, for every page that mentions them. | Kernel J |
+| Budgets starting mid-period | The period in which a budget starts (`EffectiveFrom`) counts with the part of its base limit for the days from `EffectiveFrom` through the end of the period (`round(base * activeDays / periodDays)` half away from zero), and only spending from `EffectiveFrom` onward counts against it (earlier spending stays unbudgeted). `budgeting.ActivePeriod` / `ActiveRange` / `ActiveOn` is the single definition called by Budgets (page, totals, year plan, MonthPlan / "Plan everything", covering, closing, why over), Home, Reports, and Assistant. | Kernel E |
 
 ## 2. Saved data
 

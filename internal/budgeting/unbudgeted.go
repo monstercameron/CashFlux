@@ -49,6 +49,9 @@ func CoverageOf(budgets []domain.Budget, cats []domain.Category) Coverage {
 func (c Coverage) Counts(t domain.Transaction, part *domain.CategorySplit) bool {
 	for _, scope := range c {
 		b := scope.budget
+		if !ActiveOn(b, t.Date) {
+			continue
+		}
 		if b.TracksAnyTag(t.Tags) { // As in ContributionChecked: a tag takes the whole transaction or none of it.
 			if ownsTransactionScope(b, t) {
 				return true

@@ -98,8 +98,8 @@ func PlanCover(budgets []domain.Budget, requests []CoverRequest, in ViewInput) (
 			if amount.Amount > funds.Free.Amount {
 				return nil, fmt.Errorf("%w: %s", ErrInsufficientSource, from.Name)
 			}
-			fromStart, _ := PeriodRangeAnchored(from.Period, in.Period.Own(from).Anchor, in.Period.WeekStart, in.Period.PayCycleAnchor)
-			from, err = coverAdjustment(from, fromStart, -amount.Amount, request.Permanent)
+			fromStart, fromEnd := PeriodRangeAnchored(from.Period, in.Period.Own(from).Anchor, in.Period.WeekStart, in.Period.PayCycleAnchor)
+			from, err = coverAdjustment(from, fromStart, fromEnd, -amount.Amount, request.Permanent)
 			if err != nil {
 				return nil, err
 			}
@@ -134,7 +134,7 @@ func PlanCover(budgets []domain.Budget, requests []CoverRequest, in ViewInput) (
 		}
 		if total.IsPositive() {
 			var err error
-			to, err = coverAdjustment(to, start, total.Amount, request.Permanent)
+			to, err = coverAdjustment(to, start, end, total.Amount, request.Permanent)
 			if err != nil {
 				return nil, err
 			}
@@ -160,11 +160,11 @@ func PlanCover(budgets []domain.Budget, requests []CoverRequest, in ViewInput) (
 // coverAdjustment uses the same checked boost core for every move. Permanent
 // drafts also update their local history, so subsequent requests evaluate the
 // room left by earlier debits. Persistence rebuilds history from stored rows.
-func coverAdjustment(b domain.Budget, start time.Time, delta int64, permanent bool) (domain.Budget, error) {
+func coverAdjustment(b domain.Budget, start, end time.Time, delta int64, permanent bool) (domain.Budget, error) {
 	if !permanent {
 		return b.WithPeriodMoveChecked(start, delta)
 	}
-	base, err := BudgetBaseAt(b, start)
+	base, err := BaseInPeriod(b, start, end)
 	if err != nil {
 		return domain.Budget{}, err
 	}

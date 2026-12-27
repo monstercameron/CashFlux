@@ -82,7 +82,8 @@ func (in saved) changeAmount(tx *kernel.Tx, change Change) error {
 		return err
 	}
 	own := in.of(b)
-	current, err := budgeting.BudgetBaseAt(b, own.start(b.Period))
+	start, end := own.rangeOf(b.Period)
+	current, err := budgeting.BaseInPeriod(b, start, end)
 	if err != nil {
 		return err
 	}
@@ -157,15 +158,28 @@ func (s service) adjusted(r kernel.Reader, adjustment Adjustment) (budgeting.Adj
 	for i := range budgets {
 		budgets[i] = budgets[i].WithBaseCurrency(in.base)
 	}
-	budgets, err = budgeting.AdjustBasesAt(budgets, func(b domain.Budget) time.Time { return in.of(b).start(b.Period) })
-	if err != nil {
-		return fail(err)
-	}
+	overlays := budgeting.AdjustOverlaysAt(budgets, figures)
 	scope := budgeting.AdjustThisPeriod
 	if adjustment.ForGood {
 		scope = budgeting.AdjustEveryPeriod
 	}
-	preview := budgeting.AdjustAllPreviewBPS(budgets, int64(adjustment.Hundredths), scope, budgeting.AdjustOverlaysAt(budgets, figures))
+	for i, b := range budgets {
+		start, end := in.of(b).rangeOf(b.Period)
+		if adjustment.ForGood {
+			base, err := budgeting.BaseInPeriod(b, start, end)
+			if err != nil {
+				return fail(err)
+			}
+			budgets[i].Limit = base
+		} else {
+			win, err := budgeting.ActivePeriod(b, start, end)
+			if err != nil {
+				return fail(err)
+			}
+			budgets[i].Limit = win.Base
+		}
+	}
+	preview := budgeting.AdjustAllPreviewBPS(budgets, int64(adjustment.Hundredths), scope, overlays)
 	if preview.Error != nil {
 		return fail(preview.Error)
 	}
@@ -213,11 +227,12 @@ func (s service) Raise(ctx context.Context, raise Raise) (kernel.Receipt, error)
 }
 
 func (in calendar) raisedThisPeriod(b domain.Budget, by int64) (domain.Budget, error) {
-	start := in.start(b.Period)
-	base, err := budgeting.BudgetBaseAt(b, start)
+	start, end := in.rangeOf(b.Period)
+	win, err := budgeting.ActivePeriod(b, start, end)
 	if err != nil {
 		return b, err
 	}
+	base := win.Base
 	b, err = b.WithPeriodBoostChecked(start, by)
 	if err != nil {
 		return b, tooLarge()
@@ -235,8 +250,8 @@ func (in calendar) raisedThisPeriod(b domain.Budget, by int64) (domain.Budget, e
 }
 
 func (in calendar) raisedForGood(b domain.Budget, by int64) (domain.Budget, error) {
-	start := in.start(b.Period)
-	base, err := budgeting.BudgetBaseAt(b, start)
+	start, end := in.rangeOf(b.Period)
+	base, err := budgeting.BaseInPeriod(b, start, end)
 	if err != nil {
 		return b, err
 	}

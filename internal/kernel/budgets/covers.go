@@ -46,7 +46,8 @@ func (s service) Cover(ctx context.Context, cover Cover) (kernel.Receipt, error)
 			b, before := planned[id], stored[id].WithBaseCurrency(in.base)
 			if cover.ForGood {
 				own := in.of(before)
-				base, err := budgeting.BudgetBaseAt(before, own.start(before.Period))
+				start, end := own.rangeOf(before.Period)
+				base, err := budgeting.BaseInPeriod(before, start, end)
 				if err != nil {
 					return err
 				}
@@ -125,8 +126,8 @@ func checkMove(planned map[string]domain.Budget, to domain.Budget, move Move, fo
 		}
 		free := funds.Free
 		if forGood {
-			fromStart, _ := budgeting.PeriodRangeAnchored(from.Period, in.Period.Own(from).Anchor, in.Period.WeekStart, in.Period.PayCycleAnchor)
-			if base, err := budgeting.BudgetBaseAt(from, fromStart); err == nil && base.Amount-1 < free.Amount {
+			fromStart, fromEnd := budgeting.PeriodRangeAnchored(from.Period, in.Period.Own(from).Anchor, in.Period.WeekStart, in.Period.PayCycleAnchor)
+			if base, err := budgeting.BaseInPeriod(from, fromStart, fromEnd); err == nil && base.Amount-1 < free.Amount {
 				free = money.New(max(base.Amount-1, 0), free.Currency)
 			}
 		}

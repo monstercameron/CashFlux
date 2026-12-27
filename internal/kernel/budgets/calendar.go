@@ -82,6 +82,11 @@ func (c calendar) start(p domain.Period) time.Time {
 	return start
 }
 
+// rangeOf returns the half-open period [start, end) that is looked at.
+func (c calendar) rangeOf(p domain.Period) (time.Time, time.Time) {
+	return budgeting.PeriodRangeAnchored(p, c.day, c.weekStart, c.payday)
+}
+
 // figures loads what evaluating budgets needs.
 func (c calendar) figures(r kernel.Reader) (budgeting.ViewInput, error) {
 	transactions, err := kernel.List(r, kernel.Transactions)

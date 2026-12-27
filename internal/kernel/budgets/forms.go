@@ -58,7 +58,8 @@ func form(r kernel.Reader, b domain.Budget, in calendar) (Form, error) {
 		return Form{}, err
 	}
 	b = b.WithBaseCurrency(in.base)
-	amount, err := budgeting.BudgetBaseAt(b, in.of(b).start(b.Period))
+	start, end := in.of(b).rangeOf(b.Period)
+	amount, err := budgeting.BaseInPeriod(b, start, end)
 	if err != nil {
 		return Form{}, err
 	}

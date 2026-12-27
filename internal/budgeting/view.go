@@ -184,6 +184,7 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 	// For an active in-progress period (now strictly between start and end),
 	// "Spent so far" and the observed pace rate count expenses posted through
 	// the household's current calendar day, excluding future-dated entries (#144).
+	spendStart, active := ActiveRange(b, start, end)
 	spendEnd := end
 	if !p.Now.IsZero() && p.Now.After(start) && p.Now.Before(end) {
 		nowWall := dateutil.WallClockUTC(p.Now)
@@ -192,18 +193,24 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 			spendEnd = cutoff
 		}
 	}
-	// All current-period checks only read transactions in [start, end).
-	periodTxns := in.periodTxns(start, end)
+	// All current-period checks only read transactions in [spendStart, end).
+	var periodTxns []domain.Transaction
+	if active {
+		periodTxns = in.periodTxns(start, end)
+		if spendStart.After(start) {
+			periodTxns = transactionsInPeriod(periodTxns, spendStart, end)
+		}
+	}
 	periodLedger := NettedLedger(periodTxns)
-	st, err := evaluateWith(eval, periodLedger, start, spendEnd, in.Rates, DefaultNearThreshold, func(id string) bool { return eval.TracksCategory(id) || v.Covers[id] })
+	st, err := evaluateWith(eval, periodLedger, spendStart, spendEnd, in.Rates, DefaultNearThreshold, func(id string) bool { return eval.TracksCategory(id) || v.Covers[id] })
 	if err != nil {
 		v.fail("evaluate budget", err)
 		return v
 	}
-	st.End = end
+	st.Start, st.End = start, end
 	smoothingBudget := b
 	smoothingBudget.CategoryIDs = ScopeOf(b, v.Covers).CategoryIDs
-	offset, items, err := SmoothingLandingItemsWithRates(smoothingBudget, in.Recurring, periodTxns, start, end, in.Rates)
+	offset, items, err := SmoothingLandingItemsWithRates(smoothingBudget, in.Recurring, periodTxns, spendStart, end, in.Rates)
 	if err != nil {
 		v.fail("calculate smoothed budget spend", err)
 		return v
@@ -224,11 +231,16 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 	commitBudget.CategoryIDs = ScopeOf(b, v.Covers).CategoryIDs
 	if !b.IsSaving() && !b.TrackingOnly {
 		ended := !p.Now.IsZero() && !p.Now.Before(end)
-		if ended {
+		switch {
+		case !active:
+			cur := st.Remaining.Currency
+			v.Committed = CommittedResult{Required: money.Zero(cur), PaidByTransfer: money.Zero(cur), Committed: money.Zero(cur), Free: st.Remaining}
+			v.FreeAfterCommitted = st.Remaining
+		case ended:
 			// An ended period has no bills still to come, only what was already paid by transfer.
 			var paid money.Money
 			var transferItems []CommittedItem
-			paid, transferItems, err = paidByTransferWithAccounts(commitBudget, in.Recurring, periodTxns, in.Accounts, start, end, st.Remaining.Currency, in.Rates)
+			paid, transferItems, err = paidByTransferWithAccounts(commitBudget, in.Recurring, periodTxns, in.Accounts, spendStart, end, st.Remaining.Currency, in.Rates)
 			if err == nil {
 				var free money.Money
 				free, err = PeriodLeft(st.Remaining, paid)
@@ -244,8 +256,8 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 					v.FreeAfterCommitted = free
 				}
 			}
-		} else {
-			v.Committed, err = CommittedWithAccounts(commitBudget, in.Recurring, periodTxns, in.Accounts, st.Remaining, start, end, in.Rates)
+		default:
+			v.Committed, err = CommittedWithAccounts(commitBudget, in.Recurring, periodTxns, in.Accounts, st.Remaining, spendStart, end, in.Rates)
 			if err == nil {
 				var afterTransfer money.Money
 				afterTransfer, err = PeriodLeft(st.Remaining, v.Committed.PaidByTransfer)
@@ -260,7 +272,7 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 			v.FreeAfterCommitted = money.Money{}
 		}
 	}
-	v.Early = periodage.Of(start, end, p.Now).Early()
+	v.Early = periodage.Of(spendStart, end, p.Now).Early()
 	v.PeriodStatus = periodStatus(start, end, p.Now, v.Early)
 	if v.PeriodStatus != PeriodEarly {
 		v.Early = false
@@ -270,8 +282,8 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 	}
 	postedRecurring := money.Zero(st.Spent.Currency)
 	var matchErr error
-	if !b.IsSaving() && !b.TrackingOnly {
-		postedRecurring, matchErr = PostedRecurring(commitBudget, in.Recurring, periodTxns, start, end, st.Spent.Currency, in.Rates)
+	if !b.IsSaving() && !b.TrackingOnly && active {
+		postedRecurring, matchErr = PostedRecurring(commitBudget, in.Recurring, periodTxns, spendStart, end, st.Spent.Currency, in.Rates)
 		if matchErr != nil {
 			v.issue("match posted recurring spending", matchErr)
 		}
@@ -295,7 +307,7 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 	case pacePrepErr != nil:
 		pace = Pace{Error: pacePrepErr}
 	default:
-		pace = ProjectBudgetPace(st, postedRecurring, scheduledRecurring, start, end, p.Now)
+		pace = ProjectBudgetPace(st, postedRecurring, scheduledRecurring, spendStart, end, p.Now)
 	}
 	v.Projection = pace
 	if pace.Error != nil {
@@ -316,8 +328,8 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 	}
 	if remainingForDaily > 0 {
 		from := p.Now
-		if from.Before(start) {
-			from = start // a period that has not begun is spread over its own days
+		if from.Before(spendStart) {
+			from = spendStart // a period that has not begun is spread over its active days
 		}
 		left := int((end.Sub(from) + 23*time.Hour) / (24 * time.Hour))
 		if left > 0 {
@@ -371,13 +383,13 @@ func PostedRecurring(budget domain.Budget, recurrings []domain.Recurring, posted
 func (v *ViewBudget) effectiveBudget(in ViewInput) domain.Budget {
 	b, p := v.Budget, in.Period
 	eval := b
-	base, err := BudgetBaseAt(b, v.Start)
+	win, err := ActivePeriod(b, v.Start, v.End)
 	if err != nil {
 		v.fail("resolve budget base", err)
 		return eval
 	}
-	eval.Limit = base
-	v.Status.Base = base
+	eval.Limit = win.Base
+	v.Status.Base = win.Base
 	if in.Carries(b) {
 		chain, err := EvaluateRolloverView(b, in, v.Covers)
 		if err != nil {
@@ -399,9 +411,9 @@ func (v *ViewBudget) effectiveBudget(in ViewInput) domain.Budget {
 	} else if in.PoolRollover && !b.IsSaving() && !b.TrackingOnly {
 		start, end := PreviousPeriodRangeAnchored(b.Period, p.Anchor, p.WeekStart, p.PayCycleAnchor)
 		previous := b
-		previousBase, err := BudgetBaseAt(b, start)
-		previous.Limit = previousBase
-		if err == nil {
+		prevWin, err := ActivePeriod(b, start, end)
+		previous.Limit = prevWin.Base
+		if err == nil && prevWin.Active {
 			// Only funded adjustments (moved from another budget) carry forward as pooled leftover.
 			// Positive unfunded top-ups ("from nowhere", recorded in PeriodTopups) do not create next month's income.
 			boost := previous.PeriodBoost(start)
@@ -414,15 +426,18 @@ func (v *ViewBudget) effectiveBudget(in ViewInput) domain.Budget {
 		}
 		var prev Status
 		var prevLeft money.Money
-		if err == nil {
+		if err == nil && prevWin.Active {
 			prevTxns := in.periodTxns(start, end)
-			prev, err = evaluateWith(previous, NettedLedger(prevTxns), start, end, in.Rates, DefaultNearThreshold, func(id string) bool { return previous.TracksCategory(id) || v.Covers[id] })
+			if prevWin.ActiveStart.After(start) {
+				prevTxns = transactionsInPeriod(prevTxns, prevWin.ActiveStart, end)
+			}
+			prev, err = evaluateWith(previous, NettedLedger(prevTxns), prevWin.ActiveStart, end, in.Rates, DefaultNearThreshold, func(id string) bool { return previous.TracksCategory(id) || v.Covers[id] })
 			if err == nil {
 				var paid money.Money
 				if !b.IsSaving() {
 					commitBudget := b
 					commitBudget.CategoryIDs = ScopeOf(b, v.Covers).CategoryIDs
-					paid, err = PaidByTransferWithAccounts(commitBudget, in.Recurring, prevTxns, in.Accounts, start, end, prev.Remaining.Currency, in.Rates)
+					paid, err = PaidByTransferWithAccounts(commitBudget, in.Recurring, prevTxns, in.Accounts, prevWin.ActiveStart, end, prev.Remaining.Currency, in.Rates)
 				}
 				if err == nil {
 					prevLeft, err = PeriodLeft(prev.Remaining, paid)
@@ -459,11 +474,15 @@ func (v *ViewBudget) previousPeriod(in ViewInput) {
 	p := in.Period
 	start, end := PreviousPeriodRangeAnchored(v.Budget.Period, p.Anchor, p.WeekStart, p.PayCycleAnchor)
 	eval := v.Budget
-	base, err := BudgetBaseAt(eval, start)
+	prevWin, err := ActivePeriod(eval, start, end)
 	if err != nil {
 		v.issue("resolve previous budget base", err)
 		return
 	}
+	if !prevWin.Active {
+		return
+	}
+	base := prevWin.Base
 	eval.Limit, err = base.Add(money.New(eval.PeriodBoosts[PeriodKeyWithWeekStart(eval.Period, start, p.PayCycleAnchor, p.WeekStart)], base.Currency))
 	if err != nil {
 		v.issue("apply previous budget boost", err)
@@ -473,14 +492,18 @@ func (v *ViewBudget) previousPeriod(in ViewInput) {
 		eval.Limit = v.Rollover.Prior[len(v.Rollover.Prior)-1].EffectiveCap
 	}
 	prevTxns := in.periodTxns(start, end)
-	prev, err := evaluateWith(eval, NettedLedger(prevTxns), start, end, in.Rates, DefaultNearThreshold, func(id string) bool { return eval.TracksCategory(id) || v.Covers[id] })
+	if prevWin.ActiveStart.After(start) {
+		prevTxns = transactionsInPeriod(prevTxns, prevWin.ActiveStart, end)
+	}
+	prev, err := evaluateWith(eval, NettedLedger(prevTxns), prevWin.ActiveStart, end, in.Rates, DefaultNearThreshold, func(id string) bool { return eval.TracksCategory(id) || v.Covers[id] })
 	if err != nil {
 		v.issue("evaluate prior budget spending", err)
 		return
 	}
+	prev.Start, prev.End = start, end
 	smoothingBudget := eval
 	smoothingBudget.CategoryIDs = ScopeOf(eval, v.Covers).CategoryIDs
-	offset, _, err := SmoothingLandingItemsWithRates(smoothingBudget, in.Recurring, prevTxns, start, end, in.Rates)
+	offset, _, err := SmoothingLandingItemsWithRates(smoothingBudget, in.Recurring, prevTxns, prevWin.ActiveStart, end, in.Rates)
 	if err == nil {
 		prev, err = ApplySmoothingOffsetChecked(prev, offset, DefaultNearThreshold)
 	}

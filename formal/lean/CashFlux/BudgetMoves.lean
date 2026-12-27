@@ -1668,4 +1668,101 @@ theorem assistant_matches_budgets_page (limit spent : Int) (paidByTransfer : Nat
     subst hz
     simp
 
+/-- Exact model of `budgeting.ActivePeriod` (`internal/budgeting/effective.go`):
+prorates a budget's standing base limit for the `activeDays` from `EffectiveFrom` through the
+end of a `periodDays`-day period, rounded half away from zero. Returns `0` before the budget
+starts (`activeDays = 0`) and exact `base` when active for the whole period (`periodDays ≤ activeDays`). -/
+def activePeriodBase (base periodDays activeDays : Nat) : Nat :=
+  if periodDays = 0 ∨ activeDays = 0 then 0
+  else if periodDays ≤ activeDays then base
+  else roundNat (base * activeDays) periodDays
+
+/-- Only spending on or after `startDay` counts against a budget (`budgeting.ActiveOn`). -/
+def activePeriodSpend (startDay : Nat) (txns : List (Nat × Nat)) : Nat :=
+  ((txns.filter fun t => decide (startDay ≤ t.1)).map Prod.snd).sum
+
+/-- Opening partial period carry-out and next full period effective limit under rollover
+(`EvaluateRolloverView` calling `ActivePeriod` and `ActiveOn`). -/
+def activePeriodRollover (base periodDays activeDays startDay : Nat) (txns : List (Nat × Nat)) :
+    Int × Int :=
+  let lim0 : Int := (activePeriodBase base periodDays activeDays : Int)
+  let spent0 : Int := (activePeriodSpend startDay txns : Int)
+  let carry := lim0 - spent0
+  (carry, (base : Int) + carry)
+
+/-- **`ActivePeriod` gives 0 before start, exact `base` from day 1, and never exceeds `base`
+for any mid-period or last-day start.** -/
+theorem activePeriodBase_bounds (base periodDays activeDays : Nat) :
+    (activeDays = 0 → activePeriodBase base periodDays activeDays = 0) ∧
+    (0 < periodDays → periodDays ≤ activeDays → activePeriodBase base periodDays activeDays = base) ∧
+    activePeriodBase base periodDays activeDays ≤ base := by
+  refine ⟨?_, ?_, ?_⟩
+  · intro h0; unfold activePeriodBase; simp [h0]
+  · intro hp hge
+    unfold activePeriodBase
+    have hnot : ¬(periodDays = 0 ∨ activeDays = 0) := by omega
+    simp [hnot, hge]
+  · unfold activePeriodBase
+    split
+    · exact Nat.zero_le _
+    · split
+      · exact Nat.le_refl _
+      · rename_i h1 h2
+        have hp : 0 < periodDays := by omega
+        have hle : base * activeDays ≤ periodDays * base := by
+          rw [Nat.mul_comm periodDays base]
+          exact Nat.mul_le_mul_left base (by omega)
+        exact Budgets.roundNat_le (base * activeDays) periodDays base hp hle
+
+/-- **For a monthly budget in base currency, `ActivePeriod` equals `BuildAnnualGrid`'s
+`annualCellPlan` to the last minor unit** for day 1, mid-month, and last-day starts alike. -/
+theorem activePeriodBase_matches_annualMonthly (base m startDay monthDays : Nat)
+    (hmd : 0 < monthDays) (hd1 : 1 ≤ startDay) (hd2 : startDay ≤ monthDays) :
+    activePeriodBase base monthDays (monthDays + 1 - startDay) =
+      annualCellPlan base 0 m m startDay monthDays 1 1 false := by
+  have hfull : annualFullMonthOwn base 0 m = base := by
+    have hmul : ∀ k, roundNat (base * 12 * k) 12 = base * k := by
+      intro k
+      unfold roundNat
+      have hassoc : base * 12 * k = (base * k) * 12 := by
+        rw [Nat.mul_right_comm]
+      have h1 : 2 * (base * 12 * k) + 12 = 12 + (base * k) * 24 := by
+        rw [hassoc]; omega
+      rw [h1, Nat.add_mul_div_right 12 _ (by decide : 0 < 24)]
+      have h0 : 12 / 24 = 0 := by decide
+      omega
+    change roundNat (base * 12 * (m + 1)) 12 - roundNat (base * 12 * m) 12 = base
+    rw [hmul (m + 1), hmul m, Nat.mul_add, Nat.mul_one]
+    omega
+  have hconv : ∀ n, convNat 1 1 n = n := by
+    intro n
+    unfold convNat roundNat
+    omega
+  unfold annualCellPlan
+  simp only [Bool.false_or, Nat.lt_irrefl, decide_false, hfull, hconv]
+  unfold activePeriodBase
+  have hnz : ¬(monthDays = 0 ∨ monthDays + 1 - startDay = 0) := by omega
+  simp only [hnz, ↓reduceIte]
+  by_cases h1 : startDay = 1
+  · subst h1
+    simp
+  · have hgt : 1 < startDay := by omega
+    have hnotge : ¬(monthDays ≤ monthDays + 1 - startDay) := by omega
+    have hnotgt : ¬(monthDays < startDay) := by omega
+    simp [hgt, hnotge, hnotgt]
+
+/-- **A pre-start transaction (`day < startDay`) never changes period spend or next-period carry.** -/
+theorem activePeriodSpend_ignores_prestart (base periodDays activeDays startDay txDay amt : Nat)
+    (txns : List (Nat × Nat)) (hpre : txDay < startDay) :
+    activePeriodSpend startDay ((txDay, amt) :: txns) = activePeriodSpend startDay txns ∧
+    activePeriodRollover base periodDays activeDays startDay ((txDay, amt) :: txns) =
+      activePeriodRollover base periodDays activeDays startDay txns := by
+  have hsp : activePeriodSpend startDay ((txDay, amt) :: txns) = activePeriodSpend startDay txns := by
+    unfold activePeriodSpend
+    have hnot : ¬(startDay ≤ txDay) := by omega
+    simp [decide_eq_false hnot]
+  refine ⟨hsp, ?_⟩
+  unfold activePeriodRollover
+  rw [hsp]
+
 end CashFlux.BudgetMoves

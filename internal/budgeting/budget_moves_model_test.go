@@ -279,12 +279,12 @@ func checkFlexOverVector(t *testing.T, row int, v []int64) {
 	}
 }
 
-// TestTrueUpAndPaceMarkerMatchTheProvedModel compares budgeting.SuggestTrueUps and
-// budgeting.ProjectPaceMarker against formal/lean/CashFlux/BudgetMoves.lean via
-// budget-moves-explain.tsv (kinds 1 and 2).
+// TestTrueUpAndPaceMarkerMatchTheProvedModel compares budgeting.SuggestTrueUps,
+// budgeting.ProjectPaceMarker, and budgeting.ActivePeriod against
+// formal/lean/CashFlux/BudgetMoves.lean via budget-moves-explain.tsv (kinds 1, 2, 7).
 func TestTrueUpAndPaceMarkerMatchTheProvedModel(t *testing.T) {
 	lines := leanvectors.Lines(t, "budget-moves-explain.tsv")
-	checkedTU, checkedPM := 0, 0
+	checkedTU, checkedPM, checkedAP := 0, 0, 0
 	for idx, line := range lines {
 		v := parseBudgetMovesInts(t, idx+1, line)
 		switch v[0] {
@@ -294,10 +294,86 @@ func TestTrueUpAndPaceMarkerMatchTheProvedModel(t *testing.T) {
 		case 2:
 			checkedPM++
 			checkPaceMarkerVector(t, idx+1, v)
+		case 7:
+			checkedAP++
+			checkActivePeriodVector(t, idx+1, v)
 		}
 	}
-	if checkedTU < 9 || checkedPM < 35 {
-		t.Fatalf("checked trueUp=%d paceMarker=%d, want >= 9 and >= 35", checkedTU, checkedPM)
+	if checkedTU < 9 || checkedPM < 35 || checkedAP < 30 {
+		t.Fatalf("checked trueUp=%d paceMarker=%d activePeriod=%d, want >= 9, >= 35, >= 30", checkedTU, checkedPM, checkedAP)
+	}
+}
+
+func checkActivePeriodVector(t *testing.T, row int, v []int64) {
+	t.Helper()
+	period, base := budgetMovesPeriod(t, v[1]), v[2]
+	periodDays, activeDays := int(v[3]), int(v[4])
+	preSpend, postSpend := v[5], v[6]
+	wantBase, wantSpent, wantLeft, wantNextLimit := v[7], v[8], v[9], v[10]
+
+	var start, end time.Time
+	switch period {
+	case domain.PeriodWeekly:
+		start, end = time.Date(2026, 3, 15, 0, 0, 0, 0, time.UTC), time.Date(2026, 3, 22, 0, 0, 0, 0, time.UTC)
+	case domain.PeriodMonthly:
+		start, end = time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
+	case domain.PeriodQuarterly:
+		start, end = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
+	case domain.PeriodYearly:
+		start, end = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	default:
+		t.Fatalf("row %d: unsupported period %s", row, period)
+	}
+	if gotDays := int(end.Sub(start) / (24 * time.Hour)); gotDays != periodDays {
+		t.Fatalf("row %d: period %s days=%d, vector=%d", row, period, gotDays, periodDays)
+	}
+	eff := end.AddDate(0, 0, -activeDays)
+	if activeDays == 0 {
+		eff = end
+	}
+	b := domain.Budget{
+		ID: "b1", Name: "Food", CategoryID: "c1", Period: period,
+		Limit: money.New(base, "USD"), EffectiveFrom: eff,
+		LimitHistory: map[string]int64{eff.Format(time.DateOnly): base},
+		Rollover:     true, RolloverStart: start,
+	}
+	win, err := budgeting.ActivePeriod(b, start, end)
+	if err != nil {
+		t.Fatalf("row %d: ActivePeriod err: %v", row, err)
+	}
+	if win.Active != (activeDays > 0) || win.Base.Amount != wantBase {
+		t.Fatalf("row %d: ActivePeriod=(active=%t base=%d), want (%t, %d)", row, win.Active, win.Base.Amount, activeDays > 0, wantBase)
+	}
+	var txns []domain.Transaction
+	if preSpend > 0 && eff.After(start) {
+		txns = append(txns, domain.Transaction{
+			ID: "pre", AccountID: "chk", CategoryID: "c1", Date: start, Amount: money.New(-preSpend, "USD"),
+		})
+	}
+	if postSpend > 0 && activeDays > 0 {
+		txns = append(txns, domain.Transaction{
+			ID: "post", AccountID: "chk", CategoryID: "c1", Date: eff, Amount: money.New(-postSpend, "USD"),
+		})
+	}
+	ledger := budgeting.NewNettedLedger(txns, nil)
+	in := budgeting.ViewInput{
+		Ledger: &ledger, Transactions: txns, Rates: currency.Rates{Base: "USD"}, Base: "USD",
+		Period: budgeting.ViewPeriod{Anchor: start, Now: end, WeekStart: time.Sunday},
+	}
+	got := budgeting.EvaluateViewBudget(b, in)
+	if !got.Valid {
+		t.Fatalf("row %d: EvaluateViewBudget invalid: %v", row, got.Error)
+	}
+	if got.Status.Base.Amount != wantBase || got.Status.Spent.Amount != wantSpent || got.Status.Remaining.Amount != wantLeft {
+		t.Fatalf("row %d: opening=(base=%d spent=%d left=%d), want (%d, %d, %d)",
+			row, got.Status.Base.Amount, got.Status.Spent.Amount, got.Status.Remaining.Amount, wantBase, wantSpent, wantLeft)
+	}
+	if activeDays > 0 {
+		in.Period.Anchor, in.Period.Now = end, end.AddDate(0, 0, 1)
+		next := budgeting.EvaluateViewBudget(b, in)
+		if !next.Valid || next.Status.Limit.Amount != wantNextLimit {
+			t.Fatalf("row %d: next period limit=%d (valid=%t), want %d", row, next.Status.Limit.Amount, next.Valid, wantNextLimit)
+		}
 	}
 }
 

@@ -18,17 +18,28 @@ type PlanSpan struct {
 }
 
 // PlanLimitSpans splits [coveredStart, coveredEnd) at any LimitHistory change
-// dates for budgets shorter than a month (weekly, biweekly, semimonthly).
-// Budgets of a month or longer keep a single span evaluated at monthStart.
+// dates for budgets shorter than a month (weekly, biweekly, semimonthly), after
+// clipping the window to [EffectiveFrom, coveredEnd) via ActiveRange. Budgets
+// of a month or longer keep a single clipped span whose LimitAt is monthStart
+// (advanced to EffectiveFrom when the budget starts mid-month).
 func PlanLimitSpans(b domain.Budget, monthStart, coveredStart, coveredEnd time.Time) []PlanSpan {
+	activeStart, active := ActiveRange(b, coveredStart, coveredEnd)
+	if !active {
+		return nil
+	}
+	coveredStart = activeStart
 	switch b.Period {
 	case domain.PeriodWeekly, domain.PeriodBiweekly, domain.PeriodSemimonthly:
 	default:
-		return []PlanSpan{{Start: coveredStart, End: coveredEnd, LimitAt: monthStart}}
-	}
-	begins := dateutil.DayStart(b.EffectiveFrom)
-	if !begins.IsZero() && !begins.Before(coveredEnd) {
-		return []PlanSpan{{Start: coveredStart, End: coveredEnd, LimitAt: coveredStart}}
+		limitAt := monthStart
+		if !b.EffectiveFrom.IsZero() {
+			eff := dateutil.CalendarDayUTC(b.EffectiveFrom)
+			effLocal := time.Date(eff.Year(), eff.Month(), eff.Day(), 0, 0, 0, 0, monthStart.Location())
+			if effLocal.After(limitAt) {
+				limitAt = effLocal
+			}
+		}
+		return []PlanSpan{{Start: coveredStart, End: coveredEnd, LimitAt: limitAt}}
 	}
 	loc := coveredStart.Location()
 	var cuts []time.Time
@@ -41,9 +52,6 @@ func PlanLimitSpans(b domain.Budget, monthStart, coveredStart, coveredEnd time.T
 		if !d.After(coveredStart) || !d.Before(coveredEnd) {
 			continue
 		}
-		if !begins.IsZero() && !d.After(begins) {
-			continue
-		}
 		cuts = append(cuts, d)
 	}
 	slices.SortFunc(cuts, func(a, b time.Time) int { return a.Compare(b) })
@@ -51,16 +59,8 @@ func PlanLimitSpans(b domain.Budget, monthStart, coveredStart, coveredEnd time.T
 	out := make([]PlanSpan, 0, len(cuts)+1)
 	cur := coveredStart
 	for _, cut := range cuts {
-		at := cur
-		if !begins.IsZero() && begins.After(at) {
-			at = begins
-		}
-		out = append(out, PlanSpan{Start: cur, End: cut, LimitAt: at})
+		out = append(out, PlanSpan{Start: cur, End: cut, LimitAt: cur})
 		cur = cut
 	}
-	at := cur
-	if !begins.IsZero() && begins.After(at) {
-		at = begins
-	}
-	return append(out, PlanSpan{Start: cur, End: coveredEnd, LimitAt: at})
+	return append(out, PlanSpan{Start: cur, End: coveredEnd, LimitAt: cur})
 }

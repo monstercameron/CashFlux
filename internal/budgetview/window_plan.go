@@ -41,7 +41,7 @@ func WindowPlan(statuses []budgeting.Status, start, end time.Time, rates currenc
 			budgetExcluded := false
 			for _, span := range spans {
 				base, err := budgeting.BudgetBaseAt(budget, span.LimitAt)
-				if !status.Start.IsZero() && status.Start.Equal(span.LimitAt) && status.Base.Currency != "" {
+				if !status.Start.IsZero() && status.Start.Equal(span.LimitAt) && status.Base.Currency != "" && budgeting.ActiveOn(budget, status.Start) {
 					base = status.Base
 				}
 				if err != nil {

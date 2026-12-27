@@ -145,7 +145,11 @@ func (p picture) fromGoals(v budgeting.ViewBudget) (money.Money, error) {
 	if !p.hasGoalPaid || v.Budget.IsSaving() {
 		return money.Zero(v.Status.Spent.Currency), nil
 	}
-	sum, err := budgeting.SpentRollup(v.Budget, p.goalPaid, v.Start, budgeting.UnbudgetedCutoffEnd(v.Start, v.End, p.now), p.rates, v.Covers)
+	activeStart, active := budgeting.ActiveRange(v.Budget, v.Start, v.End)
+	if !active {
+		return money.Zero(v.Status.Spent.Currency), nil
+	}
+	sum, err := budgeting.SpentRollup(v.Budget, p.goalPaid, activeStart, budgeting.UnbudgetedCutoffEnd(v.Start, v.End, p.now), p.rates, v.Covers)
 	if sum.Amount > v.Status.Spent.Amount {
 		sum = v.Status.Spent // A bill that is spread over months counts with its part of this one.
 	}

@@ -248,10 +248,15 @@ func (p picture) why(line Line, v budgeting.ViewBudget, shopName func(string) st
 	}
 	covers := func(id string) bool { return v.Budget.TracksCategory(id) || v.Covers[id] }
 	ledger, code := *p.figures.Ledger, v.Status.Spent.Currency
+	activeStart, active := budgeting.ActiveRange(v.Budget, v.Start, v.End)
 	until := budgeting.UnbudgetedCutoffEnd(v.Start, v.End, p.now)
-	drivers, err := budgeting.TopDrivers(v.Budget, ledger, v.Start, until, p.rates, covers, shopsShown, shopName)
-	if err != nil {
-		return Why{}, err
+	var drivers []budgeting.Driver
+	var err error
+	if active && activeStart.Before(until) {
+		drivers, err = budgeting.TopDrivers(v.Budget, ledger, activeStart, until, p.rates, covers, shopsShown, shopName)
+		if err != nil {
+			return Why{}, err
+		}
 	}
 	var most int64
 	for i, d := range drivers {
@@ -260,7 +265,10 @@ func (p picture) why(line Line, v budgeting.ViewBudget, shopName func(string) st
 		}
 		out.Shops = append(out.Shops, Shop{Name: d.Label, Amount: money.New(d.Amount, d.Currency), Last: d.Date})
 	}
-	counted := slices.Clone(budgeting.Contributing(v.Budget, ledger, v.Start, until, covers))
+	var counted []domain.Transaction
+	if active && activeStart.Before(until) {
+		counted = slices.Clone(budgeting.Contributing(v.Budget, ledger, activeStart, until, covers))
+	}
 	slices.SortStableFunc(counted, func(a, b domain.Transaction) int { return b.Date.Compare(a.Date) })
 	for _, t := range counted {
 		out.TransactionIDs = append(out.TransactionIDs, t.ID)
@@ -270,7 +278,9 @@ func (p picture) why(line Line, v budgeting.ViewBudget, shopName func(string) st
 	if v.HasPrior {
 		start, end := budgeting.PreviousPeriodRangeAnchored(v.Budget.Period, p.day, p.weekStart, p.payday)
 		before = v.Prior.Spent.Amount
-		out.PreviousPayments = budgeting.ContributingCount(v.Budget, ledger, start, end, covers)
+		if prevStart, ok := budgeting.ActiveRange(v.Budget, start, end); ok {
+			out.PreviousPayments = budgeting.ContributingCount(v.Budget, ledger, prevStart, end, covers)
+		}
 	}
 	found, _ := budgetview.ExplainOver(v.Status, most, out.Payments, before, out.PreviousPayments)
 	out.Reason = reasons[found.Reason]

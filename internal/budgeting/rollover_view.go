@@ -78,7 +78,7 @@ func EvaluateRolloverView(b domain.Budget, in ViewInput, covers map[string]bool)
 	postedByPeriod := make(map[time.Time][]domain.Transaction)
 	txnsByPeriod := make(map[time.Time][]domain.Transaction)
 	for _, t := range ledger {
-		if t.Date.Before(first) {
+		if t.Date.Before(first) || !ActiveOn(b, t.Date) {
 			continue
 		}
 		ps, _ := PeriodRangeAnchored(b.Period, t.Date, p.WeekStart, p.PayCycleAnchor)
@@ -116,10 +116,17 @@ func EvaluateRolloverView(b domain.Budget, in ViewInput, covers map[string]bool)
 		if !end.After(start) {
 			return RolloverView{}, fmt.Errorf("rollover period did not advance")
 		}
-		base, err := BudgetBaseAt(b, start)
+		win, err := ActivePeriod(b, start, end)
 		if err != nil {
 			return RolloverView{}, err
 		}
+		if !win.Active {
+			zero := money.Zero(b.Limit.Currency)
+			inputs = append(inputs, RolloverPeriod{Start: start, Base: zero, Boost: zero, Spend: zero, PaidByTransfer: zero})
+			start = end
+			continue
+		}
+		base := win.Base
 		boost := money.New(b.PeriodBoosts[PeriodKeyWithWeekStart(b.Period, start, p.PayCycleAnchor, p.WeekStart)], base.Currency)
 		spend := spends[start]
 		if spend.Currency == "" {
@@ -127,7 +134,7 @@ func EvaluateRolloverView(b domain.Budget, in ViewInput, covers map[string]bool)
 		}
 		smoothingBudget := b
 		smoothingBudget.CategoryIDs = ScopeOf(b, covers).CategoryIDs
-		offset, _, err := SmoothingLandingItemsWithRates(smoothingBudget, in.Recurring, postedByPeriod[start], start, end, in.Rates)
+		offset, _, err := SmoothingLandingItemsWithRates(smoothingBudget, in.Recurring, postedByPeriod[start], win.ActiveStart, end, in.Rates)
 		if err != nil {
 			return RolloverView{}, fmt.Errorf("rollover smoothing: %w", err)
 		}
@@ -144,7 +151,7 @@ func EvaluateRolloverView(b domain.Budget, in ViewInput, covers map[string]bool)
 		if !b.IsSaving() {
 			commitBudget := b
 			commitBudget.CategoryIDs = ScopeOf(b, covers).CategoryIDs
-			paidByTransfer, err = PaidByTransferWithAccounts(commitBudget, in.Recurring, txnsByPeriod[start], in.Accounts, start, end, b.Limit.Currency, in.Rates)
+			paidByTransfer, err = PaidByTransferWithAccounts(commitBudget, in.Recurring, txnsByPeriod[start], in.Accounts, win.ActiveStart, end, b.Limit.Currency, in.Rates)
 			if err != nil {
 				return RolloverView{}, fmt.Errorf("rollover transfer-paid bills: %w", err)
 			}

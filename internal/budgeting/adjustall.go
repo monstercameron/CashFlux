@@ -93,7 +93,7 @@ func AdjustOverlaysAt(budgets []domain.Budget, in ViewInput) AdjustOverlays {
 	for _, b := range budgets {
 		in.Period = view.Own(b)
 		if v := EvaluateViewBudget(b, in); v.Valid {
-			if overlay, err := money.Sub(v.Status.Limit.Amount, b.Limit.Amount); err == nil {
+			if overlay, err := money.Sub(v.Status.Limit.Amount, v.Status.Base.Amount); err == nil {
 				out[b.ID] = overlay
 			}
 			continue

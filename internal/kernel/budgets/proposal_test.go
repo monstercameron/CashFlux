@@ -278,8 +278,9 @@ func TestProposalMatchesPageAcrossPeriodsAndMidMonthChanges(t *testing.T) {
 			t.Fatal(err)
 		}
 		before := page(t, api, dec)
-		if before.Planned.Amount != usd(190833) {
-			t.Fatalf("before Planned = %v, want $1,908.33", before.Planned.Amount)
+		// Coffee ($25/wk = $108.33/mo) starts Dec 27 (5 of 31 days -> $17.47), plus Rent $1,200 + Food $600 = $1,817.47.
+		if before.Planned.Amount != usd(181747) {
+			t.Fatalf("before Planned = %v, want $1,817.47", before.Planned.Amount)
 		}
 		prop := propose(t, api, budgets.PlanAsk{Day: dec.From, Start: budgets.StartNow, RestID: "food"})
 		coffeeRow := prop.Rows[slices.IndexFunc(prop.Rows, func(r budgets.ProposalRow) bool { return r.ID == "coffee" })]
@@ -297,9 +298,10 @@ func TestProposalMatchesPageAcrossPeriodsAndMidMonthChanges(t *testing.T) {
 		if afterDec.Unassigned == nil || *afterDec.Unassigned != usd(0) || afterDec.Planned.Amount != usd(300000) {
 			t.Errorf("December after save: Planned=%v Unassigned=%v, want $3,000 / $0", afterDec.Planned.Amount, afterDec.Unassigned)
 		}
+		// In January, Coffee runs all 31 days ($108.33 instead of Dec's prorated $17.47 -> +$90.86).
 		afterJan := page(t, api, jan)
-		if afterJan.Unassigned == nil || *afterJan.Unassigned != usd(0) || afterJan.Planned.Amount != usd(300000) {
-			t.Errorf("January after save: Planned=%v Unassigned=%v, want $3,000 / $0", afterJan.Planned.Amount, afterJan.Unassigned)
+		if afterJan.Unassigned == nil || *afterJan.Unassigned != usd(-9086) || afterJan.Planned.Amount != usd(309086) {
+			t.Errorf("January after save: Planned=%v Unassigned=%v, want $3,090.86 / -$90.86", afterJan.Planned.Amount, afterJan.Unassigned)
 		}
 		if _, err := f.Undo(t.Context(), rec); err != nil {
 			t.Fatal(err)

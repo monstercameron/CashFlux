@@ -141,7 +141,8 @@ func (s service) Edit(ctx context.Context, edit Edit) (kernel.Receipt, error) {
 
 // withAmount gives b, whose history is still that of before, its period and amount.
 func (in calendar) withAmount(b, before domain.Budget, period domain.Period, amount money.Money) (domain.Budget, error) {
-	current, err := budgeting.BudgetBaseAt(before, in.start(before.Period))
+	start, end := in.rangeOf(before.Period)
+	current, err := budgeting.BaseInPeriod(before, start, end)
 	if err != nil {
 		return b, err
 	}

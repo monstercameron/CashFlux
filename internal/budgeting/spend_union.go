@@ -66,6 +66,9 @@ func PrepareSpendUnionWithCovers(budgets []domain.Budget, covers map[string]map[
 func (u SpendUnion) Contribution(txn domain.Transaction) (money.Money, bool, []ViewIssue) {
 	var issues []ViewIssue
 	contribute := func(scope spendUnionScope, row domain.Transaction) (money.Money, bool) {
+		if !ActiveOn(scope.budget, row.Date) {
+			return money.Money{}, false
+		}
 		amount, ok, err := ContributionChecked(scope.budget, row, func(id string) bool { return scope.covers[id] })
 		if err != nil {
 			issues = append(issues, ViewIssue{Operation: "evaluate selected-period budget spending", BudgetID: scope.budget.ID, Err: err})
@@ -116,6 +119,9 @@ func (u SpendUnion) Contribution(txn domain.Transaction) (money.Money, bool, []V
 func (u SpendUnion) AttributedContribution(txn domain.Transaction) (map[string]money.Money, bool, []ViewIssue) {
 	var issues []ViewIssue
 	contribute := func(scope spendUnionScope, row domain.Transaction) (money.Money, bool) {
+		if !ActiveOn(scope.budget, row.Date) {
+			return money.Money{}, false
+		}
 		amount, ok, err := ContributionChecked(scope.budget, row, func(id string) bool { return scope.covers[id] })
 		if err != nil {
 			issues = append(issues, ViewIssue{Operation: "evaluate selected-period budget spending", BudgetID: scope.budget.ID, Err: err})

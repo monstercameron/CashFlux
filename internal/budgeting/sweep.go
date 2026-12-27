@@ -170,7 +170,11 @@ func EvaluateSweepWithMethodology(budgets []domain.Budget, in ViewInput, cfg Swe
 	}
 	var statuses []Status
 	for _, b := range ViewBudgets(budgets, memberID) {
-		if !cfg.eligibleForSweep(b, householdMethod) || !b.EffectiveFrom.IsZero() && b.EffectiveFrom.After(in.Period.Anchor) {
+		if !cfg.eligibleForSweep(b, householdMethod) {
+			continue
+		}
+		start, end := PeriodRangeAnchored(b.Period, in.Period.Anchor, in.Period.WeekStart, in.Period.PayCycleAnchor)
+		if _, active := ActiveRange(b, start, end); !active {
 			continue
 		}
 		statuses = append(statuses, EvaluateViewBudget(b, in).Status)
