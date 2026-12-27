@@ -4,6 +4,20 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: budgets after the seventh audit
+
+The largest fault was in the leftover: a bill paid by transfer (a card or loan payment) was planned but
+never counted as spent, so the sample December claimed $1,207.03 left where $107.03 was. Leftover,
+closing, headline and "What you usually spend" now read the same payments. Saving and tracking-only
+budgets are out of the leftover, and weekly budgets count by the weeks that end in the month.
+
+Reviewing the lane turned up one more: the income suggested from paychecks skipped a paycheck without
+an exchange rate and said nothing. It is a `kernel.Total` now, so the page names the currency, and it
+uses the cadence table the bills already use instead of a second copy.
+
+Still open: `formal/budgets/Budgets.tla` describes the old leftover rule. The code is tested, but that
+part of the specification does not yet cover it.
+
 ## 2026-12-27: advice that agrees with the pages
 
 The mortgage fault came from one subtraction. What is paid ahead was measured against the payment with its taxes and insurance, so one more cent on the mortgage took $400 off the next debt. `paidAhead` in `Debt.lean` leaves them out and is proved never to lower another debt when more is paid; 216 vectors run through the Go code. The distance of a part of the investments from its target is worked out from the exact values and rounded once, and is proved never to point the other way than the amount to move. The lane ran both proofs.

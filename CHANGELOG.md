@@ -7,6 +7,10 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- Your plan asks for the money your goals need this month.
+- A budget page before your first budget says when your budgets start, and lets you open that month or start them now.
+- How you budget offers the pay you entered as your monthly income, and names a currency it leaves out for want of an exchange rate.
+- Each category can be marked as a need or a want, in the plan and in the category form. The starter essentials are needs.
 - Transactions can show the payments of one bill, by link, booking or match, also when the bank writes another name. The bill's page links to it, and saved views keep it.
 - After paying a different amount for a bill, "Use $62 from now on" changes what the bill expects, in one step that can be undone.
 - Added Lean proofs with test numbers for "Plan everything": what is left to plan (`BudgetsTotals`), all budgets as one (`BudgetsWhole`), the proposed plan (`BudgetsProposal`), and moving the leftover and closing a month with an exact undo (`BudgetsClosing`), with 655 test numbers in all.
@@ -22,6 +26,9 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- Extra payments to a debt goal are planned above bills, and its payoff month agrees with the Debt page.
+- An empty plan offers "Add budget".
+- "Decide what gets it" opens the plan of the month it talks about, and to-do links from a budget keep the budget, month and member.
 - Debt and Loans say that another amount is paid every month, and Debt points to Allocate for paying once. Goals says in one sentence that this month is done, how many goals are still behind and how much is free.
 - An account can keep its rates by day. Interest, payoff plans, Debt, Allocate, Home, the health score and forecasts use the rate that applies on the day. Older files load unchanged.
 - Matching payments to bills looks only at the days around the open bills.
@@ -44,6 +51,14 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- People who may only look are not offered "Set aside".
+- Budgets that only track give no pace alerts.
+- A plan that cannot be saved shows why next to the field, and an amount that is too large says so.
+- Raising a budget without taking the money from somewhere no longer counts as income of the next month.
+- Closing a month counts every budget week that ends in it.
+- The plan and the Budgets page agree to the cent when a weekly or two-weekly budget starts or changes during a month.
+- Saving budgets and budgets that only track no longer add to what is left over.
+- A bill paid by transfer no longer counts as money left over. The headline and "What you usually spend" name such bills too.
 - Investments no longer says a part is more than you want when it is less. Spanish categories for gains and returns count as returns.
 - Insights says when months cannot be compared for want of an exchange rate, and the link of "payments have no category" opens exactly the payments it counted.
 - Allocate no longer offers "Share out" when all of it would stay where it is, and names the step that Fix my finances is on.
