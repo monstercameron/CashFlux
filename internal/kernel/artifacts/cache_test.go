@@ -122,3 +122,42 @@ func TestFileUsesCacheDepsInvalidationAndVisibility(t *testing.T) {
 		t.Fatalf("next day viewer uses=%d hidden=%d, want 1 and 1", len(nextDay.Uses), nextDay.HiddenUses)
 	}
 }
+
+func TestFileUsesCacheDistinguishesSameDayOffsetChanges(t *testing.T) {
+	f := kerneltest.New(t)
+	// Both zones have Location().String() == "" while UTC offsets differ by 10 hours on the same day.
+	anonWest := time.FixedZone("", -5*3600)
+	anonEast := time.FixedZone("", +5*3600)
+	attachedAt := time.Date(2026, time.March, 1, 23, 0, 0, 0, time.UTC)
+
+	kerneltest.Seed(t, f, kernel.Artifacts, domain.Artifact{
+		ID: "art-1", Name: "Receipt", Kind: "receipt", CreatedAt: attachedAt,
+	})
+	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{
+		ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking,
+		Currency: "USD", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared,
+		DocRefs: []domain.AccountDocRef{{ArtifactID: "art-1", AttachedAt: attachedAt}},
+	})
+
+	api := New(f.Kernel)
+	f.Clock.Set(time.Date(2026, time.March, 3, 12, 0, 0, 0, anonWest))
+	west, err := api.File(t.Context(), "art-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantWest := time.Date(2026, time.March, 1, 0, 0, 0, 0, time.UTC)
+	if len(west.Uses) != 1 || !west.Uses[0].Day.Equal(wantWest) {
+		t.Fatalf("west Uses = %+v, want Day=%v", west.Uses, wantWest)
+	}
+
+	// Switch to anonEast on the same calendar day 2026-03-03 (Location().String() is still "").
+	f.Clock.Set(time.Date(2026, time.March, 3, 12, 0, 0, 0, anonEast))
+	east, err := api.File(t.Context(), "art-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantEast := time.Date(2026, time.March, 2, 0, 0, 0, 0, time.UTC)
+	if len(east.Uses) != 1 || !east.Uses[0].Day.Equal(wantEast) {
+		t.Fatalf("east Uses = %+v, want Day=%v (west was %v)", east.Uses, wantEast, west.Uses[0].Day)
+	}
+}

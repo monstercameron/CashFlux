@@ -14,6 +14,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/cancelwatch"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
@@ -38,8 +39,7 @@ func (s service) Review(ctx context.Context) (Review, error) {
 
 func (s service) review(r kernel.Reader) (Review, error) {
 	now := s.k.Now()
-	key := s.k.Today().Format(time.DateOnly)
-	return kernel.Cached(r, "recurring.review", key, reviewDeps, cloneReview, func() (Review, error) {
+	return kernel.Cached(r, "recurring.review", dateutil.DayZoneKey(now), reviewDeps, cloneReview, func() (Review, error) {
 		book, err := dues.Read(r, now)
 		if err != nil {
 			return Review{}, err
@@ -63,8 +63,7 @@ var reviewDeps = []string{
 }
 
 func (b records) review(r kernel.Reader) (Review, error) {
-	key := b.Today.Format(time.DateOnly)
-	return kernel.Cached(r, "recurring.review", key, reviewDeps, cloneReview, func() (Review, error) {
+	return kernel.Cached(r, "recurring.review", dateutil.DayZoneKey(b.now), reviewDeps, cloneReview, func() (Review, error) {
 		return b.reviewUncached(r)
 	})
 }

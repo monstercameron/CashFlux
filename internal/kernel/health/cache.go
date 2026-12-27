@@ -25,8 +25,7 @@ var pageCacheDeps = []string{
 }
 
 func cachedPage(r kernel.Reader, now time.Time, build func() (Page, error)) (Page, error) {
-	key := dateutil.CalendarDayUTC(now).Format(time.DateOnly)
-	return kernel.Cached(r, "health.page", key, pageCacheDeps, clonePage, build)
+	return kernel.Cached(r, "health.page", dateutil.DayZoneKey(now), pageCacheDeps, clonePage, build)
 }
 
 func clonePtr[T any](p *T) *T {

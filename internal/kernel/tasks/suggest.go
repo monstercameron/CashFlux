@@ -86,10 +86,9 @@ func scanCached(r kernel.Reader, now time.Time) ([]tasksuggest.Suggestion, error
 }
 
 func suggestScanKey(now time.Time) string {
-	zone, off := now.Zone()
 	wall := dateutil.WallClockUTC(now)
 	midnight := wall.Hour() == 0 && wall.Minute() == 0 && wall.Second() == 0 && wall.Nanosecond() == 0
-	return fmt.Sprintf("%s %s %d %t", now.Format(time.DateOnly), zone, off, midnight)
+	return fmt.Sprintf("%s\x00%t", dateutil.DayZoneKey(now), midnight)
 }
 
 func cloneScanned(in []tasksuggest.Suggestion) []tasksuggest.Suggestion {

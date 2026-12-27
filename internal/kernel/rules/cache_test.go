@@ -135,3 +135,47 @@ func TestTryPastCacheDepsInvalidationAndParity(t *testing.T) {
 		t.Fatalf("later Changes = %d, want 0", later.Changes)
 	}
 }
+
+func TestTryPastCacheDistinguishesSameDayOffsetChanges(t *testing.T) {
+	f := kerneltest.New(t)
+	anonWest := time.FixedZone("", -5*3600)
+	anonEast := time.FixedZone("", +5*3600)
+
+	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{
+		ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD",
+	})
+	kerneltest.Seed(t, f, kernel.Categories, domain.Category{
+		ID: "food", Name: "Food", Kind: domain.KindExpense,
+	})
+	kerneltest.Seed(t, f, kernel.Rules, engine.Rule{
+		ID: "r1", Match: "market", SetCategoryID: "food", Order: 0,
+	})
+	// At 2025-03-31 23:00 UTC on today 2026-03-03 (LastTwelveMonths starts on 2025-04-01):
+	// - In anonWest (UTC-5): RecordedDay is 2025-03-31 (excluded -> 0 matches).
+	// - In anonEast (UTC+5): RecordedDay is 2025-04-01 (included -> 1 match).
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{
+		ID: "tx-tz", AccountID: "chk", Payee: "Market", Desc: "Market",
+		Date:   time.Date(2025, time.March, 31, 23, 0, 0, 0, time.UTC),
+		Amount: money.New(-500, "USD"),
+	})
+
+	api := New(f.Kernel)
+	past := Past{Since: LastTwelveMonths, How: Fill}
+	f.Clock.Set(time.Date(2026, time.March, 3, 12, 0, 0, 0, anonWest))
+	west, err := api.TryPast(t.Context(), past)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if west.Changes != 0 {
+		t.Fatalf("west TryPast Changes = %d, want 0", west.Changes)
+	}
+
+	f.Clock.Set(time.Date(2026, time.March, 3, 12, 0, 0, 0, anonEast))
+	east, err := api.TryPast(t.Context(), past)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if east.Changes != 1 || len(east.List) != 1 || east.List[0].Transaction.ID != "tx-tz" {
+		t.Fatalf("east TryPast = %+v, want 1 match (tx-tz)", east)
+	}
+}

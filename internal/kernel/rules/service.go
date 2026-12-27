@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/ruleapply"
@@ -185,7 +186,7 @@ func clonePastTrial(in PastTrial) PastTrial {
 }
 
 func tryPastCached(r kernel.Reader, now, today time.Time, past Past) (PastTrial, error) {
-	key := today.Format(time.DateOnly) + "\x00" + now.Location().String() + "\x00" + past.RuleID + "\x00" + string(past.Since) + "\x00" + string(past.How)
+	key := dateutil.DayZoneKey(now) + "\x00" + past.RuleID + "\x00" + string(past.Since) + "\x00" + string(past.How)
 	return kernel.Cached(r, "rules.tryPast", key, tryPastDeps, clonePastTrial, func() (PastTrial, error) {
 		if past.RuleID != "" {
 			if _, err := kernel.Require(r, kernel.Rules, past.RuleID); err != nil {

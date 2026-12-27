@@ -55,8 +55,7 @@ type pageBaseCache struct {
 }
 
 func cachedSnapshot(r kernel.Reader, now time.Time) (debtSnapshot, error) {
-	key := dateutil.CalendarDayUTC(now).Format(time.DateOnly)
-	return kernel.Cached(r, "debt.snapshot", key, snapshotCacheDeps, cloneSnapshot, func() (debtSnapshot, error) {
+	return kernel.Cached(r, "debt.snapshot", dateutil.DayZoneKey(now), snapshotCacheDeps, cloneSnapshot, func() (debtSnapshot, error) {
 		return buildSnapshot(r, now)
 	})
 }
@@ -129,7 +128,7 @@ func buildSnapshot(r kernel.Reader, now time.Time) (debtSnapshot, error) {
 }
 
 func cachedPageBase(r kernel.Reader, now time.Time) (debtSnapshot, pageBaseCache, error) {
-	key := dateutil.CalendarDayUTC(now).Format(time.DateOnly)
+	key := dateutil.DayZoneKey(now)
 	snap, err := cachedSnapshot(r, now)
 	if err != nil {
 		return debtSnapshot{}, pageBaseCache{}, err

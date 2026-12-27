@@ -9,6 +9,7 @@ package dateutil
 
 import (
 	"fmt"
+	"strconv"
 	"time"
 )
 
@@ -169,4 +170,13 @@ func WallClockUTC(now time.Time) time.Time {
 	y, m, d := now.Date()
 	h, min, sec := now.Clock()
 	return time.Date(y, m, d, h, min, sec, now.Nanosecond(), time.UTC)
+}
+
+// DayZoneKey returns a cache key for the calendar day and timezone (zone name and UTC offset in
+// seconds) of now. Use it in derived-cache keys for answers that call RecordedDay or otherwise
+// depend on the clock's timezone: unlike now.Location().String(), it distinguishes DST offset
+// changes under "Local" and distinct unnamed time.FixedZone offsets on the same calendar day.
+func DayZoneKey(now time.Time) string {
+	name, offset := now.Zone()
+	return CalendarDayUTC(now).Format(time.DateOnly) + "\x00" + name + "\x00" + strconv.Itoa(offset)
 }

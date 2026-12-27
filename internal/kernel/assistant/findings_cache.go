@@ -4,7 +4,6 @@ package assistant
 
 import (
 	"slices"
-	"strconv"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
@@ -29,8 +28,7 @@ var findingsDeps = []string{
 }
 
 func findingsCacheKey(now time.Time) string {
-	zoneName, zoneOffset := now.Zone()
-	return dateutil.CalendarDayUTC(now).Format(time.DateOnly) + "|" + zoneName + "|" + strconv.Itoa(zoneOffset)
+	return dateutil.DayZoneKey(now)
 }
 
 func cachedFindings(r kernel.Reader, now time.Time) (found, error) {

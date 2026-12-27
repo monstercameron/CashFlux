@@ -49,9 +49,8 @@ var pageWithShownDeps = []string{
 // shared derived cache. On a cache miss it also returns the loaded moment so OpenWall can run
 // m.wall(q) without calling made.Read a second time. CanEdit is always applied by the caller.
 func cachedPageWithShown(r kernel.Reader, now time.Time) (pageWithShownResult, *moment, error) {
-	key := dateutil.CalendarDayUTC(now).Format(time.DateOnly)
 	var built *moment
-	res, err := kernel.Cached(r, "studio.pageWithShown", key, pageWithShownDeps, clonePageWithShown, func() (pageWithShownResult, error) {
+	res, err := kernel.Cached(r, "studio.pageWithShown", dateutil.DayZoneKey(now), pageWithShownDeps, clonePageWithShown, func() (pageWithShownResult, error) {
 		m, err := read(r, now, "")
 		if err != nil {
 			return pageWithShownResult{}, err
@@ -69,8 +68,7 @@ func cachedPageWithShown(r kernel.Reader, now time.Time) (pageWithShownResult, *
 // cachedReady returns the ready starter tiles from the kernel's derived cache so opening a Studio
 // wall that already has tiles does not compute them before somebody scrolls to the starter panel.
 func cachedReady(r kernel.Reader, now time.Time) ([]Ready, error) {
-	key := dateutil.CalendarDayUTC(now).Format(time.DateOnly)
-	return kernel.Cached(r, "studio.ready", key, pageWithShownDeps, cloneReadyList, func() ([]Ready, error) {
+	return kernel.Cached(r, "studio.ready", dateutil.DayZoneKey(now), pageWithShownDeps, cloneReadyList, func() ([]Ready, error) {
 		m, err := read(r, now, "")
 		if err != nil {
 			return nil, err

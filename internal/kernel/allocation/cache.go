@@ -64,8 +64,7 @@ type allocBase struct {
 }
 
 func cachedBook(r kernel.Reader, now time.Time) (*book, error) {
-	key := dateutil.CalendarDayUTC(now).Format(time.DateOnly)
-	base, err := kernel.Cached(r, "allocation.base", key, baseCacheDeps, cloneBase, func() (allocBase, error) {
+	base, err := kernel.Cached(r, "allocation.base", dateutil.DayZoneKey(now), baseCacheDeps, cloneBase, func() (allocBase, error) {
 		return buildBase(r, now)
 	})
 	if err != nil {
