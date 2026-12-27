@@ -269,6 +269,7 @@
 		"goals.problem.count": "Escribe un número de registros de 1 a 1000.",
 		"goals.problem.currency": "El importe tiene que estar en la moneda de la cuenta.",
 		"goals.problem.custom": "«%s» no está bien rellenado.",
+		"goals.rule.onePayer": "Las metas «%s» y «%s» pagarían las dos «%s».",
 		"goals.problem.debtTaken": "La meta «%[2]s» ya paga «%[1]s».",
 		"goals.problem.empty": "Escribe un importe mayor que cero.",
 		"goals.problem.finished": "«%s» está terminada. Recupérala primero.",

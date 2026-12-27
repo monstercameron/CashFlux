@@ -108,6 +108,7 @@ const ReadsShort
 const ReadsStreak
 const ReadsToGo
 const ReadsUntil
+const RuleOnePayer
 const Same
 const Shared
 const Sooner

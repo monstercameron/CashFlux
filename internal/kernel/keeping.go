@@ -3,7 +3,6 @@
 package kernel
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 
@@ -63,7 +62,7 @@ func (tx *Tx) touched() Touched {
 // Keep makes an invariant of rules between records that the forms keep, so that no other way of writing
 // can break them: above all an Undo of an older change, which leaves later ones as they are and starts
 // no reaction. Each rule returns the breaches among what was touched and calls the function that the form
-// asks. The error is a Problem, and also an ErrConflict.
+// asks. The error is an InvalidError.
 //
 // Books that break a rule already stay usable: a command is refused only for a breach that was not there
 // before it. An Undo that puts back what stood together once is not refused either, so that the Undo right
@@ -123,10 +122,9 @@ func (tx *Tx) Refuse(found ...Breach) error {
 	return nil
 }
 
-// Breaks is the error of an invariant that a change would break: a Problem, and also an ErrConflict.
-func Breaks(problem Problem) error {
-	return fmt.Errorf("%w: %w", ErrConflict, &InvalidError{Problems: []Problem{problem}})
-}
+// Breaks is the error of an invariant that a change would break. It is no ErrConflict: a form that reads
+// the records again and saves once more would be refused once more.
+func Breaks(problem Problem) error { return &InvalidError{Problems: []Problem{problem}} }
 
 // Undoing reports whether the command is an Undo or a Redo, though not one that puts another household
 // in place. For a rule that Keep can't say, because it is about what a record was before.

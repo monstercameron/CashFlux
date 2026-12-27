@@ -590,4 +590,7 @@ const (
 	ProblemRoundUpGoal = "goals.problem.roundUpGoal"
 	// ProblemRoundUpTwice means that a workflow already moves the round-ups of the month (#519).
 	ProblemRoundUpTwice = rounding.ProblemInWorkflows
+	// RuleOnePayer means that two goals would pay off one debt, so that a payment counts for both. The
+	// arguments are the names of the goals and of the debt.
+	RuleOnePayer = "goals.rule.onePayer"
 )

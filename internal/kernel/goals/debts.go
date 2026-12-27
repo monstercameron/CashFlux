@@ -113,12 +113,48 @@ func untaken(r kernel.Reader, debt domain.Account, goalID string) error {
 	if err != nil {
 		return err
 	}
-	for _, other := range all {
-		if _, pays := goalplan.DebtOf(other, []domain.Account{debt}); pays && other.ID != goalID {
+	for _, other := range payers(debt, all) {
+		if other.ID != goalID {
 			return problem("account", ProblemDebtTaken, debt.Name, other.Name)
 		}
 	}
 	return nil
+}
+
+// payers are the goals that pay off a debt. There is one at most, also after a goal is reopened or comes
+// back, and after an account becomes a debt.
+func payers(debt domain.Account, goals []domain.Goal) (out []domain.Goal) {
+	for _, goal := range goals {
+		if _, pays := goalplan.DebtOf(goal, []domain.Account{debt}); pays {
+			out = append(out, goal)
+		}
+	}
+	return out
+}
+
+// onePayer finds the debts that two goals pay off.
+func onePayer(r kernel.Reader, _ kernel.Touched) ([]kernel.Breach, error) {
+	accounts, err := kernel.List(r, kernel.Accounts)
+	if err != nil {
+		return nil, err
+	}
+	goals, err := kernel.List(r, kernel.Goals)
+	if err != nil {
+		return nil, err
+	}
+	var out []kernel.Breach
+	for _, debt := range accounts {
+		pay := payers(debt, goals)
+		for i, one := range pay {
+			for _, other := range pay[i+1:] {
+				out = append(out, kernel.Breach{
+					Problem: kernel.Problem{Field: "account", Code: RuleOnePayer, Args: []any{one.Name, other.Name, debt.Name}},
+					Records: []kernel.RecordRef{kernel.RefOf(kernel.Goals, one.ID), kernel.RefOf(kernel.Goals, other.ID), kernel.RefOf(kernel.Accounts, debt.ID)},
+				})
+			}
+		}
+	}
+	return out, nil
 }
 
 // paidAmount returns what was paid off on a debt goal in its own currency (or zero when no exchange

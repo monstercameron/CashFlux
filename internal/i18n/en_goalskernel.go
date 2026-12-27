@@ -45,6 +45,7 @@ var goalsKernelKeys = Catalog{
 	// %s = name of the account.
 	"goals.problem.noDebt": "“%s” is not a debt. Choose a loan, a card or another debt.",
 	// %[1]s = name of the debt, %[2]s = name of the goal that pays it off.
+	"goals.rule.onePayer":     "The goals “%s” and “%s” would both pay off “%s”.",
 	"goals.problem.debtTaken": "The goal “%[2]s” pays off “%[1]s” already.",
 	// %[1]s = name of the goal, %[2]s = name of the debt.
 	"goals.problem.paysDebt": "“%[1]s” grows when you pay “%[2]s”, so nothing is set aside for it.",

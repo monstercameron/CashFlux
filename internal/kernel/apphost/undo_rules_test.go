@@ -20,6 +20,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/activity"
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/kernel/categories"
+	"github.com/monstercameron/CashFlux/internal/kernel/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel/household"
 	"github.com/monstercameron/CashFlux/internal/kernel/investments"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
@@ -113,6 +114,11 @@ func (u *undoing) budget(id, name, categoryID string) kernel.Receipt {
 	u.t.Helper()
 	added, err := u.h.Budgets.Add(u.ctx, budgets.Draft{ID: id, Name: name, OwnerID: domain.GroupOwnerID, CategoryIDs: []string{categoryID}, Period: budgets.Monthly, Amount: dollars(500_00), Day: aprilDay(15)})
 	return u.done(added.Receipt, err)
+}
+
+func (u *undoing) goal(id, accountID string) (kernel.Receipt, error) {
+	target := dollars(1200_00)
+	return u.h.Goals.Add(u.ctx, goals.Draft{ID: id, Name: "Goal " + id, Measure: goals.Money, Currency: "USD", Target: &target, AccountID: accountID, OwnerID: domain.GroupOwnerID})
 }
 
 func aprilDay(day int) time.Time { return time.Date(2026, time.April, day, 0, 0, 0, 0, time.UTC) }
@@ -331,5 +337,74 @@ func TestUndoBringsNoPaymentBackToAnotherKindOfAccount(t *testing.T) {
 	u.thereAndBack(turned)
 	if got := u.undo(gone.EntryID); got != "" {
 		t.Errorf("the account is what it was, and still %q", got)
+	}
+}
+
+// problemCode returns the code of what is wrong, or "" when nothing is.
+func problemCode(t *testing.T, err error) string {
+	t.Helper()
+	var invalid *kernel.InvalidError
+	if err != nil && !errors.As(err, &invalid) {
+		t.Fatal(err)
+	}
+	if invalid == nil {
+		return ""
+	}
+	return invalid.Problems[0].Code
+}
+
+// One payment counts for one goal, whichever way a second one would come to pay off the same debt.
+func TestOneGoalPaysOffADebt(t *testing.T) {
+	t.Run("a removed goal comes back", func(t *testing.T) {
+		u := newUndoing(t)
+		u.account("v", "Visa", domain.TypeCreditCard, 1200_00)
+		u.done(u.goal("g1", "v"))
+		freed, err := u.h.Goals.Remove(u.ctx, "g1")
+		gone := u.done(freed.Receipt, err)
+		second := u.done(u.goal("g2", "v"))
+		u.refused(gone.EntryID, goals.RuleOnePayer)
+		u.thereAndBack(second)
+		if got := u.undo(gone.EntryID); got != "" {
+			t.Errorf("no other goal pays it off any more, and still %q", got)
+		}
+	})
+	t.Run("a finished goal is reopened", func(t *testing.T) {
+		u := newUndoing(t)
+		u.account("v", "Visa", domain.TypeCreditCard, 1200_00)
+		u.done(u.goal("g1", "v"))
+		freed, err := u.h.Goals.Finish(u.ctx, "g1")
+		finished := u.done(freed.Receipt, err)
+		u.done(u.goal("g2", "v"))
+		_, err = u.h.Goals.Reopen(u.ctx, "g1")
+		if got := problemCode(t, err); got != goals.RuleOnePayer {
+			t.Errorf("reopened, or refused for %q", got)
+		}
+		u.refused(finished.EntryID, goals.RuleOnePayer)
+	})
+	t.Run("an account with two goals becomes a debt", func(t *testing.T) {
+		u := newUndoing(t)
+		u.account("v", "Jar", domain.TypeSavings, 0)
+		u.done(u.goal("g1", "v"))
+		u.done(u.goal("g2", "v"))
+		_, err := u.editAccount("v", func(e *accounts.Edit) { e.Type = domain.TypeCreditCard })
+		if got := problemCode(t, err); got != goals.RuleOnePayer {
+			t.Errorf("turned, or refused for %q", got)
+		}
+	})
+}
+
+// Money was set aside in an account that was a debt before.
+func TestUndoLeavesNoMoneySetAsideInADebt(t *testing.T) {
+	u := newUndoing(t)
+	u.account("v", "Jar", domain.TypeCreditCard, 0)
+	turned := u.done(u.editAccount("v", func(e *accounts.Edit) { e.Type = domain.TypeSavings }))
+	u.done(u.goal("g1", "a"))
+	moved, err := u.h.Accounts.Transfer(u.ctx, accounts.Transfer{ID: "tr", FromAccountID: "a", ToAccountID: "v", Amount: dollars(300_00)})
+	u.done(moved.Receipt, err)
+	amount := dollars(200_00)
+	aside, err := u.h.Goals.SetAside(u.ctx, goals.SetAside{ID: "s1", GoalID: "g1", AccountID: "v", Amount: &amount})
+	u.done(aside.Receipt, err)
+	if u.undo(turned.EntryID) == "" {
+		t.Error("money is set aside in a debt")
 	}
 }

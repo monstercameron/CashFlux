@@ -46,7 +46,7 @@ func keeper(t *testing.T, make func(string, []string, ...func(kernel.Reader, ker
 func to(name string) func(string) string { return func(string) string { return name } }
 
 func broken(err error) bool {
-	return errors.Is(err, kernel.ErrConflict) && problem(err) == "test.same"
+	return problem(err) == "test.same" && !errors.Is(err, kernel.ErrConflict) // a form would try a conflict again and again
 }
 
 func TestARuleIsKeptWhoeverWrites(t *testing.T) {

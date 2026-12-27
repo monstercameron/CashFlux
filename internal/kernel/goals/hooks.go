@@ -15,4 +15,8 @@ func Reactions() []kernel.Hook {
 }
 
 // Invariants returns the rules every command must leave intact.
-func Invariants() []kernel.Hook { return nil }
+func Invariants() []kernel.Hook {
+	return []kernel.Hook{
+		kernel.Keep("goals.onePayer", []string{kernel.Goals.Table(), kernel.Accounts.Table()}, onePayer),
+	}
+}
