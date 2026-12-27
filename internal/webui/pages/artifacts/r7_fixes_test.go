@@ -8,6 +8,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/monstercameron/GoWebFrameWerks/web/device"
+
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/artifacts"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
@@ -82,4 +84,23 @@ func TestRenameKeepsFocusInsideDrawer(t *testing.T) {
 	if focused == "" || len(s.QueryAll(`[role="dialog"] #`+focused)) == 0 {
 		t.Fatalf("focus escaped the drawer after renaming: focusedID=%q", focused)
 	}
+}
+
+func TestRestoreSameContentsShowsMessage(t *testing.T) {
+	app, files, api := realArtifacts(t)
+	raw := []byte("Date,Amount\n2026-12-01,10\n")
+	if _, err := api.Add(t.Context(), artifacts.Draft{
+		FileID: "same-csv",
+		Upload: artifacts.Upload{Name: "same.csv", MIME: "text/csv", Data: raw},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	files.Lose("same-csv")
+	s := app.Open(t, "/artifacts", "/artifacts?open=same-csv", page.Page(api), page.Copy)
+	s.WaitFor("missing state", has(s, "Its contents are missing from this device."))
+	s.Press("button", "Choose again")
+	s.WaitFor("the file picker", func() bool { return len(s.QueryAll(`input[type="file"]`)) == 1 })
+	choose(s, device.NewMemoryFile("same.csv", "text/csv", raw))
+	s.WaitFor("the file to be back", func() bool { return s.Find("button", "Download") != nil })
+	s.WaitFor("the restored message", has(s, "File is back"))
 }

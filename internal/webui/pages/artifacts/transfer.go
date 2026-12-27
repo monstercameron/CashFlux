@@ -52,6 +52,7 @@ func (f *files) adding(label string) design.PickFilesOpts {
 
 func (f *files) restoreForm(ctx context.Context, close func()) h.Node {
 	fileID := f.open.Peek().id
+	toasts := design.Use(ctx).Toasts
 	return h.Div(ds.ColStack,
 		h.P(ds.Prose, kit.Msg("web.artifacts.restore.text").Node(ctx)),
 		design.PickFiles(ctx, design.PickFilesOpts{
@@ -61,6 +62,9 @@ func (f *files) restoreForm(ctx context.Context, close func()) h.Node {
 				if err == nil {
 					// When the contents are the same as before, no record changes and nothing else says that
 					// the file is back.
+					if !receipt.Changed() {
+						toasts.Show(widgets.Toast{ID: "outcome", Tone: widgets.ToneSuccess, Text: kit.Msg("web.artifacts.did.restored")})
+					}
 					f.page.Reload()
 					f.open.Reload()
 					close()
