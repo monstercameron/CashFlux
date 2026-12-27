@@ -50,8 +50,8 @@ func TestSmoothingLandingOffset(t *testing.T) {
 	}
 }
 
-// TestApplySmoothingOffset: figures shift, percent/state re-derive, and the
-// offset never drives Spent below zero.
+// TestApplySmoothingOffset: figures shift, percent/state re-derive, and money that
+// came back besides the bill stays.
 func TestApplySmoothingOffset(t *testing.T) {
 	st := Status{
 		Limit:     money.New(20000, "USD"),
@@ -67,10 +67,11 @@ func TestApplySmoothingOffset(t *testing.T) {
 	if adj.State != StateOK || adj.Percent != 50 {
 		t.Errorf("adjusted state/percent = %s/%d, want ok/50", adj.State, adj.Percent)
 	}
-	// Offset larger than spent clamps to zero spent.
-	huge := checkedApplySmoothingOffset(t, st, 999999, DefaultNearThreshold)
-	if huge.Spent.Amount != 0 {
-		t.Errorf("clamped spent = %d, want 0", huge.Spent.Amount)
+	// $600 for the bill, and $20 came back for something else: the $20 are left.
+	back := st
+	back.Spent, back.Remaining = money.New(58000, "USD"), money.New(-38000, "USD")
+	if back = checkedApplySmoothingOffset(t, back, 60000, DefaultNearThreshold); back.Spent.Amount != -2000 || back.Remaining.Amount != 22000 || back.State != StateOK {
+		t.Errorf("with money back = %+v, want -$20 spent and $220 left", back)
 	}
 	// Zero offset is a no-op.
 	same := checkedApplySmoothingOffset(t, st, 0, DefaultNearThreshold)

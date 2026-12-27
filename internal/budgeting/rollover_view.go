@@ -138,9 +138,6 @@ func EvaluateRolloverView(b domain.Budget, in ViewInput, covers map[string]bool)
 		if err != nil {
 			return RolloverView{}, fmt.Errorf("rollover smoothing: %w", err)
 		}
-		if offset > spend.Amount {
-			offset = spend.Amount
-		}
 		if offset > 0 {
 			spend, err = spend.Sub(money.New(offset, spend.Currency))
 			if err != nil {

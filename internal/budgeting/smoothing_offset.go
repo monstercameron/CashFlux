@@ -55,15 +55,10 @@ func SmoothingLandingItemsWithRates(budget domain.Budget, recurrings []domain.Re
 	return total, items, nil
 }
 
-// ApplySmoothingOffsetChecked preserves the evaluated cap and returns an error
-// if adjusting either spent or remaining would overflow.
+// ApplySmoothingOffsetChecked takes a bill that was paid from what was set aside out of what a period spent, and
+// preserves the evaluated cap. The bill has to be in Spent. What is left can be below zero, when more money came
+// back in the period than was spent besides the bill. An error means that an amount cannot be held.
 func ApplySmoothingOffsetChecked(st Status, offset int64, nearThreshold float64) (Status, error) {
-	if offset <= 0 {
-		return st, nil
-	}
-	if offset > st.Spent.Amount {
-		offset = st.Spent.Amount
-	}
 	if offset <= 0 {
 		return st, nil
 	}
