@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
 
@@ -74,10 +75,11 @@ func TestRulesOffersPaycheckAsStartingIncome(t *testing.T) {
 	app := webuitest.New(t)
 	kerneltest.Seed(t, app.Fixture, kernel.Recurring,
 		domain.Recurring{ID: "pay", Label: "Paycheck", Amount: usd(240000), Cadence: domain.CadenceMonthly},
+		domain.Recurring{ID: "abroad", Label: "Zloty gig", Amount: money.New(10000, "PLN"), Cadence: domain.CadenceMonthly},
 	)
 	api := budgets.New(app.Kernel)
 	s := open(t, app, api, "/budgets?open=rules")
-	s.WaitFor("paycheck offer", has(s, "From your paychecks", "$2,400.00", "Use this amount"))
+	s.WaitFor("paycheck offer", has(s, "From your paychecks", "$2,400.00", "Without PLN", "Use this amount"))
 	inDrawer(s, "Use this amount")
 	s.WaitFor("fixed income saved", func() bool {
 		r, err := api.Rules(t.Context())

@@ -31,7 +31,8 @@ func TestRules(t *testing.T) {
 	savePrefs(t, f, `{"weekStart":"monday","somethingNew":{"a":1}}`)
 	want := budgets.Rules{
 		Method: budgets.Simple, Sources: []budgets.Choice{{ID: "salary", Name: "Salary"}},
-		Income: budgets.Income{Kind: budgets.AllIncome, Months: 1, AtLeast: usd(0), Fixed: usd(0)},
+		Income:       budgets.Income{Kind: budgets.AllIncome, Months: 1, AtLeast: usd(0), Fixed: usd(0)},
+		SuggestedPay: kernel.Total{Amount: usd(0)},
 	}
 	if got := rules(t, api); !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v\nwant %+v", got, want)
@@ -184,8 +185,8 @@ func TestFixedMonthlyIncomeInYen(t *testing.T) {
 // SuggestedPay on Rules so Budgets can offer them as a starting income.
 func TestRulesSuggestsMonthlyIncomeFromRecurringPaychecks(t *testing.T) {
 	f, api := small(t)
-	if got := rules(t, api).SuggestedPay; got != nil {
-		t.Fatalf("empty household SuggestedPay = %v, want nil", got)
+	if got := rules(t, api).SuggestedPay; !got.Amount.IsZero() || !got.Complete() {
+		t.Fatalf("empty household SuggestedPay = %v, want nothing", got)
 	}
 	kerneltest.Seed(t, f, kernel.Recurring,
 		domain.Recurring{ID: "pay", Label: "Paycheck", Amount: usd(120000), Cadence: domain.CadenceBiweekly},
@@ -194,8 +195,8 @@ func TestRulesSuggestsMonthlyIncomeFromRecurringPaychecks(t *testing.T) {
 		domain.Recurring{ID: "unrated", Label: "Zloty gig", Amount: money.New(10000, "PLN"), Cadence: domain.CadenceMonthly},
 	)
 	got := rules(t, api).SuggestedPay
-	if got == nil || *got != usd(260000) {
-		t.Errorf("SuggestedPay = %v, want $2,600.00 (1200 * 26 / 12)", got)
+	if got.Amount != usd(260000) || !slices.Equal(got.Missing, []string{"PLN"}) {
+		t.Errorf("SuggestedPay = %v, want $2,600.00 (1200 * 26 / 12) without PLN", got)
 	}
 
 	// Cover every recurring paycheck cadence conversion to monthly.
@@ -220,7 +221,7 @@ func TestRulesSuggestsMonthlyIncomeFromRecurringPaychecks(t *testing.T) {
 				ID: "p", Label: "Pay", Amount: usd(tc.amt), Cadence: tc.cadence,
 			})
 			got := rules(t, api2).SuggestedPay
-			if got == nil || *got != usd(tc.want) {
+			if got.Amount != usd(tc.want) {
 				t.Errorf("%s: SuggestedPay = %v, want %v", tc.cadence, got, usd(tc.want))
 			}
 		})

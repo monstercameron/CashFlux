@@ -110,7 +110,10 @@ func (p *plan) pooling(ctx context.Context, now rx.Getter[budgets.Rules]) h.Node
 
 func (p *plan) incomeSection(ctx context.Context, now rx.Getter[budgets.Rules]) h.Node {
 	typed := func(t *rx.Track) bool { return !now(t).Income.Fixed.IsZero() }
-	hasPay := func(t *rx.Track) bool { r := now(t); return r.SuggestedPay != nil && r.Income.Fixed.IsZero() }
+	hasPay := func(t *rx.Track) bool {
+		r := now(t)
+		return (r.SuggestedPay.Amount.IsPositive() || !r.SuggestedPay.Complete()) && r.Income.Fixed.IsZero()
+	}
 	return design.PanelSection(ctx, kit.Msg("web.budgets.rules.income"), kit.Text{},
 		h.If(hasPay, func(ctx context.Context) h.Node { return p.paySuggestion(ctx, now) }),
 		// The form takes its values when it is drawn, so an income that is removed or brought back draws it anew.
@@ -124,21 +127,21 @@ func (p *plan) incomeSection(ctx context.Context, now rx.Getter[budgets.Rules]) 
 func (p *plan) paySuggestion(ctx context.Context, now rx.Getter[budgets.Rules]) h.Node {
 	return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.budgets.income.fromPay"), Plain: true, Rows: func(t *rx.Track) []design.Row {
 		pay := now(t).SuggestedPay
-		if pay == nil {
-			return nil
-		}
-		amt := *pay
 		use := widgets.Action{ID: "use-paycheck", Label: kit.Msg("web.budgets.income.usePay"), Variant: kit.Outline, Busy: p.do.IsBusy, OnClick: func() {
 			p.do.Run(design.RunOpts{
 				Do: func(ctx context.Context) (kernel.Receipt, error) {
-					return p.area.SetIncome(ctx, budgets.Income{Kind: budgets.FixedIncome, Fixed: amt})
+					return p.area.SetIncome(ctx, budgets.Income{Kind: budgets.FixedIncome, Fixed: pay.Amount})
 				},
 				Done: kit.Msg("web.budgets.rules.saved"),
 			})
 		}}
+		var actions []widgets.Action
+		if pay.Amount.IsPositive() {
+			actions = append(actions, use)
+		}
 		return []design.Row{{
 			ID: "suggested-pay", Title: i18n.T(ctx, "web.budgets.income.fromPay"), Detail: i18n.T(ctx, "web.budgets.income.fromPayDetail"),
-			Total: &kernel.Total{Amount: amt}, Actions: []widgets.Action{use},
+			Total: &pay, Actions: actions,
 		}}
 	}})
 }
