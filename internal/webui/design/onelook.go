@@ -23,7 +23,7 @@ func oneLook() []css.GlobalRule {
 	)
 	down := css.Decls("transform: rotate(45deg)")
 	turns := css.Media("(prefers-reduced-motion: no-preference)", css.Transition("transform var(--fw-duration-fast) var(--fw-ease)"))
-	return append(slices.Concat(within(), layout(), titleInBar()), []css.GlobalRule{
+	return append(slices.Concat(within(), layout(), titleInBar(), LargeTextRules(100)), []css.GlobalRule{
 		// One of a few: buttons joined in one frame. With little room they go on in the next line and
 		// fill it. The widget either lets them scroll out of sight or takes them apart
 		// (monstercameron/GoWebFrameWidgets#282). The frame is an outline: a border would make it higher than
@@ -75,6 +75,12 @@ func oneLook() []css.GlobalRule {
 }
 
 // layout keeps the menu in sight and the controls of a page head at one height.
+// The buttons of a page on a narrow phone.
+const (
+	narrowButtons    = `[data-page] :is(button, [data-actions] a, [data-align=""][data-layout] a, [data-row="true"] a):not([data-icon="true"]):not([role="tab"]):not(li[data-row] > button):not([data-way] > button):not([data-bar] > button):not([data-end]):not([data-dock] *)`
+	narrowButtonLook = "min-inline-size: 0; max-inline-size: 100%; box-sizing: border-box; white-space: normal; overflow-wrap: break-word; word-break: normal; padding-inline: min(var(--fw-space-md), 4vw); gap: min(var(--fw-space-xs), 2vw)"
+)
+
 func layout() []css.GlobalRule {
 	const (
 		rail  = "[data-rail]"
@@ -127,15 +133,9 @@ func layout() []css.GlobalRule {
 		css.Global(css.LayerWhen, `[data-form-room] [role="listbox"]`, css.Decls("max-block-size: min(var(--fw-size-popup), 35dvh)")),
 		// On the narrowest phones the main action is words alone, so that it stays beside the title.
 		css.GlobalMedia(css.LayerWhen, "(max-width: 22.75rem)", `[data-actions] > :is(a, button) > span[aria-hidden="true"]`, css.Decls("display: none")),
-		// At 320 px (and with large text) page buttons use the dock's tighter side padding and hyphenate
-		// long words cleanly instead of breaking in the middle (R7-specialist-6-5, R7B-6-8). Dock buttons
-		// keep their own overflow-wrap: normal rule.
-		css.GlobalMedia(css.LayerWhen, "(max-width: 20rem)", `[data-page] :is(button, [data-actions] a, [data-align=""][data-layout] a, [data-row="true"] a):not([data-icon="true"]):not([role="tab"]):not(li[data-row] > button):not([data-way] > button):not([data-bar] > button):not([data-end]):not([data-dock] *)`, css.Decls("min-inline-size: 0; max-inline-size: 100%; box-sizing: border-box; white-space: normal; overflow-wrap: break-word; word-break: normal; hyphens: auto; padding-inline: min(var(--fw-space-md), 4vw); gap: min(var(--fw-space-xs), 2vw)")),
-		// At 320-360 px with large text (<= 20rem) alerts wrap onto full width and hyphenate long words
-		// cleanly instead of splitting them mid-word (R7B-6-8).
-		css.GlobalMedia(css.LayerWhen, "(max-width: 20rem)", `[data-notice]`, css.Decls("flex-wrap: wrap; gap: var(--fw-space-2xs); padding-inline: min(var(--fw-space-sm), 3vw)")),
-		css.GlobalMedia(css.LayerWhen, "(max-width: 20rem)", `[data-notice] > span:not(:first-child)`, css.Decls("flex: 1 1 100%; min-inline-size: 0; hyphens: auto")),
-		css.GlobalMedia(css.LayerWhen, "(max-width: 20rem)", `[data-notice] > div`, css.Decls("flex: 1 1 100%")),
+		// At 320 px (and with large text) page buttons use the dock's tighter side padding so words do not
+		// break in the middle (R7-specialist-6-5). Dock buttons keep their own overflow-wrap: normal rule.
+		css.GlobalMedia(css.LayerWhen, "(max-width: 20rem)", narrowButtons, css.Decls(narrowButtonLook)),
 		// On a phone the choices fill their lines, so that both edges of the page stay straight.
 		css.GlobalMedia(css.LayerWhen, ds.BelowMD, scope+" > *, "+scope+` > [data-row="true"] > *`, css.Decls("flex: 1 1 auto")),
 		css.GlobalMedia(css.LayerWhen, ds.BelowMD, scope+" > div > button:only-of-type, "+scope+" > div > div > button:only-of-type", css.Decls("inline-size: 100%")),

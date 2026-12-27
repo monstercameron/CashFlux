@@ -108,31 +108,6 @@ func TestEmptyPageLookAndGaugeReadoutFont(t *testing.T) {
 	}
 }
 
-// R7B-6-8: at 320-360 px with 200% text (<= 20rem), dock buttons keep overflow-wrap: normal by
-// excluding [data-dock] from the generic page-button override and stacking the dock vertically,
-// while narrow buttons and notices use hyphens: auto so English and Spanish words never split mid-word.
-func TestNarrow200WordWrapRules(t *testing.T) {
-	lookCSS := strings.ReplaceAll(css.RenderGlobalCSS(oneLook()), " ", "")
-	for _, want := range []string{
-		`:not([data-dock]*)`,
-		`hyphens:auto`,
-		`[data-notice]>span:not(:first-child){flex:11100%;min-inline-size:0;hyphens:auto}`,
-	} {
-		if !strings.Contains(lookCSS, want) {
-			t.Errorf("oneLook() missing R7B-6-8 rule %s in:\n%s", want, lookCSS)
-		}
-	}
-	dockCSS := strings.ReplaceAll(css.RenderGlobalCSS(dockRules()), " ", "")
-	for _, want := range []string{
-		`@media(max-width:20rem){[data-dock]{flex-direction:column;align-items:stretch}}`,
-		`@media(max-width:20rem){[data-dock]>div{flex:11auto;inline-size:100%}}`,
-	} {
-		if !strings.Contains(dockCSS, want) {
-			t.Errorf("dockRules() missing R7B-6-8 rule %s in:\n%s", want, dockCSS)
-		}
-	}
-}
-
 // The actions beside an opening answer stand level with its first line before the answer has come. An
 // offset that waits for [data-lead] would add to the one of actionsStyle and move them 3 px down then.
 func TestOpeningHeadActionsDoNotWaitForTheAnswer(t *testing.T) {

@@ -132,7 +132,7 @@ func TestStylesHoldWhatIsDifferent(t *testing.T) {
 		"device": {func(l *settings.Look) { l.Typeface = settings.TypefaceDevice }, []string{"--fw-font-body:", "--fw-font-display:"}, []string{"--fw-radius-lg:"}},
 		"serif":  {func(l *settings.Look) { l.Typeface = settings.TypefaceSerif }, []string{`--fw-font-body:"Besley"`}, []string{"--fw-font-display:"}},
 		"tight":  {func(l *settings.Look) { l.Compact = true }, []string{"--fw-space-md:0.7rem", "--fw-control-py-md:0.35rem"}, []string{"--fw-bg:"}},
-		"large":  {func(l *settings.Look) { l.Scale = 125 }, []string{"font-size:125%"}, nil},
+		"large":  {func(l *settings.Look) { l.Scale = 125 }, []string{"font-size:125%", "(max-width:17.5rem){:root{--fw-gutter-site"}, nil},
 		"still":  {func(l *settings.Look) { l.Still = true }, []string{"transition-duration:0.01ms !important"}, nil},
 		// The light mode is a dark one here, so what nobody can choose comes from the dark mode. The
 		// dark mode is that of CashFlux and stays as it is.

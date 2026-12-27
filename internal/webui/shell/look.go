@@ -267,6 +267,9 @@ func (c chosen) styles() string {
 	if c.Look.Scale > 0 {
 		rules = append(rules, css.Global(css.LayerBase, ":root", css.Decls("font-size: "+strconv.Itoa(c.Look.Scale)+"%")))
 	}
+	if c.Look.Scale > 100 {
+		rules = append(rules, design.LargeTextRules(c.Look.Scale)...)
+	}
 	if c.Look.Still {
 		rules = append(rules, css.Global(css.LayerReset, "*, *::before, *::after", css.Decls(
 			"transition-duration: 0.01ms !important; transition-delay: 0s !important; animation-duration: 0.01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important")))
