@@ -483,8 +483,16 @@
 3 goals[].spent[].accountId string
 3 goals[].spent[].amount.Amount int64
 3 goals[].spent[].amount.Currency string
+3 goals[].spent[].categoryId string
 3 goals[].spent[].day time.Time
+3 goals[].spent[].fund int
+3 goals[].spent[].paid.Amount int64
+3 goals[].spent[].paid.Currency string
 3 goals[].spent[].pending bool
+3 goals[].spent[].refund bool
+3 goals[].spent[].returned[].amount.Amount int64
+3 goals[].spent[].returned[].amount.Currency string
+3 goals[].spent[].returned[].day time.Time
 3 goals[].spent[].txnId string
 2 goals[].targetAmount.Amount int64
 2 goals[].targetAmount.Currency string

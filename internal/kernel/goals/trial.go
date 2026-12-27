@@ -11,7 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/goalplan"
-	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -25,7 +25,7 @@ func (s service) Trial(ctx context.Context, goalID string) (Trial, error) {
 		out := Trial{GoalID: goalID}
 		g, ok := in.Goal(goalID)
 		if !ok {
-			_, err := kernel.Require(in.r, kernel.Goals, goalID)
+			_, err := goalbook.Require(in.r, goalID, in.Today)
 			return out, err
 		}
 		if !g.Active() || !g.Known() || billOf(g.Goal) != "" {

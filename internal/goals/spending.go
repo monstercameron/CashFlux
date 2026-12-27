@@ -21,9 +21,32 @@ import (
 // purchase gives back exactly that. The arithmetic is proved in formal/lean/CashFlux/Goals.lean and
 // the order of events is specified in formal/goals/Spending.tla.
 
+// A purchase takes from a fund on its own day, or when it is entered if that is later, and a refund
+// linked to it gives back on the day of the refund, or when it is linked. What a goal holds therefore
+// never depends on whether something else was saved in between: Settle does what has fallen due first,
+// in the order of the days, and Apply follows with what is changed now.
+
 // TransactionChange is one transaction before and after a change. Before is nil for a new one and
-// After for one that is deleted.
-type TransactionChange struct{ Before, After *domain.Transaction }
+// After for one that is deleted. The transaction can be the same and only its refunds differ.
+type TransactionChange struct {
+	Before, After *domain.Transaction
+	// RefundsBefore and RefundsAfter are the refunds linked to it.
+	RefundsBefore, RefundsAfter Refunds
+}
+
+// Funds are the goals of a household with what they need to follow its purchases.
+type Funds struct {
+	Goals []domain.Goal
+	// Categories says for goals that the same command changed for which category they paid before it, and
+	// "" for one that paid for none.
+	Categories map[string]string
+	// Account says whether an account still exists. What was taken from one that is gone does not come
+	// back, because its money is gone too.
+	Account func(id string) bool
+	Rates   currency.Rates
+	// Today is the calendar day. Without it every purchase takes at once.
+	Today time.Time
+}
 
 // SkipReason says why a fund could not follow a purchase.
 type SkipReason string
@@ -90,63 +113,111 @@ func followsSpending(g domain.Goal) bool {
 }
 
 // ApplySpending works out what the funds of a household hold after transactions were added, changed
-// or deleted. First every change gives back what the transaction took before, then the new
-// transactions take what they spend. A purchase is taken once: what the first fund of its category
-// cannot give comes from the next one, and never more than there is.
-//
-// account says whether an account still exists. What was taken from one that is gone does not come
-// back, because its money is gone too. The goals passed in are not changed.
+// or deleted, whatever their day. See Funds.Apply.
 func ApplySpending(all []domain.Goal, changes []TransactionChange, account func(id string) bool, rates currency.Rates) (Spending, error) {
-	return ApplySpendingAsOf(all, changes, account, rates, time.Time{})
+	return Funds{Goals: all, Account: account, Rates: rates}.Apply(changes)
 }
 
-// ApplySpendingAsOf is ApplySpending on a calendar day. When today is non-zero, purchases dated
-// after today are recorded as Pending without taking money out of the fund until their day arrives
-// (see Effective).
-func ApplySpendingAsOf(all []domain.Goal, changes []TransactionChange, account func(id string) bool, rates currency.Rates, today time.Time) (Spending, error) {
-	if !today.IsZero() {
-		today = dateutil.CalendarDayUTC(today)
-	}
-	s := spender{goals: slices.Clone(all), changed: map[int]bool{}, account: account, rates: rates, today: today}
-	for i, g := range s.goals {
-		for _, entry := range g.Spent {
-			if s.recorded == nil {
-				s.recorded = map[string][]int{}
-			}
-			if at := s.recorded[entry.TransactionID]; !slices.Contains(at, i) {
-				s.recorded[entry.TransactionID] = append(at, i)
-			}
-		}
-	}
-	var takes []take
+// Apply works out what the funds hold after transactions were added, changed or deleted. First every
+// change gives back what the transaction took before, then the new transactions take what they spend. A
+// purchase is taken once: what the first fund of its category cannot give comes from the next one, and
+// never more than there is. One that is dated ahead waits as Pending until its day.
+//
+// What waited until today has to be settled before, see Settle. The goals of f are not changed.
+func (f Funds) Apply(changes []TransactionChange) (Spending, error) {
+	s := f.spender()
+	var events []event
 	for _, change := range changes {
 		same, err := s.sameSpending(change)
 		if err != nil {
 			return Spending{}, err
 		}
 		if same {
+			again, err := s.refundsChanged(change)
+			if err != nil {
+				return Spending{}, err
+			}
+			events = append(events, again...)
 			continue
 		}
-		next := take{by: change.After}
+		var without map[int]bool
 		if change.Before != nil {
-			if next.without, err = s.giveBack(change.Before); err != nil {
+			if without, err = s.giveBack(change.Before); err != nil {
 				return Spending{}, err
 			}
 		}
-		if next.by != nil {
-			takes = append(takes, next)
+		if change.After != nil {
+			events = append(events, s.eventsOf(change.After, change.RefundsAfter, without)...)
 		}
 	}
-	slices.SortStableFunc(takes, func(a, b take) int {
-		if byDay := a.by.Date.Compare(b.by.Date); byDay != 0 {
+	return s.play(events)
+}
+
+// spender returns what works on a copy of the goals.
+func (f Funds) spender() *spender {
+	s := &spender{goals: slices.Clone(f.Goals), changed: map[int]bool{}, account: f.Account, rates: f.Rates, categories: f.Categories}
+	if !f.Today.IsZero() {
+		s.today = dateutil.CalendarDayUTC(f.Today)
+	}
+	return s
+}
+
+// event is something that moves the money of funds on a day: a purchase, or a refund of it.
+type event struct {
+	day     time.Time
+	refund  bool
+	by      *domain.Transaction
+	refunds Refunds
+	without map[int]bool // funds the purchase does not take from
+}
+
+// eventsOf returns a purchase and what its refunds did up to today. A refund does nothing before the
+// purchase itself.
+func (s *spender) eventsOf(t *domain.Transaction, refunds Refunds, without map[int]bool) []event {
+	bought := dateutil.CalendarDayUTC(t.Date)
+	out := []event{{day: bought, by: t, refunds: refunds, without: without}}
+	if s.ahead(bought) {
+		return out
+	}
+	for _, day := range refunds.days(t) {
+		if !s.ahead(day) {
+			out = append(out, event{day: day, refund: true, by: t, refunds: refunds})
+		}
+	}
+	return out
+}
+
+// ahead reports whether a day has not come yet.
+func (s *spender) ahead(day time.Time) bool { return !s.today.IsZero() && day.After(s.today) }
+
+// play lets events happen in the order of their days. On one day purchases come before refunds, and
+// those of one kind go by their ids.
+func (s *spender) play(events []event) (Spending, error) {
+	slices.SortStableFunc(events, func(a, b event) int {
+		if byDay := a.day.Compare(b.day); byDay != 0 {
 			return byDay
+		}
+		if a.refund != b.refund {
+			if b.refund {
+				return -1
+			}
+			return 1
 		}
 		return strings.Compare(a.by.ID, b.by.ID)
 	})
-	for _, next := range takes {
-		if err := s.take(next); err != nil {
+	for _, e := range events {
+		var err error
+		if e.refund {
+			err = s.refund(e)
+		} else {
+			err = s.take(e)
+		}
+		if err != nil {
 			return Spending{}, err
 		}
+	}
+	for _, e := range events {
+		s.expect(e.by, e.refunds)
 	}
 	out := Spending{Skipped: s.skipped}
 	for i, g := range s.goals {
@@ -157,146 +228,29 @@ func ApplySpendingAsOf(all []domain.Goal, changes []TransactionChange, account f
 	return out, nil
 }
 
-// HasDuePending reports whether any goal has a future-dated purchase whose day has arrived on or
-// before today.
-func HasDuePending(all []domain.Goal, today time.Time) bool {
-	if today.IsZero() {
-		return false
-	}
-	today = dateutil.CalendarDayUTC(today)
-	for i := range all {
-		for _, entry := range all[i].Spent {
-			if entry.Pending && !entry.Day.After(today) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// Effective returns goals with any pending future-dated purchases whose day has arrived on or before
-// today applied as if they took effect on their own day. When none are due, all is returned as-is
-// without allocating.
-func Effective(all []domain.Goal, txns []domain.Transaction, accounts []domain.Account, rates currency.Rates, today time.Time) ([]domain.Goal, error) {
-	if !HasDuePending(all, today) {
-		return all, nil
-	}
-	today = dateutil.CalendarDayUTC(today)
-	dueIDs := map[string]bool{}
-	cleaned := slices.Clone(all)
-	for i := range cleaned {
-		g := &cleaned[i]
-		hasDue := false
-		for _, entry := range g.Spent {
-			if entry.Pending && !entry.Day.After(today) {
-				dueIDs[entry.TransactionID] = true
-				hasDue = true
-			}
-		}
-		if !hasDue {
-			continue
-		}
-		kept := make([]domain.GoalSpending, 0, len(g.Spent))
-		for _, entry := range g.Spent {
-			if entry.Pending && !entry.Day.After(today) {
-				continue
-			}
-			kept = append(kept, entry)
-		}
-		if len(kept) == 0 {
-			kept = nil
-		}
-		g.Spent = kept
-	}
-	var changes []TransactionChange
-	for i := range txns {
-		t := &txns[i]
-		if !dueIDs[t.ID] || dateutil.CalendarDayUTC(t.Date).After(today) {
-			continue
-		}
-		changes = append(changes, TransactionChange{After: t})
-	}
-	if len(changes) == 0 {
-		return cleaned, nil
-	}
-	exists := func(string) bool { return true }
-	if len(accounts) > 0 {
-		byID := make(map[string]bool, len(accounts))
-		for _, a := range accounts {
-			byID[a.ID] = true
-		}
-		exists = func(id string) bool { return byID[id] }
-	}
-	res, err := ApplySpendingAsOf(cleaned, changes, exists, rates, today)
-	if err != nil {
-		return nil, err
-	}
-	for _, updated := range res.Goals {
-		if i := slices.IndexFunc(cleaned, func(g domain.Goal) bool { return g.ID == updated.ID }); i >= 0 {
-			cleaned[i] = updated
-		}
-	}
-	return cleaned, nil
-}
-
-// PendingFuture records any existing future-dated report-counting purchases in g's category as
-// Pending on g so that creating or linking a sinking fund before their day lets them draw from g
-// when their day arrives.
-func PendingFuture(g domain.Goal, txns []domain.Transaction, today time.Time) domain.Goal {
-	if !followsSpending(g) || today.IsZero() {
-		return g
-	}
-	today = dateutil.CalendarDayUTC(today)
-	seen := make(map[string]bool, len(g.Spent))
-	for _, entry := range g.Spent {
-		seen[entry.TransactionID] = true
-	}
-	var added []domain.GoalSpending
-	for i := range txns {
-		t := &txns[i]
-		if seen[t.ID] {
-			continue
-		}
-		day := dateutil.CalendarDayUTC(t.Date)
-		if !day.After(today) {
-			continue
-		}
-		if amt, err := spent(t, g.CategoryID); err == nil && amt.IsPositive() {
-			added = append(added, domain.GoalSpending{TransactionID: t.ID, Day: day, Pending: true})
-			seen[t.ID] = true
-		}
-	}
-	if len(added) == 0 {
-		return g
-	}
-	slices.SortStableFunc(added, func(a, b domain.GoalSpending) int {
-		if byDay := a.Day.Compare(b.Day); byDay != 0 {
-			return byDay
-		}
-		return strings.Compare(a.TransactionID, b.TransactionID)
-	})
-	g.Spent = append(slices.Clone(g.Spent), added...)
-	return g
-}
-
 type spender struct {
-	goals    []domain.Goal
-	changed  map[int]bool
-	recorded map[string][]int // transaction -> the goals that remember it
-	account  func(string) bool
-	rates    currency.Rates
-	today    time.Time
-	skipped  []SkippedFund
+	goals      []domain.Goal
+	changed    map[int]bool
+	categories map[string]string // of goals before the command, see Funds
+	account    func(string) bool
+	rates      currency.Rates
+	today      time.Time
+	skipped    []SkippedFund
 }
 
-// take is a transaction that takes money out of funds, except out of those in without.
-type take struct {
-	by      *domain.Transaction
-	without map[int]bool
+// remembering returns the goals that remember a transaction.
+func (s *spender) remembering(id string) []int {
+	var out []int
+	for i := range s.goals {
+		if slices.ContainsFunc(s.goals[i].Spent, func(e domain.GoalSpending) bool { return e.TransactionID == id }) {
+			out = append(out, i)
+		}
+	}
+	return out
 }
 
 // sameSpending reports whether a change leaves what a transaction takes from funds as it was, such
-// as a new note or a date change that does not cross today or move a pending purchase.
+// as a new note, or a date change that does not cross today or move a pending purchase.
 func (s *spender) sameSpending(change TransactionChange) (bool, error) {
 	before, after := change.Before, change.After
 	if before == nil || after == nil || before.ID != after.ID {
@@ -305,8 +259,8 @@ func (s *spender) sameSpending(change TransactionChange) (bool, error) {
 	if before.AccountID != after.AccountID || before.GoalID != after.GoalID {
 		return false, nil
 	}
-	beforeFuture := !s.today.IsZero() && dateutil.CalendarDayUTC(before.Date).After(s.today)
-	afterFuture := !s.today.IsZero() && dateutil.CalendarDayUTC(after.Date).After(s.today)
+	beforeFuture := s.ahead(dateutil.CalendarDayUTC(before.Date))
+	afterFuture := s.ahead(dateutil.CalendarDayUTC(after.Date))
 	dayChanged := beforeFuture != afterFuture || (afterFuture && !dateutil.CalendarDayUTC(before.Date).Equal(dateutil.CalendarDayUTC(after.Date)))
 	categories := map[string]bool{before.CategoryID: true, after.CategoryID: true}
 	for _, t := range []*domain.Transaction{before, after} {
@@ -314,17 +268,42 @@ func (s *spender) sameSpending(change TransactionChange) (bool, error) {
 			categories[line.CategoryID] = true
 		}
 	}
-	for id := range categories {
-		x, errX := spent(before, id)
-		y, errY := spent(after, id)
+	same := func(was, is string) (bool, error) {
+		x, errX := spent(before, was)
+		y, errY := spent(after, is)
 		if err := errors.Join(errX, errY); err != nil {
 			return false, fmt.Errorf("transaction %q: %w", before.ID, err)
 		}
-		if x.Amount != y.Amount || !x.IsZero() && x.Currency != y.Currency {
+		if x.IsZero() && y.IsZero() {
+			return true, nil
+		}
+		return x.Amount == y.Amount && x.Currency == y.Currency && !dayChanged, nil
+	}
+	all := true
+	for id := range categories {
+		equal, err := same(id, id)
+		if err != nil {
+			return false, err
+		}
+		all = all && equal
+	}
+	if all || len(s.categories) == 0 {
+		return all, nil
+	}
+	// Categories that became one take their goals along: nothing changes for a fund that paid for the
+	// purchase before and does so now.
+	for _, g := range s.goals {
+		is := PaysFor(g)
+		was, changed := s.categories[g.ID]
+		if !changed {
+			was = is
+		}
+		remembers := slices.ContainsFunc(g.Spent, func(e domain.GoalSpending) bool { return e.TransactionID == before.ID })
+		if remembers && (was == "" || is == "") {
 			return false, nil
 		}
-		if dayChanged && (!x.IsZero() || !y.IsZero()) {
-			return false, nil
+		if equal, err := same(was, is); err != nil || !equal {
+			return false, err
 		}
 	}
 	return true, nil
@@ -333,7 +312,7 @@ func (s *spender) sameSpending(change TransactionChange) (bool, error) {
 // giveBack returns what a transaction took to where it came from. It reports the funds whose money
 // the transaction may have used before funds remembered it; those keep what they have.
 func (s *spender) giveBack(t *domain.Transaction) (unrecorded map[int]bool, err error) {
-	at := s.recorded[t.ID]
+	at := s.remembering(t.ID)
 	if len(at) == 0 {
 		return s.unrecorded(t)
 	}
@@ -350,7 +329,7 @@ func (s *spender) giveBack(t *domain.Transaction) (unrecorded map[int]bool, err 
 			if entry.Pending || g.Archived || !g.IsFinancial() || entry.Amount.IsZero() {
 				continue
 			}
-			back, err := s.putBack(g, entry)
+			back, err := s.putBack(g, entry.AccountID, entry.Kept())
 			if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
 				// The money of the goal is in another currency by now. The entry stays until there is a rate.
 				s.skip(*g, t, SkippedNoRate, entry.Amount.Currency)
@@ -361,18 +340,21 @@ func (s *spender) giveBack(t *domain.Transaction) (unrecorded map[int]bool, err 
 				return nil, fmt.Errorf("goal %q: %w", g.ID, err)
 			}
 			if back {
-				*g = g.RecordMove(moveOf(domain.GoalMoveBack, t, entry))
+				day := dateutil.CalendarDayUTC(t.Date)
+				*g = g.RecordMove(moveOf(domain.GoalMoveBack, t, entry.AccountID, entry.Amount, day))
+				for _, r := range entry.Returned { // came back already, on its own day
+					*g = g.RecordMove(moveOf(domain.GoalMoveSpent, t, entry.AccountID, r.Amount, r.Day))
+				}
 			}
 		}
 		g.Spent = kept
 	}
-	delete(s.recorded, t.ID)
 	return nil, nil
 }
 
 // unrecorded returns the funds a transaction belongs to without a record of what it took.
 func (s *spender) unrecorded(t *domain.Transaction) (map[int]bool, error) {
-	if !s.today.IsZero() && dateutil.CalendarDayUTC(t.Date).After(s.today) {
+	if s.ahead(dateutil.CalendarDayUTC(t.Date)) {
 		return nil, nil
 	}
 	out := map[int]bool{}
@@ -395,50 +377,52 @@ func (s *spender) unrecorded(t *domain.Transaction) (map[int]bool, error) {
 	return out, nil
 }
 
-// putBack returns one amount to where it was taken from, and reports whether it did.
-func (s *spender) putBack(g *domain.Goal, entry domain.GoalSpending) (bool, error) {
-	if entry.AccountID == "" {
+// putBack returns an amount to where it was taken from, and reports whether it did.
+func (s *spender) putBack(g *domain.Goal, accountID string, back money.Money) (bool, error) {
+	if back.IsZero() {
+		return true, nil
+	}
+	if accountID == "" {
 		if g.CurrentAmount.IsZero() {
-			g.CurrentAmount = entry.Amount
+			g.CurrentAmount = back
 			return true, nil
 		}
-		amount, err := s.rates.Convert(entry.Amount, g.CurrentAmount.Currency)
+		amount, err := s.rates.Convert(back, g.CurrentAmount.Currency)
 		if err == nil {
 			g.CurrentAmount, err = g.CurrentAmount.Add(amount)
 		}
 		return err == nil, err
 	}
-	if !s.account(entry.AccountID) {
+	if !s.account(accountID) {
 		return false, nil
 	}
 	allocations := slices.Clone(g.Allocations)
 	for i, a := range allocations {
-		if a.AccountID != entry.AccountID || a.Amount.Currency != entry.Amount.Currency {
+		if a.AccountID != accountID || a.Amount.Currency != back.Currency {
 			continue
 		}
-		sum, err := a.Amount.Add(entry.Amount)
+		sum, err := a.Amount.Add(back)
 		allocations[i].Amount = sum
 		g.Allocations = allocations
 		return err == nil, err
 	}
-	g.Allocations = append(allocations, domain.GoalAllocation{AccountID: entry.AccountID, Amount: entry.Amount})
+	g.Allocations = append(allocations, domain.GoalAllocation{AccountID: accountID, Amount: back})
 	return true, nil
 }
 
-// moveOf is what the history of a goal says about a purchase. It has the day of the purchase, also
-// when that is entered or deleted later, so that a goal has at the end of each month what it had by
-// then.
-func moveOf(kind domain.GoalMoveKind, t *domain.Transaction, entry domain.GoalSpending) domain.GoalMove {
+// moveOf is what the history of a goal says about a purchase. It has the day of the purchase or of its
+// refund, also when that is entered or deleted later, so that a goal has at the end of each month what
+// it had by then.
+func moveOf(kind domain.GoalMoveKind, t *domain.Transaction, accountID string, amount money.Money, day time.Time) domain.GoalMove {
 	payee := t.Payee
 	if payee == "" {
 		payee = t.Desc
 	}
-	return domain.GoalMove{Kind: kind, Day: dateutil.CalendarDayUTC(t.Date), AccountID: entry.AccountID,
-		Amount: entry.Amount, TransactionID: t.ID, Payee: payee}
+	return domain.GoalMove{Kind: kind, Day: day, AccountID: accountID, Amount: amount, TransactionID: t.ID, Payee: payee}
 }
 
 // take takes what a transaction spends out of the funds of each of its categories.
-func (s *spender) take(next take) error {
+func (s *spender) take(next event) error {
 	t := next.by
 	var categories []string
 	for _, i := range s.fundsFor(t) {
@@ -446,8 +430,6 @@ func (s *spender) take(next take) error {
 			categories = append(categories, id)
 		}
 	}
-	day := dateutil.CalendarDayUTC(t.Date)
-	future := !s.today.IsZero() && day.After(s.today)
 	for _, category := range categories {
 		left, err := spent(t, category)
 		if err != nil {
@@ -456,52 +438,13 @@ func (s *spender) take(next take) error {
 		if !left.IsPositive() {
 			continue
 		}
-		if future {
-			for _, i := range s.fundsFor(t) {
-				g := &s.goals[i]
-				if g.CategoryID != category {
-					continue
-				}
-				if next.without[i] {
-					break
-				}
-				g.Spent = append(slices.Clone(g.Spent), domain.GoalSpending{TransactionID: t.ID, Day: day, Pending: true})
-				s.changed[i] = true
-			}
+		if s.ahead(next.day) {
+			s.wait(next, category)
 			continue
 		}
-		first, took, skipped := -1, false, false
-		for _, i := range s.fundsFor(t) {
-			g := &s.goals[i]
-			if g.CategoryID != category {
-				continue
-			}
-			// What an earlier version of the purchase took here is not known. Taking it all again
-			// from this fund or from the next one would count it twice.
-			if next.without[i] {
-				skipped = true
-				break
-			}
-			if first < 0 {
-				first = i
-			}
-			entries, rest, missing, err := s.from(g, t, left)
-			if err != nil {
-				return fmt.Errorf("goal %q: %w", g.ID, err)
-			}
-			for _, code := range missing {
-				s.skip(*g, t, SkippedNoRate, code)
-			}
-			if len(entries) > 0 {
-				g.Spent = append(slices.Clone(g.Spent), entries...)
-				for _, entry := range entries {
-					*g = g.RecordMove(moveOf(domain.GoalMoveSpent, t, entry))
-				}
-				s.changed[i], took = true, true
-			}
-			if left = rest; left.IsZero() {
-				break
-			}
+		first, took, skipped, err := s.draw(t, category, left, next.without, next.day)
+		if err != nil {
+			return err
 		}
 		if !took && !skipped && first >= 0 {
 			g := &s.goals[first]
@@ -510,6 +453,80 @@ func (s *spender) take(next take) error {
 		}
 	}
 	return nil
+}
+
+// wait notes a purchase that is dated ahead on the funds it will take from.
+func (s *spender) wait(next event, category string) {
+	for _, i := range s.fundsFor(next.by) {
+		g := &s.goals[i]
+		if g.CategoryID != category {
+			continue
+		}
+		if next.without[i] {
+			break
+		}
+		g.Spent = append(slices.Clone(g.Spent), domain.GoalSpending{TransactionID: next.by.ID, Day: next.day, Pending: true})
+		s.changed[i] = true
+	}
+}
+
+// draw takes up to left out of the funds of a category, one after the other. It returns the first of
+// them, whether any gave something, and whether it stopped at one that is not to give.
+func (s *spender) draw(t *domain.Transaction, category string, left money.Money, without map[int]bool, day time.Time) (first int, took, skipped bool, err error) {
+	first = -1
+	before := s.fundsUsed(t.ID)
+	for _, i := range s.fundsFor(t) {
+		g := &s.goals[i]
+		if g.CategoryID != category {
+			continue
+		}
+		// What an earlier version of the purchase took here is not known. Taking it all again
+		// from this fund or from the next one would count it twice.
+		if without[i] {
+			return first, took, true, nil
+		}
+		if first < 0 {
+			first = i
+		}
+		entries, rest, missing, err := s.from(g, t, left)
+		if err != nil {
+			return first, took, false, fmt.Errorf("goal %q: %w", g.ID, err)
+		}
+		for _, code := range missing {
+			s.skip(*g, t, SkippedNoRate, code)
+		}
+		if len(entries) > 0 {
+			for at := range entries {
+				entries[at].Fund = before
+				if len(t.Splits) > 0 {
+					entries[at].CategoryID = category
+				}
+			}
+			before++
+			g.Spent = append(slices.Clone(g.Spent), entries...)
+			for _, entry := range entries {
+				*g = g.RecordMove(moveOf(domain.GoalMoveSpent, t, entry.AccountID, entry.Amount, day))
+			}
+			s.changed[i], took = true, true
+		}
+		if left = rest; left.IsZero() {
+			break
+		}
+	}
+	return first, took, false, nil
+}
+
+// fundsUsed returns how many goals a purchase took from so far.
+func (s *spender) fundsUsed(id string) int {
+	used := 0
+	for i := range s.goals {
+		for _, e := range s.goals[i].Spent {
+			if e.TransactionID == id && !e.Pending && !e.Amount.IsZero() {
+				used = max(used, e.Fund+1)
+			}
+		}
+	}
+	return used
 }
 
 // fundsFor returns the funds in the order in which a purchase takes from them: the one it names,
@@ -559,6 +576,10 @@ func (s *spender) from(g *domain.Goal, t *domain.Transaction, amount money.Money
 		if err != nil {
 			return err
 		}
+		paid, err := left.Sub(rest)
+		if err != nil {
+			return err
+		}
 		left = rest
 		if used.IsZero() {
 			return nil
@@ -566,7 +587,10 @@ func (s *spender) from(g *domain.Goal, t *domain.Transaction, amount money.Money
 		if *have, err = have.Sub(used); err != nil {
 			return err
 		}
-		entries = append(entries, domain.GoalSpending{TransactionID: t.ID, AccountID: accountID, Amount: used})
+		if paid.Currency == used.Currency {
+			paid = money.Money{}
+		}
+		entries = append(entries, domain.GoalSpending{TransactionID: t.ID, AccountID: accountID, Amount: used, Paid: paid})
 		return nil
 	}
 	for i := range allocations {

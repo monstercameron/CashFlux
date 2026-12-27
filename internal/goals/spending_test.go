@@ -207,7 +207,7 @@ func TestSpendingInAnotherCurrency(t *testing.T) {
 	bought := purchase("a", 7500)
 	skipped := h.change(TransactionChange{After: bought})
 	// EUR 40.00 is $50.00, the yen have no rate, and savings gives the other $25.00.
-	want := []domain.GoalSpending{{TransactionID: "a", AccountID: "euro", Amount: money.New(4000, "EUR")}, {TransactionID: "a", AccountID: "savings", Amount: money.New(2500, "USD")}}
+	want := []domain.GoalSpending{{TransactionID: "a", AccountID: "euro", Amount: money.New(4000, "EUR"), Paid: money.New(5000, "USD")}, {TransactionID: "a", AccountID: "savings", Amount: money.New(2500, "USD")}}
 	if !reflect.DeepEqual(h.goals[0].Spent, want) {
 		t.Errorf("took %v", h.goals[0].Spent)
 	}
@@ -343,10 +343,26 @@ func TestFutureAndExcludedSpendingWaitsForItsDay(t *testing.T) {
 	mar15 := time.Date(2026, 3, 15, 0, 0, 0, 0, time.UTC)
 	mar25 := time.Date(2026, 3, 25, 0, 0, 0, 0, time.UTC)
 	fund := carFund("fund", 0, setAsideIn("checking", 500_00, "USD"))
-	accts := []domain.Account{{ID: "checking", Currency: "USD"}}
+	funds := func(all []domain.Goal, today time.Time) Funds {
+		return Funds{Goals: all, Account: everyAccount, Rates: spendingRates, Today: today}
+	}
+	effective := func(all []domain.Goal, booked []domain.Transaction, today time.Time) ([]domain.Goal, error) {
+		out, err := funds(all, today).Settle(func(id string) (*domain.Transaction, Refunds, error) {
+			for i := range booked {
+				if booked[i].ID == id {
+					return &booked[i], Refunds{}, nil
+				}
+			}
+			return nil, Refunds{}, nil
+		})
+		if len(out.Goals) == 0 {
+			return all, err
+		}
+		return out.Goals, err
+	}
 
 	future := &domain.Transaction{ID: "t-fut", AccountID: "checking", CategoryID: "car", Amount: money.New(-400_00, "USD"), Date: mar25}
-	res, err := ApplySpendingAsOf([]domain.Goal{fund}, []TransactionChange{{After: future}}, everyAccount, spendingRates, mar15)
+	res, err := funds([]domain.Goal{fund}, mar15).Apply([]TransactionChange{{After: future}})
 	if err != nil {
 		t.Fatalf("ApplySpendingAsOf future: %v", err)
 	}
@@ -357,28 +373,28 @@ func TestFutureAndExcludedSpendingWaitsForItsDay(t *testing.T) {
 
 	// Excluded from reports does not drain or record pending.
 	excluded := &domain.Transaction{ID: "t-excl", AccountID: "checking", CategoryID: "car", Amount: money.New(-100_00, "USD"), Date: mar15, ExcludeFromReports: true}
-	resExcl, err := ApplySpendingAsOf(goalsAfterFuture, []TransactionChange{{After: excluded}}, everyAccount, spendingRates, mar15)
+	resExcl, err := funds(goalsAfterFuture, mar15).Apply([]TransactionChange{{After: excluded}})
 	if err != nil || len(resExcl.Goals) != 0 {
 		t.Fatalf("excluded purchase changed fund: %+v, err=%v", resExcl.Goals, err)
 	}
 
 	// Effective on Mar 15 still has $500; Effective on Mar 25 drains $400 without saving.
-	eff15, err := Effective(goalsAfterFuture, []domain.Transaction{*future, *excluded}, accts, spendingRates, mar15)
+	eff15, err := effective(goalsAfterFuture, []domain.Transaction{*future, *excluded}, mar15)
 	if err != nil || eff15[0].AllocatedMinor() != 500_00 {
 		t.Fatalf("Effective(Mar 15) = %d, err=%v; want 50000", eff15[0].AllocatedMinor(), err)
 	}
-	eff25, err := Effective(goalsAfterFuture, []domain.Transaction{*future, *excluded}, accts, spendingRates, mar25)
+	eff25, err := effective(goalsAfterFuture, []domain.Transaction{*future, *excluded}, mar25)
 	if err != nil || eff25[0].AllocatedMinor() != 100_00 {
 		t.Fatalf("Effective(Mar 25) = %d, err=%v; want 10000", eff25[0].AllocatedMinor(), err)
 	}
 
 	// A purchase on Mar 15 takes from the $500 available on Mar 15; on Mar 25 the pending future takes the remaining $100.
 	todayTxn := &domain.Transaction{ID: "t-now", AccountID: "checking", CategoryID: "car", Amount: money.New(-400_00, "USD"), Date: mar15}
-	resToday, err := ApplySpendingAsOf(goalsAfterFuture, []TransactionChange{{After: todayTxn}}, everyAccount, spendingRates, mar15)
+	resToday, err := funds(goalsAfterFuture, mar15).Apply([]TransactionChange{{After: todayTxn}})
 	if err != nil || len(resToday.Goals) != 1 || resToday.Goals[0].AllocatedMinor() != 100_00 {
 		t.Fatalf("today purchase after future = %+v, err=%v", resToday.Goals, err)
 	}
-	eff25Both, err := Effective(resToday.Goals, []domain.Transaction{*future, *todayTxn}, accts, spendingRates, mar25)
+	eff25Both, err := effective(resToday.Goals, []domain.Transaction{*future, *todayTxn}, mar25)
 	if err != nil || eff25Both[0].AllocatedMinor() != 0 {
 		t.Fatalf("Effective(Mar 25) with both = %d, err=%v; want 0", eff25Both[0].AllocatedMinor(), err)
 	}
@@ -386,8 +402,42 @@ func TestFutureAndExcludedSpendingWaitsForItsDay(t *testing.T) {
 	// Moving a settled purchase into the future returns its money on Mar 15 and marks it pending.
 	movedFuture := *todayTxn
 	movedFuture.Date = mar25
-	resMoved, err := ApplySpendingAsOf(resToday.Goals, []TransactionChange{{Before: todayTxn, After: &movedFuture}}, everyAccount, spendingRates, mar15)
+	resMoved, err := funds(resToday.Goals, mar15).Apply([]TransactionChange{{Before: todayTxn, After: &movedFuture}})
 	if err != nil || len(resMoved.Goals) != 1 || resMoved.Goals[0].AllocatedMinor() != 500_00 {
 		t.Fatalf("moving purchase to future did not restore $500: %+v, err=%v", resMoved.Goals, err)
+	}
+}
+
+// TestRefundsMatchTheProvedModel reads what formal/lean/generate/Goals.lean wrote from the definition about
+// which "a refund comes back once and never more than was taken" is proved.
+func TestRefundsMatchTheProvedModel(t *testing.T) {
+	for _, f := range vectors(t, "fund-refund.tsv", 1000) {
+		came, took, want := numbers(t, f[0])[0], numbers(t, f[1]), numbers(t, f[2])
+		fund, all := carFund("fund", 0), int64(0)
+		for i, amount := range took {
+			fund.Allocations = append(fund.Allocations, setAsideIn("account-"+strconv.Itoa(i), amount, "USD"))
+			all += amount
+		}
+		bought := purchase("a", max(all, came))
+		back := domain.Transaction{ID: "b", AccountID: bought.AccountID, Date: bought.Date, Amount: money.New(came, "USD")}
+		refunds := Refunds{Transactions: []domain.Transaction{*bought, back}, Links: []domain.TxnLink{{ID: "l", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"a", "b"}}}}
+		h := &household{t: t, rates: spendingRates, goals: []domain.Goal{fund}}
+		h.change(TransactionChange{After: bought})
+		h.change(TransactionChange{Before: bought, After: bought, RefundsAfter: refunds})
+		got := make([]int64, len(took))
+		for _, a := range h.goals[0].Allocations {
+			i, err := strconv.Atoi(strings.TrimPrefix(a.AccountID, "account-"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got[i] = a.Amount.Amount
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("%v: %v came back", f, got)
+		}
+		h.change(TransactionChange{Before: bought, After: bought, RefundsBefore: refunds})
+		if left := h.goals[0].Allocations; len(left) != 0 {
+			t.Fatalf("%v: the refund is gone, and the fund still has %v", f, left)
+		}
 	}
 }

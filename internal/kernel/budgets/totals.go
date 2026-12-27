@@ -18,6 +18,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
 	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -222,18 +223,14 @@ func (p picture) scaled(monthly money.Money) (money.Money, error) {
 
 // savings fills in what is saved, and the leftover that is added to the income.
 func (p picture) savings(r kernel.Reader, page *Page) error {
-	accounts, err := kernel.List(r, kernel.Accounts)
-	if err != nil {
-		return err
-	}
-	allGoals, err := kernel.List(r, kernel.Goals)
+	book, err := saving.Read(r, p.now)
 	if err != nil {
 		return err
 	}
 	var accountSaved, carried []money.Money
 	var savingPlans []budgeting.Status
 	var savedMissing, carriedMissing []string
-	for _, a := range budgetview.SavingsAccounts(accounts, allGoals, p.member, p.day, p.base, p.rates) {
+	for _, a := range budgetview.SavingsAccounts(book.Accounts, book.All, p.member, p.day, p.base, p.rates) {
 		row := SavingsAccount{
 			ID: a.AccountID, Name: a.Name, Type: a.Type, Monthly: money.New(a.Monthly, a.Currency),
 			GoalID: a.GoalID, GoalName: a.GoalName, GoalReached: a.GoalComplete,
@@ -266,7 +263,7 @@ func (p picture) savings(r kernel.Reader, page *Page) error {
 		return err
 	}
 	savingBudgetsTotal := kernel.Total{Amount: money.New(savingBudgetWindow, p.base), Missing: p.missing(savedMissing)}
-	needs, err := p.goalNeeds(r, page.Savings)
+	needs, err := p.goalNeeds(book, page.Savings)
 	if err != nil {
 		return err
 	}

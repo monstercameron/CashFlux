@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -126,7 +127,7 @@ func (s service) leftover(r kernel.Reader, memberID string) (Leftover, earmarkin
 	if err != nil {
 		return fail(err)
 	}
-	allGoals, err := kernel.List(r, kernel.Goals)
+	allGoals, err := goalbook.All(r, in.now)
 	if err != nil {
 		return fail(err)
 	}
@@ -287,7 +288,7 @@ func (s service) SetLeftoverRule(ctx context.Context, rule LeftoverRule) (kernel
 		stored := budgeting.SweepConfig{Enabled: rule.On, BudgetIDs: []string{}, TargetGoalID: rule.GoalID}
 		var problems kernel.Problems
 		if rule.GoalID != "" || rule.On {
-			goal, found, err := kernel.Get(tx, kernel.Goals, rule.GoalID)
+			goal, found, err := goalbook.Get(tx, rule.GoalID, tx.Today())
 			if err != nil {
 				return err
 			}
@@ -354,7 +355,7 @@ func (s service) MoveLeftover(ctx context.Context, move MoveLeftover) (kernel.Re
 			}
 			goal.LastReviewedAt = tx.Now()
 		}
-		if err := kernel.Put(tx, kernel.Goals, goal); err != nil {
+		if err := goalbook.Put(tx, goal); err != nil {
 			return err
 		}
 		for _, b := range now.Budgets {

@@ -9,6 +9,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/rules"
 )
@@ -37,11 +38,17 @@ func (f *facts) theirsFor(personID string, keepTxns bool) (theirs, error) {
 			return a.OwnerID == personID || part
 		}),
 		those(f.r, kernel.Budgets, &out.budgets, func(b domain.Budget) bool { return b.OwnerID == personID }),
-		those(f.r, kernel.Goals, &out.goals, func(g domain.Goal) bool {
-			_, pledged := g.Pledges[personID]
-			return g.OwnerID == personID || pledged ||
-				slices.ContainsFunc(g.Contributions, func(c domain.GoalContribution) bool { return c.MemberID == personID })
-		}),
+		func() error {
+			all, err := goalbook.All(f.r, f.today)
+			for _, g := range all {
+				_, pledged := g.Pledges[personID]
+				if g.OwnerID == personID || pledged ||
+					slices.ContainsFunc(g.Contributions, func(c domain.GoalContribution) bool { return c.MemberID == personID }) {
+					out.goals = append(out.goals, g)
+				}
+			}
+			return err
+		},
 		func() error {
 			transactions, err := f.transactions()
 			if err != nil || !keepTxns {
@@ -278,7 +285,7 @@ func (t theirs) pass(tx *kernel.Tx, heirID string) error {
 				g.Contributions[i].MemberID = heirID
 			}
 		}
-		if err := kernel.Put(tx, kernel.Goals, g); err != nil {
+		if err := goalbook.Put(tx, g); err != nil {
 			return err
 		}
 	}

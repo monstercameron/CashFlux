@@ -16,6 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -307,7 +308,7 @@ func convertFloor(rates currency.Rates, amount money.Money, toCurrency string) (
 
 func (s service) MatchGoal(ctx context.Context, goalID string, amount money.Money) (kernel.Receipt, error) {
 	return s.do(ctx, "budgets.matchGoal", func(tx *kernel.Tx) error {
-		goal, err := kernel.Require(tx, kernel.Goals, goalID)
+		goal, err := goalbook.Require(tx, goalID, tx.Today())
 		if err != nil {
 			return err
 		}
@@ -320,6 +321,6 @@ func (s service) MatchGoal(ctx context.Context, goalID string, amount money.Mone
 			return err
 		}
 		goal.MonthlyContribution = amount
-		return kernel.Put(tx, kernel.Goals, goal)
+		return goalbook.Put(tx, goal)
 	})
 }

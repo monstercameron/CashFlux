@@ -13,9 +13,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/freshness"
 	"github.com/monstercameron/CashFlux/internal/goalplan"
-	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/lookback"
@@ -280,10 +280,7 @@ func (f *facts) records() (err error) {
 	if f.recurring, err = kernelread.Recurring(f.r); err != nil {
 		return err
 	}
-	if f.goals, err = kernel.List(f.r, kernel.Goals); err != nil {
-		return err
-	}
-	if f.goals, err = goals.Effective(f.goals, f.all, f.household, f.rates, f.today); err != nil {
+	if f.goals, err = goalbook.All(f.r, f.today); err != nil {
 		return err
 	}
 	f.tasks, err = kernel.List(f.r, kernel.Tasks)

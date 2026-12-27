@@ -17,8 +17,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/figures"
 	"github.com/monstercameron/CashFlux/internal/goalplan"
-	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/smart"
 	"github.com/monstercameron/CashFlux/internal/smartai"
 	"github.com/monstercameron/CashFlux/internal/smartengine"
@@ -86,7 +86,6 @@ func RecordsWithOwn(r kernel.Reader, now time.Time) (figures.Records, map[string
 	for _, load := range []func() error{
 		into(r, kernel.Members, &data.Members),
 		into(r, kernel.Budgets, &data.Budgets),
-		into(r, kernel.Goals, &data.Goals),
 		into(r, kernel.Earmarks, &data.Earmarks),
 		into(r, kernel.Tasks, &data.Tasks),
 		into(r, kernel.Categories, &data.Categories),
@@ -102,7 +101,7 @@ func RecordsWithOwn(r kernel.Reader, now time.Time) (figures.Records, map[string
 			return out, nil, nil, err
 		}
 	}
-	if data.Goals, err = goals.Effective(data.Goals, data.Transactions, data.Accounts, data.Rates, dateutil.CalendarDayUTC(now)); err != nil {
+	if data.Goals, err = goalbook.All(r, dateutil.CalendarDayUTC(now)); err != nil {
 		return out, nil, nil, err
 	}
 	if data.Goals, err = goalplan.WithDebts(data.Goals, data.Accounts, nil, data.Transactions, data.Rates, now); err != nil {

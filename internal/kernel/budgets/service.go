@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -196,7 +197,7 @@ func Forget(tx *kernel.Tx, id string) error {
 			return err
 		}
 	}
-	allGoals, err := kernel.List(tx, kernel.Goals)
+	allGoals, err := goalbook.All(tx, tx.Today())
 	if err != nil {
 		return err
 	}
@@ -205,7 +206,7 @@ func Forget(tx *kernel.Tx, id string) error {
 			continue
 		}
 		goal.BudgetIDs = slices.DeleteFunc(slices.Clone(goal.BudgetIDs), func(other string) bool { return other == id })
-		if err := kernel.Put(tx, kernel.Goals, goal); err != nil {
+		if err := goalbook.Put(tx, goal); err != nil {
 			return err
 		}
 	}

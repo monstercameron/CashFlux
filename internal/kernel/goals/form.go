@@ -13,9 +13,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goalplan"
-	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -30,7 +30,7 @@ var kinds = map[Measure]domain.GoalKind{Money: domain.GoalKindFinancial, Steps: 
 
 func (s service) Add(ctx context.Context, draft Draft) (kernel.Receipt, error) {
 	return s.do(ctx, "goals.add", func(tx *kernel.Tx) error {
-		_, again, err := kernel.Get(tx, kernel.Goals, draft.ID)
+		_, again, err := goalbook.Get(tx, draft.ID, tx.Today())
 		if err != nil {
 			return err
 		}
@@ -41,16 +41,9 @@ func (s service) Add(ctx context.Context, draft Draft) (kernel.Receipt, error) {
 		if draft.Idea == IdeaEmergency {
 			goal.Idea = string(IdeaEmergency)
 		}
-		if goal.IsSinkingFund && goal.CategoryID != "" {
-			txns, err := kernel.List(tx, kernel.Transactions)
-			if err != nil {
-				return err
-			}
-			goal = goals.PendingFuture(goal, txns, tx.Today())
-		}
 		goal.CreatedAt, goal.LastReviewedAt = tx.Now(), tx.Now()
 		// The order it gets may differ when the same request comes again, and that is no conflict.
-		if err := kernel.Create(tx, kernel.Goals, goal, func(g *domain.Goal) {
+		if err := goalbook.Create(tx, goal, func(g *domain.Goal) {
 			g.CreatedAt, g.LastReviewedAt, g.FundingOrder, g.DebtStart = time.Time{}, time.Time{}, 0, nil
 		}); err != nil || again {
 			return err
@@ -61,7 +54,7 @@ func (s service) Add(ctx context.Context, draft Draft) (kernel.Receipt, error) {
 
 func (s service) Edit(ctx context.Context, edit Edit) (kernel.Receipt, error) {
 	return s.do(ctx, "goals.edit", func(tx *kernel.Tx) error {
-		before, err := kernel.RequireStamp(tx, kernel.Goals, edit.ID, edit.Stamp)
+		before, err := goalbook.RequireStamp(tx, edit.ID, edit.Stamp)
 		if err != nil {
 			return err
 		}
@@ -72,14 +65,7 @@ func (s service) Edit(ctx context.Context, edit Edit) (kernel.Receipt, error) {
 		if err != nil {
 			return err
 		}
-		if goal.IsSinkingFund && goal.CategoryID != "" && (!before.IsSinkingFund || before.CategoryID != goal.CategoryID) {
-			txns, err := kernel.List(tx, kernel.Transactions)
-			if err != nil {
-				return err
-			}
-			goal = goals.PendingFuture(goal, txns, tx.Today())
-		}
-		return kernel.Put(tx, kernel.Goals, goal)
+		return goalbook.Put(tx, goal)
 	})
 }
 
@@ -218,7 +204,7 @@ func links(tx *kernel.Tx, problems *kernel.Problems, goal *domain.Goal, before d
 		}
 		switch {
 		case account.IsLiability() && goal.IsFinancial():
-			if err := collect(problems, "account", untaken(tx, account, goal.ID)); err != nil {
+			if err := collect(problems, "account", untaken(tx, account, goal.ID, tx.Today())); err != nil {
 				return err
 			}
 			if holdsAside(before) {

@@ -11,8 +11,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/sweep"
@@ -284,10 +284,7 @@ func loadHoldings(r kernel.Reader, today time.Time, h *holdings) ([]domain.Accou
 	if h.transactions, err = kernel.List(r, kernel.Transactions); err != nil {
 		return nil, err
 	}
-	if h.goals, err = kernel.List(r, kernel.Goals); err != nil {
-		return nil, err
-	}
-	if h.goals, err = goals.Effective(h.goals, h.transactions, list, h.rates, h.through); err != nil {
+	if h.goals, err = goalbook.All(r, h.through); err != nil {
 		return nil, err
 	}
 	rawEarmarks, err := kernel.List(r, kernel.Earmarks)

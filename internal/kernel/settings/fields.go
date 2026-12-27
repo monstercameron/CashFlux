@@ -18,6 +18,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 )
 
 // fieldRecords are the kinds of record that can have fields, in the order of the section.
@@ -50,16 +51,31 @@ func (h holderOf[T]) change(tx *kernel.Tx, next func(map[string]any) (map[string
 	if err != nil {
 		return err
 	}
+	return h.changeEach(records, next, func(record T) error { return kernel.Put(tx, h.records, record) })
+}
+
+func (h holderOf[T]) changeEach(records []T, next func(map[string]any) (map[string]any, bool), put func(T) error) error {
 	for _, record := range records {
 		values, changed := next(h.values(record))
 		if !changed {
 			continue
 		}
-		if err := kernel.Put(tx, h.records, h.with(record, values)); err != nil {
+		if err := put(h.with(record, values)); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// goalHolder changes goals through goalbook, as everybody has to.
+type goalHolder struct{ holderOf[domain.Goal] }
+
+func (h goalHolder) change(tx *kernel.Tx, next func(map[string]any) (map[string]any, bool)) error {
+	goals, err := goalbook.All(tx, tx.Today())
+	if err != nil {
+		return err
+	}
+	return h.changeEach(goals, next, func(goal domain.Goal) error { return goalbook.Put(tx, goal) })
 }
 
 var holders = map[string]holder{
@@ -88,9 +104,9 @@ var holders = map[string]holder{
 			b.RecurringCover = &cover
 			return b
 		}},
-	"goal": holderOf[domain.Goal]{kernel.Goals,
+	"goal": goalHolder{holderOf[domain.Goal]{kernel.Goals,
 		func(g domain.Goal) map[string]any { return g.Custom },
-		func(g domain.Goal, v map[string]any) domain.Goal { g.Custom = v; return g }},
+		func(g domain.Goal, v map[string]any) domain.Goal { g.Custom = v; return g }}},
 	"member": holderOf[domain.Member]{kernel.Members,
 		func(m domain.Member) map[string]any { return m.Custom },
 		func(m domain.Member, v map[string]any) domain.Member { m.Custom = v; return m }},

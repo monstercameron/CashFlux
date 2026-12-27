@@ -421,7 +421,7 @@ const (
 	EntryRoundUp EntryKind = "roundUp"
 	EntryOut     EntryKind = "out"
 	// EntrySpent is a purchase in the goal's category, and EntryBack what came back when it was
-	// deleted or changed.
+	// deleted, changed or refunded.
 	EntrySpent EntryKind = "spent"
 	EntryBack  EntryKind = "back"
 	// EntryBefore is what older versions wrote down as saved, and for a goal that pays off a debt what was

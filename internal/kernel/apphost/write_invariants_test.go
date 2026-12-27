@@ -43,7 +43,7 @@ func newWriteTestEnv(t *testing.T, now time.Time) *writeTestEnv {
 	env := &writeTestEnv{t: t, ctx: t.Context(), app: app, now: now}
 	app.SetClock(func() time.Time { return env.now })
 	app.SetActiveRoleFunc(func() domain.MemberRole { return domain.RoleOwner })
-	h, err := apphost.New(app, apphost.Options{Device: dev})
+	h, err := apphost.New(app, apphost.Options{Device: dev, Settings: &paritySettingsHost{}})
 	if err != nil {
 		t.Fatalf("apphost.New: %v", err)
 	}

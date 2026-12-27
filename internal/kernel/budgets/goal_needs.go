@@ -6,7 +6,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goalplan"
-	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/smoothing"
@@ -27,12 +26,8 @@ type goalNeeds struct {
 // for a goal is left out here. That is the saving that is planned for it and, for a goal that saves for a
 // bill, all of it when a budget puts money aside for that bill. What has arrived lowers what a goal needs once
 // it is set aside for it; until then it is waiting.
-func (p picture) goalNeeds(r kernel.Reader, plans []SavingsAccount) (out goalNeeds, err error) {
+func (p picture) goalNeeds(book saving.Book, plans []SavingsAccount) (out goalNeeds, err error) {
 	saves, arrived, err := p.stillComes(plans)
-	if err != nil {
-		return out, err
-	}
-	book, err := saving.Read(r, p.now)
 	if err != nil {
 		return out, err
 	}

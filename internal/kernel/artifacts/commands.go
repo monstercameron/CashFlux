@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/fileuse"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 )
 
 func (s *service) Add(ctx context.Context, draft Draft) (kernel.Receipt, error) {
@@ -272,13 +273,13 @@ func holds(use fileuse.Use) bool {
 }
 
 func removePhoto(tx *kernel.Tx, goalID string) error {
-	goal, err := kernel.Require(tx, kernel.Goals, goalID)
+	goal, err := goalbook.Require(tx, goalID, tx.Today())
 	if err != nil {
 		return err
 	}
 	goal.GoalImageArtifactID = ""
 	goal.GoalImageText = ""
-	return kernel.Put(tx, kernel.Goals, goal)
+	return goalbook.Put(tx, goal)
 }
 
 // takeOff takes a file off a transaction or an account.

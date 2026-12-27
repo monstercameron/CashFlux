@@ -1485,7 +1485,7 @@ type Goal struct {
 	// Additive; JSON round-trips.
 	Allocations []GoalAllocation `json:"allocations,omitempty"`
 	// Spent is what recorded purchases took out of this goal, so that exactly that comes back when
-	// one of them is deleted, merged or changed (#582). See goals.ApplySpending.
+	// one of them is deleted, merged or changed (#582). See goals.Funds.
 	Spent []GoalSpending `json:"spent,omitempty"`
 	// Moves is the money that left the goal or came back to it other than by being set aside, oldest
 	// first. See RecordMove.
@@ -1630,12 +1630,39 @@ type GoalSpending struct {
 	// nothing left to give, which is remembered so that correcting the purchase later does not
 	// take money that was set aside after it.
 	Amount money.Money `json:"amount"`
+	// Paid is how much of the purchase Amount paid, in the currency of the purchase. It is zero when that
+	// is the currency of Amount: then both are the same.
+	Paid money.Money `json:"paid,omitzero"`
+	// CategoryID is the category this paid for, when the purchase is split over several.
+	CategoryID string `json:"categoryId,omitempty"`
+	// Fund counts the goals the purchase took from before this one, so that a refund gives back first what
+	// was taken last.
+	Fund int `json:"fund,omitempty"`
+	// Returned is what refunds linked to the purchase gave back of Amount, oldest first.
+	Returned []GoalReturn `json:"returned,omitempty"`
 	// Day is the calendar day of the purchase, zero on entries saved before purchases waited for
-	// their own day.
+	// their own day. With Refund it is the day of the refund.
 	Day time.Time `json:"day,omitzero"`
 	// Pending marks a future-dated purchase whose money has not been taken out of the goal yet;
-	// it takes from the goal once Day arrives (see goals.Effective).
+	// it takes from the goal once Day arrives (see goals.Funds.Settle).
 	Pending bool `json:"pending,omitempty"`
+	// Refund marks a pending entry that waits for a refund of the purchase, not for the purchase.
+	Refund bool `json:"refund,omitempty"`
+}
+
+// GoalReturn is what came back to a goal because of a refund, on the day it did.
+type GoalReturn struct {
+	Day    time.Time   `json:"day"`
+	Amount money.Money `json:"amount"`
+}
+
+// Kept is what the purchase still has of the goal's money: what it took less what refunds gave back.
+func (s GoalSpending) Kept() money.Money {
+	kept := s.Amount
+	for _, r := range s.Returned {
+		kept.Amount -= r.Amount.Amount
+	}
+	return kept
 }
 
 // MaxGoalContributions is from how many entries on a goal adds up those of earlier

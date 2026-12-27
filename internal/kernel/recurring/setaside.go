@@ -6,6 +6,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/pricecreep"
 	"github.com/monstercameron/CashFlux/internal/smoothing"
@@ -71,7 +72,7 @@ func setAside(tx *kernel.Tx) error {
 	if err != nil {
 		return err
 	}
-	goals, err := kernel.List(tx, kernel.Goals)
+	goals, err := goalbook.All(tx, tx.Today())
 	if err != nil {
 		return err
 	}
@@ -79,7 +80,7 @@ func setAside(tx *kernel.Tx) error {
 		goal, exists := smoothing.SmoothingGoalFor(goals, d.ID)
 		if d.After == nil || !d.After.Smooths() {
 			if exists {
-				if _, err := kernel.Delete(tx, kernel.Goals, goal.ID); err != nil {
+				if _, err := goalbook.Delete(tx, goal.ID); err != nil {
 					return err
 				}
 			}
@@ -95,7 +96,7 @@ func setAside(tx *kernel.Tx) error {
 		if goal, err = saving(tx, goal, *d.After); err != nil {
 			return err
 		}
-		if err := kernel.Put(tx, kernel.Goals, goal); err != nil {
+		if err := goalbook.Put(tx, goal); err != nil {
 			return err
 		}
 	}

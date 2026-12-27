@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -28,7 +29,7 @@ func (s service) Outcome(ctx context.Context, asked OutcomeAsk) (Outcome, error)
 		}
 		goal, ok := in.Goal(asked.GoalID)
 		if !ok {
-			if _, err := kernel.Require(in.r, kernel.Goals, asked.GoalID); err != nil {
+			if _, err := goalbook.Require(in.r, asked.GoalID, in.Today); err != nil {
 				return Outcome{}, err
 			}
 			return Outcome{}, nil

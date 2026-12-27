@@ -7,12 +7,14 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -49,7 +51,7 @@ func (s service) AnswerDebt(ctx context.Context, goalID, accountID string, yes b
 		if err := notOfABill(goal); err != nil {
 			return goal, err
 		}
-		if err := untaken(tx, debt, goal.ID); err != nil {
+		if err := untaken(tx, debt, goal.ID, tx.Today()); err != nil {
 			return goal, err
 		}
 		if out.Amount, err = freed(tx, goal); err != nil {
@@ -108,8 +110,8 @@ func saves(r kernel.Reader, goal domain.Goal) error {
 }
 
 // untaken refuses a debt that another goal pays off, because one payment would count for both.
-func untaken(r kernel.Reader, debt domain.Account, goalID string) error {
-	all, err := kernel.List(r, kernel.Goals)
+func untaken(r kernel.Reader, debt domain.Account, goalID string, day time.Time) error {
+	all, err := goalbook.All(r, day)
 	if err != nil {
 		return err
 	}

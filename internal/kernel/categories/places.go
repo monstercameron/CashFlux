@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/learntally"
 	"github.com/monstercameron/CashFlux/internal/moneyback"
 	"github.com/monstercameron/CashFlux/internal/rules"
@@ -50,7 +51,7 @@ type place interface {
 // places are the uses of a category in the order they are listed.
 var places = []place{
 	records[domain.Budget]{UsedByBudget, kernel.Budgets, func(v domain.Budget) (string, string) { return v.ID, v.Name }},
-	records[domain.Goal]{UsedByGoal, kernel.Goals, func(v domain.Goal) (string, string) { return v.ID, v.Name }},
+	goalRecords{records[domain.Goal]{UsedByGoal, kernel.Goals, func(v domain.Goal) (string, string) { return v.ID, v.Name }}},
 	records[domain.Recurring]{UsedByBill, kernel.Recurring, func(v domain.Recurring) (string, string) { return v.ID, v.Label }},
 	records[rules.Rule]{UsedByRules, kernel.Rules, func(rules.Rule) (string, string) { return "", "" }},
 	value{UsedByFavorite, kernel.Values, txntemplate.Key, favorites},
@@ -214,6 +215,10 @@ func (p records[T]) moves(b *books, from, to string) ([]write, error) {
 	if err != nil {
 		return nil, err
 	}
+	return movesOf(b, all, from, to, func(tx *kernel.Tx, next T) error { return kernel.Put(tx, p.from, next) })
+}
+
+func movesOf[T any](b *books, all []T, from, to string, put func(*kernel.Tx, T) error) ([]write, error) {
 	var out []write
 	for _, v := range all {
 		next, changed, err := moved(b, v, from, to)
@@ -221,10 +226,21 @@ func (p records[T]) moves(b *books, from, to string) ([]write, error) {
 			return nil, err
 		}
 		if changed {
-			out = append(out, func(tx *kernel.Tx) error { return kernel.Put(tx, p.from, next) })
+			out = append(out, func(tx *kernel.Tx) error { return put(tx, next) })
 		}
 	}
 	return out, nil
+}
+
+// goalRecords are goals, which are changed through goalbook.
+type goalRecords struct{ records[domain.Goal] }
+
+func (p goalRecords) moves(b *books, from, to string) ([]write, error) {
+	all, err := goalbook.All(b.r, b.today)
+	if err != nil {
+		return nil, err
+	}
+	return movesOf(b, all, from, to, goalbook.Put)
 }
 
 func idsOf(b *books, value any) ([]string, error) {

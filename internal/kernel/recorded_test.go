@@ -255,6 +255,7 @@ var loosePointers = map[string]string{
 	"goals.contributions.memberId":               "says who it was, also after they left",
 	"goals.contributions.accountId":              "says where it came from",
 	"goals.spent.accountId":                      "says where it came from",
+	"goals.spent.categoryId":                     "says what the money was for, also when the category is gone",
 	"goals.moves.id":                             "its own id",
 	"goals.moves.accountId":                      "says where it came from",
 	"tasks.relatedId":                            "a to-do keeps its words when what it is about is gone",

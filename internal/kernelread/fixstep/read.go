@@ -16,6 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/healthscore"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/payoff"
@@ -138,7 +139,7 @@ func readFrom(r kernel.Reader, now time.Time, shared Shared) (*household, error)
 	}
 	goals := shared.Goals
 	if !shared.HasLists {
-		if goals, err = kernel.List(r, kernel.Goals); err != nil {
+		if goals, err = goalbook.All(r, h.today); err != nil {
 			return nil, err
 		}
 	}

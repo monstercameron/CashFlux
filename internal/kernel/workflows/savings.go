@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/sweep"
@@ -65,7 +66,7 @@ func (d SavingDraft) workflow(tx *kernel.Tx) (workflow.Workflow, error) {
 		return none, err
 	}
 	if d.GoalID != "" {
-		goal, err := kernel.Require(tx, kernel.Goals, d.GoalID)
+		goal, err := goalbook.Require(tx, d.GoalID, tx.Today())
 		if err != nil {
 			return none, err
 		}

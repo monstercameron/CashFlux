@@ -8,8 +8,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/goals"
-	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
@@ -287,28 +286,22 @@ func (p *plan) setByHand(account domain.Account, rows []domain.Transaction) time
 	return time.Time{}
 }
 
-// funds returns the goals that get money back. The goals area does the same when the change is written.
+// funds returns the goals that get money back. goals.Follow works the same way when the change is written.
 func (p *plan) funds() ([]Fund, error) {
-	all, err := kernel.List(p.b.r, kernel.Goals)
-	if err != nil {
-		return nil, err
+	after := make(map[string]*domain.Transaction, len(p.before))
+	for _, t := range p.before {
+		after[t.ID] = nil
 	}
-	var changes []goals.TransactionChange
-	for i, t := range p.before {
-		change := goals.TransactionChange{Before: &p.before[i]}
-		if at := slices.IndexFunc(p.after, func(a domain.Transaction) bool { return a.ID == t.ID }); at >= 0 {
-			change.After = &p.after[at]
-		}
-		changes = append(changes, change)
+	for i := range p.after {
+		after[p.after[i].ID] = &p.after[i]
 	}
-	exists := func(id string) bool { _, ok := p.b.accounts[id]; return ok }
-	result, err := goals.ApplySpendingAsOf(all, changes, exists, p.b.rates, p.b.today)
+	all, changed, err := goalbook.Preview(p.b.r, p.b.today, after, p.refundLinks())
 	if err != nil {
 		return nil, err
 	}
 	var out []Fund
 	for _, goal := range all {
-		at := slices.IndexFunc(result.Goals, func(g domain.Goal) bool { return g.ID == goal.ID })
+		at := slices.IndexFunc(changed, func(g domain.Goal) bool { return g.ID == goal.ID })
 		if at < 0 {
 			continue
 		}
@@ -316,7 +309,7 @@ func (p *plan) funds() ([]Fund, error) {
 		if err != nil {
 			return nil, err
 		}
-		still, err := p.taken(result.Goals[at], -1)
+		still, err := p.taken(changed[at], -1)
 		if err != nil {
 			return nil, err
 		}
@@ -339,7 +332,7 @@ func (p *plan) taken(goal domain.Goal, sign int64) (money.Money, error) {
 			!p.b.rates.Has(entry.Amount.Currency) && entry.Amount.Currency != sum.Currency {
 			continue
 		}
-		amount, err := p.b.rates.Convert(entry.Amount, sum.Currency)
+		amount, err := p.b.rates.Convert(entry.Kept(), sum.Currency)
 		if err != nil {
 			return sum, err
 		}

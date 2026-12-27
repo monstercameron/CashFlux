@@ -36,7 +36,7 @@ func HeirOf(r kernel.Reader, personID string) (string, error) {
 // empty. Costs and payments between people stay as they are and get the name to go with them. Removing a
 // person uses it, and sync when the other device added something for a person that this one removed.
 func Forget(tx *kernel.Tx, personID, heirID, name string) error {
-	t, err := (&facts{r: tx}).theirs(personID)
+	t, err := (&facts{r: tx, today: tx.Today()}).theirs(personID)
 	if err != nil {
 		return err
 	}

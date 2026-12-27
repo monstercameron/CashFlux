@@ -6,9 +6,9 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
-	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 )
 
 // Books returns what integrity.Run needs to check whether the household's books tie out on a day.
@@ -30,7 +30,6 @@ func Books(r kernel.Reader, today time.Time) (integrity.Input, error) {
 		into(r, kernel.Transactions, &in.Transactions),
 		into(r, kernel.Categories, &in.Categories),
 		into(r, kernel.Budgets, &in.Budgets),
-		into(r, kernel.Goals, &in.Goals),
 		into(r, kernel.Recurring, &in.Recurring),
 		into(r, kernel.TxnLinks, &in.Links),
 	} {
@@ -38,7 +37,7 @@ func Books(r kernel.Reader, today time.Time) (integrity.Input, error) {
 			return in, err
 		}
 	}
-	if in.Goals, err = goals.Effective(in.Goals, in.Transactions, in.Accounts, in.Rates, today); err != nil {
+	if in.Goals, err = goalbook.All(r, today); err != nil {
 		return in, err
 	}
 	return in, nil

@@ -336,7 +336,7 @@ func changeCurrency(tx *kernel.Tx, prior, next domain.Account) error {
 	if !switched && !turned && !taxTurned {
 		return nil
 	}
-	recorded, err := holders(tx)
+	recorded, err := holders(tx, tx.Today())
 	if err != nil {
 		return err
 	}

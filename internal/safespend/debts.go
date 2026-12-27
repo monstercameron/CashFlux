@@ -11,7 +11,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goalplan"
-	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/waiting"
@@ -22,12 +21,8 @@ import (
 // earmarks pay to that debt this month, nor in later months for what bills pay to it then (#780). One
 // payment does for all goals of the same debt. Accounts are all of the household here, whatever is in view.
 func (h Household) Saving(owed Owed) ([]goalplan.Goal, error) {
-	effective, err := goals.Effective(h.Goals, h.Transactions, h.Accounts, h.Rates, h.Today)
-	if err != nil {
-		return nil, fmt.Errorf("safespend: sinking fund spending: %w", err)
-	}
 	balances := h.Balances
-	worked, err := goalplan.WithDebts(effective, h.Accounts, balances, h.Transactions, h.Rates, h.Today)
+	worked, err := goalplan.WithDebts(h.Goals, h.Accounts, balances, h.Transactions, h.Rates, h.Today)
 	if err != nil {
 		return nil, fmt.Errorf("safespend: goals that pay off a debt: %w", err)
 	}

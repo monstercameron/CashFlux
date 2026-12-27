@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
 
@@ -225,9 +226,17 @@ func onGoals(e *engine, flows []workflow.Workflow) error {
 	if err != nil {
 		return err
 	}
+	before, err := goalbook.Before(e.tx) // as they stood today, not as they were last saved
+	if err != nil {
+		return err
+	}
 	var reached []string
 	for _, delta := range deltas {
-		if delta.After != nil && goals.JustReached(delta.Before, *delta.After, todos, rates, e.tx.Now()) {
+		var was *domain.Goal
+		if goal, ok := before[delta.ID]; ok {
+			was = &goal
+		}
+		if delta.After != nil && goals.JustReached(was, *delta.After, todos, rates, e.tx.Now()) {
 			reached = append(reached, delta.ID)
 		}
 	}

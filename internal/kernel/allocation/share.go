@@ -9,6 +9,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/waiting"
 )
@@ -95,7 +96,7 @@ func carryOut(tx *kernel.Tx, b *book, d *draft, id string) error {
 }
 
 func setAside(tx *kernel.Tx, b *book, goalID string, from domain.Account, amount money.Money, id string) error {
-	goal, err := kernel.Require(tx, kernel.Goals, goalID)
+	goal, err := goalbook.Require(tx, goalID, tx.Today())
 	if err != nil {
 		return err
 	}
@@ -106,7 +107,7 @@ func setAside(tx *kernel.Tx, b *book, goalID string, from domain.Account, amount
 		return err
 	}
 	goal.LastReviewedAt = tx.Now()
-	return kernel.Put(tx, kernel.Goals, goal)
+	return goalbook.Put(tx, goal)
 }
 
 // plan writes a transfer down that somebody has to make.

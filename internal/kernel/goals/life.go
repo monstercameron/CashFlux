@@ -11,20 +11,21 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // change plans a change of one goal. A goal that comes back as it was is not saved.
 func (s service) change(ctx context.Context, name, goalID string, edit func(*kernel.Tx, domain.Goal) (domain.Goal, error)) (kernel.Receipt, error) {
 	return s.do(ctx, name, func(tx *kernel.Tx) error {
-		goal, err := kernel.Require(tx, kernel.Goals, goalID)
+		goal, err := goalbook.Require(tx, goalID, tx.Today())
 		if err != nil {
 			return err
 		}
 		if goal, err = edit(tx, goal); err != nil {
 			return err
 		}
-		return kernel.Put(tx, kernel.Goals, goal)
+		return goalbook.Put(tx, goal)
 	})
 }
 
@@ -186,7 +187,7 @@ func (s service) CheckIn(ctx context.Context, goalID string) (kernel.Receipt, er
 
 func (s service) SetOrder(ctx context.Context, goalIDs []string) (kernel.Receipt, error) {
 	return s.do(ctx, "goals.set-order", func(tx *kernel.Tx) error {
-		all, err := kernel.List(tx, kernel.Goals)
+		all, err := goalbook.All(tx, tx.Today())
 		if err != nil {
 			return err
 		}
@@ -219,7 +220,7 @@ func number(tx *kernel.Tx, all []domain.Goal) error {
 			continue
 		}
 		goal.FundingOrder = i + 1
-		if err := kernel.Put(tx, kernel.Goals, goal); err != nil {
+		if err := goalbook.Put(tx, goal); err != nil {
 			return err
 		}
 	}
@@ -229,7 +230,7 @@ func number(tx *kernel.Tx, all []domain.Goal) error {
 // comesLast gives a new goal the last place. The others only get a number when that is the one way
 // to do so: without a saved order a goal goes by its day.
 func comesLast(tx *kernel.Tx, id string) error {
-	all, err := kernel.List(tx, kernel.Goals)
+	all, err := goalbook.All(tx, tx.Today())
 	if err != nil {
 		return err
 	}
@@ -249,7 +250,7 @@ func comesLast(tx *kernel.Tx, id string) error {
 func (s service) Remove(ctx context.Context, goalID string) (Freed, error) {
 	var out Freed
 	receipt, err := s.do(ctx, "goals.remove", func(tx *kernel.Tx) error {
-		goal, err := kernel.Require(tx, kernel.Goals, goalID)
+		goal, err := goalbook.Require(tx, goalID, tx.Today())
 		if err != nil {
 			return err
 		}
@@ -262,7 +263,7 @@ func (s service) Remove(ctx context.Context, goalID string) (Freed, error) {
 		if err := Forget(tx, goalID); err != nil {
 			return err
 		}
-		_, err = kernel.Delete(tx, kernel.Goals, goalID)
+		_, err = goalbook.Delete(tx, goalID)
 		return err
 	})
 	if err != nil {

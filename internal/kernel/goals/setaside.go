@@ -16,6 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/transfer"
 )
@@ -33,10 +34,7 @@ func (s service) SetAside(ctx context.Context, aside SetAside) (Aside, error) {
 
 func (s service) TakeBack(ctx context.Context, goalID, entryID string) (kernel.Receipt, error) {
 	return s.do(ctx, "goals.take-back", func(tx *kernel.Tx) error {
-		if err := settleDueSpending(tx); err != nil {
-			return err
-		}
-		goal, err := kernel.Require(tx, kernel.Goals, goalID)
+		goal, err := goalbook.Require(tx, goalID, tx.Today())
 		if err != nil {
 			return err
 		}
@@ -51,10 +49,7 @@ func (s service) TakeBack(ctx context.Context, goalID, entryID string) (kernel.R
 
 func (s service) TakeOut(ctx context.Context, out TakeOut) (kernel.Receipt, error) {
 	return s.do(ctx, "goals.take-out", func(tx *kernel.Tx) error {
-		if err := settleDueSpending(tx); err != nil {
-			return err
-		}
-		goal, err := kernel.Require(tx, kernel.Goals, out.GoalID)
+		goal, err := goalbook.Require(tx, out.GoalID, tx.Today())
 		if err != nil || moved(goal, out.ID) {
 			return err
 		}
@@ -65,7 +60,7 @@ func (s service) TakeOut(ctx context.Context, out TakeOut) (kernel.Receipt, erro
 		if goal, err = take(goal, out.AccountID, *out.Amount, ProblemHasLess); err != nil {
 			return err
 		}
-		return kernel.Put(tx, kernel.Goals, goal.RecordMove(domain.GoalMove{
+		return goalbook.Put(tx, goal.RecordMove(domain.GoalMove{
 			ID: out.ID, Kind: domain.GoalMoveOut, Day: tx.Today(), AccountID: out.AccountID, Amount: *out.Amount,
 		}))
 	})
@@ -73,10 +68,7 @@ func (s service) TakeOut(ctx context.Context, out TakeOut) (kernel.Receipt, erro
 
 func (s service) Locate(ctx context.Context, where Locate) (kernel.Receipt, error) {
 	return s.do(ctx, "goals.locate", func(tx *kernel.Tx) error {
-		if err := settleDueSpending(tx); err != nil {
-			return err
-		}
-		goal, err := kernel.Require(tx, kernel.Goals, where.GoalID)
+		goal, err := goalbook.Require(tx, where.GoalID, tx.Today())
 		if err != nil || moved(goal, where.ID) {
 			return err
 		}
@@ -112,7 +104,7 @@ func (s service) Locate(ctx context.Context, where Locate) (kernel.Receipt, erro
 		if goal, err = goals.Earmark(goal, account, there, rates); err != nil {
 			return unusable(err)
 		}
-		return kernel.Put(tx, kernel.Goals, goal.RecordMove(domain.GoalMove{
+		return goalbook.Put(tx, goal.RecordMove(domain.GoalMove{
 			ID: where.ID, Kind: domain.GoalMoveLocated, Day: tx.Today(), AccountID: account.ID, Amount: there,
 		}))
 	})
@@ -121,15 +113,12 @@ func (s service) Locate(ctx context.Context, where Locate) (kernel.Receipt, erro
 // setAside sets money aside for a goal, after a transfer when it has to come from another account.
 // It returns the goal before and after.
 func setAside(tx *kernel.Tx, aside SetAside, roundUp bool) (before, after domain.Goal, rates currency.Rates, err error) {
-	if err := settleDueSpending(tx); err != nil {
-		return before, after, rates, err
-	}
 	household, err := kernel.Settings(tx)
 	if err != nil {
 		return before, after, rates, err
 	}
 	rates = kernelread.Rates(household)
-	goal, err := kernel.Require(tx, kernel.Goals, aside.GoalID)
+	goal, err := goalbook.Require(tx, aside.GoalID, tx.Today())
 	if err != nil {
 		return before, after, rates, err
 	}
@@ -146,7 +135,7 @@ func setAside(tx *kernel.Tx, aside SetAside, roundUp bool) (before, after domain
 	if err := counts(tx, after, *aside.Amount, rates); err != nil {
 		return before, after, rates, err
 	}
-	return goal, after, rates, kernel.Put(tx, kernel.Goals, after)
+	return goal, after, rates, goalbook.Put(tx, after)
 }
 
 // counts refuses money that cannot be counted for the goal it was set aside for: there is no rate
@@ -287,7 +276,7 @@ func takeBack(tx *kernel.Tx, goal domain.Goal, index int) error {
 	if err := deleteMovement(tx, entry); err != nil {
 		return err
 	}
-	return kernel.Put(tx, kernel.Goals, goal)
+	return goalbook.Put(tx, goal)
 }
 
 // deleteMovement deletes the transactions booked for an entry, and what points to them. Entries from

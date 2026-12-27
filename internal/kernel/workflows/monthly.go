@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/kernelread/rounding"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -186,7 +187,7 @@ func (e *engine) spare(h household, effect workflow.Effect) (int64, string, erro
 	var earmarks []domain.Earmark
 	all, err := kernel.List(e.r, kernel.Transactions)
 	if err == nil {
-		goals, err = kernel.List(e.r, kernel.Goals)
+		goals, err = goalbook.All(e.r, e.today)
 	}
 	if err == nil {
 		earmarks, err = kernel.List(e.r, kernel.Earmarks)

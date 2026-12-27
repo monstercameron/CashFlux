@@ -61,7 +61,7 @@ func keepMeaning(tx *kernel.Tx) error {
 			return nil
 		}
 		if recorded == nil {
-			all, err := holders(tx)
+			all, err := holders(tx, tx.Today())
 			if err != nil {
 				return err
 			}

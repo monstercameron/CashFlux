@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/repay"
 )
@@ -152,7 +153,7 @@ func form(r kernel.Reader, accountID string, canEdit bool, today time.Time) (For
 		if out.Currency == "" {
 			out.Currency = base
 		}
-		recorded, err := holders(r)
+		recorded, err := holders(r, today)
 		if err != nil {
 			return Form{}, err
 		}
@@ -202,14 +203,17 @@ func ownFields(r kernel.Reader) ([]customfields.Def, error) {
 }
 
 // holders reads the records that keep an account in its currency.
-func holders(r kernel.Reader) (accountedit.Holders, error) {
+func holders(r kernel.Reader, today time.Time) (accountedit.Holders, error) {
 	var h accountedit.Holders
-	err := errors.Join(
+	var err error
+	if h.Goals, err = goalbook.All(r, today); err != nil {
+		return h, err
+	}
+	err = errors.Join(
 		load(r, kernel.Transactions, &h.Transactions),
 		load(r, kernel.Holdings, &h.Holdings),
 		load(r, kernel.RealizedSales, &h.Sales),
 		load(r, kernel.Recurring, &h.Recurring),
-		load(r, kernel.Goals, &h.Goals),
 		load(r, kernel.Earmarks, &h.Earmarks),
 		load(r, kernel.DebtPayments, &h.DebtPayments),
 		load(r, kernel.SweepRules, &h.Sweeps),

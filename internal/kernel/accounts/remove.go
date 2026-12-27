@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/fileuse"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/rules"
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
@@ -140,11 +141,15 @@ func removeOwnRecords(tx *kernel.Tx, accountID string) error {
 }
 
 func detachGoals(tx *kernel.Tx, accountID string) error {
-	return rewrite(tx, kernel.Goals, func(g *domain.Goal) outcome {
+	all, err := goalbook.All(tx, tx.Today())
+	if err != nil {
+		return err
+	}
+	for _, g := range all {
 		linked := slices.Contains(g.AccountIDs, accountID)
 		allocated := func(a domain.GoalAllocation) bool { return a.AccountID == accountID }
 		if g.AccountID != accountID && !linked && !slices.ContainsFunc(g.Allocations, allocated) {
-			return keep
+			continue
 		}
 		if g.AccountID == accountID {
 			g.AccountID = ""
@@ -152,8 +157,11 @@ func detachGoals(tx *kernel.Tx, accountID string) error {
 		}
 		g.AccountIDs = without(g.AccountIDs, accountID)
 		g.Allocations = slices.DeleteFunc(slices.Clone(g.Allocations), allocated)
-		return change
-	})
+		if err := goalbook.Put(tx, g); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // detachRecords takes the account off records that stay useful without it.

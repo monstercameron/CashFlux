@@ -20,6 +20,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/lookback"
@@ -69,7 +70,7 @@ func readPageBooks(r kernel.Reader, now time.Time) (*books, error) {
 	if err != nil {
 		return nil, err
 	}
-	goals, err := kernel.List(r, kernel.Goals)
+	goals, err := goalbook.All(r, d.Today)
 	if err != nil {
 		return nil, err
 	}

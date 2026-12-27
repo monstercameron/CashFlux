@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/kernelread/rounding"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/roundups"
@@ -176,7 +177,7 @@ func collects(tx *kernel.Tx, rule RoundUpRule) error {
 	if err != nil {
 		return err
 	}
-	goal, exists, err := kernel.Get(tx, kernel.Goals, rule.GoalID)
+	goal, exists, err := goalbook.Get(tx, rule.GoalID, tx.Today())
 	if err != nil {
 		return err
 	}

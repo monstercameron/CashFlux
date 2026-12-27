@@ -36,8 +36,8 @@ type GoalMoveKind string
 const (
 	// GoalMoveOut is money a person made free again.
 	GoalMoveOut GoalMoveKind = "out"
-	// GoalMoveSpent is what a purchase took, GoalMoveBack what came back when it was deleted or
-	// changed.
+	// GoalMoveSpent is what a purchase took, GoalMoveBack what came back when it was deleted,
+	// changed or refunded.
 	GoalMoveSpent GoalMoveKind = "spent"
 	GoalMoveBack  GoalMoveKind = "back"
 	// GoalMoveLocated is money that was not tied to an account until a person said where it is. The

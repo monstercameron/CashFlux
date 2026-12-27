@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -75,7 +76,7 @@ func unclaimed(r kernel.Reader, account domain.Account, today time.Time, rates c
 	if err != nil {
 		return money.Money{}, err
 	}
-	all, err := kernel.List(r, kernel.Goals)
+	all, err := goalbook.All(r, today)
 	if err != nil {
 		return money.Money{}, err
 	}
