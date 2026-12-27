@@ -4,6 +4,16 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: money back without its purchase
+
+A shop returns 35 dollars for something bought before CashFlux. Until today that raised the income of the month. Now
+the payment can be marked "Money back": with 5,000 salary and 100 of shopping, every page says 5,000 income and 65 of
+shopping. If the purchase turns up later and is linked, the rule for linked refunds takes over and nothing is counted
+twice.
+
+The rule "a spending entry is never positive" was in five proofs and in 18 places that add up money. The proofs now
+say what a positive one does, and one test asks all 18 places about the same household and compares the answers.
+
 ## 2026-12-27: accessibility and keyboard, second pass
 
 35 pages in light and dark: no violations in axe, no touch target below 44 px, no sideways scrolling at 400% zoom. The
