@@ -86,10 +86,13 @@ func (f *facts) deductible(year int) ([]TaxLine, kernel.Total, error) {
 }
 
 // deductibleRows returns the deductible lines, their base-currency total, and any unrated rows in
-// their own currencies so exports never hide amounts without an exchange rate.
+// their own currencies so exports never hide amounts without an exchange rate. What is paid inside a
+// retirement account, such as its fees, lowers no tax and is left out.
 func (f *facts) deductibleRows(year int) ([]TaxLine, kernel.Total, []lookback.Row, error) {
-	period := f.year(year).period()
-	book, err := f.only(func(_ domain.Transaction, line counted.Line) bool { return f.category[line.CategoryID].Deductible }, period)
+	period, sheltered := f.year(year).period(), f.sheltered()
+	book, err := f.only(func(on domain.Transaction, line counted.Line) bool {
+		return !sheltered[on.AccountID] && f.category[line.CategoryID].Deductible
+	}, period)
 	if err != nil {
 		return nil, kernel.Total{}, nil, err
 	}
@@ -131,8 +134,8 @@ func (f *facts) deductibleRows(year int) ([]TaxLine, kernel.Total, []lookback.Ro
 	return out, sum, unrated, nil
 }
 
-// sheltered returns the retirement accounts. What a holding pays or gains inside one is not taxed there:
-// tax asks for what is taken out of it.
+// sheltered returns the retirement accounts. What a holding pays or gains inside one is not taxed there,
+// and what is paid there cannot be deducted: tax asks for what is taken out of it.
 func (f *facts) sheltered() map[string]bool {
 	out := map[string]bool{}
 	for _, account := range f.accounts {

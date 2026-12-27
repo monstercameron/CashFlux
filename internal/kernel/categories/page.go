@@ -105,7 +105,7 @@ type viewed struct {
 }
 
 func (b *books) view(ask View) (*viewed, error) {
-	book, base, err := b.lookbackRange(b.since(), b.today)
+	book, base, err := b.lookbackOf(lookback.Asked{From: b.since(), To: b.today})
 	if err != nil {
 		return nil, err
 	}
@@ -145,7 +145,7 @@ func (b *books) view(ask View) (*viewed, error) {
 
 // singleView computes figures only for id's subtree (used by Category drawer opens).
 func (b *books) singleView(id string) (*viewed, error) {
-	book, base, err := b.lookbackRange(b.since(), b.today)
+	book, base, err := b.lookbackOf(lookback.Asked{From: b.since(), To: b.today})
 	if err != nil {
 		return nil, err
 	}
@@ -342,9 +342,12 @@ func (b *books) taxWith(c domain.Category, book *lookback.Book, base string) (*T
 		out.Line = TaxLine{Key: string(c.TaxLine), Number: line.Code}
 	}
 	yearFrom := lookback.Year(b.today.Year()).From
+	sheltered, err := b.sheltered()
+	if err != nil {
+		return nil, err
+	}
 	var year *figures
-	var err error
-	if book != nil && !yearFrom.Before(b.since()) {
+	if book != nil && len(sheltered) == 0 && !yearFrom.Before(b.since()) {
 		year, err = b.during(book, base, yearFrom, b.today)
 	} else {
 		year, err = b.thisYear()

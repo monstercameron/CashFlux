@@ -55,6 +55,25 @@ func TestDeductible(t *testing.T) {
 	}
 }
 
+// What is paid inside a retirement account, such as its fees, lowers no tax. The list, the estimate and the
+// file all leave it out, as they do with sales and dividends there.
+func TestDeductibleLeavesRetirementAccountsOut(t *testing.T) {
+	f, api := household(t)
+	before, csv := tax(t, api, 0), file(t, api, march, reports.FileRequest{Kind: reports.DeductionsFile})
+	kerneltest.Seed(t, f, kernel.Accounts, account("pension", "USD", "", domain.TypeRetirement))
+	fee := paid("fee", on(3, 3), -9000, "office")
+	fee.AccountID = "pension"
+	parts := paid("parts", on(3, 4), -3000, "")
+	parts.AccountID, parts.Splits = "pension", []domain.CategorySplit{{CategoryID: "gifts", Amount: usd(-1000)}, {CategoryID: "food", Amount: usd(-2000)}}
+	kerneltest.Seed(t, f, kernel.Transactions, fee, parts)
+	if got := tax(t, api, 0); got.Deductible.Amount != before.Deductible.Amount || !reflect.DeepEqual(got.Lines, before.Lines) {
+		t.Errorf("deductible: %+v, want %+v", got.Lines, before.Lines)
+	}
+	if got := file(t, api, march, reports.FileRequest{Kind: reports.DeductionsFile}); got != csv {
+		t.Errorf("file:\n%s\nwant\n%s", got, csv)
+	}
+}
+
 func TestEstimate(t *testing.T) {
 	f, api := household(t)
 	kerneltest.Seed(t, f, kernel.Transactions, paid("gig", on(3, 9), 1_000_000, "gigs"))

@@ -239,12 +239,12 @@ func filed(t domain.Transaction) []string {
 
 // lookback returns the household's transactions with what each counts for, and its currency.
 func (b *books) lookback() (*lookback.Book, string, error) {
-	return b.lookbackRange(time.Time{}, time.Time{})
+	return b.lookbackOf(lookback.Asked{})
 }
 
-// lookbackRange returns a lookback book narrowed to [from, to] inclusive while keeping refund/link
-// counting across all transactions.
-func (b *books) lookbackRange(from, to time.Time) (*lookback.Book, string, error) {
+// lookbackOf returns a lookback book narrowed to what is asked for, while keeping refund/link counting
+// across all transactions.
+func (b *books) lookbackOf(asked lookback.Asked) (*lookback.Book, string, error) {
 	household, err := kernel.Settings(b.r)
 	if err != nil {
 		return nil, "", err
@@ -253,17 +253,40 @@ func (b *books) lookbackRange(from, to time.Time) (*lookback.Book, string, error
 	if err != nil {
 		return nil, "", err
 	}
-	book, err := lookback.New(b.transactions, links, kernelread.Rates(household), b.today, lookback.Asked{From: from, To: to})
+	book, err := lookback.New(b.transactions, links, kernelread.Rates(household), b.today, asked)
 	return book, household.BaseCurrency, err
 }
 
 // since is the first day of the figures.
 func (b *books) since() time.Time { return lookback.LastMonths(b.today, months).From }
 
+// sheltered returns the retirement accounts. What is paid inside one cannot be deducted, see reports.
+func (b *books) sheltered() (map[string]bool, error) {
+	accounts, err := kernel.List(b.r, kernel.Accounts)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]bool{}
+	for _, a := range accounts {
+		if a.Type == domain.TypeRetirement {
+			out[a.ID] = true
+		}
+	}
+	return out, nil
+}
+
 // thisYear adds up what was spent from January 1 to today, for taxes.
 func (b *books) thisYear() (*figures, error) {
+	sheltered, err := b.sheltered()
+	if err != nil {
+		return nil, err
+	}
 	from := lookback.Year(b.today.Year()).From
-	book, base, err := b.lookbackRange(from, b.today)
+	asked := lookback.Asked{From: from, To: b.today}
+	if len(sheltered) > 0 {
+		asked.Line = func(on domain.Transaction, _ counted.Line) bool { return !sheltered[on.AccountID] }
+	}
+	book, base, err := b.lookbackOf(asked)
 	if err != nil {
 		return nil, err
 	}
