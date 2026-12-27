@@ -45,6 +45,7 @@ func TestDeferRecordBodyDistinguishesFormsFromRecords(t *testing.T) {
 		"open tx-123",
 		"open=acct-checking",
 		"open=rec-gym",
+		"look",
 		"notif-42",
 		"doc-7",
 	}

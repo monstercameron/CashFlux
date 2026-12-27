@@ -329,7 +329,6 @@ var formDrawerWords = map[string]bool{
 	"keep":         true,
 	"leftovers":    true,
 	"line":         true,
-	"look":         true,
 	"merge":        true,
 	"order":        true,
 	"plan":         true,

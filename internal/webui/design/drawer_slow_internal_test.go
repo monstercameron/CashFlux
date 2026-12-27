@@ -100,3 +100,53 @@ func TestSlowRecordDrawerShowsSkeletonAfter150ms(t *testing.T) {
 		t.Fatalf("expected record body after release, got %q", dom.Text())
 	}
 }
+
+// TestTheDrawerOfThingsToLookAtShowsItsFrameFirst taps on what Home says needs a look. The answer to the tap
+// is the drawer itself; its many rows come with the next picture, and the focus then stands on the first
+// of them as in every drawer.
+func TestTheDrawerOfThingsToLookAtShowsItsFrameFirst(t *testing.T) {
+	var release func()
+	prev := afterDrawerFirstPaint
+	afterDrawerFirstPaint = func(_ context.Context, fn func()) { release = fn }
+	t.Cleanup(func() { afterDrawerFirstPaint = prev })
+	openKey, started, drawn := rx.New(""), rx.New(false), 0
+	mux := router.New()
+	mux.Handle("/t", func(ctx context.Context, _ *router.Context) h.Node {
+		return h.Div(h.Div(h.ID("modal-root")), h.If(started.Get, func(ctx context.Context) h.Node {
+			return Drawer(ctx, DrawerOpts{
+				Key: openKey.Get, Close: func() { openKey.Set("") },
+				Title: func(string) kit.Text { return kit.Lit("Things to look at") },
+				Body: func(context.Context, string, func()) h.Node {
+					drawn++
+					return h.Ul(h.Li(h.A(h.ID("first"), h.Href("/recurring"), h.T("Rent"))), h.Li(h.A(h.ID("second"), h.Href("/todo"), h.T("Paint"))))
+				},
+			})
+		}))
+	})
+	env := testkit.New(t, testkit.WithApp(app.New(mux, app.WithSetup(func(ctx context.Context) context.Context {
+		return Provide(ctx, &Runtime{Commits: rx.New(uint64(0))})
+	}))))
+	dom := env.HydrateSSR("/t")
+	inToast := false
+	wireTestFocus(t, dom, &inToast)
+	started.Set(true)
+	dom.Flush()
+
+	openKey.Set("look")
+	dom.Flush()
+	if !strings.Contains(dom.Text(), "Things to look at") {
+		t.Fatalf("the tap shows no drawer: %q", dom.Text())
+	}
+	if drawn != 0 || release == nil {
+		t.Fatalf("the rows were drawn %d times before the drawer could be seen", drawn)
+	}
+	release()
+	deadline := time.Now().Add(2 * time.Second)
+	for dom.FocusedID() != "first" && time.Now().Before(deadline) {
+		dom.Flush()
+		time.Sleep(5 * time.Millisecond)
+	}
+	if got := dom.FocusedID(); drawn != 1 || got != "first" {
+		t.Errorf("drawn %d times, and the focus is on %q, want once and on the first thing", drawn, got)
+	}
+}

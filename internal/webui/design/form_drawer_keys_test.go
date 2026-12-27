@@ -21,6 +21,7 @@ import (
 // paint. Any new named drawer key in any page package must either be recognized as immediate by
 // deferRecordBody (or DrawerOpts.IsForm) or be explicitly added here with justification.
 var readOnlyNamedDrawers = map[string]bool{
+	"dashboard:look":    true, // read-only list of things to look at, all of them links
 	"health:score":      true, // read-only score breakdown
 	"networth:counts":   true, // read-only calculation explanation
 	"planning:basis":    true, // read-only assumption breakdown
