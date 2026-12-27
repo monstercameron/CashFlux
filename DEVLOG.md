@@ -4,6 +4,14 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: Budgets say one thing on every page
+
+What is gone of a budget had a separate sum on several pages. It is one function now, with a proof that a year has a yearly bill exactly once, and random households hold Budgets, Health and Notifications against books of their own; 1,200 passed. Putting the old faults back made the test fail for the two that were tried.
+
+All ten faults of the third independent check are repaired. Nine of its tests pass as written. The tenth wanted no "budgets kept" message at all; one of the two budgets was in fact kept, and the message now says one instead of two.
+
+The first part of the fourth check, records, found twelve more faults: figures that pages worked out by their own rules, and ways of writing that left a record half changed. They are being repaired by kind: one function for each fact, and a check of the saved records after every step of the random tests.
+
 ## 2026-12-27: The fourth independent check covers the whole kernel
 
 The ten faults of the third check lay between proved formulas: a right formula with the wrong number, a right result saved in the wrong place, two currencies, and one fact worked out by two rules. Nine of their ten tests pass now; the last one, budgets of a month that ended, is being worked on. The third check read only recent changes, so the fourth one covers the whole kernel in four parts (debts, plans, records, whole books), each by somebody who wrote none of it. A part is clean when it has no wrong money, no lost data, no pages that disagree and no Undo that is not exact, however small. It is repeated until all four are.
