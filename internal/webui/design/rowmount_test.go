@@ -260,6 +260,22 @@ func TestProgressiveMountSkipsEmptyGroupListsMeasuresOnceAndExpandsOnFocus(t *te
 	}
 }
 
+func TestProgressiveMountSkipsMeasureWhenAllRowsFitInitially(t *testing.T) {
+	t.Cleanup(design.SetRowMountPaceForTest(6, 8))
+	measureCalls := 0
+	t.Cleanup(design.SetRowHeightMeasurerForTest(func(int) float64 {
+		measureCalls++
+		return 72
+	}))
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Rows(ctx, design.RowsOpts{Label: kit.Lit("Short"), Rows: rx.Const(testRows(4, "v1", func(string, string) {}))})
+	})
+	s.Flush()
+	if measureCalls != 0 {
+		t.Fatalf("measureCalls = %d when all rows fit in initial budget, want 0", measureCalls)
+	}
+}
+
 func TestDynamicRowAndFactSignsUpdateWhenAddedOrRemoved(t *testing.T) {
 	for _, abreast := range []bool{false, true} {
 		name := "plain"

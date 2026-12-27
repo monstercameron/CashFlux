@@ -129,28 +129,29 @@ func newRowMount(ctx context.Context, limit *rowLimit) *rowMount {
 		return m
 	}
 	recordLastRowMount(m)
-	rx.AfterCommit(ctx, m.measure)
-	if m.pace.delay > 0 {
-		context.AfterFunc(ctx, m.stop)
-		rx.WatchSync(ctx, func(t *rx.Track) {
-			if m.all.Get(t) || m.selecting(t) {
-				m.stop()
-				rx.AfterCommit(ctx, tryRestoreScroll)
-				return
-			}
-			budget := m.budget.Get(t)
-			total := m.totalShown(t)
-			if budget >= total {
-				m.stop()
-				rx.AfterCommit(ctx, tryRestoreScroll)
-				return
-			}
-			if m.rowPx.Peek() == 0 {
-				rx.AfterCommit(ctx, m.measure)
-			}
-			m.schedule()
-		})
+	if m.pace.delay == 0 {
+		rx.AfterCommit(ctx, m.measure)
+		return m
 	}
+	context.AfterFunc(ctx, m.stop)
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		if m.all.Get(t) || m.selecting(t) {
+			m.stop()
+			rx.AfterCommit(ctx, tryRestoreScroll)
+			return
+		}
+		budget := m.budget.Get(t)
+		total := m.totalShown(t)
+		if budget >= total {
+			m.stop()
+			rx.AfterCommit(ctx, tryRestoreScroll)
+			return
+		}
+		if m.rowPx.Peek() == 0 {
+			stopgap.AfterFirstPaint(ctx, m.measure)
+		}
+		m.schedule()
+	})
 	return m
 }
 
@@ -179,11 +180,11 @@ func (m *rowMount) measure() {
 		return
 	}
 	total := m.totalShown(rx.Untracked())
-	mounted := min(max(0, m.budget.Peek()), total)
-	if mounted <= 0 {
+	budget := max(0, m.budget.Peek())
+	if total <= budget || budget <= 0 {
 		return
 	}
-	if avg := measureRowHeightFn(m.limit.list, mounted); avg > 0 && math.Abs(avg-m.rowPx.Peek()) > 0.5 {
+	if avg := measureRowHeightFn(m.limit.list, budget); avg > 0 && math.Abs(avg-m.rowPx.Peek()) > 0.5 {
 		m.rowPx.Set(avg)
 	}
 }
