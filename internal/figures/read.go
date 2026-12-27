@@ -104,9 +104,7 @@ func OfMember(r Records, w Window, memberID string) (*Household, error) {
 
 // of limits records to those of one member and what everybody shares, as Home does.
 func (r Records) of(memberID string) Records {
-	theirs := func(ownerID string) bool {
-		return ownerID == memberID || ownerID == "" || ownerID == domain.GroupOwnerID
-	}
+	theirs := func(ownerID string) bool { return domain.InViewOf(ownerID, memberID) }
 	d := r.Data
 	// The amount to keep is about the cash of the whole household, so it does not count for one member.
 	d.Keep = money.Money{}
@@ -114,7 +112,7 @@ func (r Records) of(memberID string) Records {
 	r.AllAccounts = r.allAccounts()
 	r.MemberID = memberID
 	d.Accounts = slices.DeleteFunc(slices.Clone(d.Accounts), func(a domain.Account) bool {
-		return a.OwnerID != memberID && a.OwnerID != domain.GroupOwnerID && a.Scope != domain.ScopeShared
+		return !a.InViewOf(memberID)
 	})
 	d.Budgets = slices.DeleteFunc(slices.Clone(d.Budgets), func(b domain.Budget) bool { return !theirs(b.OwnerID) })
 	d.Goals = slices.DeleteFunc(slices.Clone(d.Goals), func(g domain.Goal) bool { return !theirs(g.OwnerID) })

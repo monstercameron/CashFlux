@@ -604,7 +604,7 @@ func (v *ViewBudget) previousPeriod(in ViewInput) {
 func ViewBudgets(all []domain.Budget, memberID string) []domain.Budget {
 	selected := make([]domain.Budget, 0, len(all))
 	for _, b := range all {
-		if memberID == "" || b.OwnerID == memberID || b.OwnerID == domain.GroupOwnerID {
+		if domain.InViewOf(b.OwnerID, memberID) {
 			selected = append(selected, b)
 		}
 	}

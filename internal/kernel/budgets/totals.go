@@ -328,9 +328,10 @@ func hasPooledRolloverRateIssue(issues []budgeting.ViewIssue) bool {
 	return false
 }
 
+// sinkingFundNeeds returns what the sinking funds in the view ask for in a month.
 func (p picture) sinkingFundNeeds(allGoals []domain.Goal) (funds []money.Money, missing []string, err error) {
 	for _, goal := range allGoals {
-		if !goal.IsSinkingFund || goal.Archived {
+		if !goal.IsSinkingFund || goal.Archived || !domain.InViewOf(goal.OwnerID, p.member) {
 			continue
 		}
 		need := goals.EvaluateGoal(goal, goals.TaskSummary{}, p.rates, p.now)
@@ -384,7 +385,7 @@ func (p picture) goalNeeds(r kernel.Reader, plans []SavingsAccount) (asks []mone
 		if !g.Active() {
 			continue
 		}
-		if p.member != "" && g.OwnerID != "" && g.OwnerID != Shared && g.OwnerID != p.member {
+		if !domain.InViewOf(g.OwnerID, p.member) {
 			continue
 		}
 		if !g.Known() {

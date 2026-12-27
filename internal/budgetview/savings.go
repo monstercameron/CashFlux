@@ -74,7 +74,7 @@ func SavingsAccounts(accounts []domain.Account, goals []domain.Goal, activeMembe
 		if g.Archived || g.IsSinkingFund || !g.IsFinancial() || g.AccountID == "" {
 			continue
 		}
-		if !savingsOwnerVisible(g.OwnerID, activeMemberID) {
+		if !domain.InViewOf(g.OwnerID, activeMemberID) {
 			continue
 		}
 		coverage, err := goalsvc.EvaluateCoverage(g, rates)
@@ -99,7 +99,7 @@ func SavingsAccounts(accounts []domain.Account, goals []domain.Goal, activeMembe
 
 	var out []SavingsAccount
 	for _, ac := range accounts {
-		if ac.Archived || !ac.Type.IsSavingsLike() || !savingsOwnerVisible(ac.OwnerID, activeMemberID) {
+		if ac.Archived || !ac.Type.IsSavingsLike() || !ac.InViewOf(activeMemberID) {
 			continue
 		}
 		cur := ac.Currency
@@ -176,10 +176,6 @@ func SavingsAccounts(accounts []domain.Account, goals []domain.Goal, activeMembe
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
-}
-
-func savingsOwnerVisible(owner, member string) bool {
-	return member == "" || owner == member || owner == domain.GroupOwnerID
 }
 
 func convertSavingsMonthly(monthly int64, from, base string, rates currency.Rates) (int64, error) {

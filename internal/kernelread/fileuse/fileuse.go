@@ -61,7 +61,7 @@ func (u Use) SeenBy(memberID string) bool { return Shown(u.OwnerID, memberID) }
 
 // Shown reports whether a member may see what belongs to an owner.
 func Shown(ownerID, memberID string) bool {
-	return memberID == "" || ownerID == memberID || ownerID == "" || ownerID == domain.GroupOwnerID
+	return domain.InViewOf(ownerID, memberID)
 }
 
 // NameOf returns what a transaction is called.

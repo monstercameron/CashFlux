@@ -157,7 +157,7 @@ func (b *book) isCash(id string) bool {
 
 // sees reports whether something is shown to somebody. Without a member everything is.
 func sees(memberID, ownerID string) bool {
-	return memberID == "" || ownerID == memberID || ownerID == "" || ownerID == domain.GroupOwnerID
+	return domain.InViewOf(ownerID, memberID)
 }
 
 // holds reports whether money can be shared out from an account, protected or not.

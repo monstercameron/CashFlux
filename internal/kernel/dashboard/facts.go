@@ -149,9 +149,7 @@ func read(r kernel.Reader, now, today time.Time, memberID string) (*facts, error
 	if err != nil || memberID == "" {
 		return f, err
 	}
-	theirs := func(ownerID string) bool {
-		return ownerID == memberID || ownerID == "" || ownerID == domain.GroupOwnerID
-	}
+	theirs := func(ownerID string) bool { return domain.InViewOf(ownerID, memberID) }
 	f.budgets = slices.DeleteFunc(f.budgets, func(budget domain.Budget) bool { return !theirs(budget.OwnerID) })
 	f.goals = slices.DeleteFunc(f.goals, func(goal domain.Goal) bool { return !theirs(goal.OwnerID) })
 	f.tasks = slices.DeleteFunc(f.tasks, func(task domain.Task) bool { return !theirs(task.MemberID) })
