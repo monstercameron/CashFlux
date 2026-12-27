@@ -5,7 +5,6 @@ package design
 import (
 	"context"
 	"fmt"
-	"sync"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
@@ -68,8 +67,7 @@ type rowMount struct {
 	groupsMemo *rx.Memo[*versioned[[]Group]]
 	flat       *rx.Memo[[]rowEntry] // flatEntries, nil in a list with groups
 
-	mu    sync.Mutex
-	timer *time.Timer
+	pacer pacer
 }
 
 func newRowMount(ctx context.Context, limit *rowLimit) *rowMount {
@@ -260,28 +258,9 @@ func (m *rowMount) step() {
 	m.budget.Set(next)
 }
 
-func (m *rowMount) schedule() {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.timer != nil || m.ctx.Err() != nil {
-		return
-	}
-	m.timer = time.AfterFunc(m.pace.delay, func() {
-		m.mu.Lock()
-		m.timer = nil
-		m.mu.Unlock()
-		m.step()
-	})
-}
+func (m *rowMount) schedule() { m.pacer.after(m.ctx, m.pace.delay, m.step) }
 
-func (m *rowMount) stop() {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.timer != nil {
-		m.timer.Stop()
-		m.timer = nil
-	}
-}
+func (m *rowMount) stop() { m.pacer.stop() }
 
 // listeners expands progressive rows immediately before printing or browser Ctrl+F / Cmd+F.
 func (m *rowMount) listeners() h.Item {

@@ -9,7 +9,6 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
-	"github.com/monstercameron/GoWebFrameWerks/web/scheduler"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
@@ -52,9 +51,6 @@ type rawData struct {
 // out and drawing it are two short pauses and not a long one. A quicker answer is drawn at once: the
 // placeholder of a page must not flash up for what is already there.
 const longRead = 30 * time.Millisecond
-
-// giveTurn is a variable for the tests.
-var giveTurn = scheduler.Yield
 
 func newRawData(ctx context.Context, by func(*rx.Track) any, query func(context.Context, any) (any, error)) *rawData {
 	commits := Use(ctx).refresh.version

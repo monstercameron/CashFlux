@@ -45,7 +45,7 @@ type Stage struct {
 
 	mu      sync.Mutex
 	maxSeen int
-	timer   *time.Timer
+	pacer   pacer
 }
 
 // NewStage creates a Stage bound to ctx. Any scheduled yield is cancelled when ctx finishes.
@@ -173,27 +173,14 @@ func (s *Stage) finish() {
 }
 
 func (s *Stage) schedule() {
-	if s.delay <= 0 {
+	if s.delay <= 0 || s.all.Peek() {
 		return
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.timer != nil || s.all.Peek() || (s.ctx != nil && s.ctx.Err() != nil) {
-		return
+	ctx := s.ctx
+	if ctx == nil {
+		ctx = context.Background()
 	}
-	s.timer = time.AfterFunc(s.delay, func() {
-		s.mu.Lock()
-		s.timer = nil
-		s.mu.Unlock()
-		s.Step()
-	})
+	s.pacer.after(ctx, s.delay, func() { s.Step() })
 }
 
-func (s *Stage) stop() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.timer != nil {
-		s.timer.Stop()
-		s.timer = nil
-	}
-}
+func (s *Stage) stop() { s.pacer.stop() }
