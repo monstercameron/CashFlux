@@ -64,6 +64,7 @@ type r2Server struct {
 	store  *server.Store
 	secure *httptest.Server
 	wire   bool
+	dbPath string
 }
 
 func newR2Server(t *testing.T) *r2Server {
@@ -73,7 +74,8 @@ func newR2Server(t *testing.T) *r2Server {
 
 func newR2ServerWay(t *testing.T, _ bool) *r2Server {
 	t.Helper()
-	st, err := server.OpenStore(filepath.Join(t.TempDir(), "r2-server.db"))
+	dbPath := filepath.Join(t.TempDir(), "r2-server.db")
+	st, err := server.OpenStore(dbPath)
 	if err != nil {
 		t.Fatalf("OpenStore: %v", err)
 	}
@@ -98,7 +100,7 @@ func newR2ServerWay(t *testing.T, _ bool) *r2Server {
 	})
 	secure := httptest.NewTLSServer(handler)
 	t.Cleanup(secure.Close)
-	return &r2Server{store: st, secure: secure, wire: true}
+	return &r2Server{store: st, secure: secure, wire: true, dbPath: dbPath}
 }
 
 type r2Caller struct {
@@ -475,9 +477,10 @@ type r2BootOpts struct {
 	ck          *r2ConnKeeper
 	jar         *cookiejar.Jar
 	canEdit     *atomic.Bool
-	autoSync    bool // when true, After schedules real background runs
-	startLocked bool // when true, simulate restart with locked disk before keeper.Open
-	setPasscode bool // when true, initialize a fresh passcode on the lock
+	autoSync    bool             // when true, After schedules real background runs
+	startLocked bool             // when true, simulate restart with locked disk before keeper.Open
+	setPasscode bool             // when true, initialize a fresh passcode on the lock
+	now         func() time.Time // optional per-device clock for skewed-clock and time-jump tests
 }
 
 func bootR2Device(t *testing.T, ctx context.Context, srv *r2Server, devID string, opts r2BootOpts) *r2Device {
@@ -485,6 +488,9 @@ func bootR2Device(t *testing.T, ctx context.Context, srv *r2Server, devID string
 	app, err := appstate.New(io.Discard, false)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if opts.now != nil {
+		app.SetClock(opts.now)
 	}
 	disk := opts.disk
 	if disk == nil {
@@ -589,6 +595,7 @@ func bootR2Device(t *testing.T, ctx context.Context, srv *r2Server, devID string
 
 	// Build websync BEFORE keeper.Open, matching main.go's exact startup order.
 	syncer = websync.New(websync.Options{
+		Now:         opts.now,
 		App:         app,
 		Tab:         tab,
 		Drawer:      drawer,

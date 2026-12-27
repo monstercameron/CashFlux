@@ -53,6 +53,10 @@ func (c r2LateCopies) KeepReplacedSyncCopy(ctx context.Context, raw []byte, n in
 	return (*c.dev).KeepReplacedSyncCopy(ctx, raw, n)
 }
 
+func (c r2LateCopies) KeepSyncConflictCopies(ctx context.Context, id string, a, b []byte) error {
+	return (*c.dev).KeepSyncConflictCopies(ctx, id, a, b)
+}
+
 func reviewDay(back int) time.Time {
 	n := time.Now().UTC()
 	return time.Date(n.Year(), n.Month(), n.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, -back)
