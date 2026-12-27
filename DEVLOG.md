@@ -4,6 +4,10 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: a false alarm about saving
+
+Two auditors saw "Your latest changes are not saved. Another window has saved something" on a very busy computer, with one window and no edits. Neither could make it come back, so which read failed is not known. What the code did then is: any read that fails while a window looks whether another one has saved something gave the alarm, also with nothing unsaved. And the retry only saved, so it cleared the alarm without ever reading what the other window had saved. Now a window with nothing unsaved looks again later (2 seconds, then longer, up to a minute) and tells nobody. A window with unsaved changes still says so at once.
+
 ## 2026-12-27: the tax page in January
 
 On January 5 the Taxes page opened on the new year, for which the app has no rules yet, while the fourth payment for the old one was still due. The year now changes the day after that payment (`esttax.YearOf`). 2027 stays unknown on purpose: the IRS has published its payment days up to September, but not Form 1040-ES for 2027 with the rules that avoid a penalty. The sources are beside the numbers in `internal/esttax`.

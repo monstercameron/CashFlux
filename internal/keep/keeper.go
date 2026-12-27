@@ -411,6 +411,21 @@ func (k *Keeper) failed(why settings.Trouble) {
 	k.plan(wait)
 }
 
+// lookLater is used in set: this window could not look at what is saved, and has nothing unsaved. Then nobody
+// has to hear of it, but the window must not go on showing what is old. A change that comes meanwhile is
+// saved instead, and that looks as well. While CashFlux is locked it does not look: unlocking does.
+func (k *Keeper) lookLater(err error) {
+	if k.erased || errors.Is(err, ErrLocked) || errors.Is(err, ErrClosed) {
+		return
+	}
+	if k.stop != nil {
+		k.stop()
+	}
+	wait := min(lastTry, firstTry<<min(k.tries, 5))
+	k.tries++
+	k.stop = k.o.After(wait, func() { _ = k.Elsewhere(context.Background()) })
+}
+
 func trouble(err error) settings.Trouble {
 	switch problem(err) {
 	case settings.ProblemNoRoom:
@@ -499,6 +514,7 @@ func (k *Keeper) follow(ctx context.Context) (bool, error) {
 		return true, ErrGone
 	}
 	if err == nil && !other {
+		k.set(func() { k.tries = 0 })
 		return false, nil
 	}
 	again, through := false, k.count()
@@ -516,7 +532,13 @@ func (k *Keeper) follow(ctx context.Context) (bool, error) {
 		return true, err
 	case err != nil:
 		k.o.Log.ErrorContext(ctx, "what the other window saved was not read", "err", err)
-		k.set(func() { k.failed(settings.TroubleUnread) })
+		k.set(func() {
+			if k.changes == k.saved {
+				k.lookLater(err)
+				return
+			}
+			k.failed(settings.TroubleUnread)
+		})
 		return other, err
 	}
 	k.place.Take(seen)

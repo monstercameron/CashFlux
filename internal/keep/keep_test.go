@@ -457,11 +457,38 @@ func TestReadingTheOtherWindowFails(t *testing.T) {
 	if err := two.Elsewhere(t.Context()); !errors.Is(err, errDamaged) {
 		t.Fatal(err)
 	}
-	two.is(t, settings.SavingStatus{State: settings.SavingFails, Trouble: settings.TroubleUnread, Copied: true})
+	// Nothing of this window is unsaved, so it says nothing, and looks again by itself.
+	two.is(t, settings.SavingStatus{Copied: true})
+	two.clock.ring(t)
+	two.is(t, settings.SavingStatus{Copied: true})
 	d.unread = nil
-	two.clock.ring(t) // nothing to save here
-	ok(t, two.Elsewhere(t.Context()))
+	two.clock.ring(t)
 	two.shows(t, "one")
+	if two.clock.planned != nil {
+		t.Error("it looks again after it has seen everything")
+	}
+	for _, status := range two.told {
+		if status.State != settings.SavingQuiet {
+			t.Errorf("it told %+v", status)
+		}
+	}
+}
+
+func TestReadingTheOtherWindowFailsWithUnsavedChanges(t *testing.T) {
+	d := newDisk()
+	one, two := open(t, d), open(t, d)
+	one.change(t, "one")
+	one.clock.ring(t)
+	two.change(t, "two")
+	d.unread = errDamaged
+	if err := two.Elsewhere(t.Context()); !errors.Is(err, errDamaged) {
+		t.Fatal(err)
+	}
+	two.is(t, settings.SavingStatus{State: settings.SavingFails, Trouble: settings.TroubleUnread, Unsaved: 1})
+	d.unread = nil
+	two.clock.ring(t)
+	two.is(t, settings.SavingStatus{State: settings.SavingStopped, Unsaved: 1})
+	d.holds(t, "one") // the person decides what happens to "two"
 }
 
 func TestWhatCannotBeOpenedIsNotOverwritten(t *testing.T) {
