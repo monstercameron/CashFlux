@@ -4,6 +4,13 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: languages, second pass
+
+No English was left on any of the 33 pages opened in Spanish, and all findings of the morning are fixed. The faults of
+today were in what landed today: a plural in the sync conflict, a date without its article, the English name of a
+backup in a Spanish sentence. The charts still say "1 series" in Spanish; that text belongs to GoWebFrameWidgets
+(#357).
+
 ## 2026-12-27: money back without its purchase
 
 A shop returns 35 dollars for something bought before CashFlux. Until today that raised the income of the month. Now
