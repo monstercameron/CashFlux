@@ -15,7 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-// TestBudgetPlanMatchesTheProvedModel compares ScaleMonthlyIncome, Project
+// TestBudgetPlanMatchesTheProvedModel compares ScaleMonthlyIncome, ProjectWithGoalRates
 // (including goalMonthsSchedule and splitGoalMonths), PerBudget, and TotalUnique
 // against formal/lean/CashFlux/Projections.lean via formal/lean/vectors/projections.tsv
 // (kinds 2 and 3).
@@ -106,9 +106,9 @@ func TestBudgetPlanMatchesTheProvedModel(t *testing.T) {
 				})
 			}
 
-			p := Project(recs, gs, 2026, fromMonth, "USD", usdRates)
+			p := ProjectWithGoalRates(recs, gs, 2026, fromMonth, "USD", usdRates)
 			if p.Error != nil {
-				t.Fatalf("Project error: %v", p.Error)
+				t.Fatalf("ProjectWithGoalRates error: %v", p.Error)
 			}
 			// Earlier months must be zero.
 			for m := 0; m < fromMonth; m++ {
