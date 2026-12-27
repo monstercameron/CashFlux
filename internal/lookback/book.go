@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/txnlinks"
 )
 
 // Side is money out or money in.
@@ -64,6 +65,12 @@ type Book struct {
 	today   time.Time
 	asked   Asked
 	entries []line
+
+	rates       currency.Rates
+	refundLinks []domain.TxnLink
+	linkedTxns  []domain.Transaction
+	linkedIDs   map[string]bool
+	refundBack  map[string]money.Money
 }
 
 // line is an Entry that points to its transaction. A transaction is large, so putting thousands of them
@@ -83,8 +90,13 @@ func (l *line) on(kind counted.Kind) bool {
 // New reads all transactions, which must not change while the book is in use. Links and transactions have to be complete: a refund and its purchase
 // can lie in different periods and accounts. The error is an amount too large to work with.
 func New(all []domain.Transaction, links []domain.TxnLink, rates currency.Rates, today time.Time, asked Asked) (*Book, error) {
-	counter := counted.New(all, links, rates)
-	out := &Book{base: rates.Base, today: dateutil.CalendarDayUTC(today), asked: asked}
+	todayDay := dateutil.CalendarDayUTC(today)
+	if today.IsZero() {
+		todayDay = time.Time{}
+	}
+	counter := counted.NewAsOf(all, links, rates, todayDay)
+	out := &Book{base: rates.Base, today: dateutil.CalendarDayUTC(today), asked: asked, rates: rates}
+	out.captureRefunds(all, links, todayDay)
 	order := byDay(all, asked)
 	out.entries = make([]line, 0, len(order))
 	for _, at := range order {
@@ -108,18 +120,77 @@ func New(all []domain.Transaction, links []domain.TxnLink, rates currency.Rates,
 	return out, nil
 }
 
+func (b *Book) captureRefunds(all []domain.Transaction, links []domain.TxnLink, todayDay time.Time) {
+	for _, link := range links {
+		if link.Kind != domain.TxnLinkRefundPair || len(link.TxnIDs) != 2 {
+			continue
+		}
+		b.refundLinks = append(b.refundLinks, link)
+		if b.linkedIDs == nil {
+			b.linkedIDs = make(map[string]bool)
+		}
+		b.linkedIDs[link.TxnIDs[0]], b.linkedIDs[link.TxnIDs[1]] = true, true
+	}
+	if len(b.refundLinks) == 0 {
+		return
+	}
+	for _, t := range all {
+		if b.linkedIDs[t.ID] {
+			b.linkedTxns = append(b.linkedTxns, t)
+		}
+	}
+	b.refundBack = txnlinks.NetAdjustmentsAsOf(b.linkedTxns, b.refundLinks, todayDay)
+}
+
 // AsOf returns the same transactions as they count on another day.
 func (b *Book) AsOf(today time.Time) *Book {
+	day := dateutil.CalendarDayUTC(today)
 	out := *b
-	out.today = dateutil.CalendarDayUTC(today)
+	out.today = day
+	if len(b.refundLinks) == 0 {
+		return &out
+	}
+	nextBack := txnlinks.NetAdjustmentsAsOf(b.linkedTxns, b.refundLinks, day)
+	if maps.Equal(nextBack, b.refundBack) {
+		return &out
+	}
+	out.refundBack = nextBack
+	out.entries = b.recountLinked(day)
 	return &out
+}
+
+func (b *Book) recountLinked(day time.Time) []line {
+	counter := counted.NewAsOf(b.linkedTxns, b.refundLinks, b.rates, day)
+	entries := slices.Clone(b.entries)
+	for i := range entries {
+		if !b.linkedIDs[entries[i].of.ID] {
+			continue
+		}
+		entry, err := counter.Count(*entries[i].of)
+		if err != nil {
+			continue
+		}
+		if b.asked.Line != nil {
+			part, fits, err := entry.Of(func(l counted.Line) bool { return b.asked.Line(*entries[i].of, l) })
+			if err != nil || !fits {
+				continue
+			}
+			entry = part
+		}
+		entries[i].Entry = entry
+	}
+	return entries
 }
 
 // Of returns the transactions of b that were asked for, each with what it counted for already. It is
 // what New returns for the same question, without counting all of them again. b has to hold every
 // transaction, so it must not have been limited itself.
 func (b *Book) Of(asked Asked) (*Book, error) {
-	out := &Book{base: b.base, today: b.today, asked: asked, entries: b.entries}
+	out := &Book{
+		base: b.base, today: b.today, asked: asked, entries: b.entries,
+		rates: b.rates, refundLinks: b.refundLinks, linkedTxns: b.linkedTxns,
+		linkedIDs: b.linkedIDs, refundBack: b.refundBack,
+	}
 	if !asked.From.IsZero() && !asked.To.IsZero() {
 		out.entries = b.days(Period{From: dateutil.CalendarDayUTC(asked.From), To: dateutil.CalendarDayUTC(asked.To)})
 	}

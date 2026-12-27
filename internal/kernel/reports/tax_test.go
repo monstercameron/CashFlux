@@ -26,7 +26,7 @@ func some[T any](v T) *T { return &v }
 func TestDeductible(t *testing.T) {
 	f, api := household(t)
 	yen(t, f, on(3, 13))
-	kerneltest.Seed(t, f, kernel.Transactions, paid("chair", on(1, 20), -7000, "office"), paid("chair-back", on(3, 20), 1000, ""))
+	kerneltest.Seed(t, f, kernel.Transactions, paid("chair", on(1, 20), -7000, "office"), paid("chair-back", on(3, 15), 1000, ""))
 	kerneltest.Seed(t, f, kernel.TxnLinks, domain.TxnLink{ID: "chairs", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"chair", "chair-back"}})
 	got := tax(t, api, 0)
 	if got.Deductible.Amount != usd(8500) || !got.Deductible.Complete() || len(got.Lines) != 2 || !got.CanEdit || !got.Today.Equal(on(3, 18)) {

@@ -455,7 +455,7 @@ func (b *books) budgetScope(id string, within days) (*budgetScope, error) {
 	if err != nil {
 		return nil, err
 	}
-	scope.ledger = budgeting.NewNettedLedger(all, b.links)
+	scope.ledger = budgeting.NewNettedLedgerAsOf(all, b.today, b.links)
 	start, end := within.from, within.to
 	if end.IsZero() {
 		end = time.Date(9999, time.December, 31, 0, 0, 0, 0, time.UTC)

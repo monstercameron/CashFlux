@@ -20,6 +20,7 @@ import (
 	"math/big"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -161,12 +162,27 @@ func RefundNet(link domain.TxnLink, original, refund domain.Transaction) money.M
 // or a refund negative. Order-group links contribute nothing: grouping is
 // presentation only and changes no totals.
 //
+// A link where either transaction is excluded from reports or is a balance
+// checkpoint is skipped so a hidden refund never lowers a purchase and a hidden
+// purchase never swallows a counted refund.
+//
 // The map only contains transactions that are actually adjusted. Callers apply
 // it via NetTransactions (or read it directly for explainability).
 func NetAdjustments(txns []domain.Transaction, links []domain.TxnLink) map[string]money.Money {
+	return NetAdjustmentsAsOf(txns, links, time.Time{})
+}
+
+// NetAdjustmentsAsOf is NetAdjustments evaluated on a calendar day. When today
+// is non-zero, a linked refund dated after today does not lower its purchase
+// until the refund's own day.
+func NetAdjustmentsAsOf(txns []domain.Transaction, links []domain.TxnLink, today time.Time) map[string]money.Money {
 	byID := make(map[string]domain.Transaction, len(txns))
 	for _, t := range txns {
 		byID[t.ID] = t
+	}
+	var todayDay time.Time
+	if !today.IsZero() {
+		todayDay = dateutil.CalendarDayUTC(today)
 	}
 	out := map[string]money.Money{}
 	origUsed := map[string]int64{}
@@ -183,6 +199,9 @@ func NetAdjustments(txns []domain.Transaction, links []domain.TxnLink) map[strin
 		if !ok {
 			continue
 		}
+		if !refundPairCounts(original, refund, todayDay) {
+			continue
+		}
 		// A malformed or legacy cross-currency pair has no safe implicit FX
 		// policy. Ignore it rather than adding minor units from different
 		// currencies to either transaction.
@@ -195,13 +214,7 @@ func NetAdjustments(txns []domain.Transaction, links []domain.TxnLink) map[strin
 		}
 		remOrig := abs(original.Amount.Amount) - origUsed[original.ID]
 		remRef := abs(refund.Amount.Amount) - refUsed[refund.ID]
-		amt := net.Amount
-		if amt > remOrig {
-			amt = remOrig
-		}
-		if amt > remRef {
-			amt = remRef
-		}
+		amt := min(net.Amount, min(remOrig, remRef))
 		if amt <= 0 {
 			continue
 		}
@@ -213,15 +226,32 @@ func NetAdjustments(txns []domain.Transaction, links []domain.TxnLink) map[strin
 	return out
 }
 
+// refundPairCounts reports whether a refund link takes effect on todayDay.
+// Neither side may be excluded from reports or a balance checkpoint, and a
+// refund dated after todayDay does not lower its purchase yet.
+func refundPairCounts(original, refund domain.Transaction, todayDay time.Time) bool {
+	if !original.CountsInReports() || original.IsBalanceCheckpoint() ||
+		!refund.CountsInReports() || refund.IsBalanceCheckpoint() {
+		return false
+	}
+	return todayDay.IsZero() || !dateutil.CalendarDayUTC(refund.Date).After(todayDay)
+}
+
 // NetTransactions returns a copy of txns with refund-pair netting folded into
 // each affected transaction's amount (and proportionally into its Splits when
 // present so Σ(Splits) == Amount holds), for read-model consumers (budgets and
 // reports). The input slice and its transactions are never mutated. This is the
 // single adapter both budgeting/netting.go and reports/netting.go call.
 func NetTransactions(txns []domain.Transaction, links []domain.TxnLink) []domain.Transaction {
+	return NetTransactionsAsOf(txns, links, time.Time{})
+}
+
+// NetTransactionsAsOf is NetTransactions evaluated on a calendar day. When
+// today is non-zero, linked refunds dated after today are not folded in.
+func NetTransactionsAsOf(txns []domain.Transaction, links []domain.TxnLink, today time.Time) []domain.Transaction {
 	out := make([]domain.Transaction, len(txns))
 	copy(out, txns)
-	adj := NetAdjustments(txns, links)
+	adj := NetAdjustmentsAsOf(txns, links, today)
 	if len(adj) == 0 {
 		return out
 	}

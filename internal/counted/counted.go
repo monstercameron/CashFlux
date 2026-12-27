@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"maps"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -76,8 +77,15 @@ type Counter struct {
 
 // New returns a Counter. It needs all transactions and links, also those outside the period that is
 // asked about: a refund in March belongs to a purchase in February. Amounts are converted to
-// rates.Base.
+// rates.Base. Call NewAsOf when a household's today is known so future-dated linked refunds do not
+// lower purchases before their own day.
 func New(all []domain.Transaction, links []domain.TxnLink, rates currency.Rates) Counter {
+	return NewAsOf(all, links, rates, time.Time{})
+}
+
+// NewAsOf returns a Counter as of a calendar day. Linked refunds dated after today do not lower
+// their purchase until the refund's own day, and refunds left out of reports never lower anything.
+func NewAsOf(all []domain.Transaction, links []domain.TxnLink, rates currency.Rates, today time.Time) Counter {
 	var linked map[string]bool
 	for _, link := range links {
 		if link.Kind == domain.TxnLinkRefundPair {
@@ -97,7 +105,7 @@ func New(all []domain.Transaction, links []domain.TxnLink, rates currency.Rates)
 				rows = append(rows, t)
 			}
 		}
-		back = txnlinks.NetAdjustments(rows, links)
+		back = txnlinks.NetAdjustmentsAsOf(rows, links, today)
 	}
 	base := strings.ToUpper(strings.TrimSpace(rates.Base))
 	var toBase map[string]money.Rate

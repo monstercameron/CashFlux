@@ -174,7 +174,7 @@ func (m *moment) counted(p lookback.Period, wanted func(*domain.Transaction) boo
 	}
 	// Some amount is too large to work with. It may not be one of those that are wanted.
 	d := m.records.Data
-	counter, window := counted.New(d.Transactions, m.records.Links, m.rates), p.Until(m.today)
+	counter, window := counted.NewAsOf(d.Transactions, m.records.Links, m.rates, m.today), p.Until(m.today)
 	for i := range d.Transactions {
 		t := &d.Transactions[i]
 		if !window.Has(t.Date) || !wanted(t) {

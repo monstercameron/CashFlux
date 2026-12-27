@@ -146,7 +146,7 @@ func (b Book) WithContribution(goalID string, monthly money.Money) (Book, bool, 
 
 func (b *Book) work(r kernel.Reader, links []domain.TxnLink, debts *kernelread.Debts) error {
 	var err error
-	b.netted = budgeting.NewNettedLedger(b.Transactions, links)
+	b.netted = budgeting.NewNettedLedgerAsOf(b.Transactions, b.Today, links)
 	if b.Month, err = cashflow.Typical(b.netted, b.Accounts, b.Rates, b.Today, usualMonths); err != nil {
 		return err
 	}

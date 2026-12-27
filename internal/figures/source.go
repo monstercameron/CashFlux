@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/lookback"
@@ -53,7 +54,7 @@ func Open(r Records) (*Source, error) {
 		s.defined[name] = true
 	}
 	var err error
-	s.book, err = r.book(r.Data.Rates, time.Time{})
+	s.book, err = r.book(r.Data.Rates, r.Data.Now)
 	return s, err
 }
 
@@ -206,8 +207,9 @@ type readings struct {
 	plain engineenv.Data
 	// high has the records with a high rate for each currency without one. The others have a low one, as
 	// all of them have in plain. rest has them without the amounts in those currencies.
-	high map[string]engineenv.Data
-	rest engineenv.Data
+	high    map[string]engineenv.Data
+	rest    engineenv.Data
+	restRec Records
 }
 
 func (s *Source) read() *readings {
@@ -225,6 +227,7 @@ func (s *Source) read() *readings {
 		}
 		without := s.records.without(codes)
 		without.Data.Ledger = nil
+		s.readings.restRec = without
 		s.readings.rest = without.Data
 		s.readings.rest.Ledger = without.ledger()
 	}
@@ -235,9 +238,13 @@ func (s *Source) read() *readings {
 // already holds the whole household's netted transactions (as kernelread.RecordsWithOwn supplies),
 // it is reused instead of cloning every transaction again.
 func (r Records) ledger() budgeting.NettedLedger {
+	return r.ledgerAsOf(r.Data.Now)
+}
+
+func (r Records) ledgerAsOf(today time.Time) budgeting.NettedLedger {
 	ledger := r.Data.Ledger
 	if ledger == nil {
-		ledger = budgeting.NewNettedLedger(r.everything(), r.Links)
+		ledger = budgeting.NewNettedLedgerAsOf(r.everything(), today, r.Links)
 	}
 	if r.All == nil {
 		return ledger
@@ -274,15 +281,21 @@ type versions struct {
 
 func (s *Source) at(w Window) *versions {
 	from := s.read()
-	in := func(d engineenv.Data) *version {
+	rebuilt := len(s.records.Links) > 0 && !w.Today.IsZero() && !dateutil.CalendarDayUTC(w.Today).Equal(dateutil.CalendarDayUTC(s.records.Data.Now))
+	in := func(base Records, d engineenv.Data) *version {
 		d.Now, d.PeriodStart, d.PeriodEnd = w.Today, w.From, w.To.AddDate(0, 0, 1)
+		if rebuilt {
+			base.Data = d
+			base.Data.Ledger = nil
+			d.Ledger = base.ledgerAsOf(w.Today)
+		}
 		return &version{data: d}
 	}
-	out := &versions{plain: in(from.plain)}
+	out := &versions{plain: in(s.records, from.plain)}
 	if len(from.high) > 0 {
-		out.rest, out.high = in(from.rest), make(map[string]*version, len(from.high))
+		out.rest, out.high = in(from.restRec, from.rest), make(map[string]*version, len(from.high))
 		for code, d := range from.high {
-			out.high[code] = in(d)
+			out.high[code] = in(s.records, d)
 		}
 	}
 	return out

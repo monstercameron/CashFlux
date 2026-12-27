@@ -4,6 +4,7 @@ package budgeting
 
 import (
 	"slices"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/txnlinks"
@@ -23,6 +24,12 @@ type NettedLedger []domain.Transaction
 // refunds are never applied a second time. Rebuild from raw transactions when
 // the data revision or links change. Omitting links means no refund netting.
 func NewNettedLedger[T ~[]domain.Transaction](all T, links ...[]domain.TxnLink) NettedLedger {
+	return NewNettedLedgerAsOf(all, time.Time{}, links...)
+}
+
+// NewNettedLedgerAsOf is NewNettedLedger evaluated on a calendar day so linked
+// refunds dated after today do not lower their purchase before their own day.
+func NewNettedLedgerAsOf[T ~[]domain.Transaction](all T, today time.Time, links ...[]domain.TxnLink) NettedLedger {
 	if ledger, ok := any(all).(NettedLedger); ok {
 		return ledger
 	}
@@ -46,7 +53,7 @@ func NewNettedLedger[T ~[]domain.Transaction](all T, links ...[]domain.TxnLink) 
 			linked = append(linked, all[i])
 		}
 	}
-	adjustments := txnlinks.NetAdjustments(linked, links[0])
+	adjustments := txnlinks.NetAdjustmentsAsOf(linked, links[0], today)
 	if len(adjustments) == 0 {
 		return settled(all, false)
 	}

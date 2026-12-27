@@ -114,7 +114,7 @@ func (r *report) payments(a asked, most int) ([]Payment, int, error) {
 	for _, row := range rows {
 		amounts[row.Key] = row.Amount
 	}
-	counter := counted.New(r.all, r.links, r.rates)
+	counter := counted.NewAsOf(r.all, r.links, r.rates, r.today)
 	var out []Payment
 	entries := r.book.Entries(r.span.period(), a.side)
 	for i := len(entries) - 1; i >= 0 && len(out) < most; i-- {

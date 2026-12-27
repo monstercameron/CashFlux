@@ -193,7 +193,7 @@ func readScopeFor(r kernel.Reader, now, today time.Time, view scope.ReportScope,
 	f.links = links
 	ids := scope.ResolveScope(f.household, view, func(a domain.Account) string { return a.Institution })
 	f.accounts = scope.ApplyScopeToAccounts(f.household, ids)
-	f.everything = budgeting.NewNettedLedger(f.all, links)
+	f.everything = budgeting.NewNettedLedgerAsOf(f.all, f.today, links)
 	f.transactions, f.ledger = f.all, f.everything
 	// Archived accounts stay out of f.accounts (active list, net worth, spendable cash),
 	// while an unscoped household view keeps their historical transactions in f.book and f.ledger

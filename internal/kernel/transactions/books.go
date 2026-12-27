@@ -164,7 +164,7 @@ func (b *books) eachTxn(fn func(*domain.Transaction) error) error {
 
 func (b *books) counterOf() (counted.Counter, error) {
 	if !b.hasCounter {
-		c, err := kernel.Cached(b.r, "transactions.counter", "", counterDeps, cloneCounter, func() (counted.Counter, error) {
+		c, err := kernel.Cached(b.r, "transactions.counter", b.today.Format(time.DateOnly), counterDeps, cloneCounter, func() (counted.Counter, error) {
 			links, err := kernel.List(b.r, kernel.TxnLinks)
 			if err != nil {
 				return counted.Counter{}, err
@@ -197,7 +197,7 @@ func (b *books) counterOf() (counted.Counter, error) {
 					return counted.Counter{}, err
 				}
 			}
-			return counted.New(linked, links, kernelread.Rates(settings)), nil
+			return counted.NewAsOf(linked, links, kernelread.Rates(settings), b.today), nil
 		})
 		if err != nil {
 			return counted.Counter{}, err
