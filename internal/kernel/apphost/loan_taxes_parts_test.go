@@ -172,3 +172,34 @@ func TestANewAmountForTaxesLeavesWhatIsBooked(t *testing.T) {
 		})
 	}
 }
+
+// Bills counts $200.00 on top of a payment for the next due date and asks for $1,300.00 then. Those two are a whole
+// payment, but no taxes and insurance were booked for that date.
+func TestAPartOnTopBringsTaxesWithTheNextPayment(t *testing.T) {
+	for name, c := range map[string]struct {
+		top, next int64
+		want      map[string]string
+	}{
+		"nothing on top":           {0, 1_300_00, map[string]string{"2026-03": "03-02"}},
+		"a part, and the rest":     {200_00, 1_300_00, map[string]string{"2026-03": "03-02", "2026-04": "04-15"}},
+		"a part, and too little":   {200_00, 1_299_99, map[string]string{"2026-03": "03-02"}},
+		"a part, and a whole one":  {200_00, 1_500_00, map[string]string{"2026-03": "03-02", "2026-04": "04-15"}},
+		"a whole one on top":       {1_500_00, 100_00, map[string]string{"2026-03": "03-02"}},
+		"a whole one on top, next": {1_500_00, 1_500_00, map[string]string{"2026-03": "03-02", "2026-04": "04-15"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			now := utcOn(2026, 3, 2).Add(12 * time.Hour)
+			h := mortgageWithTaxes(t, &now, 15)
+			payPart(t, h, "mar", utcOn(2026, 3, 2), 1_500_00)
+			now = utcOn(2026, 3, 9).Add(12 * time.Hour)
+			if c.top > 0 {
+				payPart(t, h, "top", utcOn(2026, 3, 9), c.top)
+			}
+			now = utcOn(2026, 4, 15).Add(12 * time.Hour)
+			payPart(t, h, "apr", utcOn(2026, 4, 15), c.next)
+			if got := taxesOf(t, h); !maps.Equal(got, c.want) {
+				t.Errorf("taxes and insurance on %v, want %v", got, c.want)
+			}
+		})
+	}
+}

@@ -70,9 +70,10 @@ func (b *Book) includedEntry(row domain.Transaction) (key string, ok bool) {
 }
 
 // paidDues returns the due dates that got their regular payment, in order. Which payment is for which due date is
-// decided as everywhere (Payments.allocate), with one difference: a payment in the days of a due date that is paid
-// already is something extra here, because the lender takes taxes and insurance once for each due date and not for
-// what is paid on top. A loan without a payment day has one due date in each calendar month.
+// decided as everywhere (Payments.allocate), with one difference: a whole payment in the days of a due date that is
+// paid already is something extra here, because the lender takes taxes and insurance once for each due date and not
+// for what is paid on top. A part counts for the next due date, which has them with the payment that completes it in
+// its own days. A loan without a payment day has one due date in each calendar month.
 //
 // Somebody who pays once a month on any day can have two payments in the days of one due date, though. So a month
 // with a whole payment always has one that contains them: when the due date was paid with the second one of the

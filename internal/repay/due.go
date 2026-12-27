@@ -78,7 +78,7 @@ type Payments struct {
 	names map[string]time.Time
 	// bill is what the household pays each month when it has a bill for the debt.
 	bill *billed
-	// onlyOwn says that a payment in the days of a due date that is paid already is something extra, and regular
+	// onlyOwn says that a whole payment in the days of a due date that is paid already is something extra, and regular
 	// has due dates that ask for less than what is saved for the debt. Both are for Book.paidDues.
 	onlyOwn bool
 	regular map[time.Time]int64
@@ -184,9 +184,6 @@ func (p *Payments) pays(due time.Time, got paymentShare, asks money.Money) bool 
 // closed reports whether the statement before a due date was closed before a day, so that it is known what the
 // due date asks for. A loan has no statement. Nobody knows it of a card without the day of its statement.
 func (p *Payments) closed(due, day time.Time) bool {
-	if p.onlyOwn {
-		return false
-	}
 	if p.account.StatementDay <= 0 {
 		return !p.account.Type.IsRevolving()
 	}

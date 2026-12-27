@@ -218,12 +218,16 @@ func (a *assigning) due(d time.Time) error {
 }
 
 // inDays gives a payment that came in the days of a due date to that one, or to the next one when it was paid
-// before.
+// before. For taxes and insurance only parts go there, and never so many that they pay it without a payment in its
+// own days: a whole payment on top is something extra for the lender.
 func (a *assigning) inDays(d time.Time, x piece) error {
 	if next := a.p.next(d); a.p.closed(next, x.day) {
 		full, err := a.full(d, *a.share(d), x.day)
 		if err != nil {
 			return err
+		}
+		if full && a.p.onlyOwn {
+			full = a.share(next).own < a.p.least(next)-x.own
 		}
 		if full {
 			a.passed[x.id] = next

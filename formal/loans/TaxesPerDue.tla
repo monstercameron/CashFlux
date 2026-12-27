@@ -8,22 +8,25 @@
 (* the first half of month m. A payment in the second half fills what is   *)
 (* missing for m, when the records go back that far, and the rest is for   *)
 (* m + 1. A due date that got two units has one entry, with the payment    *)
-(* that completed it. What comes on top has none, except that a month with *)
-(* a whole payment always has one: a person who pays once a month, on any  *)
-(* day, pays the lender taxes once a month.                                *)
+(* that completed it. A part that comes on top is for the next due date,   *)
+(* which gets its entry with the payment that completes it in its own      *)
+(* days. A whole payment on top has none, except that a month with a whole *)
+(* payment always has one: a person who pays once a month, on any day,     *)
+(* pays the lender taxes once a month.                                     *)
 (*                                                                         *)
 (* Two devices add, change and remove payments, and somebody saves a new   *)
 (* amount. A merge takes what changed on either side and books what is     *)
 (* missing then, because each can have a part of one payment.              *)
 (*                                                                         *)
-(* CheckParts lets parts count together. CheckExtra books nothing for what *)
-(* is on top, CheckMonth looks at the months, CheckKept leaves booked      *)
-(* entries as they are when the amount changes, and CheckRepair looks at   *)
-(* the due dates after a merge.                                            *)
+(* CheckParts lets parts count together. CheckAhead counts a part on top   *)
+(* for the next due date. CheckExtra books nothing for a whole payment on  *)
+(* top, CheckMonth looks at the months, CheckKept leaves booked entries as *)
+(* they are when the amount changes, and CheckRepair looks at the due      *)
+(* dates after a merge.                                                    *)
 (***************************************************************************)
 EXTENDS Integers, FiniteSets, TLC
 
-CONSTANTS Months, Steps, CheckParts, CheckExtra, CheckMonth, CheckKept, CheckRepair
+CONSTANTS Months, Steps, CheckParts, CheckAhead, CheckExtra, CheckMonth, CheckKept, CheckRepair
 
 VARIABLES
     pays,    \* device -> payment -> [at |-> half month, size |-> units], or None
@@ -59,7 +62,9 @@ There(p) == {i \in Ids : p[i] # None}
 Nothing == [got |-> [d \in Dues |-> 0], by |-> [d \in Dues |-> 0], top |-> [d \in Dues |-> {}]]
 Give(g, d, i, units) ==
     IF units = 0 THEN g
-    ELSE IF g.by[d] # 0 THEN [g EXCEPT !.top[d] = @ \cup {i}]
+    ELSE IF g.by[d] # 0 THEN
+        IF CheckAhead /\ d + 1 \in Dues /\ g.got[d + 1] + units < 2 THEN [g EXCEPT !.got[d + 1] = @ + units]
+        ELSE [g EXCEPT !.top[d] = @ \cup {i}]
     ELSE LET sum == IF CheckParts THEN g.got[d] + units ELSE units
          IN [g EXCEPT !.got[d] = @ + units, !.by[d] = IF sum >= 2 THEN i ELSE 0]
 
@@ -170,10 +175,16 @@ Entries(d) == {k \in Keys : booked[d][k] # 0}
 InMonth(d, m) == {i \in There(pays[d]) : MonthOf(pays[d][i].at) = m}
 
 \* When everybody pays in the days of the month's own due date, the sum of the month says it all: one entry
-\* when it reaches the regular payment, however many parts it has and whatever comes on top, and else none.
+\* when it reaches the regular payment, however many parts it has and whatever comes on top, and else none. A part
+\* that came on top in the month before counts with it.
 Plain(d) == \A i \in There(pays[d]) : pays[d][i].at % 2 = 0
+RECURSIVE Ahead(_, _)
+Ahead(p, m) == IF m = 1 THEN 0 ELSE
+    LET before == {i \in There(p) : MonthOf(p[i].at) = m - 1}
+    IN IF \E i \in before : p[i].size = 1 /\ Ahead(p, m - 1) + Units(p, {j \in before \ {i} : First(p, {i, j}) = j}) >= 2
+       THEN 1 ELSE 0
 OncePerDue == \A d \in Devices : Plain(d) => \A m \in All :
-    Cardinality({k \in Entries(d) : k[1] = m}) = IF Units(pays[d], InMonth(d, m)) >= 2 THEN 1 ELSE 0
+    Cardinality({k \in Entries(d) : k[1] = m}) = IF Units(pays[d], InMonth(d, m)) + Ahead(pays[d], m) >= 2 THEN 1 ELSE 0
 
 \* Somebody who pays once a month, on any day, has them once a month.
 OnceAMonth == \A d \in Devices :

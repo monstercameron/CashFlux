@@ -138,7 +138,8 @@ Old addresses go into `moved` in `internal/webui/pages.go` (Integration): those 
   payment, also when it follows from the term because nobody saved one. A bill that is a few cents short of that one reaches it when the loan then
   ends at most one payment later. Without either a bill of any size is what is paid.
 - **Taxes and insurance of a loan are booked once for each due date that got its regular payment**, whole or in parts, with the payment that completes
-  it (`repay.Book.paidDues`, the one function; `formal/loans/TaxesPerDue.tla` and `LoanPages.lean`). What is paid on top brings none. A month with a whole
+  it (`repay.Book.paidDues`, the one function; `formal/loans/TaxesPerDue.tla` and `LoanPages.lean`). A part on top counts for
+  the next due date, which has its entry with the payment that completes it in its own days. A whole payment on top brings none. A month with a whole
   payment always has one, for people who pay once a month on any day. The entry follows its payments: an edited, moved or removed part takes it along or
   back, on two devices as well, and one that a person deleted does not come back.
 - **What is booked for taxes and insurance stays.** A new amount counts from the next payment on and changes no entry (`Account.IncludesOn`). Only a rate that
