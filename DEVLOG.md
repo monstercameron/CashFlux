@@ -4,6 +4,17 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: analysis, wealth and the assistant, second pass
+
+The assistant's built-in answers now look for the names of the household before they look for topics. A name made only of
+common words counts only where a name can stand, so ordinary questions about "the budgets" keep their answers.
+
+`TestChangesThatWereOvertaken` filed the salary under Fun, which Transactions refuses. It now uses a real payment.
+
+Left as it is: Health works out the share of the cards in use from amounts rounded to the cent, and Credit from exact
+ones. The amounts and the payment that Health shows beside the share are the rounded ones, so the page adds up. The two
+can differ only for cards with a few cents on them in a weak currency.
+
 ## 2026-12-27: every place judges a budget by the same rule
 
 A payment on a loan is a transfer, so it is not in the spending of a category. The Budgets page and Home already counted

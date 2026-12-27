@@ -100,6 +100,14 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Planning: a retirement plan too large to work out is refused before it is saved, and the likely range leaves out what cannot be worked out.
+- Reports: the Deductions file names spending without an exchange rate, and a full payment of money back is not called a part.
+- Credit: the used share comes from exact amounts, and "pay $0.00" is gone.
+- Investments: a holding without a cost or price asks in its own currency.
+- Assistant: a proposed move between currencies says what arrives, and a change that could not be made is no longer proposed.
+- Assistant: an amount in another currency is no longer read as your own.
+- Assistant: things with a common word as their name (Van, Bills, Subscriptions, May) are understood, in English and Spanish.
+- Taxes: sales, dividends and interest inside a retirement account no longer count as taxable.
 - Bills paid by transfer, such as a car loan, now count everywhere a budget is judged: Health, notifications, to-do suggestions, Studio, cover formulas, the assistant and automations that flag budgets.
 - Budgets, Transactions and Household leave no empty space above the reason when they cannot be read.
 - Studio and custom pages keep room for their tiles, and a tile shows its name at once instead of "Untitled tile".
