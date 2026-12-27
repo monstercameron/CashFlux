@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"reflect"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -339,8 +340,12 @@ func (h *randomHome) year(pages []budgets.Page) {
 				in = append(in, l.CategoryIDs...)
 			}
 		}
-		spent, paid, insurance := h.sum(p.From, p.To, in...)
-		h.same(name+": spent", month.Spent, usd(spent+paid+insurance))
+		// The insurance counts by what each month that is over puts aside for it, not in the month in which it is paid.
+		spent, paid, _ := h.sum(p.From, p.To, in...)
+		if h.sets && slices.Contains(in, "rent") && p.To.Before(randomToday) {
+			spent += 10000
+		}
+		h.same(name+": spent", month.Spent, usd(spent+paid))
 	}
 }
 
