@@ -1,3 +1,9 @@
+## 2026-12-27 — Proving "Plan everything"
+
+These proofs are about the sums the Budgets page really shows, checked first against the list of functions in the new app. Income and leftover are always exactly what is planned, saved and left to plan; a day's allowance never promises more than there is; a proposed plan stays under the maximum; and moving the leftover or closing a month can be undone exactly. Looking for what the proofs need turned up three figures that were wrong on the page, all in cases with a missing rate, a budget that only tracks, or deleted income categories.
+
+Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
+
 ## 2026-12-27 — Opening Transactions and Bills with less work
 
 The month above the payments is the same for everybody who opens the page without a filter, so it is kept for the month and the day until a payment, an account, a link or a setting changes; a test changes every kind of record and checks that no kept answer is old. A row carries the names of its menu entries instead of building all of them, and the names in the filters of Bills & recurring are only read when somebody filters. The review found no place that can show old data. What this gains is measured on GitHub.
