@@ -315,7 +315,7 @@ func (p *page) drawerTitle(ctx context.Context, word string) kit.Text {
 }
 
 func (p *page) open(word string) { p.rc.SetQuery(design.OpenKey, word, router.WithScroll(false)) }
-func (p *page) close()           { p.rc.SetQuery(design.OpenKey, "", router.WithScroll(false)) }
+func (p *page) close()           { design.CloseDrawer(p.rc) }
 
 // run carries out a command that says what it did.
 func (p *page) run(done kit.Text, then func(), do func(context.Context) (kernel.Receipt, error)) {

@@ -81,7 +81,7 @@ func (p *page) goTo(word, id string) {
 // closePanel closes what is open beside the page and leaves the rest as it is.
 func (p *page) closePanel() {
 	if at := p.panel(rx.Untracked()); at.word != "" {
-		p.goTo(at.word, "")
+		design.CloseDrawer(p.rc, at.word)
 	}
 }
 

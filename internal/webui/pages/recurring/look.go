@@ -206,4 +206,4 @@ func (p *page) open(at panel, more ...string) {
 	p.rc.Navigate(p.address(words, drawerKeys...), router.WithScroll(false))
 }
 
-func (p *page) close() { p.open(panel{}) }
+func (p *page) close() { design.CloseDrawer(p.rc, drawerKeys...) }

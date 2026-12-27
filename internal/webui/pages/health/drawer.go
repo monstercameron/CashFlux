@@ -26,7 +26,7 @@ func drawer(ctx context.Context, rc *router.Context, data *design.Data[health.Pa
 	return design.Drawer(ctx, design.DrawerOpts{
 		Key:   rx.At(rc.Query, design.OpenKey),
 		Ready: data.Ready,
-		Close: func() { rc.SetQuery(design.OpenKey, "", router.WithScroll(false)) },
+		Close: func() { design.CloseDrawer(rc) },
 		Title: drawerTitle,
 		Body: func(ctx context.Context, word string, close func()) h.Node {
 			return h.Key(func(t *rx.Track) bool { return there(page(t), word) }, func(ctx context.Context, there bool) h.Node {

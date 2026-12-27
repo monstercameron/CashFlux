@@ -39,11 +39,11 @@ func (l *list) drawerKey(t *rx.Track) string {
 func (l *list) isSmart(t *rx.Track) bool { return l.rc.Query(t, smartKey) == smartValue }
 
 func (l *list) close() {
-	words := []string{design.OpenKey, "", smartKey, "", fileKey, "", sendKey, "", takeBackKey, "", paymentKey, ""}
+	keys := []string{design.OpenKey, smartKey, fileKey, sendKey, takeBackKey, paymentKey}
 	if l.rc.PeekQuery(design.OpenKey) == design.OpenNew {
-		words = append(words, accountKey, "")
+		keys = append(keys, accountKey)
 	}
-	l.open(words...)
+	design.CloseDrawer(l.rc, keys...)
 }
 
 func (l *list) drawer(ctx context.Context) h.Node {

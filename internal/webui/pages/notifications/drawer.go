@@ -23,7 +23,7 @@ func (p *page) drawer(ctx context.Context) h.Node {
 	return design.Drawer(ctx, design.DrawerOpts{
 		Key:   func(t *rx.Track) string { return p.rc.Query(t, design.OpenKey) },
 		Ready: p.data.Ready,
-		Close: func() { p.rc.SetQuery(design.OpenKey, "") },
+		Close: func() { design.CloseDrawer(p.rc) },
 		Title: func(id string) kit.Text {
 			return kit.Fn(func(t *rx.Track) string {
 				switch e := p.entry(t, id); len(e.alerts) {

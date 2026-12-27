@@ -60,7 +60,7 @@ func (d *debts) drawer(ctx context.Context) h.Node {
 				return ok && (now.Gone || now.AccountID == id)
 			}
 		},
-		Close: func() { d.rc.SetQuery(openKey, "") },
+		Close: func() { design.CloseDrawer(d.rc, openKey) },
 		Title: func(id string) kit.Text {
 			if id == openCombine || id == openEstimate {
 				return kit.Msg("web.debt." + id)

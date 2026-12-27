@@ -91,7 +91,9 @@ func (p *todo) open(at panel, more ...string) {
 	p.rc.Navigate(p.addressWith(at, more...), router.WithScroll(false))
 }
 
-func (p *todo) close() { p.open(panel{}) }
+func (p *todo) close() {
+	design.CloseDrawer(p.rc, openVerb, editVerb, stepVerb, lineKey, titleKey, noteKey)
+}
 
 // addressWith is the address of the page with another drawer, or with none. more are words for
 // that drawer, each followed by its value.

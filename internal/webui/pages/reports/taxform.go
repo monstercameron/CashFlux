@@ -7,7 +7,6 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
-	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/validate"
 
@@ -24,7 +23,7 @@ import (
 func (x *taxes) drawer(ctx context.Context) h.Node {
 	return design.Drawer(ctx, design.DrawerOpts{
 		Key: rx.At(x.rc.Query, design.OpenKey), Ready: x.data.Ready,
-		Close: func() { x.rc.SetQuery(design.OpenKey, "", router.WithScroll(false)) },
+		Close: func() { design.CloseDrawer(x.rc) },
 		Title: func(string) kit.Text {
 			return kit.Fn(func(t *rx.Track) string {
 				tax, _ := x.data.Get(t)

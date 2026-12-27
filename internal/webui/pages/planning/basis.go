@@ -7,7 +7,6 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
-	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
@@ -27,7 +26,7 @@ func (p *planner) basis(ctx context.Context, sections func(context.Context) []de
 			return ""
 		},
 		Ready: func(t *rx.Track) bool { return p.access.Get(t) != unknown },
-		Close: func() { p.rc.SetQuery(design.OpenKey, "", router.WithScroll(false)) },
+		Close: func() { design.CloseDrawer(p.rc) },
 		Title: func(string) kit.Text { return kit.Msg("web.planning.basis") },
 		Body: func(ctx context.Context, _ string, close func()) h.Node {
 			return basisRecord(ctx, sections(ctx), close)

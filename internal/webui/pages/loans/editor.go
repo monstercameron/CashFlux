@@ -53,7 +53,7 @@ func (v *view) editor(ctx context.Context) h.Node {
 			}
 			return ""
 		},
-		Close: func() { v.rc.SetQuery(editKey, "") },
+		Close: func() { design.CloseDrawer(v.rc, editKey) },
 		Title: func(string) kit.Text { return kit.Msg("web.loans.form") },
 		Body: func(ctx context.Context, _ string, close func()) h.Node {
 			now := loaded.Peek()

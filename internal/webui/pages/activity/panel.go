@@ -5,8 +5,6 @@ package activity
 import (
 	"context"
 	"errors"
-	"net/url"
-	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -70,7 +68,7 @@ func (p *history) load(ctx context.Context, at panel) (opened, error) {
 func (p *history) close() {
 	if p.rc.PeekQuery(undoKey) != "" {
 		p.changed.Set(false)
-		p.rc.SetQuery(undoKey, "", router.WithScroll(false))
+		design.CloseDrawer(p.rc, undoKey)
 		return
 	}
 	p.leave()
@@ -78,12 +76,8 @@ func (p *history) close() {
 
 // leave closes the drawer for good.
 func (p *history) leave() {
-	at := p.rc.Location(rx.Untracked())
-	query, _ := url.ParseQuery(at.RawQuery)
-	query.Del(undoKey)
-	query.Del(design.OpenKey)
 	p.changed.Set(false)
-	p.rc.Navigate(strings.TrimSuffix(at.Path+"?"+query.Encode(), "?"), router.WithScroll(false))
+	design.CloseDrawer(p.rc, undoKey, design.OpenKey)
 }
 
 // drawer shows one change. When another follows it, the first stays until the second has loaded.

@@ -42,7 +42,7 @@ func (p *page) close() {
 		p.rc.Navigate("/setup", router.WithReplace())
 		return
 	}
-	p.rc.SetQuery(design.OpenKey, "")
+	design.CloseDrawer(p.rc)
 }
 
 // say shows a message, with a way back when there is one.

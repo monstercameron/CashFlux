@@ -5,12 +5,10 @@ package artifacts
 import (
 	"context"
 	"errors"
-	"net/url"
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
-	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -75,17 +73,12 @@ func (f *files) ready(t *rx.Track) bool {
 
 func (f *files) close() {
 	word, _ := f.asked(rx.Untracked())
-	f.goTo(word, "")()
+	design.CloseDrawer(f.rc, word)
 }
 
 // leave closes everything that is about a file which is gone.
 func (f *files) leave() {
-	at := f.rc.Location(rx.Untracked())
-	query, _ := url.ParseQuery(at.RawQuery)
-	for _, word := range drawerWords {
-		query.Del(word)
-	}
-	f.rc.Navigate(strings.TrimSuffix(at.Path+"?"+query.Encode(), "?"), router.WithScroll(false))
+	design.CloseDrawer(f.rc, drawerWords...)
 }
 
 func (f *files) drawer(ctx context.Context) h.Node {

@@ -49,7 +49,7 @@ func (v *view) sheet(ctx context.Context) h.Node {
 			}
 			return id
 		},
-		Close: func() { v.rc.SetQuery(detailsKey, "") },
+		Close: func() { design.CloseDrawer(v.rc, detailsKey) },
 		Title: func(string) kit.Text { return kit.Fn(func(t *rx.Track) string { return loan(t).Name }) },
 		Body: func(ctx context.Context, _ string, _ func()) h.Node {
 			items := []func(context.Context) h.Node{func(ctx context.Context) h.Node { return known(ctx, page, loan) }}

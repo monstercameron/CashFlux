@@ -134,7 +134,13 @@ func panelIn(word func(string) string) panel {
 // open shows a drawer in place of the one that is open.
 func (p *page) open(at panel) { p.leave(at.words()) }
 
-func (p *page) close() { p.leave(nil) }
+func (p *page) close() {
+	keys := []string{openVerb, editVerb, applyVerb, textKey, transactionKey}
+	if panelAt(p.rc)(rx.Untracked()).filledIn() {
+		keys = append(keys, categoryKey)
+	}
+	design.CloseDrawer(p.rc, keys...)
+}
 
 // leave takes the words of the present drawer out of the address and puts others in. A filter stays.
 func (p *page) leave(words url.Values) {

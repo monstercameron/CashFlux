@@ -36,7 +36,7 @@ func (r *review) drawerKey(t *rx.Track) string {
 	return r.rc.Query(t, lineKey)
 }
 
-func (r *review) close() { r.open(lineKey, "", sendKey, "") }
+func (r *review) close() { design.CloseDrawer(r.rc, lineKey, sendKey) }
 
 func (r *review) drawer(ctx context.Context) h.Node {
 	return design.Drawer(ctx, design.DrawerOpts{

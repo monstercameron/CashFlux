@@ -43,7 +43,7 @@ func drawer(ctx context.Context, rc *router.Context, area events.API, data *desi
 		all, err := area.Choosing(ctx, id)
 		return chosen{id, all, err}, nil
 	})
-	close := func() { goTo(rc, "", "") }
+	close := func() { design.CloseDrawer(rc, design.OpenKey, chooseKey) }
 	const choose = chooseKey + " "
 	// While the payments load, the drawer stays as it is: after a new event the form gives way to them.
 	key := rx.New("")

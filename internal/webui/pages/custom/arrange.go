@@ -35,7 +35,7 @@ func (p *custom) drawer(ctx context.Context) h.Node {
 			}
 			list, ok := p.list.Get(t)
 			return ok && list.loaded
-		}, Close: func() { p.open("") },
+		}, Close: func() { design.CloseDrawer(p.rc) },
 		Title: func(key string) kit.Text {
 			if key == openSettings {
 				return kit.Msg("web.custom.settings")

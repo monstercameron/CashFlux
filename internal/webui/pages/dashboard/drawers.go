@@ -35,7 +35,7 @@ func (p *home) opened(t *rx.Track) string {
 
 func (p *home) drawer(ctx context.Context) h.Node {
 	return design.Drawer(ctx, design.DrawerOpts{
-		Key: p.opened, Ready: p.data.Ready, Close: func() { p.open("") },
+		Key: p.opened, Ready: p.data.Ready, Close: func() { design.CloseDrawer(p.rc, design.OpenKey, editKey) },
 		Title: func(key string) kit.Text {
 			if tile, edits := strings.CutPrefix(key, editKey+" "); edits {
 				return kit.Msg(cmp.Or(tileNames[tile], "web.dashboard.arrange"))

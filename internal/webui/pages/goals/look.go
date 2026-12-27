@@ -136,7 +136,9 @@ func (p *page) done(at panel) func() {
 	}
 }
 
-func (p *page) close() { p.leave(nil) }
+func (p *page) close() {
+	design.CloseDrawer(p.rc, append([]string{titleKey, amountKey, byKey, placeKey}, verbs...)...)
+}
 
 // leave takes the words of the present drawer out of the address and puts others in.
 func (p *page) leave(words url.Values) {

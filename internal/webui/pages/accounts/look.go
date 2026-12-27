@@ -215,7 +215,9 @@ func (p *page) asked(t *rx.Track) panel { return panelAt(p.rc)(t) }
 // open shows a drawer in place of the one that is open.
 func (p *page) open(at panel) { p.leave(at.words()) }
 
-func (p *page) close() { p.leave(nil) }
+func (p *page) close() {
+	design.CloseDrawer(p.rc, append([]string{groupKey, bankKey, ruleKey, kindKey, accountKey, toKey, amountKey, dayKey, extraKey, daysKey}, verbs...)...)
+}
 
 // leave takes the words of the present drawer out of the address and puts others in.
 func (p *page) leave(words url.Values) {

@@ -99,7 +99,7 @@ func (p *page) open(at panel) { p.leave(at) }
 func (p *page) close() {
 	at := panelAt(p.rc)(rx.Untracked())
 	if at.verb == design.OpenKey || at.verb == currencyKey || at.verb == "" {
-		p.leave(panel{})
+		design.CloseDrawer(p.rc, verbs...)
 		return
 	}
 	p.leave(panel{verb: design.OpenKey, id: at.id})

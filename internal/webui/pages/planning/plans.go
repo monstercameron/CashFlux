@@ -9,7 +9,6 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
-	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -157,10 +156,10 @@ func planTitle(ctx context.Context, data *design.Data[opened], key string) kit.T
 // closeDrawer goes from the form of a plan back to the plan, and from everything else to the page.
 func (p *planner) closeDrawer() {
 	if p.rc.Query(rx.Untracked(), editKey) != "" {
-		p.show(map[string]string{editKey: ""})
+		design.CloseDrawer(p.rc, editKey)
 		return
 	}
-	p.rc.SetQuery(design.OpenKey, "", router.WithScroll(false))
+	design.CloseDrawer(p.rc)
 }
 
 // record is one plan to read.

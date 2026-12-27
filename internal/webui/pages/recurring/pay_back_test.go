@@ -23,8 +23,8 @@ func TestPayAddressForSettledDueShowsBillNotNextMonthForm(t *testing.T) {
 	})
 	app.Clock.Set(time.Date(2026, time.December, 27, 12, 0, 0, 0, time.UTC))
 
-	// 1. Record payment for Dec 3, then press Back: address still names due=2026-12-03,
-	// so it must show the bill itself and NOT a Record payment form for Jan 3.
+	// 1. Record payment for Dec 3, then press Back: closing replaced the pay entry so Back stays
+	// on /recurring without reopening the form or offering Jan 3.
 	s := open(t, app, "/recurring?pay=recurring%3Arec-gym&due=2026-12-03")
 	s.WaitFor("pay form open", has(s, "$50 was expected, due Dec 3."))
 	s.Press("button", "Record payment")
@@ -35,12 +35,21 @@ func TestPayAddressForSettledDueShowsBillNotNextMonthForm(t *testing.T) {
 
 	s.Router().Back()
 	s.Flush()
-	s.WaitFor("bill shown after Back", has(s, "Gym is $50 every month."))
+	if len(s.QueryAll(`[role="dialog"]`)) != 0 {
+		t.Fatalf("Back after Record payment reopened a drawer: %s", s.Text())
+	}
 	if strings.Contains(s.Text(), "is expected, due Jan 3") || strings.Contains(s.Text(), "Add it to your transactions") {
 		t.Fatalf("Back after Record payment offered next month's form: %s", s.Text())
 	}
 
-	// 2. Bookmark: directly opening the same paid due address shows the bill and no form.
+	// 2. Bookmark / revisiting the settled due address shows the bill and no form.
+	s.Router().Navigate("/recurring?pay=recurring%3Arec-gym&due=2026-12-03")
+	s.Flush()
+	s.WaitFor("bill shown for settled due", has(s, "Gym is $50 every month."))
+	if strings.Contains(s.Text(), "is expected, due Jan 3") || strings.Contains(s.Text(), "Add it to your transactions") {
+		t.Fatalf("settled due address offered next month's form: %s", s.Text())
+	}
+
 	b := open(t, app, "/recurring?pay=recurring%3Arec-gym&due=2026-12-03")
 	b.WaitFor("bill shown for bookmark", has(b, "Gym is $50 every month."))
 	if strings.Contains(b.Text(), "is expected, due Jan 3") || strings.Contains(b.Text(), "Add it to your transactions") {

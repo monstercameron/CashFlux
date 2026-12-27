@@ -182,7 +182,9 @@ func (p *ledger) open(at panel, more ...string) {
 	p.rc.Navigate(p.addressWith(at, more...), router.WithScroll(false))
 }
 
-func (p *ledger) close() { p.open(panel{}) }
+func (p *ledger) close() {
+	design.CloseDrawer(p.rc, append(append([]string(nil), seedKeys...), verbs...)...)
+}
 
 // addressWith is the address of the page with another drawer, or with none. more are words for that
 // drawer, each followed by its value.

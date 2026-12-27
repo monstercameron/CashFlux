@@ -8,7 +8,6 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
-	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
@@ -20,7 +19,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-func (p *plan) close() { p.rc.SetQuery(design.OpenKey, "", router.WithScroll(false)) }
+func (p *plan) close() { design.CloseDrawer(p.rc) }
 
 func stepAt(p fixplan.Page, word string) (int, bool) {
 	i := slices.IndexFunc(p.Steps, func(s fixplan.Step) bool { return string(s.Kind) == word })

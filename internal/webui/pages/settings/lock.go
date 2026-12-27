@@ -64,7 +64,7 @@ func (p *page) vault(ctx context.Context) h.Node {
 				}
 				return p.rc.Query(t, design.OpenKey)
 			},
-			Ready: data.Ready, Close: func() { p.rc.Navigate(at(vault, "")) },
+			Ready: data.Ready, Close: func() { design.CloseDrawer(p.rc, design.OpenKey, accountKey) },
 			Title: func(id string) kit.Text {
 				if strings.HasPrefix(id, accountPrefix) {
 					return kit.Msg("web.settings.signIn")

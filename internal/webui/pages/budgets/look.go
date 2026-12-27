@@ -139,7 +139,9 @@ func (p *plan) asked(t *rx.Track) asked {
 // open shows a drawer in place of the one that is open.
 func (p *plan) open(at panel) { p.leave(at.words()) }
 
-func (p *plan) close() { p.leave(nil) }
+func (p *plan) close() {
+	design.CloseDrawer(p.rc, append([]string{categoryKey, startKey, byKey}, verbs...)...)
+}
 
 // leave takes the words of the present drawer out of the address and puts others in.
 func (p *plan) leave(words url.Values) {

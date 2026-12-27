@@ -9,7 +9,6 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
-	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -48,7 +47,7 @@ func (w *worth) drawer(ctx context.Context) h.Node {
 	return design.Drawer(ctx, design.DrawerOpts{
 		Key:   rx.At(w.rc.Query, design.OpenKey),
 		Ready: func(t *rx.Track) bool { return w.data.Ready(t) && w.part.Ready(t) },
-		Close: func() { w.rc.SetQuery(design.OpenKey, "", router.WithScroll(false)) },
+		Close: func() { design.CloseDrawer(w.rc) },
 		Title: func(word string) kit.Text {
 			return kit.Fn(func(t *rx.Track) string { p, _ := w.data.Get(t); return drawerTitle(ctx, p, w.change(t), word) })
 		},

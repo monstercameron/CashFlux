@@ -151,7 +151,9 @@ func (p *page) open(to panel) {
 	p.rc.Navigate(strings.TrimSuffix(at.Path+"?"+query.Encode(), "?"), router.WithScroll(false))
 }
 
-func (p *page) close() { p.open(panel{}) }
+func (p *page) close() {
+	design.CloseDrawer(p.rc, append(slices.Clone(verbs), amountKey, currencyKey, titleKey, dayKey, payerKey, transactionKey)...)
+}
 
 // drawer shows a record or a form. When one follows another, the first stays until the second has
 // loaded.

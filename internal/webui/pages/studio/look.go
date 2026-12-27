@@ -111,5 +111,5 @@ func (p *page) close() {
 	if now.making() {
 		now = p.looked.Peek()
 	}
-	p.goTo(address{view: now.view, search: now.search, kind: now.kind})
+	p.rc.Navigate(address{view: now.view, search: now.search, kind: now.kind}.href(), router.WithReplace(), router.WithScroll(false))
 }
