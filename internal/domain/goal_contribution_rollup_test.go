@@ -105,13 +105,14 @@ func TestRecordContributionCheckedMultipleAgedEntriesAreAllOrNothing(t *testing.
 	}
 }
 
-func TestRecordContributionCheckedPreservesActualAgedCurrencyMismatchAndHistoryCap(t *testing.T) {
+func TestRecordContributionCheckedKeepsEveryCurrencyAndTheHistoryCap(t *testing.T) {
 	aged := GoalContribution{Amount: money.New(50, "EUR"), At: time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)}
 	goal := rolloverGoal(aged, []GoalMonthTotal{{Month: "2026-07", Amount: money.New(100, "USD"), Count: 2}})
 	entry := GoalContribution{Amount: money.New(2, "USD"), At: time.Date(2026, 8, 2, 0, 0, 0, 0, time.UTC)}
 	updated, err := goal.RecordContributionChecked(entry)
-	if err != nil || !reflect.DeepEqual(updated.ContributionHistory, goal.ContributionHistory) || updated.Contributions[0] == aged || len(updated.Contributions) != MaxGoalContributions {
-		t.Fatal("existing mismatch-skipping policy changed or test failed to age out the foreign entry")
+	want := []GoalMonthTotal{{Month: "2026-07", Amount: money.New(100, "USD"), Count: 2}, {Month: "2026-07", Amount: money.New(50, "EUR"), Count: 1}}
+	if err != nil || !reflect.DeepEqual(updated.ContributionHistory, want) || updated.Contributions[0] == aged || len(updated.Contributions) != MaxGoalContributions {
+		t.Fatalf("the euros of July are gone: %+v, %v", updated.ContributionHistory, err)
 	}
 	start := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
 	var history []GoalMonthTotal

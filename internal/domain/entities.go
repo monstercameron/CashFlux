@@ -1419,8 +1419,8 @@ type Goal struct {
 	// goal_emergency_remaining) instead of the name-derived slug. Empty = derive from Name.
 	VarName string `json:"varName,omitempty"`
 	// Contributions logs financial contributions (oldest first) so the most recent
-	// one can be undone from the goal's ⋯ menu. It is capped at MaxGoalContributions
-	// entries — older ones drop off, which only limits how far "undo" can walk back.
+	// one can be undone from the goal's ⋯ menu. Beyond MaxGoalContributions entries those of
+	// earlier months are added up in ContributionHistory; see Goal.RecordContributionChecked.
 	// JSON round-trips automatically; no store migration needed.
 	Contributions []GoalContribution `json:"contributions,omitempty"`
 	// ContributionHistory holds monthly totals for contributions that have aged
@@ -1606,9 +1606,9 @@ type GoalSpending struct {
 	Amount money.Money `json:"amount"`
 }
 
-// MaxGoalContributions bounds the retained contribution log per goal. Contributions
-// are infrequent, so this is generous; it exists only so the log can't grow without
-// limit over a goal's life.
+// MaxGoalContributions is from how many entries on a goal adds up those of earlier
+// months. Those of the latest month stay, however many round-ups and automations
+// make, because figures about this month are counted from them.
 const MaxGoalContributions = 50
 
 // GoalMonthTotal is one month of contribution history that has aged out of the

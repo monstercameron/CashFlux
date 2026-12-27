@@ -410,6 +410,11 @@ func since(goal domain.Goal, first time.Time) (aside, spent []money.Money) {
 			aside = append(aside, c.Amount)
 		}
 	}
+	for _, h := range goal.ContributionHistory { // Earlier versions added up entries of a month that was not over.
+		if month, err := time.Parse("2006-01", h.Month); err == nil && !month.Before(first) {
+			aside = append(aside, h.Amount)
+		}
+	}
 	for _, m := range goal.Moves {
 		if m.Day.Before(first) {
 			continue

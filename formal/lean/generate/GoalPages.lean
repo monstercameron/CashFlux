@@ -61,6 +61,8 @@ private def goal (has target : Int) (set : Int := 0) (due created : Option (Int 
 
 private def fixed : List String := [
   row 0 33334 (goal 0 100000 0 (some (2, 31)) (some (0, 15))),           -- just as much is free as it needs
+  row 0 500000 (goal 30000 100000 0 (some (2, 31)) (some (-1, 31))       -- a third of this month's entries was added up
+    [⟨0, 28, 10000, .old⟩, ⟨0, 9, 20000, .aside⟩]),
   row 0 500000 (goal 90000 100000 0 (some (0, 30)) (some (-1, 3))        -- more came back than the part takes off
     [⟨-1, 5, 40000, .aside⟩, ⟨0, 3, 50000, .back⟩]),
   row 0 500000 (goal 0 120000),
@@ -105,7 +107,7 @@ private def random : List String := (randoms 1651 130).map fun s =>
     | 0 => ⟨month, day, amount, .spent⟩
     | 1 => ⟨month, day, amount, .back⟩
     | 2 => ⟨month, day, amount, .out⟩
-    | 3 => if month = 0 then ⟨month, day, amount, .aside⟩ else ⟨month, 28, amount, .old⟩
+    | 3 => ⟨month, 28, amount, .old⟩
     | 4 => ⟨month, day, amount, .opening⟩
     | _ => ⟨month, day, amount, .aside⟩
   -- mostly everything was written down, sometimes the goal has more than its entries say
