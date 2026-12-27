@@ -54,7 +54,7 @@ func (f *facts) context(w workflow.Workflow, txn *domain.Transaction) (workflow.
 		return workflow.Context{}, err
 	}
 	if txn == nil {
-		return workflow.Context{Vars: data.Vars}, nil
+		return workflow.Context{Vars: data.Vars, Amounts: data.Amounts}, nil
 	}
 	return txncontext.New(*txn, *data), nil
 }
@@ -78,7 +78,11 @@ func (f *facts) data(w workflow.Workflow) (*txncontext.Dataset, error) {
 	}
 	if f.names == nil {
 		var data txncontext.Dataset
-		var err error
+		settings, err := kernel.Settings(f.r)
+		if err != nil {
+			return nil, err
+		}
+		data.TwoDecimals = settings.TwoDecimals
 		if data.Accounts, err = kernel.List(f.r, kernel.Accounts); err != nil {
 			return nil, err
 		}

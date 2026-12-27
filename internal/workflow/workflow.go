@@ -133,9 +133,13 @@ type Action struct {
 // the triggering transaction's id (empty for manual/aggregate runs). Per-
 // transaction variables are prefixed "txn_".
 type Context struct {
-	Vars  map[string]float64
-	Strs  map[string]string
-	TxnID string
+	Vars map[string]float64
+	Strs map[string]string
+	// Amounts holds exact formatted values for money variables (such as txn_abs, txn_amount,
+	// txn_payee_typical, or household amount figures) in the household's currency and units.
+	// Expand substitutes them when a template names one directly.
+	Amounts map[string]string
+	TxnID   string
 }
 
 // Workflow is a user-defined automation: when Trigger fires and Condition holds,
@@ -296,7 +300,9 @@ func Expand(s string, ctx Context) string {
 		expr := strings.TrimSpace(s[i+2 : i+j])
 		out := raw
 		if expr != "" {
-			if v, err := formula.Eval(expr, formula.Env{Vars: ctx.Vars, Strs: ctx.Strs}); err == nil {
+			if formatted, ok := ctx.Amounts[expr]; ok {
+				out = formatted
+			} else if v, err := formula.Eval(expr, formula.Env{Vars: ctx.Vars, Strs: ctx.Strs}); err == nil {
 				switch n := v.(type) {
 				case float64:
 					out = strconv.FormatFloat(math.Round(n*100)/100, 'f', -1, 64)

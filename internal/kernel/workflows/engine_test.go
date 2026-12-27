@@ -46,7 +46,7 @@ func TestAPurchaseAndWhatItStartsAreSavedTogether(t *testing.T) {
 		notify("{{txn_payee}} cost {{txn_abs}}"), todo("Ask about {{txn_payee}}"))
 	f, api := household(t, sort, flow("sleeping", workflow.TriggerTxnAdded, off, notify("no")), flow("broken", workflow.TriggerTxnAdded, when("gone > 1"), notify("no")))
 	receipt := put(t, f, kernel.Transactions, purchase("1", "Cinema", -2500), purchase("2", "Shop", -100))
-	same(t, "notices", notices(receipt), []string{workflows.NoticeMessage + " Cinema cost 25"})
+	same(t, "notices", notices(receipt), []string{workflows.NoticeMessage + " Cinema cost $25"})
 	if got := find(t, f, kernel.Transactions, "1"); got.CategoryID != "fun" || !slices.Equal(got.Tags, []string{"evening", workflow.ReviewTag}) {
 		t.Errorf("got %+v", got)
 	}

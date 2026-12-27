@@ -6,7 +6,10 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"sync/atomic"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -67,6 +70,25 @@ func (u Units) Differ(other Units) []string {
 // Format writes an amount for a person, with its symbol and with parentheses when it is below zero.
 func (u Units) Format(m money.Money) string {
 	return money.FormatAccounting(m.Amount, u.Decimals(m.Currency), Symbol(m.Currency))
+}
+
+// AmountText writes an amount for a sentence in this household's units, with its currency symbol,
+// a minus sign when below zero, and without trailing all-zero decimals (e.g. "$1,234.50", "$600",
+// "¥5,000", "CHF\u00a018.50").
+func (u Units) AmountText(m money.Money) string {
+	digits := u.Decimals(m.Currency)
+	sym := Symbol(m.Currency)
+	if last, _ := utf8.DecodeLastRuneInString(sym); unicode.IsLetter(last) {
+		sym += "\u00a0"
+	}
+	text := money.FormatAccounting(m.Amount, digits, sym)
+	if inside, negative := strings.CutPrefix(text, "("); negative {
+		text = "\u2212" + strings.TrimSuffix(inside, ")")
+	}
+	if digits > 0 {
+		text = strings.TrimSuffix(text, "."+strings.Repeat("0", digits))
+	}
+	return text
 }
 
 // Plain writes an amount as a number, without a symbol.

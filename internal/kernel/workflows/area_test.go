@@ -90,10 +90,10 @@ func TestReadyWorkflowsSayWhatTheyWouldDo(t *testing.T) {
 	}
 	want := map[string][]string{
 		workflows.RoundUpID: {"failed transferFrom"},
-		"subscription-price-change": {"createTask|would|Check the price change at Stream|This charge was 600; this merchant normally bills 10. " +
+		"subscription-price-change": {"createTask|would|Check the price change at Stream|This charge was $600; this merchant normally bills $10. " +
 			"Worth confirming whether the plan changed, and whether it is still worth it."},
 		"overdue-bill-task":      {"createTask|would|Pay the bill that is due|A bill reached its due date. Pay it, then mark this done."},
-		"big-charge-review":      {"flagReview|would|needs-review", "notify|would|Flagged a 600 charge from Stream for review."},
+		"big-charge-review":      {"flagReview|would|needs-review", "notify|would|Flagged a $600 charge from Stream for review."},
 		"monthly-reconciliation": {"applyRules|skipped|alreadySo", "createTask|would|Reconcile last month|Match every account's balance to its statement, clear what has settled, and check that nothing is left uncategorized."},
 		"quarterly-account-update": {"createTask|would|Update the accounts that do not sync|Refresh balances for anything the app cannot see automatically — retirement, " +
 			"property, loans — so net worth is telling the truth."},
@@ -569,4 +569,47 @@ func TestBigChargePresetSkipsIncomeAndSavedWorkflowGetsOffer(t *testing.T) {
 	if got := detailsOf(t, api, "old-big"); got.OnlyOutgoing == nil {
 		t.Fatal("undo did not restore the original txn_abs condition")
 	}
+}
+
+func TestWorkflowMessagesFormatAmountsWithCurrencyInBothLanguages(t *testing.T) {
+	f, api := members(t)
+	piano := purchase("piano", "R7 Piano shop", -123450)
+	kerneltest.Seed(t, f, kernel.Transactions, piano)
+
+	for lang, msg := range map[string]struct {
+		template, want string
+	}{
+		"English": {"Flagged a {{txn_abs}} charge from {{txn_payee}} for review.", "Flagged a $1,234.50 charge from R7 Piano shop for review."},
+		"Spanish": {"Se marcó para revisión un cargo de {{txn_abs}} de {{txn_payee}}.", "Se marcó para revisión un cargo de $1,234.50 de R7 Piano shop."},
+	} {
+		t.Run(lang, func(t *testing.T) {
+			draft := formOf(t, api, workflows.Seed{ReadyID: "big-charge-review"}).Draft
+			draft.Name = "Large payments"
+			draft.Actions[1].Text = msg.template
+			run := must[workflows.Run](t)(api.Try(t.Context(), draft))
+			if !run.Matched || len(run.Effects) < 2 {
+				t.Fatalf("unexpected run: %+v", run)
+			}
+			if got := run.Effects[1].Action.Text; got != msg.want {
+				t.Fatalf("got %q, want %q", got, msg.want)
+			}
+		})
+	}
+
+	// Non-USD transactions use their own currency and decimal places (e.g. EUR, JPY).
+	t.Run("EUR and JPY", func(t *testing.T) {
+		f2, api2 := members(t)
+		eurAcct := domain.Account{ID: "eur-card", Name: "Euro Card", OwnerID: domain.GroupOwnerID, Type: domain.TypeCreditCard, Class: domain.ClassLiability, Currency: "EUR"}
+		kerneltest.Seed(t, f2, kernel.Accounts, eurAcct)
+		kerneltest.Seed(t, f2, kernel.Transactions, domain.Transaction{
+			ID: "euro-piano", AccountID: "eur-card", Date: day(time.March, 10), Payee: "R7 Piano shop", Amount: money.New(-123450, "EUR"),
+		})
+		draft := formOf(t, api2, workflows.Seed{ReadyID: "big-charge-review"}).Draft
+		draft.Name = "Large payments"
+		draft.Actions[1].Text = "Se marcó para revisión un cargo de {{txn_abs}} de {{txn_payee}}."
+		run := must[workflows.Run](t)(api2.Try(t.Context(), draft))
+		if got, want := run.Effects[1].Action.Text, "Se marcó para revisión un cargo de €1,234.50 de R7 Piano shop."; got != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+	})
 }

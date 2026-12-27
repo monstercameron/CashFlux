@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/payeebase"
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
@@ -27,7 +28,9 @@ const CustomPrefix = "cf_txn_"
 // Dataset is what a transaction's description is looked up in.
 type Dataset struct {
 	// Vars are the household's own variables, which the transaction's are added to.
-	Vars         map[string]float64
+	Vars map[string]float64
+	// Amounts holds exact formatted money values for household amount variables.
+	Amounts      map[string]string
 	Transactions []domain.Transaction
 	Accounts     []domain.Account
 	Categories   []domain.Category
@@ -40,10 +43,32 @@ type Dataset struct {
 func New(txn domain.Transaction, d Dataset) workflow.Context {
 	defs := TransactionFields(d.CustomFields)
 	return workflow.Context{
-		Vars:  Vars(d.Vars, txn, d.Transactions, defs, d.TwoDecimals),
-		Strs:  Strings(txn, d.Accounts, d.Categories, defs),
-		TxnID: txn.ID,
+		Vars:    Vars(d.Vars, txn, d.Transactions, defs, d.TwoDecimals),
+		Strs:    Strings(txn, d.Accounts, d.Categories, defs),
+		Amounts: Amounts(d.Amounts, txn, d.Transactions, d.TwoDecimals),
+		TxnID:   txn.ID,
 	}
+}
+
+// Amounts returns a copy of base with the transaction's formatted money figures added, using the
+// transaction's own currency and the household's decimal units.
+func Amounts(base map[string]string, txn domain.Transaction, transactions []domain.Transaction, units currency.Units) map[string]string {
+	out := make(map[string]string, len(base)+3)
+	maps.Copy(out, base)
+	out["txn_amount"] = units.AmountText(txn.Amount)
+	absMinor := txn.Amount.Amount
+	if absMinor < 0 {
+		if pos, err := money.Neg(absMinor); err == nil {
+			absMinor = pos
+		}
+	}
+	out["txn_abs"] = units.AmountText(money.New(absMinor, txn.Amount.Currency))
+	typicalMinor := int64(0)
+	if typical, ok := payeebase.Typical(transactions, txn); ok {
+		typicalMinor = typical
+	}
+	out["txn_payee_typical"] = units.AmountText(money.New(typicalMinor, txn.Amount.Currency))
+	return out
 }
 
 // TransactionFields returns the custom fields that belong to transactions.

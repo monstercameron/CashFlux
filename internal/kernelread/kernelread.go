@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/figures"
 	"github.com/monstercameron/CashFlux/internal/freshness"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/revalue"
 	"github.com/monstercameron/CashFlux/internal/settings"
@@ -105,16 +106,39 @@ func Conditions(r kernel.Reader, now time.Time) (txncontext.Dataset, error) {
 	theirs := Replacing(data.Molecules)
 	data.Molecules = engineenv.WithDefaultMolecules(data.Molecules)
 	vars := worked.Vars(engineenv.Vars(data))
+	amounts := map[string]string{}
+	base, units := data.Rates.Base, data.Rates.TwoDecimals
+	decimals := units.Decimals(base)
+	recordAmount := func(name string, v figures.Value) {
+		if v.Unit != figures.Amount || len(v.Missing) > 0 {
+			return
+		}
+		if minor, err := v.Minor(decimals); err == nil {
+			amounts[name] = units.AmountText(money.New(minor, base))
+		}
+	}
+	for name, about := range worked.BuiltIn {
+		if about.Unit != figures.Amount {
+			continue
+		}
+		if v, err := worked.Value(name); err == nil {
+			recordAmount(name, v)
+		}
+	}
 	for name, own := range theirs {
 		// A condition from before means the household's own definition.
 		if v, err := worked.Value(own); err == nil && len(v.Missing) == 0 {
 			vars[name] = v.Float()
+			delete(amounts, name)
+			recordAmount(name, v)
 		} else {
 			delete(vars, name)
+			delete(amounts, name)
 		}
 	}
 	return txncontext.Dataset{
 		Vars:         vars,
+		Amounts:      amounts,
 		Transactions: data.Transactions,
 		Accounts:     data.Accounts,
 		Categories:   data.Categories,
