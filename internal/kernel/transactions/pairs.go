@@ -115,9 +115,19 @@ func scanUnlinked(r kernel.Reader) (transferpair.Unlinked, error) {
 		return transferpair.Unlinked{}, err
 	}
 	negInflow := negInflowAccounts(accounts)
-	accIDs := make(map[string]uint32, len(accounts)+2)
+	// Each account gets a small number, also one that is gone, so that a row stays short.
+	accIDs, numbered := make(map[string]uint32, len(accounts)+2), uint32(0)
+	number := func(accountID string) uint32 {
+		acc, ok := accIDs[accountID]
+		if !ok {
+			acc = numbered
+			accIDs[accountID] = acc
+			numbered++
+		}
+		return acc
+	}
 	for i := range accounts {
-		accIDs[accounts[i].ID] = uint32(i)
+		number(accounts[i].ID)
 	}
 	transfers := make([]domain.Transaction, 0, 64)
 	first := make(map[money.Money]int, 512)
@@ -136,14 +146,9 @@ func scanUnlinked(r kernel.Reader) (transferpair.Unlinked, error) {
 		} else if t.TransferGroupID != "" {
 			groupCount++
 		}
-		acc, ok := accIDs[t.AccountID]
-		if !ok {
-			acc = uint32(len(accIDs))
-			accIDs[t.AccountID] = acc
-		}
 		incoming := (t.Amount.Amount > 0) != negInflow[t.AccountID]
 		pos := len(rows)
-		rows = append(rows, unlinkedRow{sec: t.Date.Unix(), acc: acc, incoming: incoming, idx: cur})
+		rows = append(rows, unlinkedRow{sec: t.Date.Unix(), acc: number(t.AccountID), incoming: incoming, idx: cur})
 		size := t.Amount.Abs()
 		next = append(next, first[size])
 		first[size] = pos + 1
