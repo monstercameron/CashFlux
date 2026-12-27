@@ -114,7 +114,7 @@ func (d *Debts) coming(account domain.Account) (coming, error) {
 	}
 	marked := 0 // the months of payment days that were done without a payment on the loan
 	for range farAhead {
-		done, err := d.Done(account, out.open)
+		done, err := d.bills.DoneApart(account, out.open)
 		if err != nil || !done {
 			return out, err
 		}

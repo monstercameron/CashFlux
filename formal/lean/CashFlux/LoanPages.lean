@@ -854,17 +854,18 @@ theorem isRefund_iff (buys : List (Nat × Nat)) (creditDay creditAmt : Nat) :
   unfold isRefund
   simp [List.any_eq_true]
 
-/-- Exact model of `Payments.Done` (`repay/done.go`). -/
-def isDone (marked : Bool) (known : Bool) (owed : Int) (due today : Nat) (assigned least : Nat) : Bool :=
+/-- Exact model of `Payments.Done` (`repay/done.go`). A debt on which nothing is owed has nothing due, on days
+that have passed as on days that come, so the day is no part of it. -/
+def isDone (marked : Bool) (known : Bool) (owed : Int) (assigned least : Nat) : Bool :=
   if marked then true
-  else if known && owed ≤ 0 && !(due < today) then true
+  else if known && owed ≤ 0 then true
   else decide (0 < assigned ∧ least ≤ assigned)
 
 /-- **Paying more never makes a due date un-done.** -/
-theorem isDone_mono_paid (marked known : Bool) (owed : Int) (due today least : Nat)
+theorem isDone_mono_paid (marked known : Bool) (owed : Int) (least : Nat)
     {p1 p2 : Nat} (h : p1 ≤ p2) :
-    isDone marked known owed due today p1 least = true →
-    isDone marked known owed due today p2 least = true := by
+    isDone marked known owed p1 least = true →
+    isDone marked known owed p2 least = true := by
   unfold isDone
   split
   · intro _; rfl
@@ -872,22 +873,63 @@ theorem isDone_mono_paid (marked known : Bool) (owed : Int) (due today least : N
     · intro _; rfl
     · simp only [decide_eq_true_eq]; omega
 
-/-- **A due date (not marked and not covered by a zero upcoming balance) is done iff the money
-assigned to it is positive and reaches the saved payment.** -/
-theorem isDone_iff_assigned_reaches (known : Bool) (owed : Int) (due today assigned least : Nat)
-    (hnotZero : ¬(known = true ∧ owed ≤ 0 ∧ ¬(due < today))) :
-    isDone false known owed due today assigned least = true ↔ (0 < assigned ∧ least ≤ assigned) := by
+/-- **A due date of a debt that is owed (and that nobody marked) is done iff the money assigned to it is positive
+and reaches the saved payment.** -/
+theorem isDone_iff_assigned_reaches (known : Bool) (owed : Int) (assigned least : Nat)
+    (howed : known = true → 0 < owed) :
+    isDone false known owed assigned least = true ↔ (0 < assigned ∧ least ≤ assigned) := by
   unfold isDone
-  have hcond : (known && decide (owed ≤ 0) && !decide (due < today)) = false := by
+  have hcond : (known && decide (owed ≤ 0)) = false := by
     cases known with
     | false => rfl
-    | true =>
-      by_cases ho : owed ≤ 0
-      · by_cases hd : due < today
-        · simp [ho, hd]
-        · exact False.elim (hnotZero ⟨rfl, ho, hd⟩)
-      · simp [ho]
+    | true => have := howed rfl; simp; omega
   simp [hcond]
+
+/-- **The open bills of a debt (`Household.payOff`, `repay/payoff.go`).** Each is paid on its day: `charge` is what
+is booked with it when something is owed still (interest, and taxes), `ask` what it asks for by itself. It asks for
+no more than what is owed then. The result is what each asks for, and what is owed after the last one. -/
+def payOff (owed : Nat) : List (Nat × Nat) → List Nat × Nat
+  | [] => ([], owed)
+  | (charge, ask) :: rest =>
+    let due := if owed = 0 then 0 else owed + charge
+    let pay := min ask due
+    let (pays, left) := payOff (due - pay) rest
+    (pay :: pays, left)
+
+/-- **Once a debt is paid off, no bill of it asks for anything.** -/
+theorem payOff_zero : ∀ bills : List (Nat × Nat), payOff 0 bills = (bills.map fun _ => 0, 0)
+  | [] => rfl
+  | b :: rest => by simp [payOff, payOff_zero rest]
+
+/-- **Together the bills ask for no more than what pays the debt off**, with everything that is booked by then. -/
+theorem payOff_sum_le : ∀ (owed : Nat) (bills : List (Nat × Nat)),
+    (payOff owed bills).1.sum + (payOff owed bills).2 ≤ owed + (bills.map Prod.fst).sum
+  | _, [] => by simp [payOff]
+  | owed, (charge, ask) :: rest => by
+    have ih := payOff_sum_le ((if owed = 0 then 0 else owed + charge) - min ask (if owed = 0 then 0 else owed + charge)) rest
+    simp only [payOff, List.sum_cons, List.map_cons]
+    split at ih <;> split <;> omega
+
+/-- **No bill asks for more than it asks for by itself.** -/
+theorem payOff_le_ask : ∀ (owed : Nat) (bills : List (Nat × Nat)),
+    ∀ p ∈ (payOff owed bills).1.zip (bills.map Prod.snd), p.1 ≤ p.2
+  | _, [], p, h => by simp [payOff] at h
+  | owed, (charge, ask) :: rest, p, h => by
+    simp only [payOff, List.map_cons, List.zip_cons_cons, List.mem_cons] at h
+    rcases h with rfl | h
+    · exact Nat.min_le_left ..
+    · exact payOff_le_ask _ rest p h
+
+/-- **A debt that is owed after all of them left every bill as it was.** Only the one that pays it off is smaller. -/
+theorem payOff_owed_asks_whole : ∀ (owed : Nat) (bills : List (Nat × Nat)),
+    0 < (payOff owed bills).2 → (payOff owed bills).1 = bills.map Prod.snd
+  | _, [], _ => by simp [payOff]
+  | owed, (charge, ask) :: rest, h => by
+    simp only [payOff, List.map_cons] at h ⊢
+    by_cases hz : (if owed = 0 then 0 else owed + charge) ≤ ask
+    · rw [Nat.min_eq_right hz, Nat.sub_self, payOff_zero] at h
+      exact absurd h (by simp)
+    · rw [payOff_owed_asks_whole _ rest h, Nat.min_eq_left (by omega)]
 
 /-- One monthly step in `Payments.allocate` (`repay/assign.go`), partitioning `[due, nextDue)` into:
 1. `[due, graceEnd]` — for `due`, eligible for `PaidOn`, or for `nextDue` once `due` is paid;
@@ -1275,8 +1317,8 @@ theorem late_single_payment_pays_one_due_only (dueDay ym least : Nat)
     let slot : DueSlot := { due := dCurr, graceEnd := dCurr + graceDays, nextOpens := opensDay dCurr none, nextDue := dNext, marked := false, recordsCover := true, owedPositive := true }
     let res := assignDue slot least {} [(payDay, least)]
     res.cur.paid = least ∧ res.nxt.paid = 0 ∧
-    isDone false true 1 dCurr (dCurr + 12) res.cur.paid least = true ∧
-    isDone false true 1 dNext (dCurr + 12) res.nxt.paid least = false := by
+    isDone false true 1 res.cur.paid least = true ∧
+    isDone false true 1 res.nxt.paid least = false := by
   have h12 := dueSerial_step_ge_25 dueDay ym hd1 hd31
   have hop : opensDay (dueSerial dueDay ym) none = dueSerial dueDay ym + graceDays + 1 := by
     simp [opensDay, graceDays]

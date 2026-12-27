@@ -98,6 +98,8 @@ func dayFact(ctx context.Context, today time.Time, due recurring.Due) design.Fac
 		return design.Fact{Text: i18n.T(ctx, "web.recurring.fact.unknown", day)}
 	case recurring.Skipped:
 		return design.Fact{Text: i18n.T(ctx, "web.recurring.fact.skipped", day)}
+	case recurring.Nothing:
+		return design.Fact{Text: i18n.T(ctx, "web.recurring.fact.nothing", day)}
 	case recurring.Settled:
 		if due.PaidOn.IsZero() {
 			if !due.Day.IsZero() {

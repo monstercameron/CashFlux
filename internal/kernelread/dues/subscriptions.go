@@ -34,9 +34,15 @@ func ConfirmedNames(r kernel.Reader) (map[string]bool, error) {
 	return out, nil
 }
 
-// DebtAnchors returns the debt account each recurring item pays off, within the forecast window.
+// DebtAnchors returns the debt account each recurring item pays off, however far away its next day is.
 func (b Book) DebtAnchors() map[string]string {
-	return bills.LiabilityAnchors(b.Accounts, b.Items, b.Today, b.Today.AddDate(0, 0, Longest), b.Rates)
+	out := bills.LiabilityAnchors(b.Accounts, b.Items, b.Today, b.Today.AddDate(0, 0, Longest), b.Rates)
+	for _, account := range b.Accounts {
+		if item, ok := b.payable.Item(account); ok && out[item.ID] == "" && !account.Archived {
+			out[item.ID] = account.ID
+		}
+	}
+	return out
 }
 
 // IsSubscription reports whether item is a subscription commitment: money going out, not anchored

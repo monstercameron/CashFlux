@@ -53,11 +53,16 @@ var drawerWords = map[string]string{
 	"web.recurring.did.subscription": "{name} is a subscription now",
 	"web.recurring.did.removed":      "{name} deleted. Its transactions are still here.",
 
-	"web.recurring.item.says":        "{name} is {amount} {often}.",
-	"web.recurring.item.due":         "It is due {day}.",
-	"web.recurring.item.late":        "It was due {day}.",
-	"web.recurring.item.comes":       "It comes {day}.",
-	"web.recurring.item.paused":      "It is paused.",
+	"web.recurring.item.says":   "{name} is {amount} {often}.",
+	"web.recurring.item.due":    "It is due {day}.",
+	"web.recurring.item.late":   "It was due {day}.",
+	"web.recurring.item.comes":  "It comes {day}.",
+	"web.recurring.item.paused": "It is paused.",
+
+	"web.recurring.item.waits.paidOff":  "{debt} is paid off, so there is nothing left to pay.",
+	"web.recurring.item.waits.archived": "It waits, because {debt} is archived.",
+	"web.recurring.item.waits.ends":     "Other bills pay off {debt} before this one is due.",
+
 	"web.recurring.item.cancelled":   "You cancelled it {day}.",
 	"web.recurring.item.dearer":      "It costs {new} instead of {old} now.",
 	"web.recurring.item.lastPaid":    "The last payment was {new} instead of {old}.",

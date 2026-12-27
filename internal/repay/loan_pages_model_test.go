@@ -427,6 +427,7 @@ func TestPaymentsMatchTheProvedModel(t *testing.T) {
 				t.Fatalf("line %d: isRefund=%v (unsure=%d), want %v", idx+1, isRef, len(got.Unsure), wantRefund)
 			}
 
+		case strings.HasPrefix(line, "2\t"): // TestOpenBillsMatchTheProvedModel
 		default:
 			t.Fatalf("line %d: unexpected kind in %q", idx+1, line)
 		}

@@ -67,7 +67,7 @@ func TestAMissedPaymentStaysOpen(t *testing.T) {
 		"no minimum":                            {noMinimum, on(12, 22), -900_00, rows{november}, "", nil, 0, false},
 	} {
 		h := household(c.today, c.owed, map[string]bool{c.marked: true}, c.rows, c.items, c.account)
-		got, err := h.Behind([]domain.Account{c.account})
+		got, err := h.Behind(h.Accounts)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}

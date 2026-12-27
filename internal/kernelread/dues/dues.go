@@ -35,6 +35,8 @@ const (
 	// biller collects it, it is the payment of a debt and the records do not say that one is missing, or
 	// it is from before the first due date that somebody is asked about.
 	Unconfirmed State = "unconfirmed"
+	// Nothing has nothing to pay: the debt that it pays is paid off, or is by then with what is due before.
+	Nothing State = "nothing"
 	// Entered is no due date but a transaction that is already entered for a later day.
 	Entered State = "entered"
 )

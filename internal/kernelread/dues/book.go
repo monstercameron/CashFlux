@@ -20,6 +20,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/repay"
 	"github.com/monstercameron/CashFlux/internal/transfer"
+	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
 
 // Book is what the list is made from, as it stands at one moment.
@@ -171,9 +172,21 @@ func (b Book) isBehind(bill bills.Bill) (bills.Bill, bool) {
 	return open, ok && open.DueDate.Equal(bill.DueDate)
 }
 
-// Next returns item with its next due date moved past those that are settled.
+// Next returns item with its next due date moved past those that are settled. The date is zero when nothing is
+// left to pay from there on, because the debt that the item pays is paid off by then.
 func (b Book) Next(item domain.Recurring) (domain.Recurring, error) {
-	return kernelread.Next(item, b.payable.Settled)
+	over := false
+	item, err := kernelread.Next(item, func(billID string, due time.Time) (bool, error) {
+		var err error
+		if over, err = b.payable.NothingLeft(billID, due); err != nil || over {
+			return false, err
+		}
+		return b.payable.Settled(billID, due)
+	})
+	if over {
+		item.NextDue = time.Time{}
+	}
+	return item, err
 }
 
 // Item returns an item by its id.
@@ -216,6 +229,8 @@ func (b Book) bill(bill bills.Bill, state State) (Due, error) {
 		if rest, err = b.Rest(bill); err != nil {
 			return Due{}, err
 		}
+	} else if state == Nothing {
+		rest.Amount = 0
 	}
 	amount, err := rest.NegChecked()
 	if err != nil {
@@ -299,6 +314,9 @@ func (b Book) state(bill bills.Bill, item domain.Recurring, p domain.Payment) (S
 			return Skipped, nil
 		}
 		if done, err := b.Settled(id, p.Scheduled); err != nil || done {
+			if nothing, err := b.unpaid(id, p.Scheduled); err != nil || nothing {
+				return Nothing, err
+			}
 			return Settled, err
 		}
 	}
@@ -313,6 +331,18 @@ func (b Book) state(bill bills.Bill, item domain.Recurring, p domain.Payment) (S
 	default:
 		return Overdue, nil
 	}
+}
+
+// unpaid reports whether nobody paid a settled due date, because nothing was left to pay.
+func (b Book) unpaid(billID string, due time.Time) (bool, error) {
+	if nothing, err := b.payable.NothingLeft(billID, due); err != nil || !nothing {
+		return false, err
+	}
+	if dealt, err := b.DueDates.Settled(billID, due); err != nil || dealt {
+		return false, err
+	}
+	paid, err := b.payable.PaidWith(billID, due)
+	return paid.IsZero(), err
 }
 
 // stateOf is the state of a payment that is listed although its day has passed.
@@ -332,17 +362,18 @@ func (b Book) Between(from, to time.Time) ([]Due, error) {
 		if item.Paused {
 			continue
 		}
+		archived := txnclassify.PaysArchived(item, b.Accounts) // only what was paid before
 		payments := item.Payments(from, to)
 		if item.Amount.IsNegative() {
 			payments = append(payments, item.MovedOut(from, to)...)
 		}
 		for _, p := range payments {
-			if shouldSkipUnconfirmed(item, p, b.Today) {
+			if archived || shouldSkipUnconfirmed(item, p, b.Today) {
 				state, err := b.state(bills.Bill{}, item, p)
 				if err != nil {
 					return nil, err
 				}
-				if state != Settled && state != Skipped {
+				if state != Settled && state != Skipped && state != Nothing {
 					continue
 				}
 			}

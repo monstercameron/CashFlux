@@ -740,10 +740,13 @@ func (p *parityChecker) compareBillsDue() {
 		oldByKey[b.AccountID+"|"+b.Named().Format(time.DateOnly)] = b.Amount.Abs()
 	}
 	for _, d := range kRec.Agenda.Dues {
+		if d.State == recurring.Nothing {
+			d.Amount = oldByKey[d.BillID+"|"+d.Named().Format(time.DateOnly)].Neg()
+		}
 		if d.Amount.Amount >= 0 {
 			continue
 		}
-		if d.State == recurring.Settled {
+		if d.State == recurring.Settled || d.State == recurring.Nothing {
 			settledCount++
 			if conv, err := p.rates.Convert(d.Amount.Abs(), p.rates.Base); err == nil {
 				settledOrPartialSum += conv.Amount

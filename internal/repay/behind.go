@@ -20,6 +20,25 @@ const yearOfPayments = 12
 // was not paid is part of the next bill. A debt with items that stand for its payment is left out,
 // because bills.Outstanding knows when an item is behind.
 func (h Household) Behind(accounts []domain.Account) ([]bills.Bill, error) {
+	list, err := h.behind(accounts)
+	if err != nil {
+		return nil, err
+	}
+	var out []bills.Bill
+	for _, bill := range list {
+		account, _ := domain.AccountByID(accounts, bill.AccountID)
+		if bill.Amount, err = h.atMost(account, bill, bill.Amount); err != nil {
+			return nil, err
+		}
+		if bill.Amount.Amount > 0 {
+			out = append(out, bill)
+		}
+	}
+	return out, nil
+}
+
+// behind is Behind without what is owed on the debt.
+func (h Household) behind(accounts []domain.Account) ([]bills.Bill, error) {
 	today := dateutil.CalendarDayUTC(h.Today)
 	var out []bills.Bill
 	for _, account := range accounts {
@@ -74,13 +93,6 @@ func (p *Payments) open(due time.Time) (rest int64, part, waiting bool, err erro
 	}
 	asks := p.asks(due)
 	rest = asks.Amount - paid.in(asks.Currency)
-	if p.known {
-		all, err := ending(p.account, p.owed, p.today)
-		if err != nil {
-			return 0, false, false, err
-		}
-		rest = min(rest, all)
-	}
 	return rest, paid.own > 0, paid.own > 0 || !found.To.Before(p.today), nil
 }
 

@@ -19,6 +19,7 @@ const EveryFourWeeks
 const Income
 const Likely
 const NoBudget
+const Nothing
 const NoticeNotPosted
 const NoticeQuestionDone
 const Open
@@ -62,6 +63,9 @@ const TwiceAYear
 const Unconfirmed
 const Unlikely
 const Waiting
+const WaitsArchived
+const WaitsEnds
+const WaitsPaidOff
 func (f Found) Charge(id string) Charge
 func (i Item) InUse() bool
 func Forget(tx *kernel.Tx, gone map[string]string) error
@@ -341,7 +345,7 @@ KindKind
 Amountmoney.Money
 Cadencedomain.RecurringCadence
 // NextDue is the first due date that is not dealt with. It is in the past only when somebody has to
-// act on it, and zero when the item was cancelled before.
+// act on it, and zero when the item was cancelled before or has nothing more to pay (Waits).
 NextDuetime.Time
 // Month and Year are what the item comes to in the household's currency, with the sign of
 // Amount. Year is rounded once and Month is a twelfth of it. Both are nil without an exchange
@@ -361,6 +365,8 @@ DebtID, Debtstring
 Providerstring
 
 Paused, PostsItself, PaidByBiller, SetAsidebool
+// Waits says why nothing is due although the item is in use. It counts in no total then.
+WaitsWait
 // Minimum is set on the minimum payment of a debt that no item pays. Its ID is the debt, and it is
 // changed there.
 Minimumbool
@@ -582,3 +588,4 @@ SkipGroupsbool
 // SkipAgenda leaves Agenda empty when the caller only renders Ahead or All.
 SkipAgendabool
 }
+type Wait = dues.Wait

@@ -15,7 +15,7 @@ import (
 // it asks for was given to it, together or in parts. When nothing is saved for the debt, any payment given
 // to it will do. Money is given once, oldest first: money arriving in the overlap zone before the next
 // due date first makes up what is still missing for the previous due date, and only the rest counts for
-// the next one. From today on it is done too when nothing is owed.
+// the next one. It is done too when nothing is owed, before its day and after it.
 //
 // A due date asks for the payment that is saved for the debt, or for the amount of the bill that the
 // household has for it, each as it was on that day. When the bill is higher, the smallest payment of the lender
@@ -29,7 +29,7 @@ func (p *Payments) Done(due time.Time) (bool, error) {
 			return marked, err
 		}
 	}
-	if p.known && p.owed <= 0 && !due.Before(p.today) {
+	if p.known && p.owed <= 0 {
 		return true, nil
 	}
 	paid, err := p.given(due)

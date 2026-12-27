@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"slices"
 	"testing"
 	"time"
 
@@ -15,6 +16,18 @@ import (
 )
 
 func household(today time.Time, stated int64, dealt map[string]bool, rows []domain.Transaction, items []domain.Recurring, accounts ...domain.Account) Household {
+	if stated != 1 {
+		// The entries and the opening balance come to what is stated.
+		accounts = slices.Clone(accounts)
+		for i := range accounts {
+			accounts[i].OpeningBalance = money.New(stated, "USD")
+			for _, row := range rows {
+				if row.AccountID == accounts[i].ID && !row.Date.After(today) {
+					accounts[i].OpeningBalance.Amount -= row.Amount.Amount
+				}
+			}
+		}
+	}
 	return Household{Accounts: accounts, Items: items, Today: today,
 		Rows:   func(id string) []domain.Transaction { return rows },
 		Stated: func(domain.Account) (int64, bool) { return stated, stated != 1 },
@@ -87,9 +100,9 @@ func TestAPaymentDayIsDone(t *testing.T) {
 			t.Errorf("the bill of %s was paid on %s, want %s, %v", due, day, want, err)
 		}
 	}
-	// A day that has passed is not done because nothing is owed today.
-	if got, _ := household(on(12, 22), 0, nil, nil, nil, card).Done(card, on(11, 22)); got {
-		t.Error("November was paid because nothing is owed in December")
+	// A debt on which nothing is owed has nothing due, on a day that has passed as on one that comes.
+	if got, _ := household(on(12, 22), 0, nil, nil, nil, card).Done(card, on(11, 22)); !got {
+		t.Error("November is still asked for, and nothing is owed")
 	}
 }
 
@@ -242,7 +255,7 @@ func TestTheRestOfAPayment(t *testing.T) {
 		"the app books it":            {card, -900_00, part, []domain.Recurring{itself}, merged, 220_00},
 		"the month after":             {card, -900_00, part, nil, later, 220_00},
 		"less is owed":                {card, -50_00, nil, nil, bill, 50_00},
-		"less is owed, a month later": {card, -50_00, nil, nil, later, 220_00},
+		"less is owed, a month later": {card, -50_00, nil, nil, later, 0},
 		"the last payment of a loan":  {loan, -100_00, nil, nil, bill, 131_00},
 		"the balance is not known":    {card, 1, part, nil, bill, 120_00},
 		"no debt":                     {card, -900_00, part, nil, bills.Bill{AccountID: "recurring:gym", Amount: money.New(5_00, "USD"), DueDate: due}, 5_00},

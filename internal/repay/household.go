@@ -30,6 +30,8 @@ type Household struct {
 	// Refunds are the ids of the entries that somebody linked to a purchase as its refund.
 	Refunds map[string]bool
 	Today   time.Time
+	// Now is this moment. Without it a balance was confirmed on the day that it has in UTC.
+	Now time.Time
 	// Dealt says whether somebody marked a due date, a transaction was matched to it, or the app has
 	// booked it. It knows nothing about the payments that are found here.
 	Dealt bills.Settled
@@ -73,6 +75,7 @@ type purchasesCache struct {
 	moves    map[purchasesKey]cachedMoves
 	payments map[paymentsKey]*Payments
 	months   map[time.Time]Household // asIn, by the first day of the month
+	asked    map[string]asked        // by the id of the debt
 }
 
 // Remembering returns a copy of h that caches normalized purchase lookups, computed payment moves,
@@ -85,6 +88,7 @@ func (h Household) Remembering() Household {
 		moves:    make(map[purchasesKey]cachedMoves),
 		payments: make(map[paymentsKey]*Payments),
 		months:   make(map[time.Time]Household),
+		asked:    make(map[string]asked),
 	}
 	return h
 }
@@ -240,8 +244,17 @@ func ofDebt(account domain.Account, day time.Time) time.Time {
 }
 
 // Done reports whether nothing is left to pay for a due date of a debt. A payment that the app is going
-// to book by itself is done when it is booked: an earlier one does not keep the app from booking it.
+// to book by itself is done when it is booked: an earlier one does not keep the app from booking it. Nothing is
+// left either when the open bills before it pay the debt off (NothingLeft).
 func (h Household) Done(account domain.Account, due time.Time) (bool, error) {
+	if done, err := h.DoneApart(account, due); err != nil || done {
+		return done, err
+	}
+	return h.NothingLeft(account.ID, due)
+}
+
+// DoneApart is Done without what the open bills before a due date pay: it is about what was paid until now.
+func (h Household) DoneApart(account domain.Account, due time.Time) (bool, error) {
 	if done, err := h.dealt(account, due); err != nil || done {
 		return done, err
 	}
@@ -258,7 +271,7 @@ func (h Household) Done(account domain.Account, due time.Time) (bool, error) {
 // Met reports whether a due date of a debt is Done or got at least the payment that is saved for it, which is
 // all that the lender asks for.
 func (h Household) Met(account domain.Account, due time.Time) (bool, error) {
-	if done, err := h.dealt(account, due); err != nil || done {
+	if done, err := h.Done(account, due); err != nil || done {
 		return done, err
 	}
 	if books, err := h.booksItself(account, due); err != nil || books {
@@ -288,8 +301,17 @@ func (h Household) booksItself(account domain.Account, due time.Time) (bool, err
 }
 
 // Settled reports whether nothing is left to do about a due date of a bill, as Dealt does, and for the
-// bill of a debt also whether its payment was found. It is a bills.Settled.
+// bill of a debt also whether its payment was found, or whether the debt is paid off by then (NothingLeft). It is
+// a bills.Settled.
 func (h Household) Settled(billID string, due time.Time) (bool, error) {
+	if done, err := h.settledApart(billID, due); err != nil || done {
+		return done, err
+	}
+	return h.NothingLeft(billID, due)
+}
+
+// settledApart is Settled without what the other bills of a debt pay.
+func (h Household) settledApart(billID string, due time.Time) (bool, error) {
 	if done, err := h.Dealt(billID, due); err != nil || done {
 		return done, err
 	}
@@ -297,7 +319,7 @@ func (h Household) Settled(billID string, due time.Time) (bool, error) {
 	if !ok {
 		return false, nil
 	}
-	return h.Done(account, ofDebt(account, due))
+	return h.DoneApart(account, ofDebt(account, due))
 }
 
 // PaidWith returns the day of the last payment that was found for a due date of the bill of a debt. It is zero
@@ -318,9 +340,22 @@ func (h Household) PaidWith(billID string, due time.Time) (time.Time, error) {
 }
 
 // Rest returns what is still to be paid of a bill that is not Settled. It is less than its amount when a
-// part of the payment of a debt came in already, or when no more than that is owed: the first payment
-// from today on is not above what pays everything off. It is a bills.Rest.
+// part of the payment of a debt came in already, or when no more than that is owed: the open bills of a debt
+// together ask for no more than what pays everything off, also those whose day has passed. It is a bills.Rest.
 func (h Household) Rest(bill bills.Bill) (money.Money, error) {
+	rest, err := h.restApart(bill)
+	if err != nil {
+		return rest, err
+	}
+	account, ok := h.owing(cmp.Or(bill.AnchorAccountID, bill.AccountID))
+	if !ok {
+		return rest, nil
+	}
+	return h.atMost(account, bill, rest)
+}
+
+// restApart is Rest without what the other bills of a debt pay and what is owed on it.
+func (h Household) restApart(bill bills.Bill) (money.Money, error) {
 	account, ok := h.DebtIn(cmp.Or(bill.AnchorAccountID, bill.AccountID), bill.Named())
 	if !ok {
 		return bill.Amount, nil
@@ -338,38 +373,10 @@ func (h Household) Rest(bill bills.Bill) (money.Money, error) {
 		return money.Money{}, err
 	}
 	rest := bill.Amount
-	if paid := given.in(rest.Currency); paid > 0 && paid < rest.Amount && (rest.Currency == account.Currency || rest.Currency == given.code && !given.unknown) {
-		rest.Amount -= paid
+	if paid := given.in(rest.Currency); paid > 0 && (rest.Currency == account.Currency || rest.Currency == given.code && !given.unknown) {
+		rest.Amount = max(0, rest.Amount-paid)
 	}
-	if !payments.known || payments.owed <= 0 || !bills.NextDue(account.DueDayOfMonth, payments.today).Equal(due) {
-		return rest, nil
-	}
-	owed, err := ending(account, payments.owed, due)
-	if err != nil {
-		return money.Money{}, err
-	}
-	all, known, err := h.settling(money.New(owed, account.Currency), rest.Currency)
-	if err == nil && known {
-		rest.Amount = min(rest.Amount, all)
-	}
-	return rest, err
-}
-
-// ending is what pays off a debt on its next payment day: with a month's interest for a loan, and with
-// what its payment includes. A card is paid off with what is owed on it.
-func ending(account domain.Account, owed int64, today time.Time) (int64, error) {
-	if !account.IsInstallment() {
-		return owed, nil
-	}
-	apr, _ := account.RateAPROn(today)
-	interest, err := Interest(owed, apr, 1)
-	if err != nil {
-		return 0, err
-	}
-	if owed, err = money.Add(owed, interest); err != nil || account.PaymentIncludes == nil {
-		return owed, err
-	}
-	return money.Add(owed, max(0, account.PaymentIncludes.Amount))
+	return rest, nil
 }
 
 // asIn returns the household with the amounts and exchange rates of the month of a day: what stood for a payment
@@ -396,6 +403,12 @@ func (h Household) asIn(day time.Time) Household {
 		h.cache.months[month] = out
 	}
 	return out
+}
+
+// PaidByItem reports whether items stand for the payment of a debt, so that it has none of its own.
+func (h Household) PaidByItem(account domain.Account) bool {
+	_, ok := h.Item(account)
+	return ok || h.payers().Covered(account.ID)
 }
 
 // ItemIn is Item for the due date of a month.

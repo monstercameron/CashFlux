@@ -12,6 +12,7 @@ Writes proved test vectors for CashFlux.LoanPages:
     disjointness (incl. day 31 across Feb 28 and leap Feb 29, StatementDay, grace boundary, two
     part payments, unsure credits, zero owed, and the Done late-payment overlap witness).
   - kind 1: purchases.refunds (isRefund).
+  - kind 2: Household.Rest of four open bills of a debt without interest (payOff).
 - loan-pages-transfer.tsv: a payment to a loan, previewed and saved: what the loan owes before and
   after with the interest and escrow of the month, and every booked entry that saving leaves (first
   and later payments of a month, corrected and cleared shares, no rate, a payment dated earlier or
@@ -243,8 +244,8 @@ def paymentRow (dueDay stmtDay ym todayOff minPay : Nat) (known : Bool) (statedT
   let dAfter := if booked = 0 then 0 else daysAfter due booked
   let shCurr := shares[1]!
   let shNext := shares[2]!
-  let doneCurr := isDone marked known (-statedToday) due today shCurr.paid minPay
-  let doneNext := isDone false known (-statedToday) nextDue today shNext.paid minPay
+  let doneCurr := isDone marked known (-statedToday) shCurr.paid minPay
+  let doneNext := isDone false known (-statedToday) shNext.paid minPay
   let pOnOff (opt : Option Nat) : Int := match opt with | some d => Int.ofNat (d - epoch2025) | none => -1
   s!"0\t{dueDay}\t{stmtDay}\t{ym}\t{todayOff}\t{minPay}\t{bool01 known}\t{statedToday}\t{bool01 marked}\t{firstOff}\t{p1Off}\t{p1Amt}\t{p2Off}\t{p2Amt}\t{u1Off}\t{u1Amt}\t{fromDay - epoch2025}\t{toDay - epoch2025}\t{paidAmt}\t{dAfter}\t{verdictCode verdict}\t{shCurr.paid}\t{bool01 doneCurr}\t{pOnOff shCurr.paidOn}\t{nextFromDay - epoch2025}\t{shNext.paid}\t{bool01 doneNext}\t{pOnOff shNext.paidOn}\t{settledOff}"
 
@@ -253,6 +254,16 @@ def paymentRow (dueDay stmtDay ym todayOff minPay : Nat) (known : Bool) (statedT
 def refundRow (b1Day b1Amt b2Day b2Amt creditDay creditAmt : Nat) : String :=
   let buys := (if b1Amt > 0 then [(b1Day, b1Amt)] else []) ++ (if b2Amt > 0 then [(b2Day, b2Amt)] else [])
   s!"1\t{b1Day}\t{b1Amt}\t{b2Day}\t{b2Amt}\t{creditDay}\t{creditAmt}\t{bool01 (isRefund buys creditDay creditAmt)}"
+
+/-- Kind 2 (9 fields): `Household.Rest` of the next four bills of a card, each with what it asks for by itself.
+2, owed, ask1..ask3 (the one of the fourth is that of the third), want1..want4 -/
+def payOffRow (seed : Nat) : String :=
+  let part (k : Nat) := next (seed + 23 * k) / 2 ^ 20
+  let owed := part 1 % 90000 + 1
+  let asks := [part 2 % 30000 + 1000, part 3 % 30000 + 1000, part 4 % 30000 + 1000]
+  let all := asks ++ [asks[2]!]
+  let wants := (payOff owed (all.map fun ask => (0, ask))).1
+  "2\t" ++ "\t".intercalate ((owed :: asks ++ wants).map toString)
 
 def paymentsVectors : List String :=
   -- Offsets from 2025-01-01:
@@ -299,7 +310,7 @@ def paymentsVectors : List String :=
     (15, 0,  ym26 6,  off 2026 6 25,  30000, true, -100000, true,  Int.ofNat (off 2026 4 1),  0, 0, 0, 0, 0, 0),
     -- Zero owed & upcoming due date (On=Unjudged, Done=true):
     (15, 0,  ym26 6,  off 2026 6 10,  30000, true, 0,       false, Int.ofNat (off 2026 4 1),  0, 0, 0, 0, 0, 0),
-    -- Zero owed & past due date (On=Unjudged, Done=false):
+    -- Zero owed & past due date (On=Unjudged, Done=true):
     (15, 0,  ym26 6,  off 2026 6 25,  30000, true, 0,       false, Int.ofNat (off 2026 4 1),  0, 0, 0, 0, 0, 0),
     -- Unknown balance (known=false, past due+6, no payment -> Missed):
     (15, 0,  ym26 6,  off 2026 6 25,  30000, false, 0,      false, Int.ofNat (off 2026 4 1),  0, 0, 0, 0, 0, 0),
@@ -359,7 +370,8 @@ def paymentsVectors : List String :=
   ]
   (fixed0 ++ rands0).map (fun (dd, sd, ym, td, mp, kn, st, mk, fo, p1o, p1a, p2o, p2a, u1o, u1a) =>
     paymentRow dd sd ym td mp kn st mk fo p1o p1a p2o p2a u1o u1a) ++ settled ++
-  fixed1.map (fun (b1d, b1a, b2d, b2a, cd, ca) => refundRow b1d b1a b2d b2a cd ca)
+  fixed1.map (fun (b1d, b1a, b2d, b2a, cd, ca) => refundRow b1d b1a b2d b2a cd ca) ++
+  (randoms 30305 60).map payOffRow
 
 /-! ### 3. `loan-pages-booking.tsv` -/
 

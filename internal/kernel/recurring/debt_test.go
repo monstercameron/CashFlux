@@ -3,9 +3,11 @@
 package recurring
 
 import (
+	"context"
 	"reflect"
 	"testing"
 
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
@@ -229,5 +231,194 @@ func TestNothingIsSavedWhenTheDebtCannotBeRead(t *testing.T) {
 				t.Error("something was saved")
 			}
 		})
+	}
+}
+
+// A bill whose debt is paid off or archived has nothing to pay. The page says so and counts it nowhere, and nothing
+// is booked. Another bill that pays off the debt first does the same.
+func TestABillWaitsWhileItsDebtNeedsNothing(t *testing.T) {
+	linked := func(b *domain.Recurring) { b.PaysAccountID, b.Autopost = "car", true }
+	extra := carBill(func(b *domain.Recurring) {
+		b.ID, b.Label, b.PaysAccountID, b.NextDue = "extra", "Extra", "car", day(3, 25)
+	})
+	for name, c := range map[string]struct {
+		change func(*domain.Account)
+		want   map[string]Wait
+		booked int
+	}{
+		"it is owed": {nil, map[string]Wait{"car-bill": "", "extra": ""}, 1},
+		"paid off": {func(car *domain.Account) { car.OpeningBalance = usd(0) },
+			map[string]Wait{"car-bill": WaitsPaidOff, "extra": WaitsPaidOff}, 0},
+		"archived": {func(car *domain.Account) { car.Archived = true },
+			map[string]Wait{"car-bill": WaitsArchived, "extra": WaitsArchived}, 0},
+		"the first bill pays it off": {func(car *domain.Account) { car.OpeningBalance = usd(-10000) },
+			map[string]Wait{"car-bill": "", "extra": WaitsEnds}, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, api := setup(t, carBill(linked), extra)
+			if _, err := f.Do(t.Context(), kernel.Command{Name: "test.car", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+				car, err := kernel.Require(tx, kernel.Accounts, "car")
+				if err != nil || c.change == nil {
+					return err
+				}
+				c.change(&car)
+				return kernel.Put(tx, kernel.Accounts, car)
+			}}); err != nil {
+				t.Fatal(err)
+			}
+			page, err := api.Page(t.Context(), View{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, year := map[string]Wait{}, int64(0)
+			for _, item := range page.Items {
+				if _, ok := c.want[item.ID]; !ok {
+					continue
+				}
+				got[item.ID] = item.Waits
+				if item.Waits == "" {
+					year -= item.Year.Amount
+				} else if !item.NextDue.IsZero() || item.Debt == "" || item.Percent != 0 {
+					t.Errorf("%s waits: next on %s, %d%%, pays %q", item.ID, item.NextDue, item.Percent, item.Debt)
+				}
+			}
+			if !reflect.DeepEqual(got, c.want) {
+				t.Errorf("got %v, want %v", got, c.want)
+			}
+			for _, group := range page.Groups {
+				if group.Kind == DebtPayment && group.Year.Amount.Amount != year {
+					t.Errorf("the debts cost %v a year, want %d", group.Year.Amount, year)
+				}
+			}
+			if detail, err := api.Item(t.Context(), "extra"); err != nil || detail.Waits != c.want["extra"] || (detail.Bill == nil) != (detail.Waits != "") {
+				t.Errorf("the bill by itself: %q, %+v, %v", detail.Waits, detail.Bill, err)
+			}
+			posted, err := api.PostDue(t.Context())
+			if err != nil || posted.Count != c.booked {
+				t.Errorf("%d booked, %v, want %d", posted.Count, err, c.booked)
+			}
+		})
+	}
+}
+
+// When something cannot be read, no command books, marks or skips anything by a guess.
+func TestCommandsStopAtWhatTheyCannotRead(t *testing.T) {
+	broken := map[string]func(*kerneltest.Fixture){
+		"what is paid": func(f *kerneltest.Fixture) {
+			mustDo(t, f, func(tx *kernel.Tx) error { return kernel.SetValue(tx, kernel.Values, bills.PaidKey, "[") })
+		},
+	}
+	for _, table := range []string{"accounts", "transactions", "txnlinks", "subcancellations"} {
+		broken[table] = func(f *kerneltest.Fixture) { f.Store.Write(t, table, "broken", "not a record") }
+	}
+	for what, spoil := range broken {
+		f, api := setup(t, carBill(func(b *domain.Recurring) { b.PaysAccountID, b.Autopost = "car", true }))
+		f.Unreadable("a command names what it cannot read")
+		spoil(f)
+		before := f.Store.Dump()
+		for name, do := range map[string]func() error{
+			"Pay":     func() error { _, err := api.Pay(t.Context(), Payment{ID: "car-bill", Due: day(3, 17)}); return err },
+			"PostDue": func() error { _, err := api.PostDue(t.Context()); return err },
+			"Item":    func() error { _, err := api.Item(t.Context(), "car-bill"); return err },
+			"Later":   func() error { _, err := api.Later(t.Context()); return err },
+			"Page":    func() error { _, err := api.Page(t.Context(), View{}); return err },
+			"Export":  func() error { _, err := api.Export(t.Context(), View{}); return err },
+		} {
+			if do() == nil {
+				t.Errorf("%s: %s says nothing about it", what, name)
+			}
+		}
+		if what == "what is paid" {
+			for _, do := range []func() (kernel.Receipt, error){
+				func() (kernel.Receipt, error) { return api.MarkPaid(t.Context(), "car", day(3, 17)) },
+				func() (kernel.Receipt, error) { return api.MarkAllPaid(t.Context(), Bill{ID: "car", Due: day(3, 17)}) },
+				func() (kernel.Receipt, error) { return api.Skip(t.Context(), "car-bill", day(3, 17)) },
+				func() (kernel.Receipt, error) { return api.Unmatch(t.Context(), "none") },
+			} {
+				if _, err := do(); err == nil {
+					t.Errorf("%s: the marks were replaced", what)
+				}
+			}
+			if form, err := api.Form(t.Context(), "car-bill"); err == nil {
+				form.NextDue = day(5, 17)
+				if _, err := api.Edit(t.Context(), form); err == nil {
+					t.Errorf("%s: the bill moved past what may be open", what)
+				}
+			}
+		}
+		if _, err := api.Review(t.Context()); what != "what is paid" && what != "txnlinks" && err == nil {
+			t.Errorf("%s: the review says nothing about it", what)
+		}
+		if what == "subcancellations" {
+			for name, do := range map[string]func(context.Context, string) (kernel.Receipt, error){
+				"Uncancel": api.Uncancel,
+				"Cancel":   func(ctx context.Context, name string) (kernel.Receipt, error) { return api.Cancel(ctx, name) },
+				"Add": func(ctx context.Context, name string) (kernel.Receipt, error) {
+					return api.Add(ctx, Draft{ID: "new", Name: name, Amount: usd(-100), Cadence: domain.CadenceMonthly, NextDue: day(4, 1), AccountID: "chk"})
+				},
+			} {
+				if _, err := do(t.Context(), "Car payment"); err == nil {
+					t.Errorf("%s: %s says nothing about it", what, name)
+				}
+			}
+		}
+		if !reflect.DeepEqual(before, f.Store.Dump()) {
+			t.Errorf("%s: something was saved", what)
+		}
+	}
+	for _, table := range []string{"goals", "budgets", "categories", "recurring", "payeealiases"} {
+		f, api := setup(t, carBill(nil))
+		f.Unreadable("a page names what it cannot read")
+		f.Store.Write(t, table, "broken", "not a record")
+		if _, err := api.Item(t.Context(), "car-bill"); err == nil {
+			t.Errorf("%s: the bill says nothing about it", table)
+		}
+		if _, err := api.PostDue(t.Context()); (err == nil) != (table != "recurring") {
+			t.Errorf("%s: PostDue: %v", table, err)
+		}
+	}
+}
+
+// A bill that a transfer paid is paid: paying it says so. A bill whose debt is archived cannot be paid, and an amount
+// that is no amount is refused.
+func TestWhatPayingABillOfADebtRefuses(t *testing.T) {
+	f, api := setup(t, carBill(func(b *domain.Recurring) { b.PaysAccountID = "car" }))
+	pay := func(change func(*Payment)) (Paid, error) {
+		payment := Payment{ID: "car-bill", Due: day(3, 17)}
+		if change != nil {
+			change(&payment)
+		}
+		return api.Pay(t.Context(), payment)
+	}
+	if _, err := pay(func(p *Payment) { p.Amount, p.UseAmount = usd(money.MaxMinor+1), true }); err == nil {
+		t.Error("an amount that is too large was booked")
+	}
+	archive := func(archived bool) {
+		mustDo(t, f, func(tx *kernel.Tx) error {
+			car, err := kernel.Require(tx, kernel.Accounts, "car")
+			if err != nil {
+				return err
+			}
+			car.Archived, car.DueDayOfMonth = archived, 17
+			return kernel.Put(tx, kernel.Accounts, car)
+		})
+	}
+	archive(true)
+	if _, err := pay(nil); err == nil {
+		t.Error("a payment to an archived debt was booked")
+	}
+	archive(false)
+	mustDo(t, f, func(tx *kernel.Tx) error {
+		out := domain.Transaction{ID: "out", AccountID: "chk", Date: day(3, 16), Amount: usd(-48000), TransferAccountID: "car", TransferGroupID: "g"}
+		in := domain.Transaction{ID: "in", AccountID: "car", Date: day(3, 16), Amount: usd(48000), TransferAccountID: "chk", TransferGroupID: "g"}
+		if err := kernel.Create(tx, kernel.Transactions, out); err != nil {
+			return err
+		}
+		return kernel.Create(tx, kernel.Transactions, in)
+	})
+	before := len(booked(t, f))
+	paid, err := pay(nil)
+	if err != nil || !paid.Already || len(booked(t, f)) != before {
+		t.Errorf("already paid: %v, %v, %d entries more", paid.Already, err, len(booked(t, f))-before)
 	}
 }

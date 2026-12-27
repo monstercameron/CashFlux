@@ -228,6 +228,9 @@ func (b register) groups(items []Item) ([]ItemGroup, error) {
 		slices.SortStableFunc(group.Items, func(a, b Item) int { return cmp.Compare(size(b), size(a)) })
 		sums := b.sums()
 		for _, item := range group.Items {
+			if item.InUse() && !item.counts() {
+				continue
+			}
 			if err := sums.add(item); err != nil {
 				return nil, err
 			}

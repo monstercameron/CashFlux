@@ -4,6 +4,7 @@ package dues
 
 import (
 	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -25,7 +26,9 @@ func (b Book) Regular() (in, out Regular, err error) {
 		return err
 	}
 	for _, item := range b.Items {
-		if !item.Active() || txnclassify.PaysArchived(item, b.Accounts) {
+		if waits, err := b.Waits(item); err != nil {
+			return in, out, err
+		} else if !item.Active() || waits != "" {
 			continue
 		}
 		if err := add(item.Amount, item.Cadence); err != nil {
@@ -71,48 +74,96 @@ func (b Book) Worth(amount money.Money, cadence domain.RecurringCadence) (month,
 	return &twelfth, year, err
 }
 
-// Minimums returns the first open minimum payment of every debt that has one and that no item pays, with
-// the whole minimum: what is left of this month's payment is not what the debt costs by month.
+// Wait says why nothing is due of an item that is in use.
+type Wait string
+
+// The reasons.
+const (
+	WaitsPaidOff  Wait = "paidOff"  // nothing is owed on the debt that it pays
+	WaitsArchived Wait = "archived" // that debt is archived
+	WaitsEnds     Wait = "ends"     // the other bills of that debt pay it off before
+)
+
+// Waits reports why an item has nothing to pay at the moment, and is empty for one that has. Such an item is no
+// regular payment until that changes.
+func (b Book) Waits(item domain.Recurring) (Wait, error) {
+	if txnclassify.PaysArchived(item, b.Accounts) {
+		return WaitsArchived, nil
+	}
+	billID := bills.RecurringBill(item.ID)
+	if over, err := b.payable.OwesNothing(billID); err != nil || over {
+		return WaitsPaidOff, err
+	}
+	if item.NextDue.IsZero() || !item.Active() {
+		return "", nil
+	}
+	if ends, err := b.payable.NothingLeft(billID, item.NextDue); err != nil || ends {
+		return WaitsEnds, err
+	}
+	return "", nil
+}
+
+// Minimums returns the first open minimum payment of every debt that has one, owes something and has no item that
+// pays it. It has the whole minimum: what is left of this month's payment is not what the debt costs by month. One
+// that was paid ahead is in it all the same, however far away its next day is.
 func (b Book) Minimums() ([]Due, error) {
-	to := b.Today.AddDate(0, 0, Longest)
-	var list []Due
-	if cached, ok := b.ahead[to]; ok {
-		list = cached
-	} else {
-		open, err := bills.Outstanding(b.Accounts, b.Items, b.Settled, b.Today, to, b.Rates)
+	var out []Due
+	for _, account := range b.Accounts {
+		bill, ok, err := b.minimum(account)
 		if err != nil {
 			return nil, err
 		}
-		if open, err = bills.WithBehind(open, b.Accounts, b.Behind); err != nil {
+		if !ok {
+			continue
+		}
+		state := Open
+		if bill.DueDate.Before(b.Today) {
+			state = stateOf(bill)
+		}
+		d, err := b.bill(bill, state)
+		if err != nil {
 			return nil, err
 		}
-		list = make([]Due, 0, len(open))
-		for _, bill := range open {
-			state := Open
-			if bill.DueDate.Before(b.Today) {
-				state = stateOf(bill)
-			}
-			d, err := b.bill(bill, state)
-			if err != nil {
-				return nil, err
-			}
-			list = append(list, d)
+		if d.Amount, err = account.MinPayment.Abs().NegChecked(); err != nil {
+			return nil, err
 		}
-	}
-	var out []Due
-	seen := map[string]bool{}
-	for _, d := range list {
-		if d.ItemID == "" && d.DebtID != "" && !seen[d.DebtID] {
-			seen[d.DebtID] = true
-			var err error
-			if d.Amount, err = b.accounts[d.DebtID].MinPayment.Abs().NegChecked(); err != nil {
-				return nil, err
-			}
-			if d.Value, err = b.Value(d.Amount); err != nil {
-				return nil, err
-			}
-			out = append(out, d)
+		if d.Value, err = b.Value(d.Amount); err != nil {
+			return nil, err
 		}
+		out = append(out, d)
 	}
+	byDay(out)
 	return out, nil
+}
+
+// paidAhead bounds how many due dates in a row are looked at for one that is open.
+const paidAhead = 600
+
+// minimum returns the first open payment of a debt by itself, and false when it has none.
+func (b Book) minimum(account domain.Account) (bills.Bill, bool, error) {
+	if account.Archived || !account.IsLiability() || account.DueDayOfMonth <= 0 || account.MinPayment.IsZero() || b.payable.PaidByItem(account) {
+		return bills.Bill{}, false, nil
+	}
+	if behind, ok := b.behind[account.ID]; ok {
+		return behind, true, nil
+	}
+	from := b.Today
+	if begins := dateutil.CalendarDayUTC(account.OriginationDate); !account.OriginationDate.IsZero() && begins.After(from) {
+		from = begins
+	}
+	due := bills.NextDue(account.DueDayOfMonth, from)
+	for range paidAhead {
+		if nothing, err := b.payable.NothingLeft(account.ID, due); err != nil || nothing {
+			return bills.Bill{}, false, err
+		}
+		done, err := b.Settled(account.ID, due)
+		if err != nil {
+			return bills.Bill{}, false, err
+		}
+		if !done {
+			break
+		}
+		due = bills.NextDue(account.DueDayOfMonth, due.AddDate(0, 0, 1))
+	}
+	return bills.Bill{AccountID: account.ID, Name: account.Name, Amount: account.PaymentOn(due).Abs(), DueDate: due}, true, nil
 }

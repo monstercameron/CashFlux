@@ -135,6 +135,8 @@ func standing(ctx context.Context, s sheet, d recurring.Detail) []design.Sentenc
 		}
 	case d.Paused:
 		out = append(out, design.Say("web.recurring.item.paused"))
+	case d.Waits != "":
+		out = append(out, design.Say("web.recurring.item.waits."+string(d.Waits), design.Word("debt", d.Debt)))
 	case d.Bill == nil:
 	case d.Bill.State == recurring.Overdue:
 		out = append(out, design.Say("web.recurring.item.late", day(d.Bill.Day)))

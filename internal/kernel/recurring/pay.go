@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/repay"
 	"github.com/monstercameron/CashFlux/internal/transfer"
 	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
@@ -38,6 +39,14 @@ func (s service) Pay(ctx context.Context, payment Payment) (Paid, error) {
 		if err := onSchedule(item, due); err != nil {
 			return err
 		}
+		// A transfer to the debt that a bill pays may have paid it already, or nothing may be owed any more.
+		payable, err := kernelread.Payable(tx, tx.Now())
+		if err != nil {
+			return err
+		}
+		if out.Already, err = payable.Settled(bills.RecurringBill(item.ID), due); err != nil || out.Already {
+			return err
+		}
 		on := tx.Today()
 		if !payment.On.IsZero() {
 			on = dateutil.CalendarDayUTC(payment.On)
@@ -49,7 +58,7 @@ func (s service) Pay(ctx context.Context, payment Payment) (Paid, error) {
 		// What is left to pay this time says nothing about the next one, so item keeps its amount.
 		open := item.For(due)
 		if payment.Amount.Currency == "" && payment.Amount.Amount == 0 && item.Amount.IsNegative() {
-			if open.Amount, err = remainingDue(tx, open, due); err != nil {
+			if open.Amount, err = remainingDue(payable, open, due); err != nil {
 				return err
 			}
 		}
@@ -90,14 +99,10 @@ func (s service) Pay(ctx context.Context, payment Payment) (Paid, error) {
 }
 
 // remainingDue returns the still-unpaid negative amount for an open due date of a bill.
-func remainingDue(tx *kernel.Tx, item domain.Recurring, due time.Time) (money.Money, error) {
+func remainingDue(payable repay.Household, item domain.Recurring, due time.Time) (money.Money, error) {
 	whole, err := item.Amount.NegChecked()
 	if err != nil {
 		return money.Money{}, problem("amount", ProblemAmount)
-	}
-	payable, err := kernelread.Payable(tx, tx.Now())
-	if err != nil {
-		return money.Money{}, err
 	}
 	rest, err := payable.Rest(bills.Bill{AccountID: bills.RecurringBill(item.ID), Amount: whole, DueDate: due})
 	if err != nil {
@@ -268,11 +273,17 @@ func (s service) PostDue(ctx context.Context) (Posted, error) {
 		if err != nil {
 			return err
 		}
+		var payable repay.Household
+		if open.count > 0 {
+			if payable, err = kernelread.Payable(tx, tx.Now()); err != nil {
+				return err
+			}
+		}
 		for _, item := range items {
 			if !booksItself(item) || txnclassify.PaysArchived(item, accounts) {
 				continue
 			}
-			count, err := catchUp(tx, known, open, kernelread.ByDay(item))
+			count, err := catchUp(tx, known, open, payable, kernelread.ByDay(item))
 			if err != nil {
 				return err
 			}
@@ -292,7 +303,10 @@ func (s service) PostDue(ctx context.Context) (Posted, error) {
 // opens it again. A booking after it ends that, because it changes the list of what is marked, and only a
 // command whose records are as it left them can be undone. A match goes back by itself: see reopen. The next
 // due date stays for good at one whose booking somebody took back, which is for them to pay or to skip.
-func catchUp(tx *kernel.Tx, known dates, open unbooked, item domain.Recurring) (int, error) {
+//
+// payable is from before the command, and has what each of its bookings to a debt asks for: nothing is booked to one
+// that is paid off, and never more than what pays it off.
+func catchUp(tx *kernel.Tx, known dates, open unbooked, payable repay.Household, item domain.Recurring) (int, error) {
 	today, first, count, stays := tx.Today(), item.NextDue, 0, false
 	held, passed, linked := false, item, item.PaysAccountID
 	for i := 0; i < maxDates && !item.DayOf(item.NextDue).After(today) && !item.Ended(item.NextDue); i++ {
@@ -300,13 +314,22 @@ func catchUp(tx *kernel.Tx, known dates, open unbooked, item domain.Recurring) (
 		if err != nil {
 			return 0, err
 		}
+		pays, nothing := item.For(item.NextDue), false
+		if !done && item.Amount.IsNegative() {
+			if nothing, err = payable.NothingLeft(bills.RecurringBill(item.ID), item.NextDue); err != nil {
+				return 0, err
+			}
+			if pays.Amount, err = remainingDue(payable, pays, item.NextDue); err != nil {
+				return 0, err
+			}
+		}
 		if open.takenBack(item.ID, item.NextDue) {
 			stays = true
 		} else if done {
 			held = held || known.marked(item.ID, item.NextDue)
-		} else {
+		} else if !nothing {
 			day := item.DayOf(item.NextDue)
-			err := book(tx, item, item.For(item.NextDue), item.NextDue, day, "")
+			err := book(tx, item, pays, item.NextDue, day, "")
 			if errors.Is(err, kernel.ErrInvalid) {
 				tx.Notify(NoticeNotPosted, item.Label, day)
 				break

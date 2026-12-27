@@ -205,6 +205,14 @@ func (c *card) due(debts *kernelread.Debts) error {
 	if !c.account.MinPayment.IsPositive() {
 		return nil
 	}
+	if done { // It says what was asked for.
+		least := c.account.PaymentOn(c.Due)
+		if c.Owed.IsPositive() && c.Owed.Amount < least.Amount {
+			least = c.Owed
+		}
+		c.DueLeast = &least
+		return nil
+	}
 	least, err := debts.Rest(c.account, c.Due)
 	c.DueLeast = &least
 	return err

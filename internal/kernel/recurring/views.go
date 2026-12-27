@@ -198,7 +198,7 @@ type Item struct {
 	Amount  money.Money
 	Cadence domain.RecurringCadence
 	// NextDue is the first due date that is not dealt with. It is in the past only when somebody has to
-	// act on it, and zero when the item was cancelled before.
+	// act on it, and zero when the item was cancelled before or has nothing more to pay (Waits).
 	NextDue time.Time
 	// Month and Year are what the item comes to in the household's currency, with the sign of
 	// Amount. Year is rounded once and Month is a twelfth of it. Both are nil without an exchange
@@ -218,6 +218,8 @@ type Item struct {
 	Provider     string
 
 	Paused, PostsItself, PaidByBiller, SetAside bool
+	// Waits says why nothing is due although the item is in use. It counts in no total then.
+	Waits Wait
 	// Minimum is set on the minimum payment of a debt that no item pays. Its ID is the debt, and it is
 	// changed there.
 	Minimum bool
@@ -229,6 +231,22 @@ type Item struct {
 
 // InUse reports whether the item counts: it is not paused and was not cancelled.
 func (i Item) InUse() bool { return !i.Paused && i.CancelledOn.IsZero() }
+
+// counts reports whether the item is part of a total.
+func (i Item) counts() bool { return i.InUse() && i.Waits == "" }
+
+// Wait says why an item waits.
+type Wait = dues.Wait
+
+// The reasons.
+const (
+	// WaitsPaidOff is the bill of a debt on which nothing is owed.
+	WaitsPaidOff = dues.WaitsPaidOff
+	// WaitsArchived is the bill of a debt that is archived.
+	WaitsArchived = dues.WaitsArchived
+	// WaitsEnds is the bill of a debt that its other bills pay off before it is due.
+	WaitsEnds = dues.WaitsEnds
+)
 
 // DueState says what is known about a due date.
 type DueState = dues.State
@@ -248,6 +266,8 @@ const (
 	Skipped = dues.Skipped
 	// Unconfirmed has passed without a payment that the app knows of, and nobody has to act.
 	Unconfirmed = dues.Unconfirmed
+	// Nothing has nothing to pay: the debt that it pays is paid off, or is by then with what is due before.
+	Nothing = dues.Nothing
 	// Entered is a transaction that is already entered for a later day.
 	Entered = dues.Entered
 )

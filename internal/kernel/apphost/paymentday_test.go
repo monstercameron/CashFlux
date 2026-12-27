@@ -62,7 +62,7 @@ func agree(t *testing.T, app *appstate.App, host *Host, why string) (done, open 
 			continue
 		}
 		bill = coming.Agenda.Dues[at]
-		says := map[string]bool{"Bills": bill.State != recurring.Settled}
+		says := map[string]bool{"Bills": bill.State != recurring.Settled && bill.State != recurring.Nothing}
 		if !bill.OutsideCash {
 			at = -1
 			for i, move := range cash.Moves {

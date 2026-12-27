@@ -7,6 +7,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -17,7 +18,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/pricecreep"
 	"github.com/monstercameron/CashFlux/internal/recurringview"
 	"github.com/monstercameron/CashFlux/internal/subscriptions"
-	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
 
 func (s service) Page(ctx context.Context, view View) (Page, error) {
@@ -159,6 +159,15 @@ func (b records) list(r kernel.Reader) ([]Item, error) {
 			DebtID: debts[item.ID], Debt: accountNames[debts[item.ID]], Provider: item.Provider,
 			Paused: item.Paused, PostsItself: item.Autopost, PaidByBiller: item.Autopay, SetAside: item.Smooths(),
 			CancelledOn: item.CancelledOn, FormulaName: formulas[item.ID]}
+		if line.Waits, err = b.Waits(item); err != nil {
+			return nil, err
+		}
+		if line.Waits != "" {
+			line.NextDue = time.Time{}
+		}
+		if line.Waits == WaitsArchived {
+			line.DebtID, line.Debt = item.PaysAccountID, accountNames[item.PaysAccountID]
+		}
 		if budget, ok := pricecreep.BudgetFor(item, b.Accounts, categories, budgets); ok {
 			line.BudgetID, line.Budget = budget.ID, budget.Name
 		}
@@ -183,8 +192,11 @@ func (b records) list(r kernel.Reader) ([]Item, error) {
 	}
 	out = append(out, minimums...)
 	slices.SortStableFunc(out, func(a, b Item) int {
-		if a.NextDue.IsZero() != b.NextDue.IsZero() {
-			return a.CancelledOn.Compare(b.CancelledOn)
+		if none := a.NextDue.IsZero(); none != b.NextDue.IsZero() {
+			if none {
+				return 1
+			}
+			return -1
 		}
 		return cmp.Or(a.NextDue.Compare(b.NextDue), cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)))
 	})
@@ -218,13 +230,9 @@ func (b records) addUp(page *Page) error {
 	if page.In, page.Out, err = b.Regular(); err != nil {
 		return err
 	}
-	waits := func(id string) bool {
-		item, ok := b.Item(id)
-		return ok && txnclassify.PaysArchived(item, b.Accounts)
-	}
 	kinds, counts := map[Kind]*sums{}, map[Kind]int{}
 	for _, item := range page.Items {
-		if !item.InUse() || waits(item.ID) {
+		if !item.counts() {
 			continue
 		}
 		if kinds[item.Kind] == nil {
@@ -245,7 +253,7 @@ func (b records) addUp(page *Page) error {
 		}
 	}
 	for i, item := range page.Items {
-		if !item.InUse() || waits(item.ID) || item.Year == nil {
+		if !item.counts() || item.Year == nil {
 			continue
 		}
 		whole := page.Out.Year

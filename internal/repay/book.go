@@ -151,13 +151,43 @@ func monthBefore(day time.Time) time.Time {
 }
 
 // Included is the part of a payment for taxes and insurance. A payment smaller than the regular one is
-// something extra on the loan and has none.
+// something extra on the loan and has none, unless it is the last one: it pays all that is owed, with its interest,
+// and the taxes and insurance on top.
 func (b *Book) Included(payment domain.Transaction) int64 {
 	part := b.Account.PaymentIncludes
-	if part == nil || b.Stated(payment) < max(b.Account.MinPayment.Amount, part.Amount) {
+	if part == nil || b.Stated(payment) < max(b.Account.MinPayment.Amount, part.Amount) && !b.isLast(payment, part.Amount) {
 		return 0
 	}
 	return part.Amount
+}
+
+// isLast reports whether a payment pays off the loan and what is included on top.
+func (b *Book) isLast(payment domain.Transaction, included int64) bool {
+	paid := b.Stated(payment)
+	if included <= 0 || paid <= included {
+		return false
+	}
+	day, share := dateutil.CalendarDayUTC(payment.Date), ShareID(IncludedPrefix, b.Account.ID, payment.Date)
+	rest := slices.DeleteFunc(slices.Clone(b.Rows), func(row domain.Transaction) bool { return row.ID == payment.ID || row.ID == share })
+	left, err := ledger.BalanceThrough(b.Account, rest, day)
+	if err != nil {
+		return false
+	}
+	owed := -reconcile.Stated(left.Amount, b.convention)
+	if owed <= 0 || owed > paid-included {
+		return false
+	}
+	interest := int64(0)
+	if without := (&Book{Account: b.Account, Rows: rest, Confirmed: b.Confirmed, convention: b.convention}); b.Find(ShareID(InterestPrefix, b.Account.ID, day)) < 0 {
+		entry, err := without.bookFor(InterestPart, payment, nil)
+		if err != nil {
+			return false
+		}
+		if entry != nil {
+			interest = -b.Stated(*entry)
+		}
+	}
+	return interest <= paid-included-owed
 }
 
 // includedStill is Included, also for a payment from before the regular one was raised. That was a regular
