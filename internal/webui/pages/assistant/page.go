@@ -37,6 +37,7 @@ type page struct {
 
 	start         *design.Data[assistant.Page]
 	found         *design.Data[assistant.Page]
+	starter       *design.Data[*assistant.Fact]
 	deferFindings bool
 	talk          *design.Data[talk]
 	insights      *design.Data[assistant.Insights]
@@ -149,6 +150,9 @@ func (p *page) reload() {
 	if p.found != nil {
 		p.found.Reload()
 	}
+	if p.starter != nil {
+		p.starter.Reload()
+	}
 	p.talk.Reload()
 	p.insights.Reload()
 	p.runs.Reload()
@@ -176,10 +180,16 @@ func (p *page) body(ctx context.Context) h.Node {
 	findingsError := func(t *rx.Track) bool {
 		return p.deferFindings && p.found != nil && !p.isOpen(t) && p.view(t) == askView && p.found.Err(t) != nil
 	}
+	starterError := func(t *rx.Track) bool {
+		return p.starter != nil && !p.isOpen(t) && p.view(t) == askView && p.starter.Err(t) != nil
+	}
 	return h.IfElse(p.isOpen, p.conversationView, func(ctx context.Context) h.Node {
 		view := rx.New(p.view(rx.Untracked()))
 		rx.WatchSync(ctx, func(t *rx.Track) { view.Set(p.view(t)) })
 		return h.Fragment(
+			h.If(starterError, func(ctx context.Context) h.Node {
+				return design.LoadFailed(ctx, p.starter.Err(rx.Untracked()), p.starter.Reload)
+			}),
 			h.If(findingsError, func(ctx context.Context) h.Node {
 				return design.LoadFailed(ctx, p.found.Err(rx.Untracked()), p.found.Reload)
 			}),

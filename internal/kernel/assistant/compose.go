@@ -452,6 +452,12 @@ func (w *writer) about(m domain.ChatMessage, share Share) error {
 				w.sheet.About = map[string]string{"budget": ref}
 			}
 		}
+	case AboutGoal:
+		for ref, id := range w.refs {
+			if id == m.AboutID && ref[0] == 'g' {
+				w.sheet.About = map[string]string{"goal": ref}
+			}
+		}
 	case AboutFinding:
 		if share != Detail {
 			return nil

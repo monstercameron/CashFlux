@@ -290,14 +290,15 @@ func TestStarter(t *testing.T) {
 		want      Fact
 	}{
 		{AboutBudget, "b-food", Fact{Kind: StartBudget, Name: "Food"}},
+		{AboutGoal, "g-trip", Fact{Kind: StartGoal, Name: "Trip"}},
 		{AboutFinding, finding.ID, Fact{Kind: StartFinding, Name: finding.Says.Name, Count: finding.Says.Count}},
-		{AboutCredit, "", Fact{Kind: StartCredit}}, {AboutRules, "", Fact{Kind: StartRules}}, {AboutHealth, "", Fact{Kind: StartHealth}}, {AboutReport, "", Fact{Kind: StartReport}},
+		{AboutCredit, "", Fact{Kind: StartCredit}}, {AboutRules, "", Fact{Kind: StartRules}}, {AboutHealth, "", Fact{Kind: StartHealth}}, {AboutReport, "", Fact{Kind: StartReport}}, {AboutAllocate, "", Fact{Kind: StartAllocate}},
 	} {
 		if got := must(h.Starter(t.Context(), c.about, c.id))(t); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: %+v", c.about, got)
 		}
 	}
-	for _, about := range []string{AboutBudget, AboutFinding} {
+	for _, about := range []string{AboutBudget, AboutGoal, AboutFinding} {
 		_, err := h.Starter(t.Context(), about, "gone")
 		isError(t, err, kernel.ErrNotFound)
 	}

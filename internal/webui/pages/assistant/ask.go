@@ -25,7 +25,7 @@ type coming struct {
 // prefill puts the question another page sent people here with into the box. It is not asked: that
 // is for the person to do.
 func (p *page) prefill(ctx context.Context) {
-	starter := design.ReadBy(ctx, rx.At(p.rc.Query, aboutKey), func(ctx context.Context, about string) (*assistant.Fact, error) {
+	p.starter = design.ReadBy(ctx, rx.At(p.rc.Query, aboutKey), func(ctx context.Context, about string) (*assistant.Fact, error) {
 		kind, id, _ := strings.Cut(about, ":")
 		if kind == "" {
 			return nil, nil
@@ -34,7 +34,7 @@ func (p *page) prefill(ctx context.Context) {
 		return &fact, err
 	})
 	rx.WatchSync(ctx, func(t *rx.Track) {
-		if fact, _ := starter.Get(t); fact != nil {
+		if fact, _ := p.starter.Get(t); fact != nil {
 			p.suggest(ctx, *fact)
 		}
 	})

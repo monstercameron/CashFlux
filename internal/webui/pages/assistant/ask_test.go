@@ -52,3 +52,20 @@ func TestAnAnswerNobodyWaitsFor(t *testing.T) {
 		})
 	}
 }
+
+type failingStarter struct {
+	assistant.API
+	err error
+}
+
+func (f failingStarter) Starter(context.Context, string, string) (assistant.Fact, error) {
+	return assistant.Fact{}, f.err
+}
+
+func TestStarterErrorIsShown(t *testing.T) {
+	api := failingStarter{API: page.Example(), err: kernel.ErrInvalid}
+	s := open(t, api, "/assistant?about=unknown")
+	s.WaitFor("the starter error", func() bool {
+		return len(s.QueryAll(`[role="alert"]`)) > 0
+	})
+}

@@ -346,12 +346,14 @@ type Question struct {
 
 // The records and pages a question can be about.
 const (
-	AboutBudget  = "budget"
-	AboutFinding = "finding"
-	AboutCredit  = "credit"
-	AboutRules   = "rules"
-	AboutHealth  = "health"
-	AboutReport  = "report"
+	AboutBudget   = "budget"
+	AboutGoal     = "goal"
+	AboutFinding  = "finding"
+	AboutCredit   = "credit"
+	AboutRules    = "rules"
+	AboutHealth   = "health"
+	AboutReport   = "report"
+	AboutAllocate = "allocate"
 )
 
 // Asked is the outcome of Ask.

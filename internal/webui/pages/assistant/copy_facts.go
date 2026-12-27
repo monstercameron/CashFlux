@@ -68,11 +68,13 @@ var factText = map[string]string{
 	factCopy + "start.category":      "What did we spend on {name} last month?",
 	factCopy + "start.subscriptions": "What do our subscriptions cost?",
 	factCopy + "start.budget":        "How can we keep to the budget {name}?",
+	factCopy + "start.goal":          "How can we reach our goal {name}?",
 	factCopy + "start.finding":       "What should I do about {name}?",
 	factCopy + "start.credit":        "How can we lower what our cards cost?",
 	factCopy + "start.rules":         "Which rules would save me the most work?",
 	factCopy + "start.health":        "What would help our finances the most?",
 	factCopy + "start.report":        "What stands out in our reports?",
+	factCopy + "start.allocate":      "Where should our extra money go?",
 
 	factCopy + "found.unpaid":  "{name}, {amount}, was due {day} and has not come out of any account.",
 	factCopy + "found.dearer":  "{name} went up from {than} to {amount}.",

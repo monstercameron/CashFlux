@@ -1,8 +1,10 @@
 The exported API of internal/kernel/assistant. Written by: go run ./tools/kernelgate -update
 
+const AboutAllocate
 const AboutBudget
 const AboutCredit
 const AboutFinding
+const AboutGoal
 const AboutHealth
 const AboutReport
 const AboutRules
@@ -181,11 +183,13 @@ const SayTasks
 const SayUnknown
 const SayWorth
 const StartAfford
+const StartAllocate
 const StartBills
 const StartBudget
 const StartCategory
 const StartCredit
 const StartFinding
+const StartGoal
 const StartHealth
 const StartReport
 const StartRules

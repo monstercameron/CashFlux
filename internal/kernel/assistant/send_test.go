@@ -421,11 +421,13 @@ func TestQuestionsAboutARecord(t *testing.T) {
 		id, has string
 		needs   Share
 	}{
-		AboutBudget:  {"b-food", `"about":{"budget":"b1"}`, Totals},
-		AboutFinding: {finding.ID, `"looks unusual"`, Detail},
-		AboutCredit:  {"", `"credit limit":"1000.00"`, Detail},
-		AboutRules:   {"", `"payments with":"fish"`, Detail},
-		AboutHealth:  {"", `"totals"`, Totals},
+		AboutBudget:   {"b-food", `"about":{"budget":"b1"}`, Totals},
+		AboutGoal:     {"g-trip", `"about":{"goal":"g1"}`, Totals},
+		AboutFinding:  {finding.ID, `"looks unusual"`, Detail},
+		AboutCredit:   {"", `"credit limit":"1000.00"`, Detail},
+		AboutRules:    {"", `"payments with":"fish"`, Detail},
+		AboutHealth:   {"", `"totals"`, Totals},
+		AboutAllocate: {"", `"totals"`, Totals},
 	} {
 		asked := must(h.Ask(t.Context(), Question{ID: about, AnswerID: about + "-a", ConversationID: "c-" + about, Text: "And now?", About: about, AboutID: c.id}))(t)
 		if asked.Needs != c.needs {

@@ -35,11 +35,13 @@ const (
 	StartCategory      FactKind = "start.category"      // what was spent on Name last month
 	StartSubscriptions FactKind = "start.subscriptions" // what the subscriptions cost
 	StartBudget        FactKind = "start.budget"        // how to keep to the budget Name
+	StartGoal          FactKind = "start.goal"          // how to reach the goal Name
 	StartFinding       FactKind = "start.finding"       // what to do about the finding about Name
 	StartCredit        FactKind = "start.credit"
 	StartRules         FactKind = "start.rules"
 	StartHealth        FactKind = "start.health"
 	StartReport        FactKind = "start.report"
+	StartAllocate      FactKind = "start.allocate"
 )
 
 // What looks unusual. Each kind is also a check that can be switched off. With Count above 1 and no

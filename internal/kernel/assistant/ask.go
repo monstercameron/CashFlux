@@ -276,11 +276,15 @@ func titleStamp(c domain.Conversation) kernel.Stamp {
 
 // leastFor is what the service has to see for a question about a record or a page.
 var leastFor = map[string]Share{
-	"": Nothing, AboutBudget: Totals, AboutFinding: Detail, AboutCredit: Detail, AboutRules: Detail, AboutHealth: Totals, AboutReport: Totals,
+	"": Nothing, AboutBudget: Totals, AboutGoal: Totals, AboutFinding: Detail, AboutCredit: Detail,
+	AboutRules: Detail, AboutHealth: Totals, AboutReport: Totals, AboutAllocate: Totals,
 }
 
 func (s service) Starter(ctx context.Context, about, id string) (Fact, error) {
-	pages := map[string]FactKind{AboutCredit: StartCredit, AboutRules: StartRules, AboutHealth: StartHealth, AboutReport: StartReport}
+	pages := map[string]FactKind{
+		AboutCredit: StartCredit, AboutRules: StartRules, AboutHealth: StartHealth,
+		AboutReport: StartReport, AboutAllocate: StartAllocate,
+	}
 	if kind, ok := pages[about]; ok {
 		return Fact{Kind: kind}, nil
 	}
@@ -289,6 +293,9 @@ func (s service) Starter(ctx context.Context, about, id string) (Fact, error) {
 		case AboutBudget:
 			budget, err := kernel.Require(b.r, kernel.Budgets, id)
 			return Fact{Kind: StartBudget, Name: b.budgetName(budget)}, err
+		case AboutGoal:
+			goal, err := kernel.Require(b.r, kernel.Goals, id)
+			return Fact{Kind: StartGoal, Name: goal.Name}, err
 		case AboutFinding:
 			found, err := b.findings()
 			if err != nil {
