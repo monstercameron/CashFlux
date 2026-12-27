@@ -203,10 +203,32 @@ func (p *custom) body(ctx context.Context) h.Node {
 				return i18n.T(ctx, "web.custom.board", i18n.Str("page", page(t).Name))
 			}),
 			Tiles: func(t *rx.Track) []design.Placed { return placed(page(t).Tiles) },
-			Tile:  drawTile,
+			Tile:  named(page, drawTile),
 			OnAdd: p.adding(),
 		}))
 	}})
+}
+
+// named calls a tile by the name the page already knows while what it shows is still being read, so that
+// none is called untitled for a moment.
+func named(page rx.Getter[sheet], draw func(context.Context, string) design.Tile) func(context.Context, string) design.Tile {
+	return func(ctx context.Context, id string) design.Tile {
+		tile := draw(ctx, id)
+		if tile.Waiting == nil {
+			return tile
+		}
+		waiting, drawn := tile.Waiting, tile.Title.Getter(ctx)
+		tile.Title = kit.Fn(func(t *rx.Track) string {
+			if waiting(t) {
+				tiles := page(t).Tiles
+				if i := slices.IndexFunc(tiles, func(one pages.Tile) bool { return one.ID == id }); i >= 0 {
+					return tiles[i].Title
+				}
+			}
+			return drawn(t)
+		})
+		return tile
+	}
 }
 
 // adding opens the drawer from an empty board, for those who may.

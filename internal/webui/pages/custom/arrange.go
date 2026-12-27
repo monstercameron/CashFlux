@@ -5,6 +5,7 @@ package custom
 import (
 	"context"
 	"net/url"
+	"slices"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
@@ -119,10 +120,18 @@ func widthOf(size design.TileSize) pages.Width {
 	return pages.Full
 }
 
+// roomOf is about how many lines a tile takes. Only one that shows nothing but figures can be small.
+func roomOf(tile pages.Tile) int {
+	if slices.Contains(tile.Widths, pages.Small) {
+		return 2
+	}
+	return 15
+}
+
 func placed(tiles []pages.Tile) []design.Placed {
 	out := make([]design.Placed, len(tiles))
 	for i, tile := range tiles {
-		out[i] = design.Placed{ID: tile.ID, Size: sizes[tile.Width]}
+		out[i] = design.Placed{ID: tile.ID, Size: sizes[tile.Width], Lines: roomOf(tile)}
 	}
 	return out
 }

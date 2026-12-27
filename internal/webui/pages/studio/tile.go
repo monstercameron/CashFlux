@@ -99,7 +99,8 @@ func Tiles(area studio.API, picture Picture) func(ctx context.Context, ids rx.Ge
 					return widgets.Skeleton(ctx, widgets.SkeletonOpts{Lines: 3})
 				})
 			}
-			return design.Tile{Title: title, Says: saysFn, Empty: emptyFn, Body: body}
+			waiting := func(t *rx.Track) bool { _, ok := batch.Get(t); return !ok }
+			return design.Tile{Title: title, Says: saysFn, Empty: emptyFn, Body: body, Waiting: waiting}
 		}
 	}
 }

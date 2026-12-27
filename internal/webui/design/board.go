@@ -41,7 +41,7 @@ type Placed struct {
 	ID   string
 	Size TileSize
 	// Lines is about how many lines of text its body is high. On a board with Near that much room is
-	// kept until the body is built.
+	// kept until the body is built, and on every board while the tile is Waiting.
 	Lines int
 }
 
@@ -58,6 +58,9 @@ type Tile struct {
 	// Says returns nil when the evidence speaks for itself.
 	Says rx.Getter[*Sentence]
 	Body func(context.Context) h.Node
+	// Waiting is true while the data of the tile is being read. Its body then keeps the room of
+	// Placed.Lines, so that the tiles below it do not move when the evidence arrives.
+	Waiting rx.Getter[bool]
 	// Empty is shown instead of Says and Body while it is not nil. It is always compact.
 	Empty rx.Getter[*widgets.EmptyOpts]
 	// Failed says why the tile could not be worked out. The tiles around it do not care.
@@ -479,9 +482,26 @@ func tileContent(ctx context.Context, board BoardOpts, o Tile, lines int, forceS
 		if board.Near {
 			body = func(ctx context.Context) h.Node { return whenNear(ctx, lines, forceShow, o.Body) }
 		}
-		parts = append(parts, h.Div(tileBody.Sheet(), h.Data("short", strconv.FormatBool(board.Short)), body(ctx)))
+		parts = append(parts, h.Div(tileBody.Sheet(), h.Data("short", strconv.FormatBool(board.Short)), waitingRoom(o.Waiting, lines), body(ctx)))
 	}
 	return h.Fragment(parts...)
+}
+
+var waitingRoomStyle = ds.Lazy{Build: func() css.Sheet {
+	return css.Style(css.Decls("min-block-size: var(--waiting-room, 0px)"))
+}}
+
+// waitingRoom keeps the room of some lines while the data of a tile is being read.
+func waitingRoom(waiting rx.Getter[bool], lines int) h.Item {
+	if waiting == nil || lines <= 0 {
+		return h.Group()
+	}
+	return h.Group(waitingRoomStyle.Sheet(), css.BindProp("--waiting-room", func(t *rx.Track) string {
+		if waiting(t) {
+			return strconv.Itoa(lines) + "lh"
+		}
+		return "0px"
+	}))
 }
 
 // BoardNearWindow keeps compact tile skeletons from flipping near all at once far below the fold.

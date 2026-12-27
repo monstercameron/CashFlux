@@ -228,3 +228,22 @@ func TestBoardRoomReservesWideAndNarrowSpaceWithoutAriaBusy(t *testing.T) {
 		t.Errorf("board room must not set aria-busy, got %q", got)
 	}
 }
+
+// While a tile reads its data its body is as high as it will about be, so that the tiles below it stay.
+func TestAWaitingTileKeepsItsRoom(t *testing.T) {
+	waiting := rx.New(true)
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Board(ctx, design.BoardOpts{
+			Label: kit.Lit("Tiles"), Tiles: rx.Const([]design.Placed{{ID: "a", Size: design.TileHalf, Lines: 15}}),
+			Tile: func(context.Context, string) design.Tile {
+				return design.Tile{Title: kit.Lit("Orders"), Waiting: waiting.Get, Body: func(context.Context) h.Node { return h.P(h.T("12")) }}
+			},
+		})
+	})
+	room := func() string { got, _ := s.QueryAll("[data-short]")[0].CSSVar("--waiting-room"); return got }
+	if got := room(); got != "15lh" {
+		t.Errorf("a waiting tile keeps %q, want 15lh", got)
+	}
+	waiting.Set(false)
+	s.WaitFor("the room given back", func() bool { return room() == "0px" })
+}
