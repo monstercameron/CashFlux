@@ -15,6 +15,8 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/stopgap"
 )
 
 // The address says which drawer is open: OpenKey holds the id of a record, OpenNew for a new one, or
@@ -138,9 +140,13 @@ func Drawer(ctx context.Context, o DrawerOpts) h.Node {
 				},
 				Title: kit.Fn(func(t *rx.Track) string { return o.Title(shown.Get(t)).Getter(ctx)(t) }),
 				Body: func(ctx context.Context) h.Node {
-					return h.Key(shown.Get, func(ctx context.Context, key string) h.Node {
-						bodyCtx := context.WithValue(context.WithValue(ctx, drawerHoldKey{}, hold), drawerNarrowKey{}, narrow)
-						return h.Div(startInForm(bodyCtx), o.Body(bodyCtx, key, o.Close))
+					bodyReady := rx.New(false)
+					stopgap.AfterFirstPaint(ctx, func() { bodyReady.Set(true) })
+					return h.If(bodyReady.Get, func(ctx context.Context) h.Node {
+						return h.Key(shown.Get, func(ctx context.Context, key string) h.Node {
+							bodyCtx := context.WithValue(context.WithValue(ctx, drawerHoldKey{}, hold), drawerNarrowKey{}, narrow)
+							return h.Div(startInForm(bodyCtx), o.Body(bodyCtx, key, o.Close))
+						})
 					})
 				},
 			},

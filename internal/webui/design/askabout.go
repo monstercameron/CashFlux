@@ -12,6 +12,8 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
+
+	"github.com/monstercameron/CashFlux/internal/stopgap"
 )
 
 // followed is what the kernel says about a draft that a person is still changing.
@@ -29,11 +31,17 @@ func askAbout[R any](ctx context.Context, changed func(*rx.Track), ask func(cont
 	type about struct {
 		change uint64
 		answer R
+		asked  bool
 	}
 	f := followed[R]{said: rx.NewEqual(*new(R), nil), settled: rx.New(false)}
 	var change atomic.Uint64
 	turn, commits := rx.New(0), Use(ctx).Commits
 	rest := rx.Debounce(ctx, restBeforeOptions, func() { turn.Set(turn.Peek() + 1) })
+	stopgap.AfterFirstPaint(ctx, func() {
+		if turn.Peek() == 0 {
+			turn.Set(1)
+		}
+	})
 	first := true
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		changed(t)
@@ -46,7 +54,10 @@ func askAbout[R any](ctx context.Context, changed func(*rx.Track), ask func(cont
 		rest()
 	})
 	source := func(t *rx.Track) loadKey[int] { return loadKey[int]{commits.Get(t), turn.Get(t)} }
-	answers := rx.NewResourceSource(ctx, source, func(ctx context.Context, _ loadKey[int]) (about, error) {
+	answers := rx.NewResourceSource(ctx, source, func(ctx context.Context, k loadKey[int]) (about, error) {
+		if k.key == 0 {
+			return about{}, nil
+		}
 		now := change.Load() // before the draft is read: an answer may be too old, never too new
 		answer, err := ask(ctx)
 		if ctx.Err() != nil {
@@ -55,10 +66,10 @@ func askAbout[R any](ctx context.Context, changed func(*rx.Track), ask func(cont
 		if err != nil {
 			answer = *new(R)
 		}
-		return about{now, answer}, nil
+		return about{now, answer, true}, nil
 	}, rx.WithKeepPrevious[about]())
 	rx.WatchSync(ctx, func(t *rx.Track) {
-		if newest, ok := answers.Data(t); ok && newest.change == change.Load() {
+		if newest, ok := answers.Data(t); ok && newest.asked && newest.change == change.Load() {
 			f.said.Set(newest.answer)
 			f.settled.Set(true)
 		}

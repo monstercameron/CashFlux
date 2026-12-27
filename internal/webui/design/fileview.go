@@ -77,7 +77,7 @@ func FileView(ctx context.Context, o FileViewOpts) h.Node {
 			state.Set(fileShown)
 		})
 	}
-	load()
+	stopgap.AfterFirstPaint(ctx, load)
 	return h.Key(state.Get, func(ctx context.Context, now fileState) h.Node {
 		switch now {
 		case fileFailed:
