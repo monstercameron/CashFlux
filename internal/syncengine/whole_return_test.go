@@ -126,6 +126,27 @@ func paperPair(t *testing.T) (phone, laptop *paperDevice) {
 	return &paperDevice{t, base}, &paperDevice{t, base}
 }
 
+// An account that the laptop removed stays, because the phone still used it. An older payment on it,
+// which another choice had dropped, comes back with the account. Its command comes back too.
+func TestAPaymentThatComesBackWithItsAccountIsNotNamedAsLost(t *testing.T) {
+	phone, laptop := paperPair(t)
+	spare := func(ds *store.Dataset) { ds.Accounts = append(ds.Accounts, accountOf("spare")) }
+	spare(&phone.ds)
+	spare(&laptop.ds)
+	add := func(id string) func(ds *store.Dataset) {
+		return func(ds *store.Dataset) { ds.Transactions = append(ds.Transactions, paperPayment(id, "spare", 500)) }
+	}
+	phone.do("dropped", "transactions.add", paperDay, "", add("first"))
+	waiting := phone.do("add", "transactions.add", paperDay.Add(time.Hour), "", add("second"))
+	laptop.do("remove", "accounts.remove", paperDay, "", func(ds *store.Dataset) { ds.Accounts = ds.Accounts[:2] })
+
+	got, dropped := phone.combine(laptop, waiting, paperDay)
+	_, first := amountsOf(got)["first"]
+	if !first || !slices.Contains(activityOf(got), "dropped") || slices.Contains(dropped, "dropped") {
+		t.Errorf("payments %v, Activity %v, named as lost %v", amountsOf(got), activityOf(got), dropped)
+	}
+}
+
 // The phone removed an account, undid that and put it back, while the laptop used the account. The
 // account stays, and Activity has no undo of a removal that is not in it.
 func TestAKeptAccountTakesTheUndoOfItsRemovalAlong(t *testing.T) {

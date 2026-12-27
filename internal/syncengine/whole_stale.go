@@ -393,6 +393,30 @@ func unrestorable(stale []auditlog.Entry, trans map[string]map[RecordKey][2]stri
 	return out
 }
 
+// returningWithAccounts returns the payments that a stale command touched and that come back with an
+// account that is still used. The command returns with them, or a payment would be there that Activity
+// does not have and that was named as lost. A payment that such a command added stays away when the
+// command cannot return, so it is taken out of forced.
+func returningWithAccounts(forced map[RecordKey]MergePreference, stale []auditlog.Entry, lostForGood map[string]bool) map[RecordKey]bool {
+	out := map[RecordKey]bool{}
+	for _, e := range stale {
+		for _, c := range e.Changes {
+			k := RecordKey{Table: c.Table, ID: c.ID}
+			switch {
+			case k.Table != transactionTable || forced[k] != PreferLocal:
+			case !lostForGood[e.ID]:
+				out[k] = true
+			case c.Added():
+				delete(forced, k)
+			}
+		}
+	}
+	return out
+}
+
+// reapplyWinningStaleLists puts back into the lists of the server what the stale commands did that this
+// choice brings back. It returns these steps turned round, oldest first, for takeBackFromBefore: what
+// comes back was there before the waiting changes, so a later undo that waits still takes it off.
 func reapplyWinningStaleLists(
 	stale []auditlog.Entry,
 	staleTrans map[string]map[RecordKey][2]string,

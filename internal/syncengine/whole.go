@@ -134,7 +134,9 @@ func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.Record
 	staleTrans := staleListTransitions(stale, localInfo.coupled, localDS)
 	staleRepairs := repairsDroppedElsewhere(localDS.AuditEntries, localEntries, serverDS.AuditEntries, len(localPending) > 0, refTime)
 	uf := buildConflictGraph(localSide, serverSide, localInfo.coupled, serverInfo.coupled, stale, localInfo.repairs, serverInfo.repairs, staleRepairs)
-	choice, blocked := resolveComponentChoices(uf, forced, localInfo, serverInfo, localTrans, serverTrans, unrestorable(stale, staleTrans), serverSide, localPending, colliding, localIdenticalOnlyKeys, serverIdenticalOnlyKeys, prefer)
+	lostForGood := unrestorable(stale, staleTrans)
+	returning := returningWithAccounts(forced, stale, lostForGood)
+	choice, blocked := resolveComponentChoices(uf, forced, returning, localInfo, serverInfo, localTrans, serverTrans, lostForGood, serverSide, localPending, colliding, localIdenticalOnlyKeys, serverIdenticalOnlyKeys, prefer)
 	keepUsedAccounts(choice, forced, localSide, serverSide, localDS, serverDS, localPending, prefer)
 	dropForcedAccountDeletions(choice, forced, localInfo, serverInfo)
 	resolveIdenticalPairs(choice, identicalPairs, localIdenticalOnlyKeys, serverIdenticalOnlyKeys, localDS, serverDS, prefer)
@@ -203,6 +205,7 @@ func buildConflictGraph(localSide, serverSide side, entryGroups ...[]auditlog.En
 func resolveComponentChoices(
 	uf *disjointSet,
 	forced map[RecordKey]MergePreference,
+	returning map[RecordKey]bool,
 	localInfo, serverInfo divergedInfo,
 	localTrans, serverTrans map[string]map[RecordKey][2]string,
 	lostForGood map[string]bool,
@@ -243,7 +246,7 @@ func resolveComponentChoices(
 		for _, k := range keys {
 			localRepaired = localRepaired || localRepairs[k]
 			serverRepaired = serverRepaired || serverRepairs[k]
-			if localInfo.coupledKeys[k] {
+			if localInfo.coupledKeys[k] || returning[k] {
 				localTouches = true
 			}
 			if c, ok := pendingByKey[k]; ok && !localRepairs[k] && !localIdenticalOnlyKeys[k] && !(k.Table == budgetTable && localInfo.budgetDescOnly[k.ID]) {
