@@ -138,9 +138,8 @@ func checkPlan(t *testing.T, cells []string) {
 func checkFreed(t *testing.T, cells []string) {
 	goal := wish("goal", time.Time{})
 	for i, place := range []struct{ id, code string }{{"savings", "USD"}, {"euros", "EUR"}, {"yen", "JPY"}} {
-		if amount := numbers(t, cells[i])[0]; amount > 0 {
-			goal.Allocations = append(goal.Allocations, domain.GoalAllocation{AccountID: place.id, Amount: money.New(amount, place.code)})
-		}
+		// Nothing in a place is nothing that becomes free.
+		goal.Allocations = append(goal.Allocations, domain.GoalAllocation{AccountID: place.id, Amount: money.New(numbers(t, cells[i])[0], place.code)})
 	}
 	_, area := purse(t, 18, 1000000, 0, goal)
 	got, err := area.Finish(t.Context(), "goal")
@@ -158,7 +157,14 @@ func checkFreed(t *testing.T, cells []string) {
 func checkOtherAmount(t *testing.T, cells []string) {
 	goal := wish("goal", time.Time{})
 	goal.CurrentAmount, goal.TargetAmount, goal.MonthlyContribution = usd(numbers(t, cells[0])[0]), usd(numbers(t, cells[1])[0]), usd(numbers(t, cells[2])[0])
-	f, area := household(t, goal) // $1,000 are left in a month
+	goal.FundingOrder = 2
+	all := []domain.Goal{goal}
+	if first := numbers(t, cells[9])[0]; first > 0 {
+		before := wish("before", time.Time{})
+		before.TargetAmount, before.MonthlyContribution, before.FundingOrder = usd(900000000), usd(first), 1
+		all = append(all, before)
+	}
+	f, area := household(t, all...) // $1,000 are left in a month
 	got, err := area.Outcome(t.Context(), OutcomeAsk{GoalID: "goal", Monthly: some(numbers(t, cells[3])[0])})
 	ok(t, err)
 	same(t, "the outcome", got.Kind, []OutcomeKind{Never, ReachedIn, Sooner, Later, Same}[numbers(t, cells[4])[0]])

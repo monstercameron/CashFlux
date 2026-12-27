@@ -9,9 +9,9 @@ Writes formal/lean/vectors/goal-rounds.tsv for CashFlux.GoalRounds. Rounding up 
           (0 nothing needed, 1 nothing free, 2 lacking, 3 enough)
   kind 2: what a goal has in dollars, in euros of two dollars, in a currency without a rate | what is free again
           (-1 for nothing), and whether a currency is missing
-  kind 3: what a goal has, its target, its amount a month (0 for none) and another one, of $1,000 that are left in a
-          month | outcome (0 never, 1 reached in, 2 sooner, 3 later, 4 the same), by how many months, the months
-          to the end with it and without it (-1 for never), how much more it is than there is
+  kind 3: what a goal has, its target, its amount a month (0 for none) and another one | outcome (0 never, 1 reached in, 2 sooner, 3 later, 4 the same), by how many months, the months
+          to the end with it and without it (-1 for never), how much more it is than there is, and what a goal before it
+          gets of the $1,000 that are left in a month
 Go test: internal/kernel/goals/rounds_model_test.go (TestSettingAsideTogetherMatchesTheProvedModel).
 -/
 import CashFlux.GoalRounds
@@ -47,18 +47,22 @@ private def freed (dollars euros yen : Nat) : String :=
   let any := dollars + euros + yen ≠ 0
   s!"2\t{dollars}\t{euros}\t{yen}\t{if any then toString (dollars + 2 * euros) else "-1"}\t{bit (yen ≠ 0)}"
 
-private def left : Nat := 100000
-
-private def other (has target now try_ : Nat) : String :=
+/-- `first` is what a goal before this one gets of the $1,000 each month. -/
+private def otherAfter (first has target now try_ : Nat) : String :=
   let missing := target - has
-  let to (each : Nat) : Int := if each = 0 then -1 else (monthsTo missing (min each missing) : Nat)
+  let left := 100000 - first
   let too := min try_ missing - left
+  -- an amount that is too much is judged as if there were enough, and so is the one of today beside it
+  let gets (each : Nat) : Nat := if too = 0 then min each left else each
+  let to (each : Nat) : Int := if gets each = 0 then -1 else (monthsTo missing (min (gets each) missing) : Nat)
   let (kind, months) : Nat × Nat :=
-    if try_ = 0 then (0, 0) else if now = 0 then (1, 0)
+    if try_ = 0 then (0, 0) else if to now < 0 then (1, 0)
     else if to try_ < to now then (2, (to now - to try_).toNat)
     else if to now < to try_ then (3, (to try_ - to now).toNat) else (4, 0)
   let before := if try_ = 0 then -1 else to now
-  s!"3\t{has}\t{target}\t{now}\t{try_}\t{kind}\t{months}\t{to try_}\t{before}\t{if try_ = 0 then 0 else too}"
+  s!"3\t{has}\t{target}\t{now}\t{try_}\t{kind}\t{months}\t{to try_}\t{before}\t{if try_ = 0 then 0 else too}\t{first}"
+
+private def other : Nat → Nat → Nat → Nat → String := otherAfter 0
 
 private def fixed : List String := [
   rounds [] 10 12, rounds [(1, 5, 150), (1, 10, 275), (2, 10, 310), (2, 11, 401)] 10 12,
@@ -72,7 +76,8 @@ private def fixed : List String := [
   freed 0 0 0, freed 5000 0 0, freed 5000 700 0, freed 0 0 900, freed 100 1 900,
   other 0 120000 30000 40000, other 0 120000 30000 30000, other 0 120000 30000 20000, other 0 120000 30000 0,
   other 0 120000 0 30000, other 0 400000 50000 100000, other 0 400000 50000 100001, other 0 150000 50000 900000,
-  other 119999 120000 30000 1, other 0 100001 50000 50001]
+  other 119999 120000 30000 1, other 0 100001 50000 50001,
+  otherAfter 60000 0 400000 50000 40000, otherAfter 60000 0 400000 50000 40001, otherAfter 60000 0 400000 10000 30000]
 
 private def anyRow (s : Nat) : String :=
   match pick s 1 % 4 with
@@ -88,6 +93,6 @@ private def anyRow (s : Nat) : String :=
     let target := pick s 2 % 900000 + 1000
     let has := pick s 3 % target
     let now := if pick s 4 % 5 = 0 then 0 else pick s 5 % 99000 + 1000
-    other has target now (if pick s 6 % 9 = 0 then 0 else pick s 7 % 150000 + 1000)
+    otherAfter (if pick s 8 % 2 = 0 then 0 else pick s 9 % 80000 + 1) has target now (if pick s 6 % 9 = 0 then 0 else pick s 7 % 150000 + 1000)
 
 def main (args : List String) : IO Unit := write args "goal-rounds.tsv" (fixed ++ (randoms 1741 130).map anyRow)
