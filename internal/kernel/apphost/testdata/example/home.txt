@@ -52,13 +52,13 @@ budgets: 10, 4 over, 0 behind, 2 near, 4 fine
   Travel: over, 63000 USD of 60000 USD, 105%
   Transportation: near, 117964 USD of 130000 USD, 90%
 bills until 2026-03-31: 0 USD for 0
-goals: 6, 6 on track
-  Baby fund: 820000 USD of 1200000 USD, 68%, 2026-08-01, on track true
-  Emergency fund: 730000 USD of 1500000 USD, 48%, 2027-02-01, on track true
-  Trade up to a bigger family home: 750000 USD of 8000000 USD, 9%, 2029-02-01, on track true
-  Pay off Priya's student loan: 1952000 USD of 3800000 USD, 51%, 2029-08-01, on track true
-  Pay off Marcus's car loan: 1178000 USD of 3800000 USD, 31%, 2029-09-01, on track true
-forecast of 4 accounts: 4374807 USD, then 4349107 USD, 4432407 USD, 4609707 USD
+goals: 6, 1 on track
+  Baby fund: 820000 USD of 1200000 USD, 68%, 2026-08-01, on track false
+  Emergency fund: 730000 USD of 1500000 USD, 48%, 2027-02-01, on track false
+  Trade up to a bigger family home: 750000 USD of 8000000 USD, 9%, 2029-02-01, on track false
+  Pay off Priya's student loan: 1952000 USD of 3800000 USD, 51%, 2029-08-01, on track false
+  Pay off Marcus's car loan: 1178000 USD of 3800000 USD, 31%, 2029-09-01, on track false
+forecast of 4 accounts: 4374807 USD, then 4329107 USD, 4370407 USD, 4505707 USD
 accounts: 15
   Marcus's 401(k) 1695000 USD
   Priya's Business Checking 355540 USD
