@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // matched returns a checking account that was matched with a statement of the third and one of the
@@ -118,4 +119,113 @@ func TestAStatementInHandStaysWhenAnOlderOneOpens(t *testing.T) {
 	if err != nil || !got.Statement.Day.Equal(day(6)) {
 		t.Fatalf("the statement in hand is %+v, %v", got.Statement, err)
 	}
+}
+
+func TestChangingAccountOpeningCurrencyOrKindReopensMatches(t *testing.T) {
+	t.Run("opening balance via Edit", func(t *testing.T) {
+		f, api := matched(t)
+		before := f.Store.Dump()
+		change := edit(t, api, "checking")
+		change.Start = &accounts.Start{Amount: usd(500_00)}
+		receipt, err := api.Edit(t.Context(), change)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if left := record(t, f, kernel.Accounts, "checking").Reconciliations; len(left) != 0 {
+			t.Fatalf("%d matches are left after changing opening balance, want 0", len(left))
+		}
+		if want := []kernel.Notice{{Code: accounts.NoticeReopened, Args: []any{"Checking", day(4)}}}; !reflect.DeepEqual(receipt.Notices, want) {
+			t.Fatalf("notices = %+v, want %+v", receipt.Notices, want)
+		}
+		if _, err := f.Kernel.Undo(t.Context(), receipt); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(f.Store.Dump(), before) {
+			t.Fatal("undo did not bring the matches back")
+		}
+	})
+
+	t.Run("unrelated edit keeps matches", func(t *testing.T) {
+		f, api := matched(t)
+		change := edit(t, api, "checking")
+		change.Name = "Everyday checking"
+		receipt, err := api.Edit(t.Context(), change)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if left := record(t, f, kernel.Accounts, "checking").Reconciliations; len(left) != 2 {
+			t.Fatalf("%d matches are left after renaming, want 2", len(left))
+		}
+		if len(receipt.Notices) != 0 {
+			t.Fatalf("unexpected notices: %+v", receipt.Notices)
+		}
+	})
+
+	t.Run("type change reopens matches", func(t *testing.T) {
+		f, api := matched(t)
+		change := edit(t, api, "checking")
+		change.Type = domain.TypeSavings
+		receipt, err := api.Edit(t.Context(), change)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if left := record(t, f, kernel.Accounts, "checking").Reconciliations; len(left) != 0 {
+			t.Fatalf("%d matches are left after changing type, want 0", len(left))
+		}
+		if want := []kernel.Notice{{Code: accounts.NoticeReopened, Args: []any{"Checking", day(4)}}}; !reflect.DeepEqual(receipt.Notices, want) {
+			t.Fatalf("notices = %+v, want %+v", receipt.Notices, want)
+		}
+	})
+
+	t.Run("currency and class change on account without transactions reopen matches", func(t *testing.T) {
+		for _, tc := range []struct {
+			name     string
+			mutate   func(*accounts.Edit)
+			hasDraft bool
+		}{
+			{"currency", func(e *accounts.Edit) {
+				e.Currency = "EUR"
+				e.Opening = money.New(100_00, "EUR")
+			}, false},
+			{"class", func(e *accounts.Edit) {
+				e.Type = domain.TypeCreditCard
+			}, true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				f, api := household(t, func(cfg *kernel.Config) { cfg.Reactions = accounts.Reactions() })
+				if _, err := api.FinishReconciliation(t.Context(), "spare", accounts.Finish{Statement: statement(100_00, 3)}); err != nil {
+					t.Fatal(err)
+				}
+				before := f.Store.Dump()
+				change := edit(t, api, "spare")
+				tc.mutate(&change)
+				receipt, err := api.Edit(t.Context(), change)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if left := record(t, f, kernel.Accounts, "spare").Reconciliations; len(left) != 0 {
+					t.Fatalf("%d matches are left, want 0", len(left))
+				}
+				again, err := api.Reconciliation(t.Context(), "spare", nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !again.Resumed || !again.Statement.Day.Equal(day(3)) {
+					t.Fatalf("resumed statement = %+v", again.Statement)
+				}
+				if tc.hasDraft && again.Statement.Balance == nil {
+					t.Fatal("expected reopened draft to keep statement balance")
+				}
+				if !tc.hasDraft && again.Statement.Balance != nil {
+					t.Fatalf("currency changed: reopened draft should not keep old-currency balance %v", again.Statement.Balance)
+				}
+				if _, err := f.Kernel.Undo(t.Context(), receipt); err != nil {
+					t.Fatal(err)
+				}
+				if !reflect.DeepEqual(f.Store.Dump(), before) {
+					t.Fatal("undo did not bring the match back")
+				}
+			})
+		}
+	})
 }

@@ -336,6 +336,9 @@ func changeCurrency(tx *kernel.Tx, prior, next domain.Account) error {
 	if err := problems.Err(); err != nil || !switched {
 		return err
 	}
+	if err := kernel.ClearValue(tx, kernel.Values, reconcile.DraftKey(next.ID)); err != nil {
+		return err
+	}
 	history, err := kernel.List(tx, kernel.BalanceSnapshots)
 	if err != nil {
 		return err

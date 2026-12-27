@@ -15,9 +15,10 @@ import (
 // name of the account and the day of the newest statement it is about.
 const NoticeReopened = "accounts.notice.reopened"
 
-// reopen takes back every match with a statement that a change of transactions made untrue, whichever
-// area made the change. The newest of them is what the person is asked to match again: a balance
-// covers all entries before it, so when it is right, so are the earlier ones.
+// reopen takes back every match with a statement that a change of transactions or of the account
+// itself made untrue, whichever area made the change. The newest of them is what the person is
+// asked to match again: a balance covers all entries before it, so when it is right, so are the
+// earlier ones.
 func reopen(tx *kernel.Tx) error {
 	deltas, err := kernel.Deltas(tx, kernel.Transactions)
 	if err != nil {
@@ -31,9 +32,12 @@ func reopen(tx *kernel.Tx) error {
 			}
 		}
 	}
-	accountsBefore, err := beforeChange(tx)
+	accountsBefore, accountTouched, forced, err := accountChanges(tx)
 	if err != nil {
 		return err
+	}
+	for id := range accountTouched {
+		touched[id] = true
 	}
 	var after, before []domain.Transaction
 	for _, id := range slices.Sorted(maps.Keys(touched)) {
@@ -41,7 +45,7 @@ func reopen(tx *kernel.Tx) error {
 		if err != nil {
 			return err
 		}
-		if !found || !concerned(account, deltas) {
+		if !found || (!accountTouched[id] && !concerned(account, deltas)) {
 			continue
 		}
 		if after == nil {
@@ -55,7 +59,7 @@ func reopen(tx *kernel.Tx) error {
 			was = account
 		}
 		if err := reopenAccount(tx, account, func(match domain.Reconciliation) bool {
-			return !reconcile.Holds(account, after, match) && held(was, before, match)
+			return (forced[id] || !reconcile.Holds(account, after, match)) && held(was, before, match)
 		}); err != nil {
 			return err
 		}
@@ -80,7 +84,11 @@ func reopenAccount(tx *kernel.Tx, account domain.Account, untrue func(domain.Rec
 	if _, started, err := unfinished(tx, account); err != nil {
 		return err
 	} else if !started {
-		if err := keepUnfinished(tx, account, match{Statement: Statement{Balance: &last.StatementBalance, Day: last.Through()}}); err != nil {
+		stmt := Statement{Day: last.Through()}
+		if last.StatementBalance.Currency == "" || last.StatementBalance.Currency == account.Currency {
+			stmt.Balance = &last.StatementBalance
+		}
+		if err := keepUnfinished(tx, account, match{Statement: stmt}); err != nil {
 			return err
 		}
 	}
@@ -108,21 +116,38 @@ func concerned(account domain.Account, deltas []kernel.Delta[domain.Transaction]
 	})
 }
 
-// beforeChange returns the accounts the command changed as they were.
-func beforeChange(tx *kernel.Tx) (map[string]domain.Account, error) {
+// accountChanges returns the accounts the command changed as they were, which accounts had a change
+// that can alter a closed reconciliation (opening balance, sign, currency or kind), and which of
+// those always reopen every closed reconciliation (currency or kind).
+func accountChanges(tx *kernel.Tx) (before map[string]domain.Account, touched, forced map[string]bool, err error) {
 	deltas, err := kernel.Deltas(tx, kernel.Accounts)
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
-	out := make(map[string]domain.Account, len(deltas))
+	before = make(map[string]domain.Account, len(deltas))
+	touched = make(map[string]bool)
+	forced = make(map[string]bool)
 	for _, d := range deltas {
 		if d.Before != nil {
-			out[d.ID] = *d.Before
+			before[d.ID] = *d.Before
 		} else {
-			out[d.ID] = domain.Account{} // new, so it had no match
+			before[d.ID] = domain.Account{} // new, so it had no match
+		}
+		if d.Before == nil || d.After == nil || len(d.After.Reconciliations) == 0 {
+			continue
+		}
+		switch {
+		case d.Before.Currency != d.After.Currency,
+			d.Before.Type != d.After.Type,
+			d.Before.Class != d.After.Class:
+			touched[d.ID] = true
+			forced[d.ID] = true
+		case d.Before.OpeningBalance != d.After.OpeningBalance,
+			d.Before.LiabilitySign != d.After.LiabilitySign:
+			touched[d.ID] = true
 		}
 	}
-	return out, nil
+	return before, touched, forced, nil
 }
 
 // undone returns the rows as they were before the change.

@@ -44,4 +44,9 @@ func TestHolds(t *testing.T) {
 	if !Holds(account, []domain.Transaction{entry(2, 3, 40)}, match) {
 		t.Error("the difference that was accepted is not part of it")
 	}
+	euro := account
+	euro.Currency = "EUR"
+	if Holds(euro, []domain.Transaction{entry(2, 3, 40)}, match) {
+		t.Error("a match in another currency still holds")
+	}
 }

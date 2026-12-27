@@ -18,6 +18,9 @@ import (
 //
 // Rows of other accounts are ignored.
 func Holds(account domain.Account, rows []domain.Transaction, match domain.Reconciliation) bool {
+	if match.StatementBalance.Currency != "" && match.StatementBalance.Currency != account.Currency {
+		return false
+	}
 	then, now := big.NewInt(account.OpeningBalance.Amount), big.NewInt(account.OpeningBalance.Amount)
 	for _, t := range rows {
 		if t.AccountID != account.ID || !Covers(match, t) {
