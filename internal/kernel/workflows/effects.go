@@ -120,6 +120,9 @@ func (e *engine) changeTransaction(effect *workflow.Effect) (step, error) {
 		case !known:
 			fail(effect, ProblemCategoryGone)
 			return nil, nil
+		case txn.IsTransfer() || txn.IsBalanceCheckpoint():
+			skip(effect, ProblemAlreadySo)
+			return nil, nil
 		case txn.IsMoneyBack() && category.Kind == domain.KindIncome:
 			skip(effect, ProblemMoneyBack)
 			return nil, nil

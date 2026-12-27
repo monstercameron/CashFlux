@@ -171,6 +171,9 @@ func (p *plan) merge() {
 				}
 			}
 		}
+		if side.row.IsTransfer() {
+			side.row.ClearTransferExtras()
+		}
 		if row.ID == about.ID {
 			p.merged = side
 		}

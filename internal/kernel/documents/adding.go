@@ -111,10 +111,12 @@ func (v *verdict) book(tx *kernel.Tx, done *outcome) error {
 	case v.with != nil:
 		t := *v.with
 		done.Joined = &joined{
-			ID: t.ID, CategoryID: t.CategoryID, OtherID: t.TransferAccountID, GroupID: t.TransferGroupID,
+			ID: t.ID, CategoryID: t.CategoryID, Splits: slices.Clone(t.Splits), MoneyBack: t.MoneyBack,
+			BillAccountID: t.BillAccountID, SubscriptionName: t.SubscriptionName,
+			OtherID: t.TransferAccountID, GroupID: t.TransferGroupID,
 			BecameOtherID: v.plan.AccountID, BecameGroupID: v.plan.TransferGroupID,
 		}
-		t.CategoryID, t.TransferAccountID, t.TransferGroupID = "", v.plan.AccountID, v.plan.TransferGroupID
+		t.JoinTransfer(v.plan.AccountID, v.plan.TransferGroupID)
 		if err := kernel.Put(tx, kernel.Transactions, t); err != nil {
 			return err
 		}
@@ -339,8 +341,23 @@ func unjoin(tx *kernel.Tx, was *joined) error {
 		return err
 	}
 	t.TransferAccountID, t.TransferGroupID = was.OtherID, was.GroupID
-	if t.CategoryID == "" {
-		t.CategoryID = was.CategoryID
+	if !t.IsTransfer() {
+		if t.CategoryID == "" && !t.HasSplits() {
+			if len(was.Splits) > 0 {
+				t.Splits = slices.Clone(was.Splits)
+			} else {
+				t.CategoryID = was.CategoryID
+			}
+		}
+		if was.MoneyBack && t.Amount.IsPositive() && !t.IsBalanceCheckpoint() {
+			t.MoneyBack = true
+		}
+		if t.BillAccountID == "" {
+			t.BillAccountID = was.BillAccountID
+		}
+		if t.SubscriptionName == "" {
+			t.SubscriptionName = was.SubscriptionName
+		}
 	}
 	return kernel.Put(tx, kernel.Transactions, t)
 }

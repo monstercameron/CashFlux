@@ -33,7 +33,8 @@ func (w *world) plan(in *imported, verdicts []verdict) {
 			v.plan.Source = domain.TxnSourceManual
 		}
 		if other := v.other(w); other != nil {
-			v.plan.TransferAccountID, v.plan.Payee, v.plan.TransferGroupID = other.ID, other.Name, "import-group-"+hash(v.key)
+			v.plan.Payee = other.Name
+			v.plan.JoinTransfer(other.ID, "import-group-"+hash(v.key))
 			v.plan.Reviewed = true
 			continue
 		}

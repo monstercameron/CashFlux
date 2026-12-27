@@ -261,7 +261,7 @@ func (b *books) edited(tx *kernel.Tx, prior domain.Transaction, d Draft) domain.
 	next.Custom = withCustom(prior.Custom, d.Custom)
 	next = cleared(next, d.Cleared, tx.Now())
 	if prior.IsTransfer() {
-		next.MoneyBack = false
+		next.ClearTransferExtras()
 		return next
 	}
 	next.AccountID, next.Amount = d.AccountID, d.signed()

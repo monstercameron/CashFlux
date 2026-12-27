@@ -139,6 +139,21 @@ func TestATransferAndTheLineOfTheBank(t *testing.T) {
 	}
 }
 
+func TestMergingATransferWithAFileLineDropsPaymentExtras(t *testing.T) {
+	line := with(filed("line", 12), func(t *domain.Transaction) {
+		t.AccountID, t.Payee, t.Amount, t.Cleared = "sav", "DEPOSIT", usd(12_00), true
+		t.CategoryID, t.MoneyBack, t.BillAccountID, t.SubscriptionName = "food", true, "card", "Club"
+	})
+	f, api := household(t, append(moved("a", 10, ""), line)...)
+	rows, _ := merge(t, f, api, "line", nil)
+	wantRows(t, rows, "a-out", "a-in")
+	for _, id := range []string{"a-out", "a-in"} {
+		if rows[id].HasTransferExtras() {
+			t.Errorf("transfer side %s kept payment extras after merge: %+v", id, rows[id])
+		}
+	}
+}
+
 func TestWhatTheLenderSaidStays(t *testing.T) {
 	f, api := household(t, typed("typed", 10), filed("filed", 10))
 	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "loan", Name: "Car loan", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD", OpeningBalance: usd(-500_00)})

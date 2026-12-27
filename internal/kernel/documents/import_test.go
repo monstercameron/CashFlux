@@ -803,4 +803,30 @@ func TestTakeBackAfterSixImportsReloadAndDuplicateCategoryNames(t *testing.T) {
 			t.Errorf("booked category %q, want food-dup", txns[0].CategoryID)
 		}
 	})
+
+	t.Run("joining a transfer clears category, splits, money back, bill and subscription", func(t *testing.T) {
+		h := newHome(t)
+		kerneltest.Seed(t, h.Fixture, kernel.Transactions, domain.Transaction{
+			ID: "sav-in", AccountID: "savings", Date: on(time.June, 15), Desc: "Transfer",
+			Amount: money.New(250_00, "USD"), CategoryID: "food", MoneyBack: true,
+			BillAccountID: "card", SubscriptionName: "Gym",
+		})
+		r := h.read("join", "checking", "06/15/2026,TO SAVINGS,-250.00\n")
+		line := slices.Concat(r.Lines.Need, r.Lines.New, r.Lines.Here, r.Lines.Left)[0]
+		h.decide("join", Decision{Kind: Transfer, TransactionID: "sav-in"}, line.ID)
+		h.add("join")
+
+		got := h.transaction("sav-in")
+		if got.HasTransferExtras() {
+			t.Fatalf("transfer leg still carries payment extras: %+v", got)
+		}
+		if got.CategoryID != "" || len(got.Splits) != 0 || got.MoneyBack || got.BillAccountID != "" || got.SubscriptionName != "" {
+			t.Fatalf("expected all payment extras cleared, got %+v", got)
+		}
+		h.ok(h.s.TakeBack(t.Context(), "join", ChangedAsk))
+		restored := h.transaction("sav-in")
+		if restored.IsTransfer() || restored.CategoryID != "food" || !restored.MoneyBack || restored.BillAccountID != "card" || restored.SubscriptionName != "Gym" {
+			t.Fatalf("TakeBack did not restore joined transaction: %+v", restored)
+		}
+	})
 }

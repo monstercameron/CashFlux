@@ -158,6 +158,9 @@ func categoryField(n namesOf) field {
 		}
 		return Value{Names: lookUp(n.categories, ids), Split: true}
 	}, set: func(to *version, from version, fill bool) {
+		if to.row.IsTransfer() {
+			return
+		}
 		if fill && (to.row.HasSplits() || n.categories[to.row.CategoryID] != "") {
 			return
 		}
@@ -214,8 +217,10 @@ func (b *books) billField(n namesOf) field {
 		if !fill {
 			to.row.BillAccountID, to.row.SubscriptionName, to.due, to.debt = "", "", nil, nil
 		}
-		to.row.BillAccountID = cmp.Or(to.row.BillAccountID, from.row.BillAccountID)
-		to.row.SubscriptionName = cmp.Or(to.row.SubscriptionName, from.row.SubscriptionName)
+		if !to.row.IsTransfer() {
+			to.row.BillAccountID = cmp.Or(to.row.BillAccountID, from.row.BillAccountID)
+			to.row.SubscriptionName = cmp.Or(to.row.SubscriptionName, from.row.SubscriptionName)
+		}
 		to.due = cmp.Or(to.due, from.due)
 		// What a lender said about a payment is worth more than an estimate of it.
 		if to.debt == nil || from.debt != nil && to.debt.Estimated && !from.debt.Estimated && to.debt.DebtAccountID == from.debt.DebtAccountID {

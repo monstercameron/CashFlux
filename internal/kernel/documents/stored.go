@@ -187,12 +187,16 @@ type outcome struct {
 
 // joined is what a transaction was before it became one side of a transfer, and after.
 type joined struct {
-	ID            string `json:"id"`
-	CategoryID    string `json:"category,omitempty"`
-	OtherID       string `json:"other,omitempty"`
-	GroupID       string `json:"group,omitempty"`
-	BecameOtherID string `json:"becameOther"`
-	BecameGroupID string `json:"becameGroup"`
+	ID               string                 `json:"id"`
+	CategoryID       string                 `json:"category,omitempty"`
+	Splits           []domain.CategorySplit `json:"splits,omitempty"`
+	MoneyBack        bool                   `json:"moneyBack,omitempty"`
+	BillAccountID    string                 `json:"billAccount,omitempty"`
+	SubscriptionName string                 `json:"subscription,omitempty"`
+	OtherID          string                 `json:"other,omitempty"`
+	GroupID          string                 `json:"group,omitempty"`
+	BecameOtherID    string                 `json:"becameOther"`
+	BecameGroupID    string                 `json:"becameGroup"`
 }
 
 func readHead(r kernel.Reader, id string) (head, bool, error) {
