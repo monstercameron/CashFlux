@@ -145,12 +145,15 @@ func Series(acc domain.Account, txns []domain.Transaction, anchors []domain.Bala
 	return out
 }
 
-// NetWorthMinorAt sums each account's anchored balance at day, treating liability
-// balances as negative. history is the whole snapshot set (filtered per account
-// internally). All accounts are assumed to share one base currency — callers doing
-// multi-currency net worth should convert per account before summing; this helper
-// is the single-currency net-worth series companion to the per-account series and
-// keeps AC6's anchoring for the household total where currencies already match.
+// NetWorthMinorAt sums each account's anchored balance at day, respecting each
+// liability's stored sign convention (ADR 0002 Rule 1: liabilities stored as
+// positive owed flip sign via InflowSign() < 0; liabilities already stored as
+// negative owed contribute directly). history is the whole snapshot set
+// (filtered per account internally). All accounts are assumed to share one base
+// currency — callers doing multi-currency net worth should convert per account
+// before summing; this helper is the single-currency net-worth series companion
+// to the per-account series and keeps AC6's anchoring for the household total
+// where currencies already match.
 func NetWorthMinorAt(accounts []domain.Account, txns []domain.Transaction, history []domain.BalanceSnapshot, day time.Time) int64 {
 	var sum int64
 	for _, a := range accounts {
@@ -158,7 +161,7 @@ func NetWorthMinorAt(accounts []domain.Account, txns []domain.Transaction, histo
 			continue
 		}
 		bal := BalanceMinorAt(a, txns, ForAccount(history, a.ID), day)
-		if a.IsLiability() {
+		if a.InflowSign() < 0 {
 			sum -= bal
 		} else {
 			sum += bal
