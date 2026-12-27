@@ -247,7 +247,15 @@ func (d Details) writeDebt(a *domain.Account, add func(Field, Reason)) {
 	a.CreditLimit, a.MinPayment = money.Money{}, money.Money{}
 	a.DueDayOfMonth, a.StatementDay, a.Lender = 0, 0, ""
 	if a.Class != domain.ClassLiability {
+		a.LiabilitySign = ""
+		a.PaymentIncludes, a.PastPayments = nil, nil
+		a.TermMonths, a.OriginationDate = 0, time.Time{}
+		a.IncludeInPayoff = nil
 		return
+	}
+	if !a.IsInstallment() {
+		a.PaymentIncludes, a.PastPayments = nil, nil
+		a.TermMonths, a.OriginationDate = 0, time.Time{}
 	}
 	positive := func(field Field, value money.Money) money.Money {
 		value, ok := inCurrency(value, a.Currency)
@@ -262,7 +270,16 @@ func (d Details) writeDebt(a *domain.Account, add func(Field, Reason)) {
 		return money.Money{}
 	}
 	a.CreditLimit = positive(FieldCreditLimit, d.CreditLimit)
+	if a.IsInstallment() {
+		a.CreditLimit = money.Money{}
+	}
 	a.MinPayment = positive(FieldMinPayment, d.MinPayment)
+	if a.PaymentIncludes != nil && a.PaymentIncludes.Currency != a.Currency {
+		a.PaymentIncludes = nil
+	}
+	if a.PaymentIncludes != nil && a.PaymentIncludes.IsPositive() && a.MinPayment.Amount <= a.PaymentIncludes.Amount {
+		add(FieldMinPayment, Invalid)
+	}
 	if d.APR != nil {
 		if within(*d.APR, 0, maxRatePercent) {
 			*a = a.WithCorrectedRate(d.APR)
@@ -285,6 +302,7 @@ func (d Details) writeAsset(a *domain.Account, add func(Field, Reason)) {
 	a.LiquidityScore, a.StabilityScore = 0, 0
 	a.LockUntil = time.Time{}
 	if a.Class == domain.ClassLiability {
+		a.MonthlySavings = money.Money{}
 		return
 	}
 	if a.ExpectedReturnAPR = d.ExpectedReturn; !within(d.ExpectedReturn, minReturnPercent, maxRatePercent) {
@@ -299,7 +317,9 @@ func (d Details) writeAsset(a *domain.Account, add func(Field, Reason)) {
 	if a.StabilityScore = d.Stability; d.Stability < 0 || d.Stability > maxScore {
 		add(FieldStability, Range)
 	}
-	a.LockUntil = d.LockUntil
+	if IsLockable(a.Type) {
+		a.LockUntil = d.LockUntil
+	}
 }
 
 // writeShares writes who owns how much. ok is false when the split does not add up.
