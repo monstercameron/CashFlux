@@ -116,3 +116,45 @@ func TestHomeSharesTheSearchForCopies(t *testing.T) {
 		t.Errorf("Home searched for copies by itself: %+v", calls)
 	}
 }
+
+// TestComingBackToHomeWritesNothing checks that a return to Home a moment later is no new record, which
+// would be saved to disk and drop what other pages keep, while a later one and one after midnight are.
+func TestComingBackToHomeWritesNothing(t *testing.T) {
+	f := kerneltest.New(t)
+	start := time.Date(2026, time.December, 20, 23, 50, 0, 0, time.UTC)
+	f.Clock.Set(start)
+	api := New(f.Kernel)
+	kept := func() (hit bool) {
+		t.Helper()
+		_, calls, err := kernel.CheckCachedDeps(t.Context(), f.Kernel, kernelread.KeptCopies)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slices.ContainsFunc(calls, func(c kernel.CheckedCall) bool { return c.Name == "kernelread.copies" && c.Hit })
+	}
+	visit := func() int {
+		t.Helper()
+		receipt, err := api.Visit(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(receipt.Changes)
+	}
+	if visit() == 0 {
+		t.Fatal("the first visit was not recorded")
+	}
+	kept()
+	for _, step := range []struct {
+		at     time.Duration
+		writes bool
+	}{{time.Minute, false}, {4 * time.Minute, false}, {6 * time.Minute, true}, {9 * time.Minute, false}, {10*time.Minute + time.Second, true}, {5 * time.Minute, true}} {
+		f.Clock.Set(start.Add(step.at))
+		wrote := visit() > 0
+		if wrote != step.writes {
+			t.Errorf("a visit %s after the first wrote: %t, want %t", step.at, wrote, step.writes)
+		}
+		if got := kept(); got == wrote {
+			t.Errorf("a visit %s after the first left what other pages keep: %t", step.at, got)
+		}
+	}
+}

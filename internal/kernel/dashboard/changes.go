@@ -21,6 +21,11 @@ import (
 // absence is how long the dashboard must stay closed before opening it counts as a new visit.
 const absence = 45 * time.Minute
 
+// sameVisit is how soon after the last record coming back needs no new one. What changed is told by day,
+// so the exact minute says nothing, while every record is saved to disk and makes other pages work
+// their figures out again.
+const sameVisit = 5 * time.Minute
+
 // ChangesView is what WhatChanged needs to know about the page.
 type ChangesView struct {
 	// Adjustment is the description the app gives to balance corrections, in the person's language.
@@ -243,12 +248,17 @@ func (s service) Visit(ctx context.Context) (kernel.Receipt, error) {
 		if err != nil {
 			return err
 		}
-		if !last.IsZero() && tx.Now().Sub(last) >= absence {
+		now := tx.Now()
+		since := now.Sub(last)
+		if !last.IsZero() && since >= 0 && since < sameVisit && dateutil.DayStart(last.In(now.Location())).Equal(dateutil.DayStart(now)) {
+			return nil
+		}
+		if !last.IsZero() && since >= absence {
 			if err := remember(tx, keyVisitBaseline, last); err != nil {
 				return err
 			}
 		}
-		return remember(tx, keyVisitLast, tx.Now())
+		return remember(tx, keyVisitLast, now)
 	}})
 }
 
