@@ -3,13 +3,15 @@ SPDX-License-Identifier: MIT
 
 End-of-period movement and month-close arithmetic:
 - Leftover sweep (`leftover.go`, `budgeting.ComputeSweepWithRates`, `goals.EarmarkRoom`/`Earmark`):
-  eligibility filtering, all-or-nothing rate guard, per-budget non-overgiving, room capping,
+  eligibility filtering (including saving and tracking-only isolation), transfer-paid bill deduction
+  (`Budgets.periodLeft`), all-or-nothing rate guard, per-budget non-overgiving, room capping,
   conservation of account earmarks + free room, and exact undo inverse;
 - Month closing (`closing.go`, `monthclose.CopyBoosts`):
-  Over / Left partition conservation, saving-budget isolation, invalid-rate propagation,
-  idempotent raise copy with exact undo inverse, and AdjustPreview totals.
+  per-period Over / Left partition across every period ending in the closed month, transfer-paid
+  bill deduction, saving and tracking-only isolation, invalid-rate propagation, idempotent raise copy
+  with exact undo inverse, and AdjustPreview totals.
 
-Reuses `CashFlux.Budgets` (`adjusted`).
+Reuses `CashFlux.Budgets` (`adjusted`, `periodLeft`).
 Go: internal/kernel/budgets/leftover.go, internal/kernel/budgets/closing.go,
 internal/budgeting/sweep.go, internal/monthclose/monthclose.go.
 -/
@@ -24,21 +26,29 @@ structure SweepItem where
   participates : Bool
   alreadySwept : Bool
   isSaving : Bool
+  trackingOnly : Bool
   rollover : Bool
   isMonthly : Bool
   isEnvelope : Bool
   missingRate : Bool
-  remaining : Int      -- converted remaining in base currency (when !missingRate)
+  limit : Int
+  spent : Int
+  paidByTransfer : Nat
   deriving DecidableEq, Repr
+
+/-- What the budget's period truly left: `limit - spent - paidByTransfer`. -/
+def SweepItem.trulyLeft (b : SweepItem) : Int :=
+  Budgets.periodLeft (b.limit - b.spent) b.paidByTransfer
 
 /-- Whether a budget is eligible to participate in a leftover sweep.
 Mirrors `SweepConfig.eligibleForSweep` in `internal/budgeting/sweep.go` and `excluded` in `leftover.go`. -/
 def SweepItem.eligible (b : SweepItem) : Bool :=
-  b.participates && !b.alreadySwept && !b.isSaving && !b.rollover && b.isMonthly && !b.isEnvelope
+  b.participates && !b.alreadySwept && !b.isSaving && !b.trackingOnly &&
+    !b.rollover && b.isMonthly && !b.isEnvelope
 
-/-- What one budget contributes to the sweep: `0` when ineligible or non-positive, else `remaining`. -/
+/-- What one budget contributes to the sweep: `0` when ineligible or non-positive, else `trulyLeft`. -/
 def SweepItem.gives (b : SweepItem) : Int :=
-  if b.eligible && decide (0 < b.remaining) then b.remaining else 0
+  if b.eligible && decide (0 < b.trulyLeft) then b.trulyLeft else 0
 
 /-- Evaluate a leftover sweep across budgets when `enabled = true` and `pooled = false`.
 Returns `none` if any eligible budget has a missing exchange rate (all-or-nothing guard).
@@ -48,13 +58,20 @@ def sweepFound (enabled pooled : Bool) (items : List SweepItem) : Option Int :=
   else if items.any (fun b => b.eligible && b.missingRate) then none
   else some ((items.map SweepItem.gives).sum)
 
-/-- **No budget gives more than it has**, and ineligible or overspent budgets give nothing. -/
+/-- **Leftover is never more than what was really left**, and ineligible, overspent, or
+transfer-paid-exhausted budgets give nothing. -/
 theorem sweepItem_gives_bounds (b : SweepItem) :
-    0 ≤ b.gives ∧ b.gives ≤ max 0 b.remaining ∧
+    0 ≤ b.gives ∧ b.gives ≤ max 0 b.trulyLeft ∧ b.gives ≤ max 0 (b.limit - b.spent) ∧
     (b.eligible = false → b.gives = 0) ∧
-    (b.remaining ≤ 0 → b.gives = 0) := by
+    (b.trulyLeft ≤ 0 → b.gives = 0) := by
+  have htr : b.trulyLeft ≤ b.limit - b.spent := by
+    unfold SweepItem.trulyLeft Budgets.periodLeft Budgets.afterTransfer
+    omega
   unfold SweepItem.gives
-  refine ⟨?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · split
+    · rename_i h; simp only [Bool.and_eq_true, decide_eq_true_eq] at h; omega
+    · omega
   · split
     · rename_i h; simp only [Bool.and_eq_true, decide_eq_true_eq] at h; omega
     · omega
@@ -63,7 +80,7 @@ theorem sweepItem_gives_bounds (b : SweepItem) :
     · omega
   · intro he; simp [he]
   · intro hr
-    have hdec : decide (0 < b.remaining) = false := decide_eq_false (by omega)
+    have hdec : decide (0 < b.trulyLeft) = false := decide_eq_false (by omega)
     simp [hdec]
 
 /-- **All-or-nothing rate guard.** If any eligible budget lacks an exchange rate while the
@@ -143,13 +160,25 @@ theorem moveLeftover_undo_exact (found : Int) (st : EarmarkState) :
   simp only
   congr 1 <;> omega
 
-/-! ### Month closing partition (`closing.go`) -/
+/-! ### Month closing partition over every period ending in the month (`closing.go`) -/
 
-/-- One budget row examined by `service.Closing`. -/
-structure ClosingItem where
-  isSaving : Bool
+/-- One evaluated period of a budget that ends within the closed month. -/
+structure ClosingPeriod where
   valid : Bool
-  remaining : Int      -- remaining in base currency (when valid)
+  limit : Int
+  spent : Int
+  paidByTransfer : Nat
+  deriving DecidableEq, Repr
+
+/-- What one period truly left: `limit - spent - paidByTransfer`. -/
+def ClosingPeriod.trulyLeft (p : ClosingPeriod) : Int :=
+  Budgets.periodLeft (p.limit - p.spent) p.paidByTransfer
+
+/-- One budget examined by `service.Closing`, holding all of its periods that end within the month. -/
+structure ClosingBudget where
+  isSaving : Bool
+  trackingOnly : Bool
+  periods : List ClosingPeriod
   deriving DecidableEq, Repr
 
 /-- Output of `Closing` partition across spending budgets. -/
@@ -159,103 +188,223 @@ structure ClosingOut where
   missing : Bool
   deriving DecidableEq, Repr
 
-/-- Partition budgets into `OverTotal` (sum of `-remaining` for `remaining < 0`) and
-`Left` (sum of `remaining` for `remaining ≥ 0`), skipping saving budgets and flagging
-missing rates on both totals when any non-saving budget is invalid.
-Mirrors `closing.go:63-80`. -/
-def closingStep (acc : ClosingOut) (b : ClosingItem) : ClosingOut :=
-  if b.isSaving then acc
-  else if !b.valid then { acc with missing := true }
-  else if b.remaining < 0 then { acc with overTotal := acc.overTotal + (-b.remaining) }
-  else { acc with leftTotal := acc.leftTotal + b.remaining }
+/-- Combine one period into the closing totals, stopping on an invalid period (as `closeBudget` does). -/
+def closingPeriodsStep : ClosingOut → List ClosingPeriod → ClosingOut
+  | acc, [] => acc
+  | acc, p :: rest =>
+    if !p.valid then { acc with missing := true }
+    else
+      let rem := p.trulyLeft
+      let next :=
+        if rem < 0 then { acc with overTotal := acc.overTotal + (-rem) }
+        else { acc with leftTotal := acc.leftTotal + rem }
+      closingPeriodsStep next rest
 
-def closingTotals (items : List ClosingItem) : ClosingOut :=
-  items.foldl closingStep ⟨0, 0, false⟩
+/-- Partition all periods of one budget ending in the month, skipping saving and tracking-only budgets.
+Mirrors `service.Closing` and `picture.closeBudget` in `internal/kernel/budgets/closing.go`. -/
+def closingBudgetStep (acc : ClosingOut) (b : ClosingBudget) : ClosingOut :=
+  if b.isSaving || b.trackingOnly then acc
+  else closingPeriodsStep acc b.periods
 
-private theorem closingStep_add (a b : ClosingOut) (x : ClosingItem) :
-    closingStep ⟨a.overTotal + b.overTotal, a.leftTotal + b.leftTotal, a.missing || b.missing⟩ x =
-    let s := closingStep b x
-    ⟨a.overTotal + s.overTotal, a.leftTotal + s.leftTotal, a.missing || s.missing⟩ := by
-  unfold closingStep
-  cases x.isSaving <;> cases x.valid
-  all_goals simp only [Bool.not_true, Bool.not_false, Bool.false_eq_true, ↓reduceIte]
-  · simp [Bool.or_true]
-  · split <;> simp <;> omega
+def closingTotals (budgets : List ClosingBudget) : ClosingOut :=
+  budgets.foldl closingBudgetStep ⟨0, 0, false⟩
 
-private theorem foldl_closingStep_shift (a : ClosingOut) (items : List ClosingItem) :
+/-- Valid prefix of a budget's periods evaluated before any invalid period halts the loop. -/
+def validPrefix : List ClosingPeriod → List ClosingPeriod
+  | [] => []
+  | p :: rest => if p.valid then p :: validPrefix rest else []
+
+/-- All evaluated periods across all non-saving, non-tracking budgets. -/
+def evaluatedPeriods (budgets : List ClosingBudget) : List ClosingPeriod :=
+  (budgets.filter (fun b => !b.isSaving && !b.trackingOnly)).flatMap (fun b => validPrefix b.periods)
+
+private theorem closingPeriodsStep_shift (a : ClosingOut) (ps : List ClosingPeriod) :
     ∀ b : ClosingOut,
-      items.foldl closingStep ⟨a.overTotal + b.overTotal, a.leftTotal + b.leftTotal, a.missing || b.missing⟩ =
-      let s := items.foldl closingStep b
+      closingPeriodsStep ⟨a.overTotal + b.overTotal, a.leftTotal + b.leftTotal, a.missing || b.missing⟩ ps =
+      let s := closingPeriodsStep b ps
       ⟨a.overTotal + s.overTotal, a.leftTotal + s.leftTotal, a.missing || s.missing⟩ := by
-  induction items with
+  induction ps with
+  | nil => intro b; rfl
+  | cons p rest ih =>
+    intro b
+    unfold closingPeriodsStep
+    cases p.valid
+    · simp [Bool.or_true]
+    · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+      split
+      · have h1 := ih { b with overTotal := b.overTotal + -p.trulyLeft }
+        simpa [Int.add_assoc] using h1
+      · have h1 := ih { b with leftTotal := b.leftTotal + p.trulyLeft }
+        simpa [Int.add_assoc] using h1
+
+private theorem closingBudgetStep_add (a b : ClosingOut) (x : ClosingBudget) :
+    closingBudgetStep ⟨a.overTotal + b.overTotal, a.leftTotal + b.leftTotal, a.missing || b.missing⟩ x =
+    let s := closingBudgetStep b x
+    ⟨a.overTotal + s.overTotal, a.leftTotal + s.leftTotal, a.missing || s.missing⟩ := by
+  unfold closingBudgetStep
+  cases x.isSaving <;> cases x.trackingOnly
+  · simp only [Bool.or_self, Bool.false_eq_true, ↓reduceIte]
+    exact closingPeriodsStep_shift a x.periods b
+  all_goals simp
+
+private theorem foldl_closingBudgetStep_shift (a : ClosingOut) (bs : List ClosingBudget) :
+    ∀ b : ClosingOut,
+      bs.foldl closingBudgetStep ⟨a.overTotal + b.overTotal, a.leftTotal + b.leftTotal, a.missing || b.missing⟩ =
+      let s := bs.foldl closingBudgetStep b
+      ⟨a.overTotal + s.overTotal, a.leftTotal + s.leftTotal, a.missing || s.missing⟩ := by
+  induction bs with
   | nil => intro b; rfl
   | cons x xs ih =>
     intro b
     simp only [List.foldl_cons]
-    rw [closingStep_add a b x]
-    exact ih (closingStep b x)
+    rw [closingBudgetStep_add a b x]
+    exact ih (closingBudgetStep b x)
 
-private theorem closingTotals_cons (x : ClosingItem) (xs : List ClosingItem) :
+private theorem closingTotals_cons (x : ClosingBudget) (xs : List ClosingBudget) :
     closingTotals (x :: xs) =
-    let h := closingStep ⟨0, 0, false⟩ x
+    let h := closingBudgetStep ⟨0, 0, false⟩ x
     let t := closingTotals xs
     ⟨h.overTotal + t.overTotal, h.leftTotal + t.leftTotal, h.missing || t.missing⟩ := by
   unfold closingTotals
   simp only [List.foldl_cons]
-  have hz : closingStep ⟨0, 0, false⟩ x =
-      ⟨(closingStep ⟨0, 0, false⟩ x).overTotal + 0,
-       (closingStep ⟨0, 0, false⟩ x).leftTotal + 0,
-       (closingStep ⟨0, 0, false⟩ x).missing || false⟩ := by
-    cases closingStep ⟨0, 0, false⟩ x
+  have hz : closingBudgetStep ⟨0, 0, false⟩ x =
+      ⟨(closingBudgetStep ⟨0, 0, false⟩ x).overTotal + 0,
+       (closingBudgetStep ⟨0, 0, false⟩ x).leftTotal + 0,
+       (closingBudgetStep ⟨0, 0, false⟩ x).missing || false⟩ := by
+    cases closingBudgetStep ⟨0, 0, false⟩ x
     simp
   conv => lhs; rw [hz]
-  exact foldl_closingStep_shift _ xs ⟨0, 0, false⟩
+  exact foldl_closingBudgetStep_shift _ xs ⟨0, 0, false⟩
 
-/-- **Closing conservation.** Across all valid spending budgets,
-`Left - OverTotal = sum(remaining)`, with `0 ≤ OverTotal` and `0 ≤ Left`. -/
-theorem closingTotals_conserves (items : List ClosingItem) :
-    let c := closingTotals items
+private theorem closingPeriodsStep_conserves (ps : List ClosingPeriod) :
+    let c := closingPeriodsStep ⟨0, 0, false⟩ ps
     0 ≤ c.overTotal ∧ 0 ≤ c.leftTotal ∧
-    c.leftTotal - c.overTotal =
-      ((items.filter (fun b => !b.isSaving && b.valid)).map ClosingItem.remaining).sum := by
-  induction items with
-  | nil => simp [closingTotals]
+    c.leftTotal = ((validPrefix ps).map (fun p => max 0 p.trulyLeft)).sum ∧
+    c.leftTotal - c.overTotal = ((validPrefix ps).map ClosingPeriod.trulyLeft).sum := by
+  induction ps with
+  | nil => simp [closingPeriodsStep, validPrefix]
+  | cons p rest ih =>
+    dsimp only at ih ⊢
+    unfold closingPeriodsStep validPrefix
+    cases hp : p.valid
+    · simp
+    · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, List.map_cons, List.sum_cons]
+      split
+      · rename_i hneg
+        have hshift := closingPeriodsStep_shift ⟨-p.trulyLeft, 0, false⟩ rest ⟨0, 0, false⟩
+        simp only [Int.add_zero, Bool.false_or] at hshift
+        rw [show (⟨0 + -p.trulyLeft, 0, false⟩ : ClosingOut) = ⟨-p.trulyLeft + 0, 0 + 0, false || false⟩ by simp]
+        rw [closingPeriodsStep_shift ⟨-p.trulyLeft, 0, false⟩ rest ⟨0, 0, false⟩]
+        dsimp only
+        omega
+      · rename_i hnn
+        rw [show (⟨0, 0 + p.trulyLeft, false⟩ : ClosingOut) = ⟨0 + 0, p.trulyLeft + 0, false || false⟩ by simp]
+        rw [closingPeriodsStep_shift ⟨0, p.trulyLeft, false⟩ rest ⟨0, 0, false⟩]
+        dsimp only
+        omega
+
+/-- **Closing conservation and leftover bound.** Across all evaluated periods of all spending
+budgets ending in the month:
+1. `0 ≤ OverTotal` and `0 ≤ Left`.
+2. `Left` equals the exact sum of positive `trulyLeft` across those periods (never exceeding what
+   was really left after transfer-paid bills).
+3. `Left - OverTotal = sum(trulyLeft)`. -/
+theorem closingTotals_conserves (budgets : List ClosingBudget) :
+    let c := closingTotals budgets
+    let ps := evaluatedPeriods budgets
+    0 ≤ c.overTotal ∧ 0 ≤ c.leftTotal ∧
+    c.leftTotal = (ps.map (fun p => max 0 p.trulyLeft)).sum ∧
+    c.leftTotal - c.overTotal = (ps.map ClosingPeriod.trulyLeft).sum := by
+  induction budgets with
+  | nil => simp [closingTotals, evaluatedPeriods]
   | cons x xs ih =>
     dsimp only at ih ⊢
     rw [closingTotals_cons x xs]
-    rcases x with ⟨isSav, isVal, rem⟩
-    cases isSav <;> cases isVal
-    · simp only [closingStep, Bool.not_false, Bool.and_false, Bool.false_eq_true, ↓reduceIte,
-        List.filter_cons, Int.zero_add]
+    unfold evaluatedPeriods at ih ⊢
+    rcases x with ⟨isSav, isTrk, ps⟩
+    cases isSav <;> cases isTrk
+    · simp only [closingBudgetStep, Bool.or_self, Bool.not_false, Bool.and_true,
+        Bool.false_eq_true, ↓reduceIte, List.filter_cons, List.flatMap_cons,
+        List.map_append, List.sum_append]
+      have hp := closingPeriodsStep_conserves ps
+      dsimp only at hp
       omega
-    · simp only [closingStep, Bool.not_false, Bool.not_true, Bool.and_true, Bool.false_eq_true,
-        ↓reduceIte, List.filter_cons, List.map_cons, List.sum_cons]
-      split <;> dsimp only <;> omega
-    · simp only [closingStep, Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
-        List.filter_cons, Int.zero_add]
-      omega
-    · simp only [closingStep, Bool.not_true, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
-        List.filter_cons, Int.zero_add]
+    all_goals
+      simp only [closingBudgetStep, Bool.or_true, Bool.true_or, Bool.not_true,
+        Bool.false_and, Bool.and_false, Bool.false_eq_true, ↓reduceIte, List.filter_cons]
       omega
 
-/-- **Saving budgets are isolated from Closing Over/Left totals.** -/
-theorem closingTotals_saving_isolated (x : ClosingItem) (xs : List ClosingItem)
-    (hs : x.isSaving = true) :
+/-- **Leftover is never more than what was really left (nor plain remaining).** -/
+theorem closingTotals_left_le_plain_remaining (budgets : List ClosingBudget) :
+    (closingTotals budgets).leftTotal ≤
+      ((evaluatedPeriods budgets).map (fun p => max 0 (p.limit - p.spent))).sum := by
+  have heq := (closingTotals_conserves budgets).2.2.1
+  rw [heq]
+  have hle : ∀ ps : List ClosingPeriod,
+      (ps.map (fun p => max 0 p.trulyLeft)).sum ≤ (ps.map (fun p => max 0 (p.limit - p.spent))).sum := by
+    intro ps
+    induction ps with
+    | nil => simp
+    | cons p rest ih =>
+      have hp : p.trulyLeft ≤ p.limit - p.spent := by
+        unfold ClosingPeriod.trulyLeft Budgets.periodLeft Budgets.afterTransfer
+        omega
+      simp only [List.map_cons, List.sum_cons]
+      omega
+  exact hle (evaluatedPeriods budgets)
+
+/-- **Saving and tracking-only budgets are isolated from Closing Over/Left totals.** -/
+theorem closingTotals_saving_and_tracking_isolated (x : ClosingBudget) (xs : List ClosingBudget)
+    (h : x.isSaving = true ∨ x.trackingOnly = true) :
     closingTotals (x :: xs) = closingTotals xs := by
   unfold closingTotals
-  simp [closingStep, hs]
+  rcases h with hs | ht
+  · simp [closingBudgetStep, hs]
+  · simp [closingBudgetStep, ht]
 
-/-- **Any invalid spending budget marks Closing totals incomplete.** -/
-theorem closingTotals_invalid_marks_missing (items : List ClosingItem) (x : ClosingItem)
-    (hmem : x ∈ items) (hspend : x.isSaving = false) (hinv : x.valid = false) :
-    (closingTotals items).missing = true := by
-  induction items with
+/-- **Any invalid period in a spending budget marks Closing totals incomplete.** -/
+theorem closingTotals_invalid_marks_missing (budgets : List ClosingBudget) (x : ClosingBudget)
+    (hmem : x ∈ budgets) (hspend : x.isSaving = false) (htrk : x.trackingOnly = false)
+    (hinv : ∃ p ∈ x.periods, p.valid = false) :
+    (closingTotals budgets).missing = true := by
+  have hps : ∀ ps : List ClosingPeriod, (∃ p ∈ ps, p.valid = false) →
+      (closingPeriodsStep ⟨0, 0, false⟩ ps).missing = true := by
+    intro ps
+    induction ps with
+    | nil => intro ⟨_, hm, _⟩; simp at hm
+    | cons p rest ih =>
+      intro ⟨q, hq, hqv⟩
+      unfold closingPeriodsStep
+      cases hp : p.valid
+      · simp
+      · rcases List.mem_cons.mp hq with rfl | htail
+        · simp [hp] at hqv
+        · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+          split
+          · rw [show (⟨0 + -p.trulyLeft, 0, false⟩ : ClosingOut) = ⟨-p.trulyLeft + 0, 0 + 0, false || false⟩ by simp]
+            rw [closingPeriodsStep_shift ⟨-p.trulyLeft, 0, false⟩ rest ⟨0, 0, false⟩]
+            simp [ih ⟨q, htail, hqv⟩]
+          · rw [show (⟨0, 0 + p.trulyLeft, false⟩ : ClosingOut) = ⟨0 + 0, p.trulyLeft + 0, false || false⟩ by simp]
+            rw [closingPeriodsStep_shift ⟨0, p.trulyLeft, false⟩ rest ⟨0, 0, false⟩]
+            simp [ih ⟨q, htail, hqv⟩]
+  induction budgets with
   | nil => simp at hmem
   | cons y ys ih =>
     rw [closingTotals_cons y ys]
     rcases List.mem_cons.mp hmem with rfl | htail
-    · simp [closingStep, hspend, hinv]
+    · simp [closingBudgetStep, hspend, htrk, hps x.periods hinv]
     · simp [ih htail]
+
+/-- **Regression theorem (R7-specialist-15-4):** A weekly $100 budget with $300 spent in Week 2
+(and $0 in Weeks 1, 3, 4) reports $200 over and $300 left — never "$100 left, $0 over". -/
+theorem closingTotals_catches_later_week_overage :
+    closingTotals [⟨false, false, [
+      ⟨true, 10000, 0, 0⟩,
+      ⟨true, 10000, 30000, 0⟩,
+      ⟨true, 10000, 0, 0⟩,
+      ⟨true, 10000, 0, 0⟩
+    ]⟩] = ⟨20000, 30000, false⟩ := by
+  decide
 
 /-! ### Copying raises (`monthclose.CopyBoosts` / `CopyRaises`) and Undo -/
 

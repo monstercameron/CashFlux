@@ -62,23 +62,17 @@ func (s service) Closing(ctx context.Context, day time.Time, memberID string) (C
 		budgets := make([]domain.Budget, 0, len(p.views))
 		for _, v := range p.views {
 			budgets = append(budgets, v.Budget)
-			switch {
-			case v.Budget.IsSaving() || v.Budget.TrackingOnly:
-			case !v.Valid:
-				unknown = append(unknown, p.unratedIn(v)...)
-			default:
-				rem, err := budgeting.StatusLeft(v.Status)
-				if err != nil {
-					return Closing{}, err
-				}
-				if rem.IsNegative() {
-					amount := rem.Abs()
-					out.Over = append(out.Over, BudgetAmount{ID: v.Budget.ID, Name: v.Budget.Name, Amount: amount})
-					over = append(over, amount)
-				} else {
-					left = append(left, rem)
-				}
+			if v.Budget.IsSaving() || v.Budget.TrackingOnly {
+				continue
 			}
+			bOver, pOver, pLeft, pMissing, err := p.closeBudget(v, month, next)
+			if err != nil {
+				return Closing{}, err
+			}
+			if bOver.IsPositive() {
+				out.Over = append(out.Over, BudgetAmount{ID: v.Budget.ID, Name: v.Budget.Name, Amount: bOver})
+			}
+			over, left, unknown = append(over, pOver...), append(left, pLeft...), append(unknown, pMissing...)
 		}
 		if out.OverTotal, err = p.sum(r, over); err != nil {
 			return Closing{}, err
@@ -99,6 +93,41 @@ func (s service) Closing(ctx context.Context, day time.Time, memberID string) (C
 		slices.SortFunc(out.Raises, func(a, b BudgetAmount) int { return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID)) })
 		return out, nil
 	})
+}
+
+// closeBudget evaluates every period of v.Budget that ends within [month, next)
+// and splits what each period truly left into overages and leftovers.
+func (p picture) closeBudget(v budgeting.ViewBudget, month, next time.Time) (budgetOver money.Money, over, left []money.Money, unknown []string, err error) {
+	cur := v
+	if cur.Start.After(month) {
+		in := p.figures
+		in.ShowPrior, in.Period.Anchor = false, month
+		if in.Period, _ = in.Period.For(v.Budget, next); !in.Period.Anchor.Equal(cur.Start) {
+			cur = budgeting.EvaluateViewBudget(v.Budget, in)
+		}
+	}
+	for ; !cur.End.After(next); cur = p.after(cur) {
+		if !cur.Valid {
+			unknown = append(unknown, p.unratedIn(cur)...)
+			break
+		}
+		rem, remErr := budgeting.StatusLeft(cur.Status)
+		if remErr != nil {
+			return money.Money{}, nil, nil, nil, remErr
+		}
+		if rem.IsNegative() {
+			amount := rem.Abs()
+			if budgetOver.Currency == "" {
+				budgetOver = amount
+			} else if budgetOver, err = budgetOver.Add(amount); err != nil {
+				return money.Money{}, nil, nil, nil, err
+			}
+			over = append(over, amount)
+		} else {
+			left = append(left, rem)
+		}
+	}
+	return budgetOver, over, left, unknown, nil
 }
 
 // raisePeriods returns the starts of a budget's own period and of the one after it.

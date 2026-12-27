@@ -180,3 +180,96 @@ func TestEverydaySpendingStands(t *testing.T) {
 		t.Errorf("a month over its plan: %+v, %v", year.Months[2], err)
 	}
 }
+
+// Report R7-specialist-15-4: Closing a month must evaluate every period of a
+// weekly, biweekly, or semimonthly budget that ends in the month, using
+// StatusLeft so transfer-paid bills are deducted too.
+func TestClosingCountsEveryPeriodEndingInMonth(t *testing.T) {
+	runCase := func(t *testing.T, period domain.Period, payAnchor string, spendDay time.Time, closeDay time.Time, wantOver, wantLeft int64) {
+		t.Helper()
+		b := limit("food", 10000)
+		b.Period = period
+		f, api := small(t, b)
+		if payAnchor != "" {
+			savePrefs(t, f, `{"payCycleAnchor":"`+payAnchor+`"}`)
+		}
+		kerneltest.Seed(t, f, kernel.Transactions, spend("s1", "food", spendDay, 30000))
+		got, err := api.Closing(t.Context(), closeDay, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.OverTotal.Amount != usd(wantOver) || got.Left.Amount != usd(wantLeft) {
+			t.Errorf("%s spent $300 on %s (closing %s): Over=%v Left=%v, want %v / %v",
+				period, spendDay.Format(time.DateOnly), closeDay.Format("2006-01"),
+				got.OverTotal.Amount, got.Left.Amount, usd(wantOver), usd(wantLeft))
+		}
+		if wantOver > 0 {
+			if len(got.Over) != 1 || got.Over[0].ID != "food" || got.Over[0].Amount != usd(wantOver) {
+				t.Errorf("%s Over list = %+v, want single food entry of %d", period, got.Over, wantOver)
+			}
+		} else if len(got.Over) != 0 {
+			t.Errorf("%s Over list = %+v, want empty", period, got.Over)
+		}
+	}
+
+	feb := date(time.February, 15)
+	mar := date(time.March, 15)
+
+	// Specialist-15 report table for February 2026 ($100 limit, $300 spent):
+	t.Run("monthly Feb 3", func(t *testing.T) { runCase(t, domain.PeriodMonthly, "", date(time.February, 3), feb, 20000, 0) })
+	t.Run("monthly Feb 10", func(t *testing.T) { runCase(t, domain.PeriodMonthly, "", date(time.February, 10), feb, 20000, 0) })
+	t.Run("monthly Feb 27", func(t *testing.T) { runCase(t, domain.PeriodMonthly, "", date(time.February, 27), feb, 20000, 0) })
+
+	// Weekly (default Sunday start): 4 weeks end in Feb 2026 ([Feb 1..8), [8..15), [15..22), [22..Mar 1)).
+	t.Run("weekly Feb 3", func(t *testing.T) { runCase(t, domain.PeriodWeekly, "", date(time.February, 3), feb, 20000, 30000) })
+	t.Run("weekly Feb 10", func(t *testing.T) { runCase(t, domain.PeriodWeekly, "", date(time.February, 10), feb, 20000, 30000) })
+	t.Run("weekly Feb 27", func(t *testing.T) { runCase(t, domain.PeriodWeekly, "", date(time.February, 27), feb, 20000, 30000) })
+
+	// Biweekly (default Sunday grid: [Jan 25..Feb 8) and [Feb 8..Feb 22) end in Feb; [Feb 22..Mar 8) ends in Mar).
+	t.Run("biweekly default Feb 3", func(t *testing.T) { runCase(t, domain.PeriodBiweekly, "", date(time.February, 3), feb, 20000, 10000) })
+	t.Run("biweekly default Feb 10", func(t *testing.T) { runCase(t, domain.PeriodBiweekly, "", date(time.February, 10), feb, 20000, 10000) })
+	t.Run("biweekly default Feb 27 closes in March", func(t *testing.T) {
+		runCase(t, domain.PeriodBiweekly, "", date(time.February, 27), feb, 0, 20000)
+		runCase(t, domain.PeriodBiweekly, "", date(time.February, 27), mar, 20000, 10000)
+	})
+
+	// Biweekly anchored on Feb 1: [Feb 1..15) and [Feb 15..Mar 1) both end in Feb.
+	t.Run("biweekly anchored Feb 3", func(t *testing.T) {
+		runCase(t, domain.PeriodBiweekly, "2026-02-01", date(time.February, 3), feb, 20000, 10000)
+	})
+	t.Run("biweekly anchored Feb 10", func(t *testing.T) {
+		runCase(t, domain.PeriodBiweekly, "2026-02-01", date(time.February, 10), feb, 20000, 10000)
+	})
+	t.Run("biweekly anchored Feb 27", func(t *testing.T) {
+		runCase(t, domain.PeriodBiweekly, "2026-02-01", date(time.February, 27), feb, 20000, 10000)
+	})
+
+	// Semimonthly: [Feb 1..16) and [Feb 16..Mar 1) both end in Feb.
+	t.Run("semimonthly Feb 3", func(t *testing.T) {
+		runCase(t, domain.PeriodSemimonthly, "", date(time.February, 3), feb, 20000, 10000)
+	})
+	t.Run("semimonthly Feb 27", func(t *testing.T) {
+		runCase(t, domain.PeriodSemimonthly, "", date(time.February, 27), feb, 20000, 10000)
+	})
+
+	// Two overspent weeks in the same budget combine into one Over entry.
+	t.Run("weekly overspent in two weeks combines into one Over entry", func(t *testing.T) {
+		b := limit("food", 10000)
+		b.Period = domain.PeriodWeekly
+		f, api := small(t, b)
+		kerneltest.Seed(t, f, kernel.Transactions,
+			spend("w1", "food", date(time.February, 3), 15000),
+			spend("w2", "food", date(time.February, 10), 30000),
+		)
+		got, err := api.Closing(t.Context(), feb, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.OverTotal.Amount != usd(25000) || got.Left.Amount != usd(20000) {
+			t.Errorf("Over=%v Left=%v, want $250 / $200", got.OverTotal.Amount, got.Left.Amount)
+		}
+		if len(got.Over) != 1 || got.Over[0].Amount != usd(25000) {
+			t.Errorf("Over list = %+v, want single $250 entry", got.Over)
+		}
+	})
+}
