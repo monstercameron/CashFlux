@@ -87,6 +87,7 @@ var pageWords = map[string]string{
 	"web.recurring.need.cardOffer":   "{name} was paid only with {card}. Mark it on {card} so it is not taken off your cash.",
 	"web.recurring.act.review":       "Review",
 	"web.recurring.act.move":         "Move money",
+	"web.recurring.need.overdrawn":   "{name} is overdrawn by {amount}.",
 	"web.recurring.need.short":       "{name} may be short by {amount} {day}.",
 	"web.recurring.need.short.after": "{name} may be short by {amount} {day}, after {bill}.",
 

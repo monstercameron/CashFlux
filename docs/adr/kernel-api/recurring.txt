@@ -1,5 +1,6 @@
 The exported API of internal/kernel/recurring. Written by: go run ./tools/kernelgate -update
 
+const AccountOverdrawn
 const AccountShort
 const BelowKeep
 const Calm

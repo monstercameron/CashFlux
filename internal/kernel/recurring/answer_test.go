@@ -297,6 +297,35 @@ func TestNeeds(t *testing.T) {
 	}
 }
 
+func TestNeedsReportsOverdrawnPayingAccountFirst(t *testing.T) {
+	// R7-14-5: Joint Checking is -$1,820 with a late gym bill ($50), while another account runs short.
+	f, api := setup(t, called("gym", "Gym", usd(-50_00), day(3, 3)))
+	second := domain.Account{
+		ID: "sav", Name: "Backup", Type: domain.TypeChecking, Class: domain.ClassAsset,
+		OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Currency: "USD", OpeningBalance: usd(10_00),
+	}
+	idleOver := domain.Account{
+		ID: "idle", Name: "Idle Overdrawn", Type: domain.TypeChecking, Class: domain.ClassAsset,
+		OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Currency: "USD", OpeningBalance: usd(-500_00),
+	}
+	kerneltest.Seed(t, f, kernel.Accounts, second, idleOver)
+	kerneltest.Seed(t, f, kernel.Transactions, spend("over", "Overdraft", day(3, 1), usd(-1_820_00)))
+	rent := called("rent", "Rent", usd(-200_00), day(3, 25))
+	rent.AccountID = "sav"
+	paycheck := called("pay", "Pay", usd(500_00), day(3, 25))
+	paycheck.AccountID = "idle"
+	kerneltest.Seed(t, f, kernel.Recurring, rent, paycheck)
+
+	got := pageOf(t, api, View{}).Needs
+	want := []Need{
+		{Kind: AccountOverdrawn, ID: "chk", Name: "Checking", Amount: kernel.Total{Amount: usd(1_820_00)}, Day: day(3, 18)},
+		{Kind: AccountShort, ID: "sav", Name: "Backup", Cause: "Rent", Amount: kernel.Total{Amount: usd(190_00)}, Day: day(3, 25)},
+	}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("got  %+v\nwant %+v", got, want)
+	}
+}
+
 func TestItem(t *testing.T) {
 	f, api := lived(t)
 	if _, err := api.Pay(t.Context(), Payment{ID: "gym", Due: day(3, 10), Amount: usd(3140)}); err != nil {

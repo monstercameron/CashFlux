@@ -40,6 +40,11 @@ func (p *page) opening(ctx context.Context, s sheet, rev recurring.Review) *desi
 		out.Links = append(out.Links, widgets.Action{ID: "pay", Label: kit.Msg("web.recurring.link.pay"),
 			Href: "?" + url.Values{openVerb: {design.OpenNew}, wayKey: {comesIn}}.Encode()})
 	}
+	for _, need := range s.Needs {
+		if need.Kind == recurring.AccountOverdrawn || need.Kind == recurring.AccountShort {
+			out.Attention = append(out.Attention, attention(ctx, s, need))
+		}
+	}
 	for _, stretch := range s.Ahead {
 		if stretch.Kind != recurring.StretchLate {
 			continue
@@ -49,7 +54,9 @@ func (p *page) opening(ctx context.Context, s sheet, rev recurring.Review) *desi
 		}
 	}
 	for _, need := range s.Needs {
-		out.Attention = append(out.Attention, attention(ctx, s, need))
+		if need.Kind != recurring.AccountOverdrawn && need.Kind != recurring.AccountShort {
+			out.Attention = append(out.Attention, attention(ctx, s, need))
+		}
 	}
 	for _, offer := range rev.CardOffers {
 		out.Attention = append(out.Attention, cardOfferAttention(offer))
@@ -86,11 +93,18 @@ func (p *page) lateAttention(ctx context.Context, s sheet, due recurring.Due) de
 func attention(ctx context.Context, s sheet, need recurring.Need) design.Attention {
 	name, amount := design.Word("name", need.Name), design.Word("amount", design.AmountText(need.Amount.Amount))
 	id := string(need.Kind) + "-" + need.ID + need.Name
-	if need.Kind == recurring.ChargingAgain {
+	switch need.Kind {
+	case recurring.ChargingAgain:
 		return design.Attention{
 			ID: id, Tone: design.Watch, Text: design.Say("web.recurring.need.charging", name, amount, design.Word("day", onDay(ctx, need.Day, s.Today))),
 			Action: widgets.Action{ID: "do-" + id, Label: kit.Msg("web.recurring.act.review"), Href: panel{openVerb, checkID}.href()},
 		}
+	case recurring.AccountOverdrawn:
+		out := design.Attention{ID: id, Tone: design.Bad, Text: design.Say("web.recurring.need.overdrawn", name, amount)}
+		if s.CanEdit {
+			out.Action = widgets.Action{ID: "do-" + id, Label: kit.Msg("web.recurring.act.move"), Href: transferTo(need.ID, need.Amount.Amount)}
+		}
+		return out
 	}
 	out := design.Attention{ID: id, Tone: design.Bad, Text: after("web.recurring.need.short", need.Cause, name, amount, design.Word("day", onDay(ctx, need.Day, s.Today)))}
 	if s.CanEdit {

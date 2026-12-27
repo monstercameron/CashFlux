@@ -3,6 +3,7 @@
 package recurring
 
 import (
+	"cmp"
 	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/cancelwatch"
@@ -45,21 +46,43 @@ func (b records) opening(f dues.Forecast) (Opening, error) {
 	return out, nil
 }
 
-// needs lists the accounts that run short, the soonest first, and then what still charges although it
-// was cancelled.
+// needs lists overdrawn accounts that pay a bill (largest overdraft first), then accounts that run
+// short (soonest first), and then what still charges although it was cancelled.
 func (b records) needs(r kernel.Reader) ([]Need, error) {
-	var out []Need
+	var overdrawn, short []Need
+	until := b.Today.AddDate(0, 0, warnDays)
 	for _, account := range b.CashAccounts() {
-		short, found, err := b.RunsShort(account.ID, b.Today.AddDate(0, 0, warnDays))
+		forecast, known, err := b.AccountForecast(account.ID, until)
 		if err != nil {
 			return nil, err
 		}
-		if found {
-			out = append(out, Need{Kind: AccountShort, ID: short.AccountID, Name: short.Account, Cause: short.Cause,
-				Amount: kernel.Total{Amount: short.Amount}, Day: short.Day})
+		if !known {
+			continue
+		}
+		if !forecast.Overdrawn.Amount.IsZero() {
+			if slices.ContainsFunc(forecast.Events, func(d dues.Due) bool { return d.Amount.IsNegative() }) {
+				overdrawn = append(overdrawn, Need{Kind: AccountOverdrawn, ID: account.ID, Name: account.Name,
+					Amount: forecast.Overdrawn, Day: b.Today})
+			}
+			continue
+		}
+		for _, day := range forecast.Days {
+			if day.Amount.IsNegative() {
+				amount, err := day.Amount.NegChecked()
+				if err != nil {
+					return nil, err
+				}
+				short = append(short, Need{Kind: AccountShort, ID: account.ID, Name: account.Name,
+					Cause: forecast.Largest(day.Day), Amount: kernel.Total{Amount: amount}, Day: day.Day})
+				break
+			}
 		}
 	}
-	slices.SortStableFunc(out, func(a, b Need) int { return a.Day.Compare(b.Day) })
+	slices.SortStableFunc(overdrawn, func(a, b Need) int {
+		return cmp.Or(cmp.Compare(b.Amount.Amount.Amount, a.Amount.Amount.Amount), cmp.Compare(a.ID, b.ID))
+	})
+	slices.SortStableFunc(short, func(a, b Need) int { return a.Day.Compare(b.Day) })
+	out := append(overdrawn, short...)
 	cancelled, err := kernel.List(r, kernel.Cancellations)
 	if err != nil {
 		return nil, err

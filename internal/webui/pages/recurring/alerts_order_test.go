@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package recurring_test
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
+)
+
+// R7-14-2: three late bills ($2,010) with Joint Checking at $485.64 must not push
+// "Joint Checking may be short by $1,524.36 today" and its "Move money" button off Bills.
+func TestShortAccountStaysVisibleWithThreeLateBills(t *testing.T) {
+	app := webuitest.New(t)
+	app.Clock.Set(time.Date(2026, time.December, 27, 12, 0, 0, 0, time.UTC))
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts, domain.Account{
+		ID: "acct-checking", Name: "Joint Checking", Type: domain.TypeChecking, Class: domain.ClassAsset,
+		OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Currency: "USD", OpeningBalance: usd(485_64),
+	})
+	kerneltest.Seed(t, app.Fixture, kernel.Recurring,
+		domain.Recurring{ID: "b1", Label: "Rent", Amount: usd(-1_500_00), Cadence: domain.CadenceMonthly, NextDue: time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC), AccountID: "acct-checking"},
+		domain.Recurring{ID: "b2", Label: "Power", Amount: usd(-310_00), Cadence: domain.CadenceMonthly, NextDue: time.Date(2026, time.December, 10, 0, 0, 0, 0, time.UTC), AccountID: "acct-checking"},
+		domain.Recurring{ID: "b3", Label: "Internet", Amount: usd(-200_00), Cadence: domain.CadenceMonthly, NextDue: time.Date(2026, time.December, 15, 0, 0, 0, 0, time.UTC), AccountID: "acct-checking"},
+	)
+
+	s := open(t, app, "/recurring")
+	s.WaitFor("short account alert", has(s, "Joint Checking may be short by $1,524.36 today", "Move money"))
+}
+
+// R7-14-5: an overdrawn account that pays a bill must be surfaced first on Bills with "Move money".
+func TestOverdrawnPayingAccountShownFirstWithMoveMoney(t *testing.T) {
+	app := webuitest.New(t)
+	app.Clock.Set(time.Date(2026, time.December, 27, 12, 0, 0, 0, time.UTC))
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts,
+		domain.Account{
+			ID: "acct-checking", Name: "Joint Checking", Type: domain.TypeChecking, Class: domain.ClassAsset,
+			OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Currency: "USD", OpeningBalance: usd(-1_820_00),
+		},
+		domain.Account{
+			ID: "acct-savings", Name: "Savings", Type: domain.TypeSavings, Class: domain.ClassAsset,
+			OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Currency: "USD", OpeningBalance: usd(12_000_00),
+		},
+	)
+	kerneltest.Seed(t, app.Fixture, kernel.Recurring,
+		domain.Recurring{ID: "gym", Label: "Gym", Amount: usd(-50_00), Cadence: domain.CadenceMonthly, NextDue: time.Date(2026, time.December, 3, 0, 0, 0, 0, time.UTC), AccountID: "acct-checking"},
+	)
+
+	s := open(t, app, "/recurring")
+	s.WaitFor("overdrawn alert", has(s, "Joint Checking is overdrawn by $1,820.", "Move money"))
+	text := s.Text()
+	overPos := strings.Index(text, "Joint Checking is overdrawn by $1,820.")
+	latePos := strings.Index(text, "Gym of $50 was due Dec 3.")
+	if overPos < 0 || latePos < 0 || overPos > latePos {
+		t.Fatalf("overdrawn alert (pos %d) should come before late bill (pos %d)", overPos, latePos)
+	}
+	move := s.Find("link", "Move money")
+	if href, _ := move.Attr("href"); href != "/accounts?amount=1820.00&open=transfer&to=acct-checking" {
+		t.Errorf("Move money href = %q", href)
+	}
+}

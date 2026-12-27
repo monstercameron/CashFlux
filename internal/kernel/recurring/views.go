@@ -147,7 +147,9 @@ type NeedKind string
 
 // The kinds of needs, from the worst.
 const (
-	AccountShort NeedKind = "account-short"
+	// AccountOverdrawn is an account that pays a bill and is already below zero today.
+	AccountOverdrawn NeedKind = "account-overdrawn"
+	AccountShort     NeedKind = "account-short"
 	// ChargingAgain is a subscription that still charges after it was cancelled.
 	ChargingAgain NeedKind = "still-charging"
 )

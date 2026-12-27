@@ -5807,6 +5807,7 @@
 		"web.recurring.need.cardOffer": "{name} se pagó solo con {card}. Ponla en {card} para que no se reste de tu efectivo.",
 		"web.recurring.need.charging": "{name} ha cobrado {amount} desde que la cancelaste {day}.",
 		"web.recurring.need.late": "{name} de {amount} venció {day}.",
+		"web.recurring.need.overdrawn": "{name} está en descubierto por {amount}.",
 		"web.recurring.need.short": "A {name} le pueden faltar {amount} {day}.",
 		"web.recurring.need.short.after": "A {name} le pueden faltar {amount} {day}, después de {bill}.",
 		"web.recurring.none.clear": "Quitar filtros",
