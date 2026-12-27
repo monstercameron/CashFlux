@@ -144,6 +144,20 @@ func TestAPaymentThatComesBackUndoneLeavesNoPaidMark(t *testing.T) {
 	}
 }
 
+// The phone was away for more than a year and has no list of its changes any more. The laptop paid the
+// same bill and undid that. The payment goes, so its paid mark goes too.
+func TestAnUndoneBillLosesItsMarkWithoutAListOfChanges(t *testing.T) {
+	phone, laptop := paperPair(t)
+	phone.do("by-phone", "recurring.pay", paperDay, "", payRent(1200))
+	laptop.do("by-laptop", "recurring.pay", paperDay.Add(time.Hour), "", payRent(1200))
+	laptop.do("undo", "recurring.pay.undo", paperDay.Add(2*time.Hour), "by-laptop", takeRentBack)
+
+	got, _ := phone.combine(laptop, nil, paperDay.AddDate(2, 0, 0))
+	if paid := len(got.Transactions) > 0; paid != strings.Contains(got.KV[bills.PaidKey], rentMark) {
+		t.Errorf("payments %v with the marks %s", amountsOf(got), got.KV[bills.PaidKey])
+	}
+}
+
 // An account that the laptop removed stays, because the phone still used it. An older payment on it,
 // which another choice had dropped, comes back with the account. Its command comes back too.
 func TestAPaymentThatComesBackWithItsAccountIsNotNamedAsLost(t *testing.T) {

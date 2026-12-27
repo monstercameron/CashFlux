@@ -5,6 +5,7 @@ package syncengine
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"slices"
 	"strings"
 
@@ -517,5 +518,63 @@ func SavedListLostAnyItem(table, key, before, after string) (isList, lost bool) 
 		return true, false
 	default:
 		return true, true
+	}
+}
+
+// takeOffRemoved takes out of the lists of one side what the commands of the other side that stay took
+// off theirs. Without the changes since both had the same, an item that only one side has could be new
+// there or gone here. The history of the other side tells when it is gone: the mark of a payment that
+// was undone goes together with the payment.
+func takeOffRemoved(
+	ds *store.Dataset, other store.Dataset,
+	commands []auditlog.Entry, trans map[string]map[RecordKey][2]string,
+	choice map[RecordKey]MergePreference, side MergePreference, adjusted *map[RecordKey]bool,
+) {
+	removed := map[RecordKey]map[string]bool{}
+	for _, e := range commands {
+		if choice[RecordKey{Table: auditLogTable, ID: e.ID}] != side {
+			continue
+		}
+		for rk, delta := range trans[e.ID] {
+			before, okB := parseJSONObject(delta[0])
+			after, okA := parseJSONObject(delta[1])
+			if !okB || !okA {
+				continue
+			}
+			for item := range before {
+				if _, stayed := after[item]; !stayed {
+					if removed[rk] == nil {
+						removed[rk] = map[string]bool{}
+					}
+					removed[rk][item] = true
+				}
+			}
+		}
+	}
+	for _, rk := range sortedKeys(removed) {
+		mine, okM := parseJSONObject(datasetValue(*ds, rk.Table, rk.ID))
+		theirs, okT := parseJSONObject(datasetValue(other, rk.Table, rk.ID))
+		if !okM || !okT {
+			continue
+		}
+		had := len(mine)
+		for item := range removed[rk] {
+			if _, there := theirs[item]; !there { // it may have been put back since
+				delete(mine, item)
+			}
+		}
+		if len(mine) == had {
+			continue
+		}
+		raw, err := json.Marshal(mine)
+		if err != nil {
+			continue // values that were read as JSON can be written as JSON
+		}
+		ds.KV, ds.SettingsKV = maps.Clone(ds.KV), maps.Clone(ds.SettingsKV)
+		setDatasetValue(ds, rk.Table, rk.ID, string(raw))
+		if *adjusted == nil {
+			*adjusted = map[RecordKey]bool{}
+		}
+		(*adjusted)[rk] = true
 	}
 }
