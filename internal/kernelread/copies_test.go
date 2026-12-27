@@ -177,3 +177,68 @@ func TestCopiesStreamMatchesFullSliceAndCopiesFromSkipsRecurringRead(t *testing.
 		t.Fatalf("CopiesFrom read recurring table %d times, want 0", gotReads)
 	}
 }
+
+func TestCopiesAvoidsPerBucketSliceAllocs(t *testing.T) {
+	f := kerneltest.New(t, func(c *kernel.Config) { c.VerifyReads = false })
+	kerneltest.Seed(t, f, kernel.Accounts,
+		domain.Account{ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD"},
+	)
+	base := time.Date(2020, time.January, 1, 0, 0, 0, 0, time.UTC)
+	// 2,400 transactions across 800 distinct repeating amounts (3x each, 30 days apart — not duplicates)
+	// plus 2 real same-day duplicate pairs.
+	txns := make([]domain.Transaction, 0, 2404)
+	for i := range 2400 {
+		bucket := i % 800
+		occ := i / 800
+		txns = append(txns, domain.Transaction{
+			ID:        fmt.Sprintf("rep-%04d", i),
+			AccountID: "chk",
+			Payee:     fmt.Sprintf("Shop %d", bucket%40),
+			Date:      base.AddDate(0, 0, occ*30+bucket%20),
+			Amount:    money.New(int64(-1000-bucket*7), "USD"),
+			Source:    domain.TxnSourceImported,
+		})
+	}
+	txns = append(txns,
+		domain.Transaction{ID: "dup-1a", AccountID: "chk", Payee: "Bakery", Date: base.AddDate(0, 0, 5), Amount: money.New(-4250, "USD"), Source: domain.TxnSourceManual},
+		domain.Transaction{ID: "dup-1b", AccountID: "chk", Payee: "Bakery", Date: base.AddDate(0, 0, 5), Amount: money.New(-4250, "USD"), Source: domain.TxnSourceImported, SourceDocID: "d1"},
+		domain.Transaction{ID: "dup-2a", AccountID: "chk", Payee: "Cafe", Date: base.AddDate(0, 0, 12), Amount: money.New(-975, "USD"), Source: domain.TxnSourceManual},
+		domain.Transaction{ID: "dup-2b", AccountID: "chk", Payee: "Cafe", Date: base.AddDate(0, 0, 14), Amount: money.New(-975, "USD"), Source: domain.TxnSourceImported, SourceDocID: "d1"},
+	)
+	kerneltest.Seed(t, f, kernel.Transactions, txns...)
+
+	// Warm the kernel decoded table so we measure Copies work, not initial JSON decoding.
+	got := read(t, f, kernelread.Copies)
+	want := read(t, f, func(r kernel.Reader) ([]dedupe.Copies, error) {
+		hh, err := kernel.Settings(r)
+		if err != nil {
+			return nil, err
+		}
+		all, err := kernel.List(r, kernel.Transactions)
+		if err != nil {
+			return nil, err
+		}
+		accts, err := kernel.List(r, kernel.Accounts)
+		if err != nil {
+			return nil, err
+		}
+		return kernelread.CopiesFrom(r, all, accts, nil, nil, kernelread.Rates(hh))
+	})
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("Copies mismatch:\n got=%+v\nwant=%+v", got, want)
+	}
+	if len(got) != 2 {
+		t.Fatalf("got %d duplicate groups, want 2", len(got))
+	}
+
+	// Before intrusive linked lists, 800 repeating buckets allocated >1,600 slice objects in copyCandidates alone.
+	allocs := testing.AllocsPerRun(5, func() {
+		if _, err := kernel.Query(t.Context(), f.Kernel, kernelread.Copies); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Logf("kernelread.Copies allocs on 2,404 txns (800 repeating buckets): %.0f", allocs)
+	if allocs > 400 {
+		t.Fatalf("kernelread.Copies allocated %.0f objects (want <= 400; per-bucket slice regression)", allocs)
+	}
+}

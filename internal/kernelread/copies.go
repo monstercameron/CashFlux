@@ -70,43 +70,38 @@ func upperCurrency(s string) string {
 // copyCandidates streams kernel.Transactions via kernel.Each and returns only transfers plus
 // transactions that share (account, currency, amount) with another transaction within dedupe.Near
 // days. Any other transaction is dropped by dedupe.Find and cannot participate in a duplicate group.
+// Uses intrusive per-key linked lists and one reusable scratch slice so multi-year ledgers do not
+// allocate a slice per repeating (account, currency, amount) key.
 func copyCandidates(r kernel.Reader) ([]domain.Transaction, error) {
-	first := make(map[copyKey]copyHit, 256)
-	var multi map[copyKey][]copyHit
-	var transfers []domain.Transaction
+	first := make(map[copyKey]int, 256) // stores idx+1; 0 means empty
+	var next []int                      // stores next idx+1; 0 means end
+	var days []int64
+	transferCount := 0
 	idx := 0
 	if err := kernel.Each(r, kernel.Transactions, func(t domain.Transaction) error {
 		cur := idx
 		idx++
+		next = append(next, 0)
+		days = append(days, 0)
 		if t.IsBalanceCheckpoint() {
 			return nil
 		}
 		if t.IsTransfer() {
-			transfers = append(transfers, t)
+			transferCount++
 		}
 		key := copyKey{account: t.AccountID, currency: upperCurrency(t.Amount.Currency), amount: t.Amount.Amount}
-		hit := copyHit{day: dayNumber(t.Date), idx: cur}
-		if prev, ok := first[key]; !ok {
-			first[key] = hit
-		} else {
-			if multi == nil {
-				multi = make(map[copyKey][]copyHit, 64)
-			}
-			hits := multi[key]
-			if len(hits) == 0 {
-				hits = append(hits, prev)
-			}
-			multi[key] = append(hits, hit)
-		}
+		days[cur] = dayNumber(t.Date)
+		next[cur] = first[key]
+		first[key] = cur + 1
 		return nil
 	}); err != nil {
 		return nil, err
 	}
-	keep, nearCount := markNearCopies(multi, idx)
-	if nearCount == 0 {
-		return transfers, nil
+	keep, nearCount := markNearCopies(first, next, days, idx)
+	if nearCount == 0 && transferCount == 0 {
+		return nil, nil
 	}
-	candidates := make([]domain.Transaction, 0, len(transfers)+nearCount)
+	candidates := make([]domain.Transaction, 0, transferCount+nearCount)
 	i := 0
 	if err := kernel.Each(r, kernel.Transactions, func(t domain.Transaction) error {
 		cur := i
@@ -124,11 +119,20 @@ func copyCandidates(r kernel.Reader) ([]domain.Transaction, error) {
 	return candidates, nil
 }
 
-func markNearCopies(multi map[copyKey][]copyHit, total int) ([]bool, int) {
+func markNearCopies(first map[copyKey]int, next []int, days []int64, total int) ([]bool, int) {
 	var keep []bool
+	var bucket []copyHit
 	nearCount := 0
-	for _, hits := range multi {
-		slices.SortFunc(hits, func(a, b copyHit) int {
+	for _, head := range first {
+		if next[head-1] == 0 {
+			continue
+		}
+		bucket = bucket[:0]
+		for p := head; p != 0; p = next[p-1] {
+			idx := p - 1
+			bucket = append(bucket, copyHit{day: days[idx], idx: idx})
+		}
+		slices.SortFunc(bucket, func(a, b copyHit) int {
 			if a.day < b.day {
 				return -1
 			}
@@ -137,8 +141,8 @@ func markNearCopies(multi map[copyKey][]copyHit, total int) ([]bool, int) {
 			}
 			return 0
 		})
-		for j, h := range hits {
-			if (j > 0 && h.day-hits[j-1].day <= dedupe.Near) || (j+1 < len(hits) && hits[j+1].day-h.day <= dedupe.Near) {
+		for j, h := range bucket {
+			if (j > 0 && h.day-bucket[j-1].day <= dedupe.Near) || (j+1 < len(bucket) && bucket[j+1].day-h.day <= dedupe.Near) {
 				if keep == nil {
 					keep = make([]bool, total)
 				}
