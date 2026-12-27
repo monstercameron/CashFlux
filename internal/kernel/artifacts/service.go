@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/fileuse"
@@ -34,12 +35,50 @@ type book struct {
 	uses     map[string][]fileuse.Use
 }
 
+var fileUsesDeps = []string{
+	kernel.Accounts.Table(),
+	kernel.Transactions.Table(),
+	kernel.Goals.Table(),
+	kernel.Placements.Table(),
+	kernel.CustomPages.Table(),
+	kernel.Categories.Table(),
+	kernel.Artifacts.Table(),
+	kernel.Molecules.Table(),
+	kernel.Values.Table(),
+}
+
+func cloneFileUses(in map[string][]fileuse.Use) map[string][]fileuse.Use {
+	if in == nil {
+		return nil
+	}
+	out := make(map[string][]fileuse.Use, len(in))
+	for k, list := range in {
+		cloned := make([]fileuse.Use, len(list))
+		for i, u := range list {
+			if u.Amount != nil {
+				amt := *u.Amount
+				u.Amount = &amt
+			}
+			cloned[i] = u
+		}
+		out[k] = cloned
+	}
+	return out
+}
+
+func cachedFileUses(r kernel.Reader, now time.Time) (map[string][]fileuse.Use, error) {
+	key := dateutil.CalendarDayUTC(now).Format(time.DateOnly) + "\x00" + now.Location().String()
+	return kernel.Cached(r, "artifacts.fileUses", key, fileUsesDeps, cloneFileUses, func() (map[string][]fileuse.Use, error) {
+		return fileuse.Of(r, now)
+	})
+}
+
 func (s *service) book(r kernel.Reader) (*book, error) {
 	now, today := s.k.Now(), s.k.Today()
 	if tx, ok := r.(*kernel.Tx); ok {
 		now, today = tx.Now(), tx.Today()
 	}
-	uses, err := fileuse.Of(r, now)
+	uses, err := cachedFileUses(r, now)
 	return &book{now: now, today: today, memberID: s.k.Actor().MemberID, canEdit: s.k.Allows(kernel.EditRecords), uses: uses}, err
 }
 
@@ -49,12 +88,15 @@ func (s *service) bookFile(r kernel.Reader, fileID string) (*book, error) {
 		now, today = tx.Now(), tx.Today()
 	}
 	b := &book{now: now, today: today, memberID: s.k.Actor().MemberID, canEdit: s.k.Allows(kernel.EditRecords)}
-	uses, err := fileuse.OfFile(r, now, fileID)
+	if fileID == "" {
+		return b, nil
+	}
+	uses, err := cachedFileUses(r, now)
 	if err != nil {
 		return b, err
 	}
-	if len(uses) > 0 {
-		b.uses = map[string][]fileuse.Use{fileID: uses}
+	if list := uses[fileID]; len(list) > 0 {
+		b.uses = map[string][]fileuse.Use{fileID: list}
 	}
 	return b, nil
 }
