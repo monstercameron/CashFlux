@@ -1,3 +1,7 @@
+## 2026-12-26 — The speed check can measure Reports
+
+Reports had no figures at all, only a timeout of two minutes. Its lower sections load within 300 pixels of the window, and the check waited for them without scrolling. It now looks only at what is in or near the window. First figure, 3,000 transactions, on a developer machine and not on the runner: 6.0 s until it stands still, with one pause of 5.9 s. That is the slowest page of all, and it was hidden by the timeout.
+
 ## 2026-12-26 — Planning: a late answer brought a tried year back
 
 CI failed once on `TestRetirement`: after Undo the page stayed on 2056. The sheet that was already replaced still set the shared `tried` when its question was answered. It now looks at its context first. The new test holds the answer back until the person has gone back, and failed every time before the fix. No other worksheet waits for the kernel before it sets something.

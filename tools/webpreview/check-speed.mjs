@@ -12,7 +12,7 @@
 //
 // Measures:
 //   download   KB transferred (encodedDataLength) when navigating to the page after app boot
-//   open       ms from navigation until settled (no aria-busy, 500ms quiet), 4x CPU + Fast 4G
+//   open       ms from navigation until settled (nothing busy in or near the window, 500ms quiet), 4x CPU + Fast 4G
 //   tap        ms from tapping the first safe control on the page to next paint (Event Timing / rAF)
 //   pause      ms longest main-thread longtask while opening
 //   holds      MB extra live heap while open, after double runtime.GC()
@@ -183,11 +183,17 @@ const inPage = () => {
     history.pushState({}, "", address);
     dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
   };
+  // A section further down than NearMargin (internal/stopgap/near.go) loads once somebody scrolls to
+  // it, so the page is ready although that section still says it is busy.
+  w.busy = () => [...document.querySelectorAll('main [aria-busy="true"]')].some((e) => {
+    const r = e.getBoundingClientRect();
+    return r.bottom > -300 && r.top < innerHeight + 300;
+  });
   w.calm = () => {
     w.long.push(...long.takeRecords());
     const mine = w.long.filter((l) => l.startTime + l.duration > w.start);
     const end = Math.max(w.last, ...mine.map((l) => l.startTime + l.duration));
-    if (!w.last || performance.now() - end < 500 || document.querySelector('main [aria-busy="true"]')) return null;
+    if (!w.last || performance.now() - end < 500 || w.busy()) return null;
     return {
       time: end - w.start,
       pause: Math.max(0, ...mine.map((l) => l.duration)),
