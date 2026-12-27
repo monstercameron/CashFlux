@@ -20,7 +20,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
-	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/safespend"
 	"github.com/monstercameron/CashFlux/internal/waiting"
@@ -69,11 +68,11 @@ type Account struct {
 
 // Read loads the book. now is the kernel's clock.
 func Read(r kernel.Reader, now time.Time) (Book, error) {
-	list, err := dues.Read(r, now)
+	debts, err := kernelread.ReadDebts(r, now)
 	if err != nil {
 		return Book{}, err
 	}
-	return readFrom(r, list)
+	return readFrom(r, now, debts)
 }
 
 // ReadShared is Read for a caller that loaded accounts, transactions and items already.
@@ -82,15 +81,14 @@ func ReadShared(r kernel.Reader, now time.Time, accounts []domain.Account, trans
 	if err != nil {
 		return Book{}, err
 	}
+	return readFrom(r, now, debts)
+}
+
+func readFrom(r kernel.Reader, now time.Time, debts *kernelread.Debts) (Book, error) {
 	list, err := dues.ReadFromDebts(r, now, debts)
 	if err != nil {
 		return Book{}, err
 	}
-	return readFrom(r, list)
-}
-
-func readFrom(r kernel.Reader, list dues.Book) (Book, error) {
-	var err error
 	b := Book{Book: list, free: map[string]Account{}}
 	if b.All, err = kernel.List(r, kernel.Goals); err != nil {
 		return b, err
@@ -102,7 +100,7 @@ func readFrom(r kernel.Reader, list dues.Book) (Book, error) {
 	if err != nil {
 		return b, err
 	}
-	return b, b.work(links)
+	return b, b.work(links, debts)
 }
 
 // With returns the book as it would be with other goals. Accounts and the usual month stay.
@@ -146,7 +144,7 @@ func (b Book) WithContribution(goalID string, monthly money.Money) (Book, bool, 
 	return b, true, nil
 }
 
-func (b *Book) work(links []domain.TxnLink) error {
+func (b *Book) work(links []domain.TxnLink, debts *kernelread.Debts) error {
 	var err error
 	b.netted = budgeting.NewNettedLedger(b.Transactions, links)
 	if b.Month, err = cashflow.Typical(b.netted, b.Accounts, b.Rates, b.Today, usualMonths); err != nil {
@@ -159,7 +157,7 @@ func (b *Book) work(links []domain.TxnLink) error {
 	if b.leaving, err = b.going(); err != nil {
 		return err
 	}
-	if b.balances, err = ledger.BalancesThrough(b.Accounts, b.Transactions, b.Today); err != nil {
+	if b.balances, err = debts.Balances(); err != nil {
 		return err
 	}
 	b.SetBalances(b.balances)

@@ -40,6 +40,8 @@ type Debts struct {
 	rows         map[string][]domain.Transaction
 	rowsIdx      map[string][]int
 	stored       map[string]money.Money
+	balances     map[string]money.Money
+	balancesErr  error
 	bills        repay.Household
 	dueDates     DueDates
 	transactions []domain.Transaction
@@ -86,7 +88,13 @@ func readDebts(r kernel.Reader, now time.Time, accounts []domain.Account, all []
 	}
 	d.transactions = all
 	// The error is about the first account that could not be worked out; all of those are missing.
-	d.stored, _ = ledger.BalancesThrough(d.InUse, all, d.Today)
+	d.balances, d.balancesErr = ledger.BalancesThrough(accounts, all, d.Today)
+	d.stored = make(map[string]money.Money, len(d.InUse))
+	for _, account := range d.InUse {
+		if balance, ok := d.balances[account.ID]; ok {
+			d.stored[account.ID] = balance
+		}
+	}
 	d.bills = (repay.Household{Accounts: d.InUse, Rows: d.Rows, Stated: d.Stated, Today: d.Today}).Remembering()
 	links, err := kernel.List(r, kernel.TxnLinks)
 	if err != nil {
@@ -118,6 +126,10 @@ func (d *Debts) Payable() repay.Household { return d.bills }
 func (d *Debts) SharedLists() (DueDates, []domain.Account, []domain.Recurring, []domain.Transaction) {
 	return d.dueDates, d.accounts, d.items, d.transactions
 }
+
+// Balances returns what every account holds at the end of today, as ledger.BalancesThrough does. Nobody
+// may change the map.
+func (d *Debts) Balances() (map[string]money.Money, error) { return d.balances, d.balancesErr }
 
 // takenBack returns the question whether somebody undid the booking of a due date that is not booked now.
 // It reads the history once, and only when somebody asks.
