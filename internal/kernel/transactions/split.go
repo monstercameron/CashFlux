@@ -232,7 +232,7 @@ func (s service) Split(ctx context.Context, split Split) (kernel.Receipt, error)
 		}
 		if len(split.Lines) == 0 {
 			if t.HasSplits() {
-				t.CategoryID, t.Splits = b.firstCategory(t.Splits), nil
+				t.SetCategory(b.firstCategory(t.Splits))
 			}
 			return kernel.Put(tx, kernel.Transactions, t)
 		}
@@ -254,7 +254,7 @@ func (s service) Split(ctx context.Context, split Split) (kernel.Receipt, error)
 			}
 			parts[i] = domain.CategorySplit{CategoryID: line.CategoryID, MemberID: line.MemberID, Amount: amount}
 		}
-		t.CategoryID, t.Splits = "", parts
+		t.SetSplits(parts)
 		return kernel.Put(tx, kernel.Transactions, lookedAt(t))
 	})
 }

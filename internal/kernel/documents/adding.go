@@ -344,9 +344,9 @@ func unjoin(tx *kernel.Tx, was *joined) error {
 	if !t.IsTransfer() {
 		if t.CategoryID == "" && !t.HasSplits() {
 			if len(was.Splits) > 0 {
-				t.Splits = slices.Clone(was.Splits)
+				t.SetSplits(slices.Clone(was.Splits))
 			} else {
-				t.CategoryID = was.CategoryID
+				t.SetCategory(was.CategoryID)
 			}
 		}
 		if was.MoneyBack && t.Amount.IsPositive() && !t.IsBalanceCheckpoint() {

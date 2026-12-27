@@ -26,3 +26,23 @@ func (t *Transaction) ClearTransferExtras() {
 func (t Transaction) HasTransferExtras() bool {
 	return t.IsTransfer() && (t.CategoryID != "" || len(t.Splits) > 0 || t.MoneyBack || t.BillAccountID != "" || t.SubscriptionName != "")
 }
+
+// SetSplits sets the category breakdown of t and clears its single CategoryID when splits are
+// present, so a split payment never carries a stale category of its own.
+func (t *Transaction) SetSplits(splits []CategorySplit) {
+	t.Splits = splits
+	if len(splits) > 0 {
+		t.CategoryID = ""
+	}
+}
+
+// SetCategory sets the single category of t and clears any splits.
+func (t *Transaction) SetCategory(categoryID string) {
+	t.CategoryID = categoryID
+	t.Splits = nil
+}
+
+// HasStaleSplitCategory reports whether a split payment also carries a CategoryID of its own.
+func (t Transaction) HasStaleSplitCategory() bool {
+	return t.HasSplits() && t.CategoryID != ""
+}

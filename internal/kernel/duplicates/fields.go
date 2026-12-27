@@ -164,7 +164,11 @@ func categoryField(n namesOf) field {
 		if fill && (to.row.HasSplits() || n.categories[to.row.CategoryID] != "") {
 			return
 		}
-		to.row.CategoryID, to.row.Splits = from.row.CategoryID, slices.Clone(from.row.Splits)
+		if from.row.HasSplits() {
+			to.row.SetSplits(slices.Clone(from.row.Splits))
+		} else {
+			to.row.SetCategory(from.row.CategoryID)
+		}
 	}}
 }
 

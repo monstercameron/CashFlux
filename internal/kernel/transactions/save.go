@@ -272,7 +272,7 @@ func (b *books) edited(tx *kernel.Tx, prior domain.Transaction, d Draft) domain.
 	}
 	next.MoneyBack = d.ComesIn && d.MoneyBack
 	if prior.HasSplits() {
-		next.Splits = txnlinks.ScaleSplits(prior.Splits, prior.Amount.Amount, next.Amount.Amount)
+		next.SetSplits(txnlinks.ScaleSplits(prior.Splits, prior.Amount.Amount, next.Amount.Amount))
 	} else {
 		next.CategoryID = d.CategoryID
 		next.Reviewed = prior.Reviewed || byPerson(tx.Context()) && txnprov.ConfirmsCategory(prior, next)

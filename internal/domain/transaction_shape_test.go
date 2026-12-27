@@ -53,3 +53,22 @@ func TestJoinTransferClearsExtras(t *testing.T) {
 		})
 	}
 }
+
+func TestSetSplitsAndSetCategory(t *testing.T) {
+	row := Transaction{ID: "t1", CategoryID: "c-old", Amount: money.New(-100_00, "USD")}
+	row.SetSplits([]CategorySplit{
+		{CategoryID: "c-a", Amount: money.New(-60_00, "USD")},
+		{CategoryID: "c-b", Amount: money.New(-40_00, "USD")},
+	})
+	if row.HasStaleSplitCategory() || row.CategoryID != "" || len(row.Splits) != 2 {
+		t.Fatalf("SetSplits left stale category: %+v", row)
+	}
+	row.CategoryID = "c-stale"
+	if !row.HasStaleSplitCategory() {
+		t.Fatal("expected HasStaleSplitCategory to report stale CategoryID")
+	}
+	row.SetCategory("c-new")
+	if row.HasStaleSplitCategory() || row.CategoryID != "c-new" || len(row.Splits) != 0 {
+		t.Fatalf("SetCategory left splits: %+v", row)
+	}
+}

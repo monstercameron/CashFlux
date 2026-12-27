@@ -197,12 +197,12 @@ func (w *world) divide(t domain.Transaction, p purchase) domain.Transaction {
 	switch {
 	case !ok:
 	case len(proposal.Splits) == 1:
-		t.CategoryID, t.Splits = proposal.Splits[0].CategoryID, nil
+		t.SetCategory(proposal.Splits[0].CategoryID)
 		if t.CategoryID != "" && !partChoseCategory(p, t.CategoryID) {
 			t.Reviewed = before.Reviewed && t.CategoryID == before.CategoryID
 		}
 	default:
-		t.Splits = proposal.Splits
+		t.SetSplits(proposal.Splits)
 	}
 	return t
 }

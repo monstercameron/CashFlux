@@ -410,4 +410,26 @@ func TestReceiptDiscountsCurrenciesAndForeignOrders(t *testing.T) {
 			t.Errorf("got need %+v", r.Lines.Need)
 		}
 	})
+
+	t.Run("receipt splitting a categorized payment clears its stale CategoryID", func(t *testing.T) {
+		h := newHome(t)
+		kerneltest.Seed(t, h.Fixture, kernel.Categories, domain.Category{ID: "temp", Name: "Temporary", Kind: domain.KindExpense})
+		h.change("pay", func(x *domain.Transaction) {
+			x.AccountID, x.Date, x.Desc, x.Amount, x.CategoryID, x.Source = "checking", on(time.June, 14), "SUPERMART", money.New(-100_00, "USD"), "temp", domain.TxnSourceManual
+		})
+		r := h.receipt("split-rec", "SUPERMART\n06/14/2026\nApples 60.00\nSoap 40.00\nTOTAL 100.00\n", File{TransactionID: "pay"})
+		h.ok(h.s.Categorize(t.Context(), "split-rec", "food", r.Receipt.Lines[0].ID))
+		h.ok(h.s.Categorize(t.Context(), "split-rec", "home", r.Receipt.Lines[1].ID))
+		h.add("split-rec")
+
+		after := h.transaction("pay")
+		if !after.HasSplits() || after.CategoryID != "" || after.HasStaleSplitCategory() {
+			t.Fatalf("receipt split kept stale CategoryID: %+v", after)
+		}
+		h.ok(h.s.TakeBack(t.Context(), "split-rec", ChangedAsk))
+		restored := h.transaction("pay")
+		if restored.HasSplits() || restored.CategoryID != "temp" {
+			t.Fatalf("TakeBack did not restore original category: %+v", restored)
+		}
+	})
 }

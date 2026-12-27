@@ -68,7 +68,7 @@ func (b *books) refiled(t domain.Transaction, categoryID string) (domain.Transac
 	if t.CategoryID == categoryID && !t.HasSplits() {
 		return t, ""
 	}
-	t.CategoryID, t.Splits = categoryID, nil
+	t.SetCategory(categoryID)
 	return lookedAt(t), ""
 }
 

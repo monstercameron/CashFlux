@@ -107,7 +107,7 @@ func (b *books) categorize(tx *kernel.Tx, choices []Categorized) error {
 			if code := b.wrongCategory(choice.CategoryID, t.Amount.IsPositive(), t.IsMoneyBack(), t); code != "" {
 				return problem("category", code)
 			}
-			t.CategoryID, t.Splits = choice.CategoryID, nil
+			t.SetCategory(choice.CategoryID)
 			t = lookedAt(t)
 			t.Reviewed = byPerson(tx.Context()) // what the assistant files is not the person's own habit
 			if err := kernel.Put(tx, kernel.Transactions, t); err != nil {
