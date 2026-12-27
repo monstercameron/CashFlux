@@ -391,7 +391,7 @@ func (b *books) plan(now shown) (*Plan, error) {
 	out.Interest = b.amount(interest)
 	handed := now.ending
 	if now.extra != 0 {
-		if handed, err = b.run(0, now.by); err != nil {
+		if handed, err = b.runSummary(0, now.by); err != nil {
 			return nil, err
 		}
 	}
@@ -420,7 +420,7 @@ func (b *books) plan(now shown) (*Plan, error) {
 	for _, by := range []payoff.Strategy{payoff.Avalanche, payoff.Snowball} {
 		result := now.ending
 		if by != now.by {
-			if result, err = b.run(now.extra, by); err != nil {
+			if result, err = b.runSummary(now.extra, by); err != nil {
 				return nil, err
 			}
 		}

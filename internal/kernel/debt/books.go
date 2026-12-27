@@ -153,6 +153,21 @@ func (b *books) run(extra int64, by payoff.Strategy) (ending, error) {
 	return run(b.debts(), b.clocks(), extra, by)
 }
 
+func (b *books) runSummary(extra int64, by payoff.Strategy) (ending, error) {
+	sum, ok, err := payoff.PlanSummaryChecked(b.debts(), extra, by)
+	if err != nil || !ok {
+		return ending{}, err
+	}
+	when := b.clocks()
+	out := ending{ends: true, Outcome: repay.Outcome{Interest: sum.TotalInterest}}
+	for i, months := range sum.DebtMonths {
+		if last := when[i].at(months); last.After(out.Last) {
+			out.Last = last
+		}
+	}
+	return out, nil
+}
+
 // byThemselves is each debt at today's minimum until it is gone, without handing anything on.
 func (b *books) byThemselves() (ending, error) {
 	out := ending{ends: true}
@@ -181,12 +196,18 @@ func (b *books) needed(extra int64, by payoff.Strategy) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
+	debts := b.debts()
 	clears := func(extra int64) bool {
-		_, ok, err := payoff.BuildPlanChecked(b.debts(), extra, by)
+		ok, err := payoff.ClearsChecked(debts, extra, by)
 		return ok && err == nil
 	}
-	low, step := extra, int64(1)
+	low := extra
+	step := max(int64(1), least/10)
 	high, err := money.Add(low, step)
+	if err != nil {
+		step = 1
+		high, err = money.Add(low, step)
+	}
 	for err == nil && !clears(high) {
 		if step > math.MaxInt64/2 {
 			return 0, money.ErrOverflow
