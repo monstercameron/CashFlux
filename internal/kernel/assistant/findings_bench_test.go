@@ -3,7 +3,10 @@
 package assistant
 
 import (
+	"context"
 	"fmt"
+	"reflect"
+	"sync/atomic"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -94,4 +97,78 @@ func BenchmarkFindingsSummary3000(b *testing.B) {
 			}
 		}
 	})
+}
+
+type assistantCountingStore struct {
+	kernel.Storage
+	history atomic.Int64
+}
+
+func (c *assistantCountingStore) List(ctx context.Context, at kernel.Version, table string) ([]kernel.Record, error) {
+	if table == kernel.History.Table() {
+		c.history.Add(1)
+	}
+	return c.Storage.List(ctx, at, table)
+}
+
+func TestPageWithoutFindingsMatchesPageAndSkipsDebtsOnLargeHousehold(t *testing.T) {
+	h := seedLargeHousehold(t, 3000)
+	// Add a transfer pair, a refund pair, and a split in last month so readPageStart is verified on all mixed kinds.
+	kerneltest.Seed(t, h.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "tr-out", AccountID: "chk", TransferAccountID: "sav", TransferGroupID: "tr1", Date: day(2, 10), Payee: "Transfer", Amount: usd(-20_000)},
+		domain.Transaction{ID: "tr-in", AccountID: "sav", TransferAccountID: "chk", TransferGroupID: "tr1", Date: day(2, 10), Payee: "Transfer", Amount: usd(20_000)},
+		domain.Transaction{ID: "buy-ref", AccountID: "chk", CategoryID: "food", Date: day(2, 12), Payee: "Market", Amount: usd(-15_000)},
+		domain.Transaction{ID: "ret-ref", AccountID: "chk", CategoryID: "food", Date: day(2, 14), Payee: "Market", Amount: usd(5_000)},
+		domain.Transaction{ID: "split-tx", AccountID: "chk", Date: day(2, 15), Payee: "Store", Amount: usd(-9_000),
+			Splits: []domain.CategorySplit{{CategoryID: "food", Amount: usd(-6_000)}, {CategoryID: "fun", Amount: usd(-3_000)}}},
+	)
+	kerneltest.Seed(t, h.Fixture, kernel.TxnLinks,
+		domain.TxnLink{ID: "lnk-ref", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"buy-ref", "ret-ref"}},
+	)
+	counting := &assistantCountingStore{Storage: h.Store}
+	k, err := kernel.New(kernel.Config{Storage: counting, Clock: h.Clock, Identity: h.Identity, VerifyReads: false})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := service{k: k, outside: Outside{Talker: h.service}}
+	base, err := s.PageWithoutFindings(t.Context(), View{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if counting.history.Load() != 0 {
+		t.Fatalf("PageWithoutFindings read History %d times, want 0", counting.history.Load())
+	}
+	// Compare starters against full readPageBooks.starters().
+	wantStarters, err := kernel.Query(t.Context(), k, func(r kernel.Reader) ([]Fact, error) {
+		pb, err := readPageBooks(r, k.Now())
+		if err != nil {
+			return nil, err
+		}
+		return pb.starters()
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(base.Starters, wantStarters) {
+		t.Fatalf("starters mismatch:\n got=%+v\nwant=%+v", base.Starters, wantStarters)
+	}
+}
+
+func BenchmarkPageWithoutFindings3000(b *testing.B) {
+	h := seedLargeHousehold(b, 3000)
+	k, err := kernel.New(kernel.Config{Storage: h.Store, Clock: h.Clock, Identity: h.Identity, VerifyReads: false})
+	if err != nil {
+		b.Fatal(err)
+	}
+	s := service{k: k, outside: Outside{Talker: h.service}}
+	if _, err := s.PageWithoutFindings(b.Context(), View{}); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		if _, err := s.PageWithoutFindings(b.Context(), View{}); err != nil {
+			b.Fatal(err)
+		}
+	}
 }

@@ -120,11 +120,11 @@ func (s service) page(ctx context.Context, view View, withFindings bool) (Page, 
 	}
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Page, error) {
 		now := s.k.Now()
-		b, err := readStarterBooks(r, now)
+		today, empty, starters, err := readPageStart(r, now)
 		if err != nil {
 			return Page{}, err
 		}
-		out := Page{Today: b.Today, Empty: len(b.Accounts) == 0, CanEdit: s.k.Allows(kernel.EditRecords)}
+		out := Page{Today: today, Empty: empty, CanEdit: s.k.Allows(kernel.EditRecords), Starters: starters}
 		if withFindings {
 			found, err := cachedFindings(r, now)
 			if err != nil {
@@ -135,20 +135,19 @@ func (s service) page(ctx context.Context, view View, withFindings bool) (Page, 
 				out.First = &found.list[0]
 			}
 		}
-		if out.Service, err = b.service(c); err != nil {
+		sp, err := aibudget.Read(r, now)
+		if err != nil {
 			return out, err
 		}
-		if out.Starters, err = b.starters(); err != nil {
-			return out, err
-		}
-		all, err := kernel.List(b.r, kernel.Conversations)
+		out.Service = serviceOf(c, sp)
+		all, err := kernel.List(r, kernel.Conversations)
 		if err != nil {
 			return out, err
 		}
 		zone := s.k.Now().Location()
 		lines := linesOf(all, view.Words, zone)
 		out.Total = len(all)
-		if kept, hasPins, matched, err := keptLine(b.r, all, view.Words, zone); err != nil {
+		if kept, hasPins, matched, err := keptLine(r, all, view.Words, zone); err != nil {
 			return out, err
 		} else if hasPins {
 			out.Total++
@@ -158,7 +157,7 @@ func (s service) page(ctx context.Context, view View, withFindings bool) (Page, 
 			}
 		}
 		out.Conversations = lines
-		members, err := kernel.List(b.r, kernel.Members)
+		members, err := kernel.List(r, kernel.Members)
 		out.Shared = len(members) > 1
 		return out, err
 	})

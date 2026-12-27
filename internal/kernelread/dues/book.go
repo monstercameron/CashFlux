@@ -87,8 +87,9 @@ func Read(r kernel.Reader, now time.Time) (Book, error) {
 
 // ReadFromDebts builds a Book from an already-loaded kernelread.Debts snapshot.
 func ReadFromDebts(r kernel.Reader, now time.Time, debts *kernelread.Debts) (Book, error) {
+	bal, balErr := debts.Balances()
 	b := Book{Today: dateutil.CalendarDayUTC(now), r: r, items: map[string]domain.Recurring{},
-		accounts: map[string]domain.Account{}, balances: &balancesToday{}, cash: map[string]bool{}, ahead: map[time.Time][]Due{}}
+		accounts: map[string]domain.Account{}, balances: &balancesToday{known: true, of: bal, err: balErr}, cash: map[string]bool{}, ahead: map[time.Time][]Due{}}
 	var err error
 	b.Rates = debts.Rates
 	b.payable = debts.Payable()

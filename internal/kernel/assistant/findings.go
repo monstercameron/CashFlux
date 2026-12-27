@@ -139,6 +139,9 @@ func (b *books) computeFindings() (found, error) {
 		if code, _ := checkCode(check.kind); !on(settings, code) {
 			continue
 		}
+		if err := kernel.Turn(b.r); err != nil {
+			return found{}, err
+		}
 		list, err := check.look()
 		if err != nil {
 			return found{}, err

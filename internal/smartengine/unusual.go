@@ -36,8 +36,7 @@ func DetectUnusualFindings(in Input, expectedTxnIDs ...map[string][]string) []un
 // DetectRecentUnusualFindings is DetectUnusualFindings restricted to Spike and
 // FirstTimeMerchantLarge findings on or after since (when non-zero).
 func DetectRecentUnusualFindings(in Input, since time.Time, expectedTxnIDs ...map[string][]string) []unusual.Finding {
-	job := NewUnusualJob(in)
-	job.recentSince = since
+	job := newRawUnusualJob(in, since)
 	if len(expectedTxnIDs) > 0 {
 		job.expectedTxnIDs = expectedTxnIDs[0]
 	}
