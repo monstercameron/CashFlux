@@ -357,3 +357,28 @@ func TestTheLastPartOfALateBillKeepsTheOthers(t *testing.T) {
 		})
 	}
 }
+
+// With March and April both late, a transfer for March's bill had closed April's as well: March was marked, and
+// the money counted for April, in whose days it came.
+func TestATransferForTheOlderOfTwoLateBillsPaysThatOne(t *testing.T) {
+	for _, day := range []int{13, 20, 28} {
+		now := utcOn(2026, 4, day).Add(12 * time.Hour)
+		h := carHousehold(t, &now, 620_00, 12, 620_00)
+		for i, want := range []struct{ late, next string }{{"04-12", "05-12"}, {"", "05-12"}} {
+			form, err := h.Accounts.TransferForm(t.Context(), "checking", "car")
+			if err != nil || form.Bill == nil {
+				t.Fatalf("%+v, %v", form.Bill, err)
+			}
+			if offered := utcOn(2026, time.Month(3+i), 12); !form.Bill.Day.Equal(offered) {
+				t.Fatalf("on April %d the form offers the bill of %s, want %s", day, form.Bill.Day.Format(time.DateOnly), offered.Format(time.DateOnly))
+			}
+			if _, err := h.Accounts.Transfer(t.Context(), accounts.Transfer{ID: fmt.Sprint("t", i), FromAccountID: "checking", ToAccountID: "car", Amount: money.New(620_00, "USD"), Day: now, Bill: &form.Bill.BillDue}); err != nil {
+				t.Fatal(err)
+			}
+			got := openBills(t, h)
+			if len(got) != 1 && want.late == "" || want.late != "" && got[want.late] != money.New(-620_00, "USD") || got[want.next] != money.New(-620_00, "USD") {
+				t.Errorf("on April %d after transfer %d Bills lists %v, want %s and %s", day, i+1, got, want.late, want.next)
+			}
+		}
+	}
+}

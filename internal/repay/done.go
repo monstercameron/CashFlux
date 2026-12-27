@@ -133,6 +133,13 @@ func (p *Payments) allocate() (map[time.Time]paymentShare, error) {
 	dueDay := dayOf(p.account)
 	least := p.least()
 	d := previous(dueDay, bills.NextDue(dueDay, firstPay))
+	for back, n := previous(dueDay, d), 0; n < longBehind; back, n = previous(dueDay, back), n+1 {
+		if on, err := p.paidLater(back); err != nil {
+			return nil, err
+		} else if !on.IsZero() {
+			d = back
+		}
+	}
 	dLast := bills.NextDue(dueDay, lastPay)
 
 	out := make(map[time.Time]paymentShare)
@@ -257,6 +264,20 @@ func (p *Payments) allocate() (map[time.Time]paymentShare, error) {
 			payIdx = zEnd
 		}
 
+		// Money of the day on which d was settled, when the next one was due already. Without this it would count
+		// for the due date in whose days it came, and one payment would settle two.
+		on, err := p.paidLater(d)
+		if err != nil {
+			return nil, err
+		}
+		for i := payIdx; !on.IsZero() && i < len(moves) && !moves[i].day.After(on) && curTotal < p.comesTo(); i++ {
+			if m := &moves[i]; alone(*m) && m.day.Equal(on) {
+				part := min(m.pay, p.comesTo()-curTotal)
+				m.pay -= part
+				curTotal += part // at most what the due date asks for
+			}
+		}
+
 		if curTotal > 0 || !curPaidOn.IsZero() {
 			out[d] = paymentShare{paid: curTotal, paidOn: curPaidOn}
 		}
@@ -300,7 +321,7 @@ func (p *Payments) wantsLate(due time.Time, given, target int64, moves []move, s
 	case before && !marked:
 		return 0, false, until, nil
 	case before:
-		target = p.bill.amount.Amount
+		target = p.comesTo()
 	}
 	if target == 0 && given > 0 || target > 0 && given >= target {
 		return 0, false, until, nil
@@ -322,6 +343,36 @@ func (p *Payments) wantsLate(due time.Time, given, target int64, moves []move, s
 		}
 	}
 	return target, true, until, nil
+}
+
+// longBehind is how many due dates before the first payment are looked at for one that it settled.
+const longBehind = 24
+
+// comesTo is what a due date asks for now, for one that was dealt with and whose bill went on since.
+func (p *Payments) comesTo() int64 {
+	if p.bill != nil {
+		return p.bill.amount.Amount
+	}
+	return p.least()
+}
+
+// paidLater returns the day of the payment with which a due date was settled when the next one was due by then, and
+// zero for any other.
+func (p *Payments) paidLater(due time.Time) (time.Time, error) {
+	if p.settled == nil || p.dealtOn == nil {
+		return time.Time{}, nil
+	}
+	if marked, err := p.settled(due); err != nil || !marked {
+		return time.Time{}, err
+	}
+	on, err := p.dealtOn(due)
+	if err != nil || on.Before(p.next(due)) || !slices.ContainsFunc(p.counted(), func(m move) bool {
+		_, isNamed := p.names[m.id]
+		return m.pay > 0 && !isNamed && m.day.Equal(on)
+	}) {
+		return time.Time{}, err
+	}
+	return on, nil
 }
 
 // paidOnDay reports whether there is a payment of a day, or one that the app booked for a due date.

@@ -156,7 +156,8 @@ func (h *loanHome) must(err error) {
 // left is what is still due on each day up to another one, worked out from the list of payments: a payment is for
 // the due date that it names, else for the one that is late when it comes before the next one, and what is
 // left of it for the due date in whose days it falls. Those begin when the days of grace after the one before end.
-// A due date that is dealt with takes late money up to the payment that did it, and none without one.
+// A due date that is dealt with takes late money up to the payment that did it, also when the next one was due by
+// then, and none without such a payment.
 func (h *loanHome) left(to time.Time) map[time.Time]int64 {
 	dues := h.dueDates(to.AddDate(0, 2, 0))
 	given := map[time.Time]int64{}
@@ -167,10 +168,27 @@ func (h *loanHome) left(to time.Time) map[time.Time]int64 {
 			given[p.due] += p.counts
 		}
 	}
-	for _, p := range list {
+	plain := func(day time.Time) bool {
+		return slices.ContainsFunc(list, func(p loanPaid) bool { return p.due.IsZero() && p.day.Equal(day) })
+	}
+	finished := 0
+	for at := range list {
+		p := list[at]
 		if !p.due.IsZero() || !p.day.After(dueIn(2026, h.first.Month()-1, h.day).AddDate(0, 0, repay.GraceDays)) {
 			continue // the second is for a bill before the first one
 		}
+		// A due date that was settled after the next one was due takes the money of that day.
+		for ; finished+1 < len(dues) && !p.day.Before(dues[finished+1]); finished++ {
+			due := dues[finished]
+			on := h.marked[due]
+			for i := at; i < len(list) && !on.Before(dues[finished+1]); i++ {
+				if list[i].due.IsZero() && list[i].day.Equal(on) {
+					part := min(list[i].counts, max(0, h.asks.Amount-given[due]))
+					given[due], list[i].counts = given[due]+part, list[i].counts-part
+				}
+			}
+		}
+		p = list[at]
 		i := 0
 		for i+1 < len(dues) && p.day.After(dues[i].AddDate(0, 0, repay.GraceDays)) {
 			i++
@@ -178,8 +196,7 @@ func (h *loanHome) left(to time.Time) map[time.Time]int64 {
 		rest := p.counts
 		dealt, isDealt := time.Time{}, false
 		if i > 0 {
-			dealt, isDealt = h.marked[dues[i-1]]
-			if !slices.ContainsFunc(h.paid, func(p loanPaid) bool { return p.day.Equal(dealt) && (p.due.IsZero() || p.due.Equal(dues[i-1])) }) {
+			if dealt, isDealt = h.marked[dues[i-1]]; !plain(dealt) && !slices.ContainsFunc(list, func(p loanPaid) bool { return p.due.Equal(dues[i-1]) && p.day.Equal(dealt) }) {
 				dealt = time.Time{} // it was only marked
 			}
 		}
