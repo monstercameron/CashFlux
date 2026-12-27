@@ -2,30 +2,43 @@
 
 //go:build !js || !wasm
 
-package recurring
+package recurring_test
 
 import (
-	"context"
-	"errors"
+	"slices"
+	"strings"
 	"testing"
 
-	"github.com/monstercameron/GoWebFrameWerks/rx"
+	page "github.com/monstercameron/CashFlux/internal/webui/pages/recurring"
 )
 
-// What is not on the screen yet waits for the browser, and is not loaded for a page that was left. What an
-// open drawer shows is loaded at once.
-func TestAfterTheAnswer(t *testing.T) {
-	left, leave := context.WithCancel(t.Context())
-	leave()
-	for _, tt := range []struct {
-		name  string
-		ctx   context.Context
-		shown bool
-		want  error
-	}{{"a page that is open", t.Context(), false, nil}, {"a page that was left", left, false, context.Canceled}, {"an open drawer", left, true, nil}} {
-		shown := func(*rx.Track) bool { return tt.shown }
-		if got := afterTheAnswer(tt.ctx, shown); !errors.Is(got, tt.want) {
-			t.Errorf("%s: %v, want %v", tt.name, got, tt.want)
-		}
+// Opening /recurring starts Review in parallel with Page and skips Choices until the filter drawer
+// is opened or an account/budget filter is already active in the address.
+func TestOpenDefersChoicesUntilFiltersOpenOrActive(t *testing.T) {
+	app, base := seedLargeRecurringApp(t, 300)
+	spy := &spyRecurringAPI{API: base}
+	s := app.Open(t, "/recurring", "/recurring", onPhone(spy), page.Copy)
+	s.WaitFor("recurring rows", func() bool {
+		return strings.Contains(s.Text(), "City Power") && len(s.QueryAll("[data-row]")) > 0
+	})
+	s.Flush()
+	calls := spy.snapshot()
+	if !slices.Contains(calls, "Review()") {
+		t.Fatalf("expected Review() to run on open, got %v", calls)
 	}
+	if slices.Contains(calls, "Choices()") {
+		t.Fatalf("unexpected Choices() on initial open without filters: %v", calls)
+	}
+	// Opening the filter drawer triggers Choices() on demand.
+	s.Press("button", "Filters")
+	s.WaitFor("choices loaded in filter drawer", func() bool {
+		return slices.Contains(spy.snapshot(), "Choices()") && strings.Contains(s.Text(), "Everyday Checking")
+	})
+
+	// Navigating with an active account filter loads Choices() immediately so the chip names the account.
+	spyFiltered := &spyRecurringAPI{API: base}
+	s2 := app.Open(t, "/recurring", "/recurring?account=checking", onPhone(spyFiltered), page.Copy)
+	s2.WaitFor("account filter chip", func() bool {
+		return slices.Contains(spyFiltered.snapshot(), "Choices()") && strings.Contains(s2.Text(), "Everyday Checking")
+	})
 }

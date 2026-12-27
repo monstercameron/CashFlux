@@ -11,12 +11,10 @@ package recurring
 
 import (
 	"context"
-	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
-	"github.com/monstercameron/GoWebFrameWerks/web/scheduler"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
@@ -56,7 +54,7 @@ func Page(area recurring.API) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
 		always := func(_, _ map[string]bool) bool { return false }
 		p := &page{area: area, rc: rc, do: design.NewCommand(ctx), folded: rx.NewEqual(map[string]bool{}, always), whole: rx.NewEqual(map[string]bool{}, always), pointed: rx.New("")}
-		p.look = lookAt(rc, design.Use(ctx).Kernel.Today)
+		p.look = rx.NewMemo(ctx, lookAt(rc, design.Use(ctx).Kernel.Today)).Get
 		p.data = design.ReadBy(ctx, p.look, func(ctx context.Context, asked look) (sheet, error) {
 			view := asked.view()
 			view.SkipReview = true
@@ -65,36 +63,19 @@ func Page(area recurring.API) router.PageFunc {
 			out, err := area.Page(ctx, view)
 			return sheet{asked, out}, err
 		})
-		// Defer Review and Choices until after first paint on browser builds so full-ledger
-		// discovery never blocks the initial render; load immediately for direct drawer links.
-		stage := design.NewStage(ctx, design.StageOptions{Initial: 0})
-		deferred := stage.Ready(0)
+		// Start Review in parallel with Page so opening links and price-rise notices arrive
+		// without waiting for an idle callback; load filter Choices only when the filter drawer
+		// is open or an account/budget filter is active in the address.
 		panelNow := panelAt(rc)
-		showsReview := func(t *rx.Track) bool {
-			at := panelNow(t)
-			return at == (panel{openVerb, checkID}) || at.verb == foundVerb || at.verb == priceVerb
+		p.review = design.Read(ctx, area.Review)
+		needChoices := func(t *rx.Track) bool {
+			return rc.Query(t, design.OpenKey) == "filters" ||
+				rc.Query(t, accountKey) != "" ||
+				rc.Query(t, budgetKey) != ""
 		}
-		needReview := func(t *rx.Track) bool { return deferred(t) || showsReview(t) }
-		p.review = design.ReadBy(ctx, needReview, func(ctx context.Context, load bool) (recurring.Review, error) {
-			if !load {
-				return recurring.Review{}, nil
-			}
-			if err := afterTheAnswer(ctx, showsReview); err != nil {
-				return recurring.Review{}, err
-			}
-			return area.Review(ctx)
-		})
-		showsChoices := func(t *rx.Track) bool {
-			at := panelNow(t)
-			return at.adds() || at.verb == editVerb || at.verb == payVerb
-		}
-		needChoices := func(t *rx.Track) bool { return deferred(t) || showsChoices(t) }
 		p.choices = design.ReadBy(ctx, needChoices, func(ctx context.Context, load bool) (recurring.Choices, error) {
 			if !load {
 				return recurring.Choices{}, nil
-			}
-			if err := afterTheAnswer(ctx, showsChoices); err != nil {
-				return recurring.Choices{}, err
 			}
 			return area.Choices(ctx)
 		})
@@ -126,21 +107,6 @@ func Page(area recurring.API) router.PageFunc {
 			p.drawer(ctx),
 		)
 	}
-}
-
-// longestWait is how long something waits for the browser at most, on a page that never comes to rest.
-const longestWait = 500 * time.Millisecond
-
-// afterTheAnswer waits until the browser has drawn what the page says and has nothing else to do, unless
-// an open drawer shows what is loaded. The timer of a design.Stage alone does not do that: while the page
-// is worked out it runs down, and what waits for it then runs before the browser gets its turn.
-func afterTheAnswer(ctx context.Context, shown rx.Getter[bool]) error {
-	if shown(rx.Untracked()) {
-		return nil
-	}
-	// It is no reason to load nothing when the browser cannot say that it is idle.
-	_, _ = scheduler.RequestIdle(ctx, longestWait)
-	return ctx.Err()
 }
 
 // more are the things people do here less than once a week.

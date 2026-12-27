@@ -90,9 +90,13 @@ func (s sheet) tried(of oneDue) *recurring.Due {
 // loaded returns the bill that is tried and all its days, once they are there. A bill that was paid
 // meanwhile is not tried any more.
 func (tr *trial) loaded(t *rx.Track) (recurring.Due, plays, bool) {
+	of := tr.of(t)
+	if of.bill == "" {
+		return recurring.Due{}, plays{}, false
+	}
 	now, _ := tr.data.Get(t)
-	due := tr.page.now(t).tried(tr.of(t))
-	if due == nil || now.of != tr.of(t) || len(now.moves) == 0 {
+	due := tr.page.now(t).tried(of)
+	if due == nil || now.of != of || len(now.moves) == 0 {
 		return recurring.Due{}, plays{}, false
 	}
 	return *due, now, true

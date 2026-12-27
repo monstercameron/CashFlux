@@ -14,6 +14,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/csvsafe"
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/transfer"
@@ -25,7 +26,7 @@ func (s service) Choices(ctx context.Context) (Choices, error) {
 		if err != nil {
 			return Choices{}, err
 		}
-		if _, err := kernel.List(r, kernel.Transactions); err != nil {
+		if err := kernel.Each(r, kernel.Transactions, func(domain.Transaction) error { return nil }); err != nil {
 			return Choices{}, err
 		}
 		accounts, err := kernel.List(r, kernel.Accounts)
