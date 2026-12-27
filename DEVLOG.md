@@ -4,6 +4,13 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: due dates, proved to the end
+
+The first version of this proof took for granted that due dates go up strictly, which is the hard part. It is now
+proved for all nine rhythms and every valid date. A bill twice a month with a first date such as the 24th keeps
+that promise too, but its past month changes after a payment, because the rhythm knows only the 1st and the 15th.
+No amount is wrong; it is recorded as an issue, together with the wish to choose both days.
+
 ## 2026-12-27: proofs that protect what they seem to
 
 Six tests compared the Go code with a pasted copy of the proved numbers, so a changed model would not have been

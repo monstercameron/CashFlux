@@ -35,6 +35,7 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- The proof that two halves of a period have the same due dates as the whole holds for every rhythm, without assumptions about the calendar.
 - The proof gate refuses a broken configuration that does not say which rule must fail, and test numbers that are pasted instead of read.
 - Assistant opens in less than a second with 3,000 transactions, and Studio and Transactions answer faster.
 - A record that takes long to open shows placeholder lines instead of an empty drawer.
