@@ -46,10 +46,31 @@ func answer(t *testing.T, h Household) Answer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.Left+a.Kept+a.Late+a.Bills+a.Aside+a.Goals+a.Planned != a.Cash {
+	if a.Left+a.Kept+a.Overdrawn+a.Late+a.Bills+a.Aside+a.Goals+a.Planned != a.Cash {
 		t.Errorf("%+v does not add up", a)
 	}
 	return a
+}
+
+// Overdrawn cash accounts are not part of Cash, and come off first (R7-14-1).
+func TestOverdrawnAccountsComeOffFirst(t *testing.T) {
+	h := household()
+	h.Accounts = append(h.Accounts, holds("over", domain.TypeChecking, usd(-182000)))
+	a := answer(t, h)
+	if a.Cash != 700000 || a.Overdrawn != 182000 || a.Left != 700000-182000 || a.Verdict != Free {
+		t.Errorf("got %+v", a)
+	}
+	// An overdrawn account in a currency without an exchange rate fails loudly.
+	h.Accounts = append(h.Accounts, holds("over-chf", domain.TypeChecking, in("CHF", -500)))
+	if _, err := h.Answer(); !errors.Is(err, currency.ErrUnknownRate) {
+		t.Errorf("unrated overdrawn account: got %v", err)
+	}
+	// An overdrawn balance at MinInt64 cannot be negated and fails cleanly.
+	h = household()
+	h.Accounts = append(h.Accounts, holds("min", domain.TypeChecking, usd(math.MinInt64)))
+	if _, err := h.Answer(); err == nil {
+		t.Error("MinInt64 overdrawn balance was not refused")
+	}
 }
 
 // Money that is set aside for a goal is not money to spend (#584).

@@ -132,14 +132,17 @@ type Late struct {
 	Count int
 }
 
-// Spendable is what can be spent this month: Left is Cash without Late, Bills, Aside, Goals, Planned and
-// Keep. It is the same figure as the variable safe_to_spend.
+// Spendable is what can be spent this month: Left is Cash without Overdrawn, Late, Bills, Aside,
+// Goals, Planned and Keep. It is the same figure as the variable safe_to_spend.
 type Spendable struct {
 	State SpendState
 	// Until is the last day whose bills count, the last of the month.
 	Until time.Time
 	// Cash is what the cash and savings accounts hold at the end of today.
 	Cash kernel.Total
+	// Overdrawn is what overdrawn cash accounts owe at the end of today, as a positive amount. It is
+	// taken off Cash first, before bills and goals.
+	Overdrawn kernel.Total
 	// Late are the LateCount payments whose day has passed, an item that is behind once. Bills are the
 	// BillCount payments due from today until then. BillsTotal is Late and Bills together. In both, what
 	// somebody has dealt with does not count, nor what is charged to a card: it takes cash when the card
@@ -173,8 +176,8 @@ type Spendable struct {
 	// anywhere, so it is not taken off.
 	Loose kernel.Total
 	// Lacking is how much is missing: in KeepShort of the amount to keep, in GoalsShort for the goals and
-	// what was shared out, in AsideShort of what is set aside, and in Short for the bills. It is zero in
-	// the other states.
+	// what was shared out, in AsideShort of what is set aside, and in Short for overdrawn accounts and
+	// bills. It is zero in the other states.
 	Lacking money.Money
 	// CardsOwed is what active credit cards in view owe today (not subtracted from Cash).
 	CardsOwed kernel.Total
@@ -190,7 +193,7 @@ type Spendable struct {
 // income, so that nobody spends what has not arrived: the last day is Left, Aside, Goals, Planned and
 // Spendable.Keep together.
 type CashLine struct {
-	// Start is Spendable.Cash, before anything of the line is paid.
+	// Start is Spendable.Cash less Spendable.Overdrawn, before anything of the line is paid.
 	Start kernel.Total
 	// Past is what the same accounts held at the end of every day of this month before today, oldest
 	// first. It begins with their first record when that is later, and is nil without such a day.

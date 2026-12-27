@@ -32,6 +32,24 @@ func TestHowItAddsUp(t *testing.T) {
 	}
 }
 
+// R7-14-1: an overdrawn account appears as its own line ("Overdrawn accounts") in "How this adds up"
+// and is taken off "You can spend", so chart and headline agree.
+func TestOverdrawnAccountInSumAndAnswer(t *testing.T) {
+	h := household(t)
+	over := checking(-50000)
+	over.ID, over.Name = "over", "Old checking"
+	kerneltest.Seed(t, h.Fixture, kernel.Accounts, over)
+	s := h.open(t, "/")
+	for _, line := range []string{"You can spend $1,866 until Mar 31.", "In your accounts", "$2,562.00", "Overdrawn accounts", "−$500.00", "$1,866.00", "With every bill until Mar 31 paid, $1,966 is left."} {
+		s.WaitFor(line, has(s, line))
+	}
+	// When an overdraft makes the household short, the headline names the overdraft so the figures add up.
+	over.OpeningBalance = usd(-300000)
+	kerneltest.Seed(t, h.Fixture, kernel.Accounts, over)
+	s = h.open(t, "/")
+	s.WaitFor("short with overdraft", has(s, "You are $534 short until Mar 31. Overdrawn accounts are $3,000, bills come to $96 and you have $2,562."))
+}
+
 // Money that is set aside for goals, and what was shared out and is not transferred yet, have rows of
 // their own, so that the sum adds up (#584).
 func TestWhatIsSetAsideInTheSum(t *testing.T) {

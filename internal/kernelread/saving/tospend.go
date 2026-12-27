@@ -23,6 +23,9 @@ import (
 type ToSpend struct {
 	Until time.Time
 	Cash  kernel.Total
+	// Overdrawn is what overdrawn cash accounts owe at the end of today, as a positive amount. It comes
+	// off Cash first, because that money has to be found before bills and goals.
+	Overdrawn kernel.Total
 	// Late and Bills are the payments in Owed.
 	Late, Bills kernel.Total
 	// Aside is set aside for goals in Accounts, whoever owns the goal, for each at most what it holds.
@@ -42,9 +45,11 @@ type ToSpend struct {
 	Verdict           safespend.Verdict
 	// Lacking is how much is missing by the verdict, and never below zero.
 	Lacking money.Money
-	// Accounts hold the cash. Without any there is no answer.
-	Accounts []domain.Account
-	Owed     safespend.Owed
+	// Accounts hold the cash. OverdrawnAccounts are the cash accounts below zero. Without either there
+	// is no answer.
+	Accounts          []domain.Account
+	OverdrawnAccounts []domain.Account
+	Owed              safespend.Owed
 	// Loose is what goals in view are said to have, where they save in one of Accounts and nobody said
 	// that the money is there. It is not taken off, because it may be anywhere.
 	Loose kernel.Total
@@ -84,6 +89,17 @@ func (b Book) ToSpend(view View) (ToSpend, error) {
 	for _, holding := range holdings {
 		out.Accounts, cash.Amounts = append(out.Accounts, holding.Account), append(cash.Amounts, holding.Balance)
 	}
+	overdrawnHoldings, err := h.Overdrawn()
+	if err != nil {
+		return out, err
+	}
+	for _, holding := range overdrawnHoldings {
+		out.OverdrawnAccounts = append(out.OverdrawnAccounts, holding.Account)
+	}
+	overdrawn, err := safespend.OverdrawnAmounts(overdrawnHoldings)
+	if err != nil {
+		return out, err
+	}
 	full := h
 	full.Accounts = b.Accounts
 	if out.Owed, err = full.Owed(); err != nil {
@@ -101,7 +117,8 @@ func (b Book) ToSpend(view View) (ToSpend, error) {
 		total *kernel.Total
 		safespend.Part
 	}{
-		{&out.Cash, cash}, {&out.Late, safespend.AmountsOf(out.Owed.Late)}, {&out.Bills, safespend.AmountsOf(out.Owed.Open)},
+		{&out.Cash, cash}, {&out.Overdrawn, overdrawn},
+		{&out.Late, safespend.AmountsOf(out.Owed.Late)}, {&out.Bills, safespend.AmountsOf(out.Owed.Open)},
 		{&out.Aside, h.Aside(holdings)}, {&out.Goals, asked}, {&out.Planned, planned}, {&out.Loose, loose(h, out.Accounts)},
 	} {
 		if *part.total, err = b.sum(part.Part); err != nil {
@@ -161,7 +178,7 @@ func (b Book) flat(h safespend.Household, asked money.Money) (*money.Money, erro
 // judge works out what is left.
 func (s *ToSpend) judge(keep money.Money) error {
 	got, err := safespend.Parts{
-		Cash: s.Cash.Amount.Amount, Late: s.Late.Amount.Amount, Bills: s.Bills.Amount.Amount,
+		Cash: s.Cash.Amount.Amount, Overdrawn: s.Overdrawn.Amount.Amount, Late: s.Late.Amount.Amount, Bills: s.Bills.Amount.Amount,
 		Aside: s.Aside.Amount.Amount, Goals: s.Goals.Amount.Amount, Planned: s.Planned.Amount.Amount, Keep: max(keep.Amount, 0),
 	}.Judge()
 	if err != nil {
@@ -171,7 +188,7 @@ func (s *ToSpend) judge(keep money.Money) error {
 	s.Verdict, s.Lacking.Amount = got.Verdict, got.Lacking
 	s.Keep, s.KeepLacking = money.New(got.Kept, base), money.New(max(keep.Amount, 0)-got.Kept, base)
 	s.Left = kernel.Total{Amount: money.New(got.Left, base),
-		Missing: together(s.Cash.Missing, s.Late.Missing, s.Bills.Missing, s.Aside.Missing, s.Goals.Missing, s.Planned.Missing)}
+		Missing: together(s.Cash.Missing, s.Overdrawn.Missing, s.Late.Missing, s.Bills.Missing, s.Aside.Missing, s.Goals.Missing, s.Planned.Missing)}
 	return nil
 }
 

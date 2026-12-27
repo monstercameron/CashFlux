@@ -40,7 +40,7 @@ const (
 
 // Parts is what "You can spend" is made of, in one currency. None but Cash is negative.
 type Parts struct {
-	Cash, Late, Bills int64
+	Cash, Overdrawn, Late, Bills int64
 	// Aside is set aside for goals in the cash, Goals is what goals still ask for this month, and
 	// Planned what was shared out and still has to be transferred out of the cash.
 	Aside, Goals, Planned int64
@@ -51,18 +51,19 @@ type Parts struct {
 // Judgement is what comes of Parts.
 type Judgement struct {
 	Verdict Verdict
-	// Left, Kept and all the parts but Keep add up to Cash. Left is below zero only when bills or goals
-	// are short.
+	// Left, Kept and all the parts but Keep add up to Cash. Left is below zero only when overdrawn
+	// accounts, bills or goals are short.
 	Left int64
-	// Kept is what stays because of Keep: no more than bills and goals leave.
+	// Kept is what stays because of Keep: no more than overdrawn accounts, bills and goals leave.
 	Kept int64
 	// Lacking is how much is missing by the verdict: of Keep, for the goals and what was shared out, of
-	// what is set aside, or for the bills. It is never below zero.
+	// what is set aside, or for overdrawn accounts and bills. It is never below zero.
 	Lacking int64
 }
 
-// Judge works out what is left, and what is missing first. A late bill is a bill.
-// CashFlux.SafeSpend.each_cent_once proves that no cent counts for both a goal and Keep.
+// Judge works out what is left, and what is missing first. Overdrawn accounts come off first, and a
+// late bill is a bill. CashFlux.SafeSpend.each_cent_once proves that no cent counts for both a goal
+// and Keep.
 func (p Parts) Judge() (out Judgement, err error) {
 	after := func(from int64, amounts ...int64) int64 {
 		for _, amount := range amounts {
@@ -72,7 +73,7 @@ func (p Parts) Judge() (out Judgement, err error) {
 		}
 		return from
 	}
-	bills := after(p.Cash, p.Late, p.Bills)
+	bills := after(p.Cash, p.Overdrawn, p.Late, p.Bills)
 	aside := after(bills, p.Aside)
 	rest := after(aside, p.Goals, p.Planned)
 	if err != nil {

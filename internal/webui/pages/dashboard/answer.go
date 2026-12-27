@@ -64,13 +64,46 @@ func lookLink(ctx context.Context, key string, count int) widgets.Action {
 	return widgets.Action{ID: "look", Label: kit.Lit(plural(ctx, key, count)), Href: "?open=" + openLook}
 }
 
+func answerKey(m dashboard.Spendable, member bool) string {
+	verdict := verdicts[m.State]
+	switch m.State {
+	case dashboard.Short:
+		if m.Overdrawn.Amount.IsPositive() {
+			if m.BillsTotal.IsPositive() {
+				if member {
+					return "web.dashboard.answer.short.overdrawn.member"
+				}
+				return "web.dashboard.answer.short.overdrawn"
+			}
+			if member {
+				return "web.dashboard.answer.short.onlyOverdrawn.member"
+			}
+			return "web.dashboard.answer.short.onlyOverdrawn"
+		}
+	case dashboard.AsideShort:
+		if m.Overdrawn.Amount.IsPositive() {
+			if m.BillsTotal.IsPositive() {
+				if member {
+					return "web.dashboard.answer.aside.overdrawn.member"
+				}
+				return "web.dashboard.answer.aside.overdrawn"
+			}
+			if member {
+				return "web.dashboard.answer.aside.onlyOverdrawn.member"
+			}
+			return "web.dashboard.answer.aside.onlyOverdrawn"
+		}
+	}
+	if member {
+		return verdict.member
+	}
+	return verdict.everyone
+}
+
 func answer(ctx context.Context, s sheet) []design.Sentence {
 	money, name := s.Spendable, s.name()
 	verdict := verdicts[money.State]
-	key, amount := verdict.everyone, money.Lacking
-	if name != "" {
-		key = verdict.member
-	}
+	key, amount := answerKey(money, name != ""), money.Lacking
 	if money.State == dashboard.Fine {
 		amount = money.Left.Amount
 	}
@@ -78,6 +111,7 @@ func answer(ctx context.Context, s sheet) []design.Sentence {
 	out := []design.Sentence{design.Say(key,
 		design.Figure("amount", design.AmountText(amount), verdict.tone),
 		design.Word("day", lastDay(ctx, money.Until, s.Today)), design.Word("member", name),
+		design.Word("overdrawn", design.AmountText(money.Overdrawn.Amount)),
 		design.Word("bills", design.AmountText(owed)), design.Word("cash", design.AmountText(money.Cash.Amount)))}
 	switch len(money.Old) {
 	case 0:

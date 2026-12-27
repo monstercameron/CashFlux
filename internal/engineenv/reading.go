@@ -46,7 +46,7 @@ var partOf = sync.OnceValue(func() map[string]Part {
 	out := map[string]Part{}
 	for part, names := range map[Part][]string{
 		Cash:       {"liquid_cash"},
-		Spendable:  {"bills_due", "goal_needs", "aside_in_cash", "planned_transfers", "kept_back", "idle_cash", "idle_cash_forgone_annual", "idle_cash_benchmark"},
+		Spendable:  {"overdrawn_cash", "bills_due", "goal_needs", "aside_in_cash", "planned_transfers", "kept_back", "idle_cash", "idle_cash_forgone_annual", "idle_cash_benchmark"},
 		Runway:     {"cash_runway_days"},
 		BillPlan:   BillsSmartVarNames,
 		Reported:   ReportsVarNames,
@@ -173,7 +173,7 @@ func (r *Reading) addSpendable(out map[string]float64) {
 		amount int64
 		err    error
 	}{
-		{"bills_due", s.bills, s.billsErr}, {"goal_needs", s.goals, s.goalsErr}, {"aside_in_cash", s.aside, s.asideErr},
+		{"overdrawn_cash", s.overdrawn, s.overdrawnErr}, {"bills_due", s.bills, s.billsErr}, {"goal_needs", s.goals, s.goalsErr}, {"aside_in_cash", s.aside, s.asideErr},
 		{"planned_transfers", s.planned, s.plannedErr}, {"kept_back", s.kept, s.allErr},
 	} {
 		// What failed is unknown and not zero, so that no formula takes it for a total.

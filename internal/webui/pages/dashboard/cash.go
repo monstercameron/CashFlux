@@ -243,6 +243,9 @@ func sumRows(ctx context.Context, s sheet) []design.Row {
 		return &kernel.Total{Amount: neg, Missing: t.Missing}
 	}
 	rows := []design.Row{{ID: "cash", Title: i18n.T(ctx, "web.dashboard.sum.cash"), Total: &m.Cash, Href: s.address("/accounts", "")}}
+	if !m.Overdrawn.Amount.IsZero() || len(m.Overdrawn.Missing) > 0 {
+		rows = append(rows, design.Row{ID: "overdrawn", Title: i18n.T(ctx, "web.dashboard.sum.overdrawn"), Total: less(m.Overdrawn), Href: s.address("/accounts", "")})
+	}
 	if m.LateCount > 0 {
 		href := s.address("/recurring", "")
 		if m.LateCount == 1 {

@@ -887,6 +887,8 @@
 		"studio.figure.report_no_spend_days.about": "Días hasta ahora en los que no salió dinero. Mover dinero entre tus propias cuentas no es gastar.",
 		"studio.figure.report_prev_income": "Ingresos del periodo anterior",
 		"studio.figure.report_prev_income.about": "Ingresos del mismo número de días justo antes. Los reembolsos y el dinero movido entre tus propias cuentas no cuentan.",
+		"studio.figure.overdrawn_cash": "Cuentas en descubierto",
+		"studio.figure.overdrawn_cash.about": "Lo que deben ahora las cuentas de efectivo en descubierto. Se resta antes que las facturas y las metas al calcular lo que puedes gastar.",
 		"studio.figure.report_prev_net": "Ingresos menos gastos del periodo anterior",
 		"studio.figure.report_prev_net.about": "Lo que sobró en el mismo número de días justo antes. El dinero movido entre tus propias cuentas y lo que dejaste fuera de los informes no cuentan.",
 		"studio.figure.report_prev_spend": "Gastos del periodo anterior",

@@ -106,6 +106,7 @@ var studioFigureKeys = [][3]string{
 	{"accounts", "Number of accounts", "Accounts that are open. Closed ones don't count."},
 	{"asset_accounts", "Accounts with money you own", "How many open accounts hold what you own."},
 	{"liability_accounts", "Accounts with money you owe", "How many open accounts are cards, loans and other debts."},
+	{"overdrawn_cash", "Overdrawn accounts", "What overdrawn cash accounts owe right now. It is taken off before bills and goals when working out what can be spent."},
 
 	{"budgets", "Number of budgets", "How many budgets you have, for any period."},
 	{"days_left", "Days left in the month", "Today and every day after it until the end of the month."},

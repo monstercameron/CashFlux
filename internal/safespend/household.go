@@ -61,6 +61,16 @@ type Holding struct {
 
 // Cash returns the accounts that accountkind.Spendable accepts.
 func (h Household) Cash() ([]Holding, error) {
+	return h.cashHoldings(true)
+}
+
+// Overdrawn returns the counting cash accounts whose balance is below zero, each with its negative
+// balance. accountkind.Spendable leaves them out of Cash, and Parts.Overdrawn takes them off first.
+func (h Household) Overdrawn() ([]Holding, error) {
+	return h.cashHoldings(false)
+}
+
+func (h Household) cashHoldings(spendable bool) ([]Holding, error) {
 	balances := h.Balances
 	if balances == nil {
 		var err error
@@ -77,7 +87,7 @@ func (h Household) Cash() ([]Holding, error) {
 		if !known {
 			return nil, fmt.Errorf("safespend: account %s has no balance", account.ID)
 		}
-		if accountkind.Spendable(account, balance.Amount, h.Today) {
+		if accountkind.Spendable(account, balance.Amount, h.Today) == spendable {
 			out = append(out, Holding{Account: account, Balance: balance})
 		}
 	}
@@ -251,6 +261,14 @@ func (h Household) Answer() (out Answer, err error) {
 	if out.Cash, err = h.CashTotal(); err != nil {
 		return Answer{}, err
 	}
+	overdrawn, err := h.Overdrawn()
+	if err != nil {
+		return Answer{}, err
+	}
+	overdrawnPart, err := OverdrawnAmounts(overdrawn)
+	if err != nil {
+		return Answer{}, err
+	}
 	owed, err := h.Owed()
 	if err != nil {
 		return Answer{}, err
@@ -271,6 +289,7 @@ func (h Household) Answer() (out Answer, err error) {
 		what  string
 		Part
 	}{
+		{&out.Overdrawn, "overdrawn accounts", overdrawnPart},
 		{&out.Late, "late bills", AmountsOf(owed.Late)}, {&out.Bills, "bills", AmountsOf(owed.Open)},
 		{&out.Aside, "money set aside", h.Aside(cash)}, {&out.Goals, "goals", asked}, {&out.Planned, "planned transfers", planned},
 	} {
@@ -304,6 +323,33 @@ func (h Household) CashTotal() (int64, error) {
 		part.Amounts = append(part.Amounts, holding.Balance)
 	}
 	return h.Total("cash", part)
+}
+
+// OverdrawnAmounts turns the negative balances of overdrawn accounts into positive amounts to take
+// off Cash.
+func OverdrawnAmounts(list []Holding) (Part, error) {
+	out := Part{Amounts: make([]money.Money, len(list))}
+	for i, holding := range list {
+		neg, err := holding.Balance.NegChecked()
+		if err != nil {
+			return Part{}, fmt.Errorf("safespend: overdrawn account %s: %w", holding.ID, err)
+		}
+		out.Amounts[i] = neg
+	}
+	return out, nil
+}
+
+// OverdrawnTotal adds up what overdrawn cash accounts owe, as a positive amount in Rates.Base.
+func (h Household) OverdrawnTotal() (int64, error) {
+	overdrawn, err := h.Overdrawn()
+	if err != nil {
+		return 0, err
+	}
+	part, err := OverdrawnAmounts(overdrawn)
+	if err != nil {
+		return 0, err
+	}
+	return h.Total("overdrawn accounts", part)
 }
 
 // AmountsOf is the part that some bills take.

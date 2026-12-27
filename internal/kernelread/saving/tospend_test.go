@@ -64,6 +64,43 @@ func TestToSpendNamesEveryPart(t *testing.T) {
 	}
 }
 
+// R7-14-1: overdrawn cash accounts are not part of Cash, come off first as Overdrawn, name any
+// missing exchange rate, and follow the member filter.
+func TestToSpendTakesOffOverdrawnAccounts(t *testing.T) {
+	f := household(t)
+	over := account("over", domain.TypeChecking, usd(-182000))
+	over.OwnerID = "ann"
+	overCHF := account("over-chf", domain.TypeChecking, in("CHF", -500))
+	kerneltest.Seed(t, f, kernel.Accounts, over, overCHF)
+
+	b := read(t, f)
+	whole := toSpend(t, b, saving.View{})
+	if whole.Cash.Amount != usd(512500) || whole.Overdrawn.Amount != usd(182000) ||
+		!slices.Equal(whole.Overdrawn.Missing, []string{"CHF"}) || !slices.Equal(whole.Left.Missing, []string{"CHF"}) ||
+		whole.Left.Amount != usd(381800-182000) || whole.Verdict != safespend.Free {
+		t.Fatalf("whole: %+v", whole)
+	}
+	if sum := whole.Overdrawn.Amount.Amount + whole.Late.Amount.Amount + whole.Bills.Amount.Amount +
+		whole.Aside.Amount.Amount + whole.Goals.Amount.Amount + whole.Planned.Amount.Amount +
+		whole.Keep.Amount + whole.Left.Amount.Amount; sum != whole.Cash.Amount.Amount {
+		t.Fatalf("whole lines sum to %d, want %d", sum, whole.Cash.Amount.Amount)
+	}
+
+	// Ben does not see Ann's overdrawn account, only the shared accounts (including over-chf).
+	ben := toSpend(t, b, saving.View{Member: true, Account: func(id string) bool { return id != "over" }})
+	if !ben.Overdrawn.Amount.IsZero() || !slices.Equal(ben.Overdrawn.Missing, []string{"CHF"}) || ben.Left.Amount != usd(381800) {
+		t.Fatalf("ben: %+v", ben)
+	}
+
+	// Only an overdrawn cash account: Cash is $0, Overdrawn is $500, Left is -$500, Verdict is Short.
+	onlyOver := toSpend(t, read(t, home(t, account("broke", domain.TypeChecking, usd(-50000)))), saving.View{})
+	if !onlyOver.Cash.Amount.IsZero() || onlyOver.Overdrawn.Amount != usd(50000) ||
+		onlyOver.Left.Amount != usd(-50000) || onlyOver.Verdict != safespend.Short || onlyOver.Lacking != usd(50000) ||
+		len(onlyOver.Accounts) != 0 || len(onlyOver.OverdrawnAccounts) != 1 {
+		t.Fatalf("onlyOver: %+v", onlyOver)
+	}
+}
+
 // A goal that counts on growth asks for less, and what it would ask for without it is named (#712).
 func TestToSpendNamesWhatGoalsAskForWithoutGrowth(t *testing.T) {
 	f := household(t)

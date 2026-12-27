@@ -100,7 +100,7 @@ func TestOnlyWhatIsAskedForIsRead(t *testing.T) {
 		{engineenv.TypicalVarNames[0], len(engineenv.TypicalVarNames)},
 		{"net_worth", len(balanceNames)},
 		{"liquid_cash", 1},
-		{"idle_cash", 8},
+		{"idle_cash", 9},
 		{"cash_runway_days", 1},
 		{engineenv.BillsSmartVarNames[0], len(engineenv.BillsSmartVarNames)},
 		{engineenv.ReportsVarNames[len(engineenv.ReportsVarNames)-1], 6},     // the others are of what came in and was spent

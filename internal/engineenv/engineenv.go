@@ -213,6 +213,7 @@ var atomNames = []string{
 	"assets",                   // Σ FX-converted balances of non-archived asset accounts
 	"liabilities",              // Σ magnitudes of non-archived liability-account balances (positive)
 	"liquid_cash",              // Σ balances of non-archived cash-type accounts (checking/debit/savings/cash)
+	"overdrawn_cash",           // Σ amounts owed on overdrawn cash accounts (positive)
 	"income",                   // Σ positive non-transfer transactions in the period
 	"expense",                  // Σ |negative non-transfer transactions| in the period (positive)
 	"income_count",             // count of income (positive non-transfer) transactions in the period
@@ -275,7 +276,7 @@ func DefaultMolecules() []domain.Molecule {
 		{Name: "net_worth", Formula: "assets - liabilities", Doc: "Everything you own minus everything you owe."},
 		{Name: "cashflow_net", Formula: "income - expense", Doc: "Net cash flow for the period (income minus spending)."},
 		{Name: "savings_rate", Formula: "clamp(safediv(income - expense, income, 0) * 100, -100, 100)", Doc: "Percent of income kept this period."},
-		{Name: "safe_to_spend", Formula: "liquid_cash - max(bills_due, 0) - max(aside_in_cash, 0) - max(goal_needs, 0) - max(planned_transfers, 0) - max(kept_back, 0)", Doc: "Liquid cash less this month's bills, less what is set aside for goals in it, less what goals still need this month, less what is still to be transferred, less what you want to keep at all times."},
+		{Name: "safe_to_spend", Formula: "liquid_cash - max(overdrawn_cash, 0) - max(bills_due, 0) - max(aside_in_cash, 0) - max(goal_needs, 0) - max(planned_transfers, 0) - max(kept_back, 0)", Doc: "Liquid cash less overdrawn cash accounts, less this month's bills, less what is set aside for goals in it, less what goals still need this month, less what is still to be transferred, less what you want to keep at all times."},
 		{Name: "unreserved_cash", Formula: "liquid_cash - max(aside_in_cash, 0)", Doc: "Liquid cash that is not set aside for a goal."},
 		// BG8: one behavioral number, recomputed daily — the discretionary money still
 		// available divided by the days left in the period ("$23/day until the 1st").
@@ -1685,6 +1686,7 @@ var atomSources = map[string]string{
 	"assets":                   "Σ FX-converted balances of non-archived asset accounts",
 	"liabilities":              "Σ magnitudes of non-archived liability-account balances",
 	"liquid_cash":              "Σ balances of non-archived cash-type accounts",
+	"overdrawn_cash":           "Σ amounts owed on overdrawn cash accounts",
 	"income":                   "Σ positive non-transfer transactions in the period",
 	"expense":                  "Σ |negative non-transfer transactions| in the period",
 	"cash_runway_days":         "How many days liquid cash lasts at the trailing 3-month burn (0 = not applicable: no burn, or already overdrawn)",

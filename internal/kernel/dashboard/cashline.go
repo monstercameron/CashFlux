@@ -28,15 +28,11 @@ func (f *facts) cashLine(spendable Spendable) (*CashLine, error) {
 	if err != nil {
 		return nil, err
 	}
-	overdrawn, err := f.overdrawnCash()
+	startAmount, err := spendable.Cash.Amount.Sub(spendable.Overdrawn.Amount)
 	if err != nil {
 		return nil, err
 	}
-	startAmount, err := spendable.Cash.Amount.Sub(overdrawn.Amount)
-	if err != nil {
-		return nil, err
-	}
-	missing := union(spendable.Cash.Missing, overdrawn.Missing)
+	missing := union(spendable.Cash.Missing, spendable.Overdrawn.Missing)
 	start := kernel.Total{Amount: startAmount, Missing: missing}
 	out := &CashLine{Start: start, Keep: money.Zero(f.rates.Base), Missing: missing}
 	if !f.limited {
@@ -170,26 +166,4 @@ func (c *CashLine) pay(f *facts, balance money.Money, bill bills.Bill) (money.Mo
 	}
 	c.Missing = union(c.Missing, value.Missing)
 	return balance.Sub(value.Amount)
-}
-
-// overdrawnCash sums the negative balances of cash accounts in view (as positive amounts),
-// matching dues.Book.start so Home's cash line includes overdrafts instead of contradicting Bills.
-func (f *facts) overdrawnCash() (kernel.Total, error) {
-	balances, err := f.balances(false)
-	if err != nil {
-		return kernel.Total{}, err
-	}
-	var amounts []money.Money
-	for _, account := range f.cashAccounts() {
-		balance := balances[account.ID]
-		balance.Amount = reconcile.Stated(balance.Amount, reconcile.ConventionFor(account))
-		if !accountkind.Spendable(account, balance.Amount, f.today) {
-			neg, err := balance.NegChecked()
-			if err != nil {
-				return kernel.Total{}, err
-			}
-			amounts = append(amounts, neg)
-		}
-	}
-	return f.sum(amounts)
 }

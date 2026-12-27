@@ -51,12 +51,12 @@ func vectors(t *testing.T, file string, word int, check func(line, word string, 
 }
 
 // TestJudgeMatchesTheProvedModel compares with formal/lean/CashFlux/SafeSpend.lean, where it is
-// proved that nothing is free to spend while bills or goals are uncovered.
+// proved that nothing is free to spend while overdrawn accounts, bills or goals are uncovered.
 func TestJudgeMatchesTheProvedModel(t *testing.T) {
 	seen := map[Verdict]int{}
-	vectors(t, "verdicts.tsv", 5, func(line, word string, n []int64) {
-		got, err := Parts{Cash: n[0], Bills: n[1], Aside: n[2], Goals: n[3], Keep: n[4]}.Judge()
-		if want := (Judgement{Verdict: Verdict(word), Left: n[5], Kept: n[6], Lacking: n[7]}); err != nil || got != want {
+	vectors(t, "verdicts.tsv", 6, func(line, word string, n []int64) {
+		got, err := Parts{Cash: n[0], Overdrawn: n[1], Bills: n[2], Aside: n[3], Goals: n[4], Keep: n[5]}.Judge()
+		if want := (Judgement{Verdict: Verdict(word), Left: n[6], Kept: n[7], Lacking: n[8]}); err != nil || got != want {
 			t.Fatalf("%q: %+v, %v", line, got, err)
 		}
 		seen[got.Verdict]++
@@ -110,15 +110,15 @@ func TestNoCentIsTakenOffTwice(t *testing.T) {
 func TestTheLinesAddUpToTheCash(t *testing.T) {
 	random := rand.New(rand.NewPCG(5, 37))
 	for range 3000 {
-		p := Parts{Cash: random.Int64N(1e9) - 1e8, Late: random.Int64N(1e8), Bills: random.Int64N(5e8), Aside: random.Int64N(3e8), Goals: random.Int64N(1e8), Planned: random.Int64N(1e8), Keep: random.Int64N(2) * random.Int64N(2e8)}
+		p := Parts{Cash: random.Int64N(1e9) - 1e8, Overdrawn: random.Int64N(2) * random.Int64N(2e8), Late: random.Int64N(1e8), Bills: random.Int64N(5e8), Aside: random.Int64N(3e8), Goals: random.Int64N(1e8), Planned: random.Int64N(1e8), Keep: random.Int64N(2) * random.Int64N(2e8)}
 		if random.IntN(4) == 0 {
-			p.Cash = p.Late + p.Bills + p.Aside + p.Goals + p.Planned + p.Keep
+			p.Cash = p.Overdrawn + p.Late + p.Bills + p.Aside + p.Goals + p.Planned + p.Keep
 		}
 		got, err := p.Judge()
-		if err != nil || got.Left+got.Kept+p.Late+p.Bills+p.Aside+p.Goals+p.Planned != p.Cash {
+		if err != nil || got.Left+got.Kept+p.Overdrawn+p.Late+p.Bills+p.Aside+p.Goals+p.Planned != p.Cash {
 			t.Fatalf("%+v: %+v, %v", p, got, err)
 		}
-		bills := p.Late + p.Bills
+		bills := p.Overdrawn + p.Late + p.Bills
 		all := bills + p.Aside + p.Goals + p.Planned
 		if (got.Verdict == Free) != (got.Left > 0) || (got.Verdict == Short) != (bills > p.Cash) || (got.Verdict == AsideShort) != (bills <= p.Cash && p.Cash < bills+p.Aside) ||
 			(got.Verdict == KeepShort) != (all <= p.Cash && p.Cash < all+p.Keep) || (got.Lacking == 0) != (all+p.Keep <= p.Cash) || got.Left < 0 && all <= p.Cash {

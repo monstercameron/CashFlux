@@ -87,7 +87,7 @@ var fixed = map[Subject]map[string]kind{
 		"assistant_spend_pace_delta": amount, "assistant_top_merchant": amount, "assistant_highlights": number,
 	},
 	OfAccounts: {
-		"accounts": number, "asset_accounts": number, "liability_accounts": number,
+		"accounts": number, "asset_accounts": number, "liability_accounts": number, "overdrawn_cash": amount,
 	},
 	OfBudgets: {
 		"budgets": number, "days_left": days, "remaining_discretionary": amount, "daily_allowance": amount,

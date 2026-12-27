@@ -186,6 +186,7 @@ func atomsAtOnce(d Data) map[string]float64 {
 		"income_count":             float64(incCount),
 		"expense_count":            float64(expCount),
 		"bills_due":                major(billsDue),
+		"overdrawn_cash":           major(spendable.overdrawn),
 		"goal_needs":               major(goalNeeds),
 		"aside_in_cash":            major(spendable.aside),
 		"planned_transfers":        major(spendable.planned),
@@ -220,6 +221,9 @@ func atomsAtOnce(d Data) map[string]float64 {
 	}
 	if liquidErr != nil {
 		delete(out, "liquid_cash")
+	}
+	if spendable.overdrawnErr != nil {
+		delete(out, "overdrawn_cash")
 	}
 	if billCommitmentErr != nil {
 		delete(out, "bills_due")

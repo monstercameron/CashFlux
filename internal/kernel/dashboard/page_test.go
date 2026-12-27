@@ -278,9 +278,9 @@ func TestEveryPageSaysTheSameIsLeft(t *testing.T) {
 	f.Store.Write(t, "appkv", bills.KeepKey, `{"Amount":20000,"Currency":"USD"}`)
 
 	s := home(t, api, "").Spendable
-	// 208000 in cash; 30000 and 250 are late, 40000, 3500 and twice 250 are open, 10000 is for the trip,
-	// 12000 is set aside for the car, 700 is still to go to the fund, and 20000 stay.
-	if s.Left.Amount != usd(208000-30250-44000-10000-12000-700-20000) {
+	// 208000 in cash; 700 is overdrawn (broke), 30000 and 250 are late, 40000, 3500 and twice 250 are open,
+	// 10000 is for the trip, 12000 is set aside for the car, 700 is still to go to the fund, and 20000 stay.
+	if s.Overdrawn.Amount != usd(700) || s.Left.Amount != usd(208000-700-30250-44000-10000-12000-700-20000) {
 		t.Fatalf("%+v", s)
 	}
 	at, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (safespend.Household, error) {
@@ -330,15 +330,23 @@ func TestTheLinesOfTheAnswerAddUp(t *testing.T) {
 			random ^= random << 17
 			return int64(random>>63) * int64(random%uint64(most))
 		}
+		kerneltest.Seed(t, f, kernel.Accounts, account("broke", "USD", -some(80000)))
 		kerneltest.Seed(t, f, kernel.Recurring, repeating("rent", 1+some(150000), on(3, 31)), repeating("late", 1+some(90000), on(3, 10)))
 		kerneltest.Seed(t, f, kernel.Goals, saving("trip", 7+some(300000), on(9, 18)), setAside("car", 1+some(90000)))
 		kerneltest.Seed(t, f, kernel.Earmarks, transfer("later", 1+some(20000)))
 		f.Store.Write(t, "appkv", bills.KeepKey, fmt.Sprintf(`{"Amount":%d,"Currency":"USD"}`, some(120000)))
 		for _, member := range []string{"", "ann"} {
-			s := home(t, api, member).Spendable
-			sum := s.Late.Amount.Amount + s.Bills.Amount.Amount + s.Aside.Amount.Amount + s.Goals.Amount.Amount + s.Planned.Amount.Amount + s.Keep.Amount + s.Left.Amount.Amount
+			page := home(t, api, member)
+			s := page.Spendable
+			sum := s.Overdrawn.Amount.Amount + s.Late.Amount.Amount + s.Bills.Amount.Amount + s.Aside.Amount.Amount + s.Goals.Amount.Amount + s.Planned.Amount.Amount + s.Keep.Amount + s.Left.Amount.Amount
 			if sum != s.Cash.Amount.Amount {
 				t.Fatalf("%q: the lines come to %d: %+v", member, sum, s)
+			}
+			if page.Cash != nil && len(page.Cash.Days) > 0 {
+				chartEnd := page.Cash.Days[len(page.Cash.Days)-1].Amount.Amount
+				if chartEnd-s.SpokenFor.Amount != s.Left.Amount.Amount {
+					t.Fatalf("%q: chart end %d less spoken for %d != left %d", member, chartEnd, s.SpokenFor.Amount, s.Left.Amount.Amount)
+				}
 			}
 			fine := s.State == dashboard.Fine || s.State == dashboard.Spent
 			if s.State != dashboard.Unknown && (fine != s.Lacking.IsZero() || (s.State == dashboard.Fine) != s.Left.Amount.IsPositive() || s.State == dashboard.KeepShort && !s.Left.Amount.IsZero()) {
@@ -351,6 +359,41 @@ func TestTheLinesOfTheAnswerAddUp(t *testing.T) {
 		if seen[state] == 0 {
 			t.Errorf("%s never came: %v", state, seen)
 		}
+	}
+}
+
+// R7-14-1: an overdrawn cash account is taken off Spendable as Overdrawn, so the chart's last day
+// less SpokenFor equals Left, and Cash keeps only positive spendable accounts.
+func TestOverdrawnAccountAgreesBetweenChartAndHeadline(t *testing.T) {
+	f, api := sample(t)
+	// sample() has $2,080 in positive cash; add an overdrawn account at -$500.
+	kerneltest.Seed(t, f, kernel.Accounts, account("over", "USD", -500_00))
+	kerneltest.Seed(t, f, kernel.Goals, setAside("car", 120_00))
+	page := home(t, api, "")
+	s := page.Spendable
+	if s.Cash.Amount != usd(2080_00) || s.Overdrawn.Amount != usd(500_00) {
+		t.Fatalf("Cash=%v Overdrawn=%v, want $2,080 and $500", s.Cash.Amount, s.Overdrawn.Amount)
+	}
+	last := page.Cash.Days[len(page.Cash.Days)-1].Amount.Amount
+	if last-s.SpokenFor.Amount != s.Left.Amount.Amount {
+		t.Fatalf("chart last day (%d) - SpokenFor (%d) = %d, want Left (%d)", last, s.SpokenFor.Amount, last-s.SpokenFor.Amount, s.Left.Amount.Amount)
+	}
+	// Household B numbers from specialist-14: $19,899.90 positive cash, -$1,820.00 overdrawn,
+	// $9,146.44 spoken for -> chart ends at $18,079.90, Left is $8,933.46.
+	f2, api2 := fresh(t)
+	sav := account("savings", "USD", 19899_90)
+	sav.Type = domain.TypeSavings
+	chk := account("checking", "USD", -1820_00)
+	kerneltest.Seed(t, f2, kernel.Accounts, sav, chk)
+	kerneltest.Seed(t, f2, kernel.Goals, domain.Goal{
+		ID: "res", Name: "Reserve", TargetAmount: usd(10000_00),
+		Allocations: []domain.GoalAllocation{{AccountID: "savings", Amount: usd(9146_44)}},
+	})
+	p2 := home(t, api2, "")
+	if p2.Spendable.Cash.Amount != usd(19899_90) || p2.Spendable.Overdrawn.Amount != usd(1820_00) ||
+		p2.Spendable.SpokenFor != usd(9146_44) || p2.Spendable.Left.Amount != usd(8933_46) ||
+		p2.Cash.Days[len(p2.Cash.Days)-1].Amount != usd(18079_90) {
+		t.Fatalf("household B mismatch: spendable=%+v cashEnd=%v", p2.Spendable, p2.Cash.Days[len(p2.Cash.Days)-1].Amount)
 	}
 }
 
