@@ -33,6 +33,13 @@ var (
 	// The picture on the screen comes on.
 	picDevice = &picture{"device", []signPart{{path: "M3.5 5h17v11h-17zM9 20h6M12 16v4"}, {path: "m9 10.5 2 2 4-4", move: drawn(signNow)}}}
 
+	// The tick comes into the shield.
+	picShield = &picture{"shield", []signPart{{path: "M12 3.5 19 6v5.5c0 4.4-3 7.4-7 9-4-1.6-7-4.6-7-9V6z"}, {path: "m9 11.5 2.2 2.2 3.8-3.9", move: drawn(signNow)}}}
+	// The pin lands on its place.
+	picTrip = &picture{"trip", []signPart{{path: "M12 20.5c-4-4.4-6-7.3-6-10.2a6 6 0 0 1 12 0c0 2.9-2 5.8-6 10.2zM12 8.1a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4z", x: 12, y: 12, move: away("translateY(-3px)", signBrisk, signNow)}}}
+	// Struck out: the question does not count.
+	picBeside = &picture{"beside", []signPart{{path: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16z"}, {path: "m6.4 6.4 11.2 11.2", move: drawn(signNow)}}}
+
 	picMinus = &picture{"minus", []signPart{{path: "M5 12h14", x: 12, y: 12, move: away("scale(0.7, 1)", signBrisk, signNow)}}}
 	picUp    = &picture{"up", []signPart{{path: "M12 19V5M6 11l6-6 6 6", move: away("translateY(-3px)", signBrisk, signNow)}}}
 	picDown  = &picture{"down", []signPart{{path: "M12 5v14M6 13l6 6 6-6", move: away("translateY(3px)", signBrisk, signNow)}}}

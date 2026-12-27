@@ -162,6 +162,11 @@ var actSigns = []labelSign{
 		"en": {"lock", "unlock", "set a passcode", "change passcode", "sign in", "save pin"},
 		"es": {"bloquear", "desbloquear", "poner un código", "cambiar el código", "cambiar código", "iniciar sesión", "entrar", "guardar pin", "guardar el pin"},
 	}},
+	{sign{picture: picShield}, map[string][]string{"en": {"emergency fund"}, "es": {"fondo de emergencia"}}},
+	{sign{picture: picTrip}, map[string][]string{"en": {"trip"}, "es": {"viaje"}}},
+	{sign{picture: picYear}, map[string][]string{"en": {"yearly bill"}, "es": {"factura anual"}}},
+	// Not a cross, which says "No".
+	{sign{picture: picBeside}, map[string][]string{"en": {"does not apply"}, "es": {"no se aplica"}}},
 	{sign{picture: picPause}, map[string][]string{
 		"en": {"pause"},
 		"es": {"pausar", "poner en pausa"},

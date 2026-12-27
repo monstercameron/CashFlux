@@ -36,6 +36,10 @@ func TestAButtonHasTheSignOfItsWords(t *testing.T) {
 		"Take the category off":    {glyph: glyph.Close},
 		"Unlink":                   {glyph: glyph.Close},
 		"Open the account":         {glyph: glyph.ArrowRight},
+		"Emergency fund":           {picture: picShield},
+		"Trip":                     {picture: picTrip},
+		"Yearly bill":              {picture: picYear},
+		"Does not apply":           {picture: picBeside},
 		"Allocate something":       {},
 		"Addis Ababa":              {},
 		"":                         {},
@@ -81,6 +85,10 @@ func TestSignsOfButtonsInSpanish(t *testing.T) {
 		"Ocultar":                      picHidden,
 		"Convertirlo en transferencia": picTransactions,
 		"No lo sé":                     picHelp,
+		"Fondo de emergencia":          picShield,
+		"Viaje":                        picTrip,
+		"Factura anual":                picYear,
+		"No se aplica":                 picBeside,
 		"Página":                       nil,
 	} {
 		got := actSign(label)
