@@ -18,7 +18,8 @@ var (
 	pairsDeps   = []string{kernel.Transactions.Table(), kernel.Accounts.Table(), kernel.SettingsTable}
 	choicesDeps = []string{
 		kernel.Transactions.Table(), kernel.Accounts.Table(), kernel.Categories.Table(),
-		kernel.Members.Table(), kernel.Institutions.Table(), kernel.Budgets.Table(), kernel.Events.Table(),
+		kernel.Members.Table(), kernel.Institutions.Table(), kernel.Budgets.Table(),
+		kernel.Recurring.Table(), kernel.Events.Table(),
 	}
 	twiceDeps = []string{
 		kernel.Transactions.Table(), kernel.Accounts.Table(), kernel.TxnLinks.Table(),
@@ -74,6 +75,7 @@ func cloneChoices(in Choices) Choices {
 	in.Kinds = slices.Clone(in.Kinds)
 	in.Sources = slices.Clone(in.Sources)
 	in.Budgets = slices.Clone(in.Budgets)
+	in.Bills = slices.Clone(in.Bills)
 	in.Events = slices.Clone(in.Events)
 	return in
 }

@@ -26,7 +26,12 @@ func (p *ledger) opening(ctx context.Context, s sheet) *design.Opening {
 	}
 	out := &design.Opening{Answer: answer(ctx, s)}
 	if s.About != nil {
-		page := map[transactions.AboutKind]string{transactions.AboutAccount: "/accounts", transactions.AboutBudget: "/budgets", transactions.AboutEvent: "/events"}[s.About.Kind]
+		page := map[transactions.AboutKind]string{
+			transactions.AboutAccount: "/accounts",
+			transactions.AboutBudget:  "/budgets",
+			transactions.AboutBill:    "/recurring",
+			transactions.AboutEvent:   "/events",
+		}[s.About.Kind]
 		out.Links = []widgets.Action{{ID: "about", Label: kit.Msg("web.transactions.about." + string(s.About.Kind)), Href: page + "?open=" + url.QueryEscape(s.About.ID)}}
 	}
 	if id := s.look.view().ImportID; id != "" && s.CanEdit {

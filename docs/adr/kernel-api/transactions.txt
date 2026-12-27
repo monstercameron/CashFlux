@@ -1,6 +1,7 @@
 The exported API of internal/kernel/transactions. Written by: go run ./tools/kernelgate -update
 
 const AboutAccount
+const AboutBill
 const AboutBudget
 const AboutEvent
 const AllDays
@@ -385,7 +386,7 @@ Categories, Members[]Choice
 }
 type Choice struct{ ID, Name string }
 type Choices struct {
-Accounts, Banks, Categories, Members, Budgets, Events[]Choice
+Accounts, Banks, Categories, Members, Budgets, Bills, Events[]Choice
 
 Kinds[]AccountKind
 Tags[]string
@@ -637,7 +638,7 @@ Membersbool
 Emptybool
 AnswerAnswer
 Concerns[]Concern
-// About is the one account, budget or event the view is about, or nil.
+// About is the one account, budget, bill or event the view is about, or nil.
 About*About
 Groups[]Group
 // IDs are all matches in the order of the list, also those that were not returned.
@@ -899,6 +900,8 @@ Tags[]string
 // BudgetID matches what counts toward the budget: its categories and tags, for its owner.
 BudgetIDstring
 EventIDstring
+// BillID matches payments joined to a bill by link, booking or match.
+BillIDstring
 // ImportID matches what one import brought in.
 ImportIDstring
 FlowFlow

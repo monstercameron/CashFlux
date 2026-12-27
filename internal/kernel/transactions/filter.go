@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/categorytree"
 	"github.com/monstercameron/CashFlux/internal/counted"
@@ -15,6 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/transfer"
 )
 
 // days are the first and last day of a time; zero is open.
@@ -84,6 +86,7 @@ type filter struct {
 	members    map[string]bool
 	tags       map[string]bool
 	event      map[string]bool
+	bill       map[string]bool
 	budget     *budgetScope
 }
 
@@ -131,6 +134,12 @@ func (b *books) filterOf(view View) (*filter, error) {
 			if link.Kind == domain.TxnLinkEventTxn && link.EventID == view.EventID {
 				f.event[link.Primary()] = true
 			}
+		}
+	}
+	if view.BillID != "" {
+		var err error
+		if f.bill, err = b.billPayments(view.BillID); err != nil {
+			return nil, err
 		}
 	}
 	if view.BudgetID != "" {
@@ -290,6 +299,7 @@ func (f *filter) fits(t domain.Transaction) bool {
 		v.Source != "" && t.Source != v.Source,
 		v.Flow != "" && flowOf(t) != v.Flow,
 		f.event != nil && !f.event[t.ID],
+		f.bill != nil && !f.bill[t.ID],
 		f.budget != nil && !f.budget.rows[t.ID],
 		f.categories != nil && (t.IsTransfer() || t.IsBalanceCheckpoint()),
 		v.Shop != "" && (t.IsTransfer() || !strings.EqualFold(f.b.payee(t), strings.TrimSpace(v.Shop))):
@@ -466,4 +476,45 @@ func (s *budgetScope) line(t domain.Transaction, l counted.Line) bool {
 		return s.Scope != domain.ScopeIndividual || t.HasOwner(s.OwnerID)
 	}
 	return own && s.tracks(l.CategoryID)
+}
+
+// billPayments returns the IDs of transactions joined to a bill by link, booking or match.
+func (b *books) billPayments(billID string) (map[string]bool, error) {
+	if id, ok := bills.RecurringIDFromAccount(billID); ok {
+		billID = id
+	}
+	out := make(map[string]bool)
+	for _, link := range b.links {
+		if id, _, ok := link.OccurrenceRef(); ok && id == billID {
+			for _, txnID := range link.TxnIDs {
+				if txnID != "" {
+					out[txnID] = true
+				}
+			}
+		}
+	}
+	raw, _, err := kernel.Value(b.r, kernel.Values, bills.PaidKey)
+	if err != nil {
+		return nil, err
+	}
+	marked, err := bills.Paid(raw)
+	if err != nil {
+		return nil, err
+	}
+	prefix := bills.RecurringBill(billID) + "|"
+	for key := range marked {
+		dayText, ok := strings.CutPrefix(key, prefix)
+		if !ok {
+			continue
+		}
+		due, err := time.Parse(time.DateOnly, dayText)
+		if err != nil {
+			continue
+		}
+		bookingID := bills.BookingID(billID, due)
+		for _, side := range []string{"transaction", "out", "in"} {
+			out[transfer.RowID(bookingID, side)] = true
+		}
+	}
+	return out, nil
 }

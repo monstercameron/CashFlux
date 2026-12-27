@@ -30,6 +30,7 @@ const (
 	accountKey  = "account"
 	categoryKey = "category"
 	budgetKey   = "budget"
+	billKey     = "bill"
 	eventKey    = "event"
 	tagKey      = "tag"
 	shopKey     = "shop"
@@ -69,7 +70,7 @@ var pageSizes = []int{25, 50, 100}
 var (
 	timeKeys   = []string{monthKey, yearKey, monthsKey, fromKey, toKey}
 	filterKeys = []string{
-		design.SearchKey, accountKey, categoryKey, design.MemberKey, budgetKey, eventKey, tagKey, shopKey,
+		design.SearchKey, accountKey, categoryKey, design.MemberKey, budgetKey, billKey, eventKey, tagKey, shopKey,
 		bankKey, kindKey, documentKey, flowKey, stateKey, sourceKey, minKey, maxKey,
 	}
 	lookKeys = append(slices.Concat(timeKeys, filterKeys), reviewKey, viewKey, byKey, sortKey, dayKey, showKey, pageKey, savedKey)
@@ -178,7 +179,7 @@ func (l look) view() transactions.View {
 		Time: timeIn(words), Search: words.Get(design.SearchKey), Shop: words.Get(shopKey),
 		AccountIDs: several(words[accountKey]), CategoryIDs: several(words[categoryKey]), MemberIDs: several(words[design.MemberKey]), Tags: several(words[tagKey]),
 		BankID:   words.Get(bankKey),
-		BudgetID: words.Get(budgetKey), EventID: words.Get(eventKey), ImportID: words.Get(documentKey),
+		BudgetID: words.Get(budgetKey), BillID: words.Get(billKey), EventID: words.Get(eventKey), ImportID: words.Get(documentKey),
 		Flow: known(flows, words.Get(flowKey)), State: known(states, words.Get(stateKey)), By: l.by,
 	}
 	out.Kind, out.Source = transactions.AccountKind(words.Get(kindKey)), transactions.Source(words.Get(sourceKey))
@@ -254,7 +255,7 @@ func timeIn(words url.Values) transactions.Time {
 	if year, err := time.Parse("2006", words.Get(yearKey)); err == nil {
 		return transactions.Time{Kind: transactions.Year, From: year}
 	}
-	if words.Get(eventKey)+words.Get(documentKey)+words.Get(reviewKey) != "" {
+	if words.Get(eventKey)+words.Get(billKey)+words.Get(documentKey)+words.Get(reviewKey) != "" {
 		return transactions.Time{Kind: transactions.AllDays}
 	}
 	return transactions.Time{}
@@ -303,7 +304,7 @@ func words(view transactions.View) map[string]string {
 	}
 	for key, value := range map[string]string{
 		design.SearchKey: view.Search, shopKey: view.Shop, bankKey: view.BankID, kindKey: string(view.Kind), sourceKey: string(view.Source),
-		budgetKey: view.BudgetID, eventKey: view.EventID, documentKey: view.ImportID, flowKey: string(view.Flow), stateKey: string(view.State), byKey: string(view.By), sortKey: sortWord(view.Sort, view.Down),
+		budgetKey: view.BudgetID, billKey: view.BillID, eventKey: view.EventID, documentKey: view.ImportID, flowKey: string(view.Flow), stateKey: string(view.State), byKey: string(view.By), sortKey: sortWord(view.Sort, view.Down),
 		reviewKey:  string(view.Review),
 		accountKey: strings.Join(view.AccountIDs, ","), categoryKey: strings.Join(view.CategoryIDs, ","),
 		design.MemberKey: strings.Join(view.MemberIDs, ","), tagKey: strings.Join(view.Tags, ","),

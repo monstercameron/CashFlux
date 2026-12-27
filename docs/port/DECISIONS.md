@@ -45,7 +45,7 @@ The words below join the table in the design language. A word means the same on 
 |---|---|
 | `open` | `new`, a record's id, or the name of a drawer |
 | `view` | which view of the page |
-| `account`, `category`, `member`, `goal`, `transaction`, `document` | only what belongs to that record. `category` includes its subcategories. `member=none` is the household's |
+| `account`, `category`, `member`, `bill`, `goal`, `transaction`, `document` | only what belongs to that record. `category` includes its subcategories. `member=none` is the household's |
 | `shop`, `bank`, `kind`, `tag`, `flow`, `state`, `source`, `min`, `max` | filters |
 | `from`, `to`, `month`, `year`, `day` | days, last day included |
 | `against`, `sort`, `group`, `show`, `split` | how it is shown |

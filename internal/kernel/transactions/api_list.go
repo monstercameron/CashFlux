@@ -24,7 +24,7 @@ type Page struct {
 	Empty    bool
 	Answer   Answer
 	Concerns []Concern
-	// About is the one account, budget or event the view is about, or nil.
+	// About is the one account, budget, bill or event the view is about, or nil.
 	About  *About
 	Groups []Group
 	// IDs are all matches in the order of the list, also those that were not returned.
@@ -49,6 +49,7 @@ type AboutKind string
 const (
 	AboutAccount AboutKind = "account"
 	AboutBudget  AboutKind = "budget"
+	AboutBill    AboutKind = "bill"
 	AboutEvent   AboutKind = "event"
 )
 
@@ -315,7 +316,7 @@ type Suggestion struct {
 // Choices are what the filters offer: only what transactions of the household use, by name.
 // Categories are in the order of their tree.
 type Choices struct {
-	Accounts, Banks, Categories, Members, Budgets, Events []Choice
+	Accounts, Banks, Categories, Members, Budgets, Bills, Events []Choice
 
 	Kinds   []AccountKind
 	Tags    []string

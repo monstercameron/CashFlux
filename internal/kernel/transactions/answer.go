@@ -168,6 +168,12 @@ func (f *filter) only() AboutKind {
 			return ""
 		}
 		return AboutBudget
+	case rest.BillID != "":
+		rest.BillID = ""
+		if (&filter{view: rest}).filtered() {
+			return ""
+		}
+		return AboutBill
 	case rest.EventID != "":
 		rest.EventID = ""
 		if (&filter{view: rest}).filtered() {
@@ -181,7 +187,7 @@ func (f *filter) only() AboutKind {
 // filtered reports whether anything but the time is filtered.
 func (f *filter) filtered() bool {
 	v := f.view
-	return v.Search != "" || v.Shop != "" || v.BankID != "" || v.Kind != "" || v.BudgetID != "" || v.EventID != "" ||
+	return v.Search != "" || v.Shop != "" || v.BankID != "" || v.Kind != "" || v.BudgetID != "" || v.EventID != "" || v.BillID != "" ||
 		v.ImportID != "" || v.Flow != "" || v.State != "" || v.Source != "" || v.Min != nil || v.Max != nil ||
 		len(v.AccountIDs)+len(v.CategoryIDs)+len(v.MemberIDs)+len(v.Tags) > 0
 }

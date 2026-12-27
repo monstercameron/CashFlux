@@ -37,6 +37,7 @@ type storedView struct {
 	Tags        []string           `json:"tags,omitempty"`
 	BudgetID    string             `json:"budget,omitempty"`
 	EventID     string             `json:"event,omitempty"`
+	BillID      string             `json:"bill,omitempty"`
 	ImportID    string             `json:"import,omitempty"`
 	Flow        Flow               `json:"flow,omitempty"`
 	State       State              `json:"state,omitempty"`

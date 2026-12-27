@@ -311,6 +311,8 @@ type View struct {
 	// BudgetID matches what counts toward the budget: its categories and tags, for its owner.
 	BudgetID string
 	EventID  string
+	// BillID matches payments joined to a bill by link, booking or match.
+	BillID string
 	// ImportID matches what one import brought in.
 	ImportID string
 	Flow     Flow
