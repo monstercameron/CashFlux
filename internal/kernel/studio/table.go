@@ -430,7 +430,7 @@ func (m *moment) groups(in result, s Step, counted Column, nothing figures.Value
 		out.rows = append(out.rows, row)
 	}
 	slices.SortStableFunc(out.rows, func(a, b record) int {
-		return cmp.Or(a.Day.Compare(b.Day), b.value.Compare(*a.value))
+		return cmp.Or(a.Day.Compare(b.Day), b.value.Size().Compare(a.value.Size()), b.value.Compare(*a.value))
 	})
 	return out, nil
 }

@@ -8,8 +8,12 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/cardgraph"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/studio"
 )
 
@@ -301,4 +305,53 @@ func (h *home) card(t *testing.T, name string, nodes []cardgraph.Node, edges ...
 	}
 	h.Store.Write(t, "appkv", "cashflux:wb-cards", string(raw))
 	return "wb:" + name
+}
+
+func TestStepsSignedSumsAndLargestBySize(t *testing.T) {
+	f := kerneltest.New(t)
+	h := &home{Fixture: f, API: studio.New(f.Kernel, studio.Deeds{})}
+	kerneltest.Seed(t, f, kernel.Accounts,
+		domain.Account{ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: usd(1000_00), OwnerID: domain.GroupOwnerID},
+		domain.Account{ID: "card", Name: "Card", Class: domain.ClassLiability, Type: domain.TypeCreditCard, Currency: "USD", OpeningBalance: usd(-2000_00), LiabilitySign: domain.LiabilityNegativeOwed, OwnerID: domain.GroupOwnerID},
+	)
+	kerneltest.Seed(t, f, kernel.Categories,
+		domain.Category{ID: "groc", Name: "Groceries", Kind: domain.KindExpense},
+		domain.Category{ID: "shop", Name: "Shopping", Kind: domain.KindExpense},
+	)
+	kerneltest.Seed(t, f, kernel.Budgets,
+		domain.Budget{ID: "b-groc", Name: "Groceries", CategoryID: "groc", Period: domain.PeriodMonthly, Limit: usd(500_00), OwnerID: domain.GroupOwnerID},
+		domain.Budget{ID: "b-shop", Name: "Shopping", CategoryID: "shop", Period: domain.PeriodMonthly, Limit: usd(500_00), OwnerID: domain.GroupOwnerID},
+	)
+	// Groceries: $20 spent. Shopping: $60 spent + $100 unlinked MoneyBack => net -$40.
+	// Total net spending = -$20.00; Shopping has larger magnitude ($40 > $20).
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{ID: "t-groc", AccountID: "chk", Date: day(time.March, 3), Payee: "Market", Amount: usd(-20_00), CategoryID: "groc"},
+		domain.Transaction{ID: "t-shop", AccountID: "chk", Date: day(time.March, 4), Payee: "Store", Amount: usd(-60_00), CategoryID: "shop"},
+		domain.Transaction{ID: "t-back", AccountID: "chk", Date: day(time.March, 5), Payee: "Return", Amount: usd(100_00), CategoryID: "shop", MoneyBack: true},
+	)
+
+	for _, c := range []struct {
+		name  string
+		draft studio.Draft
+		want  string
+	}{
+		{"categories added", steps(of(studio.Categories, studio.List{}), sum(studio.Added, "amount", ""), draw), "-20.00"},
+		{"categories average", steps(of(studio.Categories, studio.List{}), sum(studio.Average, "amount", ""), draw), "-10.00"},
+		{"categories greatest", steps(of(studio.Categories, studio.List{}), sum(studio.Greatest, "amount", ""), draw), "20.00"},
+		{"categories smallest", steps(of(studio.Categories, studio.List{}), sum(studio.Smallest, "amount", ""), draw), "-40.00"},
+		{"categories count", steps(of(studio.Categories, studio.List{}), sum(studio.Rows, "", ""), draw), "#2.00"},
+		{"categories largest by size", steps(of(studio.Categories, studio.List{}), studio.Step{Kind: studio.Show, List: studio.List{Order: studio.Largest}}), "Shopping -40.00; Groceries 20.00"},
+		{"budgets added", steps(of(studio.Budgets, studio.List{}), sum(studio.Added, "amount", ""), draw), "-20.00"},
+		{"budgets smallest", steps(of(studio.Budgets, studio.List{}), sum(studio.Smallest, "amount", ""), draw), "-40.00"},
+		{"budgets largest by size", steps(of(studio.Budgets, studio.List{}), studio.Step{Kind: studio.Show, List: studio.List{Order: studio.Largest}}), "Shopping -40.00 of 500.00 -8%; Groceries 20.00 of 500.00 4%"},
+		{"accounts added", steps(of(studio.Accounts, studio.List{}), sum(studio.Added, "amount", ""), draw), "-980.00"},
+		{"accounts largest by size", steps(of(studio.Accounts, studio.List{}), studio.Step{Kind: studio.Show, List: studio.List{Order: studio.Largest}}), "Card -2000.00; Checking 1020.00"},
+		{"transactions spending added", steps(transactions, keep("kind", studio.Is, "spending"), sum(studio.Added, "amount", ""), draw), "-20.00"},
+		{"transactions largest by size", steps(transactions, studio.Step{Kind: studio.Show, List: studio.List{Order: studio.Largest}}), "Return 100.00; Store -60.00; Market -20.00"},
+		{"grouped by category largest by size", steps(transactions, sum(studio.Added, "amount", "category"), as(studio.Records)), "Shopping -40.00; Groceries 20.00"},
+	} {
+		if got := text(h.show(t, c.draft)); got != c.want {
+			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
+		}
+	}
 }

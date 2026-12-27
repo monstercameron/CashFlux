@@ -119,7 +119,8 @@ func (m *moment) inMain(amount money.Money) (*money.Money, error) {
 	return &out, err
 }
 
-// valued fills in the value of a record in the main currency.
+// valued fills in the value of a record in the main currency. size and signed both keep the signed
+// amount so sums add up signed values, while whole keeps its magnitude for largest-first ordering.
 func (m *moment) valued(row *record) error {
 	if row.Amount == nil {
 		return nil
@@ -132,8 +133,8 @@ func (m *moment) valued(row *record) error {
 		row.lacks = row.Amount.Currency
 		return nil
 	}
-	size, err := signed.AbsChecked()
-	row.signed, row.size = signed, &size
+	whole, err := signed.AbsChecked()
+	row.signed, row.size, row.whole = signed, signed, &whole
 	if err != nil || row.Of == nil {
 		return err
 	}
@@ -267,7 +268,11 @@ func (m *moment) counts(row *record, entry counted.Entry, fits func(counted.Line
 		return err
 	}
 	signed := entry.Value
-	row.size, row.signed, row.whole = &size, &signed, &size
+	whole, err := signed.AbsChecked()
+	if err != nil {
+		return err
+	}
+	row.size, row.signed, row.whole = &size, &signed, &whole
 	for _, line := range entry.Lines {
 		lineSize := line.Value
 		if entry.Kind == counted.Spent || signed.IsNegative() {
@@ -319,8 +324,6 @@ func (m *moment) accountRows(who whose) ([]record, error) {
 		if err := m.valued(&row); err != nil {
 			return nil, err
 		}
-		// What is owed takes away when balances are added up. In order of size it is as large as its amount.
-		row.whole, row.size = row.size, row.signed
 		rows = append(rows, row)
 	}
 	return rows, nil
