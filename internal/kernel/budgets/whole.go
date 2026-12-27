@@ -203,6 +203,20 @@ func (p picture) asOne(plans []budgeting.Status, limit money.Money) (domain.Budg
 	return all, posted, month
 }
 
+// spendingScopes returns the spending budgets that have figures, each tracking all categories it covers.
+func (p picture) spendingScopes() []domain.Budget {
+	var out []domain.Budget
+	for _, v := range p.views {
+		if v.Budget.IsSaving() || v.Budget.TrackingOnly || !v.Valid {
+			continue
+		}
+		b := v.Budget
+		b.CategoryIDs = budgeting.ScopeOf(b, v.Covers).CategoryIDs
+		out = append(out, b)
+	}
+	return out
+}
+
 // spendWhole fills in what was spent and what is left, and returns the pace and the bills that are
 // still open. month holds all rated transactions through today (including outgoing transfers) so
 // transfer-paid recurring bills settle CommittedWithAccounts without entering spend or pace totals.
@@ -230,7 +244,7 @@ func (p picture) spendWhole(out *Whole, plans []budgeting.Status, all domain.Bud
 	if out.Left.Amount, err = out.Limit.Amount.Sub(out.Spent.Amount); err != nil {
 		return none, budgeting.CommittedResult{}, err
 	}
-	open, err := budgeting.CommittedWithAccounts(all, p.figures.Recurring, month, p.figures.Accounts, out.Left.Amount, p.from, p.to, p.rates)
+	open, err := budgeting.CommittedTogether(p.spendingScopes(), p.figures.Recurring, month, p.figures.Accounts, out.Left.Amount, p.from, p.to, p.rates)
 	if err != nil {
 		return none, budgeting.CommittedResult{}, err
 	}
