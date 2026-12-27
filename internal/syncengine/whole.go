@@ -118,8 +118,7 @@ func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.Record
 		allLocalTrans := priorLocalListTransitions(localDS, serverTrans)
 		filteredServer := excludeAlreadyOnLocal(serverInfo.coupled, localDS.AuditEntries, localEntries, serverIDs, allLocalTrans, serverTrans)
 		if len(filteredServer) != len(serverInfo.coupled) {
-			serverEntries = excludeAlreadyOnLocal(serverEntries, localDS.AuditEntries, localEntries, serverIDs, allLocalTrans, serverTrans)
-			serverInfo = analyzeDiverged(serverEntries, localDS.AuditEntries)
+			rebuildCoupledEntries(&serverInfo, filteredServer)
 		}
 	}
 

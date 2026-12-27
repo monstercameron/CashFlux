@@ -486,3 +486,26 @@ func rebuildUncoupledInfo(info *divergedInfo, matched []bool) map[RecordKey]bool
 	}
 	return identKeys
 }
+
+// rebuildCoupledEntries replaces info.coupled and recomputes coupledKeys and budgetDescOnly
+// without re-scanning the entire audit history.
+func rebuildCoupledEntries(info *divergedInfo, coupled []auditlog.Entry) {
+	known := knownRecordTables()
+	keys := make(map[RecordKey]bool, len(coupled)*2)
+	for _, e := range coupled {
+		keys[RecordKey{Table: auditLogTable, ID: e.ID}] = true
+		for _, c := range e.Changes {
+			if known[c.Table] && !isSavedListKey(c.Table, c.ID) {
+				keys[RecordKey{Table: c.Table, ID: c.ID}] = true
+			}
+		}
+	}
+	info.coupled = coupled
+	info.coupledKeys = keys
+	info.budgetDescOnly = map[string]bool{}
+	for k := range info.descKeys {
+		if k.Table == budgetTable && !keys[k] {
+			info.budgetDescOnly[k.ID] = true
+		}
+	}
+}

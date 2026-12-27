@@ -3,10 +3,14 @@
 package syncengine
 
 import (
+	"encoding/json"
+	"fmt"
 	"testing"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/auditlog"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/store"
 )
 
@@ -67,5 +71,84 @@ func TestClearedByAgeMatchesTrimHistoryBoundary(t *testing.T) {
 	stale := droppedElsewhere(localAll, nil, serverRecent, true, store.Dataset{}, store.Dataset{}, now)
 	if len(stale) != 1 || stale[0].ID != recentDrop.ID {
 		t.Fatalf("droppedElsewhere = %+v, want only [%s]", stale, recentDrop.ID)
+	}
+}
+
+// N11: Comparing 5,000 old 20-record audit entries against 500 fresh 20-record server entries
+// (both shared and unshared/stale cases) must stay linear via key-indexed lookup and finish well
+// under 500 ms native.
+func TestHistoryComparisonStaysLinearWithLargeHistory(t *testing.T) {
+	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	ds := store.EmptyDataset()
+	ds.Settings.BaseCurrency = "USD"
+	ds.Accounts = []domain.Account{{ID: "chk", Name: "Checking", Currency: "USD", OpeningBalance: money.New(100000, "USD")}}
+	for i := range 500 {
+		ds.Transactions = append(ds.Transactions, domain.Transaction{
+			ID: fmt.Sprintf("x%05d", i), AccountID: "chk", Date: now.AddDate(0, 0, -(i % 30)),
+			Payee: "Shop", Amount: money.New(-1000, "USD"),
+		})
+	}
+	makeEntry := func(who string, i, each int) auditlog.Entry {
+		e := auditlog.Entry{
+			ID: fmt.Sprintf("%s-%05d", who, i), At: now.Add(time.Duration(i-100000) * time.Second),
+			Actor: "user", Action: "updated", Command: "transactions.change", Needs: "records",
+		}
+		for k := range each {
+			e.Changes = append(e.Changes, auditlog.RecordChange{
+				Table: "transactions", ID: ds.Transactions[(i+k)%len(ds.Transactions)].ID,
+				Before: "aa", After: who,
+			})
+		}
+		return e
+	}
+
+	for _, unsharedOld := range []bool{false, true} {
+		label := "shared-old"
+		if unsharedOld {
+			label = "unshared-old"
+		}
+		t.Run(label, func(t *testing.T) {
+			local := ds
+			local.AuditEntries = make([]auditlog.Entry, 0, 5001)
+			for i := range 5000 {
+				local.AuditEntries = append(local.AuditEntries, makeEntry("old", i, 20))
+			}
+			server := ds
+			server.AuditEntries = make([]auditlog.Entry, 0, 5500)
+			if !unsharedOld {
+				server.AuditEntries = append(server.AuditEntries, local.AuditEntries...)
+			} else {
+				for i := range 5000 {
+					server.AuditEntries = append(server.AuditEntries, makeEntry("srvold", i, 20))
+				}
+			}
+			for i := range 500 {
+				server.AuditEntries = append(server.AuditEntries, makeEntry("srv", i, 20))
+			}
+			tx := ds.Transactions[0]
+			before, _ := json.Marshal(tx)
+			tx.Note = "mine"
+			after, _ := json.Marshal(tx)
+			mine := makeEntry("mine", 0, 20)
+			local.AuditEntries = append(local.AuditEntries, mine)
+			rawMine, _ := json.Marshal(mine)
+			pending := []store.RecordChange{
+				{Table: "transactions", ID: tx.ID, Before: before, After: after},
+				{Table: "audit_log", ID: mine.ID, After: rawMine},
+			}
+
+			best := time.Hour
+			for range 3 {
+				start := time.Now()
+				PreviewCombineDatasetsAt(local, server, pending, []RecordKey{{Table: "transactions", ID: tx.ID}}, PreferLocal, now)
+				if d := time.Since(start); d < best {
+					best = d
+				}
+			}
+			t.Logf("%s: 5000 old x 20 + 500 fresh x 20 took %d ms", label, best.Milliseconds())
+			if best > 500*time.Millisecond {
+				t.Fatalf("%s took %v, want well under 500ms", label, best)
+			}
+		})
 	}
 }
