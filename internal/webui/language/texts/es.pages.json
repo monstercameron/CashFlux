@@ -7700,6 +7700,8 @@
 		"web.studio.flow.only.help": "Déjalo vacío para que funcione siempre.",
 		"web.studio.flow.only.less": "Solo si {figure} es menos de {value}",
 		"web.studio.flow.only.more": "Solo si {figure} es más de {value}",
+		"web.studio.flow.onlyOutgoing": "Esto también revisa los ingresos, no solo el dinero que sale.",
+		"web.studio.flow.onlyOutgoing.use": "Contar solo gastos",
 		"web.studio.flow.ran": "{name}: {what}",
 		"web.studio.flow.ready.big-charge-review": "Mirar los pagos grandes",
 		"web.studio.flow.ready.big-charge-review.text": "Marca un pago nuevo grande para revisarlo y te avisa.",

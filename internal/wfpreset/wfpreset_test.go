@@ -120,3 +120,38 @@ func TestActionKeysMatchActionsAndNonEmptyText(t *testing.T) {
 		}
 	}
 }
+
+func TestBigChargePresetMatchesOnlyMoneyGoingOut(t *testing.T) {
+	p, ok := Find("big-charge-review")
+	if !ok {
+		t.Fatal("big-charge-review preset is missing")
+	}
+	wf := p.Instantiate("wf-big", "Big charge")
+	for name, tc := range map[string]struct {
+		amount float64
+		want   bool
+	}{
+		"income of 600 must not match":   {600, false},
+		"bonus of 2500 must not match":   {2500, false},
+		"payment of 400 must not match":  {-400, false},
+		"payment of 500 must not match":  {-500, false},
+		"payment of 600 must match":      {-600, true},
+		"payment of 2500 must match":     {-2500, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			abs := tc.amount
+			if abs < 0 {
+				abs = -abs
+			}
+			got, err := workflow.Eval(wf.Condition, workflow.Context{
+				Vars: map[string]float64{"txn_amount": tc.amount, "txn_abs": abs},
+			})
+			if err != nil {
+				t.Fatalf("Eval(%q): %v", wf.Condition, err)
+			}
+			if got != tc.want {
+				t.Errorf("condition %q on amount %.2f = %v, want %v", wf.Condition, tc.amount, got, tc.want)
+			}
+		})
+	}
+}

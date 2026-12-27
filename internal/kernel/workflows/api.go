@@ -263,12 +263,18 @@ type Details struct {
 	Row
 	Today   time.Time
 	CanEdit bool
-	Draft   Draft
+	// Stamp is the version of the workflow when it was read, empty for the two that exist once.
+	Stamp kernel.Stamp
+	Draft Draft
 	// Names has the names of the accounts and categories in Draft by their ids. One that was deleted
 	// is missing.
 	Names map[string]string
 	// CompareAs says what the figure in Draft.Only is, nil without one.
 	CompareAs *Compared
+	// OnlyOutgoing is set when this workflow flags new transactions using the unsigned amount
+	// (txn_abs > X), so it also fires on income; it holds the matching spending-only clause
+	// (txn_amount < -X) that a page can offer without changing saved data.
+	OnlyOutgoing *Clause
 	// Now is what it would do at this moment.
 	Now  Run
 	Last []Run

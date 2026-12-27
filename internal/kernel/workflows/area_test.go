@@ -518,3 +518,55 @@ func TestAViewerCanReadWorkflows(t *testing.T) {
 		t.Error("a viewer changed something")
 	}
 }
+
+func TestBigChargePresetSkipsIncomeAndSavedWorkflowGetsOffer(t *testing.T) {
+	f, api := members(t)
+	bonus := purchase("bonus", "R7 Bonus", 250000)
+	kerneltest.Seed(t, f, kernel.Transactions, bonus)
+	// The ready preset only looks at money going out, so $2,500 income does not match.
+	draft := formOf(t, api, workflows.Seed{ReadyID: "big-charge-review"}).Draft
+	draft.Name = "Look at large payments"
+	run := must[workflows.Run](t)(api.Try(t.Context(), draft))
+	if run.Matched {
+		t.Fatalf("big-charge-review matched +$2,500 income: %+v", run)
+	}
+	// A workflow already saved with txn_abs > 500 is not mutated, but Details offers the spending-only clause.
+	saved := workflow.Workflow{
+		ID: "old-big", Name: "Old large charges", Enabled: true,
+		Trigger:   workflow.Trigger{Kind: workflow.TriggerTxnAdded},
+		Condition: "txn_abs > 500",
+		Actions: []workflow.Action{
+			{Kind: workflow.ActionFlagReview},
+			{Kind: workflow.ActionNotify, Message: "Flagged a {{txn_abs}} charge from {{txn_payee}} for review."},
+		},
+	}
+	kerneltest.Seed(t, f, kernel.Workflows, saved)
+	before := f.Store.Dump()
+	det := detailsOf(t, api, "old-big")
+	if !reflect.DeepEqual(before, f.Store.Dump()) {
+		t.Fatal("reading Details mutated the saved workflow")
+	}
+	if det.OnlyOutgoing == nil || det.OnlyOutgoing.Name != "txn_amount" || det.OnlyOutgoing.Is != workflows.Less ||
+		det.OnlyOutgoing.Amount == nil || *det.OnlyOutgoing.Amount != usd(-50000) {
+		t.Fatalf("OnlyOutgoing = %+v, want txn_amount < -$500", det.OnlyOutgoing)
+	}
+	if det.Stamp == "" {
+		t.Fatal("Details.Stamp is empty")
+	}
+	updated := det.Draft
+	updated.Only, updated.Formula = det.OnlyOutgoing, ""
+	rec := must[kernel.Receipt](t)(api.Edit(t.Context(), workflows.Edit{Draft: updated, Stamp: det.Stamp}))
+	after := detailsOf(t, api, "old-big")
+	if after.OnlyOutgoing != nil {
+		t.Fatalf("OnlyOutgoing still offered after switch: %+v", after.OnlyOutgoing)
+	}
+	if after.Now.Matched {
+		t.Fatalf("switched workflow still matched +$2,500 income: %+v", after.Now)
+	}
+	if _, err := f.Kernel.Undo(t.Context(), rec); err != nil {
+		t.Fatalf("undo: %v", err)
+	}
+	if got := detailsOf(t, api, "old-big"); got.OnlyOutgoing == nil {
+		t.Fatal("undo did not restore the original txn_abs condition")
+	}
+}

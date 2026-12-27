@@ -98,7 +98,7 @@ func All() []Preset {
 			NameKey:   "wfpreset.bigCharge.name",
 			DescKey:   "wfpreset.bigCharge.desc",
 			Trigger:   workflow.Trigger{Kind: workflow.TriggerTxnAdded},
-			Condition: "txn_abs > 500",
+			Condition: "txn_amount < -500",
 			Actions: []workflow.Action{
 				{Kind: workflow.ActionFlagReview},
 				{Kind: workflow.ActionNotify, Message: i18n.Source("wfpreset.bigCharge.notify.msg")},

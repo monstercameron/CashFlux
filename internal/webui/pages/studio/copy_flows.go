@@ -86,6 +86,8 @@ var flowCopy = map[string]string{
 	"web.studio.flow.only.less":     "Only if {figure} is less than {value}",
 	"web.studio.flow.only.equal":    "Only if {figure} is {value}",
 	"web.studio.flow.only.contains": "Only if {figure} contains {value}",
+	"web.studio.flow.onlyOutgoing":     "This checks income as well as money going out.",
+	"web.studio.flow.onlyOutgoing.use": "Count spending only",
 
 	"web.studio.flow.do.createTask":      "Add the to-do “{title}”",
 	"web.studio.flow.do.notify":          "Tell you “{text}”",

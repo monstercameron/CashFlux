@@ -62,6 +62,20 @@ func (p *page) flowRecord(ctx context.Context, now workflows.Details) h.Node {
 		return design.Record(ctx, o)
 	}
 	if now.CanEdit {
+		if now.OnlyOutgoing != nil && now.Stamp != "" {
+			o.Attention = rx.Const([]design.Attention{{
+				ID: "outgoing", Tone: design.Watch,
+				Text: design.Say("web.studio.flow.onlyOutgoing"),
+				Action: widgets.Action{ID: "outgoing", Label: kit.Msg("web.studio.flow.onlyOutgoing.use"), OnClick: func() {
+					updated := now.Draft
+					updated.Only, updated.Formula = now.OnlyOutgoing, ""
+					p.do.Run(design.RunOpts{
+						Do:   func(ctx context.Context) (kernel.Receipt, error) { return p.Workflows.Edit(ctx, workflows.Edit{Draft: updated, Stamp: now.Stamp}) },
+						Done: kit.Msg("web.studio.flow.saved"),
+					})
+				}},
+			}})
+		}
 		edit := widgets.Action{ID: "edit", Label: kit.Msg("web.studio.flow.change"), Href: address{view: workflowsView, edit: now.ID}.href()}
 		if once {
 			edit.Label, edit.Href = kit.Msg("web.studio.flow.spare.open"), "/accounts?open=spare"

@@ -130,13 +130,32 @@ func (v view) details(w workflow.Workflow) (Details, error) {
 		return Details{}, err
 	}
 	out := Details{Row: v.row(w, d.known), Today: v.today, Draft: d.draft(w)}
+	if w.ID != RoundUpID && w.ID != SpareMoneyID {
+		if stamp, err := kernel.StampOf(v.r, kernel.Workflows, w.ID); err == nil {
+			out.Stamp = stamp
+		}
+	}
 	out.Names = v.names(out.Draft.Actions...)
 	if out.Draft.Only != nil {
 		figure := d.words.figures[out.Draft.Only.Name]
 		out.CompareAs = &figure
 	}
+	out.OnlyOutgoing = outgoingAlternative(out.Draft)
 	out.Now, err = v.try(w, d.known)
 	return out, err
+}
+
+// outgoingAlternative returns txn_amount < -X when a saved workflow flags new transactions for
+// review using txn_abs > X, so the page can offer counting spending only without altering saved data.
+func outgoingAlternative(d Draft) *Clause {
+	if d.Start.Kind != StartTxnAdded || d.Only == nil || d.Only.Name != "txn_abs" || d.Only.Is != More || d.Only.Amount == nil || d.Only.Amount.Amount <= 0 {
+		return nil
+	}
+	if !slices.ContainsFunc(d.Actions, func(a Action) bool { return a.Kind == ActionFlagReview }) {
+		return nil
+	}
+	neg := d.Only.Amount.Neg()
+	return &Clause{Name: "txn_amount", Is: Less, Amount: &neg}
 }
 
 func (a area) Runs(ctx context.Context, limit int) (Runs, error) {

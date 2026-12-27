@@ -243,3 +243,24 @@ func TestWorkflowRefusalClearsWhenTriggerChanges(t *testing.T) {
 		return !strings.Contains(dialogText(), "This is about a transaction")
 	})
 }
+
+func TestSavedBigChargeWorkflowOffersSpendingOnlySwitch(t *testing.T) {
+	app := withFlows(t, workflow.Workflow{
+		ID: "old-big", Name: "Look at large payments", Enabled: true,
+		Trigger:   workflow.Trigger{Kind: workflow.TriggerTxnAdded},
+		Condition: "txn_abs > 500",
+		Actions: []workflow.Action{
+			{Kind: workflow.ActionFlagReview},
+			{Kind: workflow.ActionNotify, Message: "Flagged a {{txn_abs}} charge from {{txn_payee}} for review."},
+		},
+	})
+	s := openKernel(t, app, "/studio?view=workflows&open=old-big")
+	s.WaitFor("spending-only offer", has(s, "This checks income as well as money going out.", "Count spending only"))
+	s.Press("button", "Count spending only")
+	flowIs(t, app, s, "updated to txn_amount < -500", func(w workflow.Workflow) bool {
+		return w.Condition == "txn_amount < -500.00" || w.Condition == "txn_amount < -500"
+	})
+	s.WaitFor("offer cleared", func() bool {
+		return !strings.Contains(s.Text(), "This checks income as well as money going out.")
+	})
+}
