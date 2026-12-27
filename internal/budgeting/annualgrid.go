@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -110,11 +111,27 @@ func byMonth(all NettedLedger, year int) (out [12]NettedLedger) {
 	return out
 }
 
-func annualMonthPlan(b domain.Budget, m int, start, end, activeStart time.Time, cur string, rates currency.Rates) (money.Money, error) {
+// annualMonthPlan returns what a budget allows in month m. A budget for less than a month whose amount
+// changes during the month counts each part of the month with its own amount, as the month's page does.
+func annualMonthPlan(b domain.Budget, m int, start, end time.Time, cur string, rates currency.Rates) (money.Money, error) {
+	total := money.Zero(cur)
 	if b.TrackingOnly {
-		return money.Zero(cur), nil
+		return total, nil
 	}
-	baseLimit, err := BudgetBaseAt(b, activeStart)
+	for _, span := range PlanLimitSpans(b, start, start, end) {
+		part, err := annualSpanPlan(b, m, start, end, span, cur, rates)
+		if err != nil {
+			return money.Money{}, err
+		}
+		if total, err = total.Add(part); err != nil {
+			return money.Money{}, fmt.Errorf("budget %q monthly plan: %w", b.ID, err)
+		}
+	}
+	return total, nil
+}
+
+func annualSpanPlan(b domain.Budget, m int, start, end time.Time, span PlanSpan, cur string, rates currency.Rates) (money.Money, error) {
+	baseLimit, err := BudgetBaseAt(b, span.LimitAt)
 	if err != nil {
 		return money.Money{}, fmt.Errorf("budget %q limit for %s: %w", b.ID, start.Format("2006-01"), err)
 	}
@@ -135,12 +152,13 @@ func annualMonthPlan(b domain.Budget, m int, start, end, activeStart time.Time, 
 	if err != nil {
 		return money.Money{}, fmt.Errorf("budget %q monthly plan: %w", b.ID, err)
 	}
-	planAmt := currCum - prevCum
-	planOwn, err := ProrateForRange(money.New(planAmt, yearly.Currency), start, end, activeStart)
-	if err != nil {
-		return money.Money{}, fmt.Errorf("budget %q partial-month plan: %w", b.ID, err)
+	plan := money.New(currCum-prevCum, yearly.Currency)
+	if days, all := dateutil.DaysBetween(span.Start, span.End), dateutil.DaysBetween(start, end); days < all {
+		if plan, err = plan.MulDiv(int64(days), int64(all), money.RoundHalfAwayFromZero); err != nil {
+			return money.Money{}, fmt.Errorf("budget %q partial-month plan: %w", b.ID, err)
+		}
 	}
-	planBase, err := rates.Convert(planOwn, cur)
+	planBase, err := rates.Convert(plan, cur)
 	if err != nil {
 		return money.Money{}, fmt.Errorf("budget %q plan currency: %w", b.ID, err)
 	}
@@ -157,7 +175,7 @@ func buildAnnualRow(b domain.Budget, months [12]NettedLedger, year int, cur stri
 			row.Cells[m] = AnnualGridCell{Plan: money.Zero(cur), Actual: money.Zero(cur)}
 			continue
 		}
-		planBase, err := annualMonthPlan(b, m, start, end, activeStart, cur, rates)
+		planBase, err := annualMonthPlan(b, m, start, end, cur, rates)
 		if err != nil {
 			row.Error = err
 			break
