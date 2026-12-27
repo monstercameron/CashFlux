@@ -2520,11 +2520,71 @@ private theorem shareSum_eq_mapped_of_subset (b0 b1 : LoanBook) (hu0 : UniqueSha
       rw [hsame xs, ih hurest xs huxs hall (fun r hr => hcov r (by simp [hr]))]
       simp only [List.filter_cons, hyk, Bool.false_eq_true, ↓reduceIte]
 
-/-- **The preview of a changed rate (or terms edit) equals what is saved**:
-both the count of changed months AND the exact `OwedChange` (`owedAfter - owedBefore`) returned by
-`PreviewTermsChange` equal what `SetTerms` + `bookShares` actually saves — for uniform rate edits,
-dated mid-month rate changes, `PaymentIncludes` edits, and cleared/person-corrected entries. -/
-theorem preview_equals_saved (confirmedMonth : Nat) (recalcFrom : Option Nat) (recalcAll : Bool)
+/-- An optional simultaneous balance confirmation sent with `Accounts.Edit` (`edit.Balance != nil`):
+`confirmDay` and `confirmMonth` are today's calendar day/month (the new `BalanceAsOf`),
+`checkpointDay` and `checkpointMonth` are the correction entry's day/month, and
+`checkpointStated` is the replacement balance-adjustment amount (0 when no entry is needed). -/
+structure BalanceConfirmation where
+  confirmDay : Nat
+  confirmMonth : Nat
+  checkpointDay : Nat
+  checkpointMonth : Nat
+  checkpointStated : Int
+  deriving DecidableEq, Repr
+
+/-- Models `simulateCorrection` / `correct` in `internal/kernel/accounts/balance.go`: when an
+account edit also confirms the balance, `BalanceAsOf` advances to at least `confirmDay` (so prior
+months are protected) and any non-zero balance adjustment row is placed in the book before loan
+share recalculation runs. -/
+def applyBalanceConfirmation (confirmedMonth : Nat) (b : LoanBook)
+    (bc : Option BalanceConfirmation) : Nat × LoanBook :=
+  match bc with
+  | none => (confirmedMonth, b)
+  | some c =>
+    let newConfirmedDay := max b.confirmedDay c.confirmDay
+    let newConfirmedMonth := max confirmedMonth c.confirmMonth
+    let rows' :=
+      if c.checkpointStated = 0 then b.rows
+      else b.rows ++ [{ id := 0, day := c.checkpointDay, month := c.checkpointMonth,
+                        kind := .other, stated := c.checkpointStated,
+                        cleared := false, isTransfer := false, byPerson := false }]
+    (newConfirmedMonth, { b with confirmedDay := newConfirmedDay, rows := rows' })
+
+/-- Exact model of `Accounts.PreviewEdit` and `Loans.PreviewTerms` (including an optional
+simultaneous balance confirmation `bc`): simulates `applyBalanceConfirmation` before calling
+`previewTermsChange`. -/
+def previewAccountEdit (confirmedMonth : Nat) (recalcFrom : Option Nat) (recalcAll : Bool)
+    (bAfter : LoanBook) (bc : Option BalanceConfirmation) : Nat × Int :=
+  let (cm, b') := applyBalanceConfirmation confirmedMonth bAfter bc
+  previewTermsChange cm recalcFrom (recalcAll || bc.isSome) b'
+
+/-- Exact model of saving `Accounts.Edit` or `Loans.SetTerms` + `bookShares`: commits the
+simultaneous balance confirmation `bc` (if any) before running `savedTermsOutcome`. -/
+def savedAccountEdit (confirmedMonth : Nat) (recalcFrom : Option Nat) (recalcAll : Bool)
+    (bAfter : LoanBook) (bc : Option BalanceConfirmation) : Nat × Int :=
+  let (cm, b') := applyBalanceConfirmation confirmedMonth bAfter bc
+  savedTermsOutcome cm recalcFrom (recalcAll || bc.isSome) b'
+
+private theorem uniqueShares_append_other (rows : List BookRow) (r : BookRow)
+    (ho : r.kind = .other) (hu : UniqueShares rows) : UniqueShares (rows ++ [r]) := by
+  intro k m
+  rw [List.filter_append]
+  have hf : isShareRow k m r = false := by simp [isShareRow, ho]
+  simp [hf, hu k m]
+
+private theorem applyBalanceConfirmation_unique (confirmedMonth : Nat) (b : LoanBook)
+    (bc : Option BalanceConfirmation) (hu : UniqueShares b.rows) :
+    UniqueShares (applyBalanceConfirmation confirmedMonth b bc).2.rows := by
+  cases bc with
+  | none => exact hu
+  | some c =>
+    unfold applyBalanceConfirmation
+    dsimp only
+    split
+    · exact hu
+    · exact uniqueShares_append_other b.rows _ rfl hu
+
+private theorem previewTermsChange_eq_savedTermsOutcome (confirmedMonth : Nat) (recalcFrom : Option Nat) (recalcAll : Bool)
     (bAfter : LoanBook) (hu : UniqueShares bAfter.rows) :
     previewTermsChange confirmedMonth recalcFrom recalcAll bAfter =
       savedTermsOutcome confirmedMonth recalcFrom recalcAll bAfter := by
@@ -2580,6 +2640,145 @@ theorem preview_equals_saved (confirmedMonth : Nat) (recalcFrom : Option Nat) (r
   unfold currentOwed totalBalance
   rw [hopen, hp0, hp1, hns]
   omega
+
+/-- **The preview of a changed rate (or terms edit, with or without a simultaneous balance
+confirmation) equals what is saved**: both the count of changed months AND the exact `OwedChange`
+returned by `Accounts.PreviewEdit` / `Loans.PreviewTerms` equal what `Accounts.Edit` /
+`Loans.SetTerms` + `bookShares` actually saves. -/
+theorem preview_equals_saved (confirmedMonth : Nat) (recalcFrom : Option Nat) (recalcAll : Bool)
+    (bAfter : LoanBook) (bc : Option BalanceConfirmation) (hu : UniqueShares bAfter.rows) :
+    previewAccountEdit confirmedMonth recalcFrom recalcAll bAfter bc =
+      savedAccountEdit confirmedMonth recalcFrom recalcAll bAfter bc :=
+  previewTermsChange_eq_savedTermsOutcome
+    (applyBalanceConfirmation confirmedMonth bAfter bc).1
+    recalcFrom
+    (recalcAll || bc.isSome)
+    (applyBalanceConfirmation confirmedMonth bAfter bc).2
+    (applyBalanceConfirmation_unique confirmedMonth bAfter bc hu)
+
+private theorem restatePart_noop_before_confirmed (confirmedMonth : Nat) (k : PartKind)
+    (months : List Nat) (b : LoanBook)
+    (hall : ∀ r ∈ b.rows, (match r.kind with | .share _ => True | _ => False) → r.day < b.confirmedDay) :
+    restatePart confirmedMonth k months b = b := by
+  induction months with
+  | nil => rfl
+  | cons m rest ih =>
+    unfold restatePart at ih ⊢
+    simp only [List.foldl_cons]
+    have hstep : (restateMonth confirmedMonth k m b).2 = b := by
+      cases hf : b.rows.find? (isShareRow k m) with
+      | none => simp [restateMonth, hf]
+      | some entry =>
+        have hmem := List.mem_of_find?_eq_some hf
+        have hpred := List.find?_some hf
+        have hsh : match entry.kind with | .share _ => True | _ => False := by
+          unfold isShareRow at hpred
+          simp only [Bool.and_eq_true, decide_eq_true_eq] at hpred
+          rw [hpred.1]; trivial
+        have hlt := hall entry hmem hsh
+        have hprot := restate_preserves_protected confirmedMonth k m b entry hf (Or.inr (Or.inr (Or.inr hlt)))
+        rw [hprot]
+    rw [hstep]
+    exact ih
+
+/-- **Confirming a balance protects every earlier booked month in both preview and save**:
+when an edit confirms the balance on `c.confirmDay` and every existing share row is strictly
+before `c.confirmDay`, neither `previewAccountEdit` nor `savedAccountEdit` rewrites any month. -/
+theorem balance_confirmation_protects_prior_shares (confirmedMonth : Nat) (recalcFrom : Option Nat)
+    (recalcAll : Bool) (bAfter : LoanBook) (c : BalanceConfirmation)
+    (hu : UniqueShares bAfter.rows)
+    (hprior : ∀ r ∈ bAfter.rows, (match r.kind with | .share _ => True | _ => False) → r.day < c.confirmDay) :
+    previewAccountEdit confirmedMonth recalcFrom recalcAll bAfter (some c) = (0, 0) ∧
+      savedAccountEdit confirmedMonth recalcFrom recalcAll bAfter (some c) = (0, 0) := by
+  have heq := preview_equals_saved confirmedMonth recalcFrom recalcAll bAfter (some c) hu
+  suffices hs : savedAccountEdit confirmedMonth recalcFrom recalcAll bAfter (some c) = (0, 0) by
+    exact ⟨heq.trans hs, hs⟩
+  let cm := (applyBalanceConfirmation confirmedMonth bAfter (some c)).1
+  let b' := (applyBalanceConfirmation confirmedMonth bAfter (some c)).2
+  have hall : ∀ r ∈ b'.rows, (match r.kind with | .share _ => True | _ => False) → r.day < b'.confirmedDay := by
+    intro r hr hsh
+    have hcb : c.confirmDay ≤ b'.confirmedDay := Nat.le_max_right bAfter.confirmedDay c.confirmDay
+    have hmem : r ∈ bAfter.rows := by
+      dsimp only [b', applyBalanceConfirmation] at hr
+      split at hr
+      · exact hr
+      · rcases List.mem_append.mp hr with h1 | h2
+        · exact h1
+        · simp at h2; rw [h2] at hsh; cases hsh
+    exact Nat.lt_of_lt_of_le (hprior r hmem hsh) hcb
+  have hrestate : restateTerms cm recalcFrom (recalcAll || true) b' = b' := by
+    unfold restateTerms
+    dsimp only
+    have h1 := restatePart_noop_before_confirmed cm .included (partMonths b'.rows .included recalcFrom (recalcAll || true)) b' hall
+    rw [h1]
+    exact restatePart_noop_before_confirmed cm .interest (partMonths b'.rows .interest recalcFrom (recalcAll || true)) b' hall
+  have hu' := applyBalanceConfirmation_unique confirmedMonth bAfter (some c) hu
+  have hshareSelf : ∀ r ∈ b'.rows, ∀ k, r.kind = .share k → shareStated b'.rows k r.month = r.stated := by
+    intro r hr k hk
+    unfold shareStated
+    cases hf : b'.rows.find? (isShareRow k r.month) with
+    | none =>
+      have hfalse := List.find?_eq_none.mp hf r hr
+      simp [isShareRow, hk] at hfalse
+    | some x =>
+      have hxmem := List.mem_of_find?_eq_some hf
+      have hxpred := List.find?_some hf
+      have hrpred : isShareRow k r.month r = true := by simp [isShareRow, hk]
+      have hlen := hu' k r.month
+      have heqRow : x = r := by
+        have hfil : ∀ (xs : List BookRow), (xs.filter (isShareRow k r.month)).length ≤ 1 →
+            x ∈ xs → r ∈ xs → isShareRow k r.month x = true → isShareRow k r.month r = true → x = r := by
+          intro xs
+          induction xs with
+          | nil => intro _ hx; cases hx
+          | cons y ys ih =>
+            intro hl hx hr' hxp hrp
+            rcases List.mem_cons.mp hx with rfl | hxt
+            · rcases List.mem_cons.mp hr' with rfl | hrt
+              · rfl
+              · simp only [List.filter_cons, hxp, ↓reduceIte, List.length_cons] at hl
+                have hpos : 0 < (ys.filter (isShareRow k r.month)).length :=
+                  List.length_pos_of_mem (List.mem_filter.mpr ⟨hrt, hrp⟩)
+                omega
+            · rcases List.mem_cons.mp hr' with rfl | hrt
+              · simp only [List.filter_cons, hrp, ↓reduceIte, List.length_cons] at hl
+                have hpos : 0 < (ys.filter (isShareRow k r.month)).length :=
+                  List.length_pos_of_mem (List.mem_filter.mpr ⟨hxt, hxp⟩)
+                omega
+              · simp only [List.filter_cons] at hl
+                split at hl
+                · simp only [List.length_cons] at hl
+                  have hpos : 0 < (ys.filter (isShareRow k r.month)).length :=
+                    List.length_pos_of_mem (List.mem_filter.mpr ⟨hxt, hxp⟩)
+                  omega
+                · exact ih hl hxt hrt hxp hrp
+        exact hfil b'.rows hlen hxmem hr hxpred hrpred
+      rw [heqRow]
+  have hms : ∀ (xs : List BookRow), (∀ r ∈ xs, r ∈ b'.rows) →
+      xs.foldl (fun ms r =>
+        match r.kind with
+        | .share k => if shareStated b'.rows k r.month = r.stated then ms else insertMonth r.month ms
+        | _ => ms) [] = [] := by
+    intro xs hxs
+    induction xs with
+    | nil => rfl
+    | cons r rest ih =>
+      simp only [List.foldl_cons]
+      cases hk : r.kind with
+      | share k =>
+        dsimp only
+        rw [hshareSelf r (hxs r (by simp)) k hk]
+        simp only [↓reduceIte]
+        exact ih (fun y hy => hxs y (by simp [hy]))
+      | _ => exact ih (fun y hy => hxs y (by simp [hy]))
+  unfold savedAccountEdit savedTermsOutcome
+  dsimp only [Option.isSome]
+  change ((b'.rows.filter fun r => match r.kind with | .share _ => true | _ => false).foldl (fun ms r =>
+    match r.kind with
+    | .share k => if shareStated (restateTerms cm recalcFrom (recalcAll || true) b').rows k r.month = r.stated then ms else insertMonth r.month ms
+    | _ => ms) [] |>.length, currentOwed (restateTerms cm recalcFrom (recalcAll || true) b') - currentOwed b') = (0, 0)
+  rw [hrestate, hms _ (fun r hr => (List.mem_filter.mp hr).1)]
+  simp
 
 /-- Exact model of `Book.Missing` (`internal/repay/book.go:141-178`, including the fix for an extra
 payment in an already-confirmed month) over a chronologically sorted list of payment rows `payments`

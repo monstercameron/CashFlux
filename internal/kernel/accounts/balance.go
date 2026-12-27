@@ -5,6 +5,7 @@ package accounts
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
@@ -95,6 +96,12 @@ func readCorrection(r kernel.Reader, accountID string, update *BalanceUpdate, to
 	if err != nil {
 		return correction{}, err
 	}
+	return planCorrection(account, transactions, update, today)
+}
+
+// planCorrection computes the balance correction for account against transactions without reading
+// from storage, so PreviewEdit can simulate the exact effect of correct before saving.
+func planCorrection(account domain.Account, transactions []domain.Transaction, update *BalanceUpdate, today time.Time) (correction, error) {
 	convention := reconcile.ConventionFor(account)
 	out := correction{Balance: Balance{AccountID: account.ID, Account: account.Name, Day: dateutil.DayStart(today)}}
 	if update != nil {
@@ -153,6 +160,41 @@ func readCorrection(r kernel.Reader, accountID string, update *BalanceUpdate, to
 	}
 	out.Entry = money.New(reconcile.Stated(out.amount, convention), account.Currency)
 	return out, nil
+}
+
+// simulateCorrection returns the account and transaction list that correct would leave in place
+// before loan reactions run, and reports whether any checkpoint rows were added or removed.
+func simulateCorrection(r kernel.Reader, account domain.Account, all []domain.Transaction, update BalanceUpdate, now, today time.Time) (domain.Account, []domain.Transaction, bool, error) {
+	plan, err := planCorrection(account, all, &update, today)
+	if err != nil {
+		return account, all, false, err
+	}
+	if update.repeats(plan) {
+		return account, all, false, nil
+	}
+	entry, needed := provisional.New(update.EntryID, account.ID, update.Description, 0, plan.amount,
+		account.Currency, plan.Day, plan.Day)
+	if needed && update.CategoryID != "" {
+		if _, err := kernel.Require(r, kernel.Categories, update.CategoryID); err != nil {
+			return account, all, false, err
+		}
+		entry.CategoryID = update.CategoryID
+	}
+	sim := all
+	if len(plan.replaced) > 0 || needed {
+		sim = make([]domain.Transaction, 0, len(all)+1)
+		for _, t := range all {
+			if slices.ContainsFunc(plan.replaced, func(old domain.Transaction) bool { return old.ID == t.ID }) {
+				continue
+			}
+			sim = append(sim, t)
+		}
+		if needed {
+			sim = append(sim, entry)
+		}
+	}
+	account.BalanceAsOf = now
+	return account, sim, len(plan.replaced) > 0 || needed, nil
 }
 
 // check refuses an update that cannot be meant.

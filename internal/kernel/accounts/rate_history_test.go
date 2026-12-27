@@ -260,3 +260,78 @@ func TestEditCardAndBlankRateWithAndWithoutBookedInterest(t *testing.T) {
 		t.Fatal("Undo blank loan rate did not restore exact store")
 	}
 }
+
+func TestPreviewEditWithBalanceUpdateCoversConfirmationAndErrors(t *testing.T) {
+	loan := domain.Account{
+		ID: "loan-bal", Name: "Auto loan", OwnerID: domain.GroupOwnerID, Type: domain.TypeLoan, Class: domain.ClassLiability,
+		Currency: "USD", LiabilitySign: domain.LiabilityNegativeOwed,
+		OpeningBalance: money.New(-1000000, "USD"), MinPayment: money.New(30000, "USD"),
+	}.WithRateAPR(6)
+	f, api := seedLoanWithInterest(t, loan)
+	form, err := api.Form(t.Context(), "loan-bal")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Confirming the balance on today (2026-03-18) protects Jan/Feb/Mar (all before Mar 18).
+	e := form.Edit
+	e.APR = aprPtr(9)
+	e.RateKind = accounts.RateWasWrong
+	bal := accounts.BalanceUpdate{EntryID: "bal-1", Target: money.New(920000, "USD"), Owed: true}
+	e.Balance = &bal
+	prev, err := api.PreviewEdit(t.Context(), e)
+	if err != nil {
+		t.Fatalf("PreviewEdit with balance: %v", err)
+	}
+	if prev.Months != 0 || !prev.OwedChange.IsZero() {
+		t.Fatalf("PreviewEdit with balance = %+v, want 0 months and 0 owed change", prev)
+	}
+
+	// Invalid balance (future day) is rejected in PreviewEdit just as in Edit.
+	badDay := accounts.BalanceUpdate{EntryID: "bal-bad", Target: money.New(920000, "USD"), Owed: true, Day: time.Date(2026, time.April, 1, 0, 0, 0, 0, time.UTC)}
+	eBad := e
+	eBad.Balance = &badDay
+	if _, err := api.PreviewEdit(t.Context(), eBad); !hasProblem(err, "day", accounts.ProblemFutureBalance) {
+		t.Fatalf("PreviewEdit future balance = %v, want day/%s", err, accounts.ProblemFutureBalance)
+	}
+
+	// Missing category on balance update returns ErrNotFound just as in Edit.
+	badCat := accounts.BalanceUpdate{EntryID: "bal-cat", Target: money.New(920000, "USD"), Owed: true, CategoryID: "missing-cat"}
+	eCat := e
+	eCat.Balance = &badCat
+	if _, err := api.PreviewEdit(t.Context(), eCat); !errors.Is(err, kernel.ErrNotFound) {
+		t.Fatalf("PreviewEdit missing category = %v, want ErrNotFound", err)
+	}
+
+	// Repeated balance update (already saved) does not pretend to re-confirm.
+	if _, err := api.SetBalance(t.Context(), "loan-bal", bal); err != nil {
+		t.Fatalf("SetBalance: %v", err)
+	}
+	// Add a future payment in April (after today Mar 18) with booked interest, and preview changing
+	// the balance again on the same frozen clock timestamp so rowsChanged + equal BalanceAsOf runs.
+	aprDay := time.Date(2026, time.April, 15, 0, 0, 0, 0, time.UTC)
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{ID: "p-apr", AccountID: "loan-bal", Date: aprDay, Amount: money.New(30000, "USD"), TransferAccountID: "bank", TransferGroupID: "tr-apr"},
+		domain.Transaction{ID: "p-apr-out", AccountID: "bank", Date: aprDay, Amount: money.New(-30000, "USD"), TransferAccountID: "loan-bal", TransferGroupID: "tr-apr"},
+		domain.Transaction{ID: repay.ShareID(repay.InterestPrefix, "loan-bal", aprDay), AccountID: "loan-bal", Date: aprDay, Amount: money.New(-4600, "USD")},
+	)
+	form2, err := api.Form(t.Context(), "loan-bal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Repeating the exact same balance update changes nothing.
+	eRep := form2.Edit
+	eRep.Balance = &bal
+	prevRep, err := api.PreviewEdit(t.Context(), eRep)
+	if err != nil || prevRep.Months != 0 || !prevRep.OwedChange.IsZero() {
+		t.Fatalf("PreviewEdit repeated balance = (%+v, %v), want 0", prevRep, err)
+	}
+	// Changing balance to $8,000 owed on the same frozen timestamp updates April's interest.
+	balNew := accounts.BalanceUpdate{EntryID: "bal-2", Target: money.New(800000, "USD"), Owed: true}
+	eNew := form2.Edit
+	eNew.Balance = &balNew
+	prevNew, err := api.PreviewEdit(t.Context(), eNew)
+	if err != nil || prevNew.Months != 1 || prevNew.OwedChange.Amount != -600 {
+		t.Fatalf("PreviewEdit balance-only on frozen clock = (%+v, %v), want Months=1 OwedChange=-600", prevNew, err)
+	}
+}

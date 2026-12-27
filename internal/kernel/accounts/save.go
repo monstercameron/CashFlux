@@ -58,7 +58,7 @@ func (s service) PreviewEdit(ctx context.Context, edit Edit) (EditPreview, error
 		if err != nil {
 			return EditPreview{}, err
 		}
-		today := s.k.Today()
+		now, today := s.k.Now(), s.k.Today()
 		hasBooked := prior.IsInstallment() && repay.HasBookedInterest(prior.ID, all)
 		if !hasBooked {
 			return EditPreview{OwedChange: money.Zero(prior.Currency)}, nil
@@ -70,7 +70,18 @@ func (s service) PreviewEdit(ctx context.Context, edit Edit) (EditPreview, error
 		if err != nil {
 			return EditPreview{OwedChange: money.Zero(prior.Currency)}, err
 		}
-		months, delta, err := repay.PreviewTermsChange(prior, updated, all, s.k.Now())
+		simPrior := prior
+		if edit.Balance != nil {
+			var rowsChanged bool
+			updated, all, rowsChanged, err = simulateCorrection(r, updated, all, *edit.Balance, now, today)
+			if err != nil {
+				return EditPreview{OwedChange: money.Zero(prior.Currency)}, err
+			}
+			if rowsChanged && simPrior.BalanceAsOf.Equal(updated.BalanceAsOf) {
+				simPrior.BalanceAsOf = time.Time{}
+			}
+		}
+		months, delta, err := repay.PreviewTermsChange(simPrior, updated, all, now)
 		return EditPreview{Months: months, OwedChange: money.New(delta, prior.Currency)}, err
 	})
 }
