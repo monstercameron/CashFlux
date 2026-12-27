@@ -1223,6 +1223,8 @@
 		"web.assistant.fact.start.category": "¿Cuánto gastamos en {name} el mes pasado?",
 		"web.assistant.fact.start.credit": "¿Cómo podemos bajar lo que cuestan nuestras tarjetas?",
 		"web.assistant.fact.start.finding": "¿Qué debería hacer con {name}?",
+		"web.assistant.fact.start.finding.unnamed": "¿Qué debería hacer con esto?",
+		"web.assistant.fact.start.finding.unsorted": "¿Qué debería hacer con los pagos sin categoría?",
 		"web.assistant.fact.start.goal": "¿Cómo podemos alcanzar nuestra meta {name}?",
 		"web.assistant.fact.start.health": "¿Qué ayudaría más a nuestras finanzas?",
 		"web.assistant.fact.start.report": "¿Qué destaca en nuestros informes?",

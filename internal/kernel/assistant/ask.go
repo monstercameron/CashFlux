@@ -302,7 +302,11 @@ func (s service) Starter(ctx context.Context, about, id string) (Fact, error) {
 				return Fact{}, err
 			}
 			if f, ok := found.with(id); ok {
-				return Fact{Kind: StartFinding, Name: f.Says.Name, Count: f.Says.Count}, nil
+				out := Fact{Kind: StartFinding, Name: f.Says.Name, Count: f.Says.Count}
+				if out.Name == "" {
+					out.Other = string(f.Says.Kind)
+				}
+				return out, nil
 			}
 			return Fact{}, fmt.Errorf("%w (finding %q)", kernel.ErrNotFound, id)
 		}

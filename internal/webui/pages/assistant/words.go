@@ -71,6 +71,12 @@ func say(ctx context.Context, f assistant.Fact, today time.Time) design.Sentence
 		key += ".first"
 	case f.Day.IsZero() && slices.Contains(dated, f.Kind):
 		key += ".now"
+	case f.Kind == assistant.StartFinding && f.Name == "":
+		if f.Other == string(assistant.FoundUnsorted) {
+			key += ".unsorted"
+		} else {
+			key += ".unnamed"
+		}
 	case f.Name == "" && slices.Contains(single, f.Kind):
 		key += ".unnamed"
 	case f.Kind == assistant.SayHealth && slices.Contains(bands, f.Other):

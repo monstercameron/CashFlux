@@ -165,3 +165,62 @@ func TestEveryPageAboutLinkWorksInBothLanguages(t *testing.T) {
 		}
 	}
 }
+
+func TestEveryFindingStarterHasNoHole(t *testing.T) {
+	f := kerneltest.New(t)
+	today := time.Date(2026, time.December, 27, 12, 0, 0, 0, time.UTC)
+	f.Clock.Set(today)
+	if _, err := f.Do(t.Context(), kernel.Command{Name: "test.settings", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		return kernel.PutSettings(tx, settings.Settings{BaseCurrency: "USD"})
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{
+		ID: "a-chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking,
+		Currency: "USD", OpeningBalance: money.New(5000_00, "USD"),
+	})
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{
+		ID: "t-1", AccountID: "a-chk", Date: time.Date(2026, time.December, 10, 0, 0, 0, 0, time.UTC),
+		Amount: money.New(-42_00, "USD"), Desc: "Corner Market",
+	})
+
+	api := assistant.New(f.Kernel)
+	insights, err := api.Insights(t.Context())
+	if err != nil || len(insights.Findings) == 0 {
+		t.Fatalf("Insights: %d findings, err=%v", len(insights.Findings), err)
+	}
+	fact, err := api.Starter(t.Context(), assistant.AboutFinding, insights.Findings[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	enCtx := localeContext(t, "en")
+	esCtx := localeContext(t, "es")
+	prevLang := design.Language()
+	defer design.SetLanguage(prevLang)
+
+	check := func(label string, starter assistant.Fact) {
+		t.Helper()
+		for _, tc := range []struct {
+			lang string
+			ctx  context.Context
+		}{{"en", enCtx}, {"es", esCtx}} {
+			design.SetLanguage(tc.lang)
+			text := strings.TrimSpace(said(tc.ctx, starter, today))
+			if text == "" || strings.Contains(text, "web.assistant.") || strings.ContainsAny(text, "{}") ||
+				strings.Contains(text, " ?") || strings.Contains(text, "  ") {
+				t.Errorf("%s (%s): starter text has hole or placeholder: %q", label, tc.lang, text)
+			}
+		}
+	}
+
+	check("unsorted via Starter()", fact)
+	for _, kind := range []assistant.FactKind{
+		assistant.FoundDuplicate, assistant.FoundUnpaid, assistant.FoundDearer, assistant.FoundLarge,
+		assistant.FoundNew, assistant.FoundFee, assistant.FoundMoved, assistant.FoundOldBalance,
+		assistant.FoundShort, assistant.FoundUnsorted,
+	} {
+		check(string(kind)+" named", assistant.Fact{Kind: assistant.StartFinding, Name: "Netflix", Count: 1})
+		check(string(kind)+" unnamed", assistant.Fact{Kind: assistant.StartFinding, Other: string(kind), Count: 2})
+	}
+}
