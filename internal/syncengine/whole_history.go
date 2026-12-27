@@ -7,6 +7,7 @@ import (
 	"cmp"
 	"crypto/sha256"
 	"encoding/binary"
+	"encoding/json"
 	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/auditlog"
@@ -230,8 +231,8 @@ func entrySignature(e auditlog.Entry, trans map[RecordKey][2]string) [32]byte {
 		writeStr(c.After)
 		for _, f := range c.Fields {
 			writeStr(f.Key)
-			writeBytes(f.Before)
-			writeBytes(f.After)
+			writeBytes(compactJSON(f.Before))
+			writeBytes(compactJSON(f.After))
 		}
 	}
 	var out [32]byte
@@ -385,8 +386,28 @@ func sameCommandChanges(a, b auditlog.Entry, aTrans, bTrans map[RecordKey][2]str
 
 func sameFieldValues(a, b []auditlog.FieldValues) bool {
 	return slices.EqualFunc(a, b, func(x, y auditlog.FieldValues) bool {
-		return x.Key == y.Key && bytes.Equal(x.Before, y.Before) && bytes.Equal(x.After, y.After)
+		return x.Key == y.Key &&
+			bytes.Equal(compactJSON(x.Before), compactJSON(y.Before)) &&
+			bytes.Equal(compactJSON(x.After), compactJSON(y.After))
 	})
+}
+
+// compactJSON removes insignificant whitespace from raw JSON field values so audit entries loaded
+// from pretty-printed exports compare equal to entries loaded from compact snapshots.
+func compactJSON(raw json.RawMessage) []byte {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return nil
+	}
+	if trimmed[0] == '"' || bytes.IndexAny(trimmed, " \t\r\n") < 0 {
+		return trimmed
+	}
+	var buf bytes.Buffer
+	buf.Grow(len(trimmed))
+	if err := json.Compact(&buf, trimmed); err != nil {
+		return trimmed
+	}
+	return buf.Bytes()
 }
 
 func listKeyDelta(before, after string) (added, removed []string, ok bool) {

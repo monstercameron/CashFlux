@@ -152,3 +152,43 @@ func TestHistoryComparisonStaysLinearWithLargeHistory(t *testing.T) {
 		})
 	}
 }
+
+func TestIdenticalCommandsMatchAcrossIndentedAndCompactJSON(t *testing.T) {
+	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	entry := func(id string, before, after string) auditlog.Entry {
+		return auditlog.Entry{
+			ID:      id,
+			At:      now,
+			Command: "budgets.cover",
+			Action:  "updated",
+			Changes: auditlog.Changes{
+				{
+					Table:  "budgets",
+					ID:     "bc6",
+					Before: "h1",
+					After:  "h2",
+					Fields: []auditlog.FieldValues{
+						{Key: "periodBoosts", Before: json.RawMessage(before), After: json.RawMessage(after)},
+					},
+				},
+			},
+		}
+	}
+	beforeDS := store.Dataset{
+		AuditEntries: []auditlog.Entry{
+			entry("e-local", "{\n  \"2026-12-01\": -2000\n}", "{\n  \"2026-12-01\": -3000\n}"),
+		},
+	}
+	afterDS := store.Dataset{
+		AuditEntries: []auditlog.Entry{
+			entry("e-server", `{"2026-12-01":-2000}`, `{"2026-12-01":-3000}`),
+		},
+	}
+	dropped, ident := DroppedAuditEntries(beforeDS, afterDS, now)
+	if len(dropped) != 0 {
+		t.Fatalf("indented vs compact identical command reported as dropped: %+v", dropped)
+	}
+	if !ident["e-server"] {
+		t.Fatalf("expected e-server to be recorded as identical match, got %v", ident)
+	}
+}
