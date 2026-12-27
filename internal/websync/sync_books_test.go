@@ -656,7 +656,7 @@ func (b *books) lost(was, now store.Dataset, clock time.Time) (must, may []audit
 			continue
 		}
 		may = append(may, e)
-		if !clearedByAge(e, clock) && touchesOther(e, a, z) {
+		if !clearedByAge(e, clock) && touchesOther(e, a, z) && !sameUndoStays(e, before, now, undoneNow) {
 			must = append(must, e)
 		}
 	}
@@ -674,6 +674,23 @@ func (b *books) lost(was, now store.Dataset, clock time.Time) (must, may []audit
 		}
 	}
 	return slices.DeleteFunc(must, func(e auditlog.Entry) bool { return put[e.ID] }), may
+}
+
+// sameUndoStays reports that e took back a command that is gone too, and that now still has the same command
+// with the same undo. That happens when a device did, undid, did and undid the same: one of the two pairs
+// stands for both, nothing of value is missing and Activity still tells what happened.
+func sameUndoStays(e auditlog.Entry, before map[string]auditlog.Entry, now store.Dataset, undoneNow map[string]bool) bool {
+	if len(e.Undoes) != 1 {
+		return false
+	}
+	of, ok := before[e.Undoes[0]]
+	have := randomEntriesMap(now)
+	if _, stays := have[of.ID]; !ok || stays {
+		return false
+	}
+	return slices.ContainsFunc(now.AuditEntries, func(n auditlog.Entry) bool {
+		return len(n.Undoes) == 1 && !undoneNow[n.ID] && randomSameWork(e, n) && randomSameWork(of, have[n.Undoes[0]])
+	})
 }
 
 // undoneIn gives the commands whose work is undone. An undo that was undone itself does not count.
@@ -799,4 +816,34 @@ func (b *books) told(what, when string, must, may []auditlog.Entry, lines []sett
 func booksUSD(cents int64) *money.Money {
 	m := money.New(cents, "USD")
 	return &m
+}
+
+// One device did, undid, did and undid the same. One pair of the two is enough in Activity. A pair that is
+// gone altogether, or an undo whose command stayed, has to be named.
+func TestBooksCountOneOfTwoEqualUndonePairsAsEnough(t *testing.T) {
+	entry := func(id, undoes, before, after string) auditlog.Entry {
+		e := auditlog.Entry{ID: id, Command: "budgets.cover", Changes: auditlog.Changes{{Table: "budgets", ID: "food", Before: before, After: after}}}
+		if undoes != "" {
+			e.Command, e.Undoes = "budgets.cover.undo", []string{undoes}
+		}
+		return e
+	}
+	do, undo := entry("do", "", "a", "b"), entry("undo", "do", "b", "a")
+	again, undoAgain := entry("again", "", "a", "b"), entry("undo-again", "again", "b", "a")
+	was := store.Dataset{Budgets: []domain.Budget{{ID: "food"}}, AuditEntries: []auditlog.Entry{do, undo, again, undoAgain}}
+	for name, c := range map[string]struct {
+		stay []auditlog.Entry
+		want bool
+	}{
+		"one pair stays":          {[]auditlog.Entry{again, undoAgain}, false},
+		"no pair stays":           {nil, true},
+		"only the command stays":  {[]auditlog.Entry{again}, true},
+		"what was undone is back": {[]auditlog.Entry{do, again, undoAgain}, true},
+	} {
+		now := store.Dataset{Budgets: []domain.Budget{{ID: "food", Name: "changed"}}, AuditEntries: c.stay}
+		must, _ := (&books{}).lost(was, now, time.Time{})
+		if got := slices.ContainsFunc(must, func(e auditlog.Entry) bool { return e.ID == "undo" }); got != c.want {
+			t.Errorf("%s: the undo has to be named: %v, want %v", name, got, c.want)
+		}
+	}
 }
