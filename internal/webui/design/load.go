@@ -5,9 +5,11 @@ package design
 import (
 	"context"
 	"sync/atomic"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/web/scheduler"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
@@ -46,14 +48,31 @@ type rawData struct {
 	closed atomic.Bool
 }
 
+// After a read that took longRead the browser gets a turn before the answer is drawn, so that working it
+// out and drawing it are two short pauses and not a long one. A quicker answer is drawn at once: the
+// placeholder of a page must not flash up for what is already there.
+const longRead = 30 * time.Millisecond
+
+// giveTurn is a variable for the tests.
+var giveTurn = scheduler.Yield
+
 func newRawData(ctx context.Context, by func(*rx.Track) any, query func(context.Context, any) (any, error)) *rawData {
 	commits := Use(ctx).refresh.version
 	source := func(t *rx.Track) rawKey { return rawKey{commits.Get(t), by(t)} }
 	r := &rawData{last: rx.New[*rawBox](nil)}
 	r.resource = rx.NewResourceSource(ctx, source, func(ctx context.Context, k rawKey) (*rawBox, error) {
+		long := time.NewTimer(longRead)
+		defer long.Stop()
 		value, err := query(ctx, k.key)
 		if err != nil {
 			return nil, err
+		}
+		select {
+		case <-long.C:
+			if err := giveTurn(ctx); err != nil {
+				return nil, err
+			}
+		default:
 		}
 		return &rawBox{value: value}, nil
 	})
