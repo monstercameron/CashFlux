@@ -7,6 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- Proofs for "You can spend", the forecast, bills, subscriptions, due dates and the emergency fund.
 - Proofs for the Debt page: taxes and insurance never count as paid ahead, one more cent paid never lowers what other debts get, a debt in another currency ends at zero, and a missing exchange rate is always named.
 - The opening screen, and what it says when the app cannot start, use the chosen language or that of the browser.
 - Activity says when lists of two devices were combined.
@@ -32,6 +33,7 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- Assistant opens in less than a second with 3,000 transactions, and Studio and Transactions answer faster.
 - A record that takes long to open shows placeholder lines instead of an empty drawer.
 - Pages, tabs and drawers no longer move while they load.
 - Another language applies at once to every open page, and a half-filled form keeps what was typed.
@@ -71,6 +73,7 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- The percentage of a price rise is rounded exactly: from $40.00 to $63.00 is 58%, not 57%.
 - Spanish says "movimientos" and "recuadros" everywhere.
 - Planning next month starts in its first field.
 - Closing a message with its button or Escape returns the keyboard to where it was, and so do a saved conversation, a tile being made, the full report and a drawer opened from another page.
@@ -191,6 +194,7 @@ and every commit updates this file under `Unreleased`.
 - Guarded `cmd/cashflux-web/updates.go` `ask()` against missing host-page JS globals (`hasStarted`/`canAsk`) so `fw dev` no longer crashes the WASM runtime on startup (`cmd/cashflux-web/updates.go`).
 
 ### Removed
+- Proofs of calculations that the new app does not use.
 - Removed legacy `GoWebComponents/v8` and `GoGRPCBridge` dependencies (along with `gorilla/websocket`, `fxamacker/cbor/v2`, and `x448/float16`) and everything depending on them: the legacy v1 UI (`main.go`, `cmd/cashflux-admin`, `cmd/cashflux-portal`, `internal/{app,screens,ui,uistate,accountpicker,widgetrender}`, `.deferred/L29`) and the legacy `/grpc` WebSocket tunnel (`cmd/cashflux-services`, `cmd/cashflux-loadgen`, `internal/{syncbridge,loadgen}`, `pkg/embed`, `internal/server/grpcbridge.go`). Real-server tests in `internal/server`, `internal/serverlink`, `internal/adminclient`, and `internal/websync` now run purely over `GoWebFrameWire`.
 
 ### Changed

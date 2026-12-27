@@ -4,6 +4,18 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: what is coming, proved, and Assistant in under a second
+
+`formal/lean/CashFlux/Coming.lean` proves what "You can spend" promises: spending that much every day never takes a
+day below what is to be kept, and one cent more would. The cases nobody had tried (a bill on payday, income today,
+goals above the cash, a missing rate) all hold. The comparison found one place that still used floating point: the
+percentage of a price rise, one too low at exactly half a percent. Five old proof modules were about code that the
+new app does not contain; two are gone, and three now describe what the app uses.
+
+Assistant opened in 1.06 s and now takes 0.82 to 0.87 s on the measuring machine. Most of the time went into reading
+all debts and their history for questions that do not need them. Studio (1.06 to 1.20 s) and Transactions (1.16 to
+1.27 s) are still over a second; what is left is mostly drawing.
+
 ## 2026-12-27: proofs for the Debt page
 
 `formal/lean/CashFlux/DebtPages.lean` has 36 theorems, compared with the real functions on 450 rows of numbers. Both
