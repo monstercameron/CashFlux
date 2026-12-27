@@ -51,7 +51,7 @@ var goalsKernelKeys = Catalog{
 	// %s = name of the goal.
 	"goals.problem.freeFirst":    "Money is set aside for “%s”. Take it out first, then the goal can pay off a debt.",
 	"goals.problem.roundUpGoal":  "Choose a goal that you are saving for now.",
-	"goals.problem.roundUpTwice": "Settings already moves round-ups every month. Turn that off first.",
+	"goals.problem.roundUpTwice": "Rounding up is already on under Workflows. Turn it off there first, so that nothing is rounded up twice.",
 
 	// %s = name of the goal, %s = currency code.
 	"goals.notice.spendingRate": "“%s” was not changed by this purchase, because there is no exchange rate for %s.",

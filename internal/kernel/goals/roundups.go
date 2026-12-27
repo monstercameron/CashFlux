@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/rounding"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/roundups"
 )
@@ -50,37 +51,13 @@ type RoundUps struct {
 
 type storedRule struct{ roundups.Rule }
 
-// savedRule reads the rule as it was saved.
-func savedRule(r kernel.Reader) (storedRule, error) {
-	raw, _, err := kernel.Value(r, kernel.Values, roundups.RuleKey)
-	if err != nil {
-		return storedRule{}, err
-	}
-	rule, err := roundups.ParseRule(raw)
+// readRule reads the rule as it counts.
+func readRule(r kernel.Reader) (storedRule, error) {
+	rule, err := rounding.Rule(r)
 	return storedRule{rule}, err
 }
 
-// readRule reads the rule. Without its goal it is off, also when another device or an earlier version removed
-// the goal.
-func readRule(r kernel.Reader) (storedRule, error) {
-	rule, err := savedRule(r)
-	if err != nil || rule.TargetGoalID == "" {
-		return rule, err
-	}
-	_, found, err := kernel.Get(r, kernel.Goals, rule.TargetGoalID)
-	if !found {
-		rule.TargetGoalID, rule.Enabled = "", false
-	}
-	return rule, err
-}
-
-func (s storedRule) save(tx *kernel.Tx) error {
-	raw, err := s.Encode()
-	if err != nil {
-		return err
-	}
-	return kernel.SetValue(tx, kernel.Values, roundups.RuleKey, raw)
-}
+func (s storedRule) save(tx *kernel.Tx) error { return rounding.Save(tx, s.Rule) }
 
 // waiting returns what came together by rounding up, and the purchases of today that are in it.
 func (s storedRule) waiting(r kernel.Reader, k today) (kernel.Total, []string, error) {
@@ -159,8 +136,7 @@ func (s service) SetRoundUps(ctx context.Context, wanted RoundUpRule) (kernel.Re
 		rule := before
 		rule.Enabled, rule.TargetGoalID, rule.AccountIDs = wanted.On, wanted.GoalID, slices.Clone(wanted.AccountIDs)
 		if !wanted.On {
-			rule.Since, rule.Counted, rule.LastSweepStamp = "", nil, ""
-			return rule.save(tx)
+			return rule.save(tx) // with what it counted already, see rounding.Monthly
 		}
 		if err := collects(tx, wanted); err != nil {
 			return err
@@ -203,11 +179,11 @@ func collects(tx *kernel.Tx, rule RoundUpRule) error {
 			return err
 		}
 	}
-	p, err := kernelread.Preferences(tx)
+	on, err := rounding.On(tx)
 	if err != nil {
 		return err
 	}
-	if p.RoundUpEnabled {
+	if on.Monthly {
 		problems.Add("on", ProblemRoundUpTwice)
 	}
 	return problems.Err()

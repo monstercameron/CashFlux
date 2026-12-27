@@ -8,10 +8,10 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/rounding"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/savings"
@@ -43,14 +43,14 @@ type automation struct {
 	from, to    string
 	last        string
 	// amount works out what to move, and whether the month is done although that is nothing.
-	amount func(h holdings, from domain.Account, now time.Time) (amount int64, done bool, err error)
+	amount func(tx *kernel.Tx, h holdings, from domain.Account, now time.Time) (amount int64, done bool, err error)
 }
 
 func (s service) RunMonthlySweep(ctx context.Context, description string) (AutomaticMove, error) {
 	return s.runMonthly(ctx, "accounts.monthly-sweep", func(p prefs.Prefs) automation {
 		return automation{id: "monthly-sweep", field: sweepMonth, description: description, enabled: p.SweepEnabled,
 			from: p.SweepFromAccountID, to: p.SweepToAccountID, last: p.SweepLastPeriod,
-			amount: func(h holdings, from domain.Account, _ time.Time) (int64, bool, error) {
+			amount: func(_ *kernel.Tx, h holdings, from domain.Account, _ time.Time) (int64, bool, error) {
 				if !transfer.CanSend(from) {
 					return 0, false, automaticProblem(ProblemAutomaticAccount)
 				}
@@ -73,7 +73,10 @@ func (s service) RunMonthlyRoundUp(ctx context.Context, description string) (Aut
 	return s.runMonthly(ctx, "accounts.monthly-round-up", func(p prefs.Prefs) automation {
 		return automation{id: "monthly-round-up", field: roundUpMonth, description: description, enabled: p.RoundUpEnabled,
 			from: p.RoundUpFromAccountID, to: p.RoundUpToAccountID, last: p.RoundUpLastPeriod,
-			amount: func(h holdings, from domain.Account, now time.Time) (int64, bool, error) {
+			amount: func(tx *kernel.Tx, h holdings, from domain.Account, now time.Time) (int64, bool, error) {
+				if on, err := rounding.On(tx); err != nil || on.Rests() {
+					return 0, false, err // the month waits, see rounding.Monthly
+				}
 				if p.RoundUpLastPeriod == "" {
 					// It was only just turned on. The first full month is moved when it is over.
 					return 0, true, nil
@@ -82,8 +85,7 @@ func (s service) RunMonthlyRoundUp(ctx context.Context, description string) (Aut
 				if step <= 0 {
 					step = sweep.Unit(from.Currency, h.rates.TwoDecimals)
 				}
-				end := dateutil.MonthStart(now)
-				amount, err := sweep.RoundUps(h.transactions, from.ID, step, end.AddDate(0, -1, 0), end)
+				amount, err := rounding.Monthly(tx, h.transactions, from.ID, step, now)
 				return amount, false, err
 			}}
 	})
@@ -144,7 +146,7 @@ func (a automation) run(tx *kernel.Tx, month string) (move AutomaticMove, done b
 	if before, err := kernelread.WasAdded(tx, kernel.Transactions.Table(), row); err != nil || before[row] {
 		return move, false, err
 	}
-	amount, done, err := a.amount(h, from, today)
+	amount, done, err := a.amount(tx, h, from, today)
 	if err != nil || amount == 0 {
 		return move, done, err
 	}

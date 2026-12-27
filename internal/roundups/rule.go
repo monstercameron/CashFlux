@@ -66,6 +66,21 @@ func (r Rule) From(today time.Time) time.Time {
 	return dateutil.MonthStart(today)
 }
 
+// Took reports whether the rule had its turn with the change of a purchase: it was counted for a goal, or is
+// from before the rule began to wait. That stays so once the rule is off.
+func (r Rule) Took(t domain.Transaction) bool {
+	if r.Since == "" && r.LastSweepStamp == "" || !r.covers(t.AccountID) {
+		return false
+	}
+	day, from := dateutil.CalendarDayUTC(t.Date), r.From(time.Time{})
+	return day.Before(from) || day.Equal(from) && slices.Contains(r.Counted, t.ID)
+}
+
+// covers reports whether purchases from an account count.
+func (r Rule) covers(accountID string) bool {
+	return len(r.AccountIDs) == 0 || slices.Contains(r.AccountIDs, accountID)
+}
+
 // Starting returns the rule as it waits for purchases of a day and later. counted are those of that
 // day that do not wait.
 func (r Rule) Starting(day time.Time, counted ...string) Rule {
@@ -89,7 +104,7 @@ func (r Rule) Waiting(transactions []domain.Transaction, refunded func(id string
 	for _, t := range transactions {
 		day := dateutil.CalendarDayUTC(t.Date)
 		if day.Before(from) || day.After(today) || !t.IsExpense() || t.IsBalanceCheckpoint() ||
-			len(r.AccountIDs) > 0 && !slices.Contains(r.AccountIDs, t.AccountID) || (refunded != nil && refunded(t.ID)) {
+			!r.covers(t.AccountID) || (refunded != nil && refunded(t.ID)) {
 			continue
 		}
 		if day.Equal(today) {

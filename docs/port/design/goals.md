@@ -192,6 +192,6 @@ Each needs a test and, where amounts are worked out, a proof. The interface says
 - **Free** is the balance less what all goals set aside there and less the account's bills until the end of the month. A purchase in a goal's category takes out exactly what it gives back when it is deleted (#582).
 - What was logged as saved becomes "not tied to an account". Nothing is guessed. Reminders to review become repeating to-dos.
 - A paycheck is shared out once: Allocate and this page read the same month's part (#570). What to do with money beyond that is Allocate's question.
-- The monthly round-up transfer in Accounts (#519) and round-ups here never count the same purchase: only one of the two can be on.
+- The monthly round-up in Workflows (#519) and round-ups here never count the same purchase: only one of the two can be on. Old books with both on: the ones here count, and the workflow rests.
 
 **Other pages** provide `/todo?goal=<id>`, `/todo?open=new&goal=<id>`, `/assistant?about=goal:<id>`, and in Budgets "For the goal" as the only place that links a budget to a goal.

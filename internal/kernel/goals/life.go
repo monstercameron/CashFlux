@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/rounding"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -335,10 +336,10 @@ func Forget(tx *kernel.Tx, goalID string) error {
 			return err
 		}
 	}
-	rule, err := savedRule(tx)
+	rule, err := rounding.Saved(tx)
 	if err != nil || rule.TargetGoalID != goalID {
 		return err
 	}
 	rule.TargetGoalID, rule.Enabled = "", false
-	return rule.save(tx)
+	return rounding.Save(tx, rule)
 }

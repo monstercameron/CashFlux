@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/rounding"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/prefs"
@@ -113,6 +114,9 @@ func (h household) monthlyProblem(a workflow.Action) (field, code string) {
 	if _, _, err := transfer.Amounts(from, to, 1, 0, h.rates); errors.Is(err, transfer.ErrNoRate) {
 		return "toAccountId", ProblemNoRate
 	}
+	if a.Kind == ActionRoundUp && h.roundsInGoals {
+		return "kind", ProblemRoundUpTwice
+	}
 	return "", ""
 }
 
@@ -169,8 +173,7 @@ func (e *engine) roundUps(_ household, effect workflow.Effect) (int64, string, e
 	if err != nil {
 		return 0, "", err
 	}
-	end := dateutil.MonthStart(e.today)
-	amount, err := sweep.RoundUps(all, effect.TransferFromAccountID, effect.Step, end.AddDate(0, -1, 0), end)
+	amount, err := rounding.Monthly(e.r, all, effect.TransferFromAccountID, effect.Step, e.today)
 	if err != nil {
 		return 0, ProblemNoBalance, nil // The payments are too large to add up.
 	}

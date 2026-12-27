@@ -60,7 +60,7 @@ func (d desk) roundUp(draft Draft, before prefs.Prefs) (map[string]any, kernel.P
 	if !slices.Contains(roundUpSizes, action.Step) {
 		problems.Add(actionField(0, "step"), ProblemRoundUp)
 	}
-	if field, code := d.home.monthlyProblem(action.record()); code != "" {
+	if field, code := d.home.monthlyProblem(action.record()); code != "" && (draft.On || code != ProblemRoundUpTwice) {
 		problems.Add(actionField(0, field), code)
 	}
 	last, ok := lastPeriod(dateutil.CalendarDayUTC(draft.Start.FirstDay), d.today, before)

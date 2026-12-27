@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/rounding"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -400,6 +401,8 @@ const (
 	// ProblemRoundUp is a step that is not 1, 5 or 10, or a round-up beside other actions, with a
 	// condition, or on another schedule than the first of a month.
 	ProblemRoundUp = "workflows.problem.roundUp"
+	// ProblemRoundUpTwice is the round-up while Goals rounds up already.
+	ProblemRoundUpTwice = rounding.ProblemInGoals
 	// ProblemOff is a press on a workflow that is off.
 	ProblemOff = "workflows.problem.off"
 	// ProblemDamaged is a workflow whose record cannot be read. Its field is "id".

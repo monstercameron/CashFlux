@@ -63,6 +63,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/rounding"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -587,6 +588,6 @@ const (
 	ProblemBill = "goals.problem.bill"
 	// ProblemRoundUpGoal means that rounding up is on without an active goal to round up for.
 	ProblemRoundUpGoal = "goals.problem.roundUpGoal"
-	// ProblemRoundUpTwice means that Accounts already moves the round-ups of the month (#519).
-	ProblemRoundUpTwice = "goals.problem.roundUpTwice"
+	// ProblemRoundUpTwice means that a workflow already moves the round-ups of the month (#519).
+	ProblemRoundUpTwice = rounding.ProblemInWorkflows
 )

@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/formula"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/rounding"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/transfer"
 	"github.com/monstercameron/CashFlux/internal/workflow"
@@ -60,6 +61,8 @@ type household struct {
 	categories map[string]domain.Category
 	base       string
 	rates      currency.Rates
+	// roundsInGoals says that rounding up is on in Goals, so the monthly round-up rests.
+	roundsInGoals bool
 }
 
 func readHousehold(r kernel.Reader) (household, error) {
@@ -72,7 +75,11 @@ func readHousehold(r kernel.Reader) (household, error) {
 	if h.accounts, err = kernel.ByID(r, kernel.Accounts); err != nil {
 		return h, err
 	}
-	h.categories, err = kernel.ByID(r, kernel.Categories)
+	if h.categories, err = kernel.ByID(r, kernel.Categories); err != nil {
+		return h, err
+	}
+	on, err := rounding.On(r)
+	h.roundsInGoals = on.Goals
 	return h, err
 }
 

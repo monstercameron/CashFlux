@@ -23,6 +23,7 @@ func init() {
 		"workflows.problem.transferSame":     "Source and destination must be different accounts.",
 		"workflows.problem.transferAmount":   "Enter an amount above zero, in the currency of the source account.",
 		"workflows.problem.roundUp":          "Rounding up works once a month, from the first of a month, to the next 1, 5 or 10, and with nothing else beside it.",
+		"workflows.problem.roundUpTwice":     "Rounding up is already on under Goals. Turn it off there first, so that nothing is rounded up twice.",
 		"workflows.problem.needsTransaction": "This is about a transaction, so it only works with the start “When a transaction is added”.",
 		"workflows.problem.transferTrigger":  "Moving money and asking the assistant can't start from an added transaction: they would repeat for every one.",
 		"workflows.problem.unknownAction":    "This version of the app doesn't know that action.",

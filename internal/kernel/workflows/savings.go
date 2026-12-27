@@ -191,6 +191,9 @@ func (s service) setMonthly(ctx context.Context, name string, enabled bool, from
 		if enabled {
 			h.checkAccounts(fromID, toID, &problems)
 		}
+		if _, sets := changes["roundUpEnabled"]; sets && enabled && h.roundsInGoals {
+			problems.Add("enabled", ProblemRoundUpTwice)
+		}
 		if err := problems.Err(); err != nil {
 			return err
 		}
