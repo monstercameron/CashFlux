@@ -53,8 +53,11 @@ func checkProposeVector(t *testing.T, row int, v []int64) {
 	b0Amt, b0Kept, b0Miss, b1Amt, b2Amt, restB2 := v[7], v[8] == 1, v[9] == 1, v[10], v[11], v[12] == 1
 	wantFixed, wantTotal, wantNoRoom := v[13], v[14], v[15] == 1
 	wantTakesRest, wantRestAmt, wantHasU, wantU := v[16] == 1, v[17], v[18] == 1, v[19]
+	baseCur := budgetVectorCurrency(t, v[20])
+	amt := func(n int64) money.Money { return money.New(n, baseCur) }
 
 	f := kerneltest.New(t)
+	setBaseCurrency(t, f, baseCur)
 	api := budgets.New(f.Kernel)
 	kerneltest.Seed(t, f, kernel.Categories,
 		domain.Category{ID: "salary", Name: "Salary", Kind: domain.KindIncome},
@@ -64,20 +67,20 @@ func checkProposeVector(t *testing.T, row int, v []int64) {
 		domain.Category{ID: "carry-cat", Name: "Carry", Kind: domain.KindExpense},
 	)
 	kerneltest.Seed(t, f, kernel.Accounts,
-		domain.Account{ID: "chk", Name: "Checking", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD", OwnerID: budgets.Shared},
-		domain.Account{ID: "jpy", Name: "Yen", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "JPY", OwnerID: budgets.Shared},
-		domain.Account{ID: "sav", Name: "Savings", Type: domain.TypeSavings, Class: domain.ClassAsset, Currency: "USD", OwnerID: budgets.Shared, MonthlySavings: usd(acct)},
+		domain.Account{ID: "chk", Name: "Checking", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: baseCur, OwnerID: budgets.Shared},
+		domain.Account{ID: "pln", Name: "Zloty", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "PLN", OwnerID: budgets.Shared},
+		domain.Account{ID: "sav", Name: "Savings", Type: domain.TypeSavings, Class: domain.ClassAsset, Currency: baseCur, OwnerID: budgets.Shared, MonthlySavings: amt(acct)},
 	)
-	b0Cur := "USD"
+	b0Cur := baseCur
 	if b0Miss {
 		b0Cur = "PLN"
 	}
 	bs := []domain.Budget{
 		{ID: "b0", Name: "b0", CategoryID: "c0", OwnerID: budgets.Shared, Scope: domain.ScopeShared, Period: domain.PeriodMonthly, Limit: money.New(b0Amt, b0Cur), LimitHistory: map[string]int64{"2026-02-01": 0, "2026-03-01": b0Amt}},
-		{ID: "b1", Name: "b1", CategoryID: "c1", OwnerID: budgets.Shared, Scope: domain.ScopeShared, Period: domain.PeriodMonthly, Limit: usd(b1Amt), LimitHistory: map[string]int64{"2026-02-01": 0, "2026-03-01": b1Amt}},
+		{ID: "b1", Name: "b1", CategoryID: "c1", OwnerID: budgets.Shared, Scope: domain.ScopeShared, Period: domain.PeriodMonthly, Limit: amt(b1Amt), LimitHistory: map[string]int64{"2026-02-01": 0, "2026-03-01": b1Amt}},
 	}
 	if b2Amt > 0 {
-		bs = append(bs, domain.Budget{ID: "b2", Name: "b2", CategoryID: "c2", OwnerID: budgets.Shared, Scope: domain.ScopeShared, Period: domain.PeriodMonthly, Direction: domain.DirectionSave, Limit: usd(b2Amt), LimitHistory: map[string]int64{"2026-02-01": 0, "2026-03-01": b2Amt}})
+		bs = append(bs, domain.Budget{ID: "b2", Name: "b2", CategoryID: "c2", OwnerID: budgets.Shared, Scope: domain.ScopeShared, Period: domain.PeriodMonthly, Direction: domain.DirectionSave, Limit: amt(b2Amt), LimitHistory: map[string]int64{"2026-02-01": 0, "2026-03-01": b2Amt}})
 	}
 	var txns []domain.Transaction
 	switch {
@@ -86,7 +89,7 @@ func checkProposeVector(t *testing.T, row int, v []int64) {
 		if inc > 0 {
 			bs = append(bs, domain.Budget{
 				ID: "carry-src", Name: "carry-src", CategoryID: "carry-cat", OwnerID: budgets.Shared, Scope: domain.ScopeShared,
-				Period: domain.PeriodMonthly, Limit: usd(1),
+				Period: domain.PeriodMonthly, Limit: amt(1),
 				LimitHistory: map[string]int64{"2026-02-01": inc, "2026-03-01": 0},
 			})
 		}
@@ -94,9 +97,9 @@ func checkProposeVector(t *testing.T, row int, v []int64) {
 	case incMiss:
 		savePrefs(t, f, `{"budgetIncomeMode":"all","budgetIncomeAvgMonths":1}`)
 		if inc > 0 {
-			txns = append(txns, domain.Transaction{ID: "feb-inc", AccountID: "chk", CategoryID: "salary", Date: date(time.February, 5), Amount: usd(inc)})
+			txns = append(txns, domain.Transaction{ID: "feb-inc", AccountID: "chk", CategoryID: "salary", Date: date(time.February, 5), Amount: amt(inc)})
 		}
-		txns = append(txns, domain.Transaction{ID: "feb-jpy", AccountID: "jpy", CategoryID: "salary", Date: date(time.February, 6), Amount: money.New(100, "JPY")})
+		txns = append(txns, domain.Transaction{ID: "feb-pln", AccountID: "pln", CategoryID: "salary", Date: date(time.February, 6), Amount: money.New(100, "PLN")})
 	default:
 		savePrefs(t, f, fmt.Sprintf(`{"budgetIncomeMode":"fixed","monthlyIncomeMinor":%d}`, inc))
 	}
@@ -107,7 +110,7 @@ func checkProposeVector(t *testing.T, row int, v []int64) {
 
 	ask := budgets.PlanAsk{Day: date(time.March, 1), Start: budgets.StartNow}
 	if hasMax {
-		ask.Max = ptr(usd(maxLim))
+		ask.Max = ptr(amt(maxLim))
 	}
 	if b0Kept {
 		ask.Kept = map[string]money.Money{"b0": money.New(b0Amt, b0Cur)}
@@ -117,12 +120,12 @@ func checkProposeVector(t *testing.T, row int, v []int64) {
 	}
 
 	got := propose(t, api, ask)
-	if got.Fixed.Amount.Amount != wantFixed || got.Total.Amount.Amount != wantTotal || got.NoRoom != wantNoRoom {
-		t.Fatalf("row %d: got fixed=%d total=%d noRoom=%v, want %d %d %v",
-			row, got.Fixed.Amount.Amount, got.Total.Amount.Amount, got.NoRoom, wantFixed, wantTotal, wantNoRoom)
+	if got.Fixed.Amount != amt(wantFixed) || got.Total.Amount != amt(wantTotal) || got.NoRoom != wantNoRoom {
+		t.Fatalf("row %d (%s): got fixed=%v total=%v noRoom=%v, want %v %v %v",
+			row, baseCur, got.Fixed.Amount, got.Total.Amount, got.NoRoom, amt(wantFixed), amt(wantTotal), wantNoRoom)
 	}
-	if (got.Unassigned != nil) != wantHasU || (got.Unassigned != nil && got.Unassigned.Amount != wantU) {
-		t.Fatalf("row %d: Unassigned = %v, want has=%v val=%d", row, got.Unassigned, wantHasU, wantU)
+	if (got.Unassigned != nil) != wantHasU || (got.Unassigned != nil && *got.Unassigned != amt(wantU)) {
+		t.Fatalf("row %d (%s): Unassigned = %v, want has=%v val=%v", row, baseCur, got.Unassigned, wantHasU, amt(wantU))
 	}
 	// Verify parts add up to Total, and check RestID row.
 	var rowSum int64
@@ -138,10 +141,10 @@ func checkProposeVector(t *testing.T, row int, v []int64) {
 		}
 	}
 	if got.Accounts.Amount.Amount+rowSum != got.Total.Amount.Amount {
-		t.Fatalf("row %d: accounts(%d) + rows(%d) != total(%d)", row, got.Accounts.Amount.Amount, rowSum, got.Total.Amount.Amount)
+		t.Fatalf("row %d (%s): accounts(%d) + rows(%d) != total(%d)", row, baseCur, got.Accounts.Amount.Amount, rowSum, got.Total.Amount.Amount)
 	}
 	if restB2 && b2Amt > 0 && (gotTakesRest != wantTakesRest || gotRestAmt != wantRestAmt) {
-		t.Fatalf("row %d: b2 takesRest=%v amt=%d, want %v %d", row, gotTakesRest, gotRestAmt, wantTakesRest, wantRestAmt)
+		t.Fatalf("row %d (%s): b2 takesRest=%v amt=%d, want %v %d", row, baseCur, gotTakesRest, gotRestAmt, wantTakesRest, wantRestAmt)
 	}
 }
 
@@ -149,8 +152,11 @@ func checkSplitVector(t *testing.T, row int, v []int64) {
 	t.Helper()
 	inc, acct, bN, bW, bS := v[1], v[2], v[3], v[4], v[5]
 	wantN, wantW, wantS, wantTotal, wantU := v[6], v[7], v[8], v[9], v[10]
+	baseCur := budgetVectorCurrency(t, v[11])
+	amt := func(n int64) money.Money { return money.New(n, baseCur) }
 
 	f := kerneltest.New(t)
+	setBaseCurrency(t, f, baseCur)
 	api := budgets.New(f.Kernel)
 	kerneltest.Seed(t, f, kernel.Categories,
 		domain.Category{ID: "needs", Name: "Needs", Kind: domain.KindExpense, CategoryClass: domain.ClassFixed},
@@ -158,12 +164,12 @@ func checkSplitVector(t *testing.T, row int, v []int64) {
 		domain.Category{ID: "saving", Name: "Saving", Kind: domain.KindExpense, CategoryClass: domain.ClassFlex},
 	)
 	kerneltest.Seed(t, f, kernel.Accounts,
-		domain.Account{ID: "sav", Name: "Savings", Type: domain.TypeSavings, Class: domain.ClassAsset, Currency: "USD", OwnerID: budgets.Shared, MonthlySavings: usd(acct)},
+		domain.Account{ID: "sav", Name: "Savings", Type: domain.TypeSavings, Class: domain.ClassAsset, Currency: baseCur, OwnerID: budgets.Shared, MonthlySavings: amt(acct)},
 	)
 	kerneltest.Seed(t, f, kernel.Budgets,
-		domain.Budget{ID: "bn", Name: "bn", CategoryID: "needs", OwnerID: budgets.Shared, Scope: domain.ScopeShared, Period: domain.PeriodMonthly, Limit: usd(bN)},
-		domain.Budget{ID: "bw", Name: "bw", CategoryID: "wants", OwnerID: budgets.Shared, Scope: domain.ScopeShared, Period: domain.PeriodMonthly, Limit: usd(bW)},
-		domain.Budget{ID: "bs", Name: "bs", CategoryID: "saving", OwnerID: budgets.Shared, Scope: domain.ScopeShared, Period: domain.PeriodMonthly, Direction: domain.DirectionSave, Limit: usd(bS)},
+		domain.Budget{ID: "bn", Name: "bn", CategoryID: "needs", OwnerID: budgets.Shared, Scope: domain.ScopeShared, Period: domain.PeriodMonthly, Limit: amt(bN)},
+		domain.Budget{ID: "bw", Name: "bw", CategoryID: "wants", OwnerID: budgets.Shared, Scope: domain.ScopeShared, Period: domain.PeriodMonthly, Limit: amt(bW)},
+		domain.Budget{ID: "bs", Name: "bs", CategoryID: "saving", OwnerID: budgets.Shared, Scope: domain.ScopeShared, Period: domain.PeriodMonthly, Direction: domain.DirectionSave, Limit: amt(bS)},
 	)
 	savePrefs(t, f, fmt.Sprintf(`{"budgetIncomeMode":"fixed","monthlyIncomeMinor":%d}`, inc))
 
@@ -173,13 +179,13 @@ func checkSplitVector(t *testing.T, row int, v []int64) {
 		byID[r.ID] = r.Amount.Amount
 	}
 	if byID["bn"] != wantN || byID["bw"] != wantW || byID["bs"] != wantS {
-		t.Fatalf("row %d: split rows = (%d, %d, %d), want (%d, %d, %d)",
-			row, byID["bn"], byID["bw"], byID["bs"], wantN, wantW, wantS)
+		t.Fatalf("row %d (%s): split rows = (%d, %d, %d), want (%d, %d, %d)",
+			row, baseCur, byID["bn"], byID["bw"], byID["bs"], wantN, wantW, wantS)
 	}
-	if got.Total.Amount.Amount != wantTotal || got.Unassigned == nil || got.Unassigned.Amount != wantU {
-		t.Fatalf("row %d: total=%d unassigned=%v, want %d %d", row, got.Total.Amount.Amount, got.Unassigned, wantTotal, wantU)
+	if got.Total.Amount != amt(wantTotal) || got.Unassigned == nil || *got.Unassigned != amt(wantU) {
+		t.Fatalf("row %d (%s): total=%v unassigned=%v, want %v %v", row, baseCur, got.Total.Amount, got.Unassigned, amt(wantTotal), amt(wantU))
 	}
 	if got.Accounts.Amount.Amount+byID["bn"]+byID["bw"]+byID["bs"] != got.Total.Amount.Amount {
-		t.Fatalf("row %d: split parts do not add up to Total", row)
+		t.Fatalf("row %d (%s): split parts do not add up to Total", row, baseCur)
 	}
 }

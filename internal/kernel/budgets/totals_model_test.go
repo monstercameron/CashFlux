@@ -56,8 +56,11 @@ func checkMonthlyTotalsVector(t *testing.T, row int, v []int64) {
 	wantPlan, wantPlanMiss := v[15], v[16] == 1
 	wantSav, wantSavMiss := v[17], v[18] == 1
 	wantHasU, wantU := v[19] == 1, v[20]
+	baseCur := budgetVectorCurrency(t, v[21])
+	amt := func(n int64) money.Money { return money.New(n, baseCur) }
 
 	f := kerneltest.New(t)
+	setBaseCurrency(t, f, baseCur)
 	api := budgets.New(f.Kernel)
 	kerneltest.Seed(t, f, kernel.Categories,
 		domain.Category{ID: "salary", Name: "Salary", Kind: domain.KindIncome},
@@ -66,12 +69,12 @@ func checkMonthlyTotalsVector(t *testing.T, row int, v []int64) {
 		domain.Category{ID: "carry-cat", Name: "CarryCat", Kind: domain.KindExpense},
 	)
 	kerneltest.Seed(t, f, kernel.Accounts,
-		domain.Account{ID: "chk", Name: "Checking", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD", OwnerID: budgets.Shared},
-		domain.Account{ID: "jpy", Name: "Yen", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "JPY", OwnerID: budgets.Shared},
-		domain.Account{ID: "sav", Name: "Savings", Type: domain.TypeSavings, Class: domain.ClassAsset, Currency: "USD", OwnerID: budgets.Shared, MonthlySavings: usd(acctSav)},
+		domain.Account{ID: "chk", Name: "Checking", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: baseCur, OwnerID: budgets.Shared},
+		domain.Account{ID: "pln", Name: "Zloty", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "PLN", OwnerID: budgets.Shared},
+		domain.Account{ID: "sav", Name: "Savings", Type: domain.TypeSavings, Class: domain.ClassAsset, Currency: baseCur, OwnerID: budgets.Shared, MonthlySavings: amt(acctSav)},
 	)
 	makeBudget := func(id, cat string, lim int64, isSav, isTrk, isMiss bool) domain.Budget {
-		cur := "USD"
+		cur := baseCur
 		if isMiss {
 			cur = "PLN"
 		}
@@ -97,13 +100,13 @@ func checkMonthlyTotalsVector(t *testing.T, row int, v []int64) {
 	if pooled {
 		bs = append(bs, domain.Budget{
 			ID: "carry-src", Name: "carry-src", CategoryID: "carry-cat", OwnerID: budgets.Shared, Scope: domain.ScopeShared,
-			Period: domain.PeriodMonthly, Limit: usd(1),
+			Period: domain.PeriodMonthly, Limit: amt(1),
 			LimitHistory: map[string]int64{"2026-02-01": car, "2026-03-01": 0},
 		})
 		if carMiss {
 			txns = append(txns, domain.Transaction{
-				ID: "feb-jpy", AccountID: "jpy", CategoryID: "carry-cat",
-				Date: date(time.February, 10), Amount: money.New(-500, "JPY"),
+				ID: "feb-pln", AccountID: "pln", CategoryID: "carry-cat",
+				Date: date(time.February, 10), Amount: money.New(-500, "PLN"),
 			})
 		}
 	}
@@ -113,17 +116,17 @@ func checkMonthlyTotalsVector(t *testing.T, row int, v []int64) {
 	case gone:
 		savePrefs(t, f, fmt.Sprintf(`{"budgetIncomeMode":"categories","budgetIncomeCategoryIDs":["salary","deleted-cat"],"budgetIncomeAvgMonths":1,"budgetRolloverLeftover":%t}`, pooled))
 		if inc > 0 {
-			txns = append(txns, domain.Transaction{ID: "feb-inc", AccountID: "chk", CategoryID: "salary", Date: date(time.February, 5), Amount: usd(inc)})
+			txns = append(txns, domain.Transaction{ID: "feb-inc", AccountID: "chk", CategoryID: "salary", Date: date(time.February, 5), Amount: amt(inc)})
 		}
 		if incMiss {
-			txns = append(txns, domain.Transaction{ID: "feb-inc-jpy", AccountID: "jpy", CategoryID: "salary", Date: date(time.February, 6), Amount: money.New(100, "JPY")})
+			txns = append(txns, domain.Transaction{ID: "feb-inc-pln", AccountID: "pln", CategoryID: "salary", Date: date(time.February, 6), Amount: money.New(100, "PLN")})
 		}
 	case incMiss:
 		savePrefs(t, f, fmt.Sprintf(`{"budgetIncomeMode":"all","budgetIncomeAvgMonths":1,"budgetRolloverLeftover":%t}`, pooled))
 		if inc > 0 {
-			txns = append(txns, domain.Transaction{ID: "feb-inc", AccountID: "chk", CategoryID: "salary", Date: date(time.February, 5), Amount: usd(inc)})
+			txns = append(txns, domain.Transaction{ID: "feb-inc", AccountID: "chk", CategoryID: "salary", Date: date(time.February, 5), Amount: amt(inc)})
 		}
-		txns = append(txns, domain.Transaction{ID: "feb-inc-jpy", AccountID: "jpy", CategoryID: "salary", Date: date(time.February, 6), Amount: money.New(100, "JPY")})
+		txns = append(txns, domain.Transaction{ID: "feb-inc-pln", AccountID: "pln", CategoryID: "salary", Date: date(time.February, 6), Amount: money.New(100, "PLN")})
 	default:
 		savePrefs(t, f, fmt.Sprintf(`{"budgetIncomeMode":"fixed","monthlyIncomeMinor":%d,"budgetRolloverLeftover":%t}`, inc, pooled))
 	}
@@ -132,28 +135,28 @@ func checkMonthlyTotalsVector(t *testing.T, row int, v []int64) {
 	}
 
 	p := page(t, api, monthView(time.March, ""))
-	if p.Planned.Amount.Amount != wantPlan || (!p.Planned.Complete()) != wantPlanMiss {
-		t.Fatalf("row %d: Planned = %+v, want amount=%d miss=%v", row, p.Planned, wantPlan, wantPlanMiss)
+	if p.Planned.Amount != amt(wantPlan) || (!p.Planned.Complete()) != wantPlanMiss {
+		t.Fatalf("row %d (%s): Planned = %+v, want amount=%v miss=%v", row, baseCur, p.Planned, amt(wantPlan), wantPlanMiss)
 	}
-	if p.Saved.Amount.Amount != wantSav || (!p.Saved.Complete()) != wantSavMiss {
-		t.Fatalf("row %d: Saved = %+v, want amount=%d miss=%v", row, p.Saved, wantSav, wantSavMiss)
+	if p.Saved.Amount != amt(wantSav) || (!p.Saved.Complete()) != wantSavMiss {
+		t.Fatalf("row %d (%s): Saved = %+v, want amount=%v miss=%v", row, baseCur, p.Saved, amt(wantSav), wantSavMiss)
 	}
 	if (!p.CarriedIn.Complete()) != carMiss {
-		t.Fatalf("row %d: CarriedIn = %+v, want miss=%v", row, p.CarriedIn, carMiss)
+		t.Fatalf("row %d (%s): CarriedIn = %+v, want miss=%v", row, baseCur, p.CarriedIn, carMiss)
 	}
-	if !carMiss && p.CarriedIn.Amount.Amount != car {
-		t.Fatalf("row %d: CarriedIn = %+v, want amount=%d", row, p.CarriedIn, car)
+	if !carMiss && p.CarriedIn.Amount != amt(car) {
+		t.Fatalf("row %d (%s): CarriedIn = %+v, want amount=%v", row, baseCur, p.CarriedIn, amt(car))
 	}
 	if (p.Unassigned != nil) != wantHasU {
-		t.Fatalf("row %d: Unassigned = %v, want has=%v (val=%d) [inc=%+v car=%+v plan=%+v sav=%+v gone=%v]",
-			row, p.Unassigned, wantHasU, wantU, p.Income, p.CarriedIn, p.Planned, p.Saved, p.IncomeCategoriesGone)
+		t.Fatalf("row %d (%s): Unassigned = %v, want has=%v (val=%d) [inc=%+v car=%+v plan=%+v sav=%+v gone=%v]",
+			row, baseCur, p.Unassigned, wantHasU, wantU, p.Income, p.CarriedIn, p.Planned, p.Saved, p.IncomeCategoriesGone)
 	}
 	if p.Unassigned != nil {
-		if p.Unassigned.Amount != wantU {
-			t.Fatalf("row %d: Unassigned = %d, want %d", row, p.Unassigned.Amount, wantU)
+		if *p.Unassigned != amt(wantU) {
+			t.Fatalf("row %d (%s): Unassigned = %v, want %v", row, baseCur, *p.Unassigned, amt(wantU))
 		}
 		if p.Income.Amount.Amount+p.CarriedIn.Amount.Amount != p.Planned.Amount.Amount+p.Saved.Amount.Amount+p.Unassigned.Amount {
-			t.Fatalf("row %d: conservation broken", row)
+			t.Fatalf("row %d (%s): conservation broken", row, baseCur)
 		}
 	}
 }
@@ -162,21 +165,24 @@ func checkScalingTotalsVector(t *testing.T, row int, v []int64) {
 	t.Helper()
 	wkind, inc, b1, b2, acctSav := v[1], v[2], v[3], v[4], v[5]
 	wantInc, wantPlan, wantSav, wantHasU, wantU := v[6], v[7], v[8], v[9] == 1, v[10]
+	baseCur := budgetVectorCurrency(t, v[11])
+	amt := func(n int64) money.Money { return money.New(n, baseCur) }
 
 	f := kerneltest.New(t)
+	setBaseCurrency(t, f, baseCur)
 	api := budgets.New(f.Kernel)
 	kerneltest.Seed(t, f, kernel.Categories,
 		domain.Category{ID: "c1", Name: "C1", Kind: domain.KindExpense},
 		domain.Category{ID: "c2", Name: "C2", Kind: domain.KindExpense},
 	)
 	kerneltest.Seed(t, f, kernel.Accounts,
-		domain.Account{ID: "sav", Name: "Savings", Type: domain.TypeSavings, Class: domain.ClassAsset, Currency: "USD", OwnerID: budgets.Shared, MonthlySavings: usd(acctSav)},
+		domain.Account{ID: "sav", Name: "Savings", Type: domain.TypeSavings, Class: domain.ClassAsset, Currency: baseCur, OwnerID: budgets.Shared, MonthlySavings: amt(acctSav)},
 	)
 	bs := []domain.Budget{
-		{ID: "b1", Name: "b1", CategoryID: "c1", OwnerID: budgets.Shared, Scope: domain.ScopeShared, Period: domain.PeriodMonthly, Limit: usd(b1)},
+		{ID: "b1", Name: "b1", CategoryID: "c1", OwnerID: budgets.Shared, Scope: domain.ScopeShared, Period: domain.PeriodMonthly, Limit: amt(b1)},
 	}
 	if b2 > 0 {
-		bs = append(bs, domain.Budget{ID: "b2", Name: "b2", CategoryID: "c2", OwnerID: budgets.Shared, Scope: domain.ScopeShared, Period: domain.PeriodMonthly, Limit: usd(b2)})
+		bs = append(bs, domain.Budget{ID: "b2", Name: "b2", CategoryID: "c2", OwnerID: budgets.Shared, Scope: domain.ScopeShared, Period: domain.PeriodMonthly, Limit: amt(b2)})
 	}
 	kerneltest.Seed(t, f, kernel.Budgets, bs...)
 	savePrefs(t, f, fmt.Sprintf(`{"budgetIncomeMode":"fixed","monthlyIncomeMinor":%d}`, inc))
@@ -197,11 +203,11 @@ func checkScalingTotalsVector(t *testing.T, row int, v []int64) {
 		t.Fatalf("row %d: unknown wkind %d", row, wkind)
 	}
 	p := page(t, api, view)
-	if p.Income.Amount.Amount != wantInc || p.Planned.Amount.Amount != wantPlan || p.Saved.Amount.Amount != wantSav {
-		t.Fatalf("row %d (wk=%d): got inc=%d plan=%d sav=%d, want %d %d %d",
-			row, wkind, p.Income.Amount.Amount, p.Planned.Amount.Amount, p.Saved.Amount.Amount, wantInc, wantPlan, wantSav)
+	if p.Income.Amount != amt(wantInc) || p.Planned.Amount != amt(wantPlan) || p.Saved.Amount != amt(wantSav) {
+		t.Fatalf("row %d (%s wk=%d): got inc=%v plan=%v sav=%v, want %v %v %v",
+			row, baseCur, wkind, p.Income.Amount, p.Planned.Amount, p.Saved.Amount, amt(wantInc), amt(wantPlan), amt(wantSav))
 	}
-	if (p.Unassigned != nil) != wantHasU || (p.Unassigned != nil && p.Unassigned.Amount != wantU) {
-		t.Fatalf("row %d (wk=%d): Unassigned = %v, want has=%v val=%d", row, wkind, p.Unassigned, wantHasU, wantU)
+	if (p.Unassigned != nil) != wantHasU || (p.Unassigned != nil && *p.Unassigned != amt(wantU)) {
+		t.Fatalf("row %d (%s wk=%d): Unassigned = %v, want has=%v val=%v", row, baseCur, wkind, p.Unassigned, wantHasU, amt(wantU))
 	}
 }
