@@ -286,7 +286,7 @@ func (o ScoreOpts) dial(ctx context.Context, s *stage) h.Node {
 		}
 		return o.numbers(t)
 	})
-	ring := &stage{name: s.name, parts: o.made, rest: s.rest, pointed: s.pointed, label: s.label, choose: s.choose}
+	ring := (&stage{name: s.name, parts: o.made, rest: s.rest, pointed: s.pointed, label: s.label, choose: s.choose}).once(ctx)
 	tried := func(t *rx.Track) bool { return o.Score(t) != o.Today(t) }
 	id := func(p ScorePart) string { return p.ID }
 	same := func(a, b ScorePart) bool { return a == b }
@@ -418,13 +418,13 @@ func (o ScoreOpts) scoreScale(t *rx.Track) scale {
 func (o ScoreOpts) line(ctx context.Context, s *stage) h.Node {
 	plot := &h.ElRef{}
 	v := visitOf(ctx)
-	along := &stage{name: s.name, parts: o.months, pointed: rx.New(""), label: rx.Const(i18n.T(ctx, "web.picture.score.months")),
+	along := (&stage{name: s.name, parts: o.months, pointed: rx.New(""), label: rx.Const(i18n.T(ctx, "web.picture.score.months")),
 		rest: func(t *rx.Track) string {
 			if all := o.months(t); len(all) > 0 {
 				return all[len(all)-1].ID
 			}
 			return ""
-		}}
+		}}).once(ctx)
 	down := func(t *rx.Track, points int) float64 { return o.scoreScale(t).down(float64(points)) }
 	ink := v.glide(ctx, func() bool { return v.moves(plot) }, func(t *rx.Track) []float64 {
 		list := o.Months(t)

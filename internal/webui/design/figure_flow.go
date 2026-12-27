@@ -143,6 +143,16 @@ func flowShares(ends []FlowEnd, through FlowEnd) []float64 {
 	return out
 }
 
+// flowPlan is what plan returns.
+type flowPlan struct {
+	from, to []ribbon
+	tall     float64
+}
+
+func sameFlowPlan(a, b flowPlan) bool {
+	return a.tall == b.tall && slices.Equal(a.from, b.from) && slices.Equal(a.to, b.to)
+}
+
 // plan places the ends of both sides, and says how high the bar is.
 func (o FlowOpts) plan(t *rx.Track) (from, to []ribbon, tall float64) {
 	through, left, right := o.Through(t), o.From(t), o.To(t)
@@ -262,8 +272,13 @@ func (o FlowOpts) draw(ctx context.Context, s *stage) h.Node {
 	// Another whole is another picture. It is drawn anew, instead of bending into something else.
 	return h.Key(func(t *rx.Track) string { return o.Through(t).ID }, func(ctx context.Context, whole string) h.Node {
 		begins := func(t *rx.Track) string { return boolText(len(o.From(t)) == 0) }
-		from := func(t *rx.Track) []ribbon { left, _, _ := o.plan(t); return left }
-		to := func(t *rx.Track) []ribbon { _, right, _ := o.plan(t); return right }
+		// Every ribbon and every name asks for the plan, and finding the height of the bar takes long.
+		plan := rx.NewMemoEqual(ctx, sameFlowPlan, func(t *rx.Track) flowPlan {
+			from, to, tall := o.plan(t)
+			return flowPlan{from, to, tall}
+		}).Get
+		from := func(t *rx.Track) []ribbon { return plan(t).from }
+		to := func(t *rx.Track) []ribbon { return plan(t).to }
 		plot, last := &h.ElRef{}, before
 		before = whole
 		return opened(ctx, s.name+" ink "+whole, h.Div(flowStyle.Sheet(), h.Ref(plot), h.BindAttr("data-begins", begins), h.OnMount(func(_ context.Context, el *h.ElRef) { o.arrive(s, el, last) }),
@@ -273,7 +288,7 @@ func (o FlowOpts) draw(ctx context.Context, s *stage) h.Node {
 			h.If(func(t *rx.Track) bool { return len(o.From(t)) > 0 }, func(ctx context.Context) h.Node {
 				return h.Fragment(flowEnds(ctx, s, plot, from, true), flowRibbons(ctx, s, plot, from, true))
 			}),
-			o.middle(ctx, s, plot, begins),
+			o.middle(ctx, s, plot, begins, func(t *rx.Track) float64 { return plan(t).tall }),
 			flowRibbons(ctx, s, plot, to, false), flowEnds(ctx, s, plot, to, false)))
 	})
 }
@@ -295,9 +310,9 @@ func (o FlowOpts) arrive(s *stage, plot *h.ElRef, last string) {
 }
 
 // middle is the bar everything passes, with what is read out above it.
-func (o FlowOpts) middle(ctx context.Context, s *stage, plot *h.ElRef, begins rx.Getter[string]) h.Node {
+func (o FlowOpts) middle(ctx context.Context, s *stage, plot *h.ElRef, begins rx.Getter[string], height rx.Getter[float64]) h.Node {
 	v := visitOf(ctx)
-	tall := v.glide(ctx, func() bool { return v.moves(plot) }, func(t *rx.Track) []float64 { _, _, tall := o.plan(t); return []float64{tall} })
+	tall := v.glide(ctx, func() bool { return v.moves(plot) }, func(t *rx.Track) []float64 { return []float64{height(t)} })
 	whole := func(t *rx.Track) PicturePart {
 		end := o.Through(t)
 		return PicturePart{ID: end.ID, Name: end.Name, Value: FullAmount(end.Amount), Note: end.Note}

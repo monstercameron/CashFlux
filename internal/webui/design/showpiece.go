@@ -166,6 +166,7 @@ func Showpiece(ctx context.Context, o ShowpieceOpts) h.Node {
 	if s.rest == nil {
 		s.rest = rx.Const("")
 	}
+	s.once(ctx)
 	if o.Picture.stretch != nil {
 		s.stretches(ctx, *o.Picture.stretch)
 	}

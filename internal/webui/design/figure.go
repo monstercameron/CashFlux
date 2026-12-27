@@ -11,6 +11,7 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
@@ -134,6 +135,18 @@ type stage struct {
 	// finger is true when a finger touched the drawing last. A click does not say what it came from
 	// (monstercameron/GoWebFrameWerks#239).
 	finger bool
+}
+
+// once works out the parts and the resting one a single time for everything on the stage that reads them,
+// and again when their data or the language changes. Without it every day of a month asked for all days.
+func (s *stage) once(ctx context.Context) *stage {
+	parts, rest, language := s.parts, s.rest, i18n.Locale(ctx)
+	s.parts = rx.NewMemoEqual(ctx, slices.Equal[[]PicturePart], func(t *rx.Track) []PicturePart {
+		language(t) // the words of a part follow it without saying so
+		return parts(t)
+	}).Get
+	s.rest = rx.NewMemo(ctx, rest).Get
+	return s
 }
 
 // active returns the part that is read out now, and whether somebody points at it.
