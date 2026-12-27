@@ -297,7 +297,11 @@ func (p picture) figuresOf(v budgeting.ViewBudget) Line {
 		return line
 	}
 	none := money.Zero(st.Limit.Currency)
-	line.State, line.Percent = states[st.State], st.Percent
+	stands := st
+	if v.CommitmentError == nil {
+		stands = st.WithPaid(v.Committed.PaidByTransfer)
+	}
+	line.State, line.Percent = states[stands.State], stands.Percent
 	line.Base, line.Raised = st.Base, money.New(v.Boost, none.Currency)
 	line.Limit, line.Spent, line.Left = st.Limit, st.Spent, st.Remaining
 	line.CarriedIn, line.ProjectedOver = none, none

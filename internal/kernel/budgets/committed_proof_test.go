@@ -102,8 +102,14 @@ func TestTransferPaidCarBillsCannotBeReMovedByCover(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if txAutoOffer.Total.Amount != usd(20000) || txAutoOffer.Short.Amount != usd(30000) {
-		t.Fatalf("auto CoverOffer offered %v (short %v), want $200 offered / $300 short", txAutoOffer.Total.Amount, txAutoOffer.Short.Amount)
+	expAutoOffer, err := expAPI.CoverOffer(t.Context(), budgets.CoverAsk{Day: day, To: map[string]money.Money{"bud-dining": usd(50000)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 84 percent of Transportation is gone either way, and a nearly used budget is not asked by itself.
+	if txAutoOffer.Total.Amount != usd(0) || txAutoOffer.Total.Amount != expAutoOffer.Total.Amount || txAutoOffer.Short.Amount != expAutoOffer.Short.Amount {
+		t.Fatalf("auto CoverOffer offered %v (short %v), want what it offers after ordinary payments: %v (short %v)",
+			txAutoOffer.Total.Amount, txAutoOffer.Short.Amount, expAutoOffer.Total.Amount, expAutoOffer.Short.Amount)
 	}
 	askFromTransport := budgets.CoverAsk{Day: day, To: map[string]money.Money{"bud-dining": usd(50000)}, FromIDs: []string{"bud-transport"}}
 	txOffer, err := txAPI.CoverOffer(t.Context(), askFromTransport)

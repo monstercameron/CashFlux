@@ -87,27 +87,10 @@ func (f *facts) budgetStatuses(start, end time.Time) (statuses []budgeting.Statu
 // withTransferPaid includes recurring bills of this budget that were already paid by outgoing
 // transfer so Home agrees with the Budgets page on what is over or near its limit.
 func withTransferPaid(view budgeting.ViewBudget) budgeting.Status {
-	st := view.Status
-	if st.Budget.IsSaving() || st.Budget.TrackingOnly || view.CommitmentError != nil || !view.Committed.PaidByTransfer.IsPositive() {
-		return st
+	if view.CommitmentError != nil {
+		return view.Status
 	}
-	spent, err := st.Spent.Add(view.Committed.PaidByTransfer)
-	if err != nil {
-		return st
-	}
-	rem, err := budgeting.PeriodLeft(st.Remaining, view.Committed.PaidByTransfer)
-	if err != nil {
-		return st
-	}
-	st.Spent, st.Remaining = spent, rem
-	st.Percent = budgeting.PercentSpent(st.Spent, st.Limit)
-	switch {
-	case st.Remaining.IsNegative():
-		st.State = budgeting.StateOver
-	case st.State == budgeting.StateOK && st.Percent >= 80:
-		st.State = budgeting.StateNear
-	}
-	return st
+	return view.Status.WithPaid(view.Committed.PaidByTransfer)
 }
 
 // monthAfter returns the first day after the month of the last day before end.

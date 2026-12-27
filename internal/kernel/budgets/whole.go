@@ -61,7 +61,11 @@ func (p picture) whole(r kernel.Reader, page Page) (*Whole, error) {
 	if !out.Lasts && !out.TooEarly && out.EndsWith.IsNegative() {
 		line.ProjectedOver = out.EndsWith.Abs()
 	}
-	if out.Limit.Amount.IsPositive() && budgeting.PercentSpent(out.Spent.Amount, out.Limit.Amount) >= nearPercent {
+	gone, err := out.Spent.Amount.Add(out.PaidByTransfer)
+	if err != nil {
+		return nil, err
+	}
+	if out.Limit.Amount.IsPositive() && budgeting.PercentSpent(gone, out.Limit.Amount) >= nearPercent {
 		line.State = Near
 	}
 	if len(out.Left.Missing) > 0 || len(out.Limit.Missing) > 0 {

@@ -769,9 +769,16 @@ func checkCrossPageAgreement(ctx context.Context, h *apphost.Host, today time.Ti
 				if !ok {
 					return fmt.Errorf("cross-page (%q): budget %s on Home missing from Budgets.Page", member, row.ID)
 				}
-				if row.Spent != line.Spent || row.Limit != line.Limit {
-					return fmt.Errorf("cross-page (%q): budget %s Home=(spent %v, limit %v), Budgets=(spent %v, limit %v)",
-						member, row.ID, row.Spent, row.Limit, line.Spent, line.Limit)
+				// Home has room for one figure, so it counts bills paid by transfer in what is spent. Budgets names them apart.
+				spent := line.Spent
+				if !line.Saving && line.PaidByTransfer.IsPositive() {
+					if spent, err = spent.Add(line.PaidByTransfer); err != nil {
+						return fmt.Errorf("cross-page (%q): budget %s: %w", member, row.ID, err)
+					}
+				}
+				if row.Spent != spent || row.Limit != line.Limit {
+					return fmt.Errorf("cross-page (%q): budget %s Home=(spent %v, limit %v), Budgets=(spent and paid by transfer %v, limit %v)",
+						member, row.ID, row.Spent, row.Limit, spent, line.Limit)
 				}
 				wantState := cmp.Or(words[line.State], string(line.State))
 				if string(row.State) != wantState || row.Percent != line.Percent {

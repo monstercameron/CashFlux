@@ -35,4 +35,3 @@ func PeriodKeyWithWeekStart(period domain.Period, ref, anchor time.Time, weekSta
 	start, _ := PeriodRangeAnchored(period, ref, weekStart, anchor)
 	return dateutil.FormatDate(start)
 }
-

@@ -116,3 +116,35 @@ func TestWhyExplainsBudgetOverByTransferPaidBills(t *testing.T) {
 		})
 	}
 }
+
+// TestStateAndPercentCountBillsPaidByTransfer keeps the bar of a budget in step with what the page
+// says beside it: over by $5.14 is never drawn at 15 percent.
+func TestStateAndPercentCountBillsPaidByTransfer(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		limit    int64
+		state    budgets.State
+		standing budgets.Standing
+		percent  int
+	}{
+		{"over", 130000, budgets.Over, budgets.OverLimit, 100},
+		{"nearly used", 150000, budgets.Near, budgets.NearlyUsed, 87},
+		{"in order", 300000, budgets.OnTrack, budgets.Fine, 43},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, api := seedTransferOverHousehold(t, date(time.March, 18), tc.limit, 20514, []transferBillSeed{{"rec-car", "Car payment", 110000}})
+			f.Clock.Set(date(time.March, 31))
+			page, err := api.Page(t.Context(), budgets.View{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			line := page.Budgets[0]
+			if line.State != tc.state || line.Standing != tc.standing || line.Percent != tc.percent {
+				t.Errorf("%s %s %d%%, want %s %s %d%%", line.State, line.Standing, line.Percent, tc.state, tc.standing, tc.percent)
+			}
+			if line.Spent != usd(20514) || line.PaidByTransfer != usd(110000) {
+				t.Errorf("spent %v and paid by transfer %v must stay apart", line.Spent, line.PaidByTransfer)
+			}
+		})
+	}
+}
