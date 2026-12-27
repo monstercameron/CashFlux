@@ -53,7 +53,7 @@ var copyTaxes = map[string]string{
 
 	"web.reports.tax.title":      "Your taxes in {year}",
 	"web.reports.tax.which":      "Which income has no tax taken out?",
-	"web.reports.tax.which.help": "Without any there is no estimate.",
+	"web.reports.tax.which.help": "Without any there is no estimate. What comes in inside a retirement account is not counted.",
 	"web.reports.tax.rate":       "Your tax rate (%)",
 	"web.reports.tax.last":       "Last year's tax",
 	"web.reports.tax.last.help":  "Leave it empty when last year's return was not for all 12 months.",

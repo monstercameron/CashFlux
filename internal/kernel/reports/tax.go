@@ -70,10 +70,10 @@ func (f *facts) rules(year int) bool {
 	return err == nil
 }
 
-// only returns what counts for some categories in the given period.
-func (f *facts) only(fits func(categoryID string) bool, p lookback.Period) (*lookback.Book, error) {
+// only returns what counts of some lines in the given period.
+func (f *facts) only(fits func(domain.Transaction, counted.Line) bool, p lookback.Period) (*lookback.Book, error) {
 	return lookback.New(f.all, f.links, f.rates, f.today, lookback.Asked{
-		Line: func(_ domain.Transaction, line counted.Line) bool { return fits(line.CategoryID) },
+		Line: fits,
 		From: p.From,
 		To:   p.To,
 	})
@@ -89,7 +89,7 @@ func (f *facts) deductible(year int) ([]TaxLine, kernel.Total, error) {
 // their own currencies so exports never hide amounts without an exchange rate.
 func (f *facts) deductibleRows(year int) ([]TaxLine, kernel.Total, []lookback.Row, error) {
 	period := f.year(year).period()
-	book, err := f.only(func(id string) bool { return f.category[id].Deductible }, period)
+	book, err := f.only(func(_ domain.Transaction, line counted.Line) bool { return f.category[line.CategoryID].Deductible }, period)
 	if err != nil {
 		return nil, kernel.Total{}, nil, err
 	}
@@ -131,15 +131,27 @@ func (f *facts) deductibleRows(year int) ([]TaxLine, kernel.Total, []lookback.Ro
 	return out, sum, unrated, nil
 }
 
-// estimate says how much tax to send, once the household has said what it rests on.
+// sheltered returns the retirement accounts. What a holding pays or gains inside one is not taxed there:
+// tax asks for what is taken out of it.
+func (f *facts) sheltered() map[string]bool {
+	out := map[string]bool{}
+	for _, account := range f.accounts {
+		out[account.ID] = account.Type == domain.TypeRetirement
+	}
+	return out
+}
+
+// estimate says how much tax to send, once the household has said what it rests on. What comes in inside
+// a retirement account is no income here.
 func (f *facts) estimate(t Tax) (*Estimate, error) {
 	if len(t.Draft.IncomeCategoryIDs) == 0 || t.Draft.Rate == nil {
 		return nil, nil
 	}
 	period := t.Span.period()
-	book, err := f.only(func(id string) bool {
-		return slices.ContainsFunc(t.Draft.IncomeCategoryIDs, func(chosen string) bool {
-			_, inside := f.under(chosen, id)
+	sheltered := f.sheltered()
+	book, err := f.only(func(on domain.Transaction, line counted.Line) bool {
+		return !sheltered[on.AccountID] && slices.ContainsFunc(t.Draft.IncomeCategoryIDs, func(chosen string) bool {
+			_, inside := f.under(chosen, line.CategoryID)
 			return inside
 		})
 	}, period)
@@ -232,10 +244,9 @@ func (f *facts) sales(days lookback.Period) (*Sales, error) {
 	if err != nil {
 		return nil, err
 	}
-	books, sheltered := capgains.Books{Rates: f.rates, Accounts: map[string]string{}}, map[string]bool{}
+	books, sheltered := capgains.Books{Rates: f.rates, Accounts: map[string]string{}}, f.sheltered()
 	for _, account := range f.accounts {
 		books.Accounts[account.ID] = account.Currency
-		sheltered[account.ID] = account.Type == domain.TypeRetirement
 	}
 	var taxed, untaxed []domain.RealizedSale
 	for _, sale := range all {

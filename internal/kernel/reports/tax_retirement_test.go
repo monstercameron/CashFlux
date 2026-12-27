@@ -32,3 +32,19 @@ func TestSalesInARetirementAccountAreNotTaxed(t *testing.T) {
 		t.Errorf("the file names them without a gain:\n%s", csv)
 	}
 }
+
+// Interest that a retirement account earns is no income to send tax for, though its category is one of
+// those the household chose.
+func TestIncomeInsideARetirementAccountIsNotInTheEstimate(t *testing.T) {
+	f, api := household(t)
+	kerneltest.Seed(t, f, kernel.Accounts, account("ira", "USD", "b1", domain.TypeRetirement), account("broker", "USD", "b1", domain.TypeInvestment))
+	inside, outside := paid("inside", on(3, 9), 4_250, "gigs"), paid("outside", on(3, 9), 1_000_000, "gigs")
+	inside.AccountID, outside.AccountID = "ira", "broker"
+	kerneltest.Seed(t, f, kernel.Transactions, inside, outside)
+	must[kernel.Receipt](t)(api.EditTax(t.Context(), reports.TaxEdit{TaxDraft: reports.TaxDraft{
+		Year: 2026, IncomeCategoryIDs: []string{"gigs"}, Rate: some(2500),
+	}, Stamp: tax(t, api, 0).Stamp}))
+	if e := tax(t, api, 0).Estimate; e == nil || e.Income != usd(1_001_000) { // with the 10 of January
+		t.Errorf("estimate: %+v", e)
+	}
+}

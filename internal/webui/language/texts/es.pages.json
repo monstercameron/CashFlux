@@ -6238,7 +6238,7 @@
 		"web.reports.tax.title": "Tus impuestos en {year}",
 		"web.reports.tax.undated": "Comprado en un día desconocido",
 		"web.reports.tax.which": "¿Qué ingresos no llevan impuestos descontados?",
-		"web.reports.tax.which.help": "Sin ninguno no hay estimación.",
+		"web.reports.tax.which.help": "Sin ninguno no hay estimación. Lo que entra dentro de una cuenta de jubilación no cuenta.",
 		"web.reports.tax.whole": "Es para todo el hogar.",
 		"web.reports.tax.year": "Impuestos del año",
 		"web.reports.tax.yearAt": "Impuestos del año al {rate}",
