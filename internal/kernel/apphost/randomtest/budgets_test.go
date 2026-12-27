@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-package budgets_test
+package randomtest
 
 import (
 	"fmt"
@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // TestRandomHouseholdsAddUp makes households with random budgets, spends and pays in three months, and changes
@@ -24,7 +25,7 @@ import (
 //
 // CASHFLUX_BUDGETS_SEEDS says how many households there are, and CASHFLUX_BUDGETS_SEED with which seed they begin:
 //
-//	CASHFLUX_BUDGETS_SEEDS=500 go test -run RandomHouseholds ./internal/kernel/budgets
+//	CASHFLUX_BUDGETS_SEEDS=500 go test -run RandomHouseholds ./internal/kernel/apphost/randomtest
 func TestRandomHouseholdsAddUp(t *testing.T) {
 	number := func(key string, usual int) int {
 		if n, err := strconv.Atoi(os.Getenv(key)); err == nil {
@@ -63,6 +64,8 @@ var (
 	randomToday      = time.Date(2026, time.December, 27, 12, 0, 0, 0, time.UTC)
 )
 
+func usd(minor int64) money.Money { return money.New(minor, "USD") }
+
 func in2026(m time.Month, day int) time.Time { return time.Date(2026, m, day, 0, 0, 0, 0, time.UTC) }
 
 func newRandomHome(t *testing.T, seed int) *randomHome {
@@ -73,7 +76,12 @@ func newRandomHome(t *testing.T, seed int) *randomHome {
 	if _, err := h.api.SetMethod(t.Context(), h.method); err != nil {
 		t.Fatal(err)
 	}
-	savePrefs(t, h.f, `{"budgetIncomeMode":"fixed","monthlyIncomeMinor":500000,"budgetRolloverLeftover":true}`)
+	if _, err := h.api.SetIncome(t.Context(), budgets.Income{Kind: budgets.FixedIncome, Fixed: usd(500000)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.api.SetPoolLeftover(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
 	h.records()
 	h.payments()
 	for m := time.October; m <= time.December+1; m++ {
@@ -176,10 +184,19 @@ func (h *randomHome) same(what string, got, want any) {
 	}
 }
 
+func (h *randomHome) page(view budgets.View) budgets.Page {
+	h.t.Helper()
+	got, err := h.api.Page(h.t.Context(), view)
+	if err != nil {
+		h.t.Fatalf("seed %d, %s: %v", h.seed, h.last, err)
+	}
+	return got
+}
+
 func (h *randomHome) pages() []budgets.Page {
 	out := make([]budgets.Page, len(h.views))
 	for i, view := range h.views {
-		out[i] = page(h.t, h.api, view)
+		out[i] = h.page(view)
 	}
 	return out
 }
@@ -418,7 +435,7 @@ func (h *randomHome) plan(day time.Time, view budgets.View, id string) (kernel.R
 	if err != nil {
 		return receipt, false
 	}
-	saved := page(h.t, h.api, view)
+	saved := h.page(view)
 	h.same("what the plan promised to give out", saved.Planned.Amount.Amount+saved.Saved.Amount.Amount, proposal.Total.Amount.Amount)
 	h.same("what the plan promised to leave", saved.Unassigned, proposal.Unassigned)
 	return receipt, true
