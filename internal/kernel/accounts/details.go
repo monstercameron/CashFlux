@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/accountflow"
 	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/accountview"
+	"github.com/monstercameron/CashFlux/internal/carduse"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -291,7 +292,9 @@ func (b *books) details(account domain.Account, own []domain.Transaction, days i
 		}
 	}
 	if limit := account.CreditLimit; out.Debt && out.Row.Amount != nil && limit.Currency == account.Currency {
-		if percent, ok := ledger.Utilization(max(0, out.Row.Amount.Amount), limit.Amount); ok {
+		if percent, ok, err := carduse.Percent(max(0, out.Row.Amount.Amount), limit.Amount); err != nil {
+			return Details{}, err
+		} else if ok {
 			out.LimitUsed = &percent
 		}
 	}

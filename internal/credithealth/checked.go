@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/monstercameron/CashFlux/internal/carduse"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -50,10 +51,14 @@ type CheckedResult struct {
 }
 
 func checkedUtilization(owed, limit int64) (int64, error) {
-	if limit <= 0 {
+	pct, ok, err := carduse.Percent(owed, limit)
+	if err != nil {
+		return -1, err
+	}
+	if !ok {
 		return -1, nil
 	}
-	return money.MulDiv(owed, 100, limit, money.RoundHalfAwayFromZero)
+	return int64(pct), nil
 }
 func checkedTarget(owed, limit, pct int64) (int64, error) {
 	threshold, err := money.MulDiv(limit, pct, 100, money.RoundTowardZero)

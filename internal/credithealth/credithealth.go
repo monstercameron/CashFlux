@@ -24,9 +24,9 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/carduse"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/ledger"
 )
 
 // Disclaimer must be surfaced in every user-facing credit-health presentation.
@@ -544,8 +544,12 @@ func computeUtilization(cards []domain.Account, balances map[string]int64) ([]Ca
 			LimitMinor:   limit,
 		}
 
-		pct, ok := ledger.Utilization(bal, limit)
-		if !ok {
+		owed := bal
+		if owed < 0 {
+			owed = -owed
+		}
+		pct, ok, err := carduse.Percent(owed, limit)
+		if !ok || err != nil {
 			cu.UtilPct = -1
 			cu.Band = BandUtilNoData
 			missing++
@@ -554,10 +558,6 @@ func computeUtilization(cards []domain.Account, balances map[string]int64) ([]Ca
 			cu.Band = utilBandFor(pct)
 
 			// Target amounts: how much to pay to reach 30 % / 10 %.
-			owed := bal
-			if owed < 0 {
-				owed = -owed
-			}
 			if limit > 0 {
 				thresh30 := limit * 30 / 100
 				if owed > thresh30 {
@@ -581,8 +581,8 @@ func computeUtilization(cards []domain.Account, balances map[string]int64) ([]Ca
 		TotalLimitMinor:   totalLimit,
 		CardsMissingLimit: missing,
 	}
-	aggPct, ok := ledger.Utilization(totalBal, totalLimit)
-	if !ok {
+	aggPct, ok, err := carduse.Percent(totalBal, totalLimit)
+	if !ok || err != nil {
 		agg.UtilPct = -1
 		agg.Band = BandUtilNoData
 	} else {

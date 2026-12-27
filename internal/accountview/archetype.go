@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"strconv"
 
+	"github.com/monstercameron/CashFlux/internal/carduse"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
 )
@@ -95,7 +95,7 @@ func BuildAccountProfile(a domain.Account, displayBalance money.Money) AccountPr
 		p.BadgeKey = "accountsGlance.typeRevolving"
 		p.BadgeTone = "revolving"
 		owed := reconcile.OwedMinor(displayBalance.Amount)
-		if pct, ok := ledger.Utilization(owed, a.CreditLimit.Amount); ok {
+		if pct, ok, err := carduse.Percent(owed, a.CreditLimit.Amount); err == nil && ok {
 			p.HasUtilization = true
 			p.UtilPct = pct
 			p.UtilBarWidth = pct

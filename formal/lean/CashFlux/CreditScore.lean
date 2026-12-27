@@ -9,6 +9,7 @@ part of the limits.
 Go: internal/credithealth/checked.go (`checkedCard`, `EvaluateWithRates`, `weigh`), ontime.go (`payments`),
 credithealth.go (`computeAge`); internal/engineenv/creditvars.go.
 -/
+import CashFlux.Credit
 import CashFlux.LoanPages
 import CashFlux.HealthScoreModel
 
@@ -41,7 +42,7 @@ def limited (cards : List Card) : List Card := cards.filter fun c => c.limit != 
 
 def used (cards : List Card) : Int :=
   let l := ((limited cards).map (·.limit)).sum
-  if l = 0 then -1 else ((2 * (((limited cards).map owed).sum * 100) + l) / (2 * l) : Nat)
+  if l = 0 then -1 else (CashFlux.Credit.percent ((limited cards).map owed).sum l : Int)
 
 /-- **A card that was paid too much owes nothing, whichever way it stores a debt**, and nobody is told to pay
 for it. -/
