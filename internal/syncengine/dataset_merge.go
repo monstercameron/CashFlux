@@ -3,6 +3,7 @@
 package syncengine
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -170,35 +171,28 @@ func DatasetToCheckpointSnapshot(rawJSON []byte) (conflictcheckpoint.Snapshot, m
 		"artifacts":    len(ds.Artifacts),
 	}
 	var records []conflictcheckpoint.Record
-	for _, a := range ds.Accounts {
+	addRecord := func(entity, id, label string, v any) error {
+		values, err := recordSnapshotValues(v)
+		if err != nil {
+			return fmt.Errorf("syncengine: snapshot %s %s: %w", entity, id, err)
+		}
 		records = append(records, conflictcheckpoint.Record{
-			Entity: "account",
-			ID:     a.ID,
-			Label:  strings.TrimSpace(a.Name),
-			Values: map[string]string{
-				"name":                   a.Name,
-				"class":                  string(a.Class),
-				"type":                   string(a.Type),
-				"currency":               a.Currency,
-				"archived":               fmt.Sprintf("%t", a.Archived),
-				"opening_balance":        fmt.Sprintf("%d:%s", a.OpeningBalance.Amount, a.OpeningBalance.Currency),
-				"liability_sign":         string(a.LiabilitySign),
-				"exclude_from_net_worth": fmt.Sprintf("%t", a.ExcludeFromNetWorth),
-				"notes":                  a.Notes,
-			},
+			Entity: entity,
+			ID:     id,
+			Label:  label,
+			Values: values,
 		})
+		return nil
+	}
+	for _, a := range ds.Accounts {
+		if err := addRecord("account", a.ID, strings.TrimSpace(a.Name), a); err != nil {
+			return conflictcheckpoint.Snapshot{Available: false}, nil, err
+		}
 	}
 	for _, c := range ds.Categories {
-		records = append(records, conflictcheckpoint.Record{
-			Entity: "category",
-			ID:     c.ID,
-			Label:  strings.TrimSpace(c.Name),
-			Values: map[string]string{
-				"name":   c.Name,
-				"parent": c.ParentID,
-				"kind":   string(c.Kind),
-			},
-		})
+		if err := addRecord("category", c.ID, strings.TrimSpace(c.Name), c); err != nil {
+			return conflictcheckpoint.Snapshot{Available: false}, nil, err
+		}
 	}
 	for _, tx := range ds.Transactions {
 		label := strings.TrimSpace(tx.Payee)
@@ -208,67 +202,51 @@ func DatasetToCheckpointSnapshot(rawJSON []byte) (conflictcheckpoint.Snapshot, m
 		if label == "" {
 			label = tx.ID
 		}
-		records = append(records, conflictcheckpoint.Record{
-			Entity: "transaction",
-			ID:     tx.ID,
-			Label:  fmt.Sprintf("%s (%s, %d %s)", label, tx.Date.Format("2006-01-02"), tx.Amount.Amount, tx.Amount.Currency),
-			Values: map[string]string{
-				"date":                 tx.Date.Format("2006-01-02"),
-				"amount":               fmt.Sprintf("%d", tx.Amount.Amount),
-				"currency":             tx.Amount.Currency,
-				"payee":                tx.Payee,
-				"desc":                 tx.Desc,
-				"account":              tx.AccountID,
-				"category":             tx.CategoryID,
-				"cleared":              fmt.Sprintf("%t", tx.Cleared),
-				"transfer_account":     tx.TransferAccountID,
-				"transfer_group":       tx.TransferGroupID,
-				"exclude_from_reports": fmt.Sprintf("%t", tx.ExcludeFromReports),
-				"reviewed":             fmt.Sprintf("%t", tx.Reviewed),
-				"money_back":           fmt.Sprintf("%t", tx.MoneyBack),
-			},
-		})
+		fullLabel := fmt.Sprintf("%s (%s, %d %s)", label, tx.Date.Format("2006-01-02"), tx.Amount.Amount, tx.Amount.Currency)
+		if err := addRecord("transaction", tx.ID, fullLabel, tx); err != nil {
+			return conflictcheckpoint.Snapshot{Available: false}, nil, err
+		}
 	}
 	for _, b := range ds.Budgets {
-		records = append(records, conflictcheckpoint.Record{
-			Entity: "budget",
-			ID:     b.ID,
-			Label:  fmt.Sprintf("%s (%d %s)", b.Name, b.Limit.Amount, b.Limit.Currency),
-			Values: map[string]string{
-				"name":     b.Name,
-				"category": b.CategoryID,
-				"limit":    fmt.Sprintf("%d", b.Limit.Amount),
-				"currency": b.Limit.Currency,
-				"period":   string(b.Period),
-				"rollover": fmt.Sprintf("%t", b.Rollover),
-				"owner":    b.OwnerID,
-			},
-		})
+		fullLabel := fmt.Sprintf("%s (%d %s)", b.Name, b.Limit.Amount, b.Limit.Currency)
+		if err := addRecord("budget", b.ID, fullLabel, b); err != nil {
+			return conflictcheckpoint.Snapshot{Available: false}, nil, err
+		}
 	}
 	for _, g := range ds.Goals {
-		records = append(records, conflictcheckpoint.Record{
-			Entity: "goal",
-			ID:     g.ID,
-			Label:  strings.TrimSpace(g.Name),
-			Values: map[string]string{
-				"name":    g.Name,
-				"target":  fmt.Sprintf("%d", g.TargetAmount.Amount),
-				"current": fmt.Sprintf("%d", g.CurrentAmount.Amount),
-			},
-		})
+		if err := addRecord("goal", g.ID, strings.TrimSpace(g.Name), g); err != nil {
+			return conflictcheckpoint.Snapshot{Available: false}, nil, err
+		}
 	}
 	for _, tk := range ds.Tasks {
-		records = append(records, conflictcheckpoint.Record{
-			Entity: "task",
-			ID:     tk.ID,
-			Label:  strings.TrimSpace(tk.Title),
-			Values: map[string]string{
-				"title":  tk.Title,
-				"status": string(tk.Status),
-			},
-		})
+		if err := addRecord("task", tk.ID, strings.TrimSpace(tk.Title), tk); err != nil {
+			return conflictcheckpoint.Snapshot{Available: false}, nil, err
+		}
+	}
+	for _, rec := range ds.Recurring {
+		if err := addRecord("recurring", rec.ID, strings.TrimSpace(rec.Label), rec); err != nil {
+			return conflictcheckpoint.Snapshot{Available: false}, nil, err
+		}
 	}
 	return conflictcheckpoint.Snapshot{Available: true, Records: records}, counts, nil
+}
+
+// recordSnapshotValues projects every JSON-serialized field of a synced record into a deterministic
+// string map so no existing or future record field can be silently omitted from conflict diffs.
+func recordSnapshotValues(v any) (map[string]string, error) {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return nil, err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(fields))
+	for k, val := range fields {
+		out[k] = string(val)
+	}
+	return out, nil
 }
 
 // CompareDatasetSnapshots compares local and server dataset JSON snapshots,
