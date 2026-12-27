@@ -36,6 +36,8 @@ func TestDeviceEraseCoversNewAppStorage(t *testing.T) {
 		caches    []namedOrigin
 	)
 
+	// Every file of a folder has the same bindings, and reading a folder takes long.
+	bindings := map[string]map[string][]string{}
 	walkGo := func(dir string) {
 		t.Helper()
 		err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
@@ -59,7 +61,11 @@ func TestDeviceEraseCoversNewAppStorage(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			consts := packageStringBindings(filepath.Dir(path))
+			folder := filepath.Dir(path)
+			if _, read := bindings[folder]; !read {
+				bindings[folder] = packageStringBindings(folder)
+			}
+			consts := bindings[folder]
 
 			// Collect localStorage keys and IndexedDB open() calls.
 			for _, decl := range file.Decls {
