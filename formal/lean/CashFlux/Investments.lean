@@ -258,6 +258,86 @@ theorem moves_total (values targets : List Nat) (h : 0 < targets.sum)
   · omega
   · simp [Allocation.allocate, awards_length, Allocation.floors, same]
 
+/-- How many percentage points each part is above its target, negative below, worked out from the
+exact values and rounded once. -/
+def offs (values targets : List Nat) : List Int :=
+  let whole := values.sum
+  let targetSum := targets.sum
+  List.zipWith (fun (v t : Nat) =>
+    round (100 * ((v : Int) * targetSum - (t : Int) * whole)) (whole * targetSum)) values targets
+
+theorem getElem?_zipWith_some {α β γ : Type} (f : α → β → γ) (as : List α) (bs : List β)
+    (i : Nat) (a : α) (b : β) (ha : as[i]? = some a) (hb : bs[i]? = some b) :
+    (List.zipWith f as bs)[i]? = some (f a b) := by
+  induction as generalizing bs i with
+  | nil => simp at ha
+  | cons x xs ih =>
+    cases bs with
+    | nil => simp at hb
+    | cons y ys =>
+      cases i with
+      | zero => simp at ha hb; subst ha hb; rfl
+      | succ i => exact ih ys i (by simpa using ha) (by simpa using hb)
+
+/-- **Accuracy of distance from target.** Rounding happens once from exact values, so `off` is
+never more than half a percentage point from the exact distance. -/
+theorem off_accurate (values targets : List Nat) (hw : 0 < values.sum) (ht : 0 < targets.sum)
+    (i v t : Nat) (hv : values[i]? = some v) (ht_i : targets[i]? = some t) :
+    ∃ o, (offs values targets)[i]? = some o ∧
+      let d : Int := (values.sum * targets.sum : Nat)
+      let exact : Int := 100 * ((v : Int) * targets.sum - (t : Int) * values.sum)
+      2 * (o * d - exact) ≤ d ∧ -d ≤ 2 * (o * d - exact) := by
+  refine ⟨_, getElem?_zipWith_some _ values targets i v t hv ht_i, ?_⟩
+  exact round_accurate _ _ (Nat.mul_pos hw ht)
+
+/-- **Distance and amount agree in direction.** A part is never called more than its target when
+money must move into it, nor less when money must move out. -/
+theorem off_move_same_direction (values targets : List Nat) (hw : 0 < values.sum)
+    (ht : 0 < targets.sum) (i v t : Nat) (hv : values[i]? = some v) (ht_i : targets[i]? = some t) :
+    ∃ o m, (offs values targets)[i]? = some o ∧ (moves values targets)[i]? = some m ∧ 0 ≤ o * m := by
+  obtain ⟨want, hwant, hfair, _⟩ := Allocation.allocate_fair values.sum targets i t ht_i
+  refine ⟨_, _, getElem?_zipWith_some _ values targets i v t hv ht_i,
+    getElem?_zipWith_some _ values _ i v want hv hwant, ?_⟩
+  let W := values.sum
+  let T := targets.sum
+  change want = W * t / T ∨ want = W * t / T + 1 at hfair
+  let num : Int := 100 * ((v : Int) * T - (t : Int) * W)
+  have hd : 0 < W * T := Nat.mul_pos hw ht
+  have hzero : round 0 (W * T) = 0 := by simpa using round_exact 0 (W * T) hd
+  change 0 ≤ round num (W * T) * ((v : Int) - want)
+  rcases Int.lt_trichotomy num 0 with hlt | heq | hgt
+  · have ho : round num (W * T) ≤ 0 := by
+      calc round num (W * T) ≤ round 0 (W * T) := round_mono (W * T) (by omega)
+        _ = 0 := hzero
+    have hvt : v * T ≤ W * t := by
+      have : ((v * T : Nat) : Int) < ((t * W : Nat) : Int) := by
+        rw [Int.natCast_mul, Int.natCast_mul]; omega
+      have hnat : v * T < t * W := Int.ofNat_lt.mp this
+      rw [Nat.mul_comm t W] at hnat
+      omega
+    have hvle : v ≤ W * t / T := by
+      have hdiv := Nat.div_le_div_right (c := T) hvt
+      rwa [Nat.mul_div_cancel v ht] at hdiv
+    have hm : (v : Int) - want ≤ 0 := by
+      rcases hfair with h | h <;> omega
+    exact Int.mul_nonneg_of_nonpos_of_nonpos ho hm
+  · rw [heq, hzero, Int.zero_mul]
+    exact Int.le_refl 0
+  · have ho : 0 ≤ round num (W * T) := by
+      calc (0 : Int) = round 0 (W * T) := hzero.symm
+        _ ≤ round num (W * T) := round_mono (W * T) (by omega)
+    have htv : W * t < v * T := by
+      have : ((t * W : Nat) : Int) < ((v * T : Nat) : Int) := by
+        rw [Int.natCast_mul, Int.natCast_mul]; omega
+      have hnat : t * W < v * T := Int.ofNat_lt.mp this
+      rwa [Nat.mul_comm] at hnat
+    have hltv : W * t / T < v := by
+      have hle : W * t / T * T ≤ W * t := Nat.div_mul_le_self (W * t) T
+      exact Nat.lt_of_mul_lt_mul_right (by omega : W * t / T * T < v * T)
+    have hm : 0 ≤ (v : Int) - want := by
+      rcases hfair with h | h <;> omega
+    exact Int.mul_nonneg ho hm
+
 /-! ### Category.InvestmentReturn accounting and classification
 Go: internal/holdings (ClassifyEntry, SummarizeReturns) and internal/kernel/investments (history.go). -/
 

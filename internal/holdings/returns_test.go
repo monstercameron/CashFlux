@@ -5,6 +5,8 @@ package holdings
 import (
 	"encoding/json"
 	"errors"
+	"math/big"
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"testing"
@@ -217,6 +219,70 @@ func TestIndexAsProved(t *testing.T) {
 	}
 }
 
+func TestMixDistanceMatchesDirection(t *testing.T) {
+	// Report R7-specialist-16-2: three equal $1,000 classes with 33.33% / 33.33% / 33.34% targets
+	// are all within 0.01 points of their target, so none is 1 point off.
+	equalParts, ok, err := Mix([]int64{100000, 100000, 100000}, []int64{3333, 3333, 3334})
+	if err != nil || !ok {
+		t.Fatalf("equal thirds: %v, %v", ok, err)
+	}
+	for i, part := range equalParts {
+		if part.Off != 0 {
+			t.Errorf("equal thirds[%d]: Off = %d, want 0 (%+v)", i, part.Off, equalParts)
+		}
+	}
+
+	// Report R7-specialist-16-2: $22,990.37 / $42,247.94 / $37,142.61 with 22.46% / 5.40% / 72.14%.
+	// Class 0 is $4.38 under its target (Move = -438), so Off must not say +1.
+	reportParts, ok, err := Mix([]int64{2299037, 4224794, 3714261}, []int64{2246, 540, 7214})
+	if err != nil || !ok {
+		t.Fatalf("report mix: %v, %v", ok, err)
+	}
+	if reportParts[0].Move != -438 || reportParts[0].Off != 0 {
+		t.Errorf("report mix[0]: Move=%d Off=%d, want Move=-438 Off=0 (all=%+v)",
+			reportParts[0].Move, reportParts[0].Off, reportParts)
+	}
+
+	// Over random mixes, Off and Move never have opposite signs and Off is within half a point of
+	// the exact percentage distance 100 * (v/W - t/T).
+	rng := rand.New(rand.NewPCG(16, 2))
+	for trial := range 2000 {
+		n := rng.IntN(6) + 2
+		values := make([]int64, n)
+		targets := make([]int64, n)
+		var whole, targetSum int64
+		for i := range n {
+			values[i] = rng.Int64N(10_000_000) + 1
+			targets[i] = rng.Int64N(10_000) + 1
+			whole += values[i]
+			targetSum += targets[i]
+		}
+		parts, ok, err := Mix(values, targets)
+		if err != nil || !ok {
+			t.Fatalf("trial %d: %v, %v", trial, ok, err)
+		}
+		wBig, tBig := big.NewInt(whole), big.NewInt(targetSum)
+		den := new(big.Int).Mul(wBig, tBig)
+		for i, part := range parts {
+			if (part.Off > 0 && part.Move < 0) || (part.Off < 0 && part.Move > 0) {
+				t.Fatalf("trial %d part %d: Off=%d and Move=%d have opposite signs (values=%v targets=%v)",
+					trial, i, part.Off, part.Move, values, targets)
+			}
+			// |2 * (Off * W * T - 100 * (v*T - t*W))| <= W * T
+			vt := new(big.Int).Mul(big.NewInt(values[i]), tBig)
+			tw := new(big.Int).Mul(big.NewInt(targets[i]), wBig)
+			exact := new(big.Int).Mul(big.NewInt(100), new(big.Int).Sub(vt, tw))
+			diff := new(big.Int).Sub(new(big.Int).Mul(big.NewInt(part.Off), den), exact)
+			twice := new(big.Int).Abs(diff)
+			twice.Lsh(twice, 1)
+			if twice.Cmp(den) > 0 {
+				t.Fatalf("trial %d part %d: Off=%d more than 0.5 points from exact (values=%v targets=%v)",
+					trial, i, part.Off, values, targets)
+			}
+		}
+	}
+}
+
 func TestMixAsProved(t *testing.T) {
 	for _, line := range lines(t, "share-mix.tsv") {
 		values, targets := amounts(t, line[0]), amounts(t, line[1])
@@ -224,11 +290,15 @@ func TestMixAsProved(t *testing.T) {
 		if err != nil || !ok {
 			t.Fatalf("%v: %v, %v", line, ok, err)
 		}
-		var percents, moves []int64
+		var percents, moves, offs []int64
 		for _, part := range parts {
-			percents, moves = append(percents, part.Percent), append(moves, part.Move)
+			percents = append(percents, part.Percent)
+			moves = append(moves, part.Move)
+			offs = append(offs, part.Off)
 		}
-		if !slices.Equal(percents, amounts(t, line[2])) || !slices.Equal(moves, amounts(t, line[3])) {
+		if !slices.Equal(percents, amounts(t, line[2])) ||
+			!slices.Equal(moves, amounts(t, line[3])) ||
+			!slices.Equal(offs, amounts(t, line[4])) {
 			t.Errorf("%v: %+v", line, parts)
 		}
 	}
