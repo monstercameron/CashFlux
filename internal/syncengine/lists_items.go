@@ -263,3 +263,83 @@ func sameSyncJoinChanges(a, b auditlog.Changes) bool {
 		return x.Table == y.Table && x.ID == y.ID && x.After == y.After
 	})
 }
+
+// SavedListLostAnyItem reports whether (table, key) is a per-item saved list and whether any item
+// from before disappeared or changed value in after. For timestamp-valued lists (paid bills and
+// dismissed suggestions), differing timestamps for the same keys do not count as a loss.
+func SavedListLostAnyItem(table, key, before, after string) (isList, lost bool) {
+	spec, ok := findSavedListSpec(table, key)
+	if !ok {
+		return false, false
+	}
+	if before == "" || before == "{}" || before == after {
+		return true, false
+	}
+	if after == "" {
+		return true, true
+	}
+	switch spec.kind {
+	case listKindTimestamps:
+		bm, okB := parseJSONObject(before)
+		am, okA := parseJSONObject(after)
+		if !okB || !okA {
+			return true, true
+		}
+		for k := range bm {
+			if _, ok := am[k]; !ok {
+				return true, true
+			}
+		}
+		return true, false
+	case listKindFlat:
+		if isTimestampSavedList(table, key) {
+			bm, okB := parseJSONObject(before)
+			am, okA := parseJSONObject(after)
+			if !okB || !okA {
+				return true, true
+			}
+			for k := range bm {
+				if _, ok := am[k]; !ok {
+					return true, true
+				}
+			}
+			return true, false
+		}
+		var bE, aE entries
+		if !bE.read(before) || !aE.read(after) {
+			return true, true
+		}
+		for k := range bE.values {
+			if _, ok := aE.values[k]; !ok {
+				return true, true
+			}
+		}
+		return true, false
+	case listKindMapItems:
+		bm, okB := parseJSONObject(before)
+		am, okA := parseJSONObject(after)
+		if !okB || !okA {
+			return true, true
+		}
+		for k, bv := range bm {
+			if av, ok := am[k]; !ok || !sameJSONRaw(bv, av) {
+				return true, true
+			}
+		}
+		return true, false
+	case listKindTemplates:
+		_, bm, okB := parseTemplateItems(before)
+		_, am, okA := parseTemplateItems(after)
+		if !okB || !okA {
+			return true, true
+		}
+		for k, bv := range bm {
+			if av, ok := am[k]; !ok || !sameJSONRaw(bv, av) {
+				return true, true
+			}
+		}
+		return true, false
+	default:
+		return true, true
+	}
+}

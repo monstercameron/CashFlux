@@ -324,6 +324,9 @@ func replacedValueKindDrops(beforeDS, afterDS store.Dataset, droppedEntries []au
 			if bv == "" || bv == "{}" || bv == av {
 				continue
 			}
+			if isList, lost := syncengine.SavedListLostAnyItem(table, k, bv, av); isList && !lost {
+				continue
+			}
 			vk := classifySavedKey(k)
 			if !seen[vk.record] {
 				seen[vk.record] = true
