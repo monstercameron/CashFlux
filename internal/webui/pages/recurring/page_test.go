@@ -169,6 +169,44 @@ func TestTwoBillsOnOneDay(t *testing.T) {
 	}
 }
 
+// R7-squad-1-4: a day with 3 bills where 1 is left out says "left after these 2", not "these 3".
+func TestLeftAfterDayExcludesSkippedAndCardBills(t *testing.T) {
+	jan5 := time.Date(2027, time.January, 5, 0, 0, 0, 0, time.UTC)
+	app := household(t, 45_200_20,
+		item("shop", "Shop software", -49_00, jan5),
+		item("water", "Water", -120_00, jan5),
+		item("power", "Power", -80_00, jan5),
+	)
+	app.Clock.Set(time.Date(2026, time.December, 27, 12, 0, 0, 0, time.UTC))
+	if _, err := recurring.New(app.Kernel).Skip(t.Context(), "shop", jan5); err != nil {
+		t.Fatal(err)
+	}
+	s := open(t, app, "/recurring?view=calendar&month=2027-01&day=2027-01-05")
+	s.WaitFor("count excludes skipped bill", has(s, "$44,965.20 left after these 3"))
+	// Wait: Sapphire Card minimum ($35) is also due on Jan 5, so 2 cash bills + card min = 3 taken off,
+	// whereas Shop software was left out (4 rows total, 3 taken off -> "these 3", not "these 4").
+	if strings.Contains(s.Text(), "left after these 4") {
+		t.Fatalf("counted skipped bill in day summary: %s", s.Text())
+	}
+
+	// Without the card minimum on that day (3 bills on Jan 6, 1 left out): says "these 2".
+	jan6 := time.Date(2027, time.January, 6, 0, 0, 0, 0, time.UTC)
+	app2 := household(t, 45_200_20,
+		item("shop", "Shop software", -49_00, jan6),
+		item("water", "Water", -120_00, jan6),
+		item("power", "Power", -80_00, jan6),
+	)
+	app2.Clock.Set(time.Date(2026, time.December, 27, 12, 0, 0, 0, time.UTC))
+	if _, err := recurring.New(app2.Kernel).Skip(t.Context(), "shop", jan6); err != nil {
+		t.Fatal(err)
+	}
+	s2 := open(t, app2, "/recurring?view=calendar&month=2027-01&day=2027-01-06")
+	s2.WaitFor("3 bills with 1 skipped says these 2", has(s2, "$44,965.20 left after these 2"))
+	if strings.Contains(s2.Text(), "left after these 3") {
+		t.Fatalf("counted skipped bill on Jan 6: %s", s2.Text())
+	}
+}
+
 // The picture has a day for each day up to the last one, and says the bill after which least is left.
 func TestTheLineOfCash(t *testing.T) {
 	s := open(t, household(t, 2_380_00, bills()[1:]...), "/recurring")

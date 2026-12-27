@@ -17,17 +17,20 @@ import (
 )
 
 // dues are due dates in the order of their days. The last one of a day says what is left after all of
-// that day.
+// that day that move cash.
 func (p *page) dues(ctx context.Context, s sheet, dues []recurring.Due) []design.Row {
 	out := make([]design.Row, len(dues))
-	first := 0
+	first, counted := 0, 0
 	for i, due := range dues {
 		if !due.Day.Equal(dues[first].Day) {
-			first = i
+			first, counted = i, 0
+		}
+		if !due.OutsideCash && (due.State == recurring.Open || due.State == recurring.Entered) {
+			counted++
 		}
 		out[i] = p.due(ctx, s, due)
 		if due.Left != nil {
-			out[i].Facts = append(out[i].Facts, leftFact(ctx, *due.Left, i-first+1))
+			out[i].Facts = append(out[i].Facts, leftFact(ctx, *due.Left, max(counted, 1)))
 		}
 	}
 	return out
