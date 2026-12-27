@@ -4,6 +4,15 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: where a file is
+
+A device cannot tell from a record alone whether contents were lost or never came, so it notes both events for itself.
+The note counts as the app's own work, so it never blocks a sync or another window. When nothing is noted, the app says
+only what is true either way.
+
+A third independent check of the kernels found ten faults, most of them where a bill is paid in parts or where two
+currencies meet. They are being fixed now, and the random tests learn those cases.
+
 ## 2026-12-27: files after a restore, and files in sync
 
 The restore stays one write, and the move of the files follows in small checked steps. The TLA+ model (`MoveOut.tla`)
