@@ -137,7 +137,7 @@ func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.Record
 	uf := buildConflictGraph(localSide, serverSide, localInfo.coupled, serverInfo.coupled, stale, localInfo.repairs, serverInfo.repairs, staleRepairs)
 	lostForGood := unrestorable(stale, staleTrans)
 	returning := returningWithAccounts(forced, stale, lostForGood)
-	choice, blocked := resolveComponentChoices(uf, forced, returning, localInfo, serverInfo, localTrans, serverTrans, lostForGood, serverSide, localPending, colliding, localIdenticalOnlyKeys, serverIdenticalOnlyKeys, prefer)
+	choice, blocked := resolveComponentChoices(uf, forced, returning, localInfo, serverInfo, localTrans, serverTrans, stale, lostForGood, serverSide, localPending, colliding, localIdenticalOnlyKeys, serverIdenticalOnlyKeys, prefer)
 	keepUsedAccounts(choice, forced, localSide, serverSide, localDS, serverDS, localPending, prefer)
 	dropForcedAccountDeletions(choice, forced, localInfo, serverInfo)
 	resolveIdenticalPairs(choice, identicalPairs, localIdenticalOnlyKeys, serverIdenticalOnlyKeys, localDS, serverDS, prefer)
@@ -214,6 +214,7 @@ func resolveComponentChoices(
 	returning map[RecordKey]bool,
 	localInfo, serverInfo divergedInfo,
 	localTrans, serverTrans map[string]map[RecordKey][2]string,
+	stale []auditlog.Entry,
 	lostForGood map[string]bool,
 	serverSide side,
 	localPending []store.RecordChange,
@@ -243,6 +244,10 @@ func resolveComponentChoices(
 		components[root] = append(components[root], k)
 	}
 	localRepairs, serverRepairs := repairedKeys(localInfo), repairedKeys(serverInfo)
+	isStale := make(map[string]bool, len(stale))
+	for _, e := range stale {
+		isStale[e.ID] = true
+	}
 	choice := maps.Clone(forced)
 	blocked := false
 	for _, root := range sortedKeys(components) {
@@ -273,7 +278,10 @@ func resolveComponentChoices(
 		var winner MergePreference
 		switch {
 		case localTouches && (serverTouches || staysAway):
-			localLocked, serverLocked := componentLocks(keys, localByID, serverByID, localTrans, serverTrans, len(localInfo.coupled) > 0, serverTouches && len(serverInfo.coupled) > 0)
+			// What a command did that another choice took away is gone from the server. That explains the
+			// difference, so it is not a change whose command was cleared from the history there.
+			explained := slices.ContainsFunc(keys, func(k RecordKey) bool { return k.Table == auditLogTable && isStale[k.ID] })
+			localLocked, serverLocked := componentLocks(keys, localByID, serverByID, localTrans, serverTrans, len(localInfo.coupled) > 0 && !explained, serverTouches && len(serverInfo.coupled) > 0)
 			serverLocked = serverLocked || staysAway
 			switch {
 			case localLocked && serverLocked:

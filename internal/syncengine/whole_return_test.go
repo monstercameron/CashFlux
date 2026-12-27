@@ -288,3 +288,21 @@ func TestABillThatBothUndidAndOnePaidAgainIsMarkedAsPaid(t *testing.T) {
 		t.Errorf("named as lost: %v", dropped)
 	}
 }
+
+// Another choice dropped a payment that the phone still has. The phone undid it and put it back, while the
+// laptop did something else. The payment comes back with its command and its paid mark.
+func TestADroppedPaymentThatWasUndoneAndPutBackComesBackWhole(t *testing.T) {
+	phone, laptop := paperPair(t)
+	phone.do("dropped", "recurring.pay", paperDay, "", payRent(1200))
+	waiting := phone.do("undo", "recurring.pay.undo", paperDay.Add(time.Hour), "dropped", takeRentBack)
+	waiting = append(waiting, phone.do("back", "recurring.pay.undo.undo", paperDay.Add(2*time.Hour), "undo", payRent(1200))...)
+	laptop.do("other", "transactions.add", paperDay.Add(time.Hour), "", func(ds *store.Dataset) {
+		ds.Transactions = append(ds.Transactions, paperPayment("lunch", "savings", 700))
+	})
+
+	got, dropped := phone.combine(laptop, waiting, paperDay)
+	paid := amountsOf(got)["rent-june"] != 0
+	if marked := strings.Contains(got.KV[bills.PaidKey], rentMark); !paid || !marked || !slices.Contains(activityOf(got), "dropped") || len(dropped) != 0 {
+		t.Errorf("payments %v, marks %s, Activity %v, named as lost %v", amountsOf(got), got.KV[bills.PaidKey], activityOf(got), dropped)
+	}
+}
