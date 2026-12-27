@@ -349,3 +349,14 @@ func TestOpeningInsideActiveTabPanel(t *testing.T) {
 		t.Fatal("expected notifications opening answer inside active tabpanel")
 	}
 }
+
+func TestAlertDrawerMarksRecordView(t *testing.T) {
+	app, api := household(t)
+	s := open(t, app, api, "/notifications")
+	s.WaitFor("the answer", has(s, "1 thing needs you now."))
+	s.Press("link", "Pay Rent")
+	s.WaitFor("alert drawer", func() bool { return len(s.QueryAll(`[role="dialog"]`)) == 1 })
+	if len(s.QueryAll(`[role="dialog"] [data-record]`)) != 1 {
+		t.Fatal("alert drawer missing [data-record]; startInForm skips the alert text and focuses the bottom action button")
+	}
+}

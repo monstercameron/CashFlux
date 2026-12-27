@@ -83,10 +83,10 @@ func (p *page) alert(ctx context.Context, a notifications.Alert, close func()) h
 	if !a.Body.Empty() {
 		parts = append(parts, func(ctx context.Context) h.Node { return h.P(h.T(say(ctx, a.Body))) })
 	}
-	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapLG, Items: append(parts,
+	return h.Div(h.Data("record", ""), widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapLG, Items: append(parts,
 		func(ctx context.Context) h.Node { return because(ctx, a) },
 		func(ctx context.Context) h.Node { return p.buttons(ctx, a, close) },
-	)})
+	)}))
 }
 
 // because gives the evidence, in the figures of the moment the alert was raised, without what the
