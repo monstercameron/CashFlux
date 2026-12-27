@@ -23,6 +23,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/settings"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
@@ -597,6 +598,18 @@ func TestSettingsSaveAtOnce(t *testing.T) {
 		now, err := api.Calendar(context.Background())
 		return err == nil && now.WeekStart == settings.WeekMonday
 	})
+}
+
+// The style with the name of the month was shown as "Dec 21, 2026" in the Spanish app, which writes "21 dic 2026".
+func TestTheExampleOfADateIsInTheLanguageOfTheApp(t *testing.T) {
+	before := design.Language()
+	design.SetLanguage("es")
+	t.Cleanup(func() { design.SetLanguage(before) })
+	s, _ := open(t, "/settings?view=calendar")
+	s.WaitFor("the date styles", has(s, "21/12/2026"))
+	if !has(s, "21 dic 2026")() || has(s, "Dec 21, 2026")() {
+		t.Errorf("the example is not in Spanish: %s", s.Text())
+	}
 }
 
 func TestDateStyle(t *testing.T) {

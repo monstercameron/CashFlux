@@ -36,14 +36,22 @@ func (p *page) days(ctx context.Context, now rx.Getter[settings.Calendar]) h.Nod
 	return controls(ctx, kit.Text{}, all...)
 }
 
+// dateWithName is the style that has the name of the month. The kernel writes its example in English, so the
+// page writes it in the language of the app, as it does with every other day.
+const dateWithName settings.DateStyle = "long"
+
 // dateStyle is the household default for formatting dates. A member can still pick their own on Household.
 func (p *page) dateStyle(now rx.Getter[settings.Calendar]) control {
 	return p.pick("dateStyle", func(t *rx.Track) string { return string(now(t).DateStyle) },
 		func(_ context.Context, t *rx.Track) []kit.Option {
-			styles := now(t).DateStyles
-			out := make([]kit.Option, len(styles))
-			for i, each := range styles {
-				out[i] = kit.Option{Value: string(each.Style), Label: kit.Msg("web.settings.dateStyle."+string(each.Style), i18n.Str("example", each.Example))}
+			calendar := now(t)
+			out := make([]kit.Option, len(calendar.DateStyles))
+			for i, each := range calendar.DateStyles {
+				example := each.Example
+				if each.Style == dateWithName {
+					example = design.DateText(calendar.Today, design.DayFull)
+				}
+				out[i] = kit.Option{Value: string(each.Style), Label: kit.Msg("web.settings.dateStyle."+string(each.Style), i18n.Str("example", example))}
 			}
 			return out
 		},
