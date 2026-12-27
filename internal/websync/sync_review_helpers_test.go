@@ -997,3 +997,49 @@ func TestOvertakenCombinePreservesDeletionsFromBothDevices(t *testing.T) {
 		b.assertHistoryMatchesRecords(ctx, a, b)
 	})
 }
+
+// Finding 6: when a household KV value (such as the bill reserve cashflux:keep) is replaced on
+// the losing device by another device's Combine both, the losing device must report Replaced > 0
+// and save a safety copy containing its previous value before replacing it.
+func TestReplacedHouseholdValueIsToldAndKeptOnLosingDevice(t *testing.T) {
+	r2WithTimeout(t, 60*time.Second, func(ctx context.Context) {
+		devs := reviewCluster(t, ctx, "val6", seedReviewHousehold(t, 50, 0))
+		a, b := devs[0], devs[1]
+		const key = "cashflux:keep"
+
+		_, err := a.host.Recurring.SetKeep(ctx, money.New(1111_00, "USD"))
+		a.must("keep A", err)
+		_, err = b.host.Recurring.SetKeep(ctx, money.New(2222_00, "USD"))
+		b.must("keep B", err)
+
+		a.sync(ctx)
+		b.sync(ctx)
+		if err := b.combine(ctx); err != nil {
+			t.Fatal(err)
+		}
+		a.sync(ctx)
+		b.sync(ctx)
+
+		st, err := a.syncer.SyncStatus(ctx)
+		a.must("status A", err)
+		if st.Replaced == 0 {
+			t.Errorf("losing device A reported Replaced = 0 after its household value %s was replaced", key)
+		}
+		safety, err := a.dev.Safety(ctx)
+		a.must("safety A", err)
+		foundOnA := false
+		for _, cp := range safety.Copies {
+			f, err := a.dev.CopyFile(ctx, cp.ID)
+			a.must("copyFile", err)
+			ds, err := store.Import(f.Data)
+			a.must("import copy", err)
+			if strings.Contains(ds.KV[key], "1111") {
+				foundOnA = true
+				break
+			}
+		}
+		if !foundOnA {
+			t.Errorf("losing device A has no safety copy containing its replaced %s value (1111)", key)
+		}
+	})
+}
