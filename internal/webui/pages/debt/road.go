@@ -225,9 +225,9 @@ func (p *plan) otherField(ctx context.Context, now rx.Getter[debt.Plan], code st
 						ask(money.Zero(code))
 						return
 					}
-					if parsed, ok := parseTypedExtra(trimmed, decimals); ok {
+					if extra, ok := design.PlainAmount(trimmed, code); ok && !extra.IsNegative() {
 						p.invalid.Set(false)
-						ask(money.New(parsed, code))
+						ask(extra)
 						return
 					}
 					p.invalid.Set(true)
@@ -313,32 +313,4 @@ func (p *plan) save() {
 		Done: kit.Msg("web.debt.kept"),
 		Then: func(kernel.Receipt) { p.goBack() },
 	})
-}
-
-// parseTypedExtra parses a non-negative amount with a point decimal separator and valid thousands
-// commas (e.g. "1,234.50", "51.67", "75"). Decimal-comma strings like "51,67" are rejected instead
-// of stripping commas into 5167.
-func parseTypedExtra(text string, decimals int) (int64, bool) {
-	whole, fraction, _ := strings.Cut(text, ".")
-	if strings.Contains(fraction, ",") {
-		return 0, false
-	}
-	groups := strings.Split(whole, ",")
-	if len(groups) > 1 {
-		first := strings.TrimLeft(groups[0], "+-")
-		if first == "" || len(first) > 3 {
-			return 0, false
-		}
-		for _, group := range groups[1:] {
-			if len(group) != 3 {
-				return 0, false
-			}
-		}
-	}
-	plain := strings.Join(groups, "")
-	if fraction != "" {
-		plain += "." + fraction
-	}
-	parsed, err := money.ParseMinor(plain, decimals)
-	return parsed, err == nil && parsed >= 0
 }

@@ -214,12 +214,15 @@ func TestAnotherAmount(t *testing.T) {
 	fill(s, "Another amount a month ($)", "51.67")
 	says(t, s, "With $51.67 extra a month")
 	field := s.Field("Another amount a month ($)")
-	field.Input("-20")
-	field.Change("-20")
-	s.WaitFor("invalid error stays visible on blur", func() bool {
-		invalid, _ := s.Field("Another amount a month ($)").Attr("aria-invalid")
-		return invalid == "true" && strings.Contains(s.Text(), "Enter an amount of zero or more")
-	})
+	for _, wrong := range []string{"-20", "0,125"} {
+		field.Input("40")
+		field.Input(wrong)
+		field.Change(wrong)
+		s.WaitFor("invalid error stays visible on blur", func() bool {
+			invalid, _ := s.Field("Another amount a month ($)").Attr("aria-invalid")
+			return invalid == "true" && strings.Contains(s.Text(), "Enter an amount of zero or more")
+		})
+	}
 	s.Press("button", "Back to your plan")
 	says(t, s, savedResult, "Pay in this order")
 	fill(s, "Another amount a month ($)", "75")

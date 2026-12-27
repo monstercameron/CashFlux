@@ -117,6 +117,7 @@ func (v *view) amount(ctx context.Context, loan rx.Getter[loans.Loan]) h.Node {
 		// asked is the amount the field asked for last. When that comes back, the field stays as it is,
 		// because somebody may be typing on.
 		minor, draft, asked := rx.New(int64(0)), rx.New(""), money.Zero(code)
+		wrong, read := rx.New(false), design.EvaluateAmount(code) // the field alone would take "0,125" for 125
 		ask := func(extra money.Money) {
 			asked = extra
 			v.try(addressAmount(extra))
@@ -128,6 +129,7 @@ func (v *view) amount(ctx context.Context, loan rx.Getter[loans.Loan]) h.Node {
 			}
 			if extra != asked {
 				asked = extra
+				wrong.Set(false)
 				minor.Set(extra.Amount)
 				draft.Set(addressAmount(extra))
 			}
@@ -135,13 +137,20 @@ func (v *view) amount(ctx context.Context, loan rx.Getter[loans.Loan]) h.Node {
 		return kit.CurrencyField(ctx, kit.CurrencyFieldOpts{
 			Common: kit.Common{ID: "other", Attrs: []h.Item{kit.Msg("web.loans.more.such").Attr(ctx, "placeholder")}},
 			Label:  kit.Msg("web.loans.more.other", i18n.Str("currency", currency.Symbol(code))),
-			Value:  minor, Draft: draft, Currency: code, Scale: uint8(min(max(currency.Decimals(code), 0), 255)), Evaluate: design.EvaluateAmount(code),
+			Value:  minor, Draft: draft, Currency: code, Scale: uint8(min(max(currency.Decimals(code), 0), 255)), Evaluate: read,
+			Invalid: wrong.Get, Error: kit.Msg("web.loans.more.wrong"),
 			OnInput: func(text string) {
+				wrong.Set(false)
 				if strings.TrimSpace(text) == "" {
 					ask(money.Zero(code))
 				}
 			},
-			OnChange: func(minor int64) { ask(money.New(minor, code)) },
+			OnChange: func(int64) {
+				typed, ok := read(draft.Peek())
+				if wrong.Set(!ok); ok {
+					ask(money.New(typed, code))
+				}
+			},
 		})
 	})
 }

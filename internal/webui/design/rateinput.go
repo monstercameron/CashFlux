@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -82,6 +83,13 @@ func EvaluateAmount(currency string) func(string) (int64, bool) {
 		amount, wrong := readAmount(text, currency)
 		return amount, wrong.Zero()
 	}
+}
+
+// PlainAmount reads an amount that is no sum, as AmountInput reads it, for a kit.CurrencyField outside
+// a form. The field itself takes "0,125" for 125; this refuses it.
+func PlainAmount(text, code string) (money.Money, bool) {
+	amount, wrong := readDecimal(strings.TrimSpace(text), currency.Decimals(code))
+	return money.New(amount, code), wrong.Zero()
 }
 
 // KindOptions names kinds of account for a picker or a filter. They keep their order, which the

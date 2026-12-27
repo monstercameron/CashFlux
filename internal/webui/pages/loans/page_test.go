@@ -201,6 +201,10 @@ func TestPayingMore(t *testing.T) {
 	s.WaitFor("the typed amount in the address", at(s, "account=car&extra=51.67&view=loans"))
 	says(t, s, "With $51.67 more a month it is paid off in March 2029, 2 months sooner, and costs $126 less interest.", "+ $51.67")
 	field = s.Field("Another amount a month ($)")
+	field.Input("0,125") // not $125
+	field.Change("0,125")
+	says(t, s, "Enter an amount such as 75 or 51.67.", "With $51.67 more a month")
+	s.WaitFor("the amount before it", at(s, "account=car&extra=51.67&view=loans"))
 	field.Input("")
 	s.WaitFor("nothing extra", at(s, "account=car&view=loans"))
 	s.WaitFor("an empty field", func() bool { return s.Field("Another amount a month ($)").Value() == "" })

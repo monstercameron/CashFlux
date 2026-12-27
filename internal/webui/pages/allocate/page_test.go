@@ -326,7 +326,7 @@ func TestTypingAnAmount(t *testing.T) {
 	if got := s.Field("How much?").Value(); got != "1,000" {
 		t.Errorf("what was typed became %q", got)
 	}
-	for _, wrong := range []string{"1,50", "-3", "0", "ten"} {
+	for _, wrong := range []string{"1,50", "0,125", "-3", "0", "ten"} {
 		s.Fill("How much?", wrong)
 		s.WaitFor("the message about "+wrong, has(s, "Enter an amount above zero, such as 500."))
 		if !has(s, "of $1,000.")() {

@@ -68,6 +68,7 @@ var Copy = i18n.Catalog{
 		"web.loans.more.extra":         "+ {extra}",
 		"web.loans.more.such":          "Such as 75",
 		"web.loans.more.other":         "Another amount a month ({currency})",
+		"web.loans.more.wrong":         "Enter an amount such as 75 or 51.67.",
 		"web.loans.more.do":            "Pay extra",
 		"web.loans.more.weeks":         "Paying half, {half}, every two weeks ends it {span} sooner and saves {saved}. That is {more} more a year. Ask your lender first.",
 		"web.loans.more.weeks.cheaper": "Paying half, {half}, every two weeks saves {saved}. That is {more} more a year. Ask your lender first.",

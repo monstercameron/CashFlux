@@ -232,7 +232,7 @@ func numberOf(text, decimal string) (number quantity.Decimal, known, ok bool) {
 	whole, fraction, _ := strings.Cut(digits, decimal)
 	groups := strings.FieldsFunc(whole, func(r rune) bool { return !unicode.IsDigit(r) })
 	for i, group := range groups {
-		if len(groups) > 1 && (len(group) > 3 || i == len(groups)-1 && len(group) != 3 || i > 0 && len(group) < 2) {
+		if len(groups) > 1 && (len(group) > 3 || i == 0 && group[0] == '0' || i == len(groups)-1 && len(group) != 3 || i > 0 && len(group) < 2) {
 			return 0, false, false
 		}
 	}

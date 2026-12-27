@@ -125,19 +125,3 @@ func rate(t *testing.T, text string) money.Rate {
 	}
 	return rate
 }
-
-func TestReadQuoteSaysWhenACommaIsUnclear(t *testing.T) {
-	// Ambiguous comma-before-three-digits texts ("1,234", "12,345") are refused by ParseQuote
-	// instead of silently reading a rate 1,000× too small.
-	for _, text := range []string{"1,234", " 12,345 ", "1,000", "one,two"} {
-		if _, unsure, err := ReadQuote(text); err == nil || unsure {
-			t.Errorf("%q: unsure=%v, err=%v; want error", text, unsure, err)
-		}
-	}
-	for _, text := range []string{"1.234", "0,125", "0,925", ",925", "1,08", "1,2345", "1234", "1 234,567"} {
-		rate, unsure, err := ReadQuote(text)
-		if plain, _ := ParseQuote(text); err != nil || unsure || rate.Cmp(plain) != 0 {
-			t.Errorf("%q: %s, %v, %v; want %s, false", text, rate, unsure, err, plain)
-		}
-	}
-}

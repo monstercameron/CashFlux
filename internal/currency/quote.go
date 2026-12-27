@@ -63,13 +63,6 @@ func ambiguousQuoteComma(text string) bool {
 		strings.Trim(whole, "0") != "" && len(decimals) == 3
 }
 
-// ReadQuote is ParseQuote that also reports whether the comma was unclear. Since ParseQuote now
-// refuses ambiguous comma-before-three-digits forms such as "1,234", accepted rates are never unsure.
-func ReadQuote(text string) (rate money.Rate, unsure bool, err error) {
-	rate, err = ParseQuote(text)
-	return rate, err == nil && ambiguousQuoteComma(text), err
-}
-
 // Quotes reads a table of rates written as numbers in the source code, such as that of the example
 // household. Each number is taken as the decimal it was written as. One that is not finite becomes a
 // rate that converts nothing.

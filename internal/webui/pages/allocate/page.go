@@ -189,15 +189,10 @@ func (s sheet) source(id string) *allocation.Source {
 }
 
 // parse reads an amount above zero. Commas may stand between thousands and nowhere else, so that
-// "1,50" is not taken for 150.
+// "1,50" is not taken for 150, nor "0,125" for 125.
 func parse(text, code string) (money.Money, bool) {
-	text = strings.TrimSpace(text)
-	plain := strings.ReplaceAll(text, ",", "")
-	if plain != text && money.Group(plain) != text {
-		return money.Money{}, false
-	}
-	minor, err := money.ParseMinor(plain, currency.Decimals(code))
-	return money.New(minor, code), err == nil && minor > 0
+	amount, ok := design.PlainAmount(text, code)
+	return amount, ok && amount.IsPositive()
 }
 
 // written is an amount as the address holds it.
