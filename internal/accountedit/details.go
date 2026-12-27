@@ -219,7 +219,7 @@ func (d Details) Account(base domain.Account, memberIDs []string) (domain.Accoun
 		add(FieldRevalueDays, Range)
 	}
 	d.writeInstitution(&a)
-	d.writeDebt(&a, add)
+	d.writeDebt(&a, base, add)
 	d.writeAsset(&a, add)
 
 	if is, ok := d.writeShares(&a, base, memberIDs); !ok {
@@ -241,8 +241,9 @@ func (d Details) writeInstitution(a *domain.Account) {
 	a.Institution = titleCase(a.Institution)
 }
 
-// writeDebt writes the figures of a debt, or clears them on an asset.
-func (d Details) writeDebt(a *domain.Account, add func(Field, Reason)) {
+// writeDebt writes the figures of a debt, or clears them on an asset. Payments that base had before stay as
+// long as it is the same kind of debt in the same currency.
+func (d Details) writeDebt(a *domain.Account, base domain.Account, add func(Field, Reason)) {
 	*a = a.WithCorrectedRate(nil)
 	a.CreditLimit, a.MinPayment = money.Money{}, money.Money{}
 	a.DueDayOfMonth, a.StatementDay, a.Lender = 0, 0, ""
@@ -254,8 +255,11 @@ func (d Details) writeDebt(a *domain.Account, add func(Field, Reason)) {
 		return
 	}
 	if !a.IsInstallment() {
-		a.PaymentIncludes, a.PastPayments = nil, nil
+		a.PaymentIncludes = nil
 		a.TermMonths, a.OriginationDate = 0, time.Time{}
+	}
+	if !a.SameDebt(base) {
+		a.PastPayments = nil
 	}
 	positive := func(field Field, value money.Money) money.Money {
 		value, ok := inCurrency(value, a.Currency)
