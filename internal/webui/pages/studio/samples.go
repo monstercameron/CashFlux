@@ -55,18 +55,23 @@ func (p *page) samplesDeferred(ctx context.Context, deferLoad bool) h.Node {
 		h.On("focusin", func(h.Event) { start() }),
 		h.On("keydown", func(h.Event) { start() }),
 		h.OnMount(func(ctx context.Context, el *h.ElRef) {
-			near := stopgap.NearWindow(ctx, el, stopgap.NearMargin)
-			rx.WatchSync(ctx, func(t *rx.Track) {
-				if near(t) {
-					start()
+			stopgap.AfterFirstPaint(ctx, func() {
+				if ctx.Err() != nil || load.Peek() {
+					return
 				}
+				near := stopgap.NearWindow(ctx, el, boardNearMargin)
+				rx.WatchSync(ctx, func(t *rx.Track) {
+					if near(t) {
+						start()
+					}
+				})
 			})
 		}),
 		h.IfElse(load.Get, p.samples, func(ctx context.Context) h.Node {
 			return design.Panel(ctx, widgets.PanelOpts{
 				Title: kit.Msg("web.studio.samples"), HeadingLevel: 2,
 				Body: func(ctx context.Context) h.Node {
-					return widgets.Skeleton(ctx, widgets.SkeletonOpts{Lines: 6})
+					return h.P(ds.Prose, kit.Msg("web.studio.samples.text").Node(ctx))
 				},
 			})
 		}),

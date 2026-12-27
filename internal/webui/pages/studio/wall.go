@@ -5,6 +5,7 @@ package studio
 import (
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -16,8 +17,13 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/kernel/studio"
+	"github.com/monstercameron/CashFlux/internal/stopgap"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
+
+// boardNearMargin matches design.Board's per-tile margin so below-the-fold boards stay unmounted on
+// phones until the user scrolls near them.
+const boardNearMargin = "120px 0px"
 
 // tileBatcher is implemented by studio.service so the wall evaluates all tiles in one kernel query.
 type tileBatcher interface {
@@ -27,36 +33,13 @@ type tileBatcher interface {
 // shownMap reads precomputed wall tile outputs from a single OpenWall read or a ShowTiles batch.
 type shownMap struct {
 	get func(*rx.Track) (map[string]studio.Shown, bool)
+	ver rx.Getter[int]
 }
 
 // wall shows the tiles themselves, because a tile is known by how it looks: a board for each board
 // they stand on. A tile is worked out and drawn when it comes near the window.
 func (p *page) wall(ctx context.Context, found rx.Getter[studio.TileList]) h.Node {
-	var batch *shownMap
-	if p.opened != nil {
-		batch = &shownMap{get: func(t *rx.Track) (map[string]studio.Shown, bool) {
-			all, ok := p.opened.Get(t)
-			return all.Shown, ok
-		}}
-	} else if batcher, ok := p.Made.(tileBatcher); ok {
-		idsKey := func(t *rx.Track) string {
-			var ids []string
-			for _, one := range found(t).Boards {
-				for _, tile := range one.Tiles {
-					ids = append(ids, tile.ID)
-				}
-			}
-			slices.Sort(ids)
-			return strings.Join(slices.Compact(ids), "\x00")
-		}
-		readBatch := design.ReadBy(ctx, idsKey, func(ctx context.Context, key string) (map[string]studio.Shown, error) {
-			if key == "" {
-				return map[string]studio.Shown{}, nil
-			}
-			return batcher.ShowTiles(ctx, strings.Split(key, "\x00"), studio.View{})
-		})
-		batch = &shownMap{get: readBatch.Get}
-	}
+	batch := p.wallBatch(ctx, found)
 	board := func(t *rx.Track, id string) studio.BoardTiles {
 		for _, one := range found(t).Boards {
 			if one.Place.ID == id {
@@ -73,32 +56,121 @@ func (p *page) wall(ctx context.Context, found rx.Getter[studio.TileList]) h.Nod
 		return out
 	}
 	language := i18n.Locale(ctx)
-	return h.Div(ds.ColStack, h.ForSlice(places, func(id string) string { return id }, nil, func(ctx context.Context, item rx.Read[string], _ rx.Read[int]) h.Node {
+	return h.Div(ds.ColStack, h.ForSlice(places, func(id string) string { return id }, nil, func(ctx context.Context, item rx.Read[string], idx rx.Read[int]) h.Node {
 		place := item.Peek()
-		return design.Board(ctx, design.BoardOpts{
-			Title: kit.Fn(func(t *rx.Track) string { language(t); return boardTitle(ctx, board(t, place).Place) }),
-			Count: func(t *rx.Track) int { return len(board(t, place).Tiles) },
-			Near:  true, Short: true,
-			Tiles: func(t *rx.Track) []design.Placed {
-				tiles := board(t, place).Tiles
-				out := make([]design.Placed, len(tiles))
-				for i, tile := range tiles {
-					out[i] = design.Placed{ID: tile.ID, Size: sizeOnWall(tile), Lines: roomFor(tile.Kind)}
-				}
-				return out
-			},
-			Tile: func(ctx context.Context, id string) design.Tile {
-				return p.onWall(ctx, func(t *rx.Track) studio.TileRow {
-					for _, tile := range board(t, place).Tiles {
-						if tile.ID == id {
-							return tile
-						}
+		title := kit.Fn(func(t *rx.Track) string { language(t); return boardTitle(ctx, board(t, place).Place) })
+		build := func(ctx context.Context) h.Node {
+			return design.Board(ctx, design.BoardOpts{
+				Title: title,
+				Count: func(t *rx.Track) int { return len(board(t, place).Tiles) },
+				Near:  true, Short: true,
+				Tiles: func(t *rx.Track) []design.Placed {
+					tiles := board(t, place).Tiles
+					out := make([]design.Placed, len(tiles))
+					for i, tile := range tiles {
+						out[i] = design.Placed{ID: tile.ID, Size: sizeOnWall(tile), Lines: roomFor(tile.Kind)}
 					}
-					return studio.TileRow{}
-				}, found(rx.Untracked()).CanEdit, batch)
-			},
-		})
+					return out
+				},
+				Tile: func(ctx context.Context, id string) design.Tile {
+					return p.onWall(ctx, func(t *rx.Track) studio.TileRow {
+						for _, tile := range board(t, place).Tiles {
+							if tile.ID == id {
+								return tile
+							}
+						}
+						return studio.TileRow{}
+					}, found(rx.Untracked()).CanEdit, batch)
+				},
+			})
+		}
+		if idx.Peek() == 0 {
+			return build(ctx)
+		}
+		return nearBoard(ctx, title, build)
 	}))
+}
+
+func (p *page) wallBatch(ctx context.Context, found rx.Getter[studio.TileList]) *shownMap {
+	if p.opened != nil {
+		return newShownMap(ctx, func(t *rx.Track) (map[string]studio.Shown, bool) {
+			all, ok := p.opened.Get(t)
+			return all.Shown, ok
+		})
+	}
+	batcher, ok := p.Made.(tileBatcher)
+	if !ok {
+		return nil
+	}
+	idsKey := func(t *rx.Track) string {
+		var ids []string
+		for _, one := range found(t).Boards {
+			for _, tile := range one.Tiles {
+				ids = append(ids, tile.ID)
+			}
+		}
+		slices.Sort(ids)
+		return strings.Join(slices.Compact(ids), "\x00")
+	}
+	readBatch := design.ReadBy(ctx, idsKey, func(ctx context.Context, key string) (map[string]studio.Shown, error) {
+		if key == "" {
+			return map[string]studio.Shown{}, nil
+		}
+		return batcher.ShowTiles(ctx, strings.Split(key, "\x00"), studio.View{})
+	})
+	return newShownMap(ctx, readBatch.Get)
+}
+
+func newShownMap(ctx context.Context, get func(*rx.Track) (map[string]studio.Shown, bool)) *shownMap {
+	ver := rx.New(0)
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		if _, ok := get(t); ok {
+			ver.Set(ver.Peek() + 1)
+		}
+	})
+	return &shownMap{get: get, ver: ver.Get}
+}
+
+// nearBoard defers mounting secondary boards (their tile panels, menus, and resize observers)
+// until they scroll near the viewport, print, find-in-page, or receive focus.
+func nearBoard(ctx context.Context, title kit.Text, build func(context.Context) h.Node) h.Node {
+	show := rx.New(false)
+	expand := func() {
+		if !show.Peek() {
+			show.Set(true)
+		}
+	}
+	return h.Div(
+		h.OnWindow("beforeprint", func(h.Event) { expand() }),
+		h.OnWindow("hashchange", func(h.Event) { expand() }),
+		h.OnWindow("keydown", func(e h.Event) {
+			if (e.CtrlKey() || e.MetaKey()) && !e.AltKey() && (e.Key() == "f" || e.Key() == "F") {
+				expand()
+			}
+		}),
+		h.On("pointerdown", func(h.Event) { expand() }),
+		h.On("focusin", func(h.Event) { expand() }),
+		h.On("keydown", func(h.Event) { expand() }),
+		h.OnMount(func(ctx context.Context, el *h.ElRef) {
+			stopgap.AfterFirstPaint(ctx, func() {
+				if ctx.Err() != nil || show.Peek() {
+					return
+				}
+				near := stopgap.NearWindow(ctx, el, boardNearMargin)
+				rx.WatchSync(ctx, func(t *rx.Track) {
+					if near(t) {
+						expand()
+					}
+				})
+			})
+		}),
+		h.IfElse(show.Get, build, func(ctx context.Context) h.Node {
+			return design.Panel(ctx, widgets.PanelOpts{
+				Title: title, HeadingLevel: 2,
+				Body: func(context.Context) h.Node { return h.Fragment() },
+			})
+		}),
+	)
 }
 
 // boardTitle is the head of the tiles of one board: "On Side hustle".
@@ -147,9 +219,11 @@ func (p *page) onWall(ctx context.Context, row rx.Getter[studio.TileRow], canEdi
 				}
 				content = func(ctx context.Context) h.Node {
 					return h.IfElse(ready, func(ctx context.Context) h.Node {
-						return p.small(ctx, func(t *rx.Track) studio.Shown {
+						return p.smallKeyed(ctx, func(t *rx.Track) studio.Shown {
 							all, _ := batch.get(t)
 							return all[first.ID]
+						}, func(t *rx.Track) string {
+							return strconv.Itoa(batch.ver(t))
 						})
 					}, func(ctx context.Context) h.Node {
 						return widgets.Skeleton(ctx, widgets.SkeletonOpts{Lines: roomFor(first.Kind)})
@@ -181,8 +255,12 @@ func (p *page) onWall(ctx context.Context, row rx.Getter[studio.TileRow], canEdi
 
 // small is what a tile shows on the wall.
 func (p *page) small(ctx context.Context, now rx.Getter[studio.Shown]) h.Node {
+	return p.smallKeyed(ctx, now, func(t *rx.Track) string { return shape(now(t)) })
+}
+
+func (p *page) smallKeyed(ctx context.Context, now rx.Getter[studio.Shown], key rx.Getter[string]) h.Node {
 	language := i18n.Locale(ctx)
-	return h.Key(func(t *rx.Track) string { return language(t) + "\x00" + shape(now(t)) }, func(ctx context.Context, _ string) h.Node {
+	return h.Key(func(t *rx.Track) string { return language(t) + "\x00" + key(t) }, func(ctx context.Context, _ string) h.Node {
 		shown := now(rx.Untracked())
 		// What fails says why in its own place.
 		if nothing := emptyText(ctx, shown, false); nothing != nil {

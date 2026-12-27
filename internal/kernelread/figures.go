@@ -72,6 +72,9 @@ func RecordsWithOwn(r kernel.Reader, now time.Time) (figures.Records, map[string
 	if err != nil {
 		return out, nil, nil, err
 	}
+	if err := kernel.Turn(r); err != nil {
+		return out, nil, nil, err
+	}
 	payable := debts.Payable()
 	_, data.Accounts, data.Recurring, data.Transactions = debts.SharedLists()
 	var groups []domain.AccountGroup
@@ -113,6 +116,9 @@ func RecordsWithOwn(r kernel.Reader, now time.Time) (figures.Records, map[string
 	}
 	data.Ledger = budgeting.NewNettedLedger(data.Transactions, out.Links)
 	out.Data = data
+	if err := kernel.Turn(r); err != nil {
+		return out, nil, nil, err
+	}
 	builtIn := figures.Described(data)
 	own, err := OwnFigures(r, builtIn)
 	for _, figure := range own {
