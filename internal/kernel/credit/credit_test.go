@@ -178,6 +178,44 @@ func TestWeakCurrencyCardUtilizationDoesNotCollapseToZero(t *testing.T) {
 	}
 }
 
+// The share is worked out before anything is rounded. Of two cards in a weak currency, the 80 dong that
+// are owed are $0.0032 and round to nothing, while the limits do not: "high" stood beside 0%.
+func TestTheShareIsExactWhenWhatIsOwedRoundsToNothing(t *testing.T) {
+	for _, c := range []struct {
+		rate  float64
+		cards [][2]int64 // owed and limit
+		want  int
+	}{
+		{0.00004, [][2]int64{{80, 100}, {0, 1000}}, 7},    // 80 of 1,100
+		{0.00004, [][2]int64{{80, 100}, {0, 100_000}}, 1}, // something is never nothing
+		{0.00004, [][2]int64{{130, 200}, {130, 200}}, 65}, // each rounds up to a cent, 100% before
+	} {
+		var all []domain.Account
+		for i, one := range c.cards {
+			all = append(all, in("VND", card(string(rune('a'+i)), one[0], one[1])))
+		}
+		f, api := household(t, all...)
+		if _, err := f.Do(t.Context(), kernel.Command{Name: "test.rates", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+			return kernel.PutSettings(tx, settings.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"VND": c.rate})})
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		if got := page(t, api, "").Answer; got.Case != credit.High || got.Percent != c.want {
+			t.Errorf("%v: %s with %d%%, want high with %d%%", c.cards, got.Case, got.Percent, c.want)
+		}
+	}
+	// A card in the household's own currency beside one in a weak one.
+	f, api := household(t, card("usd", 40, 100), in("VND", card("vnd", 100, 200)))
+	if _, err := f.Do(t.Context(), kernel.Command{Name: "test.rates", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		return kernel.PutSettings(tx, settings.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"VND": 0.004})})
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := page(t, api, "").Answer; got.Percent != 44 { // $0.40 + $0.40 of $1.00 + $0.80
+		t.Errorf("two currencies: %d%%, want 44%%", got.Percent)
+	}
+}
+
 func TestABalanceThatIsNotKnown(t *testing.T) {
 	f, api := household(t, card("a", 100_00, 1000_00), card("b", 100_00, 1000_00))
 	f.Broken("an amount in another currency than its account", integrity.CheckCurrencyMismatch)

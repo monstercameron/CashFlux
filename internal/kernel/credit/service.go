@@ -71,8 +71,8 @@ type card struct {
 	account domain.Account
 	// counted says that the card has a balance, a limit and an exchange rate. The amounts below are in
 	// the base currency and only there then.
-	counted                  bool
-	owed, limit, pay, excess int64
+	counted            bool
+	limit, pay, excess int64
 }
 
 // read returns the cards of a view in the order of the page.
@@ -160,7 +160,7 @@ func one(debts *kernelread.Debts, account domain.Account) (card, error) {
 	for _, part := range []struct {
 		from money.Money
 		to   *int64
-	}{{c.Owed, &c.owed}, {c.Limit, &c.limit}, {c.Pay, &c.pay}, {c.Excess, &c.excess}} {
+	}{{c.Limit, &c.limit}, {c.Pay, &c.pay}, {c.Excess, &c.excess}} {
 		converted, err := debts.Rates.ToBase(part.from)
 		if err != nil {
 			return card{}, err
@@ -272,25 +272,12 @@ func answer(debts *kernelread.Debts, cards []card) (Answer, error) {
 		out.Case = Nothing
 		return out, nil
 	}
-	owed, err := sum(cards, func(c card) int64 { return c.owed })
-	if err != nil {
+	var err error
+	if out.Percent, err = exactPercent(debts.Rates, cards); err != nil {
 		return Answer{}, err
-	}
-	limit, err := sum(cards, func(c card) int64 { return c.limit })
-	if err != nil {
-		return Answer{}, err
-	}
-	var ok bool
-	if out.Percent, ok, err = carduse.Percent(owed, limit); err != nil {
-		return Answer{}, err
-	}
-	if !ok {
-		if out.Percent, err = exactPercent(debts.Rates, cards); err != nil {
-			return Answer{}, err
-		}
 	}
 	if out.Above == 0 {
-		// Amounts that were rounded to the base currency may add up to a hair more than the target.
+		// Above is about whole minor units of each card, so the exact share may be a hair more than the target.
 		out.Case, out.Percent = Low, min(out.Percent, carduse.Target)
 		return out, nil
 	}
@@ -315,34 +302,42 @@ func exactPay(rates currency.Rates, cards []card) (int64, error) {
 		if !c.counted || !c.Pay.IsPositive() {
 			continue
 		}
-		rate := oneRate
-		if c.account.Currency != rates.Base {
-			rate = rates.Rates[c.account.Currency]
-		}
-		whole := rates.TwoDecimals.Whole(c.account.Currency)
-		payAmt, err := money.NewRate(c.Pay.Amount, whole)
+		pay, err := inBase(rates, c.Pay)
 		if err != nil {
 			return 0, err
 		}
-		total = total.Add(rate.Mul(payAmt))
+		total = total.Add(pay)
 	}
 	return total.Of(rates.TwoDecimals.Whole(rates.Base), money.RoundCeiling)
 }
 
-// exactPercent computes overall card utilization with exact rational rates when every counted card's
-// credit limit rounded to zero minor units in the household's base currency.
+// inBase is an amount in the household's currency, in whole units and without rounding.
+func inBase(rates currency.Rates, amount money.Money) (money.Rate, error) {
+	rate := oneRate
+	if amount.Currency != rates.Base {
+		rate = rates.Rates[amount.Currency]
+	}
+	units, err := money.NewRate(amount.Amount, rates.TwoDecimals.Whole(amount.Currency))
+	return rate.Mul(units), err
+}
+
+// exactPercent is the share of all limits together that is used, by the rules of carduse.Percent. It
+// adds up exact amounts: in a weak currency those of a card may round to nothing in the household's.
 func exactPercent(rates currency.Rates, cards []card) (int, error) {
 	var totalOwed, totalLimit money.Rate
 	for _, c := range cards {
 		if !c.counted {
 			continue
 		}
-		rate := rates.Rates[c.account.Currency]
-		whole := rates.TwoDecimals.Whole(c.account.Currency)
-		owedAmt, _ := money.NewRate(c.Owed.Amount, whole)
-		limitAmt, _ := money.NewRate(c.Limit.Amount, whole)
-		totalOwed = totalOwed.Add(rate.Mul(owedAmt))
-		totalLimit = totalLimit.Add(rate.Mul(limitAmt))
+		owed, err := inBase(rates, c.Owed)
+		if err != nil {
+			return 0, err
+		}
+		limit, err := inBase(rates, c.Limit)
+		if err != nil {
+			return 0, err
+		}
+		totalOwed, totalLimit = totalOwed.Add(owed), totalLimit.Add(limit)
 	}
 	ratio, err := totalOwed.Div(totalLimit)
 	if err != nil {
