@@ -19,7 +19,8 @@ import (
 )
 
 // open opens a line, its parts and all of theirs. It checks for each that it is the one that was
-// pressed, and that its parts, its steps and its payments add up to it. It returns how many it opened.
+// pressed, and that its parts, its steps and its payments add up to it. What has no exchange rate is in
+// no sum: its payments come to the parts of kind NoRate. It returns how many it opened.
 func open(t *testing.T, api reports.API, view reports.View, pressed reports.Line, deep int) int {
 	t.Helper()
 	d := must[reports.Detail](t)(api.Line(t.Context(), view, pressed.ID, 1000))
@@ -30,12 +31,22 @@ func open(t *testing.T, api reports.API, view reports.View, pressed reports.Line
 	for _, point := range d.Points {
 		steps += point.Amount.Amount
 	}
+	unrated, unratedParts, codes := map[string]int64{}, map[string]int64{}, map[string]bool{}
 	for _, payment := range d.Payments {
+		if payment.NoRate {
+			unrated[payment.Counted.Currency] += payment.Counted.Amount
+			codes[payment.Counted.Currency] = true
+			continue
+		}
 		payments += payment.Counted.Amount
+	}
+	if missing := slices.Sorted(maps.Keys(codes)); !slices.Equal(missing, d.Missing) {
+		t.Errorf("%q misses %q, and its payments are in %q", pressed.ID, d.Missing, missing)
 	}
 	opened := 1
 	for _, part := range d.Parts {
 		if part.Kind == reports.NoRate {
+			unratedParts[part.Amount.Currency] += part.Amount.Amount
 			continue
 		}
 		parts += part.Amount.Amount
@@ -43,6 +54,9 @@ func open(t *testing.T, api reports.API, view reports.View, pressed reports.Line
 			t.Fatalf("%q has no end", part.ID)
 		}
 		opened += open(t, api, view, part, deep+1)
+	}
+	if d.PartsBy != "" && !maps.Equal(unrated, unratedParts) {
+		t.Errorf("%q has payments without an exchange rate of %v, and parts of %v", pressed.ID, unrated, unratedParts)
 	}
 	if want := d.Line.Amount.Amount; steps != want || payments != want || d.PartsBy != "" && parts != want || d.Count != len(d.Payments) {
 		t.Errorf("%q comes to %d, its parts to %d, its steps to %d and its %d payments to %d", pressed.ID, want, parts, steps, d.Count, payments)

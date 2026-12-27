@@ -12,20 +12,24 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/lookback"
-	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-// inside returns the rows that belong to the line.
+// inside returns the rows that belong to the line, those without an exchange rate as well.
 func (r *report) inside(a asked, days lookback.Period, by lookback.By) ([]lookback.Row, error) {
-	rows, err := r.book.Rows(days, a.side, a.within(by))
+	return r.book.Rows(days, a.side, a.within(by))
+}
+
+// comesTo returns what a line comes to in some days, and the currencies that are not in it.
+func (r *report) comesTo(a asked, days lookback.Period) (kernel.Total, error) {
+	rows, err := r.inside(a, days, together)
 	if err != nil {
-		return nil, err
+		return kernel.Total{}, err
 	}
-	rows = slices.DeleteFunc(rows, func(row lookback.Row) bool { return !strings.HasPrefix(row.Key, insideMark) })
-	for i := range rows {
-		rows[i].Key = strings.TrimPrefix(rows[i].Key, insideMark)
+	out := kernel.Total{Amount: r.zero(), Missing: lookback.Currencies(rows)}
+	if at := slices.IndexFunc(rows, func(row lookback.Row) bool { return row.NoRate == "" }); at >= 0 {
+		out.Amount = rows[at].Amount
 	}
-	return rows, nil
+	return out, nil
 }
 
 // together puts everything into one row.
@@ -37,7 +41,7 @@ func (r *report) detail(lineID string, most int) (Detail, error) {
 		return Detail{}, err
 	}
 	out := Detail{Income: a.side == lookback.In, PartsBy: a.partsBy}
-	if out.Line, err = r.whole(a); err != nil {
+	if err = r.whole(a, &out); err != nil {
 		return Detail{}, err
 	}
 	unit := lookback.UnitFor(r.span.period())
@@ -46,15 +50,11 @@ func (r *report) detail(lineID string, most int) (Detail, error) {
 		if err != nil {
 			return Detail{}, err
 		}
-		rows, err := r.inside(a, part.Period, together)
+		sum, err := r.comesTo(a, part.Period)
 		if err != nil {
 			return Detail{}, err
 		}
-		point := Point{Step: step, Amount: r.zero()}
-		if len(rows) > 0 {
-			point.Amount = rows[0].Amount
-		}
-		out.Points = append(out.Points, point)
+		out.Points = append(out.Points, Point{Step: step, Amount: sum.Amount, Missing: sum.Missing})
 	}
 	if out.Parts, err = r.partsOf(a); err != nil {
 		return Detail{}, err
@@ -66,23 +66,50 @@ func (r *report) detail(lineID string, most int) (Detail, error) {
 	return out, err
 }
 
-// whole returns the line itself, with its part of everything on its side.
-func (r *report) whole(a asked) (Line, error) {
+// whole fills in the line itself, with its part of everything on its side, and what is missing from it.
+func (r *report) whole(a asked, out *Detail) error {
 	split := a.all[0].splitter
 	if len(a.all) > 1 {
-		split = splitter{by: a.within(together), line: func(key string) Line { return Line{ID: strings.Replace(key, insideMark, a.id, 1)} }}
+		inside := a.within(together)
+		split = splitter{
+			// Everything else has a row as well, because the line is a part of it all.
+			by: func(t domain.Transaction, line counted.Line) []lookback.Part {
+				parts := inside(t, line)
+				for i, part := range parts {
+					parts[i] = lookback.Part{Key: a.id, Weight: part.Weight}
+					if part.Out {
+						parts[i].Key = ""
+					}
+				}
+				return parts
+			},
+			line: func(key string) Line { return Line{ID: key} },
+		}
 	}
 	list, err := r.lines(a.side, split, false)
 	if err != nil {
-		return Line{}, err
+		return err
 	}
-	out := Line{Amount: r.zero()}
+	out.Line = Line{Amount: r.zero()}
 	if at := slices.IndexFunc(list.Lines, func(l Line) bool { return l.ID == a.id && l.Kind != NoRate }); at >= 0 {
-		out = list.Lines[at]
+		out.Line = list.Lines[at]
 	}
 	named := a.last().named()
-	out.ID, out.Name, out.Kind = a.id, named.Name, named.Kind
-	return out, nil
+	out.Line.ID, out.Line.Name, out.Line.Kind = a.id, named.Name, named.Kind
+	now, err := r.comesTo(a, r.span.period())
+	if err != nil {
+		return err
+	}
+	out.Missing = now.Missing
+	if r.before == nil {
+		return nil
+	}
+	before, err := r.comesTo(a, r.before.period())
+	if err != nil {
+		return err
+	}
+	out.BeforeMissing = before.Missing
+	return nil
 }
 
 // partsOf returns what a line is made of.
@@ -104,26 +131,25 @@ func (r *report) partsOf(a asked) ([]Line, error) {
 	return list.Lines, err
 }
 
-// payments returns the newest payments that count toward a line, and how many there are.
+// payments returns the newest payments that belong to a line, and how many there are.
 func (r *report) payments(a asked, most int) ([]Payment, int, error) {
-	rows, err := r.inside(a, r.span.period(), lookback.ByTransaction())
-	if err != nil {
-		return nil, 0, err
-	}
-	amounts := map[string]money.Money{}
-	for _, row := range rows {
-		amounts[row.Key] = row.Amount
-	}
 	counter := counted.NewAsOf(r.all, r.links, r.rates, r.today)
+	inside := a.within(together)
 	var out []Payment
-	entries := r.book.Entries(r.span.period(), a.side)
-	for i := len(entries) - 1; i >= 0 && len(out) < most; i-- {
-		t := entries[i].Transaction
-		amount, belongs := amounts[t.ID]
+	count := 0
+	for _, entry := range slices.Backward(r.book.Entries(r.span.period(), a.side)) {
+		amount, belongs, err := entry.Share(inside)
+		if err != nil {
+			return nil, 0, err
+		}
 		if !belongs {
 			continue
 		}
-		next := Payment{TransactionID: t.ID, Name: r.shop(t), Account: r.account[t.AccountID].Name, Day: day(t), Counted: amount}
+		if count++; len(out) >= most {
+			continue
+		}
+		t := entry.Transaction
+		next := Payment{TransactionID: t.ID, Name: r.shop(t), Account: r.account[t.AccountID].Name, Day: day(t), Counted: amount, NoRate: entry.NoRate}
 		if back, ok := counter.Back(t.ID); ok {
 			next.Returned = &back
 		}
@@ -140,7 +166,7 @@ func (r *report) payments(a asked, most int) ([]Payment, int, error) {
 		}
 		out = append(out, next)
 	}
-	return out, len(rows), nil
+	return out, count, nil
 }
 
 // elsewhere names what a line is a part of, and where the rest of the app shows the same.

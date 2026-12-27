@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/reports"
@@ -241,6 +242,41 @@ func TestLineDrawer(t *testing.T) {
 	} {
 		t.Run(address, func(t *testing.T) { sees(t, real(t, "/reports?"+address), wants...) })
 	}
+}
+
+// A line that is opened says what is not in its sum, in its sentence, its parts and its payments.
+func TestLineDrawerWithoutAnExchangeRate(t *testing.T) {
+	const add, leaves = "Add rate for CHF", "That leaves out amounts in CHF, which have no exchange rate."
+	const not = "Not in the total, because CHF has no exchange rate"
+	app := household(t)
+	split := paid("lodge", on(8, 3), "Alpine Lodge", "", "francs", -900_00)
+	split.Splits = []domain.CategorySplit{{CategoryID: "travel", Amount: money.New(-700_00, "CHF")}, {CategoryID: "toys", Amount: money.New(-200_00, "CHF")}}
+	kerneltest.Seed(t, app.Fixture, kernel.Categories, category("toys", "Toys", domain.ClassFlex))
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions, split, paid("lesson", on(8, 4), "Ski School", "freelance", "francs", 300_00))
+
+	s := at(t, app, "/reports?open=travel")
+	sees(t, s, "on this", leaves, "Month by month", "Shops", "In CHF, no exchange rate", "Alpine Lodge", "Part of CHF", not, add)
+	linksTo(t, s, add, "/settings?view=currencies")
+	if n := strings.Count(s.Text(), leaves); n != 2 {
+		t.Errorf("the page and the line say %d times what they leave out", n)
+	}
+
+	s = at(t, app, "/reports?open=toys")
+	sees(t, s, "Add an exchange rate for CHF to see what this comes to.", "Payments", "Alpine Lodge", not, add)
+	lacks(t, s, "You spent $0", "Month by month")
+
+	sees(t, at(t, app, "/reports?open=in:freelance"), "came in from this", leaves, "Ski School", not)
+
+	// Only what it is compared with has such an amount.
+	s = at(t, app, "/reports?month=2026-09&open=travel")
+	sees(t, s, "Nothing in the time shown.")
+	s = at(t, app, "/reports?year=2025&open=travel")
+	lacks(t, s, not)
+
+	s = at(t, app, "/reports?into=travel")
+	sees(t, s, "for Travel went to. Without CHF, which has no exchange rate")
+	s = at(t, app, "/reports?into=toys")
+	sees(t, s, "that came in")
 }
 
 func TestStepDrawer(t *testing.T) {

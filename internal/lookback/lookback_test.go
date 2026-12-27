@@ -214,7 +214,9 @@ func TestOnlyTheLinesAskedFor(t *testing.T) {
 	shop.Splits = []domain.CategorySplit{{CategoryID: "food", Amount: usd(-15000)}, {CategoryID: "toys", Amount: usd(-6040), MemberID: "sam"}}
 	b := book(t, Asked{
 		Account: func(id string) bool { return id == "checking" },
-		Line:    func(t domain.Transaction, line counted.Line) bool { return t.LineBelongsTo(line.Split, domain.Account{}, "sam") },
+		Line: func(t domain.Transaction, line counted.Line) bool {
+			return t.LineBelongsTo(line.Split, domain.Account{}, "sam")
+		},
 	}, nil, shop, payment("other", "2026-12-03", -100, "food"))
 	december := Month(on("2026-12-22"))
 	if flow := must[Flow](t)(b.Flow(december)); flow.Out.Amount != usd(6040) {
@@ -249,15 +251,15 @@ func TestPeople(t *testing.T) {
 		weights func(domain.Transaction) map[string]int64
 		want    []Part
 	}{
-		{"nobody", domain.Transaction{AccountID: "shared"}, counted.Line{}, agreed, []Part{{"", 1}}},
-		{"co-owned unassigned", domain.Transaction{AccountID: "coowned"}, counted.Line{}, agreed, []Part{{"", 1}}},
-		{"solo account", domain.Transaction{AccountID: "solo"}, counted.Line{}, agreed, []Part{{"sam", 1}}},
-		{"archived solo account", domain.Transaction{AccountID: "archived"}, counted.Line{}, agreed, []Part{{"sam", 1}}},
-		{"explicit overrides solo", domain.Transaction{AccountID: "solo", MemberIDs: []string{"alex"}}, counted.Line{}, agreed, []Part{{"alex", 1}}},
-		{"equal", both, counted.Line{}, nil, []Part{{"alex", 1}, {"sam", 1}}},
-		{"agreed", both, counted.Line{}, agreed, []Part{{"alex", 70}, {"sam", 30}}},
-		{"nothing agreed", both, counted.Line{}, func(domain.Transaction) map[string]int64 { return nil }, []Part{{"alex", 1}, {"sam", 1}}},
-		{"named on the line", both, counted.Line{Split: domain.CategorySplit{MemberID: "kim"}}, agreed, []Part{{"kim", 1}}},
+		{"nobody", domain.Transaction{AccountID: "shared"}, counted.Line{}, agreed, []Part{{Key: "", Weight: 1}}},
+		{"co-owned unassigned", domain.Transaction{AccountID: "coowned"}, counted.Line{}, agreed, []Part{{Key: "", Weight: 1}}},
+		{"solo account", domain.Transaction{AccountID: "solo"}, counted.Line{}, agreed, []Part{{Key: "sam", Weight: 1}}},
+		{"archived solo account", domain.Transaction{AccountID: "archived"}, counted.Line{}, agreed, []Part{{Key: "sam", Weight: 1}}},
+		{"explicit overrides solo", domain.Transaction{AccountID: "solo", MemberIDs: []string{"alex"}}, counted.Line{}, agreed, []Part{{Key: "alex", Weight: 1}}},
+		{"equal", both, counted.Line{}, nil, []Part{{Key: "alex", Weight: 1}, {Key: "sam", Weight: 1}}},
+		{"agreed", both, counted.Line{}, agreed, []Part{{Key: "alex", Weight: 70}, {Key: "sam", Weight: 30}}},
+		{"nothing agreed", both, counted.Line{}, func(domain.Transaction) map[string]int64 { return nil }, []Part{{Key: "alex", Weight: 1}, {Key: "sam", Weight: 1}}},
+		{"named on the line", both, counted.Line{Split: domain.CategorySplit{MemberID: "kim"}}, agreed, []Part{{Key: "kim", Weight: 1}}},
 	} {
 		if got := ByPerson(accts, c.weights)(c.t, c.line); !slices.Equal(got, c.want) {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
@@ -315,6 +317,50 @@ func TestRowsAddUp(t *testing.T) {
 			}
 		}
 		checkHundred(t, b, p)
+	}
+}
+
+// What nobody asked for is in no row, with an exchange rate or without, and Share is what the rows of
+// an entry come to.
+func TestOnlyWhatIsAskedForIsInARow(t *testing.T) {
+	split := payment("split", "2026-12-03", -900, "")
+	split.Splits = []domain.CategorySplit{{CategoryID: "food", Amount: usd(-600)}, {CategoryID: "toys", Amount: usd(-300)}}
+	francs := payment("francs", "2026-12-04", -701, "")
+	francs.MemberIDs = []string{"alex", "sam"}
+	francs.Amount.Currency = "CHF"
+	francs.Splits = []domain.CategorySplit{{CategoryID: "food", Amount: money.New(-501, "CHF")}, {CategoryID: "toys", Amount: money.New(-200, "CHF")}}
+	b := book(t, Asked{}, nil, split, francs, payment("toys", "2026-12-05", -50, "toys"))
+	food := func(t domain.Transaction, line counted.Line) []Part {
+		return []Part{{Key: t.ID, Weight: 1, Out: line.CategoryID != "food"}}
+	}
+	rows := must[[]Row](t)(b.Rows(Month(on("2026-12-22")), Out, food))
+	if want := []Row{{Key: "split", Amount: usd(600), Count: 1}, {NoRate: "CHF", Amount: money.New(501, "CHF"), Count: 1}}; !slices.Equal(rows, want) {
+		t.Errorf("food: %+v", rows)
+	}
+	alex := func(t domain.Transaction, line counted.Line) []Part {
+		parts := ByPerson(nil, nil)(t, line)
+		for i, part := range parts {
+			parts[i].Out = part.Key != "alex"
+		}
+		return parts
+	}
+	for i, want := range []struct {
+		food, alex money.Money
+		has        [2]bool
+	}{
+		{usd(600), money.Money{}, [2]bool{true, false}},
+		{money.New(501, "CHF"), money.New(351, "CHF"), [2]bool{true, true}},
+		{money.Money{}, money.Money{}, [2]bool{false, false}},
+	} {
+		entry := b.Entries(Month(on("2026-12-22")), Out)[i]
+		for j, ask := range []struct {
+			by   By
+			want money.Money
+		}{{food, want.food}, {alex, want.alex}} {
+			if got, some, err := entry.Share(ask.by); err != nil || got != ask.want || some != want.has[j] {
+				t.Errorf("%s: %v, %v, %v, want %v", entry.Transaction.ID, got, some, err, ask.want)
+			}
+		}
 	}
 }
 

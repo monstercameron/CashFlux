@@ -229,24 +229,18 @@ func (f *facts) under(id, categoryID string) (child string, inside bool) {
 	return "", false
 }
 
-// The two halves of what within splits.
-const (
-	insideMark  = "+"
-	outsideMark = "-"
-)
-
-// within splits only what belongs to the line. Everything else has one row, outsideMark. The shares
-// of a payment stay those of the first condition, so that the rows add up to the line.
+// within splits only what belongs to the line, and leaves everything else out. The shares of a payment
+// stay those of the first condition, so that the rows add up to the line.
 func (a asked) within(by lookback.By) lookback.By {
 	return func(t domain.Transaction, line counted.Line) []lookback.Part {
 		others := func(c condition) bool { return c.by(t, line)[0].Key != c.key }
 		parts := a.all[0].by(t, line)
 		for i, part := range parts {
 			if part.Key != a.all[0].key || slices.ContainsFunc(a.all[1:], others) {
-				parts[i].Key = outsideMark
+				parts[i].Out = true
 				continue
 			}
-			parts[i].Key = insideMark + by(t, line)[0].Key
+			parts[i].Key = by(t, line)[0].Key
 		}
 		return parts
 	}

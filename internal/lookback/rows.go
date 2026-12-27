@@ -19,6 +19,8 @@ import (
 type Part struct {
 	Key    string
 	Weight int64
+	// Out says that nobody asked for this share: it is in no row, with an exchange rate or without.
+	Out bool
 }
 
 // By says which rows a line of a transaction belongs to.
@@ -120,8 +122,8 @@ type Row struct {
 	Count int
 }
 
-// Rows splits the total of one side of p. The rows without NoRate add up to it. The largest is
-// first, those without an exchange rate are last.
+// Rows splits the total of one side of p. The rows without NoRate add up to it, less what is Out. The
+// largest is first. What has no exchange rate comes last, in one row for each currency.
 func (b *Book) Rows(p Period, side Side, by By) ([]Row, error) {
 	rows := map[rowID]*Row{}
 	err := b.Visit(p, side, func(entry Entry) error {
@@ -160,24 +162,48 @@ func (b *Book) Rows(p Period, side Side, by By) ([]Row, error) {
 
 type rowID struct{ key, noRate string }
 
-// share hands the amounts of an entry to the rows they belong to.
-func (e Entry) share(by By, add func(rowID, money.Money) error) error {
-	if e.NoRate {
-		amount, err := e.OwnAmount()
-		if err != nil {
-			return err
+// Share returns what the rows of by get of an entry together, and false when all of it is Out. It is in
+// the household's currency, or in that of the transaction when there is no exchange rate for it.
+func (e Entry) Share(by By) (sum money.Money, some bool, err error) {
+	err = e.share(by, func(_ rowID, amount money.Money) (err error) {
+		if !some {
+			sum, some = amount, true
+			return nil
 		}
-		return add(rowID{noRate: amount.Currency}, amount)
+		sum, err = sum.Add(amount)
+		return err
+	})
+	if err != nil {
+		return money.Money{}, false, fmt.Errorf("lookback: share: %w", err)
+	}
+	return sum, some, nil
+}
+
+// share hands the amounts of an entry to the rows they belong to. It is the one place that decides
+// whether an amount belongs to a row, so that what has no exchange rate cannot get lost on the way.
+func (e Entry) share(by By, add func(rowID, money.Money) error) error {
+	put := func(part Part, amount money.Money) error {
+		switch {
+		case part.Out:
+			return nil
+		case e.NoRate:
+			return add(rowID{noRate: amount.Currency}, amount)
+		}
+		return add(rowID{key: part.Key}, amount)
 	}
 	for _, line := range e.Lines {
-		amount, err := onSide(e.Kind, line.Value)
+		value := line.Value
+		if e.NoRate {
+			value = line.Own
+		}
+		amount, err := onSide(e.Kind, value)
 		if err != nil {
 			return err
 		}
 		parts := by(e.Transaction, line)
 		if len(parts) == 1 && parts[0].Weight > 0 {
 			// Nearly every line goes to one row, and all of an amount needs no dividing.
-			if err := add(rowID{key: parts[0].Key}, amount); err != nil {
+			if err := put(parts[0], amount); err != nil {
 				return err
 			}
 			continue
@@ -191,7 +217,7 @@ func (e Entry) share(by By, add func(rowID, money.Money) error) error {
 			return err
 		}
 		for i, share := range shares {
-			if err := add(rowID{key: parts[i].Key}, money.New(share, amount.Currency)); err != nil {
+			if err := put(parts[i], money.New(share, amount.Currency)); err != nil {
 				return err
 			}
 		}

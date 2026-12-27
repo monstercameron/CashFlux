@@ -72,9 +72,14 @@ func links(ctx context.Context, p reports.Page) []widgets.Action {
 		out = append(out, widgets.Action{ID: "all", Label: kit.Msg("web.reports.all"), Href: "/reports?" + monthsKey + "=" + allTime})
 	}
 	if codes := leftOut(p); len(codes) > 0 && p.CanEdit {
-		out = append(out, widgets.Action{ID: "rate", Label: kit.Msg("web.reports.rate", i18n.Str("currencies", currencies(ctx, codes))), Href: currencyRates})
+		out = append(out, addRate(ctx, codes))
 	}
 	return out
+}
+
+// addRate leads to where somebody can add the exchange rates that are missing.
+func addRate(ctx context.Context, codes []string) widgets.Action {
+	return widgets.Action{ID: "rate", Label: kit.Msg("web.reports.rate", i18n.Str("currencies", currencies(ctx, codes))), Href: currencyRates}
 }
 
 // attention is what puts the answer in doubt, for those who can do something about it.

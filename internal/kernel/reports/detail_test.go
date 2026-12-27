@@ -21,7 +21,9 @@ func detail(t *testing.T, api reports.API, view reports.View, lineID string) rep
 	d := must[reports.Detail](t)(api.Line(t.Context(), view, lineID, 9))
 	parts, points := int64(0), int64(0)
 	for _, part := range d.Parts {
-		parts += part.Amount.Amount
+		if part.Kind != reports.NoRate {
+			parts += part.Amount.Amount
+		}
 	}
 	for _, point := range d.Points {
 		points += point.Amount.Amount
@@ -49,7 +51,9 @@ func TestEveryLineCanBeOpened(t *testing.T) {
 			}
 			sum := int64(0)
 			for _, payment := range d.Payments {
-				sum += payment.Counted.Amount
+				if !payment.NoRate {
+					sum += payment.Counted.Amount
+				}
 			}
 			if sum != line.Amount.Amount || d.Count != len(d.Payments) {
 				t.Errorf("by %q: %d payments of %s come to %d", by, d.Count, line.ID, sum)

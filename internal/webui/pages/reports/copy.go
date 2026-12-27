@@ -171,13 +171,14 @@ var copyLists = map[string]string{
 }
 
 var copyDrawers = map[string]string{
-	"web.reports.row.more":   "You spent {amount} on this, {change} more than {than}.",
-	"web.reports.row.less":   "You spent {amount} on this, {change} less than {than}.",
-	"web.reports.row.same":   "You spent {amount} on this, about the same as {than}.",
-	"web.reports.row.new":    "You spent {amount} on this {when}, and nothing {than}.",
-	"web.reports.row.only":   "You spent {amount} on this {when}.",
-	"web.reports.row.income": "{amount} came in from this {when}.",
-	"web.reports.nothing":    "Nothing in the time shown.",
+	"web.reports.row.more":    "You spent {amount} on this, {change} more than {than}.",
+	"web.reports.row.less":    "You spent {amount} on this, {change} less than {than}.",
+	"web.reports.row.same":    "You spent {amount} on this, about the same as {than}.",
+	"web.reports.row.new":     "You spent {amount} on this {when}, and nothing {than}.",
+	"web.reports.row.only":    "You spent {amount} on this {when}.",
+	"web.reports.row.income":  "{amount} came in from this {when}.",
+	"web.reports.row.noRates": "Add an exchange rate for {currencies} to see what this comes to.",
+	"web.reports.nothing":     "Nothing in the time shown.",
 
 	"web.reports.transactions":    "Transactions",
 	"web.reports.budget":          "Open budget",
@@ -187,6 +188,7 @@ var copyDrawers = map[string]string{
 	"web.reports.payments":        "Payments",
 	"web.reports.morePayments":    "Show more payments",
 	"web.reports.partOf":          "Part of {whole}",
+	"web.reports.notInTotal":      "Not in the total, because {currency} has no exchange rate",
 	"web.reports.returned":        "{amount} of {whole} came back",
 	"web.reports.parts":           "What it is made of",
 	"web.reports.parts.shops":     "Shops",

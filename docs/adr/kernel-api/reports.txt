@@ -193,6 +193,10 @@ Categories, Shops[]Line
 type Detail struct {
 // Line has as Percent its part of everything that was spent, or came in, also when it is a part.
 LineLine
+// Missing are the currencies without an exchange rate, sorted, of what belongs to the line and is not
+// in its amount. BeforeMissing are those of the time before, which the comparison leaves out: a line
+// that is Fresh had something before when there are any.
+Missing, BeforeMissing[]string
 // PartOf are the lines it is a part of, outermost first, with their ID, Name and Kind only.
 PartOf[]Line
 // Income says that it came in.
@@ -203,11 +207,12 @@ Points[]Point
 // subcategories, else shops; for everything else categories. What belongs to a category with
 // subcategories itself is a part with its name. There are none, and PartsBy is empty, when both the
 // category and the shop are settled. Percent is the part of the line. Every part can be opened by its
-// ID, except those of kind NoRate.
+// ID, except those of kind NoRate: they come last, one for each currency in Missing, and are not in the
+// amount.
 Parts[]Line
 PartsByPartsBy
-// Payments are those that count toward it, newest first, and Count how many there are in all. What
-// is Counted of all of them adds up to the amount of the line.
+// Payments are those that belong to it, newest first, and Count how many there are in all. What is
+// Counted of all of them adds up to the amount of the line, without those that are NoRate.
 Payments[]Payment
 Countint
 // BudgetID is the budget of the category, when the line is one and has one.
@@ -407,12 +412,16 @@ Daytime.Time
 // paid in another currency. Whole and Returned are in the currency of the transaction, and Returned
 // is nil when nothing came back.
 Countedmoney.Money
+// NoRate says that there is no exchange rate for it. Counted is in the currency of the transaction
+// then, and in no sum.
+NoRatebool
 Whole*money.Money
 Returned*money.Money
 }
 type Point struct {
 StepStep
 Amountmoney.Money
+Missing[]string
 }
 type Rhythm struct {
 Paymentsint

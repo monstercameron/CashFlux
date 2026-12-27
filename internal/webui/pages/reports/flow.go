@@ -76,10 +76,12 @@ func (r *report) flow(ctx context.Context, page rx.Getter[reports.Page]) h.Node 
 	// they are put into words once for all of them.
 	now := rx.NewMemoEqual(ctx, stream.same, func(t *rx.Track) stream {
 		line, _ := into.Get(t)
-		if line.id == "" || line.err != nil || len(line.detail.Parts) == 0 {
-			return everything(ctx, page(t), r.phone(t))
+		if line.id != "" && line.err == nil {
+			if inside := within(ctx, line.detail); len(inside.to) > 0 {
+				return inside
+			}
 		}
-		return within(ctx, line.detail)
+		return everything(ctx, page(t), r.phone(t))
 	}).Get
 	inside := func(t *rx.Track) bool { return now(t).from == nil }
 	return h.If(func(t *rx.Track) bool { return page(t).Flow != nil }, func(ctx context.Context) h.Node {
@@ -161,10 +163,13 @@ func everything(ctx context.Context, p reports.Page, phone bool) stream {
 // within is what one line is made of.
 func within(ctx context.Context, d reports.Detail) stream {
 	name := lineName(ctx, d.Line, wayOfID(d.Line.ID))
-	to := ends(ctx, d.Parts, "")
+	title := i18n.T(ctx, "web.reports.flow.into", i18n.Str("name", name), i18n.Str("amount", whole(d.Line.Amount)))
+	if codes := lineLeftOut(d); len(codes) > 0 {
+		title = i18n.T(ctx, "web.reports.inAll.missing", i18n.Str("total", title), i18n.Str("missing", missing(ctx, kernel.Total{Missing: codes})))
+	}
 	return stream{
-		title: i18n.T(ctx, "web.reports.flow.into", i18n.Str("name", name), i18n.Str("amount", whole(d.Line.Amount))),
-		to:    to, through: design.FlowEnd{ID: d.Line.ID, Name: name, Note: changeText(ctx, d.Line), Amount: d.Line.Amount},
+		title: title,
+		to:    ends(ctx, d.Parts, ""), through: design.FlowEnd{ID: d.Line.ID, Name: name, Note: changeText(ctx, d.Line), Amount: d.Line.Amount},
 	}
 }
 

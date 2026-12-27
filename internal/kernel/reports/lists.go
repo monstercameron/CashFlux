@@ -258,6 +258,9 @@ func (r *report) compare(now, before []lookback.Row, line func(string) Line, com
 	})
 	if mostChanged {
 		lookback.SortByChange(changes)
+	} else {
+		// What fell to nothing follows what is there now, and what has no exchange rate comes after both.
+		slices.SortStableFunc(changes, func(a, b lookback.Change) int { return cmp.Compare(a.NoRate, b.NoRate) })
 	}
 	out := List{Total: kernel.Total{Amount: r.zero(), Missing: lookback.Currencies(now)}}
 	rows := make([]lookback.Row, len(changes))
