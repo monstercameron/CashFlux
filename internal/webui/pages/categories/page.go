@@ -176,9 +176,12 @@ func (p *page) missingAttention(ctx context.Context, refs []categories.MissingRe
 			continue
 		}
 		var place string
-		if ref.Kind == categories.UsedByRules {
+		switch ref.Kind {
+		case categories.UsedByRules:
 			place = i18n.Plural(ctx, "web.categories.use.rules", float64(ref.Count), i18n.Int("count", ref.Count))
-		} else {
+		case categories.UsedByTransactions:
+			place = i18n.Plural(ctx, "web.categories.use.transactions", float64(ref.Count), i18n.Int("count", ref.Count))
+		default:
 			place = i18n.T(ctx, "web.categories.use."+string(ref.Kind))
 		}
 		if ref.Name != "" {

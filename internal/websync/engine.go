@@ -1242,7 +1242,7 @@ func diffSavedValueKinds(localDS, serverDS store.Dataset, skipViews, skipTemplat
 			keys[k] = struct{}{}
 		}
 		for k := range keys {
-			if appstate.OfDevice(k) {
+			if appstate.OfDevice(k) || k == "cashflux:category-merges" {
 				continue
 			}
 			if isSettings && skipViews && k == "cashflux:saved-txn-views" {

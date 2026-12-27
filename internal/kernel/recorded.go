@@ -86,6 +86,7 @@ var recordedValues = map[string]parts{
 	},
 
 	"cashflux:occurrences:paid":      allKept,
+	"cashflux:category-merges":       allKept,
 	"cashflux:keep":                  allKept,
 	"cashflux:allocate:":             allKept, // how money is split, and the places left out
 	"cashflux:standing-instructions": allKept, // the accounts no page may take money from

@@ -63,6 +63,9 @@ func naming(f *kerneltest.Fixture, word string) []string {
 	var out []string
 	for table, records := range f.Store.Dump() {
 		for id, raw := range records {
+			if table == "appkv" && id == "cashflux:category-merges" {
+				continue
+			}
 			if strings.Contains(strings.ReplaceAll(raw, `\`, ""), `"`+word+`"`) || strings.Contains(raw, "cat:"+word) {
 				out = append(out, table+"/"+id)
 			}

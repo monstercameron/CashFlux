@@ -9460,6 +9460,10 @@
 			"one": "{count} regla",
 			"other": "{count} reglas"
 		},
+		"web.categories.use.transactions": {
+			"one": "{count} movimiento",
+			"other": "{count} movimientos"
+		},
 		"web.credit.answer.noLimit": {
 			"one": "{card} todavía no tiene límite, así que no cuenta.",
 			"other": "{count} tarjetas todavía no tienen límite, así que no cuentan."

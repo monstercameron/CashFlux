@@ -30,6 +30,7 @@ const (
 	filterKey     = "cashflux:tx-filter"
 	linesKey      = "cashflux:import-lines:"
 	reviewKey     = "cashflux:import-draft:"
+	mergesKey     = "cashflux:category-merges"
 )
 
 // write saves one thing that names another category now.
@@ -150,7 +151,7 @@ func (b *books) moves(from, to string) ([]write, error) {
 
 func (b *books) moveRows(from, to string) []write {
 	var out []write
-	for _, t := range b.transactions {
+	for i, t := range b.transactions {
 		if !slices.Contains(named(t), from) {
 			continue
 		}
@@ -159,12 +160,14 @@ func (b *books) moveRows(from, to string) []write {
 		}
 		// Two lines of one category stay two: each can be for another person.
 		t.Splits = slices.Clone(t.Splits)
-		for i := range t.Splits {
-			if t.Splits[i].CategoryID == from {
-				t.Splits[i].CategoryID = to
+		for j := range t.Splits {
+			if t.Splits[j].CategoryID == from {
+				t.Splits[j].CategoryID = to
 			}
 		}
-		out = append(out, func(tx *kernel.Tx) error { return kernel.Put(tx, kernel.Transactions, t) })
+		b.transactions[i] = t
+		movedTx := t
+		out = append(out, func(tx *kernel.Tx) error { return kernel.Put(tx, kernel.Transactions, movedTx) })
 	}
 	return out
 }

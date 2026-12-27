@@ -61,11 +61,15 @@ func TestCategoryDetailsAndMissingParity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	repairable := map[string]bool{}
-	for _, ref := range missing {
-		repairable[ref.CategoryID] = ref.Repairable
+	type missingKey struct {
+		kind categories.UseKind
+		id   string
 	}
-	if repairable["gone-used"] || !repairable["gone-unused"] {
+	repairable := map[missingKey]bool{}
+	for _, ref := range missing {
+		repairable[missingKey{ref.Kind, ref.CategoryID}] = ref.Repairable
+	}
+	if repairable[missingKey{categories.UsedByEssentials, "gone-used"}] || !repairable[missingKey{categories.UsedByEssentials, "gone-unused"}] || !repairable[missingKey{categories.UsedByTransactions, "gone-used"}] {
 		t.Fatalf("Missing repairable mismatch: %+v", repairable)
 	}
 	// Verify deductible Tax.Sum matches this year's net spending on food (own lines only).

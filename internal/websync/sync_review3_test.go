@@ -24,14 +24,17 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
+	"github.com/monstercameron/CashFlux/internal/kernel/categories"
 	"github.com/monstercameron/CashFlux/internal/kernel/documents"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/rules"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/syncengine"
 	"github.com/monstercameron/CashFlux/internal/transfer"
+	"github.com/monstercameron/CashFlux/internal/txntemplate"
 )
 
 func seedReviewHouseholdWithSpare(t *testing.T) []byte {
@@ -1281,6 +1284,179 @@ func TestS3LoanInterestRepairedAfterSyncAndCombine(t *testing.T) {
 			assertReviewSame(t, a, b)
 			if _, ok := findInterest(b.data()); ok {
 				t.Fatalf("intentionally deleted interest %s was resurrected on B", wantID)
+			}
+		})
+	})
+}
+
+func seedReviewHouseholdWithMergeableCats(t *testing.T) []byte {
+	t.Helper()
+	ds, err := store.Import(seedReviewHouseholdWithSpare(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ds.Categories = append(ds.Categories,
+		domain.Category{ID: "m1", Name: "Merged One", Kind: domain.KindExpense},
+		domain.Category{ID: "m2", Name: "Removed Two", Kind: domain.KindExpense},
+	)
+	ds.Transactions[40].CategoryID = "m1"
+	raw, err := store.Export(ds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+// S4: After receiving changes or combining, a payment, split line, budget, rule, bill or template
+// pointing to a gone category moves along to the merge target when the category was merged, and
+// otherwise becomes "no category", named identically in Activity on all devices.
+func TestS4GoneCategoryRepairedAfterSyncAndCombine(t *testing.T) {
+	t.Run("category-merged-moves-all-six-ref-kinds-along", func(t *testing.T) {
+		r2WithTimeout(t, 90*time.Second, func(ctx context.Context) {
+			devs := reviewCluster(t, ctx, "s4-merge", seedReviewHouseholdWithMergeableCats(t))
+			a, b := devs[0], devs[1]
+
+			// A merges m1 into c2.
+			stamp, err := kernel.Query(ctx, a.host.Kernel, func(r kernel.Reader) (kernel.Stamp, error) {
+				return kernel.StampOf(r, kernel.Categories, "m1")
+			})
+			a.must("stamp m1", err)
+			_, err = a.host.Categories.Merge(ctx, categories.Merge{
+				FromID: "m1", Stamp: stamp, Into: categories.MergeTarget{ID: "c2"},
+			})
+			a.must("merge m1->c2", err)
+
+			// Offline, B uses m1 in a payment, split line, budget, rule, bill, and template.
+			amt := money.New(555, "USD")
+			_, err = b.host.Transactions.Add(ctx, transactions.Draft{
+				ID: "pcat", AccountID: "chk", CategoryID: "m1", Payee: "New pcat",
+				Day: reviewDay(0), Amount: &amt,
+			})
+			b.must("add pcat", err)
+
+			sf, err := b.host.Transactions.SplitForm(ctx, "x00002")
+			b.must("split form", err)
+			part := sf.Amount.Amount / 2
+			_, err = b.host.Transactions.Split(ctx, transactions.Split{
+				Ref: sf.Ref,
+				Lines: []transactions.SplitLine{
+					{ID: "sl1", CategoryID: "m1", Amount: &money.Money{Amount: part, Currency: "USD"}},
+					{ID: "sl2", CategoryID: "c2"},
+				},
+			})
+			b.must("split x00002", err)
+
+			_, err = b.host.Kernel.Do(ctx, kernel.Command{Name: "budgets.add", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+				return kernel.Create(tx, kernel.Budgets, domain.Budget{
+					ID: "bm1", Name: "M1 Budget", CategoryID: "m1", Period: domain.PeriodMonthly,
+					Limit: money.New(100_00, "USD"),
+				})
+			}})
+			b.must("add budget bm1", err)
+
+			_, err = b.host.Kernel.Do(ctx, kernel.Command{Name: "rules.add", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+				return kernel.Create(tx, kernel.Rules, rules.Rule{ID: "rm1", Match: "bakery", SetCategoryID: "m1", Order: 1})
+			}})
+			b.must("add rule rm1", err)
+
+			_, err = b.host.Recurring.Add(ctx, recurring.Draft{
+				ID: "billm1", Name: "Club", AccountID: "chk", CategoryID: "m1",
+				Amount: money.New(15_00, "USD"), Cadence: domain.CadenceMonthly, NextDue: reviewDay(-10),
+			})
+			b.must("add bill billm1", err)
+
+			b.setValue(ctx, kernel.Values, txntemplate.Key, `{"items":[{"id":"tm1","name":"Coffee Run","categoryId":"m1"}]}`)
+
+			a.sync(ctx)
+			b.sync(ctx)
+			reviewSettleAll(ctx, a, b)
+			assertReviewSame(t, a, b)
+
+			ds := b.data()
+			for _, tx := range ds.Transactions {
+				if tx.ID == "pcat" && tx.CategoryID != "c2" {
+					t.Errorf("pcat.CategoryID = %q, want c2", tx.CategoryID)
+				}
+				if tx.ID == "x00002" {
+					for _, sp := range tx.Splits {
+						if sp.CategoryID == "m1" {
+							t.Errorf("x00002 split still points to gone m1: %+v", tx.Splits)
+						}
+					}
+					if len(tx.Splits) == 0 || tx.Splits[0].CategoryID != "c2" {
+						t.Errorf("x00002 split[0].CategoryID = %+v, want c2", tx.Splits)
+					}
+				}
+			}
+			for _, bud := range ds.Budgets {
+				if bud.ID == "bm1" && bud.CategoryID != "c2" {
+					t.Errorf("budget bm1.CategoryID = %q, want c2", bud.CategoryID)
+				}
+			}
+			for _, rl := range ds.Rules {
+				if rl.ID == "rm1" && rl.SetCategoryID != "c2" {
+					t.Errorf("rule rm1.SetCategoryID = %q, want c2", rl.SetCategoryID)
+				}
+			}
+			for _, rec := range ds.Recurring {
+				if rec.ID == "billm1" && rec.CategoryID != "c2" {
+					t.Errorf("bill billm1.CategoryID = %q, want c2", rec.CategoryID)
+				}
+			}
+			var tmpls txntemplate.Store
+			if err := json.Unmarshal([]byte(ds.KV[txntemplate.Key]), &tmpls); err != nil || len(tmpls.Items) != 1 || tmpls.Items[0].CategoryID != "c2" {
+				t.Errorf("template tm1 = %s, want categoryId c2", ds.KV[txntemplate.Key])
+			}
+			// Activity names the category repair identically on both devices, covering all repaired items.
+			foundReport := false
+			for _, e := range ds.AuditEntries {
+				if !strings.HasPrefix(e.ID, "sync-cat-") {
+					continue
+				}
+				hasPcat := false
+				for _, ch := range e.Changes {
+					if ch.Table == "transactions" && ch.ID == "pcat" && ch.Name == "New pcat" {
+						hasPcat = true
+					}
+				}
+				if strings.HasPrefix(e.Summary, "Moved ") && hasPcat {
+					foundReport = true
+					break
+				}
+			}
+			if !foundReport {
+				t.Errorf("expected Activity repair report covering New pcat on both devices")
+			}
+		})
+	})
+
+	t.Run("category-removed-clears-payment-and-split-to-no-category", func(t *testing.T) {
+		r2WithTimeout(t, 90*time.Second, func(ctx context.Context) {
+			devs := reviewCluster(t, ctx, "s4-rem", seedReviewHouseholdWithMergeableCats(t))
+			a, b := devs[0], devs[1]
+
+			// A removes unused category m2.
+			_, err := a.host.Categories.RemoveUnused(ctx, []string{"m2"})
+			a.must("remove m2", err)
+
+			// Offline, B files a payment and a split in m2.
+			amt := money.New(444, "USD")
+			_, err = b.host.Transactions.Add(ctx, transactions.Draft{
+				ID: "prem", AccountID: "chk", CategoryID: "m2", Payee: "Gone Cat Shop",
+				Day: reviewDay(0), Amount: &amt,
+			})
+			b.must("add prem", err)
+
+			a.sync(ctx)
+			b.sync(ctx)
+			reviewSettleAll(ctx, a, b)
+			assertReviewSame(t, a, b)
+
+			ds := b.data()
+			for _, tx := range ds.Transactions {
+				if tx.ID == "prem" && tx.CategoryID != "" {
+					t.Errorf("prem.CategoryID = %q, want empty (no category)", tx.CategoryID)
+				}
 			}
 		})
 	})

@@ -220,7 +220,7 @@ func touchesAnyItemID(spec savedListSpec, before, after string, targets map[stri
 }
 
 func isSyncJoinKey(table, id string) bool {
-	return table == auditLogTable && strings.HasPrefix(id, "sync-join-")
+	return table == auditLogTable && (strings.HasPrefix(id, "sync-join-") || strings.HasPrefix(id, "sync-cat-"))
 }
 
 // reconcileSyncJoinKey resolves two concurrent sync.join audit entries with the same ID and

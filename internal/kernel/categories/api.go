@@ -351,8 +351,9 @@ const (
 	UsedByTile       UseKind = "tile"
 	UsedByIncome     UseKind = "income"
 	UsedByTaxes      UseKind = "taxes" // the income of an estimate on Reports
-	UsedByEssentials UseKind = "essentials"
-	UsedByIgnored    UseKind = "ignored"
+	UsedByEssentials   UseKind = "essentials"
+	UsedByIgnored      UseKind = "ignored"
+	UsedByTransactions UseKind = "transactions"
 )
 
 // Tax is what a category means for taxes.

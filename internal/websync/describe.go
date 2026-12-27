@@ -310,7 +310,7 @@ func replacedValueKindDrops(beforeDS, afterDS store.Dataset, droppedEntries []au
 	var out []settings.DroppedChange
 	checkMap := func(table string, bm, am map[string]string) {
 		for k, bv := range bm {
-			if appstate.OfDevice(k) || syncengine.IsAlertKey(table, k) {
+			if appstate.OfDevice(k) || syncengine.IsAlertKey(table, k) || k == "cashflux:category-merges" {
 				continue
 			}
 			if covered[syncengine.RecordKey{Table: table, ID: k}] {

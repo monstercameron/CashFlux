@@ -150,6 +150,10 @@ var recordCopy = i18n.Catalog{Messages: map[string]string{
 		One:   "{count} rule",
 		Other: "{count} rules",
 	},
+	"web.categories.use.transactions": {
+		One:   "{count} transaction",
+		Other: "{count} transactions",
+	},
 }}
 
 var formCopy = i18n.Catalog{Messages: map[string]string{

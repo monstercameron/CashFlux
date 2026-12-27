@@ -4,6 +4,7 @@ package categories
 
 import (
 	"context"
+	"encoding/json"
 	"maps"
 	"slices"
 	"strings"
@@ -149,7 +150,27 @@ func (m *merging) apply(tx *kernel.Tx) error {
 			return err
 		}
 	}
-	return m.drop(tx, m.from.ID, m.into.ID)
+	if err := m.drop(tx, m.from.ID, m.into.ID); err != nil {
+		return err
+	}
+	return recordCategoryMerge(tx, m.from.ID, m.into.ID)
+}
+
+func recordCategoryMerge(tx *kernel.Tx, from, into string) error {
+	raw, _, err := kernel.Value(tx, kernel.Values, mergesKey)
+	if err != nil {
+		return err
+	}
+	merges := map[string]string{}
+	if raw != "" {
+		_ = json.Unmarshal([]byte(raw), &merges)
+	}
+	merges[from] = into
+	next, err := json.Marshal(merges)
+	if err != nil {
+		return err
+	}
+	return kernel.SetValue(tx, kernel.Values, mergesKey, string(next))
 }
 
 // drop puts to in the place of from everywhere, nothing when it is empty, and deletes from.

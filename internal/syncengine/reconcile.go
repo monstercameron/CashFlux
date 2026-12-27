@@ -377,11 +377,11 @@ func mergeDatasetsWithChangesAt(localJSON, serverJSON []byte, localPending []sto
 		if err := keepAlerts(&mergedDS, localPending, localDS.KV, serverDS.KV); err != nil {
 			return nil, summary, nil, err
 		}
-		loanRepairs, err := repairLoanShares(&mergedDS, touchedLoanMonthsFromDatasets(localDS, serverDS, mergedDS, localPending), refTime)
+		extraRepairs, err := repairPostMerge(&mergedDS, localDS, serverDS, localPending, refTime)
 		if err != nil {
 			return nil, summary, nil, err
 		}
-		resolvedChanges, err := collectResolvedChanges(db, beforeCur, prePostprocess, mergedDS, units, loanRepairs...)
+		resolvedChanges, err := collectResolvedChanges(db, beforeCur, prePostprocess, mergedDS, units, extraRepairs...)
 		if err != nil {
 			return nil, summary, nil, err
 		}
@@ -460,7 +460,7 @@ func mergeDatasetsWithChangesAt(localJSON, serverJSON []byte, localPending []sto
 		if err := keepAlerts(&mergedDS, nil, localDS.KV, serverDS.KV); err != nil {
 			return nil, summary, nil, err
 		}
-		if _, err := repairLoanShares(&mergedDS, touchedLoanMonthsFromDatasets(localDS, serverDS, mergedDS, nil), refTime); err != nil {
+		if _, err := repairPostMerge(&mergedDS, localDS, serverDS, nil, refTime); err != nil {
 			return nil, summary, nil, err
 		}
 		out, err := store.Export(mergedDS)
@@ -473,7 +473,7 @@ func mergeDatasetsWithChangesAt(localJSON, serverJSON []byte, localPending []sto
 	if err != nil {
 		return nil, summary, nil, fmt.Errorf("syncengine: read validated snapshot: %w", err)
 	}
-	if _, err := repairLoanShares(&mergedDS, touchedLoanMonthsFromDatasets(localDS, serverDS, mergedDS, nil), refTime); err != nil {
+	if _, err := repairPostMerge(&mergedDS, localDS, serverDS, nil, refTime); err != nil {
 		return nil, summary, nil, err
 	}
 	out, err := store.Export(mergedDS)

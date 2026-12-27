@@ -58,6 +58,7 @@ var savedListSpecs = []savedListSpec{
 	{table: valueTable, key: txntemplate.Key, kind: listKindTemplates},
 	{table: valueTable, key: taskSuggestDismissKey, kind: listKindTimestamps},
 	{table: valueTable, key: ruleSuggestDismissKey, kind: listKindTimestamps},
+	{table: valueTable, key: categoryMergesKey, kind: listKindFlat},
 }
 
 func findSavedListSpec(table, id string) (savedListSpec, bool) {
