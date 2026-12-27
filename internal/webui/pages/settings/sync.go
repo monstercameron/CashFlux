@@ -4,6 +4,7 @@ package settings
 
 import (
 	"context"
+	"strconv"
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -287,20 +288,7 @@ func combineDropsView(ctx context.Context, now rx.Getter[settings.Conflict], exp
 	return h.If(func(t *rx.Track) bool { return len(now(t).CombineDrops) > 0 }, func(ctx context.Context) h.Node {
 		return h.Fragment(
 			design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.settings.sync.combine.preview.title"), Plain: true, Rows: func(t *rx.Track) []design.Row {
-				drops := now(t).CombineDrops
-				limit := len(drops)
-				if !expanded.Get(t) && limit > maxPreviewDrops {
-					limit = maxPreviewDrops
-				}
-				rows := make([]design.Row, 0, limit)
-				for i := range limit {
-					dc := drops[i]
-					rows = append(rows, design.Row{
-						ID:    dc.Kind + "/" + dc.Name + "/" + string(rune('a'+i%26)),
-						Title: droppedChangeText(ctx, dc),
-					})
-				}
-				return rows
+				return combineDropsRows(ctx, now(t).CombineDrops, expanded.Get(t))
 			}}),
 			h.If(func(t *rx.Track) bool { return len(now(t).CombineDrops) > maxPreviewDrops }, func(ctx context.Context) h.Node {
 				return h.IfElse(func(t *rx.Track) bool { return expanded.Get(t) }, func(ctx context.Context) h.Node {
@@ -320,6 +308,22 @@ func combineDropsView(ctx context.Context, now rx.Getter[settings.Conflict], exp
 			}),
 		)
 	})
+}
+
+func combineDropsRows(ctx context.Context, drops []settings.DroppedChange, expanded bool) []design.Row {
+	limit := len(drops)
+	if !expanded && limit > maxPreviewDrops {
+		limit = maxPreviewDrops
+	}
+	rows := make([]design.Row, 0, limit)
+	for i := range limit {
+		dc := drops[i]
+		rows = append(rows, design.Row{
+			ID:    dc.Kind + "/" + dc.Name + "/" + strconv.Itoa(i),
+			Title: droppedChangeText(ctx, dc),
+		})
+	}
+	return rows
 }
 
 func droppedChangeText(ctx context.Context, dc settings.DroppedChange) string {
@@ -392,12 +396,12 @@ var genericDiffKinds = map[string]bool{
 
 func differenceRows(ctx context.Context, all settings.Conflict) []design.Row {
 	var rows []design.Row
-	for _, d := range all.Differences {
+	for i, d := range all.Differences {
 		title := d.Name
 		if genericDiffKinds[d.Record] {
 			title = i18n.T(ctx, "web.settings.sync.differs.kind."+d.Record)
 		}
-		row := design.Row{ID: d.Record + "/" + d.Name, Title: title, Detail: i18n.T(ctx, "web.settings.sync.differs.both")}
+		row := design.Row{ID: d.Record + "/" + d.Name + "/" + strconv.Itoa(i), Title: title, Detail: i18n.T(ctx, "web.settings.sync.differs.both")}
 		switch {
 		case d.NewThere:
 			row.Detail = i18n.T(ctx, "web.settings.sync.differs.newThere")
