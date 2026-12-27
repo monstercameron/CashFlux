@@ -27,7 +27,10 @@ func (p *home) cash(ctx context.Context, stage *design.Stage) h.Node {
 	return h.Fragment(
 		p.needsNow(ctx),
 		h.If(design.Field(p.data, func(s sheet) bool { return s.Cash != nil }), func(ctx context.Context) h.Node {
-			return design.Beside(ctx, picture, p.sum)
+			return design.Beside(ctx, picture, func(ctx context.Context) h.Node {
+				lines := 11 + 2*len(sumRows(ctx, p.data.Peek())) // its title, its sum and its rows
+				return design.BelowOnPhone(ctx, lines, p.sum)
+			})
 		}),
 	)
 }

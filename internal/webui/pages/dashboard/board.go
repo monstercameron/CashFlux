@@ -60,6 +60,15 @@ func bodyLines(id string) int {
 	return 13
 }
 
+// boardLines is about how high the board is on a phone, where its tiles stand one below the other.
+func boardLines(tiles []design.Placed) int {
+	lines := 0
+	for _, tile := range tiles {
+		lines += tile.Lines + 4 // the title of a tile, its edges and the gap below it
+	}
+	return lines
+}
+
 // tiles is the board. It is drawn again for another member, because the links of its tiles carry
 // the member along. Near defers off-screen tile bodies until they approach the viewport while
 // keeping tile headings mounted and expanding on print, find-in-page, or fragment links.

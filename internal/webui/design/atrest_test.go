@@ -11,6 +11,9 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
+
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
 
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
@@ -41,5 +44,29 @@ func TestThePagerComesWhenItIsNeeded(t *testing.T) {
 				return len(s.QueryAll("[data-at-rest]")) == 0 && len(s.QueryAll("#page-size button")) == 1
 			})
 		})
+	}
+}
+
+// On a phone a part far below the window waits, and its room is kept. A wide window shows it at once.
+func TestAPartBelowThePhoneWaits(t *testing.T) {
+	for _, phone := range []bool{true, false} {
+		near, window := rx.New(false), observers.NewMocks()
+		window.SetMediaQuery(ds.BelowMD, phone)
+		restore := design.SetRestForTest(time.Hour, near.Get)
+		s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+			return design.BelowOnPhone(observers.WithMocks(ctx, window), 12, func(context.Context) h.Node { return h.P(h.T("How this adds up")) })
+		})
+		rooms := s.QueryAll("[data-at-rest]")
+		if waits := len(rooms) == 1 && len(s.QueryAll("p")) == 0; waits != phone {
+			t.Errorf("phone %t: it waits: %t", phone, waits)
+		}
+		if phone {
+			if room, _ := rooms[0].CSSVar("--room"); room != "12lh" {
+				t.Errorf("its room is %q, want 12lh", room)
+			}
+			near.Set(true)
+			s.WaitFor("the part", func() bool { return len(s.QueryAll("p")) == 1 && len(s.QueryAll("[data-at-rest]")) == 0 })
+		}
+		restore()
 	}
 }
