@@ -4,6 +4,14 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: does a payment count before its day?
+
+Three faults in budgets in a row came from that same question. Budgets now cut off at today once, before anything looks at
+the payments. All three were found by the random test, which is in `internal/kernel/apphost/randomtest` now: it changes
+random households step by step and compares every page with plain sums.
+
+Decided: Planning's purchase view counts what is paid to a card beyond what was bought with it, because that money leaves.
+
 ## 2026-12-27: a bill knows which debt it pays
 
 Until now a bill counted as the payment of a loan only when its amount equalled the loan's minimum payment, so somebody who
