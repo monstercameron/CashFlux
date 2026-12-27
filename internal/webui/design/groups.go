@@ -49,20 +49,33 @@ func groupItems(limit *rowLimit) h.Node {
 			groupID := group.Peek().ID
 			open := func(t *rx.Track) bool { return !folded(o, group.Get(t)) }
 			first := func(t *rx.Track) string { return strconv.FormatBool(index.Get(t) == 0) }
+			buildRows := func(ctx context.Context) h.Node {
+				rows := func(t *rx.Track) []Row { return group.Get(t).Rows }
+				entries := memoEntries(ctx, func(t *rx.Track) []rowEntry { return limit.mount.groupEntries(t, groupID) }).Get
+				full := func(t *rx.Track) int { return limit.mount.groupFull(t, groupID) }
+				var moreBtn h.Node
+				if o.Limit > 0 {
+					moreBtn = limit.button(groupID, rows)
+				} else {
+					moreBtn = h.Fragment()
+				}
+				return h.Fragment(
+					h.If(func(t *rx.Track) bool { return len(entries(t)) > 0 }, func(ctx context.Context) h.Node {
+						return h.Ul(rowsStyle.Sheet(), h.Data("row-list", ""), Glide(ctx, entryIDs(entries)), h.Aria("labelledby", id), rowItems(ctx, o, entries, full))
+					}),
+					limit.mount.groupPendingSpacer(o, groupID),
+					moreBtn,
+					optionalAction(func(t *rx.Track) *widgets.Action { return group.Get(t).More }, nil, groupMoreStyle.Sheet()))
+			}
+			var body h.Node
+			if o.OnFold == nil {
+				body = buildRows(ctx)
+			} else {
+				body = h.If(open, buildRows)
+			}
 			return h.Section(groupStyle.Sheet(), h.Data("group", groupID), h.BindAttr("data-first", first), h.Aria("labelledby", id),
 				groupHead(ctx, o, group, id),
-				h.Div(h.ID(id+"-rows"), groupRowsStyle.Sheet(), h.If(open, func(ctx context.Context) h.Node {
-					rows := func(t *rx.Track) []Row { return group.Get(t).Rows }
-					entries := memoEntries(ctx, func(t *rx.Track) []rowEntry { return limit.mount.groupEntries(t, groupID) }).Get
-					full := func(t *rx.Track) int { return limit.mount.groupFull(t, groupID) }
-					return h.Fragment(
-						h.If(func(t *rx.Track) bool { return len(entries(t)) > 0 }, func(ctx context.Context) h.Node {
-							return h.Ul(rowsStyle.Sheet(), h.Data("row-list", ""), Glide(ctx, entryIDs(entries)), h.Aria("labelledby", id), rowItems(ctx, o, entries, full))
-						}),
-						limit.mount.pendingSpacer(o, func(t *rx.Track) int { return limit.mount.groupPending(t, groupID) }),
-						limit.button(groupID, rows),
-						optionalAction(func(t *rx.Track) *widgets.Action { return group.Get(t).More }, nil, groupMoreStyle.Sheet()))
-				})))
+				h.Div(h.ID(id+"-rows"), groupRowsStyle.Sheet(), body))
 		})
 }
 

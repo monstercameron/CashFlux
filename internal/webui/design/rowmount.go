@@ -92,10 +92,11 @@ type rowMount struct {
 	// rowPx is the average measured height in px of mounted rows; 0 uses the fallback rem estimate.
 	rowPx *rx.Signal[float64]
 
-	rowsMemo   *rx.Memo[*versioned[[]Row]]
-	groupsMemo *rx.Memo[*versioned[[]Group]]
-	plan       *rx.Memo[*groupPlan] // nil in a flat list
-	flat       *rx.Memo[[]rowEntry] // flatEntries, nil in a list with groups
+	rowsMemo     *rx.Memo[*versioned[[]Row]]
+	groupsMemo   *rx.Memo[*versioned[[]Group]]
+	plan         *rx.Memo[*groupPlan] // nil in a flat list
+	firstPending *rx.Memo[string]     // id of first group with pending rows, nil in flat list
+	flat         *rx.Memo[[]rowEntry] // flatEntries, nil in a list with groups
 
 	pacer pacer
 
@@ -126,6 +127,8 @@ func newRowMount(ctx context.Context, limit *rowLimit) *rowMount {
 	m.all, m.budget, m.rowPx = rx.New(atOnce), rx.New(m.pace.initial), rx.New(0.0)
 	if limit.Groups == nil {
 		m.flat = memoEntries(ctx, m.flatEntries)
+	} else {
+		m.firstPending = rx.NewMemo(ctx, m.calcFirstPending)
 	}
 	if atOnce {
 		return m
@@ -486,9 +489,38 @@ func (m *rowMount) groupPending(t *rx.Track, groupID string) int {
 	return max(0, shown-mounted)
 }
 
+func (m *rowMount) calcFirstPending(t *rx.Track) string {
+	if !m.capped(t) {
+		return ""
+	}
+	budget := max(0, m.budget.Get(t))
+	for _, span := range m.plan.Get(t).list {
+		if span.folded || len(span.rows) == 0 {
+			continue
+		}
+		if span.offset+len(span.rows) > budget {
+			return span.id
+		}
+	}
+	return ""
+}
+
+// groupPendingSpacer reserves height for unmounted rows in one group and attaches NearWindow only
+// to the first pending group in document order so lower off-screen groups do not each create an
+// IntersectionObserver.
+func (m *rowMount) groupPendingSpacer(o RowsOpts, groupID string) h.Node {
+	return m.pendingSpacerWith(o,
+		func(t *rx.Track) int { return m.groupPending(t, groupID) },
+		func(t *rx.Track) bool { return m.firstPending != nil && m.firstPending.Get(t) == groupID })
+}
+
 // pendingSpacer reserves approximate vertical height for rows not yet mounted so scrollHeight
 // and content below the list do not jump as progressive mounting steps forward.
 func (m *rowMount) pendingSpacer(o RowsOpts, pending rx.Getter[int]) h.Node {
+	return m.pendingSpacerWith(o, pending, rx.Const(true))
+}
+
+func (m *rowMount) pendingSpacerWith(o RowsOpts, pending rx.Getter[int], shouldWatch rx.Getter[bool]) h.Node {
 	if m.pace.initial <= 0 {
 		return h.Fragment()
 	}
@@ -500,24 +532,31 @@ func (m *rowMount) pendingSpacer(o RowsOpts, pending rx.Getter[int]) h.Node {
 		watchNear := h.Group()
 		if m.pace.delay > 0 {
 			watchNear = h.OnMount(func(ctx context.Context, el *h.ElRef) {
-				stopgap.AfterFirstPaint(ctx, func() {
-					if ctx.Err() != nil || m.all.Peek() {
+				started := false
+				active := false
+				rx.OnCleanup(ctx, func() {
+					if active {
+						active = false
+						m.setNear(false)
+					}
+				})
+				rx.WatchSync(ctx, func(t *rx.Track) {
+					if started || !shouldWatch(t) {
 						return
 					}
-					seen := stopgap.NearWindow(ctx, el, rowNearWindow)
-					active := false
-					rx.WatchSync(ctx, func(t *rx.Track) {
-						now := seen(t)
-						if now != active {
-							active = now
-							m.setNear(now)
+					started = true
+					stopgap.AfterFirstPaint(ctx, func() {
+						if ctx.Err() != nil || m.all.Peek() {
+							return
 						}
-					})
-					rx.OnCleanup(ctx, func() {
-						if active {
-							active = false
-							m.setNear(false)
-						}
+						seen := stopgap.NearWindow(ctx, el, rowNearWindow)
+						rx.WatchSync(ctx, func(t *rx.Track) {
+							now := seen(t)
+							if now != active {
+								active = now
+								m.setNear(now)
+							}
+						})
 					})
 				})
 			})
