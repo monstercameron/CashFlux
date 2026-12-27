@@ -52,6 +52,24 @@ func TestAnswers(t *testing.T) {
 	}
 }
 
+// R7-S8-1: on Dec 27 with $1,850 and rent of $900 due Friday Jan 1 (no income before), Home keeps
+// the amount and period and names the rent in the answer.
+func TestRentDueRightAfterMonthEnd(t *testing.T) {
+	h := empty(t)
+	dec27 := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	jan1 := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	h.Clock.Set(dec27)
+	acct := checking(185000)
+	acct.BalanceAsOf = dec27
+	rent := bill(90000)
+	rent.ID, rent.Label, rent.NextDue = "rent", "Rent", jan1
+	kerneltest.Seed(t, h.Fixture, kernel.Accounts, acct)
+	kerneltest.Seed(t, h.Fixture, kernel.Recurring, rent)
+	s := h.open(t, "/")
+	s.WaitFor("the spendable answer", has(s, "You can spend $1,850 until Thursday."))
+	s.WaitFor("the rent due Friday", has(s, "Rent of $900 is due Friday."))
+}
+
 func TestOneMember(t *testing.T) {
 	h := household(t)
 	own := checking(200000)

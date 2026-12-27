@@ -4,6 +4,7 @@ package dashboard
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -113,6 +114,9 @@ func answer(ctx context.Context, s sheet) []design.Sentence {
 		design.Word("day", lastDay(ctx, money.Until, s.Today)), design.Word("member", name),
 		design.Word("overdrawn", design.AmountText(money.Overdrawn.Amount)),
 		design.Word("bills", design.AmountText(owed)), design.Word("cash", design.AmountText(money.Cash.Amount)))}
+	if after := money.After; after != nil {
+		out = append(out, afterPeriod(ctx, *after, s.Today))
+	}
 	switch len(money.Old) {
 	case 0:
 	case 1:
@@ -120,13 +124,28 @@ func answer(ctx context.Context, s sheet) []design.Sentence {
 	default:
 		out = append(out, design.SayCount("web.dashboard.answer.old", len(money.Old)))
 	}
-	if missing := leftOut(ctx, money.Left.Missing); missing != nil {
+	missingCodes := money.Left.Missing
+	if money.After != nil && money.After.Count > 1 && len(money.After.Total.Missing) > 0 {
+		missingCodes = slices.Compact(slices.Sorted(slices.Values(slices.Concat(missingCodes, money.After.Total.Missing))))
+	}
+	if missing := leftOut(ctx, missingCodes); missing != nil {
 		out = append(out, *missing)
 	}
 	if s.Tiles.Failed[dashboard.TileAttention] != nil {
 		out = append(out, design.Say("web.dashboard.answer.unchecked"))
 	}
 	return out
+}
+
+func afterPeriod(ctx context.Context, after dashboard.ComingAfter, today time.Time) design.Sentence {
+	day := design.Word("day", design.Day(ctx, after.First.Due, today))
+	name := design.Word("name", after.First.Name)
+	if after.Count == 1 {
+		return design.Say("web.dashboard.answer.after", name,
+			design.Word("amount", design.AmountText(after.First.Amount)), day)
+	}
+	return design.SayCount("web.dashboard.answer.afterMany", after.Count-1, name,
+		design.Word("amount", design.AmountText(after.Total.Amount)), day)
 }
 
 func unconfirmed(ctx context.Context, row dashboard.UnconfirmedRow, today time.Time) design.Sentence {

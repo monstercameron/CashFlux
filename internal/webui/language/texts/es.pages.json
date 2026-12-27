@@ -2219,6 +2219,7 @@
 		"web.dashboard.act.rate": "Añadir tipo de cambio",
 		"web.dashboard.act.review": "Revisar",
 		"web.dashboard.add": "Añadir movimiento",
+		"web.dashboard.answer.after": "{name} de {amount} vence {day}.",
 		"web.dashboard.answer.archived": "Todas las cuentas están archivadas.",
 		"web.dashboard.answer.aside": "Tus facturas hasta {day} necesitan {amount} del dinero que apartaste para metas.",
 		"web.dashboard.answer.aside.member": "Las facturas de {member} hasta {day} necesitan {amount} del dinero apartado para metas.",
@@ -9371,6 +9372,10 @@
 		"web.custom.left.title": {
 			"one": "1 parte de una versión anterior no se puede mostrar aquí",
 			"other": "{count} partes de una versión anterior no se pueden mostrar aquí"
+		},
+		"web.dashboard.answer.afterMany": {
+			"one": "{name} y {count} más ({amount} en total) empiezan {day}.",
+			"other": "{name} y {count} más ({amount} en total) empiezan {day}."
 		},
 		"web.dashboard.answer.old": {
 			"one": "{count} saldo lleva tiempo sin confirmarse, así que puede no ser exacto.",

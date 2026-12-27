@@ -270,6 +270,12 @@ type ChangesView struct {
 // Adjustment is the description the app gives to balance corrections, in the person's language.
 Adjustment string
 }
+type ComingAfter struct {
+Totalkernel.Total
+Countint
+// First is the earliest of those bills (or the largest on the earliest day).
+FirstBill
+}
 type Comparison string
 type Evidence struct {
 Daytime.Time
@@ -620,6 +626,9 @@ CardsOwedkernel.Total
 // It is planning.Cash.Daily, which has the same: DailyShort says that a later day ends below the
 // amount to keep. Nil without an income in reach, without anything due, and for one member.
 Daily*saving.Daily
+// After names bills due in the seven days after Until when Left does not cover them or no open
+// income arrives before the first of them. Nil otherwise.
+After*ComingAfter
 // Old are the accounts behind Cash whose balance nobody has confirmed for too long.
 Old[]UnconfirmedRow
 }

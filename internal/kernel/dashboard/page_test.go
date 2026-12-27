@@ -397,6 +397,57 @@ func TestOverdrawnAccountAgreesBetweenChartAndHeadline(t *testing.T) {
 	}
 }
 
+// R7-S8-1: bills due in the seven days after Spendable.Until are named when Left does not cover them
+// or when no scheduled income arrives before them, while Left and Until stay unchanged.
+func TestComingAfterPeriodEnd(t *testing.T) {
+	dec := func(d int) time.Time { return time.Date(2026, 12, d, 0, 0, 0, 0, time.UTC) }
+	jan := func(d int) time.Time { return time.Date(2027, 1, d, 0, 0, 0, 0, time.UTC) }
+
+	// Report case: Dec 27, $1,850 in checking, rent of $900 due Friday Jan 1, no income before.
+	f, api := fresh(t)
+	f.Clock.Set(dec(27).Add(12 * time.Hour))
+	kerneltest.Seed(t, f, kernel.Accounts, account("checking", "USD", 1850_00))
+	rent := repeating("rent", 900_00, jan(1))
+	rent.Label = "Rent"
+	kerneltest.Seed(t, f, kernel.Recurring, rent)
+	s := home(t, api, "").Spendable
+	if s.Left.Amount != usd(1850_00) || !s.Until.Equal(dec(31)) {
+		t.Fatalf("period or amount changed: Left=%v Until=%s", s.Left.Amount, s.Until)
+	}
+	if s.After == nil || s.After.Count != 1 || s.After.First.Name != "Rent" || s.After.First.Amount != usd(900_00) || !s.After.First.Due.Equal(jan(1)) {
+		t.Fatalf("After = %+v, want Rent $900 due Jan 1", s.After)
+	}
+
+	// Income arriving Dec 30 (before Jan 1) + cash left ($1,850) covers $900 -> no warning.
+	pay := repeating("pay", -2000_00, dec(30))
+	pay.Label = "Paycheck"
+	kerneltest.Seed(t, f, kernel.Recurring, pay)
+	if got := home(t, api, "").Spendable.After; got != nil {
+		t.Fatalf("covered with income before Jan 1: After = %+v, want nil", got)
+	}
+
+	// Income arriving Dec 30, but cash left ($400) does NOT cover $900 -> still named.
+	kerneltest.Seed(t, f, kernel.Accounts, account("checking", "USD", 400_00))
+	if got := home(t, api, "").Spendable.After; got == nil || got.First.Name != "Rent" {
+		t.Fatalf("uncovered with income before Jan 1: After = %+v, want Rent", got)
+	}
+
+	// Income arriving Jan 5 (after Jan 1) + cash left ($1,850) covers $900 -> still named (no income before).
+	kerneltest.Seed(t, f, kernel.Accounts, account("checking", "USD", 1850_00))
+	pay.NextDue = jan(5)
+	kerneltest.Seed(t, f, kernel.Recurring, pay)
+	if got := home(t, api, "").Spendable.After; got == nil || got.First.Name != "Rent" {
+		t.Fatalf("income after Jan 1: After = %+v, want Rent", got)
+	}
+
+	// Bill on Jan 8 (8 days after Dec 31) is outside the 7-day window.
+	rent.NextDue = jan(8)
+	kerneltest.Seed(t, f, kernel.Recurring, rent)
+	if got := home(t, api, "").Spendable.After; got != nil {
+		t.Fatalf("bill on Jan 8: After = %+v, want nil", got)
+	}
+}
+
 // Home knows what a later day leaves, as Planning does, and says nothing about it for one member.
 func TestALaterDayBelowTheAmountToKeep(t *testing.T) {
 	f, api := sample(t)

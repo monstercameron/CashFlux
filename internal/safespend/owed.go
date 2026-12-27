@@ -55,6 +55,47 @@ func Owe(accounts []domain.Account, recurring []domain.Recurring, settled bills.
 	return out, nil
 }
 
+// NextDays is how many days after Until Home looks ahead for bills that follow right after the
+// period ends.
+const NextDays = 7
+
+// Next lists the unpaid bills paid from cash whose due date falls in the NextDays days after
+// Until(today), soonest first.
+func (h Household) Next() ([]bills.Bill, error) {
+	settled := h.Settled
+	if settled == nil {
+		settled = func(string, time.Time) (bool, error) { return false, nil }
+	}
+	if err := fits(h.Accounts, h.Recurring); err != nil {
+		return nil, err
+	}
+	first := Until(h.Today).AddDate(0, 0, 1)
+	last := Until(h.Today).AddDate(0, 0, NextDays)
+	var out []bills.Bill
+	for _, bill := range bills.OccurrencesWithin(h.Accounts, h.Recurring, first, last) {
+		named := bill.Named()
+		done, err := settled(bill.AccountID, named)
+		if err != nil {
+			return nil, err
+		}
+		if !done && bill.AnchorAccountID != "" && bill.AnchorAccountID != bill.AccountID {
+			done, err = settled(bill.AnchorAccountID, named)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if !done {
+			out = append(out, bill)
+		}
+	}
+	out = fromCash(out, h.Accounts, h.Recurring, h.Today)
+	out, err := bills.Left(out, h.Rest)
+	if err != nil {
+		return nil, err
+	}
+	return bills.Sorted(out), nil
+}
+
 // fromCash leaves out the bills that are charged to an account that holds no cash.
 func fromCash(due []bills.Bill, accounts []domain.Account, recurring []domain.Recurring, today time.Time) []bills.Bill {
 	elsewhere := map[string]bool{}

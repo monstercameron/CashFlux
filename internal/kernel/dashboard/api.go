@@ -185,8 +185,20 @@ type Spendable struct {
 	// It is planning.Cash.Daily, which has the same: DailyShort says that a later day ends below the
 	// amount to keep. Nil without an income in reach, without anything due, and for one member.
 	Daily *saving.Daily
+	// After names bills due in the seven days after Until when Left does not cover them or no open
+	// income arrives before the first of them. Nil otherwise.
+	After *ComingAfter
 	// Old are the accounts behind Cash whose balance nobody has confirmed for too long.
 	Old []UnconfirmedRow
+}
+
+// ComingAfter is what is due in the seven days after Spendable.Until, named in the answer so that a
+// bill right after month-end (such as rent on the 1st) is not hidden when nothing pays for it first.
+type ComingAfter struct {
+	Total kernel.Total
+	Count int
+	// First is the earliest of those bills (or the largest on the earliest day).
+	First Bill
 }
 
 // CashLine plays the bills that Spendable takes off against the cash, up to Spendable.Until. It has no

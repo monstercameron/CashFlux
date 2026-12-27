@@ -152,6 +152,9 @@ func (f *facts) spendable() (Spendable, error) {
 	if out.Daily, err = f.daily(); err != nil {
 		return Spendable{}, err
 	}
+	if out.After, err = f.comingAfter(spend); err != nil {
+		return Spendable{}, err
+	}
 	if out.CardsOwed, err = f.cardsOwed(); err != nil {
 		return Spendable{}, err
 	}
@@ -194,6 +197,76 @@ func (f *facts) daily() (*saving.Daily, error) {
 		return nil, err
 	}
 	return book.Daily(ahead)
+}
+
+// comingAfter returns the bills due in the seven days after spend.Until when Left does not cover them
+// or no open income arrives before the first of them.
+func (f *facts) comingAfter(spend saving.ToSpend) (*ComingAfter, error) {
+	book, err := f.savings()
+	if err != nil {
+		return nil, err
+	}
+	payable := book.Payable()
+	upcoming, err := (safespend.Household{
+		Accounts:  f.household,
+		Recurring: f.recurring,
+		Settled:   payable.Settled,
+		Rest:      payable.Rest,
+		Today:     f.today,
+	}).Next()
+	if err != nil {
+		return nil, err
+	}
+	upcoming = f.billsInView(upcoming)
+	if len(upcoming) == 0 {
+		return nil, nil
+	}
+	amounts := make([]money.Money, len(upcoming))
+	for i, bill := range upcoming {
+		amounts[i] = bill.Amount
+	}
+	total, err := f.sum(amounts)
+	if err != nil {
+		return nil, err
+	}
+	first := upcoming[0]
+	for _, bill := range upcoming[1:] {
+		if bill.DueDate.After(first.DueDate) {
+			break
+		}
+		if bill.Amount.Currency == first.Amount.Currency && bill.Amount.Amount > first.Amount.Amount {
+			first = bill
+		}
+	}
+	covered := total.Complete() && spend.Left.Amount.Amount >= total.Amount.Amount
+	incomeBefore, err := f.hasIncomeBefore(book, first.DueDate)
+	if err != nil {
+		return nil, err
+	}
+	if covered && incomeBefore {
+		return nil, nil
+	}
+	return &ComingAfter{Total: total, Count: len(upcoming), First: billRow(first)}, nil
+}
+
+func (f *facts) hasIncomeBefore(book *saving.Book, before time.Time) (bool, error) {
+	incomes, err := book.Incomes(before.AddDate(0, 0, -1))
+	if err != nil {
+		return false, err
+	}
+	if !f.limited {
+		return len(incomes) > 0, nil
+	}
+	inView := map[string]bool{"": true}
+	for _, account := range f.accounts {
+		inView[account.ID] = true
+	}
+	for _, inc := range incomes {
+		if inView[inc.AccountID] {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // savings reads what is saved for and what is due, once.
