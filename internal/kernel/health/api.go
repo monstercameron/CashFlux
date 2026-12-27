@@ -304,7 +304,7 @@ type Habit struct {
 // Reserve is how long cash and savings would last with nothing coming in.
 type Reserve struct {
 	// Cash is what can be spent now: checking, debit, savings and cash accounts in use, unless they are
-	// left out by choice. It is negative when they are overdrawn.
+	// left out by choice, locked or overdrawn. It is never negative.
 	Cash money.Money
 	// Month is what has to be paid in an average month: spending as in Month, and loan payments, also
 	// when they are booked as transfers.
