@@ -5,6 +5,7 @@ package syncengine
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -247,5 +248,34 @@ func TestAClearedPostingIsNotNamedAsLostWhenItsBillsAreThere(t *testing.T) {
 	other := with(posting("theirs", "rent-sep", "2"))
 	if lost, _ := DroppedAuditEntries(with(mine), other, now); len(lost) != 1 {
 		t.Errorf("another payment stands for the lost one: %+v", lost)
+	}
+}
+
+// Two devices paid the same bill. One of them undid it and put it back. When only the payment of the other
+// one stays, nothing is missing, so nobody is told of an undo that is lost.
+func TestAnUndoThatWasPutBackIsNotNamedAsLost(t *testing.T) {
+	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	entry := func(id, command, before, after string, undoes ...string) auditlog.Entry {
+		return auditlog.Entry{ID: id, At: now, Command: command, Action: "updated", Undoes: undoes, Changes: auditlog.Changes{
+			{Table: transactionTable, ID: "rent", Before: before, After: after}}}
+	}
+	mine := []auditlog.Entry{
+		entry("mine", "recurring.pay", "", "paid"),
+		entry("undo", "recurring.pay.undo", "paid", "", "mine"),
+		entry("back", "recurring.pay.undo.undo", "", "paid", "undo"),
+	}
+	lostTo := func(theirs ...auditlog.Entry) (ids []string) {
+		lost, _ := DroppedAuditEntries(store.Dataset{AuditEntries: mine}, store.Dataset{AuditEntries: theirs}, now)
+		for _, e := range lost {
+			ids = append(ids, e.ID)
+		}
+		slices.Sort(ids)
+		return ids
+	}
+	if ids := lostTo(entry("theirs", "recurring.pay", "", "paid")); len(ids) != 0 {
+		t.Errorf("named as lost: %v", ids)
+	}
+	if ids := lostTo(entry("theirs", "recurring.pay", "", "another")); !slices.Equal(ids, []string{"back", "mine", "undo"}) {
+		t.Errorf("the payment is gone, and named are only %v", ids)
 	}
 }

@@ -192,7 +192,32 @@ func DroppedAuditEntries(beforeDS, afterDS store.Dataset, refTime time.Time) (dr
 		beforeTrans = reconstructSideListTransitions(beforeDS.AuditEntries, beforeDS)
 		afterTrans = reconstructSideListTransitions(afterDS.AuditEntries, afterDS)
 	}
-	return filterUnmatchedEntries(candidates, beforeDS.AuditEntries, afterCandidates, afterDS.AuditEntries, beforeTrans, afterTrans, false)
+	dropped, identicalAfterIDs = filterUnmatchedEntries(candidates, beforeDS.AuditEntries, afterCandidates, afterDS.AuditEntries, beforeTrans, afterTrans, false)
+	return withoutPutBack(dropped), identicalAfterIDs
+}
+
+// withoutPutBack leaves out an undo and the change that put everything back, when the command they are
+// about is not lost. Nothing of what they did is missing, so a person is told of neither.
+func withoutPutBack(dropped []auditlog.Entry) []auditlog.Entry {
+	lost := make(map[string]auditlog.Entry, len(dropped))
+	for _, e := range dropped {
+		lost[e.ID] = e
+	}
+	left := map[string]bool{}
+	for _, back := range dropped {
+		if len(back.Undoes) != 1 {
+			continue
+		}
+		undo, ok := lost[back.Undoes[0]]
+		if !ok || len(undo.Undoes) == 0 || slices.ContainsFunc(undo.Undoes, func(id string) bool { _, gone := lost[id]; return gone }) {
+			continue
+		}
+		left[undo.ID], left[back.ID] = true, true
+	}
+	if len(left) == 0 {
+		return dropped
+	}
+	return slices.DeleteFunc(dropped, func(e auditlog.Entry) bool { return left[e.ID] })
 }
 
 // undoneEntryMap returns the set of entry IDs targeted by any undo in entries, and maps each

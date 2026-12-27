@@ -410,6 +410,7 @@ func summarizeWholePlan(
 			dropped = append(dropped, e)
 		}
 	}
+	dropped = withoutPutBack(dropped)
 	auditlog.Sort(dropped)
 	plan.kept = kept
 	plan.dropped = dropped
