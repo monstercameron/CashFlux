@@ -27,36 +27,47 @@ func New(k *kernel.Kernel) API { return service{k} }
 func (s service) Page(ctx context.Context) (Page, error) {
 	now := s.k.Now()
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Page, error) {
-		page := Page{Today: dateutil.DayStart(now), CanEdit: s.k.Allows(kernel.EditRecords)}
-		h, err := read(r, now)
+		page, err := cachedPage(r, now, func() (Page, error) {
+			return buildPage(r, now)
+		})
 		if err != nil {
 			return page, err
 		}
-		if page.Empty = h.empty; page.Empty {
-			return page, nil
-		}
-		h.judge(&page)
-		if err := h.explain(&page); err != nil {
-			return page, err
-		}
-		if page.Kept != nil {
-			if err := h.lookBack(page.Kept); err != nil {
-				return page, err
-			}
-			if err := h.bills(r, now, page.Kept); err != nil {
-				return page, err
-			}
-			page.Factors[slices.IndexFunc(page.Factors, isKept)].Missing = h.missing[KeptFactor]
-		}
-		h.remember(&page)
-		page.Shocks, page.Basis = h.shocks()
-		for _, codes := range h.missing {
-			page.Missing = append(page.Missing, codes...)
-		}
-		slices.Sort(page.Missing)
-		page.Missing = slices.Compact(page.Missing)
+		page.CanEdit = s.k.Allows(kernel.EditRecords)
 		return page, nil
 	})
+}
+
+func buildPage(r kernel.Reader, now time.Time) (Page, error) {
+	page := Page{Today: dateutil.DayStart(now)}
+	h, err := read(r, now)
+	if err != nil {
+		return page, err
+	}
+	if page.Empty = h.empty; page.Empty {
+		return page, nil
+	}
+	h.judge(&page)
+	if err := h.explain(&page); err != nil {
+		return page, err
+	}
+	if page.Kept != nil {
+		if err := h.lookBack(page.Kept); err != nil {
+			return page, err
+		}
+		if err := h.bills(r, now, page.Kept); err != nil {
+			return page, err
+		}
+		page.Factors[slices.IndexFunc(page.Factors, isKept)].Missing = h.missing[KeptFactor]
+	}
+	h.remember(&page)
+	page.Shocks, page.Basis = h.shocks()
+	for _, codes := range h.missing {
+		page.Missing = append(page.Missing, codes...)
+	}
+	slices.Sort(page.Missing)
+	page.Missing = slices.Compact(page.Missing)
+	return page, nil
 }
 
 // household is what the page is worked out from.
