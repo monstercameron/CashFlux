@@ -38,7 +38,9 @@ var (
 
 // OpeningPart draws an Opening in the body of a page whose views each have an answer of their own.
 // Such a page leaves out PageOpts.Opening.
-func OpeningPart(ctx context.Context, get rx.Getter[*Opening]) h.Node { return opening(ctx, get) }
+func OpeningPart(ctx context.Context, get rx.Getter[*Opening]) h.Node {
+	return opening(ctx, memoOpening(ctx, get))
+}
 
 var topicLeadStyle = ds.Lazy{Build: func() css.Sheet {
 	return css.Style(css.Decls("display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--fw-space-md)"),
@@ -51,6 +53,9 @@ var topicLeadStyle = ds.Lazy{Build: func() css.Sheet {
 func TopicLead(ctx context.Context, get rx.Getter[*Opening], main *widgets.Action, when rx.Getter[bool]) h.Node {
 	if get == nil && main == nil {
 		return h.Fragment()
+	}
+	if get != nil {
+		get = memoOpening(ctx, get)
 	}
 	items := []h.Item{topicLeadStyle.Sheet(), h.Data("actions", ""), h.BindAttr("data-alone", func(t *rx.Track) string { return strconv.FormatBool(get == nil || get(t) == nil) })}
 	if get != nil {

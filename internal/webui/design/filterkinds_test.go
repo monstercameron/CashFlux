@@ -7,6 +7,7 @@ package design_test
 import (
 	"context"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -98,4 +99,28 @@ func TestFiltersWithoutAChoiceAreLeftOut(t *testing.T) {
 	}
 	s = manyFilters(t, "?open=filters&bank=gone")
 	s.WaitFor("the bank that is on", func() bool { return len(s.QueryAll("#filter-bank")) == 1 })
+}
+
+func TestEmptyFiltersSkipCurrencyAndLabels(t *testing.T) {
+	var currencyCalls, labelCalls atomic.Int32
+	amount := &design.AmountRange{
+		Min: "min", Max: "max",
+		Currency: func(*rx.Track) string { currencyCalls.Add(1); return "USD" },
+	}
+	s := open(t, "", func(ctx context.Context, rc *router.Context) h.Node {
+		return design.Filters(ctx, rc, design.FiltersOpts{
+			Matches: rx.Const("Show 3"),
+			Filters: []design.Filter{
+				{ID: "for", Label: kit.Fn(func(*rx.Track) string { labelCalls.Add(1); return "For" }), Options: rx.Const(options("Ana", "Ben"))},
+				{ID: "amount", Label: kit.Fn(func(*rx.Track) string { labelCalls.Add(1); return "Amount" }), Range: amount},
+			},
+		})
+	})
+	s.WaitFor("filters button", func() bool { return len(s.QueryAll("#filters-open")) == 1 })
+	if got := currencyCalls.Load(); got != 0 {
+		t.Errorf("AmountRange.Currency called %d times while empty, want 0", got)
+	}
+	if got := labelCalls.Load(); got != 0 {
+		t.Errorf("Filter.Label called %d times while all filters are off, want 0", got)
+	}
 }

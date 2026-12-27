@@ -148,6 +148,9 @@ func Page(ctx context.Context, o PageOpts) h.Node {
 			}
 		}
 	}
+	if o.Opening != nil {
+		o.Opening = memoOpening(ctx, o.Opening)
+	}
 	unified := o.Opening != nil && o.Tabs == nil
 	roomy := rx.Getter[bool](rx.Const(false))
 	if o.Scope != nil || unified {

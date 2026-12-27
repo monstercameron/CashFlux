@@ -119,11 +119,18 @@ func (p PicturePart) spoken() string {
 	return text
 }
 
+type activePart struct {
+	part    PicturePart
+	pointed bool
+}
+
 // stage is what a drawing gets from the Showpiece around it.
 type stage struct {
-	name  string // of the showpiece, for what the app remembers
-	parts rx.Getter[[]PicturePart]
-	rest  rx.Getter[string]
+	name       string // of the showpiece, for what the app remembers
+	parts      rx.Getter[[]PicturePart]
+	rest       rx.Getter[string]
+	activeMemo rx.Getter[activePart]
+	worstMemo  rx.Getter[PicturePart]
 	// pointed is the id of the part under the pointer, the finger or the arrow keys.
 	pointed *rx.Signal[string]
 	label   rx.Getter[string]
@@ -146,11 +153,24 @@ func (s *stage) once(ctx context.Context) *stage {
 		return parts(t)
 	}).Get
 	s.rest = rx.NewMemo(ctx, rest).Get
+	s.activeMemo = rx.NewMemo(ctx, func(t *rx.Track) activePart {
+		part, pointed := s.computeActive(t)
+		return activePart{part: part, pointed: pointed}
+	}).Get
+	s.worstMemo = rx.NewMemo(ctx, func(t *rx.Track) PicturePart { return longestPart(s.parts(t)) }).Get
 	return s
 }
 
 // active returns the part that is read out now, and whether somebody points at it.
 func (s *stage) active(t *rx.Track) (part PicturePart, pointed bool) {
+	if s.activeMemo != nil && s.stretch == nil {
+		now := s.activeMemo(t)
+		return now.part, now.pointed
+	}
+	return s.computeActive(t)
+}
+
+func (s *stage) computeActive(t *rx.Track) (part PicturePart, pointed bool) {
 	id := s.pointed.Get(t)
 	if s.stretch != nil {
 		if whole, chosen := s.stretch.part(t); chosen && (id == "" || s.stretch.held != "") {
@@ -158,8 +178,13 @@ func (s *stage) active(t *rx.Track) (part PicturePart, pointed bool) {
 		}
 	}
 	parts := s.parts(t)
-	for _, want := range []string{id, s.rest(t)} {
-		if i := slices.IndexFunc(parts, func(p PicturePart) bool { return p.ID == want }); want != "" && i >= 0 {
+	if id != "" {
+		if i := slices.IndexFunc(parts, func(p PicturePart) bool { return p.ID == id }); i >= 0 {
+			return parts[i], true
+		}
+	}
+	if want := s.rest(t); want != "" {
+		if i := slices.IndexFunc(parts, func(p PicturePart) bool { return p.ID == want }); i >= 0 {
 			return parts[i], want == id
 		}
 	}

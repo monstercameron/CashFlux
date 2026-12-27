@@ -5,6 +5,7 @@ package design
 import (
 	"context"
 	"net/url"
+	"slices"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
@@ -92,9 +93,10 @@ type filters struct {
 	// typed is what is in the search field. It outlives the drawer, so that closing it in the
 	// middle of a word still searches for that word.
 	typed  *rx.Signal[string]
-	search func()          // at once
-	pause  func(string)    // once typing rests
-	folded rx.Getter[bool] // the search field is in the drawer
+	search func()            // at once
+	pause  func(string)      // once typing rests
+	folded rx.Getter[bool]   // the search field is in the drawer
+	active rx.Getter[[]chip] // memoized filters currently on
 	button *h.ElRef
 }
 
@@ -107,8 +109,12 @@ type filters struct {
 func Filters(ctx context.Context, rc *router.Context, o FiltersOpts) h.Node {
 	f := &filters{FiltersOpts: o, rc: rc, typed: rx.New(""), button: &h.ElRef{}}
 	f.followSearch(ctx)
-	narrow := observers.MatchMedia(ctx, ds.BelowMD)
-	f.folded = func(t *rx.Track) bool { return !o.Search.Zero() && !o.KeepSearch && narrow(t) }
+	if o.Search.Zero() || o.KeepSearch {
+		f.folded = rx.Const(false)
+	} else {
+		f.folded = observers.MatchMedia(ctx, ds.BelowMD)
+	}
+	f.active = rx.NewMemoEqual(ctx, slices.Equal[[]chip], func(t *rx.Track) []chip { return f.on(ctx, t) }).Get
 	field := &h.ElRef{}
 	return h.Div(filtersStyle.Sheet(),
 		SingleKeyShortcut(ctx, "/", func(h.Event) {
@@ -175,7 +181,7 @@ func (f *filters) searchField(ctx context.Context, common kit.Common) h.Node {
 }
 
 func (f *filters) opener(ctx context.Context) h.Node {
-	count := func(t *rx.Track) int { return len(f.on(ctx, t)) }
+	count := func(t *rx.Track) int { return len(f.active(t)) }
 	name := f.name(ctx).Getter(ctx)
 	return Button(ctx, kit.ButtonOpts{
 		Label: f.name(ctx), Variant: kit.Outline, OnClick: f.open,
@@ -201,6 +207,7 @@ type chip struct{ key, text string }
 func (f *filters) on(ctx context.Context, t *rx.Track) []chip {
 	var out []chip
 	if asked := f.rc.Query(t, SearchKey); asked != "" && f.folded(t) {
+		i18n.Locale(ctx)(t)
 		out = append(out, chip{SearchKey, i18n.T(ctx, "web.filter.searched", i18n.Str("text", asked))})
 	}
 	for _, filter := range f.Filters {
@@ -225,7 +232,7 @@ func (f *filters) takeOff(id string) {
 }
 
 func (f *filters) chips(ctx context.Context) h.Node {
-	on := func(t *rx.Track) []chip { return f.on(ctx, t) }
+	on := f.active
 	return h.If(func(t *rx.Track) bool { return len(on(t)) > 0 }, func(ctx context.Context) h.Node {
 		return h.Div(filterRowStyle.Sheet(), h.Role("group"), kit.Msg("web.filter").Attr(ctx, "aria-label"),
 			h.ForSlice(on, func(c chip) string { return c.key + "=" + c.text }, func(a, b chip) bool { return a == b },

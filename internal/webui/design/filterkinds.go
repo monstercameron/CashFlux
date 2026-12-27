@@ -37,16 +37,23 @@ type amountPair struct{ Least, Most *money.Money }
 // the other way round. nil is no limit.
 func (r AmountRange) Of(rc *router.Context) func(*rx.Track) (least, most *money.Money) {
 	return func(t *rx.Track) (*money.Money, *money.Money) {
+		minText := rc.Query(t, r.Min)
+		maxText := rc.Query(t, r.Max)
+		if minText == "" && maxText == "" {
+			return nil, nil
+		}
 		code := r.Currency(t)
-		read := func(word string) *money.Money {
-			text := rc.Query(t, word)
+		read := func(text string) *money.Money {
+			if text == "" {
+				return nil
+			}
 			amount, wrong := readAmount(text, code)
-			if text == "" || !wrong.Zero() {
+			if !wrong.Zero() {
 				return nil
 			}
 			return new(money.New(amount, code))
 		}
-		least, most := read(r.Min), read(r.Max)
+		least, most := read(minText), read(maxText)
 		if least != nil && most != nil && most.Amount < least.Amount {
 			return most, least
 		}
@@ -69,7 +76,6 @@ func (f Filter) words() []string {
 
 // says is the text of the chip, and whether the filter is on.
 func (f Filter) says(ctx context.Context, t *rx.Track, rc *router.Context) (string, bool) {
-	name := f.Label.Getter(ctx)(t)
 	value := ""
 	if f.Range != nil {
 		least, most := f.Range.Of(rc)(t)
@@ -82,13 +88,17 @@ func (f Filter) says(ctx context.Context, t *rx.Track, rc *router.Context) (stri
 		if asked == "" {
 			return "", false
 		}
-		chosen := []string{asked}
+		var chosen []string
 		if f.Several {
 			chosen = SplitWord(asked)
 		}
 		var names []string
 		for _, option := range f.Options(t) {
-			if slices.Contains(chosen, option.Value) {
+			matched := option.Value == asked
+			if f.Several {
+				matched = slices.Contains(chosen, option.Value)
+			}
+			if matched {
 				names = append(names, option.Label.Getter(ctx)(t))
 			}
 		}
@@ -98,8 +108,9 @@ func (f Filter) says(ctx context.Context, t *rx.Track, rc *router.Context) (stri
 		if f.Range == nil && len(f.Options(t)) > 0 {
 			return "", false
 		}
-		return name, true
+		return f.Label.Getter(ctx)(t), true
 	}
+	name := f.Label.Getter(ctx)(t)
 	return i18n.T(ctx, "web.filter.chip", i18n.Str("filter", name), i18n.Str("value", value)), true
 }
 

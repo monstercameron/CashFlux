@@ -153,6 +153,16 @@ func openingAttention(ctx context.Context, now rx.Getter[Opening]) h.Node {
 	})
 }
 
+// memoOpening caches the Opening value across the parts that read it (lead, pending, links,
+// attention) so a page's Opening getter runs once per change instead of once per sub-binding.
+func memoOpening(ctx context.Context, get rx.Getter[*Opening]) rx.Getter[*Opening] {
+	language := i18n.Locale(ctx)
+	return rx.NewMemoEqual(ctx, func(a, b *Opening) bool { return a == b }, func(t *rx.Track) *Opening {
+		language(t)
+		return get(t)
+	}).Get
+}
+
 // opening draws the parts there are. Each is drawn again only when it changes, so that a change
 // elsewhere does not take the focus from its buttons.
 func opening(ctx context.Context, get rx.Getter[*Opening]) h.Node {

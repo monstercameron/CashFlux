@@ -7,6 +7,7 @@ package design_test
 import (
 	"context"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -61,5 +62,27 @@ func TestOpeningPendingReservesOnlyWhileLoading(t *testing.T) {
 	s.WaitFor("pending cleared", func() bool { return len(s.QueryAll(`[data-pending="true"]`)) == 0 })
 	if len(s.QueryAll(`[data-pending="false"]`)) != 1 {
 		t.Fatalf("expected data-pending=false after answer arrived")
+	}
+}
+
+func TestOpeningGetterEvaluatesOncePerUpdate(t *testing.T) {
+	label := rx.New("First answer")
+	var calls atomic.Int32
+	get := func(t *rx.Track) *design.Opening {
+		calls.Add(1)
+		return &design.Opening{
+			Answer:    []design.Sentence{design.Written(design.Word("", label.Get(t)))},
+			Links:     []widgets.Action{{Label: kit.Lit("Inspect"), Href: "/transactions"}},
+			Attention: []design.Attention{{ID: "a1", Tone: design.Watch, Text: design.Written(design.Word("", "Check this")), Action: widgets.Action{Label: kit.Msg("t.move")}}},
+			More:      &widgets.Action{Label: kit.Lit("More"), Href: "/todo"},
+		}
+	}
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node { return design.OpeningPart(ctx, get) })
+	s.WaitFor("first answer", func() bool { return strings.Contains(s.Text(), "First answer") })
+	calls.Store(0)
+	label.Set("Second answer")
+	s.WaitFor("second answer", func() bool { return strings.Contains(s.Text(), "Second answer") })
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("Opening getter ran %d times for one update, want 1", got)
 	}
 }

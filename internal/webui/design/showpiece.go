@@ -402,7 +402,10 @@ func (s *stage) readout() h.Node { return s.reads(false) }
 // reads is readout beside the title, or below a control.
 func (s *stage) reads(below bool) h.Node {
 	now := func(t *rx.Track) PicturePart { part, _ := s.active(t); return part }
-	worst := func(t *rx.Track) PicturePart { return longestPart(s.parts(t)) }
+	worst := s.worstMemo
+	if worst == nil {
+		worst = func(t *rx.Track) PicturePart { return longestPart(s.parts(t)) }
+	}
 	belowText := boolText(below)
 	return h.Div(readRoomStyle.Sheet(), h.Data("below", belowText),
 		h.Div(readStyle.Sheet(), h.Data("reads", ""), h.Data("below", belowText),
