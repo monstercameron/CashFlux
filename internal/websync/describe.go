@@ -208,8 +208,8 @@ func lookupRecordNameIn(table, id string, ds store.Dataset) string {
 	return ""
 }
 
-// droppedBySnapshot identifies which commands from beforeRaw were dropped when afterRaw took
-// effect on a device, falling back to replaced household-value kinds when no audit entry exists.
+// droppedBySnapshot identifies which commands and un-audited household values from beforeRaw were
+// dropped when afterRaw took effect on a device.
 func droppedBySnapshot(beforeRaw, afterRaw []byte) []settings.DroppedChange {
 	beforeDS, err := store.Import(beforeRaw)
 	if err != nil {
@@ -230,18 +230,49 @@ func droppedBySnapshot(beforeRaw, afterRaw []byte) []settings.DroppedChange {
 		}
 		missing = append(missing, e)
 	}
-	if len(missing) > 0 {
-		return describeDroppedEntries(missing, beforeDS)
-	}
-	return replacedValueKindDrops(beforeDS, afterDS)
+	out := describeDroppedEntries(missing, beforeDS)
+	out = append(out, replacedValueKindDrops(beforeDS, afterDS, missing)...)
+	return out
 }
 
-func replacedValueKindDrops(beforeDS, afterDS store.Dataset) []settings.DroppedChange {
+func coveredKVKeys(entries []auditlog.Entry) map[syncengine.RecordKey]bool {
+	covered := make(map[syncengine.RecordKey]bool)
+	for _, e := range entries {
+		for _, c := range e.Changes {
+			if c.Table == "appkv" || c.Table == "settingskv" {
+				covered[syncengine.RecordKey{Table: c.Table, ID: c.ID}] = true
+			}
+		}
+	}
+	return covered
+}
+
+func replacedValueKindDrops(beforeDS, afterDS store.Dataset, droppedEntries []auditlog.Entry) []settings.DroppedChange {
+	covered := coveredKVKeys(droppedEntries)
+	beforeIDs := make(map[string]bool, len(beforeDS.AuditEntries))
+	for _, e := range beforeDS.AuditEntries {
+		beforeIDs[e.ID] = true
+	}
+	// Keys changed by a new normal audit entry in afterDS (when not lost on this device) were
+	// updated later rather than silently dropped.
+	for _, e := range afterDS.AuditEntries {
+		if beforeIDs[e.ID] || e.Whole {
+			continue
+		}
+		for _, c := range e.Changes {
+			if c.Table == "appkv" || c.Table == "settingskv" {
+				covered[syncengine.RecordKey{Table: c.Table, ID: c.ID}] = true
+			}
+		}
+	}
 	seen := map[string]bool{}
 	var out []settings.DroppedChange
-	checkMap := func(bm, am map[string]string) {
+	checkMap := func(table string, bm, am map[string]string) {
 		for k, bv := range bm {
-			if appstate.OfDevice(k) {
+			if appstate.OfDevice(k) || syncengine.IsAlertKey(table, k) {
+				continue
+			}
+			if covered[syncengine.RecordKey{Table: table, ID: k}] {
 				continue
 			}
 			av := am[k]
@@ -259,28 +290,38 @@ func replacedValueKindDrops(beforeDS, afterDS store.Dataset) []settings.DroppedC
 			}
 		}
 	}
-	checkMap(beforeDS.KV, afterDS.KV)
-	checkMap(beforeDS.SettingsKV, afterDS.SettingsKV)
+	checkMap("appkv", beforeDS.KV, afterDS.KV)
+	checkMap("settingskv", beforeDS.SettingsKV, afterDS.SettingsKV)
 	slices.SortFunc(out, func(a, b settings.DroppedChange) int { return cmp.Compare(a.Kind, b.Kind) })
 	return out
 }
 
-func combineDropsPreview(stored syncengine.StoredConflict, localDS, serverDS store.Dataset, now time.Time) []settings.DroppedChange {
-	preview := syncengine.PreviewCombineDatasetsAt(localDS, serverDS, stored.PendingChanges, stored.CollidingKeys, syncengine.PreferLocal, now)
-	if len(preview.Dropped) > 0 {
-		return describeDroppedEntries(preview.Dropped, serverDS, localDS)
-	}
-	// Fallback when colliding household values changed without audit entries.
-	if len(stored.CollidingKeys) == 0 {
-		return nil
+func unauditedValueDrops(
+	colliding []syncengine.RecordKey,
+	pending []store.RecordChange,
+	localDS, serverDS store.Dataset,
+	droppedEntries []auditlog.Entry,
+) []settings.DroppedChange {
+	covered := coveredKVKeys(droppedEntries)
+	keys := colliding
+	if len(keys) == 0 && len(pending) == 0 {
+		for k := range serverDS.KV {
+			keys = append(keys, syncengine.RecordKey{Table: "appkv", ID: k})
+		}
+		for k := range serverDS.SettingsKV {
+			keys = append(keys, syncengine.RecordKey{Table: "settingskv", ID: k})
+		}
 	}
 	seen := map[string]bool{}
 	var out []settings.DroppedChange
-	for _, k := range stored.CollidingKeys {
+	for _, k := range keys {
 		if k.Table != "appkv" && k.Table != "settingskv" {
 			continue
 		}
-		if appstate.OfDevice(k.ID) {
+		if appstate.OfDevice(k.ID) || covered[k] {
+			continue
+		}
+		if syncengine.IsJoinedWithoutLoss(k.Table, k.ID, pending, localDS, serverDS) {
 			continue
 		}
 		var lv, rv string
@@ -289,7 +330,11 @@ func combineDropsPreview(stored syncengine.StoredConflict, localDS, serverDS sto
 		} else {
 			lv, rv = localDS.SettingsKV[k.ID], serverDS.SettingsKV[k.ID]
 		}
-		if lv == rv {
+		if k.ID == prefs.StorageKey {
+			lv = prefs.WithConnectionOf(lv, "{}")
+			rv = prefs.WithConnectionOf(rv, "{}")
+		}
+		if rv == "" || rv == "{}" || lv == rv {
 			continue
 		}
 		vk := classifySavedKey(k.ID)
@@ -302,21 +347,41 @@ func combineDropsPreview(stored syncengine.StoredConflict, localDS, serverDS sto
 	return out
 }
 
-func settledSummaryCombine(summary syncengine.MergeSummary, localJSON, serverJSON []byte) *settings.SyncSettled {
-	var dropped []settings.DroppedChange
-	if len(summary.Dropped) > 0 {
-		var localDS, serverDS store.Dataset
-		if needsDatasetLookup(summary.Dropped) {
-			serverDS, _ = store.Import(serverJSON)
-			localDS, _ = store.Import(localJSON)
-		}
-		dropped = describeDroppedEntries(summary.Dropped, serverDS, localDS)
+func combineDropsPreview(stored syncengine.StoredConflict, localDS, serverDS store.Dataset, now time.Time) []settings.DroppedChange {
+	preview := syncengine.PreviewCombineDatasetsAt(localDS, serverDS, stored.PendingChanges, stored.CollidingKeys, syncengine.PreferLocal, now)
+	out := describeDroppedEntries(preview.Dropped, serverDS, localDS)
+	out = append(out, unauditedValueDrops(stored.CollidingKeys, stored.PendingChanges, localDS, serverDS, preview.Dropped)...)
+	return out
+}
+
+func settledSummaryCombine(summary syncengine.MergeSummary, stored syncengine.StoredConflict, localJSON, serverJSON []byte) *settings.SyncSettled {
+	var localDS, serverDS store.Dataset
+	needDecode := needsDatasetLookup(summary.Dropped) || hasCollidingKV(stored.CollidingKeys, stored.PendingChanges)
+	if needDecode {
+		serverDS, _ = store.Import(serverJSON)
+		localDS, _ = store.Import(localJSON)
+	}
+	dropped := describeDroppedEntries(summary.Dropped, serverDS, localDS)
+	if needDecode {
+		dropped = append(dropped, unauditedValueDrops(stored.CollidingKeys, stored.PendingChanges, localDS, serverDS, summary.Dropped)...)
 	}
 	return &settings.SyncSettled{
 		How:     settings.ResolveCombine,
 		Kept:    max(summary.KeptCommands, summary.LocalApplied),
 		Dropped: dropped,
 	}
+}
+
+func hasCollidingKV(colliding []syncengine.RecordKey, pending []store.RecordChange) bool {
+	if len(pending) == 0 {
+		return true
+	}
+	for _, k := range colliding {
+		if k.Table == "appkv" || k.Table == "settingskv" {
+			return true
+		}
+	}
+	return false
 }
 
 func needsDatasetLookup(entries []auditlog.Entry) bool {

@@ -78,6 +78,32 @@ func isAutoMergeableKey(table, id string) bool {
 	return isAlertKey(table, id) || isSavedListKey(table, id)
 }
 
+// IsAlertKey reports whether (table, id) is an alert value that sync always joins without loss.
+func IsAlertKey(table, id string) bool { return isAlertKey(table, id) }
+
+// IsJoinedWithoutLoss reports whether (table, id) will be joined by Combine both without losing
+// any item from either device (alerts, flat lists, timestamp maps, or item lists with no
+// colliding item edits).
+func IsJoinedWithoutLoss(table, id string, pending []store.RecordChange, localDS, serverDS store.Dataset) bool {
+	if isAlertKey(table, id) {
+		return true
+	}
+	spec, ok := findSavedListSpec(table, id)
+	if !ok {
+		return false
+	}
+	if spec.kind == listKindFlat || spec.kind == listKindTimestamps {
+		return true
+	}
+	before := listsBefore(pending)
+	was, changed := before[RecordKey{Table: table, ID: id}]
+	hasBefore := len(pending) > 0 && changed
+	mine := datasetValue(localDS, table, id)
+	theirs := datasetValue(serverDS, table, id)
+	_, itemConflict, mergedOK, err := mergeSavedList(spec, was, mine, theirs, hasBefore, PreferLocal)
+	return err == nil && mergedOK && !itemConflict
+}
+
 func allAutoMergeableKeys(keys map[RecordKey]struct{}) bool {
 	if len(keys) == 0 {
 		return false

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
@@ -342,4 +343,82 @@ func TestDroppedElsewhereNamedInOwnConflict(t *testing.T) {
 			t.Errorf("x00002 = %q, want second of A", got)
 		}
 	})
+}
+
+func (d *reviewDevice) setValue(ctx context.Context, kind kernel.Keyspace, key, raw string) {
+	d.t.Helper()
+	_, err := d.host.Kernel.Do(ctx, kernel.Command{Name: "test.value", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		return kernel.SetValue(tx, kind, key, raw)
+	}})
+	d.must("setValue "+key, err)
+}
+
+func hasDroppedKind(drops []settings.DroppedChange, kind string) bool {
+	for _, dc := range drops {
+		if dc.Kind == kind {
+			return true
+		}
+	}
+	return false
+}
+
+// N5: Household values without an audit entry (such as saved reports or layout) must be named
+// before the choice, in the settled summary, and on the losing device — both alone and alongside
+// another colliding edit.
+func TestUnauditedHouseholdValuesNamedInAllCases(t *testing.T) {
+	cases := []struct {
+		name     string
+		withEdit bool
+		key      string
+		valA     string
+		valB     string
+		space    kernel.Keyspace
+		wantKind string
+	}{
+		{"only-saved-reports", false, "cashflux:saved-reports", `{"r":"A"}`, `{"r":"B"}`, kernel.Values, "layout"},
+		{"both-saved-reports", true, "cashflux:saved-reports", `{"r":"A"}`, `{"r":"B"}`, kernel.Values, "layout"},
+		{"only-theme", false, "cashflux:prefs", `{"theme":"dark","weekStart":1}`, `{"theme":"light","weekStart":1}`, kernel.Values, "prefs"},
+		{"both-planning", true, "cashflux:planning:config", `{"x":1}`, `{"x":2}`, kernel.SettingValues, "planning"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			r2WithTimeout(t, 60*time.Second, func(ctx context.Context) {
+				devs := reviewCluster(t, ctx, "n5"+tc.name[:6], seedReviewHousehold(t, 30, 0))
+				a, b := devs[0], devs[1]
+
+				a.setValue(ctx, tc.space, tc.key, tc.valA)
+				b.setValue(ctx, tc.space, tc.key, tc.valB)
+				if tc.withEdit {
+					a.editNote(ctx, "x00001", "A")
+					b.editNote(ctx, "x00001", "B")
+				}
+				a.sync(ctx)
+				if st := b.sync(ctx); st != settings.SyncConflict {
+					t.Fatalf("expected conflict on B, got %s", st)
+				}
+				c, err := b.syncer.Conflict(ctx)
+				b.must("conflict", err)
+				if !hasDroppedKind(c.CombineDrops, tc.wantKind) {
+					t.Errorf("promised CombineDrops = %+v, missing %q", c.CombineDrops, tc.wantKind)
+				}
+				if err := b.syncer.Resolve(ctx, c.ID, settings.ResolveCombine); err != nil {
+					t.Fatal(err)
+				}
+				stB, err := b.syncer.SyncStatus(ctx)
+				b.must("status B", err)
+				if stB.Settled == nil || !hasDroppedKind(stB.Settled.Dropped, tc.wantKind) {
+					t.Errorf("Settled = %+v, missing dropped kind %q", stB.Settled, tc.wantKind)
+				}
+				reviewSettleAll(ctx, a, b)
+				assertReviewSame(t, a, b)
+				stA, err := a.syncer.SyncStatus(ctx)
+				a.must("status A", err)
+				if !hasDroppedKind(stA.ReplacedNames, tc.wantKind) {
+					t.Errorf("A ReplacedNames = %+v, missing %q", stA.ReplacedNames, tc.wantKind)
+				}
+			})
+		})
+	}
 }

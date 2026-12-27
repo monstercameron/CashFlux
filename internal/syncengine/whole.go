@@ -131,7 +131,7 @@ func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.Record
 	stale := droppedElsewhere(localDS.AuditEntries, localEntries, serverDS.AuditEntries, len(localPending) > 0, localDS, serverDS, refTime)
 	uf := buildConflictGraph(localSide, serverSide, localInfo.coupled, serverInfo.coupled, stale)
 	choice := resolveComponentChoices(uf, forced, localInfo, serverInfo, serverSide, localPending, colliding, localIdenticalOnlyKeys, serverIdenticalOnlyKeys, prefer)
-	resolveIdenticalPairs(choice, identicalPairs, localInfo, serverInfo, localIdenticalOnlyKeys, serverIdenticalOnlyKeys, prefer)
+	resolveIdenticalPairs(choice, identicalPairs, localInfo, serverInfo, localIdenticalOnlyKeys, serverIdenticalOnlyKeys, localDS, serverDS, prefer)
 
 	adjLocal, adjServer, adjustedLists := rollbackLosingCommandLists(localDS, serverDS, localInfo.coupled, serverInfo.coupled, choice, localTrans, serverTrans)
 	reapplyWinningStaleLists(stale, localDS, choice, &adjServer, &adjustedLists)
@@ -303,6 +303,7 @@ func resolveIdenticalPairs(
 	identicalPairs [][2]auditlog.Entry,
 	localInfo, serverInfo divergedInfo,
 	localIdenticalOnlyKeys, serverIdenticalOnlyKeys map[RecordKey]bool,
+	localDS, serverDS store.Dataset,
 	prefer MergePreference,
 ) {
 	known := knownRecordTables()
@@ -333,7 +334,11 @@ func resolveIdenticalPairs(
 	}
 	for k := range localIdenticalOnlyKeys {
 		if _, decided := choice[k]; !decided && serverIdenticalOnlyKeys[k] {
-			choice[k] = PreferServer
+			if (k.Table == valueTable || k.Table == settingValueTable) && datasetValue(localDS, k.Table, k.ID) != datasetValue(serverDS, k.Table, k.ID) {
+				choice[k] = prefer
+			} else {
+				choice[k] = PreferServer
+			}
 		}
 	}
 }
