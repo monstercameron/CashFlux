@@ -61,7 +61,7 @@ func TestNameTheFirstDebt(t *testing.T) {
 	s.WaitFor("the present step", has(s, "Step 3 of 9Pay off expensive debtOpen. Now. 6 debts. 1 without an interest rate"))
 	s.WaitFor("how far the plan is", has(s, "2 of 9 steps are done"))
 	said := along(s)
-	for _, want := range []string{"Done. You said so Dec 3", "Cannot be judged yet. Lasts 1.3 months", "Open. 2 debts"} {
+	for _, want := range []string{"Done. You said so Dec\u00a03", "Cannot be judged yet. Lasts 1.3 months", "Open. 2 debts"} {
 		if !strings.Contains(said, want) {
 			t.Errorf("%q is not on the path:\n%s", want, said)
 		}

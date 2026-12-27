@@ -27,9 +27,9 @@ func TestWhole(t *testing.T) {
 		code   string
 		want   string
 	}{
-		{18240037, "USD", "$182,400"}, {18240050, "USD", "$182,401"}, {-18240049, "USD", "\u2212$182,400"}, {-18240050, "USD", "\u2212$182,401"},
+		{18240037, "USD", "$182,400"}, {18240050, "USD", "$182,401"}, {-18240049, "USD", "\u2212\u2060$182,400"}, {-18240050, "USD", "\u2212\u2060$182,401"},
 		{49, "USD", "$0"}, {-49, "USD", "$0"}, {0, "USD", "$0"}, {5000, "JPY", "¥5,000"},
-		{math.MaxInt64, "USD", "$92,233,720,368,547,758"}, {math.MinInt64, "USD", "\u2212$92,233,720,368,547,758"},
+		{math.MaxInt64, "USD", "$92,233,720,368,547,758"}, {math.MinInt64, "USD", "\u2212\u2060$92,233,720,368,547,758"},
 	} {
 		if got := design.Whole(money.New(c.amount, c.code)); got != c.want {
 			t.Errorf("%d %s: got %q, want %q", c.amount, c.code, got, c.want)

@@ -134,8 +134,8 @@ func ends(ctx context.Context, write func(ctx context.Context, day, today time.T
 	name := func(day time.Time) string {
 		text := write(ctx, day, today)
 		// The year goes to what ends with the short form, with or without an article before it.
-		if short := design.DateText(day, design.DayShort); apart && strings.HasSuffix(text, short) {
-			return strings.TrimSuffix(text, short) + design.DateText(day, design.DayFull)
+		if short := strings.ReplaceAll(design.DateText(day, design.DayShort), " ", "\u00a0"); apart && strings.HasSuffix(text, short) {
+			return strings.TrimSuffix(text, short) + strings.ReplaceAll(design.DateText(day, design.DayFull), " ", "\u00a0")
 		}
 		return text
 	}

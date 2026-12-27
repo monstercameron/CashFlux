@@ -566,7 +566,7 @@ func TestSentencesOfTheKernel(t *testing.T) {
 		"The largest payment was Landlord, $900, Mar 31.":                 {Kind: assistant.SayLargest, Name: "Landlord", Amount: usd(90000), Day: march},
 		"The largest payment was $900, Mar 31.":                           {Kind: assistant.SayLargest, Amount: usd(90000), Day: march},
 		"You spent $900 in all from Mar 31 to May 1.":                     {Kind: assistant.SayOutOf, Amount: usd(90000), Day: march, Until: may},
-		"You paid CHF\u00a09: Bakery, Mar 31.":                            {Kind: assistant.SayPaid, Name: "Bakery", Amount: money.New(900, "CHF"), Day: march},
+		"You paid CHF 9: Bakery, Mar 31.":                                 {Kind: assistant.SayPaid, Name: "Bakery", Amount: money.New(900, "CHF"), Day: march},
 		"You paid $9, Mar 31.":                                            {Kind: assistant.SayPaid, Amount: usd(900), Day: march},
 		"You got $9: Aunt, Mar 31.":                                       {Kind: assistant.SayReceived, Name: "Aunt", Amount: usd(900), Day: march},
 		"You got $9, Mar 31.":                                             {Kind: assistant.SayReceived, Amount: usd(900), Day: march},

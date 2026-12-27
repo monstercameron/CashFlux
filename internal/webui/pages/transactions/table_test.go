@@ -124,7 +124,7 @@ func TestTableSaysWhatTheChosenRowsComeTo(t *testing.T) {
 	s := wide(t, page.Example(), "/transactions")
 	s.WaitFor("the table", has(s, "Greenleaf Foods"))
 	s.User.Click(s.QueryAll("tbody input[type=checkbox]")[0])
-	want := strings.TrimLeft(column(s, len(s.QueryAll("thead th"))-2)[0], "−-") + " spent"
+	want := strings.TrimLeft(column(s, len(s.QueryAll("thead th"))-2)[0], "−-\u2060") + " spent"
 	s.WaitFor(want, has(s, "1 selected", want))
 }
 

@@ -308,7 +308,7 @@ func TestCalendarSaysWhatADayCameTo(t *testing.T) {
 	s.WaitFor("the day", func() bool {
 		return slices.ContainsFunc(s.QueryAll("[aria-label]"), func(el *testkit.TestEl) bool {
 			name, _ := el.Attr("aria-label")
-			return strings.Contains(name, "December 22, 2 transactions, −$73.85 in all")
+			return strings.Contains(webuitest.PlainText(name), "December 22, 2 transactions, −$73.85 in all")
 		})
 	})
 	s.WaitFor("its list with the sum", has(s, "Corner Market", "−$73.85"))

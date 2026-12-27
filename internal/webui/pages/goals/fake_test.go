@@ -278,7 +278,7 @@ func (s screen) drawer() string {
 	for _, el := range s.QueryAll(`[role="dialog"]`) {
 		out += el.Text()
 	}
-	return out
+	return webuitest.PlainText(out)
 }
 
 func (s screen) drawerSays(texts ...string) {

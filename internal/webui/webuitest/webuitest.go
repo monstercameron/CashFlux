@@ -97,6 +97,16 @@ type Screen struct {
 	tb   testing.TB
 }
 
+// plainText removes invisible line-break joiners (U+2060) and turns non-breaking spaces (U+00A0)
+// into ordinary spaces so page tests read screen text the way a person does.
+var plainText = strings.NewReplacer("\u2060", "", "\u00a0", " ")
+
+// PlainText normalizes invisible line-break characters (U+2060 and U+00A0) for readable assertions.
+func PlainText(text string) string { return plainText.Replace(text) }
+
+// Text returns the page's visible text with invisible line-break characters normalized.
+func (s *Screen) Text() string { return PlainText(s.TestDOM.Text()) }
+
 // Open opens a page at address, which may have a query. path is where the page lives.
 func (a *App) Open(tb testing.TB, path, address string, page router.PageFunc, copy i18n.Catalog) *Screen {
 	tb.Helper()

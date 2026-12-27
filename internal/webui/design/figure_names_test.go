@@ -174,7 +174,7 @@ func TestAnEstimateHasNoCents(t *testing.T) {
 	for _, row := range o.rows(rx.Untracked()) {
 		said = append(said, row.Reading)
 	}
-	if got := strings.Join(said, " "); got != "+$1,715,000 \u2212$50 7%" {
+	if got := strings.Join(said, " "); got != "+$1,715,000 \u2212\u2060$50 7%" {
 		t.Errorf("the rows say %s", got)
 	}
 }

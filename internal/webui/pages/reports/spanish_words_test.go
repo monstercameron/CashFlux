@@ -39,8 +39,8 @@ func TestSpanishWhenDaysAndPercent(t *testing.T) {
 		Span:  reports.Span{From: from, To: today, Days: 10, Time: reports.Time{Kind: reports.Days}},
 	}
 	got := when(ctx, p)
-	if !strings.Contains(got, "entre el 1 dic y hoy") {
-		t.Errorf("when() = %q, want 'entre el 1 dic y hoy'", got)
+	if !strings.Contains(got, "entre el\u00a01\u00a0dic y hoy") {
+		t.Errorf("when() = %q, want 'entre el\\u00a01\\u00a0dic y hoy'", got)
 	}
 	pct := 42
 	if gotPct := percent(ctx, reports.Line{Percent: &pct, Amount: money.New(100, "USD")}); gotPct != "42 %" {
@@ -120,17 +120,17 @@ func TestSpanishTaxesAroundJanuaryDueDate(t *testing.T) {
 			name:        "Dec 31 default",
 			now:         day(2026, time.December, 31),
 			asked:       0,
-			wantOpening: []string{"en 2026 hasta ahora", "como tarde el 15 ene 2027"},
+			wantOpening: []string{"en 2026 hasta ahora", "como tarde el\u00a015\u00a0ene\u00a02027"},
 			wantTitle:   "Impuestos por enviar de 2026",
-			wantLastDue: "El último pago de 2026 vence el 15 ene 2027.",
+			wantLastDue: "El último pago de 2026 vence el\u00a015\u00a0ene\u00a02027.",
 		},
 		{
 			name:        "Jan 5 default",
 			now:         day(2027, time.January, 5),
 			asked:       0,
-			wantOpening: []string{"en 2026.", "como tarde el 15 ene."},
+			wantOpening: []string{"en 2026.", "como tarde el\u00a015\u00a0ene."},
 			wantTitle:   "Impuestos por enviar de 2026",
-			wantLastDue: "El último pago de 2026 vence el 15 ene.",
+			wantLastDue: "El último pago de 2026 vence el\u00a015\u00a0ene.",
 		},
 		{
 			name:        "Jan 15 last payment day",

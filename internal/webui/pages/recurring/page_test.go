@@ -318,7 +318,7 @@ func TestMarkAsPaidAndUndo(t *testing.T) {
 	s.WaitFor("the message", has(s, "City Power marked as paid, $96 booked from Everyday Checking"))
 	s.WaitFor("the late group to go", lacks(s, "Was due"))
 	booked := kerneltest.All(t, app.Fixture, kernel.Transactions)
-	if len(booked) != 1 || booked[0].Amount != usd(-96_00) || booked[0].Note != "Due Mar 14" {
+	if len(booked) != 1 || booked[0].Amount != usd(-96_00) || booked[0].Note != "Due Mar\u00a014" {
 		t.Errorf("booked %+v", booked)
 	}
 	s.Press("button", "Undo")

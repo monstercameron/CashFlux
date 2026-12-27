@@ -133,14 +133,14 @@ func TestCalendarDayTitle(t *testing.T) {
 	bundle.AddCatalog("en", Copy)
 	ctx := i18n.WithBundle(context.Background(), bundle)
 	today := dec(22)
-	if got := chosenDayTitle(ctx, []time.Time{dec(4), dec(5), dec(6)}, today); got != "Dec 4 to Dec 6" {
+	if got := chosenDayTitle(ctx, []time.Time{dec(4), dec(5), dec(6)}, today); got != "Dec\u00a04 to Dec\u00a06" {
 		t.Errorf("run title: got %q", got)
 	}
 	if got := chosenDayTitle(ctx, []time.Time{dec(4), dec(6), dec(10), dec(18)}, today); got != "4 days" {
 		t.Errorf("count title: got %q", got)
 	}
 	cross := []time.Time{time.Date(2026, time.December, 31, 0, 0, 0, 0, time.UTC), time.Date(2027, time.January, 1, 0, 0, 0, 0, time.UTC)}
-	if got := chosenDayTitle(ctx, cross, today); got != "Dec 31, 2026 to Jan 1, 2027" {
+	if got := chosenDayTitle(ctx, cross, today); got != "Dec\u00a031,\u00a02026 to Jan\u00a01,\u00a02027" {
 		t.Errorf("cross-year title: got %q", got)
 	}
 }

@@ -4,10 +4,14 @@ package design
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 )
+
+// wholeDate replaces ordinary spaces with non-breaking spaces so a date stays on one line.
+func wholeDate(s string) string { return strings.ReplaceAll(s, " ", "\u00a0") }
 
 // Day writes a day the way a person would say it: "today", "Friday" within a week of today,
 // "Apr 3" this year, "Apr 3, 2027" otherwise. Both days come from the kernel. It is for a day in a sentence,
@@ -25,11 +29,11 @@ func dayAs(ctx context.Context, day, today time.Time, write func(day time.Time, 
 	case days >= -1 && days <= 1:
 		return i18n.T(ctx, [...]string{"web.day.yesterday", "web.day.today", "web.day.tomorrow"}[days+1])
 	case days > 1 && days < 7:
-		return write(day, DayInWeek)
+		return wholeDate(write(day, DayInWeek))
 	case day.Year() == today.Year():
-		return write(day, DayShort)
+		return wholeDate(write(day, DayShort))
 	}
-	return write(day, DayFull)
+	return wholeDate(write(day, DayFull))
 }
 
 // Month writes a month: "March 2026".

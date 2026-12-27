@@ -180,7 +180,7 @@ func ValueText(ctx context.Context, value any) string {
 	case money.Rate:
 		return RateText(v)
 	case time.Time:
-		return DateText(v, DayFull)
+		return wholeDate(DateText(v, DayFull))
 	case []string:
 		return ValueText(ctx, strings.Join(v, ", "))
 	}
