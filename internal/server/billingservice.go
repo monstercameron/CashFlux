@@ -217,8 +217,16 @@ func (s *billingServer) runPortal(ctx context.Context, provider PaymentProvider,
 }
 
 func (s *billingServer) getBillingStatus(userID string) (backendrpc.GetBillingStatusResponse, *billingOpError) {
+	suspended := false
+	if s.store != nil {
+		var err error
+		suspended, err = s.store.IsUserSuspended(userID)
+		if err != nil {
+			return backendrpc.GetBillingStatusResponse{}, &billingOpError{reason: ErrorReasonInternal, message: "suspension check failed"}
+		}
+	}
 	if !s.cfg.Billing || s.store == nil {
-		return backendrpc.GetBillingStatusResponse{Status: "disabled", Active: true}, nil
+		return backendrpc.GetBillingStatusResponse{Status: "disabled", Active: !suspended}, nil
 	}
 	sub, found, err := s.store.GetSubscription(userID)
 	if err != nil {
@@ -230,7 +238,7 @@ func (s *billingServer) getBillingStatus(userID string) (backendrpc.GetBillingSt
 	resp := backendrpc.GetBillingStatusResponse{
 		Status: sub.Status,
 		Plan:   sub.Plan,
-		Active: subscriptionCloudActive(sub, timeNowUTC()),
+		Active: !suspended && subscriptionCloudActive(sub, timeNowUTC()),
 	}
 	if !sub.CurrentPeriodEnd.IsZero() {
 		resp.CurrentPeriodEnd = sub.CurrentPeriodEnd.UTC().Format(time.RFC3339)
