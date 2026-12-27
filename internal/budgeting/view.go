@@ -227,17 +227,19 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 		if ended {
 			// An ended period has no bills still to come, only what was already paid by transfer.
 			var paid money.Money
-			paid, err = PaidByTransferWithAccounts(commitBudget, in.Recurring, periodTxns, in.Accounts, start, end, st.Remaining.Currency, in.Rates)
+			var transferItems []CommittedItem
+			paid, transferItems, err = paidByTransferWithAccounts(commitBudget, in.Recurring, periodTxns, in.Accounts, start, end, st.Remaining.Currency, in.Rates)
 			if err == nil {
 				var free money.Money
 				free, err = PeriodLeft(st.Remaining, paid)
 				if err == nil {
 					cur := st.Remaining.Currency
 					v.Committed = CommittedResult{
-						Required:       money.Zero(cur),
-						PaidByTransfer: paid,
-						Committed:      money.Zero(cur),
-						Free:           free,
+						Required:            money.Zero(cur),
+						PaidByTransfer:      paid,
+						PaidByTransferItems: transferItems,
+						Committed:           money.Zero(cur),
+						Free:                free,
 					}
 					v.FreeAfterCommitted = free
 				}

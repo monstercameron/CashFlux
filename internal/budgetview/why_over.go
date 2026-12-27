@@ -12,13 +12,14 @@ import (
 // before it.
 func ExplainOver(status budgeting.Status, topShop int64, count int, previousSpent int64, previousCount int) (whyover.Result, bool) {
 	return whyover.Explain(whyover.Input{
-		LimitMinor:      status.Limit.Amount,
-		SpentMinor:      status.Spent.Amount,
-		TopDriverMinor:  topShop,
-		Count:           count,
-		PriorSpentMinor: previousSpent,
-		PriorCount:      previousCount,
-		ElapsedBP:       int(status.Projection.Elapsed * 10000), // a share of the period, not money
-		ProjectedMinor:  status.Projection.Projected.Amount,
+		LimitMinor:          status.Limit.Amount,
+		SpentMinor:          status.Spent.Amount,
+		PaidByTransferMinor: status.Committed.PaidByTransfer.Amount,
+		TopDriverMinor:      topShop,
+		Count:               count,
+		PriorSpentMinor:     previousSpent,
+		PriorCount:          previousCount,
+		ElapsedBP:           int(status.Projection.Elapsed * 10000), // a share of the period, not money
+		ProjectedMinor:      status.Projection.Projected.Amount,
 	})
 }

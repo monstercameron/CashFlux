@@ -394,6 +394,7 @@ def whyReasonCode : WhyReason → Nat
   | .pricier => 3
   | .earlyPace => 4
   | .steady => 5
+  | .paidByTransfer => 6
 
 def aiVerdictCode : AIVerdict → Nat
   | .fits => 0
@@ -401,16 +402,16 @@ def aiVerdictCode : AIVerdict → Nat
   | .noPrice => 2
   | .tooMuch => 3
 
-/-- Kind 0 (16 fields): whyover.Explain. -/
-def whyOverRow (limit spent topDriver : Int) (count : Nat) (priorSpent : Int)
+/-- Kind 0 (17 fields): whyover.Explain (including PaidByTransferMinor). -/
+def whyOverRow (limit spent pbt topDriver : Int) (count : Nat) (priorSpent : Int)
     (priorCount elapsedBP : Nat) (projected : Int) : String :=
-  match whyOverModel limit spent topDriver count priorSpent priorCount elapsedBP projected with
+  match whyOverModel limit spent pbt topDriver count priorSpent priorCount elapsedBP projected with
   | none =>
-    "\t".intercalate ["0", toString limit, toString spent, toString topDriver, toString count,
+    "\t".intercalate ["0", toString limit, toString spent, toString pbt, toString topDriver, toString count,
       toString priorSpent, toString priorCount, toString elapsedBP, toString projected,
       "0", "0", "0", "0", "0", "0", "0"]
   | some r =>
-    "\t".intercalate ["0", toString limit, toString spent, toString topDriver, toString count,
+    "\t".intercalate ["0", toString limit, toString spent, toString pbt, toString topDriver, toString count,
       toString priorSpent, toString priorCount, toString elapsedBP, toString projected,
       "1", toString (whyReasonCode r.reason), toString r.overMinor, toString r.projectedOverMinor,
       toString r.topDriverShareBP, toString r.avgMinor, toString r.priorAvgMinor]
@@ -463,31 +464,35 @@ def assistantParityRow (limit spent : Int) (pbt : Nat) : String :=
     toString r.trulyLeft, toString (b01 r.isOver), toString r.overBy]
 
 def explainVectors : List String :=
-  let fixedWhy : List (Int × Int × Int × Nat × Int × Nat × Nat × Int) := [
-    (0, 10000, 10000, 1, 0, 0, 5000, 20000),                       -- limit 0 -> none
-    (40000, 55000, 12000, 5, 30000, 5, 5000, 55000),               -- oneCharge (12000/15000 = 80%)
-    (40000, 55000, 20000, 3, 30000, 3, 5000, 55000),               -- oneCharge capped at 10000bp
-    (40000, 55000, 3000,  10, 25000, 4, 5000, 55000),              -- moreOften
-    (40000, 55000, 3000,  5,  30000, 5, 5000, 55000),              -- pricier
-    (40000, 55000, 3000,  10, 10000, 4, 5000, 55000),              -- both jumped -> count vs avg tie-break
-    (40000, 55000, 3000,  6,  0,     0, 5000, 55000),              -- no prior -> steady
-    (40000, 25000, 5000,  3,  0,     0, 5000, 50000),              -- earlyPace
-    (40000, 25000, 5000,  3,  0,     0, 2499, 50000),              -- too early (< 25%) -> none
-    (500000000000000, 1000000000000000, 1000000000000000, 10, 0, 0, 5000, 1000000000000000), -- 1e15 no overflow!
-    (999999999999999, 1000000000000000, 1000000000000000, 10, 0, 0, 5000, 1000000000000000), -- over=1, 1e15 no overflow!
-    (1000000000000000, 1500000000000000, 100000000000000, 1, 1000000000000000, 1, 5000, 1500000000000000) -- 1e15 pricier
+  let fixedWhy : List (Int × Int × Int × Int × Nat × Int × Nat × Nat × Int) := [
+    (0, 10000, 0, 10000, 1, 0, 0, 5000, 20000),                       -- limit 0 -> none
+    (40000, 55000, 0, 12000, 5, 30000, 5, 5000, 55000),               -- oneCharge (12000/15000 = 80%)
+    (40000, 55000, 0, 20000, 3, 30000, 3, 5000, 55000),               -- oneCharge capped at 10000bp
+    (40000, 55000, 0, 3000,  10, 25000, 4, 5000, 55000),              -- moreOften
+    (40000, 55000, 0, 3000,  5,  30000, 5, 5000, 55000),              -- pricier
+    (40000, 55000, 0, 3000,  10, 10000, 4, 5000, 55000),              -- both jumped -> count vs avg tie-break
+    (40000, 55000, 0, 3000,  6,  0,     0, 5000, 55000),              -- no prior -> steady
+    (40000, 25000, 0, 5000,  3,  0,     0, 5000, 50000),              -- earlyPace
+    (40000, 25000, 0, 5000,  3,  0,     0, 2499, 50000),              -- too early (< 25%) -> none
+    (130000, 0,     140000, 0,     0, 0, 0, 1000, 140000),            -- Fault 3 exact: $1,300 limit, $0 spent, $1,400 transfer -> paidByTransfer by $100
+    (130000, 30000, 110000, 30000, 1, 0, 0, 5000, 140000),            -- mixed spend + transfer -> paidByTransfer by $100
+    (130000, 180000, 5000, 150000, 2, 0, 0, 5000, 185000),            -- spend dominates over small transfer -> oneCharge
+    (500000000000000, 1000000000000000, 0, 1000000000000000, 10, 0, 0, 5000, 1000000000000000), -- 1e15 no overflow!
+    (999999999999999, 1000000000000000, 0, 1000000000000000, 10, 0, 0, 5000, 1000000000000000), -- over=1, 1e15 no overflow!
+    (1000000000000000, 1500000000000000, 0, 100000000000000, 1, 1000000000000000, 1, 5000, 1500000000000000) -- 1e15 pricier
   ]
   let randWhy := (randoms 7801 40).map fun seed =>
     let p (k : Nat) := next (seed + 13 * k) / 2 ^ 20
     let lim : Int := ((p 1 % 60000 + 1000 : Nat) : Int)
     let spent : Int := ((p 2 % 90000 + 500 : Nat) : Int)
+    let pbt : Int := if p 9 % 4 = 0 then ((p 10 % 50000 : Nat) : Int) else 0
     let td : Int := ((p 3 % 40000 : Nat) : Int)
     let cnt := (p 4 % 15) + 1
     let pSpent : Int := if p 5 % 4 = 0 then 0 else ((p 5 % 60000 + 500 : Nat) : Int)
     let pCnt := if pSpent = 0 then 0 else (p 6 % 12) + 1
     let elap := p 7 % 10001
-    let proj : Int := spent + ((p 8 % 40000 : Nat) : Int)
-    (lim, spent, td, cnt, pSpent, pCnt, elap, proj)
+    let proj : Int := spent + pbt + ((p 8 % 40000 : Nat) : Int)
+    (lim, spent, pbt, td, cnt, pSpent, pCnt, elap, proj)
   let fixedTrueUp : List (Nat × Bool × Bool × Bool × Nat × Int × Int) := [
     (0, true,  false, false, 6, 40000, 48000), -- USD: fires 48000
     (0, true,  false, false, 6, 40000, 42000), -- USD: < 110% -> none
@@ -555,7 +560,7 @@ def explainVectors : List String :=
     (40000,  40000,  0),      -- exact limit -> $0 left, not over
     (40000,  52000,  0)       -- ordinary over -> Over by $120
   ]
-  (fixedWhy ++ randWhy).map (fun (l, s, td, c, ps, pc, el, pr) => whyOverRow l s td c ps pc el pr) ++
+  (fixedWhy ++ randWhy).map (fun (l, s, pb, td, c, ps, pc, el, pr) => whyOverRow l s pb td c ps pc el pr) ++
   fixedTrueUp.map (fun (c, m, sv, tr, mo, l, lr) => trueUpRow c m sv tr mo l lr) ++
   (fixedPace ++ randPace).map (fun (l, s, cm, el, sp, sv) => paceMarkerRow l s cm el sp sv) ++
   fixedAvg.map (fun (n, s0, s1, s2, s3) => avgSpentRow n s0 s1 s2 s3) ++

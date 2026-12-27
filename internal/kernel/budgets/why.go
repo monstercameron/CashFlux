@@ -3,6 +3,7 @@
 package budgets
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -26,6 +27,7 @@ const shopsShown = 5
 var reasons = map[whyover.Reason]Reason{
 	whyover.ReasonOneCharge: OneShop, whyover.ReasonMoreOften: MoreOften, whyover.ReasonPricier: Pricier,
 	whyover.ReasonEarlyPace: TooFast, whyover.ReasonSteady: NoSingleCause,
+	whyover.ReasonPaidByTransfer: BillsPaidByTransfer,
 }
 
 func (s service) Why(ctx context.Context, id string, day time.Time) (Why, error) {
@@ -274,6 +276,14 @@ func (p picture) why(line Line, v budgeting.ViewBudget, shopName func(string) st
 	out.Reason = reasons[found.Reason]
 	out.By = money.New(max(found.OverMinor, found.ProjectedOverMinor), code)
 	out.Average, out.PreviousAverage = money.New(found.AvgMinor, code), money.New(found.PriorAvgMinor, code)
+	for _, bill := range v.Committed.PaidByTransferItems {
+		out.TransferBills = append(out.TransferBills, Bill{
+			RecurringID: bill.RecurringID, Name: bill.Label, Amount: bill.Amount, Due: bill.Due,
+		})
+	}
+	slices.SortFunc(out.TransferBills, func(a, b Bill) int {
+		return cmp.Or(cmp.Compare(b.Amount.Amount, a.Amount.Amount), cmp.Compare(a.Name, b.Name), cmp.Compare(a.RecurringID, b.RecurringID))
+	})
 	return out, nil
 }
 

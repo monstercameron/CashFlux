@@ -49,6 +49,7 @@ func CommittedWithAccounts(budget domain.Budget, recurrings []domain.Recurring, 
 	var committedRaw int64
 	var paidByTransferRaw int64
 	var items []CommittedItem
+	var transferItems []CommittedItem
 	claimed := make([]bool, len(posted))
 	var acctByID map[string]domain.Account
 	if len(accounts) > 0 {
@@ -111,6 +112,9 @@ func CommittedWithAccounts(budget domain.Budget, recurrings []domain.Recurring, 
 			if err != nil {
 				return CommittedResult{}, fmt.Errorf("sum transfer-paid recurring amounts: %w", err)
 			}
+			transferItems = append(transferItems, CommittedItem{
+				RecurringID: r.ID, Label: r.Label, Amount: money.New(transferPaid, cur), Due: days[0],
+			})
 		}
 		notPosted := expected - postedCount
 		if notPosted <= 0 {
@@ -136,11 +140,12 @@ func CommittedWithAccounts(budget domain.Budget, recurrings []domain.Recurring, 
 	}
 	if afterTransfer.Amount <= 0 {
 		return CommittedResult{
-			Required:       money.New(committedRaw, cur),
-			PaidByTransfer: money.New(paidByTransferRaw, cur),
-			Committed:      money.Zero(cur),
-			Free:           afterTransfer,
-			Items:          items,
+			Required:            money.New(committedRaw, cur),
+			PaidByTransfer:      money.New(paidByTransferRaw, cur),
+			PaidByTransferItems: transferItems,
+			Committed:           money.Zero(cur),
+			Free:                afterTransfer,
+			Items:               items,
 		}, nil
 	}
 	committed := committedRaw
@@ -148,11 +153,12 @@ func CommittedWithAccounts(budget domain.Budget, recurrings []domain.Recurring, 
 		committed = afterTransfer.Amount
 	}
 	return CommittedResult{
-		Required:       money.New(committedRaw, cur),
-		PaidByTransfer: money.New(paidByTransferRaw, cur),
-		Committed:      money.New(committed, cur),
-		Free:           money.New(afterTransfer.Amount-committed, cur),
-		Items:          items,
+		Required:            money.New(committedRaw, cur),
+		PaidByTransfer:      money.New(paidByTransferRaw, cur),
+		PaidByTransferItems: transferItems,
+		Committed:           money.New(committed, cur),
+		Free:                money.New(afterTransfer.Amount-committed, cur),
+		Items:               items,
 	}, nil
 }
 
@@ -188,7 +194,13 @@ func StatusLeft(s Status) (money.Money, error) {
 // ended periods still know what was paid by transfer while reporting nothing
 // still to come.
 func PaidByTransferWithAccounts(budget domain.Budget, recurrings []domain.Recurring, posted []domain.Transaction, accounts []domain.Account, start, end time.Time, targetCurrency string, rates currency.Rates) (money.Money, error) {
+	paid, _, err := paidByTransferWithAccounts(budget, recurrings, posted, accounts, start, end, targetCurrency, rates)
+	return paid, err
+}
+
+func paidByTransferWithAccounts(budget domain.Budget, recurrings []domain.Recurring, posted []domain.Transaction, accounts []domain.Account, start, end time.Time, targetCurrency string, rates currency.Rates) (money.Money, []CommittedItem, error) {
 	var paidRaw int64
+	var items []CommittedItem
 	claimed := make([]bool, len(posted))
 	var acctByID map[string]domain.Account
 	if len(accounts) > 0 {
@@ -203,7 +215,7 @@ func PaidByTransferWithAccounts(budget domain.Budget, recurrings []domain.Recurr
 		}
 		mag, err := money.Abs(r.Amount.Amount)
 		if err != nil {
-			return money.Money{}, fmt.Errorf("recurring %q magnitude: %w", r.ID, err)
+			return money.Money{}, nil, fmt.Errorf("recurring %q magnitude: %w", r.ID, err)
 		}
 		if mag == 0 {
 			continue
@@ -214,16 +226,19 @@ func PaidByTransferWithAccounts(budget domain.Budget, recurrings []domain.Recurr
 		}
 		_, transferPaid, err := claimPostedMatchesWithRates(budget, posted, claimed, acctByID, r, mag, len(days), start, end, targetCurrency, rates)
 		if err != nil {
-			return money.Money{}, err
+			return money.Money{}, nil, err
 		}
 		if transferPaid > 0 {
 			paidRaw, err = money.Add(paidRaw, transferPaid)
 			if err != nil {
-				return money.Money{}, fmt.Errorf("sum transfer-paid recurring amounts: %w", err)
+				return money.Money{}, nil, fmt.Errorf("sum transfer-paid recurring amounts: %w", err)
 			}
+			items = append(items, CommittedItem{
+				RecurringID: r.ID, Label: r.Label, Amount: money.New(transferPaid, targetCurrency), Due: days[0],
+			})
 		}
 	}
-	return money.New(paidRaw, targetCurrency), nil
+	return money.New(paidRaw, targetCurrency), items, nil
 }
 
 // PartitionCommitted splits remaining money into the meter's committed segment,
@@ -283,6 +298,9 @@ type CommittedResult struct {
 	Free money.Money
 	// Items enumerates each still-unpaid commitment for the explainer caption.
 	Items []CommittedItem
+	// PaidByTransferItems enumerates each recurring bill settled by outgoing
+	// transfer this period so explainers can name the bills behind PaidByTransfer.
+	PaidByTransferItems []CommittedItem
 }
 
 // amountTolerance is the minor-unit slack allowed when matching a posted

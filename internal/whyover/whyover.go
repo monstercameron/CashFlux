@@ -40,6 +40,9 @@ const (
 	// ReasonSteady: genuinely spread out — no single charge, count change, or
 	// price change explains it. Saying so is more honest than inventing a cause.
 	ReasonSteady
+	// ReasonPaidByTransfer: recurring bills paid by outgoing transfer (which
+	// sit outside expense spend totals) pushed the budget over its limit.
+	ReasonPaidByTransfer
 )
 
 // String returns a stable, non-localized token for logs and test names. The
@@ -56,6 +59,8 @@ func (r Reason) String() string {
 		return "early-pace"
 	case ReasonSteady:
 		return "steady"
+	case ReasonPaidByTransfer:
+		return "paid-by-transfer"
 	}
 	return "none"
 }
@@ -81,8 +86,12 @@ const (
 // positive magnitude in minor units of the budget's own currency — the caller
 // converts, so this package never touches a rate table.
 type Input struct {
-	// LimitMinor is the budget's limit; SpentMinor is spend to date.
+	// LimitMinor is the budget's limit; SpentMinor is expense spend to date.
 	LimitMinor, SpentMinor int64
+	// PaidByTransferMinor is the total of recurring bills in this period
+	// settled by outgoing transfers (outside SpentMinor, but deducted from
+	// what the budget has left).
+	PaidByTransferMinor int64
 	// TopDriverMinor is the largest single MERCHANT's contribution this period
 	// (budgeting.TopDrivers aggregates a merchant's charges, so ten coffee runs
 	// count as one driver — which is what "one charge blew it" should mean).
@@ -140,7 +149,8 @@ func Explain(in Input) (Result, bool) {
 	}
 	res.CountDelta = in.Count - in.PriorCount
 
-	over := in.SpentMinor - in.LimitMinor
+	paidByTransfer := max(in.PaidByTransferMinor, 0)
+	over := (in.SpentMinor - in.LimitMinor) + paidByTransfer
 	if over <= 0 {
 		// Not over yet. The only finding available is that the current rate lands
 		// over — and only once enough of the period has elapsed for the linear
@@ -159,6 +169,12 @@ func Explain(in Input) (Result, bool) {
 	}
 
 	res.OverMinor = over
+	if paidByTransfer > 0 && (in.SpentMinor <= in.LimitMinor ||
+		(paidByTransfer >= in.TopDriverMinor && geScaled(paidByTransfer, bpScale, over, oneChargeShareBP))) {
+		res.Reason = ReasonPaidByTransfer
+		res.TopDriverShareBP = scaledQuotientCapped(paidByTransfer, bpScale, over, bpScale)
+		return res, true
+	}
 	res.TopDriverShareBP = scaledQuotientCapped(in.TopDriverMinor, bpScale, over, bpScale)
 
 	// 1. One purchase did it. Checked first because when it is true, the count and

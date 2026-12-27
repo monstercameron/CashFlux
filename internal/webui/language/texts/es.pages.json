@@ -9395,6 +9395,11 @@
 			"one": "Viene de {count} pago.",
 			"other": "Es la suma de {count} pagos, sin una sola causa."
 		},
+		"web.budgets.why.paid-by-transfer": {
+			"zero": "Las facturas pagadas por transferencia sumaron {amount}.",
+			"one": "Una factura pagada por transferencia lo superó: {bills} ({amount}).",
+			"other": "Las facturas pagadas por transferencia lo superaron: {bills} ({amount})."
+		},
 		"web.bytes.byte": {
 			"one": "{size} byte",
 			"other": "{size} bytes"

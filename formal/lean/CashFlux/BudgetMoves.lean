@@ -1309,6 +1309,7 @@ inductive WhyReason where
   | pricier
   | earlyPace
   | steady
+  | paidByTransfer
   deriving DecidableEq, Repr
 
 /-- Output of `whyover.Explain` (`internal/whyover/whyover.go:100`). -/
@@ -1340,44 +1341,51 @@ def whyOverOverReason (topDriver : Int) (share : Int) (count priorCount : Nat)
   else .steady
 
 /-- Exact arbitrary-precision integer model of `whyover.Explain` (`internal/whyover/whyover.go:128`).
-Inputs carry non-negative minor-unit figures (`limit, spent, topDriver, priorSpent, projected`). -/
-def whyOverModel (limit spent topDriver : Int) (count : Nat)
+Inputs carry non-negative minor-unit figures (`limit, spent, paidByTransfer, topDriver, priorSpent, projected`). -/
+def whyOverModel (limit spent paidByTransfer topDriver : Int) (count : Nat)
     (priorSpent : Int) (priorCount elapsedBP : Nat) (projected : Int) : Option WhyOverOut :=
   if limit ≤ 0 then none
   else
+    let pbt := max paidByTransfer 0
     let hasComp := decide (0 < priorCount) || decide (0 < priorSpent)
     let avg : Int := if 0 < count then spent.tdiv count else 0
     let priorAvg : Int := if 0 < priorCount then priorSpent.tdiv priorCount else 0
     let countDelta : Int := (count : Int) - (priorCount : Int)
-    let over := spent - limit
+    let over := (spent - limit) + pbt
     if over ≤ 0 then
       let projOver := projected - limit
       if projOver ≤ 0 ∨ elapsedBP < 2500 then none
       else
         let share : Int := if 0 < spent then (topDriver * 10000).tdiv spent else 0
         some ⟨.earlyPace, 0, projOver, share, countDelta, avg, priorAvg, hasComp⟩
+    else if 0 < pbt ∧ (spent ≤ limit ∨ (topDriver ≤ pbt ∧ over * 6000 ≤ pbt * 10000)) then
+      let rawShare : Int := (pbt * 10000).tdiv over
+      let share := min rawShare 10000
+      some ⟨.paidByTransfer, over, 0, share, countDelta, avg, priorAvg, hasComp⟩
     else
       let rawShare : Int := (topDriver * 10000).tdiv over
       let share := min rawShare 10000
       let r := whyOverOverReason topDriver share count priorCount avg priorAvg countDelta
       some ⟨r, over, 0, share, countDelta, avg, priorAvg, hasComp⟩
 
-/-- **`whyover.Explain` conserves overspending (`limit + over = spent` when over, and
-`limit + projectedOver = projected` on `earlyPace`), caps `topDriverShareBP ≤ 10000` when over,
-never invents count/price reasons without a prior period, and always fires `oneCharge` whenever
-a single merchant accounts for ≥ 60% of the overage (at any magnitude, without 64-bit overflow).** -/
-theorem whyOverModel_spec (limit spent topDriver : Int) (count : Nat)
+/-- **`whyover.Explain` conserves overspending (`limit + over = spent + max paidByTransfer 0` when
+over, and `limit + projectedOver = projected` on `earlyPace`), fires `paidByTransfer` whenever
+transfer-paid bills push a budget over its limit, caps `topDriverShareBP ≤ 10000` when over,
+never invents count/price reasons without a prior period, and always fires `oneCharge` when a
+single merchant accounts for ≥ 60% of the overage without transfer-paid bills dominating.** -/
+theorem whyOverModel_spec (limit spent paidByTransfer topDriver : Int) (count : Nat)
     (priorSpent : Int) (priorCount elapsedBP : Nat) (projected : Int)
     (res : WhyOverOut)
-    (h : whyOverModel limit spent topDriver count priorSpent priorCount elapsedBP projected = some res) :
+    (h : whyOverModel limit spent paidByTransfer topDriver count priorSpent priorCount elapsedBP projected = some res) :
     0 < limit ∧
-    (limit < spent →
-      limit + res.overMinor = spent ∧
+    (limit < spent + max paidByTransfer 0 →
+      limit + res.overMinor = spent + max paidByTransfer 0 ∧
       res.projectedOverMinor = 0 ∧
       res.topDriverShareBP ≤ 10000 ∧
-      (0 < topDriver → 6000 * (spent - limit) ≤ topDriver * 10000 → res.reason = .oneCharge) ∧
+      (spent ≤ limit → res.reason = .paidByTransfer) ∧
+      (paidByTransfer ≤ 0 → 0 < topDriver → 6000 * (spent - limit) ≤ topDriver * 10000 → res.reason = .oneCharge) ∧
       (priorCount = 0 → res.reason ≠ .moreOften ∧ res.reason ≠ .pricier)) ∧
-    (spent ≤ limit →
+    (spent + max paidByTransfer 0 ≤ limit →
       res.reason = .earlyPace ∧
       limit + res.projectedOverMinor = projected ∧
       res.overMinor = 0 ∧
@@ -1396,27 +1404,39 @@ theorem whyOverModel_spec (limit spent topDriver : Int) (count : Nat)
         refine ⟨by omega, fun hlt => by omega, ?_⟩
         intro _; simp only; exact ⟨trivial, by omega, trivial, by omega⟩
     · rename_i hover
-      cases h
-      have hdiv : ∀ (td ov : Int), 0 < td → 0 < ov → 6000 * ov ≤ td * 10000 →
-          6000 ≤ (td * 10000).tdiv ov := by
-        intro td ov htd hov hle
-        rw [Int.tdiv_eq_ediv_of_nonneg (by omega)]
-        exact (Int.le_ediv_iff_mul_le hov).mpr hle
-      refine ⟨by omega, ?_, fun hle => by omega⟩
-      intro _
-      simp only
-      refine ⟨by omega, trivial, by omega, ?_, ?_⟩
-      · intro htd h60
-        have hq := hdiv topDriver (spent - limit) htd (by omega) h60
-        unfold whyOverOverReason
-        rw [ite_eq_left (show 0 < topDriver ∧ 6000 ≤ min ((topDriver * 10000).tdiv (spent - limit)) 10000 by omega)]
-      · intro hp0
-        unfold whyOverOverReason
-        split
-        · exact ⟨by decide, by decide⟩
-        · have hnot : ¬(0 < priorCount ∧ 0 < count) := by omega
-          rw [ite_eq_right hnot]
-          exact ⟨by decide, by decide⟩
+      split at h
+      · rename_i hpbt
+        cases h
+        refine ⟨by omega, ?_, fun hle => by omega⟩
+        intro _
+        simp only
+        refine ⟨by omega, trivial, by omega, fun _ => trivial, fun hnp _ _ => by omega, fun _ => ⟨by decide, by decide⟩⟩
+      · rename_i hnotpbt
+        cases h
+        have hdiv : ∀ (td ov : Int), 0 < td → 0 < ov → 6000 * ov ≤ td * 10000 →
+            6000 ≤ (td * 10000).tdiv ov := by
+          intro td ov htd hov hle
+          rw [Int.tdiv_eq_ediv_of_nonneg (by omega)]
+          exact (Int.le_ediv_iff_mul_le hov).mpr hle
+        refine ⟨by omega, ?_, fun hle => by omega⟩
+        intro _
+        simp only
+        refine ⟨by omega, trivial, by omega, ?_, ?_, ?_⟩
+        · intro hle
+          exfalso
+          exact hnotpbt ⟨by omega, Or.inl hle⟩
+        · intro hnp htd h60
+          have hp0 : max paidByTransfer 0 = 0 := by omega
+          have hq := hdiv topDriver (spent - limit + max paidByTransfer 0) htd (by omega) (by rw [hp0]; omega)
+          unfold whyOverOverReason
+          rw [ite_eq_left (show 0 < topDriver ∧ 6000 ≤ min ((topDriver * 10000).tdiv ((spent - limit) + max paidByTransfer 0)) 10000 by omega)]
+        · intro hp0
+          unfold whyOverOverReason
+          split
+          · exact ⟨by decide, by decide⟩
+          · have hnot : ¬(0 < priorCount ∧ 0 < count) := by omega
+            rw [ite_eq_right hnot]
+            exact ⟨by decide, by decide⟩
 
 /-- Sum of top-`n` merchants never exceeds total spending across all merchants (`TopDrivers`),
 and when `n ≥ merchants.length`, the drivers add up to the exact total spend (which equals

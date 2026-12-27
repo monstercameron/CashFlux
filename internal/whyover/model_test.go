@@ -24,17 +24,18 @@ func TestWhyOverMatchesTheProvedModel(t *testing.T) {
 		}
 		checked++
 		in := whyover.Input{
-			LimitMinor:      v[1],
-			SpentMinor:      v[2],
-			TopDriverMinor:  v[3],
-			Count:           int(v[4]),
-			PriorSpentMinor: v[5],
-			PriorCount:      int(v[6]),
-			ElapsedBP:       int(v[7]),
-			ProjectedMinor:  v[8],
+			LimitMinor:          v[1],
+			SpentMinor:          v[2],
+			PaidByTransferMinor: v[3],
+			TopDriverMinor:      v[4],
+			Count:               int(v[5]),
+			PriorSpentMinor:     v[6],
+			PriorCount:          int(v[7]),
+			ElapsedBP:           int(v[8]),
+			ProjectedMinor:      v[9],
 		}
 		got, ok := whyover.Explain(in)
-		wantSome := v[9] == 1
+		wantSome := v[10] == 1
 		if !wantSome {
 			if ok || got.Reason != whyover.ReasonNone {
 				t.Fatalf("row %d: Explain(%+v) = (%+v, %t), want (ReasonNone, false)", idx+1, in, got, ok)
@@ -42,13 +43,13 @@ func TestWhyOverMatchesTheProvedModel(t *testing.T) {
 			continue
 		}
 		if !ok {
-			t.Fatalf("row %d: Explain(%+v) returned ok=false, want reason=%d", idx+1, in, v[10])
+			t.Fatalf("row %d: Explain(%+v) returned ok=false, want reason=%d", idx+1, in, v[11])
 		}
-		wantReason := whyover.Reason(v[10])
-		if got.Reason != wantReason || got.OverMinor != v[11] || got.ProjectedOverMinor != v[12] ||
-			got.TopDriverShareBP != int(v[13]) || got.AvgMinor != v[14] || got.PriorAvgMinor != v[15] {
+		wantReason := whyover.Reason(v[11])
+		if got.Reason != wantReason || got.OverMinor != v[12] || got.ProjectedOverMinor != v[13] ||
+			got.TopDriverShareBP != int(v[14]) || got.AvgMinor != v[15] || got.PriorAvgMinor != v[16] {
 			t.Fatalf("row %d: Explain(%+v) = %+v, want reason=%v over=%d projOver=%d share=%d avg=%d priorAvg=%d",
-				idx+1, in, got, wantReason, v[11], v[12], v[13], v[14], v[15])
+				idx+1, in, got, wantReason, v[12], v[13], v[14], v[15], v[16])
 		}
 	}
 	if checked < 50 {

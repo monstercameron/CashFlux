@@ -305,6 +305,8 @@ const (
 	TooFast Reason = "too-fast"
 	// NoSingleCause means that it is spread over many payments.
 	NoSingleCause Reason = "no-single-cause"
+	// BillsPaidByTransfer means recurring bills paid by outgoing transfer pushed the budget over.
+	BillsPaidByTransfer Reason = "paid-by-transfer"
 )
 
 // Why explains a budget's spending.
@@ -318,6 +320,8 @@ type Why struct {
 	Average, PreviousAverage   money.Money
 	// Shops are where the money went, the most first.
 	Shops []Shop
+	// TransferBills are recurring bills paid by outgoing transfer in this period, the largest first.
+	TransferBills []Bill
 	// TransactionIDs are the ids of what the budget counted, the newest first.
 	TransactionIDs []string
 

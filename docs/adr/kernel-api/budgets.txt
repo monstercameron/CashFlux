@@ -2,6 +2,7 @@ The exported API of internal/kernel/budgets. Written by: go run ./tools/kernelga
 
 const AllFine
 const AllIncome
+const BillsPaidByTransfer
 const BillsShort
 const ByDate
 const Current
@@ -857,6 +858,8 @@ Payments, PreviousPaymentsint
 Average, PreviousAveragemoney.Money
 // Shops are where the money went, the most first.
 Shops[]Shop
+// TransferBills are recurring bills paid by outgoing transfer in this period, the largest first.
+TransferBills[]Bill
 // TransactionIDs are the ids of what the budget counted, the newest first.
 TransactionIDs[]string
 

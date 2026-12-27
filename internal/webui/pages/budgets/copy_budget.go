@@ -6,11 +6,12 @@ import "github.com/monstercameron/GoWebFrameWerks/i18n"
 
 var budgetCopy = i18n.Catalog{
 	Plurals: map[string]i18n.PluralForms{
-		"web.budgets.open.days":           {One: "{reading}, {count} day left.", Other: "{reading}, {count} days left."},
-		"web.budgets.open.all":            {Zero: "All transactions", One: "The transaction", Other: "All {count} transactions"},
-		"web.budgets.open.tasks":          {One: "{count} open to-do", Other: "{count} open to-dos"},
-		"web.budgets.why.more-often":      {One: "{count} payment instead of {before} in the period before.", Other: "{count} payments instead of {before} in the period before."},
-		"web.budgets.why.no-single-cause": {One: "It comes from {count} payment.", Other: "It adds up from {count} payments, with no single cause."},
+		"web.budgets.open.days":            {One: "{reading}, {count} day left.", Other: "{reading}, {count} days left."},
+		"web.budgets.open.all":             {Zero: "All transactions", One: "The transaction", Other: "All {count} transactions"},
+		"web.budgets.open.tasks":           {One: "{count} open to-do", Other: "{count} open to-dos"},
+		"web.budgets.why.more-often":       {One: "{count} payment instead of {before} in the period before.", Other: "{count} payments instead of {before} in the period before."},
+		"web.budgets.why.no-single-cause":  {One: "It comes from {count} payment.", Other: "It adds up from {count} payments, with no single cause."},
+		"web.budgets.why.paid-by-transfer": {Zero: "Bills paid by transfer added up to {amount}.", One: "A bill paid by transfer pushed it over: {bills} ({amount}).", Other: "Bills paid by transfer pushed it over: {bills} ({amount})."},
 	},
 	Messages: map[string]string{
 		"web.budgets.open.reading":          "{reading}.",

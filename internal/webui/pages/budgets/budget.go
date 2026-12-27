@@ -165,6 +165,16 @@ func (p *plan) cause(ctx context.Context, why budgets.Why) []design.Sentence {
 		return []design.Sentence{design.Say(key, design.Word("amount", design.AmountText(why.By)), design.Word("day", design.Day(ctx, why.Line.To, p.kernel.Today())))}
 	case budgets.NoSingleCause:
 		return []design.Sentence{design.SayCount(key, why.Payments)}
+	case budgets.BillsPaidByTransfer:
+		var names []string
+		for _, bill := range why.TransferBills {
+			if bill.Name != "" {
+				names = append(names, bill.Name)
+			}
+		}
+		return []design.Sentence{design.SayCount(key, len(names),
+			design.Word("bills", joinWords(ctx, names)),
+			design.Word("amount", design.AmountText(why.Line.PaidByTransfer)))}
 	}
 	return nil
 }
