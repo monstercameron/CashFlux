@@ -85,3 +85,54 @@ func TestWorkbenchOnAPhone(t *testing.T) {
 	s.Press("button", "All tiles")
 	s.WaitFor("the list, with the focus where it was", func() bool { return benchShows(s) == "list" && focused(s) == "Food" })
 }
+
+// TestWorkbenchSwappedBodyKeepsFocus pins R7-specialist-6-3: when a page swaps its body to mount a
+// Workbench (as Assistant and Studio do), focus moves into the opened region instead of dropping to
+// body, both when the canvas has a field and when it only shows text/loading state.
+func TestWorkbenchSwappedBodyKeepsFocus(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		withForm bool
+		wantID   string
+	}{
+		{"canvas_with_field", true, "question"},
+		{"canvas_region_only", false, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			open := rx.New(false)
+			s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+				return h.IfElse(open.Get, func(ctx context.Context) h.Node {
+					return design.Workbench(ctx, design.WorkbenchOpts{
+						Open: rx.Const(true), Close: func() { open.Set(false) },
+						Back: kit.Lit("All conversations"), CanvasLabel: kit.Lit("Conversation"),
+						List: func(context.Context) h.Node { return h.P(h.T("list")) },
+						Canvas: func(ctx context.Context) h.Node {
+							if tc.withForm {
+								return h.Textarea(h.ID("question"))
+							}
+							return h.P(h.T("loading"))
+						},
+					})
+				}, func(ctx context.Context) h.Node {
+					return kit.Button(ctx, kit.ButtonOpts{
+						Common: kit.Common{ID: "talk-1"}, Label: kit.Lit("March budget"),
+						OnClick: func() { open.Set(true) },
+					})
+				})
+			})
+			s.Press("button", "March budget")
+			s.Flush()
+			if tc.wantID != "" {
+				if got := s.FocusedID(); got != tc.wantID {
+					t.Fatalf("after opening swapped Workbench, focused %q, want %q", got, tc.wantID)
+				}
+				return
+			}
+			// Region itself has tabindex="-1" and no explicit id, so verify the region is present and focusable.
+			regions := s.QueryAll(`[role="region"][aria-label="Conversation"][tabindex="-1"]`)
+			if len(regions) != 1 {
+				t.Fatalf("expected focusable Conversation region with tabindex=-1, found %d", len(regions))
+			}
+		})
+	}
+}

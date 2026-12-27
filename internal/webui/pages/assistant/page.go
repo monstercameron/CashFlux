@@ -79,6 +79,7 @@ func Page(area assistant.API) router.PageFunc {
 		}
 		p.comingID = rx.NewMemo(ctx, func(t *rx.Track) string { return p.coming.Get(t).id })
 		p.load(ctx)
+		p.watchReturn(ctx)
 		rx.OnCleanup(ctx, p.halt) // leaving the page stops the answer
 		return h.Fragment(
 			h.Div(h.Ref(p.around), design.Page(ctx, design.PageOpts{
@@ -225,4 +226,41 @@ func (p *page) fold(id string, folded bool) {
 	next := maps.Clone(p.folds.Peek())
 	next[id] = folded
 	p.folds.Set(next)
+}
+
+// watchReturn returns focus to the conversation's row (or the page heading) when leaving an open
+// conversation swaps the Workbench back to the start tabs.
+func (p *page) watchReturn(ctx context.Context) {
+	wasOpen := p.isOpen(rx.Untracked())
+	lastID := p.rc.Query(rx.Untracked(), design.OpenKey)
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		id := p.rc.Query(t, design.OpenKey)
+		if id != "" {
+			lastID = id
+		}
+		now := id != ""
+		if now == wasOpen {
+			return
+		}
+		wasOpen = now
+		if now {
+			return
+		}
+		target := lastID
+		rx.AfterCommit(ctx, func() {
+			if target != "" {
+				for _, row := range p.around.FindAll("[data-row]") {
+					if row.Data("row") == target {
+						if link := row.Find(`[data-control="title"]`); link != nil && link.IsConnected() {
+							link.Focus()
+							return
+						}
+					}
+				}
+			}
+			if h1 := p.around.Find("h1"); h1 != nil && h1.IsConnected() {
+				h1.Focus()
+			}
+		})
+	})
 }
