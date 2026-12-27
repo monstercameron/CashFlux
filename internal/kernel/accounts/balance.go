@@ -4,6 +4,7 @@ package accounts
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
@@ -102,7 +103,7 @@ func readCorrection(r kernel.Reader, accountID string, update *BalanceUpdate, to
 			negated, err := update.Target.NegChecked()
 			if err != nil {
 				var problems kernel.Problems
-				problems.Add("balance", ProblemUnusable)
+				problems.Add("balance", ProblemTooLarge)
 				return correction{}, problems.Err()
 			}
 			update.Target, update.Owed = negated, false
@@ -143,7 +144,11 @@ func readCorrection(r kernel.Reader, accountID string, update *BalanceUpdate, to
 	}
 	if err != nil {
 		var problems kernel.Problems
-		problems.Add("balance", ProblemUnusable)
+		if errors.Is(err, money.ErrOverflow) {
+			problems.Add("balance", ProblemTooLarge)
+		} else {
+			problems.Add("balance", ProblemUnusable)
+		}
 		return correction{}, problems.Err()
 	}
 	out.Entry = money.New(reconcile.Stated(out.amount, convention), account.Currency)
@@ -159,7 +164,7 @@ func (u BalanceUpdate) check(account domain.Account, today time.Time) error {
 	if u.Target.Currency != "" && u.Target.Currency != account.Currency {
 		problems.Add("balance", ProblemUnusable)
 	} else if u.Target.ExceedsMax() {
-		problems.Add("balance", ProblemUnusable)
+		problems.Add("balance", ProblemTooLarge)
 	}
 	if !u.Day.IsZero() && dateutil.CalendarDayUTC(u.Day).After(today) {
 		problems.Add("day", ProblemFutureBalance)

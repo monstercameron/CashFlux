@@ -56,11 +56,11 @@ func TestAccountsRefuseAmountsAboveMax(t *testing.T) {
 		if _, err := api.Add(t.Context(), draft); err == nil {
 			t.Errorf("%s: accepted oversized amount", name)
 		} else if codes := problemCodes(t, err); !slices.ContainsFunc(codes, func(c string) bool {
-			return c == string(accountedit.FieldOpening)+"="+accounts.ProblemUnusable ||
-				c == string(accountedit.FieldCreditLimit)+"="+accounts.ProblemUnusable ||
-				c == string(accountedit.FieldMinPayment)+"="+accounts.ProblemUnusable
+			return c == string(accountedit.FieldOpening)+"="+accounts.ProblemTooLarge ||
+				c == string(accountedit.FieldCreditLimit)+"="+accounts.ProblemTooLarge ||
+				c == string(accountedit.FieldMinPayment)+"="+accounts.ProblemTooLarge
 		}) {
-			t.Errorf("%s: got %v, want ProblemUnusable", name, codes)
+			t.Errorf("%s: got %v, want ProblemTooLarge", name, codes)
 		}
 	}
 
@@ -86,12 +86,12 @@ func TestAccountsRefuseAmountsAboveMax(t *testing.T) {
 	} {
 		if _, err := api.PreviewBalance(t.Context(), "from", update); err == nil {
 			t.Errorf("PreviewBalance %s: accepted oversized target", name)
-		} else if got := problemCodes(t, err); !slices.Equal(got, []string{"balance=" + accounts.ProblemUnusable}) {
+		} else if got := problemCodes(t, err); !slices.Equal(got, []string{"balance=" + accounts.ProblemTooLarge}) {
 			t.Errorf("PreviewBalance %s: got %v", name, got)
 		}
 		if _, err := api.SetBalance(t.Context(), "from", update); err == nil {
 			t.Errorf("SetBalance %s: accepted oversized target", name)
-		} else if got := problemCodes(t, err); !slices.Equal(got, []string{"balance=" + accounts.ProblemUnusable}) {
+		} else if got := problemCodes(t, err); !slices.Equal(got, []string{"balance=" + accounts.ProblemTooLarge}) {
 			t.Errorf("SetBalance %s: got %v", name, got)
 		}
 	}
@@ -113,13 +113,13 @@ func TestAccountsRefuseAmountsAboveMax(t *testing.T) {
 	} {
 		if _, err := api.PreviewTransfer(t.Context(), tr.t); err == nil {
 			t.Errorf("PreviewTransfer %s: accepted oversized amount", name)
-		} else if got := problemCodes(t, err); !slices.Equal(got, []string{tr.field + "=" + accounts.ProblemUnusable}) {
-			t.Errorf("PreviewTransfer %s: got %v, want %s=%s", name, got, tr.field, accounts.ProblemUnusable)
+		} else if got := problemCodes(t, err); !slices.Equal(got, []string{tr.field + "=" + accounts.ProblemTooLarge}) {
+			t.Errorf("PreviewTransfer %s: got %v, want %s=%s", name, got, tr.field, accounts.ProblemTooLarge)
 		}
 		if _, err := api.Transfer(t.Context(), tr.t); err == nil {
 			t.Errorf("Transfer %s: accepted oversized amount", name)
-		} else if got := problemCodes(t, err); !slices.Equal(got, []string{tr.field + "=" + accounts.ProblemUnusable}) {
-			t.Errorf("Transfer %s: got %v, want %s=%s", name, got, tr.field, accounts.ProblemUnusable)
+		} else if got := problemCodes(t, err); !slices.Equal(got, []string{tr.field + "=" + accounts.ProblemTooLarge}) {
+			t.Errorf("Transfer %s: got %v, want %s=%s", name, got, tr.field, accounts.ProblemTooLarge)
 		}
 	}
 }

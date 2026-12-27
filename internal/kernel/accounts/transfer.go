@@ -205,7 +205,7 @@ func planTransfer(r kernel.Reader, t Transfer, today time.Time) (transferPlan, e
 		return transferPlan{}, err
 	}
 	if rows.Out.Amount.ExceedsMax() || rows.In.Amount.ExceedsMax() || rows.Fee != nil && rows.Fee.Amount.ExceedsMax() {
-		return transferPlan{}, unusableAmount()
+		return transferPlan{}, amountProblem(money.ErrOverflow)
 	}
 
 	plan := transferPlan{rows: rows, TransferPreview: TransferPreview{Day: rows.Out.Date, Fee: money.New(details.Fee, from.Currency),
@@ -245,19 +245,23 @@ func transferSide(account domain.Account, transactions, added []domain.Transacti
 	}
 	after, err := ledger.BalanceThrough(account, append(kept, added...), through)
 	if err != nil {
-		return TransferSide{}, unusableAmount()
+		return TransferSide{}, amountProblem(err)
 	}
 	side.Before = money.New(reconcile.Stated(before.Amount, convention), account.Currency)
 	side.After = money.New(reconcile.Stated(after.Amount, convention), account.Currency)
 	if side.Change, err = side.After.Sub(side.Before); err != nil {
-		return TransferSide{}, unusableAmount()
+		return TransferSide{}, amountProblem(err)
 	}
 	return side, nil
 }
 
-func unusableAmount() error {
+func amountProblem(err error) error {
 	var problems kernel.Problems
-	problems.Add("amount", ProblemUnusable)
+	if errors.Is(err, money.ErrOverflow) {
+		problems.Add("amount", ProblemTooLarge)
+	} else {
+		problems.Add("amount", ProblemUnusable)
+	}
 	return problems.Err()
 }
 
@@ -286,7 +290,7 @@ func (t Transfer) check(from, to domain.Account) error {
 		case m.Amount < least:
 			problems.Add(field, ProblemNotPositive)
 		case m.ExceedsMax() && !oversized:
-			problems.Add(field, ProblemUnusable)
+			problems.Add(field, ProblemTooLarge)
 			oversized = true
 		}
 	}

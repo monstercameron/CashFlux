@@ -234,6 +234,7 @@ const (
 	// and ProblemCustom the label of the field.
 	ProblemMissing     = "accounts.problem.missing"
 	ProblemUnusable    = "accounts.problem.unusable"
+	ProblemTooLarge    = "accounts.problem.tooLarge"
 	ProblemRange       = "accounts.problem.range"
 	ProblemNegative    = "accounts.problem.negative"
 	ProblemShares      = "accounts.problem.shares"

@@ -175,15 +175,15 @@ func (d Draft) build(r kernel.Reader, base domain.Account) (domain.Account, kern
 	if d.Start != nil && d.Start.Amount.Currency != "" && d.Start.Amount.Currency != account.Currency {
 		problems.Add(string(accountedit.FieldOpening), ProblemUnusable)
 	} else if d.Start != nil && d.Start.Amount.ExceedsMax() {
-		problems.Add(string(accountedit.FieldOpening), ProblemUnusable)
+		problems.Add(string(accountedit.FieldOpening), ProblemTooLarge)
 	} else if d.Start == nil && account.OpeningBalance.ExceedsMax() {
-		problems.Add(string(accountedit.FieldOpening), ProblemUnusable)
+		problems.Add(string(accountedit.FieldOpening), ProblemTooLarge)
 	}
 	if account.CreditLimit.ExceedsMax() {
-		problems.Add(string(accountedit.FieldCreditLimit), ProblemUnusable)
+		problems.Add(string(accountedit.FieldCreditLimit), ProblemTooLarge)
 	}
 	if account.MinPayment.ExceedsMax() {
-		problems.Add(string(accountedit.FieldMinPayment), ProblemUnusable)
+		problems.Add(string(accountedit.FieldMinPayment), ProblemTooLarge)
 	}
 	if err := d.checkHandle(r, base, &problems); err != nil {
 		return domain.Account{}, kernel.Problems{}, false, err
@@ -225,7 +225,7 @@ func (s *Start) on(account domain.Account) (domain.Account, error) {
 		var err error
 		if stated, err = money.Neg(stated); err != nil {
 			var problems kernel.Problems
-			problems.Add(string(accountedit.FieldOpening), ProblemUnusable)
+			problems.Add(string(accountedit.FieldOpening), ProblemTooLarge)
 			return domain.Account{}, problems.Err()
 		}
 	}

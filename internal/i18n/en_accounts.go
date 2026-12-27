@@ -12,6 +12,7 @@ var accountsProblemKeys = Catalog{
 	"accounts.problem.institutionSite":  "Enter a website address such as beaconbank.example or https://beaconbank.example.",
 	"accounts.problem.missing":          "Fill this in.",
 	"accounts.problem.unusable":         "Check this value. It cannot be used as it is.",
+	"accounts.problem.tooLarge":         "That amount is too large. Enter a smaller amount.",
 	"accounts.problem.range":            "Use a number from %d to %d.",
 	"accounts.problem.negative":         "This cannot be less than zero.",
 	"accounts.problem.shares":           "The shares add up to %d%%. They have to add up to 100%%.",

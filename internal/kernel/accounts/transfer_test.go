@@ -163,7 +163,7 @@ func TestTransferRefusals(t *testing.T) {
 		"nothing":               {func(a *accounts.Transfer) { a.Amount = usd(0) }, []string{"amount=accounts.problem.notPositive"}},
 		"in another currency":   {func(a *accounts.Transfer) { a.Amount = euros }, []string{"amount=accounts.problem.unusable"}},
 		"with a fee below zero": {func(a *accounts.Transfer) { a.Fee = &negative }, []string{"fee=accounts.problem.notPositive"}},
-		"with too much":         {func(a *accounts.Transfer) { a.Amount, a.Fee = most, &most }, []string{"amount=accounts.problem.unusable"}},
+		"with too much":         {func(a *accounts.Transfer) { a.Amount, a.Fee = most, &most }, []string{"amount=accounts.problem.tooLarge"}},
 	} {
 		ask := payCard()
 		tt.change(&ask)

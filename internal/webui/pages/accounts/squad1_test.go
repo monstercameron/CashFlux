@@ -112,3 +112,37 @@ func TestMemberAnswerNamesSharedAccounts(t *testing.T) {
 		s.WaitFor("shared card wording", has(s, "Marcus Hartley and the household have $4,350 in cash and savings and owe $612.40 on cards."))
 	})
 }
+
+func TestOversizedAmountsSayTooLarge(t *testing.T) {
+	const want = "That amount is too large. Enter a smaller amount."
+	const huge = "92233720368547758.07"
+
+	t.Run("add account", func(t *testing.T) {
+		app, api := household(t, checking())
+		s := open(t, app, api, "/accounts?open=new")
+		s.Field("Name").Input("Huge Account")
+		enter(s, "How much is in it now?", huge)
+		s.Press("button", "Save account")
+		s.WaitFor("too large message", has(s, want))
+	})
+
+	t.Run("move money", func(t *testing.T) {
+		app, api := household(t, checking(), savings())
+		s := open(t, app, api, "/accounts?open=transfer&from=checking&to=savings")
+		enter(s, "Amount", huge)
+		s.Press("button", "Move money")
+		s.WaitFor("too large message", has(s, want))
+	})
+
+	t.Run("update balances", func(t *testing.T) {
+		loan := domain.Account{
+			ID: "priya-loan", Name: "Priya's Student Loan", Type: domain.TypeLoan, Class: domain.ClassLiability,
+			OwnerID: domain.GroupOwnerID, Currency: "USD", OpeningBalance: usd(-14_000_00), LiabilitySign: domain.LiabilityNegativeOwed,
+		}
+		app, api := household(t, checking(), loan)
+		s := open(t, app, api, "/accounts?open=confirm")
+		enter(s, "Priya's Student Loan", huge)
+		s.Press("button", "Save Priya's Student Loan")
+		s.WaitFor("too large message", has(s, want))
+	})
+}
