@@ -341,10 +341,10 @@ func (b *bandsPicture) dayLabels(t *rx.Track) []dayLabel {
 
 // flag is a mark with its place, and where its words stand in wide, mid and narrow windows.
 type flag struct {
-	mark            LineMark
-	x, y            float64
+	mark             LineMark
+	x, y             float64
 	wide, mid, small berth
-	last            bool // the only one with words in a slim picture
+	last             bool // the only one with words in a slim picture
 }
 
 // berth is where the words of a mark stand: on which line above their point, and whether there is
