@@ -4,7 +4,9 @@ package goals
 
 import (
 	"slices"
+	"time"
 
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -33,9 +35,25 @@ func spend(tx *kernel.Tx) error {
 	if err != nil {
 		return err
 	}
+	today := tx.Today()
+	changedIDs := make(map[string]bool, len(deltas))
 	changes := make([]goals.TransactionChange, len(deltas))
 	for i, d := range deltas {
 		changes[i] = goals.TransactionChange{Before: d.Before, After: d.After}
+		if d.Before != nil {
+			changedIDs[d.Before.ID] = true
+		}
+		if d.After != nil {
+			changedIDs[d.After.ID] = true
+		}
+	}
+	if goals.HasDuePending(all, today) {
+		var due []goals.TransactionChange
+		all, due, err = collectDuePending(tx, all, today, changedIDs)
+		if err != nil {
+			return err
+		}
+		changes = append(changes, due...)
 	}
 	household, err := kernel.Settings(tx)
 	if err != nil {
@@ -46,7 +64,7 @@ func spend(tx *kernel.Tx) error {
 		return err
 	}
 	exists := func(id string) bool { _, ok := accounts[id]; return ok }
-	result, err := goals.ApplySpending(all, changes, exists, kernelread.Rates(household))
+	result, err := goals.ApplySpendingAsOf(all, changes, exists, kernelread.Rates(household), today)
 	if err != nil {
 		return err
 	}
@@ -57,6 +75,97 @@ func spend(tx *kernel.Tx) error {
 	}
 	tell(tx, result.Skipped)
 	return nil
+}
+
+// settleDueSpending applies any future-dated sinking-fund purchases whose day has arrived on or
+// before tx.Today() so commands that inspect or withdraw set-aside money see the current balance.
+func settleDueSpending(tx *kernel.Tx) error {
+	all, err := kernel.List(tx, kernel.Goals)
+	if err != nil || !goals.HasDuePending(all, tx.Today()) {
+		return err
+	}
+	today := tx.Today()
+	cleaned, due, err := collectDuePending(tx, all, today, nil)
+	if err != nil {
+		return err
+	}
+	household, err := kernel.Settings(tx)
+	if err != nil {
+		return err
+	}
+	accounts, err := kernel.ByID(tx, kernel.Accounts)
+	if err != nil {
+		return err
+	}
+	exists := func(id string) bool { _, ok := accounts[id]; return ok }
+	result, err := goals.ApplySpendingAsOf(cleaned, due, exists, kernelread.Rates(household), today)
+	if err != nil {
+		return err
+	}
+	updated := make(map[string]domain.Goal, len(result.Goals))
+	for _, g := range result.Goals {
+		updated[g.ID] = g
+	}
+	for i, g := range cleaned {
+		if next, ok := updated[g.ID]; ok {
+			if err := kernel.Put(tx, kernel.Goals, next); err != nil {
+				return err
+			}
+		} else if len(g.Spent) != len(all[i].Spent) {
+			if err := kernel.Put(tx, kernel.Goals, g); err != nil {
+				return err
+			}
+		}
+	}
+	tell(tx, result.Skipped)
+	return nil
+}
+
+// collectDuePending strips due pending entries from all (skipping transactions in skip) and returns
+// those transactions as additions to apply on today.
+func collectDuePending(tx *kernel.Tx, all []domain.Goal, today time.Time, skip map[string]bool) ([]domain.Goal, []goals.TransactionChange, error) {
+	dueIDs := map[string]bool{}
+	cleaned := slices.Clone(all)
+	for i := range cleaned {
+		g := &cleaned[i]
+		hasDue := false
+		for _, entry := range g.Spent {
+			if entry.Pending && !entry.Day.After(today) && !skip[entry.TransactionID] {
+				dueIDs[entry.TransactionID] = true
+				hasDue = true
+			}
+		}
+		if !hasDue {
+			continue
+		}
+		kept := make([]domain.GoalSpending, 0, len(g.Spent))
+		for _, entry := range g.Spent {
+			if entry.Pending && !entry.Day.After(today) && !skip[entry.TransactionID] {
+				continue
+			}
+			kept = append(kept, entry)
+		}
+		if len(kept) == 0 {
+			kept = nil
+		}
+		g.Spent = kept
+	}
+	if len(dueIDs) == 0 {
+		return cleaned, nil, nil
+	}
+	var changes []goals.TransactionChange
+	for id := range dueIDs {
+		t, found, err := kernel.Get(tx, kernel.Transactions, id)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !found || dateutil.CalendarDayUTC(t.Date).After(today) {
+			continue
+		}
+		copyTxn := t
+		changes = append(changes, goals.TransactionChange{After: &copyTxn})
+	}
+	return cleaned, changes, nil
 }
 
 // tell says once for each fund and currency what was left out.

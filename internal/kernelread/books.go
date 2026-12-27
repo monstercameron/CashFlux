@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 )
@@ -36,6 +37,9 @@ func Books(r kernel.Reader, today time.Time) (integrity.Input, error) {
 		if err := load(); err != nil {
 			return in, err
 		}
+	}
+	if in.Goals, err = goals.Effective(in.Goals, in.Transactions, in.Accounts, in.Rates, today); err != nil {
+		return in, err
 	}
 	return in, nil
 }

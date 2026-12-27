@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goalplan"
+	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -40,6 +41,13 @@ func (s service) Add(ctx context.Context, draft Draft) (kernel.Receipt, error) {
 		if draft.Idea == IdeaEmergency {
 			goal.Idea = string(IdeaEmergency)
 		}
+		if goal.IsSinkingFund && goal.CategoryID != "" {
+			txns, err := kernel.List(tx, kernel.Transactions)
+			if err != nil {
+				return err
+			}
+			goal = goals.PendingFuture(goal, txns, tx.Today())
+		}
 		goal.CreatedAt, goal.LastReviewedAt = tx.Now(), tx.Now()
 		// The order it gets may differ when the same request comes again, and that is no conflict.
 		if err := kernel.Create(tx, kernel.Goals, goal, func(g *domain.Goal) {
@@ -63,6 +71,13 @@ func (s service) Edit(ctx context.Context, edit Edit) (kernel.Receipt, error) {
 		goal, err := apply(tx, before, edit.Draft, false)
 		if err != nil {
 			return err
+		}
+		if goal.IsSinkingFund && goal.CategoryID != "" && (!before.IsSinkingFund || before.CategoryID != goal.CategoryID) {
+			txns, err := kernel.List(tx, kernel.Transactions)
+			if err != nil {
+				return err
+			}
+			goal = goals.PendingFuture(goal, txns, tx.Today())
 		}
 		return kernel.Put(tx, kernel.Goals, goal)
 	})

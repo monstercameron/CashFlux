@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/freshness"
 	"github.com/monstercameron/CashFlux/internal/goalplan"
+	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
@@ -255,6 +256,9 @@ func (f *facts) records() (err error) {
 		return err
 	}
 	if f.goals, err = kernel.List(f.r, kernel.Goals); err != nil {
+		return err
+	}
+	if f.goals, err = goals.Effective(f.goals, f.all, f.household, f.rates, f.today); err != nil {
 		return err
 	}
 	f.tasks, err = kernel.List(f.r, kernel.Tasks)

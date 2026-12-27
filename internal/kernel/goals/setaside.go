@@ -33,6 +33,9 @@ func (s service) SetAside(ctx context.Context, aside SetAside) (Aside, error) {
 
 func (s service) TakeBack(ctx context.Context, goalID, entryID string) (kernel.Receipt, error) {
 	return s.do(ctx, "goals.take-back", func(tx *kernel.Tx) error {
+		if err := settleDueSpending(tx); err != nil {
+			return err
+		}
 		goal, err := kernel.Require(tx, kernel.Goals, goalID)
 		if err != nil {
 			return err
@@ -48,6 +51,9 @@ func (s service) TakeBack(ctx context.Context, goalID, entryID string) (kernel.R
 
 func (s service) TakeOut(ctx context.Context, out TakeOut) (kernel.Receipt, error) {
 	return s.do(ctx, "goals.take-out", func(tx *kernel.Tx) error {
+		if err := settleDueSpending(tx); err != nil {
+			return err
+		}
 		goal, err := kernel.Require(tx, kernel.Goals, out.GoalID)
 		if err != nil || moved(goal, out.ID) {
 			return err
@@ -67,6 +73,9 @@ func (s service) TakeOut(ctx context.Context, out TakeOut) (kernel.Receipt, erro
 
 func (s service) Locate(ctx context.Context, where Locate) (kernel.Receipt, error) {
 	return s.do(ctx, "goals.locate", func(tx *kernel.Tx) error {
+		if err := settleDueSpending(tx); err != nil {
+			return err
+		}
 		goal, err := kernel.Require(tx, kernel.Goals, where.GoalID)
 		if err != nil || moved(goal, where.ID) {
 			return err
@@ -112,6 +121,9 @@ func (s service) Locate(ctx context.Context, where Locate) (kernel.Receipt, erro
 // setAside sets money aside for a goal, after a transfer when it has to come from another account.
 // It returns the goal before and after.
 func setAside(tx *kernel.Tx, aside SetAside, roundUp bool) (before, after domain.Goal, rates currency.Rates, err error) {
+	if err := settleDueSpending(tx); err != nil {
+		return before, after, rates, err
+	}
 	household, err := kernel.Settings(tx)
 	if err != nil {
 		return before, after, rates, err

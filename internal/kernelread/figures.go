@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/figures"
 	"github.com/monstercameron/CashFlux/internal/goalplan"
+	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/smart"
 	"github.com/monstercameron/CashFlux/internal/smartai"
@@ -97,6 +98,9 @@ func RecordsWithOwn(r kernel.Reader, now time.Time) (figures.Records, map[string
 		if err := load(); err != nil {
 			return out, nil, nil, err
 		}
+	}
+	if data.Goals, err = goals.Effective(data.Goals, data.Transactions, data.Accounts, data.Rates, dateutil.CalendarDayUTC(now)); err != nil {
+		return out, nil, nil, err
 	}
 	if data.Goals, err = goalplan.WithDebts(data.Goals, data.Accounts, nil, data.Transactions, data.Rates, now); err != nil {
 		return out, nil, nil, err

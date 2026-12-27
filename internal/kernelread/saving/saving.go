@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goalplan"
+	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
@@ -91,6 +92,9 @@ func readFrom(r kernel.Reader, now time.Time, debts *kernelread.Debts) (Book, er
 	}
 	b := Book{Book: list, free: map[string]Account{}}
 	if b.All, err = kernel.List(r, kernel.Goals); err != nil {
+		return b, err
+	}
+	if b.All, err = goals.Effective(b.All, b.Transactions, b.Accounts, b.Rates, b.Today); err != nil {
 		return b, err
 	}
 	if b.decided, err = kernel.List(r, kernel.Earmarks); err != nil {

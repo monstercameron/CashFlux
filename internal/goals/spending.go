@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
@@ -51,13 +52,13 @@ type Spending struct {
 }
 
 // spent returns what a transaction spends in a category, as a positive amount in its own currency.
-// Transfers and corrections of a balance spend nothing.
+// Transfers, corrections of a balance and entries left out of reports spend nothing.
 func spent(t *domain.Transaction, categoryID string) (money.Money, error) {
 	if t == nil {
 		return money.Money{}, nil
 	}
 	none := money.Zero(t.Amount.Currency)
-	if categoryID == "" || t.IsTransfer() || t.IsBalanceCheckpoint() || !t.Amount.IsNegative() {
+	if categoryID == "" || t.IsTransfer() || t.IsBalanceCheckpoint() || !t.CountsInReports() || !t.Amount.IsNegative() {
 		return none, nil
 	}
 	if len(t.Splits) == 0 {
@@ -96,7 +97,17 @@ func followsSpending(g domain.Goal) bool {
 // account says whether an account still exists. What was taken from one that is gone does not come
 // back, because its money is gone too. The goals passed in are not changed.
 func ApplySpending(all []domain.Goal, changes []TransactionChange, account func(id string) bool, rates currency.Rates) (Spending, error) {
-	s := spender{goals: slices.Clone(all), changed: map[int]bool{}, account: account, rates: rates}
+	return ApplySpendingAsOf(all, changes, account, rates, time.Time{})
+}
+
+// ApplySpendingAsOf is ApplySpending on a calendar day. When today is non-zero, purchases dated
+// after today are recorded as Pending without taking money out of the fund until their day arrives
+// (see Effective).
+func ApplySpendingAsOf(all []domain.Goal, changes []TransactionChange, account func(id string) bool, rates currency.Rates, today time.Time) (Spending, error) {
+	if !today.IsZero() {
+		today = dateutil.CalendarDayUTC(today)
+	}
+	s := spender{goals: slices.Clone(all), changed: map[int]bool{}, account: account, rates: rates, today: today}
 	for i, g := range s.goals {
 		for _, entry := range g.Spent {
 			if s.recorded == nil {
@@ -146,12 +157,135 @@ func ApplySpending(all []domain.Goal, changes []TransactionChange, account func(
 	return out, nil
 }
 
+// HasDuePending reports whether any goal has a future-dated purchase whose day has arrived on or
+// before today.
+func HasDuePending(all []domain.Goal, today time.Time) bool {
+	if today.IsZero() {
+		return false
+	}
+	today = dateutil.CalendarDayUTC(today)
+	for i := range all {
+		for _, entry := range all[i].Spent {
+			if entry.Pending && !entry.Day.After(today) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// Effective returns goals with any pending future-dated purchases whose day has arrived on or before
+// today applied as if they took effect on their own day. When none are due, all is returned as-is
+// without allocating.
+func Effective(all []domain.Goal, txns []domain.Transaction, accounts []domain.Account, rates currency.Rates, today time.Time) ([]domain.Goal, error) {
+	if !HasDuePending(all, today) {
+		return all, nil
+	}
+	today = dateutil.CalendarDayUTC(today)
+	dueIDs := map[string]bool{}
+	cleaned := slices.Clone(all)
+	for i := range cleaned {
+		g := &cleaned[i]
+		hasDue := false
+		for _, entry := range g.Spent {
+			if entry.Pending && !entry.Day.After(today) {
+				dueIDs[entry.TransactionID] = true
+				hasDue = true
+			}
+		}
+		if !hasDue {
+			continue
+		}
+		kept := make([]domain.GoalSpending, 0, len(g.Spent))
+		for _, entry := range g.Spent {
+			if entry.Pending && !entry.Day.After(today) {
+				continue
+			}
+			kept = append(kept, entry)
+		}
+		if len(kept) == 0 {
+			kept = nil
+		}
+		g.Spent = kept
+	}
+	var changes []TransactionChange
+	for i := range txns {
+		t := &txns[i]
+		if !dueIDs[t.ID] || dateutil.CalendarDayUTC(t.Date).After(today) {
+			continue
+		}
+		changes = append(changes, TransactionChange{After: t})
+	}
+	if len(changes) == 0 {
+		return cleaned, nil
+	}
+	exists := func(string) bool { return true }
+	if len(accounts) > 0 {
+		byID := make(map[string]bool, len(accounts))
+		for _, a := range accounts {
+			byID[a.ID] = true
+		}
+		exists = func(id string) bool { return byID[id] }
+	}
+	res, err := ApplySpendingAsOf(cleaned, changes, exists, rates, today)
+	if err != nil {
+		return nil, err
+	}
+	for _, updated := range res.Goals {
+		if i := slices.IndexFunc(cleaned, func(g domain.Goal) bool { return g.ID == updated.ID }); i >= 0 {
+			cleaned[i] = updated
+		}
+	}
+	return cleaned, nil
+}
+
+// PendingFuture records any existing future-dated report-counting purchases in g's category as
+// Pending on g so that creating or linking a sinking fund before their day lets them draw from g
+// when their day arrives.
+func PendingFuture(g domain.Goal, txns []domain.Transaction, today time.Time) domain.Goal {
+	if !followsSpending(g) || today.IsZero() {
+		return g
+	}
+	today = dateutil.CalendarDayUTC(today)
+	seen := make(map[string]bool, len(g.Spent))
+	for _, entry := range g.Spent {
+		seen[entry.TransactionID] = true
+	}
+	var added []domain.GoalSpending
+	for i := range txns {
+		t := &txns[i]
+		if seen[t.ID] {
+			continue
+		}
+		day := dateutil.CalendarDayUTC(t.Date)
+		if !day.After(today) {
+			continue
+		}
+		if amt, err := spent(t, g.CategoryID); err == nil && amt.IsPositive() {
+			added = append(added, domain.GoalSpending{TransactionID: t.ID, Day: day, Pending: true})
+			seen[t.ID] = true
+		}
+	}
+	if len(added) == 0 {
+		return g
+	}
+	slices.SortStableFunc(added, func(a, b domain.GoalSpending) int {
+		if byDay := a.Day.Compare(b.Day); byDay != 0 {
+			return byDay
+		}
+		return strings.Compare(a.TransactionID, b.TransactionID)
+	})
+	g.Spent = append(slices.Clone(g.Spent), added...)
+	return g
+}
+
 type spender struct {
 	goals    []domain.Goal
 	changed  map[int]bool
 	recorded map[string][]int // transaction -> the goals that remember it
 	account  func(string) bool
 	rates    currency.Rates
+	today    time.Time
 	skipped  []SkippedFund
 }
 
@@ -162,7 +296,7 @@ type take struct {
 }
 
 // sameSpending reports whether a change leaves what a transaction takes from funds as it was, such
-// as a new note or date.
+// as a new note or a date change that does not cross today or move a pending purchase.
 func (s *spender) sameSpending(change TransactionChange) (bool, error) {
 	before, after := change.Before, change.After
 	if before == nil || after == nil || before.ID != after.ID {
@@ -171,6 +305,9 @@ func (s *spender) sameSpending(change TransactionChange) (bool, error) {
 	if before.AccountID != after.AccountID || before.GoalID != after.GoalID {
 		return false, nil
 	}
+	beforeFuture := !s.today.IsZero() && dateutil.CalendarDayUTC(before.Date).After(s.today)
+	afterFuture := !s.today.IsZero() && dateutil.CalendarDayUTC(after.Date).After(s.today)
+	dayChanged := beforeFuture != afterFuture || (afterFuture && !dateutil.CalendarDayUTC(before.Date).Equal(dateutil.CalendarDayUTC(after.Date)))
 	categories := map[string]bool{before.CategoryID: true, after.CategoryID: true}
 	for _, t := range []*domain.Transaction{before, after} {
 		for _, line := range t.Splits {
@@ -184,6 +321,9 @@ func (s *spender) sameSpending(change TransactionChange) (bool, error) {
 			return false, fmt.Errorf("transaction %q: %w", before.ID, err)
 		}
 		if x.Amount != y.Amount || !x.IsZero() && x.Currency != y.Currency {
+			return false, nil
+		}
+		if dayChanged && (!x.IsZero() || !y.IsZero()) {
 			return false, nil
 		}
 	}
@@ -206,8 +346,8 @@ func (s *spender) giveBack(t *domain.Transaction) (unrecorded map[int]bool, err 
 				kept = append(kept, entry)
 				continue
 			}
-			// A finished goal does not take money any more.
-			if g.Archived || !g.IsFinancial() || entry.Amount.IsZero() {
+			// A pending future purchase has not taken money yet, and a finished goal does not take money any more.
+			if entry.Pending || g.Archived || !g.IsFinancial() || entry.Amount.IsZero() {
 				continue
 			}
 			back, err := s.putBack(g, entry)
@@ -232,6 +372,9 @@ func (s *spender) giveBack(t *domain.Transaction) (unrecorded map[int]bool, err 
 
 // unrecorded returns the funds a transaction belongs to without a record of what it took.
 func (s *spender) unrecorded(t *domain.Transaction) (map[int]bool, error) {
+	if !s.today.IsZero() && dateutil.CalendarDayUTC(t.Date).After(s.today) {
+		return nil, nil
+	}
 	out := map[int]bool{}
 	for i, g := range s.goals {
 		if !followsSpending(g) {
@@ -303,12 +446,28 @@ func (s *spender) take(next take) error {
 			categories = append(categories, id)
 		}
 	}
+	day := dateutil.CalendarDayUTC(t.Date)
+	future := !s.today.IsZero() && day.After(s.today)
 	for _, category := range categories {
 		left, err := spent(t, category)
 		if err != nil {
 			return fmt.Errorf("transaction %q: %w", t.ID, err)
 		}
 		if !left.IsPositive() {
+			continue
+		}
+		if future {
+			for _, i := range s.fundsFor(t) {
+				g := &s.goals[i]
+				if g.CategoryID != category {
+					continue
+				}
+				if next.without[i] {
+					break
+				}
+				g.Spent = append(slices.Clone(g.Spent), domain.GoalSpending{TransactionID: t.ID, Day: day, Pending: true})
+				s.changed[i] = true
+			}
 			continue
 		}
 		first, took, skipped := -1, false, false

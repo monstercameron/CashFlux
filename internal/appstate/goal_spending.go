@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/store"
@@ -20,7 +21,7 @@ func (a *App) spending(changes []goals.TransactionChange) ([]domain.Goal, error)
 	for _, account := range a.Accounts() {
 		accounts[account.ID] = true
 	}
-	result, err := goals.ApplySpending(a.Goals(), changes, func(id string) bool { return accounts[id] }, a.transactionPairRates())
+	result, err := goals.ApplySpendingAsOf(a.Goals(), changes, func(id string) bool { return accounts[id] }, a.transactionPairRates(), dateutil.CalendarDayUTC(a.clock()))
 	if err != nil {
 		return nil, fmt.Errorf("sinking funds: %w", err)
 	}

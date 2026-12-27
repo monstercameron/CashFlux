@@ -1609,6 +1609,12 @@ type GoalSpending struct {
 	// nothing left to give, which is remembered so that correcting the purchase later does not
 	// take money that was set aside after it.
 	Amount money.Money `json:"amount"`
+	// Day is the calendar day of the purchase, zero on entries saved before purchases waited for
+	// their own day.
+	Day time.Time `json:"day,omitzero"`
+	// Pending marks a future-dated purchase whose money has not been taken out of the goal yet;
+	// it takes from the goal once Day arrives (see goals.Effective).
+	Pending bool `json:"pending,omitempty"`
 }
 
 // MaxGoalContributions is from how many entries on a goal adds up those of earlier

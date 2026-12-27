@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goalplan"
+	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/milestones"
@@ -221,6 +222,9 @@ func winsInput(r kernel.Reader, now time.Time) (notificationview.WinsInput, erro
 		return in, err
 	}
 	if in.Goals, err = kernel.List(r, kernel.Goals); err != nil {
+		return in, err
+	}
+	if in.Goals, err = goals.Effective(in.Goals, in.Transactions, in.Accounts, in.Rates, dateutil.CalendarDayUTC(now)); err != nil {
 		return in, err
 	}
 	if in.Goals, err = goalplan.WithDebts(in.Goals, in.Accounts, nil, in.Transactions, in.Rates, now); err != nil {

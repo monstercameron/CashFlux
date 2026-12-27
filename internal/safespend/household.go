@@ -133,11 +133,15 @@ func (h Household) Owed() (Owed, error) {
 // Aside returns what is set aside for goals in the accounts of Cash, whoever owns the goal, and for
 // each account at most what it holds. goals.BuildAccountReservations says how much it is.
 func (h Household) Aside(cash []Holding) Part {
+	effective := h.Goals
+	if resolved, err := goals.Effective(h.Goals, h.Transactions, h.Accounts, h.Rates, h.Today); err == nil {
+		effective = resolved
+	}
 	accounts, balances := make([]domain.Account, len(cash)), map[string]money.Money{}
 	for i, holding := range cash {
 		accounts[i], balances[holding.ID] = holding.Account, holding.Balance
 	}
-	index := goals.BuildAccountReservations(h.Goals, accounts, balances, h.Rates)
+	index := goals.BuildAccountReservations(effective, accounts, balances, h.Rates)
 	var out Part
 	for _, holding := range cash {
 		position := index.ByAccount[holding.ID]

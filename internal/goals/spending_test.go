@@ -338,3 +338,56 @@ func TestSpendingThatCannotBeWorkedOut(t *testing.T) {
 		}
 	}
 }
+
+func TestFutureAndExcludedSpendingWaitsForItsDay(t *testing.T) {
+	mar15 := time.Date(2026, 3, 15, 0, 0, 0, 0, time.UTC)
+	mar25 := time.Date(2026, 3, 25, 0, 0, 0, 0, time.UTC)
+	fund := carFund("fund", 0, setAsideIn("checking", 500_00, "USD"))
+	accts := []domain.Account{{ID: "checking", Currency: "USD"}}
+
+	future := &domain.Transaction{ID: "t-fut", AccountID: "checking", CategoryID: "car", Amount: money.New(-400_00, "USD"), Date: mar25}
+	res, err := ApplySpendingAsOf([]domain.Goal{fund}, []TransactionChange{{After: future}}, everyAccount, spendingRates, mar15)
+	if err != nil {
+		t.Fatalf("ApplySpendingAsOf future: %v", err)
+	}
+	if len(res.Goals) != 1 || res.Goals[0].AllocatedMinor() != 500_00 {
+		t.Fatalf("future purchase drained fund early: %+v", res.Goals)
+	}
+	goalsAfterFuture := res.Goals
+
+	// Excluded from reports does not drain or record pending.
+	excluded := &domain.Transaction{ID: "t-excl", AccountID: "checking", CategoryID: "car", Amount: money.New(-100_00, "USD"), Date: mar15, ExcludeFromReports: true}
+	resExcl, err := ApplySpendingAsOf(goalsAfterFuture, []TransactionChange{{After: excluded}}, everyAccount, spendingRates, mar15)
+	if err != nil || len(resExcl.Goals) != 0 {
+		t.Fatalf("excluded purchase changed fund: %+v, err=%v", resExcl.Goals, err)
+	}
+
+	// Effective on Mar 15 still has $500; Effective on Mar 25 drains $400 without saving.
+	eff15, err := Effective(goalsAfterFuture, []domain.Transaction{*future, *excluded}, accts, spendingRates, mar15)
+	if err != nil || eff15[0].AllocatedMinor() != 500_00 {
+		t.Fatalf("Effective(Mar 15) = %d, err=%v; want 50000", eff15[0].AllocatedMinor(), err)
+	}
+	eff25, err := Effective(goalsAfterFuture, []domain.Transaction{*future, *excluded}, accts, spendingRates, mar25)
+	if err != nil || eff25[0].AllocatedMinor() != 100_00 {
+		t.Fatalf("Effective(Mar 25) = %d, err=%v; want 10000", eff25[0].AllocatedMinor(), err)
+	}
+
+	// A purchase on Mar 15 takes from the $500 available on Mar 15; on Mar 25 the pending future takes the remaining $100.
+	todayTxn := &domain.Transaction{ID: "t-now", AccountID: "checking", CategoryID: "car", Amount: money.New(-400_00, "USD"), Date: mar15}
+	resToday, err := ApplySpendingAsOf(goalsAfterFuture, []TransactionChange{{After: todayTxn}}, everyAccount, spendingRates, mar15)
+	if err != nil || len(resToday.Goals) != 1 || resToday.Goals[0].AllocatedMinor() != 100_00 {
+		t.Fatalf("today purchase after future = %+v, err=%v", resToday.Goals, err)
+	}
+	eff25Both, err := Effective(resToday.Goals, []domain.Transaction{*future, *todayTxn}, accts, spendingRates, mar25)
+	if err != nil || eff25Both[0].AllocatedMinor() != 0 {
+		t.Fatalf("Effective(Mar 25) with both = %d, err=%v; want 0", eff25Both[0].AllocatedMinor(), err)
+	}
+
+	// Moving a settled purchase into the future returns its money on Mar 15 and marks it pending.
+	movedFuture := *todayTxn
+	movedFuture.Date = mar25
+	resMoved, err := ApplySpendingAsOf(resToday.Goals, []TransactionChange{{Before: todayTxn, After: &movedFuture}}, everyAccount, spendingRates, mar15)
+	if err != nil || len(resMoved.Goals) != 1 || resMoved.Goals[0].AllocatedMinor() != 500_00 {
+		t.Fatalf("moving purchase to future did not restore $500: %+v, err=%v", resMoved.Goals, err)
+	}
+}

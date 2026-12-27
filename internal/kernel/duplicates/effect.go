@@ -208,7 +208,7 @@ func (p *plan) funds() ([]Fund, error) {
 		changes = append(changes, change)
 	}
 	exists := func(id string) bool { _, ok := p.b.accounts[id]; return ok }
-	result, err := goals.ApplySpending(all, changes, exists, p.b.rates)
+	result, err := goals.ApplySpendingAsOf(all, changes, exists, p.b.rates, p.b.today)
 	if err != nil {
 		return nil, err
 	}
