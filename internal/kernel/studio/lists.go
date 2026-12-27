@@ -152,38 +152,57 @@ func (s Side) holds(t domain.Transaction, kind counted.Kind) bool {
 	return true
 }
 
-func (m *moment) transactionRows(who whose, limits List, p lookback.Period) ([]record, error) {
-	accounts, fits := m.accounts(), m.fits(who, limits)
-	counter := counted.New(m.records.Data.Transactions, m.records.Links, m.rates)
-	window := p.Until(m.today)
-	all := m.records.Data.Transactions
-	var matched []int
-	for i := range all {
-		t := &all[i]
-		day := dateutil.CalendarDayUTC(t.Date)
-		if !window.Has(day) ||
-			limits.AccountID != "" && t.AccountID != limits.AccountID || limits.Tag != "" && !hasTag(*t, limits.Tag) {
+// counting is a transaction with what it counts for.
+type counting struct {
+	of    *domain.Transaction
+	entry counted.Entry
+}
+
+// counted returns the transactions of a period that somebody wants, up to today, each with what it
+// counts for. They are not in order.
+func (m *moment) counted(p lookback.Period, wanted func(*domain.Transaction) bool) ([]counting, error) {
+	var out []counting
+	all, err := m.lines(lookback.Asked{})
+	if err == nil {
+		err = all.All(p, func(t *domain.Transaction, entry counted.Entry) error {
+			if wanted(t) {
+				out = append(out, counting{t, entry})
+			}
+			return nil
+		})
+		return out, err
+	}
+	// Some amount is too large to work with. It may not be one of those that are wanted.
+	d := m.records.Data
+	counter, window := counted.New(d.Transactions, m.records.Links, m.rates), p.Until(m.today)
+	for i := range d.Transactions {
+		t := &d.Transactions[i]
+		if !window.Has(t.Date) || !wanted(t) {
 			continue
 		}
-		matched = append(matched, i)
-	}
-	slices.SortFunc(matched, func(i, j int) int {
-		if !all[i].Date.Equal(all[j].Date) {
-			if all[i].Date.After(all[j].Date) {
-				return -1
-			}
-			return 1
-		}
-		return cmp.Compare(all[i].ID, all[j].ID)
-	})
-	var rows []record
-	for _, idx := range matched {
-		t := all[idx]
-		day := dateutil.CalendarDayUTC(t.Date)
-		entry, err := counter.Count(t)
+		entry, err := counter.Count(*t)
 		if err != nil {
 			return nil, err
 		}
+		out = append(out, counting{t, entry})
+	}
+	return out, nil
+}
+
+func (m *moment) transactionRows(who whose, limits List, p lookback.Period) ([]record, error) {
+	accounts, fits := m.accounts(), m.fits(who, limits)
+	matched, err := m.counted(p, func(t *domain.Transaction) bool {
+		return (limits.AccountID == "" || t.AccountID == limits.AccountID) && (limits.Tag == "" || hasTag(*t, limits.Tag))
+	})
+	if err != nil {
+		return nil, err
+	}
+	slices.SortFunc(matched, func(x, y counting) int {
+		return cmp.Or(y.of.Date.Compare(x.of.Date), cmp.Compare(x.of.ID, y.of.ID))
+	})
+	var rows []record
+	for _, one := range matched {
+		t, entry := *one.of, one.entry
 		if !limits.Only.holds(t, entry.Kind) {
 			continue
 		}
@@ -193,7 +212,7 @@ func (m *moment) transactionRows(who whose, limits List, p lookback.Period) ([]r
 		}
 		amount := t.Amount
 		row := record{
-			Row:      Row{ID: t.ID, Title: cmp.Or(strings.TrimSpace(t.Payee), strings.TrimSpace(t.Desc)), Day: day, Amount: &amount},
+			Row:      Row{ID: t.ID, Title: cmp.Or(strings.TrimSpace(t.Payee), strings.TrimSpace(t.Desc)), Day: dateutil.CalendarDayUTC(t.Date), Amount: &amount},
 			account:  accounts[t.AccountID].Name,
 			category: m.categoryName(largestLine(mine)),
 			kind:     map[counted.Kind]string{counted.Spent: "spending", counted.Income: "income", counted.Moved: "transfer"}[entry.Kind],

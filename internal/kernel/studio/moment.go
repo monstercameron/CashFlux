@@ -205,6 +205,10 @@ func (m *moment) figures(p lookback.Period) (*figures.Household, error) {
 	}
 	if m.source == nil {
 		var err error
+		if m.rates.Base != "" {
+			// A book that cannot be made is the error of whoever opens the records.
+			m.records.Lines, _ = m.lines(lookback.Asked{})
+		}
 		if m.memberID == "" {
 			m.source, err = figures.Open(m.records)
 		} else {
@@ -326,17 +330,18 @@ func (m *moment) categoryName(id string) string {
 	return ""
 }
 
-// lines returns the household's transactions with what each counts for, limited to some of them.
+// lines returns the household's transactions with what each counts for, limited to some of them. All of
+// them are counted once, whatever the tiles ask for.
 func (m *moment) lines(asked lookback.Asked) (*lookback.Book, error) {
-	unbounded := asked.Account == nil && asked.Line == nil && asked.From.IsZero() && asked.To.IsZero()
-	if unbounded && m.allLines != nil {
-		return m.allLines, nil
+	if m.allLines == nil {
+		all, err := lookback.New(m.records.Data.Transactions, m.records.Links, m.rates, m.today, lookback.Asked{})
+		if err != nil {
+			// The amount that is too large may not be among those that are asked for.
+			return lookback.New(m.records.Data.Transactions, m.records.Links, m.rates, m.today, asked)
+		}
+		m.allLines = all
 	}
-	book, err := lookback.New(m.records.Data.Transactions, m.records.Links, m.rates, m.today, asked)
-	if err == nil && unbounded {
-		m.allLines = book
-	}
-	return book, err
+	return m.allLines.Of(asked)
 }
 
 // inView limits a question to the accounts of whom somebody is looking at.
