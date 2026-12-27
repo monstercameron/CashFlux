@@ -303,11 +303,13 @@ func (k *Keeper) plan(wait time.Duration) {
 }
 
 // Save saves now what is not saved. While another save runs it waits, and then saves what came after.
-// The app also calls it from time to time, for changes that no command has made.
+// The app also calls it from time to time, for changes that no command has made. Once it has begun it goes
+// on to the end: a person who leaves the page that asked for it wants to keep what they did.
 func (k *Keeper) Save(ctx context.Context) error {
 	if err := k.await(ctx); err != nil {
 		return err
 	}
+	ctx = context.WithoutCancel(ctx)
 	k.turn.Lock()
 	defer k.turn.Unlock()
 	return k.save(ctx)
@@ -320,6 +322,7 @@ func (k *Keeper) Alone(ctx context.Context, do func() error) error {
 	if err := k.await(ctx); err != nil {
 		return err
 	}
+	ctx = context.WithoutCancel(ctx)
 	k.turn.Lock()
 	defer k.turn.Unlock()
 	if err := k.save(ctx); err != nil {
@@ -487,8 +490,13 @@ func (k *Keeper) Rescue(ctx context.Context) (settings.File, error) {
 
 // Elsewhere looks whether another window has saved something. The app calls it when the storage says so
 // and when the window comes back into view. Without changes of its own the window follows. Otherwise it
-// stops saving, and the person decides.
+// stops saving, and the person decides. Like Save it does not stop halfway when a page is left, which says
+// nothing about the storage.
 func (k *Keeper) Elsewhere(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	ctx = context.WithoutCancel(ctx)
 	k.turn.Lock()
 	defer k.turn.Unlock()
 	if k.isErased() {

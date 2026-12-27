@@ -38,12 +38,20 @@ type disk struct {
 	fails   error  // of the next writes
 	unread  error  // of all reads
 	during  func() // runs once inside the next write, before it compares
+	reading func() // runs once inside the next read
 	writes  int
 }
 
 func newDisk() *disk { return &disk{values: map[string]string{}, damaged: map[string]bool{}} }
 
-func (d *disk) Read(_ context.Context, names, prefixes []string) (keep.Contents, error) {
+func (d *disk) Read(ctx context.Context, names, prefixes []string) (keep.Contents, error) {
+	if run := d.reading; run != nil {
+		d.reading = nil
+		run()
+	}
+	if err := ctx.Err(); err != nil {
+		return keep.Contents{}, err
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	out := keep.Contents{Values: map[string]string{}, Errors: map[string]error{}, Source: maps.Clone(d.values)}
@@ -860,5 +868,31 @@ func TestTheAppHearsThatAChangeIsSaved(t *testing.T) {
 	ok(t, w.Save(t.Context()))
 	if w.heard != 1 {
 		t.Errorf("it heard %d times", w.heard)
+	}
+}
+
+// The app looks and saves on behalf of a page. When the person leaves that page meanwhile, nothing is wrong
+// with the storage: nobody hears of trouble, and what was begun is done.
+func TestLeavingThePageIsNoTrouble(t *testing.T) {
+	for name, act := range map[string]func(*window, context.Context) error{
+		"look": func(w *window, ctx context.Context) error { return w.Elsewhere(ctx) },
+		"save": func(w *window, ctx context.Context) error { return w.Save(ctx) },
+		"alone": func(w *window, ctx context.Context) error {
+			return w.Alone(ctx, func() error { return nil })
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newDisk()
+			w := open(t, d)
+			w.change(t, "one")
+			ctx, leave := context.WithCancel(t.Context())
+			d.reading, d.during = leave, leave
+			ok(t, act(w, ctx))
+			if got := w.Status(); got.State != settings.SavingQuiet || got.Trouble != "" {
+				t.Errorf("the person hears %+v", got)
+			}
+			ok(t, w.Save(t.Context()))
+			d.holds(t, "one")
+		})
 	}
 }
