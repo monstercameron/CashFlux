@@ -43,7 +43,7 @@ type Group struct {
 
 func groupItems(limit *rowLimit) h.Node {
 	o := limit.RowsOpts
-	return h.ForSlice(limit.mount.groups, func(g Group) string { return g.ID }, func(a, b Group) bool { return reflect.DeepEqual(a, b) },
+	return h.ForSlice(limit.mount.reachedGroups, func(g Group) string { return g.ID }, func(a, b Group) bool { return reflect.DeepEqual(a, b) },
 		func(ctx context.Context, group rx.Read[Group], index rx.Read[int]) h.Node {
 			id := a11y.UseID(ctx, "group")
 			groupID := group.Peek().ID

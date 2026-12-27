@@ -6,6 +6,7 @@ package design_test
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"strings"
 	"testing"
@@ -13,6 +14,8 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
@@ -421,5 +424,50 @@ func BenchmarkProgressiveMount25Rows12Groups(b *testing.B) {
 	b.ResetTimer()
 	for range b.N {
 		run()
+	}
+}
+
+// On a phone the days far below the window come with their first payment. The room below keeps the
+// height of their rows and headings, and a wide list, whose sums decide its columns, has all at once.
+func TestGroupsComeWithTheirFirstRowOnAPhone(t *testing.T) {
+	for _, phone := range []bool{true, false} {
+		t.Run(fmt.Sprint("phone ", phone), func(t *testing.T) {
+			t.Cleanup(design.SetRowMountPaceForTest(3, 2))
+			t.Cleanup(design.SetRowHeightMeasurerForTest(func(int) float64 { return 0 }))
+			window := observers.NewMocks()
+			window.SetMediaQuery(ds.BelowMD, phone)
+			s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+				var days []design.Group
+				for i := range 5 {
+					days = append(days, design.Group{ID: fmt.Sprint("day", i), Title: fmt.Sprint("Day ", i), Rows: testRows(2, fmt.Sprint(i), func(string, string) {})})
+				}
+				return design.Rows(observers.WithMocks(ctx, window), design.RowsOpts{Label: kit.Lit("Payments"), Groups: rx.Const(days)})
+			})
+			s.Flush()
+			groups := func() int { return len(s.QueryAll("[data-group]")) }
+			if !phone {
+				if groups() != 5 {
+					t.Fatalf("a wide list has %d headings at first, want 5", groups())
+				}
+				return
+			}
+			if groups() != 2 {
+				t.Fatalf("a phone has %d headings at first, want the 2 that have rows", groups())
+			}
+			rooms := s.QueryAll("[data-row-room]")
+			if got, _ := rooms[len(rooms)-1].CSSVar("--row-room-narrow"); got != "48.30rem" { // 6 rows and 3 headings
+				t.Errorf("the room below is %q, want 48.30rem", got)
+			}
+			design.StepLastRowMountForTest() // five rows
+			s.Flush()
+			if groups() != 3 {
+				t.Errorf("after the fifth row there are %d headings, want 3", groups())
+			}
+			design.ExpandLastRowMountForTest()
+			s.Flush()
+			if groups() != 5 || len(s.QueryAll("[data-row]")) != 10 || len(s.QueryAll("[data-row-room]")) != 0 {
+				t.Errorf("in the end: %d headings, %d rows, %d rooms, want 5, 10 and 0", groups(), len(s.QueryAll("[data-row]")), len(s.QueryAll("[data-row-room]")))
+			}
+		})
 	}
 }

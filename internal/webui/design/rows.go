@@ -172,7 +172,7 @@ func list(ctx context.Context, o RowsOpts, id string) h.Node {
 		grid = append(grid, h.Div(listHeadStyle.Sheet(), plain, listHead(ctx, o, id+"-title", plain)))
 	}
 	if o.Groups != nil {
-		grid = append(grid, groupItems(limit))
+		grid = append(grid, groupItems(limit), limit.mount.groupsSpacer(o))
 	} else {
 		entries := limit.mount.flat.Get
 		full := func(t *rx.Track) int { return len(limit.mount.rows(t)) }
@@ -217,7 +217,7 @@ func places(o *rowLimit) rx.Getter[[]place] {
 			budget = o.mount.budget.Get(t)
 		}
 		out := make([]place, 0, len(plan.list)+plan.total)
-		for _, g := range plan.list {
+		for _, g := range plan.list[:o.mount.reached.Get(t)] {
 			out = append(out, place{group: g.id})
 			if g.folded || len(g.rows) == 0 {
 				continue

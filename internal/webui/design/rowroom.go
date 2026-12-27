@@ -76,14 +76,14 @@ func (m *rowMount) calcFirstPending(t *rx.Track) string {
 // IntersectionObserver.
 func (m *rowMount) groupPendingSpacer(o RowsOpts, groupID string) h.Node {
 	return m.pendingSpacerWith(o,
-		func(t *rx.Track) int { return m.groupPending(t, groupID) },
+		func(t *rx.Track) int { return m.groupPending(t, groupID) }, rx.Const(0),
 		func(t *rx.Track) bool { return m.firstPending != nil && m.firstPending.Get(t) == groupID })
 }
 
 // pendingSpacer reserves approximate vertical height for rows not yet mounted so scrollHeight
 // and content below the list do not jump as progressive mounting steps forward.
 func (m *rowMount) pendingSpacer(o RowsOpts, pending rx.Getter[int]) h.Node {
-	return m.pendingSpacerWith(o, pending, rx.Const(true))
+	return m.pendingSpacerWith(o, pending, rx.Const(0), rx.Const(true))
 }
 
 func (m *rowMount) isBrief(t *rx.Track) bool {
@@ -99,7 +99,8 @@ func (m *rowMount) isBrief(t *rx.Track) bool {
 	return false
 }
 
-func (m *rowMount) pendingSpacerWith(o RowsOpts, pending rx.Getter[int], shouldWatch rx.Getter[bool]) h.Node {
+// pendingSpacerWith keeps the room of pending rows and of the headings of as many groups.
+func (m *rowMount) pendingSpacerWith(o RowsOpts, pending, heads rx.Getter[int], shouldWatch rx.Getter[bool]) h.Node {
 	if m.pace.initial <= 0 {
 		return h.Fragment()
 	}
@@ -144,22 +145,21 @@ func (m *rowMount) pendingSpacerWith(o RowsOpts, pending rx.Getter[int], shouldW
 		}
 		return h.Div(rowRoomStyle.Sheet(), h.Data("row-room", ""), h.Aria("hidden", "true"), watchNear,
 			css.BindProp("--row-room", func(t *rx.Track) string {
-				n := float64(max(0, pending(t)))
-				if px := m.rowPx.Get(t); px > 0 {
-					return fmt.Sprintf("%.1fpx", n*px)
-				}
 				unit := 4.0
 				if o.Abreast || o.Plain || m.isBrief(t) {
 					unit = 2.75
 				}
-				return fmt.Sprintf("%.2frem", n*unit)
+				return m.room(t, pending(t), heads(t), unit)
 			}),
-			css.BindProp("--row-room-narrow", func(t *rx.Track) string {
-				n := float64(max(0, pending(t)))
-				if px := m.rowPx.Get(t); px > 0 {
-					return fmt.Sprintf("%.1fpx", n*px)
-				}
-				return fmt.Sprintf("%.2frem", n*narrowUnit)
-			}))
+			css.BindProp("--row-room-narrow", func(t *rx.Track) string { return m.room(t, pending(t), heads(t), narrowUnit) }))
 	})
+}
+
+// room is the height of rows and headings, as measured or, before that, as so many rem for a row.
+func (m *rowMount) room(t *rx.Track, rows, heads int, rem float64) string {
+	n, groups := float64(max(0, rows)), float64(max(0, heads))
+	if row := m.rowPx.Get(t); row > 0 {
+		return fmt.Sprintf("%.1fpx", n*row+groups*m.headPx.Get(t))
+	}
+	return fmt.Sprintf("%.2frem", n*rem+groups*headRem)
 }

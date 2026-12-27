@@ -79,11 +79,14 @@ type rowMount struct {
 	all    *rx.Signal[bool]
 	// rowPx is the average measured height in px of mounted rows; 0 uses the fallback rem estimate.
 	rowPx *rx.Signal[float64]
+	// headPx is the measured height in px of the heading of a group, or 0.
+	headPx *rx.Signal[float64]
 
 	rowsMemo     *rx.Memo[*versioned[[]Row]]
 	groupsMemo   *rx.Memo[*versioned[[]Group]]
 	plan         *rx.Memo[*groupPlan] // nil in a flat list
 	firstPending *rx.Memo[string]     // id of first group with pending rows, nil in flat list
+	reached      *rx.Memo[int]        // how many groups are drawn, nil in a flat list
 	flat         *rx.Memo[[]rowEntry] // flatEntries, nil in a list with groups
 
 	pacer pacer
@@ -115,11 +118,12 @@ func newRowMount(ctx context.Context, limit *rowLimit) *rowMount {
 		m.plan = rx.NewMemo(ctx, m.buildGroupPlan)
 	}
 	atOnce := m.pace.initial <= 0 || hasURLHash()
-	m.all, m.budget, m.rowPx = rx.New(atOnce), rx.New(m.pace.initial), rx.New(0.0)
+	m.all, m.budget, m.rowPx, m.headPx = rx.New(atOnce), rx.New(m.pace.initial), rx.New(0.0), rx.New(0.0)
 	if limit.Groups == nil {
 		m.flat = memoEntries(ctx, m.flatEntries)
 	} else {
 		m.firstPending = rx.NewMemo(ctx, m.calcFirstPending)
+		m.watchGroups(ctx)
 	}
 	if atOnce {
 		return m
@@ -209,6 +213,9 @@ func (m *rowMount) measure() {
 		return
 	}
 	if avg := measureRowHeightFn(m.limit.list, budget); avg > 0 && math.Abs(avg-m.rowPx.Peek()) > 0.5 {
+		if m.reached != nil && m.groupsAhead(rx.Untracked()) > 0 {
+			m.headPx.Set(measureHead(m.limit.list))
+		}
 		m.rowPx.Set(avg)
 	}
 }
