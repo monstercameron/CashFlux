@@ -42,10 +42,7 @@ func (r *Routines) works() []work {
 			receipt, err := r.host.Budgets.ApplyStandingCovers(ctx)
 			return receipt.Notices, err
 		}},
-		{"bills", func(ctx context.Context) ([]kernel.Notice, error) {
-			posted, err := r.host.Recurring.PostDue(ctx)
-			return posted.Notices, err
-		}},
+		{"bills", r.bills},
 		{"workflows", func(ctx context.Context) ([]kernel.Notice, error) {
 			due, err := r.host.Workflows.RunDue(ctx)
 			for _, run := range due.Runs { // also with an error: then only the note that they were done is missing
@@ -65,6 +62,31 @@ func (r *Routines) works() []work {
 		}},
 		{"old payments", r.oldPayments},
 	}
+}
+
+// bills waits up to r.wait (about 5 s) for the opening sync to settle so two devices do not post
+// the same due bills before hearing from each other. When sync is off or offline (r.wait == 0),
+// or once the wait expires, posting proceeds normally.
+func (r *Routines) bills(ctx context.Context) ([]kernel.Notice, error) {
+	if r.wait > 0 {
+		now := r.host.Kernel.Now()
+		r.mu.Lock()
+		if r.billsWaitUntil.IsZero() {
+			r.billsWaitUntil = now.Add(r.wait)
+		}
+		remaining := r.billsWaitUntil.Sub(now)
+		r.mu.Unlock()
+		if remaining > 0 {
+			r.lookAfter(remaining)
+			return nil, nil
+		}
+	} else {
+		r.mu.Lock()
+		r.billsWaitUntil = time.Time{}
+		r.mu.Unlock()
+	}
+	posted, err := r.host.Recurring.PostDue(ctx)
+	return posted.Notices, err
 }
 
 // renewal is the wording of the task that reminds of a document that runs out.

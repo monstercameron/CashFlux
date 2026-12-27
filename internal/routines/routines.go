@@ -77,12 +77,13 @@ type Routines struct {
 	unsynced bool
 	wait     time.Duration
 
-	mu          sync.Mutex
-	host        *apphost.Host
-	wanted      wanted
-	planned     bool
-	waiting     bool   // there is a timer for the debts that wait for sync
-	day         string // on which it last looked for everything
+	mu             sync.Mutex
+	host           *apphost.Host
+	wanted         wanted
+	planned        bool
+	waiting        bool      // there is a timer for the debts that wait for sync
+	billsWaitUntil time.Time // deadline for waiting on opening sync before posting due bills
+	day            string    // on which it last looked for everything
 	cleared     string // the day on which the history was last cleared up
 	filesTidied string // the day on which unused stored files were last tidied up
 	asking      bool

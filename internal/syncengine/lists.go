@@ -172,7 +172,7 @@ func keepLists(merged *store.Dataset, pending []store.RecordChange, local, serve
 			continue
 		}
 		setDatasetValue(merged, spec.table, spec.key, both)
-		if both != mine && both != theirs {
+		if !sameSavedListSemantically(spec, both, mine) && !sameSavedListSemantically(spec, both, theirs) {
 			afterRaw, mErr := marshalKVString(both)
 			if mErr != nil {
 				return mErr
@@ -775,7 +775,7 @@ func reconcileAutoMergeableChanges(localPending, remoteChanges []store.RecordCha
 			}
 			rewrite[rk] = &ch
 		}
-		if mergedStr != localStr && mergedStr != remoteStr {
+		if !sameSavedListSemantically(spec, mergedStr, localStr) && !sameSavedListSemantically(spec, mergedStr, remoteStr) {
 			beforeRaw := lc.Before
 			if beforeRaw == nil {
 				beforeRaw = rc.Before
@@ -835,7 +835,7 @@ func mergeSavedList(spec savedListSpec, before, local, remote string, hasBefore 
 		if prefer != PreferLocal {
 			first, second = remote, local
 		}
-		out, ok, err := mergeLists(before, first, second)
+		out, ok, err := mergeLists(before, first, second, isTimestampSavedList(spec.table, spec.key))
 		return out, false, ok, err
 	case listKindMapItems:
 		return mergeMapItems(spec.key == savedTxnViewsKey, before, local, remote, hasBefore, prefer)
@@ -1159,8 +1159,9 @@ func sameJSONRaw(a, b json.RawMessage) bool {
 }
 
 // mergeLists merges two versions of a stored list, which is a JSON list of texts or a JSON object with one
-// entry for each thing. Of an entry that is in both, the first version counts.
-func mergeLists(before, first, second string) (string, bool, error) {
+// entry for each thing. For timestamp-valued maps (paid bills), the earlier timestamp of two equal marks
+// is kept so all devices converge deterministically; otherwise the first version counts.
+func mergeLists(before, first, second string, keepEarlierTimestamp bool) (string, bool, error) {
 	var was, a, b entries
 	if !was.read(before) || !a.read(first) || !b.read(second) || a.keys != nil && b.keys != nil && a.object != b.object {
 		return "", false, nil
@@ -1169,16 +1170,48 @@ func mergeLists(before, first, second string) (string, bool, error) {
 	for _, from := range []struct{ these, others entries }{{a, b}, {b, a}} {
 		for _, key := range from.these.keys {
 			_, had := was.values[key]
-			_, there := from.others.values[key]
+			otherVal, there := from.others.values[key]
 			if _, done := out.values[key]; done || had && !there {
 				continue
 			}
+			val := from.these.values[key]
+			if keepEarlierTimestamp && out.object && there {
+				val = earlierTimestampRaw(val, otherVal)
+			}
 			out.keys = append(out.keys, key)
-			out.values[key] = from.these.values[key]
+			out.values[key] = val
 		}
 	}
 	raw, err := out.write()
 	return raw, err == nil, err
+}
+
+func earlierTimestampRaw(a, b json.RawMessage) json.RawMessage {
+	var ta, tb int64
+	if json.Unmarshal(a, &ta) == nil && json.Unmarshal(b, &tb) == nil && tb < ta {
+		return b
+	}
+	return a
+}
+
+func sameSavedListSemantically(spec savedListSpec, a, b string) bool {
+	if a == b {
+		return true
+	}
+	if !isTimestampSavedList(spec.table, spec.key) {
+		return false
+	}
+	am, okA := parseJSONObject(a)
+	bm, okB := parseJSONObject(b)
+	if !okA || !okB || len(am) != len(bm) {
+		return false
+	}
+	for k := range am {
+		if _, ok := bm[k]; !ok {
+			return false
+		}
+	}
+	return true
 }
 
 // entries is a stored list in its order.

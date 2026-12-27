@@ -900,3 +900,142 @@ func TestS1ExactDropReportsForAllThreeChoicesAndRedoneIdenticalCommands(t *testi
 		})
 	})
 }
+
+// S2: Paid marks differing only by timestamp compare equal; identical automatic bill posting on
+// two devices at different times (or daily vs weekly openings) settles without a conflict.
+func TestS2IdenticalBillPostingAtDifferentTimesProducesNoConflict(t *testing.T) {
+	t.Run("same-bills-posted-60-minutes-apart-no-conflict", func(t *testing.T) {
+		r2WithTimeout(t, 90*time.Second, func(ctx context.Context) {
+			var jump atomic.Int64
+			clock := func() time.Time { return time.Now().Add(time.Duration(jump.Load())) }
+			srv := newR2ServerWay(t, false)
+			aDev := bootR2Device(t, ctx, srv, "s2a-a", r2BootOpts{setPasscode: true})
+			aDev.app.SetClock(clock)
+			if err := aDev.app.ImportJSON(seedReviewHouseholdWithAutopost(t)); err != nil {
+				t.Fatal(err)
+			}
+			aDev.signInAndStart(ctx, srv, "s2a", true, "")
+			bDev := bootR2Device(t, ctx, srv, "s2a-b", r2BootOpts{setPasscode: true})
+			bDev.app.SetClock(clock)
+			bDev.signInAndStart(ctx, srv, "s2a", false, r2ServerWorkspaceID(t, ctx, aDev))
+			a, b := wrapReviewDevice(t, aDev), wrapReviewDevice(t, bDev)
+			reviewSettleAll(ctx, a, b)
+
+			if _, err := a.host.Recurring.PostDue(ctx); err != nil {
+				t.Fatal(err)
+			}
+			jump.Add(int64(60 * time.Minute))
+			if _, err := b.host.Recurring.PostDue(ctx); err != nil {
+				t.Fatal(err)
+			}
+			a.sync(ctx)
+			if st := b.sync(ctx); st != settings.SyncDone {
+				t.Fatalf("expected SyncDone with no conflict when both posted same bills 60 min apart, got %s", st)
+			}
+			a.sync(ctx)
+			assertReviewSame(t, a, b)
+			assertReviewPaidMarksMatchPayments(t, b.data())
+			postCount := 0
+			for _, e := range b.data().AuditEntries {
+				if e.Command == "recurring.postDue" {
+					postCount++
+				}
+			}
+			if postCount != 1 {
+				t.Fatalf("expected 1 recurring.postDue entry in Activity, got %d", postCount)
+			}
+		})
+	})
+
+	t.Run("daily-vs-weekly-postDue-openings-zero-conflicts", func(t *testing.T) {
+		for _, away := range []int{3, 8} {
+			t.Run(fmt.Sprintf("away-%d-days", away), func(t *testing.T) {
+				r2WithTimeout(t, 90*time.Second, func(ctx context.Context) {
+					var jump atomic.Int64
+					clock := func() time.Time { return time.Now().Add(time.Duration(jump.Load())) }
+					srv := newR2ServerWay(t, false)
+					aDev := bootR2Device(t, ctx, srv, fmt.Sprintf("s2p%d-a", away), r2BootOpts{setPasscode: true})
+					aDev.app.SetClock(clock)
+					if err := aDev.app.ImportJSON(seedReviewHouseholdWithAutopost(t)); err != nil {
+						t.Fatal(err)
+					}
+					aDev.signInAndStart(ctx, srv, fmt.Sprintf("s2p%d", away), true, "")
+					bDev := bootR2Device(t, ctx, srv, fmt.Sprintf("s2p%d-b", away), r2BootOpts{setPasscode: true})
+					bDev.app.SetClock(clock)
+					bDev.signInAndStart(ctx, srv, fmt.Sprintf("s2p%d", away), false, r2ServerWorkspaceID(t, ctx, aDev))
+					a, b := wrapReviewDevice(t, aDev), wrapReviewDevice(t, bDev)
+					reviewSettleAll(ctx, a, b)
+
+					if _, err := a.host.Recurring.PostDue(ctx); err != nil {
+						t.Fatal(err)
+					}
+					a.sync(ctx)
+					if _, err := b.host.Recurring.PostDue(ctx); err != nil {
+						t.Fatal(err)
+					}
+					if st := b.sync(ctx); st != settings.SyncDone {
+						t.Fatalf("initial postDue sync = %s, want SyncDone", st)
+					}
+					reviewSettleAll(ctx, a, b)
+
+					for round := range 3 {
+						for range away {
+							jump.Add(int64(24 * time.Hour))
+							if _, err := a.host.Recurring.PostDue(ctx); err != nil {
+								t.Fatal(err)
+							}
+							a.sync(ctx)
+						}
+						if _, err := b.host.Recurring.PostDue(ctx); err != nil {
+							t.Fatal(err)
+						}
+						if st := b.sync(ctx); st != settings.SyncDone {
+							t.Fatalf("round %d (away=%d): got %s, want SyncDone with 0 conflicts", round, away, st)
+						}
+						reviewSettleAll(ctx, a, b)
+						assertReviewSame(t, a, b)
+						assertReviewPaidMarksMatchPayments(t, b.data())
+					}
+				})
+			})
+		}
+	})
+
+	t.Run("same-bills-posted-60-min-apart-plus-real-diff-hides-bills-from-differs", func(t *testing.T) {
+		r2WithTimeout(t, 90*time.Second, func(ctx context.Context) {
+			var jump atomic.Int64
+			clock := func() time.Time { return time.Now().Add(time.Duration(jump.Load())) }
+			srv := newR2ServerWay(t, false)
+			aDev := bootR2Device(t, ctx, srv, "s2d-a", r2BootOpts{setPasscode: true})
+			aDev.app.SetClock(clock)
+			if err := aDev.app.ImportJSON(seedReviewHouseholdWithAutopost(t)); err != nil {
+				t.Fatal(err)
+			}
+			aDev.signInAndStart(ctx, srv, "s2d", true, "")
+			bDev := bootR2Device(t, ctx, srv, "s2d-b", r2BootOpts{setPasscode: true})
+			bDev.app.SetClock(clock)
+			bDev.signInAndStart(ctx, srv, "s2d", false, r2ServerWorkspaceID(t, ctx, aDev))
+			a, b := wrapReviewDevice(t, aDev), wrapReviewDevice(t, bDev)
+			reviewSettleAll(ctx, a, b)
+
+			if _, err := a.host.Recurring.PostDue(ctx); err != nil {
+				t.Fatal(err)
+			}
+			a.editNote(ctx, "x00001", "a")
+			jump.Add(int64(60 * time.Minute))
+			if _, err := b.host.Recurring.PostDue(ctx); err != nil {
+				t.Fatal(err)
+			}
+			b.editNote(ctx, "x00001", "b")
+			a.sync(ctx)
+			if st := b.sync(ctx); st != settings.SyncConflict {
+				t.Fatalf("expected conflict for x00001, got %s", st)
+			}
+			c, err := b.syncer.Conflict(ctx)
+			b.must("conflict B", err)
+			if len(c.Differences) != 1 || c.Differences[0].Name != "Shop 1" {
+				t.Fatalf("Differences = %+v, want only Shop 1 (no timestamp-only bills diff)", c.Differences)
+			}
+		})
+	})
+}

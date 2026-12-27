@@ -1256,6 +1256,13 @@ func diffSavedValueKinds(localDS, serverDS store.Dataset, skipViews, skipTemplat
 				lv = prefs.WithoutConnection(lv)
 				rv = prefs.WithoutConnection(rv)
 			}
+			table := "appkv"
+			if isSettings {
+				table = "settingskv"
+			}
+			if syncengine.SameSavedListValue(table, k, lv, rv) {
+				continue
+			}
 			if lv != rv {
 				addKind(classifySavedKey(k))
 			}

@@ -154,23 +154,21 @@ func ReconcileBatches(localPending []store.RecordChange, localHasSnapshot bool, 
 	}
 
 	if len(collidingSet) > 0 {
-		if allAutoMergeableKeys(collidingSet) {
-			apply, rewrite, remaining, err := reconcileAutoMergeableChanges(localPending, toApply, collidingSet)
-			if err == nil && len(remaining) == 0 {
-				var uErr error
-				if res.Units, uErr = unitsOf(remote[startIdx:]); uErr != nil {
-					res.HasConflict = true
-					return res
-				}
-				res.ApplyRecords = apply
-				res.RewritePending = rewrite
-				return res
-			}
-			if err == nil && len(remaining) > 0 {
+		apply, rewrite, remaining, handled, err := reconcileIdenticalAndAutoMergeable(localPending, toApply, collidingSet)
+		if handled && err == nil && len(remaining) == 0 {
+			var uErr error
+			if res.Units, uErr = unitsOf(remote[startIdx:]); uErr != nil {
 				res.HasConflict = true
-				res.CollidingKeys = remaining
 				return res
 			}
+			res.ApplyRecords = apply
+			res.RewritePending = rewrite
+			return res
+		}
+		if handled && err == nil && len(remaining) > 0 {
+			res.HasConflict = true
+			res.CollidingKeys = remaining
+			return res
 		}
 		res.HasConflict = true
 		res.CollidingKeys = sortedRecordKeys(collidingSet)

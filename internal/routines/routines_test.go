@@ -471,3 +471,41 @@ func TestM2TrimHistoryWaitsWhileUnsynced(t *testing.T) {
 		}
 	}
 }
+
+// S2: Automatic bill posting waits up to the opening-sync time limit (~5s) when sync is catching
+// up, posts immediately when sync is off or offline (wait=0), and posts once the limit expires.
+func TestS2BillPostingWaitsForOpeningSyncWithTimeLimit(t *testing.T) {
+	t.Run("waits while opening sync is in flight and posts after limit", func(t *testing.T) {
+		c := newComputer()
+		w := c.window(t)
+		w.household(t)
+		w.bill(t, "Rent", "checking", date(10))
+		w.unsynced, w.wait = true, 5*time.Second
+		c.now = c.now.Add(day)
+		w.own.Look()
+		// Past settle (1s) but before 5s wait limit: must NOT have posted yet.
+		c.pass(2 * time.Second)
+		if got := w.count("Rent"); got != 0 {
+			t.Fatalf("posted %d bill(s) while still within opening sync wait", got)
+		}
+		// Past the 5s wait limit even if sync still hasn't settled: must post.
+		c.pass(6 * time.Second)
+		if got := w.count("Rent"); got != 1 {
+			t.Fatalf("posted %d bill(s) after wait limit expired, want 1", got)
+		}
+	})
+
+	t.Run("posts immediately when offline with zero wait", func(t *testing.T) {
+		c := newComputer()
+		w := c.window(t)
+		w.household(t)
+		w.bill(t, "Rent", "checking", date(10))
+		w.unsynced, w.wait = true, 0
+		c.now = c.now.Add(day)
+		w.own.Look()
+		c.pass(2 * time.Second)
+		if got := w.count("Rent"); got != 1 {
+			t.Fatalf("posted %d bill(s) while offline (wait=0), want 1", got)
+		}
+	})
+}

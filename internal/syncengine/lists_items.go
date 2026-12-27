@@ -264,6 +264,182 @@ func sameSyncJoinChanges(a, b auditlog.Changes) bool {
 	})
 }
 
+// SameSavedListValue reports whether two saved-value strings represent the same household state,
+// ignoring per-device timestamps in timestamp-valued lists (paid bills and dismissed suggestions).
+func SameSavedListValue(table, key, a, b string) bool {
+	if a == b {
+		return true
+	}
+	spec, ok := findSavedListSpec(table, key)
+	if !ok {
+		return false
+	}
+	return sameSavedListSemantically(spec, a, b)
+}
+
+// reconcileIdenticalAndAutoMergeable resolves collisions without a conflict when every colliding
+// key is either an auto-mergeable value (alerts, saved lists, sync.join) or produced the exact
+// same final record bytes on both devices (e.g. both devices auto-posted the same due bills).
+// Redundant local audit entries whose whole record set is already identically present in remote
+// are dropped so Activity and totals stay exact.
+func reconcileIdenticalAndAutoMergeable(
+	localPending, remoteChanges []store.RecordChange,
+	colliding map[RecordKey]struct{},
+) (apply []store.RecordChange, rewrite map[RecordKey]*store.RecordChange, remaining []RecordKey, handled bool, err error) {
+	if allAutoMergeableKeys(colliding) {
+		a, rw, rem, err := reconcileAutoMergeableChanges(localPending, remoteChanges, colliding)
+		return a, rw, rem, true, err
+	}
+	localMap := make(map[RecordKey]store.RecordChange, len(localPending))
+	for _, c := range store.CoalesceChanges(localPending) {
+		localMap[RecordKey{Table: c.Table, ID: c.ID}] = c
+	}
+	remoteMap := make(map[RecordKey]store.RecordChange, len(remoteChanges))
+	for _, c := range store.CoalesceChanges(remoteChanges) {
+		remoteMap[RecordKey{Table: c.Table, ID: c.ID}] = c
+	}
+	autoSet := make(map[RecordKey]struct{})
+	identical := make(map[RecordKey]bool)
+	for k := range colliding {
+		if isAutoMergeableKey(k.Table, k.ID) {
+			autoSet[k] = struct{}{}
+			continue
+		}
+		lc, okL := localMap[k]
+		rc, okR := remoteMap[k]
+		if !okL || !okR || !sameOptionalJSON(lc.After, rc.After) {
+			return nil, nil, nil, false, nil
+		}
+		identical[k] = true
+	}
+	dropLocalAudits, ok := redundantLocalAudits(localMap, remoteMap, identical, autoSet)
+	if !ok {
+		return nil, nil, nil, false, nil
+	}
+
+	rewrite = make(map[RecordKey]*store.RecordChange, len(identical)+len(dropLocalAudits))
+	var baseApply []store.RecordChange
+	if len(autoSet) > 0 {
+		var autoRem []RecordKey
+		baseApply, rewrite, autoRem, err = reconcileAutoMergeableChanges(localPending, remoteChanges, autoSet)
+		if err != nil || len(autoRem) > 0 {
+			return nil, nil, autoRem, true, err
+		}
+		if rewrite == nil {
+			rewrite = make(map[RecordKey]*store.RecordChange)
+		}
+	} else {
+		baseApply = remoteChanges
+	}
+
+	apply = make([]store.RecordChange, 0, len(baseApply)+len(dropLocalAudits))
+	for _, c := range baseApply {
+		if identical[RecordKey{Table: c.Table, ID: c.ID}] {
+			continue
+		}
+		apply = append(apply, c)
+	}
+	for k := range identical {
+		rewrite[k] = nil
+	}
+	for _, id := range dropLocalAudits {
+		rk := RecordKey{Table: auditLogTable, ID: id}
+		// Leave Before nil so ChangesForHere distinguishes local dedup cleanup from inbound TrimHistory deletes.
+		apply = append(apply, store.RecordChange{Table: auditLogTable, ID: id, After: nil})
+		rewrite[rk] = nil
+	}
+	return apply, rewrite, nil, true, nil
+}
+
+func sameOptionalJSON(a, b json.RawMessage) bool {
+	if len(a) == 0 && len(b) == 0 {
+		return true
+	}
+	if len(a) == 0 || len(b) == 0 {
+		return false
+	}
+	return sameJSONRaw(a, b)
+}
+
+// redundantLocalAudits returns local audit entry IDs whose entire change set is already matched
+// identically by remote records (for example both devices ran recurring.postDue for the same due
+// dates). It returns ok=false if any colliding command also touched non-identical records or
+// involves an undo chain, forcing a normal conflict instead.
+func redundantLocalAudits(
+	localMap, remoteMap map[RecordKey]store.RecordChange,
+	identical map[RecordKey]bool,
+	autoSet map[RecordKey]struct{},
+) ([]string, bool) {
+	localAudits, localUndone := parseAddedAudits(localMap)
+	remoteAudits, remoteUndone := parseAddedAudits(remoteMap)
+	known := knownRecordTables()
+
+	checkSide := func(entries []auditlog.Entry, undone map[string]bool) ([]string, bool) {
+		var touched []string
+		for _, e := range entries {
+			if e.Whole || nonCoupledCommand(e.Command) {
+				continue
+			}
+			hitsIdentical := false
+			for _, c := range e.Changes {
+				if identical[RecordKey{Table: c.Table, ID: c.ID}] {
+					hitsIdentical = true
+					break
+				}
+			}
+			if !hitsIdentical {
+				continue
+			}
+			if len(e.Undoes) > 0 || undone[e.ID] {
+				return nil, false
+			}
+			for _, c := range e.Changes {
+				rk := RecordKey{Table: c.Table, ID: c.ID}
+				if !known[c.Table] {
+					continue
+				}
+				if _, isAuto := autoSet[rk]; isAuto {
+					continue
+				}
+				if !identical[rk] {
+					return nil, false
+				}
+			}
+			touched = append(touched, e.ID)
+		}
+		return touched, true
+	}
+
+	dropLocal, okL := checkSide(localAudits, localUndone)
+	if !okL {
+		return nil, false
+	}
+	if _, okR := checkSide(remoteAudits, remoteUndone); !okR {
+		return nil, false
+	}
+	slices.Sort(dropLocal)
+	return dropLocal, true
+}
+
+func parseAddedAudits(byKey map[RecordKey]store.RecordChange) ([]auditlog.Entry, map[string]bool) {
+	var out []auditlog.Entry
+	undone := map[string]bool{}
+	for k, c := range byKey {
+		if k.Table != auditLogTable || c.Before != nil || len(c.After) == 0 {
+			continue
+		}
+		var e auditlog.Entry
+		if json.Unmarshal(c.After, &e) != nil {
+			continue
+		}
+		out = append(out, e)
+		for _, u := range e.Undoes {
+			undone[u] = true
+		}
+	}
+	return out, undone
+}
+
 // SavedListLostAnyItem reports whether (table, key) is a per-item saved list and whether any item
 // from before disappeared or changed value in after. For timestamp-valued lists (paid bills and
 // dismissed suggestions), differing timestamps for the same keys do not count as a loss.
