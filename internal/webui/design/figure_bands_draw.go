@@ -160,7 +160,7 @@ func (b *bandsPicture) lineTag(ctx context.Context, s *stage) h.Node {
 	})
 }
 
-// key names the bands that are too thin for their name, and the other line.
+// key names the bands without room for their name, and the other line.
 func (b *bandsPicture) key(ctx context.Context) h.Node {
 	thin := func(t *rx.Track) []tag {
 		var out []tag

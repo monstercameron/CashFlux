@@ -304,12 +304,18 @@ type tag struct {
 	id, text string
 	ink      Ink
 	x, y     float64
-	// room is false when the band is too thin for a name. It is then named under the drawing.
+	// room is false when the band is too thin for a name, or the name too long for the drawing. It is then named under the drawing.
 	room bool
 }
 
 // roomy is how thick a band has to be for its name, as a share of the drawing.
 const roomy = 0.1
+
+// briefName reports whether a name takes no more than half of the narrowest drawing with names on its bands.
+// A longer one would hide the bands and the amounts of the axis, or be cut off at both edges.
+func briefName(name string) bool {
+	return midPrint.letter*float64(len([]rune(name))+1) <= midPrint.width/2
+}
 
 // tags puts the name of each band where the band is thickest, away from the two edges.
 func (b *bandsPicture) tags(t *rx.Track) []tag {
@@ -325,7 +331,7 @@ func (b *bandsPicture) tags(t *rx.Track) []tag {
 				most, best.x, best.y = thick, x, s.down((l.uppr[i]+l.lower[i])/2)
 			}
 		}
-		best.room = most >= roomy
+		best.room = most >= roomy && briefName(best.text)
 		out = append(out, best)
 	}
 	return out
