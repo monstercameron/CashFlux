@@ -378,6 +378,15 @@ func TestABalanceThatIsTooLow(t *testing.T) {
 	if got := page(t, api, loans.View{}); len(got.Concerns) != 0 {
 		t.Errorf("after the balance was confirmed: %+v", got.Concerns)
 	}
+	// An extra payment later in the same month as an already-confirmed payment must not raise a
+	// false WrongBalance concern on Loans, matching bookShares's once-per-month booking rule.
+	f2, api2 := service(t, with(carLoan(), func(a *domain.Account) { a.BalanceAsOf = on(5, 15) }))
+	f2.Clock.Set(time.Date(2026, 5, 25, 12, 0, 0, 0, time.UTC))
+	kerneltest.Seed(t, f2, kernel.Transactions, pays("pMay1", "car", on(5, 5), 620_00)...)
+	change(t, f2, pays("pMay2", "car", on(5, 20), 100_00))
+	if got := page(t, api2, loans.View{}); len(got.Concerns) != 0 {
+		t.Errorf("extra payment in an already-confirmed month raised false concern: %+v", got.Concerns)
+	}
 }
 
 func TestABalanceThatIsNotKnown(t *testing.T) {

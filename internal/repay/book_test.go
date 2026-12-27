@@ -88,6 +88,17 @@ func TestMissingSinceTheBalanceWasConfirmed(t *testing.T) {
 	if got := missing(t, loan, payment("june", day(2026, 6, 5), 620_00)); got != 0 {
 		t.Errorf("a payment a statement covers: %d", got)
 	}
+	// A second payment later in the same month as an already-confirmed payment must not report a
+	// second month of missing interest (matches loans/booking.go's once-per-month rule).
+	loan = bookLoan(7.4)
+	loan.BalanceAsOf = day(2026, 5, 10)
+	if got := missing(t, loan, payment("may", day(2026, 5, 5), 620_00), payment("may-extra", day(2026, 5, 20), 100_00)); got != 0 {
+		t.Errorf("extra payment in an already-confirmed month: got %d, want 0", got)
+	}
+	loan.BalanceAsOf = day(2026, 5, 5)
+	if got := missing(t, loan, payment("may", day(2026, 5, 5), 620_00), payment("may-extra", day(2026, 5, 20), 100_00)); got != 0 {
+		t.Errorf("extra payment in a month confirmed on the payment day: got %d, want 0", got)
+	}
 }
 
 func TestInterestOfSeveralMonths(t *testing.T) {

@@ -137,11 +137,22 @@ func (b *Book) Included(payment domain.Transaction) int64 {
 
 // Missing is the interest of the payments since the debt was confirmed that was never booked, up to
 // today. Payments that were saved before their interest was an entry of its own lack it, and what is
-// owed is that much higher than the balance says.
+// owed is that much higher than the balance says. A month that already had a payment on or before the
+// confirmed day is already covered by that confirmation, matching loans/booking.go's once-per-month rule.
 func (b *Book) Missing(today time.Time) (int64, error) {
+	today = dateutil.CalendarDayUTC(today)
+	confirmedMonth := map[string]bool{}
 	var payments []domain.Transaction
 	for _, row := range b.Rows {
-		if at := dateutil.CalendarDayUTC(row.Date); b.IsPayment(&row) && at.After(b.Confirmed) && !at.After(today) {
+		if !b.IsPayment(&row) {
+			continue
+		}
+		at := dateutil.CalendarDayUTC(row.Date)
+		if !at.After(b.Confirmed) {
+			confirmedMonth[MonthOf(at)] = true
+			continue
+		}
+		if !at.After(today) {
 			payments = append(payments, row)
 		}
 	}
@@ -151,7 +162,8 @@ func (b *Book) Missing(today time.Time) (int64, error) {
 	full.Rows = slices.Clone(b.Rows)
 	total := int64(0)
 	for i, payment := range payments {
-		if i > 0 && MonthOf(payments[i-1].Date) == MonthOf(payment.Date) || b.Find(ShareID(InterestPrefix, b.Account.ID, payment.Date)) >= 0 {
+		month := MonthOf(payment.Date)
+		if confirmedMonth[month] || i > 0 && MonthOf(payments[i-1].Date) == month || b.Find(ShareID(InterestPrefix, b.Account.ID, payment.Date)) >= 0 {
 			continue
 		}
 		amount, err := full.Interest(payment)
