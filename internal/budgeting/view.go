@@ -398,7 +398,15 @@ func (v *ViewBudget) effectiveBudget(in ViewInput) domain.Budget {
 		previousBase, err := BudgetBaseAt(b, start)
 		previous.Limit = previousBase
 		if err == nil {
-			previous.Limit, err = previous.Limit.Add(money.New(previous.PeriodBoost(start), previous.Limit.Currency))
+			// Only funded adjustments (moved from another budget) carry forward as pooled leftover.
+			// Positive unfunded top-ups ("from nowhere", recorded in PeriodTopups) do not create next month's income.
+			boost := previous.PeriodBoost(start)
+			if topup := previous.PeriodTopups[start.Format(time.DateOnly)]; topup > 0 {
+				boost, err = money.Sub(boost, topup)
+			}
+			if err == nil {
+				previous.Limit, err = previous.Limit.Add(money.New(boost, previous.Limit.Currency))
+			}
 		}
 		var prev Status
 		var prevLeft money.Money

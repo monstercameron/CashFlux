@@ -342,3 +342,78 @@ func TestSavingAndTrackingOnlyBudgetsExcludedFromPooledLeftover(t *testing.T) {
 		t.Errorf("unrated tracking-only tainted Closing = %+v, want complete $100", cl2.Left)
 	}
 }
+
+// Report R7-squad-2-4: A raise "from nowhere" that is not spent must not become
+// next month's income, while a raise moved from another budget must keep counting
+// so the total leftover is conserved.
+func TestUnfundedRaiseDoesNotCreateNextMonthIncome(t *testing.T) {
+	f := kerneltest.New(t)
+	f.Clock.Set(time.Date(2026, time.December, 27, 12, 0, 0, 0, time.UTC))
+	api := budgets.New(f.Kernel)
+	kerneltest.Seed(t, f, kernel.Categories,
+		domain.Category{ID: "transport", Name: "Transportation", Kind: domain.KindExpense},
+		domain.Category{ID: "food", Name: "Food", Kind: domain.KindExpense},
+	)
+	kerneltest.Seed(t, f, kernel.Accounts,
+		domain.Account{ID: "chk", Name: "Checking", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD", OwnerID: budgets.Shared},
+	)
+	kerneltest.Seed(t, f, kernel.Budgets,
+		domain.Budget{ID: "transport", Name: "Transportation", CategoryID: "transport", OwnerID: budgets.Shared, Scope: domain.ScopeShared, Period: domain.PeriodMonthly, Limit: usd(130000)},
+		domain.Budget{ID: "food", Name: "Food", CategoryID: "food", OwnerID: budgets.Shared, Scope: domain.ScopeShared, Period: domain.PeriodMonthly, Limit: usd(60000)},
+	)
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{ID: "t-dec-t", AccountID: "chk", CategoryID: "transport", Date: time.Date(2026, time.December, 10, 0, 0, 0, 0, time.UTC), Amount: usd(-20000)},
+		domain.Transaction{ID: "t-dec-f", AccountID: "chk", CategoryID: "food", Date: time.Date(2026, time.December, 10, 0, 0, 0, 0, time.UTC), Amount: usd(-40000)},
+	)
+	savePrefs(t, f, `{"budgetIncomeMode":"fixed","monthlyIncomeMinor":300000,"budgetRolloverLeftover":true}`)
+
+	jan := budgets.View{From: time.Date(2027, time.January, 1, 0, 0, 0, 0, time.UTC), To: time.Date(2027, time.January, 31, 0, 0, 0, 0, time.UTC)}
+	decDay := time.Date(2026, time.December, 27, 0, 0, 0, 0, time.UTC)
+
+	before := page(t, api, jan)
+	// Dec left: transport $1,100 + food $200 = $1,300.
+	if before.CarriedIn.Amount != usd(130000) {
+		t.Fatalf("before January CarriedIn = %v, want $1,300", before.CarriedIn.Amount)
+	}
+
+	// 1. Raise Transportation by $500 "from nowhere" for December.
+	form, err := api.Form(t.Context(), "transport", decDay)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, err := api.Raise(t.Context(), budgets.Raise{ID: "transport", Stamp: form.Stamp, Day: decDay, Amount: usd(50000)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	afterRaise := page(t, api, jan)
+	if afterRaise.CarriedIn.Amount != before.CarriedIn.Amount {
+		t.Errorf("after unfunded $500 raise, January CarriedIn = %v, want unchanged %v", afterRaise.CarriedIn.Amount, before.CarriedIn.Amount)
+	}
+	if !reflect.DeepEqual(afterRaise.Unassigned, before.Unassigned) {
+		t.Errorf("after unfunded $500 raise, January Unassigned = %v, want unchanged %v", afterRaise.Unassigned, before.Unassigned)
+	}
+	if _, err := f.Undo(t.Context(), rec); err != nil {
+		t.Fatal(err)
+	}
+
+	// 2. Move $100 from Food to Transportation for December: total leftover must stay conserved.
+	// Food left drops $200 -> $100; Transport left rises $1,100 -> $1,200; total stays $1,300.
+	tForm, err := api.Form(t.Context(), "transport", decDay)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.Cover(t.Context(), budgets.Cover{
+		Day: decDay,
+		Moves: []budgets.Move{{
+			ToID:  "transport",
+			Stamp: tForm.Stamp,
+			From:  map[string]money.Money{"food": usd(10000)},
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	afterMove := page(t, api, jan)
+	if afterMove.CarriedIn.Amount != before.CarriedIn.Amount {
+		t.Errorf("after funded $100 move, January CarriedIn = %v, want conserved %v", afterMove.CarriedIn.Amount, before.CarriedIn.Amount)
+	}
+}
