@@ -80,6 +80,9 @@ func (p *page) tileList(ctx context.Context) h.Node {
 	}
 	toolsData := func(t *rx.Track) studio.TileList { all, _ := readList(t); return all }
 	hasTiles := func(t *rx.Track) bool {
+		if !p.tiles.Ready(t) {
+			return false
+		}
 		if all, ok := readList(t); ok {
 			lastTotal = all.Total
 			return all.Total > 0
@@ -113,7 +116,7 @@ func (p *page) tileListBody(ctx context.Context, way *rx.Signal[string], useOpen
 			Data: found, Lines: 6,
 			Empty: func(res tileResult) bool { return res.loaded && res.list.Total == 0 }, EmptyView: emptyView,
 			View: func(ctx context.Context, res rx.Getter[tileResult]) h.Node {
-				return h.IfElse(func(t *rx.Track) bool { return res(t).loaded },
+				return h.IfElse(func(t *rx.Track) bool { return p.tiles.Ready(t) && res(t).loaded },
 					func(ctx context.Context) h.Node {
 						return bodyOf(ctx, func(t *rx.Track) studio.TileList { return res(t).list })
 					},

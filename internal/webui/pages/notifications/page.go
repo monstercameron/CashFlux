@@ -85,7 +85,6 @@ func New(area notifications.API, tasks Tasks) router.PageFunc {
 		return h.Fragment(
 			design.Page(ctx, design.PageOpts{
 				Title:   kit.Msg("web.notifications.title"),
-				Scope:   p.members,
 				MoreFn:  p.more,
 				Opening: func(t *rx.Track) *design.Opening { return p.opening(t) },
 				Tabs:    p.views(ctx),
@@ -206,7 +205,7 @@ func (p *page) views(ctx context.Context) *widgets.TabsOpts {
 		Common: kit.Common{ID: viewKey}, Label: kit.Msg("web.notifications.view"), Value: chosen, PanelInset: widgets.TabPanelInsetNone,
 		Tabs: []widgets.Tab{
 			{ID: viewNow, Label: kit.Msg("web.notifications.view.now"), Body: func(ctx context.Context) h.Node {
-				return h.Fragment(p.alerts(ctx), p.goingWell(ctx))
+				return h.Fragment(p.members(ctx), p.alerts(ctx), p.goingWell(ctx))
 			}},
 			{ID: viewHistory, Label: kit.Msg("web.notifications.view.history"), Body: p.history},
 		},

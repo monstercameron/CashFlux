@@ -320,7 +320,7 @@ func (o ShowpieceOpts) under(ctx context.Context, s *stage, hold *leadHold) h.No
 	}
 	if o.Choose != nil && !o.Picture.bare {
 		hasLead := func(t *rx.Track) bool {
-			if hold.target(t) != "" {
+			if hold.target(t) != "" || (o.Waits != nil && o.Waits(t)) {
 				return true
 			}
 			return slices.ContainsFunc(s.parts(t), func(p PicturePart) bool { return o.leads(p.ID) })

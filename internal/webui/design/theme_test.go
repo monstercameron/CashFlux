@@ -63,6 +63,7 @@ func TestThePageKeepsRoomForItsHeader(t *testing.T) {
 	for _, rule := range []string{
 		":root{scroll-padding-top:calc(var(--bar-height,var(--fw-size-bar))+var(--fw-space-sm))",
 		`header[data-sticky="true"]:is(a,button){scroll-margin-top:calc(-1*calc(var(--bar-height,var(--fw-size-bar))+var(--fw-space-sm)))`,
+		`[role="tablist"]:not([data-overflow="wrap"],[aria-orientation="vertical"])>[role="tab"][aria-selected="true"]{scroll-initial-target:nearest`,
 	} {
 		if !strings.Contains(css, rule) {
 			t.Errorf("no rule %s", rule)
