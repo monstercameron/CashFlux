@@ -409,8 +409,11 @@ type OutcomeAsk struct {
 	// Draft is a form as it stands, also for a goal that is there already.
 	Draft *Draft
 	// GoalID is an active goal, tried with an amount a month, in its currency, or with a pause.
+	// Extra is an amount a month on top of what bills already pay toward a debt goal; when set,
+	// Outcome adds the goal's monthly bills to Extra and returns the combined amount in Outcome.Total.
 	GoalID  string
 	Monthly *money.Money
+	Extra   *money.Money
 	// PausedUntil is the first day it asks for money again.
 	PausedUntil time.Time
 }
@@ -437,8 +440,9 @@ const (
 type Outcome struct {
 	Kind OutcomeKind
 	// Monthly is the part a month of a draft with a target and a day, or nil. Flat is what it would be
-	// without the growth of the draft, or nil when that names none.
-	Monthly, Flat *money.Money
+	// without the growth of the draft, or nil when that names none. Total is the combined monthly
+	// payment tried when OutcomeAsk.Extra was set.
+	Monthly, Flat, Total *money.Money
 	// GrowthRisky means that a draft names growth and has a day less than three years from today. What
 	// grows can also lose, and over so short a time it may not come back. The draft is as good as any.
 	GrowthRisky bool

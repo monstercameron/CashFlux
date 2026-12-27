@@ -3792,6 +3792,8 @@
 		"web.goals.trial.working": "Con {amount} al mes, calculándolo…",
 		"web.goals.try": "Otro importe cada mes",
 		"web.goals.try.amount": "Importe al mes",
+		"web.goals.try.extra": "Extra al mes",
+		"web.goals.try.extra.help": "Además de los {bills} que pagan las facturas cada mes.",
 		"web.goals.try.month": "Se alcanza en {month}.",
 		"web.goals.try.never": "No basta para llegar.",
 		"web.goals.try.same": "Se alcanza en {month}, igual que ahora.",

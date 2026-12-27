@@ -325,6 +325,9 @@ type Goal struct {
 	Left, Over *money.Money
 	// Free is what is left of a month for a goal that is behind: of the month Reading is about.
 	Free *money.Money
+	// Extra is what a debt goal asks for each month on top of what bills already pay toward the debt,
+	// or nil when there are no bills or no extra amount.
+	Extra *money.Money
 	// PausedUntil is zero when it is not paused, FinishedOn when it is not finished or not known.
 	PausedUntil, FinishedOn time.Time
 	// Concern is its own ConcernLate or ConcernBehind, or nil.

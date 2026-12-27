@@ -12,6 +12,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/goals"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 var carLoan = goals.Debt{AccountID: "car", Name: "Car Loan", Owed: usd(26_220_00)}
@@ -290,5 +291,28 @@ func TestADebtInTheForm(t *testing.T) {
 	s.WaitFor("the command", s.api.called("edit japan"))
 	if got := given[goals.Edit](t, s.api); got.AccountID != "car" {
 		t.Errorf("saved %+v", got)
+	}
+}
+
+// Report Part A L2: a debt goal paid by bills asks for "Extra a month" on top of those bills,
+// passes Extra to Outcome, and saves the combined total.
+func TestDebtGoalDrawerAsksForExtraAboveBills(t *testing.T) {
+	s := open(t, "/goals?open=japan", pays, func(f *fake) {
+		loan := f.editGoal
+		f.editGoal = func(g *goals.Goal) {
+			loan(g)
+			g.Bills = pointer(usd(620_00))
+		}
+		f.outcome = func(o *goals.Outcome) {
+			o.Kind, o.Months, o.Finish, o.Total = goals.Sooner, 10, day(2030, 4, 1), pointer(usd(727_33))
+		}
+	})
+	s.drawerSays("Extra a month", "On top of the $620 paid by bills each month.")
+	s.enter("Extra a month", "107.33")
+	s.drawerSays("Reached in April 2030, 10 months sooner.")
+	s.inDrawer("Use this amount")
+	s.WaitFor("plan saved", s.api.called("plan japan"))
+	if got := given[*money.Money](t, s.api); got == nil || *got != usd(727_33) {
+		t.Errorf("SetPlan got %v, want $727.33", got)
 	}
 }

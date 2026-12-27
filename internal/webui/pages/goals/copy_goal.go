@@ -59,8 +59,10 @@ var sectionCopy = i18n.Catalog{
 		"web.goals.past.plan":   "To be in time",
 		"web.goals.where":       "Where it is",
 
-		"web.goals.try":         "Another amount each month",
-		"web.goals.try.amount":  "Amount a month",
+		"web.goals.try":            "Another amount each month",
+		"web.goals.try.amount":     "Amount a month",
+		"web.goals.try.extra":      "Extra a month",
+		"web.goals.try.extra.help": "On top of the {bills} paid by bills each month.",
 		"web.goals.try.month":   "Reached in {month}.",
 		"web.goals.try.same":    "Reached in {month}, as now.",
 		"web.goals.try.never":   "That is not enough to get there.",

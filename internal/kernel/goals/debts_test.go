@@ -385,3 +385,40 @@ func TestTwoGoalsForOneDebtInDifferentCurrencies(t *testing.T) {
 	same(t, "first USD finish", rowOf(t, area, "first").Finish, on(2026, 6, 1))
 	same(t, "second EUR finish", rowOf(t, area, "second").Finish, on(2026, 6, 1))
 }
+
+// Report Part A L2: on a debt goal paid by monthly bills ($620), OutcomeAsk.Extra
+// adds the bill to the typed extra amount ($107.33 -> $727.33) and Goal.Extra reports
+// the extra portion above bills.
+func TestDebtGoalOutcomeWithExtraAboveBills(t *testing.T) {
+	apr := 7.4
+	car := loan("car", "Marcus's Car Loan", 2622000)
+	car.InterestRateAPR, car.DueDayOfMonth, car.MinPayment = &apr, 15, usd(62000)
+	goal := wish("payoff", time.Time{})
+	goal.AccountID, goal.CreatedAt = "car", on(2025, 1, 10)
+	goal.TargetAmount = usd(2622000)
+	f, area := household(t, goal)
+	kerneltest.Seed(t, f, kernel.Accounts, car)
+
+	g, err := area.Goal(t.Context(), "payoff")
+	ok(t, err)
+	if g.Bills == nil || *g.Bills != usd(62000) || g.Extra != nil {
+		t.Fatalf("before: Bills=%v Extra=%v, want $620 / nil", g.Bills, g.Extra)
+	}
+	extra := usd(10733)
+	out, err := area.Outcome(t.Context(), OutcomeAsk{GoalID: "payoff", Extra: &extra})
+	ok(t, err)
+	if out.Total == nil || *out.Total != usd(72733) {
+		t.Fatalf("Outcome Total = %v, want $727.33", out.Total)
+	}
+	if out.Kind != Sooner || !out.Finish.Before(out.Before) {
+		t.Fatalf("Outcome with +$107.33 = %+v, want Sooner than %v", out, out.Before)
+	}
+	if _, err := area.SetPlan(t.Context(), "payoff", out.Total); err != nil {
+		t.Fatal(err)
+	}
+	after, err := area.Goal(t.Context(), "payoff")
+	ok(t, err)
+	if after.Extra == nil || *after.Extra != usd(10733) {
+		t.Errorf("after SetPlan Extra = %v, want $107.33", after.Extra)
+	}
+}

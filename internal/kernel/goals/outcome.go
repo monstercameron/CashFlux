@@ -41,10 +41,33 @@ func (s service) Outcome(ctx context.Context, asked OutcomeAsk) (Outcome, error)
 				return Outcome{}, nil
 			}
 			tried = tried.WaitUntil(in.Today, until)
+		case asked.Extra != nil:
+			if asked.Extra.Currency != goalCurrency(tried) {
+				return Outcome{}, nil
+			}
+			if asked.Extra.IsNegative() {
+				return Outcome{}, problem("amount", ProblemMonthly)
+			}
+			if asked.Extra.ExceedsMax() {
+				return Outcome{}, problem("amount", ProblemTooLarge)
+			}
+			total, err := goal.Bills.Add(*asked.Extra)
+			if err != nil || total.ExceedsMax() {
+				return Outcome{}, problem("amount", ProblemTooLarge)
+			}
+			if total.IsZero() {
+				return Outcome{Kind: Never}, nil
+			}
+			tried.MonthlyContribution = total
+			out, err := in.try(tried)
+			out.Total = &total
+			return out, err
 		case asked.Monthly == nil || asked.Monthly.Currency != goalCurrency(tried):
 			return Outcome{}, nil
 		case asked.Monthly.IsNegative():
 			return Outcome{}, problem("amount", ProblemMonthly)
+		case asked.Monthly.ExceedsMax():
+			return Outcome{}, problem("amount", ProblemTooLarge)
 		case asked.Monthly.IsZero():
 			return Outcome{Kind: Never}, nil
 		default:

@@ -40,6 +40,11 @@ func (in look) detail(goal domain.Goal) (Goal, error) {
 	if out.Row, err = in.row(goal); err != nil {
 		return out, err
 	}
+	if out.Pays != nil && out.Bills != nil && out.Bills.IsPositive() && out.Monthly != nil {
+		if extra := out.Monthly.Amount - out.Bills.Amount; extra > 0 {
+			out.Extra = ptr(money.New(extra, out.Monthly.Currency))
+		}
+	}
 	stamp, err := kernel.StampOf(in.r, kernel.Goals, goal.ID)
 	if err != nil {
 		return out, err
