@@ -266,3 +266,33 @@ func TestDetectPriceChangesThroughLeavesOutFutureEntries(t *testing.T) {
 		t.Fatalf("00:30 Tokyo dropped today's entry: %+v", gotTokyo)
 	}
 }
+
+func TestDetectPriceChangesRoundsHalfAwayFromZero(t *testing.T) {
+	// $40.00 -> $63.00 is exactly +57.5%; float64 computes 23.0/40.0*100 = 57.49999999999999
+	// and rounds to 57 instead of 58. Similarly $40.00 -> $17.00 is exactly -57.5% -> -58.
+	up := []domain.Transaction{
+		charge("Plan", 4000, d(2026, time.January, 1)),
+		charge("Plan", 4000, d(2026, time.February, 1)),
+		charge("Plan", 6300, d(2026, time.March, 1)),
+	}
+	changes, err := DetectPriceChanges(up, usd(), 3)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(changes) != 1 || changes[0].Delta != 2300 || changes[0].PercentChange != 58 {
+		t.Fatalf("up = %+v, want delta=+2300 percent=58", changes)
+	}
+
+	down := []domain.Transaction{
+		charge("Plan", 4000, d(2026, time.January, 1)),
+		charge("Plan", 4000, d(2026, time.February, 1)),
+		charge("Plan", 1700, d(2026, time.March, 1)),
+	}
+	changes, err = DetectPriceChanges(down, usd(), 3)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(changes) != 1 || changes[0].Delta != -2300 || changes[0].PercentChange != -58 {
+		t.Fatalf("down = %+v, want delta=-2300 percent=-58", changes)
+	}
+}

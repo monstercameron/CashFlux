@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // PriceChange reports that a recurring charge's amount changed over time — the
@@ -162,13 +163,17 @@ func DetectPriceChanges(txns []domain.Transaction, rates currency.Rates, minCoun
 		if oldRun < minRunCharges {
 			continue // no settled price to have changed FROM — a wandering amount
 		}
+		pct, err := percentChange(oldAmt, newAmt)
+		if err != nil {
+			return nil, err
+		}
 		out = append(out, PriceChange{
 			Name:          g.name,
 			Currency:      rates.Base,
 			OldAmount:     oldAmt,
 			NewAmount:     newAmt,
 			Delta:         newAmt - oldAmt,
-			PercentChange: percentChange(oldAmt, newAmt),
+			PercentChange: pct,
 			ChangedAt:     g.charges[prevIdx+1].date,
 			OldRun:        oldRun,
 			NewRun:        newRun,
@@ -184,11 +189,22 @@ func DetectPriceChanges(txns []domain.Transaction, rates currency.Rates, minCoun
 	return out, nil
 }
 
-// percentChange returns (cur − old) as a percent of old, rounded. A non-positive
-// old amount yields 0 (no meaningful base to compare against).
-func percentChange(old, cur int64) int {
+// percentChange returns (cur − old) as a percent of old, rounded half away from
+// zero with exact integer arithmetic. A non-positive old amount yields 0.
+func percentChange(old, cur int64) (int, error) {
 	if old <= 0 {
-		return 0
+		return 0, nil
 	}
-	return int(math.Round(float64(cur-old) / float64(old) * 100))
+	delta, err := money.Sub(cur, old)
+	if err != nil {
+		return 0, err
+	}
+	pct, err := money.MulDiv(delta, 100, old, money.RoundHalfAwayFromZero)
+	if err != nil {
+		return 0, err
+	}
+	if pct < int64(math.MinInt) || pct > int64(math.MaxInt) {
+		return 0, money.ErrOverflow
+	}
+	return int(pct), nil
 }
