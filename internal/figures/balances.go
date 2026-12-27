@@ -92,11 +92,11 @@ func (s *Source) initBalances() *balanceBook {
 // balancesheet.Series directly, caching results per cutoff day inside this Source.
 func (s *Source) balances(w Window) reading {
 	if w.Today.IsZero() {
-		return s.measure(w, recorded)
+		return s.measure(w, counted)
 	}
 	b := s.initBalances()
 	if b.fallback {
-		return s.measure(w, recorded)
+		return s.measure(w, counted)
 	}
 	day := dateutil.CalendarDayUTC(w.Today)
 	cutoff := day.AddDate(0, 0, 1)

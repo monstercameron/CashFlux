@@ -69,36 +69,56 @@ func TestAskingLaterChangesNothing(t *testing.T) {
 	}
 }
 
+// leftToRead are the names of the figures that were not read from the records yet.
+func leftToRead(h *Household) []string {
+	return slices.DeleteFunc(slices.Sorted(maps.Keys(h.unread.of)), func(name string) bool { _, left := h.unread.find(name); return !left })
+}
+
 // Whether a formula can be worked out at all, and one about what came in, must not need the records of
 // everything else.
 func TestOnlyWhatIsAskedForIsRead(t *testing.T) {
 	h := read(t, records(), MonthOf(on(time.December, 22)))
-	all := len(h.unread)
+	all := len(leftToRead(h))
 	for name, about := range h.BuiltIn {
 		if unit, err := h.Unit(name); err != nil || unit != about.Unit {
 			t.Errorf("%s counts %v, %v, want %v", name, unit, err, about.Unit)
 		}
 	}
 	is(t, h, map[string]string{"savings_rate": "97583/1000", "cashflow_net": "292749/100"})
-	if len(h.unread) != all || all == 0 {
-		t.Errorf("%d of %d figures were left to read", len(h.unread), all)
+	if len(leftToRead(h)) != all || all == 0 {
+		t.Errorf("%d of %d figures were left to read", len(leftToRead(h)), all)
 	}
 	if v, err := h.Value(healthScore); err == nil {
 		t.Errorf("a health score of %v without a finished month", v)
 	}
-	if left := len(h.unread); left != all-len(engineenv.HealthVarNames)-1 {
-		t.Errorf("the health score read %d of %d figures", all-left, all)
+	// Each figure reads its own group and no other. The first is the score, asked for above.
+	groups := []struct {
+		asked string
+		count int
+	}{
+		{healthScore, len(engineenv.HealthVarNames) + 1 - len(engineenv.TypicalVarNames)},
+		{engineenv.TypicalVarNames[0], len(engineenv.TypicalVarNames)},
+		{"net_worth", len(balanceNames)},
+		{"liquid_cash", 1},
+		{"idle_cash", 8},
+		{"cash_runway_days", 1},
+		{engineenv.BillsSmartVarNames[0], len(engineenv.BillsSmartVarNames)},
+		{engineenv.ReportsVarNames[len(engineenv.ReportsVarNames)-1], 6},     // the others are of what came in and was spent
+		{engineenv.NetWorthVarNames[0], len(engineenv.NetWorthVarNames) - 1}, // debt_to_asset_pct is read with net_worth
+		{engineenv.CreditVarNames[0], len(engineenv.CreditVarNames) + 1},     // and the estimate of the score
+		{engineenv.AssistantVarNames[0], len(engineenv.AssistantVarNames)},
+		{"budget_food_percent", 3}, // the limit and the spending of one budget, and what is left of all
 	}
-	is(t, h, map[string]string{"net_worth": "370249/100"})
-	if left := len(h.unread); left != all-len(engineenv.HealthVarNames)-1-len(balanceNames) {
-		t.Errorf("net_worth read %d of %d figures, want only balances (%d)", all-len(engineenv.HealthVarNames)-1-left, all, len(balanceNames))
+	left := all
+	for _, g := range groups {
+		_, _ = h.Value(g.asked) // One without a value was read too.
+		read := left - len(leftToRead(h))
+		if left = len(leftToRead(h)); read != g.count {
+			t.Errorf("%s read %d figures, want %d", g.asked, read, g.count)
+		}
 	}
-	is(t, h, map[string]string{"accounts": "3"})
-	if left := len(h.unread); left != 3 { // the limit and the spending of one budget, and what is left of all
-		t.Errorf("%d figures of budgets are left to read", left)
-	}
-	is(t, h, map[string]string{"budget_food_percent": "2417/100"})
-	if len(h.unread) != 0 {
-		t.Errorf("%d figures were never read", len(h.unread))
+	is(t, h, map[string]string{"accounts": "3", "net_worth": "370249/100"})
+	if len(leftToRead(h)) != 0 {
+		t.Errorf("%d figures were never read: %v", len(leftToRead(h)), leftToRead(h))
 	}
 }

@@ -24,6 +24,9 @@ type Records struct {
 	// refund and its purchase can lie in different accounts. Nil means that Data holds all.
 	All   []domain.Transaction
 	Links []domain.TxnLink
+	// Lines are all transactions of the whole household with what each counts for, when somebody has
+	// worked that out already with the rates of Data. Nil means that it is still to be done.
+	Lines *lookback.Book
 	// Own are the household's own definitions.
 	Own []Definition
 }
@@ -176,7 +179,13 @@ func (r Records) book(rates currency.Rates, today time.Time) (*lookback.Book, er
 		mine := r.inView()
 		asked.Account = func(id string) bool { return mine[id] }
 	}
-	book, err := lookback.New(r.everything(), r.Links, rates, today, asked)
+	var book *lookback.Book
+	var err error
+	if r.Lines != nil {
+		book, err = r.Lines.AsOf(today).Of(asked)
+	} else {
+		book, err = lookback.New(r.everything(), r.Links, rates, today, asked)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("figures: %w", err)
 	}

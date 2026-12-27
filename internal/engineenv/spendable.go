@@ -24,12 +24,9 @@ type spendable struct {
 // spendableOf asks safespend for each part. A late bill is due too: it takes the same cash.
 func spendableOf(household safespend.Household, balancesErr error) spendable {
 	var out spendable
-	cash, err := household.Cash()
-	out.cashErr = errors.Join(balancesErr, err)
-	if out.cashErr == nil {
-		out.cash, out.cashErr = household.CashTotal()
-	}
+	out.cash, out.cashErr = cashOf(household, balancesErr)
 	if out.asideErr = out.cashErr; out.asideErr == nil {
+		cash, _ := household.Cash() // cashOf has read it without an error
 		out.aside, out.asideErr = household.Total("money set aside", household.Aside(cash))
 	}
 	owed, err := household.Owed()
@@ -48,6 +45,14 @@ func spendableOf(household safespend.Household, balancesErr error) spendable {
 	}
 	out.allErr = out.judge(household)
 	return out
+}
+
+// cashOf adds up the cash that can be spent today. It needs every balance.
+func cashOf(household safespend.Household, balancesErr error) (int64, error) {
+	if balancesErr != nil {
+		return 0, balancesErr
+	}
+	return household.CashTotal()
 }
 
 // judge works out what stays, and what is taken off with it.

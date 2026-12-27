@@ -5,6 +5,7 @@ package figures
 import (
 	"maps"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
@@ -20,10 +21,12 @@ type Source struct {
 	records     Records
 	about       []About
 	builtIn     map[string]About
-	definitions []definition
+	definitions map[string]definition
 	defined     map[string]bool
-	decimals    int
-	book        *lookback.Book
+	// groups are the figures that are read when somebody asks for one, nil before the first window.
+	groups   *groups
+	decimals int
+	book     *lookback.Book
 	// readings are the records for each calculation, nil before the first one.
 	readings *readings
 	// balance caches assets/liabilities computed via balancesheet.Series per cutoff day.
@@ -45,9 +48,9 @@ func Open(r Records) (*Source, error) {
 	for _, a := range s.about {
 		s.builtIn[a.Name] = a
 	}
-	s.definitions = readAll(append(builtIn(r.Data), r.Own...))
-	for _, d := range s.definitions {
-		s.defined[d.name] = true
+	s.definitions = byName(readAll(append(builtIn(r.Data), r.Own...)))
+	for name := range s.definitions {
+		s.defined[name] = true
 	}
 	var err error
 	s.book, err = r.book(r.Data.Rates, time.Time{})
@@ -94,51 +97,102 @@ func (s *Source) In(w Window) (*Household, error) {
 		}
 		out.whole, out.ofWhole = whole.Set, s.ofWhole
 	}
-	var ofBalances, ofHealth, ofBudgets, others []About
-	for _, a := range s.about {
-		_, known := values[a.Name]
-		switch {
-		case known || s.defined[a.Name]:
-		case balanceNames[a.Name]:
-			ofBalances = append(ofBalances, a)
-		case healthNames[a.Name]:
-			ofHealth = append(ofHealth, a)
-		case a.ofBudgets():
-			ofBudgets = append(ofBudgets, a)
-		default:
-			others = append(others, a)
+	if s.groups == nil {
+		s.groups = s.divide(values)
+	}
+	out.unread = unread{of: s.groups.of, read: make([]func(), len(s.groups.about))}
+	at := sync.OnceValue(func() *versions { return s.at(w) })
+	for i, about := range s.groups.about {
+		if len(about) > 0 {
+			out.unread.read[i] = func() { out.take(about, s.reads(i, w, at)) }
 		}
 	}
-	out.later(ofBalances, func() { out.take(ofBalances, s.balances(w)) })
-	out.later(ofHealth, func() { out.take(ofHealth, s.measure(w, health)) })
-	out.later(ofBudgets, func() { out.take(ofBudgets, s.measure(w, budgeted)) })
-	if s.whole != nil && s.defined[interestTotal] && !s.records.defines(interestTotal) {
+	if s.sumsInterest() {
 		// The interest is a sum over the member's own debts, by names that the whole household has too.
-		out.later(append(others, s.builtIn[interestTotal]), func() {
-			out.take(others, s.measure(w, recorded))
-			own := &Set{values: out.values, missing: out.missing, formulas: out.formulas, unread: out.unread}
-			delete(out.unread, interestTotal)
+		others := s.groups.about[engineenv.Rest]
+		out.unread.read[engineenv.Rest] = func() {
+			out.take(others, s.reads(int(engineenv.Rest), w, at))
+			own := &Set{values: out.values, missing: out.missing, definitions: out.definitions, formulas: out.formulas, unread: out.unread}
 			if interest, err := own.Value(interestTotal); err == nil {
 				out.values[interestTotal] = interest
 			}
-		})
-		return out, nil
+		}
 	}
-	out.later(others, func() { out.take(others, s.measure(w, recorded)) })
 	return out, nil
 }
 
-// later leaves figures to be read when somebody asks for the value of one of them.
-func (s *Set) later(figures []About, read func()) {
-	for _, a := range figures {
-		s.unread[a.Name] = unread{unit: a.Unit, read: read}
+// sumsInterest reports whether the interest on all debts is worked out from those of a member.
+func (s *Source) sumsInterest() bool {
+	return s.whole != nil && s.defined[interestTotal] && !s.records.defines(interestTotal)
+}
+
+// groups are the figures that are read from the records, divided by what reads them together. The first
+// of them are the parts of engineenv.
+type groups struct {
+	about [][]About
+	of    map[string]slot
+}
+
+// The groups after the parts of engineenv.
+const (
+	inBalances = int(engineenv.Assistance) + 1 + iota
+	inHealth
+	inTypical
+	inBudgets
+	allGroups
+)
+
+// divide puts every figure into its group that is neither known already nor has a formula.
+func (s *Source) divide(known map[string]Value) *groups {
+	out := &groups{about: make([][]About, allGroups), of: make(map[string]slot, len(s.about))}
+	for _, a := range s.about {
+		if _, ok := known[a.Name]; ok || s.defined[a.Name] {
+			continue
+		}
+		group := groupOf(a)
+		out.about[group] = append(out.about[group], a)
+		out.of[a.Name] = slot{group: group, unit: a.Unit}
 	}
+	if s.sumsInterest() {
+		out.of[interestTotal] = slot{group: int(engineenv.Rest), unit: s.builtIn[interestTotal].Unit}
+	}
+	return out
+}
+
+func groupOf(a About) int {
+	switch {
+	case balanceNames[a.Name]:
+		return inBalances
+	case slices.Contains(engineenv.TypicalVarNames, a.Name):
+		return inTypical
+	case healthNames[a.Name]:
+		return inHealth
+	case a.ofBudgets():
+		return inBudgets
+	case a.Name == creditProxy:
+		return int(engineenv.Credit)
+	}
+	return int(engineenv.PartOf(a.Name))
+}
+
+// reads works out a group. The parts of engineenv have one reading of the records between them.
+func (s *Source) reads(group int, w Window, at func() *versions) reading {
+	switch group {
+	case inBalances:
+		return s.balances(w)
+	case inHealth:
+		return s.measure(w, health)
+	case inTypical:
+		return s.measure(w, typical)
+	case inBudgets:
+		return s.measure(w, budgeted)
+	}
+	return at().measure(func(v *version) map[string]float64 { return v.atoms(engineenv.Part(group)) })
 }
 
 // take fills in figures that were read.
 func (h *Household) take(figures []About, from reading) {
 	for _, a := range figures {
-		delete(h.unread, a.Name)
 		if v, ok := h.value(a, from); ok {
 			h.values[a.Name] = v
 		} else {
@@ -186,22 +240,63 @@ func (r Records) ledger() budgeting.NettedLedger {
 	return slices.DeleteFunc(slices.Clone(ledger), func(t domain.Transaction) bool { return !mine[t.AccountID] })
 }
 
+// version is the records of one window with one set of rates.
+type version struct {
+	data    engineenv.Data
+	reading *engineenv.Reading // nil before the first figure of it
+}
+
+// atoms returns the figures of one part. What several parts need is worked out once.
+func (v *version) atoms(part engineenv.Part) map[string]float64 {
+	if v.reading == nil {
+		v.reading = engineenv.NewReading(v.data)
+	}
+	out := v.reading.Atoms(part)
+	if part == engineenv.Credit {
+		if score, known := v.reading.CreditProxy(); known {
+			out[creditProxy] = float64(score)
+		}
+	}
+	return out
+}
+
+// versions are the readings of the records in one window.
+type versions struct {
+	plain, rest *version
+	high        map[string]*version
+}
+
+func (s *Source) at(w Window) *versions {
+	from := s.read()
+	in := func(d engineenv.Data) *version {
+		d.Now, d.PeriodStart, d.PeriodEnd = w.Today, w.From, w.To.AddDate(0, 0, 1)
+		return &version{data: d}
+	}
+	out := &versions{plain: in(from.plain)}
+	if len(from.high) > 0 {
+		out.rest, out.high = in(from.rest), make(map[string]*version, len(from.high))
+		for code, d := range from.high {
+			out.high[code] = in(d)
+		}
+	}
+	return out
+}
+
+func (s *Source) measure(w Window, figures func(engineenv.Data) map[string]float64) reading {
+	return s.at(w).measure(func(v *version) map[string]float64 { return figures(v.data) })
+}
+
 // measure reads some of the figures. When a currency has no exchange rate, a figure that comes out the
 // same whatever the rate is does not depend on it. Every other one is worked out without the amounts in
 // that currency, and names it.
-func (s *Source) measure(w Window, figures func(engineenv.Data) map[string]float64) reading {
-	from := s.read()
-	in := func(d engineenv.Data) map[string]float64 {
-		d.Now, d.PeriodStart, d.PeriodEnd = w.Today, w.From, w.To.AddDate(0, 0, 1)
-		return figures(d)
-	}
-	low := in(from.plain)
-	if len(from.high) == 0 {
+func (v *versions) measure(figures func(*version) map[string]float64) reading {
+	low := figures(v.plain)
+	if len(v.high) == 0 {
 		return reading{values: low}
 	}
 	out := reading{values: map[string]float64{}, missing: map[string][]string{}}
-	for _, code := range slices.Sorted(maps.Keys(from.high)) {
-		high := in(from.high[code])
+	for _, code := range slices.Sorted(maps.Keys(v.high)) {
+		high := figures(v.high[code])
 		for _, name := range names(low, high) {
 			a, inLow := low[name]
 			b, inHigh := high[name]
@@ -210,7 +305,7 @@ func (s *Source) measure(w Window, figures func(engineenv.Data) map[string]float
 			}
 		}
 	}
-	rest := in(from.rest)
+	rest := figures(v.rest)
 	for _, name := range names(low, rest) {
 		from := low
 		if len(out.missing[name]) > 0 {

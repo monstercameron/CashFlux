@@ -7,7 +7,6 @@ import (
 	"reflect"
 	"slices"
 
-	"github.com/monstercameron/CashFlux/internal/credithealth"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/healthscore"
@@ -59,13 +58,18 @@ func health(d engineenv.Data) map[string]float64 {
 	return out
 }
 
-// recorded returns the other figures that are read from the records.
-func recorded(d engineenv.Data) map[string]float64 {
-	out := engineenv.Atoms(d)
-	if credit := credithealth.EvaluateWithRates(engineenv.CreditInputs(d), d.Rates); credit.ProxyKnown {
-		out[creditProxy] = float64(credit.ProxyScore)
+// typical returns the figures of an average month. Without a finished month there is none.
+func typical(d engineenv.Data) map[string]float64 {
+	out, month := engineenv.TypicalAtoms(d)
+	if !month.Known() {
+		return nil
 	}
 	return out
+}
+
+// counted returns the figures that need nothing but the records themselves, the totals among them.
+func counted(d engineenv.Data) map[string]float64 {
+	return engineenv.NewReading(d).Atoms(engineenv.Rest)
 }
 
 // unrated lists the currencies in the records, sorted, that have no exchange rate.

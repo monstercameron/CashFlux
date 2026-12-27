@@ -14,6 +14,8 @@ package engineenv
 
 import (
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/cashflow"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/healthscore"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/prefs"
@@ -66,18 +68,45 @@ func HealthInputs(d Data) healthscore.Inputs {
 // HealthMeasures works out the figures behind the health score, with what they are made of, as of the
 // day of Now.
 func HealthMeasures(d Data) healthscore.Measures {
+	return healthscore.MeasureOn(healthRecords(&d), d.Now, false)
+}
+
+func healthRecords(d *Data) healthscore.Records {
 	if d.Rates.Base == "" {
 		d.Rates.Base = "USD"
 	}
 	netted := d.budgetLedger()
-	return healthscore.MeasureOn(healthscore.Records{
+	return healthscore.Records{
 		Accounts: d.Accounts, Budgets: d.Budgets,
 		View: budgeting.ViewInput{
 			Ledger: &netted, Transactions: d.Transactions, Categories: d.Categories, Recurring: d.Recurring,
 			Rates: d.Rates, Base: d.Rates.Base, PoolRollover: d.PoolRollover, HouseholdMethod: d.HouseholdMethod,
 			Period: budgeting.ViewPeriod{WeekStart: d.WeekStart, PayCycleAnchor: d.PayCycleAnchor},
 		},
-	}, d.Now, false)
+	}
+}
+
+// TypicalVarNames are the figures of an average month.
+var TypicalVarNames = []string{"typical_income", "typical_spending", "typical_cost"}
+
+// TypicalAtoms returns the figures of an average month, as HealthAtoms does, without working out the
+// budgets, cards and balances that the health score needs too.
+func TypicalAtoms(d Data) (map[string]float64, cashflow.TypicalMonth) {
+	typical := healthscore.MeasureKept(healthRecords(&d), d.Now, false).Typical
+	out := make(map[string]float64, len(TypicalVarNames))
+	addTypical(out, typical, d.Rates)
+	return out, typical
+}
+
+// addTypical adds an average month. With an amount that has no exchange rate none of it is known.
+func addTypical(out map[string]float64, typical cashflow.TypicalMonth, rates currency.Rates) {
+	for i, amount := range []money.Money{typical.Income, typical.Spending, typical.Cost} {
+		if len(typical.Missing) > 0 {
+			delete(out, TypicalVarNames[i])
+			continue
+		}
+		out[TypicalVarNames[i]] = rates.TwoDecimals.Major(amount.Amount, rates.Base)
+	}
 }
 
 // HealthAtoms returns the figures of HealthVarNames, and the measures they come from. A figure that cannot
@@ -99,13 +128,7 @@ func addHealthVars(out map[string]float64, d Data) healthscore.Measures {
 	measured := HealthMeasures(d)
 	in := measured.Inputs(false)
 	r := healthscore.Evaluate(in)
-	for name, amount := range map[string]money.Money{
-		"typical_income": measured.Typical.Income, "typical_spending": measured.Typical.Spending, "typical_cost": measured.Typical.Cost,
-	} {
-		if out[name] = d.Rates.TwoDecimals.Major(amount.Amount, d.Rates.Base); len(measured.Typical.Missing) > 0 {
-			delete(out, name)
-		}
-	}
+	addTypical(out, measured.Typical, d.Rates)
 	for _, f := range r.Factors {
 		name := healthFactorVar(f.Key)
 		out[name] = float64(f.Score)
