@@ -3,6 +3,7 @@
 package device_test
 
 import (
+	"bytes"
 	"io"
 	"slices"
 	"testing"
@@ -70,15 +71,67 @@ func TestFilesTravelWithTheirContents(t *testing.T) {
 	}
 }
 
-// The look through the records only names files that cannot be opened.
+// The look through the records names the files that this device had and that cannot be opened. It counts
+// those that came by sync, and those that nobody can tell anything about, without naming any.
 func TestChecksNameOnlyMissingFiles(t *testing.T) {
-	d, _ := withFiles(t)
-	found := must(t, d.Checks)
-	var names []string
-	for _, finding := range found {
-		names = append(names, finding.Name)
+	d, app := withFiles(t)
+	calm := func(kind settings.FindingKind, count int) settings.Finding {
+		return settings.Finding{ID: "files:" + string(kind), Kind: kind, Count: count, Href: "/artifacts?show=elsewhere"}
 	}
-	if slices.Sort(names); !slices.Equal(names, []string{"Lost photo", "Lost table"}) {
-		t.Errorf("the check names %v", names)
+	lost := settings.Finding{ID: "file:photo-gone", Kind: settings.FindingNoFile, Name: "Lost photo", Count: 1, Href: "/artifacts?open=photo-gone"}
+	places := artifacts.Places{}
+	for _, step := range []struct {
+		file  string
+		place artifacts.Place
+		want  []settings.Finding
+	}{
+		{"photo", artifacts.WasHere, []settings.Finding{calm(settings.FindingNotHere, 2)}},
+		{"table-gone", artifacts.CameAlone, []settings.Finding{calm(settings.FindingElsewhere, 1), calm(settings.FindingNotHere, 1)}},
+		{"photo-gone", artifacts.CameAlone, []settings.Finding{calm(settings.FindingElsewhere, 2)}},
+		{"photo-gone", artifacts.WasHere, []settings.Finding{lost, calm(settings.FindingElsewhere, 1)}},
+	} {
+		places.Note(step.file, step.place)
+		ok(t, app.SetKV(artifacts.PlacesKey, places.Text()))
+		if found := must(t, d.Checks); !slices.Equal(found, step.want) {
+			t.Errorf("%s is %q: %+v", step.file, step.place, found)
+		}
+	}
+}
+
+// The device notes which files it has, once each, so that it can tell later that one is lost.
+func TestTheDeviceNotesItsFiles(t *testing.T) {
+	d, app := withFiles(t)
+	tend := func(want bool) artifacts.Places {
+		t.Helper()
+		changed, err := d.TendFiles(t.Context())
+		if err != nil || changed != want {
+			t.Errorf("TendFiles = %v, %v", changed, err)
+		}
+		saved, _ := app.GetKV(artifacts.PlacesKey)
+		return artifacts.ReadPlaces(saved)
+	}
+	before := artifacts.Places{}
+	before.Note("photo", artifacts.CameAlone) // and somebody chose it again here
+	before.Note("photo-gone", artifacts.CameAlone)
+	ok(t, app.SetKV(artifacts.PlacesKey, before.Text()))
+	places := tend(true)
+	for id, want := range map[string]artifacts.Place{"photo": artifacts.WasHere, "table": artifacts.WasHere, "photo-gone": artifacts.CameAlone, "table-gone": artifacts.Unsure} {
+		if got := places.Of(id); got != want {
+			t.Errorf("%s is noted as %q, want %q", id, got, want)
+		}
+	}
+	tend(false)
+	ok(t, app.SetKV(artifacts.PlacesKey, "not a note"))
+	tend(true)
+	file, err := d.Backup(t.Context(), "")
+	ok(t, err)
+	forSync, err := d.ExportForSync("")
+	ok(t, err)
+	if bytes.Contains(file.Data, []byte(artifacts.PlacesKey)) || bytes.Contains(forSync, []byte(artifacts.PlacesKey)) {
+		t.Error("the notes leave the device")
+	}
+	none := device.New(app, device.Options{})
+	if changed, err := none.TendFiles(t.Context()); changed || err != nil {
+		t.Errorf("without a place for files: %v, %v", changed, err)
 	}
 }

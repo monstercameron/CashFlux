@@ -331,6 +331,7 @@ func TestFilesNotDeletedDuringOpeningOrBackup(t *testing.T) {
 	w := c.window(t)
 	w.household(t)
 	addTestFile(t, w, "backup-doc", "important contract")
+	c.pass(time.Minute) // the device notes that it is here, which also looks at the store
 	ok(t, files.Put(t.Context(), kernel.FileContents{ID: "stray-open", MIME: "text/plain", Data: []byte("orphan")}))
 	ok(t, w.keeper.Save(t.Context()))
 
@@ -518,6 +519,25 @@ func TestFilesTidiedInRandomOrders(t *testing.T) {
 				t.Errorf("round %d: at end file %s present=%v, want %v (state=%+v)", round, id, got, wantPresent, *st)
 			}
 		}
+	}
+}
+
+// Soon after a file is added the device has noted that it is here. When the contents are gone after that, the
+// file is missing, and not only on another device.
+func TestAnAddedFileIsNoted(t *testing.T) {
+	c := newComputer()
+	files := newSharedFiles(c.disk)
+	c.files = files
+	w := c.window(t)
+	w.household(t)
+	c.pass(time.Minute)
+	addTestFile(t, w, "lease", "important contract")
+	c.pass(time.Minute)
+	files.Lose("lease")
+	got, err := w.host.Artifacts.File(t.Context(), "lease")
+	ok(t, err)
+	if got.State != artifacts.Missing {
+		t.Errorf("the file is %s", got.State)
 	}
 }
 

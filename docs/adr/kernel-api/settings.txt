@@ -52,12 +52,14 @@ const FieldDate
 const FieldNumber
 const FieldText
 const FieldYesNo
+const FindingElsewhere
 const FindingEmptyBudget
 const FindingHalf
 const FindingNoAccount
 const FindingNoCategory
 const FindingNoFile
 const FindingNoMember
+const FindingNotHere
 const FindingPaidTwice
 const FindingUnnamed
 const HouseholdsFailed
@@ -187,6 +189,7 @@ const WeekMonday
 const WeekSaturday
 const WeekSunday
 const Weekly
+func (k FindingKind) Calm() bool
 func (s SyncState) Waits() bool
 func AgeChoices() []int
 func Invariants() []kernel.Hook

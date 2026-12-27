@@ -11,23 +11,23 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernelread/fileuse"
 )
 
-// moveFiles moves contents out of the records after a restore, or when a household is opened that was
-// restored earlier. It comes last, because nothing else waits for it. What cannot be moved stays where it
-// is and is tried again the next time the app looks for everything that is due.
-func (r *Routines) moveFiles(ctx context.Context) {
-	if r.o.MoveFiles == nil {
+// tendFiles moves contents out of the records after a restore, or when a household is opened that was
+// restored earlier, and notes which files are here. It comes last, because nothing else waits for it. What
+// cannot be moved stays where it is and is tried again the next time the app looks for everything that is
+// due.
+func (r *Routines) tendFiles(ctx context.Context) {
+	if r.o.TendFiles == nil {
 		return
 	}
-	moved, err := r.o.MoveFiles(ctx)
+	changed, err := r.o.TendFiles(ctx)
 	if err != nil {
 		r.o.Log.WarnContext(ctx, "some files stay in their records", "err", err)
 	}
-	if moved == 0 {
+	if !changed {
 		return
 	}
-	r.o.Log.InfoContext(ctx, "files were moved out of their records", "files", moved)
 	if err := r.o.Saving.Save(ctx); err != nil { // the Keeper tries again by itself
-		r.o.Log.WarnContext(ctx, "the moved files are not saved yet", "err", err)
+		r.o.Log.WarnContext(ctx, "what became of the files is not saved yet", "err", err)
 	}
 }
 

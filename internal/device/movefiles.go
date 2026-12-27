@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/artifacts"
 	"github.com/monstercameron/CashFlux/internal/auditlog"
@@ -90,6 +91,70 @@ func (d *Device) moveFile(ctx context.Context, id string) (bool, error) {
 		}
 	}
 	return false, store.ErrStaleCommit
+}
+
+// TendFiles does MoveFiles and then notes which files are on this device, so that it can tell later whether
+// contents that are gone were lost here or are on another device. It reports whether the household has to
+// be saved.
+func (d *Device) TendFiles(ctx context.Context) (bool, error) {
+	moved, err := d.MoveFiles(ctx)
+	if moved > 0 {
+		d.app.Log().InfoContext(ctx, "files were moved out of their records", "files", moved)
+	}
+	noted, noteErr := d.noteFiles(ctx)
+	return moved > 0 || noted, errors.Join(err, noteErr)
+}
+
+// noteFiles notes the files whose contents are in the store. When something else is written meanwhile, it
+// leaves that to the next time.
+func (d *Device) noteFiles(ctx context.Context) (bool, error) {
+	if d.options.Files == nil {
+		return false, nil
+	}
+	table := kernel.Values.Table()
+	record, at, err := d.app.Store().GetRecord(ctx, table, artifacts.PlacesKey)
+	if err != nil {
+		return false, err
+	}
+	var saved string
+	if record.Data != nil && json.Unmarshal(record.Data, &saved) != nil {
+		saved = ""
+	}
+	places, noted := artifacts.ReadPlaces(saved), false
+	files := slices.DeleteFunc(d.app.Artifacts(), func(file domain.Artifact) bool { return places.Of(file.ID) == artifacts.WasHere })
+	if len(files) == 0 {
+		return false, nil
+	}
+	held, err := d.options.Files.Held(ctx)
+	if err != nil {
+		return false, fmt.Errorf("note which files are here: %w", err)
+	}
+	here := make(map[string]bool, len(held))
+	for _, file := range held {
+		here[file.ID] = true
+	}
+	for _, file := range files {
+		if here[file.ID] {
+			noted = places.Note(file.ID, artifacts.WasHere) || noted
+		}
+	}
+	if !noted {
+		return false, nil
+	}
+	after, err := json.Marshal(places.Text())
+	if err != nil {
+		return false, err
+	}
+	_, err = d.app.Store().CommitAt(ctx, at, []store.RecordChange{{Table: table, ID: artifacts.PlacesKey, Before: record.Data, After: after}})
+	if errors.Is(err, store.ErrStaleCommit) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// tendedFiles reports whether a change is one of TendFiles, which does it again when it is given up.
+func tendedFiles(c store.RecordChange) bool {
+	return tookContentsOut(c) || c.Table == kernel.Values.Table() && c.ID == artifacts.PlacesKey
 }
 
 // carried returns the file of a saved record when the record holds its contents.

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	noted "github.com/monstercameron/CashFlux/internal/artifacts"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/artifacts"
@@ -87,6 +88,16 @@ func useElsewhere(t testing.TB, f *kerneltest.Fixture, fileIDs ...string) {
 		payment.Attachments = append(payment.Attachments, domain.AttachmentRef{ArtifactID: id})
 	}
 	kerneltest.Seed(t, f, kernel.Transactions, payment)
+}
+
+// notes is what the device has noted about where files are.
+func notes(t testing.TB, f *kerneltest.Fixture, places map[string]noted.Place) {
+	t.Helper()
+	all := noted.Places{}
+	for id, place := range places {
+		all.Note(id, place)
+	}
+	f.Store.Write(t, kernel.Values.Table(), noted.PlacesKey, all.Text())
 }
 
 func TestAddKeepsTheFileAsItIs(t *testing.T) {
@@ -266,6 +277,7 @@ func TestMissingAndDamagedAndBack(t *testing.T) {
 	add(t, api, "torn", "torn.png", "image/png", pngText)
 	add(t, api, "fine", "fine.pdf", "", pdfText+"!")
 	household(t, f)
+	notes(t, f, map[string]noted.Place{"gone": noted.WasHere, "torn": noted.WasHere, "fine": noted.WasHere})
 	if _, err := api.Attach(t.Context(), "gone", artifacts.Target{Kind: artifacts.ForAccount, RecordID: "mine"}); err != nil {
 		t.Fatal(err)
 	}
@@ -322,6 +334,44 @@ func TestMissingAndDamagedAndBack(t *testing.T) {
 	files.Fail("Get", errors.New("locked"))
 	if _, err = api.Restore(t.Context(), "torn", artifacts.Upload{Name: "a.pdf", Data: []byte(pdfText)}); err == nil || errors.Is(err, kernel.ErrInvalid) {
 		t.Errorf("contents that cannot be read now are not broken: %v", err)
+	}
+}
+
+// Contents that are not here are only a fault when this device had them. A file that came by sync is on
+// another device, and one that nothing is noted of is not here, whatever the reason.
+func TestFilesOnAnotherDevice(t *testing.T) {
+	f, files, api := start(t)
+	for _, id := range []string{"came", "unsure", "lost", "torn", "fine"} {
+		add(t, api, id, id+".pdf", "", pdfText+id)
+	}
+	household(t, f)
+	notes(t, f, map[string]noted.Place{"came": noted.CameAlone, "lost": noted.WasHere, "torn": noted.CameAlone, "fine": noted.CameAlone})
+	for _, id := range []string{"came", "unsure"} {
+		files.Lose(id)
+	}
+	files.Damage(t, "torn") // nobody knows before it is looked at
+	got := page(t, api, artifacts.View{})
+	if o := got.Opening; o.Broken != 0 || o.Elsewhere != 1 || o.NotHere != 1 || len(got.Alerts) != 0 {
+		t.Errorf("nothing is wrong: %+v, %+v", o, got.Alerts)
+	}
+	files.Lose("lost")
+	got = page(t, api, artifacts.View{Show: artifacts.ShowBroken})
+	if o := got.Opening; o.Broken != 2 || o.Elsewhere != 1 || o.NotHere != 1 || got.Found != 2 || len(got.Alerts) != 1 || got.Alerts[0].Count != 2 {
+		t.Errorf("two are wrong: %+v, %+v", o, got.Alerts)
+	}
+	if away := page(t, api, artifacts.View{Show: artifacts.ShowElsewhere}); away.Found != 2 {
+		t.Errorf("%d files are elsewhere", away.Found)
+	}
+	for id, want := range map[string]artifacts.State{"came": artifacts.Elsewhere, "unsure": artifacts.NotHere, "lost": artifacts.Missing, "torn": artifacts.Damaged, "fine": artifacts.Here} {
+		if state := file(t, api, id).State; state != want {
+			t.Errorf("%s is %s, want %s", id, state, want)
+		}
+	}
+	if _, err := api.Restore(t.Context(), "came", artifacts.Upload{Name: "came.pdf", Data: []byte(pdfText + "came")}); err != nil {
+		t.Fatal(err)
+	}
+	if state := file(t, api, "came").State; state != artifacts.Here {
+		t.Errorf("after it was chosen again it is %s", state)
 	}
 }
 

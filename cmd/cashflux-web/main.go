@@ -226,7 +226,7 @@ func run() error {
 			Copies:    copies{&here},
 			Unsynced:  func() (bool, time.Duration) { return syncer.Unsynced() },
 			Raised:    notifyOutside(&here, &passcode, web.Translate),
-			MoveFiles: func(ctx context.Context) (int, error) { return here.MoveFiles(ctx) },
+			TendFiles: func(ctx context.Context) (bool, error) { return here.TendFiles(ctx) },
 		})
 		// The page asks about old debts with the same knowledge that the routines correct them with.
 		web.Unsynced = func() bool { waits, _ := syncer.Unsynced(); return waits }

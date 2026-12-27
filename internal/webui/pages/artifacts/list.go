@@ -33,7 +33,7 @@ func choices[T ~string](prefix, first string, values ...T) rx.Getter[[]kit.Optio
 func filters() []design.Filter {
 	return []design.Filter{
 		{ID: showKey, Label: kit.Msg("web.artifacts.show"), Options: choices("web.artifacts.show.", "all", artifacts.ShowTransactions, artifacts.ShowAccounts,
-			artifacts.ShowGoals, artifacts.ShowPages, artifacts.ShowImports, artifacts.ShowUnused, artifacts.ShowBroken)},
+			artifacts.ShowGoals, artifacts.ShowPages, artifacts.ShowImports, artifacts.ShowUnused, artifacts.ShowBroken, artifacts.ShowElsewhere)},
 		{ID: kindKey, Label: kit.Msg("web.artifacts.kind"), Options: choices("web.artifacts.kinds.", "all", artifacts.Picture, artifacts.PDF, artifacts.Sheet, artifacts.Other)},
 		{ID: sortKey, Label: kit.Msg("web.artifacts.sort"), Options: choices("web.artifacts.sort.", "newest", artifacts.SortName, artifacts.SortSize)},
 	}
@@ -120,7 +120,7 @@ func (f *files) row(ctx context.Context, file artifacts.Row, page artifacts.Page
 	if !page.CanEdit {
 		return out
 	}
-	if broken && !page.Opening.Closed {
+	if (broken || isAway(file.State)) && !page.Opening.Closed {
 		entry("again", f.goTo(restoreKey, file.ID))
 	}
 	switch {
@@ -153,6 +153,12 @@ func (f *files) small(file artifacts.Row) *design.RowPicture {
 	return out
 }
 
+// isAway reports whether contents are not on this device without anything being wrong, as far as the app
+// knows.
+func isAway(state artifacts.State) bool {
+	return state == artifacts.Elsewhere || state == artifacts.NotHere
+}
+
 func isBroken(state artifacts.State) bool {
 	return state == artifacts.Missing || state == artifacts.Damaged
 }
@@ -174,8 +180,12 @@ func facts(ctx context.Context, file artifacts.Row, today time.Time) []design.Fa
 	case file.Soon:
 		add(design.Watch, "until", until)
 	}
-	if isBroken(file.State) {
+	switch {
+	case isBroken(file.State):
 		add(design.Bad, string(file.State))
+		return out
+	case isAway(file.State):
+		add(design.Plain, string(file.State))
 		return out
 	}
 	return append(out, design.Fact{Text: design.Bytes(ctx, file.Bytes)})

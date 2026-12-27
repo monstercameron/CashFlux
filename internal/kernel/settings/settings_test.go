@@ -31,7 +31,8 @@ type host struct {
 	settings.Host
 	mode     settings.AIMode
 	sync     settings.SyncState
-	fails    string // the name of the query that fails
+	calm     []settings.Finding // found besides
+	fails    string             // the name of the query that fails
 	answer   string
 	question string
 	refusal  error

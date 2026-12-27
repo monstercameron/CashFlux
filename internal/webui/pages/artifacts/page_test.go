@@ -74,13 +74,19 @@ func TestAnswers(t *testing.T) {
 		opening artifacts.Opening
 		want    string
 	}{
-		"all open":  {artifacts.Opening{Files: 23, Bytes: 41_000_000, Unused: 4, UnusedBytes: 12_000_000}, "Your 23 files take up 41 MB. Nothing uses 4 of the files. They take up 12 MB."},
-		"one":       {artifacts.Opening{Files: 1, Bytes: 2_100_000}, "Your one file takes up 2.1 MB. It is used."},
-		"no use":    {artifacts.Opening{Files: 3, Bytes: 2_100_000, Unused: 3}, "Your 3 files take up 2.1 MB. Nothing uses any of them yet."},
-		"some lost": {artifacts.Opening{Files: 23, Broken: 2}, "2 of your 23 files cannot be opened on this device."},
-		"all lost":  {artifacts.Opening{Files: 23, Broken: 23}, "None of your 23 files can be opened on this device."},
-		"one lost":  {artifacts.Opening{Files: 1, Broken: 1}, "Your one file cannot be opened on this device."},
-		"closed":    {artifacts.Opening{Files: 23, Closed: true}, "You have 23 files. This browser does not let CashFlux open them."},
+		"all open":          {artifacts.Opening{Files: 23, Bytes: 41_000_000, Unused: 4, UnusedBytes: 12_000_000}, "Your 23 files take up 41 MB. Nothing uses 4 of the files. They take up 12 MB."},
+		"one":               {artifacts.Opening{Files: 1, Bytes: 2_100_000}, "Your one file takes up 2.1 MB. It is used."},
+		"no use":            {artifacts.Opening{Files: 3, Bytes: 2_100_000, Unused: 3}, "Your 3 files take up 2.1 MB. Nothing uses any of them yet."},
+		"some lost":         {artifacts.Opening{Files: 23, Broken: 2}, "2 of your 23 files cannot be opened on this device."},
+		"all lost":          {artifacts.Opening{Files: 23, Broken: 23}, "None of your 23 files can be opened on this device."},
+		"one lost":          {artifacts.Opening{Files: 1, Broken: 1}, "Your one file cannot be opened on this device."},
+		"elsewhere":         {artifacts.Opening{Files: 24, Elsewhere: 24, Unused: 2}, "24 of your 24 files are on another device. Nothing uses 2 of the files."},
+		"one elsewhere":     {artifacts.Opening{Files: 24, Elsewhere: 1}, "1 of your 24 files is on another device. Each of them is used."},
+		"only one":          {artifacts.Opening{Files: 1, Elsewhere: 1}, "Your one file is on another device. It is used."},
+		"nobody knows":      {artifacts.Opening{Files: 24, Elsewhere: 3, NotHere: 2}, "5 of your 24 files are not on this device. Each of them is used."},
+		"only one, unknown": {artifacts.Opening{Files: 1, NotHere: 1}, "Your one file is not on this device."},
+		"some of each":      {artifacts.Opening{Files: 24, Broken: 2, Elsewhere: 3}, "2 of your 24 files cannot be opened on this device. 3 of your 24 files are on another device."},
+		"closed":            {artifacts.Opening{Files: 23, Closed: true}, "You have 23 files. This browser does not let CashFlux open them."},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := open(t, fake{API: examples(), page: func(_ artifacts.View, p *artifacts.Page) { p.Opening = c.opening }}, "/artifacts")
@@ -96,15 +102,49 @@ func TestAttentionLeadsToTheFiles(t *testing.T) {
 	s := open(t, fake{API: examples(), page: func(_ artifacts.View, p *artifacts.Page) {
 		p.Alerts = []artifacts.Alert{{Kind: artifacts.AlertMissing, Count: 1, FileID: "lease", Name: "Garage lease"}, {Kind: artifacts.AlertFull}}
 	}}, "/artifacts")
-	s.WaitFor("the missing file", has(s, "Garage lease is not on this device."))
+	s.WaitFor("the missing file", has(s, "Garage lease is missing from this device."))
 	s.WaitFor("the full device", has(s, "This device is nearly full."))
 	s.Press("button", "Show")
-	s.WaitFor("its drawer", has(s, "The file itself is not on this device."))
+	s.WaitFor("its drawer", has(s, "It was on this device, and its contents are gone."))
+}
+
+// Files on another device are nothing to be alarmed about: no alert and no warning colour, and the way to
+// have one here is in its menu.
+func TestFilesOnAnotherDeviceAreCalm(t *testing.T) {
+	for state, says := range map[artifacts.State][2]string{
+		artifacts.Elsewhere: {"On another device", "This file is on another device."},
+		artifacts.NotHere:   {"Not here", "The file itself is not on this device."},
+	} {
+		api := fake{API: examples(), page: func(_ artifacts.View, p *artifacts.Page) {
+			p.Opening = artifacts.Opening{Files: 22, Elsewhere: 22}
+			for i := range p.Groups {
+				for j := range p.Groups[i].Rows {
+					p.Groups[i].Rows[j].State = state
+					p.Groups[i].Rows[j].Over = false // a lease that ran out is told in red
+				}
+			}
+		}, file: func(f *artifacts.File) { f.State = state }}
+		s := open(t, api, "/artifacts")
+		s.WaitFor("the state", has(s, says[0]))
+		if bad := len(s.QueryAll(`[data-row] [data-tone="bad"], [data-answer] [data-tone="bad"], [role="alert"]`)); bad != 0 {
+			t.Errorf("%s: %d things are alarming", state, bad)
+		}
+		s = open(t, api, "/artifacts?open=lease")
+		s.WaitFor("where it is", has(s, says[1]))
+		for _, button := range s.QueryAll("button") {
+			if button.Text() == "Choose again" {
+				t.Errorf("%s: choosing it again is asked for", state)
+			}
+		}
+		s.Press("button", "More")
+		s.Press("menuitem", "Choose again")
+		s.WaitFor("the drawer", func() bool { return len(s.QueryAll(`input[type="file"]`)) == 1 })
+	}
 }
 
 func TestList(t *testing.T) {
 	s := open(t, examples(), "/artifacts")
-	for _, text := range []string{"December 2026", "Not used yet", "Greenfield Market", "and 2 more", "Runs out", "Ran out", "Not here", "Damaged", "File without a name", "Photo of Portugal", "On Side hustle"} {
+	for _, text := range []string{"December 2026", "Not used yet", "Greenfield Market", "and 2 more", "Runs out", "Ran out", "Missing", "Damaged", "File without a name", "Photo of Portugal", "On Side hustle"} {
 		s.WaitFor(text, has(s, text))
 	}
 	if rows, marks := len(s.QueryAll("[data-row]")), len(s.QueryAll("[data-row] [data-picture]")); marks != rows {
@@ -309,7 +349,7 @@ func TestViewersOnlyLook(t *testing.T) {
 	viewer := fake{API: examples(), page: func(_ artifacts.View, p *artifacts.Page) { p.CanEdit = false }}
 	s := open(t, viewer, "/artifacts?open=lease")
 	s.WaitFor("the note", has(s, "You can look at this page, but not change it."))
-	s.WaitFor("the reason in the answer", has(s, "The file itself is not on this device."))
+	s.WaitFor("the reason in the answer", has(s, "It was on this device, and its contents are gone."))
 	for _, name := range []string{"Add files", "Attach", "Rename", "Choose again", "Select", "Delete"} {
 		for _, button := range s.QueryAll("button") {
 			if button.Text() == name {

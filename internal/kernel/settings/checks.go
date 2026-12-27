@@ -37,6 +37,7 @@ func (s service) Safety(ctx context.Context) (Safety, error) {
 	if err != nil {
 		return Safety{}, err
 	}
+	found = slices.DeleteFunc(found, func(f Finding) bool { return f.Kind.Calm() })
 	out.Today, out.CanEdit, out.Findings = dateutil.DayStart(s.k.Now()), s.canEdit(), len(found)
 	return out, nil
 }

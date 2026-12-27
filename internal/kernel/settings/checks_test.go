@@ -26,7 +26,7 @@ func (h *host) Safety(context.Context) (settings.Safety, error) {
 }
 
 func (h *host) Checks(context.Context) ([]settings.Finding, error) {
-	return []settings.Finding{missingFile}, h.err("checks")
+	return append([]settings.Finding{missingFile}, h.calm...), h.err("checks")
 }
 
 func (h *host) Accept(_ context.Context, id string) (*settings.Copy, error) {
@@ -42,6 +42,18 @@ func (h *host) GoBack(_ context.Context, id string) (settings.Copy, error) {
 func (h *host) StartSample(context.Context) (*settings.Copy, error) {
 	h.question = "sample"
 	return &settings.Copy{ID: "kept"}, nil
+}
+
+// Files on another device are in the look through the records, and are not counted as something to put right.
+func TestCalmFindingsAreNotCounted(t *testing.T) {
+	_, api, h := household(t)
+	h.calm = []settings.Finding{{ID: "files:elsewhere", Kind: settings.FindingElsewhere, Count: 24}, {ID: "files:notHere", Kind: settings.FindingNotHere, Count: 1}}
+	if found := must(t, api.Checks); len(found) != 3 {
+		t.Errorf("the look finds %+v", found)
+	}
+	if got := must(t, api.Safety).Findings; got != 1 {
+		t.Errorf("%d findings are counted", got)
+	}
 }
 
 func TestChecksOfSoundRecords(t *testing.T) {

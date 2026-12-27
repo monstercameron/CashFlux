@@ -180,9 +180,9 @@ var commands = map[string]func(context.Context, *device.Device, things) error{
 	"MarkSwitchedSeen": func(ctx context.Context, d *device.Device, _ things) error { return d.MarkSwitchedSeen(ctx) },
 }
 
-// MoveFiles is one of them: it writes files beside the household and records in memory, and the caller
-// saves those with Save. The routines call it only after a Save that succeeded.
-var reading = []string{"Access", "Ask", "Backup", "BookCount", "BookFile", "Books", "Checks", "CopyFile", "Enter", "Export", "ExportForSync", "Follow", "Guard", "Hand", "HasFiles", "LastingDue", "LookForUpdate", "MoveFiles", "Outside", "Read", "Safety", "Service", "SwitchedDue", "Window"}
+// MoveFiles and TendFiles are among them: they write files beside the household and records in memory, and
+// the caller saves those with Save. The routines call it only after a Save that succeeded.
+var reading = []string{"Access", "Ask", "Backup", "BookCount", "BookFile", "Books", "Checks", "CopyFile", "Enter", "Export", "ExportForSync", "Follow", "Guard", "Hand", "HasFiles", "LastingDue", "LookForUpdate", "MoveFiles", "Outside", "Read", "Safety", "Service", "SwitchedDue", "TendFiles", "Window"}
 
 // writesNothing tries everything that writes on the device.
 func (w *window) writesNothing(t *testing.T, d *disk, on things) {

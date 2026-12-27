@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/artifacts"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -33,6 +34,23 @@ type book struct {
 	memberID string
 	canEdit  bool
 	uses     map[string][]fileuse.Use
+	places   artifacts.Places // what the device has noted about files that it does not have
+}
+
+func placesOf(r kernel.Reader) (artifacts.Places, error) {
+	saved, _, err := kernel.Value(r, kernel.Values, artifacts.PlacesKey)
+	return artifacts.ReadPlaces(saved), err
+}
+
+// gone says what became of contents that are not on this device.
+func (b *book) gone(fileID string) State {
+	switch b.places.Of(fileID) {
+	case artifacts.WasHere:
+		return Missing
+	case artifacts.CameAlone:
+		return Elsewhere
+	}
+	return NotHere
 }
 
 var fileUsesDeps = []string{
@@ -77,8 +95,12 @@ func (s *service) book(r kernel.Reader) (*book, error) {
 	if tx, ok := r.(*kernel.Tx); ok {
 		now, today = tx.Now(), tx.Today()
 	}
+	places, err := placesOf(r)
+	if err != nil {
+		return nil, err
+	}
 	uses, err := cachedFileUses(r, now)
-	return &book{now: now, today: today, memberID: s.k.Actor().MemberID, canEdit: s.k.Allows(kernel.EditRecords), uses: uses}, err
+	return &book{now: now, today: today, memberID: s.k.Actor().MemberID, canEdit: s.k.Allows(kernel.EditRecords), uses: uses, places: places}, err
 }
 
 func (s *service) bookFile(r kernel.Reader, fileID string) (*book, error) {
@@ -92,6 +114,9 @@ func (s *service) bookFile(r kernel.Reader, fileID string) (*book, error) {
 	}
 	uses, err := cachedFileUses(r, now)
 	if err != nil {
+		return b, err
+	}
+	if b.places, err = placesOf(r); err != nil {
 		return b, err
 	}
 	if list := uses[fileID]; len(list) > 0 {

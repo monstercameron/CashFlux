@@ -105,6 +105,9 @@ func (f *files) actions(ctx context.Context, file artifacts.File, l look, o *des
 			ID: "broken", Tone: design.Bad, Text: design.Say("web.artifacts.is." + string(l.state)), Action: action("again", f.goTo(restoreKey, file.ID)),
 		}})
 	}
+	if isAway(l.state) {
+		o.More = append(o.More, widgets.MenuEntry{ID: "again", Label: kit.Msg("web.artifacts.again"), OnSelect: f.goTo(restoreKey, file.ID)})
+	}
 	o.Actions = []widgets.Action{action("attach", f.goTo(attachKey, file.ID)), action("rename", f.goTo(editKey, file.ID))}
 	if l.canImport {
 		o.More = append(o.More, widgets.MenuEntry{ID: "import", Label: kit.Msg("web.artifacts.import"),
@@ -117,7 +120,7 @@ func (f *files) actions(ctx context.Context, file artifacts.File, l look, o *des
 func isFor(ctx context.Context, file artifacts.File, page artifacts.Page) []design.Sentence {
 	use := file.Use
 	var out []design.Sentence
-	if isBroken(file.State) && !page.CanEdit { // whoever may edit gets a button with it
+	if isAway(file.State) || isBroken(file.State) && !page.CanEdit { // whoever may edit gets a button with it
 		out = append(out, design.Say("web.artifacts.is."+string(file.State)))
 	}
 	if use == nil {
@@ -238,7 +241,7 @@ func (f *files) details(ctx context.Context, file artifacts.File) h.Node {
 	add := func(key, value string) {
 		items = append(items, widgets.Description{Term: kit.Msg("web.artifacts.details." + key), Value: kit.Lit(value)})
 	}
-	if !isBroken(file.State) {
+	if !isBroken(file.State) && !isAway(file.State) {
 		add("size", design.Bytes(ctx, file.Bytes))
 	}
 	if !file.Added.IsZero() {

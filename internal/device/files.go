@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/monstercameron/CashFlux/internal/artifacts"
 	"github.com/monstercameron/CashFlux/internal/backup"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/emergencypack"
@@ -314,6 +315,8 @@ func (d *Device) log() string {
 func (d *Device) Checks(ctx context.Context) ([]settings.Finding, error) {
 	return ask(d, func() ([]settings.Finding, error) {
 		var out []settings.Finding
+		saved, _ := d.app.GetKV(artifacts.PlacesKey)
+		places, away := artifacts.ReadPlaces(saved), map[settings.FindingKind]int{}
 		for _, file := range d.app.Artifacts() {
 			if !outside(file) {
 				continue
@@ -321,10 +324,37 @@ func (d *Device) Checks(ctx context.Context) ([]settings.Finding, error) {
 			if _, ok := d.contents(ctx, file); ok {
 				continue
 			}
+			if kind := d.awayAs(ctx, file.ID, places); kind != "" {
+				away[kind]++
+				continue
+			}
 			out = append(out, settings.Finding{ID: "file:" + file.ID, Kind: settings.FindingNoFile, Name: file.Name, Count: 1, Href: "/artifacts?open=" + url.QueryEscape(file.ID)})
+		}
+		for _, kind := range []settings.FindingKind{settings.FindingElsewhere, settings.FindingNotHere} {
+			if count := away[kind]; count > 0 {
+				out = append(out, settings.Finding{ID: "files:" + string(kind), Kind: kind, Count: count, Href: "/artifacts?show=elsewhere"})
+			}
 		}
 		return out, nil
 	})
+}
+
+// awayAs returns the calm finding for a file that is not here and was not lost here, as far as the device
+// knows. It returns "" for one that is lost or damaged here.
+func (d *Device) awayAs(ctx context.Context, fileID string, places artifacts.Places) settings.FindingKind {
+	if d.options.Files == nil {
+		return ""
+	}
+	if _, err := d.options.Files.Get(ctx, fileID); !errors.Is(err, kernel.ErrNotFound) {
+		return ""
+	}
+	switch places.Of(fileID) {
+	case artifacts.CameAlone:
+		return settings.FindingElsewhere
+	case artifacts.WasHere:
+		return ""
+	}
+	return settings.FindingNotHere
 }
 
 // LookForUpdate is that of settings.Files.

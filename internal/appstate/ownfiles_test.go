@@ -83,6 +83,57 @@ func TestContentsOfFilesAreNotSent(t *testing.T) {
 	}
 }
 
+// A file that is new here and comes from another device is noted as one whose contents are there, in the same
+// step as its record. A file that was here already is not, and a file from a person's own backup is not.
+func TestFilesFromOthersAreNoted(t *testing.T) {
+	photo := artifacts.Light(carrying("photo", "picture"))
+	change := []store.RecordChange{{Table: "artifacts", ID: "photo", After: raw(t, photo)}}
+	whole := store.EmptyDataset()
+	whole.Artifacts = []domain.Artifact{photo}
+	text, err := store.Export(whole)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byChange := func(a *App) error { return a.SaveChangesOfOthers(change, nil) }
+	byWhole := func(a *App) error { _, err := a.ImportJSONWithBlobsNow(text); return err }
+	for name, c := range map[string]struct {
+		here  []domain.Artifact
+		noted artifacts.Place
+		come  func(*App) error
+		want  artifacts.Place
+	}{
+		"a change":                    {nil, "", byChange, artifacts.CameAlone},
+		"a household":                 {nil, "", byWhole, artifacts.CameAlone},
+		"a change to a file here":     {[]domain.Artifact{photo}, artifacts.WasHere, byChange, artifacts.WasHere},
+		"a household with one here":   {[]domain.Artifact{photo}, artifacts.WasHere, byWhole, artifacts.WasHere},
+		"a change nobody noted":       {[]domain.Artifact{photo}, "", byChange, artifacts.Unsure},
+		"one that was deleted here":   {nil, artifacts.WasHere, byChange, artifacts.CameAlone},
+		"one deleted, in a household": {nil, artifacts.WasHere, byWhole, artifacts.CameAlone},
+		"a file of a person":          {nil, "", func(a *App) error { return a.ImportJSON(text) }, artifacts.Unsure},
+	} {
+		a := blank(t)
+		for _, file := range c.here {
+			if err := a.Store().PutArtifact(file); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if c.noted != "" {
+			places := artifacts.Places{}
+			places.Note("photo", c.noted)
+			if err := a.SetKV(artifacts.PlacesKey, places.Text()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := c.come(a); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		saved, _ := a.GetKV(artifacts.PlacesKey)
+		if got := artifacts.ReadPlaces(saved).Of("photo"); got != c.want || len(a.Artifacts()) != 1 {
+			t.Errorf("%s: it is noted as %q, want %q", name, got, c.want)
+		}
+	}
+}
+
 // What another device says of a file does not take the contents out of the record here.
 func TestContentsHereSurviveTheChangesOfOthers(t *testing.T) {
 	own := carrying("photo", "picture")

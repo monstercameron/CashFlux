@@ -948,6 +948,8 @@ func TestChecksRenderEveryFindingKind(t *testing.T) {
 		{ID: "noCategory:c", Kind: settings.FindingNoCategory, Name: "Corner shop", Count: 3, Href: "/transactions?month=2026-03&open=t1"},
 		{ID: "half:t4", Kind: settings.FindingHalf, Name: "To savings", Count: 1, Href: "/transactions?month=2026-03&open=t4"},
 		{ID: "noFile:f1", Kind: settings.FindingNoFile, Name: "Lease", Count: 1, Href: "/artifacts"},
+		{ID: "files:elsewhere", Kind: settings.FindingElsewhere, Count: 24, Href: "/artifacts?show=elsewhere"},
+		{ID: "files:notHere", Kind: settings.FindingNotHere, Count: 1, Href: "/artifacts?show=elsewhere"},
 		{ID: "noMember:m1", Kind: settings.FindingNoMember, Name: "Bakery", Count: 2, Href: "/transactions?month=2026-03&open=t2"},
 		{ID: "unnamed:g1", Kind: settings.FindingUnnamed, Name: "", Count: 1, Href: "/goals?open=g1"},
 		{ID: "emptyBudget:b1", Kind: settings.FindingEmptyBudget, Name: "Hobbies", Count: 1, Href: "/budgets?open=b1"},
@@ -960,7 +962,7 @@ func TestChecksRenderEveryFindingKind(t *testing.T) {
 	if strings.Contains(text, "web.settings.check.") {
 		t.Fatalf("raw copy key rendered in Check the records drawer:\n%s", text)
 	}
-	for _, want := range []string{"A due date paid more than once", "2 due dates paid more than once"} {
+	for _, want := range []string{"A due date paid more than once", "2 due dates paid more than once", "24 files are on another device", "1 file is not on this device", "Its file is missing from this device"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in drawer:\n%s", want, text)
 		}

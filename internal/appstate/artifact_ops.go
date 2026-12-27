@@ -282,8 +282,17 @@ func (a *App) ImportJSONWithBlobsAt(data []byte, base uint64) (uint64, error) {
 	if err != nil {
 		return 0, err
 	}
-	if err := a.keepOwn(&ds); err != nil {
+	here, err := a.store.Snapshot()
+	if err != nil {
 		return 0, err
+	}
+	KeepOwn(&ds, here)
+	// This is what sync brings, so contents of the files that are new here are on another device.
+	if places := artifacts.ReadPlaces(ds.KV[artifacts.PlacesKey]); places.Came(here.Artifacts, ds.Artifacts) {
+		if ds.KV == nil {
+			ds.KV = map[string]string{}
+		}
+		ds.KV[artifacts.PlacesKey] = places.Text()
 	}
 	a.stashArtifactBytes(ds.Artifacts)
 	after, err := a.store.LoadAt(ds, base)

@@ -930,8 +930,11 @@
 		"web.artifacts.alert.full": "Este dispositivo está casi lleno.",
 		"web.artifacts.alert.largest": "Mostrar los más grandes",
 		"web.artifacts.alert.show": "Mostrar",
+		"web.artifacts.answer.away.show": "Mostrarlos",
 		"web.artifacts.answer.broken": "{broken} de tus {files} archivos",
 		"web.artifacts.answer.closed": "Tienes {files}. Este navegador no deja que CashFlux los abra.",
+		"web.artifacts.answer.elsewhere.only": "Tu único archivo está en otro dispositivo.",
+		"web.artifacts.answer.notHere.only": "Tu único archivo no está en este dispositivo.",
 		"web.artifacts.answer.some": "{broken} no se pueden abrir en este dispositivo.",
 		"web.artifacts.attach": "Adjuntar",
 		"web.artifacts.attach.account": "Una cuenta",
@@ -961,6 +964,7 @@
 		"web.artifacts.download.of": "Descargar: {name}",
 		"web.artifacts.drop": "Suelta para añadir",
 		"web.artifacts.edit.title": "Cambiar el nombre de {file}",
+		"web.artifacts.elsewhere": "En otro dispositivo",
 		"web.artifacts.empty.text": "Haz una foto de un recibo o añade un contrato. Puedes adjuntar cada uno a un movimiento o a una cuenta y encontrarlo por su nombre.",
 		"web.artifacts.empty.title": "Guarda aquí recibos y papeles",
 		"web.artifacts.for.account": "{name}",
@@ -974,9 +978,11 @@
 		"web.artifacts.import": "Importar como movimientos",
 		"web.artifacts.is.account": "Se guarda con {name}.",
 		"web.artifacts.is.damaged": "Su contenido está dañado y no se puede abrir. Elige el archivo otra vez.",
+		"web.artifacts.is.elsewhere": "Este archivo está en otro dispositivo. Ábrelo en el dispositivo donde lo añadiste, o elígelo otra vez aquí.",
 		"web.artifacts.is.goal": "Es la foto de tu meta {name}.",
 		"web.artifacts.is.import": "Es un extracto que importaste {day}.",
-		"web.artifacts.is.missing": "El archivo en sí no está en este dispositivo. Ábrelo en el dispositivo donde lo añadiste, o elígelo otra vez aquí.",
+		"web.artifacts.is.missing": "Estaba en este dispositivo y su contenido ya no está. Elige el archivo otra vez, o ábrelo en otro dispositivo que lo tenga.",
+		"web.artifacts.is.notHere": "El archivo en sí no está en este dispositivo. Ábrelo en el dispositivo donde lo añadiste, o elígelo otra vez aquí.",
 		"web.artifacts.is.nothing": "Todavía no se usa para nada.",
 		"web.artifacts.is.over": "Venció {day}.",
 		"web.artifacts.is.page": "Se muestra en tu página {name}.",
@@ -1003,7 +1009,7 @@
 		"web.artifacts.leftover.stored": "Guardado {day}",
 		"web.artifacts.leftover.text": "Las versiones anteriores dejaban archivos cuando se eliminaba aquello a lo que pertenecían. Míralos antes de eliminar alguno: no se pueden recuperar.",
 		"web.artifacts.leftover.unknown": "Archivo",
-		"web.artifacts.missing": "No está aquí",
+		"web.artifacts.missing": "Falta",
 		"web.artifacts.more": "Mostrar {count} más",
 		"web.artifacts.most.other": "Otros archivos ocupan más espacio que ninguno",
 		"web.artifacts.most.pdf": "Los PDF son los que más espacio ocupan",
@@ -1017,6 +1023,7 @@
 		"web.artifacts.new.text": "Imágenes, PDF, tablas y otros papeles, hasta {limit} MB cada uno.",
 		"web.artifacts.none.clear": "Quitar filtros",
 		"web.artifacts.none.title": "Ningún archivo coincide",
+		"web.artifacts.notHere": "No está aquí",
 		"web.artifacts.off": "Separar",
 		"web.artifacts.off.of": "Separar: {name}",
 		"web.artifacts.only": "Mostrar solo estos",
@@ -1034,6 +1041,7 @@
 		"web.artifacts.show.account": "De cuentas",
 		"web.artifacts.show.all": "Todos los archivos",
 		"web.artifacts.show.broken": "No se pueden abrir",
+		"web.artifacts.show.elsewhere": "No están en este dispositivo",
 		"web.artifacts.show.goal": "De metas",
 		"web.artifacts.show.import": "Extractos importados",
 		"web.artifacts.show.nothing": "Sin usar",
@@ -9145,12 +9153,16 @@
 			"other": "{count} archivos están dañados."
 		},
 		"web.artifacts.alert.missing": {
-			"one": "{file} no está en este dispositivo.",
-			"other": "{count} archivos están dañados o no están en este dispositivo."
+			"one": "{file} falta en este dispositivo.",
+			"other": "{count} archivos faltan o están dañados."
 		},
 		"web.artifacts.answer": {
 			"one": "Tu único archivo ocupa {size}.",
 			"other": "Tus {files} ocupan {size}."
+		},
+		"web.artifacts.answer.elsewhere": {
+			"one": "{count} de tus {files} archivos está en otro dispositivo.",
+			"other": "{count} de tus {files} archivos están en otro dispositivo."
 		},
 		"web.artifacts.answer.files": {
 			"one": "{count} archivo",
@@ -9159,6 +9171,10 @@
 		"web.artifacts.answer.none": {
 			"one": "Tu único archivo no se puede abrir en este dispositivo.",
 			"other": "Ninguno de tus {files} se puede abrir en este dispositivo."
+		},
+		"web.artifacts.answer.notHere": {
+			"one": "{count} de tus {files} archivos no está en este dispositivo.",
+			"other": "{count} de tus {files} archivos no están en este dispositivo."
 		},
 		"web.artifacts.did.deleted": {
 			"one": "Archivo eliminado",
@@ -9195,6 +9211,10 @@
 		"web.artifacts.unused.all": {
 			"one": "Todavía nada lo usa.",
 			"other": "Todavía nada usa ninguno."
+		},
+		"web.artifacts.unused.away": {
+			"one": "Nada usa uno de los archivos.",
+			"other": "Nada usa {count} de los archivos."
 		},
 		"web.artifacts.unused.none": {
 			"one": "Se usa.",
@@ -10814,6 +10834,10 @@
 			"one": "{count} cosa que mirar",
 			"other": "{count} cosas que mirar"
 		},
+		"web.settings.check.elsewhere": {
+			"one": "{count} archivo está en otro dispositivo",
+			"other": "{count} archivos están en otro dispositivo"
+		},
 		"web.settings.check.emptyBudget": {
 			"one": "Un presupuesto sin categoría",
 			"other": "{count} presupuestos sin categoría"
@@ -10831,12 +10855,16 @@
 			"other": "{count} movimientos en una categoría que ya no existe"
 		},
 		"web.settings.check.noFile": {
-			"one": "Su archivo no está en este dispositivo",
-			"other": "{count} archivos no están en este dispositivo"
+			"one": "Su archivo falta en este dispositivo",
+			"other": "Faltan {count} archivos en este dispositivo"
 		},
 		"web.settings.check.noMember": {
 			"one": "{count} registro de alguien que ya no está",
 			"other": "{count} registros de alguien que ya no está"
+		},
+		"web.settings.check.notHere": {
+			"one": "{count} archivo no está en este dispositivo",
+			"other": "{count} archivos no están en este dispositivo"
 		},
 		"web.settings.check.paidTwice": {
 			"one": "Un vencimiento pagado más de una vez",

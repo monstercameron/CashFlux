@@ -152,14 +152,37 @@ func opening(ctx context.Context, p artifacts.Page) *design.Opening {
 		some := i18n.T(ctx, "web.artifacts.answer.broken", design.Count("broken", o.Broken), design.Count("files", o.Files))
 		answer = design.Say("web.artifacts.answer.some", design.Figure("broken", some, design.Bad))
 	}
-	out := &design.Opening{Answer: []design.Sentence{answer, unused(ctx, o)}}
+	sentences := []design.Sentence{answer}
+	if not := o.Elsewhere + o.NotHere; not > 0 {
+		if o.Broken == 0 { // otherwise what is wrong comes first
+			sentences = nil
+		}
+		sentences = append(sentences, away(o))
+	}
+	out := &design.Opening{Answer: append(sentences, unused(ctx, o))}
+	if o.Elsewhere+o.NotHere > 0 && o.Elsewhere+o.NotHere < o.Files {
+		out.Links = append(out.Links, widgets.Action{ID: "away", Label: kit.Msg("web.artifacts.answer.away.show"), Href: "?" + showKey + "=" + string(artifacts.ShowElsewhere)})
+	}
 	if o.Unused > 0 && o.Unused < o.Files {
-		out.Links = []widgets.Action{{ID: "unused", Label: kit.Msg("web.artifacts.unused.show"), Href: "?" + showKey + "=" + string(artifacts.ShowUnused)}}
+		out.Links = append(out.Links, widgets.Action{ID: "unused", Label: kit.Msg("web.artifacts.unused.show"), Href: "?" + showKey + "=" + string(artifacts.ShowUnused)})
 	}
 	for _, alert := range p.Alerts {
 		out.Attention = append(out.Attention, attention(ctx, alert))
 	}
 	return out
+}
+
+// away says how many files are on another device. When nobody can tell that of some of them, it only says that
+// they are not here.
+func away(o artifacts.Opening) design.Sentence {
+	key, count := "web.artifacts.answer.elsewhere", o.Elsewhere+o.NotHere
+	if o.NotHere > 0 {
+		key = "web.artifacts.answer.notHere"
+	}
+	if o.Files == 1 {
+		return design.Say(key + ".only")
+	}
+	return design.SayCount(key, count, design.Figure("files", design.CountText(o.Files), design.Plain))
 }
 
 // unused says what may go.
@@ -169,6 +192,9 @@ func unused(ctx context.Context, o artifacts.Opening) design.Sentence {
 		return design.SayCount("web.artifacts.unused.none", o.Files)
 	case o.Files:
 		return design.SayCount("web.artifacts.unused.all", o.Files)
+	}
+	if o.UnusedBytes == 0 { // they take up nothing here
+		return design.SayCount("web.artifacts.unused.away", o.Unused)
 	}
 	return design.SayCount("web.artifacts.unused", o.Unused, design.Word("size", design.Bytes(ctx, o.UnusedBytes)))
 }

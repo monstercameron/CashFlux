@@ -146,6 +146,13 @@ func TestFollowGivesUpOnlyTheAppsOwnWork(t *testing.T) {
 		}})
 		ok(t, err)
 	}
+	note := func(t *testing.T, f *fixture) {
+		t.Helper()
+		_, at, err := f.app.Store().GetRecord(t.Context(), kernel.Values.Table(), artifacts.PlacesKey)
+		ok(t, err)
+		_, err = f.app.Store().CommitAt(t.Context(), at, []store.RecordChange{{Table: kernel.Values.Table(), ID: artifacts.PlacesKey, After: []byte(`"{}"`)}})
+		ok(t, err)
+	}
 	for name, test := range map[string]struct {
 		work func(*testing.T, *fixture)
 		own  bool
@@ -156,6 +163,11 @@ func TestFollowGivesUpOnlyTheAppsOwnWork(t *testing.T) {
 		"of both": {func(t *testing.T, f *fixture) {
 			do(t, f, kernel.EditRecords, "mine")
 			do(t, f, kernel.Automatic, "due")
+		}, false},
+		"where files are": {note, true},
+		"where files are and of a person": {func(t *testing.T, f *fixture) {
+			note(t, f)
+			do(t, f, kernel.EditRecords, "mine")
 		}, false},
 		"that no history knows": {func(t *testing.T, f *fixture) { ok(t, f.app.Store().PutAccount(account("mine"))) }, false},
 	} {

@@ -361,6 +361,9 @@ func (p *page) checks(ctx context.Context, close func()) h.Node {
 					var rows []design.Row
 					for _, found := range now(t) {
 						row := design.Row{ID: found.ID, Title: found.Name, Href: found.Href, Detail: message(ctx, "check."+string(found.Kind), found.Count)}
+						if found.Kind.Calm() {
+							row.Title, row.Detail = row.Detail, ""
+						}
 						if row.Title == "" {
 							row.Title = i18n.T(ctx, "web.settings.check.noName")
 						}

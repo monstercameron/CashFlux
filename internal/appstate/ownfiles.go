@@ -92,3 +92,30 @@ func KeepContents(ds *store.Dataset, here []domain.Artifact) {
 		}
 	}
 }
+
+// cameWith returns the change of the device's own notes that goes with changes from another device, when
+// these bring files that are new here.
+func cameWith(changes []store.RecordChange, here store.Dataset) []store.RecordChange {
+	var files []domain.Artifact
+	for _, c := range changes {
+		var file domain.Artifact
+		if c.Table == filesTable && c.After != nil && json.Unmarshal(c.After, &file) == nil {
+			files = append(files, file)
+		}
+	}
+	saved, had := here.KV[artifacts.PlacesKey]
+	places := artifacts.ReadPlaces(saved)
+	if !places.Came(here.Artifacts, files) {
+		return nil
+	}
+	note := store.RecordChange{Table: valuesTable, ID: artifacts.PlacesKey, After: quote(places.Text())}
+	if had {
+		note.Before = quote(saved)
+	}
+	return []store.RecordChange{note}
+}
+
+func quote(text string) json.RawMessage {
+	out, _ := json.Marshal(text) // a text always can
+	return out
+}

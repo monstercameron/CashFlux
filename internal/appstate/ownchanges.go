@@ -81,7 +81,8 @@ func ChangesForOthers(changes []store.RecordChange) []store.RecordChange {
 }
 
 // ChangesForHere returns the changes of another device as this one may save them: with what belongs to
-// this device as it is now, in place of what they have of it.
+// this device as it is now, in place of what they have of it. Files that are new here are noted in the same
+// step, because their contents are on another device.
 func (a *App) ChangesForHere(changes []store.RecordChange) ([]store.RecordChange, error) {
 	here, err := a.store.Snapshot()
 	if err != nil {
@@ -122,7 +123,7 @@ func (a *App) ChangesForHere(changes []store.RecordChange) ([]store.RecordChange
 			out = append(out, c)
 		}
 	}
-	return out, nil
+	return append(out, cameWith(out, here)...), nil
 }
 
 // SaveChangesOfOthers saves the changes of another device, without touching what belongs to this one.

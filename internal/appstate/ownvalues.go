@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/monstercameron/CashFlux/internal/artifacts"
 	"github.com/monstercameron/CashFlux/internal/atrest"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/store"
@@ -16,7 +17,7 @@ import (
 )
 
 // ownNames are saved values that belong to this device, besides those that should not be saved at all.
-var ownNames = []string{"cashflux:credvault", "cashflux:member-pins", "cashflux:applock", "cashflux:notify:lastSeen"}
+var ownNames = []string{"cashflux:credvault", "cashflux:member-pins", "cashflux:applock", "cashflux:notify:lastSeen", artifacts.PlacesKey}
 
 // ownGroups are the beginnings of such names: what was remembered for signing in, the passkeys,
 // and when this device was last opened.
