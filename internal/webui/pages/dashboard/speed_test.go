@@ -44,8 +44,8 @@ func seedLargeDashboard(tb testing.TB) (*webuitest.App, dashboard.API, page.Task
 	for i := range txns {
 		txns[i] = domain.Transaction{
 			ID: fmt.Sprintf("t-%04d", i), AccountID: "checking",
-			Date: on(3, 18).AddDate(0, 0, -(i * 3650 / 3000)),
-			Payee: fmt.Sprintf("Shop %02d", i%30), Amount: usd(-int64(500+i%2000)), CategoryID: "food",
+			Date:  on(3, 18).AddDate(0, 0, -(i * 3650 / 3000)),
+			Payee: fmt.Sprintf("Shop %02d", i%30), Amount: usd(-int64(500 + i%2000)), CategoryID: "food",
 		}
 	}
 	kerneltest.Seed(tb, f, kernel.Transactions, txns...)

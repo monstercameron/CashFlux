@@ -52,7 +52,7 @@ func seedLargeArtifacts(tb testing.TB) (*webuitest.App, artifacts.API) {
 	for i := range txns {
 		txns[i] = domain.Transaction{
 			ID: fmt.Sprintf("t-%04d", i), AccountID: "bank",
-			Date: today.AddDate(0, 0, -(i * 3650 / 3000)),
+			Date:  today.AddDate(0, 0, -(i * 3650 / 3000)),
 			Payee: fmt.Sprintf("Shop %02d", i%40), Amount: money.New(-int64(500+i%4000), "USD"),
 		}
 	}

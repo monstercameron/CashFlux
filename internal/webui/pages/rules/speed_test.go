@@ -58,7 +58,7 @@ func seedLargeRules(tb testing.TB) (*webuitest.App, rules.API) {
 		}
 		txns[i] = domain.Transaction{
 			ID: fmt.Sprintf("t-%04d", i), AccountID: "bank",
-			Date: day(18).AddDate(0, 0, -(i * 3650 / 3000)),
+			Date:  day(18).AddDate(0, 0, -(i * 3650 / 3000)),
 			Payee: fmt.Sprintf("Shop %02d", i%30), Desc: fmt.Sprintf("Shop %02d", i%30),
 			CategoryID: cat, Amount: money.New(-int64(500+i%4000), "USD"),
 		}
