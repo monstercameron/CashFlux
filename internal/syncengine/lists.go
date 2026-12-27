@@ -28,7 +28,7 @@ const (
 type listKind int
 
 const (
-	listKindFlat       listKind = iota // JSON array of strings or flat JSON object (paid bills, refused bill matches)
+	listKindFlat       listKind = iota // JSON array of strings or flat JSON object (paid bills, refused bill matches, declined cards)
 	listKindMapItems                   // JSON object of id -> item JSON where same item edited differently is a conflict
 	listKindTemplates                  // JSON {"items": [{id: ...}, ...]} merged by id where same id edited differently is a conflict
 	listKindTimestamps                 // JSON map[string]int64 taking max timestamp on shared keys
@@ -46,6 +46,7 @@ type savedListSpec struct {
 var savedListSpecs = []savedListSpec{
 	{table: valueTable, key: bills.PaidKey, kind: listKindFlat},
 	{table: valueTable, key: billmatch.RefusedKey, kind: listKindFlat},
+	{table: valueTable, key: bills.CardDeclinedKey, kind: listKindFlat},
 	{table: settingValueTable, key: savedTxnViewsKey, kind: listKindMapItems},
 	{table: valueTable, key: txntemplate.Key, kind: listKindTemplates},
 	{table: valueTable, key: taskSuggestDismissKey, kind: listKindTimestamps},

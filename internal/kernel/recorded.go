@@ -95,6 +95,7 @@ var recordedValues = map[string]parts{
 	"cashflux:tax-plan":              allKept,
 	"cashflux:report-snapshots":      allKept,
 	"cashflux:bills:smartconfig":     allKept,
+	"cashflux:bills:card-declined":   allKept, // the bills whose offered card somebody declined
 	"cashflux:proposal:":             allKept, // changes the assistant proposed
 	"cashflux:flag-verdicts":         allKept,
 	"cashflux:planning:config":       allKept,

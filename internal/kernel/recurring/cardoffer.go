@@ -20,12 +20,10 @@ import (
 	"github.com/monstercameron/CashFlux/internal/transfer"
 )
 
-// cardOfferDismissedKey remembers the bills whose offered card the person declined, so each is
+// dismissedCardOffers returns the bills whose offered card a person declined, so that each is
 // offered at most once.
-const cardOfferDismissedKey = "cashflux:recurring:cardOfferDismissed"
-
 func dismissedCardOffers(r kernel.Reader) (map[string]bool, error) {
-	raw, ok, err := kernel.Value(r, kernel.Values, cardOfferDismissedKey)
+	raw, ok, err := kernel.Value(r, kernel.Values, bills.CardDeclinedKey)
 	if err != nil || !ok || raw == "" {
 		return map[string]bool{}, err
 	}
@@ -238,6 +236,6 @@ func (s service) DismissCardOffer(ctx context.Context, itemID string) (kernel.Re
 		if err != nil {
 			return fmt.Errorf("recurring: remember the declined card offer: %w", err)
 		}
-		return kernel.SetValue(tx, kernel.Values, cardOfferDismissedKey, string(raw))
+		return kernel.SetValue(tx, kernel.Values, bills.CardDeclinedKey, string(raw))
 	})
 }

@@ -5,6 +5,7 @@ package syncengine
 import (
 	"encoding/json"
 	"maps"
+	"slices"
 	"testing"
 	"time"
 
@@ -338,4 +339,27 @@ func TestMergeSavedViewsTemplatesAndDismissalsItemByItem(t *testing.T) {
 			}
 		}
 	})
+}
+
+// Two devices that each decline the card offered for another bill are not in conflict, and neither
+// bill is offered its card again.
+func TestDeclinedCardsOfTwoDevicesAreBothKept(t *testing.T) {
+	spec, ok := findSavedListSpec(valueTable, bills.CardDeclinedKey)
+	if !ok {
+		t.Fatal("the declined cards are not merged one by one")
+	}
+	for _, prefer := range []MergePreference{PreferLocal, PreferServer} {
+		both, conflict, ok, err := mergeSavedList(spec, `["gym"]`, `["gym","rent"]`, `["gym","power"]`, true, prefer)
+		if err != nil || !ok || conflict {
+			t.Fatalf("merge: %v %v %v", ok, conflict, err)
+		}
+		var ids []string
+		if err := json.Unmarshal([]byte(both), &ids); err != nil {
+			t.Fatal(err)
+		}
+		slices.Sort(ids)
+		if !slices.Equal(ids, []string{"gym", "power", "rent"}) {
+			t.Errorf("kept %v", ids)
+		}
+	}
 }
