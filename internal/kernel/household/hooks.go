@@ -82,7 +82,9 @@ func paymentAffectsSplit(before, after domain.Transaction) bool {
 		before.IsTransfer() != after.IsTransfer()
 }
 
-// oneSplitPerTransaction refuses any command that leaves two shared costs linked to the same payment.
+// oneSplitPerTransaction refuses any command that links a second shared cost to a payment. Two devices
+// can each have split the same one before they synced. Those costs can still be edited, so that
+// somebody can put it right.
 func oneSplitPerTransaction(tx *kernel.Tx) error {
 	deltas, err := kernel.Deltas(tx, kernel.SharedExpenses)
 	if err != nil {
@@ -90,7 +92,7 @@ func oneSplitPerTransaction(tx *kernel.Tx) error {
 	}
 	var touched []domain.SharedExpense
 	for _, d := range deltas {
-		if d.After != nil && d.After.TransactionID != "" {
+		if d.After != nil && d.After.TransactionID != "" && (d.Before == nil || d.Before.TransactionID != d.After.TransactionID) {
 			touched = append(touched, *d.After)
 		}
 	}

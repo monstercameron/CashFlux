@@ -24,7 +24,7 @@ func (p *plan) write(tx *kernel.Tx, copies dedupe.Copies) error {
 			return err
 		}
 	}
-	for _, move := range []func(*kernel.Tx) error{p.moveLinks, p.moveDebts, p.moveContributions, p.moveOneOffs, p.moveTasks, p.leaveTrail} {
+	for _, move := range []func(*kernel.Tx) error{p.moveLinks, p.moveDebts, p.moveContributions, p.moveOneOffs, p.moveTasks, p.moveSplits, p.leaveTrail} {
 		if err := move(tx); err != nil {
 			return err
 		}
@@ -203,6 +203,30 @@ func (p *plan) moveTasks(tx *kernel.Tx) error {
 		}
 		task.RelatedID = p.now(task.RelatedID)
 		if err := kernel.Put(tx, kernel.Tasks, task); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// moveSplits keeps what the household shares with the payment that stays, so that nobody splits it a
+// second time. A payment is split once: a second cost loses its payment, as when one is deleted.
+func (p *plan) moveSplits(tx *kernel.Tx) error {
+	costs, err := kernel.List(tx, kernel.SharedExpenses)
+	if err != nil {
+		return err
+	}
+	split := make(map[string]bool)
+	for _, cost := range costs {
+		split[cost.TransactionID] = true
+	}
+	for _, cost := range costs {
+		into := p.now(cost.TransactionID)
+		if cost.TransactionID == "" || into == cost.TransactionID || split[into] {
+			continue
+		}
+		cost.TransactionID, split[into] = into, true
+		if err := kernel.Put(tx, kernel.SharedExpenses, cost); err != nil {
 			return err
 		}
 	}

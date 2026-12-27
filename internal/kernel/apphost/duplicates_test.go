@@ -87,6 +87,45 @@ func TestMergingGivesAFundBackWhatItPaidTwice(t *testing.T) { // #582
 	}
 }
 
+// A cost that the household shares follows its payment into the entry that stays, or the entry could be
+// split a second time. When both were split, the second cost loses its payment.
+func TestMergingKeepsTheSharedCost(t *testing.T) {
+	cost := func(id, payment string) domain.SharedExpense {
+		half := money.New(6_00, "USD")
+		return domain.SharedExpense{ID: id, Desc: "Shop", Date: inMarch(10), PayerID: "ana", TransactionID: payment,
+			Shares: []domain.SharedExpenseShare{{MemberID: "ana", Amount: half}, {MemberID: "ben", Amount: half}}}
+	}
+	for name, tc := range map[string]struct {
+		costs []domain.SharedExpense
+		want  []string
+	}{
+		"the one that goes was split": {[]domain.SharedExpense{cost("a", "filed"), cost("b", "")}, []string{"a typed", "b "}},
+		"the one that stays was":      {[]domain.SharedExpense{cost("a", "typed")}, []string{"a typed"}},
+		"both were":                   {[]domain.SharedExpense{cost("a", "filed"), cost("b", "typed")}, []string{"a ", "b typed"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, api := withCopies(t, domain.Account{OpeningBalance: money.New(100_00, "USD")}, typedIn("typed", 10), fromFile("filed", 12))
+			kerneltest.Seed(t, f, kernel.Members, domain.Member{ID: "ana", Name: "Ana"}, domain.Member{ID: "ben", Name: "Ben"})
+			kerneltest.Seed(t, f, kernel.SharedExpenses, tc.costs...)
+			before := f.Store.Dump()
+			_, receipt := mergeCopies(t, api, "typed")
+			var got []string
+			for _, c := range kerneltest.All(t, f, kernel.SharedExpenses) {
+				got = append(got, c.ID+" "+c.TransactionID)
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("the costs are %q, want %q", got, tc.want)
+			}
+			if _, err := f.Undo(t.Context(), receipt); err != nil {
+				t.Fatal(err)
+			}
+			if after := f.Store.Dump(); !reflect.DeepEqual(after, before) {
+				t.Errorf("undo left\n%v\nwant\n%v", after, before)
+			}
+		})
+	}
+}
+
 // The file is written by formal/lean/generate/Duplicates.lean, whose definitions are the ones the
 // properties are proved about.
 func TestMergingDoesWhatTheProvedModelSays(t *testing.T) {

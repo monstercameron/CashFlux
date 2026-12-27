@@ -217,3 +217,28 @@ func TestSplitPaymentOnceAndFollowsChanges(t *testing.T) {
 	same(t, "store after undo of remove entry", h.Store.Dump(), beforeRemove)
 	_ = money.Zero("USD")
 }
+
+// Two devices can each split the same payment before they sync. Both costs are there then, and each can
+// still be edited and removed, so that somebody can put it right.
+func TestCostsSplitOnTwoDevicesCanBeEdited(t *testing.T) {
+	h := withHooks(t)
+	kerneltest.Seed(t, h.Fixture, kernel.Transactions, domain.Transaction{ID: "tx", AccountID: "joint", Payee: "Barbers", Date: day(time.March, 10), Amount: usd(-4000)})
+	for _, id := range []string{"phone", "laptop"} {
+		kerneltest.Seed(t, h.Fixture, kernel.SharedExpenses, domain.SharedExpense{ID: id, Desc: "Barbers", Date: day(time.March, 10), PayerID: "marcus", TransactionID: "tx",
+			Shares: []domain.SharedExpenseShare{{MemberID: "marcus", Amount: usd(2000)}, {MemberID: "priya", Amount: usd(2000)}}})
+	}
+	_, err := h.Kernel.Do(t.Context(), kernel.Command{Name: "test.rename", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		cost, err := kernel.Require(tx, kernel.SharedExpenses, "phone")
+		if err != nil {
+			return err
+		}
+		cost.Desc = "Barbers, twice"
+		return kernel.Put(tx, kernel.SharedExpenses, cost)
+	}})
+	if err != nil {
+		t.Errorf("one of the two costs cannot be edited: %v", err)
+	}
+	if _, err := h.RemoveEntry(t.Context(), "laptop"); err != nil {
+		t.Errorf("one of the two costs cannot be removed: %v", err)
+	}
+}
