@@ -108,6 +108,9 @@ type Whole struct {
 	Left  kernel.Total
 	// Bills are still to be paid or to be set aside until Page.To. They are in Left.
 	Bills kernel.Total
+	// PaidByTransfer is the part of Left already paid by outgoing transfers for recurring bills in
+	// this period. It is not in Spent, so PerDay leaves it out.
+	PaidByTransfer money.Money
 	// PerDay is what can be spent each day from today to Page.To so that the bills can be paid too.
 	// It is zero when nothing is left after them.
 	PerDay money.Money
@@ -163,11 +166,13 @@ type Line struct {
 	// Missing lists the currencies without an exchange rate that leave the budget without figures.
 	Missing []string
 
-	// Bills are still to be paid in the period, BillsDue their sum and Free what is left after
-	// them. A bill without an exchange rate is listed in its own currency.
-	Bills    []Bill
-	BillsDue kernel.Total
-	Free     money.Money
+	// Bills are still to be paid in the period, BillsDue their sum, PaidByTransfer what was already
+	// paid by outgoing transfer, and Free what is left after both. A bill without an exchange rate
+	// is listed in its own currency.
+	Bills          []Bill
+	BillsDue       kernel.Total
+	PaidByTransfer money.Money
+	Free           money.Money
 	// PerDay is what can be spent each day until the period ends.
 	PerDay money.Money
 	// ProjectedOver is how far over the limit spending will go at this pace; zero when it will not.

@@ -83,7 +83,15 @@ func (p picture) stand(line *Line) {
 		return
 	}
 	line.By = money.Zero(line.Left.Currency)
-	open := line.Left.IsPositive()
+	trulyLeft := line.Left
+	if !line.Saving && line.PaidByTransfer.IsPositive() {
+		if after, err := budgeting.PeriodLeft(line.Left, line.PaidByTransfer); err == nil {
+			trulyLeft = after
+		}
+	}
+	open := trulyLeft.IsPositive()
+	hasPaid := line.Spent.IsPositive() || (!line.Saving && line.PaidByTransfer.IsPositive())
+	billsDue := line.BillsDue.Amount.IsPositive()
 	switch {
 	case line.Saving && !open && line.Spent.IsPositive():
 		line.Standing = Reached
@@ -91,19 +99,19 @@ func (p picture) stand(line *Line) {
 		line.Standing, line.By = FellShort, line.Left
 	case line.Saving && begun:
 		line.Standing, line.By = StillSaving, line.Left
-	case line.Left.IsNegative() && !line.Saving:
-		line.Standing, line.By = OverLimit, line.Left.Abs()
+	case trulyLeft.IsNegative() && !line.Saving:
+		line.Standing, line.By = OverLimit, trulyLeft.Abs()
 	case !begun:
 		line.Standing = Planned
 	case ended:
 		line.Standing = Ended
-	case line.Free.IsNegative():
+	case line.Free.IsNegative() && billsDue:
 		line.Standing, line.By = ShortForBills, line.Free.Abs()
 	case line.ProjectedOver.IsPositive():
 		line.Standing, line.By = HeadingOver, line.ProjectedOver
-	case !open && line.Spent.IsPositive():
+	case !open && hasPaid:
 		line.Standing = UsedUp
-	case open && line.Free.IsZero():
+	case open && line.Free.IsZero() && billsDue:
 		line.Standing = ForBills
 	case line.State == Near:
 		line.Standing = NearlyUsed

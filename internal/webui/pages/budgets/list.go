@@ -233,6 +233,9 @@ func readingWith(ctx context.Context, line budgets.Line, format func(money.Money
 		key = "used"
 	case budgets.ForBills:
 		key = "bills"
+		if line.BillsDue.Amount.IsPositive() {
+			amount = line.BillsDue.Amount
+		}
 	case budgets.Ended:
 		if key = "ended"; line.Left.IsZero() {
 			key = "used"

@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: MIT
+
+package budgets
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+	"github.com/monstercameron/CashFlux/internal/webui/language"
+)
+
+// Report R7-squad-2-5: The headline must name the amount already paid by
+// transfer in both English and Spanish, and rows must never blame bills when no
+// bills are due.
+func TestHeadlineNamesTransferPaidAmountInEnglishAndSpanish(t *testing.T) {
+	usd := func(minor int64) money.Money { return money.New(minor, "USD") }
+	page := budgets.Page{
+		From:  time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC),
+		To:    time.Date(2026, time.December, 31, 0, 0, 0, 0, time.UTC),
+		Today: time.Date(2026, time.December, 27, 0, 0, 0, 0, time.UTC),
+		Base:  "USD",
+		Phase: budgets.Current,
+		Whole: &budgets.Whole{
+			Limit:          kernel.Total{Amount: usd(350000)},
+			Spent:          kernel.Total{Amount: usd(191687)},
+			Left:           kernel.Total{Amount: usd(158313)},
+			Bills:          kernel.Total{Amount: usd(0)},
+			PaidByTransfer: usd(110000),
+			PerDay:         usd(9662),
+			Days:           31,
+			Day:            27,
+			DaysLeft:       4,
+			Lasts:          true,
+			EndsWith:       usd(10000),
+		},
+	}
+
+	render := func(ctx context.Context, sentences []design.Sentence) string {
+		var parts []string
+		for _, s := range sentences {
+			args := make([]i18n.Arg, 0, len(s.Parts))
+			for _, part := range s.Parts {
+				args = append(args, i18n.Str(part.Name, part.Text))
+			}
+			parts = append(parts, i18n.T(ctx, s.Key, args...))
+		}
+		return strings.Join(parts, " ")
+	}
+
+	// English
+	enBundle := i18n.NewBundle("en")
+	enBundle.AddCatalog("en", answerCopy)
+	enCtx := i18n.WithLocale(i18n.WithBundle(context.Background(), enBundle), "en")
+	prevLang := design.Language()
+	design.SetLanguage("en")
+	defer design.SetLanguage(prevLang)
+
+	enText := render(enCtx, lasting(enCtx, page))
+	if !strings.Contains(enText, "$1,100") || !strings.Contains(enText, "transfer") || !strings.Contains(enText, "$96.62") {
+		t.Errorf("EN headline = %q, want $1,100 paid by transfer and $96.62 a day", enText)
+	}
+
+	// Spanish
+	esTexts, err := language.Read("es")
+	if err != nil {
+		t.Fatal(err)
+	}
+	esBundle := i18n.NewBundle("es")
+	esBundle.AddCatalog("es", i18n.Catalog{Messages: esTexts.Messages})
+	esCtx := i18n.WithLocale(i18n.WithBundle(context.Background(), esBundle), "es")
+	design.SetLanguage("es")
+
+	esText := render(esCtx, lasting(esCtx, page))
+	if !strings.Contains(esText, "1,100") && !strings.Contains(esText, "1.100") {
+		t.Errorf("ES headline = %q, want 1,100 amount", esText)
+	}
+	if !strings.Contains(esText, "transferencia") {
+		t.Errorf("ES headline = %q, want 'transferencia'", esText)
+	}
+
+	// Also verify all three other transfer-paid headline combinations resolve in both EN and ES.
+	for _, key := range []string{
+		"web.budgets.answer.whole.paid",
+		"web.budgets.answer.whole.paidAndDay",
+		"web.budgets.answer.whole.paidAndBills",
+		"web.budgets.answer.whole.paidAndBillsAndDay",
+	} {
+		if _, ok := answerCopy.Messages[key]; !ok {
+			t.Errorf("missing EN key %s", key)
+		}
+		if _, ok := esTexts.Messages[key]; !ok {
+			t.Errorf("missing ES key %s", key)
+		}
+	}
+}

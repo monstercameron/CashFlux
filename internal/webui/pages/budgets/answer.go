@@ -70,13 +70,22 @@ func sum(name string, total kernel.Total, tone design.Tone) design.Part {
 func lasting(ctx context.Context, page budgets.Page) []design.Sentence {
 	whole, day := page.Whole, design.Word("day", design.Day(ctx, page.To, page.Today))
 	left := sum("amount", whole.Left, design.Plain)
+	paid := design.Word("paid", design.AmountText(whole.PaidByTransfer))
 	switch {
-	case whole.Left.Amount.IsNegative():
-		return []design.Sentence{say("whole.over", design.Figure("amount", design.AmountText(whole.Left.Amount.Abs()), design.Bad), design.Word("month", design.Month(page.From)))}
+	case whole.Left.Amount.IsNegative() || whole.Standing == budgets.OverLimit:
+		over := whole.By
+		if !over.IsPositive() {
+			over = whole.Left.Amount.Abs()
+		}
+		return []design.Sentence{say("whole.over", design.Figure("amount", design.AmountText(over), design.Bad), design.Word("month", design.Month(page.From)))}
 	case whole.Left.Amount.IsZero():
 		return []design.Sentence{say("spent", day)}
 	case whole.DaysLeft == 0:
-		return []design.Sentence{say("whole.last", left)}
+		out := []design.Sentence{say("whole.last", left)}
+		if whole.PaidByTransfer.IsPositive() {
+			out = append(out, say("whole.paid", paid))
+		}
+		return out
 	}
 	holds := "whole.left"
 	if page.Method == budgets.Envelope {
@@ -85,6 +94,14 @@ func lasting(ctx context.Context, page budgets.Page) []design.Sentence {
 	out := []design.Sentence{say(holds, left, day)}
 	bills, each := design.Word("bills", design.AmountText(whole.Bills.Amount)), design.Word("each", design.AmountText(whole.PerDay))
 	switch {
+	case whole.PaidByTransfer.IsPositive() && whole.Bills.Amount.IsPositive() && whole.PerDay.IsPositive():
+		out = append(out, say("whole.paidAndBillsAndDay", paid, bills, each))
+	case whole.PaidByTransfer.IsPositive() && whole.PerDay.IsPositive():
+		out = append(out, say("whole.paidAndDay", paid, each))
+	case whole.PaidByTransfer.IsPositive() && whole.Bills.Amount.IsPositive():
+		out = append(out, say("whole.paidAndBills", paid, bills))
+	case whole.PaidByTransfer.IsPositive():
+		out = append(out, say("whole.paid", paid))
 	case whole.PerDay.IsPositive() && whole.Bills.Amount.IsPositive():
 		out = append(out, say("whole.billsAndDay", bills, each))
 	case whole.PerDay.IsPositive():

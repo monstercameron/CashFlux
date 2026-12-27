@@ -67,6 +67,9 @@ func TestCarLoanTransferPaymentsClearBudgetCommittedHoldback(t *testing.T) {
 	if page.Whole.Bills.Amount != usd(0) {
 		t.Errorf("Whole.Bills = %v, want $0 after both car loan transfer payments posted", page.Whole.Bills.Amount)
 	}
+	if page.Whole.PaidByTransfer != usd(110000) || page.Budgets[0].PaidByTransfer != usd(110000) {
+		t.Errorf("PaidByTransfer whole=%v line=%v, want $1,100 / $1,100", page.Whole.PaidByTransfer, page.Budgets[0].PaidByTransfer)
+	}
 }
 
 func TestTransferPaidBillsExcludedFromAllLeftovers(t *testing.T) {
@@ -282,6 +285,79 @@ func TestTransferPaidBillsExcludedFromAllLeftovers(t *testing.T) {
 		}
 		if !lo.Due || lo.Found != usd(8203) || lo.Amount != usd(8203) {
 			t.Errorf("Leftover sweep for Transportation = %+v, want $82.03 (not $1,182.03)", lo)
+		}
+	})
+}
+
+// Report R7-squad-2-5: Once a bill is paid by transfer and no bills are due,
+// standing must never say "short for bills" or "for bills".
+func TestTransferPaidBillStandingNeverBlamesBills(t *testing.T) {
+	dec := budgets.View{From: time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC), To: time.Date(2026, time.December, 31, 0, 0, 0, 0, time.UTC)}
+
+	t.Run("sample Transportation over by $5.14 after $1,100 car payments is OverLimit not ShortForBills", func(t *testing.T) {
+		f := kerneltest.New(t)
+		f.Clock.Set(time.Date(2026, time.December, 27, 12, 0, 0, 0, time.UTC))
+		api := budgets.New(f.Kernel)
+		kerneltest.Seed(t, f, kernel.Categories,
+			domain.Category{ID: "cat-transport", Name: "Transportation", Kind: domain.KindExpense},
+			domain.Category{ID: "cat-autoloan", Name: "Auto loans", Kind: domain.KindExpense, ParentID: "cat-transport"},
+		)
+		kerneltest.Seed(t, f, kernel.Accounts,
+			domain.Account{ID: "chk", Name: "Checking", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD", OwnerID: budgets.Shared},
+			domain.Account{ID: "car-m", Name: "Marcus Car Loan", Type: domain.TypeLoan, Class: domain.ClassLiability, Currency: "USD", OwnerID: budgets.Shared},
+			domain.Account{ID: "car-p", Name: "Priya Car Loan", Type: domain.TypeLoan, Class: domain.ClassLiability, Currency: "USD", OwnerID: budgets.Shared},
+		)
+		kerneltest.Seed(t, f, kernel.Budgets,
+			domain.Budget{ID: "bud-transport", Name: "Transportation", Scope: domain.ScopeShared, OwnerID: budgets.Shared, CategoryID: "cat-transport", Period: domain.PeriodMonthly, Limit: usd(130000)},
+		)
+		kerneltest.Seed(t, f, kernel.Recurring,
+			domain.Recurring{ID: "rec-carpay-m", Label: "Car payment (Marcus)", Amount: usd(-62000), Cadence: domain.CadenceMonthly, NextDue: time.Date(2026, time.December, 15, 0, 0, 0, 0, time.UTC), AccountID: "chk", CategoryID: "cat-autoloan", Autopost: true},
+			domain.Recurring{ID: "rec-carpay-p", Label: "Car payment (Priya)", Amount: usd(-48000), Cadence: domain.CadenceMonthly, NextDue: time.Date(2026, time.December, 17, 0, 0, 0, 0, time.UTC), AccountID: "chk", CategoryID: "cat-autoloan", Autopost: true},
+		)
+		kerneltest.Seed(t, f, kernel.Transactions,
+			domain.Transaction{ID: "tx-gas", AccountID: "chk", CategoryID: "cat-transport", Date: time.Date(2026, time.December, 10, 0, 0, 0, 0, time.UTC), Amount: usd(-20514)},
+			domain.Transaction{ID: "tx-cm-out", AccountID: "chk", TransferAccountID: "car-m", Date: time.Date(2026, time.December, 15, 0, 0, 0, 0, time.UTC), Desc: "Car payment (Marcus)", Amount: usd(-62000), Source: domain.TxnSourceRecurring},
+			domain.Transaction{ID: "tx-cm-in", AccountID: "car-m", TransferAccountID: "chk", Date: time.Date(2026, time.December, 15, 0, 0, 0, 0, time.UTC), Desc: "Car payment (Marcus)", Amount: usd(62000), Source: domain.TxnSourceRecurring},
+			domain.Transaction{ID: "tx-cp-out", AccountID: "chk", TransferAccountID: "car-p", Date: time.Date(2026, time.December, 17, 0, 0, 0, 0, time.UTC), Desc: "Car payment (Priya)", Amount: usd(-48000), Source: domain.TxnSourceRecurring},
+			domain.Transaction{ID: "tx-cp-in", AccountID: "car-p", TransferAccountID: "chk", Date: time.Date(2026, time.December, 17, 0, 0, 0, 0, time.UTC), Desc: "Car payment (Priya)", Amount: usd(48000), Source: domain.TxnSourceRecurring},
+		)
+		p := page(t, api, dec)
+		line := p.Budgets[0]
+		if line.Standing != budgets.OverLimit || line.By != usd(514) {
+			t.Errorf("Transportation standing = %q by %v, want OverLimit by $5.14 (must not blame bills)", line.Standing, line.By)
+		}
+		for _, c := range p.Concerns {
+			if c.Kind == budgets.BillsShort {
+				t.Errorf("got BillsShort concern %+v when no bills are due", c)
+			}
+		}
+	})
+
+	t.Run("car budget whose only $300 bill is paid by transfer is UsedUp not ForBills", func(t *testing.T) {
+		f := kerneltest.New(t)
+		f.Clock.Set(time.Date(2026, time.December, 27, 12, 0, 0, 0, time.UTC))
+		api := budgets.New(f.Kernel)
+		kerneltest.Seed(t, f, kernel.Categories,
+			domain.Category{ID: "cat-car", Name: "Car", Kind: domain.KindExpense},
+		)
+		kerneltest.Seed(t, f, kernel.Accounts,
+			domain.Account{ID: "chk", Name: "Checking", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD", OwnerID: budgets.Shared},
+			domain.Account{ID: "loan", Name: "Car Loan", Type: domain.TypeLoan, Class: domain.ClassLiability, Currency: "USD", OwnerID: budgets.Shared},
+		)
+		kerneltest.Seed(t, f, kernel.Budgets,
+			domain.Budget{ID: "bud-car", Name: "Car", Scope: domain.ScopeShared, OwnerID: budgets.Shared, CategoryID: "cat-car", Period: domain.PeriodMonthly, Limit: usd(30000)},
+		)
+		kerneltest.Seed(t, f, kernel.Recurring,
+			domain.Recurring{ID: "rec-car", Label: "Car payment", Amount: usd(-30000), Cadence: domain.CadenceMonthly, NextDue: time.Date(2026, time.December, 15, 0, 0, 0, 0, time.UTC), AccountID: "chk", CategoryID: "cat-car", Autopost: true},
+		)
+		kerneltest.Seed(t, f, kernel.Transactions,
+			domain.Transaction{ID: "tx-out", AccountID: "chk", TransferAccountID: "loan", Date: time.Date(2026, time.December, 15, 0, 0, 0, 0, time.UTC), Desc: "Car payment", Amount: usd(-30000), Source: domain.TxnSourceRecurring},
+			domain.Transaction{ID: "tx-in", AccountID: "loan", TransferAccountID: "chk", Date: time.Date(2026, time.December, 15, 0, 0, 0, 0, time.UTC), Desc: "Car payment", Amount: usd(30000), Source: domain.TxnSourceRecurring},
+		)
+		p := page(t, api, dec)
+		line := p.Budgets[0]
+		if line.Standing != budgets.UsedUp {
+			t.Errorf("Car standing = %q, want UsedUp (not ForBills)", line.Standing)
 		}
 	})
 }

@@ -56,7 +56,7 @@ func (p picture) whole(r kernel.Reader, page Page) (*Whole, error) {
 	line := Line{
 		From: p.from, To: lastDay(p.to),
 		Limit: out.Limit.Amount, Spent: out.Spent.Amount, Left: out.Left.Amount,
-		Free: free, State: OnTrack,
+		BillsDue: out.Bills, PaidByTransfer: out.PaidByTransfer, Free: free, State: OnTrack,
 	}
 	if !out.Lasts && !out.TooEarly && out.EndsWith.IsNegative() {
 		line.ProjectedOver = out.EndsWith.Abs()
@@ -231,6 +231,7 @@ func (p picture) spendWhole(out *Whole, plans []budgeting.Status, all domain.Bud
 		return none, budgeting.CommittedResult{}, err
 	}
 	out.Bills.Amount = open.Required
+	out.PaidByTransfer = open.PaidByTransfer
 	paid, err := budgeting.PostedRecurring(all, p.figures.Recurring, posted, p.from, p.to, p.base, p.rates)
 	if err != nil {
 		return none, budgeting.CommittedResult{}, err
