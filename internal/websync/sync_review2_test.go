@@ -775,3 +775,46 @@ func TestNoFalseWarningsForJoinedListsOrLaterEdits(t *testing.T) {
 		})
 	})
 }
+
+// N12: When both devices execute the same budget move at different times and A also makes a later
+// follow-up move to the same budget, Combine both must keep the earlier timestamp of the identical
+// pair so A's later move stays chronologically last and remains undoable.
+func TestUndoAfterIdenticalConcurrentMoveKeepsEarlierTime(t *testing.T) {
+	r2WithTimeout(t, 90*time.Second, func(ctx context.Context) {
+		devs := reviewCluster(t, ctx, "n12pair", seedReviewHousehold(t, 30, 0))
+		a, b := devs[0], devs[1]
+
+		a.cover(ctx, "bc6", "bc7", 1000)
+		a.sync(ctx)
+		a.cover(ctx, "bc0", "bc7", 221)
+		laterMove := a.rec.list[len(a.rec.list)-1]
+
+		// B makes the first move later than A's follow-up move.
+		time.Sleep(20 * time.Millisecond)
+		b.cover(ctx, "bc6", "bc7", 1000)
+		a.editNote(ctx, "x00001", "A")
+		b.editNote(ctx, "x00001", "B")
+
+		for _, d := range []*reviewDevice{b, a} {
+			if d.sync(ctx) == settings.SyncConflict {
+				if err := d.combine(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		reviewSettleAll(ctx, a, b)
+		assertReviewSame(t, a, b)
+
+		if sum := reviewBudgetSum(a.data()); sum != 400000 {
+			t.Fatalf("budget sum before undo = %d, want 400000", sum)
+		}
+		if _, err := a.host.Kernel.Undo(ctx, laterMove); err != nil {
+			t.Fatalf("Undo of A's later move failed (later copy of identical pair beat earlier): %v", err)
+		}
+		reviewSettleAll(ctx, a, b)
+		assertReviewSame(t, a, b)
+		if sum := reviewBudgetSum(a.data()); sum != 400000 {
+			t.Fatalf("budget sum after undo = %d, want 400000", sum)
+		}
+	})
+}

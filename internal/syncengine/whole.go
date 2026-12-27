@@ -132,7 +132,7 @@ func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.Record
 	uf := buildConflictGraph(localSide, serverSide, localInfo.coupled, serverInfo.coupled, stale)
 	choice := resolveComponentChoices(uf, forced, localInfo, serverInfo, serverSide, localPending, colliding, localIdenticalOnlyKeys, serverIdenticalOnlyKeys, prefer)
 	dropForcedAccountDeletions(choice, forced, localInfo, serverInfo)
-	resolveIdenticalPairs(choice, identicalPairs, localInfo, serverInfo, localIdenticalOnlyKeys, serverIdenticalOnlyKeys, localDS, serverDS, prefer)
+	resolveIdenticalPairs(choice, identicalPairs, localIdenticalOnlyKeys, serverIdenticalOnlyKeys, localDS, serverDS, prefer)
 	resolveSavedListItemConflicts(choice, localDS, serverDS, localPending, localInfo, serverInfo, localTrans, serverTrans, prefer)
 
 	adjLocal, adjServer, adjustedLists := rollbackLosingCommandLists(localDS, serverDS, localInfo.coupled, serverInfo.coupled, choice, localTrans, serverTrans)
@@ -303,33 +303,24 @@ func resolveComponentChoices(
 func resolveIdenticalPairs(
 	choice map[RecordKey]MergePreference,
 	identicalPairs [][2]auditlog.Entry,
-	localInfo, serverInfo divergedInfo,
 	localIdenticalOnlyKeys, serverIdenticalOnlyKeys map[RecordKey]bool,
 	localDS, serverDS store.Dataset,
 	prefer MergePreference,
 ) {
-	known := knownRecordTables()
+	// Keep the earlier of two identical commands so later follow-up edits on either device stay
+	// chronologically after it and remain undoable.
 	for _, pair := range identicalPairs {
 		le, se := pair[0], pair[1]
-		localFollowup, serverFollowup := false, false
-		for _, c := range le.Changes {
-			if !known[c.Table] || isSavedListKey(c.Table, c.ID) {
-				continue
-			}
-			rk := RecordKey{Table: c.Table, ID: c.ID}
-			if localInfo.coupledKeys[rk] || localInfo.descKeys[rk] {
-				localFollowup = true
-			}
-			if serverInfo.coupledKeys[rk] || serverInfo.descKeys[rk] {
-				serverFollowup = true
-			}
-		}
 		keepSide := prefer
 		switch {
-		case serverFollowup && !localFollowup:
-			keepSide = PreferServer
-		case localFollowup && !serverFollowup:
+		case le.At.Before(se.At):
 			keepSide = PreferLocal
+		case se.At.Before(le.At):
+			keepSide = PreferServer
+		case le.ID < se.ID:
+			keepSide = PreferLocal
+		case se.ID < le.ID:
+			keepSide = PreferServer
 		}
 		choice[RecordKey{Table: auditLogTable, ID: le.ID}] = keepSide
 		choice[RecordKey{Table: auditLogTable, ID: se.ID}] = keepSide
