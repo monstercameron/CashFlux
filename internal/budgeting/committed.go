@@ -389,12 +389,18 @@ func claimPostedMatchesWithRates(budget domain.Budget, posted []domain.Transacti
 			if r.PaysAccountID != "" || debt.id != "" && t.TransferAccountID == debt.id {
 				continue // it went to something else, whatever it is called, or debt.paidTo has it
 			}
-			full, err := t.Amount.AbsChecked()
+			matched, byLabel := transferMatchesRecurring(budget, r, t, accounts, labelNorm)
+			if !matched {
+				continue
+			}
+			full, err := transferWorth(t, posted, targetCurrency, rates)
+			if isRateErr(err) {
+				continue // nobody can say whether it paid the bill, so the bill still counts as open
+			}
 			if err != nil {
 				return 0, 0, err
 			}
-			matched, byLabel := transferMatchesRecurring(budget, r, t, accounts, labelNorm)
-			if !matched || !withinBillTolerance(r, full, mag, tol, rates) {
+			if !withinBillTolerance(r, full, mag, tol, rates) {
 				continue
 			}
 			m := postedMatch{index: i, isTransfer: true, amount: full}

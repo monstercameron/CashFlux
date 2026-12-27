@@ -352,8 +352,12 @@ func (c calendar) year(year int, budgets []domain.Budget, figures budgeting.View
 	}
 	grid := built.Grid
 	ahead := budgetview.ProjectAnnual(grid, built.Covers, figures.Recurring, goals, c.now, c.rates)
-	if err := c.addPaidByTransfer(&grid, budgets, built.Covers, figures); err != nil {
+	unknown, err := c.addPaidByTransfer(&grid, budgets, built.Covers, figures)
+	if err != nil {
 		return Year{}, err
+	}
+	if len(unknown) > 0 {
+		return c.yearWithout(unknown, year, budgets, figures, goals)
 	}
 	out := Year{Year: year, Base: c.base, Ahead: ahead.FromMonth, Planned: grid.GrandPlan, Spent: grid.GrandActual}
 	if ahead.FromMonth < 12 {
@@ -391,9 +395,29 @@ func (c calendar) year(year int, budgets []domain.Budget, figures budgeting.View
 	return out, nil
 }
 
+// yearWithout is year with budgets that have no figures, by the currencies that they miss.
+func (c calendar) yearWithout(unknown map[string][]string, year int, budgets []domain.Budget, figures budgeting.ViewInput, goals []domain.Goal) (Year, error) {
+	_, known := split(budgets, func(b domain.Budget) bool { return unknown[b.ID] != nil })
+	out, err := c.year(year, known, figures, goals)
+	if err != nil {
+		return Year{}, err
+	}
+	place := make(map[string]int, len(budgets))
+	for i, b := range budgets {
+		place[b.ID] = i
+		if codes := unknown[b.ID]; codes != nil {
+			out.LeftOut = append(out.LeftOut, b.Name)
+			out.Budgets = append(out.Budgets, YearLine{ID: b.ID, Name: b.Name, Missing: c.missing(codes)})
+		}
+	}
+	slices.SortStableFunc(out.Budgets, func(a, b YearLine) int { return cmp.Compare(place[a.ID], place[b.ID]) })
+	return out, nil
+}
+
 // addPaidByTransfer counts the bills that were paid by transfer as spent, in the budgets that track them and
-// once in the sums of all budgets, as a budget's own page does.
-func (c calendar) addPaidByTransfer(grid *budgeting.AnnualGrid, budgets []domain.Budget, covers map[string]map[string]bool, figures budgeting.ViewInput) error {
+// once in the sums of all budgets, as a budget's own page does. unknown are the budgets that have no figures
+// because of such a payment, with the currencies that they miss.
+func (c calendar) addPaidByTransfer(grid *budgeting.AnnualGrid, budgets []domain.Budget, covers map[string]map[string]bool, figures budgeting.ViewInput) (unknown map[string][]string, err error) {
 	bills, _ := split(figures.Recurring, func(bill domain.Recurring) bool { return c.rated(bill.Amount.Currency) })
 	var scopes []domain.Budget
 	rows := make(map[string]*budgeting.AnnualGridRow)
@@ -407,9 +431,10 @@ func (c calendar) addPaidByTransfer(grid *budgeting.AnnualGrid, budgets []domain
 		}
 	}
 	if len(scopes) == 0 {
-		return nil
+		return nil, nil
 	}
-	months := c.ratedByMonth(*figures.Ledger, grid.Year)
+	unknown = map[string][]string{}
+	months := c.byMonth(*figures.Ledger, grid.Year)
 	none := money.Zero(c.base)
 	add := func(to *money.Money, amount money.Money) (err error) {
 		*to, err = to.Add(amount)
@@ -427,33 +452,37 @@ func (c calendar) addPaidByTransfer(grid *budgeting.AnnualGrid, budgets []domain
 				continue
 			}
 			paid, err := budgeting.PaidByTransferWithAccounts(b, bills, booked, figures.Accounts, from, end, c.base, c.rates)
+			if codes := noRateIn(err); codes != nil {
+				unknown[b.ID] = append(unknown[b.ID], codes...)
+				continue
+			}
 			if err != nil {
-				return err
+				return nil, err
 			}
 			row := rows[b.ID]
 			cell := &row.Cells[m]
 			if err := errors.Join(add(&cell.Actual, paid), add(&row.ActualTotal, paid)); err != nil {
-				return err
+				return nil, err
 			}
 			cell.Over = cell.Actual.Amount > cell.Plan.Amount
 		}
-		all, err := budgeting.CommittedTogether(scopes, bills, booked, figures.Accounts, none, start, end, c.rates, nil)
+		all, err := budgeting.CommittedTogether(scopes, bills, budgeting.WithWorth(booked, c.base, c.rates), figures.Accounts, none, start, end, c.rates, nil)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if err := errors.Join(add(&grid.MonthActualTotals[m], all.PaidByTransfer), add(&grid.GrandActual, all.PaidByTransfer)); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return nil
+	return unknown, nil
 }
 
-// ratedByMonth sorts the transactions of a year up to today that have an exchange rate into its months.
-func (c calendar) ratedByMonth(all []domain.Transaction, year int) (out [12][]domain.Transaction) {
+// byMonth sorts the transactions of a year up to today into its months.
+func (c calendar) byMonth(all []domain.Transaction, year int) (out [12][]domain.Transaction) {
 	tomorrow := dateutil.DayStart(c.now).AddDate(0, 0, 1)
 	for i := range all {
 		t := &all[i]
-		if t.Date.Year() == year && t.Date.Before(tomorrow) && c.rated(t.Amount.Currency) {
+		if t.Date.Year() == year && t.Date.Before(tomorrow) {
 			out[t.Date.Month()-1] = append(out[t.Date.Month()-1], *t)
 		}
 	}

@@ -80,6 +80,9 @@ func (p *plan) planRows(ctx context.Context, page budgets.Page) []design.Row {
 				goalsRow.Detail = i18n.T(ctx, "web.budgets.plan.goalsWaiting", i18n.Str("amount", design.AmountText(page.Goals.Amount)),
 					i18n.Str("waiting", design.AmountText(page.Waiting.Amount)))
 			}
+			if !page.Waiting.Complete() {
+				goalsRow.Detail += " " + i18n.T(ctx, "web.budgets.answer.partial", i18n.Str("currencies", joinWords(ctx, page.Waiting.Missing)))
+			}
 		}
 		rows = append(rows, goalsRow)
 	}

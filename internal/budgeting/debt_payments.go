@@ -99,9 +99,9 @@ func (d debtBill) paidTo(budget domain.Budget, bill domain.Recurring, owed int64
 	slices.SortStableFunc(transfers, func(a, b domain.Transaction) int { return cmp.Or(a.Date.Compare(b.Date), cmp.Compare(a.ID, b.ID)) })
 	total := int64(0)
 	for _, t := range transfers {
-		full, err := t.Amount.AbsChecked()
+		full, err := transferWorth(t, posted, code, rates)
 		if err != nil {
-			return 0, err
+			return 0, fmt.Errorf("transfer-paid recurring %q: %w", bill.ID, err)
 		}
 		to, err := d.payerOf(full, missing, rates)
 		if err != nil {

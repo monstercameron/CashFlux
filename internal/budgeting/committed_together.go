@@ -32,11 +32,12 @@ func CommittedTogether(budgets []domain.Budget, recurrings []domain.Recurring, p
 	none := money.Zero(remaining.Currency)
 	out := CommittedResult{Required: none, PaidByTransfer: none}
 	for _, first := range starts {
+		// It gets all bills, also those that no budget tracks: one of them can be what a transfer to a debt paid.
 		all := domain.Budget{Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID}
 		for _, r := range byStart[first] {
 			all.CategoryIDs = append(all.CategoryIDs, r.CategoryID)
 		}
-		part, err := CommittedWithAccounts(all, byStart[first], posted, accounts, remaining, first, end, rates, ask)
+		part, err := CommittedWithAccounts(all, recurrings, posted, accounts, remaining, first, end, rates, ask)
 		if err != nil {
 			return CommittedResult{}, err
 		}

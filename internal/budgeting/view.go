@@ -3,6 +3,7 @@
 package budgeting
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -281,6 +282,10 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 					v.FreeAfterCommitted, err = afterTransfer.Sub(v.Committed.Required)
 				}
 			}
+		}
+		if noRate := (*NoRateError)(nil); errors.As(err, &noRate) {
+			v.fail("calculate committed budget", err)
+			return v
 		}
 		if err != nil {
 			v.CommitmentError = &BudgetEvaluationError{BudgetID: b.ID, Operation: "calculate committed budget", Err: err}

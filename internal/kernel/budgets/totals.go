@@ -293,7 +293,7 @@ func (p picture) savings(r kernel.Reader, page *Page) error {
 		return err
 	}
 	page.Goals.Missing = p.missing(append(page.Goals.Missing, goalsMissing...))
-	if page.Waiting, err = p.sum(r, waiting); err != nil {
+	if page.Waiting, err = p.sumOf(r, waiting); err != nil {
 		return err
 	}
 	if page.CarriedIn, err = p.sum(r, carried); err != nil {
@@ -352,11 +352,23 @@ func (p picture) sinkingFundNeeds(allGoals []domain.Goal) (funds []money.Money, 
 	return funds, missing, nil
 }
 
+// unclaimed is what arrived and is set aside for no goal, and the currencies that keep something out of it.
+type unclaimed struct {
+	amounts []money.Money
+	noRate  []string
+}
+
+func (p picture) sumOf(r kernel.Reader, waiting unclaimed) (kernel.Total, error) {
+	total, err := p.sum(r, waiting.amounts)
+	total.Missing = p.missing(append(total.Missing, waiting.noRate...))
+	return total, err
+}
+
 // goalNeeds returns what active financial goals still ask for this month beyond the saving that is planned for
 // them and still to come, using the same saving.Read goal calculation as Home, Goals, and Allocate. What has
 // arrived lowers what a goal needs once it is set aside for it; until then it is waiting.
-func (p picture) goalNeeds(r kernel.Reader, plans []SavingsAccount) (asks, waiting []money.Money, missing []string, err error) {
-	fail := func(err error) ([]money.Money, []money.Money, []string, error) { return nil, nil, nil, err }
+func (p picture) goalNeeds(r kernel.Reader, plans []SavingsAccount) (asks []money.Money, waiting unclaimed, missing []string, err error) {
+	fail := func(err error) ([]money.Money, unclaimed, []string, error) { return nil, unclaimed{}, nil, err }
 	comes, arrived, err := p.stillComes(plans)
 	if err != nil {
 		return fail(err)
@@ -365,7 +377,7 @@ func (p picture) goalNeeds(r kernel.Reader, plans []SavingsAccount) (asks, waiti
 	if err != nil {
 		return fail(err)
 	}
-	if waiting, err = p.waiting(book, arrived); err != nil {
+	if waiting.amounts, waiting.noRate, err = p.waiting(book, arrived); err != nil {
 		return fail(err)
 	}
 	for _, g := range book.Goals {

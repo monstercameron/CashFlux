@@ -362,7 +362,21 @@ func (p picture) unratedIn(v budgeting.ViewBudget) []string {
 			codes = append(codes, t.Amount.Currency)
 		}
 	}
+	if v.Error != nil {
+		codes = append(codes, noRateIn(v.Error)...)
+	}
+	for _, issue := range v.Issues {
+		codes = append(codes, noRateIn(issue.Err)...)
+	}
 	return p.missing(codes)
+}
+
+// noRateIn names the currency of a transfer that paid a bill and cannot be converted.
+func noRateIn(err error) []string {
+	if noRate := (*budgeting.NoRateError)(nil); errors.As(err, &noRate) {
+		return []string{noRate.Currency}
+	}
+	return nil
 }
 
 // counts reports whether a budget may count a transaction, whatever its day.
