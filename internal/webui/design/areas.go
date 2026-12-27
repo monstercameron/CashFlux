@@ -88,7 +88,7 @@ var signs = map[string]sign{
 
 	"/categories":    {area: AreaSetup, picture: picCategories},
 	"/rules":         {area: AreaSetup, glyph: glyph.Branch},
-	"/documents":     {area: AreaSetup, glyph: glyph.Download},
+	"/documents":     {area: AreaSetup, glyph: glyph.Upload},
 	"/artifacts":     {area: AreaSetup, glyph: glyph.Folder},
 	"/studio":        {area: AreaSetup, glyph: glyph.Edit},
 	"/activity":      {area: AreaSetup, glyph: glyph.Clock},

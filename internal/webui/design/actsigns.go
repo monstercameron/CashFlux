@@ -83,8 +83,8 @@ var actSigns = []labelSign{
 		"es": {"volver", "atrás"},
 	}},
 	{sign{glyph: glyph.Eye}, map[string][]string{
-		"en": {"things to check", "show", "see", "look", "preview", "details", "worth", "hide", "read", "what", "review", "why", "whose", "check", "sort them"},
-		"es": {"cosas que comprobar", "cosas por revisar", "cosas por comprobar", "mostrar", "ver", "mirar", "vista previa", "detalles", "ocultar", "leer", "qué", "revisar", "por qué", "de quién", "comprobar", "ordenarlos", "ordenarlas", "consultar"},
+		"en": {"things to check", "show", "see", "look", "preview", "details", "worth", "read", "what", "review", "why", "whose", "check", "sort them"},
+		"es": {"cosas que comprobar", "cosas por revisar", "cosas por comprobar", "mostrar", "ver", "mirar", "vista previa", "detalles", "leer", "qué", "revisar", "por qué", "de quién", "comprobar", "ordenarlos", "ordenarlas", "consultar"},
 	}},
 	{sign{picture: picHelp}, map[string][]string{
 		"en": {"how", "help", "not sure"},
@@ -111,8 +111,8 @@ var actSigns = []labelSign{
 		"es": {"grupos", "archivos", "archivar", "guardar una copia en archivos", "clasificar"},
 	}},
 	{sign{picture: picHidden}, map[string][]string{
-		"en": {"leave out of reports"},
-		"es": {"dejar fuera"},
+		"en": {"hide", "leave out of reports"},
+		"es": {"ocultar", "dejar fuera"},
 	}},
 	{sign{glyph: glyph.Copy}, map[string][]string{
 		"en": {"templates", "copy", "duplicate", "duplicates", "make a copy", "save as template"},
