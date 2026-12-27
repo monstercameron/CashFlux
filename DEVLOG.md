@@ -4,6 +4,16 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: organization, Studio and system, second pass
+
+Files moved to their own store, but backups went on reading them from the records (#925). The device now fills in the
+contents from the file store for backups, exports and copies, and the record check names only files that are really
+missing.
+
+A save, or a look at other windows, now runs to its end when its page is left. Before, the cancelled context was taken
+for a failure. An earlier read for the opening sentence of Settings was dropped, because it can wait for the browser; the
+wording fits the room instead, and a test holds its length in both languages.
+
 ## 2026-12-27: seven more proofs, and what goes into a formula
 
 The faults were again in what goes into a formula, not in the formula: entries added up too early, a balance that already
