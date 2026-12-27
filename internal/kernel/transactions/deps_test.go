@@ -50,6 +50,11 @@ func TestTransactionsCachedDeps(t *testing.T) {
 			Date: time.Date(2026, time.April, 11, 0, 0, 0, 0, time.UTC), Amount: money.New(1000, "USD"),
 			TransferAccountID: "chk",
 		},
+		domain.Transaction{
+			ID: "t5", AccountID: "chk", Payee: "Market", Desc: "Market",
+			Date: time.Date(2026, time.April, 12, 0, 0, 0, 0, time.UTC), Amount: money.New(-1500, "USD"),
+			Source: domain.TxnSourceManual,
+		},
 	)
 
 	_, calls, err := kernel.CheckCachedDeps(ctx, f.Kernel, func(r kernel.Reader) (Page, error) {
@@ -57,7 +62,14 @@ func TestTransactionsCachedDeps(t *testing.T) {
 		if err != nil {
 			return Page{}, err
 		}
-		return b.page(View{Time: Time{Kind: ThisMonth}}, svc.canEdit())
+		p, err := b.page(View{Time: Time{Kind: ThisMonth}}, svc.canEdit())
+		if err != nil {
+			return Page{}, err
+		}
+		if _, err := b.details("t1", svc.canEdit()); err != nil {
+			return Page{}, err
+		}
+		return p, nil
 	})
 	if err != nil {
 		t.Fatalf("CheckCachedDeps failed: %v (calls=%+v)", err, calls)
@@ -75,6 +87,8 @@ func TestTransactionsCachedDeps(t *testing.T) {
 		"transactions.pairs",
 		"transactions.twice",
 		"transactions.paid",
+		"transactions.habits",
+		"transactions.shops",
 		"transactions.waiting",
 		"transactions.choices",
 	} {

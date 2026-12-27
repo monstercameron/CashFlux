@@ -33,6 +33,77 @@ func (b *books) rulesOf() (*ruleapply.Filer, error) {
 	return b.filer, nil
 }
 
+type habitWay struct {
+	shop    string
+	comesIn bool
+}
+
+type habitsLookup func(shop string, comesIn bool) (kernelread.Habit, bool)
+
+func (b *books) habitsOf() (habitsLookup, error) {
+	if b.habits != nil {
+		return b.habits, nil
+	}
+	lookup, err := kernel.Cached(b.r, "transactions.habits", "", habitsDeps, nil, b.buildHabits)
+	if err != nil {
+		return nil, err
+	}
+	b.habits = lookup
+	return lookup, nil
+}
+
+func (b *books) buildHabits() (habitsLookup, error) {
+	type filedThere struct{ all, byPerson int }
+	past := map[habitWay]map[string]filedThere{}
+	doubts := map[habitWay]bool{}
+	if err := b.eachTxn(func(t domain.Transaction) error {
+		if t.CategoryID == "" && t.Filing == domain.FilingRefused && !t.IsTransfer() {
+			doubts[habitWay{b.shop(t), !t.Amount.IsNegative()}] = true
+		}
+		if _, ok := b.category[t.CategoryID]; !ok || t.IsTransfer() || t.CorrectsBalance() || t.HasSplits() {
+			return nil
+		}
+		way := habitWay{b.shop(t), !t.Amount.IsNegative()}
+		if past[way] == nil {
+			past[way] = map[string]filedThere{}
+		}
+		n := past[way][t.CategoryID]
+		n.all++
+		if t.Reviewed {
+			n.byPerson++
+		}
+		past[way][t.CategoryID] = n
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	resolved := make(map[habitWay]kernelread.Habit, len(past))
+	for way, counts := range past {
+		if way.shop == "" {
+			continue
+		}
+		most, byPerson, total := kernelread.Habit{}, 0, 0
+		for id, n := range counts {
+			total += n.all
+			if n.all > most.Count {
+				most.CategoryID, most.Count, byPerson = id, n.all, n.byPerson
+			}
+		}
+		if 2*most.Count <= total {
+			continue
+		}
+		most.Sure = most.Count == total && byPerson >= kernelread.SureAfter && !doubts[way]
+		resolved[way] = most
+	}
+	return func(shop string, comesIn bool) (kernelread.Habit, bool) {
+		if shop == "" {
+			return kernelread.Habit{}, false
+		}
+		h, ok := resolved[habitWay{shop, comesIn}]
+		return h, ok
+	}, nil
+}
+
 // suggest returns the category a transaction without one would get: what a rule says, where this
 // payee was filed before, what the service for categories was sure of when it was last asked, a category
 // that the payee is named like, or what the app knows of the shop. Nothing is sent for it.
@@ -49,14 +120,11 @@ func (b *books) suggest(t domain.Transaction) (*Suggestion, error) {
 	if rule != nil && rule.ID != "" {
 		return b.suggestion(rule.SetCategoryID, WhyRule, 0, ruleText(*rule), true), nil
 	}
-	if b.habits == nil {
-		all, err := b.txns()
-		if err != nil {
-			return nil, err
-		}
-		b.habits = kernelread.NewHabits(all, b.categories, b.shop)
+	habits, err := b.habitsOf()
+	if err != nil {
+		return nil, err
 	}
-	if habit, ok := b.habits.Of(t); ok {
+	if habit, ok := habits(b.shop(t), !t.Amount.IsNegative()); ok {
 		return b.suggestion(habit.CategoryID, WhyBefore, habit.Count, "", habit.Sure), nil
 	}
 	if category, err := b.smart(t); err != nil {

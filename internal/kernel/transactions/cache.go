@@ -27,6 +27,12 @@ var (
 	paidDeps = []string{
 		kernel.Transactions.Table(), kernel.Accounts.Table(), kernel.PayeeAliases.Table(), kernel.SettingsTable,
 	}
+	habitsDeps = []string{
+		kernel.Transactions.Table(), kernel.Categories.Table(), kernel.PayeeAliases.Table(),
+	}
+	shopsDeps = []string{
+		kernel.Transactions.Table(), kernel.PayeeAliases.Table(),
+	}
 	waitingDeps = []string{
 		kernel.Transactions.Table(), kernel.Accounts.Table(), kernel.Categories.Table(),
 		kernel.Members.Table(), kernel.DebtPayments.Table(), kernel.TxnLinks.Table(), kernel.PayeeAliases.Table(),
@@ -49,16 +55,6 @@ func cloneUnlinked(in transferpair.Unlinked) transferpair.Unlinked {
 }
 func cloneTwice(in twiceCached) twiceCached {
 	return twiceCached{count: in.count, double: maps.Clone(in.double)}
-}
-func clonePaid(in map[habit][]paidItem) map[habit][]paidItem {
-	if in == nil {
-		return nil
-	}
-	out := make(map[habit][]paidItem, len(in))
-	for k, v := range in {
-		out[k] = slices.Clone(v)
-	}
-	return out
 }
 func cloneConcern(in Concern) Concern {
 	in.Tiers = slices.Clone(in.Tiers)

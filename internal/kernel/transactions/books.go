@@ -49,8 +49,9 @@ type books struct {
 	pairs      *transferpair.Unlinked // see unlinked
 
 	filer   *ruleapply.Filer
-	habits  *kernelread.Habits
-	paid    map[habit][]paidItem
+	habits  habitsLookup
+	paid    paidLookup
+	shops   shopLookup
 	asides  reviewqueue.Resolutions
 	answers *smartAnswers
 	// twiceCount is the number of likely duplicate groups, and double has the ids of everything in them.

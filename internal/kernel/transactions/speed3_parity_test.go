@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/settings"
 	"github.com/monstercameron/CashFlux/internal/transferpair"
 )
@@ -315,3 +316,97 @@ func TestLazyTxnsParity(t *testing.T) {
 func pageEqual(a, b Page) bool         { return reflect.DeepEqual(a, b) }
 func calendarEqual(a, b Calendar) bool { return reflect.DeepEqual(a, b) }
 func detailsEqual(a, b Details) bool   { return reflect.DeepEqual(a, b) }
+
+// TestCachedHabitsAndShopsParity checks that cached category habits and the cached shop index
+// match the uncached reference on varied records and invalidate on change, undo and member change.
+func TestCachedHabitsAndShopsParity(t *testing.T) {
+	f := decade(t, 1500)
+	// Also seed a FilingRefused payment to exercise doubts.
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{
+		ID: "refused", AccountID: "checking", Date: lastDay, Payee: "Corner Cafe A", Desc: "Corner Cafe A",
+		Amount: inDollars(-500), Filing: domain.FilingRefused, Source: domain.TxnSourceManual,
+	})
+	reading(t, f, func(b *books) {
+		want := kernelread.NewHabits(b.all, b.categories, b.shop)
+		got, err := b.habitsOf()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tx := range b.all {
+			w, wok := want.Of(tx)
+			g, gok := got(b.shop(tx), !tx.Amount.IsNegative())
+			if gok != wok || g != w {
+				t.Fatalf("habit(%s) = (%+v, %v), want (%+v, %v)", tx.ID, g, gok, w, wok)
+			}
+		}
+	})
+
+	// Check invalidation after edit, undo and member change.
+	api := New(f.Kernel)
+	target := domain.Transaction{
+		ID: "habit-probe", AccountID: "checking", Date: lastDay, Payee: "Unique Roaster", Desc: "Unique Roaster",
+		Amount: inDollars(-900), Source: domain.TxnSourceManual,
+	}
+	kerneltest.Seed(t, f, kernel.Transactions, target)
+	d0, err := api.Transaction(t.Context(), "habit-probe")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d0.Suggested != nil && d0.Suggested.Why == WhyBefore {
+		t.Fatalf("unexpected habit before history: %+v", d0.Suggested)
+	}
+	if d0.Similar != nil && d0.Similar.ByShop {
+		t.Fatalf("unexpected same-shop similar before history: %+v", d0.Similar)
+	}
+
+	// Add an earlier categorized payment at the same shop via Kernel.Do so we can undo it.
+	rec, err := f.Kernel.Do(t.Context(), kernel.Command{
+		Name: "test.add-history", Needs: kernel.EditRecords,
+		Plan: func(tx *kernel.Tx) error {
+			return kernel.Put(tx, kernel.Transactions, domain.Transaction{
+				ID: "habit-prev", AccountID: "checking", Date: lastDay.AddDate(0, 0, -2),
+				Payee: "Unique Roaster", Desc: "Unique Roaster", CategoryID: "groceries",
+				Amount: inDollars(-850), Reviewed: true, Source: domain.TxnSourceManual,
+			})
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d1, err := api.Transaction(t.Context(), "habit-probe")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d1.Suggested == nil || d1.Suggested.CategoryID != "groceries" || d1.Suggested.Why != WhyBefore {
+		t.Fatalf("after history: suggested = %+v, want groceries/WhyBefore", d1.Suggested)
+	}
+	if d1.Similar == nil || !d1.Similar.ByShop || len(d1.Similar.Rows) != 1 || d1.Similar.Rows[0].ID != "habit-prev" {
+		t.Fatalf("after history: similar = %+v", d1.Similar)
+	}
+
+	// Change member (viewer) -> same facts, CanEdit=false.
+	f.Identity.Become(domain.RoleViewer)
+	dViewer, err := api.Transaction(t.Context(), "habit-probe")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dViewer.CanEdit || dViewer.Similar == nil || !dViewer.Similar.ByShop {
+		t.Fatalf("viewer details unexpected: canEdit=%v similar=%+v", dViewer.CanEdit, dViewer.Similar)
+	}
+	f.Identity.Become(domain.RoleOwner)
+
+	// Undo -> habit and same-shop similar disappear immediately.
+	if _, err := f.Undo(t.Context(), rec); err != nil {
+		t.Fatal(err)
+	}
+	dUndo, err := api.Transaction(t.Context(), "habit-probe")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dUndo.Suggested != nil && dUndo.Suggested.Why == WhyBefore {
+		t.Fatalf("after undo: stale habit %+v", dUndo.Suggested)
+	}
+	if dUndo.Similar != nil && dUndo.Similar.ByShop {
+		t.Fatalf("after undo: stale similar %+v", dUndo.Similar)
+	}
+}

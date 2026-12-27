@@ -185,6 +185,8 @@ type paidItem struct {
 	abs int64
 }
 
+type paidLookup func(shop, currency, except string) []int64
+
 // enoughPayments is how many payments it takes to say what is usual.
 const enoughPayments = 3
 
@@ -192,19 +194,19 @@ const enoughPayments = 3
 // payment can be left out, so that it is not compared with itself.
 func (b *books) spentAt(shop, currency, except string) []int64 {
 	if b.paid == nil {
-		paid, err := kernel.Cached(b.r, "transactions.paid", b.today.Format(time.DateOnly), paidDeps, clonePaid, func() (map[habit][]paidItem, error) {
-			out := make(map[habit][]paidItem)
+		paid, err := kernel.Cached(b.r, "transactions.paid", b.today.Format(time.DateOnly), paidDeps, nil, func() (paidLookup, error) {
+			byHabit := make(map[habit][]paidItem)
 			since := b.today.AddDate(-1, 0, 0)
 			if err := b.eachTxn(func(t domain.Transaction) error {
 				if flowOf(t) == Out && t.Date.After(since) && !b.later(t) {
 					key := habit{b.shop(t), t.Amount.Currency}
-					out[key] = append(out[key], paidItem{id: t.ID, abs: t.Amount.Abs().Amount})
+					byHabit[key] = append(byHabit[key], paidItem{id: t.ID, abs: t.Amount.Abs().Amount})
 				}
 				return nil
 			}); err != nil {
 				return nil, err
 			}
-			for _, rows := range out {
+			for _, rows := range byHabit {
 				slices.SortStableFunc(rows, func(x, y paidItem) int {
 					switch {
 					case x.abs < y.abs:
@@ -215,20 +217,25 @@ func (b *books) spentAt(shop, currency, except string) []int64 {
 					return 0
 				})
 			}
-			return out, nil
+			return func(shop, currency, except string) []int64 {
+				items := byHabit[habit{shop, currency}]
+				out := make([]int64, 0, len(items))
+				for _, it := range items {
+					if it.id != except {
+						out = append(out, it.abs)
+					}
+				}
+				return out
+			}, nil
 		})
 		if err == nil {
 			b.paid = paid
 		}
 	}
-	items := b.paid[habit{shop, currency}]
-	out := make([]int64, 0, len(items))
-	for _, it := range items {
-		if it.id != except {
-			out = append(out, it.abs)
-		}
+	if b.paid == nil {
+		return nil
 	}
-	return out
+	return b.paid(shop, currency, except)
 }
 
 // times returns how many times the usual amount a payment is, rounded down. It is 0 when nothing is
