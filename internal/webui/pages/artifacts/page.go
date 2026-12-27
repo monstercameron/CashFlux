@@ -66,10 +66,10 @@ func Page(area artifacts.API) router.PageFunc {
 		f := &files{area: area, rc: rc, limit: rx.New(more), checked: rx.New(0), change: design.NewCommand(ctx), pointed: rx.New(""), narrow: observers.MatchMedia(ctx, ds.BelowMD)}
 		f.page = design.ReadBy(ctx, func(t *rx.Track) pageKey {
 			return pageKey{view: f.view(t), checked: f.checked.Get(t)}
-		}, func(ctx context.Context, k pageKey) (artifacts.Page, error) {
-			out, err := area.Page(ctx, k.view)
+		}, func(readCtx context.Context, k pageKey) (artifacts.Page, error) {
+			out, err := area.Page(readCtx, k.view)
 			if err == nil && !out.Opening.Closed && out.Opening.Files > 0 && k.view.Show != artifacts.ShowBroken && f.checkStarted.CompareAndSwap(false, true) {
-				// Run the content integrity check after the list is returned so opening /artifacts does not read up to 16 MiB first.
+				// Run the content integrity check on the page context after the list is returned so opening /artifacts does not read up to 16 MiB first.
 				app.Go(ctx, func(bgCtx context.Context) {
 					checked, checkErr := area.Page(bgCtx, artifacts.View{Show: artifacts.ShowBroken})
 					if checkErr == nil && bgCtx.Err() == nil && (checked.Opening.Broken != out.Opening.Broken || !slices.Equal(checked.Alerts, out.Alerts)) {
