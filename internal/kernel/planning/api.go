@@ -376,7 +376,7 @@ type Year struct {
 	// Inflation each year. Nil when prices do not rise.
 	Real      *money.Money
 	Inflation int
-	// Plans are in the order of their names.
+	// Plans are ordered with those that run out soonest first, then unknown ones, then the rest by name.
 	Plans []PlanRow
 	// Pace is nil without a usual month.
 	Pace *Pace

@@ -238,6 +238,28 @@ func TestPlansOfOlderVersions(t *testing.T) {
 	}
 }
 
+func TestPlansOrderRunsOutSoonestFirst(t *testing.T) {
+	_, api := setup(t, account("chk", domain.TypeChecking, usd(100000)))
+	for _, d := range []PlanDraft{
+		draft("safe", func(d *PlanDraft) { d.Name = "A-Safe plan"; d.Amount = some(usd(500000)); d.Spends = false }),
+		draft("later", func(d *PlanDraft) { d.Name = "B-Runs out later"; d.Amount = some(usd(600000)); d.Monthly = some(usd(100000)); d.Spends = true }),
+		draft("soon", func(d *PlanDraft) { d.Name = "Z-Runs out soonest"; d.Amount = some(usd(200000)); d.Monthly = some(usd(150000)); d.Spends = true }),
+	} {
+		if _, err := api.AddPlan(t.Context(), d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows := must(api.Year(t.Context(), ""))(t).Plans
+	if len(rows) != 3 {
+		t.Fatalf("got %d plans, want 3", len(rows))
+	}
+	got := []string{rows[0].ID, rows[1].ID, rows[2].ID}
+	want := []string{"soon", "later", "safe"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("plan order = %v, want %v (runsOut: %v, %v, %v)", got, want, rows[0].RunsOut, rows[1].RunsOut, rows[2].RunsOut)
+	}
+}
+
 func TestPlanForms(t *testing.T) {
 	closed := account("closed", domain.TypeChecking, usd(5))
 	closed.Archived = true

@@ -206,7 +206,7 @@ func (o outlook) past() ([]DayAmount, error) {
 	return out, nil
 }
 
-// rows are the plans by name.
+// rows are the plans that run out soonest first, then unknown ones, then the rest by name.
 func (o outlook) rows(plans []domain.Plan) ([]PlanRow, error) {
 	var out []PlanRow
 	for _, p := range plans {
@@ -216,7 +216,25 @@ func (o outlook) rows(plans []domain.Plan) ([]PlanRow, error) {
 		}
 		out = append(out, plan.PlanRow)
 	}
+	rank := func(r PlanRow) int {
+		switch {
+		case !r.RunsOut.IsZero():
+			return 0
+		case r.State == PlanUnknown:
+			return 1
+		default:
+			return 2
+		}
+	}
 	slices.SortFunc(out, func(x, y PlanRow) int {
+		if c := cmp.Compare(rank(x), rank(y)); c != 0 {
+			return c
+		}
+		if !x.RunsOut.IsZero() {
+			if c := x.RunsOut.Compare(y.RunsOut); c != 0 {
+				return c
+			}
+		}
 		return cmp.Or(cmp.Compare(strings.ToLower(x.Name), strings.ToLower(y.Name)), cmp.Compare(x.ID, y.ID))
 	})
 	return out, nil
