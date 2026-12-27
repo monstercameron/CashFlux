@@ -4,6 +4,14 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: advice that agrees with the pages
+
+The mortgage fault came from one subtraction. What is paid ahead was measured against the payment with its taxes and insurance, so one more cent on the mortgage took $400 off the next debt. `paidAhead` in `Debt.lean` leaves them out and is proved never to lower another debt when more is paid; 216 vectors run through the Go code. The distance of a part of the investments from its target is worked out from the exact values and rounded once, and is proved never to point the other way than the amount to move. The lane ran both proofs.
+
+`TestTheAssistantSaysWhatThePagesSay` still failed on two of its forty households after the lane was done. Both have only overdrawn accounts. Home says they have $0 and names the overdrafts; the assistant said it did not know. It says the same as Home now.
+
+Goals was at 89.9% coverage, under the gate. The code that was not covered is the answer to records that cannot be read, so the new test damages a record in each table and wants an error from every read: a total that quietly leaves a record out looks right and is wrong.
+
 ## 2026-12-27: a payment is split once, and calendars read what they draw
 
 `SharedExpense.TransactionID` says which payment a cost came from. The form refuses a second split, and an invariant refuses it from the assistant, a workflow or any other command. Reading the result through turned up two gaps that the new link had opened. Merging copies deletes a payment, and the cost lost its link with it, so the entry that stayed could be split again; the merge now moves the cost first, as it does for links, debts and tasks. And the invariant looked at every changed cost, so when two devices had each split the same payment before a sync, neither could be edited; it now looks only at links that are new.

@@ -22,6 +22,7 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- Debt and Loans say that another amount is paid every month, and Debt points to Allocate for paying once. Goals says in one sentence that this month is done, how many goals are still behind and how much is free.
 - An account can keep its rates by day. Interest, payoff plans, Debt, Allocate, Home, the health score and forecasts use the rate that applies on the day. Older files load unchanged.
 - Matching payments to bills looks only at the days around the open bills.
 - The "Transactions" button of a bill opens the payments joined to it, whatever the bank calls the payee, and is left out when there are none.
@@ -43,6 +44,13 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Investments no longer says a part is more than you want when it is less. Spanish categories for gains and returns count as returns.
+- Insights says when months cannot be compared for want of an exchange rate, and the link of "payments have no category" opens exactly the payments it counted.
+- Allocate no longer offers "Share out" when all of it would stay where it is, and names the step that Fix my finances is on.
+- The assistant works out "six $300 bikes" as $1,800, asks when a price may repeat, no longer reads "how much do you owe me" as your debts, and says how much cash there is when every account is overdrawn. What you can spend is broken down with overdrawn accounts as their own line.
+- "Ask the assistant" on Allocate and on a goal opens with a question that works, in both languages, and an error is shown instead of nothing.
+- Fix my finances names the currencies that a cash total leaves out because they have no exchange rate.
+- Debt no longer suggests hundreds too little for the next debt after a full mortgage payment that includes taxes and insurance.
 - The account and budget links on a person's page in Household say how many are theirs and how many are shared, which is what the pages they open show.
 - The To-do list no longer gets narrower a moment after it opens on a wide window.
 - "Make this a bill" goes away once the bill exists and comes back when it is deleted. "Booked by a bill" no longer shows for a bill that is gone.
