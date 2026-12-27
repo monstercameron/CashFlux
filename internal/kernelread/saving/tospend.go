@@ -140,6 +140,9 @@ func filterOwed(owed safespend.Owed, items []domain.Recurring, inView func(strin
 // flat is what the goals would ask for if none of them counted on growth, or nil when that is no more
 // than they ask for.
 func (b Book) flat(h safespend.Household, asked money.Money) (*money.Money, error) {
+	if !slices.ContainsFunc(b.All, func(g domain.Goal) bool { return g.ExpectedReturnBips != 0 }) {
+		return nil, nil // They are asked for the same.
+	}
 	still := slices.Clone(b.All)
 	for i := range still {
 		still[i].ExpectedReturnBips = 0
