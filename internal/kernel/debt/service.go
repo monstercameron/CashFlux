@@ -46,7 +46,14 @@ func (s service) Frame(ctx context.Context) (Frame, error) {
 }
 
 func (s service) Page(ctx context.Context, view View) (Page, error) {
-	return ask(ctx, s, func(b *books) (Page, error) { return b.page(view) })
+	now := s.k.Now()
+	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Page, error) {
+		snap, base, err := cachedPageBase(r, now)
+		if err != nil {
+			return Page{}, err
+		}
+		return booksFromSnapshot(snap, s.k.Allows(kernel.EditRecords)).pageWithBase(view, base)
+	})
 }
 
 func (s service) Detail(ctx context.Context, accountID string, view View) (Detail, error) {

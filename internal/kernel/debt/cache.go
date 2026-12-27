@@ -1,0 +1,229 @@
+// SPDX-License-Identifier: MIT
+
+package debt
+
+import (
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/payoff"
+)
+
+var snapshotCacheDeps = []string{
+	kernel.SettingsTable,
+	kernel.Values.Table(),
+	kernel.Accounts.Table(),
+	kernel.Transactions.Table(),
+	kernel.TxnLinks.Table(),
+	kernel.Recurring.Table(),
+	kernel.Cancellations.Table(),
+	kernel.History.Table(),
+}
+
+type statedValue struct {
+	amount int64
+	ok     bool
+}
+
+type debtSnapshot struct {
+	today       time.Time
+	rates       currency.Rates
+	inUse       []domain.Account
+	stated      map[string]statedValue
+	all         []kernelread.PlannedDebt
+	planned     []kernelread.PlannedDebt
+	saved       kernelread.DebtPlan
+	stamp       kernel.Stamp
+	unbooked    map[string]int64
+	unbookedErr map[string]error
+	past        []kernelread.DayOwed
+	pastErr     error
+}
+
+type pageBaseCache struct {
+	saved    shown
+	alone    ending
+	answer   Answer
+	concerns []Concern
+}
+
+func cachedSnapshot(r kernel.Reader, now time.Time) (debtSnapshot, error) {
+	key := dateutil.CalendarDayUTC(now).Format(time.DateOnly)
+	return kernel.Cached(r, "debt.snapshot", key, snapshotCacheDeps, cloneSnapshot, func() (debtSnapshot, error) {
+		return buildSnapshot(r, now)
+	})
+}
+
+func buildSnapshot(r kernel.Reader, now time.Time) (debtSnapshot, error) {
+	debts, err := kernelread.ReadDebts(r, now)
+	if err != nil {
+		return debtSnapshot{}, err
+	}
+	all, err := debts.PlannedDebts()
+	if err != nil {
+		return debtSnapshot{}, err
+	}
+	var planned []kernelread.PlannedDebt
+	for _, d := range all {
+		if d.Outside == kernelread.InPlan {
+			planned = append(planned, d)
+		}
+	}
+	slices.SortFunc(planned, func(x, y kernelread.PlannedDebt) int { return strings.Compare(x.Account.ID, y.Account.ID) })
+	saved, err := kernelread.ReadDebtPlan(r)
+	if err != nil {
+		return debtSnapshot{}, err
+	}
+	stamp, err := stampOf(r)
+	if err != nil {
+		return debtSnapshot{}, err
+	}
+	stated := make(map[string]statedValue, len(debts.InUse))
+	for _, a := range debts.InUse {
+		amt, ok := debts.Stated(a)
+		stated[a.ID] = statedValue{amount: amt, ok: ok}
+	}
+	unbooked := make(map[string]int64, len(all))
+	var unbookedErr map[string]error
+	for _, d := range all {
+		missing, uErr := debts.Unbooked(d.Account)
+		if uErr != nil {
+			if unbookedErr == nil {
+				unbookedErr = map[string]error{}
+			}
+			unbookedErr[d.Account.ID] = uErr
+		} else if missing != 0 {
+			unbooked[d.Account.ID] = missing
+		}
+	}
+	var past []kernelread.DayOwed
+	var pastErr error
+	if len(planned) > 0 {
+		accounts := make([]domain.Account, len(planned))
+		for i, d := range planned {
+			accounts[i] = d.Account
+		}
+		past, pastErr = debts.Past(accounts, pastMonths)
+	}
+	return debtSnapshot{
+		today:       debts.Today,
+		rates:       debts.Rates,
+		inUse:       debts.InUse,
+		stated:      stated,
+		all:         all,
+		planned:     planned,
+		saved:       saved,
+		stamp:       stamp,
+		unbooked:    unbooked,
+		unbookedErr: unbookedErr,
+		past:        past,
+		pastErr:     pastErr,
+	}, nil
+}
+
+func cachedPageBase(r kernel.Reader, now time.Time) (debtSnapshot, pageBaseCache, error) {
+	key := dateutil.CalendarDayUTC(now).Format(time.DateOnly)
+	snap, err := cachedSnapshot(r, now)
+	if err != nil {
+		return debtSnapshot{}, pageBaseCache{}, err
+	}
+	base, err := kernel.Cached(r, "debt.pageBase", key, snapshotCacheDeps, clonePageBase, func() (pageBaseCache, error) {
+		s, err := cachedSnapshot(r, now)
+		if err != nil {
+			return pageBaseCache{}, err
+		}
+		b := booksFromSnapshot(s, false)
+		saved, err := b.show(b.saved.Extra, b.saved.Strategy)
+		if err != nil {
+			return pageBaseCache{}, err
+		}
+		if len(b.planned) > 0 {
+			if b.alone, err = b.byThemselves(); err != nil {
+				return pageBaseCache{}, err
+			}
+		}
+		answer, err := b.answer(saved)
+		if err != nil {
+			return pageBaseCache{}, err
+		}
+		concerns, err := b.concerns(b.all)
+		if err != nil {
+			return pageBaseCache{}, err
+		}
+		return pageBaseCache{
+			saved:    saved,
+			alone:    b.alone,
+			answer:   answer,
+			concerns: concerns[:min(len(concerns), mostConcerns)],
+		}, nil
+	})
+	return snap, base, err
+}
+
+func cloneSnapshot(in debtSnapshot) debtSnapshot {
+	out := in
+	out.rates = cloneRates(in.rates)
+	out.inUse = slices.Clone(in.inUse)
+	out.stated = maps.Clone(in.stated)
+	out.all = slices.Clone(in.all)
+	out.planned = slices.Clone(in.planned)
+	out.unbooked = maps.Clone(in.unbooked)
+	out.unbookedErr = maps.Clone(in.unbookedErr)
+	out.past = slices.Clone(in.past)
+	return out
+}
+
+func cloneRates(in currency.Rates) currency.Rates {
+	out := in
+	out.Rates = maps.Clone(in.Rates)
+	return out
+}
+
+func cloneEnding(in ending) ending {
+	out := in
+	out.plan.Order = slices.Clone(in.plan.Order)
+	out.plan.ClearedMonths = slices.Clone(in.plan.ClearedMonths)
+	out.plan.Schedule = slices.Clone(in.plan.Schedule)
+	if in.plan.Debts != nil {
+		out.plan.Debts = make([]payoff.DebtOutcome, len(in.plan.Debts))
+		for i, d := range in.plan.Debts {
+			d.Rows = slices.Clone(d.Rows)
+			out.plan.Debts[i] = d
+		}
+	}
+	return out
+}
+
+func cloneShown(in shown) shown {
+	out := in
+	out.ending = cloneEnding(in.ending)
+	if in.rows != nil {
+		out.rows = make(map[string][]payoff.DebtMonth, len(in.rows))
+		for k, v := range in.rows {
+			out.rows[k] = slices.Clone(v)
+		}
+	}
+	if in.base != nil {
+		out.base = make(map[string][]payoff.DebtMonth, len(in.base))
+		for k, v := range in.base {
+			out.base[k] = slices.Clone(v)
+		}
+	}
+	return out
+}
+
+func clonePageBase(in pageBaseCache) pageBaseCache {
+	out := in
+	out.saved = cloneShown(in.saved)
+	out.alone = cloneEnding(in.alone)
+	out.answer.Owed.Missing = slices.Clone(in.answer.Owed.Missing)
+	out.concerns = slices.Clone(in.concerns)
+	return out
+}

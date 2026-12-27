@@ -22,6 +22,12 @@ import (
 // books is what every answer of this area is worked out from.
 type books struct {
 	*kernelread.Debts
+	snapCached  bool
+	statedMap   map[string]statedValue
+	unbookedMap map[string]int64
+	unbookedErr map[string]error
+	pastOwed    []kernelread.DayOwed
+	pastErr     error
 	// all are the accounts that owe something, by name.
 	all []kernelread.PlannedDebt
 	// planned are those in the plan, by id, so that the id decides between equals.
@@ -35,7 +41,33 @@ type books struct {
 	canEdit      bool
 }
 
+func booksFromSnapshot(s debtSnapshot, canEdit bool) *books {
+	return &books{
+		Debts:       &kernelread.Debts{Today: s.today, Rates: s.rates, InUse: s.inUse},
+		snapCached:  true,
+		statedMap:   s.stated,
+		unbookedMap: s.unbooked,
+		unbookedErr: s.unbookedErr,
+		pastOwed:    s.past,
+		pastErr:     s.pastErr,
+		all:         s.all,
+		planned:     s.planned,
+		saved:       s.saved,
+		stamp:       s.stamp,
+		base:        s.rates.Base,
+		canEdit:     canEdit,
+	}
+}
+
 func (s service) read(r kernel.Reader) (*books, error) {
+	snap, err := cachedSnapshot(r, s.k.Now())
+	if err != nil {
+		return nil, err
+	}
+	return booksFromSnapshot(snap, s.k.Allows(kernel.EditRecords)), nil
+}
+
+func (s service) readUncached(r kernel.Reader) (*books, error) {
 	debts, err := kernelread.ReadDebts(r, s.k.Now())
 	if err != nil {
 		return nil, err
@@ -55,6 +87,31 @@ func (s service) read(r kernel.Reader) (*books, error) {
 	}
 	b.stamp, err = stampOf(r)
 	return b, err
+}
+
+func (b *books) Stated(account domain.Account) (int64, bool) {
+	if b.snapCached {
+		v := b.statedMap[account.ID]
+		return v.amount, v.ok
+	}
+	return b.Debts.Stated(account)
+}
+
+func (b *books) Unbooked(account domain.Account) (int64, error) {
+	if b.snapCached {
+		if err := b.unbookedErr[account.ID]; err != nil {
+			return 0, err
+		}
+		return b.unbookedMap[account.ID], nil
+	}
+	return b.Debts.Unbooked(account)
+}
+
+func (b *books) Past(accounts []domain.Account, months int) ([]kernelread.DayOwed, error) {
+	if b.snapCached && months == pastMonths {
+		return b.pastOwed, b.pastErr
+	}
+	return b.Debts.Past(accounts, months)
 }
 
 // stampOf is the stamp of the saved plan. The base currency is part of it, because the extra is in it.

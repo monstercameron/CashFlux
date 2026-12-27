@@ -18,7 +18,13 @@ import (
 )
 
 func (s service) OldPage(ctx context.Context) (OldPage, error) {
-	return ask(ctx, s, func(b *books) (OldPage, error) { return b.oldPage() })
+	return kernel.Query(ctx, s.k, func(r kernel.Reader) (OldPage, error) {
+		b, err := s.readUncached(r)
+		if err != nil {
+			return OldPage{}, err
+		}
+		return b.oldPage()
+	})
 }
 
 func (b *books) oldPage() (OldPage, error) {

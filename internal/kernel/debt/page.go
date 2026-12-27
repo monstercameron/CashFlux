@@ -90,33 +90,18 @@ func (b *books) view(view View) (extra int64, by payoff.Strategy) {
 	return extra, strategy(view.By, b.saved.Strategy)
 }
 
-func (b *books) page(view View) (Page, error) {
-	out := Page{Today: b.Today, CanEdit: b.canEdit}
+func (b *books) pageWithBase(view View, base pageBaseCache) (Page, error) {
+	out := Page{Today: b.Today, CanEdit: b.canEdit, Answer: base.answer, Concerns: base.concerns}
+	b.alone = base.alone
 	extra, by := b.view(view)
 	out.Trying = extra != b.saved.Extra || by != b.saved.Strategy
-	saved, err := b.show(b.saved.Extra, b.saved.Strategy)
-	if err != nil {
-		return Page{}, err
-	}
-	now := saved
+	now := base.saved
+	var err error
 	if out.Trying {
 		if now, err = b.show(extra, by); err != nil {
 			return Page{}, err
 		}
 	}
-	if len(b.planned) > 0 {
-		if b.alone, err = b.byThemselves(); err != nil {
-			return Page{}, err
-		}
-	}
-	if out.Answer, err = b.answer(saved); err != nil {
-		return Page{}, err
-	}
-	concerns, err := b.concerns(b.all)
-	if err != nil {
-		return Page{}, err
-	}
-	out.Concerns = concerns[:min(len(concerns), mostConcerns)]
 	if len(b.planned) > 0 {
 		if out.Plan, err = b.plan(now); err != nil {
 			return Page{}, err
