@@ -14,7 +14,7 @@
 		"accounts.problem.rateKind": "Elige si el tipo anterior era erróneo o si el tipo cambió.",
 		"accounts.problem.debtChecked": "Esto cambiaría un saldo que ya se comprobó. Elige el saldo que muestra la cuenta ahora.",
 		"accounts.problem.debtCurrency": "Un movimiento de esta cuenta está en otra moneda. Elimínalo y anótalo donde corresponde; después se podrá corregir el saldo.",
-		"accounts.problem.debtFinal": "La corrección de una deuda no se puede deshacer. En Ajustes está la copia «Your data before debts were corrected», con todo como estaba.",
+		"accounts.problem.debtFinal": "La corrección de una deuda no se puede deshacer. En Ajustes está la copia «Antes de corregir las deudas», con todo como estaba.",
 		"accounts.problem.debtMove": "%s espera una corrección, porque algunos de sus movimientos no están claros. Resuelve eso primero y después mueve este.",
 		"accounts.problem.debtRange": "Un importe de esta cuenta es demasiado grande para calcular con él.",
 		"accounts.problem.debtRestore": "Esto se hizo antes de corregir %s, cuando sus importes tenían otro signo. Ya no se puede deshacer, así que haz el cambio a mano.",

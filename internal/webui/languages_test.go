@@ -265,6 +265,10 @@ func TestSpanishNoDoubledArticles(t *testing.T) {
 	if got := texts.Messages["web.assistant.send.serviceFallback"]; strings.HasPrefix(strings.ToLower(got), "el ") {
 		t.Errorf("web.assistant.send.serviceFallback = %q would produce %q after 'a'", got, "a "+got)
 	}
+	wantDebtCopy := texts.Plurals["web.settings.copy.debts"]["one"]
+	if got := texts.Kernel["accounts.problem.debtFinal"]; !strings.Contains(got, "«"+wantDebtCopy+"»") || strings.Contains(got, "Your data before debts were corrected") {
+		t.Errorf("es accounts.problem.debtFinal = %q, want localized backup name «%s»", got, wantDebtCopy)
+	}
 }
 
 func TestEveryCurrencyIsTranslated(t *testing.T) {
