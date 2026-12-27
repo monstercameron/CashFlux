@@ -1,3 +1,9 @@
+## 2026-12-27 — Proving that the health score adds up
+
+The points shown for each part of the health score always add up to the score. That is not true for any six weights: giving the last points to the largest remainders can fail when a part must not have less than it lost. For our weights Lean checks all 64 combinations of parts, and the tightest one just fits. Whoever changes a weight has to run the proofs. The model leaves out parts that somebody skips; the check of all combinations covers them.
+
+Three older proofs were nearly true by definition. They now follow the money through transfers between currencies, through a change of the main currency and back, and through the two complete plans that are compared when debts are combined. No mistake came out.
+
 ## 2026-12-27 — Proving budgets, paydays and the age of money
 
 What is assigned and what is left to assign add up to the income, a budget that is spent exactly is not over, and every day belongs to one budget period, also for periods of two weeks before the anchor day. A payday never gives a goal more than its account has. Go is tested against about 6,000 numbers from the models, and no wrong figure came out.

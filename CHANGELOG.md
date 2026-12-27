@@ -7,6 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- Added Lean proofs with test numbers for the health score and credit standing (`HealthScoreModel`), interest that was really paid and cash that earns nothing (`YieldChecks`) and projections (`Projections`), and made three older proofs say more: what was kept, changing the main currency, and combining debts into a loan (`Kept`, `MainCurrency`, `Debt`).
 - Added Lean proofs with test numbers for budgets, above all for giving every dollar a job (`BudgetCore`), sharing a payday between goals (`Waterfall`), how old the money is that gets spent (`AgeOfMoney`) and splitting an amount between members (`MemberSplit`).
 - Added Lean proofs with test numbers for where the money of a period went (`Lookback`), eleven calculations of the reports (`ReportsCore`), gains from sales in several currencies (`CapGainsGather`) and what subscriptions cost (`Subscriptions`).
 - Added Lean proofs with test numbers for account balances, period totals, ratios, splits and net worth per owner (`LedgerCore`), balances that start from a statement (`Checkpoints`), and net worth changes with the weeks, months, quarters and years they are counted in (`NetWorthChange`).
