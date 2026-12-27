@@ -1043,3 +1043,33 @@ func TestReplacedHouseholdValueIsToldAndKeptOnLosingDevice(t *testing.T) {
 		}
 	})
 }
+
+// Finding 7: conflict copies of one household must never replace or evict safety copies belonging
+// to another household on the same device.
+func TestConflictCopiesOfOneHouseholdNeverRemoveAnotherHouseholdsCopies(t *testing.T) {
+	r2WithTimeout(t, 60*time.Second, func(ctx context.Context) {
+		srv := newR2ServerWay(t, false)
+		d := bootR2Device(t, ctx, srv, "wsp7", r2BootOpts{setPasscode: true})
+		raw := seedReviewHousehold(t, 5, 0)
+		if err := d.dev.KeepSyncCopies(ctx, raw, raw); err != nil {
+			t.Fatal(err)
+		}
+		if err := d.dev.AddBook(ctx, "second", "Second"); err != nil {
+			t.Fatal(err)
+		}
+		if err := d.dev.KeepSyncCopies(ctx, raw, raw); err != nil {
+			t.Fatal(err)
+		}
+		s, err := d.dev.Safety(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		byBook := map[string]int{}
+		for _, c := range s.Copies {
+			byBook[c.Workspace]++
+		}
+		if len(s.Copies) != 4 || byBook["Household"] != 2 || byBook["Second"] != 2 {
+			t.Fatalf("copies = %+v (byBook=%v), want 4 copies (2 of Household, 2 of Second)", s.Copies, byBook)
+		}
+	})
+}

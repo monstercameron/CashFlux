@@ -29,39 +29,51 @@ type Checkpoint struct {
 	// docs/adr/0002-money.md). Such a checkpoint stays until a person deletes it or a newer original
 	// of the same takes its place, and does not count towards the cap.
 	Repair string `json:"repair,omitempty"`
+	// Slot identifies a single conflict side (for example "conflict:<id>" or "server:<id>") so
+	// repeated tries of the same conflict replace only that conflict's earlier copy without
+	// disturbing distinct conflicts or earlier safety copies.
+	Slot string `json:"slot,omitempty"`
 }
 
 // MaxEntries caps the ring: five checkpoints cover a realistic string of risky
 // operations without letting whole-dataset blobs accumulate in browser storage.
 const MaxEntries = 5
 
-// replacesSameSlot reports checkpoint labels that represent one side of an active sync conflict.
-// Repeated or refused conflict resolution attempts replace the previous conflict copy in place so
-// they never evict earlier safety copies from the ring.
+// replacesSameSlot reports legacy unslotted conflict labels that represent one side of an active
+// sync conflict.
 func replacesSameSlot(label string) bool {
 	return label == "conflict" || label == "server"
 }
 
 // Push appends cp to the index (oldest-first order) and enforces the cap,
 // dropping the oldest entries beyond max. Originals of a repair are neither dropped nor
-// counted. Sync-conflict copies ("conflict" and "server") replace any earlier copy with the same
-// label instead of pushing out unrelated safety copies. It returns the kept index and the dropped
-// entries so the caller can delete their stored blobs. The input slice is never mutated; max values
-// below 1 are treated as 1.
+// counted. Entries with a Slot replace only an earlier entry with the same Slot; legacy
+// unslotted sync-conflict copies ("conflict" and "server") replace only an earlier unslotted copy
+// with the same label. It returns the kept index and the dropped entries so the caller can delete
+// their stored blobs. The input slice is never mutated; max values below 1 are treated as 1.
 func Push(index []Checkpoint, cp Checkpoint, max int) (kept, dropped []Checkpoint) {
 	if max < 1 {
 		max = 1
 	}
 	kept = make([]Checkpoint, 0, len(index)+1)
-	if cp.Repair == "" && replacesSameSlot(cp.Label) {
+	switch {
+	case cp.Repair == "" && cp.Slot != "":
 		for _, c := range index {
-			if c.Repair == "" && c.Label == cp.Label {
+			if c.Repair == "" && c.Slot == cp.Slot {
 				dropped = append(dropped, c)
 				continue
 			}
 			kept = append(kept, c)
 		}
-	} else {
+	case cp.Repair == "" && replacesSameSlot(cp.Label):
+		for _, c := range index {
+			if c.Repair == "" && c.Slot == "" && c.Label == cp.Label {
+				dropped = append(dropped, c)
+				continue
+			}
+			kept = append(kept, c)
+		}
+	default:
 		kept = append(kept, index...)
 	}
 	kept = append(kept, cp)

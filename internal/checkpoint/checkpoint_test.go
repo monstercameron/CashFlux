@@ -182,3 +182,35 @@ func TestConflictCopiesReplaceInPlaceAndNeverPushOutEarlierCopies(t *testing.T) 
 		}
 	}
 }
+
+func TestConflictCopiesWithDistinctSlotsCoexist(t *testing.T) {
+	now := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
+	var index []Checkpoint
+	index, _ = Push(index, Checkpoint{ID: "daily", At: now, Label: "sync", Size: 100}, MaxEntries)
+	index, _ = Push(index, Checkpoint{ID: "c1-a", At: now, Label: "conflict", Slot: "conflict:c1", Size: 100}, MaxEntries)
+	index, _ = Push(index, Checkpoint{ID: "s1-a", At: now, Label: "server", Slot: "server:c1", Size: 100}, MaxEntries)
+
+	// Retry of c1 replaces only c1 in place.
+	var dropped []Checkpoint
+	index, dropped = Push(index, Checkpoint{ID: "c1-b", At: now, Label: "conflict", Slot: "conflict:c1", Size: 100}, MaxEntries)
+	if !eq(ids(dropped), []string{"c1-a"}) {
+		t.Fatalf("retry dropped = %v, want [c1-a]", ids(dropped))
+	}
+	index, dropped = Push(index, Checkpoint{ID: "s1-b", At: now, Label: "server", Slot: "server:c1", Size: 100}, MaxEntries)
+	if !eq(ids(dropped), []string{"s1-a"}) {
+		t.Fatalf("retry dropped = %v, want [s1-a]", ids(dropped))
+	}
+
+	// A second conflict c2 keeps c1 and daily intact (total 5).
+	index, dropped = Push(index, Checkpoint{ID: "c2", At: now, Label: "conflict", Slot: "conflict:c2", Size: 100}, MaxEntries)
+	if len(dropped) != 0 {
+		t.Fatalf("distinct conflict c2 dropped = %v, want none", ids(dropped))
+	}
+	index, dropped = Push(index, Checkpoint{ID: "s2", At: now, Label: "server", Slot: "server:c2", Size: 100}, MaxEntries)
+	if len(dropped) != 0 {
+		t.Fatalf("distinct conflict s2 dropped = %v, want none", ids(dropped))
+	}
+	if !eq(ids(index), []string{"daily", "c1-b", "s1-b", "c2", "s2"}) {
+		t.Fatalf("kept = %v, want [daily c1-b s1-b c2 s2]", ids(index))
+	}
+}

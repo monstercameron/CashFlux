@@ -343,3 +343,84 @@ func TestKeepDailySyncCopyKeepsAtMostOnePerDayAndSkipsBare(t *testing.T) {
 		t.Fatal("expected error for invalid JSON")
 	}
 }
+
+func TestKeepSyncCopiesNeverRemovesOtherHouseholdOrDistinctConflictCopies(t *testing.T) {
+	ctx := t.Context()
+	app, err := appstate.New(nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
+	app.SetClock(func() time.Time { return now })
+	drawer := newSyncTestDrawer()
+	dev := device.New(app, device.Options{Drawer: drawer})
+
+	makeJSON := func(accName string) []byte {
+		t.Helper()
+		a, err := appstate.New(nil, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := a.PutAccount(domain.Account{
+			ID: "acc-1", Name: accName, OwnerID: domain.GroupOwnerID,
+			Scope: domain.ScopeShared, Currency: "USD", Class: domain.ClassAsset, Type: domain.TypeChecking,
+			OpeningBalance: money.New(10000, "USD"),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		raw, err := a.ExportJSON()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+
+	homeLocal := makeJSON("Home Local")
+	homeServer1 := makeJSON("Home Server 1")
+	homeServer2 := makeJSON("Home Server 2")
+	secondLocal := makeJSON("Second Local")
+	secondServer := makeJSON("Second Server")
+
+	// Household 1 saves a daily copy + conflict 1 pair.
+	if err := dev.KeepDailySyncCopy(ctx, homeLocal); err != nil {
+		t.Fatal(err)
+	}
+	if err := dev.KeepSyncConflictCopies(ctx, "conf-1", homeLocal, homeServer1); err != nil {
+		t.Fatal(err)
+	}
+	// Repeated try of conflict 1 replaces only conflict 1 in place; daily copy stays.
+	now = now.Add(time.Minute)
+	if err := dev.KeepSyncConflictCopies(ctx, "conf-1", homeLocal, homeServer1); err != nil {
+		t.Fatal(err)
+	}
+	// Distinct conflict 2 in household 1 keeps conflict 1's pair as well (total 5 in household 1).
+	now = now.Add(time.Minute)
+	if err := dev.KeepSyncConflictCopies(ctx, "conf-2", homeLocal, homeServer2); err != nil {
+		t.Fatal(err)
+	}
+	// Add and switch to household 2; create 6 copies there (exceeding MaxEntries on its own).
+	if err := dev.AddBook(ctx, "second", "Second"); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 3 {
+		now = now.Add(time.Minute)
+		if err := dev.KeepSyncConflictCopies(ctx, "sec-"+string(rune('a'+i)), secondLocal, secondServer); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	safety, err := dev.Safety(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byBook := map[string]int{}
+	for _, c := range safety.Copies {
+		byBook[c.Workspace]++
+	}
+	if byBook["Household"] != 5 {
+		t.Fatalf("household 1 copies = %d (all: %+v), want 5 (untouched by household 2)", byBook["Household"], byBook)
+	}
+	if byBook["Second"] != 5 {
+		t.Fatalf("household 2 copies = %d (all: %+v), want 5 (capped within household 2)", byBook["Second"], byBook)
+	}
+}

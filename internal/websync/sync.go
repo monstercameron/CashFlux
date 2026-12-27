@@ -86,6 +86,12 @@ type Copies interface {
 	KeepSample(ctx context.Context, sampleJSON []byte) error
 }
 
+// ConflictSyncCopies is optionally implemented by Copies (*device.Device) to scope conflict copy
+// replacement to a single conflict ID within the active household.
+type ConflictSyncCopies interface {
+	KeepSyncConflictCopies(ctx context.Context, conflictID string, localJSON, serverJSON []byte) error
+}
+
 // SyncHousehold binds export and cursor-gated remote apply atomically to the active local
 // household (*device.Device).
 type SyncHousehold interface {

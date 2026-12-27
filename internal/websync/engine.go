@@ -152,6 +152,12 @@ func (s *Sync) preserveBothSides(ctx context.Context, stored syncengine.StoredCo
 			return fmt.Errorf("export local conflict copy: %w", err)
 		}
 	}
+	if scoped, ok := s.o.Copies.(ConflictSyncCopies); ok && stored.Checkpoint.ID != "" {
+		if err := scoped.KeepSyncConflictCopies(ctx, stored.Checkpoint.ID, localJSON, stored.ServerJSON); err != nil {
+			return fmt.Errorf("keep conflict copies: %w", err)
+		}
+		return nil
+	}
 	if err := s.o.Copies.KeepSyncCopies(ctx, localJSON, stored.ServerJSON); err != nil {
 		return fmt.Errorf("keep conflict copies: %w", err)
 	}

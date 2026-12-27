@@ -5,6 +5,8 @@ package device
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"slices"
 	"time"
@@ -124,7 +126,17 @@ func (d *Device) KeepSample(ctx context.Context, sampleJSON []byte) error {
 
 // KeepSyncCopies saves both sides of a sync conflict (this device's household and the server's copy)
 // atomically so a person can inspect or restore either copy later from Settings -> Data.
+// Repeated calls for the same server snapshot in the same household replace that conflict's copies
+// in place without disturbing other households or distinct conflicts.
 func (d *Device) KeepSyncCopies(ctx context.Context, localJSON, serverJSON []byte) error {
+	sum := sha256.Sum256(serverJSON)
+	return d.KeepSyncConflictCopies(ctx, hex.EncodeToString(sum[:12]), localJSON, serverJSON)
+}
+
+// KeepSyncConflictCopies saves both sides of a specific sync conflict (identified by conflictID)
+// for the open household. Repeated tries of the same conflict replace only that conflict's earlier
+// pair in the same household; safety copies of other households are never removed.
+func (d *Device) KeepSyncConflictCopies(ctx context.Context, conflictID string, localJSON, serverJSON []byte) error {
 	localDS, err := store.Import(localJSON)
 	if err != nil {
 		return fmt.Errorf("read local sync copy: %w", err)
@@ -145,6 +157,10 @@ func (d *Device) KeepSyncCopies(ctx context.Context, localJSON, serverJSON []byt
 		}
 		if err := keep.addSide(open, serverDS, settings.CopyServer, false); err != nil {
 			return err
+		}
+		if conflictID != "" {
+			keep.all[0].Slot = string(settings.CopyConflict) + ":" + conflictID
+			keep.all[1].Slot = string(settings.CopyServer) + ":" + conflictID
 		}
 		if err := keep.into(values); err != nil {
 			return err
@@ -228,7 +244,8 @@ func (d *Device) stageReplacedSyncCopy(open workspace.Workspace, ds store.Datase
 	return keep.into(values)
 }
 
-// into adds the copies to what a command saves. The oldest make room, but none of this command.
+// into adds the copies to what a command saves. The cap and in-place slot replacement apply per
+// household so saving a copy for one household never removes a safety copy of another household.
 func (k *keeping) into(values map[string]string) error {
 	if len(k.all) == 0 {
 		return nil
@@ -237,6 +254,11 @@ func (k *keeping) into(values map[string]string) error {
 	if err != nil {
 		return err
 	}
+	books, err := k.d.books()
+	if err != nil {
+		return err
+	}
+	bookOf := func(e entry) string { return cmp.Or(e.BookID, books.ActiveID, "default") }
 	if k.replaces != nil {
 		var stay []entry
 		for _, old := range all {
@@ -252,17 +274,34 @@ func (k *keeping) into(values map[string]string) error {
 		}
 		all = stay
 	}
-	index := make([]checkpoint.Checkpoint, len(all))
-	for i, each := range all {
-		index[i] = each.Checkpoint
-	}
-	most := max(checkpoint.MaxEntries, len(k.all))
+	addedByBook := make(map[string][]entry)
 	for _, made := range k.all {
-		index, _ = checkpoint.Push(index, made.Checkpoint, most)
+		bid := bookOf(made)
+		addedByBook[bid] = append(addedByBook[bid], made)
+	}
+	keptIDs := make(map[string]bool, len(all)+len(k.all))
+	existingByBook := make(map[string][]checkpoint.Checkpoint)
+	for _, each := range all {
+		bid := bookOf(each)
+		if _, touched := addedByBook[bid]; !touched {
+			keptIDs[each.ID] = true
+			continue
+		}
+		existingByBook[bid] = append(existingByBook[bid], each.Checkpoint)
+	}
+	for bid, additions := range addedByBook {
+		index := existingByBook[bid]
+		most := max(checkpoint.MaxEntries, len(additions))
+		for _, made := range additions {
+			index, _ = checkpoint.Push(index, made.Checkpoint, most)
+		}
+		for _, c := range index {
+			keptIDs[c.ID] = true
+		}
 	}
 	var left []entry
 	for _, each := range append(all, k.all...) {
-		if _, ok := checkpoint.Find(index, each.ID); ok {
+		if keptIDs[each.ID] {
 			left = append(left, each)
 			continue
 		}
