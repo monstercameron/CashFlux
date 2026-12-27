@@ -653,6 +653,7 @@ func TestProblemsAndLookups(t *testing.T) {
 
 func TestDamagedRecordsAreErrors(t *testing.T) {
 	f := kerneltest.New(t)
+	f.Unreadable("categories holds a damaged record on purpose")
 	f.Store.Write(t, "categories", "a", []int{1})
 	reads := map[string]func(kernel.Reader) error{
 		"list":  func(r kernel.Reader) error { _, err := kernel.List(r, kernel.Categories); return err },

@@ -199,14 +199,14 @@ func TestRepairMissingDoesNotPutCategoryBackOnSplitOrTransfer(t *testing.T) {
 		domain.Account{ID: "checking", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD"},
 		domain.Account{ID: "savings", Name: "Savings", Class: domain.ClassAsset, Type: domain.TypeSavings, Currency: "USD"},
 	)
-	f.Store.Write(t, "appkv", "cashflux:category-merges", `{"gone-merged":"shop"}`)
+	f.Store.Write(t, "appkv", "cashflux:category-merges", `{"gone-merged":"shop","gone-income":"pay"}`)
 	kerneltest.Seed(t, f, kernel.Transactions,
 		domain.Transaction{
 			ID: "tx-split-merged", AccountID: "checking", CategoryID: "gone-merged",
 			Date: today, Amount: money.New(-800, "USD"),
 			Splits: []domain.CategorySplit{
 				{CategoryID: "gone-merged", Amount: money.New(-500, "USD")},
-				{CategoryID: "out", Amount: money.New(-300, "USD")},
+				{CategoryID: "gone-income", Amount: money.New(-300, "USD")},
 			},
 		},
 		domain.Transaction{
@@ -225,8 +225,8 @@ func TestRepairMissingDoesNotPutCategoryBackOnSplitOrTransfer(t *testing.T) {
 	for _, tx := range kerneltest.All(t, f, kernel.Transactions) {
 		switch tx.ID {
 		case "tx-split-merged":
-			if tx.CategoryID != "" || tx.Splits[0].CategoryID != "shop" {
-				t.Errorf("tx-split-merged = %+v, want empty CategoryID and split[0]=shop", tx)
+			if tx.CategoryID != "" || tx.Splits[0].CategoryID != "shop" || tx.Splits[1].CategoryID != "" {
+				t.Errorf("tx-split-merged = %+v, want empty CategoryID and splits=[shop, \"\"]", tx)
 			}
 		case "tx-xf-out":
 			if tx.CategoryID != "" {

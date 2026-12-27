@@ -192,6 +192,21 @@ func TestANewKindGoesAlong(t *testing.T) {
 		t.Fatalf("expected kindExpenses refusal, got %v", err)
 	}
 
+	// Turning a category used only on a split line of an expense into income is also refused.
+	kerneltest.Seed(t, f, kernel.Categories, spending("split-cat", "Split cat", ""))
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{
+		ID: "tx-split-exp", AccountID: "bank", Date: today, Amount: money.New(-500, "USD"),
+		Splits: []domain.CategorySplit{
+			{CategoryID: "split-cat", Amount: money.New(-300, "USD")},
+			{CategoryID: "shop", Amount: money.New(-200, "USD")},
+		},
+	})
+	sd := draft(t, api, "split-cat")
+	sd.Kind = categories.Income
+	if _, err := api.Edit(t.Context(), sd); problems(err) != "kind kindExpenses" {
+		t.Fatalf("expected kindExpenses refusal for split-used category, got %v", err)
+	}
+
 	// A spending category without outgoing payments (and its deductible child) can still become income.
 	child := spending("perk-sub", "Perk sub", "perk")
 	child.Deductible, child.TaxLine = true, "24b"
