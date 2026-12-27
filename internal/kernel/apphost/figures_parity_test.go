@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/categories"
 	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
 	"github.com/monstercameron/CashFlux/internal/kernel/household"
+	"github.com/monstercameron/CashFlux/internal/kernel/networth"
 	"github.com/monstercameron/CashFlux/internal/kernel/reports"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/kernel/studio"
@@ -559,5 +560,58 @@ func TestFigures_CardsOwedLineOfCredit(t *testing.T) {
 	if dp.Spendable.CardsOwed.Amount != ap.Opening.Cards.Amount {
 		t.Errorf("Home Spendable.CardsOwed (%v) != Accounts Opening.Cards (%v)",
 			dp.Spendable.CardsOwed.Amount, ap.Opening.Cards.Amount)
+	}
+}
+
+// TestFigures_LockedSavingsNetWorthVsStudio verifies that locked savings/CDs are
+// excluded from networth_cash everywhere, matching Net Worth's cash bucket and liquid_cash.
+func TestFigures_LockedSavingsNetWorthVsStudio(t *testing.T) {
+	now := time.Date(2026, time.March, 20, 12, 0, 0, 0, time.UTC)
+	e := newFigEnv(t, now)
+	e.addAccount("a-chk", "Checking", domain.TypeChecking, "USD", 1000_00, "")
+	if _, err := e.host.Accounts.Add(e.ctx, accounts.Draft{
+		ID: "a-cd",
+		Details: accountedit.Details{
+			Name:      "1-Year CD",
+			Type:      domain.TypeSavings,
+			Currency:  "USD",
+			OwnerID:   domain.GroupOwnerID,
+			LockUntil: figDay(2027, time.March, 20),
+		},
+		Start: &accounts.Start{Amount: *figUSD(5000_00)},
+	}); err != nil {
+		t.Fatalf("Accounts.Add(CD): %v", err)
+	}
+	nw, err := e.host.NetWorth.Page(e.ctx, networth.View{})
+	if err != nil {
+		t.Fatalf("NetWorth.Page: %v", err)
+	}
+	var nwCash int64
+	for _, p := range nw.Own.Parts {
+		if p.Kind == "cash" {
+			nwCash = p.Amount.Amount
+		}
+	}
+	figCash, err := e.host.Studio.Figure(e.ctx, "networth_cash")
+	if err != nil {
+		t.Fatalf("Studio.Figure(networth_cash): %v", err)
+	}
+	figLiq, err := e.host.Studio.Figure(e.ctx, "liquid_cash")
+	if err != nil {
+		t.Fatalf("Studio.Figure(liquid_cash): %v", err)
+	}
+	figOther, err := e.host.Studio.Figure(e.ctx, "networth_other_assets")
+	if err != nil {
+		t.Fatalf("Studio.Figure(networth_other_assets): %v", err)
+	}
+	if nwCash != 1000_00 {
+		t.Errorf("NetWorth cash part = %d, want 100000", nwCash)
+	}
+	if figCash.Value.Money.Amount != nwCash || figLiq.Value.Money.Amount != nwCash {
+		t.Errorf("Studio networth_cash (%v) / liquid_cash (%v) != NetWorth cash (%d)",
+			figCash.Value.Money, figLiq.Value.Money, nwCash)
+	}
+	if figOther.Value.Money.Amount != 5000_00 {
+		t.Errorf("Studio networth_other_assets = %v, want $5000.00", figOther.Value.Money)
 	}
 }

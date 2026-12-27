@@ -163,3 +163,18 @@ func TestNetWorthChangeOmitsUnrepresentableDelta(t *testing.T) {
 		t.Fatalf("current cash balance = %v, present %v; want known current balance", got, ok)
 	}
 }
+
+func TestNetWorthCashExcludesLockedSavings(t *testing.T) {
+	now := time.Date(2026, 3, 20, 12, 0, 0, 0, time.UTC)
+	v := Vars(Data{
+		Accounts: []domain.Account{
+			{ID: "chk", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: money.New(1000_00, "USD")},
+			{ID: "cd", Class: domain.ClassAsset, Type: domain.TypeSavings, Currency: "USD", OpeningBalance: money.New(5000_00, "USD"), LockUntil: time.Date(2027, 3, 20, 0, 0, 0, 0, time.UTC)},
+		},
+		Rates: currency.Rates{Base: "USD"}, Now: now,
+	})
+	if v["networth_cash"] != 1000 || v["networth_other_assets"] != 5000 || v["liquid_cash"] != 1000 || v["assets"] != 6000 {
+		t.Errorf("locked savings: cash=%v other=%v liquid=%v assets=%v, want 1000/5000/1000/6000",
+			v["networth_cash"], v["networth_other_assets"], v["liquid_cash"], v["assets"])
+	}
+}

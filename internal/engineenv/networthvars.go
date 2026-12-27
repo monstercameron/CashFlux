@@ -11,7 +11,11 @@ package engineenv
 // the page. (net_worth itself stays the assets−liabilities molecule.)
 
 import (
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/balancesheet"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/nwchange"
@@ -31,25 +35,30 @@ var NetWorthVarNames = []string{
 
 func init() { Names = append(Names, NetWorthVarNames...) }
 
-// netWorthParts names the variable of each part of what is owned.
-var netWorthParts = map[balancesheet.Bucket]string{
-	balancesheet.BucketCash: "networth_cash", balancesheet.BucketInvested: "networth_invested",
-	balancesheet.BucketProperty: "networth_property", balancesheet.BucketOtherAsset: "networth_other_assets",
+// netWorthKindParts names the variable of each part of what is owned, matching accountkind.Of
+// so locked cash/savings never count as spendable cash.
+var netWorthKindParts = map[accountkind.Kind]string{
+	accountkind.Cash:     "networth_cash",
+	accountkind.Invested: "networth_invested",
+	accountkind.Property: "networth_property",
 }
 
 // ownedPart returns the variable an account's balance belongs to, or "" when it is money owed, and
-// what the account adds to net worth. The net worth page draws the same line, so the parts add up to
-// its total.
-func ownedPart(a domain.Account, balance int64) (string, int64, error) {
+// what the account adds to net worth. The net worth page draws the same line via accountkind.Of,
+// so networth_cash excludes locked savings and the parts add up to total assets.
+func ownedPart(a domain.Account, balance int64, day time.Time) (string, int64, error) {
 	stated, err := money.Mul(balance, a.InflowSign())
 	if err != nil {
-		return netWorthParts[balancesheet.BucketOtherAsset], 0, err
+		return "networth_other_assets", 0, err
 	}
-	owned, bucket := balancesheet.SideOf(a, stated)
+	owned, _ := balancesheet.SideOf(a, stated)
 	if !owned {
 		return "", 0, nil
 	}
-	return netWorthParts[bucket], stated, nil
+	if part, ok := netWorthKindParts[accountkind.Of(a, day)]; ok {
+		return part, stated, nil
+	}
+	return "networth_other_assets", stated, nil
 }
 
 // addNetWorthVars derives the networth_* variables: the month-to-date change
@@ -75,12 +84,13 @@ func addNetWorthVars(out map[string]float64, d Data, major func(int64) float64, 
 	parts := []string{"networth_cash", "networth_invested", "networth_property", "networth_other_assets"}
 	totals := make(map[string]int64, len(parts))
 	unknown := map[string]bool{}
+	day := dateutil.CalendarDayUTC(d.Now)
 	for _, a := range d.Accounts {
-		if !a.CountsInNetWorth() {
+		if !accountkind.Counts(a) {
 			continue
 		}
 		balance, ok := bals[a.ID]
-		part, stated, err := ownedPart(a, balance.Amount)
+		part, stated, err := ownedPart(a, balance.Amount, day)
 		if part == "" {
 			continue
 		}
