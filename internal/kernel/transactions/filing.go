@@ -36,7 +36,7 @@ func (b *books) filing(id string, view View, canEdit bool) (Filing, error) {
 	rule := filer.Decide(t).By(rules.SetsCategory)
 	out.CanRule = b.payee(t) != "" && !t.IsTransfer() && (rule == nil || rule.ID == "")
 	var same []domain.Transaction
-	for _, other := range b.newest() {
+	for other := range b.newest() {
 		if other.ID != id && b.shop(other) == b.shop(t) && b.shop(t) != "" && flowOf(other) == flowOf(t) &&
 			b.unfiled(other) && !b.later(other) {
 			same = append(same, other)

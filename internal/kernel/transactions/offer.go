@@ -133,7 +133,7 @@ func (o offer) refunds() []LinkChoice {
 	}
 	myShop := o.b.shop(o.t)
 	var out []LinkChoice
-	for _, other := range o.b.newest() {
+	for other := range o.b.newest() {
 		purchase, refund := other, o.t
 		if o.t.Amount.IsNegative() {
 			purchase, refund = o.t, other

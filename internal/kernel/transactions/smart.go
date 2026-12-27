@@ -107,7 +107,7 @@ type smartQuestion struct {
 func (b *books) waitingTexts() ([]string, error) {
 	var out []string
 	seen := map[string]bool{"": true}
-	for _, t := range b.newest() {
+	for t := range b.newest() {
 		tier, err := b.tier(t)
 		if err != nil {
 			return nil, err

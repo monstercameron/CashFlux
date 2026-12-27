@@ -90,7 +90,7 @@ func (b *books) lastSplit(t domain.Transaction) (domain.Transaction, bool) {
 	if b.shop(t) == "" || t.Amount.IsZero() {
 		return domain.Transaction{}, false
 	}
-	for _, past := range b.newest() {
+	for past := range b.newest() {
 		if past.ID != t.ID && len(past.Splits) > 1 && past.SplitsReconcile() && b.shop(past) == b.shop(t) && flowOf(past) == flowOf(t) {
 			return past, true
 		}

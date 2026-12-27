@@ -5,6 +5,7 @@ package transactions
 import (
 	"cmp"
 	"context"
+	"iter"
 	"maps"
 	"slices"
 	"strings"
@@ -204,22 +205,37 @@ func (b *books) accountChoices(fits func(domain.Account) bool) []AccountChoice {
 	return out
 }
 
-// newest returns all transactions, the newest first.
-func (b *books) newest() []domain.Transaction {
-	all, err := b.txns()
-	if err != nil {
-		return nil
+// newest returns all transactions, the newest first. Only their places are sorted: moving the records
+// themselves was most of the wait for a form to open.
+func (b *books) newest() iter.Seq[domain.Transaction] {
+	return func(yield func(domain.Transaction) bool) {
+		all, err := b.txns()
+		if err != nil {
+			return
+		}
+		type place struct {
+			day int64
+			at  int
+		}
+		order := make([]place, len(all))
+		for i := range all {
+			order[i] = place{dateutil.CalendarDayUTC(all[i].Date).Unix(), i}
+		}
+		// all is in the order of the ids, so the place decides on one day as newestFirst does.
+		slices.SortFunc(order, func(x, y place) int { return cmp.Or(cmp.Compare(y.day, x.day), cmp.Compare(x.at, y.at)) })
+		for _, next := range order {
+			if !yield(all[next.at]) {
+				return
+			}
+		}
 	}
-	rows := slices.Clone(all)
-	slices.SortStableFunc(rows, newestFirst)
-	return rows
 }
 
 // payees returns whom the household paid or was paid by last, with how that was filed.
 func (b *books) payees() []Payee {
 	var out []Payee
 	seen := map[string]bool{}
-	for _, t := range b.newest() {
+	for t := range b.newest() {
 		shop := b.shop(t)
 		if t.IsTransfer() || t.IsBalanceCheckpoint() || shop == "" || seen[shop] {
 			continue
