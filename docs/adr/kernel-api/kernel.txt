@@ -69,6 +69,7 @@ func Names(r Reader, space Keyspace) ([]string, error)
 func New(cfg Config) (*Kernel, error)
 func NewID() string
 func NewSummer(r Reader) (*Summer, error)
+func NewSummerIn(rates currency.Rates) *Summer
 func ObstacleOf(e auditlog.Entry, now time.Time) Obstacle
 func PutSettings(tx *Tx, value settings.Settings) error
 func Put[T any](tx *Tx, c Collection[T], value T) error
