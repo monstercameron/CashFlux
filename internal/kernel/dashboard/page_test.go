@@ -446,6 +446,21 @@ func TestComingAfterPeriodEnd(t *testing.T) {
 	if got := home(t, api, "").Spendable.After; got != nil {
 		t.Fatalf("bill on Jan 8: After = %+v, want nil", got)
 	}
+
+	// Missing exchange rate in Left: $1,850 USD in checking, an unrated EUR bill this month,
+	// paycheck Dec 30, and $900 USD rent Jan 1. Because Left is incomplete we cannot know it covers
+	// rent, so After must still warn instead of silently hiding the bill (ADR 0002 rule 6).
+	rent.NextDue = jan(1)
+	pay.NextDue = dec(30)
+	unrated := domain.Recurring{ID: "eur-bill", Label: "Euro bill", Amount: money.New(-3000_00, "EUR"), Cadence: domain.CadenceMonthly, NextDue: dec(29)}
+	kerneltest.Seed(t, f, kernel.Recurring, rent, pay, unrated)
+	s = home(t, api, "").Spendable
+	if s.Left.Complete() {
+		t.Fatalf("expected Left to be incomplete with missing EUR rate, got %+v", s.Left)
+	}
+	if s.After == nil || s.After.First.Name != "Rent" {
+		t.Fatalf("incomplete Left with income before Jan 1: After = %+v, want Rent warning", s.After)
+	}
 }
 
 // Home knows what a later day leaves, as Planning does, and says nothing about it for one member.

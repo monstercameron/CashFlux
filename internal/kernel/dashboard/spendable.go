@@ -238,7 +238,7 @@ func (f *facts) comingAfter(spend saving.ToSpend) (*ComingAfter, error) {
 			first = bill
 		}
 	}
-	covered := total.Complete() && spend.Left.Amount.Amount >= total.Amount.Amount
+	covered := total.Complete() && spend.Left.Complete() && spend.Left.Amount.Amount >= total.Amount.Amount
 	incomeBefore, err := f.hasIncomeBefore(book, first.DueDate)
 	if err != nil {
 		return nil, err
