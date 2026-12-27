@@ -15,6 +15,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/activity"
+	"github.com/monstercameron/CashFlux/internal/kernel/categories"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/activity"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
@@ -357,6 +358,26 @@ func (f final) Change(ctx context.Context, id string) (activity.Details, error) 
 func TestWhatToDoInstead(t *testing.T) {
 	s := open(t, final{newExample()}, "/activity?open=backup")
 	s.WaitFor("why", has(s, "This cannot be undone. test.final"))
+}
+
+// ruled is an example in which a rule between records stands in the way of undoing the house.
+type ruled struct{ activity.API }
+
+func (r ruled) Plan(ctx context.Context, id string) (activity.Plan, error) {
+	out, err := r.API.Plan(ctx, id)
+	out.Blocked, out.BlockedBy, out.Broken = activity.BreaksRule, "", kernel.Problem{Code: categories.RuleCircle, Args: []any{"Bathroom", "House"}}
+	return out, err
+}
+
+func TestWhatWouldNotGoTogether(t *testing.T) {
+	s := open(t, ruled{newExample()}, "/activity?undo=house")
+	s.WaitFor("why", has(s, "This cannot be undone now, because of what was changed since."))
+	s.WaitFor("what", has(s, "“Bathroom” and “House” would be part of each other."))
+	for _, button := range s.QueryAll(`[role="dialog"] button`) {
+		if name := button.Text(); strings.HasPrefix(name, "Undo") {
+			t.Errorf("%q is offered all the same", name)
+		}
+	}
 }
 
 // looker is an example for a member who may only look.

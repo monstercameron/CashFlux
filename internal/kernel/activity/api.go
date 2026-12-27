@@ -423,6 +423,8 @@ type Plan struct {
 	// change in the way, or empty when there is none to name.
 	Blocked   Reason
 	BlockedBy string
+	// Broken says what would be wrong after it when Blocked is BreaksRule.
+	Broken kernel.Problem
 }
 
 // Reason is why a plan cannot be carried out.
@@ -441,6 +443,8 @@ const (
 	ChangedSince Reason = "changedSince"
 	// Books means that an account, a transfer or a split would no longer add up.
 	Books Reason = "books"
+	// BreaksRule means that records would no longer go together in a way that a form would refuse as well.
+	BreaksRule Reason = "rule"
 )
 
 // Balance is an account's balance of today, now and after Undo, as the Accounts page shows it.

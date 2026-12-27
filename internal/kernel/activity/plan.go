@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -53,6 +54,15 @@ func (s service) plan(r kernel.Reader, now time.Time, changeID string, known *ke
 	if out.Blocked == NotBlocked {
 		if err := h.fill(&out, e, reversal); err != nil {
 			return Plan{}, err
+		}
+	}
+	if out.Blocked == NotBlocked || out.Blocked == Books { // a rule says more than that the books do not add up
+		if err := s.k.Refusal(reversal); err != nil {
+			var invalid *kernel.InvalidError
+			if !errors.As(err, &invalid) {
+				return Plan{}, err
+			}
+			out.Blocked, out.BlockedBy, out.Broken = BreaksRule, "", invalid.Problems[0]
 		}
 	}
 	out.Stamp, err = stampOf(out, reversal.Changes)

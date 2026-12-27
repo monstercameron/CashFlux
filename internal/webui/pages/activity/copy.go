@@ -100,6 +100,7 @@ var copyPage = i18n.Catalog{
 		"web.activity.blocked.changedSince.unnamed": "This cannot be undone, because it has changed since, and that change can no longer be undone.",
 		"web.activity.blocked.books":                "This cannot be undone, because {name} would no longer add up.",
 		"web.activity.blocked.books.unnamed":        "This cannot be undone, because the books would no longer add up.",
+		"web.activity.blocked.rule":                 "This cannot be undone now, because of what was changed since.",
 	},
 	Plurals: map[string]i18n.PluralForms{
 		"web.activity.answer.you":          {One: "You made {number} change today.", Other: "You made {number} changes today."},

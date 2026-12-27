@@ -30,6 +30,7 @@ func (k *Kernel) DoWithFiles(ctx context.Context, contents []FileContents, cmd C
 func (k *Kernel) DropStray(ctx context.Context, files []HeldFile, named func(Reader) (map[string]bool, error)) error
 func (k *Kernel) Files() Files
 func (k *Kernel) Now() time.Time
+func (k *Kernel) Refusal(reversal Reversal) error
 func (k *Kernel) Reverse(ctx context.Context, entryID string, agree func(tx *Tx, reversal Reversal) error) (Receipt, error)
 func (k *Kernel) StrayFiles(ctx context.Context, named func(Reader) (map[string]bool, error)) ([]HeldFile, error)
 func (k *Kernel) TidyFiles(ctx context.Context, named func(Reader) (map[string]bool, error)) (int, error)
@@ -46,10 +47,15 @@ func (r Reversal) After() Reader
 func (s *Summer) Add(amount money.Money) error
 func (s *Summer) Total() Total
 func (t Total) Complete() bool
+func (t Touched) Any(tables ...string) bool
+func (t Touched) IDs(table string) []string
 func (tx *Tx) Actor() Actor
+func (tx *Tx) ChangedSince(table string) (bool, error)
 func (tx *Tx) Context() context.Context
 func (tx *Tx) Notify(code string, args ...any)
 func (tx *Tx) Now() time.Time
+func (tx *Tx) PutsBack(records ...RecordRef) (bool, error)
+func (tx *Tx) Refuse(found ...Breach) error
 func (tx *Tx) Today() time.Time
 func (tx *Tx) Version() Version
 func AccessOf(entry auditlog.Entry, who Actor) Access
@@ -65,8 +71,11 @@ func Deltas[T any](tx *Tx, c Collection[T]) ([]Delta[T], error)
 func Describe(changes []Change) auditlog.Changes
 func EachRef[T any](r Reader, c Collection[T], fn func(*T) error) error
 func Each[T any](r Reader, c Collection[T], fn func(T) error) error
+func Earlier[T any](tx *Tx, c Collection[T], id string) (value T, ok bool, err error)
 func Get[T any](r Reader, c Collection[T], id string) (T, bool, error)
 func HasAny[T any](r Reader, c Collection[T]) (bool, error)
+func Keep(name string, tables []string, rules ...func(r Reader, touched Touched) ([]Breach, error)) Hook
+func KeepOnUndo(name string, tables []string, rules ...func(r Reader, touched Touched) ([]Breach, error)) Hook
 func List[T any](r Reader, c Collection[T]) ([]T, error)
 func Names(r Reader, space Keyspace) ([]string, error)
 func New(cfg Config) (*Kernel, error)
@@ -78,6 +87,7 @@ func PutSettings(tx *Tx, value settings.Settings) error
 func Put[T any](tx *Tx, c Collection[T], value T) error
 func Query[T any](ctx context.Context, k *Kernel, read func(Reader) (T, error)) (T, error)
 func Recorded(r Reader, change auditlog.RecordChange) (raw json.RawMessage, untouched bool, err error)
+func RefOf[T any](c Collection[T], id string) RecordRef
 func RequireStamp[T any](r Reader, c Collection[T], id string, stamp Stamp) (T, error)
 func Require[T any](r Reader, c Collection[T], id string) (T, error)
 func ReversalOf(r Reader, now time.Time, entryID string) (Reversal, error)
@@ -97,6 +107,15 @@ Roledomain.MemberRole
 // Unread means that who is using the app could not be read. Nothing may be changed then, whatever
 // the Role.
 Unreadbool
+}
+type Breach struct {
+// Problem says what is wrong and names what stands in the way, in a sentence that is as true after an
+// Undo as after a form. Its code is a copy key.
+ProblemProblem
+// Records are those that break the rule together.
+Records[]RecordRef
+// Same tells a breach from others of the rule. When it is empty the Records do.
+Samestring
 }
 type Cause struct {
 KindCauseKind
@@ -305,6 +324,7 @@ type Record struct {
 IDstring
 Datajson.RawMessage
 }
+type RecordRef struct{ Table, ID string }
 type Reversal struct {
 // Entries are those that are taken back, newest first: the one that was asked for and every other
 // one that has to go with it. When PutsBack it is the one undo that is reversed.
@@ -343,12 +363,15 @@ Amountmoney.Money
 // Missing lists the currencies, sorted and without repeats, that have no exchange rate.
 Missing[]string
 }
+type Touched struct{ byTable map[string][]string }
 type Tx struct {
 view*View
 actorActor
 nowtime.Time
 sealedbool// invariants are running: nothing more may be staged
 reversingbool// the command is an undo: reactions stay out of it
+wholebool// the command puts another household in place, or takes that back
+undoes[]string// the entries that an undo takes back
 byKeymap[recordKey]*staged
 order[]*staged
 notices[]Notice

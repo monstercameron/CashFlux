@@ -60,7 +60,7 @@ type Reversal struct {
 
 // After returns the dataset as the reversal leaves it, for example to work out balances. Nothing is
 // missing from it: reactions do not run when something is undone, and invariants write nothing, though
-// one can still refuse. It is nil when there is an Obstacle, and only valid as long as the Reader the
+// one can still refuse, which Kernel.Refusal says. It is nil when there is an Obstacle, and only valid as long as the Reader the
 // reversal came from.
 func (r Reversal) After() Reader {
 	if r.after == nil {
@@ -438,7 +438,9 @@ func (p *planner) unbroken(key recordKey) bool {
 // apply stages what the records go back to, on a transaction of its own.
 func (p *planner) apply() (*Tx, obstacle, error) {
 	tx := scratch(p.r, p.now)
+	tx.reversing = true
 	for _, e := range p.out.Entries { // newest first
+		tx.undoes = append(tx.undoes, e.ID)
 		for _, change := range e.Changes {
 			current, err := tx.record(change.Table, change.ID)
 			if err != nil {

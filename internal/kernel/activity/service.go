@@ -193,6 +193,8 @@ func (s service) Undo(ctx context.Context, changeID string, stamp kernel.Stamp) 
 		return kernel.Receipt{}, fmt.Errorf("%w (%s)", s.k.Actor().Refusal(), plan.Change.Command)
 	case plan.Stamp != stamp:
 		return kernel.Receipt{}, changed(changeID)
+	case plan.Blocked == BreaksRule:
+		return kernel.Receipt{}, &kernel.InvalidError{Problems: []kernel.Problem{plan.Broken}}
 	case plan.Blocked != NotBlocked:
 		var problems kernel.Problems
 		problems.Add("", ProblemBlocked, plan.BlockedBy)

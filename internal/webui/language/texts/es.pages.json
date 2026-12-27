@@ -453,6 +453,7 @@
 		"web.activity.blocked.changedSince.unnamed": "No se puede deshacer, porque ha cambiado desde entonces y ese cambio ya no se puede deshacer.",
 		"web.activity.blocked.inUse": "No se puede deshacer, porque {name} todavía lo usa.",
 		"web.activity.blocked.inUse.unnamed": "No se puede deshacer, porque otra cosa todavía lo usa.",
+		"web.activity.blocked.rule": "Ahora no se puede deshacer, por lo que ha cambiado desde entonces.",
 		"web.activity.by": "{name}",
 		"web.activity.by.app": "Automático",
 		"web.activity.by.assistant": "{name}, con el asistente",

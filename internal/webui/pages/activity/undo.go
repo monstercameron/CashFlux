@@ -120,6 +120,8 @@ func refusal(ctx context.Context, plan activity.Plan) []design.Sentence {
 	switch {
 	case plan.Blocked == activity.Unavailable:
 		return stays(ctx, plan.Change)
+	case plan.Blocked == activity.BreaksRule:
+		return []design.Sentence{design.Say("web.activity.blocked.rule"), design.Written(design.Word("why", design.Use(ctx).Problem(&kernel.InvalidError{Problems: []kernel.Problem{plan.Broken}})))}
 	case plan.BlockedBy == "":
 		return []design.Sentence{design.Say("web.activity.blocked." + string(plan.Blocked) + ".unnamed")}
 	}

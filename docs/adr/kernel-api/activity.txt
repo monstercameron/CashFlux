@@ -10,6 +10,7 @@ const Assistant
 const Bill
 const Bills
 const Books
+const BreaksRule
 const Budget
 const Budgets
 const ByAssistant
@@ -329,6 +330,8 @@ Reopens[]Statement
 // change in the way, or empty when there is none to name.
 BlockedReason
 BlockedBystring
+// Broken says what would be wrong after it when Blocked is BreaksRule.
+Brokenkernel.Problem
 }
 type Reason string
 type Ref struct {

@@ -312,6 +312,7 @@ func (k *Kernel) attempt(ctx context.Context, cmd Command, draft entryDraft, act
 
 // plan runs the command's plan, the reactions and the invariants on tx.
 func (k *Kernel) plan(tx *Tx, cmd Command) error {
+	tx.whole, tx.undoes = cmd.Whole, cmd.undoes
 	if err := k.runStep(tx, cmd.Name, cmd.Plan); err != nil {
 		return err
 	}
@@ -322,6 +323,11 @@ func (k *Kernel) plan(tx *Tx, cmd Command) error {
 			}
 		}
 	}
+	return k.check(tx)
+}
+
+// check runs the invariants on what tx has staged.
+func (k *Kernel) check(tx *Tx) error {
 	tx.sealed = true
 	for _, hook := range k.invariants {
 		if err := k.runHook(tx, hook); err != nil {
@@ -332,7 +338,9 @@ func (k *Kernel) plan(tx *Tx, cmd Command) error {
 }
 
 func (k *Kernel) runHook(tx *Tx, hook Hook) error {
-	touched := slices.ContainsFunc(tx.changes(), func(c Change) bool { return slices.Contains(hook.Tables, c.Table) })
+	touched := slices.ContainsFunc(tx.order, func(s *staged) bool {
+		return slices.Contains(hook.Tables, s.table) && !sameRecord(s.before, s.after)
+	})
 	if !touched {
 		return nil
 	}

@@ -8,7 +8,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/monstercameron/CashFlux/internal/catname"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
@@ -176,7 +175,13 @@ func (b *books) check(draft Draft, old *domain.Category) error {
 			problems.Add("kind", ProblemKindIncome)
 		}
 	}
-	if draft.PartOfID != "" && (!there || draft.PartOfID == draft.ID || old != nil && slices.Contains(b.within(old.ID), draft.PartOfID)) {
+	partOf := func(id string) string {
+		if id == draft.ID {
+			return draft.PartOfID
+		}
+		return b.byID[id].ParentID
+	}
+	if draft.PartOfID != "" && (!there || circle(draft.ID, partOf) != nil) {
 		problems.Add("partOf", ProblemPart)
 	}
 	moved := old == nil || old.Name != name || b.parent[old.ID] != draft.PartOfID
@@ -204,7 +209,7 @@ func (b *books) check(draft Draft, old *domain.Category) error {
 // taken reports whether another category in the same place has a name. except are not counted.
 func (b *books) taken(name, place string, except ...string) bool {
 	return slices.ContainsFunc(b.in[place], func(id string) bool {
-		return !slices.Contains(except, id) && catname.EqualNames(b.byID[id].Name, name)
+		return !slices.Contains(except, id) && sameName(b.byID[id], domain.Category{Name: name})
 	})
 }
 

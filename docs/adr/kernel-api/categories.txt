@@ -47,6 +47,9 @@ const ProblemService
 const ProblemSettings
 const ProblemTaxLine
 const ProblemUsed
+const RuleCircle
+const RuleKind
+const RuleName
 const Server
 const SomeWithout
 const Spending
