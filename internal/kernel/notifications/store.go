@@ -328,15 +328,20 @@ func findInput(r kernel.Reader, now time.Time) (notifyfeed.Input, error) {
 	if in.Config, err = ruleConfig(r); err != nil {
 		return in, err
 	}
-	if in.Bills, err = billsAhead(r, now, notifyfeed.BillLead(in.Config)); err != nil {
+	if in.Bills, err = billsAhead(r, now, view, notifyfeed.BillLead(in.Config)); err != nil {
 		return in, err
 	}
 	return in, backups(r, &in)
 }
 
-// billsAhead returns the bills that are behind and those due up to some days from today.
-func billsAhead(r kernel.Reader, now time.Time, lead int) ([]notifyfeed.Bill, error) {
-	book, err := dues.Read(r, now)
+// billsAhead returns the bills that are behind and those due up to some days from today. It uses what
+// view has read, so that the ledger is not copied again.
+func billsAhead(r kernel.Reader, now time.Time, view budgeting.ViewInput, lead int) ([]notifyfeed.Bill, error) {
+	debts, err := kernelread.ReadDebtsShared(r, now, view.Accounts, view.Transactions, view.Recurring)
+	if err != nil {
+		return nil, err
+	}
+	book, err := dues.ReadFromDebts(r, now, debts)
 	if err != nil {
 		return nil, err
 	}

@@ -5,6 +5,7 @@ package unusual
 import (
 	"math"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
@@ -26,17 +27,26 @@ type merchantValue struct {
 }
 type merchantHistory struct{ values []merchantValue }
 
+// merchantItem is an expense that is compared, as its place in the transactions: a copy of every one
+// would take as much memory as the ledger.
+type merchantItem struct {
+	at    int
+	minor int64
+	key   string
+}
+
 // MerchantJob bounds the notification detector's indexing, sorting and evaluation
 // work. Each merchant is sorted once; excluding a candidate's rank is O(1).
 type MerchantJob struct {
 	transactions                  []domain.Transaction
+	counts                        func(*domain.Transaction) bool
 	floor                         int64
 	since                         time.Time
 	rates                         currency.Rates
 	phase, position, rankPosition int
-	items                         []MerchantFinding
+	items                         []merchantItem
 	keys                          []string
-	itemKeys                      []string
+	named                         map[string]string // the key of a name, worked out once
 	ranks                         []int
 	groups                        map[string]*merchantHistory
 	sorter                        *mergeJob[merchantValue]
@@ -44,19 +54,34 @@ type MerchantJob struct {
 	err                           error
 }
 
-// NewMerchantJob creates the legacy notification job without scanning input.
-func NewMerchantJob(transactions []domain.Transaction, floor int64, since time.Time, rates currency.Rates) *MerchantJob {
+// NewMerchantJob creates the legacy notification job without scanning input. Only transactions that
+// counts reports true for are looked at; nil is all of them.
+func NewMerchantJob(transactions []domain.Transaction, counts func(*domain.Transaction) bool, floor int64, since time.Time, rates currency.Rates) *MerchantJob {
 	n := 0
 	if floor > 0 {
 		n = len(transactions)
 	}
 	return &MerchantJob{
-		transactions: transactions, floor: floor, since: since, rates: rates,
-		groups:   map[string]*merchantHistory{},
-		items:    make([]MerchantFinding, 0, n),
-		itemKeys: make([]string, 0, n),
-		ranks:    make([]int, 0, n),
+		transactions: transactions, counts: counts, floor: floor, since: since, rates: rates,
+		groups: map[string]*merchantHistory{},
+		items:  make([]merchantItem, 0, n),
+		named:  map[string]string{},
+		ranks:  make([]int, 0, n),
 	}
+}
+
+// keyOf is payeebase.Key. A household pays the same payees over and over.
+func (j *MerchantJob) keyOf(t *domain.Transaction) string {
+	name := t.Payee
+	if strings.TrimSpace(name) == "" {
+		name = t.Desc
+	}
+	key, known := j.named[name]
+	if !known {
+		key = payeebase.Key(domain.Transaction{Payee: name})
+		j.named[name] = key
+	}
+	return key
 }
 
 // Step performs at most work input, merge, rank or candidate operations.
@@ -73,10 +98,14 @@ func (j *MerchantJob) Step(work int) bool {
 				j.phase, j.position = 1, 0
 				continue
 			}
-			t := j.transactions[j.position]
+			at := j.position
+			t := &j.transactions[at]
 			j.position++
-			key := payeebase.Key(t)
-			if !t.IsExpense() || key == "" {
+			if j.counts != nil && !j.counts(t) || !t.IsExpense() {
+				continue
+			}
+			key := j.keyOf(t)
+			if key == "" {
 				continue
 			}
 			amount, err := j.rates.Convert(t.Amount.Abs(), j.rates.Base)
@@ -92,8 +121,7 @@ func (j *MerchantJob) Step(work int) bool {
 				j.keys = append(j.keys, key)
 			}
 			group.values = append(group.values, merchantValue{minor: amount.Amount, index: len(j.items)})
-			j.items = append(j.items, MerchantFinding{Transaction: t, AmountMinor: amount.Amount})
-			j.itemKeys = append(j.itemKeys, key)
+			j.items = append(j.items, merchantItem{at: at, minor: amount.Amount, key: key})
 			j.ranks = append(j.ranks, 0)
 		case 1:
 			if j.position == len(j.keys) {
@@ -125,8 +153,8 @@ func (j *MerchantJob) Step(work int) bool {
 			i := j.position
 			j.position++
 			item := j.items[i]
-			group := j.groups[j.itemKeys[i]].values
-			if item.Transaction.Date.Before(j.since) || item.AmountMinor < j.floor || len(group)-1 < payeebase.MinHistory {
+			group := j.groups[item.key].values
+			if j.transactions[item.at].Date.Before(j.since) || item.minor < j.floor || len(group)-1 < payeebase.MinHistory {
 				continue
 			}
 			n := len(group) - 1
@@ -141,11 +169,10 @@ func (j *MerchantJob) Step(work int) bool {
 				low := at(n/2 - 1)
 				typical = low + (typical-low)/2
 			}
-			if typical <= 0 || typical > math.MaxInt64/3 || item.AmountMinor < 3*typical {
+			if typical <= 0 || typical > math.MaxInt64/3 || item.minor < 3*typical {
 				continue
 			}
-			item.TypicalMinor = typical
-			j.findings = append(j.findings, item)
+			j.findings = append(j.findings, MerchantFinding{Transaction: j.transactions[item.at], AmountMinor: item.minor, TypicalMinor: typical})
 		}
 	}
 	return j.phase == 3

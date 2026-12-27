@@ -53,15 +53,12 @@ func (f *finder) largeCharges() {
 
 // unusualCharges reports charges far above what the same merchant normally bills.
 func (f *finder) unusualCharges() {
-	known := make([]domain.Transaction, 0, len(f.Transactions))
-	for i := range f.Transactions {
-		txn := &f.Transactions[i]
-		if _, ok := f.base(txn.Amount); ok && !dateutil.DayStart(txn.Date).After(f.today) {
-			known = append(known, *txn)
-		}
+	known := func(txn *domain.Transaction) bool {
+		_, ok := f.base(txn.Amount)
+		return ok && !dateutil.DayStart(txn.Date).After(f.today)
 	}
-	job := unusual.NewMerchantJob(known, f.threshold(notify.RuleUnusual), f.today.AddDate(0, 0, -recentDays), f.Rates)
-	for !job.Step(len(known) + 1) {
+	job := unusual.NewMerchantJob(f.Transactions, known, f.threshold(notify.RuleUnusual), f.today.AddDate(0, 0, -recentDays), f.Rates)
+	for !job.Step(len(f.Transactions) + 1) {
 	}
 	for _, finding := range job.Findings() {
 		txn := finding.Transaction
