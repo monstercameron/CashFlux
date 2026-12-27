@@ -93,7 +93,8 @@ func (in look) draftOutcome(d Draft) (Outcome, error) {
 			_, did := in.Debt(goal)
 			goal.AccountID = d.AccountID
 			if _, does := in.Debt(goal); did && !does {
-				goal = parted(goal, before.CurrentAmount)
+				amount, _ := goalplan.PaidAmount(before.Goal)
+				goal = parted(goal, amount)
 			}
 		}
 		goal.AccountID = d.AccountID

@@ -37,6 +37,17 @@ func DebtArchived(goal domain.Goal, accounts []domain.Account) bool {
 	return ok && debt.Archived
 }
 
+// PaidAmount returns the known amount paid off on a goal returned by WithDebts, in the goal's own
+// currency, and false when no exchange rate was available so callers never persist the display
+// sentinel written by WithDebts.
+func PaidAmount(worked domain.Goal) (money.Money, bool) {
+	code := worked.TargetAmount.Currency
+	if code == "" || worked.CurrentAmount.Currency != code {
+		return money.Zero(code), false
+	}
+	return worked.CurrentAmount, true
+}
+
 // SeemsToPay returns the debt that a goal may be there to pay off, among some debts: the one whose account
 // it names, or else the one it looks like. It is a question to ask and never an answer.
 func SeemsToPay(goal domain.Goal, debts []domain.Account) (domain.Account, bool) {

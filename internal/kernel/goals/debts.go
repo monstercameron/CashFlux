@@ -117,32 +117,37 @@ func untaken(r kernel.Reader, debt domain.Account, goalID string) error {
 	return nil
 }
 
-// paid returns a goal with what was paid off, where it pays off a debt, and any other as it is.
-func paid(r kernel.Reader, k today, goal domain.Goal) (domain.Goal, error) {
+// paidAmount returns what was paid off on a debt goal in its own currency (or zero when no exchange
+// rate exists), and leaves non-debt goals' CurrentAmount unchanged.
+func paidAmount(r kernel.Reader, k today, goal domain.Goal) (money.Money, error) {
 	debt, pays, err := debtOf(r, goal)
 	if err != nil || !pays {
-		return goal, err
+		return goal.CurrentAmount, err
 	}
 	household, err := kernel.Settings(r)
 	if err != nil {
-		return goal, err
+		return money.Money{}, err
 	}
 	transactions, err := kernel.List(r, kernel.Transactions)
 	if err != nil {
-		return goal, err
+		return money.Money{}, err
 	}
 	worked, err := goalplan.WithDebts([]domain.Goal{goal}, []domain.Account{debt}, nil, transactions, kernelread.Rates(household), k.Today())
 	if err != nil {
-		return goal, err
+		return money.Money{}, err
 	}
-	return worked[0], nil
+	amount, _ := goalplan.PaidAmount(worked[0])
+	return amount, nil
 }
 
 // keepsPaid writes down what was paid off for a goal that is put away: from then on the debt goes its own way.
 func keepsPaid(tx *kernel.Tx, goal domain.Goal) (domain.Goal, error) {
-	worked, err := paid(tx, tx, goal)
-	goal.CurrentAmount = worked.CurrentAmount
-	return goal, err
+	amount, err := paidAmount(tx, tx, goal)
+	if err != nil {
+		return goal, err
+	}
+	goal.CurrentAmount = amount
+	return goal, nil
 }
 
 // leaves writes down what a goal has that no longer pays off the debt it did. What was paid off is spent,
@@ -155,15 +160,17 @@ func leaves(tx *kernel.Tx, goal, before domain.Goal) (domain.Goal, error) {
 	if _, does, err := debtOf(tx, goal); err != nil || does {
 		return goal, err
 	}
-	worked, err := paid(tx, tx, before)
-	return parted(goal, worked.CurrentAmount), err
+	amount, err := paidAmount(tx, tx, before)
+	return parted(goal, amount), err
 }
 
 func parted(goal domain.Goal, paid money.Money) domain.Goal {
-	goal.CurrentAmount = paid
-	if goal.AccountID != "" {
-		goal.CurrentAmount = money.Zero(goalCurrency(goal))
+	code := goalCurrency(goal)
+	if goal.AccountID != "" || paid.Currency != code {
+		goal.CurrentAmount = money.Zero(code)
+		return goal
 	}
+	goal.CurrentAmount = paid
 	return goal
 }
 
