@@ -64,7 +64,7 @@ func PlanCover(budgets []domain.Budget, requests []CoverRequest, in ViewInput) (
 	changed := map[string]bool{}
 	for _, request := range requests {
 		to, ok := current[request.DestinationID]
-		if !ok || to.IsSaving() {
+		if !ok || to.IsSaving() || to.TrackingOnly {
 			return nil, fmt.Errorf("spending cover destination %q not found", request.DestinationID)
 		}
 		own := in

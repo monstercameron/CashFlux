@@ -91,7 +91,7 @@ func (p picture) needs(r kernel.Reader, all []domain.Budget, ask CoverAsk) ([]ne
 			}
 		}
 		switch {
-		case b.IsSaving():
+		case b.IsSaving() || b.TrackingOnly:
 			problems.Add("", ProblemSource)
 		case line.Standing == Unknown && named:
 			problems.Add("", ProblemUnavailable, b.Name)

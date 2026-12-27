@@ -90,7 +90,7 @@ func applyMove(planned map[string]domain.Budget, touched map[string]bool, move M
 
 func checkMove(planned map[string]domain.Budget, to domain.Budget, move Move, forGood bool, in budgeting.ViewInput) error {
 	var problems kernel.Problems
-	if to.IsSaving() || (len(move.From) == 0) == move.FromNext.IsZero() {
+	if to.IsSaving() || to.TrackingOnly || (len(move.From) == 0) == move.FromNext.IsZero() {
 		problems.Add("", ProblemSource)
 	}
 	if !move.FromNext.IsZero() {

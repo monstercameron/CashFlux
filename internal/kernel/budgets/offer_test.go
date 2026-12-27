@@ -229,3 +229,30 @@ func TestCoverOfferReportsBrokenRecords(t *testing.T) {
 		}
 	}
 }
+
+func TestCoverAndOfferRejectTrackingOnlyDestination(t *testing.T) {
+	watch := limit("watch", 10000)
+	watch.TrackingOnly = true
+	f, api := small(t, limit("food", 40000), watch)
+	before := f.Store.Dump()
+
+	if _, err := api.CoverOffer(t.Context(), budgets.CoverAsk{
+		To: map[string]money.Money{"watch": usd(5000)},
+	}); !slices.Equal(codes(err), []string{budgets.ProblemSource}) {
+		t.Fatalf("CoverOffer(tracking-only) = %v, want %s", err, budgets.ProblemSource)
+	}
+
+	st := stamps(t, api)
+	if _, err := api.Cover(t.Context(), budgets.Cover{
+		Moves: []budgets.Move{{
+			ToID:  "watch",
+			Stamp: st["watch"],
+			From:  map[string]money.Money{"food": usd(5000)},
+		}},
+	}); !slices.Equal(codes(err), []string{budgets.ProblemSource}) {
+		t.Fatalf("Cover(tracking-only) = %v, want %s", err, budgets.ProblemSource)
+	}
+	if !reflect.DeepEqual(before, f.Store.Dump()) {
+		t.Fatal("refused cover into tracking-only budget mutated store")
+	}
+}
