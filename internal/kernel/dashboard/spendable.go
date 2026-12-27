@@ -27,28 +27,6 @@ type dueBill struct {
 	waiting bool
 }
 
-// billsInView keeps the bills of the accounts in view and recurring payments without an account,
-// after bills.Outstanding has deduplicated debt minimums against all recurring items (#885).
-func (f *facts) billsInView(list []bills.Bill) []bills.Bill {
-	if !f.limited {
-		return list
-	}
-	inView := map[string]bool{"": true}
-	for _, account := range f.accounts {
-		inView[account.ID] = true
-	}
-	funded := make(map[string]string, len(f.recurring))
-	for _, item := range f.recurring {
-		funded[bills.RecurringBill(item.ID)] = item.AccountID
-	}
-	return slices.DeleteFunc(list, func(bill bills.Bill) bool {
-		if id, ok := funded[bill.AccountID]; ok {
-			return !inView[id]
-		}
-		return !inView[bill.AccountID]
-	})
-}
-
 // outstanding returns late bills and the unpaid ones up to and including until, soonest first.
 func (f *facts) outstanding(until time.Time) ([]dueBill, error) {
 	book, err := f.savings()
@@ -56,17 +34,17 @@ func (f *facts) outstanding(until time.Time) ([]dueBill, error) {
 		return nil, err
 	}
 	payable := book.Payable()
-	unpaid, err := bills.Outstanding(f.accounts, f.recurring, payable.Settled, f.today, until, f.rates)
+	unpaid, err := bills.Outstanding(f.household, f.recurring, payable.Settled, f.today, until, f.rates)
 	if err != nil {
 		return nil, err
 	}
-	unpaid = f.billsInView(unpaid)
 	if unpaid, err = bills.Left(unpaid, payable.Rest); err != nil {
 		return nil, err
 	}
-	if unpaid, err = bills.WithBehind(unpaid, f.accounts, payable.Behind); err != nil {
+	if unpaid, err = bills.WithBehind(unpaid, f.household, payable.Behind); err != nil {
 		return nil, err
 	}
+	unpaid = bills.ViewOf(f.household, f.recurring, f.inView()).Of(unpaid)
 	collected := map[string]bool{}
 	for _, item := range f.recurring {
 		collected[bills.RecurringBill(item.ID)] = item.Autopay || item.Autopost
@@ -223,17 +201,17 @@ func (f *facts) comingAfter(spend saving.ToSpend) (*ComingAfter, error) {
 	}
 	payable := book.Payable()
 	upcoming, err := (safespend.Household{
-		Accounts:  f.household,
-		Recurring: f.recurring,
-		Settled:   payable.Settled,
-		Rest:      payable.Rest,
-		Rates:     f.rates,
-		Today:     f.today,
+		Accounts:    f.accounts,
+		AllAccounts: f.household,
+		Recurring:   f.recurring,
+		Settled:     payable.Settled,
+		Rest:        payable.Rest,
+		Rates:       f.rates,
+		Today:       f.today,
 	}).Next()
 	if err != nil {
 		return nil, err
 	}
-	upcoming = f.billsInView(upcoming)
 	if len(upcoming) == 0 {
 		return nil, nil
 	}

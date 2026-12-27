@@ -11,6 +11,7 @@ package dues
 import (
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -85,6 +86,9 @@ func (d Due) Named() time.Time {
 	}
 	return d.MovedFrom
 }
+
+// Whose returns the account that says whose it is, empty for what is the household's: see bills.Whose.
+func (d Due) Whose() string { return bills.Whose(d.AccountID, d.DebtID) }
 
 // Short is an account that is expected to run out.
 type Short struct {

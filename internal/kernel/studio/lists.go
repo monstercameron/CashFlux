@@ -427,11 +427,11 @@ func (m *moment) billRows(who whose, limits List) ([]record, error) {
 	if err != nil {
 		return nil, err
 	}
-	accounts := m.accounts()
 	var rows []record
 	for _, due := range ahead {
-		account, known := accounts[due.AccountID]
-		if due.BillID == "" || limits.AccountID != "" && due.AccountID != limits.AccountID || known && !who.account(account) || !known && who.only {
+		account, _ := book.Account(due.AccountID)
+		owned, somebodys := book.Account(due.Whose())
+		if due.BillID == "" || limits.AccountID != "" && due.AccountID != limits.AccountID || somebodys && !who.account(owned) || !somebodys && who.only {
 			continue
 		}
 		asks, err := due.Amount.AbsChecked()

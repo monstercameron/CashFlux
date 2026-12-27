@@ -110,6 +110,7 @@ func (r Records) of(memberID string) Records {
 	d.Keep = money.Money{}
 	r.All = r.everything()
 	r.AllAccounts = r.allAccounts()
+	d.AllAccounts = r.AllAccounts
 	r.MemberID = memberID
 	d.Accounts = slices.DeleteFunc(slices.Clone(d.Accounts), func(a domain.Account) bool {
 		return !a.InViewOf(memberID)

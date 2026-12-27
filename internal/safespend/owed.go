@@ -60,20 +60,21 @@ func Owe(accounts []domain.Account, recurring []domain.Recurring, settled bills.
 // period ends.
 const NextDays = 7
 
-// Next lists the unpaid bills paid from cash whose due date falls in the NextDays days after
+// Next lists the unpaid bills of the view paid from cash whose due date falls in the NextDays days after
 // Until(today), soonest first.
 func (h Household) Next() ([]bills.Bill, error) {
 	settled := h.Settled
 	if settled == nil {
 		settled = func(string, time.Time) (bool, error) { return false, nil }
 	}
-	if err := fits(h.Accounts, h.Recurring); err != nil {
+	accounts, view := h.household()
+	if err := fits(accounts, h.Recurring); err != nil {
 		return nil, err
 	}
 	first := Until(h.Today).AddDate(0, 0, 1)
 	last := Until(h.Today).AddDate(0, 0, NextDays)
 	var out []bills.Bill
-	for _, bill := range bills.OccurrencesWithin(h.Accounts, h.Recurring, first, last, h.Rates) {
+	for _, bill := range bills.OccurrencesWithin(accounts, h.Recurring, first, last, h.Rates) {
 		named := bill.Named()
 		done, err := settled(bill.AccountID, named)
 		if err != nil {
@@ -89,7 +90,7 @@ func (h Household) Next() ([]bills.Bill, error) {
 			out = append(out, bill)
 		}
 	}
-	out = fromCash(out, h.Accounts, h.Recurring, h.Today)
+	out = fromCash(view.Of(out), accounts, h.Recurring, h.Today)
 	out, err := bills.Left(out, h.Rest)
 	if err != nil {
 		return nil, err

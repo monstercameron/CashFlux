@@ -23,7 +23,8 @@ import (
 type Household struct {
 	// Accounts are the ones in view.
 	Accounts []domain.Account
-	// AllAccounts holds every account of the household when Accounts is narrowed to one view, so
+	// AllAccounts holds every account of the household when Accounts is narrowed to one view. Bills are then
+	// worked out for the household and only those of the view are listed (see bills.View), and
 	// waiting transfers can still check archive status and arrival accounts outside the view.
 	AllAccounts  []domain.Account
 	Transactions []domain.Transaction
@@ -101,9 +102,22 @@ func (h Household) holdsCash(account domain.Account) bool {
 	return accountkind.Counts(account) && accountkind.Of(account, h.Today) == accountkind.Cash
 }
 
-// Owed lists the bills that have to come out of the cash; see Owe.
+// household returns all accounts, and which bills belong to the view.
+func (h Household) household() ([]domain.Account, bills.View) {
+	if h.AllAccounts == nil {
+		return h.Accounts, bills.ViewOf(h.Accounts, h.Recurring, nil)
+	}
+	mine := make(map[string]bool, len(h.Accounts))
+	for _, account := range h.Accounts {
+		mine[account.ID] = true
+	}
+	return h.AllAccounts, bills.ViewOf(h.AllAccounts, h.Recurring, func(id string) bool { return mine[id] })
+}
+
+// Owed lists the bills of the view that have to come out of the cash; see Owe.
 func (h Household) Owed() (Owed, error) {
-	owed, err := Owe(h.Accounts, h.Recurring, h.Settled, h.Today, h.Rates)
+	accounts, view := h.household()
+	owed, err := Owe(accounts, h.Recurring, h.Settled, h.Today, h.Rates)
 	if err != nil {
 		return Owed{}, err
 	}
@@ -113,7 +127,7 @@ func (h Household) Owed() (Owed, error) {
 	if owed.Open, err = bills.Left(owed.Open, h.Rest); err != nil {
 		return Owed{}, err
 	}
-	behind, err := bills.WithBehind(nil, h.Accounts, h.Behind)
+	behind, err := bills.WithBehind(nil, accounts, h.Behind)
 	if err != nil {
 		return Owed{}, err
 	}
@@ -125,8 +139,8 @@ func (h Household) Owed() (Owed, error) {
 			late = append(late, bill)
 		}
 	}
-	owed.Late = bills.Sorted(owed.Late, late)
-	owed.Open = slices.Concat(waiting, owed.Open)
+	owed.Late = view.Of(bills.Sorted(owed.Late, late))
+	owed.Open = view.Of(slices.Concat(waiting, owed.Open))
 	return owed, nil
 }
 
@@ -201,11 +215,8 @@ func sorted(codes []string) []string { return slices.Compact(slices.Sorted(slice
 // cash, one amount for each place in its currency. What a bill in owed takes for the same place is not
 // in it: money shared out for a card also pays its minimum.
 func (h Household) openEarmarks() ([]domain.Earmark, error) {
-	accts := h.AllAccounts
-	if accts == nil {
-		accts = h.Accounts
-	}
-	return waiting.Open(h.Earmarks, accts, h.Transactions, h.Rates, h.Today)
+	accounts, _ := h.household()
+	return waiting.Open(h.Earmarks, accounts, h.Transactions, h.Rates, h.Today)
 }
 
 func (h Household) Planned(owed Owed) (Part, error) {

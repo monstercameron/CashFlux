@@ -53,8 +53,11 @@ import (
 // the custom-field definitions, and the molecule set (empty → DefaultMolecules).
 type Data struct {
 	// Ledger is the immutable scope-local refund-netted budget read model.
-	Ledger       budgeting.NettedLedger
-	Accounts     []domain.Account
+	Ledger   budgeting.NettedLedger
+	Accounts []domain.Account
+	// AllAccounts holds every account of the household when Accounts is narrowed to one view. Nil means that
+	// Accounts are all. Recurring are always all: which of them belong to the view follows from the accounts.
+	AllAccounts  []domain.Account
 	Transactions []domain.Transaction
 	Members      []domain.Member
 	Budgets      []domain.Budget
@@ -92,9 +95,9 @@ type Data struct {
 	PoolRollover    bool
 	HouseholdMethod budgeting.Methodology
 	// Everyday is what the flex method allows month by month.
-	Everyday budgeting.FlexPlan
-	CustomDefs      []customfields.Def
-	Molecules       []domain.Molecule
+	Everyday   budgeting.FlexPlan
+	CustomDefs []customfields.Def
+	Molecules  []domain.Molecule
 	// Pools are user-defined groups of accounts (see the investments page); each becomes a
 	// pool_<slug>_value engine variable so a group's combined value is usable in formulas.
 	Pools []PoolDef
@@ -129,6 +132,18 @@ type Data struct {
 	// compares against (AC15) — a setting, never a live feed. Zero disables the
 	// idle_cash_forgone_annual atom (nothing to compare to).
 	IdleBenchmarkAPRPercent float64
+}
+
+// household returns all accounts, and which bills belong to the view.
+func (d Data) household() ([]domain.Account, bills.View) {
+	if d.AllAccounts == nil {
+		return d.Accounts, bills.ViewOf(d.Accounts, d.Recurring, nil)
+	}
+	mine := make(map[string]bool, len(d.Accounts))
+	for _, account := range d.Accounts {
+		mine[account.ID] = true
+	}
+	return d.AllAccounts, bills.ViewOf(d.AllAccounts, d.Recurring, func(id string) bool { return mine[id] })
 }
 
 func (d Data) budgetLedger() budgeting.NettedLedger {
@@ -550,10 +565,12 @@ func addBillsSmartVars(out map[string]float64, d Data, major func(int64) float64
 		settled = func(string, time.Time) (bool, error) { return false, nil }
 	}
 	today := dateutil.DayStart(d.Now)
-	occurrences, err := bills.Outstanding(d.Accounts, d.Recurring, settled, d.Now, d.Now.AddDate(0, 0, horizonDays), d.Rates)
+	accounts, view := d.household()
+	occurrences, err := bills.Outstanding(accounts, d.Recurring, settled, d.Now, d.Now.AddDate(0, 0, horizonDays), d.Rates)
 	if err != nil {
 		return
 	}
+	occurrences = view.Of(occurrences)
 	items := make([]billsched.Item, 0, len(occurrences))
 	base := d.Rates.Base
 	if base == "" {
@@ -688,8 +705,9 @@ func addRecurringVars(out map[string]float64, d Data, major func(int64) float64,
 	allYearlyIn, allYearlyOut := true, true
 	inErr, outErr := error(nil), error(nil)
 	active := 0
+	_, view := d.household()
 	for _, r := range d.Recurring {
-		if !r.Active() {
+		if !r.Active() || !view.Item(r.ID) {
 			continue // nothing comes in or goes out while it is paused, or after it was cancelled
 		}
 		active++

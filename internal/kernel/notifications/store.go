@@ -362,7 +362,8 @@ func billsAhead(r kernel.Reader, now time.Time, view budgeting.ViewInput, lead i
 			if err != nil {
 				return nil, fmt.Errorf("bill %s amount: %w", d.BillID, err)
 			}
-			out = append(out, notifyfeed.Bill{ID: d.BillID, Name: d.Name, Day: d.Day, Amount: amount, Collected: d.PaidByBiller})
+			of, _ := book.Account(d.Whose()) // nobody's without an account
+			out = append(out, notifyfeed.Bill{ID: d.BillID, Name: d.Name, Day: d.Day, Amount: amount, MemberID: of.SoloOwner(), Collected: d.PaidByBiller})
 		}
 	}
 	return out, nil

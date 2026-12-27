@@ -39,14 +39,8 @@ func (b Book) ForecastFor(to time.Time, inView func(id string) bool) (Forecast, 
 		return out, err
 	}
 	for _, d := range all {
-		if inView != nil {
-			if d.AccountID != "" {
-				if !inView(d.AccountID) {
-					continue
-				}
-			} else if d.DebtID != "" && !inView(d.DebtID) {
-				continue
-			}
+		if of := d.Whose(); inView != nil && of != "" && !inView(of) {
+			continue
 		}
 		if d.OutsideCash {
 			out.OutsideCash = append(out.OutsideCash, d)

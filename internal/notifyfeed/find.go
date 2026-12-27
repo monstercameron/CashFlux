@@ -62,6 +62,8 @@ type Bill struct {
 	Day time.Time
 	// Amount is what has to be paid, above zero.
 	Amount money.Money
+	// MemberID is whose bill it is. Empty means everyone's.
+	MemberID string
 	// Collected means that the biller takes the money, so nobody has to pay it.
 	Collected bool
 }
@@ -274,7 +276,7 @@ func (f *finder) billsDue() {
 			title = "notify.collectedTitle"
 		}
 		f.add(notify.Candidate{
-			RuleID: notify.RuleBillDue, Severity: severity, Due: b.Day, Amount: &b.Amount,
+			RuleID: notify.RuleBillDue, Severity: severity, Due: b.Day, Amount: &b.Amount, MemberID: b.MemberID,
 			Occurrence: b.ID + "@" + b.Day.Format(time.DateOnly),
 			Title:      say(title, b.Name), Body: DueText(days),
 			Reason: notify.Reason{
