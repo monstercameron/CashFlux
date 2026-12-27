@@ -129,6 +129,7 @@ var syncCopy = i18n.Catalog{
 		"web.settings.sync.combine.preview.title":    "What Combine both drops",
 		"web.settings.sync.combine.keepsAll":         "Combine both keeps everything from both devices.",
 		"web.settings.sync.combine.except":           "Combine both keeps everything except:",
+		"web.settings.sync.combine.blocked":          "History on both devices is no longer complete enough to combine safely. Choose one whole copy to keep. Copies of both are kept under Backup and files.",
 		"web.settings.sync.combine.fewer":            "Show fewer",
 		"web.settings.sync.drop.paid":                "Paid bill: {name}",
 		"web.settings.sync.drop.moved":               "Moved budget money: {name}",

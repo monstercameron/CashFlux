@@ -7,6 +7,7 @@ import (
 	"cmp"
 	"encoding/json"
 
+	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/store"
@@ -20,7 +21,24 @@ const (
 	valuesTable        = "appkv"
 	settingValuesTable = "settingskv"
 	settingsTable      = "settings"
+	auditLogTable      = "audit_log"
 )
+
+// isHistoryHousekeeping reports whether c is an audit_log deletion or value-pruning update from
+// Kernel.TrimHistory. Clearing old history values is local housekeeping and is never synced.
+func isHistoryHousekeeping(c store.RecordChange) bool {
+	if c.Table != auditLogTable || c.Before == nil {
+		return false
+	}
+	if c.After == nil {
+		return true
+	}
+	var e auditlog.Entry
+	if json.Unmarshal(c.After, &e) != nil {
+		return false
+	}
+	return e.Dropped || e.Whole || e.Command == "history.trim"
+}
 
 // ChangesForOthers returns changes as other devices may have them: without what belongs to this device.
 // A change that was only about that is not in them, and neither is one that cannot be read, because
@@ -30,6 +48,8 @@ func ChangesForOthers(changes []store.RecordChange) []store.RecordChange {
 	for _, c := range changes {
 		var clean func(json.RawMessage) (json.RawMessage, bool)
 		switch {
+		case isHistoryHousekeeping(c):
+			continue
 		case isValue(c) && OfDevice(c.ID):
 			continue
 		case isValue(c) && c.ID == prefs.StorageKey:
@@ -72,6 +92,8 @@ func (a *App) ChangesForHere(changes []store.RecordChange) ([]store.RecordChange
 	for _, c := range changes {
 		ok := true
 		switch {
+		case isHistoryHousekeeping(c):
+			continue
 		case isValue(c) && OfDevice(c.ID):
 			continue
 		case isValue(c) && c.ID == prefs.StorageKey:

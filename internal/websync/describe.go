@@ -391,11 +391,14 @@ func unauditedValueDrops(
 	return out
 }
 
-func combineDropsPreview(stored syncengine.StoredConflict, localDS, serverDS store.Dataset, now time.Time) []settings.DroppedChange {
+func combineDropsPreview(stored syncengine.StoredConflict, localDS, serverDS store.Dataset, now time.Time) ([]settings.DroppedChange, bool) {
 	preview := syncengine.PreviewCombineDatasetsAt(localDS, serverDS, stored.PendingChanges, stored.CollidingKeys, syncengine.PreferLocal, now)
+	if preview.Blocked {
+		return nil, true
+	}
 	out := describeDroppedEntries(preview.Dropped, serverDS, localDS)
 	out = append(out, unauditedValueDrops(stored.CollidingKeys, stored.PendingChanges, localDS, serverDS, preview.Dropped)...)
-	return out
+	return out, false
 }
 
 func settledSummaryCombine(summary syncengine.MergeSummary, stored syncengine.StoredConflict, localJSON, serverJSON []byte) *settings.SyncSettled {

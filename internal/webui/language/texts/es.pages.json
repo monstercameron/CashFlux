@@ -7245,6 +7245,7 @@
 		"web.settings.sync.account.password": "Contraseña",
 		"web.settings.sync.activity": "Ver actividad",
 		"web.settings.sync.cloud": "CashFlux Cloud todavía no está disponible. Puedes usar un servidor propio.",
+		"web.settings.sync.combine.blocked": "El historial en ambos dispositivos ya no está lo bastante completo para combinarlos con seguridad. Elige una copia completa para conservar. Se guardan copias de ambos en Copia de seguridad y archivos.",
 		"web.settings.sync.combine.except": "Combinar los dos conserva todo excepto:",
 		"web.settings.sync.combine.fewer": "Mostrar menos",
 		"web.settings.sync.combine.keepsAll": "Combinar los dos conserva todo de los dos dispositivos.",

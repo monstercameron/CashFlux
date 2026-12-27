@@ -7,19 +7,27 @@ package websync_test
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/auditlog"
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/syncengine"
+	"github.com/monstercameron/CashFlux/internal/transfer"
 )
 
 func seedReviewHouseholdWithSpare(t *testing.T) []byte {
@@ -256,6 +264,261 @@ func TestM1RefusedKeepLocalFollowedByCombineKeepsPendingChanges(t *testing.T) {
 				}
 				if len(summary.Dropped) != 1 || summary.Dropped[0].Command != "accounts.remove" {
 					t.Fatalf("%s: expected accounts.remove dropped, got %+v", tc.name, summary.Dropped)
+				}
+			}
+		})
+	})
+}
+
+func seedReviewHouseholdWithAutopost(t *testing.T) []byte {
+	t.Helper()
+	ds, err := store.Import(seedReviewHouseholdWithSpare(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 3 {
+		ds.Recurring = append(ds.Recurring, domain.Recurring{
+			ID: fmt.Sprintf("auto%d", i), Label: fmt.Sprintf("Auto %d", i),
+			AccountID: "chk", CategoryID: "c1", Autopost: true,
+			Amount: money.New(-int64(1200+i), "USD"), Cadence: domain.CadenceWeekly, NextDue: reviewDay(9 - i),
+		})
+	}
+	if ds.KV == nil {
+		ds.KV = map[string]string{}
+	}
+	ds.KV[bills.PaidKey] = `{"recurring:old|2026-01-01":1767225600}`
+	raw, err := store.Export(ds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+func assertReviewPaidMarksMatchPayments(t *testing.T, ds store.Dataset) {
+	t.Helper()
+	txs := make(map[string]bool, len(ds.Transactions))
+	for _, tx := range ds.Transactions {
+		txs[tx.ID] = true
+	}
+	var paid map[string]json.RawMessage
+	_ = json.Unmarshal([]byte(ds.KV[bills.PaidKey]), &paid)
+	for k := range paid {
+		if !strings.HasPrefix(k, "recurring:") || strings.HasPrefix(k, "recurring:old|") {
+			continue
+		}
+		rest := strings.TrimPrefix(k, "recurring:")
+		id, dayStr, ok := strings.Cut(rest, "|")
+		if !ok {
+			continue
+		}
+		due, err := time.Parse("2006-01-02", dayStr)
+		if err != nil {
+			continue
+		}
+		txID := transfer.RowID(bills.BookingID(id, due), "transaction")
+		if !txs[txID] {
+			t.Fatalf("bill %s due %s is marked paid without its payment transaction (paid=%s)", id, dayStr, ds.KV[bills.PaidKey])
+		}
+	}
+}
+
+// M2: History housekeeping (90d/20MB/12m) is device-local, never enters outbox or causes conflicts,
+// Combine both never drops a command without values (the side WITH values gives way), and if both
+// sides lack values Combine both is blocked cleanly instead of guessing.
+func TestM2HistoryHousekeepingAndOldHistoryCombineRules(t *testing.T) {
+	t.Run("trim-history-is-never-sent-to-other-devices", func(t *testing.T) {
+		now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+		e := auditlog.Entry{
+			ID: "old-1", At: now.AddDate(0, -4, 0), Command: "transactions.edit", Action: "updated",
+			Changes: auditlog.Changes{{Table: "transactions", ID: "x1", Before: "a", After: "b", Fields: []auditlog.FieldValues{{Key: "note", Before: json.RawMessage(`"a"`), After: json.RawMessage(`"b"`)}}}},
+		}
+		rawBefore, _ := json.Marshal(e)
+		rawPruned, _ := json.Marshal(e.WithoutValues())
+		out := appstate.ChangesForOthers([]store.RecordChange{
+			{Table: "audit_log", ID: e.ID, Before: rawBefore, After: rawPruned},
+			{Table: "audit_log", ID: "very-old", Before: rawBefore, After: nil},
+		})
+		if len(out) != 0 {
+			t.Fatalf("ChangesForOthers leaked TrimHistory housekeeping changes: %+v", out)
+		}
+	})
+
+	t.Run("side-with-values-gives-way-to-pruned-side-without-leaving-paid-marks", func(t *testing.T) {
+		r2WithTimeout(t, 90*time.Second, func(ctx context.Context) {
+			var jump atomic.Int64
+			clock := func() time.Time { return time.Now().Add(time.Duration(jump.Load())) }
+			srv := newR2ServerWay(t, false)
+			aDev := bootR2Device(t, ctx, srv, "m2c-a", r2BootOpts{setPasscode: true})
+			aDev.app.SetClock(clock)
+			if err := aDev.app.ImportJSON(seedReviewHouseholdWithAutopost(t)); err != nil {
+				t.Fatal(err)
+			}
+			aDev.signInAndStart(ctx, srv, "m2c", true, "")
+			wsID := r2ServerWorkspaceID(t, ctx, aDev)
+			bDev := bootR2Device(t, ctx, srv, "m2c-b", r2BootOpts{setPasscode: true})
+			bDev.app.SetClock(clock)
+			bDev.signInAndStart(ctx, srv, "m2c", false, wsID)
+			cDev := bootR2Device(t, ctx, srv, "m2c-c", r2BootOpts{setPasscode: true})
+			cDev.app.SetClock(clock)
+			cDev.signInAndStart(ctx, srv, "m2c", false, wsID)
+			a, b, c := wrapReviewDevice(t, aDev), wrapReviewDevice(t, bDev), wrapReviewDevice(t, cDev)
+			reviewSettleAll(ctx, a, b, c)
+
+			// A posts 6 due bills and syncs to C. B, offline, pays 1 of them.
+			if _, err := a.host.Recurring.PostDue(ctx); err != nil {
+				t.Fatal(err)
+			}
+			a.sync(ctx)
+			c.sync(ctx)
+			if _, err := b.host.Recurring.Pay(ctx, recurring.Payment{ID: "auto0", Due: reviewDay(9)}); err != nil {
+				t.Fatal(err)
+			}
+
+			// 100 days pass; A trims history (losing PostDue's field values), then settles an
+			// unrelated conflict with C so the server holds A's pruned snapshot. B still has values.
+			jump.Add(int64(100 * 24 * time.Hour))
+			if _, err := a.host.Kernel.TrimHistory(ctx); err != nil {
+				t.Fatal(err)
+			}
+			a.editNote(ctx, "x00005", "a-unrelated")
+			c.editNote(ctx, "x00005", "c-unrelated")
+			c.sync(ctx)
+			if st := a.sync(ctx); st != settings.SyncConflict {
+				t.Fatalf("expected unrelated conflict on A, got %s", st)
+			}
+			aConf, err := a.syncer.Conflict(ctx)
+			a.must("conflict A", err)
+			if err := a.syncer.Resolve(ctx, aConf.ID, settings.ResolveHere); err != nil {
+				t.Fatalf("resolve A: %v", err)
+			}
+			c.sync(ctx)
+
+			if st := b.sync(ctx); st != settings.SyncConflict {
+				t.Fatalf("expected conflict on B, got %s", st)
+			}
+			conf, err := b.syncer.Conflict(ctx)
+			b.must("conflict B", err)
+			if conf.CombineBlocked {
+				t.Fatalf("Combine should be available when B still has values")
+			}
+			if !slices.ContainsFunc(conf.CombineDrops, func(d settings.DroppedChange) bool { return d.Kind == "paid" }) {
+				t.Fatalf("expected B's unpruned bill payment to give way and be named in preview, got %+v", conf.CombineDrops)
+			}
+			if err := b.combine(ctx); err != nil {
+				t.Fatalf("combine B: %v", err)
+			}
+			reviewSettleAll(ctx, a, b, c)
+			assertReviewSame(t, a, b, c)
+			assertReviewPaidMarksMatchPayments(t, b.data())
+		})
+	})
+
+	t.Run("both-sides-lacking-values-blocks-combine-safely", func(t *testing.T) {
+		r2WithTimeout(t, 90*time.Second, func(ctx context.Context) {
+			var jump atomic.Int64
+			clock := func() time.Time { return time.Now().Add(time.Duration(jump.Load())) }
+			srv := newR2ServerWay(t, false)
+			aDev := bootR2Device(t, ctx, srv, "m2d-a", r2BootOpts{setPasscode: true})
+			aDev.app.SetClock(clock)
+			if err := aDev.app.ImportJSON(seedReviewHouseholdWithAutopost(t)); err != nil {
+				t.Fatal(err)
+			}
+			aDev.signInAndStart(ctx, srv, "m2d", true, "")
+			wsID := r2ServerWorkspaceID(t, ctx, aDev)
+			bDev := bootR2Device(t, ctx, srv, "m2d-b", r2BootOpts{setPasscode: true})
+			bDev.app.SetClock(clock)
+			bDev.signInAndStart(ctx, srv, "m2d", false, wsID)
+			cDev := bootR2Device(t, ctx, srv, "m2d-c", r2BootOpts{setPasscode: true})
+			cDev.app.SetClock(clock)
+			cDev.signInAndStart(ctx, srv, "m2d", false, wsID)
+			a, b, c := wrapReviewDevice(t, aDev), wrapReviewDevice(t, bDev), wrapReviewDevice(t, cDev)
+			reviewSettleAll(ctx, a, b, c)
+
+			if _, err := a.host.Recurring.PostDue(ctx); err != nil {
+				t.Fatal(err)
+			}
+			a.sync(ctx)
+			c.sync(ctx)
+			if _, err := b.host.Recurring.Pay(ctx, recurring.Payment{ID: "auto0", Due: reviewDay(9)}); err != nil {
+				t.Fatal(err)
+			}
+
+			// 100 days pass and BOTH A (on server snapshot) and B have pruned values.
+			jump.Add(int64(100 * 24 * time.Hour))
+			if _, err := a.host.Kernel.TrimHistory(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := b.host.Kernel.TrimHistory(ctx); err != nil {
+				t.Fatal(err)
+			}
+			a.editNote(ctx, "x00005", "a-unrelated")
+			c.editNote(ctx, "x00005", "c-unrelated")
+			c.sync(ctx)
+			if st := a.sync(ctx); st != settings.SyncConflict {
+				t.Fatalf("expected unrelated conflict on A, got %s", st)
+			}
+			aConf, err := a.syncer.Conflict(ctx)
+			a.must("conflict A", err)
+			if err := a.syncer.Resolve(ctx, aConf.ID, settings.ResolveHere); err != nil {
+				t.Fatalf("resolve A: %v", err)
+			}
+			c.sync(ctx)
+
+			if st := b.sync(ctx); st != settings.SyncConflict {
+				t.Fatalf("expected conflict on B, got %s", st)
+			}
+			conf, err := b.syncer.Conflict(ctx)
+			b.must("conflict B", err)
+			if !conf.CombineBlocked {
+				t.Fatalf("expected CombineBlocked=true when both colliding sides lack history values")
+			}
+			if err := b.syncer.Resolve(ctx, conf.ID, settings.ResolveCombine); err == nil {
+				t.Fatalf("expected ResolveCombine to be refused when CombineBlocked=true")
+			}
+			// Whole-copy resolution still settles cleanly with valid marks.
+			if err := b.syncer.Resolve(ctx, conf.ID, settings.ResolveServer); err != nil {
+				t.Fatalf("ResolveServer failed: %v", err)
+			}
+			reviewSettleAll(ctx, a, b, c)
+			assertReviewSame(t, a, b, c)
+			assertReviewPaidMarksMatchPayments(t, b.data())
+		})
+	})
+
+	t.Run("trim-history-on-idle-device-causes-no-conflict", func(t *testing.T) {
+		r2WithTimeout(t, 60*time.Second, func(ctx context.Context) {
+			var jump atomic.Int64
+			clock := func() time.Time { return time.Now().Add(time.Duration(jump.Load())) }
+			srv := newR2ServerWay(t, false)
+			aDev := bootR2Device(t, ctx, srv, "m2a-a", r2BootOpts{setPasscode: true})
+			aDev.app.SetClock(clock)
+			if err := aDev.app.ImportJSON(seedReviewHouseholdWithAutopost(t)); err != nil {
+				t.Fatal(err)
+			}
+			aDev.signInAndStart(ctx, srv, "m2a", true, "")
+			bDev := bootR2Device(t, ctx, srv, "m2a-b", r2BootOpts{setPasscode: true})
+			bDev.app.SetClock(clock)
+			bDev.signInAndStart(ctx, srv, "m2a", false, r2ServerWorkspaceID(t, ctx, aDev))
+			a, b := wrapReviewDevice(t, aDev), wrapReviewDevice(t, bDev)
+			reviewSettleAll(ctx, a, b)
+
+			a.editNote(ctx, "x00001", "old-edit")
+			reviewSettleAll(ctx, a, b)
+
+			jump.Add(int64(100 * 24 * time.Hour))
+			if _, err := a.host.Kernel.TrimHistory(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if st := a.sync(ctx); st != settings.SyncDone {
+				t.Fatalf("A sync after TrimHistory = %s, want done", st)
+			}
+			if st := b.sync(ctx); st != settings.SyncDone {
+				t.Fatalf("B sync after A TrimHistory = %s, want done", st)
+			}
+			// B's copy of the audit entry must stay unpruned because A's TrimHistory never synced.
+			for _, e := range b.data().AuditEntries {
+				if e.Dropped {
+					t.Fatalf("A's TrimHistory housekeeping leaked to B on entry %s", e.ID)
 				}
 			}
 		})

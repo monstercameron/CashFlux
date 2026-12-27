@@ -343,3 +343,40 @@ func reapplyWinningStaleLists(
 		}
 	}
 }
+
+func liveWinningIndexes(
+	choice map[RecordKey]MergePreference,
+	localCoupled, serverCoupled, stale []auditlog.Entry,
+	identicalPairs []identicalPair,
+	localTrans, serverTrans map[string]map[RecordKey][2]string,
+) (undoneLocal, undoneServer map[string]bool, localWinIdx, serverWinIdx commandIndex) {
+	allLocalDiverged := localCoupled
+	if len(stale) > 0 {
+		allLocalDiverged = append(slices.Clone(localCoupled), stale...)
+	}
+	undoneLocal, _ = undoneEntryMap(allLocalDiverged)
+	undoneServer, _ = undoneEntryMap(serverCoupled)
+	var liveLocalWinners, liveServerWinners []auditlog.Entry
+	for _, p := range identicalPairs {
+		if p.undo == nil {
+			liveLocalWinners = append(liveLocalWinners, p.local)
+			liveServerWinners = append(liveServerWinners, p.server)
+		}
+	}
+	for _, e := range localCoupled {
+		if choice[RecordKey{Table: auditLogTable, ID: e.ID}] != PreferServer && !undoneLocal[e.ID] {
+			liveLocalWinners = append(liveLocalWinners, e)
+		}
+	}
+	for _, e := range stale {
+		if choice[RecordKey{Table: auditLogTable, ID: e.ID}] == PreferLocal && !undoneLocal[e.ID] {
+			liveLocalWinners = append(liveLocalWinners, e)
+		}
+	}
+	for _, e := range serverCoupled {
+		if choice[RecordKey{Table: auditLogTable, ID: e.ID}] != PreferLocal && !undoneServer[e.ID] {
+			liveServerWinners = append(liveServerWinners, e)
+		}
+	}
+	return undoneLocal, undoneServer, newCommandIndex(liveLocalWinners, localTrans), newCommandIndex(liveServerWinners, serverTrans)
+}

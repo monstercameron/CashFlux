@@ -262,7 +262,16 @@ func (r *Routines) work(ctx context.Context) {
 		r.everything(ctx)
 	}
 	if tidy && may {
-		if _, err := r.host.Kernel.TrimHistory(ctx); err != nil {
+		if unsynced, wait := r.o.Unsynced(); unsynced {
+			// Do not prune history while unsent changes, an open conflict, or an unfinished
+			// opening sync exist; retry once sync catches up.
+			r.mu.Lock()
+			r.cleared = ""
+			r.mu.Unlock()
+			if wait > 0 {
+				r.lookAfter(wait)
+			}
+		} else if _, err := r.host.Kernel.TrimHistory(ctx); err != nil {
 			r.o.Log.WarnContext(ctx, "the history was not cleared up", "err", err)
 		}
 	}

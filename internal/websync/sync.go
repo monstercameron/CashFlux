@@ -321,6 +321,9 @@ func (s *Sync) KeepUnsent(bookID string, changes []store.RecordChange, whole boo
 	if !s.o.AllowUpload || s.isSample() {
 		return func() {}, nil
 	}
+	if !whole {
+		changes = appstate.ChangesForOthers(changes)
+	}
 	if !whole && len(changes) == 0 {
 		return func() {}, nil
 	}
@@ -446,7 +449,9 @@ func (s *Sync) Syncing() bool {
 }
 
 // Unsynced implements routines.Options.Unsynced: it reports whether remote changes may still
-// be arriving or an unresolved conflict is waiting before local routines should run.
+// be arriving, an unresolved conflict is waiting, or this device has unsent/offline sync state.
+// A zero wait means routines that only wait for a brief opening sync do not stall, while history
+// trimming still holds off until sync is settled.
 func (s *Sync) Unsynced() (bool, time.Duration) {
 	if err := s.syncBook(); err != nil {
 		return false, 0
@@ -455,6 +460,7 @@ func (s *Sync) Unsynced() (bool, time.Duration) {
 	known := s.stateKnown
 	st := s.persisted
 	caughtUp := s.caughtUp
+	offline := s.offline
 	phase := s.lastStatus.Phase
 	pending := s.lastStatus.Pending
 	s.mu.Unlock()
@@ -464,19 +470,28 @@ func (s *Sync) Unsynced() (bool, time.Duration) {
 	}
 	tabState := s.o.Tab.Now()
 	if tabState.Kind != connection.SignedIn {
+		if tabState.Kind == connection.Unreachable {
+			return true, 0
+		}
 		return false, 0
 	}
 	if s.identityMismatch(st, tabState) {
 		return false, 0
 	}
+	if offline || phase == syncstate.PhaseOffline || phase == syncstate.PhaseError {
+		return true, 0
+	}
 	if phase == syncstate.PhaseConflict {
-		return true, unsyncedWait
+		return true, 0
 	}
 	if scope, err := s.matchingScope(); err == nil {
 		if c, err := (drawerStore{drawer: s.o.Drawer}).LoadConflict(scope); err == nil && c != nil {
-			return true, unsyncedWait
+			return true, 0
 		}
 		if s.unsent.Waits(scope) {
+			return true, unsyncedWait
+		}
+		if entries, err := (drawerStore{drawer: s.o.Drawer}).LoadOutbox(); err == nil && len(syncengine.OutboxForScope(entries, scope)) > 0 {
 			return true, unsyncedWait
 		}
 	}
@@ -492,6 +507,9 @@ func (s *Sync) Unsynced() (bool, time.Duration) {
 func (s *Sync) Committed(_ context.Context, receipt kernel.Receipt) {
 	if receipt.Command == "lock.set" || receipt.Command == "lock.remove" || receipt.Command == "lock.lock" {
 		s.ForgetPasscode()
+		return
+	}
+	if receipt.Command == "history.trim" {
 		return
 	}
 	if receipt.Command == device.CommandEnter || receipt.Command == device.CommandFollow || receipt.Command == device.CommandErase {
@@ -2574,7 +2592,7 @@ func (s *Sync) classifySyncError(err error) error {
 		return invalid("passcode", settings.ProblemPasscode)
 	case errors.Is(err, syncengine.ErrDataProtectionRequired):
 		return invalid("", settings.ProblemNoLock)
-	case errors.Is(err, syncengine.ErrConflictCopyOutdated), errors.Is(err, syncengine.ErrNoActiveConflict):
+	case errors.Is(err, syncengine.ErrConflictCopyOutdated), errors.Is(err, syncengine.ErrNoActiveConflict), errors.Is(err, syncengine.ErrCombineUnavailable):
 		return kernel.ErrConflict
 	case isWorkspaceDeleted(err):
 		s.markWorkspaceDeleted()

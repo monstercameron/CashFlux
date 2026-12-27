@@ -113,7 +113,7 @@ func pendingAuditPartition(localEntries, serverEntries []auditlog.Entry, localPe
 	added := make(map[string]bool)
 	cleared := make(map[string]bool)
 	for _, c := range flatten(localPending) {
-		if c.Table != auditLogTable {
+		if c.Table != auditLogTable || isHistoryHousekeeping(c) {
 			continue
 		}
 		if c.Before == nil && c.After != nil {
@@ -193,12 +193,6 @@ func entrySignature(e auditlog.Entry, trans map[RecordKey][2]string) [32]byte {
 		h.Write(n[:])
 		h.Write([]byte(s))
 	}
-	writeBytes := func(b []byte) {
-		var n [8]byte
-		binary.LittleEndian.PutUint64(n[:], uint64(len(b)))
-		h.Write(n[:])
-		h.Write(b)
-	}
 	writeStr(e.Command)
 	writeStr(e.Action)
 	if e.Whole {
@@ -227,13 +221,10 @@ func entrySignature(e auditlog.Entry, trans map[RecordKey][2]string) [32]byte {
 			writeTimestampListSig(c, trans, writeStr)
 			continue
 		}
+		// Before/After are SHA-256 digests of the full record JSON, so omitting Fields lets a
+		// pruned entry (Dropped=true) match its unpruned counterpart on another device.
 		writeStr(c.Before)
 		writeStr(c.After)
-		for _, f := range c.Fields {
-			writeStr(f.Key)
-			writeBytes(compactJSON(f.Before))
-			writeBytes(compactJSON(f.After))
-		}
 	}
 	var out [32]byte
 	copy(out[:], h.Sum(nil))
@@ -392,7 +383,10 @@ func sameCommandBody(a, b auditlog.Entry, aTrans, bTrans map[RecordKey][2]string
 			}
 			continue
 		}
-		if xa.Before != xb.Before || xa.After != xb.After || !sameFieldValues(xa.Fields, xb.Fields) {
+		if xa.Before != xb.Before || xa.After != xb.After {
+			return false
+		}
+		if !a.Dropped && !b.Dropped && !sameFieldValues(xa.Fields, xb.Fields) {
 			return false
 		}
 	}

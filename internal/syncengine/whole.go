@@ -64,12 +64,14 @@ type wholePlan struct {
 	adjustedLists map[RecordKey]bool         // saved lists touched by at least one losing command
 	kept          int                        // diverged commands kept by this plan
 	dropped       []auditlog.Entry           // diverged commands dropped by this plan, newest first
+	blocked       bool                       // true when colliding commands on both sides cannot be taken back cleanly
 }
 
 // CombinePreview summarizes which commands Combine both will keep and drop before a person chooses.
 type CombinePreview struct {
 	Kept    int
 	Dropped []auditlog.Entry
+	Blocked bool
 }
 
 // PreviewCombine computes what MergeDatasets will keep and drop for the given conflict without
@@ -99,7 +101,7 @@ func PreviewCombineDatasetsAt(localDS, serverDS store.Dataset, localPending []st
 		prefer = PreferLocal
 	}
 	plan := buildWholePlan(localDS, serverDS, localPending, colliding, prefer, refTime)
-	return CombinePreview{Kept: plan.kept, Dropped: plan.dropped}
+	return CombinePreview{Kept: plan.kept, Dropped: plan.dropped, Blocked: plan.blocked}
 }
 
 func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.RecordChange, colliding []RecordKey, prefer MergePreference, refTime time.Time) wholePlan {
@@ -129,7 +131,7 @@ func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.Record
 	// records; couple them so they either return whole or go whole.
 	stale := droppedElsewhere(localDS.AuditEntries, localEntries, serverDS.AuditEntries, serverInfo.coupled, len(localPending) > 0, localDS, serverDS, refTime)
 	uf := buildConflictGraph(localSide, serverSide, localInfo.coupled, serverInfo.coupled, stale)
-	choice := resolveComponentChoices(uf, forced, localInfo, serverInfo, serverSide, localPending, colliding, localIdenticalOnlyKeys, serverIdenticalOnlyKeys, prefer)
+	choice, blocked := resolveComponentChoices(uf, forced, localInfo, serverInfo, localTrans, serverTrans, serverSide, localPending, colliding, localIdenticalOnlyKeys, serverIdenticalOnlyKeys, prefer)
 	keepUsedAccounts(choice, forced, localSide, serverSide, localDS, serverDS, localPending, prefer)
 	dropForcedAccountDeletions(choice, forced, localInfo, serverInfo)
 	resolveIdenticalPairs(choice, identicalPairs, localIdenticalOnlyKeys, serverIdenticalOnlyKeys, localDS, serverDS, prefer)
@@ -144,6 +146,7 @@ func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.Record
 		adjLocal:      adjLocal,
 		adjServer:     adjServer,
 		adjustedLists: adjustedLists,
+		blocked:       blocked,
 	}
 	applyDescriptivePlan(&plan, localSide, serverSide, localInfo, serverInfo, prefer)
 	summarizeWholePlan(&plan, localDS, localInfo, serverInfo, stale, identicalPairs, localTrans, serverTrans)
@@ -195,19 +198,28 @@ func resolveComponentChoices(
 	uf *disjointSet,
 	forced map[RecordKey]MergePreference,
 	localInfo, serverInfo divergedInfo,
+	localTrans, serverTrans map[string]map[RecordKey][2]string,
 	serverSide side,
 	localPending []store.RecordChange,
 	colliding []RecordKey,
 	localIdenticalOnlyKeys, serverIdenticalOnlyKeys map[RecordKey]bool,
 	prefer MergePreference,
-) map[RecordKey]MergePreference {
+) (map[RecordKey]MergePreference, bool) {
 	pendingByKey := make(map[RecordKey]store.RecordChange, len(localPending))
-	for _, c := range flatten(localPending) {
+	for _, c := range filterNonHousekeeping(flatten(localPending)) {
 		pendingByKey[RecordKey{Table: c.Table, ID: c.ID}] = c
 	}
 	collidingSet := make(map[RecordKey]bool, len(colliding))
 	for _, k := range colliding {
 		collidingSet[k] = true
+	}
+	localByID := make(map[string]auditlog.Entry, len(localInfo.coupled))
+	for _, e := range localInfo.coupled {
+		localByID[e.ID] = e
+	}
+	serverByID := make(map[string]auditlog.Entry, len(serverInfo.coupled))
+	for _, e := range serverInfo.coupled {
+		serverByID[e.ID] = e
 	}
 	components := map[RecordKey][]RecordKey{}
 	for k := range uf.parent {
@@ -215,18 +227,18 @@ func resolveComponentChoices(
 		components[root] = append(components[root], k)
 	}
 	choice := maps.Clone(forced)
+	blocked := false
 	for _, root := range sortedKeys(components) {
 		keys := components[root]
 		localTouches, serverTouches := false, false
 		for _, k := range keys {
 			if localInfo.coupledKeys[k] {
 				localTouches = true
-			} else if c, ok := pendingByKey[k]; ok && !localIdenticalOnlyKeys[k] && !(k.Table == budgetTable && localInfo.budgetDescOnly[k.ID]) {
+			}
+			if c, ok := pendingByKey[k]; ok && !localIdenticalOnlyKeys[k] && !(k.Table == budgetTable && localInfo.budgetDescOnly[k.ID]) {
 				localTouches = true
-				if k.Table == transactionTable {
-					if t, there := serverSide.transactions[k.ID]; there == (c.Before == nil) || there && !sameRecord(c.Before, t) {
-						serverTouches = true
-					}
+				if serverChangedSince(serverSide, k, c.Before) {
+					serverTouches = true
 				}
 			}
 			if serverInfo.coupledKeys[k] {
@@ -238,7 +250,18 @@ func resolveComponentChoices(
 		var winner MergePreference
 		switch {
 		case localTouches && serverTouches:
-			winner = prefer
+			localLocked, serverLocked := componentLocks(keys, localByID, serverByID, localTrans, serverTrans, len(localInfo.coupled) > 0, len(serverInfo.coupled) > 0)
+			switch {
+			case localLocked && serverLocked:
+				blocked = true
+				winner = prefer
+			case localLocked:
+				winner = PreferLocal
+			case serverLocked:
+				winner = PreferServer
+			default:
+				winner = prefer
+			}
 		case localTouches:
 			winner = PreferLocal
 		case serverTouches:
@@ -252,7 +275,7 @@ func resolveComponentChoices(
 			}
 		}
 	}
-	return choice
+	return choice, blocked
 }
 
 func resolveIdenticalPairs(
@@ -262,13 +285,16 @@ func resolveIdenticalPairs(
 	localDS, serverDS store.Dataset,
 	prefer MergePreference,
 ) {
-	// Keep the earlier of two identical commands so later follow-up edits on either device stay
-	// chronologically after it and remain undoable. When both devices also undid the command, keep
-	// the undo from the same side so its Undoes target stays valid.
+	// Keep the copy that still has values first, then the earlier of two identical commands so
+	// later follow-up edits on either device stay chronologically after it and remain undoable.
 	for _, pair := range identicalPairs {
 		le, se := pair.local, pair.server
 		keepSide := prefer
 		switch {
+		case !le.Dropped && !le.Whole && (se.Dropped || se.Whole):
+			keepSide = PreferLocal
+		case !se.Dropped && !se.Whole && (le.Dropped || le.Whole):
+			keepSide = PreferServer
 		case le.At.Before(se.At):
 			keepSide = PreferLocal
 		case se.At.Before(le.At):
@@ -374,43 +400,6 @@ func summarizeWholePlan(
 	plan.dropped = dropped
 }
 
-func liveWinningIndexes(
-	choice map[RecordKey]MergePreference,
-	localCoupled, serverCoupled, stale []auditlog.Entry,
-	identicalPairs []identicalPair,
-	localTrans, serverTrans map[string]map[RecordKey][2]string,
-) (undoneLocal, undoneServer map[string]bool, localWinIdx, serverWinIdx commandIndex) {
-	allLocalDiverged := localCoupled
-	if len(stale) > 0 {
-		allLocalDiverged = append(slices.Clone(localCoupled), stale...)
-	}
-	undoneLocal, _ = undoneEntryMap(allLocalDiverged)
-	undoneServer, _ = undoneEntryMap(serverCoupled)
-	var liveLocalWinners, liveServerWinners []auditlog.Entry
-	for _, p := range identicalPairs {
-		if p.undo == nil {
-			liveLocalWinners = append(liveLocalWinners, p.local)
-			liveServerWinners = append(liveServerWinners, p.server)
-		}
-	}
-	for _, e := range localCoupled {
-		if choice[RecordKey{Table: auditLogTable, ID: e.ID}] != PreferServer && !undoneLocal[e.ID] {
-			liveLocalWinners = append(liveLocalWinners, e)
-		}
-	}
-	for _, e := range stale {
-		if choice[RecordKey{Table: auditLogTable, ID: e.ID}] == PreferLocal && !undoneLocal[e.ID] {
-			liveLocalWinners = append(liveLocalWinners, e)
-		}
-	}
-	for _, e := range serverCoupled {
-		if choice[RecordKey{Table: auditLogTable, ID: e.ID}] != PreferLocal && !undoneServer[e.ID] {
-			liveServerWinners = append(liveServerWinners, e)
-		}
-	}
-	return undoneLocal, undoneServer, newCommandIndex(liveLocalWinners, localTrans), newCommandIndex(liveServerWinners, serverTrans)
-}
-
 // applyDescriptivePlan preserves purely descriptive budget edits (such as renames or notes) when
 // they do not collide with the winning side's edits to the same fields, and drops audit entries of
 // losing descriptive edits.
@@ -505,6 +494,9 @@ func resolveDescriptiveAudit(
 // commands). pending are the local changes the merge would replay.
 func keepWhole(localDS, serverDS store.Dataset, localPending, toReplay []store.RecordChange, colliding []RecordKey, prefer MergePreference, refTime time.Time) ([]store.RecordChange, wholePlan, error) {
 	plan := buildWholePlan(localDS, serverDS, localPending, colliding, prefer, refTime)
+	if plan.blocked {
+		return nil, plan, ErrCombineUnavailable
+	}
 	localReader := &recordReader{ds: localDS}
 	defer localReader.close()
 	serverReader := &recordReader{ds: serverDS}
@@ -548,6 +540,9 @@ func keepWhole(localDS, serverDS store.Dataset, localPending, toReplay []store.R
 // incremental conflict merges.
 func keepWholeSnapshot(localDS, serverDS store.Dataset, prefer MergePreference, refTime time.Time) ([]store.RecordChange, wholePlan, error) {
 	plan := buildWholePlan(localDS, serverDS, nil, nil, prefer, refTime)
+	if plan.blocked {
+		return nil, plan, ErrCombineUnavailable
+	}
 	if len(plan.choice) == 0 {
 		return nil, plan, nil
 	}

@@ -53,6 +53,35 @@ type ReconcileResult struct {
 	Units currency.Units
 }
 
+// isHistoryHousekeeping reports whether c is an audit_log deletion or value-pruning update from
+// Kernel.TrimHistory. Housekeeping belongs to each device and never syncs, collides, or counts.
+func isHistoryHousekeeping(c store.RecordChange) bool {
+	if c.Table != auditLogTable || c.Before == nil {
+		return false
+	}
+	if c.After == nil {
+		return true
+	}
+	var e auditlog.Entry
+	if json.Unmarshal(c.After, &e) != nil {
+		return false
+	}
+	return e.Dropped || e.Whole || e.Command == "history.trim"
+}
+
+func filterNonHousekeeping(changes []store.RecordChange) []store.RecordChange {
+	if len(changes) == 0 {
+		return nil
+	}
+	out := make([]store.RecordChange, 0, len(changes))
+	for _, c := range changes {
+		if !isHistoryHousekeeping(c) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
 // ReconcileBatches compares unpushed local changes against decrypted remote
 // batches (already filtered to exclude this device's own acked change IDs).
 // Non-overlapping record edits auto-merge cleanly; overlapping record edits or
@@ -61,6 +90,7 @@ func ReconcileBatches(localPending []store.RecordChange, localHasSnapshot bool, 
 	if len(remote) == 0 {
 		return ReconcileResult{}
 	}
+	localPending = filterNonHousekeeping(localPending)
 	localDirty := len(localPending) > 0 || localHasSnapshot
 	localKeys := make(map[RecordKey]struct{}, len(localPending))
 	for _, c := range localPending {
@@ -82,7 +112,7 @@ func ReconcileBatches(localPending []store.RecordChange, localHasSnapshot bool, 
 	if res.HasConflict {
 		// Record any overlapping record keys for conflict diagnostics too.
 		for _, batch := range remote {
-			for _, c := range batch.Changes {
+			for _, c := range filterNonHousekeeping(batch.Changes) {
 				k := RecordKey{Table: c.Table, ID: c.ID}
 				if _, ok := localKeys[k]; ok {
 					collidingSet[k] = struct{}{}
@@ -110,7 +140,7 @@ func ReconcileBatches(localPending []store.RecordChange, localHasSnapshot bool, 
 	var toApply []store.RecordChange
 	for i := startIdx; i < len(remote); i++ {
 		batch := remote[i]
-		for _, c := range store.CoalesceChanges(batch.Changes) {
+		for _, c := range filterNonHousekeeping(store.CoalesceChanges(batch.Changes)) {
 			k := RecordKey{Table: c.Table, ID: c.ID}
 			if _, ok := localKeys[k]; ok {
 				collidingSet[k] = struct{}{}
@@ -170,7 +200,7 @@ func crossed(log []logEntry) (keys []RecordKey, conflict bool) {
 	theirs, found := map[RecordKey]struct{}{}, map[RecordKey]struct{}{}
 	snapshot, any := false, false
 	for _, entry := range log {
-		changes := store.CoalesceChanges(entry.batch.Changes)
+		changes := filterNonHousekeeping(store.CoalesceChanges(entry.batch.Changes))
 		if !entry.own {
 			if entry.batch.Kind == BatchKindSnapshot {
 				any, snapshot = true, true

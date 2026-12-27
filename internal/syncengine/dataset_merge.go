@@ -67,6 +67,10 @@ func mergeAuditEntries(base, overlay []auditlog.Entry) []auditlog.Entry {
 				if item.Command == "sync.join" && out[pos].Command == "sync.join" && out[pos].At.Before(item.At) {
 					continue
 				}
+				// Never overwrite an entry that still has its field values with a pruned copy.
+				if !out[pos].Dropped && !out[pos].Whole && (item.Dropped || item.Whole) {
+					continue
+				}
 				out[pos] = item
 				continue
 			}

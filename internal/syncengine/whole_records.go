@@ -54,6 +54,7 @@ type side struct {
 	accounts     map[string]domain.Account
 	transactions map[string]domain.Transaction
 	budgets      map[string]domain.Budget
+	recurring    map[string]domain.Recurring
 	groups       map[string][]string // the transactions of a transfer
 }
 
@@ -62,6 +63,7 @@ func sideOf(ds store.Dataset) side {
 		accounts:     map[string]domain.Account{},
 		transactions: map[string]domain.Transaction{},
 		budgets:      map[string]domain.Budget{},
+		recurring:    map[string]domain.Recurring{},
 		groups:       map[string][]string{},
 	}
 	for _, a := range ds.Accounts {
@@ -76,7 +78,90 @@ func sideOf(ds store.Dataset) side {
 	for _, b := range ds.Budgets {
 		s.budgets[b.ID] = b
 	}
+	for _, r := range ds.Recurring {
+		s.recurring[r.ID] = r
+	}
 	return s
+}
+
+func serverChangedSince(s side, k RecordKey, before json.RawMessage) bool {
+	switch k.Table {
+	case transactionTable:
+		t, there := s.transactions[k.ID]
+		return there == (before == nil) || (there && !sameRecordVal(before, t))
+	case budgetTable:
+		b, there := s.budgets[k.ID]
+		return there == (before == nil) || (there && !sameRecordVal(before, b))
+	case accountTable:
+		a, there := s.accounts[k.ID]
+		return there == (before == nil) || (there && !sameRecordVal(before, a))
+	case "recurring":
+		r, there := s.recurring[k.ID]
+		return there == (before == nil) || (there && !sameRecordVal(before, r))
+	default:
+		return false
+	}
+}
+
+func sameRecordVal[T any](raw json.RawMessage, v T) bool {
+	var before T
+	if raw == nil || json.Unmarshal(raw, &before) != nil {
+		return false
+	}
+	a, errA := json.Marshal(before)
+	b, errB := json.Marshal(v)
+	return errA == nil && errB == nil && bytes.Equal(a, b)
+}
+
+// cannotTakeBack reports whether e cannot be rolled back cleanly because its field values were
+// pruned (Dropped/Whole) or a saved-list transition inside e could not be reconstructed.
+func cannotTakeBack(e auditlog.Entry, trans map[RecordKey][2]string) bool {
+	if e.Dropped || e.Whole {
+		return true
+	}
+	for _, c := range e.Changes {
+		if isSavedListKey(c.Table, c.ID) {
+			if _, ok := trans[RecordKey{Table: c.Table, ID: c.ID}]; !ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// componentLocks reports whether either side of a colliding component holds a command that cannot
+// be taken back cleanly (pruned values, missing saved-list delta, or a trimmed-away audit entry).
+func componentLocks(
+	keys []RecordKey,
+	localByID, serverByID map[string]auditlog.Entry,
+	localTrans, serverTrans map[string]map[RecordKey][2]string,
+	hasAnyLocalCoupled, hasAnyServerCoupled bool,
+) (localLocked, serverLocked bool) {
+	hasLocalEntry, hasServerEntry := false, false
+	for _, k := range keys {
+		if k.Table != auditLogTable {
+			continue
+		}
+		if e, ok := localByID[k.ID]; ok {
+			hasLocalEntry = true
+			if cannotTakeBack(e, localTrans[e.ID]) {
+				localLocked = true
+			}
+		}
+		if e, ok := serverByID[k.ID]; ok {
+			hasServerEntry = true
+			if cannotTakeBack(e, serverTrans[e.ID]) {
+				serverLocked = true
+			}
+		}
+	}
+	if hasLocalEntry && !hasServerEntry && hasAnyLocalCoupled {
+		serverLocked = true
+	}
+	if hasServerEntry && !hasLocalEntry && hasAnyServerCoupled {
+		localLocked = true
+	}
+	return localLocked, serverLocked
 }
 
 // recordReader lazily loads a Dataset into an in-memory SQLiteStore so any table's record can be

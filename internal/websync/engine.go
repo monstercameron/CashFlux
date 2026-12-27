@@ -136,7 +136,9 @@ func (s *Sync) Resolve(ctx context.Context, conflictID string, how settings.Reso
 		}
 		var summary syncengine.MergeSummary
 		summary, err = eng.ResolveMerge(ctx, syncengine.PreferLocal)
-		settled = settledSummaryCombine(summary, *renewed, localJSONForSummary, serverJSONForSummary)
+		if err == nil {
+			settled = settledSummaryCombine(summary, *renewed, localJSONForSummary, serverJSONForSummary)
+		}
 	case settings.ResolveServer:
 		err = eng.ResolveUseServer(ctx)
 		if err == nil {
@@ -951,7 +953,7 @@ func buildConflict(stored syncengine.StoredConflict, now time.Time) (settings.Co
 	for i, k := range diffs {
 		out.Differences[i] = k.d
 	}
-	out.CombineDrops = combineDropsPreview(stored, localDS, serverDS, now)
+	out.CombineDrops, out.CombineBlocked = combineDropsPreview(stored, localDS, serverDS, now)
 	return out, nil
 }
 

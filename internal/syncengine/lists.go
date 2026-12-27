@@ -381,6 +381,38 @@ func matchAddedObjectItem(current, wantHash string, hashOf func(string) string) 
 			return string(candRaw), string(remRaw), true
 		}
 	}
+	// Multi-bill first-ever PostDue writes several keys with the same timestamp in one commit;
+	// check equal-value groups against the exact SHA-256 record hash.
+	byVal := make(map[string][]string)
+	for _, k := range slices.Sorted(maps.Keys(curM)) {
+		v := string(compactJSON(curM[k]))
+		byVal[v] = append(byVal[v], k)
+	}
+	for _, v := range slices.Sorted(maps.Keys(byVal)) {
+		ks := byVal[v]
+		if len(ks) < 2 {
+			continue
+		}
+		cand := make(map[string]json.RawMessage, len(ks))
+		for _, k := range ks {
+			cand[k] = curM[k]
+		}
+		candRaw, err := json.Marshal(cand)
+		if err != nil {
+			continue
+		}
+		if hashOf(string(candRaw)) == wantHash {
+			rest := maps.Clone(curM)
+			for _, k := range ks {
+				delete(rest, k)
+			}
+			if len(rest) == 0 {
+				return string(candRaw), "", true
+			}
+			remRaw, _ := json.Marshal(rest)
+			return string(candRaw), string(remRaw), true
+		}
+	}
 	return "", current, false
 }
 

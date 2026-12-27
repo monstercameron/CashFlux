@@ -431,3 +431,43 @@ func TestAlertsAndHistory(t *testing.T) {
 		t.Error("the history is not cleared up")
 	}
 }
+
+// M2(b): History is never cleared while the device has unsent changes, an open conflict, or has
+// not finished its first sync (including when offline with wait=0). Once synced, it clears normally.
+func TestM2TrimHistoryWaitsWhileUnsynced(t *testing.T) {
+	c := newComputer()
+	w := c.window(t)
+	w.household(t)
+	w.bill(t, "Rent", "checking", date(20))
+	c.pass(5 * time.Minute)
+	_, err := w.host.Recurring.PostDue(t.Context())
+	ok(t, err)
+	c.sleep(20 * day)
+	oldest := slices.MinFunc(w.history(t), func(a, b auditlog.Entry) int { return a.At.Compare(b.At) })
+
+	// Offline / unsynced before first sync: wait=0, unsynced=true -> must NOT drop values or delete.
+	w.unsynced, w.wait = true, 0
+	c.sleep(100 * day)
+	found := false
+	for _, e := range w.history(t) {
+		if e.ID == oldest.ID {
+			found = true
+			if e.Dropped {
+				t.Fatal("TrimHistory cleared values while unsynced/offline")
+			}
+		}
+	}
+	if !found {
+		t.Fatal("TrimHistory deleted entry while unsynced/offline")
+	}
+
+	// Once synced, TrimHistory runs and clears old values.
+	w.unsynced, w.wait = false, 0
+	w.own.Look()
+	c.pass(5 * time.Minute)
+	for _, e := range w.history(t) {
+		if e.ID == oldest.ID && !e.Dropped {
+			t.Fatal("TrimHistory did not clear old values after sync finished")
+		}
+	}
+}

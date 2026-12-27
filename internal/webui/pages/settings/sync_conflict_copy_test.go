@@ -128,3 +128,23 @@ func TestSyncSettledAndLosingDeviceMessages(t *testing.T) {
 		s.WaitFor("kept account text", has(s, "Did not delete account Old account (used on the other device)"))
 	})
 }
+
+func TestM2CombineBlockedHidesCombineButtonAndExplainsWhy(t *testing.T) {
+	today := time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC)
+	s, _ := open(t, "/settings?view=cloud", func(f *fake) {
+		f.setStatus(&settings.SyncStatus{Today: today, State: settings.SyncConflict})
+		f.conflict = &settings.Conflict{
+			ID:             "c-blocked",
+			CombineBlocked: true,
+			Differences:    []settings.Difference{{Record: "transaction", Name: "Shop 1"}},
+		}
+	})
+	s.Find("button", "Choose").Click()
+	s.WaitFor("blocked copy", has(s, "no longer complete enough to combine safely"))
+	text := s.Text()
+	if strings.Contains(text, "Combine both") {
+		t.Errorf("Combine both button should not be offered when CombineBlocked=true:\n%s", text)
+	}
+	s.Find("button", "Keep the server's")
+	s.Find("button", "Keep this device's")
+}

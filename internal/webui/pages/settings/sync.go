@@ -251,32 +251,44 @@ func (p *page) conflict(ctx context.Context, close func()) h.Node {
 				}}
 			}
 			combine := end(settings.ResolveCombine, kit.Primary)
-			return design.Record(ctx, design.RecordOpts{
-				Answer: func(t *rx.Track) []design.Sentence {
-					out := []design.Sentence{design.Say("web.settings.sync.conflict.text")}
-					if len(now(t).CombineDrops) == 0 {
-						out = append(out, design.Say("web.settings.sync.combine.keepsAll"))
-					} else {
-						out = append(out, design.Say("web.settings.sync.combine.except"))
-					}
-					return out
+			diffSection := design.Section{
+				Title: kit.Msg("web.settings.sync.differs"),
+				Body: func(ctx context.Context) h.Node {
+					return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.settings.sync.differs"), Plain: true, Rows: func(t *rx.Track) []design.Row {
+						return differenceRows(ctx, now(t))
+					}})
 				},
-				Main:    &combine,
-				Actions: []widgets.Action{end(settings.ResolveServer, kit.Ghost), end(settings.ResolveHere, kit.Ghost)},
-				Sections: []design.Section{
-					{
-						Title: kit.Msg("web.settings.sync.combine.preview.title"),
-						Body:  func(ctx context.Context) h.Node { return combineDropsView(ctx, now, expanded) },
-					},
-					{
-						Title: kit.Msg("web.settings.sync.differs"),
-						Body: func(ctx context.Context) h.Node {
-							return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.settings.sync.differs"), Plain: true, Rows: func(t *rx.Track) []design.Row {
-								return differenceRows(ctx, now(t))
-							}})
+			}
+			return h.Key(func(t *rx.Track) bool { return now(t).CombineBlocked }, func(ctx context.Context, blocked bool) h.Node {
+				if blocked {
+					return design.Record(ctx, design.RecordOpts{
+						Answer: func(*rx.Track) []design.Sentence {
+							return []design.Sentence{design.Say("web.settings.sync.combine.blocked")}
 						},
+						Actions:  []widgets.Action{end(settings.ResolveServer, kit.Ghost), end(settings.ResolveHere, kit.Ghost)},
+						Sections: []design.Section{diffSection},
+					})
+				}
+				return design.Record(ctx, design.RecordOpts{
+					Answer: func(t *rx.Track) []design.Sentence {
+						out := []design.Sentence{design.Say("web.settings.sync.conflict.text")}
+						if len(now(t).CombineDrops) == 0 {
+							out = append(out, design.Say("web.settings.sync.combine.keepsAll"))
+						} else {
+							out = append(out, design.Say("web.settings.sync.combine.except"))
+						}
+						return out
 					},
-				},
+					Main:    &combine,
+					Actions: []widgets.Action{end(settings.ResolveServer, kit.Ghost), end(settings.ResolveHere, kit.Ghost)},
+					Sections: []design.Section{
+						{
+							Title: kit.Msg("web.settings.sync.combine.preview.title"),
+							Body:  func(ctx context.Context) h.Node { return combineDropsView(ctx, now, expanded) },
+						},
+						diffSection,
+					},
+				})
 			})
 		},
 	})

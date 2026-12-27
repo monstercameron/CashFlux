@@ -490,6 +490,9 @@ Differences[]Difference
 Moreint
 // CombineDrops lists the commands that choosing Combine both will drop, newest first.
 CombineDrops[]DroppedChange
+// CombineBlocked is true when both sides lack enough history values to take a colliding
+// command back safely, so only the two whole-copy choices are offered.
+CombineBlockedbool
 }
 type Contrast struct {
 Darkbool

@@ -39,7 +39,10 @@ var (
 	// ErrChangesOutOfOrder means the server repeated changes, left some out, or went back.
 	ErrChangesOutOfOrder    = errors.New("the server did not send the next changes in order, so nothing was changed on this device; CashFlux tries again later")
 	ErrConflictCopyOutdated = errors.New("client data changed since the conflict was saved; merge is paused to protect your changes")
-	errHistoryMismatch      = errors.New("syncengine: server history changed during read")
+	// ErrCombineUnavailable means colliding commands on both devices no longer have enough history
+	// values to roll back either side cleanly, so the person must choose one whole copy.
+	ErrCombineUnavailable = errors.New("syncengine: history on both devices is no longer complete enough to combine safely")
+	errHistoryMismatch    = errors.New("syncengine: server history changed during read")
 )
 
 // StatusSnapshot is the observable sync status published to the UI after every

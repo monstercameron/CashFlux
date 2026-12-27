@@ -216,6 +216,9 @@ type Conflict struct {
 	More        int
 	// CombineDrops lists the commands that choosing Combine both will drop, newest first.
 	CombineDrops []DroppedChange
+	// CombineBlocked is true when both sides lack enough history values to take a colliding
+	// command back safely, so only the two whole-copy choices are offered.
+	CombineBlocked bool
 }
 
 // DroppedChange describes one command or household change that was dropped (or would be dropped)
