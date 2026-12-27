@@ -4,7 +4,6 @@ package budgets
 
 import (
 	"context"
-	"maps"
 	"slices"
 	"time"
 
@@ -89,23 +88,11 @@ func (s service) StartNow(ctx context.Context, day time.Time) (kernel.Receipt, e
 			return err
 		}
 		for _, b := range in.budgets {
-			if b.EffectiveFrom.IsZero() {
+			if !dateutil.DayStart(b.EffectiveFrom).After(in.day) {
 				continue
 			}
-			oldStart := dateutil.DayStart(b.EffectiveFrom)
-			if !oldStart.After(in.day) {
-				continue
-			}
-			start := in.start(b.Period)
-			b.EffectiveFrom = start
-			b.RolloverStart = start
-			if oldKey := oldStart.Format("2006-01-02"); len(b.LimitHistory) > 0 {
-				if amt, ok := b.LimitHistory[oldKey]; ok {
-					hist := maps.Clone(b.LimitHistory)
-					delete(hist, oldKey)
-					hist[start.Format("2006-01-02")] = amt
-					b.LimitHistory = hist
-				}
+			if b, err = budgeting.StartEarlier(b, in.day, in.weekStart, in.payday); err != nil {
+				return err
 			}
 			if err := kernel.Put(tx, kernel.Budgets, b); err != nil {
 				return err

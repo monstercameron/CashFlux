@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -20,6 +21,33 @@ func StartBudget(b domain.Budget, day time.Time, weekStart time.Weekday, payAnch
 	b.RolloverStart = start
 	b.LimitHistory = map[string]int64{start.Format(time.DateOnly): b.Limit.Amount}
 	return b
+}
+
+// StartEarlier moves the first day of a budget that has not begun to the period that contains day, with the
+// amount of its old first day. What was recorded before that day, such as the zero that LimitFrom writes for
+// the period before a change, was about a time without the budget. It would otherwise count from its day on.
+// Later amounts stay, raises too. The carry-over begins with the budget, unless it was to begin later.
+func StartEarlier(b domain.Budget, day time.Time, weekStart time.Weekday, payAnchor time.Time) (domain.Budget, error) {
+	old := dateutil.DayStart(b.EffectiveFrom)
+	start, _ := PeriodRangeAnchored(b.Period, day, weekStart, payAnchor)
+	if b.EffectiveFrom.IsZero() || !old.After(start) {
+		return b, nil
+	}
+	base, err := BudgetBaseAt(b, old)
+	if err != nil {
+		return domain.Budget{}, err
+	}
+	if len(b.LimitHistory) > 0 {
+		b.LimitHistory = copyAmounts(b.LimitHistory)
+		oldKey := old.Format(time.DateOnly)
+		maps.DeleteFunc(b.LimitHistory, func(key string, _ int64) bool { return key <= oldKey })
+		b.LimitHistory[start.Format(time.DateOnly)] = base.Amount
+	}
+	if !dateutil.DayStart(b.RolloverStart).After(old) {
+		b.RolloverStart = start
+	}
+	b.EffectiveFrom = start
+	return b, nil
 }
 
 // StartCarry makes a budget carry money over from the period that contains day.
