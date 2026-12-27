@@ -6,10 +6,9 @@ package engineenv
 // engine variables: the month-to-date spending story (spent so far, last
 // month's total, last month at the same point — the "pace" baseline), the
 // count of notable category shifts, and the top payee's trailing-90-day spend
-// — as assistant_* variables usable in any formula or dashboard widget. The
-// derivations are shared with the surface via the exported AssistantSpendStory
-// and AssistantHighlights helpers, so an assistant_* figure always matches the
-// page.
+// — as assistant_* variables usable in any formula or dashboard widget. All
+// spending and payee derivations go through internal/lookback so they agree
+// with Reports, Home, and Studio.
 
 import (
 	"time"
@@ -19,7 +18,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/insights"
 	"github.com/monstercameron/CashFlux/internal/ledger"
-	"github.com/monstercameron/CashFlux/internal/reports"
+	"github.com/monstercameron/CashFlux/internal/lookback"
+	"github.com/monstercameron/CashFlux/internal/payeealias"
 )
 
 // AssistantVarNames are the fixed assistant variables addAssistantVars exposes,
@@ -43,35 +43,40 @@ const AssistantMerchantWindowDays = 90
 // units of the base currency: spending this month so far (mtd), last month's
 // total (prev), and last month's spending through the same number of elapsed
 // days (pace) — the honest like-for-like baseline for "am I ahead or behind".
-// Shared by the /assistant hero tile and addAssistantVars so they always agree.
 func AssistantSpendStory(txns []domain.Transaction, rates currency.Rates, now time.Time) (mtd, prev, pace int64, err error) {
-	curStart := dateutil.MonthStart(now)
+	today := dateutil.CalendarDayUTC(now)
+	curStart := dateutil.MonthStart(today)
 	prevStart := dateutil.AddMonths(curStart, -1)
-	// The MTD window is [curStart, tomorrow) so today's transactions count; the
-	// pace window covers the same span of last month, clamped to the month edge
-	// (a 31-day elapsed span never spills into the current month).
-	end := dateutil.CalendarDayUTC(now).AddDate(0, 0, 1)
-	paceEnd := prevStart.Add(end.Sub(curStart))
-	if paceEnd.After(curStart) {
-		paceEnd = curStart
-	}
+	prevEnd := curStart.AddDate(0, 0, -1)
 
-	bounds := []time.Time{prevStart, paceEnd, curStart, end}
-	if !paceEnd.Before(curStart) {
-		// Full-month pace: the pace period IS the previous month.
-		bounds = []time.Time{prevStart, curStart, end}
+	mtdP := lookback.Period{From: curStart, To: today}
+	prevP := lookback.Period{From: prevStart, To: prevEnd}
+	paceTo := prevStart.AddDate(0, 0, mtdP.Days()-1)
+	if paceTo.After(prevEnd) {
+		paceTo = prevEnd
 	}
-	flows, ferr := reports.IncomeExpenseSeries(txns, bounds, rates)
-	if ferr != nil || len(flows) < 2 {
-		return 0, 0, 0, ferr
+	paceP := lookback.Period{From: prevStart, To: paceTo}
+
+	book, err := lookback.New(txns, nil, rates, today, lookback.Asked{From: prevStart, To: today})
+	if err != nil {
+		return 0, 0, 0, err
 	}
-	pace = flows[0].Expense
-	prev = pace
-	if len(flows) == 3 {
-		prev += flows[1].Expense
+	mtdFlow, err := book.Flow(mtdP)
+	if err != nil {
+		return 0, 0, 0, err
 	}
-	mtd = flows[len(flows)-1].Expense
-	return mtd, prev, pace, nil
+	prevFlow, err := book.Flow(prevP)
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	paceFlow, err := book.Flow(paceP)
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	if len(mtdFlow.Out.NoRate) > 0 || len(prevFlow.Out.NoRate) > 0 || len(paceFlow.Out.NoRate) > 0 {
+		return 0, 0, 0, currency.ErrUnknownRate
+	}
+	return mtdFlow.Out.Amount.Amount, prevFlow.Out.Amount.Amount, paceFlow.Out.Amount.Amount, nil
 }
 
 // AssistantHighlights detects the notable per-category spending shifts the
@@ -132,8 +137,13 @@ func addAssistantVars(out map[string]float64, d Data, major func(int64) float64)
 
 	out["assistant_highlights"] = float64(len(AssistantHighlights(paid, d.Categories, d.Rates, d.Now, "")))
 
-	if top, err := reports.TopPayeesTrailing(paid, AssistantMerchantWindowDays, d.Now, d.Rates, 1); err == nil && len(top) > 0 {
-		out["assistant_top_merchant"] = major(top[0].Amount)
+	today := dateutil.CalendarDayUTC(d.Now)
+	topP := lookback.Period{From: today.AddDate(0, 0, -AssistantMerchantWindowDays), To: today}
+	if book, err := lookback.New(paid, nil, d.Rates, today, lookback.Asked{From: topP.From, To: topP.To}); err == nil {
+		resolver := payeealias.NewResolver(d.PayeeAliases)
+		if rows, err := book.Rows(topP, lookback.Out, lookback.ByShop(resolver.Resolve)); err == nil && len(lookback.Currencies(rows)) == 0 {
+			out["assistant_top_merchant"] = major(topPayeeMinor(rows))
+		}
 	}
 }
 
@@ -141,25 +151,30 @@ func addAssistantVars(out map[string]float64, d Data, major func(int64) float64)
 // comparison window (G2-C8). It returns what was spent in the window and what was
 // spent in the window before it, so a briefing can be shown for any period rather
 // than only for the current month.
-//
-// The two windows are supplied rather than derived here on purpose: deciding what
-// a period is compared against is a judgement (a partial month matches day-for-day,
-// a complete month matches the previous month), and it lives in one tested place —
-// internal/insightsperiod — instead of being re-decided by every caller.
 func AssistantSpendStoryRange(txns []domain.Transaction, rates currency.Rates, start, end, priorStart, priorEnd time.Time) (spent, prior int64, err error) {
-	cur, err := reports.IncomeExpenseSeries(txns, []time.Time{start, end}, rates)
+	curP := periodOf(start, end)
+	prevP := periodOf(priorStart, priorEnd)
+	from, to := curP.From, curP.To
+	if prevP.From.Before(from) {
+		from = prevP.From
+	}
+	if prevP.To.After(to) {
+		to = prevP.To
+	}
+	book, err := lookback.New(txns, nil, rates, to, lookback.Asked{From: from, To: to})
 	if err != nil {
 		return 0, 0, err
 	}
-	before, err := reports.IncomeExpenseSeries(txns, []time.Time{priorStart, priorEnd}, rates)
+	cur, err := book.Flow(curP)
 	if err != nil {
 		return 0, 0, err
 	}
-	if len(cur) > 0 {
-		spent = cur[0].Expense
+	before, err := book.Flow(prevP)
+	if err != nil {
+		return 0, 0, err
 	}
-	if len(before) > 0 {
-		prior = before[0].Expense
+	if len(cur.Out.NoRate) > 0 || len(before.Out.NoRate) > 0 {
+		return 0, 0, currency.ErrUnknownRate
 	}
-	return spent, prior, nil
+	return cur.Out.Amount.Amount, before.Out.Amount.Amount, nil
 }

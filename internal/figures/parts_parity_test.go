@@ -46,13 +46,15 @@ func allAtOnce(t *testing.T, s *Source, w Window) *Household {
 		out.whole, out.ofWhole = allAtOnce(t, s.whole, w).Set, s.ofWhole
 	}
 	out.unread.of = map[string]slot{}
-	var ofReports, ofHealth, ofBudgets, others []About
+	var ofReports, ofAssistant, ofHealth, ofBudgets, others []About
 	for _, a := range s.about {
 		_, known := values[a.Name]
 		switch {
 		case known || s.defined[a.Name]:
 		case reportNames[a.Name]:
 			ofReports = append(ofReports, a)
+		case assistantFlowNames[a.Name]:
+			ofAssistant = append(ofAssistant, a)
 		case healthNames[a.Name]:
 			ofHealth = append(ofHealth, a)
 		case a.ofBudgets():
@@ -62,6 +64,7 @@ func allAtOnce(t *testing.T, s *Source, w Window) *Household {
 		}
 	}
 	out.later(ofReports, func() { out.takeValues(ofReports, s.reportStats(w)) })
+	out.later(ofAssistant, func() { out.takeValues(ofAssistant, s.assistantFlowStats(w)) })
 	out.later(ofHealth, func() { out.take(ofHealth, s.measure(w, health)) })
 	out.later(ofBudgets, func() { out.take(ofBudgets, s.measure(w, budgeted)) })
 	if s.whole != nil && s.defined[interestTotal] && !s.records.defines(interestTotal) {

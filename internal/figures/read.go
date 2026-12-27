@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/lookback"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // Records are what figures are worked out from.
@@ -107,6 +108,8 @@ func (r Records) of(memberID string) Records {
 		return ownerID == memberID || ownerID == "" || ownerID == domain.GroupOwnerID
 	}
 	d := r.Data
+	// The amount to keep is about the cash of the whole household, so it does not count for one member.
+	d.Keep = money.Money{}
 	r.All = r.everything()
 	r.AllAccounts = r.allAccounts()
 	r.MemberID = memberID

@@ -105,9 +105,12 @@ func (s *Source) In(w Window) (*Household, error) {
 	at := sync.OnceValue(func() *versions { return s.at(w) })
 	for i, about := range s.groups.about {
 		if len(about) > 0 {
-			if i == inReports {
+			switch i {
+			case inReports:
 				out.unread.read[i] = func() { out.takeValues(about, s.reportStats(w)) }
-			} else {
+			case inAssistant:
+				out.unread.read[i] = func() { out.takeValues(about, s.assistantFlowStats(w)) }
+			default:
 				out.unread.read[i] = func() { out.take(about, s.reads(i, w, at)) }
 			}
 		}
@@ -142,6 +145,7 @@ type groups struct {
 const (
 	inBalances = int(engineenv.Assistance) + 1 + iota
 	inReports
+	inAssistant
 	inHealth
 	inTypical
 	inBudgets
@@ -171,6 +175,8 @@ func groupOf(a About) int {
 		return inBalances
 	case reportNames[a.Name]:
 		return inReports
+	case assistantFlowNames[a.Name]:
+		return inAssistant
 	case slices.Contains(engineenv.TypicalVarNames, a.Name):
 		return inTypical
 	case healthNames[a.Name]:
