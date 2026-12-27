@@ -118,7 +118,7 @@ func said(t *testing.T) []string {
 	t.Helper()
 	code, lead, english := regexp.MustCompile(`"([a-z]+(?:\.[a-zA-Z0-9_]+)+)"`), regexp.MustCompile(`leadText\("([^"]+)"`), words.DefaultBundle()
 	var out []string
-	for _, pattern := range []string{"../kernel/*.go", "../kernel/*/*.go", "../kernelcopy/*.go", "../notifyfeed/*.go", "../routines/*.go"} {
+	for _, pattern := range []string{"../kernel/*.go", "../kernel/*/*.go", "../kernelread/rounding/*.go", "../kernelcopy/*.go", "../notifyfeed/*.go", "../routines/*.go"} {
 		files, err := filepath.Glob(pattern)
 		if err != nil || len(files) == 0 {
 			t.Fatalf("no source at %s: %v", pattern, err)
