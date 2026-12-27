@@ -908,3 +908,13 @@ func TestInsightsShowsFindingsBeforeChart(t *testing.T) {
 		t.Fatalf("findings (pos %d) should appear before chart/shifts (pos %d)", findingsPos, usualPos)
 	}
 }
+
+// TestOpeningInsideActiveTabPanel pins R7-13-1 and R7-13-2: Assistant places its tabs via PageOpts.Tabs
+// so switching between Ask, Insights and Automations keeps the tab strip still.
+func TestOpeningInsideActiveTabPanel(t *testing.T) {
+	s := open(t, page.Example(), "/assistant")
+	s.WaitFor("assistant answer", func() bool { return len(s.QueryAll("[data-answer]")) == 1 })
+	if len(s.QueryAll(`[role="tabpanel"][data-active="true"] [data-answer]`)) != 1 || len(s.QueryAll("header[data-opening-head]")) != 0 {
+		t.Fatal("expected assistant opening answer inside active tabpanel")
+	}
+}

@@ -494,3 +494,27 @@ func TestNarrowOpeningHeaderAndTabbedExclusion(t *testing.T) {
 		t.Error("tabbed page opening must remain in active tabpanel")
 	}
 }
+
+// TabsWhen toggles between Tabs (with the opening inside the open panel) and Body.
+func TestTabsWhenSwitchesBetweenTabsAndBody(t *testing.T) {
+	showTabs, tabAt := rx.New(true), rx.New("a")
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Page(ctx, design.PageOpts{
+			Title:    kit.Msg("t.title"),
+			Opening:  rx.Const(&design.Opening{Answer: []design.Sentence{overspent("Food")}}),
+			TabsWhen: showTabs.Get,
+			Tabs: &widgets.TabsOpts{Value: tabAt, Tabs: []widgets.Tab{
+				{ID: "a", Label: kit.Lit("A"), Body: func(context.Context) h.Node { return h.P(h.T("tab body")) }},
+			}},
+			Body: func(context.Context) h.Node { return h.P(h.T("fallback body")) },
+		})
+	})
+	if len(s.QueryAll(`[role="tablist"]`)) != 1 || len(s.QueryAll(`[role="tabpanel"][data-active="true"] [data-answer]`)) != 1 {
+		t.Fatalf("expected tabs with opening inside panel, got tabs=%d answers=%d", len(s.QueryAll(`[role="tablist"]`)), len(s.QueryAll(`[role="tabpanel"][data-active="true"] [data-answer]`)))
+	}
+	showTabs.Set(false)
+	s.Flush()
+	if len(s.QueryAll(`[role="tablist"]`)) != 0 || !strings.Contains(s.Text(), "fallback body") {
+		t.Fatalf("expected fallback body without tabs, got tabs=%d text=%q", len(s.QueryAll(`[role="tablist"]`)), s.Text())
+	}
+}

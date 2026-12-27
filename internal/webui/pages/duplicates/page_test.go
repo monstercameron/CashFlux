@@ -536,3 +536,33 @@ func swipeCard(s *webuitest.Screen, far float64) {
 	pair.DispatchEventData("pointermove", at(far))
 	pair.DispatchEventData("pointerup", at(far))
 }
+
+type slowCompareAPI struct {
+	duplicates.API
+	gate chan struct{}
+}
+
+func (s slowCompareAPI) Compare(ctx context.Context, id string, ticked []string) (duplicates.Comparison, error) {
+	select {
+	case <-s.gate:
+	case <-ctx.Done():
+		return duplicates.Comparison{}, ctx.Err()
+	}
+	return s.API.Compare(ctx, id, ticked)
+}
+
+// TestListWaitsForFirstCard pins R7-13-2 and R7-7-7: while the first pair card is still loading,
+// the list of duplicate groups waits so narrow screens do not paint the list and then push it off screen.
+func TestListWaitsForFirstCard(t *testing.T) {
+	slow := slowCompareAPI{API: example(), gate: make(chan struct{})}
+	s := open(t, slow, "/duplicates")
+	s.WaitFor("the answer", has(s, "4 probable duplicates"))
+	if got := len(s.QueryAll("[data-row]")); got != 0 {
+		close(slow.gate)
+		t.Fatalf("rendered %d duplicate rows before first card loaded", got)
+	}
+	close(slow.gate)
+	s.WaitFor("card and rows together", func() bool {
+		return len(s.QueryAll("#pair")) == 1 && len(s.QueryAll("[data-row]")) > 0
+	})
+}

@@ -60,7 +60,7 @@ func Page(area rules.API) router.PageFunc {
 				MoreFn:   p.more,
 				ViewOnly: func(t *rx.Track) bool { s, ok := p.data.Get(t); return ok && !s.CanEdit },
 				Opening:  func(t *rx.Track) *design.Opening { return p.opening(ctx, t) },
-				Body:     p.views,
+				Tabs:     p.views(ctx),
 			}),
 			p.drawer(ctx),
 		)
@@ -129,9 +129,13 @@ func (p *page) more(t *rx.Track) []widgets.MenuEntry {
 }
 
 // views are the rules and the names of merchants.
-func (p *page) views(ctx context.Context) h.Node {
+func (p *page) views(ctx context.Context) *widgets.TabsOpts {
 	const rulesView = "rules"
-	chosen := rx.New(rulesView)
+	initial := rulesView
+	if p.look(rx.Untracked()).names {
+		initial = namesView
+	}
+	chosen := rx.New(initial)
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		if p.look(t).names {
 			chosen.Set(namesView)
@@ -139,7 +143,7 @@ func (p *page) views(ctx context.Context) h.Node {
 		}
 		chosen.Set(rulesView)
 	})
-	return design.Tabs(ctx, widgets.TabsOpts{
+	return &widgets.TabsOpts{
 		Common: kit.Common{ID: "view"}, Label: kit.Msg("web.rules.view"), Value: chosen, PanelInset: widgets.TabPanelInsetNone, Overflow: widgets.TabOverflowWrap,
 		OnChange: func(view string) { p.show(view == namesView) },
 		Tabs: []widgets.Tab{
@@ -150,5 +154,5 @@ func (p *page) views(ctx context.Context) h.Node {
 				return design.Load(ctx, design.LoadOpts[rules.Names]{Data: p.names, Lines: 8, View: p.merchants})
 			}},
 		},
-	})
+	}
 }

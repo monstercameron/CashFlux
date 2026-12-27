@@ -144,7 +144,9 @@ func Page(areas Areas) router.PageFunc {
 					}
 					return p.opening(ctx, t)
 				},
-				Body: func(ctx context.Context) h.Node { return h.IfElse(making, p.maker, p.views) },
+				Tabs:     p.views(ctx),
+				TabsWhen: func(t *rx.Track) bool { return !making(t) },
+				Body:     p.maker,
 			}),
 			p.drawer(ctx),
 		)
@@ -165,8 +167,8 @@ func (p *page) more() []widgets.MenuEntry {
 }
 
 // views are the kinds of things that are made here.
-func (p *page) views(ctx context.Context) h.Node {
-	chosen := rx.New(tilesView)
+func (p *page) views(ctx context.Context) *widgets.TabsOpts {
+	chosen := rx.New(p.at(rx.Untracked()).view)
 	rx.WatchSync(ctx, func(t *rx.Track) { chosen.Set(p.at(t).view) })
 	tab := func(id string, body func(context.Context) h.Node) widgets.Tab {
 		return widgets.Tab{ID: id, Label: kit.Msg("web.studio.view." + id), Body: body}
@@ -178,12 +180,12 @@ func (p *page) views(ctx context.Context) h.Node {
 	if p.own != nil {
 		tabs = append(tabs, tab(pagesView, p.pageList))
 	}
-	return design.Tabs(ctx, widgets.TabsOpts{
-		Common: kit.Common{ID: "view"}, Label: kit.Msg("web.studio.view"), Value: chosen, Tabs: tabs,
+	return &widgets.TabsOpts{
+		Common: kit.Common{ID: "view"}, Label: kit.Msg("web.studio.view"), Value: chosen, PanelInset: widgets.TabPanelInsetNone, Tabs: tabs,
 		OnChange: func(view string) {
 			p.rc.Navigate(address{view: view}.href(), router.WithReplace(), router.WithScroll(false))
 		},
-	})
+	}
 }
 
 // drawer shows what stands beside the page: what a tile can start with, a figure or a form.

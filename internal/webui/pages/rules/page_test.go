@@ -492,3 +492,14 @@ func TestGone(t *testing.T) {
 		s.WaitFor("the explanation at "+address, has(s, "This no longer exists"))
 	}
 }
+
+// TestOpeningInsideActiveTabPanel pins R7-13-1 and R7-13-2: Rules places its tabs via PageOpts.Tabs
+// so switching between Rules and Merchant names keeps the tab strip still.
+func TestOpeningInsideActiveTabPanel(t *testing.T) {
+	app, api := household(t, uber(), shell())
+	s := open(t, app, api, "/rules")
+	s.WaitFor("rules answer", has(s, "Your rules cover"))
+	if len(s.QueryAll(`[role="tabpanel"][data-active="true"] [data-answer]`)) != 1 || len(s.QueryAll("header[data-opening-head]")) != 0 {
+		t.Fatal("expected rules opening answer inside active tabpanel")
+	}
+}

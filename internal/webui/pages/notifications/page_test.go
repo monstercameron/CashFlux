@@ -335,3 +335,17 @@ func (c customAPI) Page(_ context.Context, lens notifications.Lens) (notificatio
 }
 
 func (c customAPI) Wins(context.Context) ([]notifications.Win, error) { return c.wins, nil }
+
+// TestOpeningInsideActiveTabPanel pins R7-13-2: Now / History tabs sit above the opening answer so
+// opening the page or switching tabs never shifts the tab strip.
+func TestOpeningInsideActiveTabPanel(t *testing.T) {
+	app, api := household(t)
+	s := open(t, app, api, "/notifications")
+	s.WaitFor("the answer", has(s, "1 thing needs you now."))
+	if len(s.QueryAll(`[role="tablist"]`)) != 1 {
+		t.Fatalf("expected 1 tablist, got %d", len(s.QueryAll(`[role="tablist"]`)))
+	}
+	if len(s.QueryAll(`[role="tabpanel"][data-active="true"] [data-answer]`)) != 1 {
+		t.Fatal("expected notifications opening answer inside active tabpanel")
+	}
+}

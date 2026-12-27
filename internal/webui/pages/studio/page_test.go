@@ -417,3 +417,13 @@ func TestWallListSwitchKeepsControlMountedAndUnknownViewClamps(t *testing.T) {
 		t.Errorf("expected multiple distinct fix-edit-* attention buttons, got %v", seen)
 	}
 }
+
+// TestOpeningInsideActiveTabPanel pins R7-13-1 and R7-13-2: Studio places its tabs via PageOpts.Tabs
+// so switching tabs keeps the tab strip still.
+func TestOpeningInsideActiveTabPanel(t *testing.T) {
+	s := open(t, page.Example(), "/studio")
+	s.WaitFor("tiles answer", has(s, "You have made 13 tiles."))
+	if len(s.QueryAll(`[role="tabpanel"][data-active="true"] [data-answer]`)) != 1 || len(s.QueryAll("header[data-opening-head]")) != 0 {
+		t.Fatal("expected studio opening answer inside active tabpanel")
+	}
+}

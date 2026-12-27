@@ -30,6 +30,7 @@ type Tasks interface {
 // The address says which of the two lists is shown. The current alerts have no word.
 const (
 	viewKey     = "view"
+	viewNow     = "now"
 	viewHistory = "history"
 )
 
@@ -87,11 +88,7 @@ func New(area notifications.API, tasks Tasks) router.PageFunc {
 				Scope:   p.members,
 				MoreFn:  p.more,
 				Opening: func(t *rx.Track) *design.Opening { return p.opening(t) },
-				Body: func(ctx context.Context) h.Node {
-					return h.Fragment(p.views(ctx), h.IfElse(p.inHistory, p.history, func(ctx context.Context) h.Node {
-						return h.Fragment(p.alerts(ctx), p.goingWell(ctx))
-					}))
-				},
+				Tabs:    p.views(ctx),
 			}),
 			p.drawer(ctx),
 		)
@@ -192,17 +189,34 @@ func (p *page) members(context.Context) h.Node {
 }
 
 // views switches between the current alerts and the past ones.
-func (p *page) views(ctx context.Context) h.Node {
-	chosen := rx.New("")
-	rx.WatchSync(ctx, func(t *rx.Track) { chosen.Set(p.rc.Query(t, viewKey)) })
-	return design.Segmented(ctx, kit.SegmentedOpts{
-		Common: kit.Common{ID: "view"}, Label: kit.Msg("web.notifications.view"), Value: chosen,
-		Options: []kit.Option{
-			{Value: "", Label: kit.Msg("web.notifications.view.now")},
-			{Value: viewHistory, Label: kit.Msg("web.notifications.view.history")},
-		},
-		OnChange: func(view string) { p.rc.SetQuery(viewKey, view) },
+func (p *page) views(ctx context.Context) *widgets.TabsOpts {
+	initial := viewNow
+	if p.inHistory(rx.Untracked()) {
+		initial = viewHistory
+	}
+	chosen := rx.New(initial)
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		if p.inHistory(t) {
+			chosen.Set(viewHistory)
+			return
+		}
+		chosen.Set(viewNow)
 	})
+	return &widgets.TabsOpts{
+		Common: kit.Common{ID: viewKey}, Label: kit.Msg("web.notifications.view"), Value: chosen, PanelInset: widgets.TabPanelInsetNone,
+		Tabs: []widgets.Tab{
+			{ID: viewNow, Label: kit.Msg("web.notifications.view.now"), Body: func(ctx context.Context) h.Node {
+				return h.Fragment(p.alerts(ctx), p.goingWell(ctx))
+			}},
+			{ID: viewHistory, Label: kit.Msg("web.notifications.view.history"), Body: p.history},
+		},
+		OnChange: func(view string) {
+			if view == viewNow {
+				view = ""
+			}
+			p.rc.SetQuery(viewKey, view)
+		},
+	}
 }
 
 func (p *page) more(t *rx.Track) []widgets.MenuEntry {

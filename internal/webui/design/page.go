@@ -62,6 +62,8 @@ type PageOpts struct {
 	// They stand below the title, and Opening stands in the panel of the open one. They take the place of
 	// Body. A page with one answer for all of its tabs puts Tabs into its body instead.
 	Tabs *widgets.TabsOpts
+	// TabsWhen, when set with Tabs, shows Tabs while true and falls back to Body otherwise.
+	TabsWhen rx.Getter[bool]
 	// Dock stays in sight on a phone, for a page that is longer than the screen and ends with one button.
 	// Its button takes the place of Main.
 	Dock *DockOpts
@@ -166,7 +168,21 @@ func Page(ctx context.Context, o PageOpts) h.Node {
 		}))
 	}
 	if o.Tabs != nil {
-		o.Body, o.Opening = tabbed(*o.Tabs, o.Opening), nil
+		tabs := tabbed(*o.Tabs, o.Opening)
+		if o.TabsWhen == nil {
+			o.Body, o.Opening = tabs, nil
+		} else {
+			body := o.Body
+			o.Opening = nil
+			o.Body = func(ctx context.Context) h.Node {
+				return h.IfElse(o.TabsWhen, tabs, func(ctx context.Context) h.Node {
+					if body == nil {
+						return h.Fragment()
+					}
+					return body(ctx)
+				})
+			}
+		}
 	}
 	if unified {
 		now := func(t *rx.Track) Opening { return newest(o.Opening(t)) }

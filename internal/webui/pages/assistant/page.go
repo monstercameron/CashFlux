@@ -81,7 +81,7 @@ func Page(area assistant.API) router.PageFunc {
 		p.load(ctx)
 		rx.OnCleanup(ctx, p.halt) // leaving the page stops the answer
 		return h.Fragment(
-			design.Page(ctx, design.PageOpts{
+			h.Div(h.Ref(p.around), design.Page(ctx, design.PageOpts{
 				Keys: map[string]func(){
 					design.KeyAdd:    func() { p.around.Find("textarea").Focus() },
 					design.KeySearch: func() { p.around.Find("input[type=search], input[role=searchbox]").Focus() },
@@ -92,8 +92,10 @@ func Page(area assistant.API) router.PageFunc {
 				MoreFn:   func(t *rx.Track) []widgets.MenuEntry { return p.more(ctx, t) },
 				ViewOnly: func(t *rx.Track) bool { s, ok := p.start.Get(t); return ok && !s.CanEdit },
 				Opening:  func(t *rx.Track) *design.Opening { return p.opening(ctx, t) },
-				Body:     func(ctx context.Context) h.Node { return h.Div(h.Ref(p.around), p.body(ctx)) },
-			}),
+				Tabs:     p.tabs(ctx),
+				TabsWhen: func(t *rx.Track) bool { return !p.isOpen(t) },
+				Body:     p.conversationView,
+			})),
 			p.drawer(ctx),
 		)
 	}
@@ -175,39 +177,40 @@ func (p *page) title(ctx context.Context, t *rx.Track) string {
 	return kit.Msg("web.assistant.title").Getter(ctx)(t)
 }
 
-// body is a conversation, or the three views while none is open.
-func (p *page) body(ctx context.Context) h.Node {
+// tabs are the three views while no conversation is open.
+func (p *page) tabs(ctx context.Context) *widgets.TabsOpts {
 	findingsError := func(t *rx.Track) bool {
 		return p.deferFindings && p.found != nil && !p.isOpen(t) && p.view(t) == askView && p.found.Err(t) != nil
 	}
 	starterError := func(t *rx.Track) bool {
 		return p.starter != nil && !p.isOpen(t) && p.view(t) == askView && p.starter.Err(t) != nil
 	}
-	return h.IfElse(p.isOpen, p.conversationView, func(ctx context.Context) h.Node {
-		view := rx.New(p.view(rx.Untracked()))
-		rx.WatchSync(ctx, func(t *rx.Track) { view.Set(p.view(t)) })
-		return h.Fragment(
-			h.If(starterError, func(ctx context.Context) h.Node {
-				return design.LoadFailed(ctx, p.starter.Err(rx.Untracked()), p.starter.Reload)
-			}),
-			h.If(findingsError, func(ctx context.Context) h.Node {
-				return design.LoadFailed(ctx, p.found.Err(rx.Untracked()), p.found.Reload)
-			}),
-			design.Tabs(ctx, widgets.TabsOpts{
-				Label: kit.Msg("web.assistant.view"), Value: view,
-				Tabs: []widgets.Tab{
-					{ID: askView, Label: kit.Msg("web.assistant.view.ask"), Body: p.startView},
-					{ID: insightsView, Label: kit.Msg("web.assistant.view.insights"), Body: func(ctx context.Context) h.Node { return h.If(p.shows(insightsView), p.noticed) }},
-					{ID: automationsView, Label: kit.Msg("web.assistant.view.automations"), Body: func(ctx context.Context) h.Node { return h.If(p.shows(automationsView), p.byItself) }},
-				},
-				OnChange: func(id string) {
-					if id == askView {
-						id = ""
-					}
-					p.rc.SetQuery(viewKey, id)
-				},
-			}))
-	})
+	view := rx.New(p.view(rx.Untracked()))
+	rx.WatchSync(ctx, func(t *rx.Track) { view.Set(p.view(t)) })
+	return &widgets.TabsOpts{
+		Label: kit.Msg("web.assistant.view"), Value: view, PanelInset: widgets.TabPanelInsetNone,
+		Tabs: []widgets.Tab{
+			{ID: askView, Label: kit.Msg("web.assistant.view.ask"), Body: func(ctx context.Context) h.Node {
+				return h.Fragment(
+					h.If(starterError, func(ctx context.Context) h.Node {
+						return design.LoadFailed(ctx, p.starter.Err(rx.Untracked()), p.starter.Reload)
+					}),
+					h.If(findingsError, func(ctx context.Context) h.Node {
+						return design.LoadFailed(ctx, p.found.Err(rx.Untracked()), p.found.Reload)
+					}),
+					p.startView(ctx),
+				)
+			}},
+			{ID: insightsView, Label: kit.Msg("web.assistant.view.insights"), Body: func(ctx context.Context) h.Node { return h.If(p.shows(insightsView), p.noticed) }},
+			{ID: automationsView, Label: kit.Msg("web.assistant.view.automations"), Body: func(ctx context.Context) h.Node { return h.If(p.shows(automationsView), p.byItself) }},
+		},
+		OnChange: func(id string) {
+			if id == askView {
+				id = ""
+			}
+			p.rc.SetQuery(viewKey, id)
+		},
+	}
 }
 
 // folded reports whether a group or a row hides what is in it. first is how it begins.

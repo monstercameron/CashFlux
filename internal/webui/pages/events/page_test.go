@@ -5,6 +5,7 @@
 package events_test
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -179,4 +180,39 @@ func TestRowActionLabelsIncludeEventName(t *testing.T) {
 	if s.Find("button", "Edit Portugal") == nil {
 		t.Error("Edit button missing record-specific aria-label")
 	}
+}
+
+type slowCourseAPI struct {
+	events.API
+	gate chan struct{}
+}
+
+func (s slowCourseAPI) Course(ctx context.Context, id string) (events.Course, error) {
+	select {
+	case <-s.gate:
+	case <-ctx.Done():
+		return events.Course{}, ctx.Err()
+	}
+	return s.API.Course(ctx, id)
+}
+
+// TestCourseShowpieceKeepsRoomWhileLoading pins R7-13-2: the Events course picture mounts as soon
+// as an event with payments is known so row controls below it do not jump down when Course finishes.
+func TestCourseShowpieceKeepsRoomWhileLoading(t *testing.T) {
+	app, api := household(t)
+	slow := slowCourseAPI{API: api, gate: make(chan struct{})}
+	s := open(t, app, slow, "/events")
+	s.WaitFor("the row", has(s, "1 payment"))
+	if len(s.QueryAll(`[data-showpiece="course"]`)) != 1 {
+		close(slow.gate)
+		t.Fatalf("course showpiece not mounted while Course is loading")
+	}
+	if len(s.QueryAll(`[data-showpiece="course"] [aria-busy="true"]`)) != 1 {
+		close(slow.gate)
+		t.Fatalf("course showpiece missing aria-busy while Course is loading")
+	}
+	close(slow.gate)
+	s.WaitFor("course settled", func() bool {
+		return len(s.QueryAll(`[data-showpiece="course"] [aria-busy="true"]`)) == 0
+	})
 }

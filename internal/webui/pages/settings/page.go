@@ -81,7 +81,7 @@ func PageWith(area settings.API, dev Device) router.PageFunc {
 				now, ok := data.Get(t)
 				gone, asked := missing.Get(t)
 				if !ok || !asked {
-					return nil
+					return &design.Opening{Pending: true}
 				}
 				return &design.Opening{Answer: p.answer(ctx, now), Attention: attention(now, gone)}
 			},

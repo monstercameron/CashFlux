@@ -173,6 +173,12 @@ func (d *deck) skip(id string) {
 	}
 }
 
+// ready reports that the first card has loaded (or failed) so the list below it on narrow screens
+// mounts once the card already holds its final height.
+func (d *deck) ready(t *rx.Track) bool {
+	return d.shown.Get(t).id != "" || d.data.Err(t) != nil
+}
+
 // busy holds the card still while a decision is on its way, and until the next group is there, so
 // that no press meant for one group decides another.
 func (d *deck) busy(t *rx.Track) bool { return d.run.IsBusy(t) || d.shown.Get(t).id != d.current(t) }

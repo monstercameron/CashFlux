@@ -803,3 +803,32 @@ func TestFieldSelectsHaveNoChooseOnePlaceholder(t *testing.T) {
 		}
 	}
 }
+
+type slowPageAPI struct {
+	settings.API
+	gate chan struct{}
+}
+
+func (s slowPageAPI) Page(ctx context.Context) (settings.Page, error) {
+	select {
+	case <-s.gate:
+	case <-ctx.Done():
+		return settings.Page{}, ctx.Err()
+	}
+	return s.API.Page(ctx)
+}
+
+// TestOpeningPendingWhileLoading pins R7-13-2: Settings reserves opening space while its initial
+// reads are in flight so the list of sections does not shift down when the answer arrives.
+func TestOpeningPendingWhileLoading(t *testing.T) {
+	slow := slowPageAPI{API: page.WholeExample(), gate: make(chan struct{})}
+	s := webuitest.New(t).Open(t, "/settings", "/settings", page.Page(slow), page.Copy)
+	if len(s.QueryAll(`[data-pending="true"]`)) == 0 {
+		close(slow.gate)
+		t.Fatal("settings opening did not mark data-pending=true while loading")
+	}
+	close(slow.gate)
+	s.WaitFor("settled opening", func() bool {
+		return len(s.QueryAll(`[data-pending="true"]`)) == 0 && len(s.QueryAll("[data-answer]")) == 1
+	})
+}

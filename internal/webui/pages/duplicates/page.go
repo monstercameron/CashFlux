@@ -114,7 +114,11 @@ func (s *screen) body(ctx context.Context, d *deck) h.Node {
 				})
 			}
 			return h.IfElse(func(t *rx.Track) bool { return d.current(t) != "" },
-				func(ctx context.Context) h.Node { return design.Beside(ctx, d.card, list) }, list)
+				func(ctx context.Context) h.Node {
+					return design.Beside(ctx, d.card, func(ctx context.Context) h.Node {
+						return h.If(d.ready, list)
+					})
+				}, list)
 		},
 	})
 }
