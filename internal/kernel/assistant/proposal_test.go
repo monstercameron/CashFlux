@@ -11,10 +11,13 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/auditlog"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/settings"
 	"github.com/monstercameron/CashFlux/internal/standing"
 )
 
@@ -461,6 +464,33 @@ func TestObstacleHandlesEmptyCategoryTransactionIDs(t *testing.T) {
 	prob, err := b.obstacle(domain.AIChange{Says: storedFact(Fact{Kind: ChangeCategory})})
 	if err != nil || prob == nil || prob.Code != ProblemGone {
 		t.Errorf("obstacle = (%+v, %v), want %s", prob, err, ProblemGone)
+	}
+}
+
+// Moving money into an account in another currency says what arrives there. Without an exchange rate it is
+// not proposed, and a rate that changed since overtakes the proposal.
+func TestATransferBetweenCurrenciesSaysWhatArrives(t *testing.T) {
+	h := household(t)
+	kerneltest.Seed(t, h.Fixture, kernel.Accounts, account("eur", "Zz euros", domain.TypeSavings, money.New(100000, "EUR")), account("chf", "Zz francs", domain.TypeSavings, money.New(100000, "CHF")))
+	got := h.propose(t, "q", Detail,
+		// The accounts are in the order of their ids: chf, chk, eur, then the savings and the card.
+		call("move_money", `{"from":"a2","to":"a3","amount":"50.00","day":"2026-03-18"}`),
+		call("move_money", `{"from":"a2","to":"a1","amount":"50.00","day":"2026-03-18"}`), // no rate
+		call("move_money", `{"from":"a1","to":"a2","amount":"50.00","day":"2026-03-18"}`), // nor back
+		call("move_money", `{"from":"a2","to":"a4","amount":"50.00","day":"2026-03-18"}`))
+	if len(got.Changes) != 2 {
+		t.Fatalf("%+v", got.Changes)
+	}
+	if says := got.Changes[0].Says; says.Other != "Zz euros" || says.Amount != usd(5000) || says.Than != money.New(4000, "EUR") || got.Changes[0].Problem != nil {
+		t.Errorf("into euros: %+v", got.Changes[0])
+	}
+	if says := got.Changes[1].Says; says.Other != "Rainy day 12345678" || !says.Than.IsZero() || got.Changes[1].Problem != nil {
+		t.Errorf("in one currency: %+v", got.Changes[1])
+	}
+	h.set(t, func(s *settings.Settings) { s.FXRates = currency.Quotes(map[string]float64{"EUR": 2}) })
+	now := must(h.Proposal(t.Context(), got.ID))(t)
+	if p := now.Changes[0].Problem; p == nil || p.Code != ProblemChanged || now.Changes[1].Problem != nil {
+		t.Errorf("after another rate: %+v", now.Changes)
 	}
 }
 

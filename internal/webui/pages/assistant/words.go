@@ -69,6 +69,8 @@ func say(ctx context.Context, f assistant.Fact, today time.Time) design.Sentence
 		key += ".all"
 	case f.Kind == assistant.ChangeCategory && f.Was == "":
 		key += ".first"
+	case f.Kind == assistant.ChangeTransfer && !f.Than.IsZero():
+		key += ".fx"
 	case f.Day.IsZero() && slices.Contains(dated, f.Kind):
 		key += ".now"
 	case f.Kind == assistant.StartFinding && f.Name == "":

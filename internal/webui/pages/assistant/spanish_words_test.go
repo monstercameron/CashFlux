@@ -40,6 +40,14 @@ func TestSpanishRangeAndDaysArticles(t *testing.T) {
 	if !strings.Contains(gotToday, "desde el\u00a01\u00a0nov hasta hoy") || strings.Contains(gotToday, "al hoy") {
 		t.Errorf("SayOutOf(today) = %q, want 'desde el\\u00a01\\u00a0nov hasta hoy'", gotToday)
 	}
+	moved := assistant.Fact{Kind: assistant.ChangeTransfer, Name: "A", Other: "Viajes", Amount: money.New(5000, "USD"), Than: money.New(4000, "EUR"), Day: today}
+	if got := said(ctx, moved, today); !strings.Contains(got, "Moverlo a Viajes") || !strings.Contains(got, "40") || !strings.Contains(got, "Allí llegan") {
+		t.Errorf("a transfer into euros: %q", got)
+	}
+	moved.Than = money.Money{}
+	if got := said(ctx, moved, today); strings.Contains(got, "llegan") {
+		t.Errorf("a transfer in one currency: %q", got)
+	}
 	gotWhy := i18n.T(ctx, "web.assistant.days",
 		i18n.Str("from", design.DayAlone(ctx, from, today)),
 		i18n.Str("to", design.DayAlone(ctx, to, today)),

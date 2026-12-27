@@ -160,10 +160,15 @@ func (b *books) obstacle(c domain.AIChange) (*kernel.Problem, error) {
 		}
 	case ChangeTransfer:
 		may, err := b.mayLeave(c.AccountID)
-		changed = changed || !may
 		if err != nil {
 			return nil, err
 		}
+		to, _ := b.Account(c.ToAccountID)
+		arrives, ok, err := b.arrives(says.Amount, to)
+		if err != nil {
+			return nil, err
+		}
+		changed = changed || !may || !ok || arrives != says.Than // the exchange rate is another one now
 	case ChangeBalance:
 		account, _ := b.Account(c.AccountID)
 		now, err := b.size(account)

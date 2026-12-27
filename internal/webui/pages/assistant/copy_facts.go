@@ -163,6 +163,7 @@ var factText = map[string]string{
 	factCopy + "change.category.first": "{other} instead of no category, {day}",
 	factCopy + "change.rule":           "From now on payments to this shop go to {other}",
 	factCopy + "change.transfer":       "Move it to {other}, {day}",
+	factCopy + "change.transfer.fx":    "Move it to {other}, {day}. {than} arrives there.",
 	factCopy + "change.balance":        "New balance instead of {than}",
 	factCopy + "change.goal":           "Set aside in {other}",
 

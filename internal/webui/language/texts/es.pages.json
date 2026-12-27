@@ -1131,6 +1131,7 @@
 		"web.assistant.fact.change.task": "Pendiente nuevo, vence {day}",
 		"web.assistant.fact.change.task.open": "Pendiente nuevo",
 		"web.assistant.fact.change.transfer": "Moverlo a {other}, {day}",
+		"web.assistant.fact.change.transfer.fx": "Moverlo a {other}, {day}. Allí llegan {than}.",
 		"web.assistant.fact.figure.account": "Saldo de {name}",
 		"web.assistant.fact.figure.after": "Para gastar después de pagar {amount}",
 		"web.assistant.fact.figure.aside": "Apartado para metas",

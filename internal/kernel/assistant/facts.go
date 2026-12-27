@@ -181,7 +181,8 @@ const (
 	ChangeMerge FactKind = "change.merge"
 	// ChangeRule puts payments whose shop contains Name into the category Other from now on.
 	ChangeRule FactKind = "change.rule"
-	// ChangeTransfer moves Amount from the own account Name to the own account Other on Day.
+	// ChangeTransfer moves Amount from the own account Name to the own account Other on Day. Than is what
+	// arrives there at the saved exchange rate, when that account is in another currency.
 	ChangeTransfer FactKind = "change.transfer"
 	// ChangeBalance sets the balance of the account Name from Than to Amount.
 	ChangeBalance FactKind = "change.balance"

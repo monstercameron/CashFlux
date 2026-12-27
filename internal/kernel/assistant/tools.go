@@ -312,8 +312,26 @@ func (b *books) planTransfer(d draft, w wish) (domain.AIChange, bool, error) {
 	}
 	amount, priced := b.priceOf(w.Amount, from.Currency)
 	day, near := b.dayOf(w.Day)
-	return domain.AIChange{AccountID: from.ID, ToAccountID: to.ID, Says: storedFact(Fact{Kind: ChangeTransfer, Name: from.Name, Other: to.Name, Amount: amount, Day: day})},
-		may && priced && near, nil
+	if !may || !priced || !near {
+		return domain.AIChange{}, false, nil
+	}
+	arrives, ok, err := b.arrives(amount, to)
+	return domain.AIChange{AccountID: from.ID, ToAccountID: to.ID, Says: storedFact(Fact{Kind: ChangeTransfer, Name: from.Name, Other: to.Name, Amount: amount, Than: arrives, Day: day})},
+		ok, err
+}
+
+// arrives is what comes into an account in another currency at the saved rate, and zero into one of the
+// same. It is false without a rate, and when so little is moved that nothing would arrive: then the
+// money cannot be moved without a person who says what arrived.
+func (b *books) arrives(amount money.Money, to domain.Account) (money.Money, bool, error) {
+	if amount.Currency == to.Currency {
+		return money.Money{}, true, nil
+	}
+	if !b.Rates.Has(amount.Currency) || !b.Rates.Has(to.Currency) {
+		return money.Money{}, false, nil
+	}
+	out, err := b.Rates.Convert(amount, to.Currency)
+	return out, err == nil && out.IsPositive(), err
 }
 
 // planBalance reads a balance as it is written in the data, where what is owed is below zero.
