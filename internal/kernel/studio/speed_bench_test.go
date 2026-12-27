@@ -22,13 +22,79 @@ import (
 type studioCountingStore struct {
 	kernel.Storage
 	workflows atomic.Int64
+	budgets   atomic.Int64
+	goals     atomic.Int64
+	artifacts atomic.Int64
+	recurring atomic.Int64
 }
 
 func (s *studioCountingStore) List(ctx context.Context, at kernel.Version, table string) ([]kernel.Record, error) {
-	if table == kernel.Workflows.Table() {
+	switch table {
+	case kernel.Workflows.Table():
 		s.workflows.Add(1)
+	case kernel.Budgets.Table():
+		s.budgets.Add(1)
+	case kernel.Goals.Table():
+		s.goals.Add(1)
+	case kernel.Artifacts.Table():
+		s.artifacts.Add(1)
+	case kernel.Recurring.Table():
+		s.recurring.Add(1)
 	}
 	return s.Storage.List(ctx, at, table)
+}
+
+func TestOpenWallStartSkipsSecondaryBoardsAndMatchesOpenWall(t *testing.T) {
+	f := seedStudio3000(t)
+	// Place the first 4 flow/light tiles on Home so Board 0 has only light/flow tiles and
+	// remaining tiles (net_worth, 24m networth chart, P&L table) stand on the second board.
+	svc0 := New(f.Kernel, Deeds{}).(service)
+	if _, err := svc0.do(t.Context(), "test.place", func(tx *kernel.Tx, m *moment) error {
+		for _, id := range []string{"us:surplus", "us:cashflow", "us:freelance", "us:savings"} {
+			if err := m.made.PlaceOn(tx, id, []string{HomeID}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	counting := &studioCountingStore{Storage: f.Store}
+	k, err := kernel.New(kernel.Config{Storage: counting, Clock: f.Clock, Identity: f.Identity, VerifyReads: false})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := New(k, Deeds{}).(service)
+	start, err := svc.OpenWallStart(t.Context(), TilesQuery{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if start.Complete {
+		t.Fatalf("expected Complete=false with 2 boards and own figures")
+	}
+	if got := counting.workflows.Load() + counting.budgets.Load() + counting.goals.Load() + counting.recurring.Load(); got != 0 {
+		t.Fatalf("OpenWallStart read non-flow tables: workflows=%d budgets=%d goals=%d recurring=%d, want all 0",
+			counting.workflows.Load(), counting.budgets.Load(), counting.goals.Load(), counting.recurring.Load())
+	}
+	full, err := svc.OpenWall(t.Context(), TilesQuery{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(start.Tiles, full.Tiles) {
+		t.Fatalf("OpenWallStart Tiles != OpenWall Tiles")
+	}
+	if start.Page.OwnFigures != full.Page.OwnFigures || start.Page.Used != full.Page.Used || len(start.Page.Tiles) != len(full.Page.Tiles) {
+		t.Fatalf("OpenWallStart Page header mismatch: got=(own=%d used=%d tiles=%d) want=(%d,%d,%d)",
+			start.Page.OwnFigures, start.Page.Used, len(start.Page.Tiles), full.Page.OwnFigures, full.Page.Used, len(full.Page.Tiles))
+	}
+	if len(start.Shown) != 4 {
+		t.Fatalf("OpenWallStart evaluated %d tiles, want 4 (Board 0 only)", len(start.Shown))
+	}
+	for _, row := range start.Tiles.Boards[0].Tiles {
+		if !reflect.DeepEqual(start.Shown[row.ID], full.Shown[row.ID]) {
+			t.Errorf("Board 0 tile %s Shown mismatch between OpenWallStart and OpenWall", row.ID)
+		}
+	}
 }
 
 func TestOpenWallSkipsWorkflowsAndReady(t *testing.T) {

@@ -13,6 +13,7 @@ package studio
 
 import (
 	"context"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
@@ -55,13 +56,26 @@ type wallOpener interface {
 	OpenWall(ctx context.Context, q studio.TilesQuery) (studio.WallOpen, error)
 }
 
+// wallStarter is implemented by studio.service so /studio can render the first board immediately
+// without blocking on secondary boards or whole-wall troubles.
+type wallStarter interface {
+	OpenWallStart(ctx context.Context, q studio.TilesQuery) (studio.WallStart, error)
+}
+
+type fullWallResult struct {
+	open   studio.WallOpen
+	loaded bool
+}
+
 // page is the page while it is open.
 type page struct {
 	Areas
-	rc     *router.Context
-	at     rx.Getter[address]
-	tiles  pageSource
-	opened *design.Data[studio.WallOpen]
+	rc       *router.Context
+	at       rx.Getter[address]
+	tiles    pageSource
+	started  *design.Data[studio.WallStart]
+	needFull *rx.Signal[bool]
+	opened   *design.Data[fullWallResult]
 	// own are the pages of the household, or nil without that view.
 	own *design.Data[pages.List]
 	// flows are the workflows, or nil without that view.
@@ -75,25 +89,93 @@ type page struct {
 	worked *rx.Signal[[]studio.StepShown]
 }
 
+func (p *page) requestFull() {
+	if p.needFull != nil && !p.needFull.Peek() {
+		p.needFull.Set(true)
+	}
+}
+
+func (p *page) wireWallLoads(ctx context.Context) {
+	starter, hasStart := p.Made.(wallStarter)
+	opener, hasOpen := p.Made.(wallOpener)
+	switch {
+	case hasStart && hasOpen:
+		p.started = design.Read(ctx, func(ctx context.Context) (studio.WallStart, error) {
+			return starter.OpenWallStart(ctx, studio.TilesQuery{})
+		})
+		p.needFull = rx.New(false)
+		p.opened = design.ReadBy(ctx, p.needFull.Get, func(ctx context.Context, need bool) (fullWallResult, error) {
+			if !need {
+				return fullWallResult{}, nil
+			}
+			got, err := opener.OpenWall(ctx, studio.TilesQuery{})
+			return fullWallResult{open: got, loaded: err == nil}, err
+		})
+		p.watchFullNeeded(ctx)
+		p.tiles = pageSource{
+			get: func(t *rx.Track) (studio.Page, bool) {
+				if p.needFull.Get(t) {
+					if full, ok := p.opened.Get(t); ok && full.loaded {
+						return full.open.Page, true
+					}
+				}
+				st, ok := p.started.Get(t)
+				return st.Page, ok
+			},
+			ready: p.started.Ready,
+		}
+	case hasOpen:
+		p.opened = design.Read(ctx, func(ctx context.Context) (fullWallResult, error) {
+			got, err := opener.OpenWall(ctx, studio.TilesQuery{})
+			return fullWallResult{open: got, loaded: err == nil}, err
+		})
+		p.tiles = pageSource{
+			get: func(t *rx.Track) (studio.Page, bool) {
+				all, ok := p.opened.Get(t)
+				return all.open.Page, ok && all.loaded
+			},
+			ready: p.opened.Ready,
+		}
+	default:
+		data := design.Read(ctx, p.Made.Page)
+		p.tiles = pageSource{get: data.Get, ready: data.Ready}
+	}
+}
+
+func (p *page) watchFullNeeded(ctx context.Context) {
+	var idleTimer *time.Timer
+	context.AfterFunc(ctx, func() {
+		if idleTimer != nil {
+			idleTimer.Stop()
+		}
+	})
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		now := p.at(t)
+		if now.view != tilesView || now.making() || now.drawer() != "" {
+			p.requestFull()
+			return
+		}
+		if st, ok := p.started.Get(t); ok && !st.Complete && !p.needFull.Peek() {
+			if wallFullIdleDelay <= 0 {
+				rx.AfterCommit(ctx, p.requestFull)
+				return
+			}
+			if idleTimer == nil {
+				idleTimer = time.AfterFunc(wallFullIdleDelay, func() {
+					if ctx.Err() == nil {
+						p.requestFull()
+					}
+				})
+			}
+		}
+	})
+}
+
 // Page returns the page on the areas.
 func Page(areas Areas) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
 		p := &page{Areas: areas, rc: rc, at: at(rc), do: design.NewCommand(ctx), phone: observers.MatchMedia(ctx, ds.BelowMD), looked: rx.New(address{view: tilesView}), worked: rx.NewEqual([]studio.StepShown(nil), nil)}
-		if opener, ok := areas.Made.(wallOpener); ok {
-			p.opened = design.Read(ctx, func(ctx context.Context) (studio.WallOpen, error) {
-				return opener.OpenWall(ctx, studio.TilesQuery{})
-			})
-			p.tiles = pageSource{
-				get: func(t *rx.Track) (studio.Page, bool) {
-					all, ok := p.opened.Get(t)
-					return all.Page, ok
-				},
-				ready: p.opened.Ready,
-			}
-		} else {
-			data := design.Read(ctx, areas.Made.Page)
-			p.tiles = pageSource{get: data.Get, ready: data.Ready}
-		}
+		p.wireWallLoads(ctx)
 		if areas.Pages != nil {
 			needOwn := func(t *rx.Track) bool {
 				now := p.at(t)

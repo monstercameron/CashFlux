@@ -78,6 +78,10 @@ func (m *moment) pageWithShown() (Page, map[string]Shown, error) {
 // earliestLookback returns the earliest date needed across all saved tiles and own-figure checks
 // so pageWithShown does not build a 10-year lookback.Book when every tile only reads recent months.
 func (m *moment) earliestLookback() (time.Time, bool) {
+	return m.earliestLookbackFor(m.made.Tiles)
+}
+
+func (m *moment) earliestLookbackFor(list []tiles.Tile) (time.Time, bool) {
 	// Keep at least the current page period and its DaysBefore (used by ownTroubles / present()).
 	earliest := m.period(OnPage, View{}).DaysBefore().From
 	extend := func(day time.Time) {
@@ -85,7 +89,7 @@ func (m *moment) earliestLookback() (time.Time, bool) {
 			earliest = day
 		}
 	}
-	for _, tile := range m.made.Tiles {
+	for _, tile := range list {
 		d := fromTile(tile)
 		if d.Time == AnyTime {
 			return time.Time{}, false

@@ -5,7 +5,6 @@ package studio
 import (
 	"context"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -26,10 +25,9 @@ type tileBatcher interface {
 	ShowTiles(ctx context.Context, ids []string, view studio.View) (map[string]studio.Shown, error)
 }
 
-// shownMap reads precomputed wall tile outputs from a single OpenWall read or a ShowTiles batch.
+// shownMap reads precomputed wall tile outputs from a single OpenWallStart/OpenWall read or ShowTiles batch.
 type shownMap struct {
 	get func(*rx.Track) (map[string]studio.Shown, bool)
-	ver rx.Getter[int]
 }
 
 // wall shows the tiles themselves, because a tile is known by how it looks: a board for each board
@@ -55,11 +53,14 @@ func (p *page) wall(ctx context.Context, found rx.Getter[studio.TileList]) h.Nod
 	return h.Div(ds.ColStack, h.ForSlice(places, func(id string) string { return id }, nil, func(ctx context.Context, item rx.Read[string], idx rx.Read[int]) h.Node {
 		place := item.Peek()
 		title := kit.Fn(func(t *rx.Track) string { language(t); return boardTitle(ctx, board(t, place).Place) })
+		// Mount compact first-board tiles directly in one wave (no whenNear placeholder swap or
+		// second paint wave); keep Near enabled for large boards and secondary boards.
+		useNear := idx.Peek() > 0 || len(board(rx.Untracked(), place).Tiles) > 6
 		build := func(ctx context.Context) h.Node {
 			return design.Board(ctx, design.BoardOpts{
 				Title: title,
 				Count: func(t *rx.Track) int { return len(board(t, place).Tiles) },
-				Near:  true, Short: true,
+				Near:  useNear, Short: true,
 				Tiles: func(t *rx.Track) []design.Placed {
 					tiles := board(t, place).Tiles
 					out := make([]design.Placed, len(tiles))
@@ -83,15 +84,23 @@ func (p *page) wall(ctx context.Context, found rx.Getter[studio.TileList]) h.Nod
 		if idx.Peek() == 0 {
 			return build(ctx)
 		}
-		return nearBoard(ctx, title, build)
+		return nearBoard(ctx, title, p.requestFull, build)
 	}))
 }
 
 func (p *page) wallBatch(ctx context.Context, found rx.Getter[studio.TileList]) *shownMap {
-	if p.opened != nil {
+	if p.started != nil || p.opened != nil {
 		return newShownMap(ctx, func(t *rx.Track) (map[string]studio.Shown, bool) {
-			all, ok := p.opened.Get(t)
-			return all.Shown, ok
+			if p.opened != nil && (p.needFull == nil || p.needFull.Get(t)) {
+				if all, ok := p.opened.Get(t); ok && all.loaded {
+					return all.open.Shown, true
+				}
+			}
+			if p.started != nil {
+				st, ok := p.started.Get(t)
+				return st.Shown, ok
+			}
+			return nil, false
 		})
 	}
 	batcher, ok := p.Made.(tileBatcher)
@@ -117,22 +126,19 @@ func (p *page) wallBatch(ctx context.Context, found rx.Getter[studio.TileList]) 
 	return newShownMap(ctx, readBatch.Get)
 }
 
-func newShownMap(ctx context.Context, get func(*rx.Track) (map[string]studio.Shown, bool)) *shownMap {
-	ver := rx.New(0)
-	rx.WatchSync(ctx, func(t *rx.Track) {
-		if _, ok := get(t); ok {
-			ver.Set(ver.Peek() + 1)
-		}
-	})
-	return &shownMap{get: get, ver: ver.Get}
+func newShownMap(_ context.Context, get func(*rx.Track) (map[string]studio.Shown, bool)) *shownMap {
+	return &shownMap{get: get}
 }
 
 // nearBoard defers mounting secondary boards (their tile panels, menus, and resize observers)
-// until they scroll near the viewport, print, find-in-page, or receive focus.
-func nearBoard(ctx context.Context, title kit.Text, build func(context.Context) h.Node) h.Node {
+// until they enter the viewport, print, find-in-page, or receive focus.
+func nearBoard(ctx context.Context, title kit.Text, onExpand func(), build func(context.Context) h.Node) h.Node {
 	show := rx.New(false)
 	expand := func() {
 		if !show.Peek() {
+			if onExpand != nil {
+				onExpand()
+			}
 			show.Set(true)
 		}
 	}
@@ -152,7 +158,7 @@ func nearBoard(ctx context.Context, title kit.Text, build func(context.Context) 
 				if ctx.Err() != nil || show.Peek() {
 					return
 				}
-				near := stopgap.NearWindow(ctx, el, design.BoardNearWindow)
+				near := stopgap.NearWindow(ctx, el, design.SecondaryBoardNearWindow)
 				rx.WatchSync(ctx, func(t *rx.Track) {
 					if near(t) {
 						expand()
@@ -215,11 +221,9 @@ func (p *page) onWall(ctx context.Context, row rx.Getter[studio.TileRow], canEdi
 				}
 				content = func(ctx context.Context) h.Node {
 					return h.IfElse(ready, func(ctx context.Context) h.Node {
-						return p.smallKeyed(ctx, func(t *rx.Track) studio.Shown {
+						return p.small(ctx, func(t *rx.Track) studio.Shown {
 							all, _ := batch.get(t)
 							return all[first.ID]
-						}, func(t *rx.Track) string {
-							return strconv.Itoa(batch.ver(t))
 						})
 					}, func(ctx context.Context) h.Node {
 						return widgets.Skeleton(ctx, widgets.SkeletonOpts{Lines: roomFor(first.Kind)})

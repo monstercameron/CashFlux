@@ -483,9 +483,12 @@ func tileContent(ctx context.Context, board BoardOpts, o Tile, lines int, forceS
 	return h.Fragment(parts...)
 }
 
-// BoardNearWindow keeps compact tile skeletons and below-the-fold boards from flipping near all at
-// once far below the fold.
+// BoardNearWindow keeps compact tile skeletons from flipping near all at once far below the fold.
 const BoardNearWindow = "120px 0px"
+
+// SecondaryBoardNearWindow keeps a second board sitting just below the viewport from mounting as
+// part of page opening; it mounts once it enters the viewport.
+const SecondaryBoardNearWindow = "0px 0px"
 
 // whenNear keeps the room of some lines until it comes near the window (or forceShow becomes true
 // for print, find-in-page, or fragment links), and builds then what belongs there.
