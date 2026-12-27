@@ -226,3 +226,48 @@ func TestSplitPaymentShowsSplitAndOpensExisting(t *testing.T) {
 		}
 	}
 }
+
+// Regression test for R7-specialist-10-4: when an earlier similar payment changes (e.g. $77.77
+// undone back to $50.00) while a newer payment's drawer is open and Usual is nil, the open drawer
+// updates immediately to show $50.00 without closing and reopening.
+func TestOpenDrawerRefreshesWhenSimilarPaymentChanges(t *testing.T) {
+	app := household(t)
+	api := transactions.New(app.Kernel)
+
+	// Seed two payments to the same shop (fewer than 3 so Usual is nil), edit the earlier one from
+	// $50.00 to $77.77, open the newer payment, then Undo the edit.
+	day1 := march(8)
+	day2 := march(14)
+	if _, err := api.Add(t.Context(), transactions.Draft{
+		ID: "shop-old", AccountID: "checking", CategoryID: "food", Payee: "Corner Baker",
+		Day: day1, Amount: new(money.New(5000, "USD")),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.Add(t.Context(), transactions.Draft{
+		ID: "shop-new", AccountID: "checking", CategoryID: "food", Payee: "Corner Baker",
+		Day: day2, Amount: new(money.New(2000, "USD")),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	form, err := api.Form(t.Context(), "shop-old", transactions.Seed{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	form.Edit.Amount = new(money.New(7777, "USD"))
+	receipt, err := api.Edit(t.Context(), form.Edit)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	s := real(t, app, "/transactions?open=shop-new")
+	s.WaitFor("shows edited $77.77", has(s, "Corner Baker", "−$77.77"))
+
+	if _, err := app.Kernel.Undo(t.Context(), receipt); err != nil {
+		t.Fatal(err)
+	}
+	s.WaitFor("refreshes to $50.00", has(s, "−$50.00"))
+	if strings.Contains(s.Text(), "77.77") {
+		t.Errorf("open drawer kept stale similar payment amount $77.77:\n%s", s.Text())
+	}
+}
