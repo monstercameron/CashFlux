@@ -147,3 +147,64 @@ func TestAnnualGridKeepsRowsWithFXFailuresVisible(t *testing.T) {
 		t.Fatalf("grand plan = %d, want complete USD row only (120000)", grid.GrandPlan.Amount)
 	}
 }
+
+func TestAnnualGridTrackingOnlyHasNoPlanAndNeverFlagsOver(t *testing.T) {
+	watch := domain.Budget{
+		ID: "watch", Name: "Coffee", CategoryID: "coffee",
+		Period: domain.PeriodMonthly, TrackingOnly: true, Limit: usd(50000),
+	}
+	txns := []domain.Transaction{expense(15000, "USD", "coffee", "", "2026-03-10")}
+	grid, err := BuildAnnualGrid([]domain.Budget{watch}, txns, 2026, currency.Rates{Base: "USD"}, time.Monday, time.Date(2026, 3, 20, 0, 0, 0, 0, time.UTC), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := grid.Rows[0]
+	if row.PlanTotal.Amount != 0 || grid.GrandPlan.Amount != 0 {
+		t.Fatalf("tracking-only plan = row:%d grand:%d, want 0/0", row.PlanTotal.Amount, grid.GrandPlan.Amount)
+	}
+	if row.Cells[2].Actual.Amount != 15000 || row.Cells[2].Over {
+		t.Fatalf("March tracking-only cell = actual:%d over:%v, want 15000/false", row.Cells[2].Actual.Amount, row.Cells[2].Over)
+	}
+	if grid.MonthActualTotals[2].Amount != 15000 || grid.GrandActual.Amount != 15000 {
+		t.Fatalf("tracking-only actuals = mar:%d grand:%d, want 15000/15000", grid.MonthActualTotals[2].Amount, grid.GrandActual.Amount)
+	}
+}
+
+func TestAnnualGridRespectsEffectiveFromBeforeAndInsideMonth(t *testing.T) {
+	// Semimonthly $100 ($200/mo, $2,400/yr) starting March 16, 2026.
+	b := domain.Budget{
+		ID: "semi", Name: "Groceries", CategoryID: "food",
+		Period:        domain.PeriodSemimonthly,
+		Limit:         usd(10000),
+		EffectiveFrom: time.Date(2026, time.March, 16, 0, 0, 0, 0, time.UTC),
+		LimitHistory:  map[string]int64{"2026-03-16": 10000},
+	}
+	txns := []domain.Transaction{
+		expense(12000, "USD", "food", "", "2026-01-10"), // before budget existed
+		expense(4000, "USD", "food", "", "2026-03-05"),  // in March, before EffectiveFrom
+		expense(8000, "USD", "food", "", "2026-03-20"),  // after EffectiveFrom (under March prorated plan $103.23)
+	}
+	grid, err := BuildAnnualGrid([]domain.Budget{b}, txns, 2026, currency.Rates{Base: "USD"}, time.Monday, time.Date(2026, 3, 25, 0, 0, 0, 0, time.UTC), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := grid.Rows[0]
+	// January is completely before EffectiveFrom: zero plan, zero actual, not over.
+	if row.Cells[0].Plan.Amount != 0 || row.Cells[0].Actual.Amount != 0 || row.Cells[0].Over {
+		t.Fatalf("Jan cell = %+v, want 0/0/false", row.Cells[0])
+	}
+	if grid.MonthActualTotals[0].Amount != 0 {
+		t.Fatalf("Jan month actual total = %d, want 0 (budget had not begun)", grid.MonthActualTotals[0].Amount)
+	}
+	// March starts on day 16 (16 of 31 days): plan = round(20000 * 16 / 31) = 10323, actual = 8000, not over.
+	if row.Cells[2].Plan.Amount != 10323 || row.Cells[2].Actual.Amount != 8000 || row.Cells[2].Over {
+		t.Fatalf("Mar cell = %+v, want plan=10323 actual=8000 over=false", row.Cells[2])
+	}
+	if grid.MonthActualTotals[2].Amount != 8000 {
+		t.Fatalf("Mar month actual total = %d, want 8000", grid.MonthActualTotals[2].Amount)
+	}
+	// April..December are full months of $200 each -> row total = 10323 + 9*20000 = 190323.
+	if row.PlanTotal.Amount != 190323 || grid.GrandPlan.Amount != 190323 {
+		t.Fatalf("plan totals = row:%d grand:%d, want 190323", row.PlanTotal.Amount, grid.GrandPlan.Amount)
+	}
+}
