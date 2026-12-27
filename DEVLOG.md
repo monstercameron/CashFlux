@@ -4,6 +4,12 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: proofs for shared costs, reports and tax
+
+`SharedCosts.lean` covers how a transaction is split, how a shared cost and what the household owns are divided between people, how they settle up, how a receipt becomes a split, how report lists add up and the estimated tax. Nothing was wrong here. Every statement held, also at the odd places: a receipt with discounts, somebody who is owed by everybody, and an income just above the limit from which last year's tax counts for 110%.
+
+Four older proof files described functions of the old app. They are cut down to what the new app runs, and two of them point at the new code now.
+
 ## 2026-12-27: proofs for loans and payments
 
 `LoanPages.lean` covers what the loan, card and credit pages work out: every schedule adds up to what was borrowed, interest is booked once per month, what a new rate would change in the preview is what saving it changes, and paid plus owed is always borrowed plus interest plus what else the payment covers. 448 rows link it to the Go code.
