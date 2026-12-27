@@ -105,3 +105,24 @@ func TestSuggestTrueUpsSeasonal(t *testing.T) {
 		t.Errorf("seasonal learned = %d, want 62000", u.LearnedMinor)
 	}
 }
+
+func TestSuggestTrueUpsSkipsTrackingOnly(t *testing.T) {
+	rates := currency.Rates{Base: "USD"}
+	now := time.Date(2026, 7, 15, 0, 0, 0, 0, time.UTC)
+	cats := []domain.Category{{ID: "coffee", Kind: domain.KindExpense}}
+	watch := domain.Budget{
+		ID: "watch", Name: "Coffee", CategoryID: "coffee",
+		Period: domain.PeriodMonthly, TrackingOnly: true, Limit: money.New(10000, "USD"),
+	}
+	var txns []domain.Transaction
+	for k := 1; k <= 6; k++ {
+		txns = append(txns, monthlyTxn(string(rune('a'+k)), "coffee", now, k, 40000))
+	}
+	ups, err := SuggestTrueUps([]domain.Budget{watch}, txns, cats, now, rates)
+	if err != nil {
+		t.Fatalf("suggest: %v", err)
+	}
+	if len(ups) != 0 {
+		t.Fatalf("tracking-only budget got true-up suggestions: %+v", ups)
+	}
+}

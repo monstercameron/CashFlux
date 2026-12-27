@@ -71,7 +71,7 @@ type TrueUp struct {
 func SuggestTrueUps(budgets []domain.Budget, txns NettedLedger, cats []domain.Category, now time.Time, rates currency.Rates) ([]TrueUp, error) {
 	var out []TrueUp
 	for _, b := range budgets {
-		if b.Period != domain.PeriodMonthly || b.IsSaving() {
+		if b.Period != domain.PeriodMonthly || b.IsSaving() || b.TrackingOnly {
 			continue
 		}
 		covers := categorytree.DescendantsOfAll(cats, b.TrackedCategoryIDs())
