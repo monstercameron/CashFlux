@@ -153,7 +153,9 @@ func (b *bell) fresh(t *rx.Track) int {
 
 // name says how many alerts are new, because the number on the bell is only for the eye.
 func (b *bell) name(ctx context.Context) kit.Text {
+	language := i18n.Locale(ctx)
 	return kit.Fn(func(t *rx.Track) string {
+		language(t)
 		if fresh := b.fresh(t); fresh > 0 {
 			return i18n.Plural(ctx, "web.bell.new", float64(fresh), i18n.Int("count", fresh))
 		}

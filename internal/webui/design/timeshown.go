@@ -108,11 +108,12 @@ func (o RangeOpts) form(ctx context.Context, show func(Range)) h.Node {
 }
 
 func (o RangeOpts) fields(ctx context.Context, model *validate.TypedForm[timeDraft], now Range, today time.Time) []widgets.FormField[timeDraft] {
+	language := i18n.Locale(ctx)
 	options := choicesOf("web.time.", thisMonth, lastMonth, lastTwelve, thisYear, lastYear, everything, oneMonth, otherDays)
-	options[2].Label = kit.Lit(Range{Months: 12}.name(ctx, today))
+	options[2].Label = kit.Fn(func(t *rx.Track) string { language(t); return Range{Months: 12}.name(ctx, today) })
 	options[6].Label = kit.Msg("web.time.oneMonth")
 	if model.Peek().Choice == asNow {
-		options = append(options, kit.Option{Value: asNow, Label: kit.Lit(now.name(ctx, today))})
+		options = append(options, kit.Option{Value: asNow, Label: kit.Fn(func(t *rx.Track) string { language(t); return now.name(ctx, today) })})
 	}
 	only := func(choice string) func(*rx.Track, func(string) string) bool {
 		return func(t *rx.Track, _ func(string) string) bool { return model.Value(t).Choice != choice }
@@ -120,7 +121,7 @@ func (o RangeOpts) fields(ctx context.Context, model *validate.TypedForm[timeDra
 	fields := []widgets.FormField[timeDraft]{
 		TextInput(model, widgets.Field{Name: "choice", Kind: widgets.FieldRadio, Label: kit.Msg("web.time"), Options: options},
 			func(d timeDraft) string { return d.Choice }, func(d *timeDraft, v string) { d.Choice = v }),
-		TextInput(model, widgets.Field{Name: "month", Kind: widgets.FieldSelect, Label: kit.Msg("web.time.month"), Hidden: only(oneMonth), Options: o.months(model.Peek().Month, today)},
+		TextInput(model, widgets.Field{Name: "month", Kind: widgets.FieldSelect, Label: kit.Msg("web.time.month"), Hidden: only(oneMonth), Options: o.months(ctx, model.Peek().Month, today)},
 			func(d timeDraft) string { return d.Month }, func(d *timeDraft, v string) { d.Month = v }),
 		DayInput(model, widgets.Field{Name: "from", Label: kit.Msg("web.time.from"), Required: true, Hidden: only(otherDays)},
 			func(d timeDraft) time.Time { return d.From }, func(d *timeDraft, v time.Time) { d.From = v }),
@@ -152,7 +153,8 @@ func choicesOf(prefix string, values ...string) []kit.Option {
 
 // months lists the months from today back to the first record, newest first, and chosen if it is
 // not among them.
-func (o RangeOpts) months(chosen string, today time.Time) []kit.Option {
+func (o RangeOpts) months(ctx context.Context, chosen string, today time.Time) []kit.Option {
+	language := i18n.Locale(ctx)
 	first := today.AddDate(-2, 0, 0)
 	if o.First != nil {
 		if day := o.First(rx.Untracked()); !day.IsZero() {
@@ -161,7 +163,11 @@ func (o RangeOpts) months(chosen string, today time.Time) []kit.Option {
 	}
 	var options []kit.Option
 	add := func(month time.Time) {
-		options = append(options, kit.Option{Value: month.Format(monthLayout), Label: kit.Lit(Month(month))})
+		m := month
+		options = append(options, kit.Option{Value: m.Format(monthLayout), Label: kit.Fn(func(t *rx.Track) string {
+			language(t)
+			return Month(m)
+		})})
 	}
 	for month := monthOf(today); !month.Before(monthOf(first)); month = month.AddDate(0, -1, 0) {
 		add(month)

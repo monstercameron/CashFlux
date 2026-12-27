@@ -79,10 +79,10 @@ func (a *arranged) form(ctx context.Context, view string) h.Node {
 	return design.Editor(ctx, o)
 }
 
-func groupFields(ctx context.Context, pages []menu.Entry) func(*validate.TypedForm[groupForm]) []widgets.FormField[groupForm] {
+func groupFields(_ context.Context, pages []menu.Entry) func(*validate.TypedForm[groupForm]) []widgets.FormField[groupForm] {
 	options := make([]kit.Option, len(pages))
 	for i, page := range pages {
-		options[i] = kit.Option{Value: page.ID, Label: kit.Lit(entryName(page).Resolve(ctx))}
+		options[i] = kit.Option{Value: page.ID, Label: entryName(page)}
 	}
 	var layouts []kit.Option
 	for _, layout := range menu.Layouts() {

@@ -57,25 +57,27 @@ func pageAt(path string) string {
 // hiddenNote says above a page that the menu does not have it, and puts it back. The address keeps
 // working, so that a saved link still leads somewhere.
 func hiddenNote(ctx context.Context, look *design.Data[chosen], area settings.API) h.Node {
-	rc, command := router.From(ctx), design.NewCommand(ctx)
+	rc, command, language := router.From(ctx), design.NewCommand(ctx), i18n.Locale(ctx)
 	here := func(t *rx.Track) string {
+		lang := language(t)
 		c, _ := look.Get(t)
 		if id := pageAt(rc.Location(t).Path); c.hides(id) {
-			return id
+			return lang + "\x00" + id
 		}
 		return ""
 	}
-	return h.Key(here, func(ctx context.Context, id string) h.Node {
-		if id == "" {
+	return h.Key(here, func(ctx context.Context, keyed string) h.Node {
+		if keyed == "" {
 			return h.Fragment()
 		}
+		_, id, _ := strings.Cut(keyed, "\x00")
 		name := kit.Msg("web.nav." + id).Resolve(ctx)
 		text := "web.hidden.text"
 		c, _ := look.Get(rx.Untracked())
 		if !c.CanEdit {
 			text = "web.hidden.ask"
 		}
-		return h.Aside(hiddenStyle.Sheet(), h.Aria("label", kit.Msg("web.hidden").Resolve(ctx)),
+		return h.Aside(hiddenStyle.Sheet(), kit.Msg("web.hidden").Attr(ctx, "aria-label"),
 			h.P(hiddenTextStyle.Sheet(), kit.Msg(text, i18n.Str("page", name)).Node(ctx)),
 			h.If(rx.Const(c.CanEdit), func(ctx context.Context) h.Node {
 				return design.Button(ctx, kit.ButtonOpts{

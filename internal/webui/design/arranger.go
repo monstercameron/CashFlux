@@ -61,6 +61,7 @@ type arranger struct {
 }
 
 func (a *arranger) groups(ctx context.Context, t *rx.Track) []Group {
+	i18n.Locale(ctx)(t)
 	on := Group{ID: "on", Title: i18n.T(ctx, "web.board.on")}
 	tiles := a.On(t)
 	for i, tile := range tiles {
@@ -73,7 +74,7 @@ func (a *arranger) groups(ctx context.Context, t *rx.Track) []Group {
 	for _, tile := range a.Off(t) {
 		off.Rows = append(off.Rows, Row{ID: tile.ID, Title: tile.Title, compact: true, Actions: []widgets.Action{{
 			ID: "add", Label: kit.Msg("web.board.add"), Variant: kit.Outline, OnClick: func() { a.Add(tile.ID) },
-			Attrs: []h.Item{h.Aria("label", i18n.T(ctx, "web.board.addTile", i18n.Str("tile", tile.Title)))},
+			Attrs: []h.Item{kit.Msg("web.board.addTile", i18n.Str("tile", tile.Title)).Attr(ctx, "aria-label")},
 		}}})
 	}
 	if len(off.Rows) == 0 {
@@ -87,7 +88,7 @@ func (a *arranger) placedRow(ctx context.Context, tiles []BoardChoice, i int, ti
 	arrow := func(id, label string, icon Icon, to int) widgets.Action {
 		there := to >= 0 && to < len(tiles)
 		return widgets.Action{
-			ID: id, Label: kit.Lit(i18n.T(ctx, label, i18n.Str("tile", tile.Title))), Leading: icon.Draw, Variant: kit.Ghost,
+			ID: id, Label: kit.Msg(label, i18n.Str("tile", tile.Title)), Leading: icon.Draw, Variant: kit.Ghost,
 			Disabled: rx.Const(!there), OnClick: func() {
 				if there {
 					a.moving.set(tile.ID)

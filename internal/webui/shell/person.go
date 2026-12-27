@@ -153,7 +153,9 @@ func (p *person) button(ctx context.Context) h.Node {
 		using, _ := p.data.Get(t)
 		return len(using.People) > 1 || p.hasLock(t)
 	}
+	language := i18n.Locale(ctx)
 	name := kit.Fn(func(t *rx.Track) string {
+		language(t)
 		if now := p.now(t); now.ID != "" {
 			return now.Name
 		}
@@ -163,6 +165,7 @@ func (p *person) button(ctx context.Context) h.Node {
 		return i18n.T(ctx, "web.person.title")
 	})
 	says := kit.Fn(func(t *rx.Track) string {
+		language(t)
 		if now := p.now(t); now.ID != "" {
 			return i18n.T(ctx, "web.person.now", i18n.Str("name", now.Name))
 		}
@@ -185,11 +188,13 @@ func (p *person) button(ctx context.Context) h.Node {
 // drawer lists the people, and asks for the PIN of the one who was chosen when there is one.
 // It is mounted only once opened so households of one and normal page changes pay no portal or dialog cost.
 func (p *person) drawer(ctx context.Context) h.Node {
+	language := i18n.Locale(ctx)
 	return h.If(p.mounted.Get, func(ctx context.Context) h.Node {
 		return h.Fragment(
 			widgets.Drawer(ctx, widgets.DrawerOpts{Edge: widgets.EdgeEnd, NarrowEdge: widgets.EdgeBottom, SurfaceOpts: widgets.SurfaceOpts{
 				Common: kit.Common{ID: "people"}, Open: p.open, Dismissible: true, CloseOnOutside: true,
 				Title: kit.Fn(func(t *rx.Track) string {
+					language(t)
 					if asked := p.shown.Get(t).asked; asked != "" {
 						return i18n.T(ctx, "web.person.pin.title", i18n.Str("name", find(p.data.Peek(), asked).Name))
 					}

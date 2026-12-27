@@ -94,10 +94,10 @@ func PlainAmount(text, code string) (money.Money, bool) {
 
 // KindOptions names kinds of account for a picker or a filter. They keep their order, which the
 // kernel decides, and a page passes them as it got them.
-func KindOptions[K ~string](ctx context.Context, kinds []K) []kit.Option {
+func KindOptions[K ~string](_ context.Context, kinds []K) []kit.Option {
 	out := make([]kit.Option, len(kinds))
 	for i, kind := range kinds {
-		out[i] = kit.Option{Value: string(kind), Label: kit.Lit(kit.Msg("web.kind." + string(kind)).Resolve(ctx))}
+		out[i] = kit.Option{Value: string(kind), Label: kit.Msg("web.kind." + string(kind))}
 	}
 	return out
 }
