@@ -252,6 +252,7 @@ var (
 				css.AttrSel(`[data-figure="true"]`, css.Decls(besideFigure)),
 				css.AttrSel(`[data-bare="true"]`, css.Decls("margin-inline-end: var(--words-edge, calc(-1 * var(--fw-space-sm)))"))),
 			css.AttrSel(`[data-abreast="true"]`,
+				css.AttrSel(`[data-under-title="true"]`, css.Decls("grid-row: 1 / 3")),
 				css.Container(wideList, css.Decls("height: auto")),
 				css.Container(abreastList, css.Decls("grid-column: var(--place); justify-self: start; "+besideFigure))))
 	}}
