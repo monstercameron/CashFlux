@@ -5,6 +5,7 @@ package kernelread
 import (
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
@@ -45,9 +46,16 @@ type copyKey struct {
 	amount            int64
 }
 
-type copyDay struct {
-	copyKey
+type copyHit struct {
 	day int64
+	idx int
+}
+
+func dayNumber(t time.Time) int64 {
+	if u := t.Unix(); u >= 0 {
+		return u / 86400
+	}
+	return dateutil.CalendarDayUTC(t).Unix() / 86400
 }
 
 func upperCurrency(s string) string {
@@ -63,10 +71,13 @@ func upperCurrency(s string) string {
 // transactions that share (account, currency, amount) with another transaction within dedupe.Near
 // days. Any other transaction is dropped by dedupe.Find and cannot participate in a duplicate group.
 func copyCandidates(r kernel.Reader) ([]domain.Transaction, error) {
-	first := make(map[copyKey]int64, 256)
-	var multi map[copyKey][]int64
+	first := make(map[copyKey]copyHit, 256)
+	var multi map[copyKey][]copyHit
 	var transfers []domain.Transaction
+	idx := 0
 	if err := kernel.Each(r, kernel.Transactions, func(t domain.Transaction) error {
+		cur := idx
+		idx++
 		if t.IsBalanceCheckpoint() {
 			return nil
 		}
@@ -74,50 +85,36 @@ func copyCandidates(r kernel.Reader) ([]domain.Transaction, error) {
 			transfers = append(transfers, t)
 		}
 		key := copyKey{account: t.AccountID, currency: upperCurrency(t.Amount.Currency), amount: t.Amount.Amount}
-		day := dateutil.CalendarDayUTC(t.Date).Unix() / 86400
+		hit := copyHit{day: dayNumber(t.Date), idx: cur}
 		if prev, ok := first[key]; !ok {
-			first[key] = day
+			first[key] = hit
 		} else {
 			if multi == nil {
-				multi = make(map[copyKey][]int64, 64)
+				multi = make(map[copyKey][]copyHit, 64)
 			}
-			days := multi[key]
-			if len(days) == 0 {
-				days = append(days, prev)
+			hits := multi[key]
+			if len(hits) == 0 {
+				hits = append(hits, prev)
 			}
-			multi[key] = append(days, day)
+			multi[key] = append(hits, hit)
 		}
 		return nil
 	}); err != nil {
 		return nil, err
 	}
-	var near map[copyDay]bool
-	for key, days := range multi {
-		slices.Sort(days)
-		for j, d := range days {
-			if (j > 0 && d-days[j-1] <= dedupe.Near) || (j+1 < len(days) && days[j+1]-d <= dedupe.Near) {
-				if near == nil {
-					near = make(map[copyDay]bool, 32)
-				}
-				near[copyDay{copyKey: key, day: d}] = true
-			}
-		}
-	}
-	if len(near) == 0 {
+	keep, nearCount := markNearCopies(multi, idx)
+	if nearCount == 0 {
 		return transfers, nil
 	}
-	candidates := make([]domain.Transaction, 0, len(transfers)+len(near)*2)
+	candidates := make([]domain.Transaction, 0, len(transfers)+nearCount)
+	i := 0
 	if err := kernel.Each(r, kernel.Transactions, func(t domain.Transaction) error {
+		cur := i
+		i++
 		if t.IsBalanceCheckpoint() {
 			return nil
 		}
-		if t.IsTransfer() {
-			candidates = append(candidates, t)
-			return nil
-		}
-		key := copyKey{account: t.AccountID, currency: upperCurrency(t.Amount.Currency), amount: t.Amount.Amount}
-		day := dateutil.CalendarDayUTC(t.Date).Unix() / 86400
-		if near[copyDay{copyKey: key, day: day}] {
+		if t.IsTransfer() || (cur < len(keep) && keep[cur]) {
 			candidates = append(candidates, t)
 		}
 		return nil
@@ -127,11 +124,49 @@ func copyCandidates(r kernel.Reader) ([]domain.Transaction, error) {
 	return candidates, nil
 }
 
+func markNearCopies(multi map[copyKey][]copyHit, total int) ([]bool, int) {
+	var keep []bool
+	nearCount := 0
+	for _, hits := range multi {
+		slices.SortFunc(hits, func(a, b copyHit) int {
+			if a.day < b.day {
+				return -1
+			}
+			if a.day > b.day {
+				return 1
+			}
+			return 0
+		})
+		for j, h := range hits {
+			if (j > 0 && h.day-hits[j-1].day <= dedupe.Near) || (j+1 < len(hits) && hits[j+1].day-h.day <= dedupe.Near) {
+				if keep == nil {
+					keep = make([]bool, total)
+				}
+				if !keep[h.idx] {
+					keep[h.idx] = true
+					nearCount++
+				}
+			}
+		}
+	}
+	return keep, nearCount
+}
+
 // CopiesFrom is Copies using already-loaded slices so callers do not clone every table again.
 func CopiesFrom(r kernel.Reader, transactions []domain.Transaction, accounts []domain.Account, links []domain.TxnLink, recurring []domain.Recurring, rates currency.Rates) ([]dedupe.Copies, error) {
 	aliases, err := kernel.List(r, kernel.PayeeAliases)
 	if err != nil {
 		return nil, err
+	}
+	resolver := payeealias.NewResolver(aliases)
+	memo := make(map[string]string, 64)
+	resolve := func(payee string) string {
+		if got, ok := memo[payee]; ok {
+			return got
+		}
+		got := resolver.Resolve(payee)
+		memo[payee] = got
+		return got
 	}
 	books := dedupe.Books{
 		Transactions: transactions,
@@ -139,7 +174,7 @@ func CopiesFrom(r kernel.Reader, transactions []domain.Transaction, accounts []d
 		Links:        links,
 		Recurring:    recurring,
 		Rates:        rates,
-		Name:         payeealias.NewResolver(aliases).Resolve,
+		Name:         resolve,
 	}
 	return copiesReady(r, books)
 }

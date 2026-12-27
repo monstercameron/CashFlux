@@ -14,7 +14,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/caticon"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/payeealias"
 )
 
 // row describes a hit in a list. In the list of one account a transfer has a sign, because there it
@@ -226,16 +225,11 @@ const enoughPayments = 3
 func (b *books) spentAt(shop, currency, except string) []int64 {
 	if b.paid == nil {
 		paid, err := kernel.Cached(b.r, "transactions.paid", b.today.Format(time.DateOnly), paidDeps, nil, func() (paidLookup, error) {
-			aliases, err := kernel.List(b.r, kernel.PayeeAliases)
-			if err != nil {
-				return nil, err
-			}
-			own := &books{r: b.r, now: b.now, today: b.today, names: payeealias.NewResolver(aliases)}
 			byHabit := make(map[habit][]paidItem)
-			since := own.today.AddDate(-1, 0, 0)
+			since := b.today.AddDate(-1, 0, 0)
 			if err := kernel.Each(b.r, kernel.Transactions, func(t domain.Transaction) error {
-				if flowOf(t) == Out && t.Date.After(since) && !own.later(t) {
-					key := habit{own.shop(t), t.Amount.Currency}
+				if flowOf(t) == Out && t.Date.After(since) && !b.later(t) {
+					key := habit{b.shop(t), t.Amount.Currency}
 					byHabit[key] = append(byHabit[key], paidItem{id: t.ID, abs: t.Amount.Abs().Amount})
 				}
 				return nil

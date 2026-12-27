@@ -9,7 +9,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
-	"github.com/monstercameron/CashFlux/internal/payeealias"
 	"github.com/monstercameron/CashFlux/internal/ruleapply"
 	"github.com/monstercameron/CashFlux/internal/rules"
 )
@@ -41,16 +40,7 @@ func (b *books) habitsOf() (*kernelread.HabitBook, error) {
 		return b.habits, nil
 	}
 	learned, err := kernel.Cached(b.r, "transactions.habits", "", habitsDeps, nil, func() (*kernelread.HabitBook, error) {
-		categories, err := kernel.List(b.r, kernel.Categories)
-		if err != nil {
-			return nil, err
-		}
-		aliases, err := kernel.List(b.r, kernel.PayeeAliases)
-		if err != nil {
-			return nil, err
-		}
-		own := &books{r: b.r, now: b.now, today: b.today, names: payeealias.NewResolver(aliases)}
-		builder := kernelread.NewHabitBuilder(categories, own.shop)
+		builder := kernelread.NewHabitBuilder(b.categories, b.shop)
 		if err := kernel.Each(b.r, kernel.Transactions, func(t domain.Transaction) error {
 			builder.Add(t)
 			return nil
