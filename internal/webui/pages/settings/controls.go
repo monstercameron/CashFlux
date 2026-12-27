@@ -144,7 +144,12 @@ func button(id, label string, press func()) widgets.Action {
 // drawer shows one of the section's forms.
 func (p *page) drawer(ctx context.Context, ready rx.Getter[bool], title func(id string) kit.Text, body func(ctx context.Context, id string, close func()) h.Node) h.Node {
 	return design.Drawer(ctx, design.DrawerOpts{
-		Key: rx.At(p.rc.Query, design.OpenKey), Ready: ready, Close: p.close, Title: title, Body: body,
+		Key:    rx.At(p.rc.Query, design.OpenKey),
+		Ready:  ready,
+		IsForm: func(id string) bool { return id != conflictDrawer },
+		Close:  p.close,
+		Title:  title,
+		Body:   body,
 	})
 }
 

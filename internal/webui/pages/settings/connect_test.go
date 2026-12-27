@@ -166,6 +166,9 @@ func TestConnectStepTransitionFocusesNextForm(t *testing.T) {
 	})
 	_ = f
 	s.WaitFor("step 1", has(s, "Step 1 of 3"))
+	if len(s.QueryAll(`[data-drawer-hold]`)) != 1 {
+		t.Fatal("settings connect drawer opened without [data-drawer-hold]; IsForm did not mark it immediate")
+	}
 	s.Press("button", "Next")
 	s.WaitFor("step 2", has(s, "Step 2 of 3"))
 	s.WaitFor("focus in step 2", func() bool {

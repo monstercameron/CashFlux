@@ -58,6 +58,9 @@ type DrawerOpts struct {
 	// Ready holds the drawer back until its contents can be drawn, usually Data.Ready. The caret
 	// can only start in a field that is there when the drawer opens.
 	Ready rx.Getter[bool]
+	// IsForm, when non-nil, explicitly tells Drawer that a key opens a form or interactive tool
+	// (so its body draws immediately with a neutral focus holder and key buffering).
+	IsForm func(key string) bool
 	// Close clears the key.
 	Close func()
 	Title func(key string) kit.Text
@@ -140,7 +143,7 @@ func Drawer(ctx context.Context, o DrawerOpts) h.Node {
 		}
 		if key != "" {
 			if !open.Peek() {
-				if !deferRecordBody(o.id, key) {
+				if !deferDrawerBody(o, key) {
 					if rt.keys.takeCancelled() {
 						rx.After(ctx, 0, o.Close)
 						return
@@ -191,8 +194,15 @@ const slowDrawerDelay = 150 * time.Millisecond
 
 var afterDrawerFirstPaint = stopgap.AfterFirstPaint
 
+func deferDrawerBody(o DrawerOpts, key string) bool {
+	if o.IsForm != nil && o.IsForm(key) {
+		return false
+	}
+	return deferRecordBody(o.id, key)
+}
+
 func drawerBody(ctx context.Context, o DrawerOpts, rt *Runtime, shown *rx.Signal[string], hold *drawerHold, holder *h.ElRef, narrow rx.Getter[bool]) h.Node {
-	isRecord := deferRecordBody(o.id, shown.Peek())
+	isRecord := deferDrawerBody(o, shown.Peek())
 	hold.waitHolder.Store(!isRecord)
 	bodyReady := rx.New(!isRecord)
 	slow := rx.New(false)
