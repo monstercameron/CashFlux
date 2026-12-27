@@ -55,9 +55,11 @@ type Row struct {
 	// Total is the amount at the right edge. Reading is words there instead, such as "$38 over".
 	Total   *kernel.Total
 	Reading string
-	Tone    Tone
-	Signed  bool
-	Meter   *Meter
+	// BriefReading says that Reading is one short word, such as "Open". It stays beside the title in a narrow list.
+	BriefReading bool
+	Tone         Tone
+	Signed       bool
+	Meter        *Meter
 	// Shares are a bar in the place of the meter, for a record without a target: how much of the
 	// whole it is, and of which parts.
 	Shares []Share
@@ -300,10 +302,7 @@ func rowItems(ctx context.Context, o RowsOpts, entries rx.Getter[[]rowEntry], fu
 		func(rowCtx context.Context, raw rx.Read[rowEntry], index rx.Read[int]) h.Node {
 			item := entryRead{raw}
 			first := func(t *rx.Track) string { return strconv.FormatBool(index.Get(t) == 0) }
-			figure := func(t *rx.Track) string {
-				r := item.Get(t)
-				return strconv.FormatBool(r.Reading != "" || r.Total != nil)
-			}
+			figure := func(t *rx.Track) string { return strconv.FormatBool(item.Get(t).figureMoves()) }
 			setSize := func(t *rx.Track) string { return strconv.Itoa(full(t)) }
 			posInSet := func(t *rx.Track) string { return strconv.Itoa(index.Get(t) + 1) }
 			menu := holdShape(func(t *rx.Track) string { return shapeOf(item.Get(t)) })

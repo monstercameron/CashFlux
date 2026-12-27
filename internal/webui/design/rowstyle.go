@@ -31,6 +31,8 @@ const (
 	// figure and the menu go below it and move the lines after them down, so that names break between
 	// words and a figure stays whole.
 	slimList = "(max-width: 14rem)"
+	// betweenLists is a narrow list that is not a slim one.
+	betweenLists = "(min-width: 14.001rem) and (max-width: 18rem)"
 	// With large text a slim list has no room for a long word or an amount. Both should stay whole, and
 	// a browser does not divide a word with a capital. So the text gives way a little: at 200 % it is
 	// still half as large again as usual. At its usual size it stays as it is.
@@ -240,6 +242,7 @@ var (
 			css.Container(narrowList, css.Decls("grid-column: 1 / 5; grid-row: 2; margin-inline-start: 0")),
 			// The arrow and the menu are beside it, so it begins at the edge.
 			css.Container(slimList, css.Decls("grid-column: 1 / 5; grid-row: 2; margin-inline-start: 0")))
+			css.AttrSel(`[data-moves="false"]`, css.Container(betweenLists, css.Decls("grid-column: 4; grid-row: 1; margin-inline-start: var(--fw-space-md)"))),
 	}}
 	rowActionsStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("position: relative; z-index: 1; grid-column: 2 / -1; grid-row: calc(4 + var(--moved, 0)); justify-self: end; display: var(--resting-line, flex); visibility: var(--resting, visible); flex-wrap: wrap; justify-content: end; gap: var(--fw-space-2xs); margin-block-end: calc(-1 * var(--fw-space-xs))"), wordsAtEdge,

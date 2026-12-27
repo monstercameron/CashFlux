@@ -81,6 +81,7 @@ func stepRows(ctx context.Context, s sheet) []design.Row {
 		case step.waits:
 			row.Href, row.Reading = "", i18n.T(ctx, "web.dashboard.setup.waits")
 		}
+		row.BriefReading = !step.waits || step.done
 		out = append(out, row)
 	}
 	return out

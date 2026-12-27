@@ -41,7 +41,7 @@ func drawRow(ctx context.Context, o RowsOpts, item rx.Read[Row], tree rx.Getter[
 		titlePlace = css.BindProp("--title-end", func(t *rx.Track) string { return strconv.Itoa(titleEnd(item.Get(t))) })
 	}
 	figure := row.Reading != "" || row.Total != nil
-	besideIt := h.Data("figure", strconv.FormatBool(figure))
+	besideIt := h.Data("figure", strconv.FormatBool(row.figureMoves()))
 	if selection == nil {
 		parts = append(parts, left(ctx), h.Div(rowTitleStyle.Sheet(), titlePlace, besideIt, sign, title(ctx)))
 	} else {
@@ -75,7 +75,7 @@ func drawRow(ctx context.Context, o RowsOpts, item rx.Read[Row], tree rx.Getter[
 		parts = append(parts, courseLine(item))
 	}
 	if figure {
-		parts = append(parts, h.Div(rowEndStyle.Sheet(), rowEnd(ctx, item)))
+		parts = append(parts, h.Div(rowEndStyle.Sheet(), h.Data("moves", strconv.FormatBool(row.figureMoves())), rowEnd(ctx, item)))
 	}
 	if len(row.Actions) > 0 {
 		last := row.Actions[min(maxActions, len(row.Actions))-1]
@@ -115,6 +115,9 @@ func rowLeft(ctx context.Context, o RowsOpts, item rx.Read[Row], row Row, tree r
 	}
 	return h.IfElse(tree, func(ctx context.Context) h.Node { return rowArrow(ctx, o, item) }, other)
 }
+
+// figureMoves reports that what stands at the edge gets a line of its own in a narrow list.
+func (r Row) figureMoves() bool { return r.Total != nil || r.Reading != "" && !r.BriefReading }
 
 // short reports that nothing but a line of details is between the title and the buttons, so that in a
 // narrow list they can share a line.
