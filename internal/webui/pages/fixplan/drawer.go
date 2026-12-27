@@ -117,11 +117,11 @@ func where(ctx context.Context, step fixplan.Step, p fixplan.Page) []design.Sent
 		return []design.Sentence{design.Say("web.fixplan.ask." + string(step.Kind))}
 	case s.Short != nil && s.Target != nil:
 		return []design.Sentence{
-			design.Say("web.fixplan.where.have", figure("amount", s.Cash.Amount)),
+			whereHave(ctx, s.Cash),
 			design.Say("web.fixplan.where."+string(step.Kind), figure("amount", *s.Short), design.Word("target", design.AmountText(*s.Target))),
 		}
 	case step.Savings != nil:
-		return []design.Sentence{design.Say("web.fixplan.where.have", figure("amount", s.Cash.Amount)), design.Say("web.fixplan.where.enough")}
+		return []design.Sentence{whereHave(ctx, s.Cash), design.Say("web.fixplan.where.enough")}
 	case len(step.Debts) == 0:
 		return []design.Sentence{design.Say("web.fixplan.debts.none")}
 	}
@@ -130,6 +130,13 @@ func where(ctx context.Context, step fixplan.Step, p fixplan.Page) []design.Sent
 		return []design.Sentence{design.Say("web.fixplan.answer.overdrawn", design.Word("account", first.Name), design.Figure("amount", design.AmountText(first.Owed), design.Bad))}
 	}
 	return []design.Sentence{design.Say("web.fixplan.where.debt", figure("amount", first.Owed), design.Word("account", first.Name))}
+}
+
+func whereHave(ctx context.Context, cash kernel.Total) design.Sentence {
+	if len(cash.Missing) > 0 {
+		return design.Say("web.fixplan.where.have.missing", figure("amount", cash.Amount), design.Word("currencies", missingCurrencies(ctx, cash.Missing)))
+	}
+	return design.Say("web.fixplan.where.have", figure("amount", cash.Amount))
 }
 
 // said is what has been said about a step, and what could be said instead.

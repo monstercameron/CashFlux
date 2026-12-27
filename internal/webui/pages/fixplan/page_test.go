@@ -230,3 +230,42 @@ func TestUnknownOpenDrawerTitle(t *testing.T) {
 		t.Errorf("unknown drawer should not use Plans title: %s", dlg[0].Text())
 	}
 }
+
+func TestCashMissingCurrenciesShown(t *testing.T) {
+	usd := func(cents int64) money.Money { return money.New(cents, "USD") }
+	cash := kernel.Total{Amount: usd(42735_54), Missing: []string{"CHF"}}
+
+	// 1. Deductibles step on /plan and /plan?open=deductibles.
+	s := open(t, with(func(p *fixplan.Page) {
+		p.Now = 0
+		p.Steps[0].Savings = &fixplan.Savings{Cash: cash}
+	}), "/plan")
+	s.WaitFor("deductibles cash names CHF", has(s, "$42,735.54 in cash and savings (without CHF)"))
+
+	s = open(t, with(func(p *fixplan.Page) {
+		p.Steps[0].Savings = &fixplan.Savings{Cash: cash}
+	}), "/plan?open=deductibles")
+	s.WaitFor("deductibles drawer names CHF", has(s, "$42,735.54 in cash and savings (without CHF)"))
+
+	// 2. where() case with Short != nil && Target != nil, plus path Lasts note.
+	target, short := usd(50000_00), usd(7264_46)
+	s = open(t, with(func(p *fixplan.Page) {
+		p.Now = 3
+		p.Steps[3] = fixplan.Step{
+			Kind: fixplan.Reserve, Number: 4, State: fixplan.ToDo,
+			Savings: &fixplan.Savings{Cash: cash, Target: &target, Short: &short, Percent: 85, Tenths: 25},
+		}
+	}), "/plan?open=reserve")
+	s.WaitFor("where short case names CHF", has(s, "You have $42,735.54 in cash and savings (without CHF)."))
+	s.WaitFor("path lasts note names CHF", has(s, "Lasts 2.5 months (without CHF)"))
+
+	// 3. where() case with Short == nil (enough cash already, CHF still unpriced).
+	doneTarget := usd(15000_00)
+	s = open(t, with(func(p *fixplan.Page) {
+		p.Steps[3] = fixplan.Step{
+			Kind: fixplan.Reserve, Number: 4, State: fixplan.Done,
+			Savings: &fixplan.Savings{Cash: cash, Month: usd(5000_00), Target: &doneTarget, Percent: 100, Tenths: 85},
+		}
+	}), "/plan?open=reserve")
+	s.WaitFor("where enough case names CHF", has(s, "You have $42,735.54 in cash and savings (without CHF)."))
+}

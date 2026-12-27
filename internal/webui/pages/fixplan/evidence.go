@@ -34,7 +34,13 @@ func evidence(step rx.Getter[fixplan.Step], canEdit bool) part {
 				h.If(func(t *rx.Track) bool { return unrated(step(t)) > 0 }, prose("web.fixplan.debts.unsure")))
 		case s.Kind == fixplan.Deductibles && s.Savings != nil:
 			return h.P(ds.Prose, h.Text(func(t *rx.Track) string {
-				return i18n.T(ctx, "web.fixplan.ask.cash", i18n.Str("amount", design.AmountText(newest(step(t).Savings).Cash.Amount)))
+				cash := newest(step(t).Savings).Cash
+				if len(cash.Missing) > 0 {
+					return i18n.T(ctx, "web.fixplan.ask.cash.missing",
+						i18n.Str("amount", design.AmountText(cash.Amount)),
+						i18n.Str("currencies", missingCurrencies(ctx, cash.Missing)))
+				}
+				return i18n.T(ctx, "web.fixplan.ask.cash", i18n.Str("amount", design.AmountText(cash.Amount)))
 			}))
 		case s.Savings != nil:
 			return savings(ctx, func(t *rx.Track) fixplan.Savings { return newest(step(t).Savings) }, s.Kind)
@@ -160,13 +166,17 @@ func savings(ctx context.Context, s rx.Getter[fixplan.Savings], kind fixplan.Ste
 	})
 }
 
+func missingCurrencies(ctx context.Context, missing []string) string {
+	return strings.Join(missing, i18n.T(ctx, "web.fixplan.sep"))
+}
+
 // have is what there is of a target.
 func have(ctx context.Context, s fixplan.Savings) string {
 	if len(s.Cash.Missing) > 0 {
 		return i18n.T(ctx, "web.fixplan.have.missing",
 			i18n.Str("cash", design.AmountText(s.Cash.Amount)),
 			i18n.Str("target", design.AmountText(newest(s.Target))),
-			i18n.Str("currencies", strings.Join(s.Cash.Missing, i18n.T(ctx, "web.fixplan.sep"))))
+			i18n.Str("currencies", missingCurrencies(ctx, s.Cash.Missing)))
 	}
 	return i18n.T(ctx, "web.fixplan.have", i18n.Str("cash", design.AmountText(s.Cash.Amount)), i18n.Str("target", design.AmountText(newest(s.Target))))
 }

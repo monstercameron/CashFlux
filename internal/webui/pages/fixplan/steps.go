@@ -109,6 +109,11 @@ func detail(ctx context.Context, step fixplan.Step, p fixplan.Page, known int) s
 	case known > 0:
 		return i18n.Plural(ctx, "web.fixplan.debts.count", float64(known), i18n.Int("count", known))
 	case step.Kind == fixplan.Reserve && s.Tenths > 0:
+		if len(s.Cash.Missing) > 0 {
+			return i18n.T(ctx, "web.fixplan.lasts.missing",
+				i18n.Str("months", design.Months(ctx, s.Tenths)),
+				i18n.Str("currencies", missingCurrencies(ctx, s.Cash.Missing)))
+		}
 		return i18n.T(ctx, "web.fixplan.lasts", i18n.Str("months", design.Months(ctx, s.Tenths)))
 	case s.Target != nil:
 		return have(ctx, s)
