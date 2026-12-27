@@ -3,23 +3,31 @@
 package workflows_test
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/auditlog"
+	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/conflictcheckpoint"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/syncengine"
 	"github.com/monstercameron/CashFlux/internal/syncengine/synctest"
+	"github.com/monstercameron/CashFlux/internal/syncstate"
 )
 
-// TestSyncMergeModel walks all seven guards of formal/workflows/SyncMerge.tla through the real
-// syncengine.MergeDatasets and syncengine.ReconcileBatches implementation.
+// TestSyncMergeModel walks all fifteen guards of formal/workflows/SyncMerge.tla through the real
+// syncengine.Engine, syncengine.MergeDatasets, syncengine.PreviewCombine, and ReconcileBatches.
 func TestSyncMergeModel(t *testing.T) {
 	t0 := time.Date(2026, 5, 1, 9, 0, 0, 0, time.UTC)
 
@@ -551,4 +559,582 @@ func TestSyncMergeModel(t *testing.T) {
 			t.Fatalf("unrelated marks lost: %s", mergedPaid)
 		}
 	})
+
+	t.Run("CarryPendingAcrossRenewal: PendingNotForgotten", func(t *testing.T) {
+		chk := domain.Account{ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD"}
+		spare := domain.Account{ID: "spare", Name: "Spare", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD"}
+		pacc := domain.Transaction{ID: "pacc", AccountID: "spare", Date: t0, Amount: money.New(-500, "USD"), Payee: "Late Use"}
+		removeSpare := auditlog.Entry{
+			ID: "e-rem-spare", At: t0, Actor: "user", Action: "deleted", Command: "accounts.remove",
+			Changes: auditlog.Changes{{Table: "accounts", ID: "spare", Before: "h-sp0"}},
+		}
+		addPacc := auditlog.Entry{
+			ID: "e-add-pacc", At: t0.Add(time.Second), Actor: "user", Action: "added", Command: "transactions.add",
+			Changes: auditlog.Changes{{Table: "transactions", ID: "pacc", After: "h-pacc"}},
+		}
+		serverRaw, err := synctest.ExportTables(map[string]map[string]json.RawMessage{
+			"accounts":  {"chk": mustMarshal(chk)},
+			"audit_log": {removeSpare.ID: mustMarshal(removeSpare)},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		localRaw, err := synctest.ExportTables(map[string]map[string]json.RawMessage{
+			"accounts":     {"chk": mustMarshal(chk), "spare": mustMarshal(spare)},
+			"transactions": {"pacc": mustMarshal(pacc)},
+			"audit_log":    {addPacc.ID: mustMarshal(addPacc)},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		pending := []syncengine.RecordChange{
+			{Table: "transactions", ID: "pacc", After: mustMarshal(pacc)},
+			{Table: "audit_log", ID: addPacc.ID, After: mustMarshal(addPacc)},
+		}
+		mergedRaw, _, err := syncengine.MergeDatasets(localRaw, serverRaw, pending, nil, syncengine.PreferLocal)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tables, err := synctest.ImportTables(mergedRaw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := tables["accounts"]["spare"]; !ok {
+			t.Fatalf("PendingNotForgotten violated: used account spare was dropped while pacc remained")
+		}
+	})
+
+	t.Run("ProtectUsedAccountWholeCopy: UsedAccountProtectedWholeCopy", func(t *testing.T) {
+		chk := domain.Account{ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD"}
+		spare := domain.Account{ID: "spare", Name: "Spare", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD"}
+		pacc := domain.Transaction{ID: "pacc", AccountID: "spare", Date: t0, Amount: money.New(-500, "USD"), Payee: "Late Use"}
+		serverRaw, err := synctest.ExportTables(map[string]map[string]json.RawMessage{
+			"accounts": {"chk": mustMarshal(chk)},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		localRaw, err := synctest.ExportTables(map[string]map[string]json.RawMessage{
+			"accounts":     {"chk": mustMarshal(chk), "spare": mustMarshal(spare)},
+			"transactions": {"pacc": mustMarshal(pacc)},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Whole-copy merge (pending == nil) must still keep spare because pacc references it.
+		for _, pref := range []syncengine.MergePreference{syncengine.PreferLocal, syncengine.PreferServer} {
+			mergedRaw, _, err := syncengine.MergeDatasets(localRaw, serverRaw, nil, nil, pref)
+			if err != nil {
+				t.Fatalf("%s: %v", pref, err)
+			}
+			tables, err := synctest.ImportTables(mergedRaw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, hasTx := tables["transactions"]["pacc"]; hasTx {
+				if _, hasAcct := tables["accounts"]["spare"]; !hasAcct {
+					t.Fatalf("%s: UsedAccountProtectedWholeCopy violated: pacc survived without spare", pref)
+				}
+			}
+		}
+	})
+
+	t.Run("NeverDropUnrecoverable: UnrecoverableNotDropped", func(t *testing.T) {
+		chk := domain.Account{ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD"}
+		txBase := domain.Transaction{ID: "tx1", AccountID: "chk", Date: t0, Amount: money.New(-1000, "USD"), Payee: "Shop"}
+		txServer := txBase
+		txServer.Note = "pruned-on-server"
+		txLocal := txBase
+		txLocal.Note = "recoverable-on-local"
+
+		serverPruned := auditlog.Entry{
+			ID: "e-srv-pruned", At: t0.AddDate(0, -4, 0), Actor: "user", Action: "updated", Command: "transactions.edit",
+			Changes: auditlog.Changes{{Table: "transactions", ID: "tx1", Before: "h0", After: "hs"}},
+			Dropped: true,
+		}
+		localFull := auditlog.Entry{
+			ID: "e-loc-full", At: t0, Actor: "user", Action: "updated", Command: "transactions.edit",
+			Changes: auditlog.Changes{{Table: "transactions", ID: "tx1", Before: "h0", After: "hl",
+				Fields: []auditlog.FieldValues{{Key: "note", Before: mustMarshal(""), After: mustMarshal("recoverable-on-local")}}}},
+		}
+		serverRaw, err := synctest.ExportTables(map[string]map[string]json.RawMessage{
+			"accounts":     {"chk": mustMarshal(chk)},
+			"transactions": {"tx1": mustMarshal(txServer)},
+			"audit_log":    {serverPruned.ID: mustMarshal(serverPruned)},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		localRaw, err := synctest.ExportTables(map[string]map[string]json.RawMessage{
+			"accounts":     {"chk": mustMarshal(chk)},
+			"transactions": {"tx1": mustMarshal(txLocal)},
+			"audit_log":    {localFull.ID: mustMarshal(localFull)},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		localPending := []syncengine.RecordChange{
+			{Table: "transactions", ID: "tx1", Before: mustMarshal(txBase), After: mustMarshal(txLocal)},
+			{Table: "audit_log", ID: localFull.ID, After: mustMarshal(localFull)},
+		}
+		mergedRaw, summary, err := syncengine.MergeDatasets(localRaw, serverRaw, localPending, []syncengine.RecordKey{{Table: "transactions", ID: "tx1"}}, syncengine.PreferLocal)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tables, err := synctest.ImportTables(mergedRaw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got domain.Transaction
+		if err := json.Unmarshal(tables["transactions"]["tx1"], &got); err != nil {
+			t.Fatal(err)
+		}
+		if got.Note != "pruned-on-server" {
+			t.Fatalf("UnrecoverableNotDropped violated: got note=%q, want pruned-on-server (recoverable local must yield)", got.Note)
+		}
+		if len(summary.Dropped) != 1 || summary.Dropped[0].ID != localFull.ID {
+			t.Fatalf("expected recoverable local entry dropped, got %+v", summary.Dropped)
+		}
+	})
+
+	t.Run("CheckDropListBeforeCombine: DroppedMatchesShown", func(t *testing.T) {
+		chk := domain.Account{ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD"}
+		tx1 := domain.Transaction{ID: "tx1", AccountID: "chk", Date: t0, Amount: money.New(-1000, "USD"), Payee: "Shop 1"}
+		tx2 := domain.Transaction{ID: "tx2", AccountID: "chk", Date: t0, Amount: money.New(-2000, "USD"), Payee: "Shop 2"}
+		tx1A, tx1B := tx1, tx1
+		tx1A.Note, tx1B.Note = "a1", "b1"
+		tx2A, tx2B := tx2, tx2
+		tx2A.Note, tx2B.Note = "a2", "b2"
+
+		e1A := auditlog.Entry{ID: "e1a", At: t0, Actor: "user", Action: "updated", Command: "transactions.edit",
+			Changes: auditlog.Changes{{Table: "transactions", ID: "tx1", Before: "h1", After: "h1a"}}}
+		e2A := auditlog.Entry{ID: "e2a", At: t0.Add(time.Second), Actor: "user", Action: "updated", Command: "transactions.edit",
+			Changes: auditlog.Changes{{Table: "transactions", ID: "tx2", Before: "h2", After: "h2a"}}}
+		e1B := auditlog.Entry{ID: "e1b", At: t0, Actor: "user", Action: "updated", Command: "transactions.edit",
+			Changes: auditlog.Changes{{Table: "transactions", ID: "tx1", Before: "h1", After: "h1b"}}}
+		e2B := auditlog.Entry{ID: "e2b", At: t0.Add(time.Second), Actor: "user", Action: "updated", Command: "transactions.edit",
+			Changes: auditlog.Changes{{Table: "transactions", ID: "tx2", Before: "h2", After: "h2b"}}}
+
+		localRaw, _ := synctest.ExportTables(map[string]map[string]json.RawMessage{
+			"accounts":     {"chk": mustMarshal(chk)},
+			"transactions": {"tx1": mustMarshal(tx1B), "tx2": mustMarshal(tx2B)},
+			"audit_log":    {e1B.ID: mustMarshal(e1B), e2B.ID: mustMarshal(e2B)},
+		})
+		server1Raw, _ := synctest.ExportTables(map[string]map[string]json.RawMessage{
+			"accounts":     {"chk": mustMarshal(chk)},
+			"transactions": {"tx1": mustMarshal(tx1A), "tx2": mustMarshal(tx2)},
+			"audit_log":    {e1A.ID: mustMarshal(e1A)},
+		})
+		server2Raw, _ := synctest.ExportTables(map[string]map[string]json.RawMessage{
+			"accounts":     {"chk": mustMarshal(chk)},
+			"transactions": {"tx1": mustMarshal(tx1A), "tx2": mustMarshal(tx2A)},
+			"audit_log":    {e1A.ID: mustMarshal(e1A), e2A.ID: mustMarshal(e2A)},
+		})
+		pending := []syncengine.RecordChange{
+			{Table: "transactions", ID: "tx1", Before: mustMarshal(tx1), After: mustMarshal(tx1B)},
+			{Table: "transactions", ID: "tx2", Before: mustMarshal(tx2), After: mustMarshal(tx2B)},
+			{Table: "audit_log", ID: e1B.ID, After: mustMarshal(e1B)},
+			{Table: "audit_log", ID: e2B.ID, After: mustMarshal(e2B)},
+		}
+		shown, err := syncengine.PreviewCombine(localRaw, server1Raw, pending, []syncengine.RecordKey{{Table: "transactions", ID: "tx1"}}, syncengine.PreferLocal)
+		if err != nil {
+			t.Fatal(err)
+		}
+		renewed, err := syncengine.PreviewCombine(localRaw, server2Raw, pending, []syncengine.RecordKey{{Table: "transactions", ID: "tx1"}, {Table: "transactions", ID: "tx2"}}, syncengine.PreferLocal)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(shown.Dropped) != 1 || len(renewed.Dropped) != 2 {
+			t.Fatalf("DroppedMatchesShown preview check: shown=%d renewed=%d, want 1 and 2", len(shown.Dropped), len(renewed.Dropped))
+		}
+		_, summary, err := syncengine.MergeDatasets(localRaw, server2Raw, pending, []syncengine.RecordKey{{Table: "transactions", ID: "tx1"}, {Table: "transactions", ID: "tx2"}}, syncengine.PreferLocal)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(summary.Dropped) != len(renewed.Dropped) {
+			t.Fatalf("DroppedMatchesShown violated: merged dropped %d != renewed preview %d", len(summary.Dropped), len(renewed.Dropped))
+		}
+	})
+
+	t.Run("DestructiveSnapshotIsConflict: DestructiveSnapshotBecomesConflict", func(t *testing.T) {
+		ctx := context.Background()
+		chk := domain.Account{ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD"}
+		txs := map[string]json.RawMessage{}
+		for i := range 25 {
+			id := fmt.Sprintf("tx%02d", i)
+			txs[id] = mustMarshal(domain.Transaction{ID: id, AccountID: "chk", Date: t0, Amount: money.New(-1000, "USD"), Payee: "Shop"})
+		}
+		richRaw, err := synctest.ExportTables(map[string]map[string]json.RawMessage{
+			"accounts":     {"chk": mustMarshal(chk)},
+			"transactions": txs,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		wipedRaw, err := synctest.ExportTables(map[string]map[string]json.RawMessage{
+			"accounts": {"chk": mustMarshal(chk)},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		transport := newModelTransport()
+		transport.appendSnapshot(t, "seed", richRaw)
+		transport.appendSnapshot(t, "other", wipedRaw)
+		local := newModelLocal(t, richRaw)
+		state := newModelState()
+		scope := conflictcheckpoint.Scope{ServerID: "srv", AccountID: "acct", WorkspaceID: "ws1"}
+		_ = state.SaveCursor(syncengine.WorkspaceCursor{
+			ServerID: scope.ServerID, AccountID: scope.AccountID, WorkspaceID: scope.WorkspaceID,
+			AppliedSeq: 1, SnapshotSeq: 1,
+		})
+		eng, err := syncengine.New(syncengine.Config{
+			Scope: scope, DeviceID: "dev-a", Now: func() time.Time { return t0 },
+		}, transport, modelPlainCipher{}, local, state)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := eng.SyncOnce(ctx); err != nil {
+			t.Fatalf("DestructiveSnapshotBecomesConflict violated: got repeating error %v instead of conflict", err)
+		}
+		if st := eng.Status(); st.Phase != syncstate.PhaseConflict || st.ConflictID == "" {
+			t.Fatalf("DestructiveSnapshotBecomesConflict violated: status = %+v, want conflict", st)
+		}
+	})
+
+	t.Run("RenewConflictOnArrival: OpenConflictRenewedOnArrival", func(t *testing.T) {
+		ctx := context.Background()
+		chk := domain.Account{ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD"}
+		tx1 := domain.Transaction{ID: "tx1", AccountID: "chk", Date: t0, Amount: money.New(-1000, "USD"), Payee: "Shop 1"}
+		tx2 := domain.Transaction{ID: "tx2", AccountID: "chk", Date: t0, Amount: money.New(-2000, "USD"), Payee: "Shop 2"}
+		baseRaw, _ := synctest.ExportTables(map[string]map[string]json.RawMessage{
+			"accounts":     {"chk": mustMarshal(chk)},
+			"transactions": {"tx1": mustMarshal(tx1), "tx2": mustMarshal(tx2)},
+		})
+		tx1A, tx1B := tx1, tx1
+		tx1A.Note, tx1B.Note = "srv1", "loc1"
+		tx2A, tx2B := tx2, tx2
+		tx2A.Note, tx2B.Note = "srv2", "loc2"
+		localRaw, _ := synctest.ExportTables(map[string]map[string]json.RawMessage{
+			"accounts":     {"chk": mustMarshal(chk)},
+			"transactions": {"tx1": mustMarshal(tx1B), "tx2": mustMarshal(tx2B)},
+		})
+		transport := newModelTransport()
+		transport.appendSnapshot(t, "seed", baseRaw)
+		transport.appendRecords(t, "other", []store.RecordChange{{Table: "transactions", ID: "tx1", Before: mustMarshal(tx1), After: mustMarshal(tx1A)}})
+
+		local := newModelLocal(t, localRaw)
+		state := newModelState()
+		scope := conflictcheckpoint.Scope{ServerID: "srv", AccountID: "acct", WorkspaceID: "ws1"}
+		_ = state.SaveCursor(syncengine.WorkspaceCursor{
+			ServerID: scope.ServerID, AccountID: scope.AccountID, WorkspaceID: scope.WorkspaceID,
+			AppliedSeq: 1, SnapshotSeq: 1,
+		})
+		eng, err := syncengine.New(syncengine.Config{
+			Scope: scope, DeviceID: "dev-a", Now: func() time.Time { return t0 },
+		}, transport, modelPlainCipher{}, local, state)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := eng.EnqueueRecords("c1", []store.RecordChange{
+			{Table: "transactions", ID: "tx1", Before: mustMarshal(tx1), After: mustMarshal(tx1B)},
+			{Table: "transactions", ID: "tx2", Before: mustMarshal(tx2), After: mustMarshal(tx2B)},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := eng.SyncOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
+		c1, _ := state.LoadConflict(scope)
+		if c1 == nil || c1.ServerHeadSeq != 2 {
+			t.Fatalf("expected conflict at seq 2, got %+v", c1)
+		}
+		// Another server batch arrives while conflict is open; syncing must renew ServerHeadSeq to 3.
+		transport.appendRecords(t, "other", []store.RecordChange{{Table: "transactions", ID: "tx2", Before: mustMarshal(tx2), After: mustMarshal(tx2A)}})
+		if err := eng.SyncOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
+		c2, _ := state.LoadConflict(scope)
+		if c2 == nil || c2.ServerHeadSeq != 3 {
+			t.Fatalf("OpenConflictRenewedOnArrival violated: ServerHeadSeq = %v, want 3", c2)
+		}
+	})
+
+	t.Run("NeverPairUndoneWithLive: UndoneNeverPairedWithLive", func(t *testing.T) {
+		chk := domain.Account{ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD"}
+		txBase := domain.Transaction{ID: "tx1", AccountID: "chk", Date: t0, Amount: money.New(-1000, "USD"), Payee: "Shop"}
+		txEdit := txBase
+		txEdit.Note = "same"
+
+		// Local did the edit and then undid it; server did the same edit and kept it live.
+		eLoc := auditlog.Entry{
+			ID: "e-loc", At: t0, Actor: "user", Action: "updated", Command: "transactions.edit",
+			Changes: auditlog.Changes{{Table: "transactions", ID: "tx1", Before: "h0", After: "h1",
+				Fields: []auditlog.FieldValues{{Key: "note", Before: mustMarshal(""), After: mustMarshal("same")}}}},
+		}
+		uLoc := auditlog.Entry{
+			ID: "u-loc", At: t0.Add(time.Second), Actor: "user", Action: auditlog.ActionUndone, Command: "transactions.edit",
+			Undoes: []string{eLoc.ID},
+			Changes: auditlog.Changes{{Table: "transactions", ID: "tx1", Before: "h1", After: "h0",
+				Fields: []auditlog.FieldValues{{Key: "note", Before: mustMarshal("same"), After: mustMarshal("")}}}},
+		}
+		eSrv := auditlog.Entry{
+			ID: "e-srv", At: t0.Add(2 * time.Second), Actor: "user", Action: "updated", Command: "transactions.edit",
+			Changes: auditlog.Changes{{Table: "transactions", ID: "tx1", Before: "h0", After: "h1",
+				Fields: []auditlog.FieldValues{{Key: "note", Before: mustMarshal(""), After: mustMarshal("same")}}}},
+		}
+		localRaw, _ := synctest.ExportTables(map[string]map[string]json.RawMessage{
+			"accounts":     {"chk": mustMarshal(chk)},
+			"transactions": {"tx1": mustMarshal(txBase)},
+			"audit_log":    {eLoc.ID: mustMarshal(eLoc), uLoc.ID: mustMarshal(uLoc)},
+		})
+		serverRaw, _ := synctest.ExportTables(map[string]map[string]json.RawMessage{
+			"accounts":     {"chk": mustMarshal(chk)},
+			"transactions": {"tx1": mustMarshal(txEdit)},
+			"audit_log":    {eSrv.ID: mustMarshal(eSrv)},
+		})
+		pending := []syncengine.RecordChange{
+			{Table: "transactions", ID: "tx1", Before: mustMarshal(txBase), After: mustMarshal(txBase)},
+			{Table: "audit_log", ID: eLoc.ID, After: mustMarshal(eLoc)},
+			{Table: "audit_log", ID: uLoc.ID, After: mustMarshal(uLoc)},
+		}
+		mergedRaw, _, err := syncengine.MergeDatasets(localRaw, serverRaw, pending, []syncengine.RecordKey{{Table: "transactions", ID: "tx1"}}, syncengine.PreferLocal)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tables, err := synctest.ImportTables(mergedRaw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, hasELoc := tables["audit_log"][eLoc.ID]
+		_, hasULoc := tables["audit_log"][uLoc.ID]
+		if hasULoc && !hasELoc {
+			t.Fatalf("UndoneNeverPairedWithLive violated: undo %s was orphaned without its target %s", uLoc.ID, eLoc.ID)
+		}
+	})
+
+	t.Run("BillsWaitForOpeningSync: BillsWaitUntilSyncSettles", func(t *testing.T) {
+		// Opening sync brings in a bill payment already posted on another device; identical bill
+		// postings whose paid marks differ only in timestamp must auto-merge with zero drops.
+		due := time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)
+		chk := domain.Account{ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD"}
+		tx := domain.Transaction{ID: "bill-tx-1", AccountID: "chk", Date: due, Amount: money.New(-5000, "USD"), Payee: "Rent"}
+		paidA, _ := bills.MarkPaid("", bills.RecurringBill("r0"), due, t0)
+		paidB, _ := bills.MarkPaid("", bills.RecurringBill("r0"), due, t0.Add(3*time.Second))
+		eA := auditlog.Entry{
+			ID: "e-post-a", At: t0, Actor: "system", Action: "added", Command: "recurring.postDue",
+			Changes: auditlog.Changes{
+				{Table: "transactions", ID: "bill-tx-1", After: "h-tx"},
+				{Table: "appkv", ID: bills.PaidKey, Before: "", After: "h-paid-a",
+					Fields: []auditlog.FieldValues{{Before: mustMarshal(""), After: mustMarshal(paidA)}}},
+			},
+		}
+		eB := auditlog.Entry{
+			ID: "e-post-b", At: t0.Add(3 * time.Second), Actor: "system", Action: "added", Command: "recurring.postDue",
+			Changes: auditlog.Changes{
+				{Table: "transactions", ID: "bill-tx-1", After: "h-tx"},
+				{Table: "appkv", ID: bills.PaidKey, Before: "", After: "h-paid-b",
+					Fields: []auditlog.FieldValues{{Before: mustMarshal(""), After: mustMarshal(paidB)}}},
+			},
+		}
+		localRaw, _ := synctest.ExportTables(map[string]map[string]json.RawMessage{
+			"accounts":     {"chk": mustMarshal(chk)},
+			"transactions": {"bill-tx-1": mustMarshal(tx)},
+			"appkv":        {bills.PaidKey: mustMarshal(paidA)},
+			"audit_log":    {eA.ID: mustMarshal(eA)},
+		})
+		serverRaw, _ := synctest.ExportTables(map[string]map[string]json.RawMessage{
+			"accounts":     {"chk": mustMarshal(chk)},
+			"transactions": {"bill-tx-1": mustMarshal(tx)},
+			"appkv":        {bills.PaidKey: mustMarshal(paidB)},
+			"audit_log":    {eB.ID: mustMarshal(eB)},
+		})
+		pending := []syncengine.RecordChange{
+			{Table: "transactions", ID: "bill-tx-1", After: mustMarshal(tx)},
+			{Table: "appkv", ID: bills.PaidKey, After: mustMarshal(paidA)},
+			{Table: "audit_log", ID: eA.ID, After: mustMarshal(eA)},
+		}
+		preview, err := syncengine.PreviewCombine(localRaw, serverRaw, pending, []syncengine.RecordKey{{Table: "transactions", ID: "bill-tx-1"}}, syncengine.PreferLocal)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(preview.Dropped) != 0 {
+			t.Fatalf("BillsWaitUntilSyncSettles violated: identical bill postings dropped %+v", preview.Dropped)
+		}
+	})
+}
+
+type modelPlainCipher struct{}
+
+func (modelPlainCipher) Ready() error                                     { return nil }
+func (modelPlainCipher) Encrypt(_ context.Context, p []byte) ([]byte, error) { return slices.Clone(p), nil }
+func (modelPlainCipher) Decrypt(_ context.Context, c []byte) ([]byte, error) { return slices.Clone(c), nil }
+
+type modelTransport struct {
+	changes  []backendrpc.BlobChange
+	snapshot []byte
+	snapSeq  int64
+}
+
+func newModelTransport() *modelTransport { return &modelTransport{} }
+
+func (m *modelTransport) appendBatch(t *testing.T, device string, batch syncengine.ChangeBatch) {
+	t.Helper()
+	seq := int64(len(m.changes) + 1)
+	batch.Version = 1
+	batch.ChangeID = fmt.Sprintf("chg-%d", seq)
+	batch.WorkspaceID = "ws1"
+	batch.DeviceID = device
+	raw, err := json.Marshal(batch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.changes = append(m.changes, backendrpc.BlobChange{
+		Seq: seq, ChangeID: batch.ChangeID, DeviceID: device, Blob: raw,
+	})
+}
+
+func (m *modelTransport) appendSnapshot(t *testing.T, device string, snap []byte) {
+	t.Helper()
+	m.appendBatch(t, device, syncengine.ChangeBatch{Kind: syncengine.BatchKindSnapshot, SnapshotJSON: snap})
+	m.snapshot = slices.Clone(snap)
+	m.snapSeq = int64(len(m.changes))
+}
+
+func (m *modelTransport) appendRecords(t *testing.T, device string, recs []store.RecordChange) {
+	t.Helper()
+	m.appendBatch(t, device, syncengine.ChangeBatch{Kind: syncengine.BatchKindRecords, Changes: recs})
+}
+
+func (m *modelTransport) AppendChanges(_ context.Context, req backendrpc.AppendChangesRequest) (backendrpc.AppendChangesResponse, error) {
+	if req.ExpectedHead != nil && *req.ExpectedHead != int64(len(m.changes)) {
+		return backendrpc.AppendChangesResponse{Stale: true}, nil
+	}
+	seqs := make([]int64, len(req.Changes))
+	for i, ch := range req.Changes {
+		seq := int64(len(m.changes) + 1)
+		m.changes = append(m.changes, backendrpc.BlobChange{
+			Seq: seq, ChangeID: ch.ChangeID, DeviceID: ch.DeviceID, Blob: slices.Clone(ch.Blob),
+		})
+		seqs[i] = seq
+	}
+	return backendrpc.AppendChangesResponse{Seqs: seqs, Head: int64(len(m.changes))}, nil
+}
+
+func (m *modelTransport) ListChanges(_ context.Context, req backendrpc.ListChangesRequest) (backendrpc.ListChangesResponse, error) {
+	var out []backendrpc.BlobChange
+	for _, ch := range m.changes {
+		if ch.Seq > req.Since {
+			out = append(out, ch)
+		}
+	}
+	return backendrpc.ListChangesResponse{Changes: out, Head: int64(len(m.changes))}, nil
+}
+
+func (m *modelTransport) PutSnapshot(_ context.Context, req backendrpc.PutSnapshotRequest) (backendrpc.PutSnapshotResponse, error) {
+	m.snapshot = slices.Clone(req.Blob)
+	m.snapSeq = req.CoversSeq
+	return backendrpc.PutSnapshotResponse{Accepted: true}, nil
+}
+
+func (m *modelTransport) GetSnapshot(_ context.Context, _ backendrpc.GetSnapshotRequest) (backendrpc.GetSnapshotResponse, error) {
+	if len(m.snapshot) == 0 {
+		return backendrpc.GetSnapshotResponse{}, nil
+	}
+	return backendrpc.GetSnapshotResponse{Found: true, CoversSeq: m.snapSeq, Blob: slices.Clone(m.snapshot)}, nil
+}
+
+type modelLocal struct {
+	db *store.SQLiteStore
+}
+
+func newModelLocal(t *testing.T, raw []byte) *modelLocal {
+	t.Helper()
+	db, err := store.NewMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	ds, err := store.Import(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Load(ds); err != nil {
+		t.Fatal(err)
+	}
+	return &modelLocal{db: db}
+}
+
+func (l *modelLocal) ExportRedactedJSON() ([]byte, error) {
+	ds, err := l.db.Snapshot()
+	if err != nil {
+		return nil, err
+	}
+	return store.Export(ds)
+}
+
+func (l *modelLocal) ApplyRemoteChanges(changes []store.RecordChange, units currency.Units) error {
+	return l.db.ReplayFrom(changes, units)
+}
+
+func (l *modelLocal) Units() (currency.Units, error) {
+	ds, err := l.db.Snapshot()
+	if err != nil {
+		return nil, err
+	}
+	return ds.Settings.TwoDecimals, nil
+}
+
+func (l *modelLocal) ApplyRemoteSnapshot(snapshotJSON []byte) error {
+	ds, err := store.Import(snapshotJSON)
+	if err != nil {
+		return err
+	}
+	return l.db.Load(ds)
+}
+
+type modelState struct {
+	cursors   map[conflictcheckpoint.Scope]syncengine.WorkspaceCursor
+	outbox    []syncengine.OutboxEntry
+	conflicts map[conflictcheckpoint.Scope]syncengine.StoredConflict
+}
+
+func newModelState() *modelState {
+	return &modelState{
+		cursors:   map[conflictcheckpoint.Scope]syncengine.WorkspaceCursor{},
+		conflicts: map[conflictcheckpoint.Scope]syncengine.StoredConflict{},
+	}
+}
+
+func (s *modelState) LoadCursor(scope conflictcheckpoint.Scope) (syncengine.WorkspaceCursor, error) {
+	c := s.cursors[scope]
+	c.ServerID = scope.ServerID
+	c.AccountID = scope.AccountID
+	c.WorkspaceID = scope.WorkspaceID
+	return c, nil
+}
+
+func (s *modelState) SaveCursor(c syncengine.WorkspaceCursor) error {
+	s.cursors[c.Scope()] = c
+	return nil
+}
+
+func (s *modelState) LoadOutbox() ([]syncengine.OutboxEntry, error) { return slices.Clone(s.outbox), nil }
+func (s *modelState) SaveOutbox(entries []syncengine.OutboxEntry) error {
+	s.outbox = slices.Clone(entries)
+	return nil
+}
+func (s *modelState) LoadConflict(scope conflictcheckpoint.Scope) (*syncengine.StoredConflict, error) {
+	c, ok := s.conflicts[scope]
+	if !ok {
+		return nil, nil
+	}
+	return &c, nil
+}
+func (s *modelState) SaveConflict(c syncengine.StoredConflict) error {
+	s.conflicts[c.Checkpoint.Scope] = c
+	return nil
+}
+func (s *modelState) ClearConflict(scope conflictcheckpoint.Scope) error {
+	delete(s.conflicts, scope)
+	return nil
 }

@@ -1,5 +1,5 @@
 ------------------------------ MODULE SyncMerge ------------------------------
-(* Formal model of CashFlux's seven sync-merge safety rules across devices:    *)
+(* Formal model of CashFlux's fifteen sync-merge safety rules across devices:  *)
 (*   1. List marks belonging to a losing command go with that command          *)
 (*      (internal/syncengine/lists.go: adjustListsForLosingCommands).          *)
 (*   2. Identical automatic commands on both devices do not couple unrelated   *)
@@ -19,6 +19,24 @@
 (*      delta so another device's earlier addition stays visible and its paid  *)
 (*      mark is removed when its payment loses (N3:                            *)
 (*      reconstructSideListTransitions).                                       *)
+(*   8. RenewConflict and overtaken KeepLocal never forget waiting pending     *)
+(*      changes (M1, af898050b).                                               *)
+(*   9. Whole-copy merges protect an account that any surviving transaction or *)
+(*      bill still references (M1, af898050b: keepUsedAccounts).               *)
+(*  10. In Combine both, a colliding command whose values were pruned (cannot  *)
+(*      be taken back cleanly) is never dropped; the recoverable side gives    *)
+(*      way instead (M2c, a889949bd: componentLocks).                          *)
+(*  11. A destructive remote snapshot turns into an ordinary conflict with     *)
+(*      copies instead of a repeating error (M3, 89864ef81).                   *)
+(*  12. An open conflict is renewed when newer server batches arrive           *)
+(*      (M4, 37839f7cb).                                                       *)
+(*  13. Combine both renews and compares what it would drop against what was   *)
+(*      shown before tapping; if the drop list changed, it refuses and         *)
+(*      refreshes without changing data (M4, 37839f7cb).                       *)
+(*  14. Undone and live commands are never paired as identical during combine, *)
+(*      so an undo is never orphaned (7d42644ab, e4abdb35d, 64a284547).        *)
+(*  15. Automatic bill posting waits for the opening sync to settle (bounded   *)
+(*      offline), preventing duplicate postings on startup (S2, 070a70897).    *)
 (*                                                                             *)
 (* Each guard has a matching *.broken.cfg with an EXPECT invariant violation.  *)
 EXTENDS Naturals, Sequences, FiniteSets
@@ -30,66 +48,88 @@ CONSTANTS
     ResendCrossedAutoMerge,
     SharedHistoryNeverMasksRepeat,
     CoupleStaleDroppedCommands,
-    DeltaRollbackInJoinedList
+    DeltaRollbackInJoinedList,
+    CarryPendingAcrossRenewal,
+    ProtectUsedAccountWholeCopy,
+    NeverDropUnrecoverable,
+    DestructiveSnapshotIsConflict,
+    RenewConflictOnArrival,
+    CheckDropListBeforeCombine,
+    NeverPairUndoneWithLive,
+    BillsWaitForOpeningSync
 
 VARIABLES
+    scenario,
+
     \* Scenario 1: bill payment + paid mark vs bill rename.
-    billPaid,          \* BOOLEAN: bill r0 paid mark on merged/live state
-    billPayment,       \* BOOLEAN: bill r0 payment transaction present
-    billOtherMark,     \* BOOLEAN: unrelated bill r1 paid mark present
-    billDone,          \* BOOLEAN: bill conflict settled
+    billPaid, billPayment, billOtherMark, billDone,
 
     \* Scenario 2: identical auto-post on both devices + follow-up edit on A.
-    autoPostedA,       \* BOOLEAN: A auto-posted due bill
-    autoPostedB,       \* BOOLEAN: B auto-posted same due bill
-    autoEditedUnrel,   \* BOOLEAN: A edited unrelated record u1 alongside auto record
-    autoSettled,       \* BOOLEAN: combine finished
-    autoKeptUnrel,     \* BOOLEAN: A's unrelated edit survived combine
+    autoPostedA, autoPostedB, autoEditedUnrel, autoSettled, autoKeptUnrel,
 
     \* Scenario 3: old shared history entry trimmed on A, still on B.
-    trimClearedA,      \* BOOLEAN: A ran TrimHistory removing oldBatch(c1, u2)
-    trimEditedBoth,    \* BOOLEAN: A edited u2 + c1; B edited c1
-    trimSettled,       \* BOOLEAN: combine finished
-    trimKeptUnrel,     \* BOOLEAN: A's unrelated u2 edit survived combine
+    trimClearedA, trimEditedBoth, trimSettled, trimKeptUnrel,
 
     \* Scenario 4: crossed auto-merge race on views (A has {va}, B has {va, vb}).
-    viewsA,            \* subset of {"va", "vb"} on device A
-    viewsB,            \* subset of {"va", "vb"} on device B
-    srvLog,            \* sequence of view sets appended to server log
-    appliedA,          \* Nat: prefix of srvLog applied on A
-    appliedB,          \* Nat: prefix of srvLog applied on B
-    sentA,             \* BOOLEAN: A already sent its initial batch
-    sentB,             \* BOOLEAN: B already sent its initial batch
-    lookedA,           \* Nat: server head A saw before sending
-    resentA,           \* BOOLEAN: A already re-sent crossed joined value
-    doneA,             \* BOOLEAN: A finished final pull
-    doneB,             \* BOOLEAN: B finished final pull
+    viewsA, viewsB, srvLog, appliedA, appliedB, sentA, sentB, lookedA, resentA, doneA, doneB,
 
     \* Scenario 5 (N1): move 10 (b0->b1), undo, sync, repeat on A vs move 7 (b0->b2) on B.
-    repB0, repB1, repB2,
-    repDone,
+    repB0, repB1, repB2, repDone,
 
     \* Scenario 6 (N2): B moves 10 (b0->b3) synced to C; A drops B; C moves 3 (b1->b4) and combines.
-    staleB0, staleB1, staleB3, staleB4,
-    staleDone,
+    staleB0, staleB1, staleB3, staleB4, staleDone,
 
     \* Scenario 7 (N3): joined paid list {r0, r1, r2}; C renames r2 dropping B's r2 payment.
-    joinedMarks,
-    joinedPayments,
-    joinedDone
+    joinedMarks, joinedPayments, joinedDone,
 
-vars == <<billPaid, billPayment, billOtherMark, billDone,
+    \* Scenario 8 (M1): conflict renewal / overtaken KeepLocal carries pending changes.
+    m1PendingKept, m1Done,
+
+    \* Scenario 9 (M1): whole-copy merge keeps an account referenced by a surviving transaction.
+    m1WholeAccountKept, m1WholeDone,
+
+    \* Scenario 10 (M2c): unrecoverable pruned command vs recoverable command in Combine both.
+    m2cDroppedUnrec, m2cDone,
+
+    \* Scenario 11 (M3): destructive remote snapshot becomes conflict instead of stuck error.
+    m3Outcome, m3Done,
+
+    \* Scenario 12 (M4): new server batch arrives while a conflict is open.
+    m4ServerSeq, m4ConflictSeq, m4Arrived,
+
+    \* Scenario 13 (M4): open conflict drop list grows before Combine both tap.
+    m4Shown, m4Dropped, m4Done,
+
+    \* Scenario 14 (S1 / 7d42644ab): undone command on one side vs live identical command on other.
+    s1UndoOrphaned, s1Done,
+
+    \* Scenario 15 (S2 / 070a70897): automatic bills wait until opening sync settles.
+    s2SyncSettled, s2BillsPosted, s2PostedBeforeSync
+
+vars == <<scenario,
+          billPaid, billPayment, billOtherMark, billDone,
           autoPostedA, autoPostedB, autoEditedUnrel, autoSettled, autoKeptUnrel,
           trimClearedA, trimEditedBoth, trimSettled, trimKeptUnrel,
           viewsA, viewsB, srvLog, appliedA, appliedB, sentA, sentB, lookedA, resentA, doneA, doneB,
           repB0, repB1, repB2, repDone,
           staleB0, staleB1, staleB3, staleB4, staleDone,
-          joinedMarks, joinedPayments, joinedDone>>
+          joinedMarks, joinedPayments, joinedDone,
+          m1PendingKept, m1Done,
+          m1WholeAccountKept, m1WholeDone,
+          m2cDroppedUnrec, m2cDone,
+          m3Outcome, m3Done,
+          m4ServerSeq, m4ConflictSeq, m4Arrived,
+          m4Shown, m4Dropped, m4Done,
+          s1UndoOrphaned, s1Done,
+          s2SyncSettled, s2BillsPosted, s2PostedBeforeSync>>
 
 AllViews == {"va", "vb"}
 AllBills == {"r0", "r1", "r2"}
+AllDrops == {"shop1", "shop2"}
+M3Outcomes == {"none", "conflict", "stuck_error"}
 
 Init ==
+    /\ scenario \in 1..15
     /\ billPaid = FALSE
     /\ billPayment = FALSE
     /\ billOtherMark = TRUE
@@ -126,112 +166,162 @@ Init ==
     /\ joinedMarks = {"r0", "r1", "r2"}
     /\ joinedPayments = {"r0", "r1", "r2"}
     /\ joinedDone = FALSE
+    /\ m1PendingKept = TRUE
+    /\ m1Done = FALSE
+    /\ m1WholeAccountKept = TRUE
+    /\ m1WholeDone = FALSE
+    /\ m2cDroppedUnrec = FALSE
+    /\ m2cDone = FALSE
+    /\ m3Outcome = "none"
+    /\ m3Done = FALSE
+    /\ m4ServerSeq = 1
+    /\ m4ConflictSeq = 1
+    /\ m4Arrived = FALSE
+    /\ m4Shown = {"shop1"}
+    /\ m4Dropped = {}
+    /\ m4Done = FALSE
+    /\ s1UndoOrphaned = FALSE
+    /\ s1Done = FALSE
+    /\ s2SyncSettled = FALSE
+    /\ s2BillsPosted = FALSE
+    /\ s2PostedBeforeSync = FALSE
 
 \* --- Scenario 1: Bill payment vs bill rename ---
 PayAndCombineBill ==
-    /\ ~billDone
+    /\ scenario = 1 /\ ~billDone
     /\ billDone' = TRUE
     /\ billPayment' = FALSE
     /\ billPaid' = IF RollbackLosingMark THEN FALSE ELSE TRUE
     /\ billOtherMark' = TRUE
-    /\ UNCHANGED <<autoPostedA, autoPostedB, autoEditedUnrel, autoSettled, autoKeptUnrel,
+    /\ UNCHANGED <<scenario,
+                   autoPostedA, autoPostedB, autoEditedUnrel, autoSettled, autoKeptUnrel,
                    trimClearedA, trimEditedBoth, trimSettled, trimKeptUnrel,
                    viewsA, viewsB, srvLog, appliedA, appliedB, sentA, sentB, lookedA, resentA, doneA, doneB,
                    repB0, repB1, repB2, repDone,
                    staleB0, staleB1, staleB3, staleB4, staleDone,
-                   joinedMarks, joinedPayments, joinedDone>>
+                   joinedMarks, joinedPayments, joinedDone,
+                   m1PendingKept, m1Done, m1WholeAccountKept, m1WholeDone,
+                   m2cDroppedUnrec, m2cDone, m3Outcome, m3Done,
+                   m4ServerSeq, m4ConflictSeq, m4Arrived, m4Shown, m4Dropped, m4Done,
+                   s1UndoOrphaned, s1Done, s2SyncSettled, s2BillsPosted, s2PostedBeforeSync>>
 
 \* --- Scenario 2: Identical automatic commands + unrelated follow-up edit ---
 RunIdenticalAuto ==
-    /\ ~autoPostedA
+    /\ scenario = 2 /\ ~autoPostedA
     /\ autoPostedA' = TRUE
     /\ autoPostedB' = TRUE
-    /\ UNCHANGED <<billPaid, billPayment, billOtherMark, billDone,
+    /\ UNCHANGED <<scenario, billPaid, billPayment, billOtherMark, billDone,
                    autoEditedUnrel, autoSettled, autoKeptUnrel,
                    trimClearedA, trimEditedBoth, trimSettled, trimKeptUnrel,
                    viewsA, viewsB, srvLog, appliedA, appliedB, sentA, sentB, lookedA, resentA, doneA, doneB,
                    repB0, repB1, repB2, repDone,
                    staleB0, staleB1, staleB3, staleB4, staleDone,
-                   joinedMarks, joinedPayments, joinedDone>>
+                   joinedMarks, joinedPayments, joinedDone,
+                   m1PendingKept, m1Done, m1WholeAccountKept, m1WholeDone,
+                   m2cDroppedUnrec, m2cDone, m3Outcome, m3Done,
+                   m4ServerSeq, m4ConflictSeq, m4Arrived, m4Shown, m4Dropped, m4Done,
+                   s1UndoOrphaned, s1Done, s2SyncSettled, s2BillsPosted, s2PostedBeforeSync>>
 
 EditAfterAuto ==
-    /\ autoPostedA /\ autoPostedB /\ ~autoEditedUnrel
+    /\ scenario = 2 /\ autoPostedA /\ autoPostedB /\ ~autoEditedUnrel
     /\ autoEditedUnrel' = TRUE
-    /\ UNCHANGED <<billPaid, billPayment, billOtherMark, billDone,
+    /\ UNCHANGED <<scenario, billPaid, billPayment, billOtherMark, billDone,
                    autoPostedA, autoPostedB, autoSettled, autoKeptUnrel,
                    trimClearedA, trimEditedBoth, trimSettled, trimKeptUnrel,
                    viewsA, viewsB, srvLog, appliedA, appliedB, sentA, sentB, lookedA, resentA, doneA, doneB,
                    repB0, repB1, repB2, repDone,
                    staleB0, staleB1, staleB3, staleB4, staleDone,
-                   joinedMarks, joinedPayments, joinedDone>>
+                   joinedMarks, joinedPayments, joinedDone,
+                   m1PendingKept, m1Done, m1WholeAccountKept, m1WholeDone,
+                   m2cDroppedUnrec, m2cDone, m3Outcome, m3Done,
+                   m4ServerSeq, m4ConflictSeq, m4Arrived, m4Shown, m4Dropped, m4Done,
+                   s1UndoOrphaned, s1Done, s2SyncSettled, s2BillsPosted, s2PostedBeforeSync>>
 
 CombineAfterAuto ==
-    /\ autoEditedUnrel /\ ~autoSettled
+    /\ scenario = 2 /\ autoEditedUnrel /\ ~autoSettled
     /\ autoSettled' = TRUE
     /\ autoKeptUnrel' = IF IgnoreIdenticalAuto THEN TRUE ELSE FALSE
-    /\ UNCHANGED <<billPaid, billPayment, billOtherMark, billDone,
+    /\ UNCHANGED <<scenario, billPaid, billPayment, billOtherMark, billDone,
                    autoPostedA, autoPostedB, autoEditedUnrel,
                    trimClearedA, trimEditedBoth, trimSettled, trimKeptUnrel,
                    viewsA, viewsB, srvLog, appliedA, appliedB, sentA, sentB, lookedA, resentA, doneA, doneB,
                    repB0, repB1, repB2, repDone,
                    staleB0, staleB1, staleB3, staleB4, staleDone,
-                   joinedMarks, joinedPayments, joinedDone>>
+                   joinedMarks, joinedPayments, joinedDone,
+                   m1PendingKept, m1Done, m1WholeAccountKept, m1WholeDone,
+                   m2cDroppedUnrec, m2cDone, m3Outcome, m3Done,
+                   m4ServerSeq, m4ConflictSeq, m4Arrived, m4Shown, m4Dropped, m4Done,
+                   s1UndoOrphaned, s1Done, s2SyncSettled, s2BillsPosted, s2PostedBeforeSync>>
 
 \* --- Scenario 3: Cleared old history on A vs untrimmed old history on B ---
 TrimAndDiverge ==
-    /\ ~trimClearedA
+    /\ scenario = 3 /\ ~trimClearedA
     /\ trimClearedA' = TRUE
     /\ trimEditedBoth' = TRUE
-    /\ UNCHANGED <<billPaid, billPayment, billOtherMark, billDone,
+    /\ UNCHANGED <<scenario, billPaid, billPayment, billOtherMark, billDone,
                    autoPostedA, autoPostedB, autoEditedUnrel, autoSettled, autoKeptUnrel,
                    trimSettled, trimKeptUnrel,
                    viewsA, viewsB, srvLog, appliedA, appliedB, sentA, sentB, lookedA, resentA, doneA, doneB,
                    repB0, repB1, repB2, repDone,
                    staleB0, staleB1, staleB3, staleB4, staleDone,
-                   joinedMarks, joinedPayments, joinedDone>>
+                   joinedMarks, joinedPayments, joinedDone,
+                   m1PendingKept, m1Done, m1WholeAccountKept, m1WholeDone,
+                   m2cDroppedUnrec, m2cDone, m3Outcome, m3Done,
+                   m4ServerSeq, m4ConflictSeq, m4Arrived, m4Shown, m4Dropped, m4Done,
+                   s1UndoOrphaned, s1Done, s2SyncSettled, s2BillsPosted, s2PostedBeforeSync>>
 
 CombineAfterTrim ==
-    /\ trimEditedBoth /\ ~trimSettled
+    /\ scenario = 3 /\ trimEditedBoth /\ ~trimSettled
     /\ trimSettled' = TRUE
     /\ trimKeptUnrel' = IF OnlyPendingAuditIsNew THEN TRUE ELSE FALSE
-    /\ UNCHANGED <<billPaid, billPayment, billOtherMark, billDone,
+    /\ UNCHANGED <<scenario, billPaid, billPayment, billOtherMark, billDone,
                    autoPostedA, autoPostedB, autoEditedUnrel, autoSettled, autoKeptUnrel,
                    trimClearedA, trimEditedBoth,
                    viewsA, viewsB, srvLog, appliedA, appliedB, sentA, sentB, lookedA, resentA, doneA, doneB,
                    repB0, repB1, repB2, repDone,
                    staleB0, staleB1, staleB3, staleB4, staleDone,
-                   joinedMarks, joinedPayments, joinedDone>>
+                   joinedMarks, joinedPayments, joinedDone,
+                   m1PendingKept, m1Done, m1WholeAccountKept, m1WholeDone,
+                   m2cDroppedUnrec, m2cDone, m3Outcome, m3Done,
+                   m4ServerSeq, m4ConflictSeq, m4Arrived, m4Shown, m4Dropped, m4Done,
+                   s1UndoOrphaned, s1Done, s2SyncSettled, s2BillsPosted, s2PostedBeforeSync>>
 
 \* --- Scenario 4: Crossed auto-merge race (B sends between A's look and A's send) ---
 BSendsViews ==
-    /\ ~sentB
+    /\ scenario = 4 /\ ~sentB
     /\ srvLog' = Append(srvLog, viewsB)
     /\ sentB' = TRUE
     /\ appliedB' = Len(srvLog) + 1
-    /\ UNCHANGED <<billPaid, billPayment, billOtherMark, billDone,
+    /\ UNCHANGED <<scenario, billPaid, billPayment, billOtherMark, billDone,
                    autoPostedA, autoPostedB, autoEditedUnrel, autoSettled, autoKeptUnrel,
                    trimClearedA, trimEditedBoth, trimSettled, trimKeptUnrel,
                    viewsA, viewsB, appliedA, sentA, lookedA, resentA, doneA, doneB,
                    repB0, repB1, repB2, repDone,
                    staleB0, staleB1, staleB3, staleB4, staleDone,
-                   joinedMarks, joinedPayments, joinedDone>>
+                   joinedMarks, joinedPayments, joinedDone,
+                   m1PendingKept, m1Done, m1WholeAccountKept, m1WholeDone,
+                   m2cDroppedUnrec, m2cDone, m3Outcome, m3Done,
+                   m4ServerSeq, m4ConflictSeq, m4Arrived, m4Shown, m4Dropped, m4Done,
+                   s1UndoOrphaned, s1Done, s2SyncSettled, s2BillsPosted, s2PostedBeforeSync>>
 
 ASendsStaleViews ==
-    /\ ~sentA
-    /\ sentB
-    /\ lookedA = 0
+    /\ scenario = 4 /\ ~sentA /\ sentB /\ lookedA = 0
     /\ srvLog' = Append(srvLog, viewsA)
     /\ sentA' = TRUE
-    /\ UNCHANGED <<billPaid, billPayment, billOtherMark, billDone,
+    /\ UNCHANGED <<scenario, billPaid, billPayment, billOtherMark, billDone,
                    autoPostedA, autoPostedB, autoEditedUnrel, autoSettled, autoKeptUnrel,
                    trimClearedA, trimEditedBoth, trimSettled, trimKeptUnrel,
                    viewsA, viewsB, appliedA, appliedB, sentB, lookedA, resentA, doneA, doneB,
                    repB0, repB1, repB2, repDone,
                    staleB0, staleB1, staleB3, staleB4, staleDone,
-                   joinedMarks, joinedPayments, joinedDone>>
+                   joinedMarks, joinedPayments, joinedDone,
+                   m1PendingKept, m1Done, m1WholeAccountKept, m1WholeDone,
+                   m2cDroppedUnrec, m2cDone, m3Outcome, m3Done,
+                   m4ServerSeq, m4ConflictSeq, m4Arrived, m4Shown, m4Dropped, m4Done,
+                   s1UndoOrphaned, s1Done, s2SyncSettled, s2BillsPosted, s2PostedBeforeSync>>
 
 APullsCrossed ==
-    /\ sentA /\ sentB /\ ~doneA
+    /\ scenario = 4 /\ sentA /\ sentB /\ ~doneA
     /\ LET joined == viewsA \cup viewsB
            tail == srvLog[Len(srvLog)]
            needsResend == ResendCrossedAutoMerge /\ (tail /= joined) /\ ~resentA
@@ -240,78 +330,244 @@ APullsCrossed ==
           /\ appliedA' = IF needsResend THEN Len(srvLog) + 1 ELSE Len(srvLog)
           /\ resentA' = (resentA \/ needsResend)
           /\ doneA' = TRUE
-    /\ UNCHANGED <<billPaid, billPayment, billOtherMark, billDone,
+    /\ UNCHANGED <<scenario, billPaid, billPayment, billOtherMark, billDone,
                    autoPostedA, autoPostedB, autoEditedUnrel, autoSettled, autoKeptUnrel,
                    trimClearedA, trimEditedBoth, trimSettled, trimKeptUnrel,
                    viewsB, appliedB, sentA, sentB, lookedA, doneB,
                    repB0, repB1, repB2, repDone,
                    staleB0, staleB1, staleB3, staleB4, staleDone,
-                   joinedMarks, joinedPayments, joinedDone>>
+                   joinedMarks, joinedPayments, joinedDone,
+                   m1PendingKept, m1Done, m1WholeAccountKept, m1WholeDone,
+                   m2cDroppedUnrec, m2cDone, m3Outcome, m3Done,
+                   m4ServerSeq, m4ConflictSeq, m4Arrived, m4Shown, m4Dropped, m4Done,
+                   s1UndoOrphaned, s1Done, s2SyncSettled, s2BillsPosted, s2PostedBeforeSync>>
 
 BPullsTail ==
-    /\ doneA /\ ~doneB
-    /\ appliedB < Len(srvLog)
+    /\ scenario = 4 /\ doneA /\ ~doneB /\ appliedB < Len(srvLog)
     /\ viewsB' = srvLog[Len(srvLog)]
     /\ appliedB' = Len(srvLog)
     /\ doneB' = TRUE
-    /\ UNCHANGED <<billPaid, billPayment, billOtherMark, billDone,
+    /\ UNCHANGED <<scenario, billPaid, billPayment, billOtherMark, billDone,
                    autoPostedA, autoPostedB, autoEditedUnrel, autoSettled, autoKeptUnrel,
                    trimClearedA, trimEditedBoth, trimSettled, trimKeptUnrel,
                    viewsA, srvLog, appliedA, sentA, sentB, lookedA, resentA, doneA,
                    repB0, repB1, repB2, repDone,
                    staleB0, staleB1, staleB3, staleB4, staleDone,
-                   joinedMarks, joinedPayments, joinedDone>>
+                   joinedMarks, joinedPayments, joinedDone,
+                   m1PendingKept, m1Done, m1WholeAccountKept, m1WholeDone,
+                   m2cDroppedUnrec, m2cDone, m3Outcome, m3Done,
+                   m4ServerSeq, m4ConflictSeq, m4Arrived, m4Shown, m4Dropped, m4Done,
+                   s1UndoOrphaned, s1Done, s2SyncSettled, s2BillsPosted, s2PostedBeforeSync>>
 
 \* --- Scenario 5 (N1): Repeated move after undo vs overlapping move ---
 CombineRepeatedMove ==
-    /\ ~repDone
+    /\ scenario = 5 /\ ~repDone
     /\ repDone' = TRUE
-    \* B moved 7 (b0: 500->493, b2: 500->507) and wins; A repeated 10 (b0: 500->490, b1: 500->510).
-    \* When shared history masks A's repeat, b1 keeps A's 510 while b0 takes B's 493 (sum 1510).
     /\ repB0' = 493
     /\ repB1' = IF SharedHistoryNeverMasksRepeat THEN 500 ELSE 510
     /\ repB2' = 507
-    /\ UNCHANGED <<billPaid, billPayment, billOtherMark, billDone,
+    /\ UNCHANGED <<scenario, billPaid, billPayment, billOtherMark, billDone,
                    autoPostedA, autoPostedB, autoEditedUnrel, autoSettled, autoKeptUnrel,
                    trimClearedA, trimEditedBoth, trimSettled, trimKeptUnrel,
                    viewsA, viewsB, srvLog, appliedA, appliedB, sentA, sentB, lookedA, resentA, doneA, doneB,
                    staleB0, staleB1, staleB3, staleB4, staleDone,
-                   joinedMarks, joinedPayments, joinedDone>>
+                   joinedMarks, joinedPayments, joinedDone,
+                   m1PendingKept, m1Done, m1WholeAccountKept, m1WholeDone,
+                   m2cDroppedUnrec, m2cDone, m3Outcome, m3Done,
+                   m4ServerSeq, m4ConflictSeq, m4Arrived, m4Shown, m4Dropped, m4Done,
+                   s1UndoOrphaned, s1Done, s2SyncSettled, s2BillsPosted, s2PostedBeforeSync>>
 
 \* --- Scenario 6 (N2): Third device C still holds B's dropped move ---
 CombineStaleThirdDevice ==
-    /\ ~staleDone
+    /\ scenario = 6 /\ ~staleDone
     /\ staleDone' = TRUE
-    \* Server has A's move (b0=500, b1=498, b3=502, b4=500); C has B's stale move (b0=490, b3=510)
-    \* plus C's own move of 3 (b1=497, b4=503). Coupling B's stale move keeps b0 and b3 together.
     /\ staleB0' = IF CoupleStaleDroppedCommands THEN 490 ELSE 500
     /\ staleB1' = 497
     /\ staleB3' = 510
     /\ staleB4' = 503
-    /\ UNCHANGED <<billPaid, billPayment, billOtherMark, billDone,
+    /\ UNCHANGED <<scenario, billPaid, billPayment, billOtherMark, billDone,
                    autoPostedA, autoPostedB, autoEditedUnrel, autoSettled, autoKeptUnrel,
                    trimClearedA, trimEditedBoth, trimSettled, trimKeptUnrel,
                    viewsA, viewsB, srvLog, appliedA, appliedB, sentA, sentB, lookedA, resentA, doneA, doneB,
                    repB0, repB1, repB2, repDone,
-                   joinedMarks, joinedPayments, joinedDone>>
+                   joinedMarks, joinedPayments, joinedDone,
+                   m1PendingKept, m1Done, m1WholeAccountKept, m1WholeDone,
+                   m2cDroppedUnrec, m2cDone, m3Outcome, m3Done,
+                   m4ServerSeq, m4ConflictSeq, m4Arrived, m4Shown, m4Dropped, m4Done,
+                   s1UndoOrphaned, s1Done, s2SyncSettled, s2BillsPosted, s2PostedBeforeSync>>
 
 \* --- Scenario 7 (N3): Joined paid list walked back when B's payment loses ---
 CombineJoinedListPayment ==
-    /\ ~joinedDone
+    /\ scenario = 7 /\ ~joinedDone
     /\ joinedDone' = TRUE
-    \* Walking back through A's r0 entry over {r0, r1, r2}:
-    \* delta rollback leaves {r1, r2}, so B's r2 entry is found and rolled back.
-    \* Overwriting with A's before={r1} hides r2, leaving r2 marked paid without its payment.
     /\ LET afterWalkA == IF DeltaRollbackInJoinedList THEN joinedMarks \ {"r0"} ELSE {"r1"}
            foundR2 == "r2" \in afterWalkA
        IN /\ joinedPayments' = {"r0", "r1"}
           /\ joinedMarks' = IF foundR2 THEN joinedMarks \ {"r2"} ELSE joinedMarks
-    /\ UNCHANGED <<billPaid, billPayment, billOtherMark, billDone,
+    /\ UNCHANGED <<scenario, billPaid, billPayment, billOtherMark, billDone,
                    autoPostedA, autoPostedB, autoEditedUnrel, autoSettled, autoKeptUnrel,
                    trimClearedA, trimEditedBoth, trimSettled, trimKeptUnrel,
                    viewsA, viewsB, srvLog, appliedA, appliedB, sentA, sentB, lookedA, resentA, doneA, doneB,
                    repB0, repB1, repB2, repDone,
-                   staleB0, staleB1, staleB3, staleB4, staleDone>>
+                   staleB0, staleB1, staleB3, staleB4, staleDone,
+                   m1PendingKept, m1Done, m1WholeAccountKept, m1WholeDone,
+                   m2cDroppedUnrec, m2cDone, m3Outcome, m3Done,
+                   m4ServerSeq, m4ConflictSeq, m4Arrived, m4Shown, m4Dropped, m4Done,
+                   s1UndoOrphaned, s1Done, s2SyncSettled, s2BillsPosted, s2PostedBeforeSync>>
+
+\* --- Scenario 8 (M1): Conflict renewal / overtaken KeepLocal carries pending changes ---
+RenewAndCarryPending ==
+    /\ scenario = 8 /\ ~m1Done
+    /\ m1Done' = TRUE
+    /\ m1PendingKept' = IF CarryPendingAcrossRenewal THEN TRUE ELSE FALSE
+    /\ UNCHANGED <<scenario, billPaid, billPayment, billOtherMark, billDone,
+                   autoPostedA, autoPostedB, autoEditedUnrel, autoSettled, autoKeptUnrel,
+                   trimClearedA, trimEditedBoth, trimSettled, trimKeptUnrel,
+                   viewsA, viewsB, srvLog, appliedA, appliedB, sentA, sentB, lookedA, resentA, doneA, doneB,
+                   repB0, repB1, repB2, repDone,
+                   staleB0, staleB1, staleB3, staleB4, staleDone,
+                   joinedMarks, joinedPayments, joinedDone,
+                   m1WholeAccountKept, m1WholeDone,
+                   m2cDroppedUnrec, m2cDone, m3Outcome, m3Done,
+                   m4ServerSeq, m4ConflictSeq, m4Arrived, m4Shown, m4Dropped, m4Done,
+                   s1UndoOrphaned, s1Done, s2SyncSettled, s2BillsPosted, s2PostedBeforeSync>>
+
+\* --- Scenario 9 (M1): Whole-copy merge protects a used account ---
+MergeWholeCopyUsedAccount ==
+    /\ scenario = 9 /\ ~m1WholeDone
+    /\ m1WholeDone' = TRUE
+    /\ m1WholeAccountKept' = IF ProtectUsedAccountWholeCopy THEN TRUE ELSE FALSE
+    /\ UNCHANGED <<scenario, billPaid, billPayment, billOtherMark, billDone,
+                   autoPostedA, autoPostedB, autoEditedUnrel, autoSettled, autoKeptUnrel,
+                   trimClearedA, trimEditedBoth, trimSettled, trimKeptUnrel,
+                   viewsA, viewsB, srvLog, appliedA, appliedB, sentA, sentB, lookedA, resentA, doneA, doneB,
+                   repB0, repB1, repB2, repDone,
+                   staleB0, staleB1, staleB3, staleB4, staleDone,
+                   joinedMarks, joinedPayments, joinedDone,
+                   m1PendingKept, m1Done,
+                   m2cDroppedUnrec, m2cDone, m3Outcome, m3Done,
+                   m4ServerSeq, m4ConflictSeq, m4Arrived, m4Shown, m4Dropped, m4Done,
+                   s1UndoOrphaned, s1Done, s2SyncSettled, s2BillsPosted, s2PostedBeforeSync>>
+
+\* --- Scenario 10 (M2c): Unrecoverable pruned command never dropped against recoverable one ---
+CombineUnrecoverableCommand ==
+    /\ scenario = 10 /\ ~m2cDone
+    /\ m2cDone' = TRUE
+    /\ m2cDroppedUnrec' = IF NeverDropUnrecoverable THEN FALSE ELSE TRUE
+    /\ UNCHANGED <<scenario, billPaid, billPayment, billOtherMark, billDone,
+                   autoPostedA, autoPostedB, autoEditedUnrel, autoSettled, autoKeptUnrel,
+                   trimClearedA, trimEditedBoth, trimSettled, trimKeptUnrel,
+                   viewsA, viewsB, srvLog, appliedA, appliedB, sentA, sentB, lookedA, resentA, doneA, doneB,
+                   repB0, repB1, repB2, repDone,
+                   staleB0, staleB1, staleB3, staleB4, staleDone,
+                   joinedMarks, joinedPayments, joinedDone,
+                   m1PendingKept, m1Done, m1WholeAccountKept, m1WholeDone,
+                   m3Outcome, m3Done,
+                   m4ServerSeq, m4ConflictSeq, m4Arrived, m4Shown, m4Dropped, m4Done,
+                   s1UndoOrphaned, s1Done, s2SyncSettled, s2BillsPosted, s2PostedBeforeSync>>
+
+\* --- Scenario 11 (M3): Destructive remote snapshot becomes ordinary conflict ---
+ReceiveDestructiveSnapshot ==
+    /\ scenario = 11 /\ ~m3Done
+    /\ m3Done' = TRUE
+    /\ m3Outcome' = IF DestructiveSnapshotIsConflict THEN "conflict" ELSE "stuck_error"
+    /\ UNCHANGED <<scenario, billPaid, billPayment, billOtherMark, billDone,
+                   autoPostedA, autoPostedB, autoEditedUnrel, autoSettled, autoKeptUnrel,
+                   trimClearedA, trimEditedBoth, trimSettled, trimKeptUnrel,
+                   viewsA, viewsB, srvLog, appliedA, appliedB, sentA, sentB, lookedA, resentA, doneA, doneB,
+                   repB0, repB1, repB2, repDone,
+                   staleB0, staleB1, staleB3, staleB4, staleDone,
+                   joinedMarks, joinedPayments, joinedDone,
+                   m1PendingKept, m1Done, m1WholeAccountKept, m1WholeDone,
+                   m2cDroppedUnrec, m2cDone,
+                   m4ServerSeq, m4ConflictSeq, m4Arrived, m4Shown, m4Dropped, m4Done,
+                   s1UndoOrphaned, s1Done, s2SyncSettled, s2BillsPosted, s2PostedBeforeSync>>
+
+\* --- Scenario 12 (M4): Open conflict is renewed when newer server batches arrive ---
+SyncWhileConflictOpen ==
+    /\ scenario = 12 /\ ~m4Arrived
+    /\ m4Arrived' = TRUE
+    /\ m4ServerSeq' = 2
+    /\ m4ConflictSeq' = IF RenewConflictOnArrival THEN 2 ELSE 1
+    /\ UNCHANGED <<scenario, billPaid, billPayment, billOtherMark, billDone,
+                   autoPostedA, autoPostedB, autoEditedUnrel, autoSettled, autoKeptUnrel,
+                   trimClearedA, trimEditedBoth, trimSettled, trimKeptUnrel,
+                   viewsA, viewsB, srvLog, appliedA, appliedB, sentA, sentB, lookedA, resentA, doneA, doneB,
+                   repB0, repB1, repB2, repDone,
+                   staleB0, staleB1, staleB3, staleB4, staleDone,
+                   joinedMarks, joinedPayments, joinedDone,
+                   m1PendingKept, m1Done, m1WholeAccountKept, m1WholeDone,
+                   m2cDroppedUnrec, m2cDone, m3Outcome, m3Done,
+                   m4Shown, m4Dropped, m4Done,
+                   s1UndoOrphaned, s1Done, s2SyncSettled, s2BillsPosted, s2PostedBeforeSync>>
+
+\* --- Scenario 13 (M4): Open conflict drop list checked before Combine both executes ---
+CombineWithDropCheck ==
+    /\ scenario = 13 /\ ~m4Done
+    /\ m4Done' = TRUE
+    /\ m4Shown' = IF CheckDropListBeforeCombine THEN AllDrops ELSE m4Shown
+    /\ m4Dropped' = AllDrops
+    /\ UNCHANGED <<scenario, billPaid, billPayment, billOtherMark, billDone,
+                   autoPostedA, autoPostedB, autoEditedUnrel, autoSettled, autoKeptUnrel,
+                   trimClearedA, trimEditedBoth, trimSettled, trimKeptUnrel,
+                   viewsA, viewsB, srvLog, appliedA, appliedB, sentA, sentB, lookedA, resentA, doneA, doneB,
+                   repB0, repB1, repB2, repDone,
+                   staleB0, staleB1, staleB3, staleB4, staleDone,
+                   joinedMarks, joinedPayments, joinedDone,
+                   m1PendingKept, m1Done, m1WholeAccountKept, m1WholeDone,
+                   m2cDroppedUnrec, m2cDone, m3Outcome, m3Done,
+                   m4ServerSeq, m4ConflictSeq, m4Arrived,
+                   s1UndoOrphaned, s1Done, s2SyncSettled, s2BillsPosted, s2PostedBeforeSync>>
+
+\* --- Scenario 14 (S1 / 7d42644ab): Undone command never paired with live command ---
+CombineUndoneAgainstLive ==
+    /\ scenario = 14 /\ ~s1Done
+    /\ s1Done' = TRUE
+    /\ s1UndoOrphaned' = IF NeverPairUndoneWithLive THEN FALSE ELSE TRUE
+    /\ UNCHANGED <<scenario, billPaid, billPayment, billOtherMark, billDone,
+                   autoPostedA, autoPostedB, autoEditedUnrel, autoSettled, autoKeptUnrel,
+                   trimClearedA, trimEditedBoth, trimSettled, trimKeptUnrel,
+                   viewsA, viewsB, srvLog, appliedA, appliedB, sentA, sentB, lookedA, resentA, doneA, doneB,
+                   repB0, repB1, repB2, repDone,
+                   staleB0, staleB1, staleB3, staleB4, staleDone,
+                   joinedMarks, joinedPayments, joinedDone,
+                   m1PendingKept, m1Done, m1WholeAccountKept, m1WholeDone,
+                   m2cDroppedUnrec, m2cDone, m3Outcome, m3Done,
+                   m4ServerSeq, m4ConflictSeq, m4Arrived, m4Shown, m4Dropped, m4Done,
+                   s2SyncSettled, s2BillsPosted, s2PostedBeforeSync>>
+
+\* --- Scenario 15 (S2 / 070a70897): Bills wait for the opening sync to settle ---
+SettleOpeningSync ==
+    /\ scenario = 15 /\ ~s2SyncSettled
+    /\ s2SyncSettled' = TRUE
+    /\ UNCHANGED <<scenario, billPaid, billPayment, billOtherMark, billDone,
+                   autoPostedA, autoPostedB, autoEditedUnrel, autoSettled, autoKeptUnrel,
+                   trimClearedA, trimEditedBoth, trimSettled, trimKeptUnrel,
+                   viewsA, viewsB, srvLog, appliedA, appliedB, sentA, sentB, lookedA, resentA, doneA, doneB,
+                   repB0, repB1, repB2, repDone,
+                   staleB0, staleB1, staleB3, staleB4, staleDone,
+                   joinedMarks, joinedPayments, joinedDone,
+                   m1PendingKept, m1Done, m1WholeAccountKept, m1WholeDone,
+                   m2cDroppedUnrec, m2cDone, m3Outcome, m3Done,
+                   m4ServerSeq, m4ConflictSeq, m4Arrived, m4Shown, m4Dropped, m4Done,
+                   s1UndoOrphaned, s1Done, s2BillsPosted, s2PostedBeforeSync>>
+
+PostDueBills ==
+    /\ scenario = 15 /\ ~s2BillsPosted
+    /\ (s2SyncSettled \/ ~BillsWaitForOpeningSync)
+    /\ s2BillsPosted' = TRUE
+    /\ s2PostedBeforeSync' = ~s2SyncSettled
+    /\ UNCHANGED <<scenario, billPaid, billPayment, billOtherMark, billDone,
+                   autoPostedA, autoPostedB, autoEditedUnrel, autoSettled, autoKeptUnrel,
+                   trimClearedA, trimEditedBoth, trimSettled, trimKeptUnrel,
+                   viewsA, viewsB, srvLog, appliedA, appliedB, sentA, sentB, lookedA, resentA, doneA, doneB,
+                   repB0, repB1, repB2, repDone,
+                   staleB0, staleB1, staleB3, staleB4, staleDone,
+                   joinedMarks, joinedPayments, joinedDone,
+                   m1PendingKept, m1Done, m1WholeAccountKept, m1WholeDone,
+                   m2cDroppedUnrec, m2cDone, m3Outcome, m3Done,
+                   m4ServerSeq, m4ConflictSeq, m4Arrived, m4Shown, m4Dropped, m4Done,
+                   s1UndoOrphaned, s1Done, s2SyncSettled>>
 
 Next ==
     \/ PayAndCombineBill
@@ -327,11 +583,21 @@ Next ==
     \/ CombineRepeatedMove
     \/ CombineStaleThirdDevice
     \/ CombineJoinedListPayment
+    \/ RenewAndCarryPending
+    \/ MergeWholeCopyUsedAccount
+    \/ CombineUnrecoverableCommand
+    \/ ReceiveDestructiveSnapshot
+    \/ SyncWhileConflictOpen
+    \/ CombineWithDropCheck
+    \/ CombineUndoneAgainstLive
+    \/ SettleOpeningSync
+    \/ PostDueBills
 
 Spec == Init /\ [][Next]_vars
 
 -----------------------------------------------------------------------------
 TypeOK ==
+    /\ scenario \in 1..15
     /\ billPaid \in BOOLEAN
     /\ billPayment \in BOOLEAN
     /\ billOtherMark \in BOOLEAN
@@ -367,33 +633,68 @@ TypeOK ==
     /\ joinedMarks \subseteq AllBills
     /\ joinedPayments \subseteq AllBills
     /\ joinedDone \in BOOLEAN
+    /\ m1PendingKept \in BOOLEAN
+    /\ m1Done \in BOOLEAN
+    /\ m1WholeAccountKept \in BOOLEAN
+    /\ m1WholeDone \in BOOLEAN
+    /\ m2cDroppedUnrec \in BOOLEAN
+    /\ m2cDone \in BOOLEAN
+    /\ m3Outcome \in M3Outcomes
+    /\ m3Done \in BOOLEAN
+    /\ m4ServerSeq \in 1..2
+    /\ m4ConflictSeq \in 1..2
+    /\ m4Arrived \in BOOLEAN
+    /\ m4Shown \subseteq AllDrops
+    /\ m4Dropped \subseteq AllDrops
+    /\ m4Done \in BOOLEAN
+    /\ s1UndoOrphaned \in BOOLEAN
+    /\ s1Done \in BOOLEAN
+    /\ s2SyncSettled \in BOOLEAN
+    /\ s2BillsPosted \in BOOLEAN
+    /\ s2PostedBeforeSync \in BOOLEAN
 
-(* A due date is marked as paid if and only if its payment is in the books,   *)
-(* and unrelated marks stay intact.                                            *)
 PaidMarkMatchesPayment ==
     (billPaid <=> billPayment) /\ billOtherMark
 
-(* Identical automatic commands never pull down unrelated follow-up edits.     *)
 UnrelatedFollowupSurvivesIdenticalAuto ==
     autoSettled => autoKeptUnrel
 
-(* Old history cleared on one device never pulls down unrelated edits.         *)
 TrimmedHistoryDoesNotDropUnrelatedEdit ==
     trimSettled => trimKeptUnrel
 
-(* After a crossed auto-merge race, both devices converge with all views.      *)
 CrossedAutoMergeConverges ==
     (doneA /\ doneB) => (viewsA = viewsB /\ viewsA = AllViews)
 
-(* N1: Repeating a command after undoing it never invents or loses budget money. *)
 RepeatedMovePreservesBudgetSum ==
     repDone => (repB0 + repB1 + repB2 = 1500)
 
-(* N2: A third device holding a dropped command never invents or loses budget money. *)
 StaleThirdDevicePreservesBudgetSum ==
     staleDone => (staleB0 + staleB1 + staleB3 + staleB4 = 2000)
 
-(* N3: Rolling back a losing payment from a joined list removes its paid mark. *)
 JoinedListPaidMarksMatchPayments ==
     joinedDone => (joinedMarks = joinedPayments)
+
+PendingNotForgotten ==
+    m1Done => m1PendingKept
+
+UsedAccountProtectedWholeCopy ==
+    m1WholeDone => m1WholeAccountKept
+
+UnrecoverableNotDropped ==
+    m2cDone => ~m2cDroppedUnrec
+
+DestructiveSnapshotBecomesConflict ==
+    m3Done => (m3Outcome = "conflict")
+
+OpenConflictRenewedOnArrival ==
+    m4Arrived => (m4ConflictSeq = m4ServerSeq)
+
+DroppedMatchesShown ==
+    m4Done => (m4Dropped = m4Shown)
+
+UndoneNeverPairedWithLive ==
+    s1Done => ~s1UndoOrphaned
+
+BillsWaitUntilSyncSettles ==
+    s2BillsPosted => ~s2PostedBeforeSync
 =============================================================================
