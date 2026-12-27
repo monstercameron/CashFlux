@@ -264,14 +264,14 @@ func TestEvaluateFlexNamesWhatHasNoRate(t *testing.T) {
 	bill := func(id, category, code string, due time.Time, cadence domain.RecurringCadence) domain.Recurring {
 		return domain.Recurring{ID: id, Label: id, AccountID: "krona", CategoryID: category, Amount: money.New(-100, code), Cadence: cadence, NextDue: due, SmoothIntoBudgets: cadence == domain.CadenceYearly}
 	}
-	got, err := EvaluateFlexWithAccounts(cats, NettedLedger{
+	got, err := FlexInput{Categories: cats, Accounts: accounts, Target: 1000, Rates: currency.Rates{Base: "USD"}, Start: start, End: end, Ledger: NettedLedger{
 		foreign("fun", "CHF", start), flexTxn("food", -500, start), flexTxn("rent", -700, start), pays, left, arrived,
 		foreign("fun", "NOK", end), foreign("elsewhere", "NOK", start),
-	}, []domain.Recurring{
+	}, Recurring: []domain.Recurring{
 		{ID: "loan", Label: "Loan", AccountID: "krona", PaysAccountID: "debt", CategoryID: "loan", Amount: money.New(-100, "USD"), Cadence: domain.CadenceMonthly, NextDue: start},
 		bill("rent", "rent", "GBP", flexDate(2026, 6, 15), domain.CadenceMonthly), bill("tax", "tax", "DKK", flexDate(2027, 1, 5), domain.CadenceYearly),
 		bill("later", "rent", "NOK", flexDate(2027, 1, 5), domain.CadenceYearly), bill("fun", "fun", "NOK", start, domain.CadenceMonthly),
-	}, accounts, 1000, currency.Rates{Base: "USD"}, start, end)
+	}}.Evaluate()
 	if err != nil {
 		t.Fatal(err)
 	}

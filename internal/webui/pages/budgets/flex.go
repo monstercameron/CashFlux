@@ -83,6 +83,8 @@ func each[T any](ctx context.Context, items []T, row func(context.Context, T) de
 func billRow(ctx context.Context, bill budgets.FixedCost) design.Row {
 	row := design.Row{ID: bill.CategoryID, Title: bill.Name, Sign: sign(bill.Icon), Total: &kernel.Total{Amount: bill.Paid, Missing: bill.Missing}}
 	switch {
+	case bill.Done && bill.Paid.IsZero(): // It was paid in another month, or somebody marked it.
+		row.Detail = i18n.T(ctx, "web.budgets.flex.settled")
 	case bill.Done:
 		row.Detail = i18n.T(ctx, "web.budgets.flex.paid")
 	case bill.Expected.IsZero():

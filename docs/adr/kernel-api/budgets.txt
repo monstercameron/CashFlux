@@ -411,7 +411,9 @@ Stampkernel.Stamp
 type FixedCost struct {
 CategoryID, Namestring
 Iconstring// the glyph name of the category, or empty
+// Expected is what is due in the days in view, and Paid what went out in them, also for other days.
 Expected, Paidmoney.Money
+// Done reports that nothing is left to pay of what is due, also when it was paid earlier.
 Donebool
 // Missing are the currencies without an exchange rate among its bills and payments.
 Missing[]string

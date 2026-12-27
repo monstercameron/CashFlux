@@ -432,7 +432,10 @@ func (p picture) pool(r kernel.Reader, page *Page) error {
 	}
 	until := budgeting.CountedUntil(p.from, p.to, p.now) // what is dated after today is not spent yet (#144)
 	booked, _ := split(*p.figures.Ledger, func(t domain.Transaction) bool { return dateutil.InRange(t.Date, p.from, until) })
-	flex, err := budgeting.EvaluateFlexWithAccounts(p.figures.Categories, booked, slices.Concat(p.figures.Recurring, p.unratedBills), p.figures.Accounts, allowed.Target.Amount, p.rates, p.from, p.to)
+	flex, err := budgeting.FlexInput{
+		Categories: p.figures.Categories, Ledger: booked, Recurring: slices.Concat(p.figures.Recurring, p.unratedBills), Accounts: p.figures.Accounts,
+		Target: allowed.Target.Amount, Rates: p.rates, Start: p.from, End: p.to, StillDue: p.figures.StillDue,
+	}.Evaluate()
 	if err != nil {
 		return err
 	}

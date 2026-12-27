@@ -35,7 +35,7 @@ func TestEvaluateFlexCountsTransferPaidFixedBills(t *testing.T) {
 	end := time.Date(2027, time.January, 1, 0, 0, 0, 0, time.UTC)
 	rates := currency.Rates{Base: "USD"}
 
-	got, err := EvaluateFlexWithAccounts(cats, NewNettedLedger(txns), recs, accounts, 100000, rates, start, end)
+	got, err := FlexInput{Categories: cats, Ledger: NewNettedLedger(txns), Recurring: recs, Accounts: accounts, Target: 100000, Rates: rates, Start: start, End: end}.Evaluate()
 	if err != nil {
 		t.Fatal(err)
 	}

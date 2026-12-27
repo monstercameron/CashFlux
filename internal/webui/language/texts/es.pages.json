@@ -1576,6 +1576,7 @@
 		"web.budgets.flex.noBill": "No se espera ninguna factura",
 		"web.budgets.flex.onlyNow": "Solo para {month}",
 		"web.budgets.flex.paid": "Pagado",
+		"web.budgets.flex.settled": "No queda nada por pagar",
 		"web.budgets.flex.save": "Guardar importe",
 		"web.budgets.flex.saved": "Importe diario guardado",
 		"web.budgets.flex.set": "Fijar el importe",

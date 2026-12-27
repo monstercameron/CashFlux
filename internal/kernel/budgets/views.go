@@ -290,8 +290,10 @@ type Pool struct {
 type FixedCost struct {
 	CategoryID, Name string
 	Icon             string // the glyph name of the category, or empty
-	Expected, Paid   money.Money
-	Done             bool
+	// Expected is what is due in the days in view, and Paid what went out in them, also for other days.
+	Expected, Paid money.Money
+	// Done reports that nothing is left to pay of what is due, also when it was paid earlier.
+	Done bool
 	// Missing are the currencies without an exchange rate among its bills and payments.
 	Missing []string
 }

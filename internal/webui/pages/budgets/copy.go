@@ -147,6 +147,7 @@ var pageCopy = i18n.Catalog{
 		"web.budgets.flex.change":    "Change the amount",
 		"web.budgets.flex.bills":     "Bills",
 		"web.budgets.flex.paid":      "Paid",
+		"web.budgets.flex.settled":   "Nothing left to pay",
 		"web.budgets.flex.expected":  "{amount} expected",
 		"web.budgets.flex.noBill":    "No bill expected",
 		"web.budgets.flex.irregular": "Now and then",
