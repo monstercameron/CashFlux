@@ -165,6 +165,10 @@ func (s service) AskSmart(ctx context.Context) (found int, err error) {
 	if s.k.Now().Before(s.asker.notBefore) {
 		return 0, nil
 	}
+	// Check whether a service can take category jobs before reading and sorting all transactions.
+	if check, err := s.desk.Terms(ctx, aidesk.Job{For: smartFeature}); err != nil || !check.Standing || check.Blocked != "" {
+		return 0, err
+	}
 	// Whoever leaves the page has paid for the answer all the same, so it is kept.
 	ctx = context.WithoutCancel(ctx)
 	asks, err := query(ctx, s, (*books).smartAsks)

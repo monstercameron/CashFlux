@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
@@ -131,4 +132,20 @@ func TestAskSmartStaysQuiet(t *testing.T) {
 		return kernel.PutSettings(tx, now)
 	}}))
 	same(t, "over the limit", []int{asks(t, api), len(s.asked)}, []int{0, 2})
+}
+
+func BenchmarkAskSmartUnavailable(b *testing.B) {
+	f, _ := household(b, func(c *kernel.Config) { c.VerifyReads = false; c.Reactions = nil })
+	f.Broken("some splits miss a cent on purpose", integrity.CheckSplitSum)
+	all, links := transactions.TenYears(3000)
+	kerneltest.Seed(b, f, kernel.Transactions, all...)
+	kerneltest.Seed(b, f, kernel.TxnLinks, links...)
+	api := transactions.New(f.Kernel)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		if n, err := api.AskSmart(b.Context()); err != nil || n != 0 {
+			b.Fatalf("AskSmart = %d, %v", n, err)
+		}
+	}
 }
