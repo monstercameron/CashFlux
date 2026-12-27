@@ -224,15 +224,21 @@ func (s *Source) read() *readings {
 			s.readings.high[code] = withRates(d, codes, code)
 		}
 		without := s.records.without(codes)
+		without.Data.Ledger = nil
 		s.readings.rest = without.Data
 		s.readings.rest.Ledger = without.ledger()
 	}
 	return s.readings
 }
 
-// ledger returns the transactions in view with refunds taken off their purchases.
+// ledger returns the transactions in view with refunds taken off their purchases. When Data.Ledger
+// already holds the whole household's netted transactions (as kernelread.RecordsWithOwn supplies),
+// it is reused instead of cloning every transaction again.
 func (r Records) ledger() budgeting.NettedLedger {
-	ledger := budgeting.NewNettedLedger(r.everything(), r.Links)
+	ledger := r.Data.Ledger
+	if ledger == nil {
+		ledger = budgeting.NewNettedLedger(r.everything(), r.Links)
+	}
 	if r.All == nil {
 		return ledger
 	}

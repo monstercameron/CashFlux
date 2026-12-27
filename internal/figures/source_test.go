@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -120,5 +121,53 @@ func TestOnlyWhatIsAskedForIsRead(t *testing.T) {
 	is(t, h, map[string]string{"accounts": "3", "net_worth": "370249/100"})
 	if len(leftToRead(h)) != 0 {
 		t.Errorf("%d figures were never read: %v", len(leftToRead(h)), leftToRead(h))
+	}
+}
+
+func TestRecordsLedgerReusesPrebuiltWithoutCopy(t *testing.T) {
+	plain, unrated := records(), records()
+	unrated.Data.Rates.Rates = map[string]money.Rate{}
+	w := MonthOf(on(time.December, 22))
+	for name, base := range map[string]Records{"plain": plain, "unrated": unrated} {
+		withLedger := base
+		withLedger.Data.Ledger = budgeting.NewNettedLedger(base.Data.Transactions, base.Links)
+		for _, member := range []string{"", "ann", "bob"} {
+			open := func(r Records) *Household {
+				var s *Source
+				var err error
+				if member == "" {
+					s, err = Open(r)
+				} else {
+					s, err = OpenFor(r, member)
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				h, err := s.In(w)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return h
+			}
+			want, got := open(base), open(withLedger)
+			for _, fig := range slices.Sorted(maps.Keys(want.BuiltIn)) {
+				if g, w := said(got, fig), said(want, fig); g != w {
+					t.Errorf("%s member=%q %s: got %s, want %s", name, member, fig, g, w)
+				}
+			}
+		}
+	}
+	txns := make([]domain.Transaction, 3000)
+	for i := range txns {
+		txns[i] = domain.Transaction{ID: fmt.Sprintf("t-%d", i), AccountID: "chk", Date: on(time.December, 1), Amount: money.New(-1000, "USD")}
+	}
+	prebuilt := Records{Data: engineenv.Data{Transactions: txns, Ledger: budgeting.NewNettedLedger(txns, nil)}}
+	if allocs := testing.AllocsPerRun(5, func() {
+		got := prebuilt.ledger()
+		if len(got) != 3000 {
+			t.Fatalf("len=%d", len(got))
+		}
+	}); allocs != 0 {
+		t.Fatalf("Records.ledger() allocated %.0f times when Data.Ledger was prebuilt, want 0", allocs)
 	}
 }
