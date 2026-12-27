@@ -531,6 +531,40 @@ func TestHistory(t *testing.T) {
 	}
 }
 
+func TestHistoryOrdersSameTimeBySeverity(t *testing.T) {
+	f, n := household(t)
+	f.Store.Write(t, "appkv", "cashflux:notifhistory", `{"items":[`+
+		`{"id":"good","severity":"info","message":"Good to know","at":200},`+
+		`{"id":"warn","severity":"warning","message":"Worth a look","at":200},`+
+		`{"id":"urgent","severity":"critical","message":"Joint Checking is overdrawn","at":200},`+
+		`{"id":"newer-info","severity":"info","message":"Newer note","at":300}`+
+		`]}`)
+	h, err := n.History(t.Context(), notifications.Search{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, a := range h.Alerts {
+		got = append(got, a.ID)
+	}
+	want := []string{"newer-info", "urgent", "warn", "good"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("history order = %v, want %v", got, want)
+	}
+	// Limit must apply after severity tie-breaking so an urgent item is not truncated out.
+	limited, err := n.History(t.Context(), notifications.Search{Limit: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gotLimited []string
+	for _, a := range limited.Alerts {
+		gotLimited = append(gotLimited, a.ID)
+	}
+	if wantLimited := []string{"newer-info", "urgent"}; !slices.Equal(gotLimited, wantLimited) {
+		t.Fatalf("limited history = %v, want %v", gotLimited, wantLimited)
+	}
+}
+
 func TestPreview(t *testing.T) {
 	f, n := household(t)
 	f.Store.Write(t, "settingskv", "cashflux:notify:ruleconfig", `{"enabled":{"default-large":false}}`)

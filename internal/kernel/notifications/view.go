@@ -144,12 +144,19 @@ func (s service) History(ctx context.Context, search Search) (History, error) {
 			if title.Empty() {
 				title = copytext.Plain(record.Message)
 			}
-			if found.Found++; search.Limit > 0 && found.Found > search.Limit {
-				continue
-			}
 			found.Alerts = append(found.Alerts, Past{
 				ID: record.ID, Kind: kindOf(record.ID, severity), About: aboutOf(record.ID), Severity: severity, Title: title, Link: record.Route, RaisedAt: moment(record.At, s.k.Now()), Read: record.Read,
 			})
+		}
+		slices.SortStableFunc(found.Alerts, func(a, b Past) int {
+			return cmp.Or(
+				b.RaisedAt.Compare(a.RaisedAt),
+				cmp.Compare(notifyfeed.Rank(string(b.Severity)), notifyfeed.Rank(string(a.Severity))),
+			)
+		})
+		found.Found = len(found.Alerts)
+		if search.Limit > 0 && len(found.Alerts) > search.Limit {
+			found.Alerts = found.Alerts[:search.Limit]
 		}
 		return found, nil
 	})
