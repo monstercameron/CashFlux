@@ -30,7 +30,7 @@ func (b *countedBody) Read(p []byte) (int, error) {
 
 // A file goes into a workspace that is there, from somebody who may write in it, by either way in.
 func TestWhoUploadsFiles(t *testing.T) {
-	data := []byte("a receipt")
+	data := sealTestBlob(t, []byte("a receipt"))
 	hash := hashOf(data)
 	for _, test := range []struct {
 		name, role string

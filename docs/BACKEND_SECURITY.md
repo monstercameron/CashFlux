@@ -11,7 +11,7 @@ Protected HTTP data routes:
 - `/v1/account` with `DELETE`
 - `/v1/auth/sessions`
 - `/v1/auth/sessions/{family}` with `DELETE`
-- `/v1/blobs/{hash}` with `GET`, `HEAD`, and `PUT`
+- `/v1/blobs/{hash}` with `GET`, `HEAD`, and `PUT` (`PUT` accepts only sealed `cryptobox` envelopes and stores neither file name nor content kind, keeping `application/octet-stream`; `GET` and `HEAD` continue serving already-stored blobs)
 
 Protected gRPC services:
 
@@ -87,8 +87,10 @@ section 7.14:
 - Request-size and abuse controls are enabled across the backend: dataset caps, blob size/storage caps, AI request
   caps, OAuth/session auth-route rate limits, HTTP in-flight/rate limits, per-user rate limits, and gRPC bridge
   connection/stream/upgrade caps.
-- Blob fair-use controls include a soft per-user warning threshold and a hard per-user linked-byte cap for
-  distinct uploaded blobs.
+- Blob uploads on both Wire `BlobService.UploadBlob` and HTTP `PUT /v1/blobs/{hash}` require sealed
+  `cryptobox` envelopes and store `application/octet-stream` with no file name or content kind; `GET`/`HEAD`
+  and `DownloadBlob` continue serving already-stored blobs. Blob fair-use controls include a soft per-user
+  warning threshold and a hard per-user linked-byte cap for distinct uploaded blobs.
 - AI proxy abuse controls include per-user daily request/token caps and an operator kill switch via
   `CASHFLUX_SERVER_AI_BLOCKED_USER_IDS`, which denies selected users before key load or upstream calls.
 - Optional AI usage alert thresholds (`CASHFLUX_SERVER_AI_ALERT_REQUESTS_PER_DAY` and
