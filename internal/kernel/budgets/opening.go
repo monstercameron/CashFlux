@@ -8,6 +8,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/prefs"
@@ -198,7 +199,7 @@ func join(a, b kernel.Total) (kernel.Total, error) {
 }
 
 // openPast adds up what the periods that ended in view had left. When none did, as with a yearly
-// budget, it is the share of the plan for those days less what was spent.
+// budget, it is the share of the plan for those days less what is gone of them.
 func (p picture) openPast(r kernel.Reader, page *Page, unknown []string) error {
 	var left []money.Money
 	for _, v := range p.views {
@@ -237,7 +238,11 @@ func (p picture) openPast(r kernel.Reader, page *Page, unknown []string) error {
 		return err
 	}
 	if len(left) == 0 {
-		if total.Amount, err = page.Planned.Amount.Sub(page.Spent.Amount); err != nil {
+		var gone money.Money
+		if gone, err = p.goneInView(page.Spent.Amount); err == nil {
+			total.Amount, err = page.Planned.Amount.Sub(gone)
+		}
+		if err != nil {
 			return err
 		}
 		unknown = append(unknown, slices.Concat(page.Planned.Missing, page.Spent.Missing)...)
@@ -250,6 +255,26 @@ func (p picture) openPast(r kernel.Reader, page *Page, unknown []string) error {
 	total.Amount, err = total.Amount.AbsChecked()
 	page.Opening.Amount = total
 	return err
+}
+
+// goneInView adds to what was spent in the days in view what else is gone of the spending budgets in them.
+func (p picture) goneInView(spent money.Money) (money.Money, error) {
+	var plans []budgeting.Status
+	for _, v := range p.views {
+		if !v.Budget.IsSaving() && !v.Budget.TrackingOnly && v.Valid {
+			plans = append(plans, budgeting.Status{Budget: v.Budget})
+		}
+	}
+	bills, _ := split(p.figures.Recurring, func(bill domain.Recurring) bool { return p.rated(bill.Amount.Currency) })
+	_, counted, booked := p.asOne(plans, money.Zero(p.base))
+	also, err := budgeting.AlsoGoneTogether(p.spendingScopes(), bills, booked, counted, p.figures.Accounts, p.from, p.to, p.now, p.base, p.rates)
+	if codes := noRateIn(err); codes != nil {
+		return spent, nil // The budget that paid it has no figures, and its currency is named.
+	}
+	if err != nil {
+		return money.Money{}, err
+	}
+	return spent.Add(also)
 }
 
 func (p picture) openCurrent(r kernel.Reader, page *Page, unknown []string) error {

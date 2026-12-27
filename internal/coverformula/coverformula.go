@@ -62,7 +62,7 @@ func (c Context) EvalInBudget(expr string, b domain.Budget) (float64, error) {
 	if !v.Valid {
 		return 0, v.Error
 	}
-	st := v.Status.WithPaid(v.Committed.PaidByTransfer) // as the Budgets page judges it
+	st := v.Status.Stands() // as the Budgets page judges it
 	dec := c.Rates.TwoDecimals.Decimals(st.Limit.Currency)
 	ctxVars := engineenv.BudgetVars(b, minorToMajor(st.Spent.Amount, dec), minorToMajor(st.Limit.Amount, dec), c.Defs)
 	value, err := formula.Eval(expr, formula.Env{Vars: engineenv.Merge(c.Base, ctxVars)})

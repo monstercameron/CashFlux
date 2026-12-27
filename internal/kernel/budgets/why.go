@@ -111,21 +111,8 @@ func (p picture) earlier(v budgeting.ViewBudget) []PastPeriod {
 		if !before.Valid {
 			break
 		}
-		st := before.Status
-		spent := st.Spent
-		for _, gone := range []money.Money{st.Committed.PaidByTransfer, st.Committed.SetAside} {
-			if v.Budget.IsSaving() || before.CommitmentError != nil || !gone.IsPositive() {
-				continue
-			}
-			if total, err := spent.Add(gone); err == nil {
-				spent = total
-			}
-		}
-		left, err := budgeting.StatusLeft(st)
-		if err != nil {
-			left = st.Remaining
-		}
-		out = append(out, PastPeriod{From: before.Start, To: lastDay(before.End), Limit: st.Limit, Spent: spent, Left: left})
+		st := before.Status.Stands()
+		out = append(out, PastPeriod{From: before.Start, To: lastDay(before.End), Limit: st.Limit, Spent: st.Spent, Left: st.Remaining})
 		start = before.Start
 	}
 	return out
@@ -299,13 +286,16 @@ func (p picture) why(line Line, v budgeting.ViewBudget, shopName func(string) st
 	var before int64
 	if v.HasPrior {
 		start, end := budgeting.PreviousPeriodRangeAnchored(v.Budget.Period, p.day, p.weekStart, p.payday)
-		before = v.Prior.Spent.Amount
+		before = v.Prior.Spent.Amount // of the payments that are counted, to compare the average of one
 		if prevStart, ok := budgeting.ActiveRange(v.Budget, start, end); ok {
 			out.PreviousPayments = budgeting.ContributingCount(v.Budget, ledger, prevStart, end, covers)
 		}
 	}
 	found, _ := budgetview.ExplainOver(v.Status, most, out.Payments, before, out.PreviousPayments)
 	out.Reason = reasons[found.Reason]
+	if out.Reason == BillsPaidByTransfer && line.SetAside.Amount > line.PaidByTransfer.Amount {
+		out.Reason = SetAsideForLater
+	}
 	out.By = money.New(max(found.OverMinor, found.ProjectedOverMinor), code)
 	out.Average, out.PreviousAverage = money.New(found.AvgMinor, code), money.New(found.PriorAvgMinor, code)
 	for _, bill := range v.Committed.PaidByTransferItems {
@@ -352,7 +342,7 @@ func (c calendar) year(year int, budgets []domain.Budget, figures budgeting.View
 	}
 	grid := built.Grid
 	ahead := budgetview.ProjectAnnual(grid, built.Covers, figures.Recurring, goals, c.now, c.rates)
-	unknown, err := c.addPaidByTransfer(&grid, budgets, built.Covers, figures)
+	unknown, err := c.addAlsoGone(&grid, budgets, built.Covers, figures)
 	if err != nil {
 		return Year{}, err
 	}
@@ -414,10 +404,10 @@ func (c calendar) yearWithout(unknown map[string][]string, year int, budgets []d
 	return out, nil
 }
 
-// addPaidByTransfer counts the bills that were paid by transfer as spent, in the budgets that track them and
-// once in the sums of all budgets, as a budget's own page does. unknown are the budgets that have no figures
-// because of such a payment, with the currencies that they miss.
-func (c calendar) addPaidByTransfer(grid *budgeting.AnnualGrid, budgets []domain.Budget, covers map[string]map[string]bool, figures budgeting.ViewInput) (unknown map[string][]string, err error) {
+// addAlsoGone counts as spent what else is gone of the budgets in the months up to today, once in the sums of all
+// budgets, as a budget's own page does: see budgeting.AlsoGone. unknown are the budgets that have no figures
+// because of a payment by transfer, with the currencies that they miss.
+func (c calendar) addAlsoGone(grid *budgeting.AnnualGrid, budgets []domain.Budget, covers map[string]map[string]bool, figures budgeting.ViewInput) (unknown map[string][]string, err error) {
 	bills, _ := split(figures.Recurring, func(bill domain.Recurring) bool { return c.rated(bill.Amount.Currency) })
 	var scopes []domain.Budget
 	rows := make(map[string]*budgeting.AnnualGridRow)
@@ -435,23 +425,23 @@ func (c calendar) addPaidByTransfer(grid *budgeting.AnnualGrid, budgets []domain
 	}
 	unknown = map[string][]string{}
 	months := c.byMonth(*figures.Ledger, grid.Year)
-	none := money.Zero(c.base)
+	union := budgeting.PrepareSpendUnionWithCovers(scopes, covers)
 	add := func(to *money.Money, amount money.Money) (err error) {
 		*to, err = to.Add(amount)
 		return err
 	}
 	for m, booked := range months {
-		if len(booked) == 0 {
-			continue
-		}
 		start := time.Date(grid.Year, time.Month(m+1), 1, 0, 0, 0, 0, time.UTC)
+		if start.After(c.now) {
+			break
+		}
 		end := dateutil.AddMonths(start, 1)
 		for _, b := range scopes {
 			from, active := budgeting.ActiveRange(b, start, end)
 			if !active {
 				continue
 			}
-			paid, err := budgeting.PaidByTransferWithAccounts(b, bills, booked, figures.Accounts, from, end, c.base, c.rates)
+			also, err := budgeting.AlsoGone(b, bills, booked, figures.Accounts, from, end, c.now, c.base, c.rates)
 			if codes := noRateIn(err); codes != nil {
 				unknown[b.ID] = append(unknown[b.ID], codes...)
 				continue
@@ -461,16 +451,20 @@ func (c calendar) addPaidByTransfer(grid *budgeting.AnnualGrid, budgets []domain
 			}
 			row := rows[b.ID]
 			cell := &row.Cells[m]
-			if err := errors.Join(add(&cell.Actual, paid), add(&row.ActualTotal, paid)); err != nil {
+			if err := errors.Join(add(&cell.Actual, also), add(&row.ActualTotal, also)); err != nil {
 				return nil, err
 			}
 			cell.Over = cell.Actual.Amount > cell.Plan.Amount
 		}
-		all, err := budgeting.CommittedTogether(scopes, bills, budgeting.WithWorth(booked, c.base, c.rates), figures.Accounts, none, start, end, c.rates, nil)
+		_, counted := split(booked, func(t domain.Transaction) bool {
+			_, counts, _ := union.Contribution(budgeting.WholeIn(t, c.rates, c.base))
+			return !counts
+		})
+		all, err := budgeting.AlsoGoneTogether(scopes, bills, budgeting.WithWorth(booked, c.base, c.rates), counted, figures.Accounts, start, end, c.now, c.base, c.rates)
 		if err != nil {
 			return nil, err
 		}
-		if err := errors.Join(add(&grid.MonthActualTotals[m], all.PaidByTransfer), add(&grid.GrandActual, all.PaidByTransfer)); err != nil {
+		if err := errors.Join(add(&grid.MonthActualTotals[m], all), add(&grid.GrandActual, all)); err != nil {
 			return nil, err
 		}
 	}

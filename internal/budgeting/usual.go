@@ -25,6 +25,7 @@ const (
 func UsualSpend(budget domain.Budget, all NettedLedger, in QuickFillInput) (money.Money, error) {
 	limit := normalizedLimit(budget, in.Rates)
 	var spends []int64
+	began, aside := 0, int64(0)
 	commitBudget := budget
 	commitBudget.CategoryIDs = ScopeOf(budget, in.Covers).CategoryIDs
 	end, _ := PeriodRangeAnchored(budget.Period, in.Now, in.WeekStart, in.PayAnchor)
@@ -34,22 +35,30 @@ func UsualSpend(budget domain.Budget, all NettedLedger, in QuickFillInput) (mone
 		if err != nil {
 			return money.Money{}, err
 		}
-		if !budget.IsSaving() && len(in.Recurring) > 0 {
-			paid, err := PaidByTransferWithAccounts(commitBudget, in.Recurring, transactionsInPeriod(all, start, end), in.Accounts, start, end, limit.Currency, in.Rates)
+		posted := transactionsInPeriod(all, start, end)
+		also, err := AlsoGone(commitBudget, in.Recurring, posted, in.Accounts, start, end, in.Now, limit.Currency, in.Rates)
+		if err != nil {
+			return money.Money{}, err
+		}
+		total, err := spent.Add(also)
+		if err != nil {
+			return money.Money{}, err
+		}
+		if len(spends) == 0 && !budget.IsSaving() {
+			later, err := SetAsideForLater(commitBudget, in.Recurring, start, end, limit.Currency, in.Rates)
 			if err != nil {
 				return money.Money{}, err
 			}
-			if paid.IsPositive() {
-				spent, err = spent.Add(paid)
-				if err != nil {
-					return money.Money{}, err
-				}
-			}
+			aside = later.Amount
 		}
-		spends, end = append(spends, max(0, spent.Amount)), start
+		spends, end = append(spends, max(0, total.Amount)), start
+		if spent.IsPositive() || total.Amount > aside {
+			began = len(spends)
+		}
 	}
-	for len(spends) > 0 && spends[len(spends)-1] == 0 {
-		spends = spends[:len(spends)-1]
+	// A bill that is spread over months has its part of every period, also of those before the first spending.
+	if spends = spends[:began]; began == 0 && aside > 0 {
+		spends = []int64{aside}
 	}
 	usual, err := usualOf(spends)
 	return money.New(usual, limit.Currency), err

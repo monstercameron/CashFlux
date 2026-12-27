@@ -245,7 +245,7 @@ func (f *finder) billsDue() {
 // transfer is spent too. Reaching a savings budget is good news, so those are left out.
 func (f *finder) budgets() {
 	for _, b := range f.Budgets {
-		status := b.Status.WithPaid(b.Committed.PaidByTransfer)
+		status := b.Status.Stands()
 		over := status.State == budgeting.StateOver
 		if !b.Valid || b.Budget.IsSaving() || (!over && status.State != budgeting.StateNear) {
 			continue

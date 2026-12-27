@@ -297,10 +297,7 @@ func (p picture) figuresOf(v budgeting.ViewBudget) Line {
 		return line
 	}
 	none := money.Zero(st.Limit.Currency)
-	stands := st
-	if v.CommitmentError == nil {
-		stands = st.WithPaid(v.Committed.PaidByTransfer)
-	}
+	stands := st.Stands()
 	line.State, line.Percent = states[stands.State], stands.Percent
 	line.Base, line.Raised = st.Base, money.New(v.Boost, none.Currency)
 	line.Limit, line.Spent, line.Left = st.Limit, st.Spent, st.Remaining
@@ -324,7 +321,7 @@ func (p picture) figuresOf(v budgeting.ViewBudget) Line {
 	}
 	p.addUnratedBills(&line, v)
 	if v.HasPrior {
-		line.Previous = &Previous{Limit: v.Prior.Limit, Spent: v.Prior.Spent}
+		line.Previous = &Previous{Limit: v.Prior.Limit, Spent: v.Prior.Stands().Spent}
 	}
 	return line
 }

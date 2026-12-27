@@ -76,22 +76,13 @@ func (f *facts) budgetStatuses(start, end time.Time) (statuses []budgeting.Statu
 			unavailable = append(unavailable, view.Status.Budget.Name)
 			continue
 		}
-		status := withTransferPaid(view)
+		status := view.Status.Stands()
 		statuses = append(statuses, status)
 	}
 	if isToday {
 		f.todayBudgets, f.todayUnavailable, f.todayBudgetsDone = slices.Clone(statuses), slices.Clone(unavailable), true
 	}
 	return statuses, unavailable
-}
-
-// withTransferPaid includes recurring bills of this budget that were already paid by outgoing
-// transfer so Home agrees with the Budgets page on what is over or near its limit.
-func withTransferPaid(view budgeting.ViewBudget) budgeting.Status {
-	if view.CommitmentError != nil {
-		return view.Status
-	}
-	return view.Status.WithPaid(view.Committed.PaidByTransfer)
 }
 
 // monthAfter returns the first day after the month of the last day before end.

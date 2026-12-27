@@ -34,7 +34,7 @@ func budgeted(d engineenv.Data) map[string]float64 {
 			complete = false
 			continue
 		}
-		status := view.Status.WithPaid(view.Committed.PaidByTransfer)
+		status := view.Status.Stands()
 		limit, errA := d.Rates.ToBase(status.Limit)
 		spent, errB := d.Rates.ToBase(status.Spent)
 		if errA != nil || errB != nil {

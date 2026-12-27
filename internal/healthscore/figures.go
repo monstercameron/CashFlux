@@ -265,6 +265,9 @@ func (g *gauge) measureBudgetsWith(records Records, closed bool, periodCache map
 			return
 		}
 		in := view
+		if (closed || g.Prior) && !end.After(at.AddDate(0, 0, 1)) {
+			in.Period.Now = end // It was over with that day, so that what it put aside for later bills is gone.
+		}
 		var smoothedBills, allBills []domain.Recurring
 		var hasBills bool
 		if plan != nil {
@@ -313,10 +316,7 @@ func (g *gauge) measureBudgetsWith(records Records, closed bool, periodCache map
 			out.fail(kept.Error)
 			return
 		}
-		status := kept.Status
-		if kept.CommitmentError == nil {
-			status = status.WithPaid(kept.Committed.PaidByTransfer)
-		}
+		status := kept.Status.Stands()
 		g.Limited++
 		if status.State != budgeting.StateOver {
 			g.Held++

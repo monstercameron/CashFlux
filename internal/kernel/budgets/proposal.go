@@ -284,8 +284,9 @@ func (p *planner) add(row planRow, needs needInfo, covers map[string]bool, probl
 		if !row.budget.IsSaving() && !row.budget.TrackingOnly {
 			cb := row.budget
 			cb.CategoryIDs = budgeting.ScopeOf(row.budget, covers).CategoryIDs
-			if paid, pErr := budgeting.PaidByTransferWithAccounts(cb, p.figures.Recurring, *p.figures.Ledger, p.figures.Accounts, from, to, spent.Currency, p.rates); pErr == nil && paid.IsPositive() {
-				if sum, addErr := spent.Add(paid); addErr == nil {
+			also, alsoErr := budgeting.AlsoGone(cb, p.figures.Recurring, *p.figures.Ledger, p.figures.Accounts, from, to, p.now, spent.Currency, p.rates)
+			if alsoErr == nil {
+				if sum, addErr := spent.Add(also); addErr == nil {
 					spent = sum
 				}
 			}

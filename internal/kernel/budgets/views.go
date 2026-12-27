@@ -313,6 +313,8 @@ const (
 	NoSingleCause Reason = "no-single-cause"
 	// BillsPaidByTransfer means recurring bills paid by outgoing transfer pushed the budget over.
 	BillsPaidByTransfer Reason = "paid-by-transfer"
+	// SetAsideForLater means that what a period that is over put aside for later bills pushed the budget over.
+	SetAsideForLater Reason = "set-aside"
 )
 
 // Why explains a budget's spending.

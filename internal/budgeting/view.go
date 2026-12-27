@@ -518,14 +518,23 @@ func (v *ViewBudget) pooledPeriodLeftover(in ViewInput, start, end time.Time) (m
 	if prev, err = ApplySmoothingOffsetChecked(prev, offset, DefaultNearThreshold); err != nil {
 		return money.Money{}, err
 	}
-	cur := prev.Remaining.Currency
-	if prev.Committed.PaidByTransfer, err = PaidByTransferWithAccounts(commitBudget, in.Recurring, prevTxns, in.Accounts, prevWin.ActiveStart, end, cur, in.Rates); err != nil {
-		return money.Money{}, err
-	}
-	if prev.Committed.SetAside, err = SetAsideForLater(commitBudget, in.Recurring, prevWin.ActiveStart, end, cur, in.Rates); err != nil {
+	if err = prev.addGone(commitBudget, in, prevTxns, prevWin.ActiveStart, end); err != nil {
 		return money.Money{}, err
 	}
 	return StatusLeft(prev)
+}
+
+// addGone fills in which bills a period before the one in view paid by transfer, and what it put aside for later
+// ones. The CategoryIDs of the budget are all it tracks.
+func (s *Status) addGone(budget domain.Budget, in ViewInput, posted []domain.Transaction, start, end time.Time) (err error) {
+	if budget.IsSaving() || budget.TrackingOnly {
+		return nil
+	}
+	code := s.Remaining.Currency
+	if s.Committed.PaidByTransfer, err = PaidByTransferWithAccounts(budget, in.Recurring, posted, in.Accounts, start, end, code, in.Rates); err == nil {
+		s.Committed.SetAside, err = SetAsideForLater(budget, in.Recurring, start, end, code, in.Rates)
+	}
+	return err
 }
 
 func (v *ViewBudget) previousPeriod(in ViewInput) {
@@ -569,7 +578,11 @@ func (v *ViewBudget) previousPeriod(in ViewInput) {
 		v.issue("calculate previous smoothed spending", err)
 		return
 	}
-	spent := prev.Spent
+	if err = prev.addGone(smoothingBudget, in, prevTxns, prevWin.ActiveStart, end); err != nil {
+		v.issue("calculate what else is gone of the previous period", err)
+		return
+	}
+	spent := prev.Stands().Spent
 	v.PriorSpentBase, err = currency.ConvertBetween(spent.Amount, spent.Currency, in.Base, in.Rates)
 	if err != nil {
 		v.issue("convert previous budget spending", err)

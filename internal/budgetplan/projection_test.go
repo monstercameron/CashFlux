@@ -133,8 +133,9 @@ func TestProjectManagedSmoothingGoalDoesNotDoubleCountProjectedBill(t *testing.T
 	if got := p.GoalsByCategory["insurance"]; got != (MonthAmounts{}) {
 		t.Fatalf("managed smoothing goal was projected with its bill: %v", got)
 	}
-	if got := p.Recurring["insurance"][11]; got != 12000 {
-		t.Fatalf("December recurring = %d, want 12000", got)
+	// Every month puts its part of the bill aside, as the page of the month says, and all of them are the bill.
+	if got := p.Recurring["insurance"]; got[0] != 1000 || got[11] != 1000 || sumMonths(got) != 12000 {
+		t.Fatalf("set aside for the bill = %v, want 1000 in each month", got)
 	}
 }
 

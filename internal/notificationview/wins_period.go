@@ -12,7 +12,7 @@ import (
 
 // keptMonthlyBudgetWins counts the monthly budgets that something was spent from in the completed month
 // from start to end, and not more than their limit. It judges them as the Budgets page does: with the
-// limit of that month, the categories below, and bills paid by transfer.
+// limit of that month, the categories below, bills paid by transfer, and what it put aside for later bills.
 func keptMonthlyBudgetWins(budgets []domain.Budget, in budgeting.ViewInput, start, end time.Time) int {
 	if !slices.ContainsFunc(budgets, func(b domain.Budget) bool { return b.Period == domain.PeriodMonthly }) {
 		return 0
@@ -29,7 +29,7 @@ func keptMonthlyBudgetWins(budgets []domain.Budget, in budgeting.ViewInput, star
 			continue
 		}
 		view := budgeting.EvaluateViewBudget(budget, own)
-		status := view.Status.WithPaid(view.Committed.PaidByTransfer)
+		status := view.Status.Stands()
 		if view.Valid && status.Spent.IsPositive() && status.Spent.Amount <= status.Limit.Amount {
 			kept++
 		}

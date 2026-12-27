@@ -19,6 +19,7 @@ var budgetCopy = i18n.Catalog{
 		"web.budgets.open.perDay":           "That is {amount} a day until {day}.",
 		"web.budgets.why.one-shop":          "The largest part went to {shop}: {amount}.",
 		"web.budgets.why.pricier":           "Payments were {amount} on average, up from {before}.",
+		"web.budgets.why.set-aside":         "It includes {amount} set aside for later bills.",
 		"web.budgets.why.too-fast":          "At this pace it will be about {amount} over by {day}.",
 		"web.budgets.open.now":              "This period",
 		"web.budgets.open.base":             "Set amount",

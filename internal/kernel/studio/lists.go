@@ -350,7 +350,7 @@ func (m *moment) budgetRows(who whose, limits List) ([]record, []string, error) 
 			missing = append(missing, lacks...)
 			continue
 		}
-		status := view.Status.WithPaid(view.Committed.PaidByTransfer)
+		status := view.Status.Stands()
 		spent, limit := status.Spent, status.Limit
 		row := record{
 			Row:  Row{ID: budget.ID, Title: cmp.Or(budget.Name, m.categoryName(budget.CategoryID)), Amount: &spent, Of: &limit, Used: status.Percent},

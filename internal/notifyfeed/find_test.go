@@ -384,8 +384,8 @@ func TestABillPaidByTransferCountsForItsBudget(t *testing.T) {
 	alert := func(paid int64) []string {
 		return told(Find(input(func(in *Input) {
 			in.Budgets = []budgeting.ViewBudget{{Valid: true, Budget: domain.Budget{ID: "car", Name: "Car", Period: domain.PeriodMonthly, Limit: usd(1000)}, Start: day(time.March, 1),
-				Status:    budgeting.Status{State: budgeting.StateOK, Limit: usd(1000), Spent: usd(200), Remaining: usd(800), Percent: 20},
-				Committed: budgeting.CommittedResult{PaidByTransfer: usd(paid)}}}
+				Status: budgeting.Status{State: budgeting.StateOK, Limit: usd(1000), Spent: usd(200), Remaining: usd(800), Percent: 20,
+					Committed: budgeting.CommittedResult{PaidByTransfer: usd(paid)}}}}
 		})), notify.RuleBudget)
 	}
 	for paid, want := range map[int64][]string{

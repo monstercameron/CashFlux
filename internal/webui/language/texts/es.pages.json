@@ -1885,6 +1885,7 @@
 		"web.budgets.whole.name": "Todos los presupuestos",
 		"web.budgets.why.one-shop": "La mayor parte fue a {shop}: {amount}.",
 		"web.budgets.why.pricier": "Los pagos fueron de {amount} de media, antes {before}.",
+		"web.budgets.why.set-aside": "Incluye {amount} reservados para facturas futuras.",
 		"web.budgets.why.too-fast": "A este ritmo se pasará en unos {amount} hasta {day}.",
 		"web.budgets.year.answer": "Tus presupuestos permiten {planned} en {year}, y se han gastado {spent}.",
 		"web.budgets.year.expected": "Lo que esperan facturas y metas",

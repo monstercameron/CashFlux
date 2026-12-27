@@ -117,6 +117,21 @@ func goalMonths(goal domain.Goal, year, fromMonth int, rates currency.Rates) (ou
 	return out, nil
 }
 
+// addSpread adds what each month of a year from fromMonth on puts aside for a bill that is spread over months.
+func addSpread(to *MonthAmounts, amount money.Money, cadence domain.RecurringCadence, year, fromMonth int) error {
+	for m := fromMonth; m < 12; m++ {
+		start := time.Date(year, time.Month(m+1), 1, 0, 0, 0, 0, time.UTC)
+		part, err := smoothing.SetAside(amount, cadence, start, start.AddDate(0, 1, 0))
+		if err == nil {
+			to[m], err = checkedAdd(to[m], part.Amount, amount.Currency)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func project(recs []domain.Recurring, gs []domain.Goal, year, fromMonth int, base string, rates currency.Rates, strictGoals bool) Projection {
 	if fromMonth < 0 {
 		fromMonth = 0
@@ -152,6 +167,14 @@ func project(recs []domain.Recurring, gs []domain.Goal, year, fromMonth int, bas
 			continue
 		}
 		amt := p.Recurring[r.CategoryID]
+		if r.Smooths() {
+			// Every month puts its part aside, as the page of the month does, also the one in which the bill is paid.
+			if err := addSpread(&amt, money.New(minor, base), r.Cadence, year, fromMonth); err != nil {
+				p.Error = fmt.Errorf("recurring %q set-aside: %w", r.ID, err)
+			}
+			p.Recurring[r.CategoryID], projectedRecurring[r.ID] = amt, true
+			continue
+		}
 		d := r.NextDue.UTC()
 		projected := false
 		add := func(day time.Time) {

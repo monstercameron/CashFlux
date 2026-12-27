@@ -114,7 +114,7 @@ func Scan(accounts []domain.Account, budgets []domain.Budget, windows freshness.
 			continue // passing a savings target is good news
 		}
 		view := budgeting.EvaluateViewBudget(b, in)
-		status := view.Status.WithPaid(view.Committed.PaidByTransfer)
+		status := view.Status.Stands()
 		if !view.Valid || status.State != budgeting.StateOver {
 			continue
 		}

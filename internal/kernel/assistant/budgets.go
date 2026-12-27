@@ -17,7 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/lookback"
 )
 
-// measured are the budgets as they stood at the end of a day, with bills paid by transfer as spent.
+// measured are the budgets as they stood at the end of a day, with all that was gone as spent.
 type measured struct {
 	day      time.Time
 	statuses []budgeting.Status // the worst first
@@ -51,6 +51,10 @@ func (b *books) budgetsAt(day, moment time.Time) (measured, error) {
 		if own.Period, begun = input.Period.For(budget, monthEnd); !begun {
 			continue
 		}
+		_, end := budgeting.PeriodRangeAnchored(budget.Period, own.Period.Anchor, own.Period.WeekStart, own.Period.PayCycleAnchor)
+		if day.Before(b.Today) && !end.After(day.AddDate(0, 0, 1)) {
+			own.Period.Now = end // It was over with that day: nothing was still to come, and what it put aside is gone.
+		}
 		view := budgeting.EvaluateViewBudget(budget, own)
 		if _, active := budgeting.ActiveRange(budget, view.Start, view.End); !active {
 			continue // It had not begun, so that it has no limit for these days.
@@ -63,7 +67,7 @@ func (b *books) budgetsAt(day, moment time.Time) (measured, error) {
 			out.noRate[budget.ID] = code
 			continue
 		}
-		status := view.Status.WithPaid(view.Committed.PaidByTransfer)
+		status := view.Status.Stands()
 		status.Budget.Name = b.budgetName(budget)
 		out.statuses = append(out.statuses, status)
 	}

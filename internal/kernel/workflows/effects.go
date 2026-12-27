@@ -214,7 +214,7 @@ func (e *engine) flagBudgets(effect *workflow.Effect, runID string) (step, error
 			continue
 		}
 		view := budgeting.EvaluateViewBudget(budget, in)
-		status := view.Status.WithPaid(view.Committed.PaidByTransfer)
+		status := view.Status.Stands()
 		if !view.Valid || status.State != budgeting.StateOver {
 			continue
 		}
