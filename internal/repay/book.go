@@ -38,6 +38,8 @@ type Book struct {
 	// Confirmed is the day somebody last said what is owed, or zero.
 	Confirmed  time.Time
 	convention reconcile.Convention
+	// lowered are the payments that a change made smaller.
+	lowered map[string]bool
 }
 
 // NewBook returns the book of a loan. rows may hold entries of other accounts as well. now is the
@@ -156,6 +158,28 @@ func (b *Book) Included(payment domain.Transaction) int64 {
 		return 0
 	}
 	return part.Amount
+}
+
+// includedStill is Included, also for a payment from before the regular one was raised. That was a regular
+// payment when it was made, and its entry says what it contained. Lenders raise a payment with the taxes, and
+// all taxes of the years before would be gone otherwise. A payment of less than half is something extra.
+func (b *Book) includedStill(payment domain.Transaction) int64 {
+	if part := b.Included(payment); part > 0 {
+		return part
+	}
+	if b.Account.PaymentIncludes == nil || !b.Account.PaymentIncludes.IsPositive() || b.lowered[payment.ID] ||
+		b.Stated(payment) < b.Account.MinPayment.Amount-b.Stated(payment) {
+		return 0
+	}
+	at := dateutil.CalendarDayUTC(payment.Date)
+	for _, row := range b.Rows {
+		if strings.HasPrefix(row.ID, IncludedPrefix+b.Account.ID+"-") && dateutil.CalendarDayUTC(row.Date).Equal(at) {
+			if part := -b.Stated(row); part > 0 && part <= b.Stated(payment) {
+				return part
+			}
+		}
+	}
+	return 0
 }
 
 // Missing is the interest of the payments since the debt was confirmed that was never booked, up to

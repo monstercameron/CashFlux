@@ -35,7 +35,7 @@ func (b *Book) seconds() map[string]domain.Transaction {
 	}
 	months := map[string][]domain.Transaction{}
 	for _, row := range b.Rows {
-		if b.IsPayment(&row) && b.Included(row) > 0 {
+		if b.IsPayment(&row) && b.includedStill(row) > 0 {
 			months[MonthOf(row.Date)] = append(months[MonthOf(row.Date)], row)
 		}
 	}
@@ -97,7 +97,7 @@ func (b *Book) dueAfter(due time.Time) time.Time {
 // chargedFor reports whether the lender charged the taxes and insurance of a second payment: in the month of
 // its due date, or next to those of the first one in its own month.
 func (b *Book) chargedFor(payment domain.Transaction, due time.Time) bool {
-	part := b.Included(payment)
+	part := b.includedStill(payment)
 	if MonthOf(due) != MonthOf(payment.Date) && b.Charged(due, -part) {
 		return true
 	}
@@ -161,7 +161,7 @@ func (b *Book) bookSeconds(part Part, needed map[string]domain.Transaction, chan
 		payment := needed[month]
 		id := part.Prefix + b.Account.ID + "-" + month
 		isNew := slices.ContainsFunc(fresh, func(row domain.Transaction) bool { return row.ID == payment.ID })
-		if _, before := were[month]; before || b.Find(id+secondSuffix) >= 0 || !isNew && b.Find(id) < 0 {
+		if _, before := were[month]; before || b.Find(id+secondSuffix) >= 0 || b.Included(payment) == 0 || !isNew && b.Find(id) < 0 {
 			continue
 		}
 		entry := domain.Transaction{ID: id + secondSuffix, AccountID: b.Account.ID, Date: payment.Date, Amount: b.Stored(-b.Included(payment))}

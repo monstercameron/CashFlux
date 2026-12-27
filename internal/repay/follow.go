@@ -46,6 +46,9 @@ func (b *Book) Follow(part Part, changes []Change, scope Scope) ([]Booked, error
 	earliest := scope.From
 	for _, c := range changes {
 		before, after := b.IsPayment(c.Before), b.IsPayment(c.After)
+		if before && after && b.Stated(*c.After) < b.Stated(*c.Before) {
+			b.lower(c.After.ID)
+		}
 		moved := before && after && MonthOf(c.Before.Date) != MonthOf(c.After.Date)
 		if after && !before || moved && b.Find(ShareID(part.Prefix, b.Account.ID, c.Before.Date)) >= 0 {
 			fresh = append(fresh, *c.After)
@@ -112,6 +115,13 @@ func (b *Book) Follow(part Part, changes []Change, scope Scope) ([]Booked, error
 		}
 	}
 	return append(done, b.bookSeconds(part, needed, changes, fresh)...), nil
+}
+
+func (b *Book) lower(payment string) {
+	if b.lowered == nil {
+		b.lowered = map[string]bool{}
+	}
+	b.lowered[payment] = true
 }
 
 // Release takes back the entry of a month in which nothing is paid any more, or for which the

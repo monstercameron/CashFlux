@@ -145,3 +145,50 @@ func TestASecondTaxesEntryLeavesOldOnesAlone(t *testing.T) {
 		t.Errorf("one device has %v and the other %v, want %v", seen[0], seen[1], want)
 	}
 }
+
+// Lenders raise a payment when the taxes go up. The payments of the months before were smaller than the new one
+// and counted as something extra, so all their taxes and insurance were gone and the loan was that much lower.
+func TestARaisedPaymentLeavesTheTaxesOfEarlierMonths(t *testing.T) {
+	now := utcOn(2026, 1, 3).Add(12 * time.Hour)
+	h := mortgageWithTaxes(t, &now, 3)
+	for month := time.January; month <= time.March; month++ {
+		now = utcOn(2026, month, 3).Add(12 * time.Hour)
+		payMortgage(t, h, month.String(), utcOn(2026, month, 3))
+	}
+	want := taxesOf(t, h)
+	owed := func() money.Money {
+		t.Helper()
+		page := loanPage(t, h)
+		if page.Loan == nil || page.Loan.Owed == nil {
+			t.Fatal("nothing is known of the loan")
+		}
+		return *page.Loan.Owed
+	}
+	before := owed()
+	form, err := h.Loans.Form(t.Context(), "home")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raised, part := money.New(1_600_00, "USD"), money.New(300_00, "USD")
+	edit := form.Edit
+	edit.Payment, edit.Includes = &raised, &part
+	seen, err := h.Loans.PreviewTerms(t.Context(), edit.Terms)
+	if err != nil || seen.Months != 0 || !seen.OwedChange.IsZero() {
+		t.Errorf("the preview changes %d months by %v (%v), want nothing", seen.Months, seen.OwedChange, err)
+	}
+	if _, err := h.Loans.SetTerms(t.Context(), edit); err != nil {
+		t.Fatal(err)
+	}
+	if got := taxesOf(t, h); !maps.Equal(got, want) || owed() != before {
+		t.Errorf("taxes and insurance %v and %v owed after the raise, before it %v and %v", got, owed(), want, before)
+	}
+	// A change to an old payment leaves the months after it as well.
+	row := refTo(t, h, transfer.RowID("January", "in"))
+	if _, err := h.Transactions.Remove(t.Context(), []transactions.Ref{row}); err != nil {
+		t.Fatal(err)
+	}
+	delete(want, "2026-01")
+	if got := taxesOf(t, h); !maps.Equal(got, want) {
+		t.Errorf("taxes and insurance %v without the payment of January, want %v", got, want)
+	}
+}

@@ -52,7 +52,7 @@ func (b *Book) Anchor(part Part, month string) (domain.Transaction, bool) {
 		if !hasFirst || ComparePayments(row, first) < 0 {
 			first, hasFirst = row, true
 		}
-		if part.Prefix == IncludedPrefix && b.Included(row) > 0 && (!hasContaining || ComparePayments(row, containing) < 0) {
+		if part.Prefix == IncludedPrefix && b.includedStill(row) > 0 && (!hasContaining || ComparePayments(row, containing) < 0) {
 			containing, hasContaining = row, true
 		}
 	}
@@ -98,6 +98,9 @@ func (b *Book) Restate(part Part, month string) (before, after *domain.Transacti
 	amount, err := part.Of(&without, payment)
 	if err != nil {
 		return nil, nil, err
+	}
+	if part.Prefix == IncludedPrefix {
+		amount = b.includedStill(payment)
 	}
 	if amount > 0 && without.Charged(payment.Date, -amount) {
 		b.Rows = without.Rows
