@@ -87,11 +87,17 @@ type ViewInput struct {
 	HouseholdMethod Methodology
 }
 
+// periodTxns returns what counts from start to before end, as CountedUntil says.
 func (in ViewInput) periodTxns(start, end time.Time) []domain.Transaction {
-	if txns, ok := in.PeriodIndex.lookup(start, end); ok {
+	txns, ok := in.PeriodIndex.lookup(start, end)
+	if !ok {
+		txns = in.Transactions
+	}
+	until := CountedUntil(start, end, in.Period.Now)
+	if ok && until.Equal(end) {
 		return txns
 	}
-	return transactionsInPeriod(in.Transactions, start, end)
+	return transactionsInPeriod(txns, start, until)
 }
 
 // Carries reports whether what is left in a budget, or missing from it, stays in it for the next period:
@@ -185,30 +191,17 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 		v.fail("convert budget limit", err)
 		return v
 	}
-	// For an active in-progress period (now strictly between start and end),
-	// "Spent so far" and the observed pace rate count expenses posted through
-	// the household's current calendar day, excluding future-dated entries (#144).
+	// Spent and the observed pace count what is posted through today (#144). A payment dated after today is not
+	// spent yet, so it has not paid its bill either: until its day the bill is still to be paid.
 	spendStart, active := ActiveRange(b, start, end)
-	spendEnd := end
-	if !p.Now.IsZero() && p.Now.After(start) && p.Now.Before(end) {
-		nowWall := dateutil.WallClockUTC(p.Now)
-		cutoff := time.Date(nowWall.Year(), nowWall.Month(), nowWall.Day()+1, 0, 0, 0, 0, start.Location())
-		if cutoff.Before(spendEnd) {
-			spendEnd = cutoff
-		}
-	}
-	// All current-period checks only read transactions in [spendStart, end).
+	spendEnd := CountedUntil(start, end, p.Now)
+	// All current-period checks only read transactions in [spendStart, spendEnd).
 	var periodTxns []domain.Transaction
 	if active {
 		periodTxns = in.periodTxns(start, end)
 		if spendStart.After(start) {
 			periodTxns = transactionsInPeriod(periodTxns, spendStart, end)
 		}
-	}
-	// A payment dated after today is not spent yet, so it has not paid its bill either: until its day the bill is
-	// still to be paid.
-	if spendEnd.Before(end) {
-		periodTxns = transactionsInPeriod(periodTxns, spendStart, spendEnd)
 	}
 	periodLedger := NettedLedger(periodTxns)
 	st, err := evaluateWith(eval, periodLedger, spendStart, spendEnd, in.Rates, DefaultNearThreshold, func(id string) bool { return eval.TracksCategory(id) || v.Covers[id] })
@@ -377,6 +370,7 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 
 // PostedRecurring adds up what posted transactions paid for the recurring charges a budget tracks, from
 // start to before end, in one currency. A charge that is spread over months is not in it.
+// It counts all the days it is given: the caller passes CountedUntil as the end.
 func PostedRecurring(budget domain.Budget, recurrings []domain.Recurring, posted []domain.Transaction, start, end time.Time, targetCurrency string, rates currency.Rates) (money.Money, error) {
 	total := money.Zero(targetCurrency)
 	for _, recurring := range recurrings {
@@ -706,6 +700,7 @@ type ViewIncomeBasis struct {
 }
 
 // ResolveViewIncome uses complete months before the view anchor, preserving legacy precedence for an unset mode.
+// It looks at complete periods before now, so nothing that is dated after today is in it.
 func ResolveViewIncome(basis ViewIncomeBasis, txns []domain.Transaction, categories []domain.Category, p ViewPeriod, base string, rates currency.Rates) (int64, error) {
 	monthStart, _ := PeriodRange(domain.PeriodMonthly, p.Anchor, p.WeekStart)
 	switch basis.Mode {

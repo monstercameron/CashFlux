@@ -14,6 +14,7 @@ import (
 
 // SmoothingLandingItemsWithRates returns checked landing offsets in the
 // budget's currency. Missing FX and overflow remain visible to the caller.
+// It counts all the days it is given: the caller passes CountedUntil as the end.
 func SmoothingLandingItemsWithRates(budget domain.Budget, recurrings []domain.Recurring, posted []domain.Transaction, start, end time.Time, rates currency.Rates) (int64, []CommittedItem, error) {
 	var total int64
 	var items []CommittedItem

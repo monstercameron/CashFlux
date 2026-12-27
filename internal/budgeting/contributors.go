@@ -27,11 +27,13 @@ import (
 // covers is the category predicate — pass budget.TracksCategory for a plain
 // budget, or the descendant-aware predicate EvaluateRollup builds for a parent.
 // A nil covers falls back to the budget's own category.
+// It counts all the days it is given: the caller passes CountedUntil as the end.
 func ContributingCount(budget domain.Budget, all NettedLedger, start, end time.Time, covers func(string) bool) int {
 	return len(Contributing(budget, all, start, end, covers))
 }
 
 // Contributing returns the transactions ContributingCount counts, in ledger order.
+// It counts all the days it is given: the caller passes CountedUntil as the end.
 func Contributing(budget domain.Budget, all NettedLedger, start, end time.Time, covers func(string) bool) []domain.Transaction {
 	if covers == nil {
 		covers = budget.TracksCategory

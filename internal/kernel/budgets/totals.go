@@ -62,7 +62,7 @@ func (p picture) spending(page *Page) error {
 	}
 	page.Planned = kernel.Total{Amount: money.New(planned, p.base), Missing: p.missing(planCodes)}
 
-	until := budgeting.UnbudgetedCutoffEnd(p.from, p.to, p.now)
+	until := budgeting.CountedUntil(p.from, p.to, p.now)
 	unrated := p.unratedTxns
 	inView := make([]domain.Budget, len(p.views))
 	for i, v := range p.views {
@@ -149,7 +149,7 @@ func (p picture) fromGoals(v budgeting.ViewBudget) (money.Money, error) {
 	if !active {
 		return money.Zero(v.Status.Spent.Currency), nil
 	}
-	sum, err := budgeting.SpentRollup(v.Budget, p.goalPaid, activeStart, budgeting.UnbudgetedCutoffEnd(v.Start, v.End, p.now), p.rates, v.Covers)
+	sum, err := budgeting.SpentRollup(v.Budget, p.goalPaid, activeStart, budgeting.CountedUntil(v.Start, v.End, p.now), p.rates, v.Covers)
 	if sum.Amount > v.Status.Spent.Amount {
 		sum = v.Status.Spent // A bill that is spread over months counts with its part of this one.
 	}
@@ -429,7 +429,7 @@ func (p picture) pool(r kernel.Reader, page *Page) error {
 	if err != nil {
 		return err
 	}
-	until := budgeting.UnbudgetedCutoffEnd(p.from, p.to, p.now) // what is dated after today is not spent yet (#144)
+	until := budgeting.CountedUntil(p.from, p.to, p.now) // what is dated after today is not spent yet (#144)
 	booked, _ := split(p.ratedMonth, func(t domain.Transaction) bool { return t.Date.Before(until) })
 	flex, err := budgeting.EvaluateFlexWithAccounts(p.figures.Categories, booked, p.figures.Recurring, p.figures.Accounts, allowed.Target.Amount, p.rates, p.from, p.to)
 	if err != nil {

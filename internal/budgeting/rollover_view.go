@@ -52,8 +52,9 @@ func BudgetBaseAt(b domain.Budget, start time.Time) (money.Money, error) {
 }
 
 // EvaluateRolloverView evaluates the budget's full carry chain once and returns
-// bounded display history. For a legacy budget without a recorded first period,
-// the chain starts with the period immediately before the viewed one.
+// bounded display history. What is dated after today counts in no period, as in the
+// periods themselves. For a legacy budget without a recorded first period, the chain
+// starts with the period immediately before the viewed one.
 func EvaluateRolloverView(b domain.Budget, in ViewInput, covers map[string]bool) (RolloverView, error) {
 	b = b.WithBaseCurrency(in.Base)
 	p := in.Period
@@ -78,7 +79,7 @@ func EvaluateRolloverView(b domain.Budget, in ViewInput, covers map[string]bool)
 	postedByPeriod := make(map[time.Time][]domain.Transaction)
 	txnsByPeriod := make(map[time.Time][]domain.Transaction)
 	for _, t := range ledger {
-		if t.Date.Before(first) || !ActiveOn(b, t.Date) {
+		if t.Date.Before(first) || !ActiveOn(b, t.Date) || !countedBy(t.Date, p.Now) {
 			continue
 		}
 		ps, _ := PeriodRangeAnchored(b.Period, t.Date, p.WeekStart, p.PayCycleAnchor)

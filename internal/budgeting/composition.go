@@ -23,6 +23,7 @@ type CompositionSlice struct {
 // transaction for goal-funded attribution. Splits are resolved by Contribution;
 // the returned copies have no splits, so later attribution cannot recount them.
 // Refund links must be resolved on the input ledger before calling this helper.
+// It counts all the days it is given: the caller passes CountedUntil as the end.
 func ContributingTransactions(b domain.Budget, all NettedLedger, start, end time.Time, covers map[string]bool) ([]domain.Transaction, error) {
 	var out []domain.Transaction
 	for _, t := range all {
@@ -51,6 +52,7 @@ func ContributingTransactions(b domain.Budget, all NettedLedger, start, end time
 // Each transaction is converted once for its total; any category rounding residue
 // goes to its last sorted category. Consequently the signed slices sum exactly
 // to Spent, including discounts, tags, descendants, FX and individual ownership.
+// It counts all the days it is given: the caller passes CountedUntil as the end.
 func CompositionSlices(b domain.Budget, all NettedLedger, start, end time.Time, rates currency.Rates, covers map[string]bool) ([]CompositionSlice, error) {
 	totals := map[string]money.Money{}
 	cur := normalizedLimit(b, rates).Currency

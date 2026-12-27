@@ -271,7 +271,7 @@ func (p picture) why(line Line, v budgeting.ViewBudget, shopName func(string) st
 	covers := func(id string) bool { return v.Budget.TracksCategory(id) || v.Covers[id] }
 	ledger, code := *p.figures.Ledger, v.Status.Spent.Currency
 	activeStart, active := budgeting.ActiveRange(v.Budget, v.Start, v.End)
-	until := budgeting.UnbudgetedCutoffEnd(v.Start, v.End, p.now)
+	until := budgeting.CountedUntil(v.Start, v.End, p.now)
 	var drivers []budgeting.Driver
 	var err error
 	if active && activeStart.Before(until) {

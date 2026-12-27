@@ -225,7 +225,7 @@ func BuildMonthlyOverageBreakdown(in MonthlyOverageInput) OverageBreakdown {
 	}
 	var unbudgeted budgeting.Unbudgeted
 	if in.Now.IsZero() || !in.Now.Before(in.Start) {
-		unbEnd := budgeting.UnbudgetedCutoffEnd(in.Start, in.End, in.Now)
+		unbEnd := budgeting.CountedUntil(in.Start, in.End, in.Now)
 		if u, err := budgeting.ComputeUnbudgeted(budgets, in.Categories, in.Ledger, in.Start, unbEnd, in.Rates); err == nil {
 			unbudgeted = u
 		}

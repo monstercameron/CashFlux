@@ -40,6 +40,7 @@ const UnassignedMemberID = ""
 // every member's contribution, which is the whole point — attribution, not blame. Results
 // are sorted by amount, largest first, then by member id for a stable order. Members who
 // spent nothing are omitted.
+// It counts all the days it is given: the caller passes CountedUntil as the end.
 func AttributeByMember(budget domain.Budget, all NettedLedger, start, end time.Time, rates currency.Rates, covers map[string]bool) ([]MemberShare, error) {
 	limit := normalizedLimit(budget, rates)
 

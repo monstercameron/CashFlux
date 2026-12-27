@@ -102,6 +102,7 @@ const quickFillPeriods = 6
 // from a different data set than the spent total the user is looking at.
 // Suggestions whose value cannot be computed (an FX gap in a period) are omitted,
 // and the returned window says what was actually read.
+// It looks at complete periods before now, so nothing that is dated after today is in it.
 func QuickFills(budget domain.Budget, all []domain.Transaction, in QuickFillInput) ([]QuickFill, QuickFillWindow) {
 	cur := normalizedLimit(budget, in.Rates).Currency
 	var out []QuickFill

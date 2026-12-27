@@ -19,7 +19,7 @@ func TestNewlyOver(t *testing.T) {
 		return domain.Transaction{ID: category, AccountID: "a", CategoryID: category, Date: start.AddDate(0, 0, 3), Amount: money.New(-cents, ccy)}
 	}
 	in := func(transactions ...domain.Transaction) ViewInput {
-		return ViewInput{Period: ResolveViewPeriod(start, end, start, time.Sunday, time.Time{}), Transactions: transactions,
+		return ViewInput{Period: ResolveViewPeriod(start, end, start.AddDate(0, 0, 9), time.Sunday, time.Time{}), Transactions: transactions,
 			Categories: []domain.Category{{ID: "food", Kind: domain.KindExpense}, {ID: "fun", Kind: domain.KindExpense}},
 			Rates:      currency.Rates{Base: "USD"}, Base: "USD"}
 	}

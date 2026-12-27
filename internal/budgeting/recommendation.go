@@ -84,6 +84,7 @@ func overspentComparablePeriods(values []SuggestionMonth, limit int64) int {
 // RecommendBudgetLimitWithContext evaluates a recommendation against the same
 // budget scope and cadence grid used by the card. txns must be the caller's
 // refund-netted ledger snapshot; weekStart and payAnchor define its period grid.
+// It looks at complete periods before now, so nothing that is dated after today is in it.
 func RecommendBudgetLimitWithContext(budget domain.Budget, covers map[string]bool, txns NettedLedger, now time.Time, months int, projectedMonthly money.Money, rates currency.Rates, weekStart time.Weekday, payAnchor time.Time) (LimitRecommendation, error) {
 	limit := budget.Limit
 	if limit.Currency == "" {

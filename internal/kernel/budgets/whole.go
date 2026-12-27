@@ -188,7 +188,7 @@ func (p picture) asOne(plans []budgeting.Status, limit money.Money) (domain.Budg
 		}
 	}
 	union := budgeting.PrepareSpendUnion(p.figures.Categories, list)
-	until := budgeting.UnbudgetedCutoffEnd(p.from, p.to, p.now)
+	until := budgeting.CountedUntil(p.from, p.to, p.now)
 	var posted, month []domain.Transaction
 	for i := range p.ratedMonth {
 		t := &p.ratedMonth[i]

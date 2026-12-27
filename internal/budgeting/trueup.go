@@ -68,6 +68,7 @@ type TrueUp struct {
 // Only monthly budgets are considered (the true-up compares a monthly limit to monthly
 // spend); non-monthly budgets are skipped rather than guessed at. Results are sorted by the
 // size of the suggested raise, largest first.
+// It looks at complete periods before now, so nothing that is dated after today is in it.
 func SuggestTrueUps(budgets []domain.Budget, txns NettedLedger, cats []domain.Category, now time.Time, rates currency.Rates) ([]TrueUp, error) {
 	var out []TrueUp
 	for _, b := range budgets {
@@ -207,6 +208,7 @@ func learnedMonthlySpend(b domain.Budget, txns NettedLedger, cats []domain.Categ
 }
 
 // sumCoveredInRange sums covered expense for a budget in [start, end), in the limit currency.
+// It counts all the days it is given: the caller passes CountedUntil as the end.
 func sumCoveredInRange(b domain.Budget, txns NettedLedger, start, end time.Time, rates currency.Rates, tracks func(string) bool) (int64, error) {
 	amount, err := spentCovered(b, txns, start, end, rates, tracks)
 	return amount.Amount, err

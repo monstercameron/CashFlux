@@ -38,6 +38,7 @@ type Driver struct {
 // collapse to one line, and ten small coffee runs rank as their true combined total.
 // `covers` is the category predicate — pass a rollup descendant set (EvaluateRollup)
 // or budget.TracksCategory.
+// It counts all the days it is given: the caller passes CountedUntil as the end.
 func TopDrivers(budget domain.Budget, all NettedLedger, start, end time.Time, rates currency.Rates, covers func(string) bool, n int, normalize func(string) string) ([]Driver, error) {
 	if n <= 0 {
 		return nil, nil

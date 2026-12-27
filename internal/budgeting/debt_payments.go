@@ -163,6 +163,7 @@ type billPaid struct {
 
 // payBill finds what was paid for a bill from start to before end. mag is its amount without a sign, and code
 // the currency of the result.
+// It counts all the days it is given: the caller passes CountedUntil as the end.
 func payBill(budget domain.Budget, bills []domain.Recurring, posted []domain.Transaction, claimed []bool, accounts []domain.Account, byID map[string]domain.Account, r domain.Recurring, mag int64, start, end time.Time, code string, rates currency.Rates) (billPaid, error) {
 	out := billPaid{debt: payingDebt(r, bills, accounts), start: start}
 	if end.After(start) {

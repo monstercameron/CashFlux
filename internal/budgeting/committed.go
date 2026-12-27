@@ -37,6 +37,7 @@ type CommittedItem struct {
 // CommittedWithRates is the FX-aware committed calculation. Recurring amounts
 // and smoothing accruals are converted into the budget's remaining currency;
 // missing rates and arithmetic overflow are returned as errors.
+// It counts all the days it is given: the caller passes CountedUntil as the end.
 func CommittedWithRates(budget domain.Budget, recurrings []domain.Recurring, posted []domain.Transaction, remaining money.Money, start, end time.Time, rates currency.Rates) (CommittedResult, error) {
 	return CommittedWithAccounts(budget, recurrings, posted, nil, remaining, start, end, rates, nil)
 }
@@ -45,6 +46,7 @@ func CommittedWithRates(budget domain.Budget, recurrings []domain.Recurring, pos
 // transfers to non-liability accounts (such as savings transfers) cannot settle
 // recurring bills unless explicitly linked. ask says what is still to be paid of a bill; without it only the
 // payments of these days are known.
+// It counts all the days it is given: the caller passes CountedUntil as the end.
 func CommittedWithAccounts(budget domain.Budget, recurrings []domain.Recurring, posted []domain.Transaction, accounts []domain.Account, remaining money.Money, start, end time.Time, rates currency.Rates, ask StillDue) (CommittedResult, error) {
 	cur := remaining.Currency
 	var committedRaw int64
@@ -221,6 +223,7 @@ func SetAsideForLater(budget domain.Budget, recurrings []domain.Recurring, start
 // Unlike CommittedWithAccounts, it ignores unpaid bills and set-asides so
 // ended periods still know what was paid by transfer while reporting nothing
 // still to come.
+// It counts all the days it is given: the caller passes CountedUntil as the end.
 func PaidByTransferWithAccounts(budget domain.Budget, recurrings []domain.Recurring, posted []domain.Transaction, accounts []domain.Account, start, end time.Time, targetCurrency string, rates currency.Rates) (money.Money, error) {
 	paid, _, err := paidByTransferWithAccounts(budget, recurrings, posted, accounts, start, end, targetCurrency, rates)
 	return paid, err
@@ -576,6 +579,7 @@ func inCurrencyOf(bill domain.Recurring, paid money.Money, rates currency.Rates)
 	return converted, err == nil, err
 }
 
+// postedContributions counts all the days it is given: the caller passes CountedUntil as the end.
 func postedContributions(budget domain.Budget, posted []domain.Transaction, r domain.Recurring, mag int64, start, end time.Time, rates currency.Rates) ([]money.Money, error) {
 	tol := amountTolerance(mag)
 	var out []money.Money

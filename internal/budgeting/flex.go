@@ -110,12 +110,14 @@ type FlexView struct {
 // one number, fixed categories become expected-vs-actual checkoffs composed with
 // recurring occurrences, and non-monthly categories show their smoothed accrual.
 // flexTarget is the single flex number (minor units) in the base currency.
+// It counts all the days it is given: the caller passes CountedUntil as the end.
 func EvaluateFlex(cats []domain.Category, ledger NettedLedger, recurrings []domain.Recurring, flexTarget int64, rates currency.Rates, start, end time.Time) (FlexView, error) {
 	return EvaluateFlexWithAccounts(cats, ledger, recurrings, nil, flexTarget, rates, start, end)
 }
 
 // EvaluateFlexWithAccounts is EvaluateFlex with account metadata so fixed bills paid by outgoing
 // transfer (such as loan payments) count toward their category's Actual and Paid checkoff.
+// It counts all the days it is given: the caller passes CountedUntil as the end.
 func EvaluateFlexWithAccounts(cats []domain.Category, ledger NettedLedger, recurrings []domain.Recurring, accounts []domain.Account, flexTarget int64, rates currency.Rates, start, end time.Time) (FlexView, error) {
 	if rates.Base == "" {
 		return FlexView{}, fmt.Errorf("evaluate flex: base currency is empty")

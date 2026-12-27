@@ -70,7 +70,7 @@ func TestEvaluateViewBudgets(t *testing.T) {
 	}
 
 	ledger := NewNettedLedger(all)
-	input := ViewInput{Ledger: &ledger, Rates: rates, Base: rates.Base, Period: ResolveViewPeriod(start, end, start, time.Sunday, time.Time{})}
+	input := ViewInput{Ledger: &ledger, Rates: rates, Base: rates.Base, Period: ResolveViewPeriod(start, end, start.AddDate(0, 0, 9), time.Sunday, time.Time{})}
 	var statuses []Status
 	for _, b := range budgets {
 		view := EvaluateViewBudget(b, input)
@@ -97,7 +97,7 @@ func TestEvaluateViewBudgetError(t *testing.T) {
 	all := []domain.Transaction{expense(1000, "JPY", "food", "", "2026-06-03")}
 
 	ledger := NewNettedLedger(all)
-	view := EvaluateViewBudget(budgets[0], ViewInput{Ledger: &ledger, Rates: rates, Base: rates.Base, Period: ResolveViewPeriod(start, end, start, time.Sunday, time.Time{})})
+	view := EvaluateViewBudget(budgets[0], ViewInput{Ledger: &ledger, Rates: rates, Base: rates.Base, Period: ResolveViewPeriod(start, end, start.AddDate(0, 0, 9), time.Sunday, time.Time{})})
 	if view.Error == nil || view.Status.Error == nil || view.Status.State != StateUnavailable {
 		t.Error("view must retain the budget and surface its evaluation error")
 	}

@@ -277,7 +277,7 @@ func (p *planner) add(row planRow, needs needInfo, covers map[string]bool, probl
 	if row.usual, err = p.usual(row.budget, p.figures); err != nil {
 		return err
 	}
-	from := p.spentIn()
+	from := p.spentIn() // a complete month, so nothing in it is dated after today
 	to := dateutil.AddMonths(from, 1)
 	spent, err := budgeting.SpentRollup(row.budget, *p.figures.Ledger, from, to, p.rates, covers)
 	if err == nil {

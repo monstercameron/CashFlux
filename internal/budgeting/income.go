@@ -18,6 +18,7 @@ import (
 
 // IncomeForBudgetsChecked resolves actual or configured budget income and
 // reports FX failures instead of treating an incomplete total as zero.
+// It counts all the days it is given: the caller passes CountedUntil as the end.
 func IncomeForBudgetsChecked(configuredMinor int64, txns []domain.Transaction, start, end time.Time, base string, rates currency.Rates) (int64, error) {
 	if configuredMinor > 0 {
 		return configuredMinor, nil

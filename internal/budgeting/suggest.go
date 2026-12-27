@@ -23,6 +23,7 @@ import (
 // count (they pull the average down, as a budget should reflect). Returns 0 when
 // the category is empty, months is non-positive, or there's no spend to learn
 // from.
+// It looks at complete periods before now, so nothing that is dated after today is in it.
 func SuggestLimit(categoryID string, txns NettedLedger, now time.Time, months int, rates currency.Rates) (int64, error) {
 	if categoryID == "" {
 		return 0, nil
@@ -44,6 +45,7 @@ func SuggestLimit(categoryID string, txns NettedLedger, now time.Time, months in
 // contract in domain/category_split.go): a receipt split across categories
 // contributes each line to its own category, never the whole amount to the
 // transaction's category.
+// It looks at complete periods before now, so nothing that is dated after today is in it.
 func SuggestLimitIn(covers map[string]bool, txns NettedLedger, now time.Time, months int, rates currency.Rates) (int64, error) {
 	if len(covers) == 0 || months <= 0 {
 		return 0, nil

@@ -15,6 +15,7 @@ import (
 // CommittedTogether is CommittedWithAccounts for several spending budgets looked at as one. A bill counts
 // once however many of them track it, and only from the day on which the first of those begins: what was
 // due or paid before that day is in none of them. The CategoryIDs of a budget are all it tracks.
+// It counts all the days it is given: the caller passes CountedUntil as the end.
 func CommittedTogether(budgets []domain.Budget, recurrings []domain.Recurring, posted []domain.Transaction, accounts []domain.Account, remaining money.Money, start, end time.Time, rates currency.Rates, ask StillDue) (CommittedResult, error) {
 	byStart := make(map[time.Time][]domain.Recurring)
 	var starts []time.Time

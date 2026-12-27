@@ -21,6 +21,7 @@ const (
 // is left out, so that a holiday or a repair does not raise the rest of the year. It is zero when
 // nothing was spent, and an error when an exchange rate is missing. in.Now picks the period that is
 // not complete yet.
+// It looks at complete periods before now, so nothing that is dated after today is in it.
 func UsualSpend(budget domain.Budget, all NettedLedger, in QuickFillInput) (money.Money, error) {
 	limit := normalizedLimit(budget, in.Rates)
 	var spends []int64

@@ -77,21 +77,6 @@ type Unbudgeted struct {
 	Categories []UnbudgetedCategory
 }
 
-// UnbudgetedCutoffEnd clamps the end of an unbudgeted window to the start of
-// the calendar day after now when now falls inside [start, end), so future-dated
-// transactions in the current month are not counted as already-spent unbudgeted
-// outlays (#230). Past and future months return end unchanged.
-func UnbudgetedCutoffEnd(start, end, now time.Time) time.Time {
-	if now.IsZero() || now.Before(start) || !now.Before(end) {
-		return end
-	}
-	cutoff := time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, start.Location())
-	if cutoff.After(end) {
-		return end
-	}
-	return cutoff
-}
-
 // CoveredCategories returns the set of category ids covered by ANY budget's tracked tree —
 // each budget's tracked categories plus their descendants (categorytree.DescendantsOfAll).
 // It is the union used to decide what counts as "unbudgeted", and reusing the descendants
@@ -112,6 +97,7 @@ func CoveredCategories(budgets []domain.Budget, cats []domain.Category) map[stri
 // catch-all is not guaranteed to partition total spending with budget rows. Uncategorized spend (empty CategoryID) is reported
 // as one row with an empty CategoryID. Categories are sorted by amount, largest first, then
 // by id; categories that net to zero or below are omitted.
+// It counts all the days it is given: the caller passes CountedUntil as the end.
 func ComputeUnbudgeted(budgets []domain.Budget, cats []domain.Category, all NettedLedger, start, end time.Time, rates currency.Rates) (Unbudgeted, error) {
 	covered := CoverageOf(budgets, cats).Counts
 	nameByID := make(map[string]string, len(cats))

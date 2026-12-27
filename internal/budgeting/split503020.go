@@ -84,6 +84,7 @@ type Split5030Result struct {
 // the three complete months before now. Split lines are attributed to their own
 // categories, and unsupported currencies fail rather than being added as if they
 // shared a minor unit.
+// It looks at complete periods before now, so nothing that is dated after today is in it.
 func trailingSpend(catID string, txns NettedLedger, now time.Time, rates currency.Rates) (int64, error) {
 
 	// Window: the 3 complete calendar months before the current month.
@@ -198,6 +199,7 @@ func Generate5030(income int64, cats []domain.Category, txns NettedLedger, now t
 
 // Generate5030WithRates builds the 50/30/20 proposal using checked split-aware
 // contributions converted into the selected base currency.
+// It looks at complete periods before now, so nothing that is dated after today is in it.
 func Generate5030WithRates(income int64, cats []domain.Category, txns NettedLedger, now time.Time, rates currency.Rates) (Split5030Result, error) {
 	return Generate5030WithRatesAndOverrides(income, cats, txns, now, rates, nil)
 }

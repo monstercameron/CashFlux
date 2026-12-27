@@ -190,6 +190,7 @@ func ProjectBudgetPace(status Status, postedRecurring, scheduledRecurring money.
 
 // SpendingDays counts the days from start to before end on which a budget has spending that pays none of the
 // repeating bills it tracks. The CategoryIDs of the budget are all it tracks.
+// It counts all the days it is given: the caller passes CountedUntil as the end.
 func SpendingDays(budget domain.Budget, recurrings []domain.Recurring, posted []domain.Transaction, start, end time.Time, rates currency.Rates) (int, error) {
 	days := make(map[time.Time]bool)
 	for i := range posted {
