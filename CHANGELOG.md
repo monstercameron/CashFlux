@@ -7,6 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- Transactions can show the payments of one bill, by link, booking or match, also when the bank writes another name. The bill's page links to it, and saved views keep it.
 - After paying a different amount for a bill, "Use $62 from now on" changes what the bill expects, in one step that can be undone.
 - Added Lean proofs with test numbers for "Plan everything": what is left to plan (`BudgetsTotals`), all budgets as one (`BudgetsWhole`), the proposed plan (`BudgetsProposal`), and moving the leftover and closing a month with an exact undo (`BudgetsClosing`), with 655 test numbers in all.
 - Added Lean proofs with test numbers for the health score and credit standing (`HealthScoreModel`), interest that was really paid and cash that earns nothing (`YieldChecks`) and projections (`Projections`), and made three older proofs say more: what was kept, changing the main currency, and combining debts into a loan (`Kept`, `MainCurrency`, `Debt`).
@@ -42,6 +43,13 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- The account and budget links on a person's page in Household say how many are theirs and how many are shared, which is what the pages they open show.
+- The To-do list no longer gets narrower a moment after it opens on a wide window.
+- "Make this a bill" goes away once the bill exists and comes back when it is deleted. "Booked by a bill" no longer shows for a bill that is gone.
+- An open transaction updates when an earlier payment to the same shop changes, and linking a refund updates the calendar and the list right away.
+- Calendars start the week on Saturday when you chose that, on Transactions, Bills and To-do. Week totals and the days of the months before and after show their figures instead of "Nothing".
+- Merging copies of a payment keeps the household split with the copy that stays. A payment that two devices each split before they synced can still be put right.
+- A payment can be shared with the household only once. It shows its split under "Belongs to" and offers "Show household split"; before, doing it twice turned a debt around. A payment from a joint account no longer guesses who paid. Changing or deleting the payment says what happens to the shared cost, and Undo puts both back.
 - Two devices that each turn down the card offered for a bill both keep their answer, and the history records it.
 - A new interest rate on a loan no longer rewrites the months that are already booked. The app asks whether the old rate was wrong or the rate changed, and from which day, and shows before saving how many booked months change and what that does to what you owe.
 - Interest on a loan that you corrected from a statement stays as you wrote it. Before, saving the correction, a later payment or any edit of a payment put the app's estimate back, and Undo then failed. You can still ask for the estimate again.

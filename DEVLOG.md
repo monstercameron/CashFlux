@@ -4,6 +4,16 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: a payment is split once, and calendars read what they draw
+
+`SharedExpense.TransactionID` says which payment a cost came from. The form refuses a second split, and an invariant refuses it from the assistant, a workflow or any other command. Reading the result through turned up two gaps that the new link had opened. Merging copies deletes a payment, and the cost lost its link with it, so the entry that stayed could be split again; the merge now moves the cost first, as it does for links, debts and tasks. And the invariant looked at every changed cost, so when two devices had each split the same payment before a sync, neither could be edited; it now looks only at links that are new.
+
+The calendars took "Monday or not" where the setting has three answers, and read one month where they draw six weeks. They take the weekday and read the 42 days; headlines and month totals still count the month alone.
+
+`kernel.Cached` watches what is read inside the function that builds the answer. Several builders in Transactions closed over tables read earlier, so a change of those tables did not end the kept answer. They read inside now, and a test goes through every kept answer by name.
+
+Not done: money back that is not linked to a purchase still counts as income. Making it lower spending changes the sign that the counting code and its Lean proofs rely on, and reaches budgets, reports and Home. It needs work of its own.
+
 ## 2026-12-27: loan interest that a person corrected, and rates by day
 
 The first cause was outside the loans area. After every kernel command and undo, the host still ran the old app's `settleLoans`, which wrote its estimate over the correction in the same second and left Undo in conflict. The kernel settles loans inside each command, so the host now only tells its listeners (`f0a57df6c`).
