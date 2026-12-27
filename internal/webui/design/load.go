@@ -12,6 +12,8 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/stopgap"
 )
 
 // Data is something a page reads from the kernel. It loads again after every commit and keeps
@@ -45,6 +47,19 @@ type rawData struct {
 	// fails: monstercameron/GoWebFrameWerks#212.
 	last   *rx.Signal[*rawBox]
 	closed atomic.Bool
+	// asked is the key of the last question, nil before the first.
+	asked atomic.Pointer[any]
+}
+
+// painted waits until the browser has painted. It is a variable for the tests.
+var painted = stopgap.Painted
+
+// another notes what is asked, and reports whether that changed while an answer shows, which is what a tap
+// or a typed letter does. The answer to a tap is what it changes on the page at once. Without a pause the
+// question would be worked out before the browser can show that, as part of the tap.
+func (r *rawData) another(key any) bool {
+	before := r.asked.Swap(&key)
+	return before != nil && *before != key && r.last.Peek() != nil
 }
 
 // After a read that took longRead the browser gets a turn before the answer is drawn, so that working it
@@ -59,6 +74,11 @@ func newRawData(ctx context.Context, by func(*rx.Track) any, query func(context.
 	r := &rawData{last: rx.New[*rawBox](nil)}
 	rt.reads.Store(r, struct{}{})
 	r.resource = rx.NewResourceSource(ctx, source, func(ctx context.Context, k rawKey) (*rawBox, error) {
+		if r.another(k.key) {
+			if err := painted(ctx); err != nil {
+				return nil, err
+			}
+		}
 		long := time.NewTimer(longRead)
 		defer long.Stop()
 		value, err := query(ctx, k.key)
