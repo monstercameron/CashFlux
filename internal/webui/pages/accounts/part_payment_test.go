@@ -25,3 +25,14 @@ func TestPayingAPartSaysWhatIsLeft(t *testing.T) {
 		t.Fatalf("the bill is %+v, %v", form.Bill, err)
 	}
 }
+
+func TestMoveMoneyWithOneAccountSaysWhatIsMissing(t *testing.T) {
+	app, api := household(t, sapphire())
+	s := open(t, app, api, "/accounts?open=transfer&to=sapphire&amount=25.00")
+	s.WaitFor("what is missing", has(s, "Add another account first"))
+	if fields := s.QueryAll(`[role="dialog"] select, [role="dialog"] input`); len(fields) != 0 {
+		t.Errorf("a form with %d fields is shown although there is no second account", len(fields))
+	}
+	inDrawer(s, "Add account")
+	s.WaitFor("the form for an account", has(s, "Save account"))
+}

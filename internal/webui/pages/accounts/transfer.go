@@ -100,6 +100,12 @@ func startOf(open record, today time.Time) move {
 }
 
 func (p *page) transferring(ctx context.Context, open record) h.Node {
+	if len(open.transfer.Accounts) < 2 {
+		return design.EmptyState(ctx, widgets.EmptyOpts{
+			Compact: true, HeadingLevel: 3, Title: kit.Msg("web.accounts.move.alone"), Text: kit.Msg("web.accounts.move.alone.text"),
+			Actions: []widgets.Action{{ID: "add", Label: kit.Msg("web.accounts.add"), Variant: kit.Primary, OnClick: func() { p.open(panel{verb: openVerb, id: design.OpenNew}) }}},
+		})
+	}
 	start := startOf(open, p.today())
 	f := &transfer{
 		page: p, choices: open.transfer.Accounts,

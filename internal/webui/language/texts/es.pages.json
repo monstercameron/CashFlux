@@ -302,6 +302,8 @@
 		"web.accounts.member.all": "Mostrar a todos",
 		"web.accounts.member.none": "{member} aún no tiene cuentas",
 		"web.accounts.move.after": "{account}: {before} pasa a {after}",
+		"web.accounts.move.alone": "Añade primero otra cuenta",
+		"web.accounts.move.alone.text": "Para mover dinero, añade la otra cuenta a la que va o de la que viene.",
 		"web.accounts.move.amount": "Importe",
 		"web.accounts.move.bill": "Con esto se paga la factura que vence {day}",
 		"web.accounts.move.bill.left": "Eso es una parte de la factura que vence {day}. Quedan {amount} por pagar.",
