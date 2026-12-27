@@ -4,7 +4,13 @@
 
 package design
 
-import "github.com/monstercameron/GoWebFrameWerks/h"
+import (
+	"context"
+	"time"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+)
 
 // SetRowMountPaceForTest overrides rowMountPace during a unit test and returns a restore function.
 func SetRowMountPaceForTest(initial, step int) func() {
@@ -15,6 +21,14 @@ func SetRowMountPaceForTest(initial, step int) func() {
 		rowMountPace = prevPace
 		lastRowMountForTest = prevLast
 	}
+}
+
+// SetRestForTest sets how long atRest waits, and what is near the window.
+func SetRestForTest(idle time.Duration, near rx.Getter[bool]) func() {
+	prevPace, prevNear := rowMountPace, isNear
+	rowMountPace.idleDelay = idle
+	isNear = func(context.Context, *h.ElRef, string) rx.Getter[bool] { return near }
+	return func() { rowMountPace, isNear = prevPace, prevNear }
 }
 
 // StepLastRowMountForTest advances the most recently created rowMount by one slice.
