@@ -361,7 +361,9 @@ func (b *books) editTransfer(tx *kernel.Tx, prior, next domain.Transaction, d Dr
 	other.Amount = b.alike(other, size)
 	other.Date, other.Note, other.ExcludeFromReports = next.Date, next.Note, next.ExcludeFromReports
 	other.SetOwners(next.Owners())
-	other = cleared(other, d.Cleared, tx.Now())
+	if d.Cleared != prior.Cleared {
+		other = cleared(other, d.Cleared, tx.Now())
+	}
 	if err := kernel.Put(tx, kernel.Transactions, next); err != nil {
 		return err
 	}

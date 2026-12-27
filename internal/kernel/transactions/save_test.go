@@ -165,6 +165,45 @@ func TestEditTransfer(t *testing.T) {
 	same(t, "without a side", record(t, f, kernel.Transactions, "lone").Amount, usd(-30_00))
 }
 
+func TestEditTransferNoteKeepsOtherSideCleared(t *testing.T) {
+	t.Run("reconciled incoming side stays cleared when editing note", func(t *testing.T) {
+		f, api := household(t)
+		in := record(t, f, kernel.Transactions, "in")
+		in = in.MarkCleared(true, day(10))
+		kerneltest.Seed(t, f, kernel.Transactions, in)
+		sav := record(t, f, kernel.Accounts, "savings")
+		sav.Reconciliations = []domain.Reconciliation{{At: day(11), StatementDate: day(10), StatementBalance: usd(100_00)}}
+		kerneltest.Seed(t, f, kernel.Accounts, sav)
+
+		edit := form(t, api, "in")
+		same(t, "form cleared from leaving side", edit.Cleared, false)
+		edit.Note = "Emergency buffer"
+		done(t)(api.Edit(t.Context(), edit.Edit))
+
+		gotOut := record(t, f, kernel.Transactions, "out")
+		gotIn := record(t, f, kernel.Transactions, "in")
+		same(t, "cleared preserved", []bool{gotOut.Cleared, gotIn.Cleared}, []bool{false, true})
+		same(t, "note synced", []string{gotOut.Note, gotIn.Note}, []string{"Emergency buffer", "Emergency buffer"})
+		same(t, "reconciliation intact", len(record(t, f, kernel.Accounts, "savings").Reconciliations), 1)
+	})
+
+	t.Run("uncleared incoming side stays uncleared when outgoing side is cleared", func(t *testing.T) {
+		f, api := household(t)
+		out := record(t, f, kernel.Transactions, "out")
+		out = out.MarkCleared(true, day(10))
+		kerneltest.Seed(t, f, kernel.Transactions, out)
+
+		edit := form(t, api, "out")
+		same(t, "form cleared", edit.Cleared, true)
+		edit.Note = "Checked"
+		done(t)(api.Edit(t.Context(), edit.Edit))
+
+		gotOut := record(t, f, kernel.Transactions, "out")
+		gotIn := record(t, f, kernel.Transactions, "in")
+		same(t, "cleared preserved", []bool{gotOut.Cleared, gotIn.Cleared}, []bool{true, false})
+	})
+}
+
 func TestEditTransferBetweenCurrencies(t *testing.T) {
 	f, api := household(t)
 	done(t)(api.MakeTransfer(t.Context(), transactions.Pairing{Transaction: refs(t, api, "mystery")[0], NewID: "euros", AccountID: "euro", Received: eur(11_00)}))
