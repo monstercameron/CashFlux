@@ -4,6 +4,12 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: The debts on other pages
+
+Nine of the sixteen faults of the debts are repaired by one agent, in two passes. The second pass was worth it: three of the first repairs held for the case of the test and not for its neighbors. The example is the goal for a debt, which saved the amount owed on its first day and so took a corrected opening amount for progress. It remembers now which entries were there already.
+
+One test of the checker still fails and is itself too strict: the goal asked for 11.30 beyond the bill before the due date as well, and "You can spend" is the same on both days.
+
 ## 2026-12-27: The fifth check of whole books, and where the checks stand
 
 The fifth check of whole books found nine faults. Five have one root: Undo from Activity takes back an older change while later ones stay, and then only invariants are asked, not the rules that forms keep. So every such rule becomes an invariant or gets a reason why not. One fault came from a repair of the day before: a transfer of the same morning settled a decision of the afternoon.
