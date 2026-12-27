@@ -11,10 +11,12 @@ package recurring
 
 import (
 	"context"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/web/scheduler"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
@@ -68,29 +70,31 @@ func Page(area recurring.API) router.PageFunc {
 		stage := design.NewStage(ctx, design.StageOptions{Initial: 0})
 		deferred := stage.Ready(0)
 		panelNow := panelAt(rc)
-		needReview := func(t *rx.Track) bool {
-			if deferred(t) {
-				return true
-			}
+		showsReview := func(t *rx.Track) bool {
 			at := panelNow(t)
 			return at == (panel{openVerb, checkID}) || at.verb == foundVerb || at.verb == priceVerb
 		}
+		needReview := func(t *rx.Track) bool { return deferred(t) || showsReview(t) }
 		p.review = design.ReadBy(ctx, needReview, func(ctx context.Context, load bool) (recurring.Review, error) {
 			if !load {
 				return recurring.Review{}, nil
 			}
+			if err := afterTheAnswer(ctx, showsReview); err != nil {
+				return recurring.Review{}, err
+			}
 			return area.Review(ctx)
 		})
-		needChoices := func(t *rx.Track) bool {
-			if deferred(t) {
-				return true
-			}
+		showsChoices := func(t *rx.Track) bool {
 			at := panelNow(t)
 			return at.adds() || at.verb == editVerb || at.verb == payVerb
 		}
+		needChoices := func(t *rx.Track) bool { return deferred(t) || showsChoices(t) }
 		p.choices = design.ReadBy(ctx, needChoices, func(ctx context.Context, load bool) (recurring.Choices, error) {
 			if !load {
 				return recurring.Choices{}, nil
+			}
+			if err := afterTheAnswer(ctx, showsChoices); err != nil {
+				return recurring.Choices{}, err
 			}
 			return area.Choices(ctx)
 		})
@@ -122,6 +126,21 @@ func Page(area recurring.API) router.PageFunc {
 			p.drawer(ctx),
 		)
 	}
+}
+
+// longestWait is how long something waits for the browser at most, on a page that never comes to rest.
+const longestWait = 500 * time.Millisecond
+
+// afterTheAnswer waits until the browser has drawn what the page says and has nothing else to do, unless
+// an open drawer shows what is loaded. The timer of a design.Stage alone does not do that: while the page
+// is worked out it runs down, and what waits for it then runs before the browser gets its turn.
+func afterTheAnswer(ctx context.Context, shown rx.Getter[bool]) error {
+	if shown(rx.Untracked()) {
+		return nil
+	}
+	// It is no reason to load nothing when the browser cannot say that it is idle.
+	_, _ = scheduler.RequestIdle(ctx, longestWait)
+	return ctx.Err()
 }
 
 // more are the things people do here less than once a week.
