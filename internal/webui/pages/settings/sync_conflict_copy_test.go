@@ -195,3 +195,64 @@ func TestM4ConflictDrawerUpdatesCalmlyOnRefresh(t *testing.T) {
 	s.WaitFor("updated drop list", has(s, "Changed: Electric"))
 	s.Find("button", "Combine both")
 }
+
+func TestConflictDrawerPreviewDropsAccessibility(t *testing.T) {
+	today := time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC)
+
+	t.Run("no empty preview heading when Combine both drops nothing", func(t *testing.T) {
+		s, _ := open(t, "/settings?view=cloud", func(f *fake) {
+			f.setStatus(&settings.SyncStatus{Today: today, State: settings.SyncConflict})
+			f.conflict = &settings.Conflict{
+				ID:          "c-no-drops",
+				Differences: []settings.Difference{{Record: "budget", Name: "Groceries"}},
+			}
+		})
+		s.Find("button", "Choose").Click()
+		s.WaitFor("keeps all", has(s, "Combine both keeps everything from both devices."))
+		for _, h3 := range s.QueryAll(`[role="dialog"] h3`) {
+			if strings.Contains(h3.Text(), "Combine both") || strings.Contains(h3.Text(), "leave out") || strings.Contains(h3.Text(), "left out") || strings.Contains(h3.Text(), "drop") {
+				t.Errorf("unexpected empty preview heading %q when CombineDrops is empty", h3.Text())
+			}
+		}
+		if got := len(s.QueryAll(`[role="dialog"] section`)); got != 1 {
+			t.Errorf("drawer has %d sections when CombineDrops is empty, want 1 (only Differences)", got)
+		}
+	})
+
+	t.Run("expand toggle keeps focus and updates aria-expanded in place", func(t *testing.T) {
+		s, _ := open(t, "/settings?view=cloud", func(f *fake) {
+			f.setStatus(&settings.SyncStatus{Today: today, State: settings.SyncConflict})
+			f.conflict = &settings.Conflict{
+				ID:          "c-many-drops",
+				Differences: []settings.Difference{{Record: "transaction", Name: "Shop"}},
+				CombineDrops: []settings.DroppedChange{
+					{Kind: "paid", Name: "Rent"},
+					{Kind: "moved", Name: "Groceries"},
+					{Kind: "updated", Name: "Electric"},
+					{Kind: "deleted", Name: "Streaming"},
+					{Kind: "deleted", Name: "Water"},
+				},
+			}
+		})
+		s.Find("button", "Choose").Click()
+		s.WaitFor("more button", has(s, "And 2 more"))
+		btn := s.Find("button", "And 2 more")
+		if got, _ := btn.Attr("aria-expanded"); got != "false" {
+			t.Errorf("aria-expanded before click = %q, want \"false\"", got)
+		}
+		beforeID, _ := btn.Attr("id")
+		s.User.Click(btn)
+		s.WaitFor("expanded", has(s, "Deleted: Water"))
+		fewer := s.Find("button", "Show fewer")
+		afterID, _ := fewer.Attr("id")
+		if beforeID != "" && afterID != beforeID {
+			t.Errorf("toggle button was replaced (id %q -> %q), dropping keyboard focus", beforeID, afterID)
+		}
+		if got := s.FocusedID(); got == "" || (afterID != "" && got != afterID) {
+			t.Errorf("focus lost after expanding drops: focused=%q, want toggle button %q", got, afterID)
+		}
+		if got, _ := fewer.Attr("aria-expanded"); got != "true" {
+			t.Errorf("aria-expanded after click = %q, want \"true\"", got)
+		}
+	})
+}

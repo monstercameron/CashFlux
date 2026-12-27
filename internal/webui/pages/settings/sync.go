@@ -284,6 +284,7 @@ func (p *page) conflict(ctx context.Context, close func()) h.Node {
 					Sections: []design.Section{
 						{
 							Title: kit.Msg("web.settings.sync.combine.preview.title"),
+							When:  func(t *rx.Track) bool { return len(now(t).CombineDrops) > 0 },
 							Body:  func(ctx context.Context) h.Node { return combineDropsView(ctx, now, expanded) },
 						},
 						diffSection,
@@ -298,24 +299,27 @@ const maxPreviewDrops = 3
 
 func combineDropsView(ctx context.Context, now rx.Getter[settings.Conflict], expanded *rx.Signal[bool]) h.Node {
 	return h.If(func(t *rx.Track) bool { return len(now(t).CombineDrops) > 0 }, func(ctx context.Context) h.Node {
+		fewer := kit.Msg("web.settings.sync.combine.fewer").Getter(ctx)
 		return h.Fragment(
 			design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.settings.sync.combine.preview.title"), Plain: true, Rows: func(t *rx.Track) []design.Row {
 				return combineDropsRows(ctx, now(t).CombineDrops, expanded.Get(t))
 			}}),
 			h.If(func(t *rx.Track) bool { return len(now(t).CombineDrops) > maxPreviewDrops }, func(ctx context.Context) h.Node {
-				return h.IfElse(func(t *rx.Track) bool { return expanded.Get(t) }, func(ctx context.Context) h.Node {
-					return kit.Button(ctx, kit.ButtonOpts{
-						Label:   kit.Msg("web.settings.sync.combine.fewer"),
-						Variant: kit.Ghost,
-						OnClick: func() { expanded.Set(false) },
-					})
-				}, func(ctx context.Context) h.Node {
-					more := len(now(rx.Untracked()).CombineDrops) - maxPreviewDrops
-					return kit.Button(ctx, kit.ButtonOpts{
-						Label:   kit.Lit(message(ctx, "sync.differs.more", more)),
-						Variant: kit.Ghost,
-						OnClick: func() { expanded.Set(true) },
-					})
+				return kit.Button(ctx, kit.ButtonOpts{
+					Common: kit.Common{
+						ID: "sync-drops-toggle",
+						Attrs: []h.Item{h.BindAttr("aria-expanded", func(t *rx.Track) string {
+							return strconv.FormatBool(expanded.Get(t))
+						})},
+					},
+					Label: kit.Fn(func(t *rx.Track) string {
+						if expanded.Get(t) {
+							return fewer(t)
+						}
+						return message(ctx, "sync.differs.more", len(now(t).CombineDrops)-maxPreviewDrops)
+					}),
+					Variant: kit.Ghost,
+					OnClick: func() { expanded.Set(!expanded.Peek()) },
 				})
 			}),
 		)
