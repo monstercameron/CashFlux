@@ -1997,11 +1997,12 @@ func (e *Engine) RenewConflict(ctx context.Context) (*StoredConflict, error) {
 		colliding, pendingChanges, requiresReview = nil, nil, true
 
 	case firstPage.Head == cursor.AppliedSeq:
-		if !localHasSnapshot && !requiresReview && cursor.AppliedSeq > 0 && len(conflict.PendingChanges) > 0 {
-			pendingChanges = localPending
-		} else if localHasSnapshot || requiresReview || cursor.AppliedSeq == 0 {
+		if localHasSnapshot || requiresReview || cursor.AppliedSeq == 0 {
 			pendingChanges = nil
+		} else {
+			pendingChanges = localPending
 		}
+		colliding = nil
 
 	case truncated || cursor.AppliedSeq == 0:
 		snap, sErr := e.transport.GetSnapshot(ctx, backendrpc.GetSnapshotRequest{Workspace: e.cfg.Scope.WorkspaceID})
@@ -2078,24 +2079,22 @@ func (e *Engine) RenewConflict(ctx context.Context) (*StoredConflict, error) {
 				remoteBatches = append(remoteBatches, entry.batch)
 			}
 		}
-		if len(remoteBatches) > 0 {
-			rec := ReconcileBatches(localPending, localHasSnapshot, remoteBatches)
-			if keys, both := crossed(filteredLog); both {
-				rec.CollidingKeys = append(rec.CollidingKeys, keys...)
-			}
-			var upTo int64
-			var upToHash string
-			serverJSON, upTo, upToHash, err = e.buildServerPreviewLocked(ctx, head, headHash, all)
-			if err != nil {
-				return nil, err
-			}
-			serverHead, serverHeadHash = upTo, upToHash
-			colliding = rec.CollidingKeys
-			if localHasSnapshot || requiresReview {
-				pendingChanges = nil
-			} else {
-				pendingChanges = flatten(append(sent, localPending...))
-			}
+		rec := ReconcileBatches(localPending, localHasSnapshot, remoteBatches)
+		if keys, both := crossed(filteredLog); both {
+			rec.CollidingKeys = append(rec.CollidingKeys, keys...)
+		}
+		var upTo int64
+		var upToHash string
+		serverJSON, upTo, upToHash, err = e.buildServerPreviewLocked(ctx, head, headHash, all)
+		if err != nil {
+			return nil, err
+		}
+		serverHead, serverHeadHash = upTo, upToHash
+		colliding = rec.CollidingKeys
+		if localHasSnapshot || requiresReview {
+			pendingChanges = nil
+		} else {
+			pendingChanges = flatten(append(sent, localPending...))
 		}
 	}
 

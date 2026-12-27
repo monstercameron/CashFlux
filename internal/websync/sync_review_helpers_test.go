@@ -6,6 +6,8 @@ package websync_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -18,6 +20,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/conflictcheckpoint"
 	"github.com/monstercameron/CashFlux/internal/copytext"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -26,9 +29,12 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/kernel/tasks"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/serverlink"
 	"github.com/monstercameron/CashFlux/internal/store"
+	"github.com/monstercameron/CashFlux/internal/syncengine"
 	"github.com/monstercameron/CashFlux/internal/transfer"
 )
 
@@ -779,4 +785,128 @@ func TestCrossedAutoMergeRaceConvergesIdentically(t *testing.T) {
 			})
 		})
 	}
+}
+
+// Finding 5: a conflict stored by the previous app version (e.g. colliding only on visit timestamps)
+// must always renew from current unsent changes so later work on B is never dropped on Combine both.
+func TestOldVersionConflictPreservesAllLaterWork(t *testing.T) {
+	r2WithTimeout(t, 60*time.Second, func(ctx context.Context) {
+		devs := reviewCluster(t, ctx, "oldver5", seedReviewHousehold(t, 50, 0))
+		a, b := devs[0], devs[1]
+
+		// Simulate an older app version on A sending a visit-only batch to the server.
+		a.editNote(ctx, "x00001", "aa")
+		a.caller.setHook(func(_ context.Context, method string) error {
+			if method == backendrpc.MethodBlobSyncAppendChanges {
+				return fmt.Errorf("offline")
+			}
+			return nil
+		})
+		a.sync(ctx)
+		raw, _ := a.drawer.Get("cashflux:websync-outbox")
+		var ob []syncengine.OutboxEntry
+		if err := json.Unmarshal([]byte(raw), &ob); err != nil || len(ob) != 1 {
+			t.Fatalf("outbox of A: %v %d", err, len(ob))
+		}
+		visitChange := func(val string) store.RecordChange {
+			v, _ := json.Marshal(val)
+			return store.RecordChange{Table: "appkv", ID: "cashflux:visit:lastOpen", After: v}
+		}
+		old := ob[0]
+		old.ChangeID, old.Changes = "old-visit", []store.RecordChange{visitChange("1000")}
+		plain, err := old.ToBatch().Encode()
+		if err != nil {
+			t.Fatal(err)
+		}
+		blob, err := a.lck.Close(plain)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.caller.setHook(nil)
+		var resp backendrpc.AppendChangesResponse
+		if err := (serverlink.Calls{Door: a.tab}).Invoke(ctx, a.tab.Who(), backendrpc.MethodBlobSyncAppendChanges, backendrpc.AppendChangesRequest{
+			Workspace: old.WorkspaceID,
+			Changes:   []backendrpc.BlobChange{{ChangeID: "old-visit", DeviceID: "old-device", Blob: blob}},
+		}, &resp); err != nil {
+			t.Fatal(err)
+		}
+
+		// Store B's pre-upgrade conflict where visits collided and an early edit waited in the outbox.
+		baseRaw, _ := store.Export(b.data())
+		b.caller.setHook(func(_ context.Context, _ string) error { return fmt.Errorf("offline") })
+		b.editNote(ctx, "x00002", "early on B")
+		b.sync(ctx)
+		raw, _ = b.drawer.Get("cashflux:websync-outbox")
+		ob = nil
+		if err := json.Unmarshal([]byte(raw), &ob); err != nil || len(ob) != 1 {
+			t.Fatalf("outbox of B: %v %d", err, len(ob))
+		}
+		ob[0].Changes = append(ob[0].Changes, visitChange("2000"))
+		outRaw, _ := json.Marshal(ob)
+		localRaw, _ := b.app.ExportJSON()
+		scope := conflictcheckpoint.Scope{ServerID: ob[0].ServerID, AccountID: ob[0].AccountID, WorkspaceID: ob[0].WorkspaceID}
+		sum := sha256.Sum256([]byte(scope.ServerID + "\x00" + scope.AccountID + "\x00" + scope.WorkspaceID))
+		hash := hex.EncodeToString(sum[:12])
+		conflictRaw, _ := json.Marshal(syncengine.StoredConflict{
+			Checkpoint: conflictcheckpoint.Checkpoint{
+				ID: "old-conflict", Scope: scope, State: conflictcheckpoint.StateKept,
+				CreatedWallTime: time.Now(), Origin: conflictcheckpoint.OriginRejectedPush,
+			},
+			LocalJSON: localRaw, ServerJSON: baseRaw, ServerHeadSeq: resp.Head, ServerHeadHash: resp.HeadHash,
+			CollidingKeys:  []syncengine.RecordKey{{Table: "appkv", ID: "cashflux:visit:lastOpen"}},
+			PendingChanges: ob[0].Changes,
+		})
+		if err := b.drawer.Set(map[string]string{
+			"cashflux:websync-outbox":           string(outRaw),
+			"cashflux:websync-conflict:" + hash: string(conflictRaw),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		b.caller.setHook(nil)
+
+		// Later work done on B after the update.
+		_, err = b.host.Transactions.SaveView(ctx, "later", "Later", transactions.View{Search: "zz", Time: transactions.Time{Kind: transactions.ThisMonth}})
+		b.must("view", err)
+		_, err = b.host.Recurring.MarkPaid(ctx, "r0", reviewDay(-1))
+		b.must("paid", err)
+		b.pay(ctx, "later-pay", "c1", 4242)
+		_, err = b.host.Tasks.SaveView(ctx, "Later tasks", tasks.View{})
+		b.must("task view", err)
+
+		b.sync(ctx)
+		if err := b.combine(ctx); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			b.sync(ctx)
+			if a.sync(ctx) == settings.SyncConflict {
+				if err := a.combine(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+
+		for _, d := range devs {
+			f := d.data()
+			if got := txnNote(f, "x00001"); got != "aa" {
+				t.Errorf("%s: A edit x00001 = %q, want %q", d.devID, got, "aa")
+			}
+			if got := txnNote(f, "x00002"); got != "early on B" {
+				t.Errorf("%s: early edit x00002 = %q, want %q", d.devID, got, "early on B")
+			}
+			if got := txnNote(f, "later-pay"); got == "(gone)" {
+				t.Errorf("%s: later payment missing", d.devID)
+			}
+			if !strings.Contains(f.SettingsKV["cashflux:saved-txn-views"], "Later") {
+				t.Errorf("%s: later saved view missing: %q", d.devID, f.SettingsKV["cashflux:saved-txn-views"])
+			}
+			if f.KV[bills.PaidKey] == "" || f.KV[bills.PaidKey] == "{}" {
+				t.Errorf("%s: later bill paid mark missing: %q", d.devID, f.KV[bills.PaidKey])
+			}
+			if !strings.Contains(f.SettingsKV["cashflux:todo-views"]+f.KV["cashflux:todo-views"], "Later tasks") {
+				t.Errorf("%s: later task view missing", d.devID)
+			}
+		}
+		b.assertHistoryMatchesRecords(ctx, b)
+	})
 }
