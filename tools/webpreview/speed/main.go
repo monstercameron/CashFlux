@@ -18,6 +18,8 @@ import (
 	"syscall/js"
 	"time"
 
+	"github.com/monstercameron/GoWebFrameWerks/web/scheduler"
+
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/artifactstore"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
@@ -88,8 +90,11 @@ func run() error {
 	observers := []kernel.Observer{commits}
 	host, err := apphost.New(state, apphost.Options{
 		Observers: observers,
-		Files:     artifactstore.NewMemoryFiles(state.ClockNow),
-		Settings:  device.New(state, device.Options{Observers: observers, Version: version.Version, Texts: words.ExportJSON}),
+		// As in cmd/cashflux-web. Without it long work only pauses for a timer, which a slowed-down browser
+		// has missed before it could draw, and the pauses measured here are not those of the app.
+		GiveTurn: scheduler.Yield,
+		Files:    artifactstore.NewMemoryFiles(state.ClockNow),
+		Settings: device.New(state, device.Options{Observers: observers, Version: version.Version, Texts: words.ExportJSON}),
 	})
 	if err != nil {
 		return err
