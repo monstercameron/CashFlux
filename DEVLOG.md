@@ -4,6 +4,18 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: paying off an old card is money that leaves
+
+The usual month left out every payment to a card, because what is bought with a card counts as spending already. For
+somebody who pays off an old balance that was too hopeful by the whole payment. For each card, over the same whole
+months, it now adds what was paid minus what was bought, never below zero; a single large payoff is no pace. One test
+compares seven pages in six households with figures worked out by hand, and the function has its own Lean model.
+
+Goals still takes off only what a bill or the least payment asks for: paying more than that is a choice.
+
+The proof check also refuses warnings, and reports only the last lines of a build. All proofs are built here now before
+they go to GitHub, which shows every problem at once.
+
 ## 2026-12-27: does a payment count before its day?
 
 Three faults in budgets in a row came from that same question. Budgets now cut off at today once, before anything looks at
