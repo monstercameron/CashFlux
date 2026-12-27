@@ -38,6 +38,9 @@ func FormatDate(t time.Time) string { return t.Format(Layout) }
 
 // midnight returns t's calendar day at 00:00 UTC.
 func midnight(t time.Time) time.Time {
+	if t.Location() == time.UTC && t.Nanosecond() == 0 && t.Unix()%86400 == 0 {
+		return t.Round(0)
+	}
 	y, m, d := t.Date()
 	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 }
@@ -134,10 +137,8 @@ func InRange(t, start, end time.Time) bool {
 // DaysBetween returns the whole-day count from a to b (b − a), ignoring time of
 // day and time zones (both reduced to their calendar date).
 func DaysBetween(a, b time.Time) int {
-	ay, am, ad := a.Date()
-	by, bm, bd := b.Date()
-	a0 := time.Date(ay, am, ad, 0, 0, 0, 0, time.UTC)
-	b0 := time.Date(by, bm, bd, 0, 0, 0, 0, time.UTC)
+	a0 := midnight(a)
+	b0 := midnight(b)
 	return int(b0.Sub(a0).Hours()) / 24
 }
 
