@@ -10,9 +10,12 @@ import (
 // The ids of these links follow from what they tie together, so making the same link twice, or on
 // two devices, gives one record.
 
+// BillLinkPrefix is how the id of every BillLink begins.
+const BillLinkPrefix = "billmatch-"
+
 // BillLink says that a transaction pays a due date of a bill.
 func BillLink(recurringID string, due time.Time, transactionID string, now time.Time) TxnLink {
-	return TxnLink{ID: "billmatch-" + OccurrenceKey(recurringID, due), Kind: TxnLinkBillMatch,
+	return TxnLink{ID: BillLinkPrefix + OccurrenceKey(recurringID, due), Kind: TxnLinkBillMatch,
 		TxnIDs: []string{transactionID}, RecurringID: recurringID, OccurrenceDate: due, CreatedAt: now}
 }
 

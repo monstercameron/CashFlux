@@ -83,7 +83,8 @@ func redoing(entries []auditlog.Entry, last store.Dataset, keep func(id string) 
 				}
 			}
 			before, err := beforeChange(c, after, e.Dropped)
-			persons := byApp[k] == 0 && !IsUpkeep(e.Command)
+			// The due date that a payment paid is not worked out again. Loans need to know it.
+			persons := (byApp[k] == 0 || isBillMatch(k)) && !IsUpkeep(e.Command)
 			if err != nil {
 				if !persons {
 					now[k] = nil

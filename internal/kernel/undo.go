@@ -48,14 +48,14 @@ func (k *Kernel) Undo(ctx context.Context, receipt Receipt) (Receipt, error) {
 		cmd.undoes = []string{receipt.EntryID}
 	}
 	cmd.Plan = func(tx *Tx) error {
-		removed := make(map[recordKey]bool)
+		removed, changes := make(map[recordKey]bool), receipt.Changes
 		if receipt.EntryID != "" {
 			var err error
-			if removed, err = onlyOwn(tx, receipt); err != nil {
+			if removed, changes, err = onlyOwn(tx, receipt); err != nil {
 				return err
 			}
 		}
-		for _, change := range receipt.Changes {
+		for _, change := range changes {
 			current, err := tx.record(change.Table, change.ID)
 			if err != nil {
 				return err
@@ -64,7 +64,7 @@ func (k *Kernel) Undo(ctx context.Context, receipt Receipt) (Receipt, error) {
 				return recordError(ErrConflict, change.Table, change.ID)
 			}
 		}
-		if err := tx.reverse(receipt.Changes); err != nil {
+		if err := tx.reverse(changes); err != nil {
 			return err
 		}
 		found, err := loosened(tx)
@@ -81,16 +81,17 @@ func (k *Kernel) Undo(ctx context.Context, receipt Receipt) (Receipt, error) {
 
 // onlyOwn checks that a receipt has the last word on its records, and still stands. That they look
 // the same is not enough: somebody can have changed them and changed them back (#594). It returns
-// the records that were removed since.
-func onlyOwn(tx *Tx, receipt Receipt) (map[recordKey]bool, error) {
+// the records that were removed since, and the changes to take back. A record that is in the receipt and
+// no longer in the entry gave way to what another device had made of it: syncengine.forgetMatches.
+func onlyOwn(tx *Tx, receipt Receipt) (map[recordKey]bool, []Change, error) {
 	entries, err := List(tx, History)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	trail := auditlog.NewTrail(entries)
 	own, ok := trail.Entry(receipt.EntryID)
 	if !ok {
-		return nil, recordError(ErrConflict, historyTable, receipt.EntryID)
+		return nil, nil, recordError(ErrConflict, historyTable, receipt.EntryID)
 	}
 	standing, undone := trail.Standing(own.ID)
 	if receipt.takesBack && len(own.Undoes) > 0 {
@@ -99,11 +100,17 @@ func onlyOwn(tx *Tx, receipt Receipt) (map[recordKey]bool, error) {
 		undone = !undone
 	}
 	if undone || standing.ID != own.ID {
-		return nil, recordError(ErrConflict, historyTable, own.ID)
+		return nil, nil, recordError(ErrConflict, historyTable, own.ID)
+	}
+	changes := receipt.Changes
+	if !own.Whole && len(own.Changes) > 0 {
+		changes = slices.DeleteFunc(slices.Clone(changes), func(change Change) bool {
+			return !touches(own, recordKey{change.Table, change.ID}) && len(Describe([]Change{change})) > 0
+		})
 	}
 	removed := make(map[recordKey]bool)
-	written := make(map[recordKey]bool, len(receipt.Changes))
-	for _, change := range receipt.Changes {
+	written := make(map[recordKey]bool, len(changes))
+	for _, change := range changes {
 		written[recordKey{change.Table, change.ID}] = true
 	}
 	maps.Copy(written, touchedSince(entries, own))
@@ -112,19 +119,19 @@ func onlyOwn(tx *Tx, receipt Receipt) (map[recordKey]bool, error) {
 			continue
 		}
 		if e.Whole && trail.InForce(e) {
-			return nil, recordError(ErrConflict, historyTable, e.ID)
+			return nil, nil, recordError(ErrConflict, historyTable, e.ID)
 		}
 		for _, change := range e.Changes {
 			key := recordKey{change.Table, change.ID}
 			if written[key] && trail.InForce(e) {
-				return nil, recordError(ErrConflict, change.Table, change.ID)
+				return nil, nil, recordError(ErrConflict, change.Table, change.ID)
 			}
 			if change.Removed() {
 				removed[key] = true
 			}
 		}
 	}
-	return removed, nil
+	return removed, changes, nil
 }
 
 // touchedSince says of each record of own whether something may have changed it after own. The times do

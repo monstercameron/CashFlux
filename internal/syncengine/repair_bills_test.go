@@ -3,12 +3,14 @@
 package syncengine
 
 import (
+	"maps"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/store"
 )
@@ -81,5 +83,70 @@ func TestRepairingABillIsInTheHistoryOnce(t *testing.T) {
 	}
 	if !changesTouchBillDebts([]store.RecordChange{{Table: accountTable, ID: "car"}}) || changesTouchBillDebts([]store.RecordChange{{Table: transactionTable, ID: "t"}}) {
 		t.Error("a deleted account has to be looked at, and a payment has not")
+	}
+}
+
+// Two devices each found a payment for one due date. The history then says of one command only that it made the
+// match that is there, so that both can be undone.
+func TestAMatchThatGaveWayLeavesTheHistory(t *testing.T) {
+	due := time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)
+	first, second, moved := domain.BillLink("rent", due, "p1", due), domain.BillLink("rent", due, "p2", due), domain.BillLink("rent", due, "p3", due)
+	made := func(link domain.TxnLink) kernel.Change {
+		return kernel.Change{Table: linkTable, ID: link.ID, After: workedJSON(t, link)}
+	}
+	payment := kernel.Change{Table: transactionTable, ID: "p2", After: workedJSON(t, domain.Transaction{ID: "p2", AccountID: "chk", Amount: money.New(-900_00, "USD")})}
+	undo := func(id string, link domain.TxnLink) auditlog.Entry {
+		e := entryOf("undo", "history.undo", kernel.Change{Table: linkTable, ID: link.ID, Before: workedJSON(t, link)})
+		e.Undoes = []string{id}
+		return e
+	}
+	one, two := entryOf("one", "documents.add", made(first)), entryOf("two", "documents.add", payment, made(second))
+	for name, c := range map[string]struct {
+		entries []auditlog.Entry
+		link    *domain.TxnLink
+		left    map[string]int // how many changes the entries still have
+	}{
+		"the second gave way":      {[]auditlog.Entry{one, two}, &first, map[string]int{"one": 1, "two": 1}},
+		"the first gave way":       {[]auditlog.Entry{one, two}, &second, map[string]int{"two": 2}}, // which did nothing else
+		"nothing is left of it":    {[]auditlog.Entry{one, two}, nil, map[string]int{"one": 1, "two": 2}},
+		"it was undone":            {[]auditlog.Entry{one, two, undo("two", second)}, &first, map[string]int{"one": 1, "two": 1}},
+		"somebody went on from it": {[]auditlog.Entry{two, entryOf("join", "duplicates.merge", kernel.Change{Table: linkTable, ID: second.ID, Before: made(second).After, After: made(moved).After})}, &moved, map[string]int{"two": 2, "join": 1}},
+		"a person said it":         {[]auditlog.Entry{one, entryOf("two", linkCommand, made(second))}, &first, map[string]int{"one": 1, "two": 1}},
+		"an undo brought it back": {[]auditlog.Entry{one, func() auditlog.Entry {
+			e := entryOf("two", "history.undo", made(second))
+			e.Undoes = []string{"x"}
+			return e
+		}()}, &first, map[string]int{"one": 1, "two": 1}},
+		"the app matched on its own":   {[]auditlog.Entry{one, entryOf("two", "recurring.match", made(second))}, &first, map[string]int{"one": 1}},
+		"sync itself changed a record": {[]auditlog.Entry{one, entryOf("two", repairCommand, made(second))}, &first, map[string]int{"one": 1, "two": 1}},
+	} {
+		ds := household()
+		ds.AuditEntries = c.entries
+		if c.link != nil {
+			ds.TxnLinks = []domain.TxnLink{*c.link}
+		}
+		changes, err := forgetMatches(&ds, c.entries)
+		if err != nil {
+			t.Fatal(err)
+		}
+		left := map[string]int{}
+		for _, e := range ds.AuditEntries {
+			left[e.ID] = len(e.Changes)
+		}
+		if !maps.Equal(left, c.left) {
+			t.Errorf("%s: the entries have %v, want %v", name, left, c.left)
+		}
+		fewer := 0
+		for _, e := range c.entries {
+			if left[e.ID] != len(e.Changes) {
+				fewer++
+			}
+		}
+		if len(changes) != fewer {
+			t.Errorf("%s: %d changes for %d entries", name, len(changes), fewer)
+		}
+		if again, err := forgetMatches(&ds, ds.AuditEntries); err != nil || len(again) != 0 {
+			t.Errorf("%s: done again: %d, %v", name, len(again), err)
+		}
 	}
 }

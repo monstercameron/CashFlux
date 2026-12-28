@@ -1206,6 +1206,11 @@ func (e *Engine) repairAfterReceiveLocked(applied []store.RecordChange, units cu
 		}
 		repaired = append(repaired, goalCh...)
 	}
+	forgotten, err := forgetMatches(&ds, did, theyDid)
+	if err != nil {
+		return nil, err
+	}
+	repaired = append(repaired, forgotten...)
 	if len(repaired) == 0 {
 		return nil, nil
 	}
