@@ -3,12 +3,15 @@
 package apphost
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/kernel/activity"
+	"github.com/monstercameron/CashFlux/internal/kernel/goals"
+	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/kernel/tasks"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -95,6 +98,26 @@ func TestActivityNamesTheFirstExchangeRate(t *testing.T) {
 		e.ok(err)
 		if got, ok := c.Fields[0].Now.(money.Rate); c.Name != rate.code || c.Fields[0].Key != activity.FieldExchange || !ok || got.Cmp(want) != 0 {
 			t.Errorf("the rate of %s reads %q %+v", rate.code, c.Name, c.Fields)
+		}
+	}
+}
+
+// Activity says how much was set aside for a goal, in an account or not, and what was before.
+func TestActivityNamesTheAmountSetAside(t *testing.T) {
+	e := newBooks(t)
+	_, err := e.h.Setup.SetCurrency(e.ctx, "USD", settings.WeekMonday)
+	e.ok(err)
+	e.account("s", "Savings", domain.TypeSavings, "USD", 900_00)
+	target := dollars(500_00)
+	_, err = e.h.Goals.Add(e.ctx, goals.Draft{ID: "g", Name: "Trip", OwnerID: domain.GroupOwnerID, Measure: goals.Money, Currency: "USD", Target: &target})
+	e.ok(err)
+	for i, want := range []string{"0 USD -> 5000 USD", "5000 USD -> 7000 USD"} {
+		amount := dollars([]int64{50_00, 20_00}[i])
+		_, err = e.h.Goals.SetAside(e.ctx, goals.SetAside{ID: fmt.Sprint("x", i), GoalID: "g", AccountID: "s", Amount: &amount})
+		e.ok(err)
+		c := e.latest()
+		if got := fmt.Sprint(c.Fields[0].Before, " -> ", c.Fields[0].Now); c.Name != "Trip" || c.Fields[0].Key != activity.FieldAside || got != want {
+			t.Errorf("setting %v aside reads %q %s %s, want %s", amount, c.Name, c.Fields[0].Key, got, want)
 		}
 	}
 }

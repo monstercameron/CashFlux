@@ -336,6 +336,7 @@ const (
 	FieldDue         FieldKey = "due"
 	FieldTargetDay   FieldKey = "targetDay"
 	FieldTarget      FieldKey = "target"
+	FieldAside       FieldKey = "aside" // what is set aside for a goal in accounts
 	FieldCategory    FieldKey = "category"
 	FieldSplit       FieldKey = "split" // the number of parts
 	FieldAccount     FieldKey = "account"

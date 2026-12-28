@@ -5,6 +5,7 @@ package activity
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -403,6 +404,12 @@ func (h *household) differing(table string, parts []string, now, before contents
 		named = append(named, f)
 		left[d.part] = false
 	}
+	if left["allocations"] && table == kernel.Goals.Table() {
+		if aside, ok := setAside(now, before); ok {
+			named = append([]Field{aside}, named...)
+			left["allocations"] = false
+		}
+	}
 	if left["fxRates"] && table == settingsTable {
 		if rate, ok := exchange(now, before); ok {
 			named = append([]Field{rate.Field}, named...)
@@ -423,6 +430,44 @@ func same(a, b any) bool {
 		return ok && rate.Cmp(other) == 0
 	}
 	return a == b
+}
+
+// setAside returns what is set aside for a goal in accounts, when that changed in only one currency: a field has one
+// amount, and without an exchange rate of that day two can't be added.
+func setAside(now, before contents) (Field, bool) {
+	is, known := asideIn(now)
+	was, knew := asideIn(before)
+	if !known || !knew {
+		return Field{}, false
+	}
+	codes := maps.Clone(is)
+	maps.Copy(codes, was)
+	out := Field{Key: FieldAside}
+	for code := range codes {
+		if is[code] == was[code] {
+			continue
+		}
+		if out.Now != nil {
+			return Field{}, false
+		}
+		out.Now, out.Before = money.New(is[code], code), money.New(was[code], code)
+	}
+	return out, out.Now != nil
+}
+
+// asideIn adds up what is set aside, by currency. It is false when nobody can say.
+func asideIn(of contents) (map[string]int64, bool) {
+	out := map[string]int64{}
+	part, known := of("allocations")
+	allocations, _ := read[[]domain.GoalAllocation](part) // a part that is not there holds nothing
+	for _, a := range allocations {
+		sum, err := money.Add(out[a.Amount.Currency], a.Amount.Amount)
+		if err != nil {
+			return nil, false
+		}
+		out[a.Amount.Currency] = sum
+	}
+	return out, known
 }
 
 // exchangeRate is the rate of one currency that changed.
