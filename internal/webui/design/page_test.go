@@ -390,6 +390,10 @@ func TestUnifiedDesktopOpeningHeader(t *testing.T) {
 	if len(s.QueryAll("header [data-lead] [data-answer]")) != 1 {
 		t.Error("opening answer not inside desktop header lead")
 	}
+	// It keeps its room for the switch below it, see TestTheAnswerKeepsItsRoomForTheSwitchBelowIt.
+	if held, _ := s.QueryAll("header [data-lead]")[0].CSSVar("--held"); held != "0.0px" {
+		t.Errorf("the answer above the scope keeps %q, want a room that can grow", held)
+	}
 	if len(s.QueryAll("header [data-lead] a")) != 0 {
 		t.Error("opening links must sit in the sub-row, not inside lead")
 	}

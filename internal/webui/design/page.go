@@ -95,7 +95,7 @@ var (
 	}}
 	// headLeadStyle gives the opening answer enough width beside the actions before wrapping them below.
 	headLeadStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("flex: 1 1 min(100%, var(--fw-size-panel)); min-width: 0"))
+		return css.Style(css.Decls("flex: 1 1 min(100%, var(--fw-size-panel)); min-width: 0; box-sizing: content-box; min-block-size: var(--held, 0px)"))
 	}}
 	// headSubRowStyle places scope filters and quiet opening links in one calm row below the answer.
 	headSubRowStyle = ds.Lazy{Build: func() css.Sheet {
@@ -313,7 +313,11 @@ func pageHead(ctx context.Context, o PageOpts, title rx.Getter[string], unified 
 
 func unifiedHeadParts(ctx context.Context, o PageOpts) h.Node {
 	now := func(t *rx.Track) Opening { return newest(o.Opening(t)) }
-	items := []h.Item{openingHeadLead(ctx, now, headLeadStyle.Sheet())}
+	lead := []h.Item{headLeadStyle.Sheet()}
+	if o.Scope != nil {
+		lead = append(lead, newAnswerRoom(ctx, now).items()...)
+	}
+	items := []h.Item{openingHeadLead(ctx, now, lead...)}
 	if actions := pageActions(ctx, o); len(actions) > 0 {
 		items = append(items, h.Div(append(actions, actionsStyle.Sheet(), h.Data("actions", ""), h.Data("unified", "true"))...))
 	}
