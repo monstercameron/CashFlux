@@ -6456,7 +6456,7 @@
 		"web.rules.form.tags": "Etiquetas",
 		"web.rules.form.tagsHelp": "Sepáralos con comas.",
 		"web.rules.form.text": "Cuando un movimiento dice",
-		"web.rules.form.textHelp": "Basta con una parte del nombre.",
+		"web.rules.form.textHelp": "Basta con el comienzo de una palabra.",
 		"web.rules.form.to": "Importe hasta",
 		"web.rules.gone": "Una categoría que ya no existe",
 		"web.rules.kept.above": "Cambio de saldo superior a {amount}",

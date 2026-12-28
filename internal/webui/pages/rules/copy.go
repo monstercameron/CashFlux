@@ -164,7 +164,7 @@ var formCopy = map[string]string{
 	"web.rules.form.edit":         "Edit rule",
 	"web.rules.form.save":         "Save rule",
 	"web.rules.form.text":         "When a transaction says",
-	"web.rules.form.textHelp":     "Part of the name is enough.",
+	"web.rules.form.textHelp":     "The beginning of a word is enough.",
 	"web.rules.form.only":         "Only when",
 	"web.rules.form.flow":         "Direction",
 	"web.rules.form.either":       "Either way",
