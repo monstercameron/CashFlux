@@ -54,7 +54,7 @@ func (tx *Tx) look(earlier map[recordKey]*staged, reactions []Hook) error {
 		if !tx.concerns(hook) {
 			continue
 		}
-		if err := hook.Run(tx); err != nil {
+		if err := hook.waiting().Run(tx); err != nil {
 			return fmt.Errorf("%s: %w", hook.Name, err)
 		}
 	}

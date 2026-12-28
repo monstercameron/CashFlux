@@ -34,7 +34,8 @@ type Config struct {
 	Clock    Clock
 	Identity Identity
 	Log      *slog.Logger
-	// Reactions run in order after the plan and may stage more records. Each runs once.
+	// Reactions run in order after the plan and may stage more records. Each runs once. One that needs a saved
+	// value that nobody can read does nothing.
 	Reactions []Hook
 	// Invariants run after the reactions and may only accept or refuse the result.
 	Invariants []Hook
@@ -337,7 +338,7 @@ func (k *Kernel) react(tx *Tx) error {
 		if tx.reversing && !hook.Mends {
 			continue
 		}
-		if err := k.runHook(tx, hook); err != nil {
+		if err := k.runHook(tx, hook.waiting()); err != nil {
 			return err
 		}
 	}
@@ -356,6 +357,22 @@ func (k *Kernel) check(tx *Tx) error {
 		}
 	}
 	return nil
+}
+
+// waiting is a reaction that does nothing while it needs a saved value that nobody can read. What somebody enters does
+// not depend on that value, and must not be refused because of it. The invariants still look at the result.
+func (h Hook) waiting() Hook {
+	run := h.Run
+	h.Run = func(tx *Tx) error {
+		return tx.Attempt(func() (bool, error) {
+			err := run(tx)
+			if IsUnreadable(err) {
+				return false, nil
+			}
+			return true, err
+		})
+	}
+	return h
 }
 
 func (k *Kernel) runHook(tx *Tx, hook Hook) error {

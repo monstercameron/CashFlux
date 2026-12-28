@@ -77,9 +77,10 @@ func SavedBy[T any](r Reader, space Keyspace, name string, parse func(raw string
 	return parse("")
 }
 
-// MayGuess refuses that a command goes on without a value that is there and that nobody can read.
+// MayGuess refuses that a command goes on without a value that is there and that nobody can read. The invariants only
+// look at what is there, as a page does.
 func MayGuess(r Reader, name string) error {
-	if _, command := r.(*Tx); !command || slices.ContainsFunc(arrangements, func(start string) bool { return strings.HasPrefix(name, start) }) {
+	if tx, command := r.(*Tx); !command || tx.sealed || slices.ContainsFunc(arrangements, func(start string) bool { return strings.HasPrefix(name, start) }) {
 		return nil
 	}
 	return &InvalidError{Problems: []Problem{{Code: ProblemUnreadable}}}

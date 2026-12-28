@@ -215,6 +215,7 @@ func (tx *Tx) stood() (*Tx, error) {
 			}
 		}
 	}
+	out.sealed = true // it is only looked at
 	return out, nil
 }
 

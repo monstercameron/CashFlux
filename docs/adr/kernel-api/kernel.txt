@@ -218,7 +218,8 @@ StorageStorage
 ClockClock
 IdentityIdentity
 Log*slog.Logger
-// Reactions run in order after the plan and may stage more records. Each runs once.
+// Reactions run in order after the plan and may stage more records. Each runs once. One that needs a saved
+// value that nobody can read does nothing.
 Reactions[]Hook
 // Invariants run after the reactions and may only accept or refuse the result.
 Invariants[]Hook

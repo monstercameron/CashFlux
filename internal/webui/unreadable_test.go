@@ -15,7 +15,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/activity"
 	"github.com/monstercameron/CashFlux/internal/settings"
 )
 
@@ -134,13 +136,19 @@ func TestABrokenSavedValueIsNamedUntilSomebodyStartsAfresh(t *testing.T) {
 
 // The Undo right after brings the damaged list back, and with it the message.
 func TestStartingAfreshIsTakenBack(t *testing.T) {
-	ds := livedBooks()
-	ds.KV = map[string]string{"cashflux:occurrences:paid": "{"}
-	c := newLived(t, ds, dayOf(2026, 3, 18).Add(12*time.Hour))
+	for _, name := range []string{"cashflux:occurrences:paid", "cashflux:prefs"} { // the weeks of the budgets follow the preferences
+		ds := livedBooks()
+		ds.KV, ds.SettingsKV = map[string]string{name: "{"}, map[string]string{name: "{"}
+		startAfreshAndBack(t, newLived(t, ds, dayOf(2026, 3, 18).Add(12*time.Hour)), name)
+	}
+}
+
+func startAfreshAndBack(t *testing.T, c *lived, name string) {
+	t.Helper()
 	screen := c.open(t, "/settings?view=data&open=check", "en")
 	was := screen.seen()
 	receipt := done(t, func(ctx context.Context) (kernel.Receipt, error) {
-		return c.host.Settings.Renew(ctx, "cashflux:occurrences:paid")
+		return c.host.Settings.Renew(ctx, name)
 	})
 	is := screen.seen()
 	if is == was {
@@ -150,4 +158,33 @@ func TestStartingAfreshIsTakenBack(t *testing.T) {
 	differ(t, "undone right after", was, screen.seen())
 	must[kernel.Receipt](t)(c.host.Kernel.Undo(t.Context(), undone))
 	differ(t, "put back right after", is, screen.seen())
+}
+
+// Activity takes it back as well, although nobody can work out a figure with the damaged list. And while the list is
+// there, it keeps nobody from entering anything.
+func TestADamagedListIsInTheWayOfNothing(t *testing.T) {
+	for _, name := range []string{"cashflux:occurrences:paid", "cashflux:billmatch:refused", "regularSpendOverrides.v1"} {
+		ds := livedBooks()
+		ds.KV = map[string]string{name: "{"}
+		c := newLived(t, ds, dayOf(2026, 3, 18).Add(12*time.Hour))
+		change := func(what string, plan func(tx *kernel.Tx) error) {
+			if _, err := c.host.Kernel.Do(t.Context(), kernel.Command{Name: "test", Needs: kernel.EditRecords, Plan: plan}); err != nil {
+				t.Errorf("%s: %s is refused: %v", name, what, err)
+			}
+		}
+		change("a payment", func(tx *kernel.Tx) error {
+			return kernel.Put(tx, kernel.Transactions, domain.Transaction{ID: "new", AccountID: "chk", Date: dayOf(2026, 3, 18), Desc: "Gym", Payee: "Gym", Amount: usd(-2999)})
+		})
+		change("taking it away", func(tx *kernel.Tx) error { _, err := kernel.Delete(tx, kernel.Transactions, "new"); return err })
+		if name == "cashflux:billmatch:refused" {
+			continue // Activity does not have what the app decided by itself
+		}
+		receipt := must[kernel.Receipt](t)(c.host.Settings.Renew(t.Context(), name))
+		plan := must[activity.Plan](t)(c.host.Activity.Plan(t.Context(), receipt.EntryID))
+		if plan.Blocked != activity.NotBlocked {
+			t.Errorf("%s: Activity refuses to bring it back: %s %+v", name, plan.Blocked, plan.Broken)
+			continue
+		}
+		must[kernel.Receipt](t)(c.host.Activity.Undo(t.Context(), receipt.EntryID, plan.Stamp))
+	}
 }

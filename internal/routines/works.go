@@ -118,7 +118,7 @@ func (r *Routines) everything(ctx context.Context) {
 		var invalid *kernel.InvalidError
 		switch {
 		case err == nil, errors.Is(err, kernel.ErrForbidden): // somebody else has just begun to use the app
-		case errors.As(err, &invalid) && len(invalid.Problems) > 0:
+		case errors.As(err, &invalid) && len(invalid.Problems) > 0 && !kernel.IsUnreadable(err):
 			problem := invalid.Problems[0]
 			r.say(ctx, id(w.name, month, problem.Code), kernel.Notice{Code: "routines.transfer"}, kernel.Notice{Code: problem.Code, Args: problem.Args})
 		default:

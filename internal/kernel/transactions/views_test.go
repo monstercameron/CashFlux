@@ -354,18 +354,17 @@ func TestDamagedListsCloseNoPage(t *testing.T) {
 	for key, table := range map[string]string{"cashflux:review-resolutions": "settingskv", "cashflux:saved-txn-views": "settingskv", "cashflux:txntemplates": "appkv", "regularSpendOverrides.v1": "appkv"} {
 		f, api := household(t)
 		f.Store.Write(t, table, key, "{")
-		before := f.Store.Dump()
 		_, removed := api.Remove(t.Context(), refs(t, api, "mystery"))
 		_, shown := api.Page(t.Context(), transactions.View{})
 		_, form := api.Form(t.Context(), "", transactions.Seed{})
 		if shown != nil || form != nil {
 			t.Errorf("%s: the page got %v and the form %v", key, shown, form)
 		}
-		if (removed != nil) != (key == "regularSpendOverrides.v1") { // it holds the payments that count as no regular spending
+		if removed != nil { // a list that nobody can read names no payment, and must not keep one there
 			t.Errorf("%s: removing got %v", key, removed)
 		}
-		if removed != nil {
-			same(t, key, f.Store.Dump(), before)
+		if got := f.Store.Dump()[table][key]; !strings.Contains(got, "{") {
+			t.Errorf("%s became %q", key, got)
 		}
 	}
 }

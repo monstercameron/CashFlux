@@ -217,13 +217,13 @@ func dropDebtPayments(tx *kernel.Tx, out func(string) bool) error {
 }
 
 func dropOneOffs(tx *kernel.Tx, gone map[string]bool) error {
-	raw, ok, err := kernel.Value(tx, kernel.Values, oneOffKey)
-	if err != nil || !ok || raw == "" {
+	raw, _, err := kernel.Value(tx, kernel.Values, oneOffKey)
+	if err != nil {
 		return err
 	}
 	var left domain.RegularSpendOverrides
-	if err := json.Unmarshal([]byte(raw), &left); err != nil {
-		return fmt.Errorf("transactions: read what is left out of regular spending: %w", err)
+	if json.Unmarshal([]byte(raw), &left) != nil {
+		return nil // nothing is set, or nobody can read it and it names no transaction any more
 	}
 	before := len(left.OneOffTransactionIDs)
 	left.OneOffTransactionIDs = slices.DeleteFunc(left.OneOffTransactionIDs, func(id string) bool { return gone[id] })
