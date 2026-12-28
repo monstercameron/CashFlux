@@ -66,6 +66,16 @@ func rulesOf(t *testing.T, draw func(context.Context) h.Node) func(element, cond
 	}
 }
 
+func TestAShortWordOnAButtonOfARowIsWideEnoughForAFinger(t *testing.T) {
+	rules := rulesOf(t, func(ctx context.Context) h.Node {
+		return design.Rows(ctx, design.RowsOpts{Label: kit.Lit("Goals"), Rows: rx.Const([]design.Row{{ID: "trip", Title: "Trip", Actions: []widgets.Action{{ID: "up", Label: kit.Lit("Up")}}}})})
+	})
+	// Every button has the rule once, for when it is a sign alone.
+	if got := rules(`<button[^>]*data-control="action-up"[^>]*>`, "@media (pointer: coarse)"); strings.Count(got, "min-width:var(--fw-touch-target)") < 2 {
+		t.Errorf("the button has only these rules on a touch screen: %q", got)
+	}
+}
+
 func TestButtonsOfARowAreWideEnoughForAFinger(t *testing.T) {
 	rules := rowRules(t)
 	for name, element := range map[string]string{

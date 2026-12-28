@@ -249,9 +249,8 @@ func rowActions(ctx context.Context, item rx.Read[Row]) h.Node {
 				return at(item.Get(t).Actions, i).Label.Getter(ctx)(t)
 			})
 		}
-		if o.IconOnly = peek.compact && first.Leading != nil; o.IconOnly {
-			o.Attrs = append(o.Attrs, fingerTarget.Sheet())
-		}
+		o.IconOnly = peek.compact && first.Leading != nil
+		o.Attrs = append(o.Attrs, fingerTarget.Sheet()) // a word can be as short as "Up"
 		buttons = append(buttons, Button(ctx, o))
 	}
 	return h.Fragment(buttons...)
