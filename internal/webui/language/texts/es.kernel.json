@@ -18,7 +18,7 @@
 		"accounts.problem.debtCurrency": "Un movimiento de esta cuenta está en otra moneda. Elimínalo y anótalo donde corresponde; después se podrá corregir el saldo.",
 		"accounts.problem.debtBooked": "En %s hay movimientos posteriores a su corrección, así que ya no se puede deshacer. En Ajustes está la copia «Antes de corregir las deudas», con todo como estaba.",
 		"accounts.problem.debtMove": "%s espera una corrección, porque algunos de sus movimientos no están claros. Resuelve eso primero y después mueve este.",
-		"accounts.problem.debtRange": "Un importe de esta cuenta es demasiado grande para calcular con él.",
+		"accounts.problem.debtRange": "Un importe de esta cuenta es demasiado grande para calcular con él. Busca un error en sus movimientos y en su saldo inicial, y corrígelo primero.",
 		"accounts.problem.debtRestore": "Esto se hizo antes de corregir %s, cuando sus importes tenían otro signo. Ya no se puede deshacer, así que haz el cambio a mano.",
 		"accounts.problem.debtStatement": "%s coincide con el extracto de %s, y ninguna de las respuestas conserva eso. Deshaz esa conciliación en la página de la cuenta, y las posteriores. Después corrige la deuda y vuelve a conciliar el extracto.",
 		"accounts.problem.debtUnclear": "Algunos movimientos no dicen si fueron entradas o salidas de dinero. Elige qué saldo es el correcto.",

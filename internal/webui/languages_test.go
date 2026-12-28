@@ -316,3 +316,40 @@ func TestEveryCurrencyIsTranslated(t *testing.T) {
 		}
 	}
 }
+
+// mergedSentences are the texts that say in one Spanish sentence what English says in two, with nothing left out.
+var mergedSentences = []string{
+	"web.assistant.reason.credit", "web.duplicates.effect.planned", "web.duplicates.effect.plannedLow", "web.reports.basis.percent",
+	"web.activity.answer.record",
+}
+
+// sentences counts the ends of sentences.
+func sentences(text string) int {
+	return len(regexp.MustCompile(`[.!?]+(\s|$)`).FindAllString(strings.NewReplacer("EE. ", "EE ", "vs. ", "vs ").Replace(text), -1))
+}
+
+// TestSpanishLeavesOutNoSentence: when an English text got another sentence, the Spanish one stayed as it was
+// and nobody saw it. Household no longer said who can still reach the data, and quick add not where the category is.
+func TestSpanishLeavesOutNoSentence(t *testing.T) {
+	texts, err := language.Read("es")
+	if err != nil {
+		t.Fatal(err)
+	}
+	compare := func(key, english, spanish string) {
+		if sentences(spanish) < sentences(english) && !slices.Contains(mergedSentences, key) {
+			t.Errorf("%s says less in Spanish: %q instead of %q", key, spanish, english)
+		}
+	}
+	all := written(t)
+	for key, text := range all.Messages {
+		compare(key, text, texts.Messages[key])
+	}
+	for key, forms := range all.Plurals {
+		compare(key, forms.One, texts.Plurals[key]["one"])
+		compare(key, forms.Other, texts.Plurals[key]["other"])
+	}
+	bundle := words.DefaultBundle()
+	for key, text := range texts.Kernel {
+		compare(key, bundle.T(words.English, key), text)
+	}
+}
