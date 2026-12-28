@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/rx"
-	"github.com/monstercameron/GoWebFrameWerks/testkit"
 )
 
 // Closing or cancelling a "new" form must replace the history entry instead of pushing a new one:
@@ -75,7 +74,7 @@ func TestCancelNewFormReplacesHistoryAndKeepsBackAndUnsavedGuard(t *testing.T) {
 		if len(s.QueryAll(`[role="dialog"]`)) == 0 {
 			t.Fatalf("Cancel closed dirty form without guarding unsaved changes")
 		}
-		s.DispatchDocumentEventData("keydown", testkit.EventData{Key: "Escape"})
+		s.User.Press(s.Field("Name"), "Escape")
 		time.Sleep(100 * time.Millisecond)
 		if len(s.QueryAll(`[role="dialog"]`)) == 0 {
 			t.Fatalf("Escape closed dirty form without guarding unsaved changes")

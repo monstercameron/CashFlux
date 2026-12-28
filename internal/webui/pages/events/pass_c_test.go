@@ -12,7 +12,6 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
-	"github.com/monstercameron/GoWebFrameWerks/testkit"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -37,7 +36,7 @@ func TestChoosePaymentsDirtyGuardMarksUnsavedAndBlocksEsc(t *testing.T) {
 		t.Fatal("editing payment ticks did not register dirty state")
 	}
 
-	s.DispatchDocumentEventData("keydown", testkit.EventData{Key: "Escape"})
+	s.User.Press(s.Find("checkbox", "Greengrocer belongs to Nursery"), "Escape")
 	time.Sleep(100 * time.Millisecond)
 	if len(s.QueryAll(`[role="dialog"]`)) == 0 {
 		t.Error("Escape closed dirty Choose payments drawer without guarding unsaved changes")

@@ -13,7 +13,6 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
-	"github.com/monstercameron/GoWebFrameWerks/testkit"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -137,7 +136,7 @@ func TestPlanNextMonthDirtyGuardMarksUnsavedAndBlocksEsc(t *testing.T) {
 	}
 
 	// Pressing Escape on a dirty drawer calls router.GuardDirty; without confirming leave the drawer stays open.
-	s.DispatchDocumentEventData("keydown", testkit.EventData{Key: "Escape"})
+	s.User.Press(s.Find("textbox", "Amount for Food"), "Escape")
 	time.Sleep(100 * time.Millisecond)
 	if len(s.QueryAll(`[role="dialog"]`)) == 0 {
 		t.Error("Escape closed dirty Plan next month drawer without guarding unsaved changes")
