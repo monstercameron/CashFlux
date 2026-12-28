@@ -7,6 +7,8 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- Sync: the notice after a choice names a conversation, the place of a tile and a saved insight that go.
+- Sync: when a choice drops an imported file, each payment that goes with it is named.
 - Proofs for changed weeks and paydays of budgets, days in bank files, typed days, the amount offered for a found payment, and the direction of money by the balances of a file.
 - Transactions says in one quiet line how many older transactions CashFlux sorted by itself, and lists them.
 - When the bank takes back a payment that is already in your books, the review of the import names it and offers to take it out. Undo brings it back with its bill, its parts and the other side of its transfer.
@@ -141,6 +143,15 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Server: answers kept for a retried request are forgotten after a week.
+- Documents: undoing an import in Activity leaves what a later file has too.
+- Sync: an Undo of a merge that is done again after a sync makes no goal pay again.
+- Sync: an old booking of a bill that another device made too is in the history once.
+- Sync: a bill payment that stays after a choice has its entry in Activity.
+- Sync: an Undo and the payment that it undoes stay or go together.
+- Sync: a tile that two pages have stays on both when whole copies are combined.
+- Sync: a conversation with the assistant that went on on two devices keeps every message, and nobody is asked.
+- Sync: transfers that CashFlux made in different weeks or months on two devices all stay; of two for the same time one stays, and the other is named.
 - Search finds workflows, taxes, retirement, envelopes, savings and currency.
 - The Assistant says which helpers send data by themselves, and to whom.
 - Activity says which setting was changed.

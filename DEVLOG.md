@@ -4,6 +4,16 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: round 8, sync
+
+The comparison of commands leaves out what both devices booked. Three faults came from that: a command of which nothing
+is left takes part in no choice. The random household books found them, always as "the money is right and the history is
+not". Conversations and tiles are in no entry of Activity, so a list of what goes that is made from Activity can never
+name them; they are compared directly.
+
+Broken TLA+ configurations now check only the rule that they break, because the order of TLC's workers decides which of
+several is found first.
+
 ## 2026-12-28: round 8, ease of use
 
 Whole journeys in a headless browser in dollars, yen and dinars, every figure compared with a sum by hand. The figures
