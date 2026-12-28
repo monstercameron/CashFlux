@@ -68,6 +68,8 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- "Move money" fills in the amount for an overdrawn account on Debt and Fix my finances too.
+- Activity names the bill that was marked as paid or left out, and the search and the filter for bills find it.
 - Audit rounds look at one page at a time, and stay on it until a whole pass by new agents finds nothing.
 - Workflows opens at once when nothing changed since the last visit.
 - Accounts, To-do, Allocate, Budgets, Bills and Transactions answer a tap while they are still being drawn.
@@ -163,6 +165,15 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- A payment that is moved to another day keeps its amount when the price has changed since.
+- The alert of a late bill is back right after its payment is undone.
+- "Pay" on a card over its limit fills in what is over the limit, on Credit as on Home.
+- "Move money" does not propose an account that the move would overdraw.
+- Nothing "is due" any more on a day that is over, in English and Spanish.
+- A late payment on a debt reads "$320 on Priya's Student Loan was due Dec 5."
+- The Assistant names a bill that lies ahead as the next one, understands "Which bills are late?", and says that an account is overdrawn instead of owed.
+- Planning no longer calls a payment overdue that may still be booked.
+- Credit calls a card payment late only when Bills does, and names what is left to pay.
 - The assistant's proposals accept amounts such as "12,50" and "1.234,56".
 - Signing out says when this device could not delete the sign-in.
 - Deleting the copy on the server says after 15 seconds when there is no answer.

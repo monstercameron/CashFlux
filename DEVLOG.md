@@ -4,6 +4,14 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: One answer for trouble on the remaining pages
+Credit, Planning and the Assistant judged lateness by the day themselves. They now ask the rule of Bills, and random households compare
+them, Studio and Allocate with Home and Bills. The addresses of the two payment forms and the sentences about a late day are in the design
+package, with guard tests. An Undo used to stop every follow-up, also the look for alerts; that look is no part of the books and now
+follows an Undo and a Redo. The amount of a bill goes by the day it is due, so moving a payment takes the end of the old amount along.
+The marks "paid" and "left out" are one stored list without a name; Activity compares the list before and after to say which bill it was.
+The first page round has begun: Accounts.
+
 ## 2026-12-28: One page per round
 The owner's decision for a faster way: after round 8 a round is about one page and stays there until nothing is left. Whoever finds a
 fault repairs it, five roles carry the dimensions of the eighteen agents, and new agents look again until they find nothing. Then nobody
