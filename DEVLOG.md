@@ -4,6 +4,14 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: names that lead nowhere
+
+One list, `internal/kernel/named.go`, says which stored values name records. The kernel uses it whenever a record goes,
+sync uses it for its repair, and pages read through it, so five separate clean-ups are gone. A test makes every new
+stored value take a side. Rounding up is asked in one place, `rounding.On`, also by the rule that guards an Undo. A
+decision to move money remembers which transfers it knew of: dates alone cannot tell a transfer made before the decision
+from one made after it on the same day.
+
 ## 2026-12-27: one way to read and write goals
 
 Commands worked with goals as they were stored, and purchases that had fallen due were booked afterwards, so the order of

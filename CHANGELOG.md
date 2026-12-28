@@ -121,6 +121,11 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- A saved view of an account that is gone shows nothing, instead of everybody's money.
+- A rounding-up or leftover rule goes off when its last account, goal or budget is removed, instead of applying to all of them.
+- When a person, account, category, goal, budget, bill, event, bank or group is removed, alerts, rules, filters and saved views let go of it at once or pass to whoever takes over.
+- Rounding up can be on in Goals or in Workflows, not in both, so no purchase is rounded up twice. An Undo keeps to that too.
+- A transfer that was there before you decided to move money no longer counts as that move, and a decision that is done stays done when you make another.
 - Deleting a purchase that a goal paid for can be undone and done again.
 - A new exchange rate no longer changes what a purchase of an earlier day took from a goal.
 - Budgets asks for sinking funds what Goals says, and names currencies without an exchange rate.
