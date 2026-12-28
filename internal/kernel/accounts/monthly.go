@@ -95,11 +95,7 @@ func (s service) runMonthly(ctx context.Context, name string, configure func(pre
 	var out AutomaticMove
 	receipt, err := s.do(ctx, name, func(tx *kernel.Tx) error {
 		out = AutomaticMove{}
-		raw, _, err := kernel.Value(tx, kernel.SettingValues, prefs.StorageKey)
-		if err != nil {
-			return err
-		}
-		p, err := prefs.Parse(raw)
+		p, err := kernelread.Preferences(tx)
 		if err != nil {
 			return err
 		}
@@ -113,6 +109,10 @@ func (s service) runMonthly(ctx context.Context, name string, configure func(pre
 			return err
 		}
 		out = move
+		raw, _, err := kernel.Stored(tx, kernel.SettingValues, prefs.StorageKey)
+		if err != nil {
+			return err
+		}
 		if raw, err = withField(raw, a.field, month); err != nil {
 			return err
 		}

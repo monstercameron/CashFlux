@@ -355,7 +355,8 @@ func TestWhatCannotBeDone(t *testing.T) {
 	w.bill(t, "Rent", "checking", date(9))
 	ok(t, w.app.PutBudget(domain.Budget{ID: "dining", Name: "Dining", CategoryID: "dining", Period: domain.PeriodMonthly, Limit: usd(20000),
 		OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, RecurringCover: &domain.RecurringCover{AmountMinor: 9900000, Sources: []domain.CoverShare{{BudgetID: "fun", Weight: 1}}}}))
-	w.prefers(t, `{"sweepEnabled":true,"sweepFromAccountId":"checking","sweepToAccountId":"gone"}`)
+	ok(t, w.app.PutAccount(domain.Account{ID: "archived", Name: "Old savings", Class: domain.ClassAsset, Type: domain.TypeSavings, Currency: "USD", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Archived: true}))
+	w.prefers(t, `{"sweepEnabled":true,"sweepFromAccountId":"checking","sweepToAccountId":"archived"}`)
 	w.workflow(t, "Save up", workflow.Trigger{Kind: workflow.TriggerScheduled, Cadence: domain.CadenceMonthly, NextRun: date(10)},
 		workflow.Action{Kind: workflow.ActionTransfer, TransferFromAccountID: "checking", TransferToAccountID: "gone", TransferAmount: 500, DedupeKey: "wf:save:{period}"})
 	c.sleep(day)

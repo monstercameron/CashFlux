@@ -102,7 +102,6 @@ func TestMonthlyTransferSaysWhyItDidNotRun(t *testing.T) {
 	broken.OpeningBalance = money.New(5_00, "EUR")
 	noBalance := "nobody can say what is in an account whose balance is in another currency"
 	for name, c := range map[string]struct{ from, to, want string }{
-		"an account is gone": {"gone", "savings", accounts.ProblemAutomaticAccount},
 		"an account is away": {"checking", "old", accounts.ProblemAutomaticAccount},
 		"a card":             {"card", "savings", accounts.ProblemAutomaticAccount},
 		"no exchange rate":   {"euro", "savings", accounts.ProblemAutomaticRate},
@@ -116,6 +115,11 @@ func TestMonthlyTransferSaysWhyItDidNotRun(t *testing.T) {
 			_, err := api.RunMonthlySweep(t.Context(), "")
 			wantProblems(t, err, c.want)
 		})
+	}
+	// Without its account the rule is off, as on every page.
+	_, off := automatic(t, `{"sweepEnabled":true,"sweepFromAccountId":"gone","sweepToAccountId":"savings"}`)
+	if moved, err := off.RunMonthlySweep(t.Context(), ""); err != nil || moved.Changed() {
+		t.Errorf("an account is gone: %+v, %v", moved, err)
 	}
 	f, api := automatic(t, "{")
 	if _, err := api.RunMonthlySweep(t.Context(), ""); err == nil {

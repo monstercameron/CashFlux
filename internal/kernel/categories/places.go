@@ -4,6 +4,7 @@ package categories
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -344,20 +345,33 @@ type value struct {
 	each  func(b *books, raw string, add func([]string, Use)) error
 }
 
+// uses reads the ids as they are stored, to find those that are missing. One that went into another category
+// counts for that one, as every page reads it.
 func (p value) uses(b *books, add func([]string, Use)) error {
 	raw, _, err := kernel.Stored(b.r, p.space, p.name)
 	if err != nil || raw == "" {
 		return err
 	}
+	var failed error
+	now := func(ids []string, use Use) {
+		ids = slices.Clone(ids)
+		for i, id := range ids {
+			next, err := kernel.Successor(b.r, kernel.Categories.Table(), id)
+			failed = cmp.Or(failed, err)
+			ids[i] = cmp.Or(next, id)
+		}
+		slices.Sort(ids)
+		add(slices.Compact(ids), use)
+	}
 	if p.each != nil {
-		return p.each(b, raw, add)
+		return cmp.Or(p.each(b, raw, now), failed)
 	}
 	ids, err := categoryids.In([]byte(raw), b.resolve)
 	if err != nil {
 		return fmt.Errorf("categories: %s: %w", p.name, err)
 	}
-	add(ids, Use{Kind: p.kind, Count: 1})
-	return nil
+	now(ids, Use{Kind: p.kind, Count: 1})
+	return failed
 }
 
 func (p value) moves(b *books, from, to string) ([]write, error) {

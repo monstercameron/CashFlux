@@ -109,7 +109,7 @@ func saveJSON(tx *kernel.Tx, space kernel.Keyspace, name string, value any) erro
 // those this version does not know. A nil value deletes one.
 func setPreferences(tx *kernel.Tx, values map[string]any) error {
 	stored := make(map[string]json.RawMessage)
-	raw, ok, err := kernel.Value(tx, kernel.SettingValues, kernelread.PreferencesKey)
+	raw, ok, err := kernel.Stored(tx, kernel.SettingValues, kernelread.PreferencesKey)
 	if err != nil {
 		return err
 	}

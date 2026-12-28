@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/settings"
@@ -112,7 +113,7 @@ func (s service) picture(r kernel.Reader, view View) (picture, error) {
 		p.from, p.to = budgeting.PeriodRange(domain.PeriodMonthly, in.day, in.weekStart)
 	}
 	p.day = budgeting.ResolveViewPeriod(p.from, p.to, in.now, in.weekStart, in.payday).Anchor
-	if p.prefs, err = preferences(r); err != nil {
+	if p.prefs, err = kernelread.Preferences(r); err != nil {
 		return picture{}, err
 	}
 	if p.household, err = kernel.Settings(r); err != nil {

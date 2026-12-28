@@ -112,6 +112,7 @@ func TestAValueFollowsWhoTookOver(t *testing.T) {
 	}{
 		{kernel.SettingValues, "cashflux:todo-views", `{"views":[{"member":"cleo"},{"member":"x"}]}`, `{"views":[{"member":"ana"},{"member":""}]}`},
 		{kernel.Values, "cashflux:tx-filter", `{"category":"shop,food,lost","member":"cleo,ana"}`, `{"category":"food","member":"ana"}`},
+		{kernel.SettingValues, "cashflux:prefs", `{"budgetIncomeCategoryIds":["shop","lost"]}`, `{"budgetIncomeCategoryIds":["food","lost"]}`},
 	} {
 		f.Store.Write(t, c.space.Table(), c.name, c.raw)
 		got, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (string, error) {

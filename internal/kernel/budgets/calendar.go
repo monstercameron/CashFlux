@@ -34,7 +34,7 @@ func (s service) view(r kernel.Reader, day time.Time) (calendar, error) {
 	if day.IsZero() {
 		day = now
 	}
-	p, err := preferences(r)
+	p, err := kernelread.Preferences(r)
 	if err != nil {
 		return calendar{}, err
 	}

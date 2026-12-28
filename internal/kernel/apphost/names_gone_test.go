@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
+	"github.com/monstercameron/CashFlux/internal/kernel/categories"
 	"github.com/monstercameron/CashFlux/internal/kernel/events"
 	"github.com/monstercameron/CashFlux/internal/kernel/goals"
 	"github.com/monstercameron/CashFlux/internal/kernel/household"
@@ -339,5 +340,45 @@ func TestSavedViewsOfWhatIsGone(t *testing.T) {
 				t.Errorf("removed %v: the report %s has %v, want %d", removed, saved.Name, report.Out, want)
 			}
 		}
+	}
+}
+
+// Preferences of an earlier version can name an account that is gone, and a category that went into another one.
+// Every page takes them alike: a monthly transfer without its account is off, and income is that of the other
+// category.
+func TestOldPreferencesMeanTheSameEverywhere(t *testing.T) {
+	b := newLeftBooks(t)
+	ctx := t.Context()
+	b.ok(b.host.Categories.Add(ctx, categories.Draft{ID: "job", Name: "Job", Kind: categories.Income}))
+	b.ok(kernel.Receipt{}, b.app.SetKV(kernel.MergesKey, `{"old-job":"job"}`))
+	b.ok(kernel.Receipt{}, b.app.Store().SetSettingKV("cashflux:prefs", `{"budgetIncomeMode":"categories","budgetIncomeCategoryIds":["old-job"],`+
+		`"roundUpEnabled":true,"roundUpFromAccountId":"visa-1","roundUpToAccountId":"savings","sweepEnabled":true,"sweepFromAccountId":"visa-1","sweepToAccountId":"savings"}`))
+	b.buys("bakery", "checking", 4_30)
+
+	page, err := b.host.Workflows.Page(ctx)
+	b.ok(kernel.Receipt{}, err)
+	if len(page.On) != 0 || len(page.Failed) != 0 || len(page.Off) != 2 {
+		t.Errorf("Workflows: on %+v, failed %+v, off %+v", page.On, page.Failed, page.Off)
+	}
+	if moved := b.monthly(); moved != 0 {
+		t.Errorf("Accounts moved %d", moved)
+	}
+	swept, err := b.host.Accounts.RunMonthlySweep(ctx, "Surplus sweep")
+	if b.ok(swept.Receipt, err); swept.Amount.Amount != 0 {
+		t.Errorf("Accounts moved %v", swept.Amount)
+	}
+	b.ok(b.inGoals(true)) // it is on in no other place
+	rules, err := b.host.Budgets.Rules(ctx)
+	b.ok(kernel.Receipt{}, err)
+	if !slices.Equal(rules.Income.CategoryIDs, []string{"job"}) {
+		t.Errorf("Budgets counts the income of %v", rules.Income.CategoryIDs)
+	}
+	details, err := b.host.Categories.Category(ctx, "job")
+	b.ok(kernel.Receipt{}, err)
+	if !slices.ContainsFunc(details.Uses, func(u categories.Use) bool { return u.Kind == categories.UsedByIncome }) {
+		t.Errorf("Categories does not say that Budgets counts it as income: %+v", details.Uses)
+	}
+	if missing, err := b.host.Categories.Missing(ctx); err != nil || len(missing) != 0 {
+		t.Errorf("Categories calls %+v missing, %v", missing, err)
 	}
 }

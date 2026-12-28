@@ -156,7 +156,7 @@ func Passed(space Keyspace, name, raw, table, from, to string) (string, error) {
 // present returns a stored value as it is to be read.
 func present(r Reader, space Keyspace, name, raw string) (string, bool, error) {
 	n, listed := namesOf(space, name)
-	if !listed || n.tells { // the preferences are still read as they are
+	if !listed {
 		return raw, true, nil
 	}
 	next, err := n.with(raw, func(table, id string) (string, error) {

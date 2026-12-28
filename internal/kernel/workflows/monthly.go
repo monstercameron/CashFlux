@@ -218,7 +218,7 @@ func (e *engine) spare(h household, effect workflow.Effect) (int64, string, erro
 
 // setPreferences changes fields of the preferences and keeps all the others.
 func setPreferences(tx *kernel.Tx, changes map[string]any) error {
-	raw, _, err := kernel.Value(tx, kernel.SettingValues, prefs.StorageKey)
+	raw, _, err := kernel.Stored(tx, kernel.SettingValues, prefs.StorageKey)
 	if err != nil {
 		return err
 	}

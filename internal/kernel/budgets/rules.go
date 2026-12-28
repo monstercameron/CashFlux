@@ -59,7 +59,7 @@ type CategoryClass struct {
 
 func (s service) Rules(ctx context.Context) (Rules, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Rules, error) {
-		p, err := preferences(r)
+		p, err := kernelread.Preferences(r)
 		if err != nil {
 			return Rules{}, err
 		}
@@ -171,7 +171,7 @@ func (s service) SetIncome(ctx context.Context, income Income) (kernel.Receipt, 
 
 func (s service) RemoveIncome(ctx context.Context) (kernel.Receipt, error) {
 	return s.do(ctx, "budgets.removeIncome", func(tx *kernel.Tx) error {
-		p, err := preferences(tx)
+		p, err := kernelread.Preferences(tx)
 		if err != nil || p.MonthlyIncomeMinor == 0 {
 			return err
 		}
@@ -253,18 +253,10 @@ func sortClasses(expense []domain.Category, byID map[string]domain.Category) []C
 	return out
 }
 
-func preferences(r kernel.Reader) (prefs.Prefs, error) {
-	raw, _, err := kernel.Value(r, kernel.SettingValues, prefs.StorageKey)
-	if err != nil {
-		return prefs.Prefs{}, err
-	}
-	return prefs.Parse(raw)
-}
-
 // setPreferences changes single preferences and leaves all others as they are, those that this
 // version does not know included. One that becomes nil is taken out.
 func setPreferences(tx *kernel.Tx, changes map[string]any) error {
-	raw, _, err := kernel.Value(tx, kernel.SettingValues, prefs.StorageKey)
+	raw, _, err := kernel.Stored(tx, kernel.SettingValues, prefs.StorageKey)
 	if err != nil {
 		return err
 	}

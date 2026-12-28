@@ -198,7 +198,7 @@ func (s service) setMonthly(ctx context.Context, name string, enabled bool, from
 		if err := problems.Err(); err != nil {
 			return err
 		}
-		raw, _, err := kernel.Value(tx, kernel.SettingValues, prefs.StorageKey)
+		raw, _, err := kernel.Stored(tx, kernel.SettingValues, prefs.StorageKey)
 		if err != nil {
 			return err
 		}
