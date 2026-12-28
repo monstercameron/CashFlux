@@ -228,7 +228,7 @@ func levelOptions() []kit.Option {
 	return out
 }
 
-// people are nobody, the members, and whoever has left and still has this to-do.
+// assignees are nobody, the members, and whoever has left and still has this to-do.
 func assignees(members []tasks.Target, now string) []kit.Option {
 	out := []kit.Option{{Label: kit.Msg("web.todo.form.nobody")}}
 	for _, member := range members {
