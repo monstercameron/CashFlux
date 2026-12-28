@@ -235,6 +235,24 @@ func TestAPurchaseAfterAGivenUpDeletionIsPaid(t *testing.T) {
 	}
 }
 
+// Money comes back today for a purchase that a goal paid, and is there for what another device buys. That device meets
+// the others after a third one did, so that the commands of the first were done again before.
+func TestMoneyBackOfTodayIsThereForTheNextPurchase(t *testing.T) {
+	for _, hour := range []time.Duration{-7, 0, 9} { // the first one is at 5:00, 12:00 and 21:00
+		for _, order := range homeOrders {
+			homeStoryAt(t, fmt.Sprintf("at %d %v", 12+hour, order), []time.Duration{hour * time.Hour, (hour - 7) * time.Hour, (hour - 14) * time.Hour}[:max(2, len(order))], func(r *homeRun) {
+				r.each = true
+				r.must(0, "19.00 comes back", homeBack("n1", "x00003", 19_00, r.first))
+				r.must(1, "buys something else", homeBuy("o1", "chk", "USD", "c5", 5_00, r.first.AddDate(0, 0, -1)))
+				r.must(0, "x00000 is of c2", homeEdit("x00000", func(d *transactions.Draft) { d.CategoryID = "c2" }))
+				r.must(0, "the money is for x00000", homeLink("x00000", "n1"))
+				r.must(len(r.devs)-1, "buys for 95.03", homeBuy("n9", "chk", "USD", "c2", 95_03, r.first.AddDate(0, 0, -4)))
+				r.likeOne(r.meet(order...))
+			})
+		}
+	}
+}
+
 func cents(t *testing.T, text string) (n int64) {
 	t.Helper()
 	if text == "" {

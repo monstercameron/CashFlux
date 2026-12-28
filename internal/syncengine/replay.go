@@ -46,7 +46,8 @@ var linkTable = kernel.TxnLinks.Table()
 type again struct {
 	id      string
 	at      time.Time
-	undoes  []string // the commands that it takes back, newest first, or the Undo that it takes back
+	seen    time.Time // the latest day on which a goal paid or got something back by then, on that device
+	undoes  []string  // the commands that it takes back, newest first, or the Undo that it takes back
 	changes []store.RecordChange
 }
 
@@ -86,6 +87,15 @@ func redoing(entries []auditlog.Entry, last store.Dataset, keep func(id string) 
 				var err error
 				if after, err = reader.get(k); err != nil {
 					return nil, err
+				}
+			}
+			if c.Table == goalTable && after != nil {
+				var g domain.Goal
+				if err := json.Unmarshal(after, &g); err != nil {
+					return nil, fmt.Errorf("syncengine: read a goal of the history: %w", err)
+				}
+				if last := goalmath.LastDay([]domain.Goal{g}); last.After(one.seen) {
+					one.seen = last
 				}
 			}
 			before, err := beforeChange(c, after, e.Dropped)
@@ -211,11 +221,16 @@ func redo(ds store.Dataset, commands []again, merged *store.Dataset) (store.Data
 	}
 	defer db.Close()
 	earliest := goalDay(&store.Dataset{Goals: ds.Goals})
+	// Nobody knows which day it was on the device. It was no earlier one than in the time zone that is furthest behind, and
+	// none before what its goals had paid by then: a refund of that day was there already for the next purchase.
 	day := func(one again) time.Time {
-		if at := one.at.UTC().Add(-12 * time.Hour); at.After(earliest) {
-			return at
+		at := one.at.UTC().Add(-12 * time.Hour)
+		for _, other := range []time.Time{earliest, one.seen} {
+			if other.After(at) {
+				at = other
+			}
 		}
-		return earliest
+		return at
 	}
 	past := takenBackLater(ds.AuditEntries, commands, day)
 	if err := db.Load(store.Dataset{Settings: ds.Settings, Accounts: ds.Accounts, Transactions: ds.Transactions, TxnLinks: ds.TxnLinks, Goals: ds.Goals, AuditEntries: past}); err != nil {
