@@ -167,7 +167,7 @@ func (b *books) sides(by Grouping, rows []Row, searching bool) ([]Side, error) {
 		if len(side.rows) == 0 {
 			continue
 		}
-		built, err := b.side(side.kind, byKind(string(side.kind), side.rows), searching)
+		built, err := b.side(side.kind, byKind(side.kind, side.rows), searching)
 		if err != nil {
 			return nil, err
 		}
@@ -291,12 +291,19 @@ func rank(last bool) int {
 	return 0
 }
 
-// byKind groups rows by the kind of account. Both sides can have a kind, so its side is part of the
-// id.
-func byKind(side string, rows []Row) []Group {
+// kindGroupID is the id of the accounts of one kind. Both sides can have a kind, so its side is part of the id.
+func kindGroupID(side SideKind, kind accountkind.Kind) string {
+	return string(side) + ":" + string(kind)
+}
+
+// bankGroupID is the id of the accounts in one bank, or of those without one.
+func bankGroupID(bank string) string { return "bank:" + strings.ToLower(bank) }
+
+// byKind groups rows by the kind of account.
+func byKind(side SideKind, rows []Row) []Group {
 	var out []Group
 	for _, kind := range accountkind.All() {
-		group := Group{ID: side + ":" + string(kind), Kind: kind}
+		group := Group{ID: kindGroupID(side, kind), Kind: kind}
 		for _, row := range rows {
 			if row.Kind == kind {
 				group.Rows = append(group.Rows, row)
@@ -313,9 +320,9 @@ func byKind(side string, rows []Row) []Group {
 func (b *books) byBank(rows []Row) []Group {
 	groups := map[string]*Group{}
 	for _, row := range rows {
-		key := strings.ToLower(row.Bank)
+		key := bankGroupID(row.Bank)
 		if groups[key] == nil {
-			groups[key] = &Group{ID: "bank:" + key, Name: row.Bank}
+			groups[key] = &Group{ID: key, Name: row.Bank}
 		}
 		groups[key].Rows = append(groups[key].Rows, row)
 	}

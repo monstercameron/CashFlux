@@ -3,6 +3,7 @@
 package accounts_test
 
 import (
+	"errors"
 	"math"
 	"reflect"
 	"testing"
@@ -79,4 +80,43 @@ func TestAStatementOfAMistypedYearIsRefused(t *testing.T) {
 	s := statement(0, 18)
 	s.Day = time.Date(202, time.March, 1, 0, 0, 0, 0, time.UTC)
 	refuses(t, f, "keep", []string{"day=kernel.problem.day"}, func() error { return dropRec(api.KeepStatement(t.Context(), "checking", s)) })
+}
+
+// Every group that the page shows can be folded, however the accounts are grouped, and no other.
+func TestOnlyAGroupOfThePageIsFolded(t *testing.T) {
+	f, api := organised(t)
+	ctx := t.Context()
+	spare := record(t, f, kernel.Accounts, "spare")
+	spare.Institution = "Élan Bank"
+	kerneltest.Seed(t, f, kernel.Accounts, spare)
+	folded := 0
+	for _, by := range []accounts.Grouping{accounts.ByKind, accounts.ByBank, accounts.ByGroup} {
+		for _, side := range page(t, api, accounts.View{By: by}).Sides {
+			for _, group := range side.Groups {
+				if _, err := api.SetFolded(ctx, group.ID, true); err != nil {
+					t.Errorf("%s, %q: %v", by, group.ID, err)
+				}
+				folded++
+			}
+		}
+		for _, side := range page(t, api, accounts.View{By: by}).Sides {
+			for _, group := range side.Groups {
+				if !group.Folded {
+					t.Errorf("%s: %q is not folded", by, group.ID)
+				}
+			}
+		}
+	}
+	if folded < 8 {
+		t.Errorf("only %d groups were tried", folded)
+	}
+	before := f.Store.Dump()
+	for _, id := range []string{"deleted", "own:", "own:gold", "all:cash", "bank:nobody", "bank", " ", "checking"} {
+		if _, err := api.SetFolded(ctx, id, true); !errors.Is(err, kernel.ErrNotFound) {
+			t.Errorf("%q: %v", id, err)
+		}
+	}
+	if !reflect.DeepEqual(before, f.Store.Dump()) {
+		t.Error("a group that is not there left something behind")
+	}
 }

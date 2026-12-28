@@ -4,7 +4,10 @@ package accounts
 
 import (
 	"context"
+	"fmt"
+	"slices"
 
+	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 )
@@ -27,8 +30,36 @@ func (s service) SetFolded(ctx context.Context, groupID string, folded bool) (ke
 		if !folded {
 			return kernel.ClearValue(tx, kernel.SettingValues, key)
 		}
+		if there, err := hasGroup(tx, groupID); err != nil {
+			return err
+		} else if !there {
+			return fmt.Errorf("%w: group %q of the page", kernel.ErrNotFound, groupID)
+		}
 		return kernel.SetValue(tx, kernel.SettingValues, key, isFolded)
 	})
+}
+
+// hasGroup reports whether the page can have a group with an id: a group of the household, the accounts without one, a
+// kind of account on one of its sides, or a bank that holds an account.
+func hasGroup(r kernel.Reader, groupID string) (bool, error) {
+	if _, own, err := kernel.Get(r, kernel.AccountGroups, groupID); groupID == "" || own || err != nil {
+		return err == nil, err
+	}
+	for _, kind := range accountkind.All() {
+		if groupID == kindGroupID(YouOwn, kind) || groupID == kindGroupID(YouOwe, kind) {
+			return true, nil
+		}
+	}
+	b := books{banks: map[string]domain.Institution{}}
+	banks, err := kernel.List(r, kernel.Institutions)
+	if err != nil {
+		return false, err
+	}
+	for _, bank := range banks {
+		b.banks[bank.ID] = bank
+	}
+	accounts, err := kernel.List(r, kernel.Accounts)
+	return slices.ContainsFunc(accounts, func(a domain.Account) bool { return groupID == bankGroupID(b.bank(a)) }), err
 }
 
 func (s service) SetGrouping(ctx context.Context, by Grouping) (kernel.Receipt, error) {
