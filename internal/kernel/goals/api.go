@@ -415,6 +415,9 @@ type OutcomeAsk struct {
 	GoalID  string
 	Monthly *money.Money
 	Extra   *money.Money
+	// ToSave refuses the Monthly that SetPlan refuses, which is nothing a month. Without it nothing is an answer
+	// like any other: the goal is never reached.
+	ToSave bool
 	// PausedUntil is the first day it asks for money again.
 	PausedUntil time.Time
 }

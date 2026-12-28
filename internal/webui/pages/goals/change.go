@@ -89,10 +89,7 @@ func (p *page) tryingFor(ctx context.Context, first goals.Goal, now rx.Getter[go
 				out, err := p.area.Outcome(ctx, goals.OutcomeAsk{GoalID: first.ID, Extra: d.Monthly})
 				return outcome(out), err
 			}
-			if !d.Monthly.IsPositive() {
-				return nil, &kernel.InvalidError{Problems: []kernel.Problem{{Field: "amount", Code: goals.ProblemMonthly}}}
-			}
-			out, err := p.area.Outcome(ctx, goals.OutcomeAsk{GoalID: first.ID, Monthly: d.Monthly})
+			out, err := p.area.Outcome(ctx, goals.OutcomeAsk{GoalID: first.ID, Monthly: d.Monthly, ToSave: true})
 			return outcome(out), err
 		},
 		Save: func(ctx context.Context, d plan) (kernel.Receipt, error) {

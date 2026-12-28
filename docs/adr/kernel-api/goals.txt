@@ -479,6 +479,9 @@ Draft*Draft
 GoalIDstring
 Monthly*money.Money
 Extra*money.Money
+// ToSave refuses the Monthly that SetPlan refuses, which is nothing a month. Without it nothing is an answer
+// like any other: the goal is never reached.
+ToSavebool
 // PausedUntil is the first day it asks for money again.
 PausedUntiltime.Time
 }

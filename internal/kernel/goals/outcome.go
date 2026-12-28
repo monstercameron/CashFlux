@@ -65,7 +65,7 @@ func (s service) Outcome(ctx context.Context, asked OutcomeAsk) (Outcome, error)
 			return out, err
 		case asked.Monthly == nil || asked.Monthly.Currency != goalCurrency(tried):
 			return Outcome{}, nil
-		case asked.Monthly.IsNegative():
+		case asked.Monthly.IsNegative(), asked.ToSave && asked.Monthly.IsZero():
 			return Outcome{}, problem("amount", ProblemMonthly)
 		case asked.Monthly.ExceedsMax():
 			return Outcome{}, problem("amount", ProblemTooLarge)
