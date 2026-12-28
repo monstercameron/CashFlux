@@ -174,7 +174,11 @@ func check(r kernel.Reader, today time.Time) ([]Finding, error) {
 	}
 	var out []Finding
 	for _, thing := range wrong {
-		out = append(out, Finding{ID: string(FindingWrong) + ":" + string(thing.Kind) + ":" + thing.ID, Kind: FindingWrong, Name: thing.Name, Count: 1, Wrong: &thing})
+		next := Finding{ID: string(FindingWrong) + ":" + string(thing.Kind) + ":" + thing.ID, Kind: FindingWrong, Name: thing.Name, Count: 1, Wrong: &thing}
+		if thing.Kind == WrongRate {
+			next.Href = "/settings?view=currencies&open=" + url.QueryEscape(thing.ID)
+		}
+		out = append(out, next)
 	}
 	for _, id := range found.order {
 		out = append(out, *found.all[id])

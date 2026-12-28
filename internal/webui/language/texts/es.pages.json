@@ -9064,6 +9064,7 @@
 		"web.value.none": "vacío",
 		"web.viewOnly": "Puedes mirar esta página, pero no cambiarla.",
 		"web.wrong.look": "Verlo en Ajustes",
+		"web.wrong.rate": "El tipo de cambio guardado para {name} no puede ser correcto, así que los importes en {name} no se cuentan hasta que lo vuelvas a introducir.",
 		"web.wrong.saved.debts": "No se puede leer tu plan para pagar las deudas, así que cuenta el orden habitual, sin nada extra.",
 		"web.wrong.saved.everyday": "No se pueden leer los importes por mes para el gasto cotidiano, así que cuenta el habitual.",
 		"web.wrong.saved.keep": "No se puede leer la cantidad que quieres conservar, así que no se reserva nada para ella.",

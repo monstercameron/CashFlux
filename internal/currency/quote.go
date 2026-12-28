@@ -14,6 +14,24 @@ import (
 // beyond every real currency, so what is longer is a slip of the hand.
 const quoteDigits = 12
 
+// smallest and largest are the ends of what ParseQuote reads. Every real rate is far within them.
+var smallest, largest = mustRate("1e-12"), mustRate("1e12")
+
+func mustRate(text string) money.Rate {
+	rate, err := money.ParseRate(text)
+	if err != nil {
+		panic(err)
+	}
+	return rate
+}
+
+// Likely reports whether a stored rate can be one: it is none that nobody could have typed, such as the 1e15 or the
+// -1 of a damaged file, with which amounts would not add up any more. Zero is how earlier versions stored that there
+// is no rate.
+func Likely(rate money.Rate) bool {
+	return rate.Sign() == 0 || rate.Cmp(smallest) >= 0 && rate.Cmp(largest) < 0
+}
+
 // ErrNotAQuote is returned by ParseQuote for a text that is no rate.
 var ErrNotAQuote = errors.New("currency: a rate is a number above zero with at most 12 digits before and 12 after the decimals")
 

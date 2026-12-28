@@ -28,6 +28,9 @@ const (
 	// Saved is a saved choice or list that nobody can read. Its ID is the name of the value, and its Name is one
 	// of the Words.
 	Saved Kind = "saved"
+	// Rate is an exchange rate that nobody can read, or that can't be right. Its ID and Name are the currency.
+	// Every page leaves out what is in it, as if there were no rate.
+	Rate Kind = "rate"
 )
 
 // Word names a saved value. The copy of the app has a text for each.
@@ -121,7 +124,20 @@ var words = []struct {
 }
 
 // Of returns all of them, what figures depend on first.
-func Of(r kernel.Reader, _ time.Time) ([]Thing, error) { return saved(r) }
+func Of(r kernel.Reader, _ time.Time) ([]Thing, error) {
+	household, err := kernel.Settings(r)
+	if err != nil {
+		return nil, err
+	}
+	var out []Thing
+	for _, code := range household.Unreadable() {
+		if code != household.BaseCurrency {
+			out = append(out, Thing{Kind: Rate, ID: code, Name: code})
+		}
+	}
+	values, err := saved(r)
+	return append(out, values...), err
+}
 
 func saved(r kernel.Reader) ([]Thing, error) {
 	var out []Thing

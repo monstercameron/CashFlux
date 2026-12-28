@@ -222,6 +222,7 @@ const WeekMonday
 const WeekSaturday
 const WeekSunday
 const Weekly
+const WrongRate
 const WrongSaved
 func (k FindingKind) Calm() bool
 func (s SyncState) Waits() bool

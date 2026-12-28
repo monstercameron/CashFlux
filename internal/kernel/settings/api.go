@@ -428,3 +428,6 @@ type Wrong = unusable.Thing
 
 // WrongSaved is a saved choice or list that nobody can read. Renew puts the usual one in its place.
 const WrongSaved = unusable.Saved
+
+// WrongRate is an exchange rate that nobody can read or that can't be right. SetRate puts another in its place.
+const WrongRate = unusable.Rate

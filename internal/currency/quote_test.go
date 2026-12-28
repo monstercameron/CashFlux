@@ -127,3 +127,18 @@ func rate(t *testing.T, text string) money.Rate {
 	}
 	return rate
 }
+
+func TestLikely(t *testing.T) {
+	for text, want := range map[string]bool{
+		"1.0837": true, "0": true, "140000000000": true, "0.000000000001": true, "999999999999.999": true, // a coin in rials
+		"1e12": false, "1e15": false, "0.0000000000001": false, "-1": false, "-0.5": false,
+	} {
+		rate, err := money.ParseRate(text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := Likely(rate); got != want {
+			t.Errorf("%s: %v", text, got)
+		}
+	}
+}

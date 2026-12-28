@@ -97,3 +97,22 @@ func sameJSON(t *testing.T, a, b []byte) bool {
 	}
 	return reflect.DeepEqual(x, y)
 }
+
+// A rate that no currency has is as unusable as one that is no number, and stays in the file as it is.
+func TestARateThatCannotBeRightConvertsNothing(t *testing.T) {
+	const stored = `{"baseCurrency":"USD","fxRates":{"CHF":-1,"EUR":1000000000000000,"JPY":0.0067},"pastRates":[{"until":"2026-01-01T00:00:00Z","base":"USD","rates":{"EUR":1000000000000000,"JPY":0.0066}}]}`
+	var s Settings
+	if err := json.Unmarshal([]byte(stored), &s); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Unreadable(); strings.Join(got, " ") != "CHF EUR" || len(s.FXRates) != 1 || len(s.PastRates[0].Rates) != 1 {
+		t.Errorf("without a rate: %v, with one: %v, before: %v", got, s.FXRates, s.PastRates)
+	}
+	if got := s.UnreadRate("EUR"); got != "1000000000000000" {
+		t.Errorf("EUR is said to have %q", got)
+	}
+	written, err := json.Marshal(s)
+	if err != nil || !strings.Contains(string(written), `"EUR":1000000000000000`) || !strings.Contains(string(written), `"CHF":-1`) {
+		t.Errorf("written as %s, %v", written, err)
+	}
+}

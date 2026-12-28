@@ -8,6 +8,7 @@ import "github.com/monstercameron/GoWebFrameWerks/i18n"
 var Copy = i18n.Catalog{
 	Messages: map[string]string{
 		"web.wrong.look": "Look at it in Settings",
+		"web.wrong.rate": "The saved exchange rate for {name} can't be right, so amounts in {name} are left out until you enter it again.",
 
 		"web.wrong.saved.preferences": "Your saved preferences can't be read. CashFlux uses the usual ones, so some figures can be different.",
 		"web.wrong.saved.paid":        "The list of bills you marked as paid can't be read, so some bills can show as not paid.",

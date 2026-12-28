@@ -20,7 +20,7 @@ type Past struct {
 	Rates map[string]money.Rate `json:"rates,omitempty"`
 }
 
-// UnmarshalJSON leaves out a rate that this version can't read: it is as if nobody had known it then.
+// UnmarshalJSON leaves out a rate that this version can't read, or that can't be right: it is as if nobody had known it then.
 func (p *Past) UnmarshalJSON(data []byte) error {
 	var in struct {
 		Until time.Time                  `json:"until"`
@@ -33,7 +33,7 @@ func (p *Past) UnmarshalJSON(data []byte) error {
 	*p = Past{Until: in.Until, Base: in.Base}
 	for code, raw := range in.Rates {
 		var rate money.Rate
-		if json.Unmarshal(raw, &rate) != nil {
+		if json.Unmarshal(raw, &rate) != nil || !Likely(rate) {
 			continue
 		}
 		if p.Rates == nil {

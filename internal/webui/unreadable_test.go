@@ -6,6 +6,7 @@ package webui
 
 import (
 	"context"
+	"encoding/json"
 	"maps"
 	"os"
 	"regexp"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/settings"
 )
 
 // notLoaded are the words of a page, or of a part of one, that did not open.
@@ -73,6 +75,38 @@ func TestEveryPageOpensWithoutTheSavedValues(t *testing.T) {
 			}
 			if text != `{"a":1}` && !strings.Contains(said, "saved things can") {
 				t.Errorf("%s with %s for every saved value does not say so", address, text)
+			}
+		}
+	}
+}
+
+// An exchange rate that no currency has is as good as none on every page, and the app says which one it is. What was
+// saved instead of the main currency closes no page either.
+func TestEveryPageOpensWithARateThatCannotBeRight(t *testing.T) {
+	for i, c := range []struct{ settings, says string }{
+		{`{"baseCurrency":"USD","fxRates":{"EUR":1e15,"JPY":0.00671}}`, "The saved exchange rate for EUR can"},
+		{`{"baseCurrency":"USD","fxRates":{"EUR":-1,"JPY":0.00671},"pastRates":[{"until":"2026-03-01T00:00:00Z","base":"USD","rates":{"EUR":1e15,"JPY":1e-15}}]}`, "The saved exchange rate for EUR can"},
+		{`{"baseCurrency":"ZZZ","fxRates":{"EUR":1.0837}}`, ""},
+		{`{}`, ""},
+	} {
+		ds := livedBooks()
+		ds.Settings = settings.Settings{}
+		if err := json.Unmarshal([]byte(c.settings), &ds.Settings); err != nil {
+			t.Fatal(err)
+		}
+		app, addresses := newLived(t, ds, dayOf(2026, 3, 18).Add(12*time.Hour)), wholeApp()
+		if i > 0 { // the others differ only in what a page adds up, which it does without its drawers
+			addresses = slices.Concat(slices.Collect(maps.Values(alwaysOpen))...)
+		}
+		for _, address := range addresses {
+			said := app.open(t, address, "en").HTML()
+			for _, bad := range notLoaded {
+				if strings.Contains(said, bad) {
+					t.Errorf("%s with %s: %s", address, c.settings, bad)
+				}
+			}
+			if !strings.Contains(said, c.says) {
+				t.Errorf("%s with %s does not say %q", address, c.settings, c.says)
 			}
 		}
 	}

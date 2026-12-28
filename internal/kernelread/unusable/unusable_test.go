@@ -3,6 +3,7 @@
 package unusable_test
 
 import (
+	"encoding/json"
 	"errors"
 	"reflect"
 	"testing"
@@ -60,6 +61,16 @@ func TestSavedValuesThatNobodyCanRead(t *testing.T) {
 		if got := found(t, f); !reflect.DeepEqual(got, want) {
 			t.Errorf("%s = %s: got %+v, want %+v", c.name, c.text, got, want)
 		}
+	}
+}
+
+// A rate that no currency has is named by its currency. The main currency needs none.
+func TestRatesThatCannotBeRight(t *testing.T) {
+	f := kerneltest.New(t)
+	f.Store.Write(t, "settings", "app", json.RawMessage(`{"baseCurrency":"USD","fxRates":{"EUR":1e15,"JPY":0.0067,"USD":-1,"CHF":"soon"}}`))
+	want := []unusable.Thing{{Kind: unusable.Rate, ID: "CHF", Name: "CHF"}, {Kind: unusable.Rate, ID: "EUR", Name: "EUR"}}
+	if got := found(t, f); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
 	}
 }
 

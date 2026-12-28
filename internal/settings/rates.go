@@ -55,7 +55,8 @@ func (s *Settings) UnmarshalJSON(data []byte) error {
 }
 
 // ReadRates reads exchange rates as they are stored. One that can't be read, from a later version or a
-// damaged file, does not spoil the others: it is returned as it was written.
+// damaged file, and one that can't be right (currency.Likely) do not spoil the others: they are returned as they
+// were written.
 func ReadRates(data []byte) (rates map[string]money.Rate, unread map[string]json.RawMessage, err error) {
 	var stored map[string]json.RawMessage
 	if err := json.Unmarshal(data, &stored); err != nil || stored == nil {
@@ -64,7 +65,7 @@ func ReadRates(data []byte) (rates map[string]money.Rate, unread map[string]json
 	rates = make(map[string]money.Rate, len(stored))
 	for code, raw := range stored {
 		var rate money.Rate
-		if json.Unmarshal(raw, &rate) == nil {
+		if json.Unmarshal(raw, &rate) == nil && currency.Likely(rate) {
 			rates[code] = rate
 			continue
 		}
