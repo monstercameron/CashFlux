@@ -100,6 +100,7 @@ func Get[T any](r Reader, c Collection[T], id string) (T, bool, error)
 func HasAny[T any](r Reader, c Collection[T]) (bool, error)
 func HeirKey(personID string) string
 func InHistory(table, id string) bool
+func IsUnreadable(err error) bool
 func Keep(name string, tables []string, rules ...func(r Reader, touched Touched) ([]Breach, error)) Hook
 func KeepOnUndo(name string, tables []string, rules ...func(r Reader, touched Touched) ([]Breach, error)) Hook
 func KeepsNames(table, name string) bool

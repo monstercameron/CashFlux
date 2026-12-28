@@ -83,6 +83,27 @@ func TestUnreadableRecordsStopACommand(t *testing.T) {
 	}
 }
 
+// A saved value that nobody can read stops only the workflow that needs it. What somebody enters is saved, and the page
+// says why the workflow does nothing.
+func TestAnUnreadableValueStopsOnlyTheWorkflow(t *testing.T) {
+	f, api := members(t, flow("rich", workflow.TriggerTxnAdded, when("net_worth > -1000000"), todo("Celebrate")), flow("plain", workflow.TriggerTxnAdded, todo("Look at {payee}")))
+	unreadable(f)
+	f.Store.Write(t, "settingskv", "cashflux:prefs", "{")
+	change(t, f, func(tx *kernel.Tx) error {
+		return kernel.Put(tx, kernel.Transactions, purchase("1", "Shop", -500))
+	})
+	if got := kerneltest.All(t, f, kernel.Tasks); len(got) != 1 || got[0].Title == "Celebrate" {
+		t.Errorf("only the plain workflow can work, got %+v", got)
+	}
+	if _, err := api.Page(t.Context()); err != nil {
+		t.Errorf("the page does not open: %v", err)
+	}
+	run, err := api.Try(t.Context(), formOf(t, api, workflows.Seed{WorkflowID: "rich"}).Draft)
+	if err != nil || run.Reason != kernel.ProblemUnreadable || !run.Failed {
+		t.Errorf("a rehearsal says %+v, %v", run, err)
+	}
+}
+
 // The pages stop at it as well instead of showing half of the truth.
 func TestUnreadableRecordsStopThePages(t *testing.T) {
 	reads := map[string]func(*testing.T, workflows.API, workflows.Form) error{
@@ -126,7 +147,7 @@ func TestUnreadableRecordsStopThePages(t *testing.T) {
 		{"accounts", "broken", append([]string{"runs", "round-up", "run"}, everything...)},
 		{"categories", "broken", append([]string{"runs", "round-up", "run"}, everything...)},
 		{"settings", "app", append([]string{"runs", "round-up", "run"}, everything...)},
-		{"settingskv", "cashflux:prefs", []string{"try", "add", "edit", "turn on", "round-up", "forget", "run"}}, // only looking goes on, with the usual preferences
+		{"settingskv", "cashflux:prefs", []string{"add", "edit", "turn on", "round-up", "forget", "run"}}, // looking goes on, with the usual preferences
 		{"customfielddefs", "broken", everything},
 		{"transactions", "broken", everything},
 		{"goals", "broken", everything},

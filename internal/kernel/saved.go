@@ -85,6 +85,12 @@ func MayGuess(r Reader, name string) error {
 	return &InvalidError{Problems: []Problem{{Code: ProblemUnreadable}}}
 }
 
+// IsUnreadable reports whether a command, or the rehearsal of one, stopped at a value that nobody can read.
+func IsUnreadable(err error) bool {
+	var refused *InvalidError
+	return errors.As(err, &refused) && slices.ContainsFunc(refused.Problems, func(p Problem) bool { return p.Code == ProblemUnreadable })
+}
+
 // broken reports whether text was once JSON and is not any more, as after a file was cut off.
 func broken(raw string) bool {
 	raw = strings.TrimSpace(raw)

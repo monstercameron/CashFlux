@@ -181,7 +181,8 @@ func waiting(r kernel.Reader, event workflow.TriggerKind) ([]workflow.Workflow, 
 }
 
 // happen carries out the workflows that wait for an occasion. One whose condition cannot be
-// evaluated does nothing: the page shows what is wrong with it. That an amount could not be compared is
+// evaluated, because of itself or of a saved value that nobody can read, does nothing: the page shows what is wrong
+// with it, and what somebody just entered is saved all the same. That an amount could not be compared is
 // recorded, because nothing is wrong with such a workflow.
 func (e *engine) happen(flows []workflow.Workflow, at func(workflow.Workflow) (occasion, error)) error {
 	for _, w := range flows {
@@ -193,7 +194,7 @@ func (e *engine) happen(flows []workflow.Workflow, at func(workflow.Workflow) (o
 		if unrated, ok := err.(unratedError); ok {
 			err = e.notCompared(w, what, unrated.currency)
 		}
-		if err != nil && !isBroken(err) {
+		if _, unread := err.(unreadError); err != nil && !unread && !isBroken(err) {
 			return err
 		}
 	}
@@ -208,6 +209,20 @@ func (e brokenError) Error() string { return "evaluate condition: " + e.cause.Er
 func isBroken(err error) bool {
 	_, ok := err.(brokenError)
 	return ok
+}
+
+// unreadError means that a workflow needs a saved value that nobody can read. What it did was taken back.
+type unreadError struct{ cause error }
+
+func (e unreadError) Error() string { return e.cause.Error() }
+func (e unreadError) Unwrap() error { return e.cause }
+
+// unread makes an unreadError of an error that is one.
+func unread(err error) error {
+	if kernel.IsUnreadable(err) {
+		return unreadError{err}
+	}
+	return err
 }
 
 // unratedError means that a condition compares the amount of a transaction whose currency has no exchange
@@ -278,7 +293,7 @@ func (e *engine) perform(w workflow.Workflow, at occasion) (workflow.Run, error)
 	}
 	ctx, err := e.facts.context(w, at.transaction)
 	if err != nil {
-		return run, err
+		return run, unread(err)
 	}
 	if run.Effects, run.Matched, err = workflow.Plan(w, ctx); err != nil {
 		return run, whyBroken(w, at.transaction, ctx, err)
@@ -296,7 +311,7 @@ func (e *engine) perform(w workflow.Workflow, at occasion) (workflow.Run, error)
 		return !slices.ContainsFunc(run.Effects, isFailed), nil
 	})
 	if err != nil || !slices.ContainsFunc(run.Effects, isFailed) {
-		return run, err
+		return run, unread(err)
 	}
 	e.once = before
 	e.forget()

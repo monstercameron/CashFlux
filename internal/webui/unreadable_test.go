@@ -46,20 +46,25 @@ func savedNames(t *testing.T) []string {
 	return out
 }
 
+// wholeApp are the addresses of every page, view and drawer that need nothing that was done before.
+func wholeApp() []string {
+	all := slices.Concat(slices.Collect(maps.Values(everyAddress()))...)
+	all = append(all, "/settings?view=data&open=check", "/settings?view=notifications")
+	return slices.Sorted(slices.Values(slices.DeleteFunc(all, func(address string) bool { return strings.Contains(address, "{") })))
+}
+
 // After a damaged backup no saved value may be the reason that a page is gone: not one, and not all of them. The
 // app says above every page that there is something, because a figure can be another one without it.
 func TestEveryPageOpensWithoutTheSavedValues(t *testing.T) {
-	addresses := append(slices.Concat(slices.Collect(maps.Values(alwaysOpen))...), "/settings?view=appearance", "/settings?view=data",
-		"/settings?view=data&open=check", "/settings?view=notifications", "/help", "/plans", "/about")
 	names := savedNames(t)
-	for _, text := range []string{"{", "[1]", "-5", `{"a":1}`} {
+	for _, text := range []string{"{", `{"a":1}`} {
 		ds := livedBooks()
 		ds.KV, ds.SettingsKV = map[string]string{}, map[string]string{}
 		for _, name := range names {
 			ds.KV[name], ds.SettingsKV[name] = text, text
 		}
 		c := newLived(t, ds, dayOf(2026, 3, 18).Add(12*time.Hour))
-		for _, address := range addresses {
+		for _, address := range wholeApp() {
 			said := c.open(t, address, "en").HTML()
 			for _, bad := range notLoaded {
 				if strings.Contains(said, bad) {

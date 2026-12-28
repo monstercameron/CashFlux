@@ -361,6 +361,10 @@ func (v view) try(w workflow.Workflow, known names) (Run, error) {
 		run.Problem, run.ProblemArgs = known.reason(v.home, w)
 		err = nil
 	}
+	if kernel.IsUnreadable(err) {
+		run = begin(w, at, v.now)
+		run.Problem, err = kernel.ProblemUnreadable, nil
+	}
 	if err != nil {
 		return Run{}, err
 	}
