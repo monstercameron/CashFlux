@@ -4,6 +4,13 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: The same days from the bank on two devices
+Two devices that import files with the same days make the same records by themselves. When the app found one payment
+for a due date on each device, one match gives way without a question, and the history of the other command no longer
+claims it; a match that a person set wins. Leaving that out while reading the history failed the kernel's model
+test, so the sync corrects the entry itself. Only a file of an account counts as what the bank of that account
+listed, because each bank dates a transfer on its own day. `SyncMatches.tla` is new, and `Import.tla` covers two devices.
+
 ## 2026-12-28: From which day a change of a budget holds
 The page of a coming month moved the day of a change back to the start of its quarter. One function,
 `budgeting.ViewPeriod.Own`, now says from which day a change holds, and every way to change a budget asks it.
