@@ -1065,12 +1065,23 @@ func TestS1ExactDropReportsForAllThreeChoicesAndRedoneIdenticalCommands(t *testi
 	})
 }
 
+// sameDayFor returns by how much to turn the clock back so that a while from now is still the same day. Two devices that
+// post the bills of two days differ, and shortly before midnight an hour later is another day.
+func sameDayFor(while time.Duration) time.Duration {
+	now := time.Now()
+	if later := now.Add(while + 5*time.Minute); later.YearDay() != now.YearDay() {
+		return -2 * while
+	}
+	return 0
+}
+
 // S2: Paid marks differing only by timestamp compare equal; identical automatic bill posting on
 // two devices at different times (or daily vs weekly openings) settles without a conflict.
 func TestS2IdenticalBillPostingAtDifferentTimesProducesNoConflict(t *testing.T) {
 	t.Run("same-bills-posted-60-minutes-apart-no-conflict", func(t *testing.T) {
 		r2WithTimeout(t, 90*time.Second, func(ctx context.Context) {
 			var jump atomic.Int64
+			jump.Store(int64(sameDayFor(60 * time.Minute)))
 			clock := func() time.Time { return time.Now().Add(time.Duration(jump.Load())) }
 			srv := newR2ServerWay(t, false)
 			aDev := bootR2Device(t, ctx, srv, "s2a-a", r2BootOpts{setPasscode: true})
@@ -1168,6 +1179,7 @@ func TestS2IdenticalBillPostingAtDifferentTimesProducesNoConflict(t *testing.T) 
 	t.Run("same-bills-posted-60-min-apart-plus-real-diff-hides-bills-from-differs", func(t *testing.T) {
 		r2WithTimeout(t, 90*time.Second, func(ctx context.Context) {
 			var jump atomic.Int64
+			jump.Store(int64(sameDayFor(60 * time.Minute)))
 			clock := func() time.Time { return time.Now().Add(time.Duration(jump.Load())) }
 			srv := newR2ServerWay(t, false)
 			aDev := bootR2Device(t, ctx, srv, "s2d-a", r2BootOpts{setPasscode: true})
