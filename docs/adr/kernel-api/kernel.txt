@@ -317,8 +317,8 @@ giveTurnfunc(ctx context.Context) error
 // contents are deleted. It is taken before commands.
 filesMusync.Mutex
 commandssync.Mutex
-// entryAt is the time of the last entry. Two commands never have the same, so that the history
-// is in the order things happened.
+// entryAt is the time of the last command that has an entry. Two never have the same, so that the
+// history is in the order things happened. An entry can be later than that, see Tx.after.
 entryAttime.Time
 
 notifyMusync.Mutex
