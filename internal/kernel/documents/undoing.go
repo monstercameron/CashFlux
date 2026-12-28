@@ -77,7 +77,26 @@ func (in *imported) undone(tx *kernel.Tx) error {
 	if err := in.inherit(tx, heirs, 0); err != nil {
 		return err
 	}
-	return in.leave(tx, own, stay)
+	if err := in.leave(tx, own, stay); err != nil {
+		return err
+	}
+	return endHalves(tx)
+}
+
+// endHalves ends the transfers of which this Undo took one side away while the other one stays: the payment of a
+// file stays, and the side that somebody had made for it later went with that change.
+func endHalves(tx *kernel.Tx) error {
+	changed, err := kernel.Deltas(tx, kernel.Transactions)
+	if err != nil {
+		return err
+	}
+	gone := map[string]domain.Transaction{}
+	for _, d := range changed {
+		if d.After == nil {
+			gone[d.ID] = *d.Before
+		}
+	}
+	return disband(tx, gone)
 }
 
 // had returns the transactions of this import before the Undo. One that somebody had deleted before this

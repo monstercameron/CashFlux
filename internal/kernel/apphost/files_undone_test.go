@@ -276,3 +276,26 @@ func TestAnUndoneImportIsNoDeletedPayment(t *testing.T) {
 		t.Errorf("the next file asks about payments that nobody deleted: %+v", r.Lines)
 	}
 }
+
+// A transfer that somebody had made of the payment goes with the import, and with it the side that this made in the other
+// account. What stays, because a later file has it, is a payment of its own and spending, not half of a transfer.
+func TestUndoingAnImportLeavesNoHalfOfATransfer(t *testing.T) {
+	e := joinHome(t)
+	first := e.imports("one", septFile)
+	at := slices.IndexFunc(e.app.Transactions(), func(t domain.Transaction) bool { return t.Desc == "GYM" })
+	gym, arrives := e.app.Transactions()[at], money.New(30_00, "USD")
+	e.done(e.host.Transactions.MakeTransfer(e.ctx, transactions.Pairing{Transaction: e.refOf(gym.ID), NewID: "arrived", AccountID: "sav", Received: &arrives}))
+	e.imports("two", laterFile)
+	before := e.stored()
+
+	e.now = e.now.Add(time.Minute)
+	e.undoInActivity(first.EntryID)
+	left, there, err := e.app.Store().GetTransaction(gym.ID)
+	if err != nil || !there || left.IsTransfer() || left.TransferGroupID != "" || left.SourceDocID != "two" || left.Amount != gym.Amount {
+		t.Errorf("%+v stays of the transfer, %v", left, err)
+	}
+	if a, sav := e.balance("a"), e.balance("sav"); a != 1000_00-42_00 || sav != 1000_00 {
+		t.Errorf("Checking holds %d and Savings %d", a, sav)
+	}
+	e.again(first.EntryID, before, e.stored())
+}
