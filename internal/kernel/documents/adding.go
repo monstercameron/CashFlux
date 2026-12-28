@@ -5,12 +5,14 @@ package documents
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/importtrail"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/moneyback"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
@@ -87,6 +89,9 @@ func (in *imported) add(tx *kernel.Tx, c compared) error {
 			if err := v.book(tx, done); err != nil {
 				return err
 			}
+			if err := v.keepApart(tx); err != nil {
+				return err
+			}
 		}
 		if err := v.bookPurchase(tx, done); err != nil {
 			return err
@@ -108,6 +113,20 @@ func (v *verdict) paidFrom() string {
 		return v.pay[0].AccountID
 	}
 	return ""
+}
+
+// keepApart remembers what a person was shown when they said that the line is a payment of its own, so that Duplicates
+// does not ask the same again.
+func (v *verdict) keepApart(tx *kernel.Tx) error {
+	if v.answer == nil || v.answer.Kind != Separate {
+		return nil
+	}
+	for _, other := range v.answer.Beside {
+		if err := errors.Join(kernelread.KeepApart(tx, v.plan.ID, []string{other}), kernelread.KeepApart(tx, other, []string{v.plan.ID})); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // book stores the transaction of a new line, and makes the other side of a transfer.

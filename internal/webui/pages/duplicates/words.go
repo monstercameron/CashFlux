@@ -122,7 +122,7 @@ func reasons(ctx context.Context, g duplicates.Comparison) []design.Sentence {
 	switch g.Why {
 	case duplicates.WhyTransfers:
 		shared = "transfer"
-	case duplicates.WhyTransferAndFile, duplicates.WhyBillDays:
+	case duplicates.WhyTransferAndFile, duplicates.WhyBillDays, duplicates.WhyOtherName, duplicates.WhyBillTyped:
 		shared = "amount"
 	}
 	if !g.LastDay.Equal(g.Day) {

@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/importtrail"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/settings"
@@ -269,6 +270,28 @@ func TestATypedPaymentWithAnotherNameOrDayIsAskedAbout(t *testing.T) {
 	// The answer is remembered.
 	if r = h.read("again", "checking", "06/15/2026,SQ *BLUE BTL,-5.50\n"); r.Counts != (Counts{Lines: 1, Here: 1}) {
 		t.Errorf("got %+v", r.Counts)
+	}
+}
+
+// Duplicates lists the same pair when nobody was asked: another device imported the file. Here somebody answered.
+func TestWhatIsAnotherPaymentIsNoQuestionOnDuplicates(t *testing.T) {
+	for _, asked := range []bool{true, false} {
+		h := newHome(t)
+		if asked {
+			h.typed("hand", on(time.June, 13), "Blue Bottle", -5_50)
+		}
+		r := h.read("june", "checking", "06/15/2026,SQ *BLUE BTL,-5.50\n")
+		if asked {
+			h.decide("june", Decision{Kind: Separate}, r.Lines.Need[0].ID)
+		}
+		h.add("june")
+		if !asked {
+			h.typed("hand", on(time.June, 13), "Blue Bottle", -5_50)
+		}
+		all, err := kernel.Query(t.Context(), h.Kernel, kernelread.KeptCopies)
+		if err != nil || len(all) != 1 || all[0].Apart != asked {
+			t.Errorf("asked %v: got %+v, %v", asked, all, err)
+		}
 	}
 }
 

@@ -32,7 +32,7 @@ func (s service) KeepApart(ctx context.Context, group []Entry) (kernel.Receipt, 
 		}
 		ids := entryIDs(copies.Entries)
 		for i, id := range ids {
-			if err := keepApart(tx, id, append(append([]string{}, ids[:i]...), ids[i+1:]...)); err != nil {
+			if err := kernelread.KeepApart(tx, id, append(append([]string{}, ids[:i]...), ids[i+1:]...)); err != nil {
 				return err
 			}
 		}

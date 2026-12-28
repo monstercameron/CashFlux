@@ -29,7 +29,7 @@ func TestCopies(t *testing.T) {
 		case "filed":
 			entry.Source, entry.SourceDocID = domain.TxnSourceImported, "march"
 		case "alone":
-			entry.Desc = "Cafe"
+			entry.Desc, entry.Date = "Cafe", day(25)
 		}
 		kerneltest.Seed(t, f, kernel.Transactions, entry)
 	}

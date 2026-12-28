@@ -178,7 +178,7 @@ func (b *books) filesOf(copies dedupe.Copies) (file, other string) {
 	switch copies.Reason {
 	case dedupe.TwoFiles:
 		return b.files[entries[0].From.SourceDocID], b.files[entries[1].From.SourceDocID]
-	case dedupe.TypedAndFile, dedupe.BillAndFile, dedupe.SameFile, dedupe.Days, dedupe.BillDays, dedupe.TransferAndFile:
+	case dedupe.TypedAndFile, dedupe.BillAndFile, dedupe.SameFile, dedupe.Days, dedupe.BillDays, dedupe.OtherName, dedupe.TransferAndFile:
 		for _, e := range entries {
 			if e.To == nil && e.From.SourceDocID != "" {
 				file = b.files[e.From.SourceDocID]

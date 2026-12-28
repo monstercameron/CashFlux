@@ -188,6 +188,36 @@ func (f *finder) billDays() []pair {
 	return near(bills, file, BillDays)
 }
 
+// otherNames pairs what somebody wrote down with an entry of a file that is called differently, for a bank has its own
+// name for many shops, and with what a bill added, unless it is known to have paid another due date. An import asks
+// about the same pairs, but it can only ask about what its own device had.
+func (f *finder) otherNames() []pair {
+	typed, file, bills := map[alike][]row{}, map[alike][]row{}, map[alike][]row{}
+	for i, e := range f.entries {
+		if e.To != nil {
+			continue
+		}
+		list := typed
+		switch {
+		case onlyFile(e.From):
+			list = file
+		case byBill(e.From):
+			list = bills
+		case !waits(e.From):
+			continue
+		}
+		key := alikeOf(&e.From)
+		list[key] = append(list[key], row{i, f.days[i]})
+	}
+	paidOther := func(p pair) bool {
+		return slices.ContainsFunc([]int{p.a, p.b}, func(i int) bool {
+			_, paid := f.bills[f.entries[i].ID()]
+			return paid && !byBill(f.entries[i].From)
+		})
+	}
+	return slices.Concat(slices.DeleteFunc(near(typed, bills, BillTyped), paidOther), near(typed, file, OtherName))
+}
+
 // transfers pairs transfers that move the same between the same accounts.
 func (f *finder) transfers() ([]pair, error) {
 	type move struct{ from, to alike }

@@ -44,10 +44,12 @@ const WhyAssistant
 const WhyBillAndFile
 const WhyBillAndTyped
 const WhyBillDays
+const WhyBillTyped
 const WhyBills
 const WhyDays
 const WhyMatched
 const WhyMixed
+const WhyOtherName
 const WhySameFile
 const WhyTransferAndFile
 const WhyTransfers
@@ -189,7 +191,8 @@ Namestring
 // OtherName is the payee of the other entry, for a group of two that are called differently.
 OtherNamestring
 // Remembers means that KeepApart will not ask again about any two entries called Name and OtherName:
-// one that a bill added and one from a file. It is only set for WhyBillDays with two names.
+// one that a bill added and one from a file, or one of these and one that was typed in. It is only set for
+// WhyBillDays, WhyBillTyped and WhyOtherName with two names.
 Remembersbool
 // AccountID and Account are where the money left or came in; for transfers, where it left.
 AccountID, Accountstring

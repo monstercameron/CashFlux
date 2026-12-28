@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/accountedit"
+	"github.com/monstercameron/CashFlux/internal/dedupe"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
@@ -134,6 +135,16 @@ func TestDuplicatesFindsWhatASecondFormatBooked(t *testing.T) {
 	}
 	if err := e.app.Store().SetKV(lines, strings.ReplaceAll(raw, "SOMETHING ELSE", "RENT MARKET ST")); err != nil {
 		t.Fatal(err)
+	}
+	// It asked nothing, so there was no answer that Duplicates could know.
+	answers, err := e.app.Store().KVWithPrefix(dedupe.ApartName(""))
+	if err != nil || len(answers) != 2 {
+		t.Fatalf("the answer was not remembered for both: %v, %v", answers, err)
+	}
+	for name := range answers {
+		if err := e.app.Store().DeleteKV(name); err != nil {
+			t.Fatal(err)
+		}
 	}
 	e.holds("booked twice", -804_00)
 

@@ -501,7 +501,7 @@ func TestEveryKindHasWords(t *testing.T) {
 		"from": {"manual", "imported", "scanned", "recurring", "assistant", "unknown"},
 		"why": {string(duplicates.WhyTypedAndFile), string(duplicates.WhyTwoFiles), string(duplicates.WhyBillAndFile), string(duplicates.WhyBillAndTyped),
 			string(duplicates.WhyAssistant), string(duplicates.WhyMatched), string(duplicates.WhyBills), string(duplicates.WhyTransfers), string(duplicates.WhyTransferAndFile),
-			string(duplicates.WhyDays), string(duplicates.WhyBillDays), string(duplicates.WhySameFile), string(duplicates.WhyTyped), string(duplicates.WhyMixed), string(duplicates.WhyUnknown)},
+			string(duplicates.WhyDays), string(duplicates.WhyBillDays), string(duplicates.WhyOtherName), string(duplicates.WhyBillTyped), string(duplicates.WhySameFile), string(duplicates.WhyTyped), string(duplicates.WhyMixed), string(duplicates.WhyUnknown)},
 		"effect": {string(duplicates.Unworkable), string(duplicates.Unworkable) + "Low", string(duplicates.Planned), string(duplicates.Planned) + "Low",
 			string(duplicates.Holds), string(duplicates.Owes), string(duplicates.Turns)},
 		"field": {string(duplicates.FieldDay), string(duplicates.FieldDescription), string(duplicates.FieldCategory), string(duplicates.FieldMembers),

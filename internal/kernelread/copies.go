@@ -258,6 +258,27 @@ func Apart(r kernel.Reader, entryID string) ([]string, error) {
 	return readApart(r, dedupe.ApartName(entryID))
 }
 
+// KeepApart remembers that entries are other payments than the given one. It says nothing yet about the other way round.
+func KeepApart(tx *kernel.Tx, entryID string, others []string) error {
+	known, err := Apart(tx, entryID)
+	if err != nil {
+		return err
+	}
+	return SaveApart(tx, dedupe.ApartName(entryID), append(known, others...))
+}
+
+// SaveApart writes a list that dedupe.ApartName or dedupe.ApartNamesName names.
+func SaveApart(tx *kernel.Tx, name string, others []string) error {
+	text, err := dedupe.ApartText(others)
+	if err != nil {
+		return err
+	}
+	if text == "" {
+		return kernel.ClearValue(tx, kernel.Values, name)
+	}
+	return kernel.SetValue(tx, kernel.Values, name, text)
+}
+
 // ApartNames returns the names that somebody said are other payees than the given one.
 func ApartNames(r kernel.Reader, name string) ([]string, error) {
 	return readApart(r, dedupe.ApartNamesName(name))

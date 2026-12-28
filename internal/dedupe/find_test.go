@@ -92,13 +92,13 @@ func TestFind(t *testing.T) {
 		{"another payee, account, amount or currency", []domain.Transaction{entry("a", "Shop", 2, manual, ""), entry("b", "Cafe", 2, imported, "june"),
 			other(entry("c", "Shop", 2, imported, "june"), func(t *domain.Transaction) { t.AccountID = "sav" }),
 			other(entry("d", "Shop", 2, imported, "june"), func(t *domain.Transaction) { t.Amount.Amount = 12_00 }),
-			other(entry("e", "Shop", 2, imported, "june"), func(t *domain.Transaction) { t.Amount.Currency = "EUR" })}, []string{}},
+			other(entry("e", "Shop", 2, imported, "june"), func(t *domain.Transaction) { t.Amount.Currency = "EUR" })}, []string{"otherName a b"}},
 
 		{"booked five days later", []domain.Transaction{entry("a", "Shop", 2, manual, ""), entry("b", "Shop", 7, imported, "june")}, []string{"days a b"}},
 		{"booked six days later", []domain.Transaction{entry("a", "Shop", 2, manual, ""), entry("b", "Shop", 8, imported, "june")}, []string{}},
 		{"booked the day before", []domain.Transaction{entry("a", "Shop", 2, manual, ""), entry("b", "Shop", 1, imported, "june")}, []string{"days b a"}},
 		{"a coffee every morning", []domain.Transaction{entry("a", "Cafe", 1, imported, "june"), entry("b", "Cafe", 2, imported, "june"), entry("c", "Cafe", 3, imported, "july"),
-			entry("d", "Tea", 1, manual, ""), entry("e", "Tea", 2, manual, "")}, []string{}},
+			entry("d", "Tea", 1, manual, ""), entry("e", "Tea", 2, manual, "")}, []string{"otherName e b", "otherName d a"}},
 		{"each with the nearest one", []domain.Transaction{entry("t1", "Cafe", 1, manual, ""), entry("t4", "Cafe", 4, manual, ""), entry("f2", "Cafe", 2, imported, "june"), entry("f5", "Cafe", 5, imported, "june"), entry("f9", "Cafe", 9, imported, "june")},
 			[]string{"days t4 f5", "days t1 f2"}},
 		{"the same day comes before the next", []domain.Transaction{entry("t", "Cafe", 2, manual, ""), entry("f2", "Cafe", 2, imported, "june"), entry("f3", "Cafe", 3, imported, "june")}, []string{"likely typedAndFile t f2"}},
@@ -108,7 +108,11 @@ func TestFind(t *testing.T) {
 		{"a bill with another name", []domain.Transaction{entry("b", "Rent", 1, recurring, ""), entry("f", "ACME PROPERTY", 1, imported, "june")}, []string{"billDays b f"}},
 		{"a bill with another name, later", []domain.Transaction{entry("b", "Rent", 1, recurring, ""), entry("f", "ACME PROPERTY", 4, imported, "june")}, []string{"billDays b f"}},
 		{"a bill with its name, later", []domain.Transaction{entry("b", "Rent", 1, recurring, ""), entry("f", "RENT", 4, imported, "june"), entry("g", "ACME", 1, imported, "june")}, []string{"billDays b f"}},
-		{"typed in with another name", []domain.Transaction{entry("b", "Rent", 1, manual, ""), entry("f", "ACME PROPERTY", 1, imported, "june")}, []string{}},
+		{"typed in with another name", []domain.Transaction{entry("b", "Rent", 1, manual, ""), entry("f", "ACME PROPERTY", 1, imported, "june")}, []string{"otherName b f"}},
+		{"typed in with another name, six days later", []domain.Transaction{entry("b", "Rent", 1, manual, ""), entry("f", "ACME PROPERTY", 7, imported, "june")}, []string{}},
+		{"a bill and typed in with another name", []domain.Transaction{entry("b", "Rent", 1, recurring, ""), entry("t", "Landlord", 3, manual, "")}, []string{"billTyped b t"}},
+		{"a bill and typed in with its name, later", []domain.Transaction{entry("b", "Rent", 1, recurring, ""), entry("t", "Rent", 3, manual, "")}, []string{"billTyped b t"}},
+		{"a bill, typed in, and a file", []domain.Transaction{entry("b", "Rent", 1, recurring, ""), entry("t", "Landlord", 1, manual, ""), entry("f", "ACME PROPERTY", 1, imported, "june")}, []string{"billDays b f"}},
 
 		{"one transfer", transfer("a", 1, manual, ""), []string{}},
 		{"two transfers on one day", slices.Concat(transfer("a", 1, manual, ""), transfer("b", 1, manual, "")), []string{"transfers a-out b-out"}},
@@ -191,7 +195,7 @@ func TestFindTwoNamesThatWereKeptApart(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 	// The names say nothing about entries that came in another way, or are called the same.
-	for source, want := range map[domain.TxnSource]string{manual: "", recurring: "billDays b f"} {
+	for source, want := range map[domain.TxnSource]string{manual: "otherName b f", recurring: "billDays b f"} {
 		pair := []domain.Transaction{named(entry("b", "", 1, source, ""), "Shell"), named(entry("f", "", 2, imported, "june"), "SHELL Inc")}
 		got := find(t, Books{Transactions: pair, Name: books.Name, ApartNames: func(string, string) (bool, error) { return true, nil }})
 		if strings.Join(told(got), "") != want || len(got) == 1 && got[0].Names != nil {

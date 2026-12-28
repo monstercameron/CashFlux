@@ -75,7 +75,7 @@ type Copies struct {
 	Likely bool
 	// Apart means that a person said that they are different payments. They are no question any more.
 	Apart bool
-	// Names are what the two entries of a group with BillDays are called, when that differs, in the
+	// Names are what the two entries of a group with BillDays, BillTyped or OtherName are called, when that differs, in the
 	// order of the alphabet. A person who says that they are two payments says it of the names.
 	Names []string
 	// Statement is the day of the statement that all of them were matched with, or zero.
@@ -127,6 +127,8 @@ func (c Copies) Suggested() []Entry {
 //     apart: a payment that was written down when it was made and booked by the bank later.
 //   - An entry that a bill added and one from a file, with the same account and amount, up to Near days
 //     apart, whatever their payees.
+//   - An entry that somebody wrote down, and one from a file or one that a bill added, with the same account and
+//     amount, up to Near days apart, whatever their payees. These come last.
 //   - Two transfers between the same accounts with the same amounts, up to Near days apart.
 //   - A transfer and an entry from a file with the account and amount of one of its sides, up to Near
 //     days apart.
@@ -162,7 +164,7 @@ func Find(b Books) ([]Copies, error) {
 	if err != nil {
 		return nil, err
 	}
-	rules := [][]pair{f.twice(), f.payeeDays(), f.billDays(), transfers, transferAndFile}
+	rules := [][]pair{f.twice(), f.payeeDays(), f.billDays(), transfers, transferAndFile, f.otherNames()}
 	if err := f.takePairs(rules, false); err != nil {
 		return nil, err
 	}
@@ -337,10 +339,10 @@ func (f *finder) allApart(group []int) (bool, error) {
 	return true, nil
 }
 
-// names returns what a bill's entry and one of a file are called, when that differs.
+// names returns what two entries that are compared whatever their names are called, when that differs.
 func (f *finder) names(p pair) []string {
 	a, b := f.called(p.a), f.called(p.b)
-	if p.reason != BillDays || a == b || a == "" || b == "" {
+	if p.reason != BillDays && p.reason != BillTyped && p.reason != OtherName || a == b || a == "" || b == "" {
 		return nil
 	}
 	return []string{min(a, b), max(a, b)}

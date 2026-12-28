@@ -12,27 +12,7 @@ import (
 
 // saveApart writes which entries are other payments than the given one.
 func saveApart(tx *kernel.Tx, entryID string, others []string) error {
-	return writeApart(tx, dedupe.ApartName(entryID), others)
-}
-
-func writeApart(tx *kernel.Tx, name string, others []string) error {
-	text, err := dedupe.ApartText(others)
-	if err != nil {
-		return err
-	}
-	if text == "" {
-		return kernel.ClearValue(tx, kernel.Values, name)
-	}
-	return kernel.SetValue(tx, kernel.Values, name, text)
-}
-
-// keepApart adds entries that are other payments than the given one.
-func keepApart(tx *kernel.Tx, entryID string, others []string) error {
-	known, err := kernelread.Apart(tx, entryID)
-	if err != nil {
-		return err
-	}
-	return saveApart(tx, entryID, append(known, others...))
+	return kernelread.SaveApart(tx, dedupe.ApartName(entryID), others)
 }
 
 // forgetApart takes entries away again.
@@ -57,7 +37,7 @@ func sayNames(tx *kernel.Tx, names []string, apart bool) error {
 		if apart {
 			known = append(known, other)
 		}
-		if err := writeApart(tx, dedupe.ApartNamesName(name), known); err != nil {
+		if err := kernelread.SaveApart(tx, dedupe.ApartNamesName(name), known); err != nil {
 			return err
 		}
 	}
@@ -88,9 +68,9 @@ func passApart(tx *kernel.Tx, stays string, gone, rest []string) error {
 		return err
 	}
 	for _, other := range others {
-		if err := keepApart(tx, other, []string{stays}); err != nil {
+		if err := kernelread.KeepApart(tx, other, []string{stays}); err != nil {
 			return err
 		}
 	}
-	return keepApart(tx, stays, others)
+	return kernelread.KeepApart(tx, stays, others)
 }

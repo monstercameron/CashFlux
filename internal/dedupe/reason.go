@@ -37,8 +37,12 @@ const (
 	// no other due date of the bill can explain the one from the file.
 	Days     Reason = "days"
 	BillDays Reason = "billDays"
-	SameFile Reason = "sameFile"
-	Typed    Reason = "typed"
+	// OtherName is one that somebody wrote down and one from a file with another name. BillTyped is one that a bill
+	// added and one that somebody wrote down, with two names or on two days.
+	OtherName Reason = "otherName"
+	BillTyped Reason = "billTyped"
+	SameFile  Reason = "sameFile"
+	Typed     Reason = "typed"
 	// Mixed is three or more that did not all come the same way.
 	Mixed   Reason = "mixed"
 	Unknown Reason = "unknown"
