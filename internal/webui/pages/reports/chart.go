@@ -41,7 +41,7 @@ func (r *report) chart(ctx context.Context, page rx.Getter[reports.Page]) h.Node
 		Subtitle: kit.Fn(func(t *rx.Track) string { return overall(ctx, page(t)) }),
 		Body: func(ctx context.Context) h.Node {
 			return h.Fragment(
-				switcher(ctx, viewKey, kit.Msg("web.reports.view"), shown, r.set, []kit.Option{
+				switcher(ctx, viewKey, kit.Msg("web.reports.view"), shown, r.rc, []kit.Option{
 					{Value: asSteps, Label: kit.Fn(func(t *rx.Track) string { return i18n.T(ctx, "web.reports.view."+string(page(t).StepKind)) })},
 					{Value: asTable, Label: kit.Msg("web.reports.view.table")},
 				}),
@@ -109,7 +109,7 @@ func (r *report) open(id string) { r.rc.SetQuery(design.OpenKey, id, router.With
 // switcher is a row of choices of which one holds. The first one leaves its word out of the address.
 // Passing fixed Options (with reactive labels when needed) prevents Segmented from rebuilding its
 // buttons and dropping keyboard focus.
-func switcher(ctx context.Context, key string, label kit.Text, shown rx.Getter[string], set func(key, value string), options []kit.Option) h.Node {
+func switcher(ctx context.Context, key string, label kit.Text, shown rx.Getter[string], rc *router.Context, options []kit.Option) h.Node {
 	chosen := rx.New("")
 	rx.WatchSync(ctx, func(t *rx.Track) { chosen.Set(shown(t)) })
 	first := ""
@@ -122,7 +122,7 @@ func switcher(ctx context.Context, key string, label kit.Text, shown rx.Getter[s
 			if value == first {
 				value = ""
 			}
-			set(key, value)
+			design.SetWord(rc, key, value)
 		},
 	})
 }

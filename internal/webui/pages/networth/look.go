@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -57,12 +56,6 @@ type asked struct {
 
 func (w *worth) asks(t *rx.Track) asked {
 	return asked{monthsOf(w.rc.Query(t, monthsKey)), w.rc.Query(t, design.MemberKey)}
-}
-
-// show changes what the page shows. The new address takes the place of the one before, so that Back
-// leaves the page instead of walking through every change.
-func (w *worth) show(key, value string) {
-	w.rc.SetQuery(key, value, router.WithReplace(), router.WithScroll(false))
 }
 
 // scope chooses how far back the page looks, and whose accounts it shows.
@@ -139,14 +132,14 @@ func (w *worth) sidesOrNot(ctx context.Context) h.Node {
 	return h.Div(design.Segmented(ctx, kit.SegmentedOpts{
 		Common: kit.Common{ID: "view", Size: kit.SizeSm}, Label: kit.Msg("web.networth.view"), Value: chosen, Wrap: true,
 		Options:  []kit.Option{{Value: "", Label: kit.Msg("web.networth.title")}, {Value: sidesView, Label: kit.Msg("web.networth.view.sides")}},
-		OnChange: func(view string) { w.show(viewKey, view) },
+		OnChange: func(view string) { design.SetWord(w.rc, viewKey, view) },
 	}))
 }
 
 // choose shows another length of time and remembers it for the next visit.
 func (w *worth) choose(word string) {
 	w.chooseDays(time.Time{}, time.Time{})
-	w.show(monthsKey, word)
+	design.SetWord(w.rc, monthsKey, word)
 	w.remember.Queue(design.RunOpts{Do: func(ctx context.Context) (kernel.Receipt, error) {
 		choice, err := w.area.Choice(ctx)
 		if err != nil {

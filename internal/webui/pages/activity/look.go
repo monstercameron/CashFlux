@@ -58,7 +58,7 @@ func viewAt(rc *router.Context) rx.Getter[activity.View] {
 // take the older changes away again one press at a time.
 func (p *history) showOlder() {
 	limit := max(viewAt(p.rc)(rx.Untracked()).Limit, more) + more
-	p.rc.SetQuery(showKey, strconv.Itoa(limit), router.WithReplace(), router.WithScroll(false))
+	design.SetWord(p.rc, showKey, strconv.Itoa(limit))
 }
 
 func choices(prefix string, values ...string) rx.Getter[[]kit.Option] {

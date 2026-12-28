@@ -231,9 +231,3 @@ func (p *page) leave(words url.Values) {
 	}
 	p.rc.Navigate(strings.TrimSuffix(at.Path+"?"+query.Encode(), "?"), router.WithScroll(false))
 }
-
-// put changes what the page shows. It takes the place of the address before, so that Back leaves the
-// page instead of walking through every change.
-func (p *page) put(key, value string) {
-	p.rc.SetQuery(key, value, router.WithReplace(), router.WithScroll(false))
-}

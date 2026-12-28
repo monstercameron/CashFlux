@@ -39,12 +39,6 @@ func asked(rc *router.Context) rx.Getter[debt.View] {
 	}
 }
 
-// try puts another amount or order in the address. It replaces the entry in the history: going back
-// through every amount somebody looked at helps nobody.
-func (d *debts) try(key, value string) {
-	d.rc.SetQuery(key, value, router.WithReplace(), router.WithScroll(false))
-}
-
 // goBack leaves what was tried.
 func (d *debts) goBack() {
 	at := d.rc.Location(rx.Untracked())

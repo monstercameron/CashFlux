@@ -60,7 +60,7 @@ func (p *todo) month(ctx context.Context, s rx.Getter[sheet]) h.Node {
 			month = ""
 		}
 		if month != p.rc.PeekQuery(monthKey) {
-			p.put(monthKey, month)
+			design.SetWord(p.rc, monthKey, month)
 		}
 	})
 	countsByDay := rx.NewMemo(ctx, func(t *rx.Track) *map[string]int {
@@ -128,7 +128,7 @@ func (p *todo) monthOn(ctx context.Context, m monthState) h.Node {
 
 // agenda is what is due in the month, day by day, or on the chosen day with the way back to the month.
 func (p *todo) agenda(ctx context.Context, s rx.Getter[sheet]) h.Node {
-	month := widgets.Action{ID: "back-month", Label: kit.Msg("web.todo.calendar.month"), Variant: kit.Ghost, OnClick: func() { p.put(dayKey, "") }}
+	month := widgets.Action{ID: "back-month", Label: kit.Msg("web.todo.calendar.month"), Variant: kit.Ghost, OnClick: func() { design.SetWord(p.rc, dayKey, "") }}
 	groups := func(t *rx.Track) []design.Group {
 		shown := s(t)
 		oneDay := p.oneDay(t, shown)

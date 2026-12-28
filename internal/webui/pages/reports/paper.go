@@ -47,7 +47,7 @@ func paperPage(ctx context.Context, rc *router.Context, area reports.API, phone 
 			if !ok || now.page.Empty {
 				return nil
 			}
-			return &design.Opening{Answer: answer(ctx, now.page), Links: []widgets.Action{{ID: "back", Label: kit.Msg("web.reports.back"), OnClick: func() { r.set(viewKey, "") }}}}
+			return &design.Opening{Answer: answer(ctx, now.page), Links: []widgets.Action{{ID: "back", Label: kit.Msg("web.reports.back"), OnClick: func() { design.SetWord(r.rc, viewKey, "") }}}}
 		},
 		Body: func(ctx context.Context) h.Node {
 			return design.Load(ctx, design.LoadOpts[opus]{Data: data, Lines: 20, View: r.paper})

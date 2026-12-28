@@ -141,7 +141,7 @@ func Filters(ctx context.Context, rc *router.Context, o FiltersOpts) h.Node {
 		f.chips(ctx),
 		Drawer(ctx, DrawerOpts{
 			id: filtersID, Key: rx.At(rc.Query, OpenKey), Ready: o.Ready, Title: func(string) kit.Text { return f.name(ctx) }, Body: f.drawer,
-			Close: func() { setWord(rc, OpenKey, "") },
+			Close: func() { SetWord(rc, OpenKey, "") },
 		}),
 	)
 }
@@ -164,7 +164,7 @@ func (f *filters) followSearch(ctx context.Context) {
 	last := ""
 	f.search = func() {
 		last = f.typed.Peek()
-		setWord(f.rc, SearchKey, last)
+		SetWord(f.rc, SearchKey, last)
 	}
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		if asked := f.rc.Query(t, SearchKey); asked != last {

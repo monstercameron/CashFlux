@@ -65,7 +65,7 @@ func TimeShown(ctx context.Context, rc *router.Context, o RangeOpts) h.Node {
 		}),
 		h.Span(ds.SrOnly, h.Aria("live", "polite"), h.Text(name)),
 		Drawer(ctx, DrawerOpts{
-			id: timeID, Key: rx.At(rc.Query, OpenKey), Title: func(string) kit.Text { return title }, Close: func() { setWord(rc, OpenKey, "") },
+			id: timeID, Key: rx.At(rc.Query, OpenKey), Title: func(string) kit.Text { return title }, Close: func() { SetWord(rc, OpenKey, "") },
 			Body: func(ctx context.Context, _ string, _ func()) h.Node { return o.form(ctx, show) },
 		}))
 }

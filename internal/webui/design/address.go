@@ -138,3 +138,9 @@ func opens(ctx context.Context, action widgets.Action) widgets.Action {
 	}
 	return action
 }
+
+// SetWord changes what a page shows, in its address. The new address takes the place of the one before, so that
+// Back leaves the page instead of walking through every change.
+func SetWord(rc *router.Context, key, value string) {
+	rc.SetQuery(key, value, router.WithReplace(), router.WithScroll(false))
+}

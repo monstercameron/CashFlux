@@ -108,7 +108,7 @@ func Period(ctx context.Context, rc *router.Context, o PeriodOpts) h.Node {
 		if to.Equal(o.first(o.Today(rx.Untracked()))) {
 			text = ""
 		}
-		setWord(rc, o.key(), text)
+		SetWord(rc, o.key(), text)
 	}
 	locale := i18n.Locale(ctx)
 	width, write := periodNameStyle.Sheet(), func(t *rx.Track, day time.Time) string {
@@ -142,10 +142,4 @@ func Period(ctx context.Context, rc *router.Context, o PeriodOpts) h.Node {
 		h.Span(width, h.Aria("live", "polite"), h.Text(func(t *rx.Track) string { return write(t, days(t).From) })),
 		arrow("period-after", iconClosed, label+".after", 1),
 	)
-}
-
-// setWord changes what the page shows, in its address. It takes the place of the address before,
-// so that Back leaves the page instead of walking through every month looked at.
-func setWord(rc *router.Context, key, value string) {
-	rc.SetQuery(key, value, router.WithReplace(), router.WithScroll(false))
 }

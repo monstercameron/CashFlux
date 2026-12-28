@@ -299,7 +299,7 @@ func (r *report) menu(t *rx.Track) []widgets.MenuEntry {
 		return widgets.MenuEntry{ID: id, Label: kit.Msg("web.reports." + id), OnSelect: func() { r.open(word) }}
 	}
 	entries := []widgets.MenuEntry{
-		{ID: "full", Label: kit.Msg("web.reports.full"), OnSelect: func() { r.set(viewKey, paperView) }},
+		{ID: "full", Label: kit.Msg("web.reports.full"), OnSelect: func() { design.SetWord(r.rc, viewKey, paperView) }},
 		drawer("files", openFiles), to("tax", taxAddress), to("ask", "/assistant?about=report"),
 	}
 	if p.Copies > 0 {

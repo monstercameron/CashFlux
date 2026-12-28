@@ -173,7 +173,7 @@ func (p *page) views(ctx context.Context) *widgets.TabsOpts {
 			{ID: splitView, Label: kit.Msg("web.household.tab.split"), Body: loadTab(p.shared)},
 		},
 		OnChange: func(id string) {
-			p.rc.SetQuery(viewKey, strings.TrimPrefix(id, "people"), router.WithReplace(), router.WithScroll(false))
+			design.SetWord(p.rc, viewKey, strings.TrimPrefix(id, "people"))
 		},
 	}
 }

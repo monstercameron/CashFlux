@@ -179,7 +179,7 @@ func (v *view) leave() {
 // leaves the loan instead of walking through every amount.
 func (v *view) try(amount string) {
 	if amount != v.rc.PeekQuery(extraKey) {
-		v.rc.SetQuery(extraKey, amount, router.WithReplace(), router.WithScroll(false))
+		design.SetWord(v.rc, extraKey, amount)
 	}
 }
 

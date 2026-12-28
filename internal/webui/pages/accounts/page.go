@@ -148,7 +148,7 @@ func (p *page) more(t *rx.Track) []widgets.MenuEntry {
 			if archived(rx.Untracked()) {
 				word = ""
 			}
-			p.put(archivedKey, word)
+			design.SetWord(p.rc, archivedKey, word)
 		},
 	})
 }

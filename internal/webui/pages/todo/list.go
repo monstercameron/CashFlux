@@ -9,7 +9,6 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
-	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -184,7 +183,7 @@ func (p *todo) fold(id string, folded bool) {
 		if folded {
 			word = ""
 		}
-		p.put(doneKey, word)
+		design.SetWord(p.rc, doneKey, word)
 		return
 	}
 	ids := slices.DeleteFunc(slices.Clone(p.folded.Peek()), func(other string) bool { return other == id })
@@ -192,12 +191,6 @@ func (p *todo) fold(id string, folded bool) {
 		ids = append(ids, id)
 	}
 	p.folded.Set(ids)
-}
-
-// put changes what the page shows. It takes the place of the address before, so that Back leaves
-// the page instead of walking through every change.
-func (p *todo) put(key, value string) {
-	p.rc.SetQuery(key, value, router.WithReplace(), router.WithScroll(false))
 }
 
 // clearFilters shows everything again, arranged as it was.

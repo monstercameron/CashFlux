@@ -69,7 +69,7 @@ func (r *report) chooseWay(ctx context.Context, page rx.Getter[reports.Page]) h.
 	rx.WatchSync(ctx, func(t *rx.Track) { chosen.Set(string(byIn(t, r, page(t).Ways))) })
 	return kit.Select(ctx, kit.SelectOpts{
 		Common: kit.Common{ID: byKey, Size: kit.SizeSm, AriaLabel: kit.Msg("web.reports.by")}, Value: chosen,
-		OnChange: func(by string) { r.set(byKey, by) },
+		OnChange: func(by string) { design.SetWord(r.rc, byKey, by) },
 		OptionsFn: func(t *rx.Track) []kit.Option {
 			var options []kit.Option
 			for _, way := range page(t).Ways {
@@ -93,7 +93,7 @@ func (r *report) chooseOrder(ctx context.Context, page rx.Getter[reports.Page], 
 			}
 			return bySize
 		}
-		return switcher(ctx, sortKey, kit.Msg("web.reports.sort"), shown, r.set, []kit.Option{
+		return switcher(ctx, sortKey, kit.Msg("web.reports.sort"), shown, r.rc, []kit.Option{
 			{Value: bySize, Label: kit.Msg("web.reports.sort.size")}, {Value: mostChanged, Label: kit.Msg("web.reports.sort.change")},
 		})
 	})

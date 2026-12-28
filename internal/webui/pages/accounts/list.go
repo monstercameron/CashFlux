@@ -106,7 +106,7 @@ func (s sheet) groupings() []string {
 }
 
 func (p *page) groupBy(by string) {
-	p.put(viewKey, by)
+	design.SetWord(p.rc, viewKey, by)
 	p.folds.Queue(design.RunOpts{Do: func(ctx context.Context) (kernel.Receipt, error) {
 		return p.area.SetGrouping(ctx, accounts.Grouping(by))
 	}})
@@ -181,11 +181,11 @@ func (p *page) nothing(ctx context.Context, now shape) h.Node {
 	switch now.found {
 	case noMatch:
 		o.Title = kit.Msg("web.accounts.find.none", i18n.Str("text", now.search))
-		o.Actions = []widgets.Action{{ID: "clear", Label: kit.Msg("web.accounts.find.clear"), Variant: kit.Secondary, OnClick: func() { p.put(design.SearchKey, "") }}}
+		o.Actions = []widgets.Action{{ID: "clear", Label: kit.Msg("web.accounts.find.clear"), Variant: kit.Secondary, OnClick: func() { design.SetWord(p.rc, design.SearchKey, "") }}}
 		return design.NothingFound(ctx, o)
 	case nothingOfMember:
 		o.Title = kit.Msg("web.accounts.member.none", i18n.Str("member", now.member))
-		o.Actions = []widgets.Action{{ID: "everyone", Label: kit.Msg("web.accounts.member.all"), Variant: kit.Secondary, OnClick: func() { p.put(design.MemberKey, "") }}}
+		o.Actions = []widgets.Action{{ID: "everyone", Label: kit.Msg("web.accounts.member.all"), Variant: kit.Secondary, OnClick: func() { design.SetWord(p.rc, design.MemberKey, "") }}}
 	default:
 		o.Title = kit.Msg("web.accounts.empty.look")
 		if p.data.Peek().CanEdit {

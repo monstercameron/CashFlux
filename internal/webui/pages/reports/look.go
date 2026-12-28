@@ -165,11 +165,6 @@ func (r *report) show(keys []string, words url.Values) {
 	r.rc.Navigate(strings.TrimSuffix(at.Path+"?"+query.Encode(), "?"), router.WithReplace(), router.WithScroll(false))
 }
 
-// set changes one word. An empty one goes away.
-func (r *report) set(key, value string) {
-	r.rc.SetQuery(key, value, router.WithReplace(), router.WithScroll(false))
-}
-
 // scope chooses the time and what it is compared with, and remembers both for the next visit. Beside them
 // stand the filters, which rule the whole page as well. In a box of their own they are no wider than
 // they need to be, so that they stay on the line of the time.

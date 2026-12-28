@@ -173,7 +173,7 @@ func (d *deck) after(t *rx.Track, id string) []string {
 func (d *deck) step(t *rx.Track) string { return strconv.Itoa(d.finished.Get(t)) }
 
 func (d *deck) show(id string) {
-	d.rc.SetQuery(design.OpenKey, id, router.WithReplace(), router.WithScroll(false))
+	design.SetWord(d.rc, design.OpenKey, id)
 }
 
 // skip leaves a group for later.

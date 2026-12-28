@@ -39,7 +39,7 @@ func (p *plan) order(ctx context.Context, page rx.Getter[debt.Page]) h.Node {
 					}
 					return out
 				},
-				OnChange: func(order string) { p.try(orderKey, order) },
+				OnChange: func(order string) { design.SetWord(p.rc, orderKey, order) },
 			})
 		},
 	})

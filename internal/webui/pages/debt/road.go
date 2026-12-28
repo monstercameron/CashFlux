@@ -132,7 +132,7 @@ func (p *plan) trying(ctx context.Context, page rx.Getter[debt.Page], now rx.Get
 							if offered := now(rx.Untracked()).Stops; at >= 0 && at < len(offered) {
 								p.invalid.Set(false)
 								p.clearExtra(0)
-								p.try(extraKey, decimal(offered[at].Extra))
+								design.SetWord(p.rc, extraKey, decimal(offered[at].Extra))
 							}
 						},
 					})
@@ -181,7 +181,7 @@ func (p *plan) other(now rx.Getter[debt.Plan]) h.Node {
 				return
 			}
 			setAsked(extra)
-			p.try(extraKey, decimal(extra))
+			design.SetWord(p.rc, extraKey, decimal(extra))
 		})
 		ask := func(extra money.Money) {
 			p.queueExtra(extra)

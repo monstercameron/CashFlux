@@ -129,7 +129,7 @@ func (f *filters) several(ctx context.Context, filter Filter) h.Node {
 	asked := func(t *rx.Track) []string { return SplitWord(f.rc.Query(t, filter.ID)) }
 	chosen := kit.NewList(asked(rx.Untracked())...)
 	rx.WatchSync(ctx, func(t *rx.Track) { chosen.Set(asked(t)) })
-	choose := func(values []string) { setWord(f.rc, filter.ID, strings.Join(values, ",")) }
+	choose := func(values []string) { SetWord(f.rc, filter.ID, strings.Join(values, ",")) }
 	common := kit.Common{ID: "filter-" + filter.ID}
 	// A few are drawn as boxes to tick, and anew when they become others.
 	few := func(t *rx.Track) string {

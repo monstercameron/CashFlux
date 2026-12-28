@@ -80,7 +80,7 @@ func (f *filters) choice(ctx context.Context, filter Filter) h.Node {
 			if value == usual(rx.Untracked()) {
 				value = ""
 			}
-			setWord(f.rc, filter.ID, value)
+			SetWord(f.rc, filter.ID, value)
 		},
 	})
 }
