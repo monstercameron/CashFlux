@@ -80,7 +80,11 @@ func oneHistory(account domain.Account, transactions []domain.Transaction) (date
 	var points []point
 	for _, txn := range transactions {
 		if txn.AccountID == account.ID {
-			points = append(points, point{txn.Date, txn.ID, txn.Amount.Amount})
+			amount := txn.Amount.Amount
+			if txn.Amount.Currency != account.Currency {
+				amount = 0 // it is in no balance
+			}
+			points = append(points, point{txn.Date, txn.ID, amount})
 		}
 	}
 	sort.SliceStable(points, func(i, j int) bool {
@@ -108,10 +112,10 @@ func randomLedger(seed uint64) ([]domain.Account, []domain.Transaction) {
 	locs := []*time.Location{time.UTC, time.FixedZone("UTC-11", -11*3600), time.FixedZone("UTC+14", 14*3600)}
 	accounts := make([]domain.Account, 1+rng.IntN(6))
 	for i := range accounts {
-		accounts[i] = domain.Account{ID: fmt.Sprintf("a%d", i), OpeningBalance: money.New(rng.Int64N(900_000)-300_000, "USD")}
+		accounts[i] = domain.Account{ID: fmt.Sprintf("a%d", i), Currency: "USD", OpeningBalance: money.New(rng.Int64N(900_000)-300_000, "USD")}
 	}
 	if seed%5 == 0 { // the same account twice, with another opening balance
-		accounts = append(accounts, domain.Account{ID: "a0", OpeningBalance: money.New(77, "USD")})
+		accounts = append(accounts, domain.Account{ID: "a0", Currency: "USD", OpeningBalance: money.New(77, "USD")})
 	}
 	transactions := make([]domain.Transaction, rng.IntN(90))
 	for i := range transactions {

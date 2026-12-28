@@ -121,8 +121,8 @@ func TestTheOldPageWithOneDebt(t *testing.T) {
 
 func TestTheOldPageNamesADamagedBalance(t *testing.T) {
 	f, _ := household(t, visa(), store())
-	f.Broken("an amount in another currency than its account", integrity.CheckCurrencyMismatch)
-	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "x", AccountID: "visa", Date: on(2026, 5, 1), Amount: money.New(-5, "EUR")})
+	f.Broken("a sum that is larger than any number", integrity.CheckBalance)
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "x", AccountID: "visa", Date: on(2026, 5, 1), Amount: usd(-math.MaxInt64)})
 	got := oldPage(t, f)
 	if !slices.Equal(got.Unknown, []string{"The visa"}) || got.Debts[1].Owed != nil || got.Owed.Amount != usd(500_00) {
 		t.Errorf("%+v", got)

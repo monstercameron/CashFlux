@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/acctproject"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
 )
@@ -103,7 +104,10 @@ func historyOf(account domain.Account, transactions []domain.Transaction, mine [
 	h := &History{points: make([]historyPoint, len(mine)), sums: make([]int64, len(mine)+1), first: firstDay(transactions, mine)}
 	h.sums[0] = account.OpeningBalance.Amount
 	for i, m := range mine {
-		amount := transactions[m.at].Amount.Amount
+		var amount int64
+		if counted := transactions[m.at].Amount; ledger.Countable(account, counted) {
+			amount = counted.Amount
+		}
 		h.points[i] = historyPoint{second: m.second, amount: amount}
 		sum, err := money.Add(h.sums[i], amount)
 		if err != nil {

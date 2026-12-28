@@ -9102,6 +9102,8 @@
 		"web.update.text": "Se abrirá con todo lo que has registrado.",
 		"web.value.none": "vacío",
 		"web.viewOnly": "Puedes mirar esta página, pero no cambiarla.",
+		"web.wrong.entry": "El movimiento «{name}» está en otra moneda que su cuenta, así que el saldo no lo cuenta.",
+		"web.wrong.entry.noName": "Un movimiento sin nombre está en otra moneda que su cuenta, así que el saldo no lo cuenta.",
 		"web.wrong.look": "Verlo en Ajustes",
 		"web.wrong.rate": "El tipo de cambio guardado para {name} no puede ser correcto, así que los importes en {name} no se cuentan hasta que lo vuelvas a introducir.",
 		"web.wrong.saved.debts": "No se puede leer tu plan para pagar las deudas, así que cuenta el orden habitual, sin nada extra.",

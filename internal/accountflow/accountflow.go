@@ -21,6 +21,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -58,7 +59,7 @@ func PeriodFlowChecked(account domain.Account, all []domain.Transaction, start, 
 	var in, spent, brought, took, transfers int64 // spent and took are negative
 	left := 0
 	for _, t := range all {
-		if t.AccountID != account.ID || !dateutil.InRange(t.Date, start, end) {
+		if t.AccountID != account.ID || !ledger.Countable(account, t.Amount) || !dateutil.InRange(t.Date, start, end) {
 			continue
 		}
 		amount := t.Amount.Amount
@@ -107,9 +108,7 @@ func PeriodFlowChecked(account domain.Account, all []domain.Transaction, start, 
 // points (days ≤ 0 yields nil); a flat run of points is itself the signal that
 // nothing has posted since the last update.
 //
-// Only the account's own transactions participate (matching ledger.Balance); a
-// transaction in a different currency is added by its minor amount as-is, so
-// callers should reserve the sparkline for single-currency accounts.
+// The account's own transactions participate that are ledger.Countable, as in ledger.Balance.
 func BalanceSeries(account domain.Account, all []domain.Transaction, asOf time.Time, days int) []int64 {
 	if days <= 0 {
 		return nil
@@ -121,7 +120,7 @@ func BalanceSeries(account domain.Account, all []domain.Transaction, asOf time.T
 	// Account's own transactions, oldest first (ties by ID for determinism).
 	mine := make([]domain.Transaction, 0, len(all))
 	for _, t := range all {
-		if t.AccountID == account.ID {
+		if t.AccountID == account.ID && ledger.Countable(account, t.Amount) {
 			mine = append(mine, t)
 		}
 	}

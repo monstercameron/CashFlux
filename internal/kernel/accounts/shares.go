@@ -105,8 +105,7 @@ func (b *books) pasts(list []domain.Account) map[string][]DayBalance {
 	return out
 }
 
-// past is nil unless it ends at what the account holds today. Transactions in another currency, for
-// one, are in the balance only at their rate.
+// past is nil unless it ends at what the account holds today.
 func (b *books) past(account domain.Account, history *accountview.History) []DayBalance {
 	now, known := b.stated(account)
 	first, begun := history.FirstDay()

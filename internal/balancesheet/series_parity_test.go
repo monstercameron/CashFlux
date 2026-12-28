@@ -44,14 +44,14 @@ func seriesOneByOne(accounts []domain.Account, txns []domain.Transaction, cutoff
 			cutoff := out[i].At
 			for pos < len(acctRows) && txns[acctRows[pos]].Date.Before(cutoff) {
 				row := txns[acctRows[pos]]
-				if err := inCurrencyOf(account, row.Amount); err != nil {
-					return nil, err
+				pos++
+				if row.Amount.Currency != account.Currency {
+					continue
 				}
 				var err error
 				if balance, err = money.Add(balance, row.Amount.Amount); err != nil {
 					return nil, fmt.Errorf("balancesheet: account %s: %w", account.ID, err)
 				}
-				pos++
 			}
 			converted, err := rates.Convert(money.New(balance, account.Currency), rates.Base)
 			if err != nil {

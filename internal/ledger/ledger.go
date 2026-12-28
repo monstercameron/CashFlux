@@ -33,9 +33,16 @@ func openingBalance(account domain.Account) (money.Money, error) {
 	return bal, nil
 }
 
-// Balance returns an account's opening balance plus all of its transactions.
-// Transactions for other accounts are ignored. All amounts must be in the
-// account's currency.
+// Countable reports whether an amount can be part of the balance of account: it is in the currency of the
+// account. Every balance leaves out the others, which only a version before the checks or a damaged file can have
+// saved. The app names them on every page, see kernelread/unusable, so that one
+// wrong transaction does not hide the whole account, and is not left out in silence.
+func Countable(account domain.Account, amount money.Money) bool {
+	return amount.Currency == account.Currency
+}
+
+// Balance returns an account's opening balance plus all of its transactions that are Countable.
+// Transactions for other accounts are ignored.
 func Balance(account domain.Account, all []domain.Transaction) (money.Money, error) {
 	return BalanceThrough(account, all, time.Time{})
 }
@@ -72,7 +79,7 @@ func balance(account domain.Account, all []domain.Transaction, clearedOnly bool,
 		cutoff = dateutil.CalendarDayUTC(through)
 	}
 	for _, t := range all {
-		if t.AccountID != account.ID || clearedOnly && !t.Cleared {
+		if t.AccountID != account.ID || clearedOnly && !t.Cleared || !Countable(account, t.Amount) {
 			continue
 		}
 		if hasCutoff && dateutil.CalendarDayUTC(t.Date).After(cutoff) {
@@ -98,7 +105,7 @@ func FutureNet(account domain.Account, all []domain.Transaction, after time.Time
 	sum := zero
 	count := 0
 	for _, t := range all {
-		if t.AccountID != account.ID {
+		if t.AccountID != account.ID || !Countable(account, t.Amount) {
 			continue
 		}
 		if !dateutil.CalendarDayUTC(t.Date).After(cutoff) {
@@ -130,7 +137,7 @@ func AdjustmentToTarget(current money.Money, targetMinor int64) (money.Money, bo
 }
 
 // RunningBalances returns the cumulative balance after each of the account's
-// transactions, in the order given. Sort by date beforehand for a chronological
+// transactions, in the order given. One that is not Countable leaves it as it was. Sort by date beforehand for a chronological
 // series.
 func RunningBalances(account domain.Account, ordered []domain.Transaction) ([]money.Money, error) {
 	bal, err := openingBalance(account)
@@ -140,6 +147,10 @@ func RunningBalances(account domain.Account, ordered []domain.Transaction) ([]mo
 	var out []money.Money
 	for _, t := range ordered {
 		if t.AccountID != account.ID {
+			continue
+		}
+		if !Countable(account, t.Amount) {
+			out = append(out, bal)
 			continue
 		}
 		next, err := bal.Add(t.Amount)

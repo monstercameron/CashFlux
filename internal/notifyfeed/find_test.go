@@ -242,12 +242,13 @@ func TestMissingRate(t *testing.T) {
 	}
 }
 
+// The entry in another currency is in no balance, and hides none.
 func TestAnAccountWithTwoCurrencies(t *testing.T) {
 	found := Find(input(func(in *Input) {
 		in.Accounts = []domain.Account{checking(usd(100)), checking(usd(100), func(a *domain.Account) { a.ID = "good" })}
 		in.Transactions = []domain.Transaction{{ID: "x", AccountID: "checking", Date: day(time.March, 1), Amount: money.New(5, "EUR")}}
 	}))
-	if got := told(found, notify.RuleLowBalance); len(got) != 1 || !strings.HasPrefix(got[0], "lowbal:good") {
+	if got := told(found, notify.RuleLowBalance); len(got) != 2 || !strings.HasPrefix(got[0], "lowbal:checking") || !strings.HasPrefix(got[1], "lowbal:good") {
 		t.Errorf("got %q", got)
 	}
 }

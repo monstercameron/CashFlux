@@ -75,15 +75,3 @@ func TestRegisterBalancesTieBreak(t *testing.T) {
 		t.Errorf("tie-break wrong: a=%v b=%v, want 100/300", got["a"], got["b"])
 	}
 }
-
-// TestRegisterBalancesCurrencyMismatch: a foreign-currency txn on the account errors
-// so the caller hides the column rather than showing a wrong figure.
-func TestRegisterBalancesCurrencyMismatch(t *testing.T) {
-	acc := domain.Account{ID: "a1", Currency: "USD", OpeningBalance: usd(1000)}
-	all := []domain.Transaction{
-		{ID: "t1", AccountID: "a1", Amount: money.New(500, "EUR"), Date: mustDate("2026-01-01")},
-	}
-	if _, err := RegisterBalances(acc, all); err == nil {
-		t.Error("expected an error for a mismatched-currency transaction")
-	}
-}

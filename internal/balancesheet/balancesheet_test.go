@@ -169,8 +169,8 @@ func TestSeriesAgreesWithLedger(t *testing.T) {
 	}
 }
 
-// An amount in another currency than its account is no figure of that account. The balance fails on
-// the ledger, so it must not show up here as a total that looks right.
+// An opening balance in another currency than its account is no figure of that account, so it must not show up here
+// as a total that looks right. A transaction like that is left out, as in every balance, and the app names it.
 func TestSeriesRefusesAnotherCurrency(t *testing.T) {
 	pounds := func(minor int64) money.Money { return money.New(minor, "GBP") }
 	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"GBP": 2})}
@@ -183,15 +183,18 @@ func TestSeriesRefusesAnotherCurrency(t *testing.T) {
 		account domain.Account
 		txn     domain.Transaction
 		wrong   bool
+		net     int64
 	}{
-		"opening balance":  {opened, tx("t", "a", 3, 100), true},
-		"transaction":      {fine, booked, true},
-		"after the cutoff": {fine, later, false},
-		"nothing":          {empty, tx("t", "a", 3, 100), false},
+		"opening balance":  {opened, tx("t", "a", 3, 100), true, 0},
+		"transaction":      {fine, booked, false, 5000},
+		"after the cutoff": {fine, later, false, 5000},
+		"nothing":          {empty, tx("t", "a", 3, 100), false, 100},
 	} {
-		_, err := Series([]domain.Account{c.account}, []domain.Transaction{c.txn}, []time.Time{day(10)}, rates)
+		points, err := Series([]domain.Account{c.account}, []domain.Transaction{c.txn}, []time.Time{day(10)}, rates)
 		if wrong := errors.Is(err, money.ErrCurrencyMismatch); wrong != c.wrong || !wrong && err != nil {
 			t.Errorf("%s: %v", name, err)
+		} else if err == nil && points[0].NetMinor != c.net {
+			t.Errorf("%s: %d, want %d", name, points[0].NetMinor, c.net)
 		}
 	}
 }

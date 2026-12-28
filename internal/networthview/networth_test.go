@@ -66,7 +66,6 @@ func TestNetWorthSnapshotFatalErrorsNeverBecomeKnownMoney(t *testing.T) {
 		rates        currency.Rates
 		cause        error
 	}{
-		{"transaction currency", []domain.Account{account("a", "USD", 100, false)}, []domain.Transaction{{AccountID: "a", Amount: money.New(1, "EUR")}}, currency.Rates{Base: "USD"}, money.ErrCurrencyMismatch},
 		{"account sum", []domain.Account{account("a", "USD", math.MaxInt64, false)}, []domain.Transaction{{AccountID: "a", Amount: money.New(1, "USD")}}, currency.Rates{Base: "USD"}, money.ErrOverflow},
 		{"asset sum", []domain.Account{account("a", "USD", math.MaxInt64, false), account("b", "USD", 1, false)}, nil, currency.Rates{Base: "USD"}, money.ErrOverflow},
 		{"net subtraction", []domain.Account{account("a", "USD", math.MinInt64, false), account("b", "USD", 1, true)}, nil, currency.Rates{Base: "USD"}, money.ErrOverflow},

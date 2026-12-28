@@ -26,7 +26,7 @@ func TestBatchPreviewChecksAccountCurrencyAndArithmetic(t *testing.T) {
 		{"zero", account, nil, nil, true, 0, 100},
 		{"signed", account, nil, []domain.Transaction{{AccountID: "a", Amount: money.New(-50, "USD")}, {AccountID: "other", Amount: money.New(800, "EUR")}}, true, -50, 50},
 		{"currency without FX", account, nil, []domain.Transaction{{AccountID: "a", Amount: money.New(1, "EUR")}}, false, 0, 0},
-		{"ledger currency mismatch", account, []domain.Transaction{{AccountID: "a", Amount: money.New(1, "EUR")}}, nil, false, 0, 0},
+		{"an entry in another currency is in no balance", account, []domain.Transaction{{AccountID: "a", Amount: money.New(1, "EUR")}}, nil, true, 0, 100},
 		{"opening mismatch", domain.Account{ID: "a", Currency: "USD", OpeningBalance: money.New(1, "EUR")}, nil, nil, false, 0, 0},
 		{"overflow total", account, nil, []domain.Transaction{{Amount: money.New(math.MaxInt64, "USD")}, {Amount: money.New(1, "USD")}}, false, 0, 0},
 		{"overflow balance", account, nil, []domain.Transaction{{Amount: money.New(math.MaxInt64, "USD")}}, false, 0, 0},
@@ -118,7 +118,7 @@ func TestRawPreviewSkipsInvalidAndChecksSums(t *testing.T) {
 		})
 	}
 	account := domain.Account{ID: "a", Currency: "USD"}
-	if RawPreview(nil, nil, "a", nil, nil).HasBalance || RawPreview([]domain.Account{account}, []domain.Transaction{{AccountID: "a", Amount: money.New(1, "EUR")}}, "a", nil, nil).HasBalance {
+	if RawPreview(nil, nil, "a", nil, nil).HasBalance || RawPreview([]domain.Account{account}, []domain.Transaction{{AccountID: "a", Amount: money.New(math.MaxInt64, "USD")}, {AccountID: "a", Amount: money.New(1, "USD")}}, "a", nil, nil).HasBalance {
 		t.Fatal("invalid balance exposed")
 	}
 }

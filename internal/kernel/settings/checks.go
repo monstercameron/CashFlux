@@ -175,8 +175,11 @@ func check(r kernel.Reader, today time.Time) ([]Finding, error) {
 	var out []Finding
 	for _, thing := range wrong {
 		next := Finding{ID: string(FindingWrong) + ":" + string(thing.Kind) + ":" + thing.ID, Kind: FindingWrong, Name: thing.Name, Count: 1, Wrong: &thing}
-		if thing.Kind == WrongRate {
+		switch thing.Kind {
+		case WrongRate:
 			next.Href = "/settings?view=currencies&open=" + url.QueryEscape(thing.ID)
+		case unusable.Entry:
+			next.Href = txnLink(thing.ID, txnByID)
 		}
 		out = append(out, next)
 	}

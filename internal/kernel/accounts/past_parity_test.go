@@ -70,7 +70,7 @@ func randomBooks(seed uint64) (*books, []domain.Account) {
 		case 0:
 			t.AccountID = "gone"
 		case 1:
-			t.Amount.Currency = "GBP" // in the balance only at a rate, so the account has none here
+			t.Amount.Currency = "GBP" // in no balance
 		case 2:
 			t.Amount.Amount = math.MaxInt64 - 5
 		case 3:

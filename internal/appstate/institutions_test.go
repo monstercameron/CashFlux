@@ -5,6 +5,7 @@ package appstate
 import (
 	"errors"
 	"maps"
+	"math"
 	"reflect"
 	"strings"
 	"testing"
@@ -187,7 +188,7 @@ func TestTheEmergencyPackHasTheBalancesOfToday(t *testing.T) {
 	}
 	pay("today", "checking", 10, money.New(-2500, "USD"))
 	pay("later", "checking", 11, money.New(-90000, "USD"))
-	pay("other money", "odd", 2, money.New(-100, "EUR"))
+	pay("too much", "odd", 2, money.New(math.MaxInt64, "USD"))
 
 	// It is still the 10th where the person is, and already the 11th in Greenwich.
 	now := time.Date(2026, 4, 10, 22, 0, 0, 0, time.FixedZone("west", -5*60*60))

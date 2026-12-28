@@ -4,6 +4,7 @@ package investments_test
 
 import (
 	"errors"
+	"math"
 	"reflect"
 	"slices"
 	"testing"
@@ -237,9 +238,9 @@ func TestNothingToSay(t *testing.T) {
 // A balance that cannot be worked out is named and never counted as something else.
 func TestBrokenBalance(t *testing.T) {
 	f, api := empty(t)
-	f.Broken("a transaction in another currency than its account", integrity.CheckCurrencyMismatch)
+	f.Broken("a sum that is larger than any number", integrity.CheckBalance)
 	kerneltest.Seed(t, f, kernel.Accounts, account("broker", domain.TypeInvestment, usd(5000), on(2026, 1, 1)))
-	kerneltest.Seed(t, f, kernel.Transactions, entry("odd", "broker", on(2026, 2, 1), eur(5)))
+	kerneltest.Seed(t, f, kernel.Transactions, entry("odd", "broker", on(2026, 2, 1), usd(math.MaxInt64)))
 	_, err := api.Page(t.Context(), investments.View{})
 	refuses(t, err, "accounts balance")
 	_, err = api.Prices(t.Context())

@@ -73,18 +73,6 @@ func TestBalancesMatchesPerAccount(t *testing.T) {
 	}
 }
 
-func TestBalancesOmitsAccountWhenTransactionCurrencyIsWrong(t *testing.T) {
-	account := domain.Account{ID: "checking", Currency: "USD", OpeningBalance: money.New(10000, "USD")}
-	txn := domain.Transaction{ID: "bad-currency", AccountID: account.ID, Amount: money.New(-2500, "EUR")}
-	balances, err := Balances([]domain.Account{account}, []domain.Transaction{txn})
-	if err == nil {
-		t.Fatal("Balances should report the transaction currency mismatch")
-	}
-	if got, ok := balances[account.ID]; ok {
-		t.Fatalf("corrupt account retained with balance %+v; want account absent", got)
-	}
-}
-
 // TestNetWorthFromBalancesMatchesExplained: identical result to
 // NetWorthExplained on the same data, including missing-rate exclusions and
 // liability magnitude handling — minus the corrupt account, which both reject.

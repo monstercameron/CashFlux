@@ -342,11 +342,8 @@ func (d *Debts) Past(accounts []domain.Account, months int) ([]DayOwed, error) {
 	}
 	for i, account := range accounts {
 		for _, row := range d.Rows(account.ID) {
-			if row.AccountID != account.ID {
+			if row.AccountID != account.ID || !ledger.Countable(account, row.Amount) {
 				continue
-			}
-			if row.Amount.Currency != account.Currency {
-				return nil, fmt.Errorf("ledger: account %s: %w", account.ID, money.ErrCurrencyMismatch)
 			}
 			txDay := dateutil.CalendarDayUTC(row.Date)
 			idx, _ := slices.BinarySearchFunc(days, txDay, func(d, target time.Time) int { return d.Compare(target) })

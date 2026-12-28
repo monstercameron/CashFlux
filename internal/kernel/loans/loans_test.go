@@ -4,6 +4,7 @@ package loans_test
 
 import (
 	"errors"
+	"math"
 	"reflect"
 	"slices"
 	"testing"
@@ -394,8 +395,8 @@ func TestABalanceThatIsTooLow(t *testing.T) {
 
 func TestABalanceThatIsNotKnown(t *testing.T) {
 	f, api := service(t, carLoan())
-	f.Broken("an amount in another currency than its account", integrity.CheckCurrencyMismatch)
-	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "x", AccountID: "car", Date: on(5, 1), Amount: money.New(-5, "EUR")})
+	f.Broken("a sum that is larger than any number", integrity.CheckBalance)
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "x", AccountID: "car", Date: on(5, 1), Amount: usd(-math.MaxInt64)})
 	got := page(t, api, loans.View{})
 	if !reflect.DeepEqual(got.Answer, loans.Answer{Case: loans.Unknown, Loan: "Car loan"}) || got.Loan.Owed != nil || got.Loan.State != loans.Unknown || !got.Owed.Amount.IsZero() || len(got.Loans) != 1 {
 		t.Errorf("%+v", got)

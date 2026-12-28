@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -288,10 +289,7 @@ func legsOf(account domain.Account) accountLegs {
 
 // count adds one transaction of the account.
 func (m *accountLegs) count(txn *domain.Transaction, in Input) (err error) {
-	if txn.Amount.Currency != m.account.Currency {
-		return fmt.Errorf("%w: transaction %s in %s", money.ErrCurrencyMismatch, txn.ID, txn.Amount.Currency)
-	}
-	if !txn.Date.Before(in.Until) {
+	if !ledger.Countable(m.account, txn.Amount) || !txn.Date.Before(in.Until) {
 		return nil
 	}
 	stated := in.IsAdjustment(*txn)

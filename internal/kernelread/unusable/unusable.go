@@ -6,6 +6,7 @@
 package unusable
 
 import (
+	"cmp"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -13,8 +14,10 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/retirement"
@@ -31,6 +34,9 @@ const (
 	// Rate is an exchange rate that nobody can read, or that can't be right. Its ID and Name are the currency.
 	// Every page leaves out what is in it, as if there were no rate.
 	Rate Kind = "rate"
+	// Entry is a transaction in another currency than its account, which earlier versions could save. Its Name is
+	// empty when it has none. The balances leave it out, see ledger.Countable.
+	Entry Kind = "entry"
 )
 
 // Word names a saved value. The copy of the app has a text for each.
@@ -136,7 +142,26 @@ func Of(r kernel.Reader, _ time.Time) ([]Thing, error) {
 		}
 	}
 	values, err := saved(r)
-	return append(out, values...), err
+	if err != nil {
+		return nil, err
+	}
+	entries, err := entries(r)
+	return append(append(out, values...), entries...), err
+}
+
+func entries(r kernel.Reader) ([]Thing, error) {
+	accounts, err := kernel.ByID(r, kernel.Accounts)
+	if err != nil {
+		return nil, err
+	}
+	var out []Thing
+	err = kernel.EachRef(r, kernel.Transactions, func(t *domain.Transaction) error {
+		if account, ok := accounts[t.AccountID]; ok && !ledger.Countable(account, t.Amount) {
+			out = append(out, Thing{Kind: Entry, ID: t.ID, Name: cmp.Or(strings.TrimSpace(t.Payee), strings.TrimSpace(t.Desc))})
+		}
+		return nil
+	})
+	return out, err
 }
 
 func saved(r kernel.Reader) ([]Thing, error) {

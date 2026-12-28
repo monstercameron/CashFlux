@@ -3,6 +3,7 @@
 package investments_test
 
 import (
+	"math"
 	"reflect"
 	"slices"
 	"testing"
@@ -93,12 +94,12 @@ func TestOldWithoutFigures(t *testing.T) {
 	_, err = old.OldCharts(t.Context(), wrong)
 	refuses(t, err, "months view")
 
-	f.Broken("a transaction in another currency than its account", integrity.CheckCurrencyMismatch)
+	f.Broken("a sum that is larger than any number", integrity.CheckBalance)
 	kerneltest.Seed(t, f, kernel.Accounts, account("broker", domain.TypeInvestment, usd(5000), on(2026, 1, 1)))
 	if got, err := old.OldPage(t.Context(), investments.View{}); err != nil || got.ByType != nil || got.Percent != nil || !got.Invested.Amount.IsZero() {
 		t.Errorf("%+v, %v", got, err)
 	}
-	kerneltest.Seed(t, f, kernel.Transactions, entry("odd", "broker", on(2026, 2, 1), eur(5)))
+	kerneltest.Seed(t, f, kernel.Transactions, entry("odd", "broker", on(2026, 2, 1), usd(math.MaxInt64)))
 	_, err = old.OldPage(t.Context(), investments.View{})
 	refuses(t, err, "accounts balance")
 	_, err = old.OldCharts(t.Context(), investments.View{}, []string{"broker"})

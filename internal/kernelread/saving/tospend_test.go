@@ -375,10 +375,10 @@ func TestToSpendReusedBalancesParity(t *testing.T) {
 	if savOnly.Cash.Amount != usd(22500) || !savOnly.Cash.Complete() {
 		t.Fatalf("savOnly cash = %+v", savOnly.Cash)
 	}
-	// Corrupt currency on an account fails Read cleanly instead of returning a wrong cached balance.
+	// Dollars on an account in euros are left out of the balance, which the app says. They hide no figure.
 	f.Broken("bad intentionally stores USD on a EUR account", integrity.CheckCurrencyMismatch)
 	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "bad", AccountID: "sav", Date: day(3, 12), Amount: usd(100)})
-	if _, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (saving.Book, error) { return saving.Read(r, f.Kernel.Now()) }); err == nil {
-		t.Error("expected currency mismatch error on damaged transaction")
+	if got := toSpend(t, read(t, f), saving.View{}).Cash; got.Amount != whole.Cash.Amount || !slices.Equal(got.Missing, whole.Cash.Missing) {
+		t.Errorf("with a transaction in another currency the cash = %+v, want %+v", got, whole.Cash)
 	}
 }

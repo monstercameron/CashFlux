@@ -5,6 +5,7 @@ package credit_test
 import (
 	"errors"
 	"fmt"
+	"math"
 	"reflect"
 	"slices"
 	"testing"
@@ -218,8 +219,8 @@ func TestTheShareIsExactWhenWhatIsOwedRoundsToNothing(t *testing.T) {
 
 func TestABalanceThatIsNotKnown(t *testing.T) {
 	f, api := household(t, card("a", 100_00, 1000_00), card("b", 100_00, 1000_00))
-	f.Broken("an amount in another currency than its account", integrity.CheckCurrencyMismatch)
-	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "x", AccountID: "a", Date: on(2026, 5, 1), Amount: money.New(-5, "EUR")})
+	f.Broken("a sum that is larger than any number", integrity.CheckBalance)
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "x", AccountID: "a", Date: on(2026, 5, 1), Amount: usd(-math.MaxInt64)})
 	got := page(t, api, "")
 	if !reflect.DeepEqual(got.Answer, credit.Answer{Case: credit.Unknown, Card: "The a"}) || len(got.History.Points) != 0 ||
 		got.Cards[1].State != credit.Unbalanced || got.Cards[1].Owed != (money.Money{}) || len(got.Concerns) != 0 {

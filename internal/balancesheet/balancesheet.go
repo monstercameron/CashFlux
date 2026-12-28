@@ -30,6 +30,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -106,9 +107,9 @@ type Point struct {
 }
 
 // Series returns the composed balance sheet at each cutoff, in the order given.
-// Every point's NetMinor agrees with ledger.NetWorthSeries for the same cutoff. An amount in another
-// currency than its account fails with money.ErrCurrencyMismatch: added up as it stands it would be a
-// wrong total that looks right.
+// Every point's NetMinor agrees with ledger.NetWorthSeries for the same cutoff. A transaction that is not
+// ledger.Countable is left out, as in every balance, and an opening balance in another currency than its account
+// fails with money.ErrCurrencyMismatch.
 func Series(accounts []domain.Account, txns []domain.Transaction, cutoffs []time.Time, rates currency.Rates) ([]Point, error) {
 	out := make([]Point, len(cutoffs))
 	order := make([]int, len(cutoffs))
@@ -160,25 +161,23 @@ type movements struct {
 	// size is what all of them come to without their signs, or -1 when that is too large. While it is
 	// small, no order of adding them up can get too large.
 	size int64
-	// currency is that of every amount that is not nothing, and mixed says that there are several.
-	currency string
-	mixed    bool
 }
 
 // movesBetween adds up the transactions of all accounts in one pass.
 func movesBetween(accounts []domain.Account, txns []domain.Transaction, cutoffs []time.Time, order []int) map[string]*movements {
-	out := make(map[string]*movements, len(accounts))
+	out, counted := make(map[string]*movements, len(accounts)), make(map[string]*domain.Account, len(accounts))
 	for i := range accounts {
 		if accounts[i].CountsInNetWorth() {
-			out[accounts[i].ID] = nil
+			counted[accounts[i].ID] = &accounts[i]
 		}
 	}
 	for i := range txns {
 		t := &txns[i]
-		moved, wanted := out[t.AccountID]
-		if !wanted {
+		account := counted[t.AccountID]
+		if account == nil || !ledger.Countable(*account, t.Amount) {
 			continue
 		}
+		moved := out[t.AccountID]
 		at, _ := slices.BinarySearchFunc(order, t.Date, func(i int, day time.Time) int {
 			if day.Before(cutoffs[i]) {
 				return 1
@@ -198,13 +197,9 @@ func movesBetween(accounts []domain.Account, txns []domain.Transaction, cutoffs 
 }
 
 func (m *movements) add(at int, amount money.Money) {
-	if amount.IsZero() || m.size < 0 || m.mixed {
+	if m.size < 0 {
 		return
 	}
-	if m.currency == "" {
-		m.currency = amount.Currency
-	}
-	m.mixed = m.currency != amount.Currency
 	abs, err := amount.AbsChecked()
 	if err == nil {
 		m.size, err = money.Add(m.size, abs.Amount)
@@ -222,7 +217,7 @@ func (m *movements) addsUp(account domain.Account) bool {
 	if m == nil {
 		return true
 	}
-	if m.mixed || m.size < 0 || m.currency != "" && m.currency != account.Currency {
+	if m.size < 0 {
 		return false
 	}
 	opening, err := account.OpeningBalance.AbsChecked()
@@ -233,24 +228,19 @@ func (m *movements) addsUp(account domain.Account) bool {
 }
 
 // oneByOne returns a function that adds what an account has before each cutoff to its balance, the
-// oldest first. It fails at the first transaction that is in another currency or makes the balance too
-// large to work with.
+// oldest first. It fails at the first transaction that makes the balance too large to work with.
 func oneByOne(account domain.Account, txns []domain.Transaction, cutoffs []time.Time, order []int, balance *int64) func(at int) error {
 	var rows []int
 	for i := range txns {
-		if txns[i].AccountID == account.ID {
+		if txns[i].AccountID == account.ID && ledger.Countable(account, txns[i].Amount) {
 			rows = append(rows, i)
 		}
 	}
 	slices.SortStableFunc(rows, func(a, b int) int { return txns[a].Date.Compare(txns[b].Date) })
 	return func(at int) error {
 		for ; len(rows) > 0 && txns[rows[0]].Date.Before(cutoffs[order[at]]); rows = rows[1:] {
-			amount := txns[rows[0]].Amount
-			if err := inCurrencyOf(account, amount); err != nil {
-				return err
-			}
 			var err error
-			if *balance, err = money.Add(*balance, amount.Amount); err != nil {
+			if *balance, err = money.Add(*balance, txns[rows[0]].Amount.Amount); err != nil {
 				return fmt.Errorf("balancesheet: account %s: %w", account.ID, err)
 			}
 		}

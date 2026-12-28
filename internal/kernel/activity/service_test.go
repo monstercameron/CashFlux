@@ -4,6 +4,7 @@ package activity_test
 
 import (
 	"errors"
+	"math"
 	"reflect"
 	"slices"
 	"strings"
@@ -980,11 +981,9 @@ func TestEarlierSources(t *testing.T) {
 // A balance nobody can work out is named, and never shown as an amount.
 func TestBalancesThatAreUnknown(t *testing.T) {
 	f := newFixture(t)
-	f.Broken("an amount in a currency without a rate", integrity.CheckCurrencyMismatch)
+	f.Broken("a sum that is larger than any number", integrity.CheckBalance)
 	kerneltest.Seed(t, f.Fixture, kernel.Accounts, domain.Account{ID: "old", Name: "Attic", Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(0), Archived: true, OwnerID: domain.GroupOwnerID})
-	foreign := shopping("foreign", "Hotel", 0)
-	foreign.Amount = money.New(-100, "CHF")
-	kerneltest.Seed(t, f.Fixture, kernel.Transactions, foreign)
+	kerneltest.Seed(t, f.Fixture, kernel.Transactions, shopping("huge", "Hotel", math.MaxInt64))
 	attic := shopping("a", "Box", -100)
 	attic.AccountID = "old"
 	plan := f.plan(write(f, "test", kernel.Transactions, attic, shopping("t", "Whole Foods", -100)))

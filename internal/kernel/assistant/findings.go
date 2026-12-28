@@ -434,7 +434,7 @@ func balancesThroughDays(accounts []domain.Account, txns []domain.Transaction, d
 		if invalid[t.AccountID] {
 			continue
 		}
-		if _, ok := running[t.AccountID]; !ok {
+		if opened, ok := running[t.AccountID]; !ok || !ledger.Countable(domain.Account{Currency: opened.Currency}, t.Amount) {
 			continue
 		}
 		idx := -1

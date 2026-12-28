@@ -273,9 +273,9 @@ func TestRefusals(t *testing.T) {
 }
 
 func TestAnAccountWhoseBalanceIsNotKnown(t *testing.T) {
-	yen := with(typed("yen", 3), func(t *domain.Transaction) { t.Amount = money.New(-500, "JPY") })
-	f, api := household(t, typed("typed", 10), filed("filed", 10), yen)
-	f.Broken("a payment in yen on a dollar account without a rate", integrity.CheckCurrencyMismatch)
+	huge := with(typed("huge", 3), func(t *domain.Transaction) { t.Amount = usd(math.MaxInt64) })
+	f, api := household(t, typed("typed", 10), filed("filed", 10), huge)
+	f.Broken("a sum that is larger than any number", integrity.CheckBalance)
 	if got := told(compare(t, api, "typed").Effects); got != "Checking unknown 0 0 1200 higher" {
 		t.Errorf("got %q", got)
 	}

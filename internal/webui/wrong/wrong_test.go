@@ -15,7 +15,12 @@ func TestEveryWordHasASentence(t *testing.T) {
 			t.Errorf("%s has no sentence", word)
 		}
 	}
-	if got, want := len(Copy.Messages), len(unusable.Words)+2; got != want {
+	for _, kind := range []unusable.Kind{unusable.Rate, unusable.Entry, unusable.Entry + ".noName"} {
+		if Copy.Messages["web.wrong."+string(kind)] == "" {
+			t.Errorf("%s has no sentence", kind)
+		}
+	}
+	if got, want := len(Copy.Messages), len(unusable.Words)+4; got != want {
 		t.Errorf("%d texts, want %d: one belongs to nothing", got, want)
 	}
 }

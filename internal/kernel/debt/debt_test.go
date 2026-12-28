@@ -5,6 +5,7 @@ package debt_test
 import (
 	"context"
 	"errors"
+	"math"
 	"reflect"
 	"slices"
 	"testing"
@@ -322,8 +323,8 @@ func TestAnswers(t *testing.T) {
 
 func TestADamagedBalanceIsSaid(t *testing.T) {
 	f, api := household(t, visa(), store())
-	f.Broken("an amount in another currency than its account", integrity.CheckCurrencyMismatch)
-	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "x", AccountID: "visa", Date: on(2026, 5, 1), Amount: money.New(-5, "EUR")})
+	f.Broken("a sum that is larger than any number", integrity.CheckBalance)
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "x", AccountID: "visa", Date: on(2026, 5, 1), Amount: usd(-math.MaxInt64)})
 	got := page(t, api, debt.View{})
 	if got.Answer.Case != debt.Unknown || got.Answer.Debt != "The visa" || len(got.Outside.Rows) != 1 || got.Outside.Rows[0].Reason != debt.Damaged || got.Outside.Rows[0].Owed != nil {
 		t.Errorf("%+v, outside %+v", got.Answer, got.Outside)
