@@ -5,6 +5,7 @@ package domain
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 )
 
 // Owners returns the transaction's stable, deduplicated owners. It also reads
@@ -19,28 +20,27 @@ func (t Transaction) Owners() []string {
 
 // HasOwner reports whether id owns the transaction.
 func (t Transaction) HasOwner(id string) bool {
-	if id == "" {
-		return false
+	if len(t.MemberIDs) == 0 {
+		return id != "" && t.MemberID == id
 	}
-	for _, owner := range t.Owners() {
-		if owner == id {
-			return true
-		}
-	}
-	return false
+	return id != "" && slices.Contains(t.MemberIDs, id)
 }
 
 // IsUnassigned reports whether no member owns the transaction.
-func (t Transaction) IsUnassigned() bool { return len(t.Owners()) == 0 }
+func (t Transaction) IsUnassigned() bool { return t.PrimaryOwner() == "" }
 
 // PrimaryOwner returns the first owner for legacy single-owner interfaces.
 // Shared-owner displays should use Owners instead.
 func (t Transaction) PrimaryOwner() string {
-	owners := t.Owners()
-	if len(owners) == 0 {
-		return ""
+	if len(t.MemberIDs) == 0 {
+		return t.MemberID
 	}
-	return owners[0]
+	for _, owner := range t.MemberIDs {
+		if owner != "" {
+			return owner
+		}
+	}
+	return ""
 }
 
 // NormalizeOwners migrates legacy ownership and canonicalizes the owner list.

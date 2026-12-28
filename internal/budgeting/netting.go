@@ -131,11 +131,8 @@ func WithAccountOwners(all NettedLedger, accounts []domain.Account) NettedLedger
 	}
 	copied := false
 	for i := range all {
-		if !all[i].IsUnassigned() {
-			continue
-		}
 		owner := solo[all[i].AccountID]
-		if owner == "" {
+		if owner == "" || !all[i].IsUnassigned() {
 			continue
 		}
 		if !copied {
