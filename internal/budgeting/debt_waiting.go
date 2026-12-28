@@ -112,7 +112,7 @@ func beyondBills(budget domain.Budget, debtID string, posted []domain.Transactio
 	total := int64(0)
 	for _, t := range posted {
 		paid, told := given[t.ID]
-		if !told || t.TransferAccountID != debtID || !t.CountsInReports() || !ownsTransactionScope(budget, t) {
+		if !told || paid.Later || t.TransferAccountID != debtID || !t.CountsInReports() || !ownsTransactionScope(budget, t) {
 			continue
 		}
 		rest := paid.Came

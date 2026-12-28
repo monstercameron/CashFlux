@@ -183,6 +183,68 @@ theorem card_once (bills : List Nat) (days : List CardDay) :
 /-- $800.00 pay the late bill of last month and that of this one, and nothing is left for purchases. -/
 example : cardDays [] [.bill 40000, .bill 40000, .paid 80000] = (80000, [0, 0]) := by decide
 
+/-- What happens on two cards when the second one has bills of its own (`Household.Given`): a bill comes on one of them, one gets
+money of the household, or the first is paid with the second. -/
+inductive TwoCards where
+  | bill (onSecond : Bool) (amount : Nat)
+  | paid (second : Bool) (amount : Nat)
+  | moved (amount : Nat)
+
+/-- What the budgets count of some days, and what is open then of the bills of the first card, of those of the second, and of those
+that the second paid for the first. A payment between the cards counts as nothing: its bill is one of the second card then, after
+that card's own. -/
+def twoCards : List Nat → List Nat → List Nat → List TwoCards → Nat × Nat
+  | one, own, others, [] => (0, one.sum + own.sum + others.sum)
+  | one, own, others, .bill false amount :: rest => twoCards (one ++ [amount]) own others rest
+  | one, own, others, .bill true amount :: rest => twoCards one (own ++ [amount]) others rest
+  | one, own, others, .paid false amount :: rest =>
+    let after := twoCards (settle amount one).1 own others rest
+    (forBills amount one + after.1, after.2)
+  | one, own, others, .paid true amount :: rest =>
+    let first := settle amount own
+    let after := twoCards one first.1 (settle first.2 others).1 rest
+    (forBills amount own + forBills first.2 others + after.1, after.2)
+  | one, own, others, .moved amount :: rest =>
+    twoCards (settle amount one).1 own (others ++ [forBills amount one]) rest
+
+def asked : List TwoCards → Nat
+  | [] => 0
+  | .bill _ amount :: rest => amount + asked rest
+  | .paid _ _ :: rest => asked rest
+  | .moved _ :: rest => asked rest
+
+/-- **A bill that another card pays counts once**: with the payment of that card, and not before. -/
+theorem two_cards_once (one own others : List Nat) (days : List TwoCards) :
+    (twoCards one own others days).1 + (twoCards one own others days).2 = one.sum + own.sum + others.sum + asked days := by
+  induction days generalizing one own others with
+  | nil => simp [twoCards, asked]
+  | cons day rest ih =>
+    cases day with
+    | bill onSecond amount =>
+      cases onSecond
+      · have := ih (one ++ [amount]) own others
+        simp only [twoCards, asked, List.sum_append, List.sum_cons, List.sum_nil] at this ⊢; omega
+      · have := ih one (own ++ [amount]) others
+        simp only [twoCards, asked, List.sum_append, List.sum_cons, List.sum_nil] at this ⊢; omega
+    | paid second amount =>
+      cases second
+      · have := ih (settle amount one).1 own others
+        have := settle_keeps amount one
+        simp only [twoCards, asked, forBills] at this ⊢; omega
+      · have := ih one (settle amount own).1 (settle (settle amount own).2 others).1
+        have := settle_keeps amount own
+        have := settle_keeps (settle amount own).2 others
+        simp only [twoCards, asked, forBills] at this ⊢; omega
+    | moved amount =>
+      have := ih (settle amount one).1 own (others ++ [forBills amount one])
+      have sum : (others ++ [forBills amount one]).sum = others.sum + forBills amount one := by simp
+      have pays : forBills amount one = amount - (settle amount one).2 := rfl
+      have := settle_keeps amount one
+      simp only [twoCards, asked]; omega
+
+/-- $400.00 of the first card are paid with the second, whose own bill is $200.00: $600.00 on the second card pay both. -/
+example : twoCards [] [] [] [.bill false 40000, .moved 40000, .bill true 20000, .paid true 60000] = (60000, 0) := by decide
+
 /-- Interest that a budget has in what was spent already comes off what the bills of that debt count, one after the other:
 first what was paid for them, then what is still open (`debtInterest`). -/
 def withInterest : Int → List Int → List Int

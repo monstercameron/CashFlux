@@ -3,6 +3,7 @@
 package repay
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 	"time"
@@ -13,47 +14,100 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-// Given is what a transfer to a card did for the bills of the household.
+// Given is what a transfer to a debt did for the bills of the household.
 type Given struct {
 	// Bills is how much of what Came in paid each bill, by the id of its item. The rest is for purchases.
 	Bills map[string]int64
 	Came  int64
+	// Later says that the money came from another debt that has a bill itself. No cash has left yet: what it paid counts
+	// when that debt is paid.
+	Later bool
 }
 
-// inflow is a payment on a card with what it did for bills.
+// inflow is a payment on a debt with what it did for bills.
 type inflow struct {
 	debt  domain.Account
 	entry string
 	day   time.Time
 	came  int64
-	bills map[string]int64
+	bills []billPart
+	rest  int64
 }
 
-// Given returns what each transfer to a card did for its bills, by the id of the entry with which it left its account. It is
-// what budgets count: every bill once, in the period in which it is paid.
+// billPart is an amount, in the currency of a debt, that paid a bill or is still to pay one.
+type billPart struct {
+	item   string
+	amount int64
+}
+
+// Given returns what each transfer to a card did for bills, by the id of the entry with which it left its account, and
+// which transfers to any debt count later. It is what budgets count: every bill once, in the period in which it is paid.
 //
 // It goes by the due dates that the payments were given to (allocate), the oldest open ones first. What is beyond them is
-// for what was bought with the card. See settle in CashFlux.BillParts in formal/lean.
+// for what was bought with the card. When a card with a bill of its own pays the bill of another debt, the bill has moved to
+// that card, where it is the oldest open one: what is paid there beyond the card's own bills pays it. See
+// CashFlux.BillParts in formal/lean.
 func (h Household) Given() (map[string]Given, error) {
-	out := map[string]Given{}
-	for _, card := range h.Accounts {
-		if !card.Type.IsRevolving() || !hasBill(card) {
-			continue // all that is paid on a loan counts for its bills, and nobody knows the due dates of the others
+	var all []inflow
+	paying := map[string][]domain.Recurring{}
+	for _, debt := range h.Accounts {
+		if !debt.IsLiability() {
+			continue
 		}
-		list, err := h.inflows(card)
+		paying[debt.ID] = h.payingBills(debt)
+		list, err := h.inflows(debt, paying[debt.ID])
 		if err != nil {
 			return nil, err
 		}
-		for _, x := range list {
-			if left, ok := h.leaving(x); ok {
-				out[left.ID] = Given{Bills: x.bills, Came: x.came}
-			}
+		all = append(all, list...)
+	}
+	slices.SortStableFunc(all, func(a, b inflow) int { return cmp.Or(a.day.Compare(b.day), cmp.Compare(a.entry, b.entry)) })
+	out, moved := map[string]Given{}, map[string][]billPart{}
+	for _, x := range all {
+		if x.debt.Type.IsRevolving() {
+			moved[x.debt.ID] = x.pay(moved[x.debt.ID])
 		}
+		left, ok := h.leaving(x)
+		if !ok {
+			continue
+		}
+		from, _ := domain.AccountByID(h.Accounts, left.AccountID)
+		later := from.IsLiability() && slices.ContainsFunc(paying[from.ID], func(item domain.Recurring) bool { return item.CategoryID != "" })
+		if !later && (!x.debt.Type.IsRevolving() || !hasBill(x.debt)) {
+			continue // all of it counts for the bills of a loan, and nobody knows the due dates of the other
+		}
+		given := Given{Bills: map[string]int64{}, Came: x.came, Later: later}
+		for _, part := range x.bills {
+			if !later {
+				given.Bills[part.item] += part.amount // together no more than what came
+				continue
+			}
+			size, err := money.MulDiv(sizeOf(left.Amount), part.amount, x.came, money.RoundHalfAwayFromZero)
+			if err != nil {
+				return nil, err
+			}
+			moved[from.ID] = append(moved[from.ID], billPart{part.item, size})
+		}
+		out[left.ID] = given
 	}
 	return out, nil
 }
 
-// leaving returns the entry with which a transfer to a card left its account.
+// pay uses the rest of a payment for the bills that moved to its card, the oldest first, and returns those that are open.
+func (x *inflow) pay(moved []billPart) (open []billPart) {
+	for _, bill := range moved {
+		if paid := min(bill.amount, x.rest); paid > 0 {
+			x.bills = append(x.bills, billPart{bill.item, paid})
+			bill.amount, x.rest = bill.amount-paid, x.rest-paid
+		}
+		if bill.amount > 0 {
+			open = append(open, bill)
+		}
+	}
+	return open
+}
+
+// leaving returns the entry with which a transfer to a debt left its account.
 func (h Household) leaving(x inflow) (domain.Transaction, bool) {
 	rows := h.Rows(x.debt.ID)
 	at := slices.IndexFunc(rows, func(row domain.Transaction) bool { return row.ID == x.entry })
@@ -70,20 +124,26 @@ func (h Household) leaving(x inflow) (domain.Transaction, bool) {
 	return domain.Transaction{}, false
 }
 
-// inflows are the payments on a card.
-func (h Household) inflows(card domain.Account) ([]inflow, error) {
-	payments, err := h.Payments(card)
+// inflows are the payments on a debt. All that is paid on a loan is for its bills.
+func (h Household) inflows(debt domain.Account, paying []domain.Recurring) ([]inflow, error) {
+	payments, err := h.Payments(debt)
 	if err != nil {
 		return nil, err
 	}
 	list := map[string]*inflow{}
 	for _, m := range payments.moves {
-		if m.pay > 0 {
-			list[m.id] = &inflow{debt: card, entry: m.id, day: m.day, came: m.pay, bills: map[string]int64{}}
+		if m.pay <= 0 {
+			continue
+		}
+		list[m.id] = &inflow{debt: debt, entry: m.id, day: m.day, came: m.pay, rest: m.pay}
+		if len(paying) > 0 && !debt.Type.IsRevolving() {
+			list[m.id].bills, list[m.id].rest = []billPart{{paying[0].ID, m.pay}}, 0
 		}
 	}
-	if err := h.payCard(payments, h.payingBills(card), list); err != nil {
-		return nil, err
+	if debt.Type.IsRevolving() && hasBill(debt) {
+		if err := h.payCard(payments, paying, list); err != nil {
+			return nil, err
+		}
 	}
 	out := make([]inflow, 0, len(list))
 	for _, x := range list {
@@ -203,6 +263,7 @@ func pay(bill *cardBill, x *piece, value worth, list map[string]*inflow) error {
 		bill.lacks.Amount = 0
 	}
 	x.own, x.code = x.own-paid, ""
-	list[x.id].bills[bill.item] += paid // together no more than what came
+	list[x.id].bills = append(list[x.id].bills, billPart{bill.item, paid})
+	list[x.id].rest -= paid
 	return nil
 }
