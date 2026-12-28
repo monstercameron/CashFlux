@@ -7,6 +7,7 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- A step can be made a to-do of its own from its menu.
 - Net worth can show one person.
 - An import says what it could not read, such as a sheet without payments or a scanned page.
 - A bill says which loan or card it pays ("Pays off"). A loan's bill with another amount than the minimum lowers the loan everywhere, and is counted once.
@@ -126,6 +127,10 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- An account or field that shares its name in formulas with another one can be edited again.
+- To-dos that are steps of each other can be taken apart, and removing one can be undone.
+- Activity can bring back an old payment that today's forms would refuse. When it can't undo something, it says what would be wrong.
+- Two old payments for one bill no longer stop you from adding or editing other payments, and are not counted twice.
 - "Count this as well" keeps the amount of a budget, also in its first or shortened period.
 - How fast net worth grows is measured in days, so a short month no longer changes it.
 - The month in which the records began no longer counts as a usual month in suggestions, averages and goals.

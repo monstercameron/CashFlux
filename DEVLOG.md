@@ -4,6 +4,12 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: Old records that break a rule of today
+
+One function, `kernel.keep`, now decides for forms, the Undo right after a change, Activity and the checks of the books whether something that is not right stands in the way. What was wrong before stays as it is and may come back while nothing touched it; only something new is refused, and the message names it. Rules about several records that were written by hand had each forgotten old books in their own way, so such a rule is a `kernel.Keep` from now on. Three in accounts stay by hand: they compare an account with what it was before.
+
+`bills.MatchesOf` decides which payment counts for which due date. A payment that has any match is taken, so two old payments for one due date no longer stop every other payment. The sequence is specified in `formal/activity/HistoryKeeps.tla`, with three broken configurations.
+
 ## 2026-12-28: Budgets remember their rhythm
 
 A budget keeps from which day each rhythm holds (`PeriodHistory`). The hard part was not reading the past but closing it: a week cut short on December 1 suddenly ended in November and changed a finished month. `EndedIn` counts it where it would have ended. A new rhythm holds from the first day of its period, but never before the first of the running month, and a period that is cut short has its amount only for the days it still counts. A new amount for a running quarter or year still changes that whole period, as decided earlier.
