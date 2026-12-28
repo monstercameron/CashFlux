@@ -147,9 +147,8 @@ func (s service) Check(ctx context.Context, draft OldDraft) (Check, error) {
 // recordPrefixes start the names of figures about one budget, goal, account or plan.
 var recordPrefixes = []string{"budget_", "goal_", "account_", "debt_", "plan_", "pool_"}
 
-// readNames returns every name a formula can use, also of figures that cannot be worked out right
-// now because an exchange rate is missing.
-func readNames(r kernel.Reader, now time.Time) (names, error) {
+// findNames is readNames without the kept answer.
+func findNames(r kernel.Reader, now time.Time) (names, error) {
 	data, err := kernelread.Conditions(r, now)
 	if err != nil {
 		return names{}, err
