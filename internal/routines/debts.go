@@ -81,6 +81,9 @@ func (r *Routines) debts(ctx context.Context) ([]kernel.Notice, error) {
 		case receipt.Changed():
 			corrected++
 			r.tellCorrected(ctx, row, kept.ID)
+			for _, notice := range receipt.Notices { // such as entries that need another category
+				r.post(ctx, notifications.Info, id("debt-said", row.AccountID, kept.ID, notice.Code), kernel.Notice{Code: "routines.debt.done", Args: []any{row.Account}}, notice)
+			}
 		}
 	}
 	if corrected == 0 {

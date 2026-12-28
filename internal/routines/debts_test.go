@@ -191,6 +191,25 @@ func TestWhatIsSaidAboutADebt(t *testing.T) {
 	}
 }
 
+// A charge on such a card was above zero, so that it could be filed under a category for income. That does not
+// stop the correction, and the person hears which entry needs a category now.
+func TestADebtWithSpendingUnderIncome(t *testing.T) {
+	c := newComputer()
+	w := c.window(t)
+	w.household(t)
+	w.card(t)
+	ok(t, w.app.PutCategory(domain.Category{ID: "pay", Name: "Other income", Kind: domain.KindIncome}))
+	ok(t, w.app.PutTransaction(domain.Transaction{ID: "cinema", AccountID: "card", Date: date(5), Desc: "Cinema", CategoryID: "pay", Amount: usd(1200), Source: domain.TxnSourceScanned}))
+	c.sleep(day)
+	if got := w.owes(t); got != 72200 {
+		t.Errorf("%d is owed, want 72200", got)
+	}
+	want := "“Visa” was corrected | “Cinema” was filed under “Other income”, which is for income, but it is spending. It has no category now, so choose one on Transactions."
+	if got := w.notes(t); len(got) != 2 || !slices.Contains(got, want) {
+		t.Errorf("it says %q", got)
+	}
+}
+
 // Without a copy nothing is corrected, and the rest of the work goes on. It is made up for the next day,
 // together with what was booked meanwhile.
 func TestNoCopyOfTheDebts(t *testing.T) {

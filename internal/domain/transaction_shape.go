@@ -2,6 +2,8 @@
 
 package domain
 
+import "slices"
+
 // JoinTransfer marks t as one side of a transfer to otherAccountID in groupID, clearing every
 // payment-only field so a transfer side never carries a category, splits, money-back mark, bill
 // account, or subscription name.
@@ -58,6 +60,32 @@ func CategoryFits(kind CategoryKind, comesIn, moneyBack bool) bool {
 // CategoryFits reports whether a category of kind fits t's direction and money-back mark.
 func (t Transaction) CategoryFits(kind CategoryKind) bool {
 	return CategoryFits(kind, t.Amount.IsPositive(), t.IsMoneyBack())
+}
+
+// DropUnfit takes every category off t, whole and line by line, that does not fit its direction and
+// money-back mark, and returns those, each once. A command that changes the direction of an entry without
+// asking anybody calls it. kindOf reports what a category is for, and false for one that is not there.
+func (t *Transaction) DropUnfit(kindOf func(categoryID string) (CategoryKind, bool)) []string {
+	if t.IsTransfer() {
+		return nil
+	}
+	var out []string
+	fit := func(id string) string {
+		kind, there := kindOf(id)
+		if !there || t.CategoryFits(kind) {
+			return id
+		}
+		if !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+		return ""
+	}
+	t.CategoryID = fit(t.CategoryID)
+	t.Splits = slices.Clone(t.Splits)
+	for i := range t.Splits {
+		t.Splits[i].CategoryID = fit(t.Splits[i].CategoryID)
+	}
+	return out
 }
 
 // HasMisplacedMoneyBack reports whether a non-transfer entry carries MoneyBack=true even though

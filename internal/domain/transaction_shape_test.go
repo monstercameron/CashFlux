@@ -3,6 +3,7 @@
 package domain
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -100,5 +101,44 @@ func TestCategoryFitsAndMisplacedMoneyBack(t *testing.T) {
 	in := Transaction{Amount: money.New(10_00, "USD"), MoneyBack: true}
 	if in.HasMisplacedMoneyBack() {
 		t.Error("incoming MoneyBack should not report HasMisplacedMoneyBack")
+	}
+}
+
+func TestDropUnfit(t *testing.T) {
+	kindOf := func(id string) (CategoryKind, bool) {
+		kind, there := map[string]CategoryKind{"pay": KindIncome, "food": KindExpense}[id]
+		return kind, there
+	}
+	split := func(ids ...string) (out []CategorySplit) {
+		for _, id := range ids {
+			out = append(out, CategorySplit{CategoryID: id})
+		}
+		return out
+	}
+	for name, tt := range map[string]struct {
+		in             Transaction
+		category       string
+		lines, dropped []string
+	}{
+		"spending keeps what is for spending": {Transaction{CategoryID: "food", Amount: money.New(-1, "USD")}, "food", nil, nil},
+		"spending loses income":               {Transaction{CategoryID: "pay", Amount: money.New(-1, "USD")}, "", nil, []string{"pay"}},
+		"income keeps both":                   {Transaction{CategoryID: "pay", Amount: money.New(1, "USD")}, "pay", nil, nil},
+		"money back loses income":             {Transaction{CategoryID: "pay", Amount: money.New(1, "USD"), MoneyBack: true}, "", nil, []string{"pay"}},
+		"line by line":                        {Transaction{Splits: split("pay", "food", "pay", "gone"), Amount: money.New(-1, "USD")}, "", []string{"", "food", "", "gone"}, []string{"pay"}},
+		"a transfer is left alone":            {Transaction{CategoryID: "pay", TransferAccountID: "b", Amount: money.New(-1, "USD")}, "pay", nil, nil},
+	} {
+		was := slices.Clone(tt.in.Splits)
+		got := tt.in
+		dropped := got.DropUnfit(kindOf)
+		var lines []string
+		for _, line := range got.Splits {
+			lines = append(lines, line.CategoryID)
+		}
+		if got.CategoryID != tt.category || !slices.Equal(lines, tt.lines) || !slices.Equal(dropped, tt.dropped) {
+			t.Errorf("%s: %q %q, dropped %q", name, got.CategoryID, lines, dropped)
+		}
+		if !slices.Equal(was, tt.in.Splits) {
+			t.Errorf("%s: it changed the lines it was given", name)
+		}
 	}
 }

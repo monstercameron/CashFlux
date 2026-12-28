@@ -398,6 +398,9 @@ func (s service) RepairDebt(ctx context.Context, accountID string, repair DebtRe
 		} else if next.Account.DebtRepair, err = correctedReport(*account.DebtRepair, in.Rows, next.Rows); err != nil {
 			return err
 		}
+		if err := unfile(tx, in.Rows, next.Rows); err != nil {
+			return err
+		}
 		return putConverted(tx, in, next.Records)
 	}
 	return s.k.Do(ctx, kernel.Command{Name: "accounts.repair-debt", Needs: kernel.EditRecords, Plan: plan, Final: ProblemDebtFinal})

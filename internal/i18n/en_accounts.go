@@ -71,12 +71,16 @@ var accountsProblemKeys = Catalog{
 	"accounts.problem.fileUnnamed":      "That file has no name, so it cannot be attached.",
 	"accounts.problem.fileType":         "That kind of file cannot be attached. Use a PDF or an image.",
 	"accounts.problem.fileNoRoom":       "There is no room left on this device. Free some space and try again.",
-	"accounts.notice.reopened":          "The match of %s with your %s statement is open again, because one of its entries changed.",
-	"accounts.renewalTitle":             "Renew %s",
-	"accounts.renewalUnnamed":           "Renew a document",
-	"accounts.renewalNotes":             "This document runs out soon. The task completes itself when you file a newer one with the same name.",
-	"accounts.problem.automaticRate":    "The monthly transfer did not run, because there is no exchange rate from %s to %s.",
-	"accounts.rule.handle": "Formulas would use one name for the accounts “%s” and “%s”.",
+	// %s = an entry of a debt, %s = its category for income.
+	"accounts.notice.debtUnfiled": "“%s” was filed under “%s”, which is for income, but it is spending. It has no category now, so choose one on Transactions.",
+	// %d = how many entries, %s = the first of them.
+	"accounts.notice.debtsUnfiled":   "%d entries were filed under categories for income, but they are spending. The first is “%s”. They have no category now, so choose one for each on Transactions.",
+	"accounts.notice.reopened":       "The match of %s with your %s statement is open again, because one of its entries changed.",
+	"accounts.renewalTitle":          "Renew %s",
+	"accounts.renewalUnnamed":        "Renew a document",
+	"accounts.renewalNotes":          "This document runs out soon. The task completes itself when you file a newer one with the same name.",
+	"accounts.problem.automaticRate": "The monthly transfer did not run, because there is no exchange rate from %s to %s.",
+	"accounts.rule.handle":           "Formulas would use one name for the accounts “%s” and “%s”.",
 }
 
 func init() {

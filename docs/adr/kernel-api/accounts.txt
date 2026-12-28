@@ -18,6 +18,8 @@ const MaxDocumentBytes
 const NoAccounts
 const NoRate
 const NoRates
+const NoticeDebtUnfiled
+const NoticeDebtsUnfiled
 const NoticeReopened
 const OneOverdrawn
 const OnlyOwed

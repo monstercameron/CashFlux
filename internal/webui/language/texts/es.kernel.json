@@ -3,6 +3,8 @@
 		"accounts.archive": "Archivar",
 		"accounts.debtCredit": "%s a favor",
 		"accounts.debtOwed": "%s debidos",
+		"accounts.notice.debtUnfiled": "«%s» estaba en «%s», que es para ingresos, pero es un gasto. Ahora no tiene categoría: elige una en Movimientos.",
+		"accounts.notice.debtsUnfiled": "%d movimientos estaban en categorías para ingresos, pero son gastos. El primero es «%s». Ahora no tienen categoría: elige una para cada uno en Movimientos.",
 		"accounts.notice.reopened": "La conciliación de %s con tu extracto de %s vuelve a estar abierta, porque uno de sus movimientos cambió.",
 		"accounts.problem.accountGone": "Una de sus cuentas ya no existe. Quita esta regla.",
 		"accounts.problem.archived": "%s está archivada. Restáurala primero.",
