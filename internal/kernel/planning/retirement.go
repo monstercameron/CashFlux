@@ -307,7 +307,7 @@ func (a Assumptions) check(today time.Time, base string, stored storedAssumption
 		case amount.value.Currency != base:
 			problems.Add(amount.field, ProblemCurrency, base)
 		case amount.value.ExceedsMax():
-			problems.Add("spent", ProblemTooLarge)
+			problems.Add(amount.field, ProblemTooLarge)
 		}
 	}
 	percent(&problems, "return", a.Return)
@@ -320,6 +320,15 @@ func (a Assumptions) same(b Assumptions) bool {
 }
 
 func equal[T comparable](a, b *T) bool { return a == b || a != nil && b != nil && *a == *b }
+
+// savedTooMuch turns an overflow before work ends into a problem with what makes the savings that large: what
+// is added each year, or the return when nothing is.
+func (a assumed) savedTooMuch(err error) error {
+	if a.added == 0 {
+		return tooLarge("return", err)
+	}
+	return tooLarge("added", err)
+}
 
 // work estimates what the savings become.
 func (o *Retirement) work(with assumed, base string) error {
@@ -340,7 +349,7 @@ func (o *Retirement) work(with assumed, base string) error {
 	if years > 0 {
 		until := retirement.Project(now, with.added, years, with.growth)
 		if !until.Known {
-			return money.ErrOverflow
+			return with.savedTooMuch(money.ErrOverflow)
 		}
 		for _, year := range until.Years[1:] {
 			o.Years = append(o.Years, DayAmount{Day: day(year.Index), Amount: amount(year.RealMinor)})
@@ -352,7 +361,7 @@ func (o *Retirement) work(with assumed, base string) error {
 		growth, err = money.Sub(growth, added)
 	}
 	if err != nil {
-		return err
+		return with.savedTooMuch(err)
 	}
 	o.Then = &Then{Total: amount(end), Now: amount(now), Added: amount(added), Growth: amount(growth)}
 	if with.spent == nil {

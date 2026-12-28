@@ -60,9 +60,9 @@ func TestPlanningRefusesAmountsAboveMax(t *testing.T) {
 	year := 2040
 	badAdded := Assumptions{Stamp: ret.Saved.Stamp, Year: &year, Added: some(usd(over))}
 	_, err = api.SetRetirement(t.Context(), badAdded)
-	wantTooLarge(t, "SetRetirement added > MaxMinor", err, "spent")
+	wantTooLarge(t, "SetRetirement added > MaxMinor", err, "added")
 	_, err = api.Retirement(t.Context(), &badAdded)
-	wantTooLarge(t, "Retirement try added > MaxMinor", err, "spent")
+	wantTooLarge(t, "Retirement try added > MaxMinor", err, "added")
 
 	badSpent := Assumptions{Stamp: ret.Saved.Stamp, Year: &year, Spent: some(usd(math.MaxInt64))}
 	_, err = api.SetRetirement(t.Context(), badSpent)
@@ -128,8 +128,14 @@ func TestSetRetirementRefusesPlanThatGrowsPastWhatCanBeCounted(t *testing.T) {
 	huge := Assumptions{Stamp: ret.Saved.Stamp, Year: &year, Added: some(usd(money.MaxMinor)), Return: &growth}
 	_, err := api.SetRetirement(t.Context(), huge)
 	var invalid *kernel.InvalidError
-	if !errors.As(err, &invalid) || invalid.Problems[0].Code != ProblemTooLarge {
-		t.Fatalf("SetRetirement overflowing plan = %v, want %s", err, ProblemTooLarge)
+	if !errors.As(err, &invalid) || invalid.Problems[0].Code != ProblemTooLarge || invalid.Problems[0].Field != "added" {
+		t.Fatalf("SetRetirement overflowing plan = %v, want %s at added", err, ProblemTooLarge)
+	}
+	// With nothing added it is the return that makes the savings too large.
+	most := 10000
+	huge.Added, huge.Return = some(usd(0)), &most
+	if _, err := api.SetRetirement(t.Context(), huge); !errors.As(err, &invalid) || invalid.Problems[0].Code != ProblemTooLarge || invalid.Problems[0].Field != "return" {
+		t.Fatalf("SetRetirement with a huge return = %v, want %s at return", err, ProblemTooLarge)
 	}
 	if _, err := api.Retirement(t.Context(), nil); err != nil {
 		t.Errorf("Retirement broken after refused save: %v", err)

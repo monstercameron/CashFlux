@@ -175,7 +175,7 @@ func TestRetirementProblems(t *testing.T) {
 		"euros":     {Assumptions{Spent: some(money.New(1, "EUR"))}, "spent", ProblemCurrency},
 		"return":    {Assumptions{Return: some(-10000)}, "return", ProblemPercent},
 		"inflation": {Assumptions{Inflation: some(10001)}, "inflation", ProblemPercent},
-		"too large": {Assumptions{Year: some(2126), Added: some(usd(1 << 60))}, "spent", ProblemTooLarge},
+		"too large": {Assumptions{Year: some(2126), Added: some(usd(1 << 60))}, "added", ProblemTooLarge},
 	} {
 		_, err := api.Retirement(t.Context(), &c.try)
 		t.Run(name, func(t *testing.T) { refused(t, err, c.field, c.code) })

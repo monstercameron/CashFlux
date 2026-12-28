@@ -17,11 +17,14 @@ import (
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/planning"
 )
 
-type refuseYearBooks struct{ *books }
+type refusingBooks struct{ *books }
 
-func (r refuseYearBooks) Retirement(ctx context.Context, try *planning.Assumptions) (planning.Retirement, error) {
+func (r refusingBooks) Retirement(ctx context.Context, try *planning.Assumptions) (planning.Retirement, error) {
 	if try != nil && try.Year != nil && *try.Year == 2990 {
 		return planning.Retirement{}, &kernel.InvalidError{Problems: []kernel.Problem{{Field: "year", Code: planning.ProblemYear, Args: []any{2026, 2100}}}}
+	}
+	if try != nil && try.Added != nil && try.Added.Amount == 2_000_000_000_000_00 {
+		return planning.Retirement{}, &kernel.InvalidError{Problems: []kernel.Problem{{Field: "added", Code: planning.ProblemTooLarge}}}
 	}
 	return r.books.Retirement(ctx, try)
 }
@@ -47,7 +50,7 @@ func TestPurchaseRejectsNegativePrice(t *testing.T) {
 }
 
 func TestRetirementInvalidYearMarksFieldAndClearsTriedResult(t *testing.T) {
-	b := refuseYearBooks{household(t)}
+	b := refusingBooks{household(t)}
 	s := b.app.Open(t, "/planning", "/planning?view=retirement", page.Page(b), page.Copy)
 	says(t, s, "after you stop working in 2051")
 	s.Fill("Stop working in", "2055")
@@ -61,6 +64,22 @@ func TestRetirementInvalidYearMarksFieldAndClearsTriedResult(t *testing.T) {
 	says(t, s, "Enter a year from 2026 to 2100.", "after you stop working in 2051")
 	if strings.Contains(s.Text(), "after you stop working in 2055") {
 		t.Errorf("stale tried result 2055 remained after invalid year: %s", s.Text())
+	}
+}
+
+// The amount that is too large is the one that is marked.
+func TestRetirementMarksTheAmountThatIsTooLarge(t *testing.T) {
+	b := refusingBooks{household(t)}
+	s := b.app.Open(t, "/planning", "/planning?view=retirement", page.Page(b), page.Copy)
+	s.Press("button", "More")
+	marked := func(label string) bool {
+		invalid, _ := s.Field(label).Attr("aria-invalid")
+		return invalid == "true"
+	}
+	s.Fill("Added each year", "2000000000000")
+	s.WaitFor("the amount to be marked", func() bool { return marked("Added each year") })
+	if marked("Spent each year after that") {
+		t.Error("the other amount is marked")
 	}
 }
 
