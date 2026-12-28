@@ -781,6 +781,39 @@ func (v viewer) Appearance(ctx context.Context) (settings.Appearance, error) {
 	return out, err
 }
 
+// yen keeps the books of the example in yen, with a dollar and a dinar that still need a rate.
+type yen struct{ settings.API }
+
+func (y yen) Currencies(ctx context.Context) (settings.Currencies, error) {
+	out, err := y.API.Currencies(ctx)
+	out.Base, out.Rates, out.Choices = "JPY", []settings.Rate{{Code: "KWD"}, {Code: "USD"}}, []string{"KWD", "USD", "EUR"}
+	return out, err
+}
+
+// The form said "In JPY, such as 1.08" for a dollar, which is about 150 yen, so that a rate the wrong way round
+// looked right. The example fits the two currencies, and one that is not known is left out.
+func TestTheExampleOfARateFitsItsCurrencies(t *testing.T) {
+	inYen := func(f *fake) { f.API = yen{f.API} }
+	for _, c := range []struct {
+		open string
+		with []func(*fake)
+		want string
+	}{
+		{"USD", []func(*fake){inYen}, "In JPY, such as 150"},
+		{"KWD", []func(*fake){inYen}, "In JPY"},
+		{"new", []func(*fake){inYen}, "In JPY. For example, 1 USD is worth about 150."},
+		{"EUR", nil, "In USD, such as 1.1"},
+		{"new", nil, "In USD. For example, 1 EUR is worth about 1.1."},
+	} {
+		s, _ := open(t, "/settings?view=currencies&open="+c.open, c.with...)
+		s.WaitFor("the form", has(s, "is worth"))
+		s.WaitFor(c.want, has(s, c.want))
+		if has(s, "such as 1.08")() || c.open == "KWD" && has(s, "In JPY, such as")() {
+			t.Errorf("%s: another example", c.open)
+		}
+	}
+}
+
 // Somebody who may only look sees the rates and can back up, but changes and replaces nothing.
 func TestViewOnly(t *testing.T) {
 	look := func(f *fake) { f.API = viewer{f.API} }

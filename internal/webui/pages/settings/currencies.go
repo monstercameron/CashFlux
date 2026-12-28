@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
@@ -214,11 +215,28 @@ func rateFields(model *validate.TypedForm[settings.RateDraft], now settings.Curr
 		day.Help = kit.Msg("web.settings.rate.day.help")
 	}
 	return append(out,
-		design.TextInput(model, widgets.Field{Name: "worth", Label: one, Help: kit.Msg("web.settings.rate.in", i18n.Str("base", now.Base)), Required: true},
+		design.TextInput(model, widgets.Field{Name: "worth", Label: one, Help: rateHelp(code, now.Base), Required: true},
 			func(d settings.RateDraft) string { return d.Worth }, func(d *settings.RateDraft, v string) { d.Worth = v }),
 		design.DayInput(model, day,
 			func(d settings.RateDraft) time.Time { return d.Day }, func(d *settings.RateDraft, v time.Time) { d.Day = v }),
 	)
+}
+
+// rateHelp says which currency a rate is in, with an example that fits: somebody whose main currency is the yen would
+// take "such as 1.08" for a dollar the wrong way round. While the currency is still to be picked, the example names its own.
+func rateHelp(code, base string) kit.Text {
+	key, example := "web.settings.rate.in", code
+	if code == "" {
+		key, example = "web.settings.rate.in.new", "USD"
+		if base == example {
+			example = "EUR"
+		}
+	}
+	worth, ok := currency.About(example, base)
+	if !ok {
+		return kit.Msg("web.settings.rate.in.plain", i18n.Str("base", base))
+	}
+	return kit.Msg(key, i18n.Str("base", base), i18n.Str("code", example), i18n.Str("worth", design.ExchangeText(worth)))
 }
 
 func currencyOptions(ctx context.Context, codes []string) []kit.Option {
