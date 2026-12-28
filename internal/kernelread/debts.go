@@ -262,15 +262,9 @@ func (d *Debts) Done(account domain.Account, due time.Time) (bool, error) {
 	return d.bills.Done(account, due)
 }
 
-// Met reports whether a due date of a debt is Done or got at least the smallest payment that the lender asks
-// for. A bill of the household that asks for more is still open then.
-func (d *Debts) Met(account domain.Account, due time.Time) (bool, error) {
-	return d.bills.Met(account, due)
-}
-
-// Rest returns what is left to pay for a due date of a debt that is not done, of the payment that is saved.
-func (d *Debts) Rest(account domain.Account, due time.Time) (money.Money, error) {
-	return d.bills.Rest(bills.Bill{AccountID: account.ID, Amount: account.PaymentOn(due), DueDate: due})
+// PaymentIn returns the day of the payment of a debt in a month and what is left of it, as repay.Household.PaymentIn.
+func (d *Debts) PaymentIn(account domain.Account, due time.Time) (day time.Time, rest money.Money, kept bool, err error) {
+	return d.bills.PaymentIn(account, due)
 }
 
 // HasBill reports whether a bill in use pays a debt.

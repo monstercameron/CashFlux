@@ -217,23 +217,6 @@ func (h Household) DoneApart(account domain.Account, due time.Time) (bool, error
 	return payments.Done(due)
 }
 
-// Met reports whether a due date of a debt is Done or got at least the payment that is saved for it, which is
-// all that the lender asks for.
-func (h Household) Met(account domain.Account, due time.Time) (bool, error) {
-	if done, err := h.Done(account, due); err != nil || done {
-		return done, err
-	}
-	payments, err := h.Payments(account)
-	if err != nil {
-		return false, err
-	}
-	m, err := payments.month(dateutil.CalendarDayUTC(due))
-	if err != nil || slices.ContainsFunc(m.asks, func(a ask) bool { return a.itself && !a.extra }) {
-		return false, err
-	}
-	return payments.Met(due)
-}
-
 // Settled reports whether nothing is left to do about a due date of a bill, as Dealt does, and for a
 // bill of a debt also whether its payment was found, or whether the debt is paid off by then (NothingLeft). It is
 // a bills.Settled.
@@ -287,6 +270,48 @@ func (h Household) at(billID string, named time.Time) (place, bool, error) {
 	got, err := payments.given(out.due)
 	out.asks, out.got = m.asks[k], got.part(k)
 	return out, err == nil, err
+}
+
+// PaymentIn returns the day on which the payment of a debt is due in the month of one of its payment days, and what is left
+// of it: what Bills lists there, of the bills that stand for it or of the debt itself. kept says that it is a bill, which
+// is open until somebody deals with it.
+func (h Household) PaymentIn(account domain.Account, due time.Time) (day time.Time, rest money.Money, kept bool, err error) {
+	rest = money.Zero(account.Currency)
+	payments, err := h.Payments(account)
+	if err != nil {
+		return day, rest, false, err
+	}
+	m, err := payments.month(dateutil.CalendarDayUTC(due))
+	if err != nil {
+		return day, rest, false, err
+	}
+	for _, asks := range m.asks {
+		if asks.extra {
+			continue
+		}
+		day, kept = later(day, asks.day), kept || asks.bill != account.ID
+		bill := bills.Bill{AccountID: asks.bill, Amount: asks.amount, DueDate: asks.day, Scheduled: asks.named}
+		if done, err := h.Settled(asks.bill, asks.named); err != nil {
+			return day, rest, kept, err
+		} else if done {
+			continue
+		}
+		left, err := h.Rest(bill)
+		if err != nil {
+			return day, rest, kept, err
+		}
+		own, known, err := h.in(left, account.Currency)
+		if err != nil {
+			return day, rest, kept, err
+		}
+		if !known {
+			own = account.PaymentOn(due).Abs()
+		}
+		if rest, err = rest.Add(own); err != nil {
+			return day, rest, kept, err
+		}
+	}
+	return day, rest, kept, nil
 }
 
 // PaidWith returns the day of the last payment that was found for a due date of the bill of a debt. It is zero

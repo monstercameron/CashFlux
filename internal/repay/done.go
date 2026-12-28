@@ -19,7 +19,7 @@ import (
 //
 // A due date asks for the payment that is saved for the debt, or for the amount of the bill that the
 // household has for it, each as it was on that day. When the bill is higher, the smallest payment of the lender
-// leaves it open; Met reports that one.
+// leaves it open.
 //
 // It is about the payment of the debt: what a bill for something on top asks for is no part of it.
 //
@@ -43,15 +43,6 @@ func (p *Payments) Done(due time.Time) (bool, error) {
 		}
 	}
 	return true, nil
-}
-
-// Met reports whether a due date is Done, or got at least the payment that is saved for the debt.
-func (p *Payments) Met(due time.Time) (bool, error) {
-	if done, err := p.Done(due); err != nil || done {
-		return done, err
-	}
-	paid, err := p.given(due)
-	return paid.own > 0 && paid.own >= p.least(due), err
 }
 
 // PaidFor returns how much money was given to a due date under the once-per-cent oldest-first

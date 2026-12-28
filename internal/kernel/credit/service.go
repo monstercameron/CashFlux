@@ -6,10 +6,12 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/carduse"
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
@@ -178,25 +180,38 @@ func (c *card) due(debts *kernelread.Debts) error {
 	if c.account.DueDayOfMonth <= 0 {
 		return nil
 	}
-	next := bills.NextDue(c.account.DueDayOfMonth, debts.Today)
-	done, err := debts.Met(c.account, next)
-	if err != nil {
-		return err
+	next := bills.NextDue(c.account.DueDayOfMonth, dateutil.MonthStart(debts.Today))
+	var day time.Time
+	var left money.Money
+	done := true
+	// The next one that is still to come, or that a bill of this month has open.
+	for ; ; next = bills.NextDue(c.account.DueDayOfMonth, next.AddDate(0, 0, 1)) {
+		var kept bool
+		var err error
+		if day, left, kept, err = debts.PaymentIn(c.account, next); err != nil {
+			return err
+		}
+		if done, err = debts.Done(c.account, next); err != nil {
+			return err
+		}
+		if !day.Before(debts.Today) || kept && !done {
+			break
+		}
 	}
 	if done && c.State != Unbalanced && !c.Owed.IsPositive() {
 		return nil
 	}
-	c.Due, c.DuePaid = next, done
+	c.Due, c.DuePaid = day, done
 	payments, err := debts.Payments(c.account)
 	if err != nil {
 		return err
 	}
 	if done {
-		if c.PaidOn, err = payments.PaidOn(c.Due); err != nil {
+		if c.PaidOn, err = payments.PaidOn(next); err != nil {
 			return err
 		}
 	} else {
-		found, err := payments.On(c.Due)
+		found, err := payments.On(next)
 		if err != nil {
 			return err
 		}
@@ -206,16 +221,15 @@ func (c *card) due(debts *kernelread.Debts) error {
 		return nil
 	}
 	if done { // It says what was asked for.
-		least := c.account.PaymentOn(c.Due)
+		least := c.account.PaymentOn(next)
 		if c.Owed.IsPositive() && c.Owed.Amount < least.Amount {
 			least = c.Owed
 		}
 		c.DueLeast = &least
 		return nil
 	}
-	least, err := debts.Rest(c.account, c.Due)
-	c.DueLeast = &least
-	return err
+	c.DueLeast = &left
+	return nil
 }
 
 // sum adds up a part of the cards that are counted.

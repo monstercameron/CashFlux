@@ -159,8 +159,8 @@ type Card struct {
 	Closes time.Time
 	// Due is the next payment day, today included. It is zero when nobody said on which day the card is
 	// paid, and when nothing is owed, unless the app books a payment for that day by itself all the
-	// same. DuePaid says that it is done, as Bills and Home say it: somebody marked it as paid, or at
-	// least the saved minimum came in for it. PaidOn is the day by which that had come in, and zero when
+	// same. It is the day of the bill that stands for the payment, when there is one. DuePaid says that it is done, as Bills
+	// and Home say it: somebody marked it as paid, or what the bill or else the card asks for came in for it. PaidOn is the day by which that had come in, and zero when
 	// somebody only marked it.
 	Due     time.Time
 	DuePaid bool
@@ -168,8 +168,8 @@ type Card struct {
 	// DueUnsure is money that came in for Due and that nothing explains: it may be the payment, and
 	// it may be a refund. Empty when DuePaid.
 	DueUnsure []Credit
-	// DueLeast is the smallest payment that is saved for the card, less what came in for Due while that is
-	// not enough, or Owed when that is less. It is nil without a Due or when nobody said.
+	// DueLeast is what Bills asks for on Due: what is left of the bill, or else of the smallest payment that is saved for the
+	// card, and never more than Owed. It is nil without a Due or when nobody said.
 	DueLeast *money.Money
 	// Missing are the currencies without an exchange rate, for NoRate.
 	Missing []string

@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
+	"github.com/monstercameron/CashFlux/internal/kernel/credit"
 	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
 	"github.com/monstercameron/CashFlux/internal/kernel/debt"
 	"github.com/monstercameron/CashFlux/internal/kernel/loans"
@@ -591,5 +592,36 @@ func TestTaxesAreBookedForTheDueDateThatIsPaid(t *testing.T) {
 	// 20000.00 + 100.00 + 200.00 - 1400.00 = 18900.00, and + 94.50 + 200.00 - 600.00 = 18594.50.
 	if owed := c.loan("car").Owed.Amount; owed != 18_594_50 {
 		t.Errorf("owed %d, by hand 1859450:\n%s", owed, c.book("car"))
+	}
+}
+
+// A card asks for $50.00 at least, and the household pays $200.00 on it each month by a bill on the 3rd. $60.00 came in.
+// Credit does not say "paid" while Bills has $140.00 open: both have the same day and the same rest.
+func TestCreditIsPaidWhenTheBillIs(t *testing.T) {
+	card := carLoan("visa", 2_000_00, 50_00, 18, 15)
+	card.Type, card.CreditLimit = domain.TypeCreditCard, dollars(5_000_00)
+	c := newDebtHome(t, onDay(2026, 3, 1), store.Dataset{Accounts: []domain.Account{checkingOf(), card},
+		Recurring: []domain.Recurring{debtBill("v", "Visa", 200_00, domain.CadenceMonthly, onDay(2026, 3, 3), "visa")}})
+	for _, step := range []struct {
+		today time.Time
+		pays  int64
+		due   time.Time
+		paid  bool
+		rest  int64
+	}{
+		{onDay(2026, 3, 2), 60_00, onDay(2026, 3, 3), false, 140_00},
+		{onDay(2026, 3, 5), 40_00, onDay(2026, 3, 3), false, 100_00}, // two days late
+		{onDay(2026, 3, 6), 100_00, onDay(2026, 4, 3), false, 200_00},
+	} {
+		c.on(step.today).send("chk", "visa", dollars(step.pays), step.today)
+		page, err := c.h.Credit.Page(t.Context(), credit.View{})
+		c.must(err)
+		got := page.Cards[0]
+		if !got.Due.Equal(step.due) || got.DuePaid != step.paid || got.DueLeast == nil || *got.DueLeast != dollars(step.rest) {
+			t.Errorf("on %s: Credit has %s, paid %v, %v; want %s with %d", step.today.Format("01-02"), got.Due.Format("01-02"), got.DuePaid, got.DueLeast, step.due.Format("01-02"), step.rest)
+		}
+		if list, _ := c.asked("visa", step.due); len(list) != 1 || list[0] != fmt.Sprintf("%s %d", step.due.Format("01-02"), step.rest) {
+			t.Errorf("on %s: Bills has %v", step.today.Format("01-02"), list)
+		}
 	}
 }
