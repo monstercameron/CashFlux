@@ -207,7 +207,8 @@ func changesOf(done []Booked) []Change {
 
 // owedNow returns the first payments of the months that got no interest because it came to nothing, and maybe comes to
 // something with the changes: somebody removed or moved a payment before them, or the loan had a rate of zero then, or
-// none, and has another one since a day before them. Another month without an entry is from before interest was booked,
+// none, and has another one since a day before them. So it is for a payment that comes from a day on which it had none
+// because of that. Another month without an entry is from before interest was booked,
 // or somebody deleted it. So is every month of a loan that never had one, when its terms change for all of its time.
 func (b *Book) owedNow(changes []Change, earliest string, scope Scope) (map[string]domain.Transaction, error) {
 	first := map[string]domain.Transaction{}
@@ -233,7 +234,9 @@ func (b *Book) owedNow(changes []Change, earliest string, scope Scope) (map[stri
 		}
 		was, paid := before.Anchor(month)
 		if !paid {
-			continue
+			if was, paid = b.cameFrom(before, month); !paid {
+				continue
+			}
 		}
 		amount, err := before.interestOn(was.Date)
 		if err != nil {
@@ -244,6 +247,16 @@ func (b *Book) owedNow(changes []Change, earliest string, scope Scope) (map[stri
 		}
 	}
 	return first, nil
+}
+
+// cameFrom returns the payment that the interest of a month belongs to as it was before, when it was in another month.
+func (b *Book) cameFrom(before *Book, month string) (domain.Transaction, bool) {
+	payment, _ := b.Anchor(month)
+	i := before.Find(payment.ID)
+	if i < 0 || !before.IsPayment(&before.Rows[i]) {
+		return domain.Transaction{}, false
+	}
+	return before.Rows[i], true
 }
 
 // interestOn is what the interest of a payment on a day comes to, which is zero when the rate is.

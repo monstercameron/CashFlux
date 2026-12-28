@@ -187,7 +187,8 @@ func TestLoanInterestFollowsTheSpecification(t *testing.T) {
 	rates := []float64{7.4, 6.0, 9.5, 0}
 	payAmounts := []int64{400_00, 620_00, 1200_00}
 
-	for range 160 {
+	for home := range 400 {
+		quiet := home%2 == 0 // the lender charges nothing, so the rate can go on changing
 		m := newLoanModel(t)
 		m.check(t, "init")
 		for range 40 {
@@ -233,13 +234,17 @@ func TestLoanInterestFollowsTheSpecification(t *testing.T) {
 				if to == from {
 					continue
 				}
-				had := m.booked[from]
+				free := !m.booked[from] && m.rateOf[from] == 0
+				had := m.booked[from] || free
 				change(t, m.f, pays(p, "car", on(time.Month(to), 5), m.paidAmt[p]))
 				if _, isCorr := m.corrected[from]; !isCorr && !m.others(p, from) {
 					delete(m.booked, from)
 				}
 				if had && !m.booked[to] && !m.others(p, to) && m.charged[to] == 0 && m.rateOf[to] > 0 {
 					m.booked[to] = true
+					if free {
+						seen["moveFree"]++
+					}
 				}
 				if had {
 					m.counted[p] = true
@@ -250,7 +255,7 @@ func TestLoanInterestFollowsTheSpecification(t *testing.T) {
 
 			case 3: // Charge(month)
 				month := m.months[r.IntN(len(m.months))]
-				if m.charged[month] != 0 {
+				if quiet || m.charged[month] != 0 {
 					continue
 				}
 				if _, isCorr := m.corrected[month]; isCorr {
@@ -315,7 +320,7 @@ func TestLoanInterestFollowsTheSpecification(t *testing.T) {
 				n := 1 + r.IntN(len(free))
 				chosen := free[:n]
 				month := m.months[r.IntN(len(m.months))]
-				withCharge := r.IntN(3) == 0 && m.charged[month] == 0 && m.rateOf[month] > 0
+				withCharge := !quiet && r.IntN(3) == 0 && m.charged[month] == 0 && m.rateOf[month] > 0
 				hadOthers, _ := m.inMonth(month)
 				var rows []domain.Transaction
 				for _, p := range chosen {
@@ -527,6 +532,9 @@ func TestLoanInterestFollowsTheSpecification(t *testing.T) {
 				m.check(t, fmt.Sprintf("noopEdit(%s)", p))
 			}
 		}
+	}
+	if seen["moveFree"] == 0 {
+		t.Error("no payment moved from a month at a rate of zero to one with another")
 	}
 	for _, action := range []string{"pay", "remove", "move", "charge", "import", "edit", "fixRate", "changeRate", "correct", "useEstimate", "deleteCorrected", "noopEdit"} {
 		if seen[action] < 10 {

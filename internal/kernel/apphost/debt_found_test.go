@@ -3,6 +3,8 @@
 package apphost
 
 import (
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/transfer"
 	"maps"
 	"slices"
 	"strings"
@@ -387,5 +389,50 @@ func TestACorrectedRateMovesTheTaxesOfTheLastPayment(t *testing.T) {
 	c.undoLater(receipt)
 	if got := c.dump(); got != all {
 		t.Errorf("Undo leaves\n%s\nnot\n%s", got, all)
+	}
+}
+
+// A loan costs 6 % since April, and nothing before it. The payment of April 15 has the interest of April, also when it had
+// March 20 for a while, whatever came first, and when that is taken back from Activity after the rate was saved.
+func TestAPaymentFromATimeWithoutInterestGetsItWhenItMoves(t *testing.T) {
+	const pay, march, april, late, rate, undo = "pay", "to March", "to April", "pay on March 20", "the rate", "Undo of the move"
+	run := func(steps ...string) string {
+		c := newDebtHome(t, onDay(2026, 2, 15), store.Dataset{Accounts: []domain.Account{checkingOf(), carLoan("car", 10_000_00, 1_000_00, 0, 15)}})
+		c.send("chk", "car", dollars(1_000_00), onDay(2026, 2, 15))
+		c.on(onDay(2026, 4, 15))
+		var moved kernel.Receipt
+		move := func(day time.Time) {
+			form, err := c.h.Transactions.Form(t.Context(), transfer.RowID("hand2", "in"), transactions.Seed{})
+			c.must(err)
+			form.Edit.Day = day
+			moved, err = c.h.Transactions.Edit(t.Context(), form.Edit)
+			c.must(err)
+		}
+		for _, step := range steps {
+			switch step {
+			case march:
+				move(onDay(2026, 3, 20))
+			case april:
+				move(onDay(2026, 4, 15))
+			case late:
+				c.send("chk", "car", dollars(1_000_00), onDay(2026, 3, 20))
+			case rate:
+				c.setTerms("car", "0.06", loans.RateChanged, onDay(2026, 4, 1))
+			case undo:
+				c.undoLater(moved)
+			case pay:
+				c.send("chk", "car", dollars(1_000_00), onDay(2026, 4, 15))
+			}
+		}
+		return c.book("car")
+	}
+	want := run(rate, pay)
+	if !strings.Contains(want, "2026-04-15 -") {
+		t.Fatalf("the payment of April has no interest:\n%s", want)
+	}
+	for _, steps := range [][]string{{pay, rate}, {rate, late, april}, {late, rate, april}, {rate, pay, march, april}, {pay, march, rate, april}, {pay, march, rate, undo}, {rate, pay, march, undo}} {
+		if got := run(steps...); got != want {
+			t.Errorf("%v:\n%s\nwhen it was paid on April 15 at once:\n%s", steps, got, want)
+		}
 	}
 }

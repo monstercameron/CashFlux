@@ -39,6 +39,9 @@
 (* the old rate was typed wrong, that is so once the loan has interest at  *)
 (* all: whoever gives a loan that was free from its start a rate, without  *)
 (* a day, changes nothing that is booked (FixRate, either way).            *)
+(* CheckMoved also books it when such a payment moves to a month with      *)
+(* another rate: without it whoever moves a payment to a day before the    *)
+(* rate began, and back again, loses its interest.                         *)
 (***************************************************************************)
 EXTENDS Integers, FiniteSets
 
@@ -46,7 +49,7 @@ CONSTANTS
     New, Saved, Months,
     Opening, Payment, ChargeAmt, CorrectedAmt, Rates, RateDen,
     CheckOthers, CheckLeft, CheckCharge, CheckHad, CheckBatch, CheckRecalc,
-    CheckCorrected, CheckRateDay, CheckZero, CheckFree
+    CheckCorrected, CheckRateDay, CheckZero, CheckFree, CheckMoved
 
 Payments == New \cup Saved
 Nowhere == 0
@@ -64,7 +67,7 @@ VARIABLES
     lost,          \* ghost: interest was taken back while a payment needed it
     pastRewritten, \* ghost: a dated rate change altered a month before its first day
     forgotten,     \* ghost: a change of the rate took away an entry
-    uncharged      \* ghost: a rate that began before a payment made at zero did not charge it
+    uncharged      \* ghost: a payment made at a rate of zero has none, and another rate counts for it now
 
 vars == <<at, booked, bookedAmt, corrected, personAmt, charged, rateOf, counted, invented, lost, pastRewritten, forgotten, uncharged>>
 
@@ -176,7 +179,8 @@ Move(p, m) ==
     /\ at[p] \notin {Nowhere, m}
     /\ LET from == at[p]
            had == booked[from] > 0
-           goes == ~CheckHad \/ had
+           free == ~had /\ rateOf[from] = 0
+           goes == ~CheckHad \/ had \/ (CheckMoved /\ free)
            aNext == [at EXCEPT ![p] = m]
            bNext == [booked EXCEPT ![from] = Without(p, from, @), ![m] = IF goes THEN With(p, m, @) ELSE @]
            earliest == IF from < m THEN from ELSE m
@@ -190,10 +194,11 @@ Move(p, m) ==
                        IF bNext[m] > booked[m]
                        THEN Interest(OwedBefore(aNext, charged, cleared, m), Gap(aNext, charged, m), rateOf[m])
                        ELSE @]
-          /\ counted' = IF had THEN counted \cup {p} ELSE counted
+          /\ counted' = IF had \/ free THEN counted \cup {p} ELSE counted
           /\ invented' = (invented \/ (bNext[m] > booked[m] /\ p \notin counted'))
           /\ lost' = (lost \/ (had /\ bNext[from] = 0 /\ Others(p, from) # {}))
-    /\ UNCHANGED <<corrected, personAmt, charged, rateOf, pastRewritten, forgotten, uncharged>>
+          /\ uncharged' = (uncharged \/ (free /\ rateOf[m] > 0 /\ m \notin charged /\ Others(p, m) = {} /\ bNext[m] = 0))
+    /\ UNCHANGED <<corrected, personAmt, charged, rateOf, pastRewritten, forgotten>>
 
 Charge(m) ==
     /\ m \notin charged
