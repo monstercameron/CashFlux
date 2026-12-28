@@ -54,6 +54,7 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- The assistant is asked to write days in your date style.
 - The menu has clearer groups. "Set up" is now "Organize" (Imports, Categories, Rules, Files, Activity) and "Settings & help" (Studio, Settings, Help, About), and "Fix my finances" stands under "Plan". The pages of a group hang on a line in its color, below a heading that stands out.
 - The assistant names the exchange rate it needs when some payments could not be checked.
 - A monthly round-up names the months it left out while the app was closed.
@@ -133,6 +134,9 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- After a change of the language, an open page no longer keeps some words in the old one (#928).
+- Alerts have their days and words in the language and style of whoever reads them, also outside the app.
+- "Date style" now changes how every day is written, for the household or for one person, at once in every open window (#927). Date fields keep the browser's own format.
 - A list of holdings shows every detail that it changes, and "Cash" or "Margin" under "Type" no longer turns shares into cash.
 - Saving a transfer changes on the other side only what you changed; its day, note, people and "left out of reports" stay.
 - Studio: a figure of a finished month counts a refund that came later, as Reports does, and the figures for the time before cover the whole month before.
