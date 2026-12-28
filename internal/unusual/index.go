@@ -159,12 +159,6 @@ func makeBaseThresholds(in Input) cachedThresholds {
 	}
 }
 
-func evaluateCandidate(candidate charge, merchantHistory, categoryHistory []charge, in Input) []Finding {
-	var vals, diffs []int64
-	findings, _ := evaluateCandidateWith(candidate, merchantHistory, categoryHistory, in, cachedThresholds{}, &vals, &diffs)
-	return findings
-}
-
 // evaluateCandidateWith returns what is unusual about a charge. unmeasured is true when it may be large, and
 // nobody can say so because the limits have no exchange rate into the currency that charges are compared in.
 func evaluateCandidateWith(candidate charge, merchantHistory, categoryHistory []charge, in Input, ct cachedThresholds, valsBuf, diffsBuf *[]int64) (findings []Finding, unmeasured bool) {

@@ -7,7 +7,6 @@ package unusual
 import (
 	"math"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -203,23 +202,6 @@ func maxInt64(a, b int64) int64 {
 		return a
 	}
 	return b
-}
-func latestIDs(history []charge, limit int) []string {
-	sort.Slice(history, func(i, j int) bool {
-		if !history[i].date.Equal(history[j].date) {
-			return history[i].date.After(history[j].date)
-		}
-		return history[i].txn.ID < history[j].txn.ID
-	})
-	if len(history) > limit {
-		history = history[:limit]
-	}
-	out := make([]string, len(history))
-	for i, h := range history {
-		out[i] = h.txn.ID
-	}
-	sort.Strings(out)
-	return out
 }
 
 // expectationIndex answers whether a charge was planned for: a caller marker, a
