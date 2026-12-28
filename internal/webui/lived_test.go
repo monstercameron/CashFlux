@@ -295,6 +295,9 @@ func livedBooks() store.Dataset {
 
 func ptr[T any](v T) *T { return &v }
 
+// The tests run in one time zone. It is set once, because a page of an earlier test may still be reading days.
+func init() { time.Local = time.UTC }
+
 func newLived(tb testing.TB, ds store.Dataset, now time.Time) *lived {
 	tb.Helper()
 	return newLivedWith(tb, ds, now, nil)
@@ -303,9 +306,8 @@ func newLived(tb testing.TB, ds store.Dataset, now time.Time) *lived {
 func newLivedWith(tb testing.TB, ds store.Dataset, now time.Time, ai device.AIService) *lived {
 	tb.Helper()
 	// One thread as in the browser, for the reasons that webuitest gives.
-	zone, threads := time.Local, runtime.GOMAXPROCS(1)
-	time.Local = time.UTC
-	tb.Cleanup(func() { time.Local = zone; runtime.GOMAXPROCS(threads) })
+	threads := runtime.GOMAXPROCS(1)
+	tb.Cleanup(func() { runtime.GOMAXPROCS(threads) })
 	c := &lived{tb: tb, now: now, commits: design.NewCommits(), ai: ai}
 	state, err := appstate.New(io.Discard, false)
 	if err != nil {
