@@ -2851,6 +2851,8 @@
 		"web.documents.ask.read": "Esta línea",
 		"web.documents.ask.receipt": "Un recibo de {shop} espera este pago. ¿Van juntos?",
 		"web.documents.ask.same": "{name}, {amount}, {day}, ya está aquí. ¿Es el mismo pago?",
+		"web.documents.ask.settled": "{name}, {amount}, {day}, llegó con un archivo anterior y este ya no lo tiene. ¿Es el mismo pago, con su importe definitivo?",
+		"web.documents.ask.settled.keeps": "{name}, {amount}, {day}, llegó con un archivo más nuevo. ¿Es el mismo pago, antes de tener su importe definitivo?",
 		"web.documents.ask.transfer": "{amount} se movieron en {account} {day}. ¿Es una sola transferencia?",
 		"web.documents.ask.unreadable": "{why} Corrígela o exclúyela.",
 		"web.documents.ask.what": "¿Qué hacemos con esta línea?",
@@ -2941,6 +2943,7 @@
 		"web.documents.do.leave": "Excluir",
 		"web.documents.do.leaveAll": "Excluir",
 		"web.documents.do.look": "Mirar",
+		"web.documents.do.look.of": "Mirar {name}",
 		"web.documents.do.other": "Otro",
 		"web.documents.do.paid": "Pagado con",
 		"web.documents.do.read": "Leer este archivo",
@@ -3019,7 +3022,9 @@
 		"web.documents.line.proposed": "Sugerencia: {category}",
 		"web.documents.line.receipt": "¿Recibo de {shop}?",
 		"web.documents.line.same": "¿Igual que {name}?",
+		"web.documents.line.settled": "¿Igual que {name}, con otro importe?",
 		"web.documents.line.transfer": "¿Transferencia con {account}?",
+		"web.documents.line.was": "Antes tenía {amount}",
 		"web.documents.lines": "Líneas",
 		"web.documents.lines.added": "Añadido",
 		"web.documents.lines.here": "Ya está aquí",
@@ -3094,6 +3099,7 @@
 		"web.documents.review.receipt": "{shop}, {amount}, {day}.",
 		"web.documents.review.smart": "Leer con Smart+",
 		"web.documents.review.smartAgain": "Leer otra vez con Smart+",
+		"web.documents.review.unsettled": "{name}, {amount}, {day}, estaba pendiente y este archivo ya no lo tiene. Si tu banco no lo cobró, elimínalo.",
 		"web.documents.see": "Ver movimientos",
 		"web.documents.send": "Antes de enviarlo",
 		"web.documents.send.about": "Unos {amount}",
@@ -10312,6 +10318,10 @@
 		"web.documents.review.here": {
 			"one": "{count} ya está aquí.",
 			"other": "{count} ya están aquí."
+		},
+		"web.documents.review.settled": {
+			"one": "{count} pago que ya está aquí recibe otro importe.",
+			"other": "{count} pagos que ya están aquí reciben otro importe."
 		},
 		"web.documents.review.lines": {
 			"one": "Qué pasa con la {count} línea del archivo",

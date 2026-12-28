@@ -20,13 +20,14 @@ import (
 // saying is what one file says of a transaction.
 type saying struct {
 	importtrail.Said
-	format string
-	added  time.Time // when that file was
+	format   string
+	added    time.Time // when that file was
+	from, to time.Time // the days that it covers
 }
 
 // trace is a finished import as the next file is compared with it.
 func (in *imported) trace() importtrail.File {
-	out := importtrail.File{ID: in.ID, AccountID: in.AccountID, Format: in.format()}
+	out := importtrail.File{ID: in.ID, AccountID: in.AccountID, Format: in.format(), From: in.From, To: in.To}
 	for _, l := range in.lines {
 		done := l.Done
 		if done == nil {
@@ -71,7 +72,7 @@ func (v *verdict) unedited() *importtrail.Said {
 	if v.line.Edit == nil || b.Day.IsZero() || !b.HasAmount || b.Flaw != "" && b.Flaw != statement.NoText {
 		return nil
 	}
-	return &importtrail.Said{Day: b.Day, Text: b.Text, Amount: b.Amount, BankID: b.BankID}
+	return &importtrail.Said{Day: b.Day, Text: b.Text, Amount: b.Amount, BankID: b.BankID, Pending: b.Pending}
 }
 
 // says is the line of a verdict as other files are compared with it, with what the file said first.
@@ -81,7 +82,7 @@ func (v *verdict) says() []importtrail.Said {
 		out = append(out, *file)
 	}
 	if v.said.Flaw == "" && v.said.HasAmount && !v.said.Day.IsZero() {
-		out = append(out, importtrail.Said{Day: v.said.Day, Text: v.said.Text, Amount: v.said.Amount, BankID: v.said.BankID})
+		out = append(out, importtrail.Said{Day: v.said.Day, Text: v.said.Text, Amount: v.said.Amount, BankID: v.said.BankID, Pending: v.said.Pending})
 	}
 	return out
 }
@@ -92,9 +93,9 @@ type fate struct {
 	at time.Time
 }
 
-// files returns the finished imports of the account as this one is compared with them, and what became
+// filesBefore returns the finished imports of the account as this one is compared with them, and what became
 // of the transactions in them. Amounts that have the sign of a file get the one of this import.
-func (c *court) files(turned bool) ([]importtrail.File, map[string]fate, error) {
+func (c *court) filesBefore(turned bool) ([]importtrail.File, map[string]fate, error) {
 	fates, there := map[string]fate{}, map[string]bool{} // by transaction, and by import
 	exists := func(id string) bool { _, ok := c.byID[id]; return ok }
 	var out []importtrail.File
@@ -154,33 +155,38 @@ func earlierFile(f importtrail.File, fates map[string]fate, there, turned bool) 
 	return f
 }
 
-// remembered finds the lines that a file before this one had, in whatever format it was written. What is
-// there comes before what was deleted, and that before what a person left out.
-func (c *court) remembered(turned bool) error {
-	files, fates, err := c.files(turned)
-	if err != nil {
+// hear reads what the files before this one say.
+func (c *court) hear(turned bool) error {
+	var err error
+	if c.earlier, c.fates, err = c.filesBefore(turned); err != nil {
 		return err
 	}
-	c.world.said = c.listen(files, fates)
+	c.world.said = c.listen(c.earlier, c.fates)
+	return nil
+}
+
+// remembered finds the lines that a file before this one had, in whatever format it was written. What is
+// there comes before what was deleted, and that before what a person left out.
+func (c *court) remembered() {
 	mine := make([]importtrail.Line, len(c.verdicts))
 	for i := range c.verdicts {
 		if v := &c.verdicts[i]; v.line.Number > 0 {
 			mine[i].Says = v.says()
 		}
 	}
-	for _, f := range files {
+	for _, f := range c.earlier {
 		merged := map[string]int{} // how many lines of this file one transaction stands for
 		for _, l := range f.Lines {
-			if id := fates[l.ID].id; id != "" {
+			if id := c.fates[l.ID].id; id != "" {
 				merged[id]++
 			}
 		}
-		for _, p := range importtrail.Match(mine, f.Lines, c.rank(f.Lines, fates)) {
+		for _, p := range importtrail.Match(mine, f.Lines, c.rank(f.Lines)) {
 			v, l := &c.verdicts[p.Mine], f.Lines[p.Theirs]
 			if v.state != "" {
 				continue
 			}
-			became := fates[l.ID]
+			became := c.fates[l.ID]
 			switch {
 			case l.Left:
 				v.was = true
@@ -195,16 +201,15 @@ func (c *court) remembered(turned bool) error {
 			}
 		}
 	}
-	return nil
 }
 
 // rank says which lines go together first: those that are known to be the same, and last those that a
 // person leaves out with those that are there, because another line may be it. Of lines that look the
 // same, what is there goes first.
-func (c *court) rank(theirs []importtrail.Line, fates map[string]fate) func(mine, other int) (first, then int) {
+func (c *court) rank(theirs []importtrail.Line) func(mine, other int) (first, then int) {
 	return func(mine, other int) (int, int) {
 		v, l := &c.verdicts[mine], theirs[other]
-		id := fates[l.ID].id
+		id := c.fates[l.ID].id
 		switch {
 		case id != "" && v.state == StateHere && v.id == id:
 			return 0, 0
@@ -228,7 +233,7 @@ func (w *world) listen(files []importtrail.File, fates map[string]fate) map[stri
 		for _, l := range f.Lines {
 			if id := fates[l.ID].id; id != "" {
 				for _, s := range l.Says {
-					out[id] = append(out[id], saying{s, f.Format, w.memory.added[f.ID]})
+					out[id] = append(out[id], saying{s, f.Format, w.memory.added[f.ID], f.From, f.To})
 				}
 			}
 		}

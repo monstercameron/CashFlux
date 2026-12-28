@@ -31,6 +31,7 @@ const DoubtDeleted
 const DoubtPayment
 const DoubtReceipt
 const DoubtSame
+const DoubtSettled
 const DoubtTransfer
 const DoubtUnreadable
 const Empty
@@ -303,6 +304,11 @@ CalledOff, CalledOffInstring
 // TookBack is there when the bank called the line off and its payment is in the books, because an earlier file
 // had it. In Details it is there when the payment was taken out.
 TookBack*TookBack
+// Was is the amount that the payment in the books had until this line gave it its own.
+Was*money.Money
+// KeepsAmount is only there for DoubtSettled: the payment would keep its amount, because the file it is from is
+// the newer one.
+KeepsAmountbool
 // CategoryID may be empty: a line without a category holds nothing up.
 CategoryID, Categorystring
 // MoneyBack says that it comes in under a category for spending, so it is booked as money back: it lowers what
@@ -464,6 +470,11 @@ MoneyBackIn[]string
 NoCategoryint
 // TookBack is how many lines have a Line.TookBack that nobody has answered. Add does not wait for them.
 TookBackint
+// Unsettled are payments in the books that were pending. This file covers their day and does not have them any
+// more, so the bank may not have booked them.
+Unsettled[]Other
+// Settled counts the lines that give a payment which is there another amount: Line.Was.
+Settledint
 SumsSums
 // Check is nil when no balance is known.
 Check*Check

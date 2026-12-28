@@ -40,6 +40,8 @@ type world struct {
 	files   map[string]string // import id -> name of its file
 	memory  memory
 	said    map[string][]saying // transaction -> what files say of it, for the account that was judged last
+	// unsettled are the payments that were pending and that the file judged last does not have any more.
+	unsettled []domain.Transaction
 }
 
 // memory is what earlier imports made of their lines.

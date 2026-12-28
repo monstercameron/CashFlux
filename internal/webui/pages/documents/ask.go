@@ -81,8 +81,11 @@ func question(ctx context.Context, now documents.Review, line documents.Line) de
 	case len(line.Others) == 0:
 		return design.Say("web.documents.ask.what")
 	}
-	first := line.Others[0]
-	return design.Say("web.documents.ask."+string(line.Doubt), design.Figure("name", first.Name, design.Plain), design.Figure("amount", design.AmountText(first.Amount), design.Plain),
+	first, key := line.Others[0], "web.documents.ask."+string(line.Doubt)
+	if line.KeepsAmount {
+		key += ".keeps"
+	}
+	return design.Say(key, design.Figure("name", first.Name, design.Plain), design.Figure("amount", design.AmountText(first.Amount), design.Plain),
 		design.Word("day", design.Day(ctx, first.Day, now.Today)), design.Word("account", first.Account), design.Word("shop", first.Shop))
 }
 
@@ -120,7 +123,7 @@ func (r *review) answer(ctx context.Context, line documents.Line, decision docum
 
 // yes is the button that accepts the one transaction a line was compared with.
 var yes = map[documents.Doubt]string{
-	documents.DoubtSame: "same", documents.DoubtTransfer: "transfer", documents.DoubtReceipt: "receipt", documents.DoubtPayment: "split",
+	documents.DoubtSame: "same", documents.DoubtSettled: "same", documents.DoubtTransfer: "transfer", documents.DoubtReceipt: "receipt", documents.DoubtPayment: "split",
 }
 
 // answers are the buttons for the question, the likeliest first.

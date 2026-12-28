@@ -98,7 +98,9 @@ type Line struct {
 	CalledOff string
 	// WentThrough: the bank says that the payment is done, such as "COMPLETED".
 	WentThrough bool
-	Flaw        Flaw
+	// Pending: the bank says that the payment is on its way, such as "PENDING". Its amount can still change.
+	Pending bool
+	Flaw    Flaw
 }
 
 // Settle finds out how a table is to be read, and what it leaves open.
@@ -301,6 +303,7 @@ func (r reader) line(source SourceLine) Line {
 	line := Line{
 		Number: source.Number, Raw: source.Raw, Text: strings.Join(strings.Fields(at(cells, l.Text)), " "),
 		Category: at(cells, l.Category), CalledOff: calledOff(at(cells, l.State)), WentThrough: says(at(cells, l.State), wentThroughWords),
+		Pending: says(at(cells, l.State), pendingWords),
 	}
 	var dayErr error
 	line.Day, dayErr = readDay(at(cells, l.Day), r.Order, r.day)

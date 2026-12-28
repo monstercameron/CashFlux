@@ -252,6 +252,10 @@ func (c compared) sums() Sums {
 		if v.state == StateNew {
 			rows = append(rows, v.plan)
 		}
+		if v.amends != nil {
+			at := slices.IndexFunc(rows, func(t domain.Transaction) bool { return t.ID == v.amends.ID })
+			rows[at].Amount.Amount = v.booked
+		}
 		if v.back != nil && v.back.answer == TakeOut {
 			rows = slices.DeleteFunc(rows, func(t domain.Transaction) bool { return t.ID == v.back.payment.ID })
 		}

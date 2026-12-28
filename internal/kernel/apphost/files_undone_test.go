@@ -320,3 +320,54 @@ func TestDoingATakeBackAgainLeavesAKeptPaymentAlone(t *testing.T) {
 		t.Errorf("%v is booked, want %v", got, want)
 	}
 }
+
+// A payment was pending, the next file gave it its final amount, and a later one has that amount too. Undoing the file
+// in the middle leaves what the later one says, and undoing that as well what the first one says.
+func TestUndoingTheFileThatSettledAPayment(t *testing.T) {
+	const head = "Date,Description,Amount,Status\n"
+	const final, bus = "2026-09-14,ROMA TRATTORIA,-48.00,Posted\n", "2026-09-25,BUS,-3.00,Posted\n"
+	e := joinHome(t)
+	e.imports("one", head+"2026-09-14,ROMA TRATTORIA,-40.00,Pending\n")
+	amount := func(want int64) {
+		t.Helper()
+		var got []int64
+		for _, p := range e.app.Transactions() {
+			if p.Desc == "ROMA TRATTORIA" {
+				got = append(got, p.Amount.Amount)
+			}
+		}
+		if !slices.Equal(got, []int64{want}) {
+			t.Fatalf("the payment has %v, want %d", got, want)
+		}
+	}
+	settle := func(id, data string) kernel.Receipt {
+		t.Helper()
+		e.now = e.now.Add(time.Minute)
+		r := e.readFile(id, data)
+		e.done(e.host.Documents.Decide(e.ctx, id, documents.Decision{Kind: documents.Same}, r.Lines.Need[0].ID))
+		r, err := e.host.Documents.Review(e.ctx, id)
+		e.done(kernel.Receipt{}, err)
+		added, err := e.host.Documents.Add(e.ctx, id, r.Stamp)
+		e.done(added, err)
+		amount(-48_00)
+		return added
+	}
+	booked := e.stored()
+	second := settle("two", head+final)
+	e.undoInActivity(second.EntryID)
+	amount(-40_00)
+	if booked["transactions"] == nil || !reflect.DeepEqual(e.stored()["transactions"], booked["transactions"]) {
+		t.Error("the Undo of the second file is not exact")
+	}
+
+	second = settle("middle", head+final+"2026-09-15,SHOP,-7.00,Posted\n")
+	third := e.imports("three", head+final+bus)
+	before := e.stored()
+	e.now = e.now.Add(time.Minute)
+	e.undoInActivity(second.EntryID)
+	amount(-48_00)
+	e.again(second.EntryID, before, e.stored())
+	e.now = e.now.Add(time.Minute)
+	e.undoInActivity(third.EntryID)
+	amount(-40_00)
+}

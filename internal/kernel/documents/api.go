@@ -318,7 +318,12 @@ type Review struct {
 	NoCategory int
 	// TookBack is how many lines have a Line.TookBack that nobody has answered. Add does not wait for them.
 	TookBack int
-	Sums     Sums
+	// Unsettled are payments in the books that were pending. This file covers their day and does not have them any
+	// more, so the bank may not have booked them.
+	Unsettled []Other
+	// Settled counts the lines that give a payment which is there another amount: Line.Was.
+	Settled int
+	Sums    Sums
 	// Check is nil when no balance is known.
 	Check *Check
 	// NotCompared is NoticeNotCompared when the statement gives balances and they were not compared.
@@ -385,6 +390,7 @@ type Doubt string
 const (
 	DoubtUnreadable Doubt = "unreadable" // Problem says why
 	DoubtSame       Doubt = "same"       // a transaction with this amount, up to 5 days away or with another name, such as a bill marked as paid
+	DoubtSettled    Doubt = "settled"    // a payment of the same shop with another amount, which was pending or is gone from this file: Line.KeepsAmount
 	DoubtDeleted    Doubt = "deleted"    // it was imported before and deleted, on Line.Deleted
 	DoubtCalledOff  Doubt = "calledOff"  // another file says that the bank called it off: Line.CalledOff and CalledOffIn
 	DoubtTransfer   Doubt = "transfer"   // the opposite amount in another account of the household
@@ -428,6 +434,11 @@ type Line struct {
 	// TookBack is there when the bank called the line off and its payment is in the books, because an earlier file
 	// had it. In Details it is there when the payment was taken out.
 	TookBack *TookBack
+	// Was is the amount that the payment in the books had until this line gave it its own.
+	Was *money.Money
+	// KeepsAmount is only there for DoubtSettled: the payment would keep its amount, because the file it is from is
+	// the newer one.
+	KeepsAmount bool
 	// CategoryID may be empty: a line without a category holds nothing up.
 	CategoryID, Category string
 	// MoneyBack says that it comes in under a category for spending, so it is booked as money back: it lowers what

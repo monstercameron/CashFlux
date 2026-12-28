@@ -80,6 +80,9 @@ func (in *imported) undone(tx *kernel.Tx) error {
 	if err := in.leave(tx, own, stay); err != nil {
 		return err
 	}
+	if err := in.unsettle(tx, true); err != nil {
+		return err
+	}
 	return endHalves(tx)
 }
 

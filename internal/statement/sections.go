@@ -169,6 +169,13 @@ var wentThroughWords = stateWords("completed|complete|booked|posted|settled|clea
 	"completado|completada|realizado|realizada|ejecutado|ejecutada|contabilizado|contabilizada|completato|completata|eseguito|eseguita|contabilizzato|contabilizzata|" +
 	"concluido|concluida|efetuado|efetuada|bokford|bokfort|genomford|gennemfort|zrealizowana|zrealizowane|wykonana|zaksiegowano|dokonceno|zauctovano")
 
+// pendingWords are what banks write for a payment that is on its way. Its amount can still change: a tip is added, or
+// a hotel or a filling station books what it really was.
+var pendingWords = stateWords("pending|authorized|authorised|authorization|authorisation|preauthorized|preauthorised|reserved|on hold|hold|processing|in progress|" +
+	"unsettled|uncleared|not booked|not posted|unposted|vorgemerkt|ausstehend|offen|in bearbeitung|reserviert|nicht gebucht|in behandeling|gereserveerd|in afwachting|" +
+	"en attente|en cours|autorise|autorisee|pendiente|en proceso|en curso|autorizado|autorizada|retenido|in sospeso|in attesa|in corso|autorizzato|autorizzata|" +
+	"non contabilizzato|non contabilizzata|pendente|em processamento|em curso|reserverad|reserveret|reservert|afventer|vantande|oczekujaca|oczekujace|w toku|zablokowana|ceka|cekajici|blokovano")
+
 func stateWords(list string) map[string]bool {
 	out := map[string]bool{}
 	for word := range strings.SplitSeq(list, "|") {

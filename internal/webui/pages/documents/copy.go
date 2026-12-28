@@ -35,6 +35,7 @@ var listCopy = i18n.Catalog{
 		"web.documents.need.gap":     "The balance of {account} changed by {amount} between {from} and {to}, and no file covers those days.",
 		"web.documents.need.receipt": "The payment for {shop}, {amount}, has not come in yet.",
 		"web.documents.do.look":      "Look",
+		"web.documents.do.look.of":   "Look at {name}",
 
 		"web.documents.do.discard":     "Throw away",
 		"web.documents.do.takeBack":    "Take back",

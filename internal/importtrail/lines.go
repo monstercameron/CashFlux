@@ -21,6 +21,8 @@ type Said struct {
 	Amount int64     `json:"amount"`
 	// BankID is the bank's own number for it, if the file has one.
 	BankID string `json:"bankId,omitempty"`
+	// Pending: the bank says that it is still on its way, so that its amount can change.
+	Pending bool `json:"pending,omitempty"`
 }
 
 // Outcome is the part of what is kept about a line of a finished import that tells the line apart from
@@ -37,6 +39,8 @@ type Outcome struct {
 	Currency string    `json:"currency,omitempty"`
 	// Foreign is the currency of the amount when it is not that of the account. No other file can be compared with it.
 	Foreign string `json:"foreign,omitempty"`
+	// Pending: the bank said that the payment was still on its way.
+	Pending bool `json:"pending,omitempty"`
 	// File is what the file says when a person corrected the line. The other fields are what they made of it.
 	File *Said `json:"file,omitempty"`
 
@@ -60,7 +64,7 @@ func (o Outcome) Says() []Said {
 		out = append(out, *o.File)
 	}
 	if o.Amount != nil && o.Foreign == "" && !o.Day.IsZero() {
-		out = append(out, Said{Day: o.Day, Text: o.Text, Amount: *o.Amount, BankID: o.BankID})
+		out = append(out, Said{Day: o.Day, Text: o.Text, Amount: *o.Amount, BankID: o.BankID, Pending: o.Pending})
 	}
 	return out
 }
@@ -84,7 +88,9 @@ type File struct {
 	Format string
 	// Earlier says that a version before this one imported it. Its amounts have the sign of the file.
 	Earlier bool
-	Lines   []Line
+	// From and To are the first and the last day that it covers, zero when that is not known.
+	From, To time.Time
+	Lines    []Line
 }
 
 // cutText is how long a text has to be before the end of it may have been cut off. Bank formats allow

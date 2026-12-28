@@ -127,6 +127,9 @@ func (c compared) review(in *imported, canEdit bool) Review {
 		out.OtherAccounts = c.world.accountsThat((&court{account: c.account}).otherAccount)
 	}
 	out.Sums, out.Receipt, out.TookBack = c.sums(), c.sheet(in), c.tookBack()
+	for _, t := range c.world.unsettled {
+		out.Unsettled = append(out.Unsettled, c.world.other(t))
+	}
 	for _, v := range c.verdicts {
 		l := c.line(v)
 		switch v.state {
@@ -137,6 +140,9 @@ func (c compared) review(in *imported, canEdit bool) Review {
 			}
 		case StateHere:
 			out.Lines.Here = append(out.Lines.Here, l)
+			if l.Was != nil {
+				out.Settled++
+			}
 		case StateLeft:
 			out.Lines.Left = append(out.Lines.Left, l)
 		default:
@@ -146,7 +152,7 @@ func (c compared) review(in *imported, canEdit bool) Review {
 			}
 		}
 	}
-	order := []Doubt{DoubtUnreadable, DoubtSame, DoubtDeleted, DoubtCalledOff, DoubtTransfer, DoubtReceipt, DoubtPayment}
+	order := []Doubt{DoubtUnreadable, DoubtSame, DoubtSettled, DoubtDeleted, DoubtCalledOff, DoubtTransfer, DoubtReceipt, DoubtPayment}
 	slices.SortStableFunc(out.Lines.Need, func(a, b Line) int { return slices.Index(order, a.Doubt) - slices.Index(order, b.Doubt) })
 	return out
 }
@@ -234,7 +240,7 @@ func (c compared) line(v verdict) Line {
 	out := Line{
 		ID: v.line.ID, Number: v.line.Number, Raw: v.line.Raw, Day: v.said.Day, Text: v.said.Text, State: v.state, Doubt: v.doubt,
 		Problem: v.problem, Deleted: v.deleted, FromAccountID: v.line.FromID, CalledOff: v.said.CalledOff,
-		TookBack: v.back.show(c.world),
+		TookBack: v.back.show(c.world), KeepsAmount: v.keeps && v.state == StateNeed,
 	}
 	if v.said.HasAmount {
 		amount := money.New(v.said.Amount, v.said.Currency)
@@ -247,6 +253,10 @@ func (c compared) line(v verdict) Line {
 		if likely := money.New(v.said.Amount, v.said.Currency); !likely.IsZero() && !likely.ExceedsMax() {
 			out.Likely = &likely
 		}
+	}
+	if v.amends != nil {
+		was := c.world.other(*v.amends).Amount
+		out.Was = &was
 	}
 	if v.denied != nil {
 		out.CalledOff, out.CalledOffIn = v.denied.word, v.denied.file
@@ -358,6 +368,10 @@ func (in *imported) details(r kernel.Reader, canEdit bool) (Details, error) {
 		shown := Line{ID: l.ID, Number: l.Number, Raw: l.Raw, Day: done.Day, Text: done.Text, State: done.State, FromAccountID: l.FromID, CalledOff: done.CalledOff}
 		shown.TookBack = done.TakenOut.show(&world{account: accounts, category: categories})
 		shown.Amount = in.amount(l, account, units)
+		if done.Settled != nil && done.Settled.Was != done.Settled.Became {
+			was := money.New(done.Settled.Was*account.InflowSign(), account.Currency)
+			shown.Was = &was
+		}
 		if done.TransactionID != "" {
 			t, there, err := kernel.Get(r, kernel.Transactions, done.TransactionID)
 			if err != nil {

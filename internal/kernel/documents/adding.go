@@ -72,7 +72,7 @@ func (in *imported) add(tx *kernel.Tx, c compared) error {
 		done := &outcome{
 			State: v.state, CalledOff: v.said.CalledOff,
 			Outcome: importtrail.Outcome{
-				Key: v.key, BankID: v.said.BankID, Day: v.said.Day, Text: v.said.Text, Currency: v.said.Currency, TransactionID: v.id, File: v.unedited(),
+				Key: v.key, BankID: v.said.BankID, Day: v.said.Day, Text: v.said.Text, Currency: v.said.Currency, TransactionID: v.id, File: v.unedited(), Pending: v.said.Pending,
 			},
 		}
 		if v.said.HasAmount {
@@ -94,6 +94,9 @@ func (in *imported) add(tx *kernel.Tx, c compared) error {
 			if err := v.keepApart(tx); err != nil {
 				return err
 			}
+		}
+		if err := v.settle(tx, done); err != nil {
+			return err
 		}
 		if err := v.bookPurchase(tx, done); err != nil {
 			return err
@@ -269,6 +272,9 @@ func (in *imported) passedOn(t domain.Transaction) bool {
 // takeBack removes what the import added and nothing else. A transaction that another import has as
 // well stays with that one, because its line would otherwise be gone without a word.
 func (in *imported) takeBack(tx *kernel.Tx, since since, keepChanged bool) error {
+	if err := in.unsettle(tx, false); err != nil { // It writes to other files, so it comes before they are opened as heirs.
+		return err
+	}
 	heirs, err := in.heirs(tx)
 	if err != nil {
 		return err

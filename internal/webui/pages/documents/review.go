@@ -240,6 +240,9 @@ func (r *review) opening(ctx context.Context, now documents.Review) *design.Open
 	if now.Counts.Here > 0 && now.Counts.New > 0 {
 		out.Answer = append(out.Answer, design.SayCount("web.documents.review.here", now.Counts.Here))
 	}
+	if now.Settled > 0 {
+		out.Answer = append(out.Answer, design.SayCount("web.documents.review.settled", now.Settled))
+	}
 	if now.NoCategory > 0 {
 		out.Answer = append(out.Answer, design.SayCount("web.documents.review.noCategory", now.NoCategory))
 	}
@@ -249,7 +252,8 @@ func (r *review) opening(ctx context.Context, now documents.Review) *design.Open
 	case now.Check != nil && now.Check.Off != nil && now.Check.Off.IsZero():
 		out.Answer = append(out.Answer, design.Say("web.documents.review.adds"))
 	}
-	out.Attention = r.tookBackAttention(now)
+	out.Attention = append(r.tookBackAttention(now), unsettledAttention(ctx, now)...)
+	out.Attention = out.Attention[:min(len(out.Attention), 3)]
 	return out
 }
 

@@ -190,6 +190,8 @@ type outcome struct {
 	// Divided are payments that a receipt divided, and LinkID ties those of an order.
 	Divided []wasDivided `json:"divided,omitempty"`
 	LinkID  string       `json:"link,omitempty"`
+	// Settled is there when the line gave the payment that was there another amount.
+	Settled *settled `json:"settled,omitempty"`
 	// TakenOut is the payment that this line called off, when a person had it taken out of the books.
 	TakenOut *takenOut `json:"takenOut,omitempty"`
 }

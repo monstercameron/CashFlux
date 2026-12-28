@@ -4,6 +4,7 @@ package documents
 
 import (
 	"context"
+	"net/url"
 	"strings"
 	"time"
 
@@ -111,4 +112,21 @@ func (r *review) tookBackAttention(now documents.Review) []design.Attention {
 		}
 	}
 	return nil
+}
+
+// unsettledAttention names the payments that were pending and that this file does not have any more. They are no lines of
+// the file, so each leads to the payment itself.
+func unsettledAttention(ctx context.Context, now documents.Review) []design.Attention {
+	out := make([]design.Attention, len(now.Unsettled))
+	for i, payment := range now.Unsettled {
+		out[i] = design.Attention{
+			ID: "unsettled-" + payment.TransactionID, Tone: design.Watch,
+			Text: design.Say("web.documents.review.unsettled", design.Figure("name", payment.Name, design.Plain),
+				design.Figure("amount", design.AmountText(payment.Amount), design.Plain), design.Word("day", design.Day(ctx, payment.Day, now.Today))),
+			Action: widgets.Action{ID: "look", Label: kit.Msg("web.documents.do.look"),
+				Href: "/transactions?" + design.OpenKey + "=" + url.QueryEscape(payment.TransactionID)},
+			ActionLabel: kit.Msg("web.documents.do.look.of", i18n.Str("name", payment.Name)),
+		}
+	}
+	return out
 }

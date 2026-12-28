@@ -30,6 +30,8 @@ func lineRow(ctx context.Context, line documents.Line, today time.Time) design.R
 		if line.TookBack.Answer == "" {
 			out.NoteTone = design.Watch
 		}
+	case line.Was != nil:
+		out.Note = design.Say("web.documents.line.was", design.Figure("amount", design.AmountText(*line.Was), design.Plain)).String(ctx)
 	case line.State == documents.StateLeft && line.CalledOff != "":
 		out.Note = i18n.T(ctx, "web.documents.line.calledOff", i18n.Str("word", line.CalledOff))
 	case line.Category != "":
@@ -60,6 +62,8 @@ func doubtText(ctx context.Context, line documents.Line) string {
 	switch line.Doubt {
 	case documents.DoubtUnreadable:
 		return problemText(ctx, line)
+	case documents.DoubtSettled:
+		return i18n.T(ctx, "web.documents.line.settled", i18n.Str("name", first.Name))
 	case documents.DoubtDeleted:
 		return i18n.T(ctx, "web.documents.line.deleted")
 	case documents.DoubtCalledOff:

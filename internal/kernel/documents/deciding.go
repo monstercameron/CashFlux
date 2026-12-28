@@ -239,11 +239,11 @@ func (c compared) decide(v *verdict, d Decision) error {
 			ok = court.waitingFor(v, answer.WaitingID) != nil
 			break
 		}
-		if d.TransactionID == "" && len(v.others) > 0 && v.doubt == DoubtSame {
+		if d.TransactionID == "" && len(v.others) > 0 && (v.doubt == DoubtSame || v.doubt == DoubtSettled) {
 			t = v.others[0]
 		}
 		answer.TransactionID, answer.AccountID = t.ID, ""
-		ok = readable && !v.known && t.ID != "" && !court.claimed[t.ID] && court.fits(v, t)
+		ok = readable && !v.known && t.ID != "" && !court.claimed[t.ID] && (court.fits(v, t) || v.mayBeSettled(t))
 	case Transfer:
 		if d.TransactionID == "" && d.AccountID == "" && len(v.others) > 0 && v.doubt == DoubtTransfer {
 			t = v.others[0]

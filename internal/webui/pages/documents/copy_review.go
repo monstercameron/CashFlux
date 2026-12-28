@@ -81,11 +81,13 @@ var reviewCopy = i18n.Catalog{
 		"web.documents.did.answer":       "Answer saved",
 		"web.documents.did.save":         "Line saved",
 		"web.documents.did.leftOut":      "Line left out",
+		"web.documents.review.unsettled": "{name}, {amount}, {day}, was pending, and this file does not have it any more. If your bank did not book it, remove it.",
 		"web.documents.changed":          "Your transactions changed meanwhile. Look at the lines again before you add them.",
 	},
 	Plurals: map[string]i18n.PluralForms{
 		"web.documents.review.new":        {One: "{file} has {count} new transaction for {account}.", Other: "{file} has {count} new transactions for {account}."},
 		"web.documents.review.noAccount":  {One: "{file} has {count} new transaction.", Other: "{file} has {count} new transactions."},
+		"web.documents.review.settled":    {One: "{count} payment that is already here gets another amount.", Other: "{count} payments that are already here get another amount."},
 		"web.documents.review.here":       {One: "{count} is already here.", Other: "{count} are already here."},
 		"web.documents.review.tookBack":   {One: "The bank took back {count} payment that is still in your books.", Other: "The bank took back {count} payments that are still in your books."},
 		"web.documents.review.need":       {One: "{count} line needs an answer.", Other: "{count} lines need an answer."},

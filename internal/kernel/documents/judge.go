@@ -3,13 +3,14 @@
 package documents
 
 import (
-	"cmp"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/importtrail"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/statement"
 )
@@ -42,6 +43,10 @@ type verdict struct {
 	// that side is still to be booked.
 	with *domain.Transaction
 	to   *domain.Account
+	// amends is the payment that is there when the line gives it another amount, as it is without that. keeps is
+	// there with DoubtSettled: it is the line that has the older amount.
+	amends *domain.Transaction
+	keeps  bool
 	// plan is the transaction to book for a new line, and bare the same before a receipt divided it.
 	plan, bare domain.Transaction
 
@@ -73,6 +78,9 @@ type court struct {
 	from     time.Time       // the first day that the file covers
 	until    time.Time       // and the last one
 	format   string
+	// earlier are the files before this one, and fates what became of the transactions in them.
+	earlier []importtrail.File
+	fates   map[string]fate
 }
 
 // judge compares every line with what is there. What is certain goes first, for all lines, so that no
@@ -110,15 +118,21 @@ func (w *world) judge(in *imported, s said) ([]verdict, error) {
 	c.calledOff()
 	c.from, c.until = c.span()
 	c.format = in.format()
-	c.unreadable()
-	c.obey()
-	if err := c.remembered(s.reading.Turned); err != nil {
+	if err := c.hear(s.reading.Turned); err != nil {
 		return nil, err
 	}
+	c.unreadable()
+	c.obey()
+	c.remembered()
 	c.equal()
 	c.near()
+	c.settling()
 	c.rest()
-	return c.verdicts, c.takenBack()
+	if err := c.takenBack(); err != nil {
+		return nil, err
+	}
+	c.world.unsettled = c.unsettled()
+	return c.verdicts, nil
 }
 
 func (c *court) open(yield func(*verdict) bool) {
@@ -198,6 +212,10 @@ func (c *court) obey() {
 			}
 			if there && c.fits(v, t) {
 				c.here(v, t.ID)
+				continue
+			}
+			if _, keeps, ok := c.replaced(v, t); there && ok {
+				c.settles(v, t, keeps)
 				continue
 			}
 		case Transfer:
@@ -301,13 +319,6 @@ func (c *court) equal() {
 // near finds the transactions that may be the payment of a line, as apart says. Each is offered to one
 // line at a time, the nearest.
 func (c *court) near() {
-	type pair struct {
-		v     *verdict
-		t     domain.Transaction
-		days  int
-		named bool
-		at    int
-	}
 	byAmount := map[int64][]domain.Transaction{} // of the account or, where a file said it, of the line
 	for _, t := range c.all {
 		if c.claimed[t.ID] {
@@ -325,32 +336,15 @@ func (c *court) near() {
 			byAmount[amount] = append(byAmount[amount], t)
 		}
 	}
-	var pairs []pair
+	var found []candidate
 	for v := range c.open {
 		for _, t := range byAmount[v.booked] {
 			if days, ok := c.apart(v, t); ok && c.fits(v, t) && !v.beside(t) {
-				pairs = append(pairs, pair{v, t, days, slices.Contains(c.names(t), words(v.said.Text)), len(pairs)})
+				found = append(found, candidate{v: v, t: t, days: days, named: slices.Contains(c.names(t), words(v.said.Text)), at: len(found)})
 			}
 		}
 	}
-	slices.SortFunc(pairs, func(a, b pair) int {
-		return cmp.Or(a.days-b.days, compareBool(b.named, a.named),
-			compareBool(a.v.doubt == DoubtDeleted, b.v.doubt == DoubtDeleted), cmp.Compare(a.at, b.at))
-	})
-	offered := map[string]bool{}
-	for _, p := range pairs {
-		if p.v.state == "" && !offered[p.t.ID] {
-			p.v.state, p.v.doubt, p.v.others = StateNeed, DoubtSame, []domain.Transaction{p.t}
-			offered[p.t.ID] = true
-		}
-	}
-	// What nobody was offered is shown as a further possibility.
-	for _, p := range pairs {
-		if !offered[p.t.ID] && len(p.v.others) < 3 {
-			p.v.others = append(p.v.others, p.t)
-			offered[p.t.ID] = true
-		}
-	}
+	offer(DoubtSame, found)
 }
 
 // rest decides about the lines that are not there.
@@ -435,6 +429,9 @@ func stamp(in *imported, verdicts []verdict) string {
 		}
 		for _, t := range v.after {
 			others = append(others, t.ID, print(t))
+		}
+		if v.amends != nil {
+			others = append(others, print(*v.amends), "becomes", strconv.FormatInt(v.booked, 10))
 		}
 		if v.waits {
 			others = append(others, "waits")

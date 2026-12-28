@@ -167,6 +167,7 @@ func (in *imported) take(tx *kernel.Tx, was *outcome, joined *joined, ids ...str
 	done := in.lines[at].Done
 	if done.State == StateHere {
 		done.State, done.Booked, done.Print, done.Joined = StateNew, ids, map[string]string{}, joined
+		done.Settled = nil // The payment is the one of this file now, as it is.
 		in.Counts.New++
 		in.Counts.Here--
 	} else {
