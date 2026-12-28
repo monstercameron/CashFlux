@@ -237,10 +237,10 @@ func (a *App) ImportParsedDataset(parsed *ParsedDataset) error {
 	return nil
 }
 
-// ExportCSV renders all transactions as CSV bytes (human-readable, stable
-// columns) — the spreadsheet-friendly export.
+// ExportCSV renders all transactions as CSV bytes, with the names of their accounts and categories beside
+// the ids, as the file of the Transactions page has them.
 func (a *App) ExportCSV() ([]byte, error) {
-	return store.TransactionsToCSV(a.Transactions(), a.Settings().TwoDecimals)
+	return a.TransactionsCSV(a.Transactions())
 }
 
 // TransactionsCSV renders an arbitrary set of transactions as CSV — e.g. a

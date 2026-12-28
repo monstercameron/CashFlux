@@ -3,7 +3,9 @@
 package device_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"io"
@@ -458,6 +460,29 @@ func TestLookFileImportChecksThemeValues(t *testing.T) {
 	}
 	if !strings.Contains(got, "#101010") {
 		t.Fatalf("valid bgBase color was not preserved: %s", got)
+	}
+}
+
+// The list for a spreadsheet names accounts and categories. Their ids alone say nothing to a person.
+func TestTheListForASpreadsheetHasNames(t *testing.T) {
+	f := home(t)
+	named := account("a-1")
+	named.Name = "Everyday money"
+	ok(t, f.app.PutAccount(named))
+	ok(t, f.app.PutCategory(domain.Category{ID: "c-1", Name: "Food", Kind: domain.KindExpense}))
+	ok(t, f.app.PutCategory(domain.Category{ID: "c-2", Name: "Bakery", ParentID: "c-1", Kind: domain.KindExpense}))
+	ok(t, f.app.PutTransaction(domain.Transaction{ID: "t-1", AccountID: "a-1", CategoryID: "c-2", Desc: "Rolls",
+		Date: time.Date(2026, 3, 13, 0, 0, 0, 0, time.UTC), Amount: money.New(-450, "USD")}))
+	rows, err := csv.NewReader(bytes.NewReader(must(t, with(f.Export, settings.ExportTransactions)).Data)).ReadAll()
+	ok(t, err)
+	at := slices.IndexFunc(rows, func(row []string) bool { return row[0] == "t-1" })
+	if at < 0 {
+		t.Fatalf("the payment is not in %q", rows)
+	}
+	for column, want := range map[string]string{"amount": "-4.50", "account_name": "Everyday money", "category_name": "Bakery", "category_path": "Food / Bakery"} {
+		if i := slices.Index(rows[0], column); i < 0 || rows[at][i] != want {
+			t.Errorf("column %s is not %q in %q", column, want, rows[at])
+		}
 	}
 }
 
