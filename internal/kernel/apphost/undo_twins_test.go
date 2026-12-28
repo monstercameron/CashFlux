@@ -125,7 +125,7 @@ func TestUndoLeavesNoTwoOfWhatThereIsOneOf(t *testing.T) {
 			u.link(transactions.LinkBill, "paid", "gym", true)
 			freed = u.link(transactions.LinkBill, "paid", "gym", false)
 			return freed, u.link(transactions.LinkBill, "paid", "pool", true)
-		}, recurring.RuleMatch},
+		}, recurring.RulePaysTwo},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			u := newUndoing(t)

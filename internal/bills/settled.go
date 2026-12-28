@@ -43,12 +43,7 @@ func RecurringBill(recurringID string) string { return "recurring:" + recurringI
 // Paid, links are all links of the household, and booked says whether something is stored at a
 // BookedKey.
 func SettledBy(marked map[string]int64, links []domain.TxnLink, booked func(key string) (bool, error)) Settled {
-	matched := map[string]bool{}
-	for _, link := range links {
-		if item, due, ok := link.OccurrenceRef(); ok {
-			matched[billmatch.Key(item, due)] = true
-		}
-	}
+	matched := MatchesOf(links).ByDue
 	return func(billID string, due time.Time) (bool, error) {
 		if _, ok := marked[domain.OccurrenceKey(billID, due)]; ok {
 			return true, nil
@@ -57,7 +52,7 @@ func SettledBy(marked map[string]int64, links []domain.TxnLink, booked func(key 
 		if !repeats {
 			return false, nil
 		}
-		if matched[billmatch.Key(item, due)] {
+		if _, ok := matched[billmatch.Key(item, due)]; ok {
 			return true, nil
 		}
 		return booked(BookedKey(item, due))

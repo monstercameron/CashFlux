@@ -96,6 +96,13 @@ func TestEverydayLeavesMatchedPaymentsOut(t *testing.T) {
 	if err != nil || after == nil || *after != usd(100000) || *before == *after {
 		t.Errorf("it was %v and is %v: %v", before, after, err)
 	}
+	f.Broken("two devices matched a payment each before they synced", integrity.CheckPaidTwice)
+	// Books of an earlier version have a second payment for that due date. It is none of the everyday spending either.
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "again", AccountID: "chk", Date: day(2, 27), Amount: usd(-60000), Payee: "Somebody"})
+	kerneltest.Seed(t, f, kernel.TxnLinks, domain.TxnLink{ID: "l", Kind: domain.TxnLinkBillMatch, TxnIDs: []string{"again"}, RecurringID: "rent", OccurrenceDate: day(2, 28)})
+	if got, err := read(t, f).Everyday(); err != nil || got == nil || *got != *after {
+		t.Errorf("with two payments of one due date it is %v: %v", got, err)
+	}
 }
 
 // $500.00 are left in a month. A repair of $400.00 is paid from a fund that has to be full by December, so

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/accountkind"
+	"github.com/monstercameron/CashFlux/internal/billmatch"
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -35,11 +36,16 @@ func (d *Debts) enteredLater() []later {
 		return nil
 	}
 	var out []later
+	counted := map[string]bool{} // two old matches of one due date or of one payment are one payment
 	for _, link := range d.links {
-		if itemID, due, ok := link.OccurrenceRef(); ok {
-			if t, there := ahead[link.Primary()]; there {
-				out = append(out, later{itemID, dateutil.CalendarDayUTC(due), t})
-			}
+		itemID, due, ok := link.OccurrenceRef()
+		key := billmatch.Key(itemID, due)
+		if !ok || counted[key] || d.dueDates.Matched[key] != link.Primary() {
+			continue
+		}
+		counted[key] = true
+		if t, there := ahead[link.Primary()]; there {
+			out = append(out, later{itemID, dateutil.CalendarDayUTC(due), t})
 		}
 	}
 	for key, at := range d.dueDates.Marked {
@@ -49,7 +55,7 @@ func (d *Debts) enteredLater() []later {
 		cut := strings.LastIndex(key, "|")
 		itemID, repeats := bills.RecurringIDFromAccount(key[:max(cut, 0)])
 		due, err := time.Parse(dateutil.Layout, key[cut+1:])
-		if !repeats || err != nil {
+		if !repeats || err != nil || counted[billmatch.Key(itemID, due)] {
 			continue
 		}
 		for _, side := range []string{"transaction", "out"} {

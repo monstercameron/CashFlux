@@ -92,6 +92,7 @@ func match(tx *kernel.Tx) error {
 	if err != nil {
 		return err
 	}
+	payments = slices.DeleteFunc(payments, func(t billmatch.Txn) bool { return known.Taken[t.ID] })
 	for _, m := range billmatch.Assign(open, payments, known.Matched, tx.Today()) {
 		if err := kernel.Put(tx, kernel.TxnLinks, matched(m.RecurringID, m.DueDate, m.TxnID, tx.Now())); err != nil {
 			return err
@@ -193,10 +194,8 @@ func madeFrom(tx *kernel.Tx, item domain.Recurring, transactionID string) error 
 	if err != nil {
 		return err
 	}
-	for _, taken := range known.Matched {
-		if taken == transactionID {
-			return nil
-		}
+	if known.Taken[transactionID] {
+		return nil
 	}
 	return kernel.Put(tx, kernel.TxnLinks, matched(item.ID, nearestDue(item, dateutil.CalendarDayUTC(payment.Date)), transactionID, tx.Now()))
 }
@@ -409,10 +408,46 @@ func dropMatches(tx *kernel.Tx, gone map[string]bool) error {
 	return nil
 }
 
-// RuleMatch says that a due date would have two payments, or a payment two due dates.
-const RuleMatch = "recurring.rule.match"
+// What would be wrong with two matches. The first has the name of the bill and the due date, the second the name
+// and the day of the payment.
+const (
+	RuleMatch   = "recurring.rule.match"
+	RulePaysTwo = "recurring.rule.paysTwo"
+)
 
-// oneMatch makes sure that a match is the only one of its due date and of its transaction.
-var oneMatch = kernel.Twins(kernel.TxnLinks, domain.TxnLink.Rivals, func(_, _ domain.TxnLink) kernel.Problem {
+// rivals finds due dates with two payments, and payments for two due dates.
+var rivals = kernel.Twins(kernel.TxnLinks, domain.TxnLink.Rivals, func(a, b domain.TxnLink) kernel.Problem {
+	if domain.OccurrenceKey(a.RecurringID, a.OccurrenceDate) != domain.OccurrenceKey(b.RecurringID, b.OccurrenceDate) {
+		return kernel.Problem{Field: "transaction", Code: RulePaysTwo}
+	}
 	return kernel.Problem{Field: "transaction", Code: RuleMatch}
 })
+
+// oneMatch makes sure that a match is the only one of its due date and of its transaction, and says which bill or
+// which payment it is about.
+func oneMatch(r kernel.Reader, touched kernel.Touched) ([]kernel.Breach, error) {
+	found, err := rivals(r, touched)
+	if err != nil {
+		return nil, err
+	}
+	for i := range found {
+		link, _, err := kernel.Get(r, kernel.TxnLinks, found[i].Records[0].ID)
+		if err != nil {
+			return nil, err
+		}
+		if found[i].Problem.Code == RuleMatch {
+			item, _, err := kernel.Get(r, kernel.Recurring, link.RecurringID)
+			if err != nil {
+				return nil, err
+			}
+			found[i].Problem.Args = []any{item.Label, item.DayOf(dateutil.CalendarDayUTC(link.OccurrenceDate))}
+			continue
+		}
+		payment, _, err := kernel.Get(r, kernel.Transactions, link.Primary())
+		if err != nil {
+			return nil, err
+		}
+		found[i].Problem.Args = []any{cmp.Or(payment.Payee, payment.Desc), dateutil.CalendarDayUTC(payment.Date)}
+	}
+	return found, nil
+}

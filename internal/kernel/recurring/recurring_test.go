@@ -315,16 +315,22 @@ func TestADeletedPaymentReopensTheDueDate(t *testing.T) {
 
 func TestOneMatchPerDueDateAndPayment(t *testing.T) {
 	f, _ := setup(t, bill("gym", day(3, 15)))
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "a", AccountID: "chk", Payee: "Fitness", Date: day(3, 14), Amount: usd(-3000)})
 	kerneltest.Seed(t, f, kernel.TxnLinks, matched("gym", day(3, 15), "a", kerneltest.Now))
-	for name, link := range map[string]domain.TxnLink{
-		"the same payment":  matched("gym", day(2, 15), "a", kerneltest.Now),
-		"the same due date": {ID: "other", Kind: domain.TxnLinkBillMatch, TxnIDs: []string{"b"}, RecurringID: "gym", OccurrenceDate: day(3, 15)},
+	for name, c := range map[string]struct {
+		link domain.TxnLink
+		want kernel.Problem
+	}{
+		"the same payment": {matched("gym", day(2, 15), "a", kerneltest.Now),
+			kernel.Problem{Field: "transaction", Code: RulePaysTwo, Args: []any{"Fitness", day(3, 14)}}},
+		"the same due date": {domain.TxnLink{ID: "other", Kind: domain.TxnLinkBillMatch, TxnIDs: []string{"b"}, RecurringID: "gym", OccurrenceDate: day(3, 15)},
+			kernel.Problem{Field: "transaction", Code: RuleMatch, Args: []any{"Gym", day(3, 15)}}},
 	} {
 		_, err := f.Do(t.Context(), kernel.Command{Name: "test.link", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
-			return kernel.Put(tx, kernel.TxnLinks, link)
+			return kernel.Put(tx, kernel.TxnLinks, c.link)
 		}})
 		var invalid *kernel.InvalidError
-		if !errors.As(err, &invalid) || invalid.Problems[0].Code != RuleMatch {
+		if !errors.As(err, &invalid) || !reflect.DeepEqual(invalid.Problems[0], c.want) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}

@@ -34,8 +34,10 @@ type DueDates struct {
 	r kernel.Reader
 	// Marked has the due dates that somebody marked as paid, by domain.OccurrenceKey.
 	Marked map[string]int64
-	// Matched has the transaction that pays a due date, by billmatch.Key.
+	// Matched has the transaction that pays a due date, by billmatch.Key: see bills.Matches.
 	Matched map[string]string
+	// Taken has every transaction that was matched to a due date. It pays no other one.
+	Taken map[string]bool
 }
 
 // ReadDueDates loads them.
@@ -52,14 +54,10 @@ func readDueDatesWithLinks(r kernel.Reader, links []domain.TxnLink) (DueDates, e
 	if err != nil {
 		return DueDates{}, err
 	}
-	out := DueDates{r: r, Matched: map[string]string{}}
+	matches := bills.MatchesOf(links)
+	out := DueDates{r: r, Matched: matches.ByDue, Taken: matches.Taken}
 	if out.Marked, err = bills.Paid(raw); err != nil {
 		return DueDates{}, err
-	}
-	for _, link := range links {
-		if item, due, ok := link.OccurrenceRef(); ok {
-			out.Matched[billmatch.Key(item, due)] = link.Primary()
-		}
 	}
 	return out, nil
 }

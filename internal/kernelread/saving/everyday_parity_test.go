@@ -21,7 +21,7 @@ func legacyEveryday(b Book) (*money.Money, error) {
 		return nil, nil
 	}
 	paid, names := map[string]bool{}, map[string]bool{}
-	for _, id := range b.Matched {
+	for id := range b.Taken {
 		paid[id] = true
 	}
 	for _, item := range b.Items {

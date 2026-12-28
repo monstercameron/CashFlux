@@ -230,10 +230,7 @@ func (b Book) Everyday() (*money.Money, error) {
 	if !b.Month.Known() {
 		return nil, nil
 	}
-	paid, names := map[string]bool{}, map[string]bool{}
-	for _, id := range b.Matched {
-		paid[id] = true
-	}
+	paid, names := b.Taken, map[string]bool{}
 	for _, item := range b.Items {
 		if name := plain(item.Label); name != "" && item.Amount.IsNegative() {
 			names[name] = true

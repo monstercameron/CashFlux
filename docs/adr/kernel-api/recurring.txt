@@ -51,6 +51,7 @@ const ProblemRange
 const ProblemRate
 const ProblemTooLarge
 const RuleMatch
+const RulePaysTwo
 const RunsOut
 const Settled
 const Skipped
