@@ -5,7 +5,8 @@ name: Page races
 # other jobs run the tests in another order and those for js/wasm. Nothing waits for this run.
 #
 # A scheduled run tests the default branch. On the branch that is worked on, the first push
-# of a day starts a run.
+# of a day starts a run. When it fails, the next push tests again, until one run of the day has passed:
+# otherwise the short green runs of the pushes after it would hide what is wrong.
 on:
   schedule:
     - cron: "17 3 * * *"
@@ -23,7 +24,7 @@ permissions:
 
 jobs:
   due:
-    name: First run today
+    name: Not passed yet today
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -34,7 +35,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           runs=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/page-races.yml/runs" \
-            -f "created=>=$(date -u +%F)" -f branch="$GITHUB_REF_NAME" \
+            -f "created=>=$(date -u +%F)" -f branch="$GITHUB_REF_NAME" -f status=success \
             --jq "[.workflow_runs[] | select(.run_number < $GITHUB_RUN_NUMBER)] | length")
           echo "runs=$runs" >> "$GITHUB_OUTPUT"
 
@@ -69,7 +70,11 @@ jobs:
           races=$(grep -c 'WARNING: DATA RACE' races.txt || true)
           echo "$races data races" | tee -a "$GITHUB_STEP_SUMMARY"
           grep -A60 'WARNING: DATA RACE' races.txt | head -600 || true
-          [ "$races" = 0 ]
+          # A package that was stopped has not shown that it has no race.
+          stopped=$(grep -cE '^(panic: test timed out|signal: killed|fatal error: )' races.txt || true)
+          grep -E '^(panic: test timed out|signal: killed|fatal error: |FAIL)' races.txt | head -40 || true
+          echo "$stopped packages stopped before their end" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$races" = 0 ] && [ "$stopped" = 0 ]
 
   # Each package once with its tests in another order. The seed stands above the tests of a package.
   order:
