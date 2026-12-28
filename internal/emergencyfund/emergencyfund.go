@@ -30,6 +30,9 @@ type Basis struct {
 	// NOT already counted in FixedMonthlyMinor — i.e. categories classed fixed or
 	// non-monthly, excluding flex/discretionary.
 	EssentialSpendMonthlyMinor int64
+	// Months is how many whole months EssentialSpendMonthlyMinor is the average of. With none, what is spent
+	// besides bills is not known, and the essential month is not known either.
+	Months int
 	// Currency is the ISO code both components are denominated in.
 	Currency string
 }

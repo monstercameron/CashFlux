@@ -191,8 +191,8 @@ func recorded(r kernel.Reader, month time.Time) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	first, ok := cashflow.FirstWholeMonth(booked)
-	return ok && !first.After(month), nil
+	first, _ := cashflow.FirstDay(booked)
+	return cashflow.HasWhole(month, first), nil
 }
 
 // leftoverProblem explains why the leftover of a budget is not known.

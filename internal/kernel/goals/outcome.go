@@ -216,7 +216,7 @@ func (in look) basics(code string) (*Basics, error) {
 		return nil, err
 	}
 	month, err := basis.EssentialMonthlyMinorChecked()
-	if err != nil || month <= 0 {
+	if err != nil || month <= 0 || basis.Months == 0 {
 		return nil, err
 	}
 	var out Basics

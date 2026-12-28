@@ -9,6 +9,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/budgetview/recurring"
+	"github.com/monstercameron/CashFlux/internal/cashflow"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -48,8 +49,8 @@ type spent struct {
 
 // Derive works out what an essential month costs: every recurring expense that is not paused or
 // cancelled, at its cost for a month, plus what the last whole months show for essential categories
-// (fixed and non-monthly ones) beyond those commitments. It averages the months there are records
-// for, TrailingMonths at most.
+// (fixed and non-monthly ones) beyond those commitments. It averages the months that the records
+// have from their first day on, TrailingMonths at most. Without one the bills are all that is known.
 //
 // It is an estimate. A bill and its booking are the same money, so the booking must not count on top
 // of the bill, and which transaction is a booking is told by its category: what a category shows
@@ -65,7 +66,10 @@ func Derive(r Records) (Basis, error) {
 		class := c.ClassOf()
 		essential[c.ID] = class == domain.ClassFixed || class == domain.ClassNonMonthly
 	}
-	from, to, months := window(r.Ledger, r.Now)
+	first, _ := cashflow.FirstDay(r.Ledger)
+	from, to, count := cashflow.WholeMonths(first, r.Now, TrailingMonths)
+	months := int64(count)
+	basis.Months = count
 	covered := make(map[string]int64) // by category, what its monthly bills come to in a month
 	coveredYearly := make(map[string]int64)
 	catAllYearly := make(map[string]bool)
@@ -178,23 +182,6 @@ func Derive(r Records) (Basis, error) {
 		return Basis{}, fmt.Errorf("emergencyfund: essential month: %w", err)
 	}
 	return basis, nil
-}
-
-// window returns the whole months to average, and how many there are: none before the first record.
-func window(all []domain.Transaction, now time.Time) (from, to time.Time, months int64) {
-	to = dateutil.MonthStart(now)
-	var first time.Time
-	for _, t := range all {
-		if first.IsZero() || t.Date.Before(first) {
-			first = t.Date
-		}
-	}
-	from = to
-	for months < TrailingMonths && !first.IsZero() && dateutil.MonthStart(first).Before(from) {
-		from = dateutil.AddMonths(from, -1)
-		months++
-	}
-	return from, to, months
 }
 
 func essentialRows(r Records, essential map[string]bool, from, to time.Time) ([]spent, error) {

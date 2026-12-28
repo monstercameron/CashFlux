@@ -68,6 +68,8 @@ func TestFiguresAndYearLeaveOutAnArchivedDebt(t *testing.T) {
 			NextDue: time.Date(2026, 3, 15, 0, 0, 0, 0, time.UTC), AccountID: "chk", PaysAccountID: "loan", CategoryID: "car"}},
 		Goals: []domain.Goal{{ID: "g", Name: "Pay down the car", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, CategoryID: "car",
 			AccountID: "loan", TargetAmount: money.New(900_00, "USD"), MonthlyContribution: money.New(100_00, "USD")}},
+		// An essential month is only known with a whole month on record.
+		Transactions: []domain.Transaction{{ID: "first", AccountID: "chk", Date: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), Desc: "Gift", Amount: money.New(10_00, "USD")}},
 	})
 	read := func() (monthly, essential, june string) {
 		t.Helper()

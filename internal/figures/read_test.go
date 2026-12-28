@@ -79,6 +79,7 @@ func is(t *testing.T, h *Household, want map[string]string) {
 
 func TestRead(t *testing.T) {
 	r := records()
+	r.Data.Transactions[5].Date = on(time.October, 31) // the first of the 31 days before December, so that they are on record
 	r.Own = []Definition{{"kept", "income - expense - 100"}, {"daily_allowance", "42"}}
 	h := read(t, r, MonthOf(on(time.December, 22)))
 	is(t, h, map[string]string{
@@ -324,4 +325,33 @@ func TestRead_BudgetWithABillPaidByTransfer(t *testing.T) {
 		"budget_car_limit": "1000", "budget_car_spent": "1100", "budget_car_remaining": "-100", "budget_car_over": "100", "budget_car_percent": "110",
 		"remaining_discretionary": "22749/100",
 	})
+}
+
+// The records begin on 28 November: there is no whole month to call usual, and the days before December are not
+// all on record. A name that the household gave its own figure stays its own.
+func TestNothingIsSaidAboutAMonthTheRecordsBeganIn(t *testing.T) {
+	r := records()
+	h := read(t, r, MonthOf(on(time.December, 22)))
+	for _, name := range []string{"essential_monthly", "cash_runway_days", "report_burn", "report_runway_months", "assistant_highlights",
+		"assistant_spend_pace_delta", "report_income_delta_pct", "report_spend_delta_pct"} {
+		if v, err := h.Value(name); err == nil || ProblemOf(err).Reason != NoValue {
+			t.Errorf("%s = %v, %v", name, v, err)
+		}
+	}
+	is(t, h, map[string]string{"report_prev_spend": "50", "assistant_spend_prev": "50"})
+	r.Own = []Definition{{"report_spend_delta_pct", "7"}}
+	is(t, read(t, r, MonthOf(on(time.December, 22))), map[string]string{"report_spend_delta_pct": "7"})
+	for i := range r.Data.Transactions {
+		r.Data.Transactions[i].Date = r.Data.Transactions[i].Date.AddDate(0, 0, -30)
+	}
+	whole := r.Data.Transactions[0] // paid on 1 November now
+	whole.ID, whole.Date = "one", on(time.October, 1)
+	r.Data.Transactions, r.Own = append(r.Data.Transactions, whole), nil
+	h = read(t, r, MonthOf(on(time.December, 22)))
+	for _, name := range []string{"essential_monthly", "cash_runway_days", "report_burn", "report_runway_months", "assistant_highlights",
+		"assistant_spend_pace_delta", "report_income_delta_pct", "report_spend_delta_pct"} {
+		if _, err := h.Value(name); err != nil {
+			t.Errorf("%s after two whole months: %v", name, err)
+		}
+	}
 }

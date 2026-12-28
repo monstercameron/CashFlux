@@ -13,6 +13,7 @@ package engineenv
 import (
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/cashflow"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -80,19 +81,22 @@ func AssistantSpendStory(txns []domain.Transaction, rates currency.Rates, now ti
 }
 
 // AssistantHighlights detects the notable per-category spending shifts the
-// briefing surfaces: the last four monthly periods per category, decreases
+// briefing surfaces: this month per category beside the last three whole months
+// that the records have, decreases
 // suppressed until the month is ~90% elapsed (an unspent category mid-month is
 // not a real "down 100%"). uncategorized names the empty-category series for
 // display. Shared by the /assistant highlights tile and addAssistantVars.
 func AssistantHighlights(txns []domain.Transaction, categories []domain.Category, rates currency.Rates, now time.Time, uncategorized string) []insights.Anomaly {
-	curStart := dateutil.MonthStart(now)
-	bounds := []time.Time{
-		dateutil.AddMonths(curStart, -3),
-		dateutil.AddMonths(curStart, -2),
-		dateutil.AddMonths(curStart, -1),
-		curStart,
-		dateutil.CalendarDayUTC(now).AddDate(0, 0, 1), // what is entered for later has not been spent yet
+	first, _ := cashflow.FirstDay(txns)
+	from, curStart, months := cashflow.WholeMonths(first, now, 3)
+	if months == 0 {
+		return nil
 	}
+	var bounds []time.Time
+	for k := range months + 1 {
+		bounds = append(bounds, dateutil.AddMonths(from, k))
+	}
+	bounds = append(bounds, dateutil.CalendarDayUTC(now).AddDate(0, 0, 1)) // what is entered for later has not been spent yet
 	spendByCat, err := ledger.CategorySpendSeries(txns, bounds, rates)
 	if err != nil || len(spendByCat) == 0 {
 		return nil

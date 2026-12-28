@@ -582,8 +582,8 @@ CaseCase
 BudgetID, Budgetstring
 // Count is how many budgets the sentence is about.
 Countint
-// Basis is where Page.Income comes from, and Months the number of months it is the average of;
-// zero for an amount somebody set.
+// Basis is where Page.Income comes from, and Months the number of months it is the average of: those
+// that the records have as a whole, so there may be none yet. It is zero for an amount somebody set.
 BasisIncomeKind
 Monthsint
 // Left is what the budgets that are not over still allow from today to the last day in view,

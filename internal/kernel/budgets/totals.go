@@ -156,18 +156,27 @@ func (p picture) fromGoals(v budgeting.ViewBudget) (money.Money, error) {
 	return sum, err
 }
 
+// countsOn is how the income a plan counts on is worked out.
+func (p picture) countsOn() budgeting.ViewIncomeBasis {
+	return budgeting.ViewIncomeBasis{
+		Mode: p.prefs.BudgetIncomeMode, PaycheckMin: p.prefs.BudgetPaycheckMinMinor, Fixed: p.prefs.MonthlyIncomeMinor,
+		CategoryIDs: p.prefs.BudgetIncomeCategoryIDs, AverageMonths: p.prefs.BudgetIncomeAvgMonths, Began: p.began,
+	}
+}
+
+// incomeDay is the day before whose month the income is looked at. The months before a future one have not
+// happened, so its income is estimated from today.
+func (p picture) incomeDay(phase Phase) time.Time {
+	if phase == Future {
+		return dateutil.DayStart(p.now)
+	}
+	return p.day
+}
+
 // income fills in what the plan counts on and what has come in.
 func (p picture) income(r kernel.Reader, page *Page) error {
-	basis := budgeting.ViewIncomeBasis{
-		Mode: p.prefs.BudgetIncomeMode, PaycheckMin: p.prefs.BudgetPaycheckMinMinor, Fixed: p.prefs.MonthlyIncomeMinor,
-		CategoryIDs: p.prefs.BudgetIncomeCategoryIDs, AverageMonths: p.prefs.BudgetIncomeAvgMonths,
-	}
-	period := p.figures.Period
-	period.Anchor = p.day
-	if page.Phase == Future {
-		// The months before a future one have not happened, so its income is estimated from today.
-		period.Anchor = dateutil.DayStart(p.now)
-	}
+	basis, period := p.countsOn(), p.figures.Period
+	period.Anchor = p.incomeDay(page.Phase)
 	if basis.Mode == budgeting.IncomeModeCategories && len(basis.CategoryIDs) > 0 {
 		page.IncomeCategoriesGone = budgeting.MissingIncomeCategories(p.figures.Categories, basis.CategoryIDs)
 	}
@@ -177,8 +186,7 @@ func (p picture) income(r kernel.Reader, page *Page) error {
 	ledger := *p.figures.Ledger
 	monthly, err := resolve(ledger)
 	if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
-		until, _ := budgeting.PeriodRange(domain.PeriodMonthly, period.Anchor, p.weekStart)
-		since := dateutil.AddMonths(until, -max(1, basis.AverageMonths))
+		since, until, _ := basis.Months(ledger, period.Anchor)
 		page.Income.Missing = p.unratedIncome(ledger, since, until)
 		monthly, err = resolve(p.ratedTxns)
 	}

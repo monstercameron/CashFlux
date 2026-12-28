@@ -58,9 +58,9 @@ type Insights struct {
 type Month struct {
 	Spent kernel.Total
 	// Before is the same day of the month before, the last of it when that is shorter. Compared and
-	// Difference compare with what was spent by then. NotCompared when that month has no spending
-	// or either sum is incomplete. BeforeMissing lists currencies without a rate in that earlier
-	// month.
+	// Difference compare with what was spent by then. NotCompared when that month has no spending,
+	// when the records began in it, or when either sum is incomplete. BeforeMissing lists currencies without a rate
+	// in that earlier month.
 	Before        time.Time
 	BeforeMissing []string
 	Compared      Comparison

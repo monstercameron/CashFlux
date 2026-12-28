@@ -44,10 +44,9 @@ type picture struct {
 	unratedTxns []domain.Transaction
 	goalPaid    []domain.Transaction
 	hasGoalPaid bool
-	// began is the first day of the records, and booked reports whether there is one.
-	began  time.Time
-	booked bool
-	views  []budgeting.ViewBudget
+	// began is the first day of the records, and zero without any.
+	began time.Time
+	views []budgeting.ViewBudget
 	// inPlan are the budgets of everyone that were part of the plan, all of them also the others.
 	inPlan, all []domain.Budget
 }
@@ -132,7 +131,7 @@ func (s service) picture(r kernel.Reader, view View) (picture, error) {
 		return picture{}, err
 	}
 	p.inPlan, _ = split(p.all, p.started)
-	p.began, p.booked = cashflow.FirstDay(p.figures.Transactions)
+	p.began, _ = cashflow.FirstDay(p.figures.Transactions)
 	shown := budgeting.ViewBudgets(p.inPlan, view.MemberID)
 	periods := make([]budgeting.ViewPeriod, len(shown))
 	spans := make([]budgeting.PeriodSpan, 0, len(shown)*2)
@@ -165,7 +164,7 @@ func (p picture) measured(b domain.Budget, in budgeting.ViewInput) budgeting.Vie
 
 // recorded reports whether the records have a period that starts on a day from that day on. What was spent in
 // one they have only a part of, or nothing of, nobody can know.
-func (p picture) recorded(start time.Time) bool { return p.booked && !start.Before(p.began) }
+func (p picture) recorded(start time.Time) bool { return cashflow.HasWhole(start, p.began) }
 
 // started reports whether a budget is part of the plan of the view: it began before or during it.
 func (p picture) started(b domain.Budget) bool {

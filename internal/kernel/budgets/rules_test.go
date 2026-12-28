@@ -44,7 +44,7 @@ func TestRules(t *testing.T) {
 	}{
 		{budgets.Income{Kind: budgets.Paychecks, AtLeast: usd(300001), Months: 2}, budgets.Income{Kind: budgets.Paychecks, AtLeast: usd(300001), Fixed: usd(0), Months: 2}, 0},
 		{budgets.Income{Kind: budgets.FixedIncome, Fixed: usd(123456)}, budgets.Income{Kind: budgets.FixedIncome, AtLeast: usd(300001), Fixed: usd(123456), Months: 1}, 123456},
-		{budgets.Income{Kind: budgets.IncomeFrom, CategoryIDs: []string{"salary"}, Months: 3}, budgets.Income{Kind: budgets.IncomeFrom, AtLeast: usd(300001), Fixed: usd(123456), CategoryIDs: []string{"salary"}, Months: 3}, 200000},
+		{budgets.Income{Kind: budgets.IncomeFrom, CategoryIDs: []string{"salary"}, Months: 3}, budgets.Income{Kind: budgets.IncomeFrom, AtLeast: usd(300001), Fixed: usd(123456), CategoryIDs: []string{"salary"}, Months: 3}, 300000}, // of the two months on record
 		{budgets.Income{Kind: budgets.AllIncome, Months: 2}, budgets.Income{Kind: budgets.AllIncome, AtLeast: usd(300001), Fixed: usd(123456), CategoryIDs: []string{"salary"}, Months: 2}, 300000},
 	} {
 		receipt, err := api.SetIncome(t.Context(), tt.set)

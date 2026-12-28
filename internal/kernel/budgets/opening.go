@@ -66,8 +66,8 @@ type Opening struct {
 	BudgetID, Budget string
 	// Count is how many budgets the sentence is about.
 	Count int
-	// Basis is where Page.Income comes from, and Months the number of months it is the average of;
-	// zero for an amount somebody set.
+	// Basis is where Page.Income comes from, and Months the number of months it is the average of: those
+	// that the records have as a whole, so there may be none yet. It is zero for an amount somebody set.
 	Basis  IncomeKind
 	Months int
 	// Left is what the budgets that are not over still allow from today to the last day in view,
@@ -79,7 +79,9 @@ type Opening struct {
 
 func (p picture) opening(r kernel.Reader, page *Page) error {
 	out := &page.Opening
-	out.Basis, out.Months = incomeBasis(p.prefs)
+	if out.Basis, out.Months = incomeBasis(p.prefs); out.Months > 0 {
+		_, _, out.Months = p.countsOn().Months(*p.figures.Ledger, p.incomeDay(page.Phase))
+	}
 	none := kernel.Total{Amount: money.Zero(p.base)}
 	out.Amount, out.Left, out.Of = none, none, none
 	if page.Pool != nil {

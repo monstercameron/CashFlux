@@ -116,17 +116,17 @@ func checkMonthlyTotalsVector(t *testing.T, row int, v []int64) {
 	case gone:
 		savePrefs(t, f, fmt.Sprintf(`{"budgetIncomeMode":"categories","budgetIncomeCategoryIDs":["salary","deleted-cat"],"budgetIncomeAvgMonths":1,"budgetRolloverLeftover":%t}`, pooled))
 		if inc > 0 {
-			txns = append(txns, domain.Transaction{ID: "feb-inc", AccountID: "chk", CategoryID: "salary", Date: date(time.February, 5), Amount: amt(inc)})
+			txns = append(txns, domain.Transaction{ID: "feb-inc", AccountID: "chk", CategoryID: "salary", Date: date(time.February, 1), Amount: amt(inc)})
 		}
 		if incMiss {
-			txns = append(txns, domain.Transaction{ID: "feb-inc-pln", AccountID: "pln", CategoryID: "salary", Date: date(time.February, 6), Amount: money.New(100, "PLN")})
+			txns = append(txns, domain.Transaction{ID: "feb-inc-pln", AccountID: "pln", CategoryID: "salary", Date: date(time.February, 1), Amount: money.New(100, "PLN")})
 		}
 	case incMiss:
 		savePrefs(t, f, fmt.Sprintf(`{"budgetIncomeMode":"all","budgetIncomeAvgMonths":1,"budgetRolloverLeftover":%t}`, pooled))
 		if inc > 0 {
-			txns = append(txns, domain.Transaction{ID: "feb-inc", AccountID: "chk", CategoryID: "salary", Date: date(time.February, 5), Amount: amt(inc)})
+			txns = append(txns, domain.Transaction{ID: "feb-inc", AccountID: "chk", CategoryID: "salary", Date: date(time.February, 1), Amount: amt(inc)})
 		}
-		txns = append(txns, domain.Transaction{ID: "feb-inc-pln", AccountID: "pln", CategoryID: "salary", Date: date(time.February, 6), Amount: money.New(100, "PLN")})
+		txns = append(txns, domain.Transaction{ID: "feb-inc-pln", AccountID: "pln", CategoryID: "salary", Date: date(time.February, 1), Amount: money.New(100, "PLN")})
 	default:
 		savePrefs(t, f, fmt.Sprintf(`{"budgetIncomeMode":"fixed","monthlyIncomeMinor":%d,"budgetRolloverLeftover":%t}`, inc, pooled))
 	}

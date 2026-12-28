@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/balancesheet"
 	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/cashflow"
 	"github.com/monstercameron/CashFlux/internal/categorytree"
 	"github.com/monstercameron/CashFlux/internal/counted"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
@@ -199,6 +200,13 @@ func (b *books) first() (time.Time, bool) {
 		return b.firstDay, b.hasFirst
 	}
 	return b.spent.First()
+}
+
+// recorded reports whether the household wrote down everything from a day on. Days before that say nothing about
+// what is usual, and nothing is compared with them.
+func (b *books) recorded(from time.Time) bool {
+	first, any := b.first()
+	return any && cashflow.HasWhole(from, first)
 }
 
 // spentOn returns what was spent on a category and the ones below it, on everything without one.

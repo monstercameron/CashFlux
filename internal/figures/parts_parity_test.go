@@ -42,6 +42,7 @@ func allAtOnce(t *testing.T, s *Source, w Window) *Household {
 		t.Fatal(err)
 	}
 	out := &Household{Set: newSet(values, s.definitions), BuiltIn: s.builtIn, Decimals: s.decimals}
+	s.withoutBefore(w, out)
 	if s.whole != nil {
 		out.whole, out.ofWhole = allAtOnce(t, s.whole, w).Set, s.ofWhole
 	}

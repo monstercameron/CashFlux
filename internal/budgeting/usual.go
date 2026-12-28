@@ -5,6 +5,7 @@ package budgeting
 import (
 	"slices"
 
+	"github.com/monstercameron/CashFlux/internal/cashflow"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -17,10 +18,10 @@ const (
 )
 
 // UsualSpend returns what a budget counts in one of its own periods as a rule: the average of the
-// last six complete periods, from the first one with spending on. From three of them on the highest
-// is left out, so that a holiday or a repair does not raise the rest of the year. It is zero when
-// nothing was spent, and an error when an exchange rate is missing. in.Now picks the period that is
-// not complete yet.
+// last six complete periods, from the first one with spending on. A period counts only when the records
+// have all of it. From three of them on the highest is left out, so that a holiday or a repair does not
+// raise the rest of the year. It is zero when nothing was spent or no whole period is on record, and an
+// error when an exchange rate is missing. in.Now picks the period that is not complete yet.
 // It looks at complete periods before now, so nothing that is dated after today is in it.
 func UsualSpend(budget domain.Budget, all NettedLedger, in QuickFillInput) (money.Money, error) {
 	limit := normalizedLimit(budget, in.Rates)
@@ -28,9 +29,13 @@ func UsualSpend(budget domain.Budget, all NettedLedger, in QuickFillInput) (mone
 	began, aside := 0, int64(0)
 	commitBudget := budget
 	commitBudget.CategoryIDs = ScopeOf(budget, in.Covers).CategoryIDs
+	first, _ := cashflow.FirstDay(all)
 	end, _ := PeriodRangeAnchored(budget.Period, in.Now, in.WeekStart, in.PayAnchor)
 	for range usualPeriods {
 		start, _ := PeriodRangeAnchored(budget.Period, end.AddDate(0, 0, -1), in.WeekStart, in.PayAnchor)
+		if !cashflow.HasWhole(start, first) {
+			break
+		}
 		spent, err := SpentRollup(budget, all, start, end, in.Rates, in.Covers)
 		if err != nil {
 			return money.Money{}, err

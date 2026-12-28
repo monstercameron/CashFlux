@@ -64,9 +64,8 @@ func ClassifyIncomeError(err error, txns []domain.Transaction, basis budgeting.V
 		return IncomeErrCategoriesGone, nil
 	}
 	if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
-		monthStart, _ := budgeting.PeriodRange(domain.PeriodMonthly, period.Anchor, period.WeekStart)
-		months := max(1, basis.AverageMonths)
-		missing := UnratedIncomeCurrencies(txns, dateutil.AddMonths(monthStart, -months), monthStart, rates)
+		from, end, _ := basis.Months(txns, period.Anchor)
+		missing := UnratedIncomeCurrencies(txns, from, end, rates)
 		if len(missing) == 0 {
 			if code := MissingRateCurrency(err); code != "" {
 				missing = []string{code}

@@ -176,7 +176,7 @@ func (b *books) sayWhatWasSpent(q asks) (answer, error) {
 	out.say(Fact{Kind: SaySpent, Name: category.Name, Amount: now.Amount, Day: days.From, Until: days.To}, now)
 	earlier := before(days, whole)
 	was, count, err := b.spentOn(category.ID, earlier)
-	if err != nil || count == 0 || !was.Complete() || !now.Complete() {
+	if err != nil || count == 0 || !b.recorded(earlier.From) || !was.Complete() || !now.Complete() {
 		return out, err
 	}
 	way, by, err := compare(was.Amount, now.Amount)

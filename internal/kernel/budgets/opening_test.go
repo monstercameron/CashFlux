@@ -171,7 +171,7 @@ func TestOpenings(t *testing.T) {
 		{name: "flex without an amount", budgets: []domain.Budget{limit("a", 1000)}, spent: map[string]int64{"a": 5300}, edit: func(*settings.Settings) {},
 			want: budgets.Opening{Case: budgets.FlexUnset}},
 		{name: "average of paychecks", budgets: []domain.Budget{limit("a", 1000)}, prefs: `{"budgetIncomeMode":"paychecks","budgetIncomeAvgMonths":3}`,
-			want: budgets.Opening{Case: budgets.AllFine, Left: total(1000), Basis: budgets.Paychecks, Months: 3}},
+			want: budgets.Opening{Case: budgets.AllFine, Left: total(1000), Basis: budgets.Paychecks, Months: 2}}, // the records begin in January
 		{name: "a set amount from before there were kinds", budgets: []domain.Budget{limit("a", 1000)}, prefs: `{"monthlyIncomeMinor":100000}`,
 			want: budgets.Opening{Case: budgets.AllFine, Left: total(1000), Basis: budgets.FixedIncome}},
 	} {

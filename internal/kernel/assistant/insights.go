@@ -113,7 +113,7 @@ func (b *books) month() (Month, error) {
 		return out, err
 	}
 	out.BeforeMissing = before.Missing
-	if n == 0 || !before.Complete() || !spent.Complete() {
+	if n == 0 || !b.recorded(earlier.From) || !before.Complete() || !spent.Complete() {
 		return out, err
 	}
 	if out.Compared, out.Difference, err = compare(before.Amount, spent.Amount); err != nil {
@@ -175,9 +175,8 @@ func (b *books) judged(memory flagverdict.Memory, category domain.Category) (fro
 // shifts compares this month with the same days of the whole months before, by main category.
 func (b *books) shifts() ([]Shift, error) {
 	days, whole := b.sofar()
-	first, any := b.first()
 	memory, err := b.verdicts()
-	if err != nil || !any {
+	if err != nil {
 		return nil, err
 	}
 	now, missing, err := b.perRoot(days)
@@ -187,8 +186,8 @@ func (b *books) shifts() ([]Shift, error) {
 	past := map[time.Time]map[string]money.Money{}
 	for i := 1; i <= usualMonths; i++ {
 		earlier := days.MonthsBack(i, whole)
-		if dateutil.MonthStart(first).After(earlier.From) || first.Day() > 1 && dateutil.MonthStart(first).Equal(earlier.From) {
-			continue // the household did not write down all of that month
+		if !b.recorded(earlier.From) {
+			continue
 		}
 		var pastMissing []string
 		if past[earlier.From], pastMissing, err = b.perRoot(earlier); err != nil {
@@ -290,8 +289,7 @@ func (b *books) purchases(categoryID string, of money.Money, days lookback.Perio
 func (b *books) habits() ([]Fact, error) {
 	month := dateutil.MonthStart(b.Today)
 	days := lookback.Period{From: dateutil.AddMonths(month, -usualMonths), To: month.AddDate(0, 0, -1)}
-	first, any := b.first()
-	if !any || first.After(days.From.AddDate(0, 0, paydayDays)) {
+	if !b.recorded(days.From) {
 		return nil, nil
 	}
 	rows, err := b.spent.Rows(days, lookback.Out, lookback.Whole(func(t domain.Transaction, _ counted.Line) string {

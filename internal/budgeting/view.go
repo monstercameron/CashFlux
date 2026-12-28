@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/cashflow"
 	"github.com/monstercameron/CashFlux/internal/categorytree"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
@@ -722,12 +723,30 @@ type ViewIncomeBasis struct {
 	PaycheckMin, Fixed int64
 	CategoryIDs        []string
 	AverageMonths      int
+	// Began is the first day of the records. When it is zero, the transactions at hand say it.
+	Began time.Time
 }
 
-// ResolveViewIncome uses complete months before the view anchor, preserving legacy precedence for an unset mode.
+// Months returns the months that an income by what came in is the average of: those before the month of day
+// that the records have from their first day on, at most AverageMonths. An unset mode looks at the last one.
+func (b ViewIncomeBasis) Months(txns []domain.Transaction, day time.Time) (from, end time.Time, count int) {
+	most := 1
+	switch b.Mode {
+	case IncomeModeAll, IncomeModePaychecks, IncomeModeCategories:
+		most = max(most, b.AverageMonths)
+	}
+	first := b.Began
+	if first.IsZero() {
+		first, _ = cashflow.FirstDay(txns)
+	}
+	return cashflow.WholeMonths(first, day, most)
+}
+
+// ResolveViewIncome uses the months of basis before the view anchor, preserving legacy precedence for an unset
+// mode. Without a whole month on record an income by what came in is not known yet, and zero.
 // It looks at complete periods before now, so nothing that is dated after today is in it.
 func ResolveViewIncome(basis ViewIncomeBasis, txns []domain.Transaction, categories []domain.Category, p ViewPeriod, base string, rates currency.Rates) (int64, error) {
-	monthStart, _ := PeriodRange(domain.PeriodMonthly, p.Anchor, p.WeekStart)
+	from, monthStart, months := basis.Months(txns, p.Anchor)
 	switch basis.Mode {
 	case IncomeModeAll, IncomeModePaychecks, IncomeModeFixed, IncomeModeCategories:
 		if basis.Mode == IncomeModeCategories && len(basis.CategoryIDs) > 0 {
@@ -736,10 +755,13 @@ func ResolveViewIncome(basis ViewIncomeBasis, txns []domain.Transaction, categor
 				return 0, fmt.Errorf("%w: %s", ErrMissingIncomeCategories, strings.Join(missing, ", "))
 			}
 		}
+		if months == 0 && basis.Mode != IncomeModeFixed {
+			return 0, nil
+		}
 		sources := NewIncomeSources(categories, basis.CategoryIDs)
-		return AveragedIncomeChecked(basis.Mode, basis.PaycheckMin, basis.Fixed, sources, txns, monthStart, basis.AverageMonths, base, rates)
+		return AveragedIncomeChecked(basis.Mode, basis.PaycheckMin, basis.Fixed, sources, txns, monthStart, months, base, rates)
 	default:
-		return IncomeForBudgetsChecked(basis.Fixed, txns, dateutil.AddMonths(monthStart, -1), monthStart, base, rates)
+		return IncomeForBudgetsChecked(basis.Fixed, txns, from, monthStart, base, rates)
 	}
 }
 

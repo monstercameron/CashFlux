@@ -83,3 +83,18 @@ func TestAMonthCostsItsLoanPayments(t *testing.T) {
 		}
 	}
 }
+
+func TestOnlyWholeMonthsAreLookedAt(t *testing.T) {
+	on := func(m time.Month, d int) time.Time { return time.Date(2026, m, d, 0, 0, 0, 0, time.UTC) }
+	for _, tt := range []struct {
+		first, from time.Time
+		most, count int
+	}{
+		{time.Time{}, on(6, 1), 3, 0}, {on(6, 1), on(6, 1), 3, 0}, {on(5, 2), on(6, 1), 3, 0}, {on(5, 1), on(5, 1), 3, 1},
+		{on(4, 30), on(5, 1), 3, 1}, {on(3, 15), on(4, 1), 3, 2}, {on(3, 1), on(3, 1), 3, 3}, {on(1, 1), on(3, 1), 3, 3}, {on(1, 1), on(6, 1), 0, 0}, {on(8, 1), on(6, 1), 3, 0},
+	} {
+		if from, end, count := WholeMonths(tt.first, on(6, 20), tt.most); from != tt.from || end != on(6, 1) || count != tt.count {
+			t.Errorf("records from %v: %d months from %v to %v, want %d from %v", tt.first, count, from, end, tt.count, tt.from)
+		}
+	}
+}

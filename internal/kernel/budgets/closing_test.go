@@ -124,7 +124,7 @@ func TestChoices(t *testing.T) {
 func TestUsual(t *testing.T) {
 	f, api := small(t, limit("food", 10000), limit("fun", 100))
 	kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: "bread", Name: "Bread", ParentID: "food", Kind: domain.KindExpense})
-	kerneltest.Seed(t, f, kernel.Transactions, spend("dec", "food", date(3, 10).AddDate(0, -3, 0), 10000), spend("jan", "bread", date(1, 10), 90000), spend("feb", "food", date(2, 10), 10101),
+	kerneltest.Seed(t, f, kernel.Transactions, spend("dec", "food", date(3, 1).AddDate(0, -3, 0), 10000), spend("jan", "bread", date(1, 10), 90000), spend("feb", "food", date(2, 10), 10101),
 		spend("now", "food", date(3, 10), 777700), spend("w1", "fun", date(3, 10), 300), spend("w2", "fun", date(3, 3), 100))
 	for name, tt := range map[string]struct {
 		ask  budgets.UsualAsk
@@ -140,6 +140,14 @@ func TestUsual(t *testing.T) {
 	} {
 		if got, err := api.Usual(t.Context(), tt.ask); err != nil || !reflect.DeepEqual(got, tt.want) {
 			t.Errorf("%s: got %v, %v, want %v", name, got, err, tt.want)
+		}
+	}
+	// A month in which the records began says nothing: without the first of December only January and February count,
+	// and in January, when only half of December is on record, nothing is known.
+	kerneltest.Seed(t, f, kernel.Transactions, spend("dec", "food", date(3, 1).AddDate(0, -3, 9), 10000))
+	for day, want := range map[time.Time]*money.Money{date(3, 18): ptr(usd(50051)), date(1, 18): nil} {
+		if got, err := api.Usual(t.Context(), budgets.UsualAsk{CategoryIDs: []string{"food"}, Period: budgets.Monthly, Day: day}); err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("records from the middle of December, on %v: got %v, %v, want %v", day, got, err, want)
 		}
 	}
 	if _, err := api.Usual(t.Context(), budgets.UsualAsk{Period: "never"}); !slices.Equal(codes(err), []string{budgets.ProblemPeriod}) {

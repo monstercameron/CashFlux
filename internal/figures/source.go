@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/cashflow"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
@@ -92,6 +93,7 @@ func (s *Source) In(w Window) (*Household, error) {
 		return nil, err
 	}
 	out := &Household{Set: newSet(values, s.definitions), BuiltIn: s.builtIn, Decimals: s.decimals}
+	s.withoutBefore(w, out)
 	if s.whole != nil {
 		whole, err := s.whole.In(w)
 		if err != nil {
@@ -206,7 +208,39 @@ func (s *Source) reads(group int, w Window, at func() *versions) reading {
 	if engineenv.Part(group) == engineenv.Rest {
 		s.unknownGoals(w.Today, out)
 	}
+	s.withoutHabit(w.Today, out)
 	return out
+}
+
+// wholeMonths is how many whole months of records it takes to say each figure about what is usual: one for an
+// average, and two to call a month unusual.
+var wholeMonths = map[string]int{
+	"essential_monthly": 1, "cash_runway_days": 1, "report_burn": 1, "report_runway_months": 1, "assistant_highlights": 2,
+}
+
+// withoutHabit takes out what is said about a usual month while the records have too few whole ones. Nothing is
+// not what such a month costs.
+func (s *Source) withoutHabit(today time.Time, out reading) {
+	first, _ := cashflow.FirstDay(s.read().plain.Ledger)
+	for name, fewest := range wholeMonths {
+		if _, _, months := cashflow.WholeMonths(first, today, fewest); months < fewest {
+			delete(out.values, name)
+		}
+	}
+}
+
+// withoutBefore takes out what compares a window with the days before it when the records began in those, as
+// Reports does.
+func (s *Source) withoutBefore(w Window, out *Household) {
+	before := lookback.Period{From: dateutil.CalendarDayUTC(w.From), To: dateutil.CalendarDayUTC(w.To)}.DaysBefore()
+	if first, _ := cashflow.FirstDay(s.records.everything()); cashflow.HasWhole(before.From, first) {
+		return
+	}
+	for _, name := range []string{"report_income_delta_pct", "report_spend_delta_pct"} {
+		if !s.records.defines(name) {
+			out.Without(name, Number)
+		}
+	}
 }
 
 // unknownGoals says of every goal that lacks an exchange rate that nobody knows how far it is, as the Goals

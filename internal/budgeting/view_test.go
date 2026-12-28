@@ -253,9 +253,44 @@ func TestSummarizeViewStatuses(t *testing.T) {
 	}
 }
 
+// An average income is one of the months that the records have as a whole, however many are asked for.
+func TestIncomeIsTheAverageOfWholeMonths(t *testing.T) {
+	in := viewTestInput() // June
+	pay := func(id, day string, code string) domain.Transaction {
+		return domain.Transaction{ID: id, Date: mustDate(day), Amount: money.New(30000, code)}
+	}
+	for name, tt := range map[string]struct {
+		txns   []domain.Transaction
+		began  string
+		want   int64
+		months int
+	}{
+		"three whole months of six": {txns: []domain.Transaction{pay("a", "2026-03-01", "USD"), pay("b", "2026-04-20", "USD"), pay("c", "2026-05-20", "USD")}, want: 30000, months: 3},
+		"the first is not whole":    {txns: []domain.Transaction{pay("a", "2026-03-20", "USD"), pay("b", "2026-04-20", "USD"), pay("c", "2026-05-20", "USD")}, want: 30000, months: 2},
+		"half of May":               {txns: []domain.Transaction{pay("c", "2026-05-20", "USD")}},
+		"an earlier first day":      {txns: []domain.Transaction{pay("c", "2026-05-20", "USD")}, began: "2026-04-01", want: 15000, months: 2},
+		"nothing":                   {},
+	} {
+		basis := ViewIncomeBasis{Mode: IncomeModeAll, AverageMonths: 6}
+		if tt.began != "" {
+			basis.Began = mustDate(tt.began)
+		}
+		got, err := ResolveViewIncome(basis, tt.txns, nil, in.Period, in.Base, in.Rates)
+		_, _, months := basis.Months(tt.txns, in.Period.Anchor)
+		if err != nil || got != tt.want || months != tt.months {
+			t.Errorf("%s: %d over %d months, %v, want %d over %d", name, got, months, err, tt.want, tt.months)
+		}
+		if basis.Mode = ""; months == 0 {
+			if got, err := ResolveViewIncome(basis, tt.txns, nil, in.Period, in.Base, in.Rates); err != nil || got != 0 {
+				t.Errorf("%s: last month brought %d, %v", name, got, err)
+			}
+		}
+	}
+}
+
 func TestResolveViewIncome(t *testing.T) {
 	in := viewTestInput()
-	txns := []domain.Transaction{{ID: "apr", Date: mustDate("2026-04-15"), Amount: usd(10000)}, {ID: "may", Date: mustDate("2026-05-15"), Amount: usd(20000)}, {ID: "june", Date: mustDate("2026-06-01"), Amount: usd(90000)}}
+	txns := []domain.Transaction{{ID: "apr", Date: mustDate("2026-04-01"), Amount: usd(10000)}, {ID: "may", Date: mustDate("2026-05-15"), Amount: usd(20000)}, {ID: "june", Date: mustDate("2026-06-01"), Amount: usd(90000)}}
 	for _, tc := range []struct {
 		name  string
 		basis ViewIncomeBasis

@@ -50,12 +50,10 @@ func (m TypicalMonth) Known() bool { return m.Months > 0 }
 func Typical(transactions []domain.Transaction, accounts []domain.Account, rates currency.Rates, now time.Time, months int) (TypicalMonth, error) {
 	zero := money.Zero(rates.Base)
 	out := TypicalMonth{Income: zero, Spending: zero, Cost: zero}
-	end := dateutil.MonthStart(now)
-	start := dateutil.AddMonths(end, -months)
-	if first, ok := FirstWholeMonth(transactions); !ok || !first.Before(end) {
+	first, _ := FirstDay(transactions)
+	start, end, found := WholeMonths(first, now, months)
+	if found == 0 {
 		return out, nil
-	} else if first.After(start) {
-		start = first
 	}
 	counted, missing := ledger.ConvertibleBetween(transactions, rates, start, end)
 	paid, unpaid := ledger.ConvertibleBetween(paymentsBetween(transactions, accounts, start, end), rates, start, end)
@@ -152,6 +150,21 @@ func FirstWholeMonth(transactions []domain.Transaction) (time.Time, bool) {
 		month = dateutil.AddMonths(month, 1)
 	}
 	return month, true
+}
+
+// HasWhole reports whether records whose first is from one day have a period from its start on. In one they
+// have only a part of, or nothing of, nobody can know what came in and was spent. Whatever looks back at whole
+// weeks, months or years leaves such a period out.
+func HasWhole(start, first time.Time) bool { return !first.IsZero() && !start.Before(first) }
+
+// WholeMonths returns the last whole months before the month of day that the records have, at most the number
+// asked for: from the first day of the first of them to before end. There are none when the records began later.
+func WholeMonths(first, day time.Time, most int) (from, end time.Time, months int) {
+	end = dateutil.MonthStart(day)
+	for from = end; months < most && HasWhole(dateutil.AddMonths(from, -1), first); months++ {
+		from = dateutil.AddMonths(from, -1)
+	}
+	return from, end, months
 }
 
 // FirstDay returns the day of the oldest transaction, and false when there is none with a day.

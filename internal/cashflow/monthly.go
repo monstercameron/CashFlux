@@ -16,8 +16,8 @@ import (
 const DefaultTrailingMonths = 3
 
 // TrailingMonthly returns the average monthly income and expense magnitude (base-
-// currency minor units) over the `months` whole calendar months immediately before
-// `now`. It is the single shared definition of "money in / money out per month" so
+// currency minor units) over the last whole calendar months before the month of `now`
+// that the records have, at most `months` of them; both are zero without one. It is the single shared definition of "money in / money out per month" so
 // every surface — the Smart assistant, the Goals pace verdict, the savings sweep —
 // derives the SAME figure instead of each rolling its own and quietly disagreeing.
 //
@@ -29,7 +29,11 @@ func TrailingMonthly(txns []domain.Transaction, rates currency.Rates, base strin
 	if months < 1 {
 		months = 1
 	}
-	curStart := dateutil.MonthStart(now)
+	first, _ := FirstDay(txns)
+	_, curStart, months := WholeMonths(first, now, months)
+	if months == 0 {
+		return 0, 0
+	}
 	var inc, exp int64
 	for k := 1; k <= months; k++ {
 		start := dateutil.AddMonths(curStart, -k)

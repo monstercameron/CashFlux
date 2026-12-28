@@ -5,6 +5,7 @@ package figures
 import (
 	"slices"
 
+	"github.com/monstercameron/CashFlux/internal/cashflow"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/lookback"
@@ -60,7 +61,8 @@ func (s *Source) assistantFlowStats(w Window) map[string]Value {
 	if errC == nil {
 		out["assistant_spend_pace"] = Money(pace.Out.Amount.Amount, s.decimals, pace.Out.NoRate...)
 	}
-	if errM == nil && errC == nil {
+	first, _ := cashflow.FirstDay(s.records.everything())
+	if errM == nil && errC == nil && cashflow.HasWhole(prevStart, first) {
 		if delta, err := money.Sub(mtd.Out.Amount.Amount, pace.Out.Amount.Amount); err == nil {
 			missing := slices.Compact(slices.Sorted(slices.Values(slices.Concat(mtd.Out.NoRate, pace.Out.NoRate))))
 			out["assistant_spend_pace_delta"] = Money(delta, s.decimals, missing...)

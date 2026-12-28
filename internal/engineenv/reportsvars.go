@@ -10,6 +10,7 @@ package engineenv
 import (
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/cashflow"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/lookback"
@@ -85,7 +86,7 @@ func addReportsVars(out map[string]float64, d Data, major func(int64) float64, l
 	}
 
 	addReportHabits(out, d, paid, curBook, curBookErr, curFlow, curFlowOK, curP, today, first, major)
-	addReportBurn(out, d, paid, today, major, liquidMinor, liquidErr)
+	addReportBurn(out, d, paid, today, first, major, liquidMinor, liquidErr)
 }
 
 func addReportHabits(
@@ -127,45 +128,35 @@ func addReportHabits(
 	out["report_no_spend_days"] = float64(noSpendDaysFallback(paid, curP, today, first))
 }
 
-func addReportBurn(out map[string]float64, d Data, paid []domain.Transaction, today time.Time, major func(int64) float64, liquidMinor int64, liquidErr error) {
-	curMonth := dateutil.MonthStart(today)
-	from := dateutil.AddMonths(curMonth, -reportsBurnMonths)
-	to := curMonth.AddDate(0, 0, -1)
-	book, err := lookback.New(paid, nil, d.Rates, today, lookback.Asked{From: from, To: to})
+// addReportBurn adds what a month cost on average, over the last whole months that the records have. Without one
+// both figures are zero here, and Studio says that they are not known yet.
+func addReportBurn(out map[string]float64, d Data, paid []domain.Transaction, today, first time.Time, major func(int64) float64, liquidMinor int64, liquidErr error) {
+	from, end, months := cashflow.WholeMonths(first, today, reportsBurnMonths)
+	if months == 0 {
+		out["report_burn"], out["report_runway_months"] = 0, 0
+		return
+	}
+	all := periodOf(from, end)
+	book, err := lookback.New(paid, nil, d.Rates, today, lookback.Asked{From: all.From, To: all.To})
 	if err != nil {
 		return
 	}
-	var sum int64
-	active := 0
-	for k := range reportsBurnMonths {
-		m := lookback.Month(dateutil.AddMonths(from, k))
-		f, err := book.Flow(m)
-		if err != nil || len(f.In.NoRate) > 0 || len(f.Out.NoRate) > 0 {
-			return
-		}
-		if f.In.Amount.Amount == 0 && f.Out.Amount.Amount == 0 {
-			continue
-		}
-		if sum, err = money.Add(sum, f.Out.Amount.Amount); err != nil {
-			return
-		}
-		active++
+	f, err := book.Flow(all)
+	if err != nil || len(f.In.NoRate) > 0 || len(f.Out.NoRate) > 0 {
+		return
 	}
-	var burn int64
-	if active > 0 {
-		if burn, err = money.MulDiv(sum, 1, int64(active), money.RoundHalfAwayFromZero); err != nil {
-			return
-		}
+	burn, err := money.MulDiv(f.Out.Amount.Amount, 1, int64(months), money.RoundHalfAwayFromZero)
+	if err != nil {
+		return
 	}
 	out["report_burn"] = major(burn)
 	if burn <= 0 {
 		out["report_runway_months"] = 0
 		return
 	}
-	if liquidErr != nil {
-		return
+	if liquidErr == nil {
+		out["report_runway_months"] = runwayMonths(liquidMinor, burn)
 	}
-	out["report_runway_months"] = runwayMonths(liquidMinor, burn)
 }
 
 func periodOf(start, end time.Time) lookback.Period {
