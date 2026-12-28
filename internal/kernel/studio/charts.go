@@ -46,7 +46,10 @@ func (m *moment) showChart(out *Shown, c ChartOf, p lookback.Period) error {
 	first := m.began(c.Over)
 	months := slices.DeleteFunc(m.months(c.Months), func(month lookback.Period) bool { return month.To.Before(first) })
 	span := lookback.Period{From: months[0].From, To: m.today}
-	out.Link = Link{Reports: true, CategoryID: c.CategoryID, Tag: c.Tag, MemberID: m.memberID, From: span.From, To: span.To}
+	out.Link = Link{Reports: true, MemberID: m.memberID, From: span.From, To: span.To}
+	if c.CategoryID != "" || c.Tag != "" { // Reports is always about all of them
+		out.Link = Link{Of: Transactions, CategoryID: c.CategoryID, Tag: c.Tag, MemberID: m.memberID, From: span.From, To: span.To}
+	}
 	var dots []dot
 	var err error
 	switch c.Over {

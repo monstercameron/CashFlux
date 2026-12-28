@@ -183,6 +183,9 @@ func TestWhoIsLooking(t *testing.T) {
 	reports.Reports, records.Of = true, studio.Transactions
 	months := reports
 	months.From, months.To = day(time.February, 1), day(time.March, 18)
+	// Reports cannot be about one category, so a chart of one leads to its transactions.
+	food := months
+	food.Reports, food.Of, food.CategoryID = false, studio.Transactions, "food"
 	for _, c := range []struct {
 		draft studio.Draft
 		want  string
@@ -192,6 +195,7 @@ func TestWhoIsLooking(t *testing.T) {
 		{list(studio.List{Of: studio.Transactions}), "Cafe -25.00; Market -60.00", records},
 		{chart(studio.ChartOf{Over: studio.Shares}), "House 60.00 7059; Food 25.00 2941; leads House70.59%", reports},
 		{chart(studio.ChartOf{Over: studio.Flow, Months: 2}), "02-28 0.00/0.00; 03-18 0.00/85.00; overspent 85.00; without CHF", months},
+		{chart(studio.ChartOf{Over: studio.Spending, CategoryID: "food", Months: 2}), "02-28 0.00; 03-18 25.00; highest 25.00; without CHF", food},
 		{chart(studio.ChartOf{Over: studio.NetWorth, Months: 2}), "03-18 -25.00; without CHF", studio.Link{Worth: true, MemberID: "ben"}},
 	} {
 		shown, err := h.Preview(t.Context(), c.draft, view)
