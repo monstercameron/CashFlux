@@ -108,6 +108,7 @@ const ProblemChoice
 const ProblemChoiceUsed
 const ProblemChoices
 const ProblemCodeNotSaved
+const ProblemCodeRefused
 const ProblemColour
 const ProblemCopyMembers
 const ProblemCurrency
@@ -154,6 +155,7 @@ const ProblemSignInAgain
 const ProblemSignIns
 const ProblemSilentAccount
 const ProblemSilentPassword
+const ProblemSilentReset
 const ProblemSilentSignIn
 const ProblemSilentStart
 const ProblemSuspended
@@ -1013,6 +1015,7 @@ Server, Accountstring
 // Code is empty when the server's answer with it was lost. Then only another password brings a new one.
 Codestring
 }
+type ResetDraft struct{ Name, Code, New string }
 type Resolution string
 type Rhythm string
 type Safety struct {
@@ -1143,6 +1146,12 @@ FindServer(ctx context.Context, address string) error
 // answer ProblemSilentSignIn or ProblemSilentAccount refuses it. An answer that still comes counts, and
 // SyncStatus says so.
 SignIn(ctx context.Context, draft SignInDraft) error
+// ResetPassword gives the account a new password with its recovery code, and signs in. The server signs every other
+// device out and makes a new code, see RecoveryCode. Nothing is deleted, here or there, and the server still cannot
+// read the household: that is closed with the passcode, which stays the one it was, and which a new device needs too.
+// It is refused with ProblemCodeRefused at "code", without saying whether the name exists, with ProblemPassword at
+// "new", and after 15 seconds without an answer with ProblemSilentReset.
+ResetPassword(ctx context.Context, draft ResetDraft) error
 // StartSync turns sync on. With an empty householdID it sends the open workspace, encrypted, to a
 // new household on the server; this is refused with ProblemSample for the sample household. With an
 // existing householdID and the sample open, it fetches the server's household in place of the sample
@@ -1220,8 +1229,11 @@ Settled*SyncSettled
 PaidTwice[]PaidTwice
 // Reason is the code of a problem in SyncFailed, or empty when nobody knows more.
 Reasonstring
+// On means that this household is synced, also while sync waits for something.
+Onbool
 // Steps are all that this device has to do before the first sync, in order. One that is settled
-// already, such as the passcode, is left out. Step is the next of them; empty once sync is on.
+// already, such as the passcode, is left out. Step is the next of them. When sync is On, there is one only in
+// SyncSignedOut and SyncOther.
 Steps[]SyncStep
 StepSyncStep
 // Server is its address without "https://", and Own whether it is another than CashFlux Cloud.

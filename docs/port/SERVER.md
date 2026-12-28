@@ -121,6 +121,20 @@ then has nothing but the old credential. Ten seconds of patience, as before, sig
 `CheckSaved`). Not covered: a request that a proxy holds back and delivers after the device has renewed again, a device
 that cannot save the new credential and is closed, and the operator console, which sends no binding.
 
+## When somebody forgets the password
+
+A new account and each new password come with a recovery code. The server keeps only a hash of it, so it is shown once,
+and the app holds it in the memory of the tab until the person says that it is saved.
+
+- **With the code somebody chooses another password.** The server then ends every sign-in of the account and makes a new
+  code. A device whose access token is still valid notices that at its next renewal, after 15 minutes at most.
+- **It opens the account and not the household.** The household is closed with the passcode of the devices, which the
+  server never gets. A new device needs that passcode too, and nobody can recover it. So a reset makes nothing
+  unreadable, deletes nothing, and lets the server read nothing that it could not read before.
+- **The answer does not tell whether a name has an account.** A wrong name and a wrong code are refused alike.
+- **An answer that is lost can be asked for again.** The app sends the same key with the same question, and gets the same
+  sign-in and the same new code.
+
 ## Why not Wire's tunnel
 
 Wire's gRPC tunnel passes calls on to separate HTTPS services, and it wants to know who somebody is before the socket

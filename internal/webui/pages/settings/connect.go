@@ -33,7 +33,7 @@ func (p *page) connect(ctx context.Context, now rx.Getter[settings.SyncStatus], 
 		case settings.StepServer:
 			form = p.serverStep(ctx, status, close)
 		case settings.StepSignIn:
-			form = p.signInStep(ctx, close)
+			form = p.signInStep(ctx, status, close)
 		case settings.StepLock:
 			form = p.passcodeForm(ctx, settings.LockStatus{}, close, true)
 		case settings.StepStart:
@@ -69,8 +69,19 @@ func (p *page) serverStep(ctx context.Context, now settings.SyncStatus, close fu
 	})
 }
 
-func (p *page) signInStep(ctx context.Context, close func()) h.Node {
+// signInStep signs in with the password, or with the recovery code by whoever has forgotten it.
+func (p *page) signInStep(ctx context.Context, now settings.SyncStatus, close func()) h.Node {
+	forgot := rx.New(false)
+	return h.IfElse(forgot.Get, func(ctx context.Context) h.Node {
+		return p.resetForm(ctx, now, close, func() { forgot.Set(false) })
+	}, func(ctx context.Context) h.Node {
+		return p.accountForm(ctx, now, close, func() { forgot.Set(true) })
+	})
+}
+
+func (p *page) accountForm(ctx context.Context, now settings.SyncStatus, close, forgot func()) h.Node {
 	return ask(ctx, p, question[settings.SignInDraft]{
+		initial: settings.SignInDraft{Name: now.Account}, links: []widgets.Action{{ID: "forgot-password", Label: kit.Msg("web.settings.sync.forgot"), OnClick: forgot}},
 		save: kit.Msg("web.settings.sync.next"), slow: kit.Msg("web.editor.slow.server"), close: close, stays: true, do: p.area.SignIn,
 		fields: func(model *validate.TypedForm[settings.SignInDraft]) []widgets.FormField[settings.SignInDraft] {
 			return []widgets.FormField[settings.SignInDraft]{
@@ -80,6 +91,25 @@ func (p *page) signInStep(ctx context.Context, close func()) h.Node {
 					func(d settings.SignInDraft) string { return d.Name }, func(d *settings.SignInDraft, v string) { d.Name = v }),
 				secretInput(model, "password", "web.settings.sync.account.password", "", "current-password",
 					func(d settings.SignInDraft) string { return d.Password }, func(d *settings.SignInDraft, v string) { d.Password = v }),
+			}
+		},
+	})
+}
+
+// resetForm says before anything happens what a new password changes and what it does not.
+func (p *page) resetForm(ctx context.Context, now settings.SyncStatus, close, back func()) h.Node {
+	return ask(ctx, p, question[settings.ResetDraft]{
+		text:    []kit.Text{kit.Msg("web.settings.sync.forgot.text"), kit.Msg("web.settings.sync.forgot.devices"), kit.Msg("web.settings.sync.forgot.data")},
+		initial: settings.ResetDraft{Name: now.Account}, links: []widgets.Action{{ID: "know-password", Label: kit.Msg("web.settings.sync.forgot.back"), OnClick: back}},
+		save: kit.Msg("web.settings.sync.forgot.do"), slow: kit.Msg("web.editor.slow.server"), close: close, stays: true, do: p.area.ResetPassword,
+		fields: func(model *validate.TypedForm[settings.ResetDraft]) []widgets.FormField[settings.ResetDraft] {
+			return []widgets.FormField[settings.ResetDraft]{
+				design.TextInput(model, widgets.Field{Name: "name", Label: kit.Msg("web.settings.sync.account.name"), Required: true, Autocomplete: "username"},
+					func(d settings.ResetDraft) string { return d.Name }, func(d *settings.ResetDraft, v string) { d.Name = v }),
+				design.TextInput(model, widgets.Field{Name: "code", Label: kit.Msg("web.settings.sync.recovery"), Help: kit.Msg("web.settings.sync.forgot.code"), Required: true, Autocomplete: "off"},
+					func(d settings.ResetDraft) string { return d.Code }, func(d *settings.ResetDraft, v string) { d.Code = v }),
+				secretInput(model, "new", "web.settings.sync.password.new", "web.settings.sync.password.help", "new-password",
+					func(d settings.ResetDraft) string { return d.New }, func(d *settings.ResetDraft, v string) { d.New = v }),
 			}
 		},
 	})

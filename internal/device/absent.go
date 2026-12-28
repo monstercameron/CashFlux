@@ -40,6 +40,7 @@ func (noSync) Conflict(context.Context) (settings.Conflict, error) { return sett
 func (noSync) SyncNow(context.Context) error                              { return notHere() }
 func (noSync) FindServer(context.Context, string) error                   { return notHere() }
 func (noSync) SignIn(context.Context, settings.SignInDraft) error         { return notHere() }
+func (noSync) ResetPassword(context.Context, settings.ResetDraft) error   { return notHere() }
 func (noSync) StartSync(context.Context, string) error                    { return notHere() }
 func (noSync) Unlock(context.Context, string) error                       { return notHere() }
 func (noSync) Resolve(context.Context, string, settings.Resolution) error { return notHere() }

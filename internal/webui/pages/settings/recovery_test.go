@@ -109,3 +109,32 @@ If you forget the password of this account, choose “I forgot my password” wh
 		t.Errorf("%q has:\n%s", file.Name, file.Data)
 	}
 }
+
+// Whoever has forgotten the password reads first what a new one changes. The new recovery code follows.
+func TestIForgotMyPassword(t *testing.T) {
+	expired := settings.SyncStatus{State: settings.SyncSignedOut, On: true, Account: "ana", Server: "sync.example", Steps: []settings.SyncStep{settings.StepSignIn}, Step: settings.StepSignIn}
+	api := &codeOf{API: page.WholeExample(), now: expired}
+	s, _ := open(t, "/settings?view=cloud&open=connect", func(f *fake) { f.API = api })
+	s.WaitFor("the form to sign in", has(s, "Step 1 of 1: Sign in"))
+	if name := s.Field("User name").Value(); name != "ana" {
+		t.Errorf("the name is %q", name)
+	}
+	s.Press("button", "I forgot my password")
+	for _, text := range []string{
+		"Within 15 minutes all your other devices are signed out", "You get a new recovery code", "Nothing is deleted",
+		"locked with the passcode that you open CashFlux with, and not with this password", "Nobody can recover it",
+	} {
+		s.WaitFor(text, has(s, text))
+	}
+	s.Press("button", "I know my password")
+	s.WaitFor("the way back", gone(s, "Nothing is deleted"))
+	s.Press("button", "I forgot my password")
+	s.WaitFor("the form", has(s, "Choose this password"))
+	s.Fill("Recovery code", "wrong")
+	s.Fill("New password", "long enough for it")
+	s.Press("button", "Choose this password")
+	s.WaitFor("the refusal", has(s, "The user name and the recovery code do not go together."))
+	s.Fill("Recovery code", exampleCode)
+	s.Press("button", "Choose this password")
+	s.WaitFor("the command", func() bool { now, _ := api.API.SyncStatus(t.Context()); return now.NewCode })
+}

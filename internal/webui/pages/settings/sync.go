@@ -200,7 +200,7 @@ func (p *page) syncParts(_ context.Context, now rx.Getter[settings.SyncStatus]) 
 			}),
 			howItWorks(ctx),
 			// There is nothing to stop before the first sync.
-			h.If(func(t *rx.Track) bool { return now(t).Step == "" }, func(ctx context.Context) h.Node { return p.syncEnd(ctx, now) }),
+			h.If(func(t *rx.Track) bool { return now(t).On }, func(ctx context.Context) h.Node { return p.syncEnd(ctx, now) }),
 		)
 	}, func(ctx context.Context) h.Node {
 		return howItWorks(ctx, "web.settings.sync.cloud")

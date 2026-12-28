@@ -56,6 +56,12 @@ type Sync interface {
 	// answer ProblemSilentSignIn or ProblemSilentAccount refuses it. An answer that still comes counts, and
 	// SyncStatus says so.
 	SignIn(ctx context.Context, draft SignInDraft) error
+	// ResetPassword gives the account a new password with its recovery code, and signs in. The server signs every other
+	// device out and makes a new code, see RecoveryCode. Nothing is deleted, here or there, and the server still cannot
+	// read the household: that is closed with the passcode, which stays the one it was, and which a new device needs too.
+	// It is refused with ProblemCodeRefused at "code", without saying whether the name exists, with ProblemPassword at
+	// "new", and after 15 seconds without an answer with ProblemSilentReset.
+	ResetPassword(ctx context.Context, draft ResetDraft) error
 	// StartSync turns sync on. With an empty householdID it sends the open workspace, encrypted, to a
 	// new household on the server; this is refused with ProblemSample for the sample household. With an
 	// existing householdID and the sample open, it fetches the server's household in place of the sample
@@ -160,8 +166,11 @@ type SyncStatus struct {
 	PaidTwice []PaidTwice
 	// Reason is the code of a problem in SyncFailed, or empty when nobody knows more.
 	Reason string
+	// On means that this household is synced, also while sync waits for something.
+	On bool
 	// Steps are all that this device has to do before the first sync, in order. One that is settled
-	// already, such as the passcode, is left out. Step is the next of them; empty once sync is on.
+	// already, such as the passcode, is left out. Step is the next of them. When sync is On, there is one only in
+	// SyncSignedOut and SyncOther.
 	Steps []SyncStep
 	Step  SyncStep
 	// Server is its address without "https://", and Own whether it is another than CashFlux Cloud.
@@ -173,7 +182,7 @@ type SyncStatus struct {
 	// NewCode means that there is a recovery code that the person has not saved yet. It can also be there while
 	// nobody is signed in.
 	NewCode bool
-	Devices  []SyncDevice
+	Devices []SyncDevice
 	// Households are those of the account, for StepStart and SyncOther.
 	Households []ServerHousehold
 	// HouseholdsState tells whether Households has been loaded from the server.
@@ -213,6 +222,9 @@ type SignInDraft struct {
 	Name, Password string
 	New            bool
 }
+
+// ResetDraft is a new password for somebody who has forgotten the one before.
+type ResetDraft struct{ Name, Code, New string }
 
 // PasswordDraft is another password for the account.
 type PasswordDraft struct{ Old, New string }
@@ -439,6 +451,7 @@ const (
 	ProblemSilentSignIn   = "settings.problem.silentSignIn"
 	ProblemSilentAccount  = "settings.problem.silentAccount"
 	ProblemSilentPassword = "settings.problem.silentPassword"
+	ProblemSilentReset    = "settings.problem.silentReset"
 	ProblemSilentStart    = "settings.problem.silentStart"
 	// ProblemBusy: there were too many tries, and the server takes the next one in a minute.
 	ProblemBusy = "settings.problem.busy"
@@ -448,6 +461,8 @@ const (
 	ProblemNotKept = "settings.problem.notKept"
 	// ProblemOtherWay: the server has no names and passwords.
 	ProblemOtherWay = "settings.problem.otherWay"
+	// ProblemCodeRefused: the server does not know this user name with this recovery code. It does not say which.
+	ProblemCodeRefused = "settings.problem.codeRefused"
 	// ProblemCodeNotSaved: the recovery code would be gone, and nobody said that it is saved.
 	ProblemCodeNotSaved = "settings.problem.codeNotSaved"
 	// ProblemSignInAgain: the server does not accept the sign-in of this device any more.

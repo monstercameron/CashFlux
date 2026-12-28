@@ -644,6 +644,7 @@ func (s *Sync) SyncStatus(ctx context.Context) (settings.SyncStatus, error) {
 	}
 
 	// Sync is active for this local household.
+	out.On = true
 	out.Last = lastSnap.LastSyncedAt
 	if out.Last.IsZero() {
 		out.Last = st.LastSyncedAt
@@ -670,8 +671,10 @@ func (s *Sync) SyncStatus(ctx context.Context) (settings.SyncStatus, error) {
 		out.State = settings.SyncSample
 	case tabState.Kind == connection.Expired || tabState.Kind == connection.SignedOut || tabState.Kind == connection.NoServer:
 		out.State = settings.SyncSignedOut
+		out.Steps, out.Step = []settings.SyncStep{settings.StepSignIn}, settings.StepSignIn
 	case mismatch:
 		out.State = settings.SyncOther
+		out.Steps, out.Step = []settings.SyncStep{settings.StepStart}, settings.StepStart
 		if s.o.AllowUpload {
 			s.maybeRefreshHouseholds(now, tabState)
 		}
@@ -813,6 +816,42 @@ func (s *Sync) FindServer(ctx context.Context, address string) error {
 }
 
 func (s *Sync) SignIn(ctx context.Context, draft settings.SignInDraft) error {
+	way, silent := connection.Way{Kind: connection.WithPassword, Name: strings.TrimSpace(draft.Name), Password: draft.Password}, settings.ProblemSilentSignIn
+	if draft.New {
+		way.Kind, silent = connection.WithNewAccount, settings.ProblemSilentAccount
+	}
+	switch {
+	case way.Name == "":
+		return invalid("name", settings.ProblemSignIn)
+	case draft.New && len(draft.Password) < 12:
+		return invalid("password", settings.ProblemPassword)
+	case draft.Password == "":
+		return invalid("password", settings.ProblemSignIn)
+	}
+	return s.signInWith(ctx, way, silent)
+}
+
+// ResetPassword signs in with the recovery code and a new password.
+func (s *Sync) ResetPassword(ctx context.Context, draft settings.ResetDraft) error {
+	way := connection.Way{Kind: connection.WithRecovery, Name: strings.TrimSpace(draft.Name), Code: draft.Code, Password: draft.New}
+	switch {
+	case way.Name == "":
+		return invalid("name", settings.ProblemCodeRefused)
+	case strings.TrimSpace(way.Code) == "":
+		return invalid("code", settings.ProblemCodeRefused)
+	}
+	err := s.signInWith(ctx, way, settings.ProblemSilentReset)
+	switch {
+	case refusedWith(err, settings.ProblemSignIn):
+		return invalid("code", settings.ProblemCodeRefused)
+	case refusedWith(err, settings.ProblemPassword):
+		return invalid("new", settings.ProblemPassword)
+	}
+	return err
+}
+
+// signInWith signs in at the server that was found. silent is the problem when that has heard it and has not answered.
+func (s *Sync) signInWith(ctx context.Context, way connection.Way, silent string) error {
 	if err := s.requireEdit(); err != nil {
 		return err
 	}
@@ -831,40 +870,17 @@ func (s *Sync) SignIn(ctx context.Context, draft settings.SignInDraft) error {
 	if srv.Address == "" {
 		return invalid("", settings.ProblemNoServer)
 	}
-
-	name := strings.TrimSpace(draft.Name)
-	if name == "" {
-		return invalid("name", settings.ProblemSignIn)
-	}
-	if draft.New && len(draft.Password) < 12 {
-		return invalid("password", settings.ProblemPassword)
-	}
-	if draft.Password == "" {
-		return invalid("password", settings.ProblemSignIn)
-	}
-
-	wayKind := connection.WithPassword
-	if draft.New {
-		wayKind = connection.WithNewAccount
-	}
-	state, err := s.o.Tab.SignIn(ctx, srv, connection.Way{
-		Kind:     wayKind,
-		Name:     name,
-		Password: draft.Password,
-	})
-	if now := s.o.Tab.Now(); refusedWith(err, connection.ProblemSignedIn) && now.Account.Name == name && sameServer(now.Server, srv) {
+	state, err := s.o.Tab.SignIn(ctx, srv, way)
+	if now := s.o.Tab.Now(); refusedWith(err, connection.ProblemSignedIn) && now.Account.Name == way.Name && sameServer(now.Server, srv) {
 		state, err = now, nil // the late answer to the try before came first
 	}
+	if refusedWith(err, connection.ProblemSilent) {
+		s.mu.Lock()
+		s.signInLate = true
+		s.mu.Unlock()
+		return invalid("", silent)
+	}
 	if err != nil {
-		if refusedWith(err, connection.ProblemSilent) {
-			s.mu.Lock()
-			s.signInLate = true
-			s.mu.Unlock()
-			if draft.New {
-				return invalid("", settings.ProblemSilentAccount)
-			}
-			return invalid("", settings.ProblemSilentSignIn)
-		}
 		return mapConnectionError(err, "password")
 	}
 	return s.signedInTo(ctx, state.Server)

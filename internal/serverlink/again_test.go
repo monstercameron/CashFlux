@@ -5,6 +5,7 @@
 package serverlink
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/kernel/connection"
@@ -59,6 +60,46 @@ func TestAskingAgainAfterALostAnswer(t *testing.T) {
 	second.renews()
 	if _, err := second.SetPassword(t.Context(), connection.PasswordDraft{Old: "a wrong password", New: password + "3"}); !problem(err, "old", connection.ProblemRefused) {
 		t.Errorf("a wrong password: %v", err)
+	}
+}
+
+// A recovery code counts once. When the server took it and its answer was lost, asking again gives the same sign-in and
+// the same new code, and not the news that the code is wrong.
+func TestResettingThePasswordAgainAfterALostAnswer(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	first := w.device("https://app.example")
+	made, err := first.signIn(w.address, connection.Way{Kind: connection.WithNewAccount, Name: "ana", Password: password})
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := first.Recovery().Code.Open()
+	typed := strings.ToLower(code[:4]) + " " + code[4:8] + "-" + code[8:] + "\n"
+	forgot := connection.Way{Kind: connection.WithRecovery, Name: "ana", Code: typed, Password: password + "2"}
+	second := w.device("https://other.example")
+	w.line.lose("resetpassword")
+	if _, err := second.signIn(w.address, forgot); err == nil {
+		t.Fatal("the answer was not lost")
+	}
+	first.is(connection.Expired)
+	state, err := second.signIn(w.address, forgot)
+	if err != nil || state.Account.ID != made.Account.ID {
+		t.Fatalf("the same again: %+v, %v", state, err)
+	}
+	second.renews()
+	next := second.Recovery().Code.Open()
+	if next == "" || next == code {
+		t.Errorf("the new recovery code is %q after %q", next, code)
+	}
+	third := w.device("https://third.example")
+	if _, err := third.signIn(w.address, forgot); !problem(err, "code", connection.ProblemRefused) {
+		t.Errorf("a code that counted already: %v", err)
+	}
+	if _, err := third.signIn(w.address, connection.Way{Kind: connection.WithRecovery, Name: "nobody", Code: next, Password: password}); !problem(err, "code", connection.ProblemRefused) {
+		t.Errorf("without such an account: %v", err)
+	}
+	if _, err := third.signIn(w.address, connection.Way{Kind: connection.WithRecovery, Name: "ana", Code: next, Password: password + "3"}); err != nil {
+		t.Errorf("with the new code: %v", err)
 	}
 }
 

@@ -71,6 +71,16 @@ func CodeFile(ctx context.Context, code settings.RecoveryCode) settings.File {
 	return codeFile(ctx, code)
 }
 
+func (e *whole) ResetPassword(_ context.Context, draft settings.ResetDraft) error {
+	if draft.Code != "MFRGG2LTEBUW4IDP" {
+		return refused("code", settings.ProblemCodeRefused)
+	}
+	return e.change(func() error {
+		e.sync.Account, e.service.ServerReady, e.sync.NewCode = draft.Name, true, true
+		return nil
+	})
+}
+
 func (e *whole) RecoveryCode(context.Context) (settings.RecoveryCode, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -92,7 +102,7 @@ func (e *whole) RecoverySaved(_ context.Context, seen settings.RecoveryCode, sav
 
 func (e *whole) StartSync(context.Context, string) error {
 	return e.change(func() error {
-		e.sync.State, e.sync.Last, e.sync.Step, e.safety.Synced = settings.SyncDone, exampleToday, "", true
+		e.sync.State, e.sync.On, e.sync.Last, e.sync.Step, e.safety.Synced = settings.SyncDone, true, exampleToday, "", true
 		e.sync.Devices = []settings.SyncDevice{{ID: "this", Name: "Laptop in the kitchen", This: true, Last: exampleToday}, {ID: "phone", Name: "Ben's phone", Last: exampleToday.AddDate(0, 0, -1)}}
 		return nil
 	})

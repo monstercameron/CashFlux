@@ -40,7 +40,8 @@ func lastSeen(ends string) time.Time {
 
 // SignIn signs in. When something fails after the server has made a sign-in, that one is ended again.
 func (l *Link) SignIn(ctx context.Context, server connection.Server, way connection.Way) (connection.Grant, error) {
-	name, code := strings.TrimSpace(way.Name), strings.TrimSpace(way.Code)
+	way.Name, way.Code = strings.TrimSpace(way.Name), strings.TrimSpace(way.Code)
+	name, code := way.Name, way.Code
 	var pair backendrpc.TokenPairResponse
 	var err error
 	call := func(method string, in any) { err = l.call(ctx, server, connection.Secret{}, method, in, &pair) }
@@ -50,11 +51,15 @@ func (l *Link) SignIn(ctx context.Context, server connection.Server, way connect
 	case connection.WithGoogle, connection.WithGitHub:
 		return l.visit(ctx, server, way)
 	case connection.WithPassword:
-		pair, err = l.login(ctx, server, backendrpc.LoginRequest{Username: name, Password: way.Password, DeviceLabel: l.Device})
+		pair, err = l.once(ctx, server, way, backendrpc.MethodAuthLogin, func(key string) any {
+			return backendrpc.LoginRequest{Username: name, Password: way.Password, DeviceLabel: l.Device, IdempotencyKey: key}
+		})
 	case connection.WithNewAccount:
 		call(backendrpc.MethodAuthRegister, backendrpc.RegisterRequest{Username: name, Password: way.Password, DeviceLabel: l.Device})
 	case connection.WithRecovery:
-		call(backendrpc.MethodAuthResetPassword, backendrpc.ResetPasswordRequest{Username: name, RecoveryCode: code, NewPassword: way.Password, DeviceLabel: l.Device})
+		pair, err = l.once(ctx, server, way, backendrpc.MethodAuthResetPassword, func(key string) any {
+			return backendrpc.ResetPasswordRequest{Username: name, RecoveryCode: code, NewPassword: way.Password, DeviceLabel: l.Device, IdempotencyKey: key}
+		})
 	case connection.WithDeviceCode:
 		name = ""
 		call(backendrpc.MethodAuthRedeemPairingCode, backendrpc.RedeemPairingCodeRequest{PairingCode: code, DeviceLabel: l.Device})
@@ -72,27 +77,27 @@ func (l *Link) SignIn(ctx context.Context, server connection.Server, way connect
 	return grant, nil
 }
 
-// unanswered is a sign-in with a password that no answer came to. The server knows it by its key.
+// unanswered is a sign-in that no answer came to. The server knows it by its key.
 type unanswered struct {
 	about [sha256.Size]byte
 	key   string
 }
 
-// login asks for a sign-in with a password. The same one asked again after no answer has the same key, so that the
-// server gives the sign-in that it made the first time, and this device is not in its list twice.
-func (l *Link) login(ctx context.Context, server connection.Server, in backendrpc.LoginRequest) (pair backendrpc.TokenPairResponse, err error) {
-	about := sha256.Sum256([]byte(server.ID + "\x00" + in.Username + "\x00" + in.Password))
+// once asks for a sign-in with a password. The same one asked again after no answer has the same key, so that the
+// server gives what it gave the first time: this device is not in its list twice, and a recovery code that counts
+// only once is no wrong one now.
+func (l *Link) once(ctx context.Context, server connection.Server, way connection.Way, method string, in func(key string) any) (pair backendrpc.TokenPairResponse, err error) {
+	about := sha256.Sum256([]byte(strings.Join([]string{server.ID, method, way.Name, way.Code, way.Password}, "\x00")))
 	l.mu.Lock()
 	again := l.last.about == about
 	if !again {
 		l.last = unanswered{about: about, key: rand.Text()}
 	}
-	in.IdempotencyKey = l.last.key
+	key := l.last.key
 	l.mu.Unlock()
-	err = l.call(ctx, server, connection.Secret{}, backendrpc.MethodAuthLogin, in, &pair)
+	err = l.call(ctx, server, connection.Secret{}, method, in(key), &pair)
 	if again && errors.Is(err, connection.ErrRefused) { // perhaps it only forgot what the key stands for
-		in.IdempotencyKey = ""
-		err = l.call(ctx, server, connection.Secret{}, backendrpc.MethodAuthLogin, in, &pair)
+		err = l.call(ctx, server, connection.Secret{}, method, in(""), &pair)
 	}
 	if err == nil || ctx.Err() == nil && !errors.Is(err, ErrNoAnswer) {
 		l.mu.Lock()

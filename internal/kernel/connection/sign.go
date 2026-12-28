@@ -17,6 +17,9 @@ func (s *service) SignIn(ctx context.Context, server Server, way Way) (State, er
 	}
 	_, plain, ok := cleanAddress(server.Address)
 	way.Name = strings.TrimSpace(way.Name)
+	if way.Kind == WithRecovery {
+		way.Code = asWritten(way.Code)
+	}
 	switch {
 	case !ok:
 		return State{}, refuse("address", ProblemAddress)
@@ -154,6 +157,12 @@ func (s *service) open() Opened {
 		return nil
 	}
 	return window
+}
+
+// asWritten is a recovery code as the server has written it, in capital letters without any space, for somebody who
+// copies it from paper.
+func asWritten(code string) string {
+	return strings.ToUpper(strings.NewReplacer(" ", "", "\t", "", "\n", "", "\r", "", "-", "").Replace(code))
 }
 
 // named reports whether somebody signs in with a name.
