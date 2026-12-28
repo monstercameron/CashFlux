@@ -36,6 +36,8 @@ type Household struct {
 	Asks  func(domain.Goal) bool
 	// Earmarks are the transfers that somebody decided on and has not made.
 	Earmarks []domain.Earmark
+	// Waiting are those of Earmarks that are still open, for a caller that has them already (see waiting.Open).
+	Waiting []domain.Earmark
 	// Settled knows which bills are dealt with. Without it none is.
 	Settled bills.Settled
 	// Rest knows what is left of a bill that was paid in part. Without it each counts in full.
@@ -222,14 +224,18 @@ func (h Household) Ask(plans []goalplan.Goal) Part {
 
 func sorted(codes []string) []string { return slices.Compact(slices.Sorted(slices.Values(codes))) }
 
-// Planned returns what was shared out and still has to be transferred from cash to a place that is no
-// cash, one amount for each place in its currency. What a bill in owed takes for the same place is not
-// in it: money shared out for a card also pays its minimum.
+// openEarmarks returns the transfers that were decided and are still to be made.
 func (h Household) openEarmarks() ([]domain.Earmark, error) {
+	if h.Waiting != nil {
+		return h.Waiting, nil
+	}
 	accounts, _ := h.household()
 	return waiting.Open(h.Earmarks, accounts, h.Transactions, h.Rates, h.Today)
 }
 
+// Planned returns what was shared out and still has to be transferred from cash to a place that is no
+// cash, one amount for each place in its currency. What a bill in owed takes for the same place is not
+// in it: money shared out for a card also pays its minimum.
 func (h Household) Planned(owed Owed) (Part, error) {
 	active, err := h.openEarmarks()
 	if err != nil {

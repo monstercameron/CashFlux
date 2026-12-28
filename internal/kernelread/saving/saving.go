@@ -36,8 +36,8 @@ type Book struct {
 	dues.Book
 	// All are all goals, in the order the household gives to them.
 	All []domain.Goal
-	// decided are transfers that somebody decided on and still has to make.
-	decided []domain.Earmark
+	// Waiting are the transfers that somebody decided on and still has to make.
+	Waiting []domain.Earmark
 	// Goals are the ones about money, worked out, in the same order. One that pays off a debt has what was
 	// paid off, and nothing set aside; see safespend.Household.Saving. All has it as it is saved.
 	Goals []goalplan.Goal
@@ -99,7 +99,11 @@ func readFrom(r kernel.Reader, now time.Time, debts *kernelread.Debts) (Book, er
 	if b.All, err = goalbook.All(r, b.Today); err != nil {
 		return b, err
 	}
-	if b.decided, err = kernel.List(r, kernel.Earmarks); err != nil {
+	decided, err := kernel.List(r, kernel.Earmarks)
+	if err != nil {
+		return b, err
+	}
+	if b.Waiting, err = waiting.Open(decided, b.Accounts, b.Transactions, b.Rates, b.Today); err != nil {
 		return b, err
 	}
 	links, err := kernel.List(r, kernel.TxnLinks)
@@ -194,7 +198,7 @@ func (b *Book) work(r kernel.Reader, links []domain.TxnLink, debts *kernelread.D
 
 // saves works out goals about money in this household.
 func (b Book) saves(goals []domain.Goal) ([]goalplan.Goal, error) {
-	return safespend.Household{Accounts: b.Accounts, Transactions: b.Transactions, Goals: goals, Earmarks: b.decided,
+	return safespend.Household{Accounts: b.Accounts, Transactions: b.Transactions, Goals: goals, Waiting: b.Waiting,
 		Charges: b.Payable().Charges, Categories: b.categories, Rates: b.Rates, Today: b.Today, Balances: b.balances}.Saving(b.owed)
 }
 
@@ -278,11 +282,7 @@ func (b *Book) going() (map[string]money.Money, error) {
 			return nil, err
 		}
 	}
-	open, err := waiting.Open(b.decided, b.Accounts, b.Transactions, b.Rates, b.Today)
-	if err != nil {
-		return nil, err
-	}
-	decided, err := waiting.Leaving(open, func(fromID, toID string) money.Money { return forDebt[[2]string{fromID, toID}] })
+	decided, err := waiting.Leaving(b.Waiting, func(fromID, toID string) money.Money { return forDebt[[2]string{fromID, toID}] })
 	if err != nil {
 		return nil, err
 	}

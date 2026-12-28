@@ -10,6 +10,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/cashflow"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/ledger"
@@ -89,7 +90,7 @@ func (b Book) ToSpend(view View) (ToSpend, error) {
 		AllAccounts:  b.Accounts,
 		Transactions: b.Transactions,
 		Recurring:    b.Items,
-		Goals:        b.All, Asks: view.Goal, Earmarks: b.decided, Settled: b.Settled, Rest: b.Rest, Behind: b.Behind, Charges: b.Payable().Charges, Categories: b.categories, Entered: b.entered, Rates: b.Rates, Today: b.Today,
+		Goals:        b.All, Asks: view.Goal, Waiting: b.Waiting, Settled: b.Settled, Rest: b.Rest, Behind: b.Behind, Charges: b.Payable().Charges, Categories: b.categories, Entered: b.entered, Rates: b.Rates, Today: b.Today,
 	}
 	out := ToSpend{Until: safespend.Until(b.Today), Lacking: money.Zero(b.Rates.Base)}
 	var err error
@@ -150,16 +151,20 @@ func (b Book) ToSpend(view View) (ToSpend, error) {
 // flat is what the goals would ask for if none of them counted on growth, or nil when that is no more
 // than they ask for.
 func (b Book) flat(h safespend.Household, asked money.Money) (*money.Money, error) {
-	if !slices.ContainsFunc(b.All, func(g domain.Goal) bool { return g.ExpectedReturnBips != 0 }) {
-		return nil, nil // They are asked for the same.
+	plans, grows := slices.Clone(b.Goals), false
+	for i := range plans {
+		goal := plans[i].Goal
+		if goal.ExpectedReturnBips == 0 {
+			continue // It asks for the same. So does one for a debt, which never counts on growth.
+		}
+		goal.ExpectedReturnBips, grows = 0, true
+		var err error
+		if plans[i], err = goalplan.Of(goal, b.Rates, b.Today); err != nil {
+			return nil, err
+		}
 	}
-	still := slices.Clone(b.All)
-	for i := range still {
-		still[i].ExpectedReturnBips = 0
-	}
-	plans, err := b.saves(still)
-	if err != nil {
-		return nil, err
+	if !grows {
+		return nil, nil
 	}
 	total, err := b.sum(h.Ask(plans))
 	if err != nil || total.Amount.Amount <= asked.Amount {
