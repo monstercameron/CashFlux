@@ -4,10 +4,7 @@
 // Notifications archive: an ordered, de-duplicated, capped list of past
 // notifications plus search/filter and JSON (de)serialization.
 //
-// It has NO syscall/js and no knowledge of the app's FeedItem type, so it
-// compiles and unit-tests on native Go. The wasm state seam
-// (internal/uistate/notifyhistory.go) is the single place this core meets the
-// live notification feed and the KV store.
+// It has NO syscall/js, so it compiles and unit-tests on native Go.
 package notifyhistory
 
 import (
