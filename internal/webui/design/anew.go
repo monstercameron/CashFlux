@@ -28,8 +28,21 @@ func Anew[T any](ctx context.Context, now rx.Getter[T], same func(a, b T) bool, 
 	if same == nil {
 		same = Same[T]
 	}
+	return anew(ctx, func(t *rx.Track) any { return now(t) },
+		func(a, b any) bool { return same(as[T](a), as[T](b)) },
+		func(ctx context.Context, answer any) h.Node { return draw(ctx, as[T](answer)) })
+}
+
+// as is an answer of Anew as what it is. One that is an interface may hold nothing.
+func as[T any](answer any) T {
+	out, _ := answer.(T)
+	return out
+}
+
+// anew is Anew for every kind of answer: the program has the code of a generic function once for each of them.
+func anew(ctx context.Context, now rx.Getter[any], same func(a, b any) bool, draw func(context.Context, any) h.Node) h.Node {
 	around, k := ctx, keptIn(ctx).inner(ctx)
-	drawn, turn := &guarded[T]{value: now(rx.Untracked())}, rx.New(0)
+	drawn, turn := &guarded[any]{value: now(rx.Untracked())}, rx.New(0)
 	tongue := Tongue(ctx)
 	written := tongue(rx.Untracked())
 	rx.WatchSync(ctx, func(t *rx.Track) {

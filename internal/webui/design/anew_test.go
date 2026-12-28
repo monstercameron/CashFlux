@@ -6,6 +6,7 @@ package design_test
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -124,5 +125,25 @@ func TestWordsInALineStayWhenTheBooksChange(t *testing.T) {
 		if got := s.Field("Category").Value() + ", " + s.Field("Note").Value(); got != "Vacation, half" {
 			t.Errorf("after %s the line has %q", name, got)
 		}
+	}
+}
+
+// An answer can be an interface that holds nothing, as the reason why there is nothing to show.
+func TestAnewDrawsAnAnswerOfNothing(t *testing.T) {
+	why := rx.New[error](nil)
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Anew(ctx, why.Get, design.StillThere, func(_ context.Context, now error) h.Node {
+			if now == nil {
+				return h.P(h.Text(rx.Const("all is there")))
+			}
+			return h.P(h.Text(rx.Const(now.Error())))
+		})
+	})
+	for _, step := range []struct {
+		why  error
+		want string
+	}{{errors.New("gone"), "gone"}, {nil, "all is there"}} {
+		why.Set(step.why)
+		s.WaitFor(step.want, func() bool { return strings.Contains(s.Text(), step.want) })
 	}
 }
