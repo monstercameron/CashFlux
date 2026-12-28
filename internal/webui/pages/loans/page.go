@@ -65,7 +65,6 @@ func ViewWith(ctx context.Context, rc *router.Context, area loans.API, onOpening
 			}
 			onOpening(v.opening(ctx, p))
 		})
-		rx.OnCleanup(ctx, func() { onOpening(nil) })
 	}
 	return h.Fragment(
 		design.Load(ctx, design.LoadOpts[loans.Page]{Data: v.data, Lines: 6, View: v.body}),

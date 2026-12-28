@@ -43,11 +43,11 @@ type debts struct {
 	rc    *router.Context
 	frame *design.Data[debt.Frame]
 	// next is the payment behind the main button. The plan sets it while it is shown.
-	next *rx.Signal[string]
+	next *design.Shared[string]
 	// Each view owns its own opening signal so an unmounting tab never clears the next view's answer.
-	planOpening  *rx.Signal[*design.Opening]
-	loansOpening *rx.Signal[*design.Opening]
-	cardsOpening *rx.Signal[*design.Opening]
+	planOpening  *design.Shared[*design.Opening]
+	loansOpening *design.Shared[*design.Opening]
+	cardsOpening *design.Shared[*design.Opening]
 }
 
 // Page returns the page on the debt area, with the plan alone.
@@ -57,8 +57,8 @@ func Page(area debt.API) router.PageFunc { return With(area, Views{}) }
 func With(area debt.API, views Views) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
 		d := &debts{
-			area: area, views: views, rc: rc, frame: design.Read(ctx, area.Frame), next: rx.New(""),
-			planOpening: rx.New[*design.Opening](nil), loansOpening: rx.New[*design.Opening](nil), cardsOpening: rx.New[*design.Opening](nil),
+			area: area, views: views, rc: rc, frame: design.Read(ctx, area.Frame), next: design.NewShared[string](),
+			planOpening: design.NewShared[*design.Opening](), loansOpening: design.NewShared[*design.Opening](), cardsOpening: design.NewShared[*design.Opening](),
 		}
 		return h.Fragment(design.Page(ctx, design.PageOpts{
 			Title:    kit.Msg("web.debt.title"),
@@ -146,13 +146,13 @@ func (d *debts) shown(ctx context.Context, view string) h.Node {
 		return stack(ctx,
 			memberFor(loansView),
 			func(ctx context.Context) h.Node { return design.OpeningPart(ctx, d.loansOpening.Get) },
-			func(ctx context.Context) h.Node { return d.views.Loans(ctx, d.rc, d.loansOpening.Set) },
+			func(ctx context.Context) h.Node { return d.views.Loans(ctx, d.rc, d.loansOpening.From(ctx)) },
 		)
 	case cardsView:
 		return stack(ctx,
 			memberFor(cardsView),
 			func(ctx context.Context) h.Node { return design.OpeningPart(ctx, d.cardsOpening.Get) },
-			func(ctx context.Context) h.Node { return d.views.Cards(ctx, d.rc, d.cardsOpening.Set) },
+			func(ctx context.Context) h.Node { return d.views.Cards(ctx, d.rc, d.cardsOpening.From(ctx)) },
 		)
 	}
 	return stack(ctx,

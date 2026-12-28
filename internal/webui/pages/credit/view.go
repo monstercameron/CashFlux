@@ -52,7 +52,6 @@ func ViewWith(ctx context.Context, rc *router.Context, area credit.API, onOpenin
 			}
 			onOpening(opening(ctx, p))
 		})
-		rx.OnCleanup(ctx, func() { onOpening(nil) })
 	}
 	return design.Load(ctx, design.LoadOpts[credit.Page]{Data: data, Lines: 6,
 		View: func(ctx context.Context, page rx.Getter[credit.Page]) h.Node { return body(ctx, rc, page, lift) },
