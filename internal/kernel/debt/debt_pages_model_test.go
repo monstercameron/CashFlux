@@ -113,12 +113,12 @@ func TestForeignCurrencyPlanMatchesTheProvedModel(t *testing.T) {
 			MinPayment: money.New(minPay, cur), DueDayOfMonth: dueDay, IncludeInPayoff: &yes, BalanceAsOf: on(2026, 6, 20),
 		}
 		accounts := []domain.Account{foreign}
-		if usdOwed > 0 {
+		if usdOwed > 0 { // due on the same day, because the model begins all debts with one month (PayoffStart has the others)
 			uApr := float64(usdAprBps) / 100
 			accounts = append(accounts, domain.Account{
 				ID: "b-usd", Name: "Card", Class: domain.ClassLiability, Type: domain.TypeCreditCard,
 				Currency: "USD", OpeningBalance: usd(-usdOwed), InterestRateAPR: &uApr,
-				MinPayment: usd(usdMin), DueDayOfMonth: 5, BalanceAsOf: on(2026, 6, 20),
+				MinPayment: usd(usdMin), DueDayOfMonth: dueDay, BalanceAsOf: on(2026, 6, 20),
 			})
 		}
 		f, api := dpHousehold(t, accounts...)
@@ -187,7 +187,7 @@ func TestDebtPagePaidAheadMatchesTheProvedModel(t *testing.T) {
 		visaAcc := domain.Account{
 			ID: "b-visa", Name: "Visa", Class: domain.ClassLiability, Type: domain.TypeCreditCard,
 			Currency: "USD", OpeningBalance: usd(-otherOwed), InterestRateAPR: &otherApr,
-			MinPayment: usd(otherMin), DueDayOfMonth: 5, BalanceAsOf: on(2026, 6, 20),
+			MinPayment: usd(otherMin), DueDayOfMonth: dueDay, BalanceAsOf: on(2026, 6, 20),
 		}
 		chk := domain.Account{
 			ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking,
@@ -320,7 +320,7 @@ func TestDebtPageMissingRatesRoadNeededCombineMatchTheProvedModel(t *testing.T) 
 			f, api := dpHousehold(t,
 				owes("a-kept", v[1], float64(v[2])/100, v[3], 10),
 				owes("b-r1", v[4], float64(v[5])/100, v[6], 15),
-				owes("c-r2", v[7], float64(v[8])/100, v[9], 20),
+				owes("c-r2", v[7], float64(v[8])/100, v[9], 18),
 			)
 			save(t, f, fmt.Sprintf(`{"defaultStrategy":"avalanche","defaultExtraMinor":%d}`, v[10]))
 			fee := usd(v[11])

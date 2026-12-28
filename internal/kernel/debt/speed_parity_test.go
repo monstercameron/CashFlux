@@ -5,6 +5,7 @@ package debt_test
 import (
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -48,6 +49,7 @@ func TestDebtPageAndDetailParityWithPayoffAndOutOfPlan(t *testing.T) {
 			}
 			for _, d := range all {
 				if d.Outside == kernelread.InPlan {
+					d.Own.Starts = int(d.Terms.First.Month() - time.June) // the plan begins with the store card, on June 28
 					planned = append(planned, d.Own)
 				}
 			}

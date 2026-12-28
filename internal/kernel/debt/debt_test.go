@@ -116,30 +116,47 @@ type simulated struct {
 
 // simulate pays in the order given. terms are the months in which all that is left of a debt is due.
 func simulate(owed, basisPoints, minimums []int64, extra int64, terms ...int) simulated {
+	return simulateFrom(0, make([]int, len(owed)), owed, basisPoints, minimums, extra, terms...)
+}
+
+// simulateFrom is simulate for debts whose first payment is some months after the first one of all. Until then they have
+// no interest, and their minimum is no part of the money. The extra of the months in spent is paid already. What nobody can
+// take is there a month later. Terms count from the first payment.
+func simulateFrom(spent int, waits []int, owed, basisPoints, minimums []int64, extra int64, terms ...int) simulated {
 	owed = slices.Clone(owed)
-	budget := extra
+	budget, rest := extra, int64(0)
 	for _, m := range minimums {
 		budget += m
 	}
 	var out simulated
 	for {
-		pool, total := budget, int64(0)
+		pool, total := budget+rest, int64(0)
+		if out.months < spent {
+			pool -= extra
+		}
 		for i := range owed {
+			if out.months < waits[i] {
+				pool -= minimums[i]
+				continue
+			}
 			interest := (owed[i]*basisPoints[i] + 60000) / 120000
 			out.interest += interest
 			owed[i] += interest
 			pay := min(minimums[i], owed[i])
-			if i < len(terms) && terms[i] == out.months+1 {
+			if i < len(terms) && terms[i] == out.months-waits[i]+1 {
 				pay = owed[i]
 			}
 			owed[i], pool = owed[i]-pay, pool-pay
 		}
 		pool = max(0, pool)
 		for i := range owed {
-			pay := min(pool, owed[i])
-			owed[i], pool = owed[i]-pay, pool-pay
+			if out.months >= waits[i] {
+				pay := min(pool, owed[i])
+				owed[i], pool = owed[i]-pay, pool-pay
+			}
 			total += owed[i]
 		}
+		rest = pool
 		out.months, out.left = out.months+1, append(out.left, total)
 		if total == 0 {
 			return out
@@ -151,15 +168,19 @@ func TestThePlanIsWhatItSays(t *testing.T) {
 	f, api := household(t, visa(), store())
 	save(t, f, `{"defaultStrategy":"avalanche","defaultExtraMinor":7500,"other":1}`)
 	got := page(t, api, debt.View{})
-	want := simulate([]int64{1000_00, 500_00}, []int64{2400, 1200}, []int64{50_00, 25_00}, 75_00)
+	// The first payment on the visa is on July 5, and that on the store card on June 28. The extra of June went with the payment
+	// on the visa of June 5.
+	waits := []int{1, 0}
+	want := simulateFrom(1, waits, []int64{1000_00, 500_00}, []int64{2400, 1200}, []int64{50_00, 25_00}, 75_00)
 	alone := simulate([]int64{1000_00}, []int64{2400}, []int64{50_00}, 0)
 	other := simulate([]int64{500_00}, []int64{1200}, []int64{25_00}, 0)
 
-	// The visa is gone in the ninth month and the store card in the eleventh, which starts on June 28.
-	if want.months != 11 || alone.months != 26 || other.months != 23 {
+	// The visa is gone with its ninth payment, in March, and the store card with its twelfth, in May. April can pay $150.00 of the
+	// $269.19 that are left of it then with their interest, and $120.38 are for May.
+	if want.months != 12 || alone.months != 26 || other.months != 23 {
 		t.Fatalf("the example has changed: %d, %d, %d", want.months, alone.months, other.months)
 	}
-	done := on(2027, 4, 28)
+	done := on(2027, 5, 28)
 	if a := got.Answer; a.Case != debt.Pay || a.Count != 2 || a.Others || a.Monthly != usd(150_00) || !a.Done.Equal(done) ||
 		a.Next != (debt.Next{AccountID: "visa", Name: "The visa", Amount: usd(125_00), Includes: usd(0), Day: on(2026, 7, 5)}) {
 		t.Errorf("answer %+v", a)
@@ -170,20 +191,20 @@ func TestThePlanIsWhatItSays(t *testing.T) {
 	}
 	// By themselves the last payment is that of the visa, its 26th after today.
 	saves := alone.interest + other.interest - want.interest
-	handed := simulate([]int64{1000_00, 500_00}, []int64{2400, 1200}, []int64{50_00, 25_00}, 0)
-	chosen := debt.Stop{Extra: usd(75_00), Effect: debt.Sooner, Done: done, By: debt.Span{Years: 1, Months: 4}, Saves: usd(saves),
-		Sooner: debt.Span{Years: 1, Months: 3}, Less: usd(handed.interest - want.interest)}
+	handed := simulateFrom(1, waits, []int64{1000_00, 500_00}, []int64{2400, 1200}, []int64{50_00, 25_00}, 0)
+	chosen := debt.Stop{Extra: usd(75_00), Effect: debt.Sooner, Done: done, By: debt.Span{Years: 1, Months: 3}, Saves: usd(saves),
+		Sooner: debt.Span{Years: 1, Months: 2}, Less: usd(handed.interest - want.interest)}
 	road := plan.Chosen.Road
 	if !reflect.DeepEqual(road, plan.Stops[plan.At].Road) {
 		t.Errorf("two roads for one plan: %+v and %+v", road, plan.Stops[plan.At].Road)
 	}
 	plan.Chosen.Road, plan.Stops[plan.At].Road = debt.Road{}, debt.Road{}
-	if len(road.Days) != 12 || !road.Days[0].Equal(on(2026, 6, 20)) || !road.Days[11].Equal(done) || len(road.Debts) != 2 ||
+	if len(road.Days) != 13 || !road.Days[0].Equal(on(2026, 6, 20)) || !road.Days[12].Equal(done) || len(road.Debts) != 2 ||
 		road.Debts[0].AccountID != "visa" || !road.Debts[0].Done.Equal(on(2027, 3, 5)) || !road.Debts[1].Done.Equal(done) || road.Debts[1].Name != "The store" {
 		t.Errorf("road %+v", road)
 	} else {
-		// After a month the visa has $20.00 of interest and $125.00 paid, the store card $5.00 and $25.00.
-		if v, s := road.Debts[0].Left, road.Debts[1].Left; road.Left[0] != usd(1500_00) || v[0] != usd(1000_00) || v[1] != usd(895_00) || s[0] != usd(500_00) || s[1] != usd(480_00) {
+		// June has $5.00 of interest and $25.00 paid on the store card, July $20.00 and $125.00 on the visa.
+		if v, s := road.Debts[0].Left, road.Debts[1].Left; road.Left[0] != usd(1500_00) || v[0] != usd(1000_00) || v[1] != usd(1000_00) || v[2] != usd(895_00) || s[0] != usd(500_00) || s[1] != usd(480_00) {
 			t.Errorf("the first month leaves %v and %v", v[1], s[1])
 		}
 		for i, left := range want.left {
@@ -195,12 +216,13 @@ func TestThePlanIsWhatItSays(t *testing.T) {
 	if !reflect.DeepEqual(plan.Chosen, chosen) || !reflect.DeepEqual(plan.Stops[plan.At], chosen) {
 		t.Errorf("chosen %+v, at %d of %+v", plan.Chosen, plan.At, plan.Stops)
 	}
-	small := simulate([]int64{500_00, 1000_00}, []int64{1200, 2400}, []int64{25_00, 50_00}, 75_00)
+	// The smallest debt first is compared with the same money, so without an extra in June.
+	small := simulateFrom(1, []int{0, 1}, []int64{500_00, 1000_00}, []int64{1200, 2400}, []int64{25_00, 50_00}, 75_00)
 	if o := plan.Orders; len(o) != 2 || o[0].By != debt.ByRate || !o[0].Chosen || o[0].Interest != usd(want.interest) || !o[0].Done.Equal(done) ||
 		o[1].By != debt.ByBalance || o[1].Chosen || o[1].Interest != usd(small.interest) || small.interest <= want.interest {
 		t.Errorf("orders %+v", o)
 	}
-	if ahead := got.Trend.Ahead; len(ahead) != want.months || !ahead[10].Day.Equal(done) {
+	if ahead := got.Trend.Ahead; len(ahead) != want.months || !ahead[11].Day.Equal(done) {
 		t.Errorf("ahead %+v", ahead)
 	} else {
 		for i, point := range ahead {
@@ -209,7 +231,7 @@ func TestThePlanIsWhatItSays(t *testing.T) {
 			}
 		}
 	}
-	if minimum := got.Trend.Minimum; len(minimum) != alone.months || !minimum[25].Amount.IsZero() || !minimum[25].Day.Equal(on(2028, 8, 5)) {
+	if minimum := got.Trend.Minimum; len(minimum) != alone.months+1 || !minimum[26].Amount.IsZero() || !minimum[26].Day.Equal(on(2028, 8, 5)) {
 		t.Errorf("minimum %+v", minimum)
 	}
 	rows := got.Planned.Rows
@@ -300,10 +322,12 @@ func TestAnswers(t *testing.T) {
 		"outside by choice":  {accounts: []domain.Account{out, mortgage, hidden}, want: debt.Answer{Case: debt.NonePlanned, Others: true, Owed: kernel.Total{Amount: usd(201000_00)}}},
 		"minimums":           {accounts: []domain.Account{visa(), store()}, want: debt.Answer{Case: debt.Minimums, Monthly: usd(75_00), Count: 2, Done: on(2028, 7, 5), MinimumsOnly: debt.End{Ends: true, Done: on(2028, 8, 5)}}},
 		"one":                {accounts: []domain.Account{store(), mortgage}, want: debt.Answer{Case: debt.One, Monthly: usd(25_00), Count: 1, Others: true, Done: on(2028, 4, 28), MinimumsOnly: debt.End{Ends: true, Done: on(2028, 4, 28)}, Next: debt.Next{AccountID: "store", Name: "The store", Amount: usd(25_00), Includes: usd(0), Day: on(2026, 6, 28)}}},
-		"a payment clears":   {accounts: []domain.Account{visa(), store()}, saved: `{"defaultStrategy":"snowball","defaultExtraMinor":50000}`, want: debt.Answer{Case: debt.PayOff, Monthly: usd(575_00), Count: 2, Done: on(2026, 9, 5), MinimumsOnly: debt.End{Ends: true, Done: on(2028, 8, 5)}, Next: debt.Next{AccountID: "store", Name: "The store", Amount: usd(505_00), Includes: usd(0), Day: on(2026, 6, 28)}}},
+		"a payment clears":   {accounts: []domain.Account{visa(), store()}, saved: `{"defaultStrategy":"snowball","defaultExtraMinor":50000}`, want: debt.Answer{Case: debt.PayOff, Monthly: usd(575_00), Count: 2, Done: on(2026, 8, 5), MinimumsOnly: debt.End{Ends: true, Done: on(2028, 8, 5)}, Next: debt.Next{AccountID: "store", Name: "The store", Amount: usd(505_00), Includes: usd(0), Day: on(2026, 6, 28)}}},
 		"one that never end": {accounts: []domain.Account{owes("visa", 1000_00, 24, 20_00, 5)}, want: debt.Answer{Case: debt.Never, Debt: "The visa", Monthly: usd(20_00), Needed: usd(20_00), Count: 1}},
 		"two that never end": {accounts: []domain.Account{owes("a", 1000_00, 24, 10_00, 5), owes("b", 1000_00, 12, 5_00, 0)}, saved: `{"defaultExtraMinor":500}`, want: debt.Answer{Case: debt.Never, Monthly: usd(20_00), Needed: usd(26_19), Count: 2}},
 	} {
+		// In "a payment clears" June has $525.00 for the $505.00 of the store card. July pays 575 + 20 of the $1,020.00 of the
+		// visa, and August the $433.50 that are left of it.
 		t.Run(name, func(t *testing.T) {
 			f, api := household(t, tc.accounts...)
 			refund(t, f, tc.accounts)
@@ -655,7 +679,7 @@ func TestCombine(t *testing.T) {
 	}
 	// $1,530 at 0.5% a month in twelve payments is $131.68 a month by the usual formula: 1530 × 0.005 /
 	// (1 − 1.005⁻¹²) = 131.681. With $60 that is more than the $155 of the saved plan.
-	saved := simulate([]int64{1000_00, 2000_00, 500_00}, []int64{2400, 1800, 1200}, []int64{50_00, 60_00, 25_00}, 20_00)
+	saved := simulateFrom(1, []int{1, 1, 0}, []int64{1000_00, 2000_00, 500_00}, []int64{2400, 1800, 1200}, []int64{50_00, 60_00, 25_00}, 20_00)
 	next := simulate([]int64{2000_00, 1530_00}, []int64{1800, 600}, []int64{60_00, 131_68}, 0, 0, 12)
 	cost := next.interest + 30_00 - saved.interest
 	want := debt.Combined{Ready: true, Names: []string{"The visa", "The store"}, Cost: debt.Less, Difference: usd(-cost), Borrowed: usd(1530_00),
@@ -883,14 +907,14 @@ func TestADebtTakesOverFromOthers(t *testing.T) {
 		}
 		return visa, store
 	}
-	// The visa takes the extra from the start. In its ninth month it needs less than that.
+	// The visa takes the extra from the start. Its last payment, on March 5, needs less than that.
 	first, second := rows(debt.View{})
-	if first != nil || !reflect.DeepEqual(second, &debt.Handover{From: on(2027, 2, 28), Of: []string{"The visa"}}) {
+	if first != nil || !reflect.DeepEqual(second, &debt.Handover{From: on(2027, 3, 28), Of: []string{"The visa"}}) {
 		t.Errorf("with an extra: %+v, %+v", first, second)
 	}
-	// Without one the store card is gone first, on its minimum, and the visa takes that over.
+	// Without one the store card is gone first, on April 28. It needs $10.69 of its $25.00 then, and the visa takes over the rest.
 	first, second = rows(debt.View{Extra: "0"})
-	if second != nil || !reflect.DeepEqual(first, &debt.Handover{From: on(2028, 5, 5), Of: []string{"The store"}}) {
+	if second != nil || !reflect.DeepEqual(first, &debt.Handover{From: on(2028, 4, 5), Of: []string{"The store"}}) {
 		t.Errorf("without an extra: %+v, %+v", first, second)
 	}
 	_, api = household(t, with(visa(), func(a *domain.Account) { a.MinPayment = usd(1_00) }), store())

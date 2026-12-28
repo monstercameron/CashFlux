@@ -39,6 +39,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/payoff"
 	"github.com/monstercameron/CashFlux/internal/periodview"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
+	"github.com/monstercameron/CashFlux/internal/repay"
 	"github.com/monstercameron/CashFlux/internal/reports"
 	"github.com/monstercameron/CashFlux/internal/schedulec"
 	"github.com/monstercameron/CashFlux/internal/taxgather"
@@ -655,23 +656,40 @@ func (p *parityChecker) compareDebtPayoff() {
 			return d.PlannedDebts()
 		})
 		var kPayoffDebts, converted []payoff.Debt
-		hasRepayTerms := false
+		hasRepayTerms, waits := false, false
 		if err == nil {
+			planned = slices.DeleteFunc(planned, func(pd kernelread.PlannedDebt) bool { return pd.Outside != kernelread.InPlan })
 			for _, pd := range planned {
-				if pd.Outside == kernelread.InPlan {
-					kPayoffDebts, converted = append(kPayoffDebts, pd.Own), append(converted, pd.InBase)
-					if pd.InBase.Ahead != 0 || pd.InBase.Adds != 0 || pd.InBase.MoreMonths != 0 || pd.InBase.Term > 0 || pd.Account.MinPayment.Amount != pd.Terms.Payment {
-						hasRepayTerms = true
-					}
+				for _, other := range planned {
+					pd.Own.Starts = max(pd.Own.Starts, repay.Months(other.Terms.First, pd.Terms.First))
+				}
+				waits = waits || pd.Own.Starts > 0
+				kPayoffDebts, converted = append(kPayoffDebts, pd.Own), append(converted, pd.InBase)
+				if pd.InBase.Ahead != 0 || pd.InBase.Adds != 0 || pd.InBase.MoreMonths != 0 || pd.InBase.Term > 0 || pd.Account.MinPayment.Amount != pd.Terms.Payment {
+					hasRepayTerms = true
 				}
 			}
 		}
 
+		saved := payoff.Avalanche
+		if kDebt.Plan.Edit.By == debt.ByBalance {
+			saved = payoff.Snowball
+		}
+		if target := payoff.Target(kPayoffDebts, saved); target >= 0 {
+			kPayoffDebts[target].TakesExtra = true
+		}
+		// payments is how many payments the last debt of a plan takes (debt.OldOrder.Months).
+		payments := func(plan payoff.Plan) (most int) {
+			for _, d := range plan.Debts {
+				most = max(most, d.Month)
+			}
+			return most
+		}
 		// ownCurrency reports whether a plan differs only because each debt is planned in its own currency.
 		ownCurrency := func(old payoff.Plan, order debt.OldOrder, strat payoff.Strategy) bool {
 			own, ownOK, ownErr := payoff.BuildPlanChecked(kPayoffDebts, extra, strat)
 			first, firstOK, firstErr := payoff.BuildPlanChecked(converted, extra, strat)
-			return ownErr == nil && ownOK && firstErr == nil && firstOK && own.Months == order.Months && money.New(own.TotalInterest, p.rates.Base) == order.Interest &&
+			return ownErr == nil && ownOK && firstErr == nil && firstOK && payments(own) == order.Months && money.New(own.TotalInterest, p.rates.Base) == order.Interest &&
 				first.Months == old.Months && first.TotalInterest == old.TotalInterest
 		}
 		checkStrategy := func(name string, strat payoff.Strategy, kOrder debt.OldOrder) {
@@ -681,8 +699,10 @@ func (p *parityChecker) compareDebtPayoff() {
 			}
 			if int64(rawPlan.Months) != int64(kOrder.Months) {
 				wanted := ""
-				if kPlan, kOK, kErr := payoff.BuildPlanChecked(kPayoffDebts, extra, strat); kErr == nil && kOK && kPlan.Months == kOrder.Months {
-					if hasLegacySign && !hasRepayTerms {
+				if kPlan, kOK, kErr := payoff.BuildPlanChecked(kPayoffDebts, extra, strat); kErr == nil && kOK && payments(kPlan) == kOrder.Months {
+					if waits {
+						wanted = "W13"
+					} else if hasLegacySign && !hasRepayTerms {
 						wanted = "W1"
 					} else if hasRepayTerms {
 						wanted = "W8"
@@ -696,8 +716,11 @@ func (p *parityChecker) compareDebtPayoff() {
 				wanted := ""
 				if stPlan, stOK, stErr := payoff.BuildPlanChecked(oldDebtsStated, extra, strat); stErr == nil && stOK && money.New(stPlan.TotalInterest, p.rates.Base) == kOrder.Interest && hasLegacySign {
 					wanted = "W1"
-				} else if kPlan, kOK, kErr := payoff.BuildPlanChecked(kPayoffDebts, extra, strat); kErr == nil && kOK && money.New(kPlan.TotalInterest, p.rates.Base) == kOrder.Interest && hasRepayTerms {
+				} else if kPlan, kOK, kErr := payoff.BuildPlanChecked(kPayoffDebts, extra, strat); kErr == nil && kOK && money.New(kPlan.TotalInterest, p.rates.Base) == kOrder.Interest && (waits || hasRepayTerms) {
 					wanted = "W8"
+					if waits {
+						wanted = "W13"
+					}
 				} else if ownCurrency(rawPlan, kOrder, strat) {
 					wanted = "W12"
 				}

@@ -6,6 +6,7 @@ import (
 	"math"
 	"reflect"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -72,18 +73,18 @@ func TestTheOldPageShowsThePlan(t *testing.T) {
 	if got.Rate.OrderResult != page.Plan.Orders[0] || got.Balance.OrderResult != page.Plan.Orders[1] {
 		t.Errorf("orders %+v and %+v", got.Rate, got.Balance)
 	}
-	if !reflect.DeepEqual(got.Balance.Left, page.Trend.Ahead) || got.Balance.Months != simulate([]int64{500_00, 1000_00}, []int64{1200, 2400}, []int64{25_00, 50_00}, 75_00).months {
+	if !reflect.DeepEqual(got.Balance.Left, page.Trend.Ahead) || got.Balance.Months != simulateFrom(0, []int{0, 1}, []int64{500_00, 1000_00}, []int64{1200, 2400}, []int64{25_00, 50_00}, 75_00).months-1 {
 		t.Errorf("after each of %d months %+v", got.Balance.Months, got.Balance.Left)
 	}
-	if want := []debt.OldCleared{{Name: "The store", Day: on(2026, 11, 28)}, {Name: "The visa", Day: on(2027, 6, 5)}}; !reflect.DeepEqual(got.Balance.Cleared, want) {
+	if want := []debt.OldCleared{{Name: "The store", Day: on(2026, 11, 28)}, {Name: "The visa", Day: on(2027, 5, 5)}}; !reflect.DeepEqual(got.Balance.Cleared, want) {
 		t.Errorf("cleared %+v", got.Balance.Cleared)
 	}
 	saves, err := got.Balance.Interest.Sub(got.Rate.Interest)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The highest rate first ends on April 28, 2027 with the store card.
-	if want := (debt.OldBetter{Sooner: debt.ByRate, By: debt.Span{Months: 2}, Cheaper: debt.ByRate, Saves: saves}); got.Better != want {
+	// The highest rate first ends in May 2027 too, on the 28th with the store card.
+	if want := (debt.OldBetter{Cheaper: debt.ByRate, Saves: saves}); got.Better != want {
 		t.Errorf("better %+v", got.Better)
 	}
 }
@@ -215,19 +216,39 @@ func TestAssetsBeyondCounting(t *testing.T) {
 	}
 }
 
-// With $25.00 extra both orders take as many payments. The last one of the visa falls on the 28th and
-// that of the store card on the 5th of the month after, yet the visa first costs less interest.
-func TestTheOrdersCanEachWinOnce(t *testing.T) {
-	f, _ := household(t, with(visa(), func(a *domain.Account) { a.DueDayOfMonth = 28 }), with(store(), func(a *domain.Account) { a.DueDayOfMonth = 5 }))
-	save(t, f, `{"defaultExtraMinor":2500}`)
-	rate := simulate([]int64{1000_00, 500_00}, []int64{2400, 1200}, []int64{50_00, 25_00}, 25_00)
-	small := simulate([]int64{500_00, 1000_00}, []int64{1200, 2400}, []int64{25_00, 50_00}, 25_00)
-	if rate.months != small.months {
-		t.Fatalf("the example has changed: %d and %d", rate.months, small.months)
+// The highest rate first never costs more interest than the smallest debt first, and never ends in a later month, on whatever days
+// the debts are due and whichever order is saved. Both have the same money: the extra of June is spent in both or in none.
+func TestTheHighestRateFirstIsNeverTheWorseOrder(t *testing.T) {
+	for _, days := range [][2]int{{5, 28}, {28, 5}, {5, 5}} {
+		for _, saved := range []string{"avalanche", "snowball"} {
+			for extra := 5; extra <= 200; extra += 15 {
+				f, api := household(t, with(visa(), func(a *domain.Account) { a.DueDayOfMonth = days[0] }), with(store(), func(a *domain.Account) { a.DueDayOfMonth = days[1] }))
+				save(t, f, `{"defaultStrategy":"`+saved+`","defaultExtraMinor":`+strconv.Itoa(extra*100)+`}`)
+				if got := oldPage(t, f).Better; got.Sooner == debt.ByBalance || got.Cheaper == debt.ByBalance {
+					t.Errorf("due on %v, %s with $%d: %+v", days, saved, extra, got)
+				}
+				if o := page(t, api, debt.View{}).Plan.Orders; o[0].Interest.Amount > o[1].Interest.Amount || o[0].Done.Format("200601") > o[1].Done.Format("200601") {
+					t.Errorf("due on %v, %s with $%d: %+v", days, saved, extra, o)
+				}
+			}
+		}
 	}
-	want := debt.OldBetter{Sooner: debt.ByBalance, By: debt.Span{Months: 1}, Cheaper: debt.ByRate, Saves: usd(small.interest - rate.interest)}
-	if got := oldPage(t, f).Better; got != want {
-		t.Errorf("%+v, want %+v", got, want)
+}
+
+// What a person tries is what the page shows once it is saved, whichever debt has its payment of the month already.
+func TestAPlanThatIsTriedIsThePlanOnceItIsSaved(t *testing.T) {
+	for _, days := range [][2]int{{5, 28}, {28, 5}} {
+		f, api := household(t, with(visa(), func(a *domain.Account) { a.DueDayOfMonth = days[0] }), with(store(), func(a *domain.Account) { a.DueDayOfMonth = days[1] }))
+		save(t, f, `{"defaultStrategy":"avalanche","defaultExtraMinor":7500}`)
+		tried := page(t, api, debt.View{Extra: "50", By: debt.ByBalance})
+		edit := tried.Plan.Edit
+		if _, err := api.SetPlan(t.Context(), edit); err != nil {
+			t.Fatal(err)
+		}
+		saved := page(t, api, debt.View{})
+		if !reflect.DeepEqual(tried.Plan.Chosen, saved.Plan.Chosen) || !reflect.DeepEqual(tried.Plan.Orders, saved.Plan.Orders) || !reflect.DeepEqual(tried.Planned, saved.Planned) {
+			t.Errorf("due on %v: tried %+v, saved %+v", days, tried.Planned, saved.Planned)
+		}
 	}
 }
 

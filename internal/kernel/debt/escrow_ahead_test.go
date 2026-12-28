@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/payoff"
+	"github.com/monstercameron/CashFlux/internal/repay"
 	"github.com/monstercameron/CashFlux/internal/settings"
 )
 
@@ -78,6 +79,9 @@ func TestMortgageEscrowPaidAhead(t *testing.T) {
 			kerneltest.Seed(t, f, kernel.Transactions,
 				domain.Transaction{ID: "p-out", AccountID: "checking", Date: on(2026, 6, 18), Amount: usd(-paid), TransferAccountID: "car", TransferGroupID: "p"},
 				domain.Transaction{ID: "p-in", AccountID: "car", Date: on(2026, 6, 18), Amount: usd(paid), TransferAccountID: "checking", TransferGroupID: "p"})
+			if paid >= 150_00 { // the app books the taxes and insurance with the payment that covers them
+				kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: repay.IncludedPrefix + "car-2026-06", AccountID: "car", Date: on(2026, 6, 18), Amount: usd(-50_00)})
+			}
 		}
 		save(t, f, `{"defaultStrategy":"avalanche","defaultExtraMinor":7500}`)
 		return page(t, api, debt.View{})

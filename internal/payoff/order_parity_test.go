@@ -83,7 +83,9 @@ func refBuildPlan(debts []Debt, extra int64, strategy Strategy) (Plan, bool, err
 		r.month++
 		budget := r.budget
 		if r.month == 1 {
-			budget = r.first
+			if budget, err = r.opening(); err != nil {
+				return Plan{}, false, err
+			}
 		}
 		owed, err := refPayMonth(r.active, budget, r.strategy, r.month)
 		if err != nil {

@@ -66,7 +66,7 @@ func (b *books) show(extra int64, by payoff.Strategy) (shown, error) {
 	}
 	parts := out.plan.Debts
 	if !out.ends {
-		if parts, err = payoff.Months(b.debts(), extra, by, 2); err != nil {
+		if parts, err = payoff.Months(b.debts(), extra, by, waits(b.debts())+2); err != nil {
 			return shown{}, err
 		}
 	}
@@ -408,7 +408,7 @@ func (b *books) plan(now shown) (*Plan, error) {
 	out.Interest = b.amount(interest)
 	handed := now.ending
 	if now.extra != 0 {
-		if handed, err = b.runSummary(0, now.by); err != nil {
+		if handed, err = b.runSummary(b.debts(), 0, now.by); err != nil {
 			return nil, err
 		}
 	}
@@ -437,7 +437,7 @@ func (b *books) plan(now shown) (*Plan, error) {
 	for _, by := range []payoff.Strategy{payoff.Avalanche, payoff.Snowball} {
 		result := now.ending
 		if by != now.by {
-			if result, err = b.runSummary(now.extra, by); err != nil {
+			if result, err = b.runSummary(b.sameMoney(now.by), now.extra, by); err != nil {
 				return nil, err
 			}
 		}

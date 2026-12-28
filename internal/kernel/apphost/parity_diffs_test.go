@@ -100,4 +100,11 @@ var wantedDifferences = []wantedDifference{
 		Reason: "The old plan turned what is owed and paid on such a debt into the main currency first and rounded the payment there; the kernel plans each debt in its own currency (payoff.Debt.Worth), so that Debt shows what Loans shows. The difference is wanted only when the same debts converted first give the old figures.",
 		Issue:  "R7 sixth check, fault 7",
 	},
+	{
+		ID:     "W13",
+		Domain: "Debt Payoff",
+		Figure: "Interest and months of a plan whose debts have their next payments in different calendar months",
+		Reason: "The old plan took the next payment of every debt for the same month, so the money of a debt that is gone reached another one up to a month before it was there; the kernel plans by calendar months (payoff.Debt.Starts). The difference is wanted only when the plan with those months gives exactly the figure of the kernel.",
+		Issue:  "R8 fixer 12, point 3",
+	},
 }

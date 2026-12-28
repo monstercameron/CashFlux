@@ -139,9 +139,43 @@ func (b *books) debts() []payoff.Debt {
 		for i, d := range b.planned {
 			out[i] = d.Own
 		}
+		align(out, b.clocks())
 		b.payoffDebts = out
 	}
 	return b.payoffDebts
+}
+
+// sameMoney are the debts for a plan that is compared with that of an order: the extra of a month that is not over is spent
+// in both or in none of them (payoff.Debt.TakesExtra).
+func (b *books) sameMoney(as payoff.Strategy) []payoff.Debt {
+	out := slices.Clone(b.debts())
+	if target := payoff.Target(out, as); target >= 0 {
+		out[target].TakesExtra = true
+	}
+	return out
+}
+
+// align says for each debt how many months of the plan pass before its first payment. The plan begins with the earliest
+// one, so that a month of it is the same calendar month for every debt.
+func align(debts []payoff.Debt, when []clock) {
+	earliest := time.Time{}
+	for _, c := range when {
+		if earliest.IsZero() || c.first.Before(earliest) {
+			earliest = c.first
+		}
+	}
+	for i, c := range when {
+		debts[i].Starts = repay.Months(earliest, c.first)
+	}
+}
+
+// waits is for how many months of the plan a debt in it still waits for its first payment.
+func waits(debts []payoff.Debt) int {
+	most := 0
+	for _, d := range debts {
+		most = max(most, d.Starts)
+	}
+	return most
 }
 
 // minimums is what the debts in the plan take each month at least.
@@ -222,8 +256,9 @@ func (b *books) run(extra int64, by payoff.Strategy) (ending, error) {
 	return run(b.debts(), b.clocks(), extra, by)
 }
 
-func (b *books) runSummary(extra int64, by payoff.Strategy) (ending, error) {
-	sum, ok, err := payoff.PlanSummaryChecked(b.debts(), extra, by)
+// runSummary is run without the months, for debts as payoff takes them.
+func (b *books) runSummary(debts []payoff.Debt, extra int64, by payoff.Strategy) (ending, error) {
+	sum, ok, err := payoff.PlanSummaryChecked(debts, extra, by)
 	if err != nil || !ok {
 		return ending{}, err
 	}

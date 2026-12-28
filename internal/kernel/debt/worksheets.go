@@ -60,16 +60,20 @@ func (b *books) combine(offer Offer) (Combined, error) {
 	}
 	out.Ready = true
 
-	// What was paid ahead on a replaced debt stays part of the money of this month.
-	loan, gone := payoff.Debt{Balance: fee, AprPercent: apr, Term: *offer.Count}, payoff.Debt{}
-	var rest []payoff.Debt
+	// What was paid ahead on a replaced debt, or as its extra, stays part of the money of the month it was for.
+	loan := payoff.Debt{Balance: fee, AprPercent: apr, Term: *offer.Count}
+	var rest, gone []payoff.Debt
 	var when []clock
 	now, cost := int64(0), fee
-	for _, d := range b.planned {
+	same := b.sameMoney(b.saved.Strategy)
+	for i, d := range b.planned {
 		if !replaced(d.Account.ID) {
-			rest, when = append(rest, d.Own), append(when, clockOf(d))
+			rest, when = append(rest, same[i]), append(when, clockOf(d))
 			continue
 		}
+		// The first payment on the new loan stands for the next ones on the debts that it replaces.
+		loan.Starts = max(loan.Starts, same[i].Starts)
+		gone = append(gone, payoff.Debt{Ahead: d.InBase.Ahead, Starts: same[i].Starts, TakesExtra: same[i].TakesExtra})
 		if loan.Balance, err = money.Add(loan.Balance, d.InBase.Balance); err != nil {
 			return Combined{}, err
 		}
@@ -90,9 +94,6 @@ func (b *books) combine(offer Offer) (Combined, error) {
 		if now, err = money.Add(now, d.InBase.MinPayment); err != nil {
 			return Combined{}, err
 		}
-		if gone.Ahead, err = money.Add(gone.Ahead, d.InBase.Ahead); err != nil {
-			return Combined{}, err
-		}
 	}
 	if loan.MinPayment, err = repay.WorkOut(loan.Balance, apr, *offer.Count); err != nil {
 		return Combined{}, err
@@ -106,7 +107,7 @@ func (b *books) combine(offer Offer) (Combined, error) {
 	if err != nil {
 		return Combined{}, err
 	}
-	next, err := run(append(rest, gone), append(when, clock{}), extra, b.saved.Strategy)
+	next, err := run(append(rest, gone...), when, extra, b.saved.Strategy)
 	if err != nil {
 		return Combined{}, err
 	}

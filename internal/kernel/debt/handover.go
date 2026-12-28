@@ -20,17 +20,22 @@ func (b *books) more(d kernelread.PlannedDebt, now shown) *Handover {
 	if first < 0 || now.extra > 0 && b.ordered(now.by)[0].Account.ID == d.Account.ID {
 		return nil // it gets the extra from the start
 	}
-	month := first + 1
+	month, waits := first+1, 0
+	for _, other := range now.plan.Debts {
+		if other.ID == d.Account.ID {
+			waits = other.Starts
+		}
+	}
 	var gone []payoff.DebtOutcome
 	for _, other := range now.plan.Debts {
-		if other.ID != d.Account.ID && other.Month <= month {
+		if other.ID != d.Account.ID && other.Starts+other.Month <= waits+month {
 			gone = append(gone, other)
 		}
 	}
 	if len(gone) == 0 {
 		return nil
 	}
-	slices.SortStableFunc(gone, func(x, y payoff.DebtOutcome) int { return cmp.Compare(x.Month, y.Month) })
+	slices.SortStableFunc(gone, func(x, y payoff.DebtOutcome) int { return cmp.Compare(x.Starts+x.Month, y.Starts+y.Month) })
 	out := &Handover{From: clockOf(d).at(month)}
 	for _, other := range gone {
 		out.Of = append(out.Of, other.Name)

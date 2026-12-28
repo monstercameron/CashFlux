@@ -96,7 +96,7 @@ func TestDebtOverflowAndDefensiveBranches(t *testing.T) {
 	if _, err := b.answer(shown{}); err == nil {
 		t.Error("answer minimums overflow succeeded")
 	}
-	b.payoffDebts = nil
+	b.payoffDebts, b.payoffClocks = nil, nil
 	b.planned = []kernelread.PlannedDebt{
 		{Account: domain.Account{ID: "p1", Currency: "USD"}, Own: payoff.Debt{ID: "p1", MinPayment: huge}},
 	}

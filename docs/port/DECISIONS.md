@@ -255,6 +255,12 @@ Old addresses go into `moved` in `internal/webui/pages.go` (Integration): those 
   charges and pays each debt in its own currency, so that Debt shows the payments, the interest and the end that Loans shows. Only money that several
   debts share is in the main currency: the extra, what a debt that is gone leaves for the others, and sums. What such money pays of a debt in another
   currency is rounded down, so that no month takes more than there is.
+- **The plan of Debt goes by calendar months (2026-12-28):** the next payments of debts can fall in different months, because one is late or still open while the
+  others are made. The plan begins with the earliest, and a debt waits until the month of its own (`payoff.Debt.Starts`, `PayoffStart.lean`). So the money of a debt
+  that is gone reaches the others in the same month or later, never before it is there, and paying what is open moves no end: the plan was that payment and then
+  the same months. Before, the next payment of every debt was month one, and an end could move by a month with every payment. The extra of a month goes with the
+  payment of the debt that gets it; while that one waits, it is spent. Two orders are compared with the same money, so that extra is spent in both or in none.
+  A new loan that replaces debts begins in the month of their next payments, the latest of them.
 - **A split stays when an entry gets another amount** (`txnlinks.WithAmount`, for interest, taxes and insurance of loans, edits, merged duplicates and imports that
   are taken back): its lines share the new amount in the proportions that they had, to the cent. After an amount of zero they get equal parts.
 - **Menu:** each member arranges their own: hide a group or an entry, bring back a group or everything, mark favorites, change the order, and make groups with pages and links and one of three layouts. It is only about looking. A page that the household left out in the settings stays out for everybody, and the search finds what somebody hid. The rules are in `internal/kernel/menu`, and the pages the app has are in `internal/apppages`, which the menu, the settings and the kernel read. A typed link is a path of the app or begins with https://.
