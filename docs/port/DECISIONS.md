@@ -157,6 +157,7 @@ Old addresses go into `moved` in `internal/webui/pages.go` (Integration): those 
   went to them. A card is charged by its bank, so interest counts from the next month on until it is entered.
   What the goal asks for is in later months in place of all that was paid beyond the bills, also of the interest, taxes and insurance that count as
   spending already (`saving.Book.DebtGoalOverlap` for "Can we afford it?", `debtBills` for what is left for goals).
+  So is the interest that somebody enters on a card with a known rate (`cardInterest`, by the words of `lookback.ChargeOf`).
 - **What goals ask for in the months ahead comes from one place** (`goalplan.Ahead`): Budgets, its year and Planning read it, month by month and with the
   interest of a debt. This month asks for `Needs`. In every month the bills for a debt pay their part first, also in the last one: of the last $400.00 a
   bill of $250.00 pays $250.00 and the goal $150.00.

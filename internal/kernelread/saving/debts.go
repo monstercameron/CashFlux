@@ -9,6 +9,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goalplan"
+	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/smoothing"
 )
@@ -82,8 +83,8 @@ func (b Book) left() (*money.Money, error) {
 // was added to a loan, which is spending already and paid with the bill. What was bought with a card is
 // spending as well, so the bill of a card counts with what was paid beyond that.
 //
-// What a goal asks for to pay off a loan has the interest in it that the bills do not pay. So that part of the
-// spending comes back here, below zero, or the goal would find it a second time.
+// What a goal asks for to pay off a debt has the interest in it that the bills do not pay. So that part of the
+// spending comes back here, below zero, or the goal would find it a second time. For a card see cardInterest.
 func (b Book) debtBills() (money.Money, error) {
 	total := money.Zero(b.Rates.Base)
 	asked, err := b.debtGoalAsks()
@@ -97,12 +98,20 @@ func (b Book) debtBills() (money.Money, error) {
 		if err != nil {
 			return total, err
 		}
-		if !known || most.IsZero() && asked[debt.ID] == 0 || !loan && b.Month.PaidOff.Cards[debt.ID].IsZero() {
+		if !known || most.IsZero() && asked[debt.ID] == 0 {
 			continue
 		}
 		if !loan {
-			beyond := b.Month.PaidOff.Cards[debt.ID].Amount / int64(b.Month.Months)
-			if total, err = total.Add(money.New(min(beyond, most.Amount), total.Currency)); err != nil {
+			interest, err := b.cardInterest(debt)
+			if err != nil {
+				return total, err
+			}
+			months := int64(b.Month.Months)
+			beyond := min(b.Month.PaidOff.Cards[debt.ID].Amount/months+interest/months, most.Amount) - interest/months
+			if asked[debt.ID] == 0 {
+				beyond = max(beyond, 0)
+			}
+			if total, err = total.Add(money.New(beyond, total.Currency)); err != nil {
 				return total, err
 			}
 			continue
@@ -205,7 +214,8 @@ func (b Book) sumUsuallyFrom(rows []domain.Transaction, counts func(domain.Trans
 // active payoff goals ask for as well, in the household's currency. Planning takes it off Pace.Debts so
 // that a voluntary payment is not counted once in Debts and again in Goals (#852). All of what was paid beyond
 // the bills counts, also what went to the interest of a loan, its taxes and its insurance: a goal asks for those
-// as well. They are spending already, so Pace.Debts can be below zero afterwards and gives them back.
+// as well. They are spending already, so Pace.Debts can be below zero afterwards and gives them back. The interest
+// of a card is such spending too, see cardInterest.
 func (b Book) DebtGoalOverlap() (money.Money, error) {
 	zero := money.Zero(b.Rates.Base)
 	if !b.Month.Known() {
@@ -238,10 +248,14 @@ func (b Book) DebtGoalOverlap() (money.Money, error) {
 }
 
 // paidTo returns what the months of the usual month paid to a debt together, as TypicalMonth.Cost counts it.
-// A card has only what was paid beyond what was bought.
+// A card has only what was paid beyond what was bought, and the interest that a goal for it pays.
 func (b Book) paidTo(debt domain.Account) (int64, error) {
 	if accountkind.OfType(debt.Type) != accountkind.Loans {
-		return b.Month.PaidOff.Cards[debt.ID].Amount, nil
+		interest, err := b.cardInterest(debt)
+		if err != nil {
+			return 0, err
+		}
+		return money.Add(b.Month.PaidOff.Cards[debt.ID].Amount, interest)
 	}
 	paid, err := b.sumUsuallyFrom(b.usuallyRows(), func(t domain.Transaction) bool {
 		from, _ := b.Account(t.AccountID)
@@ -250,10 +264,30 @@ func (b Book) paidTo(debt domain.Account) (int64, error) {
 	return paid.Amount, err
 }
 
+// cardInterest is what the months of the usual month spent together on the interest of a card that a goal pays off, in
+// the household's currency. The bank charges it, and somebody enters it as spending. The goal counts on the rate of the card
+// and asks for the interest of the months to come itself, so none of that spending goes on beside it. It is zero without a
+// goal, and for a card without a rate: its goal asks for the interest once it is entered, and for none before.
+func (b Book) cardInterest(debt domain.Account) (int64, error) {
+	if !slices.ContainsFunc(b.Goals, func(g goalplan.Goal) bool { return g.DebtID == debt.ID && g.DebtAPR > 0 && asksForDebt(g) }) {
+		return 0, nil
+	}
+	spent, err := b.sumUsuallyFrom(b.usuallyRows(), func(t domain.Transaction) bool {
+		return t.AccountID == debt.ID && !t.IsTransfer() && !t.IsBalanceCheckpoint() && t.CountsInReports() &&
+			lookback.ChargeOf(t.Payee, t.Desc, b.categories[t.CategoryID]) == lookback.Interest
+	})
+	return spent.Amount, err
+}
+
+// asksForDebt reports whether a goal pays off a debt and has a part of each month.
+func asksForDebt(g goalplan.Goal) bool {
+	return g.DebtID != "" && !g.Archived && !g.Reached() && g.Known() && g.Part != nil
+}
+
 func (b Book) debtGoalAsks() (map[string]int64, error) {
 	asked := map[string]int64{}
 	for _, g := range b.Goals {
-		if g.DebtID == "" || g.Archived || g.Reached() || !g.Known() || g.Part == nil {
+		if !asksForDebt(g) {
 			continue
 		}
 		each, err := b.Value(*g.Next())

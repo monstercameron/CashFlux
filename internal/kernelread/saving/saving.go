@@ -59,6 +59,8 @@ type Book struct {
 	// entered are the bills whose payment is entered for a later day.
 	entered []bills.Bill
 	asks    map[string]domain.Account
+	// categories are the names of the categories, by id.
+	categories map[string]string
 }
 
 // Account is an account that can hold money for goals.
@@ -103,6 +105,14 @@ func readFrom(r kernel.Reader, now time.Time, debts *kernelread.Debts) (Book, er
 	links, err := kernel.List(r, kernel.TxnLinks)
 	if err != nil {
 		return b, err
+	}
+	categories, err := kernel.List(r, kernel.Categories)
+	if err != nil {
+		return b, err
+	}
+	b.categories = make(map[string]string, len(categories))
+	for _, c := range categories {
+		b.categories[c.ID] = c.Name
 	}
 	return b, b.work(r, links, debts)
 }

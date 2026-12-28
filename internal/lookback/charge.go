@@ -20,7 +20,7 @@ const (
 
 var (
 	feeWords      = []string{"fee", "fees", "nsf", "overdraft", "penalty", "surcharge"}
-	interestWords = []string{"interest", "apr"}
+	interestWords = []string{"interest", "apr", "interés", "interes", "intereses"}
 )
 
 // ChargeOf says from what a payment, its shop and its category are called whether it is a bank fee or
