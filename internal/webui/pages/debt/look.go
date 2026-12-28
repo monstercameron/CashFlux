@@ -63,14 +63,9 @@ func decimal(m money.Money) string {
 	return money.FormatMinor(m.Amount, currency.Decimals(m.Currency))
 }
 
-// toPay is all of the next payment, with the taxes and insurance in it.
-func toPay(next debt.Next) money.Money {
-	return money.New(next.Amount.Amount+next.Includes.Amount, next.Amount.Currency)
-}
-
 // payHref is the form of Accounts that records a payment.
 func payHref(next debt.Next) string {
-	return "/accounts?" + url.Values{"open": {"transfer"}, "to": {next.AccountID}, "amount": {decimal(toPay(next))}}.Encode()
+	return "/accounts?" + url.Values{"open": {"transfer"}, "to": {next.AccountID}, "amount": {decimal(next.ToPay())}}.Encode()
 }
 
 // moveHref is the same form for an account that needs money, with the amount left open.

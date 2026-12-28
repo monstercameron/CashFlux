@@ -201,6 +201,11 @@ type Next struct {
 	Day time.Time
 }
 
+// ToPay is all of the payment, with the taxes and insurance on top of it.
+func (n Next) ToPay() money.Money {
+	return money.New(n.Amount.Amount+n.Includes.Amount, n.Amount.Currency)
+}
+
 // ConcernKind says what is wrong.
 type ConcernKind string
 

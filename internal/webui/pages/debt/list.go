@@ -90,7 +90,7 @@ func planned(ctx context.Context, page debt.Page, r debt.Row) design.Row {
 
 // nextText says what to pay and by when. Without a payment day it is due some time this month.
 func nextText(ctx context.Context, key string, next debt.Next, today time.Time) string {
-	amount := i18n.Str("amount", design.AmountText(toPay(next)))
+	amount := i18n.Str("amount", design.AmountText(next.ToPay()))
 	if next.Day.IsZero() {
 		return i18n.T(ctx, key+".month", amount)
 	}

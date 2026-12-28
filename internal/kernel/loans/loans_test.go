@@ -228,6 +228,9 @@ func TestAPartOfThePaymentIsTaxes(t *testing.T) {
 	house := with(published(), func(a *domain.Account) { a.MinPayment, a.PaymentIncludes = usd(967_91), ptr(usd(206_13)) })
 	_, api := service(t, house)
 	got := page(t, api, loans.View{}).Loan
+	if got.Next.ToPay() != usd(967_91) {
+		t.Errorf("all of the next payment is %v, want $967.91", got.Next.ToPay())
+	}
 	if got.Payment != usd(967_91) || got.Stops[1].Pays.Amount != 967_91+got.Stops[1].Extra.Amount || got.Years[0].Months[0].Payment != usd(761_78) || *got.Facts.Includes != usd(206_13) || got.Facts.WorkedOut {
 		t.Errorf("%+v", got)
 	}

@@ -197,3 +197,11 @@ func TestOneMoreCentPaidNeverLowersOtherDebts(t *testing.T) {
 		}
 	}
 }
+
+// All of the next payment has the taxes and insurance in it, in the currency of the debt.
+func TestAllOfTheNextPayment(t *testing.T) {
+	next := debt.Next{Amount: money.New(761_78, "EUR"), Includes: money.New(206_13, "EUR")}
+	if got := next.ToPay(); got != money.New(967_91, "EUR") {
+		t.Errorf("got %v, want 967.91 EUR", got)
+	}
+}

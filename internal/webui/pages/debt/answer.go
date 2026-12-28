@@ -70,7 +70,7 @@ func answer(ctx context.Context, page debt.Page) []design.Sentence {
 // payment names the next payment, to be made by its day. Without one it is due some time this month.
 func payment(ctx context.Context, key string, page debt.Page) design.Sentence {
 	next := page.Answer.Next
-	parts := []design.Part{design.Word("amount", design.AmountText(toPay(next))), design.Word("debt", next.Name)}
+	parts := []design.Part{design.Word("amount", design.AmountText(next.ToPay())), design.Word("debt", next.Name)}
 	if next.Day.IsZero() {
 		return design.Say(key+".month", parts...)
 	}

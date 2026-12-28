@@ -313,6 +313,11 @@ type Month struct {
 	Payment, Includes, Interest, Principal, Left money.Money
 }
 
+// ToPay is all that is left to pay by Day, with taxes and insurance.
+func (m Month) ToPay() money.Money {
+	return money.New(m.Payment.Amount+m.Includes.Amount, m.Payment.Currency)
+}
+
 // LastReason says why the last payment of a loan is not the same as the others.
 type LastReason string
 

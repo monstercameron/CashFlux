@@ -37,6 +37,7 @@ const StaysOpen
 const Still
 const Unknown
 const WrongBalance
+func (m Month) ToPay() money.Money
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
 func NewOld(k *kernel.Kernel) OldAPI
