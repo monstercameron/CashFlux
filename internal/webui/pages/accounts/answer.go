@@ -221,5 +221,5 @@ func listed(ctx context.Context, names []string) string {
 		return strings.Join(names, "")
 	}
 	last := len(names) - 1
-	return i18n.T(ctx, "web.accounts.parts.two", i18n.Str("first", strings.Join(names[:last], i18n.T(ctx, "web.accounts.sep"))), i18n.Str("second", names[last]))
+	return design.Joined(i18n.T(ctx, "web.accounts.parts.two", i18n.Str("first", strings.Join(names[:last], i18n.T(ctx, "web.accounts.sep"))), i18n.Str("second", names[last])), names[last])
 }

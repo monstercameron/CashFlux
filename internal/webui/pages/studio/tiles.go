@@ -259,7 +259,7 @@ func alsoText(ctx context.Context, places []studio.Place) string {
 	case 2:
 		return i18n.T(ctx, "web.studio.alsoOne", first)
 	case 3:
-		return i18n.T(ctx, "web.studio.alsoTwo", first, i18n.Str("other", placeName(ctx, places[2])))
+		return design.Joined(i18n.T(ctx, "web.studio.alsoTwo", first, i18n.Str("other", placeName(ctx, places[2]))), placeName(ctx, places[2]))
 	}
 	return i18n.T(ctx, "web.studio.alsoMany", first, design.Count("count", len(places)-2))
 }

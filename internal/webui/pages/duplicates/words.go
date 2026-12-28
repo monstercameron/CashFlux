@@ -76,7 +76,7 @@ func times(key string, g duplicates.Group, name string) design.Sentence {
 // a transfer.
 func nameOf(ctx context.Context, g duplicates.Group) string {
 	if g.OtherName != "" {
-		return i18n.T(ctx, "web.duplicates.both", i18n.Str("name", g.Name), i18n.Str("other", g.OtherName))
+		return design.Joined(i18n.T(ctx, "web.duplicates.both", i18n.Str("name", g.Name), i18n.Str("other", g.OtherName)), g.OtherName)
 	}
 	if g.To == "" {
 		return g.Name

@@ -190,7 +190,7 @@ func listed(ctx context.Context, names []string) string {
 		return strings.Join(names, "")
 	}
 	last := len(names) - 1
-	return i18n.T(ctx, "web.categories.parts.two", i18n.Str("first", strings.Join(names[:last], i18n.T(ctx, "web.categories.sep"))), i18n.Str("second", names[last]))
+	return design.Joined(i18n.T(ctx, "web.categories.parts.two", i18n.Str("first", strings.Join(names[:last], i18n.T(ctx, "web.categories.sep"))), i18n.Str("second", names[last])), names[last])
 }
 
 // placed names a category together with the one it is in, because two may have the same name.

@@ -80,11 +80,11 @@ func firstGone(ctx context.Context, stop debt.Stop) string {
 	case len(stop.Road.Debts) == 1:
 		return i18n.T(ctx, "web.debt.road.one", args...)
 	case together == 2 && len(stop.Road.Debts) == 2:
-		return i18n.T(ctx, "web.debt.road.two", append(args, i18n.Str("other", stop.Road.Debts[1].Name))...)
+		return design.Joined(i18n.T(ctx, "web.debt.road.two", append(args, i18n.Str("other", stop.Road.Debts[1].Name))...), stop.Road.Debts[1].Name)
 	case together == len(stop.Road.Debts):
 		return i18n.Plural(ctx, "web.debt.road.all.once", float64(together), args...)
 	case together == 2:
-		return i18n.T(ctx, "web.debt.road.both", append(args, i18n.Str("other", stop.Road.Debts[1].Name))...)
+		return design.Joined(i18n.T(ctx, "web.debt.road.both", append(args, i18n.Str("other", stop.Road.Debts[1].Name))...), stop.Road.Debts[1].Name)
 	case together > 2:
 		return i18n.Plural(ctx, "web.debt.road.many", float64(together), args...)
 	}

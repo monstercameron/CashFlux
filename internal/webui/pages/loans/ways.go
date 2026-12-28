@@ -66,7 +66,7 @@ func first(ctx context.Context, rows []loans.Row) string {
 	case len(together) == 1:
 		return i18n.T(ctx, "web.loans.ways.first", loan, month)
 	case len(together) == 2:
-		return i18n.T(ctx, "web.loans.ways.both", loan, i18n.Str("other", together[1].Name), month)
+		return design.Joined(i18n.T(ctx, "web.loans.ways.both", loan, i18n.Str("other", together[1].Name), month), together[1].Name)
 	}
 	return i18n.T(ctx, "web.loans.ways.together", month)
 }
