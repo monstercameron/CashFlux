@@ -187,6 +187,10 @@ func (p *ledger) attention(ctx context.Context, concern transactions.Concern, ca
 	case transactions.ConcernTwice:
 		out.Action.Href = "/duplicates"
 	case transactions.ConcernNoRate:
+		if !canEdit {
+			out.Action = widgets.Action{}
+			break
+		}
 		out.Action.Href = "/settings?view=currencies"
 	}
 	return out

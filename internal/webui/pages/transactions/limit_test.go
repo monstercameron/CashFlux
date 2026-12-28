@@ -53,3 +53,20 @@ func TestLimitAlertShowsMissingRates(t *testing.T) {
 	s := real(t, app, "/transactions")
 	s.WaitFor("the warning with missing rate", has(s, overTheLimit+" That leaves out amounts in CHF, which have no exchange rate."))
 }
+
+// Only somebody who may change the settings can add a rate. A viewer is told what is left out.
+func TestAViewerIsNotSentToAddARate(t *testing.T) {
+	for role, offered := range map[domain.MemberRole]bool{domain.RoleOwner: true, domain.RoleViewer: false} {
+		app := household(t)
+		kerneltest.Seed(t, app.Fixture, kernel.Accounts,
+			domain.Account{ID: "swiss", Name: "Swiss", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "CHF", OpeningBalance: money.Zero("CHF")})
+		kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+			domain.Transaction{ID: "corner-chf", AccountID: "swiss", Date: march(11), Payee: "Corner Zurich", Desc: "Corner Zurich", Amount: money.New(-20_00, "CHF"), CategoryID: "food"})
+		app.Identity.Become(role)
+		s := real(t, app, "/transactions")
+		s.WaitFor("what is left out", has(s, "no exchange rate"))
+		if got := len(s.QueryAll(`a[href="/settings?view=currencies"]`)) > 0; got != offered {
+			t.Errorf("%s: a link to the rates: %t, want %t", role, got, offered)
+		}
+	}
+}
