@@ -21,9 +21,9 @@ import (
 
 // Counts reports whether a waiting transfer still counts: neither its source nor its destination is
 // an archived account. An account missing from lookup counts as not archived, so member-scoped views
-// and older entries whose account is unknown keep working. One that is not InTheirCurrencies does not count either.
+// and older entries whose account is unknown keep working. One that is not InItsCurrency does not count either.
 func Counts(e domain.Earmark, account func(id string) (domain.Account, bool)) bool {
-	if !InTheirCurrencies(e, account) {
+	if !InItsCurrency(e, account) {
 		return false
 	}
 	if e.FromID != "" {
@@ -39,15 +39,12 @@ func Counts(e domain.Earmark, account func(id string) (domain.Account, bool)) bo
 	return true
 }
 
-// InTheirCurrencies reports whether the amount of a waiting transfer is in the currency of the account that holds the
-// money, and what arrives in that of the one that gets it. Others can only come from a damaged file. No sum could be
-// made with them, and the app names them on every page, see kernelread/unusable.
-func InTheirCurrencies(e domain.Earmark, account func(id string) (domain.Account, bool)) bool {
-	if from, ok := account(e.FromID); ok && e.Amount.Currency != from.Currency {
-		return false
-	}
-	to, ok := account(e.DestinationID)
-	return e.Arrives == nil || ok && e.Arrives.Currency == to.Currency || !ok && currency.Valid(e.Arrives.Currency)
+// InItsCurrency reports whether the amount of a waiting transfer is in the currency of the account that holds the
+// money. Another one can only come from a damaged file. No sum over the account could be made with it, and the app
+// names it on every page, see kernelread/unusable.
+func InItsCurrency(e domain.Earmark, account func(id string) (domain.Account, bool)) bool {
+	from, ok := account(e.FromID)
+	return !ok || Amount(e).Currency == from.Currency
 }
 
 // Filter returns the waiting transfers for which Counts reports true.
@@ -254,14 +251,15 @@ func Leaving(all []domain.Earmark, due func(fromID, toID string) money.Money) (m
 }
 
 // TakenOff returns what is not there to spend any more, because it goes from accounts that hold money
-// to spend to places that do not. Each amount is in the currency of its place. due is how much of what
+// to spend to places that do not. Each amount is in the currency of its place, and a place for which entries say
+// different ones has one amount in each. due is how much of what
 // goes to a place is taken off already, as a bill.
 func TakenOff(all []domain.Earmark, spendable func(accountID string) bool, due func(accountID string) money.Money) ([]money.Money, error) {
 	leaves := slices.DeleteFunc(slices.Clone(all), func(e domain.Earmark) bool {
 		return e.FromID == "" || !spendable(e.FromID) || spendable(e.DestinationID)
 	})
 	for i := range leaves {
-		leaves[i].FromID = "any" // The money for one place counts together, wherever it is.
+		leaves[i].FromID = arrives(leaves[i]).Currency // The money for one place counts together, wherever it is.
 	}
 	var out []money.Money
 	for _, way := range ways(leaves) {

@@ -282,15 +282,25 @@ func TestOneInAnotherCurrencyThanItsAccountDoesNotCount(t *testing.T) {
 		e    domain.Earmark
 		want bool
 	}{
-		"as it is made":         {domain.Earmark{FromID: "dollars", DestinationID: "euros", Amount: dollars, Arrives: &euros}, true},
-		"of an earlier app":     {domain.Earmark{DestinationID: "euros", Amount: dollars}, true},
-		"accounts not known":    {domain.Earmark{FromID: "x", DestinationID: "y", Amount: dollars, Arrives: &euros}, true},
-		"no such currency":      {domain.Earmark{FromID: "x", DestinationID: "y", Amount: dollars, Arrives: &money.Money{Amount: 5, Currency: "ZZZ"}}, false},
-		"the amount is wrong":   {domain.Earmark{FromID: "dollars", DestinationID: "euros", Amount: euros, Arrives: &euros}, false},
-		"what arrives is wrong": {domain.Earmark{FromID: "dollars", DestinationID: "euros", Amount: dollars, Arrives: &dollars}, false},
+		"as it is made":       {domain.Earmark{FromID: "dollars", DestinationID: "euros", Amount: dollars, Arrives: &euros}, true},
+		"of an earlier app":   {domain.Earmark{DestinationID: "euros", Amount: dollars}, true},
+		"of an even earlier":  {domain.Earmark{FromID: "dollars", DestinationID: "euros", Amount: money.Money{Amount: 5}, Currency: "USD"}, true},
+		"an account is gone":  {domain.Earmark{FromID: "x", DestinationID: "y", Amount: dollars, Arrives: &euros}, true},
+		"the amount is wrong": {domain.Earmark{FromID: "dollars", DestinationID: "euros", Amount: euros, Arrives: &euros}, false},
 	} {
 		if got := len(waiting.Active([]domain.Earmark{c.e}, accounts)) == 1; got != c.want {
 			t.Errorf("%s: counts = %v", name, got)
 		}
+	}
+}
+
+// Two entries for one place that say different currencies are two amounts, and no reason to know nothing.
+func TestMoneyForOnePlaceInTwoCurrencies(t *testing.T) {
+	euros := money.New(90, "EUR")
+	all := []domain.Earmark{{ID: "a", FromID: "cash", DestinationID: "fund", Amount: usd(100)}, {ID: "b", FromID: "cash", DestinationID: "fund", Amount: usd(100), Arrives: &euros},
+		{ID: "c", FromID: "other", DestinationID: "fund", Amount: usd(50)}}
+	got, err := waiting.TakenOff(all, func(id string) bool { return id != "fund" }, func(string) money.Money { return usd(30) })
+	if err != nil || !reflect.DeepEqual(got, []money.Money{usd(120), euros}) {
+		t.Errorf("got %v, %v", got, err)
 	}
 }

@@ -14,10 +14,12 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/prefs"
@@ -43,7 +45,7 @@ const (
 	// counts, see goalplan.Usable.
 	Goal Kind = "goal"
 	// Waiting is a transfer that waits to be made, with an amount in another currency than its account. Its Name is
-	// that of the account that would get it. It does not count, see waiting.InTheirCurrencies.
+	// that of the account that would get it. It does not count, see waiting.InItsCurrency.
 	Waiting Kind = "waiting"
 )
 
@@ -138,7 +140,7 @@ var words = []struct {
 }
 
 // Of returns all of them, what figures depend on first.
-func Of(r kernel.Reader, _ time.Time) ([]Thing, error) {
+func Of(r kernel.Reader, now time.Time) ([]Thing, error) {
 	household, err := kernel.Settings(r)
 	if err != nil {
 		return nil, err
@@ -153,11 +155,11 @@ func Of(r kernel.Reader, _ time.Time) ([]Thing, error) {
 	if err != nil {
 		return nil, err
 	}
-	records, err := records(r)
+	records, err := records(r, now)
 	return append(append(out, values...), records...), err
 }
 
-func records(r kernel.Reader) ([]Thing, error) {
+func records(r kernel.Reader, now time.Time) ([]Thing, error) {
 	accounts, err := kernel.ByID(r, kernel.Accounts)
 	if err != nil {
 		return nil, err
@@ -172,18 +174,18 @@ func records(r kernel.Reader) ([]Thing, error) {
 	if err != nil {
 		return nil, err
 	}
-	err = kernel.EachRef(r, kernel.Goals, func(g *domain.Goal) error {
-		if _, fine := goalplan.Usable(*g); !fine {
-			out = append(out, Thing{Kind: Goal, ID: g.ID, Name: strings.TrimSpace(g.Name)})
-		}
-		return nil
-	})
+	goals, err := goalbook.All(r, dateutil.CalendarDayUTC(now))
 	if err != nil {
 		return nil, err
 	}
+	for _, g := range goals {
+		if _, fine := goalplan.Usable(g); !fine {
+			out = append(out, Thing{Kind: Goal, ID: g.ID, Name: strings.TrimSpace(g.Name)})
+		}
+	}
 	account := func(id string) (domain.Account, bool) { a, ok := accounts[id]; return a, ok }
 	err = kernel.EachRef(r, kernel.Earmarks, func(e *domain.Earmark) error {
-		if !waiting.InTheirCurrencies(*e, account) {
+		if !waiting.InItsCurrency(*e, account) {
 			out = append(out, Thing{Kind: Waiting, ID: e.ID, Name: strings.TrimSpace(accounts[e.DestinationID].Name)})
 		}
 		return nil

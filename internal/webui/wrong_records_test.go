@@ -34,8 +34,8 @@ func TestEveryPageOpensWithRecordsThatCannotBeRight(t *testing.T) {
 				t.Errorf("%s: %s", address, bad)
 			}
 		}
-		if !strings.Contains(said, "5 saved things can") {
-			t.Errorf("%s does not say that there are five", address)
+		if !strings.Contains(said, "4 saved things can") {
+			t.Errorf("%s does not say that there are four", address)
 		}
 	}
 	check := app.open(t, "/settings?view=data&open=check", "en").HTML()
