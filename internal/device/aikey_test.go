@@ -327,13 +327,13 @@ func (a *accountSession) SyncStatus(context.Context) (settings.SyncStatus, error
 	return settings.SyncStatus{Account: "ana", Server: "https://home.example", State: settings.SyncDone}, nil
 }
 
-func (a *accountSession) SignOut(context.Context) (bool, error) {
+func (a *accountSession) SignOut(context.Context) (settings.Exit, error) {
 	if !a.signedIn {
-		return false, errors.New("not signed in")
+		return settings.Exit{}, errors.New("not signed in")
 	}
 	a.signedIn = false
 	a.signOuts++
-	return true, nil
+	return settings.Exit{Deleted: true, Told: true}, nil
 }
 
 // Signing out removes both remembered and session-only keys (across open windows too),

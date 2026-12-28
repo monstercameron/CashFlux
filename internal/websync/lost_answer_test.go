@@ -207,17 +207,20 @@ func (f *refusingTab) SetPassword(context.Context, connection.PasswordDraft) (co
 	return connection.State{}, f.refuse()
 }
 
-func (f *refusingTab) SignOut(context.Context) (connection.Exit, error) {
-	return connection.Exit{Deleted: true}, nil
+// leavingTab signs out as far as it says.
+type leavingTab struct {
+	*unitTab
+	exit connection.Exit
 }
 
-func TestSigningOutSaysWhetherTheServerHeardIt(t *testing.T) {
-	for _, tab := range []connection.Tab{newUnitTab(newUnitServer()), &refusingTab{unitTab: newUnitTab(newUnitServer())}} {
-		s := websync.New(websync.Options{Tab: tab, Drawer: newUnitDrawer("Family")})
+func (f leavingTab) SignOut(context.Context) (connection.Exit, error) { return f.exit, nil }
+
+func TestSigningOutSaysHowFarItCame(t *testing.T) {
+	for _, exit := range []connection.Exit{{Deleted: true, Told: true}, {Deleted: true}, {Told: true}, {}} {
+		s := websync.New(websync.Options{Tab: leavingTab{newUnitTab(newUnitServer()), exit}, Drawer: newUnitDrawer("Family")})
 		t.Cleanup(s.Close)
-		_, deaf := tab.(*refusingTab)
-		if told, err := s.SignOut(t.Context()); told == deaf || err != nil {
-			t.Errorf("a server that hears nothing (%v): told %v, %v", deaf, told, err)
+		if got, err := s.SignOut(t.Context()); got != settings.Exit(exit) || err != nil {
+			t.Errorf("the sign-in ends with %+v, and the page hears %+v, %v", exit, got, err)
 		}
 	}
 }

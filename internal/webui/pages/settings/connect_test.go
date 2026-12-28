@@ -185,18 +185,24 @@ func TestConnectStepTransitionFocusesNextForm(t *testing.T) {
 	})
 }
 
-// deaf is a server that does not hear of signing out.
-type deaf struct{ settings.API }
+// leaving signs out as far as it says.
+type leaving struct {
+	settings.API
+	exit settings.Exit
+}
 
-func (deaf) SignOut(context.Context) (bool, error) { return false, nil }
+func (l leaving) SignOut(context.Context) (settings.Exit, error) { return l.exit, nil }
 
-func TestSigningOutSaysWhetherTheServerHeardIt(t *testing.T) {
-	for heard, want := range map[bool]string{true: "Signed out. Your data stays here and on the server.", false: "The server did not answer, so its list may show this device for up to 30 days."} {
+func TestSigningOutSaysHowFarItCame(t *testing.T) {
+	for exit, want := range map[settings.Exit]string{
+		{Deleted: true, Told: true}: "Signed out. Your data stays here and on the server.",
+		{Deleted: true}:             "The server did not answer, so its list may show this device for up to 30 days.",
+		{Told: true}:                "This device could not delete the old sign-in, but the server does not accept it any more.",
+		{}:                          "This device could not delete the sign-in, and the server did not answer. Load the page again, and sign out once more.",
+	} {
 		s, _ := open(t, "/settings?view=cloud", func(f *fake) {
 			f.status = &settings.SyncStatus{Today: time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC), State: settings.SyncDone, On: true, Account: "ana", Server: "sync.example"}
-			if !heard {
-				f.API = deaf{f.API}
-			}
+			f.API = leaving{f.API, exit}
 		})
 		s.Press("button", "Sign out")
 		s.WaitFor(want, has(s, want))

@@ -209,7 +209,7 @@ func (d *Device) RememberKey(ctx context.Context, on bool) error {
 }
 
 // SignOut leaves the sync account and removes any AI key kept on this device or held in an open window.
-func (d *Device) SignOut(ctx context.Context) (told bool, err error) {
+func (d *Device) SignOut(ctx context.Context) (settings.Exit, error) {
 	if d.options.Sync == nil {
 		return d.Sync.SignOut(ctx)
 	}
@@ -231,19 +231,19 @@ func (d *Device) SignOut(ctx context.Context) (told bool, err error) {
 		return before != "" || unreadable || d.typed != nil || d.typedJev != nil || !now.Since.IsZero() || !reflect.DeepEqual(now.AI, clean), nil
 	})
 	if err != nil {
-		return false, err
+		return settings.Exit{}, err
 	}
 	sync, err := d.syncStatus(ctx)
 	if err != nil {
-		return false, err
+		return settings.Exit{}, err
 	}
-	told = true
+	out := settings.Exit{Deleted: true, Told: true}
 	if sync.Account != "" || !hasKey {
-		if told, err = d.Sync.SignOut(ctx); err != nil {
-			return false, err
+		if out, err = d.Sync.SignOut(ctx); err != nil {
+			return settings.Exit{}, err
 		}
 	}
-	return told, d.do(ctx, "signOut", func() error {
+	return out, d.do(ctx, "signOut", func() error {
 		now, err := d.state()
 		if err != nil {
 			return err

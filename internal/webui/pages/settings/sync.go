@@ -79,17 +79,22 @@ func (p *page) cloud(ctx context.Context) h.Node {
 	)
 }
 
-// signOut leaves the account, and says so also when the server did not hear of it.
+// signOut leaves the account, and says how far that came.
 func (p *page) signOut() {
-	told := false
+	var out settings.Exit
 	p.act(kit.Text{}, func(ctx context.Context) (err error) {
-		told, err = p.area.SignOut(ctx)
+		out, err = p.area.SignOut(ctx)
 		return err
 	}, func() {
-		if told {
+		switch {
+		case out.Deleted && out.Told:
 			p.say(kit.Msg("web.settings.sync.signedOut.done"), kit.Text{}, nil)
-		} else {
+		case out.Deleted:
 			p.say(kit.Msg("web.settings.sync.signedOut.untold"), kit.Text{}, nil)
+		case out.Told:
+			p.say(kit.Msg("web.settings.sync.signedOut.kept"), kit.Text{}, nil)
+		default: // whoever opens the app next would be signed in, so this stays until somebody closes it
+			p.app.Toasts.Show(widgets.Toast{ID: "failed", Tone: widgets.ToneDanger, Text: kit.Msg("web.settings.sync.signedOut.stays"), Duration: -1})
 		}
 	})
 }

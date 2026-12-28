@@ -135,8 +135,11 @@ func (e *whole) signedOut() error {
 	})
 }
 
-func (e *whole) SignOut(context.Context) (bool, error) { return true, e.signedOut() }
-func (e *whole) StopSync(context.Context) error        { return e.signedOut() }
+func (e *whole) SignOut(context.Context) (settings.Exit, error) {
+	return settings.Exit{Deleted: true, Told: true}, e.signedOut()
+}
+
+func (e *whole) StopSync(context.Context) error { return e.signedOut() }
 
 func (e *whole) SignOutDevice(_ context.Context, id string) error {
 	return e.change(func() error {

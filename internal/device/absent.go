@@ -44,7 +44,7 @@ func (noSync) ResetPassword(context.Context, settings.ResetDraft) error   { retu
 func (noSync) StartSync(context.Context, string) error                    { return notHere() }
 func (noSync) Unlock(context.Context, string) error                       { return notHere() }
 func (noSync) Resolve(context.Context, string, settings.Resolution) error { return notHere() }
-func (noSync) SignOut(context.Context) (bool, error)                      { return false, notHere() }
+func (noSync) SignOut(context.Context) (settings.Exit, error)             { return settings.Exit{}, notHere() }
 func (noSync) SignOutDevice(context.Context, string) error                { return notHere() }
 func (noSync) SetPassword(context.Context, settings.PasswordDraft) error  { return notHere() }
 func (noSync) RecoveryCode(context.Context) (settings.RecoveryCode, error) {

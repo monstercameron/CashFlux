@@ -7740,6 +7740,8 @@
 		"web.settings.sync.signedOut": "Inicia sesión otra vez para que la sincronización pueda seguir.",
 		"web.settings.sync.signedOut.do": "Iniciar sesión",
 		"web.settings.sync.signedOut.done": "Sesión cerrada. Tus datos se quedan aquí y en el servidor.",
+		"web.settings.sync.signedOut.kept": "Sesión cerrada. Este dispositivo no pudo borrar el acceso anterior, pero el servidor ya no lo acepta.",
+		"web.settings.sync.signedOut.stays": "La sesión solo está cerrada en esta ventana. Este dispositivo no pudo borrar el acceso, y el servidor no respondió. Vuelve a cargar la página y cierra la sesión otra vez.",
 		"web.settings.sync.signedOut.untold": "La sesión está cerrada en este dispositivo. El servidor no respondió, así que puede seguir en su lista hasta 30 días.",
 		"web.settings.sync.start": "Empezar a sincronizar",
 		"web.settings.sync.start.empty.join": "{there}, en {server}, se traerá a este dispositivo. No se envía nada.",

@@ -80,10 +80,8 @@ type Sync interface {
 	// when either side changed since the Conflict with this id was read.
 	Resolve(ctx context.Context, conflictID string, how Resolution) error
 
-	// SignOut leaves the account. The data stays here and on the server. told is false when the server has not
-	// confirmed it: this device is signed out all the same, but the server can count it as signed in for up to 30
-	// days, until SignOutDevice ends that from another device.
-	SignOut(ctx context.Context) (told bool, err error)
+	// SignOut leaves the account. The data stays here and on the server.
+	SignOut(ctx context.Context) (Exit, error)
 	// SignOutDevice makes another device sign in again before it can sync.
 	SignOutDevice(ctx context.Context, deviceID string) error
 	// SetPassword is refused with ProblemSignIn at "old" and with ProblemPassword at "new", and after 15
@@ -106,6 +104,15 @@ type Sync interface {
 	// the network. The host asks the server at the start of the app and when a page about it opens,
 	// keeps the answer apart for each server and account, and forgets it on signing out.
 	Plan(ctx context.Context) (Plan, error)
+}
+
+// Exit says what became of signing out. This device syncs no more in any case.
+type Exit struct {
+	// Deleted is false when this device could not delete the sign-in, and finds it again after the next start.
+	Deleted bool
+	// Told is false when the server has not confirmed it. It can then count this device as signed in for up to 30
+	// days, until SignOutDevice ends that from another device.
+	Told bool
 }
 
 // Plan is the subscription.

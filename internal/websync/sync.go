@@ -1371,7 +1371,7 @@ func (s *Sync) Unlock(ctx context.Context, passcode string) error {
 }
 
 // SignOut leaves the server account. Viewers may also sign out.
-func (s *Sync) SignOut(ctx context.Context) (told bool, err error) {
+func (s *Sync) SignOut(ctx context.Context) (settings.Exit, error) {
 	s.takeTurn()
 	defer s.turn.Unlock()
 	_ = s.syncBook()
@@ -1385,7 +1385,7 @@ func (s *Sync) SignOut(ctx context.Context) (told bool, err error) {
 	next.LastSyncedAt = time.Time{}
 	s.mu.Unlock()
 	if err := s.savePersisted(next); err != nil {
-		return false, err
+		return settings.Exit{}, err
 	}
 	if prev.Enabled && prev.WorkspaceID != "" {
 		_ = s.clearScopeQueue(conflictcheckpoint.Scope{
@@ -1414,7 +1414,7 @@ func (s *Sync) SignOut(ctx context.Context) (told bool, err error) {
 	s.stopListener()
 	out, err := s.o.Tab.SignOut(ctx)
 	s.notify(ctx, "sync.signOut")
-	return out.Told, err
+	return settings.Exit(out), err
 }
 
 func (s *Sync) SignOutDevice(ctx context.Context, deviceID string) error {
