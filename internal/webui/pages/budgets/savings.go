@@ -62,7 +62,7 @@ func savingsSummary(ctx context.Context, page budgets.Page) []design.Sentence {
 	case free.IsNegative():
 		out = append(out, design.Say("web.budgets.save.overIncome", design.Figure("amount", design.AmountText(free.Abs()), design.Bad)))
 	case free.IsZero():
-		out = append(out, design.Say("web.budgets.answer.allPlanned"))
+		out = append(out, allPlanned(page))
 	default:
 		out = append(out, design.Say("web.budgets.answer.toPlan", design.Figure("amount", design.AmountText(*free), design.Plain)))
 	}

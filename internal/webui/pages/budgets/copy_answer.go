@@ -45,6 +45,7 @@ var answerCopy = i18n.Catalog{
 		"web.budgets.answer.toPlan.month":             "You still have {amount} to plan for {month}.",
 		"web.budgets.answer.noIncome":                 "Say what you earn, to see what is left to plan.",
 		"web.budgets.answer.allPlanned":               "All your income is planned.",
+		"web.budgets.answer.allPlanned.once":          "All your income is planned, and your budgets allow {amount} more in {month}.",
 		"web.budgets.answer.flex.left":                "You have {amount} left for everyday spending until {day}.",
 		"web.budgets.answer.flex.over":                "Everyday spending is {amount} over.",
 		"web.budgets.answer.flex.noRate":              "The amount for everyday spending is in {currency}, which has no exchange rate.",

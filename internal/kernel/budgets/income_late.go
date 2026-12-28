@@ -29,14 +29,7 @@ func (p picture) incomeConcern(r kernel.Reader, about map[ConcernKind][]Concern,
 	if err != nil {
 		return err
 	}
-	budgets := make([]domain.Budget, 0, len(p.views))
-	for _, v := range p.views {
-		budgets = append(budgets, v.Budget)
-	}
-	once, err := p.changedOnce(r, budgets)
-	if err != nil {
-		return err
-	}
+	once := page.Once.Amount
 	short, err := page.Planned.Amount.Add(page.Saved.Amount)
 	if err == nil {
 		short, err = short.Add(once)
@@ -48,16 +41,25 @@ func (p picture) incomeConcern(r kernel.Reader, about map[ConcernKind][]Concern,
 		return err
 	}
 	c := Concern{Amount: late}
-	if c.Hundredths, err = p.cutFor(r, budgets, once, short); err != nil {
+	if c.Hundredths, err = p.cutFor(r, p.inView(), once, short); err != nil {
 		return err
 	}
 	about[IncomeLate] = []Concern{c}
 	return nil
 }
 
+// inView returns the budgets that the page is about.
+func (p picture) inView() []domain.Budget {
+	out := make([]domain.Budget, len(p.views))
+	for i, v := range p.views {
+		out[i] = v.Budget
+	}
+	return out
+}
+
 // changedOnce adds up what was given to budgets, or taken from them, for one period only. A period that
 // is only partly in view counts with the part of its limit that counts, see budgeting.RaiseInWindow.
-func (p picture) changedOnce(r kernel.Reader, budgets []domain.Budget) (money.Money, error) {
+func (p picture) changedOnce(r kernel.Reader, budgets []domain.Budget) (kernel.Total, error) {
 	var amounts []money.Money
 	for _, b := range budgets {
 		if b.TrackingOnly {
@@ -70,13 +72,12 @@ func (p picture) changedOnce(r kernel.Reader, budgets []domain.Budget) (money.Mo
 			}
 			part, err := p.partInView(b, day, by)
 			if err != nil {
-				return money.Money{}, err
+				return kernel.Total{}, err
 			}
 			amounts = append(amounts, part)
 		}
 	}
-	sum, err := p.sum(r, amounts)
-	return sum.Amount, err
+	return p.sum(r, amounts)
 }
 
 // partInView returns the part of a change for the period that begins on a day which belongs to the days in
@@ -113,7 +114,7 @@ func (p picture) cutFor(r kernel.Reader, inView []domain.Budget, once, short mon
 		if err != nil {
 			return false, err
 		}
-		less, err := once.Sub(then)
+		less, err := once.Sub(then.Amount)
 		return less.Amount >= short.Amount, err
 	}
 	// The least cut that is enough: a larger one never takes less.

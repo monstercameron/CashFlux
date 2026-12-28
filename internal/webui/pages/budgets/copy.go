@@ -119,6 +119,8 @@ var pageCopy = i18n.Catalog{
 		"web.budgets.plan.noIncome":        "Say what you earn to see if the plan fits",
 		"web.budgets.plan.budgets":         "Budgets",
 		"web.budgets.plan.saving":          "Saving",
+		"web.budgets.plan.once":            "Changed this once",
+		"web.budgets.plan.once.why":        "Budgets were raised or lowered for {month}. The plan stays as it is.",
 		"web.budgets.plan.rest":            "Not planned",
 		"web.budgets.plan.tooMuch":         "Over your income",
 		"web.budgets.plan.income":          "Income you count on",

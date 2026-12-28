@@ -29,6 +29,10 @@ func (p picture) totals(r kernel.Reader, page *Page) error {
 	if err := p.spending(page); err != nil {
 		return err
 	}
+	var err error
+	if page.Once, err = p.changedOnce(r, p.inView()); err != nil {
+		return err
+	}
 	if err := p.income(r, page); err != nil {
 		return err
 	}
@@ -65,11 +69,7 @@ func (p picture) spending(page *Page) error {
 
 	until := budgeting.CountedUntil(p.from, p.to, p.now)
 	unrated := p.unratedTxns
-	inView := make([]domain.Budget, len(p.views))
-	for i, v := range p.views {
-		inView[i] = v.Budget
-	}
-	seen, counted := budgeting.CoverageOf(inView, p.figures.Categories), budgeting.CoverageOf(p.inPlan, p.figures.Categories)
+	seen, counted := budgeting.CoverageOf(p.inView(), p.figures.Categories), budgeting.CoverageOf(p.inPlan, p.figures.Categories)
 	for _, t := range unrated {
 		if (!t.IsExpense() && !t.IsMoneyBack()) || !t.CountsInReports() || !dateutil.InRange(t.Date, p.from, until) {
 			continue

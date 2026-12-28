@@ -76,6 +76,11 @@ func (p *plan) planRows(ctx context.Context, page budgets.Page) []design.Row {
 		}
 		rows = append(rows, rest)
 	}
+	if once := page.Once; !once.Amount.IsZero() || !once.Complete() {
+		more := row("once", once)
+		more.Detail = i18n.T(ctx, "web.budgets.plan.once.why", i18n.Str("month", design.Month(page.From)))
+		rows = append(rows, more)
+	}
 	if page.Goals.Amount.IsPositive() || !page.Goals.Complete() {
 		goalsRow := row("goals", page.Goals)
 		goalsRow.Href = "/goals"

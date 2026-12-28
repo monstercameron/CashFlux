@@ -42,6 +42,16 @@ func TestFullPlanNamesWhatGoalsAskFor(t *testing.T) {
 
 	s := open(t, app, api, "/budgets")
 	s.WaitFor("full plan with goals line", has(s, "All your income is planned", "Your goals ask for $76.93 more"))
+
+	// More that comes from nowhere is not in the plan, and the page does not leave it at that.
+	forms, err := api.Forms(t.Context(), time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.Raise(t.Context(), budgets.Raise{ID: "rent", Stamp: forms[0].Stamp, Amount: usd(10000)}); err != nil {
+		t.Fatal(err)
+	}
+	s.WaitFor("what is allowed on top", has(s, "All your income is planned, and your budgets allow $100 more in December 2026.", "Changed this once"))
 }
 
 // Report R7-S8-9: on a future month with money left to plan, "Decide what gets it"

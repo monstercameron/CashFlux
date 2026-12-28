@@ -72,6 +72,10 @@ type Page struct {
 	// money. Budgeted is Planned together with the saving budgets, without savings accounts. Spent
 	// counts every transaction in them once, whatever number of budgets track it.
 	Planned, Budgeted, Spent kernel.Total
+	// Once is what was given to budgets for one period only, less what was taken from them so: raises, money
+	// moved in and out, and amounts lowered. It is not in Planned or Unassigned, and it is in Whole. A period that is
+	// only partly in view counts with its part. Moving money between two budgets of a month adds nothing.
+	Once kernel.Total
 	// Whole is all spending budgets together, and whether they last. It is nil when the view is not
 	// Current, under the flex method, where Pool has the answer, and without a spending budget that
 	// has figures.

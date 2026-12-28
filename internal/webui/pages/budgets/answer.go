@@ -219,9 +219,17 @@ func unplanned(page budgets.Page) []design.Sentence {
 	case spare(page):
 		out = append(out, say("toPlan", design.Word("amount", design.AmountText(*free))))
 	case page.Method == budgets.ZeroBased && page.Phase != budgets.Past && free != nil && free.IsZero():
-		out = append(out, say("allPlanned"))
+		out = append(out, allPlanned(page))
 	}
 	return out
+}
+
+// allPlanned says that all the income has a job, and what budgets may spend on top of it in this month only.
+func allPlanned(page budgets.Page) design.Sentence {
+	if page.Once.Amount.IsPositive() {
+		return say("allPlanned.once", design.Word("amount", design.AmountText(page.Once.Amount)), design.Word("month", design.Month(page.From)))
+	}
+	return say("allPlanned")
 }
 
 // need words a concern and offers what settles it. It leaves out what this person can do nothing
