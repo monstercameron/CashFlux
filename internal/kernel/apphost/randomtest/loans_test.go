@@ -21,7 +21,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
-	"github.com/monstercameron/CashFlux/internal/kernel/debt"
 	"github.com/monstercameron/CashFlux/internal/kernel/loans"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
@@ -109,7 +108,7 @@ func newLoanHome(t *testing.T, seed int) *loanHome {
 	h.must(err)
 	app.SetClock(func() time.Time { return h.now })
 	h.app = app
-	h.h, err = apphost.New(app, apphost.Options{})
+	h.h, err = apphost.New(app, apphost.Options{Settings: noDevice{}})
 	h.must(err)
 	apr := float64(h.apr) // float: the rate as the account stores it
 	account := func(id, code string, amount int64) domain.Account {
@@ -539,13 +538,7 @@ func (h *loanHome) check() {
 		fail("Loans says that %v is owed, want %d", page.Loan, owed)
 		return
 	}
-	detail, err := h.h.Debt.Detail(h.t.Context(), "loan", debt.View{})
-	h.must(err)
-	// Loans counts whole payments, and Debt what is left of the next one. They are the same when nothing is off it.
-	whole := page.Loan.Next != nil && want[page.Loan.Next.Day.Format(time.DateOnly)] == h.asksOn(page.Loan.Next.Day)
-	if whole && page.Answer.Interest.Amount != detail.Interest && page.Loan.Next != nil && page.Loan.State == loans.Ends {
-		fail("%v of interest to go on Loans and %v on Debt", page.Answer.Interest.Amount, detail.Interest)
-	}
+	h.shown(fail)
 }
 
 func (h *loanHome) list() string {
