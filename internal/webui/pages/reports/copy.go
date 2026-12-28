@@ -104,6 +104,7 @@ var copyAnswers = map[string]string{
 	"web.reports.than.in":    "in {name}",
 	"web.reports.than.byDay": "by this day in {name}",
 	"web.reports.than.year":  "a year before",
+	"web.reports.than.dates": "in the days from {from} to {to}",
 
 	"web.reports.basis":                  "How this is worked out",
 	"web.reports.all":                    "Show all time",

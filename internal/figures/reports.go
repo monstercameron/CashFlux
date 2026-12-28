@@ -34,17 +34,9 @@ var assistantFlowNames = map[string]bool{
 
 func (s *Source) assistantFlowStats(w Window) map[string]Value {
 	today := dateutil.CalendarDayUTC(w.Today)
-	curStart := dateutil.MonthStart(today)
-	prevStart := dateutil.AddMonths(curStart, -1)
-	prevEnd := curStart.AddDate(0, 0, -1)
-
-	mtdP := lookback.Period{From: curStart, To: today}
-	prevP := lookback.Period{From: prevStart, To: prevEnd}
-	paceTo := prevStart.AddDate(0, 0, mtdP.Days()-1)
-	if paceTo.After(prevEnd) {
-		paceTo = prevEnd
-	}
-	paceP := lookback.Period{From: prevStart, To: paceTo}
+	mtdP := lookback.Month(today).Until(today)
+	prevP := lookback.Month(mtdP.From.AddDate(0, 0, -1))
+	paceP := mtdP.Before(s.today())
 	topP := lookback.Period{From: today.AddDate(0, 0, -engineenv.AssistantMerchantWindowDays), To: today}
 
 	book := s.book.Through(today)
@@ -62,7 +54,7 @@ func (s *Source) assistantFlowStats(w Window) map[string]Value {
 		out["assistant_spend_pace"] = Money(pace.Out.Amount.Amount, s.decimals, pace.Out.NoRate...)
 	}
 	first, _ := cashflow.FirstDay(s.records.everything())
-	if errM == nil && errC == nil && cashflow.HasWhole(prevStart, first) {
+	if errM == nil && errC == nil && cashflow.HasWhole(prevP.From, first) {
 		if delta, err := money.Sub(mtd.Out.Amount.Amount, pace.Out.Amount.Amount); err == nil {
 			missing := slices.Compact(slices.Sorted(slices.Values(slices.Concat(mtd.Out.NoRate, pace.Out.NoRate))))
 			out["assistant_spend_pace_delta"] = Money(delta, s.decimals, missing...)

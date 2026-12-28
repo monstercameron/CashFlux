@@ -80,6 +80,9 @@ func OpenFor(r Records, memberID string) (*Source, error) {
 	return s, nil
 }
 
+// today is the day the records are seen from, also when a window ends earlier.
+func (s *Source) today() time.Time { return dateutil.CalendarDayUTC(s.records.Data.Now) }
+
 // defines reports whether the household has a definition of its own with a name.
 func (r Records) defines(name string) bool {
 	return slices.ContainsFunc(r.Own, func(d Definition) bool { return d.Name == name })
@@ -232,7 +235,7 @@ func (s *Source) withoutHabit(today time.Time, out reading) {
 // withoutBefore takes out what compares a window with the time before it when the records began in those, as
 // Reports does.
 func (s *Source) withoutBefore(w Window, out *Household) {
-	before := lookback.Period{From: dateutil.CalendarDayUTC(w.From), To: dateutil.CalendarDayUTC(w.To)}.Before()
+	before := lookback.Period{From: dateutil.CalendarDayUTC(w.From), To: dateutil.CalendarDayUTC(w.To)}.Before(s.today())
 	if first, _ := cashflow.FirstDay(s.records.everything()); cashflow.HasWhole(before.From, first) {
 		return
 	}

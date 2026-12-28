@@ -133,7 +133,10 @@ func than(ctx context.Context, p reports.Page) string {
 	if p.Against == reports.YearBefore {
 		return i18n.T(ctx, "web.reports.than.year")
 	}
-	return plural(ctx, "web.reports.than.days", p.Before.Days)
+	if p.RightBefore() {
+		return plural(ctx, "web.reports.than.days", p.Before.Days)
+	}
+	return i18n.T(ctx, "web.reports.than.dates", i18n.Str("from", design.Day(ctx, p.Before.From, p.Today)), i18n.Str("to", design.Day(ctx, p.Before.To, p.Today)))
 }
 
 // stepName names a day, a month or a year of the time shown.

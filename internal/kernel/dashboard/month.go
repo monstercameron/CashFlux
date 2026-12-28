@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/balancesheet"
-	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -19,13 +18,10 @@ func (f *facts) month() (*Month, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := &Month{Flow: flow, Before: dateutil.AddMonths(f.start, -1), Difference: money.Zero(f.rates.Base), MoverChange: money.Zero(f.rates.Base)}
-	// The 31st has no counterpart in a shorter month, which then counts as a whole.
-	sameDay := out.Before.AddDate(0, 0, dateutil.DaysBetween(f.start, f.end))
-	if sameDay.After(f.start) {
-		sameDay = f.start
-	}
-	before, err := f.flow(out.Before, sameDay)
+	earlier := lookback.Month(f.today).Before(f.today)
+	out := &Month{Flow: flow, Before: earlier.From, Difference: money.Zero(f.rates.Base), MoverChange: money.Zero(f.rates.Base)}
+	until := earlier.To.AddDate(0, 0, 1)
+	before, err := f.flow(earlier.From, until)
 	if err != nil {
 		return nil, err
 	}
@@ -37,16 +33,16 @@ func (f *facts) month() (*Month, error) {
 	if out.Compared, out.Difference, err = compare(before.Spending.Amount, flow.Spending.Amount); err != nil {
 		return nil, err
 	}
-	return out, f.mover(out, sameDay)
+	return out, f.mover(out, until)
 }
 
 // mover finds the main category whose spending changed most.
-func (f *facts) mover(out *Month, sameDay time.Time) error {
+func (f *facts) mover(out *Month, until time.Time) error {
 	now, _, err := f.spending(f.start, f.end)
 	if err != nil {
 		return err
 	}
-	before, _, err := f.spending(out.Before, sameDay)
+	before, _, err := f.spending(out.Before, until)
 	if err != nil {
 		return err
 	}

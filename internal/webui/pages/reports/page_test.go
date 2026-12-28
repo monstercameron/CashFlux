@@ -130,6 +130,10 @@ func TestEveryAnswer(t *testing.T) {
 			p.Span = reports.Span{Time: reports.Time{Kind: reports.Days}, From: on(12, 1), To: on(12, 7), Days: 7}
 			p.Before = &reports.Span{Time: p.Span.Time, From: on(11, 24), To: on(11, 30), Days: 7}
 		}, "You spent $2,140 from Dec 1 to Dec 7, $180 less than in the 7 days before."},
+		"the days of this month": {func(p *reports.Page) {
+			p.Span = reports.Span{Time: reports.Time{Kind: reports.Days}, From: on(12, 1), To: on(12, 18), Days: 18}
+			p.Before = &reports.Span{Time: p.Span.Time, From: on(11, 1), To: on(11, 18), Days: 18}
+		}, "You spent $2,140 from Dec 1 to Dec 18, $180 less than in the days from Nov 1 to Nov 18."},
 		"all time": {func(p *reports.Page) {
 			p.Span.Time, p.Before, p.Answer.Case = reports.Time{Kind: reports.AllDays}, nil, reports.Alone
 		}, "You spent $2,140 since Dec 1."},

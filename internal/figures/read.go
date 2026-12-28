@@ -165,7 +165,7 @@ func (s *Source) flows(w Window) (map[string]Value, error) {
 	if err != nil {
 		return nil, fmt.Errorf("figures: %w", err)
 	}
-	before, err := book.Flow(period.Before())
+	before, err := book.Flow(period.Before(s.today()))
 	if err != nil {
 		return nil, fmt.Errorf("figures: %w", err)
 	}

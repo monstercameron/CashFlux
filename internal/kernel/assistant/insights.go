@@ -93,15 +93,12 @@ func (b *books) perRoot(days lookback.Period) (map[string]money.Money, []string,
 	return out, lookback.Currencies(rows), nil
 }
 
-// sofar is this month up to today, and whether that is all of it.
-func (b *books) sofar() (days lookback.Period, whole bool) {
-	month := lookback.Month(b.Today)
-	return month.Until(b.Today), month.To.Equal(b.Today)
-}
+// sofar is this month up to today.
+func (b *books) sofar() lookback.Period { return lookback.Month(b.Today).Until(b.Today) }
 
 func (b *books) month() (Month, error) {
-	days, whole := b.sofar()
-	earlier := days.MonthsBack(1, whole)
+	days := b.sofar()
+	earlier := days.Before(b.Today)
 	out := Month{Before: earlier.To, Difference: money.Zero(b.Rates.Base)}
 	spent, _, err := b.spentOn("", days)
 	if err != nil {
@@ -174,7 +171,7 @@ func (b *books) judged(memory flagverdict.Memory, category domain.Category) (fro
 
 // shifts compares this month with the same days of the whole months before, by main category.
 func (b *books) shifts() ([]Shift, error) {
-	days, whole := b.sofar()
+	days := b.sofar()
 	memory, err := b.verdicts()
 	if err != nil {
 		return nil, err
@@ -185,7 +182,7 @@ func (b *books) shifts() ([]Shift, error) {
 	}
 	past := map[time.Time]map[string]money.Money{}
 	for i := 1; i <= usualMonths; i++ {
-		earlier := days.MonthsBack(i, whole)
+		earlier := days.MonthsBack(i, false)
 		if !b.recorded(earlier.From) {
 			continue
 		}

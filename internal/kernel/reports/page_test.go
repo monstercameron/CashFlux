@@ -286,12 +286,15 @@ func TestComparedTimes(t *testing.T) {
 		from, to time.Time
 		kind     reports.TimeKind
 	}{
-		"a whole month":    {reports.Time{Kind: reports.Month, From: on(2, 1)}, "", on(1, 1), on(1, 31), reports.Month},
-		"a month, a year":  {reports.Time{Kind: reports.Month}, reports.YearBefore, day(2025, 3, 1), day(2025, 3, 18), reports.Month},
-		"a year":           {reports.Time{Kind: reports.Year}, reports.TimeBefore, day(2025, 1, 1), day(2025, 3, 18), reports.Year},
-		"months before":    {reports.Time{Kind: reports.Days, From: on(2, 1), To: on(3, 10)}, reports.TimeBefore, day(2025, 12, 25), on(1, 31), reports.Days},
-		"days, year ago":   {reports.Time{Kind: reports.Days, From: on(2, 1), To: on(3, 10)}, "", day(2025, 2, 1), day(2025, 3, 10), reports.Days},
-		"months, year ago": {reports.Time{Kind: reports.Months, Months: 3}, "", day(2025, 1, 1), day(2025, 3, 18), reports.Days},
+		"a whole month":     {reports.Time{Kind: reports.Month, From: on(2, 1)}, "", on(1, 1), on(1, 31), reports.Month},
+		"a month, a year":   {reports.Time{Kind: reports.Month}, reports.YearBefore, day(2025, 3, 1), day(2025, 3, 18), reports.Month},
+		"a year":            {reports.Time{Kind: reports.Year}, reports.TimeBefore, day(2025, 1, 1), day(2025, 3, 18), reports.Year},
+		"months before":     {reports.Time{Kind: reports.Days, From: on(2, 1), To: on(3, 10)}, reports.TimeBefore, day(2025, 12, 25), on(1, 31), reports.Days},
+		"this month's days": {reports.Time{Kind: reports.Days, From: on(3, 1), To: on(3, 18)}, "", on(2, 1), on(2, 18), reports.Days},
+		"days of a month":   {reports.Time{Kind: reports.Days, From: on(2, 1), To: on(2, 28)}, "", on(1, 1), on(1, 31), reports.Days},
+		"three months":      {reports.Time{Kind: reports.Months, Months: 3}, reports.TimeBefore, day(2025, 10, 1), day(2025, 12, 18), reports.Days},
+		"days, year ago":    {reports.Time{Kind: reports.Days, From: on(2, 1), To: on(3, 10)}, "", day(2025, 2, 1), day(2025, 3, 10), reports.Days},
+		"months, year ago":  {reports.Time{Kind: reports.Months, Months: 3}, "", day(2025, 1, 1), day(2025, 3, 18), reports.Days},
 	} {
 		b := page(t, api, reports.View{Time: c.time, Against: c.against}).Before
 		if b == nil || !b.From.Equal(c.from) || !b.To.Equal(c.to) || b.Time.Kind != c.kind {

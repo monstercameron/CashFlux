@@ -77,7 +77,7 @@ func (m *moment) showLines(out *Shown, lines []Line, p lookback.Period) error {
 			shown.Label = m.label(line.Formula)
 		}
 		if line.Compare {
-			then, err := m.figures(p.Before())
+			then, err := m.figures(p.Before(m.today))
 			if err != nil {
 				return err
 			}

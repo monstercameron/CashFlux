@@ -211,7 +211,7 @@ func (f *facts) reportOf(view View) (*report, error) {
 	out := &report{facts: f, view: view, span: spanOf(view.Time, f.today, f.first)}
 	out.against = out.span.comparison(view.Against)
 	if out.against != Nothing {
-		if before := out.span.before(out.against); !f.first.IsZero() && !f.first.After(before.From) {
+		if before := out.span.before(out.against, f.today); !f.first.IsZero() && !f.first.After(before.From) {
 			out.before = &before
 		}
 	}

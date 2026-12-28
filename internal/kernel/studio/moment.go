@@ -205,7 +205,7 @@ func readLightRecords(r kernel.Reader) (figures.Records, error) {
 // figures returns every figure over a stretch of time. A balance is the one at its end, or today's when
 // the end is still to come.
 func (m *moment) figures(p lookback.Period) (*figures.Household, error) {
-	if m.linesBounded && p.Before().From.Before(m.linesFrom) {
+	if m.linesBounded && p.Before(m.today).From.Before(m.linesFrom) {
 		m.allLines, m.linesBounded, m.source = nil, false, nil
 		clear(m.worked)
 	}
@@ -239,21 +239,22 @@ func (m *moment) figures(p lookback.Period) (*figures.Household, error) {
 	return h, nil
 }
 
-// period returns the days a tile is about.
+// period returns the days a tile is about. A month or a year that runs is all of it: what is still to come
+// counts in no figure, and its comparison has to know that it is a month or a year.
 func (m *moment) period(t Time, view View) lookback.Period {
-	start := dateutil.MonthStart(m.today)
+	month := lookback.Month(m.today)
 	switch t {
 	case ThisMonth:
-		return lookback.Period{From: start, To: m.today}
+		return month
 	case LastMonth:
-		return lookback.Month(start.AddDate(0, 0, -1))
+		return lookback.Month(month.From.AddDate(0, 0, -1))
 	case ThisYear:
-		return lookback.Period{From: lookback.Year(m.today.Year()).From, To: m.today}
+		return lookback.Year(m.today.Year())
 	case AnyTime:
 		return lookback.Period{From: m.firstEntry(), To: m.today}
 	}
 	if view.From.IsZero() && view.To.IsZero() {
-		return lookback.Month(m.today)
+		return month
 	}
 	from, to := cmp.Or(view.From, view.To), cmp.Or(view.To, view.From)
 	if to.Before(from) {

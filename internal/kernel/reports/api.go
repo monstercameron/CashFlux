@@ -126,8 +126,8 @@ type Against string
 const (
 	// AsUsual is TimeBefore for a month or less, and YearBefore for more. It is the zero value.
 	AsUsual Against = ""
-	// TimeBefore is the time just before: for a month or a year the calendar month or year before,
-	// up to the same day while it runs; for others as many days as the report has.
+	// TimeBefore is the time just before, as on every page: for whole months as many before them, up to
+	// the same day while they run; for other days as many as the report has (lookback.Period.Before).
 	TimeBefore Against = "before"
 	// YearBefore is the same days a year earlier.
 	YearBefore Against = "year"

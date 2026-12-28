@@ -63,13 +63,23 @@ func (p Period) DaysBefore() Period {
 	return Period{From: p.From.AddDate(0, 0, -p.Days()), To: p.From.AddDate(0, 0, -1)}
 }
 
-// Before returns the time that p is compared with: as many whole months before whole months, and as many
-// days right before any other days.
-func (p Period) Before() Period {
+// Before returns the time that p is compared with, seen from today. This is the rule of every page.
+//
+// Whole months, also a quarter or a year, are compared with as many whole months before them. While
+// they run, only their days up to today count, and those are compared with the same days of the
+// earlier months: on March 18, March with February 1 to 18. The days of this month up to today are
+// this month. Any other days are compared with as many right before them.
+func (p Period) Before(today time.Time) Period {
+	if month := Month(today); p == month.Until(today) {
+		p = month
+	}
 	if p.From.Day() != 1 || p.To.AddDate(0, 0, 1).Day() != 1 {
 		return p.DaysBefore()
 	}
 	months := (p.To.Year()-p.From.Year())*12 + int(p.To.Month()-p.From.Month()) + 1
+	if p.Has(today) {
+		return p.Until(today).MonthsBack(months, false)
+	}
 	return p.MonthsBack(months, true)
 }
 

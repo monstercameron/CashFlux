@@ -69,13 +69,39 @@ func TestThePeriodBefore(t *testing.T) {
 		{"the year before a leap year", span("2029-02-01", "2029-02-28").MonthsBack(12, true), span("2028-02-01", "2028-02-29")},
 		{"twelve months", LastMonths(on("2026-12-22"), 12).Until(on("2026-12-22")).MonthsBack(12, false), span("2025-01-01", "2025-12-22")},
 		{"the days before", span("2026-12-01", "2026-12-07").DaysBefore(), span("2026-11-24", "2026-11-30")},
-		{"whole months before whole months", span("2026-06-01", "2026-06-30").Before(), span("2026-05-01", "2026-05-31")},
-		{"a quarter before a quarter", span("2026-04-01", "2026-06-30").Before(), span("2026-01-01", "2026-03-31")},
-		{"days before a month that runs", span("2026-12-01", "2026-12-22").Before(), span("2026-11-09", "2026-11-30")},
 		{"a year", Year(2026).MonthsBack(12, true), Year(2025)},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s: %v, want %v", c.name, c.got, c.want)
+		}
+	}
+}
+
+// The one rule for what a time is compared with, on every page.
+func TestWhatATimeIsComparedWith(t *testing.T) {
+	for _, c := range []struct {
+		name, today string
+		of, want    Period
+	}{
+		{"a month that is over", "2026-12-22", span("2026-06-01", "2026-06-30"), span("2026-05-01", "2026-05-31")},
+		{"a quarter that is over", "2026-12-22", span("2026-04-01", "2026-06-30"), span("2026-01-01", "2026-03-31")},
+		{"a year that is over", "2026-12-22", Year(2025), Year(2024)},
+		{"a month that runs", "2026-12-28", Month(on("2026-12-28")), span("2026-11-01", "2026-11-28")},
+		{"its days up to today", "2026-12-28", span("2026-12-01", "2026-12-28"), span("2026-11-01", "2026-11-28")},
+		{"the first day of a month", "2026-12-01", Month(on("2026-12-01")), span("2026-11-01", "2026-11-01")},
+		{"a day that February does not have", "2026-03-31", Month(on("2026-03-31")), span("2026-02-01", "2026-02-28")},
+		{"the last day of February", "2026-02-28", Month(on("2026-02-28")), span("2026-01-01", "2026-01-28")},
+		{"February when it is over", "2026-03-01", Month(on("2026-02-28")), span("2026-01-01", "2026-01-31")},
+		{"February 29", "2028-02-29", Month(on("2028-02-29")), span("2028-01-01", "2028-01-29")},
+		{"the year of February 29", "2028-02-29", Year(2028), span("2027-01-01", "2027-02-28")},
+		{"a quarter that runs", "2026-05-31", span("2026-04-01", "2026-06-30"), span("2026-01-01", "2026-02-28")},
+		{"a year that runs", "2026-03-10", Year(2026), span("2025-01-01", "2025-03-10")},
+		{"a month that is still to come", "2026-12-22", span("2027-02-01", "2027-02-28"), span("2027-01-01", "2027-01-31")},
+		{"other days", "2026-12-22", span("2026-12-01", "2026-12-07"), span("2026-11-24", "2026-11-30")},
+		{"days that end today", "2026-12-22", span("2026-12-16", "2026-12-22"), span("2026-12-09", "2026-12-15")},
+	} {
+		if got := c.of.Before(on(c.today)); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}
 }

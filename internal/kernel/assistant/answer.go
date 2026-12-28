@@ -155,15 +155,14 @@ func (b *books) sayWhatWasSpent(q asks) (answer, error) {
 			return cannot(Detail), nil
 		}
 	}
-	days := q.days
+	asked := q.days
 	if !q.timed {
-		days = lookback.Month(b.Today)
+		asked = lookback.Month(b.Today)
 	}
-	if days.From.After(b.Today) {
+	if asked.From.After(b.Today) {
 		return cannot(Totals), nil
 	}
-	whole := days
-	days = days.Until(b.Today)
+	days := asked.Until(b.Today)
 	now, _, err := b.spentOn(category.ID, days)
 	if err != nil {
 		return answer{}, err
@@ -179,7 +178,7 @@ func (b *books) sayWhatWasSpent(q asks) (answer, error) {
 		return cannot(Detail), nil
 	}
 	out.say(Fact{Kind: SaySpent, Name: category.Name, Amount: now.Amount, Day: days.From, Until: days.To}, now)
-	earlier := before(days, whole)
+	earlier := asked.Before(b.Today)
 	was, count, err := b.spentOn(category.ID, earlier)
 	if err != nil || count == 0 || !b.recorded(earlier.From) || !was.Complete() || !now.Complete() {
 		return out, err
@@ -192,18 +191,6 @@ func (b *books) sayWhatWasSpent(q asks) (answer, error) {
 	out.says = append(out.says, Fact{Kind: kind, Amount: by, Day: earlier.From, Until: earlier.To})
 	out.figure(FigureSpent, category.Name, was, OfTransactions, category.ID, earlier)
 	return out, nil
-}
-
-// before returns the days that others are compared with. A month and a year, also one that is not over
-// yet, are compared with the same days of the one before, and any other days with as many before them.
-func before(days, whole lookback.Period) lookback.Period {
-	switch whole {
-	case lookback.Month(whole.From):
-		return days.MonthsBack(1, days == whole)
-	case lookback.Year(whole.From.Year()):
-		return days.MonthsBack(12, days == whole)
-	}
-	return days.DaysBefore()
 }
 
 // compare says how an amount relates to the one before, and by how much.

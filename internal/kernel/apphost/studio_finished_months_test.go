@@ -14,13 +14,14 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/reports"
 	"github.com/monstercameron/CashFlux/internal/kernel/studio"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
+	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-// lateRefunds is a random household on September 16 in which money comes back days or months after it was
-// spent, some of it for payments of a month that is over by then, and some of it only after today.
-func lateRefunds(t *testing.T, rnd *rand.Rand) (e *c52Env, late int) {
-	e = newC52Env(t, c52Day(2026, 9, 16))
+// lateRefunds is a random household with half a year of payments in which money comes back days or months after
+// it was spent, some of it for payments of a month that is over by then, and some of it only after today.
+func lateRefunds(t *testing.T, rnd *rand.Rand, today time.Time) (e *c52Env, late int) {
+	e = newC52Env(t, today)
 	e.addMember("ana", "Ana")
 	e.addMember("ben", "Ben")
 	e.addAccount("a", "Checking", domain.TypeChecking, "USD", 5000_00, "ana", false)
@@ -29,9 +30,11 @@ func lateRefunds(t *testing.T, rnd *rand.Rand) (e *c52Env, late int) {
 	e.addCategory("home", "Home", categories.Spending)
 	e.addCategory("pay", "Pay", categories.Income)
 	people := [][]string{nil, {"ana"}, {"ben"}, {"ana", "ben"}}
-	first := c52Day(2026, 3, 1)
+	month := lookback.Month(today)
+	first := lookback.LastMonths(today, 7).From
+	days := lookback.Period{From: first, To: today}.Days()
 	for i := range 45 {
-		id, day := fmt.Sprint("t", i), first.AddDate(0, 0, rnd.IntN(200))
+		id, day := fmt.Sprint("t", i), first.AddDate(0, 0, rnd.IntN(days))
 		amount := int64(1000 + rnd.IntN(30_000))
 		account, who := []string{"a", "c"}[rnd.IntN(2)], people[rnd.IntN(4)]
 		if i%6 == 0 {
@@ -48,7 +51,7 @@ func lateRefunds(t *testing.T, rnd *rand.Rand) (e *c52Env, late int) {
 			ComesIn: true, MoneyBack: true, CategoryID: "food", MemberIDs: people[rnd.IntN(4)]})
 		if rnd.IntN(4) > 0 {
 			e.done(e.host.Transactions.Link(e.ctx, transactions.Link{Transaction: e.refOf(id + "back"), Kind: transactions.LinkRefund, RecordID: id}))
-			if back.Month() != day.Month() && !back.After(e.now) && day.Month() < 9 {
+			if back.Month() != day.Month() && !back.After(e.now) && day.Before(month.From) {
 				late++
 			}
 		}
@@ -91,13 +94,32 @@ func flowFigures(p, byShop reports.Page) map[string]money.Money {
 	}
 }
 
+// inReports is what Reports says of a time, compared with the one before, and the figures in it.
+func (e *c52Env) inReports(member string, of reports.Time) (reports.Page, map[string]money.Money) {
+	e.t.Helper()
+	view := reports.View{Time: of, Against: reports.TimeBefore}
+	if member != "" {
+		view.MemberIDs = []string{member}
+	}
+	page, err := e.host.Reports.Page(e.ctx, view)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	view.By = reports.ByShop
+	shops, err := e.host.Reports.Page(e.ctx, view)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return page, flowFigures(page, shops)
+}
+
 // A figure of a month that is over says what Reports says of that month today: money that came back since then
 // lowers it. The same holds for the month it is compared with, and for its chart.
 func TestStudioFiguresOfFinishedMonthsAgreeWithReports(t *testing.T) {
 	t.Parallel()
 	late := 0
 	for seed := range uint64(8) {
-		e, n := lateRefunds(t, rand.New(rand.NewPCG(seed, 24)))
+		e, n := lateRefunds(t, rand.New(rand.NewPCG(seed, 24)), c52Day(2026, 9, 16))
 		late += n
 		names := []string{"report_prev_income", "report_prev_spend", "report_prev_net", "assistant_spend_prev"}
 		for name := range flowFigures(reports.Page{}, reports.Page{}) {
@@ -117,20 +139,7 @@ func (e *c52Env) finishedMonths(where, member string, ids []string) {
 	e.t.Helper()
 	months := map[time.Month]map[string]money.Money{}
 	for month := time.March; month <= time.September; month++ {
-		view := reports.View{Time: reports.Time{Kind: reports.Month, From: c52Day(2026, month, 1)}}
-		if member != "" {
-			view.MemberIDs = []string{member}
-		}
-		page, err := e.host.Reports.Page(e.ctx, view)
-		if err != nil {
-			e.t.Fatal(err)
-		}
-		view.By = reports.ByShop
-		shops, err := e.host.Reports.Page(e.ctx, view)
-		if err != nil {
-			e.t.Fatal(err)
-		}
-		months[month] = flowFigures(page, shops)
+		_, months[month] = e.inReports(member, reports.Time{Kind: reports.Month, From: c52Day(2026, month, 1)})
 	}
 	for month := time.April; month <= time.August; month++ {
 		got, err := e.host.Studio.ShowTiles(e.ctx, ids, studio.View{From: c52Day(2026, month, 1), To: c52Day(2026, month+1, 0), MemberID: member})

@@ -83,6 +83,7 @@ const Year
 const YearBefore
 const Yearly
 const Yes
+func (p Page) RightBefore() bool
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
 func Reactions() []kernel.Hook
