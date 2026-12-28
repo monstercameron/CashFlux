@@ -4,6 +4,16 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: round 8, ease of use (second list) and order of a page
+
+One function now gives what a budget has left to Budgets, to Finish a month and to the income of the next month. A budget
+that somebody raised without taking the money from anywhere does not hand that part on, and the drawer says so. Pay counts
+as missing from 5 to 45 days after its day, and similar income within four days of that day counts as the pay.
+
+`currency.Rates.LargerFirst` is the one rule for what is larger, and `accountkind.OverLimit` the one for a card over its
+limit. A reason that sounded odd, "earns 0.1% a year" for an overdrawn account, led to an overdraft that Allocate shared
+out twice: it went by the balance and not by what was already on its way.
+
 ## 2026-12-28: round 8, signs and icons
 
 Signs are found by the first words of a label, so each new label needs its words in both languages; a table in the test
