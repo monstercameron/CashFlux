@@ -7,16 +7,46 @@ package allocate_test
 import (
 	"context"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 
+	"github.com/monstercameron/CashFlux/internal/kernel/allocation"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/allocate"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
+
+// The answer to "1,2" came while the next comma was typed, and the field made "1.20" of it.
+func TestAnAnswerLeavesWhatIsBeingTyped(t *testing.T) {
+	app := webuitest.New(t)
+	api := newFake(app)
+	asked, answer := make(chan struct{}), make(chan struct{})
+	s := open(t, app, api, "/allocate?amount=500.00")
+	s.WaitFor("the split", has(s, "of $500."))
+	var once sync.Once
+	api.mu.Lock()
+	api.edit = func(*allocation.Plan) { once.Do(func() { close(asked); <-answer }) }
+	api.mu.Unlock()
+	s.Field("How much?").Input("1,2")
+	s.WaitFor("the question about $1.20", func() bool {
+		select {
+		case <-asked:
+			return true
+		default:
+			return false
+		}
+	})
+	s.Field("How much?").Input("1,2,")
+	close(answer)
+	s.WaitFor("the split of $1.20", has(s, "$1.20"))
+	if got := s.Field("How much?").Value(); got != "1,2," {
+		t.Errorf("what was being typed became %q", got)
+	}
+}
 
 func TestInvalidAmountDisablesShareOut(t *testing.T) {
 	app := webuitest.New(t)

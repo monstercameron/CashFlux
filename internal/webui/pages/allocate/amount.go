@@ -54,17 +54,24 @@ func (p *page) amountField(ctx context.Context, now rx.Getter[sheet], code strin
 		return text
 	}
 	draft := rx.New(asked(rx.Untracked()))
+	sent := "" // the amount that this field wrote into the address last
 	typed := rx.Debounce(ctx, afterTyping, func() {
 		text := draft.Peek()
 		amount, ok := parse(text, code)
 		p.wrong.Set(!ok && strings.TrimSpace(text) != "")
 		if ok {
-			p.put(map[string]string{amountKey: written(amount)})
+			sent = written(amount)
+			p.put(map[string]string{amountKey: sent})
 		}
 	})
-	// The address also changes by "Use" and Back. What was typed stays as long as it says the same.
+	// The address also changes by "Use" and Back. What was typed stays as long as it says the same, and when the
+	// field's own amount arrives there while somebody types on: of "1,2,3" it made "1.20".
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		text := asked(t)
+		if text == sent {
+			return
+		}
+		sent = ""
 		here, typedOK := parse(draft.Peek(), code)
 		there, ok := parse(text, code)
 		if !ok || !typedOK || there != here {
