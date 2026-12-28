@@ -111,6 +111,14 @@ func TestFullReport(t *testing.T) {
 	sees(t, open(t, fixed{page: reports.Page{Today: on(12, 22), Empty: true}}, "/reports?view=full"), "See where your money goes")
 }
 
+// Money that went out and money that came in, both in a currency without an exchange rate, are two rows of the table.
+// They had the same key, and one of them was not there.
+func TestATableSaysWhatWentOutAndCameInWithoutARate(t *testing.T) {
+	app := household(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions, paid("bern", on(10, 1), "Bern AG", "freelance", "francs", 912_00), paid("bahn", on(10, 2), "Bahn", "travel", "francs", -74_00))
+	sees(t, at(t, app, "/reports?view=full"), "In CHF, no exchange rate", "Came in as CHF, no exchange rate", "CHF 912", "CHF 74")
+}
+
 // The lines of the full report open what is behind them, as on the page, and closing leads back to it.
 func TestALineOfTheFullReportOpens(t *testing.T) {
 	s := real(t, "/reports?view=full")

@@ -140,6 +140,7 @@ var copyLists = map[string]string{
 
 	"web.reports.line.severalTags": "Several tags",
 	"web.reports.line.noRate":      "In {currency}, no exchange rate",
+	"web.reports.line.noRateIn":    "Came in as {currency}, no exchange rate",
 	"web.reports.line.others":      "Everything else",
 	"web.reports.line.flex":        "Everyday",
 	"web.reports.line.fixed":       "Bills",

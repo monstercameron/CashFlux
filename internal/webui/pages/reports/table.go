@@ -94,7 +94,11 @@ func matrixRows(ctx context.Context, table reports.Table) []widgets.MatrixRow {
 		row(inRow, i18n.T(ctx, "web.reports.in"), table.In.Cells), row(outRow, i18n.T(ctx, "web.reports.out"), table.Out.Cells), row(keptRow, i18n.T(ctx, "web.reports.kept"), table.Kept.Cells),
 	}
 	for _, line := range table.Rows {
-		out = append(out, row(lineKey(line.Line), lineName(ctx, line.Line, reports.ByCategory), line.Cells))
+		id, name := lineKey(line.Line), lineName(ctx, line.Line, reports.ByCategory)
+		if line.Income && line.Line.Kind == reports.NoRate { // what went out in the same currency has a row of its own
+			id, name = "in:"+id, i18n.T(ctx, "web.reports.line.noRateIn", i18n.Str("currency", line.Line.Amount.Currency))
+		}
+		out = append(out, row(id, name, line.Cells))
 	}
 	return out
 }

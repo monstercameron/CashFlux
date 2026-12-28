@@ -6412,6 +6412,7 @@
 		"web.reports.line.kept": "Conservado",
 		"web.reports.line.no": "No",
 		"web.reports.line.noRate": "En {currency}, sin tipo de cambio",
+		"web.reports.line.noRateIn": "Ingresado en {currency}, sin tipo de cambio",
 		"web.reports.line.non-monthly": "De vez en cuando",
 		"web.reports.line.others": "Todo lo demás",
 		"web.reports.line.savings": "De tus ahorros",
