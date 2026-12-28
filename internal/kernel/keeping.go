@@ -121,7 +121,8 @@ func keeping(name string, tables []string, concerns func(*Tx) bool, rules []func
 }
 
 // keep is the one function that decides whether a breach is in the way: not when it is there already, and not
-// when an Undo only puts back what stood before the change that it takes back and nothing touched since.
+// when an Undo only puts back what stood before the change that it takes back and nothing touched since
+// (formal/activity/HistoryKeeps.tla).
 func keep(tx *Tx, touched Touched, rule func(Reader, Touched) ([]Breach, error)) error {
 	found, err := rule(tx, touched)
 	if err != nil || len(found) == 0 {
