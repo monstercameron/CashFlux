@@ -359,7 +359,7 @@ func (s *spender) giveBack(t *domain.Transaction) (unrecorded map[int]bool, err 
 				continue
 			}
 			back, err := s.putBack(g, entry.AccountID, entry.Kept())
-			if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+			if noRate(err) {
 				// The money of the goal is in another currency by now. The entry stays until there is a rate.
 				s.skip(*g, t, SkippedNoRate, entry.Amount.Currency)
 				kept = append(kept, entry)
@@ -610,7 +610,7 @@ func (s *spender) from(g *domain.Goal, t *domain.Transaction, amount money.Money
 			return nil
 		}
 		used, rest, err := s.part(left, *have)
-		if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+		if noRate(err) {
 			unrated[have.Currency] = true
 			return nil
 		}
