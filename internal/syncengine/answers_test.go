@@ -86,7 +86,7 @@ func TestTwoDevicesWithTooManyAlertsSettle(t *testing.T) {
 	start := check(notifyfeed.Kept{Answers: notifyfeed.Answers{}}, found[:notifyfeed.Limit], at)
 	here := check(start, found[:notifyfeed.Limit], at)
 	dismissed, read := here.Items[0].ID, here.Items[1].ID
-	here.Answers.Dismiss(here.Items[0])
+	here.Answers.Dismiss(here.Items[0], at)
 	here.Items = here.Items[1:]
 	here.Items[0].Read = true
 	backwards := slices.Clone(found)

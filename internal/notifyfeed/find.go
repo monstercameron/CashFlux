@@ -52,6 +52,8 @@ type Input struct {
 	WeekStart  time.Weekday
 	Backup     backup.Cadence
 	LastBackup time.Time
+	// Refused is what somebody did with the reminder of a backup that they dismissed last: see Answers.LastRefused.
+	Refused Answer
 }
 
 // Bill is one due date that is not dealt with.
@@ -344,20 +346,36 @@ func (f *finder) taskReminders() {
 	}
 }
 
+// BackupReminder returns when the next reminder of a backup is due, which can be in the past, and whether there is one.
+// It is a whole period after the last backup or after the last dismissal, whichever came later. since is that day.
+func (in Input) BackupReminder() (due, since time.Time, scheduled bool) {
+	since = in.LastBackup
+	if refused := in.Refused.refused(); refused.After(since) {
+		since = refused
+	}
+	due, scheduled = backup.NextDue(in.Backup, since.In(in.Now.Location())) // moment: a backup and a dismissal have a time of day
+	return due, since, scheduled
+}
+
 func (f *finder) backupDue() {
 	if len(f.Transactions) == 0 || !backup.Due(f.Backup, f.LastBackup, f.Now) {
 		return
 	}
-	period := notify.MonthKey(f.Now)
-	if f.Backup == backup.Weekly {
-		period = notify.WeekKey(f.Now)
+	// The reminder is named after the day from which its period counts, which is the same on every device. A dismissed
+	// one keeps its name until the next is due, so that it stays away and an Undo can bring it back.
+	occurrence := "backup@first"
+	switch due, since, _ := f.BackupReminder(); {
+	case f.Now.Before(due):
+		_, occurrence, _ = strings.Cut(f.Refused.ID, "@")
+	case !since.IsZero():
+		occurrence = "backup@" + since.UTC().Format(time.DateOnly)
 	}
 	body := say("notify.backupBodyNever")
 	if !f.LastBackup.IsZero() {
 		body = say("notify.backupBody", backup.DaysSince(f.LastBackup, f.Now))
 	}
 	f.add(notify.Candidate{
-		RuleID: notify.RuleBackup, Severity: notify.SeverityInfo, Occurrence: "backup@" + period, Subject: "backup",
+		RuleID: notify.RuleBackup, Severity: notify.SeverityInfo, Occurrence: occurrence, Subject: "backup",
 		Title: say("notify.backupTitle"), Body: body,
 	})
 }

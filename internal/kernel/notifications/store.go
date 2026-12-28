@@ -131,7 +131,7 @@ func (c *parseCache) recordCheck(version kernel.Version, now time.Time, in notif
 	}
 	y, mo, d := now.Date()
 	_, off := now.Zone()
-	next, hasNext := backup.NextDue(in.Backup, in.LastBackup.In(now.Location())) // moment: LastBackup is a saved UTC timestamp, not a midnight date
+	next, _, hasNext := in.BackupReminder()
 	c.checked = checkMemo{
 		valid:      true,
 		version:    version,
@@ -454,7 +454,13 @@ func backups(r kernel.Reader, in *notifyfeed.Input) error {
 	if at, err := time.Parse(time.RFC3339, last); err == nil {
 		in.LastBackup = at
 	}
-	return nil
+	answers, err := loadAnswers(r)
+	if err != nil {
+		return err
+	}
+	items, err := loadItems(r)
+	in.Refused = answers.LastRefused(notify.RuleBackup, items)
+	return err
 }
 
 func severityOf(stored string) Severity {

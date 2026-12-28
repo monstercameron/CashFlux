@@ -67,7 +67,7 @@ func mergeAnswer(a, b notifyfeed.Answer) notifyfeed.Answer {
 		return a
 	}
 	a.Dismissed, a.Read = a.Dismissed || b.Dismissed, a.Read || b.Read
-	a.SnoozedUntil = max(a.SnoozedUntil, b.SnoozedUntil)
+	a.SnoozedUntil, a.DismissedAt = max(a.SnoozedUntil, b.SnoozedUntil), max(a.DismissedAt, b.DismissedAt)
 	return a
 }
 

@@ -22,7 +22,9 @@ const answerDays = 90
 type Answer struct {
 	ID        string `json:"id"`
 	Dismissed bool   `json:"dismissed,omitempty"`
-	Read      bool   `json:"read,omitempty"`
+	// DismissedAt is when that was, in Unix seconds, and zero when an earlier version noted it.
+	DismissedAt int64 `json:"dismissedAt,omitempty"`
+	Read        bool  `json:"read,omitempty"`
 	// SnoozedUntil is as in Item.
 	SnoozedUntil int64 `json:"snoozedUntil,omitempty"`
 	// At is when the alert was raised, and Severity how severe it was.
@@ -61,13 +63,36 @@ func (a Answers) List() []Answer {
 
 // Dismiss remembers that somebody took the alert off the list. One that they put back and dismissed again
 // before a check is about what the last check found.
-func (a Answers) Dismiss(item Item) {
+func (a Answers) Dismiss(item Item, now time.Time) {
 	answer := answerTo(item)
-	answer.Dismissed = true
+	answer.Dismissed, answer.DismissedAt = true, now.Unix()
 	if before, again := a[item.ID]; again {
 		answer.DueAt, answer.Amount = before.DueAt, before.Amount
 	}
 	a[item.ID] = answer
+}
+
+// refused returns when the alert was dismissed, and the zero time when it was not. An earlier version noted only when
+// the alert was raised.
+func (a Answer) refused() time.Time {
+	at := cmp.Or(a.DismissedAt, a.At)
+	if !a.Dismissed || at == 0 {
+		return time.Time{}
+	}
+	return time.Unix(at, 0)
+}
+
+// LastRefused returns the answer to the alert of a rule that was dismissed last, and the zero value for none. One in
+// items was put back.
+func (a Answers) LastRefused(ruleID string, items []Item) Answer {
+	var last Answer
+	for _, answer := range a.List() {
+		if (Item{ID: answer.ID}).Rule() == ruleID && answer.refused().After(last.refused()) &&
+			!slices.ContainsFunc(items, func(item Item) bool { return item.ID == answer.ID }) {
+			last = answer
+		}
+	}
+	return last
 }
 
 func answerTo(item Item) Answer {
@@ -141,8 +166,10 @@ func (a Answers) back(c notify.Candidate) (Answer, bool) {
 	return answer, answer.isAbout(seconds(c.Due), c.Amount)
 }
 
-// age notes which reasons have ended, and forgets the answers that no Undo can need any more.
+// age notes which reasons have ended, and forgets the answers that no Undo can need any more. The last dismissal of a
+// reminder to back up stays, because the next one counts from it.
 func (a Answers) age(current map[string]notify.Candidate, now time.Time) {
+	refused := a.LastRefused(notify.RuleBackup, nil).ID
 	for id, answer := range a {
 		if _, holds := current[id]; holds {
 			continue
@@ -151,7 +178,7 @@ func (a Answers) age(current map[string]notify.Candidate, now time.Time) {
 			answer.Ended = now.Unix()
 			a[id] = answer
 		}
-		if now.Unix()-answer.Ended > answerDays*24*60*60 {
+		if id != refused && now.Unix()-answer.Ended > answerDays*24*60*60 {
 			delete(a, id)
 		}
 	}

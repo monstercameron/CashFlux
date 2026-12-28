@@ -522,7 +522,7 @@ func TestNoRoomForgetsNothingThatWasDone(t *testing.T) {
 	s.check(t, now, ages, early...)
 	month := now.AddDate(0, 1, 0).Unix()
 	dismissed, read, putOff := s.items[0], s.items[1].ID, s.items[2].ID
-	s.answers.Dismiss(dismissed)
+	s.answers.Dismiss(dismissed, now)
 	s.items[1].Read, s.items[2].SnoozedUntil = true, month
 	s.items = s.items[1:]
 	later := now.Add(time.Hour)

@@ -358,7 +358,7 @@ func remember(tx *kernel.Tx, items []notifyfeed.Item) error {
 	for _, item := range items {
 		if item.Rule() != "" {
 			log.Mark(item.ID)
-			answers.Dismiss(item)
+			answers.Dismiss(item, tx.Now())
 		}
 	}
 	if err := saveAnswers(tx, answers); err != nil {

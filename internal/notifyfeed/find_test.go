@@ -178,11 +178,11 @@ func TestRules(t *testing.T) {
 		}, []string{"digest@2026-03: info: Your month in review / $0.00 came in, $3.00 went out"}},
 		{"a backup that never happened", notify.RuleBackup, func(in *Input) {
 			in.LastBackup, in.Transactions = time.Time{}, []domain.Transaction{spent("t", "Shop", day(time.January, 1), usd(-1))}
-		}, []string{"backup@2026-03: info: Back up your data / You haven't exported a backup yet. A quick export keeps your data safe."}},
+		}, []string{"backup@first: info: Back up your data / You haven't exported a backup yet. A quick export keeps your data safe."}},
 		{"a weekly backup", notify.RuleBackup, func(in *Input) {
 			in.Backup, in.LastBackup = backup.Weekly, now.AddDate(0, 0, -9)
 			in.Transactions = []domain.Transaction{spent("t", "Shop", day(time.January, 1), usd(-1))}
-		}, []string{"backup@2026-W12: info: Back up your data / It's been 9 days since your last export. A quick backup keeps your data safe."}},
+		}, []string{"backup@2026-03-10: info: Back up your data / It's been 9 days since your last export. A quick backup keeps your data safe."}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			found := Find(input(tc.change))

@@ -114,6 +114,7 @@ var left = map[string]string{
 	"kernelread.ReadDebtPlan.defaultExtraMinor":          "converted via cashflux:debt:config migration",
 	"kernelread/aibudget.open.atMost":                    dollars,
 	"notifyfeed.Answer.at":                               moment,
+	"notifyfeed.Answer.dismissedAt":                      moment,
 	"notifyfeed.Answer.dueAt":                            moment,
 	"notifyfeed.Answer.ended":                            moment,
 	"notifyfeed.Answer.snoozedUntil":                     moment,
