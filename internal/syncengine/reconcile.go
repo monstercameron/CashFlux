@@ -376,6 +376,7 @@ func mergeDatasetsWithChangesAt(localJSON, serverJSON []byte, localPending []sto
 		prePostprocess.KV = copyStringMap(mergedDS.KV)
 		prePostprocess.SettingsKV = copyStringMap(mergedDS.SettingsKV)
 
+		plan.work.note(&mergedDS)
 		mergedDS.Settings.TwoDecimals = units
 		addRates(&mergedDS.Settings, serverDS.Settings)
 		addRates(&mergedDS.Settings, localDS.Settings)
@@ -468,6 +469,7 @@ func mergeDatasetsWithChangesAt(localJSON, serverJSON []byte, localPending []sto
 		if err != nil {
 			return nil, summary, nil, fmt.Errorf("syncengine: read merged snapshot: %w", err)
 		}
+		snapPlan.work.note(&mergedDS)
 		mergedDS.Settings.TwoDecimals = units
 		addRates(&mergedDS.Settings, base.Settings)
 		if err := keepLists(&mergedDS, nil, snapPlan.adjLocal, snapPlan.adjServer, snapPlan.adjustedLists, nil, prefer); err != nil {

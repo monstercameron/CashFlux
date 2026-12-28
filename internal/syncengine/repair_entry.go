@@ -64,22 +64,11 @@ func addRepairs(ds *store.Dataset, changes []store.RecordChange, since func(Reco
 		}
 		described[0].WorkedOut = workedOut
 		c := described[0]
-		action := "updated"
-		switch {
-		case c.Added():
-			action = "added"
-		case c.Removed():
-			action = "deleted"
-		}
 		at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 		if last := since(RecordKey{Table: c.Table, ID: c.ID}); !last.IsZero() {
 			at = last.UTC().Add(time.Millisecond) // right after what made it necessary
 		}
-		entry := auditlog.Entry{
-			ID: repairID(c, timesRepaired(ds.AuditEntries, c)), At: at, Actor: "system", Action: action,
-			EntityType: c.Table, EntityID: c.ID, Summary: c.Name,
-			Command: repairCommand, Needs: "app", Changes: described,
-		}
+		entry := repairEntry(c, timesRepaired(ds.AuditEntries, c), at)
 		raw, err := json.Marshal(entry)
 		if err != nil {
 			return nil, fmt.Errorf("syncengine: marshal the history entry of a repair: %w", err)
@@ -88,6 +77,22 @@ func addRepairs(ds *store.Dataset, changes []store.RecordChange, since func(Reco
 		out = append(out, store.RecordChange{Table: auditLogTable, ID: entry.ID, After: raw})
 	}
 	return out, nil
+}
+
+// repairEntry is the history entry of one repaired record. before is how often the history has it already.
+func repairEntry(c auditlog.RecordChange, before int, at time.Time) auditlog.Entry {
+	action := "updated"
+	switch {
+	case c.Added():
+		action = "added"
+	case c.Removed():
+		action = "deleted"
+	}
+	return auditlog.Entry{
+		ID: repairID(c, before), At: at, Actor: "system", Action: action,
+		EntityType: c.Table, EntityID: c.ID, Summary: c.Name,
+		Command: repairCommand, Needs: "app", Changes: auditlog.Changes{c},
+	}
 }
 
 func sameTransition(a, b auditlog.RecordChange) bool {

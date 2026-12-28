@@ -65,6 +65,7 @@ type wholePlan struct {
 	adjServer     store.Dataset              // serverDS with losing commands' saved-list changes rolled back
 	adjustedLists map[RecordKey]bool         // saved lists touched by at least one losing command
 	takenBack     []map[RecordKey][2]string  // steps that the lists before the waiting changes go back by, in order
+	work          keptWork                   // what stays although it names an account whose removal goes
 	kept          int                        // diverged commands kept by this plan
 	dropped       []auditlog.Entry           // diverged commands dropped by this plan, newest first
 	blocked       bool                       // true when colliding commands on both sides cannot be taken back cleanly
@@ -135,27 +136,30 @@ func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.Record
 
 	identicalPairs, localIdenticalOnlyKeys, serverIdenticalOnlyKeys := filterIdenticalCommands(&localInfo, &serverInfo, localTrans, serverTrans)
 	forced := forcedAccounts(localSide, serverSide, localPending)
-	releaseTakenAway(forced, localInfo, serverInfo)
+	gone := removalsOfKept(forced, localInfo, serverInfo)
+	releaseTakenAway(forced, localInfo, serverInfo, gone)
+	mineLeft, mineAlone := localInfo.without(gone.local)
+	theirsLeft, theirsAlone := serverInfo.without(gone.server)
 
 	// Commands another device's choice dropped while this device was offline still live in local's
 	// records; couple them so they either return whole or go whole.
 	stale := droppedElsewhere(localDS.AuditEntries, localEntries, serverDS.AuditEntries, serverInfo.coupled, len(localPending) > 0, localDS, serverDS, serverTrans, refTime)
 	staleTrans := staleListTransitions(stale, localInfo.coupled, localDS)
 	staleRepairs := repairsDroppedElsewhere(localDS.AuditEntries, localEntries, serverDS.AuditEntries, len(localPending) > 0, refTime)
-	uf := buildConflictGraph(localSide, serverSide, localInfo.coupled, serverInfo.coupled, stale, localInfo.repairs, serverInfo.repairs, staleRepairs)
+	uf := buildConflictGraph(localSide, serverSide, mineLeft.coupled, theirsLeft.coupled, stale, localInfo.repairs, serverInfo.repairs, staleRepairs)
 	if len(localPending) == 0 {
 		tieOldBudgetMoney(uf, localSide, serverSide, localInfo.coupled, serverInfo.coupled)
 	}
 	lostForGood := unrestorable(stale, staleTrans)
 	returning := returningWithAccounts(forced, stale, lostForGood)
-	choice, blocked := resolveComponentChoices(uf, forced, returning, localInfo, serverInfo, localTrans, serverTrans, stale, lostForGood, serverSide, localPending, colliding, localIdenticalOnlyKeys, serverIdenticalOnlyKeys, prefer)
+	choice, blocked := resolveComponentChoices(uf, forced, returning, mineLeft, theirsLeft, localTrans, serverTrans, stale, lostForGood, serverSide, localPending, colliding, mineAlone, theirsAlone, localIdenticalOnlyKeys, serverIdenticalOnlyKeys, prefer)
 	returned := returnBookings(choice, lostForGood, localDS.AuditEntries, localEntries, serverDS.AuditEntries, localWorkedOut, serverWorkedOut)
 	if len(localPending) == 0 {
 		keepOldTransfers(choice, uf, localSide, serverSide, prefer)
 	}
 	chooseWorkedOut(choice, localInfo.workedOut, serverInfo.workedOut, workedOutIn(localWorkedOut, stale, returned))
 	keepUsedAccounts(choice, forced, localSide, serverSide, localDS, serverDS, localPending, prefer)
-	dropForcedAccountDeletions(choice, forced, localInfo, serverInfo)
+	work := dropForcedAccountDeletions(choice, forced, localInfo, serverInfo)
 	resolveIdenticalPairs(choice, identicalPairs, localIdenticalOnlyKeys, serverIdenticalOnlyKeys, localDS, serverDS, prefer)
 	resolveSavedListItemConflicts(choice, localDS, serverDS, localPending, localInfo, serverInfo, localTrans, serverTrans, prefer)
 
@@ -181,6 +185,7 @@ func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.Record
 		adjServer:     adjServer,
 		adjustedLists: adjustedLists,
 		takenBack:     takenBack,
+		work:          work,
 		blocked:       blocked,
 	}
 	applyDescriptivePlan(&plan, localSide, serverSide, localInfo, serverInfo, stale, prefer)
@@ -331,16 +336,19 @@ func resolveComponentChoices(
 	serverSide side,
 	localPending []store.RecordChange,
 	colliding []RecordKey,
+	mineAlone, theirsAlone map[RecordKey]bool,
 	localIdenticalOnlyKeys, serverIdenticalOnlyKeys map[RecordKey]bool,
 	prefer MergePreference,
 ) (map[RecordKey]MergePreference, bool) {
 	pendingByKey := make(map[RecordKey]store.RecordChange, len(localPending))
 	for _, c := range filterNonHousekeeping(flatten(localPending)) {
-		pendingByKey[RecordKey{Table: c.Table, ID: c.ID}] = c
+		if k := (RecordKey{Table: c.Table, ID: c.ID}); !mineAlone[k] {
+			pendingByKey[k] = c
+		}
 	}
 	collidingSet := make(map[RecordKey]bool, len(colliding))
 	for _, k := range colliding {
-		collidingSet[k] = true
+		collidingSet[k] = !theirsAlone[k]
 	}
 	localByID := make(map[string]auditlog.Entry, len(localInfo.coupled))
 	for _, e := range localInfo.coupled {
@@ -374,7 +382,7 @@ func resolveComponentChoices(
 			}
 			if c, ok := pendingByKey[k]; ok && !localRepairs[k] && !localIdenticalOnlyKeys[k] && !(k.Table == budgetTable && localInfo.budgetDescOnly[k.ID]) {
 				localTouches = true
-				if !serverRepairs[k] && !(k.Table == budgetTable && serverInfo.budgetDescOnly[k.ID]) && serverChangedSince(serverSide, k, c.Before) {
+				if !serverRepairs[k] && !theirsAlone[k] && !(k.Table == budgetTable && serverInfo.budgetDescOnly[k.ID]) && serverChangedSince(serverSide, k, c.Before) {
 					serverTouches = true
 				}
 			}
@@ -690,7 +698,7 @@ func keepWhole(localDS, serverDS store.Dataset, localPending, toReplay []store.R
 		}
 		out = append(out, store.RecordChange{Table: k.Table, ID: k.ID, After: raw})
 	}
-	return out, plan, nil
+	return putBack(out, plan.work.back), plan, nil
 }
 
 // keepWholeSnapshot returns the exact record overrides to apply onto a snapshot-vs-snapshot merged
@@ -728,5 +736,5 @@ func keepWholeSnapshot(localDS, serverDS store.Dataset, prefer MergePreference, 
 		}
 		out = append(out, store.RecordChange{Table: k.Table, ID: k.ID, After: raw})
 	}
-	return out, plan, nil
+	return putBack(out, plan.work.back), plan, nil
 }
