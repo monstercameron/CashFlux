@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/backup"
@@ -39,12 +38,8 @@ const (
 // loadJSON reads a stored value into to. What cannot be read counts as nothing, because losing a
 // list of reminders is better than a page that no longer opens.
 func loadJSON(r kernel.Reader, name string, to any) error {
-	raw, ok, err := kernel.Value(r, kernel.Values, name)
-	return decodeInto(raw, ok, err, to)
-}
-
-func decodeInto(raw string, ok bool, err error, to any) error {
-	if err != nil || !ok || strings.TrimSpace(raw) == "" {
+	raw, _, err := kernel.Value(r, kernel.Values, name)
+	if err != nil {
 		return err
 	}
 	_ = json.Unmarshal([]byte(raw), to)
@@ -63,138 +58,6 @@ func saveJSON(tx *kernel.Tx, name string, value any, empty bool) error {
 		return fmt.Errorf("store %s: %w", name, err)
 	}
 	return kernel.SetValue(tx, kernel.Values, name, string(data))
-}
-
-// checkMemo remembers the last clean Check so unchanged state, day, timezone, backup-due status,
-// and settings skip reloading inputs and re-running notifyfeed.Find.
-type checkMemo struct {
-	valid      bool
-	version    kernel.Version
-	year       int
-	month      time.Month
-	day        int
-	zoneOffset int
-	hasBackup  bool
-	nextBackup time.Time
-	backupDue  bool
-	config     notify.RuleConfig
-}
-
-func (m checkMemo) matches(version kernel.Version, now time.Time) bool {
-	if !m.valid || m.version != version {
-		return false
-	}
-	y, mo, d := now.Date()
-	_, off := now.Zone()
-	if y != m.year || mo != m.month || d != m.day || off != m.zoneOffset {
-		return false
-	}
-	if m.hasBackup && m.backupDue != !now.Before(m.nextBackup) {
-		return false
-	}
-	return true
-}
-
-// parseCache reuses the decoded alert list and delivered log while their stored JSON is unchanged.
-type parseCache struct {
-	mu           sync.Mutex
-	itemsRaw     string
-	items        []notifyfeed.Item
-	deliveredRaw string
-	delivered    notify.DeliveredLog
-	checked      checkMemo
-	findRuns     int64
-}
-
-func (c *parseCache) checkHit(version kernel.Version, now time.Time) (notify.RuleConfig, bool) {
-	if c == nil {
-		return notify.RuleConfig{}, false
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if !c.checked.matches(version, now) {
-		return notify.RuleConfig{}, false
-	}
-	return c.checked.config, true
-}
-
-func (c *parseCache) recordCheck(version kernel.Version, now time.Time, in notifyfeed.Input, clean bool) {
-	if c == nil {
-		return
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.findRuns++
-	if !clean {
-		c.checked = checkMemo{}
-		return
-	}
-	y, mo, d := now.Date()
-	_, off := now.Zone()
-	next, _, hasNext := in.BackupReminder()
-	c.checked = checkMemo{
-		valid:      true,
-		version:    version,
-		year:       y,
-		month:      mo,
-		day:        d,
-		zoneOffset: off,
-		hasBackup:  hasNext,
-		nextBackup: next,
-		backupDue:  hasNext && !now.Before(next),
-		config:     in.Config,
-	}
-}
-
-// loadItemsCached is storedItems with what it decoded the last time.
-func (s service) loadItemsCached(r kernel.Reader) ([]notifyfeed.Item, error) {
-	if s.cache == nil {
-		return storedItems(r)
-	}
-	raw, ok, err := kernel.Stored(r, kernel.Values, itemsKey)
-	if err != nil || !ok || strings.TrimSpace(raw) == "" {
-		return nil, err
-	}
-	s.cache.mu.Lock()
-	if s.cache.itemsRaw == raw {
-		out := slices.Clone(s.cache.items)
-		s.cache.mu.Unlock()
-		return out, nil
-	}
-	s.cache.mu.Unlock()
-	var items []notifyfeed.Item
-	_ = json.Unmarshal([]byte(raw), &items)
-	s.cache.mu.Lock()
-	s.cache.itemsRaw, s.cache.items = raw, items
-	s.cache.mu.Unlock()
-	return slices.Clone(items), nil
-}
-
-func (s service) loadDeliveredCached(r kernel.Reader) (notify.DeliveredLog, error) {
-	if s.cache == nil {
-		return loadDelivered(r)
-	}
-	raw, ok, err := kernel.Value(r, kernel.Values, deliveredKey)
-	if err != nil || !ok || strings.TrimSpace(raw) == "" {
-		return notify.NewDeliveredLog(), err
-	}
-	s.cache.mu.Lock()
-	if s.cache.deliveredRaw == raw {
-		out := maps.Clone(s.cache.delivered)
-		s.cache.mu.Unlock()
-		return out, nil
-	}
-	s.cache.mu.Unlock()
-	var ids []string
-	_ = json.Unmarshal([]byte(raw), &ids)
-	log := notify.NewDeliveredLog()
-	for _, id := range ids {
-		log.Mark(id)
-	}
-	s.cache.mu.Lock()
-	s.cache.deliveredRaw, s.cache.delivered = raw, log
-	s.cache.mu.Unlock()
-	return maps.Clone(log), nil
 }
 
 func loadItems(r kernel.Reader) ([]notifyfeed.Item, error) {
@@ -226,14 +89,6 @@ func keepWhose(r kernel.Reader, was, next []notifyfeed.Item) error {
 	return nil
 }
 
-// storedItems are the alerts as they are stored, to change some of them. One for somebody who is gone keeps
-// that id, because an Undo can bring the person back.
-func storedItems(r kernel.Reader) ([]notifyfeed.Item, error) {
-	var items []notifyfeed.Item
-	raw, ok, err := kernel.Stored(r, kernel.Values, itemsKey)
-	return items, decodeInto(raw, ok, err, &items)
-}
-
 // saveItems stores the list as far as there is room for it, and what was done with the others.
 func saveItems(tx *kernel.Tx, items []notifyfeed.Item) error {
 	if items == nil {
@@ -251,18 +106,6 @@ func saveItems(tx *kernel.Tx, items []notifyfeed.Item) error {
 		}
 	}
 	return saveJSON(tx, itemsKey, items, len(items) == 0)
-}
-
-func loadDelivered(r kernel.Reader) (notify.DeliveredLog, error) {
-	var ids []string
-	if err := loadJSON(r, deliveredKey, &ids); err != nil {
-		return nil, err
-	}
-	log := notify.NewDeliveredLog()
-	for _, id := range ids {
-		log.Mark(id)
-	}
-	return log, nil
 }
 
 func loadAnswers(r kernel.Reader) (notifyfeed.Answers, error) {

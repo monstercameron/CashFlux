@@ -24,13 +24,13 @@ const longestSnooze = 366
 
 type service struct {
 	k     *kernel.Kernel
-	cache *parseCache
+	cache *cache
 }
 
 var _ API = service{}
 
 // New returns the notifications area on k.
-func New(k *kernel.Kernel) API { return service{k: k, cache: &parseCache{}} }
+func New(k *kernel.Kernel) API { return service{k: k, cache: &cache{}} }
 
 func (s service) do(ctx context.Context, name string, plan func(*kernel.Tx) error) (kernel.Receipt, error) {
 	return s.k.Do(ctx, kernel.Command{Name: name, Needs: kernel.EditOwn, Plan: plan})
@@ -39,7 +39,7 @@ func (s service) do(ctx context.Context, name string, plan func(*kernel.Tx) erro
 // edit changes the stored alerts in one command.
 func (s service) edit(ctx context.Context, name string, change func(*kernel.Tx, []notifyfeed.Item) ([]notifyfeed.Item, error)) (kernel.Receipt, error) {
 	return s.do(ctx, name, func(tx *kernel.Tx) error {
-		items, err := storedItems(tx)
+		items, err := s.storedItems(tx)
 		if err != nil {
 			return err
 		}
@@ -55,7 +55,7 @@ func (s service) Check(ctx context.Context) (Raised, error) {
 	receipt, err := s.do(ctx, "notifications.check", func(tx *kernel.Tx) error {
 		raised = Raised{}
 		now, version := tx.Now(), tx.Version()
-		if cfg, ok := s.cache.checkHit(version, now); ok {
+		if cfg, ok := s.cache.checked(version, now); ok {
 			raised.Quiet = cfg.InQuietHours(now)
 			return nil
 		}
@@ -63,11 +63,11 @@ func (s service) Check(ctx context.Context) (Raised, error) {
 		if err != nil {
 			return err
 		}
-		items, err := s.loadItemsCached(tx)
+		items, err := s.storedItems(tx)
 		if err != nil {
 			return err
 		}
-		delivered, err := s.loadDeliveredCached(tx)
+		delivered, err := s.delivered(tx)
 		if err != nil {
 			return err
 		}
@@ -87,9 +87,9 @@ func (s service) Check(ctx context.Context) (Raised, error) {
 		if err := archive(tx, out.Raised); err != nil {
 			return err
 		}
-		s.cache.recordCheck(version, now, in, !changed && len(out.Raised) == 0)
+		s.cache.ran(version, now, in, !changed && len(out.Raised) == 0)
 		raised.Quiet = in.Config.InQuietHours(now)
-		raised.New, err = alertsFrom(tx, now, time.Time{}, out.Raised, in.Transactions)
+		raised.New, err = alerts(tx, now, time.Time{}, out.Raised)
 		for i := range raised.New {
 			raised.New[i].New = true
 		}
@@ -212,7 +212,7 @@ func (s service) Post(ctx context.Context, note Note) (kernel.Receipt, error) {
 		if slices.ContainsFunc(past.Items, func(r notifyhistory.Record) bool { return r.ID == note.ID }) {
 			return nil
 		}
-		items, err := storedItems(tx)
+		items, err := s.storedItems(tx)
 		if err != nil {
 			return err
 		}
@@ -294,7 +294,7 @@ func (s service) dismiss(ctx context.Context, name string, chosen func(notifyfee
 		if err := archive(tx, gone); err != nil {
 			return nil, err
 		}
-		return kept, remember(tx, gone)
+		return kept, s.remember(tx, gone)
 	})
 	if err != nil {
 		return Dismissed{}, err
@@ -346,8 +346,8 @@ func (s service) ClearHistory(ctx context.Context) (kernel.Receipt, error) {
 
 // remember marks alerts as delivered and dismissed, so that a Check does not raise them again, also when
 // their reason ends and an Undo brings it back.
-func remember(tx *kernel.Tx, items []notifyfeed.Item) error {
-	log, err := loadDelivered(tx)
+func (s service) remember(tx *kernel.Tx, items []notifyfeed.Item) error {
+	log, err := s.delivered(tx)
 	if err != nil {
 		return err
 	}
