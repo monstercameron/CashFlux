@@ -11,7 +11,7 @@ import (
 type fakeScrollEnv struct {
 	now          time.Time
 	key          string
-	maxY         float64
+	maxY, y      float64
 	filling      bool
 	reads        int
 	frames       int
@@ -30,8 +30,12 @@ func newFakeScrollEnv() *fakeScrollEnv {
 			e.reads++
 			return e.maxY, true
 		},
-		isFilling:   func() bool { return e.filling },
-		applyScroll: func(x, y float64) { e.applied = append(e.applied, [2]float64{x, y}) },
+		readY:     func() float64 { return e.y },
+		isFilling: func() bool { return e.filling },
+		applyScroll: func(x, y float64) {
+			e.y = y
+			e.applied = append(e.applied, [2]float64{x, y})
+		},
 		scheduleFrame: func(fn func()) {
 			e.frames++
 			e.pendingFrame = fn
@@ -247,8 +251,9 @@ func TestScrollRestoreReplaysOnceTallEnough(t *testing.T) {
 	if len(e.applied) != 1 || e.applied[0] != [2]float64{12, 500} {
 		t.Fatalf("applied=%v, want [[12 500]]", e.applied)
 	}
-	if e.pendingFrame != nil {
-		t.Fatal("expected frame to stop after replay")
+	e.tick(placedDuration) // the place is kept for that long
+	if e.pendingFrame != nil || len(e.applied) != 1 {
+		t.Fatalf("expected frame to stop after replay, applied=%v", e.applied)
 	}
 	readsAfter := e.reads
 	e.r.requestCheck()
@@ -289,5 +294,41 @@ func TestOnlyWhatIsOnThePageIsDrawnForAReturn(t *testing.T) {
 	drawForReturn()
 	if drawn["here"] != 1 || drawn["gone"] != 0 {
 		t.Errorf("drawn %v, want only what is on the page", drawn)
+	}
+}
+
+// The router moves the focus to the title of the page it goes back to, and the browser scrolls up to it. That took
+// the place away again on own pages.
+func TestScrollRestoreKeepsThePlaceWhenTheTitleGetsTheFocus(t *testing.T) {
+	back := func() *fakeScrollEnv {
+		e := newFakeScrollEnv()
+		e.maxY, e.filling = 3200, true
+		e.r.onScrollTo(0, 700)
+		e.filling = false
+		e.tick(16 * time.Millisecond)
+		return e
+	}
+	e := back()
+	e.r.onScrolled(700)
+	e.y = 0
+	e.r.onScrolled(0)
+	e.tick(16 * time.Millisecond)
+	if e.y != 700 {
+		t.Errorf("the page stands at %v, want 700", e.y)
+	}
+	e.tick(placedDuration)
+	if e.pendingFrame != nil {
+		t.Error("it goes on looking after the page has settled")
+	}
+	e = back()
+	e.y = 300
+	e.r.onScrolled(300)
+	e.y = 0
+	e.r.onScrolled(0)
+	for range 5 {
+		e.tick(16 * time.Millisecond)
+	}
+	if e.y != 0 {
+		t.Error("somebody who scrolls up is brought back down")
 	}
 }

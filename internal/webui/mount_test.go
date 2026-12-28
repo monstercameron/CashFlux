@@ -239,7 +239,9 @@ func TestTheHeightIsHeldBeforeAPageIsPutAway(t *testing.T) {
 		return func(ctx context.Context, rc *router.Context) h.Node {
 			disposeOnLeave(ctx)
 			keepPlace(ctx, rc, func() { order = append(order, "hold "+name) })
-			return h.Main(h.OnUnmount(func(*h.ElRef) { order = append(order, "remove "+name) }), h.T(name))
+			remove := h.OnUnmount(func(*h.ElRef) { order = append(order, "remove "+name) })
+			early := h.If(func(t *rx.Track) bool { return !rc.IsNavigating(t) }, func(context.Context) h.Node { return h.P(remove, h.T("a chart")) })
+			return h.Main(remove, h.T(name), early)
 		}
 	}
 	mux := router.New()

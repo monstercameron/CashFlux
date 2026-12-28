@@ -129,6 +129,7 @@ func initScrollRestore() {
 			now:           time.Now,
 			currentKey:    locationKey,
 			readMaxY:      readMaxScrollY,
+			readY:         func() float64 { return win.Get("scrollY").Float() },
 			isFilling:     isPageFilling,
 			hurry:         drawForReturn,
 			applyScroll:   func(x, y float64) { origScrollTo.Invoke(x, y) },
@@ -154,7 +155,8 @@ func initScrollRestore() {
 		})
 		win.Set("scrollTo", scrollToWrap)
 		cancelListener = js.FuncOf(func(_ js.Value, args []js.Value) any {
-			if len(args) > 0 && args[0].Get("type").String() == "scroll" && win.Get("scrollY").Float() <= 0 {
+			if len(args) > 0 && args[0].Get("type").String() == "scroll" {
+				winRestorer.onScrolled(win.Get("scrollY").Float())
 				return nil
 			}
 			winRestorer.onUserScroll()

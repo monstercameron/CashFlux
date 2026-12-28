@@ -150,13 +150,13 @@ func disposeOnLeave(ctx context.Context) {
 
 // keepPlace lets the router remember how far down a page was: it begins to put the page away as soon as the
 // next one is made, and only then reads the position. hold is called before that and keeps the document as high
-// as it is.
+// as it is. It is called at the start as well, because some of a page, such as its charts, may go then.
 func keepPlace(ctx context.Context, rc *router.Context, hold func()) {
 	navigating := false
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		before := navigating
 		navigating = rc.IsNavigating(t)
-		if before && !navigating {
+		if before != navigating {
 			hold()
 		}
 	})

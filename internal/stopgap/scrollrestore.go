@@ -5,6 +5,7 @@ package stopgap
 import (
 	"context"
 	"maps"
+	"math"
 	"slices"
 	"sync"
 	"time"
@@ -16,6 +17,9 @@ const (
 	// maxLoadingDuration bounds how long a clamped Back scroll waits while the page is still
 	// loading data or mounting progressive rows.
 	maxLoadingDuration = 30 * time.Second
+	// placedDuration is how long the place is kept once it is found. The router moves the focus to the title
+	// of the page about then, and the browser scrolls up to it.
+	placedDuration = 300 * time.Millisecond
 )
 
 // scrollRestorer coordinates clamped Back scroll replay with at most one layout check per
@@ -26,6 +30,7 @@ type scrollRestorer struct {
 	now           func() time.Time
 	currentKey    func() string
 	readMaxY      func() (float64, bool)
+	readY         func() float64
 	isFilling     func() bool
 	hurry         func() // draws at once what still waits for its turn, or nil
 	applyScroll   func(x, y float64)
@@ -38,6 +43,7 @@ type scrollRestorer struct {
 	x, y           float64
 	started        time.Time
 	readyAt        time.Time
+	placedAt       time.Time // zero until the place is found
 	frameScheduled bool
 	inSelfScroll   bool
 }
@@ -117,6 +123,7 @@ func (r *scrollRestorer) onScrollTo(x, y float64) bool {
 	r.y = y
 	r.started = started
 	r.readyAt = readyAt
+	r.placedAt = time.Time{}
 	needSchedule := !r.frameScheduled
 	if needSchedule {
 		r.frameScheduled = true
@@ -161,12 +168,16 @@ func (r *scrollRestorer) onFrame() {
 		return
 	}
 	key, x, y := r.key, r.x, r.y
-	started := r.started
+	started, placedAt := r.started, r.placedAt
 	r.mu.Unlock()
 
 	now := r.now()
 	if r.currentKey() != key || now.Sub(started) >= maxLoadingDuration {
 		r.cancel()
+		return
+	}
+	if !placedAt.IsZero() {
+		r.keepPlace(x, y, now.Sub(placedAt))
 		return
 	}
 
@@ -195,14 +206,11 @@ func (r *scrollRestorer) onFrame() {
 
 	maxY, ok := r.readMaxY()
 	if ok && maxY+4 >= y {
-		r.cancel()
 		r.mu.Lock()
-		r.inSelfScroll = true
+		r.placedAt = now
 		r.mu.Unlock()
-		r.applyScroll(x, y)
-		r.mu.Lock()
-		r.inSelfScroll = false
-		r.mu.Unlock()
+		r.scroll(x, y)
+		r.requestCheck()
 		return
 	}
 
@@ -211,6 +219,39 @@ func (r *scrollRestorer) onFrame() {
 		return
 	}
 	r.requestCheck()
+}
+
+// keepPlace goes there again when something other than the person scrolled up from it.
+func (r *scrollRestorer) keepPlace(x, y float64, since time.Duration) {
+	if since >= placedDuration {
+		r.cancel()
+		return
+	}
+	if r.readY() <= 0 {
+		r.scroll(x, y)
+	}
+	r.requestCheck()
+}
+
+func (r *scrollRestorer) scroll(x, y float64) {
+	r.mu.Lock()
+	r.inSelfScroll = true
+	r.mu.Unlock()
+	r.applyScroll(x, y)
+	r.mu.Lock()
+	r.inSelfScroll = false
+	r.mu.Unlock()
+}
+
+// onScrolled is told of every scrolling, and where it led. To the top and to the place itself go the browser
+// and the restorer; everywhere else it was the person.
+func (r *scrollRestorer) onScrolled(y float64) {
+	r.mu.Lock()
+	own := y <= 0 || math.Abs(y-r.y) <= 4
+	r.mu.Unlock()
+	if !own {
+		r.onUserScroll()
+	}
 }
 
 func (r *scrollRestorer) onUserScroll() {
