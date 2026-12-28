@@ -47,11 +47,11 @@ var Copy = i18n.Catalog{
 		"web.events.form.plannedHelp": "The most it should cost. Leave it empty if you have no plan.",
 		"web.events.form.note":        "Note",
 		"web.events.form.save":        "Save event",
-		"web.events.form.remove":      "Remove event",
+		"web.events.form.remove":      "Delete event",
 		"web.events.added.none":       "Event added. Nothing has been paid on its days yet.",
 		"web.events.added.choose":     "Event added. Now choose which payments belong to it.",
 		"web.events.saved":            "Event saved",
-		"web.events.removed":          "Event removed. Its payments are still in Transactions.",
+		"web.events.removed":          "Event deleted. Its payments are still in Transactions.",
 
 		"web.events.choose.title":       "Payments of {event}",
 		"web.events.choose.list":        "Tick what belongs to it",

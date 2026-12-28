@@ -465,8 +465,8 @@ func TestNames(t *testing.T) {
 	s.WaitFor("the drawer to close", closed(s))
 	s.Press("link", "Fuel")
 	s.WaitFor("the name from before", has(s, "Earlier names"))
-	s.User.Click(button(s, "Remove"))
-	s.WaitFor("the message", has(s, "Name removed"))
+	s.User.Click(button(s, "Delete"))
+	s.WaitFor("the message", has(s, "Name deleted"))
 	s.Press("button", "Undo")
 	s.WaitFor("the name to return", has(s, "On statements: Shell 47"))
 }

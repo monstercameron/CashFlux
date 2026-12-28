@@ -234,8 +234,8 @@ func TestAnotherAmount(t *testing.T) {
 func TestOneGoal(t *testing.T) {
 	for _, tc := range []struct{ address, menu, button, call, message string }{
 		{"/goals?open=japan", "Finish goal", "", "finish japan", "Japan trip finished. $2,000 is free again."},
-		{"/goals?open=japan", "Remove goal", "", "remove japan", "Japan trip removed. $2,000 is free again."},
-		{"/goals?open=pension", "Remove goal", "", "remove pension", "Ask for my pension statement removed"},
+		{"/goals?open=japan", "Delete goal", "", "remove japan", "Japan trip deleted. $2,000 is free again."},
+		{"/goals?open=pension", "Delete goal", "", "remove pension", "Ask for my pension statement deleted"},
 		{"/goals?open=washer", "", "Open again", "reopen washer", "Washing machine is open again"},
 		{"/goals?open=tires", "", "Finish goal", "finish tires", "Winter tires finished. $600 is free again."},
 		{"/goals?open=pension", "", "Mark done", "done pension", "Ask for my pension statement is done"},

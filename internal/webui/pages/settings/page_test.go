@@ -332,7 +332,7 @@ func TestFields(t *testing.T) {
 	s.Press("button", "Save field")
 	s.WaitFor("the field", has(s, "Warranty until"))
 	s.Press("link", "Card runs out")
-	s.Press("button", "Remove field")
+	s.Press("button", "Delete field")
 	s.WaitFor("the field to go", gone(s, "Card runs out"))
 }
 

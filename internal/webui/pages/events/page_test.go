@@ -90,11 +90,11 @@ func TestEditAndRemove(t *testing.T) {
 	s.Fill("Name", "Lisbon")
 	s.Press("button", "Save event")
 	s.WaitFor("the new name", has(s, "Lisbon has cost $125.50 so far."))
-	s.WaitFor("the form to close", func() bool { return !strings.Contains(s.Text(), "Remove event") })
+	s.WaitFor("the form to close", func() bool { return !strings.Contains(s.Text(), "Delete event") })
 	s.Press("button", "Edit Lisbon")
-	s.Press("button", "Remove event")
+	s.Press("button", "Delete event")
 	s.WaitFor("the event to go", has(s, "Find out what a trip or a project costs"))
-	s.WaitFor("the message", has(s, "Event removed")) // the one before it offers Undo as well
+	s.WaitFor("the message", has(s, "Event deleted")) // the one before it offers Undo as well
 	s.Press("button", "Undo")
 	s.WaitFor("the event to return", has(s, "Lisbon has cost $125.50 so far."))
 }

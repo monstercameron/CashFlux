@@ -122,7 +122,7 @@ func TestNoPhotosWithoutFiles(t *testing.T) {
 	s := open(t, "/goals?photo=japan", photographed, func(f *fake) { f.photos = nil })
 	s.drawerSays("Japan trip has $3,200 of $5,000.")
 	s.inDrawer("More")
-	s.sees("Remove goal")
+	s.sees("Delete goal")
 	if len(s.QueryAll("[data-photo]")) != 0 || strings.Contains(s.Text(), "Change photo") {
 		t.Error("a photo is offered that nobody can read")
 	}

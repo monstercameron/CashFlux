@@ -307,7 +307,7 @@ func TestViewersOnlyLook(t *testing.T) {
 		s := open(t, area, address)
 		s.WaitFor("the note", has(s, "You can look at this page, but not change it."))
 		for _, button := range s.QueryAll("button") {
-			if slices.Contains([]string{"Split a cost", "Add person", "Mark as paid", "Other amount", "Edit", "Remove"}, button.Text()) {
+			if slices.Contains([]string{"Split a cost", "Add person", "Mark as paid", "Other amount", "Edit", "Delete"}, button.Text()) {
 				t.Errorf("%s: a viewer is offered %q", address, button.Text())
 			}
 		}

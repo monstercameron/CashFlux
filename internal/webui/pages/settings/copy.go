@@ -93,7 +93,7 @@ var pageCopy = i18n.Catalog{
 		"web.settings.summary.fields.zero": "None",
 		"web.settings.ai.facts.count.zero": "Nothing yet",
 		"web.settings.check.count.zero":    "Nothing found",
-		"web.settings.field.removed.zero":  "Field removed",
+		"web.settings.field.removed.zero":  "Field deleted",
 		"web.settings.sync.running.zero":   "Syncing.",
 	},
 	Plurals: map[string]i18n.PluralForms{

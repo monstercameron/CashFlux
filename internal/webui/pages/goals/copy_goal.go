@@ -41,9 +41,9 @@ var goalCopy = i18n.Catalog{
 		"web.goals.reopened":          "{goal} is open again",
 		"web.goals.todo":              "Add to-do",
 		"web.goals.ask":               "Ask the assistant",
-		"web.goals.remove":            "Remove goal",
-		"web.goals.removed":           "{goal} removed",
-		"web.goals.removed.freed":     "{goal} removed. {amount} is free again.",
+		"web.goals.remove":            "Delete goal",
+		"web.goals.removed":           "{goal} deleted",
+		"web.goals.removed.freed":     "{goal} deleted. {amount} is free again.",
 	},
 	Plurals: map[string]i18n.PluralForms{
 		"web.goals.open.steps":  {One: "{goal} has {done} of {count} step done.", Other: "{goal} has {done} of {count} steps done."},

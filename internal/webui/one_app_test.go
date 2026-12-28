@@ -66,6 +66,7 @@ var oneWay = []struct {
 	{regexp.MustCompile(`is (\{amount\}|%s) overdrawn`), "is overdrawn by {amount}", nil},
 	{regexp.MustCompile(`(?i)\boverdue\b`), "late, or Was due {day}", nil},
 	{regexp.MustCompile(`(?i)balances? (is|are) (out of date|up to date)|(last|never|already) checked|needs an update`), "a balance is confirmed, or needs confirming", []string{"accounts", "accounts.problem.debtChecked"}},
+	{regexp.MustCompile(`^Remove (budget|goal|event|group|bank|rule|field|rate|cost|purchase|\{mix\})$|^(Transaction|Account|Bill|Budget|Goal|To-do|Event|Category|Rule|Workflow|File|Page|Tile|Figure|Merchant name|Field|Cost|Payment|Purchase|Rate|Name|Group|Bank|\{goal\}|\{mix\})s? removed(\.|,|$)|^(Categor|Compan)ies removed$`), "delete, for what is gone afterwards", []string{"accounts"}},
 }
 
 func TestTheSameThingHasTheSameWords(t *testing.T) {

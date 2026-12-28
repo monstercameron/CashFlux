@@ -551,8 +551,8 @@
 		"web.activity.did.studio.addTile": "Recuadro añadido",
 		"web.activity.did.studio.editFigure": "Cifra cambiada",
 		"web.activity.did.studio.editTile": "Recuadro cambiado",
-		"web.activity.did.studio.removeFigure": "Cifra quitada",
-		"web.activity.did.studio.removeTile": "Recuadro quitado",
+		"web.activity.did.studio.removeFigure": "Cifra eliminada",
+		"web.activity.did.studio.removeTile": "Recuadro eliminado",
 		"web.activity.did.sync.join": "Listas de dos dispositivos combinadas",
 		"web.activity.did.sync.repair": "Corregido después de sincronizar",
 		"web.activity.did.tasks.assign": "Pendiente traspasado",
@@ -885,8 +885,8 @@
 		"web.allocate.own.help": "Luego aparece en la lista de lo que puede ir primero.",
 		"web.allocate.own.name": "Ponle nombre a tu mezcla",
 		"web.allocate.own.nameMissing": "Ponle un nombre.",
-		"web.allocate.own.remove": "Quitar {mix}",
-		"web.allocate.own.removed": "{mix} quitada",
+		"web.allocate.own.remove": "Eliminar {mix}",
+		"web.allocate.own.removed": "{mix} eliminada",
 		"web.allocate.own.save": "Guardar como mía",
 		"web.allocate.own.saved": "{mix} guardada",
 		"web.allocate.part.back": "Repartir otra vez",
@@ -1887,8 +1887,8 @@
 		"web.budgets.open.reading": "{reading}.",
 		"web.budgets.open.release": "Bajar a lo que se gastó",
 		"web.budgets.open.released": "Presupuesto bajado",
-		"web.budgets.open.remove": "Quitar presupuesto",
-		"web.budgets.open.removed": "Presupuesto quitado. Sus movimientos se quedan.",
+		"web.budgets.open.remove": "Eliminar presupuesto",
+		"web.budgets.open.removed": "Presupuesto eliminado. Sus movimientos se quedan.",
 		"web.budgets.open.resume": "Reanudar el objetivo",
 		"web.budgets.open.resumed": "Objetivo reanudado",
 		"web.budgets.open.setAside": "Apartado para más adelante",
@@ -3385,7 +3385,7 @@
 		"web.events.form.note": "Nota",
 		"web.events.form.planned": "Coste previsto",
 		"web.events.form.plannedHelp": "Lo máximo que debería costar. Déjalo vacío si no tienes un plan.",
-		"web.events.form.remove": "Quitar evento",
+		"web.events.form.remove": "Eliminar evento",
 		"web.events.form.save": "Guardar evento",
 		"web.events.open": "Desde {first}, sin final fijado",
 		"web.events.payments": "Pagos",
@@ -3393,7 +3393,7 @@
 		"web.events.proposed": "Elegir pagos",
 		"web.events.proposed.label": "Elegir pagos de {event}",
 		"web.events.range": "{first} a {last}",
-		"web.events.removed": "Evento quitado. Sus pagos siguen en Movimientos.",
+		"web.events.removed": "Evento eliminado. Sus pagos siguen en Movimientos.",
 		"web.events.row.left": "{detail}, quedan {left} de {planned} previstos",
 		"web.events.row.over": "{detail}, {left} por encima de los {planned} previstos",
 		"web.events.row.planned": "{detail}, {planned} previstos",
@@ -3981,9 +3981,9 @@
 		"web.goals.place.loose": "Sin cuenta asignada",
 		"web.goals.place.outside": "Fuera de CashFlux",
 		"web.goals.place.over": "{amount} más de lo que hay",
-		"web.goals.remove": "Quitar meta",
-		"web.goals.removed": "{goal} quitada",
-		"web.goals.removed.freed": "{goal} quitada. {amount} vuelven a estar libres.",
+		"web.goals.remove": "Eliminar meta",
+		"web.goals.removed": "{goal} eliminada",
+		"web.goals.removed.freed": "{goal} eliminada. {amount} vuelven a estar libres.",
 		"web.goals.reopen": "Volver a abrir",
 		"web.goals.reopened": "{goal} está abierta otra vez",
 		"web.goals.resume": "Reanudar",
@@ -4506,7 +4506,7 @@
 		"web.household.cost": "Gasto compartido",
 		"web.household.cost.by": "Pagó {name}, {day}",
 		"web.household.cost.payment": "Ver pago",
-		"web.household.cost.removed": "Gasto quitado",
+		"web.household.cost.removed": "Gasto eliminado",
 		"web.household.cost.says": "{name} pagó {amount}, {day}.",
 		"web.household.course.even": "Este mes ha salido hasta ahora tanto como ha entrado",
 		"web.household.course.in": "{name} recibió",
@@ -4593,7 +4593,7 @@
 		"web.household.parts": "La parte de cada persona",
 		"web.household.pay.save": "Guardar pago",
 		"web.household.payment": "{from} pagó a {to}",
-		"web.household.payment.removed": "Pago quitado",
+		"web.household.payment.removed": "Pago eliminado",
 		"web.household.payment.says": "{from} dio {amount} a {to}, {day}.",
 		"web.household.pays": "{from} paga a {to}",
 		"web.household.people": "Patrimonio hoy",
@@ -4621,8 +4621,8 @@
 		"web.household.pin.saved": "PIN puesto",
 		"web.household.pin.set": "Poner un PIN",
 		"web.household.pin.title": "PIN de {name}",
-		"web.household.remove": "Quitar",
-		"web.household.remove.for": "Quitar: {name}",
+		"web.household.remove": "Eliminar",
+		"web.household.remove.for": "Eliminar: {name}",
 		"web.household.role.admin": "Puede editar",
 		"web.household.role.owner": "Propietario",
 		"web.household.role.viewer": "Puede mirar",
@@ -4664,8 +4664,8 @@
 		"web.investments.bought.count": "{shares} compradas",
 		"web.investments.bought.edit": "Editar",
 		"web.investments.bought.long": "En tu poder más de un año",
-		"web.investments.bought.remove": "Quitar",
-		"web.investments.bought.removed": "Compra quitada",
+		"web.investments.bought.remove": "Eliminar",
+		"web.investments.bought.removed": "Compra eliminada",
 		"web.investments.bought.short": "En tu poder un año o menos",
 		"web.investments.bought.undated": "Sin fecha",
 		"web.investments.buy.after": "Tendrás {shares}, por las que pagaste {amount}.",
@@ -6594,7 +6594,7 @@
 		"web.rules.did.move": "Orden cambiado",
 		"web.rules.did.name": "Nombre guardado",
 		"web.rules.did.nameAdd": "Nombre añadido",
-		"web.rules.did.nameRemove": "Nombre quitado",
+		"web.rules.did.nameRemove": "Nombre eliminado",
 		"web.rules.did.past": "Movimientos anteriores cambiados",
 		"web.rules.did.save": "Regla guardada",
 		"web.rules.do.delete": "Eliminar",
@@ -6672,7 +6672,7 @@
 		"web.rules.names.list": "Se muestra como elegiste",
 		"web.rules.names.old": "Nombres anteriores",
 		"web.rules.names.raw": "En los extractos",
-		"web.rules.names.remove": "Quitar",
+		"web.rules.names.remove": "Eliminar",
 		"web.rules.names.save": "Guardar nombre",
 		"web.rules.names.show": "Mostrar como",
 		"web.rules.names.until": "Hasta {day}",
@@ -7316,8 +7316,8 @@
 		"web.settings.field.must": "Hay que rellenarlo",
 		"web.settings.field.name": "Nombre",
 		"web.settings.field.optional": "{kind}",
-		"web.settings.field.remove": "Quitar campo",
-		"web.settings.field.removed.zero": "Campo quitado",
+		"web.settings.field.remove": "Eliminar campo",
+		"web.settings.field.removed.zero": "Campo eliminado",
 		"web.settings.field.required": "{kind}, hay que rellenarlo",
 		"web.settings.field.save": "Guardar campo",
 		"web.settings.field.saved": "Campo guardado",
@@ -7513,8 +7513,8 @@
 		"web.settings.rate.inverse": "1 {base} vale entonces {worth} {code}.",
 		"web.settings.rate.none": "Sin tipo",
 		"web.settings.rate.old": "Anotado {day}, hace más de 30 días",
-		"web.settings.rate.remove": "Quitar tipo",
-		"web.settings.rate.removed": "Tipo quitado. Los importes en {code} ya no se cuentan.",
+		"web.settings.rate.remove": "Eliminar tipo",
+		"web.settings.rate.removed": "Tipo eliminado. Los importes en {code} ya no se cuentan.",
 		"web.settings.rate.save": "Guardar tipo",
 		"web.settings.rate.saved": "Tipo guardado",
 		"web.settings.rate.unread": "El tipo guardado no se puede leer: «{text}». Escríbelo otra vez.",
@@ -9404,80 +9404,80 @@
 			"other": "{count} registros"
 		},
 		"web.activity.removed.account": {
-			"one": "Cuenta quitada",
-			"other": "Cuentas quitadas"
+			"one": "Cuenta eliminada",
+			"other": "Cuentas eliminadas"
 		},
 		"web.activity.removed.bill": {
-			"one": "Factura quitada",
-			"other": "Facturas quitadas"
+			"one": "Factura eliminada",
+			"other": "Facturas eliminadas"
 		},
 		"web.activity.removed.budget": {
-			"one": "Presupuesto quitado",
-			"other": "Presupuestos quitados"
+			"one": "Presupuesto eliminado",
+			"other": "Presupuestos eliminados"
 		},
 		"web.activity.removed.category": {
-			"one": "Categoría quitada",
-			"other": "Categorías quitadas"
+			"one": "Categoría eliminada",
+			"other": "Categorías eliminadas"
 		},
 		"web.activity.removed.event": {
-			"one": "Evento quitado",
-			"other": "Eventos quitados"
+			"one": "Evento eliminado",
+			"other": "Eventos eliminados"
 		},
 		"web.activity.removed.field": {
-			"one": "Campo quitado",
-			"other": "Campos quitados"
+			"one": "Campo eliminado",
+			"other": "Campos eliminados"
 		},
 		"web.activity.removed.figure": {
-			"one": "Cifra quitada",
-			"other": "Cifras quitadas"
+			"one": "Cifra eliminada",
+			"other": "Cifras eliminadas"
 		},
 		"web.activity.removed.file": {
-			"one": "Archivo quitado",
-			"other": "Archivos quitados"
+			"one": "Archivo eliminado",
+			"other": "Archivos eliminados"
 		},
 		"web.activity.removed.goal": {
-			"one": "Meta quitada",
-			"other": "Metas quitadas"
+			"one": "Meta eliminada",
+			"other": "Metas eliminadas"
 		},
 		"web.activity.removed.member": {
 			"one": "Persona quitada",
 			"other": "Personas quitadas"
 		},
 		"web.activity.removed.merchant": {
-			"one": "Nombre de comercio quitado",
-			"other": "Nombres de comercio quitados"
+			"one": "Nombre de comercio eliminado",
+			"other": "Nombres de comercio eliminados"
 		},
 		"web.activity.removed.other": {
 			"one": "Algo quitado",
 			"other": "Varias cosas quitadas"
 		},
 		"web.activity.removed.page": {
-			"one": "Página quitada",
-			"other": "Páginas quitadas"
+			"one": "Página eliminada",
+			"other": "Páginas eliminadas"
 		},
 		"web.activity.removed.rule": {
-			"one": "Regla quitada",
-			"other": "Reglas quitadas"
+			"one": "Regla eliminada",
+			"other": "Reglas eliminadas"
 		},
 		"web.activity.removed.setting": {
 			"one": "Ajuste quitado",
 			"other": "Ajustes quitados"
 		},
 		"web.activity.removed.tile": {
-			"one": "Recuadro quitado",
-			"other": "Recuadros quitados"
+			"one": "Recuadro eliminado",
+			"other": "Recuadros eliminados"
 		},
 		"web.activity.removed.todo": {
-			"one": "Pendiente quitado",
-			"other": "Pendientes quitados"
+			"one": "Pendiente eliminado",
+			"other": "Pendientes eliminados"
 		},
 		"web.activity.removed.transaction": {
-			"one": "Movimiento quitado",
-			"other": "Movimientos quitados"
+			"one": "Movimiento eliminado",
+			"other": "Movimientos eliminados"
 		},
 		"web.activity.removed.workflow": {
-			"one": "Automatización quitada",
-			"other": "Automatizaciones quitadas"
+			"one": "Automatización eliminada",
+			"other": "Automatizaciones eliminadas"
 		},
 		"web.activity.strip.count": {
 			"one": "{count} cambio",
@@ -11458,8 +11458,8 @@
 			"other": "Quita de este dispositivo {count} espacios con {inside}, y todas las copias que se guardan aquí. No se puede deshacer."
 		},
 		"web.settings.field.removed": {
-			"one": "Campo quitado, con su valor en {count} registro",
-			"other": "Campo quitado, con sus valores en {count} registros"
+			"one": "Campo eliminado, con su valor en {count} registro",
+			"other": "Campo eliminado, con sus valores en {count} registros"
 		},
 		"web.settings.lock.goes": {
 			"one": "Se elimina {count} acceso guardado.",

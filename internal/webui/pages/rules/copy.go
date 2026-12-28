@@ -148,7 +148,7 @@ var drawerCopy = map[string]string{
 	"web.rules.did.later":      "Hidden for 30 days",
 	"web.rules.did.nameAdd":    "Name added",
 	"web.rules.did.name":       "Name saved",
-	"web.rules.did.nameRemove": "Name removed",
+	"web.rules.did.nameRemove": "Name deleted",
 }
 
 var formCopy = map[string]string{
@@ -213,7 +213,7 @@ var nameCopy = map[string]string{
 	"web.rules.names.show":       "Show as",
 	"web.rules.names.old":        "Earlier names",
 	"web.rules.names.until":      "Until {day}",
-	"web.rules.names.remove":     "Remove",
+	"web.rules.names.remove":     "Delete",
 	"web.rules.names.emptyTitle": "Give merchants names you know",
 	"web.rules.names.emptyText":  "Statements often say things like “SQ *BLUE BOTTLE 47”. Choose what you want to read instead. The original stays on the transaction.",
 	"web.rules.search.names":     "Search names",

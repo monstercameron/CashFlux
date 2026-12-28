@@ -68,8 +68,8 @@ var budgetCopy = i18n.Catalog{
 		"web.budgets.open.forgot":    "Nothing carried in. It carries over from this period on.",
 		"web.budgets.open.stop":      "Stop the monthly top-up",
 		"web.budgets.open.stopped":   "Monthly top-up stopped",
-		"web.budgets.open.remove":    "Remove budget",
-		"web.budgets.open.removed":   "Budget removed. Its transactions stay.",
+		"web.budgets.open.remove":    "Delete budget",
+		"web.budgets.open.removed":   "Budget deleted. Its transactions stay.",
 
 		"web.budgets.col.shop":   "Shop",
 		"web.budgets.col.latest": "Latest",

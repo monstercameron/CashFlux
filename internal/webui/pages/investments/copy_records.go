@@ -38,8 +38,8 @@ var recordWords = map[string]string{
 	"web.investments.bought.undated": "Without a date",
 	"web.investments.bought.long":    "Held for more than a year",
 	"web.investments.bought.short":   "Held for a year or less",
-	"web.investments.bought.remove":  "Remove",
-	"web.investments.bought.removed": "Purchase removed",
+	"web.investments.bought.remove":  "Delete",
+	"web.investments.bought.removed": "Purchase deleted",
 
 	"web.investments.paid":       "Paid out",
 	"web.investments.paid.none":  "Nothing paid out yet.",

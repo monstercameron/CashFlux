@@ -33,8 +33,8 @@ var currencyCopy = i18n.Catalog{
 		"web.settings.rate.day.help":  "Bills that are paid stay paid.",
 		"web.settings.rate.save":      "Save rate",
 		"web.settings.rate.saved":     "Rate saved",
-		"web.settings.rate.remove":    "Remove rate",
-		"web.settings.rate.removed":   "Rate removed. Amounts in {code} are not counted now.",
+		"web.settings.rate.remove":    "Delete rate",
+		"web.settings.rate.removed":   "Rate deleted. Amounts in {code} are not counted now.",
 
 		"web.settings.lookup":       "Look up today's rates",
 		"web.settings.lookup.sent":  "CashFlux asks your AI service. It sends the codes of your currencies.",
@@ -213,7 +213,7 @@ var calendarCopy = i18n.Catalog{
 		"web.settings.field.save":         "Save field",
 		"web.settings.field.added":        "Field added",
 		"web.settings.field.saved":        "Field saved",
-		"web.settings.field.remove":       "Remove field",
+		"web.settings.field.remove":       "Delete field",
 
 		"web.settings.record.transaction": "Transactions",
 		"web.settings.record.account":     "Accounts",
@@ -229,8 +229,8 @@ var calendarCopy = i18n.Catalog{
 			One: "{held} in {count} account counts as {counts}.", Other: "{held} in {count} accounts counts as {counts}.",
 		},
 		"web.settings.field.removed": {
-			One:   "Field removed, with its value in {count} record",
-			Other: "Field removed, with its values in {count} records",
+			One:   "Field deleted, with its value in {count} record",
+			Other: "Field deleted, with its values in {count} records",
 		},
 	},
 }
