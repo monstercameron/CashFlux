@@ -85,7 +85,7 @@ func (r *review) question(ctx context.Context, now documents.Review, question do
 			}
 		}
 	})
-	label := kit.Msg("web.documents.read."+string(question.Kind), i18n.Str("example", question.Example))
+	label := questionText(question)
 	answer := func(choice string) {
 		r.run(ctx, kit.Msg("web.documents.did.answer"), func(ctx context.Context) (kernel.Receipt, error) {
 			return r.area.Answer(ctx, r.id, question.Kind, choice)
@@ -342,4 +342,13 @@ func checkText(ctx context.Context, check *documents.Check) string {
 		text += " " + i18n.T(ctx, "web.documents.check.from", i18n.Int("line", check.Line))
 	}
 	return text
+}
+
+// questionText asks about the file, with something from it as the example when there is one.
+func questionText(q documents.Question) kit.Text {
+	key := "web.documents.read." + string(q.Kind)
+	if q.Kind == documents.QuestionSign && q.Example == "" {
+		return kit.Msg(key + ".plain")
+	}
+	return kit.Msg(key, i18n.Str("example", q.Example))
 }

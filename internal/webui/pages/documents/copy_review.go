@@ -28,6 +28,7 @@ var reviewCopy = i18n.Catalog{
 		"web.documents.read.order":       "Which day is {example}?",
 		"web.documents.read.decimal":     "How much is {example}?",
 		"web.documents.read.sign":        "How are purchases written, as in {example}?",
+		"web.documents.read.sign.plain":  "How are purchases written?",
 		"web.documents.read.word":        "What does “{example}” mean?",
 		"web.documents.read.word.in":     "Money in",
 		"web.documents.read.word.out":    "Money out",

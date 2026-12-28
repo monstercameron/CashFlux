@@ -41,7 +41,11 @@ func (p *ledger) splitting(ctx context.Context, open transactions.SplitForm) h.N
 		o.RemoveLabel, o.Removed = kit.Msg("web.transactions.split.none"), kit.Msg("web.transactions.did.unsplit")
 		o.Remove = func(ctx context.Context) (kernel.Receipt, error) { return p.area.Split(ctx, none) }
 	}
-	says := []design.Sentence{design.Say("web.transactions.split.whole", design.Figure("amount", design.AmountText(open.Amount), design.Plain), design.Word("payee", open.Payee))}
+	whole := design.Figure("amount", design.AmountText(open.Amount), design.Plain)
+	says := []design.Sentence{design.Say("web.transactions.split.whole", whole, design.Word("payee", open.Payee))}
+	if open.Payee == "" {
+		says = []design.Sentence{design.Say("web.transactions.split.whole.unnamed", whole)}
+	}
 	if open.AsBefore {
 		says = append(says, design.Say("web.transactions.split.before", design.Word("payee", open.Payee)))
 	}
