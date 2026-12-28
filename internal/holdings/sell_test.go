@@ -247,6 +247,23 @@ func TestSellUnknownCost(t *testing.T) {
 	}
 }
 
+// A purchase that was sold as a whole comes back as it was: without a cost when nobody has said it.
+func TestTakeBackKeepsACostUnknown(t *testing.T) {
+	p := read(t, domain.Holding{Shares: 20, Lots: []domain.Lot{
+		{ID: "a", Date: day(2025, 1, 2), Shares: 10, CostUnknown: true},
+		{ID: "b", Date: day(2026, 2, 1), Shares: 10, CostBasisMinor: 1000},
+	}})
+	for _, shares := range []string{"4", "10", "15", "20"} {
+		sale, err := p.Sell(number(t, shares), 2400, day(2026, 12, 1), OldestFirst)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if back, err := sale.back(); err != nil || !reflect.DeepEqual(back, p) {
+			t.Errorf("%s sold: took back %+v, %v; want %+v", shares, back, err, p)
+		}
+	}
+}
+
 // A sale cannot be taken back once something else has changed what it used.
 func TestCanTakeBack(t *testing.T) {
 	sold := day(2026, 12, 22)
@@ -280,6 +297,9 @@ func TestSalesInARow(t *testing.T) {
 		for i := range random.IntN(5) {
 			shares := float64(1+random.IntN(1e6)) / 1000
 			h.Lots = append(h.Lots, domain.Lot{ID: strconv.Itoa(i), Date: day(2020+random.IntN(6), 1, 1), Shares: shares, CostBasisMinor: random.Int64N(1e7)})
+			if random.IntN(8) == 0 {
+				h.Lots[i].CostUnknown, h.Lots[i].CostBasisMinor = true, 0
+			}
 			h.CostBasisMinor += h.Lots[i].CostBasisMinor
 		}
 		var err error
@@ -310,8 +330,8 @@ func TestSalesInARow(t *testing.T) {
 			cost, gain, received = cost+sale.Cost, gain+sale.Gain, received+got
 			states, sales = append(states, sale.Left), append(sales, sale)
 		}
-		if cost != *states[0].Cost || gain != received-cost {
-			t.Fatalf("round %d: cost %d of %d, gain %d of %d", round, cost, *states[0].Cost, gain, received-cost)
+		if whole := states[0].Cost; whole != nil && (cost != *whole || gain != received-cost) {
+			t.Fatalf("round %d: cost %d of %d, gain %d of %d", round, cost, *whole, gain, received-cost)
 		}
 		for i, sale := range slices.Backward(sales) {
 			back, err := sale.back()

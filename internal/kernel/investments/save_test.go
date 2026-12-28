@@ -69,6 +69,25 @@ func TestAdd(t *testing.T) {
 	}
 }
 
+// Nobody has said what the first shares cost. Selling them and taking that back leaves it so.
+func TestTakeBackKeepsACostUnknown(t *testing.T) {
+	_, api := traded(t)
+	works(t)(api.Add(t.Context(), investments.Draft{ID: "plain", AccountID: "broker", Shares: 10 * one, Bought: on(2025, 1, 1), Details: investments.Details{Name: "Plain"}}))
+	works(t)(api.Buy(t.Context(), investments.Purchase{ID: "more", HoldingID: "plain", Day: today, Shares: 10 * one, Paid: usd(1_000)}))
+	before := open(t, api, "plain")
+	order := investments.Order{ID: "s", HoldingID: "plain", Day: today, Shares: 10 * one, Received: usd(1_000), Stamp: before.Stamp}
+	works(t)(api.Sell(t.Context(), order))
+	works(t)(api.TakeBack(t.Context(), "s"))
+	after := open(t, api, "plain")
+	if after.Cost != nil || after.Gain != nil || !after.Purchases[len(after.Purchases)-1].CostUnknown && !after.Purchases[0].CostUnknown {
+		t.Errorf("cost %v, gain %v, purchases %+v", after.Cost, after.Gain, after.Purchases)
+	}
+	order.Stamp = after.Stamp
+	if outcome, err := api.PreviewSell(t.Context(), order); err != nil || outcome.Gain != nil {
+		t.Errorf("selling them again: %+v, %v", outcome, err)
+	}
+}
+
 func TestAddRefuses(t *testing.T) {
 	_, api := traded(t)
 	late := on(2026, 3, 19)

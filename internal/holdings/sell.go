@@ -231,7 +231,7 @@ func (p *Position) putBack(part Purchase) error {
 	if part.Dated() {
 		i := slices.IndexFunc(p.Purchases, func(have Purchase) bool { return have.ID == part.ID })
 		if i < 0 {
-			p.Purchases = append(p.Purchases, Purchase{ID: part.ID, Day: part.Day, Known: true, Note: part.Note})
+			p.Purchases = append(p.Purchases, Purchase{ID: part.ID, Day: part.Day, Known: part.Known, Note: part.Note})
 			i = len(p.Purchases) - 1
 		}
 		to = &p.Purchases[i]
