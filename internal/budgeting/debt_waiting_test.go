@@ -39,10 +39,10 @@ func (h *waitingHome) pay(month, day int, amount int64) {
 		Date: time.Date(2026, time.Month(month), day, 0, 0, 0, 0, time.UTC), Amount: money.New(-amount, "USD")})
 }
 
-// gone is what the budget counts in the period around a day, looked at on that day: spent, and for the bill, paid or open.
-func (h *waitingHome) gone(t *testing.T, day time.Time) (spent, bill int64, end time.Time) {
+// gone is what the budget counts in the period around a day, looked at on the day now: spent, and for the bill, paid or open.
+func (h *waitingHome) gone(t *testing.T, day, now time.Time) (spent, bill int64, end time.Time) {
 	t.Helper()
-	h.in.Period = ViewPeriod{Anchor: day, Now: day}
+	h.in.Period = ViewPeriod{Anchor: day, Now: now}
 	v := EvaluateViewBudget(h.budget, h.in)
 	if v.Error != nil || v.CommitmentError != nil {
 		t.Fatal(v.Error, v.CommitmentError)
@@ -73,46 +73,73 @@ func TestInterestWaitsInAWeekForItsBill(t *testing.T) {
 	} {
 		h := waitingHomeOf(domain.TypeCreditCard, c.period, 24)
 		c.change(h)
-		if _, bill, _ := h.gone(t, june(24)); bill != c.bill {
+		if _, bill, _ := h.gone(t, june(24), june(24)); bill != c.bill {
 			t.Errorf("%s: the bill counts %d while it is open, want %d", name, bill, c.bill)
 		}
 		h.pay(6, 24, 400_00)
-		if _, bill, _ := h.gone(t, june(25)); bill != c.bill {
+		if _, bill, _ := h.gone(t, june(25), june(25)); bill != c.bill {
 			t.Errorf("%s: the bill counts %d once it is paid, want %d", name, bill, c.bill)
 		}
 	}
 }
 
+// The bill of $400.00 is due on Wednesday, June 24. Whether it is paid in the week before or after, and in parts or with $300.00
+// more for what was bought with the card, the weeks of June count $400.00 of it, each payment in its own week.
+func TestACardIsPaidInAnotherWeekThanItsBill(t *testing.T) {
+	june := func(d int) time.Time { return time.Date(2026, 6, d, 0, 0, 0, 0, time.UTC) }
+	for name, c := range map[string]struct {
+		pays map[int]int64
+		want [3]int64 // in the weeks of June 17, 24 and 30
+	}{
+		"on its day":          {map[int]int64{24: 400_00}, [3]int64{0, 400_00, 0}},
+		"a week before":       {map[int]int64{17: 400_00}, [3]int64{400_00, 0, 0}},
+		"a week after":        {map[int]int64{30: 400_00}, [3]int64{0, 0, 400_00}},
+		"in two weeks":        {map[int]int64{17: 100_00, 24: 300_00}, [3]int64{100_00, 300_00, 0}},
+		"with what is bought": {map[int]int64{17: 300_00, 24: 400_00}, [3]int64{300_00, 100_00, 0}},
+	} {
+		h := waitingHomeOf(domain.TypeCreditCard, domain.PeriodWeekly, 24)
+		for day, amount := range c.pays {
+			h.pay(6, day, amount)
+			h.in.Transactions[len(h.in.Transactions)-1].ID = june(day).String()
+		}
+		for i, day := range []int{17, 24, 30} {
+			if _, bill, _ := h.gone(t, june(day), june(40)); bill != c.want[i] {
+				t.Errorf("%s: the week of June %d has %d for the bill, want %d", name, day, bill, c.want[i])
+			}
+		}
+	}
+}
+
 // Whatever the days of the interest and of the bill are, the weeks of half a year count together what was paid, and until then
-// never less than what was paid so far. The bills are due after the 14th, so that no period has one of July.
+// never less than what was paid so far, also when a bill is paid on another day of its month. The bills are due after the 14th, so that no period has one of July.
 func TestTheWeeksTogetherCountWhatWasPaid(t *testing.T) {
 	random := rand.New(rand.NewPCG(8, 28))
 	for range 300 {
 		kind := []domain.AccountType{domain.TypeCreditCard, domain.TypeLoan}[random.IntN(2)]
 		period := []domain.Period{domain.PeriodWeekly, domain.PeriodBiweekly}[random.IntN(2)]
 		charged, due := 1+random.IntN(28), 15+random.IntN(14)
+		pays := due - 14 + random.IntN(28-due+15) // from two weeks before it to the 28th
 		h := waitingHomeOf(kind, period, due)
 		h.budget.EffectiveFrom = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC) // a bill of December is none of its bills
 		for month := 1; month <= 6; month++ {
-			if month < 6 || charged <= due { // the bill of July pays for what comes after that of June
+			if month < 6 || charged <= pays { // the bill of July pays for what comes after that of June
 				h.charge(month, charged, "Interest", int64(random.IntN(150_00)))
 			}
-			h.pay(month, due, 400_00)
+			h.pay(month, pays, 400_00)
 		}
 		counted, paid, month := int64(0), int64(0), 1
 		for day := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC); day.Month() < time.July; {
-			_, _, end := h.gone(t, day)
-			spent, bill, _ := h.gone(t, end.AddDate(0, 0, -1))
-			for counted += spent + bill; month <= 6 && time.Date(2026, time.Month(month), due, 0, 0, 0, 0, time.UTC).Before(end); month++ {
+			spent, bill, end := h.gone(t, day, time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC))
+			for counted += spent + bill; month <= 6 && time.Date(2026, time.Month(month), pays, 0, 0, 0, 0, time.UTC).Before(end); month++ {
 				paid += 400_00
 			}
 			if counted < paid {
-				t.Fatalf("%s, %s, interest on day %d, bill on day %d: before %v they count %d of %d", kind, period, charged, due, end, counted, paid)
+				t.Fatalf("%s, %s, interest on day %d, paid on day %d: before %v they count %d of %d", kind, period, charged, pays, end, counted, paid)
 			}
 			day = end
 		}
 		if counted != 6*400_00 {
-			t.Fatalf("%s, %s, interest on day %d, bill on day %d: they count %d, want %d", kind, period, charged, due, counted, 6*400_00)
+			t.Fatalf("%s, %s, interest on day %d, paid on day %d: they count %d, want %d", kind, period, charged, pays, counted, 6*400_00)
 		}
 	}
 }

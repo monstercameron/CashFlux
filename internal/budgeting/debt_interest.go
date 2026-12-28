@@ -51,7 +51,7 @@ func (one billCounter) pay(recurrings []domain.Recurring, posted []domain.Transa
 		if err != nil {
 			return 0, err
 		}
-		waiting, err := one.waiting(byID[debtID], recurrings, known, start, code, rates)
+		waiting, err := one.waiting(byID[debtID], recurrings, known, byID, start, code, rates)
 		if err != nil {
 			return 0, err
 		}
@@ -68,7 +68,7 @@ func (one billCounter) pay(recurrings []domain.Recurring, posted []domain.Transa
 		bill := countedBill{Recurring: r}
 		if !r.Smooths() {
 			var err error
-			if bill.paid, err = payBill(one.budget, recurrings, posted, claimed, known.Accounts, byID, r, start, end, code, rates); err != nil {
+			if bill.paid, err = one.paidIn(r, recurrings, posted, claimed, known, byID, start, end, code, rates); err != nil {
 				return nil, nil, err
 			}
 			if bill.paid.interest, err = interest.from(bill.paid.debt.id, bill.paid.towards); err != nil {
