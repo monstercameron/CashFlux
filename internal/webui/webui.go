@@ -61,6 +61,22 @@ type Options struct {
 	Shared documents.SharedStore
 	// made is for tests, which wait until what a window loads is there and drawn.
 	made func(ctx context.Context)
+	// texts is for tests, which open the app many hundred times: it gives them the texts that were built
+	// first. Nil builds them, as it has to be in a browser, where languages are added to them later.
+	texts func(build func() *i18n.Bundle) *i18n.Bundle
+}
+
+// words are the texts of the app: those of the given pages and parts, in every language that is there from the start.
+func (o Options) words(copy []i18n.Catalog) *i18n.Bundle {
+	build := func() *i18n.Bundle {
+		texts := design.Bundle(copy...)
+		initLanguages(texts)
+		return texts
+	}
+	if o.texts != nil {
+		return o.texts(build)
+	}
+	return build()
 }
 
 // New returns the app on a host. commits must be one of the host's observers.
@@ -114,8 +130,7 @@ func New(host *apphost.Host, commits *design.Commits, o Options) *app.App {
 	// Fallback when no route matches; /{rest...} handles unknown paths inside the kept frame.
 	mux.NotFound(missing)
 	var translate func(string, ...any) string
-	bundle, translate = design.Bundle(copy...), Translated(o.Translate)
-	initLanguages(bundle)
+	bundle, translate = o.words(copy), Translated(o.Translate)
 	drawn := o.Drawn
 	if drawn == nil {
 		drawn = func() {}

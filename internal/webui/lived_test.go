@@ -18,6 +18,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/routines"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/testkit"
 	"html"
 	"io"
@@ -345,6 +346,21 @@ func (tb quietTB) Errorf(format string, args ...any) {
 	tb.TB.Errorf(format, args...)
 }
 
+// kernelWords are the words of the kernel, and appTexts those of the app in all languages. They never change and are
+// some megabytes, so that all windows of all tests share them: one copy for each window took 18 GB in the end.
+var (
+	kernelWords = sync.OnceValue(words.DefaultBundle)
+	appTexts    struct {
+		sync.Once
+		*i18n.Bundle
+	}
+)
+
+func sameTexts(build func() *i18n.Bundle) *i18n.Bundle {
+	appTexts.Do(func() { appTexts.Bundle = build() })
+	return appTexts.Bundle
+}
+
 func (c *lived) open(tb testing.TB, address, tongue string) *livedScreen {
 	tb.Helper()
 	return c.openOn(tb, address, tongue, func(*testkit.Env) {})
@@ -360,10 +376,10 @@ func (c *lived) openOn(tb testing.TB, address, tongue string, set func(*testkit.
 		}
 	}
 	design.SetLanguage(tongue)
-	english := words.DefaultBundle()
 	var waits *rest
 	ui := New(c.host, c.commits, Options{
-		Translate: func(key string, args ...any) string { return english.T(words.English, key, args...) },
+		Translate: func(key string, args ...any) string { return kernelWords().T(words.English, key, args...) },
+		texts:     sameTexts,
 		made:      func(ctx context.Context) { waits = newRest(ctx) },
 	})
 	env := testkit.New(quietTB{tb}, testkit.WithApp(ui), testkit.InitialURL(address), testkit.WithLocale(tongue))
