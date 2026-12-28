@@ -190,6 +190,7 @@ func (p *page) keyRow(ctx context.Context, now settings.Service) design.Row {
 	row := design.Row{ID: keyDrawer, Title: i18n.T(ctx, "web.settings.ai.key"), Detail: i18n.T(ctx, "web.settings.ai.key.none")}
 	if !hasKey(now) {
 		row.Actions = []widgets.Action{button("key-add", "web.settings.ai.key.add", p.open(keyDrawer))}
+		row.ActionLabels = []kit.Text{actionOf(ctx, row.Actions[0].Label, row.Title)}
 		return row
 	}
 	keyWords(ctx, &row, now.KeyEnd, now.Untested)
@@ -208,6 +209,7 @@ func (p *page) jevRow(ctx context.Context, now settings.Service) design.Row {
 	row := design.Row{ID: jevDrawer, Title: i18n.T(ctx, "web.settings.ai.jevKey"), Detail: i18n.T(ctx, "web.settings.ai.key.none")}
 	if !hasJevKey(now.Jev) {
 		row.Actions = []widgets.Action{button("jev-add", "web.settings.ai.key.add", p.open(jevDrawer))}
+		row.ActionLabels = []kit.Text{actionOf(ctx, row.Actions[0].Label, row.Title)}
 		return row
 	}
 	keyWords(ctx, &row, now.Jev.KeyEnd, now.Jev.Untested)

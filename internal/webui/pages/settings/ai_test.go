@@ -174,6 +174,17 @@ func noKeys(t *testing.T) func(*fake) {
 	}
 }
 
+// Two keys can be missing. In a list of the buttons alone, as a screen reader gives it, each says which it adds.
+func TestEachMissingKeyHasAButtonOfItsOwn(t *testing.T) {
+	s, _ := open(t, "/settings?view=ai", noKeys(t))
+	s.WaitFor("the keys", has(s, "Key for Jev"))
+	for _, name := range []string{"Add key: Key for the AI service", "Add key: Key for Jev"} {
+		if len(s.QueryAll(`button[aria-label="`+name+`"]`)) != 1 {
+			t.Errorf("no button is called %q", name)
+		}
+	}
+}
+
 // Turning a service on without a key asks for the key first, and is done in one go.
 func TestSwitchesAskForAKey(t *testing.T) {
 	s, api := open(t, "/settings?view=ai", noKeys(t))
