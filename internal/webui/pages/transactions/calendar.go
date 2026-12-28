@@ -120,20 +120,7 @@ func (p *ledger) month(ctx context.Context, s rx.Getter[sheet], sel *daySelectio
 			)
 		},
 		WeekContent: func(ctx context.Context, first a11y.CalendarDate) h.Node {
-			return h.Text(func(t *rx.Track) string {
-				week := sumOn(s(t).calendar.Weeks, first.ISO())
-				if week.Count == 0 {
-					return i18n.T(ctx, "web.transactions.cal.quiet")
-				}
-				amount := design.Whole(week.Total.Amount)
-				if len(week.Total.Missing) > 0 {
-					amount += " " + i18n.T(ctx, "web.transactions.strip.without", i18n.Str("currencies", strings.Join(week.Total.Missing, ", ")))
-				}
-				if !p.phone(t) {
-					return amount // the column is called Week
-				}
-				return i18n.T(ctx, "web.transactions.cal.week", i18n.Str("amount", amount))
-			})
+			return h.Text(func(t *rx.Track) string { return weekText(ctx, sumOn(s(t).calendar.Weeks, first.ISO()), p.phone(t)) })
 		},
 	}
 	cal := design.ByDay(func(t *rx.Track) time.Time { return s(t).Today }, func(ctx context.Context, today time.Time) h.Node {
@@ -149,6 +136,21 @@ func (p *ledger) month(ctx context.Context, s rx.Getter[sheet], sel *daySelectio
 		cal,
 		h.P(h.Data(design.CalendarHelpAttr, "true"), kit.Msg("web.transactions.cal.hint").Node(ctx)),
 	)
+}
+
+// weekText says what a week came to. Its column is called Week, so only a phone names it again.
+func weekText(ctx context.Context, week transactions.DaySum, phone bool) string {
+	if week.Count == 0 {
+		return i18n.T(ctx, "web.transactions.cal.quiet")
+	}
+	amount := design.Whole(week.Total.Amount)
+	if len(week.Total.Missing) > 0 {
+		amount += " " + i18n.T(ctx, "web.transactions.strip.without", i18n.Str("currencies", strings.Join(week.Total.Missing, ", ")))
+	}
+	if !phone {
+		return amount
+	}
+	return i18n.T(ctx, "web.transactions.cal.week", i18n.Str("amount", amount))
 }
 
 // sumOn is what the day came to, or the week that begins with it; empty without a transaction.
