@@ -5,7 +5,8 @@ Whole-budget summary arithmetic ("all spending budgets as one"):
 - Limit, Spent, Left, Bills, PaidByTransfer, free, PerDay (floor daily guidance),
   EndsWith, and Lasts;
 - runsOutAfter: first remaining day whose cumulative running total exceeds Limit;
-- what was added to one period counts in a window as the limit of that period does (budgeting.RaiseInWindow);
+- what was added to one period, or carried into it, counts in a window as the limit of that period does
+  (budgeting.RaiseInWindow);
 - wholeLimit across multiple overlapping periods (carry-in counted only on the first period).
 
 Go: internal/kernel/budgets/whole.go (whole, spendWhole, runsOutAfter, wholeLimit).
@@ -327,7 +328,7 @@ theorem otherAt_mono (rest initBills : Int) (den : Nat) (steps : List DayStep)
   simp only [Option.map_some, Option.getD_some]
   omega
 
-/-! ### What was added to one period, in the days of a window (`budgeting.RaiseInWindow`) -/
+/-! ### What was added to one period or carried into it, in the days of a window (`budgeting.RaiseInWindow`) -/
 
 /-- `monthParts` of `internal/budgeting/plan_spans.go`: it is divided by the days of every month. -/
 def monthParts : Nat := 377580
@@ -379,24 +380,23 @@ theorem raise_move_cancels (by_ : Int) (perYear whole days : Nat) (months : List
 
 /-! ### `wholeLimit` across several overlapping periods -/
 
-/-- One period of a budget overlapping the viewed window `[p.from, p.to)`. `raised` is `raiseInWindow` of its boost. -/
+/-- One period of a budget overlapping the viewed window `[p.from, p.to)`. `raised` is `raiseInWindow` of its boost, and
+`carry` that of what was carried into it. -/
 structure PeriodAdj where
   valid : Bool
   raised : Int
   hasCarry : Bool
   carry : Int
-  overlapDays : Nat
-  periodDays : Nat
   deriving DecidableEq, Repr
 
-/-- Extra limit (what was added, and the first period's carry-in by its overlap days) across a budget's
+/-- Extra limit (what was added, and what was carried into the first period) across a budget's
 overlapping periods. Mirrors the inner `for first := true` loop of `picture.wholeLimit`. -/
 def wholeLimitWalk : Bool → List PeriodAdj → Int
   | _, [] => 0
   | first, p :: rest =>
     let cur :=
       if !p.valid then 0
-      else p.raised + if first && p.hasCarry then round (p.carry * (p.overlapDays : Int)) p.periodDays else 0
+      else p.raised + if first && p.hasCarry then p.carry else 0
     cur + wholeLimitWalk false rest
 
 /-- Total `wholeLimit` across all spending budgets: `WindowPlan` plus what was added to each budget's periods
@@ -404,17 +404,20 @@ and first-period carry-in. Mirrors `picture.wholeLimit`. -/
 def wholeLimitTotal (planned : Int) (budgets : List (List PeriodAdj)) : Int :=
   planned + (budgets.map (wholeLimitWalk true)).sum
 
-/-- **Single full-period exactness.** For a single valid period filling the view
-(`overlapDays = periodDays > 0`), `wholeLimitTotal` equals `planned + raised + carry`
-(matching `Line.Limit = Base + Raised + CarriedIn`). -/
+/-- **Single full-period exactness.** For a single valid period filling the view, for which `raise_whole_period` says
+that both count in full, `wholeLimitTotal` equals `planned + boost + carry` (matching
+`Line.Limit = Base + Raised + CarriedIn`). -/
 theorem wholeLimit_single_full (planned : Int) (p : PeriodAdj)
-    (hv : p.valid = true) (hfull : p.overlapDays = p.periodDays) (hpos : 0 < p.periodDays) :
+    (hv : p.valid = true) (boost carry : Int) (perYear days k : Nat) (months : List (Nat × Nat))
+    (hd : 0 < days) (hk : perYear * k = 12) (hparts : windowParts months = k * monthParts)
+    (hr : p.raised = raiseInWindow boost perYear days days months)
+    (hc : p.carry = raiseInWindow carry perYear days days months) :
     wholeLimitTotal planned [[p]] =
-    planned + p.raised + if p.hasCarry then p.carry else 0 := by
+    planned + boost + if p.hasCarry then carry else 0 := by
+  rw [raise_whole_period _ perYear days k months hd hk hparts] at hr hc
   unfold wholeLimitTotal
   simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, wholeLimitWalk,
-    hv, Bool.not_true, Bool.false_eq_true, ↓reduceIte, Bool.true_and, hfull]
-  rw [round_exact _ p.periodDays hpos]
+    hv, Bool.not_true, Bool.false_eq_true, ↓reduceIte, Bool.true_and, hr, hc]
   omega
 
 /-- **Later periods never add carry-in again.** Carry-in on any period after the first
@@ -427,25 +430,22 @@ theorem wholeLimit_later_ignores_carry (p0 p1 : PeriodAdj) (rest : List PeriodAd
   simp only [wholeLimitWalk, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
 
 /-- **Zero adjustments preserve WindowPlan.** When nothing was added to any overlapping period
-and there is zero carry-in (with positive `periodDays`), `wholeLimitTotal` equals `planned`. -/
+and there is zero carry-in, `wholeLimitTotal` equals `planned`. -/
 theorem wholeLimit_zero_adj (planned : Int) (budgets : List (List PeriodAdj))
-    (hzero : ∀ ps ∈ budgets, ∀ p ∈ ps, p.raised = 0 ∧ p.carry = 0 ∧ 0 < p.periodDays) :
+    (hzero : ∀ ps ∈ budgets, ∀ p ∈ ps, p.raised = 0 ∧ p.carry = 0) :
     wholeLimitTotal planned budgets = planned := by
   have hwalk : ∀ (first : Bool) (ps : List PeriodAdj),
-      (∀ p ∈ ps, p.raised = 0 ∧ p.carry = 0 ∧ 0 < p.periodDays) →
+      (∀ p ∈ ps, p.raised = 0 ∧ p.carry = 0) →
       wholeLimitWalk first ps = 0 := by
     intro first ps hp
     induction ps generalizing first with
     | nil => rfl
     | cons p rest ih =>
-      obtain ⟨hb, hc, hd⟩ := hp p (by simp)
+      obtain ⟨hb, hc⟩ := hp p (by simp)
       have hr := ih false (fun x hx => hp x (by simp [hx]))
-      have h0 : round 0 p.periodDays = 0 := by
-        have := round_exact 0 p.periodDays hd
-        simpa using this
       unfold wholeLimitWalk
       rw [hr, hb, hc]
-      cases p.valid <;> cases first <;> cases p.hasCarry <;> simp [h0]
+      cases p.valid <;> cases first <;> cases p.hasCarry <;> simp
   have hmap : (budgets.map (wholeLimitWalk true)).sum = 0 := by
     induction budgets with
     | nil => simp

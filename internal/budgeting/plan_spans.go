@@ -87,8 +87,8 @@ func sameAmount(b domain.Budget, one, other time.Time) bool {
 // monthParts is divided by the days of every month, so that parts of different months add up exactly.
 const monthParts = 28 * 29 * 30 * 31 / 2
 
-// RaiseInWindow returns how much of what was added to one period of a budget, or taken from it, belongs to the days from
-// one day to before another. It counts as the limit of the period does in the plan of a month: every month has the same
+// RaiseInWindow returns how much of what was added to one period of a budget, taken from it or carried into it belongs to
+// the days from one day to before another. It counts as the limit of the period does in the plan of a month: every month has the same
 // part of a year, and the days of a month have equal parts of that. A period that was cut short has its limit for its
 // days, but all that was added to it, so that counts for as many days as a whole one has.
 func RaiseInWindow(b domain.Budget, by money.Money, start, end, from, to time.Time) (money.Money, error) {

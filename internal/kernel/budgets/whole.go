@@ -147,20 +147,16 @@ func (p picture) wholeLimit(r kernel.Reader, plans []budgeting.Status) (kernel.T
 }
 
 // periodExtra returns what the days in view have of what was added to a period, and of what was carried into it when it
-// is the first one. What was added counts as the limit does, and what was carried in by its days.
+// is the first one. Both count as the limit does.
 func (p picture) periodExtra(v budgeting.ViewBudget, first bool) (money.Money, error) {
-	added, err := budgeting.RaiseInWindow(v.Budget, money.New(v.Boost, v.Status.Limit.Currency), v.Start, v.End, p.from, p.to)
+	inView := func(by money.Money) (money.Money, error) {
+		return budgeting.RaiseInWindow(v.Budget, by, v.Start, v.End, p.from, p.to)
+	}
+	added, err := inView(money.New(v.Boost, v.Status.Limit.Currency))
 	if err != nil || !first || !v.HasCarry {
 		return added, err
 	}
-	start, end := v.Start, v.End
-	if start.Before(p.from) {
-		start = p.from
-	}
-	if end.After(p.to) {
-		end = p.to
-	}
-	carried, err := v.Carry.MulDiv(int64(dateutil.DaysBetween(start, end)), int64(dateutil.DaysBetween(v.Start, v.End)), money.RoundHalfAwayFromZero)
+	carried, err := inView(v.Carry)
 	if err != nil {
 		return money.Money{}, err
 	}

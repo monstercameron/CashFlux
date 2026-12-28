@@ -113,9 +113,9 @@ def wholeLimitVectors : List String :=
     let ov2 := if (len - ov0) % 7 == 0 then 7 else (len - ov0) % 7
     let week (by_ : Int) (d : Nat) := raiseInWindow by_ 52 7 7 [(d, len)]
     let ps : List PeriodAdj :=
-      [ ⟨true, week b0 ov0, hasC0, c0, ov0, 7⟩,
-        ⟨true, week b1 7,   true,  c1, 7,   7⟩,
-        ⟨true, week b2 ov2, true,  c2, ov2, 7⟩ ]
+      [ ⟨true, week b0 ov0, hasC0, week c0 ov0⟩,
+        ⟨true, week b1 7,   true,  week c1 7⟩,
+        ⟨true, week b2 ov2, true,  week c2 ov2⟩ ]
     let tot := wholeLimitTotal pl [ps]
     s!"1\t{pl}\t{len}\t{b0}\t{c0}\t{bool01 hasC0}\t{ov0}\t{b1}\t{c1}\t{b2}\t{c2}\t{ov2}\t{tot}\t{cur}"
 
