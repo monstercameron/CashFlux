@@ -98,10 +98,10 @@ const Would
 const Yearly
 func (r OldRun) Idle() bool
 func Invariants() []kernel.Hook
-func New(k *kernel.Kernel) API
-func NewOld(k *kernel.Kernel) OldAPI
+func New(k *kernel.Kernel, book BookDue) API
+func NewOld(k *kernel.Kernel, book BookDue) OldAPI
 func Quietly(ctx context.Context) context.Context
-func Reactions() []kernel.Hook
+func Reactions(book BookDue, earlier []kernel.Hook) []kernel.Hook
 type API interface {
 // Page returns the workflows, what they did last and what went wrong.
 Page(ctx context.Context) (Page, error)
@@ -147,7 +147,7 @@ Run(ctx context.Context, workflowID, pressID string) (Ran, error)
 // done again by itself for that day or that due date; Run still does it. A member who may only
 // look gets kernel.ErrForbidden.
 //
-// It leaves two things to the caller: the work that a run asked other parts of the app for, and
+// It leaves two things to the caller: the question that a run has for the assistant, and
 // RoundUpID and SpareMoneyID, which accounts carries out.
 RunDue(ctx context.Context) (Due, error)
 }
@@ -179,6 +179,7 @@ Amount*money.Money
 Stepint
 }
 type ActionKind = workflow.ActionKind
+type BookDue func(tx *kernel.Tx) (int, error)
 type Cadence = domain.RecurringCadence
 type Category struct{ ID, Name string }
 type Change struct {

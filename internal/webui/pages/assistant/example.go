@@ -328,6 +328,13 @@ func (e *example) SetHelper(_ context.Context, id string, often assistant.Often)
 	return e.helper(id, func(h *assistant.Helper) { h.Often = often })
 }
 
+func (e *example) SwitchOn(ctx context.Context, id string, share assistant.Share, often assistant.Often) (kernel.Receipt, error) {
+	if receipt, err := e.Allow(ctx, id, share); err != nil {
+		return receipt, err
+	}
+	return e.SetHelper(ctx, id, often)
+}
+
 func (e *example) SetDigest(_ context.Context, often assistant.Often) (kernel.Receipt, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()

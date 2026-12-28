@@ -60,6 +60,7 @@ func (tx *Tx) Actor() Actor
 func (tx *Tx) Before() Reader
 func (tx *Tx) Context() context.Context
 func (tx *Tx) Exact(record RecordRef, table string) (bool, error)
+func (tx *Tx) Follow(do func() error, reactions []Hook) error
 func (tx *Tx) Notify(code string, args ...any)
 func (tx *Tx) Now() time.Time
 func (tx *Tx) PutsBack(records ...RecordRef) (bool, error)
@@ -427,6 +428,7 @@ reversingbool// the command is an undo: reactions stay out of it
 wholebool// the command puts another household in place, or takes that back
 undoes[]string// the entries that an undo takes back
 later*Later// what Since found
+frommap[recordKey]*staged// while Follow runs reactions: what was staged before what they look at
 byKeymap[recordKey]*staged
 order[]*staged
 notices[]Notice

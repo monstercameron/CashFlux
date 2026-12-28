@@ -74,11 +74,13 @@ func TestAPurchaseAndWhatItStartsAreSavedTogether(t *testing.T) {
 }
 
 func TestTakingAPurchaseBackTakesBackWhatItStarted(t *testing.T) {
-	f, api := household(t, flow("sort", workflow.TriggerTxnAdded, todo("Look"), does(workflow.Action{Kind: workflow.ActionPostRecurring})))
+	f, api := working(t, func(tx *kernel.Tx) (int, error) {
+		return 1, kernel.Put(tx, kernel.Transactions, purchase("rent", "Rent", -900))
+	}, flow("sort", workflow.TriggerTxnAdded, todo("Look"), does(workflow.Action{Kind: workflow.ActionPostRecurring})))
 	receipt := put(t, f, kernel.Transactions, purchase("1", "Shop", -100))
-	errands := must[[]workflows.Errand](t)(api.Errands(t.Context()))
-	must[kernel.Receipt](t)(api.Begin(t.Context(), errands[0]))
-	must[kernel.Receipt](t)(api.Finish(t.Context(), errands[0], ""))
+	if len(kerneltest.All(t, f, kernel.Transactions)) != 2 || len(must[[]workflows.Errand](t)(api.Errands(t.Context()))) != 0 {
+		t.Error("what is due was not booked in the same step")
+	}
 	if _, err := f.Kernel.Undo(t.Context(), receipt); err != nil {
 		t.Fatal(err)
 	}
@@ -439,5 +441,19 @@ func TestTheEverydayAmountGoingOverCountsOnce(t *testing.T) {
 	}
 	if n := len(kerneltest.All(t, f, kernel.Tasks)); n != 1 {
 		t.Errorf("%d to-dos after the second run", n)
+	}
+}
+
+// TestARunThatBreaksInTheMiddleLeavesNothing fails when a run keeps what it did before it broke off, or its record.
+func TestARunThatBreaksInTheMiddleLeavesNothing(t *testing.T) {
+	odd := errors.New("odd")
+	f, api := working(t, func(tx *kernel.Tx) (int, error) {
+		return 0, errors.Join(kernel.Put(tx, kernel.Transactions, purchase("rent", "Rent", -900)), odd)
+	}, flow("w", workflow.TriggerManual, todo("Look"), does(workflow.Action{Kind: workflow.ActionPostRecurring})))
+	if _, err := api.Run(t.Context(), "press", "w"); !errors.Is(err, odd) {
+		t.Errorf("it says %v", err)
+	}
+	if len(kerneltest.All(t, f, kernel.Tasks)) != 0 || len(kerneltest.All(t, f, kernel.Transactions)) != 0 || len(page(t, api).Runs) != 0 {
+		t.Error("something stayed behind")
 	}
 }

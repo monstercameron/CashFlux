@@ -4,6 +4,7 @@ package kernel
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -186,15 +187,19 @@ func (tx *Tx) staged() map[recordKey]*staged {
 	return out
 }
 
+// beforeIn returns the record as it was when staged gave earlier, or before the command when it was not staged then.
+func (s *staged) beforeIn(earlier map[recordKey]*staged) json.RawMessage {
+	if e, ok := earlier[s.recordKey]; ok {
+		return e.after
+	}
+	return s.before
+}
+
 // since returns what was changed after staged gave earlier.
 func (tx *Tx) since(earlier map[recordKey]*staged) []Change {
 	var out []Change
 	for _, s := range tx.order {
-		before := s.before
-		if e, ok := earlier[s.recordKey]; ok {
-			before = e.after
-		}
-		if !sameRecord(before, s.after) {
+		if before := s.beforeIn(earlier); !sameRecord(before, s.after) {
 			out = append(out, Change{Table: s.table, ID: s.id, Before: before, After: s.after})
 		}
 	}

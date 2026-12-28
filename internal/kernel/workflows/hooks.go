@@ -17,14 +17,15 @@ import (
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
 
-// Reactions returns the consequences this area adds to other areas' commands.
-func Reactions() []kernel.Hook {
+// Reactions returns the consequences this area adds to other areas' commands. earlier are the reactions that have
+// their turn before: they follow what a workflow does then, as they follow what one does that a person starts.
+func Reactions(book BookDue, earlier []kernel.Hook) []kernel.Hook {
 	return []kernel.Hook{{
 		Name: "workflows.start",
 		Tables: []string{
 			kernel.Transactions.Table(), kernel.Budgets.Table(), kernel.Goals.Table(), kernel.TxnLinks.Table(),
 		},
-		Run: start,
+		Run: func(tx *kernel.Tx) error { return start(tx, book, earlier) },
 	}}
 }
 
@@ -42,14 +43,14 @@ func isQuiet(ctx context.Context) bool { return ctx.Value(quietKey{}) != nil }
 // start carries out the workflows that wait for what the command did. The three events are looked
 // at once and in this order, so a purchase that a workflow puts in a category can push the budget
 // of that category over its limit, but nothing comes round again.
-func start(tx *kernel.Tx) error {
+func start(tx *kernel.Tx, book BookDue, earlier []kernel.Hook) error {
 	if err := goWithPurchases(tx); err != nil {
 		return err
 	}
 	if isQuiet(tx.Context()) {
 		return nil
 	}
-	e := newEngine(tx)
+	e := newEngine(tx, book)
 	for _, step := range []struct {
 		event workflow.TriggerKind
 		run   func(*engine, []workflow.Workflow) error
@@ -65,7 +66,7 @@ func start(tx *kernel.Tx) error {
 		if len(flows) == 0 {
 			continue
 		}
-		if err := step.run(e, flows); err != nil {
+		if err := tx.Follow(func() error { return step.run(e, flows) }, earlier); err != nil {
 			return err
 		}
 	}

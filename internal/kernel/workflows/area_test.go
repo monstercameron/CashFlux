@@ -23,7 +23,7 @@ import (
 func members(t *testing.T, flows ...workflow.Workflow) (*kerneltest.Fixture, workflows.API) {
 	t.Helper()
 	f, _ := household(t, flows...)
-	return f, workflows.New(f.Kernel)
+	return f, workflows.New(f.Kernel, alone)
 }
 
 func short(code string) string { return strings.TrimPrefix(code, "workflows.problem.") }
@@ -137,7 +137,7 @@ func TestReadyWorkflowsSayWhatTheyWouldDo(t *testing.T) {
 			t.Errorf("%s: got %+v\nwant %+v", id, got, draft)
 		}
 	}
-	if ran := must[workflows.OldRan](t)(workflows.NewOld(f.Kernel).RunDue(t.Context())); len(ran.Runs) != 0 {
+	if ran := must[workflows.OldRan](t)(workflows.NewOld(f.Kernel, alone).RunDue(t.Context())); len(ran.Runs) != 0 {
 		t.Errorf("a new one ran at once: %+v", ran.Runs)
 	}
 }

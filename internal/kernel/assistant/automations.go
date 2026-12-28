@@ -281,33 +281,53 @@ func (s service) allowHelper(tx *kernel.Tx, id string, share Share, service stri
 
 func (s service) SetHelper(ctx context.Context, id string, often Often) (kernel.Receipt, error) {
 	service := s.identity(ctx)
-	receipt, err := s.do(ctx, "helper", kernel.EditRecords, func(tx *kernel.Tx) error {
-		b, err := readBooks(tx, tx.Now())
-		if err != nil {
-			return err
-		}
-		h, err := b.helper(id)
-		if err != nil {
-			return err
-		}
-		choices := []Often{Never, Daily, Weekly, Monthly}
-		if h.kind == HelperWorkflow {
-			choices = []Often{Never, WithWorkflow}
-		}
-		switch {
-		case !slices.Contains(choices, often):
-			return kernel.ErrInvalid
-		case often != Never && (!covers(h.share, h.least) || h.moved(service)):
-			return problem("often", ProblemShare)
-		case often == h.often:
-			return nil
-		}
-		return setHelper(tx, id, func(agreed *smart.Helper) { agreed.Often, agreed.Since = string(often), tx.Now().Unix() })
-	})
+	receipt, err := s.do(ctx, "helper", kernel.EditRecords, func(tx *kernel.Tx) error { return setOften(tx, id, often, service) })
 	if err == nil && often == Never {
 		s.running.withdraw(id, Nothing)
 	}
 	return receipt, err
+}
+
+func (s service) SwitchOn(ctx context.Context, id string, share Share, often Often) (kernel.Receipt, error) {
+	if !isShare(share) || often == Never {
+		return kernel.Receipt{}, kernel.ErrInvalid
+	}
+	service := s.identity(ctx)
+	receipt, err := s.do(ctx, "switch-on", kernel.EditRecords, func(tx *kernel.Tx) error {
+		if err := s.allowHelper(tx, id, share, service); err != nil {
+			return err
+		}
+		return setOften(tx, id, often, service)
+	})
+	if err == nil {
+		s.running.withdraw(id, share)
+	}
+	return receipt, err
+}
+
+// setOften keeps how often a helper runs, which it may once it may see what it needs.
+func setOften(tx *kernel.Tx, id string, often Often, service string) error {
+	b, err := readBooks(tx, tx.Now())
+	if err != nil {
+		return err
+	}
+	h, err := b.helper(id)
+	if err != nil {
+		return err
+	}
+	choices := []Often{Never, Daily, Weekly, Monthly}
+	if h.kind == HelperWorkflow {
+		choices = []Often{Never, WithWorkflow}
+	}
+	switch {
+	case !slices.Contains(choices, often):
+		return kernel.ErrInvalid
+	case often != Never && (!covers(h.share, h.least) || h.moved(service)):
+		return problem("often", ProblemShare)
+	case often == h.often:
+		return nil
+	}
+	return setHelper(tx, id, func(agreed *smart.Helper) { agreed.Often, agreed.Since = string(often), tx.Now().Unix() })
 }
 
 func (s service) SetDigest(ctx context.Context, often Often) (kernel.Receipt, error) {

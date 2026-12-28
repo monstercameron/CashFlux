@@ -24,8 +24,12 @@ type area struct{ s service }
 
 var _ API = area{}
 
+// BookDue books the bills and income that are due and book themselves, and returns how many. That is the work of
+// another area, done in the step that saves the run, so that all of a run is one change.
+type BookDue func(tx *kernel.Tx) (int, error)
+
 // New returns the workflows of a household.
-func New(k *kernel.Kernel) API { return area{service{k}} }
+func New(k *kernel.Kernel, book BookDue) API { return area{service{k, book}} }
 
 // mostRunsOfOne is how many runs a page of one workflow lists.
 const mostRunsOfOne = 5
@@ -494,7 +498,7 @@ func (a area) Run(ctx context.Context, workflowID, pressID string) (Ran, error) 
 		case w.Trigger.Kind == workflow.TriggerTxnAdded:
 			return refused("start.kind", ProblemNeedsTransaction)
 		}
-		e := newEngine(tx)
+		e := newEngine(tx, a.s.book)
 		at := occasion{event: workflow.TriggerManual, runID: pressID}
 		run, err := e.run(w, at)
 		if isBroken(err) {

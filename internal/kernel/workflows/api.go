@@ -66,7 +66,7 @@ type API interface {
 	// done again by itself for that day or that due date; Run still does it. A member who may only
 	// look gets kernel.ErrForbidden.
 	//
-	// It leaves two things to the caller: the work that a run asked other parts of the app for, and
+	// It leaves two things to the caller: the question that a run has for the assistant, and
 	// RoundUpID and SpareMoneyID, which accounts carries out.
 	RunDue(ctx context.Context) (Due, error)
 }
@@ -345,7 +345,8 @@ type Effect struct {
 	Count int
 }
 
-// Ran is the outcome of Run. The receipt can be undone as one change.
+// Ran is the outcome of Run. The receipt can be undone as one change, with the bills that the run booked. A question
+// that it asked the assistant stays asked.
 type Ran struct {
 	kernel.Receipt
 	Run Run

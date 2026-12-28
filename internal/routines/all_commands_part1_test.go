@@ -581,6 +581,11 @@ func commandCasesPart1() map[string]cmdCase {
 				return env.host.Assistant.SetHelper(t.Context(), string(assistant.HelperWeek), assistant.Weekly)
 			},
 		},
+		"Assistant.SwitchOn": {
+			run: func(t *testing.T, env *cmdEnv) (kernel.Receipt, error) {
+				return env.host.Assistant.SwitchOn(t.Context(), string(assistant.HelperWeek), assistant.Detail, assistant.Weekly)
+			},
+		},
 		"Assistant.SetDigest": {
 			run: func(t *testing.T, env *cmdEnv) (kernel.Receipt, error) {
 				return env.host.Assistant.SetDigest(t.Context(), assistant.Weekly)

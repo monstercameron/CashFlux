@@ -45,7 +45,7 @@ func plants(on bool) workflow.Workflow {
 // openKernel opens the workflows of a household in the kernel.
 func openKernel(t *testing.T, app *webuitest.App, address string) *webuitest.Screen {
 	t.Helper()
-	areas := page.Areas{Made: asMember{page.Example(), app.Kernel}, Workflows: workflows.New(app.Kernel)}
+	areas := page.Areas{Made: asMember{page.Example(), app.Kernel}, Workflows: workflows.New(app.Kernel, nil)}
 	return app.Open(t, "/studio", address, page.Page(areas), page.Copy)
 }
 

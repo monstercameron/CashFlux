@@ -210,8 +210,8 @@ func New(app *appstate.App, options Options) (*Host, error) {
 		Studio:        studio.New(k, studioDeeds(k)),
 		Tasks:         tasks.New(k),
 		Transactions:  transactions.NewWithDesk(k, desk),
-		Workflows:     workflows.New(k),
-		OldWorkflows:  workflows.NewOld(k),
+		Workflows:     workflows.New(k, recurring.BookDue),
+		OldWorkflows:  workflows.NewOld(k, recurring.BookDue),
 
 		OldDebt: debt.NewOld(k),
 

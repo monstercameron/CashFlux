@@ -37,7 +37,7 @@ func TestADamagedWorkflowCanOnlyBeDeleted(t *testing.T) {
 	refusal := []string{"id " + workflows.ProblemDamaged}
 	draft := formOf(t, api, workflows.Seed{WorkflowID: "sort"}).Draft
 	draft.ID = "odd"
-	old := workflows.NewOld(f.Kernel)
+	old := workflows.NewOld(f.Kernel, alone)
 	for name, err := range map[string]error{
 		"form":     second(api.Form(t.Context(), workflows.Seed{WorkflowID: "odd"})),
 		"edit":     second(api.Edit(t.Context(), workflows.Edit{Draft: draft})),

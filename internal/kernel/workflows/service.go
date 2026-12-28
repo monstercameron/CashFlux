@@ -15,12 +15,15 @@ import (
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
 
-type service struct{ k *kernel.Kernel }
+type service struct {
+	k    *kernel.Kernel
+	book BookDue
+}
 
 var _ OldAPI = service{}
 
 // NewOld returns what the old screen uses.
-func NewOld(k *kernel.Kernel) OldAPI { return service{k} }
+func NewOld(k *kernel.Kernel, book BookDue) OldAPI { return service{k, book} }
 
 // do runs one of this area's own commands. It starts no other workflow.
 func (s service) do(ctx context.Context, name string, needs kernel.Access, plan func(*kernel.Tx) error) (kernel.Receipt, error) {
@@ -204,7 +207,7 @@ func (s service) ran(ctx context.Context, name string, needs kernel.Access, plan
 	var out OldRan
 	receipt, err := s.do(ctx, name, needs, func(tx *kernel.Tx) error {
 		out.Runs = nil
-		e := newEngine(tx)
+		e := newEngine(tx, s.book)
 		if err := plan(tx, e); err != nil {
 			return err
 		}

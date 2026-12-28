@@ -115,6 +115,7 @@ func TestChainFollowsTheSpecification(t *testing.T) {
 				imp := purchase("imp-1", "Market", -6000)
 				imp.CategoryID = ""
 				put(t, d.f, kernel.Transactions, imp)
+				asBefore(t, d.f)
 				d.step++
 				// StartsOnce: one command starts each workflow at most once.
 				if got := len(runsOf(d.f, "sort")) - beforeSort; got > 1 {
@@ -239,7 +240,7 @@ func TestScheduleFollowsTheSpecification(t *testing.T) {
 	schedFlow := flow("sched", workflow.TriggerScheduled,
 		every(domain.CadenceDaily, startDay),
 		move("checking", "savings", 1000, "wf:sched:{period}"),
-		does(workflow.Action{Kind: workflow.ActionPostRecurring}))
+		does(workflow.Action{Kind: workflow.ActionAgentRun, Prompt: "How was the day?"}))
 
 	type dev struct {
 		f       *kerneltest.Fixture

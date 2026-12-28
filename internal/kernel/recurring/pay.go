@@ -255,47 +255,62 @@ func onSchedule(item domain.Recurring, due time.Time) error {
 
 func (s service) PostDue(ctx context.Context) (Posted, error) {
 	var out Posted
-	receipt, err := s.k.Do(ctx, kernel.Command{Name: "recurring.postDue", Needs: kernel.Automatic, Plan: func(tx *kernel.Tx) error {
-		out.Count = 0
-		items, err := kernelread.Recurring(tx)
-		if err != nil {
-			return err
-		}
-		known, err := readDates(tx)
-		if err != nil {
-			return err
-		}
-		open, err := readUnbooked(tx, items, known.Settled, tx.Today())
-		if err != nil {
-			return err
-		}
-		accounts, err := kernel.List(tx, kernel.Accounts)
-		if err != nil {
-			return err
-		}
-		var payable repay.Household
-		if open.count > 0 {
-			if payable, err = kernelread.Payable(tx, tx.Now()); err != nil {
-				return err
-			}
-		}
-		for _, item := range items {
-			if !booksItself(item) || txnclassify.PaysArchived(item, accounts) {
-				continue
-			}
-			count, err := catchUp(tx, known, open, payable, kernelread.ByDay(item))
-			if err != nil {
-				return err
-			}
-			out.Count += count
-		}
-		return nil
+	receipt, err := s.k.Do(ctx, kernel.Command{Name: "recurring.postDue", Needs: kernel.Automatic, Plan: func(tx *kernel.Tx) (err error) {
+		out.Count, err = postDue(tx)
+		return err
 	}})
 	if err != nil {
 		return Posted{}, err
 	}
 	out.Receipt = receipt
 	return out, nil
+}
+
+// BookDue is PostDue as a part of another command, such as the run of a workflow, which is then undone with it. What
+// that command has paid so far is matched first, so that no bill is booked that it has just paid.
+func BookDue(tx *kernel.Tx) (int, error) {
+	if err := matchChanged(tx); err != nil {
+		return 0, err
+	}
+	return postDue(tx)
+}
+
+// postDue books what is due and returns how many due dates that were.
+func postDue(tx *kernel.Tx) (int, error) {
+	items, err := kernelread.Recurring(tx)
+	if err != nil {
+		return 0, err
+	}
+	known, err := readDates(tx)
+	if err != nil {
+		return 0, err
+	}
+	open, err := readUnbooked(tx, items, known.Settled, tx.Today())
+	if err != nil {
+		return 0, err
+	}
+	accounts, err := kernel.List(tx, kernel.Accounts)
+	if err != nil {
+		return 0, err
+	}
+	var payable repay.Household
+	if open.count > 0 {
+		if payable, err = kernelread.Payable(tx, tx.Now()); err != nil {
+			return 0, err
+		}
+	}
+	booked := 0
+	for _, item := range items {
+		if !booksItself(item) || txnclassify.PaysArchived(item, accounts) {
+			continue
+		}
+		count, err := catchUp(tx, known, open, payable, kernelread.ByDay(item))
+		if err != nil {
+			return 0, err
+		}
+		booked += count
+	}
+	return booked, nil
 }
 
 // catchUp books every open due date of an item up to today and returns how many there were. The next due

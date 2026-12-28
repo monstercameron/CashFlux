@@ -44,7 +44,7 @@ func (e *engine) remember(name, value string) { e.marks = append(e.marks, mark{n
 // receipt does not say what was remembered, because undoing a receipt takes back all it says.
 func (s service) runDue(ctx context.Context, show func(*kernel.Tx, *engine) error) (kernel.Receipt, error) {
 	receipt, err := s.do(ctx, "run-due", kernel.Automatic, func(tx *kernel.Tx) error {
-		e := newEngine(tx)
+		e := newEngine(tx, s.book)
 		if err := due(tx, e); err != nil {
 			return err
 		}

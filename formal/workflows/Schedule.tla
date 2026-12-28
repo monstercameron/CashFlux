@@ -10,7 +10,7 @@
 (* period a transfer may happen once in.                                       *)
 (*                                                                             *)
 (* An errand is work another part of the app does once the run is saved, such  *)
-(* as booking bills. The app can stop at any moment in between.                *)
+(* as a question to the assistant. The app can stop at any moment in between.  *)
 EXTENDS Naturals, FiniteSets
 
 CONSTANTS

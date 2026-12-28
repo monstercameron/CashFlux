@@ -357,10 +357,7 @@ func (k *Kernel) check(tx *Tx) error {
 }
 
 func (k *Kernel) runHook(tx *Tx, hook Hook) error {
-	touched := slices.ContainsFunc(tx.order, func(s *staged) bool {
-		return slices.Contains(hook.Tables, s.table) && !sameRecord(s.before, s.after)
-	})
-	if !touched {
+	if !tx.concerns(hook) {
 		return nil
 	}
 	if err := k.runStep(tx, hook.Name, hook.Run); err != nil {

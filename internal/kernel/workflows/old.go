@@ -17,8 +17,9 @@ import (
 //
 // A workflow runs in the same step as the change that starts it: the reaction in hooks.go looks at
 // what a command changed and carries out the workflows that wait for it, so either both are saved
-// or neither. What a workflow does never starts another workflow. Work that belongs to another part
-// of the app, such as booking bills, is recorded as an Errand and done after the change is saved.
+// or neither. What a workflow does never starts another workflow. Work that belongs to another area, such
+// as booking bills, is done in that step too (Work), so one Undo takes all of it back. Only a question to the
+// assistant is recorded as an Errand and asked after the change is saved, because it cannot be taken back.
 type OldAPI interface {
 	// Page returns everything the Workflows page shows.
 	Page(ctx context.Context) (OldPage, error)
@@ -222,7 +223,7 @@ type Change struct {
 	TransactionIDs []string
 }
 
-// Errand is work another part of the app does for a workflow.
+// Errand is work that waits until a run is saved: a question to the assistant, or what an earlier version left.
 type Errand struct {
 	RunID string
 	// Place is where the effect is in the run, counted from zero.

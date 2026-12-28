@@ -25,15 +25,16 @@ type setupArea struct {
 	recurring recurring.API
 	household household.API
 	home      dashboard.API
+	kernel    *kernel.Kernel
 	kept      bool
 }
 
 // newSetupArea is nil until the areas the page cannot do without are there.
 func newSetupArea(host *apphost.Host, kept bool) setup.API {
-	if host.Setup == nil || host.Accounts == nil || host.Recurring == nil || host.Dashboard == nil {
+	if host.Setup == nil || host.Accounts == nil || host.Recurring == nil || host.Dashboard == nil || host.Kernel == nil {
 		return nil
 	}
-	return setupArea{API: host.Setup, accounts: host.Accounts, recurring: host.Recurring, household: host.Household, home: host.Dashboard, kept: kept}
+	return setupArea{API: host.Setup, accounts: host.Accounts, recurring: host.Recurring, household: host.Household, home: host.Dashboard, kernel: host.Kernel, kept: kept}
 }
 
 // Page leaves out the question about people for as long as nothing can add one.
@@ -74,16 +75,36 @@ func (a setupArea) AddAccount(ctx context.Context, draft accounts.Draft) (kernel
 	return a.accounts.Add(ctx, draft)
 }
 
-// AddFirstAccount settles the currency before the account, because the account fixes it. When the
-// account is refused, the currency stays chosen, and trying again chooses it again.
+// AddFirstAccount settles the currency before the account, because the account fixes it.
 func (a setupArea) AddFirstAccount(ctx context.Context, week setup.WeekStart, draft accounts.Draft) (kernel.Receipt, error) {
 	if draft.Start != nil && draft.Start.Amount.IsNegative() {
 		return kernel.Receipt{}, refused("opening", accounts.ProblemNegative)
 	}
-	if _, err := a.SetCurrency(ctx, draft.Currency, week); err != nil {
-		return kernel.Receipt{}, err
-	}
-	return a.accounts.Add(ctx, draft)
+	return a.together(ctx, "account", func(ctx context.Context) error {
+		if _, err := a.SetCurrency(ctx, draft.Currency, week); err != nil {
+			return err
+		}
+		_, err := a.accounts.Add(ctx, draft)
+		return err
+	})
+}
+
+// together makes one change of the currency and of what is first in it: when one is refused neither stays, and one
+// Undo takes both back.
+func (a setupArea) together(ctx context.Context, what string, do func(context.Context) error) (kernel.Receipt, error) {
+	return a.kernel.Together(ctx, kernel.Command{Name: "setup." + what, Needs: kernel.EditRecords},
+		func(ctx context.Context, _ *kernel.Tx) error { return do(ctx) })
+}
+
+// add adds a repeating payment in the currency of the household, which it settles when it is the first amount.
+func (a setupArea) add(ctx context.Context, what string, draft recurring.Draft) (kernel.Receipt, error) {
+	return a.together(ctx, what, func(ctx context.Context) error {
+		if err := a.settle(ctx, draft); err != nil {
+			return err
+		}
+		_, err := a.recurring.Add(ctx, draft)
+		return err
+	})
 }
 
 // settle makes the currency of a first amount the one of the household, as the first account does.
@@ -106,10 +127,7 @@ func (a setupArea) AddPay(ctx context.Context, draft recurring.Draft) (kernel.Re
 	if !draft.Amount.IsPositive() {
 		return kernel.Receipt{}, refused("amount", recurring.ProblemAmount)
 	}
-	if err := a.settle(ctx, draft); err != nil {
-		return kernel.Receipt{}, err
-	}
-	return a.recurring.Add(ctx, draft)
+	return a.add(ctx, "pay", draft)
 }
 
 // AddBill stores a cost, which is below zero there. The form asks for it without a sign.
@@ -117,11 +135,8 @@ func (a setupArea) AddBill(ctx context.Context, draft recurring.Draft) (kernel.R
 	if !draft.Amount.IsPositive() {
 		return kernel.Receipt{}, refused("amount", recurring.ProblemAmount)
 	}
-	if err := a.settle(ctx, draft); err != nil {
-		return kernel.Receipt{}, err
-	}
 	draft.Amount = draft.Amount.Neg()
-	return a.recurring.Add(ctx, draft)
+	return a.add(ctx, "bill", draft)
 }
 
 // AddPerson adds somebody. The first name goes to the member every household starts with, if it is

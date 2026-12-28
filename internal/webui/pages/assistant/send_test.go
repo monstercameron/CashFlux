@@ -52,6 +52,16 @@ func (m *moving) Allow(ctx context.Context, id string, share assistant.Share) (k
 	return m.told.Allow(ctx, id, share)
 }
 
+func (m *moving) SwitchOn(ctx context.Context, id string, share assistant.Share, often assistant.Often) (kernel.Receipt, error) {
+	m.at.Lock()
+	seen := m.shown == m.named
+	m.at.Unlock()
+	if !seen {
+		return kernel.Receipt{}, kernel.ErrConflict
+	}
+	return m.told.SwitchOn(ctx, id, share, often)
+}
+
 // What was allowed for another service does not hold for this one. The page says so, and the same choice
 // can be agreed to again without changing anything first.
 func TestAHelperOfAnotherService(t *testing.T) {
@@ -99,7 +109,7 @@ func TestTheServiceChangesBeforeThePress(t *testing.T) {
 	api.was(t)
 	s.Press("button", "Allow and switch on")
 	s.WaitFor("it to be on", isOn(s, "Look back at the week"))
-	api.was(t, "allow week totals", "set week monthly")
+	api.was(t, "allow and set week totals monthly")
 }
 
 // The drawer names the new service also when it reads it by the way.

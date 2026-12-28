@@ -79,15 +79,28 @@ func (g *guided) text(v any) string {
 	return string(out)
 }
 
-// send gives an answer twice, as a second press or a retry does. The second one changes nothing.
+// send gives an answer, takes it back and brings it again, exactly. Then it gives it twice, as a second press or a
+// retry does. The second one changes nothing.
 func (g *guided) send(what string, answer func() (kernel.Receipt, error)) {
 	g.Helper()
 	g.steps = append(g.steps, what)
-	if _, err := answer(); err != nil {
+	before := g.stored()
+	receipt, err := answer()
+	if err != nil {
 		g.fail("%v", err)
 	}
 	once := g.stored()
-	_, err := answer()
+	if receipt.Changed() {
+		for _, want := range []string{before, once} {
+			if receipt, err = g.area.kernel.Undo(g.Context(), receipt); err != nil {
+				g.fail("%v", err)
+			}
+			if got := g.stored(); got != want {
+				g.fail("taken back or brought again it is\n%s\nand not\n%s", got, want)
+			}
+		}
+	}
+	_, err = answer()
 	if twice := g.stored(); twice != once {
 		g.fail("sent twice (%v), it is\n%s\nand was\n%s", err, twice, once)
 	}

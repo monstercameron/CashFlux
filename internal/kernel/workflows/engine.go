@@ -102,6 +102,7 @@ func (f *facts) data(w workflow.Workflow) (*txncontext.Dataset, error) {
 type engine struct {
 	r     kernel.Reader
 	tx    *kernel.Tx
+	books BookDue
 	now   time.Time
 	today time.Time
 	facts facts
@@ -119,9 +120,9 @@ type engine struct {
 	changed map[string]domain.Transaction
 }
 
-func newEngine(tx *kernel.Tx) *engine {
+func newEngine(tx *kernel.Tx, book BookDue) *engine {
 	e := trial(tx, tx.Now(), tx.Today())
-	e.tx = tx
+	e.tx, e.books = tx, book
 	return e
 }
 

@@ -217,7 +217,7 @@ func onEveryPage(t *testing.T, k *kernel.Kernel, about string) judged {
 	}
 
 	// Automations: one to-do for each budget that is over. The run is taken back.
-	ran := answered(workflows.NewOld(k).Run(ctx, "run-"+about, flagOver))(t)
+	ran := answered(workflows.NewOld(k, nil).Run(ctx, "run-"+about, flagOver))(t)
 	flagged := slices.Collect(maps.Keys(open()))
 	for id := range listed {
 		if _, over := want.Over[id]; !over {

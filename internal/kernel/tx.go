@@ -18,11 +18,12 @@ type Tx struct {
 	view      *View
 	actor     Actor
 	now       time.Time
-	sealed    bool     // invariants are running: nothing more may be staged
-	reversing bool     // the command is an undo: reactions stay out of it
-	whole     bool     // the command puts another household in place, or takes that back
-	undoes    []string // the entries that an undo takes back
-	later     *Later   // what Since found
+	sealed    bool                  // invariants are running: nothing more may be staged
+	reversing bool                  // the command is an undo: reactions stay out of it
+	whole     bool                  // the command puts another household in place, or takes that back
+	undoes    []string              // the entries that an undo takes back
+	later     *Later                // what Since found
+	from      map[recordKey]*staged // while Follow runs reactions: what was staged before what they look at
 	byKey     map[recordKey]*staged
 	order     []*staged
 	notices   []Notice
@@ -201,18 +202,20 @@ type Delta[T any] struct {
 	After  *T
 }
 
-// Deltas returns what a command has changed in a collection so far, in the order it was staged.
+// Deltas returns what a command has changed in a collection so far, in the order it was staged. Reactions that Follow
+// runs get only what its function changed.
 func Deltas[T any](tx *Tx, c Collection[T]) ([]Delta[T], error) {
 	var out []Delta[T]
 	for _, s := range tx.stagedIn(c.table) {
-		if sameRecord(s.before, s.after) {
+		before := s.beforeIn(tx.from)
+		if sameRecord(before, s.after) {
 			continue
 		}
 		delta := Delta[T]{ID: s.id}
 		for _, side := range []struct {
 			raw json.RawMessage
 			to  **T
-		}{{s.before, &delta.Before}, {s.after, &delta.After}} {
+		}{{before, &delta.Before}, {s.after, &delta.After}} {
 			if side.raw == nil {
 				continue
 			}

@@ -55,13 +55,24 @@ func (e *engine) effect(run workflow.Run, place int) (step, error) {
 		return e.monthly(effect)
 	case workflow.ActionApplyRules:
 		return e.applyRules(effect)
-	case workflow.ActionPostRecurring, workflow.ActionAgentRun:
-		// Another part of the app does it once this command is saved. See errands.go.
+	case workflow.ActionPostRecurring:
+		return e.bookDue(effect), nil
+	case workflow.ActionAgentRun:
+		// It is asked once this command is saved, because a question cannot be taken back. See errands.go.
 		effect.State = workflow.EffectWaiting
 		return nil, nil
 	default:
 		fail(effect, ProblemUnknownAction)
 		return nil, nil
+	}
+}
+
+// bookDue books the bills and income that are due and book themselves, in the same step as the run.
+func (e *engine) bookDue(effect *workflow.Effect) step {
+	return func() error {
+		count, err := e.books(e.tx)
+		effect.Summary = fmt.Sprintf("Book what is due: %d booked", count)
+		return err
 	}
 }
 
