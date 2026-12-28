@@ -2,7 +2,7 @@
 
 Route `/documents` (`internal/screens/screens.go:164`). Code: `internal/screens/documents*.go` and `import_*.go`,
 20 files. Rules: `importdraft`, `staging`, `importsafe`, `dedupe`, `statement`, `ofx`, `importmap`, `importai`, `extract`,
-`receiptmatch`, `receiptsplit`, `orderimport`, `ordermatch`, `spendsummary`, `importaudit`, `store/csv.go`,
+`receiptmatch`, `receiptsplit`, `orderimport`, `ordermatch`, `spendsummary`, `importaudit`, `store/csv.go`, `store/csv_rows.go`,
 `appstate/{import_stage,import_commit_batch,receipt,importprofile_ops}.go`. The kernel area is still empty.
 Written by reading the code; nothing was run. Paths below are under `internal/`.
 
@@ -28,7 +28,7 @@ Three steps are shown: Source, Read, Review (`screens/import_layout.go:70`).
 
 | Way | Reads | Limits |
 | --- | --- | --- |
-| **CSV** (`documents_csv_import.go`, `store/csv.go:389`) | file or paste. Columns by name: day, amount, or money out and in, kind, payee, description, account, category, currency. The app's own export comes back complete | 25 MB, 10,000 rows (`documents.go:43`). Days only as `2026-12-18`, amounts only as `1234.50`: "$", "1,234.50" and "12/18/2026" are unreadable here, but not under Statement text |
+| **CSV** (`documents_csv_import.go`, `csvTable.transaction` in `store/csv_rows.go`) | file or paste. Columns by name: day, amount, or money out and in, kind, payee, description, account, category, currency. The app's own export comes back complete | 25 MB, 10,000 rows (`documents.go:43`). Days only as `2026-12-18`, amounts only as `1234.50`: "$", "1,234.50" and "12/18/2026" are unreadable here, but not under Statement text |
 | **Statement text** (`import_controller.go:498`) | pasted CSV, tabs, semicolons, bars; OFX and QFX. Finds the order of day and month and the decimal sign, which can be set by hand ("Apply formats") | 10,000 rows. The readers for XLSX, DOCX and PDF text in `statement/parseany.go` cannot be reached |
 | **PDF** (`import_controller.go:850`) | through OpenAI, with the person's own key, which can be typed here and remembered on the device. Also opening and closing balance and interest. "Keep a copy" saves it to Files | 10 MB, 90 seconds (`import_jobs.go:104`) |
 | **Receipt photo** (`documents_image_import.go`) | through OpenAI, with the own key or through the server | 10 MB, 90 seconds |
@@ -129,7 +129,7 @@ Confusing:
 - Five tiles ask what kind of file it is before anything is read, and the wrong tile fails. The CSV tile refuses files that
   the Statement text tile reads.
 - A CSV column "Type" with a word such as "Sale" or "ACH_DEBIT" makes every row unreadable, although the amounts have signs
-  (`store/csv.go:538`, `695`).
+  (`amountmath.DirectionOf`; since then only where no amount has a minus).
 - "Possibly present" is a note that is easy to miss, on rows that will be added.
 - "Add missing row" makes a statement match by inventing a payment.
 - Nothing shows up to which day an account is filled in, so people import too much or leave gaps.
