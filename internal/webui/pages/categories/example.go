@@ -229,7 +229,7 @@ func (e *example) Category(_ context.Context, id string) (categories.Details, er
 
 func (e *example) Form(_ context.Context, id, partOfID string) (categories.Form, error) {
 	defer e.lock()()
-	out := categories.Form{CanEdit: true, CanAsk: true, Glyphs: slices.Clone(exampleGlyphs), TaxLines: exampleLines, Draft: categories.Draft{Kind: categories.Spending}}
+	out := categories.Form{CanEdit: true, Glyphs: slices.Clone(exampleGlyphs), TaxLines: exampleLines, Draft: categories.Draft{Kind: categories.Spending}}
 	if part := e.find(partOfID); id == "" && part >= 0 {
 		out.Draft.PartOfID, out.Draft.Kind = partOfID, e.items[part].side()
 	}
@@ -242,6 +242,7 @@ func (e *example) Form(_ context.Context, id, partOfID string) (categories.Form,
 	}
 	i := e.items[at]
 	out.Draft = categories.Draft{ID: id, Stamp: i.stamp, Name: i.name, Kind: i.side(), PartOfID: i.in, Deductible: i.deductible, TaxLine: i.line, Icon: i.icon}
+	out.CanAsk = i.icon == ""
 	return out, nil
 }
 

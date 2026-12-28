@@ -399,7 +399,7 @@ type Draft struct {
 type Form struct {
 	Draft   Draft
 	CanEdit bool
-	// CanAsk is true when an AI service is set up to propose a glyph.
+	// CanAsk is true when an AI service can propose a glyph: one is set up, and nobody chose a glyph.
 	CanAsk bool
 	// Glyphs are the valid glyph names in display order.
 	Glyphs []string

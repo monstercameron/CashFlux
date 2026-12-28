@@ -24,6 +24,7 @@ type iconFake struct {
 	setIcons  [][]categories.IconChoice
 	offer     categories.Offer
 	proposals []categories.IconProposal
+	sent      int
 }
 
 func (f *iconFake) OfferIcons(context.Context, []string) (categories.Offer, error) {
@@ -35,6 +36,7 @@ func (f *iconFake) OfferIcons(context.Context, []string) (categories.Offer, erro
 func (f *iconFake) ProposeIcons(context.Context, []string, categories.Agreed) ([]categories.IconProposal, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.sent++
 	return slices.Clone(f.proposals), nil
 }
 
@@ -145,4 +147,45 @@ func TestNoServiceHidesSmartButtonsAndExplainsInDrawer(t *testing.T) {
 	}
 	s = open(t, noService, "/categories?open=icons")
 	s.WaitFor("blocked message", has(s, "This needs a key for an AI service.", "Add an AI key"))
+}
+
+// The button in the form of a category says what goes where, and only "Send" sends it.
+func TestAFormSendsTheNameOnlyAfterAYes(t *testing.T) {
+	f := &iconFake{
+		fake:      examples(),
+		offer:     categories.Offer{Agreed: "ok", Service: "OpenAI", Through: categories.OwnKey, Lines: 1, Names: []string{"Pets"}},
+		proposals: []categories.IconProposal{{ID: "pets", Stamp: "s1", Name: "Pets", OldIcon: "other", NewIcon: "pets"}},
+	}
+	sent := func() int {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.sent
+	}
+	s := open(t, f, "/categories?edit=pets")
+	s.WaitFor("the glyph picker", has(s, "Suggest with Smart+"))
+	press(s, "Suggest with Smart+")
+	s.WaitFor("what is sent", has(s, "OpenAI with your own key", "The category name “Pets”", "No amounts or dates are shared."))
+	press(s, "Not now")
+	s.WaitFor("the question to go", func() bool { return !strings.Contains(s.Text(), "OpenAI with your own key") })
+	if n := sent(); n != 0 {
+		t.Fatalf("the name was sent %d times before anybody agreed", n)
+	}
+	press(s, "Suggest with Smart+")
+	s.WaitFor("what is sent", has(s, "OpenAI with your own key"))
+	press(s, "Send category name")
+	s.WaitFor("the answer", func() bool { return sent() == 1 && !strings.Contains(s.Text(), "OpenAI with your own key") })
+	press(s, "Save changes")
+	s.WaitFor("the edit", func() bool { return len(told(f.fake, &f.drafts)) == 1 })
+	if d := told(f.fake, &f.drafts)[0]; d.Icon != "pets" {
+		t.Errorf("saved icon = %q, want pets", d.Icon)
+	}
+}
+
+// A category that is not there yet has no name to send.
+func TestANewCategoryOffersNoSuggestion(t *testing.T) {
+	s := open(t, page.Example(), "/categories?open=new")
+	s.WaitFor("the glyph picker", has(s, "Choose automatically"))
+	if strings.Contains(s.Text(), "Suggest with Smart+") {
+		t.Error("a new category offers a suggestion that can only fail")
+	}
 }

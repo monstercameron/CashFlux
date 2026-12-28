@@ -5,7 +5,6 @@ package categories
 import (
 	"context"
 
-	"github.com/monstercameron/GoWebFrameWerks/app"
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
@@ -81,7 +80,6 @@ func needField(m *validate.TypedForm[draft]) widgets.FormField[draft] {
 }
 
 func (p *page) glyphField(m *validate.TypedForm[draft], form categories.Form) widgets.FormField[draft] {
-	storedEmpty := form.Draft.ID != "" && form.Draft.Icon == ""
 	field := widgets.Field{Name: "icon", Label: kit.Msg("web.categories.form.glyph"), Help: kit.Msg("web.categories.form.glyphHelp")}
 	typed := validate.RegisterField(m, field.Name, rx.NewLens(
 		func(d draft) string { return d.Icon },
@@ -92,7 +90,7 @@ func (p *page) glyphField(m *validate.TypedForm[draft], form categories.Form) wi
 		for i, name := range form.Glyphs {
 			opts[i] = design.GlyphOption{Name: name, Label: i18n.T(ctx, "web.categories.glyph."+name)}
 		}
-		busy, wrong := rx.New(false), rx.New("")
+		smart := p.glyphAsk(form.Draft.ID, b.Set)
 		actions := []func(context.Context) h.Node{
 			func(ctx context.Context) h.Node {
 				return design.Button(ctx, kit.ButtonOpts{
@@ -104,16 +102,8 @@ func (p *page) glyphField(m *validate.TypedForm[draft], form categories.Form) wi
 				})
 			},
 		}
-		if form.CanAsk && storedEmpty {
-			actions = append(actions, func(ctx context.Context) h.Node {
-				return design.Button(ctx, kit.ButtonOpts{
-					Common:  kit.Common{ID: "glyph-suggest"},
-					Label:   kit.Msg("web.categories.form.glyphSuggest"),
-					Variant: kit.Secondary,
-					Busy:    busy.Get,
-					OnClick: func() { p.suggestGlyph(ctx, form.Draft.ID, b.Set, busy, wrong) },
-				})
-			})
+		if form.CanAsk {
+			actions = append(actions, smart.button)
 		}
 		return design.GlyphGrid(ctx, design.GlyphGridOpts{
 			Label:   b.Label,
@@ -125,11 +115,7 @@ func (p *page) glyphField(m *validate.TypedForm[draft], form categories.Form) wi
 					func(ctx context.Context) h.Node {
 						return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapSM, Items: actions})
 					},
-					func(ctx context.Context) h.Node {
-						return h.If(func(t *rx.Track) bool { return wrong.Get(t) != "" }, func(ctx context.Context) h.Node {
-							return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneDanger, Text: kit.Fn(wrong.Get)})
-						})
-					},
+					smart.question,
 				}})
 			},
 		})
@@ -138,38 +124,6 @@ func (p *page) glyphField(m *validate.TypedForm[draft], form categories.Form) wi
 		func(s string) (string, error) { return s, nil },
 		func(s string) string { return s },
 	))}
-}
-
-func (p *page) suggestGlyph(ctx context.Context, id string, set func(string), busy *rx.Signal[bool], wrong *rx.Signal[string]) {
-	if busy.Peek() {
-		return
-	}
-	busy.Set(true)
-	wrong.Set("")
-	app.Go(ctx, func(ctx context.Context) {
-		offer, err := p.area.OfferIcons(ctx, []string{id})
-		if err != nil || offer.Blocked != "" || offer.Agreed == "" {
-			busy.Set(false)
-			switch {
-			case err != nil:
-				wrong.Set(design.Use(ctx).Problem(err))
-			case offer.Blocked != "":
-				wrong.Set(i18n.T(ctx, "web.categories.icons.blocked."+string(offer.Blocked)))
-			default:
-				wrong.Set(i18n.T(ctx, "web.categories.form.glyphSuggestFailed"))
-			}
-			return
-		}
-		props, err := p.area.ProposeIcons(ctx, []string{id}, offer.Agreed)
-		busy.Set(false)
-		if err != nil {
-			wrong.Set(design.Use(ctx).Problem(err))
-			return
-		}
-		if len(props) > 0 {
-			set(props[0].NewIcon)
-		}
-	})
 }
 
 // taxFields are folded away, and not there at all for income.

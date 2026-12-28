@@ -42,7 +42,8 @@ func (s service) Form(ctx context.Context, id, partOfID string) (Form, error) {
 	if err != nil {
 		return Form{}, err
 	}
-	out.CanAsk = s.canAsk(ctx)
+	// Nothing is proposed for a category that is not there yet, or whose glyph somebody chose.
+	out.CanAsk = id != "" && out.Draft.Icon == "" && s.canAsk(ctx)
 	return out, nil
 }
 

@@ -186,6 +186,11 @@ func TestOfferAndProposeIcons(t *testing.T) {
 	if got := page(t, api, ""); !got.CanAsk {
 		t.Error("page.CanAsk = false with configured desk")
 	}
+	for id, want := range map[string]bool{"food": true, "gifts": false, "": false} {
+		if form := must[categories.Form](t)(api.Form(t.Context(), id, "")); form.CanAsk != want {
+			t.Errorf("the form of %q offers a proposal: %v, want %v", id, form.CanAsk, want)
+		}
+	}
 
 	// ProposeIcons sends only category names (no amounts or dates) and saves nothing.
 	proposals := must[[]categories.IconProposal](t)(api.ProposeIcons(t.Context(), []string{"food", "rent", "gifts"}, offer.Agreed))
