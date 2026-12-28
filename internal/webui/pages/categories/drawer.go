@@ -43,7 +43,7 @@ func (p *page) record(ctx context.Context, at panel) (record, error) {
 	case at.verb == openVerb && at.id == design.OpenNew:
 		out.form, out.err = p.area.Form(ctx, "", at.partOf)
 	case at.verb == openVerb && at.id == unusedID:
-		out.choices, out.err = p.area.Choices(ctx, categories.Ask{For: categories.Unused})
+		ask(categories.Unused)
 	case at.verb == openVerb && at.id == iconsID:
 	case at.verb == openVerb && at.id == mergeID:
 		ask(categories.From)
