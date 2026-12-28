@@ -218,6 +218,7 @@ func TestARefundThatWasAPurchase(t *testing.T) {
 // through. No spending is left under income that was not there before, the books tie out, the report explains every
 // difference, and Undo and Redo are exact.
 func TestRandomOldCards(t *testing.T) {
+	t.Parallel()
 	for seed := range uint64(120) {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) { randomOldCard(t, rand.New(rand.NewPCG(seed, 6))) })
 	}

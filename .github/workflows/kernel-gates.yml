@@ -90,7 +90,7 @@ jobs:
     needs: [checked, build]
     if: ${{ !cancelled() && needs.checked.outputs.green != 'true' && !startsWith(github.ref, 'refs/heads/test/compile-') && github.event_name != 'workflow_dispatch' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - name: Name the cache of this hour
         id: hour

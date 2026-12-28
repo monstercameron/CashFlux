@@ -162,6 +162,7 @@ func TestAGoalForABillIsNoMoreThanItsBudgetPutsAside(t *testing.T) {
 // Random goals for the same debt, also paused ones: Budgets asks for the same in a month as its year
 // does, for next month that is the most any goal of the debt gets beyond the bill, and for this one what Home says.
 func TestRandomDebtGoalsAskOnceOnEveryPage(t *testing.T) {
+	t.Parallel()
 	for seed := range uint64(40) {
 		random := rand.New(rand.NewPCG(seed, 5))
 		var now time.Time

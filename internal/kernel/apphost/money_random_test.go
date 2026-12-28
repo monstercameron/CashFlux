@@ -192,6 +192,7 @@ func TestBillsPaymentsAndRepayRandom(t *testing.T) {
 // atomically, PreviewTerms equals SetTerms to the minor unit for both RateWasWrong and
 // RateChanged, person-corrected interest survives, and Undo restores every table byte-for-byte.
 func TestLoansRateHistoryPreviewAndUndoRandom(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	rng := rand.New(rand.NewPCG(20261227, 3003))
 

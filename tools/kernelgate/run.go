@@ -24,8 +24,8 @@ import (
 const minCoverage = 90.0
 
 // patience is how long the tests of one package may take. Those of apphost go through whole households
-// and need about 10 minutes, the default of go test, on a slow machine with the race detector.
-const patience = "-timeout=20m"
+// and need more than 20 minutes on a slow machine with the race detector.
+const patience = "-timeout=40m"
 
 func command(dir string, env []string, name string, args ...string) (string, error) {
 	cmd := exec.Command(name, args...)

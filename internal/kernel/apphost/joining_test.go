@@ -246,6 +246,7 @@ func (e *books) findings() map[string]int {
 
 // Somebody worked on in a copy of the household, so many records have the same id and other contents.
 func TestJoiningAChangedCopyKeepsBoth(t *testing.T) {
+	t.Parallel()
 	raw := exampleBooks(t).file()
 	for seed := range uint64(6) {
 		share := []float64{0.02, 0.1, 0.3, 0.6, 1, 0.005}[seed]

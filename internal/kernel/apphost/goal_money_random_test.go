@@ -646,6 +646,7 @@ func plainMonth(amount money.Money) int64 {
 // goals while days pass, and compares every page that says what a goal has with the plain model. Set
 // CASHFLUX_GOAL_SEEDS to "from-to" for other households.
 func TestWhatGoalsHoldRandom(t *testing.T) {
+	t.Parallel()
 	// Each of these fails when one of the rules is broken: the order of days, what is settled first, what a
 	// refund that goes takes again, what comes back first, and Undo and Redo of a purchase that was removed.
 	seeds := []uint64{12, 16, 19, 23, 35, 39, 49, 121, 136, 193}
