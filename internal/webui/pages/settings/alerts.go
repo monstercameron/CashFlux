@@ -43,7 +43,13 @@ func (p *page) alerts(ctx context.Context) h.Node {
 			case quietDrawer:
 				return kit.Msg("web.settings.quiet")
 			}
-			return kit.Msg(alertKey(kindOf(id)))
+			return kit.Fn(func(t *rx.Track) string {
+				now, _ := data.Get(t)
+				if !slices.ContainsFunc(now.Rules, func(r settings.AlertRule) bool { return r.Kind == kindOf(id) }) {
+					return title(alerts).Getter(ctx)(t) // the address names no alert that there is
+				}
+				return i18n.T(ctx, alertKey(kindOf(id)))
+			})
 		}, func(id string, a, b settings.Alerts) bool {
 			return a.CanEdit == b.CanEdit && (id == agesDrawer || design.Same(a, b))
 		}, func(ctx context.Context, now settings.Alerts, id string, close func()) h.Node {

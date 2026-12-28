@@ -45,6 +45,14 @@ func TestTheListToTickEndsWithTheStatement(t *testing.T) {
 	mustNotSay(t, "a statement of Feb 28", s.reads(), "Dr WeissMar 16")
 }
 
+// An address with an alert that there is not opens a drawer that says so, below a title in words.
+func TestAnAlertThatIsNotThere(t *testing.T) {
+	c := atNoon(t)
+	said := c.open(t, "/settings?view=alerts&open=low_balance", "en").reads()
+	mustSay(t, "the drawer", said, "This no longer exists")
+	mustNotSay(t, "the drawer", said, "web.settings")
+}
+
 // "Move money to Groceries" is open. In another window a payment for groceries goes from $272.49 to $300, so the
 // budget is $70.75 over and no longer $43.24. The drawer does not go on saying that $43.24 covers everything.
 func TestMovingMoneyKnowsWhatIsMissing(t *testing.T) {
