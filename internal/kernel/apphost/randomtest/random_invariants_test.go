@@ -965,10 +965,17 @@ func checkCrossPageAgreement(ctx context.Context, h *apphost.Host, today time.Ti
 				return fmt.Errorf("cross-page: Recurring.Page: %w", err)
 			}
 			recLoaded = true
-			due := map[string]money.Money{}
+			due, entered := map[string]money.Money{}, map[string]int{}
 			addDue := func(d recurring.Due) {
 				if d.BillID != "" {
 					due[d.BillID+day(d.Day)] = d.Amount
+				}
+				// One line stands for a bill whose payment is entered for a later day: the payment, on its own
+				// day. It names the bill only when the due date is among the days shown.
+				if d.State == recurring.Entered && d.ItemID != "" {
+					due["recurring:"+d.ItemID+day(d.Day)] = d.Amount
+				} else if d.State == recurring.Entered {
+					entered[day(d.Day)+d.Amount.Abs().String()]++
 				}
 			}
 			for _, open := range recPage.Agenda.Dues {
@@ -984,6 +991,10 @@ func checkCrossPageAgreement(ctx context.Context, h *apphost.Host, today time.Ti
 			}
 			for _, bill := range home.Tiles.Bills.Rows {
 				key := bill.ID + day(bill.Due)
+				if same := day(bill.Due) + bill.Amount.Abs().String(); due[key].IsZero() && entered[same] > 0 {
+					entered[same]--
+					continue
+				}
 				if want, ok := due[key]; !ok || bill.Amount.Abs() != want.Abs() {
 					return fmt.Errorf("cross-page: bill %s on %s Home=%v, Recurring=%v (present=%v)", bill.ID, day(bill.Due), bill.Amount.Abs(), want.Abs(), ok)
 				}
