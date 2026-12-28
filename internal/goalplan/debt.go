@@ -111,6 +111,20 @@ func WithDebts(goals []domain.Goal, accounts []domain.Account, balances map[stri
 	return out, nil
 }
 
+// CountsFor reports whether an entry of the debt that a goal pays off came after the goal began, and so counts for it.
+// Without a day on which it began every entry does.
+func CountsFor(goal domain.Goal, t domain.Transaction) bool {
+	began := goal.CreatedAt
+	if goal.DebtStart != nil {
+		began = goal.DebtStart.At
+	}
+	if began.IsZero() {
+		return true
+	}
+	first, day := dateutil.CalendarDayUTC(began), dateutil.CalendarDayUTC(t.Date)
+	return day.After(first) || goal.DebtStart != nil && day.Equal(first) && !slices.Contains(goal.DebtStart.Before, t.ID)
+}
+
 func paying(goal domain.Goal, debt domain.Account, owed money.Money, transactions []domain.Transaction, rates currency.Rates, today time.Time) (domain.Goal, error) {
 	written := goal.Contributions
 	goal.ExpectedReturnBips, goal.Allocations, goal.ContributionHistory = 0, nil, nil
@@ -150,11 +164,7 @@ func paying(goal domain.Goal, debt domain.Account, owed money.Money, transaction
 			continue
 		}
 		day := dateutil.CalendarDayUTC(transactions[i].Date)
-		if day.After(today) {
-			continue
-		}
-		onFirst := goal.DebtStart != nil && day.Equal(first) && !slices.Contains(began.Before, transactions[i].ID)
-		if !known || day.After(first) || onFirst {
+		if !day.After(today) && CountsFor(goal, transactions[i]) {
 			paid = append(paid, transactions[i])
 		}
 	}

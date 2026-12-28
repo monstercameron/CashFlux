@@ -145,6 +145,10 @@ Old addresses go into `moved` in `internal/webui/pages.go` (Integration): those 
   statement is closed. Nothing moves on when nobody knows what a due date asks for, or when a card has no day for its statement: a month in which
   nothing came stays missed. A due date that was skipped is paid after all by a payment within four days of it, as for every bill, and any other money is
   for the next open one.
+- **What a goal asks for to pay off a debt by a day** (`safespend.Household.Saving`, `goalplan.LeastDebt`): the least equal amount that pays it off by
+  that day when exactly that is paid. On a loan the interest, taxes and insurance that the app books with the payments are part of it, also those of
+  this month, and `repay.Household.Charges` says what they come to by asking the booking itself. What was paid this month counts in full, with the part that
+  went to them. A card is charged by its bank, so interest counts from the next month on until it is entered.
 - **A new amount counts for what is due from today on**, for a bill and for the payment of a debt with its taxes. The old one is kept with its last day
   (`Recurring.PastAmounts`, `Account.PastPayments`), in the same command, so that Undo takes it back. A due date is always compared with the amount that
   held on its day (`Recurring.For`, `Account.PaymentOn`), however late it is paid. What is due today and paid already keeps the old one. Due dates that are

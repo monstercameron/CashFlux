@@ -5,7 +5,6 @@ package safespend
 import (
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
@@ -70,9 +69,9 @@ func (h Household) Saving(owed Owed) ([]goalplan.Goal, error) {
 		g.DebtBalance = money.New(max(debtInGoal.Amount, 0), g.TargetAmount.Currency)
 		if now, later, known := goalplan.DebtRates(debt, h.Today); known && (now.APR > 0 || len(later) > 0) {
 			g.DebtAPR, g.DebtLater = now.APR, later
-			if err := applyDebtMonthly(g, debt, h.Today); err != nil {
-				return nil, fmt.Errorf("safespend: monthly payment for debt %s: %w", debt.ID, err)
-			}
+		}
+		if err := h.askFor(g, debt, due, owed); err != nil {
+			return nil, fmt.Errorf("safespend: monthly payment for debt %s: %w", debt.ID, err)
 		}
 		if g.Paused {
 			g.Wait = dateutil.MonthsBetween(h.Today, dateutil.CalendarDayUTC(g.PausedUntil))
@@ -172,63 +171,4 @@ func (h Household) paidAnyway(debt domain.Account, owed Owed) (money.Money, erro
 
 func noRate(err error) bool {
 	return errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate)
-}
-
-// applyDebtMonthly recomputes a target-dated debt payoff goal's monthly requirement using the
-// exact debt-step binary search (goalplan.LeastDebt) over the full remaining debt balance so that
-// what the goal asks for and the finish month in goalplan.Paths agree to the minor unit.
-func applyDebtMonthly(g *goalplan.Goal, debt domain.Account, today time.Time) error {
-	if g.TargetDate.IsZero() {
-		return nil
-	}
-	from := dateutil.CalendarDayUTC(today)
-	if g.Paused {
-		from = dateutil.CalendarDayUTC(g.PausedUntil)
-	}
-	start, err := g.Have.Sub(g.Aside)
-	if err == nil {
-		start, err = start.Add(g.Used)
-	}
-	if err != nil {
-		return err
-	}
-	missing := max(g.TargetAmount.Amount-start.Amount, 0)
-	debtStart := g.DebtBalance.Amount
-	if g.Paused {
-		missing = g.ToGo.Amount
-	} else {
-		debtStart, err = money.Add(debtStart, g.Aside.Amount)
-		if err != nil {
-			return err
-		}
-		debtStart = max(debtStart, 0)
-	}
-	if missing <= 0 {
-		return nil
-	}
-	apr, later := g.DebtAPR, g.DebtLater
-	if g.Paused {
-		// The months are counted from the one in which the pause ends.
-		now, after, _ := goalplan.DebtRates(debt, from)
-		apr, later = now.APR, after
-	}
-	rate, err := goalplan.DebtMonthlyRate(apr)
-	if err != nil {
-		return err
-	}
-	months := goalplan.MonthsLeft(from, g.TargetDate)
-	level, err := goalplan.LeastDebt(debtStart, missing, months, rate, later...)
-	if err != nil {
-		return err
-	}
-	byDay := money.New(level, g.TargetAmount.Currency)
-	g.ByDay = &byDay
-	if !g.Goal.MonthlyContribution.IsPositive() {
-		g.Part = &byDay
-		if g.Active() {
-			needs := max(byDay.Amount-g.Aside.Amount, 0)
-			g.Needs = money.New(min(needs, g.ToGo.Amount), g.TargetAmount.Currency)
-		}
-	}
-	return nil
 }

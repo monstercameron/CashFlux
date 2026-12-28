@@ -68,6 +68,10 @@ type Goal struct {
 	DebtLater          []DebtRate
 	DebtBalance        money.Money
 	Bills, Due, Others money.Money
+	// Charged is the interest, taxes and insurance that were booked with this month's payments on a loan, and other
+	// charges on it: what was paid is Aside and this. Charge is what the payments that are still to come this month bring
+	// of them, which is not owed yet. Taxes is the part for taxes and insurance in every later month.
+	Charged, Charge, Taxes money.Money
 	// OthersDue is what the goals for the same debt that come before this one still set aside this month.
 	// Needs leaves it out already.
 	OthersDue money.Money
@@ -93,7 +97,7 @@ func Of(goal domain.Goal, rates currency.Rates, today time.Time) (Goal, error) {
 	code := goal.TargetAmount.Currency
 	today = dateutil.CalendarDayUTC(today)
 	zero := money.Zero(code)
-	g := Goal{Goal: goal, Have: zero, ToGo: zero, Aside: zero, Used: zero, Needs: zero, DebtBalance: zero, Bills: zero, Due: zero, Others: zero, OthersDue: zero,
+	g := Goal{Goal: goal, Have: zero, ToGo: zero, Aside: zero, Used: zero, Needs: zero, DebtBalance: zero, Bills: zero, Due: zero, Others: zero, OthersDue: zero, Charged: zero, Charge: zero, Taxes: zero,
 		Paused: dateutil.CalendarDayUTC(goal.PausedUntil).After(today) && !goal.PausedUntil.IsZero()}
 
 	var err error
@@ -223,6 +227,9 @@ func (g Goal) Next() *money.Money {
 // debt too, that is what it asks for in every month until nothing is owed, and otherwise all it lacks then.
 func (g Goal) Rest() (money.Money, error) {
 	rest, err := g.ToGo.Sub(g.Needs)
+	if err == nil {
+		rest.Amount, err = money.Add(rest.Amount, g.Charge.Amount)
+	}
 	if err != nil {
 		return rest, err
 	}
@@ -271,18 +278,31 @@ func (g Goal) Saver(monthly int64) (Saver, error) {
 	first := monthly
 	if !g.Paused {
 		// What was set aside this month is part of the first amount already.
-		first = max(monthly-g.Aside.Amount, 0)
+		first = max(monthly-g.Aside.Amount-g.Charged.Amount, 0)
 	}
-	if g.DebtID != "" && g.Bills.IsPositive() && g.Due.IsZero() {
-		// This month's scheduled debt payment has already gone out, so any extra
-		// monthly payment begins with the next scheduled payment, matching Debt.
+	byDay := g.ByDay != nil && monthly == g.ByDay.Amount && !g.MonthlyContribution.IsPositive()
+	if !byDay && g.DebtID != "" && g.Bills.IsPositive() && g.Due.IsZero() {
+		// This month's scheduled debt payment has already gone out, so any extra monthly payment that somebody tries
+		// begins with the next scheduled payment, matching Debt. What the day of the goal asks for is asked this month.
 		first = 0
 	}
 	if g.Later != nil && g.Part != nil && monthly == g.Part.Amount {
 		monthly = g.Later.Amount
 	}
-	return Saver{Have: g.Have.Amount, Target: g.TargetAmount.Amount, Growth: growth, DebtAPR: g.DebtAPR, DebtLater: g.DebtLater, DebtBalance: g.DebtBalance.Amount, Due: g.Due.Amount, Bills: g.Bills.Amount, Wait: g.Wait,
-		First: StillAsks(first, g.Due.Amount), Monthly: StillAsks(monthly, g.Bills.Amount)}, nil
+	// Taxes and insurance take nothing off the debt, so the bills pay that much less of it, and then the goal. What the
+	// payments of this month are still charged is owed from the start.
+	own := StillAsks(StillAsks(monthly, g.Bills.Amount), StillAsks(g.Taxes.Amount, g.Bills.Amount))
+	have, err := money.Sub(g.Have.Amount, g.Charge.Amount)
+	if err != nil {
+		return Saver{}, err
+	}
+	owed, err := money.Add(g.DebtBalance.Amount, g.Charge.Amount)
+	if err != nil {
+		return Saver{}, err
+	}
+	return Saver{Have: have, Target: g.TargetAmount.Amount, Growth: growth, DebtAPR: g.DebtAPR, DebtLater: g.DebtLater,
+		DebtBalance: owed, Due: g.Due.Amount, Bills: StillAsks(g.Bills.Amount, g.Taxes.Amount), Wait: g.Wait,
+		First: StillAsks(first, g.Due.Amount), Monthly: own}, nil
 }
 
 // Savers returns the goals that share what is left in a month, in their order, and how each goes on with

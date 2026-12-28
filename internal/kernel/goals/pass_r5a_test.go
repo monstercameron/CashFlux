@@ -9,6 +9,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/payoff"
+	"github.com/monstercameron/CashFlux/internal/repay"
 )
 
 func TestDebtGoalIncludesInterestInPayoffAndMonthlyNeeded(t *testing.T) {
@@ -73,7 +74,9 @@ func TestDebtGoalIncludesInterestInPayoffAndMonthlyNeeded(t *testing.T) {
 	months := goalplan.MonthsLeft(on(2026, 3, 18), on(2028, 3, 1))
 	rate, err := goalplan.DebtMonthlyRate(apr)
 	ok(t, err)
-	wantAsk, err := goalplan.LeastDebt(balance, balance, months, rate)
+	first, err := repay.Interest(balance, apr, 1) // is booked with the payment of March
+	ok(t, err)
+	wantAsk, err := goalplan.LeastDebt(balance+first, balance+first, months, rate)
 	ok(t, err)
 	if row.Monthly == nil || row.Monthly.Amount != wantAsk {
 		t.Errorf("debt goal monthly = %v, want LeastDebt %d", row.Monthly, wantAsk)

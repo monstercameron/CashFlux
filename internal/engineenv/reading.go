@@ -103,7 +103,7 @@ func (r *Reading) household() safespend.Household {
 	d := r.data
 	balances, _ := r.balances()
 	return safespend.Household{
-		Accounts: d.Accounts, AllAccounts: d.AllAccounts, Transactions: d.Transactions, Recurring: d.Recurring, Settled: d.Settled, Rest: d.Rest, Behind: d.Behind, Entered: d.Entered,
+		Accounts: d.Accounts, AllAccounts: d.AllAccounts, Transactions: d.Transactions, Recurring: d.Recurring, Settled: d.Settled, Rest: d.Rest, Behind: d.Behind, Charges: d.Charges, Entered: d.Entered,
 		Goals: d.Goals, Earmarks: d.Earmarks, Keep: d.Keep, Rates: r.rates, Today: d.Now, Balances: balances,
 	}
 }

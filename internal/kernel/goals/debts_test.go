@@ -479,7 +479,8 @@ func TestADebtGoalCountsWithARateThatBeginsLater(t *testing.T) {
 	kerneltest.Seed(t, f, kernel.Accounts,
 		domain.Account{ID: "checking", Name: "Checking", Type: domain.TypeChecking, Currency: "USD", OpeningBalance: usd(500000)}, home)
 	kerneltest.Seed(t, f, kernel.Goals, goal)
-	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "pay", AccountID: "home", Date: on(2026, 3, 10), Amount: usd(120000)})
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "pay", AccountID: "home", TransferAccountID: "checking", Date: on(2026, 3, 10), Amount: usd(120000)},
+		domain.Transaction{ID: "paid", AccountID: "checking", TransferAccountID: "home", Date: on(2026, 3, 10), Amount: usd(-120000)})
 	schedule, err := payoff.Amortize(payoff.Loan{Balance: 19880000, APRPercent: 4, Payment: 120000, First: on(2026, 4, 10), DueDay: 10,
 		Later: []payoff.RateStep{{Payment: 4, APRPercent: 6.5}}})
 	ok(t, err)

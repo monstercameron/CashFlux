@@ -79,6 +79,8 @@ type Data struct {
 	Refunds map[string]bool
 	// Rest knows what is left of a bill that was paid in part. Without it each counts in full.
 	Rest bills.Rest
+	// Charges knows what is booked on a debt with a payment, as in safespend.Household.
+	Charges func(debt domain.Account, amount money.Money) (interest, taxes money.Money, err error)
 	// Behind knows the payments of debts that were due and are open. Without it there are none.
 	Behind bills.Behind
 	// Entered are the bills whose payment is entered for a later day; see safespend.Household.

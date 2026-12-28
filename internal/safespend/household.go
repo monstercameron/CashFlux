@@ -41,6 +41,9 @@ type Household struct {
 	Rest bills.Rest
 	// Behind knows the payments of debts that were due and are open. Without it there are none.
 	Behind bills.Behind
+	// Charges knows the interest, taxes and insurance that are booked with an amount that is paid on a debt today. Without
+	// it a goal for a debt asks for what takes off the debt only.
+	Charges func(debt domain.Account, amount money.Money) (interest, taxes money.Money, err error)
 	// Entered are the bills whose payment is entered for a day after today: they are settled, and the money is
 	// still in the cash.
 	Entered []bills.Bill
