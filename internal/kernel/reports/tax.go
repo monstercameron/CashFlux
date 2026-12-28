@@ -34,11 +34,14 @@ func (f *facts) tax(year int, canEdit bool) (Tax, error) {
 	if out.Lines, out.Deductible, err = f.deductible(year); err != nil {
 		return Tax{}, err
 	}
+	if out.Draft, out.Stamp, err = f.draft(year); err != nil {
+		return Tax{}, err
+	}
 	if out.Sales, err = f.sales(out.Span.period()); err != nil {
 		return Tax{}, err
 	}
-	if out.Draft, out.Stamp, err = f.draft(year); err != nil {
-		return Tax{}, err
+	if out.Sales != nil {
+		f.losses(out.Sales, out.Draft.Separate)
 	}
 	if out.NoRules {
 		return out, nil
@@ -309,11 +312,16 @@ func (f *facts) sales(days lookback.Period) (*Sales, error) {
 	for _, one := range within.Sales {
 		out.LeftOut = append(out.LeftOut, LeftOut{ID: one.ID, Name: cmp.Or(one.Name, one.Ticker), Day: one.Date, Why: InRetirement})
 	}
-	if now, later, loss := sold.DeductibleLossMinor(f.rates.Base); loss {
-		nowOut, laterOut := amount(now), amount(later)
-		out.LossNow, out.LossLater = &nowOut, &laterOut
-	}
 	return out, nil
+}
+
+// losses says what becomes of the loss of a year. Less of it counts on a separate return.
+func (f *facts) losses(of *Sales, separate bool) {
+	year := capgains.Summary{NetMinor: of.ShortGain.Amount + of.LongGain.Amount} // capgains.Gather has added the two up
+	if now, later, loss := year.DeductibleLossMinor(f.rates.Base, separate); loss {
+		nowOut, laterOut := money.New(now, f.rates.Base), money.New(later, f.rates.Base)
+		of.LossNow, of.LossLater = &nowOut, &laterOut
+	}
 }
 
 // taxDays returns the days of a year up to today, for a file.

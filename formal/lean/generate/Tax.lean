@@ -92,10 +92,11 @@ def holdingPeriod : List String :=
   (edge ++ random).map fun (bought, sold) =>
     s!"{bought.year}\t{bought.month}\t{bought.day}\t{sold.year}\t{sold.month}\t{sold.day}\t{bit (Tax.heldLong bought sold)}"
 
-/-- net, isUSD (0/1); ok (0/1), deductible, carryforward -/
+/-- net, isUSD (0/1), separate (0/1); ok (0/1), deductible, carryforward -/
 def lossCap : List String :=
   let edge : List (Int × Bool) := [
-    (0, true), (1, true), (-1, true), (-299999, true), (-300000, true), (-300001, true),
+    (0, true), (1, true), (-1, true), (-149999, true), (-150000, true), (-150001, true),
+    (-299999, true), (-300000, true), (-300001, true),
     (-500000, true), (-1000000, true), (-(2 ^ 63), true), (2 ^ 63 - 1, true),
     (0, false), (1, false), (-1, false), (-300000, false), (-300001, false), (-1000000, false)
   ]
@@ -104,8 +105,8 @@ def lossCap : List String :=
     let net : Int := if s % 5 = 0 then mag else -mag
     let isUSD := s % 7 != 0
     (net, isUSD)
-  (edge ++ random).map fun (net, isUSD) =>
-    s!"{net}\t{bit isUSD}\t{bit (Tax.hasDeductibleLoss net isUSD)}\t{Tax.deductibleLoss net isUSD}\t{Tax.carryforwardLoss net isUSD}"
+  [false, true].flatMap fun separate => (edge ++ random).map fun (net, isUSD) =>
+    s!"{net}\t{bit isUSD}\t{bit separate}\t{bit (Tax.hasDeductibleLoss net isUSD)}\t{Tax.deductibleLoss net isUSD separate}\t{Tax.carryforwardLoss net isUSD separate}"
 
 def main (args : List String) : IO Unit := do
   write args "tax.tsv" estimates

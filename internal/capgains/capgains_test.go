@@ -189,29 +189,32 @@ func TestOutOfWindowSalesAreIgnored(t *testing.T) {
 func TestDeductibleLossIsCappedAndTheRestCarriesForward(t *testing.T) {
 	sales := []domain.RealizedSale{sale("a", d(2026, time.March, 1), -1_000_000, 0, 0, 0, "fifo")}
 	from, to := year2026()
-	deduct, carry, ok := gather(t, sales, from, to).DeductibleLossMinor("USD")
+	deduct, carry, ok := gather(t, sales, from, to).DeductibleLossMinor("USD", false)
 	if !ok {
 		t.Fatal("a net loss must report a deductible figure")
 	}
-	if deduct != MaxLossOffsetMinor {
-		t.Errorf("deductible = %d, want the %d cap", deduct, MaxLossOffsetMinor)
+	if deduct != 300_000 {
+		t.Errorf("deductible = %d, want the cap of $3,000", deduct)
 	}
-	if carry != 1_000_000-MaxLossOffsetMinor {
-		t.Errorf("carried forward = %d, want %d", carry, 1_000_000-MaxLossOffsetMinor)
+	if carry != 700_000 {
+		t.Errorf("carried forward = %d, want %d", carry, 700_000)
 	}
 }
 
 func TestWhatCountsNowAndLaterIsTheWholeLoss(t *testing.T) {
-	for _, net := range []int64{-1, -MaxLossOffsetMinor, -MaxLossOffsetMinor - 1, math.MinInt64} {
-		now, later, ok := (Summary{NetMinor: net}).DeductibleLossMinor("USD")
-		if !ok || now <= 0 || now > MaxLossOffsetMinor || later < 0 || -now-later != net {
-			t.Errorf("a loss of %d: %d now, %d later, %v", net, now, later, ok)
+	for _, separate := range []bool{false, true} {
+		limit := LossLimitMinor(separate)
+		for _, net := range []int64{-1, -limit, -limit - 1, math.MinInt64} {
+			now, later, ok := (Summary{NetMinor: net}).DeductibleLossMinor("USD", separate)
+			if !ok || now <= 0 || now > limit || later < 0 || -now-later != net {
+				t.Errorf("a loss of %d, separate %v: %d now, %d later, %v", net, separate, now, later, ok)
+			}
 		}
 	}
 }
 
 func TestTheLimitInDollarsIsNotUsedForAnotherCurrency(t *testing.T) {
-	if _, _, ok := (Summary{NetMinor: -1_000_000}).DeductibleLossMinor("EUR"); ok {
+	if _, _, ok := (Summary{NetMinor: -1_000_000}).DeductibleLossMinor("EUR", false); ok {
 		t.Error("the limit of $3,000 was used for euros")
 	}
 }
@@ -219,7 +222,7 @@ func TestTheLimitInDollarsIsNotUsedForAnotherCurrency(t *testing.T) {
 func TestASmallLossIsFullyDeductibleWithNothingCarried(t *testing.T) {
 	sales := []domain.RealizedSale{sale("a", d(2026, time.March, 1), -50_000, 0, 0, 0, "fifo")}
 	from, to := year2026()
-	deduct, carry, ok := gather(t, sales, from, to).DeductibleLossMinor("USD")
+	deduct, carry, ok := gather(t, sales, from, to).DeductibleLossMinor("USD", false)
 	if !ok || deduct != 50_000 || carry != 0 {
 		t.Errorf("got %d deductible / %d carried (ok=%v), want 50000 / 0", deduct, carry, ok)
 	}
@@ -230,7 +233,7 @@ func TestAProfitableYearReportsNoLossRatherThanTwoZeroes(t *testing.T) {
 	// calculation, not as good news.
 	sales := []domain.RealizedSale{sale("a", d(2026, time.March, 1), 0, 400_000, 0, 0, "fifo")}
 	from, to := year2026()
-	if _, _, ok := gather(t, sales, from, to).DeductibleLossMinor("USD"); ok {
+	if _, _, ok := gather(t, sales, from, to).DeductibleLossMinor("USD", false); ok {
 		t.Error("a gain must not report a deductible loss")
 	}
 }
@@ -283,8 +286,8 @@ func TestLossCapAsProved(t *testing.T) {
 	}
 	for _, line := range lines {
 		fields := strings.Split(strings.TrimRight(line, "\r"), "\t")
-		if len(fields) != 5 {
-			t.Fatalf("expected 5 fields, got %d: %q", len(fields), line)
+		if len(fields) != 6 {
+			t.Fatalf("expected 6 fields, got %d: %q", len(fields), line)
 		}
 		parse := func(s string) int64 {
 			v, err := strconv.ParseInt(s, 10, 64)
@@ -298,17 +301,18 @@ func TestLossCapAsProved(t *testing.T) {
 		if parse(fields[1]) == 1 {
 			code = "USD"
 		}
-		wantOK := parse(fields[2]) == 1
-		wantDeduct := parse(fields[3])
-		wantCarry := parse(fields[4])
+		separate := parse(fields[2]) == 1
+		wantOK := parse(fields[3]) == 1
+		wantDeduct := parse(fields[4])
+		wantCarry := parse(fields[5])
 
-		gotDeduct, gotCarry, gotOK := (Summary{NetMinor: net}).DeductibleLossMinor(code)
+		gotDeduct, gotCarry, gotOK := (Summary{NetMinor: net}).DeductibleLossMinor(code, separate)
 		if gotOK != wantOK || gotDeduct != wantDeduct || gotCarry != wantCarry {
 			t.Errorf("%q: got (%d, %d, %v), want (%d, %d, %v)",
 				line, gotDeduct, gotCarry, gotOK, wantDeduct, wantCarry, wantOK)
 		}
 		if gotOK {
-			if gotDeduct > MaxLossOffsetMinor || gotCarry < 0 || -gotDeduct-gotCarry != net {
+			if gotDeduct > LossLimitMinor(separate) || gotCarry < 0 || -gotDeduct-gotCarry != net {
 				t.Errorf("%q: invariant failed: deduct=%d carry=%d net=%d", line, gotDeduct, gotCarry, net)
 			}
 		}
@@ -334,7 +338,7 @@ func TestLossCapWithMixedShortAndLongGains(t *testing.T) {
 			s := gather(t, []domain.RealizedSale{
 				sale("a", d(2026, time.March, 1), tc.short, tc.long, 0, 0, "fifo"),
 			}, from, to)
-			gotNow, gotLater, gotOK := s.DeductibleLossMinor("USD")
+			gotNow, gotLater, gotOK := s.DeductibleLossMinor("USD", false)
 			if gotOK != tc.wantOK || gotNow != tc.wantNow || gotLater != tc.wantLater {
 				t.Errorf("got (%d, %d, %v), want (%d, %d, %v)",
 					gotNow, gotLater, gotOK, tc.wantNow, tc.wantLater, tc.wantOK)

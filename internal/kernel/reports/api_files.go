@@ -105,7 +105,7 @@ type Sales struct {
 	Unknown int
 	Missing []string
 	// LossNow is how much of a loss counts this year, and LossLater what goes over to the next. Both
-	// are nil without a loss.
+	// are nil without a loss. Half as much counts when TaxDraft.Separate is set.
 	LossNow, LossLater *money.Money
 }
 
