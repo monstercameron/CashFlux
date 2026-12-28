@@ -490,6 +490,7 @@
 3 goals[].spent[].accountId string
 3 goals[].spent[].amount.Amount int64
 3 goals[].spent[].amount.Currency string
+3 goals[].spent[].basis string
 3 goals[].spent[].categoryId string
 3 goals[].spent[].day time.Time
 3 goals[].spent[].fund int
