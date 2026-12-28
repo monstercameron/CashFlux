@@ -138,6 +138,7 @@ type askedStep struct {
 type partial struct {
 	step reports.Step
 	page reports.Page
+	gone bool // nothing is in that time any more
 }
 
 // readStep reads the report on one step. The step may have fewer days than its month or year, so the
@@ -168,16 +169,14 @@ func (r *report) readStep(ctx context.Context, a askedStep) (partial, error) {
 
 // step says what came in and went out in one step of the time shown.
 func (r *report) step(ctx context.Context, id string, close func()) h.Node {
-	gone := rx.New(false)
 	data := design.ReadBy(ctx, func(t *rx.Track) askedStep { return askedStep{r.asked(t), id} }, func(ctx context.Context, a askedStep) (partial, error) {
 		found, err := r.readStep(ctx, a)
 		if errors.Is(err, kernel.ErrNotFound) {
-			gone.Set(true)
-			return partial{}, nil
+			return partial{gone: true}, nil
 		}
 		return found, err
 	})
-	return h.Key(gone.Get, func(ctx context.Context, gone bool) h.Node {
+	return h.Key(design.Field(data, func(p partial) bool { return p.gone }), func(ctx context.Context, gone bool) h.Node {
 		if gone {
 			return design.Gone(ctx, close)
 		}

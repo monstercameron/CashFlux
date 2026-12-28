@@ -6,6 +6,8 @@ package webui
 
 import (
 	"testing"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
 )
 
 // reads is the drawer in one line, or the page when nothing is open.
@@ -66,4 +68,27 @@ func TestMovingMoneyKnowsWhatIsMissing(t *testing.T) {
 	mustSay(t, "a new drawer", oneLine(drawerOf(c.open(t, "/budgets?cover=b-groc", "en").said())), "Groceries is $70.75 over.")
 	mustNotSay(t, "the open drawer", s.reads(), "Groceries is $43.24 over.")
 	mustNotSay(t, "the open drawer", s.reads(), "All covered. $43.24 moves now.")
+}
+
+// The first month of the books is gone when nothing is in it any more, and an Undo brings it back into the drawer that
+// is open on it.
+func TestAMonthOfAReportComesBackWithAnUndo(t *testing.T) {
+	c := followed(t, nil)
+	s := c.open(t, "/reports?months=all&open=2025-09", "en")
+	was := s.said()
+	emptied := must[kernel.Receipt](t)(c.host.Kernel.Do(t.Context(), kernel.Command{Name: "test.empty", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		all, err := kernel.List(tx, kernel.Transactions)
+		for _, one := range all {
+			if err == nil && one.Date.Before(dayOf(2025, 10, 1)) {
+				_, err = kernel.Delete(tx, kernel.Transactions, one.ID)
+			}
+		}
+		return err
+	}}))
+	s.settle()
+	mustSay(t, "the drawer of an empty month", s.reads(), "This no longer exists")
+	must[kernel.Receipt](t)(c.host.Kernel.Undo(t.Context(), emptied))
+	if s.settle(); s.said() != was {
+		t.Errorf("after the Undo:\n%s", differs(s.said(), was))
+	}
 }
