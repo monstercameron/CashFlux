@@ -66,6 +66,7 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- Calculations for budgets, safe spending, saving, notifications and the import of CSV files are split into small named steps, and helpers that pages had copied stand in one place. Their results are the same.
 - Amounts can be typed with a comma before the decimals in every language, and the field says how it reads them.
 - Decisions on Home, Notifications, Bills, Goals, Allocate, Budgets, Debt, Loans, Planning, Reports, Accounts and Investments are made in the kernel. Nothing looks different.
 - Calculations for bills, budgets, credit health, goals, pay plans, unusual payments and what changed are written in small named steps. Their results are the same.

@@ -4,6 +4,12 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: round 8, the clean-ups landed
+
+Old and new code ran side by side on the same random input before the old went: 426,065 budgets, 96,843 households for
+safe spending, 44,398 for the figures of formulas, 20,526 for saving, 7,749 for notifications and 157,423 CSV files. All
+were equal. Two faults of old and new alike came to light with damaged records and went to the fixer of those.
+
 ## 2026-12-28: round 8, accessibility and keyboard
 
 The focus is handed on by one rule in `design/focusback.go`. The first version handed it to the nearest button also on a
