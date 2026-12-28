@@ -83,6 +83,9 @@ func TestAGoalThatIsPausedOrInAnotherCurrencyPaysTheLoanOff(t *testing.T) {
 			} else if path, reached, err := goalplan.Path(saver); err != nil || !reached || len(path) > months-n && !(goal.Paused && (*loan.InterestRateAPR > 0 || loan.PaymentIncludes != nil)) { // what the pause costs is not in it
 				t.Errorf("seed %d: on %s it takes %v in %d months and not %d: %v", seed, on.Format(time.DateOnly), goal.Part, len(path), months-n, err)
 			}
+			if saver, err := goal.Saver(goal.Part.Amount); err != nil || goal.AsksNow() && saver.First != goal.Needs.Amount+goal.OthersDue.Amount {
+				t.Errorf("seed %d: on %s Goals goes on with %d this month, and Budgets asks for %v: %v", seed, on.Format(time.DateOnly), saver.First, goal.Needs, err)
+			}
 			if goal.Paused {
 				if said = goal.Part.Amount; billed && goal.Due.IsPositive() && r.IntN(2) == 0 { // the bill is paid all the same
 					due, err := c.rates().Convert(goal.Due, of)

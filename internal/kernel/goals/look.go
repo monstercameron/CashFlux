@@ -81,8 +81,12 @@ func (in look) with(goal domain.Goal) (look, error) {
 		all = append(all, goal)
 	}
 	var err error
+	before, _ := in.Goal(goal.ID)
 	if in.Book, err = in.Book.With(all); err != nil {
 		return in, err
+	}
+	if i := slices.IndexFunc(in.Goals, func(g goalplan.Goal) bool { return g.ID == goal.ID }); i >= 0 {
+		in.Goals[i] = in.Goals[i].Try(before) // With made this list
 	}
 	return in.shared()
 }

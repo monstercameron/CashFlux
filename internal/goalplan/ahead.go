@@ -22,8 +22,7 @@ func Ahead(goals []Goal, rates currency.Rates, today time.Time, months int) (map
 		return nil, err
 	}
 	for i, g := range going {
-		// This month asks for Needs, also for what goes to a loan on top of a bill that is paid already. Saver has that begin with
-		// the next payment, as Debt does, and the months after this one would ask for it again.
+		// This month asks for Needs, and for nothing when the goal does not ask now.
 		if savers[i].First = 0; g.AsksNow() && g.Needs.IsPositive() {
 			savers[i].First = g.Needs.Amount + g.OthersDue.Amount // no more than its part
 		}

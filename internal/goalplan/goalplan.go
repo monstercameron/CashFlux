@@ -76,6 +76,9 @@ type Goal struct {
 	// OthersDue is what the goals for the same debt that come before this one still set aside this month.
 	// Needs leaves it out already.
 	OthersDue money.Money
+	// Tried is set when the amount a month is only tried, for a goal that pays off a debt: the most that this month
+	// still brings then. See Try.
+	Tried *int64
 	// Paused is set when it starts again after today, and Wait is in how many months from this one on it asks for
 	// nothing: those before the one in which the pause ends. A pause that ends later this month leaves this month's part
 	// to come, so Wait is zero then as for a goal that is not paused. The bills for a debt go on in the meantime.
@@ -253,10 +256,10 @@ func (g Goal) Saver(monthly int64) (Saver, error) {
 		first = max(monthly-g.Aside.Amount-g.Charged.Amount, 0)
 	}
 	byDay := g.ByDay != nil && monthly == g.ByDay.Amount && !g.MonthlyContribution.IsPositive()
-	if !byDay && g.DebtID != "" && g.Bills.IsPositive() && g.Due.IsZero() {
-		// This month's scheduled debt payment has already gone out, so any extra monthly payment that somebody tries
-		// begins with the next scheduled payment, matching Debt. What the day of the goal asks for is asked this month.
-		first = 0
+	if !byDay && g.Tried != nil && g.Bills.IsPositive() && g.Due.IsZero() {
+		// This month's scheduled debt payment has already gone out, so more that somebody tries begins with the next one,
+		// matching Debt. What the saved plan or the day of the goal asks for is asked this month.
+		first = min(first, *g.Tried)
 	}
 	if g.Later != nil && g.Part != nil && monthly == g.Part.Amount {
 		monthly = g.Later.Amount
@@ -280,6 +283,20 @@ func (g Goal) Saver(monthly int64) (Saver, error) {
 		saver.Wait = g.Wait
 	}
 	return saver, nil
+}
+
+// Try returns the goal with an amount a month that is only tried, when before is the goal as it is saved. This month
+// brings a debt no more than the saved plan still asks for, so the saved amount tried again ends in the same month.
+func (g Goal) Try(before Goal) Goal {
+	if g.DebtID == "" {
+		return g
+	}
+	var asks int64
+	if before.DebtID == g.DebtID && before.Known() && before.AsksNow() && before.TargetAmount.Currency == g.TargetAmount.Currency {
+		asks = before.Needs.Amount + before.OthersDue.Amount // no more than its part
+	}
+	g.Tried = &asks
+	return g
 }
 
 // Savers returns the goals that share what is left in a month, in their order, and how each goes on with

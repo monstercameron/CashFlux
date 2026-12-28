@@ -125,4 +125,29 @@ theorem paid_off_leaves_nothing (n : Nat) (bills : Int) (parts : List Int) (hb :
   have := later_within n 0 bills parts hb (by omega)
   omega
 
+/-! ### An amount a month that is only tried
+
+Go: `Goal.Try` and `Goal.Saver` in internal/goalplan/goalplan.go. When the bill of this month is paid, a new amount
+begins with the next payment, as on Debt. What the saved plan still asks for this month stays asked. -/
+
+/-- What this month still brings with an amount that is tried: `paid` went to the debt this month, and the saved plan
+still asks for `saved`. -/
+def tried (amount paid saved : Int) : Int := min (asks amount paid) saved
+
+/-- **The saved amount tried again brings what the saved plan asks for**, so it ends in the same month. -/
+theorem tried_again (amount paid : Int) : tried amount paid (asks amount paid) = asks amount paid := by
+  unfold tried; omega
+
+/-- **More a month never brings less this month.** -/
+theorem tried_more (a b paid saved : Int) (h : a ≤ b) : tried a paid saved ≤ tried b paid saved := by
+  unfold tried asks; omega
+
+/-- Without a saved plan nothing more comes this month, and the amount begins with the next payment. -/
+theorem tried_new (amount paid : Int) : tried amount paid 0 = 0 := by
+  unfold tried asks; omega
+
+/-- It never brings more than the amount asks for once it is saved. -/
+theorem tried_within (amount paid saved : Int) : tried amount paid saved ≤ asks amount paid := by
+  unfold tried; omega
+
 end CashFlux.DebtRest
