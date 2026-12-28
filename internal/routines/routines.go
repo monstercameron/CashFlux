@@ -212,11 +212,15 @@ func (r *Routines) Look() { r.want(wanted{alerts: true, all: true}) }
 
 // Committed implements kernel.Observer. Records that came from elsewhere, another household and another
 // person can all mean that something is due. Viewing or settling alerts never changes alert inputs.
-// Undo, Redo, and whole-household kernel commands cancel pending follow-up work and schedule none.
+// Undo, Redo, and whole-household kernel commands cancel pending follow-up work. An Undo and a Redo only have the
+// alerts looked for: a bill whose payment is taken back is late again, and alerts are no part of the books.
 func (r *Routines) Committed(_ context.Context, receipt kernel.Receipt) {
 	if !receipt.MayFollowUp() {
 		if receipt.Reverses || !strings.HasPrefix(receipt.Command, "device.") {
 			r.clearPending()
+			if !receipt.Whole && !strings.HasPrefix(receipt.Command, "notifications.") {
+				r.want(wanted{alerts: true})
+			}
 			return
 		}
 	}

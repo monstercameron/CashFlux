@@ -159,6 +159,21 @@ func discoverHostCommands() []string {
 	return out
 }
 
+// keptOrAlerts matches what may differ once the routines had their turn after an Undo or a Redo. After one of an
+// answer to alerts the alerts have to be exact too.
+func (c cmdCase) keptOrAlerts(name string) func(id string) bool {
+	if strings.HasPrefix(name, "Notifications.") {
+		return c.keepAppKV
+	}
+	return func(id string) bool {
+		switch id {
+		case "cashflux:notify:feed", "cashflux:notify:delivered", "cashflux:notify:answers", "cashflux:notifhistory":
+			return true
+		}
+		return c.keepAppKV != nil && c.keepAppKV(id)
+	}
+}
+
 // dumpNonHistoryTables reads every stored table in SQLite except audit_log as raw (ID, Data) rows.
 func dumpNonHistoryTables(t *testing.T, s *store.SQLiteStore) map[string][]store.RawRecord {
 	t.Helper()
@@ -622,7 +637,8 @@ func newCmdEnv(t *testing.T, tmpl baselineTemplate) *cmdEnv {
 // apphost.Host, runs each on a household with waiting errands, due autopost bills, waiting
 // transfers, workflows, and round-ups with all observers and routines attached, then runs Undo and
 // Redo and compares every stored non-history table byte for byte both at once and after routines
-// have had their turn.
+// have had their turn. The routines then only look for alerts, which are no part of the books: what an Undo makes true
+// again is said again (TestAnUndoBringsTheAlertBack).
 func TestEveryKernelCommandUndoRedoExact(t *testing.T) {
 	discovered := discoverHostCommands()
 	cases := allCommandCases()
@@ -688,15 +704,15 @@ func TestEveryKernelCommandUndoRedoExact(t *testing.T) {
 			assertTablesEqual(t, "after Undo (at once)", before, dumpNonHistoryTables(t, env.app.Store()), tc.keepAppKV, tc.ignoreAISpend)
 
 			env.computer.pass(2 * time.Minute)
-			assertTablesEqual(t, "after Undo (after routines)", before, dumpNonHistoryTables(t, env.app.Store()), tc.keepAppKV, tc.ignoreAISpend)
+			assertTablesEqual(t, "after Undo (after routines)", before, dumpNonHistoryTables(t, env.app.Store()), tc.keptOrAlerts(name), tc.ignoreAISpend)
 
 			if _, err := env.host.Kernel.Undo(t.Context(), undoReceipt); err != nil {
 				t.Fatalf("%s Redo failed: %v (undoReceipt=%+v)", name, err, undoReceipt)
 			}
-			assertTablesEqual(t, "after Redo (at once)", afterCmd, dumpNonHistoryTables(t, env.app.Store()), tc.keepAppKV, tc.ignoreAISpend)
+			assertTablesEqual(t, "after Redo (at once)", afterCmd, dumpNonHistoryTables(t, env.app.Store()), tc.keptOrAlerts(name), tc.ignoreAISpend)
 
 			env.computer.pass(2 * time.Minute)
-			assertTablesEqual(t, "after Redo (after routines)", afterCmd, dumpNonHistoryTables(t, env.app.Store()), tc.keepAppKV, tc.ignoreAISpend)
+			assertTablesEqual(t, "after Redo (after routines)", afterCmd, dumpNonHistoryTables(t, env.app.Store()), tc.keptOrAlerts(name), tc.ignoreAISpend)
 		})
 	}
 }
