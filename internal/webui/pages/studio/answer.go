@@ -105,11 +105,15 @@ func (p *page) need(ctx context.Context, trouble studio.Trouble, canEdit bool) d
 			out.Action = widgets.Action{ID: "delete-" + trouble.ID, Label: kit.Msg("web.studio.delete"), OnClick: func() { p.removeTile(trouble.ID) }}
 			out.ActionLabel = kit.Msg("web.studio.for", i18n.Str("act", i18n.T(ctx, "web.studio.delete")), i18n.Str("name", trouble.Title))
 		}
-	case trouble.Kind == studio.NoRate:
+	case trouble.Kind == studio.NoRate && canEdit:
 		out.Action = widgets.Action{ID: "rate-" + trouble.ID, Label: kit.Msg("web.studio.act.rate"), Href: "/settings?view=currencies"}
 		out.ActionLabel = kit.Msg("web.studio.for", i18n.Str("act", i18n.T(ctx, "web.studio.act.rate")), i18n.Str("name", trouble.Title))
 	case !canEdit:
-		out.Action = widgets.Action{ID: "look-" + trouble.ID, Label: kit.Msg("web.studio.act.look"), Href: mend(trouble)}
+		href := mend(trouble)
+		if trouble.Figure {
+			href = showFigure(trouble.ID).href() // its form is refused to somebody who may only look
+		}
+		out.Action = widgets.Action{ID: "look-" + trouble.ID, Label: kit.Msg("web.studio.act.look"), Href: href}
 		out.ActionLabel = kit.Msg("web.studio.for", i18n.Str("act", i18n.T(ctx, "web.studio.act.look")), i18n.Str("name", trouble.Title))
 	default:
 		out.Action = widgets.Action{ID: "fix-edit-" + trouble.ID, Label: kit.Msg("web.studio.act.edit"), Href: mend(trouble)}

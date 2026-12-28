@@ -86,3 +86,30 @@ func TestSavingSettlesDoubts(t *testing.T) {
 		t.Error("a tile that is certain has a note")
 	}
 }
+
+// lookedAt is Studio for somebody who may only look.
+type lookedAt struct{ studio.API }
+
+func (l lookedAt) Page(ctx context.Context) (studio.Page, error) {
+	out, err := l.API.Page(ctx)
+	out.CanEdit = false
+	return out, err
+}
+
+func (l lookedAt) ShowTiles(ctx context.Context, ids []string, view studio.View) (map[string]studio.Shown, error) {
+	return showTilesVia(ctx, l, ids, view)
+}
+
+// Only somebody who may change the settings can add the rate that a tile waits for.
+func TestAViewerIsNotSentToAddARate(t *testing.T) {
+	for name, on := range map[string]struct {
+		area    studio.API
+		offered bool
+	}{"owner": {page.Example(), true}, "viewer": {lookedAt{page.Example()}, false}} {
+		s := open(t, on.area, "/studio")
+		s.WaitFor("what is missing", has(s, "needs an exchange rate"))
+		if got := len(s.QueryAll(`a[href="/settings?view=currencies"]`)) > 0; got != on.offered {
+			t.Errorf("%s: a link to the rates: %t, want %t", name, got, on.offered)
+		}
+	}
+}
