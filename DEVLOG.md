@@ -4,6 +4,13 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: an Undo keeps the rules of the forms
+
+The forms kept many rules that the Undo from Activity did not know. Each is now one function that the form and an
+invariant of the area share. Reactions stay out of an Undo, except two that say `Mends`: matched statements and the
+interest of loans, because later records depend on what comes back. A random test against a household without the change
+found the loan fault. On GitHub all kernel tests now pass with the race detector within the time limit.
+
 ## 2026-12-27: names that lead nowhere
 
 One list, `internal/kernel/named.go`, says which stored values name records. The kernel uses it whenever a record goes,

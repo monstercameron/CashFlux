@@ -121,6 +121,11 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Categories that were part of each other in old books are shown again.
+- One goal pays off a debt, also after a finished goal is reopened.
+- Undoing an older loan payment or rate leaves the right interest and taxes in every later month.
+- Undoing an older change opens a matched statement again when it no longer adds up, and putting it back closes it.
+- Undoing an older change from Activity no longer leaves books that a form would refuse. The page says what stands in the way.
 - A saved view of an account that is gone shows nothing, instead of everybody's money.
 - A rounding-up or leftover rule goes off when its last account, goal or budget is removed, instead of applying to all of them.
 - When a person, account, category, goal, budget, bill, event, bank or group is removed, alerts, rules, filters and saved views let go of it at once or pass to whoever takes over.
