@@ -73,10 +73,7 @@ func (p *ledger) categorizing(ctx context.Context, open transactions.Filing) h.N
 	fields := categorizeFields(ctx, open)
 	editor := design.Editor(ctx, design.EditorOpts[filing]{
 		Actions: others, Links: links,
-		Fields: func(m *validate.TypedForm[filing]) []widgets.FormField[filing] {
-			formModel = m
-			return fields(m)
-		}, Initial: start, Close: next, Equal: func(a, b filing) bool { return a == b },
+		Fields: fields, Shown: func(m *validate.TypedForm[filing], _ []widgets.FormField[filing]) { formModel = m }, Initial: start, Close: next, Equal: func(a, b filing) bool { return a == b },
 		SaveLabel: kit.Msg("web.transactions.file.save"), Saved: kit.Msg("web.transactions.did.filed"),
 		Save: func(ctx context.Context, f filing) (kernel.Receipt, error) {
 			cur := openNow(rx.Untracked())

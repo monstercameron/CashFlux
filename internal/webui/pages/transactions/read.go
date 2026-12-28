@@ -5,7 +5,6 @@ package transactions
 import (
 	"cmp"
 	"context"
-	"errors"
 	"net/url"
 	"time"
 
@@ -23,33 +22,15 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// following shows the open transaction and keeps up with its changes, until somebody deletes it.
-// While the drawer closes it still shows the transaction.
+// following shows the open transaction and keeps up with its changes. While the drawer closes it still
+// shows the transaction.
 func (p *ledger) following(ctx context.Context, first record) h.Node {
-	now, gone := rx.NewEqual(first, func(_, _ record) bool { return false }), rx.New(false)
-	synced := false
-	rx.WatchSync(ctx, func(t *rx.Track) {
-		loaded, _ := p.opened.Get(t)
-		if !synced {
-			synced = true
-			return
-		}
-		switch {
-		case loaded.panel != first.panel:
-		case loaded.err == nil:
-			now.Set(loaded)
-			gone.Set(false)
-		default:
-			gone.Set(errors.Is(loaded.err, kernel.ErrNotFound))
-		}
-	})
-	shown := func(t *rx.Track) transactions.Details { return now.Get(t).Details }
-	return h.IfElse(gone.Get, func(ctx context.Context) h.Node { return design.Gone(ctx, p.close) }, func(ctx context.Context) h.Node {
-		// What can be done depends on what it is: a transfer has other buttons than a payment.
-		return design.Rewritten(ctx, func(t *rx.Track) string {
-			return detailsKey(shown(t))
-		}, func(ctx context.Context) h.Node { return p.reading(ctx, shown) })
-	})
+	now := p.opened.Follow(ctx, func(r record) bool { return r.panel == first.panel && r.err == nil })
+	shown := func(t *rx.Track) transactions.Details { return now(t).Details }
+	// What can be done depends on what it is: a transfer has other buttons than a payment.
+	return design.Rewritten(ctx, func(t *rx.Track) string {
+		return detailsKey(shown(t))
+	}, func(ctx context.Context) h.Node { return p.reading(ctx, shown) })
 }
 
 func (p *ledger) reading(ctx context.Context, now rx.Getter[transactions.Details]) h.Node {

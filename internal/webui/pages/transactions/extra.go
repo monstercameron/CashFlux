@@ -4,6 +4,8 @@ package transactions
 
 import (
 	"context"
+	"errors"
+	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -20,16 +22,27 @@ import (
 // lines adds one transaction after another, for whoever comes home with a few receipts. Below stands
 // what was added since the drawer opened, whatever the list behind it shows.
 func (p *ledger) lines(ctx context.Context) h.Node {
-	added := rx.NewEqual([]transactions.Row(nil), func(_, _ []transactions.Row) bool { return false })
+	added := rx.New("") // the ids, the newest first
+	shown := design.ReadBy(ctx, added.Get, func(ctx context.Context, ids string) ([]transactions.Row, error) {
+		var rows []transactions.Row
+		for _, id := range strings.Fields(ids) {
+			details, err := p.area.Transaction(ctx, id)
+			switch {
+			case err == nil:
+				rows = append(rows, details.Row)
+			case !errors.Is(err, kernel.ErrNotFound): // or somebody took it back
+				return nil, err
+			}
+		}
+		return rows, nil
+	})
+	rows := design.Field(shown, func(rows []transactions.Row) []transactions.Row { return rows })
 	add := func(ctx context.Context, id, line string, asTyped bool) (kernel.Receipt, error) {
 		receipt, err := p.area.AddLine(ctx, id, line, asTyped)
-		if err != nil {
-			return receipt, err
+		if err == nil {
+			added.Set(id + " " + added.Peek())
 		}
-		if details, err := p.area.Transaction(ctx, id); err == nil {
-			added.Set(append([]transactions.Row{details.Row}, added.Peek()...))
-		}
-		return receipt, nil
+		return receipt, err
 	}
 	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {
@@ -40,9 +53,9 @@ func (p *ledger) lines(ctx context.Context) h.Node {
 			})
 		},
 		func(context.Context) h.Node {
-			return h.If(func(t *rx.Track) bool { return len(added.Get(t)) > 0 }, func(ctx context.Context) h.Node {
+			return h.If(func(t *rx.Track) bool { return len(rows(t)) > 0 }, func(ctx context.Context) h.Node {
 				return design.Rows(ctx, design.RowsOpts{Plain: true, Title: kit.Msg("web.transactions.line.added"), Rows: func(t *rx.Track) []design.Row {
-					return p.rows(ctx, sheet{Page: transactions.Page{Today: p.today(t)}}, added.Get(t))
+					return p.rows(ctx, sheet{Page: transactions.Page{Today: p.today(t)}}, rows(t))
 				}})
 			})
 		},

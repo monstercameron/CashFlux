@@ -278,8 +278,17 @@ func (p *ledger) drawer(ctx context.Context) h.Node {
 		},
 		Close: p.close,
 		Title: func(string) kit.Text { return p.drawerTitle(ctx) },
-		Body:  func(ctx context.Context, _ string, _ func()) h.Node { return p.panel(ctx, p.opened.Peek()) },
+		Body: func(ctx context.Context, _ string, _ func()) h.Node {
+			at := p.opened.Peek().panel
+			return design.Anew(ctx, p.opened.Follow(ctx, func(r record) bool { return r.panel == at }), alike, p.panel)
+		},
 	})
+}
+
+// alike reports two answers for which a drawer that is open is not drawn again. What is only read, and the
+// line that somebody types, keep up by themselves.
+func alike(a, b record) bool {
+	return design.StillThere(a.err, b.err) && (a.panel.reads() || a.panel.id == lineID && (len(a.form.Accounts) == 0) == (len(b.form.Accounts) == 0) || design.Same(a, b))
 }
 
 func (p *ledger) panel(ctx context.Context, loaded record) h.Node {

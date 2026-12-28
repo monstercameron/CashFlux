@@ -69,35 +69,37 @@ func (p *ledger) changing(ctx context.Context, refs []transactions.Ref) h.Node {
 		}
 		p.close()
 	}
-	return design.Load(ctx, design.LoadOpts[transactions.ChangePreview]{Data: offers, Lines: 5, View: func(ctx context.Context, offered rx.Getter[transactions.ChangePreview]) h.Node {
-		return design.Editor(ctx, design.EditorOpts[change]{
-			Initial: start, Close: leave, SaveLabel: kit.Msg("web.transactions.form.save"),
-			Saved: kit.Fn(func(*rx.Track) string { return plural(ctx, "web.transactions.did.change", changed.Peek()) }),
-			Fields: func(m *validate.TypedForm[change]) []widgets.FormField[change] {
-				return changeFields(m, offered(rx.Untracked()))
-			},
-			Says: func(ctx context.Context, c change) ([]design.Sentence, error) {
-				now, err := preview(ctx, c)
-				return changeSays(now), err
-			},
-			SaysFirst: true,
-			Save: func(ctx context.Context, c change) (kernel.Receipt, error) {
-				selected := make(map[string]bool, len(refs))
-				for _, ref := range refs {
-					selected[ref.ID] = true
-				}
-				receipt, err := p.area.Change(ctx, c.of(refs))
-				if err == nil {
-					n := 0
-					for _, ch := range receipt.Changes {
-						if ch.Table == kernel.Transactions.Table() && selected[ch.ID] {
-							n++
-						}
+	return design.Load(ctx, design.LoadOpts[transactions.ChangePreview]{Data: offers, Lines: 5, View: func(ctx context.Context, now rx.Getter[transactions.ChangePreview]) h.Node {
+		return design.Anew(ctx, now, nil, func(ctx context.Context, offered transactions.ChangePreview) h.Node {
+			return design.Editor(ctx, design.EditorOpts[change]{
+				Initial: start, Close: leave, SaveLabel: kit.Msg("web.transactions.form.save"),
+				Saved: kit.Fn(func(*rx.Track) string { return plural(ctx, "web.transactions.did.change", changed.Peek()) }),
+				Fields: func(m *validate.TypedForm[change]) []widgets.FormField[change] {
+					return changeFields(m, offered)
+				},
+				Says: func(ctx context.Context, c change) ([]design.Sentence, error) {
+					now, err := preview(ctx, c)
+					return changeSays(now), err
+				},
+				SaysFirst: true,
+				Save: func(ctx context.Context, c change) (kernel.Receipt, error) {
+					selected := make(map[string]bool, len(refs))
+					for _, ref := range refs {
+						selected[ref.ID] = true
 					}
-					changed.Set(n)
-				}
-				return receipt, err
-			},
+					receipt, err := p.area.Change(ctx, c.of(refs))
+					if err == nil {
+						n := 0
+						for _, ch := range receipt.Changes {
+							if ch.Table == kernel.Transactions.Table() && selected[ch.ID] {
+								n++
+							}
+						}
+						changed.Set(n)
+					}
+					return receipt, err
+				},
+			})
 		})
 	}})
 }

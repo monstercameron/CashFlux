@@ -101,7 +101,8 @@ func landingFields(m *validate.TypedForm[landing], open transactions.Counterpart
 
 // linking asks what a transaction belongs to. Without a search only what is likely comes.
 func (p *ledger) linking(ctx context.Context, open transactions.Details) h.Node {
-	typed, asked := rx.New(""), rx.New("")
+	nothing := func() *rx.Signal[string] { return rx.New("") }
+	typed, asked := design.Remembered(ctx, "typed", nothing), design.Remembered(ctx, "asked", nothing)
 	pause := rx.Debounce(ctx, restBeforeSearch, func() { asked.Set(typed.Peek()) })
 	offer := design.ReadBy(ctx, asked.Get, func(ctx context.Context, search string) ([]transactions.LinkGroup, error) {
 		return p.area.LinkOffer(ctx, open.ID, search)
