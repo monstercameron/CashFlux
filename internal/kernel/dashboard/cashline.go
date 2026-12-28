@@ -9,13 +9,11 @@ import (
 	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/balancesheet"
 	"github.com/monstercameron/CashFlux/internal/bills"
-	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/reconcile"
 )
 
 // cashLine plays the bills that Spendable takes off against the cash there is, day by day. It is
@@ -119,77 +117,25 @@ func (f *facts) inView() func(id string) bool {
 }
 
 // cashBefore is what the counting cash accounts in view (including overdrawn ones) held on the
-// days of this month before today, so the line never jumps when an account crosses zero.
+// days of this month before today, so the line never jumps when an account crosses zero. An account
+// without an exchange rate is left out, as it is in CashLine.Start.
 func (f *facts) cashBefore() ([]CashDay, error) {
 	accounts := f.cashAccounts()
 	if len(accounts) == 0 {
 		return nil, nil
 	}
-	from := balancesheet.Opens(ledger.Begins(accounts, f.all, f.now), f.today, 1)
-	days := balancesheet.Moments(from, f.today, 0)
-	if len(days) == 0 {
-		return nil, nil
+	days := balancesheet.Moments(balancesheet.Opens(ledger.Begins(accounts, f.all, f.now), f.today, 1), f.today, 0)
+	ends := make([]time.Time, len(days))
+	for i, day := range days {
+		ends[i] = day.AddDate(0, 0, 1)
 	}
-	want := make(map[string]int, len(accounts))
-	for i, a := range accounts {
-		want[a.ID] = i
+	sheets, err := balancesheet.Series(ledger.Convertible(accounts, f.rates), f.all, ends, f.rates)
+	if err != nil {
+		return nil, err
 	}
-	running := make([]money.Money, len(accounts))
-	conventions := make([]reconcile.Convention, len(accounts))
-	pos := make([]int, len(accounts))
-	var err error
-	for i, account := range accounts {
-		conventions[i] = reconcile.ConventionFor(account)
-		if running[i], err = ledger.BalanceThrough(account, nil, days[0]); err != nil {
-			return nil, err
-		}
-	}
-	// Only what is dated within the line has to be put in order. What came before it is in the balance
-	// that it starts with, and what comes after it is not on it.
-	type dayDelta struct {
-		day    time.Time
-		amount money.Money
-	}
-	byAcct := make([][]dayDelta, len(accounts))
-	first, last := days[0], days[len(days)-1]
-	for i := range f.all {
-		t := &f.all[i]
-		idx, ok := want[t.AccountID]
-		if !ok {
-			continue
-		}
-		switch day := dateutil.CalendarDayUTC(t.Date); {
-		case day.After(last):
-		case day.After(first):
-			byAcct[idx] = append(byAcct[idx], dayDelta{day: day, amount: t.Amount})
-		default:
-			if running[idx], err = running[idx].Add(t.Amount); err != nil {
-				return nil, err
-			}
-		}
-	}
-	for i := range byAcct {
-		slices.SortStableFunc(byAcct[i], func(a, b dayDelta) int { return a.day.Compare(b.day) })
-	}
-	stated := make([]money.Money, len(accounts))
-	out := make([]CashDay, 0, len(days))
-	for _, day := range days {
-		cutoff := dateutil.CalendarDayUTC(day)
-		for i := range accounts {
-			rows := byAcct[i]
-			for pos[i] < len(rows) && !rows[pos[i]].day.After(cutoff) {
-				if running[i], err = running[i].Add(rows[pos[i]].amount); err != nil {
-					return nil, err
-				}
-				pos[i]++
-			}
-			stated[i] = money.New(reconcile.Stated(running[i].Amount, conventions[i]), running[i].Currency)
-		}
-		held, err := f.sum(stated)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, CashDay{Day: day, Amount: held.Amount})
+	var out []CashDay
+	for i, sheet := range sheets {
+		out = append(out, CashDay{Day: days[i], Amount: money.New(sheet.NetMinor, f.rates.Base)})
 	}
 	return out, nil
 }

@@ -21,9 +21,15 @@ import (
 )
 
 func TestCashBeforeAndForecastMatchLegacyBalanceThrough(t *testing.T) {
+	for seed := range uint64(12) {
+		t.Run(fmt.Sprint(seed), func(t *testing.T) { matchLegacyBalanceThrough(t, 301+seed) })
+	}
+}
+
+func matchLegacyBalanceThrough(t *testing.T, seed uint64) {
 	today := time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC)
 	k := kerneltest.New(t)
-	rng := rand.New(rand.NewPCG(301, 301))
+	rng := rand.New(rand.NewPCG(seed, 301))
 
 	accounts := []domain.Account{
 		{ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: money.New(250000, "USD")},
