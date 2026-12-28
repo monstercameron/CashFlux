@@ -18,7 +18,7 @@ var Copy = i18n.Catalog{
 		"web.events.answer.nextFree":  "{event} starts {day}. Nothing is booked on it yet.",
 		"web.events.answer.gained":    "{event} brought in {amount}.",
 		"web.events.answer.partial":   "That leaves out amounts in {currencies}, which have no exchange rate.",
-		"web.events.answer.left":      "{left} of the {planned} planned are left.",
+		"web.events.answer.left":      "{left} of the {planned} planned is left.",
 		"web.events.answer.over":      "That is {left} more than the {planned} planned.",
 		"web.events.answer.even":      "That is exactly the {planned} planned.",
 		"web.events.answer.planned":   "{planned} is planned for it.",

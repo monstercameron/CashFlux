@@ -39,7 +39,7 @@ func TestCostAgainstThePlan(t *testing.T) {
 		planned            int64
 		answer, title, row string
 	}{
-		{"within", 20000, "$34.50 of the $200 planned are left.", "Portugal is $34.50 below its plan", "$34.50 left of $200 planned"},
+		{"within", 20000, "$34.50 of the $200 planned is left.", "Portugal is $34.50 below its plan", "$34.50 left of $200 planned"},
 		{"over", 15000, "That is $15.50 more than the $150 planned.", "Portugal went $15.50 over its plan", "$15.50 over the $150 planned"},
 		{"even", 16550, "That is exactly the $165.50 planned.", "Portugal cost exactly what was planned", "$0 left of $165.50 planned"},
 	} {
@@ -95,7 +95,7 @@ func TestPlanInTheForm(t *testing.T) {
 	s := open(t, app, api, "/events?open=trip")
 	s.Fill("Planned cost", "150")
 	s.Press("button", "Save event")
-	s.WaitFor("the plan", has(s, "$24.50 of the $150 planned are left."))
+	s.WaitFor("the plan", has(s, "$24.50 of the $150 planned is left."))
 	if got := first(t, api).Planned; got == nil || !got.Equal(money.New(15000, "USD")) {
 		t.Errorf("planned %v", got)
 	}
