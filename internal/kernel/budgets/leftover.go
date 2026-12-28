@@ -402,6 +402,9 @@ func (s service) SkipLeftover(ctx context.Context, memberID string, month time.T
 			problems.Add("month", ProblemMonths)
 			return problems.Err()
 		}
+		if err := kernel.CheckDay("month", month); err != nil {
+			return err
+		}
 		of, err := s.whose(tx, memberID)
 		if err != nil {
 			return err
