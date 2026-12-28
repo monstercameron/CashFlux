@@ -4,11 +4,13 @@ package tasks_test
 
 import (
 	"math/rand/v2"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/docexpiry"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
@@ -218,7 +220,8 @@ func checkSound(t *testing.T, f *kerneltest.Fixture, seed uint64, reopened bool)
 	parents, open := map[string]string{}, 0
 	for _, task := range all {
 		parents[task.ID] = task.ParentID
-		if (task.ID == "rent" || strings.HasPrefix(task.ID, "rent~")) && task.Status == domain.StatusOpen {
+		ofSeries := task.ID == "rent" || strings.HasPrefix(task.ID, "rent~") && !strings.Contains(task.ID, ":") // that is a step
+		if ofSeries && task.Status == domain.StatusOpen {
 			open++
 		}
 	}
@@ -248,5 +251,82 @@ func TestReopenKeepsANextTaskWithSteps(t *testing.T) {
 	}
 	if out, err := api.Reopen(t.Context(), "rent"); err != nil || len(out.Notices) != 1 || stored(t, f, "step").ParentID != "rent~2" {
 		t.Errorf("%+v, %v", out.Notices, err)
+	}
+}
+
+// Closing the month has two steps, one of them with a step of its own, and a weekly one that goes on by itself. The next
+// month begins with all of them open, on the same days before its own, and with the values of the household's own fields.
+func TestTheNextTaskTakesOverStepsAndOwnFields(t *testing.T) {
+	field := func(value string) func(*domain.Task) {
+		return func(t *domain.Task) { t.Custom = map[string]any{"place": value, docexpiry.TaskField: "k"} }
+	}
+	f, api := household(t,
+		task("close", due(day(time.March, 31)), every(tasks.Monthly), field("desk")),
+		task("bills", under("close"), due(day(time.March, 29)), done, field("drawer"), func(t *domain.Task) { t.ReminderLeadDays, t.Notes = 2, "All of them" }),
+		task("call", under("bills"), done),
+		task("open", under("close"), placed(2)),
+		task("weekly", under("close"), due(day(time.March, 30)), every(tasks.Weekly)))
+	before := kerneltest.All(t, f, kernel.Tasks)
+	f.Clock.Set(day(time.March, 31).Add(9 * time.Hour))
+	out, err := api.Complete(t.Context(), "close")
+	if err != nil || out.Tasks != 1 {
+		t.Fatalf("%d finished, %v", out.Tasks, err)
+	}
+	check := func(id, parent, place string, on time.Time) {
+		t.Helper()
+		got := stored(t, f, id)
+		if got.ParentID != parent || got.Status != domain.StatusOpen || !got.DoneAt.IsZero() || !got.Due.Equal(on) {
+			t.Errorf("%s: %+v, want it open below %q and due %v", id, got, parent, on)
+		}
+		if want := map[string]any{"place": place}; place != "" && !reflect.DeepEqual(got.Custom, want) || place == "" && got.Custom != nil {
+			t.Errorf("%s has the fields %v, want %v", id, got.Custom, want)
+		}
+	}
+	check("close~2", "", "desk", day(time.April, 30))
+	check("close~2:bills", "close~2", "drawer", day(time.April, 28))
+	check("close~2:call", "close~2:bills", "", time.Time{})
+	check("close~2:open", "close~2", "", time.Time{})
+	check("weekly", "close~2", "", day(time.March, 30))
+	if got := stored(t, f, "close~2:bills"); got.Notes != "All of them" || got.ReminderLeadDays != 2 || stored(t, f, "close~2:open").Order != 2 {
+		t.Errorf("the step became %+v", got)
+	}
+	if stored(t, f, "bills").Status != domain.StatusDone || stored(t, f, "open").ParentID != "close" {
+		t.Error("the steps of the finished task changed")
+	}
+	if _, err := api.Reopen(t.Context(), "close"); err != nil {
+		t.Fatal(err)
+	}
+	if now := kerneltest.All(t, f, kernel.Tasks); !reflect.DeepEqual(now, before) {
+		t.Errorf("after reopening it there is\n%+v, want\n%+v", now, before)
+	}
+	// From the second month to the third.
+	for _, id := range []string{"close", "close~2"} {
+		if _, err := api.Complete(t.Context(), id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check("close~3:bills", "close~3", "drawer", day(time.May, 29))
+	check("close~3:call", "close~3:bills", "", time.Time{})
+}
+
+// A step of the next task that somebody finished or added keeps both tasks when the one before is opened again.
+func TestReopenKeepsANextTaskWithChangedSteps(t *testing.T) {
+	for what, change := range map[string]func(tasks.API) error{
+		"a finished step": func(api tasks.API) error { _, err := api.Complete(t.Context(), "rent~2:step"); return err },
+		"a new step": func(api tasks.API) error {
+			_, err := api.Add(t.Context(), tasks.Draft{ID: "new", ParentID: "rent~2:step", Fields: tasks.Fields{Title: "x"}})
+			return err
+		},
+	} {
+		f, api := household(t, task("rent", due(today), every(tasks.Monthly)), task("step", under("rent")))
+		if _, err := api.Complete(t.Context(), "rent"); err != nil {
+			t.Fatal(err)
+		}
+		if err := change(api); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := api.Reopen(t.Context(), "rent"); err != nil || len(out.Notices) != 1 || !slices.Contains(ids(t, f), "rent~2:step") {
+			t.Errorf("%s: %+v, %v", what, out.Notices, err)
+		}
 	}
 }

@@ -5,11 +5,13 @@
 package taskrecur
 
 import (
+	"maps"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/docexpiry"
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
 
@@ -18,7 +20,7 @@ import (
 // a one-shot task.
 //
 // The new task carries the same Title, Notes, Priority, ParentID, RelatedType,
-// RelatedID, MemberID, and Recurrence as the original; Status is StatusOpen and
+// RelatedID, MemberID, Recurrence and own fields as the original; Status is StatusOpen and
 // Source mirrors the original task's Source. The new ID is the caller-supplied
 // newID (keeping ID generation outside pure logic so the package stays testable
 // and deterministic).
@@ -53,6 +55,7 @@ func NextOccurrence(done domain.Task, newID string, now time.Time) (domain.Task,
 		RelatedID:   done.RelatedID,
 		MemberID:    done.MemberID,
 		Source:      done.Source,
+		Custom:      ownFields(done.Custom),
 		Recurrence:  done.Recurrence,
 		AnchorDay:   anchorDay,
 		// The reminder lead is a property of the recurring series, so each spawned
@@ -62,6 +65,63 @@ func NextOccurrence(done domain.Task, newID string, now time.Time) (domain.Task,
 		Order: done.Order,
 	}
 	return next, true
+}
+
+// ownFields returns the values that a task hands on. That it is the reminder for one paper is no such value.
+func ownFields(custom map[string]any) map[string]any {
+	out := maps.Clone(custom)
+	delete(out, docexpiry.TaskField)
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// NextSteps returns the steps that the next task of a series has: those of the finished one, all open again, and as many
+// days before or after its due day as they were. below are the tasks below the finished one, each after the one it is a
+// step of. A step that repeats goes on by itself, with its own steps, so it is no copy: going are the open ones, which
+// move from the finished task to the next one.
+func NextSteps(done, next domain.Task, below []domain.Task) (copies, going []domain.Task) {
+	parents := map[string]string{done.ID: next.ID}
+	for _, step := range below {
+		parent, ok := parents[step.ParentID]
+		if !ok {
+			continue // it belongs to one that goes on by itself
+		}
+		if step.Recurrence != "" {
+			if step.ParentID = parent; step.Status == domain.StatusOpen {
+				going = append(going, step)
+			}
+			continue
+		}
+		id := StepID(done.ID, next.ID, step.ID)
+		parents[step.ID] = id
+		step.ID, step.ParentID, step.Custom = id, parent, ownFields(step.Custom)
+		step.Status, step.DoneAt = domain.StatusOpen, time.Time{}
+		if step.Due = moved(step.Due, done.Due, next.Due); step.Due.IsZero() {
+			step.ReminderLeadDays = 0
+		}
+		copies = append(copies, step)
+	}
+	return copies, going
+}
+
+// moved returns the day that is as far from to as day is from from, and no day when one of them is missing.
+func moved(day, from, to time.Time) time.Time {
+	if day.IsZero() || from.IsZero() {
+		return time.Time{}
+	}
+	return dateutil.DayStart(to).AddDate(0, 0, dateutil.DaysBetween(from, day))
+}
+
+// StepID makes the id of a step of the next task: rent~2:call, and rent~3:call from that one. Two devices that finish
+// the same task make the same steps.
+func StepID(done, next, step string) string { return next + ":" + strings.TrimPrefix(step, done+":") }
+
+// Follows reports whether a task was made because another one was finished: it is the next one or a step of that.
+func Follows(id, finished string) bool {
+	next := NextID(finished)
+	return id == next || strings.HasPrefix(id, next+":")
 }
 
 // NextID makes the id of a series' next task from the finished one's: rent, rent~2, rent~3. The
