@@ -5678,7 +5678,7 @@
 		"web.planning.cash.open": "Ver el día en Facturas",
 		"web.planning.cash.out": "Te faltarían {amount} {day}.",
 		"web.planning.cash.outgo": "Sale",
-		"web.planning.cash.overdue": "Atrasado desde {day}",
+		"web.planning.cash.overdue": "Vencía {day}",
 		"web.planning.cash.runsOut": "Tu efectivo se acaba {day}",
 		"web.planning.cash.set": "Fijar un importe que conservar",
 		"web.planning.cash.since": "Pendiente desde {day}",

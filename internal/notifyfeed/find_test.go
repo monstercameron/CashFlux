@@ -112,7 +112,7 @@ func TestRules(t *testing.T) {
 		{"a bill that is late and its next two due dates", notify.RuleBillDue, func(in *Input) {
 			in.Bills = rent(day(time.March, 17), day(time.March, 24), day(time.March, 31))
 		}, []string{
-			"recurring:rent@2026-03-17: critical: Pay Rent / Overdue by 1 day.",
+			"recurring:rent@2026-03-17: critical: Pay Rent / 1 day late.",
 			"recurring:rent@2026-03-24: warning: Pay Rent / Due in 6 days.",
 		}},
 		{"a bill that the biller collects", notify.RuleBillDue, func(in *Input) {
@@ -147,7 +147,7 @@ func TestRules(t *testing.T) {
 		{"a reminder in time", notify.RuleTaskReminder, func(in *Input) { in.Tasks = []domain.Task{task(day(time.March, 20))} },
 			[]string{"call@2026-03-20: warning: To-do: Call the bank / Due in 2 days."}},
 		{"a reminder for yesterday", notify.RuleTaskReminder, func(in *Input) { in.Tasks = []domain.Task{task(day(time.March, 17))} },
-			[]string{"call@2026-03-17: critical: To-do: Call the bank / Overdue by 1 day."}},
+			[]string{"call@2026-03-17: critical: To-do: Call the bank / 1 day late."}},
 		{"a reminder nobody acted on", notify.RuleTaskReminder, func(in *Input) { in.Tasks = []domain.Task{task(day(time.February, 1))} }, nil},
 		{"a large charge", notify.RuleLarge, func(in *Input) {
 			in.Transactions = []domain.Transaction{

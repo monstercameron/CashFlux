@@ -30,7 +30,7 @@ func TestSpanishIncludesNotifyAndOverdueKernelKeys(t *testing.T) {
 			t.Errorf("es.kernel.json missing %q", key)
 		}
 	}
-	if got.Kernel["notifications.overdueOneDay"] != "Vencido hace 1 día." {
+	if got.Kernel["notifications.overdueOneDay"] != "1 día de retraso." {
 		t.Errorf("notifications.overdueOneDay = %q", got.Kernel["notifications.overdueOneDay"])
 	}
 }

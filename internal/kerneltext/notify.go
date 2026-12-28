@@ -79,5 +79,5 @@ var notify = texts{
 	"notify.taskTitle":          "To-do: %s",
 	"notify.taskBody":           "Due in %d days.",
 	"notify.taskBodyToday":      "Due today.",
-	"notify.taskBodyOverdue":    "Overdue by %d days.",
+	"notify.taskBodyOverdue":    "%d days late.",
 }

@@ -248,7 +248,7 @@ func TestDueTextFollowsTheCalendar(t *testing.T) {
 		want string
 	}{
 		{kerneltest.Now.Add(24 * time.Hour), "Due tomorrow."}, {kerneltest.Now.Add(48 * time.Hour), "Due today."},
-		{kerneltest.Now.Add(72 * time.Hour), "Overdue by 1 day."}, {kerneltest.Now.Add(96 * time.Hour), "Overdue by 2 days."},
+		{kerneltest.Now.Add(72 * time.Hour), "1 day late."}, {kerneltest.Now.Add(96 * time.Hour), "2 days late."},
 	} {
 		f.Clock.Set(tc.at)
 		if a := find(t, page(t, n, notifications.Lens{}), bill); a.Body.String() != tc.want {

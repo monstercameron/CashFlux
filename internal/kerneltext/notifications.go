@@ -6,8 +6,8 @@ package kerneltext
 var notifications = texts{
 	"notifications.snooze":        "Snooze…",
 	"notifications.dismiss":       "Dismiss",
-	"notifications.overdueOneDay": "Overdue by 1 day.",
-	"notifications.overdueDays":   "Overdue by %d days.",
+	"notifications.overdueOneDay": "1 day late.",
+	"notifications.overdueDays":   "%d days late.",
 
 	"notifications.finding": "Something new looks unusual",
 	// %d = number of findings.

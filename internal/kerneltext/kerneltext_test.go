@@ -17,7 +17,7 @@ func TestSayPutsTheValuesIn(t *testing.T) {
 		want   string
 	}{
 		{"kernel.busy", nil, "Your records are being updated. Please try again in a moment."},
-		{"notifications.overdueDays", []any{3}, "Overdue by 3 days."},
+		{"notifications.overdueDays", []any{3}, "3 days late."},
 		{"budgets.problem.rate", []any{"CHF"}, "Add an exchange rate for CHF first."},
 		{"nobody.says.this", nil, "nobody.says.this"},
 	} {

@@ -64,6 +64,7 @@ var oneWay = []struct {
 	{regexp.MustCompile(`^\{count\} more$`), "Show {count} more", nil},
 	{regexp.MustCompile(`^How (it adds up|it is worked out|this is estimated)$`), "How this adds up, for a sum, and How this is worked out, for a rule", nil},
 	{regexp.MustCompile(`is (\{amount\}|%s) overdrawn`), "is overdrawn by {amount}", nil},
+	{regexp.MustCompile(`(?i)\boverdue\b`), "late, or Was due {day}", nil},
 }
 
 func TestTheSameThingHasTheSameWords(t *testing.T) {

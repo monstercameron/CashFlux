@@ -214,12 +214,12 @@ func TestCash(t *testing.T) {
 	says(t, s, "You would be $2,596 short on Mar 2, 2027.", "Your cash runs out on Mar 2, 2027", "That leaves out amounts in CHF, which have no exchange rate.", "And 2 smaller payments", "−$238.30")
 	goesTo(t, s, map[string]string{"Add rate for CHF": "/settings?view=currencies", "Flights for the family trip": "/transactions?open=trip"})
 	s.Press("button", "30 days")
-	says(t, s, "Before everyday spending, your cash stays above about $3,832 until Jan 21, 2027.", "Overdue since Dec 15")
+	says(t, s, "Before everyday spending, your cash stays above about $3,832 until Jan 21, 2027.", "Was due Dec 15")
 	if strings.Contains(s.Text(), "smaller") {
 		t.Error("the list names all payments and counts others")
 	}
 	s.Press("link", "How this is worked out")
-	says(t, s, "what is overdue counts today")
+	says(t, s, "what is late counts today")
 }
 
 // The periods stand in their order, whichever is the usual one.
@@ -237,7 +237,7 @@ func TestADayThatHasPassed(t *testing.T) {
 	}
 	s := b.open(t, "/planning?days=30")
 	says(t, s, "Due since Dec 15")
-	if text := s.Text(); strings.Contains(text, "verdue since") || strings.Contains(text, ", late") {
+	if text := s.Text(); strings.Contains(text, "Was due") || strings.Contains(text, ", late") {
 		t.Errorf("says that it is late: %s", text)
 	}
 }
