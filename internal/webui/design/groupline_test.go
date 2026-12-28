@@ -18,6 +18,20 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
+// The line under a long title ran into its last words: the button took the room of its margin away from it.
+func TestATitleOfSeveralLinesKeepsItsHeight(t *testing.T) {
+	rules := rulesOf(t, func(ctx context.Context) h.Node {
+		return design.Rows(ctx, design.RowsOpts{Label: kit.Lit("Accounts"), OnFold: func(string, bool) {},
+			Groups: rx.Const([]design.Group{{ID: "abroad", Title: "Everything abroad that we should consolidate", Note: "€5 and £3"}})})
+	})
+	got := rules(`<button[^>]*aria-expanded[^>]*>`, "")
+	for _, want := range []string{"margin:calc(-1*var(--fw-space-2xs))0", "padding:var(--fw-space-2xs)0", "box-sizing:border-box"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%q is missing from %q", want, got)
+		}
+	}
+}
+
 // The sum of a group that folds stood 3 px below its title, on the foot of the chevron.
 func TestTheSumOfAGroupStandsOnTheLineOfItsTitle(t *testing.T) {
 	rules := rulesOf(t, func(ctx context.Context) h.Node {

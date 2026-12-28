@@ -42,9 +42,10 @@ var (
 	groupCountStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("margin-inline-start: var(--fw-space-2xs); font-weight: var(--fw-weight-regular); font-variant-numeric: tabular-nums lining-nums; color: var(--fw-muted)"))
 	}}
-	// The chevron stands in the margin, so that the title lines up with the ones that do not fold.
+	// The chevron stands in the margin, so that the title lines up with the ones that do not fold. The
+	// padding is as large as the margin takes away, so that a title of several lines keeps its height.
 	foldButtonLook = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: inline-flex; align-items: center; min-block-size: var(--fw-space-lg); margin: calc(-1 * var(--fw-space-2xs)) 0; padding: 0; border: none; border-radius: var(--fw-radius-sm); background: none; font: inherit; color: inherit; text-align: start; cursor: pointer; --turn: 0deg"),
+		return css.Style(css.Decls("display: inline-flex; align-items: center; min-block-size: var(--fw-space-lg); box-sizing: border-box; margin: calc(-1 * var(--fw-space-2xs)) 0; padding: var(--fw-space-2xs) 0; border: none; border-radius: var(--fw-radius-sm); background: none; font: inherit; color: inherit; text-align: start; cursor: pointer; --turn: 0deg"),
 			css.AttrSel(`[aria-expanded="true"]`, css.Decls("--turn: 90deg")), ds.FocusRing, ds.Touch())
 	}}
 	foldLabel = ds.Lazy{Build: func() css.Sheet {
