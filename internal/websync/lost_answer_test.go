@@ -199,12 +199,12 @@ func (f *refusingTab) refuse() error {
 	return &kernel.InvalidError{Problems: []kernel.Problem{{Code: f.code}}}
 }
 
-func (f *refusingTab) SignIn(context.Context, connection.Server, connection.Way) (connection.Entry, error) {
-	return connection.Entry{}, f.refuse()
+func (f *refusingTab) SignIn(context.Context, connection.Server, connection.Way) (connection.State, error) {
+	return connection.State{}, f.refuse()
 }
 
-func (f *refusingTab) SetPassword(context.Context, connection.PasswordDraft) (connection.Entry, error) {
-	return connection.Entry{}, f.refuse()
+func (f *refusingTab) SetPassword(context.Context, connection.PasswordDraft) (connection.State, error) {
+	return connection.State{}, f.refuse()
 }
 
 func (f *refusingTab) SignOut(context.Context) (connection.Exit, error) {

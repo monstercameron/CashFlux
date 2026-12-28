@@ -26,18 +26,18 @@ func refusal(code string) error {
 	return p.Err()
 }
 
-func (f *silentTab) SignIn(ctx context.Context, server connection.Server, way connection.Way) (connection.Entry, error) {
+func (f *silentTab) SignIn(ctx context.Context, server connection.Server, way connection.Way) (connection.State, error) {
 	if f.code != "" {
-		return connection.Entry{}, refusal(f.code)
+		return connection.State{}, refusal(f.code)
 	}
 	return f.unitTab.SignIn(ctx, server, way)
 }
 
-func (f *silentTab) SetPassword(context.Context, connection.PasswordDraft) (connection.Entry, error) {
+func (f *silentTab) SetPassword(context.Context, connection.PasswordDraft) (connection.State, error) {
 	if f.code == "" {
-		return connection.Entry{}, connection.ErrExpired
+		return connection.State{}, connection.ErrExpired
 	}
-	return connection.Entry{}, refusal(f.code)
+	return connection.State{}, refusal(f.code)
 }
 
 func refusedAs(err error, code string) bool {

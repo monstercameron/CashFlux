@@ -114,9 +114,9 @@ func TestGitHubWithTheRealServer(t *testing.T) {
 		if err != nil || !slices.Contains(found.Ways, connection.WithGitHub) || slices.Contains(found.Ways, connection.WithGoogle) {
 			t.Fatalf("%+v, %v", found, err)
 		}
-		entry, err := d.signIn(w.address, connection.Way{Kind: connection.WithGitHub})
-		if err != nil || entry.State.Account.ID != "github:42" || entry.State.Kind != connection.SignedIn {
-			t.Fatalf("%s: %+v, %v", kind, entry, err)
+		state, err := d.signIn(w.address, connection.Way{Kind: connection.WithGitHub})
+		if err != nil || state.Account.ID != "github:42" || state.Kind != connection.SignedIn {
+			t.Fatalf("%s: %+v, %v", kind, state, err)
 		}
 		if d.rec.Credential != kind || d.rec.Secret.Empty() != (kind == connection.Cookie) {
 			t.Fatalf("the record is %+v", d.rec)
@@ -202,8 +202,9 @@ func TestARefusalAfterTheAccountWasMade(t *testing.T) {
 		}
 		return next.RoundTrip(r)
 	})
-	entry, err := w.device("https://app.example").signIn(w.address, connection.Way{Kind: connection.WithNewAccount, Name: "ana", Password: password})
-	if !problem(err, "address", connection.ProblemUnreachable) || entry.RecoveryCode == "" {
-		t.Errorf("%+v, %v", entry, err)
+	d := w.device("https://app.example")
+	_, err := d.signIn(w.address, connection.Way{Kind: connection.WithNewAccount, Name: "ana", Password: password})
+	if !problem(err, "address", connection.ProblemUnreachable) || d.Recovery().Code.Empty() {
+		t.Errorf("%+v, %v", d.Recovery(), err)
 	}
 }

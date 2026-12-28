@@ -139,8 +139,9 @@ type Grant struct {
 	Short Secret
 	Ends  time.Time
 	// Device is as in Record. A renewal does not change it.
-	Device       string
-	RecoveryCode string
+	Device string
+	// RecoveryCode is empty when there is no new one.
+	RecoveryCode Secret
 }
 
 // Ports are what the area needs from outside.

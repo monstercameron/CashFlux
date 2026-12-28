@@ -209,7 +209,7 @@ func (d *device) Replace(_ context.Context, n uint64, next connection.Record) (c
 	return next, nil
 }
 
-func (d *device) signIn(address string, way connection.Way) (connection.Entry, error) {
+func (d *device) signIn(address string, way connection.Way) (connection.State, error) {
 	d.t.Helper()
 	found, err := d.Find(d.t.Context(), address, false)
 	if err != nil {

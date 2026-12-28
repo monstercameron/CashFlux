@@ -845,13 +845,13 @@ func (s *Sync) SignIn(ctx context.Context, draft settings.SignInDraft) error {
 	if draft.New {
 		wayKind = connection.WithNewAccount
 	}
-	entry, err := s.o.Tab.SignIn(ctx, srv, connection.Way{
+	state, err := s.o.Tab.SignIn(ctx, srv, connection.Way{
 		Kind:     wayKind,
 		Name:     name,
 		Password: draft.Password,
 	})
 	if now := s.o.Tab.Now(); refusedWith(err, connection.ProblemSignedIn) && now.Account.Name == name && sameServer(now.Server, srv) {
-		entry, err = connection.Entry{State: now}, nil // the late answer to the try before came first
+		state, err = now, nil // the late answer to the try before came first
 	}
 	if err != nil {
 		if refusedWith(err, connection.ProblemSilent) {
@@ -865,7 +865,7 @@ func (s *Sync) SignIn(ctx context.Context, draft settings.SignInDraft) error {
 		}
 		return mapConnectionError(err, "password")
 	}
-	return s.signedInTo(ctx, entry.State.Server)
+	return s.signedInTo(ctx, state.Server)
 }
 
 // lateSignIn finishes a sign-in whose answer came after SignIn had said that there is none yet.

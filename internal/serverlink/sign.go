@@ -104,7 +104,7 @@ func (l *Link) login(ctx context.Context, server connection.Server, in backendrp
 
 // enter keeps what the server gave and asks for whom it is. Beside an error there is only a recovery code.
 func (l *Link) enter(ctx context.Context, server connection.Server, pair backendrpc.TokenPairResponse) (connection.Grant, error) {
-	failed := connection.Grant{RecoveryCode: pair.RecoveryCode}
+	failed := connection.Grant{RecoveryCode: connection.NewSecret(pair.RecoveryCode)}
 	grant, err := l.keep(ctx, server, pair)
 	if err != nil {
 		return failed, err
@@ -138,7 +138,7 @@ func (l *Link) keep(ctx context.Context, server connection.Server, pair backendr
 	grant := connection.Grant{
 		Credential: connection.Saved, Secret: connection.NewSecret(pair.RefreshToken),
 		Short: connection.NewSecret(pair.AccessToken), Ends: l.after(pair.ExpiresInSeconds),
-		Device: pair.DeviceID, RecoveryCode: pair.RecoveryCode,
+		Device: pair.DeviceID, RecoveryCode: connection.NewSecret(pair.RecoveryCode),
 	}
 	if !l.here(server) {
 		return grant, nil
@@ -295,7 +295,7 @@ func (l *Link) SetPassword(ctx context.Context, record connection.Record, short 
 	// The password is changed, so there is no error from here on, and nobody has to wait for the rest.
 	ctx, enough := context.WithTimeout(context.WithoutCancel(ctx), restFor)
 	defer enough()
-	changed := connection.Grant{RecoveryCode: says.RecoveryCode}
+	changed := connection.Grant{RecoveryCode: connection.NewSecret(says.RecoveryCode)}
 	grant, err := l.keep(ctx, record.Server, backendrpc.TokenPairResponse{AccessToken: says.AccessToken, RefreshToken: says.RefreshToken, ExpiresInSeconds: says.ExpiresInSeconds, DeviceID: says.DeviceID, RecoveryCode: says.RecoveryCode})
 	if err != nil {
 		return changed, nil

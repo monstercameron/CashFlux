@@ -40,22 +40,28 @@ type API interface {
 	// never heard who it is. ProblemSilent means that nobody knows: the server heard it and has not answered.
 	// An answer that still comes counts, and Ports.Changed hears of it. Trying again is harmless: it ends the
 	// try before, and opens an account that this one has made.
-	SignIn(ctx context.Context, server Server, way Way) (Entry, error)
-	// SignOut deletes the sign-in here and then tells the server.
+	SignIn(ctx context.Context, server Server, way Way) (State, error)
+	// SignOut deletes the sign-in here and then tells the server. It forgets Recovery.
 	SignOut(ctx context.Context) (Exit, error)
 	Devices(ctx context.Context) ([]Device, error)
 	// SignOutDevice makes another device sign in again.
 	SignOutDevice(ctx context.Context, id string) error
 	// SetPassword gives the account a password, or another one. The server then ends every sign-in of the
-	// account, and this device goes on with a new one. Entry has a new recovery code, and the one before
-	// it counts no more; its State is Expired when the server gave no new sign-in.
+	// account, and this device goes on with a new one. Recovery has a new code, and the one before it counts
+	// no more. The State is Expired when the server gave no new sign-in.
 	//
 	// It is refused with ProblemRefused at "old", ProblemPassword at "new" for fewer than 12 characters,
 	// ProblemName or ProblemTaken at "name", ProblemBusy or ProblemSuspended, and ProblemWay for a Typed sign-in, which has no password.
 	// After 15 seconds ProblemSilent refuses it, or ProblemUnreachable when the server never heard the passwords.
 	// Trying again with the same ones is harmless, also when they counted already.
 	// After any other error nobody knows whether the password was changed.
-	SetPassword(ctx context.Context, draft PasswordDraft) (Entry, error)
+	SetPassword(ctx context.Context, draft PasswordDraft) (State, error)
+	// Recovery is the recovery code of a new account or a new password until the person has saved it, and zero
+	// otherwise. It is here however it came: with the answer, too late for it, or beside an error. Only the memory
+	// of this tab has it, and the server gives it to nobody again.
+	Recovery() Recovery
+	// RecoverySaved forgets the code, because the person has saved it.
+	RecoverySaved(Recovery)
 }
 
 // The problems, as codes of a kernel.InvalidError.
@@ -112,6 +118,8 @@ type State struct {
 	Typed bool
 	// Checked is when the server last confirmed the sign-in, or zero.
 	Checked time.Time
+	// Recovery is set while there is a recovery code that the person has not saved.
+	Recovery bool
 }
 
 // Server is a CashFlux server.
@@ -182,14 +190,6 @@ func (PasswordDraft) String() string { return "a new password" }
 
 // GoString is the same for %#v.
 func (d PasswordDraft) GoString() string { return d.String() }
-
-// Entry is what somebody has to know who signed in or changed the password.
-type Entry struct {
-	State State
-	// RecoveryCode is set when there is a new one, and also beside an error: the account is there with it
-	// even when this device could not sign in. It is shown once and kept nowhere.
-	RecoveryCode string
-}
 
 // Exit says what became of signing out.
 type Exit struct {

@@ -21,9 +21,9 @@ func TestANewPasswordKeepsThisDeviceSignedIn(t *testing.T) {
 		w.news()
 		first := w.rec
 		w.now = w.now.Add(time.Hour) // the short credential ran out, so it takes two tries
-		entry, err := w.tabs[0].SetPassword(t.Context(), newPassword)
-		if err != nil || entry.RecoveryCode != "new recovery" || entry.State.Kind != SignedIn {
-			t.Fatalf("%s: %+v, %v", kind, entry, err)
+		state, err := w.tabs[0].SetPassword(t.Context(), newPassword)
+		if err != nil || w.tabs[0].Recovery().Code.Open() != "new recovery" || state.Kind != SignedIn {
+			t.Fatalf("%s: %+v, %v", kind, state, err)
 		}
 		if !server.sessions[first.Device].over || w.rec.Device == first.Device || w.rec.SignIn != first.SignIn {
 			t.Errorf("%s: the record is %+v", kind, w.rec)
@@ -74,8 +74,8 @@ func TestANewPasswordIsRefused(t *testing.T) {
 	}
 	named := newPassword
 	named.Name = "ana"
-	if entry, err := nameless.SetPassword(t.Context(), named); err != nil || entry.State.Account.Name != "ana" || w.rec.Account.Name != "ana" {
-		t.Errorf("with a name: %+v, %v", entry, err)
+	if state, err := nameless.SetPassword(t.Context(), named); err != nil || state.Account.Name != "ana" || w.rec.Account.Name != "ana" {
+		t.Errorf("with a name: %+v, %v", state, err)
 	}
 
 	typed := newWorld(t, 1)
@@ -123,9 +123,9 @@ func TestTheRecoveryCodeIsNeverLost(t *testing.T) {
 			w.signedIn(w.tabs[0], "one.example", ana)
 			w.news()
 			c.prepare(w)
-			entry, err := w.tabs[0].SetPassword(t.Context(), newPassword)
-			if err != nil || entry.RecoveryCode != "new recovery" || entry.State.Kind != c.want {
-				w.fail("%+v, %v", entry, err)
+			state, err := w.tabs[0].SetPassword(t.Context(), newPassword)
+			if err != nil || w.tabs[0].Recovery().Code.Open() != "new recovery" || state.Kind != c.want {
+				w.fail("%+v, %v", state, err)
 			}
 			if got, err := ask(t, w.tabs[0], "/x"); (err == nil && got == "200 for ana") != (c.want == SignedIn) {
 				w.fail("asked: %q, %v", got, err)
@@ -139,19 +139,5 @@ func TestTheRecoveryCodeIsNeverLost(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-// The account of a new sign-in is there even when this device cannot keep the sign-in.
-func TestANewAccountGivesItsRecoveryCodeBesideAnError(t *testing.T) {
-	w := newWorld(t, 1)
-	server, err := w.tabs[0].Find(t.Context(), "one.example", false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	w.unsaved = true
-	entry, err := w.tabs[0].SignIn(t.Context(), server, Way{Kind: WithNewAccount, Name: "cy", Password: "long enough for it"})
-	if !problem(err, "", ProblemNotSaved) || entry.RecoveryCode != "recovery" {
-		w.fail("%+v, %v", entry, err)
 	}
 }

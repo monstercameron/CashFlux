@@ -63,6 +63,8 @@ type service struct {
 	short    Secret
 	ends     time.Time
 	inflight *renewal
+	// recovery is a new code that the person has not saved yet.
+	recovery Recovery
 	// waiting is the last sign-in or new password that a person asked for.
 	waiting *attempt
 	// over is closed when the sign-in of this tab ends.
@@ -181,6 +183,7 @@ func (s *service) change(f func()) {
 	s.mu.Lock()
 	before := s.state.copy()
 	f()
+	s.state.Recovery = s.recovery != Recovery{}
 	after := s.state.copy()
 	s.mu.Unlock()
 	if !equal(before, after) {
@@ -190,7 +193,7 @@ func (s *service) change(f func()) {
 
 func equal(a, b State) bool {
 	ways := slices.Equal(a.Server.Ways, b.Server.Ways)
-	return ways && a.Kind == b.Kind && a.Account == b.Account && a.Subscription == b.Subscription && a.Typed == b.Typed &&
+	return ways && a.Kind == b.Kind && a.Account == b.Account && a.Subscription == b.Subscription && a.Typed == b.Typed && a.Recovery == b.Recovery &&
 		a.Checked.Equal(b.Checked) && a.Server.ID == b.Server.ID && a.Server.Address == b.Server.Address && a.Server.Own == b.Server.Own && a.Server.Plain == b.Server.Plain
 }
 

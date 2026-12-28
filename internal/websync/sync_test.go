@@ -237,7 +237,7 @@ func (f *unitTab) Find(_ context.Context, address string, _ bool) (connection.Se
 	f.mu.Unlock()
 	return srv, nil
 }
-func (f *unitTab) SignIn(_ context.Context, srv connection.Server, way connection.Way) (connection.Entry, error) {
+func (f *unitTab) SignIn(_ context.Context, srv connection.Server, way connection.Way) (connection.State, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.state = connection.State{
@@ -247,7 +247,7 @@ func (f *unitTab) SignIn(_ context.Context, srv connection.Server, way connectio
 	}
 	f.who = connection.Who{Server: srv.ID, Account: "acct-" + way.Name, SignIn: "sign-1"}
 	f.devices = []connection.Device{{ID: "d-this", Name: "This browser", This: true}}
-	return connection.Entry{State: f.state}, nil
+	return f.state, nil
 }
 func (f *unitTab) SignOut(context.Context) (connection.Exit, error) {
 	f.mu.Lock()
@@ -281,13 +281,13 @@ func (f *unitTab) SignOutDevice(_ context.Context, id string) error {
 	}
 	return nil
 }
-func (f *unitTab) SetPassword(_ context.Context, draft connection.PasswordDraft) (connection.Entry, error) {
+func (f *unitTab) SetPassword(_ context.Context, draft connection.PasswordDraft) (connection.State, error) {
 	if draft.Old != "old-secret-password" {
 		var p kernel.Problems
 		p.Add("old", connection.ProblemRefused)
-		return connection.Entry{}, p.Err()
+		return connection.State{}, p.Err()
 	}
-	return connection.Entry{State: f.Now()}, nil
+	return f.Now(), nil
 }
 func packUnitFile(about, file []byte) []byte {
 	out := make([]byte, 4, 4+len(about)+len(file))

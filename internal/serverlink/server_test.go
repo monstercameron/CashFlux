@@ -27,27 +27,27 @@ func TestAnAccountWithTheRealServer(t *testing.T) {
 			}
 			d := w.device(page)
 			first, err := d.signIn(w.address, connection.Way{Kind: connection.WithNewAccount, Name: " ana ", Password: password})
-			if err != nil || first.RecoveryCode == "" || first.State.Account.Name != "ana" || first.State.Account.ID == "" || !first.State.Subscription.Active {
+			if err != nil || !first.Recovery || first.Account.Name != "ana" || first.Account.ID == "" || !first.Subscription.Active {
 				t.Fatalf("%+v, %v", first, err)
 			}
 			if d.rec.Credential != kind || d.rec.Secret.Empty() != (kind == connection.Cookie) || d.rec.Device == "" {
 				t.Fatalf("the record is %+v", d.rec)
 			}
-			d.asks(first.State.Account.ID)
+			firstCode := d.Recovery().Code
+			d.asks(first.Account.ID)
 			d.renews()
 			d.changesPassword(w, page)
 
 			// Somebody who lost the password signs in with the recovery code, which signs everybody else out.
 			other := w.device("https://other.example")
-			entry, err := d.SetPassword(t.Context(), connection.PasswordDraft{Old: password + "2", New: password + "3"})
-			if err != nil {
+			if _, err := d.SetPassword(t.Context(), connection.PasswordDraft{Old: password + "2", New: password + "3"}); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := other.signIn(w.address, connection.Way{Kind: connection.WithRecovery, Name: "ana", Code: first.RecoveryCode, Password: password}); !problem(err, "code", connection.ProblemRefused) {
+			if _, err := other.signIn(w.address, connection.Way{Kind: connection.WithRecovery, Name: "ana", Code: firstCode.Open(), Password: password}); !problem(err, "code", connection.ProblemRefused) {
 				t.Errorf("an old recovery code: %v", err)
 			}
-			again, err := other.signIn(w.address, connection.Way{Kind: connection.WithRecovery, Name: "ana", Code: entry.RecoveryCode, Password: password})
-			if err != nil || again.RecoveryCode == "" || again.State.Account.ID != first.State.Account.ID {
+			again, err := other.signIn(w.address, connection.Way{Kind: connection.WithRecovery, Name: "ana", Code: d.Recovery().Code.Open(), Password: password})
+			if err != nil || other.Recovery().Code.Empty() || again.Account.ID != first.Account.ID {
 				t.Fatalf("%+v, %v", again, err)
 			}
 			d.is(connection.Expired)
@@ -112,8 +112,8 @@ func (d *device) changesPassword(w *world, page string) {
 		d.t.Errorf("no old password: %v", err)
 	}
 	d.is(connection.SignedIn)
-	if entry, err := d.SetPassword(ctx, connection.PasswordDraft{Old: password, New: password + "2"}); err != nil || entry.RecoveryCode == "" || entry.State.Kind != connection.SignedIn {
-		d.t.Fatalf("%+v, %v", entry, err)
+	if state, err := d.SetPassword(ctx, connection.PasswordDraft{Old: password, New: password + "2"}); err != nil || d.Recovery().Code.Empty() || state.Kind != connection.SignedIn {
+		d.t.Fatalf("%+v, %v", state, err)
 	}
 	d.renews()
 	other.is(connection.Expired)
@@ -140,9 +140,9 @@ func TestTheCodeOfAnOwnServer(t *testing.T) {
 			t.Errorf("%q: %v", wrong, err)
 		}
 	}
-	entry, err := d.signIn(w.address, connection.Way{Kind: connection.WithAccessCode, Code: typedCode + "\n"})
-	if err != nil || !entry.State.Typed || !entry.State.Server.Own {
-		t.Fatalf("%+v, %v", entry, err)
+	state, err := d.signIn(w.address, connection.Way{Kind: connection.WithAccessCode, Code: typedCode + "\n"})
+	if err != nil || !state.Typed || !state.Server.Own {
+		t.Fatalf("%+v, %v", state, err)
 	}
 	d.asksTyped()
 	d.is(connection.SignedIn)

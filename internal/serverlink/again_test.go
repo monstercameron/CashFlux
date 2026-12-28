@@ -40,7 +40,7 @@ func TestAskingAgainAfterALostAnswer(t *testing.T) {
 		t.Fatal("the answer was not lost")
 	}
 	again, err := second.signIn(w.address, known)
-	if err != nil || again.State.Account.ID != made.State.Account.ID {
+	if err != nil || again.Account.ID != made.Account.ID {
 		t.Fatalf("signing in again: %+v, %v", again, err)
 	}
 	second.renews()
@@ -53,8 +53,8 @@ func TestAskingAgainAfterALostAnswer(t *testing.T) {
 	if _, err := second.SetPassword(t.Context(), change); err == nil {
 		t.Fatal("the answer was not lost")
 	}
-	if entry, err := second.SetPassword(t.Context(), change); err != nil || entry.State.Kind != connection.SignedIn {
-		t.Fatalf("the same new password again: %+v, %v", entry, err)
+	if state, err := second.SetPassword(t.Context(), change); err != nil || state.Kind != connection.SignedIn {
+		t.Fatalf("the same new password again: %+v, %v", state, err)
 	}
 	second.renews()
 	if _, err := second.SetPassword(t.Context(), connection.PasswordDraft{Old: "a wrong password", New: password + "3"}); !problem(err, "old", connection.ProblemRefused) {

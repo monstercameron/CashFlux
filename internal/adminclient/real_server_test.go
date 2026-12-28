@@ -205,17 +205,17 @@ func (w *realWorld) hostWithLogs(t *testing.T) (*apphost.Host, connection.Tab, *
 	return host, tab, adapter, logs
 }
 
-func signInTab(t *testing.T, tab connection.Tab, address string, way connection.Way) connection.Entry {
+func signInTab(t *testing.T, tab connection.Tab, address string, way connection.Way) connection.State {
 	t.Helper()
 	srv, err := tab.Find(t.Context(), address, false)
 	if err != nil {
 		t.Fatalf("Find(%s): %v", address, err)
 	}
-	entry, err := tab.SignIn(t.Context(), srv, way)
+	state, err := tab.SignIn(t.Context(), srv, way)
 	if err != nil {
 		t.Fatalf("SignIn: %v", err)
 	}
-	return entry
+	return state
 }
 
 type memKeeper struct {
@@ -375,10 +375,10 @@ func TestRealServerAdminAllQueriesAndCache(t *testing.T) {
 
 			wantUsers := 4
 			if mode == "owner-account" {
-				entry := signInTab(t, tab, w.secure.URL, connection.Way{
+				state := signInTab(t, tab, w.secure.URL, connection.Way{
 					Kind: connection.WithNewAccount, Name: "alice-admin", Password: testPassword,
 				})
-				if err := w.store.SetUserRole(entry.State.Account.ID, server.RoleOwner); err != nil {
+				if err := w.store.SetUserRole(state.Account.ID, server.RoleOwner); err != nil {
 					t.Fatalf("SetUserRole: %v", err)
 				}
 				wantUsers = 5
@@ -465,7 +465,7 @@ func TestRealServerRefusedNotAdmin(t *testing.T) {
 	host, tab, _, logs := w.hostWithLogs(t)
 
 	// Regular member user is refused by the real server (HTTP 403 -> admin.Refused).
-	entry := signInTab(t, tab, w.secure.URL, connection.Way{
+	state := signInTab(t, tab, w.secure.URL, connection.Way{
 		Kind: connection.WithNewAccount, Name: "regular-member", Password: testPassword,
 	})
 	ov, err := host.Admin.Overview(ctx)
@@ -481,14 +481,14 @@ func TestRealServerRefusedNotAdmin(t *testing.T) {
 	}
 
 	// Promote to owner -> Granted, then demote back -> Refused drops cached data.
-	if err := w.store.SetUserRole(entry.State.Account.ID, server.RoleOwner); err != nil {
+	if err := w.store.SetUserRole(state.Account.ID, server.RoleOwner); err != nil {
 		t.Fatalf("promote: %v", err)
 	}
 	host.Admin.Forget()
 	if ov, err := host.Admin.Overview(ctx); err != nil || ov.Access != admin.Granted {
 		t.Fatalf("promoted Overview() = %+v, %v", ov, err)
 	}
-	if err := w.store.SetUserRole(entry.State.Account.ID, server.RoleMember); err != nil {
+	if err := w.store.SetUserRole(state.Account.ID, server.RoleMember); err != nil {
 		t.Fatalf("demote: %v", err)
 	}
 	host.Admin.Forget()
@@ -535,10 +535,10 @@ func TestRealServerSignedOut(t *testing.T) {
 		w.seedData()
 		host, tab, _, logs := w.hostWithLogs(t)
 
-		entry := signInTab(t, tab, w.secure.URL, connection.Way{
+		state := signInTab(t, tab, w.secure.URL, connection.Way{
 			Kind: connection.WithNewAccount, Name: "ephemeral-owner", Password: testPassword,
 		})
-		if err := w.store.SetUserRole(entry.State.Account.ID, server.RoleOwner); err != nil {
+		if err := w.store.SetUserRole(state.Account.ID, server.RoleOwner); err != nil {
 			t.Fatalf("SetUserRole: %v", err)
 		}
 		if ov, err := host.Admin.Overview(ctx); err != nil || ov.Access != admin.Granted {
@@ -546,7 +546,7 @@ func TestRealServerSignedOut(t *testing.T) {
 		}
 
 		// Delete account on the real server so both bearer access and refresh fail with 401.
-		if _, err := w.store.DeleteAccount(entry.State.Account.ID); err != nil {
+		if _, err := w.store.DeleteAccount(state.Account.ID); err != nil {
 			t.Fatalf("DeleteAccount: %v", err)
 		}
 		host.Admin.Forget()

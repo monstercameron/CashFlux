@@ -11,73 +11,74 @@ import (
 )
 
 // SignIn signs in to a server that Find has found.
-func (s *service) SignIn(ctx context.Context, server Server, way Way) (Entry, error) {
+func (s *service) SignIn(ctx context.Context, server Server, way Way) (State, error) {
 	if !s.has() {
-		return Entry{}, errNoServer
+		return State{}, errNoServer
 	}
 	_, plain, ok := cleanAddress(server.Address)
+	way.Name = strings.TrimSpace(way.Name)
 	switch {
 	case !ok:
-		return Entry{}, refuse("address", ProblemAddress)
+		return State{}, refuse("address", ProblemAddress)
 	case plain && !server.Plain:
-		return Entry{}, refuse("address", ProblemPlain)
+		return State{}, refuse("address", ProblemPlain)
 	case way.Kind.named() && !nameOK(way.Name):
-		return Entry{}, refuse("name", ProblemName)
+		return State{}, refuse("name", ProblemName)
 	case (way.Kind == WithNewAccount || way.Kind == WithRecovery) && len([]rune(way.Password)) < leastPassword:
-		return Entry{}, refuse("password", ProblemPassword)
+		return State{}, refuse("password", ProblemPassword)
 	}
 	if way.Kind == WithGoogle || way.Kind == WithGitHub {
 		// First of all: a browser lets a window open only at once after the press of a button.
 		if way.window = s.open(); way.window == nil {
-			return Entry{}, refuse("", ProblemWindow)
+			return State{}, refuse("", ProblemWindow)
 		}
 		defer way.window.Close()
 		return s.signIn(ctx, server, way, func() {}) // the person takes the time in the window
 	}
 	var asked atomic.Bool
-	entry, err := s.within(ctx, func(ctx context.Context) (Entry, error) {
+	state, err := s.within(ctx, func(ctx context.Context) (State, error) {
 		return s.signIn(ctx, server, way, func() { asked.Store(true) })
 	})
 	switch {
 	case !errors.Is(err, errSilent):
-		return entry, err
+		return state, err
 	case !asked.Load():
-		return Entry{}, refuse("address", ProblemUnreachable)
+		return State{}, refuse("address", ProblemUnreachable)
 	}
-	return Entry{}, refuse("", ProblemSilent)
+	return State{}, refuse("", ProblemSilent)
 }
 
 // signIn takes a turn, and saves what the server gives. It calls asks before the server hears who it is.
-func (s *service) signIn(ctx context.Context, server Server, way Way, asks func()) (Entry, error) {
+func (s *service) signIn(ctx context.Context, server Server, way Way, asks func()) (State, error) {
 	release, err := s.ports.Turn.Take(ctx)
 	if err != nil {
-		return Entry{}, err
+		return State{}, err
 	}
 	defer release()
 	before, err := s.ports.Keeper.Read(ctx)
 	if err != nil {
-		return Entry{}, err
+		return State{}, err
 	}
 	if before.SignIn != "" && !before.Refused {
 		s.takeOver(before) // also when this tab tried to delete it and could not
-		return Entry{}, refuse("", ProblemSignedIn)
+		return State{}, refuse("", ProblemSignedIn)
 	}
 	address, plain, _ := cleanAddress(server.Address)
 	found, err := s.look(ctx, address)
 	switch {
 	case err != nil:
-		return Entry{}, err
+		return State{}, err
 	case found.ID != server.ID:
-		return Entry{}, refuse("address", ProblemOtherServer)
+		return State{}, refuse("address", ProblemOtherServer)
 	case !slices.Contains(found.Ways, way.Kind):
-		return Entry{}, refuse("", ProblemWay)
+		return State{}, refuse("", ProblemWay)
 	}
 	found.Plain = plain
 	asks()
 	grant, err := s.enterAccount(ctx, found, way)
-	failed := Entry{RecoveryCode: grant.RecoveryCode} // the server may have made the account all the same
+	s.recoveryCame(found, way, grant.RecoveryCode, err)
 	if err != nil {
-		return failed, whyNot(ctx, err, way.Kind)
+		return State{}, whyNot(ctx, err, way.Kind)
 	}
 
 	// The server knows this sign-in now, so it is saved, or ended again, even when nobody waits.
@@ -94,15 +95,15 @@ func (s *service) signIn(ctx context.Context, server Server, way Way, asks func(
 		s.undo(ctx, next, grant.Short, moved)
 		if moved { // another tab was faster, and what it did stays
 			if err := s.Heard(ctx); err != nil {
-				return failed, err
+				return State{}, err
 			}
-			return failed, refuse("", ProblemSignedIn)
+			return State{}, refuse("", ProblemSignedIn)
 		}
-		return failed, refuse("", ProblemNotSaved)
+		return State{}, refuse("", ProblemNotSaved)
 	}
 	s.change(func() { s.enter(saved, grant) })
 	s.ports.Tell()
-	return Entry{State: s.Now(), RecoveryCode: grant.RecoveryCode}, nil
+	return s.Now(), nil
 }
 
 // enterAccount asks the server for a sign-in. The name of a new account can be taken because an earlier try has made
@@ -190,6 +191,7 @@ func (s *service) SignOut(ctx context.Context) (Exit, error) {
 	s.mu.Lock()
 	mine, short := s.rec, s.short
 	s.mu.Unlock()
+	s.RecoverySaved(s.Recovery()) // whoever is at this device next must not find it
 	if mine.SignIn == "" {
 		s.change(func() { s.leave(SignedOut) }) // it may have Expired
 		return Exit{Deleted: true, Told: true}, nil

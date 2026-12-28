@@ -26,14 +26,14 @@ type attempt struct {
 
 // within does what a person waits for, and fails with errSilent after answerFor. What was begun then goes on, so that
 // an answer that is only late is not lost. The next attempt ends the one before it.
-func (s *service) within(ctx context.Context, do func(context.Context) (Entry, error)) (Entry, error) {
+func (s *service) within(ctx context.Context, do func(context.Context) (State, error)) (State, error) {
 	waits, enough := context.WithTimeout(ctx, answerFor)
 	defer enough()
 	if before := s.giveUp(); before != nil {
 		select {
 		case <-before.over:
 		case <-waits.Done(): // it still tells the server that its sign-in ends
-			return Entry{}, errSilent
+			return State{}, errSilent
 		}
 	}
 	work, stop := context.WithTimeout(ctx, lateFor)
@@ -41,23 +41,23 @@ func (s *service) within(ctx context.Context, do func(context.Context) (Entry, e
 	s.mu.Lock()
 	s.waiting = mine
 	s.mu.Unlock()
-	var entry Entry
+	var state State
 	var err error
 	go func() {
 		defer close(mine.over)
 		defer stop()
-		entry, err = do(work)
+		state, err = do(work)
 	}()
 	select {
 	case <-mine.over:
-		return entry, err
+		return state, err
 	case <-waits.Done():
 	}
 	if ctx.Err() == nil {
-		return Entry{}, errSilent
+		return State{}, errSilent
 	}
 	<-mine.over // nobody waits any more, and do has heard it too
-	return entry, err
+	return state, err
 }
 
 // giveUp ends the attempt that is on its way, and returns it.

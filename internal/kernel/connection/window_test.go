@@ -29,9 +29,9 @@ func TestTheWindowOpensFirst(t *testing.T) {
 		}
 		return nil
 	}
-	entry, err := s.SignIn(t.Context(), found, Way{Kind: WithGoogle})
-	if err != nil || entry.State.Account.ID != "somebody" || !w.windows[0].closed {
-		t.Fatalf("%+v, %v", entry, err)
+	state, err := s.SignIn(t.Context(), found, Way{Kind: WithGoogle})
+	if err != nil || state.Account.ID != "somebody" || !w.windows[0].closed {
+		t.Fatalf("%+v, %v", state, err)
 	}
 	w.kinds(SignedIn)
 }

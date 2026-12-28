@@ -256,7 +256,10 @@ func (w *world) SignIn(ctx context.Context, server Server, way Way) (Grant, erro
 	if err != nil {
 		return Grant{}, err
 	}
-	return g, w.step(ctx, "signed in")
+	if err := w.step(ctx, "signed in"); err != nil {
+		return Grant{}, err // the answer was lost
+	}
+	return g, nil
 }
 
 func (w *world) enter(server Server, way Way, account string) (Grant, error) {
@@ -287,7 +290,7 @@ func (w *world) enter(server Server, way Way, account string) (Grant, error) {
 	s.sessions[id] = &session{account: account}
 	g := s.grant(w, id)
 	if way.Kind == WithNewAccount {
-		g.RecoveryCode = "recovery"
+		g.RecoveryCode = NewSecret("recovery")
 	}
 	if way.Kind == WithAccessCode {
 		g.Credential, g.Secret = Typed, NewSecret(way.Code)
@@ -472,12 +475,12 @@ func (w *world) SetPassword(ctx context.Context, rec Record, short Secret, draft
 	for _, other := range s.sessions {
 		other.over = other.over || other.account == se.account
 	}
-	g := Grant{RecoveryCode: "new recovery"}
+	g := Grant{RecoveryCode: NewSecret("new recovery")}
 	if !w.bare {
 		id := w.idLocked("session")
 		s.sessions[id] = &session{account: se.account}
 		g = s.grant(w, id)
-		g.RecoveryCode = "new recovery"
+		g.RecoveryCode = NewSecret("new recovery")
 		if s.kind == Cookie {
 			w.cookies[rec.Server.Address] = id
 		}
