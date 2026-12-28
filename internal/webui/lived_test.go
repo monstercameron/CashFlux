@@ -423,8 +423,13 @@ func readable(source string) string {
 }
 
 // said reads the page without the frame around it: main and what lies over it.
-func (s *livedScreen) said() string {
-	source := s.HTML()
+func (s *livedScreen) said() string { return saidBy(s.HTML()) }
+
+func saidBy(source string) string {
+	source, messages := apart(source)
+	if messages = readable(messages); messages != "" {
+		messages = "\n=====MESSAGES\n" + messages
+	}
 	drawer := ""
 	if i := strings.Index(source, `role="dialog"`); i >= 0 {
 		start := strings.LastIndex(source[:i], "<")
@@ -439,7 +444,33 @@ func (s *livedScreen) said() string {
 	}
 	page := readable(source)
 	page, _, _ = strings.Cut(strings.Replace(page, "\n‹Páginas›\n", "\n‹Pages›\n", 1), "\n‹Pages›\n")
-	return page + drawer
+	return page + drawer + messages
+}
+
+var (
+	messageRegion = regexp.MustCompile(`<div[^>]*\sdata-toast-width="[^>]*>`)
+	divEdge       = regexp.MustCompile(`<(/?)div\b[^>]*>`)
+)
+
+// apart takes the place where messages appear out of a page, and returns what is in it too. It is always there,
+// mostly empty. It stands before a drawer whose answer came after the first drawing and behind one whose answer
+// was quicker, and nobody sees which.
+func apart(source string) (rest, messages string) {
+	region := messageRegion.FindStringIndex(source)
+	if region == nil {
+		return source, ""
+	}
+	open := 1
+	for _, edge := range divEdge.FindAllStringSubmatchIndex(source[region[1]:], -1) {
+		if open++; edge[2] != edge[3] { // it closes one
+			open -= 2
+		}
+		if open == 0 {
+			from, to := region[1]+edge[0], region[1]+edge[1]
+			return source[:region[0]] + source[to:], source[region[1]:from]
+		}
+	}
+	return source, ""
 }
 
 // dumped writes a kernel answer with amounts as people read them and without what is empty.
