@@ -606,6 +606,7 @@
 		"rules.problem.pays": "Esta cuenta ya no existe. Elige otra.",
 		"rules.problem.raw": "Escribe el nombre tal como aparece en el extracto.",
 		"rules.problem.shown": "Escribe el nombre que quieres leer.",
+		"rules.problem.tooLarge": "Ese importe es demasiado grande. Escribe un importe más pequeño.",
 		"rules.rule.name": "«%s» en los extractos tendría dos nombres: «%s» y «%s».",
 		"settings.problem.address": "Escribe una dirección que empiece por https://.",
 		"settings.problem.aiKey": "La clave de IA guardada no se puede leer, así que no se cambió nada. Bórrala o escríbela otra vez en Ajustes e inténtalo de nuevo.",

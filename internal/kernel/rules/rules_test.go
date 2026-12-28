@@ -300,6 +300,8 @@ func TestDraftProblems(t *testing.T) {
 		"below nothing":      {func(d *rules.Draft) { d.From = usd(-1) }, []string{rules.ProblemAmount}},
 		"another currency":   {func(d *rules.Draft) { d.To = &money.Money{Amount: 1, Currency: "EUR"} }, []string{rules.ProblemCurrency}},
 		"no currency":        {func(d *rules.Draft) { d.To, d.Currency = &money.Money{Amount: 1}, "" }, []string{rules.ProblemCurrency}},
+		"beyond counting":    {func(d *rules.Draft) { d.To = usd(money.MaxMinor + 1) }, []string{rules.ProblemTooLarge}},
+		"no such currency":   {func(d *rules.Draft) { d.To, d.Currency = &money.Money{Amount: 1, Currency: "QQQ"}, "QQQ" }, []string{rules.ProblemCurrency}},
 		"wrong way round":    {func(d *rules.Draft) { d.From, d.To = usd(2), usd(1) }, []string{rules.ProblemOrder}},
 		"ends before":        {func(d *rules.Draft) { d.FirstDay, d.LastDay = today, today.AddDate(0, 0, -1) }, []string{rules.ProblemLastDay}},
 		"account gone":       {func(d *rules.Draft) { d.AccountID = "gone" }, []string{rules.ProblemAccount}},

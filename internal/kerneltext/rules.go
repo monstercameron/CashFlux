@@ -8,6 +8,7 @@ var rules = texts{
 	"rules.problem.duplicate": "You already have this exact rule.",
 	"rules.problem.does":      "Choose at least one thing the rule should do.",
 	"rules.problem.amount":    "Type an amount without a minus sign.",
+	"rules.problem.tooLarge":  "That amount is too large. Enter a smaller amount.",
 	"rules.problem.currency":  "Use one currency for both amounts.",
 	// %s = amount.
 	"rules.problem.order": "This can't be less than %s.",
