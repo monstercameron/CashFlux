@@ -132,16 +132,18 @@ func TestWhyAFileCannotBeOpened(t *testing.T) {
 		data string
 		want error
 	}{
-		"nothing":     {" \n\n", ErrEmpty},
-		"only names":  {"Date,Description,Amount\n", ErrEmpty},
-		"a photo":     {"\xff\xd8\xff\xe0 more", ErrPicture},
-		"old Excel":   {"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1", ErrLocked},
-		"a backup":    {`{"accounts":[],"transactions":[]}`, ErrBackup},
-		"other JSON":  {`{"a":1}`, ErrKind},
-		"a letter":    {"Dear all,\nsee you soon.\n", ErrKind},
-		"binary":      {"abc\x00\x01\x02def", ErrKind},
-		"damaged PDF": {"%PDF-1.7 broken", ErrDamaged},
-		"holdings":    {"Symbol,Shares,Price\nABC,10,3.50\n", ErrHoldings},
+		"nothing":              {" \n\n", ErrEmpty},
+		"only names":           {"Date,Description,Amount\n", ErrEmpty},
+		"a photo":              {"\xff\xd8\xff\xe0 more", ErrPicture},
+		"old Excel":            {"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1", ErrLocked},
+		"a backup":             {`{"accounts":[],"transactions":[]}`, ErrBackup},
+		"other JSON":           {`{"a":1}`, ErrKind},
+		"a letter":             {"Dear all,\nsee you soon.\n", ErrKind},
+		"binary":               {"abc\x00\x01\x02def", ErrKind},
+		"one text without end": {"Date,Description,Amount\n2026-12-01," + strings.Repeat("x", 100_001) + ",-5\n", ErrDamaged},
+		"a name without end":   {"OFXHEADER:100\n<OFX><STMTTRN><DTPOSTED>20261201<TRNAMT>-5<NAME>" + strings.Repeat("x", 100_001) + "</STMTTRN></OFX>", ErrDamaged},
+		"damaged PDF":          {"%PDF-1.7 broken", ErrDamaged},
+		"holdings":             {"Symbol,Shares,Price\nABC,10,3.50\n", ErrHoldings},
 	} {
 		if _, err := Open([]byte(tc.data)); !errors.Is(err, tc.want) {
 			t.Errorf("%s: got %v, want %v", name, err, tc.want)

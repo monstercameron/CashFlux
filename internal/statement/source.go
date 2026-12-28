@@ -124,6 +124,11 @@ func OpenTextIn(text, currencyCode string, units currency.Units) (Source, error)
 		if len(statements) == 0 {
 			return Source{}, ErrEmpty
 		}
+		if slices.ContainsFunc(statements, func(s ofx.Statement) bool {
+			return slices.ContainsFunc(s.Transactions, func(t ofx.Transaction) bool { return overlong(t.Name, t.Memo) })
+		}) {
+			return Source{}, ErrDamaged
+		}
 		return Source{Accounts: statements, CutOff: statements[len(statements)-1].Cut, Omitted: trades(statements)}, nil
 	case trimmed[0] == '{' || trimmed[0] == '[':
 		return Source{}, jsonKind(trimmed)
@@ -134,6 +139,9 @@ func OpenTextIn(text, currencyCode string, units currency.Units) (Source, error)
 		return listing(lines, isWholeCurrency(currencyCode, units))
 	}
 	records := splitRecords(lines, separator)
+	if slices.ContainsFunc(records, func(r SourceLine) bool { return overlong(r.Cells...) }) {
+		return Source{}, ErrDamaged
+	}
 	if header >= 0 {
 		// A text in quotes over several lines may stand above the header.
 		number := lines[header].number
@@ -143,6 +151,14 @@ func OpenTextIn(text, currencyCode string, units currency.Units) (Source, error)
 	s.Separator = separator
 	s.CutOff = err == nil && isCut(text, separator, s)
 	return s, err
+}
+
+// longestText is far more than a bank writes about a payment, and what the kernel keeps of any text. A page with
+// a longer one takes minutes to draw.
+const longestText = 100_000
+
+func overlong(texts ...string) bool {
+	return slices.ContainsFunc(texts, func(text string) bool { return len(text) > longestText })
 }
 
 func isWholeCurrency(code string, units currency.Units) bool {
