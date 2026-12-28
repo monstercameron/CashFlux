@@ -32,6 +32,9 @@ type inflow struct {
 	came  int64
 	bills []billPart
 	rest  int64
+	// left is the entry with which it left another account, when that is known.
+	left  domain.Transaction
+	known bool
 }
 
 // billPart is an amount, in the currency of a debt, that paid a bill or is still to pay one.
@@ -61,16 +64,19 @@ func (h Household) Given() (map[string]Given, error) {
 		}
 		all = append(all, list...)
 	}
-	slices.SortStableFunc(all, func(a, b inflow) int { return cmp.Or(a.day.Compare(b.day), cmp.Compare(a.entry, b.entry)) })
+	for i := range all {
+		all[i].left, all[i].known = h.leaving(all[i])
+	}
+	inOrder(all)
 	out, moved := map[string]Given{}, map[string][]billPart{}
 	for _, x := range all {
 		if x.debt.Type.IsRevolving() {
 			moved[x.debt.ID] = x.pay(moved[x.debt.ID])
 		}
-		left, ok := h.leaving(x)
-		if !ok {
+		if !x.known {
 			continue
 		}
+		left := x.left
 		from, _ := domain.AccountByID(h.Accounts, left.AccountID)
 		later := from.IsLiability() && slices.ContainsFunc(paying[from.ID], func(item domain.Recurring) bool { return item.CategoryID != "" })
 		if !later && (!x.debt.Type.IsRevolving() || !hasBill(x.debt)) {
@@ -91,6 +97,35 @@ func (h Household) Given() (map[string]Given, error) {
 		out[left.ID] = given
 	}
 	return out, nil
+}
+
+// inOrder sorts payments by their day. Nobody knows the order of those of one day, so what a card pays for others comes before
+// what is paid on it: the money that it lent is there to be paid back.
+func inOrder(all []inflow) {
+	slices.SortFunc(all, func(a, b inflow) int { return cmp.Or(a.day.Compare(b.day), cmp.Compare(a.entry, b.entry)) })
+	for from := 0; from < len(all); {
+		until := from + 1
+		for until < len(all) && all[until].day.Equal(all[from].day) {
+			until++
+		}
+		lendersFirst(all[from:until])
+		from = until
+	}
+}
+
+// lendersFirst puts the payments of one day in order: one on a card waits for those that come from it, unless they go round in
+// a circle.
+func lendersFirst(day []inflow) {
+	for ; len(day) > 1; day = day[1:] {
+		next := slices.IndexFunc(day, func(one inflow) bool {
+			return !slices.ContainsFunc(day, func(x inflow) bool { return x.known && x.left.AccountID == one.debt.ID })
+		})
+		if next > 0 {
+			first := day[next]
+			copy(day[1:next+1], day[:next])
+			day[0] = first
+		}
+	}
 }
 
 // pay uses the rest of a payment for the bills that moved to its card, the oldest first, and returns those that are open.

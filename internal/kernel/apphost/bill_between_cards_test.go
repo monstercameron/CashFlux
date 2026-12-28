@@ -65,6 +65,14 @@ func TestACardBillThatAnotherCardPaysCountsOnce(t *testing.T) {
 			c.moves("chk", "first", 3, 5, dollars(400_00))
 			c.moves("chk", "second", 3, 20, dollars(200_00))
 		}, []goneDue{{200_00, 0}, {1_000_00, 0}, {600_00, 0}}},
+		"it is paid back on the same day": {nil, both, func(c *debtHome) {
+			c.moves("second", "first", 1, 20, dollars(400_00))
+			c.moves("chk", "second", 1, 20, dollars(600_00))
+			c.moves("chk", "second", 2, 20, dollars(600_00)) // entered before the bill that the card pays on that day
+			c.moves("second", "first", 2, 20, dollars(400_00))
+			c.moves("chk", "first", 3, 5, dollars(400_00))
+			c.moves("chk", "second", 3, 20, dollars(200_00))
+		}, []goneDue{{600_00, 0}, {600_00, 0}, {600_00, 0}}},
 		"it is paid back in parts": {nil, both, func(c *debtHome) {
 			inJanuary(c)
 			c.moves("chk", "second", 1, 20, dollars(300_00))
