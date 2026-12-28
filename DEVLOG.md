@@ -4,6 +4,16 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: round 8, languages
+
+A browser can draw a keyed branch twice: once as one piece of HTML, and again where that does not fit. State that is
+dropped on cleanup must ask whether the drawing was ever on the page (`rx.AfterCommit`). Native tests draw once and
+cannot show this: an open form lost what was typed only in a real browser.
+
+A reading that was overtaken ends with an error; state must follow the data that is shown, not each reading. In Spanish
+the comma is the decimal sign only where a single reading is possible (`money.PointDecimals`, proved in
+`DecimalComma.lean`).
+
 ## 2026-12-28: round 8, sync
 
 The comparison of commands leaves out what both devices booked. Three faults came from that: a command of which nothing

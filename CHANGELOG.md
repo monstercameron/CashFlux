@@ -7,6 +7,8 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- In Spanish, quick add understands Spanish days and words, such as "ayer" and "4 de marzo".
+- In Spanish, amounts can be typed with a comma before the decimals: 12,50 or 1.234,56.
 - Sync: the notice after a choice names a conversation, the place of a tile and a saved insight that go.
 - Sync: when a choice drops an imported file, each payment that goes with it is named.
 - Proofs for changed weeks and paydays of budgets, days in bank files, typed days, the amount offered for a found payment, and the direction of money by the balances of a file.
@@ -143,6 +145,12 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Spanish: everyday spending is no longer called daily spending, missing sentences are back, and plurals, figures and joined names are right.
+- Several currencies without an exchange rate are no longer spoken of as one.
+- A tile no longer disappears from beside its settings in Studio.
+- Open drawers, and the question before leaving, change to the new language at once.
+- 3/4 is read as the day that the app itself writes that way.
+- What you are typing stays when something changes in another window or the language changes.
 - Server: answers kept for a retried request are forgotten after a week.
 - Documents: undoing an import in Activity leaves what a later file has too.
 - Sync: an Undo of a merge that is done again after a sync makes no goal pay again.
