@@ -92,11 +92,37 @@ type alikeSide struct {
 
 // NewSides returns the Sides of a household's transactions.
 func NewSides(all []domain.Transaction, rates currency.Rates, accounts ...domain.Account) Sides {
+	return sidesOf(all, func(*domain.Transaction) bool { return true }, rates, accounts)
+}
+
+// NewSidesFor returns Sides that know the other side of some transfers only. It looks at every row, but keeps none that
+// cannot be such a side: that one lies between the same two accounts, in the same group or at the same time.
+func NewSidesFor(some, all []domain.Transaction, rates currency.Rates, accounts ...domain.Account) Sides {
+	type link struct {
+		a, b, group string
+		day         int64
+	}
+	of := func(t *domain.Transaction) link {
+		l := link{a: min(t.AccountID, t.TransferAccountID), b: max(t.AccountID, t.TransferAccountID), group: t.TransferGroupID}
+		if l.group == "" {
+			l.day = t.Date.UnixNano()
+		}
+		return l
+	}
+	links := make(map[link]bool, len(some))
+	for i := range some {
+		links[of(&some[i])] = true
+	}
+	return sidesOf(all, func(t *domain.Transaction) bool { return links[of(t)] }, rates, accounts)
+}
+
+// sidesOf returns the Sides of the transfers that are wanted.
+func sidesOf(all []domain.Transaction, wanted func(t *domain.Transaction) bool, rates currency.Rates, accounts []domain.Account) Sides {
 	s := Sides{rates: rates, accounts: accounts, all: all, byID: map[string]int{},
 		grouped: map[groupedSide]string{}, alike: map[alikeSide][]string{}}
 	for i := range all {
 		t := &all[i]
-		if !t.IsTransfer() {
+		if !t.IsTransfer() || !wanted(t) {
 			continue
 		}
 		s.byID[t.ID] = i

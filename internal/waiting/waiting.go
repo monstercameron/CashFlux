@@ -110,18 +110,20 @@ type Move struct {
 
 // moved returns the transfers whose side that brings the money is wanted, in the order of their days.
 func moved(wanted func(in *domain.Transaction) bool, transactions []domain.Transaction, rates currency.Rates, accounts []domain.Account) []Move {
-	var out []Move
+	var in []domain.Transaction
 	for i := range transactions {
 		if t := &transactions[i]; t.TransferAccountID != "" && wanted(t) {
-			out = append(out, Move{In: *t})
+			in = append(in, *t)
 		}
 	}
-	if len(out) == 0 {
+	if len(in) == 0 {
 		return nil
 	}
-	sides := transferpair.NewSides(transactions, rates, accounts...)
-	for i := range out {
-		if other, ok := sides.Of(out[i].In.ID); ok {
+	sides := transferpair.NewSidesFor(in, transactions, rates, accounts...)
+	out := make([]Move, len(in))
+	for i := range in {
+		out[i].In = in[i]
+		if other, ok := sides.Of(in[i].ID); ok {
 			out[i].Out = &other
 		}
 	}
