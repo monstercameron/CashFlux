@@ -20,7 +20,11 @@
 (* landed is a ghost: every write in the order it happened, whoever made   *)
 (* it. The program sees only db and entries.                               *)
 (*                                                                         *)
-(* The seven Check constants switch the guards off. The broken              *)
+(* After two undos on a record both can be put back, the last one first:   *)
+(* what was undone since and put back has changed nothing (CheckNothing).  *)
+(* History.two-undos.cfg has five entries for that.                        *)
+(*                                                                         *)
+(* The eight Check constants switch the guards off. The broken             *)
 (* configurations use them to show that each is needed.                    *)
 (* Not covered: a write without an entry on a record that two devices also *)
 (* changed at once. When it happens to leave the very value an undoable    *)
@@ -32,7 +36,7 @@
 (***************************************************************************)
 EXTENDS Integers, Sequences, FiniteSets
 
-CONSTANTS MaxEntries, MaxOutside, MaxArrive, CheckTogether, CheckCurrent, CheckLater, CheckOwn, CheckLinks, CheckShown, CheckSince
+CONSTANTS MaxEntries, MaxOutside, MaxArrive, CheckTogether, CheckCurrent, CheckLater, CheckOwn, CheckLinks, CheckShown, CheckSince, CheckNothing
 
 Recs == {"a", "t"}
 None == 0
@@ -182,8 +186,17 @@ Show(e) ==
     /\ shown' = Plan(e)
     /\ UNCHANGED <<db, entries, clock, unlogged, landed, taken>>
 
+RECURSIVE Nothing(_, _, _)
+\* To a record, e only puts something back that was there before f, and that was undone after f.
+Nothing(e, f, r) ==
+    /\ e.puts
+    /\ \A u \in e.undoes :
+        /\ LaterThan(Entry(u), f)
+        /\ \A c \in Entry(u).undoes : ~Touches(Entry(c), r) \/ LaterThan(f, Entry(c)) \/ Nothing(Entry(c), f, r)
+
 \* Something changed a record after S.
-Later(S) == \E e \in InForce \ S, f \in S, r \in Recs : Touches(e, r) /\ Touches(f, r) /\ LaterThan(e, f)
+Later(S) == \E e \in InForce \ S, f \in S, r \in Recs :
+    Touches(e, r) /\ Touches(f, r) /\ LaterThan(e, f) /\ ~(CheckNothing /\ Nothing(e, f, r))
 
 Reverse(S) == [r \in Recs |->
     IF Result(S)[r] = db[r] THEN NoChange ELSE <<db[r], Result(S)[r]>>]
@@ -244,6 +257,15 @@ NoLooseEnds == ~Dangling(db)
 \* Not true, and that is the point: History.can-put-back.broken.cfg shows that the guards leave room
 \* to undo something and to put it back.
 NothingPutBack == \A e \in entries : ~e.puts
+
+\* After an undo, others on its records were only undone, and all of that was put back again.
+Quiet(u) == \A e \in entries : (LaterThan(e, u) /\ \E r \in Recs : Touches(e, r) /\ Touches(u, r)) =>
+    IF e.puts THEN \A v \in e.undoes : LaterThan(Entry(v), u) ELSE IsUndo(e) /\ e.id \in PutBack
+
+\* Then it can be put back too, unless that would leave a transaction without its account.
+\* History.two-undos.cfg has it: no other device, and nothing without an entry.
+BothComeBack == \A u \in entries :
+    (IsUndo(u) /\ u.id \notin PutBack /\ Quiet(u) /\ ~Dangling(Result({u}))) => (Current({u}) /\ ~Later({u}) /\ Unbroken({u}))
 
 \* An undo takes back what the person was shown, all of it and nothing more.
 OnlyWhatWasShown == [][taken' # taken => taken' \ taken = {e.id : e \in shown}]_vars

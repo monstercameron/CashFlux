@@ -49,19 +49,13 @@ func (m keepModel) since(i, side int) []keepEntry {
 	return out
 }
 
-// later reports whether any entry after i changed a side. The app puts something back only while the undo of it is the
-// last entry on its records (unbroken). The specification lets it do so also when what came later was undone again.
-func (m keepModel) later(i, side int) bool {
-	return slices.ContainsFunc(m[i+1:], func(e keepEntry) bool { return e.touches(side) })
-}
-
 // may says whether entry i can be undone now, and what that leaves.
 func (m keepModel) may(i int, now sides) (after sides, ok bool) {
 	after = now
 	for side := range after {
 		if m[i].touches(side) {
 			after[side] = m[i].was[side]
-			if len(m.since(i, side)) > 0 || m[i].undoes >= 0 && m.later(i, side) {
+			if len(m.since(i, side)) > 0 {
 				return now, false
 			}
 		}
@@ -145,8 +139,8 @@ func side(id string, value int) domain.Category {
 	return category(id, id+string(rune('0'+value)))
 }
 
-// Random walks through formal/activity/HistoryKeeps.tla: an Undo from the history goes through when the model lets it, but
-// for the case of later, and only then, and it leaves the same.
+// Random walks through formal/activity/HistoryKeeps.tla: an Undo from the history goes through when the model lets it, and
+// only then, and it leaves the same.
 func TestWhatAnUndoMayLeaveMatchesItsModel(t *testing.T) {
 	r := rand.New(rand.NewPCG(8, 15))
 	seen := map[string]int{}

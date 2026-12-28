@@ -408,31 +408,25 @@ func (tx *Tx) Since() (Later, error) {
 	if !ok {
 		return out, nil
 	}
-	trail := auditlog.NewTrail(entries)
+	later := make(map[recordKey][]auditlog.Entry)
 	for _, e := range entries {
 		if !e.Later(oldest) || slices.Contains(tx.undoes, e.ID) {
 			continue
 		}
-		undo, undone := trail.UndoneBy(e.ID)
 		out.unknown = out.unknown || e.Records > 0 && len(e.Changes) == 0
 		for _, change := range e.Changes {
 			key := recordKey{change.Table, change.ID}
-			if undone && touches(undo, key) || e.IsUndo() && undoesLater(trail, e, oldest, key) {
-				continue
-			}
+			later[key] = append(later[key], e)
+		}
+	}
+	trail := auditlog.NewTrail(entries)
+	for key, on := range later {
+		if !cancelled(trail, key, oldestFirst(on)) {
 			out.records[key] = true
 		}
 	}
 	tx.later = &out
 	return out, nil
-}
-
-// undoesLater reports whether an undo took a record back to how a change after oldest had found it.
-func undoesLater(trail auditlog.Trail, undo, oldest auditlog.Entry, key recordKey) bool {
-	return slices.ContainsFunc(undo.Undoes, func(id string) bool {
-		e, ok := trail.Entry(id)
-		return ok && e.Later(oldest) && touches(e, key)
-	})
 }
 
 func touches(e auditlog.Entry, key recordKey) bool {

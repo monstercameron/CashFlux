@@ -113,7 +113,7 @@ func onlyOwn(tx *Tx, receipt Receipt) (map[recordKey]bool, []Change, error) {
 	for _, change := range changes {
 		written[recordKey{change.Table, change.ID}] = true
 	}
-	maps.Copy(written, touchedSince(entries, own))
+	maps.Copy(written, touchedSince(trail, entries, own))
 	for _, e := range entries {
 		if !e.Later(own) {
 			continue
@@ -139,8 +139,9 @@ func onlyOwn(tx *Tx, receipt Receipt) (map[recordKey]bool, []Change, error) {
 // ahead has entries that are later than now, and so has this one when its clock was set back. But whatever
 // came after own began with the record as own left it, and left it like that, or Undo stops because it is
 // different. So the later entries were all there before when none of them began with it, or when the last of
-// them left something else. formal/activity/HistoryClocks.tla shows that this is enough.
-func touchedSince(entries []auditlog.Entry, own auditlog.Entry) map[recordKey]bool {
+// them left something else. formal/activity/HistoryClocks.tla shows that this is enough. What came after own
+// and was taken back again has changed nothing.
+func touchedSince(trail auditlog.Trail, entries []auditlog.Entry, own auditlog.Entry) map[recordKey]bool {
 	touching := make(map[recordKey][]auditlog.Entry)
 	for _, e := range entries {
 		if !e.Later(own) {
@@ -154,18 +155,12 @@ func touchedSince(entries []auditlog.Entry, own auditlog.Entry) map[recordKey]bo
 	since := make(map[recordKey]bool)
 	for _, change := range own.Changes {
 		key := recordKey{change.Table, change.ID}
-		later := touching[key]
-		if !slices.ContainsFunc(later, func(e auditlog.Entry) bool { return changeOf(e, key).Before == change.After }) {
+		later := oldestFirst(touching[key])
+		if cancelled(trail, key, later) || !slices.ContainsFunc(later, func(e auditlog.Entry) bool { return changeOf(e, key).Before == change.After }) {
 			since[key] = false
 			continue
 		}
-		last := slices.MaxFunc(later, func(a, b auditlog.Entry) int {
-			if a.Later(b) {
-				return 1
-			}
-			return -1
-		})
-		since[key] = changeOf(last, key).After == change.After
+		since[key] = changeOf(later[len(later)-1], key).After == change.After
 	}
 	return since
 }

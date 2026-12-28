@@ -59,3 +59,47 @@ func (tx *Tx) buildsOn(e auditlog.Entry) map[recordKey]bool {
 	}
 	return on
 }
+
+// cancelled reports whether entries on a record came to nothing, because they took each other back: every
+// one of them undoes others of them, or puts them back, or that was done to it. They are oldest first.
+func cancelled(trail auditlog.Trail, key recordKey, entries []auditlog.Entry) bool {
+	open := make(map[string]bool, len(entries))
+	for _, e := range entries {
+		open[e.ID] = true
+	}
+	for _, e := range slices.Backward(entries) {
+		if !open[e.ID] {
+			continue
+		}
+		took := false
+		for _, id := range e.Undoes {
+			if other, known := trail.Entry(id); known && !touches(other, key) {
+				continue
+			}
+			if !open[id] {
+				return false // it is older than all of them
+			}
+			delete(open, id)
+			took = true
+		}
+		if !took {
+			return false
+		}
+	}
+	return true
+}
+
+// oldestFirst sorts entries by when they were made.
+func oldestFirst(entries []auditlog.Entry) []auditlog.Entry {
+	auditlog.Sort(entries)
+	slices.Reverse(entries)
+	return entries
+}
+
+// lastOn reports whether an entry has the last word on a record: nothing came after it, or only what came to
+// nothing. So after two undos on a record both can be put back, the last one first.
+func (p *planner) lastOn(key recordKey, id string) bool {
+	chain := p.chain(key)
+	at := slices.IndexFunc(chain, func(e auditlog.Entry) bool { return e.ID == id })
+	return cancelled(p.trail, key, chain[at+1:])
+}

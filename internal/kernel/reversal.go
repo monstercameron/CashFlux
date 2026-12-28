@@ -452,33 +452,25 @@ func (p *planner) putBack(undo auditlog.Entry) (auditlog.Entry, error) {
 		}
 		_, untouched, err := Recorded(p.r, change)
 		failed = err
-		chain := p.chain(key)
-		return !untouched || chain[len(chain)-1].ID != undo.ID
+		return !untouched || !p.lastOn(key, undo.ID)
 	})
 	return undo, failed
 }
 
 // chain returns every entry on a record, oldest first.
 func (p *planner) chain(key recordKey) []auditlog.Entry {
-	chain := slices.Clone(p.touching[key])
-	slices.SortFunc(chain, func(a, b auditlog.Entry) int {
-		if a.Later(b) {
-			return 1
-		}
-		return -1
-	})
-	return chain
+	return oldestFirst(slices.Clone(p.touching[key]))
 }
 
 func (p *planner) unbroken(key recordKey) bool {
+	if p.out.PutsBack && !p.lastOn(key, p.out.Entries[0].ID) {
+		return false
+	}
 	chain := p.chain(key)
 	since := false         // the oldest entry that is taken back, or anything after it
 	var lost, had []string // values that lost their place before it, and those the record has had since
 	for i, e := range chain {
 		since = since || p.taken[e.ID]
-		if p.out.PutsBack && i > 0 && p.taken[chain[i-1].ID] {
-			return false // something came after the undo
-		}
 		change := changeOf(e, key)
 		if since {
 			had = append(had, change.After)
