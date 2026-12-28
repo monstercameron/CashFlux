@@ -181,7 +181,11 @@ func legend(ctx context.Context, s story) []design.Sentence {
 	}
 	out := []design.Sentence{design.Say("web.investments.did.short")}
 	if top := s.Opening; !s.allTime && top.Against(s.Result.Earned) {
-		out = append(out, design.Say("web.investments.did.longer."+string(top.Way), design.Word("amount", whole(top.Gain.Amount)), design.Word("day", design.Day(ctx, s.From, s.Today))))
+		key := "web.investments.did.longer.up"
+		if top.Way == investments.Down {
+			key = "web.investments.did.longer.down"
+		}
+		out = append(out, design.Say(key, design.Word("amount", whole(top.Gain.Amount)), design.Word("day", design.Day(ctx, s.From, s.Today))))
 	}
 	return out
 }
