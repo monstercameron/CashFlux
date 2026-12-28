@@ -257,7 +257,7 @@ func (p *paidBook) median(shop, currency, except string) (int64, bool) {
 	if !ok {
 		return 0, false
 	}
-	if s := p.spans[idx]; s.end-s.start < enoughPayments {
+	if s := &p.spans[idx]; s.end-s.start < enoughPayments { // not a copy: slice can be setting sorted
 		return 0, false
 	}
 	items := p.slice(shop, currency)
