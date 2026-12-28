@@ -392,29 +392,16 @@ type r2ObsFunc func(context.Context, kernel.Receipt)
 func (f r2ObsFunc) Committed(ctx context.Context, r kernel.Receipt) { f(ctx, r) }
 
 type r2LateCopies struct {
-	dev **device.Device
+	device.Later
 	// kept, when set, sees the two sides that a choice is about to be made between.
 	kept func(local, server []byte)
 }
 
-func (c r2LateCopies) KeepSample(ctx context.Context, sampleJSON []byte) error {
-	return (*c.dev).KeepSample(ctx, sampleJSON)
-}
-
-func (c r2LateCopies) KeepSyncCopies(ctx context.Context, localJSON, serverJSON []byte) error {
-	return (*c.dev).KeepSyncCopies(ctx, localJSON, serverJSON)
-}
-
-type r2LateHousehold struct{ dev **device.Device }
-
-func (h r2LateHousehold) ExportForSync(expectedBookID string) ([]byte, error) {
-	return (*h.dev).ExportForSync(expectedBookID)
-}
-
-var _ websync.SyncHousehold = r2LateHousehold{}
-
-func (h r2LateHousehold) ApplySyncAt(ctx context.Context, expectedBookID string, checkWaiting func() bool, apply func(base uint64) (uint64, error)) error {
-	return (*h.dev).ApplySyncAt(ctx, expectedBookID, checkWaiting, apply)
+func (c r2LateCopies) KeepSyncConflictCopies(ctx context.Context, id string, a, b []byte) error {
+	if c.kept != nil {
+		c.kept(a, b)
+	}
+	return c.Later.KeepSyncConflictCopies(ctx, id, a, b)
 }
 
 type r2FaultDrawer struct {
@@ -608,8 +595,8 @@ func bootR2Device(t *testing.T, ctx context.Context, srv *r2Server, devID string
 		Drawer:      drawer,
 		Lock:        lck,
 		Cipher:      r2Cipher{},
-		Copies:      r2LateCopies{dev: &dev, kept: opts.kept},
-		Household:   r2LateHousehold{dev: &dev},
+		Copies:      r2LateCopies{Later: device.Later{Of: &dev}, kept: opts.kept},
+		Household:   device.Later{Of: &dev},
 		Save:        keeper.Save,
 		Alone:       keeper.Alone,
 		CanEdit:     canEditFn,

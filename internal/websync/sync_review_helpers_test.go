@@ -39,27 +39,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/transfer"
 )
 
-// Forward the optional snapshot/copy interfaces so review tests exercise the same
-// *device.Device paths that the real web app wires into websync.
-func (h r2LateHousehold) ApplySyncSnapshotAt(ctx context.Context, book string, waiting func() bool, raw []byte, apply func(uint64) (uint64, error)) (int, error) {
-	return (*h.dev).ApplySyncSnapshotAt(ctx, book, waiting, raw, apply)
-}
-
-func (c r2LateCopies) KeepDailySyncCopy(ctx context.Context, raw []byte) error {
-	return (*c.dev).KeepDailySyncCopy(ctx, raw)
-}
-
-func (c r2LateCopies) KeepReplacedSyncCopy(ctx context.Context, raw []byte, n int) error {
-	return (*c.dev).KeepReplacedSyncCopy(ctx, raw, n)
-}
-
-func (c r2LateCopies) KeepSyncConflictCopies(ctx context.Context, id string, a, b []byte) error {
-	if c.kept != nil {
-		c.kept(a, b)
-	}
-	return (*c.dev).KeepSyncConflictCopies(ctx, id, a, b)
-}
-
 func reviewDay(back int) time.Time {
 	n := testStart.UTC()
 	return time.Date(n.Year(), n.Month(), n.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, -back)

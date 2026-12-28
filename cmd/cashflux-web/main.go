@@ -212,8 +212,8 @@ func run() error {
 			Drawer:      place,
 			Lock:        passcode,
 			Cipher:      &webbox.Box{},
-			Copies:      copies{&here},
-			Household:   lateHousehold{&here},
+			Copies:      device.Later{Of: &here},
+			Household:   device.Later{Of: &here},
 			Save:        keeper.Save,
 			Alone:       keeper.Alone,
 			ListenAlone: listenOneWindow,
@@ -228,7 +228,7 @@ func run() error {
 			Saving: keeper, Locked: func() bool { return passcode.Locked() }, Translate: web.Translate, Log: state.Log(),
 			Errands:   func(ctx context.Context) error { return errands(ctx) },
 			Alone:     browserdisk.OneWindow,
-			Copies:    copies{&here},
+			Copies:    device.Later{Of: &here},
 			Unsynced:  func() (bool, time.Duration) { return syncer.Unsynced() },
 			NewDay:    commits.NewDay,
 			Raised:    notifyOutside(&here, &passcode, webui.Translated(web.Translate)),
@@ -354,41 +354,6 @@ func newLock(state *appstate.App, place *keep.Place, keeper *keep.Keeper, observ
 		Reload: browserdisk.Reload, NotifyLocked: browserlock.NotifyLocked, DeviceUnlock: browserlock.DeviceUnlock{},
 		Now: time.Now, Salt: browserlock.Salt,
 	})
-}
-
-// copies are those of a device that is made later than what uses them.
-type copies struct{ of **device.Device }
-
-func (c copies) KeepCopy(ctx context.Context, why settings.CopyWhy) (settings.Copy, error) {
-	return (*c.of).KeepCopy(ctx, why)
-}
-
-func (c copies) RemoveCopy(ctx context.Context, copyID string) error {
-	return (*c.of).RemoveCopy(ctx, copyID)
-}
-
-func (c copies) KeepSyncCopies(ctx context.Context, localJSON, serverJSON []byte) error {
-	return (*c.of).KeepSyncCopies(ctx, localJSON, serverJSON)
-}
-
-func (c copies) KeepSample(ctx context.Context, sampleJSON []byte) error {
-	return (*c.of).KeepSample(ctx, sampleJSON)
-}
-
-// lateHousehold forwards ExportForSync and ApplySyncAt to a device created later.
-type lateHousehold struct{ of **device.Device }
-
-var (
-	_ websync.SyncHousehold = (*device.Device)(nil)
-	_ websync.SyncHousehold = lateHousehold{}
-)
-
-func (h lateHousehold) ExportForSync(expectedBookID string) ([]byte, error) {
-	return (*h.of).ExportForSync(expectedBookID)
-}
-
-func (h lateHousehold) ApplySyncAt(ctx context.Context, expectedBookID string, checkWaiting func() bool, apply func(base uint64) (uint64, error)) error {
-	return (*h.of).ApplySyncAt(ctx, expectedBookID, checkWaiting, apply)
 }
 
 // lateSyncObserver forwards lock observer receipts to a Sync coordinator created later.

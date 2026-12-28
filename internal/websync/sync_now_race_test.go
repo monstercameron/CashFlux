@@ -72,7 +72,7 @@ func testApplySyncConcurrentLocalEditNeverLostToOtherDevice(t *testing.T, useWir
 	var injected sync.Once
 	var devBPtr *device.Device = devB.dev
 	hh := &hookedHousehold{
-		base: r2LateHousehold{dev: &devBPtr},
+		base: device.Later{Of: &devBPtr},
 		onApply: func() {
 			injected.Do(func() {
 				if err := devB.app.Store().PutAccount(edgeAccount("acc-from-b", "B Savings", 35000)); err != nil {
@@ -87,7 +87,7 @@ func testApplySyncConcurrentLocalEditNeverLostToOtherDevice(t *testing.T, useWir
 		Drawer:      devB.drawer,
 		Lock:        devB.lck,
 		Cipher:      r2Cipher{},
-		Copies:      r2LateCopies{dev: &devBPtr},
+		Copies:      device.Later{Of: &devBPtr},
 		Household:   hh,
 		Save:        devB.keeper.Save,
 		Alone:       devB.keeper.Alone,

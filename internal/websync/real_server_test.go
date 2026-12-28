@@ -478,7 +478,7 @@ func newRealDeviceRig(t *testing.T, srv *realSyncServer, devID string, withCopie
 	var dev *device.Device
 	var copySink websync.Copies
 	if withCopies {
-		copySink = lateCopies{dev: &dev}
+		copySink = device.Later{Of: &dev}
 	}
 	syncer = websync.New(websync.Options{
 		App:         app,
@@ -487,7 +487,7 @@ func newRealDeviceRig(t *testing.T, srv *realSyncServer, devID string, withCopie
 		Lock:        lck,
 		Cipher:      realBoxCipher{},
 		Copies:      copySink,
-		Household:   lateHousehold{dev: &dev},
+		Household:   device.Later{Of: &dev},
 		Save:        keeper.Save,
 		Alone:       keeper.Alone,
 		AllowUpload: true,
@@ -519,28 +519,6 @@ func newRealDeviceRig(t *testing.T, srv *realSyncServer, devID string, withCopie
 		t.Fatalf("lck.SetPasscode: %v", err)
 	}
 	return rig
-}
-
-type lateCopies struct{ dev **device.Device }
-
-func (c lateCopies) KeepSample(ctx context.Context, sampleJSON []byte) error {
-	return (*c.dev).KeepSample(ctx, sampleJSON)
-}
-
-func (c lateCopies) KeepSyncCopies(ctx context.Context, localJSON, serverJSON []byte) error {
-	return (*c.dev).KeepSyncCopies(ctx, localJSON, serverJSON)
-}
-
-type lateHousehold struct{ dev **device.Device }
-
-func (h lateHousehold) ExportForSync(expectedBookID string) ([]byte, error) {
-	return (*h.dev).ExportForSync(expectedBookID)
-}
-
-var _ websync.SyncHousehold = lateHousehold{}
-
-func (h lateHousehold) ApplySyncAt(ctx context.Context, expectedBookID string, checkWaiting func() bool, apply func(base uint64) (uint64, error)) error {
-	return (*h.dev).ApplySyncAt(ctx, expectedBookID, checkWaiting, apply)
 }
 
 func waitServerHouseholds(t *testing.T, ctx context.Context, rig *realDeviceRig) []settings.ServerHousehold {
