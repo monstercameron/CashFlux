@@ -21,7 +21,7 @@ const (
 )
 
 var (
-	feeWords      = []string{"fee", "fees", "nsf", "overdraft", "penalty", "surcharge"}
+	feeWords      = []string{"fee", "fees", "nsf", "overdraft", "penalty", "surcharge", "comisión", "comision", "comisiones", "recargo", "recargos"}
 	interestWords = []string{"interest", "apr", "interés", "interes", "intereses"}
 )
 
@@ -52,11 +52,11 @@ func IsInterest(t domain.Transaction, category string) bool {
 }
 
 // PaidWithDebt reports whether an entry is a charge on a debt that the payments on the debt cover: all that is booked on a
-// loan, as interest, taxes and insurance, and the interest of a card. Whatever counts such a payment must not count the
-// charge beside it. What was bought with a card is no charge.
+// loan, as interest, taxes and insurance, and the interest and fees of a card. Whatever counts such a payment must not count
+// the charge beside it. What was bought with a card is no charge.
 func PaidWithDebt(debt domain.Account, t domain.Transaction, category string) bool {
 	if t.AccountID != debt.ID || !debt.IsLiability() || t.IsTransfer() || t.IsBalanceCheckpoint() {
 		return false
 	}
-	return debt.IsInstallment() || IsInterest(t, category)
+	return debt.IsInstallment() || ChargeOf(t.Payee, t.Desc, category) != NoCharge
 }

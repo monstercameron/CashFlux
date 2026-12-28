@@ -31,6 +31,8 @@ type randomDebt struct {
 	// monthly is what a goal gets, and byDay that it has a day instead. pays is what is paid without a goal.
 	monthly, pays int64
 	byDay         bool
+	// fee is what the bank charges a card besides the interest every month, by the words of its entry.
+	fee int64
 	// due is the day of the bill and of the least payment. All is paid on the 5th.
 	due int
 }
@@ -57,6 +59,9 @@ func drawDebt(r *rand.Rand) randomDebt {
 		d.pays = d.least + []int64{0, 200_00}[r.IntN(2)]
 	default:
 		d.monthly = 400_00 + r.Int64N(600_00)
+	}
+	if d.kind == domain.TypeCreditCard && r.IntN(3) == 0 {
+		d.fee = 35_00
 	}
 	return d
 }
@@ -96,8 +101,11 @@ func (d randomDebt) home(t *testing.T) *debtHome {
 	return c
 }
 
-// charge enters the interest of a month on the 3rd, unless the app books it or nobody does.
+// charge enters the interest of a month on the 3rd, unless the app books it or nobody does, and the fee.
 func (d randomDebt) charge(c *debtHome) {
+	if d.fee > 0 {
+		c.must(c.app.PutTransaction(domain.Transaction{ID: "fee" + c.now.Month().String(), AccountID: "debt", CategoryID: "debt", Date: onDay(2026, c.now.Month(), 3), Payee: "Bank", Desc: "Late payment fee", Amount: dollars(-d.fee)}))
+	}
 	amount := (c.debt("debt").Owed.Amount*int64(d.apr*10) + 6000) / 12000
 	if d.interest == "" || d.interest == "app" || amount == 0 {
 		return
@@ -128,7 +136,7 @@ func (d randomDebt) pay(c *debtHome) int64 {
 	return pays
 }
 
-// charged is the interest that is entered on the debt in a month.
+// charged is the interest that is entered on the debt in a month, with the fee.
 func (c *debtHome) charged(m time.Month) (sum int64) {
 	for _, row := range c.rows() {
 		if row.AccountID == "debt" && !row.IsTransfer() && row.Date.Month() == m {
@@ -141,7 +149,7 @@ func (c *debtHome) charged(m time.Month) (sum int64) {
 func near(got, want int64) bool { return got >= want-4 && got <= want+4 } // each month is rounded
 
 // Cards and loans, with a goal or without, with a bill or without, and with interest that somebody enters, that the bank
-// names in its own words or that the app books. By hand, what leaves the household for the debt is its bill, or the interest when
+// names in its own words or that the app books, and cards with a late fee every month. By hand, what leaves the household for the debt is its bill, or the interest when
 // that is more, and never both. Whoever pays what a goal asks for reads the same last month on Goals, Budgets, Planning and Debt.
 func TestInterestLeavesTheMoneyOnceForEveryDebt(t *testing.T) {
 	for seed := range uint64(150) {
@@ -187,8 +195,8 @@ func (d randomDebt) left(c *debtHome, paid, charged int64) {
 	if !d.goal() {
 		costs = max(costs, charged)
 	}
-	if d.least == 0 {
-		beside = charged // no payment on the list covers it
+	if d.least == 0 || !d.goal() {
+		beside = max(charged-d.least, 0) // no payment on the list covers it
 	}
 	if book.Left == nil || !near(book.Left.Amount, 3_000_00-costs) {
 		c.t.Errorf("%v is left for goals, want %d", book.Left, 3_000_00-costs)

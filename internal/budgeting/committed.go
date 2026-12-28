@@ -28,7 +28,7 @@ type CommittedItem struct {
 	Due time.Time
 	// Payments are what Amount is made of, by day and in its currency. They are only known with StillDue.
 	Payments []OpenPayment
-	// Interest is what the bill counts less, because the budget has that much interest on its debt in what was spent
+	// Interest is what the bill counts less, because the budget has that much interest and fees on its debt in what was spent
 	// already. The payment of the bill covers it. It has no currency when there is none.
 	Interest money.Money
 	// Smoothed is true when this is what the period sets aside for a yearly or quarterly bill,

@@ -83,12 +83,12 @@ func (h Household) charge(g *goalplan.Goal, debt domain.Account, pay money.Money
 	return nil
 }
 
-// bankCharge adds to a goal the interest that the bank charged on its card this month, less what it gave back, and what it is
-// still to charge.
+// bankCharge adds to a goal the interest and fees that the bank charged on its card this month, less what it gave back, and the
+// interest that is still to come.
 func (h Household) bankCharge(g *goalplan.Goal, debt domain.Account) error {
 	charged := money.Zero(debt.Currency)
 	for _, row := range h.Transactions {
-		if row.AccountID != debt.ID || !h.thisMonthFor(g, row) || !lookback.IsInterest(row, h.Categories[row.CategoryID]) {
+		if row.AccountID != debt.ID || !h.thisMonthFor(g, row) || !lookback.PaidWithDebt(debt, row, h.Categories[row.CategoryID]) {
 			continue
 		}
 		owes, err := row.Amount.Mul(-debt.InflowSign())

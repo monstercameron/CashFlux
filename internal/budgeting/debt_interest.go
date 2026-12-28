@@ -18,7 +18,7 @@ import (
 // Known is what a budget has to know about a household to tell what the payment of a bill was for.
 type Known struct {
 	Accounts []domain.Account
-	// Categories have the names that tell the interest of a card from what was bought with it.
+	// Categories have the names that tell the interest and fees of a card from what was bought with it.
 	Categories []domain.Category
 }
 
@@ -68,7 +68,7 @@ func (one billCounter) pay(recurrings []domain.Recurring, posted []domain.Transa
 	return out, interest, nil
 }
 
-// debtInterest is the interest on debts that a budget has in what was spent already. The payment of a bill for such a debt
+// debtInterest is the interest on debts, with their fees, that a budget has in what was spent already. The payment of a bill for such a debt
 // covers it, so the bill counts that much less, or the same money would leave the budget twice. What was paid gives it
 // back first, and then what is still open. See withInterest in CashFlux.BillParts.
 type debtInterest struct {
@@ -93,8 +93,8 @@ func (d *debtInterest) from(debtID string, amount int64) (int64, error) {
 	return taken, nil
 }
 
-// interestOf adds up what the budget counts as spent of the interest on a debt, less what was given back. The taxes and
-// insurance of a loan are in it: see lookback.PaidWithDebt.
+// interestOf adds up what the budget counts as spent of the interest and fees on a debt, less what was given back. The taxes
+// and insurance of a loan are in it: see lookback.PaidWithDebt.
 func (one billCounter) interestOf(debt domain.Account, posted []domain.Transaction, categories []domain.Category, start, end time.Time, code string, rates currency.Rates) (int64, error) {
 	total := int64(0)
 	for _, t := range posted {

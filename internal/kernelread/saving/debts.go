@@ -79,12 +79,12 @@ func (b Book) left() (*money.Money, error) {
 // debtBills is what the usual month paid to debts because a bill asks for it. That is a transfer and no
 // spending, and still nobody can give it to a goal (#780). Of what went to a debt no more counts than its
 // bills come to in a month: the rest was a choice, and can be another one next month. A bill that was
-// booked as spending is taken off with the spending, and does not count here. Nor does the interest that
-// was added to a debt, which is spending already and paid with the bill. What was bought with a card is
+// booked as spending is taken off with the spending, and does not count here. Nor do the interest and
+// fees that were added to a debt, which is spending already and paid with the bill. What was bought with a card is
 // spending as well, so the bill of a card counts with what was paid beyond that.
 //
 // What a goal asks for to pay off a debt has the interest in it that the bills do not pay. So that part of the
-// spending comes back here, below zero, or the goal would find it a second time. For a card see cardInterest.
+// spending comes back here, below zero, or the goal would find it a second time. For a card see chargedOn.
 func (b Book) debtBills() (money.Money, error) {
 	total := money.Zero(b.Rates.Base)
 	asked, err := b.debtGoalAsks()
@@ -102,7 +102,7 @@ func (b Book) debtBills() (money.Money, error) {
 			continue
 		}
 		if !loan {
-			interest, err := b.cardInterest(debt)
+			interest, err := b.chargedOn(debt)
 			if err != nil {
 				return total, err
 			}
@@ -218,7 +218,7 @@ func (b Book) sumUsuallyFrom(rows []domain.Transaction, counts func(domain.Trans
 // that a voluntary payment is not counted once in Debts and again in Goals (#852). All of what was paid beyond
 // the bills counts, also what went to the interest of a loan, its taxes and its insurance: a goal asks for those
 // as well. They are spending already, so Pace.Debts can be below zero afterwards and gives them back. The interest
-// of a card is such spending too, see cardInterest.
+// of a card is such spending too, see chargedOn.
 func (b Book) DebtGoalOverlap() (money.Money, error) {
 	zero := money.Zero(b.Rates.Base)
 	if !b.Month.Known() {
@@ -257,7 +257,7 @@ func (b Book) paidTo(debt domain.Account) (int64, error) {
 		if !b.paysInterest(debt) {
 			return b.Month.PaidOff.Cards[debt.ID].Amount, nil
 		}
-		interest, err := b.cardInterest(debt)
+		interest, err := b.chargedOn(debt)
 		if err != nil {
 			return 0, err
 		}
@@ -270,14 +270,33 @@ func (b Book) paidTo(debt domain.Account) (int64, error) {
 	return paid.Amount, err
 }
 
-// cardInterest is what the months of the usual month spent together on the interest of a card, in the household's
-// currency. The bank charges it, and somebody enters it as spending. A payment on the card covers it, so whatever counts such a
+// chargedOn is what the months of the usual month spent together on the interest and fees of a debt, in the household's
+// currency. The bank charges it, and somebody enters it as spending. A payment on the debt covers it, so whatever counts such a
 // payment, a bill or the part of a goal, gives this back.
-func (b Book) cardInterest(debt domain.Account) (int64, error) {
+func (b Book) chargedOn(debt domain.Account) (int64, error) {
 	spent, err := b.sumUsuallyFrom(b.usuallyRows(), func(t domain.Transaction) bool {
 		return t.CountsInReports() && lookback.PaidWithDebt(debt, t, b.categories[t.CategoryID])
 	})
 	return spent.Amount, err
+}
+
+// chargedBeyondBills is what the usual month spent on the interest and fees of debts beyond the bills that pay them, in the
+// household's currency. A goal for the debt pays all of them. See interest_once in CashFlux.BillParts.
+func (b Book) chargedBeyondBills() (money.Money, error) {
+	total := money.Zero(b.Rates.Base)
+	asked, err := b.debtGoalAsks()
+	for i := 0; err == nil && i < len(b.Accounts); i++ {
+		debt := b.Accounts[i]
+		bill, known, billErr := b.billsOf(debt)
+		if err = billErr; err != nil || !known || !bill.IsPositive() || asked[debt.ID] > 0 {
+			continue
+		}
+		charged, chargedErr := b.chargedOn(debt)
+		if err = chargedErr; err == nil {
+			total, err = total.Add(money.New(max(charged/int64(b.Month.Months)-bill.Amount, 0), total.Currency))
+		}
+	}
+	return total, err
 }
 
 // paysInterest reports whether a goal that pays off a card asks for the interest of the months to come as well: it counts on

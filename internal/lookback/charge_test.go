@@ -12,6 +12,7 @@ func TestChargeOf(t *testing.T) {
 		{[]string{"Late payment fee"}, Fee},
 		{[]string{"", "Bank", "Fees"}, Fee},
 		{[]string{"OVERDRAFT-CHARGE"}, Fee},
+		{[]string{"Comisión por pago tardío"}, Fee},
 		{[]string{"Interest charge fee"}, Interest},
 		{[]string{"Purchase APR 24%"}, Interest},
 		{[]string{"Intereses de la tarjeta"}, Interest},

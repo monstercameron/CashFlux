@@ -16,12 +16,25 @@ import (
 // $5,000.00 come in each month, $2,000.00 are spent in a shop, and a debt has a bill of $400.00. $120.00 of interest are
 // entered on the debt, which is spending, and the payment covers it, also when more is paid than the bill. No goal pays the debt off. So what leaves the household
 // for the debt is $400.00 a month, and not $520.00: with $280.00 of the bill beside the interest, $2,600.00 are left for goals,
-// the everyday spending beside the bill is $2,000.00, and $100.00 are left in a budget of $500.00 for the debt.
+// the everyday spending beside the bill is $2,000.00, and $100.00 are left in a budget of $500.00 for the debt. A late fee on a
+// card is like the interest, also when $300.00 of the shopping are bought with the card and paid beside its bill.
 func TestTheInterestOfADebtIsPaidWithItsBill(t *testing.T) {
 	for name, has := range map[string]struct {
 		kind domain.AccountType
 		pays int64 // in a usual month
-	}{"card": {domain.TypeCreditCard, 400_00}, "loan": {domain.TypeLoan, 400_00}, "card, more than the bill": {domain.TypeCreditCard, 600_00}, "loan, more than the bill": {domain.TypeLoan, 600_00}} {
+		// charge is what the entry of the bank says, and bought what is bought with the debt each month.
+		charge string
+		bought int64
+	}{
+		"card":                         {domain.TypeCreditCard, 400_00, "Interest", 0},
+		"loan":                         {domain.TypeLoan, 400_00, "Interest", 0},
+		"card, more than the bill":     {domain.TypeCreditCard, 600_00, "Interest", 0},
+		"loan, more than the bill":     {domain.TypeLoan, 600_00, "Interest", 0},
+		"late fee":                     {domain.TypeCreditCard, 400_00, "Late fee", 0},
+		"late fee, more than the bill": {domain.TypeCreditCard, 600_00, "Late fee", 0},
+		"late fee on a card that buys": {domain.TypeCreditCard, 700_00, "Late fee", 300_00},
+		"interest on a card that buys": {domain.TypeCreditCard, 700_00, "Interest", 300_00},
+	} {
 		t.Run(name, func(t *testing.T) {
 			debt := domain.Account{ID: "debt", Name: "Debt", OwnerID: domain.GroupOwnerID, Class: domain.ClassLiability, Type: has.kind, Currency: "USD",
 				OpeningBalance: dollars(-6_000_00), InterestRateAPR: aprOf(24), DueDayOfMonth: 5, MinPayment: dollars(400_00)}
@@ -34,15 +47,18 @@ func TestTheInterestOfADebtIsPaidWithItsBill(t *testing.T) {
 			for m := time.January; m <= time.April; m++ {
 				set.Transactions = append(set.Transactions,
 					domain.Transaction{ID: "in" + m.String(), AccountID: "chk", CategoryID: "pay", Date: onDay(2026, m, 1), Amount: dollars(5_000_00), Payee: "Work"},
-					domain.Transaction{ID: "out" + m.String(), AccountID: "chk", CategoryID: "shop", Date: onDay(2026, m, 2), Amount: dollars(-2_000_00), Payee: "Shop"},
-					domain.Transaction{ID: "interest" + m.String(), AccountID: "debt", CategoryID: "debt", Date: onDay(2026, m, 3), Amount: dollars(-120_00), Payee: "Interest"})
+					domain.Transaction{ID: "out" + m.String(), AccountID: "chk", CategoryID: "shop", Date: onDay(2026, m, 2), Amount: dollars(-2_000_00 + has.bought), Payee: "Shop"},
+					domain.Transaction{ID: "interest" + m.String(), AccountID: "debt", CategoryID: "debt", Date: onDay(2026, m, 3), Amount: dollars(-120_00), Payee: has.charge})
+				if has.bought > 0 {
+					set.Transactions = append(set.Transactions, domain.Transaction{ID: "bought" + m.String(), AccountID: "debt", CategoryID: "shop", Date: onDay(2026, m, 2), Amount: dollars(-has.bought), Payee: "Shop"})
+				}
 			}
 			c := newDebtHome(t, onDay(2026, 1, 1), set)
 			for m := time.January; m <= time.March; m++ {
 				c.on(onDay(2026, m, 5))
 				c.send("chk", "debt", dollars(has.pays), onDay(2026, m, 5))
 			}
-			cash := int64(20_000_00 + 4*3_000_00 - 3*has.pays)
+			cash := 20_000_00 + 4*(3_000_00+has.bought) - 3*has.pays
 			c.on(onDay(2026, 4, 4)).leavesOnce("before the payment", cash, 400_00)
 			c.on(onDay(2026, 4, 5)).send("chk", "debt", dollars(100_00), onDay(2026, 4, 5))
 			c.leavesOnce("once a part is paid", cash-100_00, 300_00)

@@ -231,8 +231,8 @@ func together(lists ...[]string) []string {
 
 // Everyday is the spending of the usual month that was for nothing on the household's list of dues: no
 // payment that was matched to a bill or that the app booked for one, and none that has the name of an
-// item. The interest of a debt is paid with the payment on it, when that is on the list, and so are the taxes and the
-// insurance of a loan. It is nil without a usual month.
+// item. The interest and fees of a debt are paid with the payment on it, when that is on the list, and so are the taxes and
+// the insurance of a loan. What they come to beyond that payment stays. It is nil without a usual month.
 func (b Book) Everyday() (*money.Money, error) {
 	if !b.Month.Known() {
 		return nil, nil
@@ -267,7 +267,11 @@ func (b Book) Everyday() (*money.Money, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &month.Spending, nil
+	beyond, err := b.chargedBeyondBills()
+	if err == nil {
+		month.Spending, err = month.Spending.Add(beyond)
+	}
+	return &month.Spending, err
 }
 
 func plain(name string) string { return strings.ToLower(strings.TrimSpace(name)) }

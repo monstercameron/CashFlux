@@ -159,11 +159,13 @@ Old addresses go into `moved` in `internal/webui/pages.go` (Integration): those 
   lower the debt, whichever came first (`Household.charge`, `charge_is_part_of_the_payment` in `DebtGoal.lean`). What a debt has grown above what it was when the goal began is still to be paid too (`Goal.Owes`).
   What the goal asks for is in later months in place of all that was paid beyond the bills, also of the interest, taxes and insurance that count as
   spending already (`saving.Book.DebtGoalOverlap` for "Can we afford it?", `debtBills` for what is left for goals).
-  So is the interest that somebody enters on a card (`cardInterest`, by the words of `lookback.ChargeOf`).
+  So are the interest and the fees that somebody enters on a card (`chargedOn`, by the words of `lookback.ChargeOf`).
 - **The interest of a debt leaves the household's money once**, with the payment that covers it, also when no goal pays the debt off (`lookback.PaidWithDebt`).
   It is spending in its own category. So the bill counts that much less in what is left for goals and in a budget that counts both (`budgeting.debtInterest`,
   `interest_once` in `BillParts.lean`), and the forecast leaves the interest out of the everyday spending. Of a card bill of $400.00 with $120.00 of interest, a
   budget has $120.00 spent and $280.00 still to pay, and its page says why. The taxes and insurance of a loan are the same. A budget that counts only the bill has all of it.
+  A late fee and every other charge that `lookback.ChargeOf` knows by its words is like the interest, also in what a goal for the card gets a month. What
+  is charged beyond the bill stays in the everyday spending. What was bought with a card is no charge: it counts beside the bill.
 - **The interest of this month on a card counts from its first day to its last, on every page** (`repay.Household.BankCharge`, the one function, for Debt, Goals,
   Budgets, Planning, Allocate, Home, Reports and the assistant; `debt_and_goals_agree` in `DebtGoal.lean`): a month at the rate of the card on what is owed with the
   payments of this month put back. It makes no difference whether the bill is paid or its day has passed. It ends when somebody enters what the bank took,

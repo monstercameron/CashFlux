@@ -1847,7 +1847,7 @@
 		"web.budgets.open.forgot": "No viene nada de antes. A partir de este periodo se pasa al siguiente.",
 		"web.budgets.open.forLater": "Reservado para facturas futuras",
 		"web.budgets.open.fromGoals": "Pagado desde metas",
-		"web.budgets.open.interest": "Sin {amount} de intereses que ya cuentan como gastados",
+		"web.budgets.open.interest": "Sin {amount} de intereses y comisiones que ya cuentan como gastados",
 		"web.budgets.open.paidByTransfer": "Pagado por transferencia",
 		"web.budgets.open.goal": "Ahorra para",
 		"web.budgets.open.last": "{reading}, y hoy es el último día.",
