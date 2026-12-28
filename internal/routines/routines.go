@@ -90,21 +90,21 @@ type Routines struct {
 	unsynced bool
 	wait     time.Duration
 
-	mu             sync.Mutex
-	host           *apphost.Host
-	wanted         wanted
-	planned        bool
-	planGen        uint64
-	waiting        bool      // there is a timer for the debts that wait for sync
-	billsWaitUntil time.Time // deadline for waiting on opening sync before posting due bills
-	day            string    // on which it last looked for everything
-	told           string    // the day that NewDay was last called for
-	turning        string    // the day that NewDay is to be called for once the work is done
-	turned         time.Time // when that was noticed
-	cleared        string    // the day on which the history was last cleared up
-	filesTidied    string    // the day on which unused stored files were last tidied up
-	asking         bool
-	asked          time.Time // when the helpers were last let do what is due
+	mu          sync.Mutex
+	host        *apphost.Host
+	wanted      wanted
+	planned     bool
+	planGen     uint64
+	waiting     bool      // there is a timer for what waits for sync
+	waitsUntil  time.Time // when the app's own work no longer waits for sync, zero while it does not wait
+	day         string    // on which it last looked for everything
+	told        string    // the day that NewDay was last called for
+	turning     string    // the day that NewDay is to be called for once the work is done
+	turned      time.Time // when that was noticed
+	cleared     string    // the day on which the history was last cleared up
+	filesTidied string    // the day on which unused stored files were last tidied up
+	asking      bool
+	asked       time.Time // when the helpers were last let do what is due
 }
 
 // wanted is what has to be looked at.
@@ -113,6 +113,10 @@ type wanted struct {
 	files  bool // where the contents of files are
 	older  bool // whether there are more files of an early version
 	all    bool // everything else as well
+}
+
+func (w wanted) and(more wanted) wanted {
+	return wanted{alerts: w.alerts || more.alerts, files: w.files || more.files, older: w.older || more.older, all: w.all || more.all}
 }
 
 var _ kernel.Observer = (*Routines)(nil)
@@ -229,8 +233,7 @@ func (r *Routines) Committed(_ context.Context, receipt kernel.Receipt) {
 func (r *Routines) want(w wanted) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.wanted.alerts, r.wanted.files = r.wanted.alerts || w.alerts, r.wanted.files || w.files
-	r.wanted.older, r.wanted.all = r.wanted.older || w.older, r.wanted.all || w.all
+	r.wanted = r.wanted.and(w)
 	if r.host == nil || r.planned {
 		return
 	}
@@ -353,6 +356,11 @@ func (r *Routines) work(ctx context.Context) {
 	now, tidy, tidyFiles, today := r.take()
 	may := r.host.Kernel.Allows(kernel.Automatic)
 	if now.all && may {
+		if left := r.waits(); left > 0 {
+			r.putBack(now)
+			r.lookAfter(left)
+			return
+		}
 		r.everything(ctx)
 	}
 	if tidy && may {
@@ -391,6 +399,14 @@ func (r *Routines) work(ctx context.Context) {
 	if saved && (now.all || now.older) && r.free() {
 		r.sealOlder(ctx)
 	}
+}
+
+// putBack leaves everything wanted that take has returned, because it has to wait. The alerts wait as well: they would
+// warn of a bill that is booked a moment later. So do the helpers of the assistant, see idle.
+func (r *Routines) putBack(w wanted) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.wanted, r.day = r.wanted.and(w), ""
 }
 
 // take returns what is wanted and whether the history and unused stored files are to be cleared up.

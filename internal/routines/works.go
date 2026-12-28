@@ -65,27 +65,28 @@ func (r *Routines) works() []work {
 	}
 }
 
-// bills waits up to r.wait (about 5 s) for the opening sync to settle so two devices do not post
-// the same due bills before hearing from each other. When sync is off or offline (r.wait == 0),
-// or once the wait expires, posting proceeds normally.
-func (r *Routines) bills(ctx context.Context) ([]kernel.Notice, error) {
-	if r.wait > 0 {
-		now := r.host.Kernel.Now()
-		r.mu.Lock()
-		if r.billsWaitUntil.IsZero() {
-			r.billsWaitUntil = now.Add(r.wait)
-		}
-		remaining := r.billsWaitUntil.Sub(now)
-		r.mu.Unlock()
-		if remaining > 0 {
-			r.lookAfter(remaining)
-			return nil, nil
-		}
-	} else {
-		r.mu.Lock()
-		r.billsWaitUntil = time.Time{}
-		r.mu.Unlock()
+// waits returns how long the app's own work still has to wait for what other devices have sent, so that two of them do
+// not do the same before they hear from each other. All of it waits together, because each work builds on the ones before
+// it: what is moved to savings is what the bills of the day have left. It waits once a day at most, and for as long as
+// Options.Unsynced says. Without sync, without a connection and once that time is over, it goes on.
+func (r *Routines) waits() time.Duration {
+	r.unsynced, r.wait = r.o.Unsynced()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.wait <= 0 {
+		r.waitsUntil = time.Time{}
+		return 0
 	}
+	now := r.host.Kernel.Now()
+	left := r.waitsUntil.Sub(now)
+	// A deadline of another day is over, and one that is too far away was set before somebody corrected the clock.
+	if r.waitsUntil.IsZero() || left > r.wait || left <= 0 && r.waitsUntil.Format(time.DateOnly) != now.Format(time.DateOnly) {
+		r.waitsUntil, left = now.Add(r.wait), r.wait
+	}
+	return max(0, left)
+}
+
+func (r *Routines) bills(ctx context.Context) ([]kernel.Notice, error) {
 	// The days that have passed can have brought a payment that was entered for later, or a due date close to one.
 	// What is paid is not booked again. When no payment can be looked for, the bills are booked all the same.
 	_, unmatched := r.host.Recurring.Match(ctx)
@@ -109,7 +110,6 @@ func (r *Routines) renewal() accounts.RenewalTask {
 // everything does each work. One that fails does not stop the others.
 func (r *Routines) everything(ctx context.Context) {
 	month := r.host.Kernel.Now().Format("2006-01")
-	r.unsynced, r.wait = r.o.Unsynced()
 	for _, w := range r.works() {
 		notices, err := w.do(ctx)
 		for _, notice := range notices {
