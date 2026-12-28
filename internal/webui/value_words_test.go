@@ -38,7 +38,7 @@ var neverAsked = map[string][]string{
 	"it is the value of another question": {
 		"web.allocate.points.debt", "web.allocate.points.goal", "web.allocate.points.interest", "web.budgets.group.look", "web.budgets.group.track", "web.budgets.next.part.saving", "web.budgets.next.part.saving.switch", "web.dashboard.view.rate",
 		"web.duplicates.line.billPaid", "web.duplicates.line.debt", "web.duplicates.line.note", "web.duplicates.line.receipts", "web.duplicates.line.tag",
-		"web.duplicates.line.value", "web.reports.file.deductions.has", "web.reports.file.sales.has", "web.reports.line.none", "web.settings.export.look", "web.settings.export.texts",
+		"web.duplicates.line.value", "web.reports.file.deductions.has", "web.reports.file.sales.has", "web.reports.line.none", "web.settings.export.look",
 		"web.transactions.is.back.correction", "web.transactions.is.back.moved",
 	},
 	"each case of the answer about Transactions has one of the two": {
