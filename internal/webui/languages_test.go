@@ -333,27 +333,43 @@ func sentences(text string) int {
 // TestSpanishLeavesOutNoSentence: when an English text got another sentence, the Spanish one stayed as it was
 // and nobody saw it. Household no longer said who can still reach the data, and quick add not where the category is.
 func TestSpanishLeavesOutNoSentence(t *testing.T) {
+	inBoth(t, func(key, english, spanish string) {
+		if sentences(spanish) < sentences(english) && !slices.Contains(mergedSentences, key) {
+			t.Errorf("%s says less in Spanish: %q instead of %q", key, spanish, english)
+		}
+	})
+}
+
+// inBoth hands every text over in English and in Spanish.
+func inBoth(t *testing.T, look func(key, english, spanish string)) {
+	t.Helper()
 	texts, err := language.Read("es")
 	if err != nil {
 		t.Fatal(err)
 	}
-	compare := func(key, english, spanish string) {
-		if sentences(spanish) < sentences(english) && !slices.Contains(mergedSentences, key) {
-			t.Errorf("%s says less in Spanish: %q instead of %q", key, spanish, english)
-		}
-	}
 	all := written(t)
 	for key, text := range all.Messages {
-		compare(key, text, texts.Messages[key])
+		look(key, text, texts.Messages[key])
 	}
 	for key, forms := range all.Plurals {
-		compare(key, forms.One, texts.Plurals[key]["one"])
-		compare(key, forms.Other, texts.Plurals[key]["other"])
+		look(key, forms.One, texts.Plurals[key]["one"])
+		look(key, forms.Other, texts.Plurals[key]["other"])
 	}
 	bundle := words.DefaultBundle()
 	for key, text := range texts.Kernel {
-		compare(key, bundle.T(words.English, key), text)
+		look(key, bundle.T(words.English, key), text)
 	}
+}
+
+// TestEverydaySpendingIsNotPerDay: "gasto diario" is also what is spent in one day. The task about the amount of a
+// month read "Se ha gastado más que el importe diario", which is that the amount of a day was passed.
+func TestEverydaySpendingIsNotPerDay(t *testing.T) {
+	perDay := regexp.MustCompile(`(?i)\bdiari[oa]s?\b`)
+	inBoth(t, func(key, english, spanish string) {
+		if strings.Contains(strings.ToLower(english), "everyday") && perDay.MatchString(spanish) {
+			t.Errorf("%s speaks of a day in Spanish: %q instead of %q", key, spanish, english)
+		}
+	})
 }
 
 // TestExamplesCanBeTyped: what the quick add fields show as an example, and what a refusal tells a person to
