@@ -11,11 +11,11 @@ var documentsKernelKeys = Catalog{
 	"documents.notice.passed":    "Transactions that stay, because another import has them too: %d.",
 	"documents.notice.unlinked":  "Links between payments that could not come back, because something else has changed since: %d.",
 	// The codes of the currency of the statement and of the account.
-	"documents.notice.left.sheet":   "Not read: the sheet \u201c%s\u201d with %d lines. It shows no payments, or it is hidden.",
-	"documents.notice.left.pages":   "Pages that show only a picture and were not read: %d. Add them as photos, or type the payments in.",
-	"documents.notice.left.undated": "Lines with an amount but no day that were not read: %d. The first one is \u201c%s\u201d. Sums and balances are fine to leave out.",
-	"documents.notice.left.above":   "Lines above the names of the columns that were not read: %d. The first one is \u201c%s\u201d.",
-	"documents.notice.left.trades":  "Purchases, sales and dividends that were not read: %d, in the investment account %s. Add them on Investments.",
+	"documents.notice.leftSheet":   "Not read: the sheet \u201c%s\u201d with %d lines. It shows no payments, or it is hidden.",
+	"documents.notice.leftPages":   "Pages that show only a picture and were not read: %d. Add them as photos, or type the payments in.",
+	"documents.notice.leftUndated": "Lines with an amount but no day that were not read: %d. The first one is \u201c%s\u201d. Sums and balances are fine to leave out.",
+	"documents.notice.leftAbove":   "Lines above the names of the columns that were not read: %d. The first one is \u201c%s\u201d.",
+	"documents.notice.leftTrades":  "Purchases, sales and dividends that were not read: %d, in the investment account %s. Add them on Investments.",
 	"documents.notice.notCompared": "The balances were not compared: the statement is in %s and the account in %s.",
 
 	// %.0[1]s = the name of the file. It is left out, because pasted text has none.

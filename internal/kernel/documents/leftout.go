@@ -11,17 +11,17 @@ import (
 const (
 	// NoticeLeftSheet is a worksheet without payments, or a hidden one. Its arguments are the name and how
 	// many lines it has.
-	NoticeLeftSheet = "documents.notice.left.sheet"
+	NoticeLeftSheet = "documents.notice.leftSheet"
 	// NoticeLeftPages says how many pages of a PDF show pictures and no text.
-	NoticeLeftPages = "documents.notice.left.pages"
+	NoticeLeftPages = "documents.notice.leftPages"
 	// NoticeLeftUndated says how many lines have an amount and no day, and gives the first of them.
-	NoticeLeftUndated = "documents.notice.left.undated"
+	NoticeLeftUndated = "documents.notice.leftUndated"
 	// NoticeLeftAbove says how many lines with a day and an amount stand above the names of the columns,
 	// and gives the first of them.
-	NoticeLeftAbove = "documents.notice.left.above"
+	NoticeLeftAbove = "documents.notice.leftAbove"
 	// NoticeLeftTrades says how many purchases and sales of an investment account were not read. Its
 	// arguments are how many, and the account as the file calls it.
-	NoticeLeftTrades = "documents.notice.left.trades"
+	NoticeLeftTrades = "documents.notice.leftTrades"
 )
 
 func (h head) leftOut() []kernel.Notice {
