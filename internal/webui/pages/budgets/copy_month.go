@@ -23,7 +23,7 @@ var monthCopy = i18n.Catalog{
 
 		"web.budgets.next.title":             "Plan {month}",
 		"web.budgets.next.start":             "Start with",
-		"web.budgets.next.now":               "Today’s amounts",
+		"web.budgets.next.now":               "Today's amounts",
 		"web.budgets.next.usual":             "What you usually spend",
 		"web.budgets.next.split":             "Half for needs, 30% for wants, 20% for saving",
 		"web.budgets.next.max":               "Give out at most",

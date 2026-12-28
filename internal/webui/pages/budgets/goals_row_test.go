@@ -29,7 +29,7 @@ func TestGoalsRowNamesSavingThatWaits(t *testing.T) {
 		copy           i18n.Catalog
 		plain, waiting string
 	}{
-		"en": {Copy, "Your goals ask for $200 more", "Your goals ask for $200 more. $100 of this month’s saving has arrived and is not set aside for a goal yet."},
+		"en": {Copy, "Your goals ask for $200 more", "Your goals ask for $200 more. $100 of this month's saving has arrived and is not set aside for a goal yet."},
 		"es": {i18n.Catalog{Messages: spanish.Messages}, "Tus metas piden $200 más", "Tus metas piden $200 más. Del ahorro de este mes han llegado $100 que aún no están reservados para una meta."},
 	} {
 		bundle := i18n.NewBundle(code)

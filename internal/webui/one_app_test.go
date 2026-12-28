@@ -69,6 +69,8 @@ var oneWay = []struct {
 	{regexp.MustCompile(`^Remove (budget|goal|event|group|bank|rule|field|rate|cost|purchase|\{mix\})$|^(Transaction|Account|Bill|Budget|Goal|To-do|Event|Category|Rule|Workflow|File|Page|Tile|Figure|Merchant name|Field|Cost|Payment|Purchase|Rate|Name|Group|Bank|\{goal\}|\{mix\})s? removed(\.|,|$)|^(Categor|Compan)ies removed$`), "delete, for what is gone afterwards", []string{"accounts"}},
 	{regexp.MustCompile(`^Save (budget|goal|event|holding|purchase|rule|to-do|tile|figure|workflow|field|group|account|bank)$|^(Budget|Goal|Event|Holding|Purchase|Rule|To-do|Tile|Figure|Workflow|Field|Group|Account|Bank) saved$`), "Save changes and Changes saved, or for a new one Add budget and Budget added", []string{"accounts", "studio"}},
 	{regexp.MustCompile(`^Edit details$|^More options$|^More$`), "Edit, and More choices for the folded part of a form", []string{"accounts", "web.more", "web.table.more"}},
+	{regexp.MustCompile(`[a-z}]’[a-z]`), "a straight apostrophe, as in Everyone's", []string{"accounts", "web.settings.currency.TOP"}},
+	{regexp.MustCompile(`^The household's$`), "Everyone's, for what belongs to no single person", nil},
 }
 
 func TestTheSameThingHasTheSameWords(t *testing.T) {

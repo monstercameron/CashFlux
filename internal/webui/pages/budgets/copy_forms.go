@@ -35,7 +35,7 @@ var formCopy = i18n.Catalog{
 		"web.budgets.form.tags":           "Tags",
 		"web.budgets.form.saving":         "This is an amount to save, not a limit",
 		"web.budgets.form.owner":          "Whose",
-		"web.budgets.form.shared":         "Everyone’s",
+		"web.budgets.form.shared":         "Everyone's",
 		"web.budgets.form.currency":       "Currency",
 		"web.budgets.form.carry":          "Carry over what is left",
 		"web.budgets.form.carryMax":       "At most this many periods",

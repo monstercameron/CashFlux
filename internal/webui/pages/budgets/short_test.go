@@ -37,7 +37,7 @@ func TestThePlanMayNotSayThatAllIsWellWhenTheAccountsAreShort(t *testing.T) {
 		}
 	}
 	s = open(t, app, api, "/budgets?member=ana")
-	s.WaitFor("the same for one person", has(s, "The plan has $428 left, but Ana’s accounts are $", "See what the household has to pay"))
+	s.WaitFor("the same for one person", has(s, "The plan has $428 left, but Ana's accounts are $", "See what the household has to pay"))
 
 	spend(t, app.Fixture, "feast", "food", "", 50000)
 	s = open(t, app, api, "/budgets")
@@ -69,7 +69,7 @@ func TestThePlanMayNotPromiseWhatGoalsNeed(t *testing.T) {
 		t.Errorf("the way to the sum leads to %q", href)
 	}
 	s = open(t, app, api, "/budgets?member=ana")
-	s.WaitFor("the same for one person", has(s, "The plan has $428 left, but after Ana’s bills $"))
+	s.WaitFor("the same for one person", has(s, "The plan has $428 left, but after Ana's bills $"))
 
 	spend(t, app.Fixture, "feast", "food", "", 50000)
 	s = open(t, app, api, "/budgets")

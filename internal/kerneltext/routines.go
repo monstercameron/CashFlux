@@ -36,7 +36,7 @@ var routines = texts{
 	"routines.old":                 "Old payments got a category",
 	// %d = how many got one, %d = how many still have none.
 	"routines.old.text":      "Filed by CashFlux: %d. Your rules or your earlier choices made that certain. You can undo it in one step in Activity. Still without a category: %d.",
-	"routines.failed":        "Some of today’s work was not done",
+	"routines.failed":        "Some of today's work was not done",
 	"routines.failed.text":   "CashFlux could not do everything that is due today. It tries again when you open it the next time. Until then, check on Bills & recurring what is still due.",
 	"routines.outside.title": "CashFlux",
 	"routines.outside.one":   "You have a new alert in CashFlux",

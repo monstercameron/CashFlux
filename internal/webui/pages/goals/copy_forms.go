@@ -69,7 +69,7 @@ var formCopy = i18n.Catalog{Messages: map[string]string{
 	"web.goals.form.count":      "How many check-ins?",
 	"web.goals.form.rhythm":     "How often?",
 	"web.goals.form.owner":      "Whose",
-	"web.goals.form.shared":     "The household's",
+	"web.goals.form.shared":     "Everyone's",
 	"web.goals.form.growth":     "Growth in a whole year",
 	"web.goals.form.growthHelp": "Leave it empty for money that earns nothing.",
 	"web.goals.form.growthRisk": "Growth is a risk over so short a time: it can also be a loss.",
