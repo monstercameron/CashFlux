@@ -40,6 +40,26 @@ func (r Recurring) AmountOn(scheduled time.Time) money.Money {
 	return r.Amount
 }
 
+// amountsFor returns the past amounts for when the payment of a day is due on another day: the amount that held on day
+// holds on to as well. No other payment lies between the two, so none of them gets another amount.
+func (r Recurring) amountsFor(day, to time.Time) []PastAmount {
+	day, to = dateutil.CalendarDayUTC(day), dateutil.CalendarDayUTC(to)
+	var out []PastAmount
+	for _, past := range r.PastAmounts {
+		until := dateutil.CalendarDayUTC(past.Until)
+		switch before := until.Before(day); {
+		case before && !until.Before(to):
+			past.Until = to.AddDate(0, 0, -1)
+		case !before && until.Before(to):
+			past.Until = to
+		}
+		if n := len(out); n == 0 || past.Until.After(out[n-1].Until) {
+			out = append(out, past)
+		}
+	}
+	return out
+}
+
 // For returns the item as it is for the payment that the rhythm puts on scheduled: with the amount of that one.
 func (r Recurring) For(scheduled time.Time) Recurring {
 	r.Amount = r.AmountOn(scheduled)

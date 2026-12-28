@@ -143,8 +143,10 @@ func (r Recurring) NextPayment(from time.Time) (Payment, bool) {
 }
 
 // Move returns a copy whose payment on scheduled is due on another day. Moving it to its own day puts
-// it back. It is for the next open payment, so moves of the payments before it are used up and dropped.
+// it back. It is for the next open payment, so moves of the payments before it are used up and dropped. The new day
+// lies between the payments before and after this one, and what the payment costs stays the same.
 func (r Recurring) Move(scheduled, to time.Time) Recurring {
+	r.PastAmounts = r.amountsFor(r.DayOf(scheduled), to)
 	r = r.withMoves(func(move DueMove) bool { return move.From.After(scheduled) && !sameDay(move.From, scheduled) })
 	if !sameDay(scheduled, to) {
 		r.Moves = append(r.Moves, DueMove{From: scheduled, To: to})
