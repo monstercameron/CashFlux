@@ -333,7 +333,7 @@ func TestCommandsStopAtWhatTheyCannotRead(t *testing.T) {
 				func() (kernel.Receipt, error) { return api.MarkPaid(t.Context(), "car", day(3, 17)) },
 				func() (kernel.Receipt, error) { return api.MarkAllPaid(t.Context(), Bill{ID: "car", Due: day(3, 17)}) },
 				func() (kernel.Receipt, error) { return api.Skip(t.Context(), "car-bill", day(3, 17)) },
-				func() (kernel.Receipt, error) { return api.Unmatch(t.Context(), "none") },
+				func() (kernel.Receipt, error) { return api.Unmatch(t.Context(), Match{TransactionID: "none"}) },
 			} {
 				if _, err := do(); err == nil {
 					t.Errorf("%s: the marks were replaced", what)

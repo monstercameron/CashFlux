@@ -23,6 +23,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/billmatches"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -85,9 +86,10 @@ type API interface {
 	// Match looks for transactions that pay a due date, as it happens after every command that
 	// changes transactions.
 	Match(ctx context.Context) (kernel.Receipt, error)
-	// Unmatch says that a transaction is not the payment of the bill it was matched to. The due
-	// date is open again and the two are not matched a second time.
-	Unmatch(ctx context.Context, transactionID string) (kernel.Receipt, error)
+	// Unmatch says that a transaction is not the payment of the bill it was matched to: of one due date when
+	// Match has a day, else of all that it was matched to, and the receipt says how many. They are open again
+	// and not matched a second time.
+	Unmatch(ctx context.Context, match Match) (kernel.Receipt, error)
 
 	// AcceptPrice makes a new price the expected amount, and optionally raises a budget by the
 	// difference.
@@ -195,6 +197,9 @@ type Posted struct {
 	Count int
 }
 
+// Match is what Unmatch takes apart.
+type Match = billmatches.Match
+
 // PriceChange is a new price to accept.
 type PriceChange struct {
 	ID string
@@ -247,7 +252,7 @@ const (
 	ProblemMoveDay      = "recurring.problem.moveDay"    // args: name, the first and the last allowed day
 	ProblemCannotMove   = "recurring.problem.cannotMove" // args: name; the payment after it is due today or was before
 	ProblemRate         = "recurring.problem.rate"       // args: currency
-	ProblemMatched      = "recurring.problem.matched"    // the transaction is not matched to a bill
+	ProblemMatched      = billmatches.ProblemNone        // the transaction is not matched to a bill
 	ProblemBudget       = "recurring.problem.budget"
 	ProblemRange        = "recurring.problem.range"
 )
@@ -258,4 +263,6 @@ const (
 	NoticeNotPosted = "recurring.notice.notPosted"
 	// NoticeQuestionDone: a price reminder is done because its item was deleted. Args: the name.
 	NoticeQuestionDone = "recurring.notice.questionDone"
+	// NoticeUnmatched: a payment was taken off more than one due date. Args: how many.
+	NoticeUnmatched = billmatches.NoticeSeveral
 )

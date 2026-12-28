@@ -20,6 +20,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	copytext "github.com/monstercameron/CashFlux/internal/i18n"
+	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
@@ -586,6 +587,35 @@ func TestNotThisPayment(t *testing.T) {
 	s.WaitFor("the bill to be late again", has(s, "It was due on Mar 14."))
 	if left := kerneltest.All(t, app.Fixture, kernel.Transactions); len(left) != 1 {
 		t.Errorf("%d transactions are left", len(left))
+	}
+}
+
+// "Not this payment" on one due date leaves the payment on the others that it was matched to.
+func TestNotThisPaymentIsAboutOneDay(t *testing.T) {
+	app := household(t, 2_380_00, bills()...)
+	app.Broken("the payment is matched to two due dates", integrity.CheckPaysTwoDates)
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions, domain.Transaction{
+		ID: "bank", AccountID: "checking", Date: day(3, 14), Payee: "City Power", Desc: "City Power", Amount: usd(-96_00),
+	})
+	kerneltest.Seed(t, app.Fixture, kernel.TxnLinks, domain.BillLink("power", day(2, 14), "bank", kerneltest.Now), domain.BillLink("power", day(3, 14), "bank", kerneltest.Now),
+		domain.BillLink("water", day(3, 14), "bank", kerneltest.Now))
+	s := open(t, app, "/recurring?open=power")
+	// One payment is shown for one due date only, the first here. The other one says that it is paid.
+	s.WaitFor("both due dates", has(s, "Paid Mar 14", "Paid (due Mar 14)"))
+	menus := s.QueryAll(`[role="dialog"] li button[aria-haspopup="menu"]`)
+	if len(menus) != 1 {
+		t.Fatalf("%d payments have a menu", len(menus))
+	}
+	s.User.Click(menus[0])
+	s.Press("menuitem", "Not this payment")
+	s.WaitFor("the message", has(s, "has no payment for that day any more"))
+	var left []string
+	for _, link := range kerneltest.All(t, app.Fixture, kernel.TxnLinks) {
+		left = append(left, link.ID)
+	}
+	slices.Sort(left)
+	if want := []string{"billmatch-power|2026-03-14", "billmatch-water|2026-03-14"}; !slices.Equal(left, want) {
+		t.Errorf("left are %v, want %v", left, want)
 	}
 }
 

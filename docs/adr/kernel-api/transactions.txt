@@ -276,7 +276,8 @@ LinkOffer(ctx context.Context, transactionID, search string) ([]LinkGroup, error
 // Link says what a transaction belongs to. A link that is there already is no error.
 Link(ctx context.Context, link Link) (kernel.Receipt, error)
 // Unlink takes such a link away. For a purchase group only this transaction leaves it, and a
-// group of one is dissolved.
+// group of one is dissolved. A payment leaves the due date of a bill as recurring.API.Unmatch says: with
+// Due that one only, else all of the bill.
 Unlink(ctx context.Context, link Link) (kernel.Receipt, error)
 // Group counts two or more transactions as one purchase, under the given id. Transfers are
 // refused with ProblemGroupTransfer, and transactions of another group with ProblemGrouped.

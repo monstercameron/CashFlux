@@ -22,6 +22,7 @@ const NoBudget
 const Nothing
 const NoticeNotPosted
 const NoticeQuestionDone
+const NoticeUnmatched
 const Open
 const Overdue
 const Paused
@@ -133,9 +134,10 @@ PostDue(ctx context.Context) (Posted, error)
 // Match looks for transactions that pay a due date, as it happens after every command that
 // changes transactions.
 Match(ctx context.Context) (kernel.Receipt, error)
-// Unmatch says that a transaction is not the payment of the bill it was matched to. The due
-// date is open again and the two are not matched a second time.
-Unmatch(ctx context.Context, transactionID string) (kernel.Receipt, error)
+// Unmatch says that a transaction is not the payment of the bill it was matched to: of one due date when
+// Match has a day, else of all that it was matched to, and the receipt says how many. They are open again
+// and not matched a second time.
+Unmatch(ctx context.Context, match Match) (kernel.Receipt, error)
 
 // AcceptPrice makes a new price the expected amount, and optionally raises a budget by the
 // difference.
@@ -395,6 +397,7 @@ Day, Newtime.Time
 // Gain is by how much the lowest balance would be higher.
 Gainmoney.Money
 }
+type Match = billmatches.Match
 type Movable struct{ Due, From, To time.Time }
 type Moved struct {
 Daytime.Time

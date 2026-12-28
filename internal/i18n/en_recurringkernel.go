@@ -35,7 +35,7 @@ var recurringKernelKeys = Catalog{
 	"recurring.problem.cannotMove": "“%s” is behind: the payment after this one is due already. Say first whether this one was paid.",
 	// %s = currency code.
 	"recurring.problem.rate":    "There is no exchange rate for %s. Add it in Settings and try again.",
-	"recurring.problem.matched": "This transaction is not matched to a bill.",
+	"recurring.problem.matched": "This payment is not matched to that bill.",
 	"recurring.problem.budget":  "This item counts towards another budget now. Open the price change again.",
 	"recurring.problem.range":   "Choose an end day after the first one and at most two years from now.",
 	// The note on a payment that is booked on another day than it was due. %s = date.
@@ -48,6 +48,8 @@ var recurringKernelKeys = Catalog{
 	"recurring.rule.paysTwo": "The payment “%s” (%s) would pay two due dates. Unlink it from one of them first.",
 	// %s = name, %s = date.
 	"recurring.notice.notPosted": "Could not post “%s”, due %s. It is still due.",
+	// %d = how many, two or more.
+	"recurring.notice.unmatched": "The payment was taken off %d due dates.",
 	// %s = name.
 	"recurring.notice.questionDone": "The price review for “%s” is done.",
 }

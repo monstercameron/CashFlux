@@ -405,7 +405,7 @@ func TestOccurrencesFollowTheModel(t *testing.T) {
 				link := links[pick(len(links))]
 				if name == "unmatch" {
 					refusals[billmatch.Key("gym", link.OccurrenceDate)+link.Primary()] = true
-					_, err = api.Unmatch(t.Context(), link.Primary())
+					_, err = api.Unmatch(t.Context(), Match{TransactionID: link.Primary()})
 					break
 				}
 				mustDo(t, f, func(tx *kernel.Tx) error {

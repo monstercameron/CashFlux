@@ -6,6 +6,7 @@ import (
 	"context"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -88,6 +89,7 @@ func (p *ledger) belongs(ctx context.Context, d transactions.Details) h.Node {
 		}
 		row := design.Row{ID: string(to.Kind) + to.RecordID, Title: title, Facts: []design.Fact{{Text: i18n.T(ctx, "web.transactions.belongs."+string(to.Kind))}}}
 		if !to.Due.IsZero() {
+			row.ID += to.Due.Format(time.DateOnly) // it can be matched to several due dates of one bill
 			row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.transactions.belongs.due", i18n.Str("day", design.Day(ctx, to.Due, d.Today)))})
 		}
 		if page := belongingTo[to.Kind]; page != "" {

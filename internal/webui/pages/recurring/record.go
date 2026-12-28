@@ -182,7 +182,9 @@ func (p *page) past(ctx context.Context, s sheet, d recurring.Detail) h.Node {
 			row.Href = transaction(id)
 			if s.CanEdit && due.Matched {
 				row.Menu = []widgets.MenuEntry{{ID: "unmatch", Label: kit.Msg("web.recurring.do.unmatch"), OnSelect: func() {
-					p.run(ctx, "web.recurring.did.unmatched", d.Name, func(ctx context.Context) (kernel.Receipt, error) { return p.area.Unmatch(ctx, id) })
+					p.run(ctx, "web.recurring.did.unmatched", d.Name, func(ctx context.Context) (kernel.Receipt, error) {
+						return p.area.Unmatch(ctx, recurring.Match{TransactionID: id, ItemID: due.ItemID, Due: due.Named()})
+					})
 				}}}
 			}
 		}

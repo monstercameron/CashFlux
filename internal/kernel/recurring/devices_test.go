@@ -53,7 +53,7 @@ func (d *device) takeOver(t *testing.T, from *device, withItem bool) {
 					maps.Copy(out, b)
 					return out
 				})
-			case refusedKey:
+			case billmatch.RefusedKey:
 				raw = both(t, mine[table][id], raw, func(a, b []string) []string {
 					for _, pair := range a {
 						if !slices.Contains(b, pair) {
@@ -174,7 +174,7 @@ func TestTwoDevicesFollowTheModel(t *testing.T) {
 				}
 				link := links[pick(len(links))]
 				refusals[billmatch.Key("gym", link.OccurrenceDate)+link.Primary()] = true
-				if _, err = d.api.Unmatch(t.Context(), link.Primary()); err == nil {
+				if _, err = d.api.Unmatch(t.Context(), Match{TransactionID: link.Primary()}); err == nil {
 					other.become(t, d)
 				}
 			case "undo":

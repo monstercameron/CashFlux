@@ -238,7 +238,7 @@ func TestMatchingFollowsTheBank(t *testing.T) {
 		t.Fatalf("links = %v", got)
 	}
 	// It is not that bill after all. It used to be matched again by the next transaction.
-	if _, err := api.Unmatch(t.Context(), "march"); err != nil {
+	if _, err := api.Unmatch(t.Context(), Match{TransactionID: "march"}); err != nil {
 		t.Fatal(err)
 	}
 	arrive(t, f, "more", day(3, 17), "Bakery", -900)
@@ -249,7 +249,7 @@ func TestMatchingFollowsTheBank(t *testing.T) {
 	if got := links(t, f); got["gym|2026-03-15"] != "real" {
 		t.Errorf("the real payment: %v", got)
 	}
-	_, err := api.Unmatch(t.Context(), "more")
+	_, err := api.Unmatch(t.Context(), Match{TransactionID: "more"})
 	refused(t, err, ProblemMatched)
 
 	// What the app booked is not looked for at the bank.
@@ -265,7 +265,7 @@ func TestMatchingFollowsTheBank(t *testing.T) {
 	if receipt, err := api.Match(t.Context()); err != nil || receipt.Changed() {
 		t.Errorf("match: %+v, %v", receipt, err)
 	}
-	f.Store.Write(t, "appkv", refusedKey, "{")
+	f.Store.Write(t, "appkv", billmatch.RefusedKey, "{")
 	if _, err := api.Match(t.Context()); err == nil {
 		t.Error("matched without knowing what was taken apart")
 	}

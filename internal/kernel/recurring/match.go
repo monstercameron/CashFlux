@@ -18,6 +18,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/billmatches"
 	"github.com/monstercameron/CashFlux/internal/payeealias"
 	"github.com/monstercameron/CashFlux/internal/txnclassify"
 )
@@ -29,10 +30,6 @@ const (
 	matchAhead  = 31
 	longestOpen = 366
 )
-
-// refusedKey is where the pairs that somebody took apart are stored: a JSON list of occurrence and
-// transaction, joined by "|".
-const refusedKey = "cashflux:billmatch:refused"
 
 func (s service) Match(ctx context.Context) (kernel.Receipt, error) {
 	return s.k.Do(ctx, kernel.Command{Name: "recurring.match", Needs: kernel.Automatic, Plan: match})
@@ -265,7 +262,7 @@ func latest(a, b time.Time) time.Time {
 }
 
 func refusedPairs(r kernel.Reader) ([]string, error) {
-	raw, ok, err := kernel.Value(r, kernel.Values, refusedKey)
+	raw, ok, err := kernel.Value(r, kernel.Values, billmatch.RefusedKey)
 	if err != nil || !ok {
 		return nil, err
 	}
@@ -276,37 +273,8 @@ func refusedPairs(r kernel.Reader) ([]string, error) {
 	return pairs, nil
 }
 
-func (s service) Unmatch(ctx context.Context, transactionID string) (kernel.Receipt, error) {
-	return s.do(ctx, "unmatch", func(tx *kernel.Tx) error {
-		links, err := kernel.List(tx, kernel.TxnLinks)
-		if err != nil {
-			return err
-		}
-		refused, err := refusedPairs(tx)
-		if err != nil {
-			return err
-		}
-		found := false
-		for _, link := range links {
-			item, due, ok := link.OccurrenceRef()
-			if !ok || !link.HasTxn(transactionID) {
-				continue
-			}
-			found = true
-			if _, err := kernel.Delete(tx, kernel.TxnLinks, link.ID); err != nil {
-				return err
-			}
-			refused = append(refused, billmatch.Key(item, due)+"|"+transactionID)
-		}
-		if !found {
-			return problem("transaction", ProblemMatched)
-		}
-		raw, err := json.Marshal(refused)
-		if err != nil {
-			return fmt.Errorf("recurring: remember the match that was taken apart: %w", err)
-		}
-		return kernel.SetValue(tx, kernel.Values, refusedKey, string(raw))
-	})
+func (s service) Unmatch(ctx context.Context, match Match) (kernel.Receipt, error) {
+	return s.do(ctx, "unmatch", func(tx *kernel.Tx) error { return billmatches.TakeApart(tx, match) })
 }
 
 // reopen follows deleted transactions and matches: a payment that is gone no longer pays anything,

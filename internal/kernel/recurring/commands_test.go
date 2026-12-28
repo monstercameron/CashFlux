@@ -108,7 +108,9 @@ func TestEveryCommand(t *testing.T) {
 				kerneltest.Seed(t, f, kernel.TxnLinks, matched("gym", day(3, 15), "bank", kerneltest.Now))
 				return f, api
 			},
-			run: func(ctx context.Context, api API) (kernel.Receipt, error) { return api.Unmatch(ctx, "bank") },
+			run: func(ctx context.Context, api API) (kernel.Receipt, error) {
+				return api.Unmatch(ctx, Match{TransactionID: "bank"})
+			},
 		},
 		"AcceptPrice": {
 			prepare: func(t *testing.T) (*kerneltest.Fixture, API) { return setup(t, bill("gym", day(3, 15))) },
@@ -250,7 +252,7 @@ func TestEmptyHousehold(t *testing.T) {
 			t.Errorf("%s on empty household: %v, want ErrNotFound", name, err)
 		}
 	}
-	_, err = api.Unmatch(t.Context(), "any")
+	_, err = api.Unmatch(t.Context(), Match{TransactionID: "any"})
 	refused(t, err, ProblemMatched)
 
 	// No-op commands on an empty household do nothing without error.

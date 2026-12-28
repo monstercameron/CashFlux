@@ -686,7 +686,7 @@ func commandCasesPart3() map[string]cmdCase {
 				ok(t, err)
 			},
 			run: func(t *testing.T, env *cmdEnv) (kernel.Receipt, error) {
-				return env.host.Recurring.Unmatch(t.Context(), "t-gym-match")
+				return env.host.Recurring.Unmatch(t.Context(), recurring.Match{TransactionID: "t-gym-match"})
 			},
 		},
 		"Recurring.AcceptPrice": {
