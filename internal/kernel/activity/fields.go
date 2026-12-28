@@ -341,7 +341,13 @@ func (h *household) fields(e entry, change auditlog.RecordChange) (named []Field
 	case err != nil:
 		return nil, 0, err
 	case change.Added():
-		return h.whole(change.Table, after, func(value any) Field { return Field{Now: value} }), 0, nil
+		named = h.whole(change.Table, after, func(value any) Field { return Field{Now: value} })
+		if change.Table == settingsTable {
+			if rate, ok := exchange(after, nil); ok {
+				named = append([]Field{rate.Field}, named...)
+			}
+		}
+		return named, 0, nil
 	case before == nil:
 		return nil, 0, nil
 	case change.Removed():
@@ -436,9 +442,15 @@ func rates(part json.RawMessage) (map[string]money.Rate, map[string]json.RawMess
 
 // exchange returns the exchange rate that differs, when it is only one: a field does not say of which
 // currency it is, the name of the change does.
+// before is nil when the settings are new, as with the first change of a household.
 func exchange(now, before contents) (exchangeRate, bool) {
-	partNow, _ := now("fxRates")
-	partBefore, _ := before("fxRates")
+	var partNow, partBefore json.RawMessage
+	if now != nil {
+		partNow, _ = now("fxRates")
+	}
+	if before != nil {
+		partBefore, _ = before("fxRates")
+	}
 	ratesNow, unreadNow := rates(partNow)
 	ratesBefore, unreadBefore := rates(partBefore)
 	all := make(map[string]bool)
