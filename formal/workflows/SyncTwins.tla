@@ -28,6 +28,9 @@
 (*                          the same command undone                            *)
 (*   LiveTwinStandsForIt    droppedElsewhere: a payment that was put back is   *)
 (*                          there already when the server has the same one      *)
+(*   UndoIsTiedToIt         tieUndosToCommands: an undo and its command return  *)
+(*                          together, also when they share no record: what    *)
+(*                          the app works out is not in the payment of a bill *)
 (*   LostPairsStayOut       withoutUndonePairs in adjustListsForLosingCommands *)
 (*   WaitingMarksAreDone    reapplyWinningLists: the marks of commands that    *)
 (*                          wait, when the waiting list does not say them      *)
@@ -38,7 +41,7 @@
 (*   BothUndidIsNoChange    takenOffByBoth: a mark that both devices took off  *)
 EXTENDS Naturals, Integers, Sequences, FiniteSets
 
-CONSTANTS UndoBringsItsCommand, LiveTwinStandsForIt, LostPairsStayOut, OwnListDecides,
+CONSTANTS UndoBringsItsCommand, LiveTwinStandsForIt, UndoIsTiedToIt, LostPairsStayOut, OwnListDecides,
           WaitingMarksAreDone, LosersAreNoChange, BothUndidIsNoChange,
           MaxPhone, MaxLaptop
 
@@ -97,8 +100,11 @@ IsStale(r) ==
 OldSteps(r) == LET all == {i \in StepsOfRun(phone, r) : i <= old} IN
     IF IsStale(r) THEN all ELSE IF LiveRun(phone, r) THEN all \ {r} ELSE {}
 
+\* Without the tie only the undo shares a record with what waits, and it returns alone.
+Returning(r) == IF UndoIsTiedToIt \/ LiveRun(phone, r) THEN OldSteps(r) ELSE OldSteps(r) \ {r}
+
 Return == /\ stage = "matched" /\ stage' = "returned"
-    /\ stale' = (IF winner = "laptop" \/ forgotten THEN {} ELSE UNION {OldSteps(r) : r \in OldRuns})
+    /\ stale' = (IF winner = "laptop" \/ forgotten THEN {} ELSE UNION {Returning(r) : r \in OldRuns})
     /\ UNCHANGED <<phone, old, laptop, forgotten, base, winner, pairs, kept>>
 
 \* The work of the winner stays, and of the laptop's what the phone has as well.

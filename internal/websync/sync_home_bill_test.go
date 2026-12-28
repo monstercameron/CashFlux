@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -20,6 +21,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/kernel/documents"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/transfer"
@@ -340,5 +342,73 @@ func TestABillThatThreeDevicesPaid(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A payment and its Undo stay or go together. One device pays a bill and takes that back, and another one, which has
+// both, pays it again. The third paid it too, and its choice took the first payment and its Undo away. The history of no
+// device may then have the Undo alone: Activity would say that a payment is undone that nobody can find.
+func TestAnUndoneBillAndItsUndoStayTogether(t *testing.T) {
+	for _, first := range []int{1, 2} {
+		for _, how := range []string{"undoes it", "undoes it on Activity"} {
+			homeBillStory(t, fmt.Sprintf("%c pays first %s", 'a'+first, how), 3, homePaidBill{}, func(r *homeRun) {
+				before := homeBalance(r.devs[0].data(), "bill")
+				r.must(0, "buys", homeBuy("both", "chk", "USD", "c7", 12_00, r.first))
+				r.meet()
+				pay := homePay("r0", homeDue, money.Money{}, time.Time{})
+				note := func(i int) { // so that sync has to ask
+					r.must(i, "writes a note", homeEdit("both", func(d *transactions.Draft) { d.Payee = fmt.Sprintf("Note %d", i) }))
+				}
+				note(0)
+				paid := r.must(0, "pays it", pay)
+				if how == "undoes it" {
+					if !r.undo(0, paid) {
+						r.t.Fatal("the undo was refused")
+					}
+				} else {
+					r.undoOnActivity(0, paid)
+				}
+				for _, i := range []int{0, 2} {
+					if st := r.devs[i].sync(r.ctx); st != settings.SyncDone {
+						r.t.Fatalf("device %c: sync says %s", 'a'+i, st)
+					}
+				}
+				note(1)
+				note(2)
+				r.must(first, "pays it", pay)
+				r.must(3-first, "pays it", pay)
+				right := func(i int) {
+					r.undosHaveTheirCommand(i)
+					if ds := r.devs[i].data(); homeBalance(ds, "bill")-before != -77_31 {
+						r.t.Errorf("device %c: the account changed by %d, want -7731: %v", 'a'+i, homeBalance(ds, "bill")-before, homePaid(ds, "bill", r.first))
+					}
+				}
+				for _, i := range []int{1, 2} {
+					d := r.devs[i]
+					if st := d.sync(r.ctx); st != settings.SyncConflict {
+						r.t.Fatalf("device %c: sync says %s, want a question", 'a'+i, st)
+					}
+					d.must("combine", d.combine(r.ctx))
+					right(i)
+				}
+				r.meet()
+				for i := range r.devs {
+					right(i)
+				}
+			})
+		}
+	}
+}
+
+// undosHaveTheirCommand checks that the history of a device has the command of each Undo in it.
+func (r *homeRun) undosHaveTheirCommand(dev int) {
+	r.t.Helper()
+	entries := r.devs[dev].data().AuditEntries
+	for _, undo := range entries {
+		for _, id := range undo.Undoes {
+			if !slices.ContainsFunc(entries, func(e auditlog.Entry) bool { return e.ID == id }) {
+				r.t.Errorf("device %c: the history has %s, and not the command that it undoes", 'a'+dev, undo.Command)
+			}
+		}
 	}
 }

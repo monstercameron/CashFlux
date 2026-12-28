@@ -204,6 +204,8 @@ func priorLocalListTransitions(localDS store.Dataset, serverTrans map[string]map
 	return reconstructSideListTransitions(listEntries, localDS)
 }
 
+// buildConflictGraph ties together what must come from one side: a command with the records that it changed,
+// an undo with the command that it undoes, and the entries of a split or a transfer.
 func buildConflictGraph(localSide, serverSide side, entryGroups ...[]auditlog.Entry) *disjointSet {
 	uf := newDisjointSet()
 	known := knownRecordTables()
@@ -218,6 +220,7 @@ func buildConflictGraph(localSide, serverSide side, entryGroups ...[]auditlog.En
 			}
 		}
 	}
+	tieUndosToCommands(uf, entryGroups)
 	for _, s := range []side{localSide, serverSide} {
 		for _, ids := range s.groups {
 			if len(ids) < 2 {
@@ -230,6 +233,22 @@ func buildConflictGraph(localSide, serverSide side, entryGroups ...[]auditlog.En
 		}
 	}
 	return uf
+}
+
+// tieUndosToCommands keeps an undo with the command that it undoes. They need not share a record: the entry
+// that the app made for a paid bill is worked out again after a merge, so it is not in the payment here,
+// but it is in the undo. An undo that stayed alone would be about a command that no history has.
+func tieUndosToCommands(uf *disjointSet, entryGroups [][]auditlog.Entry) {
+	for _, entries := range entryGroups {
+		for _, e := range entries {
+			for _, id := range e.Undoes {
+				target := RecordKey{Table: auditLogTable, ID: id}
+				if _, there := uf.parent[target]; there {
+					uf.union(RecordKey{Table: auditLogTable, ID: e.ID}, target)
+				}
+			}
+		}
+	}
 }
 
 // tieOldBudgetMoney keeps the budgets together whose money differs without a command that says why. A
