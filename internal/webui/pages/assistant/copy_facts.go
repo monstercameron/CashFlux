@@ -88,6 +88,7 @@ var factText = map[string]string{
 	factCopy + "found.short":   "{name} is expected to be {amount} short on {day}.",
 
 	factCopy + "say.spendable":            "You can spend {amount} until {until}.",
+	factCopy + "say.keepShort":            "{amount} is missing from what you want to keep.",
 	factCopy + "say.short":                "You are {amount} short until {until}.",
 	factCopy + "say.cash":                 "You have {amount} in cash and savings.",
 	factCopy + "say.worth":                "Your net worth is {amount}.",
@@ -177,6 +178,7 @@ var factText = map[string]string{
 	factCopy + "figure.goals":           "For goals this month",
 	factCopy + "figure.aside":           "Set aside for goals",
 	factCopy + "figure.planned":         "Shared out, still to be moved",
+	factCopy + "figure.kept":            "Kept back, as you asked",
 	factCopy + "figure.after":           "Left to spend after paying {amount}",
 	factCopy + "figure.worth":           "Net worth",
 	factCopy + "figure.debt":            "Total debt",
