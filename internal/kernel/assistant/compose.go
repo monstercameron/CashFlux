@@ -246,7 +246,10 @@ func (b *books) compose(s subject, model string) (draft, error) {
 	case s.share == Totals:
 		w.request.Rules += mayAsk
 	}
-	w.request.Tools = tools(s)
+	var err error
+	if w.request.Tools, err = b.tools(s); err != nil {
+		return draft{}, err
+	}
 	raw, err := json.Marshal(w.sheet)
 	w.request.Data = string(raw)
 	return w.draft, err

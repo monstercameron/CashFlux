@@ -175,6 +175,10 @@ func (b *books) obstacle(c domain.AIChange) (*kernel.Problem, error) {
 			return nil, err
 		}
 		changed = changed || !may || !ok || arrives != says.Than // the exchange rate is another one now
+	case ChangeGoal:
+		account, _ := b.Account(c.AccountID)
+		goal, _ := b.Goal(c.GoalID)
+		changed = changed || !b.takesAside(goal.Goal, account) // the exchange rate can be gone
 	case ChangeBalance:
 		account, _ := b.Account(c.AccountID)
 		now, err := b.size(account)

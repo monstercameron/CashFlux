@@ -9,13 +9,16 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 	"github.com/monstercameron/CashFlux/internal/money"
 	ruledata "github.com/monstercameron/CashFlux/internal/rules"
+	"github.com/monstercameron/CashFlux/internal/transfer"
 )
 
 const (
@@ -23,6 +26,8 @@ const (
 	mostChanges, longestName = 20, 200
 	// farthest is how many years from today the day of a proposed change can be.
 	farthest = 5
+
+	addPayment, addIncome = "add_payment", "add_income"
 )
 
 // wish is what the service fills in for a tool. Records are named by the refs of the sheet.
@@ -51,8 +56,8 @@ var offered = []struct {
 	plan func(*books, draft, wish) (domain.AIChange, bool, error)
 }{
 	{"add_task", "Propose a to-do.", Totals, []string{"title"}, "day", (*books).planTask},
-	{"add_payment", "Propose to record money that was spent. The amount is above zero, in the currency that the person named. Choose an account in that currency, and ask when there is none.", Detail, []string{"name", "amount", "currency", "day", "account"}, "", (*books).planPayment},
-	{"add_income", "Propose to record money that came in. The amount is above zero, in the currency that the person named. Choose an account in that currency, and ask when there is none.", Detail, []string{"name", "amount", "currency", "day", "account"}, "", (*books).planIncome},
+	{addPayment, "Propose to record money that was spent. The amount is above zero, in the currency that the person named. Choose an account in that currency, and ask when there is none.", Detail, []string{"name", "amount", "currency", "day", "account"}, "", (*books).planPayment},
+	{addIncome, "Propose to record money that came in. The amount is above zero, in the currency that the person named. Choose an account in that currency, and ask when there is none.", Detail, []string{"name", "amount", "currency", "day", "account"}, "", (*books).planIncome},
 	{"set_category", "Propose another category for a payment.", Detail, []string{"payment", "category"}, "", (*books).planCategory},
 	{"merge_payments", "Propose to keep only one of several entries of the same payment.", Detail, []string{"payments"}, "", (*books).planMerge},
 	{"add_rule", "Propose to always put payments whose name contains some words into a category.", Detail, []string{"name", "category"}, "", (*books).planRule},
@@ -69,20 +74,31 @@ var fieldSays = map[string]string{
 }
 
 // tools lists what the service may ask for, which is never more than what it is allowed to see.
-func tools(s subject) []aidesk.Tool {
+func (b *books) tools(s subject) ([]aidesk.Tool, error) {
 	if s.kind == ForHelper {
-		return nil
+		return nil, nil
+	}
+	entries, err := b.takesEntries()
+	if err != nil {
+		return nil, err
 	}
 	var out []aidesk.Tool
 	if s.share == Totals {
 		out = append(out, aidesk.Tool{Name: needsPayments, Says: "Say that the question needs single payments, bills or accounts.", Input: schema(nil, "")})
 	}
 	for _, t := range offered {
-		if s.proposes && covers(s.share, t.needs) {
+		if s.proposes && covers(s.share, t.needs) && (entries || t.name != addPayment && t.name != addIncome) {
 			out = append(out, aidesk.Tool{Name: t.name, Says: t.says, Input: schema(t.fields, t.optional)})
 		}
 	}
-	return out
+	return out, nil
+}
+
+// takesEntries reports whether a payment can be added with what a proposal says of it. When the household
+// has a field of its own that every payment needs, only a person can fill it in.
+func (b *books) takesEntries() (bool, error) {
+	fields, err := kernel.List(b.r, kernel.CustomFields)
+	return !slices.ContainsFunc(fields, func(d customfields.Def) bool { return d.EntityType == "transaction" && d.Required }), err
 }
 
 func schema(fields []string, optional string) json.RawMessage {
@@ -168,7 +184,8 @@ func (b *books) dayOf(text string) (time.Time, bool) {
 // sign of another currency is none.
 func (b *books) priceOf(text, code string) (money.Money, bool) {
 	minor, err := b.Rates.TwoDecimals.ReadTyped(text, code)
-	return money.New(minor, code), err == nil && minor > 0
+	amount := money.New(minor, code)
+	return amount, err == nil && amount.IsPositive() && !amount.ExceedsMax()
 }
 
 func (b *books) accountOf(d draft, ref string) (domain.Account, bool) {
@@ -313,7 +330,7 @@ func (b *books) hasRule(words, categoryID string) (bool, error) {
 func (b *books) planTransfer(d draft, w wish) (domain.AIChange, bool, error) {
 	from, ok := b.accountOf(d, w.From)
 	to, there := b.accountOf(d, w.To)
-	if !ok || !there || from.ID == to.ID {
+	if !ok || !there || from.ID == to.ID || !transfer.CanReceive(from) || !transfer.CanReceive(to) {
 		return domain.AIChange{}, false, nil
 	}
 	may, err := b.mayLeave(from.ID)
@@ -341,7 +358,7 @@ func (b *books) arrives(amount money.Money, to domain.Account) (money.Money, boo
 		return money.Money{}, false, nil
 	}
 	out, err := b.Rates.Convert(amount, to.Currency)
-	return out, err == nil && out.IsPositive(), err
+	return out, err == nil && out.IsPositive() && !out.ExceedsMax(), err
 }
 
 // planBalance reads a balance as it is written in the data, where what is owed is below zero.
@@ -356,6 +373,9 @@ func (b *books) planBalance(d draft, w wish) (domain.AIChange, bool, error) {
 		return domain.AIChange{}, false, err
 	}
 	target := money.New(minor, account.Currency)
+	if target.ExceedsMax() {
+		return domain.AIChange{}, false, nil
+	}
 	if account.IsLiability() {
 		target, err = target.NegChecked()
 		if err != nil {
@@ -382,8 +402,17 @@ func (b *books) planAside(d draft, w wish) (domain.AIChange, bool, error) {
 	if !ok || !found || !strings.HasPrefix(w.Goal, "g") {
 		return domain.AIChange{}, false, nil
 	}
-	_, holds := b.Holder(account.ID)
 	amount, priced := b.priceOf(w.Amount, account.Currency)
 	return domain.AIChange{AccountID: account.ID, GoalID: goal.ID, Says: storedFact(Fact{Kind: ChangeGoal, Name: goal.Name, Other: account.Name, Amount: amount})},
-		holds && priced, nil
+		priced && b.takesAside(goal.Goal, account), nil
+}
+
+// takesAside reports whether Goals lets somebody set money of an account aside for a goal: it saves and does
+// not pay off a debt, the account can hold money for goals, and there is a rate between the two. How much the
+// account can give is left to the command, because a change before it can bring the money.
+func (b *books) takesAside(goal domain.Goal, account domain.Account) bool {
+	holder, holds := b.Holder(account.ID)
+	_, pays := goalplan.DebtOf(goal, b.Accounts)
+	_, err := b.Rates.Convert(money.Zero(account.Currency), goal.TargetAmount.Currency)
+	return holds && len(holder.Room.Missing) == 0 && !goal.Archived && !pays && err == nil
 }
