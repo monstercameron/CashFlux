@@ -121,7 +121,7 @@ func mergeTypedDatasetsFull(base, overlay store.Dataset) store.Dataset {
 	out.Formulas = unionByID(base.Formulas, overlay.Formulas, func(v domain.Formula) string { return v.ID })
 	out.Plans = unionByID(base.Plans, overlay.Plans, func(v domain.Plan) string { return v.ID })
 	out.CustomPages = unionByID(base.CustomPages, overlay.CustomPages, func(v domain.CustomPage) string { return v.ID })
-	out.Placements = unionByID(base.Placements, overlay.Placements, func(v domain.Placement) string { return v.ID })
+	out.Placements = unionByID(base.Placements, overlay.Placements, func(v domain.Placement) string { return v.Surface + "/" + v.ID })
 	out.Molecules = unionByID(base.Molecules, overlay.Molecules, func(v domain.Molecule) string { return v.Name })
 	out.Artifacts = unionByID(base.Artifacts, overlay.Artifacts, func(v domain.Artifact) string { return v.ID })
 	out.Workflows = unionByID(base.Workflows, overlay.Workflows, func(v workflow.Workflow) string { return v.ID })
