@@ -126,10 +126,18 @@ func TestIForgotMyPassword(t *testing.T) {
 	} {
 		s.WaitFor(text, has(s, text))
 	}
+	s.Fill("User name", "ana maria")
 	s.Press("button", "I know my password")
 	s.WaitFor("the way back", gone(s, "Nothing is deleted"))
+	if name := s.Field("User name").Value(); name != "ana maria" {
+		t.Errorf("the name after coming back is %q", name)
+	}
+	s.Fill("User name", "ana")
 	s.Press("button", "I forgot my password")
 	s.WaitFor("the form", has(s, "Choose this password"))
+	if name := s.Field("User name").Value(); name != "ana" {
+		t.Errorf("the name in the other form is %q", name)
+	}
 	s.Fill("Recovery code", "wrong")
 	s.Fill("New password", "long enough for it")
 	s.Press("button", "Choose this password")
