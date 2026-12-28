@@ -41,7 +41,7 @@ func (h *household) full(e entry) (Change, []Field, int, error) {
 			}
 		}
 	}
-	out.Records = max(out.Records, records)
+	out.Records = max(out.Records, records, len(h.dealtWith(origin)))
 	out.Name = h.title(origin)
 	if isReversal(e) {
 		return out, nil, 0, nil
@@ -67,6 +67,9 @@ func (h *household) title(e entry) string {
 	main := h.about(e)
 	if main.linked {
 		return h.nameOf(main.table, main.id)
+	}
+	if dealt := h.dealtWith(e); len(dealt) > 0 {
+		return dealt[0]
 	}
 	change := main.change
 	if own := titles[change.Table]; own != nil {

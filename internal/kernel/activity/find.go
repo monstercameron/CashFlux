@@ -3,6 +3,7 @@
 package activity
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -127,5 +128,6 @@ func (f *finder) hasWords(e entry) bool {
 			return true
 		}
 	}
-	return strings.Contains(catname.Plain(f.h.title(f.h.origin(e))), f.words)
+	origin := f.h.origin(e)
+	return slices.ContainsFunc(append(f.h.dealtWith(origin), f.h.title(origin)), func(name string) bool { return strings.Contains(catname.Plain(name), f.words) })
 }

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/auditlog"
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 )
 
@@ -33,7 +34,7 @@ var valueKinds = []struct {
 	prefix string
 	kind   Kind
 }{
-	{"recurring-occurrence:", Bill}, {"cashflux:bills:", Bill}, {"cashflux:subs:", Bill},
+	{"recurring-occurrence:", Bill}, {bills.PaidKey, Bill}, {"cashflux:bills:", Bill}, {"cashflux:subs:", Bill},
 	{"cashflux:budgets:", Budget}, {"cashflux:goals:", Goal}, {"cashflux:import", File},
 	{"cashflux:wb-cards", Tile},
 }
