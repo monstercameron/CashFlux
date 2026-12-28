@@ -219,6 +219,7 @@ func (h *household) readMonth(r kernel.Reader, accounts []domain.Account, transa
 			Base:         h.rates.Base,
 			Transactions: transactions,
 			Ledger:       &netted,
+			Given:        kernelread.GivenLater(r, h.today),
 		}
 		measures = healthscore.MeasureKept(healthscore.Records{Accounts: accounts, View: view}, h.today, false)
 	}

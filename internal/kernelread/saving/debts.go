@@ -115,7 +115,7 @@ func (b Book) debtBills() (money.Money, error) {
 			}
 			months := int64(b.Month.Months)
 			interest /= months
-			beyond := min((b.Month.PaidOff.Cards[debt.ID].Amount+credited)/months+interest, most.Amount) - interest
+			beyond := min((b.Month.PaidOff.Cards[debt.ID].Amount+b.moved[debt.ID]+credited)/months+interest, most.Amount) - interest
 			if asked[debt.ID] == 0 {
 				beyond = max(beyond, 0)
 			}
@@ -124,10 +124,7 @@ func (b Book) debtBills() (money.Money, error) {
 			}
 			continue
 		}
-		paid, err := b.usually(func(t domain.Transaction) bool {
-			from, _ := b.Account(t.AccountID)
-			return t.TransferAccountID == debt.ID && t.Amount.IsNegative() && !from.IsLiability()
-		})
+		all, err := b.paidTo(debt)
 		if err != nil {
 			return total, err
 		}
@@ -135,7 +132,8 @@ func (b Book) debtBills() (money.Money, error) {
 		if err != nil {
 			return total, err
 		}
-		paid.Amount = min(paid.Amount, most.Amount) - interest/int64(b.Month.Months) // neither is below zero
+		months := int64(b.Month.Months)
+		paid := money.New(min(all/months, most.Amount)-interest/months, total.Currency) // neither is below zero
 		if asked[debt.ID] == 0 {
 			paid.Amount = max(paid.Amount, 0)
 		}
@@ -172,15 +170,6 @@ func (b Book) usuallyRows() []domain.Transaction {
 		}
 	}
 	return out
-}
-
-// usually is sumUsually for one month.
-func (b Book) usually(counts func(domain.Transaction) bool) (money.Money, error) {
-	total, err := b.sumUsually(counts)
-	if err != nil {
-		return total, err
-	}
-	return money.New(total.Amount/int64(b.Month.Months), total.Currency), nil
 }
 
 // sumUsually is what the months of the usual month spent together on what counts.
@@ -243,23 +232,24 @@ func (b Book) DebtGoalOverlap() (money.Money, error) {
 }
 
 // paidTo returns what the months of the usual month paid to a debt together, as TypicalMonth.Cost counts it.
-// A card has only what was paid beyond what was bought, and the interest that a goal for it pays.
+// A card has only what was paid beyond what was bought, and the interest that a goal for it pays. What cash paid on a card for a
+// bill of another debt was paid to that one.
 func (b Book) paidTo(debt domain.Account) (int64, error) {
 	if accountkind.OfType(debt.Type) != accountkind.Loans {
 		if !b.paysInterest(debt) {
-			return b.Month.PaidOff.Cards[debt.ID].Amount, nil
+			return b.Month.PaidOff.Cards[debt.ID].Amount + b.moved[debt.ID], nil
 		}
 		interest, err := b.chargedOn(debt)
 		if err != nil {
 			return 0, err
 		}
-		return money.Add(b.Month.PaidOff.Cards[debt.ID].Amount, interest)
+		return money.Add(b.Month.PaidOff.Cards[debt.ID].Amount+b.moved[debt.ID], interest)
 	}
 	paid, err := b.sumUsually(func(t domain.Transaction) bool {
 		from, _ := b.Account(t.AccountID)
-		return t.TransferAccountID == debt.ID && t.Amount.IsNegative() && accountkind.OfType(from.Type) != accountkind.Loans
+		return t.TransferAccountID == debt.ID && t.Amount.IsNegative() && !from.IsLiability()
 	})
-	return paid.Amount, err
+	return paid.Amount + b.moved[debt.ID], err
 }
 
 // chargedOn is what the months of the usual month spent together on the interest and fees of a debt, less what the bank gave

@@ -35,7 +35,7 @@ func legacyEveryday(b Book) (*money.Money, error) {
 			rest[i].Amount, rest[i].Splits = money.Zero(t.Amount.Currency), nil
 		}
 	}
-	month, err := cashflow.Typical(rest, b.Accounts, b.Rates, b.Today, usualMonths)
+	month, err := cashflow.Typical(rest, b.Accounts, b.Rates, b.Today, usualMonths, nil)
 	if err != nil {
 		return nil, err
 	}

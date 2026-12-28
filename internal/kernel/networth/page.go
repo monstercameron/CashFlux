@@ -385,7 +385,7 @@ func (f *facts) reserve(out *Page, listed []Account) error {
 			cashMissing = append(cashMissing, account.Currency)
 		}
 	}
-	spending, err := cashflow.Typical(budgeting.NewNettedLedgerAsOf(f.spent, f.today, f.links), f.household, f.rates, f.today, typicalMonths)
+	spending, err := cashflow.Typical(budgeting.NewNettedLedgerAsOf(f.spent, f.today, f.links), f.household, f.rates, f.today, typicalMonths, f.bills)
 	if err != nil {
 		return err
 	}

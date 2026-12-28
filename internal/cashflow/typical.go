@@ -47,7 +47,9 @@ func (m TypicalMonth) Known() bool { return m.Months > 0 }
 // Typical averages the last whole months before the month of now, at most the number asked for. The
 // month of the first record counts only when that record is from its first day: rent and salary may
 // be missing in any other. Pass transactions after refunds.
-func Typical(transactions []domain.Transaction, accounts []domain.Account, rates currency.Rates, now time.Time, months int) (TypicalMonth, error) {
+//
+// A bill counts once in the cost, when cash pays it: one that a card paid counts when cash pays that card. bills is for this.
+func Typical(transactions []domain.Transaction, accounts []domain.Account, rates currency.Rates, now time.Time, months int, bills Bills) (TypicalMonth, error) {
 	zero := money.Zero(rates.Base)
 	out := TypicalMonth{Income: zero, Spending: zero, Cost: zero}
 	first, _ := FirstDay(transactions)
@@ -65,7 +67,7 @@ func Typical(transactions []domain.Transaction, accounts []domain.Account, rates
 		}
 		flows = append(flows, flow)
 	}
-	off, err := PaidOffCards(transactions, accounts, rates, start, end)
+	off, err := PaidOffCards(transactions, accounts, rates, start, end, bills)
 	if err != nil {
 		return TypicalMonth{}, err
 	}
@@ -191,11 +193,13 @@ func MonthsCovered(cash, cost money.Money) (tenths int64, known bool, err error)
 
 // paymentsBetween returns the transactions in [start, end) that are paid from the household's own
 // money: those that are not on a loan, with the payments to a loan as the spending they are. A
-// transfer to a card is no payment here, for what was bought with the card is spending already. What it pays
+// payment to a loan with a card or another loan is none of them: that debt is still to be paid. A transfer to a card is no payment here, for what was bought with the card is spending already. What it pays
 // beyond that is in PaidOffCards.
 func paymentsBetween(transactions []domain.Transaction, accounts []domain.Account, start, end time.Time) []domain.Transaction {
 	var loans map[string]bool
+	debts := map[string]bool{}
 	for _, account := range accounts {
+		debts[account.ID] = account.IsLiability()
 		if accountkind.OfType(account.Type) == accountkind.Loans {
 			if loans == nil {
 				loans = map[string]bool{}
@@ -220,7 +224,7 @@ func paymentsBetween(transactions []domain.Transaction, accounts []domain.Accoun
 			continue
 		}
 		txn := transactions[i]
-		if loans[txn.TransferAccountID] && txn.Amount.IsNegative() {
+		if loans[txn.TransferAccountID] && txn.Amount.IsNegative() && !debts[txn.AccountID] {
 			txn.TransferAccountID = ""
 		}
 		out = append(out, txn)

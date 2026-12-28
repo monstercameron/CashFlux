@@ -106,6 +106,18 @@ func (b *BillsDue) Given() (map[string]repay.Given, error) {
 	return b.debts.Given()
 }
 
+// GivenLater is a budgeting.Given for a page that has not read the debts. It reads them when somebody asks, which has to be
+// while the question of r is being answered. now is the kernel's clock.
+func GivenLater(r kernel.Reader, now time.Time) func() (map[string]repay.Given, error) {
+	return func() (map[string]repay.Given, error) {
+		debts, err := ReadDebts(r, now)
+		if err != nil {
+			return nil, err
+		}
+		return debts.Given()
+	}
+}
+
 // Asks is a budgeting.Asks: what was skipped is no payment, and neither is a day before the bill began.
 func (b *BillsDue) Asks(bill domain.Recurring, payment domain.Payment) (bool, error) {
 	if err := b.read(); err != nil {

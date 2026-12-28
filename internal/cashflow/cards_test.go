@@ -66,7 +66,7 @@ func TestACardCostsWhatIsPaidBeyondWhatWasBought(t *testing.T) {
 			}
 			accounts := []domain.Account{{ID: "bank", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD"}, card}
 			from, to := time.Date(2026, oct, 1, 0, 0, 0, 0, time.UTC), time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
-			got, err := PaidOffCards(txns, accounts, currency.Rates{Base: "USD"}, from, to)
+			got, err := PaidOffCards(txns, accounts, currency.Rates{Base: "USD"}, from, to, nil)
 			if err != nil || got.Total != money.New(tt.want, "USD") || got.Cards["card"].Amount != tt.want {
 				t.Errorf("%s (owed above zero: %v): %+v, %v, want %d", tt.name, positive, got, err, tt.want)
 			}
@@ -96,7 +96,7 @@ func TestAMonthCostsWhatPaysOffACard(t *testing.T) {
 	now := time.Date(2026, 3, 9, 0, 0, 0, 0, time.UTC)
 	want := func(when string, txns []domain.Transaction, rates currency.Rates, spending, cost int64, missing ...string) {
 		t.Helper()
-		got, err := Typical(txns, accounts, rates, now, 3)
+		got, err := Typical(txns, accounts, rates, now, 3, nil)
 		if err != nil || got.Months != 2 || got.Spending.Amount != spending || got.Cost.Amount != cost || !slices.Equal(got.Missing, missing) {
 			t.Errorf("%s: %+v, %v, want %d and %d, missing %v", when, got, err, spending, cost, missing)
 		}
@@ -110,14 +110,14 @@ func TestAMonthCostsWhatPaysOffACard(t *testing.T) {
 	cash := append(slices.Clone(txns), on(2, 25, "card", "bank", -3000, "EUR"), on(2, 25, "bank", "card", 6000, "USD"))
 	want("cash with the card", cash, rates, 118000, 125000)
 	want("without a rate", txns, currency.Rates{Base: "USD"}, 100000, 100000, "EUR")
-	if got, err := Typical(txns, nil, rates, now, 3); err != nil || got.Cost != got.Spending || got.PaidOff.Cards != nil {
+	if got, err := Typical(txns, nil, rates, now, 3, nil); err != nil || got.Cost != got.Spending || got.PaidOff.Cards != nil {
 		t.Errorf("without accounts: %+v, %v", got, err)
 	}
 }
 
-func TestBeyondBoughtMatchesTheProvedModel(t *testing.T) {
-	rows := leanvectors.Lines(t, "card-payoff.tsv")
-	for i, line := range rows {
+// numbers returns the lines of a file that Lean wrote.
+func numbers(t *testing.T, file string) (rows [][]int64) {
+	for i, line := range leanvectors.Lines(t, file) {
 		var v []int64
 		for _, field := range strings.Split(line, "\t") {
 			n, err := strconv.ParseInt(field, 10, 64)
@@ -126,12 +126,37 @@ func TestBeyondBoughtMatchesTheProvedModel(t *testing.T) {
 			}
 			v = append(v, n)
 		}
+		rows = append(rows, v)
+	}
+	if len(rows) < 300 {
+		t.Errorf("only %d lines", len(rows))
+	}
+	return rows
+}
+
+func TestBeyondBoughtMatchesTheProvedModel(t *testing.T) {
+	for i, v := range numbers(t, "card-payoff.tsv") {
 		got, err := BeyondBought(v[0], v[1], v[2], v[4:4+v[3]])
 		if want := v[len(v)-1]; err != nil || got != want {
 			t.Fatalf("line %d: BeyondBought(%v) = %d, %v, want %d", i+1, v, got, err, want)
 		}
 	}
-	if len(rows) < 300 {
-		t.Errorf("only %d lines", len(rows))
+}
+
+// A card has the payments of a line, one a day, and the first of them paid the bills.
+func TestWhatPaidBillsGoesOnAsInTheProvedModel(t *testing.T) {
+	for i, v := range numbers(t, "card-payoff-bills.tsv") {
+		card := cardMonths{owed: v[0], paid: v[1], bought: v[2], days: map[time.Time]int64{}}
+		byEntry, left := map[string]int64{}, v[9]
+		for day, paid := range v[4 : 4+v[3]] {
+			id := strconv.Itoa(day)
+			card.days[time.Date(2026, 1, day+1, 0, 0, 0, 0, time.UTC)], card.payments = paid, append(card.payments, id)
+			byEntry[id] = min(left, paid)
+			left -= byEntry[id]
+		}
+		got, err := card.beyond(func() (map[string]int64, error) { return byEntry, nil })
+		if want := v[10]; err != nil || got != want {
+			t.Fatalf("line %d: %v goes on as %d, %v, want %d", i+1, v, got, err, want)
+		}
 	}
 }

@@ -22,6 +22,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/repay"
 	"github.com/monstercameron/CashFlux/internal/safespend"
 	"github.com/monstercameron/CashFlux/internal/waiting"
 )
@@ -49,6 +50,8 @@ type Book struct {
 	netted budgeting.NettedLedger
 	// usual holds the transactions within the whole months of Month when Month.Known().
 	usual []domain.Transaction
+	// moved is what the months of Month together paid on each debt for another one: see movedBills.
+	moved map[string]int64
 	// balances are those of today, and leaving is what goes out of each account by the end of the month.
 	balances, leaving map[string]money.Money
 	free              map[string]Account
@@ -164,11 +167,14 @@ func (b Book) WithContribution(goalID string, monthly money.Money) (Book, bool, 
 func (b *Book) work(r kernel.Reader, links []domain.TxnLink, debts *kernelread.Debts) error {
 	var err error
 	b.netted = budgeting.NewNettedLedgerAsOf(b.Transactions, b.Today, links)
-	if b.Month, err = cashflow.Typical(b.netted, b.Accounts, b.Rates, b.Today, usualMonths); err != nil {
+	if b.Month, err = cashflow.Typical(b.netted, b.Accounts, b.Rates, b.Today, usualMonths, repay.CardBills(debts.Given)); err != nil {
 		return err
 	}
 	if b.Month.Known() {
 		b.usual = b.usuallyRows()
+		if b.moved, err = b.movedBills(debts.Given); err != nil {
+			return err
+		}
 	}
 	if err := kernel.Turn(r); err != nil {
 		return err

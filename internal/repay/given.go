@@ -16,12 +16,38 @@ import (
 
 // Given is what a transfer to a debt did for the bills of the household.
 type Given struct {
+	// Entry is the id of its other entry, with which it came on the debt.
+	Entry string
 	// Bills is how much of what Came in paid each bill, by the id of its item. The rest is for purchases.
 	Bills map[string]int64
 	Came  int64
 	// Later says that the money came from another debt that has a bill itself. No cash has left yet: what it paid counts
 	// when that debt is paid.
 	Later bool
+}
+
+// CardBills returns how much of each payment that cash made on a card paid bills, by the id of the entry on the card and in
+// its currency, as cashflow.Bills. It asks for what the transfers did when somebody asks for it.
+func CardBills(given func() (map[string]Given, error)) func() (map[string]int64, error) {
+	if given == nil {
+		return nil
+	}
+	return func() (map[string]int64, error) {
+		all, err := given()
+		if err != nil {
+			return nil, err
+		}
+		out := make(map[string]int64, len(all))
+		for _, one := range all {
+			if one.Later {
+				continue
+			}
+			for _, amount := range one.Bills {
+				out[one.Entry] += amount // together no more than what came
+			}
+		}
+		return out, nil
+	}
 }
 
 // inflow is a payment on a debt with what it did for bills.
@@ -82,7 +108,7 @@ func (h Household) Given() (map[string]Given, error) {
 		if !later && (!x.debt.Type.IsRevolving() || !hasBill(x.debt)) {
 			continue // all of it counts for the bills of a loan, and nobody knows the due dates of the other
 		}
-		given := Given{Bills: map[string]int64{}, Came: x.came, Later: later}
+		given := Given{Entry: x.entry, Bills: map[string]int64{}, Came: x.came, Later: later}
 		for _, part := range x.bills {
 			if !later {
 				given.Bills[part.item] += part.amount // together no more than what came

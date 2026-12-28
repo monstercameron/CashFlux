@@ -23,6 +23,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/montecarlo"
+	"github.com/monstercameron/CashFlux/internal/repay"
 	"github.com/monstercameron/CashFlux/internal/retirement"
 )
 
@@ -132,7 +133,7 @@ func keptYear(r kernel.Reader, transactions []domain.Transaction, accounts []dom
 	if err != nil {
 		return nil, err
 	}
-	year, err := cashflow.Typical(budgeting.NewNettedLedgerAsOf(transactions, today, links), accounts, rates, today, yearMonths)
+	year, err := cashflow.Typical(budgeting.NewNettedLedgerAsOf(transactions, today, links), accounts, rates, today, yearMonths, repay.CardBills(kernelread.GivenLater(r, today)))
 	if err != nil || year.Months < yearMonths || len(year.Missing) > 0 {
 		return nil, err
 	}

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/cashflow"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -14,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/repay"
 )
 
 const (
@@ -39,6 +41,7 @@ type facts struct {
 	spent     []domain.Transaction
 	member    string
 	members   []MemberChoice
+	bills     cashflow.Bills
 }
 
 func read(r kernel.Reader, now time.Time, view View) (*facts, error) {
@@ -48,7 +51,7 @@ func read(r kernel.Reader, now time.Time, view View) (*facts, error) {
 	}
 	f := &facts{
 		now: now, today: dateutil.DayStart(now), view: view,
-		rates: kernelread.Rates(settings), windows: kernelread.FreshnessWindows(settings),
+		rates: kernelread.Rates(settings), windows: kernelread.FreshnessWindows(settings), bills: repay.CardBills(kernelread.GivenLater(r, now)),
 	}
 	if err := f.people(r); err != nil {
 		return nil, err

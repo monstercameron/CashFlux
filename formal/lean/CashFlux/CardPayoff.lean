@@ -91,4 +91,47 @@ theorem less_when_more_bought (owed paid bought more : Int) (ps : List Nat) (h :
     beyond owed paid (bought + more) ps ≤ beyond owed paid bought ps := by
   unfold beyond; omega
 
+/-- All of the payments, less what was bought, and no more than what was owed before. -/
+def whole (owed paid bought : Int) : Int := beyond owed paid bought []
+
+/-- What goes on when so much of the payments paid bills. A bill comes every month, so what paid one goes on, however
+large the payment was: three bills at once are no single payoff. Go: `withBills`. -/
+def withBills (owed paid bought : Int) (payments : List Nat) (bills : Int) : Int :=
+  max (beyond owed paid bought payments) (min (whole owed paid bought) bills)
+
+/-- Leaving a single payoff out never adds anything. -/
+theorem beyond_le_whole (owed paid bought : Int) (ps : List Nat) :
+    beyond owed paid bought ps ≤ whole owed paid bought := by
+  have : once [] = 0 := by simp [once, top]
+  unfold whole beyond
+  rw [this]
+  omega
+
+/-- **Bills never make a month cost less**, and nothing counts that was not paid beyond what was bought. -/
+theorem bills_between (owed paid bought : Int) (ps : List Nat) (bills : Int) :
+    beyond owed paid bought ps ≤ withBills owed paid bought ps bills ∧
+      withBills owed paid bought ps bills ≤ whole owed paid bought := by
+  have := beyond_le_whole owed paid bought ps
+  unfold withBills
+  omega
+
+/-- **Every bill counts, in one payment or in several**, on a card with which nothing is bought, while that much is owed. -/
+theorem bills_count_whole (owed bills : Int) (ps : List Nat) (h : 0 ≤ bills) (ho : bills ≤ owed) :
+    withBills owed bills 0 ps bills = bills := by
+  have e : once [] = 0 := by simp [once, top]
+  have : whole owed bills 0 = bills := by
+    unfold whole beyond
+    rw [e]
+    omega
+  have := beyond_le_whole owed bills 0 ps
+  unfold withBills
+  omega
+
+/-- **Without bills nothing changes.** -/
+theorem no_bills (owed paid bought : Int) (ps : List Nat) :
+    withBills owed paid bought ps 0 = beyond owed paid bought ps := by
+  have := beyond_nonneg owed paid bought ps
+  unfold withBills
+  omega
+
 end CashFlux.CardPayoff

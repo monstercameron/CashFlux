@@ -25,6 +25,11 @@ type PaidOff struct {
 	Missing []string
 }
 
+// Bills says how much of the payments on cards paid bills, by the id of the entry on the card and in its currency. A payment for
+// several bills at once looks like a single payoff, and only the bills tell them apart. It is asked for nothing else, and nil
+// when nobody knows the bills.
+type Bills func() (map[string]int64, error)
+
 // cardMonths is one card in some months, in its own currency.
 type cardMonths struct {
 	sign int64 // turns an entry into what it adds to what is owed
@@ -35,11 +40,12 @@ type cardMonths struct {
 	// bought is what was bought in the months, and earlier the same one month before.
 	bought, earlier int64
 	days            map[time.Time]int64 // the payments of a day
+	payments        []string            // the ids of them all
 }
 
 // PaidOffCards works out PaidOff for the whole months from start to before end. Pass transactions after
 // refunds, from the first one on. Only the entries of the cards are looked at.
-func PaidOffCards(transactions []domain.Transaction, accounts []domain.Account, rates currency.Rates, start, end time.Time) (PaidOff, error) {
+func PaidOffCards(transactions []domain.Transaction, accounts []domain.Account, rates currency.Rates, start, end time.Time, bills Bills) (PaidOff, error) {
 	out := PaidOff{Total: money.Zero(rates.Base)}
 	debts, cards := map[string]bool{}, map[string]*cardMonths{}
 	for _, a := range accounts {
@@ -74,7 +80,7 @@ func PaidOffCards(transactions []domain.Transaction, accounts []domain.Account, 
 		if card == nil {
 			continue
 		}
-		beyond, err := card.beyond()
+		beyond, err := card.beyond(bills)
 		if err != nil {
 			return out, err
 		}
@@ -124,6 +130,7 @@ func (c *cardMonths) add(t *domain.Transaction, start, shift, until time.Time, f
 		if c.paid, err = money.Sub(c.paid, adds); err == nil && adds < 0 {
 			day := dateutil.CalendarDayUTC(t.Date)
 			c.days[day], err = money.Sub(c.days[day], adds)
+			c.payments = append(c.payments, t.ID)
 		}
 	case adds > 0: // Moved here from another debt, corrected, or left out of all sums by choice.
 		c.owed, err = money.Add(c.owed, adds)
@@ -131,13 +138,37 @@ func (c *cardMonths) add(t *domain.Transaction, start, shift, until time.Time, f
 	return err
 }
 
-func (c *cardMonths) beyond() (int64, error) {
+// beyond is what goes on of the payments. What paid bills does, however large the payment was.
+func (c *cardMonths) beyond(bills Bills) (int64, error) {
 	payments := make([]int64, 0, len(c.days))
 	for _, paid := range c.days {
 		payments = append(payments, paid)
 	}
-	return BeyondBought(c.owed, c.paid, max(c.bought, c.earlier), payments)
+	bought := max(c.bought, c.earlier)
+	goesOn, err := BeyondBought(c.owed, c.paid, bought, payments)
+	if err != nil || bills == nil {
+		return goesOn, err
+	}
+	whole, err := BeyondBought(c.owed, c.paid, bought, nil)
+	if err != nil || whole == goesOn {
+		return goesOn, err
+	}
+	byEntry, err := bills()
+	if err != nil {
+		return 0, err
+	}
+	paid := int64(0)
+	for _, id := range c.payments {
+		if paid, err = money.Add(paid, byEntry[id]); err != nil {
+			return 0, err
+		}
+	}
+	return withBills(goesOn, whole, paid), nil
 }
+
+// withBills is what goes on when so much of the payments paid bills: all of that, as far as it is not for what was bought. See
+// withBills in CashFlux.CardPayoff.
+func withBills(goesOn, whole, bills int64) int64 { return max(goesOn, min(whole, bills)) }
 
 // BeyondBought returns how much of what was paid to a card in some months is no payment for what was bought
 // with it, and goes on. owed is what was owed before, and what is paid beyond that is for things that will be

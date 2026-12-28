@@ -20,6 +20,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/repay"
 )
 
 // Records are what the figures behind the score are taken from.
@@ -264,7 +265,7 @@ func (c *seriesCache) typicalFor(through time.Time) (cashflow.TypicalMonth, erro
 		flows = append(flows, part.flow)
 		missing = append(missing, part.missing...)
 	}
-	off, err := cashflow.PaidOffCards(c.onCards(), c.inUse, c.rates, start, end)
+	off, err := cashflow.PaidOffCards(c.onCards(), c.inUse, c.rates, start, end, repay.CardBills(c.records.View.Given))
 	if err != nil {
 		return cashflow.TypicalMonth{}, err
 	}
@@ -356,7 +357,7 @@ func MeasureKeptFromTypical(typical cashflow.TypicalMonth, rates currency.Rates,
 func MeasureKept(records Records, day time.Time, closed bool) Measures {
 	m := newGauge(records.View.Rates, day)
 	var err error
-	if m.Typical, err = cashflow.Typical(records.refunded(), records.inUse(), m.rates, m.through(closed), averageMonths); err != nil {
+	if m.Typical, err = cashflow.Typical(records.refunded(), records.inUse(), m.rates, m.through(closed), averageMonths, repay.CardBills(records.View.Given)); err != nil {
 		m.Kept.fail(err)
 		return m.Measures
 	}
@@ -381,7 +382,7 @@ func measureWith(records Records, day time.Time, closed bool, shared *seriesCach
 		m.Typical, err = shared.typicalFor(m.through(closed))
 	} else {
 		inUse = records.inUse()
-		m.Typical, err = cashflow.Typical(records.refunded(), inUse, m.rates, m.through(closed), averageMonths)
+		m.Typical, err = cashflow.Typical(records.refunded(), inUse, m.rates, m.through(closed), averageMonths, repay.CardBills(records.View.Given))
 	}
 	if err != nil {
 		for _, measure := range []*Measure{&m.Kept, &m.Reserve, &m.Payments} {

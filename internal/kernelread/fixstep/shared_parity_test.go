@@ -124,7 +124,7 @@ func TestReadFromMatchesReadVariedHouseholds(t *testing.T) {
 				s, _ := kernel.Settings(r)
 				rates := s.RatesIn(s.BaseCurrency)
 				netted := budgeting.NewNettedLedgerWithLater(txns, links)
-				typical, err := cashflow.Typical(netted, accts, rates, dateutil.DayStart(now), 3)
+				typical, err := cashflow.Typical(netted, accts, rates, dateutil.DayStart(now), 3, nil)
 				if err != nil {
 					t.Fatalf("Typical: %v", err)
 				}

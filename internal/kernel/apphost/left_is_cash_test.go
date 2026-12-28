@@ -76,6 +76,20 @@ func TestWhatIsLeftIsWhatTheCashHasMore(t *testing.T) {
 				m.pay("chk", "debt", int64(m.month+1)/2*400_00)
 			}
 		}},
+		"three months are paid at once": {card, false, func(m debtMonth) {
+			if m.month == time.March {
+				m.pay("chk", "debt", 1_200_00)
+			}
+		}},
+		"the bill is paid with another card, which cash pays back": {card, true, func(m debtMonth) {
+			m.pay("second", "debt", 400_00)
+			m.pay("chk", "second", 600_00)
+		}},
+		"and something was bought with that card": {card, true, func(m debtMonth) {
+			m.pay("second", "debt", 400_00)
+			m.entry("second", "shop", "Shop", -100_00, false)
+			m.pay("chk", "second", 700_00)
+		}},
 		"a balance is moved between cards, with a fee": {card, true, func(m debtMonth) {
 			m.pay("chk", "debt", 400_00)
 			m.pay("chk", "second", 200_00)
