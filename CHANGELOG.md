@@ -7,6 +7,8 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- Insights names overdrawn accounts first, and cards over their limit.
+- Notifications tells you when an account cannot pay what is coming and when a card is over its limit, each with its switch in Settings.
 - Budgets says when a bill counts without the interest that is already spent.
 - Bills, Home and Notifications say in one quiet line that expected pay never arrived. "It has arrived" and "It did not come" answer it.
 - "Twice a month" keeps two days of your own choice, such as the 10th and 25th, or the 15th and the last day (#923).
@@ -151,6 +153,10 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- A shortage that was dismissed in Insights does not come back every day while a bill is late.
+- The alert about an overdrawn account says by how much.
+- Bills and Insights also warn about accounts that are locked or left out of net worth, and Accounts about any account below zero.
+- Accounts says the same amount is set aside for goals as Goals. Transfers that wait are named as such.
 - Sync: every device hears which conversation lost messages by a choice on another one.
 - Budgets: "Move money" and "Change all amounts" keep what they say when two changes arrive right after each other.
 - Imports: a statement in another currency is not compared with the balance of the account.

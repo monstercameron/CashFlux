@@ -4,6 +4,13 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: round 8, accounts that lack money
+
+What sweeps reserve and what goals have set aside are two figures, and Accounts showed the first under the name of the
+second. `goalplan.Room` is the answer for the second. `dues.Book.Troubles` is the one answer for accounts that lack
+money; a random test compares the accounts, amounts and days on five pages. The name of a finding or an alert must not
+hold a day that moves with the calendar, or a dismissal lasts one day.
+
 ## 2026-12-28: round 8, tests that fail sometimes
 
 Two failures looked alike and were not. One was the order of two portals in the document, which only the test could see.
