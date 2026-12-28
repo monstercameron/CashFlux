@@ -246,7 +246,7 @@ func (d Details) writeDebt(a *domain.Account, base domain.Account, add func(Fiel
 	a.DueDayOfMonth, a.StatementDay, a.Lender = 0, 0, ""
 	if a.Class != domain.ClassLiability {
 		a.LiabilitySign = ""
-		a.PaymentIncludes, a.PastPayments = nil, nil
+		a.PaymentIncludes, a.PastPayments, a.PastConfirmed = nil, nil, nil
 		a.TermMonths, a.OriginationDate = 0, time.Time{}
 		a.IncludeInPayoff = nil
 		return
@@ -256,7 +256,7 @@ func (d Details) writeDebt(a *domain.Account, base domain.Account, add func(Fiel
 		a.TermMonths, a.OriginationDate = 0, time.Time{}
 	}
 	if !a.SameDebt(base) {
-		a.PastPayments = nil
+		a.PastPayments, a.PastConfirmed = nil, nil
 	}
 	positive := func(field Field, value money.Money) money.Money {
 		value, ok := inCurrency(value, a.Currency)

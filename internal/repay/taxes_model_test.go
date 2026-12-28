@@ -24,6 +24,7 @@ type taxDue struct{ month, nth, due int }
 // taxModel is Wanted of the specification, with its names.
 type taxModel struct {
 	pays []taxPay
+	said []int         // the half months at the beginning of which what is owed was confirmed
 	got  map[int]int   // due date -> halves
 	by   map[int]int   // due date -> the payment that completed it
 	top  map[int][]int // due date -> the payments on top of it
@@ -64,7 +65,10 @@ func (m *taxModel) wanted() []taxDue {
 		month, late, own := m.month(i), 0, m.month(i)
 		if m.pays[i].at%2 == 1 {
 			own++
-			if m.got[month] > 0 || slices.ContainsFunc(m.pays, func(p taxPay) bool { return p.at < 2*month-1 }) {
+			at := m.pays[i].at
+			open := slices.ContainsFunc(m.said, func(c int) bool { return c <= 2*month })
+			over := slices.ContainsFunc(m.said, func(c int) bool { return 2*month < c && c <= at })
+			if !over && (open || m.got[month] > 0 || slices.ContainsFunc(m.pays, func(p taxPay) bool { return p.at < 2*month-1 })) {
 				late = min(m.pays[i].size, 2-min(2, m.got[month]))
 			}
 		}
@@ -121,12 +125,26 @@ func sortedDues(dues []taxDue) []taxDue {
 }
 
 // Which due dates of a loan get an entry for taxes and insurance, for every way to make up to three payments in
-// three months: whole or in halves, on time, late, ahead or on top.
+// three months: whole or in halves, on time, late, ahead or on top, and after what is owed was confirmed or before.
 func TestTaxesPerDueDateMatchTheirModel(t *testing.T) {
+	for _, said := range [][]int{nil, {2}, {3}, {5}, {2, 5}, {3, 6}} {
+		t.Run(fmt.Sprint(said), func(t *testing.T) { taxesMatchTheirModel(t, said) })
+	}
+}
+
+func taxesMatchTheirModel(t *testing.T, said []int) {
 	part := money.New(120_00, "USD")
 	loan := bookLoan(7.4)
 	loan.PaymentIncludes, loan.DueDayOfMonth = &part, 8
 	paidOn := func(at int) time.Time { return day(2026, time.Month(at/2), 8+12*(at%2)) } // the due date, or after its days
+	for i, half := range said {                                                          // before the due date, or after it
+		at := day(2026, time.Month(half/2), 7+7*(half%2))
+		if i < len(said)-1 {
+			loan.PastConfirmed = append(loan.PastConfirmed, at)
+		} else {
+			loan.BalanceAsOf = at
+		}
+	}
 	choices := []taxPay{{}}
 	for at := 2; at <= 7; at++ {
 		choices = append(choices, taxPay{at, 1}, taxPay{at, 2})
@@ -151,7 +169,7 @@ func TestTaxesPerDueDateMatchTheirModel(t *testing.T) {
 				for _, p := range paid {
 					got = append(got, taxDue{int(p.by.Date.Month()), p.nth, int(p.due.Month())})
 				}
-				model := taxModel{pays, map[int]int{}, map[int]int{}, map[int][]int{}}
+				model := taxModel{pays, said, map[int]int{}, map[int]int{}, map[int][]int{}}
 				if want := model.wanted(); !slices.Equal(sortedDues(got), want) {
 					if wrong++; wrong <= 12 {
 						t.Errorf("payments %v: {month of payment, how many before, due date} are %v, and the model has %v", pays, got, want)

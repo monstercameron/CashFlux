@@ -39,6 +39,8 @@ type ask struct {
 	on     time.Time
 	// skipped says that nobody is going to pay it. A payment close to it pays it after all, as for every bill.
 	skipped bool
+	// over says that somebody confirmed later what is owed on the loan (Payments.judge).
+	over bool
 }
 
 // passedOver reports whether a due date was skipped and a payment of a day is not close to it.
@@ -81,6 +83,17 @@ func (m month) marked() bool {
 	return !slices.ContainsFunc(m.asks, func(a ask) bool { return !a.marked })
 }
 
+// over reports whether what is owed was confirmed after the payment of the debt in a month.
+func (m month) over() bool {
+	return slices.ContainsFunc(m.asks, func(a ask) bool { return a.over })
+}
+
+// known reports whether something in a month was open for sure.
+func (m month) known() bool { return slices.ContainsFunc(m.asks, func(a ask) bool { return a.known }) }
+
+// settled reports whether nobody is asked for the payment of the debt in a month any more, whatever was paid for it.
+func (m month) settled() bool { return m.over() || m.paidByHand() }
+
 // paidByHand reports whether somebody dealt with the payment of the debt in a month, whatever comes on top of it.
 func (m month) paidByHand() bool {
 	return !slices.ContainsFunc(m.asks, func(a ask) bool { return !a.extra && !a.marked })
@@ -113,11 +126,44 @@ func (p *Payments) month(due time.Time) (month, error) {
 	if err != nil {
 		return month{}, err
 	}
+	p.judge(m)
 	if p.months == nil {
 		p.months = map[time.Time]month{}
 	}
 	p.months[due] = m
 	return m, nil
+}
+
+// judge says of the payment of a loan in a month what follows from the day on which somebody confirmed what is owed. It
+// is the one rule for the pages and for the taxes and insurance that are booked:
+//
+//   - Due on that day or later it is open until something pays it. That says nothing as long as no payment was ever
+//     recorded: such a loan is likely paid without telling the app.
+//   - Due before the last such day it is over. Nobody asks for it any more, and a payment after that day is for another
+//     one (confirmedSince). The payments until then stay where they were, so that confirming moves none.
+//
+// A due date of a bill is open as long as the bill lists it, on whatever day that is, and also when what is owed was
+// confirmed since: the household still has to deal with it. A card asks for what its statement says.
+func (p *Payments) judge(m month) {
+	if len(p.confirmed) == 0 || !p.account.IsInstallment() {
+		return
+	}
+	paid := slices.ContainsFunc(p.moves, func(m move) bool { return m.pay > 0 })
+	for i := range m.asks {
+		if a := &m.asks[i]; a.bill == p.account.ID && !a.marked {
+			a.over = a.day.Before(p.confirmed[len(p.confirmed)-1])
+			a.known = a.known || paid && !a.day.Before(p.confirmed[0])
+		}
+	}
+}
+
+// confirmedSince reports whether somebody said what is owed after the payment of the debt in a month was due and before a
+// day. Of a payment on the day itself nobody knows which was first, and a due date that is asked for once too often is
+// noticed, unlike one that is forgotten.
+func (p *Payments) confirmedSince(m month, day time.Time) bool {
+	return p.account.IsInstallment() && slices.ContainsFunc(m.asks, func(a ask) bool {
+		return a.bill == p.account.ID && slices.ContainsFunc(p.confirmed, func(at time.Time) bool { return a.day.Before(at) && at.Before(day) })
+	})
 }
 
 // alone is the month of a debt of which no bill is known.

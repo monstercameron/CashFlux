@@ -55,7 +55,7 @@ func (b *Book) LeavesOut(months, back map[string]bool, sides ...*Book) error {
 
 // with returns the book with other rows of the loan.
 func (b *Book) with(rows []domain.Transaction) *Book {
-	side := &Book{Account: b.Account, Confirmed: b.Confirmed, convention: b.convention, home: b.home}
+	side := &Book{Account: b.Account, Confirmed: b.Confirmed, confirmations: b.confirmations, convention: b.convention, home: b.home}
 	for _, row := range rows {
 		if row.AccountID == b.Account.ID {
 			side.Rows = append(side.Rows, row)

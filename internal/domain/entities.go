@@ -139,6 +139,9 @@ type Account struct {
 	// DebtRepair is set once a debt that stored what is owed as positive was converted (#530).
 	DebtRepair  *DebtRepair `json:"debtRepair,omitempty"`
 	BalanceAsOf time.Time   `json:"balanceAsOf"`
+	// PastConfirmed are the days before BalanceAsOf on which somebody said what is owed on a loan, the earliest first.
+	// They say which due dates were open when a payment was made (repay.Payments). ConfirmedAt keeps them.
+	PastConfirmed []time.Time `json:"pastConfirmed,omitempty"`
 	// VarName is an optional explicit variable name for this account in the formula/widget
 	// engine. When set, the account's figures are exposed as account_<slug(VarName)>_* (e.g.
 	// account_checking_balance) instead of the name-derived slug. Empty = derive from Name.

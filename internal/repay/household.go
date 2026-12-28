@@ -162,6 +162,7 @@ func (h Household) Payments(account domain.Account) (*Payments, error) {
 	if err != nil {
 		return nil, err
 	}
+	p.confirmed = confirmedOn(account, h.now())
 	h.asks(p, account, rows)
 	if h.cache == nil {
 		return p, nil
@@ -240,7 +241,7 @@ func (h Household) settledApart(billID string, due time.Time) (bool, error) {
 	if !found {
 		return h.onlyBills(billID, due)
 	}
-	return at.asks.marked || !at.asks.itself && (at.payments.known && at.payments.owed <= 0 || at.payments.pays(at.due, at.got, at.asks.amount)), nil
+	return at.asks.marked || at.asks.over || !at.asks.itself && (at.payments.known && at.payments.owed <= 0 || at.payments.pays(at.due, at.got, at.asks.amount)), nil
 }
 
 // onlyBills reports whether a line is that of a debt in a month in which several due dates of bills stand for its payment.

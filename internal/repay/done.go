@@ -12,7 +12,7 @@ import (
 )
 
 // Done reports whether nothing is left to pay for a due date: somebody marked it as paid, or at least what
-// it asks for was given to it, together or in parts. When nothing is saved for the debt, any payment given
+// it asks for was given to it, together or in parts, or somebody confirmed what is owed since. When nothing is saved for the debt, any payment given
 // to it will do. Money is given once, oldest first: money arriving in the overlap zone before the next
 // due date first makes up what is still missing for the previous due date, and only the rest counts for
 // the next one. It is done too when nothing is owed, before its day and after it.
@@ -27,7 +27,7 @@ import (
 func (p *Payments) Done(due time.Time) (bool, error) {
 	due = dateutil.CalendarDayUTC(due)
 	m, err := p.month(due)
-	if err != nil || m.paidByHand() {
+	if err != nil || m.settled() {
 		return err == nil, err
 	}
 	if p.known && p.owed <= 0 {

@@ -189,8 +189,7 @@ func simulateCorrection(r kernel.Reader, account domain.Account, all []domain.Tr
 			sim = append(sim, entry)
 		}
 	}
-	account.BalanceAsOf = now
-	return account, sim, len(plan.replaced) > 0 || needed, nil
+	return account.ConfirmedAt(now, now), sim, len(plan.replaced) > 0 || needed, nil
 }
 
 // entry is the correction to book. needed is false when the transactions alone give the balance.
@@ -256,8 +255,7 @@ func correct(tx *kernel.Tx, account domain.Account, update BalanceUpdate) error 
 			return err
 		}
 	}
-	account.BalanceAsOf = tx.Now()
-	return kernel.Put(tx, kernel.Accounts, account)
+	return kernel.Put(tx, kernel.Accounts, account.ConfirmedAt(tx.Now(), tx.Now()))
 }
 
 // repeats reports whether the update was already made: its correction is there and is the one the

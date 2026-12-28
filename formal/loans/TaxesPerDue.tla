@@ -6,8 +6,13 @@
 (*                                                                         *)
 (* A regular payment is two units, whole or in two parts. Due date m is in *)
 (* the first half of month m. A payment in the second half fills what is   *)
-(* missing for m, when the records go back that far, and the rest is for   *)
-(* m + 1. A due date that got two units has one entry, with the payment    *)
+(* missing for m, when the records go back that far, or when what is owed  *)
+(* was confirmed before it was due. Confirmed after it, m is over: what is *)
+(* paid later is not for it, and what was paid before stays where it was.  *)
+(* That is Payments.judge, for the pages and for what is booked. What is   *)
+(* left of a payment is for m + 1.                                         *)
+(*                                                                         *)
+(* A due date that got two units has one entry, with the payment           *)
 (* that completed it. A part that comes on top is for the next due date,   *)
 (* which gets its entry with the payment that completes it in its own      *)
 (* days. A whole payment on top has none, except that a month with a whole *)
@@ -22,23 +27,26 @@
 (* for the next due date. CheckExtra books nothing for a whole payment on  *)
 (* top, CheckMonth looks at the months, CheckKept leaves booked entries as *)
 (* they are when the amount changes, and CheckRepair looks at the due      *)
-(* dates after a merge.                                                    *)
+(* dates after a merge. CheckOver and CheckOpen look at the days on which  *)
+(* what is owed was confirmed.                                             *)
 (*                                                                         *)
 (* internal/repay/taxes_model_test.go compares the code with Wanted for    *)
 (* every way to make up to three payments in three months.                 *)
 (***************************************************************************)
 EXTENDS Integers, FiniteSets, TLC
 
-CONSTANTS Months, Steps, CheckParts, CheckAhead, CheckExtra, CheckMonth, CheckKept, CheckRepair
+CONSTANTS Months, Steps, CheckParts, CheckAhead, CheckExtra, CheckMonth, CheckKept, CheckRepair, CheckOver, CheckOpen,
+    Said \* sets of half months at the beginning of which what is owed was confirmed
 
 VARIABLES
     pays,    \* device -> payment -> [at |-> half month, size |-> units], or None
     booked,  \* device -> key -> the amount of its entry, or 0
     base,    \* what both had after the last merge
     since,   \* the first due date with the new amount, or 0 before it is saved
+    said,    \* the one of Said that holds
     steps
 
-vars == <<pays, booked, base, since, steps>>
+vars == <<pays, booked, base, since, said, steps>>
 
 Devices == {1, 2}
 Ids == 1..3
@@ -71,13 +79,17 @@ Give(g, d, i, units) ==
     ELSE LET sum == IF CheckParts THEN g.got[d] + units ELSE units
          IN [g EXCEPT !.got[d] = @ + units, !.by[d] = IF sum >= 2 THEN i ELSE 0]
 
+\* Due date m was open for sure, and it was over when a payment was made.
+Open(m) == CheckOpen /\ \E c \in said : c <= 2 * m
+Over(m, at) == CheckOver /\ \E c \in said : 2 * m < c /\ c <= at
+
 RECURSIVE Allocate(_, _, _)
 Allocate(p, left, g) ==
     IF left = {} THEN g
     ELSE LET i == First(p, left)
              m == MonthOf(p[i].at)
-             known == g.got[m] > 0 \/ \E j \in There(p) : p[j].at < 2 * m - 1
-             late == IF p[i].at % 2 = 1 /\ known THEN Lower(p[i].size, 2 - Lower(2, g.got[m])) ELSE 0
+             known == g.got[m] > 0 \/ Open(m) \/ \E j \in There(p) : p[j].at < 2 * m - 1
+             late == IF p[i].at % 2 = 1 /\ known /\ ~Over(m, p[i].at) THEN Lower(p[i].size, 2 - Lower(2, g.got[m])) ELSE 0
              own == IF p[i].at % 2 = 1 THEN m + 1 ELSE m
          IN Allocate(p, left \ {i}, Give(Give(g, m, i, late), own, i, p[i].size - late))
 
@@ -130,9 +142,10 @@ Init ==
     /\ booked = [d \in Devices |-> NoEntries]
     /\ base = [pays |-> NoPays, booked |-> NoEntries]
     /\ since = 0
+    /\ said \in Said
     /\ steps = 0
 
-Step == steps < Steps /\ steps' = steps + 1
+Step == steps < Steps /\ steps' = steps + 1 /\ UNCHANGED said
 
 Save(d, i, to) ==
     /\ Step
@@ -197,6 +210,15 @@ OnceAMonth == \A d \in Devices :
 
 \* No entry without two units that were paid for it.
 NeverMoreThanPaid == \A d \in Devices : 2 * Cardinality(Entries(d)) <= Units(pays[d], There(pays[d]))
+
+\* Nothing that is paid after what is owed was confirmed is for a due date before that.
+OverIsOver == \A d \in Devices, m \in All : \A c \in {x \in said : 2 * m < x} :
+    Allocate(pays[d], There(pays[d]), Nothing).got[m] <= Units(pays[d], {i \in There(pays[d]) : pays[d][i].at < c})
+
+\* A due date after it gets what comes until the next one, up to what it needs.
+OpenIsPaid == \A d \in Devices, m \in All :
+    ((\E c \in said : c <= 2 * m) /\ 2 * m + 1 \notin said) =>
+        Allocate(pays[d], There(pays[d]), Nothing).got[m] >= Lower(2, Units(pays[d], {i \in There(pays[d]) : MonthOf(pays[d][i].at) = m}))
 
 \* A new amount changes nothing that is booked.
 EarlierStay == [][since' # since => booked' = booked]_vars

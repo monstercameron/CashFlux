@@ -67,7 +67,7 @@ func (h Household) behind(accounts []domain.Account) ([]bills.Bill, error) {
 
 // open returns what is left to pay for a due date that has passed, whether a part of it came in, and
 // whether it is not late. It is nothing when the records do not say that a payment is missing: money came in that may be it, they begin
-// too late, nothing was owed or is owed now, or no payment of this debt was ever entered, so that its
+// too late, what is owed was confirmed since, nothing was owed or is owed now, or no payment of this debt was ever entered, so that its
 // payments are likely made without telling the app. Not late is one that may still be booked, and one of
 // which a part came in.
 func (p *Payments) open(due time.Time) (rest int64, part, waiting bool, err error) {
@@ -83,7 +83,7 @@ func (p *Payments) open(due time.Time) (rest int64, part, waiting bool, err erro
 		return 0, false, false, err
 	}
 	k := max(0, m.find(p.account.ID, p.account.ID, due))
-	if m.asks[k].marked || p.pays(due, paid.part(k), m.asks[k].amount) {
+	if m.asks[k].marked || m.asks[k].over || p.pays(due, paid.part(k), m.asks[k].amount) {
 		return 0, false, false, nil
 	}
 	found, err := p.On(due)

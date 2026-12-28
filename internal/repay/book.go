@@ -42,8 +42,10 @@ type Book struct {
 	// Rows are the entries of this loan.
 	Rows []domain.Transaction
 	// Confirmed is the day somebody last said what is owed, or zero.
-	Confirmed  time.Time
-	convention reconcile.Convention
+	Confirmed time.Time
+	// confirmations are all days on which somebody did, in order.
+	confirmations []time.Time
+	convention    reconcile.Convention
 	// home is the household whose bills pay the loan, or nil. See AskedBy.
 	home *Household
 	// lowered are the payments that a change made smaller.
@@ -55,14 +57,9 @@ type Book struct {
 // NewBook returns the book of a loan. rows may hold entries of other accounts as well. now is the
 // kernel's clock.
 func NewBook(account domain.Account, rows []domain.Transaction, now time.Time) *Book {
-	b := &Book{Account: account, convention: reconcile.ConventionFor(account)}
-	if !account.BalanceAsOf.IsZero() {
-		b.Confirmed = dateutil.RecordedDay(account.BalanceAsOf, now)
-	}
-	for _, match := range account.Reconciliations {
-		if through := dateutil.CalendarDayUTC(match.Through()); through.After(b.Confirmed) {
-			b.Confirmed = through
-		}
+	b := &Book{Account: account, confirmations: confirmedOn(account, now), convention: reconcile.ConventionFor(account)}
+	if n := len(b.confirmations); n > 0 {
+		b.Confirmed = b.confirmations[n-1]
 	}
 	for _, row := range rows {
 		if row.AccountID == account.ID {
@@ -70,6 +67,19 @@ func NewBook(account domain.Account, rows []domain.Transaction, now time.Time) *
 		}
 	}
 	return b
+}
+
+// confirmedOn are the days on which somebody said what is owed on a debt, in order.
+func confirmedOn(account domain.Account, now time.Time) []time.Time {
+	confirmed := slices.Clone(account.PastConfirmed)
+	if !account.BalanceAsOf.IsZero() {
+		confirmed = append(confirmed, dateutil.RecordedDay(account.BalanceAsOf, now))
+	}
+	for _, match := range account.Reconciliations {
+		confirmed = append(confirmed, dateutil.CalendarDayUTC(match.Through()))
+	}
+	slices.SortFunc(confirmed, time.Time.Compare)
+	return confirmed
 }
 
 // AskedBy tells the book which bills ask for the payments of the loan, so that taxes and insurance are booked for the due
@@ -252,7 +262,7 @@ func (b *Book) isLast(payment domain.Transaction, included int64, others int) bo
 		return false
 	}
 	interest := int64(0)
-	if without := (&Book{Account: b.Account, Rows: rest, Confirmed: b.Confirmed, convention: b.convention}); b.Find(ShareID(InterestPrefix, b.Account.ID, day)) < 0 {
+	if without := (&Book{Account: b.Account, Rows: rest, Confirmed: b.Confirmed, confirmations: b.confirmations, convention: b.convention}); b.Find(ShareID(InterestPrefix, b.Account.ID, day)) < 0 {
 		entry, err := without.bookFor(InterestPart, payment, nil, nil)
 		if err != nil {
 			return false

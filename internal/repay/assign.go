@@ -531,7 +531,7 @@ func (a *assigning) full(m month, got *monthShare, day time.Time) bool {
 // with a payment, by the app or by a person on the day of one, gets the money up to that day, because that is
 // what paid it: without it a late payment paid its own due date and the next one, and so did the parts before
 // the last one. When there was no payment on that day it was paid otherwise. All money is free for the next due date
-// then, so that marking one ends a shift.
+// then, so that marking one ends a shift. So does confirming what is owed (Payments.judge).
 //
 // One before the bill of the household begins, or that it passed over, is listed nowhere. A payment from before
 // the bill was added is for it when it got none and the next due date is not nearer: somebody who pays on the
@@ -544,6 +544,9 @@ func (a *assigning) wantsLate(m month, got *monthShare, next month, x piece) (bo
 		if !slices.ContainsFunc(m.asks, func(asks ask) bool { return p.paidOnDay(asks, asks.on) && !x.day.After(asks.on) }) {
 			return false, nil
 		}
+	}
+	if p.confirmedSince(m, x.day) {
+		return false, nil
 	}
 	if m.before {
 		until := m.first().AddDate(0, 0, dateutil.DaysBetween(m.first(), next.first())/2)

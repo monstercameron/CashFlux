@@ -235,7 +235,7 @@ func (s service) FinishReconciliation(ctx context.Context, accountID string, fin
 // later day stays, and a difference that nobody could explain confirms nothing.
 func confirm(account *domain.Account, event domain.Reconciliation, now time.Time) {
 	if !event.Forced && !dateutil.RecordedDay(account.BalanceAsOf, now).After(event.StatementDate) {
-		account.BalanceAsOf = event.StatementDate
+		*account = account.ConfirmedAt(event.StatementDate, now)
 	}
 }
 

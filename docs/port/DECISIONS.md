@@ -188,6 +188,13 @@ Old addresses go into `moved` in `internal/webui/pages.go` (Integration): those 
   payment always has one, for people who pay once a month on any day, unless its due date was paid with the second payment of the month before: then the
   later one is something extra, and the entry stays where it was booked. The entry follows its payments: an edited, moved or removed part takes it along or
   back, on two devices as well, and one that a person deleted does not come back.
+- **What is due on a loan after its confirmed balance is open until something pays it** (`internal/repay`, `Payments.judge`, the one rule for Loans, Debt, Bills,
+  Home, Planning, the notifications and what is booked; `formal/loans/TaxesPerDue.tla`). What was due before the last confirmed balance is over: nobody asks
+  for it, and a payment after that day is for a later due date. A payment on that very day can still be for the old one, because a payment that is asked for once too
+  often is noticed, unlike one that is forgotten. Payments made before stay where they were, so that confirming again moves none; `Account.PastConfirmed`
+  keeps the earlier days for that. A loan with no recorded payment at all lists nothing as late: it is likely paid without telling the app, and confirming
+  its balance is all that it needs. A due date of a bill follows its bill: it stays open on the day of the bill until somebody deals with it, also after confirming. Cards ask for
+  what their statement says.
 - **Taxes and insurance are booked for the due date that the payment pays** (`repay.Book.AskedBy`): the book of a loan asks the same function as the pages,
   `Payments.allocate`, with the bills of the household, also in a preview, in the comparison of duplicates and when two devices combine. A due date has its
   payment when it got what is saved for the loan, or all that the bills ask for that stand for it. What was booked before a command is read with the bills

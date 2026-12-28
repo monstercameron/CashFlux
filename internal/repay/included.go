@@ -312,32 +312,18 @@ func (b *Book) give(account domain.Account, pays []domain.Transaction, dueOf fun
 
 // payments are the payments of the loan with the due dates that they can be for: those that the household is asked for.
 func (b *Book) payments(account domain.Account, pays []domain.Transaction) *Payments {
-	p := &Payments{account: account, onlyOwn: true}
+	p := &Payments{account: account, onlyOwn: true, confirmed: b.confirmations}
 	for _, row := range pays {
 		p.moves = append(p.moves, move{id: row.ID, day: dateutil.CalendarDayUTC(row.Date), in: b.Stated(row), pay: b.Stated(row)})
 	}
 	p.first = p.moves[0].day
+	for _, row := range b.Rows { // the records of the loan begin with any entry, as on the pages
+		if at := dateutil.CalendarDayUTC(row.Date); at.Before(p.first) {
+			p.first = at
+		}
+	}
 	if b.home != nil {
 		b.home.asks(p, account, b.Rows)
-	}
-	if b.Confirmed.IsZero() || b.confirmedAfter(pays[0]) {
-		return p
-	}
-	// What was due before somebody said what is owed is done with. Nobody knows it of that day itself.
-	read := p.read
-	if read == nil {
-		read = p.alone
-	}
-	p.read = func(due time.Time) (month, error) {
-		m, err := read(due)
-		over := m.last().Before(b.Confirmed)
-		for i := range m.asks {
-			asks := &m.asks[i]
-			if asks.known = !over; over {
-				asks.marked, asks.on, asks.kept, asks.itself = true, time.Time{}, false, false
-			}
-		}
-		return m, err
 	}
 	return p
 }

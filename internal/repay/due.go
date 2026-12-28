@@ -33,8 +33,8 @@ const (
 	Waiting Verdict = "waiting"
 	// Unsure has no payment, but money came in that may be one.
 	Unsure Verdict = "unsure"
-	// Unjudged is a due date whose records start later than its bill, for which nothing was owed, or
-	// that has not passed.
+	// Unjudged is a due date whose records start later than its bill, for which nothing was owed, that
+	// has not passed, or after which somebody confirmed what is owed.
 	Unjudged Verdict = "unjudged"
 )
 
@@ -68,7 +68,9 @@ type Payments struct {
 	moves     []move
 	first     time.Time
 	knownFrom time.Time // earliest due date known to be open (e.g. from a linked recurring item)
-	owed      int64     // below zero when more was paid than was owed
+	// confirmed are the days on which somebody said what is owed on a loan, in order. See judge.
+	confirmed []time.Time
+	owed      int64 // below zero when more was paid than was owed
 	known     bool
 	// settled is for a debt of which no household is known: it says whether somebody dealt with a due date.
 	settled func(due time.Time) (bool, error)
@@ -299,8 +301,8 @@ func (p *Payments) On(due time.Time) (Due, error) {
 	switch {
 	case m.paidByHand() || out.Amount > 0:
 		out.Verdict = Paid
-	case p.first.IsZero() || !p.first.Before(out.From), !due.Before(p.today), p.known && owedThen <= 0:
-		// The records start later than this bill, there is still time, or nothing was owed.
+	case m.over(), !m.known() && (p.first.IsZero() || !p.first.Before(out.From)), !due.Before(p.today), p.known && owedThen <= 0:
+		// What is owed was confirmed since, the records start later than this bill, there is still time, or nothing was owed.
 	case len(out.Unsure) > 0:
 		out.Verdict = Unsure
 	case !out.To.Before(p.today):
