@@ -1575,9 +1575,11 @@ func (s *Sync) DeleteServerCopy(ctx context.Context, name string) error {
 		AccountID:   prev.AccountID,
 		WorkspaceID: prev.WorkspaceID,
 	}
-	calls := serverlink.Calls{Door: s.o.Tab}
 	var v2Out backendrpc.BlobSyncDeleteWorkspaceResponse
-	if err := calls.Invoke(ctx, who, backendrpc.MethodBlobSyncDelete, backendrpc.BlobSyncDeleteWorkspaceRequest{Workspace: wsID}, &v2Out); err != nil {
+	if err := s.question(ctx, who, backendrpc.MethodBlobSyncDelete, backendrpc.BlobSyncDeleteWorkspaceRequest{Workspace: wsID}, &v2Out); err != nil {
+		if unanswered(err) {
+			err = invalid("", settings.ProblemSilentDelete)
+		}
 		saveErr := s.savePersisted(prev)
 		if saveErr != nil {
 			s.restorePersisted(prev)
@@ -2648,6 +2650,12 @@ func (s *Sync) question(ctx context.Context, who connection.Who, method string, 
 	ctx, enough := s.limited(ctx, answerFor)
 	defer enough()
 	return serverlink.Calls{Door: s.o.Tab}.Invoke(ctx, who, method, in, out)
+}
+
+// unanswered tells whether nobody knows if the server did what the call that failed with err asked for.
+func unanswered(err error) bool {
+	var said *rpcprotocol.Error
+	return errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || errors.As(err, &said) && said.MayHaveApplied
 }
 
 func (s *Sync) listServerHouseholds(ctx context.Context) ([]settings.ServerHousehold, error) {

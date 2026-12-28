@@ -665,6 +665,7 @@
 		"settings.problem.signInAgain": "El servidor cerró la sesión de este dispositivo. Vuelve a iniciar sesión. Si no acepta la contraseña anterior, ya vale la nueva.",
 		"settings.problem.signIns": "Los datos de acceso guardados no se pueden leer, así que no se cambió nada. Si desactivas el bloqueo, se eliminan, y después puedes poner un código nuevo.",
 		"settings.problem.silentAccount": "El servidor todavía no ha respondido. Puede que la cuenta ya se haya creado. Pulsa Siguiente para intentarlo de nuevo con el mismo nombre y la misma contraseña; no tendrás una segunda cuenta.",
+		"settings.problem.silentDelete": "El servidor todavía no ha respondido. Puede que su copia ya no exista. Todo lo de este dispositivo sigue aquí. Pulsa Eliminar copia para intentarlo de nuevo; no pasa nada.",
 		"settings.problem.silentPassword": "El servidor todavía no ha respondido. Puede que ya valga la contraseña nueva. Pulsa Guardar contraseña para intentarlo de nuevo; no pasa nada.",
 		"settings.problem.silentReset": "El servidor todavía no ha respondido. Puede que ya valga la contraseña nueva. Pulsa Elegir esta contraseña para intentarlo de nuevo con lo mismo; no pasa nada.",
 		"settings.problem.silentSignIn": "El servidor todavía no ha respondido. Puede que ya hayas iniciado sesión. Pulsa Siguiente para intentarlo de nuevo; no pasa nada.",

@@ -70,6 +70,7 @@ var settings = texts{
 	"settings.problem.password":         "Use at least 12 characters.",
 	"settings.problem.silentSignIn":     "The server has not answered yet. The sign-in may still have worked. Press Next to try again; it does no harm.",
 	"settings.problem.silentAccount":    "The server has not answered yet. Your account may still have been made. Press Next to try again with the same name and password; you will not get a second account.",
+	"settings.problem.silentDelete":     "The server has not answered yet. Its copy may already be gone. Everything on this device is still here. Press Delete copy to try again; it does no harm.",
 	"settings.problem.silentPassword":   "The server has not answered yet. Your password may already be the new one. Press Save password to try again; it does no harm.",
 	"settings.problem.silentReset":      "The server has not answered yet. The new password may already count. Press Choose this password to try again with the same words; it does no harm.",
 	"settings.problem.silentStart":      "The server has not answered yet. It may already have your household. Press Start sync to try again; it will not be there twice.",

@@ -98,7 +98,8 @@ type Sync interface {
 	// StopSync turns sync off here. Both copies stay.
 	StopSync(ctx context.Context) error
 	// DeleteServerCopy deletes this household from the server for good and turns sync off. It is
-	// refused with ProblemOtherName at "name" as Files.Erase is. The data on this device stays.
+	// refused with ProblemOtherName at "name" as Files.Erase is, and after 15 seconds without an answer with
+	// ProblemSilentDelete; sync then stays on. The data on this device stays.
 	DeleteServerCopy(ctx context.Context, name string) error
 
 	// Plan returns what this device knows about the subscription to CashFlux Cloud. It never waits for
@@ -453,6 +454,7 @@ const (
 	ProblemSilentPassword = "settings.problem.silentPassword"
 	ProblemSilentReset    = "settings.problem.silentReset"
 	ProblemSilentStart    = "settings.problem.silentStart"
+	ProblemSilentDelete   = "settings.problem.silentDelete"
 	// ProblemBusy: there were too many tries, and the server takes the next one in a minute.
 	ProblemBusy = "settings.problem.busy"
 	// ProblemSuspended: whoever runs the server has closed the account for now.

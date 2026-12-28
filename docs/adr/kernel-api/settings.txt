@@ -154,6 +154,7 @@ const ProblemSignIn
 const ProblemSignInAgain
 const ProblemSignIns
 const ProblemSilentAccount
+const ProblemSilentDelete
 const ProblemSilentPassword
 const ProblemSilentReset
 const ProblemSilentSignIn
@@ -1188,7 +1189,8 @@ RecoverySaved(ctx context.Context, seen RecoveryCode, saved bool) error
 // StopSync turns sync off here. Both copies stay.
 StopSync(ctx context.Context) error
 // DeleteServerCopy deletes this household from the server for good and turns sync off. It is
-// refused with ProblemOtherName at "name" as Files.Erase is. The data on this device stays.
+// refused with ProblemOtherName at "name" as Files.Erase is, and after 15 seconds without an answer with
+// ProblemSilentDelete; sync then stays on. The data on this device stays.
 DeleteServerCopy(ctx context.Context, name string) error
 
 // Plan returns what this device knows about the subscription to CashFlux Cloud. It never waits for
