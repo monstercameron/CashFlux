@@ -4,6 +4,25 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: round 8, Organization, Studio and system; server, sync and tests
+
+Money back is decided in one place, `internal/moneyback`. The mark is only set when a payment is filed anew, because a
+payment without it can be somebody's own choice. A bulk edit still passes over money that came in when the category is
+for spending, and a regular item that comes in stays income, because the plans expect it as income.
+
+Opening another household compares the change cursor in the same transaction and begins again, up to five times: before,
+a payment entered in between was in neither household. The settings that a join leaves behind come from one table that
+is tied to the kernel's list of recorded values. Random joins found a fault of loading, not of joining: accounts without
+a currency.
+
+Guards of the server's sync were taken out one by one. Eight of 17 went unnoticed and have tests now. Still open, with
+the owner of sync: a list of losses made from Activity cannot name what Activity leaves out, conversations and tiles.
+
+"Test & build" could not end on GitHub: the tests of `internal/webui` grew to 18 GB. Every window that a test opened
+built all texts in every language again, and none was freed. They share one copy now. In a browser the app is opened
+once, so nobody who uses it had this. The daily run for data races had been red behind the green runs of the pushes
+after it, which had tested nothing; now it is repeated until it has passed.
+
 ## 2026-12-28: Round 8, daily money
 The random households with bills had only ever kept their books in dollars and paid in four rhythms. With yen, dinar and the four rarer rhythms they found two faults that had nothing to do with currency: a payment was looked for only when payments or bills changed, not when a due date was skipped, and one look did not find all that a second one did. A raw text key on a page led to a test that goes over every value of every choice on all pages; it found two more.
 

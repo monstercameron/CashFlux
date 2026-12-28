@@ -56,6 +56,8 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- The page tests share one copy of the app's texts, and the daily run for data races is repeated until it has passed.
+- The kernel adds the taxes to the next loan payment, and names the fast ways to open a page.
 - Money that comes in under a category for spending counts as money back, unless you switch that off.
 - The tests on GitHub have half an hour for each package.
 - The assistant is asked to write days in your date style.
@@ -138,6 +140,19 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- In a month's plan, a refused amount leaves the newest plan on the page.
+- The button for an account's currency says the account's present name.
+- An alert that is no longer there has a title in words.
+- The export of an account names the households synced by the present app (#926).
+- The list for a spreadsheet in Settings names accounts and categories.
+- Joining a household that names no main currency writes the currency of its amounts down at once.
+- In households from older versions, an account without a currency has its balance again.
+- A window that cannot save no longer says "Changes saved": it says that the change is only in this window, and keeps Undo.
+- Joining two households says before and after which settings are not taken over: first that round-ups, the monthly move of spare money and similar stop and where to set them up again, then the others by name.
+- An older bank file no longer books a pending payment without a word when a newer file already said that the bank called it off: the review asks.
+- The emergency pack shows the balances of today, a minus for money owed, and no balance where none is known.
+- What you enter while a backup, a copy, the sample or another workspace opens is kept.
+- Money that comes in under a category for spending is money back, also when a rule, a workflow, the review or a bank file puts it there. The review of an import shows it, and you can say that it is income.
 - Setup proposes an everyday account for paying a bill, never a card when there is a cash account.
 - The form of a bill offers and names every four weeks and twice a year.
 - A payment is connected with its bill at once, also right after an older due date is skipped or marked as paid. Before, a paid bill could be asked for until the next day, and "You can spend" was too low.
