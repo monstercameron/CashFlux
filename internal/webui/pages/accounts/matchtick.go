@@ -153,9 +153,13 @@ func (m *match) list(ctx context.Context) h.Node {
 		return fmt.Sprint(m.lines(now, order.Peek()))
 	}
 	return h.Key(lines, func(ctx context.Context, _ string) h.Node {
+		// A list box to choose from must have a choice, or a screen reader has nothing to say about it.
+		if len(order.Peek()) == 0 {
+			return quiet(kit.Msg("web.accounts.match.nothing").Getter(ctx))
+		}
 		return widgets.List(ctx, widgets.ListOpts{
 			Common: kit.Common{ID: "ticks", Disabled: func(t *rx.Track) bool { return !m.now(t).CanEdit }}, Label: kit.Msg("web.accounts.match.list"), Divided: true,
-			Selection: widgets.SelectMultiple, Selected: selected, OnSelect: press, Items: m.items(ctx, order.Peek()), Empty: kit.Msg("web.accounts.match.nothing"),
+			Selection: widgets.SelectMultiple, Selected: selected, OnSelect: press, Items: m.items(ctx, order.Peek()),
 		})
 	})
 }

@@ -52,3 +52,16 @@ func TestAnAccountInHebrewLeavesItsAmountAsItIs(t *testing.T) {
 	s := open(t, app, api, "/accounts?open=transfer")
 	s.WaitFor("the name apart from its amount", func() bool { return strings.Contains(s.Text(), "\u2068חיסכון\u2069 (") })
 }
+
+// A list box without anything to choose is a fault for a screen reader. The sentence stands alone.
+func TestNothingToTickIsASentenceAndNoListBox(t *testing.T) {
+	app, api := household(t, checking())
+	s := open(t, app, api, "/accounts?match=checking")
+	s.Field("Last day").Change("2026-03-10")
+	enter(s, "Balance on that day", "1,400")
+	s.Press("button", "Next")
+	s.WaitFor("the sentence", has(s, "There is nothing to tick up to this day."))
+	if len(s.QueryAll(`[role="listbox"]`)) != 0 {
+		t.Error("there is a list box without a choice")
+	}
+}
