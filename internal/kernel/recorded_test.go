@@ -246,6 +246,7 @@ var loosePointers = map[string]string{
 	"transactions.sourceDocId":                   "says where the row came from, also when the file is gone",
 	"documents.checkpointId":                     "a backup on this device",
 	"realizedsales.holdingId":                    "a position that was sold is gone",
+	"transactions.holdingId":                     "a dividend stays when its holding is sold or removed",
 	"realizedsales.closed.id":                    "the position as it was",
 	"realizedsales.closed.accountId":             "the position as it was",
 	"realizedsales.closed.lots.id":               "the position as it was",
