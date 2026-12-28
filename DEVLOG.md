@@ -4,6 +4,14 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: round 8, code of magazine quality
+
+The first round of this dimension: 73 commits, 40 packages read and repaired, 40 read with nothing to change. Long
+calculations were split and copied rules put in one place. The old code stayed beside the new for a moment and both ran
+on random books. Tests that read the source of other packages are found by no list of dependents: twice such a test went
+red that way, so they are run by name now. `deadcode` does not see what a registry in an `init` function keeps alive: 76
+detectors and the texts of the old app ship without a page that uses them.
+
 ## 2026-12-28: round 8, the interest of a debt
 
 A card goal asked for the interest on top, because "paid off" stops at zero while a debt stands above its beginning.

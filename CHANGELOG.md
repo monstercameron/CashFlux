@@ -64,6 +64,7 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- Calculations for bills, budgets, credit health, goals, pay plans, unusual payments and what changed are written in small named steps. Their results are the same.
 - The example of an exchange rate fits the currency, such as "In JPY, such as 150" for a dollar.
 - In Settings, the group with Look, Alerts and AI is called "The app".
 - The page tests share one copy of the app's texts, and the daily run for data races is repeated until it has passed.
@@ -150,6 +151,9 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Repairing categories counts each repair once.
+- The alert about a missing exchange rate has a button to add it.
+- A file shared with the app is kept when you leave the page while it is being read.
 - The question about the direction of an amount in an import is right in Spanish.
 - Debt no longer charges a card's interest a second time once it is entered.
 - The interest of a card or loan with a bill leaves the money once: in everyday spending, in budgets and in what is left for goals.
