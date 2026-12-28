@@ -4,6 +4,7 @@ package reports
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -44,6 +45,11 @@ type keptView struct {
 
 func keep(t Time) keptTime {
 	return keptTime{Kind: t.Kind, Months: t.Months, From: keepDay(t.From), To: keepDay(t.To)}
+}
+
+// check refuses days that cannot be read again.
+func (t Time) check() error {
+	return errors.Join(kernel.CheckDay("from", t.From), kernel.CheckDay("to", t.To))
 }
 
 func keepDay(day time.Time) string {

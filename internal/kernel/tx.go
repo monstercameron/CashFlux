@@ -143,9 +143,9 @@ func sameRecord(a, b json.RawMessage) bool {
 // Put stages a record, creating or replacing it.
 func Put[T any](tx *Tx, c Collection[T], value T) error {
 	id := c.id(value)
-	raw, err := json.Marshal(value)
+	raw, err := encode(c.table, id, value)
 	if err != nil {
-		return fmt.Errorf("kernel: encode %s %q: %w", c.table, id, err)
+		return err
 	}
 	return tx.stage(c.table, id, raw)
 }
@@ -170,10 +170,10 @@ func Create[T any](tx *Tx, c Collection[T], value T, ignoring ...func(*T)) error
 		clear(&existing)
 		clear(&value)
 	}
-	a, errA := json.Marshal(existing)
-	b, errB := json.Marshal(value)
+	a, errA := encode(c.table, id, existing)
+	b, errB := encode(c.table, id, value)
 	if err := errors.Join(errA, errB); err != nil {
-		return fmt.Errorf("kernel: encode %s %q: %w", c.table, id, err)
+		return err
 	}
 	if !bytes.Equal(a, b) {
 		return recordError(ErrExists, c.table, id)

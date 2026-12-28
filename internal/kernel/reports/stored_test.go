@@ -211,3 +211,20 @@ func TestDamagedValuesAreAnError(t *testing.T) {
 		}
 	}
 }
+
+// A day that could not be read again would leave Reports closed for good.
+func TestADayThatCannotBeReadAgainIsRefused(t *testing.T) {
+	_, api := household(t)
+	far := time.Date(12026, time.March, 1, 0, 0, 0, 0, time.UTC)
+	for _, days := range []reports.Time{{Kind: reports.Days, From: far, To: far}, {Kind: reports.Days, From: on(3, 1), To: far}} {
+		_, chosen := api.Choose(t.Context(), days, reports.Nothing)
+		_, saved := api.SaveView(t.Context(), "v", "Far away", reports.View{Time: days})
+		for _, err := range []error{chosen, saved} {
+			var invalid *kernel.InvalidError
+			if !errors.As(err, &invalid) || invalid.Problems[0].Code != kernel.ProblemDay {
+				t.Errorf("got %v, want %s", err, kernel.ProblemDay)
+			}
+		}
+	}
+	page(t, api, reports.View{})
+}

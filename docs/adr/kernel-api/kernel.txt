@@ -14,6 +14,7 @@ const ManageMembers
 const MergesKey
 const NoObstacle
 const NoValues
+const ProblemDay
 const ProblemUndo
 const SettingsTable
 const TooOld
@@ -81,6 +82,7 @@ func ByID[T any](r Reader, c Collection[T]) (map[string]T, error)
 func Cached[T any](r Reader, name, key string, deps []string, copyVal func(T) T, build func() (T, error)) (T, error)
 func CauseOf(ctx context.Context) (Cause, bool)
 func CheckCachedDeps[T any](ctx context.Context, k *Kernel, read func(Reader) (T, error)) (T, []CheckedCall, error)
+func CheckDay(field string, day time.Time) error
 func ClearValue(tx *Tx, space Keyspace, name string) error
 func Create[T any](tx *Tx, c Collection[T], value T, ignoring ...func(*T)) error
 func Delete[T any](tx *Tx, c Collection[T], id string) (bool, error)

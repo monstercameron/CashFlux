@@ -108,6 +108,9 @@ func (s service) SetPayday(ctx context.Context, day time.Time) (kernel.Receipt, 
 		if day.IsZero() {
 			return setGrid(tx, "payCycleAnchor", nil, func(p *prefs.Prefs) { p.PayCycleAnchor = "" })
 		}
+		if err := kernel.CheckDay("payday", day); err != nil {
+			return err
+		}
 		text := dateutil.DayStart(day).Format(time.DateOnly)
 		return setGrid(tx, "payCycleAnchor", text, func(p *prefs.Prefs) { p.PayCycleAnchor = text })
 	})

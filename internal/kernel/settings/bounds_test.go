@@ -6,6 +6,7 @@ import (
 	"errors"
 	"math"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
@@ -62,5 +63,15 @@ func TestSettingsRefuseAmountsAboveMax(t *testing.T) {
 	// Boundary: SetAILimit at MaxMinor succeeds.
 	if _, err := api.SetAILimit(t.Context(), &atMax); err != nil {
 		t.Fatalf("SetAILimit at MaxMinor: %v", err)
+	}
+}
+
+// A payday that could not be read again would close every page that counts pay periods.
+func TestAPaydayThatCannotBeReadAgainIsRefused(t *testing.T) {
+	_, api, _ := household(t)
+	_, err := api.SetPayday(t.Context(), time.Date(12026, time.March, 1, 0, 0, 0, 0, time.UTC))
+	var invalid *kernel.InvalidError
+	if !errors.As(err, &invalid) || invalid.Problems[0].Field != "payday" || invalid.Problems[0].Code != kernel.ProblemDay {
+		t.Errorf("got %v, want %s", err, kernel.ProblemDay)
 	}
 }

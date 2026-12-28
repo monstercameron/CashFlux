@@ -3,9 +3,12 @@
 package kernel
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
+	"time"
 )
 
 // The kinds of failure a caller can act on. Test for them with errors.Is.
@@ -73,6 +76,34 @@ func (p *Problems) Err() error {
 		return nil
 	}
 	return &InvalidError{Problems: p.list}
+}
+
+// ProblemDay means that a day cannot be kept, because its year does not have four digits.
+const ProblemDay = "kernel.problem.day"
+
+// CheckDay refuses a day that cannot be kept, at the field it was entered in. Records are checked when they
+// are staged, so this is for a day that a command keeps as text. A zero day is none and passes.
+func CheckDay(field string, day time.Time) error {
+	if year := day.Year(); year >= 1 && year <= 9999 {
+		return nil
+	}
+	return &InvalidError{Problems: []Problem{{Field: field, Code: ProblemDay}}}
+}
+
+// encode returns a record as it is stored. A day that cannot be written is the fault of whoever entered it
+// and not of the app, so it is refused like any other input.
+func encode(table, id string, value any) (json.RawMessage, error) {
+	raw, err := json.Marshal(value)
+	for cause := err; cause != nil; cause = errors.Unwrap(cause) {
+		failed, ok := cause.(*json.MarshalerError)
+		if ok && (failed.Type == reflect.TypeFor[time.Time]() || failed.Type == reflect.TypeFor[*time.Time]()) {
+			return nil, &InvalidError{Problems: []Problem{{Code: ProblemDay}}}
+		}
+	}
+	if err != nil {
+		return nil, fmt.Errorf("kernel: encode %s %q: %w", table, id, err)
+	}
+	return raw, nil
 }
 
 // recordError names the record an error is about. It never includes the record's contents.

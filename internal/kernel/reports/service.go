@@ -228,6 +228,9 @@ func (s *service) do(ctx context.Context, name string, needs kernel.Access, plan
 
 func (s *service) Choose(ctx context.Context, time Time, against Against) (kernel.Receipt, error) {
 	return s.do(ctx, "reports.choose", kernel.EditOwn, func(tx *kernel.Tx, f *facts) error {
+		if err := time.check(); err != nil {
+			return err
+		}
 		return f.change(tx, func(own kept) (kept, error) {
 			own.Time, own.Against = keep(time), against
 			return own, nil
@@ -242,6 +245,9 @@ func (s *service) SaveView(ctx context.Context, viewID, name string, view View) 
 			problems.Add("name", ProblemName)
 		}
 		if err := problems.Err(); err != nil {
+			return err
+		}
+		if err := view.Time.check(); err != nil {
 			return err
 		}
 		view, err := f.settle(view)
