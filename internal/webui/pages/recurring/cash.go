@@ -44,7 +44,7 @@ func (p *page) cash(ctx context.Context, s rx.Getter[sheet]) h.Node {
 			}),
 			Choose:    p.openDay,
 			CanChoose: func(id string) bool { return len(p.data.Peek().fallsOn(id)) > 0 },
-			IsEmpty:   func(t *rx.Track) bool { return len(s(t).known()) == 0 },
+			IsEmpty:   func(t *rx.Track) bool { return len(s(t).Forecast.KnownDays()) == 0 },
 			Empty: &widgets.EmptyOpts{
 				Title: kit.Msg("web.recurring.cash.unknown"), Text: kit.Msg("web.recurring.cash.unknownText"), HeadingLevel: 3, Compact: true,
 				Actions: []widgets.Action{{ID: "rates", Label: kit.Msg("web.recurring.cash.rates"), Variant: kit.Outline, Href: "/settings?view=currencies"}},
@@ -52,14 +52,14 @@ func (p *page) cash(ctx context.Context, s rx.Getter[sheet]) h.Node {
 			Picture: design.LinePicture(design.LineOpts{
 				Line: func(t *rx.Track) []design.DayAmount {
 					if _, moved, ok := p.trial.moved(t); ok {
-						return amounts(moved.Days[:min(len(s(t).known()), len(moved.Days))])
+						return amounts(moved.Days[:min(len(s(t).Forecast.KnownDays()), len(moved.Days))])
 					}
-					return amounts(s(t).known())
+					return amounts(s(t).Forecast.KnownDays())
 				},
 				// While a payment is tried on another day, the line as it is planned stays behind it.
 				Other: func(t *rx.Track) []design.DayAmount {
 					if _, _, ok := p.trial.moved(t); ok {
-						return amounts(s(t).known())
+						return amounts(s(t).Forecast.KnownDays())
 					}
 					return nil
 				},
@@ -69,7 +69,7 @@ func (p *page) cash(ctx context.Context, s rx.Getter[sheet]) h.Node {
 					}
 					return ""
 				}),
-				Start: func(t *rx.Track) money.Money { return s(t).before() },
+				Start: func(t *rx.Track) money.Money { return s(t).Forecast.Opens() },
 				Keep:  func(t *rx.Track) money.Money { return s(t).Opening.Keep },
 				Mark:  func(t *rx.Track) *design.LineMark { return p.lowest(ctx, t, s(t)) },
 				Drops: func(t *rx.Track) []design.LineDrop { return p.drops(t, s(t)) },
@@ -107,7 +107,7 @@ func (p *page) cashTitle(ctx context.Context, t *rx.Track, s sheet) string {
 	case o.Case == recurring.CaseRunsOut:
 		return say("web.recurring.cash.below", o.Short.Day, o.ShortAfter)
 	case o.Low.Day.Equal(s.Today):
-		if income := s.income(); income != nil {
+		if income := s.Forecast.Income(); income != nil {
 			return i18n.T(ctx, "web.recurring.cash.today.until", i18n.Str("income", income.Name), i18n.Str("on", onDay(ctx, income.Day, s.Today)))
 		}
 		return say("web.recurring.cash.today", o.Low.Day, "")
@@ -115,53 +115,16 @@ func (p *page) cashTitle(ctx context.Context, t *rx.Track, s sheet) string {
 	return say("web.recurring.cash.least", o.Low.Day, o.LowAfter)
 }
 
-// income is the next one, which lifts the line. Nil when none is in reach.
-func (s sheet) income() *recurring.Due {
-	i := slices.IndexFunc(s.Forecast.Events, func(due recurring.Due) bool { return isIncome(due) && due.Day.Equal(s.Forecast.NextIncome) })
-	if i < 0 {
-		return nil
-	}
-	return &s.Forecast.Events[i]
-}
-
-// stop is the first payment without an exchange rate. From its day on nobody knows the balance.
-func (s sheet) stop() *recurring.Due {
-	if i := slices.IndexFunc(s.Forecast.Events, func(due recurring.Due) bool { return due.Value == nil }); i >= 0 {
-		return &s.Forecast.Events[i]
-	}
-	return nil
-}
-
-// known are the days whose balance counts everything.
-func (s sheet) known() []recurring.Balance {
-	days := s.Forecast.Days
-	if stop := s.stop(); stop != nil {
-		if i := slices.IndexFunc(days, func(day recurring.Balance) bool { return !day.Day.Before(stop.Day) }); i >= 0 {
-			return days[:i]
-		}
-	}
-	return days
-}
-
 // cashNotes say what the line counts, and why it is shorter than the time the answer is about.
 func cashNotes(ctx context.Context, s sheet) []design.Sentence {
 	var out []design.Sentence
-	if stop := s.stop(); stop != nil && len(s.known()) > 0 {
+	if stop := s.Forecast.StopsAt(); stop != nil && len(s.Forecast.KnownDays()) > 0 {
 		out = append(out, design.Say("web.recurring.cash.ends", design.Word("on", onDay(ctx, stop.Day, s.Today)), design.Word("bill", stop.Name), design.Word("currency", stop.Amount.Currency)))
 	}
 	if s.look.filtered() {
 		out = append(out, design.Say("web.recurring.cash.whole"))
 	}
 	return out
-}
-
-// before is the height at which the line starts. With an overdrawn account that is not one figure of
-// the kernel, so the line starts at the end of today.
-func (s sheet) before() money.Money {
-	if days := s.known(); len(days) > 0 && !s.Forecast.Overdrawn.Amount.IsZero() {
-		return days[0].Amount
-	}
-	return s.Forecast.Start.Amount
 }
 
 // lowest marks the day the title is about.
@@ -183,7 +146,7 @@ func (p *page) lowest(ctx context.Context, t *rx.Track, s sheet) *design.LineMar
 	case recurring.CaseUnderKeep, recurring.CaseTight:
 		out.Tone = design.Watch
 	}
-	if !slices.ContainsFunc(s.known(), func(day recurring.Balance) bool { return day.Day.Equal(out.Day) }) {
+	if !slices.ContainsFunc(s.Forecast.KnownDays(), func(day recurring.Balance) bool { return day.Day.Equal(out.Day) }) {
 		return nil
 	}
 	return &out

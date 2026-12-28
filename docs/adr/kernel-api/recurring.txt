@@ -74,6 +74,10 @@ const WaitsEnds
 const WaitsPaidOff
 func (d Detail) Coming() []Due
 func (d Due) NewPrice(paid money.Money) bool
+func (f Forecast) Income() *Due
+func (f Forecast) KnownDays() []Balance
+func (f Forecast) Opens() money.Money
+func (f Forecast) StopsAt() *Due
 func (f Found) Charge(id string) Charge
 func (i Item) InUse() bool
 func BookDue(tx *kernel.Tx) (int, error)

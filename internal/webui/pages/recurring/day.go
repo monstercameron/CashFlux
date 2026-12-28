@@ -54,7 +54,7 @@ func (p *page) day(ctx context.Context) h.Node {
 		func(ctx context.Context) h.Node {
 			return says(ctx, func(t *rx.Track) []design.Sentence {
 				s := p.now(t)
-				for _, balance := range s.known() {
+				for _, balance := range s.Forecast.KnownDays() {
 					if balance.Day.Equal(day) {
 						tone := design.Plain
 						if balance.Amount.IsNegative() {
