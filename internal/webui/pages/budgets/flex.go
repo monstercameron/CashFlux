@@ -121,7 +121,12 @@ type everydayDraft struct {
 }
 
 func (p *plan) everyday(ctx context.Context) h.Node {
-	page := p.data.Peek()
+	return design.Anew(ctx, design.Field(p.data, func(page budgets.Page) budgets.Page { return page }), func(a, b budgets.Page) bool {
+		return a.From.Equal(b.From) && a.Base == b.Base && design.Same(a.Pool, b.Pool)
+	}, p.everydayForm)
+}
+
+func (p *plan) everydayForm(ctx context.Context, page budgets.Page) h.Node {
 	draft := everydayDraft{For: always}
 	if pool := page.Pool; pool != nil {
 		// Monthly, not Target: that is only the part of the days in view.
@@ -135,7 +140,7 @@ func (p *plan) everyday(ctx context.Context) h.Node {
 	month := i18n.Str("month", design.Month(page.From))
 	length := []kit.Option{{Value: once, Label: kit.Msg("web.budgets.all.once", month)}, {Value: always, Label: kit.Msg("web.budgets.all.always", month)}}
 	return design.Editor(ctx, design.EditorOpts[everydayDraft]{
-		Initial: draft, Close: p.close,
+		Initial: draft, Stored: page.Pool != nil, Close: p.close,
 		Fields: func(model *validate.TypedForm[everydayDraft]) []widgets.FormField[everydayDraft] {
 			return []widgets.FormField[everydayDraft]{design.AmountInput(model,
 				widgets.Field{Name: "amount", Label: kit.Msg("web.budgets.flex.amount"), Help: kit.Msg("web.budgets.flex.help")},

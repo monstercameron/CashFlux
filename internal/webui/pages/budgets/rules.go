@@ -4,7 +4,6 @@ package budgets
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -116,10 +115,9 @@ func (p *plan) incomeSection(ctx context.Context, now rx.Getter[budgets.Rules]) 
 	}
 	return design.PanelSection(ctx, kit.Msg("web.budgets.rules.income"), kit.Text{},
 		h.If(hasPay, func(ctx context.Context) h.Node { return p.paySuggestion(ctx, now) }),
-		// The form takes its values when it is drawn, so an income that is removed or brought back draws it anew.
-		h.Key(func(t *rx.Track) string { return fmt.Sprint(now(t).Income) }, func(ctx context.Context, _ string) h.Node {
-			return p.income(ctx, now(rx.Untracked()))
-		}),
+		design.Anew(ctx, now, func(a, b budgets.Rules) bool {
+			return design.Same(a.Income, b.Income) && design.Same(a.Sources, b.Sources)
+		}, p.income),
 		h.If(typed, func(ctx context.Context) h.Node { return p.typedIncome(ctx, now) }),
 	)
 }
@@ -148,7 +146,7 @@ func (p *plan) paySuggestion(ctx context.Context, now rx.Getter[budgets.Rules]) 
 
 func (p *plan) income(ctx context.Context, start budgets.Rules) h.Node {
 	return design.Editor(ctx, design.EditorOpts[incomeDraft]{
-		Initial: incomeOf(start.Income), Close: p.close, SaveLabel: kit.Msg("web.budgets.rules.save"), Saved: kit.Msg("web.budgets.rules.saved"),
+		Initial: incomeOf(start.Income), Stored: true, Close: p.close, SaveLabel: kit.Msg("web.budgets.rules.save"), Saved: kit.Msg("web.budgets.rules.saved"),
 		Fields: func(m *validate.TypedForm[incomeDraft]) []widgets.FormField[incomeDraft] {
 			return incomeFields(m, start.Sources)
 		},
@@ -210,9 +208,9 @@ func (p *plan) classes(ctx context.Context) h.Node {
 		},
 		func(ctx context.Context) h.Node {
 			return design.TreeSelectList(ctx, kit.Msg("web.budgets.classes.title"),
-				h.ForSlice(items, func(c budgets.CategoryClass) string { return c.ID }, func(a, b budgets.CategoryClass) bool { return a == b },
+				h.ForSlice(items, func(c budgets.CategoryClass) budgets.CategoryClass { c.Class = ""; return c }, func(a, b budgets.CategoryClass) bool { return a == b },
 					func(ctx context.Context, item rx.Read[budgets.CategoryClass], index rx.Read[int]) h.Node {
-						category := item.Peek()
+						category := item.Peek() // its key has everything but the class
 						saved := design.NewSaved(ctx, design.SavedOpts[string]{
 							Value: func(t *rx.Track) string { return string(item.Get(t).Class) },
 							Save: func(ctx context.Context, class string) (kernel.Receipt, error) {

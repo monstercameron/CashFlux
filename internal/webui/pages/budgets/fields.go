@@ -71,17 +71,14 @@ func (f budgetForm) usualHintField(m *validate.TypedForm[draft]) widgets.FormFie
 					also: fmt.Sprint(d.Also), tags: fmt.Sprint(d.Tags), saving: d.Saving,
 				}
 			}
-			res := rx.NewResourceSource(ctx, nowKey, func(ctx context.Context, _ key) (*money.Money, error) {
-				return f.usualAmount(ctx, m.Peek())
-			}, rx.WithKeepPrevious[*money.Money]())
-			design.Loading(ctx, res.IsLoading)
+			res := design.ReadBy(ctx, nowKey, func(ctx context.Context, _ key) (*money.Money, error) { return f.usualAmount(ctx, m.Peek()) })
 			hasUsual := func(t *rx.Track) bool {
-				u, ok := res.Data(t)
+				u, ok := res.Get(t)
 				return ok && u != nil && u.IsPositive()
 			}
 			return h.If(hasUsual, func(ctx context.Context) h.Node {
 				useAmount := func() {
-					u, ok := res.Data(rx.Untracked())
+					u, ok := res.Get(rx.Untracked())
 					if !ok || u == nil {
 						return
 					}
@@ -92,7 +89,7 @@ func (f budgetForm) usualHintField(m *validate.TypedForm[draft]) widgets.FormFie
 				}
 				return design.FieldHintRow(ctx,
 					h.Span(h.Text(func(t *rx.Track) string {
-						u, ok := res.Data(t)
+						u, ok := res.Get(t)
 						if !ok || u == nil {
 							return ""
 						}
@@ -102,7 +99,7 @@ func (f budgetForm) usualHintField(m *validate.TypedForm[draft]) widgets.FormFie
 						Common:  kit.Common{ID: "use-usual", Size: kit.SizeSm, Attrs: []h.Item{design.FlushStart()}},
 						Variant: kit.Ghost,
 						Label: kit.Fn(func(t *rx.Track) string {
-							u, ok := res.Data(t)
+							u, ok := res.Get(t)
 							if !ok || u == nil {
 								return ""
 							}

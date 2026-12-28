@@ -43,11 +43,8 @@ func (p *page) iconsDrawer(ctx context.Context) h.Node {
 					return p.iconsReview(ctx, proposals, ticked)
 				},
 				func(ctx context.Context) h.Node {
-					return h.Key(func(t *rx.Track) string {
-						o := now(t)
-						return string(o.Blocked) + string(o.Agreed)
-					}, func(ctx context.Context, _ string) h.Node {
-						return p.iconsOffer(ctx, now(rx.Untracked()), offer.Reload, busy, wrong, asked, proposals, ticked)
+					return design.Anew(ctx, now, nil, func(ctx context.Context, o categories.Offer) h.Node {
+						return p.iconsOffer(ctx, o, offer.Reload, busy, wrong, asked, proposals, ticked)
 					})
 				})
 		},

@@ -85,14 +85,8 @@ func (p *plan) chore(ctx context.Context, out *record) (err error) {
 // follow returns what the drawer shows, as it changes. The drawer slides out after its panel has
 // left the address, and keeps what it showed until then.
 func (p *plan) follow(ctx context.Context) rx.Getter[record] {
-	last := rx.NewEqual(p.opened.Peek(), nil)
-	at := last.Peek().panel
-	rx.WatchSync(ctx, func(t *rx.Track) {
-		if now, _ := p.opened.Get(t); now.panel == at && now.err == nil {
-			last.Set(now)
-		}
-	})
-	return last.Get
+	at := p.opened.Peek().panel
+	return p.opened.Follow(ctx, func(r record) bool { return r.panel == at && r.err == nil })
 }
 
 // drawer shows what the address opens. When one drawer follows another, the first stays until the
@@ -114,38 +108,50 @@ func (p *plan) drawer(ctx context.Context) h.Node {
 		Close: p.close,
 		Title: func(key string) kit.Text { return p.drawerTitle(ctx, panelOf(key)) },
 		Body: func(ctx context.Context, key string, _ func()) h.Node {
-			at, loaded := panelOf(key), p.opened.Peek()
-			switch {
-			case at.id == savingID:
+			switch at := panelOf(key); at.id {
+			case savingID:
 				return p.savings(ctx)
-			case at.id == everydayID:
+			case everydayID:
 				return p.everyday(ctx)
-			case at.id == adjustID:
+			case adjustID:
 				return p.adjusting(ctx, p.asked(rx.Untracked()))
-			case errors.Is(loaded.err, kernel.ErrNotFound):
-				return design.Gone(ctx, p.close)
-			case loaded.err != nil:
-				return p.failed(ctx, loaded.err)
 			}
-			switch {
-			case at.id == planID:
-				return p.planning(ctx, loaded)
-			case at.id == closeID:
-				return p.closing(ctx)
-			case at.id == rulesID:
-				return p.rules(ctx)
-			case at.id == classesID:
-				return p.classes(ctx)
-			case at.adds():
-				return p.adding(ctx, loaded)
-			case at.verb == editVerb:
-				return p.editing(ctx, loaded)
-			case at.verb == coverVerb:
-				return p.moving(ctx, loaded)
-			}
-			return p.budget(ctx)
+			now := p.opened.Follow(ctx, func(r record) bool { return r.panel.key() == key })
+			return design.Anew(ctx, now, alike, p.opens)
 		},
 	})
+}
+
+// alike reports two answers for which a drawer that is open is not drawn again: what is read keeps up by itself.
+func alike(a, b record) bool {
+	forms := a.panel.adds() || a.panel.verb == editVerb || a.panel.verb == coverVerb
+	empty := len(a.proposal.Rows) == 0 && len(b.proposal.Rows) == 0
+	return design.StillThere(a.err, b.err) && empty == (len(a.proposal.Rows) == 0 || len(b.proposal.Rows) == 0) && (!forms || design.Same(a, b))
+}
+
+// opens is what the drawer shows of an answer.
+func (p *plan) opens(ctx context.Context, loaded record) h.Node {
+	switch at := loaded.panel; {
+	case errors.Is(loaded.err, kernel.ErrNotFound):
+		return design.Gone(ctx, p.close)
+	case loaded.err != nil:
+		return p.failed(ctx, loaded.err)
+	case at.id == planID:
+		return p.planning(ctx, loaded)
+	case at.id == closeID:
+		return p.closing(ctx)
+	case at.id == rulesID:
+		return p.rules(ctx)
+	case at.id == classesID:
+		return p.classes(ctx)
+	case at.adds():
+		return p.adding(ctx, loaded)
+	case at.verb == editVerb:
+		return p.editing(ctx, loaded)
+	case at.verb == coverVerb:
+		return p.moving(ctx, loaded)
+	}
+	return p.budget(ctx)
 }
 
 func (p *plan) drawerTitle(ctx context.Context, at panel) kit.Text {

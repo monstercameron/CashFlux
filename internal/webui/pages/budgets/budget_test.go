@@ -155,21 +155,33 @@ func TestChangeAnAmount(t *testing.T) {
 	}
 }
 
-func TestSomebodyElseChangedTheBudget(t *testing.T) {
-	app, api := household(t)
-	s := open(t, app, api, "/budgets?edit=food")
-	s.WaitFor("the form", func() bool { return s.Field("Amount").Value() == "600.00" })
+// changeFood saves another limit for Food, as somebody does in another window.
+func changeFood(t *testing.T, api budgets.API, limit int64) {
+	t.Helper()
 	form, err := api.Form(t.Context(), "food", date(3, 1))
 	if err != nil {
 		t.Fatal(err)
 	}
-	form.Amount = usd(70000)
+	form.Amount = usd(limit)
 	if _, err := api.Edit(t.Context(), budgets.Edit{Draft: form.Draft, Stamp: form.Stamp}); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestSomebodyElseChangedTheBudget(t *testing.T) {
+	app, api := household(t)
+	s := open(t, app, api, "/budgets?edit=food")
+	s.WaitFor("the form", func() bool { return s.Field("Amount").Value() == "600.00" })
+	changeFood(t, api, 70000)
+	s.WaitFor("the new amount, which nobody typed over", func() bool { return s.Field("Amount").Value() == "700.00" })
 	enter(s, "Amount", "650")
+	changeFood(t, api, 80000)
+	s.WaitFor("what changed meanwhile", has(s, "$800"))
 	inDrawer(s, "Save budget")
 	s.WaitFor("the question", has(s, "Use mine", "Use theirs"))
+	if limit := line(t, api, budgets.View{}, "food").Limit; limit != usd(80000) {
+		t.Errorf("the budget is %v before anybody has answered", limit)
+	}
 	s.Press("button", "Use mine")
 	s.WaitFor("my amount", func() bool { return line(t, api, budgets.View{}, "food").Limit == usd(65000) })
 }

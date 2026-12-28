@@ -198,9 +198,12 @@ func (p *plan) leftGoal(ctx context.Context, open rx.Getter[record]) h.Node {
 	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {
 			none := kit.Option{Value: "", Label: kit.Msg("web.budgets.close.noGoal")}
-			return kit.Select(ctx, kit.SelectOpts{
-				Common: kit.Common{ID: "leftover-goal", Description: kit.Fn(room)}, Label: kit.Msg("web.budgets.close.goal"),
-				Value: chosen.Signal(), OnChange: chosen.Change, Options: append([]kit.Option{none}, choices(now(rx.Untracked()).Goals)...),
+			goals := func(t *rx.Track) []budgets.Choice { return now(t).Goals }
+			return design.Anew(ctx, goals, nil, func(ctx context.Context, goals []budgets.Choice) h.Node {
+				return kit.Select(ctx, kit.SelectOpts{
+					Common: kit.Common{ID: "leftover-goal", Description: kit.Fn(room)}, Label: kit.Msg("web.budgets.close.goal"),
+					Value: chosen.Signal(), OnChange: chosen.Change, Options: append([]kit.Option{none}, choices(goals)...),
+				})
 			})
 		},
 		func(context.Context) h.Node {

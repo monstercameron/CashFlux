@@ -25,6 +25,8 @@ type record struct {
 	form    categories.Form
 	// choices are all categories for a merge, and otherwise those nothing uses.
 	choices []categories.Choice
+	// edits says that this person may change the categories.
+	edits bool
 	// err says why there is nothing to show.
 	err error
 }
@@ -58,14 +60,8 @@ func (p *page) record(ctx context.Context, at panel) (record, error) {
 // follow returns what the drawer shows, as it changes. The drawer slides out after its panel has
 // left the address, and keeps what it showed until then.
 func (p *page) follow(ctx context.Context) rx.Getter[record] {
-	last := rx.NewEqual(p.opened.Peek(), nil)
-	at := last.Peek().panel
-	rx.WatchSync(ctx, func(t *rx.Track) {
-		if now, _ := p.opened.Get(t); now.panel == at && now.err == nil {
-			last.Set(now)
-		}
-	})
-	return last.Get
+	at := p.opened.Peek().panel
+	return p.opened.Follow(ctx, func(r record) bool { return r.panel == at && r.err == nil })
 }
 
 // drawer shows a category or a form. When one follows another, the first stays until the second has
@@ -84,23 +80,33 @@ func (p *page) drawer(ctx context.Context) h.Node {
 		Close: p.close,
 		Title: func(key string) kit.Text { return p.drawerTitle(ctx, panelOf(key)) },
 		Body: func(ctx context.Context, key string, _ func()) h.Node {
-			at, loaded := panelOf(key), p.opened.Peek()
-			switch {
-			case errors.Is(loaded.err, kernel.ErrNotFound):
-				return design.Gone(ctx, p.close)
-			case loaded.err != nil:
-				return p.failed(ctx, loaded.err, p.opened.Reload)
-			case at.changes() && !p.canEdit(rx.Untracked()):
-				return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx)})
+			opened := p.opened.Follow(ctx, func(r record) bool { return r.panel.key() == key })
+			now := func(t *rx.Track) record {
+				out := opened(t)
+				out.edits = p.canEdit(t)
+				return out
 			}
-			return p.shown(ctx, loaded)
+			return design.Anew(ctx, now, alike, p.shown)
 		},
 	})
+}
+
+// alike reports two answers for which a drawer that is open is not drawn again: what is read keeps up by itself.
+func alike(a, b record) bool {
+	at := a.panel
+	reads := at.verb == openVerb && at.id != design.OpenNew && at.id != mergeID && at.id != unusedID
+	return design.StillThere(a.err, b.err) && a.edits == b.edits && (reads || design.Same(a, b))
 }
 
 func (p *page) shown(ctx context.Context, open record) h.Node {
 	at := open.panel
 	switch {
+	case errors.Is(open.err, kernel.ErrNotFound):
+		return design.Gone(ctx, p.close)
+	case open.err != nil:
+		return p.failed(ctx, open.err, p.opened.Reload)
+	case at.changes() && !open.edits:
+		return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx)})
 	case at.verb == mergeVerb:
 		return p.merging(ctx, open)
 	case at.verb == editVerb:

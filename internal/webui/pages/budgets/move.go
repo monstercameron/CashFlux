@@ -89,6 +89,7 @@ func (p *plan) moving(ctx context.Context, open record) h.Node {
 	return design.Editor(ctx, design.EditorOpts[move]{
 		Answer:    func(t *rx.Track) []design.Sentence { return v.opening(ctx, t) },
 		Initial:   start,
+		Suggested: true,
 		Close:     back,
 		SaveLabel: kit.Fn(func(t *rx.Track) string { return v.buttonLabel(ctx, t) }),
 		Saved:     kit.Msg("web.budgets.move.done"),

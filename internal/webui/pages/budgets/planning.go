@@ -90,24 +90,11 @@ func (p *plan) planning(ctx context.Context, open record) h.Node {
 	}
 	v := &planner{
 		plan: p, asked: open.asked, base: first.Total.Amount.Currency, do: design.NewCommand(ctx),
-		draft: planDraft{Start: string(p.startOf()), Give: []string{}},
 		typed: rx.NewEqual(map[string]*money.Money{}, func(a, b map[string]*money.Money) bool { return reflect.DeepEqual(a, b) }),
 		parts: rx.NewEqual(map[string]budgets.PlanPart{}, func(a, b map[string]budgets.PlanPart) bool { return reflect.DeepEqual(a, b) }),
 	}
-	if first.Unassigned != nil {
-		v.rest = restOptions(first.Rows)
-	}
-	for _, row := range first.Rows {
-		if !row.New {
-			continue
-		}
-		v.without = append(v.without, kit.Option{Value: row.ID, Label: kit.Lit(row.Name)})
-		if row.Included {
-			v.draft.Give = append(v.draft.Give, row.ID)
-		}
-	}
-	v.startDraft = v.draft
-	v.startDraft.Give = slices.Clone(v.draft.Give)
+	v.offered(first)
+	v.draft = v.startDraft
 	v.draftSig = rx.NewEqual(v.draft, func(a, b planDraft) bool { return reflect.DeepEqual(a, b) })
 	v.saved = rx.New(false)
 	design.GuardDirty(ctx, func(t *rx.Track) bool {
@@ -117,6 +104,42 @@ func (p *plan) planning(ctx context.Context, open record) h.Node {
 	v.last = first
 	v.shown = design.ReadBy(ctx, v.ask.Get, v.propose)
 	return design.Load(ctx, design.LoadOpts[proposed]{Data: v.shown, Lines: 8, View: v.sheet})
+}
+
+// offered takes over what there is to choose from, and what is chosen until somebody chooses.
+func (v *planner) offered(from budgets.Proposal) {
+	v.rest, v.without, v.startDraft = nil, nil, planDraft{Start: string(v.plan.startOf()), Give: []string{}}
+	if from.Unassigned != nil {
+		v.rest = restOptions(from.Rows)
+	}
+	for _, row := range from.Rows {
+		if !row.New {
+			continue
+		}
+		v.without = append(v.without, kit.Option{Value: row.ID, Label: kit.Lit(row.Name)})
+		if row.Included {
+			v.startDraft.Give = append(v.startDraft.Give, row.ID)
+		}
+	}
+}
+
+// choices are the fields above the amounts.
+func (v *planner) choices(ctx context.Context) h.Node {
+	open := v.plan.follow(ctx)
+	now := func(t *rx.Track) budgets.Proposal { return open(t).proposal }
+	offers := func(p budgets.Proposal) (out []budgets.ProposalRow) {
+		for _, row := range p.Rows {
+			out = append(out, budgets.ProposalRow{ID: row.ID, Name: row.Name, New: row.New, Included: row.Included, CanTakeRest: row.CanTakeRest})
+		}
+		return out
+	}
+	same := func(a, b budgets.Proposal) bool {
+		return (a.Unassigned == nil) == (b.Unassigned == nil) && design.Same(offers(a), offers(b))
+	}
+	return design.Anew(ctx, now, same, func(ctx context.Context, from budgets.Proposal) h.Node {
+		v.offered(from)
+		return design.Worksheet(ctx, design.WorksheetOpts[planDraft]{Start: v.startDraft, Fields: v.fields, Tried: v.tried, Result: v.checkDraft})
+	})
 }
 
 func (v *planner) propose(ctx context.Context, ask *budgets.PlanAsk) (proposed, error) {
@@ -143,9 +166,7 @@ func (v *planner) sheet(ctx context.Context, now rx.Getter[proposed]) h.Node {
 		func(ctx context.Context) h.Node {
 			return design.RecordAnswer(ctx, func(t *rx.Track) []design.Sentence { return comesToProposed(ctx, now(t)) })
 		},
-		func(ctx context.Context) h.Node {
-			return design.Worksheet(ctx, design.WorksheetOpts[planDraft]{Start: v.draft, Fields: v.fields, Tried: v.tried, Result: v.checkDraft})
-		},
+		v.choices,
 		func(ctx context.Context) h.Node {
 			return design.AmountRows(ctx, design.AmountRowsOpts{
 				Label:        kit.Msg("web.budgets.next.amounts"),
