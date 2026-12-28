@@ -592,7 +592,7 @@ func edgeAccount(id, name string, cents int64) domain.Account {
 
 func newEdgeRig(t *testing.T, srv *edgeServer, cents int64, deviceID string) *edgeRig {
 	t.Helper()
-	app, err := appstate.New(io.Discard, false)
+	app, err := newTestApp(io.Discard, false)
 	if err != nil {
 		t.Fatal(err)
 	}

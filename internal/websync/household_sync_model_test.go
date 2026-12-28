@@ -545,7 +545,7 @@ func newModelRig(t *testing.T, householdName string) *modelRig {
 	mt := &modelTab{unitTab: ut}
 	drawer := newUnitDrawer(householdName)
 	lck := &unitLock{on: true, passcode: "secret-pass"}
-	app, err := appstate.New(nil, false)
+	app, err := newTestApp(nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -697,7 +697,7 @@ func (r *modelRig) assertAllLocalDataIntact() {
 
 func (r *modelRig) verifyPeerSeesAllExpected(ctx context.Context) {
 	r.t.Helper()
-	peerApp, err := appstate.New(nil, false)
+	peerApp, err := newTestApp(nil, false)
 	if err != nil {
 		r.t.Fatal(err)
 	}

@@ -186,7 +186,7 @@ func (b *beforeAppend) AppendChanges(ctx context.Context, req backendrpc.AppendC
 func TestSyncInterleavedAppendNeverSkipsOtherDevice(t *testing.T) {
 	srv := newMemBlobSyncServer()
 	scope := conflictcheckpoint.Scope{ServerID: "s", AccountID: "a", WorkspaceID: "w"}
-	now := time.Now().UTC()
+	now := time.Date(2026, 5, 14, 10, 0, 0, 0, time.UTC)
 	a, b := newAppDevice(t, srv, scope, "a", now, true), newAppDevice(t, srv, scope, "b", now, false)
 	a.sync(t, "seed")
 	b.sync(t, "join")

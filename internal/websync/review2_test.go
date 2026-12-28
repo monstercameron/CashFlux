@@ -484,19 +484,20 @@ type r2BootOpts struct {
 	autoSync    bool             // when true, After schedules real background runs
 	startLocked bool             // when true, simulate restart with locked disk before keeper.Open
 	setPasscode bool             // when true, initialize a fresh passcode on the lock
-	now         func() time.Time // optional per-device clock for skewed-clock and time-jump tests
+	now         func() time.Time // testNow, or another clock for skewed-clock and time-jump tests
 	kept        func(local, server []byte)
 }
 
 func bootR2Device(t *testing.T, ctx context.Context, srv *r2Server, devID string, opts r2BootOpts) *r2Device {
 	t.Helper()
-	app, err := appstate.New(io.Discard, false)
+	app, err := newTestApp(io.Discard, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if opts.now != nil {
-		app.SetClock(opts.now)
+	if opts.now == nil {
+		opts.now = testNow
 	}
+	app.SetClock(opts.now)
 	disk := opts.disk
 	if disk == nil {
 		disk = newR2Disk()
@@ -577,7 +578,7 @@ func bootR2Device(t *testing.T, ctx context.Context, srv *r2Server, devID string
 				syncer.Committed(c, r)
 			}
 		})},
-		Now:  time.Now,
+		Now:  opts.now,
 		Salt: func() (string, error) { return devID + "-salt-" + strconv.FormatInt(saltSeq.Add(1), 10), nil },
 	})
 	place.WithKey(lck)

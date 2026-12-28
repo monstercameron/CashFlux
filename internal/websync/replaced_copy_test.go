@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/checkpoint"
 	"github.com/monstercameron/CashFlux/internal/device"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -43,7 +42,7 @@ func (f *flakyDrawer) Set(values map[string]string) error {
 
 func TestOlderWholeCopySavesReplacedCopyAtomicallyAndRespectsCap(t *testing.T) {
 	ctx := context.Background()
-	app, err := appstate.New(nil, false)
+	app, err := newTestApp(nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}

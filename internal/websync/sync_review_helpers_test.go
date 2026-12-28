@@ -61,7 +61,7 @@ func (c r2LateCopies) KeepSyncConflictCopies(ctx context.Context, id string, a, 
 }
 
 func reviewDay(back int) time.Time {
-	n := time.Now().UTC()
+	n := testStart.UTC()
 	return time.Date(n.Year(), n.Month(), n.Day(), 0, 0, 0, 0, time.UTC).AddDate(0, 0, -back)
 }
 
@@ -379,7 +379,7 @@ func TestTrimmedHistoryDoesNotCoupleUnrelatedEdits(t *testing.T) {
 					ch = append(ch, auditlog.RecordChange{Table: "transactions", ID: fmt.Sprintf("x%05d", i), Before: "aa", After: "bb"})
 				}
 				ds.AuditEntries = append(ds.AuditEntries, auditlog.Entry{
-					ID: "ancient", At: time.Now().AddDate(0, -13, 0), Actor: "user", Action: "updated",
+					ID: "ancient", At: testNow().AddDate(0, -13, 0), Actor: "user", Action: "updated",
 					EntityType: "transaction", EntityID: "x00000", Command: "transactions.change",
 					Needs: "records", Changes: ch, Dropped: true,
 				})
@@ -859,7 +859,7 @@ func TestOldVersionConflictPreservesAllLaterWork(t *testing.T) {
 		conflictRaw, _ := json.Marshal(syncengine.StoredConflict{
 			Checkpoint: conflictcheckpoint.Checkpoint{
 				ID: "old-conflict", Scope: scope, State: conflictcheckpoint.StateKept,
-				CreatedWallTime: time.Now(), Origin: conflictcheckpoint.OriginRejectedPush,
+				CreatedWallTime: testNow(), Origin: conflictcheckpoint.OriginRejectedPush,
 			},
 			LocalJSON: localRaw, ServerJSON: baseRaw, ServerHeadSeq: resp.Head, ServerHeadHash: resp.HeadHash,
 			CollidingKeys:  []syncengine.RecordKey{{Table: "appkv", ID: "cashflux:visit:lastOpen"}},

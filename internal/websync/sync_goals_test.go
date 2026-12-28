@@ -494,7 +494,7 @@ func fundsRefused(err error) bool {
 // payment that an Undo brings back is one that is entered again, which goals pay with what they have by then. With
 // early, a step that comes before older ones of the other device is done on their day, and not they on its day.
 func (r *fundsRun) alone(steps []fundsStep, together, again, early bool) (string, error) {
-	app, err := appstate.New(io.Discard, false)
+	app, err := newTestApp(io.Discard, false)
 	if err != nil {
 		return "", err
 	}

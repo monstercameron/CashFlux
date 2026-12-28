@@ -15,7 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"github.com/monstercameron/CashFlux/internal/device"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -32,7 +31,7 @@ func newRealWatchRig(t *testing.T, srv *realSyncServer, devID string) (*realDevi
 	t.Helper()
 	ctx := t.Context()
 
-	app, err := appstate.New(nil, false)
+	app, err := newTestApp(nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +106,7 @@ func newRealWatchRig(t *testing.T, srv *realSyncServer, devID string) (*realDevi
 				syncer.Committed(c, r)
 			}
 		})},
-		Now:  time.Now,
+		Now:  testNow,
 		Salt: func() (string, error) { return "salt-" + strconv.FormatInt(saltSeq.Add(1), 10), nil },
 	})
 	place.WithKey(lck)

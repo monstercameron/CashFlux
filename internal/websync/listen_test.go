@@ -257,7 +257,7 @@ func newListenRig(t *testing.T, opts ...func(*websync.Options)) *listenRig {
 
 func newListenRigOnServer(t *testing.T, srv *unitServer, drawer *memTestDrawer, user string, opts ...func(*websync.Options)) *listenRig {
 	t.Helper()
-	app, err := appstate.New(nil, false)
+	app, err := newTestApp(nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}

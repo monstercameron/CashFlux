@@ -414,7 +414,7 @@ func assertReviewPaymentsAreMarked(t *testing.T, ds store.Dataset) {
 func TestM2ClearedCommandDroppedElsewhereDoesNotReturnWithoutItsMarks(t *testing.T) {
 	r2WithTimeout(t, 90*time.Second, func(ctx context.Context) {
 		var jump atomic.Int64
-		clock := func() time.Time { return time.Now().Add(time.Duration(jump.Load())) }
+		clock := func() time.Time { return testNow().Add(time.Duration(jump.Load())) }
 		srv := newR2ServerWay(t, false)
 		boot := func(name string) *r2Device {
 			d := bootR2Device(t, ctx, srv, "m2s-"+name, r2BootOpts{setPasscode: true})
@@ -499,7 +499,7 @@ func TestM2HistoryHousekeepingAndOldHistoryCombineRules(t *testing.T) {
 	t.Run("side-with-values-gives-way-to-pruned-side-without-leaving-paid-marks", func(t *testing.T) {
 		r2WithTimeout(t, 90*time.Second, func(ctx context.Context) {
 			var jump atomic.Int64
-			clock := func() time.Time { return time.Now().Add(time.Duration(jump.Load())) }
+			clock := func() time.Time { return testNow().Add(time.Duration(jump.Load())) }
 			srv := newR2ServerWay(t, false)
 			aDev := bootR2Device(t, ctx, srv, "m2c-a", r2BootOpts{setPasscode: true})
 			aDev.app.SetClock(clock)
@@ -569,7 +569,7 @@ func TestM2HistoryHousekeepingAndOldHistoryCombineRules(t *testing.T) {
 	t.Run("both-sides-lacking-values-blocks-combine-safely", func(t *testing.T) {
 		r2WithTimeout(t, 90*time.Second, func(ctx context.Context) {
 			var jump atomic.Int64
-			clock := func() time.Time { return time.Now().Add(time.Duration(jump.Load())) }
+			clock := func() time.Time { return testNow().Add(time.Duration(jump.Load())) }
 			srv := newR2ServerWay(t, false)
 			aDev := bootR2Device(t, ctx, srv, "m2d-a", r2BootOpts{setPasscode: true})
 			aDev.app.SetClock(clock)
@@ -641,7 +641,7 @@ func TestM2HistoryHousekeepingAndOldHistoryCombineRules(t *testing.T) {
 	t.Run("trim-history-on-idle-device-causes-no-conflict", func(t *testing.T) {
 		r2WithTimeout(t, 60*time.Second, func(ctx context.Context) {
 			var jump atomic.Int64
-			clock := func() time.Time { return time.Now().Add(time.Duration(jump.Load())) }
+			clock := func() time.Time { return testNow().Add(time.Duration(jump.Load())) }
 			srv := newR2ServerWay(t, false)
 			aDev := bootR2Device(t, ctx, srv, "m2a-a", r2BootOpts{setPasscode: true})
 			aDev.app.SetClock(clock)
@@ -1065,24 +1065,14 @@ func TestS1ExactDropReportsForAllThreeChoicesAndRedoneIdenticalCommands(t *testi
 	})
 }
 
-// sameDayFor returns by how much to turn the clock back so that a while from now is still the same day. Two devices that
-// post the bills of two days differ, and shortly before midnight an hour later is another day.
-func sameDayFor(while time.Duration) time.Duration {
-	now := time.Now()
-	if later := now.Add(while + 5*time.Minute); later.YearDay() != now.YearDay() {
-		return -2 * while
-	}
-	return 0
-}
-
 // S2: Paid marks differing only by timestamp compare equal; identical automatic bill posting on
 // two devices at different times (or daily vs weekly openings) settles without a conflict.
 func TestS2IdenticalBillPostingAtDifferentTimesProducesNoConflict(t *testing.T) {
 	t.Run("same-bills-posted-60-minutes-apart-no-conflict", func(t *testing.T) {
 		r2WithTimeout(t, 90*time.Second, func(ctx context.Context) {
 			var jump atomic.Int64
-			jump.Store(int64(sameDayFor(60 * time.Minute)))
-			clock := func() time.Time { return time.Now().Add(time.Duration(jump.Load())) }
+			// Noon, so that an hour later is the same day. For two days see TestTwoDevicesBookBillsOnTwoDays.
+			clock := func() time.Time { return reviewDay(0).Add(12 * time.Hour).Add(time.Duration(jump.Load())) }
 			srv := newR2ServerWay(t, false)
 			aDev := bootR2Device(t, ctx, srv, "s2a-a", r2BootOpts{setPasscode: true})
 			aDev.app.SetClock(clock)
@@ -1127,7 +1117,7 @@ func TestS2IdenticalBillPostingAtDifferentTimesProducesNoConflict(t *testing.T) 
 			t.Run(fmt.Sprintf("away-%d-days", away), func(t *testing.T) {
 				r2WithTimeout(t, 90*time.Second, func(ctx context.Context) {
 					var jump atomic.Int64
-					clock := func() time.Time { return time.Now().Add(time.Duration(jump.Load())) }
+					clock := func() time.Time { return testNow().Add(time.Duration(jump.Load())) }
 					srv := newR2ServerWay(t, false)
 					aDev := bootR2Device(t, ctx, srv, fmt.Sprintf("s2p%d-a", away), r2BootOpts{setPasscode: true})
 					aDev.app.SetClock(clock)
@@ -1179,8 +1169,8 @@ func TestS2IdenticalBillPostingAtDifferentTimesProducesNoConflict(t *testing.T) 
 	t.Run("same-bills-posted-60-min-apart-plus-real-diff-hides-bills-from-differs", func(t *testing.T) {
 		r2WithTimeout(t, 90*time.Second, func(ctx context.Context) {
 			var jump atomic.Int64
-			jump.Store(int64(sameDayFor(60 * time.Minute)))
-			clock := func() time.Time { return time.Now().Add(time.Duration(jump.Load())) }
+			// Noon, so that an hour later is the same day. For two days see TestTwoDevicesBookBillsOnTwoDays.
+			clock := func() time.Time { return reviewDay(0).Add(12 * time.Hour).Add(time.Duration(jump.Load())) }
 			srv := newR2ServerWay(t, false)
 			aDev := bootR2Device(t, ctx, srv, "s2d-a", r2BootOpts{setPasscode: true})
 			aDev.app.SetClock(clock)
@@ -1851,7 +1841,7 @@ func TestAChangeCanBeUndoneAfterASyncFromADeviceWhoseClockIsAhead(t *testing.T) 
 	r2WithTimeout(t, 60*time.Second, func(ctx context.Context) {
 		devs := reviewCluster(t, ctx, "clock-ahead", seedReviewHouseholdWithSpare(t))
 		here, ahead := devs[0], devs[1]
-		ahead.app.SetClock(func() time.Time { return time.Now().Add(3 * time.Hour) })
+		ahead.app.SetClock(func() time.Time { return testNow().Add(3 * time.Hour) })
 		ahead.editNote(ctx, "x00001", "theirs")
 		reviewSettleAll(ctx, ahead, here)
 

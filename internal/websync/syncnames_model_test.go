@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -65,7 +64,7 @@ func (s nameStep) can(before []nameStep) bool {
 
 func playNames(t *testing.T, device string, base []byte, steps []nameStep) nameHistory {
 	t.Helper()
-	app, err := appstate.New(io.Discard, false)
+	app, err := newTestApp(io.Discard, false)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -17,7 +17,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"github.com/monstercameron/CashFlux/internal/conflictcheckpoint"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -540,7 +539,7 @@ func TestPoint7DeleteServerCopySafety(t *testing.T) {
 	tab := newUnitTab(srv)
 	lck := &unitLock{on: true, passcode: "secret-pass"}
 	drawer := newUnitDrawer("My Family")
-	app, err := appstate.New(nil, false)
+	app, err := newTestApp(nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -621,7 +620,7 @@ func TestPoint9AutomaticTriggersAndRetry(t *testing.T) {
 	lck := &unitLock{on: true, passcode: "secret-pass"}
 	drawer := newUnitDrawer("Family")
 	sched := &fakeScheduler{}
-	app, err := appstate.New(nil, false)
+	app, err := newTestApp(nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -713,7 +712,7 @@ func TestPoint10ViewerRights(t *testing.T) {
 	edTab := newUnitTab(srv)
 	edLock := &unitLock{on: true, passcode: "secret-pass"}
 	edDrawer := newUnitDrawer("Family")
-	edApp, _ := appstate.New(nil, false)
+	edApp, _ := newTestApp(nil, false)
 	_ = edApp.PutAccount(makeAccount("acc-1", "Initial", 10000, "USD"))
 	ed := websync.New(websync.Options{
 		App: edApp, Tab: edTab, Drawer: edDrawer, Lock: edLock, Cipher: unitCipher{},
@@ -737,7 +736,7 @@ func TestPoint10ViewerRights(t *testing.T) {
 	vTab := newUnitTab(srv)
 	vLock := &unitLock{on: true, passcode: "secret-pass"}
 	vDrawer := newUnitDrawer("Family")
-	vApp, _ := appstate.New(nil, false)
+	vApp, _ := newTestApp(nil, false)
 	viewer := websync.New(websync.Options{
 		App: vApp, Tab: vTab, Drawer: vDrawer, Lock: vLock, Cipher: unitCipher{},
 		Copies: &unitCopies{}, CanEdit: func() bool { return canEdit },
@@ -815,7 +814,7 @@ func TestPoint11StartSyncValidationRetryAndDeviceID(t *testing.T) {
 	tab := newUnitTab(srv)
 	lck := &unitLock{on: true, passcode: "secret-pass"}
 	drawer := newUnitDrawer("Family")
-	app, _ := appstate.New(nil, false)
+	app, _ := newTestApp(nil, false)
 	_ = app.PutAccount(makeAccount("acc-1", "Checking", 10000, "USD"))
 
 	var idSeq atomic.Int32
@@ -871,8 +870,8 @@ func TestPoint12BuildConflictAccuracy(t *testing.T) {
 	lck := &unitLock{on: true, passcode: "secret-pass"}
 	drawer := newUnitDrawer("Family")
 
-	appLocal, _ := appstate.New(nil, false)
-	appServer, _ := appstate.New(nil, false)
+	appLocal, _ := newTestApp(nil, false)
+	appServer, _ := newTestApp(nil, false)
 
 	// EUR checking account (base currency is USD).
 	eurAcc := makeAccount("acc-eur", "Euro Bank", 10000, "EUR")
@@ -1081,7 +1080,7 @@ func TestC1VisibilityAndPollingFetchesRemoteChanges(t *testing.T) {
 
 	// Device A creates workspace.
 	tabA := newUnitTab(srv)
-	appA, _ := appstate.New(nil, false)
+	appA, _ := newTestApp(nil, false)
 	_ = appA.PutAccount(makeAccount("acc-1", "Base", 10000, "USD"))
 	devA := websync.New(websync.Options{
 		App: appA, Tab: tabA, Drawer: newUnitDrawer("Family"),
@@ -1103,7 +1102,7 @@ func TestC1VisibilityAndPollingFetchesRemoteChanges(t *testing.T) {
 
 	// Device B uses a fake scheduler to verify NotifyVisible schedules a run.
 	schedB := &fakeScheduler{}
-	appB, _ := appstate.New(nil, false)
+	appB, _ := newTestApp(nil, false)
 	devB := websync.New(websync.Options{
 		App: appB, Tab: newUnitTab(srv), Drawer: newUnitDrawer("Family"),
 		Lock: &unitLock{on: true, passcode: "secret-pass"}, Cipher: unitCipher{},
@@ -1140,7 +1139,7 @@ func TestC1VisibilityAndPollingFetchesRemoteChanges(t *testing.T) {
 	}
 
 	// Device C uses a real short PollInterval to verify periodic background polling.
-	appC, _ := appstate.New(nil, false)
+	appC, _ := newTestApp(nil, false)
 	devC := websync.New(websync.Options{
 		App: appC, Tab: newUnitTab(srv), Drawer: newUnitDrawer("Family"),
 		Lock: &unitLock{on: true, passcode: "secret-pass"}, Cipher: unitCipher{},
@@ -1179,7 +1178,7 @@ func TestC2SoonerScheduleSupersedesLaterBackoff(t *testing.T) {
 	srv := newUnitServer()
 	sched := &fakeScheduler{}
 	now := time.Date(2026, 12, 23, 15, 0, 0, 0, time.UTC)
-	app, _ := appstate.New(nil, false)
+	app, _ := newTestApp(nil, false)
 	_ = app.PutAccount(makeAccount("acc-1", "Base", 10000, "USD"))
 	s := websync.New(websync.Options{
 		App: app, Tab: newUnitTab(srv), Drawer: newUnitDrawer("Family"),
@@ -1236,7 +1235,7 @@ func TestC3VerifiedPasscodeKeptOnNetworkError(t *testing.T) {
 	ctx := t.Context()
 	srv := newUnitServer()
 	lck := &unitLock{on: true, passcode: "secret-pass"}
-	app, _ := appstate.New(nil, false)
+	app, _ := newTestApp(nil, false)
 	_ = app.PutAccount(makeAccount("acc-1", "Base", 10000, "USD"))
 	s := websync.New(websync.Options{
 		App: app, Tab: newUnitTab(srv), Drawer: newUnitDrawer("Family"),
@@ -1296,7 +1295,7 @@ func TestC5SyncStatusCachesServerListsFor30Seconds(t *testing.T) {
 		}
 	})
 
-	app, _ := appstate.New(nil, false)
+	app, _ := newTestApp(nil, false)
 	s := websync.New(websync.Options{
 		App: app, Tab: tab, Drawer: newUnitDrawer("Family"),
 		Lock: &unitLock{on: true, passcode: "secret-pass"}, Cipher: unitCipher{},

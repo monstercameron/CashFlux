@@ -392,7 +392,7 @@ func newRealDeviceRig(t *testing.T, srv *realSyncServer, devID string, withCopie
 	t.Helper()
 	ctx := t.Context()
 
-	app, err := appstate.New(nil, false)
+	app, err := newTestApp(nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -469,7 +469,7 @@ func newRealDeviceRig(t *testing.T, srv *realSyncServer, devID string, withCopie
 				syncer.Committed(c, r)
 			}
 		})},
-		Now:  time.Now,
+		Now:  testNow,
 		Salt: func() (string, error) { return "salt-" + strconv.FormatInt(saltSeq.Add(1), 10), nil },
 	})
 	place.WithKey(lck)

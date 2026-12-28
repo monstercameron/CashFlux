@@ -7,7 +7,6 @@ import (
 	"io"
 	"testing"
 
-	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
@@ -82,7 +81,7 @@ func removeAndUndo(t *testing.T, r removal, n naming) bool {
 			t.Fatalf("%s: %v", what, err)
 		}
 	}
-	app, err := appstate.New(io.Discard, false)
+	app, err := newTestApp(io.Discard, false)
 	must("open", err)
 	must("import", app.ImportJSON(seedNames(t, r.table)))
 	var last kernel.Receipt

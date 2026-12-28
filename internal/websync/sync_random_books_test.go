@@ -21,7 +21,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -151,14 +150,14 @@ func newBooksRun(t *testing.T, ctx context.Context, mode booksMode, seed int) *b
 		sides: make([]brokenChoice, mode.devices), broken: map[int]brokenChoice{}, announced: map[string]bool{},
 	}
 	raw := seedBooksHousehold(t, seed%2 == 1)
-	base, err := appstate.New(io.Discard, false)
+	base, err := newTestApp(io.Discard, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := base.ImportJSON(raw); err != nil {
 		t.Fatal(err)
 	}
-	afternoon := time.Now().UTC().Truncate(booksDay).Add(15 * time.Hour)
+	afternoon := testStart.UTC().Truncate(booksDay).Add(15 * time.Hour)
 	user := fmt.Sprintf("books-%s-%d", mode.name, seed)
 	for i := range mode.devices {
 		hours := time.Duration([]int{0, 3, -5, 11}[i]) * time.Hour
@@ -636,7 +635,7 @@ func (r *booksRun) same() {
 		}
 		for k, v := range first {
 			if other[k] != v {
-				r.books.fail("devices that are not the same", "%s and %s: %s", r.devs[0].devID, d.devID, k)
+				r.books.fail("devices that are not the same", "%s and %s: %s%s", r.devs[0].devID, d.devID, k, apartAt(v, other[k]))
 			}
 		}
 	}

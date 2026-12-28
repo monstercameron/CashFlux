@@ -342,7 +342,7 @@ func (b *books) contradictions(ds store.Dataset) map[string]bool {
 		if !x.IsInstallment() {
 			continue
 		}
-		loan := repay.NewBook(x, ds.Transactions, time.Now())
+		loan := repay.NewBook(x, ds.Transactions, testNow())
 		for _, month := range loan.PartMonths(repay.InterestPart, "", true) {
 			if was, is, err := loan.Restate(repay.InterestPart, month); err != nil {
 				out["interest that cannot be worked out: "+month+", "+err.Error()] = true

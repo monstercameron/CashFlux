@@ -444,7 +444,7 @@ func TestTrimmedHistoryAndIdenticalCommandsNotNamedAsLost(t *testing.T) {
 		}
 		for i := range 40 {
 			ds.AuditEntries = append(ds.AuditEntries, auditlog.Entry{
-				ID: fmt.Sprintf("anc%d", i), At: time.Now().AddDate(0, -13, 0),
+				ID: fmt.Sprintf("anc%d", i), At: testNow().AddDate(0, -13, 0),
 				Actor: "user", Action: "updated", EntityType: "transaction", EntityID: "x00000",
 				Command: "transactions.edit", Needs: "records", Summary: fmt.Sprintf("Old %d", i),
 				Changes: auditlog.Changes{{Table: "transactions", ID: "x00040", Name: fmt.Sprintf("Old %d", i), Before: "aa", After: "bb"}},

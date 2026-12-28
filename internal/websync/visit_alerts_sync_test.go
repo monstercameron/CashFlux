@@ -39,7 +39,7 @@ func TestOpeningOnTwoDevicesDoesNotConflict(t *testing.T) {
 				bill := domain.Recurring{
 					ID: "rent", Label: "Rent", AccountID: "acc",
 					Amount: money.New(-90000, "USD"), Cadence: domain.CadenceMonthly,
-					NextDue: time.Now().AddDate(0, 0, 1),
+					NextDue: testNow().AddDate(0, 0, 1),
 				}
 				if err := a.app.PutRecurring(bill); err != nil {
 					t.Fatal(err)
