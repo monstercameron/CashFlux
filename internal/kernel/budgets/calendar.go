@@ -49,7 +49,8 @@ func (s service) view(r kernel.Reader, day time.Time) (calendar, error) {
 	}, nil
 }
 
-// of returns the calendar for a budget that began later in the month that is looked at: its first day.
+// of returns the calendar for one budget: the day in its own period, see budgeting.ViewPeriod.Own. A new amount and a
+// new rhythm both hold for this day, and every way to change a budget asks here. It is never before the day looked at.
 func (c calendar) of(b domain.Budget) calendar {
 	c.day = dateutil.DayStart(c.period().Own(b).Anchor)
 	return c
@@ -59,7 +60,7 @@ func (c calendar) of(b domain.Budget) calendar {
 // which it got another rhythm, the first day of that. The days before keep the period and the amount they have.
 func (c calendar) planned(b domain.Budget) calendar {
 	c.day = budgeting.LatestRhythm(b, c.day, dateutil.AddMonths(dateutil.MonthStart(c.day), 1))
-	return c
+	return c.of(b)
 }
 
 // carries reports whether what is left in a budget stays in it.

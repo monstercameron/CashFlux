@@ -49,11 +49,12 @@ func (p ViewPeriod) For(b domain.Budget, end time.Time) (at ViewPeriod, ok bool)
 	return p, begins.Before(end)
 }
 
-// ahead looks at a month that has not begun in the first whole period of a budget, the one that a new amount
-// for that month starts with. The week before it may be running already.
+// ahead looks at a month that has not begun in the first period of a budget that begins in it, the one that a new
+// amount for that month starts with. The week before it may be running already. In a longer period it stays on the
+// day of the view: going back to the first day of a year would take finished months along.
 func (p ViewPeriod) ahead(b domain.Budget) ViewPeriod {
 	if p.Anchor.Day() == 1 && p.Anchor.After(p.Now) {
-		p.Anchor = AmountStart(b, p.Anchor, p.WeekStart, p.PayCycleAnchor)
+		p.Anchor = latest(p.Anchor, AmountStart(b, p.Anchor, p.WeekStart, p.PayCycleAnchor))
 	}
 	return p
 }
@@ -66,7 +67,8 @@ func (p ViewPeriod) Begun(b domain.Budget) bool {
 
 // Own returns the view for a budget that began within its month but after its day, and by now: that is its
 // first day. A month that is over is looked at from its first day, and until a budget began it has no limit.
-// For every other budget it is the view itself.
+// For every other budget it is the view itself. A change that a person makes in the view holds for that day too,
+// whatever it is and on whatever page: ChangePeriod and NewAmount say from where on.
 func (p ViewPeriod) Own(b domain.Budget) ViewPeriod {
 	p = p.ahead(b)
 	at, within := p.For(b, dateutil.AddMonths(dateutil.MonthStart(p.Anchor), 1))
