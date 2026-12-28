@@ -222,17 +222,11 @@ func (d *Debts) asPaid(account domain.Account) domain.Account {
 	return account
 }
 
-// next returns the first payment day from today on that is not done, and the day of the month to count from. It is
-// one that has passed when nothing is left to pay after that one.
+// next returns the first payment day from today on that is not done, and the day of the month to count from, for a debt
+// that no bill asks for.
 func (d *Debts) next(account domain.Account) (time.Time, int, error) {
 	first, day := repay.Next(account, d.Today)
-	if account.DueDayOfMonth <= 0 {
-		return first, day, nil
-	}
-	if late, err := d.bills.LateLast(account); err != nil || !late.IsZero() {
-		return late, day, err
-	}
-	if dateutil.CalendarDayUTC(account.OriginationDate).After(d.Today) || !bills.NextDue(day, d.Today).Equal(d.Today) {
+	if account.DueDayOfMonth <= 0 || dateutil.CalendarDayUTC(account.OriginationDate).After(d.Today) || !bills.NextDue(day, d.Today).Equal(d.Today) {
 		return first, day, nil
 	}
 	done, err := d.Done(account, d.Today)

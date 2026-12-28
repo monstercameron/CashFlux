@@ -22,11 +22,15 @@ type Open struct {
 	Ahead      int64
 	// Includes are the taxes and insurance that are booked with it.
 	Includes int64
+	// Lines are the open due dates of its month, as Bills lists them. On is the last of them and At the day on which
+	// the first is paid: today when it is late. Without any the payment is on Due. All are from Begin.
+	Lines  []Line
+	On, At time.Time
 }
 
 // Opening returns the first payment on a debt that is still to be made. each is what is paid every month, from
-// EachMonth, and skipped how many due dates before this one are done but may have no interest yet. Loans and Debt
-// both ask here, so that they show what is left of the payment (Rest) and what will be booked with it.
+// EachMonth, and skipped how many due dates before this one are done but may have no interest yet. It is for a debt that
+// no bill asks for, because nobody saved a payment. Begin is for all others.
 func (h Household) Opening(account domain.Account, each money.Money, due time.Time, day, skipped int) (Open, error) {
 	out := Open{Due: due, Day: day, MoreMonths: skipped, Includes: Includes(account)}
 	var book *Book

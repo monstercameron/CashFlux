@@ -217,6 +217,19 @@ func (b *books) next(d kernelread.PlannedDebt, now shown) (Next, int) {
 			if d.Account.DueDayOfMonth > 0 {
 				out.Day = clockOf(d).at(i + 1)
 			}
+			if i == 0 {
+				first := d.Terms.Opened(row.Paid, row.Interest, row.Left)[0]
+				if out.Amount.Amount = first.Paid; len(d.Terms.Lines) > 0 {
+					out.Day = first.Day
+				}
+				if len(d.Terms.Lines) > 1 {
+					short := max(0, -first.Paid)
+					out.Amount.Amount, out.Includes.Amount = max(0, first.Paid), d.Terms.Lines[0].Includes-short // what it is enough for
+				}
+			}
+			if d.Account.Type.IsRevolving() && row.Paid <= row.Least { // the interest that is still to come is no part of what is due now
+				out.Amount.Amount = min(out.Amount.Amount, d.Terms.Owed)
+			}
 			return out, i + 1
 		}
 	}

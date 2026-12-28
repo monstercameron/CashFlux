@@ -39,8 +39,16 @@ func (d *Debts) TermsSummary(account domain.Account) (repay.Terms, payoff.Summar
 // farAhead is how many payment days may be done before their day; after that many the next one is taken as open.
 const farAhead = 120
 
-// open returns the first payment of a debt from today on that is still to be made, or the late one that pays it off.
+// open returns the first payment of a debt that is still to be made: what is left of its oldest open due date, as Bills
+// has it, or else the next payment day that is not done.
 func (d *Debts) open(account domain.Account) (repay.Open, error) {
+	_, known := d.Stated(account)
+	each, _ := d.PaidEachMonth(account)
+	if known {
+		if out, asks, err := d.bills.Begin(account, each); err != nil || asks {
+			return out, err
+		}
+	}
 	due, day, err := d.next(account)
 	if err != nil {
 		return repay.Open{}, err
@@ -55,9 +63,8 @@ func (d *Debts) open(account domain.Account) (repay.Open, error) {
 		due = bills.NextDue(day, due.AddDate(0, 0, 1))
 		done++
 	}
-	if _, known := d.Stated(account); !known {
+	if !known {
 		return repay.Open{Due: due, Day: day, Includes: Includes(account)}, nil
 	}
-	each, _ := d.PaidEachMonth(account)
 	return d.bills.Opening(account, each, due, day, done)
 }

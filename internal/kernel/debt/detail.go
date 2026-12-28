@@ -64,7 +64,7 @@ func (b *books) detail(accountID string, view View) (Detail, error) {
 	}
 	rows := now.rows[accountID]
 	if _, month := b.next(debt, now); month > 0 {
-		out.NextInterest.Amount = min(rows[month-1].Interest, rows[month-1].Paid)
+		out.NextInterest.Amount = min(rows[month-1].Interest, out.Next.Amount.Amount)
 	}
 	if !now.ends {
 		out.State = Endless
@@ -76,7 +76,7 @@ func (b *books) detail(accountID string, view View) (Detail, error) {
 			return Detail{}, err
 		}
 	}
-	out.Years, err = years(rows, clockOf(debt), account.Currency)
+	out.Years, err = years(rows, debt.Terms, clockOf(debt), account.Currency)
 	return out, err
 }
 
@@ -96,10 +96,18 @@ func (b *books) settled(account domain.Account, out Detail) (Detail, error) {
 }
 
 // years groups payments by calendar year.
-func years(rows []payoff.DebtMonth, when clock, code string) ([]Year, error) {
+func years(rows []payoff.DebtMonth, terms repay.Terms, when clock, code string) ([]Year, error) {
 	var out []Year
+	var parts []repay.DuePart // the due dates that are open now have each their own
 	for i, row := range rows {
-		day := when.at(i + 1)
+		if i == 0 && len(terms.Lines) > 1 {
+			parts = terms.Opened(row.Paid, row.Interest, row.Left)
+			continue
+		}
+		parts = append(parts, repay.DuePart{Day: when.at(i + 1), Paid: row.Paid, Interest: row.Interest, Left: row.Left})
+	}
+	for _, row := range parts {
+		day := row.Day
 		if len(out) == 0 || out[len(out)-1].Year != day.Year() {
 			out = append(out, Year{Year: day.Year(), Paid: money.Zero(code), Interest: money.Zero(code)})
 		}

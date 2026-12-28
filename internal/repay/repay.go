@@ -57,6 +57,9 @@ type Terms struct {
 	Ahead      int64
 	// Includes are the taxes and insurance that are booked with First, on top of its part of Payment.
 	Includes int64
+	// Lines are the due dates that are open in the month of First, and On the last of them, as in Open.
+	Lines []Line
+	On    time.Time
 	// Left is how many payments of the term are left from First on, or zero when that is not known.
 	// TermEnds is the last of them.
 	Left     int
@@ -88,9 +91,13 @@ func OfSummary(account domain.Account, stated, includes int64, open Open) (Terms
 
 func of(account domain.Account, stated, includes int64, open Open, keepRows bool) (Terms, payoff.Schedule, payoff.Summary, error) {
 	first, day := open.Due, open.Day
-	out := Terms{Standing: Ends, First: first, Day: day, MoreMonths: open.MoreMonths, Ahead: open.Ahead, Includes: open.Includes}
-	out.APR, out.HasRate = account.RateAPROn(first)
-	out.Later = laterRates(account, first, day)
+	out := Terms{Standing: Ends, First: first, Day: day, MoreMonths: open.MoreMonths, Ahead: open.Ahead, Includes: open.Includes, Lines: open.Lines, On: open.On}
+	at := first
+	if !open.At.IsZero() {
+		at = open.At // a late one is charged the rate of the day on which it is paid
+	}
+	out.APR, out.HasRate = account.RateAPROn(at)
+	out.Later = laterRates(account, at, first, day)
 	out.Left, out.TermEnds = left(account, first, day)
 	out.Payment = max(0, account.MinPayment.Amount-includes)
 	switch {
@@ -140,23 +147,23 @@ func of(account domain.Account, stated, includes int64, open Open, keepRows bool
 }
 
 // laterRates returns the rates that begin after the first payment, by the payment that is the first to be
-// charged them. One that begins between two payments belongs to the second.
-func laterRates(account domain.Account, first time.Time, day int) []payoff.RateStep {
+// charged them. One that begins between two payments belongs to the second. at is the day on which the first is paid.
+func laterRates(account domain.Account, at, first time.Time, day int) []payoff.RateStep {
 	if first.IsZero() {
 		return nil
 	}
-	first = dateutil.CalendarDayUTC(first)
-	apr, _ := account.RateAPROn(first)
+	at, first = dateutil.CalendarDayUTC(at), dateutil.CalendarDayUTC(first)
+	apr, _ := account.RateAPROn(at)
 	var from []time.Time
 	for _, change := range account.RateHistory {
-		if on := dateutil.CalendarDayUTC(change.From); on.After(first) {
+		if on := dateutil.CalendarDayUTC(change.From); on.After(at) {
 			from = append(from, on)
 		}
 	}
 	slices.SortFunc(from, time.Time.Compare)
 	var out []payoff.RateStep
 	for _, on := range from {
-		after := Months(first, on)
+		after := max(1, Months(first, on)) // the first one is paid before it
 		if payoff.PaymentDate(first, day, after).Before(on) {
 			after++
 		}
@@ -185,7 +192,7 @@ func (t Terms) With(extra int64) (payoff.Schedule, error) {
 }
 
 func (t Terms) loan(extra int64) payoff.Loan {
-	return payoff.Loan{Balance: t.Owed, APRPercent: t.APR, Term: t.Term(), Payment: t.Payment, Extra: extra, First: t.First, DueDay: t.Day,
+	return payoff.Loan{Balance: t.Owed, APRPercent: t.APR, Term: t.Term(), Payment: t.Payment, Extra: extra, First: t.First, On: t.On, DueDay: t.Day,
 		Later: t.Later, MoreMonths: t.MoreMonths, Ahead: t.Ahead}
 }
 

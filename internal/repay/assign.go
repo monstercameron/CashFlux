@@ -58,6 +58,8 @@ type assigning struct {
 	got   map[time.Time]*monthShare
 	// passed has the due date of each payment that came in the days of the one before, which was paid.
 	passed map[string]time.Time
+	// open says of a month whether something was missing for it when the first late money came.
+	open map[time.Time]bool
 	// moves are all of them by day, and after what they and those behind them did to the balance.
 	moves []move
 	after []int64
@@ -82,7 +84,7 @@ func (p *Payments) allocate() (map[time.Time]monthShare, error) {
 	if p.allocReady {
 		return p.alloc, nil
 	}
-	a := assigning{p: p, got: map[time.Time]*monthShare{}, passed: map[string]time.Time{}}
+	a := assigning{p: p, got: map[time.Time]*monthShare{}, passed: map[string]time.Time{}, open: map[time.Time]bool{}}
 	if err := a.run(); err != nil {
 		return nil, err
 	}
@@ -470,13 +472,11 @@ func (a *assigning) full(m month, got *monthShare, day time.Time) bool {
 //
 // formal/recurring/Rest.tla specifies what is left of a bill that is paid in parts, late or ahead.
 func (a *assigning) wantsLate(m month, got *monthShare, next month, x piece) (bool, error) {
-	p, begins := a.p, time.Time{}
+	p := a.p
 	if m.marked() {
 		if !slices.ContainsFunc(m.asks, func(asks ask) bool { return p.paidOnDay(asks, asks.on) && !x.day.After(asks.on) }) {
 			return false, nil
 		}
-	} else if len(m.asks) == 1 && p.pays(m.due, got.parts[0], m.asks[0].amount) {
-		return false, nil
 	}
 	if m.before {
 		until := m.first().AddDate(0, 0, dateutil.DaysBetween(m.first(), next.first())/2)
@@ -487,8 +487,23 @@ func (a *assigning) wantsLate(m month, got *monthShare, next month, x piece) (bo
 			return false, nil
 		}
 	}
-	var err error
-	if begins, err = p.begins(m.due); err != nil {
+	if _, asked := a.open[m.due]; !asked {
+		var err error
+		if a.open[m.due], err = a.wasOpen(m, got); err != nil {
+			return false, err
+		}
+	}
+	return a.open[m.due], nil
+}
+
+// wasOpen reports whether something is missing for a month as far as the records tell.
+func (a *assigning) wasOpen(m month, got *monthShare) (bool, error) {
+	p := a.p
+	if len(m.asks) == 1 && p.pays(m.due, got.parts[0], m.asks[0].amount) {
+		return false, nil
+	}
+	begins, err := p.begins(m.due)
+	if err != nil {
 		return false, err
 	}
 	known := slices.ContainsFunc(m.asks, func(asks ask) bool { return asks.known || asks.marked })

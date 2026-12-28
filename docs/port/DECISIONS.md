@@ -170,11 +170,15 @@ Old addresses go into `moved` in `internal/webui/pages.go` (Integration): those 
   payment always has one, for people who pay once a month on any day, unless its due date was paid with the second payment of the month before: then the
   later one is something extra, and the entry stays where it was booked. The entry follows its payments: an edited, moved or removed part takes it along or
   back, on two devices as well, and one that a person deleted does not come back.
-- **The next payment of a debt that a page shows is the one that will be booked** (`repay.Household.Opening`, the one function, for Loans, Debt and the plan;
-  `LoanPages.lean` and `Debt.lean`): what is left of the first due date that is still to be paid, with the interest since the last payment, rounded once,
-  and with the taxes and insurance that such a payment books. Interest, taxes and what comes off the debt add up to it. When it does not cover the first
+- **The next payment of a debt is the first line that Bills has for it** (`repay.Household.Begin`, the one function, for Loans, Debt and the plan; `LoanPages.lean` and
+  `Debt.lean`): what is left of the oldest open due date of all its bills, late or not, on the day on which it is due, also when somebody put it on another
+  one. All that is open in the calendar month in which it is paid comes with it, each due date with its own amount, because interest is booked once in a
+  month; after that the debt goes on with its regular payment. It is shown as it will be booked: with the interest since the last payment, rounded
+  once, and with the taxes and insurance that such a payment books. Interest, taxes and what comes off the debt add up to it. When it does not cover the first
   two, the debt grows by the difference. A month that has its interest already adds none. Debt plans with the amount without taxes and says what is
-  paid on top; Pay fills in both. When nobody saved a payment and it follows from the term, a payment of any size is that of its month.
+  paid on top; Pay fills in both. When nobody saved a payment and it follows from the term (`Household.Opening`), a payment of any size is that of its month.
+- **What a card asks for is what is owed at most.** Interest that is still to come is in the estimate of what the card costs and when it is paid off, and in a
+  plan that pays it off with extra money, but not in what is due now.
 - **A payment that is named for the first time says nothing about the months before** (`Account.KeepPayment`): any payment was that of its month then, with no
   taxes in it. The interest of a month that came to nothing because nothing was owed is booked when something is owed there after all, as when a wrong
   payment is removed (`repay.Book.owedNow`). An entry that a person deleted does not come back.

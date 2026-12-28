@@ -57,7 +57,7 @@ func payWhatIsShown(t *testing.T, h *Host, now *time.Time) loans.Month {
 		*now = next.Day.Add(12 * time.Hour)
 	}
 	interest, taxes := bookedShares(t, h)
-	if _, err := h.Accounts.Transfer(t.Context(), accounts.Transfer{ID: "shown", FromAccountID: "checking", ToAccountID: "home", Amount: money.New(total, "USD"), Day: next.Day}); err != nil {
+	if _, err := h.Accounts.Transfer(t.Context(), accounts.Transfer{ID: "shown", FromAccountID: "checking", ToAccountID: "home", Amount: money.New(total, "USD"), Day: now.Truncate(24 * time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	interestAfter, taxesAfter := bookedShares(t, h)
@@ -94,7 +94,7 @@ func TestTheNextPaymentIsWhatIsLeftAndWhatIsBooked(t *testing.T) {
 		"a cent is left":              {[]pay{{"a", utcOn(2026, 3, 9), 1_499_99}}, utcOn(2026, 3, 10), nil, 1, 200_00, utcOn(2026, 3, 15)},
 		"paid in time":                {[]pay{{"a", utcOn(2026, 3, 9), 1_500_00}}, utcOn(2026, 3, 10), nil, 1_500_00, 200_00, utcOn(2026, 4, 15)},
 		"paid a month before":         {[]pay{{"a", utcOn(2026, 2, 15), 1_500_00}, {"b", utcOn(2026, 2, 27), 1_500_00}}, utcOn(2026, 2, 28), nil, 1_500_00, 200_00, utcOn(2026, 4, 15)},
-		"two months before":           {[]pay{{"a", utcOn(2026, 1, 15), 1_500_00}}, utcOn(2026, 3, 1), nil, 1_500_00, 200_00, utcOn(2026, 3, 15)},
+		"two months before":           {[]pay{{"a", utcOn(2026, 1, 15), 1_500_00}}, utcOn(2026, 3, 1), nil, 1_500_00, 200_00, utcOn(2026, 2, 15)}, // February is open
 		"something extra":             {[]pay{{"a", utcOn(2026, 3, 2), 1_500_00}, {"b", utcOn(2026, 3, 9), 200_00}}, utcOn(2026, 3, 10), nil, 1_300_00, 200_00, utcOn(2026, 4, 15)},
 		"extra after the day":         {[]pay{{"a", utcOn(2026, 3, 2), 1_500_00}, {"b", utcOn(2026, 3, 25), 200_00}}, utcOn(2026, 3, 26), nil, 1_300_00, 200_00, utcOn(2026, 4, 15)},
 		"a part in the month before":  {[]pay{{"a", utcOn(2026, 2, 27), 700_00}}, utcOn(2026, 3, 10), nil, 800_00, 200_00, utcOn(2026, 3, 15)},
@@ -103,7 +103,7 @@ func TestTheNextPaymentIsWhatIsLeftAndWhatIsBooked(t *testing.T) {
 		"worked out from the term":    {[]pay{{"a", utcOn(2026, 2, 27), 700_00}}, utcOn(2026, 3, 10), workedOut, -1, 200_00, utcOn(2026, 4, 15)}, // nobody said how much, so any payment does
 		"worked out, two months":      {[]pay{{"a", utcOn(2026, 1, 15), 700_00}}, utcOn(2026, 3, 10), workedOut, -1, 200_00, utcOn(2026, 3, 15)},
 		"the payment is no help":      {nil, utcOn(2026, 3, 10), func(a *domain.Account) { a.OpeningBalance.Amount = -500_000_00 }, 1_500_00, 200_00, utcOn(2026, 3, 15)},
-		"the payment is no help, two": {[]pay{{"a", utcOn(2026, 1, 9), 1_500_00}}, utcOn(2026, 3, 10), func(a *domain.Account) { a.OpeningBalance.Amount = -500_000_00 }, 1_500_00, 200_00, utcOn(2026, 3, 15)},
+		"the payment is no help, two": {[]pay{{"a", utcOn(2026, 1, 9), 1_500_00}}, utcOn(2026, 3, 10), func(a *domain.Account) { a.OpeningBalance.Amount = -500_000_00 }, 1_500_00, 200_00, utcOn(2026, 2, 15)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			now := utcOn(2026, 1, 1).Add(12 * time.Hour)

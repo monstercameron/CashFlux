@@ -163,14 +163,21 @@ func minimums(debts []payoff.Debt) (int64, error) {
 type clock struct {
 	first time.Time
 	day   int
+	// on is the day on which the first one is really due, or zero (repay.Terms.On).
+	on time.Time
 }
 
 // at is the day of the k-th payment from now on; the next one is the first.
 func (c clock) at(k int) time.Time {
+	if k == 1 && !c.on.IsZero() {
+		return c.on
+	}
 	return bills.NextDue(c.day, time.Date(c.first.Year(), c.first.Month()+time.Month(k-1), 1, 0, 0, 0, 0, time.UTC))
 }
 
-func clockOf(d kernelread.PlannedDebt) clock { return clock{first: d.Terms.First, day: d.Terms.Day} }
+func clockOf(d kernelread.PlannedDebt) clock {
+	return clock{first: d.Terms.First, day: d.Terms.Day, on: d.Terms.On}
+}
 
 func clocks(debts []kernelread.PlannedDebt) []clock {
 	out := make([]clock, len(debts))

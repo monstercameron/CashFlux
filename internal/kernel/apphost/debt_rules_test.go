@@ -501,3 +501,76 @@ func TestWhoIsTwoMonthsBehindPaysTheOldestFirst(t *testing.T) {
 		}
 	}
 }
+
+// $1,400.00 is owed without interest, $900.00 is paid a month, and June was missed.
+func TestTheNextPaymentStartsWithWhatIsLate(t *testing.T) {
+	c := newDebtHome(t, onDay(2026, 6, 1), store.Dataset{Accounts: []domain.Account{checkingOf(), carLoan("car", 1_400_00, 900_00, 0, 28)}, Recurring: []domain.Recurring{debtBill("x", "Car", 900_00, domain.CadenceMonthly, onDay(2026, 6, 28), "car")}})
+	c.on(onDay(2026, 7, 10))
+	l := c.loan("car")
+	next := l.Next
+	if !next.Day.Equal(onDay(2026, 6, 28)) || next.Payment != dollars(900_00) || !l.Ends.Equal(onDay(2026, 7, 28)) {
+		t.Errorf("Loans starts with %v on %s and ends %s, by hand 900.00 on 06-28 and 500.00 on 07-28", next.Payment, next.Day.Format("01-02"), l.Ends.Format("01-02"))
+	}
+	if d := c.debt("car"); d.Next.Amount != next.Payment || !d.Next.Day.Equal(next.Day) || !d.Done.Equal(l.Ends) || len(d.Years) != 1 || len(d.Years[0].Months) != 2 ||
+		d.Years[0].Months[0].Paid != dollars(900_00) || d.Years[0].Months[1].Paid != dollars(500_00) {
+		t.Errorf("Debt starts with %+v and has %+v", d.Next, d.Years)
+	}
+	for _, due := range c.dues(onDay(2026, 7, 31)) {
+		if due.DebtID == "car" && due.Day.Equal(next.Day) && -due.Amount.Amount != next.Payment.Amount {
+			list, _ := c.asked("car", onDay(2026, 7, 31))
+			t.Errorf("July 28: Loans says %v, Bills %v (all: %v); Loans ends %s", next.Payment, due.Amount, list, c.loan("car").Ends.Format("2006-01-02"))
+		}
+	}
+}
+
+// A payment is behind, a part of it came, and the bill is paid twice a month: whatever Bills lists first is what Loans and
+// Debt name next, on its day and with its amount. $300.00 of the $500.00 of March 1 came, and it is March 10.
+func TestTheNextPaymentIsTheFirstLineOfBills(t *testing.T) {
+	c := newDebtHome(t, onDay(2026, 3, 1), store.Dataset{Accounts: []domain.Account{checkingOf(), carLoan("car", 20_000_00, 1_000_00, 6, 15)}, Recurring: []domain.Recurring{
+		debtBill("a", "First half", 500_00, domain.CadenceMonthly, onDay(2026, 3, 1), "car"), debtBill("b", "Second half", 500_00, domain.CadenceMonthly, onDay(2026, 3, 15), "car")}})
+	for _, step := range []struct {
+		today, day time.Time
+		pays       int64
+		next       int64
+	}{
+		{onDay(2026, 3, 1), onDay(2026, 3, 1), 300_00, 200_00},
+		{onDay(2026, 3, 10), onDay(2026, 3, 15), 200_00, 500_00},
+		{onDay(2026, 3, 10), onDay(2026, 3, 15), 400_00, 100_00},
+		{onDay(2026, 3, 20), onDay(2026, 4, 1), 100_00, 500_00},
+	} {
+		c.on(step.today).send("chk", "car", dollars(step.pays), step.today)
+		l, d := c.loan("car"), c.debt("car")
+		if next := l.Next; !next.Day.Equal(step.day) || next.Payment != dollars(step.next) {
+			t.Errorf("on %s after %d: Loans names %v on %s, by hand %d on %s", step.today.Format("01-02"), step.pays, next.Payment, next.Day.Format("01-02"), step.next, step.day.Format("01-02"))
+		}
+		if !d.Next.Day.Equal(l.Next.Day) || d.Next.Amount != l.Next.Payment || !d.Done.Equal(l.Ends) || d.Interest != l.Interest {
+			t.Errorf("Debt has %+v until %s with %v, Loans %+v until %s with %v", d.Next, d.Done, d.Interest, l.Next, l.Ends, l.Interest)
+		}
+	}
+}
+
+// A payment that was put on another day is due on that day on every page.
+func TestAMovedPaymentIsDueOnItsNewDayEverywhere(t *testing.T) {
+	c := newDebtHome(t, onDay(2026, 3, 1), store.Dataset{Accounts: []domain.Account{checkingOf(), carLoan("car", 20_000_00, 1_000_00, 6, 15)},
+		Recurring: []domain.Recurring{debtBill("a", "Car", 1_000_00, domain.CadenceMonthly, onDay(2026, 3, 15), "car")}})
+	_, err := c.h.Recurring.Move(t.Context(), "a", onDay(2026, 3, 15), onDay(2026, 3, 25))
+	c.must(err)
+	list, _ := c.asked("car", onDay(2026, 3, 31))
+	l, d := c.loan("car"), c.debt("car")
+	if got := strings.Join(list, ", "); got != "03-25 100000" || !l.Next.Day.Equal(onDay(2026, 3, 25)) || !d.Next.Day.Equal(onDay(2026, 3, 25)) {
+		t.Errorf("Bills %s, Loans %s, Debt %s, want March 25", got, l.Next.Day.Format("01-02"), d.Next.Day.Format("01-02"))
+	}
+}
+
+// $200.00 are owed on a card with a bill of $250.00. That is what is due, on Bills and on Debt; the interest that is
+// still to come is only in the estimate of what the card costs.
+func TestACardIsDueWithWhatIsOwed(t *testing.T) {
+	card := carLoan("visa", 200_00, 50_00, 18, 15)
+	card.Type = domain.TypeCreditCard
+	c := newDebtHome(t, onDay(2026, 3, 1), store.Dataset{Accounts: []domain.Account{checkingOf(), card},
+		Recurring: []domain.Recurring{debtBill("v", "Visa", 250_00, domain.CadenceMonthly, onDay(2026, 3, 15), "visa")}})
+	_, sum := c.asked("visa", onDay(2026, 3, 31))
+	if d := c.debt("visa"); sum != 200_00 || d.Next.Amount != dollars(200_00) {
+		t.Errorf("Bills asks for %d and Debt for %v, and 200.00 are owed", sum, d.Next.Amount)
+	}
+}

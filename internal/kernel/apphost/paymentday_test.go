@@ -91,12 +91,12 @@ func agree(t *testing.T, app *appstate.App, host *Host, why string) (done, open 
 			next := plan.Planned.Rows[at].Next
 			// What the plan pays beyond the minimums is no bill, so it may come on a day that is done.
 			beyond := !says["Bills"] && next.Amount.Amount <= leftOver(app.Accounts(), plan, account.ID)
-			says["Debt"] = next.Day.Equal(due) && !beyond
+			says["Debt"] = next.Day.Equal(due) && !beyond || startsWith(t, host, why, account, next.Day, due, says["Bills"])
 		}
 		if account.IsInstallment() {
 			one, err := host.Loans.Page(ctx, loans.View{AccountID: account.ID})
 			page("loans", err)
-			says["Loans"] = one.Loan != nil && one.Loan.Next != nil && one.Loan.Next.Day.Equal(due)
+			says["Loans"] = one.Loan != nil && one.Loan.Next != nil && (one.Loan.Next.Day.Equal(due) || startsWith(t, host, why, account, one.Loan.Next.Day, due, says["Bills"]))
 			if one.Loan != nil && one.Loan.State != loans.Ends && one.Loan.State != loans.PaidOff {
 				delete(says, "Loans")
 			}
@@ -114,6 +114,25 @@ func agree(t *testing.T, app *appstate.App, host *Host, why string) (done, open 
 		}
 	}
 	return done, open
+}
+
+// startsWith reports whether a page about debts names an older due date than the one that is looked at, as it has to while
+// one is open. Then Bills has to list that one as open too, and what it says of the later one is what holds.
+func startsWith(t *testing.T, host *Host, why string, account domain.Account, first, due time.Time, open bool) bool {
+	t.Helper()
+	if !first.Before(due) {
+		return false
+	}
+	page, err := host.Recurring.Page(t.Context(), recurring.View{From: first, To: first})
+	if err != nil {
+		t.Fatalf("%s: bills: %v", why, err)
+	}
+	if !slices.ContainsFunc(page.Agenda.Dues, func(d recurring.Due) bool {
+		return d.Day.Equal(first) && d.State != recurring.Settled && d.State != recurring.Nothing && d.State != recurring.Skipped
+	}) {
+		t.Errorf("%s: %s starts with %s, which is not open on Bills", why, account.Name, first.Format(time.DateOnly))
+	}
+	return open
 }
 
 // agreeOnMissed asks every page that lists bills about the last payment day of each debt, when nobody has

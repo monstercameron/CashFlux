@@ -81,8 +81,8 @@ func TestAPaymentAtTheEndOfTheMonthBeforeOwesItsMonth(t *testing.T) {
 	}
 }
 
-// Without a payment ahead one month is owed. When the due date of April is past and open, the payment of May is
-// charged for both.
+// Without a payment ahead one month is owed, also when the due date of April is past: it is open, so it comes next. Once that
+// of May is due as well, nothing was paid in April, and the payment is charged for both.
 func TestAPaymentInItsOwnMonthOwesOneMonth(t *testing.T) {
 	now := utcOn(2026, 3, 3).Add(12 * time.Hour)
 	h := carLoanDueOnThird(t, &now)
@@ -91,13 +91,12 @@ func TestAPaymentInItsOwnMonthOwesOneMonth(t *testing.T) {
 	for _, c := range []struct {
 		day    time.Time
 		months int64
-	}{{utcOn(2026, 3, 4), 1}, {utcOn(2026, 4, 2), 1}, {utcOn(2026, 4, 10), 2}} {
+	}{{utcOn(2026, 3, 4), 1}, {utcOn(2026, 4, 2), 1}, {utcOn(2026, 4, 10), 1}, {utcOn(2026, 5, 3), 2}} {
 		now = c.day.Add(12 * time.Hour)
 		if shown = loanPage(t, h).Loan.Next.Interest.Amount; shown < c.months*95_00 || shown > c.months*97_00 {
 			t.Errorf("on %s: %d of interest with the next payment, want %d months", c.day.Format(time.DateOnly), shown, c.months)
 		}
 	}
-	now = utcOn(2026, 5, 3).Add(12 * time.Hour)
 	payCarLoan(t, h, "may", utcOn(2026, 5, 3))
 	if got := interestOf(t, h, now); got != shown {
 		t.Errorf("%d of interest was booked in May, and %d was shown", got, shown)

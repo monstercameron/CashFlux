@@ -22,6 +22,8 @@ import (
 type asked struct {
 	until time.Time
 	bills []bills.Bill
+	// whole has what each of them asks for whatever is owed.
+	whole []money.Money
 	// ends is the due date of the bill that pays off the debt, and zero when there is none up to until. Nothing is
 	// due after it. over says that nothing is owed now, so that nothing is due at all.
 	ends time.Time
@@ -67,16 +69,6 @@ func (a asked) of(bill bills.Bill) (money.Money, bool) {
 		return money.Money{}, false
 	}
 	return a.bills[i].Amount, true
-}
-
-// LateLast returns the due date of the bill that pays off a debt when it is before today, and zero when a debt has
-// more to pay than what is late.
-func (h Household) LateLast(account domain.Account) (time.Time, error) {
-	list, err := h.asked(account, h.Today)
-	if err != nil || list.over || !list.ends.Before(dateutil.CalendarDayUTC(h.Today)) {
-		return time.Time{}, err
-	}
-	return list.ends, nil
 }
 
 // OwesNothing reports whether a bill pays a debt on which nothing is owed.
@@ -161,16 +153,20 @@ func (h Household) asked(account domain.Account, until time.Time) (asked, error)
 		if err != nil {
 			return asked{}, err
 		}
-		if open, err = h.withUnbooked(open, items); err != nil {
+		if open, err = h.withMissed(open, items); err != nil {
 			return asked{}, err
 		}
 		if open, err = bills.Left(open, h.restApart); err != nil {
 			return asked{}, err
 		}
-		if out, err = h.payOff(account, bills.Sorted(late, open)); err != nil {
+		list := bills.Sorted(late, open)
+		if out, err = h.payOff(account, list); err != nil {
 			return asked{}, err
 		}
 		out.until = until
+		for _, bill := range list {
+			out.whole = append(out.whole, bill.Amount)
+		}
 	}
 	if h.cache != nil {
 		h.cache.mu.Lock()
@@ -180,13 +176,13 @@ func (h Household) asked(account domain.Account, until time.Time) (asked, error)
 	return out, nil
 }
 
-// withUnbooked adds to open bills the due dates that have passed and that the app is going to book by itself. A list
-// has only the first of them, and all of them get booked.
-func (h Household) withUnbooked(open []bills.Bill, items []domain.Recurring) ([]bills.Bill, error) {
+// withMissed adds to open bills the other due dates that have passed. A list has only the first of them and says how many
+// more there are, but all of them are owed: the app books those that it books by itself, and the oldest are paid first.
+func (h Household) withMissed(open []bills.Bill, items []domain.Recurring) ([]bills.Bill, error) {
 	yesterday := dateutil.CalendarDayUTC(h.Today).AddDate(0, 0, -1)
 	for _, item := range items {
 		billID := bills.RecurringBill(item.ID)
-		if !item.Active() || !item.Autopost || item.AccountID == "" || item.NextDue.IsZero() {
+		if !item.Active() || !item.Amount.IsNegative() || item.NextDue.IsZero() {
 			continue
 		}
 		item.NextDue = dateutil.CalendarDayUTC(item.NextDue)
@@ -197,8 +193,8 @@ func (h Household) withUnbooked(open []bills.Bill, items []domain.Recurring) ([]
 			}
 			if itself, err := h.itself(bill); err != nil {
 				return nil, err
-			} else if !itself {
-				continue
+			} else if !itself && item.Autopay {
+				continue // the biller collects it, so nobody has to act
 			}
 			if done, err := h.settledApart(billID, p.Scheduled); err != nil {
 				return nil, err

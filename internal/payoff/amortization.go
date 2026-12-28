@@ -46,6 +46,9 @@ type Loan struct {
 	Ahead      int64
 	// First is the date of the first payment, which is one month after the interest starts to run.
 	First time.Time
+	// On is the day on which that payment is really due, when it is late or somebody moved it. The others are counted
+	// from First. Zero means First.
+	On time.Time
 	// DueDay is the day of the month of the payments, 1 to 31, for a First that falls in a month
 	// without that day. Zero means the day of First.
 	DueDay int
@@ -213,6 +216,9 @@ func amortize(l Loan, atMonth int, keepRows bool) (Schedule, Summary, error) {
 			return Schedule{}, Summary{}, fmt.Errorf("payoff: total paid: %w", err)
 		}
 		date := PaymentDate(l.First, l.DueDay, i)
+		if i == 0 && !l.On.IsZero() {
+			date = l.On
+		}
 		sum.Months = i + 1
 		sum.LastDate = date
 		if atMonth > 0 && i+1 == atMonth {

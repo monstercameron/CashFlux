@@ -102,9 +102,9 @@ const (
 	bookedLate  = 12
 )
 
-// booked returns the due dates of the bills of a debt that the app booked payments for, by the id of the entry. Its id
+// bookedDues returns the due dates of the bills of a debt that the app booked payments for, by the id of the entry. Its id
 // follows from the due date.
-func booked(paying []domain.Recurring, moves []move) map[string]bookedFor {
+func bookedDues(paying []domain.Recurring, moves []move) map[string]bookedFor {
 	ids := map[string]bool{}
 	var first, last time.Time
 	for _, m := range moves {

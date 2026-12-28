@@ -184,7 +184,7 @@ func (h Household) asks(p *Payments, account domain.Account, rows []domain.Trans
 		}
 	}
 	p.read = func(due time.Time) (month, error) { return h.monthOf(account, due, paying) }
-	p.names, p.worthOf = booked(paying, p.moves), h.worthOf(account, rows)
+	p.names, p.worthOf = bookedDues(paying, p.moves), h.worthOf(account, rows)
 }
 
 // ofDebt is the payment day of a debt in the month of a day. An item that stands for the debt can be due
