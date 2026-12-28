@@ -285,6 +285,7 @@ func TestOneInAnotherCurrencyThanItsAccountDoesNotCount(t *testing.T) {
 		"as it is made":         {domain.Earmark{FromID: "dollars", DestinationID: "euros", Amount: dollars, Arrives: &euros}, true},
 		"of an earlier app":     {domain.Earmark{DestinationID: "euros", Amount: dollars}, true},
 		"accounts not known":    {domain.Earmark{FromID: "x", DestinationID: "y", Amount: dollars, Arrives: &euros}, true},
+		"no such currency":      {domain.Earmark{FromID: "x", DestinationID: "y", Amount: dollars, Arrives: &money.Money{Amount: 5, Currency: "ZZZ"}}, false},
 		"the amount is wrong":   {domain.Earmark{FromID: "dollars", DestinationID: "euros", Amount: euros, Arrives: &euros}, false},
 		"what arrives is wrong": {domain.Earmark{FromID: "dollars", DestinationID: "euros", Amount: dollars, Arrives: &dollars}, false},
 	} {

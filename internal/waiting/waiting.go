@@ -47,7 +47,7 @@ func InTheirCurrencies(e domain.Earmark, account func(id string) (domain.Account
 		return false
 	}
 	to, ok := account(e.DestinationID)
-	return !ok || e.Arrives == nil || e.Arrives.Currency == to.Currency
+	return e.Arrives == nil || ok && e.Arrives.Currency == to.Currency || !ok && currency.Valid(e.Arrives.Currency)
 }
 
 // Filter returns the waiting transfers for which Counts reports true.
