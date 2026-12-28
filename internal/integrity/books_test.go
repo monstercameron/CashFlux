@@ -348,6 +348,31 @@ func TestBookedTransferAfterEndTransfer(t *testing.T) {
 		})
 	}
 
+	for _, c := range []struct {
+		name, bill, income string      // the row that pays each
+		other              money.Money // what the second item comes to
+		fine               bool
+	}{
+		{"a bill and an income, each paid by its side", outID, inID, usd(400), true},
+		{"a bill and an income, both paid by one side", outID, outID, usd(400), false},
+		{"two bills, one on each side", outID, inID, usd(-400), false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			in := splitHousehold()
+			in.Paid = nil
+			row(&in, outID).TransferAccountID, row(&in, outID).TransferGroupID = "loan", groupID
+			row(&in, inID).TransferAccountID, row(&in, inID).TransferGroupID = "chk", groupID
+			in.Recurring = append(in.Recurring, domain.Recurring{ID: "arrives", Label: "Arrives", Cadence: domain.CadenceMonthly, NextDue: nextDue, Amount: c.other, AccountID: "loan"})
+			in.Links = append(in.Links,
+				domain.TxnLink{ID: "one", Kind: domain.TxnLinkBillMatch, TxnIDs: []string{c.bill}, RecurringID: "car", OccurrenceDate: due},
+				domain.TxnLink{ID: "other", Kind: domain.TxnLinkBillMatch, TxnIDs: []string{c.income}, RecurringID: "arrives", OccurrenceDate: due})
+			got := Run(in)
+			if c.fine && len(got) != 0 || !c.fine && (len(got) != 1 || got[0].Check != CheckPaysTwoDates) {
+				t.Fatalf("findings: %v", got)
+			}
+		})
+	}
+
 	for _, tc := range []struct {
 		name   string
 		intact bool

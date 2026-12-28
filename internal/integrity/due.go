@@ -25,7 +25,8 @@ type occurrence struct {
 // checkDueDates finds due dates with two payments and payments that settle two due dates. A payment is
 // what the app booked, which it finds by the id that follows from the due date, or a transaction that
 // was matched. The out and in rows of one booked transfer are one payment, also after "Not a transfer"
-// or being joined with another transaction, and the two sides of any transfer are one payment.
+// or being joined with another transaction, and the two sides of any transfer are one payment. What one side
+// pays out and the other one brings in are two regular items, though: each side can settle one of its own.
 func (b books) checkDueDates() []Finding {
 	rows := make(map[string]domain.Transaction, len(b.Transactions))
 	for _, t := range b.Transactions {
@@ -44,7 +45,7 @@ func (b books) checkDueDates() []Finding {
 		}
 	}
 	payments := map[occurrence]map[string]domain.Transaction{}
-	settles := map[string]map[occurrence]bool{}
+	settles := map[string]map[occurrence]map[string]bool{} // by payment and due date, the rows that say so
 	first := map[string]domain.Transaction{}
 	pay := func(of occurrence, id string) {
 		t, exists := rows[id]
@@ -62,9 +63,12 @@ func (b books) checkDueDates() []Finding {
 			first[key] = t
 		}
 		if settles[key] == nil {
-			settles[key] = map[occurrence]bool{}
+			settles[key] = map[occurrence]map[string]bool{}
 		}
-		settles[key][of] = true
+		if settles[key][of] == nil {
+			settles[key][of] = map[string]bool{}
+		}
+		settles[key][of][id] = true
 	}
 	for _, of := range bookedOccurrences {
 		booking := bills.BookingID(of.itemID, of.due)
@@ -79,7 +83,7 @@ func (b books) checkDueDates() []Finding {
 			}
 		}
 	}
-	return slices.Concat(b.paidTwice(payments), paysTwoDates(settles, rows, first))
+	return slices.Concat(b.paidTwice(payments), b.paysTwoDates(settles, rows, first))
 }
 
 // readOccurrence reads a key of the list of paid due dates that belongs to a recurring item.
@@ -115,10 +119,14 @@ func (b books) paidTwice(payments map[occurrence]map[string]domain.Transaction) 
 	return out
 }
 
-func paysTwoDates(settles map[string]map[occurrence]bool, rows, first map[string]domain.Transaction) []Finding {
+func (b books) paysTwoDates(settles map[string]map[occurrence]map[string]bool, rows, first map[string]domain.Transaction) []Finding {
+	comesIn := map[string]bool{}
+	for _, item := range b.Recurring {
+		comesIn[item.ID] = item.Amount.IsPositive()
+	}
 	var out []Finding
 	for id, dates := range settles {
-		if len(dates) < 2 {
+		if len(dates) < 2 || ownDates(dates, comesIn) {
 			continue
 		}
 		t, ok := rows[id]
@@ -134,4 +142,18 @@ func paysTwoDates(settles map[string]map[occurrence]bool, rows, first map[string
 		out = append(out, found)
 	}
 	return out
+}
+
+// ownDates reports whether the due dates of one payment are one of a bill and one of an income, each paid by
+// a side of its own.
+func ownDates(dates map[occurrence]map[string]bool, comesIn map[string]bool) bool {
+	ways, sides := map[bool]bool{}, map[string]bool{}
+	for of, paidBy := range dates {
+		if len(paidBy) != 1 {
+			return false
+		}
+		ways[comesIn[of.itemID]] = true
+		maps.Copy(sides, paidBy)
+	}
+	return len(dates) == 2 && len(ways) == 2 && len(sides) == 2
 }
