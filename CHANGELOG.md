@@ -121,6 +121,11 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- Deleting a purchase that a goal paid for can be undone and done again.
+- A new exchange rate no longer changes what a purchase of an earlier day took from a goal.
+- Budgets asks for sinking funds what Goals says, and names currencies without an exchange rate.
+- When a purchase was paid from a goal and you link its refund, the goal gets its money back, on the day of the refund and never more than the purchase took. Take the link off, and the purchase uses it again.
+- What a goal holds no longer depends on when something else was saved. Purchases that were entered ahead use set-aside money in the order of their days, and money you set aside afterwards is kept.
 - Home counts a paused goal neither as on track nor as behind, and Goals no longer calls a goal paused that is reached.
 - Low balance alerts are only about cash that counts, and all pages ask for the same exchange rates.
 - Studio and the assistant say the same about a goal as Goals, also when an exchange rate is missing.

@@ -4,6 +4,17 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-27: one way to read and write goals
+
+Commands worked with goals as they were stored, and purchases that had fallen due were booked afterwards, so the order of
+saving decided what a goal held. Now one package, `internal/kernelread/goalbook`, reads and writes goals and settles
+first, and a test finds code that goes around it. Refunds use the same function, `goals.Funds`. Back-dated purchases do
+not sort again what was booked already; that would change what a person has seen. The model of refunds is proved in Lean
+and the waiting is specified in TLA+.
+
+A test of the kernel expected a failed pause to stop a question everywhere. In a browser turns come by the clock, and one
+that cannot be given holds nobody up, so that expectation now holds outside the browser only.
+
 ## 2026-12-27: one rule, one function
 
 Seven faults of the fifth check had one cause: a rule written down twice. Each rule is now one function, and the copies
