@@ -26,6 +26,7 @@ var apart = map[string]string{
 
 // The reasons why another main currency leaves a number alone.
 const (
+	tried    = "it is only read to see whether it can be, and the package that keeps it is on a list"
 	named    = "its currency is saved with it"
 	account  = "it counts in the currency of its account"
 	inside   = "it counts in the currency of the amount it belongs to, in the same record"
@@ -111,6 +112,9 @@ var left = map[string]string{
 	"kernel/reports.oldPlan.paidToDateMinor":             "converted via cashflux:tax-plan migration",
 	"kernel/reports.oldPlan.priorYearIncomeMinor":        "converted via cashflux:tax-plan migration",
 	"kernel/reports.oldPlan.priorYearTaxMinor":           "converted via cashflux:tax-plan migration",
+	"kernelread/unusable.values.affordReserveMinor":      tried,
+	"kernelread/unusable.values.defaultExtraMinor":       tried,
+	"kernelread/unusable.values.runwayBufferMinor":       tried,
 	"kernelread.ReadDebtPlan.defaultExtraMinor":          "converted via cashflux:debt:config migration",
 	"kernelread/aibudget.open.atMost":                    dollars,
 	"notifyfeed.Answer.at":                               moment,
