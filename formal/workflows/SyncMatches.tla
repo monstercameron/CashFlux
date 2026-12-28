@@ -1,7 +1,9 @@
 ---- MODULE SyncMatches ----
 (***************************************************************************)
 (* Which payment paid a due date, when two devices without a connection    *)
-(* meet (syncengine: worked_out.go, forgetMatches in repair_bills.go).     *)
+(* meet (syncengine: worked_out.go, repair_history.go). It is the same for *)
+(* a payment that two devices book from one line of the bank               *)
+(* (booked_twice.go): there a person is who changed it after the import.   *)
 (*                                                                         *)
 (* A due date has one match. The app makes it with the payment that        *)
 (* somebody enters or imports, or a person says it. So two devices that    *)

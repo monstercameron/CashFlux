@@ -125,7 +125,7 @@ func TestAMatchThatGaveWayLeavesTheHistory(t *testing.T) {
 		if c.link != nil {
 			ds.TxnLinks = []domain.TxnLink{*c.link}
 		}
-		changes, err := forgetMatches(&ds, c.entries)
+		changes, err := forgetGivenWay(&ds, c.entries)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -145,7 +145,7 @@ func TestAMatchThatGaveWayLeavesTheHistory(t *testing.T) {
 		if len(changes) != fewer {
 			t.Errorf("%s: %d changes for %d entries", name, len(changes), fewer)
 		}
-		if again, err := forgetMatches(&ds, ds.AuditEntries); err != nil || len(again) != 0 {
+		if again, err := forgetGivenWay(&ds, ds.AuditEntries); err != nil || len(again) != 0 {
 			t.Errorf("%s: done again: %d, %v", name, len(again), err)
 		}
 	}

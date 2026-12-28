@@ -219,8 +219,10 @@ func (in *imported) since(r kernel.Reader) (since, error) {
 			switch {
 			case err != nil:
 				return out, err
-			case !ok || in.passedOn(t):
+			case !ok:
 				out.deleted++
+				continue
+			case in.passedOn(t):
 				continue
 			case print(t) != l.Done.Print[id]:
 				out.changed[id] = true
@@ -235,8 +237,9 @@ func (in *imported) since(r kernel.Reader) (since, error) {
 	return out, nil
 }
 
-// passedOn reports whether another import has booked a transaction of this one again after it was
-// deleted. The same line gets the same id, but it is the other import's now.
+// passedOn reports whether another import has booked a transaction of this one, again after it was deleted
+// or on another device that did not know of this import. The same line gets the same id, but it is the other
+// import's now.
 func (in *imported) passedOn(t domain.Transaction) bool {
 	return t.SourceDocID != "" && t.SourceDocID != in.ID
 }

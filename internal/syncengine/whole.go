@@ -111,8 +111,9 @@ func buildWholePlan(localDS, serverDS store.Dataset, localPending []store.Record
 	localSide, serverSide := sideOf(localDS), sideOf(serverDS)
 	localWhole, serverWhole := localDS.AuditEntries, serverDS.AuditEntries
 	var localWorkedOut, serverWorkedOut map[string]map[RecordKey]workedOut
-	localDS.AuditEntries, localWorkedOut = withoutWorkedOut(localWhole)
-	serverDS.AuditEntries, serverWorkedOut = withoutWorkedOut(serverWhole)
+	booked := bookedInDatasets(localDS, serverDS)
+	localDS.AuditEntries, localWorkedOut = withoutWorkedOut(localWhole, booked)
+	serverDS.AuditEntries, serverWorkedOut = withoutWorkedOut(serverWhole, booked)
 	localEntries, serverEntries := pendingAuditPartition(localDS.AuditEntries, serverDS.AuditEntries, localPending, refTime)
 	localInfo := analyzeDiverged(localEntries, serverDS.AuditEntries)
 	serverInfo := analyzeDiverged(serverEntries, localDS.AuditEntries)

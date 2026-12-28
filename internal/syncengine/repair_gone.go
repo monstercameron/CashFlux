@@ -665,7 +665,7 @@ func repairPostMerge(mergedDS *store.Dataset, localDS, serverDS store.Dataset, l
 	if err != nil {
 		return nil, err
 	}
-	forgotten, err := forgetMatches(mergedDS, own, others)
+	forgotten, err := forgetGivenWay(mergedDS, own, others)
 	if err != nil {
 		return nil, err
 	}

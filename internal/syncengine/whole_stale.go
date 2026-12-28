@@ -194,8 +194,8 @@ func droppedElsewhere(
 // callers do not treat an identical recorded entry as explaining away an overwritten view field.
 func DroppedAuditEntries(beforeDS, afterDS store.Dataset, refTime time.Time) (dropped []auditlog.Entry, identicalAfterIDs map[string]bool) {
 	written := beforeDS.AuditEntries
-	beforeDS.AuditEntries, _ = withoutWorkedOut(written)
-	afterDS.AuditEntries, _ = withoutWorkedOut(afterDS.AuditEntries)
+	beforeDS.AuditEntries, _ = withoutWorkedOut(written, nil)
+	afterDS.AuditEntries, _ = withoutWorkedOut(afterDS.AuditEntries, nil)
 	afterIDs := make(map[string]bool, len(afterDS.AuditEntries))
 	for _, e := range afterDS.AuditEntries {
 		afterIDs[e.ID] = true

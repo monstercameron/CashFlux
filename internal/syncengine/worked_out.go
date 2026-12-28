@@ -207,11 +207,11 @@ func goalMoneyOf(fields map[string]json.RawMessage) (goalMoney, bool) {
 }
 
 // withoutWorkedOut returns entries without the records that the app worked out in them, and these records by the
-// id of the entry. The entries that were given stay as they are.
-func withoutWorkedOut(entries []auditlog.Entry) ([]auditlog.Entry, map[string]map[RecordKey]workedOut) {
+// id of the entry. booked are payments that both sides booked. The entries that were given stay as they are.
+func withoutWorkedOut(entries []auditlog.Entry, booked map[RecordKey]bool) ([]auditlog.Entry, map[string]map[RecordKey]workedOut) {
 	out, of := slices.Clone(entries), map[string]map[RecordKey]workedOut{}
 	for i, e := range out {
-		keys := workedOutChanges(e)
+		keys := givesWay(e, booked)
 		if len(keys) == 0 {
 			continue
 		}
@@ -225,11 +225,11 @@ func withoutWorkedOut(entries []auditlog.Entry) ([]auditlog.Entry, map[string]ma
 
 // givingWay returns the records that these changes hold only because the app worked them out: every command with
 // them in its entry left them to the app, or sync itself put them right.
-func givingWay(changes []store.RecordChange) map[RecordKey]workedOut {
+func givingWay(changes []store.RecordChange, booked map[RecordKey]bool) map[RecordKey]workedOut {
 	added, _ := parseAddedAudits(lastChanges(changes))
 	out, person := map[RecordKey]workedOut{}, map[RecordKey]bool{}
 	for _, e := range added {
-		keys := workedOutChanges(e)
+		keys := givesWay(e, booked)
 		for _, c := range e.Changes {
 			k := RecordKey{Table: c.Table, ID: c.ID}
 			if e.Command == repairCommand && (k.Table == goalTable || k.Table == transactionTable && isLoanShare(k.ID)) {
@@ -252,12 +252,16 @@ func settleWorkedOut(local, remote []store.RecordChange, colliding map[RecordKey
 	var mine, theirs map[RecordKey]workedOut
 	var here, there map[RecordKey]store.RecordChange
 	rewrite, skip := map[RecordKey]*store.RecordChange{}, map[RecordKey]bool{}
+	var booked map[RecordKey]bool
+	if len(colliding) > 0 {
+		booked = bookedInChanges(local, remote)
+	}
 	for _, k := range sortedRecordKeys(colliding) {
-		if k.Table != goalTable && !isBillMatch(k) && (k.Table != transactionTable || !isLoanShare(k.ID)) {
+		if k.Table != goalTable && !isBillMatch(k) && !booked[k] && (k.Table != transactionTable || !isLoanShare(k.ID)) {
 			continue
 		}
 		if mine == nil {
-			mine, theirs, here, there = givingWay(local), givingWay(remote), lastChanges(local), lastChanges(remote)
+			mine, theirs, here, there = givingWay(local, booked), givingWay(remote, booked), lastChanges(local), lastChanges(remote)
 		}
 		own, both := here[k]
 		switch {

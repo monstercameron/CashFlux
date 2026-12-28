@@ -82,7 +82,7 @@ func (k *Kernel) Undo(ctx context.Context, receipt Receipt) (Receipt, error) {
 // onlyOwn checks that a receipt has the last word on its records, and still stands. That they look
 // the same is not enough: somebody can have changed them and changed them back (#594). It returns
 // the records that were removed since, and the changes to take back. A record that is in the receipt and
-// no longer in the entry gave way to what another device had made of it: syncengine.forgetMatches.
+// no longer in the entry gave way to what another device had made of it: syncengine.forgetGivenWay.
 func onlyOwn(tx *Tx, receipt Receipt) (map[recordKey]bool, []Change, error) {
 	entries, err := List(tx, History)
 	if err != nil {

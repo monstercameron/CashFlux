@@ -465,6 +465,92 @@ func TestTwoPaymentsForOneDueDate(t *testing.T) {
 	}
 }
 
+// Two files of one format share some days. Both devices book the same payments for these, which is no question:
+// nobody loses the days that only one file has, and what somebody changed after the import stays.
+func TestTwoDevicesWithFilesThatShareDays(t *testing.T) {
+	raw := homeWithRent(t)
+	early, late := bankLine{50, "Early", -11}, bankLine{2, "Late", -12}
+	note := func(text string, dollars int64) func(context.Context, *reviewDevice) {
+		return func(ctx context.Context, d *reviewDevice) {
+			d.change(ctx, dollars, func(e *transactions.Edit) { e.Note, e.CategoryID = text, "c1" })
+		}
+	}
+	nothing := func(context.Context, *reviewDevice) {}
+	for _, c := range []struct {
+		name  string
+		then  [2]func(context.Context, *reviewDevice)
+		asks  bool
+		notes [2]string // of the shop and of the rent
+	}{
+		{"nothing else", [2]func(context.Context, *reviewDevice){nothing, nothing}, false, [2]string{}},
+		{"the first one changed a payment", [2]func(context.Context, *reviewDevice){note("a", -80), nothing}, false, [2]string{"a"}},
+		{"the second one did", [2]func(context.Context, *reviewDevice){nothing, note("b", -80)}, false, [2]string{"b"}},
+		{"each another one", [2]func(context.Context, *reviewDevice){note("a", -80), note("b", -900)}, false, [2]string{"a", "b"}},
+		{"both the same one", [2]func(context.Context, *reviewDevice){note("a", -80), note("b", -80)}, true, [2]string{"b"}},
+	} {
+		backs := []string{"long first", "short first", "undo long first", "undo short first"}
+		if c.name != "nothing else" {
+			backs = backs[:1]
+		}
+		for _, back := range backs {
+			t.Run(c.name+", "+back, func(t *testing.T) {
+				ctx := context.Background()
+				devs := reviewCluster(t, ctx, "files", raw)
+				a, b := devs[0], devs[1]
+				before := len(a.data().Transactions)
+				a.addFile(ctx, "long", "chk", bankCSV(append([]bankLine{early}, statement...)...), nil)
+				b.addFile(ctx, "short", "chk", bankCSV(append([]bankLine{late}, statement...)...), nil)
+				entries := map[string]string{}
+				for i, id := range []string{"long", "short"} {
+					entries[id] = devs[i].rec.list[len(devs[i].rec.list)-1].EntryID
+					c.then[i](ctx, devs[i])
+				}
+				a.sync(ctx)
+				if st := b.sync(ctx); (st == settings.SyncConflict) != c.asks {
+					t.Fatalf("the sync ends as %s", st)
+				} else if c.asks {
+					b.must("combine", b.combine(ctx))
+				}
+				meet(ctx, t, devs)
+				if n := len(a.data().Transactions) - before; n != len(statement)+2 {
+					t.Fatalf("%d payments were added, want %d", n, len(statement)+2)
+				}
+				if got := [2]string{b.find("chk", -80).Note, b.find("chk", -900).Note}; got != c.notes {
+					t.Errorf("the notes are %q, want %q", got, c.notes)
+				}
+				if c.name != "nothing else" {
+					return
+				}
+				for _, id := range []string{"long", "short"} {
+					if x, err := b.host.Documents.Details(ctx, id); err != nil || x.Changed != 0 {
+						t.Errorf("%s: %d payments changed since, %v", id, x.Changed, err)
+					}
+				}
+				order := []string{"long", "short"}
+				if back == "short first" || back == "undo short first" {
+					slices.Reverse(order)
+				}
+				want := []int{len(statement) + 1, 0}
+				for i, id := range order {
+					if back[0] == 'u' {
+						b.undo(ctx, entries[id])
+					} else {
+						b.takeBack(ctx, id)
+					}
+					meet(ctx, t, devs)
+					ds := a.data()
+					if back == "undo long first" && i == 0 {
+						want[0] = 1 // the shared days are those of the long file, as on one device
+					}
+					if n := len(ds.Transactions) - before; n != want[i] {
+						t.Errorf("%d payments are left without %s, want %d", n, id, want[i])
+					}
+				}
+			})
+		}
+	}
+}
+
 // apartAt shows where two texts begin to differ.
 func apartAt(want, got string) string {
 	i := 0
