@@ -89,7 +89,7 @@ screens budget, vet, tests and coverage (90%), TLA+, Lean. Never weaken, skip or
 ## Audit rounds
 
 After round 8 a round is about **one page** and stays on it until nothing is left (order and state: [`docs/port/PAGE_ROUNDS.md`](./docs/port/PAGE_ROUNDS.md)).
-Five roles carry the dimensions of the 18 agents. A round over the whole app always has all 18 agents: four squads and fourteen specialists, one of them for code of magazine quality and one that throws garbage at
+Five roles carry the dimensions of the 18 agents, and one agent for taste stays through all rounds and keeps the pages consistent. A round over the whole app always has all 18 agents: four squads and fourteen specialists, one of them for code of magazine quality and one that throws garbage at
 every input.
 Business logic and interface code never mix, in either direction. Their dimensions, the steps of a round and the rules for its
 agents are in [`AGENTS.md`](./AGENTS.md), section "Audit rounds: the agents and their dimensions". Read it before you start, continue

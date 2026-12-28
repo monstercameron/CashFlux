@@ -68,6 +68,7 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- One agent for taste stays through all page rounds and keeps the pages consistent with each other.
 - "Move money" fills in the amount for an overdrawn account on Debt and Fix my finances too.
 - Activity names the bill that was marked as paid or left out, and the search and the filter for bills find it.
 - Audit rounds look at one page at a time, and stay on it until a whole pass by new agents finds nothing.

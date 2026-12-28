@@ -111,13 +111,20 @@ The dimensions of the table below all stay. Five agents carry them for the page 
 | Look and language | 5, 6, 7, 12 and 13, in a real browser: phone and desktop, light and dark, keyboard, English and Spanish, nothing jumps | drawing and texts |
 | Code and speed | 17, 11, and of 10 logic and interface apart, tests that cannot fail | tidying without a change of behaviour, last |
 
+**One agent for taste stays through all rounds.** It is the only one that looks at more than the page of the round: how the pages work together
+and whether they feel like one app. The same thing has the same name, place, order, control, colour and sentence everywhere; a way that begins
+on one page goes on naturally on the next; and the page of the round fits those that are closed and those that are still to come. It always is the same
+agent, because it has to remember. What it settles is in [`docs/port/CONSISTENCY.md`](./docs/port/CONSISTENCY.md), which every other role reads
+first. It decides small matters of taste itself, within the design language, and repairs them in the shared parts and not page by page. What would
+change how the app looks or works as a whole goes to the owner. No page closes without its yes.
+
 1. **Look and repair in one go.** Whoever finds a fault repairs it at once, with a test that fails without it. No list goes from one agent to
    another, unless the cause lies in the part of another role.
 2. **Again, with new eyes.** When all five are done, five agents who have not worked on this page look at all of it anew. That repeats
-   until a whole pass finds nothing. "Nothing" means no fault of any size; wishes and matters of taste go to a list for the owner.
+   until a whole pass finds nothing. "Nothing" means no fault of any size; matters of taste go to the agent for taste, and wishes to a list for the owner.
 3. **Close the page.** Nobody pushes while the full tests, `kernelgate`, proofs, page speed and page races run once on the last commit. All
    green: the page is closed in `PAGE_ROUNDS.md`, with the commit.
-4. **Stay on the page.** A fault that only another page has is written on the list of that page. The exception is wrong money or lost
+4. **Stay on the page**, all but the agent for taste. A fault that only another page has is written on the list of that page. The exception is wrong money or lost
    data: that is repaired at once, wherever it is.
 5. **Closed stays closed.** A page leaves behind the tests that compare its numbers with the other pages. Whoever changes something that a closed
    page uses runs them, and opens the page again if one fails.
