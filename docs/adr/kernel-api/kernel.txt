@@ -15,6 +15,7 @@ const MergesKey
 const NoObstacle
 const NoValues
 const ProblemDay
+const ProblemLong
 const ProblemUndo
 const SettingsTable
 const TooOld
