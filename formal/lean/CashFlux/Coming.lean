@@ -1107,12 +1107,58 @@ def cadencePrev (c : Cadence) (start : CalDate) : CalDate :=
   else if start.day ≥ 15 then ⟨start.year, start.month, 1⟩
   else monthDate start (-1) 15
 
-/-- Mirrors `domain.Recurring` schedule fields. -/
+/-- Mirrors `domain.Recurring` schedule fields. `days` are its `MonthDays`: `(0, 0)` is the empty
+value, which stands for the 1st and the 15th. -/
 structure Schedule where
   cadence : Cadence
   nextDue : CalDate
   dueDay : Nat
+  days : Nat × Nat := (0, 0)
   deriving DecidableEq, Repr
+
+/-- The two days that an item can come on twice a month (`domain.MonthDaysOf`). The first is at most
+the 27th, so that both never fall on the 28th of a February. -/
+def twoDays (p : Nat × Nat) : Prop := 1 ≤ p.1 ∧ p.1 < p.2 ∧ p.1 ≤ 27 ∧ p.2 ≤ 31
+
+instance (p : Nat × Nat) : Decidable (twoDays p) := by unfold twoDays; infer_instance
+
+/-- Mirrors `domain.MonthDaysAround`: the two days of an item of which only one is known. -/
+def daysAround (day : Nat) : Nat × Nat :=
+  if day = 1 then (1, 15)
+  else if 30 ≤ day then (15, day)
+  else if 15 < day then (day - 15, day)
+  else if day = 15 then (1, 15)
+  else (day, day + 15)
+
+/-- They always are two days that an item can have, half a month apart, and one is the known one. -/
+theorem daysAround_two (day : Nat) (h1 : 1 ≤ day) (h2 : day ≤ 31) :
+    twoDays (daysAround day) ∧ ((daysAround day).1 = day ∨ (daysAround day).2 = day) ∧
+    14 ≤ (daysAround day).2 - (daysAround day).1 ∧ (daysAround day).2 - (daysAround day).1 ≤ 16 := by
+  unfold daysAround twoDays
+  split
+  · dsimp only; omega
+  · split
+    · dsimp only; omega
+    · split
+      · dsimp only; omega
+      · split <;> dsimp only <;> omega
+
+/-- Mirrors `domain.MonthDays.after`: the first of the two days after a date. -/
+def twiceAfter (p : Nat × Nat) (d : CalDate) : CalDate :=
+  if calLt d (monthDate d 0 p.1) then monthDate d 0 p.1
+  else if calLt d (monthDate d 0 p.2) then monthDate d 0 p.2
+  else monthDate d 1 p.1
+
+/-- Mirrors `domain.MonthDays.before`: the last of the two days before a date. -/
+def twiceBefore (p : Nat × Nat) (d : CalDate) : CalDate :=
+  if calLt (monthDate d 0 p.2) d then monthDate d 0 p.2
+  else if calLt (monthDate d 0 p.1) d then monthDate d 0 p.1
+  else monthDate d (-1) p.2
+
+/-- Whether an item comes twice a month on days of its own (`domain.Recurring.ownDays`). -/
+def Schedule.own (r : Schedule) : Prop := r.cadence = .semimonthly ∧ twoDays r.days
+
+instance (r : Schedule) : Decidable r.own := by unfold Schedule.own; infer_instance
 
 /-- Mirrors `domain.Recurring.dayOfMonth`. -/
 def Schedule.dayOfMonth (r : Schedule) : Nat :=
@@ -1126,11 +1172,11 @@ def Schedule.step (r : Schedule) (to : CalDate) : CalDate :=
 
 /-- Mirrors `domain.Recurring.DueAfter`. -/
 def Schedule.dueAfter (r : Schedule) (due : CalDate) : CalDate :=
-  r.step (cadenceNext r.cadence due)
+  if r.own then twiceAfter r.days due else r.step (cadenceNext r.cadence due)
 
 /-- Mirrors `domain.Recurring.DueBefore`. -/
 def Schedule.dueBefore (r : Schedule) (due : CalDate) : CalDate :=
-  r.step (cadencePrev r.cadence due)
+  if r.own then twiceBefore r.days due else r.step (cadencePrev r.cadence due)
 
 /-- Mirrors `domain.Recurring.dayToKeep`. -/
 def Schedule.dayToKeep (r : Schedule) : Nat :=
@@ -1143,7 +1189,7 @@ def Schedule.advance (r : Schedule) : Schedule :=
 
 /-- **The 31st comes back after February**, in both leap and non-leap years! -/
 theorem month_31_returns_after_feb (y : Int) :
-    let r0 : Schedule := ⟨.monthly, ⟨y, 1, 31⟩, 0⟩
+    let r0 : Schedule := ⟨.monthly, ⟨y, 1, 31⟩, 0, (0, 0)⟩
     let r1 := r0.advance
     let r2 := r1.advance
     r1.dueDay = 31 ∧
@@ -1157,27 +1203,27 @@ theorem month_31_returns_after_feb (y : Int) :
   cases hl : isLeap y with
   | true =>
     have hstep1 : ({ cadence := Cadence.monthly, nextDue := ⟨y, 1, 31⟩, dueDay := 0 } : Schedule).advance =
-        ⟨.monthly, ⟨y, 2, 29⟩, 31⟩ := by
+        ⟨.monthly, ⟨y, 2, 29⟩, 31, (0, 0)⟩ := by
       simp only [Schedule.advance, Schedule.dayToKeep, Schedule.dayOfMonth, Schedule.dueAfter,
-        Schedule.step, cadenceNext, Cadence.days, Cadence.months, monthDate, daysInMonth]
+        Schedule.own, Schedule.step, cadenceNext, Cadence.days, Cadence.months, monthDate, daysInMonth]
       simp [hy1, hl]
     have hstep2 : ({ cadence := Cadence.monthly, nextDue := ⟨y, 2, 29⟩, dueDay := 31 } : Schedule).advance =
-        ⟨.monthly, ⟨y, 3, 31⟩, 31⟩ := by
+        ⟨.monthly, ⟨y, 3, 31⟩, 31, (0, 0)⟩ := by
       simp only [Schedule.advance, Schedule.dayToKeep, Schedule.dayOfMonth, Schedule.dueAfter,
-        Schedule.step, cadenceNext, Cadence.days, Cadence.months, monthDate, daysInMonth]
+        Schedule.own, Schedule.step, cadenceNext, Cadence.days, Cadence.months, monthDate, daysInMonth]
       simp [hl, hy2, hr2, hy2b]
     rw [hstep1, hstep2]
     exact ⟨rfl, rfl, rfl⟩
   | false =>
     have hstep1 : ({ cadence := Cadence.monthly, nextDue := ⟨y, 1, 31⟩, dueDay := 0 } : Schedule).advance =
-        ⟨.monthly, ⟨y, 2, 28⟩, 31⟩ := by
+        ⟨.monthly, ⟨y, 2, 28⟩, 31, (0, 0)⟩ := by
       simp only [Schedule.advance, Schedule.dayToKeep, Schedule.dayOfMonth, Schedule.dueAfter,
-        Schedule.step, cadenceNext, Cadence.days, Cadence.months, monthDate, daysInMonth]
+        Schedule.own, Schedule.step, cadenceNext, Cadence.days, Cadence.months, monthDate, daysInMonth]
       simp [hy1, hl]
     have hstep2 : ({ cadence := Cadence.monthly, nextDue := ⟨y, 2, 28⟩, dueDay := 31 } : Schedule).advance =
-        ⟨.monthly, ⟨y, 3, 31⟩, 31⟩ := by
+        ⟨.monthly, ⟨y, 3, 31⟩, 31, (0, 0)⟩ := by
       simp only [Schedule.advance, Schedule.dayToKeep, Schedule.dayOfMonth, Schedule.dueAfter,
-        Schedule.step, cadenceNext, Cadence.days, Cadence.months, monthDate, daysInMonth]
+        Schedule.own, Schedule.step, cadenceNext, Cadence.days, Cadence.months, monthDate, daysInMonth]
       simp [hl, hy2, hr2, hy2b]
     rw [hstep1, hstep2]
     exact ⟨rfl, rfl, rfl⟩
@@ -1527,10 +1573,148 @@ private theorem cadence_days_months_disjoint (c : Cadence) :
     (c.days > 0 → c.months = 0) ∧ (c.months > 0 → c.days = 0) := by
   cases c <;> simp [Cadence.days, Cadence.months]
 
+private theorem twiceAfter_valid (p : Nat × Nat) (d : CalDate) (hp : twoDays p) : (twiceAfter p d).valid := by
+  obtain ⟨h1, h2, _, _⟩ := hp
+  unfold twiceAfter
+  split
+  · exact monthDate_valid _ _ _ h1
+  · split
+    · exact monthDate_valid _ _ _ (by omega)
+    · exact monthDate_valid _ _ _ h1
+
+private theorem twiceBefore_valid (p : Nat × Nat) (d : CalDate) (hp : twoDays p) : (twiceBefore p d).valid := by
+  obtain ⟨h1, h2, _, _⟩ := hp
+  unfold twiceBefore
+  split
+  · exact monthDate_valid _ _ _ (by omega)
+  · split
+    · exact monthDate_valid _ _ _ h1
+    · exact monthDate_valid _ _ _ (by omega)
+
+private theorem twiceAfter_gt (p : Nat × Nat) (d : CalDate) (hd : d.valid) (hp : twoDays p) :
+    calLt d (twiceAfter p d) = true := by
+  unfold twiceAfter
+  split
+  · assumption
+  · split
+    · assumption
+    · exact monthDate_gt d 1 p.1 hd (by omega) hp.1
+
+private theorem twiceBefore_lt (p : Nat × Nat) (d : CalDate) (hd : d.valid) (hp : twoDays p) :
+    calLt (twiceBefore p d) d = true := by
+  have h2 : 1 ≤ p.2 := by have := hp.1; have := hp.2.1; omega
+  unfold twiceBefore
+  split
+  · assumption
+  · split
+    · assumption
+    · exact monthDate_lt d (-1) p.2 hd (by omega) h2
+
+/-- A day of the same month as `d`. -/
+private theorem monthDate_zero (d : CalDate) (hd : d.valid) (a : Nat) :
+    monthDate d 0 a = ⟨d.year, d.month, min a (daysInMonth d.year d.month)⟩ := by
+  obtain ⟨hm1, hm2, _, _⟩ := hd
+  unfold monthDate
+  have hy : (d.year * 12 + ((d.month - 1 : Nat) : Int) + 0) / 12 = d.year := by omega
+  have hm : ((d.year * 12 + ((d.month - 1 : Nat) : Int) + 0) % 12).toNat + 1 = d.month := by omega
+  dsimp only
+  rw [hy, hm]
+
+/-- One month on and back again is the same month. -/
+private theorem monthDate_back (d : CalDate) (hd : d.valid) (k : Int) (a b : Nat) :
+    monthDate (monthDate d k a) (-k) b = ⟨d.year, d.month, min b (daysInMonth d.year d.month)⟩ := by
+  obtain ⟨hm1, hm2, _, _⟩ := hd
+  have hidx := monthDate_monthIndex d k a
+  unfold monthDate at hidx ⊢
+  dsimp only at hidx ⊢
+  rw [hidx]
+  have hy : (d.year * 12 + ((d.month - 1 : Nat) : Int) + k + -k) / 12 = d.year := by omega
+  have hm : ((d.year * 12 + ((d.month - 1 : Nat) : Int) + k + -k) % 12).toNat + 1 = d.month := by omega
+  rw [hy, hm]
+
+/-- The two days of a month are two dates, whatever the month. -/
+private theorem twoDays_apart (p : Nat × Nat) (hp : twoDays p) (y : Int) (m : Nat) :
+    min p.1 (daysInMonth y m) = p.1 ∧ p.1 < min p.2 (daysInMonth y m) := by
+  obtain ⟨_, h2, h3, _⟩ := hp
+  have := daysInMonth_pos y m
+  omega
+
+private theorem monthDate_again (d : CalDate) (k : Int) (a : Nat) (ha : 1 ≤ a) :
+    monthDate (monthDate d k a) 0 a = monthDate d k a := by
+  rw [monthDate_zero _ (monthDate_valid d k a ha)]
+  simp [monthDate]
+
+private theorem calLt_same (y : Int) (m a b : Nat) : calLt ⟨y, m, a⟩ ⟨y, m, b⟩ = decide (a < b) := by
+  simp [calLt]
+
+/-- The steps from the first and from the second of the two days. -/
+private theorem twice_steps (p : Nat × Nat) (hp : twoDays p) (d : CalDate) (hd : d.valid) :
+    (monthDate d 0 p.1 = d → twiceAfter p d = monthDate d 0 p.2 ∧ twiceBefore p d = monthDate d (-1) p.2) ∧
+    (monthDate d 0 p.2 = d → twiceAfter p d = monthDate d 1 p.1 ∧ twiceBefore p d = monthDate d 0 p.1) := by
+  have ap := twoDays_apart p hp d.year d.month
+  have h1 := monthDate_zero d hd p.1
+  have h2 := monthDate_zero d hd p.2
+  have lt12 : calLt (monthDate d 0 p.1) (monthDate d 0 p.2) = true := by
+    rw [h1, h2, calLt_same]; simp only [decide_eq_true_eq]; omega
+  have irr : calLt d d = false := by simp [calLt]
+  have flip : ∀ a b, calLt a b = true → calLt b a = false := by
+    intro a b h
+    cases hb : calLt b a with
+    | false => rfl
+    | true => exact (calLt_asymm h hb).elim
+  constructor
+  · intro e
+    rw [e] at lt12
+    simp [twiceAfter, twiceBefore, e, irr, lt12, flip _ _ lt12]
+  · intro e
+    rw [e] at lt12
+    simp [twiceAfter, twiceBefore, e, irr, lt12, flip _ _ lt12]
+
+/-- **Two days of one's own invert cleanly in both directions**, for the 15th and the last day of the
+month as well as for any other two: whoever steps on and back stands where they stood. -/
+theorem twice_grid_inv (p : Nat × Nat) (hp : twoDays p) (d : CalDate) (hd : d.valid)
+    (hgrid : monthDate d 0 p.1 = d ∨ monthDate d 0 p.2 = d) :
+    twiceBefore p (twiceAfter p d) = d ∧ twiceAfter p (twiceBefore p d) = d := by
+  have hp2 : 1 ≤ p.2 := by have := hp.1; have := hp.2.1; omega
+  have here := twice_steps p hp d hd
+  have back := fun (k : Int) (a b : Nat) => (monthDate_back d hd k a b).trans (monthDate_zero d hd b).symm
+  have first := fun (k : Int) => (twice_steps p hp _ (monthDate_valid d k p.1 hp.1)).1 (monthDate_again d k p.1 hp.1)
+  have second := fun (k : Int) => (twice_steps p hp _ (monthDate_valid d k p.2 hp2)).2 (monthDate_again d k p.2 hp2)
+  rcases hgrid with hg | hg
+  · rw [(here.1 hg).1, (here.1 hg).2, (second 0).2, (second (-1)).1]
+    exact ⟨(back 0 p.2 p.1).trans hg, (back (-1) p.2 p.1).trans hg⟩
+  · rw [(here.2 hg).1, (here.2 hg).2, (first 1).2, (first 0).1]
+    exact ⟨(back 1 p.1 p.2).trans hg, (back 0 p.1 p.2).trans hg⟩
+
+/-- Every step lands on one of the two days, also from a day that is neither. -/
+theorem twice_on_grid (p : Nat × Nat) (hp : twoDays p) (d : CalDate) :
+    (monthDate (twiceAfter p d) 0 p.1 = twiceAfter p d ∨ monthDate (twiceAfter p d) 0 p.2 = twiceAfter p d) ∧
+    (monthDate (twiceBefore p d) 0 p.1 = twiceBefore p d ∨ monthDate (twiceBefore p d) 0 p.2 = twiceBefore p d) := by
+  have hp2 : 1 ≤ p.2 := by have := hp.1; have := hp.2.1; omega
+  have a1 := fun k => monthDate_again d k p.1 hp.1
+  have a2 := fun k => monthDate_again d k p.2 hp2
+  constructor
+  · unfold twiceAfter
+    split
+    · exact Or.inl (a1 0)
+    · split
+      · exact Or.inr (a2 0)
+      · exact Or.inl (a1 1)
+  · unfold twiceBefore
+    split
+    · exact Or.inr (a2 0)
+    · split
+      · exact Or.inl (a1 0)
+      · exact Or.inr (a2 (-1))
+
 /-- **Going forward keeps dates valid**, for every cadence and every valid schedule and date. -/
 theorem dueAfter_valid (r : Schedule) (d : CalDate) (hr : r.valid) (hd : d.valid) :
     (r.dueAfter d).valid := by
-  unfold Schedule.dueAfter Schedule.step cadenceNext
+  unfold Schedule.dueAfter
+  by_cases hown : r.own
+  · rw [ite_eq_left hown]; exact twiceAfter_valid r.days d hown.2
+  rw [ite_eq_right hown]
+  unfold Schedule.step cadenceNext
   by_cases hdays : r.cadence.days > 0
   · have hm0 : r.cadence.months = 0 := (cadence_days_months_disjoint r.cadence).1 hdays
     simp only [hdays, hm0, ↓reduceIte]
@@ -1551,7 +1735,11 @@ theorem dueAfter_valid (r : Schedule) (d : CalDate) (hr : r.valid) (hd : d.valid
 /-- **Going forward is strictly later**, for every cadence and every valid schedule and date. -/
 theorem dueAfter_gt (r : Schedule) (d : CalDate) (hr : r.valid) (hd : d.valid) :
     calLt d (r.dueAfter d) = true := by
-  unfold Schedule.dueAfter Schedule.step cadenceNext
+  unfold Schedule.dueAfter
+  by_cases hown : r.own
+  · rw [ite_eq_left hown]; exact twiceAfter_gt r.days d hd hown.2
+  rw [ite_eq_right hown]
+  unfold Schedule.step cadenceNext
   by_cases hdays : r.cadence.days > 0
   · have hm0 : r.cadence.months = 0 := (cadence_days_months_disjoint r.cadence).1 hdays
     simp only [hdays, hm0, ↓reduceIte]
@@ -1576,7 +1764,11 @@ theorem dueAfter_gt (r : Schedule) (d : CalDate) (hr : r.valid) (hd : d.valid) :
 /-- **Going back keeps dates valid**, for every cadence and every valid schedule and date. -/
 theorem dueBefore_valid (r : Schedule) (d : CalDate) (hr : r.valid) (hd : d.valid) :
     (r.dueBefore d).valid := by
-  unfold Schedule.dueBefore Schedule.step cadencePrev
+  unfold Schedule.dueBefore
+  by_cases hown : r.own
+  · rw [ite_eq_left hown]; exact twiceBefore_valid r.days d hown.2
+  rw [ite_eq_right hown]
+  unfold Schedule.step cadencePrev
   by_cases hdays : r.cadence.days > 0
   · have hm0 : r.cadence.months = 0 := (cadence_days_months_disjoint r.cadence).1 hdays
     simp only [hdays, hm0, ↓reduceIte]
@@ -1597,7 +1789,11 @@ theorem dueBefore_valid (r : Schedule) (d : CalDate) (hr : r.valid) (hd : d.vali
 /-- **Going back is strictly earlier**, for every cadence and every valid schedule and date. -/
 theorem dueBefore_lt (r : Schedule) (d : CalDate) (hr : r.valid) (hd : d.valid) :
     calLt (r.dueBefore d) d = true := by
-  unfold Schedule.dueBefore Schedule.step cadencePrev
+  unfold Schedule.dueBefore
+  by_cases hown : r.own
+  · rw [ite_eq_left hown]; exact twiceBefore_lt r.days d hd hown.2
+  rw [ite_eq_right hown]
+  unfold Schedule.step cadencePrev
   by_cases hdays : r.cadence.days > 0
   · have hm0 : r.cadence.months = 0 := (cadence_days_months_disjoint r.cadence).1 hdays
     simp only [hdays, hm0, ↓reduceIte]

@@ -700,6 +700,7 @@
 3 recurring[].dueDay int
 2 recurring[].id string
 2 recurring[].label string
+3 recurring[].monthDays[] int
 3 recurring[].moves[].from time.Time
 3 recurring[].moves[].to time.Time
 2 recurring[].nextDue time.Time

@@ -18,6 +18,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -56,10 +57,12 @@ type draft struct {
 	// Code is the currency of the amount: that of the account, once one is chosen.
 	Code string
 	How  string
+	// DaysChosen says that the two days of a month are what somebody wants, and not only follow the next date.
+	DaysChosen bool
 }
 
 func drafted(in recurring.Draft) draft {
-	out := draft{Draft: in, Way: goesOut, Code: in.Amount.Currency, How: howOf(in.PostsItself, in.PaidByBiller)}
+	out := draft{Draft: in, Way: goesOut, Code: in.Amount.Currency, How: howOf(in.PostsItself, in.PaidByBiller), DaysChosen: in.MonthDays != domain.MonthDays{}}
 	if in.Amount.IsPositive() {
 		out.Way = comesIn
 	}
@@ -91,7 +94,7 @@ func (d draft) filledIn() (recurring.Draft, error) {
 
 // form adds or changes an item.
 func (p *page) form(ctx context.Context, open record) h.Node {
-	o := design.EditorOpts[draft]{Fields: inputs(ctx, open.choices), Close: p.close, SaveLabel: kit.Msg("web.recurring.form.save")}
+	o := design.EditorOpts[draft]{Fields: inputs(ctx, open.choices, p.data.Peek().Today), Close: p.close, SaveLabel: kit.Msg("web.recurring.form.save")}
 	if open.panel.adds() {
 		o.Initial = p.start(open.choices)
 		o.Saved = kit.Msg("web.recurring.form.added")
@@ -183,13 +186,14 @@ func (d *draft) paidFrom(accounts []recurring.Choice, id string) {
 
 // How often an item can come back, in the words of the kernel.
 const (
-	monthly   = "monthly"
-	quarterly = "quarterly"
-	yearly    = "yearly"
+	twiceAMonth = "semimonthly"
+	monthly     = "monthly"
+	quarterly   = "quarterly"
+	yearly      = "yearly"
 )
 
 // cadences are the ones the form offers. An item that comes every day keeps that.
-var cadences = []string{"weekly", "biweekly", "every-4-weeks", "semimonthly", monthly, quarterly, "twice-a-year", yearly}
+var cadences = []string{"weekly", "biweekly", "every-4-weeks", twiceAMonth, monthly, quarterly, "twice-a-year", yearly}
 
 // setText writes a word into a field with a type of its own.
 func setText[T ~string](to *T, word string) { *to = T(word) }
@@ -200,7 +204,7 @@ func selectInput(m *validate.TypedForm[draft], field widgets.Field, get func(dra
 	return design.TextInput(m, field, get, set)
 }
 
-func inputs(ctx context.Context, known recurring.Choices) func(*validate.TypedForm[draft]) []widgets.FormField[draft] {
+func inputs(ctx context.Context, known recurring.Choices, today time.Time) func(*validate.TypedForm[draft]) []widgets.FormField[draft] {
 	return func(m *validate.TypedForm[draft]) []widgets.FormField[draft] {
 		rhythms := cadences
 		if now := string(m.Peek().Cadence); !slices.Contains(rhythms, now) {
@@ -230,17 +234,11 @@ func inputs(ctx context.Context, known recurring.Choices) func(*validate.TypedFo
 			design.AccountAmountInput(m, widgets.Field{Name: "amount", Label: kit.Msg("web.recurring.form.amount"), Help: changed, Required: true},
 				func(d draft) *money.Money { return d.Size }, func(d *draft, v *money.Money) { d.Size = v }, func(d draft) string { return d.Code }),
 			selectInput(m, widgets.Field{Name: "cadence", Label: kit.Msg("web.recurring.form.often")},
-				func(d draft) string { return string(d.Cadence) }, func(d *draft, v string) { setText(&d.Cadence, v) }, options("web.recurring.every.", rhythms...)),
-			design.DayInput(m, widgets.Field{
-				Name: "nextDue", Label: kit.Msg("web.recurring.form.next"), Required: true,
-				Help: kit.Fn(func(t *rx.Track) string {
-					if m.Value(t).Cadence == "semimonthly" {
-						return i18n.T(ctx, "web.recurring.form.semimonthlyHelp")
-					}
-					return ""
-				}),
-			},
-				func(d draft) time.Time { return d.NextDue }, func(d *draft, v time.Time) { d.NextDue = v }),
+				func(d draft) string { return string(d.Cadence) }, func(d *draft, v string) { setText(&d.Cadence, v); d.followNext() }, options("web.recurring.every.", rhythms...)),
+			monthDay(m, 0, today),
+			monthDay(m, 1, today),
+			design.DayInput(m, widgets.Field{Name: "nextDue", Label: kit.Msg("web.recurring.form.next"), Required: true},
+				func(d draft) time.Time { return d.NextDue }, func(d *draft, v time.Time) { d.NextDue = v; d.followNext() }),
 			design.PickInput(m, widgets.Field{Name: "account", Label: account}, func(d draft) string { return d.AccountID }, func(d *draft, v string) { d.paidFrom(known.Accounts, v) },
 				func(context.Context, draft) ([]kit.Option, error) { return optionsOf(known.Accounts), nil }),
 			pays(ctx, m, known),

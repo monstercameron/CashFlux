@@ -89,7 +89,7 @@ func TestRecordPaymentRejectsZeroAndUsesExpectedTense(t *testing.T) {
 	s.WaitFor("future tense", has(s, "$1,400 is expected, due Apr 1."))
 }
 
-func TestBillFormRejectsNegativeAndZeroAndExplainsSemimonthly(t *testing.T) {
+func TestBillFormRejectsNegativeAndZero(t *testing.T) {
 	app := household(t, 2_380_00, bills()...)
 	s := open(t, app, "/recurring?open=new")
 	s.Fill("Name", "Bad Bill")
@@ -99,8 +99,6 @@ func TestBillFormRejectsNegativeAndZeroAndExplainsSemimonthly(t *testing.T) {
 	if all := kerneltest.All(t, app.Fixture, kernel.Recurring); len(all) != len(bills()) {
 		t.Fatalf("negative bill was saved: %+v", all)
 	}
-	s.Field("How often").Change("semimonthly")
-	s.WaitFor("semimonthly help", has(s, "Twice-a-month bills repeat on the 1st and 15th."))
 
 	s = open(t, app, "/recurring?edit=power")
 	s.Fill("Amount", "-60")

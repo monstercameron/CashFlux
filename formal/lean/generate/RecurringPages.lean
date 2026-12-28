@@ -53,7 +53,7 @@ private def date (d : CalDate) : String :=
 
 private def payment (every : Nat) (next paid : CalDate) : String :=
   let c := cadence every
-  s!"1\t{c.2.1}\t{date next}\t{date paid}\t{date (nearestDue ⟨c.1, next, 0⟩ paid)}"
+  s!"1\t{c.2.1}\t{date next}\t{date paid}\t{date (nearestDue ⟨c.1, next, 0, CashFlux.Coming.daysAround next.day⟩ paid)}"
 
 private def pick (s k : Nat) : Nat := next (s + 7919 * k) / 2 ^ 16
 

@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
@@ -219,8 +220,8 @@ func (p *page) finding(ctx context.Context, s sheet, f recurring.Found, key stri
 // weekly are the rhythms whose day is one of the week.
 var weekly = []recurring.Rhythm{"weekly", "biweekly", recurring.EveryFourWeeks}
 
-// evidence says why the app thinks that something repeats. Only a monthly rhythm names its day of the
-// month: over a quarter or a year the day wanders too much to say anything.
+// evidence says why the app thinks that something repeats. Only what comes monthly or twice a month names its
+// day of the month: over a quarter or a year the day wanders too much to say anything.
 func evidence(ctx context.Context, s sheet, f recurring.Found) string {
 	args := []i18n.Arg{
 		i18n.Str("often", often(ctx, string(f.Rhythm), true)), i18n.Str("amount", size(f.Amount)), i18n.Str("last", design.Day(ctx, f.Last, s.Today)),
@@ -234,6 +235,12 @@ func evidence(ctx context.Context, s sheet, f recurring.Found) string {
 		// 2024-01-07 is a Sunday (time.Sunday == 0).
 		dayName := design.DateText(time.Date(2024, time.January, 7+wd, 0, 0, 0, 0, time.UTC), design.DayInWeek)
 		key, args = "web.recurring.seen.weekDay", append(args, i18n.Str("weekday", dayName))
+	case f.Rhythm == twiceAMonth:
+		first, second := f.MonthDays.Days()
+		if key = "web.recurring.seen.twoDays"; second == domain.LastDayOfMonth {
+			key = "web.recurring.seen.dayAndLast"
+		}
+		args = append(args, i18n.Int("first", first), i18n.Int("second", second))
 	case f.Rhythm == monthly:
 		key, args = "web.recurring.seen.monthDay", append(args, i18n.Int("day", f.Day))
 	}

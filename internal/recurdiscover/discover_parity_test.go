@@ -182,6 +182,7 @@ func referenceEvidence(g []Txn, now time.Time, opts Options) (Evidence, bool) {
 	return Evidence{
 		Count:        len(g),
 		Cadence:      rh.cadence,
+		MonthDays:    rh.monthDays,
 		AnchorDay:    rh.anchorDay,
 		WindowSpread: rh.spread,
 		PostsBy:      rh.postsBy,

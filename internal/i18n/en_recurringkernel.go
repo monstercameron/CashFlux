@@ -4,10 +4,10 @@ package i18n
 
 // recurringKernelKeys holds the wording for the codes internal/kernel/recurring reports.
 var recurringKernelKeys = Catalog{
-	"recurring.unnamed.payment": "Payment without a name",
-	"recurring.unnamed.income":  "Income without a name",
-	"recurring.problem.name":    "Give it a name.",
-	"recurring.problem.amount":  "Enter an amount above zero.",
+	"recurring.unnamed.payment":  "Payment without a name",
+	"recurring.unnamed.income":   "Income without a name",
+	"recurring.problem.name":     "Give it a name.",
+	"recurring.problem.amount":   "Enter an amount above zero.",
 	"recurring.problem.tooLarge": "That amount is too large. Enter a smaller amount.",
 	// %s = account name, %s = currency code.
 	"recurring.problem.currency": "To post by itself, the amount has to be in the currency of “%s”: %s.",
@@ -16,6 +16,8 @@ var recurringKernelKeys = Catalog{
 	"recurring.cadenceFourWeeks":     "Every 4 weeks",
 	"recurring.cadenceTwiceAYear":    "Twice a year",
 	"recurring.problem.cadence":      "Choose how often it repeats.",
+	"recurring.problem.monthDays":    "Choose two different days. The first one can be the 27th at the latest.",
+	"recurring.problem.notThatDay":   "Choose a date that is on one of the two days.",
 	"recurring.problem.account":      "Choose an account that still exists.",
 	"recurring.problem.category":     "Choose a category that still exists.",
 	"recurring.problem.direction":    "That category is for income. Choose one for spending.",

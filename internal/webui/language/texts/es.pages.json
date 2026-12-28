@@ -5963,6 +5963,10 @@
 		"web.recurring.form.amount.help": "Vale para lo que vence desde hoy.",
 		"web.recurring.form.app": "Se anota solo ese día",
 		"web.recurring.form.company": "Empresa",
+		"web.recurring.form.day.first": "Primer día del mes",
+		"web.recurring.form.day.help": "Si un mes no tiene ese día, cuenta el último.",
+		"web.recurring.form.day.last": "Último día",
+		"web.recurring.form.day.second": "Segundo día del mes",
 		"web.recurring.form.edit": "Editar",
 		"web.recurring.form.pays.ask": "Elige el préstamo o la tarjeta si esta factura paga alguno.",
 		"web.recurring.form.pays.help": "Cada pago reduce lo que debes en {debt}, sea cual sea el importe.",
@@ -5981,7 +5985,6 @@
 		"web.recurring.form.saveUpHelp": "CashFlux lleva una meta para ello.",
 		"web.recurring.form.saved": "Cambios guardados",
 		"web.recurring.form.self": "Lo pago yo",
-		"web.recurring.form.semimonthlyHelp": "Las facturas quincenales se repiten el día 1 y el 15.",
 		"web.recurring.form.them": "Lo cobran ellos",
 		"web.recurring.form.way": "¿En qué sentido va?",
 		"web.recurring.group.after-income": "Entre {from} y {to}",
@@ -10844,6 +10847,14 @@
 			"one": "Entró {count} vez, {often}. El importe ha cambiado y ahora es {amount}. La última, {last}.",
 			"other": "Entró {count} veces, {often}. El importe ha cambiado y ahora es {amount}. La última, {last}."
 		},
+		"web.recurring.seen.dayAndLast": {
+			"one": "{count} pago, {often} hacia el día {first} y el último día del mes, unos {amount}. El último, {last}.",
+			"other": "{count} pagos, {often} hacia el día {first} y el último día del mes, unos {amount}. El último, {last}."
+		},
+		"web.recurring.seen.dayAndLast.in": {
+			"one": "Entró {count} vez, {often} hacia el día {first} y el último día del mes, unos {amount}. La última, {last}.",
+			"other": "Entró {count} veces, {often} hacia el día {first} y el último día del mes, unos {amount}. La última, {last}."
+		},
 		"web.recurring.seen.monthDay": {
 			"one": "{count} pago, {often} hacia el día {day}, unos {amount}. El último, {last}.",
 			"other": "{count} pagos, {often} hacia el día {day}, unos {amount}. El último, {last}."
@@ -10859,6 +10870,14 @@
 		"web.recurring.seen.times.in": {
 			"one": "Entró {count} vez, {often}, unos {amount}. La última, {last}.",
 			"other": "Entró {count} veces, {often}, unos {amount}. La última, {last}."
+		},
+		"web.recurring.seen.twoDays": {
+			"one": "{count} pago, {often} hacia los días {first} y {second}, unos {amount}. El último, {last}.",
+			"other": "{count} pagos, {often} hacia los días {first} y {second}, unos {amount}. El último, {last}."
+		},
+		"web.recurring.seen.twoDays.in": {
+			"one": "Entró {count} vez, {often} hacia los días {first} y {second}, unos {amount}. La última, {last}.",
+			"other": "Entró {count} veces, {often} hacia los días {first} y {second}, unos {amount}. La última, {last}."
 		},
 		"web.recurring.seen.weekDay": {
 			"one": "{count} pago, {often} en {weekday}, unos {amount}. El último, {last}.",

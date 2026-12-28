@@ -4,7 +4,6 @@ package recurdiscover
 
 import (
 	"slices"
-	"sort"
 	"time"
 )
 
@@ -105,50 +104,4 @@ func clamp01(x float64) float64 {
 		return 1
 	}
 	return x
-}
-
-// domBuckets clusters a set of day-of-month values into buckets whose members are
-// within tol days of the bucket's first member, returning each bucket's center
-// (rounded mean) and size, ordered by center. It is the shape test that separates
-// semi-monthly (two tight buckets ~two weeks apart) from biweekly (many buckets
-// as the anchor precesses through the month).
-func domBuckets(doms []int, tol int) []struct {
-	Center int
-	Size   int
-} {
-	if len(doms) == 0 {
-		return nil
-	}
-	s := append([]int(nil), doms...)
-	sort.Ints(s)
-	type bkt struct {
-		sum, n, first int
-	}
-	var bkts []bkt
-	for _, dm := range s {
-		placed := false
-		for i := range bkts {
-			if absInt(dm-bkts[i].first) <= tol {
-				bkts[i].sum += dm
-				bkts[i].n++
-				placed = true
-				break
-			}
-		}
-		if !placed {
-			bkts = append(bkts, bkt{sum: dm, n: 1, first: dm})
-		}
-	}
-	out := make([]struct {
-		Center int
-		Size   int
-	}, len(bkts))
-	for i, b := range bkts {
-		out[i] = struct {
-			Center int
-			Size   int
-		}{Center: (b.sum + b.n/2) / b.n, Size: b.n}
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Center < out[j].Center })
-	return out
 }

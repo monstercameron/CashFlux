@@ -41,6 +41,14 @@ var Copy = i18n.Catalog{Messages: messages(pageWords, drawerWords), Plurals: map
 	"web.recurring.price.says":       {One: "{name} cost {new} instead of {old} the last time.", Other: "{name} cost {new} instead of {old}, {count} times in a row."},
 	"web.recurring.seen.monthDay": {
 		One: "{count} payment, {often} around day {day}, about {amount}. Last on {last}.", Other: "{count} payments, {often} around day {day}, about {amount}. Last on {last}."},
+	"web.recurring.seen.twoDays": {
+		One: "{count} payment, {often} around day {first} and day {second}, about {amount}. Last on {last}.", Other: "{count} payments, {often} around day {first} and day {second}, about {amount}. Last on {last}."},
+	"web.recurring.seen.twoDays.in": {
+		One: "Came in {count} time, {often} around day {first} and day {second}, about {amount}. Last on {last}.", Other: "Came in {count} times, {often} around day {first} and day {second}, about {amount}. Last on {last}."},
+	"web.recurring.seen.dayAndLast": {
+		One: "{count} payment, {often} around day {first} and the last day of the month, about {amount}. Last on {last}.", Other: "{count} payments, {often} around day {first} and the last day of the month, about {amount}. Last on {last}."},
+	"web.recurring.seen.dayAndLast.in": {
+		One: "Came in {count} time, {often} around day {first} and the last day of the month, about {amount}. Last on {last}.", Other: "Came in {count} times, {often} around day {first} and the last day of the month, about {amount}. Last on {last}."},
 	"web.recurring.seen.weekDay": {
 		One: "{count} payment, {often} on {weekday}, about {amount}. Last on {last}.", Other: "{count} payments, {often} on {weekday}, about {amount}. Last on {last}."},
 	"web.recurring.seen.times": {

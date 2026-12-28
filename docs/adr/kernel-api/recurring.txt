@@ -41,12 +41,14 @@ const ProblemDebt
 const ProblemDirection
 const ProblemItemCurrency
 const ProblemMatched
+const ProblemMonthDays
 const ProblemMoveDay
 const ProblemName
 const ProblemNeedsAccount
 const ProblemNoDate
 const ProblemNotDue
 const ProblemNotNext
+const ProblemNotThatDay
 const ProblemPaused
 const ProblemRange
 const ProblemRate
@@ -208,6 +210,10 @@ Namestring
 Amountmoney.Money
 Cadencedomain.RecurringCadence
 LastSeentime.Time
+// Day is the day of the month it usually falls on, when it comes monthly or more rarely, and MonthDays
+// are its two days when it comes twice a month.
+Dayint
+MonthDaysdomain.MonthDays
 AccountIDstring
 // TransactionIDs are the charges it was detected from.
 TransactionIDs[]string
@@ -252,6 +258,9 @@ Amountmoney.Money
 Cadencedomain.RecurringCadence
 // NextDue is zero for today.
 NextDuetime.Time
+// MonthDays are the two days of an item that comes twice a month. Form fills them in. Empty stands for
+// the day of NextDue and the one half a month away: the 1st and the 15th, or the 10th and the 25th.
+MonthDaysdomain.MonthDays
 AccountIDstring
 CategoryIDstring
 // PaysAccountID is the loan or card that a bill pays, whatever its amount, and PaysNoDebt says that it
@@ -337,6 +346,8 @@ Cadencedomain.RecurringCadence
 // Day is the day of the month it usually falls on, or of the week with Monday as 1 for weekly
 // rhythms. By is the latest it usually comes; it equals Day when it never comes late.
 Day, Byint
+// MonthDays are the two days of what comes twice a month, empty for the 1st and the 15th.
+MonthDaysdomain.MonthDays
 Countint
 First, Lasttime.Time
 AccountID, Accountstring

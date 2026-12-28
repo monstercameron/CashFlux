@@ -99,7 +99,7 @@ private def moveWindowVectors : List String :=
     365 * y + y / 4 - y / 100 + y / 400 + (153 * m + 2) / 5 + d.day
   let dayOf (n : Int) : CalDate := CashFlux.Coming.addDaysNat base (n - number base).toNat
   let row (c : Cadence × String) (next today : CalDate) : String :=
-    let r : Schedule := ⟨c.1, next, 0⟩
+    let r : Schedule := ⟨c.1, next, 0, (0, 0)⟩
     match moveWindow (number today) (number (r.dueBefore next)) (number (r.dueAfter next)) with
     | none => s!"1\t{c.2}\t{date next}\t{date today}\t0\t-\t-"
     | some (fr, to) => s!"1\t{c.2}\t{date next}\t{date today}\t1\t{date (dayOf fr)}\t{date (dayOf to)}"

@@ -5,6 +5,7 @@ package recurring
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
@@ -27,6 +28,9 @@ func (s service) Form(ctx context.Context, id string) (Form, error) {
 			PaidByBiller: item.Autopay, SetAside: item.SmoothIntoBudgets, Service: item.Service, Provider: item.Provider,
 			PaysNoDebt: item.PaysNoDebt,
 		}}
+		if item.Cadence == domain.CadenceSemimonthly {
+			out.MonthDays[0], out.MonthDays[1] = item.MonthDays.Days()
+		}
 		if err != nil {
 			return out, err
 		}
@@ -146,6 +150,7 @@ func record(tx *kernel.Tx, d Draft, before domain.Recurring) (domain.Recurring, 
 		item.NextDue, item.DueDay = next, 0
 		problems.CheckDay("nextDue", next)
 	}
+	item.MonthDays = twiceAMonth(&problems, d.MonthDays, item, before)
 	// A payment that was put on another day keeps it only while the rhythm still has that payment.
 	item = item.Fitting()
 	account, exists, err := kernel.Get(tx, kernel.Accounts, d.AccountID)
@@ -178,6 +183,35 @@ func record(tx *kernel.Tx, d Draft, before domain.Recurring) (domain.Recurring, 
 		problems.Add("category", ProblemDirection)
 	}
 	return item, problems.Err()
+}
+
+// twiceAMonth returns the two days of an item that comes twice a month. When nobody chose them, one is the day of
+// the next date and the other half a month away. An item from before the days could be chosen keeps the 1st and the
+// 15th, whatever its next date is, until somebody changes how or when it comes.
+func twiceAMonth(problems *kernel.Problems, chosen domain.MonthDays, item, before domain.Recurring) domain.MonthDays {
+	if item.Cadence != domain.CadenceSemimonthly {
+		return domain.MonthDays{}
+	}
+	first, second := before.MonthDays.Days()
+	sameDays := chosen == domain.MonthDays{} || chosen == domain.MonthDays{first, second}
+	if sameDays && before.Cadence == item.Cadence && sameDay(before.NextDue, item.NextDue) {
+		return before.MonthDays
+	}
+	if chosen == (domain.MonthDays{}) {
+		return domain.MonthDaysAround(item.NextDue.Day())
+	}
+	days, ok := domain.MonthDaysOf(chosen[0], chosen[1])
+	switch {
+	case !ok:
+		problems.Add("monthDays", ProblemMonthDays)
+	case !days.Have(item.NextDue):
+		problems.Add("nextDue", ProblemNotThatDay)
+	}
+	return days
+}
+
+func sameDay(a, b time.Time) bool {
+	return dateutil.CalendarDayUTC(a).Equal(dateutil.CalendarDayUTC(b))
 }
 
 func (s service) Pause(ctx context.Context, id string, paused bool) (kernel.Receipt, error) {

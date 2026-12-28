@@ -491,7 +491,9 @@ type Found struct {
 	Cadence domain.RecurringCadence
 	// Day is the day of the month it usually falls on, or of the week with Monday as 1 for weekly
 	// rhythms. By is the latest it usually comes; it equals Day when it never comes late.
-	Day, By            int
+	Day, By int
+	// MonthDays are the two days of what comes twice a month, empty for the 1st and the 15th.
+	MonthDays          domain.MonthDays
 	Count              int
 	First, Last        time.Time
 	AccountID, Account string
@@ -508,7 +510,11 @@ type Seen struct {
 
 // Charge returns what Track takes to turn a finding into the item id.
 func (f Found) Charge(id string) Charge {
-	out := Charge{ID: id, Name: f.Name, Amount: f.Amount, Cadence: f.Cadence, LastSeen: f.Last, AccountID: f.AccountID}
+	out := Charge{ID: id, Name: f.Name, Amount: f.Amount, Cadence: f.Cadence, LastSeen: f.Last, AccountID: f.AccountID,
+		MonthDays: f.MonthDays}
+	if f.Cadence.Months() > 0 {
+		out.Day = f.Day
+	}
 	for _, c := range f.Charges {
 		out.TransactionIDs = append(out.TransactionIDs, c.TransactionID)
 	}

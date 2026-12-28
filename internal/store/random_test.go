@@ -115,6 +115,10 @@ func (f *filler) fill(t *testing.T, v reflect.Value, depth int) {
 				f.fill(t, v.Index(i), depth-1)
 			}
 		}
+	case reflect.Array:
+		for i := range v.Len() {
+			f.fill(t, v.Index(i), depth-1)
+		}
 	case reflect.Map:
 		if depth > 0 {
 			v.Set(reflect.MakeMap(v.Type()))

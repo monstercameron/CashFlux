@@ -130,7 +130,10 @@ type Draft struct {
 	Amount  money.Money
 	Cadence domain.RecurringCadence
 	// NextDue is zero for today.
-	NextDue    time.Time
+	NextDue time.Time
+	// MonthDays are the two days of an item that comes twice a month. Form fills them in. Empty stands for
+	// the day of NextDue and the one half a month away: the 1st and the 15th, or the 10th and the 25th.
+	MonthDays  domain.MonthDays
 	AccountID  string
 	CategoryID string
 	// PaysAccountID is the loan or card that a bill pays, whatever its amount, and PaysNoDebt says that it
@@ -224,9 +227,13 @@ type Charge struct {
 	ID   string
 	Name string
 	// Amount is negative for a bill. It is converted when the account has another currency.
-	Amount    money.Money
-	Cadence   domain.RecurringCadence
-	LastSeen  time.Time
+	Amount   money.Money
+	Cadence  domain.RecurringCadence
+	LastSeen time.Time
+	// Day is the day of the month it usually falls on, when it comes monthly or more rarely, and MonthDays
+	// are its two days when it comes twice a month.
+	Day       int
+	MonthDays domain.MonthDays
 	AccountID string
 	// TransactionIDs are the charges it was detected from.
 	TransactionIDs []string
@@ -240,6 +247,8 @@ const (
 	ProblemCurrency     = "recurring.problem.currency"     // args: account name, its currency
 	ProblemItemCurrency = "recurring.problem.itemCurrency" // args: the currency of the item
 	ProblemCadence      = "recurring.problem.cadence"
+	ProblemMonthDays    = "recurring.problem.monthDays"  // two days that are not two dates in every month
+	ProblemNotThatDay   = "recurring.problem.notThatDay" // the next date is on neither of the two days
 	ProblemAccount      = "recurring.problem.account"
 	ProblemCategory     = "recurring.problem.category"
 	ProblemDirection    = "recurring.problem.direction" // a bill is not filed in a category for income

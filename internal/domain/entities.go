@@ -721,9 +721,12 @@ type Recurring struct {
 	NextDue time.Time    `json:"nextDue"`
 	// DueDay is the day of the month the item falls on when NextDue had to move to the end of a
 	// shorter month: 31 while NextDue is February 28. Zero means the day of NextDue.
-	DueDay     int    `json:"dueDay,omitempty"`
-	AccountID  string `json:"accountId,omitempty"`
-	CategoryID string `json:"categoryId,omitempty"`
+	DueDay int `json:"dueDay,omitempty"`
+	// MonthDays are the two days of an item that comes twice a month, when they are not the 1st and the
+	// 15th. They stay empty for those, so older books need no change.
+	MonthDays  MonthDays `json:"monthDays,omitzero"`
+	AccountID  string    `json:"accountId,omitempty"`
+	CategoryID string    `json:"categoryId,omitempty"`
 	// PaysAccountID is the loan or card that this bill pays, whatever its amount. PaysNoDebt says that
 	// it pays none, although it looks like it. With neither nobody has said, and the bill is only
 	// guessed to pay a debt: txnclassify.DebtPaidBy has the one answer for all three.

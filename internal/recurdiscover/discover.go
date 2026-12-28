@@ -161,6 +161,7 @@ func analyze(g []Txn, opts Options) (analysis, bool) {
 	return analysis{rhythm: rh, cost: cost, evidence: Evidence{
 		Count:        len(g),
 		Cadence:      rh.cadence,
+		MonthDays:    rh.monthDays,
 		AnchorDay:    rh.anchorDay,
 		WindowSpread: rh.spread,
 		PostsBy:      rh.postsBy,

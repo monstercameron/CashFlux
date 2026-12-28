@@ -125,11 +125,21 @@ func (r Recurring) dayOfMonth() int {
 }
 
 // DueAfter returns the due date that follows due. An item due on the 31st falls on the last day of
-// a shorter month and on the 31st again after it.
-func (r Recurring) DueAfter(due time.Time) time.Time { return r.step(due, r.Cadence.Next(due)) }
+// a shorter month and on the 31st again after it. One that comes twice a month falls on its MonthDays.
+func (r Recurring) DueAfter(due time.Time) time.Time {
+	if days, own := r.ownDays(); own {
+		return days.after(due)
+	}
+	return r.step(due, r.Cadence.Next(due))
+}
 
 // DueBefore returns the due date that precedes due.
-func (r Recurring) DueBefore(due time.Time) time.Time { return r.step(due, r.Cadence.Prev(due)) }
+func (r Recurring) DueBefore(due time.Time) time.Time {
+	if days, own := r.ownDays(); own {
+		return days.before(due)
+	}
+	return r.step(due, r.Cadence.Prev(due))
+}
 
 func (r Recurring) step(from, to time.Time) time.Time {
 	if r.Cadence.Months() == 0 {

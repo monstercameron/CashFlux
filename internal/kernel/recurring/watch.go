@@ -31,14 +31,21 @@ func (s service) Track(ctx context.Context, charge Charge) (kernel.Receipt, erro
 				return problem("amount", ProblemRate, account.Currency)
 			}
 		}
-		// The rhythm starts with the last charge.
-		item, err := record(tx, Draft{ID: charge.ID, Name: charge.Name, Amount: amount, Cadence: charge.Cadence,
-			NextDue: charge.LastSeen, AccountID: charge.AccountID}, domain.Recurring{ID: charge.ID})
+		draft := Draft{ID: charge.ID, Name: charge.Name, Amount: amount, Cadence: charge.Cadence, NextDue: charge.LastSeen, AccountID: charge.AccountID}
+		if charge.Cadence == domain.CadenceSemimonthly {
+			draft.MonthDays[0], draft.MonthDays[1] = charge.MonthDays.Days()
+			draft.NextDue = draft.MonthDays.Nearest(dateutil.CalendarDayUTC(charge.LastSeen))
+		}
+		item, err := record(tx, draft, domain.Recurring{ID: charge.ID})
 		if err != nil {
 			return err
 		}
-		today := tx.Today()
-		for i := 0; i < maxDates && !item.NextDue.After(today); i++ {
+		if charge.Cadence.Months() > 0 {
+			item.DueDay = charge.Day
+		}
+		// The rhythm starts with the last charge, which is paid. It can have come a day or two early.
+		item = item.Advance()
+		for i, today := 0, tx.Today(); i < maxDates && !item.NextDue.After(today); i++ {
 			item = item.Advance()
 		}
 		if err := create(tx, item); err != nil {

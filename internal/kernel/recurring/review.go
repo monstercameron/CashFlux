@@ -174,7 +174,7 @@ func (b records) found(c recurdiscover.Candidate) (Found, error) {
 	out := Found{Signature: c.Signature, Name: c.Payee, Certainty: certainties[c.Tier],
 		Amount: money.New(e.Amount.Typical, base), Low: money.New(e.Amount.LowMinor, base), High: money.New(e.Amount.HighMinor, base),
 		Changed: e.Amount.Kind == recurdiscover.AmountStepped, Cadence: recurdiscover.DomainCadence(e.Cadence),
-		Day: e.AnchorDay, By: e.PostsBy, Count: e.Count, First: e.FirstSeen, Last: e.LastSeen, AccountID: c.AccountID}
+		Day: e.AnchorDay, By: e.PostsBy, MonthDays: e.MonthDays, Count: e.Count, First: e.FirstSeen, Last: e.LastSeen, AccountID: c.AccountID}
 	out.Rhythm = cmp.Or(rhythms[e.Cadence], Rhythm(out.Cadence))
 	if c.Direction == recurdiscover.Out {
 		neg, err := out.Amount.NegChecked()
@@ -311,7 +311,7 @@ func (b records) stopped(cycles []recurdiscover.CommitmentCycle) []Stopped {
 		if !ok || !item.Active() || txnclassify.PaysArchived(item, b.Accounts) {
 			continue
 		}
-		if stop, ok := recurdiscover.DetectStopped(item.ID, cycle.Evidence.Cadence, cycle.Evidence.LastSeen, b.now, lateDays); ok {
+		if stop, ok := recurdiscover.DetectStopped(item.ID, cycle.Evidence, b.now, lateDays); ok {
 			out = append(out, Stopped{ItemID: item.ID, Name: item.Label, Last: stop.LastSeen, Missed: stop.MissedCount})
 		}
 	}

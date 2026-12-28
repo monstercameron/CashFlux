@@ -214,19 +214,20 @@ private def subsVectors : List String :=
   edges ++ rand
 
 /-- Kind 3: Due dates, Advance, and split-period equality (`domain.Recurring.DueDates`, `Advance`).
-Format (11 cols):
+Format (13 cols):
 3, cadence, nextDue, dueDay, fromDate, midDate, untilDate,
-   wantAdvance1, wantAdvance1DueDay, wantAdvance2, wantDates (csv) -/
+   wantAdvance1, wantAdvance1DueDay, wantAdvance2, wantDates (csv), first and second of its MonthDays -/
 private def datesVectors : List String :=
   let cads : List Cadence :=
     [.daily, .weekly, .biweekly, .fourWeeks, .semimonthly, .monthly, .quarterly, .twiceAYear, .yearly]
-  let fmt (c : Cadence) (nd : CalDate) (dd : Nat) (lo mid hi : CalDate) : String :=
-    let r : Schedule := ⟨c, nd, dd⟩
+  let on (days : Nat × Nat) (c : Cadence) (nd : CalDate) (dd : Nat) (lo mid hi : CalDate) : String :=
+    let r : Schedule := ⟨c, nd, dd, days⟩
     let a1 := r.advance
     let a2 := a1.advance
     let ds := dueDates r maxDueDates lo hi
     let dsStr := ",".intercalate (ds.map fmtDate)
-    s!"3\t{cadenceStr c}\t{fmtDate nd}\t{dd}\t{fmtDate lo}\t{fmtDate mid}\t{fmtDate hi}\t{fmtDate a1.nextDue}\t{a1.dueDay}\t{fmtDate a2.nextDue}\t{dsStr}"
+    s!"3\t{cadenceStr c}\t{fmtDate nd}\t{dd}\t{fmtDate lo}\t{fmtDate mid}\t{fmtDate hi}\t{fmtDate a1.nextDue}\t{a1.dueDay}\t{fmtDate a2.nextDue}\t{dsStr}\t{days.1}\t{days.2}"
+  let fmt := on (0, 0)
   let edges : List String :=
     [ -- 31st comes back after non-leap February (2026) and leap February (2028)
       fmt .monthly ⟨2026, 1, 31⟩ 0 ⟨2025, 11, 1⟩ ⟨2026, 2, 15⟩ ⟨2026, 5, 31⟩,
@@ -244,6 +245,15 @@ private def datesVectors : List String :=
       fmt .semimonthly ⟨2026, 3, 1⟩ 0 ⟨2026, 1, 1⟩ ⟨2026, 2, 15⟩ ⟨2026, 4, 15⟩,
       fmt .semimonthly ⟨2026, 4, 5⟩ 0 ⟨2026, 3, 10⟩ ⟨2026, 4, 5⟩ ⟨2026, 5, 1⟩,
       fmt .semimonthly ⟨2026, 3, 24⟩ 0 ⟨2026, 2, 1⟩ ⟨2026, 3, 15⟩ ⟨2026, 5, 1⟩,
+      -- Two days of its own: the 15th and the last day over a February, the 10th and the 25th, a date
+      -- that is neither, and days that cannot be, which mean the 1st and the 15th
+      on (15, 31) .semimonthly ⟨2026, 1, 15⟩ 0 ⟨2025, 12, 1⟩ ⟨2026, 2, 15⟩ ⟨2026, 5, 1⟩,
+      on (15, 31) .semimonthly ⟨2028, 2, 29⟩ 0 ⟨2028, 1, 1⟩ ⟨2028, 2, 28⟩ ⟨2028, 5, 1⟩,
+      on (10, 25) .semimonthly ⟨2026, 2, 25⟩ 0 ⟨2025, 12, 1⟩ ⟨2026, 2, 25⟩ ⟨2026, 5, 1⟩,
+      on (27, 28) .semimonthly ⟨2026, 2, 27⟩ 0 ⟨2026, 1, 1⟩ ⟨2026, 2, 27⟩ ⟨2026, 4, 1⟩,
+      on (10, 25) .semimonthly ⟨2026, 3, 12⟩ 0 ⟨2026, 2, 1⟩ ⟨2026, 3, 12⟩ ⟨2026, 5, 1⟩,
+      on (28, 31) .semimonthly ⟨2026, 2, 1⟩ 0 ⟨2026, 1, 1⟩ ⟨2026, 2, 27⟩ ⟨2026, 4, 1⟩,
+      on (20, 5) .semimonthly ⟨2026, 2, 1⟩ 0 ⟨2026, 1, 1⟩ ⟨2026, 2, 27⟩ ⟨2026, 4, 1⟩,
       -- Fixed-day cadences across leap day
       fmt .weekly ⟨2028, 2, 25⟩ 0 ⟨2028, 2, 1⟩ ⟨2028, 2, 29⟩ ⟨2028, 3, 31⟩,
       fmt .biweekly ⟨2028, 2, 20⟩ 0 ⟨2028, 1, 15⟩ ⟨2028, 2, 29⟩ ⟨2028, 4, 15⟩,
@@ -261,7 +271,18 @@ private def datesVectors : List String :=
     let mid := addDaysNat lo ((step 8 % 45) + 1)
     let hi := addDaysNat mid ((step 9 % 45) + 1)
     fmt c nd dd lo mid hi
-  edges ++ rand
+  let own := (randoms 4005 80).map fun s =>
+    let step (k : Nat) : Nat := next (s + 31 * k) / 2 ^ 16
+    let first := (step 1 % 27) + 1
+    let days := (first, first + 1 + step 2 % (31 - first))
+    let y : Int := 2024 + ((step 3 % 5 : Nat) : Int)
+    let m := (step 4 % 12) + 1
+    let nd : CalDate := ⟨y, m, (step 5 % daysInMonth y m) + 1⟩
+    let lo := subDaysNat nd ((step 7 % 60) + 1)
+    let mid := addDaysNat lo ((step 8 % 60) + 1)
+    let hi := addDaysNat mid ((step 9 % 60) + 1)
+    on days .semimonthly nd 0 lo mid hi
+  edges ++ rand ++ own
 
 /-- Kind 4: Emergency fund Derive + withoutBookings + Size + monotonicity.
 Uses 2 essential categories: 1 = "rent", 2 = "car" (0 = uncategorized bill).

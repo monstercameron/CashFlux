@@ -43,8 +43,8 @@ func TestDueDatesMatchTheProvedModel(t *testing.T) {
 		if f[0] != "3" {
 			continue
 		}
-		if len(f) != 11 {
-			t.Fatalf("line %d: got %d fields, want 11", lineNo, len(f))
+		if len(f) != 13 {
+			t.Fatalf("line %d: got %d fields, want 13", lineNo, len(f))
 		}
 		cad := RecurringCadence(f[1])
 		nextDue := parseDay(f[2])
@@ -66,7 +66,14 @@ func TestDueDatesMatchTheProvedModel(t *testing.T) {
 			}
 		}
 
-		r := Recurring{ID: "r", Cadence: cad, NextDue: nextDue, DueDay: dueDay}
+		var days MonthDays
+		for i, text := range f[11:] {
+			if days[i], err = strconv.Atoi(text); err != nil {
+				t.Fatalf("line %d: monthDays: %v", lineNo, err)
+			}
+		}
+
+		r := Recurring{ID: "r", Cadence: cad, NextDue: nextDue, DueDay: dueDay, MonthDays: days}
 		a1 := r.Advance()
 		a2 := a1.Advance()
 		if !a1.NextDue.Equal(wantAdv1) || a1.DueDay != wantAdv1DD || !a2.NextDue.Equal(wantAdv2) {
@@ -93,7 +100,7 @@ func TestDueDatesMatchTheProvedModel(t *testing.T) {
 	if err := scanner.Err(); err != nil {
 		t.Fatal(err)
 	}
-	if checked < 120 {
-		t.Fatalf("checked only %d due-date vectors, want >= 120", checked)
+	if checked < 200 {
+		t.Fatalf("checked only %d due-date vectors, want >= 200", checked)
 	}
 }

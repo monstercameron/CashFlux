@@ -22,7 +22,7 @@ const (
 	CadenceUnknown Cadence = iota
 	CadenceWeekly
 	CadenceBiweekly    // every ~14 days, constant gap
-	CadenceSemimonthly // twice a month on two anchor days (~1st & 15th)
+	CadenceSemimonthly // twice a month, on Evidence.MonthDays
 	CadenceMonthly     // once a month, day-of-month anchored
 	CadenceEvery4Weeks // every 28 days — 13 a year, day-of-month drifts earlier
 	CadenceQuarterly   // every ~3 months
@@ -175,6 +175,8 @@ type Evidence struct {
 	// Cadence is the true detected rhythm (may be finer than the domain cadence a
 	// confirm would persist).
 	Cadence Cadence
+	// MonthDays are the two days of a semi-monthly charge, empty for the 1st and the 15th.
+	MonthDays domain.MonthDays
 	// AnchorDay is the day the charge is anchored to: day-of-month (1..31) for the
 	// monthly/semi-monthly/quarterly/annual family, or ISO weekday (1=Mon..7=Sun)
 	// for the weekly/biweekly/every-4-weeks family.
@@ -183,8 +185,8 @@ type Evidence struct {
 	// (weekend-shift and processing lag), so the UI can say "usually posts by the
 	// Nth".
 	WindowSpread int
-	// PostsBy is AnchorDay + WindowSpread — the day the charge has typically posted
-	// by (a day-of-month for the monthly family, an ISO weekday for the weekly
+	// PostsBy is WindowSpread days after AnchorDay — the day the charge has typically posted
+	// by, which can be the 1st for one from the 30th (a day-of-month for the monthly family, an ISO weekday for the weekly
 	// family).
 	PostsBy int
 	Amount  AmountModel
