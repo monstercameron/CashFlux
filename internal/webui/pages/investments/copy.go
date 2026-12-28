@@ -28,6 +28,7 @@ var pageWords = map[string]string{
 	"web.investments.index":           "Compare with an index",
 	"web.investments.empty.title":     "See how your investments are doing",
 	"web.investments.empty.text":      "Add the account your shares, funds or coins are in. Then add what it holds, or import it from your broker.",
+	"web.investments.account.title":   "Add an account first",
 	"web.investments.empty.add":       "Add account",
 	"web.investments.show":            "Show",
 	"web.investments.show.which":      "Choose what to show",

@@ -88,6 +88,9 @@ func (a *importing) choose(ctx context.Context) h.Node {
 }
 
 func (a *importing) chooseFrom(ctx context.Context, form investments.Form) h.Node {
+	if len(form.Accounts) == 0 {
+		return needsAccount(ctx)
+	}
 	file := a.file.Peek()
 	with := func(s source) investments.Import {
 		out := file

@@ -4577,6 +4577,7 @@
 		"web.household.unclear.short": "No se puede leer",
 		"web.household.viewer": "Aquí puedes mirar, pero no hacer este cambio.",
 		"web.investments.about": "Unos {amount}",
+		"web.investments.account.title": "Añadir antes una cuenta",
 		"web.investments.add": "Añadir inversión",
 		"web.investments.adjustment": "Ajuste de saldo",
 		"web.investments.answer.down": "Desde que lo compraste, lo que tienes ha perdido {amount}.",

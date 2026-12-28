@@ -84,12 +84,12 @@ func currencyIn(form investments.Form, accountID string) string {
 
 // add makes a new holding. accountID is that of the account it was opened from, if any.
 func (p *page) add(ctx context.Context, form investments.Form, accountID string) h.Node {
+	if len(form.Accounts) == 0 {
+		return needsAccount(ctx)
+	}
 	start := draft{ID: kernel.NewID(), Account: accountID, Priced: form.Today}
 	if currencyIn(form, accountID) == "" {
-		start.Account = ""
-		if len(form.Accounts) > 0 {
-			start.Account = form.Accounts[0].ID
-		}
+		start.Account = form.Accounts[0].ID
 	}
 	return design.Editor(ctx, design.EditorOpts[draft]{
 		Initial: start, Close: p.close, Fields: func(m *validate.TypedForm[draft]) []widgets.FormField[draft] { return draftFields(ctx, m, form) },

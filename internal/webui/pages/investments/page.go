@@ -179,9 +179,22 @@ func column(parts []func(context.Context) h.Node) func(context.Context) h.Node {
 func nothingYet(ctx context.Context, canEdit bool) h.Node {
 	o := widgets.EmptyOpts{Title: kit.Msg("web.investments.empty.title"), Text: kit.Msg("web.investments.empty.text"), HeadingLevel: 2}
 	if canEdit {
-		o.Actions = []widgets.Action{{ID: "add", Label: kit.Msg("web.investments.empty.add"), Href: "/accounts?open=" + design.OpenNew + "&kind=investment"}}
+		o.Actions = []widgets.Action{addAccount()}
 	}
 	return design.EmptyState(ctx, o)
+}
+
+// needsAccount stands in the drawer instead of a form that nobody could save: a holding belongs to an
+// account, and there is none to choose.
+func needsAccount(ctx context.Context) h.Node {
+	return design.EmptyState(ctx, widgets.EmptyOpts{
+		Title: kit.Msg("web.investments.account.title"), Text: kit.Msg("web.investments.empty.text"), Compact: true, HeadingLevel: 3,
+		Actions: []widgets.Action{addAccount()},
+	})
+}
+
+func addAccount() widgets.Action {
+	return widgets.Action{ID: "add", Label: kit.Msg("web.investments.empty.add"), Href: "/accounts?open=" + design.OpenNew + "&kind=investment"}
 }
 
 // nothingThere is for a link to an account, group or person that is gone.

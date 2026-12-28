@@ -36,6 +36,22 @@ func TestAddingAHolding(t *testing.T) {
 	sees(t, s, "Tiny Fund", "0.00012", "at $95,000.125", "as of today", "$11.40")
 }
 
+// A holding belongs to an account. Without one the forms could never be saved, so the way to an account
+// stands in their place.
+func TestAHoldingNeedsAnAccount(t *testing.T) {
+	for _, address := range []string{"/investments?open=new", "/investments?open=import"} {
+		app := webuitest.New(t)
+		s := app.Open(t, "/investments", address, page.Page(investments.New(app.Kernel)), page.Copy)
+		sees(t, s, "Add an account first")
+		if n := len(s.QueryAll(`[role="dialog"] form`)); n > 0 {
+			t.Errorf("%s: %d forms nobody can save", address, n)
+		}
+		if n := len(s.QueryAll(`[role="dialog"] a[href="/accounts?open=new&kind=investment"]`)); n != 1 {
+			t.Errorf("%s: %d ways to an account, want 1", address, n)
+		}
+	}
+}
+
 func TestEditingAHolding(t *testing.T) {
 	s := at(t, "/investments?edit=tsla")
 	if got := s.Field("How many").Value(); got != "6" {
