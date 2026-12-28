@@ -219,6 +219,19 @@ func ByCode(code string) (Feature, bool) {
 	return f, ok
 }
 
+// withoutRule are the free features that no rule of internal/smartengine works for.
+var withoutRule = map[string]bool{
+	"SMART-T1F": true, "SMART-T3F": true, "SMART-T21F": true, "SMART-T22F": true, "SMART-B11": true,
+	"SMART-B12": true, "SMART-B14": true, "SMART-B15F": true, "SMART-D4F": true, "SMART-DIGEST": true,
+}
+
+// HasRule reports whether a rule of internal/smartengine works for the feature. It is told here and not by the table
+// of the rules, because a program that asks the table has to carry all of them.
+func HasRule(code string) bool {
+	f, ok := byCode[code]
+	return ok && f.Tier == TierFree && !withoutRule[code]
+}
+
 // FeaturesForPage returns the features on a page, in catalog order.
 func FeaturesForPage(p Page) []Feature {
 	var out []Feature

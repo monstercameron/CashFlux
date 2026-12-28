@@ -63,6 +63,18 @@ func TestCheckNoDevRejectsDevMarkers(t *testing.T) {
 	}
 }
 
+func TestCheckReleaseRejectsWhatOnlyTheOldAppRan(t *testing.T) {
+	clean := []byte("\x00asm\x01\x00\x00\x00smartengine.DetectUnusualFindings")
+	if err := checkRelease(clean); err != nil {
+		t.Fatalf("clean wasm rejected: %v", err)
+	}
+	for _, name := range append(slices.Clone(leftOutMarkers), devMarkers...) {
+		if err := checkRelease(append(slices.Clone(clean), name...)); err == nil {
+			t.Errorf("checkRelease accepted %q", name)
+		}
+	}
+}
+
 func TestReleaseWriteRejectsDevWasm(t *testing.T) {
 	dir := t.TempDir()
 	r := release{

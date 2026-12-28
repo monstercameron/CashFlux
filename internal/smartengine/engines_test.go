@@ -20,3 +20,15 @@ func TestEveryEngineIsAFreeFeatureOfTheCatalog(t *testing.T) {
 		}
 	}
 }
+
+// A formula can ask how many features are on. The catalog answers that without the engines, so both have to agree.
+func TestTheCatalogKnowsWhichFeaturesHaveAnEngine(t *testing.T) {
+	for _, f := range smart.Catalog() {
+		if smart.HasRule(f.Code) != HasEngine(f.Code) {
+			t.Errorf("%s: the catalog says %v, and there is an engine: %v", f.Code, smart.HasRule(f.Code), HasEngine(f.Code))
+		}
+	}
+	if smart.HasRule("SMART-X99") {
+		t.Error("a feature that does not exist has a rule")
+	}
+}

@@ -24,6 +24,20 @@ var devMarkers = []string{
 	`duplicate key in h.ForSlice`,
 }
 
+// leftOutMarkers are names of functions that only the old app ran. One use of the table that names them brings all
+// of its 76 detectors back, which are 1 MB.
+var leftOutMarkers = []string{"smartengine.a1BalanceAnomaly", "internal/i18n.DefaultBundle"}
+
+// checkRelease fails if program contains what a release does not have.
+func checkRelease(program []byte) error {
+	for _, name := range leftOutMarkers {
+		if bytes.Contains(program, []byte(name)) {
+			return fmt.Errorf("wasm contains %s of the old app, which no page uses", name)
+		}
+	}
+	return checkNoDev(program)
+}
+
 // checkNoDev fails if program contains any development-only check string.
 func checkNoDev(program []byte) error {
 	var found []string
@@ -103,5 +117,5 @@ func buildApp(o buildOpts) error {
 	if o.dev {
 		return nil
 	}
-	return checkNoDev(program)
+	return checkRelease(program)
 }

@@ -21,7 +21,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernelread/goalbook"
 	"github.com/monstercameron/CashFlux/internal/smart"
 	"github.com/monstercameron/CashFlux/internal/smartai"
-	"github.com/monstercameron/CashFlux/internal/smartengine"
 )
 
 // Where the pages keep what figures refer to.
@@ -263,7 +262,7 @@ func configured(r kernel.Reader, data *engineenv.Data, payCycle string) error {
 	}
 	for _, code := range smart.Migrate(counted).EnabledCodes() {
 		switch {
-		case smartengine.HasEngine(code):
+		case smart.HasRule(code):
 			data.Smart.FreeOn++
 		case smartai.Implemented(code):
 			data.Smart.AIOn++

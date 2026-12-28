@@ -205,8 +205,8 @@ func (in Input) withDetectedSubs(codes []string) Input {
 	return in
 }
 
-// HasEngine reports whether a Free engine is implemented for the given code.
-// Used by tests and the settings UI to distinguish "shipped" from "planned".
+// HasEngine reports whether a Free engine is implemented for the given code. Outside of tests smart.HasRule
+// answers this, without the engines.
 func HasEngine(code string) bool { _, ok := engines[code]; return ok }
 
 // ImplementedCodes returns the feature codes that have a Free engine, in catalog

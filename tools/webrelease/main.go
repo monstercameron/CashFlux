@@ -64,7 +64,7 @@ func main() {
 		var program []byte
 		program, err = os.ReadFile(r.wasm)
 		if err == nil {
-			err = checkNoDev(program)
+			err = checkRelease(program)
 		}
 	default:
 		err = r.write()
@@ -136,7 +136,7 @@ func (r release) write() error {
 	if !bytes.HasPrefix(program, []byte("\x00asm")) {
 		return fmt.Errorf("%s is not a WebAssembly program", r.wasm)
 	}
-	if err := checkNoDev(program); err != nil {
+	if err := checkRelease(program); err != nil {
 		return err
 	}
 	loader, err := os.ReadFile(r.loader)

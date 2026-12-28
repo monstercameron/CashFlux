@@ -4,6 +4,7 @@ package kernelread_test
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
@@ -59,6 +60,24 @@ func TestConditionsKnowEveryFigure(t *testing.T) {
 	} {
 		if got, err := workflow.Eval(condition, workflow.Context{Vars: conditions.Vars}); err != nil || got != want {
 			t.Errorf("%s = %v, %v, want %v", condition, got, err, want)
+		}
+	}
+}
+
+// Formulas of earlier versions count the smart features that are on. The numbers are those of the settings that were
+// saved then: 86 free features, of which 10 have no rule, and 31 that ask a model and are off until somebody wants them.
+func TestFormulasStillCountTheSmartFeatures(t *testing.T) {
+	for saved, want := range map[string]string{
+		`null`: "76 0 76",
+		`{"version":1,"explicitOff":{"SMART-A1":true,"SMART-DIGEST":true}}`:                                 "75 0 75",
+		`{"version":1,"explicitOff":{"SMART-A1":true},"enabled":{"SMART-EXPLAIN":true,"SMART-QUOTE":true}}`: "75 2 77",
+	} {
+		f := complete(t)
+		f.Store.Write(t, "settingskv", "cashflux:smart-settings", saved)
+		conditions := read(t, f, func(r kernel.Reader) (txncontext.Dataset, error) { return kernelread.Conditions(r, kerneltest.Now) })
+		v := conditions.Vars
+		if got := fmt.Sprint(v["smart_free_on"], v["smart_ai_on"], v["smart_features_on"]); got != want {
+			t.Errorf("%s: %s, want %s", saved, got, want)
 		}
 	}
 }
