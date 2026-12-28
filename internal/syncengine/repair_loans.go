@@ -229,11 +229,17 @@ func repairOneLoan(b *repay.Book, sides []loanSide, touched, back map[string]boo
 	if err := save(repay.IncludedPrefix, booked, err); err != nil {
 		return err
 	}
+	scope, err := b.AsItIs()
+	if err != nil {
+		return err
+	}
+	var interest []repay.Booked
 	for _, month := range slices.Sorted(maps.Keys(touched)) {
 		booked, err := b.RepairInterest(month)
 		if err := save(repay.InterestPrefix, booked, err); err != nil {
 			return err
 		}
+		interest = append(interest, booked...)
 	}
 	if complete {
 		return nil
@@ -243,8 +249,9 @@ func repairOneLoan(b *repay.Book, sides []loanSide, touched, back map[string]boo
 		if err := save(repay.InterestPrefix, booked, err); err != nil {
 			return err
 		}
+		interest = append(interest, booked...)
 	}
-	return nil
+	return b.Again(nil, scope, interest, func(part repay.Part, booked []repay.Booked) error { return save(part.Prefix, booked, nil) })
 }
 
 // interestAnew works out the booked interest of every loan from the first of these months on. In the months

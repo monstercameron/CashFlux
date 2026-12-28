@@ -141,17 +141,20 @@ func (b book) mend(tx *kernel.Tx, changes []repay.Change, scope repay.Scope) err
 	if err != nil {
 		return err
 	}
+	scope = scope.Remembering()
 	if err := b.mendIncluded(tx, m, scope); err != nil {
 		return err
 	}
+	var repaired []repay.Booked
 	for _, month := range slices.Sorted(maps.Keys(m.months)) {
 		done, err := b.RepairInterest(month)
 		if err != nil {
 			return err
 		}
-		if _, err := b.write(tx, interestShare, done); err != nil {
+		if _, err := b.write(tx, interestShare, done, map[string]bool{}); err != nil {
 			return err
 		}
+		repaired = append(repaired, done...)
 	}
 	if scope.From == "" || m.from != "" && m.from < scope.From {
 		scope.From = m.from
@@ -160,8 +163,11 @@ func (b book) mend(tx *kernel.Tx, changes []repay.Change, scope repay.Scope) err
 	if err != nil {
 		return err
 	}
-	_, err = b.write(tx, interestShare, b.withoutNothing(done))
-	return err
+	done = b.withoutNothing(done)
+	if _, err = b.write(tx, interestShare, done, map[string]bool{}); err != nil {
+		return err
+	}
+	return b.Again(m.payments, scope, append(repaired, done...), b.saving(tx, map[repay.Part]int64{}))
 }
 
 // withoutNothing takes an entry back that an Undo would leave with an amount of zero: without the undone change it
@@ -343,21 +349,32 @@ func (b book) back(tx *kernel.Tx, changes []repay.Change) (takenBack, error) {
 // update brings included shares and interest up to date for one loan. Included shares run first so
 // interest sees updated escrow entries in earlier months; notices still report interest before escrow.
 func (b book) update(tx *kernel.Tx, changes []repay.Change, scope repay.Scope) error {
-	includedTotal, err := b.follow(tx, includedShare, changes, scope)
-	if err != nil {
+	totals := map[repay.Part]int64{}
+	if err := b.FollowAll(changes, scope, b.saving(tx, totals)); err != nil {
 		return err
 	}
-	interestTotal, err := b.follow(tx, interestShare, changes, scope)
-	if err != nil {
-		return err
-	}
-	if interestTotal > 0 {
-		tx.Notify(interestShare.notice, b.Account.Name, money.New(interestTotal, b.Account.Currency))
-	}
-	if includedTotal > 0 {
-		tx.Notify(includedShare.notice, b.Account.Name, money.New(includedTotal, b.Account.Currency))
+	for _, s := range []share{interestShare, includedShare} {
+		if total := totals[s.Part]; total > 0 {
+			tx.Notify(s.notice, b.Account.Name, money.New(total, b.Account.Currency))
+		}
 	}
 	return nil
+}
+
+// saving returns what writes down what the book does, and adds what is newly booked to totals.
+func (b book) saving(tx *kernel.Tx, totals map[repay.Part]int64) func(repay.Part, []repay.Booked) error {
+	made := map[string]bool{}
+	return func(part repay.Part, done []repay.Booked) error {
+		s := interestShare
+		if part == repay.IncludedPart {
+			s = includedShare
+		}
+		total, err := b.write(tx, s, done, made)
+		if err == nil {
+			totals[part], err = money.Add(totals[part], total)
+		}
+		return err
+	}
 }
 
 // follow brings one part of the payments up to date with the changes of a command and returns the
@@ -367,12 +384,13 @@ func (b book) follow(tx *kernel.Tx, s share, changes []repay.Change, scope repay
 	if err != nil {
 		return 0, err
 	}
-	return b.write(tx, s, done)
+	return b.write(tx, s, done, map[string]bool{})
 }
 
-// write saves what the book did to its entries, and returns the total that was newly booked and stays.
-func (b book) write(tx *kernel.Tx, s share, done []repay.Booked) (int64, error) {
-	total, made := int64(0), map[string]bool{}
+// write saves what the book did to its entries, and returns the total that was newly booked and stays. made has the entries that
+// the command booked before, and gets the new ones.
+func (b book) write(tx *kernel.Tx, s share, done []repay.Booked, made map[string]bool) (int64, error) {
+	total := int64(0)
 	for _, d := range done {
 		switch {
 		case d.After == nil:
@@ -385,6 +403,9 @@ func (b book) write(tx *kernel.Tx, s share, done []repay.Booked) (int64, error) 
 		case d.Before != nil:
 			if err := kernel.Put(tx, kernel.Transactions, b.keep(debtsign.Mark(*d.After, d.Before, b.Account))); err != nil {
 				return 0, err
+			}
+			if made[d.Before.ID] {
+				total += b.Stated(*d.Before) - b.Stated(*d.After)
 			}
 		default:
 			entry := *d.After

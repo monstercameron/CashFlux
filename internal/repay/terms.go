@@ -139,10 +139,8 @@ func PreviewTermsChange(before, after domain.Account, all []domain.Transaction, 
 	for _, row := range b.Rows {
 		was[row.ID] = b.Stated(row)
 	}
-	for _, part := range []Part{IncludedPart, InterestPart} {
-		if _, err := b.Follow(part, nil, scope); err != nil {
-			return 0, 0, err
-		}
+	if err := b.FollowAll(nil, scope, nil); err != nil {
+		return 0, 0, err
 	}
 	is := map[string]int64{}
 	for _, row := range b.Rows {

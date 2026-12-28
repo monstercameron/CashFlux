@@ -54,10 +54,7 @@ func (p *plan) afterRows(account domain.Account, rows []domain.Transaction) (aft
 		return nil, nil, nil, err
 	}
 	book := repay.NewBook(account, afterRows, p.b.now).AskedBy(home)
-	if _, err = book.Follow(repay.IncludedPart, changes, repay.Scope{}); err != nil {
-		return nil, nil, nil, err
-	}
-	if _, err = book.Follow(repay.InterestPart, changes, repay.Scope{}); err != nil {
+	if err = book.FollowAll(changes, repay.Scope{}, nil); err != nil {
 		return nil, nil, nil, err
 	}
 	beforeDiff, afterDiff = diffRows(account.ID, rows, book.Rows)

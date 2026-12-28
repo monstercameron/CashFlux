@@ -32,6 +32,29 @@ type Scope struct {
 	// Was is the loan as it was before the command, with the bills that asked for it then. Without it, it is what the changes make of the book, which is
 	// not all when something else was brought up to date before.
 	Was *Book
+	// first is how the due dates stood before the command, for when they are read again, and again says that they are.
+	first *standing
+	again bool
+}
+
+// standing is how the due dates of a loan stood.
+type standing struct {
+	before  *Book
+	were    []paidDue
+	deleted map[string]bool // the entries that a person took away
+}
+
+// Remembering is a scope that keeps what Follow finds in the book before the changes, for Again.
+func (s Scope) Remembering() Scope {
+	s.first = &standing{}
+	return s
+}
+
+// AsItIs is the scope for Again when nothing was changed before the interest.
+func (b *Book) AsItIs() (Scope, error) {
+	before := b.Before(nil)
+	were, err := before.paidDues()
+	return Scope{first: &standing{before, were, map[string]bool{"": true}}}, err
 }
 
 // Follow brings one part of the payments of a loan up to date with changes to its entries, which the
@@ -71,8 +94,9 @@ func (b *Book) Follow(part Part, changes []Change, scope Scope) ([]Booked, error
 			left[MonthOf(c.After.Date)] = true
 		}
 		if c.After != nil && c.After.AccountID == b.Account.ID && strings.HasPrefix(c.After.ID, prefix) && !askedForEstimate(c) {
-			edited[c.After.ID] = true
-			done = append(done, b.markPersonShare(c)...)
+			if edited[c.After.ID] = true; !scope.again {
+				done = append(done, b.markPersonShare(c)...)
+			}
 		}
 		earliest = earliestOf(b.Account.ID, c, earliest)
 	}
@@ -124,6 +148,61 @@ func (b *Book) Follow(part Part, changes []Change, scope Scope) ([]Booked, error
 		}
 	}
 	return done, nil
+}
+
+// FollowAll is Follow for both parts: taxes and insurance first, and then the interest, which counts them also when
+// they left an earlier month or came to it. Then it goes on as Again does. save is told what is done with each part, and can be nil.
+func (b *Book) FollowAll(changes []Change, scope Scope, save func(Part, []Booked) error) error {
+	scope = scope.Remembering()
+	included, err := b.followAndSave(IncludedPart, changes, scope, save)
+	if err != nil {
+		return err
+	}
+	interest, err := b.followAndSave(InterestPart, slices.Concat(changes, changesOf(included)), scope, save)
+	if err != nil {
+		return err
+	}
+	return b.Again(changes, scope, interest, save)
+}
+
+// maxAgain is how often Again goes on.
+const maxAgain = 6
+
+// Again follows up on interest that was worked out anew with some changes. Something else is owed with it, so another
+// payment can be the one that pays the loan off, and taxes and insurance belong to another day. That changes the interest
+// after it, and so on until nothing changes. scope is the one of the changes, which was Remembering.
+func (b *Book) Again(changes []Change, scope Scope, interest []Booked, save func(Part, []Booked) error) error {
+	scope.again = true
+	for n := 0; hasIncluded(b.Account) && len(interest) > 0 && n < maxAgain; n++ {
+		since := scope
+		for _, c := range changesOf(interest) {
+			since.From = earliestOf(b.Account.ID, c, since.From)
+		}
+		included, err := b.followAndSave(IncludedPart, changes, since, save)
+		if err != nil || len(included) == 0 {
+			return err
+		}
+		if interest, err = b.followAndSave(InterestPart, slices.Concat(changes, changesOf(included)), scope, save); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (b *Book) followAndSave(part Part, changes []Change, scope Scope, save func(Part, []Booked) error) ([]Booked, error) {
+	done, err := b.Follow(part, changes, scope)
+	if err == nil && save != nil {
+		err = save(part, done)
+	}
+	return done, err
+}
+
+func changesOf(done []Booked) []Change {
+	var out []Change
+	for _, one := range done {
+		out = append(out, one.Change)
+	}
+	return out
 }
 
 // owedNow returns the first payments of the months that got no interest because it came to nothing, and maybe comes to
@@ -325,10 +404,8 @@ func previewAdded(account domain.Account, existing, added []domain.Transaction, 
 		}
 	}
 	scope := Scope{Was: NewBook(account, existing, now).AskedBy(was)}
-	for _, part := range []Part{IncludedPart, InterestPart} {
-		if _, err := b.Follow(part, changes, scope); err != nil {
-			return nil, err
-		}
+	if err := b.FollowAll(changes, scope, nil); err != nil {
+		return nil, err
 	}
 	return b.Rows, nil
 }

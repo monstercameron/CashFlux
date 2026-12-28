@@ -11,6 +11,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel/credit"
+	"github.com/monstercameron/CashFlux/internal/kernel/loans"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 	"github.com/monstercameron/CashFlux/internal/repay"
@@ -352,5 +353,39 @@ func TestThePreviewCountsWhatTheAppStillBooks(t *testing.T) {
 			t.Errorf("%s: %d is booked, with %d of interest. %v is left with %v to come until %v; Loans said %+v with %v until %v:\n%s", why, posted.Count, more,
 				after.Owed, after.Interest, after.Ends, before.Next, before.Interest, before.Ends, c.book("car"))
 		}
+	}
+}
+
+// A payment that paid off the loan no longer does once the rate of then is corrected. The taxes stand on the day of the payment
+// that completes the due date with the right rate, as in a household that had it from the start, and Undo puts them back.
+func TestACorrectedRateMovesTheTaxesOfTheLastPayment(t *testing.T) {
+	home := func(rate float64) *debtHome {
+		loan, taxes := carLoan("car", 1_000_00, 1_500_00, rate, 6), dollars(200_00)
+		loan.PaymentIncludes = &taxes
+		c := newDebtHome(t, onDay(2026, 3, 1), store.Dataset{Accounts: []domain.Account{checkingOf(), loan}})
+		c.on(onDay(2026, 3, 4)).send("chk", "car", dollars(1_205_00), onDay(2026, 3, 4))
+		c.on(onDay(2026, 3, 9)).send("chk", "car", dollars(1_500_00), onDay(2026, 3, 9))
+		return c
+	}
+	c := home(6)
+	paid := func() (sum int64) { // off the loan, which is overpaid here
+		for _, row := range c.rows() {
+			if row.AccountID == "car" {
+				sum += row.Amount.Amount
+			}
+		}
+		return sum
+	}
+	before, all, was := c.book("car"), c.dump(), paid()
+	said, receipt := c.setTerms("car", "0.09", loans.RateWasWrong, time.Time{})
+	if more := was - paid(); more != said.OwedChange.Amount || more <= 0 {
+		t.Errorf("%d more is owed, and the form said %v", more, said.OwedChange)
+	}
+	if got, want := c.book("car"), home(9).book("car"); got != want || got == before {
+		t.Errorf("after the correction:\n%s\nwith the right rate from the start:\n%s\nbefore it:\n%s", got, want, before)
+	}
+	c.undoLater(receipt)
+	if got := c.dump(); got != all {
+		t.Errorf("Undo leaves\n%s\nnot\n%s", got, all)
 	}
 }

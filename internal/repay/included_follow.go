@@ -19,7 +19,11 @@ func (b *Book) followIncluded(changes []Change, scope Scope) ([]Booked, error) {
 	left, edited, asked := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	earliest := scope.From
 	b.lowered = nil
-	before := b.before(changes, scope)
+	first, err := b.standing(changes, scope)
+	if err != nil {
+		return nil, err
+	}
+	before, were, deleted := first.before, first.were, first.deleted
 	for _, c := range changes {
 		was, is := before.IsPayment(c.Before), b.IsPayment(c.After)
 		if was && is && b.Stated(*c.After) < b.Stated(*c.Before) {
@@ -35,23 +39,17 @@ func (b *Book) followIncluded(changes []Change, scope Scope) ([]Booked, error) {
 			if _, ok := b.includedEntry(*c.After); ok && askedForEstimate(c) {
 				asked[c.After.ID] = true
 			} else if ok {
-				edited[c.After.ID] = true
-				done = append(done, b.markPersonShare(c)...)
+				if edited[c.After.ID] = true; !scope.again {
+					done = append(done, b.markPersonShare(c)...)
+				}
 			}
 		}
 		earliest = earliestOf(b.Account.ID, c, earliest)
 	}
-	were, err := before.paidDues()
-	if err != nil {
-		return nil, err
-	}
 	b.lowerParts(before, were)
-	past, deleted := map[dueKey]paidDue{}, map[string]bool{"": true}
+	past := map[dueKey]paidDue{}
 	for _, paid := range were {
 		past[paid.dueKey] = paid
-		if b.Find(paid.entry) < 0 {
-			deleted[paid.entry] = true
-		}
 	}
 	var are []paidDue
 	known := map[string]bool{} // the entries that a due date had
@@ -106,6 +104,27 @@ func (b *Book) followIncluded(changes []Change, scope Scope) ([]Booked, error) {
 		}
 	}
 	return done, nil
+}
+
+// standing reads how the due dates stood before some changes, once for a scope that is Remembering.
+func (b *Book) standing(changes []Change, scope Scope) (*standing, error) {
+	out := scope.first
+	if out == nil {
+		out = &standing{}
+	} else if out.before != nil {
+		return out, nil
+	}
+	out.before, out.deleted = b.before(changes, scope), map[string]bool{"": true}
+	var err error
+	if out.were, err = out.before.paidDues(); err != nil {
+		return nil, err
+	}
+	for _, paid := range out.were {
+		if b.Find(paid.entry) < 0 {
+			out.deleted[paid.entry] = true
+		}
+	}
+	return out, nil
 }
 
 // withEntries is paidDues, where a due date still has the entry that it had, also when its payment moved to another month
