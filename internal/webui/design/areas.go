@@ -24,11 +24,12 @@ const (
 	AreaPlan       Area = "plan"
 	AreaUnderstand Area = "understand"
 	AreaOwn        Area = "own"
+	AreaOrganize   Area = "organize"
 	AreaSetup      Area = "setup"
 )
 
 // areaInks are inks of the charts. Left out are green and amber, which judge, and violet, which is for
-// what one can press.
+// what one can press. The app itself is no part of the money and has the ink of quiet words.
 var areaInks = []struct {
 	area Area
 	ink  string
@@ -37,7 +38,8 @@ var areaInks = []struct {
 	{AreaPlan, "--fw-chart-5"},
 	{AreaUnderstand, "--fw-chart-4"},
 	{AreaOwn, "--fw-chart-7"},
-	{AreaSetup, "--fw-chart-8"},
+	{AreaOrganize, "--fw-chart-8"},
+	{AreaSetup, "--fw-muted"},
 }
 
 // areaInk is the ink of the area something stands in. Outside of all areas it is grey.
@@ -74,6 +76,7 @@ var signs = map[string]sign{
 	"/goals":    {area: AreaPlan, picture: picGoals},
 	"/allocate": {area: AreaPlan, picture: picAllocate},
 	"/debt":     {area: AreaPlan, picture: picDebt},
+	"/plan":     {area: AreaPlan, picture: picPlan},
 	"/planning": {area: AreaPlan, picture: picPlanning},
 	"/events":   {area: AreaPlan, picture: picEvents},
 
@@ -81,17 +84,16 @@ var signs = map[string]sign{
 	"/networth":    {area: AreaUnderstand, picture: picNetWorth},
 	"/investments": {area: AreaUnderstand, picture: picInvestments},
 	"/health":      {area: AreaUnderstand, picture: picHealth},
-	"/plan":        {area: AreaUnderstand, picture: picPlan},
 	"/assistant":   {area: AreaUnderstand, glyph: glyph.Chat},
 
 	"/p": {area: AreaOwn, picture: picOwn},
 
-	"/categories":    {area: AreaSetup, picture: picCategories},
-	"/rules":         {area: AreaSetup, glyph: glyph.Branch},
-	"/documents":     {area: AreaSetup, glyph: glyph.Upload},
-	"/artifacts":     {area: AreaSetup, glyph: glyph.Folder},
+	"/categories":    {area: AreaOrganize, picture: picCategories},
+	"/rules":         {area: AreaOrganize, glyph: glyph.Branch},
+	"/documents":     {area: AreaOrganize, glyph: glyph.Upload},
+	"/artifacts":     {area: AreaOrganize, glyph: glyph.Folder},
 	"/studio":        {area: AreaSetup, glyph: glyph.Edit},
-	"/activity":      {area: AreaSetup, glyph: glyph.Clock},
+	"/activity":      {area: AreaOrganize, glyph: glyph.Clock},
 	"/settings":      {area: AreaSetup, picture: picSettings},
 	"/help":          {area: AreaSetup, picture: picHelp},
 	"/about":         {area: AreaSetup, glyph: glyph.Info},
@@ -108,6 +110,7 @@ var areaSigns = map[Area]sign{
 	AreaPlan:       {area: AreaPlan, picture: picCompass},
 	AreaUnderstand: {area: AreaUnderstand, picture: picLamp},
 	AreaOwn:        {area: AreaOwn, picture: picStar},
+	AreaOrganize:   {area: AreaOrganize, picture: picCabinet},
 	AreaSetup:      {area: AreaSetup, picture: picToolbox},
 }
 

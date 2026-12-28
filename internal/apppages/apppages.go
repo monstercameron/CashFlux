@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 
 // Package apppages lists the pages of the app and the groups they stand in, in the order people meet them:
-// what happens daily, what is planned, what it adds up to, and how the app is set up. The menu, the settings
-// and the kernel read the same list.
+// what happens daily, what is planned, what it adds up to, how records come in and stay in order, and the app
+// itself. The menu, the settings and the kernel read the same list.
 package apppages
 
 import "slices"
@@ -16,6 +16,9 @@ type Group struct {
 	Pages []Page
 }
 
+// Made is the ID of the group for the pages people made themselves. Which ones there are the household knows.
+const Made = "own"
+
 var groups = []Group{
 	{"daily", []Page{
 		{"dashboard", "/"}, {"transactions", "/transactions"}, {"accounts", "/accounts"},
@@ -23,16 +26,19 @@ var groups = []Group{
 	}},
 	{"plan", []Page{
 		{"budgets", "/budgets"}, {"goals", "/goals"}, {"allocate", "/allocate"}, {"debt", "/debt"},
-		{"planning", "/planning"}, {"events", "/events"},
+		{"plan", "/plan"}, {"planning", "/planning"}, {"events", "/events"},
 	}},
 	{"understand", []Page{
 		{"reports", "/reports"}, {"networth", "/networth"}, {"investments", "/investments"},
-		{"health", "/health"}, {"plan", "/plan"}, {"assistant", "/assistant"},
+		{"health", "/health"}, {"assistant", "/assistant"},
+	}},
+	{Made, nil},
+	{"organize", []Page{
+		{"documents", "/documents"}, {"categories", "/categories"}, {"rules", "/rules"},
+		{"artifacts", "/artifacts"}, {"activity", "/activity"},
 	}},
 	{"setup", []Page{
-		{"categories", "/categories"}, {"rules", "/rules"}, {"documents", "/documents"},
-		{"artifacts", "/artifacts"}, {"studio", "/studio"}, {"activity", "/activity"},
-		{"settings", "/settings"}, {"help", "/help"}, {"about", "/about"},
+		{"studio", "/studio"}, {"settings", "/settings"}, {"help", "/help"}, {"about", "/about"},
 	}},
 }
 

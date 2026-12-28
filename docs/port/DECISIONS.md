@@ -96,7 +96,8 @@ Old addresses go into `moved` in `internal/webui/pages.go` (Integration): those 
 
 ## 4. Menu and names
 
-- "Household" moves to the end of "Every day". "Documents" is called **Imports**; its address stays. "Your pages" stands between "Understand" and "Set up".
+- "Household" moves to the end of "Every day". "Documents" is called **Imports**; its address stays. "Your pages" stands between "Understand" and "Organize".
+- **Groups (2026-12-28):** "Set up" had nine pages of two kinds. **Organize** is how records come in and stay in order: Imports, Categories, Rules, Files, Activity. **Settings & help** is the app itself: Studio, Settings, Help, About. "Fix my finances" stands under "Plan", because it says what to do next. Pages and addresses keep their names. In a menu that a member arranged, a page that moved keeps being hidden or a favorite, and a new group stands where CashFlux has it.
 - "Debt" has the views Plan, Loans and Cards. `internal/webui/pages.go` hands Loans and Cards to `debt.Page`; no page imports another. Each view draws its own answer.
 - A balance "needs confirming" on every page, not "a check".
 - `?` opens `/help?view=keys`. Ctrl+Z is not bound outside text fields.

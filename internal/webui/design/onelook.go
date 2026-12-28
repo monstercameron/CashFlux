@@ -110,7 +110,7 @@ func layout() []css.GlobalRule {
 		css.Global(css.LayerWhen, `[data-piece-foot] > :is(details[open], :has([aria-expanded="true"], details[open]))`, css.Decls("flex: 1 0 100%")),
 		// A sign alone in its button stands in the middle of it, not on the line of words that are not there.
 		css.Global(css.LayerWhen, `:is(a, button)[data-icon="true"] svg`, css.Decls("display: block")),
-		css.Global(css.LayerWhen, rail+" button [data-area]", css.Decls("color: var(--menu-quiet, "+areaInk+")")),
+		css.Global(css.LayerWhen, rail+" button [data-area]", css.Decls("color: "+areaInk)),
 		css.Global(css.LayerWhen, rail+" li > div > span", css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); inline-size: 100%")),
 
 		// Keep placeholder text at WCAG AA contrast (var(--fw-muted) is >= 5.3:1 on all CashFlux surfaces)

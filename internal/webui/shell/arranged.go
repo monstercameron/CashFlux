@@ -139,13 +139,10 @@ func (a *arranged) groups(t *rx.Track, onPick func()) []design.MenuGroup {
 func joined(group, entry string) string { return group + "." + entry }
 
 func groupName(g menu.Group) kit.Text {
-	switch {
-	case g.Own:
+	if g.Own {
 		return kit.Lit(g.Name)
-	case g.ID == "plan":
-		return kit.Msg("web.nav.plan.group") // "plan" is also the id of the Fix my finances page
 	}
-	return kit.Msg("web.nav." + g.ID)
+	return groupLabel(g.ID)
 }
 
 func entryName(e menu.Entry) kit.Text {

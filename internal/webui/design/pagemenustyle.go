@@ -22,7 +22,7 @@ var (
 			// In a drawer the search and the button at the end stay in sight as well.
 			css.AttrSel(`[data-column="false"]`, css.Decls("--menu-top: sticky; --menu-ground: var(--fw-bg); --menu-edge: var(--fw-line-subtle)"),
 				css.Media(ds.Short, css.Decls("--menu-top: static"))),
-			css.AttrSel(`[data-slim="true"]`, css.Decls("--menu-side: var(--fw-space-2xs); --menu-sign: "+menuSignSlim+"; --menu-way: column; --menu-place: center; --menu-entry: 0 var(--fw-border-width-accent) 0 0; --menu-gap: 0px; --menu-tall: var(--fw-control-icon); scrollbar-width: none; --menu-words: none; width: var(--fw-size-nav-rail-slim); gap: var(--fw-space-xs)")),
+			css.AttrSel(`[data-slim="true"]`, css.Decls("--menu-side: var(--fw-space-2xs); --menu-sign: "+menuSignSlim+"; --menu-way: column; --menu-place: center; --menu-entry: 0 var(--fw-border-width-accent) 0 0; --menu-gap: 0px; --menu-apart: 0px; --menu-branch: 0px; --menu-stem: 0px; --menu-tall: var(--fw-control-icon); scrollbar-width: none; --menu-words: none; width: var(--fw-size-nav-rail-slim); gap: var(--fw-space-xs)")),
 			css.AttrSel(`[data-instant="true"]`, css.Decls("--menu-time: 0s")))
 	}}
 	// The search stays in sight above a long list.
@@ -34,17 +34,17 @@ var (
 		return css.Style(css.Decls("position: absolute; z-index: 1; inset-block: 0; inset-inline-start: calc(var(--fw-border-width-accent) + var(--fw-space-xs)); display: inline-flex; align-items: center; color: var(--fw-muted); pointer-events: none"))
 	}}
 	menuGroupStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: flex; flex-direction: column; min-width: 0"),
+		return css.Style(css.Decls("display: flex; flex-direction: column; min-width: 0; margin-block-end: var(--menu-apart, var(--fw-space-xs))"),
 			// Closed groups stand closer together, as the lines of one list.
 			css.AttrSel(`[data-folded="true"]`, css.Decls("margin-block-end: calc(-1 * var(--fw-space-xs))")),
 			css.AttrSel(`[data-hidden="true"]`, css.Decls("--menu-ink: var(--fw-muted); --menu-faint: 0.5")),
 			css.AttrSel(`[data-shown="false"]`, css.Decls("display: none")))
 	}}
 	menuHeadStyle = ds.Lazy{Build: func() css.Sheet {
-		// Its sign stands on one line with the signs of the pages. It has the ink of its area while it is
-		// closed and stands for all of them.
-		return css.Style(css.Decls("--turn: 0deg; box-sizing: border-box; display: flex; align-items: center; justify-content: var(--menu-place, flex-start); gap: var(--fw-space-sm); min-block-size: var(--menu-tall); margin: 0; padding: var(--menu-entry); border: 0 solid transparent; border-inline-start-width: var(--fw-border-width-accent); background: none; font: inherit; font-size: var(--fw-text-xs); font-weight: var(--fw-weight-semibold); text-align: start; color: var(--fw-muted); cursor: pointer"),
-			css.AttrSel(`[aria-expanded="true"]`, css.Decls("--turn: 90deg; --menu-quiet: currentColor")),
+		// Its sign and the line beside its pages have the ink of its area, so that one sees what belongs
+		// together.
+		return css.Style(css.Decls("--turn: 0deg; box-sizing: border-box; display: flex; align-items: center; justify-content: var(--menu-place, flex-start); gap: var(--fw-space-sm); min-block-size: var(--menu-tall); margin: 0; padding: var(--menu-entry); border: 0 solid transparent; border-inline-start-width: var(--fw-border-width-accent); background: none; font: inherit; font-size: var(--fw-text-sm); font-weight: var(--fw-weight-semibold); text-align: start; color: var(--fw-fg); cursor: pointer"),
+			css.AttrSel(`[aria-expanded="true"]`, css.Decls("--turn: 90deg")),
 			css.Media("(hover: hover)", css.Hover(css.Decls("background: var(--fw-subtle-hover); color: var(--fw-fg)"))), ds.FocusRing, ds.Touch())
 	}}
 	menuWordsStyle = ds.Lazy{Build: func() css.Sheet {
@@ -55,9 +55,10 @@ var (
 			css.Media("(prefers-reduced-motion: no-preference)", css.Transition("transform var(--menu-time, var(--fw-duration-fast)) var(--fw-ease)")))
 	}}
 	menuListStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("min-width: 0; margin: 0; padding: 0; list-style: none"),
-			css.AttrSel(`[data-layout="tiles"]`, css.Decls("display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--fw-space-2xs); --entry-way: column; --menu-place: center; --entry-gap: var(--fw-space-2xs); --entry-text: var(--fw-text-xs); --menu-entry: var(--fw-space-xs) var(--fw-space-2xs); --entry-align: center; --entry-grow: none; --menu-line: grid; --menu-gone: none; --entry-bar: 0px; --entry-round: var(--fw-radius-sm); --entry-edge: inset 0 0 0 var(--fw-border-width) var(--fw-border)")),
-			css.AttrSel(`[data-layout="signs"]`, css.Decls("display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); --menu-place: center; --menu-gone: none; --menu-entry: 0; --entry-bar: 0px; --entry-round: var(--fw-radius-sm)")))
+		// The pages hang on a line that comes from the middle of the sign above them.
+		return css.Style(css.Decls("min-width: 0; margin: 0; margin-inline-start: var(--menu-branch, calc(var(--fw-border-width-accent) + var(--fw-space-xs) + var(--menu-sign) / 2)); padding: 0; border: 0 solid color-mix(in srgb, "+areaInk+" 75%, transparent); border-inline-start-width: var(--menu-stem, var(--fw-border-width)); list-style: none"),
+			css.AttrSel(`[data-layout="tiles"]`, css.Decls("margin-inline-start: 0; border-inline-start-width: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--fw-space-2xs); --entry-way: column; --menu-place: center; --entry-gap: var(--fw-space-2xs); --entry-text: var(--fw-text-xs); --menu-entry: var(--fw-space-xs) var(--fw-space-2xs); --entry-align: center; --entry-grow: none; --menu-line: grid; --menu-gone: none; --entry-bar: 0px; --entry-round: var(--fw-radius-sm); --entry-edge: inset 0 0 0 var(--fw-border-width) var(--fw-border)")),
+			css.AttrSel(`[data-layout="signs"]`, css.Decls("margin-inline-start: 0; border-inline-start-width: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); --menu-place: center; --menu-gone: none; --menu-entry: 0; --entry-bar: 0px; --entry-round: var(--fw-radius-sm)")))
 	}}
 	// An entry that is not shown folds to nothing. Then it cannot have the focus and is not read out.
 	menuLineStyle = ds.Lazy{Build: func() css.Sheet {

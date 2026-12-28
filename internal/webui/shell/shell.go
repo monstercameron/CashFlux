@@ -296,6 +296,9 @@ func Lost(ctx context.Context, _ *router.Context) h.Node {
 		Body: func(ctx context.Context) h.Node {
 			lists := []h.Item{lostStyle.Sheet()}
 			for _, group := range navGroups(nil) {
+				if len(group.Items) == 0 {
+					continue
+				}
 				links := []h.Item{lostListStyle.Sheet(), h.Role("list")}
 				for _, page := range group.Items {
 					links = append(links, h.Li(kit.Link(ctx, kit.LinkOpts{Label: page.Label, Href: page.Href})))

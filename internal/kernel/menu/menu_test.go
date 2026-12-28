@@ -75,12 +75,12 @@ func entries(all []menu.Entry) string {
 	return strings.Join(out, " ")
 }
 
-const plan = "budgets goals allocate debt planning events"
+const plan = "budgets goals allocate debt plan planning events"
 
 func TestTheMenuBeginsAsCashFluxHasIt(t *testing.T) {
 	h := open(t)
 	m := h.now()
-	if groups(m) != "daily plan understand own setup" || m.Arranged || m.Hidden != 0 || !m.CanEdit || len(m.Favourites) != 0 {
+	if groups(m) != "daily plan understand own organize setup" || m.Arranged || m.Hidden != 0 || !m.CanEdit || len(m.Favourites) != 0 {
 		t.Errorf("%s, %+v", groups(m), m)
 	}
 	if got := entries(m.Groups[1].Entries); got != plan {
@@ -90,7 +90,7 @@ func TestTheMenuBeginsAsCashFluxHasIt(t *testing.T) {
 
 // The menu that is drawn before a household is read is the one that comes after it.
 func TestTheStandardMenuIsTheOneThatIsRead(t *testing.T) {
-	read := slices.DeleteFunc(open(t).now().Groups, func(g menu.Group) bool { return g.ID == "own" })
+	read := open(t).now().Groups
 	if got := menu.Standard(); !reflect.DeepEqual(got, read) {
 		t.Errorf("got %+v, want %+v", got, read)
 	}
@@ -99,11 +99,11 @@ func TestTheStandardMenuIsTheOneThatIsRead(t *testing.T) {
 func TestHidingAnEntryAndAGroup(t *testing.T) {
 	h := open(t)
 	h.must(h.Hide(t.Context(), menu.Place{Group: "plan", Entry: "debt"}, true))
-	if got := entries(h.group("plan").Entries); got != "budgets goals allocate (debt) planning events" {
+	if got := entries(h.group("plan").Entries); got != "budgets goals allocate (debt) plan planning events" {
 		t.Error(got)
 	}
 	h.must(h.Hide(t.Context(), menu.Place{Group: "understand"}, true))
-	if m := h.now(); m.Hidden != 7 || !m.Groups[2].Hidden || !m.Arranged {
+	if m := h.now(); m.Hidden != 6 || !m.Groups[2].Hidden || !m.Arranged {
 		t.Errorf("%d hidden, %+v", m.Hidden, m.Groups[2])
 	}
 	h.must(h.ShowAll(t.Context(), "understand"))
@@ -128,12 +128,12 @@ func TestFavourites(t *testing.T) {
 	h.must(h.Favourite(t.Context(), goals, true))
 	h.must(h.Favourite(t.Context(), menu.Place{Group: "setup"}, true))
 	m := h.now()
-	if entries(m.Favourites) != "about goals" || groups(m) != "setup daily plan understand own" || !m.Groups[0].Favourite {
+	if entries(m.Favourites) != "about goals" || groups(m) != "setup daily plan understand own organize" || !m.Groups[0].Favourite {
 		t.Errorf("%s in %s", entries(m.Favourites), groups(m))
 	}
 	h.must(h.Favourite(t.Context(), about, false))
 	h.must(h.Favourite(t.Context(), menu.Place{Group: "setup"}, false))
-	if m := h.now(); entries(m.Favourites) != "goals" || groups(m) != "daily plan understand own setup" {
+	if m := h.now(); entries(m.Favourites) != "goals" || groups(m) != "daily plan understand own organize setup" {
 		t.Errorf("%s in %s", entries(m.Favourites), groups(m))
 	}
 }
@@ -142,12 +142,12 @@ func TestMoving(t *testing.T) {
 	h := open(t)
 	h.must(h.Move(t.Context(), menu.Place{Group: "plan", Entry: "events"}, "goals"))
 	h.must(h.Move(t.Context(), menu.Place{Group: "plan", Entry: "budgets"}, "events"))
-	if got := entries(h.group("plan").Entries); got != "events budgets goals allocate debt planning" {
+	if got := entries(h.group("plan").Entries); got != "events budgets goals allocate debt plan planning" {
 		t.Error(got)
 	}
 	h.must(h.Favourite(t.Context(), menu.Place{Group: "setup"}, true))
 	h.must(h.Move(t.Context(), menu.Place{Group: "understand"}, "daily"))
-	if got := groups(h.now()); got != "setup understand daily plan own" {
+	if got := groups(h.now()); got != "setup understand daily plan own organize" {
 		t.Error(got)
 	}
 	h.must(h.Arrange(t.Context(), "plan", menu.Tiles))
@@ -155,7 +155,7 @@ func TestMoving(t *testing.T) {
 		t.Error("the layout is not kept")
 	}
 	h.must(h.Reset(t.Context()))
-	if m := h.now(); m.Arranged || groups(m) != "daily plan understand own setup" {
+	if m := h.now(); m.Arranged || groups(m) != "daily plan understand own organize setup" {
 		t.Error("the menu is not as CashFlux has it")
 	}
 }
@@ -203,7 +203,7 @@ func TestAGroupOfOnesOwn(t *testing.T) {
 	h := open(t)
 	h.must(h.AddGroup(t.Context(), mine))
 	g := h.group("g1")
-	if m := h.now(); groups(m) != "g1 daily plan understand own setup" || !g.Own || g.Name != "Friday" || g.Layout != menu.Tiles || entries(g.Entries) != "budgets x1 x2" {
+	if m := h.now(); groups(m) != "g1 daily plan understand own organize setup" || !g.Own || g.Name != "Friday" || g.Layout != menu.Tiles || entries(g.Entries) != "budgets x1 x2" {
 		t.Errorf("%s %+v", groups(m), g)
 	}
 	if e := g.Entries[1]; e.Page || e.Address != "https://bank.example/login" || e.Name != "My bank" || g.Entries[0].Address != "/budgets" {
@@ -338,12 +338,45 @@ func TestTheMenuFollowsThePages(t *testing.T) {
 		`{"id":"g","own":true,"name":"G","entries":[{"id":"lost"},{"id":"about"},{"id":"own-p"},{"id":"x","name":"X","address":"/x"}]}],`+
 		`"favourites":[{"Group":"g","Entry":"lost"},{"Group":"g","Entry":"own-p"}]}`)
 	m := h.now()
-	if groups(m) != "plan g daily understand own setup" || entries(m.Groups[0].Entries) != "goals budgets allocate debt planning events" ||
-		entries(m.Groups[1].Entries) != "about own-p x" || entries(m.Favourites) != "own-p" {
-		t.Errorf("%s: %s, %s, %s", groups(m), entries(m.Groups[0].Entries), entries(m.Groups[1].Entries), entries(m.Favourites))
+	if groups(m) != "daily plan g understand own organize setup" || entries(m.Groups[1].Entries) != "goals budgets allocate debt plan planning events" ||
+		entries(m.Groups[2].Entries) != "about own-p x" || entries(m.Favourites) != "own-p" {
+		t.Errorf("%s: %s, %s, %s", groups(m), entries(m.Groups[1].Entries), entries(m.Groups[2].Entries), entries(m.Favourites))
 	}
 	h.Store.Write(t, "appkv", "cashflux:nav-menu:"+member, `{"groups":7}`)
 	if _, err := h.Menu(t.Context()); err == nil {
 		t.Error("a menu that cannot be read is taken for none")
 	}
+}
+
+// Somebody arranged the menu before CashFlux moved pages to other groups. Every page is still in it once, what
+// was hidden is hidden, what was marked is marked, and a new group stands where CashFlux has it.
+func TestAnArrangedMenuKeepsPagesThatMoved(t *testing.T) {
+	h := open(t)
+	h.Store.Write(t, "appkv", "cashflux:nav-menu:"+h.Kernel.Actor().MemberID, `{"groups":[`+
+		`{"id":"daily","entries":[{"id":"dashboard"},{"id":"transactions"},{"id":"accounts"},{"id":"recurring"},{"id":"todo"},{"id":"household"}]},`+
+		`{"id":"understand","hidden":true,"entries":[{"id":"reports"},{"id":"networth"},{"id":"investments"},{"id":"health"},{"id":"plan"},{"id":"assistant"}]},`+
+		`{"id":"plan","entries":[{"id":"events"},{"id":"budgets"},{"id":"goals"},{"id":"allocate"},{"id":"debt"},{"id":"planning"}]},{"id":"own"},`+
+		`{"id":"setup","entries":[{"id":"categories"},{"id":"rules","hidden":true},{"id":"documents"},{"id":"artifacts"},{"id":"studio"},{"id":"activity"},{"id":"settings"},{"id":"help"},{"id":"about","hidden":true}]}],`+
+		`"favourites":[{"Group":"setup","Entry":"documents"},{"Group":"plan","Entry":"goals"}]}`)
+	check := func(when string) {
+		t.Helper()
+		m := h.now()
+		if got := groups(m); got != "daily understand plan own organize setup" {
+			t.Errorf("%s: %s", when, got)
+		}
+		for id, want := range map[string]string{
+			"plan": "events budgets goals allocate debt planning (plan)", "understand": "reports networth investments health assistant",
+			"organize": "documents categories (rules) artifacts activity", "setup": "studio settings help (about)",
+		} {
+			if got := entries(h.group(id).Entries); got != want {
+				t.Errorf("%s: %s has %s, want %s", when, id, got, want)
+			}
+		}
+		if got := entries(m.Favourites); got != "documents goals" {
+			t.Errorf("%s: marked are %s", when, got)
+		}
+	}
+	check("as it was stored")
+	h.must(h.Hide(t.Context(), menu.Place{Group: "daily", Entry: "todo"}, true))
+	check("after a change")
 }

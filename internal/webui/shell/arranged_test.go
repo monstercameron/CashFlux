@@ -58,19 +58,20 @@ func TestTheMenuIsAsAMemberArrangedIt(t *testing.T) {
 		}
 	}
 	ok(area.Hide(t.Context(), menu.Place{Group: "understand"}, true))
+	ok(area.Hide(t.Context(), menu.Place{Group: "organize"}, true))
 	ok(area.Hide(t.Context(), menu.Place{Group: "setup"}, true))
 	ok(area.Hide(t.Context(), menu.Place{Group: "daily"}, true))
 	ok(area.Hide(t.Context(), menu.Place{Group: "plan", Entry: "debt"}, true))
 	ok(area.Favourite(t.Context(), menu.Place{Group: "plan", Entry: "goals"}, true))
 	ok(area.AddGroup(t.Context(), menu.Draft{ID: "g", Name: "Friday", Entries: []menu.DraftEntry{{ID: "budgets"}, {ID: "x", Name: "My bank", Address: "bank.example"}}}))
-	want := "plan.goals g.budgets g.x budgets goals allocate planning events"
+	want := "plan.goals g.budgets g.x budgets goals allocate plan planning events"
 	s.WaitFor("the menu as it was arranged", func() bool { return inRail(s) == want })
 	if link := s.QueryAll(`[data-nav-item="g.x"]`)[0]; !hasAttr(link, "href", "https://bank.example") || !hasAttr(link, "rel", "noopener noreferrer") || !hasAttr(link, "target", "_blank") {
 		t.Error("another site opens in place of the app")
 	}
 	// What the household left out nobody can bring back for themselves.
 	ok(look.SetPageHidden(t.Context(), "goals", true))
-	s.WaitFor("a page of the household to go", func() bool { return inRail(s) == "g.budgets g.x budgets allocate planning events" })
+	s.WaitFor("a page of the household to go", func() bool { return inRail(s) == "g.budgets g.x budgets allocate plan planning events" })
 	ok(area.Reset(t.Context()))
 	s.WaitFor("the whole menu", func() bool {
 		return strings.HasPrefix(inRail(s), "dashboard transactions") && !strings.Contains(inRail(s), "goals")

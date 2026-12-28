@@ -170,6 +170,8 @@ var (
 	}}
 	// The star turns on to its next point.
 	picStar = &picture{"star", []signPart{{path: "m12 3.5 2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9-4.3-4.1 5.9-.8z", x: 12, y: 12.3, move: signMove{[]signStep{{"from", "transform: rotate(-72deg)"}}, signSteady, signSprings, signNow}}}}
+	// The upper drawer of the cabinet comes out.
+	picCabinet = &picture{"cabinet", []signPart{{path: "M5 3.5h14v17H5zM5 12h14M10 16.3h4"}, {path: "M10 7.8h4", x: 12, y: 7.8, move: away("translateY(2px) scale(1.3)", signBrisk, signNow)}}}
 	// The box of tools opens.
 	picToolbox = &picture{"toolbox", []signPart{{path: "M4 13V9h16v4M9 9V6h6v3", x: 4, y: 13, move: away("rotate(-16deg)", signSteady, signNow)}, {path: "M4 13h16v6.5H4zM12 12v2.5"}}}
 )

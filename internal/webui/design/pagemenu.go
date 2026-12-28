@@ -322,7 +322,7 @@ func (m *pageMenu) group(ctx context.Context, group rx.Read[MenuGroup], slim boo
 		return slices.ContainsFunc(group.Get(t).Items, func(item MenuItem) bool { return m.matches(ctx, t, item) })
 	}
 	sameItem := func(a, b MenuItem) bool { return navItemEqual(ctx, a, b) }
-	return h.Div(menuGroupStyle.Sheet(), h.BindAttr("data-hidden", func(t *rx.Track) string { return strconv.FormatBool(group.Get(t).Hidden) }), h.BindAttr("data-shown", func(t *rx.Track) string { return strconv.FormatBool(seen(t)) }),
+	return h.Div(menuGroupStyle.Sheet(), h.Data("area", id), h.BindAttr("data-hidden", func(t *rx.Track) string { return strconv.FormatBool(group.Get(t).Hidden) }), h.BindAttr("data-shown", func(t *rx.Track) string { return strconv.FormatBool(seen(t)) }),
 		h.BindAttr("data-folded", func(t *rx.Track) string {
 			return strconv.FormatBool(closed.Get(t) && m.sought(t) == "")
 		}),
