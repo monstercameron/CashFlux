@@ -4,6 +4,7 @@ package budgeting
 
 import (
 	"slices"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/cashflow"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -32,6 +33,8 @@ func UsualSpend(budget domain.Budget, all NettedLedger, in QuickFillInput) (mone
 	commitBudget.CategoryIDs = ScopeOf(budget, in.Covers).CategoryIDs
 	first, _ := cashflow.FirstDay(all)
 	end, _ := RangeOn(budget, in.Now, in.WeekStart, in.PayAnchor)
+	known := in.known()
+	known.Earlier = func(start, end time.Time) []domain.Transaction { return transactionsInPeriod(all, start, end) }
 	for range usualPeriods {
 		start, _ := RangeOn(budget, end.AddDate(0, 0, -1), in.WeekStart, in.PayAnchor)
 		if !cashflow.HasWhole(start, first) {
@@ -42,7 +45,7 @@ func UsualSpend(budget domain.Budget, all NettedLedger, in QuickFillInput) (mone
 			return money.Money{}, err
 		}
 		posted := transactionsInPeriod(all, start, end)
-		also, err := AlsoGone(commitBudget, in.Recurring, posted, in.known(), start, end, in.Now, limit.Currency, in.Rates)
+		also, err := AlsoGone(commitBudget, in.Recurring, posted, known, start, end, in.Now, limit.Currency, in.Rates)
 		if err != nil {
 			return money.Money{}, err
 		}

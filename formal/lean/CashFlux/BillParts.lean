@@ -2,7 +2,8 @@
 SPDX-License-Identifier: MIT
 
 Which bill of a debt a transfer pays, and what a budget holds back for the bill.
-Go: internal/budgeting/debt_payments.go (`debtBill.paidTo`, `billPaid.open`) and debt_interest.go (`debtInterest`).
+Go: internal/budgeting/debt_payments.go (`debtBill.paidTo`, `billPaid.open`), debt_interest.go (`debtInterest`)
+and debt_waiting.go (`billCounter.waiting`).
 
 Several bills can pay one debt, and one bill can be paid in parts. Every transfer to the debt pays exactly one
 bill, whole. A bill is `(size, missing)`: one payment of it, and what is still missing for it in a period. They
@@ -150,5 +151,65 @@ theorem withInterest_nonneg (interest : Int) (bills : List Int) : ∀ b ∈ with
     rcases hx with rfl | hx
     · omega
     · exact ih _ x hx
+
+/-- Interest that still waits for a bill after some periods, each with what was charged and what was paid for the bills
+(`billCounter.waiting`). A budget by the week can have the interest in one week and the bill in a later one. -/
+def waiting : Int → List (Int × Int) → Int
+  | waits, [] => waits
+  | waits, (charged, bill) :: rest => waiting (waits + charged - min (waits + charged) bill) rest
+
+/-- What all these periods count: the interest in the one in which it was charged, and each bill less what waited for it. -/
+def counted : Int → List (Int × Int) → Int
+  | _, [] => 0
+  | waits, (charged, bill) :: rest =>
+    charged + (bill - min (waits + charged) bill) + counted (waits + charged - min (waits + charged) bill) rest
+
+def paidIn (periods : List (Int × Int)) : Int := (periods.map Prod.snd).sum
+
+/-- **Interest leaves the budget once, also when its bill is paid in a later period.** All periods together count the bills
+and the interest that still waits for one. -/
+theorem periods_once (waits : Int) (periods : List (Int × Int)) :
+    waits + counted waits periods = paidIn periods + waiting waits periods := by
+  induction periods generalizing waits with
+  | nil => simp [counted, waiting, paidIn]
+  | cons p rest ih =>
+    have := ih (waits + p.1 - min (waits + p.1) p.2)
+    simp only [counted, waiting, paidIn, List.map_cons, List.sum_cons] at this ⊢
+    omega
+
+theorem waiting_nonneg (waits : Int) (periods : List (Int × Int)) (h : 0 ≤ waits) (hc : ∀ p ∈ periods, 0 ≤ p.1) :
+    0 ≤ waiting waits periods := by
+  induction periods generalizing waits with
+  | nil => simpa [waiting] using h
+  | cons p rest ih =>
+    have := hc p (by simp)
+    exact ih _ (by omega) (fun q hq => hc q (by simp [hq]))
+
+/-- **Nothing is hidden**: the periods never count less than what was paid. -/
+theorem periods_hide_nothing (periods : List (Int × Int)) (hc : ∀ p ∈ periods, 0 ≤ p.1) :
+    paidIn periods ≤ counted 0 periods := by
+  have := periods_once 0 periods
+  have := waiting_nonneg 0 periods (by omega) hc
+  omega
+
+theorem waiting_mono (a b : Int) (periods : List (Int × Int)) (h : a ≤ b) : waiting a periods ≤ waiting b periods := by
+  induction periods generalizing a b with
+  | nil => simpa [waiting] using h
+  | cons p rest ih => exact ih _ _ (by omega)
+
+theorem waiting_append (waits : Int) (early late : List (Int × Int)) :
+    waiting waits (early ++ late) = waiting (waiting waits early) late := by
+  induction early generalizing waits with
+  | nil => rfl
+  | cons p rest ih => exact ih _
+
+/-- **Looking back over fewer periods finds no more interest**, so a bill then gives back less, and never too much. -/
+theorem short_memory (early late : List (Int × Int)) (hc : ∀ p ∈ early, 0 ≤ p.1) :
+    waiting 0 late ≤ waiting 0 (early ++ late) := by
+  rw [waiting_append]
+  exact waiting_mono _ _ _ (waiting_nonneg 0 early (by omega) hc)
+
+/-- $10.00 of interest in the first week and a bill of $400.00 in the fourth: together $400.00, and $390.00 in the fourth. -/
+example : counted 0 [(1000, 0), (0, 0), (0, 0), (0, 40000)] = 40000 ∧ counted 1000 [(0, 40000)] = 39000 := by decide
 
 end CashFlux.BillParts

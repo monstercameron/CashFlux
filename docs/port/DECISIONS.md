@@ -166,6 +166,9 @@ Old addresses go into `moved` in `internal/webui/pages.go` (Integration): those 
   budget has $120.00 spent and $280.00 still to pay, and its page says why. The taxes and insurance of a loan are the same. A budget that counts only the bill has all of it.
   A late fee and every other charge that `lookback.ChargeOf` knows by its words is like the interest, also in what a goal for the card gets a month. What
   is charged beyond the bill stays in the everyday spending. What was bought with a card is no charge: it counts beside the bill.
+  In a budget by the week or by two weeks the interest can be charged in one period and its bill paid in a later one. It is spent when it is charged, and
+  waits for the next bill, which counts that much less (`billCounter.waiting`, `periods_once` and `periods_hide_nothing` in `BillParts.lean`): $10.00 in
+  the first week and $390.00 of the $400.00 in the fourth. It waits for eight weeks at most.
 - **The interest of this month on a card counts from its first day to its last, on every page** (`repay.Household.BankCharge`, the one function, for Debt, Goals,
   Budgets, Planning, Allocate, Home, Reports and the assistant; `debt_and_goals_agree` in `DebtGoal.lean`): a month at the rate of the card on what is owed with the
   payments of this month put back. It makes no difference whether the bill is paid or its day has passed. It ends when somebody enters what the bank took,

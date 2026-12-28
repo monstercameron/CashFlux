@@ -20,11 +20,16 @@ type Known struct {
 	Accounts []domain.Account
 	// Categories have the names that tell the interest and fees of a card from what was bought with it.
 	Categories []domain.Category
+	// Earlier returns what counts from one day to before another in the periods before the one that is asked about, for a
+	// budget whose interest on a debt can wait there for the bill. Without it nothing waits.
+	Earlier func(start, end time.Time) []domain.Transaction
 }
 
-func (in ViewInput) known() Known      { return Known{in.Accounts, in.Categories} }
-func (in FlexInput) known() Known      { return Known{in.Accounts, in.Categories} }
-func (in QuickFillInput) known() Known { return Known{in.Accounts, in.Categories} }
+func (in ViewInput) known() Known { return Known{in.Accounts, in.Categories, in.periodTxns} }
+func (in FlexInput) known() Known { return Known{Accounts: in.Accounts, Categories: in.Categories} }
+func (in QuickFillInput) known() Known {
+	return Known{Accounts: in.Accounts, Categories: in.Categories}
+}
 
 // countedBill is a bill that a budget counts, with what was paid for it. Nothing is worked out for one that is spread over
 // months: it is paid from what was put aside.
@@ -42,7 +47,15 @@ func (one billCounter) pay(recurrings []domain.Recurring, posted []domain.Transa
 		byID[account.ID] = account
 	}
 	interest := &debtInterest{left: map[string]int64{}, of: func(debtID string) (int64, error) {
-		return one.interestOf(byID[debtID], posted, known.Categories, start, end, code, rates)
+		own, err := one.interestOf(byID[debtID], posted, known.Categories, start, end, code, rates)
+		if err != nil {
+			return 0, err
+		}
+		waiting, err := one.waiting(byID[debtID], recurrings, known, start, code, rates)
+		if err != nil {
+			return 0, err
+		}
+		return money.Add(own, waiting)
 	}}
 	var out []countedBill
 	for _, r := range recurrings {
@@ -69,8 +82,9 @@ func (one billCounter) pay(recurrings []domain.Recurring, posted []domain.Transa
 }
 
 // debtInterest is the interest on debts, with their fees, that a budget has in what was spent already. The payment of a bill for such a debt
-// covers it, so the bill counts that much less, or the same money would leave the budget twice. What was paid gives it
-// back first, and then what is still open. See withInterest in CashFlux.BillParts.
+// covers it, so the bill counts that much less, or the same money would leave the budget twice. In a budget by the week
+// that is also the interest of the weeks before, see billCounter.waiting. What was paid gives it back first, and then what
+// is still open. See withInterest in CashFlux.BillParts.
 type debtInterest struct {
 	left map[string]int64
 	of   func(debtID string) (int64, error)
