@@ -400,11 +400,6 @@ func (d *Device) take(in *incoming) (*settings.Copy, error) {
 	}
 	values, keep := make(map[string]string), keeping{d: d, why: settings.CopyReplace}
 	leaving := openID != books.ActiveID
-	if leaving {
-		if err := d.leave(books.ActiveID, here, values); err != nil {
-			return nil, err
-		}
-	}
 	for _, book := range in.books {
 		if !books.Has(book.ID) {
 			if err := d.comesBack(book.ID, book.ds, settings.ProblemFileMembers); err != nil {
@@ -420,6 +415,13 @@ func (d *Device) take(in *incoming) (*settings.Copy, error) {
 			return nil, err
 		}
 	}
+	if leaving {
+		release, err := d.leave(books.ActiveID, here, values)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+	}
 	books = books.SetActive(openID)
 	values[booksKey] = encode(books)
 	if err := keep.into(values); err != nil {
@@ -428,7 +430,11 @@ func (d *Device) take(in *incoming) (*settings.Copy, error) {
 	if next, ok := in.find(openID); ok {
 		values[bookPrefix+openID] = ""
 		// It opens as a new workspace does: with the key and the connection of the one that is open now.
-		err = d.enter(adopt(next.ds, here), values)
+		replaced := openID
+		if leaving {
+			replaced = "" // it is new, or replace has noted it
+		}
+		err = d.enter(replaced, adopt(next.ds, here), values)
 	} else if err = d.save(values); err == nil {
 		clear(d.sizes)
 	}
@@ -455,12 +461,7 @@ func (d *Device) replace(keep *keeping, books workspace.Registry, book incomingB
 	if open {
 		return nil // enter puts it in place
 	}
-	bundle, err := d.bundle(book.ID)
-	if err != nil {
-		return err
-	}
-	values[bookPrefix+book.ID] = bundled(bundle, adopt(book.ds, before))
-	return nil
+	return d.stage(book.ID, book.ds, before, values)
 }
 
 func (in *incoming) find(bookID string) (incomingBook, bool) {

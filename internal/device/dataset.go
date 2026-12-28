@@ -197,24 +197,21 @@ func (d *Device) sizeOf(bookID string) (contents, error) {
 // enter saves the values and puts ds in place of the open workspace. When that fails, everything is as
 // before. It fails with store.ErrStaleCommit when the open workspace has changed since the command began:
 // saving takes a while, and what was entered meanwhile is not in what the command keeps.
-func (d *Device) enter(ds store.Dataset, values map[string]string) error {
+//
+// bookID is the workspace that has ds in place of its own household from now on, "" when another workspace
+// opens as it is.
+func (d *Device) enter(bookID string, ds store.Dataset, values map[string]string) error {
 	raw, err := store.Export(ds)
 	if err != nil {
 		return err
 	}
 	values[datasetKey] = string(raw)
-	if d.options.KeepUnsent != nil {
-		if _, switching := values[booksKey]; !switching {
-			books, err := d.books()
-			if err != nil {
-				return err
-			}
-			release, err := d.options.KeepUnsent(books.ActiveID, nil, true, values)
-			if err != nil {
-				return err
-			}
-			defer release()
+	if bookID != "" {
+		release, err := d.noteWhole(bookID, values)
+		if err != nil {
+			return err
 		}
+		defer release()
 	}
 	before := make(map[string]string, len(values))
 	for name := range values {
@@ -235,6 +232,30 @@ func (d *Device) enter(ds store.Dataset, values map[string]string) error {
 	d.turned = true
 	d.took(context.Background(), through)
 	return nil
+}
+
+// noteWhole notes that the household of a workspace is another one now, so that the other devices get it
+// like every other whole copy. The caller saves values and calls release then.
+func (d *Device) noteWhole(bookID string, values map[string]string) (release func(), err error) {
+	if d.options.KeepUnsent == nil {
+		return func() {}, nil
+	}
+	return d.options.KeepUnsent(bookID, nil, true, values)
+}
+
+// stage puts ds in place of the household of a workspace that is not open. The note is released at once,
+// because several workspaces can come with one file and nobody writes the notes of one that is not open.
+func (d *Device) stage(bookID string, ds, before store.Dataset, values map[string]string) error {
+	bundle, err := d.bundle(bookID)
+	if err != nil {
+		return err
+	}
+	values[bookPrefix+bookID] = bundled(bundle, adopt(ds, before))
+	release, err := d.noteWhole(bookID, values)
+	if err == nil {
+		release()
+	}
+	return err
 }
 
 // putBack writes the values that enter has written over. No household there before means that the open one

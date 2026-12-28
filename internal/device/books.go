@@ -79,14 +79,29 @@ func bundled(before map[string]string, ds store.Dataset) string {
 	return encode(before)
 }
 
-// leave stages the open workspace as one that is not open.
-func (d *Device) leave(bookID string, ds store.Dataset, values map[string]string) error {
+// leave stages the open workspace as one that is not open, and notes what was entered there and is not
+// saved yet, so that it is still sent. The caller saves values and calls release then.
+func (d *Device) leave(bookID string, ds store.Dataset, values map[string]string) (release func(), err error) {
 	raw := bundled(nil, ds)
 	if raw == "" {
-		return fmt.Errorf("workspace %s: its records cannot be saved", bookID)
+		return nil, fmt.Errorf("workspace %s: its records cannot be saved", bookID)
 	}
 	values[bookPrefix+bookID] = raw
-	return nil
+	if d.options.KeepUnsent == nil {
+		return func() {}, nil
+	}
+	through, err := d.app.Store().ChangeCursor()
+	if err != nil {
+		return nil, fmt.Errorf("read household change cursor: %w", err)
+	}
+	if through == d.savedThrough {
+		return func() {}, nil
+	}
+	changes, whole, err := d.captureUnsent(through)
+	if err != nil {
+		return nil, err
+	}
+	return d.options.KeepUnsent(bookID, changes, whole, values)
 }
 
 // free returns name, or name with a number when another workspace has it.
@@ -135,28 +150,13 @@ func (d *Device) turnTo(books workspace.Registry, bookID string, next store.Data
 		return err
 	}
 	values := map[string]string{booksKey: encode(books.SetActive(bookID))}
-	if d.options.KeepUnsent != nil {
-		through, err := d.app.Store().ChangeCursor()
-		if err != nil {
-			return fmt.Errorf("read household change cursor: %w", err)
-		}
-		if through != d.savedThrough {
-			changes, whole, err := d.captureUnsent(through)
-			if err != nil {
-				return err
-			}
-			release, err := d.options.KeepUnsent(books.ActiveID, changes, whole, values)
-			if err != nil {
-				return err
-			}
-			defer release()
-		}
-	}
-	if err := d.leave(books.ActiveID, here, values); err != nil {
+	release, err := d.leave(books.ActiveID, here, values)
+	if err != nil {
 		return err
 	}
+	defer release()
 	values[bookPrefix+bookID] = ""
-	if err := d.enter(next, values); err != nil {
+	if err := d.enter("", next, values); err != nil {
 		return err
 	}
 	d.reads = nil // it was compared with what was open

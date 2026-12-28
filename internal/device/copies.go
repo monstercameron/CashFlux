@@ -390,13 +390,8 @@ func (d *Device) GoBack(ctx context.Context, copyID string) (settings.Copy, erro
 			return err
 		}
 		if open {
-			err = d.enter(adopt(ds, before), values)
-		} else {
-			bundle, failed := d.bundle(bookID)
-			if failed != nil {
-				return failed
-			}
-			values[bookPrefix+bookID] = bundled(bundle, adopt(ds, before))
+			err = d.enter(bookID, adopt(ds, before), values)
+		} else if err = d.stage(bookID, ds, before, values); err == nil {
 			err = d.save(values)
 			delete(d.sizes, bookID)
 		}
@@ -470,7 +465,7 @@ func (d *Device) StartSample(ctx context.Context) (*settings.Copy, error) {
 			return err
 		}
 		out = keep.first()
-		return d.enter(adopt(sample, before), values)
+		return d.enter(open.ID, adopt(sample, before), values)
 	})
 	if err != nil {
 		return nil, err
