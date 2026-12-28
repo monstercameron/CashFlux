@@ -146,6 +146,7 @@ func TestASilentSyncHoldsNobodyUp(t *testing.T) {
 			if err := app.PutAccount(makeAccount("acc-2", "Savings", 100, "USD")); err != nil {
 				t.Fatal(err)
 			}
+			synctest.Wait() // the device listens now, and the next call is that of the sync
 			tab.quiet = tab.calls.Load() + 1
 			synced := make(chan error)
 			go func() { synced <- s.SyncNow(t.Context()) }()
