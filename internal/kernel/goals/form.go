@@ -105,6 +105,8 @@ func apply(tx *kernel.Tx, goal domain.Goal, d Draft, added bool) (domain.Goal, e
 		goal.TargetDate = dateutil.CalendarDayUTC(d.Day)
 		if goal.TargetDate.Before(tx.Today()) && (added || !goal.TargetDate.Equal(before.TargetDate)) {
 			problems.Add("day", ProblemPast)
+		} else {
+			problems.CheckDay("day", goal.TargetDate)
 		}
 	}
 	if err := links(tx, &problems, &goal, before, d); err != nil {

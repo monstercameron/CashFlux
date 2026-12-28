@@ -78,28 +78,6 @@ func (p *Problems) Err() error {
 	return &InvalidError{Problems: p.list}
 }
 
-// ProblemDay means that a day is outside the years that a household has to do with. Its values are the first
-// and the last of them.
-const ProblemDay = "kernel.problem.day"
-
-// firstYear and lastYear are far enough for the oldest person's birthday and for the last payment of any loan.
-// Beyond them stands a mistyped year, from which a bill would have thousands of due dates to look through.
-const firstYear, lastYear = 1900, 2200
-
-// CheckDay records a problem with a day whose year must be mistyped. A zero day is none and passes.
-func (p *Problems) CheckDay(field string, day time.Time) {
-	if year := day.Year(); !day.IsZero() && (year < firstYear || year > lastYear) {
-		p.Add(field, ProblemDay, firstYear, lastYear)
-	}
-}
-
-// CheckDay refuses a day as Problems.CheckDay does, for a command that has nothing else to check.
-func CheckDay(field string, day time.Time) error {
-	var problems Problems
-	problems.CheckDay(field, day)
-	return problems.Err()
-}
-
 // encode returns a record as it is stored. JSON has no day in a year of five digits. That is the fault of
 // whoever entered it and not of the app, so it is refused like any other input.
 func encode(table, id string, value any) (json.RawMessage, error) {

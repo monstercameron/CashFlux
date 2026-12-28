@@ -142,6 +142,9 @@ func sameRecord(a, b json.RawMessage) bool {
 
 // Put stages a record, creating or replacing it.
 func Put[T any](tx *Tx, c Collection[T], value T) error {
+	if err := checkDays(tx, c, value); err != nil {
+		return err
+	}
 	id := c.id(value)
 	raw, err := encode(c.table, id, value)
 	if err != nil {

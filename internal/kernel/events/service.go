@@ -121,9 +121,11 @@ func (d Draft) event() (domain.Event, error) {
 		problems.Add("firstDay", ProblemFirstDay)
 	} else {
 		event.Start = dateutil.DayStart(d.FirstDay)
+		problems.CheckDay("firstDay", event.Start)
 	}
 	if !d.LastDay.IsZero() {
 		event.End = dateutil.DayStart(d.LastDay)
+		problems.CheckDay("lastDay", event.End)
 		if event.End.Before(event.Start) {
 			problems.Add("lastDay", ProblemLastDay, event.Start)
 		}

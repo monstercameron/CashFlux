@@ -78,6 +78,9 @@ func (s service) SetDay(ctx context.Context, goalID string, day time.Time) (kern
 			if day = dateutil.CalendarDayUTC(day); day.Before(tx.Today()) {
 				return goal, problem("day", ProblemPast)
 			}
+			if err := kernel.CheckDay("day", day); err != nil {
+				return goal, err
+			}
 		}
 		goal.TargetDate = day
 		return goal, nil
@@ -91,6 +94,9 @@ func (s service) Pause(ctx context.Context, goalID string, until time.Time) (ker
 		}
 		if until = dateutil.CalendarDayUTC(until); !until.After(tx.Today()) {
 			return goal, problem("until", ProblemPause)
+		}
+		if err := kernel.CheckDay("until", until); err != nil {
+			return goal, err
 		}
 		return goal.WaitUntil(tx.Today(), until), nil
 	})

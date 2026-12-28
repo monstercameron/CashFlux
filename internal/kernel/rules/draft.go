@@ -195,9 +195,11 @@ func (h *household) limitsOf(problems *kernel.Problems, d Draft, before rules.Ru
 	}
 	if !d.FirstDay.IsZero() {
 		l.FirstDay = dateutil.DayStart(d.FirstDay)
+		problems.CheckDay("firstDay", l.FirstDay)
 	}
 	if !d.LastDay.IsZero() {
 		l.LastDay = dateutil.DayStart(d.LastDay)
+		problems.CheckDay("lastDay", l.LastDay)
 		if l.LastDay.Before(l.FirstDay) {
 			problems.Add("lastDay", ProblemLastDay, l.FirstDay)
 		}

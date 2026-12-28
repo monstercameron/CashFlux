@@ -118,6 +118,9 @@ func (f Fields) onto(tx *kernel.Tx, task *domain.Task) (kernel.Problems, error) 
 		problems.Add("priority", ProblemPriority)
 	}
 	setDue(task, f.Due)
+	if !task.Due.Equal(before.Due) {
+		problems.CheckDay("due", task.Due)
+	}
 	if !task.Due.IsZero() {
 		if f.Repeat != "" && !slices.Contains(cadences, f.Repeat) {
 			problems.Add("repeat", ProblemRepeat)
@@ -293,6 +296,9 @@ func (s service) RescheduleTo(ctx context.Context, day time.Time, ids ...string)
 		if day.IsZero() {
 			problems.Add("day", ProblemWhen)
 			return false, problems.Err()
+		}
+		if err := kernel.CheckDay("day", day); err != nil {
+			return false, err
 		}
 		before := task.Due
 		setDue(task, day)

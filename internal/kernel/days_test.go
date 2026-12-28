@@ -46,6 +46,46 @@ func TestADayThatCannotBeKeptIsRefusedInWords(t *testing.T) {
 	if left := kerneltest.All(t, f, kernel.Tasks); len(left) != 0 {
 		t.Errorf("a refused command left %v", left)
 	}
+}
+
+// A mistyped year is refused wherever it stands in a record. A record that has one already, from an older
+// version of the app, can still be changed in every other way.
+func TestAMistypedYearIsRefusedInEveryRecord(t *testing.T) {
+	f := kerneltest.New(t)
+	put := func(write func(*kernel.Tx) error) error {
+		_, err := f.Do(t.Context(), kernel.Command{Name: "test.day", Needs: kernel.EditRecords, Plan: write})
+		return err
+	}
+	for _, year := range []int{2, 202, 1899, 2201, 9999} {
+		far := time.Date(year, time.March, 1, 0, 0, 0, 0, time.UTC)
+		for name, write := range map[string]func(*kernel.Tx) error{
+			"a day": func(tx *kernel.Tx) error { return kernel.Put(tx, kernel.Tasks, domain.Task{ID: "t", Due: far}) },
+			"a list": func(tx *kernel.Tx) error {
+				return kernel.Put(tx, kernel.Goals, domain.Goal{ID: "g", Moves: []domain.GoalMove{{Day: far}}})
+			},
+			"a map": func(tx *kernel.Tx) error {
+				s, err := kernel.Settings(tx)
+				if err != nil {
+					return err
+				}
+				s.FXUpdatedAt = map[string]time.Time{"EUR": far}
+				return kernel.PutSettings(tx, s)
+			},
+		} {
+			if err := put(write); !refusedDay(err) {
+				t.Errorf("%s in the year %d: got %v, want %s", name, year, err, kernel.ProblemDay)
+			}
+		}
+		old := domain.Task{ID: "old", Due: far}
+		kerneltest.Seed(t, f, kernel.Tasks, old)
+		old.Title = "Renamed"
+		if err := put(func(tx *kernel.Tx) error { return kernel.Put(tx, kernel.Tasks, old) }); err != nil {
+			t.Errorf("a task that is due in the year %d already cannot be renamed: %v", year, err)
+		}
+	}
+}
+
+func TestOnlyTheYearsOfAHouseholdFit(t *testing.T) {
 	on := func(year int, month time.Month, day int) time.Time {
 		return time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
 	}

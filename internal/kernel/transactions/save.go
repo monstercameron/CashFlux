@@ -129,6 +129,8 @@ func (b *books) check(d Draft, before *domain.Transaction) error {
 	}
 	if d.Day.IsZero() {
 		problems.Add("day", ProblemDay)
+	} else if !d.Day.Equal(prior.Date) {
+		problems.CheckDay("day", d.Day)
 	}
 	account, ok := b.account[d.AccountID]
 	switch {
