@@ -129,7 +129,7 @@ func howCounted(ctx context.Context, p reports.Page) []design.Sentence {
 	if p.Before != nil {
 		out = append(out, design.Say("web.reports.basis.against", days(*p.Before)))
 	}
-	out = append(out, design.Say("web.reports.basis.returned"))
+	out = append(out, design.Say("web.reports.basis.returned"), design.Say("web.reports.basis.percent"))
 	if len(p.Basis.Converted) > 0 {
 		out = append(out, design.Say("web.reports.basis.converted", design.Word("currencies", currencies(ctx, p.Basis.Converted))))
 	}

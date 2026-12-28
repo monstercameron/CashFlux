@@ -228,6 +228,7 @@ var copyDrawers = map[string]string{
 	"web.reports.basis.left":      "Not counted",
 	"web.reports.basis.how":       "How it is counted",
 	"web.reports.basis.from":      "The figures are from {days}.",
+	"web.reports.basis.percent":   "Percentages are rounded so that each list comes to 100. The same amount can have a point more or less in another list.",
 	"web.reports.basis.returned":  "Money back is taken off its purchase, on the day of the purchase.",
 	"web.reports.basis.against":   "They are compared with {days}.",
 	"web.reports.basis.converted": "Amounts in {currencies} are converted at the rates you saved.",

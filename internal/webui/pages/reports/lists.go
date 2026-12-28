@@ -42,7 +42,7 @@ func (r *report) folding(ctx context.Context, page rx.Getter[reports.Page], pane
 
 // went lists where the money went, by what the person asks for.
 func (r *report) went(ctx context.Context, page rx.Getter[reports.Page]) h.Node {
-	by := func(t *rx.Track) reports.By { return reports.By(r.rc.Query(t, byKey)) }
+	by := func(t *rx.Track) reports.By { return byIn(t, r, page(t).Ways) }
 	return r.folding(ctx, page, widgets.PanelOpts{
 		Common: kit.Common{ID: "went"}, Title: kit.Msg("web.reports.went"), HeadingLevel: 2,
 		Subtitle: kit.Fn(func(t *rx.Track) string { return inAll(ctx, page(t).Went.Total) }),
@@ -66,7 +66,7 @@ func (r *report) went(ctx context.Context, page rx.Getter[reports.Page]) h.Node 
 
 func (r *report) chooseWay(ctx context.Context, page rx.Getter[reports.Page]) h.Node {
 	chosen := rx.New("")
-	rx.WatchSync(ctx, func(t *rx.Track) { chosen.Set(r.rc.Query(t, byKey)) })
+	rx.WatchSync(ctx, func(t *rx.Track) { chosen.Set(string(byIn(t, r, page(t).Ways))) })
 	return kit.Select(ctx, kit.SelectOpts{
 		Common: kit.Common{ID: byKey, Size: kit.SizeSm, AriaLabel: kit.Msg("web.reports.by")}, Value: chosen,
 		OnChange: func(by string) { r.set(byKey, by) },

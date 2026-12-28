@@ -35,3 +35,18 @@ func TestSpendingWithoutARateIsNotNothing(t *testing.T) {
 	c := newLived(t, books, dayOf(2026, 3, 18).Add(12*time.Hour))
 	mustNotSay(t, "Home", c.says(t, "/"), "Nothing has been spent yet this month")
 }
+
+// Small things that a page said wrong.
+func TestWordsOnThePages(t *testing.T) {
+	c := atNoon(t)
+	mustNotSay(t, "Reports", c.says(t, "/reports?months=all"), "..")
+	mustSay(t, "Reports", c.says(t, "/reports?months=all"), "You kept $5,759 in all, with March so far. Without CHF")
+	mustSay(t, "Reports, how it is computed", c.says(t, "/reports?view=full"), "The same amount can have a point more or less in another list.")
+	if known, unknown := c.says(t, "/reports?view=full"), c.says(t, "/reports?view=full&by=zzz"); known != unknown {
+		t.Error("a word nobody knows changes the full report")
+	}
+	mustSay(t, "a payment dated ahead", c.says(t, "/transactions?open=ahead"), "$483.29 goes to Sky Airlines on Mar 27.")
+	mustNotSay(t, "a payment dated ahead", c.says(t, "/transactions?open=ahead"), "You spent $483.29")
+	spanish := c.open(t, "/", "es")
+	mustNotSay(t, "Inicio", oneLine(spanish.said()), "Shopping no se pueden calcular")
+}

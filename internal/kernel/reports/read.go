@@ -205,6 +205,9 @@ func (f *facts) reportOf(view View) (*report, error) {
 	if err != nil {
 		return nil, err
 	}
+	if _, known := f.way(view.By); !known {
+		view.By = ByCategory // a word from an old or mistyped address
+	}
 	out := &report{facts: f, view: view, span: spanOf(view.Time, f.today, f.first)}
 	out.against = out.span.comparison(view.Against)
 	if out.against != Nothing {

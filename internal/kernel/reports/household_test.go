@@ -3,6 +3,7 @@
 package reports_test
 
 import (
+	"reflect"
 	"testing"
 	"time"
 
@@ -158,4 +159,14 @@ func text(lines []reports.Line) string {
 		out += "\n"
 	}
 	return out
+}
+
+// A way to list that is not there, from an old or mistyped address, lists by category.
+func TestAnUnknownWayListsByCategory(t *testing.T) {
+	_, api := household(t)
+	want, asked := page(t, api, march), march
+	asked.By = "zzz"
+	if got := page(t, api, asked); len(got.Went.Lines) == 0 || !reflect.DeepEqual(got.Went, want.Went) {
+		t.Errorf("got %+v, want %+v", got.Went, want.Went)
+	}
 }

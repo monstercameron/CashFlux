@@ -155,7 +155,7 @@ func (r *report) paper(ctx context.Context, now rx.Getter[opus]) h.Node {
 			panel("table", kit.Msg("web.reports.paper.table"), func(ctx context.Context) h.Node {
 				return r.halves(ctx, func(t *rx.Track) reports.Table { return now(t).full.Table })
 			}),
-			list("went", kit.Msg("web.reports.went"), func(t *rx.Track) reports.By { return reports.By(r.rc.Query(t, byKey)) }, func(t *rx.Track) reports.List { return page(t).Went }),
+			list("went", kit.Msg("web.reports.went"), func(t *rx.Track) reports.By { return byIn(t, r, page(t).Ways) }, func(t *rx.Track) reports.List { return page(t).Went }),
 			list("came", kit.Msg("web.reports.came"), rx.Const(reports.ByCategory), func(t *rx.Track) reports.List { return page(t).Came }),
 		}
 		for i := range lists {

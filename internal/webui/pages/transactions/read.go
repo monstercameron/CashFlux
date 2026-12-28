@@ -103,21 +103,25 @@ func (p *ledger) standing(ctx context.Context, d transactions.Details) []design.
 	amount := design.Figure("amount", design.AmountText(d.Amount.Abs()), design.Plain)
 	day := design.Word("day", onDay(ctx, d.Day, d.Today))
 	payee, account := design.Word("payee", titleOf(ctx, d.Row)), design.Word("account", d.Account)
+	when := ""
+	if d.Day.After(d.Today) {
+		when = ".ahead" // it has not happened yet
+	}
 	var out []design.Sentence
 	switch {
 	case d.Flow == transactions.Moved && arrived(d):
-		out = append(out, design.Say("web.transactions.is.moved", amount, design.Word("account", d.Other), design.Word("other", d.Account), day))
+		out = append(out, design.Say("web.transactions.is.moved"+when, amount, design.Word("account", d.Other), design.Word("other", d.Account), day))
 	case d.Flow == transactions.Moved && d.Other != "":
-		out = append(out, design.Say("web.transactions.is.moved", amount, account, design.Word("other", d.Other), day))
+		out = append(out, design.Say("web.transactions.is.moved"+when, amount, account, design.Word("other", d.Other), day))
 	case d.Flow == transactions.Moved:
 		out = append(out, design.Say("web.transactions.is.unmatched", amount, account, day))
 	case d.Flow == transactions.Correction:
 		out = append(out, design.Say("web.transactions.is.correction", amount, account, day))
 	case d.Flow == transactions.In:
 		amount.Tone = design.Good
-		out = append(out, design.Say("web.transactions.is.in", amount, payee, day))
+		out = append(out, design.Say("web.transactions.is.in"+when, amount, payee, day))
 	default:
-		out = append(out, design.Say("web.transactions.is.out", amount, payee, day))
+		out = append(out, design.Say("web.transactions.is.out"+when, amount, payee, day))
 	}
 	if d.Back != nil {
 		out = append(out, design.Say("web.transactions.is.back."+string(d.Flow), design.Figure("back", design.AmountText(*d.Back), design.Good)))
