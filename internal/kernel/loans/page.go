@@ -40,6 +40,7 @@ func (b *books) readLoan(account domain.Account, keepRows bool) (loan, error) {
 	out := loan{account: account, hasPlan: keepRows}
 	out.AccountID, out.Name, out.LeftOut = account.ID, account.Name, account.ExcludeFromNetWorth
 	out.Checked, out.Old = b.Checked(account)
+	out.Late = kernelread.LateOn(b.late, account.ID)
 	amount := func(minor int64) money.Money { return money.New(minor, account.Currency) }
 	each, bill := b.PaidEachMonth(account)
 	out.Interest, out.Favor, out.Payment, out.bill = amount(0), amount(0), amount(max(0, each.Amount)), bill
@@ -100,6 +101,10 @@ func (l loan) owes() bool { return l.State != PaidOff && l.State != InFavor }
 
 func (b *books) page(view View) (Page, error) {
 	out := Page{Today: b.Today, CanEdit: b.canEdit, Member: domain.OwnerName(b.members, view.MemberID)}
+	var err error
+	if b.late, err = b.Late(); err != nil {
+		return Page{}, err
+	}
 	var listed []loan
 	for _, account := range b.InUse {
 		out.CanPay = out.CanPay || b.canEdit && !account.IsLiability() && transfer.CanReceive(account)
@@ -122,7 +127,6 @@ func (b *books) page(view View) (Page, error) {
 			out.PaidOff = append(out.PaidOff, l.Row)
 		}
 	}
-	var err error
 	if out.Owed, err = b.owed(owing); err != nil {
 		return Page{}, err
 	}
@@ -143,6 +147,7 @@ func (b *books) page(view View) (Page, error) {
 		}
 		one = &l
 	}
+	out.Late = b.lateOn(owing, one)
 	if one == nil {
 		if out.Concerns, err = b.concerns(owing, false); err != nil {
 			return Page{}, err
@@ -160,6 +165,20 @@ func (b *books) page(view View) (Page, error) {
 		out.Answer.Next = out.Loan.Facts.Next
 	}
 	return out, err
+}
+
+// lateOn are the late payments of one loan, or else of some.
+func (b *books) lateOn(loans []loan, one *loan) []Late {
+	if one != nil {
+		return one.Late
+	}
+	var out []Late
+	for _, late := range b.late {
+		if slices.ContainsFunc(loans, func(l loan) bool { return l.AccountID == late.DebtID }) {
+			out = append(out, late)
+		}
+	}
+	return out
 }
 
 func (b *books) owed(loans []loan) (kernel.Total, error) {

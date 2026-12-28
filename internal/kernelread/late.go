@@ -59,6 +59,17 @@ func LateOf(payable repay.Household, accounts []domain.Account, items []domain.R
 // Late returns the payments of the household that are late, as LateOf.
 func (d *Debts) Late() ([]Late, error) { return LateOf(d.bills, d.accounts, d.items, d.Today, d.Rates) }
 
+// LateOn returns those of some late payments that are for a debt.
+func LateOn(late []Late, debtID string) []Late {
+	var out []Late
+	for _, l := range late {
+		if l.DebtID == debtID {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
 // debtOf returns the debt that a bill pays, also when another bill stands for its payment and this one is extra.
 func debtOf(bill bills.Bill, payable repay.Household, items []domain.Recurring) string {
 	itemID, repeats := bills.RecurringIDFromAccount(bill.AccountID)

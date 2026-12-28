@@ -107,8 +107,12 @@ func nextPayment(ctx context.Context, p loans.Page, l loans.Loan) []design.Sente
 	}
 	payment := design.Word("payment", design.AmountText(next.ToPay()))
 	day := design.Word("day", design.Day(ctx, next.Day, p.Today))
-	if !next.Principal.IsPositive() {
-		return []design.Sentence{design.Say("web.loans.course.next.none", payment, day)}
+	passed := ""
+	if next.Day.Before(p.Today) {
+		passed = ".passed"
 	}
-	return []design.Sentence{design.Say("web.loans.course.next", payment, day, design.Word("principal", design.AmountText(next.Principal)))}
+	if !next.Principal.IsPositive() {
+		return []design.Sentence{design.Say("web.loans.course.next.none"+passed, payment, day)}
+	}
+	return []design.Sentence{design.Say("web.loans.course.next"+passed, payment, day, design.Word("principal", design.AmountText(next.Principal)))}
 }

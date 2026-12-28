@@ -52,9 +52,12 @@ func row(ctx context.Context, page debt.Page, r debt.Row) design.Row {
 	if r.Owed != nil {
 		out.Total = &kernel.Total{Amount: *r.Owed}
 	}
+	for _, late := range r.Late {
+		out.Facts = append(out.Facts, design.LateFact(ctx, latePayment(late), page.Today))
+	}
 	for _, concern := range page.Concerns {
 		if concern.Kind == debt.WrongBalance && concern.AccountID == r.AccountID {
-			out.Facts = []design.Fact{{Text: i18n.T(ctx, "web.debt.row.wrong", i18n.Str("amount", design.Whole(concern.Amount))), Tone: design.Watch}}
+			out.Facts = append(out.Facts, design.Fact{Text: i18n.T(ctx, "web.debt.row.wrong", i18n.Str("amount", design.Whole(concern.Amount))), Tone: design.Watch})
 			if page.CanEdit {
 				label := kit.Msg("web.debt.act.balance")
 				out.Actions = []widgets.Action{{ID: "balance", Variant: kit.Ghost, Label: label, Href: confirmHref(r.AccountID)}}
@@ -71,7 +74,10 @@ func planned(ctx context.Context, page debt.Page, r debt.Row) design.Row {
 	if !r.Done.IsZero() {
 		done = design.Fact{Text: i18n.T(ctx, "web.debt.row.done", i18n.Str("month", design.Month(r.Done)))}
 	}
-	out.Facts = append(out.Facts, design.Fact{Text: nextText(ctx, "web.debt.row.pay", r.Next, page.Today)}, done)
+	if len(r.Late) == 0 || !r.Next.Day.Before(page.Today) { // else the row has said what to pay already
+		out.Facts = append(out.Facts, design.Fact{Text: nextText(ctx, "web.debt.row.pay", r.Next, page.Today)})
+	}
+	out.Facts = append(out.Facts, done)
 	if r.More != nil {
 		out.Facts = append(out.Facts, design.Fact{Text: moreText(ctx, r.More)})
 	}
@@ -88,7 +94,7 @@ func planned(ctx context.Context, page debt.Page, r debt.Row) design.Row {
 	return out
 }
 
-// nextText says what to pay and by when. Without a payment day it is due some time this month.
+// nextText says what to pay and by when, or since when it is due. Without a payment day it is due some time this month.
 func nextText(ctx context.Context, key string, next debt.Next, today time.Time) string {
 	amount := i18n.Str("amount", design.AmountText(next.ToPay()))
 	if next.Day.IsZero() {
@@ -96,6 +102,9 @@ func nextText(ctx context.Context, key string, next debt.Next, today time.Time) 
 	}
 	if next.Day.Equal(today) {
 		return i18n.T(ctx, key+".today", amount)
+	}
+	if next.Day.Before(today) {
+		key += ".passed"
 	}
 	return i18n.T(ctx, key, amount, i18n.Str("day", design.Day(ctx, next.Day, today)))
 }

@@ -306,6 +306,8 @@ type books struct {
 	members []domain.Member
 	lenders map[string]string
 	canEdit bool
+	// late are the late payments of the whole household. Only the page asks for them.
+	late []kernelread.Late
 }
 
 func (s service) read(r kernel.Reader) (*books, error) {

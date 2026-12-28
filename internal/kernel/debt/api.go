@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -121,6 +122,9 @@ type Page struct {
 	Answer Answer
 	// Concerns are what needs a decision, worst first and three at most.
 	Concerns []Concern
+	// Late are the payments on the debts of the page that are late, by the rule of Bills, the one that waits longest
+	// first. Each is with its debt too.
+	Late []Late
 	// Plan is nil when no debt can be planned.
 	Plan *Plan
 	// Planned are the debts in the plan, in the order in which the extra reaches them.
@@ -339,8 +343,11 @@ type Row struct {
 	AccountID, Name string
 	// Owed is in the currency of the account. It is nil when the balance cannot be worked out.
 	Owed *money.Money
-	// Next is the next payment of a debt in the plan.
+	// Next is the next payment of a debt in the plan. Its day has passed when that payment is late, and also
+	// when it can still be booked or a part of it came in.
 	Next Next
+	// Late are its payments that are late, also when the debt is outside the plan.
+	Late []Late
 	// Rate is the yearly rate as a fraction: 0.2499 for 24.99%. Nil means that nobody entered one,
 	// which is not the same as zero.
 	Rate *money.Rate
@@ -358,6 +365,9 @@ type Row struct {
 	Reason   Reason
 	Currency string
 }
+
+// Late is a payment that is late.
+type Late = kernelread.Late
 
 // Handover says from when on a debt gets more than its minimum, and thanks to whom.
 type Handover struct {

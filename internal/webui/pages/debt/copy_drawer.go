@@ -22,6 +22,7 @@ var drawerCopy = i18n.Catalog{
 		"web.debt.one.by":             "{amount} by {day}",
 		"web.debt.one.by.month":       "{amount} this month",
 		"web.debt.one.by.today":       "{amount} today",
+		"web.debt.one.by.passed":      "{amount}, due since {day}",
 		"web.debt.one.interest":       "Interest in it",
 		"web.debt.one.includes":       "Taxes and insurance in it",
 		"web.debt.one.minimum":        "Minimum a month",

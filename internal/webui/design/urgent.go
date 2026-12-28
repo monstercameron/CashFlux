@@ -62,6 +62,11 @@ func LateAttention(ctx context.Context, late LatePayment, today time.Time, canEd
 	return out
 }
 
+// LateFact says it on the row of the debt that waits for the payment.
+func LateFact(ctx context.Context, late LatePayment, today time.Time) Fact {
+	return Fact{Text: i18n.T(ctx, "web.late.fact", i18n.Str("amount", AmountText(late.Amount)), i18n.Str("day", Day(ctx, late.Day, today))), Tone: Bad}
+}
+
 // OverdrawnAttention says by how much an account is below zero and leads to the form that moves money to it.
 func OverdrawnAttention(ctx context.Context, accountID, name string, by money.Money, canEdit bool) Attention {
 	id := "overdrawn-" + accountID

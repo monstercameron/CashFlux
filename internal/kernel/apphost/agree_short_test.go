@@ -3,10 +3,12 @@
 package apphost
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"math/rand/v2"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,9 +17,12 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
+	"github.com/monstercameron/CashFlux/internal/kernel/debt"
 	"github.com/monstercameron/CashFlux/internal/kernel/fixplan"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernel/loans"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/settings"
 )
@@ -42,6 +47,12 @@ func pressed(t *testing.T, seed uint64) *kerneltest.Fixture {
 			Type: []domain.AccountType{domain.TypeChecking, domain.TypeSavings}[roll.IntN(2)], Currency: code, OpeningBalance: in(roll.Int64N(3000_00)-900_00, code)})
 	}
 	kerneltest.Seed(t, f, kernel.Accounts, cash...)
+	// Debts are paid from an account that is no cash, so that cash is what the lines above say.
+	debts := 0
+	if roll.IntN(5) > 0 {
+		debts = roll.IntN(4)
+		kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "fund", Name: "Fund", OwnerID: domain.GroupOwnerID, Class: domain.ClassAsset, Type: domain.TypeInvestment, Currency: "USD", OpeningBalance: in(90_000_00, "USD")})
+	}
 	from := func() string {
 		if len(cash) == 0 || roll.IntN(3) == 0 {
 			return ""
@@ -52,26 +63,47 @@ func pressed(t *testing.T, seed uint64) *kerneltest.Fixture {
 		kerneltest.Seed(t, f, kernel.Recurring, domain.Recurring{ID: fmt.Sprint("bill", i), Label: fmt.Sprint("Bill ", i), Amount: in(-1-roll.Int64N(700_00), "USD"),
 			Cadence: domain.CadenceMonthly, NextDue: day(-40, 20), AccountID: from(), Autopay: roll.IntN(4) == 0})
 	}
-	for i := range roll.IntN(4) {
+	for i := range debts {
 		id, apr, opened := fmt.Sprint("debt", i), 6.5, today.AddDate(0, -5, 0)
-		debt := domain.Account{ID: id, Name: fmt.Sprint("Debt ", i), OwnerID: owner(), Class: domain.ClassLiability, Currency: "USD", LiabilitySign: domain.LiabilityNegativeOwed,
+		owed := domain.Account{ID: id, Name: fmt.Sprint("Debt ", i), OwnerID: owner(), Class: domain.ClassLiability, Currency: "USD", LiabilitySign: domain.LiabilityNegativeOwed,
 			Type:           []domain.AccountType{domain.TypeCreditCard, domain.TypeLoan, domain.TypeMortgage, domain.TypePersonalLoan}[roll.IntN(4)],
 			OpeningBalance: in(-9000_00-roll.Int64N(9000_00), "USD"), InterestRateAPR: &apr, MinPayment: in(100_00+roll.Int64N(200_00), "USD"), DueDayOfMonth: 1 + roll.IntN(28),
 			BalanceAsOf: opened, Archived: roll.IntN(9) == 0}
 		if roll.IntN(3) == 0 {
-			debt.BalanceAsOf = day(-30, 0) // confirmed not long ago
+			owed.BalanceAsOf = day(-30, 0) // confirmed not long ago
 		}
-		kerneltest.Seed(t, f, kernel.Accounts, debt)
+		kerneltest.Seed(t, f, kernel.Accounts, owed)
 		if roll.IntN(3) == 0 {
-			kerneltest.Seed(t, f, kernel.Recurring, domain.Recurring{ID: "pays-" + id, Label: "Payment " + id, Amount: in(-debt.MinPayment.Amount, "USD"), Cadence: domain.CadenceMonthly,
+			kerneltest.Seed(t, f, kernel.Recurring, domain.Recurring{ID: "pays-" + id, Label: "Payment " + id, Amount: in(-owed.MinPayment.Amount, "USD"), Cadence: domain.CadenceMonthly,
 				NextDue: day(-40, 20), AccountID: from(), PaysAccountID: id})
 		}
-		for n := range roll.IntN(4) { // none, whole or part payments, some of them entered for a later day
-			paid := debt.MinPayment.Amount
-			if roll.IntN(4) == 0 {
-				paid = 1 + roll.Int64N(paid)
+		pay := func(n int, on time.Time, amount int64) {
+			group := fmt.Sprint(id, "-paid", n)
+			kerneltest.Seed(t, f, kernel.Transactions,
+				domain.Transaction{ID: group, AccountID: id, TransferAccountID: "fund", TransferGroupID: group, Date: on, Desc: "Payment", Amount: in(amount, "USD")},
+				domain.Transaction{ID: group + "-out", AccountID: "fund", TransferAccountID: id, TransferGroupID: group, Date: on, Desc: "Payment", Amount: in(-amount, "USD")})
+		}
+		least := owed.MinPayment.Amount
+		if roll.IntN(3) == 0 { // now and then, whole payments and parts, some of them entered for a later day
+			for n := range roll.IntN(4) {
+				pay(n, day(-100, 6), []int64{least, least, 1 + roll.Int64N(least)}[roll.IntN(3)])
 			}
-			kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: fmt.Sprint(id, "-paid", n), AccountID: id, Date: day(-100, 6), Desc: "Payment", Amount: in(paid, "USD")})
+			continue
+		}
+		due := time.Date(2026, time.March, owed.DueDayOfMonth, 0, 0, 0, 0, time.UTC)
+		if !due.Before(today) {
+			due = due.AddDate(0, -1, 0)
+		}
+		for n := range 3 { // each month on its day, until the last time
+			pay(n, due.AddDate(0, -1-n, 0), least)
+		}
+		switch roll.IntN(5) {
+		case 0:
+			pay(3, due, least)
+		case 1:
+			pay(3, due, 1+roll.Int64N(least-1))
+		case 2:
+			pay(3, day(1, 6), least)
 		}
 	}
 	for _, category := range []string{"food", "fun"} {
@@ -244,5 +276,82 @@ func TestFixMyFinancesKnowsWhatIsUrgent(t *testing.T) {
 	}
 	if overdrafts < 50 || lates < 100 {
 		t.Errorf("%d overdrawn accounts and %d late bills: this tests too little", overdrafts, lates)
+	}
+}
+
+// The drawer of a loan said "$320 by Dec 5" on December 28, and neither Debt nor Loans said that it is late. Both,
+// and the drawer, name the payments on a debt that Bills calls late, with the same day and amount, and no others.
+func TestDebtAndLoansKnowWhatIsLate(t *testing.T) {
+	compared, passed := 0, 0
+	for seed := range uint64(300) {
+		f := pressed(t, seed)
+		about := fmt.Sprintf("household %d", seed)
+		want := map[string]map[late]bool{} // by debt
+		for l, due := range lateOnBills(t, f) {
+			debtID := cmp.Or(due.DebtID, strings.TrimPrefix(due.ItemID, "pays-"))
+			if !strings.HasPrefix(debtID, "debt") {
+				continue // It pays no debt.
+			}
+			if want[debtID] == nil {
+				want[debtID] = map[late]bool{}
+			}
+			want[debtID][l] = true
+		}
+		check := func(where, id string, got []kernelread.Late) {
+			t.Helper()
+			set := map[late]bool{}
+			for _, l := range got {
+				set[lateOn(l.BillID, l.Day, l.Amount)] = true
+			}
+			if !maps.Equal(set, want[id]) || len(set) != len(got) {
+				t.Errorf("%s: %s of %s says %v is late, Bills %v", about, where, id, got, want[id])
+			}
+		}
+		owing, err := debt.New(f.Kernel).Page(t.Context(), debt.View{})
+		if err != nil {
+			t.Fatal(about, err)
+		}
+		seen, all := map[string]bool{}, 0
+		for _, row := range slices.Concat(owing.Planned.Rows, owing.Outside.Rows) {
+			seen[row.AccountID] = true
+			check("Debt", row.AccountID, row.Late)
+			detail, err := debt.New(f.Kernel).Detail(t.Context(), row.AccountID, debt.View{})
+			if err != nil {
+				t.Fatal(about, err)
+			}
+			check("the drawer", row.AccountID, detail.Late)
+			if len(row.Late) == 0 && !row.Next.Day.IsZero() && row.Next.Day.Before(owing.Today) {
+				passed++ // It can still be booked, or a part of it came in.
+			}
+			compared, all = compared+len(row.Late), all+len(row.Late)
+		}
+		if len(owing.Late) != all {
+			t.Errorf("%s: Debt names %d late payments and its rows %d", about, len(owing.Late), all)
+		}
+		for id := range want {
+			if !seen[id] {
+				t.Errorf("%s: %s has a late bill and is not on Debt", about, id)
+			}
+		}
+		list, err := loans.New(f.Kernel).Page(t.Context(), loans.View{})
+		if err != nil {
+			t.Fatal(about, err)
+		}
+		all = 0
+		for _, row := range slices.Concat(list.Loans, list.PaidOff) {
+			check("Loans", row.AccountID, row.Late)
+			all += len(row.Late)
+			one, err := loans.New(f.Kernel).Page(t.Context(), loans.View{AccountID: row.AccountID})
+			if err != nil {
+				t.Fatal(about, err)
+			}
+			check("the page of one loan", row.AccountID, one.Late)
+		}
+		if len(list.Late) != all {
+			t.Errorf("%s: Loans names %d late payments and its rows %d", about, len(list.Late), all)
+		}
+	}
+	if compared < 50 || passed < 10 {
+		t.Errorf("%d late payments and %d that passed and are not late: this tests too little", compared, passed)
 	}
 }

@@ -20,10 +20,11 @@ From `Page.Answer`. The end comes first, set large. What to do until then follow
 | `NonePlanned`: all taken out by choice | You owe **$213,480**, and none of it is in your plan. |
 | `Nothing`: nothing owed; `Unknown`: a balance is damaged | You owe **nothing**. / The balance of Sapphire Card cannot be worked out, so there is no plan. |
 
-Without any debt there is no answer; the empty view speaks. "5 debts in your plan" becomes "your 5 debts" when no debt is outside it. A debt without a payment day has "this month" instead of "by Jan 5" (`.month`), and one to pay today has "today" (`.today`). What was already paid for a due date counts, so after paying the sentence moves to the next one. "never paid off" is Bad, "nothing" Good, the rest Plain. The answer is about the saved plan, also while another one is tried. **Attention**, from `Page.Concerns`, only with `CanEdit`, holds only debts that grow. The other concerns stand on the row of their debt, with the button that settles them, so that the plan is not three notices away:
+Without any debt there is no answer; the empty view speaks. "5 debts in your plan" becomes "your 5 debts" when no debt is outside it. A debt without a payment day has "this month" instead of "by Jan 5" (`.month`), one to pay today has "today" (`.today`), and one whose day has passed "due since Dec 5" (`.passed`). What was already paid for a due date counts, so after paying the sentence moves to the next one. "never paid off" is Bad, "nothing" Good, the rest Plain. The answer is about the saved plan, also while another one is tried. **Attention**, from `Page.Concerns`, holds the payments that are late (`Page.Late`), first and for view-only members too, and then, only with `CanEdit`, debts that grow. The other concerns stand on the row of their debt, with the button that settles them, so that the plan is not three notices away:
 
 | Kind | Text | Action |
 | --- | --- | --- |
+| `Page.Late`, red: a payment that Bills calls late (`kernelread.LateOf`), also on a debt outside the plan. At the top, on the row and in the drawer | Student loan payment of $320 was due Dec 5. On the row: Late: $320 was due Dec 5. What can still be booked, or came in partly, is not late and only says "due since". | Record payment: `/recurring?pay=<bill>&due=<day>`, or Pay: a transfer to the debt, without a bill; view-only: Open, on Bills |
 | `Grows`, red: the minimum is not above the interest | Sapphire Card grows: its minimum is $60, and the interest is $60.39 a month. In its drawer it goes on with `Row.More`: "Gets more from February 2031, when Car loan is gone." At the top it does not, because the line would come and go with the slider and move the picture. | Change minimum: `/accounts?edit=<id>` |
 | `WrongBalance`, on its row, amber | You owe about $166 more than this | Update balance: `/accounts?confirm=<id>` |
 | `NoRate`, `NoMinimum`, `NoExchange`, on their rows | the reasons in section 4 | Add rate, Add minimum, Add exchange rate |
@@ -103,7 +104,7 @@ func With(area debt.API, views Views) router.PageFunc // Page(area) is the plan 
 ## 5. States
 - **Loading**: `design.Load`, `Lines` 6. Another amount or order keeps what is there until the new figures are in. **Failed**: "Try again"; head and switch keep working. **Conflict** on `SetPlan`: what was tried stays in the address, with "The plan changed meanwhile. Keep yours?". **Empty**: no switch, `widgets.EmptyState` "No debts", "Add a card or a loan to see in what order to pay and when you are done.", "Add account" → `/accounts?open=new`, and "Work out another debt". **Nothing owed**: the answer; paid-off debts are on Accounts.
 - **`Never`, `NeedsDetails`, `NonePlanned`, `Unknown`**: no chart. "Your plan" stays when an extra would help: "With $50 extra a month you are done in March 2030."
-- **Read-only**: everything can be tried and nothing kept: no "Pay", "Keep this plan", attention or buttons in rows.
+- **Read-only**: everything can be tried and nothing kept: no "Pay", "Keep this plan" or buttons in rows, and no attention but late payments.
 - **Partial**: a debt that cannot be planned is outside with its reason, so the plan is right for the debts it names. A group total without an exchange rate says so, as everywhere. **Unknown `open`**: `design.Gone`. An `extra` that cannot be read counts as none.
 
 ## 6. What moved, merged or went away

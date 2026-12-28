@@ -205,6 +205,7 @@ Fromtime.Time
 // Of are the names of the debts that are gone by then, in the order in which they are gone.
 Of[]string
 }
+type Late = kernelread.Late
 type Member struct{ ID, Name string }
 type Month struct {
 Daytime.Time
@@ -323,6 +324,9 @@ Tryingbool
 AnswerAnswer
 // Concerns are what needs a decision, worst first and three at most.
 Concerns[]Concern
+// Late are the payments on the debts of the page that are late, by the rule of Bills, the one that waits longest
+// first. Each is with its debt too.
+Late[]Late
 // Plan is nil when no debt can be planned.
 Plan*Plan
 // Planned are the debts in the plan, in the order in which the extra reaches them.
@@ -381,8 +385,11 @@ type Row struct {
 AccountID, Namestring
 // Owed is in the currency of the account. It is nil when the balance cannot be worked out.
 Owed*money.Money
-// Next is the next payment of a debt in the plan.
+// Next is the next payment of a debt in the plan. Its day has passed when that payment is late, and also
+// when it can still be booked or a part of it came in.
 NextNext
+// Late are its payments that are late, also when the debt is outside the plan.
+Late[]Late
 // Rate is the yearly rate as a fraction: 0.2499 for 24.99%. Nil means that nobody entered one,
 // which is not the same as zero.
 Rate*money.Rate

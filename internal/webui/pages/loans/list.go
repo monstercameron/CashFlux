@@ -70,6 +70,9 @@ func row(ctx context.Context, loan loans.Row, page loans.Page) design.Row {
 	fact := func(tone design.Tone, key string, args ...i18n.Arg) {
 		out.Facts = append(out.Facts, design.Fact{Text: i18n.T(ctx, "web.loans.row."+key, args...), Tone: tone})
 	}
+	for _, late := range loan.Late {
+		out.Facts = append(out.Facts, design.LateFact(ctx, latePayment(late), page.Today))
+	}
 	switch loan.State {
 	case loans.Ends:
 		fact(design.Plain, "ends", i18n.Str("month", design.Month(loan.Ends)))

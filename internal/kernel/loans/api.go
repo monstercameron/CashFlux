@@ -24,6 +24,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -81,6 +82,9 @@ type Page struct {
 	// Concerns are what needs a decision, worst first: about Loan when there is one, else about all
 	// loans in Loans. They are there for members who may only look as well.
 	Concerns []Concern
+	// Late are the payments on Loan, or else on all of Loans, that are late by the rule of Bills, the one that waits
+	// longest first. Each is with its loan too.
+	Late []Late
 	// Loans are the loans on which something is owed or whose balance is not known. Those without an
 	// end come first (NeverEnds, NeedsRate, NeedsPayment, Unknown), then the others by the day they
 	// end, both by name where they are equal.
@@ -179,7 +183,12 @@ type Row struct {
 	Old     bool
 	// LeftOut says that somebody chose not to count the account in the household's totals.
 	LeftOut bool
+	// Late are its payments that are late.
+	Late []Late
 }
+
+// Late is a payment that is late.
+type Late = kernelread.Late
 
 // ConcernKind says what needs a decision.
 type ConcernKind string
@@ -226,7 +235,7 @@ type Loan struct {
 	Row
 	Facts Facts
 	// Next is the next payment as things stand, without Chosen. It is nil unless State is Ends or
-	// NeverEnds. When the payment is less than the interest, Principal is below zero and Left is more
+	// NeverEnds. Its Day has passed when that payment is late or can still be booked. When the payment is less than the interest, Principal is below zero and Left is more
 	// than what is owed today.
 	Next *Month
 	// Stops are amounts to try, from nothing extra upwards: round ones up to about one payment, 12 at

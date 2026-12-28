@@ -28,6 +28,7 @@ type books struct {
 	unbookedErr map[string]error
 	pastOwed    []kernelread.DayOwed
 	pastErr     error
+	late        []kernelread.Late // of the whole household
 	// all are the accounts that owe something, by name.
 	all []kernelread.PlannedDebt
 	// planned are those in the plan, by id, so that the id decides between equals.
@@ -50,6 +51,7 @@ func booksFromSnapshot(s debtSnapshot, canEdit bool) *books {
 		unbookedErr: s.unbookedErr,
 		pastOwed:    s.past,
 		pastErr:     s.pastErr,
+		late:        s.late,
 		all:         s.all,
 		planned:     s.planned,
 		saved:       s.saved,

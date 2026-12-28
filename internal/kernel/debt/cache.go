@@ -46,6 +46,7 @@ type debtSnapshot struct {
 	unbookedErr map[string]error
 	past        []kernelread.DayOwed
 	pastErr     error
+	late        []kernelread.Late
 }
 
 type pageBaseCache struct {
@@ -112,6 +113,10 @@ func buildSnapshot(r kernel.Reader, now time.Time) (debtSnapshot, error) {
 		}
 		past, pastErr = debts.Past(accounts, pastMonths)
 	}
+	late, err := debts.Late()
+	if err != nil {
+		return debtSnapshot{}, err
+	}
 	return debtSnapshot{
 		today:       debts.Today,
 		rates:       debts.Rates,
@@ -125,6 +130,7 @@ func buildSnapshot(r kernel.Reader, now time.Time) (debtSnapshot, error) {
 		unbookedErr: unbookedErr,
 		past:        past,
 		pastErr:     pastErr,
+		late:        late,
 	}, nil
 }
 
@@ -177,6 +183,7 @@ func cloneSnapshot(in debtSnapshot) debtSnapshot {
 	out.unbooked = maps.Clone(in.unbooked)
 	out.unbookedErr = maps.Clone(in.unbookedErr)
 	out.past = slices.Clone(in.past)
+	out.late = slices.Clone(in.late)
 	return out
 }
 

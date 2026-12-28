@@ -90,6 +90,11 @@ func (b *books) view(view View) (extra int64, by payoff.Strategy) {
 func (b *books) pageWithBase(view View, base pageBaseCache) (Page, error) {
 	out := Page{Today: b.Today, CanEdit: b.canEdit, Answer: base.answer, Concerns: base.concerns}
 	b.alone = base.alone
+	for _, late := range b.late {
+		if slices.ContainsFunc(b.all, func(d kernelread.PlannedDebt) bool { return d.Account.ID == late.DebtID }) {
+			out.Late = append(out.Late, late)
+		}
+	}
 	extra, by := b.view(view)
 	out.Trying = extra != b.saved.Extra || by != b.saved.Strategy
 	now := base.saved
@@ -170,7 +175,7 @@ func (b *books) total(debts []kernelread.PlannedDebt) (kernel.Total, error) {
 }
 
 func (b *books) row(d kernelread.PlannedDebt, now shown) (Row, error) {
-	out := Row{AccountID: d.Account.ID, Name: d.Account.Name, Reason: Reason(d.Outside)}
+	out := Row{AccountID: d.Account.ID, Name: d.Account.Name, Reason: Reason(d.Outside), Late: kernelread.LateOn(b.late, d.Account.ID)}
 	if d.Known {
 		owed := money.New(d.Terms.Owed, d.Account.Currency)
 		out.Owed = &owed

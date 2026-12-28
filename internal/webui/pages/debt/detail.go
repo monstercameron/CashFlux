@@ -108,6 +108,9 @@ func (d *debts) record(ctx context.Context, do *design.Command, now rx.Getter[de
 		Answer: func(t *rx.Track) []design.Sentence { return about(ctx, now(t)) },
 		Attention: func(t *rx.Track) []design.Attention {
 			var out []design.Attention
+			for _, late := range now(t).Late {
+				out = append(out, design.LateAttention(ctx, latePayment(late), now(t).Today, is.CanEdit, "drawer-"))
+			}
 			if is.CanEdit {
 				for _, concern := range now(t).Concerns {
 					out = append(out, attention(ctx, concern, now(t).More, "drawer-"))

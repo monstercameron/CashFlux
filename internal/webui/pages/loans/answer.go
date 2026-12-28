@@ -18,6 +18,9 @@ import (
 
 func (v *view) opening(ctx context.Context, page loans.Page) *design.Opening {
 	o := &design.Opening{Answer: append(answer(ctx, page.Answer), nextRate(ctx, page.Answer.Next, page.Today)...)}
+	for _, late := range page.Late {
+		o.Attention = append(o.Attention, design.LateAttention(ctx, latePayment(late), page.Today, page.CanEdit, ""))
+	}
 	if page.Loan != nil && len(page.Loans)+len(page.PaidOff) > 1 {
 		o.Links = append(o.Links, widgets.Action{ID: "all", Label: kit.Msg("web.loans.all"), OnClick: v.leave})
 	}
@@ -48,6 +51,10 @@ func (v *view) opening(ctx context.Context, page loans.Page) *design.Opening {
 		}
 	}
 	return o
+}
+
+func latePayment(late loans.Late) design.LatePayment {
+	return design.LatePayment{BillID: late.BillID, Name: late.Name, Day: late.Day, Amount: late.Amount}
 }
 
 // concerned are the concerns of one kind.
