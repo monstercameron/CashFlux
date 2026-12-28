@@ -677,6 +677,42 @@ func TestUnreadable(t *testing.T) {
 	}
 }
 
+// The three shares of a sale would be six after a split, and only three would come back.
+func TestASaleBeforeASplitIsNotTakenBack(t *testing.T) {
+	f, api := traded(t)
+	kerneltest.Seed(t, f, kernel.Holdings, domain.Holding{ID: "s", AccountID: "broker", Name: "Chips", Ticker: "CHIP", Shares: 5, CostBasisMinor: 180_00, AssetClass: "stocks", SecurityType: domain.SecurityStock,
+		HoldingDetails: domain.HoldingDetails{Currency: "USD"}, Lots: []domain.Lot{{ID: "a", Date: on(2024, 1, 2), Shares: 3, CostBasisMinor: 90_00}, {ID: "b", Date: on(2026, 1, 2), Shares: 2, CostBasisMinor: 90_00}}})
+	receipt, err := api.Sell(t.Context(), investments.Order{ID: "x", HoldingID: "s", Day: today, Shares: 3 * one, Received: usd(240_00), Stamp: open(t, api, "s").Stamp})
+	done(t, receipt, err)
+	file := investments.Import{ID: "i", AccountID: "broker", Day: today, Table: "Symbol,Description,Quantity,Price,Cost Basis Total\nCHIP,Chips,4,30.00,90.00\n"}
+	seen, err := api.PreviewImport(t.Context(), file)
+	if err != nil || len(seen.Changed) != 1 || !seen.Changed[0].Split {
+		t.Fatalf("no split: %+v, %v", seen, err)
+	}
+	file.Stamp = seen.Stamp
+	before := f.Store.Dump()
+	receipt, err = api.Import(t.Context(), file)
+	done(t, receipt, err)
+	_, err = api.TakeBack(t.Context(), "x")
+	refuses(t, err, "sale keeps")
+	undo(t, f, receipt, before)
+	form, err := api.Form(t.Context(), "s")
+	if err != nil {
+		t.Fatal(err)
+	}
+	form.Edit.Shares = 4 * one
+	receipt, err = api.Edit(t.Context(), *form.Edit)
+	done(t, receipt, err)
+	_, err = api.TakeBack(t.Context(), "x")
+	refuses(t, err, "sale keeps")
+	undo(t, f, receipt, before)
+	receipt, err = api.TakeBack(t.Context(), "x")
+	done(t, receipt, err)
+	if h := open(t, api, "s"); h.Shares != 5*one || *h.Cost != usd(180_00) {
+		t.Errorf("without the split it comes back: %+v", h.Row)
+	}
+}
+
 // After a split of shares a broker's list has more shares at the same cost. Shares that were bought would have cost
 // something, so every purchase keeps its day and its cost and gets its part. The page asks, and somebody can say no.
 func TestImportAfterASplit(t *testing.T) {

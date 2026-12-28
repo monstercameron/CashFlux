@@ -234,7 +234,7 @@ func sentTwice(order Order, have domain.RealizedSale) error {
 // archived: the shares come back to the holding where it is now.
 func (b *books) takenBack(sale domain.RealizedSale) (domain.Holding, error) {
 	keeps := problem("sale", ProblemKeeps)
-	if len(sale.Used) == 0 {
+	if len(sale.Used) == 0 || sale.Split {
 		return domain.Holding{}, keeps
 	}
 	h, err := b.clear(sale.HoldingID)

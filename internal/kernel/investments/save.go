@@ -131,6 +131,9 @@ func (p plan) edit(edit Edit) error {
 			// Shares that somebody bought would have cost something. Without this they would have no day and no cost.
 			change = func() (holdings.Position, error) { return h.Split(shares) }
 			p.tx.Notify(NoticeSplit)
+			if err := p.splitAfterSales(h.ID); err != nil {
+				return err
+			}
 		}
 		changed, err := change()
 		if err != nil {
@@ -143,6 +146,20 @@ func (p plan) edit(edit Edit) error {
 		h.AccountID, h.account = to.ID, to
 	}
 	return p.save(h)
+}
+
+// splitAfterSales notes on the sales of a holding that the shares they left were split.
+func (p plan) splitAfterSales(holdingID string) error {
+	for _, sale := range p.sales {
+		if sale.HoldingID != holdingID || sale.Split {
+			continue
+		}
+		sale.Split = true
+		if err := kernel.Put(p.tx, kernel.RealizedSales, sale); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (p plan) remove(id string) error {

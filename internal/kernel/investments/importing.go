@@ -207,6 +207,13 @@ func (p plan) importFile(file Import) error {
 			return err
 		}
 	}
+	for _, row := range result.Changed {
+		if row.Split && !slices.Contains(file.NotSplitIDs, row.HoldingID) {
+			if err := p.splitAfterSales(row.HoldingID); err != nil {
+				return err
+			}
+		}
+	}
 	for _, id := range result.gone {
 		if _, err := kernel.Delete(p.tx, kernel.Holdings, id); err != nil {
 			return err

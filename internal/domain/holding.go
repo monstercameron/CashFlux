@@ -68,6 +68,9 @@ type SaleDetails struct {
 	UndatedGainMinor int64 `json:"undatedGainMinor,omitempty"`
 	// Closed is the holding as it was before this sale, when the sale used it up.
 	Closed *Holding `json:"closed,omitempty"`
+	// Split says that the shares that stayed were split after this sale. Those it sold were not, so they
+	// can no longer be put back with them.
+	Split bool `json:"split,omitempty"`
 }
 
 // SoldLot is the part of one purchase that a sale used.
