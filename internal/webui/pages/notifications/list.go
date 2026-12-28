@@ -153,7 +153,7 @@ func (p *page) groups(ctx context.Context, b board) []design.Group {
 
 func (p *page) row(ctx context.Context, b board, e entry) design.Row {
 	first := e.alerts[0]
-	out := design.Row{ID: e.id, Href: openAddress(e.id), Title: say(ctx, first.Title), Detail: say(ctx, first.Body), Menu: p.menu(ctx, e)}
+	out := design.Row{ID: e.id, Href: openAddress(e.id), Title: design.Kept(ctx, first.Title), Detail: design.Kept(ctx, first.Body), Menu: p.menu(ctx, e)}
 	if len(e.alerts) > 1 {
 		out.Title, out.Detail = several(ctx, e), ""
 		show := kit.Msg("web.notifications.do.show")

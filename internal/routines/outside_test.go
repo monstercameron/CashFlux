@@ -8,10 +8,12 @@ import (
 	"fmt"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/copytext"
 	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/kernelcopy"
 	"github.com/monstercameron/CashFlux/internal/routines"
 )
 
@@ -202,4 +204,23 @@ func TestNotifyOutsidePrivateAndSummaryCap(t *testing.T) {
 			t.Fatalf("four alerts: got %+v, want %+v", sentFour, wantFour)
 		}
 	})
+}
+
+// An alert outside CashFlux has its days as the person who uses the app reads them.
+func TestNotifyOutsideWritesDaysForThePerson(t *testing.T) {
+	translate := func(key string, args ...any) string {
+		return map[string]string{"title": "Late", "body": fmt.Sprintf("Due %s", args...)}[key]
+	}
+	alert := notifications.Alert{ID: "a", Title: copytext.OfKey("title", "Late"), Body: copytext.OfKey("body", "Due Mar 4, 2026", "2026-03-04")}
+	for want, write := range map[string][]kernelcopy.Option{
+		"Due Mar 4, 2026": nil,
+		"Due 04/03/2026":  {kernelcopy.Days(func(day time.Time) string { return day.Format("02/01/2006") })},
+	} {
+		var sent []routines.OutsideAlert
+		routines.NotifyOutside(routines.OutsideOptions{Outside: outsideOn, Translate: translate, Write: write, Send: func(a routines.OutsideAlert) { sent = append(sent, a) }})(
+			t.Context(), notifications.Raised{New: []notifications.Alert{alert}})
+		if len(sent) != 1 || sent[0].Body != want {
+			t.Errorf("sent %+v, want %q", sent, want)
+		}
+	}
 }

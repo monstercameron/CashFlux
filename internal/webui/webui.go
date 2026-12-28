@@ -114,7 +114,7 @@ func New(host *apphost.Host, commits *design.Commits, o Options) *app.App {
 	// Fallback when no route matches; /{rest...} handles unknown paths inside the kept frame.
 	mux.NotFound(missing)
 	var translate func(string, ...any) string
-	bundle, translate = design.Bundle(copy...), translated(o.Translate)
+	bundle, translate = design.Bundle(copy...), Translated(o.Translate)
 	initLanguages(bundle)
 	drawn := o.Drawn
 	if drawn == nil {

@@ -211,11 +211,11 @@ func (b *bell) list(ctx context.Context) h.Node {
 
 // row leads to the alert on its page, where the buttons are that settle it.
 func (b *bell) row(ctx context.Context, alert notifications.Alert) design.Row {
-	out := design.Row{ID: "bell-" + alert.ID, Title: words(ctx, alert.Title), Href: alertsAddress + "?" + design.OpenKey + "=" + url.QueryEscape(alert.ID)}
+	out := design.Row{ID: "bell-" + alert.ID, Title: design.Kept(ctx, alert.Title), Href: alertsAddress + "?" + design.OpenKey + "=" + url.QueryEscape(alert.ID)}
 	if alert.Severity == notifications.Critical {
 		out.Facts = append(out.Facts, design.Fact{Text: i18n.T(ctx, "web.bell.urgent"), Tone: design.Bad})
 	}
-	if body := strings.TrimSuffix(words(ctx, alert.Body), "."); body != "" {
+	if body := strings.TrimSuffix(design.Kept(ctx, alert.Body), "."); body != "" {
 		out.Facts = append(out.Facts, design.Fact{Text: body})
 	}
 	out.Facts = append(out.Facts, design.Fact{Text: i18n.T(ctx, "web.bell.noticed", i18n.Str("day", b.day(ctx, alert.RaisedAt)))})
@@ -227,12 +227,4 @@ func (b *bell) day(ctx context.Context, at time.Time) string {
 	k := design.Use(ctx).Kernel
 	year, month, day := at.In(k.Now().Location()).Date() // moment: when the app noticed it
 	return design.Day(ctx, time.Date(year, month, day, 0, 0, 0, 0, time.UTC), k.Today())
-}
-
-// words writes a text of the kernel. One of an older version has no key, only its words.
-func words(ctx context.Context, text notifications.Text) string {
-	if text.Key == "" {
-		return text.String()
-	}
-	return design.Use(ctx).Notices([]kernel.Notice{{Code: text.Key, Args: text.Args}})
 }

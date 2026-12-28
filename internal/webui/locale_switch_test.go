@@ -123,7 +123,7 @@ func TestLiveLanguageSwitchMatchesFreshRender(t *testing.T) {
 	bundle := design.Bundle(catalogs...)
 	initLanguages(bundle)
 	enWords := words.DefaultBundle()
-	translate := translated(func(key string, args ...any) string { return enWords.T(words.English, key, args...) })
+	translate := Translated(func(key string, args ...any) string { return enWords.T(words.English, key, args...) })
 
 	openAt := func(t *testing.T, p page, address, locale string) (*testkit.TestDOM, context.Context, *design.Runtime) {
 		t.Helper()
@@ -338,7 +338,7 @@ func TestLiveLanguageSwitchShellAndOpenDrawers(t *testing.T) {
 	bundle := design.Bundle(catalogs...)
 	initLanguages(bundle)
 	enWords := words.DefaultBundle()
-	translate := translated(func(key string, args ...any) string { return enWords.T(words.English, key, args...) })
+	translate := Translated(func(key string, args ...any) string { return enWords.T(words.English, key, args...) })
 
 	openShell := func(t *testing.T, address, locale string) (*testkit.TestDOM, context.Context, *design.Runtime) {
 		t.Helper()

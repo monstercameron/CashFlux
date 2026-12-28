@@ -8,6 +8,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/copytext"
 	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/kernelcopy"
 )
 
 // maxOutsideAlerts is the most individual browser notifications sent from one check; above this,
@@ -33,6 +34,8 @@ type OutsideOptions struct {
 	Private func(context.Context) (bool, error)
 	// Translate looks up catalog copy keys.
 	Translate func(key string, args ...any) string
+	// Write is how days and months are written for the person who uses the app. None writes them in English.
+	Write []kernelcopy.Option
 	// Send delivers one notification to the host.
 	Send func(OutsideAlert)
 }
@@ -71,8 +74,8 @@ func NotifyOutside(o OutsideOptions) func(context.Context, notifications.Raised)
 			}
 			o.Send(OutsideAlert{
 				ID:    alert.ID,
-				Title: alert.Title.Resolve(o.Translate),
-				Body:  alert.Body.Resolve(o.Translate),
+				Title: kernelcopy.KeptText(alert.Title, o.Translate, o.Write...),
+				Body:  kernelcopy.KeptText(alert.Body, o.Translate, o.Write...),
 			})
 		}
 	}

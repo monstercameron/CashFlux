@@ -36,6 +36,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/connection"
 	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/kernelcopy"
 	"github.com/monstercameron/CashFlux/internal/lock"
 	"github.com/monstercameron/CashFlux/internal/lock/browserlock"
 	"github.com/monstercameron/CashFlux/internal/routines"
@@ -229,7 +230,7 @@ func run() error {
 			Copies:    copies{&here},
 			Unsynced:  func() (bool, time.Duration) { return syncer.Unsynced() },
 			NewDay:    commits.NewDay,
-			Raised:    notifyOutside(&here, &passcode, web.Translate),
+			Raised:    notifyOutside(&here, &passcode, webui.Translated(web.Translate)),
 			TendFiles: func(ctx context.Context) (bool, error) { return here.TendFiles(ctx) },
 			SealOlder: sealOlder,
 		})
@@ -583,6 +584,7 @@ func notifyOutside(here **device.Device, passcode **lock.Lock, translate func(st
 			return err != nil || status.On, err
 		},
 		Translate: translate,
+		Write:     []kernelcopy.Option{kernelcopy.Days(design.DayStored), kernelcopy.Months(design.Month)},
 		Send:      func(a routines.OutsideAlert) { browserdisk.Notify(a.Title, a.Body, a.ID) },
 	})
 }
