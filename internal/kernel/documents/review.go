@@ -124,6 +124,7 @@ func (c compared) review(in *imported, canEdit bool) Review {
 	}
 	if c.known {
 		out.AccountID, out.Currency = c.account.ID, c.account.Currency
+		out.OtherAccounts = c.world.accountsThat((&court{account: c.account}).otherAccount)
 	}
 	out.Sums, out.Receipt, out.TookBack = c.sums(), c.sheet(in), c.tookBack()
 	for _, v := range c.verdicts {
@@ -262,6 +263,9 @@ func (c compared) line(v verdict) Line {
 		out.TransactionID, out.CategoryID = v.id, c.world.byID[v.id].CategoryID
 	}
 	out.Category = c.world.category[out.CategoryID].Name
+	if v.doubt == DoubtPayment {
+		out.PaidFrom = c.world.accountsThat(v.canPay)
+	}
 	for _, t := range v.others {
 		out.Others = append(out.Others, c.world.other(t))
 	}

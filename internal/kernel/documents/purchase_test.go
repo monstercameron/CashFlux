@@ -5,6 +5,8 @@ package documents
 import (
 	"errors"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -446,5 +448,43 @@ func TestTakingAReceiptBackSaysWhatStays(t *testing.T) {
 	h.ok(r, err)
 	if x := h.transaction("payment"); x.CategoryID != "home" || len(r.Notices) != 1 || r.Notices[0].Code != noticeKept || r.Notices[0].Args[0] != 1 {
 		t.Errorf("got %+v, %+v", x, r.Notices)
+	}
+}
+
+// Only accounts in the currency of a receipt can have paid for it. An account in another one is not offered, because
+// the answer would be refused.
+func TestOnlyAccountsThatCanHavePaidAreOffered(t *testing.T) {
+	h := newHome(t)
+	euros, old := account("reise", "Reisekonto", domain.TypeChecking, 0), account("old", "Old wallet", domain.TypeCash, 0)
+	euros.Currency, euros.OpeningBalance.Currency, old.Archived = "EUR", "EUR", true
+	kerneltest.Seed(t, h.Fixture, kernel.Accounts, euros, old)
+	for text, want := range map[string]string{
+		till: "card checking savings",
+		strings.NewReplacer("3.20", "€3.20", "1.10", "€1.10", "0.20", "€0.20", "4.50", "€4.50").Replace(till): "reise",
+		strings.NewReplacer("3.20", "£3.20", "1.10", "£1.10", "0.20", "£0.20", "4.50", "£4.50").Replace(till): "",
+	} {
+		id := "till " + want
+		line := h.receipt(id, text, File{}).Lines.Need[0]
+		var ids []string
+		for _, a := range line.PaidFrom {
+			ids = append(ids, a.ID)
+		}
+		if got := strings.Join(ids, " "); got != want || line.Doubt != DoubtPayment {
+			t.Errorf("in %s: offered %q, want %q", line.Amount.Currency, got, want)
+		}
+		for _, a := range h.review(id).Accounts {
+			_, err := h.s.Decide(t.Context(), id, Decision{Kind: Paid, AccountID: a.ID}, line.ID)
+			if offered := slices.Contains(ids, a.ID); offered != (err == nil) {
+				t.Errorf("in %s: %s is offered: %v, and the answer is %v", line.Amount.Currency, a.ID, offered, err)
+			}
+		}
+	}
+	// A payment to a card comes from another account in its currency.
+	var from []string
+	for _, a := range h.read("june", "card", "06/16/2026,PAYMENT,4.50\n").OtherAccounts {
+		from = append(from, a.ID)
+	}
+	if got := strings.Join(from, " "); got != "checking savings" {
+		t.Errorf("a payment to the card can come from %q", got)
 	}
 }

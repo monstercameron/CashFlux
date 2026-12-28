@@ -43,6 +43,7 @@ var lineCopy = i18n.Catalog{
 		"web.documents.ask.calledOff":     "{file} says “{word}” for this payment, so your bank seems to have taken it back. Add it all the same?",
 		"web.documents.ask.transfer":      "{amount} moved in {account} {day}. Is this one transfer?",
 		"web.documents.ask.receipt":       "A receipt of {shop} waits for this payment. Do they belong together?",
+		"web.documents.ask.noAccount":     "It was paid in {currency}, and you have no account in {currency}.",
 		"web.documents.ask.payment":       "Which payment is this receipt for?",
 		"web.documents.ask.order":         "Is this the payment for the order?",
 		"web.documents.ask.noPayment":     "No payment here fits. It can wait until your bank has it.",

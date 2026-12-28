@@ -255,9 +255,13 @@ const otherSide = "-other"
 
 // usable are the accounts an import can fill.
 func (w *world) usable() []Choice {
+	return w.accountsThat(func(a domain.Account) bool { return !a.Archived })
+}
+
+func (w *world) accountsThat(fit func(domain.Account) bool) []Choice {
 	var out []Choice
 	for _, a := range w.accounts {
-		if !a.Archived {
+		if fit(a) {
 			out = append(out, Choice{ID: a.ID, Name: a.Name})
 		}
 	}

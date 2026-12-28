@@ -42,7 +42,11 @@ func (r *review) ask(ctx context.Context, now documents.Review, line documents.L
 	o := design.RecordOpts{Answer: func(t *rx.Track) []design.Sentence {
 		on := now // a review can be open for days
 		on.Today = design.Use(ctx).Today(t)
-		return []design.Sentence{question(ctx, on, line)}
+		out := []design.Sentence{question(ctx, on, line)}
+		if line.Doubt == documents.DoubtPayment && len(line.PaidFrom) == 0 && line.Amount != nil && now.CanEdit {
+			out = append(out, design.Say("web.documents.ask.noAccount", design.Word("currency", line.Amount.Currency)))
+		}
+		return out
 	}}
 	if line.Problem == "" {
 		o.Sections = append(o.Sections, lineRows(now, line))
@@ -147,8 +151,10 @@ func (r *review) answers(ctx context.Context, o *design.RecordOpts, now document
 		o.Actions = []widgets.Action{action("separate", documents.Decision{Kind: documents.Separate}), leave}
 	case documents.DoubtPayment:
 		o.Actions = []widgets.Action{action("wait", documents.Decision{Kind: documents.Wait}), leave}
-		o.More = append(o.More, widgets.MenuEntry{ID: "paid", Heading: true, Label: kit.Msg("web.documents.do.paid")})
-		for _, account := range now.Accounts {
+		if len(line.PaidFrom) > 0 {
+			o.More = append(o.More, widgets.MenuEntry{ID: "paid", Heading: true, Label: kit.Msg("web.documents.do.paid")})
+		}
+		for _, account := range line.PaidFrom {
 			o.More = append(o.More, widgets.MenuEntry{ID: account.ID, Label: kit.Lit(account.Name), OnSelect: func() {
 				r.answer(ctx, line, documents.Decision{Kind: documents.Paid, AccountID: account.ID})
 			}})

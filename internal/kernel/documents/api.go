@@ -309,6 +309,8 @@ type Review struct {
 	Columns              []FileColumn
 	ColumnsOpen          bool
 	Accounts, Categories []Choice
+	// OtherAccounts are the Accounts that LineEdit.FromAccountID takes.
+	OtherAccounts []Choice
 	// MoneyBackIn has the ids of the Categories in which money that comes in is money back: those for spending. It
 	// is empty for a debt that still keeps what is owed above zero.
 	MoneyBackIn []string
@@ -443,6 +445,8 @@ type Line struct {
 	Problem Unreadable
 	Deleted time.Time
 	Others  []Other
+	// PaidFrom are the accounts that Paid takes, with DoubtPayment. It is empty when none is in the currency of Amount.
+	PaidFrom []Choice
 	// TransactionID is what the line became or was found to be. Empty when that is gone.
 	TransactionID string
 }

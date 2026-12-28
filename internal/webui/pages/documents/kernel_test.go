@@ -439,3 +439,35 @@ func TestSmartModeAlreadyImportedFinishedFileOpensDetails(t *testing.T) {
 		t.Fatalf("sent %d jobs for already-finished file", len(w.jobs))
 	}
 }
+
+// The menu of a receipt offers the accounts in its currency. When there is none, a sentence says so instead of an empty
+// menu.
+func TestPaidFromOffersAccountsInTheCurrencyOfTheReceipt(t *testing.T) {
+	f := household(t)
+	area := documents.New(f.Kernel)
+	for id, sign := range map[string]string{"dollars": "$", "pounds": "£"} {
+		text := "CORNER MARKET\n2026-07-08\nMilk " + sign + "2.49\nBread " + sign + "3.20\nTotal " + sign + "5.69\n"
+		if _, err := area.Read(t.Context(), id, documents.File{Name: id + ".txt", Data: []byte(text)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	none := "It was paid in GBP, and you have no account in GBP."
+	for id, offered := range map[string]bool{"dollars": true, "pounds": false} {
+		s := f.Open(t, "/documents", "/documents?review="+id, page.Page(area), page.Copy)
+		s.Press("button", "Next question")
+		if shows(s, "Wait for the bank"); offered {
+			hides(s, "you have no account in")
+			for _, button := range s.QueryAll("button") {
+				if strings.HasPrefix(button.Text(), "More") {
+					button.Click()
+				}
+			}
+			shows(s, "Paid from")
+			s.Press("menuitem", "Checking")
+			shows(s, "Add receipt")
+		} else {
+			shows(s, none)
+			hides(s, "Paid from")
+		}
+	}
+}

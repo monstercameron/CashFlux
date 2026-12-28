@@ -71,7 +71,7 @@ func fields(model *validate.TypedForm[documents.LineEdit], now documents.Review)
 		}, func(e documents.LineEdit) bool { return !e.AsIncome }, func(e *documents.LineEdit, v bool) { e.AsIncome = !v }),
 	}
 	if now.Sums.Owed { // only a debt is paid from another account
-		out = append(out, pick("from", now.Accounts, func(e documents.LineEdit) string { return e.FromAccountID }, func(e *documents.LineEdit, v string) { e.FromAccountID = v }))
+		out = append(out, pick("from", now.OtherAccounts, func(e documents.LineEdit) string { return e.FromAccountID }, func(e *documents.LineEdit, v string) { e.FromAccountID = v }))
 	}
 	return out
 }

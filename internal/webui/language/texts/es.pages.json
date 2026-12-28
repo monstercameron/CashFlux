@@ -2832,6 +2832,7 @@
 		"web.documents.ask.direction": "El archivo no dice si el importe de {amount} entró o salió. ¿Qué pasó?",
 		"web.documents.ask.file": "En el archivo, línea {line}",
 		"web.documents.ask.here": "Ya está aquí",
+		"web.documents.ask.noAccount": "Se pagó en {currency} y no tienes ninguna cuenta en {currency}.",
 		"web.documents.ask.noPayment": "Ningún pago de aquí encaja. Puede esperar hasta que lo tenga tu banco.",
 		"web.documents.ask.order": "¿Es este el pago del pedido?",
 		"web.documents.ask.payment": "¿De qué pago es este recibo?",
