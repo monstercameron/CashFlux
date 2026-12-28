@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -123,6 +124,9 @@ func Read(r kernel.Reader, now time.Time) (Spending, error) {
 	}
 	if settings.AISpendCapUSD > 0 { // float: read exactly below
 		limit, err := Billionths(settings.AISpendCapUSD)
+		if errors.Is(err, money.ErrOverflow) { // more than can be counted, so nothing that is counted reaches it
+			limit, err = math.MaxInt64, nil
+		}
 		if err != nil {
 			return out, err
 		}

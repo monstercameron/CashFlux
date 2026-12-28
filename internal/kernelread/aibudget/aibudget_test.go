@@ -464,3 +464,12 @@ func TestErrorsAndStorageFailures(t *testing.T) {
 		}
 	}
 }
+
+// Settings takes a limit up to the largest amount, which is more billionths than can be counted.
+func TestALimitTooHighToCountStopsNothing(t *testing.T) {
+	f := kerneltest.New(t)
+	setCap(t, f, 1e12)
+	if got := readSpending(t, f); got.Allows(1_000_000_000, true) != Fits || got.Reached() {
+		t.Errorf("a limit of a trillion dollars: %+v", got)
+	}
+}
