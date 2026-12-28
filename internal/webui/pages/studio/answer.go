@@ -5,7 +5,6 @@ package studio
 import (
 	"context"
 	"slices"
-	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
@@ -142,7 +141,7 @@ func troubleText(ctx context.Context, trouble studio.Trouble) design.Sentence {
 	case studio.Damaged:
 		return design.Say("web.studio.need.damaged", name, design.Word("why", problemText(ctx, trouble.Problem)))
 	case studio.NoRate:
-		return design.Say("web.studio.need.rate", name, design.Word("currencies", strings.Join(trouble.Currencies, i18n.T(ctx, "web.studio.sep"))))
+		return design.Say("web.studio.need.rate", name, design.Word("currencies", design.Listed(ctx, trouble.Currencies)))
 	}
 	return design.Say("web.studio.need.formula", name, design.Word("why", problemText(ctx, trouble.Problem)))
 }

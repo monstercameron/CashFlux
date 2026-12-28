@@ -116,7 +116,7 @@ func TestEveryAnswer(t *testing.T) {
 		"missing rate": {func(p *reports.Page) { p.Answer.Because, p.Out.Missing = reports.LeavesOut, []string{"CHF"} },
 			"That leaves out amounts in CHF, which have no exchange rate."},
 		"no rates": {func(p *reports.Page) { p.Answer.Case, p.Out.Missing = reports.NoRates, []string{"CHF", "JPY"} },
-			"Add an exchange rate for CHF, JPY to see what you spent."},
+			"Add an exchange rate for CHF and JPY to see what you spent."},
 		"nothing": {func(p *reports.Page) { p.Answer.Case, p.Answer.Because = reports.NothingSpent, "" }, "You spent nothing in December so far."},
 		"alone in a finished month last year": {func(p *reports.Page) {
 			p.Answer.Case, p.Before, p.Against = reports.Alone, nil, reports.Nothing

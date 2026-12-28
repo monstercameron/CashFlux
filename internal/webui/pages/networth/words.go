@@ -10,7 +10,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
@@ -55,12 +54,8 @@ func alone(ctx context.Context, day, today time.Time) string {
 	return strings.ToUpper(text[:first]) + text[first:]
 }
 
-func joinCurrencies(ctx context.Context, codes []string) string {
-	return strings.Join(codes, i18n.T(ctx, "web.networth.sep"))
-}
-
 func currencies(ctx context.Context, codes []string) design.Part {
-	return design.Word("currencies", joinCurrencies(ctx, codes))
+	return design.Word("currencies", design.Listed(ctx, codes))
 }
 
 // says is a paragraph in a panel or a drawer, drawn again when its words or the language change.

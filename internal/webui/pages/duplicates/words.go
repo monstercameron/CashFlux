@@ -34,7 +34,7 @@ func answer(ctx context.Context, page duplicates.Page, oneFile bool) []design.Se
 	default:
 		out = append(out, design.Say("web.duplicates.answer.settled"))
 	}
-	if missing := design.Word("currencies", strings.Join(a.Extra.Total.Missing, i18n.T(ctx, "web.duplicates.sep"))); a.Case == duplicates.Likely && !a.Extra.Total.Complete() {
+	if missing := design.Word("currencies", design.Listed(ctx, a.Extra.Total.Missing)); a.Case == duplicates.Likely && !a.Extra.Total.Complete() {
 		if a.Extra.Off == duplicates.Unknown {
 			out = append(out, design.Say("web.duplicates.answer.noRate", missing))
 		} else {

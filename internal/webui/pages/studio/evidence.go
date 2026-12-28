@@ -83,11 +83,11 @@ func missingText(ctx context.Context, shown studio.Shown) string {
 			return withoutText(ctx, shown.Missing)
 		}
 	}
-	return i18n.Plural(ctx, "web.studio.tile.rate", float64(len(shown.Missing)), i18n.Str("currencies", strings.Join(shown.Missing, i18n.T(ctx, "web.studio.sep"))))
+	return i18n.Plural(ctx, "web.studio.tile.rate", float64(len(shown.Missing)), i18n.Str("currencies", design.Listed(ctx, shown.Missing)))
 }
 
 func withoutText(ctx context.Context, currencies []string) string {
-	return i18n.Plural(ctx, "web.studio.tile.missing", float64(len(currencies)), i18n.Str("currencies", strings.Join(currencies, i18n.T(ctx, "web.studio.sep"))))
+	return i18n.Plural(ctx, "web.studio.tile.missing", float64(len(currencies)), i18n.Str("currencies", design.Listed(ctx, currencies)))
 }
 
 // lineRows are several figures below one another, or one that is measured against something.

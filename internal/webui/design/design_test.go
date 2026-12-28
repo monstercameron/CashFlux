@@ -72,7 +72,7 @@ func TestAmounts(t *testing.T) {
 			design.Amount(ctx, design.AmountOpts{Value: money.New(-1000, "USD"), Signed: true}), h.T("|"),
 			design.Total(ctx, kernel.Total{Amount: money.New(500, "USD"), Missing: []string{"CHF", "JPY"}}, design.AmountOpts{}))
 	})(t)
-	if want := "+$10.00|\u2212$10.00|$5.00 without CHF, JPY, because there is no exchange rate"; got != want {
+	if want := "+$10.00|\u2212$10.00|$5.00 without CHF and JPY, because there is no exchange rate"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 	if full := design.FullAmount(money.New(-43200, "USD")); full != "\u2212\u2060$432.00" {

@@ -23,7 +23,6 @@ var Copy = i18n.Catalog{
 		"web.setup.next.categories": "Next: your categories",
 
 		"web.setup.home":  "Go to Home",
-		"web.setup.sep":   ", ",
 		"web.setup.name":  "Name",
 		"web.setup.what":  "What is it?",
 		"web.setup.often": "How often?",

@@ -4,7 +4,6 @@ package household
 
 import (
 	"context"
-	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -58,7 +57,7 @@ func course(ctx context.Context, page rx.Getter[household.Page]) h.Node {
 			if len(missing) == 0 {
 				return nil
 			}
-			return []design.Sentence{design.Say("web.household.course.missing", design.Word("currencies", strings.Join(missing, i18n.T(ctx, "web.household.sep"))))}
+			return []design.Sentence{design.Say("web.household.course.missing", design.Word("currencies", design.Listed(ctx, missing)))}
 		},
 		Picture: design.BandsPicture(design.BandsOpts{
 			Line: func(t *rx.Track) []design.DayAmount {

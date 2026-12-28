@@ -6,8 +6,11 @@ package webui
 
 import (
 	"iter"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
@@ -78,6 +81,31 @@ func TestTheSameThingHasTheSameWords(t *testing.T) {
 		for _, way := range oneWay {
 			if way.never.MatchString(one.text) && !slices.Contains(way.differ, one.page) && !slices.Contains(way.differ, one.key) {
 				t.Errorf("%s says %q (%s). The app says %q", one.page, one.text, one.key, way.say)
+			}
+		}
+	}
+}
+
+// joinedCurrencies is a list of currencies that a page puts together by itself.
+var joinedCurrencies = regexp.MustCompile(`"currencies", (?:strings\.Join|join|listed|missing|currencies)[A-Za-z]*\(`)
+
+// "Without MXN, THB" stood on most pages and "without MXN and THB" on others. design.Listed writes the second.
+func TestSeveralCurrenciesAreListedInOneWay(t *testing.T) {
+	for _, pattern := range []string{"design/*.go", "shell/*.go", "saving/*.go", "pages/*/*.go"} {
+		files, err := filepath.Glob(pattern)
+		if err != nil || len(files) == 0 {
+			t.Fatalf("no source at %s: %v", pattern, err)
+		}
+		for _, file := range files {
+			if strings.HasSuffix(file, "_test.go") || strings.Contains(filepath.ToSlash(file), "pages/accounts/") {
+				continue // Accounts does so by itself until its round
+			}
+			source, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if found := joinedCurrencies.Find(source); found != nil {
+				t.Errorf("%s has %q: design.Listed writes several currencies", file, found)
 			}
 		}
 	}

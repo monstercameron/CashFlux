@@ -30,7 +30,7 @@ func (p *home) breakdownTile(ctx context.Context) design.Tile {
 		Empty: p.empty(emptyTile{
 			when: func(s sheet) bool { return s.Tiles.Breakdown != nil && len(s.Tiles.Breakdown.Slices) == 0 }, text: func(s sheet) kit.Text {
 				if missing := s.Tiles.Breakdown.Total.Missing; len(missing) > 0 {
-					return kit.Msg("web.dashboard.breakdown.unknown", i18n.Str("currencies", joined(ctx, missing)))
+					return kit.Msg("web.dashboard.breakdown.unknown", i18n.Str("currencies", design.Listed(ctx, missing)))
 				}
 				return kit.Msg("web.dashboard.breakdown.none")
 			},

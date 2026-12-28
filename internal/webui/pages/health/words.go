@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
@@ -50,7 +49,7 @@ func whole(m money.Money) string {
 }
 
 func currencies(ctx context.Context, codes []string) design.Part {
-	return design.Word("currencies", strings.Join(codes, i18n.T(ctx, "web.health.sep")))
+	return design.Word("currencies", design.Listed(ctx, codes))
 }
 
 // without names the currencies that a figure leaves out.

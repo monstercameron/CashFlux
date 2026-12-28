@@ -191,7 +191,7 @@ func TestAnswers(t *testing.T) {
 		"none":               {allocation.Opening{Case: allocation.CaseNone}, 500_00, "Nothing needs the $500 right now. Leave it where it is."},
 		"all left out":       {allocation.Opening{Case: allocation.CaseLeftOut}, 0, "You left out every place."},
 		"all left out rates": {allocation.Opening{Case: allocation.CaseLeftOut, Missing: []string{"JPY"}}, 0, "No place can be used right now because exchange rates are missing."},
-		"no exchange rate":   {allocation.Opening{Case: allocation.CaseNext, First: &debt, Missing: []string{"CHF", "SEK"}}, 0, "Places in CHF, SEK are left out for want of an exchange rate."},
+		"no exchange rate":   {allocation.Opening{Case: allocation.CaseNext, First: &debt, Missing: []string{"CHF", "SEK"}}, 0, "Places in CHF and SEK are left out for want of an exchange rate."},
 	} {
 		t.Run(name, func(t *testing.T) {
 			app := webuitest.New(t)

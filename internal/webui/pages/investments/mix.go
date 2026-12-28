@@ -82,7 +82,7 @@ func (p *page) mix(ctx context.Context, data rx.Getter[sheet], canEdit bool) h.N
 							if len(codes) == 0 {
 								return ""
 							}
-							return i18n.T(ctx, "web.investments.answer.partial", i18n.Str("currencies", joinCurrencies(ctx, codes)))
+							return i18n.T(ctx, "web.investments.answer.partial", i18n.Str("currencies", design.Listed(ctx, codes)))
 						}))
 					}
 					o.Legend = charts.LegendNone // the rows say it

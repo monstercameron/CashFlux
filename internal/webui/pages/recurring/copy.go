@@ -69,7 +69,6 @@ var Copy = i18n.Catalog{Messages: design.JoinTexts(pageWords, drawerWords), Plur
 
 var pageWords = map[string]string{
 	"web.recurring.title":            "Bills & recurring",
-	"web.recurring.sep":              ", ",
 	"web.recurring.add":              "Add bill",
 	"web.recurring.view":             "Show",
 	"web.recurring.view.ahead":       "Coming up",

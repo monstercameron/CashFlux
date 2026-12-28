@@ -41,7 +41,6 @@ var nowCopy = map[string]string{
 	"web.planning.partial":         "That leaves out amounts in {currencies}, which have no exchange rate.",
 	"web.planning.noRate":          "Your accounts are in {currencies}, and there is no exchange rate. Add one to see what lies ahead.",
 	"web.planning.rate":            "Add rate for {currencies}",
-	"web.planning.sep":             ", ",
 	"web.planning.noPace":          "A whole month of records is needed to look ahead. You have one {day}.",
 	"web.planning.noPace.now":      "Until then, choose \"Now\".",
 	"web.planning.empty.title":     "Try a decision before you make it",

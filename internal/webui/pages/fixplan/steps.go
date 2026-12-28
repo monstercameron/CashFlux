@@ -112,7 +112,7 @@ func detail(ctx context.Context, step fixplan.Step, p fixplan.Page, known int) s
 		if len(s.Cash.Missing) > 0 {
 			return i18n.T(ctx, "web.fixplan.lasts.missing",
 				i18n.Str("months", design.Months(ctx, s.Tenths)),
-				i18n.Str("currencies", missingCurrencies(ctx, s.Cash.Missing)))
+				i18n.Str("currencies", design.Listed(ctx, s.Cash.Missing)))
 		}
 		return i18n.T(ctx, "web.fixplan.lasts", i18n.Str("months", design.Months(ctx, s.Tenths)))
 	case s.Target != nil:

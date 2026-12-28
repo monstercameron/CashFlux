@@ -81,7 +81,7 @@ func sumText(ctx context.Context, sum transactions.Answer) string {
 		}
 	}
 	if len(sum.Missing) > 0 {
-		out = append(out, i18n.T(ctx, "web.transactions.strip.without", i18n.Str("currencies", strings.Join(sum.Missing, ", "))))
+		out = append(out, i18n.T(ctx, "web.transactions.strip.without", i18n.Str("currencies", design.Listed(ctx, sum.Missing))))
 	}
 	return strings.Join(out, i18n.T(ctx, "web.transactions.sep"))
 }

@@ -4,7 +4,6 @@ package loans
 
 import (
 	"context"
-	"strings"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -86,7 +85,7 @@ func answer(ctx context.Context, a loans.Answer) []design.Sentence {
 	done := design.Figure("done", i18n.T(ctx, "web.loans.answer.done.word"), design.Good)
 	switch a.Case {
 	case loans.Ends:
-		return withInterest(a, design.Say("web.loans.answer.ends", loan, last), "web.loans.answer.free",
+		return withInterest(ctx, a, design.Say("web.loans.answer.ends", loan, last), "web.loans.answer.free",
 			design.Say("web.loans.answer.costs", interest(a)))
 	case loans.NeverEnds:
 		never := design.Figure("never", i18n.T(ctx, "web.loans.answer.never.word"), design.Bad)
@@ -106,11 +105,11 @@ func answer(ctx context.Context, a loans.Answer) []design.Sentence {
 	case loans.Unknown:
 		return say("web.loans.answer.unknown", loan)
 	case loans.AllEnd:
-		return withInterest(a, design.Say("web.loans.answer.all", last), "web.loans.answer.all.free",
+		return withInterest(ctx, a, design.Say("web.loans.answer.all", last), "web.loans.answer.all.free",
 			design.SayCount("web.loans.answer.all.costs", a.Count, interest(a)))
 	case loans.SomeEnd:
 		some := design.SayCount("web.loans.answer.some", a.Count, design.Word("known", design.CountText(a.Known)), last)
-		return withInterest(a, some, "web.loans.answer.all.free", design.Say("web.loans.answer.some.costs", interest(a)))
+		return withInterest(ctx, a, some, "web.loans.answer.all.free", design.Say("web.loans.answer.some.costs", interest(a)))
 	case loans.NoneEnd:
 		return say("web.loans.answer.none")
 	case loans.AllPaidOff:
@@ -129,10 +128,10 @@ func interest(a loans.Answer) design.Part {
 
 // withInterest goes on with what the loans cost until they end: nothing, an amount, or an amount that
 // leaves out a currency without an exchange rate.
-func withInterest(a loans.Answer, ends design.Sentence, free string, costs design.Sentence) []design.Sentence {
+func withInterest(ctx context.Context, a loans.Answer, ends design.Sentence, free string, costs design.Sentence) []design.Sentence {
 	switch {
 	case !a.Interest.Complete():
-		return []design.Sentence{ends, costs, design.Say("web.loans.answer.partial", design.Word("currencies", strings.Join(a.Interest.Missing, ", ")))}
+		return []design.Sentence{ends, costs, design.Say("web.loans.answer.partial", design.Word("currencies", design.Listed(ctx, a.Interest.Missing)))}
 	case !a.Interest.Amount.IsPositive():
 		return []design.Sentence{ends, design.Say(free)}
 	}

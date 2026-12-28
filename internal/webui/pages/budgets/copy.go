@@ -3,9 +3,6 @@
 package budgets
 
 import (
-	"context"
-	"strings"
-
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 
 	"github.com/monstercameron/CashFlux/internal/webui/design"
@@ -13,11 +10,6 @@ import (
 
 // Copy is the wording of the page.
 var Copy = design.JoinCopy(pageCopy, answerCopy, budgetCopy, formCopy, monthCopy)
-
-// joinWords joins items using the localized list separator.
-func joinWords(ctx context.Context, items []string) string {
-	return strings.Join(items, i18n.T(ctx, "web.budgets.sep"))
-}
 
 var pageCopy = i18n.Catalog{
 	Plurals: map[string]i18n.PluralForms{
@@ -37,7 +29,6 @@ var pageCopy = i18n.Catalog{
 		"web.budgets.everyone":          "Show everyone",
 		"web.budgets.add":               "Add budget",
 		"web.budgets.budget":            "Budget",
-		"web.budgets.sep":               ", ",
 
 		"web.budgets.list":               "Budgets",
 		"web.budgets.group.saving":       "Saving up",

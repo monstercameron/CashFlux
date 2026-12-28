@@ -97,12 +97,12 @@ func sayGoalsExcluded(ctx context.Context, g dashboard.Goals) *design.Sentence {
 	if len(g.Unknown) == 0 {
 		return nil
 	}
-	names := design.Word("goals", joined(ctx, g.Unknown))
+	names := design.Word("goals", design.Listed(ctx, g.Unknown))
 	if len(g.UnknownCurrencies) == 0 {
 		says := design.SayCount("web.dashboard.goals.excludedNoCur", len(g.Unknown), names)
 		return &says
 	}
-	says := design.SayCount("web.dashboard.goals.excluded", len(g.Unknown), names, design.Word("currencies", joined(ctx, g.UnknownCurrencies)))
+	says := design.SayCount("web.dashboard.goals.excluded", len(g.Unknown), names, design.Word("currencies", design.Listed(ctx, g.UnknownCurrencies)))
 	return &says
 }
 

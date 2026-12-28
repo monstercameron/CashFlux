@@ -42,7 +42,7 @@ func answer(ctx context.Context, p reports.Page) []design.Sentence {
 	}
 	out := []design.Sentence{design.Say("web.reports.answer."+key,
 		design.Figure("amount", whole(a.Amount), design.Plain), design.Figure("change", whole(a.Change.By), design.Plain),
-		design.Word("when", when(ctx, p)), design.Word("than", than(ctx, p)), design.Word("currencies", currencies(ctx, leftOut(p))))}
+		design.Word("when", when(ctx, p)), design.Word("than", than(ctx, p)), design.Word("currencies", design.Listed(ctx, leftOut(p))))}
 	if a.Because == "" || a.Case == reports.NoRates {
 		return out
 	}
@@ -58,7 +58,7 @@ func answer(ctx context.Context, p reports.Page) []design.Sentence {
 		because += ".none"
 	}
 	return append(out, design.Say("web.reports.because."+because, design.Word("amount", whole(amount)),
-		design.Word("name", lineName(ctx, a.Line, reports.ByCategory)), design.Word("currencies", currencies(ctx, leftOut(p)))))
+		design.Word("name", lineName(ctx, a.Line, reports.ByCategory)), design.Word("currencies", design.Listed(ctx, leftOut(p)))))
 }
 
 // leftOut returns all unique currencies without a rate across spending, income, comparison, and transfers.
@@ -83,7 +83,7 @@ func links(ctx context.Context, p reports.Page) []widgets.Action {
 
 // addRate leads to where somebody can add the exchange rates that are missing.
 func addRate(ctx context.Context, codes []string) widgets.Action {
-	return widgets.Action{ID: "rate", Label: kit.Msg("web.reports.rate", i18n.Str("currencies", currencies(ctx, codes))), Href: currencyRates}
+	return widgets.Action{ID: "rate", Label: kit.Msg("web.reports.rate", i18n.Str("currencies", design.Listed(ctx, codes))), Href: currencyRates}
 }
 
 // attention is what puts the answer in doubt, for those who can do something about it.

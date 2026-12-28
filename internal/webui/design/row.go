@@ -6,7 +6,6 @@ import (
 	"context"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/a11y"
 	"github.com/monstercameron/GoWebFrameWerks/css"
@@ -193,7 +192,7 @@ func facts(ctx context.Context, item rx.Read[Row]) h.Node {
 
 func missingText(ctx context.Context, total *kernel.Total) string {
 	missing := newest(total).Missing
-	return i18n.Plural(ctx, "web.row.missing", float64(len(missing)), i18n.Str("currencies", strings.Join(missing, ", ")))
+	return i18n.Plural(ctx, "web.row.missing", float64(len(missing)), i18n.Str("currencies", Listed(ctx, missing)))
 }
 
 type endKey struct {

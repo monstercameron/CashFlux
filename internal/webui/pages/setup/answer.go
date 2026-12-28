@@ -5,7 +5,6 @@ package setup
 import (
 	"context"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -199,5 +198,5 @@ func leavesOut(ctx context.Context, missing []string) []design.Sentence {
 		return nil
 	}
 	codes := design.Together(missing)
-	return say("web.setup.accounts.partial", design.Word("currencies", strings.Join(codes, i18n.T(ctx, "web.setup.sep"))))
+	return say("web.setup.accounts.partial", design.Word("currencies", design.Listed(ctx, codes)))
 }

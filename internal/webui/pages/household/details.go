@@ -8,7 +8,6 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -182,7 +181,7 @@ func personSays(ctx context.Context, d household.PersonDetails) []design.Sentenc
 	}
 	out := []design.Sentence{design.Say(key, words...)}
 	if len(d.Worth.Missing) > 0 {
-		out = append(out, design.Say("web.household.person.partial", design.Word("currencies", strings.Join(d.Worth.Missing, i18n.T(ctx, "web.household.sep")))))
+		out = append(out, design.Say("web.household.person.partial", design.Word("currencies", design.Listed(ctx, d.Worth.Missing))))
 	}
 	return out
 }
@@ -256,7 +255,7 @@ func moneyRows(ctx context.Context, d household.PersonDetails, today time.Time) 
 				if len(total.Missing) == 0 {
 					return node
 				}
-				return h.Span(node, h.T(" "), h.Small(kit.Msg("web.total.missing", i18n.Str("currencies", strings.Join(total.Missing, ", "))).Node(ctx)))
+				return h.Span(node, h.T(" "), h.Small(kit.Msg("web.total.missing", i18n.Str("currencies", design.Listed(ctx, total.Missing))).Node(ctx)))
 			}})
 		}
 	}

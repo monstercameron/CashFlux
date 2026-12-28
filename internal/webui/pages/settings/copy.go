@@ -80,7 +80,6 @@ var pageCopy = i18n.Catalog{
 		"web.settings.change":    "Change",
 		"web.settings.stepBack":  "Back",
 		"web.settings.moved":     "{before} → {after}",
-		"web.settings.and":       "{some} and {last}",
 		"web.settings.sep":       ", ",
 		"web.settings.action.of": "{action}: {name}",
 

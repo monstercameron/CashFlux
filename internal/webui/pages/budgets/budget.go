@@ -130,7 +130,7 @@ func (p *plan) budget(ctx context.Context) h.Node {
 func (p *plan) story(ctx context.Context, why budgets.Why) []design.Sentence {
 	line := why.Line
 	if line.Standing == budgets.Unknown {
-		return []design.Sentence{design.Say("web.budgets.answer.unknown", design.Word("currencies", joinWords(ctx, line.Missing)))}
+		return []design.Sentence{design.Say("web.budgets.answer.unknown", design.Word("currencies", design.Listed(ctx, line.Missing)))}
 	}
 	text, tone := reading(ctx, line)
 	figure := design.Figure("reading", text, tone)
@@ -175,7 +175,7 @@ func (p *plan) cause(ctx context.Context, why budgets.Why) []design.Sentence {
 			}
 		}
 		return []design.Sentence{design.SayCount(key, len(names),
-			design.Word("bills", joinWords(ctx, names)),
+			design.Word("bills", design.Listed(ctx, names)),
 			design.Word("amount", design.AmountText(why.Line.PaidByTransfer)))}
 	}
 	return nil

@@ -126,7 +126,7 @@ func taxOpening(ctx context.Context, tax reports.Tax, loaded bool) *design.Openi
 		estMissing = tax.Estimate.Missing
 	}
 	if codes := design.Together(tax.Deductible.Missing, salesMissing, estMissing); len(codes) > 0 {
-		answer = append(answer, design.Say("web.reports.because.missing", design.Word("currencies", currencies(ctx, codes))))
+		answer = append(answer, design.Say("web.reports.because.missing", design.Word("currencies", design.Listed(ctx, codes))))
 	}
 	if e := tax.Estimate; e != nil {
 		if e.Due.IsZero() {
@@ -278,10 +278,10 @@ func lossSentences(ctx context.Context, sold reports.Sales) []design.Sentence {
 		out = append(out, design.Say("web.reports.tax.later", design.Figure("amount", whole(*sold.LossLater), design.Plain)))
 	}
 	if len(sold.Missing) > 0 {
-		out = append(out, design.Say("web.reports.because.missing", design.Word("currencies", currencies(ctx, sold.Missing))))
+		out = append(out, design.Say("web.reports.because.missing", design.Word("currencies", design.Listed(ctx, sold.Missing))))
 	}
 	if sold.Before != nil && len(sold.Before.Missing) > 0 {
-		out = append(out, design.Say("web.reports.tax.before.missing", design.Word("currencies", currencies(ctx, sold.Before.Missing))))
+		out = append(out, design.Say("web.reports.tax.before.missing", design.Word("currencies", design.Listed(ctx, sold.Before.Missing))))
 	}
 	if sold.Before != nil && sold.Before.Unknown > 0 {
 		out = append(out, design.SayCount("web.reports.tax.before.unknown", sold.Before.Unknown))
@@ -315,7 +315,7 @@ func (x *taxes) estimated(ctx context.Context, tax rx.Getter[reports.Tax]) h.Nod
 				says(func(t *rx.Track) []design.Sentence { return lastPaymentLine(ctx, tax(t)) }),
 				says(func(t *rx.Track) []design.Sentence {
 					if e := tax(t).Estimate; e != nil && len(e.Missing) > 0 {
-						return []design.Sentence{design.Say("web.reports.because.missing", design.Word("currencies", currencies(ctx, e.Missing)))}
+						return []design.Sentence{design.Say("web.reports.because.missing", design.Word("currencies", design.Listed(ctx, e.Missing)))}
 					}
 					return nil
 				}),

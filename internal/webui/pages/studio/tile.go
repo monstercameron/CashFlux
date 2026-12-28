@@ -215,7 +215,7 @@ func says(ctx context.Context, shown studio.Shown) *design.Sentence {
 	case shown.Kind == studio.Figure && len(shown.Lines) == 1:
 		line := shown.Lines[0]
 		value, below := design.Figure("value", valueText(ctx, line.Value), design.Plain), design.Word("below", wordsText(ctx, line.Below))
-		without := design.Word("currencies", strings.Join(line.Missing, i18n.T(ctx, "web.studio.sep")))
+		without := design.Word("currencies", design.Listed(ctx, line.Missing))
 		out := design.Say("web.studio.says.figure", value, below)
 		switch {
 		case len(line.Missing) == 0:

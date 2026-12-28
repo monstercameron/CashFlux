@@ -82,7 +82,7 @@ func answer(ctx context.Context, s sheet) []design.Sentence {
 		if slices.ContainsFunc(s.Concerns, func(c transactions.Concern) bool { return c.Kind == transactions.ConcernNoRate }) {
 			break // said below, with what to do about it
 		}
-		said = append(said, design.Say("web.transactions.also.rate", design.Word("currencies", strings.Join(a.Missing, ", "))))
+		said = append(said, design.Say("web.transactions.also.rate", design.Word("currencies", design.Listed(ctx, a.Missing))))
 	case transactions.AlsoParts:
 		said = append(said, design.Say("web.transactions.also.parts"))
 	case transactions.AlsoLeftOut, transactions.AlsoLater:
@@ -155,7 +155,7 @@ func monthName(month, today time.Time) string {
 func (p *ledger) attention(ctx context.Context, concern transactions.Concern, canEdit bool) design.Attention {
 	key := "web.transactions.alert." + string(concern.Kind)
 	out := design.Attention{ID: string(concern.Kind), Tone: design.Watch, Action: widgets.Action{ID: string(concern.Kind), Label: kit.Msg(key + ".do")}}
-	out.Text = design.SayCount(key, concern.Count, design.Word("currencies", strings.Join(concern.Missing, ", ")))
+	out.Text = design.SayCount(key, concern.Count, design.Word("currencies", design.Listed(ctx, concern.Missing)))
 	switch concern.Kind {
 	case transactions.ConcernLimit:
 		out.ID += concern.View.ID
@@ -166,7 +166,7 @@ func (p *ledger) attention(ctx context.Context, concern transactions.Concern, ca
 		textKey := key
 		if len(concern.Spent.Missing) > 0 {
 			textKey = key + ".missing"
-			parts = append(parts, design.Word("currencies", strings.Join(concern.Spent.Missing, ", ")))
+			parts = append(parts, design.Word("currencies", design.Listed(ctx, concern.Spent.Missing)))
 		}
 		out.Text = design.Say(textKey, parts...)
 		if !canEdit {

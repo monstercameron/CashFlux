@@ -7,7 +7,6 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -120,7 +119,7 @@ func advise(ctx context.Context, p credit.Page, card credit.Card, row *design.Ro
 			row.Actions = []widgets.Action{edit("addLimit", card.AccountID)}
 		}
 	case credit.NoRate:
-		row.Note = i18n.T(ctx, "web.credit.noRate", i18n.Str("currencies", strings.Join(card.Missing, ", ")))
+		row.Note = i18n.T(ctx, "web.credit.noRate", i18n.Str("currencies", design.Listed(ctx, card.Missing)))
 		if p.CanEdit {
 			row.Actions = []widgets.Action{{ID: "rate", Label: kit.Msg("web.credit.addRate"), Variant: kit.Outline, Href: "/settings?view=currencies"}}
 		}

@@ -84,7 +84,7 @@ func links(ctx context.Context, p networth.Page, memberID string) []widgets.Acti
 		out = append(out, widgets.Action{ID: "confirm", Label: kit.Lit(design.Plural(ctx, "web.networth.confirm", len(p.Old))), Href: design.ForMember(confirmBalances, memberID)})
 	}
 	if missing := p.Missing; len(missing) > 0 && p.CanEdit {
-		out = append(out, widgets.Action{ID: "rate", Label: kit.Msg("web.networth.rate", i18n.Str("currencies", joinCurrencies(ctx, missing))), Href: currencyRates})
+		out = append(out, widgets.Action{ID: "rate", Label: kit.Msg("web.networth.rate", i18n.Str("currencies", design.Listed(ctx, missing))), Href: currencyRates})
 	}
 	counts := design.Plural(ctx, "web.networth.counts.all", p.InUse)
 	if p.Counted < p.InUse {

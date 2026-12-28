@@ -113,7 +113,7 @@ func (p *page) saysMerge(ctx context.Context, m merge) ([]design.Sentence, error
 func saysTax(ctx context.Context, shift categories.TaxShift) []design.Sentence {
 	switch {
 	case len(shift.Missing) > 0:
-		return []design.Sentence{design.Say("web.categories.merge.tax", design.Word("currencies", strings.Join(shift.Missing, i18n.T(ctx, "web.categories.sep"))))}
+		return []design.Sentence{design.Say("web.categories.merge.tax", design.Word("currencies", design.Listed(ctx, shift.Missing)))}
 	case shift.Adds != nil:
 		return []design.Sentence{design.Say("web.categories.merge.taxMore", design.Word("amount", design.AmountText(*shift.Adds)))}
 	case shift.Drops != nil:

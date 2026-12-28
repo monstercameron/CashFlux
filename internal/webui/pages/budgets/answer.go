@@ -218,7 +218,7 @@ func planned(ctx context.Context, page budgets.Page) []design.Sentence {
 		}
 		return []design.Sentence{say("flex.none")}
 	case budgets.NoRates:
-		return []design.Sentence{say("unknown", design.Word("currencies", joinWords(ctx, o.Left.Missing)))}
+		return []design.Sentence{say("unknown", design.Word("currencies", design.Listed(ctx, o.Left.Missing)))}
 	}
 	return nil
 }
@@ -237,7 +237,7 @@ func partial(ctx context.Context, page budgets.Page) []design.Sentence {
 		return nil
 	}
 	slices.Sort(missing)
-	return []design.Sentence{say("partial", design.Word("currencies", joinWords(ctx, slices.Compact(missing))))}
+	return []design.Sentence{say("partial", design.Word("currencies", design.Listed(ctx, slices.Compact(missing))))}
 }
 
 // unplanned is about the income without a job. That more was given out than comes in is said below,
@@ -274,7 +274,7 @@ func (p *plan) need(ctx context.Context, c budgets.Concern, page budgets.Page) (
 	out := design.Attention{ID: "need-" + string(c.Kind) + "-" + c.BudgetID, Tone: design.Watch}
 	parts := []design.Part{
 		design.Word("budget", c.Budget), design.Figure("amount", design.AmountText(c.Amount), design.Plain),
-		design.Word("day", design.Day(ctx, c.Day, page.Today)), design.Word("month", design.Month(c.Day)), design.Word("currencies", joinWords(ctx, c.Missing)),
+		design.Word("day", design.Day(ctx, c.Day, page.Today)), design.Word("month", design.Month(c.Day)), design.Word("currencies", design.Listed(ctx, c.Missing)),
 	}
 	act := func(key string, href string, aria kit.Text) {
 		id := "act-" + string(c.Kind)

@@ -3,8 +3,11 @@
 package design
 
 import (
+	"context"
 	"regexp"
 	"strings"
+
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 )
 
 // soundsLikeI finds a name that begins with the sound of a Spanish "i": Internet, Impuestos, Hipoteca. Hielo and
@@ -20,4 +23,13 @@ func Joined(sentence, last string) string {
 		return sentence
 	}
 	return strings.Replace(sentence, " y "+last, " e "+last, 1)
+}
+
+// Listed writes several names in a sentence: "EUR, MXN and THB".
+func Listed(ctx context.Context, names []string) string {
+	if len(names) < 2 {
+		return strings.Join(names, "")
+	}
+	last := len(names) - 1
+	return Joined(i18n.T(ctx, "web.list.and", i18n.Str("some", strings.Join(names[:last], i18n.T(ctx, "web.list.sep"))), i18n.Str("last", names[last])), names[last])
 }

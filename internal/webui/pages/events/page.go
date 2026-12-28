@@ -7,7 +7,6 @@ package events
 
 import (
 	"context"
-	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -141,7 +140,7 @@ func leftOut(ctx context.Context, total kernel.Total) []design.Sentence {
 	if total.Complete() {
 		return nil
 	}
-	return []design.Sentence{design.Say("web.events.answer.partial", design.Word("currencies", strings.Join(total.Missing, i18n.T(ctx, "web.events.sep"))))}
+	return []design.Sentence{design.Say("web.events.answer.partial", design.Word("currencies", design.Listed(ctx, total.Missing)))}
 }
 
 func register(ctx context.Context, page rx.Getter[events.Page], open, choose func(string) func()) h.Node {

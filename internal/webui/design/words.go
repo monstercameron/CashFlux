@@ -189,7 +189,7 @@ func ValueText(ctx context.Context, value any) string {
 		if len(v.Missing) == 0 {
 			return FullAmount(v.Amount)
 		}
-		return FullAmount(v.Amount) + " " + i18n.T(ctx, "web.total.missing", i18n.Str("currencies", strings.Join(v.Missing, ", ")))
+		return FullAmount(v.Amount) + " " + i18n.T(ctx, "web.total.missing", i18n.Str("currencies", Listed(ctx, v.Missing)))
 	case money.Rate:
 		return RateText(v)
 	case time.Time:

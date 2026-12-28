@@ -33,7 +33,7 @@ func (p *page) stands(ctx context.Context, g goals.Goal) []design.Sentence {
 	var out []design.Sentence
 	switch {
 	case g.Standing == goals.Unknown:
-		return []design.Sentence{design.Say("web.goals.row.rate", design.Word("currencies", strings.Join(g.Missing, i18n.T(ctx, "web.goals.sep"))))}
+		return []design.Sentence{design.Say("web.goals.row.rate", design.Word("currencies", design.Listed(ctx, g.Missing)))}
 	case g.Pays != nil:
 		out = append(out, say("paid"))
 	case g.Measure == goals.Money:

@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -177,7 +176,7 @@ func wouldMove(ctx context.Context, move investments.Move) []design.Sentence {
 func heldWorth(ctx context.Context, w investments.HeldWorth) string {
 	var missing []string
 	if len(w.Missing) > 0 {
-		missing = append(missing, i18n.T(ctx, "web.investments.move.noRate", i18n.Str("currencies", joinCurrencies(ctx, w.Missing))))
+		missing = append(missing, i18n.T(ctx, "web.investments.move.noRate", i18n.Str("currencies", design.Listed(ctx, w.Missing))))
 	}
 	if w.NoValue > 0 {
 		missing = append(missing, design.Plural(ctx, "web.investments.move.noValue", w.NoValue))
@@ -185,7 +184,7 @@ func heldWorth(ctx context.Context, w investments.HeldWorth) string {
 	if len(missing) == 0 {
 		return exact(w.Amount)
 	}
-	note := strings.Join(missing, i18n.T(ctx, "web.investments.sep"))
+	note := design.Listed(ctx, missing)
 	if w.Amount.IsZero() {
 		return note
 	}

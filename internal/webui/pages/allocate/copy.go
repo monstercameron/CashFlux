@@ -8,7 +8,6 @@ import "github.com/monstercameron/GoWebFrameWerks/i18n"
 var Copy = i18n.Catalog{
 	Messages: map[string]string{
 		"web.allocate.title":         "Allocate",
-		"web.allocate.sep":           ", ",
 		"web.allocate.ask":           "Ask the assistant",
 		"web.allocate.more.goals":    "Goals",
 		"web.allocate.more.studio":   "Studio",

@@ -134,10 +134,10 @@ func TestAnswers(t *testing.T) {
 
 func TestAnswersTheExamplesDoNotHave(t *testing.T) {
 	for want, answer := range map[string]loans.Answer{
-		"Add what is missing to see when your loans are paid off.":                 {Case: loans.NoneEnd, Count: 2},
-		"They cost no interest.":                                                   {Case: loans.AllEnd, Count: 2, Known: 2},
-		"Until then your 1 loan costs $12 in interest.":                            {Case: loans.AllEnd, Count: 1, Known: 1, Interest: kernel.Total{Amount: money.New(12_00, "USD")}},
-		"That leaves out interest in CHF, ISK, because there is no exchange rate.": {Case: loans.SomeEnd, Count: 3, Known: 2, Interest: kernel.Total{Missing: []string{"CHF", "ISK"}}},
+		"Add what is missing to see when your loans are paid off.":                    {Case: loans.NoneEnd, Count: 2},
+		"They cost no interest.":                                                      {Case: loans.AllEnd, Count: 2, Known: 2},
+		"Until then your 1 loan costs $12 in interest.":                               {Case: loans.AllEnd, Count: 1, Known: 1, Interest: kernel.Total{Amount: money.New(12_00, "USD")}},
+		"That leaves out interest in CHF and ISK, because there is no exchange rate.": {Case: loans.SomeEnd, Count: 3, Known: 2, Interest: kernel.Total{Missing: []string{"CHF", "ISK"}}},
 	} {
 		t.Run(want, func(t *testing.T) {
 			says(t, open(t, changing(func(p *loans.Page) error { p.Answer = answer; return nil }), ""), want)

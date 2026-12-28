@@ -86,7 +86,7 @@ func links(ctx context.Context, p investments.Page) []widgets.Action {
 		out = append(out, widgets.Action{ID: "check", Label: kit.Lit(design.Plural(ctx, "web.investments.check", o.OldBalances)), Href: confirmBalances})
 	}
 	if missing := p.Opening.Worth.Missing; len(missing) > 0 {
-		out = append(out, widgets.Action{ID: "rate", Label: kit.Msg("web.investments.rate", i18n.Str("currencies", joinCurrencies(ctx, missing))), Href: currencyRates})
+		out = append(out, widgets.Action{ID: "rate", Label: kit.Msg("web.investments.rate", i18n.Str("currencies", design.Listed(ctx, missing))), Href: currencyRates})
 	}
 	return out
 }

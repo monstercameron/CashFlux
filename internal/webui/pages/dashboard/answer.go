@@ -123,7 +123,7 @@ func answer(ctx context.Context, s sheet) []design.Sentence {
 		amount = money.Left.Amount
 	}
 	if missing := design.Together(money.Cash.Missing, money.Overdrawn.Missing); money.State == dashboard.Unknown && len(missing) > 0 {
-		return []design.Sentence{design.Say("web.dashboard.answer.noRate", design.Word("currencies", joined(ctx, missing)))}
+		return []design.Sentence{design.Say("web.dashboard.answer.noRate", design.Word("currencies", design.Listed(ctx, missing)))}
 	}
 	owed := money.BillsTotal
 	out := []design.Sentence{design.Say(key,
@@ -177,7 +177,7 @@ func leftOut(ctx context.Context, currencies []string) *design.Sentence {
 	if len(currencies) == 0 {
 		return nil
 	}
-	s := design.Say("web.dashboard.missing", design.Word("currencies", joined(ctx, currencies)))
+	s := design.Say("web.dashboard.missing", design.Word("currencies", design.Listed(ctx, currencies)))
 	return &s
 }
 

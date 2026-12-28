@@ -198,7 +198,7 @@ func TestAnswer(t *testing.T) {
 		"event":     {transactions.Answer{Case: transactions.OneEvent, Count: 2, Spent: total(300)}, about(transactions.AboutEvent), []string{"2 transactions belong to Lisbon, $3 in all."}},
 		"found one": {transactions.Answer{Case: transactions.FoundSpent, Count: 1, Spent: total(300)}, nil, []string{"1 transaction matches.", "You spent $3 on it."}},
 		"found":     {transactions.Answer{Case: transactions.FoundBoth, Count: 4, Spent: total(300), In: total(100)}, nil, []string{"4 transactions match.", "$3 went out and $1 came in."}},
-		"no rate":   {transactions.Answer{Case: transactions.OnlySpent, Spent: total(5000), Also: transactions.AlsoNoRate, Missing: []string{"CHF", "SEK"}}, nil, []string{"That leaves out amounts in CHF, SEK, which have no exchange rate."}},
+		"no rate":   {transactions.Answer{Case: transactions.OnlySpent, Spent: total(5000), Also: transactions.AlsoNoRate, Missing: []string{"CHF", "SEK"}}, nil, []string{"That leaves out amounts in CHF and SEK, which have no exchange rate."}},
 		"later":     {transactions.Answer{Case: transactions.OnlySpent, Spent: total(5000), Also: transactions.AlsoLater, AlsoCount: 2}, nil, []string{"2 more are dated later and not counted yet."}},
 		"left out":  {transactions.Answer{Case: transactions.OnlySpent, Spent: total(5000), Also: transactions.AlsoLeftOut, AlsoCount: 1}, nil, []string{"1 more is listed but left out of your reports."}},
 	} {

@@ -341,7 +341,7 @@ func comesTo(ctx context.Context, plan budgets.Proposal) []design.Sentence {
 	}
 	missing := slices.Sorted(slices.Values(slices.Concat(plan.Total.Missing, plan.Income.Missing)))
 	if len(missing) > 0 {
-		out = append(out, design.Say("web.budgets.answer.partial", design.Word("currencies", joinWords(ctx, slices.Compact(missing)))))
+		out = append(out, design.Say("web.budgets.answer.partial", design.Word("currencies", design.Listed(ctx, slices.Compact(missing)))))
 	}
 	return out
 }
@@ -373,7 +373,7 @@ func (v *planner) rows(ctx context.Context, t *rx.Track, got proposed) []design.
 			line.Note = design.Use(ctx).Problem(&kernel.InvalidError{Problems: []kernel.Problem{prob}})
 			line.NoteTone = design.Bad
 		case len(row.Missing) > 0:
-			line.Note, line.NoteTone = i18n.T(ctx, "web.budgets.row.rate", i18n.Str("currencies", joinWords(ctx, row.Missing))), design.Watch
+			line.Note, line.NoteTone = i18n.T(ctx, "web.budgets.row.rate", i18n.Str("currencies", design.Listed(ctx, row.Missing))), design.Watch
 		case row.TakesRest:
 			line.Worked, line.Note = true, i18n.T(ctx, "web.budgets.next.takesRest")
 		case row.Running:

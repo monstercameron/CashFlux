@@ -114,7 +114,7 @@ func TestEveryAnswer(t *testing.T) {
 			score(30, health.Weak, health.PaymentsFactor)(p)
 			p.Payments.Case = health.PaysFromNothing
 		}, "The biggest gap: debts ask for $560 a month, and nothing has come in lately."},
-		"no rate": {func(p *health.Page) { p.Missing = []string{"CHF", "NOK"} }, "and that is good. Amounts in CHF, NOK are not part of that, because they have no exchange rate. The biggest gap: your cash"},
+		"no rate": {func(p *health.Page) { p.Missing = []string{"CHF", "NOK"} }, "and that is good. Amounts in CHF and NOK are not part of that, because they have no exchange rate. The biggest gap: your cash"},
 		"too early": {func(p *health.Page) { p.Score, p.Ready = nil, on(12, 23).AddDate(0, 0, 9) },
 			"Your first score comes after a whole month of records: Jan 1, 2027."},
 		"too little": {func(p *health.Page) { p.Score = nil }, "There is too little here for a score yet. It needs at least two of the lines below."},

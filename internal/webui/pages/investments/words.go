@@ -84,12 +84,8 @@ func tenths(n int64) string {
 
 func percent(n int64) string { return strconv.FormatInt(n, 10) }
 
-func joinCurrencies(ctx context.Context, codes []string) string {
-	return strings.Join(codes, i18n.T(ctx, "web.investments.sep"))
-}
-
 func currencies(ctx context.Context, codes []string) design.Part {
-	return design.Word("currencies", joinCurrencies(ctx, codes))
+	return design.Word("currencies", design.Listed(ctx, codes))
 }
 
 func absOrSame(m money.Money) money.Money {

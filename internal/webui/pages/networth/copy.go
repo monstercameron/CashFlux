@@ -175,7 +175,6 @@ var Copy = i18n.Catalog{
 		"web.networth.counts.noRate":    "No exchange rate for {currency}",
 		"web.networth.counts.rate":      "Add rate",
 		"web.networth.counts.rateOf":    "Add rate for {name}",
-		"web.networth.sep":              ", ",
 		"web.networth.counts.weighs":    "Weighs the most",
 		"web.networth.counts.largest":   "{account} is {percent}% of what you own, so its value matters most.",
 		"web.networth.counts.other":     "Other currencies",

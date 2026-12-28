@@ -56,7 +56,7 @@ func amount(name string, m money.Money) design.Part { return design.Word(name, w
 func month(name string, day time.Time) design.Part { return design.Word(name, design.Month(day)) }
 
 func currencies(ctx context.Context, codes []string) design.Part {
-	return design.Word("currencies", strings.Join(codes, msg(ctx, "sep")))
+	return design.Word("currencies", design.Listed(ctx, codes))
 }
 
 // partial adds that a figure is not complete. Such a figure must not look as if it were.
@@ -77,7 +77,7 @@ func links(ctx context.Context, canEdit bool, missing []string, more ...widgets.
 }
 
 func addRate(ctx context.Context, missing []string) widgets.Action {
-	return widgets.Action{ID: "rate", Label: kit.Lit(msg(ctx, "rate", i18n.Str("currencies", strings.Join(missing, msg(ctx, "sep"))))), Href: currencyRates}
+	return widgets.Action{ID: "rate", Label: kit.Lit(msg(ctx, "rate", i18n.Str("currencies", design.Listed(ctx, missing)))), Href: currencyRates}
 }
 
 // withoutRate is the answer when nothing can be worked out until there is a rate.

@@ -204,7 +204,7 @@ func (r *report) stepRecord(ctx context.Context, now rx.Getter[partial], close f
 			}
 			out := []design.Sentence{design.Say(key, design.Figure("amount", whole(kept), design.Plain))}
 			if codes := design.Together(p.In.Missing, p.Out.Missing, step.InMissing, step.OutMissing); len(codes) > 0 {
-				out = append(out, design.Say("web.reports.because.missing", design.Word("currencies", currencies(ctx, codes))))
+				out = append(out, design.Say("web.reports.because.missing", design.Word("currencies", design.Listed(ctx, codes))))
 			}
 			return out
 		},

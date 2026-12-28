@@ -4,7 +4,6 @@ package credit
 
 import (
 	"context"
-	"strings"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
@@ -19,28 +18,28 @@ const maxConcerns = 3
 
 // opening is what the view says first. That this is no credit score stands there with every figure.
 func opening(ctx context.Context, p credit.Page) *design.Opening {
-	return &design.Opening{Answer: append(sentences(p), design.Say("web.credit.note")), Attention: attention(ctx, p)}
+	return &design.Opening{Answer: append(sentences(ctx, p), design.Say("web.credit.note")), Attention: attention(ctx, p)}
 }
 
 // sentences are the answer: how much is used, and what brings it down. What the figure leaves out
 // takes the place of the second sentence.
-func sentences(p credit.Page) []design.Sentence {
+func sentences(ctx context.Context, p credit.Page) []design.Sentence {
 	a := p.Answer
 	say := func(key string, parts ...design.Part) design.Sentence {
 		return design.Say(whose(p, "web.credit.answer."+key), append(parts, design.Word("member", p.Member))...)
 	}
-	partial := design.Say("web.credit.answer.partial", missing(a.Missing))
+	partial := design.Say("web.credit.answer.partial", missing(ctx, a.Missing))
 	switch a.Case {
 	case credit.Unknown:
 		return []design.Sentence{design.Say("web.credit.answer.unknown", design.Word("card", a.Card))}
 	case credit.NeedsRate:
-		return []design.Sentence{say("needsRate", missing(a.Missing))}
+		return []design.Sentence{say("needsRate", missing(ctx, a.Missing))}
 	case credit.Nothing:
 		return []design.Sentence{say("nothing")}
 	case credit.NoLimits:
 		owed := say("noLimits", design.Figure("amount", design.AmountText(a.Owed.Amount), design.Plain))
 		if len(a.Owed.Missing) > 0 {
-			return []design.Sentence{owed, design.Say("web.credit.answer.partial", missing(a.Owed.Missing))}
+			return []design.Sentence{owed, design.Say("web.credit.answer.partial", missing(ctx, a.Owed.Missing))}
 		}
 		return []design.Sentence{owed, say("addLimits")}
 	}
@@ -98,6 +97,6 @@ func whose(p credit.Page, key string) string {
 	return key + ".member"
 }
 
-func missing(currencies []string) design.Part {
-	return design.Word("currencies", strings.Join(currencies, ", "))
+func missing(ctx context.Context, currencies []string) design.Part {
+	return design.Word("currencies", design.Listed(ctx, currencies))
 }

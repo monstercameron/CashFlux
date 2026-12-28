@@ -5,7 +5,6 @@ package assistant
 import (
 	"cmp"
 	"context"
-	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
@@ -86,7 +85,7 @@ func attention(service assistant.Service) []design.Attention {
 }
 
 func findingsAnswer(ctx context.Context, start assistant.Page) ([]design.Sentence, []widgets.Action) {
-	currencies := strings.Join(start.Unchecked, i18n.T(ctx, "web.assistant.sep"))
+	currencies := design.Listed(ctx, start.Unchecked)
 	switch {
 	case start.Findings > 0 && start.First != nil:
 		see := kit.Msg("web.assistant.answer.see")
@@ -123,7 +122,7 @@ func monthAnswer(ctx context.Context, now assistant.Insights) []design.Sentence 
 			key = "web.assistant.month.uncompared"
 		case len(m.BeforeMissing) > 0:
 			key = "web.assistant.month.uncompared.before"
-			beforeMissing = strings.Join(m.BeforeMissing, i18n.T(ctx, "web.assistant.sep"))
+			beforeMissing = design.Listed(ctx, m.BeforeMissing)
 		}
 	}
 	out := []design.Sentence{design.Say(key,
@@ -133,7 +132,7 @@ func monthAnswer(ctx context.Context, now assistant.Insights) []design.Sentence 
 		out = append(out, design.Say(mover, design.Word("category", cmp.Or(m.Mover, i18n.T(ctx, "web.assistant.month.noCategory")))))
 	}
 	if len(m.Spent.Missing) > 0 {
-		out = append(out, design.Say("web.assistant.month.missing", design.Word("currencies", strings.Join(m.Spent.Missing, i18n.T(ctx, "web.assistant.sep")))))
+		out = append(out, design.Say("web.assistant.month.missing", design.Word("currencies", design.Listed(ctx, m.Spent.Missing))))
 	}
 	return out
 }

@@ -82,7 +82,7 @@ func TestRowTexts(t *testing.T) {
 		Facts: []design.Fact{{Text: "Over its limit", Tone: design.Bad}, {Text: "For Maria"}},
 		Total: &kernel.Total{Amount: money.New(120050, "USD"), Missing: []string{"CHF", "JPY"}}}
 	s, rows, _ := drawRows(t, "/t", row)
-	for _, want := range []string{"Swiss fund", "Two holdings", "Last confirmed Nov 2", "Over its limit", "For Maria", "$1,200.50", "Without CHF, JPY, which have no exchange rate"} {
+	for _, want := range []string{"Swiss fund", "Two holdings", "Last confirmed Nov 2", "Over its limit", "For Maria", "$1,200.50", "Without CHF and JPY, which have no exchange rate"} {
 		if !strings.Contains(s.Text(), want) {
 			t.Errorf("%q is missing from %q", want, s.Text())
 		}

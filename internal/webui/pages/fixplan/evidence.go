@@ -5,7 +5,6 @@ package fixplan
 import (
 	"context"
 	"strconv"
-	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -38,7 +37,7 @@ func evidence(step rx.Getter[fixplan.Step], canEdit bool) part {
 				if len(cash.Missing) > 0 {
 					return i18n.T(ctx, "web.fixplan.ask.cash.missing",
 						i18n.Str("amount", design.AmountText(cash.Amount)),
-						i18n.Str("currencies", missingCurrencies(ctx, cash.Missing)))
+						i18n.Str("currencies", design.Listed(ctx, cash.Missing)))
 				}
 				return i18n.T(ctx, "web.fixplan.ask.cash", i18n.Str("amount", design.AmountText(cash.Amount)))
 			}))
@@ -167,17 +166,13 @@ func savings(ctx context.Context, s rx.Getter[fixplan.Savings], kind fixplan.Ste
 	})
 }
 
-func missingCurrencies(ctx context.Context, missing []string) string {
-	return strings.Join(missing, i18n.T(ctx, "web.fixplan.sep"))
-}
-
 // have is what there is of a target.
 func have(ctx context.Context, s fixplan.Savings) string {
 	if len(s.Cash.Missing) > 0 {
 		return i18n.T(ctx, "web.fixplan.have.missing",
 			i18n.Str("cash", design.AmountText(s.Cash.Amount)),
 			i18n.Str("target", design.AmountText(newest(s.Target))),
-			i18n.Str("currencies", missingCurrencies(ctx, s.Cash.Missing)))
+			i18n.Str("currencies", design.Listed(ctx, s.Cash.Missing)))
 	}
 	return i18n.T(ctx, "web.fixplan.have", i18n.Str("cash", design.AmountText(s.Cash.Amount)), i18n.Str("target", design.AmountText(newest(s.Target))))
 }

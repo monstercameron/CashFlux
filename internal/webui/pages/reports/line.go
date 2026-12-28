@@ -143,7 +143,7 @@ func lineAnswer(ctx context.Context, p reports.Page, d reports.Detail) []design.
 	case d.Count == 0:
 		return []design.Sentence{design.Say("web.reports.nothing")}
 	case len(d.Missing) > 0 && d.Line.Amount.IsZero():
-		return []design.Sentence{design.Say("web.reports.row.noRates", design.Word("currencies", currencies(ctx, d.Missing)))}
+		return []design.Sentence{design.Say("web.reports.row.noRates", design.Word("currencies", design.Listed(ctx, d.Missing)))}
 	case d.Income:
 		key = "income"
 	case d.Line.Change != nil && d.Line.Change.Way == reports.Fresh && len(d.BeforeMissing) > 0:
@@ -157,7 +157,7 @@ func lineAnswer(ctx context.Context, p reports.Page, d reports.Detail) []design.
 	}
 	out := []design.Sentence{design.Say("web.reports.row."+key, parts...)}
 	if codes := lineLeftOut(d); len(codes) > 0 {
-		out = append(out, design.Say("web.reports.because.missing", design.Word("currencies", currencies(ctx, codes))))
+		out = append(out, design.Say("web.reports.because.missing", design.Word("currencies", design.Listed(ctx, codes))))
 	}
 	return out
 }

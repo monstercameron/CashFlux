@@ -117,13 +117,13 @@ func figures(ctx context.Context, c categories.Category) design.Row {
 		out.Reading = i18n.T(ctx, "web.categories.row.never")
 	default:
 		if unknown(c.Total) {
-			out.Reading = i18n.T(ctx, "web.categories.row.noRate", i18n.Str("currencies", listed(ctx, c.Total.Missing)))
+			out.Reading = i18n.T(ctx, "web.categories.row.noRate", i18n.Str("currencies", design.Listed(ctx, c.Total.Missing)))
 			break
 		}
 		// The page says once what a missing exchange rate means. A row only marks that it has one.
 		out.Total = &kernel.Total{Amount: c.Total.Amount}
 		if !c.Total.Complete() {
-			out.Facts = append(out.Facts, design.Fact{Text: i18n.T(ctx, "web.categories.row.without", i18n.Str("currencies", listed(ctx, c.Total.Missing))), Tone: design.Watch})
+			out.Facts = append(out.Facts, design.Fact{Text: i18n.T(ctx, "web.categories.row.without", i18n.Str("currencies", design.Listed(ctx, c.Total.Missing))), Tone: design.Watch})
 		}
 	}
 	return out
@@ -169,7 +169,7 @@ func (p *page) remove(ctx context.Context, c categories.Category) {
 	p.do.Run(design.RunOpts{
 		Do: func(ctx context.Context) (kernel.Receipt, error) {
 			removed, err := p.area.Remove(ctx, c.ID, c.Stamp)
-			movedUp.Set(listed(ctx, removed.MovedUp))
+			movedUp.Set(design.Listed(ctx, removed.MovedUp))
 			return removed.Receipt, err
 		},
 		Done: kit.Fn(func(t *rx.Track) string {

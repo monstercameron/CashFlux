@@ -91,7 +91,7 @@ func TestAnswers(t *testing.T) {
 		}, "Kim owes $85 on their cards. That leaves out cards in CHF, which have no exchange rate."},
 		{"nothing can be counted", "kim", func(p *credit.Page) {
 			p.Member, p.Answer = "", credit.Answer{Case: credit.NeedsRate, Missing: []string{"CHF", "JPY"}}
-		}, "Add an exchange rate for CHF, JPY to see how much of your limits you use."},
+		}, "Add an exchange rate for CHF and JPY to see how much of your limits you use."},
 		{"a damaged balance", "alex", func(*credit.Page) {}, "The balance of Old Card cannot be worked out."},
 	} {
 		t.Run(test.name, func(t *testing.T) {

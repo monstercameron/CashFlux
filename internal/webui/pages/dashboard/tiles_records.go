@@ -122,13 +122,13 @@ func (p *home) budgetsTile(ctx context.Context) design.Tile {
 			return h.Fragment(p.rows(ctx, "web.dashboard.budgets.title", budgetRows), line(ctx, func(t *rx.Track) *design.Sentence {
 				b := tile(t)
 				if len(b.Unavailable) == 0 && b.Everyday && len(b.Missing) > 0 {
-					says := design.Say("web.dashboard.budgets.partial", design.Word("currencies", joined(ctx, b.Missing)))
+					says := design.Say("web.dashboard.budgets.partial", design.Word("currencies", design.Listed(ctx, b.Missing)))
 					return &says
 				}
 				if len(b.Unavailable) == 0 {
 					return nil
 				}
-				names := design.Word("budgets", joined(ctx, b.Unavailable))
+				names := design.Word("budgets", design.Listed(ctx, b.Unavailable))
 				if b.Everyday {
 					names.Text = design.BudgetName(ctx, budgets.EverydayID, "")
 				}
@@ -136,7 +136,7 @@ func (p *home) budgetsTile(ctx context.Context) design.Tile {
 					says := design.Say("web.dashboard.budgets.lostNoCur", names)
 					return &says
 				}
-				says := design.Say("web.dashboard.budgets.lost", names, design.Word("currencies", joined(ctx, b.Missing)))
+				says := design.Say("web.dashboard.budgets.lost", names, design.Word("currencies", design.Listed(ctx, b.Missing)))
 				return &says
 			}))
 		},

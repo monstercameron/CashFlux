@@ -5,7 +5,6 @@ package allocate
 import (
 	"context"
 	"net/url"
-	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 
@@ -29,7 +28,7 @@ func (p *page) opening(ctx context.Context, s sheet) *design.Opening {
 		return nil
 	}
 	if missing := s.Opening.Missing; len(missing) > 0 {
-		answer = append(answer, design.Say("web.allocate.answer.partial", design.Word("currencies", strings.Join(missing, i18n.T(ctx, "web.allocate.sep")))))
+		answer = append(answer, design.Say("web.allocate.answer.partial", design.Word("currencies", design.Listed(ctx, missing))))
 	}
 	out := &design.Opening{Answer: answer}
 	if s.UnlinkedGoals != nil && s.UnlinkedGoals.IsPositive() {

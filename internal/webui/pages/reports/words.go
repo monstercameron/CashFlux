@@ -41,10 +41,6 @@ func pair(ctx context.Context, first, second string) string {
 	return i18n.T(ctx, "web.reports.pair", i18n.Str("first", first), i18n.Str("second", second))
 }
 
-func currencies(ctx context.Context, codes []string) string {
-	return strings.Join(codes, i18n.T(ctx, "web.reports.sep"))
-}
-
 // negOrSame returns the negated amount using NegChecked.
 func negOrSame(m money.Money) money.Money {
 	if neg, err := m.NegChecked(); err == nil {
@@ -183,7 +179,7 @@ func missing(ctx context.Context, total kernel.Total) string {
 	if len(total.Missing) == 0 {
 		return ""
 	}
-	return i18n.Plural(ctx, "web.reports.missing", float64(len(total.Missing)), i18n.Str("currencies", currencies(ctx, total.Missing)))
+	return i18n.Plural(ctx, "web.reports.missing", float64(len(total.Missing)), i18n.Str("currencies", design.Listed(ctx, total.Missing)))
 }
 
 // says is a paragraph in a panel or a drawer, drawn again when its words or the language change.

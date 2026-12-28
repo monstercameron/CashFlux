@@ -84,7 +84,7 @@ func went(ctx context.Context, d categories.Details) []design.Sentence {
 		out = append(out, design.Say("web.categories.one.own", design.Word("amount", design.FullAmount(d.Own.Amount)), name))
 	}
 	if !d.Total.Complete() {
-		out = append(out, design.Say("web.categories.answer.rate", design.Word("currencies", listed(ctx, d.Total.Missing))))
+		out = append(out, design.Say("web.categories.answer.rate", design.Word("currencies", design.Listed(ctx, d.Total.Missing))))
 	}
 	return out
 }

@@ -239,7 +239,7 @@ func inked(ctx context.Context, days []transactions.DaySum) []design.StripDay {
 		out[i] = design.StripDay{Day: day.Day, Amount: day.Spent.Amount}
 		var missing []string
 		if !day.Spent.Complete() && day.Spent.Amount.IsZero() {
-			out[i].Open = i18n.T(ctx, "web.transactions.strip.noRate", i18n.Str("currencies", strings.Join(day.Spent.Missing, ", ")))
+			out[i].Open = i18n.T(ctx, "web.transactions.strip.noRate", i18n.Str("currencies", design.Listed(ctx, day.Spent.Missing)))
 		} else {
 			missing = append(missing, day.Spent.Missing...)
 		}
@@ -255,7 +255,7 @@ func inked(ctx context.Context, days []transactions.DaySum) []design.StripDay {
 		}
 		if len(missing) > 0 {
 			slices.Sort(missing)
-			note = append(note, i18n.T(ctx, "web.transactions.strip.without", i18n.Str("currencies", strings.Join(missing, ", "))))
+			note = append(note, i18n.T(ctx, "web.transactions.strip.without", i18n.Str("currencies", design.Listed(ctx, missing))))
 		}
 		if len(note) == 1 {
 			out[i].Note = note[0]

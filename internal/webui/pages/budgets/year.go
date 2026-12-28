@@ -88,10 +88,10 @@ func yearAnswer(ctx context.Context, year budgets.Year) *design.Opening {
 	out := &design.Opening{Answer: []design.Sentence{design.Say("web.budgets.year.answer", design.Word("year", yearName(year)),
 		design.Word("planned", design.AmountText(year.Planned)), design.Figure("spent", design.AmountText(year.Spent), design.Plain))}}
 	if len(year.LeftOut) > 0 {
-		out.Answer = append(out.Answer, design.Say("web.budgets.year.left", design.Word("budgets", joinWords(ctx, year.LeftOut))))
+		out.Answer = append(out.Answer, design.Say("web.budgets.year.left", design.Word("budgets", design.Listed(ctx, year.LeftOut))))
 	}
 	if len(year.Missing) > 0 {
-		out.Answer = append(out.Answer, design.Say("web.budgets.year.missing", design.Word("currencies", joinWords(ctx, year.Missing))))
+		out.Answer = append(out.Answer, design.Say("web.budgets.year.missing", design.Word("currencies", design.Listed(ctx, year.Missing))))
 	}
 	return out
 }

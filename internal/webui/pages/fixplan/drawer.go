@@ -137,7 +137,7 @@ func where(ctx context.Context, step fixplan.Step, p fixplan.Page) []design.Sent
 
 func whereHave(ctx context.Context, cash kernel.Total) design.Sentence {
 	if len(cash.Missing) > 0 {
-		return design.Say("web.fixplan.where.have.missing", figure("amount", cash.Amount), design.Word("currencies", missingCurrencies(ctx, cash.Missing)))
+		return design.Say("web.fixplan.where.have.missing", figure("amount", cash.Amount), design.Word("currencies", design.Listed(ctx, cash.Missing)))
 	}
 	return design.Say("web.fixplan.where.have", figure("amount", cash.Amount))
 }

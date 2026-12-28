@@ -5,10 +5,7 @@ package recurring
 import (
 	"context"
 	"net/url"
-	"strings"
 	"time"
-
-	"github.com/monstercameron/GoWebFrameWerks/i18n"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
@@ -146,7 +143,7 @@ func answer(ctx context.Context, s sheet) []design.Sentence {
 	switch o.Case {
 	case recurring.CaseNoCash:
 		if len(o.Missing) > 0 {
-			return append(out, design.Say("web.recurring.answer.noRate", design.Word("currencies", strings.Join(o.Missing, i18n.T(ctx, "web.recurring.sep")))))
+			return append(out, design.Say("web.recurring.answer.noRate", design.Word("currencies", design.Listed(ctx, o.Missing))))
 		}
 		out = append(out, design.Say("web.recurring.answer.noCash"))
 	case recurring.CaseNothingDue:
@@ -169,7 +166,7 @@ func answer(ctx context.Context, s sheet) []design.Sentence {
 		out = append(out, design.Say("web.recurring.answer.enough", until, amount(design.AmountText(o.Low.Amount), design.Plain)))
 	}
 	if len(o.Missing) > 0 {
-		out = append(out, design.Say("web.recurring.answer.missing", design.Word("currencies", strings.Join(o.Missing, i18n.T(ctx, "web.recurring.sep")))))
+		out = append(out, design.Say("web.recurring.answer.missing", design.Word("currencies", design.Listed(ctx, o.Missing))))
 	}
 	return out
 }
@@ -193,7 +190,7 @@ func after(key, bill string, parts ...design.Part) design.Sentence {
 	return design.Say(key+".after", append(parts, design.Word("bill", bill))...)
 }
 
-// missingList returns sorted unique currency codes joined with the localized separator.
+// missingList names the currencies of several lists, each once.
 func missingList(ctx context.Context, lists ...[]string) string {
-	return strings.Join(design.Together(lists...), i18n.T(ctx, "web.recurring.sep"))
+	return design.Listed(ctx, design.Together(lists...))
 }

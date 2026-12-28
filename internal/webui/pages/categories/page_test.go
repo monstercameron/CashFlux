@@ -457,7 +457,7 @@ func TestMergeSaysWhatElseChanges(t *testing.T) {
 		"more for the taxes": {&categories.Effects{Tax: categories.TaxShift{Adds: drops}},
 			[]string{"Your tax-deductible spending this year goes up by $123.45."}, "move."},
 		"without a rate": {&categories.Effects{Tax: categories.TaxShift{Missing: []string{"CHF", "SEK"}}},
-			[]string{"This also changes your tax-deductible spending this year. By how much is not known without an exchange rate for CHF, SEK."}, "goes up"},
+			[]string{"This also changes your tax-deductible spending this year. By how much is not known without an exchange rate for CHF and SEK."}, "goes up"},
 		"the examples": {nil, []string{"7 transactions move."}, "These budgets"},
 	} {
 		t.Run(name, func(t *testing.T) {

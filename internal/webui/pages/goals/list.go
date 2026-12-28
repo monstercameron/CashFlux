@@ -6,7 +6,6 @@ import (
 	"context"
 	"maps"
 	"slices"
-	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -154,7 +153,7 @@ func (p *page) checkIn(id string) {
 func progress(ctx context.Context, s goals.Page, row goals.Row) string {
 	switch {
 	case row.Standing == goals.Unknown:
-		return i18n.T(ctx, "web.goals.row.rate", with("currencies", strings.Join(row.Missing, i18n.T(ctx, "web.goals.sep"))))
+		return i18n.T(ctx, "web.goals.row.rate", with("currencies", design.Listed(ctx, row.Missing)))
 	case row.Measure == goals.Once:
 		if row.Day.IsZero() {
 			return ""

@@ -117,5 +117,5 @@ func Total(ctx context.Context, total kernel.Total, o AmountOpts) h.Node {
 		return Amount(ctx, o)
 	}
 	return h.Span(Amount(ctx, o), h.T(" "), h.Small(noteStyle.Sheet(),
-		kit.Msg("web.total.missing", i18n.Str("currencies", strings.Join(total.Missing, ", "))).Node(ctx)))
+		kit.Msg("web.total.missing", i18n.Str("currencies", Listed(ctx, total.Missing))).Node(ctx)))
 }

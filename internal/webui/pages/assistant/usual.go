@@ -4,7 +4,6 @@ package assistant
 
 import (
 	"context"
-	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -48,7 +47,7 @@ func (p *page) usualPicture(ctx context.Context, now rx.Getter[assistant.Insight
 					bar := design.PaceBar{ID: s.ID, Name: s.Name, Spent: s.Spent.Amount, Limit: s.Usual, Compare: true,
 						Says: i18n.T(ctx, "web.assistant.usual.says."+string(s.Compared), i18n.Str("amount", design.AmountText(s.Difference)))}
 					if len(s.Spent.Missing) > 0 {
-						bar.Note = i18n.T(ctx, "web.assistant.usual.missing", i18n.Str("currencies", strings.Join(s.Spent.Missing, i18n.T(ctx, "web.assistant.sep"))))
+						bar.Note = i18n.T(ctx, "web.assistant.usual.missing", i18n.Str("currencies", design.Listed(ctx, s.Spent.Missing)))
 					}
 					out = append(out, bar)
 				}

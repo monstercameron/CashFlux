@@ -132,7 +132,7 @@ func (p *home) worthTile(ctx context.Context) design.Tile {
 					if len(without) == 0 {
 						return nil
 					}
-					says := design.SayCount("web.dashboard.worth.without", len(without), design.Word("accounts", joined(ctx, without)))
+					says := design.SayCount("web.dashboard.worth.without", len(without), design.Word("accounts", design.Listed(ctx, without)))
 					return &says
 				}))
 		},
@@ -170,7 +170,7 @@ func sayHousehold(ctx context.Context, w dashboard.Worth) *design.Sentence {
 	}
 	amount := design.Word("amount", design.Whole(w.Household.Amount))
 	if len(w.Household.Missing) > 0 {
-		says := design.Say("web.dashboard.worth.household.partial", amount, design.Word("currencies", joined(ctx, w.Household.Missing)))
+		says := design.Say("web.dashboard.worth.household.partial", amount, design.Word("currencies", design.Listed(ctx, w.Household.Missing)))
 		return &says
 	}
 	says := design.Say("web.dashboard.worth.household", amount)

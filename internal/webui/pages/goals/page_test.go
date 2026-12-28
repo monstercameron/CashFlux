@@ -38,7 +38,7 @@ func TestAnswer(t *testing.T) {
 		"others":            {goals.Opening{Case: goals.OtherKinds, Done: 1, Count: 3}, "1 of 3 goals are done."},
 		"one other":         {goals.Opening{Case: goals.OtherKinds, Done: 0, Count: 1}, "0 of 1 goal is done."},
 		"no rate":           {goals.Opening{Case: goals.NoRate, Amount: total(0, "CHF")}, "Add an exchange rate for CHF to see what your goals need."},
-		"partial":           {goals.Opening{Case: goals.Open, Amount: total(650_00, "CHF", "SEK")}, "That leaves out amounts in CHF, SEK, which have no exchange rate."},
+		"partial":           {goals.Opening{Case: goals.Open, Amount: total(650_00, "CHF", "SEK")}, "That leaves out amounts in CHF and SEK, which have no exchange rate."},
 		"debts beside":      {goals.Opening{Case: goals.Open, Amount: total(650_00), Spendable: usd(250_00), Debts: total(708_65)}, "you can spend $250. Paying off debts takes another $708.65."},
 		"debts counted":     {goals.Opening{Case: goals.Lacking, Amount: total(200_00), Free: usd(400_00), Debts: total(300_00)}, "Your goals need $200 more this month than the $400 that is left after bills. This counts $300 for paying off debts."},
 		"done but debts":    {goals.Opening{Case: goals.Done, Amount: total(650_00), Debts: total(300_00)}, "This month is done: you have set aside $650. Paying off debts takes another $300."},

@@ -5,7 +5,6 @@ package transactions
 import (
 	"context"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/a11y"
@@ -100,7 +99,7 @@ func (p *ledger) month(ctx context.Context, s rx.Getter[sheet], sel *daySelectio
 			if day.Count > 0 {
 				label = design.Plural(ctx, "web.transactions.cal.sum", day.Count, i18n.Str("amount", design.FullAmount(day.Total.Amount)))
 				if len(day.Total.Missing) > 0 {
-					label += ", " + i18n.T(ctx, "web.total.missing", i18n.Str("currencies", strings.Join(day.Total.Missing, ", ")))
+					label += ", " + i18n.T(ctx, "web.total.missing", i18n.Str("currencies", design.Listed(ctx, day.Total.Missing)))
 				}
 			}
 			if isChosen(t, date) {
@@ -145,7 +144,7 @@ func weekText(ctx context.Context, week transactions.DaySum, phone bool) string 
 	}
 	amount := design.Whole(week.Total.Amount)
 	if len(week.Total.Missing) > 0 {
-		amount += " " + i18n.T(ctx, "web.transactions.strip.without", i18n.Str("currencies", strings.Join(week.Total.Missing, ", ")))
+		amount += " " + i18n.T(ctx, "web.transactions.strip.without", i18n.Str("currencies", design.Listed(ctx, week.Total.Missing)))
 	}
 	if !phone {
 		return amount

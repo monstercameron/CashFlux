@@ -67,7 +67,7 @@ func savingsSummary(ctx context.Context, page budgets.Page) []design.Sentence {
 		out = append(out, design.Say("web.budgets.answer.toPlan", design.Figure("amount", design.AmountText(*free), design.Plain)))
 	}
 	if len(page.Saved.Missing) > 0 {
-		out = append(out, design.Say("web.budgets.answer.partial", design.Word("currencies", joinWords(ctx, page.Saved.Missing))))
+		out = append(out, design.Say("web.budgets.answer.partial", design.Word("currencies", design.Listed(ctx, page.Saved.Missing))))
 	}
 	return out
 }

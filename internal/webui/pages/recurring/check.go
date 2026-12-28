@@ -88,7 +88,7 @@ func (p *page) check(ctx context.Context) h.Node {
 		func(ctx context.Context) h.Node {
 			return says(ctx, func(t *rx.Track) []design.Sentence {
 				if rev, _ := p.review.Get(t); len(rev.Missing) > 0 {
-					return []design.Sentence{design.Say("web.recurring.check.missing", design.Word("currencies", missingList(ctx, rev.Missing)))}
+					return []design.Sentence{design.Say("web.recurring.check.missing", design.Word("currencies", design.Listed(ctx, design.Together(rev.Missing))))}
 				}
 				return nil
 			})

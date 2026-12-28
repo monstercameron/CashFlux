@@ -38,7 +38,7 @@ func (p *plan) closing(ctx context.Context) h.Node {
 		}
 		note := i18n.T(ctx, "web.budgets.close.by", i18n.Str("amount", design.AmountText(total.Amount)))
 		if !total.Complete() {
-			note += " " + i18n.T(ctx, "web.budgets.answer.partial", i18n.Str("currencies", joinWords(ctx, total.Missing)))
+			note += " " + i18n.T(ctx, "web.budgets.answer.partial", i18n.Str("currencies", design.Listed(ctx, total.Missing)))
 		}
 		return note
 	}
@@ -174,7 +174,7 @@ func whatIsLeft(ctx context.Context, c budgets.Closing) []string {
 		}
 	}
 	if !c.Left.Complete() {
-		out = append(out, i18n.T(ctx, "web.budgets.answer.partial", i18n.Str("currencies", joinWords(ctx, c.Left.Missing))))
+		out = append(out, i18n.T(ctx, "web.budgets.answer.partial", i18n.Str("currencies", design.Listed(ctx, c.Left.Missing))))
 	}
 	if c.Added.Amount.IsPositive() {
 		say("web.budgets.close.added", c.Added.Amount)

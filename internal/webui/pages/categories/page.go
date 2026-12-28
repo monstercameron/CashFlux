@@ -152,7 +152,7 @@ func (p *page) opening(ctx context.Context, now categories.Page, missing []categ
 	}
 	if len(now.Missing) > 0 {
 		out.Attention = append(out.Attention, design.Attention{
-			ID: "rate", Tone: design.Watch, Text: design.Say("web.categories.answer.rate", design.Word("currencies", listed(ctx, now.Missing))),
+			ID: "rate", Tone: design.Watch, Text: design.Say("web.categories.answer.rate", design.Word("currencies", design.Listed(ctx, now.Missing))),
 			Action: widgets.Action{ID: "addRate", Label: kit.Msg("web.categories.answer.addRate"), Href: "/settings?view=currencies"},
 		})
 	}

@@ -5,7 +5,6 @@ package settings
 import (
 	"context"
 	"slices"
-	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -151,21 +150,12 @@ func incomingSays(ctx context.Context, in settings.Incoming) []design.Sentence {
 		names[i] = compared.Workspace
 	}
 	if len(names) > 0 {
-		out = append(out, design.Say("web.settings.restore.replaces", design.Figure("names", list(ctx, names), design.Plain)), design.Say("web.settings.restore.copy"))
+		out = append(out, design.Say("web.settings.restore.replaces", design.Figure("names", design.Listed(ctx, names), design.Plain)), design.Say("web.settings.restore.copy"))
 	}
 	if len(in.Added) > 0 {
-		out = append(out, design.Say("web.settings.restore.adds", design.Word("names", list(ctx, in.Added))))
+		out = append(out, design.Say("web.settings.restore.adds", design.Word("names", design.Listed(ctx, in.Added))))
 	}
 	return out
-}
-
-// list writes names in a sentence: "Home, Business and Boat".
-func list(ctx context.Context, names []string) string {
-	if len(names) < 2 {
-		return strings.Join(names, "")
-	}
-	last := len(names) - 1
-	return design.Joined(i18n.T(ctx, "web.settings.and", i18n.Str("some", strings.Join(names[:last], i18n.T(ctx, "web.settings.sep"))), i18n.Str("last", names[last])), names[last])
 }
 
 // comparisonRows has a line for each number, now and after. What gets less is said in words.

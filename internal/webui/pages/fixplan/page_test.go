@@ -97,7 +97,7 @@ func TestSentences(t *testing.T) {
 		"Get all of your employer's money first. It is part of your pay.":                   only(fixplan.Step{Kind: fixplan.Match, State: fixplan.ToDo, Answer: fixplan.No}),
 		"Answer 1 question to see what comes first.":                                        only(fixplan.Step{Kind: fixplan.Match, State: fixplan.Ask}),
 		"Add the interest rate of Visa to see what comes next.":                             only(lack(fixplan.Lack{Kind: fixplan.InterestRate, AccountID: "visa", Name: "Visa"})),
-		"Add an exchange rate for CHF, EUR to see what comes next.":                         only(lack(fixplan.Lack{Kind: fixplan.ExchangeRate, Currencies: []string{"CHF", "EUR"}})),
+		"Add an exchange rate for CHF and EUR to see what comes next.":                      only(lack(fixplan.Lack{Kind: fixplan.ExchangeRate, Currencies: []string{"CHF", "EUR"}})),
 		"The next step needs one whole month of your spending. You can see it from Jan 1":   only(lack(fixplan.Lack{Kind: fixplan.Month, From: first})),
 		"The balance of Visa cannot be worked out":                                          only(lack(fixplan.Lack{Kind: fixplan.Balance, AccountID: "visa", Name: "Visa"})),
 		"Add what you spend to see what comes next.":                                        only(lack(fixplan.Lack{Kind: fixplan.Spending})),

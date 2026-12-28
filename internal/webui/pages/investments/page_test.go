@@ -192,7 +192,7 @@ func TestEveryAnswer(t *testing.T) {
 		"no holdings":  {investments.Opening{Way: investments.NoHoldings, Worth: total(100000), LastYear: &year, Months: 12}, "", []string{"In the last 12 months they earned $2,600."}},
 		"lost":         {investments.Opening{Way: investments.NoHoldings, Worth: total(100000), LastYear: &lost, Months: 1}, "", []string{"In the last month they lost $2,600."}},
 		"a rate less":  {investments.Opening{Way: investments.Up, Worth: total(100000, "CHF"), Gain: total(1000)}, "", []string{"That leaves out amounts in CHF, which have no exchange rate.", "Add rate for CHF"}},
-		"no rates":     {investments.Opening{Way: investments.NoRates, Worth: total(0, "CHF", "SEK")}, "", []string{"Add an exchange rate for CHF, SEK to see what your investments are worth."}},
+		"no rates":     {investments.Opening{Way: investments.NoRates, Worth: total(0, "CHF", "SEK")}, "", []string{"Add an exchange rate for CHF and SEK to see what your investments are worth."}},
 		"none counted": {investments.Opening{Way: investments.NoneCounted, Worth: total(0)}, "", []string{"None of these accounts count in your totals."}},
 	} {
 		t.Run(name, func(t *testing.T) {

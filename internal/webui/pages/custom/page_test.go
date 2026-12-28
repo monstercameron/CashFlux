@@ -67,7 +67,7 @@ func TestSentenceAndTiles(t *testing.T) {
 
 func TestSentenceWithoutARate(t *testing.T) {
 	s := open(t, page.Example(), "/p/trip")
-	s.WaitFor("what is left out", has(s, "That leaves out amounts in CHF, ISK, which have no exchange rate."))
+	s.WaitFor("what is left out", has(s, "That leaves out amounts in CHF and ISK, which have no exchange rate."))
 }
 
 func TestSentenceThatCannotBeShown(t *testing.T) {

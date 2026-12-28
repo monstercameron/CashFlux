@@ -54,7 +54,7 @@ func because(ctx context.Context, p networth.Page, c shownChange) string {
 	if c.part {
 		text := i18n.T(ctx, "web.networth.changed.part", i18n.Str("from", design.Day(ctx, c.From, p.Today)), i18n.Str("to", design.Day(ctx, c.To, p.Today)))
 		if len(c.Missing) > 0 {
-			note := i18n.T(ctx, "web.networth.side.partial", i18n.Str("currencies", joinCurrencies(ctx, c.Missing)))
+			note := i18n.T(ctx, "web.networth.side.partial", i18n.Str("currencies", design.Listed(ctx, c.Missing)))
 			return i18n.T(ctx, "web.networth.changed.missing", i18n.Str("title", text), i18n.Str("missing", note))
 		}
 		return text

@@ -156,9 +156,9 @@ func (v *mover) opening(ctx context.Context, t *rx.Track) []design.Sentence {
 			missing = concern.Missing
 		}
 	}
-	out := []design.Sentence{lead, design.Say("web.budgets.move.lead.names", design.Word("budgets", joinWords(ctx, names)))}
+	out := []design.Sentence{lead, design.Say("web.budgets.move.lead.names", design.Word("budgets", design.Listed(ctx, names)))}
 	if len(missing) > 0 {
-		out = append(out, design.Say("web.budgets.answer.partial", design.Word("currencies", joinWords(ctx, missing))))
+		out = append(out, design.Say("web.budgets.answer.partial", design.Word("currencies", design.Listed(ctx, missing))))
 	}
 	return out
 }
@@ -388,7 +388,7 @@ func (v *mover) says(ctx context.Context, d move) ([]design.Sentence, error) {
 		out = append(out, design.Say("web.budgets.move.covered", design.Word("amount", design.AmountText(offer.Total.Amount))))
 	}
 	if len(missing) > 0 {
-		out = append(out, design.Say("web.budgets.answer.partial", design.Word("currencies", joinWords(ctx, missing))))
+		out = append(out, design.Say("web.budgets.answer.partial", design.Word("currencies", design.Listed(ctx, missing))))
 	}
 	return out, nil
 }

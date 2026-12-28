@@ -180,7 +180,7 @@ func TestWave3AMissingFXMergeAndTaxOpening(t *testing.T) {
 		Draft:      reports.TaxDraft{Year: 2026},
 	}
 	s := open(t, taxed{tax: tax}, "/reports?view=tax")
-	sees(t, s, "CHF, EUR, GBP")
+	sees(t, s, "CHF, EUR and GBP")
 
 	p := reports.Page{
 		Today: on(12, 22), CanEdit: true, Span: year,
@@ -191,7 +191,7 @@ func TestWave3AMissingFXMergeAndTaxOpening(t *testing.T) {
 		Answer:        reports.Answer{Case: reports.Alone, Amount: usd(5000), Because: reports.LeavesOut},
 	}
 	s = open(t, fixed{page: p}, "/reports")
-	sees(t, s, "CHF, EUR, GBP, JPY")
+	sees(t, s, "CHF, EUR, GBP and JPY")
 }
 
 func TestTaxEstimateShowsAnnualizationAndNinetyPercent(t *testing.T) {
