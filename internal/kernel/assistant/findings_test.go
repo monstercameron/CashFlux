@@ -139,6 +139,22 @@ func TestFindingsAreRankedByValue(t *testing.T) {
 }
 
 // Two findings with the same title have distinct IDs and can each be attached to a question (#580).
+// Money that will be missing stands before a purchase that was made already, however large that was.
+func TestAnAccountThatRunsShortIsTheFirstFinding(t *testing.T) {
+	h := household(t)
+	gas := domain.Recurring{ID: "gas", Label: "Gas", Amount: usd(-2500), Cadence: domain.CadenceMonthly, NextDue: day(3, 27), AccountID: "small"}
+	kerneltest.Seed(t, h.Fixture, kernel.Accounts, account("small", "Small", domain.TypeChecking, usd(1000)))
+	kerneltest.Seed(t, h.Fixture, kernel.Recurring, gas)
+	kerneltest.Seed(t, h.Fixture, kernel.Transactions, pay("sofa", day(3, 15), "Sofa house", "fun", -150000))
+	var kinds []FactKind
+	for _, f := range h.found(t) {
+		kinds = append(kinds, f.Says.Kind)
+	}
+	if want := []FactKind{FoundShort, FoundLarge}; !slices.Equal(kinds, want) {
+		t.Errorf("found %q, want %q", kinds, want)
+	}
+}
+
 func TestFindingsWithTheSameNameHaveDistinctIDs(t *testing.T) {
 	h := household(t)
 	kerneltest.Seed(t, h.Fixture, kernel.Recurring,

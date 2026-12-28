@@ -158,13 +158,15 @@ func (b *books) computeFindings() (found, error) {
 	return found{list: grouped(all), unchecked: unchecked}, err
 }
 
-// level says what is worse: money that may be lost, what is late, and the rest.
+// level says what is worse: money that will be missing, as on Home and Bills, money that may be lost, what is late, and
+// the rest.
 var level = map[FactKind]int{
-	FoundDuplicate: 0, FoundLarge: 0, FoundNew: 0, FoundDearer: 0, FoundFee: 0, FoundShort: 0, FoundMoved: 0,
-	FoundUnpaid: 1, FoundOldBalance: 2, FoundUnsorted: 2,
+	FoundShort:     0,
+	FoundDuplicate: 1, FoundLarge: 1, FoundNew: 1, FoundDearer: 1, FoundFee: 1, FoundMoved: 1,
+	FoundUnpaid: 2, FoundOldBalance: 3, FoundUnsorted: 3,
 }
 
-// rank sorts findings: money that may be lost, then what is late, and in each the larger amount.
+// rank sorts findings by their level, and in each the larger amount first.
 func (b *books) rank(list []Finding) error {
 	size := map[string]int64{}
 	for _, f := range list {
