@@ -116,6 +116,8 @@ func why(ctx context.Context, s sheet, place allocation.Place) string {
 		return i18n.T(ctx, "web.allocate.why.goal", amount("amount", *place.Lacks), day(ctx, "day", s, place.Day))
 	case place.Kind == allocation.Goal && place.Lacks != nil:
 		return i18n.T(ctx, "web.allocate.why.goalOpen", amount("amount", *place.Lacks))
+	case place.Overdrawn != nil:
+		return i18n.T(ctx, "web.allocate.why.overdrawn", amount("amount", *place.Overdrawn))
 	case place.Rate == nil:
 		return i18n.T(ctx, "web.allocate.why.plain")
 	case place.Kind == allocation.Debt:
@@ -127,6 +129,9 @@ func why(ctx context.Context, s sheet, place allocation.Place) string {
 // effects say what the part of a place does there.
 func effects(ctx context.Context, place allocation.Place) []string {
 	var out []string
+	if place.Covers() {
+		out = append(out, i18n.T(ctx, "web.allocate.effect.covers"))
+	}
 	if key := map[allocation.Full]string{
 		allocation.PaysOff: "web.allocate.effect.paysOff", allocation.Reaches: "web.allocate.effect.reaches", allocation.AtTheMost: "web.allocate.effect.most",
 	}[place.Full]; key != "" {
@@ -178,18 +183,21 @@ func about(ctx context.Context, s sheet, place allocation.Place) string {
 		}
 	}
 	if place.InPlan {
-		out += " " + inPlanReason(ctx, s.Step)
+		out += " " + inPlanReason(ctx, s.Step, place)
 	}
 	return out
 }
 
-func inPlanReason(ctx context.Context, step *allocation.Step) string {
+func inPlanReason(ctx context.Context, step *allocation.Step, place allocation.Place) string {
 	key := "web.allocate.place.inPlan"
 	if step != nil {
 		switch step.Kind {
 		case "debt", "debts", "cheap", "home", "deductibles", "starter", "reserve":
 			key = "web.allocate.place.inPlan." + step.Kind
 		}
+	}
+	if place.Overdrawn != nil {
+		key = "web.allocate.place.inPlan.overdrawn"
 	}
 	out := i18n.T(ctx, key)
 	if step != nil && step.OpenQuestion != "" {
@@ -213,6 +221,8 @@ func reason(ctx context.Context, s sheet, place allocation.Place) design.Sentenc
 			design.Word("day", design.Day(ctx, place.Day, s.Today)), design.Word("monthly", design.AmountText(*place.Monthly)))
 	case place.Kind == allocation.Goal && place.Lacks != nil:
 		return design.Say("web.allocate.place.goalOpen", design.Word("amount", design.AmountText(*place.Lacks)))
+	case place.Overdrawn != nil:
+		return design.Say("web.allocate.place.overdrawn", design.Figure("amount", design.AmountText(*place.Overdrawn), design.Bad))
 	case place.Rate == nil && place.Kind == allocation.Debt:
 		return design.Say("web.allocate.place.debtPlain")
 	case place.Rate == nil:
@@ -232,6 +242,8 @@ func does(place allocation.Place) []design.Sentence {
 	}
 	gets := design.Word("gets", design.AmountText(*place.Gets))
 	switch {
+	case place.Covers():
+		return []design.Sentence{design.Say("web.allocate.part.covers", gets)}
 	case place.Full == allocation.PaysOff:
 		return []design.Sentence{design.Say("web.allocate.part.paysOff", gets)}
 	case place.Full == allocation.Reaches:

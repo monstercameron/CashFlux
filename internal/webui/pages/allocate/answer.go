@@ -125,6 +125,8 @@ func (s sheet) next(ctx context.Context, first allocation.Place) design.Sentence
 		return design.Say("web.allocate.answer.next.goal", name, bold("lacks", *first.Lacks), design.Word("day", design.Day(ctx, first.Day, s.Today)))
 	case first.Kind == allocation.Goal && first.Lacks != nil:
 		return design.Say("web.allocate.answer.next.goalOpen", name, bold("lacks", *first.Lacks))
+	case first.Overdrawn != nil:
+		return design.Say("web.allocate.answer.next.overdrawn", name, design.Figure("amount", design.AmountText(*first.Overdrawn), design.Bad))
 	case first.Rate == nil:
 		return design.Say("web.allocate.answer.next.plain", name)
 	case first.Kind == allocation.Debt:

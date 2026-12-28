@@ -22,6 +22,11 @@ func (p Plan) Has(does Does) bool {
 	})
 }
 
+// Covers says that what an overdrawn account gets brings it back to zero.
+func (p Place) Covers() bool {
+	return p.Overdrawn != nil && p.Arrives != nil && p.Arrives.Amount >= p.Overdrawn.Amount
+}
+
 // Misfit says that the amounts somebody chose do not fit into the whole, or into their places.
 func (p Plan) Misfit() bool {
 	return p.Over != nil || slices.ContainsFunc(p.Places, func(place Place) bool {

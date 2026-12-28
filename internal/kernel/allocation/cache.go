@@ -131,7 +131,7 @@ func fillBaseAccounts(r kernel.Reader, b *book, out *allocBase) error {
 		} else if kept {
 			out.leftOut["account:"+a.ID] = true
 		}
-		if a.IsLiability() && a.Type != domain.TypeUtilities {
+		if a.Type != domain.TypeUtilities {
 			amt, oErr := b.Book.Owed(a)
 			if oErr != nil {
 				if out.owedErr == nil {

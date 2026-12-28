@@ -309,6 +309,10 @@ type Place struct {
 	// Lacks is what a debt still owes or a goal still needs, in the currency of the place. It counts
 	// what is set aside and what waits to be transferred. Nil for accounts.
 	Lacks *money.Money
+	// Overdrawn is what an account that holds money lacks to be at zero, in its currency, after the
+	// transfers to it that are waiting. Nil for one that lacks nothing. It is why the account comes first when
+	// it is InPlan, and that part of Gets earns nothing.
+	Overdrawn *money.Money
 	// Goals are the active goals that pay off this debt, in the order of the household's goals.
 	Goals []Choice
 	// Monthly is a goal's part of a month, as Goals has it, and Day the last day it has. Nil and

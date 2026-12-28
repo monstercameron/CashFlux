@@ -24,6 +24,8 @@ type candidate struct {
 	// enough is what it takes to give a debt or a goal all that it lacks, and allocate.NoLimit for other
 	// places. most is the same, or Rules.Most when that is less.
 	enough, most int64
+	// below is Overdrawn in the currency of the plan.
+	below int64
 	// first is what it gets before the others when it serves the step of Fix my finances.
 	first    int64
 	percent  int // of a goal
@@ -125,6 +127,13 @@ func (b *book) account(a domain.Account, code string) (c candidate, why LeftOut,
 	default:
 		return c, why, false, nil
 	}
+	lacks, err := b.owed(a)
+	if err != nil {
+		return c, why, false, err
+	}
+	if lacks.IsPositive() {
+		c.Overdrawn = &lacks
+	}
 	if until := b.lockedUntil(a); !until.IsZero() && why.Why == "" {
 		why = LeftOut{Why: Locked, Until: until}
 	}
@@ -199,7 +208,8 @@ func (b *book) rated(place, code string) LeftOut {
 	return LeftOut{}
 }
 
-// owed returns what is still owed on a debt when all waiting transfers to it are made.
+// owed returns what is still owed on a debt, or missing in an overdrawn account, when all waiting transfers to it
+// are made.
 func (b *book) owed(a domain.Account) (money.Money, error) {
 	left, err := b.Owed(a)
 	if err != nil {
@@ -229,6 +239,11 @@ func (b *book) limit(c *candidate, code string) error {
 			return err
 		}
 		c.most = c.enough
+	}
+	if c.Overdrawn != nil {
+		if c.below, err = b.enough(*c.Overdrawn, code); err != nil {
+			return err
+		}
 	}
 	if rule := b.stored.rules.Most; rule != nil {
 		base, err := b.Rates.Convert(*rule, b.Rates.Base)
@@ -304,11 +319,11 @@ func score(lines []Line) int {
 // serve puts the places first that serve a step of Fix my finances, in the order of that step. When
 // the step is a question that nobody answered, nobody knows which places those are.
 //
-// A debt comes first with all that is owed, and so does an overdrawn account. Savings have no end of
+// A debt comes first with all that is owed, and so does an overdrawn account with what it still lacks. Savings have no end of
 // their own there: what is shared out is counted in them already, and stays in them.
-func (b *book) serve(places []candidate, step fixstep.Step, code string) error {
+func serve(places []candidate, step fixstep.Step) {
 	if step.State != fixstep.ToDo {
-		return nil
+		return
 	}
 	at := map[string]int{}
 	take := func(id string, first int64) {
@@ -333,14 +348,11 @@ func (b *book) serve(places []candidate, step fixstep.Step, code string) error {
 		}
 	default:
 		for _, debt := range step.Debts {
-			first := int64(allocate.NoLimit)
-			if debt.Overdrawn && b.Rates.Has(debt.Owed.Currency) && b.Rates.Has(code) {
-				var err error
-				if first, err = b.enough(debt.Owed, code); err != nil {
-					return err
-				}
+			id, first := "account:"+debt.AccountID, int64(allocate.NoLimit)
+			if i := slices.IndexFunc(places, func(c candidate) bool { return c.ID == id }); i >= 0 && debt.Overdrawn {
+				first = places[i].below
 			}
-			take("account:"+debt.AccountID, first)
+			take(id, first)
 		}
 	}
 	slices.SortStableFunc(places, func(x, y candidate) int {
@@ -354,7 +366,6 @@ func (b *book) serve(places []candidate, step fixstep.Step, code string) error {
 		}
 		return 0
 	})
-	return nil
 }
 
 // byRank gives the first place by the rules all it has room for, then the next.

@@ -153,9 +153,7 @@ func (b *book) ready(ask Ask) (*draft, error) {
 		}
 		if step := b.cached.step; step != nil {
 			p.Step = &Step{Kind: string(step.Kind), Ask: step.State != fixstep.ToDo, OpenQuestion: b.cached.openQuestion}
-			if err := b.serve(d.places, *step, code); err != nil {
-				return nil, err
-			}
+			serve(d.places, *step)
 		}
 	}
 	d.places = slices.DeleteFunc(d.places, func(c candidate) bool { return c.Does == Stay && !c.InPlan && (c.idle || !leads) })
@@ -298,17 +296,18 @@ func (b *book) give(c *candidate, amount int64, code string) error {
 	if c.Rate == nil {
 		return nil
 	}
-	yearly, err := whole(interest(*c.Rate, amount), code, b.Rates.TwoDecimals)
+	yearly, err := whole(c.interestOn(amount), code, b.Rates.TwoDecimals)
 	if err == nil && yearly.IsPositive() {
 		c.Yearly = &yearly
 	}
 	return err
 }
 
-// interest is what an amount earns or saves in a year, not rounded, in minor units.
-func interest(rate money.Rate, amount int64) money.Rate {
-	times, _ := money.NewRate(amount, 1) // fails only for a division by zero
-	return rate.Mul(times)
+// interestOn is what an amount earns or saves here in a year, not rounded, in minor units. What only brings an
+// account back to zero earns nothing.
+func (c candidate) interestOn(amount int64) money.Rate {
+	times, _ := money.NewRate(max(amount-c.below, 0), 1) // fails only for a division by zero
+	return c.interest.Mul(times)
 }
 
 // whole rounds an amount in minor units to whole units of its currency.
@@ -327,7 +326,7 @@ func whole(minor money.Rate, code string, in currency.Units) (money.Money, error
 
 // compare works out what the whole amount would do at each place.
 func (d *draft) compare(rates currency.Rates, code string) error {
-	yearly := func(c candidate) money.Rate { return interest(c.interest, min(d.plan.Amount.Amount, c.most)) }
+	yearly := func(c candidate) money.Rate { return c.interestOn(min(d.plan.Amount.Amount, c.most)) }
 	order := slices.Clone(d.places)
 	slices.SortStableFunc(order, func(x, y candidate) int {
 		if known := func(c candidate) int {

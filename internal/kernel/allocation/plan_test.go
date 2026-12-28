@@ -454,6 +454,32 @@ func TestAnOverdrawnAccountGetsWhatItLacksFirst(t *testing.T) {
 	}
 }
 
+// What a decision already sends to an overdrawn account is not shared out a second time, and what only brings the
+// account back to zero earns nothing there.
+func TestAnOverdraftIsCoveredOnce(t *testing.T) {
+	h := household(t, []domain.Account{holds("saver", domain.TypeSavings, usd(500000)), holds("low", domain.TypeChecking, usd(-70000), earns(10)), owes("visa", usd(-500000), 24)})
+	ask := Ask{Amount: some(200000)}
+	p := h.plan(t, ask)
+	low := find(t, p, "account:low")
+	same(t, "the parts", parts(p), map[string]int64{"account:low": 70000, "account:visa": 130000})
+	same(t, "what the account lacks", low.Overdrawn, some(70000))
+	same(t, "what covering it earns", low.Yearly, (*money.Money)(nil))
+	for _, line := range p.Compare {
+		if line.PlaceID == low.ID && *line.Amount != usd(13000) {
+			t.Errorf("all of $2,000 there earns %v a year, want 10%% of the $1,300 above zero", line.Amount)
+		}
+	}
+	same(t, "a year of $1,000 there", find(t, h.plan(t, Ask{Amount: some(200000), Fixed: map[string]money.Money{low.ID: usd(100000)}}), low.ID).Yearly, some(3000))
+
+	_, err := h.Share(t.Context(), Share{ID: "one", Ask: ask, Stamp: p.Stamp})
+	ok(t, err)
+	p = h.plan(t, ask)
+	same(t, "the parts while the transfer waits", parts(p), map[string]int64{"account:low": 0, "account:visa": 200000})
+	if low := find(t, p, "account:low"); low.Overdrawn != nil || low.InPlan {
+		t.Errorf("the account still lacks %v, in plan %v", low.Overdrawn, low.InPlan)
+	}
+}
+
 func TestSavingForAReserveStaysInCash(t *testing.T) {
 	h := household(t, []domain.Account{holds("checking", domain.TypeChecking, usd(30000)), holds("saver", domain.TypeSavings, usd(0), earns(4))}, wish("trip", usd(5000)))
 	do(t, h.Fixture, func(tx *kernel.Tx) error {
