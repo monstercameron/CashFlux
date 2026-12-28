@@ -373,7 +373,7 @@ func (r *run) figure(i int, v figures.Value) (*Shown, error) {
 		one.Label = r.m.label(source)
 	}
 	if line.Compare {
-		then, err := r.m.run(Draft{Steps: r.steps}, before(r.p))
+		then, err := r.m.run(Draft{Steps: r.steps}, r.p.Before())
 		if err != nil {
 			return nil, err
 		}

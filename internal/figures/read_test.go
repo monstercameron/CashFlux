@@ -79,7 +79,7 @@ func is(t *testing.T, h *Household, want map[string]string) {
 
 func TestRead(t *testing.T) {
 	r := records()
-	r.Data.Transactions[5].Date = on(time.October, 31) // the first of the 31 days before December, so that they are on record
+	r.Data.Transactions[5].Date = on(time.November, 1) // so that all of the month before December is on record
 	r.Own = []Definition{{"kept", "income - expense - 100"}, {"daily_allowance", "42"}}
 	h := read(t, r, MonthOf(on(time.December, 22)))
 	is(t, h, map[string]string{

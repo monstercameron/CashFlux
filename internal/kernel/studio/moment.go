@@ -205,7 +205,7 @@ func readLightRecords(r kernel.Reader) (figures.Records, error) {
 // figures returns every figure over a stretch of time. A balance is the one at its end, or today's when
 // the end is still to come.
 func (m *moment) figures(p lookback.Period) (*figures.Household, error) {
-	if m.linesBounded && p.DaysBefore().From.Before(m.linesFrom) {
+	if m.linesBounded && p.Before().From.Before(m.linesFrom) {
 		m.allLines, m.linesBounded, m.source = nil, false, nil
 		clear(m.worked)
 	}
@@ -275,16 +275,6 @@ func (m *moment) firstEntry() time.Time {
 	}
 	m.firstDay, m.hasFirst = first, true
 	return first
-}
-
-// before returns the time a stretch of time is compared with: whole months with whole months, and
-// other days with as many just before.
-func before(p lookback.Period) lookback.Period {
-	if p.From.Day() != 1 || p.To.AddDate(0, 0, 1).Day() != 1 {
-		return p.DaysBefore()
-	}
-	months := (p.To.Year()-p.From.Year())*12 + int(p.To.Month()-p.From.Month()) + 1
-	return p.MonthsBack(months, true)
 }
 
 // whose says which records count: those of one member alone when only is set, otherwise those of the

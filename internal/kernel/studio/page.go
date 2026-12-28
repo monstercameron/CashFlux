@@ -82,8 +82,8 @@ func (m *moment) earliestLookback() (time.Time, bool) {
 }
 
 func (m *moment) earliestLookbackFor(list []tiles.Tile) (time.Time, bool) {
-	// Keep at least the current page period and its DaysBefore (used by ownTroubles / present()).
-	earliest := m.period(OnPage, View{}).DaysBefore().From
+	// Keep at least the current page period and the time before it (used by ownTroubles / present()).
+	earliest := m.period(OnPage, View{}).Before().From
 	extend := func(day time.Time) {
 		if !day.IsZero() && day.Before(earliest) {
 			earliest = day
@@ -95,15 +95,15 @@ func (m *moment) earliestLookbackFor(list []tiles.Tile) (time.Time, bool) {
 			return time.Time{}, false
 		}
 		p := m.period(d.Time, View{})
-		extend(p.DaysBefore().From)
+		extend(p.Before().From)
 		if slices.ContainsFunc(d.Lines, func(l Line) bool { return l.Compare }) {
-			extend(before(p).DaysBefore().From)
+			extend(p.Before().Before().From)
 		}
 		if d.Kind == Chart && d.Chart.Over != Shares {
 			months := m.months(d.Chart.fitting().Months)
 			if len(months) > 0 {
 				if d.Chart.Over == OfFigure {
-					extend(months[0].DaysBefore().From)
+					extend(months[0].Before().From)
 				} else {
 					extend(months[0].From)
 				}

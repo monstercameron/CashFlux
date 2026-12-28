@@ -69,6 +69,9 @@ func TestThePeriodBefore(t *testing.T) {
 		{"the year before a leap year", span("2029-02-01", "2029-02-28").MonthsBack(12, true), span("2028-02-01", "2028-02-29")},
 		{"twelve months", LastMonths(on("2026-12-22"), 12).Until(on("2026-12-22")).MonthsBack(12, false), span("2025-01-01", "2025-12-22")},
 		{"the days before", span("2026-12-01", "2026-12-07").DaysBefore(), span("2026-11-24", "2026-11-30")},
+		{"whole months before whole months", span("2026-06-01", "2026-06-30").Before(), span("2026-05-01", "2026-05-31")},
+		{"a quarter before a quarter", span("2026-04-01", "2026-06-30").Before(), span("2026-01-01", "2026-03-31")},
+		{"days before a month that runs", span("2026-12-01", "2026-12-22").Before(), span("2026-11-09", "2026-11-30")},
 		{"a year", Year(2026).MonthsBack(12, true), Year(2025)},
 	} {
 		if c.got != c.want {

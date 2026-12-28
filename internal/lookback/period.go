@@ -63,6 +63,16 @@ func (p Period) DaysBefore() Period {
 	return Period{From: p.From.AddDate(0, 0, -p.Days()), To: p.From.AddDate(0, 0, -1)}
 }
 
+// Before returns the time that p is compared with: as many whole months before whole months, and as many
+// days right before any other days.
+func (p Period) Before() Period {
+	if p.From.Day() != 1 || p.To.AddDate(0, 0, 1).Day() != 1 {
+		return p.DaysBefore()
+	}
+	months := (p.To.Year()-p.From.Year())*12 + int(p.To.Month()-p.From.Month()) + 1
+	return p.MonthsBack(months, true)
+}
+
 // Unit is the length of a step.
 type Unit int
 
