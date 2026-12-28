@@ -31,7 +31,7 @@ func TestFollowingAReasonDown(t *testing.T) {
 	s := open(t, app, api, "/networth?months=1")
 	s.WaitFor("the first figure, two steps and the last figure", func() bool { return len(s.QueryAll(`[data-showpiece="changes"] li`)) == 4 })
 	s.User.Click(s.QueryAll(`[data-showpiece="changes"] li button`)[0])
-	sees(t, s, "$890 more came in than went out. This is about the time since Mar 1.")
+	sees(t, s, "$890 more came into your cash and assets than left them. What you bought with a card is new debt. This is about the time since Mar 1.")
 	linksTo(t, s, "Transactions", "/transactions?from=2026-03-01&to=2026-03-18")
 	s.Press("link", "Checking")
 	sees(t, s, "It holds $1,590, $890 more than on Mar 1.", "On Mar 1", "$700.00", "+$890.00", "$1,590.00", "Its transactions")
@@ -110,7 +110,7 @@ func TestAStretchOfTheTimeShown(t *testing.T) {
 	app, api := household(t)
 	s := open(t, app, api, "/networth?months=1&from=2026-03-03&to=2026-03-10")
 	sees(t, s, "What changed from Mar 3 to Mar 10", "$4,690.00", "+$100.00", "$4,790.00", "Your net worth is $4,790, $990 more than on Mar 1.")
-	if has(s, "Money you kept")() {
+	if has(s, "Cash and assets up")() {
 		t.Error("the steps are about more than the stretch")
 	}
 	s.Press("link", "Car loan")
@@ -118,9 +118,9 @@ func TestAStretchOfTheTimeShown(t *testing.T) {
 	linksTo(t, s, "Transactions", "/transactions?account=loan&from=2026-03-03&to=2026-03-09")
 	s.Press("button", "Close")
 	s.Press("button", "Show all of it")
-	sees(t, s, "The biggest reason: you kept $890 of what came in")
+	sees(t, s, "The biggest reason: $890 more came into your cash and assets than left them")
 
 	for _, days := range []string{"from=2026-03-10&to=2026-03-03", "from=1999-01-01&to=2026-03-03", "from=soon&to=later"} {
-		sees(t, open(t, app, api, "/networth?months=1&"+days), "The biggest reason: you kept $890 of what came in")
+		sees(t, open(t, app, api, "/networth?months=1&"+days), "The biggest reason: $890 more came into your cash and assets than left them")
 	}
 }

@@ -101,7 +101,7 @@ func TestTheAnswerAndItsReasons(t *testing.T) {
 	app, api := household(t)
 	s := open(t, app, api, "/networth?months=1")
 	sees(t, s, "Your net worth is $4,790, $990 more than on Mar 1.", "More is left after debts than on Mar 1",
-		"The biggest reason: you kept $890 of what came in", "$3,800.00", "Money you kept", "+$890.00", "Debt paid off", "+$100.00", "Today $4,790.00",
+		"The biggest reason: $890 more came into your cash and assets than left them", "$3,800.00", "Cash and assets up", "+$890.00", "Debt paid off", "+$100.00", "Today $4,790.00",
 		"Accounts that changed", "From $700 to $1,590", "From \u2212$2,000 to \u2212$1,900",
 		"You own $6,690.", "Property and vehicles: $5,000, 75%", "You owe $1,900, 28% of what you own.", "Loans: $1,900, 100%",
 		"would cover about 5.6 months of usual spending")
@@ -253,7 +253,7 @@ func TestTheHistory(t *testing.T) {
 	s.WaitFor("the first day", says("$3,800.00"))
 	slider.KeyDown("ArrowRight")
 	slider.KeyDown("ArrowRight")
-	s.WaitFor("why it moved", says("Kept $890"))
+	s.WaitFor("why it moved", says("More in than out: $890"))
 	if says("You own")() {
 		t.Error("net worth alone also says what is owned")
 	}
@@ -264,8 +264,8 @@ func TestTheHistory(t *testing.T) {
 	for _, key := range []string{"Home", "ArrowRight", "ArrowRight"} {
 		slider.KeyDown(key)
 	}
-	s.WaitFor("both sides", says("Kept $890, You own $6,690.00, You owe $2,000.00"))
-	sees(t, s, "The biggest reason: you kept $890 of what came in")
+	s.WaitFor("both sides", says("More in than out: $890, You own $6,690.00, You owe $2,000.00"))
+	sees(t, s, "The biggest reason: $890 more came into your cash and assets than left them")
 }
 
 // What was paid off is not praised without the debt that was taken on beside it.

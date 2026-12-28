@@ -37,7 +37,7 @@ Figures are in ink in every state, also when they fall or are below zero: that i
 
 ```
 ┌────────────────────────────────┐ ┌────────────────────────────────┐ ┌────────────────────────────────┐
-│ CashFlux                    🔔 │ │ What this counts         Close │ │ Money you kept           Close │
+│ CashFlux                    🔔 │ │ What this counts         Close │ │ Cash and assets up       Close │
 │ Net worth         [6 months ▾] │ │                                │ │                                │
 │                                │ │ 9 of 10 accounts, of the whole │ │ $6,200 more came in than went  │
 │ Your net worth is $182,400,    │ │ household.                     │ │ out. This is about the time    │
@@ -52,7 +52,7 @@ Figures are in ink in every state, also when they fall or are below zero: that i
 │ └────────────────────────────┘ │ │ Old boat             $4,000.00 │ │ than on Jul 1.                 │
 │ ┌ The biggest reason: you … ─┐ │ │   You left it out              │ │ [Transactions]  [Open account] │
 │ │ Jul 1          $173,050.00 │ │ │                                │ │ On Jul 1            $48,600.00 │
-│ │ Money you kept  +$6,200.00 │ │ │ Maple Street house is 57% of   │ │ Money in and out      +$800.00 │
+│ │ Cash and assets +$6,200.00 │ │ │ Maple Street house is 57% of   │ │ Money in and out      +$800.00 │
 │ │ New debt        −$1,200.00 │ │ │ what you own, so its value     │ │ New values entered  +$2,900.00 │
 │ │ Today          $182,400.00 │ │ │ matters most.                  │ │ Today               $52,300.00 │
 │ └────────────────────────────┘ │ │ Amounts in EUR are converted   │ │ Last confirmed           Dec 3 │
@@ -72,7 +72,7 @@ On a wide window the two pictures keep the full width; below them the two sides 
 | Frame | `design.Page`, `ViewOnly` | `Page.CanEdit` | |
 | How far back | `kit.Select` in `Scope`, name "Time shown": This month, 6 months (standard), 1 year, 2 years, 5 years, All, as `networth.Windows` lists them | `Page.Window.Months` | replaces `?months=`, and `area.Choose` without a message |
 | Answer, notes, links | `design.Opening` | `Page.Answer`, `Net.Missing`, `Old`, `LeftOut`, `Largest` | section 2 |
-| The history, the showpiece | `design.Showpiece` with `design.BandsPicture`. First net worth alone, on an axis that fits it, because on one from what is owed to what is owned a change of a few percent looks flat. "What you own and owe" lays the two bands under the same line: what is owned above zero, what is owed below it. Up to three days say what moved it: "Kept $6,200". | `Page.Points`, `Marks` | `?view=sides`. Dragging, two presses or Shift and the arrow keys choose a stretch: `?from=&to=`. Escape or "Show all of it" takes it away |
+| The history, the showpiece | `design.Showpiece` with `design.BandsPicture`. First net worth alone, on an axis that fits it, because on one from what is owed to what is owned a change of a few percent looks flat. "What you own and owe" lays the two bands under the same line: what is owned above zero, what is owed below it. Up to three days say what moved it: "More in than out: $6,200". | `Page.Points`, `Marks` | `?view=sides`. Dragging, two presses or Shift and the arrow keys choose a stretch: `?from=&to=`. Escape or "Show all of it" takes it away |
 | What changed | `design.Showpiece` with `design.ReasonsPicture`: steps from the first figure to the last. Its title is the biggest reason (debt paid off and new debt are always named together), or "What changed from Mar 3 to Mar 10" for a stretch. Without a step a panel says why there is none | `Page.Start`, `Steps`, or `Change` of the stretch | a step → `?open=<reason>` |
 | Accounts that changed | `widgets.Panel` with `design.Rows` `Plain`, `Signed`, gains in green and the rest in ink, `Detail` "From $48,600 to $52,300"; more than six start as five with "Show 3 more" | `Page.Movers`, or those of the stretch | titles → `?open=<id>` |
 | You own, You owe | `widgets.Panel` with a sentence and `charts.ShareBar` in `design.InOneInk`, the ink that side has in the history: `Value` `Part.Percent`, `Text` the amount, kinds named as on Accounts; header link "All accounts" (`/accounts`), "Debts" (`/debt`) | `Own`, `Owe`, `Reserve`, `DebtPercent` | `OnPick` → `?open=<kind>` |
