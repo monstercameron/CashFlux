@@ -112,7 +112,7 @@ func amountRow(ctx context.Context, o AmountRowsOpts, row rx.Read[AmountRow]) h.
 				h.Text(func(t *rx.Track) string { return text(row.Get(t)) }))
 		})
 	}
-	return h.Li(amountRowStyle.Sheet(),
+	return h.Li(amountRowStyle.Sheet(), nameBeside,
 		h.Div(
 			h.Div(amountRowHeadStyle.Sheet(),
 				h.Strong(h.Text(func(t *rx.Track) string { return row.Get(t).Title })),

@@ -99,6 +99,10 @@ var (
 	}}
 )
 
+// nameBeside marks a row that has a name and beside it a figure or a control. LargeTextRules puts them below
+// each other, where there is no room for both.
+var nameBeside = h.Data("name-beside", "")
+
 // InlineActionList renders a compact list of rows that keep name, figure, and action on one line
 // inside a drawer, wrapping the action tightly on phones.
 func InlineActionList(ctx context.Context, label kit.Text, body h.Node) h.Node {
@@ -107,7 +111,7 @@ func InlineActionList(ctx context.Context, label kit.Text, body h.Node) h.Node {
 
 // InlineActionRow renders one row of InlineActionList.
 func InlineActionRow(_ context.Context, first rx.Getter[bool], name rx.Getter[string], figure rx.Getter[string], tone Tone, action h.Node) h.Node {
-	return h.Li(inlineActionRowStyle.Sheet(), h.BindAttr("data-first", func(t *rx.Track) string { return strconv.FormatBool(first(t)) }),
+	return h.Li(inlineActionRowStyle.Sheet(), nameBeside, h.BindAttr("data-first", func(t *rx.Track) string { return strconv.FormatBool(first(t)) }),
 		h.Span(inlineActionNameStyle.Sheet(), h.Text(name)),
 		h.Span(inlineActionAmtStyle.Sheet(), h.Attr("data-tone", string(tone)), h.Text(figure)),
 		h.Div(inlineActionBtnStyle.Sheet(), action),
@@ -122,7 +126,7 @@ func CheckList(ctx context.Context, label kit.Text, items ...h.Item) h.Node {
 
 // CheckRow places a checkbox on the left and a live figure note on the right.
 func CheckRow(_ context.Context, control h.Node, info rx.Getter[string], active rx.Getter[bool]) h.Node {
-	return h.Div(checkRowStyle.Sheet(), control,
+	return h.Div(checkRowStyle.Sheet(), nameBeside, control,
 		h.Span(checkInfoStyle.Sheet(), h.BindAttr("data-active", func(t *rx.Track) string { return strconv.FormatBool(active(t)) }), h.Text(info)),
 	)
 }
@@ -148,7 +152,7 @@ func TreeSelectList(ctx context.Context, label kit.Text, body h.Node) h.Node {
 
 // TreeSelectRow renders one row of TreeSelectList with glyph, optional child indentation, and trailing control.
 func TreeSelectRow(ctx context.Context, first rx.Getter[bool], child bool, icon, name string, control h.Node) h.Node {
-	return h.Li(treeRowStyle.Sheet(), h.BindAttr("data-first", func(t *rx.Track) string { return strconv.FormatBool(first(t)) }),
+	return h.Li(treeRowStyle.Sheet(), nameBeside, h.BindAttr("data-first", func(t *rx.Track) string { return strconv.FormatBool(first(t)) }),
 		h.Span(treeNameStyle.Sheet(), h.Data("child", strconv.FormatBool(child)),
 			CategorySign(ctx, icon),
 			h.Span(h.T(name))),

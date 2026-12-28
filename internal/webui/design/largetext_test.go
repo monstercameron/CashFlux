@@ -24,8 +24,9 @@ func TestLargeTextLeavesRoomForWords(t *testing.T) {
 		{"text size 175%", squeeze(LargeTextRules(175)), "(max-width:24.5rem)"},
 	} {
 		for _, want := range []string{
-			":root{--fw-gutter-site:min(1rem,4vw);--fw-space-md:min(1rem,4vw);--fw-space-sm:min(0.625rem,2.5vw)}",
+			":root{--fw-gutter-site:min(1rem,4vw);--fw-space-lg:min(1.5rem,6vw);--fw-space-md:min(1rem,4vw);--fw-space-sm:min(0.625rem,2.5vw)}",
 			"[data-notice]>span:not(:first-child){flex:11100%;min-inline-size:0}",
+			"[data-name-beside]{grid-template-columns:minmax(0,1fr)}",
 			"[data-dock]{flex-direction:column;align-items:stretch}",
 			"[data-dock]>div{flex:00auto}",
 			"[data-answer]>p:first-of-type{font-size:min(clamp(1.5rem,1.1rem+1.8vw,2.25rem),14vw)}",
