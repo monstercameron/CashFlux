@@ -343,6 +343,44 @@ func TestSavedViewsOfWhatIsGone(t *testing.T) {
 	}
 }
 
+// The app looks for alerts while somebody is gone. The ones that were theirs are for the heir or for everybody
+// then, and theirs again after an Undo from Activity, before the app looks again.
+func TestAnAlertIsForThePersonAgainAfterAnUndo(t *testing.T) {
+	const feed = "cashflux:notify:feed"
+	for heir, seen := range map[string]string{"m1": "m1", "": ""} {
+		b := newLeftBooks(t)
+		b.bob()
+		b.largeFor("bob-1")
+		b.buys("sofa", "checking", 800_00)
+		whose := func() string {
+			raised, err := b.host.Notifications.Check(t.Context())
+			b.ok(raised.Receipt, err)
+			page, err := b.host.Notifications.Page(t.Context(), notifications.Lens{})
+			b.ok(kernel.Receipt{}, err)
+			for _, entry := range page.Entries {
+				for _, alert := range entry.Alerts {
+					if alert.RuleID == string(settings.AlertLarge) {
+						return alert.MemberID
+					}
+				}
+			}
+			return "no alert"
+		}
+		if got := whose(); got != "bob-1" {
+			t.Fatalf("the alert is for %q", got)
+		}
+		before := b.stored()[feed]
+		leaves := b.ok(b.host.Household.RemovePerson(t.Context(), "bob-1", heir))
+		if got := whose(); got != seen {
+			t.Errorf("heir %q: the alert is for %q", heir, got)
+		}
+		b.undoFromActivity(leaves)
+		if got := b.stored()[feed]; got != before {
+			t.Errorf("heir %q: the alerts are %s\nand were %s", heir, got, before)
+		}
+	}
+}
+
 // Preferences of an earlier version can name an account that is gone, and a category that went into another one.
 // Every page takes them alike: a monthly transfer without its account is off, and income is that of the other
 // category.

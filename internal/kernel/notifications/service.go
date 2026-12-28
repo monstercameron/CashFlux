@@ -71,6 +71,9 @@ func (s service) Check(ctx context.Context) (Raised, error) {
 			return err
 		}
 		out := notifyfeed.Reconcile(items, delivered, notifyfeed.Find(in), in.Config.IsEnabled, now)
+		if err := keepWhose(tx, items, out.Items); err != nil {
+			return err
+		}
 		itemsChanged := !sameItems(items, out.Items)
 		deliveredChanged := !sameDelivered(delivered, out.Delivered)
 		if itemsChanged {

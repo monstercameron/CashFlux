@@ -202,6 +202,29 @@ func loadItems(r kernel.Reader) ([]notifyfeed.Item, error) {
 	return items, err
 }
 
+// keepWhose leaves an alert that was for somebody who is gone in their name, when it would only change to
+// whoever is meant by it now. Reading it already tells who that is, and an Undo can bring the person back.
+func keepWhose(r kernel.Reader, was, next []notifyfeed.Item) error {
+	whose := make(map[string]string, len(was))
+	for _, item := range was {
+		whose[item.ID] = item.MemberID
+	}
+	for i, item := range next {
+		before := whose[item.ID]
+		if before == "" || before == item.MemberID {
+			continue
+		}
+		now, err := kernel.Successor(r, kernel.Members.Table(), before)
+		if err != nil {
+			return err
+		}
+		if now == item.MemberID {
+			next[i].MemberID = before
+		}
+	}
+	return nil
+}
+
 // storedItems are the alerts as they are stored, to change some of them. One for somebody who is gone keeps
 // that id, because an Undo can bring the person back.
 func storedItems(r kernel.Reader) ([]notifyfeed.Item, error) {
