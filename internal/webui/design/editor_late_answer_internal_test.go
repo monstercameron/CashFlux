@@ -102,9 +102,11 @@ func (d *lateDrawer) says(text string) bool { return strings.Contains(d.dom.Text
 
 func (d *lateDrawer) asks() bool { return len(d.dom.QueryAll(`[role="alertdialog"]`)) > 0 }
 
-// save presses the button and waits until the write is under way.
+// save presses the button and waits until the write is under way. A refusal can be read a moment before
+// the form is free again, and until then it ignores a press.
 func (d *lateDrawer) save() {
 	d.t.Helper()
+	d.waitFor("form that is free", func() bool { return len(d.dom.QueryAll(`button[type="submit"][aria-busy="true"]`)) == 0 })
 	clickButton(d.t, d.dom, "Save")
 	d.waitFor("write", func() bool { return len(d.started) > 0 })
 	<-d.started
