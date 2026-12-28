@@ -104,7 +104,7 @@ func (b *Book) lowerParts(were []paidDue) {
 // restateIncluded brings the entry of a due date up to date with the payment that completed it.
 func (b *Book) restateIncluded(paid paidDue, past map[dueKey]paidDue, asked bool) ([]Booked, error) {
 	entry := b.Rows[b.Find(paid.entry)]
-	if b.protected(entry) || b.confirmedAfter(entry) || b.confirmedAfter(paid.by) {
+	if Protected(entry) || b.confirmedAfter(entry) || b.confirmedAfter(paid.by) {
 		return nil, nil
 	}
 	amount := -b.Stated(entry)
@@ -156,7 +156,7 @@ func (b *Book) bookIncluded(paid paidDue, amount int64, was *domain.Transaction)
 // dropIncluded takes an entry back, unless it is protected.
 func (b *Book) dropIncluded(id string) []Booked {
 	i := b.Find(id)
-	if i < 0 || b.protected(b.Rows[i]) {
+	if i < 0 || Protected(b.Rows[i]) {
 		return nil
 	}
 	entry := b.Rows[i]

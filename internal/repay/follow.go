@@ -124,7 +124,7 @@ func idOf(row *domain.Transaction) string {
 // earliestOf returns the first month of a change that matters for what is booked, or the one that it was given when
 // that is earlier. It is empty without one.
 func earliestOf(accountID string, c Change, earliest string) string {
-	if !affectsShares(c) {
+	if !AffectsShares(c) {
 		return earliest
 	}
 	for _, row := range []*domain.Transaction{c.Before, c.After} {
@@ -147,7 +147,7 @@ func (b *Book) lower(payment string) {
 // turned into a transfer stays.
 func (b *Book) Release(part Part, month string) []Booked {
 	i := b.Find(part.Prefix + b.Account.ID + "-" + month)
-	if i < 0 || b.protected(b.Rows[i]) {
+	if i < 0 || Protected(b.Rows[i]) {
 		return nil
 	}
 	entry := b.Rows[i]
@@ -175,9 +175,9 @@ func (b *Book) RepairInterest(month string) ([]Booked, error) {
 	return []Booked{{Change: Change{After: entry}, Payment: &payment}}, nil
 }
 
-// protected reports whether an entry stays as it is: it was matched with a statement, corrected by a person, or
+// Protected reports whether an entry stays as it is: it was matched with a statement, corrected by a person, or
 // turned into a transfer.
-func (b *Book) protected(entry domain.Transaction) bool {
+func Protected(entry domain.Transaction) bool {
 	return entry.Cleared || entry.IsTransfer() || entry.ShareSource == domain.ShareByPerson
 }
 
@@ -227,9 +227,9 @@ func askedForEstimate(c Change) bool {
 	return c.Before != nil && c.Before.ShareSource == domain.ShareByPerson && c.After.ShareSource == domain.ShareByApp
 }
 
-// affectsShares reports whether a change can alter interest or escrow amounts. One that touches
+// AffectsShares reports whether a change can alter interest or escrow amounts. One that touches
 // neither amount, calendar day, account, transfer or checkpoint status nor share source does not.
-func affectsShares(c Change) bool {
+func AffectsShares(c Change) bool {
 	if c.Before == nil || c.After == nil {
 		return true
 	}

@@ -27,6 +27,11 @@ func ShareID(prefix, accountID string, day time.Time) string {
 	return prefix + accountID + "-" + MonthOf(day)
 }
 
+// IsShare reports whether an id is that of booked interest, or of taxes and insurance, of a loan.
+func IsShare(accountID, id string) bool {
+	return strings.HasPrefix(id, InterestPrefix+accountID+"-") || strings.HasPrefix(id, IncludedPrefix+accountID+"-")
+}
+
 // MonthOf is the calendar month of a day, as in "2026-05".
 func MonthOf(day time.Time) string { return dateutil.CalendarDayUTC(day).Format("2006-01") }
 

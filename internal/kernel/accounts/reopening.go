@@ -23,10 +23,6 @@ const NoticeReopened = "accounts.notice.reopened"
 // An Undo of an older change does the same to what was matched since, and also to a match that comes back
 // but no longer adds up. One that just puts back what was there before leaves it as it was.
 func reopen(tx *kernel.Tx) error {
-	since, err := tx.Since()
-	if err != nil {
-		return err
-	}
 	deltas, err := kernel.Deltas(tx, kernel.Transactions)
 	if err != nil {
 		return err
@@ -55,7 +51,9 @@ func reopen(tx *kernel.Tx) error {
 		if !found || (!accountTouched[id] && !concerned(account, deltas)) {
 			continue
 		}
-		if tx.Undoing() && !since.Changed(kernel.RefOf(kernel.Accounts, id)) && !since.ChangedAny(kernel.Transactions.Table()) {
+		if exact, err := tx.Exact(kernel.RefOf(kernel.Accounts, id), kernel.Transactions.Table()); err != nil {
+			return err
+		} else if exact {
 			continue
 		}
 		if after == nil {

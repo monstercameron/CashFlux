@@ -70,7 +70,7 @@ func (b *Book) Restate(part Part, month string) (before, after *domain.Transacti
 		return nil, nil, nil
 	}
 	entry := b.Rows[i]
-	if b.protected(entry) || b.confirmedAfter(entry) {
+	if Protected(entry) || b.confirmedAfter(entry) {
 		return nil, nil, nil
 	}
 	payment, ok := b.Anchor(month)

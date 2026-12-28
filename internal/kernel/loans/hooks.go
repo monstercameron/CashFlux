@@ -7,7 +7,7 @@ import "github.com/monstercameron/CashFlux/internal/kernel"
 // Reactions returns the consequences this area adds to other areas' commands.
 func Reactions() []kernel.Hook {
 	return []kernel.Hook{
-		{Name: "loans.bookShares", Tables: []string{kernel.Transactions.Table(), kernel.Accounts.Table()}, Run: bookShares},
+		{Name: "loans.bookShares", Tables: []string{kernel.Transactions.Table(), kernel.Accounts.Table()}, Run: bookShares, Mends: true},
 	}
 }
 

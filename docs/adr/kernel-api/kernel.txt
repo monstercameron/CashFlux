@@ -55,12 +55,14 @@ func (t Touched) IDs(table string) []string
 func (tx *Tx) Actor() Actor
 func (tx *Tx) Before() Reader
 func (tx *Tx) Context() context.Context
+func (tx *Tx) Exact(record RecordRef, table string) (bool, error)
 func (tx *Tx) Notify(code string, args ...any)
 func (tx *Tx) Now() time.Time
 func (tx *Tx) PutsBack(records ...RecordRef) (bool, error)
 func (tx *Tx) Refuse(found ...Breach) error
 func (tx *Tx) Restores(ref RecordRef) bool
 func (tx *Tx) Since() (Later, error)
+func (tx *Tx) TakesBack(table string) ([]string, error)
 func (tx *Tx) Today() time.Time
 func (tx *Tx) Undoing() bool
 func (tx *Tx) Version() Version

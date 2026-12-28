@@ -189,6 +189,37 @@ func (tx *Tx) PutsBack(records ...RecordRef) (bool, error) {
 	return err == nil && !slices.ContainsFunc(records, since.Changed), err
 }
 
+// Exact reports whether an Undo puts back what stood there before: nothing changed the record since, or a
+// record of the table. What a reaction with Mends would work out anew is right already then.
+func (tx *Tx) Exact(record RecordRef, table string) (bool, error) {
+	if !tx.Undoing() {
+		return false, nil
+	}
+	since, err := tx.Since()
+	return err == nil && !since.Changed(record) && !since.ChangedAny(table), err
+}
+
+// TakesBack returns the ids of the records of a table that the changes had touched which an Undo takes back,
+// also of those that it leaves as they are, because one of the changes added and another one removed them.
+func (tx *Tx) TakesBack(table string) ([]string, error) {
+	if !tx.reversing {
+		return nil, nil
+	}
+	entries, err := List(tx, History)
+	var out []string
+	for _, e := range entries {
+		if !slices.Contains(tx.undoes, e.ID) {
+			continue
+		}
+		for _, c := range e.Changes {
+			if c.Table == table && !slices.Contains(out, c.ID) {
+				out = append(out, c.ID)
+			}
+		}
+	}
+	return out, err
+}
+
 // Later is what other changes did since the oldest one that an Undo takes back, which leaves them.
 type Later struct {
 	records map[recordKey]bool

@@ -3,6 +3,7 @@
 package loans
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 	"strings"
@@ -85,11 +86,152 @@ func bookShares(tx *kernel.Tx) error {
 			return err
 		}
 		b := book{repay.NewBook(account, all, tx.Now())}
-		if err := b.update(tx, touched[id], scopes[id]); err != nil {
+		if tx.Undoing() {
+			err = b.mend(tx, touched[id], scopes[id])
+		} else {
+			err = b.update(tx, touched[id], scopes[id])
+		}
+		if err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// mend brings the shares up to date after an Undo of an older change. What it takes back or puts back comes with
+// the shares of then: where one is missing it is booked, where nothing is paid it goes, and the interest of what
+// came later is worked out anew. An Undo right after a change is exact and needs none of it.
+func (b book) mend(tx *kernel.Tx, changes []repay.Change, scope repay.Scope) error {
+	if exact, err := tx.Exact(kernel.RefOf(kernel.Accounts, b.Account.ID), kernel.Transactions.Table()); err != nil || exact {
+		return err
+	}
+	m, err := b.back(tx, changes)
+	if err != nil {
+		return err
+	}
+	if err := b.mendIncluded(tx, m, scope); err != nil {
+		return err
+	}
+	for _, month := range slices.Sorted(maps.Keys(m.months)) {
+		done, err := b.RepairInterest(month)
+		if err != nil {
+			return err
+		}
+		if _, err := b.write(tx, interestShare, done); err != nil {
+			return err
+		}
+	}
+	if scope.From == "" || m.from != "" && m.from < scope.From {
+		scope.From = m.from
+	}
+	_, err = b.follow(tx, interestShare, nil, scope)
+	return err
+}
+
+// mendIncluded gives the taxes and insurance that somebody would have who made the change of an Undo with the
+// form: which due dates have an entry depends on what was paid before. What the Undo brings back is in the entry again.
+func (b book) mendIncluded(tx *kernel.Tx, m takenBack, scope repay.Scope) error {
+	for _, c := range m.taxes {
+		if err := b.set(tx, cmp.Or(c.After, c.Before).ID, c.Before); err != nil {
+			return err
+		}
+	}
+	if _, err := b.follow(tx, includedShare, m.payments, scope); err != nil {
+		return err
+	}
+	for _, c := range m.taxes {
+		if c.After == nil {
+			continue
+		}
+		back := *c.After
+		if i := b.Find(back.ID); i >= 0 {
+			back.Date = b.Rows[i].Date
+		} else if !repay.Protected(back) {
+			continue
+		}
+		if err := b.set(tx, back.ID, &back); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// set makes an entry what it is given, or takes it away without one.
+func (b book) set(tx *kernel.Tx, id string, entry *domain.Transaction) error {
+	b.Rows = slices.DeleteFunc(b.Rows, func(row domain.Transaction) bool { return row.ID == id })
+	if entry == nil {
+		_, err := kernel.Delete(tx, kernel.Transactions, id)
+		return err
+	}
+	b.Rows = append(b.Rows, *entry)
+	return kernel.Put(tx, kernel.Transactions, *entry)
+}
+
+// takenBack is what an Undo does to one loan.
+type takenBack struct {
+	payments []repay.Change  // to what is paid or charged, without the shares
+	months   map[string]bool // in which the interest may be missing, or left
+	taxes    []repay.Change  // to entries of taxes and insurance
+	from     string          // the first month that it changes
+}
+
+// back sorts what an Undo does to a loan. A payment that comes back to a month which never had a share is one
+// from before shares were booked, and gets none. A share that goes on its own is one that a person deletes again.
+func (b book) back(tx *kernel.Tx, changes []repay.Change) (takenBack, error) {
+	out := takenBack{months: map[string]bool{}}
+	since, err := tx.Since()
+	if err != nil {
+		return out, err
+	}
+	ids, err := tx.TakesBack(kernel.Transactions.Table())
+	if err != nil {
+		return out, err
+	}
+	share := func(id string) bool { return repay.IsShare(b.Account.ID, id) }
+	alone := !slices.ContainsFunc(ids, func(id string) bool { return !share(id) })
+	shared := map[string]bool{}
+	for _, c := range changes {
+		for _, row := range []*domain.Transaction{c.Before, c.After} {
+			if row == nil || row.AccountID != b.Account.ID || !repay.AffectsShares(c) {
+				continue
+			}
+			month := repay.MonthOf(row.Date)
+			if out.from == "" || month < out.from {
+				out.from = month
+			}
+			if share(row.ID) && !alone {
+				shared[month], out.months[month] = true, true
+			}
+		}
+		if row := cmp.Or(c.After, c.Before); !alone && share(row.ID) && strings.HasPrefix(row.ID, repay.IncludedPrefix) {
+			out.taxes = append(out.taxes, c)
+		}
+	}
+	had := func(month string) bool {
+		return shared[month] || slices.ContainsFunc([]string{repay.InterestPrefix, repay.IncludedPrefix}, func(prefix string) bool {
+			id := prefix + b.Account.ID + "-" + month
+			return slices.Contains(ids, id) || since.Changed(kernel.RefOf(kernel.Transactions, id))
+		})
+	}
+	for _, c := range changes {
+		row := cmp.Or(c.After, c.Before)
+		if share(row.ID) || !repay.AffectsShares(c) {
+			continue
+		}
+		if c.Before != nil || !b.IsPayment(c.After) || had(repay.MonthOf(c.After.Date)) {
+			out.payments = append(out.payments, c)
+		}
+		for _, row := range []*domain.Transaction{c.Before, c.After} {
+			if !b.IsPayment(row) {
+				continue
+			}
+			month := repay.MonthOf(row.Date)
+			if _, paid := b.Anchor(month); !paid || had(month) {
+				out.months[month] = true
+			}
+		}
+	}
+	return out, nil
 }
 
 // update brings included shares and interest up to date for one loan. Included shares run first so
