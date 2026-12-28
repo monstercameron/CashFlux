@@ -104,6 +104,16 @@ func TestArchiveRestoreRemove(t *testing.T) {
 	s.WaitFor("the account to return", has(s, "Rainy Day Savings"))
 }
 
+// "Delete account" was missing without a word when the account had transactions.
+func TestDeleteSaysWhyItCannot(t *testing.T) {
+	app, api := household(t, checking(), savings())
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions, domain.Transaction{ID: "rent", AccountID: "savings", Date: day(2), Amount: usd(-5_00), Desc: "Fee"})
+	s := open(t, app, api, "/accounts?open=savings")
+	choose(s, "Delete account")
+	s.WaitFor("the reason", has(s, "This account still has transactions. An archived account keeps them."))
+	stored(t, app, "savings")
+}
+
 func TestMoveMoney(t *testing.T) {
 	app, api := household(t, checking(), savings(), sapphire())
 	s := open(t, app, api, "/accounts?open=transfer&account=checking&to=savings")

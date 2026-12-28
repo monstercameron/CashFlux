@@ -23,16 +23,16 @@ import (
 
 // buttons decides which actions an account has. While it stays the same the drawer is only updated.
 type buttons struct {
-	id                                           string
-	edit, archived, match, transfer, remove, own bool
-	checks, debt, invested                       bool
-	alertPay, alertTransfer, alertTransactions   bool
+	id                                         string
+	edit, archived, match, transfer, own       bool
+	checks, debt, invested                     bool
+	alertPay, alertTransfer, alertTransactions bool
 }
 
 func (p *page) buttons(t *rx.Track, d accounts.Details) buttons {
 	_, checks := p.check(t, d.AccountID)
 	out := buttons{
-		id: d.AccountID, edit: d.Form.CanEdit, archived: d.Archived, match: d.CanMatch, transfer: d.CanTransfer, remove: d.CanRemove,
+		id: d.AccountID, edit: d.Form.CanEdit, archived: d.Archived, match: d.CanMatch, transfer: d.CanTransfer,
 		own: d.Form.CanEdit && !d.Archived, checks: checks && !d.Archived, debt: d.Debt, invested: string(d.Kind) == "invested",
 	}
 	shown := 0
@@ -249,7 +249,8 @@ func (p *page) accountMenu(ctx context.Context, can buttons, now rx.Getter[accou
 	}
 	out = append(out, widgets.MenuEntry{Separator: true})
 	add(!can.archived, "archive", func() { p.setArchived(can.id, true) })
-	add(can.remove, "remove", func() {
+	// When it cannot be deleted, the refusal says why and what to do. Without the entry nobody would find out.
+	add(true, "remove", func() {
 		p.do.Run(design.RunOpts{
 			Do:   func(ctx context.Context) (kernel.Receipt, error) { return p.area.Remove(ctx, can.id) },
 			Done: kit.Msg("web.accounts.remove.done"), Then: func(kernel.Receipt) { p.close() },
