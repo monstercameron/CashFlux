@@ -26,6 +26,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/carduse"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
 
@@ -499,7 +500,7 @@ func Evaluate(in Inputs) Result {
 	cardUtils, agg := computeUtilization(cards, in.Balances)
 
 	// --- On-time payment proxy ---
-	onTimeScore := onTimeScore(cards, in)
+	onTimeScore := onTimeScore(cards, in, currency.Rates{})
 
 	// --- Account-age proxy ---
 	ageScore := computeAge(cards, in.Transactions, in.Now)

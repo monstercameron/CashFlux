@@ -139,7 +139,7 @@ func checkedCard(a domain.Account, balances map[string]int64, rates currency.Rat
 // Failed monetary facts do not discard independent scores or known weights.
 func EvaluateWithRates(in Inputs, rates currency.Rates) CheckedResult {
 	accounts := activeCreditCards(in.Accounts)
-	r := evaluateWithFactors(in, rates, onTimeScore(accounts, in), computeAge(accounts, in.Transactions, in.Now))
+	r := evaluateWithFactors(in, rates, onTimeScore(accounts, in, rates), computeAge(accounts, in.Transactions, in.Now))
 	if in.TransactionsErr != nil {
 		for _, a := range accounts {
 			if a.DueDayOfMonth > 0 {

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
@@ -37,10 +38,10 @@ func (r PaymentRecord) Score() int {
 // may be a payment and may be a refund. Callers that know linked refunds or Bills due dates pass them
 // through Inputs to Evaluate or EvaluateWithRates.
 func Payments(cards []domain.Account, rows []domain.Transaction, balances map[string]int64, now time.Time) PaymentRecord {
-	return paymentsFor(cards, Inputs{Accounts: cards, Transactions: rows, Balances: balances, Now: now})
+	return paymentsFor(cards, Inputs{Accounts: cards, Transactions: rows, Balances: balances, Now: now}, currency.Rates{})
 }
 
-func paymentsFor(cards []domain.Account, in Inputs) PaymentRecord {
+func paymentsFor(cards []domain.Account, in Inputs, rates currency.Rates) PaymentRecord {
 	var out PaymentRecord
 	today := dateutil.CalendarDayUTC(in.Now)
 	for _, card := range cards {
@@ -49,7 +50,7 @@ func paymentsFor(cards []domain.Account, in Inputs) PaymentRecord {
 		}
 		balance, known := in.Balances[card.ID]
 		// A card whose amounts are too large to add up cannot be judged.
-		if record, err := payments(card, in, balance, known, today); err == nil {
+		if record, err := payments(card, in, rates, balance, known, today); err == nil {
 			out.Judged += record.Judged
 			out.Paid += record.Paid
 		}
@@ -57,7 +58,7 @@ func paymentsFor(cards []domain.Account, in Inputs) PaymentRecord {
 	return out
 }
 
-func payments(card domain.Account, in Inputs, balance int64, known bool, today time.Time) (PaymentRecord, error) {
+func payments(card domain.Account, in Inputs, rates currency.Rates, balance int64, known bool, today time.Time) (PaymentRecord, error) {
 	rows := in.Transactions
 	stated := reconcile.Stated(balance, reconcile.ConventionFor(card))
 	h := repay.Household{
@@ -68,6 +69,7 @@ func payments(card domain.Account, in Inputs, balance int64, known bool, today t
 		Refunds:  in.Refunds,
 		Today:    today,
 		Dealt:    in.Dealt,
+		Rates:    rates,
 	}
 	of, err := h.Payments(card)
 	if err != nil {
@@ -91,7 +93,8 @@ func payments(card domain.Account, in Inputs, balance int64, known bool, today t
 	return out, nil
 }
 
-// onTimeScore is the on-time factor of the estimate.
-func onTimeScore(cards []domain.Account, in Inputs) int {
-	return paymentsFor(cards, in).Score()
+// onTimeScore is the on-time factor of the estimate. The rates compare a card with a bill in another currency
+// that somebody linked to it: without one, any amount is taken for the payment of the card.
+func onTimeScore(cards []domain.Account, in Inputs, rates currency.Rates) int {
+	return paymentsFor(cards, in, rates).Score()
 }
