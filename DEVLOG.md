@@ -4,6 +4,22 @@ These proofs are about the sums the Budgets page really shows, checked first aga
 
 Two things stay as they are. For a week instead of a whole month, the plan can be one cent off, because the income is rounded once and every budget by itself; the page only shows whole months and years. A 50/30/20 split can come to more than the income when fixed savings alone are above their 20%, and the page says by how much.
 
+## 2026-12-28: Budgets remember their rhythm
+
+A budget keeps from which day each rhythm holds (`PeriodHistory`). The hard part was not reading the past but closing it: a week cut short on December 1 suddenly ended in November and changed a finished month. `EndedIn` counts it where it would have ended. A new rhythm holds from the first day of its period, but never before the first of the running month, and a period that is cut short has its amount only for the days it still counts. A new amount for a running quarter or year still changes that whole period, as decided earlier.
+
+Random households found what the tests by hand did not: the cut week above, a plan that saved for the first of the month instead of the day of the change, and "Skip" under Flex that answered for the wrong member. A sync test failed between 23:00 and midnight only, because it added an hour to the clock; it stays within one day now.
+
+Known limits: a bill without a debt that is paid in parts is not recognised, on any page; one that was missed several times counts once in forecasts, as decided.
+
+## 2026-12-28: One reader for typed amounts, one day for all pages
+
+A typed amount was read in seven places, and three of them dropped the currency. `money.ReadTyped`, `currency.Units.ReadTyped` and `quickline.Read` are the only readers now. When a line names a currency, quick add takes the account in which that shop was last paid in it, then the usual account if it has that currency, then the last used one, and asks when there is none.
+
+The day the pages show is `design.Runtime.Today`, and it changes only together with the data. A test keeps 61 addresses open over midnight, the end of a month and the end of a year and compares them with freshly opened ones.
+
+A Studio tile once said that it had no value, in 22 runs with two screens on two threads. The cause is not proved. Looking for it showed that `kernel.Cached` kept an answer whose reader had left while it was worked out, if the part that was interrupted hid the error. It keeps nothing then, and a test holds that.
+
 ## 2026-12-28: Whose money a page shows
 
 This was decided in several places, and each had left out another case. There is now one function for a bill in a budget (`budgeting.CountsBill`), one for a payment beside the budgets (`budgeting.BelongsTo`), one for a person's view of goals and money (`saving.Book.ViewOf`) and one for links that carry a person (`design.ForMember`). What belongs to nobody, paid from a shared account with no name on it, is shown only beside everybody's budgets, as on Home and Reports.

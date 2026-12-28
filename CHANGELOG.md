@@ -52,6 +52,8 @@ and every commit updates this file under `Unreleased`.
 - Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
 
 ### Changed
+- An exchange rate takes a point before its decimals, like every amount. "1,08" and "1 234.5" are refused.
+- Choosing an account in another currency empties the amount and says why.
 - A link from one person's figures to a page about the whole household says so.
 - The app takes about 16 MB more memory, so that it pauses half as often to clean up.
 - On a phone, the page controls of a long list, later days, and the sum and tiles of Home are drawn when somebody scrolls close to them, or after a moment of rest.
@@ -124,6 +126,18 @@ and every commit updates this file under `Unreleased`.
 - Optimized 5 well-tested hot paths identified by Specialist 11 without changing observable behavior (Pass R4-F): bucketed `NettedLedger` once by UTC month in `internal/budgeting/annualgrid.go` and checked date windows before copying in `internal/budgeting/budgeting.go` `spentCovered` (~12× speedup on annual budget grid, verified across 250 randomized ledgers in `annualgrid_parity_test.go`); added mutex-guarded `repay.Household.Remembering()` memoizing normalized account purchases and enabled it in `internal/kernelread/debts.go` (~1.5× faster debt reads / ~83% fewer allocs, verified concurrently in `household_parity_test.go`); sorted compact `{day, id, index}` keys in `internal/kernel/transactions/filter.go` (`sortHitsNewestFirst`, verified across 50 randomized stability trials in `filter_sort_test.go`); built the member dashboard history book once with prebuilt account lookup maps in `internal/kernel/dashboard/facts.go`; replaced pointer-address `fmt.Sprint` UI keys with stable value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` with unit tests preventing spurious DOM remounts.
 
 ### Fixed
+- "Count this as well" keeps the amount of a budget, also in its first or shortened period.
+- How fast net worth grows is measured in days, so a short month no longer changes it.
+- The month in which the records began no longer counts as a usual month in suggestions, averages and goals.
+- With the flex method, Studio, cover formulas and Home speak of the everyday amount instead of single budgets, and a leftover that was skipped or moved is not offered again.
+- A bill that is paid late pays the oldest due date that is open, in Bills, Budgets, Home and Planning alike, and a budget holds back exactly what Bills still asks for.
+- A budget that starts again in another rhythm keeps the amounts and the periods of the time before, on every page.
+- A page that is closed while it works something out never leaves half an answer for the next one.
+- Debt always shows its answer and the button to pay.
+- The note of a recorded payment and the title of a to-do keep the full date.
+- An account names what transfers brought and took, instead of "No money in or out this month".
+- Pages that stay open follow a new day, a new month and a new year, also after the computer slept.
+- Quick add books the currency, the sign and the amount that was typed, or asks. The search, exchange rates, pasted lines and the assistant read amounts the same way.
 - Bills finds every budget that counts a bill, also a shared one for a bill from somebody's own account.
 - Budgets of one person shows only what came in for them and what they spent without a budget.
 - Home and Goals say the same about one person, and everybody can be chosen, also with nothing of their own.
